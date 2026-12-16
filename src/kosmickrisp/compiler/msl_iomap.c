@@ -109,6 +109,40 @@ static const struct {
    [VARYING_SLOT_VAR31] = {"vary_31", .user = true},
 };
 
+bool
+msl_varying_slot_name_str(unsigned location, unsigned component,
+                          char *buf, size_t sz, bool *is_user)
+{
+   if (location >= NUM_TOTAL_VARYING_SLOTS || !VARYING_SLOT_INFO[location].name)
+      return false;
+   if (VARYING_SLOT_INFO[location].scalarized)
+      snprintf(buf, sz, "%s_%c", VARYING_SLOT_INFO[location].name,
+               "xyzw"[component & 3u]);
+   else
+      snprintf(buf, sz, "%s", VARYING_SLOT_INFO[location].name);
+   if (is_user)
+      *is_user = VARYING_SLOT_INFO[location].user;
+   return true;
+}
+
+bool
+msl_varying_slot_is_scalarized(unsigned location)
+{
+   return location < NUM_TOTAL_VARYING_SLOTS &&
+          VARYING_SLOT_INFO[location].scalarized;
+}
+
+bool
+msl_alu_type_name(nir_alu_type type, unsigned num_components,
+                  char *buf, size_t sz)
+{
+   if (num_components < 1 || num_components > 4)
+      return false;
+   const char *base = alu_type_to_string(type);
+   snprintf(buf, sz, "%s%s", base, vector_suffixes[num_components]);
+   return true;
+}
+
 static void
 varying_slot_name(struct nir_to_msl_ctx *ctx, unsigned location,
                   unsigned component)
@@ -414,16 +448,24 @@ msl_nir_gather_io_info(nir_builder *b, nir_intrinsic_instr *intrin, void *data)
 }
 
 void
-msl_gather_io_info(struct nir_to_msl_ctx *ctx,
-                   struct io_slot_info *info_array_input,
-                   struct io_slot_info *info_array_output)
+msl_gather_io_info_shader(nir_shader *shader,
+                          struct io_slot_info *info_array_input,
+                          struct io_slot_info *info_array_output)
 {
    struct gather_ctx gather_ctx = {
       .input = info_array_input,
       .output = info_array_output,
    };
-   nir_shader_intrinsics_pass(ctx->shader, msl_nir_gather_io_info,
+   nir_shader_intrinsics_pass(shader, msl_nir_gather_io_info,
                               nir_metadata_all, &gather_ctx);
+}
+
+void
+msl_gather_io_info(struct nir_to_msl_ctx *ctx,
+                   struct io_slot_info *info_array_input,
+                   struct io_slot_info *info_array_output)
+{
+   msl_gather_io_info_shader(ctx->shader, info_array_input, info_array_output);
 }
 
 /* Generate all the struct definitions needed for shader I/O */

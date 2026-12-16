@@ -2363,6 +2363,30 @@ msl_preprocess_nir_workarounds(struct nir_shader *nir,
    }
 }
 
+void
+msl_fixup_fs_system_values(nir_shader *nir)
+{
+   if (nir->info.stage != MESA_SHADER_FRAGMENT)
+      return;
+
+   /* Metal does not have a system value for sample position but an
+    * entrypoint "get_sample_position" that takes the sample index aka
+    * sample id. Ensure we have the required system values present. */
+   if (BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_POS)) {
+      BITSET_CLEAR(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_POS);
+      BITSET_SET(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID);
+   }
+
+   /* In Metal this is a function call. */
+   BITSET_CLEAR(nir->info.system_values_read, SYSTEM_VALUE_HELPER_INVOCATION);
+
+   /* Metal's sample mask has all the bits when we only care about the bit
+    * the fragment was generated for. This is why we need to compute it
+    * using sample id. */
+   if (BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_MASK_IN))
+      BITSET_SET(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID);
+}
+
 static void
 msl_gather_info(struct nir_to_msl_ctx *ctx, struct nir_to_msl_options *options)
 {
@@ -2381,28 +2405,7 @@ msl_gather_info(struct nir_to_msl_ctx *ctx, struct nir_to_msl_options *options)
       msl_gather_io_info(ctx, ctx->inputs_info, ctx->outputs_info);
 
       if (ctx->shader->info.stage == MESA_SHADER_FRAGMENT) {
-         /* Metal does not have a system value for sample position but an
-          * entrypoint "get_sample_position" that take the sample index aka
-          * sample id. Ensure we have the required system values present. */
-         if (BITSET_TEST(ctx->shader->info.system_values_read,
-                         SYSTEM_VALUE_SAMPLE_POS)) {
-            BITSET_CLEAR(ctx->shader->info.system_values_read,
-                         SYSTEM_VALUE_SAMPLE_POS);
-            BITSET_SET(ctx->shader->info.system_values_read,
-                       SYSTEM_VALUE_SAMPLE_ID);
-         }
-
-         /* In Metal this is a function call. */
-         BITSET_CLEAR(ctx->shader->info.system_values_read,
-                      SYSTEM_VALUE_HELPER_INVOCATION);
-
-         /* Metal's sample mask has all the bits when we only care about the bit
-          * the fragment was generated for. This is why we need to compute it
-          * using sample id. */
-         if (BITSET_TEST(ctx->shader->info.system_values_read,
-                         SYSTEM_VALUE_SAMPLE_MASK_IN))
-            BITSET_SET(ctx->shader->info.system_values_read,
-                       SYSTEM_VALUE_SAMPLE_ID);
+         msl_fixup_fs_system_values(ctx->shader);
 
          for (uint32_t i = 0u; i < MAX_DRAW_BUFFERS; ++i) {
             uint32_t location = i + FRAG_RESULT_DATA0;
