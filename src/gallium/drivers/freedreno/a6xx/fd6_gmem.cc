@@ -481,7 +481,9 @@ patch_fb_read_gmem(struct fd_batch *batch)
 
       /* always TILE6_2 mode in GMEM, which also means no swap: */
       if (CHIP <= A7XX) {
-         uint64_t base = screen->gmem_base + gmem->cbuf_base[buf];
+         uint64_t base = gmem->cbuf_base[buf];
+         if (!screen->info->props.tex_base_is_gmem_offset)
+            base += screen->gmem_base;
          uint32_t descriptor[FDL6_TEX_CONST_DWORDS] = {
                A6XX_TEX_MEMOBJ_0_FMT(fd6_texture_format(
                      format, (enum a6xx_tile_mode)rsc->layout.tile_mode, false)) |

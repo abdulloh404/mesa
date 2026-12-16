@@ -217,6 +217,7 @@ a6xx_gen3 = GPUProps(
         # supports_linear_mipmap_threshold_in_blocks = True,
         round_robin_errata = True,
         QCTDD05884411 = True,
+        tex_base_is_gmem_offset = True,
     )
 
 a6xx_gen4 = GPUProps(
@@ -259,6 +260,7 @@ a6xx_gen4 = GPUProps(
         # Be safe and don't enable it either.
         # supports_linear_mipmap_threshold_in_blocks = True,
         round_robin_errata = True,
+        tex_base_is_gmem_offset = True,
     )
 
 a6xx_gen1_low_magic_regs = dict(
@@ -717,6 +719,7 @@ add_gpus([
             draw_auto_stale_stride_quirk = False,
             predicated_binning_quirk = False,
             indirect_multi_binning_quirk = False,
+            tex_base_is_gmem_offset = True,
             )
         ],
         gmem_size = 128 * 1024,
@@ -823,6 +826,8 @@ a7xx_base = GPUProps(
         QCTDD10204462 = True,
         QCTDD11147232 = True,
         QCTDD11183148 = True,
+
+        tex_base_is_gmem_offset = True,
     )
 
 a7xx_gen1 = GPUProps(

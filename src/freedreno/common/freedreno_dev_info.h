@@ -408,6 +408,12 @@ struct fd_dev_info {
        */
       bool round_robin_errata;
 
+      /* Whether texture sampling from GMEM using TILE6_2 (GMEM tiling)
+       * ignores the UCHE aperture and interprets the base address as an
+       * offset into GMEM instead. For these GPUs we must not add GMEM_BASE.
+       */
+      bool tex_base_is_gmem_offset;
+
       /*
        * A7XX / gen7
        */
