@@ -315,9 +315,10 @@ radv_use_dcc_for_image_early(struct radv_device *device, struct radv_image *imag
 
       /* Enable DCC only for:
        * - color attachment usage
-       * - TODO: add more usages
+       * - storage usage with fast unaligned DCC image stores (they are fast starting with gfx11)
        */
-      if (!(image->vk.usage & VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR))
+      if (!(image->vk.usage & VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR) &&
+          !(pdev->info.gfx_level >= GFX11 && image->vk.usage & VK_IMAGE_USAGE_2_STORAGE_BIT_KHR))
          return false;
    }
 
