@@ -183,7 +183,7 @@ zink_bo_clientptr_heap_deinit(struct zink_clientptr_heap *clientptr_ranges);
 bool
 zink_bo_map_clientptr(struct zink_screen *screen, struct zink_bo *bo,
                       struct pipe_clientptr_range *new_clientptr_range,
-                      uint8_t **ptr, uint32_t *range_size);
+                      uint8_t **ptr, size_t *range_size);
 
 bool
 zink_bo_reclaim_clientptr(struct zink_screen *screen, struct zink_clientptr_heap *clientptr_heap,

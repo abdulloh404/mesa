@@ -597,7 +597,7 @@ bufferobj_map_client_pointer(struct gl_context *ctx,
 {
    struct pipe_context *pipe = ctx->pipe;
 
-   unsigned client_ptr_size = 0;
+   size_t client_ptr_size = 0;
    void *ptr = pipe->transfer_map_clientptr_range(pipe,
                                  obj->transfer[MAP_CLIENT_POINTER],
                                  NULL,

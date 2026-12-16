@@ -3475,7 +3475,7 @@ tc_clientptr_reclaim(struct tc_clientptr_heap *clientptr_heap,
 
 static void *
 tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer *transfer,
-                             struct pipe_clientptr_range *clientptr_range, uint32_t *size)
+                             struct pipe_clientptr_range *clientptr_range, size_t *size)
 {
    struct threaded_context *tc = threaded_context(_pipe);
    struct threaded_transfer *ttrans = threaded_transfer(transfer);

@@ -4209,7 +4209,7 @@ zink_clientptr_range_reclaim(struct pipe_screen *pscreen, struct pipe_clientptr_
 
 static void *
 zink_transfer_map_clientptr_range(struct pipe_context *pctx, struct pipe_transfer *ptrans,
-                               struct pipe_clientptr_range *clientptr_range, uint32_t *size)
+                               struct pipe_clientptr_range *clientptr_range, size_t *size)
 {
    struct zink_context *ctx = zink_context(pctx);
    struct zink_screen *screen = zink_screen(ctx->base.screen);
@@ -4249,7 +4249,7 @@ zink_transfer_map_clientptr_range(struct pipe_context *pctx, struct pipe_transfe
          u_rwlock_wrlock(&clientptr_heap->short_lived_lock);
 
       uint8_t *ptr = NULL;
-      uint32_t range_size = 0;
+      size_t range_size = 0;
       bool ret = zink_bo_map_clientptr(screen, buf, clientptr_range, &ptr, &range_size);
 
       if (clientptr_range)
