@@ -1822,12 +1822,12 @@ get_ds_att_fast_clear_aspects(struct radv_cmd_buffer *cmd_buffer, VkImageAspectF
    VkImageAspectFlags fast_clear_aspects = 0;
 
    if (zs_aspects == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) && att->layout != att->stencil_layout) {
-      if (radv_can_fast_clear_depth(cmd_buffer, att->iview, att->layout, zs_aspects, clear_rect, clear_value, view_mask,
-                                    NULL, NULL, caller) == FAST_CLEAR_VALID)
+      if (radv_can_fast_clear_depth(cmd_buffer, att->iview, att->layout, VK_IMAGE_ASPECT_DEPTH_BIT, clear_rect,
+                                    clear_value, view_mask, NULL, NULL, caller) == FAST_CLEAR_VALID)
          fast_clear_aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
 
-      if (radv_can_fast_clear_depth(cmd_buffer, att->iview, att->stencil_layout, zs_aspects, clear_rect, clear_value,
-                                    view_mask, NULL, NULL, caller) == FAST_CLEAR_VALID)
+      if (radv_can_fast_clear_depth(cmd_buffer, att->iview, att->stencil_layout, VK_IMAGE_ASPECT_STENCIL_BIT,
+                                    clear_rect, clear_value, view_mask, NULL, NULL, caller) == FAST_CLEAR_VALID)
          fast_clear_aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
    } else {
       VkImageLayout layout = zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? att->layout : att->stencil_layout;
