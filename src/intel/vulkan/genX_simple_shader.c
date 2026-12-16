@@ -392,10 +392,11 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
    const anv_cmd_dirty_mask_t dirty = ~(ANV_CMD_DIRTY_INDEX_BUFFER |
                                         ANV_CMD_DIRTY_XFB_ENABLE |
                                         ANV_CMD_DIRTY_OCCLUSION_QUERY_ACTIVE |
-                                        ANV_CMD_DIRTY_INDEX_TYPE);
+                                        ANV_CMD_DIRTY_INDEX_TYPE |
+                                        ANV_CMD_DIRTY_INDIRECT_DATA_STRIDE);
    state->cmd_buffer->state.gfx.vb_dirty |= vb_dirty;
    state->cmd_buffer->state.gfx.vb_emitted |= vb_dirty;
-   state->cmd_buffer->state.gfx.dirty |= dirty;
+   anv_cmd_buffer_dirty_gfx(state->cmd_buffer, dirty, "simple shader");
    state->cmd_buffer->state.gfx.emitted |= dirty;
    /* We're reprogramming push constants and also
     * Wa_22011440098/Wa_18022330953 force us to reprogram */
@@ -442,37 +443,6 @@ genX(emit_simple_shader_init)(struct anv_simple_shader *state)
       genX(emit_simpler_shader_init_fragment)(state);
    else
       genX(emit_simpler_shader_init_compute)(state);
-}
-
-/** Allocate push constant data for a simple shader */
-struct anv_state
-genX(simple_shader_alloc_push)(struct anv_simple_shader *state, uint32_t size)
-{
-   struct anv_state s;
-
-   if (state->kernel->stage == MESA_SHADER_FRAGMENT) {
-      s = anv_state_stream_alloc(state->dynamic_state_stream,
-                                 size, ANV_UBO_ALIGNMENT);
-   } else {
-      s = anv_state_stream_alloc(state->dynamic_state_stream,
-                                 align(size, 64), 64);
-   }
-
-   if (s.map == NULL)
-      anv_batch_set_error(state->batch, VK_ERROR_OUT_OF_DEVICE_MEMORY);
-
-   return s;
-}
-
-/** Get the address of allocated push constant data by
- *  genX(simple_shader_alloc_push)
- */
-struct anv_address
-genX(simple_shader_push_state_address)(struct anv_simple_shader *state,
-                                       struct anv_state push_state)
-{
-   return anv_state_pool_state_address(
-      anv_device_get_dynamic_state_pool(state->device), push_state);
 }
 
 /** Emit a simple shader dispatch */

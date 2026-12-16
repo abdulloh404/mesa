@@ -92,7 +92,8 @@ convert_pc_to_bits(struct GENX(PIPE_CONTROL) *pc) {
    return bits;
 }
 
-#define anv_debug_dump_pc(pc, reason) \
+#ifndef NDEBUG
+#define anv_debug_dump_pc(pc, reason)     \
    if (INTEL_DEBUG(DEBUG_PIPE_CONTROL)) { \
       struct log_stream *stream = mesa_log_streami(); \
       mesa_log_stream_printf(stream, "pc : emit PC=( "); \
@@ -100,6 +101,9 @@ convert_pc_to_bits(struct GENX(PIPE_CONTROL) *pc) {
       mesa_log_stream_printf(stream, ") reason: %s\n", reason); \
       mesa_log_stream_destroy(stream); \
    }
+#else
+#define anv_debug_dump_pc(pc, reason)
+#endif
 
 static inline void
 fill_state_base_addr(struct anv_cmd_buffer *cmd_buffer,
@@ -517,6 +521,7 @@ genX(cmd_buffer_emit_bt_pool_base_address)(struct anv_cmd_buffer *cmd_buffer)
                        anv_address_physical(device->info, btp));
 
 #else /* GFX_VERx10 < 125 */
+   anv_cmd_buffer_ensure_valid_binding_mode(cmd_buffer);
    genX(cmd_buffer_emit_state_base_address)(cmd_buffer);
 #endif
 
@@ -2264,6 +2269,7 @@ genX(emit_apply_pipe_flushes)(struct anv_cmd_buffer *cmd_buffer,
       bits |= ANV_PIPE_END_OF_PIPE_SYNC_BIT;
       bits &= ~ANV_PIPE_NEEDS_END_OF_PIPE_SYNC_BIT;
 
+#ifndef NDEBUG
       if (INTEL_DEBUG(DEBUG_PIPE_CONTROL) && bits) {
          struct log_stream *stream = mesa_log_streami();
          mesa_log_stream_printf(stream, "acc: add ");
@@ -2271,6 +2277,7 @@ genX(emit_apply_pipe_flushes)(struct anv_cmd_buffer *cmd_buffer,
          mesa_log_stream_printf(stream, "reason: Ensure flushes done before invalidate\n");
          mesa_log_stream_destroy(stream);
       }
+#endif
    }
 
    /* Project: SKL / Argument: LRI Post Sync Operation [23]
@@ -4055,6 +4062,19 @@ genX(BeginCommandBuffer)(
    if (cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY)
       cmd_buffer->state.gfx.viewport_set = true;
 
+   /* When we only have legacy descriptor enabled, this is our only mode so
+    * start the command buffer in that mode to avoid any STATE_BASE_ADDRESS
+    * emission.
+    */
+   if (!cmd_buffer->device->vk.enabled_extensions.EXT_descriptor_heap &&
+       !cmd_buffer->device->vk.enabled_extensions.EXT_descriptor_buffer) {
+      cmd_buffer->state.current_binding_mode =
+         cmd_buffer->state.pending_binding_mode =
+         cmd_buffer->device->physical->indirect_descriptors ?
+         ANV_SHADER_BINDING_MODE_LEGACY_INDIRECT :
+         ANV_SHADER_BINDING_MODE_LEGACY;
+   }
+
    trace_intel_begin_cmd_buffer(&cmd_buffer->trace);
 
    if (anv_cmd_buffer_is_video_queue(cmd_buffer) ||
@@ -4079,16 +4099,12 @@ genX(BeginCommandBuffer)(
       genX(cmd_buffer_set_protected_memory)(cmd_buffer, true);
 #endif
 
-   anv_cmd_buffer_ensure_valid_binding_mode(cmd_buffer);
    if (GFX_VERx10 < 350 || !device->physical->uses_efficient_64bit) {
-      if (device->vk.enabled_extensions.EXT_descriptor_buffer) {
+      anv_cmd_buffer_ensure_valid_binding_mode(cmd_buffer);
+      if (cmd_buffer->state.pending_binding_mode !=
+          cmd_buffer->state.current_binding_mode)
          genX(cmd_buffer_emit_state_base_address)(cmd_buffer);
-      } else {
-         cmd_buffer->state.current_binding_mode =
-            cmd_buffer->state.pending_binding_mode =
-            ANV_SHADER_BINDING_MODE_LEGACY;
-         genX(cmd_buffer_emit_bt_pool_base_address)(cmd_buffer);
-      }
+      genX(cmd_buffer_emit_bt_pool_base_address)(cmd_buffer);
    }
 
    /* Invalidate the aux table in every primary command buffer. This ensures
@@ -4150,8 +4166,10 @@ genX(BeginCommandBuffer)(
 
          anv_cmd_graphic_state_update_has_uint_rt(gfx);
 
-         cmd_buffer->state.gfx.dirty |= ANV_CMD_DIRTY_RENDER_AREA |
-                                        ANV_CMD_DIRTY_RENDER_TARGETS;
+         anv_cmd_buffer_dirty_gfx(cmd_buffer,
+                                  ANV_CMD_DIRTY_RENDER_AREA |
+                                  ANV_CMD_DIRTY_RENDER_TARGETS,
+                                  "cmd buffer begin");
       }
 
       const VkRenderingAttachmentLocationInfo *att_loc_info =
@@ -4177,7 +4195,9 @@ genX(BeginCommandBuffer)(
 
       if (pBeginInfo->pInheritanceInfo->occlusionQueryEnable) {
          cmd_buffer->state.gfx.n_occlusion_queries = 1;
-         cmd_buffer->state.gfx.dirty |= ANV_CMD_DIRTY_OCCLUSION_QUERY_ACTIVE;
+         anv_cmd_buffer_dirty_gfx(cmd_buffer,
+                                  ANV_CMD_DIRTY_OCCLUSION_QUERY_ACTIVE,
+                                  "inherited occlusion queries");
       }
 
       const VkCommandBufferInheritanceDescriptorHeapInfoEXT *heap_info =
@@ -4625,6 +4645,12 @@ genX(CmdExecuteCommands)(
             secondary->state.current_pipeline_systolic;
       }
 
+      if (secondary->state.current_binding_mode != ANV_SHADER_BINDING_MODE_UNKNOWN) {
+         container->state.current_binding_mode =
+            container->state.pending_binding_mode =
+            secondary->state.current_binding_mode;
+      }
+
       /* Update container btp address from secondary cmdbuf. */
       if (!anv_address_is_null(secondary->state.btp))
          container->state.btp = secondary->state.btp;
@@ -4701,29 +4727,8 @@ genX(CmdExecuteCommands)(
       BITSET_SET(dyn->dirty, MESA_VK_DYNAMIC_FSR);
    }
 
-   if (GFX_VERx10 < 350 || !device->physical->uses_efficient_64bit) {
-      /* Each of the secondary command buffers will use its own state base
-       * address.  We need to re-emit state base address for the container after
-       * all of the secondaries are done.
-       */
-      if (container->device->vk.enabled_extensions.EXT_descriptor_buffer) {
-#if GFX_VERx10 >= 125
-         /* If the last secondary had a different mode, reemit the last pending
-          * mode. Otherwise, we can do a lighter binding table pool update.
-          */
-         if (binding_mode != container->state.current_binding_mode) {
-            container->state.current_binding_mode = binding_mode;
-            genX(cmd_buffer_emit_state_base_address)(container);
-         } else {
-            genX(cmd_buffer_emit_bt_pool_base_address)(container);
-         }
-#else
-         genX(cmd_buffer_emit_state_base_address)(container);
-#endif
-      } else {
-         genX(cmd_buffer_emit_bt_pool_base_address)(container);
-      }
-   }
+   if (GFX_VERx10 < 350 || !device->physical->uses_efficient_64bit)
+      genX(cmd_buffer_emit_bt_pool_base_address)(container);
 
    /* Copy of utrace timestamp buffers from secondary into container */
    if (u_trace_enabled(&device->ds.trace_context)) {
@@ -6535,7 +6540,7 @@ void genX(CmdBeginRendering)(
        gfx->render_area.extent.width != pRenderingInfo->renderArea.extent.width ||
        gfx->render_area.extent.height != pRenderingInfo->renderArea.extent.height) {
       gfx->render_area = pRenderingInfo->renderArea;
-      gfx->dirty |= ANV_CMD_DIRTY_RENDER_AREA;
+      anv_cmd_buffer_dirty_gfx(cmd_buffer, ANV_CMD_DIRTY_RENDER_AREA, "begin render");
    }
 
    const bool is_multiview = gfx->view_mask != 0;
@@ -7011,7 +7016,7 @@ void genX(CmdBeginRendering)(
 
    /****** We can now start emitting code to begin the render pass ******/
 
-   gfx->dirty |= ANV_CMD_DIRTY_RENDER_TARGETS;
+   anv_cmd_buffer_dirty_gfx(cmd_buffer, ANV_CMD_DIRTY_RENDER_TARGETS, "begin render");
 
    /* The Vulkan spec says about vkCmdSetRenderingAttachmentLocations() that :
     *
@@ -7043,17 +7048,6 @@ void genX(CmdBeginRendering)(
          .sType = VK_STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO_KHR,
          .colorAttachmentCount = pRenderingInfo->colorAttachmentCount,
       });
-
-   /* It is possible to start a render pass with an old pipeline.  Because the
-    * render pass and subpass index are both baked into the pipeline, this is
-    * highly unlikely.  In order to do so, it requires that you have a render
-    * pass with a single subpass and that you use that render pass twice
-    * back-to-back and use the same pipeline at the start of the second render
-    * pass as at the end of the first.  In order to avoid unpredictable issues
-    * with this edge case, we just dirty the pipeline at the start of every
-    * subpass.
-    */
-   gfx->dirty |= ANV_CMD_DIRTY_ALL_SHADERS(cmd_buffer->device);
 
    memset(gfx->color_output_mapping, ANV_COLOR_OUTPUT_UNKNOWN,
           sizeof(gfx->color_output_mapping));
