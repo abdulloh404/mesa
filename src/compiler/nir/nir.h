@@ -3628,6 +3628,9 @@ typedef struct nir_block {
    struct util_dynarray predecessors;
    nir_block *_preds_storage[2];
 
+   /* Link in list, maintained in source-code order */
+   struct exec_node cf_tree_order;
+
    /*
     * this node's immediate dominator in the dominance tree - set to NULL for
     * the start block and any unreachable blocks.
@@ -4127,6 +4130,9 @@ typedef struct nir_function_impl {
    /** list of nir_cf_node */
    struct exec_list body;
 
+   /** list of nir_block */
+   struct exec_list cf_tree_order;
+
    nir_block *end_block;
 
    /** list for all local variables in the function */
@@ -4176,21 +4182,13 @@ nir_impl_last_block(nir_function_impl *impl)
 static inline nir_cf_node *
 nir_cf_node_next(nir_cf_node *node)
 {
-   struct exec_node *next = exec_node_get_next(&node->node);
-   if (exec_node_is_tail_sentinel(next))
-      return NULL;
-   else
-      return exec_node_data(nir_cf_node, next, node);
+   return exec_node_data_next(nir_cf_node, node, node);
 }
 
 static inline nir_cf_node *
 nir_cf_node_prev(nir_cf_node *node)
 {
-   struct exec_node *prev = exec_node_get_prev(&node->node);
-   if (exec_node_is_head_sentinel(prev))
-      return NULL;
-   else
-      return exec_node_data(nir_cf_node, prev, node);
+   return exec_node_data_prev(nir_cf_node, node, node);
 }
 
 static inline bool
@@ -5200,35 +5198,53 @@ nir_def_is_unused(nir_def *ssa)
  */
 void nir_sort_unstructured_blocks(nir_function_impl *impl);
 
-/** Returns the next block
- *
- * For structured control-flow, this follows the same order as
- * nir_block_cf_tree_next().  For unstructured control-flow the blocks are in
- * reverse post-DFS order.  (See nir_sort_unstructured_blocks() above.)
- */
-nir_block *nir_block_unstructured_next(nir_block *block);
-nir_block *nir_unstructured_start_block(nir_function_impl *impl);
+#define nir_foreach_block_unstructured(block, impl) \
+   foreach_list_typed(nir_block, block, cf_tree_order, &impl->cf_tree_order)
 
-#define nir_foreach_block_unstructured(block, impl)                           \
-   for (nir_block *block = nir_unstructured_start_block(impl); block != NULL; \
-        block = nir_block_unstructured_next(block))
-
-#define nir_foreach_block_unstructured_safe(block, impl)       \
-   for (nir_block *block = nir_unstructured_start_block(impl), \
-                  *next = nir_block_unstructured_next(block);  \
-        block != NULL;                                         \
-        block = next, next = nir_block_unstructured_next(block))
+#define nir_foreach_block_unstructured_safe(block, impl) \
+   foreach_list_typed_safe(nir_block, block, cf_tree_order, &impl->cf_tree_order)
 
 /*
  * finds the next basic block in source-code order, returns NULL if there is
  * none
  */
 
-nir_block *nir_block_cf_tree_next(nir_block *block);
+static inline nir_block*
+nir_block_cf_tree_next(nir_block *block)
+{
+   if (block == NULL) {
+      /* nir_foreach_block_safe() will call this function on a NULL block
+       * after the last iteration, but it won't use the result so just return
+       * NULL here.
+       */
+      return NULL;
+   }
+
+   /*
+    * The linked list is still valid for unstructured but may have weaker
+    * ordering properties than passes using this function will expect
+    */
+   assert(block->impl->structured);
+
+   return exec_node_data_next(nir_block, block, cf_tree_order);
+}
+
+nir_block *nir_block_cf_tree_next_for_validation(nir_block *block);
 
 /* Performs the opposite of nir_block_cf_tree_next() */
 
-nir_block *nir_block_cf_tree_prev(nir_block *block);
+static inline nir_block*
+nir_block_cf_tree_prev(nir_block *block)
+{
+   if (block == NULL) {
+      /* do this for consistency with nir_block_cf_tree_next() */
+      return NULL;
+   }
+   assert(block->impl->structured);
+   return exec_node_data_prev(nir_block, block, cf_tree_order);
+}
+
+nir_block *nir_block_cf_tree_prev_for_validation(nir_block *block);
 
 /* Gets the first block in a CF node in source-code order */
 
