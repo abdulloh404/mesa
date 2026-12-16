@@ -457,43 +457,49 @@ util_blitter_save_rasterizer(struct blitter_context *blitter, void *state)
    blitter->saved_rs_state = state;
 }
 
+/* The saved shaders are referenced: once the blitter has bound its own,
+ * nothing else in the driver may hold them.
+ */
+void util_blitter_save_shader(struct blitter_context *blitter,
+                              void **saved, void *shader);
+
 static inline void
 util_blitter_save_fragment_shader(struct blitter_context *blitter, void *fs)
 {
-   blitter->saved_fs = fs;
+   util_blitter_save_shader(blitter, &blitter->saved_fs, fs);
 }
 
 static inline void
 util_blitter_save_vertex_shader(struct blitter_context *blitter, void *vs)
 {
-   blitter->saved_vs = vs;
+   util_blitter_save_shader(blitter, &blitter->saved_vs, vs);
 }
 
 static inline void
 util_blitter_save_geometry_shader(struct blitter_context *blitter, void *gs)
 {
-   blitter->saved_gs = gs;
+   util_blitter_save_shader(blitter, &blitter->saved_gs, gs);
 }
 
 static inline void
 util_blitter_save_tessctrl_shader(struct blitter_context *blitter,
                                   void *sh)
 {
-   blitter->saved_tcs = sh;
+   util_blitter_save_shader(blitter, &blitter->saved_tcs, sh);
 }
 
 static inline void
 util_blitter_save_tesseval_shader(struct blitter_context *blitter,
                                   void *sh)
 {
-   blitter->saved_tes = sh;
+   util_blitter_save_shader(blitter, &blitter->saved_tes, sh);
 }
 
 static inline void
 util_blitter_save_mesh_shader(struct blitter_context *blitter,
                               void *sh)
 {
-   blitter->saved_ms = sh;
+   util_blitter_save_shader(blitter, &blitter->saved_ms, sh);
 }
 
 static inline void

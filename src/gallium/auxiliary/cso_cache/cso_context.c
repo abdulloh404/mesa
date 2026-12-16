@@ -436,6 +436,37 @@ sampler_requires_custom_border_color(const struct pipe_sampler_state *templ)
    return true;
 }
 
+/**
+ * The current and the saved shaders are referenced: another context may delete
+ * them, and a new shader at the same address would be taken for a bound one.
+ */
+static inline void
+cso_reference_shader(struct cso_context_priv *ctx, void **dst, void *shader)
+{
+   pipe_shader_state_reference(ctx->base.pipe->screen, dst, shader);
+}
+
+static void
+cso_release_shaders(struct cso_context_priv *ctx)
+{
+   cso_reference_shader(ctx, &ctx->fragment_shader, NULL);
+   cso_reference_shader(ctx, &ctx->fragment_shader_saved, NULL);
+   cso_reference_shader(ctx, &ctx->vertex_shader, NULL);
+   cso_reference_shader(ctx, &ctx->vertex_shader_saved, NULL);
+   cso_reference_shader(ctx, &ctx->geometry_shader, NULL);
+   cso_reference_shader(ctx, &ctx->geometry_shader_saved, NULL);
+   cso_reference_shader(ctx, &ctx->tessctrl_shader, NULL);
+   cso_reference_shader(ctx, &ctx->tessctrl_shader_saved, NULL);
+   cso_reference_shader(ctx, &ctx->tesseval_shader, NULL);
+   cso_reference_shader(ctx, &ctx->tesseval_shader_saved, NULL);
+   cso_reference_shader(ctx, &ctx->compute_shader, NULL);
+   cso_reference_shader(ctx, &ctx->compute_shader_saved, NULL);
+   cso_reference_shader(ctx, &ctx->task_shader, NULL);
+   cso_reference_shader(ctx, &ctx->task_shader_saved, NULL);
+   cso_reference_shader(ctx, &ctx->mesh_shader, NULL);
+   cso_reference_shader(ctx, &ctx->mesh_shader_saved, NULL);
+}
+
 void
 cso_unbind_context(struct cso_context *cso)
 {
@@ -559,6 +590,8 @@ cso_unbind_context(struct cso_context *cso)
       }
    }
 
+   cso_release_shaders(ctx);
+
    memset(&ctx->samplers, 0, sizeof(ctx->samplers));
    memset(&ctx->nr_so_targets, 0,
           offsetof(struct cso_context_priv, cache)
@@ -591,6 +624,7 @@ cso_destroy_context(struct cso_context *cso)
 {
    struct cso_context_priv *ctx = (struct cso_context_priv *)cso;
 
+   cso_release_shaders(ctx);
    cso_cache_delete(&ctx->cache);
 
    if (ctx->vbuf)
@@ -827,7 +861,7 @@ cso_set_fragment_shader_handle(struct cso_context *cso, void *handle)
    struct cso_context_priv *ctx = (struct cso_context_priv *)cso;
 
    if (ctx->fragment_shader != handle) {
-      ctx->fragment_shader = handle;
+      cso_reference_shader(ctx, &ctx->fragment_shader, handle);
       ctx->base.pipe->bind_fs_state(ctx->base.pipe, handle);
    }
 }
@@ -837,7 +871,7 @@ static void
 cso_save_fragment_shader(struct cso_context_priv *ctx)
 {
    assert(!ctx->fragment_shader_saved);
-   ctx->fragment_shader_saved = ctx->fragment_shader;
+   cso_reference_shader(ctx, &ctx->fragment_shader_saved, ctx->fragment_shader);
 }
 
 
@@ -846,9 +880,9 @@ cso_restore_fragment_shader(struct cso_context_priv *ctx)
 {
    if (ctx->fragment_shader_saved != ctx->fragment_shader) {
       ctx->base.pipe->bind_fs_state(ctx->base.pipe, ctx->fragment_shader_saved);
-      ctx->fragment_shader = ctx->fragment_shader_saved;
+      cso_reference_shader(ctx, &ctx->fragment_shader, ctx->fragment_shader_saved);
    }
-   ctx->fragment_shader_saved = NULL;
+   cso_reference_shader(ctx, &ctx->fragment_shader_saved, NULL);
 }
 
 
@@ -858,7 +892,7 @@ cso_set_vertex_shader_handle(struct cso_context *cso, void *handle)
    struct cso_context_priv *ctx = (struct cso_context_priv *)cso;
 
    if (ctx->vertex_shader != handle) {
-      ctx->vertex_shader = handle;
+      cso_reference_shader(ctx, &ctx->vertex_shader, handle);
       ctx->base.pipe->bind_vs_state(ctx->base.pipe, handle);
    }
 }
@@ -868,7 +902,7 @@ static void
 cso_save_vertex_shader(struct cso_context_priv *ctx)
 {
    assert(!ctx->vertex_shader_saved);
-   ctx->vertex_shader_saved = ctx->vertex_shader;
+   cso_reference_shader(ctx, &ctx->vertex_shader_saved, ctx->vertex_shader);
 }
 
 
@@ -877,9 +911,9 @@ cso_restore_vertex_shader(struct cso_context_priv *ctx)
 {
    if (ctx->vertex_shader_saved != ctx->vertex_shader) {
       ctx->base.pipe->bind_vs_state(ctx->base.pipe, ctx->vertex_shader_saved);
-      ctx->vertex_shader = ctx->vertex_shader_saved;
+      cso_reference_shader(ctx, &ctx->vertex_shader, ctx->vertex_shader_saved);
    }
-   ctx->vertex_shader_saved = NULL;
+   cso_reference_shader(ctx, &ctx->vertex_shader_saved, NULL);
 }
 
 
@@ -1114,7 +1148,7 @@ cso_set_geometry_shader_handle(struct cso_context *cso, void *handle)
    assert(ctx->has_geometry_shader || !handle);
 
    if (ctx->has_geometry_shader && ctx->geometry_shader != handle) {
-      ctx->geometry_shader = handle;
+      cso_reference_shader(ctx, &ctx->geometry_shader, handle);
       ctx->base.pipe->bind_gs_state(ctx->base.pipe, handle);
    }
 }
@@ -1128,7 +1162,7 @@ cso_save_geometry_shader(struct cso_context_priv *ctx)
    }
 
    assert(!ctx->geometry_shader_saved);
-   ctx->geometry_shader_saved = ctx->geometry_shader;
+   cso_reference_shader(ctx, &ctx->geometry_shader_saved, ctx->geometry_shader);
 }
 
 
@@ -1141,9 +1175,9 @@ cso_restore_geometry_shader(struct cso_context_priv *ctx)
 
    if (ctx->geometry_shader_saved != ctx->geometry_shader) {
       ctx->base.pipe->bind_gs_state(ctx->base.pipe, ctx->geometry_shader_saved);
-      ctx->geometry_shader = ctx->geometry_shader_saved;
+      cso_reference_shader(ctx, &ctx->geometry_shader, ctx->geometry_shader_saved);
    }
-   ctx->geometry_shader_saved = NULL;
+   cso_reference_shader(ctx, &ctx->geometry_shader_saved, NULL);
 }
 
 
@@ -1154,7 +1188,7 @@ cso_set_tessctrl_shader_handle(struct cso_context *cso, void *handle)
    assert(ctx->has_tessellation || !handle);
 
    if (ctx->has_tessellation && ctx->tessctrl_shader != handle) {
-      ctx->tessctrl_shader = handle;
+      cso_reference_shader(ctx, &ctx->tessctrl_shader, handle);
       ctx->base.pipe->bind_tcs_state(ctx->base.pipe, handle);
    }
 }
@@ -1168,7 +1202,7 @@ cso_save_tessctrl_shader(struct cso_context_priv *ctx)
    }
 
    assert(!ctx->tessctrl_shader_saved);
-   ctx->tessctrl_shader_saved = ctx->tessctrl_shader;
+   cso_reference_shader(ctx, &ctx->tessctrl_shader_saved, ctx->tessctrl_shader);
 }
 
 
@@ -1181,9 +1215,9 @@ cso_restore_tessctrl_shader(struct cso_context_priv *ctx)
 
    if (ctx->tessctrl_shader_saved != ctx->tessctrl_shader) {
       ctx->base.pipe->bind_tcs_state(ctx->base.pipe, ctx->tessctrl_shader_saved);
-      ctx->tessctrl_shader = ctx->tessctrl_shader_saved;
+      cso_reference_shader(ctx, &ctx->tessctrl_shader, ctx->tessctrl_shader_saved);
    }
-   ctx->tessctrl_shader_saved = NULL;
+   cso_reference_shader(ctx, &ctx->tessctrl_shader_saved, NULL);
 }
 
 
@@ -1195,7 +1229,7 @@ cso_set_tesseval_shader_handle(struct cso_context *cso, void *handle)
    assert(ctx->has_tessellation || !handle);
 
    if (ctx->has_tessellation && ctx->tesseval_shader != handle) {
-      ctx->tesseval_shader = handle;
+      cso_reference_shader(ctx, &ctx->tesseval_shader, handle);
       ctx->base.pipe->bind_tes_state(ctx->base.pipe, handle);
    }
 }
@@ -1209,7 +1243,7 @@ cso_save_tesseval_shader(struct cso_context_priv *ctx)
    }
 
    assert(!ctx->tesseval_shader_saved);
-   ctx->tesseval_shader_saved = ctx->tesseval_shader;
+   cso_reference_shader(ctx, &ctx->tesseval_shader_saved, ctx->tesseval_shader);
 }
 
 
@@ -1222,9 +1256,9 @@ cso_restore_tesseval_shader(struct cso_context_priv *ctx)
 
    if (ctx->tesseval_shader_saved != ctx->tesseval_shader) {
       ctx->base.pipe->bind_tes_state(ctx->base.pipe, ctx->tesseval_shader_saved);
-      ctx->tesseval_shader = ctx->tesseval_shader_saved;
+      cso_reference_shader(ctx, &ctx->tesseval_shader, ctx->tesseval_shader_saved);
    }
-   ctx->tesseval_shader_saved = NULL;
+   cso_reference_shader(ctx, &ctx->tesseval_shader_saved, NULL);
 }
 
 
@@ -1235,7 +1269,7 @@ cso_set_compute_shader_handle(struct cso_context *cso, void *handle)
    assert(ctx->has_compute_shader || !handle);
 
    if (ctx->has_compute_shader && ctx->compute_shader != handle) {
-      ctx->compute_shader = handle;
+      cso_reference_shader(ctx, &ctx->compute_shader, handle);
       ctx->base.pipe->bind_compute_state(ctx->base.pipe, handle);
    }
 }
@@ -1249,7 +1283,7 @@ cso_save_compute_shader(struct cso_context_priv *ctx)
    }
 
    assert(!ctx->compute_shader_saved);
-   ctx->compute_shader_saved = ctx->compute_shader;
+   cso_reference_shader(ctx, &ctx->compute_shader_saved, ctx->compute_shader);
 }
 
 
@@ -1262,9 +1296,9 @@ cso_restore_compute_shader(struct cso_context_priv *ctx)
 
    if (ctx->compute_shader_saved != ctx->compute_shader) {
       ctx->base.pipe->bind_compute_state(ctx->base.pipe, ctx->compute_shader_saved);
-      ctx->compute_shader = ctx->compute_shader_saved;
+      cso_reference_shader(ctx, &ctx->compute_shader, ctx->compute_shader_saved);
    }
-   ctx->compute_shader_saved = NULL;
+   cso_reference_shader(ctx, &ctx->compute_shader_saved, NULL);
 }
 
 
@@ -1308,7 +1342,7 @@ cso_set_task_shader_handle(struct cso_context *cso, void *handle)
    assert(ctx->base.pipe->screen->caps.mesh_shader || !handle);
 
    if (ctx->base.pipe->screen->caps.mesh_shader && ctx->task_shader != handle) {
-      ctx->task_shader = handle;
+      cso_reference_shader(ctx, &ctx->task_shader, handle);
       ctx->base.pipe->bind_ts_state(ctx->base.pipe, handle);
    }
 }
@@ -1321,7 +1355,7 @@ cso_save_task_shader(struct cso_context_priv *ctx)
       return;
 
    assert(!ctx->task_shader_saved);
-   ctx->task_shader_saved = ctx->task_shader;
+   cso_reference_shader(ctx, &ctx->task_shader_saved, ctx->task_shader);
 }
 
 
@@ -1333,9 +1367,9 @@ cso_restore_task_shader(struct cso_context_priv *ctx)
 
    if (ctx->task_shader_saved != ctx->task_shader) {
       ctx->base.pipe->bind_ts_state(ctx->base.pipe, ctx->task_shader_saved);
-      ctx->task_shader = ctx->task_shader_saved;
+      cso_reference_shader(ctx, &ctx->task_shader, ctx->task_shader_saved);
    }
-   ctx->task_shader_saved = NULL;
+   cso_reference_shader(ctx, &ctx->task_shader_saved, NULL);
 }
 
 
@@ -1346,7 +1380,7 @@ cso_set_mesh_shader_handle(struct cso_context *cso, void *handle)
    assert(ctx->base.pipe->screen->caps.mesh_shader || !handle);
 
    if (ctx->base.pipe->screen->caps.mesh_shader && ctx->mesh_shader != handle) {
-      ctx->mesh_shader = handle;
+      cso_reference_shader(ctx, &ctx->mesh_shader, handle);
       ctx->base.pipe->bind_ms_state(ctx->base.pipe, handle);
    }
 }
@@ -1359,7 +1393,7 @@ cso_save_mesh_shader(struct cso_context_priv *ctx)
       return;
 
    assert(!ctx->mesh_shader_saved);
-   ctx->mesh_shader_saved = ctx->mesh_shader;
+   cso_reference_shader(ctx, &ctx->mesh_shader_saved, ctx->mesh_shader);
 }
 
 
@@ -1371,9 +1405,9 @@ cso_restore_mesh_shader(struct cso_context_priv *ctx)
 
    if (ctx->mesh_shader_saved != ctx->mesh_shader) {
       ctx->base.pipe->bind_ms_state(ctx->base.pipe, ctx->mesh_shader_saved);
-      ctx->mesh_shader = ctx->mesh_shader_saved;
+      cso_reference_shader(ctx, &ctx->mesh_shader, ctx->mesh_shader_saved);
    }
-   ctx->mesh_shader_saved = NULL;
+   cso_reference_shader(ctx, &ctx->mesh_shader_saved, NULL);
 }
 
 

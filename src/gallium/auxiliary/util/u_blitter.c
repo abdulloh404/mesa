@@ -437,11 +437,33 @@ static void bind_fs_clear_color(struct blitter_context_priv *ctx,
    ctx->bind_fs_state(pipe, ctx->fs_clear_color[fs]);
 }
 
+void util_blitter_save_shader(struct blitter_context *blitter,
+                              void **saved, void *shader)
+{
+   if (*saved == INVALID_PTR)
+      *saved = NULL;
+   pipe_shader_state_reference(blitter->pipe->screen, saved, shader);
+}
+
+static void blitter_release_shader(struct blitter_context *blitter,
+                                   void **saved)
+{
+   util_blitter_save_shader(blitter, saved, NULL);
+   *saved = INVALID_PTR;
+}
+
 void util_blitter_destroy(struct blitter_context *blitter)
 {
    struct blitter_context_priv *ctx = (struct blitter_context_priv*)blitter;
    struct pipe_context *pipe = blitter->pipe;
    unsigned i, j, f;
+
+   blitter_release_shader(blitter, &blitter->saved_fs);
+   blitter_release_shader(blitter, &blitter->saved_vs);
+   blitter_release_shader(blitter, &blitter->saved_gs);
+   blitter_release_shader(blitter, &blitter->saved_tcs);
+   blitter_release_shader(blitter, &blitter->saved_tes);
+   blitter_release_shader(blitter, &blitter->saved_ms);
 
    for (i = 0; i <= PIPE_MASK_RGBA; i++)
       for (j = 0; j < 2; j++)
@@ -605,25 +627,25 @@ void util_blitter_restore_vertex_states(struct blitter_context *blitter)
 
    /* Vertex shader. */
    pipe->bind_vs_state(pipe, ctx->base.saved_vs);
-   ctx->base.saved_vs = INVALID_PTR;
+   blitter_release_shader(blitter, &ctx->base.saved_vs);
 
    /* Geometry shader. */
    if (ctx->has_geometry_shader) {
       pipe->bind_gs_state(pipe, ctx->base.saved_gs);
-      ctx->base.saved_gs = INVALID_PTR;
+      blitter_release_shader(blitter, &ctx->base.saved_gs);
    }
 
    if (ctx->has_tessellation) {
       pipe->bind_tcs_state(pipe, ctx->base.saved_tcs);
       pipe->bind_tes_state(pipe, ctx->base.saved_tes);
-      ctx->base.saved_tcs = INVALID_PTR;
-      ctx->base.saved_tes = INVALID_PTR;
+      blitter_release_shader(blitter, &ctx->base.saved_tcs);
+      blitter_release_shader(blitter, &ctx->base.saved_tes);
    }
 
    /* Driver like llvmpipe may not need to save mesh shader state. */
    if (ctx->has_mesh_shader && ctx->base.saved_ms != INVALID_PTR) {
       pipe->bind_ms_state(pipe, ctx->base.saved_ms);
-      ctx->base.saved_ms = INVALID_PTR;
+      blitter_release_shader(blitter, &ctx->base.saved_ms);
    }
 
    /* Stream outputs. */
@@ -661,7 +683,7 @@ void util_blitter_restore_fragment_states(struct blitter_context *blitter)
 
    /* Fragment shader. */
    ctx->bind_fs_state(pipe, ctx->base.saved_fs);
-   ctx->base.saved_fs = INVALID_PTR;
+   blitter_release_shader(blitter, &ctx->base.saved_fs);
 
    /* Depth, stencil, alpha. */
    pipe->bind_depth_stencil_alpha_state(pipe, ctx->base.saved_dsa_state);
