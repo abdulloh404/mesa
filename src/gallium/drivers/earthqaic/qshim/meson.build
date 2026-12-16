@@ -253,4 +253,5 @@ network_elf = custom_target(
   build_by_default : true,
   install : true,
   install_dir : driver_install_dir / 'qshim',
+  install_mode : 'rw-r--r--',
 )
