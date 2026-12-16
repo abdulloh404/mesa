@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include <assert.h>
+#include <sched.h>
 
 #include "util/u_math.h"
 #include "util/perf/cpu_trace.h"
+#include "util/detect_os.h"
 
 #include "vdrm.h"
 
+#if !DETECT_OS_WINDOWS
 struct vdrm_device * vdrm_virtgpu_connect(int fd, uint32_t context_type);
 struct vdrm_device * vdrm_vpipe_connect(uint32_t context_type);
 
@@ -32,6 +34,7 @@ vdrm_device_connect(int fd, uint32_t context_type)
 
    return vdev;
 }
+#endif
 
 void
 vdrm_device_close(struct vdrm_device *vdev)
