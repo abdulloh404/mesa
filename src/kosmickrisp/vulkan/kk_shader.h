@@ -135,6 +135,15 @@ struct kk_pipeline_handles {
 struct msl_compile_data {
    char *code;
    char *entrypoint_name;
+   /* MESA_KK_AIR: the emitter's metallib (malloc), NULL when the emitter is
+    * off or fell back. When air_keep_msl is false, code stays NULL and
+    * air_fallback_nir retains the SSA NIR until PSO creation succeeds (then
+    * freed) or Metal rejects the metallib (materializing MSL on demand). */
+   void *air;
+   uint32_t air_size;
+   nir_shader *air_fallback_nir;
+   uint64_t air_fallback_dwa;
+   uint8_t air_fallback_rts_cc[MAX_DRAW_BUFFERS];
 };
 
 struct kk_shader {
