@@ -504,6 +504,9 @@ virtgpu_bo_destroy(struct vn_renderer *renderer, struct vn_renderer_bo *_bo)
       return false;
    }
 
+   /* pair with vn_refcount_dec */
+   atomic_thread_fence(memory_order_acquire);
+
    if (bo->base.mmap_ptr)
       munmap(bo->base.mmap_ptr, bo->base.mmap_size);
 
@@ -694,7 +697,9 @@ virtgpu_bo_create_from_device_memory(
       size = info.size;
    }
 
+   mtx_lock(&gpu->dma_buf_import_mutex);
    struct virtgpu_bo *bo = util_sparse_array_get(&gpu->bo_array, gem_handle);
+   assert(!bo->gem_handle);
    *bo = (struct virtgpu_bo){
       .base = {
          .refcount = VN_REFCOUNT_INIT(1),
@@ -704,6 +709,7 @@ virtgpu_bo_create_from_device_memory(
       .gem_handle = gem_handle,
       .blob_flags = blob_flags,
    };
+   mtx_unlock(&gpu->dma_buf_import_mutex);
 
    *out_bo = &bo->base;
 
