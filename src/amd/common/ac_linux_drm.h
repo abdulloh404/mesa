@@ -358,6 +358,7 @@ MESAPROC int ac_drm_device_initialize(int fd, bool is_virtio,
                                   ac_drm_device **device_handle) TAIL;
 MESAPROC struct util_sync_provider *ac_drm_device_get_sync_provider(ac_drm_device *dev) TAILPTR;
 MESAPROC uintptr_t ac_drm_device_get_cookie(ac_drm_device *dev) TAIL;
+MESAPROC void ac_drm_device_get_drm_version(ac_drm_device *dev, uint32_t *major_version, uint32_t *minor_version, bool *is_virtio) TAILV;
 MESAPROC void ac_drm_device_deinitialize(ac_drm_device *dev) TAILV;
 MESAPROC int ac_drm_device_get_fd(ac_drm_device *dev) TAIL;
 MESAPROC int ac_drm_bo_set_metadata(ac_drm_device *dev, uint32_t bo_handle,
