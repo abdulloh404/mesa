@@ -920,6 +920,25 @@ radv_image_bo_set_metadata(struct radv_device *device, struct radv_image *image,
    return device->ws->buffer_set_metadata(device->ws, bo, &md);
 }
 
+/* This excludes clears where DCC handles fast clears and CMASK only handles MSAA compression. */
+static bool
+radv_image_cmask_fast_clear_supported(const struct radv_device *device, const struct radv_image *image)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   assert(!radv_image_has_dcc(image));
+
+   /* RB+ doesn't work with CMASK fast clear on Stoney. */
+   if (pdev->info.family == CHIP_STONEY)
+      return false;
+
+   /* Fast-clears with CMASK aren't supported for 128-bit formats. */
+   if (vk_format_get_blocksizebits(image->vk.format) > 64)
+      return false;
+
+   return true;
+}
+
 static void
 radv_image_alloc_single_sample_cmask(const struct radv_device *device, const struct radv_image *image,
                                      struct radeon_surf *surf)
@@ -1038,18 +1057,11 @@ radv_image_is_l2_coherent(const struct radv_device *device, const struct radv_im
 static bool
 radv_image_can_fast_clear(const struct radv_device *device, const struct radv_image *image)
 {
-   const struct radv_physical_device *pdev = radv_device_physical(device);
-
    if (vk_format_is_color(image->vk.format)) {
       if (!radv_image_has_cmask(image) && !radv_image_has_dcc(image))
          return false;
 
-      /* RB+ doesn't work with CMASK fast clear on Stoney. */
-      if (!radv_image_has_dcc(image) && pdev->info.family == CHIP_STONEY)
-         return false;
-
-      /* Fast-clears with CMASK aren't supported for 128-bit formats. */
-      if (radv_image_has_cmask(image) && vk_format_get_blocksizebits(image->vk.format) > 64)
+      if (!radv_image_has_dcc(image) && !radv_image_cmask_fast_clear_supported(device, image))
          return false;
    } else {
       if (!radv_image_has_htile(image))
