@@ -267,32 +267,25 @@ radv_amdgpu_ctx_is_priority_permitted(ac_drm_device *dev, enum radeon_ctx_priori
 }
 
 VkResult
-radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat,
-                              struct radeon_info *info, struct vk_sync_type *syncobj_sync_type,
-                              uint32_t *global_priority_mask)
+radv_amdgpu_winsys_query_info_ac(struct ac_drm_device *dev, bool cache_compat,
+                                 struct radeon_info *info, struct vk_sync_type *syncobj_sync_type,
+                                 uint32_t *global_priority_mask)
 {
-   uint32_t drm_major, drm_minor, r;
-   VkResult result = VK_SUCCESS;
-   ac_drm_device *dev;
+   uint32_t drm_major, drm_minor;
+   bool is_virtio;
 
    memset(info, 0, sizeof(*info));
    *global_priority_mask = 0;
 
-   r = ac_drm_device_initialize(fd, is_virtio, &drm_major, &drm_minor, &dev);
-   if (r) {
-      fprintf(stderr, "radv/amdgpu: failed to initialize device.\n");
-      return VK_ERROR_INCOMPATIBLE_DRIVER;
-   }
+   ac_drm_device_get_drm_version(dev, &drm_major, &drm_minor, &is_virtio);
 
    info->drm_major = drm_major;
    info->drm_minor = drm_minor;
    info->is_virtio = is_virtio;
 
-   if (!ac_query_gpu_info(fd, dev, info, true, cache_compat)) {
-      result = VK_ERROR_INCOMPATIBLE_DRIVER;
-      goto fail;
-   }
-
+   int fd = ac_drm_device_get_fd(dev);
+   if (!ac_query_gpu_info(fd, dev, info, true, cache_compat))
+      return VK_ERROR_INCOMPATIBLE_DRIVER;
    /*
     * Override the max submits on video queues.
     * If you submit multiple session contexts in the same IB sequence the
@@ -318,7 +311,29 @@ radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat,
       *global_priority_mask |= BITFIELD_BIT(p);
    }
 
-fail:
+   return VK_SUCCESS;
+}
+
+VkResult
+radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat,
+                              struct radeon_info *info, struct vk_sync_type *syncobj_sync_type,
+                              uint32_t *global_priority_mask)
+{
+   UNUSED uint32_t unused;
+   int r;
+   VkResult result = VK_SUCCESS;
+   ac_drm_device *dev;
+
+   memset(info, 0, sizeof(*info));
+
+   r = ac_drm_device_initialize(fd, is_virtio, &unused, &unused, &dev);
+   if (r) {
+      fprintf(stderr, "radv/amdgpu: failed to initialize device.\n");
+      return VK_ERROR_INCOMPATIBLE_DRIVER;
+   }
+
+   result = radv_amdgpu_winsys_query_info_ac(dev, cache_compat, info,
+                                             syncobj_sync_type, global_priority_mask);
    ac_drm_device_deinitialize(dev);
    return result;
 }

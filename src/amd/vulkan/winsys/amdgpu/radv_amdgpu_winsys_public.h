@@ -21,6 +21,10 @@
 VkResult radv_amdgpu_winsys_create(int fd, const struct radeon_info *info,
                                    const struct radv_winsys_options *options, struct radeon_winsys **winsys);
 
+VkResult radv_amdgpu_winsys_query_info_ac(struct ac_drm_device *dev, bool cache_compat,
+                                          struct radeon_info *info, struct vk_sync_type *syncobj_sync_type,
+                                          uint32_t *global_priority_mask);
+
 VkResult radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat,
                                        struct radeon_info *info, struct vk_sync_type *syncobj_sync_type,
                                        uint32_t *global_priority_mask);
