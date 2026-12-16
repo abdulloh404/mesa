@@ -218,6 +218,8 @@ libradv_files = files(
   'radv_video_enc.c',
   'radv_wsi.c',
   'radv_wsi.h',
+  'radv_image_process.c',
+  'radv_image_process.h',
 )
 
 if not with_platform_windows
@@ -290,11 +292,11 @@ libvulkan_radeon = shared_library(
   [libradv_files, radv_entrypoints, radv_drirc, sha1_h, bvh_spv, radv_annotate_layer],
   vs_module_defs : vulkan_api_def,
   include_directories : [
-    inc_include, inc_src, inc_amd, inc_amd_common, inc_amd_common_llvm,
+    inc_include, inc_src, inc_amd, inc_amd_common, inc_amd_common_llvm, inc_amd_vpe,
     inc_util, inc_virtio_gpu
   ],
   link_with : [
-    libamd_common, libamd_common_llvm, libamd_common_rdp, libamdgpu_addrlib,
+    libamd_common, libamd_common_llvm, libamd_common_rdp, libamdgpu_addrlib, libgm, liblanczos, libvpe,
   ],
   dependencies : [
     dep_llvm, dep_libdrm_amdgpu, dep_thread, dep_elf, dep_dl, dep_m,

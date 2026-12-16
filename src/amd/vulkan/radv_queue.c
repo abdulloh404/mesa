@@ -1865,7 +1865,7 @@ radv_queue_submit_normal(struct radv_queue *queue, struct vk_queue_submit *submi
          device->ws->cs_unchain(cs->b);
          if (!chainable || !device->ws->cs_chain(chainable, cs->b, queue->state.uses_shadow_regs)) {
             /* don't submit empty command buffers to the kernel. */
-            if ((radv_queue_ring(queue) != AMD_IP_VCN_ENC && radv_queue_ring(queue) != AMD_IP_UVD) || cs->b->cdw != 0)
+            if ((radv_queue_ring(queue) != AMD_IP_VCN_ENC && radv_queue_ring(queue) != AMD_IP_UVD && radv_queue_ring(queue) != AMD_IP_VPE) || cs->b->cdw != 0)
                cs_array[num_submitted_cs++] = cs->b;
          }
 
@@ -2240,6 +2240,8 @@ radv_queue_family_to_ring(const struct radv_physical_device *pdev, enum radv_que
       return pdev->vid_decode_ip;
    case RADV_QUEUE_VIDEO_ENC:
       return AMD_IP_VCN_ENC;
+   case RADV_QUEUE_IMAGE_PROCESS:
+      return AMD_IP_VPE;
    default:
       UNREACHABLE("Unknown queue family");
    }

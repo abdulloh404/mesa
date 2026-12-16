@@ -31,6 +31,8 @@
 #include "vk_texcompress_astc.h"
 #include "vk_texcompress_etc2.h"
 
+#include "radv_image_process.h"
+
 #define RADV_NUM_HW_CTX (RADEON_CTX_PRIORITY_REALTIME + 1)
 
 struct radv_image_view;
@@ -329,6 +331,8 @@ struct radv_device {
    struct radv_address_binding_tracker *addr_binding_tracker;
 
    struct radv_compiler_info compiler_info;
+
+   struct radv_image_process_handle *imgprocess_handle;
 
    struct radv_shader_abort_data shader_abort;
 

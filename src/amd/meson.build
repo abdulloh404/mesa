@@ -20,6 +20,9 @@ endif
 if with_amd_vk or with_gallium_radeonsi
   subdir('addrlib')
   subdir('common')
+  subdir('vpelib')
+  subdir('gmlib')
+  subdir('lanczoslib')
   if amd_with_llvm
     subdir('llvm')
   else
@@ -33,10 +36,4 @@ if with_amd_vk
   if with_aco_tests
     subdir('compiler/tests')
   endif
-endif
-
-if with_gallium_radeonsi
-  subdir('vpelib')
-  subdir('gmlib')
-  subdir('lanczoslib')
 endif

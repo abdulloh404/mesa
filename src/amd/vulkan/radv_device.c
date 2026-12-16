@@ -1522,6 +1522,9 @@ radv_destroy_device(struct radv_device *device, const VkAllocationCallbacks *pAl
    if (device->capture_replay_arena_vas)
       _mesa_hash_table_u64_destroy(device->capture_replay_arena_vas);
 
+   if (device->imgprocess_handle)
+      radv_destroy_image_process_handle(device);
+
    if (device->ws)
       device->ws->destroy(device->ws);
 
@@ -1846,6 +1849,18 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
 
    if (device->vk.enabled_features.rayTracingPipelineShaderGroupHandleCaptureReplay) {
       device->capture_replay_arena_vas = _mesa_hash_table_u64_create(NULL);
+   }
+
+   /* An old way to enable extension ? */
+   for (unsigned i = 0; i < pCreateInfo->enabledExtensionCount; i++) {
+      if (!strcmp(pCreateInfo->ppEnabledExtensionNames[i], "VK_AMD_image_process")) {
+         device->imgprocess_handle = radv_create_image_process_handle(device);
+         if (!device->imgprocess_handle) {
+            result = VK_ERROR_EXTENSION_NOT_PRESENT;
+            goto fail;
+         }
+         break;
+      }
    }
 
    radv_device_init_rdp(device);

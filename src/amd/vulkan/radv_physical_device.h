@@ -191,6 +191,7 @@ struct radv_physical_device {
    uint32_t encoder_interface_version;
    bool video_encode_enabled;
    bool video_decode_enabled;
+   bool image_process_enabled;
 
    uint32_t tess_distribution_mode;
 

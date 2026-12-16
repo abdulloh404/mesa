@@ -33,6 +33,7 @@
 #include "radv_pipeline_rt.h"
 #include "radv_video.h"
 #include "radv_wsi.h"
+#include "radv_image_process.h"
 
 #ifdef _WIN32
 typedef void *drmDevicePtr;
@@ -145,6 +146,15 @@ radv_video_encode_queue_enabled(const struct radv_physical_device *pdev)
 
    return pdev->video_encode_enabled && pdev->info.ip[AMD_IP_VCN_ENC].num_queues > 0 &&
           !(instance->queue_disable_flags & RADV_QUEUE_DISABLE_VIDEO_ENC);
+}
+
+static bool
+radv_vpe_queue_enabled(const struct radv_physical_device *pdev)
+{
+   const struct radv_instance *instance = radv_physical_device_instance(pdev);
+
+   return pdev->image_process_enabled && pdev->info.ip[AMD_IP_VPE].num_queues > 0 &&
+          !(instance->queue_disable_flags & RADV_QUEUE_DISABLE_IMAGE_PROCESS);
 }
 
 bool
@@ -415,6 +425,11 @@ radv_physical_device_init_queue_table(struct radv_physical_device *pdev)
 
    if (radv_video_encode_queue_enabled(pdev)) {
       pdev->vk_queue_to_radv[idx] = RADV_QUEUE_VIDEO_ENC;
+      idx++;
+   }
+
+   if (radv_vpe_queue_enabled(pdev)) {
+      pdev->vk_queue_to_radv[idx] = RADV_QUEUE_IMAGE_PROCESS;
       idx++;
    }
 
@@ -1003,6 +1018,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .VALVE_shader_mixed_float_dot_product = pdev->info.compiler_info.has_accelerated_dot_product,
       .VALVE_video_encode_rgb_conversion =
          pdev->video_encode_enabled && pdev->info.video_caps.enc[AC_VIDEO_CODEC_AVC].efc,
+      .AMD_image_process = true,
    };
    *out_ext = ext;
 }
@@ -2903,6 +2919,7 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
 
    radv_probe_video_decode(pdev);
    radv_probe_video_encode(pdev);
+   radv_probe_vpe(pdev);
 
    radv_physical_device_init_mem_types(pdev);
 
@@ -3048,6 +3065,9 @@ radv_get_physical_device_queue_family_properties(struct radv_physical_device *pd
    if (radv_video_encode_queue_enabled(pdev))
       num_queue_families++;
 
+   if (radv_vpe_queue_enabled(pdev))
+      num_queue_families++;
+
    if (radv_dedicated_sparse_queue_enabled(pdev)) {
       num_queue_families++;
    }
@@ -3120,6 +3140,19 @@ radv_get_physical_device_queue_family_properties(struct radv_physical_device *pd
             .queueFlags = VK_QUEUE_VIDEO_ENCODE_BIT_KHR,
             .queueCount = pdev->info.ip[AMD_IP_VCN_ENC].num_queues,
             .timestampValidBits = pdev->info.video_caps.queue[AMD_IP_VCN_ENC].timestamp ? 64 : 0,
+            .minImageTransferGranularity = (VkExtent3D){1, 1, 1},
+         };
+         idx++;
+      }
+   }
+
+   /* Vulkan Extension for VPE */
+   if (radv_vpe_queue_enabled(pdev)) {
+      if (*pCount > idx) {
+         *pQueueFamilyProperties[idx] = (VkQueueFamilyProperties){
+            .queueFlags = VK_QUEUE_IMAGE_PROCESS_BIT_AMD,
+            .queueCount = pdev->info.ip[AMD_IP_VPE].num_queues,
+            .timestampValidBits = 0,
             .minImageTransferGranularity = (VkExtent3D){1, 1, 1},
          };
          idx++;
