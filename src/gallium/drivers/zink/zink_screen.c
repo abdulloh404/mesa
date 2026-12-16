@@ -1,5 +1,6 @@
 /*
  * Copyright 2018 Collabora Ltd.
+ * Copyright 2026 NXP
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -639,6 +640,8 @@ zink_init_shader_caps(struct zink_screen *screen)
           screen->info.shader_float16_int8_feats.shaderFloat16);
       caps->fp16_no_denorms = caps->fp16 && !screen->info.props12.shaderDenormPreserveFloat16
          && screen->info.props12.shaderDenormFlushToZeroFloat16;
+      caps->fp32_no_denorms = !screen->info.props12.shaderDenormPreserveFloat32
+         && screen->info.props12.shaderDenormFlushToZeroFloat32;
       caps->glsl_16bit_load_dst = true;
 
       caps->int16 = screen->info.feats.features.shaderInt16;

@@ -1,4 +1,5 @@
 // Copyright 2020 Red Hat.
+// Copyright 2026 NXP
 // SPDX-License-Identifier: MIT
 
 use crate::api::icd::*;
@@ -229,6 +230,10 @@ impl DeviceProgramBuild {
             bin.extend_from_slice(libclc.source_hash());
             bin.extend_from_slice(name.to_bytes());
 
+            // The denorm hint can change the NIR float controls without
+            // changing the input SPIR-V.
+            bin.push(self.options.allow_fp32_denorm_flush.into());
+
             Some(cache.gen_key(&bin))
         } else {
             None
@@ -252,7 +257,7 @@ impl DeviceProgramBuild {
                 device
                     .screen
                     .nir_shader_compiler_options(mesa_shader_stage::MESA_SHADER_COMPUTE),
-                device.spirv_to_nir_opts(),
+                device.spirv_to_nir_opts(self.options.allow_fp32_denorm_flush),
                 &device.lib_clc,
                 log.as_mut(),
             )
@@ -282,6 +287,7 @@ struct ParsedCompileOptions {
     raw_string: CString,
     clc_target: Option<CLVersion>,
     create_lib: bool,
+    allow_fp32_denorm_flush: bool,
 }
 
 impl ParsedCompileOptions {
@@ -351,9 +357,7 @@ impl CompileOptions {
                 | "-cl-strict-aliasing"
                 | "-cl-mad-enable"
                 | "-cl-no-signed-zeros"
-                | "-cl-unsafe-math-optimizations"
                 | "-cl-finite-math-only"
-                | "-cl-fast-relaxed-math"
                 | "-cl-uniform-work-group-size"
                 // Warning Options
                 | "-w"
@@ -374,7 +378,14 @@ impl CompileOptions {
                 "-cl-std=CL3.0" => parsed_options.clc_target = Some(CLVersion::Cl3_0),
                 "-cl-std=CL3.1" => parsed_options.clc_target = Some(CLVersion::Cl3_1),
                 "-cl-denorms-are-zero" => {
-                    strings.push(c"-fdenormal-fp-math=positive-zero".to_owned());
+                    parsed_options.allow_fp32_denorm_flush = true;
+                }
+                // Fast relaxed math implies unsafe math, which in turn
+                // implies -cl-denorms-are-zero. Clang still handles the
+                // other optimizations enabled by these flags.
+                "-cl-unsafe-math-optimizations" | "-cl-fast-relaxed-math" => {
+                    parsed_options.allow_fp32_denorm_flush = true;
+                    strings.push(CString::new(token).unwrap());
                 }
                 "-create-library" => {
                     parsed_options.create_lib = true;

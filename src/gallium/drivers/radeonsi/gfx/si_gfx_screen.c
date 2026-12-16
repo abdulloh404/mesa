@@ -1,5 +1,6 @@
 /*
  * Copyright 2026 Advanced Micro Devices, Inc.
+ * Copyright 2026 NXP
  *
  * SPDX-License-Identifier: MIT
  */
@@ -423,6 +424,9 @@ static void si_init_shader_caps(struct si_screen *sscreen)
       caps->fp16 = has_16bit_alu;
       caps->fp16_derivatives = has_16bit_alu;
       caps->fp16_const_buffers = has_16bit_alu;
+      /* FP32 denormals can't be enabled because they break output modifiers
+       * and v_mad_f32 and are very slow on GFX6-7. */
+      caps->fp32_no_denorms = true;
       caps->int16 = has_16bit_alu;
       caps->glsl_16bit_consts = has_16bit_alu;
       caps->glsl_16bit_load_dst = sscreen->info.gfx_level >= GFX9;

@@ -1,6 +1,7 @@
 /**************************************************************************
  *
  * Copyright 2007 VMware, Inc.
+ * Copyright 2026 NXP
  * All Rights Reserved.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
@@ -836,6 +837,7 @@ struct pipe_shader_caps {
    bool fp16_derivatives;
    bool fp16_const_buffers;
    bool fp16_no_denorms;
+   bool fp32_no_denorms;
    bool int16;
    bool glsl_16bit_consts;
    bool glsl_16bit_load_dst; /* fp16 or int16 is AND'ed with this */
