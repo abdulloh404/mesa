@@ -1,5 +1,6 @@
 /*
  * Copyright © 2017 Intel Corporation
+ * Copyright © 2026 NXP
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -33,6 +34,7 @@
 #include "vk_physical_device.h"
 #include "vk_log.h"
 #include "vk_util.h"
+#include "vk_drm_syncobj.h"
 #include "drm-uapi/drm_fourcc.h"
 #include "drm-uapi/dma-buf.h"
 #include "util/libsync.h"
@@ -392,29 +394,87 @@ wsi_drm_init_swapchain_implicit_sync(struct wsi_swapchain *chain)
                                       &chain->dma_buf_semaphore);
 }
 
+enum wsi_explicit_sync_state_flags
+{
+   WSI_ES_STATE_RELEASE_MATERIALIZED = (1u << 0),
+   WSI_ES_STATE_RELEASE_SIGNALLED    = (1u << 1),
+   WSI_ES_STATE_ACQUIRE_SIGNALLED    = (1u << 2),
+};
+
+/* Returns an already signalled sync.
+ *
+ * Pass a non-zero initial value so the sync is born signalled.  For a binary
+ * DRM syncobj vk_drm_syncobj_init() turns this into DRM_SYNCOBJ_CREATE_SIGNALED,
+ * so this costs a single ioctl rather than a SYNCOBJ_CREATE + SYNCOBJ_SIGNAL
+ * pair.
+ */
 static VkResult
 wsi_create_sync_imm(struct vk_device *device, struct vk_sync **sync_out)
 {
    const struct vk_sync_type *sync_type =
       get_sync_file_sync_type(device, VK_SYNC_FEATURE_CPU_WAIT);
+
+   return vk_sync_create(device, sync_type, VK_SYNC_IS_SHAREABLE,
+                         1 /* initial_value */, sync_out);
+}
+
+/* Merge the acquire and release timeline points inside the kernel.
+ *
+ * Stack both points onto a temporary timeline syncobj at two different points,
+ * then transfer the whole chain out as a binary payload.  Waiting on a
+ * dma_fence_chain waits on every point in the chain, so the result is
+ * equivalent to the sync_file merge but avoids creating sync_file objects.
+ *
+ * Returns VK_ERROR_FEATURE_NOT_PRESENT when this cannot be done (e.g. the sync
+ * type is not a raw DRM syncobj), in which case the caller falls back to the
+ * sync_file path.
+ */
+static VkResult
+wsi_create_sync_for_image_syncobj_transfer(struct vk_device *device,
+                                           const struct wsi_image *image,
+                                           const struct vk_sync_type *sync_type,
+                                           struct vk_sync **sync_out)
+{
    struct vk_sync *sync = NULL;
+   uint32_t chain_syncobj = 0;
    VkResult result;
+
+   if (device->sync->transfer == NULL)
+      return VK_ERROR_FEATURE_NOT_PRESENT;
 
    result = vk_sync_create(device, sync_type, VK_SYNC_IS_SHAREABLE, 0, &sync);
    if (result != VK_SUCCESS)
-      goto error;
+      return VK_ERROR_FEATURE_NOT_PRESENT;
 
-   result = vk_sync_signal(device, sync, 0);
-   if (result != VK_SUCCESS)
-      goto error;
+   struct vk_drm_syncobj *sobj = vk_sync_as_drm_syncobj(sync);
+   if (sobj == NULL)
+      goto fail;
 
+   if (device->sync->create(device->sync, 0, &chain_syncobj))
+      goto fail;
+
+   /* Stack both timeline points onto the temporary timeline. */
+   for (uint32_t i = 0; i < WSI_ES_COUNT; i++) {
+      if (device->sync->transfer(device->sync, chain_syncobj, i + 1,
+                                 image->explicit_sync[i].handle,
+                                 image->explicit_sync[i].timeline, 0))
+         goto fail;
+   }
+
+   /* Pull the whole chain out as a binary payload. */
+   if (device->sync->transfer(device->sync, sobj->syncobj, 0,
+                              chain_syncobj, 0, 0))
+      goto fail;
+
+   device->sync->destroy(device->sync, chain_syncobj);
    *sync_out = sync;
-   goto done;
+   return VK_SUCCESS;
 
-error:
+fail:
+   if (chain_syncobj)
+      device->sync->destroy(device->sync, chain_syncobj);
    vk_sync_destroy(device, sync);
-done:
-   return result;
+   return VK_ERROR_FEATURE_NOT_PRESENT;
 }
 
 /**
@@ -443,8 +503,27 @@ wsi_create_sync_for_image_syncobj(const struct wsi_swapchain *chain,
       return wsi_create_sync_imm(device, sync_out);
    }
 
-   /* Transfer over to a new sync file with a
-    * surrogate handle.
+   /* If both timeline points already signalled when the image was picked,
+    * the merged fence would be already signalled.  Skip the merge.
+    */
+   if ((image->explicit_sync_state & (WSI_ES_STATE_ACQUIRE_SIGNALLED |
+                                      WSI_ES_STATE_RELEASE_SIGNALLED)) ==
+       (WSI_ES_STATE_ACQUIRE_SIGNALLED | WSI_ES_STATE_RELEASE_SIGNALLED))
+      return wsi_create_sync_imm(device, sync_out);
+
+   /* Try merging inside the kernel, which avoids creating sync_file objects. */
+   result = wsi_create_sync_for_image_syncobj_transfer(device, image,
+                                                       sync_type, sync_out);
+   if (result != VK_ERROR_FEATURE_NOT_PRESENT)
+      return result;
+
+   /* The kernel side merge is not usable here.  Reset result, the error paths
+    * below share it via goto fail.
+    */
+   result = VK_SUCCESS;
+
+   /* Fall back to transferring both points over to sync files and merging
+    * those with a surrogate handle.
     */
    for (uint32_t i = 0; i < WSI_ES_COUNT; i++) {
       if (device->sync->create(device->sync, 0, &tmp_handles[i])) {
@@ -941,13 +1020,6 @@ wsi_drm_configure_image(const struct wsi_swapchain *chain,
    }
 }
 
-enum wsi_explicit_sync_state_flags
-{
-   WSI_ES_STATE_RELEASE_MATERIALIZED = (1u << 0),
-   WSI_ES_STATE_RELEASE_SIGNALLED    = (1u << 1),
-   WSI_ES_STATE_ACQUIRE_SIGNALLED    = (1u << 2),
-};
-
 /* Levels of "freeness"
  * 0 -> Acquire Signalled + Release Signalled
  * 1 -> Acquire Signalled + Release Materialized
@@ -996,22 +1068,38 @@ wsi_drm_images_explicit_sync_state(struct vk_device *device, int count, uint32_t
    if (ret)
       goto done;
 
+   bool have_fully_free_image = false;
    for (i = 0; i < count; i++) {
       image = images[indices[i]];
 
       if (points[i * WSI_ES_COUNT + WSI_ES_ACQUIRE] >= image->explicit_sync[WSI_ES_ACQUIRE].timeline)
          flags[i] |= WSI_ES_STATE_ACQUIRE_SIGNALLED;
 
-      if (points[i * WSI_ES_COUNT + WSI_ES_RELEASE] >= image->explicit_sync[WSI_ES_RELEASE].timeline) {
+      if (points[i * WSI_ES_COUNT + WSI_ES_RELEASE] >= image->explicit_sync[WSI_ES_RELEASE].timeline)
          flags[i] |= WSI_ES_STATE_RELEASE_SIGNALLED | WSI_ES_STATE_RELEASE_MATERIALIZED;
-      } else {
-         uint32_t first_signalled;
-         ret = device->sync->timeline_wait(device->sync, &handles[i * WSI_ES_COUNT + WSI_ES_RELEASE],
-                                           &image->explicit_sync[WSI_ES_RELEASE].timeline, 1, 0,
-                                           DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE, &first_signalled);
-         if (ret == 0)
-            flags[i] |= WSI_ES_STATE_RELEASE_MATERIALIZED;
-      }
+
+      if (flags[i] == wsi_explicit_sync_free_levels[0])
+         have_fully_free_image = true;
+   }
+
+   /* A fully free image is always picked, so the lower free levels are never
+    * looked at.  Skip the waits needed to fill them in.
+    */
+   if (have_fully_free_image)
+      goto done;
+
+   for (i = 0; i < count; i++) {
+      if (flags[i] & WSI_ES_STATE_RELEASE_MATERIALIZED)
+         continue;
+
+      image = images[indices[i]];
+
+      uint32_t first_signalled;
+      ret = device->sync->timeline_wait(device->sync, &handles[i * WSI_ES_COUNT + WSI_ES_RELEASE],
+                                        &image->explicit_sync[WSI_ES_RELEASE].timeline, 1, 0,
+                                        DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE, &first_signalled);
+      if (ret == 0)
+         flags[i] |= WSI_ES_STATE_RELEASE_MATERIALIZED;
    }
 
 done:
@@ -1075,6 +1163,7 @@ wsi_drm_wait_for_explicit_sync_release(struct wsi_swapchain *chain,
       uint32_t free_level = wsi_explicit_sync_free_levels[free_level_idx];
 
       uint64_t present_serial = UINT64_MAX;
+      uint32_t chosen_idx = 0;
       for (uint32_t i = 0; i < unacquired_image_count; i++) {
          /* Pick the image that was presented longest ago inside
           * of this free level, so it has the highest chance of
@@ -1083,11 +1172,14 @@ wsi_drm_wait_for_explicit_sync_release(struct wsi_swapchain *chain,
          if ((flags[i] & free_level) == free_level &&
              images[indices[i]]->present_serial < present_serial) {
             *image_index = indices[i];
+            chosen_idx = i;
             present_serial = images[indices[i]]->present_serial;
          }
       }
-      if (present_serial != UINT64_MAX)
+      if (present_serial != UINT64_MAX) {
+         images[*image_index]->explicit_sync_state = flags[chosen_idx];
          goto done;
+      }
    }
 
    /* Use DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE so we do not need to wait for the
@@ -1106,6 +1198,7 @@ wsi_drm_wait_for_explicit_sync_release(struct wsi_swapchain *chain,
       goto done;
 
    *image_index = indices[first_signalled];
+   images[*image_index]->explicit_sync_state = 0;
 done:
    STACK_ARRAY_FINISH(flags);
    STACK_ARRAY_FINISH(indices);
