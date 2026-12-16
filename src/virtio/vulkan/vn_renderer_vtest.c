@@ -52,6 +52,8 @@ struct vtest {
 
    struct vn_instance *instance;
 
+   /* always acquire dma_buf_import_mutex before sock_mutex */
+   mtx_t dma_buf_import_mutex;
    mtx_t sock_mutex;
    int sock_fd;
 
@@ -679,6 +681,16 @@ vtest_bo_destroy(struct vn_renderer *renderer, struct vn_renderer_bo *_bo)
    struct vtest *vtest = (struct vtest *)renderer;
    struct vtest_bo *bo = (struct vtest_bo *)_bo;
 
+   mtx_lock(&vtest->dma_buf_import_mutex);
+
+   /* same as virtgpu_bo_destroy */
+   if (vn_refcount_is_valid(&bo->base.refcount) || !bo->base.res_id) {
+      mtx_unlock(&vtest->dma_buf_import_mutex);
+      return false;
+   }
+
+   atomic_thread_fence(memory_order_acquire);
+
    if (bo->base.mmap_ptr)
       munmap(bo->base.mmap_ptr, bo->base.mmap_size);
    if (bo->res_fd >= 0)
@@ -687,6 +699,9 @@ vtest_bo_destroy(struct vn_renderer *renderer, struct vn_renderer_bo *_bo)
    mtx_lock(&vtest->sock_mutex);
    vtest_vcmd_resource_unref(vtest, bo->base.res_id);
    mtx_unlock(&vtest->sock_mutex);
+
+   bo->base.res_id = 0;
+   mtx_unlock(&vtest->dma_buf_import_mutex);
 
    return true;
 }
@@ -748,7 +763,9 @@ vtest_bo_create_from_device_memory(
       size = st.st_size;
    }
 
+   mtx_lock(&vtest->dma_buf_import_mutex);
    struct vtest_bo *bo = util_sparse_array_get(&vtest->bo_array, res_id);
+   assert(!bo->base.res_id);
    *bo = (struct vtest_bo){
       .base = {
          .refcount = VN_REFCOUNT_INIT(1),
@@ -758,6 +775,7 @@ vtest_bo_create_from_device_memory(
       .res_fd = res_fd,
       .blob_flags = blob_flags,
    };
+   mtx_unlock(&vtest->dma_buf_import_mutex);
 
    *out_bo = &bo->base;
 
@@ -953,6 +971,7 @@ vtest_destroy(struct vn_renderer *renderer,
    }
 
    mtx_destroy(&vtest->sock_mutex);
+   mtx_destroy(&vtest->dma_buf_import_mutex);
    util_sparse_array_finish(&vtest->shmem_array);
    util_sparse_array_finish(&vtest->bo_array);
 
@@ -1016,6 +1035,7 @@ vtest_init(struct vtest *vtest)
    util_sparse_array_init(&vtest->bo_array, sizeof(struct vtest_bo), 1024);
 
    mtx_init(&vtest->sock_mutex, mtx_plain);
+   mtx_init(&vtest->dma_buf_import_mutex, mtx_plain);
 
    /* disallow VTEST_DEFAULT_SOCKET_NAME on vtest fallback */
    if (!VN_DEBUG(VTEST) && !socket_name)
