@@ -72,7 +72,7 @@ pub trait Instruction<S: EnumAsU8 + 'static, L: EnumAsU8 + 'static> {
 
 #[derive(Clone, Copy)]
 pub struct EncodedSrc<S: Copy> {
-    pub encoded: u8,
+    pub encoded: u16,
     pub swizzle: S,
     pub abs: bool,
     pub neg: bool,
@@ -119,5 +119,5 @@ pub struct SrWriteLanes<L: Copy> {
 
 pub mod v9 {
     use kraid_proc_macros::*;
-    gen_isa_encode!(9..=14);
+    gen_isa_encode!(9..=15);
 }

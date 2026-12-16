@@ -1150,9 +1150,13 @@ panfrost_create_screen(int fd, const struct pipe_screen_config *config,
       return NULL;
    }
 
-   for (unsigned i = 0; i <= MESA_SHADER_COMPUTE; i++)
+   for (unsigned i = 0; i <= MESA_SHADER_COMPUTE; i++) {
+      if (!(screen->base.shader_caps[i].supported_irs &
+            (1 << PIPE_SHADER_IR_NIR)))
+         continue;
       screen->base.nir_options[i] =
          pan_get_nir_shader_compiler_options(dev->arch, i, false);
+   }
 
    switch (dev->arch) {
    case 4:
@@ -1184,6 +1188,9 @@ panfrost_create_screen(int fd, const struct pipe_screen_config *config,
       break;
    case 14:
       panfrost_cmdstream_screen_init_v14(screen);
+      break;
+   case 15:
+      panfrost_cmdstream_screen_init_v15(screen);
       break;
    default:
       debug_printf("panfrost: Unhandled architecture major %d", dev->arch);

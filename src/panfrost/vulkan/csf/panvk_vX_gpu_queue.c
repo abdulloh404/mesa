@@ -177,7 +177,7 @@ init_render_desc_ringbuf(struct panvk_gpu_queue *queue)
       .alignment = 64,
    };
 
-   ringbuf->syncobj = panvk_pool_alloc_mem(&dev->mempools.rw, alloc_info);
+   ringbuf->syncobj = panvk_pool_alloc_mem(&dev->mempools.sync, alloc_info);
    if (!panvk_priv_mem_check_alloc(ringbuf->syncobj))
       return panvk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
                           "Failed to create the render desc ringbuf context");
@@ -438,7 +438,7 @@ init_subqueue(struct panvk_gpu_queue *queue, enum panvk_subqueue_id subqueue)
    panvk_priv_mem_write(subq->context, 0, struct panvk_cs_subqueue_context,
                         cs_ctx) {
       *cs_ctx = (struct panvk_cs_subqueue_context){
-         .syncobjs = panvk_priv_mem_dev_addr(queue->syncobjs),
+         .syncobjs = panvk_priv_mem_sync_addr(queue->syncobjs),
          .debug.tracebuf.cs = subq->tracebuf.addr.dev,
 #if PAN_ARCH == 10
          /* On the VT/COMPUTE queue, the first iter_sb will skipped since
@@ -466,7 +466,7 @@ init_subqueue(struct panvk_gpu_queue *queue, enum panvk_subqueue_id subqueue)
          /* Initialize the ringbuf */
          cs_ctx->render.desc_ringbuf = (struct panvk_cs_desc_ringbuf){
             .syncobj =
-               panvk_priv_mem_dev_addr(queue->render_desc_ringbuf.syncobj),
+               panvk_priv_mem_sync_addr(queue->render_desc_ringbuf.syncobj),
             .ptr = queue->render_desc_ringbuf.addr.dev,
             .pos = 0,
          };
@@ -614,7 +614,8 @@ init_queue(struct panvk_gpu_queue *queue)
       .alignment = 64,
    };
 
-   queue->syncobjs = panvk_pool_alloc_mem(&dev->mempools.rw, alloc_info);
+   queue->syncobjs =
+      panvk_pool_alloc_mem(&dev->mempools.sync, alloc_info);
    if (!panvk_priv_mem_check_alloc(queue->syncobjs))
       return panvk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
                           "Failed to allocate subqueue sync objects");
@@ -1524,7 +1525,7 @@ panvk_per_arch(gpu_queue_check_status)(struct vk_queue *vk_queue)
    for (uint32_t i = 0; i < PANVK_SUBQUEUE_COUNT; i++) {
       panvk_priv_mem_readback(queue->subqueues[i].context, 0,
                               struct panvk_cs_subqueue_context, subq_ctx) {
-         if (subq_ctx->last_error != 0) {
+         if (subq_ctx->error != 0) {
             /* Check printf buffer one more time before exiting */
             u_printf_with_ctx(stdout, &dev->printf.ctx);
 

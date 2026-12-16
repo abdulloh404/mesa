@@ -110,19 +110,16 @@ finish_cs(struct panvk_cmd_buffer *cmdbuf, uint32_t subqueue)
 
    /* save CS error if non-zero */
    if (cmdbuf->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY) {
-      struct cs_index sync_addr = cs_scratch_reg64(b, 0);
-      struct cs_index error = cs_scratch_reg32(b, 2);
+      struct cs_index prev_error = cs_scratch_reg32(b, 0);
 
-      cs_load64_to(b, sync_addr, cs_subqueue_ctx_reg(b),
-                   offsetof(struct panvk_cs_subqueue_context, syncobjs));
-      cs_load32_to(b, error, sync_addr,
-                   sizeof(struct panvk_cs_sync64) * subqueue +
-                      offsetof(struct panvk_cs_sync64, error));
-      cs_flush_loads(b);
+      cs_load32_to(b, prev_error, cs_subqueue_ctx_reg(b),
+                   offsetof(struct panvk_cs_subqueue_context, error));
 
-      cs_if(b, MALI_CS_CONDITION_NEQUAL, error) {
-         cs_store32(b, error, cs_subqueue_ctx_reg(b),
-                    offsetof(struct panvk_cs_subqueue_context, last_error));
+      /* If the error was not zero, preserve it. */
+      cs_if(b, MALI_CS_CONDITION_EQUAL, prev_error) {
+         cs_store_state(b, cs_subqueue_ctx_reg(b),
+                        offsetof(struct panvk_cs_subqueue_context, error),
+                        MALI_CS_STATE_ERROR_STATUS, cs_now());
          cs_flush_stores(b);
       }
    }
@@ -957,6 +954,7 @@ panvk_create_cmdbuf(struct vk_command_pool *vk_pool, VkCommandBufferLevel level,
       &cmdbuf->state.gfx.dynamic.sl;
 
    struct panvk_pool_properties cs_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_NORMAL,
       .create_flags =
          panvk_device_adjust_bo_flags(device, PAN_KMOD_BO_FLAG_WB_MMAP),
       .slab_size = 64 * 1024,
@@ -968,6 +966,7 @@ panvk_create_cmdbuf(struct vk_command_pool *vk_pool, VkCommandBufferLevel level,
    panvk_pool_init(&cmdbuf->cs_pool, device, &pool->cs_bo_pool, NULL, &cs_pool_props);
 
    struct panvk_pool_properties desc_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_NORMAL,
       .create_flags =
          panvk_device_adjust_bo_flags(device, PAN_KMOD_BO_FLAG_WB_MMAP),
       .slab_size = 64 * 1024,
@@ -980,6 +979,7 @@ panvk_create_cmdbuf(struct vk_command_pool *vk_pool, VkCommandBufferLevel level,
                    &desc_pool_props);
 
    struct panvk_pool_properties tls_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_NORMAL,
       .create_flags =
          panvk_device_adjust_bo_flags(device, PAN_KMOD_BO_FLAG_NO_MMAP),
       .slab_size = 64 * 1024,

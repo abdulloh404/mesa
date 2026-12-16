@@ -226,6 +226,11 @@ panthor_dev_query_props(struct panthor_kmod_dev *panthor_dev)
    if (pan_kmod_driver_version_at_least(&panthor_dev->base.driver, 1, 9))
       props->supported_vm_op_flags |= PAN_KMOD_VM_OP_OP_MAP_SPARSE;
 
+   /* FIXME: pick the right version */
+   if (pan_kmod_driver_version_at_least(&panthor_dev->base.driver, 1, 11) &&
+       pan_arch(props->gpu_id) >= 15)
+      props->supported_vm_op_flags |= PAN_KMOD_VM_OP_SYNCBUF;
+
    static_assert(sizeof(props->texture_features) ==
                     sizeof(panthor_dev->props.gpu.texture_features),
                  "Mismatch in texture_features array size");
@@ -1285,16 +1290,23 @@ panthor_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
          }
 
          if (ops[i].va.start == PAN_KMOD_VM_MAP_AUTO_VA) {
-            bind_ops[i].va = panthor_kmod_vm_alloc_va(panthor_vm, ops[i].map.bo,
-                                                      bind_ops[i].size);
-            if (!bind_ops[i].va) {
-               mesa_loge("VA allocation failed");
-               ret = -1;
-               goto out_update_vas;
+            if (ops[i].flags & PAN_KMOD_VM_OP_SYNCBUF) {
+               bind_ops[i].va = 0;
+            } else {
+               bind_ops[i].va = panthor_kmod_vm_alloc_va(
+                  panthor_vm, ops[i].map.bo, bind_ops[i].size);
+               if (!bind_ops[i].va) {
+                  mesa_loge("VA allocation failed");
+                  ret = -1;
+                  goto out_update_vas;
+               }
             }
          } else {
             bind_ops[i].va = ops[i].va.start;
          }
+
+         if (ops[i].flags & PAN_KMOD_VM_OP_SYNCBUF)
+            bind_ops[i].flags |= DRM_PANTHOR_VM_BIND_OP_SYNCBUF;
 
          if (!(ops[i].flags & PAN_KMOD_VM_OP_OP_MAP_SPARSE)) {
             if (ops[i].map.bo->flags & PAN_KMOD_BO_FLAG_EXECUTABLE)
@@ -1356,6 +1368,11 @@ out_update_vas:
           !ret) {
          panthor_kmod_vm_free_va(panthor_vm, bind_ops[i].va, bind_ops[i].size);
       }
+
+      /* Propagate the allocated VA back to the caller. */
+      if (ops[i].type == PAN_KMOD_VM_OP_TYPE_MAP &&
+          (ops[i].flags & PAN_KMOD_VM_OP_SYNCBUF) && !ret)
+         ops[i].va.start = bind_ops[i].va;
    }
 
    if (bind_ops != bind_ops_storage)

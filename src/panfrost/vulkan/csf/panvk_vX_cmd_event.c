@@ -51,6 +51,16 @@ panvk_per_arch(CmdResetEvent2)(VkCommandBuffer commandBuffer, VkEvent _event,
 
          cs_default(b) {
             cs_move32_to(b, seqno, 0);
+
+            if (PAN_ARCH >= 15) {
+               cs_move64_to(b, sync_addr,
+                            panvk_priv_mem_sync_addr(event->syncobjs) +
+                               (i * sizeof(struct panvk_cs_sync32)));
+            } else {
+               assert(panvk_priv_mem_sync_addr(event->syncobjs) ==
+                      panvk_priv_mem_dev_addr(event->syncobjs));
+            }
+
             cs_sync32_set(b, false, MALI_CS_SYNC_SCOPE_CSG, seqno, sync_addr,
                           cs_defer(sb_mask | SB_MASK(DEFERRED_FLUSH),
                                    SB_ID(DEFERRED_SYNC)));
@@ -157,6 +167,15 @@ panvk_per_arch(CmdSetEvent2)(VkCommandBuffer commandBuffer, VkEvent _event,
                                cs_defer(sb_mask, SB_ID(DEFERRED_FLUSH)));
             }
 
+            if (PAN_ARCH >= 15) {
+               cs_move64_to(b, sync_addr,
+                            panvk_priv_mem_dev_addr(event->syncobjs) +
+                               (i * sizeof(struct panvk_cs_sync32)));
+            } else {
+               assert(panvk_priv_mem_dev_addr(event->syncobjs) ==
+                      panvk_priv_mem_sync_addr(event->syncobjs));
+            }
+
             cs_move32_to(b, seqno, 1);
             cs_sync32_set(b, false, MALI_CS_SYNC_SCOPE_CSG, seqno, sync_addr,
                           cs_defer(sb_mask | SB_MASK(DEFERRED_FLUSH),
@@ -216,7 +235,7 @@ cmd_wait_event(struct panvk_cmd_buffer *cmdbuf, struct panvk_event *event,
          struct cs_index seqno = cs_scratch_reg32(b, 2);
 
          cs_move64_to(b, sync_addr,
-                      panvk_priv_mem_dev_addr(event->syncobjs) +
+                      panvk_priv_mem_sync_addr(event->syncobjs) +
                          (j * sizeof(struct panvk_cs_sync32)));
 
          cs_move32_to(b, seqno, 0);

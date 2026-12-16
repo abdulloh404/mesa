@@ -1811,13 +1811,13 @@ panvk_compile_shader(struct panvk_device *dev,
          nir->info.fs.uses_sample_shading = true;
 
       /* We need to lower input attachments before we lower descriptors */
-      NIR_PASS(_, nir, panvk_per_arch(nir_lower_input_attachment_loads),
-               state, &variant->fs.input_attachment_read);
+      NIR_PASS(_, nir, panvk_per_arch(nir_lower_input_attachment_loads), state,
+               &variant->fs.input_attachment_read, inputs.arch);
 
       NIR_PASS(_, nir, panvk_nir_lower_tile_image,
                &variant->fs.tile_image_color_read,
-               &variant->fs.tile_image_z_read,
-               &variant->fs.tile_image_s_read);
+               &variant->fs.tile_image_z_read, &variant->fs.tile_image_s_read,
+               inputs.arch);
 
       /* Lower input intrinsics for fragment shaders early to get the max
        * number of varying loads, as this number is required during descriptor

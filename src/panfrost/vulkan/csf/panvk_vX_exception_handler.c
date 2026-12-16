@@ -381,7 +381,8 @@ panvk_per_arch(init_tiler_oom)(struct panvk_device *device)
 {
    const bool tracing_enabled = PANVK_DEBUG(TRACE);
    VkResult result = panvk_priv_bo_create(
-      device, TILER_OOM_HANDLER_MAX_SIZE * 2 * MAX_RTS,
+      device, PANVK_PRIV_BO_TYPE_NORMAL,
+      TILER_OOM_HANDLER_MAX_SIZE * 2 * MAX_RTS,
       panvk_device_adjust_bo_flags(device, PAN_KMOD_BO_FLAG_WB_MMAP),
       VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, "Tiler OOM handlers",
       &device->tiler_oom.handlers_bo);

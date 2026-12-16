@@ -880,12 +880,11 @@ GENX(pan_blend_create_shader)(const struct pan_blend_state *state,
    if (PAN_ARCH >= 6) {
       nir_def *sample_id =
          rt_state->nr_samples > 1 ? nir_load_sample_id(b) : nir_imm_int(b, 0);
-      dest = nir_load_tile_pan(b,
-         4, dest_bit_size,
+      dest = nir_load_tile_pan(
+         b, 4, dest_bit_size,
          pan_nir_tile_rt_sample(b, nir_imm_int(b, rt), sample_id),
-         pan_nir_tile_default_coverage(b),
-         nir_imm_int(b, opaque_blend_desc >> 32),
-         .dest_type = dest_type,
+         pan_nir_tile_default_coverage(b, PAN_ARCH),
+         nir_imm_int(b, opaque_blend_desc >> 32), .dest_type = dest_type,
          .io_semantics.location = FRAG_RESULT_DATA0 + rt,
          .io_semantics.num_slots = 1);
    } else {
@@ -923,12 +922,14 @@ GENX(pan_blend_create_shader)(const struct pan_blend_state *state,
    /* Only write the destination if it changed */
    if (color != dest) {
       if (PAN_ARCH >= 6) {
-         nir_blend_pan(b, nir_load_cumulative_coverage_pan(b),
-                       nir_imm_int64(b, opaque_blend_desc),
-                       color,
-                       .src_type = dest_type,
-                       .io_semantics.location = FRAG_RESULT_DATA0 + rt,
-                       .io_semantics.num_slots = 1);
+         unsigned coverage_bit_size = pan_blend_chain_bit_size(
+            PAN_ARCH, b->shader->info.stage, b->shader->info.internal);
+
+         nir_blend_pan(
+            b, nir_load_cumulative_coverage_pan(b, coverage_bit_size),
+            nir_imm_int64(b, opaque_blend_desc), color, .src_type = dest_type,
+            .io_semantics.location = FRAG_RESULT_DATA0 + rt,
+            .io_semantics.num_slots = 1);
       } else {
          nir_store_output(b, color, nir_imm_int(b, 0),
                           .src_type = dest_type,

@@ -71,6 +71,7 @@ static void
 panvk_device_init_mempools(struct panvk_device *dev)
 {
    struct panvk_pool_properties rw_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_NORMAL,
       .create_flags =
          panvk_device_adjust_bo_flags(dev, PAN_KMOD_BO_FLAG_WB_MMAP),
       .slab_size = 16 * 1024,
@@ -83,6 +84,7 @@ panvk_device_init_mempools(struct panvk_device *dev)
    panvk_pool_init(&dev->mempools.rw, dev, NULL, NULL, &rw_pool_props);
 
    struct panvk_pool_properties rw_nc_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_NORMAL,
       .create_flags =
          panvk_device_adjust_bo_flags(dev, PAN_KMOD_BO_FLAG_GPU_UNCACHED),
       .slab_size = 16 * 1024,
@@ -95,6 +97,7 @@ panvk_device_init_mempools(struct panvk_device *dev)
    panvk_pool_init(&dev->mempools.rw_nc, dev, NULL, NULL, &rw_nc_pool_props);
 
    struct panvk_pool_properties exec_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_NORMAL,
       .create_flags = panvk_device_adjust_bo_flags(
          dev, PAN_KMOD_BO_FLAG_EXECUTABLE | PAN_KMOD_BO_FLAG_WB_MMAP),
       .slab_size = 16 * 1024,
@@ -105,6 +108,34 @@ panvk_device_init_mempools(struct panvk_device *dev)
    };
 
    panvk_pool_init(&dev->mempools.exec, dev, NULL, NULL, &exec_pool_props);
+
+   struct panvk_pool_properties sync_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_SYNC,
+      .create_flags =
+         panvk_device_adjust_bo_flags(dev, PAN_KMOD_BO_FLAG_WB_MMAP),
+      .slab_size = 16 * 1024,
+      .label = "Syncobj memory pool",
+      .owns_bos = false,
+      .needs_locking = true,
+      .prealloc = false,
+   };
+
+   panvk_pool_init(&dev->mempools.sync, dev, NULL, NULL,
+                   &sync_pool_props);
+
+   struct panvk_pool_properties sync_and_gpu_nc_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_SYNC_AND_GPU,
+      .create_flags =
+         panvk_device_adjust_bo_flags(dev, 0),
+      .slab_size = 16 * 1024,
+      .label = "Syncobj+GPU-visible-uncached memory pool",
+      .owns_bos = false,
+      .needs_locking = true,
+      .prealloc = false,
+   };
+
+   panvk_pool_init(&dev->mempools.sync_and_gpu_nc, dev, NULL, NULL,
+                   &sync_and_gpu_nc_pool_props);
 }
 
 static void
@@ -113,6 +144,8 @@ panvk_device_cleanup_mempools(struct panvk_device *dev)
    panvk_pool_cleanup(&dev->mempools.rw);
    panvk_pool_cleanup(&dev->mempools.rw_nc);
    panvk_pool_cleanup(&dev->mempools.exec);
+   panvk_pool_cleanup(&dev->mempools.sync);
+   panvk_pool_cleanup(&dev->mempools.sync_and_gpu_nc);
 }
 
 /* On JM, this is called during device initialization. On CSF, panthor doesn't
@@ -129,8 +162,8 @@ panvk_device_init_poly_heap_inner(struct panvk_device *dev)
 #endif
 
    VkResult result = panvk_priv_bo_create(
-      dev, PANVK_POLY_HEAP_SIZE, flags, VK_SYSTEM_ALLOCATION_SCOPE_DEVICE,
-      "Poly heap", &dev->poly_heap.buffer);
+      dev, PANVK_PRIV_BO_TYPE_NORMAL, PANVK_POLY_HEAP_SIZE, flags,
+      VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, "Poly heap", &dev->poly_heap.buffer);
    if (result != VK_SUCCESS) {
       return result;
    }
@@ -586,7 +619,7 @@ panvk_per_arch(create_device)(struct panvk_physical_device *physical_device,
 
 #if PAN_ARCH <= 9
    result = panvk_priv_bo_create(
-      device, 128 * 1024 * 1024,
+      device, PANVK_PRIV_BO_TYPE_NORMAL, 128 * 1024 * 1024,
       PAN_KMOD_BO_FLAG_NO_MMAP | PAN_KMOD_BO_FLAG_ALLOC_ON_FAULT,
       VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, "Tiler Heap", &device->tiler_heap);
    if (result != VK_SUCCESS)
@@ -594,7 +627,7 @@ panvk_per_arch(create_device)(struct panvk_physical_device *physical_device,
 #endif
 
    result = panvk_priv_bo_create(
-      device, pan_sample_positions_buffer_size(),
+      device, PANVK_PRIV_BO_TYPE_NORMAL, pan_sample_positions_buffer_size(),
       panvk_device_adjust_bo_flags(device, PAN_KMOD_BO_FLAG_WB_MMAP),
       VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, "Sample positions",
       &device->sample_positions);
@@ -619,9 +652,9 @@ panvk_per_arch(create_device)(struct panvk_physical_device *physical_device,
       goto err_free_priv_bos;
 #endif
 
-   result = panvk_priv_bo_create(device, PAN_PRINTF_BUFFER_SIZE, 0,
-                                 VK_SYSTEM_ALLOCATION_SCOPE_DEVICE,
-                                 "Printf Buffer", &device->printf.bo);
+   result = panvk_priv_bo_create(
+      device, PANVK_PRIV_BO_TYPE_NORMAL, PAN_PRINTF_BUFFER_SIZE, 0,
+      VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, "Printf Buffer", &device->printf.bo);
    if (result != VK_SUCCESS)
       goto err_free_priv_bos;
 

@@ -62,6 +62,13 @@ panvk_query_available_dev_addr(struct panvk_query_pool *pool, uint32_t query)
 }
 
 static inline uint64_t
+panvk_query_available_sync_addr(struct panvk_query_pool *pool, uint32_t query)
+{
+   return panvk_priv_mem_sync_addr(pool->available_mem) +
+          panvk_query_available_offset(pool, query);
+}
+
+static inline uint64_t
 panvk_query_offset(struct panvk_query_pool *pool, uint32_t query)
 {
    assert(query < pool->vk.query_count);

@@ -480,6 +480,7 @@ panvk_create_cmdbuf(struct vk_command_pool *vk_pool, VkCommandBufferLevel level,
       &cmdbuf->state.gfx.dynamic.sl;
 
    struct panvk_pool_properties desc_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_NORMAL,
       .create_flags =
          panvk_device_adjust_bo_flags(device, PAN_KMOD_BO_FLAG_WB_MMAP),
       .slab_size = 64 * 1024,
@@ -492,6 +493,7 @@ panvk_create_cmdbuf(struct vk_command_pool *vk_pool, VkCommandBufferLevel level,
                    &desc_pool_props);
 
    struct panvk_pool_properties tls_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_NORMAL,
       .create_flags =
          panvk_device_adjust_bo_flags(device, PAN_KMOD_BO_FLAG_NO_MMAP),
       .slab_size = 64 * 1024,
@@ -504,6 +506,7 @@ panvk_create_cmdbuf(struct vk_command_pool *vk_pool, VkCommandBufferLevel level,
                    &tls_pool_props);
 
    struct panvk_pool_properties var_pool_props = {
+      .bo_type = PANVK_PRIV_BO_TYPE_NORMAL,
       .create_flags =
          panvk_device_adjust_bo_flags(device, PAN_KMOD_BO_FLAG_NO_MMAP),
       .slab_size = 64 * 1024,

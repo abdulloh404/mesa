@@ -25,6 +25,7 @@ uint32_t pan_get_compiler_flags(unsigned arch);
 bool pan_will_dump_shaders(unsigned arch);
 bool pan_want_debug_info(unsigned arch);
 bool pan_use_kraid(unsigned arch, mesa_shader_stage stage, bool internal);
+bool pan_kraid_enabled_for_all_stages(void);
 
 const nir_shader_compiler_options *
 pan_get_nir_shader_compiler_options(unsigned arch,
@@ -589,6 +590,20 @@ pan_subgroup_size(unsigned arch)
       return 4;
    else
       return 1;
+}
+
+/*
+ * Helper returning the bit size of the blend chain, meaning how many bits are
+ * used to track coverage, sample_centroid_id or are written by ATEST/ZS_EMIT.
+ */
+static inline unsigned
+pan_blend_chain_bit_size(unsigned arch, mesa_shader_stage stage, bool internal)
+{
+   if (pan_use_kraid(arch, stage, internal)) {
+      return 16;
+   } else {
+      return 32;
+   }
 }
 
 /*

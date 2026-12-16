@@ -36,8 +36,9 @@ get_utrace_heap_bo_locked(struct panvk_device *dev)
       return VK_SUCCESS;
 
    VkResult result = panvk_priv_bo_create(
-      dev, get_utrace_clone_mem_size(), 0, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT,
-      "utrace copy buffer", &dev->utrace.copy_buf_heap_bo);
+      dev, PANVK_PRIV_BO_TYPE_NORMAL, get_utrace_clone_mem_size(), 0,
+      VK_SYSTEM_ALLOCATION_SCOPE_OBJECT, "utrace copy buffer",
+      &dev->utrace.copy_buf_heap_bo);
    if (result != VK_SUCCESS) {
       mesa_loge("Couldn't allocate utrace copy-buffer BO (size = 0x%" PRIx32
                 ")."
