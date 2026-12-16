@@ -26,6 +26,7 @@
 #include "radv_radeon_winsys.h"
 #include "radv_sdma.h"
 #include "radv_shader.h"
+#include "radv_shader_graphics.h"
 #include "radv_shader_object.h"
 #include "radv_tracepoints.h"
 #include "sid.h"
@@ -6618,7 +6619,20 @@ lookup_vs_prolog(struct radv_cmd_buffer *cmd_buffer, const struct radv_shader *v
                  util_bitcount(instance_rate_inputs) ==
                     (util_last_bit(instance_rate_inputs) - ffs(instance_rate_inputs) + 1)) {
          unsigned index = radv_instance_rate_prolog_index(num_attributes, instance_rate_inputs);
+         mtx_lock(&device->instance_rate_mutex);
          prolog = device->instance_rate_vs_prologs[index];
+         if (!prolog) {
+            struct radv_vs_prolog_key pkey = {0};
+            pkey.as_ls = false;
+            pkey.is_ngg = pdev->use_ngg;
+            pkey.next_stage = MESA_SHADER_VERTEX;
+            pkey.wave32 = pdev->ge_wave_size == 32;
+            pkey.instance_rate_inputs = instance_rate_inputs;
+            pkey.num_attributes = num_attributes;
+            prolog = radv_create_vs_prolog(device, &pkey);
+            device->instance_rate_vs_prologs[index] = prolog;
+         }
+         mtx_unlock(&device->instance_rate_mutex);
       }
    }
    if (prolog)

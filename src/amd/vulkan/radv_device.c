@@ -158,6 +158,7 @@ radv_device_init_vs_prologs(struct radv_device *device)
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
 
    radv_shader_part_cache_init(&device->vs_prologs, &vs_prolog_ops);
+   mtx_init(&device->instance_rate_mutex, mtx_plain);
 
    /* don't pre-compile prologs if we want to print them */
    if (RADV_DEBUG(instance, DUMP_PROLOGS))
@@ -179,23 +180,8 @@ radv_device_init_vs_prologs(struct radv_device *device)
          return vk_error(instance, VK_ERROR_OUT_OF_DEVICE_MEMORY);
    }
 
-   unsigned idx = 0;
-   for (unsigned num_attributes = 1; num_attributes <= 16; num_attributes++) {
-      for (unsigned count = 1; count <= num_attributes; count++) {
-         for (unsigned start = 0; start <= (num_attributes - count); start++) {
-            key.instance_rate_inputs = BITFIELD_RANGE(start, count);
-            key.num_attributes = num_attributes;
-
-            struct radv_shader_part *prolog = radv_create_vs_prolog(device, &key);
-            if (!prolog)
-               return vk_error(instance, VK_ERROR_OUT_OF_DEVICE_MEMORY);
-
-            assert(idx == radv_instance_rate_prolog_index(num_attributes, key.instance_rate_inputs));
-            device->instance_rate_vs_prologs[idx++] = prolog;
-         }
-      }
-   }
-   assert(idx == ARRAY_SIZE(device->instance_rate_vs_prologs));
+   /* instance_rate_vs_prologs are compiled lazily in lookup_vs_prolog. */
+   memset(device->instance_rate_vs_prologs, 0, sizeof(device->instance_rate_vs_prologs));
 
    return VK_SUCCESS;
 }
@@ -219,6 +205,8 @@ radv_device_finish_vs_prologs(struct radv_device *device)
 
       radv_shader_part_unref(device, device->instance_rate_vs_prologs[i]);
    }
+
+   mtx_destroy(&device->instance_rate_mutex);
 }
 
 static struct radv_shader_part *
