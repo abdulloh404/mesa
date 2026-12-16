@@ -177,6 +177,9 @@ iris_destroy_context(struct pipe_context *ctx)
 
    screen->vtbl.destroy_state(ice);
 
+   for (unsigned i = 0; i < ARRAY_SIZE(ice->shaders.uncompiled); i++)
+      iris_uncompiled_shader_reference(&ice->shaders.uncompiled[i], NULL);
+
    for (unsigned i = 0; i < ARRAY_SIZE(ice->shaders.scratch_surfs); i++)
       pipe_resource_reference(&ice->shaders.scratch_surfs[i].res, NULL);
 

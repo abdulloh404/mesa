@@ -4207,10 +4207,8 @@ iris_create_shader_state(struct pipe_context *ctx,
  * \sa iris_delete_shader_state
  */
 void
-iris_destroy_shader_state(struct pipe_context *ctx, void *state)
+iris_destroy_shader_state(struct iris_uncompiled_shader *ish)
 {
-   struct iris_uncompiled_shader *ish = state;
-
    /* No need to take ish->lock; we hold the last reference to ish */
    list_for_each_entry_safe(struct iris_compiled_shader, shader,
                             &ish->variants, link) {
@@ -4227,7 +4225,22 @@ iris_destroy_shader_state(struct pipe_context *ctx, void *state)
 }
 
 /**
+ * The pipe_screen::shader_state_reference() driver hook.
+ */
+void
+iris_shader_state_reference(struct pipe_screen *screen, void **dst, void *src)
+{
+   struct iris_uncompiled_shader *ish = *dst;
+
+   iris_uncompiled_shader_reference(&ish, src);
+   *dst = ish;
+}
+
+/**
  * The pipe->delete_[stage]_state() driver hooks.
+ *
+ * Drops the creator's reference.  A context that still has the shader bound
+ * keeps it until it binds another one.
  *
  * \sa iris_destroy_shader_state
  */
@@ -4235,17 +4248,8 @@ static void
 iris_delete_shader_state(struct pipe_context *ctx, void *state)
 {
    struct iris_uncompiled_shader *ish = state;
-   struct iris_context *ice = (void *) ctx;
 
-   const mesa_shader_stage stage = ish->nir->info.stage;
-
-   if (ice->shaders.uncompiled[stage] == ish) {
-      ice->shaders.uncompiled[stage] = NULL;
-      ice->state.stage_dirty |= IRIS_STAGE_DIRTY_UNCOMPILED_VS << stage;
-   }
-
-   if (pipe_reference(&ish->ref, NULL))
-      iris_destroy_shader_state(ctx, state);
+   iris_uncompiled_shader_reference(&ish, NULL);
 }
 
 /**
@@ -4270,7 +4274,8 @@ bind_shader_state(struct iris_context *ice,
       ice->state.stage_dirty |= IRIS_STAGE_DIRTY_SAMPLER_STATES_VS << stage;
    }
 
-   ice->shaders.uncompiled[stage] = ish;
+   /* Only now: old_info may point into the old shader */
+   iris_uncompiled_shader_reference(&ice->shaders.uncompiled[stage], ish);
    ice->state.stage_dirty |= stage_dirty_bit;
 
    /* Record that CSOs need to mark IRIS_DIRTY_UNCOMPILED_XS when they change

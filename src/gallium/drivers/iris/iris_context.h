@@ -1467,11 +1467,12 @@ void iris_upload_shader(struct iris_screen *screen,
                         const intel_shader_bin *bin);
 void iris_delete_shader_variant(struct iris_compiled_shader *shader);
 
-void iris_destroy_shader_state(struct pipe_context *ctx, void *state);
+void iris_destroy_shader_state(struct iris_uncompiled_shader *ish);
+void iris_shader_state_reference(struct pipe_screen *screen,
+                                 void **dst, void *src);
 
 static inline void
-iris_uncompiled_shader_reference(struct pipe_context *ctx,
-                                 struct iris_uncompiled_shader **dst,
+iris_uncompiled_shader_reference(struct iris_uncompiled_shader **dst,
                                  struct iris_uncompiled_shader *src)
 {
    if (*dst == src)
@@ -1481,7 +1482,7 @@ iris_uncompiled_shader_reference(struct pipe_context *ctx,
 
    if (pipe_reference(old_dst != NULL ? &old_dst->ref : NULL,
                       src != NULL ? &src->ref : NULL)) {
-      iris_destroy_shader_state(ctx, *dst);
+      iris_destroy_shader_state(old_dst);
    }
 
    *dst = src;

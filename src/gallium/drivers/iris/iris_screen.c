@@ -820,6 +820,7 @@ iris_screen_create(int fd, const struct pipe_screen_config *config)
    pscreen->get_disk_shader_cache = iris_get_disk_shader_cache;
    pscreen->is_format_supported = iris_is_format_supported;
    pscreen->context_create = iris_create_context;
+   pscreen->shader_state_reference = iris_shader_state_reference;
    pscreen->get_timestamp = iris_get_timestamp;
    pscreen->convert_timestamp = iris_convert_timestamp;
    pscreen->query_memory_info = iris_query_memory_info;
