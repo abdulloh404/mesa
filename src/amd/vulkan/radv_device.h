@@ -285,6 +285,7 @@ struct radv_device {
    struct radv_shader_part_cache vs_prologs;
    struct radv_shader_part *simple_vs_prologs[MAX_VERTEX_ATTRIBS];
    struct radv_shader_part *instance_rate_vs_prologs[816];
+   mtx_t instance_rate_mutex;
 
    struct radv_shader_part_cache ps_epilogs;
 
