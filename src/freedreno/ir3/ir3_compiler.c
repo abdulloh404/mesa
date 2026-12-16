@@ -404,6 +404,13 @@ ir3_compiler_create(struct fd_device *dev, const struct fd_dev_id *dev_id,
    compiler->nir_options.has_iadd3 = dev_info->props.has_sad;
    /* MGEN.B doesn't seem to produce useful results on FD307 */
    compiler->nir_options.has_bfm = compiler->gen >= 4;
+   if (dev_info->props.has_mad32_u16_addh_cat) {
+      /* Keep pack_32_2x16_split and pack_half_2x16_split for cat.u16, but
+       * still lower the unpacks.
+       */
+      compiler->nir_options.lower_pack_split = false;
+      compiler->nir_options.lower_unpack_32_2x16_split = true;
+   }
 
    if (compiler->gen >= 6) {
       compiler->nir_options.force_indirect_unrolling = nir_var_all,
