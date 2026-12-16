@@ -18,6 +18,13 @@
   rules:
     - !reference [.common-rules, rules]
     - !reference [.never-post-merge-rules, rules]
+  allow_failure:
+    exit_codes:
+      # Reusing the standard test exit code meaning "warning, this test was
+      # skipped" to mean "this job ran and had some unexpected results that we
+      # skipped when deciding whether to fail the job", which currently means
+      # "the only changes are improvements".
+      - 77
 
 .formatting-check:
   # Cancel job if a newer commit is pushed to the same branch
