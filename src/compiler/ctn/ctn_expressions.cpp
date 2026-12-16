@@ -211,6 +211,8 @@ ctn_do_typecast(struct ctn_nir_program *prog, struct ctn_ast_node *loc, struct n
       if (dst_type->type_kind == CTN_TYPE_KIND_INTEGER && src.type->type_kind == CTN_TYPE_KIND_INTEGER) {
          if (dst_type->basic.is_bool)
             dst.nir = nir_i2b(b, src.nir);
+         else if (src.type->basic.is_bool)
+            dst.nir = nir_b2iN(b, src.nir, dst_bit_size);
          else if (src.type->basic.is_signed)
             dst.nir = nir_i2iN(b, src.nir, dst_bit_size);
          else
