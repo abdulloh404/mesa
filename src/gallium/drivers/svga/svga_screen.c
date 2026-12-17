@@ -185,6 +185,9 @@ static const nir_shader_compiler_options svga_vgpu10_compiler_options = {
    COMMON_OPTIONS,
    VGPU10_OPTIONS,
    .force_indirect_unrolling_sampler = true,
+   .lower_ifind_msb = true,
+   .lower_ufind_msb = true,
+   .lower_find_lsb = true,
 };
 
 static const nir_shader_compiler_options svga_gl4_compiler_options = {
@@ -328,7 +331,6 @@ vgpu10_init_shader_caps(struct svga_screen *svgascreen)
        /* XXX verify */
        caps->indirect_temp_addr = true;
        caps->indirect_const_addr = true;
-       caps->cont_supported = true;
        caps->tgsi_sqrt_supported = true;
        caps->subroutines = true;
        caps->integers = true;

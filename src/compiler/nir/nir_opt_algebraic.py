@@ -2795,36 +2795,14 @@ optimizations.extend([
    (('ibfe', ('iadd', -128, ('extract_u8', a, b)), 0, 9), ('iadd', -128, ('extract_u8', a, b))),
 
    (('ifind_msb', 'value'),
-    ('ufind_msb', ('bcsel', ('ilt', 'value', 0), ('inot', 'value'), 'value')),
-    'options->lower_ifind_msb && !options->has_find_msb_rev && !options->has_uclz'),
+    ('ufind_msb', ('ixor', 'value', ('ishr', 'value', 31))),
+    'options->lower_ifind_msb && !options->has_find_msb_rev'),
 
    (('ifind_msb', 'value'),
     ('bcsel', ('ige', ('ifind_msb_rev', 'value'), 0),
      ('isub', 31, ('ifind_msb_rev', 'value')),
      ('ifind_msb_rev', 'value')),
     'options->lower_ifind_msb && options->has_find_msb_rev'),
-
-   # uclz of an absolute value source almost always does the right thing.
-   # There are a couple problem values:
-   #
-   # * 0x80000000.  Since abs(0x80000000) == 0x80000000, uclz returns 0.
-   #   However, findMSB(int(0x80000000)) == 30.
-   #
-   # * 0xffffffff.  Since abs(0xffffffff) == 1, uclz returns 31.  Section 8.8
-   #   (Integer Functions) of the GLSL 4.50 spec says:
-   #
-   #    For a value of zero or negative one, -1 will be returned.
-   #
-   # * Negative powers of two.  uclz(abs(-(1<<x))) returns x, but
-   #   findMSB(-(1<<x)) should return x-1.
-   #
-   # For all negative number cases, including 0x80000000 and 0xffffffff, the
-   # correct value is obtained from uclz if instead of negating the (already
-   # negative) value the logical-not is used.  A conditional logical-not can
-   # be achieved by (x ^ (x >> 31)).
-   (('ifind_msb', 'value'),
-    ('isub', 31, ('uclz', ('ixor', 'value', ('ishr', 'value', 31)))),
-    'options->lower_ifind_msb && options->has_uclz'),
 
    (('ufind_msb', 'value@32'),
     ('bcsel', ('ige', ('ufind_msb_rev', 'value'), 0),
@@ -2835,6 +2813,21 @@ optimizations.extend([
    (('ufind_msb', 'value@32'),
     ('isub', 31, ('uclz', 'value')),
     'options->lower_ufind_msb && options->has_uclz'),
+
+   # Similar to http://graphics.stanford.edu/~seander/bithacks.html#ZerosOnRightFloatCast
+   # - use floating point convert (without rounding)
+   # - extract the exponent
+   # - adjust for exponent bias
+   # - imax to ensure that ufind_msb(0) is -1
+   (('ufind_msb', 'value@32'),
+    ('imax', -1, ('iadd', ('ushr', ('u2f32', ('bcsel', ('uge', 'value', 0x100), ('iand', 'value', ~0xff), 'value')), 23), -0x7f)),
+    'options->lower_ufind_msb && !options->has_uclz && !options->has_find_msb_rev'),
+
+   # Optimize the case where the ufind_msb above was a lowered find_lsb
+   # Because a & -a is a single bit, the rounding prevention is not needed.
+   (('bcsel', ('uge', ('iand', a, ('ineg', a)), '#b(uint)'), ('iand', ('iand', a, ('ineg', a)), ('#c(uint)')), ('iand', a, ('ineg', a))),
+    ('iand', a, ('ineg', a)),
+    when('b > (~c & u_uintN_max(a->bit_size))')),
 
    (('uclz', a), ('umin', 32, ('ufind_msb_rev', a)), '!options->has_uclz && options->has_find_msb_rev'),
 
