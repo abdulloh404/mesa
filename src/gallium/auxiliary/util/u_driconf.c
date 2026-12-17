@@ -99,9 +99,9 @@ u_driconf_glthread_enabled(const struct driOptionCache *optionCache)
     */
    bool enable_glthread = driQueryOptionb(optionCache, "mesa_glthread_driver");
 
-   /* always disable glthread by default if fewer than 5 "big" CPUs are active */
+   /* always disable glthread by default if fewer than 2 CPUs are active */
    unsigned nr_big_cpus = util_get_cpu_caps()->nr_big_cpus;
-   if (util_get_cpu_caps()->nr_cpus < 4 || (nr_big_cpus && nr_big_cpus < 5))
+   if (util_get_cpu_caps()->nr_cpus < 2 || (nr_big_cpus && nr_big_cpus < 2))
       enable_glthread = false;
 
    int app_enable_glthread = driQueryOptioni(optionCache, "mesa_glthread_app_profile");
