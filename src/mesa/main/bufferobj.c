@@ -5519,7 +5519,7 @@ _mesa_AddClientPointerRangeMESA(void *addr, GLsizeiptr size)
    }
 
    if (ctx->AddClientPointerRange.start) {
-      _mesa_error(ctx, GL_OUT_OF_MEMORY, "glAddClientPointerRangeMESA(previous range must be consumed or released)");
+      _mesa_error(ctx, GL_INVALID_OPERATION, "glAddClientPointerRangeMESA(previous range must be consumed or released)");
       return;
    }
 
