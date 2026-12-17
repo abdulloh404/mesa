@@ -40,7 +40,6 @@ files_libintel_common = files(
   'intel_sample_positions.h',
   'intel_uuid.c',
   'intel_uuid.h',
-  'intel_measure.c',
   'intel_measure.h',
   'intel_pixel_hash.h',
   'intel_pagefault.c',
@@ -48,6 +47,12 @@ files_libintel_common = files(
 )
 
 libintel_common_links = [libisl]
+
+if with_platform_windows
+  files_libintel_common += files('intel_measure_stub.c')
+else
+  files_libintel_common += files('intel_measure.c')
+endif
 
 libintel_common = static_library(
   'intel_common',

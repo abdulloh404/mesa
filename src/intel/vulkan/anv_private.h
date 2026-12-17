@@ -31,6 +31,7 @@
 #include <stdint.h>
 #include "drm-uapi/drm_fourcc.h"
 #include "c11/time.h"
+#include "util/detect_os.h"
 
 #ifdef HAVE_VALGRIND
 #include <valgrind.h>
@@ -90,7 +91,9 @@
 #include "vk_device.h"
 #include "vk_device_generated_commands.h"
 #include "vk_device_memory.h"
+#if !DETECT_OS_WINDOWS
 #include "vk_drm_syncobj.h"
+#endif
 #include "vk_enum_defines.h"
 #include "vk_format.h"
 #include "vk_framebuffer.h"
@@ -1854,10 +1857,11 @@ anv_physical_device_get_scratch_surface_state_pool_va(const struct anv_physical_
    return pdevice->va.scratch_surface_state_pool;
 }
 
-VkResult anv_physical_device_try_create(struct vk_instance *vk_instance,
-                                        struct _drmDevice *drm_device,
-                                        struct vk_physical_device **out);
-
+#if !DETECT_OS_WINDOWS
+VkResult anv_physical_device_try_create_for_drm(struct vk_instance *vk_instance,
+                                                struct _drmDevice *drm_device,
+                                                struct vk_physical_device **out);
+#endif
 void anv_physical_device_destroy(struct vk_physical_device *vk_device);
 
 static inline uint64_t

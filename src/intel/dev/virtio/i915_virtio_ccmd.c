@@ -2,6 +2,7 @@
  * Copyright 2024 Collabora, Ltd.
  * SPDX-License-Identifier: MIT
  */
+#include <sched.h>
 
 #include "intel_virtio_priv.h"
 #include "i915_proto.h"

@@ -105,4 +105,12 @@
 #  error "Need to add prefixing macros for this gen"
 #endif
 
+#ifdef RELATIVE
+#undef RELATIVE
+#endif
+
+#ifdef PASSTHROUGH
+#undef PASSTHROUGH
+#endif
+
 #endif /* GEN_MACROS_H */

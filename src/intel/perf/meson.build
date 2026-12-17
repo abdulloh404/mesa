@@ -45,6 +45,10 @@ intel_perf_gen_sources = custom_target(
 )
 intel_perf_sources += intel_perf_gen_sources
 
+if with_platform_windows
+  intel_perf_sources = ['intel_perf_stub.c']
+endif
+
 libintel_perf = static_library(
   'intel_perf',
   intel_perf_sources,
