@@ -258,7 +258,8 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
       out->max_waves_per_simd = 16;
    else if (info->gfx_level == GFX10)
       out->max_waves_per_simd = 20;
-   else if (info->family >= CHIP_POLARIS10 && info->family <= CHIP_VEGAM)
+   else if ((info->family >= CHIP_POLARIS10 && info->family <= CHIP_VEGAM) ||
+            info->family == CHIP_MI200 || info->family == CHIP_GFX940)
       out->max_waves_per_simd = 8;
    else
       out->max_waves_per_simd = 10;
