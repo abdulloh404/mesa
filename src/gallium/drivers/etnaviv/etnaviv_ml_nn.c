@@ -1113,29 +1113,11 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->in_image_border_mode = 0x0;
    map->in_image_border_const = operation->input_zero_point;
 
-   if (operation->padding_same) {
-      if (operation->stride == 1 ||
-          (operation->depthwise && operation->pooling_first_pixel)) {
-         set_input_offset(map, nn_core_version,
-                          operation->pad_before_x, operation->pad_before_y);
-      } else if (operation->stride == 2 &&
-                 weight_width > 2 && weight_width <= input_width &&
-                 (input_width < 5 || (operation->depthwise && (weight_width == 5 || input_width == 5)))) {
-
-         if ((input_width <= 5 && weight_width < 5) ||
-            (input_width > 5 && weight_width >= 5)) {
-            map->in_image_x_offset = 0x7;
-            map->in_image_y_offset = 0x7;
-         } else {
-            map->in_image_x_offset = 0x6;
-            map->in_image_y_offset = 0x6;
-         }
-
-         map->in_image_x_offset_bit_3 = 0x1;
-         map->in_image_y_offset_bit_3 = 0x1;
-         map->in_image_x_padding_mode = nn_core_version == 8;
-         map->in_image_y_padding_mode = nn_core_version == 8;
-      }
+   if (operation->padding_same &&
+       (operation->stride == 1 ||
+        (operation->depthwise && operation->pooling_first_pixel))) {
+      set_input_offset(map, nn_core_version,
+                       operation->pad_before_x, operation->pad_before_y);
    }
 
    struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);
