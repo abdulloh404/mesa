@@ -21,6 +21,11 @@ prog_llvm_objcopy = find_program(
 prog_llvm_ar = find_program(
   run_command(prog_clang, '-print-prog-name=llvm-ar', check : true).stdout().strip(),
 )
+# Not used directly (clang runs it via -fuse-ld=lld), but checked here so a
+# missing lld fails at configure time rather than when linking network.elf.
+prog_lld = find_program(
+  run_command(prog_clang, '-print-prog-name=ld.lld', check : true).stdout().strip(),
+)
 
 # dvidelabs flatcc: generates the C reader/verifier API used by JitHwDevLib and
 # provides the device-side verifier runtime. Pulled in as a meson subproject
@@ -48,6 +53,8 @@ qshim_hex_cflags = [
   '-mv68', '-mhvx=v68', '-mhvx-ieee-fp',
   '-g0', '-O2', '-G0',
   '-ffreestanding', '-fno-builtin', '-nostdlib',
+  '-nostdlibinc',
+  '-isystem', meson.current_source_dir() / 'runtime/libc',
 ]
 qshim_hex_cxxflags = qshim_hex_cflags + [
   '-nostdinc++', '-fno-exceptions', '-fvisibility=default',
@@ -246,4 +253,5 @@ network_elf = custom_target(
   build_by_default : true,
   install : true,
   install_dir : driver_install_dir / 'qshim',
+  install_mode : 'rw-r--r--',
 )

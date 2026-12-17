@@ -32,6 +32,7 @@ DEPS=(
     libdrm-dev
     "libclang-cpp${LLVM_VERSION}-dev"
     "libclang-rt-${LLVM_VERSION}-dev"
+    "lld-${LLVM_VERSION}"
     libgbm-dev
     libglvnd-dev
     liblua5.3-dev
@@ -84,6 +85,8 @@ rm -rf $XORGMACROS_VERSION
 . .gitlab-ci/container/build-shader-db.sh
 
 . .gitlab-ci/container/build-directx-headers.sh
+
+. .gitlab-ci/container/build-flatbuffers.sh
 
 . .gitlab-ci/container/build-bindgen.sh
 

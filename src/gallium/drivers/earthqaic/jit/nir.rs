@@ -183,8 +183,8 @@ unsafe fn add_intrinsic_instr(
                 0,
                 0,
             );
-            let f = LLVMAddFunction(module, b"always_bad\0".as_ptr() as *const i8, fty);
-            LLVMAppendBasicBlockInContext(context, f, b"broken\0".as_ptr() as *const i8);
+            let f = LLVMAddFunction(module, c"always_bad".as_ptr(), fty);
+            LLVMAppendBasicBlockInContext(context, f, c"broken".as_ptr());
         }
     }
 }
@@ -417,8 +417,8 @@ unsafe fn add_alu_instr(inst: *mut nir_alu_instr, build_context: &mut BuildConte
                 0,
                 0,
             );
-            let f = LLVMAddFunction(module, b"always_bad\0".as_ptr() as *const i8, fty);
-            LLVMAppendBasicBlockInContext(context, f, b"broken\0".as_ptr() as *const i8);
+            let f = LLVMAddFunction(module, c"always_bad".as_ptr(), fty);
+            LLVMAppendBasicBlockInContext(context, f, c"broken".as_ptr());
         }
     }
 }

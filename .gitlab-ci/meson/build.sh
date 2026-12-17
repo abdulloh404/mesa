@@ -182,11 +182,14 @@ meson_subprojects=(
   indexmap-2-rs
   bitflags-2-rs
   cfg-if-1-rs
+  elf-0.8-rs
   equivalent-1-rs
   errno-0.3-rs
+  flatbuffers-25-rs
   hashbrown-0.14-rs
   indexmap-2-rs
   libc-0.2-rs
+  llvm-sys-201-rs
   log-0.4-rs
   once_cell-1-rs
   proc-macro2-1-rs

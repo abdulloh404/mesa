@@ -20,12 +20,23 @@ use crate::qaic::semaphores::*;
 pub use crate::jit::mem::align_up;
 pub use crate::jit::operators::ElfData;
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone)]
 pub struct JitDevice {
     ncmds: u64,
     mem: MemRegion,
     network: *const Network,
     fd: i32,
+}
+
+impl Default for JitDevice {
+    fn default() -> Self {
+        Self {
+            ncmds: Default::default(),
+            mem: Default::default(),
+            network: std::ptr::null(),
+            fd: Default::default(),
+        }
+    }
 }
 
 // TODO: rename this to JitBuffer

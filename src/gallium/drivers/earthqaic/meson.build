@@ -62,6 +62,7 @@ _bindings_rs = rust.bindgen(
     idep_mesautil,
     idep_nir_headers,
     dep_libdrm,
+    dep_valgrind,
   ],
   include_directories : [inc_gallium_aux, inc_gallium, inc_include, inc_src],
   args : _compiler_bindgen_args,
@@ -97,8 +98,12 @@ bindgen_args = [
   '-Anon_snake_case',
   '-Anon_upper_case_globals',
   '-Anon_camel_case_types',
-  '-Aunnecessary_transmutes',
 ]
+# Support for -Aunnecesary_transmutes was added in rust 1.88,
+# but Mesa requires compatibility with rust 1.85.
+if rustc.version().version_compare('>= 1.88')
+  bindgen_args += ['-Aunnecessary_transmutes']
+endif
 
 _libearthqaic_binding_wrappers = static_library(
   'earthqaic_binding_wrappers',
@@ -108,6 +113,7 @@ _libearthqaic_binding_wrappers = static_library(
     idep_mesautilformat,
     idep_nir_headers,
     dep_libdrm,
+    dep_valgrind,
   ],
   include_directories : [inc_gallium_aux, inc_gallium, inc_include, inc_src],
   c_args: ['-Wno-missing-prototypes'],
@@ -172,30 +178,38 @@ _jit_generated_rs = custom_target(
   ],
 )
 
+_jit_generated_args = [
+  '-Anon_snake_case',
+  '-Aunused_imports',
+]
+if rustc.version().version_compare('>= 1.89')
+  _jit_generated_args += ['-Amismatched_lifetime_syntaxes']
+endif
+
 _libjit_generated = static_library(
   'jit_generated',
   _jit_generated_rs,
   gnu_symbol_visibility : 'hidden',
   rust_abi : 'rust',
-  rust_args : [
-    '-Anon_snake_case',
-    '-Amismatched_lifetime_syntaxes',
-    '-Aunused_imports',
-  ],
+  rust_args : _jit_generated_args,
   dependencies : [dep_flatbuffers_rust],
   rust_dependency_map : {'flatbuffers_rust' : 'flatbuffers'},
 )
 
+# If the C compiler isn't clang, prefer the clang matching the LLVM we
+# link against, otherwise fall back to plain clang.
+_llvm_major = dep_llvm.version().split('.')[0]
+
 if 'clang' in cc.get_id()
   prog_clang = cc.cmd_array()
 else
-  prog_clang = find_program('clang')
+  prog_clang = find_program('clang-' + _llvm_major, 'clang')
 endif
 
 if 'clang' in cpp.get_id()
   prog_clangxx = cpp.cmd_array()
 else
-  prog_clangxx = find_program('clang++')
+  prog_clangxx = find_program('clang++-' + _llvm_major, 'clang++')
 endif
 
 prog_ar = find_program('ar', required: true)
@@ -210,6 +224,7 @@ hexagon_args = [
     '-ffreestanding',
     '-fno-builtin',
     '-nostdlib',
+    '-nostdlibinc',
     '-mv68',
     '-mhvx=v68',
     '-mllvm', '--disable-hexagon-amodeopt',

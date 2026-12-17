@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void};
 
 use crate::earthqaic_device::*;
 use crate::earthqaic_rs_bindings::*;
@@ -372,14 +372,14 @@ pub unsafe extern "C" fn earthqaic_fence_reference(
     let _f = fence as *mut EarthqaicFence;
 }
 
-pub unsafe extern "C" fn earthqaic_get_name(pscreen: *mut pipe_screen) -> *const i8 {
+pub unsafe extern "C" fn earthqaic_get_name(pscreen: *mut pipe_screen) -> *const c_char {
     let escreen: &EarthqaicScreen = get_earthqaic_screen!(pscreen);
-    (*escreen).name.as_ptr() as *const i8
+    (*escreen).name.as_ptr()
 }
 
-pub unsafe extern "C" fn earthqaic_get_vendor(pscreen: *mut pipe_screen) -> *const i8 {
+pub unsafe extern "C" fn earthqaic_get_vendor(pscreen: *mut pipe_screen) -> *const c_char {
     let escreen: &EarthqaicScreen = get_earthqaic_screen!(pscreen);
-    (*escreen).vendor.as_ptr() as *const i8
+    (*escreen).vendor.as_ptr()
 }
 
 pub unsafe extern "C" fn earthqaic_is_format_supported(

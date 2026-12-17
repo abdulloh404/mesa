@@ -1,0 +1,8 @@
+Minimal C library headers for the freestanding Hexagon device code.
+
+The device code is built with -nostdlibinc, so only clang's own (freestanding)
+headers are available, never the build host's libc. These headers cover the
+few hosted headers the device sources (and flatcc's verifier runtime) include,
+and only declare what the device runtime itself provides.
+
+TODO: deprecate this once the hexagon tools cross compiler becomes available.
