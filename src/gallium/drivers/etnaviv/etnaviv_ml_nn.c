@@ -135,8 +135,8 @@ struct etna_nn_params {
    FIELD(per_channel_post_mul, 1)
    FIELD(unused7_0, 1)
    FIELD(unused7_1, 1)
-   FIELD(unused7_2, 1)
-   FIELD(unused7_3, 2)
+   FIELD(in_image_x_padding_mode, 1)
+   FIELD(in_image_y_padding_mode, 2)
 
    /* 19 */
    FIELD(out_image_circular_buf_end_addr_plus_1, 26) /* >> 6 */
@@ -1047,6 +1047,8 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->no_flush = nn_core_version == 8;
    map->rounding_mode = 0x1;
    map->partial_cache_data_unit = 0x0;
+   map->in_image_x_padding_mode = 0x0;
+   map->in_image_y_padding_mode = 0x0;
 
    if (nn_core_version == 8 && operation->depthwise)
       map->depthwise = 0x1;
@@ -1060,8 +1062,6 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->unused6 = 0x0;
    map->unused7_0 = 0x0;
    map->unused7_1 = 0x0;
-   map->unused7_2 = 0x0;
-   map->unused7_3 = 0x0;
    map->unused8 = 0x0;
    map->unused9 = 0x0;
    map->unused10 = 0x0;
@@ -1105,8 +1105,8 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
 
          map->in_image_x_offset_bit_3 = 0x1;
          map->in_image_y_offset_bit_3 = 0x1;
-         map->unused7_2 = nn_core_version == 8;
-         map->unused7_3 = nn_core_version == 8;
+         map->in_image_x_padding_mode = nn_core_version == 8;
+         map->in_image_y_padding_mode = nn_core_version == 8;
 
       } else if (operation->stride == 2 &&
                  weight_width > 2 && weight_width <= input_width &&
@@ -1123,8 +1123,8 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
 
          map->in_image_x_offset_bit_3 = 0x1;
          map->in_image_y_offset_bit_3 = 0x1;
-         map->unused7_2 = nn_core_version == 8;
-         map->unused7_3 = nn_core_version == 8;
+         map->in_image_x_padding_mode = nn_core_version == 8;
+         map->in_image_y_padding_mode = nn_core_version == 8;
       }
    }
 
