@@ -373,8 +373,10 @@ void
 emit_copies_block(Builder& bld, std::map<uint32_t, ltg_node>& ltg, RegType type)
 {
    RegisterDemand live_changes;
-   RegisterDemand reg_demand = bld.it->get()->register_demand - get_temp_registers(bld.it->get()) -
-                               get_live_changes(bld.it->get());
+   const Instruction* next_instr = bld.it->get();
+   RegisterDemand reg_demand = next_instr->register_demand -
+                               get_temp_registers(bld.program, next_instr) -
+                               get_live_changes(bld.program, next_instr);
    auto&& it = ltg.begin();
    while (it != ltg.end()) {
       copy& cp = *it->second.cp;
@@ -400,8 +402,8 @@ emit_copies_block(Builder& bld, std::map<uint32_t, ltg_node>& ltg, RegType type)
 
       /* emit the copy */
       Instruction* instr = bld.copy(cp.def, cp.op);
-      live_changes += get_live_changes(instr);
-      RegisterDemand temps = get_temp_registers(instr);
+      live_changes += get_live_changes(bld.program, instr);
+      RegisterDemand temps = get_temp_registers(bld.program, instr);
       instr->register_demand = reg_demand + live_changes + temps;
 
       it = ltg.begin();
@@ -427,8 +429,8 @@ emit_copies_block(Builder& bld, std::map<uint32_t, ltg_node>& ltg, RegType type)
          copy->operands[i] = it->second.cp->op;
          it = ltg.erase(it);
       }
-      live_changes += get_live_changes(copy.get());
-      RegisterDemand temps = get_temp_registers(copy.get());
+      live_changes += get_live_changes(bld.program, copy.get());
+      RegisterDemand temps = get_temp_registers(bld.program, copy.get());
       copy->register_demand = reg_demand + live_changes + temps;
       bld.insert(std::move(copy));
    }

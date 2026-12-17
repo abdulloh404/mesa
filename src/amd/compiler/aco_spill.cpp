@@ -169,7 +169,8 @@ struct spill_ctx {
 
    std::pair<int, float> get_score(Temp var, RegisterDemand spills_needed)
    {
-      int wasted = MAX2((int)var.size() - spills_needed[var.type()], 0);
+      int wasted =
+         MAX2((int)get_padded_reg_size(program, var.regClass()) - spills_needed[var.type()], 0);
       return {-wasted, ssa_infos[var.id()].score()};
    }
 
@@ -354,7 +355,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
 
          /* keep live-through variables spilled */
          ctx.spills_entry[block_idx][spilled.first] = spilled.second;
-         spilled_registers += spilled.first;
+         spilled_registers += get_reg_demand(ctx.program, spilled.first);
       }
       if (!ctx.loop.empty()) {
          /* If this is a nested loop, keep variables from the outer loop spilled. */
@@ -364,7 +365,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
              */
             if (live_in.count(spilled.first.id()) &&
                 ctx.spills_entry[block_idx].insert(spilled).second) {
-               spilled_registers += spilled.first;
+               spilled_registers += get_reg_demand(ctx.program, spilled.first);
             }
          }
       }
@@ -401,9 +402,10 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
          }
 
          ctx.add_to_spills(to_spill, ctx.spills_entry[block_idx]);
-         spilled_registers += to_spill;
-         loop_demand -= to_spill;
-         spills_needed -= to_spill;
+         const RegisterDemand demand = get_reg_demand(ctx.program, to_spill);
+         spilled_registers += demand;
+         loop_demand -= demand;
+         spills_needed -= demand;
       }
 
       /* create new loop_info */
@@ -437,8 +439,9 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
          }
          assert(to_spill != Temp());
          ctx.add_to_spills(to_spill, ctx.spills_entry[block_idx]);
-         spilled_registers += to_spill;
-         spills_needed -= to_spill;
+         const RegisterDemand demand = get_reg_demand(ctx.program, to_spill);
+         spilled_registers += demand;
+         spills_needed -= demand;
       }
 
       return spilled_registers;
@@ -453,7 +456,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
             continue;
 
          if (live_in.count(pair.first.id())) {
-            spilled_registers += pair.first;
+            spilled_registers += get_reg_demand(ctx.program, pair.first);
             ctx.spills_entry[block_idx].emplace(pair);
          }
       }
@@ -467,7 +470,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
             continue;
 
          if (live_in.count(pair.first.id())) {
-            spilled_registers += pair.first;
+            spilled_registers += get_reg_demand(ctx.program, pair.first);
             ctx.spills_entry[block_idx].emplace(pair);
          }
       }
@@ -511,7 +514,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
       if (spill) {
          ctx.spills_entry[block_idx][var] = spill_id;
          partial_spills.erase(var);
-         spilled_registers += var;
+         spilled_registers += get_reg_demand(ctx.program, var);
       } else {
          partial_spills[var] = partial_spill;
       }
@@ -542,7 +545,7 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
       if (is_all_spilled && !is_all_undef) {
          /* The phi is spilled at all predecessors. Keep it spilled. */
          ctx.add_to_spills(phi->definitions[0].getTemp(), ctx.spills_entry[block_idx]);
-         spilled_registers += phi->definitions[0].getTemp();
+         spilled_registers += get_reg_demand(ctx.program, phi->definitions[0].regClass());
          partial_spills.erase(phi->definitions[0].getTemp());
       } else {
          /* Phis might increase the register pressure. */
@@ -579,8 +582,9 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
       assert(to_spill != Temp());
       ctx.add_to_spills(to_spill, ctx.spills_entry[block_idx]);
       partial_spills.erase(to_spill);
-      spilled_registers += to_spill;
-      spills_needed -= to_spill;
+      const RegisterDemand demand = get_reg_demand(ctx.program, to_spill);
+      spilled_registers += demand;
+      spills_needed -= demand;
    }
 
    return spilled_registers;
@@ -933,21 +937,19 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
 
       std::map<Temp, std::pair<Temp, uint32_t>> reloads;
 
-      if (!call_spills.empty()) {
-         RegisterDemand demand = instr->register_demand;
-         while (!call_spills.empty() &&
-                !(demand - spilled_registers + call_spills.back()).exceeds(ctx.target_pressure)) {
-            Temp old_tmp = call_spills.back();
-            call_spills.pop_back();
-
-            Temp new_tmp = ctx.program->allocateTmp(old_tmp.regClass());
-            ctx.renames[block_idx][old_tmp] = new_tmp;
-            reloads[old_tmp] = std::make_pair(new_tmp, current_spills[old_tmp]);
-            current_spills.erase(old_tmp);
-            spilled_registers -= new_tmp;
-         }
-         call_spills.clear();
+      while (!call_spills.empty()) {
+         Temp old_tmp = call_spills.back();
+         const RegisterDemand demand = get_reg_demand(ctx.program, old_tmp);
+         if ((instr->register_demand - spilled_registers + demand).exceeds(ctx.target_pressure))
+            break;
+         call_spills.pop_back();
+         Temp new_tmp = ctx.program->allocateTmp(old_tmp.regClass());
+         ctx.renames[block_idx][old_tmp] = new_tmp;
+         reloads[old_tmp] = std::make_pair(new_tmp, current_spills[old_tmp]);
+         current_spills.erase(old_tmp);
+         spilled_registers -= demand;
       }
+      call_spills.clear();
 
       /* rename and reload operands */
       for (Operand& op : instr->operands) {
@@ -966,7 +968,7 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
          ctx.renames[block_idx][op.getTemp()] = new_tmp;
          reloads[op.getTemp()] = std::make_pair(new_tmp, current_spills[op.getTemp()]);
          current_spills.erase(op.getTemp());
-         spilled_registers -= new_tmp;
+         spilled_registers -= get_reg_demand(ctx.program, new_tmp);
       }
 
       /* check if register demand is low enough during and after the current instruction */
@@ -1026,25 +1028,27 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
                         can_spill = false;
                         break;
                      }
+                     const RegisterDemand op_demand = get_reg_demand(ctx.program, op.regClass());
                      /* Spilling vector operands causes us to emit a split_vector, increasing live
                       * state temporarily. This is ok when we have enough register headroom (when
                       * spilling calls), but causes spilling to fail otherwise.
                       */
                      if (op.size() > 1) {
                         RegisterDemand before = new_demand - spilled_registers;
-                        before -= get_temp_registers(instr.get()) - get_live_changes(instr.get());
-                        if ((before + op.getTemp()).exceeds(ctx.target_pressure)) {
+                        before -= get_temp_registers(ctx.program, instr.get()) -
+                                  get_live_changes(ctx.program, instr.get());
+                        if ((before + op_demand).exceeds(ctx.target_pressure)) {
                            can_spill = false;
                            break;
                         }
                      }
 
                      if (!live_changes)
-                        live_changes = get_temp_reg_changes(instr.get());
+                        live_changes = get_temp_reg_changes(ctx.program, instr.get());
 
                      /* Don't spill operands if killing operands won't help with register pressure */
                      if (!instr->isCall() && !op.isClobbered() &&
-                         RegisterDemand(op.getTemp()).exceeds(*live_changes)) {
+                         op_demand.exceeds(*live_changes)) {
                         can_spill = false;
                         break;
                      }
@@ -1080,17 +1084,18 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
             }
             assert(to_spill != Temp());
 
+            const RegisterDemand demand = get_reg_demand(ctx.program, to_spill);
             if (spill_is_operand) {
                /* We might not be able to spill all operands. Keep live_changes up-to-date so we
                 * stop when we spilled every operand we can.
                 */
                if (!spill_is_clobbered)
-                  *live_changes -= to_spill;
+                  *live_changes -= demand;
             }
 
             if (avoid_respill) {
                current_spills[to_spill] = respill_slot;
-               spilled_registers += to_spill;
+               spilled_registers += demand;
                continue;
             }
 
@@ -1102,7 +1107,7 @@ process_block(spill_ctx& ctx, unsigned block_idx, Block* block, RegisterDemand s
             for (std::pair<const Temp, std::pair<Temp, uint32_t>>& pair : reloads)
                ctx.add_interference(spill_id, pair.second.second);
 
-            spilled_registers += to_spill;
+            spilled_registers += demand;
 
             /* rename if necessary */
             if (ctx.renames[block_idx].count(to_spill)) {

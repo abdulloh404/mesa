@@ -12,44 +12,45 @@
 namespace aco {
 
 RegisterDemand
-get_live_changes(Instruction* instr)
+get_live_changes(const Program* program, const Instruction* instr)
 {
    RegisterDemand changes;
    for (const Definition& def : instr->definitions) {
       if (!def.isTemp() || def.isKill())
          continue;
-      changes += def.getTemp();
+      changes += get_reg_demand(program, def.regClass());
    }
 
    for (const Operand& op : instr->operands) {
       if (!op.isTemp() || !op.isFirstKill())
          continue;
-      changes -= op.getTemp();
+      changes -= get_reg_demand(program, op.regClass());
    }
 
    return changes;
 }
 
 RegisterDemand
-get_temp_registers(Instruction* instr)
+get_temp_registers(const Program* program, const Instruction* instr)
 {
    RegisterDemand demand_before;
    RegisterDemand demand_after;
 
    for (Definition def : instr->definitions) {
       if (def.isKill())
-         demand_after += def.getTemp();
+         demand_after += get_reg_demand(program, def.regClass());
       else if (def.isTemp())
-         demand_before -= def.getTemp();
+         demand_before -= get_reg_demand(program, def.regClass());
    }
 
    for (Operand op : instr->operands) {
       if (op.isFirstKill() || op.isCopyKill()) {
-         demand_before += op.getTemp();
+         const RegisterDemand demand = get_reg_demand(program, op.regClass());
+         demand_before += demand;
          if (op.isLateKill())
-            demand_after += op.getTemp();
+            demand_after += demand;
       } else if (op.isClobbered() && !op.isKill()) {
-         demand_before += op.getTemp();
+         demand_before += get_reg_demand(program, op.regClass());
       }
    }
 
@@ -58,20 +59,19 @@ get_temp_registers(Instruction* instr)
 }
 
 RegisterDemand
-get_temp_reg_changes(Instruction* instr)
+get_temp_reg_changes(const Program* program, const Instruction* instr)
 {
    RegisterDemand available_def_space;
 
    for (Definition def : instr->definitions) {
       if (def.isTemp())
-         available_def_space += def.getTemp();
+         available_def_space += get_reg_demand(program, def.regClass());
    }
 
    for (Operand op : instr->operands) {
-      if (op.isFirstKillBeforeDef() || (op.isCopyKill() && !op.isLateKill()))
-         available_def_space -= op.getTemp();
-      else if (op.isClobbered() && !op.isKill())
-         available_def_space -= op.getTemp();
+      if (op.isFirstKillBeforeDef() || (op.isCopyKill() && !op.isLateKill()) ||
+          (op.isClobbered() && !op.isKill()))
+         available_def_space -= get_reg_demand(program, op.regClass());
    }
 
    return available_def_space;
@@ -204,9 +204,10 @@ process_live_temps_per_block(live_ctx& ctx, Block* block)
 
    /* initialize register demand */
    for (unsigned t : live) {
-      new_demand += Temp(t, ctx.program->temp_rc[t]);
+      const RegisterDemand demand = get_reg_demand(ctx.program, ctx.program->temp_rc[t]);
+      new_demand += demand;
       if (ctx.program->temp_rc[t].is_linear_vgpr())
-         num_linear_vgprs += ctx.program->temp_rc[t].size();
+         num_linear_vgprs += demand.vgpr;
    }
 
    /* traverse the instructions backwards */
@@ -246,15 +247,16 @@ process_live_temps_per_block(live_ctx& ctx, Block* block)
             ctx.program->needs_vcc = true;
 
          const Temp temp = definition.getTemp();
+         const RegisterDemand demand = get_reg_demand(ctx.program, temp);
          const size_t n = live.erase(temp.id());
 
          if (n) {
-            new_demand -= temp;
+            new_demand -= demand;
             if (temp.regClass().is_linear_vgpr())
-               num_linear_vgprs -= temp.size();
+               num_linear_vgprs -= demand.vgpr;
             definition.setKill(false);
          } else {
-            insn->register_demand += temp;
+            insn->register_demand += demand;
             definition.setKill(true);
          }
       }
@@ -326,7 +328,7 @@ process_live_temps_per_block(live_ctx& ctx, Block* block)
          Temp tmp = insn->operands[op_idx].getTemp();
          if (std::any_of(tied_defs.begin(), tied_defs.end(), [&](uint32_t i)
                          { return i < op_idx && insn->operands[i].getTemp() == tmp; })) {
-            operand_demand += tmp;
+            operand_demand += get_reg_demand(ctx.program, tmp);
             insn->operands[op_idx].setCopyKill(true);
          }
          insn->operands[op_idx].setClobbered(true);
@@ -354,6 +356,7 @@ process_live_temps_per_block(live_ctx& ctx, Block* block)
             continue;
 
          const Temp temp = operand.getTemp();
+         const RegisterDemand demand = get_reg_demand(ctx.program, temp);
          if (operand.isPrecolored()) {
             assert(!operand.isLateKill());
             ctx.program->needs_vcc |= operand.physReg() == vcc;
@@ -374,7 +377,7 @@ process_live_temps_per_block(live_ctx& ctx, Block* block)
              */
             for (unsigned j = i + 1; !operand.isCopyKill() && j < insn->operands.size(); ++j) {
                if (insn->operands[j].isPrecolored() && insn->operands[j].getTemp() == temp) {
-                  operand_demand += temp;
+                  operand_demand += demand;
                   insn->operands[j].setCopyKill(true);
                }
             }
@@ -389,8 +392,8 @@ process_live_temps_per_block(live_ctx& ctx, Block* block)
             for (unsigned j = 0; j < i; j++) {
                if ((other_is_vector_op || insn->operands[j].isVectorAligned()) &&
                    insn->operands[j].getTemp() == temp) {
-                  operand_demand += temp;
-                  insn->register_demand += temp; /* Because of lateKill */
+                  operand_demand += demand;
+                  insn->register_demand += demand; /* Because of lateKill */
                   operand.setCopyKill(true);
                   break;
                }
@@ -417,12 +420,12 @@ process_live_temps_per_block(live_ctx& ctx, Block* block)
                   insn->operands[j].setKill(true);
             }
             if (operand.isLateKill())
-               insn->register_demand += temp;
-            new_demand += temp;
+               insn->register_demand += demand;
+            new_demand += demand;
             if (temp.regClass().is_linear_vgpr())
-               num_linear_vgprs += temp.size();
+               num_linear_vgprs += demand.vgpr;
          } else if (operand.isClobbered()) {
-            operand_demand += temp;
+            operand_demand += demand;
          }
       }
 
@@ -442,7 +445,7 @@ process_live_temps_per_block(live_ctx& ctx, Block* block)
 
             for (unsigned i = 0; i < op.size(); ++i) {
                if (preserved_regs[op.physReg().reg() + i])
-                  insn->call().callee_preserved_limit -= Temp(0, RegClass(op.regClass().type(), 1));
+                  insn->call().callee_preserved_limit[op.regClass().type()]--;
             }
          }
 
@@ -465,14 +468,14 @@ process_live_temps_per_block(live_ctx& ctx, Block* block)
 
             for (unsigned i = 0; i < op.size(); ++i) {
                if (!preserved_regs[op.physReg().reg() + i])
-                  insn->call().caller_preserved_demand -=
-                     Temp(0, RegClass(op.regClass().type(), 1));
+                  insn->call().caller_preserved_demand[op.regClass().type()]--;
             }
          }
 
          for (unsigned i = 0; i < insn->definitions.size(); ++i) {
             if (!insn->definitions[i].isKill())
-               insn->call().caller_preserved_demand -= insn->definitions[i].getTemp();
+               insn->call().caller_preserved_demand -=
+                  get_reg_demand(ctx.program, insn->definitions[i].regClass());
          }
 
          block->call_spills.update(insn->call().caller_preserved_demand -

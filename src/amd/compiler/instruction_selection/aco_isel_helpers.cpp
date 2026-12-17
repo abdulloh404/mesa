@@ -1060,9 +1060,10 @@ find_param_regs(Program* program, const ABI& abi, callee_info& info,
       if (!next_reg)
          next_reg = find_reg(regs, rc, NULL);
 
-      /* Force parameter into scratch if it exceeds the ABI's maximum parameter demand */
-      if (abi.max_param_demand != RegisterDemand() &&
-          (param_demand + Temp(0, rc)).exceeds(abi.max_param_demand))
+      /* Count actual parameter registers here. ABI padding is handled below. */
+      RegisterDemand demand = param_demand;
+      demand[rc.type()] += rc.size();
+      if (abi.max_param_demand != RegisterDemand() && demand.exceeds(abi.max_param_demand))
          next_reg = {};
 
       if (next_reg && next_reg->reg() % params.back().required_alignment) {
@@ -1092,7 +1093,7 @@ find_param_regs(Program* program, const ABI& abi, callee_info& info,
             if (it2->rc.size() > required_padding || (it2->required_alignment % next_reg->reg()))
                continue;
 
-            param_demand += Temp(0, it2->rc);
+            param_demand[it2->rc.type()] += it2->rc.size();
 
             it2->dst_info->needs_explicit_preservation = use_clobbered;
             it2->dst_info->def.setPrecolored(*next_reg);
@@ -1111,7 +1112,7 @@ find_param_regs(Program* program, const ABI& abi, callee_info& info,
       }
       if (next_reg) {
          params.back().dst_info->needs_explicit_preservation = use_clobbered;
-         param_demand += Temp(0, params.back().rc);
+         param_demand[rc.type()] += rc.size();
          params.back().dst_info->def.setPrecolored(*next_reg);
          regs.clear_count(next_reg->reg(), params.back().rc.size());
          if (!params.back().is_system_param) {

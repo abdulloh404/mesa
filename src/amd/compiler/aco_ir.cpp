@@ -118,6 +118,7 @@ init_program(Program* program, Stage stage, const struct aco_shader_info* info,
    program->dev.has_point_sample_accel = options->compiler_info->has_point_sample_accel;
    program->dev.has_gfx6_mrt_export_bug = options->compiler_info->has_gfx6_mrt_export_bug;
    program->dev.has_unpacked_d16 = options->compiler_info->has_unpacked_d16;
+   program->dev.needs_aligned_vgprs = options->compiler_info->needs_aligned_vgprs;
 
    program->dev.has_fast_fma32 = options->compiler_info->has_fast_fma32;
    program->dev.has_mac_legacy32 = program->gfx_level <= GFX7 || program->gfx_level == GFX10;
