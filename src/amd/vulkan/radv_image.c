@@ -316,9 +316,12 @@ radv_use_dcc_for_image_early(struct radv_device *device, struct radv_image *imag
       /* Enable DCC only for:
        * - color attachment usage
        * - storage usage with fast unaligned DCC image stores (they are fast starting with gfx11)
+       * - sampled non-storage usage if SDMA supports compression, so that read-only textures are compressed
        */
       if (!(image->vk.usage & VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR) &&
-          !(pdev->info.gfx_level >= GFX11 && image->vk.usage & VK_IMAGE_USAGE_2_STORAGE_BIT_KHR))
+          !(pdev->info.gfx_level >= GFX11 && image->vk.usage & VK_IMAGE_USAGE_2_STORAGE_BIT_KHR) &&
+          !(pdev->info.sdma_supports_compression && image->vk.usage & VK_IMAGE_USAGE_2_SAMPLED_BIT_KHR &&
+            !(image->vk.usage & VK_IMAGE_USAGE_2_STORAGE_BIT_KHR)))
          return false;
    }
 
