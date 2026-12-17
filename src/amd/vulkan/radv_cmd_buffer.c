@@ -8136,6 +8136,27 @@ radv_barrier_resource(const struct radv_device *device, const struct radv_image 
    };
 }
 
+static bool
+radv_buffer_is_l2_coherent(const struct radv_device *device, const struct radv_buffer *buffer)
+{
+   const struct radeon_info *info = &radv_device_physical(device)->info;
+
+   /* CP and GE can access buffers at system scope on GFX12. */
+   if (info->gfx_level < GFX9 || info->cp_sdma_ge_use_system_memory_scope)
+      return false;
+
+   /* Sparse buffers can change backing after command recording. */
+   return buffer->bo && !buffer->bo->is_virtual;
+}
+
+static struct radv_barrier_resource
+radv_buffer_barrier_resource(const struct radv_device *device, const struct radv_buffer *buffer)
+{
+   return (struct radv_barrier_resource){
+      .l2_coherent = radv_buffer_is_l2_coherent(device, buffer),
+   };
+}
+
 /*
  * In vulkan barriers have two kinds of operations:
  *
@@ -17097,9 +17118,11 @@ radv_get_barrier_info(struct radv_cmd_buffer *cmd_buffer, uint32_t dep_count, co
 
       for (uint32_t i = 0; i < dep_info->bufferMemoryBarrierCount; i++) {
          const VkBufferMemoryBarrier2 *barrier = &dep_info->pBufferMemoryBarriers[i];
+         VK_FROM_HANDLE(radv_buffer, buffer, barrier->buffer);
+
          info.src_stage_mask |= barrier->srcStageMask;
          info.dst_stage_mask |= barrier->dstStageMask;
-         radv_barrier_access_flush(cmd_buffer, radv_barrier_resource(device, NULL, NULL),
+         radv_barrier_access_flush(cmd_buffer, radv_buffer_barrier_resource(device, buffer),
                                    barrier->srcStageMask, barrier->srcAccessMask, barrier->dstStageMask,
                                    barrier->dstAccessMask, barrier->pNext, &info);
       }
