@@ -35,6 +35,9 @@
 #include "pipe/p_context.h"
 #include "pipe/p_screen.h"
 #include "util/u_atomic.h"
+#include "c99_alloca.h"
+#include "util/log.h"
+#include "util/u_debug.h"
 #include "util/u_upload_mgr.h"
 #include "compiler/nir/nir.h"
 #include "compiler/nir/nir_builder.h"
@@ -50,18 +53,13 @@ struct keybox {
    uint8_t data[0];
 };
 
-static struct keybox *
-make_keybox(void *mem_ctx, enum crocus_program_cache_id cache_id,
+static void
+init_keybox(struct keybox *keybox, enum crocus_program_cache_id cache_id,
             const void *key, uint32_t key_size)
 {
-   struct keybox *keybox =
-      ralloc_size(mem_ctx, sizeof(struct keybox) + key_size);
-
    keybox->cache_id = cache_id;
    keybox->size = key_size;
    memcpy(keybox->data, key, key_size);
-
-   return keybox;
 }
 
 static uint32_t
@@ -86,11 +84,13 @@ crocus_find_cached_shader(struct crocus_context *ice,
                           enum crocus_program_cache_id cache_id,
                           uint32_t key_size, const void *key)
 {
-   struct keybox *keybox = make_keybox(NULL, cache_id, key, key_size);
+   /* On the stack: a lookup must not fail, the caller would add the variant
+    * a second time.
+    */
+   struct keybox *keybox = alloca(sizeof(struct keybox) + key_size);
+   init_keybox(keybox, cache_id, key, key_size);
    struct hash_entry *entry =
       _mesa_hash_table_search(ice->shaders.cache, keybox);
-
-   ralloc_free(keybox);
 
    return entry ? entry->data : NULL;
 }
@@ -183,19 +183,31 @@ crocus_alloc_item_data(struct crocus_context *ice, uint32_t size)
    return offset;
 }
 
-struct crocus_compiled_shader *
-crocus_upload_shader(struct crocus_context *ice,
-                     enum crocus_program_cache_id cache_id, uint32_t key_size,
-                     const void *key, const void *assembly, uint32_t asm_size,
-                     struct elk_stage_prog_data *prog_data,
-                     uint32_t prog_data_size, uint32_t *streamout,
-                     enum elk_param_builtin *system_values,
-                     unsigned num_system_values, unsigned num_cbufs,
-                     const struct crocus_binding_table *bt)
+/**
+ * A new variant in this context's cache table, its assembly in the program
+ * cache BO.  Without \p assembly the variant only remembers that it does not
+ * compile.  NULL when out of memory.
+ */
+static struct crocus_compiled_shader *
+crocus_new_variant(struct crocus_context *ice,
+                   enum crocus_program_cache_id cache_id, uint32_t key_size,
+                   const void *key, const void *assembly, uint32_t asm_size)
 {
    struct hash_table *cache = ice->shaders.cache;
    struct crocus_compiled_shader *shader =
       rzalloc_size(cache, sizeof(struct crocus_compiled_shader));
+   struct keybox *keybox =
+      shader ? ralloc_size(shader, sizeof(struct keybox) + key_size) : NULL;
+   if (keybox)
+      init_keybox(keybox, cache_id, key, key_size);
+   if (!keybox || !_mesa_hash_table_insert(cache, keybox, shader)) {
+      ralloc_free(shader);
+      return NULL;
+   }
+
+   if (!assembly)
+      return shader;
+
    const struct crocus_compiled_shader *existing = find_existing_assembly(
       cache, ice->shaders.cache_bo_map, assembly, asm_size);
 
@@ -214,6 +226,33 @@ crocus_upload_shader(struct crocus_context *ice,
 
       memcpy(ice->shaders.cache_bo_map + shader->offset, assembly, asm_size);
    }
+   return shader;
+}
+
+/**
+ * A variant owning its data (blorp, clip, sf, ff_gs: compiled on this
+ * context's thread, never precompiled).
+ */
+struct crocus_compiled_shader *
+crocus_upload_shader(struct crocus_context *ice,
+                     enum crocus_program_cache_id cache_id, uint32_t key_size,
+                     const void *key, const void *assembly, uint32_t asm_size,
+                     struct elk_stage_prog_data *prog_data,
+                     uint32_t prog_data_size, uint32_t *streamout,
+                     enum elk_param_builtin *system_values,
+                     unsigned num_system_values, unsigned num_cbufs,
+                     const struct crocus_binding_table *bt)
+{
+   struct crocus_compiled_shader *shader =
+      crocus_new_variant(ice, cache_id, key_size, key, assembly, asm_size);
+   if (!shader) {
+      if (prog_data_size > 16)
+         ralloc_free(prog_data->param);
+      ralloc_free(prog_data);
+      ralloc_free(streamout);
+      ralloc_free(system_values);
+      return NULL;
+   }
 
    shader->prog_data = prog_data;
    shader->prog_data_size = prog_data_size;
@@ -229,9 +268,118 @@ crocus_upload_shader(struct crocus_context *ice,
    ralloc_steal(shader, shader->streamout);
    ralloc_steal(shader, shader->system_values);
 
-   struct keybox *keybox = make_keybox(shader, cache_id, key, key_size);
-   _mesa_hash_table_insert(ice->shaders.cache, keybox, shader);
+   return shader;
+}
 
+/**
+ * Take over a compiled binary: the assembly is copied, prog_data,
+ * streamout and system_values are stolen (ralloc) into the binary.
+ * Thread-safe: touches no context.  NULL when out of memory, they are freed
+ * then.
+ */
+struct crocus_shader_binary *
+crocus_shader_binary_create(const void *assembly,
+                            struct elk_stage_prog_data *prog_data,
+                            uint32_t prog_data_size, uint32_t *streamout,
+                            enum elk_param_builtin *system_values,
+                            unsigned num_system_values, unsigned num_cbufs,
+                            const struct crocus_binding_table *bt)
+{
+   struct crocus_shader_binary *bin = rzalloc(NULL, struct crocus_shader_binary);
+   if (bin)
+      bin->assembly = ralloc_memdup(bin, assembly, prog_data->program_size);
+   if (!bin || !bin->assembly) {
+      ralloc_free(bin);
+      if (prog_data_size > 16)
+         ralloc_free(prog_data->param);
+      ralloc_free(prog_data);
+      ralloc_free(streamout);
+      ralloc_free(system_values);
+      return NULL;
+   }
+
+   pipe_reference_init(&bin->ref, 1);
+   bin->asm_size = prog_data->program_size;
+   bin->prog_data = prog_data;
+   bin->prog_data_size = prog_data_size;
+   bin->streamout = streamout;
+   bin->system_values = system_values;
+   bin->num_system_values = num_system_values;
+   bin->num_cbufs = num_cbufs;
+   bin->bt = *bt;
+
+   ralloc_steal(bin, prog_data);
+   if (prog_data_size > 16)
+      ralloc_steal(prog_data, prog_data->param);
+   ralloc_steal(bin, streamout);
+   ralloc_steal(bin, system_values);
+   return bin;
+}
+
+/**
+ * A binary that stands for a shader the compiler rejected, so that it is not
+ * compiled again.  Reports the error: draws with the shader are skipped
+ * without another message.  NULL when out of memory.
+ */
+struct crocus_shader_binary *
+crocus_shader_binary_create_failed(struct util_debug_callback *dbg,
+                                   const char *stage, const char *error)
+{
+   mesa_loge("crocus: cannot compile a %s shader, skipping what uses it: %s",
+             stage, error);
+   util_debug_message(dbg, ERROR,
+                      "cannot compile a %s shader, skipping what uses it: %s",
+                      stage, error);
+
+   struct crocus_shader_binary *bin = rzalloc(NULL, struct crocus_shader_binary);
+   if (!bin)
+      return NULL;
+   pipe_reference_init(&bin->ref, 1);
+   bin->failed = true;
+   return bin;
+}
+
+void
+crocus_shader_binary_unref(struct crocus_shader_binary *bin)
+{
+   if (bin && pipe_reference(&bin->ref, NULL))
+      ralloc_free(bin);
+}
+
+/**
+ * A variant of this context made from \p bin, taking over the caller's
+ * reference to it.  Called on this context's thread.
+ */
+struct crocus_compiled_shader *
+crocus_adopt_binary(struct crocus_context *ice,
+                    enum crocus_program_cache_id cache_id, uint32_t key_size,
+                    const void *key, struct crocus_shader_binary *bin)
+{
+   struct crocus_compiled_shader *shader =
+      crocus_new_variant(ice, cache_id, key_size, key, bin->assembly,
+                         bin->asm_size);
+   if (!shader) {
+      crocus_shader_binary_unref(bin);
+      return NULL;
+   }
+
+   shader->binary = bin;
+   if (bin->failed)
+      return shader;
+
+   /* Nobody else can adopt it: the uploaded copy is enough */
+   if (p_atomic_read(&bin->ref.count) == 1) {
+      ralloc_free(bin->assembly);
+      bin->assembly = NULL;
+   }
+
+   shader->prog_data = bin->prog_data;
+   shader->prog_data_size = bin->prog_data_size;
+   shader->streamout = bin->streamout;
+   shader->system_values = bin->system_values;
+   shader->num_system_values = bin->num_system_values;
+   shader->num_cbufs = bin->num_cbufs;
+   shader->bt = bin->bt;
    return shader;
 }
 
@@ -270,6 +418,8 @@ crocus_blorp_upload_shader(struct blorp_batch *blorp_batch, uint32_t stage,
    struct crocus_context *ice = blorp->driver_ctx;
 
    struct elk_stage_prog_data *prog_data = ralloc_size(NULL, prog_data_size);
+   if (!prog_data)
+      return false;
    memcpy(prog_data, prog_data_templ, prog_data_size);
 
    struct crocus_binding_table bt;
@@ -278,6 +428,8 @@ crocus_blorp_upload_shader(struct blorp_batch *blorp_batch, uint32_t stage,
    struct crocus_compiled_shader *shader = crocus_upload_shader(
       ice, CROCUS_CACHE_BLORP, key_size, key, kernel, kernel_size, prog_data,
       prog_data_size, NULL, NULL, 0, 0, &bt);
+   if (!shader)
+      return false;
 
    *kernel_out = shader->offset;
    *((void **)prog_data_out) = shader->prog_data;
@@ -313,6 +465,10 @@ crocus_destroy_program_cache(struct crocus_context *ice)
       ice->shaders.cache_bo = NULL;
    }
 
+   hash_table_foreach(ice->shaders.cache, entry) {
+      struct crocus_compiled_shader *shader = entry->data;
+      crocus_shader_binary_unref(shader->binary);
+   }
    ralloc_free(ice->shaders.cache);
 }
 
@@ -343,6 +499,8 @@ crocus_print_program_cache(struct crocus_context *ice)
    hash_table_foreach(ice->shaders.cache, entry) {
       const struct keybox *keybox = entry->key;
       struct crocus_compiled_shader *shader = entry->data;
+      if (!shader->map_size)
+         continue;
       fprintf(stderr, "%s:\n", cache_name(keybox->cache_id));
       elk_disassemble(isa, ice->shaders.cache_bo_map + shader->offset, 0,
                       shader->prog_data->program_size, NULL, stderr);

@@ -77,8 +77,7 @@ crocus_disk_cache_compute_key(struct disk_cache *cache,
 void
 crocus_disk_cache_store(struct disk_cache *cache,
                         const struct crocus_uncompiled_shader *ish,
-                        const struct crocus_compiled_shader *shader,
-                        void *map,
+                        const struct crocus_shader_binary *shader,
                         const void *prog_key,
                         uint32_t prog_key_size)
 {
@@ -111,7 +110,7 @@ crocus_disk_cache_store(struct disk_cache *cache,
     * 6. Binding table
     */
    blob_write_bytes(&blob, shader->prog_data, elk_prog_data_size(stage));
-   blob_write_bytes(&blob, map + shader->offset, shader->prog_data->program_size);
+   blob_write_bytes(&blob, shader->assembly, shader->prog_data->program_size);
    blob_write_bytes(&blob, &shader->num_system_values, sizeof(unsigned));
    blob_write_bytes(&blob, shader->system_values,
                     shader->num_system_values * sizeof(enum elk_param_builtin));
@@ -125,17 +124,16 @@ crocus_disk_cache_store(struct disk_cache *cache,
 }
 
 /**
- * Search for a compiled shader in the disk cache.  If found, upload it
- * to the in-memory program cache so we can use it.
+ * Search for a compiled shader in the disk cache.  Returns a binary for
+ * the caller to adopt into a context, or NULL.
  */
-struct crocus_compiled_shader *
-crocus_disk_cache_retrieve(struct crocus_context *ice,
+struct crocus_shader_binary *
+crocus_disk_cache_retrieve(struct crocus_screen *screen,
                            const struct crocus_uncompiled_shader *ish,
                            const void *prog_key,
                            uint32_t key_size)
 {
 #ifdef ENABLE_SHADER_CACHE
-   struct crocus_screen *screen = (void *) ice->ctx.screen;
    struct disk_cache *cache = screen->disk_cache;
    mesa_shader_stage stage = ish->nir->info.stage;
 
@@ -163,6 +161,11 @@ crocus_disk_cache_retrieve(struct crocus_context *ice,
    const uint32_t prog_data_size = elk_prog_data_size(stage);
 
    struct elk_stage_prog_data *prog_data = ralloc_size(NULL, prog_data_size);
+   if (!prog_data) {
+      free(buffer);
+      return NULL;
+   }
+
    const void *assembly;
    uint32_t num_system_values;
    uint32_t *system_values = NULL;
@@ -171,18 +174,22 @@ crocus_disk_cache_retrieve(struct crocus_context *ice,
    struct blob_reader blob;
    blob_reader_init(&blob, buffer, size);
    blob_copy_bytes(&blob, prog_data, prog_data_size);
+   prog_data->param = NULL;
    assembly = blob_read_bytes(&blob, prog_data->program_size);
    num_system_values = blob_read_uint32(&blob);
    if (num_system_values) {
       system_values =
          ralloc_array(NULL, enum elk_param_builtin, num_system_values);
+      if (!system_values)
+         goto fail;
       blob_copy_bytes(&blob, system_values,
                       num_system_values * sizeof(enum elk_param_builtin));
    }
 
-   prog_data->param = NULL;
    if (prog_data->nr_params) {
       prog_data->param = ralloc_array(NULL, uint32_t, prog_data->nr_params);
+      if (!prog_data->param)
+         goto fail;
       blob_copy_bytes(&blob, prog_data->param,
                       prog_data->nr_params * sizeof(uint32_t));
    }
@@ -196,6 +203,8 @@ crocus_disk_cache_retrieve(struct crocus_context *ice,
       struct elk_vue_prog_data *vue_prog_data = (void *) prog_data;
       so_decls = screen->vtbl.create_so_decl_list(&ish->stream_output,
                                                   &vue_prog_data->vue_map);
+      if (!so_decls)
+         goto fail;
    }
 
    /* System values and uniforms are stored in constant buffer 0, the
@@ -210,18 +219,22 @@ crocus_disk_cache_retrieve(struct crocus_context *ice,
    if (num_system_values)
       num_cbufs++;
 
-   /* Upload our newly read shader to the in-memory program cache and
-    * return it to the caller.
-    */
-   struct crocus_compiled_shader *shader =
-      crocus_upload_shader(ice, stage, key_size, prog_key, assembly,
-                           prog_data->program_size,
-                           prog_data, prog_data_size, so_decls, system_values,
-                           num_system_values, num_cbufs, &bt);
+   struct crocus_shader_binary *bin =
+      crocus_shader_binary_create(assembly, prog_data, prog_data_size,
+                                  so_decls, system_values,
+                                  num_system_values, num_cbufs, &bt);
 
    free(buffer);
 
-   return shader;
+   return bin;
+
+fail:
+   /* Out of memory: as if it was not in the cache */
+   ralloc_free(prog_data->param);
+   ralloc_free(prog_data);
+   ralloc_free(system_values);
+   free(buffer);
+   return NULL;
 #else
    return NULL;
 #endif

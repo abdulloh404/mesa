@@ -4352,6 +4352,8 @@ crocus_create_so_decl_list(const struct pipe_stream_output_info *info,
 
    unsigned dwords = GENX(3DSTATE_STREAMOUT_length) + (3 + 2 * max_decls);
    uint32_t *map = ralloc_size(NULL, sizeof(uint32_t) * dwords);
+   if (!map)
+      return NULL;
    uint32_t *so_decl_map = map + GENX(3DSTATE_STREAMOUT_length);
 
    crocus_pack_command(GENX(3DSTATE_STREAMOUT), map, sol) {

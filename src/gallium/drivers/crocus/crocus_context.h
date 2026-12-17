@@ -327,6 +327,15 @@ struct crocus_uncompiled_shader {
    /** Have any shader variants been compiled yet? */
    bool compiled_once;
 
+   /**
+    * The variant compiled when the shader was created, for the most likely
+    * key, before any context uses it.  Written only then, read-only after;
+    * a context adopts it instead of compiling.  NULL without precompile.
+    */
+   struct crocus_shader_binary *precompiled;
+   void *precompiled_key;
+   uint32_t precompiled_key_size;
+
    bool needs_edge_flag;
 
    /** Constant data scraped from the shader by nir_opt_large_constants */
@@ -369,6 +378,29 @@ struct crocus_binding_table {
 };
 
 /**
+ * A compiled API shader variant as the compiler or the disk cache produced
+ * it, not yet in any context: the assembly in RAM, its prog_data and
+ * tables.  Built on any thread (the precompile runs on the application
+ * thread of a threaded context), read-only once built, shared by every
+ * context's variant made from it; freed with the last reference.  A variant
+ * that is the only holder frees the assembly once it is uploaded.
+ */
+struct crocus_shader_binary {
+   struct pipe_reference ref;
+   /** The compiler rejected the shader: there is nothing else in here. */
+   bool failed;
+   void *assembly;
+   uint32_t asm_size;
+   struct elk_stage_prog_data *prog_data;
+   uint32_t prog_data_size;
+   uint32_t *streamout;
+   enum elk_param_builtin *system_values;
+   unsigned num_system_values;
+   unsigned num_cbufs;
+   struct crocus_binding_table bt;
+};
+
+/**
  * A compiled shader variant, containing a pointer to the GPU assembly,
  * as well as program data and other packets needed by state upload.
  *
@@ -379,10 +411,18 @@ struct crocus_compiled_shader {
    /** Reference to the uploaded assembly. */
    uint32_t offset;
 
-   /* asm size in map */
+   /* asm size in map.  0: the shader does not compile for this key, draws
+    * with it are skipped (remembered, not to compile it every time).
+    */
    uint32_t map_size;
 
-   /** The program data (owned by the program cache hash table) */
+   /**
+    * The binary prog_data, streamout and system_values point into (API
+    * shaders), or NULL (blorp, clip, sf, ff_gs: owned by the variant).
+    */
+   struct crocus_shader_binary *binary;
+
+   /** The program data (owned by the binary for API shaders, else by the variant) */
    struct elk_stage_prog_data *prog_data;
    uint32_t prog_data_size;
 
@@ -916,12 +956,11 @@ crocus_bti_to_group_index(const struct crocus_binding_table *bt,
 
 void crocus_disk_cache_store(struct disk_cache *cache,
                              const struct crocus_uncompiled_shader *ish,
-                             const struct crocus_compiled_shader *shader,
-                             void *map,
+                             const struct crocus_shader_binary *bin,
                              const void *prog_key,
                              uint32_t prog_key_size);
-struct crocus_compiled_shader *
-crocus_disk_cache_retrieve(struct crocus_context *ice,
+struct crocus_shader_binary *
+crocus_disk_cache_retrieve(struct crocus_screen *screen,
                            const struct crocus_uncompiled_shader *ish,
                            const void *prog_key,
                            uint32_t prog_key_size);
@@ -948,6 +987,21 @@ struct crocus_compiled_shader *crocus_upload_shader(struct crocus_context *ice,
                                                     unsigned num_system_values,
                                                     unsigned num_cbufs,
                                                     const struct crocus_binding_table *bt);
+struct crocus_shader_binary *
+crocus_shader_binary_create(const void *assembly,
+                            struct elk_stage_prog_data *prog_data,
+                            uint32_t prog_data_size, uint32_t *streamout,
+                            enum elk_param_builtin *system_values,
+                            unsigned num_system_values, unsigned num_cbufs,
+                            const struct crocus_binding_table *bt);
+struct crocus_shader_binary *
+crocus_shader_binary_create_failed(struct util_debug_callback *dbg,
+                                   const char *stage, const char *error);
+void crocus_shader_binary_unref(struct crocus_shader_binary *bin);
+struct crocus_compiled_shader *
+crocus_adopt_binary(struct crocus_context *ice,
+                    enum crocus_program_cache_id cache_id, uint32_t key_size,
+                    const void *key, struct crocus_shader_binary *bin);
 const void *crocus_find_previous_compile(const struct crocus_context *ice,
                                          enum crocus_program_cache_id cache_id,
                                          unsigned program_string_id);
