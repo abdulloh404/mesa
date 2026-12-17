@@ -853,6 +853,7 @@ void radv_precompute_hw_sample_location_state(const struct radv_physical_device 
 struct radv_barrier_resource {
    const struct radv_image *image;
    bool l2_coherent;
+   bool global;
    bool has_cb_meta;
    bool has_db_meta;
 };

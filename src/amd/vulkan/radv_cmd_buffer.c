@@ -8145,6 +8145,10 @@ radv_buffer_is_l2_coherent(const struct radv_device *device, const struct radv_b
    if (info->gfx_level < GFX9 || info->cp_sdma_ge_use_system_memory_scope)
       return false;
 
+   /* Global barriers don't identify a specific buffer. */
+   if (!buffer)
+      return true;
+
    /* Sparse buffers can change backing after command recording. */
    return buffer->bo && !buffer->bo->is_virtual;
 }
@@ -8155,6 +8159,36 @@ radv_buffer_barrier_resource(const struct radv_device *device, const struct radv
    return (struct radv_barrier_resource){
       .l2_coherent = radv_buffer_is_l2_coherent(device, buffer),
    };
+}
+
+static enum ac_barrier_flags
+radv_shader_write_l2_flags(const struct radv_cmd_buffer *cmd_buffer, struct radv_barrier_resource resource,
+                           VkAccessFlags2 src_flags)
+{
+   if (resource.l2_coherent)
+      return 0;
+
+   if (resource.global && (cmd_buffer->qf == RADV_QUEUE_GENERAL || cmd_buffer->qf == RADV_QUEUE_COMPUTE)) {
+      const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+      const struct radeon_info *info = &radv_device_physical(device)->info;
+
+      /* GFX12 images are coherent with TC. CP and GE may still read buffers
+       * at system scope, so publish shader stores without evicting clean lines.
+       */
+      if (info->gfx_level == GFX12)
+         return AC_BARRIER_WB_L2;
+
+      /* AS writes only target buffers. Storage writes can also target images.
+       * On graphics queues, a non-coherent RB may read those images later,
+       * even if this barrier targets a shader. Dedicated compute queues never
+       * access the RB.
+       */
+      if (radv_buffer_is_l2_coherent(device, NULL) &&
+          (!(src_flags & VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) || cmd_buffer->qf == RADV_QUEUE_COMPUTE))
+         return 0;
+   }
+
+   return AC_BARRIER_INV_L2;
 }
 
 /*
@@ -8214,8 +8248,7 @@ radv_src_access_flush_bits(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFl
          }
       }
 
-      if (!resource.l2_coherent)
-         flush_bits |= AC_BARRIER_INV_L2;
+      flush_bits |= radv_shader_write_l2_flags(cmd_buffer, resource, src_flags);
    }
 
    if (src_flags &
@@ -8323,7 +8356,15 @@ radv_dst_access_flush_bits(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFl
       flush_DB = false;
    }
 
-   const bool flush_L2_metadata = (resource.has_cb_meta || resource.has_db_meta) && pdev->info.gfx_level < GFX12;
+   /* These accesses cannot read an image. Check the entire expanded mask so
+    * a mixed global barrier still covers image data and metadata.
+    */
+   const VkAccessFlags2 buffer_reads = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT |
+                                       VK_ACCESS_2_SHADER_BINDING_TABLE_READ_BIT_KHR |
+                                       VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+   const bool buffer_only = resource.global && !dst3_flags && !(dst_flags & ~buffer_reads);
+   const bool flush_L2_metadata =
+      !buffer_only && (resource.has_cb_meta || resource.has_db_meta) && pdev->info.gfx_level < GFX12;
 
    /* All the L2 invalidations below are not the CB/DB. So if there are no incoherent images
     * in the L2 cache in CB/DB mode then they are already usable from all the other L2 clients. */
@@ -17109,11 +17150,15 @@ radv_get_barrier_info(struct radv_cmd_buffer *cmd_buffer, uint32_t dep_count, co
 
       for (uint32_t i = 0; i < dep_info->memoryBarrierCount; i++) {
          const VkMemoryBarrier2 *barrier = &dep_info->pMemoryBarriers[i];
+         const struct radv_barrier_resource global = {
+            .global = true,
+            .has_cb_meta = true,
+            .has_db_meta = true,
+         };
          info.src_stage_mask |= barrier->srcStageMask;
          info.dst_stage_mask |= barrier->dstStageMask;
-         radv_barrier_access_flush(cmd_buffer, radv_barrier_resource(device, NULL, NULL),
-                                   barrier->srcStageMask, barrier->srcAccessMask, barrier->dstStageMask,
-                                   barrier->dstAccessMask, barrier->pNext, &info);
+         radv_barrier_access_flush(cmd_buffer, global, barrier->srcStageMask, barrier->srcAccessMask,
+                                   barrier->dstStageMask, barrier->dstAccessMask, barrier->pNext, &info);
       }
 
       for (uint32_t i = 0; i < dep_info->bufferMemoryBarrierCount; i++) {
