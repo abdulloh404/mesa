@@ -9,10 +9,7 @@
 #include <string.h>
 #include <errno.h>
 #include <assert.h>
-#include <xf86drm.h>
-#include <libsync.h>
 
-#include <dlfcn.h>
 #include "amdgpu.h"
 
 #include "amdgpu_virtio_private.h"
@@ -20,6 +17,14 @@
 
 #include "util/log.h"
 #include "util/u_math.h"
+#include "util/detect_os.h"
+
+#if !DETECT_OS_WINDOWS
+#include <xf86drm.h>
+#include <libsync.h>
+
+#include <dlfcn.h>
+#endif
 
 int
 amdvgpu_query_info(amdvgpu_device_handle dev, struct drm_amdgpu_info *info)
@@ -420,8 +425,7 @@ amdvgpu_cs_submit_raw2(amdvgpu_device_handle dev, uint32_t ctx_id,
 
    if (ret == 0 && fence_fd_ptr) {
       /* Sync execution */
-      sync_wait(*fence_fd_ptr, -1);
-      close(*fence_fd_ptr);
+      vdrm_wait_fence(dev->vdev, *fence_fd_ptr);
       vdrm_host_sync(dev->vdev, &req->hdr);
    }
 
@@ -533,6 +537,19 @@ amdvgpu_va_range_alloc(amdvgpu_device_handle dev,
                                  va_base_alignment, va_base_required,
                                  va_base_allocated, va_range_handle,
                                  flags);
+}
+
+int
+amdvgpu_va_range_query(amdvgpu_device_handle dev,
+                       enum amdgpu_gpu_va_range va_range_type,
+                       uint64_t *start, uint64_t *end)
+{
+   if (va_range_type != amdgpu_gpu_va_range_general)
+      return -EINVAL;
+
+   *start = dev->dev_info.virtual_address_offset;
+   *end = dev->dev_info.virtual_address_max;
+   return 0;
 }
 
 bool amdvgpu_has_vm_always_valid(amdvgpu_device_handle dev)
