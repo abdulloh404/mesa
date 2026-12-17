@@ -807,6 +807,27 @@ BEGIN_TEST(regalloc.compact_relocate.npot_space)
    finish_ra_test(ra_test_policy{.use_compact_relocate = true});
 END_TEST
 
+BEGIN_TEST(regalloc.compact_relocate.split_vector)
+   if (!setup_cs("", GFX9))
+      return;
+
+   /* The first definition reuses the killed operand. Allocating the aligned
+    * second definition forces us to relocate both.
+    */
+   Temp src = bld.pseudo(aco_opcode::p_unit_test, bld.def(s3, PhysReg(0)));
+   Temp live = bld.pseudo(aco_opcode::p_unit_test, bld.def(s4, PhysReg(4)));
+   //>> s1: %a:s[6],  s2: %b:s[4-5] = p_split_vector %_:s[4-6]
+   auto split = bld.pseudo(aco_opcode::p_split_vector, bld.def(s1), bld.def(s2), src);
+   //! p_unit_test 0, %a:s[6]
+   //! p_unit_test 1, %b:s[4-5]
+   //! p_unit_test 2, %_:s[0-3]
+   writeout(0, split.def(0).getTemp());
+   writeout(1, split.def(1).getTemp());
+   writeout(2, live);
+
+   finish_ra_test(ra_test_policy{.use_compact_relocate = true});
+END_TEST
+
 BEGIN_TEST(regalloc.tied_defs.fmac.killed.from_fma)
    if (!setup_cs("", GFX11))
       return;
