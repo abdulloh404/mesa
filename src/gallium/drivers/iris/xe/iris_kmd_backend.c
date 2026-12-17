@@ -53,11 +53,11 @@ xe_gem_create(struct iris_bufmgr *bufmgr,
    vm_id = alloc_flags & BO_ALLOC_SHARED ? 0 : vm_id;
 
    uint32_t flags = 0;
-   /* TODO: we might need to consider scanout for shared buffers too as we
-    * do not know what the process this is shared with will do with it
+   /* We need to consider scanout for shared buffers too as we do not
+    * know what the process this is shared with will do with it
     */
    const struct intel_device_info *devinfo = iris_bufmgr_get_device_info(bufmgr);
-   if (alloc_flags & BO_ALLOC_SCANOUT) {
+   if (alloc_flags & (BO_ALLOC_SCANOUT | BO_ALLOC_SHARED)) {
       flags |= DRM_XE_GEM_CREATE_FLAG_SCANOUT;
       /* Xe2+ discrete platforms (BMG) requires continuously allocated
        * physical memory for CCS compressed images to display. Xe KMD will do
