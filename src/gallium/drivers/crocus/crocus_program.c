@@ -1273,7 +1273,7 @@ crocus_compile_vs(struct crocus_context *ice,
  *
  * Fill out the key, look in the cache, compile and bind if needed.
  */
-static void
+static bool
 crocus_update_compiled_vs(struct crocus_context *ice)
 {
    struct crocus_shader_state *shs = &ice->state.shaders[MESA_SHADER_VERTEX];
@@ -1295,8 +1295,11 @@ crocus_update_compiled_vs(struct crocus_context *ice)
    if (!shader)
       shader = crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key));
 
-   if (!shader)
+   if (!shader) {
       shader = crocus_compile_vs(ice, ish, &key);
+      if (!shader)
+         return false;
+   }
 
    if (old != shader) {
       ice->shaders.prog[CROCUS_CACHE_VS] = shader;
@@ -1332,6 +1335,8 @@ crocus_update_compiled_vs(struct crocus_context *ice)
       ice->state.vs_uses_vertexid = vs_prog_data->uses_vertexid;
       ice->state.vs_uses_instanceid = vs_prog_data->uses_instanceid;
    }
+
+   return true;
 }
 
 /**
@@ -1468,7 +1473,7 @@ crocus_compile_tcs(struct crocus_context *ice,
  *
  * Fill out the key, look in the cache, compile and bind if needed.
  */
-static void
+static bool
 crocus_update_compiled_tcs(struct crocus_context *ice)
 {
    struct crocus_shader_state *shs = &ice->state.shaders[MESA_SHADER_TESS_CTRL];
@@ -1502,8 +1507,11 @@ crocus_update_compiled_tcs(struct crocus_context *ice)
    if (tcs && !shader)
       shader = crocus_disk_cache_retrieve(ice, tcs, &key, sizeof(key));
 
-   if (!shader)
+   if (!shader) {
       shader = crocus_compile_tcs(ice, tcs, &key);
+      if (!shader)
+         return false;
+   }
 
    if (old != shader) {
       ice->shaders.prog[CROCUS_CACHE_TCS] = shader;
@@ -1512,6 +1520,8 @@ crocus_update_compiled_tcs(struct crocus_context *ice)
                                 CROCUS_STAGE_DIRTY_CONSTANTS_TCS;
       shs->sysvals_need_upload = true;
    }
+
+   return true;
 }
 
 /**
@@ -1615,7 +1625,7 @@ crocus_compile_tes(struct crocus_context *ice,
  *
  * Fill out the key, look in the cache, compile and bind if needed.
  */
-static void
+static bool
 crocus_update_compiled_tes(struct crocus_context *ice)
 {
    struct crocus_shader_state *shs = &ice->state.shaders[MESA_SHADER_TESS_EVAL];
@@ -1638,8 +1648,11 @@ crocus_update_compiled_tes(struct crocus_context *ice)
    if (!shader)
       shader = crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key));
 
-   if (!shader)
+   if (!shader) {
       shader = crocus_compile_tes(ice, ish, &key);
+      if (!shader)
+         return false;
+   }
 
    if (old != shader) {
       ice->shaders.prog[CROCUS_CACHE_TES] = shader;
@@ -1655,6 +1668,8 @@ crocus_update_compiled_tes(struct crocus_context *ice)
       ice->state.stage_dirty |= CROCUS_STAGE_DIRTY_CONSTANTS_TES;
       ice->state.shaders[MESA_SHADER_TESS_EVAL].sysvals_need_upload = true;
    }
+
+   return true;
 }
 
 /**
@@ -1761,7 +1776,7 @@ crocus_compile_gs(struct crocus_context *ice,
  *
  * Fill out the key, look in the cache, compile and bind if needed.
  */
-static void
+static bool
 crocus_update_compiled_gs(struct crocus_context *ice)
 {
    struct crocus_shader_state *shs = &ice->state.shaders[MESA_SHADER_GEOMETRY];
@@ -1786,8 +1801,11 @@ crocus_update_compiled_gs(struct crocus_context *ice)
       if (!shader)
          shader = crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key));
 
-      if (!shader)
+      if (!shader) {
          shader = crocus_compile_gs(ice, ish, &key);
+         if (!shader)
+            return false;
+      }
    }
 
    if (old != shader) {
@@ -1797,6 +1815,8 @@ crocus_update_compiled_gs(struct crocus_context *ice)
                                 CROCUS_STAGE_DIRTY_CONSTANTS_GS;
       shs->sysvals_need_upload = true;
    }
+
+   return true;
 }
 
 /**
@@ -1896,7 +1916,7 @@ crocus_compile_fs(struct crocus_context *ice,
  *
  * Fill out the key, look in the cache, compile and bind if needed.
  */
-static void
+static bool
 crocus_update_compiled_fs(struct crocus_context *ice)
 {
    struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
@@ -1921,8 +1941,11 @@ crocus_update_compiled_fs(struct crocus_context *ice)
    if (!shader)
       shader = crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key));
 
-   if (!shader)
+   if (!shader) {
       shader = crocus_compile_fs(ice, ish, &key, ice->shaders.last_vue_map);
+      if (!shader)
+         return false;
+   }
 
    if (old != shader) {
       // XXX: only need to flag CLIP if barycentric has NONPERSPECTIVE
@@ -1943,6 +1966,8 @@ crocus_update_compiled_fs(struct crocus_context *ice)
                                 CROCUS_STAGE_DIRTY_CONSTANTS_FS;
       shs->sysvals_need_upload = true;
    }
+
+   return true;
 }
 
 /**
@@ -2061,7 +2086,7 @@ crocus_compile_clip(struct crocus_context *ice, struct elk_clip_prog_key *key)
    ralloc_free(mem_ctx);
    return shader;
 }
-static void
+static bool
 crocus_update_compiled_clip(struct crocus_context *ice)
 {
    struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
@@ -2175,13 +2200,18 @@ crocus_update_compiled_clip(struct crocus_context *ice)
    struct crocus_compiled_shader *shader =
       crocus_find_cached_shader(ice, CROCUS_CACHE_CLIP, sizeof(key), &key);
 
-   if (!shader)
+   if (!shader) {
       shader = crocus_compile_clip(ice, &key);
+      if (!shader)
+         return false;
+   }
 
    if (old != shader) {
       ice->state.dirty |= CROCUS_DIRTY_CLIP;
       ice->shaders.clip_prog = shader;
    }
+
+   return true;
 }
 
 static struct crocus_compiled_shader *
@@ -2216,7 +2246,7 @@ crocus_compile_sf(struct crocus_context *ice, struct elk_sf_prog_key *key)
    return shader;
 }
 
-static void
+static bool
 crocus_update_compiled_sf(struct crocus_context *ice)
 {
    struct elk_sf_prog_key key;
@@ -2268,13 +2298,18 @@ crocus_update_compiled_sf(struct crocus_context *ice)
    struct crocus_compiled_shader *shader =
       crocus_find_cached_shader(ice, CROCUS_CACHE_SF, sizeof(key), &key);
 
-   if (!shader)
+   if (!shader) {
       shader = crocus_compile_sf(ice, &key);
+      if (!shader)
+         return false;
+   }
 
    if (old != shader) {
       ice->state.dirty |= CROCUS_DIRTY_RASTER;
       ice->shaders.sf_prog = shader;
    }
+
+   return true;
 }
 
 static struct crocus_compiled_shader *
@@ -2317,7 +2352,7 @@ crocus_compile_ff_gs(struct crocus_context *ice, struct elk_ff_gs_prog_key *key)
    return shader;
 }
 
-static void
+static bool
 crocus_update_compiled_ff_gs(struct crocus_context *ice)
 {
    struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
@@ -2360,8 +2395,11 @@ crocus_update_compiled_ff_gs(struct crocus_context *ice)
    if (key.need_gs_prog) {
       shader = crocus_find_cached_shader(ice, CROCUS_CACHE_FF_GS,
                                          sizeof(key), &key);
-      if (!shader)
+      if (!shader) {
          shader = crocus_compile_ff_gs(ice, &key);
+         if (!shader)
+            return false;
+      }
    }
    if (old != shader) {
       ice->state.stage_dirty |= CROCUS_STAGE_DIRTY_GS;
@@ -2373,6 +2411,8 @@ crocus_update_compiled_ff_gs(struct crocus_context *ice)
          ice->state.last_xfb_verts_per_prim = gs_prog_data->svbi_postincrement_value;
       }
    }
+
+   return true;
 }
 
 // XXX: crocus_compiled_shaders are space-leaking :(
@@ -2384,6 +2424,9 @@ crocus_update_compiled_ff_gs(struct crocus_context *ice)
  * This should be called on every draw call to ensure that the correct
  * shaders are bound.  It will also flag any dirty state triggered by
  * swapping out those shaders.
+ *
+ * Returns false when there is no variant to draw with: the draw must be
+ * skipped, leaving the dirty bits set, so that the next one tries again.
  */
 bool
 crocus_update_compiled_shaders(struct crocus_context *ice)
@@ -2402,8 +2445,9 @@ crocus_update_compiled_shaders(struct crocus_context *ice)
       struct crocus_uncompiled_shader *tes =
          ice->shaders.uncompiled[MESA_SHADER_TESS_EVAL];
       if (tes) {
-         crocus_update_compiled_tcs(ice);
-         crocus_update_compiled_tes(ice);
+         if (!crocus_update_compiled_tcs(ice) ||
+             !crocus_update_compiled_tes(ice))
+            goto fail;
       } else {
          ice->shaders.prog[CROCUS_CACHE_TCS] = NULL;
          ice->shaders.prog[CROCUS_CACHE_TES] = NULL;
@@ -2414,10 +2458,12 @@ crocus_update_compiled_shaders(struct crocus_context *ice)
       }
    }
 
-   if (stage_dirty & CROCUS_STAGE_DIRTY_UNCOMPILED_VS)
-      crocus_update_compiled_vs(ice);
-   if (stage_dirty & CROCUS_STAGE_DIRTY_UNCOMPILED_GS)
-      crocus_update_compiled_gs(ice);
+   if (stage_dirty & CROCUS_STAGE_DIRTY_UNCOMPILED_VS &&
+       !crocus_update_compiled_vs(ice))
+      goto fail;
+   if (stage_dirty & CROCUS_STAGE_DIRTY_UNCOMPILED_GS &&
+       !crocus_update_compiled_gs(ice))
+      goto fail;
 
    if (stage_dirty & (CROCUS_STAGE_DIRTY_UNCOMPILED_GS |
                       CROCUS_STAGE_DIRTY_UNCOMPILED_TES)) {
@@ -2448,7 +2494,7 @@ crocus_update_compiled_shaders(struct crocus_context *ice)
    }
 
    if (!ice->shaders.prog[MESA_SHADER_VERTEX])
-      return false;
+      goto fail;
 
    mesa_shader_stage last_stage = last_vue_stage(ice);
    struct crocus_compiled_shader *shader = ice->shaders.prog[last_stage];
@@ -2464,20 +2510,24 @@ crocus_update_compiled_shaders(struct crocus_context *ice)
    }
 
    /* use ice->state version as last_vue_map can dirty this bit */
-   if (ice->state.stage_dirty & CROCUS_STAGE_DIRTY_UNCOMPILED_FS)
-      crocus_update_compiled_fs(ice);
+   if (ice->state.stage_dirty & CROCUS_STAGE_DIRTY_UNCOMPILED_FS &&
+       !crocus_update_compiled_fs(ice))
+      goto fail;
 
    if (screen->devinfo.ver <= 6) {
       if (ice->state.dirty & CROCUS_DIRTY_GEN4_FF_GS_PROG &&
-          !ice->shaders.prog[MESA_SHADER_GEOMETRY])
-         crocus_update_compiled_ff_gs(ice);
+          !ice->shaders.prog[MESA_SHADER_GEOMETRY] &&
+          !crocus_update_compiled_ff_gs(ice))
+         goto fail;
    }
 
    if (screen->devinfo.ver < 6) {
-      if (ice->state.dirty & CROCUS_DIRTY_GEN4_CLIP_PROG)
-         crocus_update_compiled_clip(ice);
-      if (ice->state.dirty & CROCUS_DIRTY_GEN4_SF_PROG)
-         crocus_update_compiled_sf(ice);
+      if (ice->state.dirty & CROCUS_DIRTY_GEN4_CLIP_PROG &&
+          !crocus_update_compiled_clip(ice))
+         goto fail;
+      if (ice->state.dirty & CROCUS_DIRTY_GEN4_SF_PROG &&
+          !crocus_update_compiled_sf(ice))
+         goto fail;
    }
 
 
@@ -2501,6 +2551,13 @@ crocus_update_compiled_shaders(struct crocus_context *ice)
       }
    }
    return true;
+
+fail:
+   /* Stages updated before the failure are bound already: the next update
+    * would not see that their URB entry sizes changed.
+    */
+   ice->state.dirty |= CROCUS_DIRTY_GEN6_URB;
+   return false;
 }
 
 static struct crocus_compiled_shader *
@@ -2569,7 +2626,7 @@ crocus_compile_cs(struct crocus_context *ice,
    return shader;
 }
 
-static void
+static bool
 crocus_update_compiled_cs(struct crocus_context *ice)
 {
    struct crocus_shader_state *shs = &ice->state.shaders[MESA_SHADER_COMPUTE];
@@ -2591,8 +2648,11 @@ crocus_update_compiled_cs(struct crocus_context *ice)
    if (!shader)
       shader = crocus_disk_cache_retrieve(ice, ish, &key, sizeof(key));
 
-   if (!shader)
+   if (!shader) {
       shader = crocus_compile_cs(ice, ish, &key);
+      if (!shader)
+         return false;
+   }
 
    if (old != shader) {
       ice->shaders.prog[CROCUS_CACHE_CS] = shader;
@@ -2601,16 +2661,22 @@ crocus_update_compiled_cs(struct crocus_context *ice)
                           CROCUS_STAGE_DIRTY_CONSTANTS_CS;
       shs->sysvals_need_upload = true;
    }
+
+   return true;
 }
 
-void
+/** Like crocus_update_compiled_shaders(), for a dispatch. */
+bool
 crocus_update_compiled_compute_shader(struct crocus_context *ice)
 {
-   if (ice->state.stage_dirty & CROCUS_STAGE_DIRTY_UNCOMPILED_CS)
-      crocus_update_compiled_cs(ice);
+   if (ice->state.stage_dirty & CROCUS_STAGE_DIRTY_UNCOMPILED_CS &&
+       !crocus_update_compiled_cs(ice))
+      return false;
 
    if (ice->state.stage_dirty & CROCUS_STAGE_DIRTY_CONSTANTS_CS)
       crocus_update_pull_constant_descriptors(ice, MESA_SHADER_COMPUTE);
+
+   return true;
 }
 
 void

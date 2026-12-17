@@ -500,7 +500,8 @@ crocus_launch_grid(struct pipe_context *ctx, const struct pipe_grid_info *grid)
 
    crocus_batch_maybe_flush(batch, 1500);
    crocus_require_statebuffer_space(batch, 2500);
-   crocus_update_compiled_compute_shader(ice);
+   if (!crocus_update_compiled_compute_shader(ice))
+      return;
 
    if (memcmp(ice->state.last_block, grid->block, sizeof(grid->block)) != 0) {
       memcpy(ice->state.last_block, grid->block, sizeof(grid->block));
