@@ -1186,9 +1186,10 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
       NIR_PASS(_, nir, kk_nir_lower_descriptors, robustness, 0, NULL);
    }
 
-   /* KK_WORKAROUND_19 Only the stage that feeds geometry will be dispatched
-    * through the buggy Metal entry point. */
-   apply_wa19 &= next_stage == MESA_SHADER_GEOMETRY;
+   /* KK_WORKAROUND_19 Only the stages that feed tessellation control or
+    * geometry will be dispatched through the buggy Metal entry point. */
+   apply_wa19 &= next_stage == MESA_SHADER_TESS_CTRL ||
+                 next_stage == MESA_SHADER_GEOMETRY;
    kk_compile_msl(pdev, nir, state, &shader->msl_data[stage], apply_wa19);
 
    *shader_out = shader;
@@ -1751,8 +1752,10 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
       total_shaders += 1u;
    }
 
-   /* KK_WORKAROUND_19 */
-   bool apply_wa19 = false;
+   /* KK_WORKAROUND_19 kk_compile_shader narrows this down to the stages that
+    * need it */
+   const bool apply_wa19 =
+      !(pdev->settings.disabled_workarounds & BITFIELD64_BIT(19));
 
    /* nir_opt_varyings_bulk removes a GS primitive ID output that the FS does
     * not read as an input. The FS is last and a GS right before it. */
@@ -1760,7 +1763,6 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
        nir_shaders[total_shaders - 2u]->info.stage == MESA_SHADER_GEOMETRY) {
       kk_forward_gs_primitive_id(nir_shaders[total_shaders - 2u],
                                  nir_shaders[total_shaders - 1u]);
-      apply_wa19 = !(pdev->settings.disabled_workarounds & BITFIELD64_BIT(19));
    }
 
    nir_opt_varyings_bulk(nir_shaders, total_shaders, true, UINT32_MAX,

@@ -1319,9 +1319,9 @@ kk_upload_tess_params(struct kk_cmd_buffer *cmd, struct poly_tess_params *out,
       args.out_draws = addr + draw_offs;
       args.counts = addr + count_offs;
    } else {
-      /* Allocate 3x indirect global+local grids for VS/TCS/tess */
-      uint32_t grid_stride = sizeof(uint32_t) * 3;
-      gfx->tess.indirect_ptr = kk_pool_alloc(cmd, grid_stride * 3, 4);
+      /* Allocate the indirect grids: threads and threadgroup size for the VS,
+       * threadgroups for TCS and tess */
+      gfx->tess.indirect_ptr = kk_pool_alloc(cmd, sizeof(uint32_t) * 12, 4);
 
       struct kk_ptr ptr = kk_pool_alloc(cmd, draw_stride_B, 4);
       gfx->tess.out_draws_addr = ptr.gpu;
@@ -2169,6 +2169,8 @@ kk_dispatch_compute(mtl_compute_encoder *enc, struct kk_grid grid,
 static struct kk_draw_data
 kk_launch_tess(struct kk_cmd_buffer *cmd, struct kk_draw_data draw)
 {
+   struct kk_physical_device *pdev =
+      kk_device_physical(kk_cmd_buffer_device(cmd));
    struct kk_graphics_state *gfx = &cmd->state.gfx;
    struct kk_grid grid_vs, grid_tcs, grid_tess;
 
@@ -2191,6 +2193,7 @@ kk_launch_tess(struct kk_cmd_buffer *cmd, struct kk_draw_data draw)
          .vp = gfx->per_draw_data.vertex_params,
          .vertex_outputs = vs->info.outputs_written,
          .tcs_statistic = 0,
+         .vs_wg_size = KK_POLY_WG_SIZE,
       };
 
       if (draw.index.el_size_B) {
@@ -2205,12 +2208,10 @@ kk_launch_tess(struct kk_cmd_buffer *cmd, struct kk_draw_data draw)
                                        MTL_STAGE_DISPATCH,
                                        MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
 
-      uint32_t grid_stride = sizeof(uint32_t) * 3;
-      grid_vs = kk_grid_indirect(gfx->tess.indirect_ptr.gpu + 0u * grid_stride);
-      grid_tcs =
-         kk_grid_indirect(gfx->tess.indirect_ptr.gpu + 1u * grid_stride);
-      grid_tess =
-         kk_grid_indirect(gfx->tess.indirect_ptr.gpu + 2u * grid_stride);
+      uint64_t grids = gfx->tess.indirect_ptr.gpu;
+      grid_vs = kk_grid_indirect_local(grids);
+      grid_tcs = kk_grid_indirect(grids + 6u * sizeof(uint32_t));
+      grid_tess = kk_grid_indirect(grids + 9u * sizeof(uint32_t));
    } else {
       uint32_t patches = draw.grid.size.x / input_patch_size;
       grid_vs = grid_tcs = kk_grid_2d(draw.grid.size.x, draw.grid.size.y);
@@ -2218,6 +2219,10 @@ kk_launch_tess(struct kk_cmd_buffer *cmd, struct kk_draw_data draw)
       grid_tcs.size.x = patches * tcs->info.tess.tcs_output_patch_size;
       grid_tess = kk_grid_1d(patches * draw.grid.size.y);
    }
+
+   /* KK_WORKAROUND_19 */
+   if (!(pdev->settings.disabled_workarounds & BITFIELD64_BIT(19)))
+      mtl_set_threadgroup_memory_length(enc, 16u, 0u);
 
    /* First launch the VS and TCS */
    {
