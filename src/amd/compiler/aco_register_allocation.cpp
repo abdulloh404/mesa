@@ -933,6 +933,11 @@ update_renames(ra_ctx& ctx, RegisterFile& reg_file, std::vector<parallelcopy>& p
          /* the definitions with id are not from this function and already handled */
          if (copy.def.isTemp() || copy.copy_kill >= 0)
             continue;
+         /* An earlier definition may already occupy a killed operand's registers. */
+         if (!fill_operands && instr->definitions.size() > 1 &&
+             std::any_of(instr->operands.begin(), instr->operands.end(), [&](const Operand& op)
+                         { return op.isFirstKillBeforeDef() && op.tempId() == copy.op.tempId(); }))
+            continue;
          reg_file.clear(copy.op);
       }
    }
@@ -2084,8 +2089,13 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
 
       /* reallocate passthrough variables and non-killed operands */
       std::vector<IDAndRegClass> vars;
-      for (unsigned id : find_vars(ctx, reg_file, regs))
+      for (unsigned id : find_vars(ctx, reg_file, regs)) {
+         /* Previously assigned definitions are relocated separately below. */
+         if (std::any_of(def_vars.begin(), def_vars.end(),
+                         [id](const IDAndRegClass& def) { return def.id == id; }))
+            continue;
          vars.emplace_back(id, ctx.assignments[id].rc);
+      }
       vars.emplace_back(0xffffffff, RegClass(info.rc.type(), MAX2(def_size, killed_op_size)));
 
       PhysReg space = compact_relocate_vars(ctx, vars, parallelcopies, regs.lo());
