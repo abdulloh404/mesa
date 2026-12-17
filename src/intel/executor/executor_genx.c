@@ -107,8 +107,18 @@ genX(store_register_mem)(executor_context *ec, executor_bo *bo,
    }
 }
 
+#if GFX_VER >= 35
 static void
-emit_state_base_address(executor_context *ec, uint32_t mocs)
+emit_state_base_address_e64(executor_context *ec, uint32_t mocs)
+{
+   executor_batch_emit(GENX(STATE_BASE_ADDRESS), sba) {
+      sba.BaseAddressdisable = true;
+   }
+}
+#endif
+
+static void
+emit_state_base_address_non_e64(executor_context *ec, uint32_t mocs)
 {
    /* Use the full address for stateless data and instructions.  Surface,
     * binding-table, and sampler pointers are smaller offsets, so point their
@@ -157,6 +167,20 @@ emit_state_base_address(executor_context *ec, uint32_t mocs)
       sba.L1CacheControl = L1CC_WB;
 #endif
    };
+}
+
+static void
+emit_state_base_address(executor_context *ec, uint32_t mocs)
+{
+#if GFX_VER >= 35
+   if (ec->efficient_64bit_enabled)
+      emit_state_base_address_e64(ec, mocs);
+   else
+      emit_state_base_address_non_e64(ec, mocs);
+#else
+   assert(!ec->efficient_64bit_enabled);
+   emit_state_base_address_non_e64(ec, mocs);
+#endif
 }
 
 static void
@@ -471,6 +495,74 @@ genX(emit_compute_walker)(const executor_run *run)
 }
 #endif
 
+#if GFX_VER >= 35
+static void
+genX(emit_compute_walker_2)(const executor_run *run)
+{
+   executor_context *ec = run->ec;
+   const uint32_t simd_size = run->simd / 16;
+
+   const uint32_t mocs = isl_mocs(ec->isl_dev, 0, false);
+
+   uint32_t *kernel = executor_alloc_bytes_aligned(&ec->bo.extra,
+                                                   run->kernel_size, 64);
+   memcpy(kernel, run->kernel_bin, run->kernel_size);
+   executor_address kernel_addr = executor_address_of_ptr(&ec->bo.extra, kernel);
+
+   uint8_t pixel_async_compute_thread_limit;
+   uint8_t z_pass_async_compute_thread_limit;
+   uint8_t np_z_async_throttle_settings;
+   const bool uses_fence = run->hw_threads > 1;
+   const bool slm_or_barrier_enabled =
+      run->slm_size != 0 || uses_fence;
+   intel_compute_engine_async_threads_limit(ec->devinfo, run->hw_threads,
+                                            slm_or_barrier_enabled, uses_fence,
+                                            &pixel_async_compute_thread_limit,
+                                            &z_pass_async_compute_thread_limit,
+                                            &np_z_async_throttle_settings);
+
+   struct GENX(POSTSYNC_DATA_2) post_sync = {
+      .MOCS = mocs,
+   };
+   const uint32_t max_cs_threads =
+      ec->devinfo->max_cs_threads * ec->devinfo->subslice_total;
+   struct GENX(COMPUTE_WALKER_BODY_2) body = {
+      .MaximumNumberofThreads         = max_cs_threads,
+      .SIMDSize                = simd_size,
+      .MessageSIMD             = simd_size,
+      .ThreadGroupIDXDimension = run->thread_groups,
+      .ThreadGroupIDYDimension = 1,
+      .ThreadGroupIDZDimension = 1,
+      .ExecutionMask           = 0xFFFFFFFF,
+      .Post_sync_opn0          = post_sync,
+      .Post_sync_opn1          = post_sync,
+      .Post_sync_opn2          = post_sync,
+      .Post_sync_opn3          = post_sync,
+      .InterfaceDescriptor = (struct GENX(INTERFACE_DESCRIPTOR_DATA_2)) {
+         .KernelStartPointer = kernel_addr.offset,
+         .NumberofThreadsinGPGPUThreadGroup = run->hw_threads,
+         .SharedLocalMemorySize =
+            intel_compute_slm_encode_size(GFX_VER, run->slm_size),
+         .PreferredSLMAllocationSize =
+            intel_compute_preferred_slm_calc_encode_size(ec->devinfo,
+                                                         run->slm_size,
+                                                         run->hw_threads * run->simd,
+                                                         run->simd),
+         .NumberOfBarriers = run->hw_threads > 1,
+         .RegistersPerThread =
+            intel_register_blocks(ec->devinfo, run->hw_regs),
+         .PSAsyncThreadLimit = pixel_async_compute_thread_limit,
+         .ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit,
+         .NP_ZAsyncThrottlesettings = np_z_async_throttle_settings,
+      },
+   };
+
+   executor_batch_emit(GENX(COMPUTE_WALKER_2), cw) {
+      cw.body = body;
+   };
+}
+#endif
+
 void
 genX(emit_execute)(const executor_run *run)
 {
@@ -528,7 +620,12 @@ genX(emit_execute)(const executor_run *run)
    if (ec->perf_enabled)
       executor_perf_begin(ec);
 
-#if GFX_VERx10 >= 125
+#if GFX_VER >= 35
+   if (ec->efficient_64bit_enabled)
+      genX(emit_compute_walker_2)(run);
+   else
+      genX(emit_compute_walker)(run);
+#elif GFX_VERx10 >= 125
    genX(emit_compute_walker)(run);
 #else
    genX(emit_gpgpu_walker)(run);

@@ -1843,6 +1843,7 @@ executor_assemble(executor_run *run, const char *src)
       .raw_bytes = rzalloc_size(run->tmp_ctx, raw_bytes_size),
       .raw_bytes_size = raw_bytes_size,
       .skip_validation = E.warn_validation,
+      .use_efficient_64bit = ec->efficient_64bit_enabled,
    };
 
    if (!gen_encode(&encode)) {

@@ -260,7 +260,11 @@ executor_macro_eot(executor_run *run, char **src, slice line)
    executor_context *ec = run->ec;
    const unsigned rsvd_base = reserved_grf_start(run);
 
-   switch (ec->devinfo->verx10) {
+   const int verx10_path =
+      ec->devinfo->ver < 35 ? ec->devinfo->verx10 :
+      (ec->efficient_64bit_enabled ? ec->devinfo->verx10 : 300);
+
+   switch (verx10_path) {
    case 90:
    case 110: {
       ralloc_asprintf_append(src,
@@ -280,12 +284,20 @@ executor_macro_eot(executor_run *run, char **src, slice line)
 
    case 125:
    case 200:
-   case 300:
-   case 350: {
+   case 300: {
       const unsigned slots = ec->devinfo->verx10 >= 200 ? 16 : 8;
       ralloc_asprintf_append(src,
          "(W) mov (%u) r%u r0\n"
          "(W) send.gtwy (1) null r%u:1 null:0 0x00000000 0x02000000 {A@1,EOT}\n",
+         slots, rsvd_base, rsvd_base);
+      break;
+   }
+
+   case 350: {
+      const unsigned slots = ec->devinfo->verx10 >= 200 ? 16 : 8;
+      ralloc_asprintf_append(src,
+         "(W) mov (%u) r%u r0\n"
+         "(W) sendg.gtwy (1) null r%u:1 null:0 null:0 0x0 {I@1,EOT}\n",
          slots, rsvd_base, rsvd_base);
       break;
    }
@@ -377,10 +389,19 @@ executor_macro_barrier(executor_run *run,
       ralloc_asprintf_append(src,
          "(W) mov (16) r%u 0x0 {A@1}\n"
          "(W) mov (2) r%u.10:ub r0.11<0;1,0>:ub {A@1}\n"
-         "(W) or (1) r%u.2 r%u.2<0> 0x100 {A@1}\n"
-         "(W) send.gtwy (1) null r%u:1 null:0 0x00000000 0x02000004 {A@1,$1}\n"
-         "(W) sync.bar (1) null\n",
-         rsvd_base, rsvd_base, rsvd_base, rsvd_base, rsvd_base);
+         "(W) or (1) r%u.2 r%u.2<0> 0x100 {A@1}\n",
+         rsvd_base, rsvd_base, rsvd_base, rsvd_base);
+
+      if (ec->efficient_64bit_enabled)
+         ralloc_asprintf_append(src,
+            "(W) sendg.gtwy (1)  null  r%u:1  null:0  null:0  0x4 {A@1,$1}\n",
+            rsvd_base);
+      else
+         ralloc_asprintf_append(src,
+            "(W) send.gtwy (1) null r%u:1 null:0 0 0x02000004 {A@1,$1}\n",
+            rsvd_base);
+      ralloc_asprintf_append(src,
+         "(W) sync.bar (1) null\n");
       break;
 
    default:
@@ -510,9 +531,12 @@ executor_macro_store(executor_run *run, char **src, slice args)
    unsigned data_reg = parse_macro_grf(run, r.args[1]);
    const unsigned exec_size = slots_per_grf(run);
    const unsigned operand_grfs = grfs_per_macro_operand(run);
+   const int verx10_path =
+      ec->devinfo->ver < 35 ? ec->devinfo->verx10 :
+      (ec->efficient_64bit_enabled ? ec->devinfo->verx10 : 300);
 
    for (unsigned i = 0; i < operand_grfs; i++) {
-      switch (ec->devinfo->verx10) {
+      switch (verx10_path) {
       case 90:
       case 110:
       case 120: {
@@ -525,10 +549,16 @@ executor_macro_store(executor_run *run, char **src, slice args)
 
       case 125:
       case 200:
-      case 300:
-      case 350: {
+      case 300: {
          ralloc_asprintf_append(src,
             "store.ugm.d32.a32 (%u) r%u:1 r%u:1 {A@1,$1}\n",
+            exec_size, addr_reg + i, data_reg + i);
+         break;
+      }
+
+      case 350: {
+         ralloc_asprintf_append(src,
+            "sendg.ugm (%u)  null:0  r%u:1  r%u:1  null:0  0x1004  {I@1,$0}\n",
             exec_size, addr_reg + i, data_reg + i);
          break;
       }
@@ -559,9 +589,12 @@ executor_macro_load(executor_run *run, char **src, slice args)
 
    const unsigned exec_size = slots_per_grf(run);
    const unsigned operand_grfs = grfs_per_macro_operand(run);
+   const int verx10_path =
+      ec->devinfo->ver < 35 ? ec->devinfo->verx10 :
+      (ec->efficient_64bit_enabled ? ec->devinfo->verx10 : 300);
 
    for (unsigned i = 0; i < operand_grfs; i++) {
-      switch (ec->devinfo->verx10) {
+      switch (verx10_path) {
       case 90:
       case 110:
       case 120: {
@@ -574,10 +607,16 @@ executor_macro_load(executor_run *run, char **src, slice args)
 
       case 125:
       case 200:
-      case 300:
-      case 350: {
+      case 300: {
          ralloc_asprintf_append(src,
             "load.ugm.d32.a32 (%u) r%u:1 r%u:1 {A@1,$1}\n",
+            exec_size, data_reg + i, addr_reg + i);
+         break;
+      }
+
+      case 350: {
+         ralloc_asprintf_append(src,
+            "sendg.ugm (%u) r%u r%u:1 null:0 null:0 0x1000 {I@1,$0}\n",
             exec_size, data_reg + i, addr_reg + i);
          break;
       }
