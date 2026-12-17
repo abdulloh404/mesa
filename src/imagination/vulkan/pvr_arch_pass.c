@@ -772,6 +772,8 @@ PVR_PER_ARCH(CreateRenderPass2)(VkDevice _device,
    struct pvr_render_pass *pass;
    uint32_t *dep_list;
    bool *flush_on_dep;
+   struct VkMemoryBarrier2 *src_ext_barriers;
+   struct VkMemoryBarrier2 *dst_ext_barriers;
    VkResult result;
 
    alloc = pAllocator ? pAllocator : &device->vk.alloc;
@@ -785,6 +787,14 @@ PVR_PER_ARCH(CreateRenderPass2)(VkDevice _device,
    vk_multialloc_add(&ma,
                      &subpasses,
                      __typeof__(*subpasses),
+                     pCreateInfo->subpassCount);
+   vk_multialloc_add(&ma,
+                     &src_ext_barriers,
+                     __typeof__(*src_ext_barriers),
+                     pCreateInfo->subpassCount);
+   vk_multialloc_add(&ma,
+                     &dst_ext_barriers,
+                     __typeof__(*dst_ext_barriers),
                      pCreateInfo->subpassCount);
 
    subpass_attachment_count = 0;
@@ -828,6 +838,8 @@ PVR_PER_ARCH(CreateRenderPass2)(VkDevice _device,
    pass->attachments = attachments;
    pass->subpass_count = pCreateInfo->subpassCount;
    pass->subpasses = subpasses;
+   pass->src_ext_barriers = src_ext_barriers;
+   pass->dst_ext_barriers = dst_ext_barriers;
    pass->max_sample_count = 1;
 
    /* Copy attachment descriptions. */
@@ -1020,6 +1032,12 @@ PVR_PER_ARCH(CreateRenderPass2)(VkDevice _device,
        */
       subpass->dep_count = 0;
       subpass->index = i;
+
+      /* Initialize external dependency barriers */
+      src_ext_barriers[i].sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+      src_ext_barriers[i].pNext = NULL;
+      dst_ext_barriers[i].sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+      dst_ext_barriers[i].pNext = NULL;
    }
 
    /* Compute dependencies and populate dep_list and flush_on_dep. */
@@ -1048,6 +1066,22 @@ PVR_PER_ARCH(CreateRenderPass2)(VkDevice _device,
          }
 
          subpass->dep_count++;
+      }
+
+      if (dep->srcSubpass == VK_SUBPASS_EXTERNAL) {
+         assert(dep->dstSubpass != VK_SUBPASS_EXTERNAL);
+         src_ext_barriers[dep->dstSubpass].srcStageMask |= dep->srcStageMask;
+         src_ext_barriers[dep->dstSubpass].srcAccessMask |= dep->srcAccessMask;
+         src_ext_barriers[dep->dstSubpass].dstStageMask |= dep->dstStageMask;
+         src_ext_barriers[dep->dstSubpass].dstAccessMask |= dep->dstAccessMask;
+      }
+
+      if (dep->dstSubpass == VK_SUBPASS_EXTERNAL) {
+         assert(dep->srcSubpass != VK_SUBPASS_EXTERNAL);
+         dst_ext_barriers[dep->srcSubpass].srcStageMask |= dep->srcStageMask;
+         dst_ext_barriers[dep->srcSubpass].srcAccessMask |= dep->srcAccessMask;
+         dst_ext_barriers[dep->srcSubpass].dstStageMask |= dep->dstStageMask;
+         dst_ext_barriers[dep->srcSubpass].dstAccessMask |= dep->dstAccessMask;
       }
    }
 
