@@ -323,6 +323,18 @@ parse_hex(char *out, const char *in, unsigned length)
    }
 }
 
+static bool
+radv_blend_operation_advanced_enabled(const struct radv_physical_device *pdev)
+{
+#ifdef VK_USE_PLATFORM_ANDROID_KHR
+   return true;
+#else
+   const struct radv_instance *instance = radv_physical_device_instance(pdev);
+
+   return instance->experimental_flags & RADV_EXPERIMENTAL_ADVANCED_BLEND;
+#endif
+}
+
 static int
 radv_device_get_cache_uuid(struct radv_physical_device *pdev, void *uuid)
 {
@@ -348,6 +360,10 @@ radv_device_get_cache_uuid(struct radv_physical_device *pdev, void *uuid)
    if (pdev->use_llvm && !disk_cache_get_function_identifier(LLVMInitializeAMDGPUTargetInfo, &ctx))
       return -1;
 #endif
+
+   /* Fragment shader object binaries have an advanced blend variant when the extension is supported. */
+   const bool blend_operation_advanced = radv_blend_operation_advanced_enabled(pdev);
+   _mesa_blake3_update(&ctx, &blend_operation_advanced, sizeof(blend_operation_advanced));
 
    _mesa_blake3_final(&ctx, blake3);
 
@@ -847,6 +863,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .EXT_4444_formats = true,
       .EXT_attachment_feedback_loop_dynamic_state = true,
       .EXT_attachment_feedback_loop_layout = true,
+      .EXT_blend_operation_advanced = radv_blend_operation_advanced_enabled(pdev),
       .EXT_border_color_swizzle = pdev->info.gfx_level >= GFX10,
       .EXT_buffer_device_address = true,
       .EXT_calibrated_timestamps = radv_calibrated_timestamps_enabled(pdev),
@@ -1391,6 +1408,9 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
 
       /* VK_EXT_non_seamless_cube_map */
       .nonSeamlessCubeMap = true,
+
+      /* VK_EXT_blend_operation_advanced */
+      .advancedBlendCoherentOperations = false,
 
       /* VK_EXT_border_color_swizzle */
       .borderColorSwizzle = true,
@@ -2161,6 +2181,14 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
       /* VK_AMD_shader_core_properties2 */
       .shaderCoreFeatures = 0,
       .activeComputeUnitCount = pdev->info.num_cu,
+
+      /* VK_EXT_blend_operation_advanced */
+      .advancedBlendMaxColorAttachments = MAX_RTS,
+      .advancedBlendIndependentBlend = true,
+      .advancedBlendNonPremultipliedSrcColor = true,
+      .advancedBlendNonPremultipliedDstColor = true,
+      .advancedBlendCorrelatedOverlap = true,
+      .advancedBlendAllOperations = true,
 
       /* VK_EXT_conservative_rasterization */
       .primitiveOverestimationSize = 0,

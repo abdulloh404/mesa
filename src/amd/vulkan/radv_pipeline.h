@@ -49,6 +49,11 @@ struct radv_pipeline {
    struct radv_shader *shaders[MESA_VULKAN_SHADER_STAGES];
    struct radv_shader *gs_copy_shader;
 
+   /* Fragment shader variant that selects advanced blend operations at run time, for fragment
+    * shader libraries compiled without the fragment output interface.
+    */
+   struct radv_shader *advanced_blend_fs;
+
    /* Unique pipeline hash identifier. */
    uint64_t pipeline_hash;
 };

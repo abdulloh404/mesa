@@ -2174,6 +2174,10 @@ system_value("gs_vertex_offset_amd", 1, [BASE])
 # Number of rasterization samples
 system_value("rasterization_samples_amd", 1)
 
+# Load from the table of parameters and descriptors used to blend color outputs
+# in the fragment shader (RADV). BASE is the byte offset.
+system_value("shader_blend_amd", 0, [BASE])
+
 # Descriptor where GS outputs are stored for GS copy shader to read on GFX6-9
 system_value("ring_gsvs_amd", 4, indices=[STREAM_ID])
 # Write offset in gsvs ring for legacy GS shader

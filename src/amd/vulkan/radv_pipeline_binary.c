@@ -283,6 +283,13 @@ radv_create_pipeline_binary_from_pipeline(struct radv_device *device, const VkAl
             return result;
       }
 
+      if (pipeline->advanced_blend_fs) {
+         result = radv_create_pipeline_binary_from_shader(device, pAllocator, pipeline->advanced_blend_fs,
+                                                          pipeline_binaries, num_binaries);
+         if (result != VK_SUCCESS)
+            return result;
+      }
+
       if (pipeline->gs_copy_shader) {
          result = radv_create_pipeline_binary_from_shader(device, pAllocator, pipeline->gs_copy_shader,
                                                           pipeline_binaries, num_binaries);

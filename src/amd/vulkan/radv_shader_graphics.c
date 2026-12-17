@@ -2018,6 +2018,11 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
           gfx_state->smooth_lines_may_be_enabled)
          NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, nir_lower_poly_line_smooth, false, RADV_NUM_SMOOTH_AA_SAMPLES);
 
+      /* This must be done after the coverage of smooth lines is applied to the alpha. */
+      if (gfx_state->ps.shader_blend.mask || gfx_state->ps.shader_blend.dynamic)
+         NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, radv_nir_lower_shader_blend, gfx_state,
+                  compiler_info->key.use_fmask);
+
       if (!gfx_state->ps.color_outputs_need_epilog)
          NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, radv_nir_remap_color_attachment, gfx_state);
 
@@ -2270,6 +2275,51 @@ radv_graphics_shaders_create(struct radv_device *device, struct vk_pipeline_cach
       *gs_copy_shader = radv_shader_create(device, cache, gs_copy_binary, skip_cache, &gs_copy_debug);
       free(gs_copy_binary);
    }
+}
+
+/* Compile a variant of the fragment shader that selects advanced blend operations at run time, for
+ * shader objects and fragment shader libraries that are compiled without the blend state. Shaders
+ * must already be translated to NIR, and are left untouched.
+ */
+struct radv_shader *
+radv_graphics_shaders_create_advanced_blend_fs(struct radv_device *device, struct vk_pipeline_cache *cache,
+                                               const struct radv_shader_stage *stages,
+                                               const struct radv_graphics_state_key *gfx_state, bool skip_cache,
+                                               bool noop_fs)
+{
+   struct radv_shader_stage variant_stages[MESA_VULKAN_SHADER_STAGES];
+   struct radv_shader *shaders[MESA_VULKAN_SHADER_STAGES] = {NULL};
+   struct radv_shader *gs_copy_shader = NULL;
+   struct radv_graphics_state_key key = *gfx_state;
+
+   key.ps.shader_blend.dynamic = true;
+
+   for (unsigned s = 0; s < MESA_VULKAN_SHADER_STAGES; s++) {
+      variant_stages[s] = stages[s];
+      if (stages[s].nir)
+         variant_stages[s].nir = nir_shader_clone(NULL, stages[s].nir);
+   }
+
+   radv_graphics_shaders_create(device, cache, variant_stages, &key, skip_cache, noop_fs, shaders, &gs_copy_shader);
+
+   for (unsigned s = 0; s < MESA_VULKAN_SHADER_STAGES; s++) {
+      if (s != MESA_SHADER_FRAGMENT && shaders[s])
+         radv_shader_unref(device, shaders[s]);
+      ralloc_free(variant_stages[s].nir);
+   }
+
+   ralloc_free(variant_stages[MESA_SHADER_GEOMETRY].gs_copy_shader);
+   if (gs_copy_shader)
+      radv_shader_unref(device, gs_copy_shader);
+
+   /* The variant is useless if the fragment shader doesn't write color outputs. */
+   struct radv_shader *fs = shaders[MESA_SHADER_FRAGMENT];
+   if (fs && !fs->info.ps.uses_shader_blend) {
+      radv_shader_unref(device, fs);
+      fs = NULL;
+   }
+
+   return fs;
 }
 
 struct radv_vgt_shader_key

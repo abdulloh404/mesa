@@ -128,6 +128,22 @@ struct radv_ps_epilog_key {
    uint32_t reserved : 18;
 };
 
+/* Advanced blend state of the color outputs, indexed by location. */
+struct radv_shader_blend_key {
+   /* Whether advanced blend operations are selected at run time for all color outputs, otherwise
+    * they are known for the outputs in mask.
+    */
+   bool dynamic;
+   uint8_t mask;
+   uint8_t src_premultiplied;
+   uint8_t dst_premultiplied;
+   uint8_t dynamic_enable; /* blending can be disabled at draw time */
+   uint8_t color_is_unorm; /* the source color is clamped for fixed-point color attachments */
+   uint8_t color_is_snorm;
+   uint8_t mode[MAX_RTS];    /* enum pipe_advanced_blend_mode */
+   uint8_t overlap[MAX_RTS]; /* enum pipe_blend_overlap_mode */
+};
+
 struct radv_spirv_to_nir_options {
    uint32_t lower_view_index_to_zero : 1;
    uint32_t lower_view_index_to_device_index : 1;
@@ -197,6 +213,8 @@ struct radv_graphics_state_key {
       bool stencil_output_needs_epilog;
       bool sample_mask_output_needs_epilog;
       bool mrt0_alpha_is_dead;
+
+      struct radv_shader_blend_key shader_blend;
    } ps;
 };
 
@@ -252,6 +270,28 @@ struct radv_graphics_state_key {
 /* gap: bits 27:29 */
 #define PS_STATE_FRONT_FACE_SELECT__SHIFT 30 /* 0=sysval, 1=front, -1=back; sign-extended */
 #define PS_STATE_FRONT_FACE_SELECT__MASK  0x3
+
+/* For AC_UD_PS_SHADER_BLEND, one per color output location. The parameters after MSAA are only
+ * used when the fragment shader is compiled without the blend state.
+ */
+#define SHADER_BLEND_ENABLE__SHIFT            0
+#define SHADER_BLEND_ENABLE__MASK             0x1
+#define SHADER_BLEND_MSAA__SHIFT              1
+#define SHADER_BLEND_MSAA__MASK               0x1
+#define SHADER_BLEND_COLOR_IS_UNORM__SHIFT    2
+#define SHADER_BLEND_COLOR_IS_UNORM__MASK     0x1
+#define SHADER_BLEND_COLOR_IS_SNORM__SHIFT    3
+#define SHADER_BLEND_COLOR_IS_SNORM__MASK     0x1
+#define SHADER_BLEND_SRC_PREMULTIPLIED__SHIFT 4
+#define SHADER_BLEND_SRC_PREMULTIPLIED__MASK  0x1
+#define SHADER_BLEND_DST_PREMULTIPLIED__SHIFT 5
+#define SHADER_BLEND_DST_PREMULTIPLIED__MASK  0x1
+#define SHADER_BLEND_CLAMP_RESULTS__SHIFT     6
+#define SHADER_BLEND_CLAMP_RESULTS__MASK      0x1
+#define SHADER_BLEND_OVERLAP__SHIFT           7
+#define SHADER_BLEND_OVERLAP__MASK            0x3
+#define SHADER_BLEND_MODE__SHIFT              9
+#define SHADER_BLEND_MODE__MASK               0x3f
 
 /* For AC_UD_CS_STATE */
 #define CS_STATE_IS_COMPUTE_QUEUE__SHIFT 0

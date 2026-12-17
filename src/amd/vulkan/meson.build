@@ -109,6 +109,7 @@ libradv_files = files(
   'nir/radv_nir_lower_primitive_shading_rate.c',
   'nir/radv_nir_lower_printf.c',
   'nir/radv_nir_lower_ray_queries.c',
+  'nir/radv_nir_lower_shader_blend.c',
   'nir/radv_nir_lower_vs_inputs.c',
   'nir/radv_nir_opt_tid_function.c',
   'nir/radv_nir_remap_color_attachment.c',

@@ -393,6 +393,7 @@ radv_graphics_pipeline_cache_search(struct radv_device *device, struct vk_pipeli
                                     struct radv_graphics_pipeline *pipeline, bool *found_in_application_cache)
 {
    struct radv_pipeline_cache_object *pipeline_obj;
+   bool has_fs = false;
 
    pipeline_obj = radv_pipeline_cache_object_search(device, cache, &pipeline->base, found_in_application_cache);
    if (!pipeline_obj)
@@ -404,8 +405,12 @@ radv_graphics_pipeline_cache_search(struct radv_device *device, struct vk_pipeli
          /* The GS copy-shader is a VS placed after all other stages */
          assert(i == pipeline_obj->num_shaders - 1 && pipeline->base.shaders[MESA_SHADER_GEOMETRY]);
          pipeline->base.gs_copy_shader = radv_shader_ref(pipeline_obj->shaders[i]);
+      } else if (s == MESA_SHADER_FRAGMENT && has_fs) {
+         /* The advanced blend variant is a FS placed after the FS */
+         pipeline->base.advanced_blend_fs = radv_shader_ref(pipeline_obj->shaders[i]);
       } else {
          pipeline->base.shaders[s] = radv_shader_ref(pipeline_obj->shaders[i]);
+         has_fs |= s == MESA_SHADER_FRAGMENT;
       }
    }
 
@@ -444,6 +449,7 @@ radv_pipeline_cache_insert(struct radv_device *device, struct vk_pipeline_cache 
    for (unsigned i = 0; i < MESA_VULKAN_SHADER_STAGES; ++i)
       num_shaders += pipeline->shaders[i] ? 1 : 0;
    num_shaders += pipeline->gs_copy_shader ? 1 : 0;
+   num_shaders += pipeline->advanced_blend_fs ? 1 : 0;
 
    struct radv_pipeline_cache_object *pipeline_obj;
    pipeline_obj = radv_pipeline_cache_object_create(&device->vk, num_shaders, pipeline->blake3, 0);
@@ -456,6 +462,8 @@ radv_pipeline_cache_insert(struct radv_device *device, struct vk_pipeline_cache 
       if (pipeline->shaders[i])
          pipeline_obj->shaders[idx++] = radv_shader_ref(pipeline->shaders[i]);
    }
+   if (pipeline->advanced_blend_fs)
+      pipeline_obj->shaders[idx++] = radv_shader_ref(pipeline->advanced_blend_fs);
    /* Place the GS copy-shader after all other stages */
    if (pipeline->gs_copy_shader)
       pipeline_obj->shaders[idx++] = radv_shader_ref(pipeline->gs_copy_shader);

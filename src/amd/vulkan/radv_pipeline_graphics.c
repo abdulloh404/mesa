@@ -22,6 +22,7 @@
 #include "radv_pipeline_cache.h"
 #include "radv_shader.h"
 #include "shader_enums.h"
+#include "vk_blend.h"
 #include "vk_pipeline.h"
 #include "vk_util.h"
 
@@ -381,6 +382,11 @@ radv_graphics_pipeline_import_lib(struct radv_graphics_pipeline *pipeline, struc
       if (lib->base.base.gs_copy_shader) {
          assert(!pipeline->base.gs_copy_shader);
          pipeline->base.gs_copy_shader = radv_shader_ref(lib->base.base.gs_copy_shader);
+      }
+
+      if (lib->base.base.advanced_blend_fs) {
+         assert(!pipeline->base.advanced_blend_fs);
+         pipeline->base.advanced_blend_fs = radv_shader_ref(lib->base.base.advanced_blend_fs);
       }
    }
 }
@@ -749,6 +755,9 @@ radv_pipeline_init_dynamic_state(const struct radv_device *device, struct radv_g
                                        att->dst_color_blend_factor, att->alpha_blend_op, att->src_alpha_blend_factor,
                                        att->dst_alpha_blend_factor, &dynamic->blend_eq.att[i].cb_blend_control,
                                        &dynamic->blend_eq.att[i].sx_mrt_blend_opt);
+
+         dynamic->blend_eq.att[i].advanced_blend = radv_translate_advanced_blend(
+            att->color_blend_op, att->src_premultiplied, att->dst_premultiplied, att->blend_overlap, false);
       }
 
       dynamic->blend_eq.mrt0_is_dual_src = radv_can_enable_dual_src(&state->cb->attachments[0]);
@@ -882,6 +891,50 @@ radv_pipeline_generate_ps_epilog_key(const struct radv_compiler_info *compiler_i
    }
 
    return radv_generate_ps_epilog_key(compiler_info, &ps_epilog);
+}
+
+static struct radv_shader_blend_key
+radv_pipeline_generate_shader_blend_key(const struct vk_graphics_pipeline_state *state)
+{
+   const struct vk_color_blend_state *cb = state->cb;
+   struct radv_shader_blend_key key = {0};
+
+   /* Advanced blend operations can only be static when blend equations are static. */
+   if (!cb || !state->rp || BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_CB_BLEND_EQUATIONS))
+      return key;
+
+   /* Blending is disabled when logic operations are enabled. */
+   if (!BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_CB_LOGIC_OP_ENABLE) && cb->logic_op_enable)
+      return key;
+
+   for (uint32_t i = 0; i < MIN2(cb->attachment_count, state->rp->color_attachment_count); i++) {
+      const struct vk_color_blend_attachment_state *att = &cb->attachments[i];
+      const VkFormat format = state->rp->color_attachment_formats[i];
+      const uint8_t loc = state->cal ? state->cal->color_map[i] : i;
+
+      if (att->color_blend_op < VK_BLEND_OP_ZERO_EXT || loc == MESA_VK_ATTACHMENT_UNUSED ||
+          format == VK_FORMAT_UNDEFINED || vk_format_is_int(format))
+         continue;
+
+      if (!BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_CB_BLEND_ENABLES) && !att->blend_enable)
+         continue;
+
+      key.mask |= BITFIELD_BIT(loc);
+      if (BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_CB_BLEND_ENABLES) ||
+          BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_CB_LOGIC_OP_ENABLE))
+         key.dynamic_enable |= BITFIELD_BIT(loc);
+      key.mode[loc] = vk_advanced_blend_op_to_pipe(att->color_blend_op);
+      key.overlap[loc] = vk_blend_overlap_to_pipe(att->blend_overlap);
+      if (att->src_premultiplied)
+         key.src_premultiplied |= BITFIELD_BIT(loc);
+      if (att->dst_premultiplied)
+         key.dst_premultiplied |= BITFIELD_BIT(loc);
+      if (vk_format_is_unorm(format))
+         key.color_is_unorm |= BITFIELD_BIT(loc);
+      else if (vk_format_is_snorm(format))
+         key.color_is_snorm |= BITFIELD_BIT(loc);
+   }
+   return key;
 }
 
 static struct radv_graphics_state_key
@@ -1047,6 +1100,8 @@ radv_generate_graphics_state_key(const struct radv_compiler_info *compiler_info,
       key.ps.color_outputs_need_epilog = false;
 
    key.ps.epilog = radv_pipeline_generate_ps_epilog_key(compiler_info, state, &key);
+
+   key.ps.shader_blend = radv_pipeline_generate_shader_blend_key(state);
 
    /* Use the PS epilog if a FS depth/stencil/samplemask output is present and could be eliminated based on dynamic
     * state.
@@ -1401,16 +1456,33 @@ fail:
    return result;
 }
 
+/* Fragment shader libraries are compiled without the blend state, so they need a variant that
+ * selects advanced blend operations at run time.
+ */
+static bool
+radv_pipeline_needs_advanced_blend_fs(const struct radv_device *device,
+                                      const struct radv_graphics_pipeline_state *gfx_state)
+{
+   const VkGraphicsPipelineLibraryFlagBitsEXT lib_flags = gfx_state->key.gfx_state.lib_flags;
+
+   return device->vk.enabled_extensions.EXT_blend_operation_advanced && gfx_state->stages &&
+          gfx_state->stages[MESA_SHADER_FRAGMENT].stage != MESA_SHADER_NONE &&
+          (lib_flags & VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT) &&
+          !(lib_flags & VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT);
+}
+
 void
 radv_graphics_pipeline_hash(const struct radv_device *device, const struct radv_graphics_pipeline_state *gfx_state,
                             unsigned char *hash)
 {
+   const bool advanced_blend_fs = radv_pipeline_needs_advanced_blend_fs(device, gfx_state);
    blake3_hasher ctx;
 
    _mesa_blake3_init(&ctx);
    radv_pipeline_hash(device, &gfx_state->layout, &ctx);
 
    _mesa_blake3_update(&ctx, &gfx_state->key.gfx_state, sizeof(gfx_state->key.gfx_state));
+   _mesa_blake3_update(&ctx, &advanced_blend_fs, sizeof(advanced_blend_fs));
 
    _mesa_blake3_update(&ctx, gfx_state->libs_blake3, sizeof(gfx_state->libs_blake3));
 
@@ -1515,6 +1587,11 @@ radv_graphics_pipeline_compile(struct radv_device *device, struct vk_pipeline_ca
    if (retained_shaders)
       radv_pipeline_retain_shaders(retained_shaders, stages);
 
+   if (radv_pipeline_needs_advanced_blend_fs(device, gfx_state)) {
+      pipeline->base.advanced_blend_fs = radv_graphics_shaders_create_advanced_blend_fs(
+         device, cache, stages, &gfx_state->key.gfx_state, skip_shaders_cache, noop_fs);
+   }
+
    radv_graphics_shaders_create(device, cache, stages, &gfx_state->key.gfx_state, skip_shaders_cache, noop_fs,
                                 pipeline->base.shaders, &pipeline->base.gs_copy_shader);
 
@@ -1575,6 +1652,7 @@ radv_graphics_pipeline_import_binaries(struct radv_device *device, struct radv_g
                                        const VkPipelineBinaryInfoKHR *binary_info)
 {
    struct mesa_blake3 ctx;
+   bool has_fs = false;
 
    _mesa_blake3_init(&ctx);
 
@@ -1592,8 +1670,12 @@ radv_graphics_pipeline_import_binaries(struct radv_device *device, struct radv_g
       if (shader->info.stage == MESA_SHADER_VERTEX && i > 0) {
          /* The GS copy-shader is a VS placed after all other stages. */
          pipeline->base.gs_copy_shader = shader;
+      } else if (shader->info.stage == MESA_SHADER_FRAGMENT && has_fs) {
+         /* The advanced blend variant is a FS placed after the FS. */
+         pipeline->base.advanced_blend_fs = shader;
       } else {
          pipeline->base.shaders[shader->info.stage] = shader;
+         has_fs |= shader->info.stage == MESA_SHADER_FRAGMENT;
       }
 
       _mesa_blake3_update(&ctx, pipeline_binary->key, sizeof(pipeline_binary->key));
@@ -1604,6 +1686,28 @@ radv_graphics_pipeline_import_binaries(struct radv_device *device, struct radv_g
    pipeline->has_pipeline_binaries = true;
 
    return VK_SUCCESS;
+}
+
+/* Use the fragment shader variant of a fragment shader library if advanced blend operations are
+ * used.
+ */
+static void
+radv_pipeline_select_advanced_blend_fs(struct radv_device *device, struct radv_graphics_pipeline *pipeline,
+                                       const struct vk_graphics_pipeline_state *state)
+{
+   struct radv_shader *advanced_blend_fs = pipeline->base.advanced_blend_fs;
+
+   if (!advanced_blend_fs)
+      return;
+
+   pipeline->base.advanced_blend_fs = NULL;
+
+   if (radv_pipeline_generate_shader_blend_key(state).mask) {
+      radv_shader_unref(device, pipeline->base.shaders[MESA_SHADER_FRAGMENT]);
+      pipeline->base.shaders[MESA_SHADER_FRAGMENT] = advanced_blend_fs;
+   } else {
+      radv_shader_unref(device, advanced_blend_fs);
+   }
 }
 
 static VkResult
@@ -1655,6 +1759,8 @@ radv_graphics_pipeline_init(struct radv_device *device, struct vk_pipeline_cache
    }
 
    pipeline->base.pipeline_hash = *(uint64_t *)pipeline->base.blake3;
+
+   radv_pipeline_select_advanced_blend_fs(device, pipeline, &gfx_state.vk);
 
    if (!radv_pipeline_has_stage(pipeline, MESA_SHADER_MESH))
       pipeline->ia_multi_vgt_param = radv_compute_ia_multi_vgt_param(device, pipeline->base.shaders);
@@ -1713,6 +1819,9 @@ radv_destroy_graphics_pipeline(struct radv_device *device, struct radv_graphics_
 
    if (pipeline->base.gs_copy_shader)
       radv_shader_unref(device, pipeline->base.gs_copy_shader);
+
+   if (pipeline->base.advanced_blend_fs)
+      radv_shader_unref(device, pipeline->base.advanced_blend_fs);
 }
 
 static VkResult

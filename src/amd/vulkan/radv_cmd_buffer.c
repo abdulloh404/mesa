@@ -8328,8 +8328,9 @@ radv_dst_access_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 
       flush_bits |= AC_BARRIER_INV_VMEM;
    }
 
+   /* Advanced blend operations read color attachments like input attachments. */
    if (dst_flags & (VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT |
-                    VK_ACCESS_2_TRANSFER_READ_BIT)) {
+                    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_NONCOHERENT_BIT_EXT)) {
       flush_bits |= AC_BARRIER_INV_VMEM;
 
       if (flush_L2_metadata)
@@ -9581,6 +9582,9 @@ radv_bind_fragment_shader(struct radv_cmd_buffer *cmd_buffer, const struct radv_
    if (ps->info.ps.reads_msrtss_inputs)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(MSRTSS_INPUT_ATT);
 
+   if (ps->info.ps.uses_shader_blend)
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(SHADER_BLEND);
+
    if (!previous_ps || previous_ps->info.ps.reads_fully_covered != ps->info.ps.reads_fully_covered)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(MSAA_STATE);
 
@@ -10476,6 +10480,9 @@ radv_CmdSetColorBlendEquationEXT(VkCommandBuffer commandBuffer, uint32_t firstAt
          pColorBlendEquations[i].dstColorBlendFactor, pColorBlendEquations[i].alphaBlendOp,
          pColorBlendEquations[i].srcAlphaBlendFactor, pColorBlendEquations[i].dstAlphaBlendFactor,
          &blend_eq.att[i].cb_blend_control, &blend_eq.att[i].sx_mrt_blend_opt);
+
+      /* VkColorBlendEquationEXT can't use advanced blend operations. */
+      blend_eq.att[i].advanced_blend = 0;
    }
 
    if (firstAttachment == 0) {
@@ -10490,6 +10497,34 @@ radv_CmdSetColorBlendEquationEXT(VkCommandBuffer commandBuffer, uint32_t firstAt
 
       blend_eq.mrt0_is_dual_src = radv_can_enable_dual_src(&blend_att);
    }
+
+   radv_cmd_set_color_blend_equation(cmd_buffer, firstAttachment, attachmentCount, &blend_eq);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+radv_CmdSetColorBlendAdvancedEXT(VkCommandBuffer commandBuffer, uint32_t firstAttachment, uint32_t attachmentCount,
+                                 const VkColorBlendAdvancedEXT *pColorBlendAdvanced)
+{
+   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   struct radv_blend_equation_state blend_eq;
+
+   for (uint32_t i = 0; i < attachmentCount; i++) {
+      const VkColorBlendAdvancedEXT *advanced = &pColorBlendAdvanced[i];
+
+      /* Advanced blend operations don't use blend factors. */
+      radv_translate_blend_equation(pdev, advanced->advancedBlendOp, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO,
+                                    advanced->advancedBlendOp, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_ZERO,
+                                    &blend_eq.att[i].cb_blend_control, &blend_eq.att[i].sx_mrt_blend_opt);
+
+      blend_eq.att[i].advanced_blend =
+         radv_translate_advanced_blend(advanced->advancedBlendOp, advanced->srcPremultiplied,
+                                       advanced->dstPremultiplied, advanced->blendOverlap, advanced->clampResults);
+   }
+
+   if (firstAttachment == 0)
+      blend_eq.mrt0_is_dual_src = false;
 
    radv_cmd_set_color_blend_equation(cmd_buffer, firstAttachment, attachmentCount, &blend_eq);
 }
@@ -10608,23 +10643,9 @@ radv_CmdSetRenderingInputAttachmentIndices(VkCommandBuffer commandBuffer,
 }
 
 static void
-radv_handle_color_fbfetch_output(struct radv_cmd_buffer *cmd_buffer, struct radv_attachment *att, uint32_t layer_count,
-                                 uint32_t view_mask)
+radv_decompress_color_fbfetch_output(struct radv_cmd_buffer *cmd_buffer, struct radv_attachment *att,
+                                     uint32_t layer_count, uint32_t view_mask)
 {
-   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-
-   if (!device->vk.enabled_features.dynamicRenderingLocalRead)
-      return;
-
-   const struct radv_image *image = att->iview->image;
-   const uint32_t queue_mask = radv_image_queue_family_mask(att->iview->image, cmd_buffer->qf);
-   const bool is_dcc_compressed =
-      radv_layout_dcc_compressed(device, image, att->iview->vk.base_mip_level, att->layout, queue_mask);
-   const enum radv_fmask_compression fmask_comp = radv_layout_fmask_compression(device, image, att->layout, queue_mask);
-
-   if (!is_dcc_compressed && fmask_comp == RADV_FMASK_COMPRESSION_NONE)
-      return;
-
    const VkImageSubresourceRange range = vk_image_view_subresource_range(&att->iview->vk);
 
    /* Consider previous rendering work for WAW hazards. */
@@ -10646,6 +10667,27 @@ radv_handle_color_fbfetch_output(struct radv_cmd_buffer *cmd_buffer, struct radv
    cmd_buffer->state.flush_bits |= radv_dst_access_flush(
       cmd_buffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
       VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT, 0, att->iview->image, &range);
+}
+
+static void
+radv_handle_color_fbfetch_output(struct radv_cmd_buffer *cmd_buffer, struct radv_attachment *att, uint32_t layer_count,
+                                 uint32_t view_mask)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+
+   if (!device->vk.enabled_features.dynamicRenderingLocalRead)
+      return;
+
+   const struct radv_image *image = att->iview->image;
+   const uint32_t queue_mask = radv_image_queue_family_mask(att->iview->image, cmd_buffer->qf);
+   const bool is_dcc_compressed =
+      radv_layout_dcc_compressed(device, image, att->iview->vk.base_mip_level, att->layout, queue_mask);
+   const enum radv_fmask_compression fmask_comp = radv_layout_fmask_compression(device, image, att->layout, queue_mask);
+
+   if (!is_dcc_compressed && fmask_comp == RADV_FMASK_COMPRESSION_NONE)
+      return;
+
+   radv_decompress_color_fbfetch_output(cmd_buffer, att, layer_count, view_mask);
 }
 
 static void
@@ -10765,6 +10807,45 @@ radv_invalidate_state(struct radv_cmd_buffer *cmd_buffer)
    ac_init_tracked_regs(&cmd_buffer->cs->tracked_regs, &pdev->info, false);
 }
 
+/* Return the color attachments that are blended with an advanced blend operation. */
+static uint32_t
+radv_get_advanced_blend_att_mask(const struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_dynamic_state *d = &cmd_buffer->state.dynamic;
+   uint32_t att_mask = 0;
+
+   /* Blending is disabled when logic operations are enabled. */
+   if (!device->vk.enabled_extensions.EXT_blend_operation_advanced || d->vk.cb.logic_op_enable)
+      return 0;
+
+   for (uint32_t i = 0; i < cmd_buffer->state.render.color_att_count; i++) {
+      if ((d->color_blend_enable & BITFIELD_BIT(i)) && d->blend_eq.att[i].advanced_blend)
+         att_mask |= BITFIELD_BIT(i);
+   }
+
+   return att_mask;
+}
+
+static void
+radv_write_shader_blend_image_view(const struct radv_device *device, uint32_t *table, uint32_t location,
+                                   struct radv_image_view *iview)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   uint32_t *desc = &table[(RADV_SHADER_BLEND_DESC_OFFSET + location * RADV_SHADER_BLEND_DESC_SIZE) / 4];
+
+   table[location] |= SET_SGPR_FIELD(SHADER_BLEND_MSAA, iview->image->vk.samples > 1) |
+                      SET_SGPR_FIELD(SHADER_BLEND_COLOR_IS_UNORM, vk_format_is_unorm(iview->vk.format)) |
+                      SET_SGPR_FIELD(SHADER_BLEND_COLOR_IS_SNORM, vk_format_is_snorm(iview->vk.format));
+
+   radv_write_image_descriptor(desc, radv_get_sampled_image_desc_size(pdev), VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
+                               &(VkDescriptorImageInfo){.imageView = radv_image_view_to_handle(iview)});
+
+   /* WRITE_COMPRESS_ENABLE must be 0 for all image loads to workaround a hardware bug. */
+   if (pdev->info.compiler_info.has_image_load_dcc_bug)
+      desc[6] &= C_00A018_WRITE_COMPRESS_ENABLE;
+}
+
 VKAPI_ATTR void VKAPI_CALL
 radv_CmdExecuteCommands(VkCommandBuffer commandBuffer, uint32_t commandBufferCount, const VkCommandBuffer *pCmdBuffers)
 {
@@ -10862,6 +10943,9 @@ radv_CmdExecuteCommands(VkCommandBuffer commandBuffer, uint32_t commandBufferCou
 
       primary->state.uses_draw_indirect |= secondary->state.uses_draw_indirect;
    }
+
+   /* Secondary command buffers might write color attachments. */
+   primary->state.advanced_blend_flushed = false;
 
    /* From the Vulkan spec 1.4.349:
     *
@@ -11298,12 +11382,90 @@ radv_cmd_buffer_replicate_msrtss_rendering(struct radv_cmd_buffer *cmd_buffer, c
 }
 
 static void
+radv_mark_rendering_state_dirty(struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   cmd_buffer->state.dirty |= RADV_CMD_DIRTY(BINNING_STATE) | RADV_CMD_DIRTY(DEPTH_BIAS_STATE) |
+                              RADV_CMD_DIRTY(DEPTH_STENCIL_STATE) | RADV_CMD_DIRTY(CB_RENDER_STATE) |
+                              RADV_CMD_DIRTY(MSAA_STATE) | RADV_CMD_DIRTY(PS_STATE) | RADV_CMD_DIRTY(PS_EPILOG_SHADER) |
+                              RADV_CMD_DIRTY(DB_SHADER_CONTROL) | RADV_CMD_DIRTY(VIEWPORT_STATE) |
+                              RADV_CMD_DIRTY(MSRTSS_INPUT_ATT) | RADV_CMD_DIRTY(SHADER_BLEND);
+
+   /* Load operations and decompressions write color attachments. */
+   cmd_buffer->state.advanced_blend_flushed = false;
+
+   if (pdev->info.rbplus_allowed)
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(RBPLUS);
+   if (pdev->info.gfx_level >= GFX10_3)
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(FSR_STATE);
+   if (pdev->info.gfx_level >= GFX12)
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GFX12_HIZ_WA_STATE) | RADV_CMD_DIRTY(RAST_SAMPLES_STATE);
+}
+
+static void
+radv_emit_render_area_and_framebuffer_state(struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   const struct radv_rendering_state *render = &cmd_buffer->state.render;
+   const VkExtent2D screen_scissor = render->screen_scissor;
+   const bool disable_constant_encode_ac01 = render->disable_constant_encode_ac01;
+   struct radv_cmd_stream *cs = cmd_buffer->cs;
+
+   const uint32_t minx = render->area.offset.x;
+   const uint32_t miny = render->area.offset.y;
+   const uint32_t maxx = minx + render->area.extent.width;
+   const uint32_t maxy = miny + render->area.extent.height;
+
+   radeon_check_space(device->ws, cs->b, 10);
+
+   radeon_begin(cs);
+   if (pdev->info.gfx_level >= GFX12) {
+      gfx12_begin_context_regs();
+      gfx12_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX12(miny));
+      gfx12_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR,
+                            S_028208_BR_X(maxx - 1) | S_028208_BR_Y(maxy - 1)); /* inclusive */
+      gfx12_set_context_reg(R_028184_PA_SC_SCREEN_SCISSOR_BR,
+                            S_028184_BR_X(screen_scissor.width) | S_028184_BR_Y(screen_scissor.height));
+      gfx12_end_context_regs();
+   } else if (pdev->info.has_set_context_pairs_packed) {
+      gfx11_begin_packed_context_regs();
+      gfx11_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
+      gfx11_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR, S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
+      gfx11_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
+                            S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
+      gfx11_end_packed_context_regs();
+   } else {
+      radeon_set_context_reg_seq(R_028204_PA_SC_WINDOW_SCISSOR_TL, 2);
+      radeon_emit(S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
+      radeon_emit(S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
+      radeon_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
+                             S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
+
+      if (pdev->info.gfx_level >= GFX8 && pdev->info.gfx_level < GFX11) {
+         const bool disable_constant_encode = pdev->info.has_dcc_constant_encode;
+         const uint8_t watermark = pdev->info.gfx_level >= GFX10 ? 6 : 4;
+
+         radeon_opt_set_context_reg(R_028424_CB_DCC_CONTROL, AC_TRACKED_CB_DCC_CONTROL,
+                                    S_028424_OVERWRITE_COMBINER_MRT_SHARING_DISABLE(pdev->info.gfx_level <= GFX9) |
+                                       S_028424_OVERWRITE_COMBINER_WATERMARK(watermark) |
+                                       S_028424_DISABLE_CONSTANT_ENCODE_AC01(disable_constant_encode_ac01) |
+                                       S_028424_DISABLE_CONSTANT_ENCODE_REG(disable_constant_encode));
+      }
+   }
+   radeon_end();
+
+   radv_emit_framebuffer_state(cmd_buffer);
+}
+
+static void
 radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRenderingInfo *pRenderingInfo)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    VkExtent2D screen_scissor = {pdev->image_props.max_dims.width, pdev->image_props.max_dims.height};
-   struct radv_cmd_stream *cs = cmd_buffer->cs;
    bool disable_constant_encode_ac01 = false;
 
    assert(!cmd_buffer->state.render.active);
@@ -11651,26 +11813,12 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
    render->gfx12_has_hiz = gfx12_has_hiz;
    render->vrs_att = vrs_att;
    render->vrs_texel_size = vrs_texel_size;
+   render->screen_scissor = screen_scissor;
+   render->disable_constant_encode_ac01 = disable_constant_encode_ac01;
 
-   cmd_buffer->state.dirty |= RADV_CMD_DIRTY(BINNING_STATE) | RADV_CMD_DIRTY(DEPTH_BIAS_STATE) |
-                              RADV_CMD_DIRTY(DEPTH_STENCIL_STATE) | RADV_CMD_DIRTY(CB_RENDER_STATE) |
-                              RADV_CMD_DIRTY(MSAA_STATE) | RADV_CMD_DIRTY(PS_STATE) | RADV_CMD_DIRTY(PS_EPILOG_SHADER) |
-                              RADV_CMD_DIRTY(DB_SHADER_CONTROL) | RADV_CMD_DIRTY(VIEWPORT_STATE) |
-                              RADV_CMD_DIRTY(MSRTSS_INPUT_ATT);
-
-   if (pdev->info.rbplus_allowed)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(RBPLUS);
-   if (pdev->info.gfx_level >= GFX10_3)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(FSR_STATE);
-   if (pdev->info.gfx_level >= GFX12)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GFX12_HIZ_WA_STATE) | RADV_CMD_DIRTY(RAST_SAMPLES_STATE);
+   radv_mark_rendering_state_dirty(cmd_buffer);
 
    radv_emit_fb_mip_change_flush(cmd_buffer);
-
-   const uint32_t minx = render->area.offset.x;
-   const uint32_t miny = render->area.offset.y;
-   const uint32_t maxx = minx + render->area.extent.width;
-   const uint32_t maxy = miny + render->area.extent.height;
 
    bool has_msrtss = ds_att.msrtss;
    for (uint32_t i = 0; i < pRenderingInfo->colorAttachmentCount; i++)
@@ -11680,45 +11828,7 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
    if (resuming && !has_msrtss)
       return;
 
-   radeon_check_space(device->ws, cs->b, 10);
-
-   radeon_begin(cs);
-   if (pdev->info.gfx_level >= GFX12) {
-      gfx12_begin_context_regs();
-      gfx12_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX12(miny));
-      gfx12_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR,
-                            S_028208_BR_X(maxx - 1) | S_028208_BR_Y(maxy - 1)); /* inclusive */
-      gfx12_set_context_reg(R_028184_PA_SC_SCREEN_SCISSOR_BR,
-                            S_028184_BR_X(screen_scissor.width) | S_028184_BR_Y(screen_scissor.height));
-      gfx12_end_context_regs();
-   } else if (pdev->info.has_set_context_pairs_packed) {
-      gfx11_begin_packed_context_regs();
-      gfx11_set_context_reg(R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
-      gfx11_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR, S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
-      gfx11_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
-                            S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
-      gfx11_end_packed_context_regs();
-   } else {
-      radeon_set_context_reg_seq(R_028204_PA_SC_WINDOW_SCISSOR_TL, 2);
-      radeon_emit(S_028204_TL_X(minx) | S_028204_TL_Y_GFX6(miny));
-      radeon_emit(S_028208_BR_X(maxx) | S_028208_BR_Y(maxy));
-      radeon_set_context_reg(R_028034_PA_SC_SCREEN_SCISSOR_BR,
-                             S_028034_BR_X(screen_scissor.width) | S_028034_BR_Y(screen_scissor.height));
-
-      if (pdev->info.gfx_level >= GFX8 && pdev->info.gfx_level < GFX11) {
-         const bool disable_constant_encode = pdev->info.has_dcc_constant_encode;
-         const uint8_t watermark = pdev->info.gfx_level >= GFX10 ? 6 : 4;
-
-         radeon_opt_set_context_reg(R_028424_CB_DCC_CONTROL, AC_TRACKED_CB_DCC_CONTROL,
-                                    S_028424_OVERWRITE_COMBINER_MRT_SHARING_DISABLE(pdev->info.gfx_level <= GFX9) |
-                                       S_028424_OVERWRITE_COMBINER_WATERMARK(watermark) |
-                                       S_028424_DISABLE_CONSTANT_ENCODE_AC01(disable_constant_encode_ac01) |
-                                       S_028424_DISABLE_CONSTANT_ENCODE_REG(disable_constant_encode));
-      }
-   }
-   radeon_end();
-
-   radv_emit_framebuffer_state(cmd_buffer);
+   radv_emit_render_area_and_framebuffer_state(cmd_buffer);
 
    /* Load operations aren't performed when resuming; just keep the existing logic. */
    if (!resuming)
@@ -13238,6 +13348,39 @@ radv_emit_msrtss_input_attachments(struct radv_cmd_buffer *cmd_buffer)
 }
 
 static void
+radv_emit_shader_blend_state(struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_shader *ps = cmd_buffer->state.shaders[MESA_SHADER_FRAGMENT];
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_rendering_state *render = &cmd_buffer->state.render;
+   const struct radv_dynamic_state *d = &cmd_buffer->state.dynamic;
+   const uint32_t att_mask = radv_get_advanced_blend_att_mask(cmd_buffer);
+   uint32_t *table;
+   uint64_t va;
+
+   if (!ps || !ps->info.ps.uses_shader_blend)
+      return;
+
+   if (!radv_cmd_buffer_upload_alloc(cmd_buffer, RADV_SHADER_BLEND_SIZE, 32, &va, (void **)&table))
+      return;
+
+   memset(table, 0, RADV_SHADER_BLEND_SIZE);
+
+   for (uint32_t i = 0; i < render->color_att_count; i++) {
+      struct radv_image_view *iview = render->color_att[i].iview;
+      const uint8_t location = d->vk.cal.color_map[i];
+
+      if (!iview || location == MESA_VK_ATTACHMENT_UNUSED || !(att_mask & BITFIELD_BIT(i)))
+         continue;
+
+      table[location] = d->blend_eq.att[i].advanced_blend;
+      radv_write_shader_blend_image_view(device, table, location, iview);
+   }
+
+   radv_emit_userdata_address(device, cmd_buffer->cs, ps, AC_UD_PS_SHADER_BLEND, va);
+}
+
+static void
 radv_emit_ps_state(struct radv_cmd_buffer *cmd_buffer)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -13697,6 +13840,11 @@ radv_emit_shaders_state(struct radv_cmd_buffer *cmd_buffer)
    if (cmd_buffer->state.dirty & RADV_CMD_DIRTY(MSRTSS_INPUT_ATT)) {
       radv_emit_msrtss_input_attachments(cmd_buffer);
       cmd_buffer->state.dirty &= ~RADV_CMD_DIRTY(MSRTSS_INPUT_ATT);
+   }
+
+   if (cmd_buffer->state.dirty & RADV_CMD_DIRTY(SHADER_BLEND)) {
+      radv_emit_shader_blend_state(cmd_buffer);
+      cmd_buffer->state.dirty &= ~RADV_CMD_DIRTY(SHADER_BLEND);
    }
 }
 
@@ -14541,6 +14689,10 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
    if (dynamic_states & RADV_DYNAMIC(INPUT_ATTACHMENT_MAP))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(MSRTSS_INPUT_ATT);
 
+   if (dynamic_states & (RADV_DYNAMIC(COLOR_BLEND_ENABLE) | RADV_DYNAMIC(COLOR_BLEND_EQUATION) |
+                         RADV_DYNAMIC(LOGIC_OP_ENABLE) | RADV_DYNAMIC(COLOR_ATTACHMENT_MAP)))
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(SHADER_BLEND);
+
    if (dynamic_states &
        (RADV_DYNAMIC(LINE_STIPPLE_ENABLE) | RADV_DYNAMIC(CONSERVATIVE_RAST_MODE) | RADV_DYNAMIC(SAMPLE_LOCATIONS) |
         RADV_DYNAMIC(SAMPLE_LOCATIONS_ENABLE) | RADV_DYNAMIC(ALPHA_TO_COVERAGE_ENABLE) | RADV_DYNAMIC(SAMPLE_MASK)))
@@ -14893,6 +15045,18 @@ radv_emit_graphics_states(struct radv_cmd_buffer *cmd_buffer, const struct radv_
                             count_from_stream_output);
 }
 
+/* Select the fragment shader variant of shader objects that matches the blend state. */
+static struct radv_shader *
+radv_select_advanced_blend_fs(const struct radv_cmd_buffer *cmd_buffer, struct radv_shader_object *ps_obj)
+{
+   struct radv_shader *advanced_blend_fs = NULL;
+
+   if (radv_get_advanced_blend_att_mask(cmd_buffer))
+      advanced_blend_fs = radv_shader_object_get_advanced_blend_fs(ps_obj);
+
+   return advanced_blend_fs ? advanced_blend_fs : ps_obj->shader;
+}
+
 static void
 radv_bind_graphics_shaders(struct radv_cmd_buffer *cmd_buffer)
 {
@@ -14900,7 +15064,7 @@ radv_bind_graphics_shaders(struct radv_cmd_buffer *cmd_buffer)
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    for (unsigned s = 0; s <= MESA_SHADER_MESH; s++) {
-      const struct radv_shader_object *shader_obj = cmd_buffer->state.shader_objs[s];
+      struct radv_shader_object *shader_obj = cmd_buffer->state.shader_objs[s];
       struct radv_shader *shader = NULL;
 
       if (s == MESA_SHADER_COMPUTE)
@@ -14921,6 +15085,8 @@ radv_bind_graphics_shaders(struct radv_cmd_buffer *cmd_buffer)
          }
       } else if (s == MESA_SHADER_TESS_EVAL && cmd_buffer->state.shader_objs[MESA_SHADER_GEOMETRY]) {
          shader = shader_obj->as_es.shader;
+      } else if (s == MESA_SHADER_FRAGMENT) {
+         shader = radv_select_advanced_blend_fs(cmd_buffer, shader_obj);
       } else {
          shader = shader_obj->shader;
       }
@@ -14977,6 +15143,132 @@ radv_bind_graphics_shaders(struct radv_cmd_buffer *cmd_buffer)
       radv_cmd_set_depth_clip_enable(cmd_buffer, VK_MESA_DEPTH_CLIP_ENABLE_NOT_CLAMP);
 }
 
+/* Advanced blend operations read color attachments from the fragment shader. Only advanced blend
+ * operations on the same sample need explicit memory dependencies, so make the writes of other
+ * operations (load operations, clears and other draws) visible like with fixed-function blending.
+ */
+static void
+radv_flush_for_advanced_blend(struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_shader *ps = cmd_buffer->state.shaders[MESA_SHADER_FRAGMENT];
+   const struct radv_rendering_state *render = &cmd_buffer->state.render;
+   const struct radv_dynamic_state *d = &cmd_buffer->state.dynamic;
+   const uint32_t att_mask = ps && ps->info.ps.uses_shader_blend ? radv_get_advanced_blend_att_mask(cmd_buffer) : 0;
+
+   if (!att_mask) {
+      cmd_buffer->state.advanced_blend_flushed = false;
+      return;
+   }
+
+   if (!cmd_buffer->state.advanced_blend_flushed) {
+      u_foreach_bit (i, att_mask) {
+         const struct radv_image_view *iview = render->color_att[i].iview;
+
+         if (!iview)
+            continue;
+
+         const VkImageSubresourceRange range = vk_image_view_subresource_range(&iview->vk);
+
+         cmd_buffer->state.flush_bits |=
+            radv_src_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, 0, iview->image, &range) |
+            radv_dst_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                  VK_ACCESS_2_COLOR_ATTACHMENT_READ_NONCOHERENT_BIT_EXT, 0, iview->image, &range);
+      }
+   }
+
+   /* The color attachments that this draw writes without advanced blending need another flush. */
+   cmd_buffer->state.advanced_blend_flushed = true;
+
+   for (uint32_t i = 0; i < render->color_att_count; i++) {
+      if (!(att_mask & BITFIELD_BIT(i)) && ((d->color_write_enable & d->color_write_mask) & BITFIELD_RANGE(i * 4, 4)))
+         cmd_buffer->state.advanced_blend_flushed = false;
+   }
+}
+
+static bool
+radv_color_attachment_is_compressed(const struct radv_cmd_buffer *cmd_buffer, const struct radv_attachment *att)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_image *image = att->iview->image;
+   const uint32_t queue_mask = radv_image_queue_family_mask(image, cmd_buffer->qf);
+
+   /* Image loads can't read fast-cleared CMASK, it needs a fast-clear eliminate. */
+   return radv_layout_dcc_compressed(device, image, att->iview->vk.base_mip_level, att->layout, queue_mask) ||
+          radv_layout_fmask_compression(device, image, att->layout, queue_mask) != RADV_FMASK_COMPRESSION_NONE ||
+          (radv_image_has_cmask(image) &&
+           radv_layout_can_fast_clear(device, image, att->iview->vk.base_mip_level, att->layout, queue_mask));
+}
+
+static void
+radv_decompress_color_attachments_in_rendering(struct radv_cmd_buffer *cmd_buffer, uint32_t att_mask)
+{
+   struct radv_rendering_state *render = &cmd_buffer->state.render;
+
+   u_foreach_bit (i, att_mask) {
+      const struct radv_attachment *att = &render->color_att[i];
+
+      if (!att->iview || !radv_color_attachment_is_compressed(cmd_buffer, att))
+         att_mask &= ~BITFIELD_BIT(i);
+   }
+
+   if (!att_mask)
+      return;
+
+   /* Decompressing uses meta operations with their own render pass instance. */
+   struct radv_rendering_state saved_render = *render;
+   render->active = false;
+
+   /* Conditional rendering must not discard the decompression. */
+   radv_suspend_conditional_rendering(cmd_buffer);
+   radv_meta_begin(cmd_buffer);
+
+   u_foreach_bit (i, att_mask) {
+      radv_decompress_color_fbfetch_output(cmd_buffer, &saved_render.color_att[i], saved_render.layer_count,
+                                           saved_render.view_mask);
+   }
+
+   radv_meta_end(cmd_buffer);
+
+   *render = saved_render;
+
+   radv_mark_rendering_state_dirty(cmd_buffer);
+   radv_emit_render_area_and_framebuffer_state(cmd_buffer);
+
+   radv_resume_conditional_rendering(cmd_buffer);
+}
+
+/* Handle changes of the advanced blend state before a draw. */
+static void
+radv_handle_advanced_blend_state(struct radv_cmd_buffer *cmd_buffer)
+{
+   struct radv_shader_object *ps_obj = cmd_buffer->state.shader_objs[MESA_SHADER_FRAGMENT];
+
+   /* Meta operations use their own graphics pipelines. */
+   if (cmd_buffer->state.meta.inside_meta_op)
+      return;
+
+   /* Only check again when the render pass instance or the blend state changed. */
+   if (!(cmd_buffer->state.dirty & RADV_CMD_DIRTY(SHADER_BLEND)) &&
+       !(cmd_buffer->state.dirty_dynamic &
+         (RADV_DYNAMIC(COLOR_BLEND_ENABLE) | RADV_DYNAMIC(COLOR_BLEND_EQUATION) | RADV_DYNAMIC(LOGIC_OP_ENABLE))))
+      return;
+
+   /* Color attachments read by advanced blend operations can't be compressed while they are
+    * written. Whether a render pass instance uses advanced blend operations is unknown when it
+    * begins, so decompress them before the first draw that does and keep them uncompressed until
+    * it ends.
+    */
+   if (cmd_buffer->state.render.has_image_views)
+      radv_decompress_color_attachments_in_rendering(cmd_buffer, radv_get_advanced_blend_att_mask(cmd_buffer));
+
+   /* Shader objects are compiled without the blend state, bind the fragment shader variant that
+    * matches it.
+    */
+   if (ps_obj && radv_select_advanced_blend_fs(cmd_buffer, ps_obj) != cmd_buffer->state.shaders[MESA_SHADER_FRAGMENT])
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GRAPHICS_SHADERS);
+}
+
 /* MUST inline this function to avoid massive perf loss in drawoverhead */
 ALWAYS_INLINE static bool
 radv_before_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info *info, uint32_t drawCount,
@@ -14985,6 +15277,9 @@ radv_before_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
+
+   if (unlikely(device->vk.enabled_extensions.EXT_blend_operation_advanced))
+      radv_handle_advanced_blend_state(cmd_buffer);
 
    ASSERTED const unsigned cdw_max = radeon_check_space(device->ws, cs->b, 4096 + 128 * (drawCount - 1));
 
@@ -15024,6 +15319,8 @@ radv_before_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info
     */
    radv_emit_graphics_states(cmd_buffer, info);
    radv_upload_graphics_shader_descriptors(cmd_buffer);
+   if (unlikely(device->vk.enabled_extensions.EXT_blend_operation_advanced))
+      radv_flush_for_advanced_blend(cmd_buffer);
 
    /* For direct draws, emit the vertex userdata (of the first draw for multi draws) before the
     * barriers.
@@ -15079,6 +15376,9 @@ radv_before_taskmesh_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_
    if (unlikely(!info->count))
       return false;
 
+   if (unlikely(device->vk.enabled_extensions.EXT_blend_operation_advanced))
+      radv_handle_advanced_blend_state(cmd_buffer);
+
    if (cmd_buffer->state.dirty & RADV_CMD_DIRTY(GRAPHICS_SHADERS)) {
       radv_bind_graphics_shaders(cmd_buffer);
    }
@@ -15096,6 +15396,8 @@ radv_before_taskmesh_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_
    ASSERTED const unsigned ace_cdw_max = !ace_cs ? 0 : radeon_check_space(device->ws, ace_cs->b, 4096);
 
    radv_emit_graphics_states(cmd_buffer, info);
+   if (unlikely(device->vk.enabled_extensions.EXT_blend_operation_advanced))
+      radv_flush_for_advanced_blend(cmd_buffer);
 
    struct radv_descriptor_state *descriptors_state =
       radv_get_descriptors_state(cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS);

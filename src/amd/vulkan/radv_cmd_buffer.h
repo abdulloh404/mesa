@@ -131,6 +131,7 @@ enum radv_cmd_dirty_bits {
    RADV_CMD_DIRTY_GFX12_HIZ_WA_STATE,
    RADV_CMD_DIRTY_OVERRIDE_VRS_STATE,
    RADV_CMD_DIRTY_MSRTSS_INPUT_ATT,
+   RADV_CMD_DIRTY_SHADER_BLEND,
    RADV_CMD_DIRTY_COUNT,
 };
 
@@ -221,6 +222,8 @@ struct radv_rendering_state {
    bool gfx12_has_hiz;
    struct radv_attachment vrs_att;
    VkExtent2D vrs_texel_size;
+   VkExtent2D screen_scissor;
+   bool disable_constant_encode_ac01;
 };
 
 struct radv_push_descriptor_set {
@@ -376,6 +379,11 @@ struct radv_cmd_state {
 
    /* Whether any images that are not L2 coherent are dirty from the CB. */
    bool rb_noncoherent_dirty;
+
+   /* Whether color attachments are synchronized with advanced blend operations, see
+    * radv_flush_for_advanced_blend().
+    */
+   bool advanced_blend_flushed;
 
    /* Inheritance info. */
    VkQueryPipelineStatisticFlags inherited_pipeline_statistics;

@@ -41,6 +41,7 @@ enum radv_ud_index {
    AC_UD_VS_MAX_UD,
    AC_UD_PS_STATE,
    AC_UD_PS_MSRTSS_INPUTS,
+   AC_UD_PS_SHADER_BLEND,
    AC_UD_PS_MAX_UD,
    AC_UD_CS_GRID_SIZE = AC_UD_SHADER_START,
    AC_UD_CS_SBT_DESCRIPTORS,
@@ -88,6 +89,29 @@ enum radv_ud_index {
 #define RADV_MSRTSS_DEPTH_INPUT        30
 #define RADV_MSRTSS_STENCIL_INPUT      31
 
+/* AC_UD_PS_SHADER_BLEND points to the following table, indexed by color output location:
+ *
+ *                   0 +--------------------------------+
+ *                     | parameters, location 0         |
+ *                   4 +--------------------------------+
+ *                     | ...                            |
+ *                  28 +--------------------------------+
+ *                     | parameters, location 7         |
+ *                  32 +--------------------------------+
+ *                     | image descriptor, location 0   |
+ *                  64 +--------------------------------+
+ *                     | FMASK descriptor, location 0   |
+ *                  96 +--------------------------------+
+ *                     | ...                            |
+ *                     +--------------------------------+
+ *                     | FMASK descriptor, location 7   |
+ *                     +--------------------------------+
+ */
+#define RADV_SHADER_BLEND_DESC_OFFSET  32
+#define RADV_SHADER_BLEND_DESC_SIZE    64
+#define RADV_SHADER_BLEND_FMASK_OFFSET 32
+#define RADV_SHADER_BLEND_SIZE         (RADV_SHADER_BLEND_DESC_OFFSET + MAX_RTS * RADV_SHADER_BLEND_DESC_SIZE)
+
 struct radv_userdata_info {
    int8_t sgpr_idx;
    uint8_t num_sgprs;
@@ -131,6 +155,7 @@ struct radv_shader_args {
    /* Fragment shaders */
    struct ac_arg ps_state;
    struct ac_arg ps_msrtss_inputs;
+   struct ac_arg ps_shader_blend;
 
    struct ac_arg prolog_inputs;
    struct ac_arg vs_inputs[MAX_VERTEX_ATTRIBS];

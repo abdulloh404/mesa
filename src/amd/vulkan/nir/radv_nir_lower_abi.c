@@ -368,6 +368,13 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       }
       break;
    }
+   case nir_intrinsic_load_shader_blend_amd: {
+      nir_def *table = nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->ps_shader_blend),
+                                              nir_imm_int(b, s->address32_hi));
+      replacement = ac_nir_load_smem(b, intrin->def.num_components, table, nir_imm_int(b, nir_intrinsic_base(intrin)),
+                                     4, ACCESS_CAN_SPECULATE);
+      break;
+   }
    case nir_intrinsic_load_streamout_buffer_amd: {
       nir_def *ptr = nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->streamout_buffers),
                                             nir_imm_int(b, s->address32_hi));
