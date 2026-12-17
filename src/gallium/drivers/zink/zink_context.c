@@ -2270,6 +2270,12 @@ zink_set_shader_images(struct pipe_context *pctx,
       const struct pipe_image_view *b = images ? &images[i] : NULL;
       struct zink_resource *res = b ? zink_resource(b->resource) : NULL;
       bool tex2d_from_buf = b && b->access & PIPE_IMAGE_ACCESS_TEX2D_FROM_BUFFER;
+      if (res && res->base.b.target == PIPE_BUFFER && !tex2d_from_buf &&
+          b->u.buf.size < util_format_get_blocksize(b->format)) {
+         /* smaller than one texel: nothing to access */
+         b = NULL;
+         res = NULL;
+      }
       if (b && b->resource) {
          if (!zink_resource_object_init_storage(ctx, res)) {
             debug_printf("couldn't create storage image!");
@@ -2795,7 +2801,8 @@ zero_bindless_descriptor(struct zink_context *ctx, uint32_t handle, bool is_buff
    if (is_buffer) {
       if (zink_descriptor_mode == ZINK_DESCRIPTOR_MODE_DB) {
          ctx->di.bindless[is_image].db.buffer_infos[handle].address = 0;
-         ctx->di.bindless[is_image].db.buffer_infos[handle].range = 0;
+         ctx->di.bindless[is_image].db.buffer_infos[handle].range = VK_WHOLE_SIZE;
+         ctx->di.bindless[is_image].db.buffer_infos[handle].format = VK_FORMAT_UNDEFINED;
       } else {
          VkBufferView *bv = &ctx->di.bindless[is_image].t.buffer_infos[handle];
          *bv = VK_NULL_HANDLE;
@@ -2847,7 +2854,10 @@ bindless_texture_write(struct zink_context *ctx, struct zink_bindless_descriptor
    bool is_buffer = ZINK_BINDLESS_IS_BUFFER(bd->handle);
    struct zink_descriptor_surface *ds = &bd->ds;
    if (is_buffer) {
-      if (zink_descriptor_mode == ZINK_DESCRIPTOR_MODE_DB) {
+      if (ds->db.size < util_format_get_blocksize(ds->db.format)) {
+         /* smaller than one texel: nothing to access */
+         zero_bindless_descriptor(ctx, handle, true, false);
+      } else if (zink_descriptor_mode == ZINK_DESCRIPTOR_MODE_DB) {
          ctx->di.bindless[0].db.buffer_infos[handle].address = res->obj->bda + ds->db.offset;
          ctx->di.bindless[0].db.buffer_infos[handle].range = ds->db.size;
          ctx->di.bindless[0].db.buffer_infos[handle].format = zink_get_format(zink_screen(ctx->base.screen), ds->db.format);
@@ -2990,7 +3000,10 @@ bindless_image_write(struct zink_context *ctx, struct zink_bindless_descriptor *
    if (paccess & PIPE_IMAGE_ACCESS_READ)
       access |= VK_ACCESS_SHADER_READ_BIT;
    if (is_buffer) {
-      if (zink_descriptor_mode == ZINK_DESCRIPTOR_MODE_DB) {
+      if (ds->db.size < util_format_get_blocksize(ds->db.format)) {
+         /* smaller than one texel: nothing to access */
+         zero_bindless_descriptor(ctx, handle, true, true);
+      } else if (zink_descriptor_mode == ZINK_DESCRIPTOR_MODE_DB) {
          ctx->di.bindless[1].db.buffer_infos[handle].address = res->obj->bda + ds->db.offset;
          ctx->di.bindless[1].db.buffer_infos[handle].range = ds->db.size;
          ctx->di.bindless[1].db.buffer_infos[handle].format = zink_get_format(zink_screen(ctx->base.screen), ds->db.format);
