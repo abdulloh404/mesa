@@ -300,6 +300,11 @@ vk_drm_syncobj_wait_many(struct vk_device *device,
 
    STACK_ARRAY(uint32_t, handles, wait_count);
    STACK_ARRAY(uint64_t, wait_values, wait_count);
+   if (unlikely(!handles || !wait_values)) {
+      STACK_ARRAY_FINISH(handles);
+      STACK_ARRAY_FINISH(wait_values);
+      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+   }
 
    uint32_t j = 0;
    bool has_timeline = false;
