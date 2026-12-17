@@ -25,7 +25,9 @@
 
 #include "pipe/p_context.h"
 #include "pipe/p_state.h"
+#include "util/list.h"
 #include "util/u_debug.h"
+#include "util/u_dynarray.h"
 #include "util/u_inlines.h"
 #include "util/u_threaded_context.h"
 #include "intel/blorp/blorp.h"
@@ -311,6 +313,7 @@ struct crocus_uncompiled_shader {
     * pipe_screen::shader_state_reference.
     */
    struct pipe_reference ref;
+   struct crocus_screen *screen;
 
    struct nir_shader *nir;
 
@@ -335,6 +338,12 @@ struct crocus_uncompiled_shader {
    struct crocus_shader_binary *precompiled;
    void *precompiled_key;
    uint32_t precompiled_key_size;
+
+   /**
+    * One crocus_shader_variants for every context that has variants of this
+    * shader, under crocus_screen::variants_lock.
+    */
+   struct list_head variants;
 
    bool needs_edge_flag;
 
@@ -424,6 +433,17 @@ struct crocus_shader_binary {
  */
 struct crocus_compiled_shader {
    /**
+    * Holders: the context's cache table, each binding (shaders.prog[],
+    * clip_prog, sf_prog, ff_gs_prog, last_vue_shader).  Freed at zero.
+    */
+   struct pipe_reference ref;
+
+   /** In crocus_shader_variants::list; unused without an API shader. */
+   struct list_head link;
+   /** The key this variant has in the context's cache table. */
+   const void *cache_key;
+
+   /**
     * The uploaded assembly.  NULL: the shader does not compile for this key,
     * draws with it are skipped (remembered, not to compile it every time).
     */
@@ -456,6 +476,22 @@ struct crocus_compiled_shader {
 
    uint32_t bind_bo_offset;
    uint32_t surf_offset[128];//TODO
+};
+
+/**
+ * The variants of one API shader in one context, so that deleting the shader
+ * finds them without searching the context's cache table.  The list and the
+ * variants in it belong to the context's own thread; the link in the shader
+ * may be used from any context's thread, under crocus_screen::variants_lock.
+ */
+struct crocus_shader_variants {
+   struct crocus_context *ice;
+   /** crocus_compiled_shader::link */
+   struct list_head list;
+   /** In crocus_uncompiled_shader::variants, as long as the shader exists. */
+   struct list_head ish_link;
+   /** In crocus_context::shaders.api_variants. */
+   struct list_head ice_link;
 };
 
 /**
@@ -577,7 +613,20 @@ struct crocus_context {
    struct {
       struct crocus_uncompiled_shader *uncompiled[MESA_SHADER_STAGES];
       struct crocus_compiled_shader *prog[MESA_SHADER_STAGES];
+      /** Variant last_vue_map and state.streamout point into. */
+      struct crocus_compiled_shader *last_vue_shader;
       struct intel_vue_map *last_vue_map;
+      /**
+       * Variants unbound during a shader update: released at its end, as
+       * the update still reads their prog_data (URB sizes, VUE map).  An
+       * update changes each binding at most once: prog[], last_vue_shader,
+       * clip_prog, sf_prog and ff_gs_prog.
+       */
+      struct crocus_compiled_shader *pending_release[MESA_SHADER_STAGES + 4];
+      unsigned num_pending_release;
+
+      /** Every crocus_shader_variants of this context. */
+      struct list_head api_variants;
 
       struct crocus_bo *cache_bo;
       uint32_t cache_next_offset;
@@ -1026,8 +1075,19 @@ crocus_shader_binary_create_failed(struct util_debug_callback *dbg,
 void crocus_shader_binary_unref(struct crocus_shader_binary *bin);
 struct crocus_compiled_shader *
 crocus_adopt_binary(struct crocus_context *ice,
+                    struct crocus_uncompiled_shader *ish,
                     enum crocus_program_cache_id cache_id, uint32_t key_size,
                     const void *key, struct crocus_shader_binary *bin);
+void crocus_shader_variant_reference(struct crocus_context *ice,
+                                     struct crocus_compiled_shader **dst,
+                                     struct crocus_compiled_shader *src);
+void crocus_bind_variant(struct crocus_context *ice,
+                         struct crocus_compiled_shader **binding,
+                         struct crocus_compiled_shader *variant);
+void crocus_release_pending_variants(struct crocus_context *ice);
+void crocus_delete_shader_variants(struct crocus_context *ice,
+                                   struct crocus_uncompiled_shader *ish);
+void crocus_unlink_shader_variants(struct crocus_uncompiled_shader *ish);
 
 static inline uint32_t
 crocus_shader_offset(const struct crocus_compiled_shader *shader)
