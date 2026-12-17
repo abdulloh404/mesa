@@ -5503,6 +5503,11 @@ _mesa_AddClientPointerRangeMESA(void *addr, GLsizeiptr size)
 {
    GET_CURRENT_CONTEXT(ctx);
 
+   if (!_mesa_has_MESA_map_buffer_client_pointer(ctx)) {
+      _mesa_error(ctx, GL_INVALID_OPERATION, "AddClientPointerRangeMESA(unsupported)");
+      return;
+   }
+
    if (!addr) {
       _mesa_error(ctx, GL_INVALID_OPERATION, "glAddClientPointerRangeMESA(addr = 0)");
       return;
@@ -5528,6 +5533,11 @@ _mesa_ReleaseClientPointerRangeMESA(GLbitfield flags, GLsizeiptr *size)
    GET_CURRENT_CONTEXT(ctx);
    struct pipe_screen *screen = ctx->pipe->screen;
    struct pipe_clientptr_range ret;
+
+   if (!_mesa_has_MESA_map_buffer_client_pointer(ctx)) {
+      _mesa_error(ctx, GL_INVALID_OPERATION, "ReleaseClientPointerRangeMESA(unsupported)");
+      return NULL;
+   }
 
    if (ctx->AddClientPointerRange.start) {
       ret = ctx->AddClientPointerRange;
