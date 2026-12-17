@@ -1664,6 +1664,7 @@ si_get_shader_part(struct si_screen *sscreen, struct si_shader_part **list,
       result->next = *list;
       *list = result;
    } else {
+      si_shader_binary_clean(&result->binary);
       FREE(result);
       result = NULL;
    }
