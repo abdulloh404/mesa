@@ -40,3 +40,8 @@ deqp_args = [
     "--deqp-surface-type=pbuffer", "--deqp-visibility=hidden",
     "--deqp-gl-config-name=rgba8888d24s8ms0",
 ]
+
+# NIR ALU opcode tests against constant folding, through computerator.
+[[gtest]]
+bin = "/install/computerator-nir-optest.sh"
+prefix = "nir-optest-"

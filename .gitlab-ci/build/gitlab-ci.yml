@@ -526,7 +526,7 @@ debian-arm64:
       -D teflon=true
       -D perfetto=true
       -D vulkan-layers=screenshot
-      -D tools=drm-shim
+      -D tools=drm-shim,freedreno
     GALLIUM_ST:
       -D gallium-rusticl=true
       -D legacy-wayland=bind-wayland-display
