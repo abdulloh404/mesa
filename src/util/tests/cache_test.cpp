@@ -26,30 +26,62 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <filesystem>
 
-#include <dirent.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdbool.h>
 #include <string.h>
-#include <ftw.h>
 #include <errno.h>
 #include <stdarg.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <time.h>
+
+#include "util/detect_os.h"
+
+#if DETECT_OS_WINDOWS
+#include <direct.h>
+#include <io.h>
+#include <windows.h>
+#include <sys/stat.h>
+#include <sys/utime.h>
+#include <fcntl.h>
+
+#ifndef PATH_MAX
+#define PATH_MAX MAX_PATH
+#endif
+
+#ifndef S_ISDIR
+#define S_ISDIR(mode) (((mode) & S_IFMT) == S_IFDIR)
+#endif
+#ifndef S_ISREG
+#define S_ISREG(mode) (((mode) & S_IFMT) == S_IFREG)
+#endif
+
+typedef SSIZE_T ssize_t;
+
+#else
+#include <dirent.h>
+#include <ftw.h>
 #include <sys/file.h>
 #include <sys/stat.h>
-#include <time.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <utime.h>
 
-#include "util/detect_os.h"
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+#endif
+
 #include "util/disk_cache_os.h"
 #include "util/disk_cache.h"
 #include "util/macros.h"
 #include "util/mesa-blake3.h"
 #include "util/os_misc.h"
+#include "util/os_file.h"
+#include "util/os_time.h"
 #include "util/ralloc.h"
 #include "util/u_atomic.h"
 
@@ -59,6 +91,7 @@
 
 #ifdef ENABLE_SHADER_CACHE
 
+#if !DETECT_OS_WINDOWS
 /* Callback for nftw used in rmrf_local below.
  */
 static int
@@ -74,6 +107,7 @@ remove_entry(const char *path,
 
    return err;
 }
+#endif
 
 /* Recursively remove a directory.
  *
@@ -89,7 +123,16 @@ rmrf_local(const char *path)
    if (path == NULL || *path == '\0' || *path != '.')
       return -1;
 
+#if DETECT_OS_WINDOWS
+   std::error_code error;
+   std::filesystem::remove_all(path, error);
+   if (error)
+      return -1;
+
+   return 0;
+#else
    return nftw(path, remove_entry, 64, FTW_DEPTH | FTW_PHYS);
+#endif
 }
 
 static void
@@ -185,6 +228,24 @@ close_and_wait_for_list(FILE* list_file, const char* list_filename)
 
 #define CACHE_TEST_TMP "./cache-test-tmp"
 
+#if DETECT_OS_WINODWS
+#define TEMP_DIR_TEMPLATE "cache-test-tmpdir.XXXXXX"
+#else
+#define TEMP_DIR_TEMPLATE "/tmp/tmpdir.XXXXXX"
+#endif
+static char *
+make_temp_dir(char *dir_template)
+{
+#if DETECT_OS_WINDOWS
+   if (_mktemp_s(dir_template, strlen(dir_template) + 1) != 0 || os_mkdir(dir_template, 0755) == -1)
+      return NULL;
+
+   return dir_template;
+#else
+   return mkdtemp(dir_template);
+#endif
+}
+
 static void
 test_disk_cache_create(void *mem_ctx, const char *cache_dir_name,
                        const char *driver_id)
@@ -221,7 +282,10 @@ test_disk_cache_create(void *mem_ctx, const char *cache_dir_name,
     * variables to test creation of cache in home directory.
     */
    os_unset_option("MESA_SHADER_CACHE_DIR");
+
+#if !DETECT_OS_WINDOWS
    os_unset_option("XDG_CACHE_HOME");
+#endif
 
    cache = disk_cache_create("test", driver_id, 0);
    EXPECT_NE(cache, nullptr) << "disk_cache_create with no environment variables";
@@ -235,17 +299,20 @@ test_disk_cache_create(void *mem_ctx, const char *cache_dir_name,
    return;
 #endif
 
+   char *path = NULL;
+#if !DETECT_OS_WINDOWS
    /* Test with XDG_CACHE_HOME set */
    os_set_option("XDG_CACHE_HOME", CACHE_TEST_TMP "/xdg-cache-home", true);
    cache = disk_cache_create("test", driver_id, 0);
    EXPECT_TRUE(cache_exists(cache))
       << "disk_cache_create with XDG_CACHE_HOME set with a non-existing parent directory";
 
-   char *path = ralloc_asprintf(
+   path = ralloc_asprintf(
       mem_ctx, "%s%s", CACHE_TEST_TMP "/xdg-cache-home/", cache_dir_name);
    check_directories_created(mem_ctx, path);
 
    disk_cache_destroy(cache);
+#endif
 
    /* Test with MESA_SHADER_CACHE_DIR set */
    err = rmrf_local(CACHE_TEST_TMP);
@@ -260,7 +327,7 @@ test_disk_cache_create(void *mem_ctx, const char *cache_dir_name,
    rmrf_local(CACHE_TEST_TMP);
    EXPECT_EQ(err, 0) << "Removing " CACHE_TEST_TMP;
 
-   err = mkdir(CACHE_TEST_TMP, 0755);
+   err = os_mkdir(CACHE_TEST_TMP, 0755);
    if (err != 0) {
       fprintf(stderr, "Error creating %s: %s\n", CACHE_TEST_TMP, strerror(errno));
       GTEST_FAIL();
@@ -1303,7 +1370,7 @@ test_multipart_eviction(const char *driver_id)
        * during testing.
        */
       if (i % 2 == 0)
-         usleep(100000);
+         os_time_sleep(100000);
    }
 
    /* Touch entries of the first part. Second part becomes outdated */
@@ -1428,13 +1495,13 @@ TEST_F(Cache, DoNotDeleteNewCache)
    os_set_option("MESA_SHADER_CACHE_DISABLE", "false", true);
 #endif /* SHADER_CACHE_DISABLE_BY_DEFAULT */
 
-   char dir_template[] = "/tmp/tmpdir.XXXXXX";
-   char *dir_name = mkdtemp(dir_template);
+   char dir_template[] = TEMP_DIR_TEMPLATE;
+   char *dir_name = make_temp_dir(dir_template);
    ASSERT_NE(dir_name, nullptr);
 
    char cache_dir_name[256];
    snprintf(cache_dir_name, sizeof(cache_dir_name), "%s/mesa_shader_cache", dir_name);
-   mkdir(cache_dir_name, 0755);
+   os_mkdir(cache_dir_name, 0755);
 
    os_set_option("MESA_SHADER_CACHE_DIR", dir_name, true);
 
@@ -1459,13 +1526,13 @@ TEST_F(Cache, DoNotDeleteCacheWithNewMarker)
    os_set_option("MESA_SHADER_CACHE_DISABLE", "false", true);
 #endif /* SHADER_CACHE_DISABLE_BY_DEFAULT */
 
-   char dir_template[] = "/tmp/tmpdir.XXXXXX";
-   char *dir_name = mkdtemp(dir_template);
+   char dir_template[] = TEMP_DIR_TEMPLATE;
+   char *dir_name = make_temp_dir(dir_template);
    ASSERT_NE(dir_name, nullptr);
 
    char cache_dir_name[240];
    snprintf(cache_dir_name, sizeof(cache_dir_name), "%s/mesa_shader_cache", dir_name);
-   mkdir(cache_dir_name, 0755);
+   os_mkdir(cache_dir_name, 0755);
 
    char file_name[256];
    snprintf(file_name, sizeof(file_name), "%s/marker", cache_dir_name);
@@ -1497,13 +1564,13 @@ TEST_F(Cache, DeleteOldCache)
    os_set_option("MESA_SHADER_CACHE_DISABLE", "false", true);
 #endif /* SHADER_CACHE_DISABLE_BY_DEFAULT */
 
-   char dir_template[] = "/tmp/tmpdir.XXXXXX";
-   char *dir_name = mkdtemp(dir_template);
+   char dir_template[] = TEMP_DIR_TEMPLATE;
+   char *dir_name = make_temp_dir(dir_template);
    ASSERT_NE(dir_name, nullptr) << "Creating temporary directory failed";
 
    char cache_dir_name[240];
    snprintf(cache_dir_name, sizeof(cache_dir_name), "%s/mesa_shader_cache", dir_name);
-   mkdir(cache_dir_name, 0755);
+   os_mkdir(cache_dir_name, 0755);
 
    char file_name[256];
    snprintf(file_name, sizeof(file_name), "%s/marker", cache_dir_name);
@@ -1594,17 +1661,39 @@ protected:
       free(data);
    }
 
-   std::string item_dir(const cache_key key) {
+   std::string item_path(const cache_key key) {
       char *filename = disk_cache_get_cache_filename(cache, key);
-      std::string dir(filename);
+      std::string path(filename);
       free(filename);
-      return dir.substr(0, dir.rfind('/'));
+      return path;
+   }
+
+   std::string item_dir(const cache_key key) {
+      std::string path = item_path(key);
+      return path.substr(0, path.rfind('/'));
    }
 
    uint64_t size_on_disk() {
       uint64_t total = 0;
       for (unsigned i = 0; i < 256; i++) {
          char *dir_path = ralloc_asprintf(mem_ctx, "%s/%02x", cache->path, i);
+#if DETECT_OS_WINDOWS
+         std::string pattern = std::string(dir_path) + "/*";
+         WIN32_FIND_DATAA fd;
+         HANDLE find = FindFirstFileA(pattern.c_str(), &fd);
+         if (find == INVALID_HANDLE_VALUE)
+            continue;
+         do {
+            size_t len = strlen(fd.cFileName);
+            if (len >= 4 && !strcmp(&fd.cFileName[len - 4], ".tmp"))
+               continue;
+            char *path = ralloc_asprintf(mem_ctx, "%s/%s", dir_path, fd.cFileName);
+            struct stat sb;
+            if (stat(path, &sb) == 0 && S_ISREG(sb.st_mode))
+               total += ALIGN_POT((uint64_t) sb.st_size, 512ULL);
+         } while (FindNextFileA(find, &fd));
+         FindClose(find);
+#else
          DIR *dir = opendir(dir_path);
          if (!dir)
             continue;
@@ -1619,15 +1708,21 @@ protected:
                total += (uint64_t) sb.st_blocks * 512;
          }
          closedir(dir);
+#endif
       }
       return total;
    }
 
    void write_counter_to_index(const std::string &cache_path, uint64_t value) {
       std::string index = cache_path + "/index";
-      int fd = open(index.c_str(), O_WRONLY);
+      int fd = open(index.c_str(), O_WRONLY | O_BINARY);
       ASSERT_NE(fd, -1);
+#if DETECT_OS_WINDOWS
+      ASSERT_EQ(lseek(fd, 0, SEEK_SET), 0);
+      ASSERT_EQ(write(fd, &value, sizeof(value)), int(sizeof(value)));
+#else
       ASSERT_EQ(pwrite(fd, &value, sizeof(value), 0), (ssize_t) sizeof(value));
+#endif
       close(fd);
    }
 
@@ -1640,7 +1735,7 @@ protected:
 
    static void create_file(const std::string &path, time_t mtime) {
       static const char data[4096] = { 1 };
-      int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+      int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0644);
       ASSERT_NE(fd, -1);
       ASSERT_EQ(write(fd, data, sizeof(data)), (ssize_t) sizeof(data));
       close(fd);
@@ -1650,7 +1745,11 @@ protected:
 
    static bool is_readable_memory(const void *ptr) {
       int fds[2];
+#if DETECT_OS_WINDOWS
+      if (_pipe(fds, 4096, O_BINARY) != 0)
+#else
       if (pipe(fds) != 0)
+#endif
          return false;
       ssize_t ret = write(fds[1], ptr, 1);
       close(fds[0]);
@@ -1790,8 +1889,10 @@ TEST_F(CacheMultiFile, EvictLruItemReportsWhetherItRemovedAFile)
 
 TEST_F(CacheMultiFile, RemoveKeepsSizeWhenUnlinkFails)
 {
+#if !DETECT_OS_WINDOWS
    if (geteuid() == 0)
       GTEST_SKIP() << "Directory permissions do not stop root from unlinking.";
+#endif
 
    cache_key key;
    put(1, 3000, key);
@@ -1800,10 +1901,18 @@ TEST_F(CacheMultiFile, RemoveKeepsSizeWhenUnlinkFails)
    const uint64_t before = counter();
    ASSERT_GT(before, 0u);
 
+#if DETECT_OS_WINDOWS
+   /* Prevent unlinking by opening a file in exclusive mode via open(). */
+   int fd = open(item_path(key).c_str(), O_RDONLY | O_BINARY);
+   ASSERT_NE(fd, -1);
+   disk_cache_remove(cache, key);
+   close(fd);
+#else
    const std::string dir = item_dir(key);
    ASSERT_EQ(chmod(dir.c_str(), 0555), 0);
    disk_cache_remove(cache, key);
    EXPECT_EQ(chmod(dir.c_str(), 0755), 0);
+#endif
 
    EXPECT_EQ(counter(), before);
    EXPECT_TRUE(does_cache_contain(cache, key));
@@ -1826,12 +1935,12 @@ TEST_F(CacheMultiFile, RecomputeRemovesStaleTmpFiles)
    create_file(stale, now - 2 * 60 * 60);
    create_file(fresh, now);
 
-#ifdef HAVE_FLOCK
+#if HAVE_FLOCK || DETECT_OS_WINDOWS
    const std::string locked = dir + "/locked.tmp";
    create_file(locked, now - 2 * 60 * 60);
    int locked_fd = open(locked.c_str(), O_WRONLY);
    ASSERT_NE(locked_fd, -1);
-   ASSERT_EQ(flock(locked_fd, LOCK_EX | LOCK_NB), 0);
+   ASSERT_TRUE(os_file_lock(locked_fd, true, false));
 #endif
 
    const uint64_t expected = size_on_disk();
@@ -1841,7 +1950,7 @@ TEST_F(CacheMultiFile, RecomputeRemovesStaleTmpFiles)
    EXPECT_EQ(stat(stale.c_str(), &sb), -1);
    EXPECT_EQ(errno, ENOENT);
    EXPECT_EQ(stat(fresh.c_str(), &sb), 0);
-#ifdef HAVE_FLOCK
+#if HAVE_FLOCK || DETECT_OS_WINDOWS
    EXPECT_EQ(stat(locked.c_str(), &sb), 0);
    close(locked_fd);
 #endif
@@ -1852,9 +1961,15 @@ TEST_F(CacheMultiFile, RecomputeRemovesStaleTmpFiles)
 
 TEST_F(CacheMultiFile, IndexMappingHasGuardPages)
 {
+#if DETECT_OS_WINDOWS
+   SYSTEM_INFO sysinfo;
+   GetSystemInfo(&sysinfo);
+   const size_t page_size = sysinfo.dwAllocationGranularity;
+#else
    const size_t page_size = sysconf(_SC_PAGESIZE);
 
    ASSERT_NE(cache->index_reserve, nullptr);
+#endif
    EXPECT_EQ(cache->index_reserve + page_size, cache->index_mmap);
 
    EXPECT_TRUE(is_readable_memory(cache->index_mmap));
