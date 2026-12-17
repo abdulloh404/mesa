@@ -63,6 +63,10 @@ struct vk_app_info {
 };
 
 struct _drmDevice;
+#ifdef HAVE_VULKAN_DX
+struct util_dl_library;
+#endif
+struct vk_dx_adapter_info;
 struct vk_physical_device;
 
 enum vk_trace_mode {
@@ -139,7 +143,14 @@ struct vk_instance {
    */
    struct {
       struct list_head list;
+#ifdef _WIN32
+      /* Adapters already queried, including those without devices. */
+      struct list_head enumerated_adapters;
+#endif
       bool enumerated;
+#ifdef HAVE_VULKAN_DX
+      struct util_dl_library *dxcore;
+#endif
 
       /** Enumerate physical devices for this instance
        *
@@ -152,10 +163,27 @@ struct vk_instance {
        * fails. The driver should return VK_SUCCESS when it does not find any
        * compatible device.
        *
-       * If this callback is not set, try_create_for_drm will be used for
-       * enumeration.
+       * If this callback is not set, try_create_for_drm and try_create_for_dx
+       * will be used for enumeration.
        */
       VkResult (*enumerate)(struct vk_instance *instance);
+
+#ifdef _WIN32
+      /** Enumerate devices for one adapter
+       *
+       * If neither enumeration callback is set, try_create_for_dx uses the
+       * common DX adapter lookup. Otherwise, a missing callback falls back
+       * to full enumeration.
+       *
+       * This callback takes precedence over enumerate hook for
+       * vk_icdEnumerateAdapterPhysicalDevices. On success, add all devices for
+       * the LUID to list, or none if no devices match. On error, leave list
+       * unchanged. Full enumeration must reuse devices returned by this
+       * callback and preserve them if enumeration fails.
+       */
+      VkResult (*enumerate_for_adapter)(struct vk_instance *instance,
+                                        const uint8_t luid[VK_LUID_SIZE]);
+#endif
 
       /** Try to create a physical device for a drm device
        *
@@ -167,6 +195,18 @@ struct vk_instance {
       VkResult (*try_create_for_drm)(struct vk_instance *instance,
                                      struct _drmDevice *device,
                                      struct vk_physical_device **out);
+
+      /** Try to create a physical device for a DirectX adapter
+       *
+       * The returned value must be a valid return code of
+       * vkEnumeratePhysicalDevices, or VK_ERROR_INCOMPATIBLE_DRIVER. When
+       * VK_ERROR_INCOMPATIBLE_DRIVER is returned, the error and the adapter
+       * are silently ignored.
+       */
+      VkResult (*try_create_for_dx)(struct vk_instance *instance,
+                                    const struct vk_dx_adapter_info *info,
+                                    void *adapter,
+                                    struct vk_physical_device **out);
 
       /** Handle the destruction of a physical device
        *

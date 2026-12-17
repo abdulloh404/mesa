@@ -21,87 +21,9 @@
  * IN THE SOFTWARE.
  */
 
-#include "dzn_physical_device_enum.h"
+#include "dzn_dxcore.h"
 #include <directx/dxcore.h>
 #include <dxguids/dxguids.h>
-
-#include "util/u_dl.h"
-#include "util/log.h"
-
-VkResult
-dzn_enumerate_physical_devices_dxcore(struct vk_instance *instance)
-{
-   util_dl_library *dxcore = util_dl_open(UTIL_DL_PREFIX "dxcore" UTIL_DL_EXT);
-   if (!dxcore)
-      return VK_ERROR_INCOMPATIBLE_DRIVER;
-
-   using PFNDXCoreCreateAdapterFactory = HRESULT (APIENTRY*)(REFIID, void **);
-   PFNDXCoreCreateAdapterFactory create_func = (PFNDXCoreCreateAdapterFactory)util_dl_get_proc_address(dxcore, "DXCoreCreateAdapterFactory");
-   if (!create_func) {
-      util_dl_close(dxcore);
-      mesa_loge("Failed to load DXCoreCreateAdapterFactory\n");
-      return VK_ERROR_INCOMPATIBLE_DRIVER;
-   }
-
-   IDXCoreAdapterFactory *factory;
-   if (FAILED(create_func(IID_PPV_ARGS(&factory)))) {
-      util_dl_close(dxcore);
-      return VK_ERROR_INCOMPATIBLE_DRIVER;
-   }
-
-   IDXCoreAdapterList *list;
-   if (FAILED(factory->CreateAdapterList(1, &DXCORE_ADAPTER_ATTRIBUTE_D3D12_GRAPHICS, IID_PPV_ARGS(&list)))) {
-      factory->Release();
-      util_dl_close(dxcore);
-      return VK_ERROR_INCOMPATIBLE_DRIVER;
-   }
-
-   VkResult result = VK_SUCCESS;
-   bool any_added = false;
-   uint32_t adapter_count = list->GetAdapterCount();
-   IDXCoreAdapter *adapter;
-   for (uint32_t i = 0; i < adapter_count && result == VK_SUCCESS; ++i) {
-      result = VK_ERROR_INITIALIZATION_FAILED;
-      if (SUCCEEDED(list->GetAdapter(i, IID_PPV_ARGS(&adapter)))) {
-         dzn_physical_device_desc desc = { 0 };
-         DXCoreHardwareID hardware_id;
-         bool is_hardware;
-         if (FAILED(adapter->GetProperty(DXCoreAdapterProperty::HardwareID, &hardware_id)) ||
-             FAILED(adapter->GetProperty(DXCoreAdapterProperty::DedicatedAdapterMemory, &desc.dedicated_video_memory)) ||
-             FAILED(adapter->GetProperty(DXCoreAdapterProperty::SharedSystemMemory, &desc.shared_system_memory)) ||
-             FAILED(adapter->GetProperty(DXCoreAdapterProperty::DedicatedSystemMemory, &desc.dedicated_system_memory)) ||
-             FAILED(adapter->GetProperty(DXCoreAdapterProperty::InstanceLuid, &desc.adapter_luid)) ||
-             FAILED(adapter->GetProperty(DXCoreAdapterProperty::IsHardware, &is_hardware)) ||
-             FAILED(adapter->GetProperty(DXCoreAdapterProperty::DriverDescription, sizeof(desc.description), desc.description))) {
-            mesa_loge("Failed to retrieve DXCore adapter properties\n");
-            result = VK_ERROR_INITIALIZATION_FAILED;
-         } else {
-            desc.vendor_id = hardware_id.vendorID;
-            desc.device_id = hardware_id.deviceID;
-            desc.subsys_id = hardware_id.subSysID;
-            desc.revision = hardware_id.revision;
-            desc.is_warp = !is_hardware;
-            result = dzn_instance_add_physical_device(instance, adapter, &desc);
-            if (result == VK_SUCCESS)
-               any_added = true;
-            else if (result == VK_ERROR_INCOMPATIBLE_DRIVER)
-               result = VK_SUCCESS;
-         }
-
-         adapter->Release();
-      }
-   }
-
-   list->Release();
-   factory->Release();
-   if (result != VK_SUCCESS) {
-      dzn_instance_destroy_physical_devices(instance);
-      util_dl_close(dxcore);
-   } else if (!any_added) {
-      util_dl_close(dxcore);
-   }
-   return result;
-}
 
 void
 dzn_query_memory_info(IUnknown* unk, d3d12_memory_info* output){

@@ -20,15 +20,26 @@
  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
  * IN THE SOFTWARE.
  */
+#ifndef VK_DXCORE_H
+#define VK_DXCORE_H
 
-#ifndef DZN_DXGI_H
-#define DZN_DXGI_H
+#include "vk_dx_adapter_info.h"
 
-#include <dxgi1_4.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-struct dzn_instance;
+struct util_dl_library;
 
-IDXGIFactory4 *
-dxgi_get_factory(bool debug);
+/* The caller must close dxcore after releasing any returned adapters. */
+VkResult vk_dxcore_adapter_foreach(vk_dx_adapter_cb func, void *user_data,
+                                   struct util_dl_library **dxcore);
+VkResult vk_dxcore_find_adapter(const uint8_t adapter_luid[VK_LUID_SIZE],
+                                vk_dx_adapter_cb func, void *user_data,
+                                struct util_dl_library **dxcore);
 
-#endif /* DZN_DXGI_H */
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* VK_DXCORE_H */
