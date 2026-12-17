@@ -572,7 +572,7 @@ snapshot_gpu_object(uint64_t gpuaddr, uint32_t size, uint32_t *buf)
    struct snapshot_gpu_object_v2 gpu_object = {
       .type = SNAPSHOT_GPU_OBJECT_GENERIC,
       .gpuaddr = gpuaddr,
-      .ptbase = 0,  /* We don't have this.. use magic value? */
+      .ptbase = ptbase, /* match the IBs/OS section, see snapshot_ib() */
       .size = size / 4, /* dwords */
    };
 
