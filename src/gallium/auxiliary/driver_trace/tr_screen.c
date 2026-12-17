@@ -325,6 +325,8 @@ trace_context_create_threaded(struct pipe_screen *screen, struct pipe_context *p
       options->create_fence = trace_context_create_fence;
    if (options->is_resource_busy)
       options->is_resource_busy = trace_context_is_resource_busy;
+   /* Binds have to go through the trace context: use bind_*_state */
+   options->bind_shader_take_reference = NULL;
    return ctx;
 }
 

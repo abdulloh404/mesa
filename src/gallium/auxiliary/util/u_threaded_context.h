@@ -160,7 +160,8 @@
  *    a shader waits in the queue while another context can delete the shader;
  *    the threaded context holds a reference from the call until the driver has
  *    executed the bind. The driver has to hold its own one for as long as the
- *    shader is bound.
+ *    shader is bound; with threaded_context_options::
+ *    bind_shader_take_reference it gets the one of the threaded context.
  *
  *
  * Optional resource busy callbacks for better performance
@@ -635,6 +636,15 @@ struct threaded_context_options {
     */
    void (*dsa_parse)(void *state, struct tc_renderpass_info *info);
    void (*fs_parse)(void *state, struct tc_renderpass_info *info);
+
+   /**
+    * Optional, only with pipe_screen::shader_state_reference: like
+    * pipe_context::bind_*_state, but takes over the caller's reference to the
+    * shader (may be NULL).  Saves the driver from taking a reference that the
+    * threaded context would drop right after.
+    */
+   void (*bind_shader_take_reference)(struct pipe_context *pipe,
+                                      mesa_shader_stage stage, void *state);
 };
 
 struct tc_vertex_buffers {

@@ -852,6 +852,8 @@ void crocus_init_flush_functions(struct pipe_context *ctx);
 void crocus_destroy_shader_state(struct crocus_uncompiled_shader *ish);
 void crocus_shader_state_reference(struct pipe_screen *screen,
                                    void **dst, void *src);
+void crocus_bind_shader_take_reference(struct pipe_context *ctx,
+                                       mesa_shader_stage stage, void *state);
 
 static inline void
 crocus_uncompiled_shader_reference(struct crocus_uncompiled_shader **dst,

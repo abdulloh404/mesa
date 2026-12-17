@@ -309,7 +309,11 @@ crocus_create_context(struct pipe_screen *pscreen, void *priv, unsigned flags)
 
    return threaded_context_create(ctx, &screen->transfer_pool,
                                   crocus_replace_buffer_storage,
-                                  NULL, /* TODO: asynchronous flushes? */
+                                  &(struct threaded_context_options){
+                                     /* TODO: asynchronous flushes? */
+                                     .bind_shader_take_reference =
+                                        crocus_bind_shader_take_reference,
+                                  },
                                   &ice->thrctx);
 }
 

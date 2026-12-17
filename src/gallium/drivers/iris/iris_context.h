@@ -1470,6 +1470,8 @@ void iris_delete_shader_variant(struct iris_compiled_shader *shader);
 void iris_destroy_shader_state(struct iris_uncompiled_shader *ish);
 void iris_shader_state_reference(struct pipe_screen *screen,
                                  void **dst, void *src);
+void iris_bind_shader_take_reference(struct pipe_context *ctx,
+                                     mesa_shader_stage stage, void *state);
 
 static inline void
 iris_uncompiled_shader_reference(struct iris_uncompiled_shader **dst,

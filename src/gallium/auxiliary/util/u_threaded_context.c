@@ -1505,7 +1505,7 @@ tc_update_pending_vbs(struct threaded_context *tc, void *pending_vbs)
 /* A queued bind holds a reference to its shader: another context may delete
  * the shader before the driver thread gets to the bind.
  */
-#define TC_SHADER_BIND(name, ...) \
+#define TC_SHADER_BIND(name, stage, ...) \
    struct tc_call_bind_##name##_state { \
       struct tc_call_base base; \
       void *state; \
@@ -1517,8 +1517,12 @@ tc_update_pending_vbs(struct threaded_context *tc, void *pending_vbs)
    { \
       struct tc_call_bind_##name##_state *p = \
          to_call(call, tc_call_bind_##name##_state); \
-      pipe->bind_##name##_state(pipe, p->state); \
-      pipe_shader_state_reference(pipe->screen, &p->state, NULL); \
+      if (batch->tc->options.bind_shader_take_reference) { \
+         batch->tc->options.bind_shader_take_reference(pipe, stage, p->state); \
+      } else { \
+         pipe->bind_##name##_state(pipe, p->state); \
+         pipe_shader_state_reference(pipe->screen, &p->state, NULL); \
+      } \
       return call_size(tc_call_bind_##name##_state); \
    } \
    \
@@ -1540,11 +1544,12 @@ tc_update_pending_vbs(struct threaded_context *tc, void *pending_vbs)
    TC_CSO_DELETE(name)
 
 #define TC_CSO_WHOLE(name) TC_CSO(name, name)
-#define TC_CSO_SHADER(name, ...) \
+#define TC_CSO_SHADER(name, stage, ...) \
    TC_CSO_CREATE(name, shader) \
-   TC_SHADER_BIND(name, ##__VA_ARGS__) \
+   TC_SHADER_BIND(name, stage, ##__VA_ARGS__) \
    TC_CSO_DELETE(name)
-#define TC_CSO_SHADER_TRACK(name) TC_CSO_SHADER(name, tc->seen_##name = true;)
+#define TC_CSO_SHADER_TRACK(name, stage) \
+   TC_CSO_SHADER(name, stage, tc->seen_##name = true;)
 
 TC_CSO_WHOLE(blend)
 TC_CSO_WHOLE(rasterizer)
@@ -1561,10 +1566,10 @@ TC_CSO_BIND(depth_stencil_alpha,
 )
 TC_CSO_DELETE(depth_stencil_alpha)
 TC_CSO_CREATE(compute, compute)
-TC_SHADER_BIND(compute)
+TC_SHADER_BIND(compute, MESA_SHADER_COMPUTE)
 TC_CSO_DELETE(compute)
 TC_CSO_CREATE(fs, shader)
-TC_SHADER_BIND(fs,
+TC_SHADER_BIND(fs, MESA_SHADER_FRAGMENT,
    if (param && tc->options.parse_renderpass_info) {
       if (tc->renderpass_info_recording->ended)
          pipe_shader_state_reference(tc->pipe->screen,
@@ -1577,17 +1582,17 @@ TC_SHADER_BIND(fs,
    }
 )
 TC_CSO_DELETE(fs)
-TC_CSO_SHADER(vs)
-TC_CSO_SHADER_TRACK(gs)
-TC_CSO_SHADER_TRACK(tcs)
-TC_CSO_SHADER_TRACK(tes)
+TC_CSO_SHADER(vs, MESA_SHADER_VERTEX)
+TC_CSO_SHADER_TRACK(gs, MESA_SHADER_GEOMETRY)
+TC_CSO_SHADER_TRACK(tcs, MESA_SHADER_TESS_CTRL)
+TC_CSO_SHADER_TRACK(tes, MESA_SHADER_TESS_EVAL)
 TC_CSO_CREATE(sampler, sampler)
 TC_CSO_DELETE(sampler)
 TC_CSO_BIND(vertex_elements,
    tc_update_pending_vbs(tc, NULL);)
 TC_CSO_DELETE(vertex_elements)
-TC_CSO_SHADER(ms)
-TC_CSO_SHADER_TRACK(ts);
+TC_CSO_SHADER(ms, MESA_SHADER_MESH)
+TC_CSO_SHADER_TRACK(ts, MESA_SHADER_TASK);
 
 static void *
 tc_create_vertex_elements_state(struct pipe_context *_pipe, unsigned count,

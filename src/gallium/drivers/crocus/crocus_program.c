@@ -3002,11 +3002,14 @@ crocus_delete_cs_state(struct pipe_context *ctx, void *state)
  *
  * Binds an uncompiled shader as the current one for a particular stage.
  * Updates dirty tracking to account for the shader's NOS.
+ *
+ * With take_reference the binding takes over the caller's reference to ish,
+ * instead of adding one.
  */
 static void
 bind_shader_state(struct crocus_context *ice,
                   struct crocus_uncompiled_shader *ish,
-                  mesa_shader_stage stage)
+                  mesa_shader_stage stage, bool take_reference)
 {
    uint64_t dirty_bit = CROCUS_STAGE_DIRTY_UNCOMPILED_VS << stage;
    const uint64_t nos = ish ? ish->nos : 0;
@@ -3020,7 +3023,12 @@ bind_shader_state(struct crocus_context *ice,
    }
 
    /* Only now: old_info may point into the old shader */
-   crocus_uncompiled_shader_reference(&ice->shaders.uncompiled[stage], ish);
+   if (take_reference) {
+      crocus_uncompiled_shader_reference(&ice->shaders.uncompiled[stage], NULL);
+      ice->shaders.uncompiled[stage] = ish;
+   } else {
+      crocus_uncompiled_shader_reference(&ice->shaders.uncompiled[stage], ish);
+   }
    ice->state.stage_dirty |= dirty_bit;
 
    /* Record that CSOs need to mark CROCUS_DIRTY_UNCOMPILED_XS when they change
@@ -3035,7 +3043,7 @@ bind_shader_state(struct crocus_context *ice,
 }
 
 static void
-crocus_bind_vs_state(struct pipe_context *ctx, void *state)
+bind_vs_state(struct pipe_context *ctx, void *state, bool take_reference)
 {
    struct crocus_context *ice = (struct crocus_context *)ctx;
    struct crocus_uncompiled_shader *new_ish = state;
@@ -3057,17 +3065,31 @@ crocus_bind_vs_state(struct pipe_context *ctx, void *state)
       ice->state.stage_dirty |= CROCUS_DIRTY_GEN4_FF_GS_PROG;
    }
 
-   bind_shader_state((void *) ctx, state, MESA_SHADER_VERTEX);
+   bind_shader_state((void *) ctx, state, MESA_SHADER_VERTEX,
+                     take_reference);
+}
+
+static void
+crocus_bind_vs_state(struct pipe_context *ctx, void *state)
+{
+   bind_vs_state(ctx, state, false);
+}
+
+static void
+bind_tcs_state(struct pipe_context *ctx, void *state, bool take_reference)
+{
+   bind_shader_state((void *) ctx, state, MESA_SHADER_TESS_CTRL,
+                     take_reference);
 }
 
 static void
 crocus_bind_tcs_state(struct pipe_context *ctx, void *state)
 {
-   bind_shader_state((void *) ctx, state, MESA_SHADER_TESS_CTRL);
+   bind_tcs_state(ctx, state, false);
 }
 
 static void
-crocus_bind_tes_state(struct pipe_context *ctx, void *state)
+bind_tes_state(struct pipe_context *ctx, void *state, bool take_reference)
 {
    struct crocus_context *ice = (struct crocus_context *)ctx;
 
@@ -3075,11 +3097,18 @@ crocus_bind_tes_state(struct pipe_context *ctx, void *state)
    if (!!state != !!ice->shaders.uncompiled[MESA_SHADER_TESS_EVAL])
       ice->state.dirty |= CROCUS_DIRTY_GEN6_URB;
 
-   bind_shader_state((void *) ctx, state, MESA_SHADER_TESS_EVAL);
+   bind_shader_state((void *) ctx, state, MESA_SHADER_TESS_EVAL,
+                     take_reference);
 }
 
 static void
-crocus_bind_gs_state(struct pipe_context *ctx, void *state)
+crocus_bind_tes_state(struct pipe_context *ctx, void *state)
+{
+   bind_tes_state(ctx, state, false);
+}
+
+static void
+bind_gs_state(struct pipe_context *ctx, void *state, bool take_reference)
 {
    struct crocus_context *ice = (struct crocus_context *)ctx;
 
@@ -3087,11 +3116,18 @@ crocus_bind_gs_state(struct pipe_context *ctx, void *state)
    if (!!state != !!ice->shaders.uncompiled[MESA_SHADER_GEOMETRY])
       ice->state.dirty |= CROCUS_DIRTY_GEN6_URB;
 
-   bind_shader_state((void *) ctx, state, MESA_SHADER_GEOMETRY);
+   bind_shader_state((void *) ctx, state, MESA_SHADER_GEOMETRY,
+                     take_reference);
 }
 
 static void
-crocus_bind_fs_state(struct pipe_context *ctx, void *state)
+crocus_bind_gs_state(struct pipe_context *ctx, void *state)
+{
+   bind_gs_state(ctx, state, false);
+}
+
+static void
+bind_fs_state(struct pipe_context *ctx, void *state, bool take_reference)
 {
    struct crocus_context *ice = (struct crocus_context *) ctx;
    struct crocus_screen *screen = (struct crocus_screen *) ctx->screen;
@@ -3116,13 +3152,56 @@ crocus_bind_fs_state(struct pipe_context *ctx, void *state)
 
    if (devinfo->ver == 8)
       ice->state.dirty |= CROCUS_DIRTY_GEN8_PMA_FIX;
-   bind_shader_state((void *) ctx, state, MESA_SHADER_FRAGMENT);
+   bind_shader_state((void *) ctx, state, MESA_SHADER_FRAGMENT,
+                     take_reference);
+}
+
+static void
+crocus_bind_fs_state(struct pipe_context *ctx, void *state)
+{
+   bind_fs_state(ctx, state, false);
+}
+
+static void
+bind_cs_state(struct pipe_context *ctx, void *state, bool take_reference)
+{
+   bind_shader_state((void *) ctx, state, MESA_SHADER_COMPUTE,
+                     take_reference);
 }
 
 static void
 crocus_bind_cs_state(struct pipe_context *ctx, void *state)
 {
-   bind_shader_state((void *) ctx, state, MESA_SHADER_COMPUTE);
+   bind_cs_state(ctx, state, false);
+}
+
+/** The threaded_context_options::bind_shader_take_reference() callback. */
+void
+crocus_bind_shader_take_reference(struct pipe_context *ctx,
+                                  mesa_shader_stage stage, void *state)
+{
+   switch (stage) {
+   case MESA_SHADER_VERTEX:
+      bind_vs_state(ctx, state, true);
+      break;
+   case MESA_SHADER_TESS_CTRL:
+      bind_tcs_state(ctx, state, true);
+      break;
+   case MESA_SHADER_TESS_EVAL:
+      bind_tes_state(ctx, state, true);
+      break;
+   case MESA_SHADER_GEOMETRY:
+      bind_gs_state(ctx, state, true);
+      break;
+   case MESA_SHADER_FRAGMENT:
+      bind_fs_state(ctx, state, true);
+      break;
+   case MESA_SHADER_COMPUTE:
+      bind_cs_state(ctx, state, true);
+      break;
+   default:
+      UNREACHABLE("invalid shader stage");
+   }
 }
 
 void

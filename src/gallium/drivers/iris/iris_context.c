@@ -366,6 +366,8 @@ iris_create_context(struct pipe_screen *pscreen, void *priv, unsigned flags)
                                   iris_replace_buffer_storage,
                                   &(struct threaded_context_options){
                                     .unsynchronized_get_device_reset_status = true,
+                                    .bind_shader_take_reference =
+                                       iris_bind_shader_take_reference,
                                   },
                                   &ice->thrctx);
 }
