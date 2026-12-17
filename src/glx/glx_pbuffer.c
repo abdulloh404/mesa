@@ -45,11 +45,11 @@
 
 /**
  * For entry points that take only a GLXDrawable: find any glx_screen on the
- * display so we can dispatch through its drawable_vtable.  Every screen on a
- * display uses the same backend, so the first non-NULL screen suffices.
+ * display so we can dispatch through its drawable_vtable.  Screens on a
+ * display normally use the same backend, so the first non-NULL screen suffices.
  */
-static struct glx_screen *
-any_screen(Display *dpy)
+struct glx_screen *
+__glXAnyScreen(Display *dpy)
 {
    struct glx_display *priv = __glXInitialize(dpy);
    int n, i;
@@ -715,7 +715,7 @@ __glXCreatePbuffer(Display * dpy, GLXFBConfig config, const int *attrib_list)
 _GLX_PUBLIC void
 glXDestroyPbuffer(Display * dpy, GLXPbuffer pbuf)
 {
-   any_screen(dpy)->drawable_vtable->destroy_pbuffer(dpy, pbuf);
+   __glXAnyScreen(dpy)->drawable_vtable->destroy_pbuffer(dpy, pbuf);
 }
 
 void
@@ -732,7 +732,7 @@ _GLX_PUBLIC void
 glXQueryDrawable(Display * dpy, GLXDrawable drawable,
                  int attribute, unsigned int *value)
 {
-   any_screen(dpy)->drawable_vtable->query_drawable(dpy, drawable, attribute, value);
+   __glXAnyScreen(dpy)->drawable_vtable->query_drawable(dpy, drawable, attribute, value);
 }
 
 /**
@@ -742,7 +742,7 @@ _GLX_PUBLIC void
 glXQueryGLXPbufferSGIX(Display * dpy, GLXPbufferSGIX drawable,
                        int attribute, unsigned int *value)
 {
-   struct glx_screen *psc = any_screen(dpy);
+   struct glx_screen *psc = __glXAnyScreen(dpy);
 
    if (psc)
       psc->drawable_vtable->query_drawable(dpy, drawable, attribute, value);
@@ -754,7 +754,7 @@ glXQueryGLXPbufferSGIX(Display * dpy, GLXPbufferSGIX drawable,
 _GLX_PUBLIC void
 glXSelectEvent(Display * dpy, GLXDrawable drawable, unsigned long mask)
 {
-   any_screen(dpy)->drawable_vtable->select_event(dpy, drawable, mask);
+   __glXAnyScreen(dpy)->drawable_vtable->select_event(dpy, drawable, mask);
 }
 
 void
@@ -775,7 +775,7 @@ __glXSelectEvent(Display * dpy, GLXDrawable drawable, unsigned long mask)
 _GLX_PUBLIC void
 glXGetSelectedEvent(Display * dpy, GLXDrawable drawable, unsigned long *mask)
 {
-   any_screen(dpy)->drawable_vtable->get_selected_event(dpy, drawable, mask);
+   __glXAnyScreen(dpy)->drawable_vtable->get_selected_event(dpy, drawable, mask);
 }
 
 void
@@ -849,7 +849,7 @@ __glXCreateWindow(Display * dpy, GLXFBConfig config, Window win,
 _GLX_PUBLIC void
 glXDestroyPixmap(Display * dpy, GLXPixmap pixmap)
 {
-   any_screen(dpy)->drawable_vtable->destroy_pixmap(dpy, pixmap);
+   __glXAnyScreen(dpy)->drawable_vtable->destroy_pixmap(dpy, pixmap);
 }
 
 void
@@ -862,7 +862,7 @@ __glXDestroyPixmap(Display * dpy, GLXPixmap pixmap)
 _GLX_PUBLIC void
 glXDestroyWindow(Display * dpy, GLXWindow win)
 {
-   any_screen(dpy)->drawable_vtable->destroy_window(dpy, win);
+   __glXAnyScreen(dpy)->drawable_vtable->destroy_window(dpy, win);
 }
 
 void
@@ -966,7 +966,7 @@ __glXCreateGLXPixmap(Display * dpy, XVisualInfo * vis, Pixmap pixmap)
 _GLX_PUBLIC void
 glXDestroyGLXPixmap(Display * dpy, GLXPixmap glxpixmap)
 {
-   any_screen(dpy)->drawable_vtable->destroy_glx_pixmap(dpy, glxpixmap);
+   __glXAnyScreen(dpy)->drawable_vtable->destroy_glx_pixmap(dpy, glxpixmap);
 }
 
 void
@@ -995,4 +995,8 @@ const struct glx_drawable_vtable glx_protocol_drawable_vtable = {
    .query_drawable     = __glXQueryDrawable,
    .create_glx_pixmap  = __glXCreateGLXPixmap,
    .destroy_glx_pixmap = __glXDestroyGLXPixmap,
+   .swap_interval_ext  = __glXSwapIntervalEXT,
+   .copy_sub_buffer    = __glXCopySubBufferMESA,
+   .bind_tex_image     = __glXBindTexImageEXT,
+   .release_tex_image  = __glXReleaseTexImageEXT,
 };
