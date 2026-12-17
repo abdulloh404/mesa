@@ -7,27 +7,36 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "detect_os.h"
+#include <errno.h>
 
-#if DETECT_OS_WINDOWS == 0
-
-#include <fcntl.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/file.h>
-#include <unistd.h>
 
+#include "detect_os.h"
 #include "crc32.h"
 #include "disk_cache.h"
 #include "hash_table.h"
 #include "mesa-blake3.h"
 #include "mesa_cache_db.h"
+#include "os_file.h"
 #include "os_time.h"
 #include "ralloc.h"
 #include "rand_xor.h"
 #include "u_debug.h"
 #include "u_qsort.h"
+#include "u_string.h"
+
+#if DETECT_OS_WINDOWS
+#include <io.h>
+#include <fcntl.h>
+
+#define fseek(f, o1, o2) _fseeki64(f, o1, o2)
+#define ftell(f) _ftelli64(f)
+#elif DETECT_OS_POSIX_LITE
+#include <unistd.h>
+#include <fcntl.h>
+#endif
 
 #define MESA_CACHE_DB_VERSION          1
 #define MESA_CACHE_DB_MAGIC            "MESA_DB"
@@ -64,12 +73,12 @@ static inline bool mesa_db_seek_end(FILE *file)
    return !fseek(file, 0, SEEK_END);
 }
 
-static inline bool mesa_db_seek(FILE *file, long pos)
+static inline bool mesa_db_seek(FILE *file, int64_t pos)
 {
    return !fseek(file, pos, SEEK_SET);
 }
 
-static inline bool mesa_db_seek_cur(FILE *file, long pos)
+static inline bool mesa_db_seek_cur(FILE *file, int64_t pos)
 {
    return !fseek(file, pos, SEEK_CUR);
 }
@@ -86,9 +95,13 @@ static inline bool mesa_db_write_data(FILE *file, const void *data, size_t size)
 }
 #define mesa_db_write(file, var) mesa_db_write_data(file, var, sizeof(*(var)))
 
-static inline bool mesa_db_truncate(FILE *file, long pos)
+static inline bool mesa_db_truncate(FILE *file, int64_t pos)
 {
+#if DETECT_OS_WINDOWS
+   return !_chsize_s(fileno(file), pos);
+#else
    return !ftruncate(fileno(file), pos);
+#endif
 }
 
 static bool
@@ -96,18 +109,6 @@ mesa_db_reopen_file(struct mesa_cache_db_file *db_file);
 
 static void
 mesa_db_close_file(struct mesa_cache_db_file *db_file);
-
-static int
-mesa_db_flock(FILE *file, int op)
-{
-   int ret;
-
-   do {
-      ret = flock(fileno(file), op);
-   } while (ret < 0 && errno == EINTR);
-
-   return ret;
-}
 
 static bool
 mesa_db_lock(struct mesa_cache_db *db)
@@ -118,16 +119,16 @@ mesa_db_lock(struct mesa_cache_db *db)
        !mesa_db_reopen_file(&db->cache))
       goto close_files;
 
-   if (mesa_db_flock(db->cache.file, LOCK_EX) < 0)
+   if (!os_file_lock(fileno(db->cache.file), true, true))
       goto close_files;
 
-   if (mesa_db_flock(db->index.file, LOCK_EX) < 0)
+   if (!os_file_lock(fileno(db->index.file), true, true))
       goto unlock_cache;
 
    return true;
 
 unlock_cache:
-   mesa_db_flock(db->cache.file, LOCK_UN);
+   os_file_unlock(fileno(db->cache.file));
 close_files:
    mesa_db_close_file(&db->index);
    mesa_db_close_file(&db->cache);
@@ -140,8 +141,8 @@ close_files:
 static void
 mesa_db_unlock(struct mesa_cache_db *db)
 {
-   mesa_db_flock(db->index.file, LOCK_UN);
-   mesa_db_flock(db->cache.file, LOCK_UN);
+   os_file_unlock(fileno(db->index.file));
+   os_file_unlock(fileno(db->cache.file));
 
    mesa_db_close_file(&db->index);
    mesa_db_close_file(&db->cache);
@@ -421,7 +422,7 @@ mesa_db_fopen(const char *path)
    /* The fopen("r+b") mode doesn't auto-create new file, hence we need to
     * explicitly create the file first.
     */
-   int fd = open(path, O_CREAT | O_CLOEXEC | O_RDWR, 0644);
+   int fd = os_open_shared(path, O_RDWR, true);
    if (fd < 0)
       return NULL;
 
@@ -945,7 +946,7 @@ mesa_cache_db_entry_remove(struct mesa_cache_db *db,
    struct mesa_index_db_hash_entry *hash_entry;
 
    if (!mesa_db_lock(db))
-      return NULL;
+      return false;
 
    if (!db->alive)
       goto fail;
@@ -1078,5 +1079,3 @@ fail:
 
    return 0;
 }
-
-#endif /* DETECT_OS_WINDOWS */
