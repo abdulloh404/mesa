@@ -470,3 +470,38 @@ a750-vk:
     REPLAY_CONFIG: traces-freedreno-restricted.toml
     HWCI_START_WESTON: 1
   allow_failure: true
+
+a840-gl-cl:
+  extends:
+    - .lava-arm64-test-gl
+    - .test-piglit
+    - .lava-qcom-kaanapali-mtp:arm64
+    - .qualcomm-freedreno-turnip-manual-rules
+  rules:
+    - !reference [.qualcomm-freedreno-turnip-manual-rules, rules]
+    - !reference [.rusticl-manual-rules, rules]
+  timeout: 2h
+  variables:
+    DEQP_SUITE: freedreno-a840
+    HWCI_START_WESTON: 1
+
+a840-opencl-cts-quick:
+  extends:
+    - .lava-arm64-test-gl
+    - .lava-qcom-kaanapali-mtp:arm64
+    - .freedreno-opencl-cts
+    - .qualcomm-freedreno-manual-rules
+  timeout: 3h  # 2hr is just right on the limit, so give this job and extra 1h
+  rules:
+    - !reference [.qualcomm-freedreno-manual-rules, rules]
+    - !reference [.rusticl-manual-rules, rules]
+
+a840-vk:
+  extends:
+    - .lava-arm64-test-vk
+    - .lava-qcom-kaanapali-mtp:arm64
+    - .qualcomm-turnip-manual-rules
+  timeout: 7h
+  parallel: 4
+  variables:
+    DEQP_SUITE: freedreno-a840-vk
