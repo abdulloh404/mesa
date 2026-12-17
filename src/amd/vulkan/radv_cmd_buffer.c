@@ -8517,6 +8517,7 @@ radv_init_default_state(struct radv_cmd_buffer *cmd_buffer)
       cmd_buffer->state.last_first_instance = -1;
       cmd_buffer->state.last_drawid = -1;
       cmd_buffer->state.last_subpass_color_count = MAX_RTS;
+      cmd_buffer->state.last_cb_render_state_valid = false;
 
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GUARDBAND) | RADV_CMD_DIRTY(OCCLUSION_QUERY) |
                                  RADV_CMD_DIRTY(DB_SHADER_CONTROL) | RADV_CMD_DIRTY(FRAGMENT_OUTPUT);
@@ -14127,8 +14128,6 @@ radv_emit_cb_render_state(struct radv_cmd_buffer *cmd_buffer)
       radeon_begin(cmd_buffer->cs);
       radeon_event_write(V_028A90_BREAK_BATCH);
       radeon_end();
-
-      cmd_buffer->state.last_cb_target_mask = cb_target_mask;
    }
 
    if (d->vk.cb.logic_op_enable) {
@@ -14191,6 +14190,53 @@ radv_emit_cb_render_state(struct radv_cmd_buffer *cmd_buffer)
       }
    }
 
+   if (pdev->info.has_dcc_colormask_blend_corruption_bug) {
+      /* See ac_gpu_info.c for more information about this workaround. */
+      for (unsigned i = 0; i < render->color_att_count; i++) {
+         /* Check whether the colormask is being changed. */
+         const unsigned old_colormask = (cmd_buffer->state.last_cb_target_mask >> (i * 4)) & 0xf;
+         const unsigned new_colormask = (cb_target_mask >> (i * 4)) & 0xf;
+         const bool colormask_changed = !cmd_buffer->state.last_cb_render_state_valid || old_colormask != new_colormask;
+
+         if (!colormask_changed)
+            continue;
+
+         /* Check whether both the old and new colormasks are partial. */
+         const bool old_colormask_partial =
+            !cmd_buffer->state.last_cb_render_state_valid || (old_colormask && old_colormask != 0xf);
+         const bool new_colormask_partial = new_colormask && new_colormask != 0xf;
+
+         if (!old_colormask_partial || !new_colormask_partial)
+            continue;
+
+         /* Check whether blending is being changed from disabled to enabled. */
+         const bool old_blend_disabled = !cmd_buffer->state.last_cb_render_state_valid ||
+                                         !(cmd_buffer->state.last_blend_enable_mask & BITFIELD_BIT(i));
+         const bool new_blend_enabled = G_028780_ENABLE(cb_blend_control[i]);
+
+         if (!old_blend_disabled || !new_blend_enabled)
+            continue;
+
+         const struct radv_attachment *att = &render->color_att[i];
+
+         /* Check whether DCC is enabled. */
+         if (att->format == VK_FORMAT_UNDEFINED ||
+             (att->iview && !radv_layout_dcc_compressed(
+                               device, att->iview->image, att->iview->vk.base_mip_level, render->color_att[i].layout,
+                               radv_image_queue_family_mask(att->iview->image, cmd_buffer->qf))))
+            continue;
+
+         radv_cs_emit_write_event_eop(cmd_buffer->cs, pdev->info.gfx_level, V_028A90_FLUSH_AND_INV_CB_DATA_TS, 0,
+                                      EOP_DST_SEL_MEM, EOP_INT_SEL_NONE, EOP_DATA_SEL_DISCARD, 0, 0, 0);
+         break;
+      }
+
+      cmd_buffer->state.last_blend_enable_mask = 0;
+
+      for (unsigned i = 0; i < MAX_RTS; i++)
+         cmd_buffer->state.last_blend_enable_mask |= G_028780_ENABLE(cb_blend_control[i]) << i;
+   }
+
    radeon_begin(cmd_buffer->cs);
    radeon_opt_set_context_regn(R_028780_CB_BLEND0_CONTROL, cb_blend_control,
                                cmd_buffer->cs->tracked_regs.cb_blend_control, MAX_RTS);
@@ -14207,6 +14253,9 @@ radv_emit_cb_render_state(struct radv_cmd_buffer *cmd_buffer)
       radeon_opt_set_context_reg(R_028808_CB_COLOR_CONTROL, AC_TRACKED_CB_COLOR_CONTROL, cb_color_control);
    }
    radeon_end();
+
+   cmd_buffer->state.last_cb_target_mask = cb_target_mask;
+   cmd_buffer->state.last_cb_render_state_valid = true;
 }
 
 static void
