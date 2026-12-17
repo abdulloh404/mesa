@@ -65,27 +65,28 @@ enum tu_cmd_dirty_bits
 {
    TU_CMD_DIRTY_VERTEX_BUFFERS = BIT(0),
    TU_CMD_DIRTY_DESC_SETS = BIT(1),
-   TU_CMD_DIRTY_COMPUTE_DESC_SETS = BIT(2),
-   TU_CMD_DIRTY_SHADER_CONSTS = BIT(3),
-   TU_CMD_DIRTY_LRZ = BIT(4),
-   TU_CMD_DIRTY_VS_PARAMS = BIT(5),
-   TU_CMD_DIRTY_TESS_PARAMS = BIT(6),
-   TU_CMD_DIRTY_SUBPASS = BIT(7),
-   TU_CMD_DIRTY_FDM = BIT(8),
-   TU_CMD_DIRTY_PER_VIEW_VIEWPORT = BIT(9),
-   TU_CMD_DIRTY_TES = BIT(10),
-   TU_CMD_DIRTY_PROGRAM = BIT(11),
-   TU_CMD_DIRTY_RAST_ORDER = BIT(12),
-   TU_CMD_DIRTY_FEEDBACK_LOOPS = BIT(13),
-   TU_CMD_DIRTY_FS = BIT(14),
-   TU_CMD_DIRTY_SHADING_RATE = BIT(15),
-   TU_CMD_DIRTY_DISABLE_FS = BIT(16),
-   TU_CMD_DIRTY_TCS = BIT(17),
-   TU_CMD_DIRTY_VS = BIT(18),
-   TU_CMD_DIRTY_RAST = BIT(19),
+   TU_CMD_DIRTY_COMPUTE_PIPELINE = BIT(2),
+   TU_CMD_DIRTY_COMPUTE_DESC_SETS = BIT(3),
+   TU_CMD_DIRTY_SHADER_CONSTS = BIT(4),
+   TU_CMD_DIRTY_LRZ = BIT(5),
+   TU_CMD_DIRTY_VS_PARAMS = BIT(6),
+   TU_CMD_DIRTY_TESS_PARAMS = BIT(7),
+   TU_CMD_DIRTY_SUBPASS = BIT(8),
+   TU_CMD_DIRTY_FDM = BIT(9),
+   TU_CMD_DIRTY_PER_VIEW_VIEWPORT = BIT(10),
+   TU_CMD_DIRTY_TES = BIT(11),
+   TU_CMD_DIRTY_PROGRAM = BIT(12),
+   TU_CMD_DIRTY_RAST_ORDER = BIT(13),
+   TU_CMD_DIRTY_FEEDBACK_LOOPS = BIT(14),
+   TU_CMD_DIRTY_FS = BIT(15),
+   TU_CMD_DIRTY_SHADING_RATE = BIT(16),
+   TU_CMD_DIRTY_DISABLE_FS = BIT(17),
+   TU_CMD_DIRTY_TCS = BIT(18),
+   TU_CMD_DIRTY_VS = BIT(19),
+   TU_CMD_DIRTY_RAST = BIT(20),
 
    /* all draw states were disabled and need to be re-enabled: */
-   TU_CMD_DIRTY_DRAW_STATE = BIT(20)
+   TU_CMD_DIRTY_DRAW_STATE = BIT(21)
 };
 
 /* There are only three cache domains we have to care about: the CCU, or
@@ -811,6 +812,7 @@ struct tu_cmd_buffer
    bool vsc_initialized;
 
    bool prev_fsr_is_null;
+   bool requires_gfx;
 };
 
 struct vk_device_dispatch_table;
@@ -852,6 +854,18 @@ tu_attachment_gmem_offset_stencil(struct tu_cmd_buffer *cmd,
 
 VkResult tu_cmd_buffer_begin(struct tu_cmd_buffer *cmd_buffer,
                              const VkCommandBufferBeginInfo *pBeginInfo);
+
+static inline bool
+tu_cmd_is_on_lpac_queue(const struct tu_cmd_buffer *cmd)
+{
+   return cmd->queue_family_index == TU_QF_COMPUTE && !cmd->requires_gfx;
+}
+
+static inline bool
+tu_cmd_is_on_gfx_queue(const struct tu_cmd_buffer *cmd)
+{
+   return !tu_cmd_is_on_lpac_queue(cmd);
+}
 
 template <chip CHIP>
 void

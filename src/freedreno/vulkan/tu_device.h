@@ -32,9 +32,10 @@
 #include "tu_util.h"
 
 /* queue types */
-#define TU_QUEUE_GENERAL 0
+#define TU_QF_GENERAL 0
+#define TU_QF_COMPUTE 1
 
-#define TU_MAX_QUEUE_FAMILIES 2
+#define TU_MAX_QUEUE_FAMILIES 3
 
 #define TU_BORDER_COLOR_COUNT 4096
 #define TU_BORDER_COLOR_BUILTIN 6
@@ -59,6 +60,8 @@ enum global_shader {
    GLOBAL_SH_FS_RESOLVE_MS8,
    GLOBAL_SH_FS_CLEAR0,
    GLOBAL_SH_FS_CLEAR_MAX = GLOBAL_SH_FS_CLEAR0 + MAX_RTS,
+   GLOBAL_SH_CS_BLIT,
+   GLOBAL_SH_CS_CLEAR,
    GLOBAL_SH_COUNT,
 };
 
@@ -149,6 +152,8 @@ struct tu_physical_device
 
    bool has_preemption;
 
+   bool has_lpac;
+
    bool expose_double_threadsize;
 
    /* Whether performance counter selector registers can be written by userspace CSes. */
@@ -219,6 +224,8 @@ struct tu6_global
 {
    /* clear/blit shaders */
    uint32_t shaders[TU_BLIT_SHADER_SIZE];
+
+   uint32_t cs_state[128];
 
    uint32_t seqno_dummy;          /* dummy seqno for CP_EVENT_WRITE */
    uint32_t _pad0;
@@ -430,6 +437,11 @@ struct tu_device
     * So we have to free our VMA only after the kernel does it.
     */
    struct u_vector zombie_vmas;
+
+
+   struct tu_cs init_cs;
+
+   struct tu_cs init_lpac_cs;
 
    struct tu_cs sub_cs;
 
