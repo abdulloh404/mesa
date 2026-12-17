@@ -220,6 +220,10 @@ struct dd_query
 
 struct dd_state
 {
+   /* Shaders only (see dd_shader_reference): held by the creator and by every
+    * binding.  The wrapper itself holds a reference to cso.
+    */
+   struct pipe_reference ref;
    void *cso;
 
    union {
@@ -387,6 +391,10 @@ dd_query_unwrap(struct pipe_query *query)
    }
 }
 
+
+void
+dd_shader_reference(struct dd_screen *dscreen, struct dd_state **dst,
+                    struct dd_state *src);
 
 #define CTX_INIT(_member) \
    dctx->base._member = dctx->pipe->_member ? dd_context_##_member : NULL

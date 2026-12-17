@@ -27,6 +27,8 @@
 
 #include "dd_pipe.h"
 #include "dd_public.h"
+#include "tgsi/tgsi_parse.h"
+#include "util/u_inlines.h"
 #include "util/u_memory.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -268,6 +270,35 @@ dd_screen_resource_changed(struct pipe_screen *_screen,
 
    if (screen->resource_changed)
       screen->resource_changed(screen, res);
+}
+
+/**
+ * Make *dst point to the shader wrapper src, moving the reference.  Called
+ * from any thread.
+ */
+void
+dd_shader_reference(struct dd_screen *dscreen, struct dd_state **dst,
+                    struct dd_state *src)
+{
+   struct dd_state *old = *dst;
+
+   if (pipe_reference(old ? &old->ref : NULL, src ? &src->ref : NULL)) {
+      pipe_shader_state_reference(dscreen->screen, &old->cso, NULL);
+      if (old->state.shader.type == PIPE_SHADER_IR_TGSI)
+         tgsi_free_tokens(old->state.shader.tokens);
+      FREE(old);
+   }
+   *dst = src;
+}
+
+static void
+dd_screen_shader_state_reference(struct pipe_screen *_screen,
+                                 void **dst, void *src)
+{
+   struct dd_state *hstate = *dst;
+
+   dd_shader_reference(dd_screen(_screen), &hstate, src);
+   *dst = hstate;
 }
 
 static void
@@ -663,6 +694,7 @@ ddebug_screen_create(struct pipe_screen *screen)
    SCR_INIT(is_dmabuf_modifier_supported);
    SCR_INIT(get_dmabuf_modifier_planes);
    SCR_INIT(semaphore_create);
+   SCR_INIT(shader_state_reference);
 
    /* copy all caps */
    *(struct pipe_caps *)&dscreen->base.caps = screen->caps;

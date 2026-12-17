@@ -263,6 +263,17 @@ DD_CSO_DELETE(vertex_elements)
  * shaders
  */
 
+/* cso comes with the reference that delete_*_state drops; the wrapper needs
+ * its own, as another context can bind it again after that.
+ */
+static void
+dd_init_shader(struct pipe_context *_pipe, struct dd_state *hstate, void *cso)
+{
+   pipe_reference_init(&hstate->ref, 1);
+   pipe_shader_state_reference(dd_screen(_pipe->screen)->screen,
+                               &hstate->cso, cso);
+}
+
 #define DD_SHADER_NOCREATE(NAME, name) \
    static void \
    dd_context_bind_##name##_state(struct pipe_context *_pipe, void *state) \
@@ -271,7 +282,9 @@ DD_CSO_DELETE(vertex_elements)
       struct pipe_context *pipe = dctx->pipe; \
       struct dd_state *hstate = state; \
    \
-      dctx->draw_state.shaders[MESA_SHADER_##NAME] = hstate; \
+      dd_shader_reference(dd_screen(_pipe->screen), \
+                          &dctx->draw_state.shaders[MESA_SHADER_##NAME], \
+                          hstate); \
       pipe->bind_##name##_state(pipe, hstate ? hstate->cso : NULL); \
    } \
     \
@@ -283,9 +296,7 @@ DD_CSO_DELETE(vertex_elements)
       struct dd_state *hstate = state; \
    \
       pipe->delete_##name##_state(pipe, hstate->cso); \
-      if (hstate->state.shader.type == PIPE_SHADER_IR_TGSI) \
-         tgsi_free_tokens(hstate->state.shader.tokens); \
-      FREE(hstate); \
+      dd_shader_reference(dd_screen(_pipe->screen), &hstate, NULL); \
    }
 
 #define DD_SHADER(NAME, name) \
@@ -298,7 +309,7 @@ DD_CSO_DELETE(vertex_elements)
  \
       if (!hstate) \
          return NULL; \
-      hstate->cso = pipe->create_##name##_state(pipe, state); \
+      dd_init_shader(_pipe, hstate, pipe->create_##name##_state(pipe, state)); \
       hstate->state.shader = *state; \
       if (hstate->state.shader.type == PIPE_SHADER_IR_TGSI) \
          hstate->state.shader.tokens = tgsi_dup_tokens(state->tokens); \
@@ -324,7 +335,7 @@ dd_context_create_compute_state(struct pipe_context *_pipe,
 
    if (!hstate)
       return NULL;
-   hstate->cso = pipe->create_compute_state(pipe, state);
+   dd_init_shader(_pipe, hstate, pipe->create_compute_state(pipe, state));
 
    hstate->state.shader.type = state->ir_type;
 
@@ -664,6 +675,10 @@ dd_context_destroy(struct pipe_context *_pipe)
    u_log_context_destroy(&dctx->log);
 
    pipe->destroy(pipe);
+
+   for (unsigned i = 0; i < ARRAY_SIZE(dctx->draw_state.shaders); i++)
+      dd_shader_reference(dd_screen(dctx->base.screen),
+                          &dctx->draw_state.shaders[i], NULL);
    FREE(dctx);
 }
 
