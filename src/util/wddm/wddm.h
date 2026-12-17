@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+struct wddm_adapter;
 struct wddm_device;
 
 struct wddm_luid {
@@ -92,24 +93,37 @@ struct wddm_bo_open_info {
    uint32_t num_allocs;
 };
 
+/* An adapter can be opened and queried without creating a device on it. */
+struct wddm_adapter *wddm_open_adapter_by_luid(const struct wddm_luid *luid);
+struct wddm_adapter *wddm_open_adapter_by_pci_id(uint16_t vendor_id, uint16_t device_id);
+
+void wddm_close_adapter(struct wddm_adapter *adapter);
+
+uintptr_t wddm_adapter_get_handle(const struct wddm_adapter *adapter);
+struct wddm_luid wddm_adapter_get_luid(const struct wddm_adapter *adapter);
+
+/* The adapter must outlive the device. */
+struct wddm_device *wddm_create_device(struct wddm_adapter *adapter);
+
+/* Open an adapter and create a device on it. The device owns the adapter. */
 struct wddm_device *wddm_open_device_by_luid(const struct wddm_luid *luid);
 struct wddm_device *wddm_open_device_by_pci_id(uint16_t vendor_id, uint16_t device_id);
 
+/* Destroys a device from any of the above */
 void wddm_close_device(struct wddm_device *device);
 
-uintptr_t wddm_device_get_adapter_handle(const struct wddm_device *device);
+const struct wddm_adapter *wddm_device_get_adapter(const struct wddm_device *device);
 uintptr_t wddm_device_get_device_handle(const struct wddm_device *device);
-struct wddm_luid wddm_device_get_luid(const struct wddm_device *device);
 
 /* Return value is NTSTATUS */
 
-uint32_t wddm_query_adapter_info(const struct wddm_device *device,
+uint32_t wddm_query_adapter_info(const struct wddm_adapter *adapter,
                                  void *priv, uint32_t priv_size);
 
-uint32_t wddm_query_adapter_address(const struct wddm_device *device,
+uint32_t wddm_query_adapter_address(const struct wddm_adapter *adapter,
                                     struct wddm_pci_address *addr);
 
-uint32_t wddm_query_adapter_id(const struct wddm_device *device,
+uint32_t wddm_query_adapter_id(const struct wddm_adapter *adapter,
                                struct wddm_pci_ids *ids);
 
 uint32_t wddm_escape(struct wddm_device *device,
