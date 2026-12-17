@@ -686,8 +686,20 @@ handle_special(struct vtn_builder *b, uint32_t opcode,
          break;
       return nir_ldexp(nb, srcs[0], srcs[1]);
    case OpenCLstd_Fma: {
-      /* FIXME: the software implementation only supports fp32 for now. */
-      if (srcs[0]->bit_size != 64 && !nir_has_ffma(nb->shader, srcs[0]->bit_size))
+      /* Without hardware support, fma is implemented by calling libclc's
+       * fma(). That doesn't work while translating libclc itself (there is
+       * no clc_shader then): libclc's own fp32 fma implementation contains
+       * this instruction, so the call would make it recursive. There, it is
+       * only reached if __clc_runtime_has_hw_fma32() returns true, which
+       * the runtime makes it do only if the driver has ffma, so emit ffma
+       * directly.
+       *
+       * FIXME: the software implementation only supports fp32 for now.
+       */
+      const bool in_libclc_fp32 = !b->options->clc_shader &&
+                                  srcs[0]->bit_size == 32;
+      if (srcs[0]->bit_size != 64 && !in_libclc_fp32 &&
+          !nir_has_ffma(nb->shader, srcs[0]->bit_size))
          break;
 
       /* OpenCL FMA is not allowed to be split. */
