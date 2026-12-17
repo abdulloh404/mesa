@@ -3827,7 +3827,8 @@ map_buffer_range(struct gl_context *ctx, struct gl_buffer_object *bufObj,
          bufObj->Mappings[MAP_CLIENT_POINTER].Pointer) {
       if (offset == bufObj->Mappings[MAP_CLIENT_POINTER].Offset &&
           length == bufObj->Mappings[MAP_CLIENT_POINTER].Length &&
-          access == bufObj->Mappings[MAP_CLIENT_POINTER].AccessFlags) {
+          access == bufObj->Mappings[MAP_CLIENT_POINTER].AccessFlags &&
+          !(access & GL_MAP_READ_BIT)) {
          void *map = bufferobj_map_client_pointer(ctx, bufObj);
          if (map) {
             return map;
