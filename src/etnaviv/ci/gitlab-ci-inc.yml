@@ -12,6 +12,7 @@
     - !reference [.gl-rules, rules]
     - changes: &etnaviv_file_list
         - src/etnaviv/*
+        - src/etnaviv/layout/*
         - src/etnaviv/ci/gitlab-ci.yml
         - src/etnaviv/ci/gitlab-ci-inc.yml
         - src/etnaviv/ci/deqp-$DEQP_SUITE.toml
