@@ -546,8 +546,13 @@ dump_cmdstream(void)
       uint32_t ib1_rem = regval("CP_ROQ_AVAIL_IB1") >> 16;
       uint32_t ib2_rem = regval("CP_ROQ_AVAIL_IB2") >> 16;
       rb_rem = regval("CP_ROQ_AVAIL_RB") >> 16;
-      options.ibs[1].rem += ib1_rem ? ib1_rem - 1 : 0;
-      options.ibs[2].rem += ib2_rem ? ib2_rem - 1 : 0;
+      if (is_a6xx()) {
+         options.ibs[1].rem += ib1_rem ? ib1_rem - 1 : 0;
+         options.ibs[2].rem += ib2_rem ? ib2_rem - 1 : 0;
+      } else {
+         options.ibs[1].rem += ib1_rem;
+         options.ibs[2].rem += ib2_rem;
+      }
    }
 
    printf("IB1: %" PRIx64 ", %u\n", options.ibs[1].base, options.ibs[1].rem);
@@ -603,6 +608,7 @@ dump_cmdstream(void)
       }
 
       unsigned cmdszdw = mod_add(ringbuffers[id].wptr, -rptr);
+      unsigned prefetch_cmdszdw = mod_add(rb_rptr, -rptr);
 
       printf("got cmdszdw=%d\n", cmdszdw);
       uint32_t *buf = malloc(cmdszdw * 4);
@@ -616,7 +622,7 @@ dump_cmdstream(void)
       options.ibs[0].rem = mod_add(ringbuffers[id].wptr, -rb_rptr);
       options.ibs[0].size = cmdszdw;
 
-      handle_prefetch(buf, cmdszdw);
+      handle_prefetch(buf, prefetch_cmdszdw);
 
       if (snapshot) {
          parse_ibs(buf, cmdszdw, 1);
