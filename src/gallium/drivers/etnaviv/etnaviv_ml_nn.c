@@ -135,8 +135,11 @@ struct etna_nn_params {
    FIELD(per_channel_post_mul, 1)
    FIELD(unused7_0, 1)
    FIELD(unused7_1, 1)
-   FIELD(unused7_2, 1)
-   FIELD(unused7_3, 2)
+   /* V8: set to 1 for a negative input offset on the corresponding axis.
+    * Other values of the two-bit Y field have not been established.
+    */
+   FIELD(in_image_x_padding_mode, 1)
+   FIELD(in_image_y_padding_mode, 2)
 
    /* 19 */
    FIELD(out_image_circular_buf_end_addr_plus_1, 26) /* >> 6 */
@@ -144,7 +147,9 @@ struct etna_nn_params {
 
    /* 20 */
    FIELD(in_image_circular_buf_size, 26) /* >> 6 */
-   FIELD(unused9, 6)
+   FIELD(reserved_word20_bits_26_29, 4)
+   FIELD(depthwise_stride_2, 1)
+   FIELD(reserved_word20_bit_31, 1)
 
    /* 21 */
    FIELD(in_image_circular_buf_end_addr_plus_1, 26) /* >> 6 */
@@ -1060,10 +1065,12 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->unused6 = 0x0;
    map->unused7_0 = 0x0;
    map->unused7_1 = 0x0;
-   map->unused7_2 = 0x0;
-   map->unused7_3 = 0x0;
+   map->in_image_x_padding_mode = 0x0;
+   map->in_image_y_padding_mode = 0x0;
    map->unused8 = 0x0;
-   map->unused9 = 0x0;
+   map->reserved_word20_bits_26_29 = 0x0;
+   map->depthwise_stride_2 = 0x0;
+   map->reserved_word20_bit_31 = 0x0;
    map->unused10 = 0x0;
    map->unused11 = 0x0;
    map->unused12 = 0x0;
@@ -1105,8 +1112,8 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
 
          map->in_image_x_offset_bit_3 = 0x1;
          map->in_image_y_offset_bit_3 = 0x1;
-         map->unused7_2 = nn_core_version == 8;
-         map->unused7_3 = nn_core_version == 8;
+         map->in_image_x_padding_mode = nn_core_version == 8;
+         map->in_image_y_padding_mode = nn_core_version == 8;
 
       } else if (operation->stride == 2 &&
                  weight_width > 2 && weight_width <= input_width &&
@@ -1123,9 +1130,29 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
 
          map->in_image_x_offset_bit_3 = 0x1;
          map->in_image_y_offset_bit_3 = 0x1;
-         map->unused7_2 = nn_core_version == 8;
-         map->unused7_3 = nn_core_version == 8;
+         map->in_image_x_padding_mode = nn_core_version == 8;
+         map->in_image_y_padding_mode = nn_core_version == 8;
       }
+   }
+
+   if (operation->depthwise && operation->pooling_first_pixel &&
+       operation->stride == 2 && operation->padding_same) {
+      int padded_width = (output_width - 1) * operation->stride + weight_width;
+      int padded_height = (output_height - 1) * operation->stride + weight_height;
+
+      unsigned pad_left = MAX2(0, padded_width - (int)input_width) / 2;
+      unsigned pad_top = MAX2(0, padded_height - (int)input_height) / 2;
+
+      unsigned offset_x = (-pad_left) & 0xf;
+      unsigned offset_y = (-pad_top) & 0xf;
+
+      map->in_image_x_offset = offset_x & 0x7;
+      map->in_image_y_offset = offset_y & 0x7;
+      map->in_image_x_offset_bit_3 = offset_x >> 3;
+      map->in_image_y_offset_bit_3 = offset_y >> 3;
+
+      map->in_image_x_padding_mode = nn_core_version == 8 && pad_left != 0;
+      map->in_image_y_padding_mode = nn_core_version == 8 && pad_top != 0;
    }
 
    struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);
@@ -1144,9 +1171,19 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->out_image_circular_buf_end_addr_plus_1 = 0xFFFFFFFF >> 6;
    map->out_zero_point = operation->output_zero_point;
 
+   const struct etna_core_info *npu_info = etna_gpu_get_core_info(screen->npu);
+
    if (operation->pooling_first_pixel) {
-      map->pooling = ETNA_NN_POOLING_FIRST_PIXEL;
-      map->pooling_xy_size = 0x0;
+      if (etna_core_has_feature(npu_info, ETNA_FEATURE_NN_NATIVE_STRIDE_TWO) &&
+          operation->depthwise) {
+         assert(operation->stride == 2);
+         map->pooling = ETNA_NN_POOLING_NON;
+         map->pooling_xy_size = 0x1;
+         map->depthwise_stride_2 = 0x1;
+      } else {
+         map->pooling = ETNA_NN_POOLING_FIRST_PIXEL;
+         map->pooling_xy_size = 0x0;
+      }
 
       map->out_image_x_size *= 2;
       map->out_image_y_size *= 2;
@@ -1258,7 +1295,6 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
 
    float conv_scale = (operation->input_scale * operation->weight_scale) / operation->output_scale;
    uint32_t scale_bits = fui(conv_scale);
-   const struct etna_core_info *npu_info = etna_gpu_get_core_info(screen->npu);
    /* Taken from https://github.com/pytorch/QNNPACK/blob/master/src/qnnpack/requantization.h#L130 */
    unsigned shift = 127 + 31 - 32 - (scale_bits >> 23);
    if (etna_core_has_feature(npu_info, ETNA_FEATURE_NN_FLOAT_POST_MULT))
