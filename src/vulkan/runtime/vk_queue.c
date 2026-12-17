@@ -1198,7 +1198,8 @@ fail:
 static VkResult
 vk_queue_merge_submit(struct vk_queue *queue,
                       struct vk_queue_submit **last_submit,
-                      struct vk_queue_submit *submit)
+                      struct vk_queue_submit *submit,
+                      bool *submitted)
 {
    if (*last_submit == NULL) {
       *last_submit = submit;
@@ -1216,10 +1217,29 @@ vk_queue_merge_submit(struct vk_queue *queue,
    *last_submit = NULL;
 
    if (likely(result == VK_SUCCESS)) {
+      *submitted = true;
       *last_submit = submit;
    } else {
       vk_queue_submit_destroy(queue, submit);
    }
+
+   return result;
+}
+
+static VkResult
+vk_queue_finish_submit(struct vk_queue *queue,
+                       struct vk_queue_submit *last_submit,
+                       bool submitted,
+                       VkResult result)
+{
+   if (likely(result == VK_SUCCESS))
+      result = vk_queue_submit(queue, last_submit);
+   else if (last_submit)
+      vk_queue_submit_destroy(queue, last_submit);
+
+   /* We can't return OOM if an earlier batch is already in flight. */
+   if (unlikely(result != VK_SUCCESS) && submitted && result != VK_ERROR_DEVICE_LOST)
+      return vk_queue_set_lost(queue, "Queue submission failed after an earlier batch succeeded");
 
    return result;
 }
@@ -1333,6 +1353,7 @@ vk_common_QueueSubmit2(VkQueue _queue,
    }
 
    struct vk_queue_submit *last_submit = NULL;
+   bool submitted = false;
    for (uint32_t i = 0; i < submitCount; i++) {
       struct vulkan_submit_info info = {
          .pNext = pSubmits[i].pNext,
@@ -1348,21 +1369,14 @@ vk_common_QueueSubmit2(VkQueue _queue,
       };
       struct vk_queue_submit *submit;
       result = vk_queue_submit_create(queue, &info, &submit);
-      if (unlikely(result != VK_SUCCESS))
-         return result;
+      if (likely(result == VK_SUCCESS))
+         result = vk_queue_merge_submit(queue, &last_submit, submit, &submitted);
 
-      result = vk_queue_merge_submit(queue, &last_submit, submit);
       if (unlikely(result != VK_SUCCESS))
-         return result;
+         break;
    }
 
-   if (last_submit != NULL) {
-      result = vk_queue_submit(queue, last_submit);
-      if (unlikely(result != VK_SUCCESS))
-         return result;
-   }
-
-   return VK_SUCCESS;
+   return vk_queue_finish_submit(queue, last_submit, submitted, result);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -1387,6 +1401,7 @@ vk_common_QueueBindSparse(VkQueue _queue,
    }
 
    struct vk_queue_submit *last_submit = NULL;
+   bool submitted = false;
    for (uint32_t i = 0; i < bindInfoCount; i++) {
       const VkTimelineSemaphoreSubmitInfo *timeline_info =
          vk_find_struct_const(pBindInfo[i].pNext, TIMELINE_SEMAPHORE_SUBMIT_INFO);
@@ -1399,7 +1414,8 @@ vk_common_QueueBindSparse(VkQueue _queue,
       if (!wait_semaphore_infos || !signal_semaphore_infos) {
          STACK_ARRAY_FINISH(wait_semaphore_infos);
          STACK_ARRAY_FINISH(signal_semaphore_infos);
-         return vk_error(queue, VK_ERROR_OUT_OF_HOST_MEMORY);
+         result = vk_error(queue, VK_ERROR_OUT_OF_HOST_MEMORY);
+         break;
       }
 
       for (uint32_t j = 0; j < pBindInfo[i].waitSemaphoreCount; j++) {
@@ -1469,22 +1485,16 @@ vk_common_QueueBindSparse(VkQueue _queue,
       struct vk_queue_submit *submit;
       result = vk_queue_submit_create(queue, &info, &submit);
       if (likely(result == VK_SUCCESS))
-         result = vk_queue_merge_submit(queue, &last_submit, submit);
+         result = vk_queue_merge_submit(queue, &last_submit, submit, &submitted);
 
       STACK_ARRAY_FINISH(wait_semaphore_infos);
       STACK_ARRAY_FINISH(signal_semaphore_infos);
 
       if (unlikely(result != VK_SUCCESS))
-         return result;
+         break;
    }
 
-   if (last_submit != NULL) {
-      result = vk_queue_submit(queue, last_submit);
-      if (unlikely(result != VK_SUCCESS))
-         return result;
-   }
-
-   return VK_SUCCESS;
+   return vk_queue_finish_submit(queue, last_submit, submitted, result);
 }
 
 static const struct vk_sync_type *
