@@ -35,10 +35,19 @@ get_copy_format(struct radv_image *image, const VkImageSubresourceLayers *subres
 {
    VkFormat format = radv_get_aspect_format(image, subres->aspectMask);
 
-   if (!radv_dcc_enabled(image, subres->mipLevel) && !(radv_tc_compat_htile_enabled(image, subres->mipLevel)))
-      format = vk_format_for_size(vk_format_get_blocksize(format));
+   if (radv_dcc_enabled(image, subres->mipLevel) || radv_tc_compat_htile_enabled(image, subres->mipLevel)) {
+      /* SNORM isn't copied exactly because it has 2 representations of -1. (e.g. -128 and -127 both map
+       * to -1 in SNORM8). This is not a HW issue. It's how SNORM is defined.
+       *
+       * SINT is always DCC-compatible with SNORM, so use that.
+       */
+      if (vk_format_is_snorm(format))
+         return vk_format_from_pipe_format(util_format_snorm_to_sint(vk_format_to_pipe_format(format)));
 
-   return vk_format_no_srgb(format);
+      return vk_format_no_srgb(format);
+   } else {
+      return vk_format_for_size(vk_format_get_blocksize(format));
+   }
 }
 
 struct radv_meta_blit2d_surf
