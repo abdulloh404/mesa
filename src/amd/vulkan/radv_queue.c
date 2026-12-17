@@ -857,8 +857,12 @@ radv_emit_graphics(struct radv_device *device, struct radv_cmd_stream *cs)
    }
 
    if (pdev->info.family >= CHIP_NAVI31 && pdev->info.family <= CHIP_STRIX1) {
-      /* Disable SINGLE clear codes on GFX11 (including first GFX11.5 rev) to workaround a hw bug
-       * with DCC. */
+      /* Disable 0/1 clear codes on GFX11 (including first GFX11.5 rev) to workaround a hw bug
+       * with DCC.
+       *
+       * Note that DISABLE_CONSTANT_ENCODE_SINGLE and DISABLE_CONSTANT_ENCODE_AC01 have swapped meaning.
+       * DISABLE_CONSTANT_ENCODE_SINGLE means DISABLE_CONSTANT_ENCODE_AC01 and vice versa.
+       */
       ac_pm4_set_reg(pm4, R_028424_CB_FDCC_CONTROL, S_028424_DISABLE_CONSTANT_ENCODE_SINGLE(1));
    }
 

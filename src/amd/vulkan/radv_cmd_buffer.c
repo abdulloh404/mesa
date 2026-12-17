@@ -5532,11 +5532,14 @@ static void
 radv_update_bound_fast_clear_ds(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                                 VkClearDepthStencilValue ds_clear_value, VkImageAspectFlags aspects)
 {
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_image *image = iview->image;
    struct radv_cmd_stream *cs = cmd_buffer->cs;
 
    if (cmd_buffer->state.render.ds_att.iview == NULL || cmd_buffer->state.render.ds_att.iview->image != image)
       return;
+
+   radeon_check_space(device->ws, cs->b, 4 /* set DB_*_CLEAR */ + 3 /* radv_update_zrange_precision: DB_Z_INFO */);
 
    radeon_begin_predicate(cs, cmd_buffer->state.cond_render.enabled);
 
@@ -5574,13 +5577,16 @@ radv_set_ds_clear_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
    uint32_t level_count = vk_image_subresource_level_count(&image->vk, range);
+   const unsigned engine = cmd_buffer->qf == RADV_QUEUE_GENERAL && pdev->info.has_load_ctx_reg_pkt
+                              ? V_371_PREFETCH_PARSER
+                              : V_371_MICRO_ENGINE;
 
    if (aspects == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
       uint64_t va = radv_get_ds_clear_value_va(image, range->baseMipLevel);
 
       /* Use the fastest way when both aspects are used. */
-      ASSERTED unsigned cdw_end = radv_cs_write_data_head(device, cs, V_371_MICRO_ENGINE, va, 2 * level_count,
-                                                          cmd_buffer->state.cond_render.enabled);
+      ASSERTED unsigned cdw_end =
+         radv_cs_write_data_head(device, cs, engine, va, 2 * level_count, cmd_buffer->state.cond_render.enabled);
 
       radeon_begin(cs);
 
@@ -5605,14 +5611,8 @@ radv_set_ds_clear_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image
             value = ds_clear_value.stencil;
          }
 
-         radv_cs_write_data(device, cmd_buffer->cs, V_371_MICRO_ENGINE, va, 1, &value,
-                            cmd_buffer->state.cond_render.enabled);
+         radv_cs_write_data(device, cmd_buffer->cs, engine, va, 1, &value, cmd_buffer->state.cond_render.enabled);
       }
-   }
-
-   if (cmd_buffer->qf == RADV_QUEUE_GENERAL && pdev->info.has_load_ctx_reg_pkt) {
-      radeon_check_space(device->ws, cs->b, 2);
-      ac_emit_cp_pfp_sync_me(cs->b, cmd_buffer->state.cond_render.enabled);
    }
 }
 
@@ -8517,6 +8517,7 @@ radv_init_default_state(struct radv_cmd_buffer *cmd_buffer)
       cmd_buffer->state.last_first_instance = -1;
       cmd_buffer->state.last_drawid = -1;
       cmd_buffer->state.last_subpass_color_count = MAX_RTS;
+      cmd_buffer->state.last_cb_render_state_valid = false;
 
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GUARDBAND) | RADV_CMD_DIRTY(OCCLUSION_QUERY) |
                                  RADV_CMD_DIRTY(DB_SHADER_CONTROL) | RADV_CMD_DIRTY(FRAGMENT_OUTPUT);
@@ -14127,8 +14128,6 @@ radv_emit_cb_render_state(struct radv_cmd_buffer *cmd_buffer)
       radeon_begin(cmd_buffer->cs);
       radeon_event_write(V_028A90_BREAK_BATCH);
       radeon_end();
-
-      cmd_buffer->state.last_cb_target_mask = cb_target_mask;
    }
 
    if (d->vk.cb.logic_op_enable) {
@@ -14191,6 +14190,53 @@ radv_emit_cb_render_state(struct radv_cmd_buffer *cmd_buffer)
       }
    }
 
+   if (pdev->info.has_dcc_colormask_blend_corruption_bug) {
+      /* See ac_gpu_info.c for more information about this workaround. */
+      for (unsigned i = 0; i < render->color_att_count; i++) {
+         /* Check whether the colormask is being changed. */
+         const unsigned old_colormask = (cmd_buffer->state.last_cb_target_mask >> (i * 4)) & 0xf;
+         const unsigned new_colormask = (cb_target_mask >> (i * 4)) & 0xf;
+         const bool colormask_changed = !cmd_buffer->state.last_cb_render_state_valid || old_colormask != new_colormask;
+
+         if (!colormask_changed)
+            continue;
+
+         /* Check whether both the old and new colormasks are partial. */
+         const bool old_colormask_partial =
+            !cmd_buffer->state.last_cb_render_state_valid || (old_colormask && old_colormask != 0xf);
+         const bool new_colormask_partial = new_colormask && new_colormask != 0xf;
+
+         if (!old_colormask_partial || !new_colormask_partial)
+            continue;
+
+         /* Check whether blending is being changed from disabled to enabled. */
+         const bool old_blend_disabled = !cmd_buffer->state.last_cb_render_state_valid ||
+                                         !(cmd_buffer->state.last_blend_enable_mask & BITFIELD_BIT(i));
+         const bool new_blend_enabled = G_028780_ENABLE(cb_blend_control[i]);
+
+         if (!old_blend_disabled || !new_blend_enabled)
+            continue;
+
+         const struct radv_attachment *att = &render->color_att[i];
+
+         /* Check whether DCC is enabled. */
+         if (att->format == VK_FORMAT_UNDEFINED ||
+             (att->iview && !radv_layout_dcc_compressed(
+                               device, att->iview->image, att->iview->vk.base_mip_level, render->color_att[i].layout,
+                               radv_image_queue_family_mask(att->iview->image, cmd_buffer->qf))))
+            continue;
+
+         radv_cs_emit_write_event_eop(cmd_buffer->cs, pdev->info.gfx_level, V_028A90_FLUSH_AND_INV_CB_DATA_TS, 0,
+                                      EOP_DST_SEL_MEM, EOP_INT_SEL_NONE, EOP_DATA_SEL_DISCARD, 0, 0, 0);
+         break;
+      }
+
+      cmd_buffer->state.last_blend_enable_mask = 0;
+
+      for (unsigned i = 0; i < MAX_RTS; i++)
+         cmd_buffer->state.last_blend_enable_mask |= G_028780_ENABLE(cb_blend_control[i]) << i;
+   }
+
    radeon_begin(cmd_buffer->cs);
    radeon_opt_set_context_regn(R_028780_CB_BLEND0_CONTROL, cb_blend_control,
                                cmd_buffer->cs->tracked_regs.cb_blend_control, MAX_RTS);
@@ -14207,6 +14253,9 @@ radv_emit_cb_render_state(struct radv_cmd_buffer *cmd_buffer)
       radeon_opt_set_context_reg(R_028808_CB_COLOR_CONTROL, AC_TRACKED_CB_COLOR_CONTROL, cb_color_control);
    }
    radeon_end();
+
+   cmd_buffer->state.last_cb_target_mask = cb_target_mask;
+   cmd_buffer->state.last_cb_render_state_valid = true;
 }
 
 static void
@@ -16958,7 +17007,7 @@ radv_handle_color_image_transition(struct radv_cmd_buffer *cmd_buffer, struct ra
        */
       const bool needs_dcc_fce = radv_image_has_dcc(image) && radv_image_has_cmask(image) &&
                                  !image->support_comp_to_single &&
-                                 (image->support_image_fast_clear || image->support_attachment_fast_clear);
+                                 image->fast_clear_allowed_mask & RADV_FAST_CLEAR_ALL_GFX_QUEUE_METADATA_FILLS;
 
       if (needs_dcc_fce)
          radv_fast_clear_eliminate(cmd_buffer, image, range);

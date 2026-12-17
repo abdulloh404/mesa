@@ -1499,6 +1499,9 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
 
    print_info(device, info);
 
+   if (info->is_render_pass_clear)
+      radv_describe_begin_render_pass_clear(cmd_buffer, info->dst_image->vk.aspects);
+
    if (info->barrier_before)
       info->barrier_before(info->barrier_before_params);
 
@@ -1575,6 +1578,9 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
 
       finalize_and_fixup_metadata(cmd_buffer, info, region);
    }
+
+   if (info->is_render_pass_clear)
+      radv_describe_end_render_pass_clear(cmd_buffer);
 
    STACK_ARRAY_FINISH(flags);
    return true;

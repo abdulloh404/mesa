@@ -1246,6 +1246,67 @@ void ac_fill_feature_info(struct radeon_info *info, const struct drm_amdgpu_info
 
    /* AMDGPU allows to attach a syncobj to a VA operation. */
    info->has_vm_timeline_syncobj_out = info->drm_minor >= 64;
+
+   /* Navi31 exhibits the following color corruption with DCC, partial colormasks, and blending.
+    *
+    *   Test: dEQP-GLES3.functional.fragment_ops.interaction.basic_shader.39
+    *   CB attachment: R8G8B8A8_UNORM, size 256x256, 1 sample, DCC enabled
+    *
+    *   Image corruption occurs with this sequence of operations:
+    *
+    *   1. Clear an image to comp-to-single encoding using compute, clear color = (0, 64, 128, 255)
+    *
+    *   2. Draw over the bottom half of an 8x8 tile with color = (255, 0, *, 0) and colormask = RGA
+    *      like this:
+    *          x0 x1 x2 x3 x4 x5 x6 x7
+    *         ┌───────────┬───────────┐
+    *      y0 │ C  C  C  C│ C  C  C  C│ C = (0, 64, 128, 255) - cleared
+    *      y1 │ C  C  C  C│ C  C  C  C│
+    *      y2 │ C  C  C  C│ C  C  C  C│
+    *      y3 │ C  C  C  C│ C  C  C  C│
+    *         ├───────────┼───────────┤
+    *      y4 │ D  D  D  D│ D  D  D  D│ D = (255, 0, 128, 0) = (255, 0, C.z, 0)
+    *      y5 │ D  D  D  D│ D  D  D  D│
+    *      y6 │ D  D  D  D│ D  D  D  D│
+    *      y7 │ D  D  D  D│ D  D  D  D│
+    *         └───────────┴───────────┘
+    *
+    *   3. Draw over the bottom 2 rows of the 8x8 tile with colormask = RGB and blending such that
+    *      the dst RGB values are multiplied by 0.8 and stored.
+    *          x0 x1 x2 x3 x4 x5 x6 x7
+    *         ┌───────────┬───────────┐
+    *      y0 │ C  C  C  C│ C  C  C  C│ C = (0, 64, 128, 255) // cleared
+    *      y1 │ C  C  C  C│ C  C  C  C│
+    *      y2 │ C  C  C  C│ C  C  C  C│
+    *      y3 │ C  C  C  C│ C  C  C  C│
+    *         ├───────────┼───────────┤
+    *      y4 │ D  D  D  D│ D  D  D  D│ D = (255, 0, 128, 0) = (255, 0, C.z, 0) # from the first draw
+    *      y5 │ D  D  D  D│ D  D  D  D│
+    *      y6 │ E  E  E  E│ E  E  E  E│ E = (204, 0, 102, 0) = (D.xyz * 0.8, D.w) # from the second draw
+    *      y7 │ E  E  E  E│ E  E  E  E│
+    *         └───────────┴───────────┘
+    *
+    *   The issue is that after a readback we observe "E = (C.xyz * 0.8, D.w)" instead, as if
+    *   the HW blender passed the clear value as "dst" to the blending equation and wrote the result
+    *   to the destination, overwriting only RGB due to the colormask, so "RGB = C.xyz * 0.8" and
+    *   alpha stays at D.w. Only two adjacent 8x8 tiles of the 64x64 readback region exhibit this
+    *   corruption. It's reproducible consistently with this test.
+    *
+    *   Any of these seems to work around it:
+    *   - don't use DCC
+    *   - don't use DCC comp-to-single clears
+    *   - insert FLUSH_AND_INV_CB_DATA_TS without waits between the two draws
+    *
+    *   The unverified hypothesis is that it may be a race condition in color caches.
+    *
+    *   Suggested workaround (verified to fix the test, but not proven by formal verification):
+    *
+    *     If a partial colormask is changed to a different partial colormask and blending is changed
+    *     from disabled to enabled, insert FLUSH_AND_INV_CB_DATA_TS before the next draw.
+    *
+    *   The complete list of affected chips is unknown. The issue has only been seen on Navi31.
+    */
+   info->has_dcc_colormask_blend_corruption_bug = info->family == CHIP_NAVI31;
 }
 
 void ac_fill_hw_info(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info)
@@ -2097,6 +2158,7 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
    fprintf(f, "    has_smem_partial_oob_access_bug = %i\n", info->has_smem_partial_oob_access_bug);
    fprintf(f, "    has_out_of_order_uncached_l2 = %i\n", info->has_out_of_order_uncached_l2);
    fprintf(f, "    has_cp_dma_unaligned_copy_perf_issue = %i\n", info->has_cp_dma_unaligned_copy_perf_issue);
+   fprintf(f, "    has_dcc_colormask_blend_corruption_bug = %i\n", info->has_dcc_colormask_blend_corruption_bug);
 
    if (info->gfx_level < GFX12) {
       fprintf(f, "Display features:\n");
