@@ -36,21 +36,38 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/file.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
 
-#ifdef FOZ_DB_UTIL_DYNAMIC_LIST
-#include <sys/inotify.h>
-#endif
-
-#include "util/u_debug.h"
-
+#include "u_debug.h"
+#include "strndup.h"
+#include "u_string.h"
 #include "crc32.h"
 #include "hash_table.h"
 #include "mesa-blake3.h"
+#include "os_file.h"
+#include "os_time.h"
 #include "ralloc.h"
+
+#if DETECT_OS_WINDOWS
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+
+#define fseek(f, o1, o2) _fseeki64(f, o1, o2)
+#define ftell(f) _ftelli64(f)
+#elif DETECT_OS_POSIX_LITE
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#ifdef FOZ_DB_UTIL_DYNAMIC_LIST
+#include <sys/inotify.h>
+#endif
+#include <unistd.h>
+
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+#endif
 
 #define FOZ_REF_MAGIC_SIZE 16
 
@@ -200,10 +217,10 @@ static int lock_file_with_timeout(FILE *f, int64_t timeout)
    /* Since there is no blocking flock with timeout and we don't want to totally spin on getting the
     * lock, use a nonblocking method and retry every millisecond. */
    for (int64_t iter = 0; iter < iterations; ++iter) {
-      err = flock(fd, LOCK_EX | LOCK_NB);
+      err = os_file_lock(fd, true, false) ? 0 : -1;
       if (err == 0 || errno != EAGAIN)
          break;
-      usleep(1000);
+      os_time_sleep(1000);
    }
    return err;
 }
@@ -261,8 +278,9 @@ load_foz_dbs(struct foz_db *foz_db, FILE *db_idx, uint8_t file_idx,
       fflush(db_idx);
    }
 
-   flock(fileno(foz_db->file[file_idx]), LOCK_UN);
+   os_file_unlock(fileno(foz_db->file[file_idx]));
 
+#ifdef FOZ_DB_UTIL_DYNAMIC_LIST
    if (foz_db->updater.thrd) {
    /* If MESA_DISK_CACHE_READ_ONLY_FOZ_DBS_DYNAMIC_LIST is enabled, access to
     * the foz_db hash table requires locking to prevent racing between this
@@ -270,7 +288,9 @@ load_foz_dbs(struct foz_db *foz_db, FILE *db_idx, uint8_t file_idx,
       simple_mtx_lock(&foz_db->mtx);
       update_foz_index(foz_db, db_idx, file_idx);
       simple_mtx_unlock(&foz_db->mtx);
-   } else {
+   } else
+#endif
+   {
       update_foz_index(foz_db, db_idx, file_idx);
    }
 
@@ -278,8 +298,22 @@ load_foz_dbs(struct foz_db *foz_db, FILE *db_idx, uint8_t file_idx,
    return true;
 
 fail:
-   flock(fileno(foz_db->file[file_idx]), LOCK_UN);
+   os_file_unlock(fileno(foz_db->file[file_idx]));
    return false;
+}
+
+static FILE *
+fopen_shared(const char *path, int oflags)
+{
+   int fd = os_open_shared(path, oflags, !!(oflags & O_APPEND));
+   if (fd == -1)
+      return NULL;
+
+   FILE *file = fdopen(fd, (oflags & O_APPEND) ? "a+b" : "rb");
+   if (!file)
+      close(fd);
+
+   return file;
 }
 
 static void
@@ -303,8 +337,8 @@ load_foz_dbs_ro(struct foz_db *foz_db, const char *foz_dbs_ro)
       free(foz_db_filename);
 
       /* Open files as read only */
-      foz_db->file[file_idx] = fopen(filename, "rb");
-      FILE *db_idx = fopen(idx_filename, "rb");
+      foz_db->file[file_idx] = fopen_shared(filename, O_RDONLY | O_BINARY);
+      FILE *db_idx = fopen_shared(idx_filename, O_RDONLY | O_BINARY);
 
       free(filename);
       free(idx_filename);
@@ -517,8 +551,8 @@ foz_prepare(struct foz_db *foz_db, char *cache_path)
                                    &filename, &idx_filename))
          goto fail;
 
-      foz_db->file[0] = fopen(filename, "a+b");
-      foz_db->db_idx = fopen(idx_filename, "a+b");
+      foz_db->file[0] = fopen_shared(filename, O_RDWR | O_APPEND | O_BINARY);
+      foz_db->db_idx = fopen_shared(idx_filename, O_RDWR | O_APPEND | O_BINARY);
 
       free(filename);
       free(idx_filename);
@@ -682,9 +716,9 @@ foz_write_entry(struct foz_db *foz_db, const uint8_t *cache_key_160bit,
       _mesa_hash_table_u64_search(foz_db->index_db, hash);
    if (entry) {
       simple_mtx_unlock(&foz_db->mtx);
-      flock(fileno(foz_db->file[0]), LOCK_UN);
+      os_file_unlock(fileno(foz_db->file[0]));
       simple_mtx_unlock(&foz_db->flock_mtx);
-      return NULL;
+      return false;
    }
 
    /* Prepare db entry header and blob ready for writing */
@@ -745,7 +779,7 @@ foz_write_entry(struct foz_db *foz_db, const uint8_t *cache_key_160bit,
    _mesa_hash_table_u64_insert(foz_db->index_db, hash, entry);
 
    simple_mtx_unlock(&foz_db->mtx);
-   flock(fileno(foz_db->file[0]), LOCK_UN);
+   os_file_unlock(fileno(foz_db->file[0]));
    simple_mtx_unlock(&foz_db->flock_mtx);
 
    return true;
@@ -753,7 +787,7 @@ foz_write_entry(struct foz_db *foz_db, const uint8_t *cache_key_160bit,
 fail:
    simple_mtx_unlock(&foz_db->mtx);
 fail_file:
-   flock(fileno(foz_db->file[0]), LOCK_UN);
+   os_file_unlock(fileno(foz_db->file[0]));
    simple_mtx_unlock(&foz_db->flock_mtx);
    return false;
 }
