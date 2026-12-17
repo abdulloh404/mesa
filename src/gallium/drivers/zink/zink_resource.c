@@ -3238,6 +3238,8 @@ zink_buffer_map(struct pipe_context *pctx,
             }
             trans->offset = offset;
          }
+         if (!trans->staging_res)
+            goto fail;
          res = zink_resource(trans->staging_res);
          usage |= PIPE_MAP_UNSYNCHRONIZED;
          ptr = ((uint8_t *)ptr);
