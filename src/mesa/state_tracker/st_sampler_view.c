@@ -591,6 +591,7 @@ st_get_texture_sampler_view_from_stobj(struct st_context *st,
 struct pipe_sampler_view *
 st_get_buffer_sampler_view_from_stobj(struct st_context *st,
                                       struct gl_texture_object *texObj,
+                                      bool allow_empty,
                                       unsigned num_norelease_views,
                                       const struct pipe_sampler_view **norelease_views)
 {
@@ -602,28 +603,7 @@ st_get_buffer_sampler_view_from_stobj(struct st_context *st,
       return NULL;
 
    enum pipe_format format = st_mesa_format_to_pipe_format(st, texObj->_BufferObjectFormat);
-   sv = st_texture_get_current_sampler_view(st, texObj, format);
-
    struct pipe_resource *buf = stBuf->buffer;
-
-   if (sv) {
-      struct pipe_sampler_view *view = sv->view;
-
-      if (view->texture == buf) {
-         /* Debug check: make sure that the sampler view's parameters are
-          * what they're supposed to be.
-          */
-         assert(format == view->format);
-         assert(view->target == PIPE_BUFFER);
-         ASSERTED unsigned base = texObj->BufferOffset;
-         ASSERTED unsigned size = MIN2(buf->width0 - base,
-                           (unsigned) texObj->BufferSize);
-         assert(view->u.buf.offset == base);
-         assert(view->u.buf.size == size);
-         return view;
-      }
-   }
-
    unsigned base = texObj->BufferOffset;
 
    if (base >= buf->width0)
@@ -634,9 +614,28 @@ st_get_buffer_sampler_view_from_stobj(struct st_context *st,
    if (!size)
       return NULL;
 
-   /* Size must be bigger than format blocksize. */
-   if (size < util_format_get_blocksize(format))
+   /* Size must be at least the format blocksize. Checked before the lookup,
+    * which can find a view that a bindless handle made with allow_empty.
+    */
+   if (!allow_empty && size < util_format_get_blocksize(format))
       return NULL;
+
+   sv = st_texture_get_current_sampler_view(st, texObj, format);
+
+   if (sv) {
+      struct pipe_sampler_view *view = sv->view;
+
+      if (view->texture == buf) {
+         /* Debug check: make sure that the sampler view's parameters are
+          * what they're supposed to be.
+          */
+         assert(format == view->format);
+         assert(view->target == PIPE_BUFFER);
+         assert(view->u.buf.offset == base);
+         assert(view->u.buf.size == size);
+         return view;
+      }
+   }
 
    /* Create a new sampler view. There is no need to clear the entire
     * structure (consider CPU overhead).

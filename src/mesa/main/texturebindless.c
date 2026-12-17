@@ -239,7 +239,10 @@ new_texture_handle(struct gl_context *ctx, struct gl_texture_object *texObj,
       view = st_get_texture_sampler_view_from_stobj(st, texObj, sampObj, 0,
                                                     false, 0, NULL);
    } else {
-      view = st_get_buffer_sampler_view_from_stobj(st, texObj, 0, NULL);
+      /* A handle is valid even when the buffer is smaller than a texel. */
+      view = st_get_buffer_sampler_view_from_stobj(st, texObj, true, 0, NULL);
+      if (!view)
+         return 0;
       sampler.unnormalized_coords = 0;
    }
 
