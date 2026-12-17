@@ -2614,6 +2614,49 @@ impl<'a> ShaderFromNir<'a> {
 
                 self.set_dst(&intrin.def, dst.into());
             }
+            nir_intrinsic_ddx_coarse | nir_intrinsic_ddy_coarse => {
+                assert!(intrin.def.bit_size() == 32);
+                let ftype = FloatType::F32;
+                let dst = b.alloc_ssa(RegFile::GPR);
+
+                // Get the value from quad index 0
+                let scratch0 = b.alloc_ssa(RegFile::GPR);
+                b.push_op(OpShfl {
+                    dst: scratch0.into(),
+                    in_bounds: Dst::None,
+                    src: self.get_src(&srcs[0]),
+                    lane: 0_u32.into(),
+                    c: (0x3_u32 | 0x1c_u32 << 8).into(),
+                    op: ShflOp::Idx,
+                });
+
+                let scratch1 = b.alloc_ssa(RegFile::GPR);
+                b.push_op(OpFAdd {
+                    dst: scratch1.into(),
+                    srcs: [self.get_src(&srcs[0]), Src::from(scratch0).fneg()],
+                    saturate: false,
+                    rnd_mode: self.float_ctl[ftype].rnd_mode,
+                    ftz: self.float_ctl[ftype].ftz,
+                });
+
+                let lane = if intrin.intrinsic == nir_intrinsic_ddy_coarse {
+                    2
+                } else {
+                    1
+                };
+
+                // Get the value from quad index 1 or 2
+                b.push_op(OpShfl {
+                    dst: dst.into(),
+                    in_bounds: Dst::None,
+                    src: scratch1.into(),
+                    lane: lane.into(),
+                    c: (0x3_u32 | 0x1c_u32 << 8).into(),
+                    op: ShflOp::Idx,
+                });
+
+                self.set_dst(&intrin.def, dst.into());
+            }
             nir_intrinsic_ballot => {
                 assert!(srcs[0].bit_size() == 1);
                 let src = self.get_src(&srcs[0]);
