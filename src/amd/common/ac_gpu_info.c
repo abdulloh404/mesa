@@ -320,6 +320,7 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
    }
    out->min_wave64_vgpr_alloc = out->wave64_vgpr_alloc_granularity;
    out->max_vgpr_alloc = 256;
+   out->needs_aligned_vgprs = info->family == CHIP_MI200 || info->family == CHIP_GFX940;
 
    out->num_simd_per_compute_unit = info->gfx_level >= GFX10 ? 2 : 4;
 
@@ -2251,6 +2252,7 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
    fprintf(f, "    max_vgpr_alloc = %i\n", info->compiler_info.max_vgpr_alloc);
    fprintf(f, "    wave64_vgpr_alloc_granularity = %i\n",
            info->compiler_info.wave64_vgpr_alloc_granularity);
+   fprintf(f, "    needs_aligned_vgprs = %i\n", info->compiler_info.needs_aligned_vgprs);
    fprintf(f, "    max_lds_size_per_workgroup = %u\n",
            ac_get_max_lds_size_per_wg(info->gfx_level, MESA_SHADER_COMPUTE, true));
    fprintf(f, "    has_lds_bank_count_16 = %i\n", info->compiler_info.has_lds_bank_count_16);
