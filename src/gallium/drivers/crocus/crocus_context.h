@@ -378,6 +378,21 @@ struct crocus_binding_table {
 };
 
 /**
+ * A piece of assembly in the program cache BO, shared by every variant that
+ * compiled to the same bytes.  Holds a CPU copy of the assembly: a
+ * compaction copies the live slots from it into a new BO.
+ */
+struct crocus_shader_slot {
+   /** Offset in ice->shaders.cache_bo, changes on a compaction. */
+   uint32_t offset;
+   uint32_t size;
+   /** Variants using this slot; the slot is freed at zero. */
+   uint32_t refcount;
+   uint32_t hash;
+   void *data;
+};
+
+/**
  * A compiled API shader variant as the compiler or the disk cache produced
  * it, not yet in any context: the assembly in RAM, its prog_data and
  * tables.  Built on any thread (the precompile runs on the application
@@ -408,13 +423,11 @@ struct crocus_shader_binary {
  * (crocus_uncompiled_shader), due to state-based recompiles (elk_*_prog_key).
  */
 struct crocus_compiled_shader {
-   /** Reference to the uploaded assembly. */
-   uint32_t offset;
-
-   /* asm size in map.  0: the shader does not compile for this key, draws
-    * with it are skipped (remembered, not to compile it every time).
+   /**
+    * The uploaded assembly.  NULL: the shader does not compile for this key,
+    * draws with it are skipped (remembered, not to compile it every time).
     */
-   uint32_t map_size;
+   struct crocus_shader_slot *slot;
 
    /**
     * The binary prog_data, streamout and system_values point into (API
@@ -570,6 +583,13 @@ struct crocus_context {
       uint32_t cache_next_offset;
       void *cache_bo_map;
       struct hash_table *cache;
+
+      /** Every crocus_shader_slot, by content. */
+      struct set *slots;
+      /** Bytes of the live slots, each aligned to 64. */
+      uint32_t slots_live;
+      /** A slot came or went since crocus_program_cache_compact() looked. */
+      bool check_compaction;
 
       unsigned urb_size;
 
@@ -967,7 +987,7 @@ crocus_disk_cache_retrieve(struct crocus_screen *screen,
 
 /* crocus_program_cache.c */
 
-void crocus_init_program_cache(struct crocus_context *ice);
+bool crocus_init_program_cache(struct crocus_context *ice);
 void crocus_destroy_program_cache(struct crocus_context *ice);
 void crocus_print_program_cache(struct crocus_context *ice);
 struct crocus_compiled_shader *crocus_find_cached_shader(struct crocus_context *ice,
@@ -987,6 +1007,12 @@ struct crocus_compiled_shader *crocus_upload_shader(struct crocus_context *ice,
                                                     unsigned num_system_values,
                                                     unsigned num_cbufs,
                                                     const struct crocus_binding_table *bt);
+struct crocus_shader_slot *crocus_shader_slot_upload(struct crocus_context *ice,
+                                                     const void *assembly,
+                                                     uint32_t size);
+void crocus_shader_slot_unref(struct crocus_context *ice,
+                              struct crocus_shader_slot *slot);
+void crocus_program_cache_compact(struct crocus_context *ice);
 struct crocus_shader_binary *
 crocus_shader_binary_create(const void *assembly,
                             struct elk_stage_prog_data *prog_data,
@@ -1002,6 +1028,13 @@ struct crocus_compiled_shader *
 crocus_adopt_binary(struct crocus_context *ice,
                     enum crocus_program_cache_id cache_id, uint32_t key_size,
                     const void *key, struct crocus_shader_binary *bin);
+
+static inline uint32_t
+crocus_shader_offset(const struct crocus_compiled_shader *shader)
+{
+   return shader->slot->offset;
+}
+
 const void *crocus_find_previous_compile(const struct crocus_context *ice,
                                          enum crocus_program_cache_id cache_id,
                                          unsigned program_string_id);

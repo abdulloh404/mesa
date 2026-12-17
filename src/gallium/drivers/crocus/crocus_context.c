@@ -263,7 +263,11 @@ crocus_create_context(struct pipe_screen *pscreen, void *priv, unsigned flags)
    crocus_init_flush_functions(ctx);
    crocus_init_perfquery_functions(ctx);
 
-   crocus_init_program_cache(ice);
+   if (!crocus_init_program_cache(ice)) {
+      u_upload_destroy(ctx->stream_uploader);
+      ralloc_free(ice);
+      return NULL;
+   }
 
    slab_create_child(&ice->transfer_pool, &screen->transfer_pool);
    slab_create_child(&ice->transfer_pool_unsync, &screen->transfer_pool);

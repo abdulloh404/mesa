@@ -4883,12 +4883,12 @@ crocus_populate_cs_key(const struct crocus_context *ice,
 }
 
 #if GFX_VER == 4
-#define KSP(ice, shader) ro_bo((ice)->shaders.cache_bo, (shader)->offset);
+#define KSP(ice, shader) ro_bo((ice)->shaders.cache_bo, crocus_shader_offset(shader));
 #elif GFX_VER >= 5
 static uint64_t
 KSP(const struct crocus_context *ice, const struct crocus_compiled_shader *shader)
 {
-   return shader->offset;
+   return crocus_shader_offset(shader);
 }
 #endif
 

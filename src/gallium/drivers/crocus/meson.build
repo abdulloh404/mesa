@@ -79,3 +79,7 @@ driver_crocus = declare_dependency(
   compile_args : '-DGALLIUM_CROCUS',
   link_with : [libcrocus, libcrocuswinsys],
 )
+
+if with_tests
+  subdir('tests')
+endif

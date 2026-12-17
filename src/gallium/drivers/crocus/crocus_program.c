@@ -1274,7 +1274,7 @@ typedef struct crocus_shader_binary *
  * adopted from the shader's precompiled binary when the key matches, else
  * from the disk cache, else compiled.  On this context's thread.  \p ish
  * is NULL for the passthrough TCS.  NULL when out of memory; a variant
- * without assembly when the shader does not compile.
+ * without a slot when the shader does not compile.
  */
 static struct crocus_compiled_shader *
 crocus_get_variant(struct crocus_context *ice,
@@ -1378,7 +1378,7 @@ crocus_update_compiled_vs(struct crocus_context *ice)
       shader = crocus_get_variant(ice, ish, CROCUS_CACHE_VS,
                                   sizeof(key), &key, crocus_compile_vs,
                                   NULL);
-   if (!shader || !shader->map_size)
+   if (!shader || !shader->slot)
       return false;
 
    if (old != shader) {
@@ -1577,7 +1577,7 @@ crocus_update_compiled_tcs(struct crocus_context *ice)
       shader = crocus_get_variant(ice, tcs, CROCUS_CACHE_TCS,
                                   sizeof(key), &key, crocus_compile_tcs,
                                   NULL);
-   if (!shader || !shader->map_size)
+   if (!shader || !shader->slot)
       return false;
 
    if (old != shader) {
@@ -1713,7 +1713,7 @@ crocus_update_compiled_tes(struct crocus_context *ice)
       shader = crocus_get_variant(ice, ish, CROCUS_CACHE_TES,
                                   sizeof(key), &key, crocus_compile_tes,
                                   NULL);
-   if (!shader || !shader->map_size)
+   if (!shader || !shader->slot)
       return false;
 
    if (old != shader) {
@@ -1861,7 +1861,7 @@ crocus_update_compiled_gs(struct crocus_context *ice)
          shader = crocus_get_variant(ice, ish, CROCUS_CACHE_GS,
                                      sizeof(key), &key, crocus_compile_gs,
                                      NULL);
-      if (!shader || !shader->map_size)
+      if (!shader || !shader->slot)
          return false;
    }
 
@@ -1990,7 +1990,7 @@ crocus_update_compiled_fs(struct crocus_context *ice)
       shader = crocus_get_variant(ice, ish, CROCUS_CACHE_FS,
                                   sizeof(key), &key, crocus_compile_fs,
                                   ice->shaders.last_vue_map);
-   if (!shader || !shader->map_size)
+   if (!shader || !shader->slot)
       return false;
 
    if (old != shader) {
@@ -2688,7 +2688,7 @@ crocus_update_compiled_cs(struct crocus_context *ice)
       shader = crocus_get_variant(ice, ish, CROCUS_CACHE_CS,
                                   sizeof(key), &key, crocus_compile_cs,
                                   NULL);
-   if (!shader || !shader->map_size)
+   if (!shader || !shader->slot)
       return false;
 
    if (old != shader) {
