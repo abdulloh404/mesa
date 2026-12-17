@@ -1811,6 +1811,42 @@ VkResult anv_FreeDescriptorSets(
    return VK_SUCCESS;
 }
 
+/* The buffer is kept while the layout changes. If the GPU already references
+ * it, it must be completed, otherwise its content becomes undefined with the
+ * new layout and nothing needs to be carried over.
+ */
+static inline void
+push_write_tracker_reset(struct anv_push_descriptor_set *push_set,
+                         struct anv_push_descriptor_set_tracker *tracker,
+                         uint32_t size)
+{
+   tracker->written = 0;
+}
+
+static inline void
+anv_descriptor_set_track_surface_write(struct anv_descriptor_set *set,
+                                       uint32_t binding)
+{
+   if (!set->is_push)
+      return;
+
+   struct anv_push_descriptor_set *push_set =
+      container_of(set, struct anv_push_descriptor_set, set);
+   push_set->surface_tracker.written |= BITFIELD_BIT(binding);
+}
+
+static inline void
+anv_descriptor_set_track_sampler_write(struct anv_descriptor_set *set,
+                                       uint32_t binding)
+{
+   if (!set->is_push)
+      return;
+
+   struct anv_push_descriptor_set *push_set =
+      container_of(set, struct anv_push_descriptor_set, set);
+   push_set->sampler_tracker.written |= BITFIELD_BIT(binding);
+}
+
 bool
 anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
                              struct anv_push_descriptor_set *push_set,
@@ -1845,6 +1881,13 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
       vk_descriptor_set_layout_ref(&layout->vk);
       set->layout = layout;
       set->generate_surface_states = 0;
+
+      push_write_tracker_reset(
+         push_set, &push_set->surface_tracker,
+         layout->descriptor_buffer_surface_size);
+      push_write_tracker_reset(
+         push_set, &push_set->sampler_tracker,
+         layout->descriptor_buffer_sampler_size);
    }
 
    assert(set->is_push && set->buffer_views);
@@ -2024,15 +2067,21 @@ anv_descriptor_set_write_image_view(struct anv_device *device,
       .sampler = sampler,
    };
 
-   void *desc_surface_map = set->surfaces.state.map +
+   const uint32_t desc_surface_offset =
       bind_layout->descriptor_surface_offset +
       element * bind_layout->descriptor_surface_stride;
+   void *desc_surface_map = set->surfaces.state.map + desc_surface_offset;
 
    enum anv_descriptor_data data =
       bind_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ?
       anv_descriptor_data_for_type(device->physical, set->layout->binding_mode,
                                    set->layout->vk.flags, type) :
       bind_layout->data;
+
+   anv_descriptor_set_track_surface_write(set, binding);
+   if ((data & ANV_DESCRIPTOR_SAMPLER) &&
+       set->layout->binding_mode == ANV_SHADER_BINDING_MODE_LEGACY)
+      anv_descriptor_set_track_sampler_write(set, binding);
 
    if (data & ANV_DESCRIPTOR_INDIRECT_SAMPLED_IMAGE) {
       struct anv_image_descriptor desc_data[3];
@@ -2172,9 +2221,12 @@ anv_descriptor_set_write_buffer_view(struct anv_device *device,
                                    set->layout->vk.flags, type) :
       bind_layout->data;
 
-   void *desc_map = set->surfaces.state.map +
-                    bind_layout->descriptor_surface_offset +
-                    element * bind_layout->descriptor_surface_stride;
+   const uint32_t desc_offset =
+      bind_layout->descriptor_surface_offset +
+      element * bind_layout->descriptor_surface_stride;
+   void *desc_map = set->surfaces.state.map + desc_offset;
+
+   anv_descriptor_set_track_surface_write(set, binding);
 
    if (buffer_view == NULL) {
       if (data & ANV_DESCRIPTOR_SURFACE)
@@ -2274,9 +2326,12 @@ anv_descriptor_set_write_buffer(struct anv_device *device,
                                    set->layout->vk.flags, type) :
       bind_layout->data;
 
-   void *desc_map = set->surfaces.state.map +
-                    bind_layout->descriptor_surface_offset +
-                    element * bind_layout->descriptor_surface_stride;
+   const uint32_t desc_offset =
+      bind_layout->descriptor_surface_offset +
+      element * bind_layout->descriptor_surface_stride;
+   void *desc_map = set->surfaces.state.map + desc_offset;
+
+   anv_descriptor_set_track_surface_write(set, binding);
 
    if (buffer == NULL) {
       if (data & ANV_DESCRIPTOR_SURFACE)
@@ -2366,6 +2421,8 @@ anv_descriptor_set_write_inline_uniform_data(struct anv_device *device,
    void *desc_map = set->surfaces.state.map +
                     bind_layout->descriptor_surface_offset;
 
+   anv_descriptor_set_track_surface_write(set, binding);
+
    memcpy(desc_map + offset, data, size);
 }
 
@@ -2394,9 +2451,13 @@ anv_descriptor_set_write_acceleration_structure(struct anv_device *device,
    }
    assert(sizeof(desc_data) <= bind_layout->descriptor_surface_stride);
 
-   void *desc_map = set->surfaces.state.map +
-                    bind_layout->descriptor_surface_offset +
-                    element * bind_layout->descriptor_surface_stride;
+   const uint32_t desc_offset =
+      bind_layout->descriptor_surface_offset +
+      element * bind_layout->descriptor_surface_stride;
+   void *desc_map = set->surfaces.state.map + desc_offset;
+
+   anv_descriptor_set_track_surface_write(set, binding);
+
    memcpy(desc_map, &desc_data, sizeof(desc_data));
 }
 

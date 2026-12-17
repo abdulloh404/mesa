@@ -3653,7 +3653,6 @@ struct anv_descriptor_set_layout {
 
    /* Total number of descriptors */
    uint32_t descriptor_count;
-
    /* Shader stages affected by this descriptor set */
    uint16_t shader_stages;
 
@@ -3800,6 +3799,12 @@ struct anv_buffer_view {
    struct anv_buffer_state storage;
 };
 
+/** Track written bindings in the push descriptor */
+struct anv_push_descriptor_set_tracker {
+   /** Bitfield of written descriptor bindings */
+   uint32_t written;
+};
+
 struct anv_push_descriptor_set {
    struct anv_descriptor_set set;
 
@@ -3811,6 +3816,12 @@ struct anv_push_descriptor_set {
     * dispatch command.
     */
    bool set_used_on_gpu;
+
+   /** Write tracking for anv_descriptor_set::surfaces::mem */
+   struct anv_push_descriptor_set_tracker surface_tracker;
+
+   /** Write tracking for anv_descriptor_set::samplers::mem */
+   struct anv_push_descriptor_set_tracker sampler_tracker;
 
    struct anv_buffer_view buffer_views[MAX_PUSH_DESCRIPTORS];
 };
