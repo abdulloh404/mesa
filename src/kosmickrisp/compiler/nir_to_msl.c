@@ -2069,16 +2069,10 @@ alu_fp_math_mode_pragma(struct nir_to_msl_ctx *ctx, const nir_alu_instr *alu)
 {
    unsigned fp_math_ctrl = alu->fp_math_ctrl;
 
-   /* TODO_KOSMICKRISP Investigate why bcsel do not have inf nan preserve */
-   if (alu->op == nir_op_bcsel) {
-      for (unsigned i = 0; i < 3; i++) {
-         const nir_instr *parent = nir_def_instr(alu->src[i].src.ssa);
-         if (parent->type == nir_instr_type_alu) {
-            const nir_alu_instr *src_alu = nir_instr_as_alu(parent);
-            fp_math_ctrl |= src_alu->fp_math_ctrl;
-         }
-      }
-   }
+   /* A select only moves bits, but Metal puts the fast math flags on it and
+    * then assumes that the result is never NAN. */
+   if (alu->op == nir_op_bcsel)
+      return "safe";
 
    /* KK_WORKAROUND_14 Since comparison operations must always preserve NANs,
     * this is always applied */
@@ -2129,9 +2123,19 @@ instr_to_msl(struct nir_to_msl_ctx *ctx, nir_instr *instr)
    case nir_instr_type_tex:
       tex_to_msl(ctx, nir_instr_as_tex(instr));
       break;
-   case nir_instr_type_intrinsic:
-      intrinsic_to_msl(ctx, nir_instr_as_intrinsic(instr));
+   case nir_instr_type_intrinsic: {
+      nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+      /* Printed as "bound check ? load : 0". Under fast math Metal would
+       * assume that the result is never NAN. */
+      const bool select =
+         intr->intrinsic == nir_intrinsic_load_global_constant_bounded;
+      if (select)
+         P_IND(ctx, "{\n#pragma METAL fp math_mode(safe)\n");
+      intrinsic_to_msl(ctx, intr);
+      if (select)
+         P_IND(ctx, "}\n");
       break;
+   }
    case nir_instr_type_load_const:
       // consts get inlined into their uses
       break;
