@@ -220,6 +220,9 @@ crocus_fence_flush(struct pipe_context *ctx,
          crocus_batch_flush(&ice->batches[i]);
    }
 
+   /* The context may not draw again for a while */
+   crocus_drain_deleted_variants(ice);
+
    if (!out_fence)
       return;
 

@@ -403,41 +403,62 @@ crocus_free_shader_variants(struct crocus_context *ice,
 }
 
 /**
- * \p ish is being deleted by this context: free the variants this context has
- * of it.  Other contexts keep theirs until they are destroyed.  A context
- * that still has the shader bound can make a new variant.
+ * Free the variants this context has of shaders deleted since the last call.
+ * Called on this context's thread, while no shader offset is held: at the
+ * start of a draw or a dispatch, on a flush, and when the context deletes a
+ * shader.
+ */
+void
+crocus_drain_deleted_variants(struct crocus_context *ice)
+{
+   struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
+   struct list_head deleted;
+
+   if (!p_atomic_read(&ice->shaders.deleted_pending))
+      return;
+
+   list_inithead(&deleted);
+   simple_mtx_lock(&screen->variants_lock);
+   list_splicetail(&ice->shaders.deleted_variants, &deleted);
+   list_inithead(&ice->shaders.deleted_variants);
+   p_atomic_set(&ice->shaders.deleted_pending, false);
+   simple_mtx_unlock(&screen->variants_lock);
+
+   list_for_each_entry_safe(struct crocus_shader_variants, variants,
+                            &deleted, deleted_link)
+      crocus_free_shader_variants(ice, variants);
+}
+
+/**
+ * Hand all variants of \p ish over to the contexts they belong to, each
+ * frees them on its own thread.  Only links existing records, so it cannot
+ * fail, and it can be called on any thread.
+ */
+void
+crocus_retire_shader_variants(struct crocus_uncompiled_shader *ish)
+{
+   simple_mtx_lock(&ish->screen->variants_lock);
+   list_for_each_entry_safe(struct crocus_shader_variants, variants,
+                            &ish->variants, ish_link) {
+      struct crocus_context *owner = variants->ice;
+
+      list_delinit(&variants->ish_link);
+      list_addtail(&variants->deleted_link, &owner->shaders.deleted_variants);
+      p_atomic_set(&owner->shaders.deleted_pending, true);
+   }
+   simple_mtx_unlock(&ish->screen->variants_lock);
+}
+
+/**
+ * \p ish is being deleted by this context: retire its variants, and free this
+ * context's own here, as it may not draw again for a while.
  */
 void
 crocus_delete_shader_variants(struct crocus_context *ice,
                               struct crocus_uncompiled_shader *ish)
 {
-   struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
-   struct crocus_shader_variants *own = NULL;
-
-   simple_mtx_lock(&screen->variants_lock);
-   list_for_each_entry(struct crocus_shader_variants, variants,
-                       &ish->variants, ish_link) {
-      if (variants->ice == ice) {
-         own = variants;
-         list_delinit(&own->ish_link);
-         break;
-      }
-   }
-   simple_mtx_unlock(&screen->variants_lock);
-
-   if (own)
-      crocus_free_shader_variants(ice, own);
-}
-
-/** \p ish is going away: the variants left stay with their contexts. */
-void
-crocus_unlink_shader_variants(struct crocus_uncompiled_shader *ish)
-{
-   simple_mtx_lock(&ish->screen->variants_lock);
-   list_for_each_entry_safe(struct crocus_shader_variants, variants,
-                            &ish->variants, ish_link)
-      list_delinit(&variants->ish_link);
-   simple_mtx_unlock(&ish->screen->variants_lock);
+   crocus_retire_shader_variants(ish);
+   crocus_drain_deleted_variants(ice);
 }
 
 /** Drop a reference; at zero the slot's bytes are dead until a compaction. */
@@ -728,6 +749,8 @@ crocus_init_program_cache(struct crocus_context *ice)
    ice->shaders.num_pending_release = 0;
    ice->shaders.check_compaction = false;
    list_inithead(&ice->shaders.api_variants);
+   list_inithead(&ice->shaders.deleted_variants);
+   ice->shaders.deleted_pending = false;
    if (!ice->shaders.cache || !ice->shaders.slots)
       return false;
 
@@ -753,7 +776,9 @@ crocus_destroy_program_cache(struct crocus_context *ice)
 {
    struct crocus_screen *screen = (struct crocus_screen *)ice->ctx.screen;
 
-   /* From here on no shader leads to this context */
+   /* From here on no shader leads to this context.  deleted_variants needs
+    * no care: what is in it is in api_variants, too.
+    */
    simple_mtx_lock(&screen->variants_lock);
    list_for_each_entry(struct crocus_shader_variants, variants,
                        &ice->shaders.api_variants, ice_link)

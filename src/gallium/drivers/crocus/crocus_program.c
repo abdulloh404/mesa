@@ -3032,7 +3032,8 @@ crocus_destroy_shader_state(struct crocus_uncompiled_shader *ish)
       pipe_resource_reference(&ish->const_data_state.res, NULL);
    }
 
-   crocus_unlink_shader_variants(ish);
+   /* Variants made after the shader was deleted, by a context still using it */
+   crocus_retire_shader_variants(ish);
 
    crocus_shader_binary_unref(ish->precompiled);
    free(ish->precompiled_key);

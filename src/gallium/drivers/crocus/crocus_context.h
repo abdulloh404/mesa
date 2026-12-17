@@ -481,17 +481,20 @@ struct crocus_compiled_shader {
 /**
  * The variants of one API shader in one context, so that deleting the shader
  * finds them without searching the context's cache table.  The list and the
- * variants in it belong to the context's own thread; the link in the shader
- * may be used from any context's thread, under crocus_screen::variants_lock.
+ * variants in it belong to the context's own thread; ish_link and
+ * deleted_link may be used from any context's thread, under
+ * crocus_screen::variants_lock.
  */
 struct crocus_shader_variants {
    struct crocus_context *ice;
    /** crocus_compiled_shader::link */
    struct list_head list;
-   /** In crocus_uncompiled_shader::variants, as long as the shader exists. */
+   /** In crocus_uncompiled_shader::variants, until they are retired. */
    struct list_head ish_link;
    /** In crocus_context::shaders.api_variants. */
    struct list_head ice_link;
+   /** In crocus_context::shaders.deleted_variants, once it is deleted. */
+   struct list_head deleted_link;
 };
 
 /**
@@ -627,6 +630,14 @@ struct crocus_context {
 
       /** Every crocus_shader_variants of this context. */
       struct list_head api_variants;
+      /**
+       * Those whose shader was deleted, in any context: this context frees
+       * them in crocus_drain_deleted_variants().  Under
+       * crocus_screen::variants_lock; deleted_pending is set while the list
+       * is not empty and may be read without it.
+       */
+      struct list_head deleted_variants;
+      bool deleted_pending;
 
       struct crocus_bo *cache_bo;
       uint32_t cache_next_offset;
@@ -1087,7 +1098,8 @@ void crocus_bind_variant(struct crocus_context *ice,
 void crocus_release_pending_variants(struct crocus_context *ice);
 void crocus_delete_shader_variants(struct crocus_context *ice,
                                    struct crocus_uncompiled_shader *ish);
-void crocus_unlink_shader_variants(struct crocus_uncompiled_shader *ish);
+void crocus_drain_deleted_variants(struct crocus_context *ice);
+void crocus_retire_shader_variants(struct crocus_uncompiled_shader *ish);
 
 static inline uint32_t
 crocus_shader_offset(const struct crocus_compiled_shader *shader)

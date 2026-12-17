@@ -191,7 +191,10 @@ struct crocus_screen {
    /** Global program_string_id counter (see get_program_string_id()) */
    unsigned program_id;
 
-   /** Protects crocus_uncompiled_shader::variants of every shader. */
+   /**
+    * Protects crocus_uncompiled_shader::variants of every shader and
+    * crocus_context::shaders.deleted_variants of every context.
+    */
    simple_mtx_t variants_lock;
 
    /** Precompile shaders at link time?  (Can be disabled for debugging.) */
