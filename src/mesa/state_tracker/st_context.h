@@ -263,7 +263,10 @@ struct st_context
    struct util_dynarray release_resources;
    unsigned release_counter;
 
-   struct st_common_variant *vp_variant;
+   /* Inputs of the bound vertex shader variant (VERT_BIT_*).  A copy, because
+    * another context can free the variant while it is bound here.
+    */
+   GLbitfield vp_inputs_read;
 
    struct {
       struct pipe_resource *pixelmap_texture;
