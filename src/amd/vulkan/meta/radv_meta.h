@@ -158,6 +158,14 @@ enum radv_meta_htile_preserve_flags {
    RADV_HTILE_DYNAMIC_ZRANGE_PRECISION = BITFIELD_BIT(31),
 };
 
+static inline bool
+radv_meta_decompress_needs_htile_clear(const struct radv_device *device, const struct radv_image *image,
+                                       VkImageAspectFlags aspects, bool use_draw_based_decompression)
+{
+   return (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) ||
+          (!use_draw_based_decompression && !radv_image_decompress_htile_on_image_stores(device, image));
+}
+
 VkResult radv_device_init_meta(struct radv_device *device);
 void radv_device_finish_meta(struct radv_device *device);
 
@@ -429,6 +437,8 @@ uint32_t radv_clear_dcc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *i
 uint32_t radv_clear_htile_rmw(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image,
                               const VkImageSubresourceRange *range, uint32_t value,
                               enum radv_meta_htile_preserve_flags flags);
+bool radv_htile_clear_needs_rmw(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image,
+                                const VkImageSubresourceRange *range, enum radv_meta_htile_preserve_flags flags);
 uint32_t radv_clear_htile_rmw_to_uncompressed(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image,
                                               const VkImageSubresourceRange *range,
                                               enum radv_meta_htile_preserve_flags preserve);
