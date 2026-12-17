@@ -3510,6 +3510,11 @@ tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer
             assert((uintptr_t)clientptr_range->start % tc->map_buffer_alignment == 0);
 
             struct tc_clientptr_storage *new_storage = CALLOC_STRUCT(tc_clientptr_storage);
+            if (!new_storage) {
+               simple_mtx_unlock(&tres->cpu_storage_lock);
+               return NULL;
+            }
+
             new_storage->b = *clientptr_range;
             clientptr_range->start = NULL;
             clientptr_range->size = 0;
