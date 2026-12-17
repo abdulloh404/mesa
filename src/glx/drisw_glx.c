@@ -685,11 +685,16 @@ driswCreateScreen(int screen, struct glx_display *priv, enum glx_driver glx_driv
    __GLXDRIscreen *psp;
    struct drisw_screen *psc;
    const struct dri_loader_funcs *loader_funcs;
-   bool kopper_disable = debug_get_bool_option("LIBGL_KOPPER_DISABLE", false);
 
    /* this is only relevant if zink bits are set */
    glx_driver &= (GLX_DRIVER_ZINK_INFER | GLX_DRIVER_ZINK_YES);
-   const char *driver = glx_driver && !kopper_disable ? "zink" : "swrast";
+#if DETECT_OS_APPLE
+   /* No Vulkan driver on macOS has an XCB surface, so kopper cannot present. Zink presents through drisw instead. */
+   const bool use_kopper = false;
+#else
+   const bool use_kopper = glx_driver && !debug_get_bool_option("LIBGL_KOPPER_DISABLE", false);
+#endif
+   const char *driver = use_kopper ? "zink" : "swrast";
 
    psc = calloc(1, sizeof *psc);
    if (psc == NULL)
@@ -697,7 +702,7 @@ driswCreateScreen(int screen, struct glx_display *priv, enum glx_driver glx_driv
    psc->kopper = !strcmp(driver, "zink");
    psc->base.driverName = strdup(driver);
 
-   if (glx_driver)
+   if (use_kopper)
       loader_funcs = &loader_funcs_noshm;
 #ifdef HAVE_SYS_SHM_H
    else if (!x11_xcb_display_supports_xshm(XGetXCBConnection(priv->dpy), &xshm_opcode))
@@ -705,7 +710,7 @@ driswCreateScreen(int screen, struct glx_display *priv, enum glx_driver glx_driv
 #endif
    else
       loader_funcs = &loader_funcs_shm;
-   priv->driver = glx_driver ? GLX_DRIVER_ZINK_YES : GLX_DRIVER_SW;
+   priv->driver = use_kopper ? GLX_DRIVER_ZINK_YES : GLX_DRIVER_SW;
 
 #if DETECT_OS_APPLE
    /* glxext.c sets GLX_DRIVER_ZINK_YES from the environment.  The frontend reads this flag only. */
@@ -727,7 +732,7 @@ driswCreateScreen(int screen, struct glx_display *priv, enum glx_driver glx_driv
    psp->createDrawable = driswCreateDrawable;
    psp->swapBuffers = driswSwapBuffers;
 
-   if (!glx_driver)
+   if (!use_kopper)
       psp->copySubBuffer = drisw_copy_sub_buffer;
 
    if (psc->kopper) {
@@ -756,7 +761,7 @@ driswCreateScreen(int screen, struct glx_display *priv, enum glx_driver glx_driv
    free(psc);
 
    if (glx_driver & GLX_DRIVER_ZINK_YES && !driver_name_is_inferred)
-      CriticalErrorMessageF("failed to load driver: %s\n", driver);
+      CriticalErrorMessageF("failed to load driver: zink\n");
 
    return NULL;
 }

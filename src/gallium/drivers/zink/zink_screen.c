@@ -46,6 +46,7 @@
 #include "util/u_string.h"
 #include "util/perf/u_trace.h"
 #include "util/u_transfer_helper.h"
+#include "util/box.h"
 #include "util/hex.h"
 #include "util/bitscan.h"
 #include "util/u_qsort.h"
@@ -54,6 +55,7 @@
 #include "util/u_cpu_detect.h"
 
 #include "vl/vl_video_buffer.h"
+#include "frontend/sw_winsys.h"
 
 #ifdef HAVE_LIBDRM
 #include <xf86drm.h>
@@ -1783,6 +1785,11 @@ zink_destroy_screen(struct pipe_screen *pscreen)
    }
    slab_destroy_parent(&screen->transfer_pool);
    zink_resource_struct_pools_deinit(screen);
+   if (screen->sw_present.winsys) {
+      if (screen->sw_present.dt)
+         screen->sw_present.winsys->displaytarget_destroy(screen->sw_present.winsys, screen->sw_present.dt);
+      simple_mtx_destroy(&screen->sw_present.lock);
+   }
    ralloc_free(screen);
    glsl_type_singleton_decref();
 }
@@ -2145,6 +2152,48 @@ init_queue(struct zink_screen *screen)
       screen->queue_video_decode = screen->queue;
 }
 
+/* A loader that can only put images (drisw) gets the frame copied into a displaytarget of its winsys. */
+static void
+zink_sw_present(struct zink_screen *screen, struct pipe_context *pctx, struct pipe_resource *pres,
+                void *winsys_drawable_handle, unsigned nboxes, struct pipe_box *sub_box)
+{
+   struct sw_winsys *ws = screen->sw_present.winsys;
+   struct pipe_transfer *xfer = NULL;
+   struct pipe_box box;
+   unsigned width = pres->width0, height = pres->height0;
+
+   u_box_2d(0, 0, width, height, &box);
+   void *src = pctx->texture_map(pctx, pres, 0, PIPE_MAP_READ, &box, &xfer);
+   if (!src)
+      return;
+
+   simple_mtx_lock(&screen->sw_present.lock);
+   if (!screen->sw_present.dt || screen->sw_present.format != pres->format ||
+       screen->sw_present.width != width || screen->sw_present.height != height) {
+      if (screen->sw_present.dt)
+         ws->displaytarget_destroy(ws, screen->sw_present.dt);
+      screen->sw_present.dt = ws->displaytarget_create(ws, PIPE_BIND_DISPLAY_TARGET, pres->format, width, height,
+                                                       64, NULL, &screen->sw_present.stride);
+      if (screen->sw_present.dt) {
+         screen->sw_present.format = pres->format;
+         screen->sw_present.width = width;
+         screen->sw_present.height = height;
+      }
+   }
+
+   if (screen->sw_present.dt) {
+      void *dst = ws->displaytarget_map(ws, screen->sw_present.dt, PIPE_MAP_WRITE);
+      if (dst) {
+         util_copy_rect(dst, pres->format, screen->sw_present.stride, 0, 0, width, height, src, xfer->stride, 0, 0);
+         ws->displaytarget_unmap(ws, screen->sw_present.dt);
+         ws->displaytarget_display(ws, screen->sw_present.dt, winsys_drawable_handle, nboxes, sub_box);
+      }
+   }
+   simple_mtx_unlock(&screen->sw_present.lock);
+
+   pctx->texture_unmap(pctx, xfer);
+}
+
 static void
 zink_flush_frontbuffer(struct pipe_screen *pscreen,
                        struct pipe_context *pctx,
@@ -2158,9 +2207,12 @@ zink_flush_frontbuffer(struct pipe_screen *pscreen,
    struct zink_resource *res = zink_resource(pres);
    struct zink_context *ctx = zink_context(pctx);
 
-   /* if the surface is no longer a swapchain, this is a no-op */
-   if (!zink_is_swapchain(res))
+   /* if the surface is no longer a swapchain, this is a no-op unless the loader presents by copying */
+   if (!zink_is_swapchain(res)) {
+      if (screen->sw_present.winsys)
+         zink_sw_present(screen, pctx, pres, winsys_drawable_handle, nboxes, sub_box);
       return;
+   }
 
    ctx = zink_tc_context_unwrap(pctx);
 
@@ -4399,6 +4451,19 @@ zink_create_screen(struct sw_winsys *winsys, const struct pipe_screen_config *co
    }
 
    return &ret->base;
+}
+
+struct pipe_screen *
+zink_create_screen_sw_present(struct sw_winsys *winsys, const struct pipe_screen_config *config)
+{
+   struct pipe_screen *pscreen = zink_create_screen(winsys, config);
+   if (pscreen && winsys) {
+      struct zink_screen *screen = zink_screen(pscreen);
+      screen->sw_present.winsys = winsys;
+      simple_mtx_init(&screen->sw_present.lock, mtx_plain);
+   }
+
+   return pscreen;
 }
 
 static inline int
