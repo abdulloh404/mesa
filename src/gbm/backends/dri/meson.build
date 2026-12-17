@@ -12,7 +12,7 @@ if with_platform_wayland
   endif
 endif
 
-shared_library(
+dri_gbm = shared_library(
   'dri_gbm',
   files('gbm_dri.c', 'gbm_driint.h'),
   include_directories : [inc_gallium, incs_gbm_dri, inc_loader, inc_st_dri, inc_gallium_aux],
@@ -26,4 +26,5 @@ shared_library(
   name_prefix : '',
 )
 
-devenv.set('GBM_BACKENDS_PATH', meson.current_build_dir())
+dri_gbm_dir = meson.current_build_dir()
+devenv.set('GBM_BACKENDS_PATH', dri_gbm_dir)
