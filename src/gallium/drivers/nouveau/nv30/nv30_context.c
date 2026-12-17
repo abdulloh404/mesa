@@ -254,7 +254,7 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
    nv40_verttex_init(pipe);
    nv30_draw_init(pipe);
 
-   nv30->blitter = util_blitter_create(pipe);
+   nv30->blitter = util_blitter_create(pipe, 0);
    if (!nv30->blitter) {
       nv30_context_destroy(pipe);
       return NULL;

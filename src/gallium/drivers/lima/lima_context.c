@@ -222,7 +222,7 @@ lima_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
 
    slab_create_child(&ctx->transfer_pool, &screen->transfer_pool);
 
-   ctx->blitter = util_blitter_create(&ctx->base);
+   ctx->blitter = util_blitter_create(&ctx->base, 0);
    if (!ctx->blitter)
       goto err_out;
 

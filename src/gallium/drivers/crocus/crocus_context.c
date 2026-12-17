@@ -281,7 +281,7 @@ crocus_create_context(struct pipe_screen *pscreen, void *priv, unsigned flags)
    genX_call(devinfo, crocus_init_blorp, ice);
    genX_call(devinfo, crocus_init_query, ice);
 
-   ice->blitter = util_blitter_create(&ice->ctx);
+   ice->blitter = util_blitter_create(&ice->ctx, 0);
    if (ice->blitter == NULL)
       return NULL;
    int priority = 0;

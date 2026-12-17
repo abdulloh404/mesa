@@ -194,7 +194,7 @@ vc4_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
 	vc4->base.stream_uploader = vc4->uploader;
 	vc4->base.const_uploader = vc4->uploader;
 
-	vc4->blitter = util_blitter_create(pctx);
+	vc4->blitter = util_blitter_create(pctx, 0);
         if (!vc4->blitter)
                 goto fail;
 

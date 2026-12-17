@@ -614,6 +614,8 @@ panfrost_should_afbc(struct panfrost_device *dev,
    /* For one tile, AFBC is a loss compared to u-interleaved */
    if (pres->base.width0 <= 16 && pres->base.height0 <= 16)
       return false;
+   if (os_get_option("PAN_AFBC_MIN16") && (pres->base.width0 < 16 || pres->base.height0 < 16))
+      return false;
 
    /* AFBC headers point to their tile with a 32-bit offset, so we can't
     * have a body size that's bigger than UINT32_MAX. */
@@ -1544,6 +1546,284 @@ panfrost_can_discard(struct pipe_resource *resource, const struct pipe_box *box,
            !(rsrc->bo->flags & PAN_BO_SHARED));
 }
 
+static void
+pan_debug_selftest_one(struct panfrost_context *ctx, unsigned W)
+{
+   struct pipe_context *pctx = &ctx->base;
+
+   /* a */
+   struct pipe_resource tmpl = {0};
+   tmpl.target = PIPE_TEXTURE_2D;
+   tmpl.format = PIPE_FORMAT_R32_UINT;
+   tmpl.width0 = W;
+   tmpl.height0 = 1;
+   tmpl.depth0 = 1;
+   tmpl.array_size = 1;
+   tmpl.bind = PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW;
+   tmpl.usage = PIPE_USAGE_DEFAULT;
+
+   struct pipe_resource *psrc =
+      pctx->screen->resource_create(pctx->screen, &tmpl);
+   if (!psrc)
+      return;
+
+   struct panfrost_resource *src = pan_resource(psrc);
+
+   /* b */
+   if (src->modifier != DRM_FORMAT_MOD_LINEAR) {
+      fprintf(stderr, "STGSELF W=%u skip mod=0x%llx\n",
+              W, (unsigned long long)src->modifier);
+      pipe_resource_reference(&psrc, NULL);
+      return;
+   }
+
+   /* c */
+   if (panfrost_bo_mmap(src->bo)) {
+      pipe_resource_reference(&psrc, NULL);
+      return;
+   }
+
+   uint32_t *p = (uint32_t *)((uint8_t *)src->bo->ptr.cpu +
+                              src->plane.layout.slices[0].offset_B);
+   for (unsigned x = 0; x < W; x++)
+      p[x] = x;
+
+   BITSET_SET(src->valid.data, 0);
+
+   /* d */
+   struct pipe_box box;
+   u_box_2d(0, 0, W, 1, &box);
+
+   struct panfrost_resource *stg = pan_alloc_staging(ctx, src, 0, &box);
+   if (!stg) {
+      pipe_resource_reference(&psrc, NULL);
+      return;
+   }
+
+   struct pipe_resource *pstg = &stg->base;
+
+   struct panfrost_transfer t = {0};
+   t.base.resource = psrc;
+   t.base.level = 0;
+   t.base.box = box;
+   t.staging.rsrc = pstg;
+   t.staging.box = box;
+
+   pan_blit_to_staging(pctx, &t);
+   panfrost_flush_writer(ctx, stg, "selftest");
+   panfrost_resource_wait(stg, ctx, INT64_MAX, false);
+
+   /* e */
+   if (panfrost_bo_mmap(stg->bo)) {
+      pipe_resource_reference(&pstg, NULL);
+      pipe_resource_reference(&psrc, NULL);
+      return;
+   }
+
+   const uint32_t *out = (const uint32_t *)((const uint8_t *)stg->bo->ptr.cpu +
+                                            stg->plane.layout.slices[0].offset_B);
+
+   /* f */
+   int first1 = -1;
+   int d_end = 0;
+   int prev_d = 0;
+   unsigned bad = 0;
+
+   for (unsigned x = 0; x < W; x++) {
+      int d = (int)x - (int)out[x];
+
+      if (d != 0 && first1 == -1)
+         first1 = (int)x;
+
+      if (d < 0 || (x > 0 && d < prev_d))
+         bad++;
+
+      prev_d = d;
+      if (x == W - 1)
+         d_end = d;
+   }
+
+   fprintf(stderr, "STGSELF W=%u first=%d d_end=%d bad=%u\n",
+           W, first1, d_end, bad);
+
+   /* g */
+   pipe_resource_reference(&pstg, NULL);
+   pipe_resource_reference(&psrc, NULL);
+}
+
+static void
+pan_debug_staging_selftest(struct panfrost_context *ctx)
+{
+   static bool done;
+   if (done)
+      return;
+   done = true;
+
+   static const unsigned widths[] = {
+      256, 1024, 2048, 4096,
+      7785, 7893, 12879, 13118, 13632, 16153, 16227, 16307, 16338,
+   };
+
+   for (unsigned i = 0; i < ARRAY_SIZE(widths); i++)
+      pan_debug_selftest_one(ctx, widths[i]);
+
+   for (unsigned w = 7780; w <= 7900; w++)
+      pan_debug_selftest_one(ctx, w);
+}
+
+static void
+pan_debug_check_staging(struct panfrost_context *ctx,
+                        struct panfrost_transfer *transfer,
+                        struct panfrost_resource *rsrc,
+                        struct panfrost_resource *staging)
+{
+   if (!os_get_option("PAN_FORCE_STAGING") ||
+       drm_is_afbc(rsrc->modifier) ||
+       drm_is_afrc(rsrc->modifier))
+      return;
+
+   pan_debug_staging_selftest(ctx);
+
+   if (rsrc->modifier != DRM_FORMAT_MOD_ARM_16X16_BLOCK_U_INTERLEAVED &&
+       rsrc->modifier != DRM_FORMAT_MOD_LINEAR) {
+      fprintf(stderr, "STGDBG: skip mod=0x%llx\n",
+              (unsigned long long)rsrc->modifier);
+      return;
+   }
+
+   panfrost_flush_writer(ctx, rsrc, "debug check staging ref");
+   panfrost_resource_wait(rsrc, ctx, INT64_MAX, false);
+
+   if (panfrost_bo_mmap(rsrc->bo) || panfrost_bo_mmap(staging->bo))
+      return;
+
+   const struct pipe_box *box = &transfer->base.box;
+   unsigned bpp = util_format_get_blocksize(rsrc->base.format);
+   unsigned stride = transfer->base.stride;
+   unsigned layer_stride = transfer->base.layer_stride;
+
+   size_t ref_size = (size_t)layer_stride * box->depth;
+   uint8_t *ref = malloc(ref_size);
+   if (!ref)
+      return;
+
+   if (rsrc->modifier == DRM_FORMAT_MOD_ARM_16X16_BLOCK_U_INTERLEAVED) {
+      transfer->map = ref;
+      panfrost_load_tiled_images(transfer, rsrc);
+      transfer->map = NULL;
+   } else {
+      unsigned level = transfer->base.level;
+      const struct pan_image_slice_layout *slice =
+         &rsrc->plane.layout.slices[level];
+      unsigned src_row = slice->tiled_or_linear.row_stride_B;
+      unsigned src_layer =
+         rsrc->image.props.dim == MALI_TEXTURE_DIMENSION_3D
+            ? slice->tiled_or_linear.surface_stride_B
+            : rsrc->plane.layout.array_stride_B;
+      const uint8_t *src_base = rsrc->bo->ptr.cpu + slice->offset_B;
+
+      for (int z = 0; z < box->depth; z++) {
+         for (int y = 0; y < box->height; y++) {
+            uint8_t *dst = ref + (size_t)z * layer_stride + (size_t)y * stride;
+            const uint8_t *src = src_base +
+                                 (size_t)(box->z + z) * src_layer +
+                                 (size_t)(box->y + y) * src_row +
+                                 (size_t)box->x * bpp;
+            memcpy(dst, src, (size_t)box->width * bpp);
+         }
+      }
+   }
+
+   const uint8_t *staging_ptr = staging->bo->ptr.cpu;
+   unsigned mismatches = 0;
+   unsigned shift_left = 0, shift_right = 0, other = 0;
+   int first_x = -1, last_x = -1;
+   int first_at[65];
+   memset(first_at, 0xff, sizeof(first_at));
+   unsigned count_at[65] = {0};
+   unsigned not_found = 0;
+   unsigned total = box->width * box->height * box->depth;
+
+   for (int z = 0; z < box->depth; z++) {
+      for (int y = 0; y < box->height; y++) {
+         for (int x = 0; x < box->width; x++) {
+            size_t off = (size_t)z * layer_stride +
+                         (size_t)y * stride +
+                         (size_t)x * bpp;
+
+            if (memcmp(staging_ptr + off, ref + off, bpp) != 0) {
+               if (first_x == -1)
+                  first_x = x;
+               last_x = x;
+
+               if (x > 0 && memcmp(staging_ptr + off, ref + off - bpp, bpp) == 0)
+                  shift_left++;
+               else if (x + 1 < box->width &&
+                        memcmp(staging_ptr + off, ref + off + bpp, bpp) == 0)
+                  shift_right++;
+               else
+                  other++;
+
+               bool found = false;
+               for (int d = 1; d <= 64 && d <= x; d++) {
+                  if (memcmp(staging_ptr + off,
+                             ref + off - (size_t)d * bpp, bpp) == 0) {
+                     count_at[d]++;
+                     if (first_at[d] == -1)
+                        first_at[d] = x;
+                     found = true;
+                     break;
+                  }
+               }
+               if (!found)
+                  not_found++;
+
+               if (mismatches < 8) {
+                  uint32_t got = 0, exp = 0, prev = 0, next = 0;
+                  unsigned copy_sz = MIN2(bpp, sizeof(uint32_t));
+
+                  memcpy(&got, staging_ptr + off, copy_sz);
+                  memcpy(&exp, ref + off, copy_sz);
+
+                  if (x > 0)
+                     memcpy(&prev, ref + off - bpp, copy_sz);
+                  if (x + 1 < box->width)
+                     memcpy(&next, ref + off + bpp, copy_sz);
+
+                  fprintf(stderr,
+                          "STGDBG: diff at (x=%d, y=%d, z=%d): "
+                          "got=0x%08x exp=0x%08x (ref[x-1]=0x%08x, ref[x+1]=0x%08x)\n",
+                          x, y, z, got, exp,
+                          prev, next);
+               }
+               mismatches++;
+            }
+         }
+      }
+   }
+
+   if (mismatches > 0) {
+      fprintf(stderr,
+              "STGDBG: SUMMARY fmt=%s %ux%u lvl=%u box=(%d,%d,%d %dx%dx%d) "
+              "mismatch=%u/%u first=%d last=%d L=%u R=%u other=%u\n",
+              util_format_name(rsrc->base.format),
+              rsrc->base.width0, rsrc->base.height0,
+              transfer->base.level,
+              box->x, box->y, box->z, box->width, box->height, box->depth,
+              mismatches, total,
+              first_x, last_x, shift_left, shift_right, other);
+
+      fprintf(stderr, "STGDBG: SHIFTS");
+      for (int d = 1; d <= 64; d++) {
+         if (first_at[d] != -1)
+            fprintf(stderr, " %d:%d:%u", d, first_at[d], count_at[d]);
+      }
+      fprintf(stderr, " nf=%u\n", not_found);
+   }
+
+   free(ref);
+}
+
 static void *
 panfrost_ptr_map(struct pipe_context *pctx, struct pipe_resource *resource,
                  unsigned level,
@@ -1578,7 +1858,8 @@ panfrost_ptr_map(struct pipe_context *pctx, struct pipe_resource *resource,
 
    /* We don't have s/w routines for AFBC/AFRC, so use a staging texture */
    if (drm_is_afbc(rsrc->modifier) ||
-       drm_is_afrc(rsrc->modifier)) {
+       drm_is_afrc(rsrc->modifier) ||
+       (os_get_option("PAN_FORCE_STAGING") && resource->target != PIPE_BUFFER)) {
       struct panfrost_resource *staging =
          pan_alloc_staging(ctx, rsrc, level, box);
       assert(staging);
@@ -1609,6 +1890,7 @@ panfrost_ptr_map(struct pipe_context *pctx, struct pipe_resource *resource,
          pan_blit_to_staging(pctx, transfer);
          panfrost_flush_writer(ctx, staging, "AFBC/AFRC tex read staging blit");
          panfrost_resource_wait(staging, ctx, INT64_MAX, false);
+         pan_debug_check_staging(ctx, transfer, rsrc, staging);
       }
 
       if (panfrost_bo_mmap(staging->bo))
