@@ -4151,6 +4151,8 @@ zink_clientptr_heap_create(struct pipe_screen *pscreen)
 {
    struct zink_screen *screen = zink_screen(pscreen);
    struct zink_clientptr_heap *obj = CALLOC_STRUCT(zink_clientptr_heap);
+   if (!obj)
+      return NULL;
 
    tc_clientptr_heap_init(&obj->b);
 
