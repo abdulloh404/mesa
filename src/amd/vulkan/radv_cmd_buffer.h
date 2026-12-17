@@ -425,6 +425,8 @@ struct radv_cmd_state {
    enum radv_depth_clamp_mode depth_clamp_mode;
    bool depth_clip_enable;
 
+   bool last_cb_render_state_valid; /* all state recorded by radv_emit_cb_render_state */
+   uint8_t last_blend_enable_mask;
    uint32_t last_cb_target_mask;
    uint32_t last_num_instances;
    uint32_t last_first_instance;
