@@ -658,6 +658,7 @@ ddebug_screen_create(struct pipe_screen *screen)
    SCR_INIT(get_sparse_texture_virtual_page_size);
    SCR_INIT(create_vertex_state);
    SCR_INIT(vertex_state_destroy);
+   dscreen->base.transfer_helper = screen->transfer_helper;
    dscreen->base.get_driver_pipe_screen = dd_get_driver_pipe_screen;
    SCR_INIT(is_dmabuf_modifier_supported);
    SCR_INIT(get_dmabuf_modifier_planes);
