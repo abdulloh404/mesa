@@ -62,7 +62,7 @@ brw_or_jay_compile(struct blorp_context *blorp,
 
    /* TODO: .debug_flag = DEBUG_BLORP on Jay */
 
-   if (intel_use_jay(compiler->devinfo, nir)) {
+   if (intel_use_jay(compiler->devinfo, nir) && false) {
       char *error_str = NULL;
       struct jay_compile_params jay_params = {
          .mem_ctx = brw_params->mem_ctx,
