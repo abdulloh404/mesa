@@ -1,7 +1,4 @@
-teflon/deeplabv3.0004,Fail
 teflon/deeplabv3.0009,Fail
-teflon/deeplabv3.0011,Fail
-teflon/deeplabv3.0022,Fail
 teflon/deeplabv3.0052,Fail
 teflon/deeplabv3.0056,Fail
 teflon/deeplabv3.0060,Fail
@@ -29,13 +26,8 @@ teflon/movenet_thunder.0115,Fail
 teflon/movenet_thunder.0118,Fail
 teflon/movenet_thunder.whole,Fail
 
-teflon/posenet_mobilenet_v1.0003,Fail
-teflon/posenet_mobilenet_v1.0007,Fail
-teflon/posenet_mobilenet_v1.0011,Fail
 teflon/posenet_mobilenet_v1.whole,Fail
 
-teflon/ssd_mobilenet_v2.0011,Fail
-teflon/ssd_mobilenet_v2.0052,Fail
 teflon/ssd_mobilenet_v2.whole,Fail
 
 teflon/ssd_mobilenet_v3.whole,Fail

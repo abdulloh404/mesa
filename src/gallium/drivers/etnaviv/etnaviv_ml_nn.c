@@ -1114,7 +1114,8 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->in_image_border_const = operation->input_zero_point;
 
    if (operation->padding_same) {
-      if (operation->stride == 1) {
+      if (operation->stride == 1 ||
+          (operation->depthwise && operation->pooling_first_pixel)) {
          set_input_offset(map, nn_core_version,
                           operation->pad_before_x, operation->pad_before_y);
       } else if (operation->stride == 2 &&
