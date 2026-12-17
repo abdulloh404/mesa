@@ -25,12 +25,12 @@
 #include <inttypes.h>
 #include <stdbool.h>
 #include <fcntl.h>
-#include "drm-uapi/drm_fourcc.h"
-#include "drm-uapi/drm.h"
-#include <xf86drm.h>
 #include "c11/time.h"
 
 #include "anv_private.h"
+#if HAVE_MAGMA
+#include "magma/anv_magma.h"
+#endif
 #include "anv_measure.h"
 #include "anv_shader.h"
 #include "anv_slab_bo.h"
@@ -42,13 +42,9 @@
 #include "vk_common_entrypoints.h"
 #include "vk_util.h"
 #include "vk_deferred_operation.h"
-#include "vk_drm_syncobj.h"
 #include "common/intel_aux_map.h"
 #include "common/intel_common.h"
 #include "common/intel_debug_identifier.h"
-
-#include "i915/anv_device.h"
-#include "xe/anv_device.h"
 
 #include "genxml/gen70_pack.h"
 #include "genxml/genX_bits.h"
@@ -253,39 +249,6 @@ static struct intel_mapped_pinned_buffer_alloc aux_map_allocator = {
    .alloc = intel_aux_map_buffer_alloc,
    .free = intel_aux_map_buffer_free,
 };
-
-static VkResult
-anv_device_setup_context_or_vm(struct anv_device *device,
-                               const VkDeviceCreateInfo *pCreateInfo,
-                               const uint32_t num_queues)
-{
-   switch (device->info->kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      return anv_i915_device_setup_context(device, pCreateInfo, num_queues);
-   case INTEL_KMD_TYPE_XE:
-      return anv_xe_device_setup_vm(device);
-   default:
-      UNREACHABLE("Missing");
-      return VK_ERROR_UNKNOWN;
-   }
-}
-
-static bool
-anv_device_destroy_context_or_vm(struct anv_device *device)
-{
-   switch (device->info->kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      if (device->physical->has_vm_control)
-         return anv_i915_device_destroy_vm(device);
-      else
-         return intel_gem_destroy_context(device->fd, device->context_id);
-   case INTEL_KMD_TYPE_XE:
-      return anv_xe_device_destroy_vm(device);
-   default:
-      UNREACHABLE("Missing");
-      return false;
-   }
-}
 
 static VkResult
 anv_device_init_trtt(struct anv_device *device)
@@ -909,42 +872,19 @@ VkResult anv_CreateDevice(
    anv_device_set_physical(device, physical_device);
    device->kmd_backend = anv_kmd_backend_get(device->info->kmd_type);
 
-   /* XXX(chadv): Can we dup() physicalDevice->fd here? */
-   device->fd = open(physical_device->path, O_RDWR | O_CLOEXEC);
-   if (device->fd == -1) {
-      result = vk_error(device, VK_ERROR_INITIALIZATION_FAILED);
+   result = device->kmd_backend->device_open(device, physical_device);
+   if (result != VK_SUCCESS)
       goto fail_device;
-   }
 
-   if (intel_virtio_init_fd(device->fd) < 0) {
-      result = VK_ERROR_INCOMPATIBLE_DRIVER;
-      goto fail_fd;
-   }
+   device->vk.check_status = device->kmd_backend->device_check_status;
 
-   switch (device->info->kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      device->vk.check_status = anv_i915_device_check_status;
-      break;
-   case INTEL_KMD_TYPE_XE:
-      device->vk.check_status = anv_xe_device_check_status;
-      break;
-   default:
-      UNREACHABLE("Missing");
-   }
-
-   device->vk.copy_sync_payloads = vk_drm_syncobj_copy_payloads;
    device->vk.command_buffer_ops = &anv_cmd_buffer_ops;
-
-   if (physical_device->info.is_virtio)
-      device->vk.sync = intel_virtio_sync_provider(device->fd);
-   else
-      vk_device_set_drm_fd(&device->vk, device->fd);
 
    uint32_t num_queues = 0;
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++)
       num_queues += pCreateInfo->pQueueCreateInfos[i].queueCount;
 
-   result = anv_device_setup_context_or_vm(device, pCreateInfo, num_queues);
+   result = device->kmd_backend->device_setup_context_or_vm(device, pCreateInfo, num_queues);
    if (result != VK_SUCCESS)
       goto fail_fd;
 
@@ -1504,10 +1444,9 @@ VkResult anv_CreateDevice(
  fail_queues_alloc:
    vk_free(&device->vk.alloc, device->queues);
  fail_context_id:
-   anv_device_destroy_context_or_vm(device);
+   device->kmd_backend->device_destroy_context_or_vm(device);
  fail_fd:
-   intel_virtio_unref_fd(device->fd);
-   close(device->fd);
+   device->kmd_backend->device_close(device);
  fail_device:
    vk_device_finish(&device->vk);
  fail_alloc:
@@ -1655,7 +1594,7 @@ void anv_DestroyDevice(
 
    ralloc_free(device->fp64_nir);
 
-   anv_device_destroy_context_or_vm(device);
+   device->kmd_backend->device_destroy_context_or_vm(device);
 
    if (INTEL_DEBUG(DEBUG_BATCH) || INTEL_DEBUG(DEBUG_BATCH_STATS)) {
       for (unsigned i = 0; i < pdevice->queue.family_count; i++) {
@@ -1665,7 +1604,7 @@ void anv_DestroyDevice(
       }
    }
 
-   close(device->fd);
+   device->kmd_backend->device_close(device);
 
    vk_device_finish(&device->vk);
    vk_free(&device->vk.alloc, device);
@@ -1976,6 +1915,7 @@ VkResult anv_AllocateMemory(
    /* The Vulkan spec permits handleType to be 0, in which case the struct is
     * ignored.
     */
+#if DETECT_OS_LINUX
    if (fd_info && fd_info->handleType) {
       /* At the moment, we support only the below handle types. */
       assert(fd_info->handleType ==
@@ -2004,8 +1944,8 @@ VkResult anv_AllocateMemory(
             alloc_flags |= ANV_BO_ALLOC_SCANOUT;
       }
 
-      result = anv_device_import_bo(device, fd_info->fd, alloc_flags,
-                                    client_address, &mem->bo);
+      result = anv_linux_device_import_bo(device, fd_info->fd, alloc_flags,
+                                          client_address, &mem->bo);
       if (result != VK_SUCCESS)
          goto fail;
 
@@ -2039,6 +1979,9 @@ VkResult anv_AllocateMemory(
       close(fd_info->fd);
       goto success;
    }
+#else
+   (void)fd_info;
+#endif
 
    if (mem->vk.host_ptr) {
       if (mem->vk.import_handle_type ==
@@ -2075,20 +2018,30 @@ VkResult anv_AllocateMemory(
    }
 
    /* Regular allocate (not importing memory). */
+#if HAVE_MAGMA
+   if (image && image->magma_dedicated_buf) {
+      result = anv_magma_adopt_dedicated_bo(device, image, alloc_flags,
+                                            client_address, &mem->bo);
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      goto success;
+   }
+#endif
 
    result = anv_device_alloc_bo(device, "user", pAllocateInfo->allocationSize,
                                 alloc_flags, client_address, &mem->bo);
    if (result != VK_SUCCESS)
       goto fail;
 
-   if (image && image->vk.wsi_legacy_scanout) {
+   if (image && image->vk.wsi_legacy_scanout &&
+       device->kmd_backend->linux_sys_driver_ops->set_bo_tiling) {
       /* Some legacy (non-modifiers) consumers need the tiling to be set on
        * the BO.  In this case, we have a dedicated allocation.
        */
       const struct isl_surf *surf = &image->planes[0].primary_surface.isl;
-      result = anv_device_set_bo_tiling(device, mem->bo,
-                                        surf->row_pitch_B,
-                                        surf->tiling);
+      result = device->kmd_backend->linux_sys_driver_ops->set_bo_tiling(
+         device, mem->bo, surf->row_pitch_B, surf->tiling);
       if (result != VK_SUCCESS) {
          anv_device_release_bo(device, mem->bo);
          goto fail;
@@ -2123,49 +2076,6 @@ VkResult anv_AllocateMemory(
    vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
 
    return result;
-}
-
-VkResult anv_GetMemoryFdKHR(
-    VkDevice                                    device_h,
-    const VkMemoryGetFdInfoKHR*                 pGetFdInfo,
-    int*                                        pFd)
-{
-   ANV_FROM_HANDLE(anv_device, dev, device_h);
-   ANV_FROM_HANDLE(anv_device_memory, mem, pGetFdInfo->memory);
-
-   assert(pGetFdInfo->sType == VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR);
-
-   assert(pGetFdInfo->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
-          pGetFdInfo->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
-
-   return anv_device_export_bo(dev, mem->bo, pFd);
-}
-
-VkResult anv_GetMemoryFdPropertiesKHR(
-    VkDevice                                    _device,
-    VkExternalMemoryHandleTypeFlagBits          handleType,
-    int                                         fd,
-    VkMemoryFdPropertiesKHR*                    pMemoryFdProperties)
-{
-   ANV_FROM_HANDLE(anv_device, device, _device);
-
-   switch (handleType) {
-   case VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT:
-      /* dma-buf can be imported as any memory type */
-      pMemoryFdProperties->memoryTypeBits =
-         (1 << device->physical->memory.type_count) - 1;
-      return VK_SUCCESS;
-
-   default:
-      /* The valid usage section for this function says:
-       *
-       *    "handleType must not be one of the handle types defined as
-       *    opaque."
-       *
-       * So opaque handle types fall into the default "unsupported" case.
-       */
-      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
-   }
 }
 
 VkResult anv_GetMemoryHostPointerPropertiesEXT(
@@ -2499,14 +2409,15 @@ VkResult anv_GetCalibratedTimestampsKHR(
                cpu_clock_id = vk_time_domain_to_clockid(next);
 
             uint64_t cpu_timestamp, gpu_timestamp, cpu_delta_timestamp, cpu_end_timestamp;
-            if (!intel_gem_read_correlate_cpu_gpu_timestamp(device->fd,
-                                                            kmd_type,
-                                                            INTEL_ENGINE_CLASS_RENDER,
-                                                            0 /* engine_instance */,
-                                                            cpu_clock_id,
-                                                            &cpu_timestamp,
-                                                            &gpu_timestamp,
-                                                            &cpu_delta_timestamp))
+            if (!device->kmd_backend->read_correlate_cpu_gpu_timestamp(
+                   device->fd,
+                   kmd_type,
+                   INTEL_ENGINE_CLASS_RENDER,
+                   0 /* engine_instance */,
+                   cpu_clock_id,
+                   &cpu_timestamp,
+                   &gpu_timestamp,
+                   &cpu_delta_timestamp))
                return vk_device_set_lost(&device->vk, "Failed to read correlate timestamp %m");
 
             cpu_end_timestamp = cpu_timestamp + cpu_delta_timestamp;
@@ -2543,9 +2454,10 @@ VkResult anv_GetCalibratedTimestampsKHR(
       increment = 1;
       switch (current) {
       case VK_TIME_DOMAIN_DEVICE_KHR:
-         if (!intel_gem_read_render_timestamp(device->fd,
-                                              device->info->kmd_type,
-                                              &pTimestamps[d])) {
+         if (!device->kmd_backend->read_render_timestamp(
+                device->fd,
+                device->info->kmd_type,
+                &pTimestamps[d])) {
             return vk_device_set_lost(&device->vk, "Failed to read the "
                                       "TIMESTAMP register: %m");
          }
@@ -2641,12 +2553,8 @@ anv_device_get_pat_entry(struct anv_device *device,
 struct intel_pagefault_buffer *
 anv_device_alloc_get_vm_faults(struct anv_device *device)
 {
-   if (!device->physical->can_get_vm_faults)
+   if (!device->physical->can_get_vm_faults ||
+       !device->kmd_backend->device_alloc_get_vm_faults)
       return NULL;
-   switch (device->info->kmd_type) {
-   case INTEL_KMD_TYPE_XE:
-      return anv_xe_device_alloc_get_vm_faults(device);
-   default:
-      return NULL;
-   }
+   return device->kmd_backend->device_alloc_get_vm_faults(device);
 }

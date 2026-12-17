@@ -2,21 +2,8 @@
 # SPDX-License-Identifier: MIT
 
 files_libintel_common = files(
-  'i915/intel_engine.c',
-  'i915/intel_engine.h',
-  'i915/intel_gem.c',
-  'i915/intel_gem.h',
-  'xe/intel_device_query.c',
-  'xe/intel_device_query.h',
-  'xe/intel_engine.c',
-  'xe/intel_engine.h',
-  'xe/intel_gem.c',
-  'xe/intel_gem.h',
-  'xe/intel_queue.c',
-  'xe/intel_queue.h',
   'intel_aux_map.c',
   'intel_aux_map.h',
-  'intel_bind_timeline.c',
   'intel_bind_timeline.h',
   'intel_buffer_alloc.h',
   'intel_common.c',
@@ -25,10 +12,6 @@ files_libintel_common = files(
   'intel_compute_slm.h',
   'intel_debug_identifier.h',
   'intel_debug_identifier.c',
-  'intel_engine.c',
-  'intel_engine.h',
-  'intel_gem.c',
-  'intel_gem.h',
   'intel_genX_state_brw.h',
   'intel_genX_state_elk.h',
   'intel_guardband.h',
@@ -46,6 +29,38 @@ files_libintel_common = files(
   'intel_pagefault.c',
   'intel_pagefault.h',
 )
+
+if with_intel_i915
+  files_libintel_common += files(
+    'i915/intel_engine.c',
+    'i915/intel_engine.h',
+    'i915/intel_gem.c',
+    'i915/intel_gem.h',
+  )
+endif
+
+if with_intel_xe
+  files_libintel_common += files(
+    'xe/intel_device_query.c',
+    'xe/intel_device_query.h',
+    'xe/intel_engine.c',
+    'xe/intel_engine.h',
+    'xe/intel_gem.c',
+    'xe/intel_gem.h',
+    'xe/intel_queue.c',
+    'xe/intel_queue.h',
+  )
+endif
+
+if host_machine.system() == 'linux'
+  files_libintel_common += files(
+    'intel_bind_timeline.c',
+    'intel_engine.c',
+    'intel_engine.h',
+    'intel_gem.c',
+    'intel_gem.h',
+  )
+endif
 
 libintel_common_links = [libisl]
 
@@ -74,7 +89,7 @@ if install_intel_gpu_tests and not with_tests
   error('`install-intel-gpu-tests` requires `build-tests`')
 endif
 
-if with_tests and not with_platform_android
+if with_tests and not with_platform_android and with_intel_i915 and with_intel_xe
   foreach g : [['70', 'gfx7'], ['75', 'hsw'], ['80', 'gfx8'],
                ['90', 'gfx9'], ['110', 'gfx11'], ['120', 'gfx12'],
                ['125', 'gfx125'], ['200', 'gfx20'], ['300', 'gfx30']]

@@ -25,54 +25,30 @@
 
 #include "util/macros.h"
 
+#include "intel_common.h"
 #include "intel_engine.h"
+#ifdef HAVE_INTEL_I915
 #include "i915/intel_engine.h"
+#endif
+#ifdef HAVE_INTEL_XE
 #include "xe/intel_engine.h"
+#endif
 
 struct intel_query_engine_info *
 intel_engine_get_info(int fd, enum intel_kmd_type type)
 {
    switch (type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_engine_get_info(fd);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_engine_get_info(fd);
+#endif
    default:
       UNREACHABLE("Missing");
       return NULL;
-   }
-}
-
-int
-intel_engines_count(const struct intel_query_engine_info *info,
-                    enum intel_engine_class engine_class)
-{
-   int count = 0;
-
-   for (int i = 0; i < info->num_engines; i++) {
-      if (info->engines[i].engine_class == engine_class)
-         count++;
-   }
-
-   return count;
-}
-
-const char *
-intel_engines_class_to_string(enum intel_engine_class engine_class)
-{
-   switch (engine_class) {
-   case INTEL_ENGINE_CLASS_RENDER:
-      return "render";
-   case INTEL_ENGINE_CLASS_COPY:
-      return "copy";
-   case INTEL_ENGINE_CLASS_VIDEO:
-      return "video";
-   case INTEL_ENGINE_CLASS_VIDEO_ENHANCE:
-      return "video-enh";
-   case INTEL_ENGINE_CLASS_COMPUTE:
-      return "compute";
-   default:
-      return "unknown";
    }
 }
 
@@ -80,10 +56,14 @@ static bool
 is_guc_semaphore_functional(int fd, const struct intel_device_info *info)
 {
    switch (info->kmd_type) {
+#ifdef HAVE_INTEL_I915
    case INTEL_KMD_TYPE_I915:
       return i915_engines_is_guc_semaphore_functional(fd, info);
+#endif
+#ifdef HAVE_INTEL_XE
    case INTEL_KMD_TYPE_XE:
       return xe_engines_is_guc_semaphore_functional(fd, info);
+#endif
    default:
       UNREACHABLE("Missing");
       return false;
@@ -107,4 +87,26 @@ intel_engines_supported_count(int fd, const struct intel_device_info *info,
    }
 
    return supported ? intel_engines_count(engine_info, engine_class) : 0;
+}
+
+/* Updates intel_device_info fields that has dependencies on intel/common
+ * functions.
+ */
+void intel_common_update_device_info(int fd, struct intel_device_info *devinfo)
+{
+   struct intel_query_engine_info *engine_info;
+   enum intel_engine_class klass;
+
+   engine_info = intel_engine_get_info(fd, devinfo->kmd_type);
+   if (!engine_info)
+      return;
+
+   devinfo->has_compute_engine = intel_engines_count(engine_info,
+                                                     INTEL_ENGINE_CLASS_COMPUTE);
+
+   for (klass = 0; klass < INTEL_ENGINE_CLASS_INVALID; klass++)
+      devinfo->engine_class_supported_count[klass] =
+         intel_engines_supported_count(fd, devinfo, engine_info, klass);
+
+   free(engine_info);
 }

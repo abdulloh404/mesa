@@ -28,16 +28,10 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "util/libdrm.h"
-
 #include "intel_device_info.h"
 #include "intel_hwconfig.h"
 #include "intel_wa.h"
-#include "i915/intel_device_info.h"
-#include "xe/intel_device_info.h"
-#include "virtio/intel_virtio.h"
 
-#include "common/intel_gem.h"
 #include "util/driconf.h"
 #include "util/u_debug.h"
 #include "util/u_string.h"
@@ -1568,6 +1562,103 @@ intel_device_info_update_from_masks(struct intel_device_info *devinfo,
                                      slice_masks, subslice_masks, eu_masks);
 }
 
+void
+intel_device_info_update_dss_topology(struct intel_device_info *devinfo,
+                                      const uint8_t *geo_dss_mask,
+                                      uint32_t geo_dss_num_bytes,
+                                      uint64_t eu_per_dss_mask,
+                                      unsigned l3_banks)
+{
+   intel_device_info_topology_reset_masks(devinfo);
+   /* TGL/DG1/ADL-P: 1 slice x 6 dual sub slices
+    * RKL/ADL-S: 1 slice x 2 dual sub slices
+    * DG2: 8 slices x 4 dual sub slices
+    */
+   if (devinfo->verx10 >= 300) {
+      /* was set by hwconfig */
+   } else if (devinfo->verx10 >= 125) {
+      devinfo->max_slices = 8;
+      devinfo->max_subslices_per_slice = 4;
+   } else {
+      devinfo->max_slices = 1;
+      devinfo->max_subslices_per_slice = 6;
+   }
+   devinfo->max_eus_per_subslice = __builtin_popcount(eu_per_dss_mask);
+   devinfo->subslice_slice_stride = DIV_ROUND_UP(devinfo->max_slices, 8);
+   devinfo->eu_slice_stride = DIV_ROUND_UP(devinfo->max_eus_per_subslice * devinfo->max_subslices_per_slice, 8);
+   devinfo->eu_subslice_stride = DIV_ROUND_UP(devinfo->max_eus_per_subslice, 8);
+
+   assert((sizeof(uint32_t) * 8) >= devinfo->max_subslices_per_slice);
+   assert((sizeof(uint32_t) * 8) >= devinfo->max_eus_per_subslice);
+   assert(INTEL_DEVICE_MAX_SLICES >= devinfo->max_slices);
+   assert(INTEL_DEVICE_MAX_SUBSLICES >= devinfo->max_subslices_per_slice);
+
+   const uint32_t dss_mask_in_slice = (1u << devinfo->max_subslices_per_slice) - 1;
+   struct slice {
+      uint32_t dss_mask;
+      struct {
+         bool enabled;
+         uint64_t eu_mask;
+      } dual_subslice[INTEL_DEVICE_MAX_SUBSLICES];
+   } slices[INTEL_DEVICE_MAX_SLICES] = {};
+
+   /* Compute and fill slices */
+   for (unsigned s = 0; s < devinfo->max_slices; s++) {
+      const unsigned first_bit = s * devinfo->max_subslices_per_slice;
+      const unsigned dss_index = first_bit / 8;
+      const unsigned shift = first_bit % 8;
+
+      assert(geo_dss_num_bytes > dss_index);
+
+      const uint32_t *dss_mask_ptr = (const uint32_t *)&geo_dss_mask[dss_index];
+      uint32_t dss_mask = *dss_mask_ptr;
+      dss_mask >>= shift;
+      dss_mask &= dss_mask_in_slice;
+
+      if (dss_mask) {
+         slices[s].dss_mask = dss_mask;
+         for (uint32_t dss = 0; dss < devinfo->max_subslices_per_slice; dss++) {
+            if ((1u << dss) & slices[s].dss_mask) {
+               slices[s].dual_subslice[dss].enabled = true;
+               slices[s].dual_subslice[dss].eu_mask = eu_per_dss_mask;
+            }
+         }
+      }
+   }
+
+   /* Set devinfo masks */
+   for (unsigned s = 0; s < devinfo->max_slices; s++) {
+      if (!slices[s].dss_mask)
+         continue;
+
+      devinfo->slice_masks |= (1u << s);
+
+      for (unsigned ss = 0; ss < devinfo->max_subslices_per_slice; ss++) {
+         if (!slices[s].dual_subslice[ss].eu_mask)
+            continue;
+
+         devinfo->subslice_masks[s * devinfo->subslice_slice_stride +
+                                 ss / 8] |= (1u << (ss % 8));
+
+         for (unsigned eu = 0; eu < devinfo->max_eus_per_subslice; eu++) {
+            if (!(slices[s].dual_subslice[ss].eu_mask & (1ULL << eu)))
+               continue;
+
+            devinfo->eu_masks[s * devinfo->eu_slice_stride +
+                              ss * devinfo->eu_subslice_stride +
+                              eu / 8] |= (1u << (eu % 8));
+         }
+      }
+   }
+
+   intel_device_info_topology_update_counts(devinfo);
+   intel_device_info_update_pixel_pipes(devinfo, devinfo->subslice_masks);
+   if (devinfo->ver != 12)
+      devinfo->l3_banks = l3_banks;
+   else
+      intel_device_info_update_l3_banks(devinfo);
+}
+
 /* Generate mask from the device data. */
 static void
 fill_masks(struct intel_device_info *devinfo)
@@ -1722,7 +1813,7 @@ struct device_init_config {
  */
 #define FORCE_PROBE .require_force_probe = true
 
-static bool
+bool
 intel_device_info_init_common(int pci_id, bool building,
                               struct intel_device_info *devinfo)
 {
@@ -1864,7 +1955,7 @@ intel_device_info_init_common(int pci_id, bool building,
    return true;
 }
 
-static void
+void
 intel_device_info_apply_workarounds(struct intel_device_info *devinfo)
 {
    if (intel_needs_workaround(devinfo, 18012660806))
@@ -1938,7 +2029,7 @@ intel_device_info_compute_system_memory(struct intel_device_info *devinfo, bool 
    return true;
 }
 
-static void
+void
 intel_device_info_adjust_memory(struct intel_device_info *devinfo)
 {
    uint64_t available;
@@ -2097,110 +2188,9 @@ intel_device_info_update_after_hwconfig(struct intel_device_info *devinfo)
       MAX2(16, devinfo->urb.min_entries[MESA_SHADER_GEOMETRY]);
 }
 
-bool
-intel_get_device_info_from_fd(int fd, struct intel_device_info *devinfo, int min_ver, int max_ver)
+void
+intel_device_info_finish_init(struct intel_device_info *devinfo)
 {
-   if (NULL != os_get_option("INTEL_STUB_GPU_JSON")) {
-      /* This call will succeed when shim-drm has been initialized with a
-       * serialized intel_device_info structure.
-       */
-      struct drm_intel_stub_devinfo arg = {
-         .addr = (uintptr_t)devinfo,
-         .size = sizeof(*devinfo),
-      };
-      if (0 == intel_ioctl(fd, DRM_IOCTL_INTEL_STUB_DEVINFO, &arg)) {
-         intel_device_info_init_was(devinfo);
-         intel_device_info_apply_workarounds(devinfo);
-         return true;
-      }
-   }
-
-   /* Get PCI info.
-    *
-    * Some callers may already have a valid drm device which holds values of
-    * PCI fields queried here prior to calling this function. But making this
-    * query optional leads to a more cumbersome implementation. These callers
-    * still need to initialize the fields somewhere out of this function and
-    * rely on an ioctl to get PCI device id for the next step when skipping
-    * this drm query.
-    */
-   if (is_intel_virtio_fd(fd)) {
-      if (!intel_virtio_get_pci_device_info(fd, devinfo))
-         return false;
-
-      if (!intel_device_info_init_common(devinfo->pci_device_id,
-                                         false, devinfo))
-         return false;
-
-      devinfo->is_virtio = true;
-   } else {
-      drmDevicePtr drmdev = NULL;
-      if (drmGetDevice2(fd, DRM_DEVICE_GET_PCI_REVISION, &drmdev)) {
-         mesa_loge("Failed to query drm device.");
-         return false;
-      }
-      if (!intel_device_info_init_common(drmdev->deviceinfo.pci->device_id,
-                                         false, devinfo)) {
-         drmFreeDevice(&drmdev);
-         return false;
-      }
-
-      devinfo->pci_domain = drmdev->businfo.pci->domain;
-      devinfo->pci_bus = drmdev->businfo.pci->bus;
-      devinfo->pci_dev = drmdev->businfo.pci->dev;
-      devinfo->pci_func = drmdev->businfo.pci->func;
-      devinfo->pci_device_id = drmdev->deviceinfo.pci->device_id;
-      devinfo->pci_revision_id = drmdev->deviceinfo.pci->revision_id;
-      drmFreeDevice(&drmdev);
-   }
-
-   if ((min_ver > 0 && devinfo->ver < min_ver) || (max_ver > 0 && devinfo->ver > max_ver))
-      return false;
-
-   devinfo->no_hw = debug_get_bool_option("INTEL_NO_HW", false);
-
-   devinfo->kmd_type = intel_get_kmd_type(fd);
-   if (devinfo->kmd_type == INTEL_KMD_TYPE_INVALID) {
-      mesa_loge("Unknown kernel mode driver");
-      return false;
-   }
-
-   /* remaining initialization queries the kernel for device info */
-   if (devinfo->no_hw) {
-      /* Provide some sensible values for NO_HW. */
-      devinfo->gtt_size =
-         devinfo->ver >= 8 ? (1ull << 48) : 2ull * 1024 * 1024 * 1024;
-      intel_device_info_compute_system_memory(devinfo, false);
-      return true;
-   }
-
-   bool ret;
-   switch (devinfo->kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      ret = intel_device_info_i915_get_info_from_fd(fd, devinfo);
-      break;
-   case INTEL_KMD_TYPE_XE:
-      ret = intel_device_info_xe_get_info_from_fd(fd, devinfo);
-      if (devinfo->verx10 < 200) {
-         if (!debug_get_bool_option("INTEL_XE_IGNORE_EXPERIMENTAL_WARNING", false))
-            mesa_logw("Support for this platform is experimental with Xe KMD, bug reports may be ignored.");
-      }
-      break;
-   default:
-      ret = false;
-      UNREACHABLE("Missing");
-   }
-   if (!ret) {
-      mesa_logw("Could not get intel_device_info.");
-      return false;
-   }
-
-   /* region info is required for lmem support */
-   if (devinfo->has_local_mem && !devinfo->mem.use_class_instance) {
-      mesa_logw("Could not query local memory size.");
-      return false;
-   }
-
    if (intel_hwconfig_is_required(devinfo))
       intel_device_info_update_after_hwconfig(devinfo);
    intel_device_info_adjust_memory(devinfo);
@@ -2218,28 +2208,6 @@ intel_get_device_info_from_fd(int fd, struct intel_device_info *devinfo, int min
 
    intel_device_info_init_was(devinfo);
    intel_device_info_apply_workarounds(devinfo);
-
-   return true;
-}
-
-bool intel_device_info_update_memory_info(struct intel_device_info *devinfo, int fd)
-{
-   bool ret;
-
-   switch (devinfo->kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      ret = intel_device_info_i915_query_regions(devinfo, fd, true);
-      break;
-   case INTEL_KMD_TYPE_XE:
-      ret = intel_device_info_xe_query_regions(fd, devinfo, true);
-      break;
-   default:
-      ret = false;
-   }
-
-   if (ret)
-      intel_device_info_adjust_memory(devinfo);
-   return ret;
 }
 
 enum intel_wa_steppings

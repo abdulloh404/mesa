@@ -42,8 +42,7 @@
 
 #include "common/intel_aux_map.h"
 #include "common/intel_bind_timeline.h"
-#include "common/intel_engine.h"
-#include "common/intel_gem.h"
+#include "common/intel_common.h"
 #include "common/intel_l3_config.h"
 #include "common/intel_measure.h"
 #include "common/intel_sample_positions.h"
@@ -54,7 +53,6 @@
 #include "compiler/brw/brw_compiler.h"
 #include "compiler/brw/brw_rt.h"
 #include "ds/intel_driver_ds.h"
-#include "dev/virtio/intel_virtio.h"
 #include "shaders/libintel_shaders.h"
 #include "util/bitset.h"
 #include "util/bitscan.h"
@@ -90,7 +88,6 @@
 #include "vk_device.h"
 #include "vk_device_generated_commands.h"
 #include "vk_device_memory.h"
-#include "vk_drm_syncobj.h"
 #include "vk_enum_defines.h"
 #include "vk_format.h"
 #include "vk_framebuffer.h"
@@ -106,6 +103,7 @@
 #include "vk_shader.h"
 #include "vk_shader_module.h"
 #include "vk_sync.h"
+#include "vk_sync_timeline.h"
 #include "vk_texcompress_astc.h"
 #include "vk_util.h"
 #include "vk_query_pool.h"
@@ -150,6 +148,16 @@ struct intel_perf_query_result;
 #include "anv_rmv.h"
 #include "anv_types.h"
 #include "isl/isl.h"
+
+#if HAVE_MAGMA
+struct magma_buffer;
+typedef struct magma_buffer* magma_buffer_t;
+struct magma_queue;
+typedef struct magma_queue* magma_queue_t;
+struct magma_physical_device;
+typedef struct magma_physical_device* magma_physical_device_t;
+struct anv_magma_device;
+#endif
 
 #include "dev/intel_debug.h"
 #undef MESA_LOG_TAG
@@ -746,14 +754,6 @@ struct anv_block_pool {
    enum anv_bo_alloc_flags bo_alloc_flags;
 };
 
-/* Block pools are backed by a fixed-size 1GB memfd */
-#define BLOCK_POOL_MEMFD_SIZE (1ul << 30)
-
-/* The center of the block pool is also the middle of the memfd.  This may
- * change in the future if we decide differently for some reason.
- */
-#define BLOCK_POOL_MEMFD_CENTER (BLOCK_POOL_MEMFD_SIZE / 2)
-
 static inline uint32_t
 anv_block_pool_size(struct anv_block_pool *pool)
 {
@@ -789,12 +789,8 @@ struct anv_free_entry {
 
 struct anv_state_table {
    struct anv_device *device;
-   int fd;
-   struct anv_free_entry *map;
-   uint32_t size;
-   uint64_t max_size;
-   struct anv_block_state state;
-   struct u_vector cleanups;
+   struct util_sparse_array map;
+   uint32_t next;
 };
 
 struct anv_state_pool {
@@ -955,7 +951,9 @@ struct anv_state* anv_free_list_pop(union anv_free_list *list,
 static inline struct anv_state *
 anv_state_table_get(struct anv_state_table *table, uint32_t idx)
 {
-   return &table->map[idx].state;
+   struct anv_free_entry *entry =
+      (struct anv_free_entry *)util_sparse_array_get(&table->map, idx);
+   return &entry->state;
 }
 /**
  * Implements a pool of re-usable BOs.  The interface is identical to that
@@ -1507,6 +1505,7 @@ struct anv_physical_device {
     struct anv_instance *                       instance;
     char                                        path[20];
     struct intel_device_info                      info;
+    const struct anv_kmd_backend *              kmd_backend;
 
     struct brw_compiler *                       compiler;
     struct isl_device                           isl_dev;
@@ -1744,7 +1743,8 @@ struct anv_physical_device {
     uint8_t                                     rt_uuid[VK_UUID_SIZE];
 
     struct vk_sync_type                         sync_syncobj_type;
-    const struct vk_sync_type *                 sync_types[2];
+    struct vk_sync_timeline_type                sync_timeline_type;
+    const struct vk_sync_type *                 sync_types[3];
 
     struct wsi_device                       wsi_device;
     int                                         local_fd;
@@ -1756,6 +1756,16 @@ struct anv_physical_device {
     int64_t                                     master_major;
     int64_t                                     master_minor;
     struct intel_query_engine_info *            engine_info;
+#if HAVE_MAGMA
+    magma_physical_device_t                     magma_physical_device;
+    uint32_t                                    magma_sysmem_heap_mask;
+    uint32_t                                    magma_vram_vis_heap_mask;
+    uint32_t                                    magma_vram_invis_heap_mask;
+    uint32_t                                    magma_sysmem_cache_modes;
+    uint32_t                                    magma_vram_cache_modes;
+    uint32_t                                    magma_sysmem_flags;
+    bool                                        magma_dedicated_image_alloc;
+#endif
 
     void (*cmd_emit_timestamp)(struct anv_batch *, struct anv_device *, struct anv_address,
                                enum anv_timestamp_capture_type, void *);
@@ -1854,9 +1864,15 @@ anv_physical_device_get_scratch_surface_state_pool_va(const struct anv_physical_
    return pdevice->va.scratch_surface_state_pool;
 }
 
-VkResult anv_physical_device_try_create(struct vk_instance *vk_instance,
-                                        struct _drmDevice *drm_device,
-                                        struct vk_physical_device **out);
+VkResult
+anv_physical_device_create(struct anv_instance *instance,
+                           const struct intel_device_info *devinfo,
+                           const char *primary_path,
+                           const char *path,
+                           int fd,
+                           struct vk_physical_device **out);
+
+VkResult anv_enumerate_physical_devices(struct vk_instance *vk_instance);
 
 void anv_physical_device_destroy(struct vk_physical_device *vk_device);
 
@@ -1931,9 +1947,15 @@ struct anv_queue {
       uint32_t                               exec_flags; /* i915 */
       uint32_t                               context_id; /* i915 */
       uint32_t                               exec_queue_id; /* Xe */
+#if HAVE_MAGMA
+      magma_queue_t                          magma_queue;
+#endif
    };
 
    uint32_t                                  bind_queue_id; /* Xe */
+#if HAVE_MAGMA
+   magma_queue_t                             magma_bind_queue;
+#endif
 
    /** Context/Engine id which executes companion RCS command buffer */
    uint32_t                                  companion_rcs_id;
@@ -2606,6 +2628,9 @@ struct anv_device {
        uint32_t                                 context_id; /* i915 */
        uint32_t                                 vm_id; /* Xe */
     };
+#if HAVE_MAGMA
+    struct anv_magma_device *                   magma;
+#endif
     int                                         fd;
 
     simple_mtx_t                                vma_mutex;
@@ -3097,6 +3122,15 @@ anv_sanitize_map_params(struct anv_device *device,
 }
 
 
+void anv_bo_vma_free(struct anv_device *device, struct anv_bo *bo);
+uint32_t anv_bo_vma_calc_alignment_requirement(struct anv_device *device,
+                                               enum anv_bo_alloc_flags alloc_flags,
+                                               uint64_t size);
+VkResult anv_bo_vma_alloc_or_close(struct anv_device *device,
+                                   struct anv_bo *bo,
+                                   enum anv_bo_alloc_flags alloc_flags,
+                                   uint64_t explicit_address,
+                                   uint32_t align);
 VkResult anv_device_alloc_bo(struct anv_device *device,
                              const char *name, const uint64_t size,
                              enum anv_bo_alloc_flags alloc_flags,
@@ -3117,19 +3151,6 @@ VkResult anv_device_import_bo_from_host_ptr(struct anv_device *device,
                                             enum anv_bo_alloc_flags alloc_flags,
                                             uint64_t client_address,
                                             struct anv_bo **bo_out);
-VkResult anv_device_import_bo(struct anv_device *device, int fd,
-                              enum anv_bo_alloc_flags alloc_flags,
-                              uint64_t client_address,
-                              struct anv_bo **bo);
-VkResult anv_device_export_bo(struct anv_device *device,
-                              struct anv_bo *bo, int *fd_out);
-VkResult anv_device_get_bo_tiling(struct anv_device *device,
-                                  struct anv_bo *bo,
-                                  enum isl_tiling *tiling_out);
-VkResult anv_device_set_bo_tiling(struct anv_device *device,
-                                  struct anv_bo *bo,
-                                  uint32_t row_pitch_B,
-                                  enum isl_tiling tiling);
 void anv_device_release_bo(struct anv_device *device,
                            struct anv_bo *bo);
 
@@ -3187,18 +3208,8 @@ anv_queue_post_submit(struct anv_queue *queue, VkResult submit_result)
    return result;
 }
 
-int anv_gem_set_tiling(struct anv_device *device, uint32_t gem_handle,
-                       uint32_t stride, uint32_t tiling);
-int anv_gem_get_tiling(struct anv_device *device, uint32_t gem_handle);
-int anv_gem_handle_to_fd(struct anv_device *device, uint32_t gem_handle);
-uint32_t anv_gem_fd_to_handle(struct anv_device *device, int fd);
 int anv_gem_set_context_param(int fd, uint32_t context, uint32_t param,
                               uint64_t value);
-VkResult
-anv_gem_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
-                                          struct anv_bo *bo,
-                                          enum anv_bo_alloc_flags alloc_flags,
-                                          uint32_t *bo_flags);
 const struct intel_device_info_pat_entry *
 anv_device_get_pat_entry(struct anv_device *device,
                          enum anv_bo_alloc_flags alloc_flags);
@@ -5959,6 +5970,16 @@ struct anv_image {
     */
    bool from_gralloc;
 
+#if HAVE_MAGMA
+   /**
+    * Pre-allocated host dedicated image buffer (e.g. Android AHB) adopted
+    * during anv_AllocateMemory when VkMemoryDedicatedAllocateInfo::image is set.
+    */
+   magma_buffer_t magma_dedicated_buf;
+   uint64_t magma_dedicated_size;
+   uint32_t magma_dedicated_cache_mode;
+#endif
+
    /**
     * If not UNDEFINED, image has a hidden plane at planes[n_planes] for ASTC
     * LDR workaround or emulation.
@@ -6753,6 +6774,11 @@ struct anv_image_create_info {
 
    /** Whether to allocate private binding */
    bool no_private_binding_alloc;
+
+#if HAVE_MAGMA
+   /** Host-provided explicit plane layout from MagmaDedicatedLayoutInfo. */
+   const VkImageDrmFormatModifierExplicitCreateInfoEXT *magma_dedicated_layout;
+#endif
 };
 
 VkResult anv_image_init(struct anv_device *device, struct anv_image *image,
@@ -7635,7 +7661,6 @@ bool anv_oag_resolve_boundary(struct anv_device *device,
 void anv_oag_resolve_all_pools(struct anv_device *device);
 
 void anv_physical_device_init_va_ranges(struct anv_physical_device *device);
-void anv_physical_device_init_perf(struct anv_physical_device *device, int fd);
 void anv_device_perf_init(struct anv_device *device);
 void anv_device_perf_finish(struct anv_device *device);
 void anv_device_perf_close(struct anv_device *device);

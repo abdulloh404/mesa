@@ -7,10 +7,12 @@ anv_flags = [
   no_override_init_args,
   sse2_args,
   soong_compat_c_args,
+  gen_compiler_args,
 ]
 
 anv_cpp_flags = [
   soong_compat_cpp_args,
+  gen_compiler_args,
 ]
 
 anv_entrypoints = custom_target(
@@ -190,27 +192,11 @@ foreach _gfx_ver : ['90', '110', '120', '125', '200', '300', '350']
 endforeach
 
 libanv_files = files(
-  'i915/anv_batch_chain.c',
-  'i915/anv_batch_chain.h',
-  'i915/anv_device.c',
-  'i915/anv_device.h',
-  'i915/anv_gem.c',
-  'i915/anv_gem.h',
-  'i915/anv_kmd_backend.c',
-  'i915/anv_queue.c',
-  'i915/anv_queue.h',
   'layers/anv_android_layer.c',
   'layers/anv_doom64.c',
   'layers/anv_furmark.c',
   'layers/anv_hitman3.c',
   'layers/anv_rmv_layer.c',
-  'xe/anv_batch_chain.c',
-  'xe/anv_batch_chain.h',
-  'xe/anv_kmd_backend.c',
-  'xe/anv_device.c',
-  'xe/anv_device.h',
-  'xe/anv_queue.c',
-  'xe/anv_queue.h',
   'anv_allocator.c',
   'anv_android.h',
   'anv_astc_emu.c',
@@ -236,6 +222,7 @@ libanv_files = files(
   'anv_instance.c',
   'anv_kmd_backend.c',
   'anv_kmd_backend.h',
+  'anv_linux.h',
   'anv_measure.c',
   'anv_measure.h',
   'anv_nir.h',
@@ -275,6 +262,39 @@ libanv_files = files(
   'bvh/anv_bvh_defines.h',
 )
 
+if with_intel_i915
+  libanv_files += files(
+    'i915/anv_batch_chain.c',
+    'i915/anv_batch_chain.h',
+    'i915/anv_device.c',
+    'i915/anv_device.h',
+    'i915/anv_kmd_backend.c',
+    'i915/anv_queue.c',
+    'i915/anv_queue.h',
+  )
+endif
+
+if with_intel_xe
+  libanv_files += files(
+    'xe/anv_batch_chain.c',
+    'xe/anv_batch_chain.h',
+    'xe/anv_kmd_backend.c',
+    'xe/anv_device.c',
+    'xe/anv_device.h',
+    'xe/anv_queue.c',
+    'xe/anv_queue.h',
+  )
+endif
+
+if host_machine.system() == 'linux'
+  libanv_files += files(
+    'anv_linux.c',
+  )
+  anv_gem_files = files('anv_gem.c')
+else
+  anv_gem_files = []
+endif
+
 anv_deps = [
   dep_libdrm,
   dep_regex,
@@ -312,6 +332,18 @@ else
   libanv_files += files('anv_android_stubs.c')
 endif
 
+if with_intel_magma
+  libanv_files += files(
+    'magma/anv_magma.c',
+  )
+  if host_machine.system() == 'linux'
+    libanv_files += files(
+      'magma/anv_magma_linux.c',
+    )
+  endif
+  anv_deps += [idep_magma_ffi, idep_vk_magma_sync]
+endif
+
 anv_deps += idep_intel_driver_ds_headers
 
 libanv_common = static_library(
@@ -332,7 +364,7 @@ libanv_common = static_library(
 
 libvulkan_intel = shared_library(
   'vulkan_intel',
-  [files('anv_gem.c'), anv_entrypoints[0], bvh_spv],
+  [anv_gem_files, anv_entrypoints[0], bvh_spv],
   include_directories : [
     inc_include, inc_src, inc_intel,
   ],
@@ -368,7 +400,7 @@ if with_symbols_check
   )
 endif
 
-if with_tests
+if with_tests and host_machine.system() == 'linux'
   libvulkan_intel_test = static_library(
     'vulkan_intel_test',
     [files('anv_gem_stubs.c'), anv_entrypoints[0]],

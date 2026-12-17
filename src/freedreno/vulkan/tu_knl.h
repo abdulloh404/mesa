@@ -58,11 +58,17 @@ struct tu_bo {
     */
    int shared_fd;
 #endif
+#ifdef TU_HAS_MAGMA
+   void *magma_buf;
+#endif
 
    bool implicit_sync : 1;
    bool never_unmap : 1;
    bool cached_non_coherent : 1;
    bool lazy : 1;
+#ifdef TU_HAS_MAGMA
+   bool magma_placed_map : 1;
+#endif
 
    bool dump;
 
@@ -156,6 +162,7 @@ struct tu_knl {
    int (*bo_export_dmabuf)(struct tu_device *dev, struct tu_bo *bo);
    VkResult (*bo_alloc_lazy)(struct tu_device *dev, struct tu_bo *bo);
    VkResult (*bo_map)(struct tu_device *dev, struct tu_bo *bo, void *placed_addr);
+   VkResult (*bo_unmap)(struct tu_device *dev, struct tu_bo *bo, bool reserve);
    void (*bo_allow_dump)(struct tu_device *dev, struct tu_bo *bo);
    void (*bo_finish)(struct tu_device *dev, struct tu_bo *bo);
    void (*bo_set_metadata)(struct tu_device *dev, struct tu_bo *bo,
@@ -207,6 +214,14 @@ tu_fence_before(uint32_t a, uint32_t b)
    /* Essentially a < b, but handles wrapped values. */
    return (int32_t)(a - b) < 0;
 }
+
+VkResult
+tu_allocate_userspace_iova(struct tu_device *dev,
+                           uint64_t size,
+                           uint64_t align,
+                           uint64_t client_iova,
+                           enum tu_bo_alloc_flags flags,
+                           uint64_t *iova);
 
 VkResult
 tu_bo_init_new_explicit_iova(struct tu_device *dev,
@@ -294,13 +309,35 @@ VkResult tu_knl_drm_msm_load(struct tu_instance *instance,
 VkResult tu_knl_drm_virtio_load(struct tu_instance *instance,
                                 int fd, struct _drmVersion *version,
                                 struct tu_physical_device **out);
+#ifdef TU_HAS_MAGMA
+struct tu_image;
+struct wsi_image_create_info;
+VkResult tu_knl_magma_load(struct tu_instance *instance,
+                           int fd, struct _drmVersion *version,
+                           struct tu_physical_device **out);
+void tu_knl_magma_physical_device_finish(struct tu_physical_device *device);
+VkResult tu_magma_alloc_dedicated_image(
+   struct tu_device *dev,
+   struct tu_image *image,
+   const VkImageCreateInfo *pCreateInfo,
+   const VkImageDrmFormatModifierListCreateInfoEXT *mod_info,
+   const struct wsi_image_create_info *wsi_info,
+   uint64_t *modifier_out,
+   VkSubresourceLayout *plane_layouts_out,
+   bool *allocated_out);
+void tu_magma_release_dedicated_image(struct tu_image *image);
+VkResult tu_magma_bo_init_dedicated(struct tu_device *dev,
+                                    struct vk_object_base *base,
+                                    struct tu_bo **out_bo,
+                                    struct tu_image *image,
+                                    uint64_t align,
+                                    uint64_t client_iova,
+                                    enum tu_bo_alloc_flags flags,
+                                    const char *name);
+#endif
 
 VkResult
 tu_enumerate_devices(struct vk_instance *vk_instance);
-VkResult
-tu_physical_device_try_create(struct vk_instance *vk_instance,
-                              struct _drmDevice *drm_device,
-                              struct vk_physical_device **out);
 
 VkResult
 tu_drm_device_init(struct tu_device *dev);

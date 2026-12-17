@@ -23,11 +23,14 @@
 
 #include <sys/mman.h>
 
+#include "common/intel_gem.h"
 #include "common/xe/intel_engine.h"
 
 #include "anv_private.h"
 
 #include "xe/anv_batch_chain.h"
+#include "xe/anv_device.h"
+#include "xe/anv_queue.h"
 
 #include "drm-uapi/gpu_scheduler.h"
 #include "drm-uapi/xe_drm.h"
@@ -439,20 +442,71 @@ xe_bo_alloc_flags_to_bo_flags(struct anv_device *device,
    return 0;
 }
 
+static VkResult
+xe_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
+                                     struct anv_bo *bo,
+                                     enum anv_bo_alloc_flags alloc_flags,
+                                     uint32_t *bo_flags)
+{
+   *bo_flags = xe_bo_alloc_flags_to_bo_flags(device, alloc_flags);
+   return VK_SUCCESS;
+}
+
+static uint32_t
+xe_queue_get_exec_id(struct anv_queue *queue)
+{
+   return queue->exec_queue_id;
+}
+
+static VkResult
+xe_device_setup_context_or_vm(struct anv_device *device,
+                              const VkDeviceCreateInfo *pCreateInfo,
+                              const uint32_t num_queues)
+{
+   return anv_xe_device_setup_vm(device);
+}
+
+static const struct anv_linux_sys_driver_ops xe_linux_sys_driver_ops = {
+   .bo_export_fd = anv_gem_bo_export_fd,
+   .bo_import_fd = anv_gem_bo_import_fd,
+   .perf_open = anv_linux_perf_open,
+   .perf_close = anv_linux_perf_close,
+};
+
 const struct anv_kmd_backend *
 anv_xe_kmd_backend_get(void)
 {
    static const struct anv_kmd_backend xe_backend = {
+      .linux_sys_driver_ops = &xe_linux_sys_driver_ops,
       .gem_create = xe_gem_create,
       .gem_create_userptr = xe_gem_create_userptr,
       .gem_close = xe_gem_close,
       .gem_mmap = xe_gem_mmap,
+      .bo_unmap = anv_linux_bo_unmap,
       .vm_bind = xe_vm_bind,
       .vm_bind_bo = xe_vm_bind_bo,
       .vm_unbind_bo = xe_vm_unbind_bo,
       .queue_exec_locked = xe_queue_exec_locked,
       .queue_exec_async = xe_queue_exec_async,
+      .queue_get_exec_id = xe_queue_get_exec_id,
       .bo_alloc_flags_to_bo_flags = xe_bo_alloc_flags_to_bo_flags,
+      .import_bo_alloc_flags_to_bo_flags = xe_import_bo_alloc_flags_to_bo_flags,
+      .physical_device_init_fd = anv_linux_physical_device_init_fd,
+      .physical_device_finish_fd = anv_linux_physical_device_finish_fd,
+      .physical_device_get_parameters = anv_xe_physical_device_get_parameters,
+      .physical_device_init_memory_types = anv_xe_physical_device_init_memory_types,
+      .physical_device_init_sync = anv_xe_physical_device_init_sync,
+      .device_open = anv_linux_device_open,
+      .device_close = anv_linux_device_close,
+      .device_setup_context_or_vm = xe_device_setup_context_or_vm,
+      .device_destroy_context_or_vm = anv_xe_device_destroy_vm,
+      .device_check_status = anv_xe_device_check_status,
+      .device_alloc_get_vm_faults = anv_xe_device_alloc_get_vm_faults,
+      .create_engine = anv_xe_create_engine,
+      .destroy_engine = anv_xe_destroy_engine,
+      .update_memory_info = anv_gem_update_memory_info,
+      .read_render_timestamp = anv_gem_read_render_timestamp,
+      .read_correlate_cpu_gpu_timestamp = anv_gem_read_correlate_cpu_gpu_timestamp,
    };
    return &xe_backend;
 }

@@ -37,84 +37,6 @@
 #include "util/mesa-blake3.h"
 
 void
-anv_physical_device_init_perf(struct anv_physical_device *device, int fd)
-{
-   struct intel_perf_config *perf = intel_perf_new(NULL);
-
-   intel_perf_init_metrics(perf, &device->info, fd,
-                           false /* pipeline statistics */,
-                           true /* register snapshots */);
-
-   if (!perf->n_queries)
-      goto err;
-
-   /* We need DRM_I915_PERF_PROP_HOLD_PREEMPTION support, only available in
-    * perf revision 2.
-    */
-   if (!INTEL_DEBUG(DEBUG_NO_OACONFIG)) {
-      if (!intel_perf_has_hold_preemption(perf))
-         goto err;
-   }
-
-   device->perf = perf;
-
-   /* Global OAG mode for KHR performance queries. The context-relative (OAR)
-    * path MI_RPC uses cannot report GT-wide counters at all: they always read
-    * back as zero. The uapi this needs (global stream, OA buffer mapping,
-    * whitelisted OAG registers) only exists in the xe KMD, and the resolve
-    * code relies on the Xe2+ report layout and on the kernel making the OA
-    * buffer wrap at report boundaries, which it only does on Xe2+, so i915
-    * and pre-Xe2 parts keep the OAR path. So does INTEL_DEBUG=no-oaconfig:
-    * it never opens a stream, and without one the boundary reports this mode
-    * resolves against are never written.
-    */
-   perf->oag_global_enable =
-      device->info.kmd_type == INTEL_KMD_TYPE_XE &&
-      device->info.verx10 >= 200 &&
-      !INTEL_DEBUG(DEBUG_NO_OACONFIG);
-
-   /* Compute the number of commands we need to implement a performance
-    * query.
-    */
-   const struct intel_perf_query_field_layout *layout = &perf->query_layout;
-   device->n_perf_query_commands = 0;
-   for (uint32_t f = 0; f < layout->n_fields; f++) {
-      struct intel_perf_query_field *field = &layout->fields[f];
-
-      switch (field->type) {
-      case INTEL_PERF_QUERY_FIELD_TYPE_MI_RPC:
-         /* In OAG mode MI_RPC is replaced by a trigger write, which needs no
-          * relocation, plus ANV_OAG_BOUNDARY_STORES stores that do.
-          */
-         device->n_perf_query_commands +=
-            perf->oag_global_enable ? ANV_OAG_BOUNDARY_STORES : 1;
-         break;
-      case INTEL_PERF_QUERY_FIELD_TYPE_SRM_PERFCNT:
-      case INTEL_PERF_QUERY_FIELD_TYPE_SRM_RPSTAT:
-      case INTEL_PERF_QUERY_FIELD_TYPE_SRM_OA_A:
-      case INTEL_PERF_QUERY_FIELD_TYPE_SRM_OA_B:
-      case INTEL_PERF_QUERY_FIELD_TYPE_SRM_OA_C:
-      case INTEL_PERF_QUERY_FIELD_TYPE_SRM_OA_PEC:
-         /* These read the context-relative OAR sub-unit, which is always zero
-          * for GT-wide counters, so OAG mode does not emit them at all.
-          */
-         if (!perf->oag_global_enable)
-            device->n_perf_query_commands += field->size / 4;
-         break;
-      default:
-         UNREACHABLE("Unhandled register type");
-      }
-   }
-   device->n_perf_query_commands *= 2; /* Begin & End */
-   device->n_perf_query_commands += 1; /* availability */
-
-   return;
-
-err:
-   intel_perf_free(perf);
-}
-
-void
 anv_device_perf_init(struct anv_device *device)
 {
    device->perf_fd = -1;
@@ -309,35 +231,22 @@ anv_oag_resolve_all_pools_locked(struct anv_device *device)
 }
 
 void
-anv_device_perf_close(struct anv_device *device)
-{
-   simple_mtx_lock(&device->perf_oag.mutex);
-   if (device->perf_oag.oa_buffer) {
-      anv_oag_resolve_all_pools_locked(device);
-      intel_perf_stream_unmap_oa_buffer(device->perf_oag.oa_buffer,
-                                        device->perf_oag.oa_buffer_size);
-      device->perf_oag.oa_buffer = NULL;
-      device->perf_oag.oa_buffer_size = 0;
-      device->perf_oag.oa_buffer_circ_size = 0;
-   }
-   simple_mtx_unlock(&device->perf_oag.mutex);
-
-   if (device->perf_fd != -1) {
-      if (intel_bind_timeline_get_syncobj(&device->perf_timeline))
-         intel_bind_timeline_finish(&device->perf_timeline, device->fd);
-      close(device->perf_fd);
-      device->perf_fd = -1;
-   }
-   device->perf_queue = NULL;
-}
-
-void
 anv_oag_resolve_all_pools(struct anv_device *device)
 {
    simple_mtx_lock(&device->perf_oag.mutex);
    if (device->perf_oag.oa_buffer)
       anv_oag_resolve_all_pools_locked(device);
    simple_mtx_unlock(&device->perf_oag.mutex);
+}
+
+void
+anv_device_perf_close(struct anv_device *device)
+{
+   anv_oag_resolve_all_pools(device);
+
+   if (device->kmd_backend->linux_sys_driver_ops)
+      device->kmd_backend->linux_sys_driver_ops->perf_close(device);
+   device->perf_queue = NULL;
 }
 
 /* Resolving only at vkGetQueryPoolResults() time lets a long replay wrap the
@@ -360,97 +269,6 @@ anv_QueueWaitIdle(VkQueue _queue)
       anv_oag_resolve_all_pools(device);
 
    return result;
-}
-
-static uint32_t
-anv_device_perf_get_queue_context_or_exec_queue_id(struct anv_queue *queue)
-{
-   struct anv_device *device = queue->device;
-   uint32_t context_or_exec_queue_id;
-
-   switch (device->physical->info.kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      context_or_exec_queue_id = device->physical->has_vm_control ?
-                                 queue->context_id : device->context_id;
-      break;
-   case INTEL_KMD_TYPE_XE:
-      context_or_exec_queue_id = queue->exec_queue_id;
-      break;
-   default:
-      UNREACHABLE("missing");
-      context_or_exec_queue_id = 0;
-   }
-
-   return context_or_exec_queue_id;
-}
-
-static int
-anv_device_perf_open(struct anv_device *device, struct anv_queue *queue,
-                     uint64_t metric_id)
-{
-   uint64_t period_exponent = 31; /* slowest sampling period */
-   uint32_t exec_id =
-      anv_device_perf_get_queue_context_or_exec_queue_id(queue);
-   int ret;
-
-   /* Binding the OA stream to the submitting context/exec-queue programs the
-    * context-scoped OAR sub-unit, whose GT-wide counters always read zero. In
-    * OAG mode we open the global OAG unit instead. Sampling must stay enabled
-    * for the OA buffer to exist and for the OAG registers to be whitelisted in
-    * userspace batches, but no periodic report is ever consumed, so the
-    * slowest period stays: periodic traffic only steals OA buffer space from
-    * the boundary reports and widens the window they are searched in.
-    */
-   const bool use_global_oag = device->physical->perf->oag_global_enable;
-   if (use_global_oag)
-      exec_id = 0;
-
-   if (intel_perf_has_metric_sync(device->physical->perf)) {
-      if (!intel_bind_timeline_init(&device->perf_timeline, device->fd))
-         return -1;
-   }
-
-   ret = intel_perf_stream_open(device->physical->perf, device->fd,
-                                exec_id,
-                                metric_id, period_exponent, true, true,
-                                &device->perf_timeline);
-   if (ret < 0)
-      goto err_timeline;
-
-   if (use_global_oag) {
-      /* Boundary reports are read back straight out of the OA buffer, so a
-       * mapping is mandatory in OAG mode. It is gated by the same
-       * xe_observation_paranoid check that already allowed the stream open
-       * above, so this is not expected to fail.
-       */
-      uint64_t map_size = 0;
-      void *map = intel_perf_stream_map_oa_buffer(device->physical->perf,
-                                                  ret, &map_size);
-      if (!map)
-         goto err_stream;
-
-      simple_mtx_lock(&device->perf_oag.mutex);
-      device->perf_oag.oa_buffer = map;
-      device->perf_oag.oa_buffer_size = map_size;
-      /* The kernel truncates the ring to a whole number of reports, so it is
-       * generally not a power of two and wrapping has to go through this
-       * value rather than a mask.
-       */
-      device->perf_oag.oa_buffer_circ_size =
-         map_size - (map_size % device->physical->perf->oa_sample_size);
-      simple_mtx_unlock(&device->perf_oag.mutex);
-   }
-
-   device->perf_queue = queue;
-
-   return ret;
-
- err_stream:
-   close(ret);
- err_timeline:
-   intel_bind_timeline_finish(&device->perf_timeline, device->fd);
-
-   return -1;
 }
 
 /* VK_INTEL_performance_query */
@@ -714,10 +532,10 @@ VkResult anv_AcquireProfilingLockKHR(
    if (!INTEL_DEBUG(DEBUG_NO_OACONFIG)) {
       struct anv_queue *queue = anv_device_get_perf_queue(device);
 
-      if (queue == NULL)
+      if (queue == NULL || !device->kmd_backend->linux_sys_driver_ops)
          return VK_ERROR_UNKNOWN;
-      fd = anv_device_perf_open(device, queue,
-                                first_metric_set->oa_metrics_set_id);
+      fd = device->kmd_backend->linux_sys_driver_ops->perf_open(
+         device, queue, first_metric_set->oa_metrics_set_id);
       if (fd < 0)
          return VK_TIMEOUT;
    }

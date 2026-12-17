@@ -9,13 +9,6 @@
 
 #include "tu_device.h"
 
-#ifdef MAJOR_IN_MKDEV
-#include <sys/mkdev.h>
-#endif
-#ifdef MAJOR_IN_SYSMACROS
-#include <sys/sysmacros.h>
-#endif
-
 #include "drm-uapi/drm_fourcc.h"
 #include "git_sha1.h"
 #include "perfcntrs/freedreno_perfcntr.h"
@@ -46,6 +39,7 @@
 #include "tu_descriptor_set.h"
 #include "tu_dynamic_rendering.h"
 #include "tu_image.h"
+#include "tu_linux.h"
 #include "tu_pass.h"
 #include "tu_query_pool.h"
 #include "tu_queue.h"
@@ -199,6 +193,12 @@ is_kgsl(struct tu_instance *instance)
    return strcmp(instance->knl->name, "kgsl") == 0;
 }
 
+static bool
+is_magma(struct tu_instance *instance)
+{
+   return strcmp(instance->knl->name, "magma") == 0;
+}
+
 static uint32_t
 tu_subgroup_size(const struct tu_physical_device *device)
 {
@@ -242,11 +242,11 @@ get_device_extensions(const struct tu_physical_device *device,
       .KHR_dynamic_rendering = true,
       .KHR_dynamic_rendering_local_read = true,
       .KHR_external_fence = true,
-      .KHR_external_fence_fd = true,
+      .KHR_external_fence_fd = DETECT_OS_LINUX,
       .KHR_external_memory = true,
-      .KHR_external_memory_fd = true,
+      .KHR_external_memory_fd = DETECT_OS_LINUX,
       .KHR_external_semaphore = true,
-      .KHR_external_semaphore_fd = true,
+      .KHR_external_semaphore_fd = DETECT_OS_LINUX,
       .KHR_format_feature_flags2 = true,
       .KHR_fragment_shading_rate = device->info->props.has_attachment_shading_rate,
       .KHR_get_memory_requirements2 = true,
@@ -347,7 +347,7 @@ get_device_extensions(const struct tu_physical_device *device,
       .EXT_extended_dynamic_state = true,
       .EXT_extended_dynamic_state2 = true,
       .EXT_extended_dynamic_state3 = true,
-      .EXT_external_memory_dma_buf = true,
+      .EXT_external_memory_dma_buf = DETECT_OS_LINUX,
       .EXT_filter_cubic = device->info->props.has_tex_filter_cubic,
       .EXT_fragment_density_map = true,
       .EXT_fragment_density_map_offset = true,
@@ -362,7 +362,7 @@ get_device_extensions(const struct tu_physical_device *device,
 #ifdef TU_USE_WSI_PLATFORM
       .EXT_image_compression_control_swapchain = true,
 #endif
-      .EXT_image_drm_format_modifier = true,
+      .EXT_image_drm_format_modifier = DETECT_OS_LINUX,
       .EXT_image_robustness = true,
       .EXT_image_view_min_lod = true,
       .EXT_index_type_uint8 = true,
@@ -371,14 +371,16 @@ get_device_extensions(const struct tu_physical_device *device,
       .EXT_legacy_vertex_attributes = true,
       .EXT_line_rasterization = true,
       .EXT_load_store_op_none = true,
-      .EXT_map_memory_placed = true,
+      .EXT_map_memory_placed = DETECT_OS_LINUX,
       .EXT_memory_budget = true,
       .EXT_multi_draw = true,
       .EXT_multisampled_render_to_single_sampled = true,
       .EXT_mutable_descriptor_type = true,
       .EXT_nested_command_buffer = true,
       .EXT_non_seamless_cube_map = true,
-      .EXT_physical_device_drm = !is_kgsl(device->instance),
+      .EXT_physical_device_drm = DETECT_OS_LINUX &&
+                                 !is_kgsl(device->instance) &&
+                                 (device->has_local || device->has_master),
       .EXT_pipeline_creation_cache_control = true,
       .EXT_pipeline_creation_feedback = true,
       .EXT_pipeline_robustness = true,
@@ -1846,11 +1848,11 @@ tu_physical_device_init(struct tu_physical_device *device,
       device->memory.type_count++;
    }
 
-   /* kgsl leaves local_major/minor zeroed, which is fine as it only ever
-    * exposes a single device.
-    */
+   fd_get_driver_uuid(device->driver_uuid);
+   fd_get_device_uuid(device->device_uuid, &device->dev_id);
+
    device->memory_budget = vk_memory_budget_acquire(
-      makedev(device->local_major, device->local_minor));
+      vk_memory_budget_key_from_uuid(device->device_uuid));
    if (!device->memory_budget) {
       result = vk_startup_errorf(instance, VK_ERROR_OUT_OF_HOST_MEMORY,
                                  "memory budget alloc fail");
@@ -1870,9 +1872,6 @@ tu_physical_device_init(struct tu_physical_device *device,
       device->ubwc_config.macrotile_mode =
          static_cast<enum fdl_macrotile_mode>(info.macrotile_mode);
    }
-
-   fd_get_driver_uuid(device->driver_uuid);
-   fd_get_device_uuid(device->device_uuid, &device->dev_id);
 
    struct vk_physical_device_dispatch_table dispatch_table;
    vk_physical_device_dispatch_table_from_entrypoints(
@@ -1956,12 +1955,11 @@ tu_physical_device_finish(struct tu_physical_device *device)
    tu_wsi_finish(device);
 #endif
 
-   close(device->local_fd);
-   if (device->master_fd != -1)
-      close(device->master_fd);
+   tu_linux_physical_device_finish_fd(device);
 
-   if (device->kgsl_dma_fd != -1)
-      close(device->kgsl_dma_fd);
+#ifdef TU_HAS_MAGMA
+   tu_knl_magma_physical_device_finish(device);
+#endif
 
    disk_cache_destroy(device->vk.disk_cache);
    vk_free(&device->instance->vk.alloc, const_cast<char *>(device->name));
@@ -2036,8 +2034,10 @@ tu_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
       return vk_error(NULL, result);
    }
 
+#ifdef HAVE_LIBDRM
    instance->vk.physical_devices.try_create_for_drm =
-      tu_physical_device_try_create;
+      tu_linux_physical_device_try_create;
+#endif
    instance->vk.physical_devices.enumerate = tu_enumerate_devices;
    instance->vk.physical_devices.destroy = tu_destroy_physical_device;
 
@@ -2958,6 +2958,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    device->physical_device = physical_device;
    device->device_idx = device->physical_device->device_count++;
    device->vm_bind_fence_fd = -1;
+   device->va_start = physical_device->va_start;
+   device->va_size = physical_device->va_size;
 
    result = tu_drm_device_init(device);
    if (result != VK_SUCCESS) {
@@ -2994,8 +2996,8 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
 
    if (physical_device->has_set_iova) {
       mtx_init(&device->vma_mutex, mtx_plain);
-      util_vma_heap_init(&device->vma, physical_device->va_start,
-                         ROUND_DOWN_TO(physical_device->va_size, os_page_size));
+      util_vma_heap_init(&device->vma, device->va_start,
+                         ROUND_DOWN_TO(device->va_size, os_page_size));
    }
 
    if (TU_DEBUG(BOS))
@@ -3004,9 +3006,12 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
    if (physical_device->instance->vk.trace_mode & VK_TRACE_MODE_RMV)
       tu_memory_trace_init(device);
 
-   /* kgsl is not a drm device: */
-   if (!is_kgsl(physical_device->instance) && (device->fd >= 0))
+#ifdef HAVE_LIBDRM
+   /* kgsl and magma are not direct drm devices: */
+   if (!is_kgsl(physical_device->instance) &&
+       !is_magma(physical_device->instance) && (device->fd >= 0))
       vk_device_set_drm_fd(&device->vk, device->fd);
+#endif
 
    struct tu6_global *global = NULL;
    uint32_t global_size = sizeof(struct tu6_global);
@@ -3245,7 +3250,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
 
    device->perfcntrs = fd_perfcntr_state_alloc(
       &physical_device->dev_id,
-      is_kgsl(physical_device->instance) ? -1 : device->fd);
+      (is_kgsl(physical_device->instance) || is_magma(physical_device->instance)) ? -1 : device->fd);
    if (!device->perfcntrs) {
       result = vk_startup_errorf(device->instance, VK_ERROR_OUT_OF_HOST_MEMORY, "failed to allocate perfcounter state");
       goto fail_autotune;
@@ -3787,27 +3792,17 @@ tu_AllocateMemory(VkDevice _device,
 
    const VkImportMemoryFdInfoKHR *fd_info =
       vk_find_struct_const(pAllocateInfo->pNext, IMPORT_MEMORY_FD_INFO_KHR);
+   const VkMemoryDedicatedAllocateInfo *dedicate_info =
+      vk_find_struct_const(pAllocateInfo->pNext, MEMORY_DEDICATED_ALLOCATE_INFO);
+   struct tu_image *dedicated_image =
+      dedicate_info ? tu_image_from_handle(dedicate_info->image) : NULL;
 
    const uint64_t alignment = mem->vk.alignment;
 
    if (fd_info && fd_info->handleType) {
-      assert(fd_info->handleType ==
-                VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
-             fd_info->handleType ==
-                VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
-
-      /*
-       * TODO Importing the same fd twice gives us the same handle without
-       * reference counting.  We need to maintain a per-instance handle-to-bo
-       * table and add reference count to tu_bo.
-       */
-      result =
-         tu_bo_init_dmabuf(device, &mem->bo, pAllocateInfo->allocationSize,
-                           alignment, alloc_flags, fd_info->fd);
-      if (result == VK_SUCCESS) {
-         /* take ownership and close the fd */
-         close(fd_info->fd);
-      }
+      result = tu_linux_import_memory_fd(device, mem,
+                                         pAllocateInfo->allocationSize,
+                                         alignment, alloc_flags, fd_info);
    } else if (mem->vk.ahardware_buffer) {
 #ifdef VK_USE_PLATFORM_ANDROID_KHR
       const native_handle_t *handle = AHardwareBuffer_getNativeHandle(mem->vk.ahardware_buffer);
@@ -3817,6 +3812,27 @@ tu_AllocateMemory(VkDevice _device,
                                  handle->data[0]);
 #else
       result = VK_ERROR_FEATURE_NOT_PRESENT;
+#endif
+#ifdef TU_HAS_MAGMA
+   } else if (dedicated_image && dedicated_image->magma_dedicated_buf) {
+      uint64_t client_address = 0;
+
+      const VkMemoryOpaqueCaptureAddressAllocateInfo *replay_info =
+         vk_find_struct_const(pAllocateInfo->pNext,
+                              MEMORY_OPAQUE_CAPTURE_ADDRESS_ALLOCATE_INFO);
+      if (replay_info && replay_info->opaqueCaptureAddress) {
+         client_address = replay_info->opaqueCaptureAddress;
+         alloc_flags |= TU_BO_ALLOC_REPLAYABLE;
+      }
+
+      char name[64] = "vkAlloc(ded)";
+      if (device->bo_sizes)
+         snprintf(name, ARRAY_SIZE(name), "vkAlloc(ded,%ldkb)",
+                  static_cast<long>(DIV_ROUND_UP(pAllocateInfo->allocationSize, 1024)));
+
+      result = tu_magma_bo_init_dedicated(device, &mem->vk.base, &mem->bo,
+                                          dedicated_image, alignment,
+                                          client_address, alloc_flags, name);
 #endif
    } else {
       uint64_t client_address = 0;
@@ -3865,13 +3881,7 @@ tu_AllocateMemory(VkDevice _device,
       return result;
    }
 
-   const VkMemoryDedicatedAllocateInfo *dedicate_info =
-      vk_find_struct_const(pAllocateInfo->pNext, MEMORY_DEDICATED_ALLOCATE_INFO);
-   if (dedicate_info) {
-      mem->image = tu_image_from_handle(dedicate_info->image);
-   } else {
-      mem->image = NULL;
-   }
+   mem->image = dedicated_image;
 
 #ifdef VK_USE_PLATFORM_ANDROID_KHR
    if (mem->vk.ahardware_buffer && mem->image &&
@@ -4480,63 +4490,6 @@ tu_DestroyFramebuffer(VkDevice _device,
       tu_destroy_memory(device, fb->color_mem);
 
    vk_object_free(&device->vk, pAllocator, fb);
-}
-
-VKAPI_ATTR VkResult VKAPI_CALL
-tu_GetMemoryFdKHR(VkDevice _device,
-                  const VkMemoryGetFdInfoKHR *pGetFdInfo,
-                  int *pFd)
-{
-   VK_FROM_HANDLE(tu_device, device, _device);
-   VK_FROM_HANDLE(tu_device_memory, memory, pGetFdInfo->memory);
-
-   assert(pGetFdInfo->sType == VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR);
-
-   /* At the moment, we support only the below handle types. */
-   assert(pGetFdInfo->handleType ==
-             VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
-          pGetFdInfo->handleType ==
-             VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
-
-   int prime_fd = tu_bo_export_dmabuf(device, memory->bo);
-   if (prime_fd < 0)
-      return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
-
-   *pFd = prime_fd;
-
-   if (memory->image) {
-      struct fdl_layout *l = &memory->image->layout[0];
-      uint64_t modifier;
-      if (l->ubwc) {
-         modifier = DRM_FORMAT_MOD_QCOM_COMPRESSED;
-      } else if (l->tile_mode == 2) {
-         modifier = DRM_FORMAT_MOD_QCOM_TILED2;
-      } else if (l->tile_mode == 3) {
-         modifier = DRM_FORMAT_MOD_QCOM_TILED3;
-      } else {
-         assert(!l->tile_mode);
-         modifier = DRM_FORMAT_MOD_LINEAR;
-      }
-      struct fdl_metadata metadata = {
-         .modifier = modifier,
-      };
-      tu_bo_set_metadata(device, memory->bo, &metadata, sizeof(metadata));
-   }
-
-   return VK_SUCCESS;
-}
-
-VKAPI_ATTR VkResult VKAPI_CALL
-tu_GetMemoryFdPropertiesKHR(VkDevice _device,
-                            VkExternalMemoryHandleTypeFlagBits handleType,
-                            int fd,
-                            VkMemoryFdPropertiesKHR *pMemoryFdProperties)
-{
-   VK_FROM_HANDLE(tu_device, device, _device);
-   assert(handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
-   pMemoryFdProperties->memoryTypeBits =
-      (1 << device->physical_device->memory.non_lazy_type_count) - 1;
-   return VK_SUCCESS;
 }
 
 VKAPI_ATTR void VKAPI_CALL

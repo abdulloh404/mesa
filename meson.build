@@ -338,9 +338,12 @@ with_any_llvmpipe = with_gallium_llvmpipe or with_swrast_vk
 with_gallium_or_lvp = with_gallium or with_swrast_vk
 
 freedreno_kmds = get_option('freedreno-kmds')
+with_freedreno_magma = with_freedreno_vk and freedreno_kmds.contains('magma')
 if freedreno_kmds.length() != 0 and freedreno_kmds != [ 'msm' ] and with_freedreno_vk
-  if freedreno_kmds.contains('msm')
+  if freedreno_kmds.contains('msm') or freedreno_kmds.contains('virtio') or freedreno_kmds.contains('magma')
+    if freedreno_kmds.contains('kgsl')
       warning('Turnip with the DRM KMD will require libdrm to always be present at runtime which may not always be the case on platforms such as Android.')
+    endif
   elif with_gallium_drm
       warning('Turnip is forced to link with libdrm when built alongside Gallium DRM drivers which platforms such as Android may not have available at runtime.')
   elif _vulkan_drivers != [ 'freedreno' ]
@@ -360,9 +363,19 @@ if host_machine.cpu_family() == 'x86' and with_glx_read_only_text
     pre_args += ['-DGLX_X86_READONLY_TEXT']
 endif
 
-with_intel_virtio = get_option('intel-virtio-experimental')
+intel_kmds = get_option('intel-kmds')
+with_intel_virtio = (host_machine.system() == 'linux' and intel_kmds.contains('virtio-experimental')) or get_option('intel-virtio-experimental')
+with_intel_i915 = host_machine.system() == 'linux' and (intel_kmds.contains('i915') or with_intel_virtio)
+with_intel_xe = host_machine.system() == 'linux' and intel_kmds.contains('xe')
+with_intel_magma = with_intel_vk and intel_kmds.contains('magma')
 if with_intel_virtio
   pre_args += '-DHAVE_INTEL_VIRTIO'
+endif
+if with_intel_i915
+  pre_args += '-DHAVE_INTEL_I915'
+endif
+if with_intel_xe
+  pre_args += '-DHAVE_INTEL_XE'
 endif
 
 with_vdrm = [
@@ -504,6 +517,8 @@ if _platforms.contains('auto')
     _platforms = ['windows']
   elif host_machine.system() == 'darwin'
     _platforms = ['x11', 'macos']
+  elif host_machine.system() == 'fuchsia'
+    _platforms = []
   else
     error('Unknown OS @0@. Please pass -Dplatforms to set platforms. Patches gladly accepted to fix this.'.format(
           host_machine.system()))
@@ -959,10 +974,16 @@ if with_gallium_rusticl
   endif
 endif
 
+with_magma = [
+  with_freedreno_magma,
+  with_intel_magma,
+].contains(true)
+pre_args += '-DHAVE_MAGMA=@0@'.format(with_intel_magma.to_int())
 with_virtgpu_kumquat = get_option('virtgpu_kumquat') and with_gfxstream_vk
 
 with_any_rust = [
   with_gallium_rusticl,
+  with_magma,
   with_nouveau_vk,
   with_panfrost_rust,
   with_tools.contains('etnaviv'),
@@ -1384,7 +1405,7 @@ if cc.has_function('mallinfo2')
 endif
 
 # TODO: this is very incomplete
-if ['linux', 'cygwin', 'gnu', 'freebsd', 'gnu/kfreebsd', 'haiku', 'android', 'managarm'].contains(host_machine.system())
+if ['linux', 'cygwin', 'gnu', 'freebsd', 'gnu/kfreebsd', 'haiku', 'android', 'managarm', 'fuchsia'].contains(host_machine.system())
   pre_args += '-D_GNU_SOURCE'
 elif host_machine.system() == 'sunos'
   pre_args += '-D__EXTENSIONS__'
@@ -1998,10 +2019,10 @@ else
                          required : with_expat)
 endif
 
-# We don't require expat on Android or Windows
+# We don't require expat on Android, Windows, or Fuchsia
 use_xmlconfig = get_option('xmlconfig') \
-  .require(not (with_platform_android or with_platform_windows),
-           error_message : 'xmlconfig not available on Android or Windows') \
+  .require(not (with_platform_android or with_platform_windows or host_machine.system() == 'fuchsia'),
+           error_message : 'xmlconfig not available on Android, Windows, or Fuchsia') \
   .require(dep_expat.found(),
            error_message : 'requires expat') \
   .allowed()

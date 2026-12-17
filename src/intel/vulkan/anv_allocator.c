@@ -25,15 +25,12 @@
 #include <unistd.h>
 #include <limits.h>
 #include <assert.h>
-#include <sys/mman.h>
 
 #include "anv_private.h"
 #include "anv_slab_bo.h"
 
 #include "common/intel_aux_map.h"
-#include "util/anon_file.h"
 #include "util/futex.h"
-#include "util/os_mman.h"
 
 #ifdef HAVE_VALGRIND
 #define VG_NOACCESS_READ(__ptr) ({                       \
@@ -50,10 +47,6 @@
 #else
 #define VG_NOACCESS_READ(__ptr) (*(__ptr))
 #define VG_NOACCESS_WRITE(__ptr, __val) (*(__ptr) = (__val))
-#endif
-
-#ifndef MAP_POPULATE
-#define MAP_POPULATE 0
 #endif
 
 /* Design goals:
@@ -108,191 +101,40 @@
 #define PAGE_SIZE 4096
 #endif
 
-struct anv_state_table_cleanup {
-   void *map;
-   size_t size;
-};
-
-#define ANV_STATE_TABLE_CLEANUP_INIT ((struct anv_state_table_cleanup){0})
-#define ANV_STATE_ENTRY_SIZE (sizeof(struct anv_free_entry))
-
-static VkResult
-anv_state_table_expand_range(struct anv_state_table *table, uint32_t size);
-
 VkResult
 anv_state_table_init(struct anv_state_table *table,
-                    struct anv_device *device,
-                    uint32_t initial_entries)
+                     struct anv_device *device,
+                     uint32_t initial_entries)
 {
-   VkResult result;
-
    table->device = device;
-
-   /* Just make it 2GB up-front.  The Linux kernel won't actually back it
-    * with pages until we either map and fault on one of them or we use
-    * userptr and send a chunk of it off to the GPU.
-    */
-   table->fd = os_create_anonymous_file(BLOCK_POOL_MEMFD_SIZE, "state table");
-   if (table->fd == -1)
-      return vk_error(device, VK_ERROR_INITIALIZATION_FAILED);
-
-   if (!u_vector_init(&table->cleanups, 8,
-                      sizeof(struct anv_state_table_cleanup))) {
-      result = vk_error(device, VK_ERROR_INITIALIZATION_FAILED);
-      goto fail_fd;
-   }
-
-   table->state.next = 0;
-   table->state.end = 0;
-   table->size = 0;
-
-   uint32_t initial_size = initial_entries * ANV_STATE_ENTRY_SIZE;
-   result = anv_state_table_expand_range(table, initial_size);
-   if (result != VK_SUCCESS)
-      goto fail_cleanups;
+   table->next = 0;
+   util_sparse_array_init(&table->map, sizeof(struct anv_free_entry),
+                          util_next_power_of_two(MAX2(initial_entries, 2)));
 
    return VK_SUCCESS;
-
- fail_cleanups:
-   u_vector_finish(&table->cleanups);
- fail_fd:
-   close(table->fd);
-
-   return result;
-}
-
-static VkResult
-anv_state_table_expand_range(struct anv_state_table *table, uint32_t size)
-{
-   void *map;
-   struct anv_state_table_cleanup *cleanup;
-
-   /* Assert that we only ever grow the pool */
-   assert(size >= table->state.end);
-
-   /* Make sure that we don't go outside the bounds of the memfd */
-   if (size > BLOCK_POOL_MEMFD_SIZE)
-      return vk_error(table->device, VK_ERROR_OUT_OF_HOST_MEMORY);
-
-   cleanup = u_vector_add(&table->cleanups);
-   if (!cleanup)
-      return vk_error(table->device, VK_ERROR_OUT_OF_HOST_MEMORY);
-
-   *cleanup = ANV_STATE_TABLE_CLEANUP_INIT;
-
-   /* Just leak the old map until we destroy the pool.  We can't munmap it
-    * without races or imposing locking on the block allocate fast path. On
-    * the whole the leaked maps adds up to less than the size of the
-    * current map.  MAP_POPULATE seems like the right thing to do, but we
-    * should try to get some numbers.
-    */
-   map = mmap(NULL, size, PROT_READ | PROT_WRITE,
-              MAP_SHARED | MAP_POPULATE, table->fd, 0);
-   if (map == MAP_FAILED) {
-      return vk_errorf(table->device, VK_ERROR_OUT_OF_HOST_MEMORY,
-                       "mmap failed: %m");
-   }
-
-   cleanup->map = map;
-   cleanup->size = size;
-
-   table->map = map;
-   table->size = size;
-
-   return VK_SUCCESS;
-}
-
-static VkResult
-anv_state_table_grow(struct anv_state_table *table)
-{
-   VkResult result = VK_SUCCESS;
-
-   uint32_t used = align(table->state.next * ANV_STATE_ENTRY_SIZE,
-                         PAGE_SIZE);
-   uint32_t old_size = table->size;
-
-   /* The block pool is always initialized to a nonzero size and this function
-    * is always called after initialization.
-    */
-   assert(old_size > 0);
-
-   uint32_t required = MAX2(used, old_size);
-   if (used * 2 <= required) {
-      /* If we're in this case then this isn't the firsta allocation and we
-       * already have enough space on both sides to hold double what we
-       * have allocated.  There's nothing for us to do.
-       */
-      goto done;
-   }
-
-   uint32_t size = old_size * 2;
-   while (size < required)
-      size *= 2;
-
-   assert(size > table->size);
-
-   result = anv_state_table_expand_range(table, size);
-
- done:
-   return result;
 }
 
 void
 anv_state_table_finish(struct anv_state_table *table)
 {
-   struct anv_state_table_cleanup *cleanup;
-
-   u_vector_foreach(cleanup, &table->cleanups) {
-      if (cleanup->map)
-         munmap(cleanup->map, cleanup->size);
-   }
-
-   u_vector_finish(&table->cleanups);
-
-   close(table->fd);
+   util_sparse_array_finish(&table->map);
 }
 
 VkResult
 anv_state_table_add(struct anv_state_table *table, uint32_t *idx,
                     uint32_t count)
 {
-   struct anv_block_state state, old, new;
-   VkResult result;
-
    assert(idx);
 
-   while(1) {
-      state.u64 = __sync_fetch_and_add(&table->state.u64, count);
-      if (state.next + count <= state.end) {
-         assert(table->map);
-         struct anv_free_entry *entry = &table->map[state.next];
-         for (int i = 0; i < count; i++) {
-            entry[i].state.idx = state.next + i;
-         }
-         *idx = state.next;
-         return VK_SUCCESS;
-      } else if (state.next <= state.end) {
-         /* We allocated the first block outside the pool so we have to grow
-          * the pool.  pool_state->next acts a mutex: threads who try to
-          * allocate now will get block indexes above the current limit and
-          * hit futex_wait below.
-          */
-         new.next = state.next + count;
-         do {
-            result = anv_state_table_grow(table);
-            if (result != VK_SUCCESS)
-               return result;
-            new.end = table->size / ANV_STATE_ENTRY_SIZE;
-         } while (new.end < new.next);
-
-         old.u64 = __sync_lock_test_and_set(&table->state.u64, new.u64);
-         if (old.next != state.next)
-            futex_wake(&table->state.end, INT32_MAX);
-      } else {
-         futex_wait(&table->state.end, state.end, NULL);
-         continue;
-      }
+   uint32_t next = p_atomic_fetch_add(&table->next, count);
+   for (uint32_t i = 0; i < count; i++) {
+      struct anv_free_entry *entry =
+         util_sparse_array_get(&table->map, next + i);
+      entry->state.idx = next + i;
    }
+   *idx = next;
+
+   return VK_SUCCESS;
 }
 
 void
@@ -303,13 +145,16 @@ anv_free_list_push(union anv_free_list *list,
    union anv_free_list current, old, new;
    uint32_t last = first;
 
-   for (uint32_t i = 1; i < count; i++, last++)
-      table->map[last].next = last + 1;
+   for (uint32_t i = 1; i < count; i++, last++) {
+      struct anv_free_entry *entry = util_sparse_array_get(&table->map, last);
+      entry->next = last + 1;
+   }
 
+   struct anv_free_entry *last_entry = util_sparse_array_get(&table->map, last);
    old.u64 = list->u64;
    do {
       current = old;
-      table->map[last].next = current.offset;
+      last_entry->next = current.offset;
       new.offset = first;
       new.count = current.count + 1;
       old.u64 = __sync_val_compare_and_swap(&list->u64, current.u64, new.u64);
@@ -325,13 +170,13 @@ anv_free_list_pop(union anv_free_list *list,
    current.u64 = list->u64;
    while (current.offset != ANV_FREE_LIST_EMPTY_VAL) {
       __sync_synchronize();
-      new.offset = table->map[current.offset].next;
+      struct anv_free_entry *entry =
+         util_sparse_array_get(&table->map, current.offset);
+      new.offset = entry->next;
       new.count = current.count + 1;
       old.u64 = __sync_val_compare_and_swap(&list->u64, current.u64, new.u64);
-      if (old.u64 == current.u64) {
-         struct anv_free_entry *entry = &table->map[current.offset];
+      if (old.u64 == current.u64)
          return &entry->state;
-      }
       current = old;
    }
 
@@ -1545,7 +1390,7 @@ anv_bo_unmap_close(struct anv_device *device, struct anv_bo *bo)
    device->kmd_backend->gem_close(device, bo);
 }
 
-static void
+void
 anv_bo_vma_free(struct anv_device *device, struct anv_bo *bo)
 {
    if (bo->offset != 0 && !(bo->alloc_flags & ANV_BO_ALLOC_FIXED_ADDRESS)) {
@@ -1568,7 +1413,7 @@ anv_bo_finish(struct anv_device *device, struct anv_bo *bo)
 /* Return the minimum bo alignment requirement, not taking into consideration
  * KMD bind requirements.
  */
-static uint32_t
+uint32_t
 anv_bo_vma_calc_alignment_requirement(struct anv_device *device,
                                       enum anv_bo_alloc_flags alloc_flags,
                                       uint64_t size)
@@ -1598,7 +1443,7 @@ anv_bo_vma_calc_alignment_requirement(struct anv_device *device,
    return align;
 }
 
-static VkResult
+VkResult
 anv_bo_vma_alloc_or_close(struct anv_device *device,
                           struct anv_bo *bo,
                           enum anv_bo_alloc_flags alloc_flags,
@@ -1788,46 +1633,6 @@ anv_device_alloc_bo(struct anv_device *device,
    return VK_SUCCESS;
 }
 
-static VkResult
-map_placed_addr_slab(struct anv_device *device,
-                     struct anv_bo *bo,
-                     uint64_t offset,
-                     size_t size,
-                     void *placed_addr,
-                     void **map_out)
-{
-   int prime_handle = anv_gem_handle_to_fd(device, bo->gem_handle);
-   VkResult result = VK_SUCCESS;
-
-   if (prime_handle < 0) {
-      return vk_errorf(device, VK_ERROR_MEMORY_MAP_FAILED,
-                       "anv_gem_handle_to_fd() before mmap failed: %m");
-   }
-
-   offset += (bo->offset - bo->slab_parent->offset);
-   void *map = os_mmap(placed_addr,
-                       size,
-                       PROT_READ | PROT_WRITE,
-                       MAP_FIXED | MAP_SHARED,
-                       prime_handle,
-                       offset);
-   if (map == MAP_FAILED) {
-      result = vk_errorf(device, VK_ERROR_MEMORY_MAP_FAILED, "mmap failed: %m");
-      goto end;
-   }
-
-   assert(placed_addr == NULL || map == placed_addr);
-   assert(map != NULL);
-   VG(VALGRIND_MALLOCLIKE_BLOCK(map, size, 0, 1));
-
-   if (map_out)
-      *map_out = map;
-
-end:
-   close(prime_handle);
-   return result;
-}
-
 VkResult
 anv_device_map_bo(struct anv_device *device,
                   struct anv_bo *bo,
@@ -1842,8 +1647,10 @@ anv_device_map_bo(struct anv_device *device,
    struct anv_bo *real = anv_bo_get_real(bo);
    uint64_t offset_adjustment = 0;
    if (real != bo) {
+#if DETECT_OS_LINUX
       if (placed_addr)
-         return map_placed_addr_slab(device, bo, offset, size, placed_addr, map_out);
+         return anv_linux_device_map_placed_addr_slab(device, bo, offset, size, placed_addr, map_out);
+#endif
 
       offset += (bo->offset - real->offset);
 
@@ -1895,19 +1702,8 @@ anv_device_unmap_bo(struct anv_device *device,
       assert(((uintptr_t)map & (page_size - 1)) == 0);
    }
 
-   VG(VALGRIND_FREELIKE_BLOCK(map, 0));
-
-   if (replace) {
-      map = mmap(map, map_size, PROT_NONE,
-                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
-      if (map == MAP_FAILED) {
-         return vk_errorf(device, VK_ERROR_MEMORY_MAP_FAILED,
-                          "Failed to map over original mapping");
-      }
-   } else {
-      munmap(map, map_size);
-   }
-   return VK_SUCCESS;
+   return device->kmd_backend->bo_unmap(
+      device, bo, map, map_size, replace);
 }
 
 VkResult
@@ -2012,153 +1808,6 @@ anv_device_import_bo_from_host_ptr(struct anv_device *device,
 
    simple_mtx_unlock(&cache->mutex);
    *bo_out = bo;
-
-   return VK_SUCCESS;
-}
-
-VkResult
-anv_device_import_bo(struct anv_device *device,
-                     int fd,
-                     enum anv_bo_alloc_flags alloc_flags,
-                     uint64_t client_address,
-                     struct anv_bo **bo_out)
-{
-   assert(!(alloc_flags & (ANV_BO_ALLOC_MAPPED |
-                           ANV_BO_ALLOC_HOST_CACHED |
-                           ANV_BO_ALLOC_HOST_COHERENT |
-                           ANV_BO_ALLOC_FIXED_ADDRESS)));
-   assert(alloc_flags & ANV_BO_ALLOC_EXTERNAL);
-
-   struct anv_bo_cache *cache = &device->bo_cache;
-
-   simple_mtx_lock(&cache->mutex);
-
-   uint32_t gem_handle = anv_gem_fd_to_handle(device, fd);
-   if (!gem_handle) {
-      simple_mtx_unlock(&cache->mutex);
-      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
-   }
-
-   struct anv_bo *bo = anv_device_lookup_bo(device, gem_handle);
-
-   uint32_t bo_flags;
-   VkResult result = anv_gem_import_bo_alloc_flags_to_bo_flags(device, bo,
-                                                               alloc_flags,
-                                                               &bo_flags);
-   if (result != VK_SUCCESS) {
-      simple_mtx_unlock(&cache->mutex);
-      return result;
-   }
-
-   if (bo->refcount > 0) {
-      if (client_address &&
-          client_address != intel_uncanonical_address(device->info, bo->offset)) {
-         simple_mtx_unlock(&cache->mutex);
-         return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
-                          "The same BO was imported at two different "
-                          "addresses");
-      }
-
-      __sync_fetch_and_add(&bo->refcount, 1);
-   } else {
-      alloc_flags |= ANV_BO_ALLOC_IMPORTED;
-      struct anv_bo new_bo = {
-         .name = "imported",
-         .gem_handle = gem_handle,
-         .refcount = 1,
-         .offset = -1,
-         .alloc_flags = alloc_flags,
-      };
-
-      off_t size = lseek(fd, 0, SEEK_END);
-      if (size == (off_t)-1) {
-         device->kmd_backend->gem_close(device, &new_bo);
-         simple_mtx_unlock(&cache->mutex);
-         return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
-      }
-      new_bo.size = size;
-      new_bo.actual_size = size;
-
-      uint32_t alignment = anv_bo_vma_calc_alignment_requirement(device, alloc_flags, size);
-      VkResult result = anv_bo_vma_alloc_or_close(device, &new_bo,
-                                                  alloc_flags,
-                                                  client_address,
-                                                  alignment);
-      if (result != VK_SUCCESS) {
-         simple_mtx_unlock(&cache->mutex);
-         return result;
-      }
-
-      result = device->kmd_backend->vm_bind_bo(device, &new_bo);
-      if (result != VK_SUCCESS) {
-         anv_bo_vma_free(device, &new_bo);
-         simple_mtx_unlock(&cache->mutex);
-         return result;
-      }
-
-      *bo = new_bo;
-
-      ANV_RMV(bo_allocate, device, bo);
-   }
-
-   bo->flags = bo_flags;
-
-   simple_mtx_unlock(&cache->mutex);
-   *bo_out = bo;
-
-   return VK_SUCCESS;
-}
-
-VkResult
-anv_device_export_bo(struct anv_device *device,
-                     struct anv_bo *bo, int *fd_out)
-{
-   assert(anv_device_lookup_bo(device, bo->gem_handle) == bo);
-
-   /* This BO must have been flagged external in order for us to be able
-    * to export it.  This is done based on external options passed into
-    * anv_AllocateMemory.
-    */
-   assert(anv_bo_is_external(bo));
-
-   int fd = anv_gem_handle_to_fd(device, bo->gem_handle);
-   if (fd < 0)
-      return vk_error(device, VK_ERROR_TOO_MANY_OBJECTS);
-
-   *fd_out = fd;
-
-   return VK_SUCCESS;
-}
-
-VkResult
-anv_device_get_bo_tiling(struct anv_device *device,
-                         struct anv_bo *bo,
-                         enum isl_tiling *tiling_out)
-{
-   int i915_tiling = anv_gem_get_tiling(device, bo->gem_handle);
-   if (i915_tiling < 0) {
-      return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
-                       "failed to get BO tiling: %m");
-   }
-
-   *tiling_out = isl_tiling_from_i915_tiling(i915_tiling);
-
-   return VK_SUCCESS;
-}
-
-VkResult
-anv_device_set_bo_tiling(struct anv_device *device,
-                         struct anv_bo *bo,
-                         uint32_t row_pitch_B,
-                         enum isl_tiling tiling)
-{
-   assert(bo->slab_parent == NULL);
-   int ret = anv_gem_set_tiling(device, bo->gem_handle, row_pitch_B,
-                                isl_tiling_to_i915_tiling(tiling));
-   if (ret) {
-      return vk_errorf(device, VK_ERROR_OUT_OF_DEVICE_MEMORY,
-                       "failed to set BO tiling: %m");
-   }
 
    return VK_SUCCESS;
 }

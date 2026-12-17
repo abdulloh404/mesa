@@ -26,8 +26,12 @@
 #include "anv_private.h"
 
 #include "i915/anv_batch_chain.h"
+#include "i915/anv_device.h"
+#include "i915/anv_queue.h"
 
 #include "drm-uapi/i915_drm.h"
+#include "common/intel_gem.h"
+#include "dev/virtio/intel_virtio.h"
 #include "intel/common/i915/intel_gem.h"
 
 static int
@@ -344,20 +348,166 @@ i915_bo_alloc_flags_to_bo_flags(struct anv_device *device,
    return bo_flags;
 }
 
+static VkResult
+i915_get_bo_tiling(struct anv_device *device, struct anv_bo *bo,
+                   enum isl_tiling *tiling_out)
+{
+   if (!device->info->has_tiling_uapi) {
+      return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                       "failed to get BO tiling: %m");
+   }
+
+   struct drm_i915_gem_get_tiling get_tiling = {
+      .handle = bo->gem_handle,
+   };
+
+   /* FIXME: On discrete platforms we don't have DRM_IOCTL_I915_GEM_GET_TILING
+    * anymore, so we will need another way to get the tiling. Apparently this
+    * is only used in Android code, so we may need some other way to
+    * communicate the tiling mode.
+    */
+   if (intel_ioctl(device->fd, DRM_IOCTL_I915_GEM_GET_TILING, &get_tiling)) {
+      assert(!"Failed to get BO tiling");
+      return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                       "failed to get BO tiling: %m");
+   }
+
+   *tiling_out = isl_tiling_from_i915_tiling(get_tiling.tiling_mode);
+
+   return VK_SUCCESS;
+}
+
+static VkResult
+i915_set_bo_tiling(struct anv_device *device, struct anv_bo *bo,
+                   uint32_t row_pitch_B, enum isl_tiling tiling)
+{
+   assert(bo->slab_parent == NULL);
+
+   /* On discrete platforms we don't have DRM_IOCTL_I915_GEM_SET_TILING. So
+    * nothing needs to be done.
+    */
+   if (!device->info->has_tiling_uapi)
+      return VK_SUCCESS;
+
+   /* set_tiling overwrites the input on the error path, so we have to open
+    * code intel_ioctl.
+    */
+   struct drm_i915_gem_set_tiling set_tiling = {
+      .handle = bo->gem_handle,
+      .tiling_mode = isl_tiling_to_i915_tiling(tiling),
+      .stride = row_pitch_B,
+   };
+
+   if (intel_ioctl(device->fd, DRM_IOCTL_I915_GEM_SET_TILING, &set_tiling)) {
+      return vk_errorf(device, VK_ERROR_OUT_OF_DEVICE_MEMORY,
+                       "failed to set BO tiling: %m");
+   }
+
+   return VK_SUCCESS;
+}
+
+static VkResult
+i915_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
+                                       struct anv_bo *bo,
+                                       enum anv_bo_alloc_flags alloc_flags,
+                                       uint32_t *out_bo_flags)
+{
+   const uint32_t bo_flags =
+         i915_bo_alloc_flags_to_bo_flags(device, alloc_flags);
+   if (bo->refcount == 0) {
+      *out_bo_flags = bo_flags;
+      return VK_SUCCESS;
+   }
+
+   /* We have to be careful how we combine flags so that it makes sense.
+    * Really, though, if we get to this case and it actually matters, the
+    * client has imported a BO twice in different ways and they get what
+    * they have coming.
+    */
+   uint32_t new_flags = 0;
+   new_flags |= (bo->flags | bo_flags) & EXEC_OBJECT_WRITE;
+   new_flags |= (bo->flags & bo_flags) & EXEC_OBJECT_ASYNC;
+   new_flags |= (bo->flags & bo_flags) & EXEC_OBJECT_SUPPORTS_48B_ADDRESS;
+   new_flags |= (bo->flags | bo_flags) & EXEC_OBJECT_PINNED;
+   new_flags |= (bo->flags | bo_flags) & EXEC_OBJECT_CAPTURE;
+
+   /* It's theoretically possible for a BO to get imported such that it's
+    * both pinned and not pinned.  The only way this can happen is if it
+    * gets imported as both a semaphore and a memory object and that would
+    * be an application error.  Just fail out in that case.
+    */
+   if ((bo->flags & EXEC_OBJECT_PINNED) !=
+       (bo_flags & EXEC_OBJECT_PINNED))
+      return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                       "The same BO was imported two different ways");
+
+   /* It's also theoretically possible that someone could export a BO from
+    * one heap and import it into another or to import the same BO into two
+    * different heaps.  If this happens, we could potentially end up both
+    * allowing and disallowing 48-bit addresses.  There's not much we can
+    * do about it if we're pinning so we just throw an error and hope no
+    * app is actually that stupid.
+    */
+   if ((new_flags & EXEC_OBJECT_PINNED) &&
+       (bo->flags & EXEC_OBJECT_SUPPORTS_48B_ADDRESS) !=
+       (bo_flags & EXEC_OBJECT_SUPPORTS_48B_ADDRESS))
+      return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
+                       "The same BO was imported on two different heaps");
+
+   *out_bo_flags = new_flags;
+   return VK_SUCCESS;
+}
+
+static uint32_t
+i915_queue_get_exec_id(struct anv_queue *queue)
+{
+   struct anv_device *device = queue->device;
+   return device->physical->has_vm_control ?
+          queue->context_id : device->context_id;
+}
+
+static const struct anv_linux_sys_driver_ops i915_linux_sys_driver_ops = {
+   .bo_export_fd = anv_gem_bo_export_fd,
+   .bo_import_fd = anv_gem_bo_import_fd,
+   .get_bo_tiling = i915_get_bo_tiling,
+   .set_bo_tiling = i915_set_bo_tiling,
+   .perf_open = anv_linux_perf_open,
+   .perf_close = anv_linux_perf_close,
+};
+
 const struct anv_kmd_backend *
 anv_i915_kmd_backend_get(void)
 {
    static const struct anv_kmd_backend i915_backend = {
+      .linux_sys_driver_ops = &i915_linux_sys_driver_ops,
       .gem_create = i915_gem_create,
       .gem_create_userptr = i915_gem_create_userptr,
       .gem_close = i915_gem_close,
       .gem_mmap = i915_gem_mmap,
+      .bo_unmap = anv_linux_bo_unmap,
       .vm_bind = i915_vm_bind,
       .vm_bind_bo = i915_vm_bind_bo,
       .vm_unbind_bo = i915_vm_bind_bo,
       .queue_exec_locked = i915_queue_exec_locked,
       .queue_exec_async = i915_queue_exec_async,
+      .queue_get_exec_id = i915_queue_get_exec_id,
       .bo_alloc_flags_to_bo_flags = i915_bo_alloc_flags_to_bo_flags,
+      .import_bo_alloc_flags_to_bo_flags = i915_import_bo_alloc_flags_to_bo_flags,
+      .physical_device_init_fd = anv_linux_physical_device_init_fd,
+      .physical_device_finish_fd = anv_linux_physical_device_finish_fd,
+      .physical_device_get_parameters = anv_i915_physical_device_get_parameters,
+      .physical_device_init_memory_types = anv_i915_physical_device_init_memory_types,
+      .physical_device_init_sync = anv_i915_physical_device_init_sync,
+      .device_open = anv_linux_device_open,
+      .device_close = anv_linux_device_close,
+      .device_setup_context_or_vm = anv_i915_device_setup_context,
+      .device_destroy_context_or_vm = anv_i915_device_destroy_context,
+      .device_check_status = anv_i915_device_check_status,
+      .create_engine = anv_i915_create_engine,
+      .destroy_engine = anv_i915_destroy_engine,
+      .update_memory_info = anv_gem_update_memory_info,
+      .read_render_timestamp = anv_gem_read_render_timestamp,
+      .read_correlate_cpu_gpu_timestamp = anv_gem_read_correlate_cpu_gpu_timestamp,
    };
    return &i915_backend;
 }

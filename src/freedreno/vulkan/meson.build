@@ -39,7 +39,6 @@ libtu_files = files(
   'tu_buffer_view.cc',
   'tu_clear_blit.cc',
   'tu_cmd_buffer.cc',
-  'tu_cs_breadcrumbs.cc',
   'tu_cs.cc',
   'tu_device.cc',
   'tu_descriptor_set.cc',
@@ -64,6 +63,13 @@ libtu_files = files(
   'tu_tile_config.cc',
   'tu_util.cc',
 )
+
+if ['linux', 'android'].contains(host_machine.system())
+  libtu_files += files(
+    'tu_cs_breadcrumbs.cc',
+    'tu_linux.cc',
+  )
+endif
 
 libtu_files += custom_target(
   'float32_spv.h',
@@ -127,26 +133,34 @@ if with_xlib_lease
   tu_deps += [dep_xlib_xrandr]
 endif
 
-if freedreno_kmds.contains('kgsl')
-  tu_flags += '-DTU_HAS_KGSL'
-  libtu_files += files('tu_knl_kgsl.cc')
+if ['linux', 'android'].contains(host_machine.system())
+  if freedreno_kmds.contains('kgsl')
+    tu_flags += '-DTU_HAS_KGSL'
+    libtu_files += files('tu_knl_kgsl.cc')
+  endif
+
+  if freedreno_kmds.contains('msm')
+    tu_flags += '-DTU_HAS_MSM'
+    libtu_files += files('tu_knl_drm_msm.cc', 'tu_knl_drm.cc')
+    tu_deps += dep_libdrm
+  endif
+
+  if freedreno_kmds.contains('virtio')
+    tu_flags += '-DTU_HAS_VIRTIO'
+    libtu_files += files('tu_knl_drm_virtio.cc', 'tu_knl_drm.cc')
+    libtu_includes += [
+      inc_virtio_gpu,
+      inc_virtio_vdrm,
+    ]
+    tu_link_with += libvdrm
+    tu_deps += dep_libdrm
+  endif
 endif
 
-if freedreno_kmds.contains('msm')
-  tu_flags += '-DTU_HAS_MSM'
-  libtu_files += files('tu_knl_drm_msm.cc', 'tu_knl_drm.cc')
-  tu_deps += dep_libdrm
-endif
-
-if freedreno_kmds.contains('virtio')
-  tu_flags += '-DTU_HAS_VIRTIO'
-  libtu_files += files('tu_knl_drm_virtio.cc', 'tu_knl_drm.cc')
-  libtu_includes += [
-    inc_virtio_gpu,
-    inc_virtio_vdrm,
-  ]
-  tu_link_with += libvdrm
-  tu_deps += dep_libdrm
+if with_freedreno_magma
+  tu_flags += '-DTU_HAS_MAGMA'
+  libtu_files += files('tu_knl_magma.cc')
+  tu_deps += [idep_magma_ffi, idep_vk_magma_sync]
 endif
 
 tu_build_id = get_option('tu-build-id')
@@ -202,6 +216,7 @@ endif
 libvulkan_freedreno = shared_library(
   'vulkan_freedreno',
   [libtu_files, tu_drirc, tu_entrypoints, tu_tracepoints, freedreno_xml_header_files, sha1_h, u_format_pack_h, bvh_spv],
+  vs_module_defs : vulkan_api_def,
   include_directories : libtu_includes,
   link_with : [
     libfreedreno_ir3,
@@ -226,6 +241,7 @@ libvulkan_freedreno = shared_library(
   c_args : [no_override_init_args, tu_flags, soong_compat_c_args],
   cpp_args : [tu_cpp_args, tu_flags, soong_compat_cpp_args],
   gnu_symbol_visibility : 'hidden',
+  name_prefix : host_machine.system() == 'windows' ? '' : [],
   link_args : [vulkan_icd_link_args, ld_args_bsymbolic, ld_args_gc_sections, ld_args_build_id],
   link_depends : vulkan_icd_link_depends,
   install : true,
@@ -246,18 +262,34 @@ endif
 
 icd_file_name = libname_prefix + 'vulkan_freedreno.' + libname_suffix
 
+tu_icd_command = [
+  prog_python, '@INPUT0@',
+  '--api-version', '1.4', '--xml', '@INPUT1@',
+  '--sizeof-pointer', sizeof_pointer,
+  '--icd-lib-path', vulkan_icd_lib_path,
+  '--icd-filename', icd_file_name,
+  '--out', '@OUTPUT@',
+]
+
+tu_dev_icd_command = [
+  prog_python, '@INPUT0@',
+  '--api-version', '1.4', '--xml', '@INPUT1@',
+  '--sizeof-pointer', sizeof_pointer,
+  '--icd-lib-path', meson.current_build_dir(),
+  '--icd-filename', icd_file_name,
+  '--out', '@OUTPUT@',
+]
+
+if with_platform_windows
+  tu_icd_command += '--use-backslash'
+  tu_dev_icd_command += '--use-backslash'
+endif
+
 freedreno_icd = custom_target(
   'freedreno_icd',
   input : [vk_icd_gen, vk_api_xml],
   output : 'freedreno_icd.' + vulkan_manifest_suffix,
-  command : [
-    prog_python, '@INPUT0@',
-    '--api-version', '1.4', '--xml', '@INPUT1@',
-    '--sizeof-pointer', sizeof_pointer,
-    '--icd-lib-path', vulkan_icd_lib_path,
-    '--icd-filename', icd_file_name,
-    '--out', '@OUTPUT@',
-  ],
+  command : tu_icd_command,
   build_by_default : true,
   install_dir : with_vulkan_icd_dir,
   install_tag : 'runtime',
@@ -269,14 +301,7 @@ _dev_icd = custom_target(
   'freedreno_devenv_icd',
   input : [vk_icd_gen, vk_api_xml],
   output : _dev_icdname,
-  command : [
-    prog_python, '@INPUT0@',
-    '--api-version', '1.4', '--xml', '@INPUT1@',
-    '--sizeof-pointer', sizeof_pointer,
-    '--icd-lib-path', meson.current_build_dir(),
-    '--icd-filename', icd_file_name,
-    '--out', '@OUTPUT@',
-  ],
+  command : tu_dev_icd_command,
   build_by_default : true,
 )
 

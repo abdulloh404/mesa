@@ -30,16 +30,20 @@
 
 #include "dev/intel_device_info.h"
 #include "dev/intel_kmd.h"
+#include "anv_linux.h"
 
 struct anv_bo;
 enum anv_bo_alloc_flags;
 struct anv_cmd_buffer;
 struct anv_device;
+struct anv_physical_device;
 struct anv_queue;
 struct anv_query_pool;
 struct anv_async_submit;
 struct anv_utrace_submit;
 struct anv_sparse_submission;
+struct intel_pagefault_buffer;
+struct vk_device;
 
 enum anv_vm_bind_op {
    /* bind vma specified in anv_vm_bind */
@@ -72,7 +76,13 @@ enum anv_vm_bind_flags {
    ANV_VM_BIND_FLAG_SIGNAL_BIND_TIMELINE = 1 << 0,
 };
 
+#ifndef MAP_FAILED
+#define MAP_FAILED ((void *)(intptr_t)-1)
+#endif
+
 struct anv_kmd_backend {
+   const struct anv_linux_sys_driver_ops *linux_sys_driver_ops;
+
    /*
     * Create a gem buffer.
     * Return the gem handle in case of success otherwise returns 0.
@@ -87,6 +97,8 @@ struct anv_kmd_backend {
    /* Returns MAP_FAILED on error */
    void *(*gem_mmap)(struct anv_device *device, struct anv_bo *bo,
                      uint64_t offset, uint64_t size, void *placed_addr);
+   VkResult (*bo_unmap)(struct anv_device *device, struct anv_bo *bo,
+                        void *map, size_t map_size, bool replace);
 
    /*
     * Bind things however you want.
@@ -126,8 +138,45 @@ struct anv_kmd_backend {
                                 const struct vk_sync_wait *waits,
                                 uint32_t signal_count,
                                 const struct vk_sync_signal *signals);
+   uint32_t (*queue_get_exec_id)(struct anv_queue *queue);
    uint32_t (*bo_alloc_flags_to_bo_flags)(struct anv_device *device,
                                           enum anv_bo_alloc_flags alloc_flags);
+   VkResult (*import_bo_alloc_flags_to_bo_flags)(struct anv_device *device,
+                                                 struct anv_bo *bo,
+                                                 enum anv_bo_alloc_flags alloc_flags,
+                                                 uint32_t *bo_flags);
+   void (*physical_device_init_fd)(struct anv_physical_device *device,
+                                   const char *primary_path,
+                                   const char *path,
+                                   int fd);
+   void (*physical_device_finish_fd)(struct anv_physical_device *device);
+   VkResult (*physical_device_get_parameters)(struct anv_physical_device *device);
+   VkResult (*physical_device_init_memory_types)(struct anv_physical_device *device);
+   void (*physical_device_init_sync)(struct anv_physical_device *device);
+   VkResult (*device_open)(struct anv_device *device,
+                           const struct anv_physical_device *physical_device);
+   void (*device_close)(struct anv_device *device);
+   VkResult (*device_setup_context_or_vm)(struct anv_device *device,
+                                          const VkDeviceCreateInfo *pCreateInfo,
+                                          const uint32_t num_queues);
+   bool (*device_destroy_context_or_vm)(struct anv_device *device);
+   VkResult (*device_check_status)(struct vk_device *vk_device);
+   struct intel_pagefault_buffer *(*device_alloc_get_vm_faults)(struct anv_device *device);
+   VkResult (*create_engine)(struct anv_device *device,
+                             struct anv_queue *queue,
+                             const VkDeviceQueueCreateInfo *pCreateInfo);
+   void (*destroy_engine)(struct anv_device *device, struct anv_queue *queue);
+   bool (*update_memory_info)(struct intel_device_info *devinfo, int fd);
+   bool (*read_render_timestamp)(int fd, enum intel_kmd_type kmd_type,
+                                 uint64_t *timestamp);
+   bool (*read_correlate_cpu_gpu_timestamp)(int fd,
+                                            enum intel_kmd_type kmd_type,
+                                            enum intel_engine_class engine_class,
+                                            uint16_t engine_instance,
+                                            int cpu_clock_id,
+                                            uint64_t *cpu_timestamp,
+                                            uint64_t *gpu_timestamp,
+                                            uint64_t *cpu_delta_timestamp);
 };
 
 const struct anv_kmd_backend *anv_kmd_backend_get(enum intel_kmd_type type);

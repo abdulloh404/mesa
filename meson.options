@@ -208,9 +208,17 @@ option(
   'freedreno-kmds',
   type : 'array',
   value : ['msm'],
-  choices : ['msm', 'kgsl', 'virtio', 'wsl'],
+  choices : ['msm', 'kgsl', 'virtio', 'wsl', 'magma'],
   description : 'List of kernel-mode drivers to enable for freedreno ' +
                 'gallium and vulkan driver',
+)
+
+option(
+  'intel-kmds',
+  type : 'array',
+  value : ['i915', 'xe'],
+  choices : ['i915', 'xe', 'virtio-experimental', 'magma'],
+  description : 'List of kernel-mode drivers to enable for intel drivers',
 )
 
 option(
@@ -927,6 +935,7 @@ option(
   'intel-virtio-experimental',
   type : 'boolean',
   value : false,
+  deprecated : 'intel-kmds',
   description : 'use experimental virtio backend for intel driver',
 )
 

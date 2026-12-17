@@ -103,35 +103,28 @@ stub_gem_create_userptr(struct anv_device *device, void *mem, uint64_t size)
 }
 
 int
-anv_gem_set_tiling(struct anv_device *device,
-                   uint32_t gem_handle, uint32_t stride, uint32_t tiling)
+anv_gem_bo_export_fd(struct anv_device *device, struct anv_bo *bo)
 {
-   return 0;
-}
-
-int
-anv_gem_get_tiling(struct anv_device *device, uint32_t gem_handle)
-{
-   return 0;
-}
-
-int
-anv_gem_handle_to_fd(struct anv_device *device, uint32_t gem_handle)
-{
-   UNREACHABLE("Unused");
+   return -1;
 }
 
 uint32_t
-anv_gem_fd_to_handle(struct anv_device *device, int fd)
+anv_gem_bo_import_fd(struct anv_device *device, int fd)
 {
-   UNREACHABLE("Unused");
+   return 0;
 }
 
-VkResult
-anv_gem_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
-                                          struct anv_bo *bo,
-                                          enum anv_bo_alloc_flags alloc_flags,
-                                          uint32_t *bo_flags)
+static uint32_t
+stub_queue_get_exec_id(struct anv_queue *queue)
+{
+   return 0;
+}
+
+static VkResult
+stub_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
+                                       struct anv_bo *bo,
+                                       enum anv_bo_alloc_flags alloc_flags,
+                                       uint32_t *bo_flags)
 {
    return VK_SUCCESS;
 }
@@ -149,19 +142,160 @@ stub_vm_bind_bo(struct anv_device *device, struct anv_bo *bo)
    return VK_SUCCESS;
 }
 
+static VkResult
+stub_bo_unmap(struct anv_device *device, struct anv_bo *bo,
+              void *map, size_t map_size, bool replace)
+{
+   if (replace)
+      return VK_ERROR_MEMORY_MAP_FAILED;
+
+   VG(VALGRIND_FREELIKE_BLOCK(map, 0));
+   munmap(map, map_size);
+   return VK_SUCCESS;
+}
+
+static VkResult
+stub_physical_device_get_parameters(struct anv_physical_device *device)
+{
+   if (device->info.ver >= 12)
+      device->sparse_type = ANV_SPARSE_TYPE_TRTT;
+
+   return VK_SUCCESS;
+}
+
+static VkResult
+stub_physical_device_init_memory_types(struct anv_physical_device *device)
+{
+   return VK_SUCCESS;
+}
+
+static void
+stub_physical_device_init_sync(struct anv_physical_device *device)
+{
+}
+
+static VkResult
+stub_device_setup_context_or_vm(struct anv_device *device,
+                                const VkDeviceCreateInfo *pCreateInfo,
+                                const uint32_t num_queues)
+{
+   return VK_SUCCESS;
+}
+
+static bool
+stub_device_destroy_context_or_vm(struct anv_device *device)
+{
+   return true;
+}
+
+static VkResult
+stub_device_check_status(struct vk_device *vk_device)
+{
+   return VK_SUCCESS;
+}
+
+static VkResult
+stub_create_engine(struct anv_device *device,
+                   struct anv_queue *queue,
+                   const VkDeviceQueueCreateInfo *pCreateInfo)
+{
+   return VK_SUCCESS;
+}
+
+static void
+stub_destroy_engine(struct anv_device *device, struct anv_queue *queue)
+{
+}
+
+static VkResult
+stub_device_open(struct anv_device *device,
+                 const struct anv_physical_device *physical_device)
+{
+   device->fd = -1;
+   return VK_SUCCESS;
+}
+
+static void
+stub_device_close(struct anv_device *device)
+{
+}
+
+bool
+anv_gem_read_render_timestamp(int fd, enum intel_kmd_type kmd_type,
+                              uint64_t *timestamp)
+{
+   return false;
+}
+
+bool
+anv_gem_read_correlate_cpu_gpu_timestamp(int fd,
+                                         enum intel_kmd_type kmd_type,
+                                         enum intel_engine_class engine_class,
+                                         uint16_t engine_instance,
+                                         int cpu_clock_id,
+                                         uint64_t *cpu_timestamp,
+                                         uint64_t *gpu_timestamp,
+                                         uint64_t *cpu_delta_timestamp)
+{
+   return false;
+}
+
+bool
+anv_gem_update_memory_info(struct intel_device_info *devinfo, int fd)
+{
+   return false;
+}
+
+static void
+stub_physical_device_init_fd(struct anv_physical_device *device,
+                             const char *primary_path,
+                             const char *path,
+                             int fd)
+{
+}
+
+static void
+stub_physical_device_finish_fd(struct anv_physical_device *device)
+{
+}
+
+static const struct anv_linux_sys_driver_ops stub_linux_sys_driver_ops = {
+   .bo_export_fd = anv_gem_bo_export_fd,
+   .bo_import_fd = anv_gem_bo_import_fd,
+};
+
 const struct anv_kmd_backend *anv_stub_kmd_backend_get(void)
 {
    static const struct anv_kmd_backend stub_backend = {
+      .linux_sys_driver_ops = &stub_linux_sys_driver_ops,
       .gem_create = stub_gem_create,
       .gem_create_userptr = stub_gem_create_userptr,
       .gem_close = stub_gem_close,
       .gem_mmap = stub_gem_mmap,
+      .bo_unmap = stub_bo_unmap,
       .vm_bind = stub_vm_bind,
       .vm_bind_bo = stub_vm_bind_bo,
       .vm_unbind_bo = stub_vm_bind_bo,
       .queue_exec_locked = stub_queue_exec_locked,
       .queue_exec_async = stub_queue_exec_async,
+      .queue_get_exec_id = stub_queue_get_exec_id,
       .bo_alloc_flags_to_bo_flags = stub_bo_alloc_flags_to_bo_flags,
+      .import_bo_alloc_flags_to_bo_flags = stub_import_bo_alloc_flags_to_bo_flags,
+      .physical_device_init_fd = stub_physical_device_init_fd,
+      .physical_device_finish_fd = stub_physical_device_finish_fd,
+      .physical_device_get_parameters = stub_physical_device_get_parameters,
+      .physical_device_init_memory_types = stub_physical_device_init_memory_types,
+      .physical_device_init_sync = stub_physical_device_init_sync,
+      .device_open = stub_device_open,
+      .device_close = stub_device_close,
+      .device_setup_context_or_vm = stub_device_setup_context_or_vm,
+      .device_destroy_context_or_vm = stub_device_destroy_context_or_vm,
+      .device_check_status = stub_device_check_status,
+      .create_engine = stub_create_engine,
+      .destroy_engine = stub_destroy_engine,
+      .update_memory_info = anv_gem_update_memory_info,
+      .read_render_timestamp = anv_gem_read_render_timestamp,
+      .read_correlate_cpu_gpu_timestamp = anv_gem_read_correlate_cpu_gpu_timestamp,
    };
    return &stub_backend;
 }

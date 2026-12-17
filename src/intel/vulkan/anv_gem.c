@@ -32,43 +32,11 @@
 #include "anv_private.h"
 #include "common/intel_gem.h"
 
-#include "i915/anv_gem.h"
-
-/** Return -1 on error. */
 int
-anv_gem_get_tiling(struct anv_device *device, uint32_t gem_handle)
-{
-   switch (device->info->kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      return anv_i915_gem_get_tiling(device, gem_handle);
-   case INTEL_KMD_TYPE_XE:
-      return -1;
-   default:
-      UNREACHABLE("missing");
-      return -1;
-   }
-}
-
-int
-anv_gem_set_tiling(struct anv_device *device,
-                   uint32_t gem_handle, uint32_t stride, uint32_t tiling)
-{
-   switch (device->info->kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      return anv_i915_gem_set_tiling(device, gem_handle, stride, tiling);
-   case INTEL_KMD_TYPE_XE:
-      return 0;
-   default:
-      UNREACHABLE("missing");
-      return -1;
-   }
-}
-
-int
-anv_gem_handle_to_fd(struct anv_device *device, uint32_t gem_handle)
+anv_gem_bo_export_fd(struct anv_device *device, struct anv_bo *bo)
 {
    struct drm_prime_handle args = {
-      .handle = gem_handle,
+      .handle = bo->gem_handle,
       .flags = DRM_CLOEXEC | DRM_RDWR,
    };
 
@@ -80,7 +48,7 @@ anv_gem_handle_to_fd(struct anv_device *device, uint32_t gem_handle)
 }
 
 uint32_t
-anv_gem_fd_to_handle(struct anv_device *device, int fd)
+anv_gem_bo_import_fd(struct anv_device *device, int fd)
 {
    struct drm_prime_handle args = {
       .fd = fd,
@@ -93,24 +61,37 @@ anv_gem_fd_to_handle(struct anv_device *device, int fd)
    return args.handle;
 }
 
-VkResult
-anv_gem_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
-                                          struct anv_bo *bo,
-                                          enum anv_bo_alloc_flags alloc_flags,
-                                          uint32_t *bo_flags)
+bool
+anv_gem_read_render_timestamp(int fd, enum intel_kmd_type kmd_type,
+                              uint64_t *timestamp)
 {
-   switch (device->info->kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      return anv_i915_gem_import_bo_alloc_flags_to_bo_flags(device, bo,
-                                                            alloc_flags,
-                                                            bo_flags);
-   case INTEL_KMD_TYPE_XE:
-      *bo_flags = device->kmd_backend->bo_alloc_flags_to_bo_flags(device, alloc_flags);
-      return VK_SUCCESS;
-   default:
-      UNREACHABLE("missing");
-      return VK_ERROR_UNKNOWN;
-   }
+   return intel_gem_read_render_timestamp(fd, kmd_type, timestamp);
+}
+
+bool
+anv_gem_read_correlate_cpu_gpu_timestamp(int fd,
+                                         enum intel_kmd_type kmd_type,
+                                         enum intel_engine_class engine_class,
+                                         uint16_t engine_instance,
+                                         int cpu_clock_id,
+                                         uint64_t *cpu_timestamp,
+                                         uint64_t *gpu_timestamp,
+                                         uint64_t *cpu_delta_timestamp)
+{
+   return intel_gem_read_correlate_cpu_gpu_timestamp(fd,
+                                                     kmd_type,
+                                                     engine_class,
+                                                     engine_instance,
+                                                     cpu_clock_id,
+                                                     cpu_timestamp,
+                                                     gpu_timestamp,
+                                                     cpu_delta_timestamp);
+}
+
+bool
+anv_gem_update_memory_info(struct intel_device_info *devinfo, int fd)
+{
+   return intel_device_info_update_memory_info(devinfo, fd);
 }
 
 const struct anv_kmd_backend *anv_stub_kmd_backend_get(void)
