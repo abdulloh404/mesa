@@ -43,6 +43,7 @@
 #include <assert.h>
 #include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan_xcb.h>
+#include "util/detect_os.h"
 #include "util/u_debug.h"
 #include "util/log.h"
 #include "kopper_interface.h"
@@ -705,6 +706,14 @@ driswCreateScreen(int screen, struct glx_display *priv, enum glx_driver glx_driv
    else
       loader_funcs = &loader_funcs_shm;
    priv->driver = glx_driver ? GLX_DRIVER_ZINK_YES : GLX_DRIVER_SW;
+
+#if DETECT_OS_APPLE
+   /* glxext.c sets GLX_DRIVER_ZINK_YES from the environment.  The frontend reads this flag only. */
+   struct dri_loader_funcs apple_loader_funcs = *loader_funcs;
+
+   apple_loader_funcs.zink = (glx_driver & GLX_DRIVER_ZINK_YES) != 0;
+   loader_funcs = &apple_loader_funcs;
+#endif
 
    if (!dri_screen_init(&psc->base, priv, screen, -1, loader_funcs, driver_name_is_inferred)) {
       if (!glx_driver || !driver_name_is_inferred)

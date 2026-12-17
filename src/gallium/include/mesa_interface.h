@@ -774,6 +774,9 @@ struct dri_loader_funcs {
    const __DRIswrastLoaderExtension *swrast;
    const __DRImutableRenderBufferLoaderExtension *mutable_render_buffer;
    const struct __DRIkopperLoaderExtensionRec *kopper;
+   /* Only set by the macOS GLX loader: the loader decided that the drisw frontend makes a zink screen.  The loader
+    * decides once, and the frontend reads no environment for it. */
+   bool zink;
 };
 
 /* Mesa-internal interface between the GLX, GBM, and EGL DRI driver loaders, and

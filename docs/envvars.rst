@@ -1224,6 +1224,10 @@ Gallium environment variables
 
    useful in combination with :envvar:`LIBGL_ALWAYS_SOFTWARE` = ``true`` for
    choosing one of the software renderers ``softpipe`` or ``llvmpipe``.
+   On macOS, ``zink`` selects zink on the drisw loader, as
+   :envvar:`MESA_LOADER_DRIVER_OVERRIDE` = ``zink`` does, and any value
+   keeps the GLX client from electing AppleGL.  GLX reads both variables
+   once, when it opens the display.
 
 .. envvar:: GALLIUM_LOG_FILE
 

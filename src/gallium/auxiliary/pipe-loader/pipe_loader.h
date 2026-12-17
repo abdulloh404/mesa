@@ -147,6 +147,14 @@ pipe_loader_sw_probe_dri(struct pipe_loader_device **devs,
                          const struct drisw_loader_funcs *drisw_lf);
 
 /**
+ * Like pipe_loader_sw_probe_dri(), but the device creates a zink screen that presents through the loader's
+ * put_image functions. Returns false when zink is not built.
+ */
+bool
+pipe_loader_sw_probe_dri_zink(struct pipe_loader_device **devs,
+                              const struct drisw_loader_funcs *drisw_lf);
+
+/**
  * Initialize vk dri device give the drisw_loader_funcs.
  *
  * This function is platform-specific.

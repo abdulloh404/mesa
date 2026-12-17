@@ -147,8 +147,9 @@ pipe_loader_vk_probe_init_common(struct pipe_loader_sw_device *sdev)
 #endif
 
 #ifdef HAVE_DRI
-bool
-pipe_loader_sw_probe_dri(struct pipe_loader_device **devs, const struct drisw_loader_funcs *drisw_lf)
+static bool
+pipe_loader_sw_probe_dri_common(struct pipe_loader_device **devs, const struct drisw_loader_funcs *drisw_lf,
+                                bool zink)
 {
    struct pipe_loader_sw_device *sdev = CALLOC_STRUCT(pipe_loader_sw_device);
    int i;
@@ -158,6 +159,15 @@ pipe_loader_sw_probe_dri(struct pipe_loader_device **devs, const struct drisw_lo
 
    if (!pipe_loader_sw_probe_init_common(sdev))
       goto fail;
+
+#if defined(HAVE_ZINK)
+   if (zink) {
+      /* The zink driconf schema is not the empty swrast one, and drirc entries match on "zink". */
+      sdev->base.driver_name = "zink";
+      sdev->base.ops = &pipe_loader_vk_ops;
+      sdev->dd = &kopper_driver_descriptors;
+   }
+#endif
 
    for (i = 0; sdev->dd->winsys[i].name; i++) {
       if (strcmp(sdev->dd->winsys[i].name, "dri") == 0) {
@@ -175,6 +185,23 @@ fail:
    FREE(sdev);
    return false;
 }
+
+bool
+pipe_loader_sw_probe_dri(struct pipe_loader_device **devs, const struct drisw_loader_funcs *drisw_lf)
+{
+   return pipe_loader_sw_probe_dri_common(devs, drisw_lf, false);
+}
+
+bool
+pipe_loader_sw_probe_dri_zink(struct pipe_loader_device **devs, const struct drisw_loader_funcs *drisw_lf)
+{
+#ifdef HAVE_ZINK
+   return pipe_loader_sw_probe_dri_common(devs, drisw_lf, true);
+#else
+   return false;
+#endif
+}
+
 #ifdef HAVE_ZINK
 bool
 pipe_loader_vk_probe_dri(struct pipe_loader_device **devs)
@@ -359,7 +386,9 @@ pipe_loader_sw_create_screen(struct pipe_loader_device *dev,
    struct pipe_loader_sw_device *sdev = pipe_loader_sw_device(dev);
    struct pipe_screen *screen;
 
-   screen = sdev->dd->create_screen(sdev->ws, config, sw_vk);
+   /* kopper presents through Vulkan WSI and has no use for a winsys. */
+   struct sw_winsys *ws = dev->type == PIPE_LOADER_DEVICE_PLATFORM ? NULL : sdev->ws;
+   screen = sdev->dd->create_screen(ws, config, sw_vk);
 
    return screen ? debug_screen_wrap(screen) : NULL;
 }

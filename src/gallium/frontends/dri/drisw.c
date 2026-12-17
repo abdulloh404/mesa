@@ -29,6 +29,8 @@
 #include "mesa_interface.h"
 #include "git_sha1.h"
 #include "util/format/u_format.h"
+#include "util/detect_os.h"
+#include "util/u_debug.h"
 #include "util/u_memory.h"
 #include "util/u_inlines.h"
 #include "util/box.h"
@@ -515,7 +517,16 @@ drisw_init_screen(struct dri_screen *screen, bool driver_name_is_inferred)
    if (screen->fd != -1)
       success = pipe_loader_sw_probe_kms(&screen->dev, screen->fd);
 #endif
-   if (!success)
+#if DETECT_OS_APPLE
+   /* Vulkan has no X11 surface on macOS, so zink renders and the result is copied to the window.  The loader
+    * decides. */
+   const bool want_zink = screen->loader.zink;
+#else
+   const bool want_zink = false;
+#endif
+   if (!success && want_zink)
+      success = pipe_loader_sw_probe_dri_zink(&screen->dev, lf);
+   else if (!success)
       success = pipe_loader_sw_probe_dri(&screen->dev, lf);
 
    if (success)
