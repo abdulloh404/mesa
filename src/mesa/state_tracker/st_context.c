@@ -727,6 +727,8 @@ st_create_context_priv(struct gl_context *ctx, struct pipe_context *pipe,
 
    st->bitmap.cache.empty = true;
 
+   ctx->Extensions.MESA_map_buffer_client_pointer = !!ctx->Shared->ClientPointerHeap;
+
    _mesa_override_extensions(ctx);
    _mesa_compute_version(ctx);
 
