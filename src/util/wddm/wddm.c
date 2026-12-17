@@ -63,39 +63,41 @@ static_assert(sizeof(D3DKMT_HANDLE) == sizeof(uint32_t), "kmt handle size");
    X(OPENADAPTERFROMLUID,                 open_adapter_from_luid,                   "OpenAdapterFromLuid")                 \
    X(CLOSEADAPTER,                        close_adapter,                            "CloseAdapter")
 
-struct wddm_device {
-    struct {
-        D3DKMT_HANDLE adapter;
-        D3DKMT_HANDLE device;
-
-        LUID luid;
-        HINSTANCE gdi32;
-        struct {
+struct wddm_adapter {
+   D3DKMT_HANDLE handle;
+   LUID luid;
+   HINSTANCE gdi32;
+   struct {
 #define X(type, name, fun) PFND3DKMT_##type name;
-            D3DKMT_FUNCTIONS
+      D3DKMT_FUNCTIONS
 #undef X
-        } cb;
-    } d3dkmt;
+   } cb;
+};
+
+struct wddm_device {
+   struct wddm_adapter *adapter;
+   bool owns_adapter;
+   D3DKMT_HANDLE handle;
 };
 
 static bool
-load_d3dkmt(struct wddm_device *device)
+load_d3dkmt(struct wddm_adapter *adapter)
 {
-   device->d3dkmt.gdi32 = LoadLibraryA("GDI32.dll");
-   if (!device->d3dkmt.gdi32)
+   adapter->gdi32 = LoadLibraryA("GDI32.dll");
+   if (!adapter->gdi32)
       return false;
 
 #define X(type, name, fun) \
-   device->d3dkmt.cb.name = (PFND3DKMT_##type)GetProcAddress(device->d3dkmt.gdi32, "D3DKMT" fun);
+   adapter->cb.name = (PFND3DKMT_##type)GetProcAddress(adapter->gdi32, "D3DKMT" fun);
 
    D3DKMT_FUNCTIONS
 #undef X
 
    /* TODO: allow some functions to be optional */
 #define X(type, name, fun)                   \
-   if (device->d3dkmt.cb.name == NULL) {     \
+   if (adapter->cb.name == NULL) {           \
       mesa_logd("D3DKMT" fun " is missing"); \
-      FreeLibrary(device->d3dkmt.gdi32);     \
+      FreeLibrary(adapter->gdi32);           \
       return false;                          \
    }
 
@@ -105,17 +107,27 @@ load_d3dkmt(struct wddm_device *device)
    return true;
 }
 
-struct wddm_device *
-wddm_open_device_by_luid(const struct wddm_luid *luid)
+static struct wddm_adapter *
+wddm_adapter_alloc(void)
 {
-   struct wddm_device *device = calloc(1, sizeof(*device));
-   if (!device)
+   struct wddm_adapter *adapter = calloc(1, sizeof(*adapter));
+   if (!adapter)
       return NULL;
 
-   if (!load_d3dkmt(device)) {
-      free(device);
+   if (!load_d3dkmt(adapter)) {
+      free(adapter);
       return NULL;
    }
+
+   return adapter;
+}
+
+struct wddm_adapter *
+wddm_open_adapter_by_luid(const struct wddm_luid *luid)
+{
+   struct wddm_adapter *adapter = wddm_adapter_alloc();
+   if (!adapter)
+      return NULL;
 
    D3DKMT_OPENADAPTERFROMLUID open_adapter = {
       .AdapterLuid = {
@@ -123,63 +135,43 @@ wddm_open_device_by_luid(const struct wddm_luid *luid)
          .HighPart = luid->high,
       },
    };
-   NTSTATUS status = device->d3dkmt.cb.open_adapter_from_luid(&open_adapter);
+   NTSTATUS status = adapter->cb.open_adapter_from_luid(&open_adapter);
    if (!NT_SUCCESS(status)) {
-      FreeLibrary(device->d3dkmt.gdi32);
-      free(device);
+      wddm_close_adapter(adapter);
       return NULL;
    }
 
-   device->d3dkmt.adapter = open_adapter.hAdapter;
-   device->d3dkmt.luid = open_adapter.AdapterLuid;
-
-   D3DKMT_CREATEDEVICE create_device = {
-      .hAdapter = device->d3dkmt.adapter,
-   };
-   status = device->d3dkmt.cb.create_device(&create_device);
-   if (!NT_SUCCESS(status)) {
-      D3DKMT_CLOSEADAPTER close_adapter = {
-         .hAdapter = device->d3dkmt.adapter,
-      };
-      status = device->d3dkmt.cb.close_adapter(&close_adapter);
-      FreeLibrary(device->d3dkmt.gdi32);
-      free(device);
-      return NULL;
-   }
-   device->d3dkmt.device = create_device.hDevice;
-
-   return device;
+   adapter->handle = open_adapter.hAdapter;
+   adapter->luid = open_adapter.AdapterLuid;
+   return adapter;
 }
 
-struct wddm_device *
-wddm_open_device_by_pci_id(uint16_t vendor_id, uint16_t device_id)
+struct wddm_adapter *
+wddm_open_adapter_by_pci_id(uint16_t vendor_id, uint16_t device_id)
 {
-   struct wddm_device *device = calloc(1, sizeof(*device));
-   if (!device)
+   struct wddm_adapter *adapter = wddm_adapter_alloc();
+   if (!adapter)
       return NULL;
-
-   if (!load_d3dkmt(device)) {
-      free(device);
-      return NULL;
-   }
 
    D3DKMT_ENUMADAPTERS3 adapters = {};
-   NTSTATUS status = device->d3dkmt.cb.enum_adapters3(&adapters);
+   NTSTATUS status = adapter->cb.enum_adapters3(&adapters);
    if (!NT_SUCCESS(status)) {
-      FreeLibrary(device->d3dkmt.gdi32);
-      free(device);
+      wddm_close_adapter(adapter);
       return NULL;
    }
    adapters.pAdapters = calloc(adapters.NumAdapters, sizeof(*adapters.pAdapters));
-   status = device->d3dkmt.cb.enum_adapters3(&adapters);
+   if (!adapters.pAdapters) {
+      wddm_close_adapter(adapter);
+      return NULL;
+   }
+   status = adapter->cb.enum_adapters3(&adapters);
    if (!NT_SUCCESS(status)) {
-      FreeLibrary(device->d3dkmt.gdi32);
       free(adapters.pAdapters);
-      free(device);
+      wddm_close_adapter(adapter);
       return NULL;
    }
 
-   int64_t found = -1;
+   /* Keep the first match and close every other enumerated adapter. */
    for (size_t i = 0; i < adapters.NumAdapters; i++) {
       D3DKMT_QUERY_DEVICE_IDS ids = {};
       D3DKMT_QUERYADAPTERINFO query = {
@@ -188,47 +180,112 @@ wddm_open_device_by_pci_id(uint16_t vendor_id, uint16_t device_id)
          .pPrivateDriverData = &ids,
          .PrivateDriverDataSize = sizeof(ids),
       };
-      status = device->d3dkmt.cb.query_adapter_info(&query);
+      status = adapter->cb.query_adapter_info(&query);
 
-      if (NT_SUCCESS(status) && ids.DeviceIds.VendorID == vendor_id &&
+      if (!adapter->handle && NT_SUCCESS(status) &&
+          ids.DeviceIds.VendorID == vendor_id &&
           ids.DeviceIds.DeviceID == device_id) {
-         found = i;
-         break;
+         adapter->handle = adapters.pAdapters[i].hAdapter;
+         adapter->luid = adapters.pAdapters[i].AdapterLuid;
+         continue;
       }
 
       D3DKMT_CLOSEADAPTER close = {
          .hAdapter = adapters.pAdapters[i].hAdapter,
       };
-      status = device->d3dkmt.cb.close_adapter(&close);
+      adapter->cb.close_adapter(&close);
    }
-
-   if (found < 0) {
-      FreeLibrary(device->d3dkmt.gdi32);
-      free(adapters.pAdapters);
-      free(device);
-      return NULL;
-   }
-
-   device->d3dkmt.adapter = adapters.pAdapters[found].hAdapter;
-   device->d3dkmt.luid = adapters.pAdapters[found].AdapterLuid;
    free(adapters.pAdapters);
 
-   D3DKMT_CREATEDEVICE create_device = {
-      .hAdapter = device->d3dkmt.adapter,
-   };
-   status = device->d3dkmt.cb.create_device(&create_device);
-   if (!NT_SUCCESS(status)) {
+   if (!adapter->handle) {
+      wddm_close_adapter(adapter);
+      return NULL;
+   }
+
+   return adapter;
+}
+
+void
+wddm_close_adapter(struct wddm_adapter *adapter)
+{
+   if (!adapter)
+      return;
+
+   if (adapter->handle) {
       D3DKMT_CLOSEADAPTER close_adapter = {
-         .hAdapter = device->d3dkmt.adapter,
+         .hAdapter = adapter->handle,
       };
-      status = device->d3dkmt.cb.close_adapter(&close_adapter);
-      FreeLibrary(device->d3dkmt.gdi32);
+      NTSTATUS status = adapter->cb.close_adapter(&close_adapter);
+      if (!NT_SUCCESS(status))
+         mesa_loge("failed to close adapter: %08lx", status);
+   }
+   FreeLibrary(adapter->gdi32);
+
+   free(adapter);
+}
+
+uintptr_t
+wddm_adapter_get_handle(const struct wddm_adapter *adapter)
+{
+   return (uintptr_t)adapter->handle;
+}
+
+struct wddm_luid
+wddm_adapter_get_luid(const struct wddm_adapter *adapter)
+{
+   return (struct wddm_luid) {
+      .low = adapter->luid.LowPart,
+      .high = adapter->luid.HighPart,
+   };
+}
+
+struct wddm_device *
+wddm_create_device(struct wddm_adapter *adapter)
+{
+   struct wddm_device *device = calloc(1, sizeof(*device));
+   if (!device)
+      return NULL;
+
+   D3DKMT_CREATEDEVICE create_device = {
+      .hAdapter = adapter->handle,
+   };
+   NTSTATUS status = adapter->cb.create_device(&create_device);
+   if (!NT_SUCCESS(status)) {
       free(device);
       return NULL;
    }
-   device->d3dkmt.device = create_device.hDevice;
 
+   device->adapter = adapter;
+   device->handle = create_device.hDevice;
    return device;
+}
+
+static struct wddm_device *
+wddm_open_device(struct wddm_adapter *adapter)
+{
+   if (!adapter)
+      return NULL;
+
+   struct wddm_device *device = wddm_create_device(adapter);
+   if (!device) {
+      wddm_close_adapter(adapter);
+      return NULL;
+   }
+
+   device->owns_adapter = true;
+   return device;
+}
+
+struct wddm_device *
+wddm_open_device_by_luid(const struct wddm_luid *luid)
+{
+   return wddm_open_device(wddm_open_adapter_by_luid(luid));
+}
+
+struct wddm_device *
+wddm_open_device_by_pci_id(uint16_t vendor_id, uint16_t device_id)
+{
+   return wddm_open_device(wddm_open_adapter_by_pci_id(vendor_id, device_id));
 }
 
 void
@@ -237,77 +294,58 @@ wddm_close_device(struct wddm_device *device)
    if (!device)
       return;
 
-   NTSTATUS status;
-   if (device->d3dkmt.device) {
-      D3DKMT_DESTROYDEVICE destroy_device = {
-         .hDevice = device->d3dkmt.device,
-      };
-      status = device->d3dkmt.cb.destroy_device(&destroy_device);
-      if (!NT_SUCCESS(status))
-         mesa_loge("failed to destroy device: %08lx", status);
-   }
-   if (device->d3dkmt.adapter) {
-      D3DKMT_CLOSEADAPTER close_adapter = {
-         .hAdapter = device->d3dkmt.adapter,
-      };
-      status = device->d3dkmt.cb.close_adapter(&close_adapter);
-      if (!NT_SUCCESS(status))
-         mesa_loge("failed to close adapter: %08lx", status);
-   }
-   if (device->d3dkmt.gdi32)
-      FreeLibrary(device->d3dkmt.gdi32);
+   D3DKMT_DESTROYDEVICE destroy_device = {
+      .hDevice = device->handle,
+   };
+   NTSTATUS status = device->adapter->cb.destroy_device(&destroy_device);
+   if (!NT_SUCCESS(status))
+      mesa_loge("failed to destroy device: %08lx", status);
+
+   if (device->owns_adapter)
+      wddm_close_adapter(device->adapter);
 
    free(device);
 }
 
-uintptr_t
-wddm_device_get_adapter_handle(const struct wddm_device *device)
+const struct wddm_adapter *
+wddm_device_get_adapter(const struct wddm_device *device)
 {
-   return (uintptr_t)device->d3dkmt.adapter;
+   return device->adapter;
 }
 
 uintptr_t
 wddm_device_get_device_handle(const struct wddm_device *device)
 {
-   return (uintptr_t)device->d3dkmt.device;
-}
-
-struct wddm_luid
-wddm_device_get_luid(const struct wddm_device *device)
-{
-   return (struct wddm_luid) {
-      .low = device->d3dkmt.luid.LowPart,
-      .high = device->d3dkmt.luid.HighPart,
-   };
+   return (uintptr_t)device->handle;
 }
 
 uint32_t
-wddm_query_adapter_info(const struct wddm_device *device,
+wddm_query_adapter_info(const struct wddm_adapter *adapter,
                         void *priv, uint32_t priv_size)
 {
    D3DKMT_QUERYADAPTERINFO query = {
-      .hAdapter = device->d3dkmt.adapter,
+      .hAdapter = adapter->handle,
       .Type = KMTQAITYPE_UMDRIVERPRIVATE,
       .pPrivateDriverData = priv,
       .PrivateDriverDataSize = priv_size,
    };
-   return device->d3dkmt.cb.query_adapter_info(&query);
+   return adapter->cb.query_adapter_info(&query);
 }
 
 uint32_t
-wddm_query_adapter_address(const struct wddm_device *device,
+wddm_query_adapter_address(const struct wddm_adapter *adapter,
                            struct wddm_pci_address *addr)
 {
    memset(addr, 0, sizeof(*addr));
 
    D3DKMT_ADAPTERADDRESS address = {};
    D3DKMT_QUERYADAPTERINFO query = {
-      .hAdapter = device->d3dkmt.adapter,
+      .hAdapter = adapter->handle,
       .Type = KMTQAITYPE_ADAPTERADDRESS,
       .pPrivateDriverData = &address,
       .PrivateDriverDataSize = sizeof(address),
    };
-   NTSTATUS status = device->d3dkmt.cb.query_adapter_info(&query);
+   NTSTATUS status = adapter->cb.query_adapter_info(&query);
    if (!NT_SUCCESS(status))
       return status;
 
@@ -318,19 +356,19 @@ wddm_query_adapter_address(const struct wddm_device *device,
 }
 
 uint32_t
-wddm_query_adapter_id(const struct wddm_device *device,
+wddm_query_adapter_id(const struct wddm_adapter *adapter,
                       struct wddm_pci_ids *ids)
 {
    memset(ids, 0, sizeof(*ids));
 
    D3DKMT_QUERY_DEVICE_IDS raw = {};
    D3DKMT_QUERYADAPTERINFO query = {
-      .hAdapter = device->d3dkmt.adapter,
+      .hAdapter = adapter->handle,
       .Type = KMTQAITYPE_PHYSICALADAPTERDEVICEIDS,
       .pPrivateDriverData = &raw,
       .PrivateDriverDataSize = sizeof(raw),
    };
-   NTSTATUS status = device->d3dkmt.cb.query_adapter_info(&query);
+   NTSTATUS status = adapter->cb.query_adapter_info(&query);
    if (!NT_SUCCESS(status))
       return status;
 
@@ -347,14 +385,14 @@ wddm_escape(struct wddm_device *device,
             void *priv, uint32_t priv_size)
 {
    D3DKMT_ESCAPE escape = {
-      .hAdapter = device->d3dkmt.adapter,
-      .hDevice = device->d3dkmt.device,
+      .hAdapter = device->adapter->handle,
+      .hDevice = device->handle,
       .hContext = ctx ? ctx->kmt : 0,
       .Type = D3DKMT_ESCAPE_DRIVERPRIVATE,
       .pPrivateDriverData = priv,
       .PrivateDriverDataSize = priv_size,
    };
-   return device->d3dkmt.cb.escape(&escape);
+   return device->adapter->cb.escape(&escape);
 }
 
 uint32_t
@@ -363,7 +401,7 @@ wddm_create_context_virtual(const struct wddm_device *device,
                             struct wddm_exec_context_virtual *ctx)
 {
    D3DKMT_CREATECONTEXTVIRTUAL create = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .NodeOrdinal = node,
       .ClientHint = D3DKMT_CLIENTHINT_VULKAN,
       .Flags = {
@@ -371,7 +409,7 @@ wddm_create_context_virtual(const struct wddm_device *device,
          .SynchronizationOnly = sync_only,
       },
    };
-   NTSTATUS status = device->d3dkmt.cb.create_context_virtual(&create);
+   NTSTATUS status = device->adapter->cb.create_context_virtual(&create);
    if (NT_SUCCESS(status))
       ctx->kmt = create.hContext;
    return status;
@@ -384,7 +422,7 @@ wddm_destroy_context_virtual(const struct wddm_device *device,
    D3DKMT_DESTROYCONTEXT destroy = {
       .hContext = ctx->kmt,
    };
-   NTSTATUS status = device->d3dkmt.cb.destroy_context(&destroy);
+   NTSTATUS status = device->adapter->cb.destroy_context(&destroy);
    memset(ctx, 0, sizeof(*ctx));
    return status;
 }
@@ -397,7 +435,7 @@ wddm_create_hw_queue(const struct wddm_device *device,
    D3DKMT_CREATEHWQUEUE create = {
       .hHwContext = ctx->kmt,
    };
-   NTSTATUS status = device->d3dkmt.cb.create_hw_queue(&create);
+   NTSTATUS status = device->adapter->cb.create_hw_queue(&create);
    if (!NT_SUCCESS(status))
       return status;
 
@@ -417,7 +455,7 @@ wddm_destroy_hw_queue(const struct wddm_device *device,
    D3DKMT_DESTROYHWQUEUE destroy = {
       .hHwQueue = hw_queue->kmt,
    };
-   NTSTATUS status = device->d3dkmt.cb.destroy_hw_queue(&destroy);
+   NTSTATUS status = device->adapter->cb.destroy_hw_queue(&destroy);
    memset(hw_queue, 0, sizeof(*hw_queue));
    return status;
 }
@@ -427,11 +465,11 @@ wddm_create_paging_queue(const struct wddm_device *device,
                          struct wddm_paging_queue *queue)
 {
    D3DKMT_CREATEPAGINGQUEUE create = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .Priority = D3DDDI_PAGINGQUEUE_PRIORITY_NORMAL,
       .PhysicalAdapterIndex = 0,
    };
-   NTSTATUS status = device->d3dkmt.cb.create_paging_queue(&create);
+   NTSTATUS status = device->adapter->cb.create_paging_queue(&create);
    if (!NT_SUCCESS(status))
       return status;
 
@@ -448,7 +486,7 @@ wddm_destroy_paging_queue(const struct wddm_device *device,
    D3DDDI_DESTROYPAGINGQUEUE destroy = {
       .hPagingQueue = queue->handle,
    };
-   NTSTATUS status = device->d3dkmt.cb.destroy_paging_queue(&destroy);
+   NTSTATUS status = device->adapter->cb.destroy_paging_queue(&destroy);
    memset(queue, 0, sizeof(*queue));
    return status;
 }
@@ -471,10 +509,10 @@ wddm_create_sync(const struct wddm_device *device,
    };
 
    D3DKMT_CREATESYNCHRONIZATIONOBJECT2 create = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .Info = info,
    };
-   NTSTATUS status = device->d3dkmt.cb.create_synchronization_object2(&create);
+   NTSTATUS status = device->adapter->cb.create_synchronization_object2(&create);
    if (!NT_SUCCESS(status))
       return status;
 
@@ -490,14 +528,14 @@ wddm_open_sync_from_nt_handle(const struct wddm_device *device,
 {
    D3DKMT_OPENSYNCOBJECTFROMNTHANDLE2 open = {
       .hNtHandle = (HANDLE) nt_handle,
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .Flags = {
          .Shared = true,
          .NtSecuritySharing = true,
          .NoGPUAccess = true,
       },
    };
-   NTSTATUS status = device->d3dkmt.cb.open_sync_object_from_nt_handle2(&open);
+   NTSTATUS status = device->adapter->cb.open_sync_object_from_nt_handle2(&open);
    if (!NT_SUCCESS(status))
       return status;
 
@@ -513,7 +551,7 @@ wddm_destroy_sync(const struct wddm_device *device,
    D3DKMT_DESTROYSYNCHRONIZATIONOBJECT destroy = {
       .hSyncObject = sync->handle,
    };
-   NTSTATUS status = device->d3dkmt.cb.destroy_synchronization_object2(&destroy);
+   NTSTATUS status = device->adapter->cb.destroy_synchronization_object2(&destroy);
    memset(sync, 0, sizeof(*sync));
    return status;
 }
@@ -526,7 +564,7 @@ wddm_signal_syncs_from_cpu(const struct wddm_device *device,
                            bool allow_fence_rewind)
 {
    D3DKMT_SIGNALSYNCHRONIZATIONOBJECTFROMCPU signal = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .ObjectCount = num_syncs,
       .ObjectHandleArray = (D3DKMT_HANDLE *)sync_handles,
       .FenceValueArray = values,
@@ -534,7 +572,7 @@ wddm_signal_syncs_from_cpu(const struct wddm_device *device,
          .AllowFenceRewind = allow_fence_rewind,
       },
    };
-   return device->d3dkmt.cb.signal_synchronization_object_from_cpu(&signal);
+   return device->adapter->cb.signal_synchronization_object_from_cpu(&signal);
 }
 
 uint32_t
@@ -545,7 +583,7 @@ wddm_wait_syncs_from_cpu(const struct wddm_device *device,
                          bool wait_any, uintptr_t async_event)
 {
    D3DKMT_WAITFORSYNCHRONIZATIONOBJECTFROMCPU wait = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .ObjectCount = num_syncs,
       .ObjectHandleArray = (D3DKMT_HANDLE *) sync_handles,
       .FenceValueArray = values,
@@ -554,7 +592,7 @@ wddm_wait_syncs_from_cpu(const struct wddm_device *device,
          .WaitAny = wait_any,
       },
    };
-   return device->d3dkmt.cb.wait_for_synchronization_object_from_cpu(&wait);
+   return device->adapter->cb.wait_for_synchronization_object_from_cpu(&wait);
 }
 
 uint32_t
@@ -577,7 +615,7 @@ wddm_signal_syncs_from_gpu(const struct wddm_device *device,
          .SignalAtSubmission = signal_at_submission,
       },
    };
-   return device->d3dkmt.cb.signal_synchronization_object_from_gpu2(&signal);
+   return device->adapter->cb.signal_synchronization_object_from_gpu2(&signal);
 }
 
 uint32_t
@@ -593,7 +631,7 @@ wddm_wait_syncs_from_gpu(const struct wddm_device *device,
       .ObjectHandleArray = (D3DKMT_HANDLE *)sync_handles,
       .MonitoredFenceValueArray = values,
    };
-   return device->d3dkmt.cb.wait_for_synchronization_object_from_gpu(&wait);
+   return device->adapter->cb.wait_for_synchronization_object_from_gpu(&wait);
 }
 
 uint32_t
@@ -616,7 +654,7 @@ wddm_submit_signal_syncs_to_hw_queue(const struct wddm_device *device,
          .SignalAtSubmission = signal_at_submission,
       },
    };
-   return device->d3dkmt.cb.submit_signal_sync_objects_to_hw_queue(&signal);
+   return device->adapter->cb.submit_signal_sync_objects_to_hw_queue(&signal);
 }
 
 uint32_t
@@ -635,7 +673,7 @@ wddm_submit_broadcast_signal_syncs_to_hw_queue(
       .ObjectHandleArray = (D3DKMT_HANDLE *) sync_handles,
       .FenceValueArray = values,
    };
-   return device->d3dkmt.cb.submit_signal_sync_objects_to_hw_queue(&signal);
+   return device->adapter->cb.submit_signal_sync_objects_to_hw_queue(&signal);
 }
 
 uint32_t
@@ -651,7 +689,7 @@ wddm_submit_wait_syncs_to_hw_queue(const struct wddm_device *device,
       .ObjectHandleArray = (D3DKMT_HANDLE *)sync_handles,
       .FenceValueArray = values,
    };
-   return device->d3dkmt.cb.submit_wait_for_sync_objects_to_hw_queue(&wait);
+   return device->adapter->cb.submit_wait_for_sync_objects_to_hw_queue(&wait);
 }
 
 uint32_t
@@ -668,7 +706,7 @@ wddm_acquire_keyed_mutex(const struct wddm_device *device,
       .Key = key,
       .pTimeout = timeout_ms != INFINITE ? &timeout : NULL,
    };
-   NTSTATUS status = device->d3dkmt.cb.acquire_keyed_mutex(&acquire);
+   NTSTATUS status = device->adapter->cb.acquire_keyed_mutex(&acquire);
    if (NT_SUCCESS(status))
       bo->fence_value = acquire.FenceValue;
    return status;
@@ -684,7 +722,7 @@ wddm_release_keyed_mutex(const struct wddm_device *device,
       .Key = key,
       .FenceValue = ++bo->fence_value,
    };
-   return device->d3dkmt.cb.release_keyed_mutex(&release);
+   return device->adapter->cb.release_keyed_mutex(&release);
 }
 
 uint32_t
@@ -706,7 +744,7 @@ wddm_submit_command_to_hw_queue(const struct wddm_device *device,
       .NumPrimaries = num_primaries,
       .WrittenPrimaries = (D3DKMT_HANDLE *) written_primaries,
    };
-   return device->d3dkmt.cb.submit_command_to_hw_queue(&submit);
+   return device->adapter->cb.submit_command_to_hw_queue(&submit);
 }
 
 uint32_t
@@ -727,7 +765,7 @@ wddm_allocate_bo(const struct wddm_device *device,
    };
 
    D3DKMT_CREATEALLOCATION alloc = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .pPrivateDriverData = res_priv,
       .PrivateDriverDataSize = res_priv_size,
       .NumAllocations = 1,
@@ -738,7 +776,7 @@ wddm_allocate_bo(const struct wddm_device *device,
          .NtSecuritySharing = shared && nt_shared,
       },
    };
-   NTSTATUS status = device->d3dkmt.cb.create_allocation(&alloc);
+   NTSTATUS status = device->adapter->cb.create_allocation(&alloc);
    if (!NT_SUCCESS(status))
       return status;
 
@@ -753,12 +791,12 @@ uint32_t
 wddm_destroy_bo(const struct wddm_device *device, struct wddm_bo *bo)
 {
    D3DKMT_DESTROYALLOCATION destroy = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .hResource = bo->resource.kmt.local,
       .AllocationCount = bo->resource.kmt.local == 0 ? 1 : 0,
       .phAllocationList = bo->resource.kmt.local == 0 ? &bo->allocation : NULL,
    };
-   NTSTATUS status = device->d3dkmt.cb.destroy_allocation(&destroy);
+   NTSTATUS status = device->adapter->cb.destroy_allocation(&destroy);
    memset(bo, 0, sizeof(*bo));
    return status;
 }
@@ -782,7 +820,7 @@ wddm_map_gpu_va(const struct wddm_device *device,
       },
    };
 
-   NTSTATUS status = device->d3dkmt.cb.map_gpu_virtual_address(&map);
+   NTSTATUS status = device->adapter->cb.map_gpu_virtual_address(&map);
    if (NT_SUCCESS(status)) {
       bo->gpu_va = map.VirtualAddress;
       *paging_fence_value = map.PagingFenceValue;
@@ -807,7 +845,7 @@ wddm_make_resident(const struct wddm_device *device,
       },
    };
 
-   NTSTATUS status = device->d3dkmt.cb.make_resident(&make_resident);
+   NTSTATUS status = device->adapter->cb.make_resident(&make_resident);
    if (status == STATUS_PENDING)
       *paging_fence_value = make_resident.PagingFenceValue;
    return status;
@@ -847,10 +885,10 @@ wddm_bo_open(const struct wddm_device *device, uint32_t kmt_handle,
              struct wddm_bo_open_info **open_info)
 {
    D3DKMT_QUERYRESOURCEINFO query = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .hGlobalShare = kmt_handle,
    };
-   NTSTATUS status = device->d3dkmt.cb.query_resource_info(&query);
+   NTSTATUS status = device->adapter->cb.query_resource_info(&query);
    if (!NT_SUCCESS(status))
       return status;
 
@@ -873,7 +911,7 @@ wddm_bo_open(const struct wddm_device *device, uint32_t kmt_handle,
    }
 
    D3DKMT_OPENRESOURCE open = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .hGlobalShare = kmt_handle,
       .NumAllocations = query.NumAllocations,
       .pOpenAllocationInfo = info->open_alloc_info,
@@ -885,7 +923,7 @@ wddm_bo_open(const struct wddm_device *device, uint32_t kmt_handle,
       .TotalPrivateDriverDataBufferSize = info->alloc_priv_size,
    };
 
-   status = device->d3dkmt.cb.open_resource(&open);
+   status = device->adapter->cb.open_resource(&open);
    if (!NT_SUCCESS(status)) {
       free(info);
       return status;
@@ -904,11 +942,11 @@ wddm_bo_open_nt_handle(const struct wddm_device *device, uintptr_t nt_handle,
                        struct wddm_bo_open_info **open_info)
 {
    D3DKMT_QUERYRESOURCEINFOFROMNTHANDLE query = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .hNtHandle = (HANDLE)nt_handle,
    };
    NTSTATUS status =
-      device->d3dkmt.cb.query_resource_info_from_nt_handle(&query);
+      device->adapter->cb.query_resource_info_from_nt_handle(&query);
    if (!NT_SUCCESS(status))
       return status;
 
@@ -931,7 +969,7 @@ wddm_bo_open_nt_handle(const struct wddm_device *device, uintptr_t nt_handle,
    }
 
    D3DKMT_OPENRESOURCEFROMNTHANDLE open = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .hNtHandle = (HANDLE) nt_handle,
       .NumAllocations = query.NumAllocations,
       .pOpenAllocationInfo2 = info->open_alloc_info,
@@ -943,7 +981,7 @@ wddm_bo_open_nt_handle(const struct wddm_device *device, uintptr_t nt_handle,
       .TotalPrivateDriverDataBufferSize = info->alloc_priv_size,
    };
 
-   status = device->d3dkmt.cb.open_resource_from_nt_handle(&open);
+   status = device->adapter->cb.open_resource_from_nt_handle(&open);
    if (!NT_SUCCESS(status)) {
       free(info);
       return status;
@@ -963,13 +1001,13 @@ wddm_lock(struct wddm_device *device,
           const struct wddm_bo *bo, void **ptr)
 {
    D3DKMT_LOCK lock = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .hAllocation = bo->allocation,
       .Flags = {
          .LockEntire = 1,
       },
    };
-   NTSTATUS status = device->d3dkmt.cb.lock(&lock);
+   NTSTATUS status = device->adapter->cb.lock(&lock);
    if (!NT_SUCCESS(status))
       return status;
    *ptr = lock.pData;
@@ -982,11 +1020,11 @@ wddm_unlock(struct wddm_device *device,
 {
    D3DKMT_HANDLE alloc = bo->allocation;
    D3DKMT_UNLOCK unlock = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .NumAllocations = 1,
       .phAllocations = &alloc,
    };
-   return device->d3dkmt.cb.unlock(&unlock);
+   return device->adapter->cb.unlock(&unlock);
 }
 
 uint32_t
@@ -999,7 +1037,7 @@ wddm_share_objects(const struct wddm_device *device,
    OBJECT_ATTRIBUTES attr;
    InitializeObjectAttributes(&attr, NULL, OBJ_INHERIT, NULL, NULL);
    HANDLE out = NULL;
-   NTSTATUS status = device->d3dkmt.cb.share_objects(
+   NTSTATUS status = device->adapter->cb.share_objects(
       num_handles, (D3DKMT_HANDLE *) handles, &attr, access, &out);
    if (NT_SUCCESS(status))
       *nt_handle = (uintptr_t)out;
@@ -1010,10 +1048,10 @@ uint32_t
 wddm_get_device_state(const struct wddm_device *device)
 {
    D3DKMT_GETDEVICESTATE state = {
-      .hDevice = device->d3dkmt.device,
+      .hDevice = device->handle,
       .StateType = D3DKMT_DEVICESTATE_EXECUTION,
    };
-   NTSTATUS status = device->d3dkmt.cb.get_device_state(&state);
+   NTSTATUS status = device->adapter->cb.get_device_state(&state);
    if (!NT_SUCCESS(status))
       return status;
    if (state.ExecutionState != D3DKMT_DEVICEEXECUTION_ACTIVE)
