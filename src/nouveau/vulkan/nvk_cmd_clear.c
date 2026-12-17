@@ -20,6 +20,8 @@
 #include "vk_format.h"
 
 #include "nv_push_cl9097.h"
+#include "nv_push_cla297.h"
+#include "nv_push_clb197.h"
 #include "drf.h"
 
 void
@@ -88,6 +90,40 @@ const struct nvk_mme_test_case nvk_mme_clear_tests[] = {{
       { }
    },
 }, {}};
+
+void
+nvk_mme_decompress_color(struct mme_builder *b)
+{
+   struct mme_value payload = mme_load(b);
+   struct mme_value layer_count = mme_load(b);
+
+   const uint32_t arr_idx = 1 << DRF_LO(NVA297_DECOMPRESS_SURFACE_RT_ARRAY_INDEX);
+
+   mme_loop(b, layer_count) {
+      mme_mthd(b, NVA297_DECOMPRESS_SURFACE);
+      mme_emit(b, payload);
+
+      mme_add_to(b, payload, payload, mme_imm(arr_idx));
+   }
+}
+
+void
+nvk_mme_decompress_depth_stencil(struct mme_builder *b)
+{
+   struct mme_value payload = mme_load(b);
+   struct mme_value layer = mme_load(b);
+   struct mme_value layer_count = mme_load(b);
+
+   mme_loop(b, layer_count) {
+      mme_mthd(b, NV9097_SET_ZT_LAYER);
+      mme_emit(b, layer);
+
+      mme_mthd(b, NVB197_DECOMPRESS_ZETA_SURFACE);
+      mme_emit(b, payload);
+
+      mme_add_to(b, layer, layer, mme_imm(1));
+   }
+}
 
 void
 nvk_mme_update_window_clip(struct mme_builder *b)
@@ -225,6 +261,40 @@ nvk_CmdClearAttachments(VkCommandBuffer commandBuffer,
    }
 }
 
+static void
+nvk_cmd_decompress_attachment(struct nvk_cmd_buffer *cmd,
+                              VkImageAspectFlags aspect_mask,
+                              uint32_t base_array_layer, uint32_t layer_count)
+{
+   if (aspect_mask & VK_IMAGE_ASPECT_COLOR_BIT) {
+      uint32_t payload;
+      V_NVA297_DECOMPRESS_SURFACE(payload, {
+         .mrt_select = 0,
+         .rt_array_index = base_array_layer,
+      });
+
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 3);
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_DECOMPRESS_COLOR));
+      P_INLINE_DATA(p, payload);
+      P_INLINE_DATA(p, layer_count);
+   }
+
+   if (aspect_mask & (VK_IMAGE_ASPECT_DEPTH_BIT |
+                      VK_IMAGE_ASPECT_STENCIL_BIT)) {
+      uint32_t payload;
+      V_NVB197_DECOMPRESS_ZETA_SURFACE(payload, {
+         .z_enable = aspect_mask & VK_IMAGE_ASPECT_DEPTH_BIT ? 1 : 0,
+         .stencil_enable = aspect_mask & VK_IMAGE_ASPECT_STENCIL_BIT ? 1 : 0,
+      });
+
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 4);
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_DECOMPRESS_DEPTH_STENCIL));
+      P_INLINE_DATA(p, payload);
+      P_INLINE_DATA(p, base_array_layer);
+      P_INLINE_DATA(p, layer_count);
+   }
+}
+
 static VkImageViewType
 render_view_type(VkImageType image_type, unsigned layer_count)
 {
@@ -242,6 +312,11 @@ render_view_type(VkImageType image_type, unsigned layer_count)
    }
 }
 
+enum clear_image_op {
+   OP_CLEAR,
+   OP_DECOMPRESS,
+};
+
 static void
 clear_image(struct nvk_cmd_buffer *cmd,
             struct nvk_image *image,
@@ -249,7 +324,8 @@ clear_image(struct nvk_cmd_buffer *cmd,
             VkFormat format,
             const VkClearValue *clear_value,
             uint32_t range_count,
-            const VkImageSubresourceRange *ranges)
+            const VkImageSubresourceRange *ranges,
+            enum clear_image_op op)
 {
    struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
    ASSERTED VkResult result;
@@ -313,7 +389,8 @@ clear_image(struct nvk_cmd_buffer *cmd,
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = nvk_image_view_to_handle(&view),
             .imageLayout = image_layout,
-            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+            .loadOp = op == OP_CLEAR ? VK_ATTACHMENT_LOAD_OP_CLEAR
+                                     : VK_ATTACHMENT_LOAD_OP_LOAD,
             .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
             .clearValue = *clear_value,
          };
@@ -328,6 +405,11 @@ clear_image(struct nvk_cmd_buffer *cmd,
             render.pStencilAttachment = &vk_att;
 
          nvk_CmdBeginRendering(nvk_cmd_buffer_to_handle(cmd), &render);
+
+         if (op == OP_DECOMPRESS) {
+            nvk_cmd_decompress_attachment(cmd, ranges[r].aspectMask,
+                                          base_array_layer, layer_count);
+         }
 
          const VkRenderingEndInfoKHR end = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_END_INFO_KHR,
@@ -481,7 +563,7 @@ nvk_CmdClearColorImage(VkCommandBuffer commandBuffer,
    }
 
    clear_image(cmd, image, imageLayout, vk_format,
-               &clear_value, rangeCount, pRanges);
+               &clear_value, rangeCount, pRanges, OP_CLEAR);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -500,5 +582,17 @@ nvk_CmdClearDepthStencilImage(VkCommandBuffer commandBuffer,
    };
 
    clear_image(cmd, image, imageLayout, image->vk.format,
-               &clear_value, rangeCount, pRanges);
+               &clear_value, rangeCount, pRanges, OP_CLEAR);
+}
+
+void
+nvk_cmd_decompress_image(struct nvk_cmd_buffer *cmd,
+                         struct nvk_image *image,
+                         VkImageLayout image_layout,
+                         VkFormat format,
+                         const VkImageSubresourceRange *range)
+{
+   const VkClearValue zero = {};
+   clear_image(cmd, image, image_layout, format, &zero,
+               1, range, OP_DECOMPRESS);
 }

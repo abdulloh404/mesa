@@ -826,6 +826,9 @@ nvk_image_can_compress(const struct nvk_physical_device *pdev,
    if (image->vk.tiling == VK_IMAGE_TILING_LINEAR)
       return false;
 
+   if (image->vk.drm_format_mod == DRM_FORMAT_MOD_LINEAR)
+      return false;
+
    /* In similar vein, we currently don't do multiplanar dedicated allocations
     * so we can't do compression for multi-plane YCbCr images.
     */
@@ -836,14 +839,15 @@ nvk_image_can_compress(const struct nvk_physical_device *pdev,
     * supported modifiers in GetPhysicalDeviceFormatProperties2(). However,
     * since we can only know whether an image is compressed or not at bind
     * time we can't actually expose any of the compressed modifiers in case
-    * the app chooses a compressed modifier for a non-compressed image. So for
-    * now, we have to disable compression for TILING_DRM_FORMAT_MODIFIER_EXT
-    * images.
+    * the app chooses a compressed modifier for a non-compressed image.
+    *
+    * We can actually still use compression with uncompressed modifiers as long
+    * as we decompress the images before the other process reads the image. We
+    * accomplish this by decompressing on transitions to external
+    * queues - see nvk_cmd_image_layout_transition.
     */
-   if (image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT)
-      return false;
-
-   assert(image->vk.tiling == VK_IMAGE_TILING_OPTIMAL);
+   assert(image->vk.tiling == VK_IMAGE_TILING_OPTIMAL ||
+          image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT);
 
    /* To use compression and larger page sizes, we need to signal to the
     * kernel that the memory requested is going to be VRAM resident. However,
@@ -911,16 +915,6 @@ nvk_image_init(struct nvk_device *dev,
                           VK_IMAGE_USAGE_VIDEO_ENCODE_SRC_BIT_KHR |
                           VK_IMAGE_USAGE_VIDEO_ENCODE_DPB_BIT_KHR))
       usage |= NIL_IMAGE_USAGE_VIDEO_BIT;
-
-   /* We set compression on VkImage creation in order to be able to signal to
-    * NIL that the image will be compressed which would let NIL choose the
-    * appropriate PTE kinds, and also to mark the VkImage as compressed so that
-    * in GetImageMemoryRequirements() we are able to detect it and specify that
-    * we prefer a dedicated allocation for it.
-    */
-   image->can_compress = nvk_image_can_compress(pdev, image);
-   if (!image->can_compress)
-      usage |= NIL_IMAGE_USAGE_UNCOMPRESSED_BIT;
 
    uint32_t explicit_row_stride_B[NVK_MAX_IMAGE_PLANES] = { 0 };
    int64_t explicit_offsets_B[NVK_MAX_IMAGE_PLANES];
@@ -998,7 +992,21 @@ nvk_image_init(struct nvk_device *dev,
          }
          assert(image->vk.drm_format_mod != DRM_FORMAT_MOD_INVALID);
       }
+   }
 
+   /* We set compression on VkImage creation in order to be able to signal to
+    * NIL that the image will be compressed which would let NIL choose the
+    * appropriate PTE kinds, and also to mark the VkImage as compressed so that
+    * in GetImageMemoryRequirements() we are able to detect it and specify that
+    * we prefer a dedicated allocation for it.
+    *
+    * Relies on drm_format_mod being initialized.
+    */
+   image->can_compress = nvk_image_can_compress(pdev, image);
+   if (!image->can_compress)
+      usage |= NIL_IMAGE_USAGE_UNCOMPRESSED_BIT;
+
+   if (image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
       if (image->vk.drm_format_mod == DRM_FORMAT_MOD_LINEAR) {
          for (uint8_t plane = 0; plane < image->plane_count; plane++) {
             VkFormat format = ycbcr_info ?
@@ -1653,10 +1661,8 @@ nvk_image_plane_bind(struct nvk_device *dev,
    offset_B += plane->plane_offset_B;
    assert(offset_B % plane->plane_align_B == 0);
 
-   const bool not_shared = !(mem->mem->flags & NVKMD_MEM_SHARED);
-
    if (plane->nil.pte_kind != 0) {
-      if (mem->dedicated_image == image && image->can_compress && not_shared) {
+      if (mem->dedicated_image == image && image->can_compress) {
          image->is_compressed = true;
          plane->addr = mem->mem->va->addr + offset_B;
       } else {

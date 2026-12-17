@@ -16,6 +16,8 @@ enum nvk_mme {
    NVK_MME_SELECT_CB0,
    NVK_MME_BIND_CBUF_DESC,
    NVK_MME_CLEAR,
+   NVK_MME_DECOMPRESS_COLOR,
+   NVK_MME_DECOMPRESS_DEPTH_STENCIL,
    NVK_MME_UPDATE_WINDOW_CLIP,
    NVK_MME_BIND_IB,
    NVK_MME_BIND_VB,
@@ -231,6 +233,8 @@ uint32_t *nvk_build_mme(const struct nv_device_info *devinfo,
 void nvk_mme_select_cb0(struct mme_builder *b);
 void nvk_mme_bind_cbuf_desc(struct mme_builder *b);
 void nvk_mme_clear(struct mme_builder *b);
+void nvk_mme_decompress_color(struct mme_builder *b);
+void nvk_mme_decompress_depth_stencil(struct mme_builder *b);
 void nvk_mme_update_window_clip(struct mme_builder *b);
 void nvk_mme_bind_ib(struct mme_builder *b);
 void nvk_mme_bind_vb(struct mme_builder *b);
