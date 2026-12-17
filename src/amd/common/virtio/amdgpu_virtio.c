@@ -172,16 +172,22 @@ unlock:
 
 int amdvgpu_cs_ctx_free(amdvgpu_device_handle dev, uint32_t ctx_id)
 {
+   simple_mtx_lock(&dev->contexts_mutex);
+
    struct hash_entry *he = _mesa_hash_table_search(&dev->contexts,
                                                    (void*)(uintptr_t)ctx_id);
 
-   if (!he)
+   if (!he) {
+      simple_mtx_unlock(&dev->contexts_mutex);
       return -1;
+   }
 
    if (!dev->allow_multiple_amdgpu_ctx) {
       struct amdvgpu_context *ctx = he->data;
-      if (p_atomic_dec_return(&ctx->refcount))
+      if (p_atomic_dec_return(&ctx->refcount)) {
+         simple_mtx_unlock(&dev->contexts_mutex);
          return 0;
+      }
    }
 
    struct amdgpu_ccmd_create_ctx_req req = {
@@ -197,8 +203,13 @@ int amdvgpu_cs_ctx_free(amdvgpu_device_handle dev, uint32_t ctx_id)
    struct amdgpu_ccmd_create_ctx_rsp *rsp;
    rsp = vdrm_alloc_rsp(dev->vdev, &req.hdr, sizeof(struct amdgpu_ccmd_create_ctx_rsp));
 
-   return vdrm_send_req_wrapper(dev, &req.hdr, &rsp->hdr, false);
+   int r = vdrm_send_req_wrapper(dev, &req.hdr, &rsp->hdr, false);
+
+   simple_mtx_unlock(&dev->contexts_mutex);
+
+   return r;
 }
+
 
 int
 amdvgpu_device_get_fd(amdvgpu_device_handle dev) {
@@ -316,11 +327,12 @@ amdvgpu_cs_submit_raw2(amdvgpu_device_handle dev, uint32_t ctx_id,
          }
 
 
-         *syncobjs = realloc(*syncobjs, (*count + new_syncobj_count) * sizeof(struct drm_virtgpu_execbuffer_syncobj));
-         if (*syncobjs == NULL) {
+         void *new_objs = realloc(*syncobjs, (*count + new_syncobj_count) * sizeof(struct drm_virtgpu_execbuffer_syncobj));
+         if (!new_objs) {
             ret = -ENOMEM;
             goto error;
          }
+         *syncobjs = new_objs;
 
          int start = *count;
          for (int j = 0; j < new_syncobj_count; j++) {
@@ -487,10 +499,11 @@ int amdvgpu_vm_reserve_vmid(amdvgpu_device_handle dev, int reserve) {
 
    uint8_t buf[req_len];
    struct amdgpu_ccmd_reserve_vmid_req *req = (void *)buf;
-   struct amdgpu_ccmd_rsp *rsp = vdrm_alloc_rsp(dev->vdev, &req->hdr, sizeof(struct amdgpu_ccmd_rsp));
 
    req->hdr = AMDGPU_CCMD(RESERVE_VMID, req_len);
    req->flags = reserve ? 0 : AMDGPU_CCMD_RESERVE_VMID_UNRESERVE;
+
+   struct amdgpu_ccmd_rsp *rsp = vdrm_alloc_rsp(dev->vdev, &req->hdr, sizeof(struct amdgpu_ccmd_rsp));
 
    return vdrm_send_req_wrapper(dev, &req->hdr, rsp, true);
 }
