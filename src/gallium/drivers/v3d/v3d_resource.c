@@ -455,7 +455,13 @@ v3d_resource_get_handle(struct pipe_screen *pscreen,
                         unsigned usage)
 {
         struct v3d_screen *screen = v3d_screen(pscreen);
-        struct v3d_resource *rsc = v3d_resource(prsc);
+        struct pipe_resource *plane =
+                util_resource_at_index(prsc, whandle->plane);
+
+        if (!plane)
+                return false;
+
+        struct v3d_resource *rsc = v3d_resource(plane);
         struct v3d_bo *bo = rsc->bo;
 
         whandle->stride = rsc->slices[0].stride;
