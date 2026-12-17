@@ -3,18 +3,20 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "os_file.h"
-#include "detect_os.h"
-#include "util/detect.h"
-
+#include <stdint.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <stdlib.h>
-#include <sys/stat.h>
+
+#include "util/os_file.h"
+#include "util/detect_os.h"
+#include "util/detect.h"
 
 #if DETECT_OS_WINDOWS
 #include <direct.h>
 #include <io.h>
+#include <windows.h>
+#include <sys/stat.h>
+#include <fcntl.h>
 #define open _open
 #define fdopen _fdopen
 #define close _close
@@ -24,26 +26,132 @@
 #define O_EXCL _O_EXCL
 #define O_WRONLY _O_WRONLY
 #define mkdir(dir, mode) _mkdir(dir)
+
+/* Unlike flock(), Windows locks are mandatory. We circumvent this by
+* locking one byte outside of the range of the file. This works because
+* these locks are not restricted to file size range.
+*/
+static const uint64_t OS_FILE_LOCK_OFFSET = 1ULL << 62;
 #else
+#include <sys/file.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <fcntl.h>
 #ifndef F_DUPFD_CLOEXEC
 #define F_DUPFD_CLOEXEC 1030
 #endif
 #ifndef F_DUPFD_QUERY
 #define F_DUPFD_QUERY 1027
 #endif
+#ifndef O_BINARY
+/* Unix makes no distinction between text and binary files. */
+#define O_BINARY 0
+#endif
 #endif
 
-
-FILE *
-os_file_create_unique(const char *filename, int filemode)
+int
+os_open_shared(const char *path, int oflag, bool create)
 {
-   int fd = open(filename, O_CREAT | O_EXCL | O_WRONLY, filemode);
+#if DETECT_OS_WINDOWS
+   DWORD access = 0;
+   if (oflag & O_RDWR)
+      access = GENERIC_READ | GENERIC_WRITE;
+   else if (oflag & O_WRONLY)
+      access = GENERIC_WRITE;
+   else
+      access = GENERIC_READ;
+
+   int flags = _O_BINARY;
+   HANDLE handle;
+   int fd;
+
+   if (oflag & O_APPEND)
+      flags |= _O_APPEND;
+
+   handle = CreateFileA(path, access,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE |
+                        FILE_SHARE_DELETE,
+                        NULL, create ? OPEN_ALWAYS : OPEN_EXISTING,
+                        FILE_ATTRIBUTE_NORMAL, NULL);
+   if (handle == INVALID_HANDLE_VALUE) {
+      DWORD err = GetLastError();
+      if (err == ERROR_PATH_NOT_FOUND || err == ERROR_FILE_NOT_FOUND)
+         errno = ENOENT;
+      else
+         errno = EACCES;
+
+      return -1;
+   }
+
+   fd = _open_osfhandle((intptr_t)handle, flags);
    if (fd == -1)
-      return NULL;
-   return fdopen(fd, "w");
+      CloseHandle(handle);
+
+   return fd;
+#else
+   return
+       open(path, oflag | O_CLOEXEC | O_BINARY | (create ? O_CREAT : 0), 0644);
+#endif
 }
 
+bool
+os_file_lock(int fd, bool exclusive, bool wait)
+{
+#if DETECT_OS_WINDOWS
+   OVERLAPPED overlapped = {};
+   overlapped.Offset     = (DWORD) OS_FILE_LOCK_OFFSET;
+   overlapped.OffsetHigh = (DWORD)(OS_FILE_LOCK_OFFSET >> 32);
+
+   if (LockFileEx((HANDLE) _get_osfhandle(fd),
+                  (exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0) |
+                  (wait ? 0 : LOCKFILE_FAIL_IMMEDIATELY),
+                  0, 1, 0, &overlapped))
+      return true;
+
+   errno = GetLastError() == ERROR_LOCK_VIOLATION ? EAGAIN : EACCES;
+   return false;
+#elif defined(HAVE_FLOCK)
+   int ret;
+
+   do {
+      ret = flock(fd, (exclusive ? LOCK_EX : LOCK_SH) | (wait ? 0 : LOCK_NB));
+   } while (ret < 0 && errno == EINTR);
+
+   return ret == 0;
+#else
+   struct flock lock = {
+      .l_start = 0,
+      .l_len = 0,
+      .l_type = exclusive ? F_WRLCK : F_RDLCK,
+      .l_whence = SEEK_SET
+   };
+
+   return fcntl(fd, wait ? F_SETLKW : F_SETLK, &lock) == 0;
+#endif
+}
+
+bool
+os_file_unlock(int fd)
+{
+#if DETECT_OS_WINDOWS
+   OVERLAPPED overlapped = {};
+   overlapped.Offset     = (DWORD) OS_FILE_LOCK_OFFSET;
+   overlapped.OffsetHigh = (DWORD)(OS_FILE_LOCK_OFFSET >> 32);
+
+   return UnlockFileEx((HANDLE) _get_osfhandle(fd), 0, 1, 0, &overlapped);
+#elif defined(HAVE_FLOCK)
+   return flock(fd, LOCK_UN) == 0;
+#else
+   struct flock lock = {
+      .l_start = 0,
+      .l_len = 0,
+      .l_type = F_UNLCK,
+      .l_whence = SEEK_SET
+   };
+
+   return fcntl(fd, F_SETLK, &lock) == 0;
+#endif
+}
 
 #if DETECT_OS_WINDOWS
 int
@@ -124,11 +232,6 @@ readN(int fd, char *buf, size_t len)
 
    return total ? (ssize_t)total : err;
 }
-
-#ifndef O_BINARY
-/* Unix makes no distinction between text and binary files. */
-#define O_BINARY 0
-#endif
 
 char *
 os_read_file(const char *filename, size_t *size)

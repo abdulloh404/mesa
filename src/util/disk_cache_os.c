@@ -21,27 +21,74 @@
  * IN THE SOFTWARE.
  */
 
-
 #include <assert.h>
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "util/detect_os.h"
+
+#if DETECT_OS_POSIX_LITE
+#include <dirent.h>
+#include <errno.h>
+#include <pwd.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/mman.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <unistd.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <fcntl.h>
+#include <utime.h>
+#elif DETECT_OS_WINDOWS
+#include <direct.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/utime.h>
+#include <windows.h>
 
+#ifndef S_ISDIR
+#define S_ISDIR(m) (((m) & S_IFMT) == S_IFDIR)
+#endif
+#ifndef S_ISREG
+#define S_ISREG(m) (((m) & S_IFMT) == S_IFREG)
+#endif
+#ifndef O_CLOEXEC
+#define O_CLOEXEC _O_NOINHERIT
+#endif
+
+typedef SSIZE_T ssize_t;
+
+#endif
+
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+
+#include "util/blob.h"
+#include "util/crc32.h"
+#include "util/u_debug.h"
+#include "util/ralloc.h"
+#include "util/rand_xor.h"
 #include "util/compress.h"
 #include "util/crc32.h"
 #include "util/u_debug.h"
+#include "util/u_string.h"
+#include "util/os_file.h"
+
 #include "util/disk_cache.h"
 #include "util/disk_cache_os.h"
 
 #if DETECT_OS_WINDOWS
-
-#include <windows.h>
-
 bool
 disk_cache_get_function_identifier(void *ptr, blake3_hasher *ctx)
 {
@@ -76,34 +123,140 @@ disk_cache_get_function_identifier(void *ptr, blake3_hasher *ctx)
    CloseHandle(mod_as_file);
    return ret;
 }
-
 #endif
 
 #ifdef ENABLE_SHADER_CACHE
 
 #if DETECT_OS_WINDOWS
-/* TODO: implement disk cache support on windows */
+struct dirent {
+   const char *d_name;
+};
 
+typedef struct {
+   HANDLE handle;
+   WIN32_FIND_DATAA find_data;
+   struct dirent entry;
+   bool has_entry;
+   bool first;
+   char path[]; /* Directory the entries belong to, without a trailing separator. */
+} DIR;
+
+static bool
+find_first_entry(DIR *dir)
+{
+   char *pattern;
+
+   dir->handle = INVALID_HANDLE_VALUE;
+   dir->has_entry = false;
+
+   if (asprintf(&pattern, "%s/*", dir->path) < 0)
+      return false;
+
+   dir->handle = FindFirstFileExA(pattern, FindExInfoBasic, &dir->find_data,
+                                  FindExSearchNameMatch, NULL,
+                                  FIND_FIRST_EX_LARGE_FETCH);
+   free(pattern);
+
+   if (dir->handle == INVALID_HANDLE_VALUE)
+      return false;
+
+   dir->first = true;
+   dir->has_entry = true;
+
+   return true;
+}
+
+static DIR *
+opendir(const char *path)
+{
+   DIR *dir = calloc(1, sizeof(*dir) + strlen(path) + 1);
+
+   if (!dir)
+      return NULL;
+
+   strcpy(dir->path, path);
+   if (!find_first_entry(dir)) {
+      free(dir);
+      return NULL;
+   }
+
+   return dir;
+}
+
+static struct dirent *
+readdir(DIR *dir)
+{
+   if (!dir->has_entry)
+      return NULL;
+
+   if (!dir->first && !FindNextFileA(dir->handle, &dir->find_data)) {
+      dir->has_entry = false;
+      return NULL;
+   }
+
+   dir->first = false;
+   dir->entry.d_name = dir->find_data.cFileName;
+
+   return &dir->entry;
+}
+
+static void
+rewinddir(DIR *dir)
+{
+   FindClose(dir->handle);
+   find_first_entry(dir);
+}
+
+static void
+closedir(DIR *dir)
+{
+   FindClose(dir->handle);
+   free(dir);
+}
+#endif
+
+static uint64_t
+stat_disk_size(const struct stat *sb)
+{
+#if DETECT_OS_WINDOWS
+   return ALIGN_POT(sb->st_size, 512);
 #else
+   return sb->st_blocks * 512;
+#endif
+}
 
-#include <dirent.h>
-#include <errno.h>
-#include <pwd.h>
-#include <stdio.h>
-#include <string.h>
-#include <sys/file.h>
-#include <sys/mman.h>
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <sys/statvfs.h>
-#include <unistd.h>
-#include "utime.h"
+static int
+dir_entry_stat(DIR *dir, const char *name, struct stat *sb)
+{
+#if DETECT_OS_WINDOWS
+   char *path;
+   int ret;
 
-#include "util/blob.h"
-#include "util/crc32.h"
-#include "util/u_debug.h"
-#include "util/ralloc.h"
-#include "util/rand_xor.h"
+   if (asprintf(&path, "%s/%s", dir->path, name) < 0)
+      return -1;
+
+   ret = stat(path, sb);
+   free(path);
+
+   return ret;
+#else
+   return fstatat(dirfd(dir), name, sb, 0);
+#endif
+}
+
+static void
+remove_stale_tmp_file(const char *path)
+{
+   int fd = os_open_shared(path, O_WRONLY, false);
+
+   if (fd == -1)
+      return;
+
+   if (os_file_lock(fd, true, false))
+      unlink(path);
+
+   close(fd);
+}
 
 /* Check if directory exists or if mkdir_if_needed param is set create a
  * directory named 'path' if it does not already exist.
@@ -133,7 +286,7 @@ find_or_mkdir_if_needed(const char *path, bool mkdir_if_needed)
    if (!mkdir_if_needed)
       return -1;
 
-   int ret = mkdir(path, 0700);
+   int ret = os_mkdir(path, 0700);
    if (ret == 0 || (ret == -1 && errno == EEXIST))
      return 0;
 
@@ -162,8 +315,21 @@ find_or_create_dir(const char *path, bool mkdir_with_parents_if_needed)
    p = strdup(path);
    end = p + strlen(p) + 1; /* end points to the \0 terminator */
    for (char *q = p; q != end; q++) {
-      if (*q == '/' || q == end - 1) {
-         if (q == p) {
+      const char c = *q;
+#if DETECT_OS_WINDOWS
+      const bool is_sep = c == '/' || c == '\\';
+#else
+      const bool is_sep = c == '/';
+#endif
+      if (is_sep || q == end - 1) {
+         if (q == p
+#if DETECT_OS_WINDOWS
+             /* Leave the leading separator(s) of an absolute path, and the
+              * drive letter, attached to the first component.
+              */
+             || (q == p + 1 && is_sep) || (q == p + 2 && p[1] == ':')
+#endif
+            ) {
             /* Skip the first / of an absolute path. */
             continue;
          }
@@ -175,7 +341,7 @@ find_or_create_dir(const char *path, bool mkdir_with_parents_if_needed)
             return -1;
          }
 
-         *q = '/';
+         *q = c;
       }
    }
    free(p);
@@ -246,8 +412,6 @@ choose_lru_file_matching(const char *dir_path,
    if (dir == NULL)
       return NULL;
 
-   const int dir_fd = dirfd(dir);
-
    /* First count the number of files in the directory */
    unsigned total_file_count = 0;
    while ((dir_ent = readdir(dir)) != NULL) {
@@ -258,7 +422,7 @@ choose_lru_file_matching(const char *dir_path,
 #else
       struct stat st;
 
-      if (fstatat(dir_fd, dir_ent->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0) {
+      if (dir_entry_stat(dir, dir_ent->d_name, &st) == 0) {
          if (S_ISREG(st.st_mode)) {
             total_file_count++;
          }
@@ -283,7 +447,7 @@ choose_lru_file_matching(const char *dir_path,
          break;
 
       struct stat sb;
-      if (fstatat(dir_fd, dir_ent->d_name, &sb, 0) == 0) {
+      if (dir_entry_stat(dir, dir_ent->d_name, &sb) == 0) {
          struct lru_file *entry = NULL;
          if (!list_is_empty(lru_file_list))
             entry = list_first_entry(lru_file_list, struct lru_file, node);
@@ -328,7 +492,7 @@ choose_lru_file_matching(const char *dir_path,
                entry->lru_name = tmp;
                memcpy(entry->lru_name, dir_ent->d_name, len + 1);
                entry->lru_atime = sb.st_atime;
-               entry->lru_file_size = sb.st_blocks * 512;
+               entry->lru_file_size = stat_disk_size(&sb);
             }
          }
       }
@@ -542,9 +706,18 @@ disk_cache_size_is_valid(struct disk_cache *cache)
    if (size % 512)
       return false;
 
+   uint64_t fs_size = 0;
+#if DETECT_OS_WINDOWS
+   ULARGE_INTEGER total;
+   if (GetDiskFreeSpaceExA(cache->path, NULL, NULL, &total))
+      fs_size = total.QuadPart;
+#else
    struct statvfs vfs;
-   if (statvfs(cache->path, &vfs) == 0 &&
-       size > (uint64_t)vfs.f_blocks * vfs.f_frsize)
+   if (statvfs(cache->path, &vfs) == 0)
+      fs_size = (uint64_t)vfs.f_blocks * vfs.f_frsize;
+#endif
+
+   if (fs_size && size > fs_size)
       return false;
 
    return true;
@@ -564,45 +737,35 @@ disk_cache_recompute_size(struct disk_cache *cache)
          continue;
 
       DIR *dir = opendir(dir_path);
-      free(dir_path);
-      if (dir == NULL)
+      if (dir == NULL) {
+         free(dir_path);
          continue;
+      }
 
-      const int dir_fd = dirfd(dir);
       struct dirent *dir_ent;
       while ((dir_ent = readdir(dir)) != NULL) {
          struct stat sb;
-         if (fstatat(dir_fd, dir_ent->d_name, &sb, AT_SYMLINK_NOFOLLOW) != 0 ||
+         if (dir_entry_stat(dir, dir_ent->d_name, &sb) != 0 ||
              !S_ISREG(sb.st_mode))
             continue;
 
          size_t len = strlen(dir_ent->d_name);
          if (len >= 4 && strcmp(&dir_ent->d_name[len - 4], ".tmp") == 0) {
             if (now - sb.st_mtime > DISK_CACHE_STALE_TMP_AGE) {
-               int fd = openat(dir_fd, dir_ent->d_name, O_WRONLY | O_CLOEXEC);
-               if (fd != -1) {
-#ifdef HAVE_FLOCK
-                  int err = flock(fd, LOCK_EX | LOCK_NB);
-#else
-                  struct flock lock = {
-                     .l_start = 0,
-                     .l_len = 0,
-                     .l_type = F_WRLCK,
-                     .l_whence = SEEK_SET
-                  };
-                  int err = fcntl(fd, F_SETLK, &lock);
-#endif
-                  if (err == 0)
-                     unlinkat(dir_fd, dir_ent->d_name, 0);
-                  close(fd);
+               char *tmp_path;
+
+               if (asprintf(&tmp_path, "%s/%s", dir_path, dir_ent->d_name) >= 0) {
+                  remove_stale_tmp_file(tmp_path);
+                  free(tmp_path);
                }
             }
             continue;
          }
 
-         total += (uint64_t)sb.st_blocks * 512;
+         total += stat_disk_size(&sb);
       }
       closedir(dir);
+      free(dir_path);
    }
 
    p_atomic_set(&cache->size->value, total);
@@ -617,11 +780,12 @@ disk_cache_evict_item(struct disk_cache *cache, char *filename)
       return;
    }
 
+   uint64_t size = stat_disk_size(&sb);
    int ret = unlink(filename);
    free(filename);
 
-   if (ret == 0 && sb.st_blocks)
-      p_atomic_add(&cache->size->value, - (uint64_t)sb.st_blocks * 512);
+   if (ret == 0 && size > 0)
+      p_atomic_add(&cache->size->value, - (uint64_t)size);
 }
 
 static void *
@@ -711,7 +875,7 @@ disk_cache_load_item(struct disk_cache *cache, char *filename, size_t *size)
 {
    uint8_t *data = NULL;
 
-   int fd = open(filename, O_RDONLY | O_CLOEXEC);
+   int fd = open(filename, O_RDONLY | O_CLOEXEC | O_BINARY);
    if (fd == -1)
       goto fail;
 
@@ -861,7 +1025,7 @@ disk_cache_write_item_to_disk(struct disk_cache_put_job *dc_job,
    if (asprintf(&filename_tmp, "%s.tmp", filename) == -1)
       goto done;
 
-   fd = open(filename_tmp, O_WRONLY | O_CLOEXEC | O_CREAT, 0644);
+   fd = os_open_shared(filename_tmp, O_WRONLY, true);
 
    /* Make the two-character subdirectory within the cache as needed. */
    if (fd == -1) {
@@ -870,29 +1034,25 @@ disk_cache_write_item_to_disk(struct disk_cache_put_job *dc_job,
 
       make_cache_file_directory(dc_job->cache, dc_job->key);
 
-      fd = open(filename_tmp, O_WRONLY | O_CLOEXEC | O_CREAT, 0644);
+      fd = os_open_shared(filename_tmp, O_WRONLY, true);
       if (fd == -1)
          goto done;
    }
 
-   /* With the temporary file open, we take an exclusive flock on
-    * it. If the flock fails, then another process still has the file
-    * open with the flock held. So just let that file be responsible
+   /* With the temporary file open, we take an exclusive lock on
+    * it. If the lock fails, then another process still has the file
+    * open with the lock held. So just let that file be responsible
     * for writing the file.
     */
-#ifdef HAVE_FLOCK
-   int err = flock(fd, LOCK_EX | LOCK_NB);
-#else
-   struct flock lock = {
-      .l_start = 0,
-      .l_len = 0, /* entire file */
-      .l_type = F_WRLCK,
-      .l_whence = SEEK_SET
-   };
-   int err = fcntl(fd, F_SETLK, &lock);
-#endif
-   if (err == -1)
+   if (!os_file_lock(fd, true, false))
       goto done;
+
+#if DETECT_OS_WINDOWS
+   /* Truncate the temporary file so that there's no junk at the end
+    * when we finish writing it out.
+    */
+   _chsize(fd, 0);
+#endif
 
    /* Now that we have the lock on the open temporary file, we can
     * check to see if the destination file already exists. If so,
@@ -938,7 +1098,7 @@ disk_cache_write_item_to_disk(struct disk_cache_put_job *dc_job,
       goto done;
    }
 
-   p_atomic_add(&dc_job->cache->size->value, sb.st_blocks * 512);
+   p_atomic_add(&dc_job->cache->size->value, stat_disk_size(&sb));
 
  done:
    if (fd_final != -1)
@@ -955,9 +1115,10 @@ disk_cache_write_item_to_disk(struct disk_cache_put_job *dc_job,
 /* Determine path for cache based on the first defined name as follows:
  *
  *   $MESA_SHADER_CACHE_DIR/mesa_shader_cache*
- *   $XDG_CACHE_HOME/mesa_shader_cache*
- *   $HOME/.cache/mesa_shader_cache*
- *   <pwd.pw_dir>/.cache/mesa_shader_cache*
+ *   $XDG_CACHE_HOME/mesa_shader_cache* (POSIX only)
+ *   $HOME/.cache/mesa_shader_cache* (POSIX only)
+ *   <pwd.pw_dir>/.cache/mesa_shader_cache (POSIX only)
+ *   %LOCALAPPDATA%/mesa_shader_cache* (Windows only)
  *
  * The directory 'mesa_shader_cache*' is named depending of cache type:
  *  - For DISK_CACHE_MULTI_FILE: mesa_shader_cache
@@ -1003,6 +1164,7 @@ disk_cache_generate_cache_dir(void *mem_ctx, const char *gpu_name,
          return NULL;
    }
 
+#if !DETECT_OS_WINDOWS
    if (path == NULL) {
       const char *xdg_cache_home = os_get_option_secure("XDG_CACHE_HOME");
 
@@ -1027,8 +1189,30 @@ disk_cache_generate_cache_dir(void *mem_ctx, const char *gpu_name,
             return NULL;
       }
    }
+#endif
 
    if (!path) {
+#if DETECT_OS_WINDOWS
+      const char *local_app_data = os_get_option("LOCALAPPDATA");
+
+      if (local_app_data) {
+         path = concatenate_and_mkdir(mem_ctx, local_app_data, cache_dir_name, mkdir);
+         if (!path)
+            return NULL;
+      } else {
+         const char *user_profile = os_get_option("USERPROFILE");
+
+         if (user_profile) {
+            path = concatenate_and_mkdir(mem_ctx, user_profile, ".cache", mkdir);
+            if (!path)
+               return NULL;
+
+            path = concatenate_and_mkdir(mem_ctx, path, cache_dir_name, mkdir);
+            if (!path)
+               return NULL;
+         }
+      }
+#else
       char *buf;
       size_t buf_size;
       struct passwd pwd, *result;
@@ -1061,6 +1245,7 @@ disk_cache_generate_cache_dir(void *mem_ctx, const char *gpu_name,
       path = concatenate_and_mkdir(mem_ctx, path, cache_dir_name, mkdir);
       if (!path)
          return NULL;
+#endif
    }
 
    if (cache_type == DISK_CACHE_SINGLE_FILE) {
@@ -1181,12 +1366,101 @@ disk_cache_touch_cache_user_marker(char *path)
 bool
 disk_cache_mmap_cache_index(void *mem_ctx, struct disk_cache *cache)
 {
+   char *path = ralloc_asprintf(mem_ctx, "%s/index", cache->path);
+
+   if (path == NULL)
+      return false;
+
+#if DETECT_OS_WINDOWS
+   HANDLE handle = INVALID_HANDLE_VALUE, mapping = NULL;
+   uint8_t *reserve = NULL;
+   SYSTEM_INFO sysinfo;
+   size_t size, file_size;
+   LARGE_INTEGER file_pos;
+
+   handle = CreateFileA(path, GENERIC_READ | GENERIC_WRITE,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+   if (handle == INVALID_HANDLE_VALUE)
+      goto path_fail;
+
+   /* Force the index file to be the expected aligned size. */
+   size = sizeof(*cache->size) + CACHE_INDEX_MAX_KEYS * CACHE_KEY_SIZE;
+   GetSystemInfo(&sysinfo);
+   const size_t page_size = sysinfo.dwPageSize;
+
+   file_size = ALIGN_POT(size, page_size);
+
+   if (!GetFileSizeEx(handle, &file_pos))
+      goto path_fail;
+
+   if (file_pos.QuadPart != (LONGLONG)file_size) {
+      file_pos.QuadPart = file_size;
+      if (!SetFilePointerEx(handle, file_pos, NULL, FILE_BEGIN) ||
+          !SetEndOfFile(handle))
+         goto path_fail;
+   }
+
+   mapping = CreateFileMappingA(handle, NULL, PAGE_READWRITE, 0, 0, NULL);
+   if (!mapping)
+      goto path_fail;
+
+   /* The file mapping holds the handle open. */
+   CloseHandle(handle);
+   handle = INVALID_HANDLE_VALUE;
+
+   /*
+    * We need to map the file into the middle of an inaccessible region,
+    * like the POSIX path does below.  Since mapping multiple regions
+    * would create a race condition between different threads accessing
+    * the cache, we allocate a placeholder in the middle of the allocation
+    * and replace it with the file mapping later.  This way the middle
+    * portion of the allocation stays owned by the process and another
+    * thread can't replace it.
+    */
+   const size_t granularity = sysinfo.dwAllocationGranularity;
+
+   reserve = VirtualAlloc2(GetCurrentProcess(), NULL,
+      file_size + 2 * granularity,
+      MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
+      PAGE_NOACCESS, NULL, 0);
+   if (reserve) {
+      if (VirtualFree(reserve + granularity, file_size, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER)) {
+         cache->index_mmap =
+            MapViewOfFile3(mapping, GetCurrentProcess(),
+               reserve + granularity, 0, file_size,
+               MEM_REPLACE_PLACEHOLDER, PAGE_READWRITE,
+               NULL, 0);
+      }
+
+      if (cache->index_mmap) {
+         cache->index_reserve = reserve;
+         cache->index_reserve_size = file_size + 2 * granularity;
+      }
+   }
+
+   if (!cache->index_mmap) {
+      VirtualFree(reserve, 0, MEM_RELEASE);
+      goto path_fail;
+   }
+
+   CloseHandle(mapping);
+
+   cache->size = (p_atomic_uint64_t *) cache->index_mmap;
+   cache->stored_keys = cache->index_mmap + sizeof(uint64_t);
+
+   return true;
+
+path_fail:
+   if (mapping)
+      CloseHandle(mapping);
+   if (handle != INVALID_HANDLE_VALUE)
+      CloseHandle(handle);
+
+   return false;
+#else
    int fd = -1;
    bool mapped = false;
-
-   char *path = ralloc_asprintf(mem_ctx, "%s/index", cache->path);
-   if (path == NULL)
-      goto path_fail;
 
    fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
    if (fd == -1)
@@ -1262,12 +1536,22 @@ path_fail:
       close(fd);
 
    return mapped;
+#endif
 }
 
 void
 disk_cache_destroy_mmap(struct disk_cache *cache)
 {
+#if DETECT_OS_WINDOWS
+   if (cache->index_reserve) {
+      UnmapViewOfFile2(GetCurrentProcess(), cache->index_mmap, MEM_PRESERVE_PLACEHOLDER);
+      VirtualFree(cache->index_reserve, 0, MEM_RELEASE);
+   } else {
+      UnmapViewOfFile(cache->index_mmap);
+   }
+#else
    munmap(cache->index_reserve, cache->index_reserve_size);
+#endif
 }
 
 void *
@@ -1372,6 +1656,5 @@ disk_cache_delete_old_cache(void)
 finish:
    ralloc_free(ctx);
 }
-#endif
 
 #endif /* ENABLE_SHADER_CACHE */
