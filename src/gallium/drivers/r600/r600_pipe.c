@@ -577,6 +577,8 @@ static void r600_init_screen_caps(struct r600_screen *rscreen)
 	caps->rasterizer_subpixel_bits = 8;
 
 	caps->framebuffer_msaa_constraints = 2;
+	caps->max_atomic_buffer_binding_size = family >= CHIP_CEDAR ?
+		CM_MAX_ATOMIC_COUNTERS : 0;
 
 	/* shader buffer objects */
 	caps->max_shader_buffer_size = 1 << 27;
