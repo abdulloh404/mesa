@@ -2534,6 +2534,12 @@ needs_vgpr_alignment(const Program* program, RegClass rc)
    return program->dev.needs_aligned_vgprs && rc.type() == RegType::vgpr && rc.size() > 1;
 }
 
+inline bool
+is_vgpr_aligned(const Program* program, RegClass rc, PhysReg reg)
+{
+   return !needs_vgpr_alignment(program, rc) || reg.reg_b % 8 == 0;
+}
+
 /* Register demand in dwords, including padding for compact relocation. */
 inline unsigned
 get_padded_reg_size(const Program* program, RegClass rc)

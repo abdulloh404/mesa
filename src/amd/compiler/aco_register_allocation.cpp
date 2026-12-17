@@ -232,10 +232,10 @@ intersects(const PhysRegInterval& a, const PhysRegInterval& b)
 
 /* Gets the stride for full (non-subdword) registers */
 uint32_t
-get_stride(RegClass rc)
+get_stride(const Program* program, RegClass rc)
 {
    if (rc.type() == RegType::vgpr) {
-      return 1;
+      return needs_vgpr_alignment(program, rc) ? 2 : 1;
    } else {
       uint32_t size = rc.size();
       if (size == 2) {
@@ -360,7 +360,7 @@ struct DefInfo {
        : rc(rc_), operand_idx(operand)
    {
       size = rc.size();
-      stride = get_stride(rc) * 4;
+      stride = get_stride(ctx.program, rc) * 4;
       data_stride = 0;
 
       bounds = get_reg_bounds(ctx, rc);
@@ -387,6 +387,9 @@ struct DefInfo {
             bounds.size = vcc - bounds.lo();
       }
 
+      /* Subdword placement must still respect the alignment of the original tuple. */
+      if (rc_.is_subdword() && needs_vgpr_alignment(ctx.program, rc_))
+         stride = data_stride = get_stride(ctx.program, rc_) * 4;
       if (!data_stride)
          data_stride = stride;
    }
@@ -1091,7 +1094,7 @@ get_reg_simple(ra_ctx& ctx, const RegisterFile& reg_file, DefInfo info,
    /* do this late because using the upper bytes of a register can require
     * larger instruction encodings or copies
     * TODO: don't do this in situations where it doesn't benefit */
-   if (rc.is_subdword()) {
+   if (rc.is_subdword() && stride == 1) {
       for (const std::pair<const uint32_t, std::array<uint32_t, 4>>& entry :
            reg_file.subdword_regs) {
          assert(reg_file[PhysReg{entry.first}] == 0xF0000000);
@@ -1203,6 +1206,8 @@ get_reg_for_create_vector_copy(ra_ctx& ctx, RegisterFile& reg_file,
       if (instr->operands[i].isTemp() && instr->operands[i].tempId() == id &&
           instr->operands[i].isKillBeforeDef()) {
          assert(!reg_file.test(reg, instr->operands[i].bytes()));
+         if (!is_vgpr_aligned(ctx.program, info.rc, reg))
+            return {};
          if (info.rc.is_subdword() || reg.byte() == 0)
             return std::make_pair(reg, 0);
          else
@@ -1630,13 +1635,16 @@ add_rename(ra_ctx& ctx, Temp orig_val, Temp new_val)
    ctx.assignments[orig_val.id()].renamed = true;
 }
 
-/* Reallocates vars by sorting them and placing each variable after the previous
- * one. If one of the variables has 0xffffffff as an ID, the register assigned
- * for that variable will be returned.
+constexpr unsigned reserved_id = 0xffffffff;
+
+/* Pack the variables and return the location of the entry with reserved_id, if any.
+ * A nonzero reserved_size overrides its size in dwords, keeping its register class
+ * for alignment and sorting.
  */
 PhysReg
 compact_relocate_vars(ra_ctx& ctx, const std::vector<IDAndRegClass>& vars,
-                      std::vector<parallelcopy>& parallelcopies, PhysReg start)
+                      std::vector<parallelcopy>& parallelcopies, PhysReg start,
+                      unsigned reserved_size = 0)
 {
    /* This function assumes RegisterDemand/live_var_analysis rounds up sub-dword
     * temporary sizes to dwords.
@@ -1653,28 +1661,31 @@ compact_relocate_vars(ra_ctx& ctx, const std::vector<IDAndRegClass>& vars,
       {
          unsigned a_stride = MAX2(a.info.stride, 4);
          unsigned b_stride = MAX2(b.info.stride, 4);
-         /* Since the SGPR bounds should always be a multiple of two, we can place
-          * variables in this order:
-          * - the usual 4 SGPR aligned variables
-          * - then the 0xffffffff variable
-          * - then the unaligned variables
-          * - and finally the 2 SGPR aligned variables
-          * This way, we should always be able to place variables if the 0xffffffff one
-          * had a NPOT size.
-          *
-          * This also lets us avoid placing the 0xffffffff variable in VCC if it's s1/s2
-          * (required for pseudo-scalar transcendental) and places it first if it's a
-          * VGPR variable (required for ImageGather4D16Bug).
-          */
          assert(a.info.rc.type() != RegType::sgpr || get_reg_bounds(ctx, a.info.rc).size % 2 == 0);
          assert(a_stride == 16 || a_stride == 8 || a_stride == 4);
          assert(b_stride == 16 || b_stride == 8 || b_stride == 4);
-         assert(a.info.rc.size() % (a_stride / 4u) == 0);
-         assert(b.info.rc.size() % (b_stride / 4u) == 0);
+         assert(get_padded_reg_size(ctx.program, a.info.rc) % (a_stride / 4u) == 0);
+         assert(get_padded_reg_size(ctx.program, b.info.rc) % (b_stride / 4u) == 0);
+
+         /* Pack aligned tuples against the even end of the VGPR range.
+          * Linear VGPRs grow downwards from the top of the register file.
+          */
+         if (a.info.rc.type() == RegType::vgpr && a_stride != b_stride) {
+            assert(a.info.rc.is_linear_vgpr() == b.info.rc.is_linear_vgpr());
+            return a.info.rc.is_linear_vgpr() ? a_stride < b_stride : a_stride > b_stride;
+         }
+
+         /* SGPR bounds are a multiple of two. Place 4-aligned variables first,
+          * then the reservation, unaligned variables and finally 2-aligned ones.
+          * This accommodates odd-sized reservations and keeps reserved s1/s2
+          * out of VCC for pseudo-scalar transcendental instructions.
+          */
          if ((a_stride == 16) != (b_stride == 16))
             return a_stride > b_stride;
-         if (a.id == 0xffffffff || b.id == 0xffffffff)
-            return a.id == 0xffffffff;
+
+         /* ImageGather4D16Bug needs the reservation before equally aligned VGPRs. */
+         if (a.id == reserved_id || b.id == reserved_id)
+            return a.id == reserved_id && b.id != reserved_id;
          if (a_stride != b_stride)
             return a_stride < b_stride;
          return ctx.assignments[a.id].reg < ctx.assignments[b.id].reg;
@@ -1685,10 +1696,8 @@ compact_relocate_vars(ra_ctx& ctx, const std::vector<IDAndRegClass>& vars,
    for (IDAndInfo& var : sorted) {
       next_reg.reg_b = align(next_reg.reg_b, MAX2(var.info.stride, 4));
 
-      /* 0xffffffff is a special variable ID used reserve a space for killed
-       * operands and definitions.
-       */
-      if (var.id != 0xffffffff) {
+      unsigned size = get_padded_reg_size(ctx.program, var.info.rc);
+      if (var.id != reserved_id) {
          if (next_reg != ctx.assignments[var.id].reg) {
             RegClass rc = ctx.assignments[var.id].rc;
             Temp tmp(var.id, rc);
@@ -1700,9 +1709,11 @@ compact_relocate_vars(ra_ctx& ctx, const std::vector<IDAndRegClass>& vars,
          }
       } else {
          space_reg = next_reg;
+         if (reserved_size)
+            size = reserved_size;
       }
 
-      next_reg = next_reg.advance(var.info.rc.size() * 4);
+      next_reg = next_reg.advance(size * 4);
    }
 
    return space_reg;
@@ -1798,20 +1809,32 @@ get_reg_vector(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp, aco_ptr<Ins
    return {};
 }
 
+/* Collect the live linear VGPRs and return their size after compaction. */
+unsigned
+collect_linear_vgprs(ra_ctx& ctx, const RegisterFile& reg_file, std::vector<IDAndRegClass>& vars)
+{
+   unsigned size = 0;
+   for (unsigned id : find_vars(ctx, reg_file, get_reg_bounds(ctx, RegType::vgpr, true))) {
+      RegClass rc = ctx.assignments[id].rc;
+      vars.emplace_back(id, rc);
+      size += get_padded_reg_size(ctx.program, rc);
+   }
+   return size;
+}
+
 bool
 compact_linear_vgprs(ra_ctx& ctx, const RegisterFile& reg_file,
                      std::vector<parallelcopy>& parallelcopies)
 {
-   PhysRegInterval linear_vgpr_bounds = get_reg_bounds(ctx, RegType::vgpr, true);
-   int zeros = reg_file.count_zero(linear_vgpr_bounds);
-   if (zeros == 0)
+   if (!reg_file.count_zero(get_reg_bounds(ctx, RegType::vgpr, true)))
       return false;
 
    std::vector<IDAndRegClass> vars;
-   for (unsigned id : find_vars(ctx, reg_file, linear_vgpr_bounds))
-      vars.emplace_back(id, ctx.assignments[id].rc);
+   unsigned size = collect_linear_vgprs(ctx, reg_file, vars);
+   if (size >= ctx.num_linear_vgprs)
+      return false;
 
-   ctx.num_linear_vgprs -= zeros;
+   ctx.num_linear_vgprs = size;
    compact_relocate_vars(ctx, vars, parallelcopies, get_reg_bounds(ctx, RegType::vgpr, true).lo());
 
    return true;
@@ -1819,8 +1842,7 @@ compact_linear_vgprs(ra_ctx& ctx, const RegisterFile& reg_file,
 
 /* Allocates a linear VGPR. We allocate them at the end of the register file and keep them separate
  * from normal VGPRs. This is for two reasons:
- * - Because we only ever move linear VGPRs into an empty space or a space previously occupied by a
- *   linear one, we never have to swap a normal VGPR and a linear one.
+ * - We never have to swap a normal VGPR and a linear one.
  * - As linear VGPR's live ranges only start and end on top-level blocks, we never have to move a
  *   linear VGPR in control flow.
  */
@@ -1836,7 +1858,8 @@ alloc_linear_vgpr(ra_ctx& ctx, const RegisterFile& reg_file, aco_ptr<Instruction
    RegClass rc = def.regClass();
 
    /* Try to choose an unused space in the linear VGPR bounds. */
-   for (unsigned i = rc.size(); i <= ctx.num_linear_vgprs; i++) {
+   const unsigned stride = get_stride(ctx.program, rc);
+   for (unsigned i = align(rc.size(), stride); i <= ctx.num_linear_vgprs; i += stride) {
       PhysReg reg(256 + ctx.vgpr_bounds - i);
       if (!reg_file.test(reg, rc.bytes())) {
          return reg;
@@ -1845,12 +1868,27 @@ alloc_linear_vgpr(ra_ctx& ctx, const RegisterFile& reg_file, aco_ptr<Instruction
 
    PhysRegInterval old_normal_bounds = get_reg_bounds(ctx, RegType::vgpr, false);
 
-   /* Compact linear VGPRs, grow the bounds if necessary, and choose a space at the beginning: */
-   compact_linear_vgprs(ctx, reg_file, parallelcopies);
+   PhysReg linear_start;
+   PhysReg reg;
+   if (stride > 1) {
+      /* Reserve the new tuple during compaction. Single linear VGPRs may
+       * end up below it, so exclude the entire range from normal VGPRs.
+       */
+      std::vector<IDAndRegClass> vars;
+      unsigned size = collect_linear_vgprs(ctx, reg_file, vars);
+      vars.emplace_back(reserved_id, rc);
+      ctx.num_linear_vgprs = size + get_padded_reg_size(ctx.program, rc);
+      linear_start = get_reg_bounds(ctx, rc).lo();
+      reg = compact_relocate_vars(ctx, vars, parallelcopies, linear_start);
+   } else {
+      compact_linear_vgprs(ctx, reg_file, parallelcopies);
+      linear_start = PhysReg(256 + ctx.vgpr_bounds - (ctx.num_linear_vgprs + rc.size()));
+      reg = linear_start;
+   }
 
-   PhysReg reg(256 + ctx.vgpr_bounds - (ctx.num_linear_vgprs + rc.size()));
    /* Space that was for normal VGPRs, but is now for linear VGPRs. */
-   PhysRegInterval new_win = PhysRegInterval::from_until(reg, MAX2(old_normal_bounds.hi(), reg));
+   PhysRegInterval new_win =
+      PhysRegInterval::from_until(linear_start, MAX2(old_normal_bounds.hi(), linear_start));
 
    RegisterFile tmp_file(reg_file);
    PhysRegInterval reg_win{reg, rc.size()};
@@ -1879,8 +1917,11 @@ alloc_linear_vgpr(ra_ctx& ctx, const RegisterFile& reg_file, aco_ptr<Instruction
       compact_relocate_vars(ctx, killed_op_vars, parallelcopies, reg_win.lo());
    }
 
-   /* If this is updated earlier, a killed operand can't be placed inside the definition. */
-   ctx.num_linear_vgprs += rc.size();
+   /* For an unaligned allocation, let killed operands reuse the definition before
+    * excluding it from the normal VGPR range.
+    */
+   if (stride == 1)
+      ctx.num_linear_vgprs += rc.size();
 
    return reg;
 }
@@ -1903,7 +1944,7 @@ should_compact_linear_vgprs(ra_ctx& ctx, const RegisterFile& reg_file)
       MAX2(max_vgpr_usage, (unsigned)ctx.program->blocks[next_toplevel].live_in_demand.vgpr);
 
    for (unsigned tmp : find_vars(ctx, reg_file, get_reg_bounds(ctx, RegType::vgpr, true)))
-      max_vgpr_usage -= ctx.assignments[tmp].rc.size();
+      max_vgpr_usage -= get_padded_reg_size(ctx.program, ctx.assignments[tmp].rc);
 
    return max_vgpr_usage > get_reg_bounds(ctx, RegType::vgpr, false).size;
 }
@@ -2041,9 +2082,10 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
       for (parallelcopy& copy : pc)
          tmp_file.clear(copy.op);
 
-      /* Block these registers in case we try compacting linear VGPRs in the recursive get_reg(). */
-      for (parallelcopy& copy : pc)
-         tmp_file.block(copy.def.physReg(), copy.def.regClass());
+      /* Don't compact again in the recursive get_reg(). The range may
+       * include padding between aligned linear VGPRs.
+       */
+      tmp_file.block(get_reg_bounds(ctx, RegType::vgpr, true));
 
       return get_reg(ctx, tmp_file, temp, parallelcopies, instr, operand_index);
    }
@@ -2058,7 +2100,7 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
        * compact at the end) */
       const PhysRegInterval regs = get_reg_bounds(ctx, info.rc);
 
-      unsigned def_size = info.rc.size();
+      unsigned def_size = get_padded_reg_size(ctx.program, info.rc);
       std::vector<IDAndRegClass> def_vars;
       unsigned killed_op_size = 0;
       std::vector<IDAndRegClass> killed_op_vars;
@@ -2069,7 +2111,7 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
                continue;
             }
             if (ctx.assignments[def.tempId()].assigned && def.regClass().type() == info.rc.type()) {
-               def_size += def.regClass().size();
+               def_size += get_padded_reg_size(ctx.program, def.regClass());
                def_vars.emplace_back(def.tempId(), def.regClass());
             }
          }
@@ -2081,7 +2123,7 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
             }
             if (op.isTemp() && op.isFirstKillBeforeDef() &&
                 op.regClass().type() == info.rc.type()) {
-               killed_op_size += op.regClass().size();
+               killed_op_size += get_padded_reg_size(ctx.program, op.regClass());
                killed_op_vars.emplace_back(op.tempId(), op.regClass());
             }
          }
@@ -2096,15 +2138,20 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
             continue;
          vars.emplace_back(id, ctx.assignments[id].rc);
       }
-      vars.emplace_back(0xffffffff, RegClass(info.rc.type(), MAX2(def_size, killed_op_size)));
+      /* The padded VGPR count can exceed the size field of RegClass. Use v1
+       * to sort the reservation after aligned tuples and pass its size separately.
+       */
+      unsigned size = MAX2(def_size, killed_op_size);
+      vars.emplace_back(reserved_id,
+                        info.rc.type() == RegType::vgpr ? v1 : RegClass(RegType::sgpr, size));
 
-      PhysReg space = compact_relocate_vars(ctx, vars, parallelcopies, regs.lo());
+      PhysReg space = compact_relocate_vars(ctx, vars, parallelcopies, regs.lo(), size);
 
       /* reallocate killed operands */
       compact_relocate_vars(ctx, killed_op_vars, parallelcopies, space);
 
       /* reallocate definitions */
-      def_vars.emplace_back(0xffffffff, info.rc);
+      def_vars.emplace_back(reserved_id, info.rc);
       return compact_relocate_vars(ctx, def_vars, parallelcopies, space);
    }
 
@@ -2119,7 +2166,7 @@ get_reg_create_vector(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
    /* create_vector instructions have different costs w.r.t. register coalescing */
    uint32_t size = rc.size();
    uint32_t bytes = rc.bytes();
-   uint32_t stride = get_stride(rc);
+   uint32_t stride = get_stride(ctx.program, rc);
    PhysRegInterval bounds = get_reg_bounds(ctx, rc);
 
    // TODO: improve p_create_vector for sub-dword vectors
@@ -2300,6 +2347,8 @@ operand_can_use_reg(ra_ctx& ctx, aco_ptr<Instruction>& instr, unsigned idx, Phys
                     RegClass rc)
 {
    amd_gfx_level gfx_level = ctx.program->gfx_level;
+   if (!instr->isPseudo() && !is_vgpr_aligned(ctx.program, rc, reg))
+      return false;
    if (reg.byte()) {
       unsigned stride = get_subdword_operand_stride(ctx.program, instr.get(), idx, rc);
       if (reg.byte() % stride)
@@ -3820,10 +3869,15 @@ emit_parallel_copy(ra_ctx& ctx, std::vector<parallelcopy>& copies, aco_ptr<Instr
       copies.erase(next, copies.end());
    }
 
-   /* Because of how linear VGPRs are allocated, we should never have to move a linear VGPR into the
-    * space of a normal one. This means the copy can be done entirely before normal VGPR copies. */
-   emit_parallel_copy_internal(ctx, linear_vgpr, instr, instructions, temp_in_scc, register_file);
-   emit_parallel_copy_internal(ctx, copies, instr, instructions, temp_in_scc, register_file);
+   /* When growing the linear region for an aligned tuple, a single linear VGPR
+    * can move into a normal VGPR. Vacate it before moving the linear VGPRs.
+    */
+   const bool normal_first = instr->opcode == aco_opcode::p_start_linear_vgpr &&
+                             needs_vgpr_alignment(ctx.program, instr->definitions[0].regClass());
+   auto& first = normal_first ? copies : linear_vgpr;
+   auto& second = normal_first ? linear_vgpr : copies;
+   emit_parallel_copy_internal(ctx, first, instr, instructions, temp_in_scc, register_file);
+   emit_parallel_copy_internal(ctx, second, instr, instructions, temp_in_scc, register_file);
 }
 
 void
