@@ -144,9 +144,6 @@ nvk_cubin_function_init(struct nvk_device *dev,
 {
    VK_FROM_HANDLE(nvk_cubin_module, module, pCreateInfo->module);
 
-   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
-   const struct nak_compiler *nak = pdev->nak;
-
    function->module = module;
    function->info =
       nv_cubin_module_find_function(module->info, pCreateInfo->pName);
@@ -162,8 +159,6 @@ nvk_cubin_function_init(struct nvk_device *dev,
       return result;
 
    function->upload_size = function->info->code_size;
-   function->max_warps_per_sm = nak_max_warps_per_sm(function->info->gpr_count, nak);
-
    return VK_SUCCESS;
 }
 
@@ -238,6 +233,9 @@ nvk_CmdCuLaunchKernelNVX(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    VK_FROM_HANDLE(nvk_cubin_function, function, pLaunchInfo->function);
+   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
    const struct nv_cubin_function *function_info = function->info;
 
    /*
@@ -313,6 +311,12 @@ nvk_CmdCuLaunchKernelNVX(VkCommandBuffer commandBuffer,
       }
    }
 
+   uint32_t max_warps = nak_max_warps_per_sm(
+      function_info->gpr_count,
+      function_info->static_smem_size,
+      pLaunchInfo->blockDimX * pLaunchInfo->blockDimY * pLaunchInfo->blockDimZ,
+      pdev->nak);
+
    struct nvk_shader shader;
    memset(&shader, 0, sizeof(shader));
    shader.upload_size = function->upload_size;
@@ -323,7 +327,7 @@ nvk_CmdCuLaunchKernelNVX(VkCommandBuffer commandBuffer,
    shader.info.sm = function->module->info->sm;
    shader.info.num_gprs = function_info->gpr_count;
    shader.info.num_control_barriers = function_info->num_control_barriers;
-   shader.info.max_warps_per_sm = function->max_warps_per_sm;
+   shader.info.max_warps_per_sm = max_warps;
    shader.info.slm_size = function_info->slm_size;
    shader.info.crs_size = function_info->crs_size;
    shader.info.cs.local_size[0] = pLaunchInfo->blockDimX;

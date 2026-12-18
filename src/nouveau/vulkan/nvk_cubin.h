@@ -25,8 +25,6 @@ struct nvk_cubin_function {
 
    uint32_t upload_size;
    uint64_t upload_addr;
-
-   uint32_t max_warps_per_sm;
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(nvk_cubin_module, base, VkCuModuleNVX,
