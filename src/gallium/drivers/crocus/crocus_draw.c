@@ -417,6 +417,10 @@ crocus_draw_vbo(struct pipe_context *ctx,
 
    crocus_update_draw_info(ice, info, draws);
 
+   /* Safe point: no shader offset is held yet */
+   crocus_drain_deleted_programs(ice);
+   crocus_program_cache_compact(ice);
+
    if (!crocus_update_compiled_shaders(ice))
       return;
 
@@ -489,6 +493,10 @@ crocus_launch_grid(struct pipe_context *ctx, const struct pipe_grid_info *grid)
       ice->state.dirty |= CROCUS_ALL_DIRTY_FOR_COMPUTE;
       ice->state.stage_dirty |= CROCUS_ALL_STAGE_DIRTY_FOR_COMPUTE;
    }
+
+   /* Safe point: no shader offset is held yet */
+   crocus_drain_deleted_programs(ice);
+   crocus_program_cache_compact(ice);
 
    /* We can't do resolves on the compute engine, so awkwardly, we have to
     * do them on the render batch...

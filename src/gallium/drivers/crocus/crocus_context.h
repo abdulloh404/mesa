@@ -26,6 +26,8 @@
 #include "pipe/p_context.h"
 #include "pipe/p_state.h"
 #include "util/u_debug.h"
+#include "util/u_dynarray.h"
+#include "util/u_inlines.h"
 #include "util/u_threaded_context.h"
 #include "intel/blorp/blorp.h"
 #include "intel/dev/intel_debug.h"
@@ -319,6 +321,15 @@ struct crocus_uncompiled_shader {
    /** Have any shader variants been compiled yet? */
    bool compiled_once;
 
+   /**
+    * The variant compiled when the shader was created, for the most likely
+    * key, before any context uses it.  Written only then, read-only after;
+    * a context adopts it instead of compiling.  NULL without precompile.
+    */
+   struct crocus_shader_binary *precompiled;
+   void *precompiled_key;
+   uint32_t precompiled_key_size;
+
    bool needs_edge_flag;
 
    /** Constant data scraped from the shader by nir_opt_large_constants */
@@ -361,6 +372,41 @@ struct crocus_binding_table {
 };
 
 /**
+ * A piece of assembly in the program cache BO, shared by every variant that
+ * compiled to the same bytes.  Holds a CPU copy of the assembly: a
+ * compaction copies the live slots from it into a new BO.
+ */
+struct crocus_shader_slot {
+   /** Offset in ice->shaders.cache_bo, changes on a compaction. */
+   uint32_t offset;
+   uint32_t size;
+   /** Variants using this slot; the slot is freed at zero. */
+   uint32_t refcount;
+   uint32_t hash;
+   void *data;
+};
+
+/**
+ * A compiled API shader variant as the compiler or the disk cache produced
+ * it, not yet in any context: the assembly in RAM, its prog_data and
+ * tables.  Built on any thread (the precompile runs on the application
+ * thread of a threaded context), read-only once built, shared by every
+ * context's variant made from it; freed with the last reference.
+ */
+struct crocus_shader_binary {
+   struct pipe_reference ref;
+   void *assembly;
+   uint32_t asm_size;
+   struct elk_stage_prog_data *prog_data;
+   uint32_t prog_data_size;
+   uint32_t *streamout;
+   enum elk_param_builtin *system_values;
+   unsigned num_system_values;
+   unsigned num_cbufs;
+   struct crocus_binding_table bt;
+};
+
+/**
  * A compiled shader variant, containing a pointer to the GPU assembly,
  * as well as program data and other packets needed by state upload.
  *
@@ -368,13 +414,22 @@ struct crocus_binding_table {
  * (crocus_uncompiled_shader), due to state-based recompiles (elk_*_prog_key).
  */
 struct crocus_compiled_shader {
-   /** Reference to the uploaded assembly. */
-   uint32_t offset;
+   /**
+    * Holders: the context's cache table, each binding (shaders.prog[],
+    * clip_prog, sf_prog, ff_gs_prog, last_vue_shader).  Freed at zero.
+    */
+   struct pipe_reference ref;
 
-   /* asm size in map */
-   uint32_t map_size;
+   /** The uploaded assembly. */
+   struct crocus_shader_slot *slot;
 
-   /** The program data (owned by the program cache hash table) */
+   /**
+    * The binary prog_data, streamout and system_values point into (API
+    * shaders), or NULL (blorp, clip, sf, ff_gs: owned by the variant).
+    */
+   struct crocus_shader_binary *binary;
+
+   /** The program data (owned by the binary for API shaders, else by the variant) */
    struct elk_stage_prog_data *prog_data;
    uint32_t prog_data_size;
 
@@ -516,12 +571,38 @@ struct crocus_context {
    struct {
       struct crocus_uncompiled_shader *uncompiled[MESA_SHADER_STAGES];
       struct crocus_compiled_shader *prog[MESA_SHADER_STAGES];
+      /** Variant last_vue_map and state.streamout point into. */
+      struct crocus_compiled_shader *last_vue_shader;
       struct intel_vue_map *last_vue_map;
+      /**
+       * Variants unbound during a shader update: released at its end, as
+       * the update still reads their prog_data (URB sizes, VUE map).
+       */
+      struct util_dynarray pending_release;
+
+      /** In crocus_screen::contexts */
+      struct list_head screen_link;
+      /**
+       * program_ids, deleted_program_ids and deleted_pending are written by
+       * any driver thread deleting a shader (under deleted_lock); the
+       * cache table only by this context's own thread.
+       */
+      simple_mtx_t deleted_lock;
+      /** API shaders this context has variants of */
+      struct set *program_ids;
+      /** Deleted shaders whose variants this context still has to drop */
+      struct util_dynarray deleted_program_ids;
+      uint32_t deleted_pending;
 
       struct crocus_bo *cache_bo;
       uint32_t cache_next_offset;
       void *cache_bo_map;
       struct hash_table *cache;
+
+      /** Every crocus_shader_slot, by content. */
+      struct set *slots;
+      /** Bytes of the live slots, each aligned to 64. */
+      uint32_t slots_live;
 
       unsigned urb_size;
 
@@ -893,12 +974,11 @@ crocus_bti_to_group_index(const struct crocus_binding_table *bt,
 
 void crocus_disk_cache_store(struct disk_cache *cache,
                              const struct crocus_uncompiled_shader *ish,
-                             const struct crocus_compiled_shader *shader,
-                             void *map,
+                             const struct crocus_shader_binary *bin,
                              const void *prog_key,
                              uint32_t prog_key_size);
-struct crocus_compiled_shader *
-crocus_disk_cache_retrieve(struct crocus_context *ice,
+struct crocus_shader_binary *
+crocus_disk_cache_retrieve(struct crocus_screen *screen,
                            const struct crocus_uncompiled_shader *ish,
                            const void *prog_key,
                            uint32_t prog_key_size);
@@ -925,6 +1005,43 @@ struct crocus_compiled_shader *crocus_upload_shader(struct crocus_context *ice,
                                                     unsigned num_system_values,
                                                     unsigned num_cbufs,
                                                     const struct crocus_binding_table *bt);
+struct crocus_shader_slot *crocus_shader_slot_upload(struct crocus_context *ice,
+                                                     const void *assembly,
+                                                     uint32_t size);
+void crocus_shader_slot_unref(struct crocus_context *ice,
+                              struct crocus_shader_slot *slot);
+void crocus_program_cache_compact(struct crocus_context *ice);
+struct crocus_shader_binary *
+crocus_shader_binary_create(const void *assembly,
+                            struct elk_stage_prog_data *prog_data,
+                            uint32_t prog_data_size, uint32_t *streamout,
+                            enum elk_param_builtin *system_values,
+                            unsigned num_system_values, unsigned num_cbufs,
+                            const struct crocus_binding_table *bt);
+void crocus_shader_binary_unref(struct crocus_shader_binary *bin);
+struct crocus_compiled_shader *
+crocus_adopt_binary(struct crocus_context *ice,
+                    enum crocus_program_cache_id cache_id, uint32_t key_size,
+                    const void *key, struct crocus_shader_binary *bin);
+void crocus_shader_variant_reference(struct crocus_context *ice,
+                                     struct crocus_compiled_shader **dst,
+                                     struct crocus_compiled_shader *src);
+void crocus_bind_variant(struct crocus_context *ice,
+                         struct crocus_compiled_shader **binding,
+                         struct crocus_compiled_shader *variant);
+void crocus_release_pending_variants(struct crocus_context *ice);
+void crocus_remove_program_variants(struct crocus_context *ice,
+                                    unsigned program_id);
+void crocus_notify_program_deleted(struct crocus_screen *screen,
+                                   unsigned program_id);
+void crocus_drain_deleted_programs(struct crocus_context *ice);
+
+static inline uint32_t
+crocus_shader_offset(const struct crocus_compiled_shader *shader)
+{
+   return shader->slot->offset;
+}
+
 const void *crocus_find_previous_compile(const struct crocus_context *ice,
                                          enum crocus_program_cache_id cache_id,
                                          unsigned program_string_id);

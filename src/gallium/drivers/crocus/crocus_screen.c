@@ -466,6 +466,7 @@ crocus_get_timestamp(struct pipe_screen *pscreen)
 void
 crocus_screen_destroy(struct crocus_screen *screen)
 {
+   simple_mtx_destroy(&screen->contexts_lock);
    intel_perf_free(screen->perf_cfg);
    u_transfer_helper_destroy(screen->base.transfer_helper);
    crocus_bufmgr_unref(screen->bufmgr);
@@ -511,7 +512,8 @@ crocus_shader_debug_log(void *data, unsigned *id, const char *fmt, ...)
    struct util_debug_callback *dbg = data;
    va_list args;
 
-   if (!dbg->debug_message)
+   /* No callback for a precompile (no context, application thread) */
+   if (!dbg || !dbg->debug_message)
       return;
 
    va_start(args, fmt);
@@ -533,7 +535,7 @@ crocus_shader_perf_log(void *data, unsigned *id, const char *fmt, ...)
       va_end(args_copy);
    }
 
-   if (dbg->debug_message) {
+   if (dbg && dbg->debug_message) {
       dbg->debug_message(dbg->data, id, UTIL_DEBUG_TYPE_PERF_INFO, fmt, args);
    }
 
@@ -573,6 +575,8 @@ crocus_screen_create(int fd, const struct pipe_screen_config *config)
    }
 
    p_atomic_set(&screen->refcount, 1);
+   simple_mtx_init(&screen->contexts_lock, mtx_plain);
+   list_inithead(&screen->contexts);
 
    screen->aperture_bytes = get_aperture_size(fd);
    screen->aperture_threshold = screen->aperture_bytes * 3 / 4;
