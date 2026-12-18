@@ -160,6 +160,32 @@ sim_syncobj_reset(struct util_sync_provider *p,
 }
 
 static int
+sim_syncobj_signal(struct util_sync_provider *p,
+                   const uint32_t *handles,
+                   uint32_t num_handles)
+{
+   struct sim_sync_provider *sim = (struct sim_sync_provider *)p;
+
+   for (uint32_t i = 0; i < num_handles; i++) {
+      struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handles[i]);
+      if (!syncobj) {
+         errno = ENOENT;
+         return -ENOENT;
+      }
+
+      mtx_lock(&syncobj->mutex);
+      if (syncobj->pending_fd >= 0) {
+         close(syncobj->pending_fd);
+         syncobj->pending_fd = -1;
+      }
+      syncobj->signaled = true;
+      mtx_unlock(&syncobj->mutex);
+   }
+
+   return 0;
+}
+
+static int
 sim_syncobj_query(struct util_sync_provider *p,
                   uint32_t *handles,
                   uint64_t *points,
@@ -350,7 +376,7 @@ vn_renderer_sim_syncobj_get_sync(void)
       .export_sync_file = sim_syncobj_export_sync_file,
       .wait = sim_syncobj_wait,
       .reset = sim_syncobj_reset,
-      .signal = NULL,
+      .signal = sim_syncobj_signal,
       .timeline_signal = NULL,
       .timeline_wait = NULL,
       .query = sim_syncobj_query,
