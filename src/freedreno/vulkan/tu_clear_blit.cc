@@ -3718,6 +3718,165 @@ image_is_r8g8(const struct tu_image *image)
 }
 
 
+struct tu_copy_image_format_info {
+   enum pipe_format src_format;
+   enum pipe_format dst_format;
+   unsigned blit_param;
+   bool use_staging_blit;
+};
+
+template <chip CHIP>
+static struct tu_copy_image_format_info
+tu_copy_image_format_info_init(struct tu_cmd_buffer *cmd,
+                               struct tu_image *src_image,
+                               struct tu_image *dst_image,
+                               enum pipe_format src_format,
+                               enum pipe_format dst_format,
+                               bool is_msaa,
+                               const VkImageCopy2 *info,
+                               bool perf_log)
+{
+   struct tu_copy_image_format_info result = {
+      .src_format = src_format,
+      .dst_format = dst_format,
+   };
+
+   /* note: could use "R8_UNORM" when no UBWC */
+   if (dst_format == PIPE_FORMAT_Y8_UNORM ||
+       src_format == PIPE_FORMAT_Y8_UNORM ||
+       (is_msaa && (util_format_is_float16(src_format) ||
+                    util_format_is_float16(dst_format)))) {
+      result.blit_param = R3D_COPY;
+   }
+
+   bool use_staging_blit = false;
+
+   if (src_format == dst_format) {
+      /* Images that share a format can always be copied directly because it's
+       * the same as a blit.
+       */
+   } else if (src_format == PIPE_FORMAT_Z24_UNORM_S8_UINT &&
+              util_format_get_blocksize(dst_format) == 1) {
+      /* If we're doing a narrowing copy from D24S8 to some R8 format we don't
+       * need a staging buffer but we need separate source and destination
+       * formats. Override the destination format to S8 so that we don't have
+       * to do this copy-specific reinterpretation deeper down the stack.
+       */
+      result.dst_format = PIPE_FORMAT_S8_UINT;
+   } else if (dst_format == PIPE_FORMAT_Z24_UNORM_S8_UINT &&
+              util_format_get_blocksize(src_format) == 1) {
+      /* Same as above but for widening copies from R8_* to D24S8 stencil
+       * aspect.
+       */
+      result.src_format = PIPE_FORMAT_S8_UINT;
+   } else if (!src_image->layout[0].tile_mode) {
+      result.src_format = result.dst_format;
+   } else if (!dst_image->layout[0].tile_mode) {
+      result.dst_format = result.src_format;
+   } else if ((image_is_r8g8(src_image) && !src_image->layout[0].is_mutable) !=
+              (image_is_r8g8(dst_image) && !dst_image->layout[0].is_mutable)) {
+      use_staging_blit = true;
+   } else if (is_swapped_format<CHIP>(src_format, src_image->layout[0].is_mutable) ||
+              is_swapped_format<CHIP>(dst_format, dst_image->layout[0].is_mutable)) {
+      use_staging_blit = true;
+   } else {
+      const struct fd_dev_info *dev_info = cmd->device->physical_device->info;
+
+      if (!src_image->layout[0].ubwc || src_image->layout[0].is_mutable ||
+          (!dev_info->props.ubwc_all_formats_compatible &&
+           fd6_ubwc_formats_compatible(dev_info, src_format, dst_format))) {
+         result.src_format = result.dst_format;
+      } else if (!dst_image->layout[0].ubwc || dst_image->layout[0].is_mutable ||
+                 (!dev_info->props.ubwc_all_formats_compatible &&
+                  fd6_ubwc_formats_compatible(dev_info, dst_format, src_format))) {
+         result.dst_format = result.src_format;
+      } else {
+         use_staging_blit = true;
+         if (perf_log) {
+            perf_debug(cmd->device,
+                       "copy_image_to_image: staging between UBWC formats "
+                       "%s -> %s (src ubwc=%u tile=%u, dst ubwc=%u tile=%u, "
+                       "%ux%ux%u, %u layers)",
+                       util_format_short_name(src_format),
+                       util_format_short_name(dst_format),
+                       src_image->layout[0].ubwc, src_image->layout[0].tile_mode,
+                       dst_image->layout[0].ubwc, dst_image->layout[0].tile_mode,
+                       info->extent.width, info->extent.height, info->extent.depth,
+                       vk_image_subresource_layer_count(&src_image->vk,
+                                                        &info->srcSubresource));
+         }
+      }
+   }
+
+   result.use_staging_blit = use_staging_blit;
+   return result;
+}
+
+/* The blit ops a copy of this format decision runs under: the 3D ops for MSAA
+ * or when the format logic asked for R3D_COPY, the 2D ops otherwise.
+ */
+template <chip CHIP>
+static const struct blit_ops *
+copy_image_blit_ops(bool is_msaa, unsigned blit_param)
+{
+   return (is_msaa || blit_param) ? &r3d_ops<CHIP> : &r2d_ops<CHIP>;
+}
+
+/* Per-region work of a direct (non-staging) copy: the two views, the source
+ * coordinates, and one blit per layer.  Everything here is per region; the
+ * setup before it and the teardown after it are not, which is what lets
+ * tu_CmdCopyImage2() run a whole command behind a single setup.
+ */
+template <chip CHIP>
+static void
+tu_copy_image_direct_region(struct tu_cmd_buffer *cmd,
+                            struct tu_image *src_image,
+                            struct tu_image *dst_image,
+                            const VkImageCopy2 *info,
+                            const struct tu_copy_image_format_info *fmt,
+                            const struct blit_ops *ops)
+{
+   struct tu_cs *cs = &cmd->cs;
+
+   VkOffset3D src_offset = info->srcOffset;
+   VkOffset3D dst_offset = info->dstOffset;
+   VkExtent3D extent = info->extent;
+   uint32_t layers_to_copy = MAX2(info->extent.depth,
+                                  vk_image_subresource_layer_count(&src_image->vk,
+                                                                   &info->srcSubresource));
+
+   /* From the Vulkan 1.2.140 spec, section 19.3 "Copying Data Between
+    * Images":
+    *
+    *    When copying between compressed and uncompressed formats the extent
+    *    members represent the texel dimensions of the source image and not
+    *    the destination. When copying from a compressed image to an
+    *    uncompressed image the image texel dimensions written to the
+    *    uncompressed image will be source extent divided by the compressed
+    *    texel block dimensions. When copying from an uncompressed image to a
+    *    compressed image the image texel dimensions written to the compressed
+    *    image will be the source extent multiplied by the compressed texel
+    *    block dimensions.
+    *
+    * This means we only have to adjust the extent if the source image is
+    * compressed.
+    */
+   copy_compressed(src_image->vk.format, &src_offset, &extent, NULL, NULL);
+   copy_compressed(dst_image->vk.format, &dst_offset, NULL, NULL, NULL);
+
+   struct fdl6_view dst, src;
+   tu_image_view_copy<CHIP>(&dst, dst_image, fmt->dst_format, &info->dstSubresource, dst_offset.z);
+   tu_image_view_copy<CHIP>(&src, src_image, fmt->src_format, &info->srcSubresource, src_offset.z);
+
+   coords(ops, cmd, cs, dst_offset, src_offset, extent);
+
+   for (uint32_t i = 0; i < layers_to_copy; i++) {
+      ops->src(cmd, cs, &src, i, VK_FILTER_NEAREST, fmt->dst_format);
+      ops->dst(cs, &dst, i, fmt->src_format);
+      ops->run(cmd, cs);
+   }
+}
+
 template <chip CHIP>
 static void
 tu_copy_image_to_image(struct tu_cmd_buffer *cmd,
@@ -3758,75 +3917,19 @@ tu_copy_image_to_image(struct tu_cmd_buffer *cmd,
    copy_compressed(src_image->vk.format, &src_offset, &extent, NULL, NULL);
    copy_compressed(dst_image->vk.format, &dst_offset, NULL, NULL, NULL);
 
-   enum pipe_format dst_format = copy_format(dst_image->vk.format, info->dstSubresource.aspectMask);
-   enum pipe_format src_format = copy_format(src_image->vk.format, info->srcSubresource.aspectMask);
+   struct tu_copy_image_format_info fmt = tu_copy_image_format_info_init<CHIP>(
+      cmd, src_image, dst_image,
+      copy_format(src_image->vk.format, info->srcSubresource.aspectMask),
+      copy_format(dst_image->vk.format, info->dstSubresource.aspectMask),
+      is_msaa, info, true);
 
-   /* note: could use "R8_UNORM" when no UBWC */
-   unsigned blit_param = 0;
-   if (dst_format == PIPE_FORMAT_Y8_UNORM ||
-       src_format == PIPE_FORMAT_Y8_UNORM ||
-       (is_msaa && (util_format_is_float16(src_format) ||
-                    util_format_is_float16(dst_format)))) {
+   enum pipe_format src_format = fmt.src_format;
+   enum pipe_format dst_format = fmt.dst_format;
+   unsigned blit_param = fmt.blit_param;
+   bool use_staging_blit = fmt.use_staging_blit;
+
+   if (blit_param)
       ops = &r3d_ops<CHIP>;
-      blit_param = R3D_COPY;
-   }
-
-   bool use_staging_blit = false;
-
-   if (src_format == dst_format) {
-      /* Images that share a format can always be copied directly because it's
-       * the same as a blit.
-       */
-   } else if (src_format == PIPE_FORMAT_Z24_UNORM_S8_UINT &&
-              util_format_get_blocksize(dst_format) == 1) {
-      /* If we're doing a narrowing copy from D24S8 to some R8 format we don't
-       * need a staging buffer but we need separate source and destination
-       * formats. Override the destination format to S8 so that we don't have
-       * to do this copy-specific reinterpretation deeper down the stack.
-       */
-      dst_format = PIPE_FORMAT_S8_UINT;
-   } else if (dst_format == PIPE_FORMAT_Z24_UNORM_S8_UINT &&
-              util_format_get_blocksize(src_format) == 1) {
-      /* Same as above but for widening copies from R8_* to D24S8 stencil
-       * aspect.
-       */
-      src_format = PIPE_FORMAT_S8_UINT;
-   } else if (!src_image->layout[0].tile_mode) {
-      src_format = dst_format;
-   } else if (!dst_image->layout[0].tile_mode) {
-      dst_format = src_format;
-   } else if ((image_is_r8g8(src_image) && !src_image->layout[0].is_mutable) !=
-              (image_is_r8g8(dst_image) && !dst_image->layout[0].is_mutable)) {
-      use_staging_blit = true;
-   } else if (is_swapped_format<CHIP>(src_format, src_image->layout[0].is_mutable) ||
-              is_swapped_format<CHIP>(dst_format, dst_image->layout[0].is_mutable)) {
-      use_staging_blit = true;
-   } else {
-      const struct fd_dev_info *dev_info = cmd->device->physical_device->info;
-
-      if (!src_image->layout[0].ubwc || src_image->layout[0].is_mutable ||
-          (!dev_info->props.ubwc_all_formats_compatible &&
-           fd6_ubwc_formats_compatible(dev_info, src_format, dst_format))) {
-         src_format = dst_format;
-      } else if (!dst_image->layout[0].ubwc || dst_image->layout[0].is_mutable ||
-                 (!dev_info->props.ubwc_all_formats_compatible &&
-                  fd6_ubwc_formats_compatible(dev_info, dst_format, src_format))) {
-         dst_format = src_format;
-      } else {
-         use_staging_blit = true;
-         perf_debug(cmd->device,
-                    "copy_image_to_image: staging between UBWC formats "
-                    "%s -> %s (src ubwc=%u tile=%u, dst ubwc=%u tile=%u, "
-                    "%ux%ux%u, %u layers)",
-                    util_format_short_name(src_format),
-                    util_format_short_name(dst_format),
-                    src_image->layout[0].ubwc, src_image->layout[0].tile_mode,
-                    dst_image->layout[0].ubwc, dst_image->layout[0].tile_mode,
-                    info->extent.width, info->extent.height, info->extent.depth,
-                    vk_image_subresource_layer_count(&src_image->vk,
-                                                     &info->srcSubresource));
-      }
-   }
 
    struct fdl6_view dst, src;
 
@@ -3931,23 +4034,282 @@ tu_copy_image_to_image(struct tu_cmd_buffer *cmd,
          ops->run(cmd, cs);
       }
    } else {
-      tu_image_view_copy<CHIP>(&dst, dst_image, dst_format, &info->dstSubresource, dst_offset.z);
-      tu_image_view_copy<CHIP>(&src, src_image, src_format, &info->srcSubresource, src_offset.z);
-
       ops->setup(cmd, cs, src_format, dst_format, info->dstSubresource.aspectMask,
                  blit_param, false, dst_image->layout[0].ubwc,
                  static_cast<VkSampleCountFlagBits>(dst_image->layout[0].nr_samples),
                  static_cast<VkSampleCountFlagBits>(dst_image->layout[0].nr_samples));
-      coords(ops, cmd, cs, dst_offset, src_offset, extent);
-
-      for (uint32_t i = 0; i < layers_to_copy; i++) {
-         ops->src(cmd, cs, &src, i, VK_FILTER_NEAREST, dst_format);
-         ops->dst(cs, &dst, i, src_format);
-         ops->run(cmd, cs);
-      }
+      tu_copy_image_direct_region<CHIP>(cmd, src_image, dst_image, info, &fmt, ops);
    }
 
    ops->teardown(cmd, cs);
+}
+
+#define MAX_STAGED_COPY_BATCH_REGIONS 64
+
+/* Batch the staging blits of one vkCmdCopyImage2() when every region is a
+ * one-layer 2D color copy that needs the same staging-blit format conversion.
+ * The current per-region path allocates/reuses the scratch BO, emits the
+ * clean/invalidate/WFI chain, and re-programs the blit engine for every
+ * region.  Here one scratch BO holds all regions, the chain is emitted once,
+ * and setup/teardown are shared by both blit phases.
+ */
+template <chip CHIP>
+static bool
+tu_copy_image_to_image_batch(struct tu_cmd_buffer *cmd,
+                             struct tu_image *src_image,
+                             struct tu_image *dst_image,
+                             const VkCopyImageInfo2 *info)
+{
+   const uint32_t count = info->regionCount;
+   if (count < 2 || count > MAX_STAGED_COPY_BATCH_REGIONS)
+      return false;
+
+   if (src_image == dst_image ||
+       src_image->vk.format == VK_FORMAT_D32_SFLOAT_S8_UINT ||
+       dst_image->vk.format == VK_FORMAT_D32_SFLOAT_S8_UINT)
+      return false;
+
+   if (src_image->layout[0].nr_samples > 1 ||
+       dst_image->layout[0].nr_samples > 1)
+      return false;
+
+   const VkImageCopy2 *first = &info->pRegions[0];
+   if (first->srcSubresource.aspectMask != VK_IMAGE_ASPECT_COLOR_BIT ||
+       first->dstSubresource.aspectMask != VK_IMAGE_ASPECT_COLOR_BIT ||
+       first->srcSubresource.mipLevel != 0 ||
+       first->dstSubresource.mipLevel != 0 ||
+       first->srcSubresource.baseArrayLayer != 0 ||
+       first->dstSubresource.baseArrayLayer != 0 ||
+       first->srcSubresource.layerCount != 1 ||
+       first->dstSubresource.layerCount != 1 ||
+       first->extent.depth != 1 || first->srcOffset.z != 0 ||
+       first->dstOffset.z != 0 || first->extent.width == 0 ||
+       first->extent.height == 0)
+      return false;
+
+   enum pipe_format src_format =
+      copy_format(src_image->vk.format, VK_IMAGE_ASPECT_COLOR_BIT);
+   enum pipe_format dst_format =
+      copy_format(dst_image->vk.format, VK_IMAGE_ASPECT_COLOR_BIT);
+   if (util_format_is_compressed(src_format) ||
+       util_format_is_compressed(dst_format) ||
+       util_format_get_blocksize(src_format) !=
+          util_format_get_blocksize(dst_format))
+      return false;
+
+   struct tu_copy_image_format_info fmt = tu_copy_image_format_info_init<CHIP>(
+      cmd, src_image, dst_image, src_format, dst_format, false, first, true);
+   if (!fmt.use_staging_blit || fmt.blit_param != 0)
+      return false;
+
+   src_format = fmt.src_format;
+   dst_format = fmt.dst_format;
+
+   struct fdl_layout layouts[MAX_STAGED_COPY_BATCH_REGIONS] = {};
+   struct fdl6_view staging_write_views[MAX_STAGED_COPY_BATCH_REGIONS];
+   struct fdl6_view staging_read_views[MAX_STAGED_COPY_BATCH_REGIONS];
+   const struct fdl_layout *layout_ptrs[MAX_STAGED_COPY_BATCH_REGIONS];
+   uint64_t staging_offsets[MAX_STAGED_COPY_BATCH_REGIONS];
+
+   uint64_t cursor = 0;
+   for (uint32_t i = 0; i < count; i++) {
+      const VkImageCopy2 *region = &info->pRegions[i];
+
+      if (region->srcSubresource.aspectMask != VK_IMAGE_ASPECT_COLOR_BIT ||
+          region->dstSubresource.aspectMask != VK_IMAGE_ASPECT_COLOR_BIT ||
+          region->srcSubresource.mipLevel != 0 ||
+          region->dstSubresource.mipLevel != 0 ||
+          region->srcSubresource.baseArrayLayer != 0 ||
+          region->dstSubresource.baseArrayLayer != 0 ||
+          region->srcSubresource.layerCount != 1 ||
+          region->dstSubresource.layerCount != 1 ||
+          region->extent.depth != 1 || region->srcOffset.z != 0 ||
+          region->dstOffset.z != 0 || region->extent.width == 0 ||
+          region->extent.height == 0)
+         return false;
+
+      /* No need to ask tu_copy_image_format_info_init() again: its decision
+       * depends on the two pipe formats, the sample count and the images, and
+       * all three are fixed for the command.  The loop above already requires
+       * both aspect masks to be VK_IMAGE_ASPECT_COLOR_BIT for this region,
+       * which is what those two formats are derived from.
+       */
+      if (cursor > UINT32_MAX - 4096)
+         return false;
+
+      struct fdl_image_params params = {
+         .format = src_format,
+         .nr_samples = src_image->layout[0].nr_samples,
+         .width0 = region->extent.width,
+         .height0 = region->extent.height,
+         .depth0 = 1,
+         .mip_levels = 1,
+         .array_size = 1,
+         .tile_mode = TILE6_LINEAR,
+         .is_3d = false,
+         .plane = tu6_plane_index(src_image->vk.format,
+                                  VK_IMAGE_ASPECT_COLOR_BIT),
+      };
+      fdl6_layout_image(&layouts[i],
+                        &cmd->device->physical_device->dev_info, &params,
+                        NULL);
+
+      staging_offsets[i] = align((uint32_t) cursor, 4096);
+      cursor = staging_offsets[i] + layouts[i].size;
+   }
+
+   struct tu_bo *staging_bo;
+   VkResult result =
+      tu_get_scratch_bo(cmd->device, cursor, &staging_bo);
+   if (result != VK_SUCCESS) {
+      vk_command_buffer_set_error(&cmd->vk, result);
+      return true;
+   }
+
+   for (uint32_t i = 0; i < count; i++) {
+      layout_ptrs[i] = &layouts[i];
+
+      const struct fdl_view_args write_args = {
+         .iova = staging_bo->iova + staging_offsets[i],
+         .base_miplevel = 0,
+         .level_count = 1,
+         .base_array_layer = 0,
+         .layer_count = 1,
+         .swiz = { PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z,
+                   PIPE_SWIZZLE_W },
+         .format = tu_format_for_aspect(src_format, VK_IMAGE_ASPECT_COLOR_BIT),
+         .type = FDL_VIEW_TYPE_2D,
+      };
+      fdl6_view_init<CHIP>(&staging_write_views[i], &layout_ptrs[i],
+                           &write_args, false);
+
+      const struct fdl_view_args read_args = {
+         .iova = staging_bo->iova + staging_offsets[i],
+         .base_miplevel = 0,
+         .level_count = 1,
+         .base_array_layer = 0,
+         .layer_count = 1,
+         .swiz = { PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z,
+                   PIPE_SWIZZLE_W },
+         .format = tu_format_for_aspect(dst_format, VK_IMAGE_ASPECT_COLOR_BIT),
+         .type = FDL_VIEW_TYPE_2D,
+      };
+      fdl6_view_init<CHIP>(&staging_read_views[i], &layout_ptrs[i], &read_args,
+                           false);
+   }
+
+   const struct blit_ops *ops = &r2d_ops<CHIP>;
+   struct tu_cs *cs = &cmd->cs;
+   VkOffset3D staging_offset = { 0, 0, 0 };
+   VkSampleCountFlagBits samples =
+      static_cast<VkSampleCountFlagBits>(dst_image->layout[0].nr_samples);
+
+   struct fdl6_view src, dst;
+   tu_image_view_copy<CHIP>(&dst, dst_image, dst_format,
+                            &first->dstSubresource, 0);
+   tu_image_view_copy<CHIP>(&src, src_image, src_format,
+                            &first->srcSubresource, 0);
+
+   ops->setup(cmd, cs, src_format, src_format, VK_IMAGE_ASPECT_COLOR_BIT,
+              fmt.blit_param, false, false, samples, samples);
+   for (uint32_t i = 0; i < count; i++) {
+      const VkImageCopy2 *region = &info->pRegions[i];
+      coords(ops, cmd, cs, staging_offset, region->srcOffset, region->extent);
+      ops->src(cmd, cs, &src, 0, VK_FILTER_NEAREST, src_format);
+      ops->dst(cs, &staging_write_views[i], 0, src_format);
+      ops->run(cmd, cs);
+   }
+
+   /* Replace the barrier that a user would insert between the two blit
+    * phases.  The staging BO is shared and is reused with a different format,
+    * so both CCU and cache invalidation are required before the WFI.
+    */
+   tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_COLOR);
+   tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_INVALIDATE_COLOR);
+   tu_emit_event_write<CHIP>(cmd, cs, FD_CACHE_INVALIDATE);
+   tu_cs_emit_wfi(cs);
+
+   ops->setup(cmd, cs, dst_format, dst_format, VK_IMAGE_ASPECT_COLOR_BIT,
+              fmt.blit_param, false, dst_image->layout[0].ubwc, samples,
+              samples);
+   for (uint32_t i = 0; i < count; i++) {
+      const VkImageCopy2 *region = &info->pRegions[i];
+      coords(ops, cmd, cs, region->dstOffset, staging_offset, region->extent);
+      ops->src(cmd, cs, &staging_read_views[i], 0, VK_FILTER_NEAREST,
+               dst_format);
+      ops->dst(cs, &dst, 0, dst_format);
+      ops->run(cmd, cs);
+   }
+
+   ops->teardown(cmd, cs);
+   return true;
+}
+
+/* Batch the direct (non-staging) blits of one vkCmdCopyImage2() behind a single
+ * blit setup and teardown.
+ *
+ * The setup from tu_copy_image_format_info_init() depends only on the images,
+ * aspects and sample count, not on a region's offset, extent or layer.  For a
+ * command whose regions agree on all three, emit the setup once and only change
+ * the views, coordinates and blits per region.
+ *
+ * Regions that need the staging blit, mixed aspects, and the D32S8 aspect split
+ * keep the per-region path.
+ */
+template <chip CHIP>
+static bool
+tu_copy_image_direct_batch(struct tu_cmd_buffer *cmd,
+                           struct tu_image *src_image,
+                           struct tu_image *dst_image,
+                           const VkCopyImageInfo2 *info)
+{
+   const uint32_t count = info->regionCount;
+   if (count < 2)
+      return false;
+
+   const VkImageCopy2 *first = info->pRegions;
+   const bool is_msaa = dst_image->layout[0].nr_samples > 1;
+
+   struct tu_copy_image_format_info fmt = tu_copy_image_format_info_init<CHIP>(
+      cmd, src_image, dst_image,
+      copy_format(src_image->vk.format, first->srcSubresource.aspectMask),
+      copy_format(dst_image->vk.format, first->dstSubresource.aspectMask),
+      is_msaa, first, false);
+
+   if (fmt.use_staging_blit)
+      return false;
+
+   /* tu_copy_image_format_info_init() decides from the two pipe formats, the
+    * sample count and the images; the region argument is read only for the
+    * perf log, which this call does not ask for.  Two regions with the same
+    * aspect masks therefore decide the same way, so the loop does not have to
+    * run the decision a second time per region - that cost more than the
+    * setup writes it saved.
+    */
+   for (uint32_t i = 1; i < count; i++) {
+      const VkImageCopy2 *region = info->pRegions + i;
+
+      if (region->srcSubresource.aspectMask != first->srcSubresource.aspectMask ||
+          region->dstSubresource.aspectMask != first->dstSubresource.aspectMask)
+         return false;
+   }
+
+   const struct blit_ops *ops = copy_image_blit_ops<CHIP>(is_msaa, fmt.blit_param);
+   struct tu_cs *cs = &cmd->cs;
+   const VkSampleCountFlagBits samples =
+      static_cast<VkSampleCountFlagBits>(dst_image->layout[0].nr_samples);
+
+   ops->setup(cmd, cs, fmt.src_format, fmt.dst_format,
+              first->dstSubresource.aspectMask, fmt.blit_param, false,
+              dst_image->layout[0].ubwc, samples, samples);
+
+   for (uint32_t i = 0; i < count; i++) {
+      tu_copy_image_direct_region<CHIP>(cmd, src_image, dst_image,
+                                        info->pRegions + i, &fmt, ops);
+   }
+
+   ops->teardown(cmd, cs);
+   return true;
 }
 
 template <chip CHIP>
@@ -3962,20 +4324,34 @@ tu_CmdCopyImage2(VkCommandBuffer commandBuffer,
    trace_start_copy_image(&cmd->trace, &cmd->cs, cmd, src_image->vk.format,
                           dst_image->vk.format);
 
-   for (uint32_t i = 0; i < pCopyImageInfo->regionCount; ++i) {
-      if (src_image->vk.format == VK_FORMAT_D32_SFLOAT_S8_UINT &&
-          dst_image->vk.format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
-         VkImageCopy2 info = pCopyImageInfo->pRegions[i];
-         u_foreach_bit(b, info.dstSubresource.aspectMask) {
-            info.srcSubresource.aspectMask = BIT(b);
-            info.dstSubresource.aspectMask = BIT(b);
-            tu_copy_image_to_image<CHIP>(cmd, src_image, dst_image, &info);
-         }
-         continue;
-      }
+   bool d32s8_aspect_split =
+      src_image->vk.format == VK_FORMAT_D32_SFLOAT_S8_UINT &&
+      dst_image->vk.format == VK_FORMAT_D32_SFLOAT_S8_UINT;
+   bool batched =
+      !d32s8_aspect_split &&
+      tu_copy_image_to_image_batch<CHIP>(cmd, src_image, dst_image,
+                                         pCopyImageInfo);
+   if (!batched) {
+      batched = !d32s8_aspect_split &&
+                tu_copy_image_direct_batch<CHIP>(cmd, src_image, dst_image,
+                                                 pCopyImageInfo);
+   }
 
-      tu_copy_image_to_image<CHIP>(cmd, src_image, dst_image,
-                             pCopyImageInfo->pRegions + i);
+   if (!batched) {
+      for (uint32_t i = 0; i < pCopyImageInfo->regionCount; ++i) {
+         if (d32s8_aspect_split) {
+            VkImageCopy2 info = pCopyImageInfo->pRegions[i];
+            u_foreach_bit(b, info.dstSubresource.aspectMask) {
+               info.srcSubresource.aspectMask = BIT(b);
+               info.dstSubresource.aspectMask = BIT(b);
+               tu_copy_image_to_image<CHIP>(cmd, src_image, dst_image, &info);
+            }
+            continue;
+         }
+
+         tu_copy_image_to_image<CHIP>(cmd, src_image, dst_image,
+                                pCopyImageInfo->pRegions + i);
+      }
    }
 
    if (dst_image->lrz_layout.lrz_total_size) {
