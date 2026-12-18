@@ -30,6 +30,7 @@
 #include "radv_entrypoints.h"
 #include "radv_instance.h"
 #include "radv_physical_device.h"
+#include "aco_interface.h"
 #include "radv_pipeline_rt.h"
 #include "radv_video.h"
 #include "radv_wsi.h"
@@ -2547,10 +2548,11 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
 }
 
 static bool
-radv_is_gpu_supported(const struct radeon_info *info)
+radv_is_gpu_supported(const struct radv_instance *instance, const struct radeon_info *info)
 {
-   /* AMD CDNA isn't supported. */
-   if (info->gfx_level == GFX9 && !info->has_graphics)
+   /* AMD CDNA isn't supported, except MI100 (gfx908) for compute when explicitly enabled. */
+   if (info->gfx_level == GFX9 && !info->has_graphics &&
+       (info->family != CHIP_MI100 || !(instance->experimental_flags & RADV_EXPERIMENTAL_CDNA)))
       return false;
 
    /* Unknown GPU generations aren't supported. */
@@ -2773,7 +2775,7 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
    }
 
    /* Allow all devices on a virtual winsys, otherwise do a basic support check. */
-   if (!radv_is_gpu_supported(&pdev->info)) {
+   if (!radv_is_gpu_supported(instance, &pdev->info)) {
       if (RADV_DEBUG(instance, STARTUP))
          fprintf(stderr, "radv: info: device '%s' is not supported by RADV.\n", ac_get_family_name(pdev->info.family));
       result = VK_ERROR_INCOMPATIBLE_DRIVER;

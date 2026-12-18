@@ -1726,6 +1726,8 @@ RADV driver environment variables
 
    ``bfloat16``
       enable bfloat16 cooperative matrix support on GFX11-11.5
+   ``cdna``
+      enable experimental compute-only support for AMD CDNA GPUs (MI100/gfx908)
    ``emulate_rt``
       forces ray-tracing to be emulated in software on GFX10_3+ and enables
       rt extensions with older hardware.
