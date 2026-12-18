@@ -29,6 +29,7 @@
 #define MESA_INTERFACE_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 struct dri_screen;
@@ -768,12 +769,81 @@ typedef struct {
 
 struct __DRIkopperLoaderExtensionRec;
 
+#define DRI_SHARED_SURFACE_MAX_BUFFERS 4
+
+/** One buffer of a shared surface ring: CPU-addressable memory that the loader shares with the display server. */
+struct dri_shared_buffer {
+   /** Page aligned, and valid until the loader destroys the ring. */
+   void *map;
+   /** A multiple of the page size. */
+   size_t size;
+   /** Bytes of one row. */
+   unsigned stride;
+};
+
+/** The result of dri_shared_surface_loader::create. */
+enum dri_shared_surface_status {
+   DRI_SHARED_SURFACE_OK = 0,
+   /** The loader cannot share surfaces for this drawable: no server support, no registry, or a window of another
+    *  client.  The driver does not ask again for this drawable. */
+   DRI_SHARED_SURFACE_UNSUPPORTED,
+   /** This attempt failed: the server refused the ring or the registry did not answer.  The driver asks again
+    *  later, and presents another way meanwhile. */
+   DRI_SHARED_SURFACE_FAILED,
+   /** The loader waits for the registry and does not block.  The driver presents this frame another way and asks again
+    *  with the next frame. */
+   DRI_SHARED_SURFACE_PENDING,
+};
+
+/** The version of the dri_shared_surface_loader that this header describes. */
+#define DRI_SHARED_SURFACE_LOADER_VERSION 1
+
+/**
+ * The loader portion of presenting through a ring of buffers that the display server reads (AppleDRI IOSurface
+ * transport).  A driver that can write a frame into CPU-addressable memory with the GPU uses it in place of the
+ * swrast putImage functions.
+ *
+ * A buffer holds a 4 byte BGRA frame of the drawable size, with rows of dri_shared_buffer::stride bytes.  The
+ * driver must wait for its GPU work on a buffer before it calls present.
+ */
+typedef struct dri_shared_surface_loader {
+   /** The loader sets it to DRI_SHARED_SURFACE_LOADER_VERSION.  A driver uses no member of a newer version. */
+   unsigned version;
+
+   /**
+    * Create the ring of a drawable.  A ring of the same drawable that exists already stays valid until the driver
+    * destroys it.  On DRI_SHARED_SURFACE_OK the loader stores the ring in *ring and fills in nbuffers entries of
+    * buffers.  On DRI_SHARED_SURFACE_PENDING the loader keeps the state of the drawable, and the next call with the
+    * same loaderPrivate continues the work.
+    */
+   enum dri_shared_surface_status (*create)(unsigned width, unsigned height, unsigned nbuffers,
+                                            struct dri_shared_buffer *buffers, void *loaderPrivate, void **ring);
+
+   /**
+    * Return the index of a buffer that the display server is not reading.  It blocks while the server reads them
+    * all, for a bounded time.  After the time it returns the oldest buffer, and the window can tear.  The buffer
+    * belongs to the driver until it calls present for it.
+    */
+   unsigned (*acquire)(void *ring);
+
+   /**
+    * Hand the buffer to the display server.  x, y, width and height are the damage.  All four zero mean the whole
+    * buffer.
+    */
+   void (*present)(void *ring, unsigned index, unsigned x, unsigned y, unsigned width, unsigned height);
+
+   /** Free the ring.  The driver does not use its buffers after the call. */
+   void (*destroy)(void *ring);
+} dri_shared_surface_loader;
+
 struct dri_loader_funcs {
    const __DRIimageLookupExtension *image_lookup;
    const __DRIimageLoaderExtension *image;
    const __DRIswrastLoaderExtension *swrast;
    const __DRImutableRenderBufferLoaderExtension *mutable_render_buffer;
    const struct __DRIkopperLoaderExtensionRec *kopper;
+   /* Only set by the macOS GLX loader. */
+   const struct dri_shared_surface_loader *shared_surface;
    /* Only set by the macOS GLX loader: the loader decided that the drisw frontend makes a zink screen.  The loader
     * decides once, and the frontend reads no environment for it. */
    bool zink;

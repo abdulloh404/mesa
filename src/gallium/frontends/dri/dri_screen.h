@@ -90,6 +90,9 @@ struct dri_screen
 
    bool swrast_no_present;
 
+   /* drisw: zink presents through the shared surface ring of the loader */
+   bool shared_surface_present;
+
    /* OpenCL interop */
    mtx_t opencl_func_mutex;
    opencl_dri_event_add_ref_t opencl_dri_event_add_ref;

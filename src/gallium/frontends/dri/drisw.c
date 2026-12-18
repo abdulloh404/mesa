@@ -32,6 +32,7 @@
 #include "util/detect_os.h"
 #include "util/u_debug.h"
 #include "util/u_memory.h"
+#include "util/os_time.h"
 #include "util/u_inlines.h"
 #include "util/box.h"
 #include "pipe/p_context.h"
@@ -163,6 +164,200 @@ drisw_get_image(struct dri_drawable *drawable,
    get_image2(drawable, x, y, draw_w, draw_h, stride, data);
 }
 
+#if DETECT_OS_APPLE
+
+/* Number of buffers in a ring.  Three keep the GPU from waiting on the display server while it reads a buffer. */
+#define DRISW_SHARED_RING_BUFFERS 3
+
+/*
+ * The loader shares the memory of the buffers with the display server.  The GPU copies each frame into one of them,
+ * so the CPU does not touch the pixels.
+ */
+struct drisw_shared_ring {
+   void *loader_ring;
+   unsigned width, height;
+   enum pipe_format format;
+   struct pipe_resource *buffers[DRISW_SHARED_RING_BUFFERS];
+};
+
+static void
+drisw_shared_ring_destroy(struct dri_drawable *drawable)
+{
+   struct drisw_shared_ring *ring = drawable->shared_ring;
+
+   if (!ring)
+      return;
+
+   for (unsigned i = 0; i < DRISW_SHARED_RING_BUFFERS; i++)
+      pipe_resource_reference(&ring->buffers[i], NULL);
+   if (ring->loader_ring)
+      drawable->screen->loader.shared_surface->destroy(ring->loader_ring);
+   FREE(ring);
+   drawable->shared_ring = NULL;
+}
+
+static enum dri_shared_surface_status
+drisw_shared_ring_create(struct dri_drawable *drawable, const struct pipe_resource *ptex)
+{
+   struct dri_screen *screen = drawable->screen;
+   struct pipe_screen *pscreen = screen->base.screen;
+   const struct dri_shared_surface_loader *loader = screen->loader.shared_surface;
+   struct dri_shared_buffer buffers[DRISW_SHARED_RING_BUFFERS];
+   struct drisw_shared_ring *ring = CALLOC_STRUCT(drisw_shared_ring);
+   enum dri_shared_surface_status status = DRI_SHARED_SURFACE_FAILED;
+
+   if (!ring)
+      return status;
+   drawable->shared_ring = ring;
+   ring->width = ptex->width0;
+   ring->height = ptex->height0;
+   ring->format = ptex->format;
+
+   status = loader->create(ring->width, ring->height, DRISW_SHARED_RING_BUFFERS, buffers, drawable->loaderPrivate,
+                           &ring->loader_ring);
+   if (status != DRI_SHARED_SURFACE_OK || !ring->loader_ring) {
+      status = status == DRI_SHARED_SURFACE_OK ? DRI_SHARED_SURFACE_FAILED : status;
+      goto fail;
+   }
+
+   for (unsigned i = 0; i < DRISW_SHARED_RING_BUFFERS; i++) {
+      struct pipe_resource templ;
+
+      /* The copy writes tightly packed rows. */
+      if (buffers[i].stride != ring->width * util_format_get_blocksize(ring->format))
+         goto fail;
+
+      memset(&templ, 0, sizeof(templ));
+      templ.target = PIPE_BUFFER;
+      templ.format = PIPE_FORMAT_R8_UNORM;
+      templ.width0 = buffers[i].size;
+      templ.height0 = 1;
+      templ.depth0 = 1;
+      templ.array_size = 1;
+      ring->buffers[i] = pscreen->resource_from_user_memory(pscreen, &templ, buffers[i].map);
+      if (!ring->buffers[i])
+         goto fail;
+   }
+   return DRI_SHARED_SURFACE_OK;
+
+fail:
+   drisw_shared_ring_destroy(drawable);
+   return status == DRI_SHARED_SURFACE_OK ? DRI_SHARED_SURFACE_FAILED : status;
+}
+
+/* True when a frame of ptex can go through the ring. */
+static bool
+drisw_shared_ring_wanted(const struct dri_drawable *drawable, const struct pipe_resource *ptex)
+{
+   return drawable->screen->shared_surface_present && !drawable->shared_ring_unsupported &&
+          !drawable->shared_ring_failed &&
+          ptex->target == PIPE_TEXTURE_2D && ptex->nr_samples <= 1 &&
+          (ptex->format == PIPE_FORMAT_B8G8R8A8_UNORM || ptex->format == PIPE_FORMAT_B8G8R8X8_UNORM);
+}
+
+/*
+ * Copy the frame into a buffer of the ring and hand the buffer to the loader.  Return false when the loader cannot
+ * present this way.  The caller then presents through the screen.
+ */
+static bool
+drisw_shared_ring_present(struct pipe_context *pipe, struct dri_drawable *drawable, struct pipe_resource *ptex,
+                          unsigned nrects, struct pipe_box *sub_box)
+{
+   struct dri_screen *screen = drawable->screen;
+   struct pipe_screen *pscreen = screen->base.screen;
+   struct drisw_shared_ring *ring = drawable->shared_ring;
+   unsigned damage[4] = {0, 0, 0, 0};
+
+   /* A frame of another size, or a frame after the delay, asks the loader again. */
+   if (drawable->shared_ring_failed &&
+       (drawable->shared_ring_failed_width != ptex->width0 || drawable->shared_ring_failed_height != ptex->height0 ||
+        os_time_get_nano() >= drawable->shared_ring_retry_ns))
+      drawable->shared_ring_failed = false;
+
+   if (!drisw_shared_ring_wanted(drawable, ptex))
+      return false;
+
+   /* A resize makes a ring of the new size. */
+   if (ring && (ring->width != ptex->width0 || ring->height != ptex->height0 || ring->format != ptex->format)) {
+      drisw_shared_ring_destroy(drawable);
+      ring = NULL;
+   }
+
+   if (!ring) {
+      enum dri_shared_surface_status status = drisw_shared_ring_create(drawable, ptex);
+
+      if (status != DRI_SHARED_SURFACE_OK) {
+         if (status == DRI_SHARED_SURFACE_PENDING) {
+            /* The loader keeps its own state for the drawable.  This frame goes through the screen. */
+         } else if (status == DRI_SHARED_SURFACE_UNSUPPORTED) {
+            drawable->shared_ring_unsupported = true;
+         } else {
+            /* The delay doubles with each failure in a row, from 1 s to 30 s.  A new ring for each swap would ask the
+             * loader for fresh cookies each time. */
+            unsigned shift = MIN2(drawable->shared_ring_failures, 5);
+
+            drawable->shared_ring_failed = true;
+            drawable->shared_ring_failed_width = ptex->width0;
+            drawable->shared_ring_failed_height = ptex->height0;
+            drawable->shared_ring_retry_ns = os_time_get_nano() + MIN2(1000000000ll << shift, 30000000000ll);
+            drawable->shared_ring_failures++;
+         }
+         return false;
+      }
+      drawable->shared_ring_failures = 0;
+      ring = drawable->shared_ring;
+   }
+
+   unsigned index = screen->loader.shared_surface->acquire(ring->loader_ring);
+   struct pipe_box box;
+   u_box_2d(0, 0, ptex->width0, ptex->height0, &box);
+   pipe->resource_copy_region(pipe, ring->buffers[index], 0, 0, 0, 0, ptex, 0, &box);
+
+   /* The display server reads the buffer when it gets the request, so the GPU must be done with it. */
+   struct pipe_fence_handle *fence = NULL;
+   pipe->flush(pipe, &fence, 0);
+   pscreen->fence_finish(pscreen, pipe, fence, OS_TIMEOUT_INFINITE);
+   pscreen->fence_reference(pscreen, &fence, NULL);
+
+   if (nrects && sub_box) {
+      /* The loader clips the damage to the surface. */
+      damage[0] = MAX2(sub_box->x, 0);
+      damage[1] = MAX2(sub_box->y, 0);
+      damage[2] = sub_box->width;
+      damage[3] = sub_box->height;
+   }
+   screen->loader.shared_surface->present(ring->loader_ring, index, damage[0], damage[1], damage[2], damage[3]);
+   return true;
+}
+
+void
+drisw_destroy_drawable(struct dri_drawable *drawable)
+{
+   drisw_shared_ring_destroy(drawable);
+}
+
+#else
+
+static inline bool
+drisw_shared_ring_wanted(const struct dri_drawable *drawable, const struct pipe_resource *ptex)
+{
+   return false;
+}
+
+static inline bool
+drisw_shared_ring_present(struct pipe_context *pipe, struct dri_drawable *drawable, struct pipe_resource *ptex,
+                          unsigned nrects, struct pipe_box *sub_box)
+{
+   return false;
+}
+
+void
+drisw_destroy_drawable(struct dri_drawable *drawable)
+{
+}
+
+#endif /* DETECT_OS_APPLE */
+
 static inline void
 drisw_present_texture(struct pipe_context *pipe, struct dri_drawable *drawable,
                       struct pipe_resource *ptex, unsigned nrects, struct pipe_box *sub_box)
@@ -170,6 +365,9 @@ drisw_present_texture(struct pipe_context *pipe, struct dri_drawable *drawable,
    struct dri_screen *screen = drawable->screen;
 
    if (screen->swrast_no_present)
+      return;
+
+   if (drisw_shared_ring_present(pipe, drawable, ptex, nrects, sub_box))
       return;
 
    screen->base.screen->flush_frontbuffer(screen->base.screen, pipe, ptex, 0, 0, drawable, nrects, sub_box);
@@ -237,8 +435,10 @@ drisw_swap_buffers(struct dri_drawable *drawable, int nrects, const int *rects)
                        drawable->msaa_textures[ST_ATTACHMENT_BACK_LEFT]);
       }
 
-      screen->base.screen->fence_finish(screen->base.screen, ctx->st->pipe,
-                                        fence, OS_TIMEOUT_INFINITE);
+      /* A ring present waits for the fence of its own copy, which the GPU runs after this work. */
+      if (!drisw_shared_ring_wanted(drawable, ptex))
+         screen->base.screen->fence_finish(screen->base.screen, ctx->st->pipe,
+                                           fence, OS_TIMEOUT_INFINITE);
       screen->base.screen->fence_reference(screen->base.screen, &fence, NULL);
       drisw_copy_to_front(ctx->st->pipe, drawable, ptex, 0, NULL);
       drawable->buffer_age = 1;
@@ -531,6 +731,14 @@ drisw_init_screen(struct dri_screen *screen, bool driver_name_is_inferred)
 
    if (success)
       pscreen = pipe_loader_create_screen(screen->dev, driver_name_is_inferred);
+
+#if DETECT_OS_APPLE
+   /* Only zink can copy a texture into imported host memory. */
+   screen->shared_surface_present = pscreen && want_zink && !screen->swrast_no_present &&
+                                    screen->loader.shared_surface &&
+                                    screen->loader.shared_surface->version >= DRI_SHARED_SURFACE_LOADER_VERSION &&
+                                    pscreen->caps.resource_from_user_memory;
+#endif
 
    return pscreen;
 }
