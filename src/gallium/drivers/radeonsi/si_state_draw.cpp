@@ -2340,14 +2340,14 @@ static void si_get_draw_start_count(struct si_context *sctx, const struct pipe_d
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
           si_is_draw_vertex_state IS_DRAW_VERTEX_STATE, si_has_sh_pairs_packed HAS_SH_PAIRS_PACKED,
           util_popcnt POPCNT, si_alt_hiz_logic ALT_HIZ_LOGIC> ALWAYS_INLINE
-static void si_draw(struct pipe_context *ctx,
-                    const struct pipe_draw_info *restrict info,
-                    unsigned drawid_offset,
-                    const struct pipe_draw_indirect_info *restrict indirect,
-                    const struct pipe_draw_start_count_bias *restrict draws,
-                    unsigned num_draws,
-                    struct pipe_vertex_state *restrict state,
-                    uint32_t partial_velem_mask)
+static unsigned si_draw(struct pipe_context *ctx,
+                        const struct pipe_draw_info *restrict info,
+                        unsigned drawid_offset,
+                        const struct pipe_draw_indirect_info *restrict indirect,
+                        const struct pipe_draw_start_count_bias *restrict draws,
+                        unsigned num_draws,
+                        struct pipe_vertex_state *restrict state,
+                        uint32_t partial_velem_mask)
 {
    /* Keep code that uses the least number of local variables as close to the beginning
     * of this function as possible to minimize register pressure.
@@ -2364,7 +2364,7 @@ static void si_draw(struct pipe_context *ctx,
    else if (GFX_VERSION < GFX12)
       gfx11_decompress_textures(sctx, BITFIELD_MASK(SI_NUM_GRAPHICS_SHADERS));
 
-   si_need_gfx_cs_space(sctx, num_draws, ALT_HIZ_LOGIC ? 8 : 0);
+   num_draws = si_need_gfx_cs_space(sctx, num_draws, ALT_HIZ_LOGIC ? 8 : 0);
 
 #ifdef HAVE_PERFETTO
    if (unlikely(sctx->perfetto_enabled))
@@ -2380,7 +2380,7 @@ static void si_draw(struct pipe_context *ctx,
     * so simplify the condition and drop these draws for all <= GFX9 chips.
     */
    if (GFX_VERSION <= GFX9 && unlikely(!IS_DRAW_VERTEX_STATE && !indirect && !instance_count))
-      return;
+      return num_draws;
 
    struct si_shader_selector *vs = sctx->shader.vs.cso;
    struct si_vertex_state *vstate = (struct si_vertex_state *)state;
@@ -2406,7 +2406,7 @@ static void si_draw(struct pipe_context *ctx,
       }
 #endif
       assert(0);
-      return;
+      return num_draws;
    }
 
    enum mesa_prim prim = HAS_TESS ? MESA_PRIM_PATCHES : (enum mesa_prim)info->mode;
@@ -2445,7 +2445,7 @@ static void si_draw(struct pipe_context *ctx,
          /* Don't use u_upload_alloc_ref because we don't need to map the buffer for CPU access. */
          indexbuf = pipe_buffer_create(&sctx->screen->b, 0, PIPE_USAGE_IMMUTABLE, start_offset + size);
          if (unlikely(!indexbuf))
-            return;
+            return num_draws;
 
          release_indexbuf = true;
          si_compute_shorten_ubyte_buffer(sctx, indexbuf, info->index.resource, start_offset,
@@ -2476,7 +2476,7 @@ static void si_draw(struct pipe_context *ctx,
                        &release_buf);
          pipe_resource_release(ctx, release_buf);
          if (unlikely(!indexbuf))
-            return;
+            return num_draws;
 
          /* info->start will be added by the drawing code */
          index_offset -= start_offset;
@@ -2630,7 +2630,7 @@ static void si_draw(struct pipe_context *ctx,
    if (unlikely(sctx->dirty_shaders_mask & SI_VERTEX_PIPELINE_STATE_DIRTY_MASK)) {
       if (unlikely(!(si_update_shaders<GFX_VERSION, HAS_TESS, HAS_GS, NGG>(sctx)))) {
          DRAW_CLEANUP;
-         return;
+         return num_draws;
       }
    }
 
@@ -2689,7 +2689,7 @@ static void si_draw(struct pipe_context *ctx,
                      <GFX_VERSION, HAS_TESS, HAS_GS, NGG, IS_DRAW_VERTEX_STATE, HAS_SH_PAIRS_PACKED, POPCNT>
                      (sctx, state, partial_velem_mask)))) {
       DRAW_CLEANUP;
-      return;
+      return num_draws;
    }
 
    si_emit_draw_packets<GFX_VERSION, HAS_TESS, HAS_GS, NGG, IS_DRAW_VERTEX_STATE,
@@ -2742,6 +2742,7 @@ static void si_draw(struct pipe_context *ctx,
 #endif
 
    DRAW_CLEANUP;
+   return num_draws;
 }
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
@@ -2753,9 +2754,14 @@ static void si_draw_vbo(struct pipe_context *ctx,
                         const struct pipe_draw_start_count_bias *restrict draws,
                         unsigned num_draws)
 {
-   si_draw<GFX_VERSION, HAS_TESS, HAS_GS, NGG, DRAW_VERTEX_STATE_OFF, HAS_SH_PAIRS_PACKED,
-         POPCNT_NO, ALT_HIZ_LOGIC>
-      (ctx, info, drawid_offset, indirect, draws, num_draws, NULL, 0);
+   unsigned drawn;
+
+   for (unsigned i = 0; i < num_draws; i += drawn) {
+      drawn = si_draw<GFX_VERSION, HAS_TESS, HAS_GS, NGG, DRAW_VERTEX_STATE_OFF,
+                      HAS_SH_PAIRS_PACKED, POPCNT_NO, ALT_HIZ_LOGIC>
+         (ctx, info, drawid_offset + (info->increment_draw_id ? i : 0), indirect,
+          draws + i, num_draws - i, NULL, 0);
+   }
 }
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
@@ -2776,9 +2782,13 @@ static void si_draw_vertex_state(struct pipe_context *ctx,
    dinfo.instance_count = 1;
    dinfo.index.resource = state->b.input.indexbuf;
 
-   si_draw<GFX_VERSION, HAS_TESS, HAS_GS, NGG, DRAW_VERTEX_STATE_ON, HAS_SH_PAIRS_PACKED, POPCNT,
-           ALT_HIZ_LOGIC>
-      (ctx, &dinfo, 0, NULL, draws, num_draws, vstate, partial_velem_mask);
+   unsigned drawn;
+
+   for (unsigned i = 0; i < num_draws; i += drawn) {
+      drawn = si_draw<GFX_VERSION, HAS_TESS, HAS_GS, NGG, DRAW_VERTEX_STATE_ON,
+                      HAS_SH_PAIRS_PACKED, POPCNT, ALT_HIZ_LOGIC>
+         (ctx, &dinfo, 0, NULL, draws + i, num_draws - i, vstate, partial_velem_mask);
+   }
 
    if (info.take_vertex_state_ownership)
       pipe_vertex_state_reference(&vstate, NULL);
