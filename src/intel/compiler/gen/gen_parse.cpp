@@ -1859,6 +1859,9 @@ struct gen_parser {
          inst.send.desc_imm = gen_message_desc_encode(devinfo, &msg) |
                               payload_desc;
       } else {
+         if (inst.opcode == GEN_OP_SENDG || inst.opcode == GEN_OP_SENDGC)
+            inst.send.src0_len = src0_length >= 0 ? src0_length : 0;
+
          if (src1_length >= 0)
             inst.send.src1_len = src1_length;
 
@@ -1904,10 +1907,38 @@ struct gen_parser {
    }
 
    bool
+   parse_sendg_indirect_desc(gen_operand &desc)
+   {
+      if (consume("null:0")) {
+         desc.file = GEN_ARF;
+         desc.type = GEN_TYPE_UQ;
+         desc.nr = GEN_ARF_NULL;
+         return true;
+      }
+
+      if (consume('s')) {
+         unsigned idx = 0, subreg = 0;
+         if (!consume_uint(idx) || !consume('.') || !consume_uint(subreg))
+            return errorf("malformed sendg indirect message descriptor");
+
+         desc.file = GEN_ARF;
+         desc.type = GEN_TYPE_UQ;
+         desc.nr = GEN_ARF_SCALAR | idx;
+         desc.subnr = subreg * sizeof(uint64_t);
+         return true;
+      }
+
+      return errorf("malformed sendg indirect message descriptor");
+   }
+
+   bool
    parse_send_ex_desc()
    {
       if (!expect_operand())
          return false;
+
+      if (inst.opcode == GEN_OP_SENDG || inst.opcode == GEN_OP_SENDGC)
+         return parse_sendg_indirect_desc(inst.send.indirect_desc[0]);
 
       unsigned imm_extra = 0;
       bool has_imm_extra = false;
@@ -1949,6 +1980,24 @@ struct gen_parser {
    {
       if (!expect_operand())
          return false;
+
+      if (inst.opcode == GEN_OP_SENDG || inst.opcode == GEN_OP_SENDGC) {
+         uint64_t value = 0;
+         if (!consume_unsigned(value))
+            return errorf("malformed sendg message descriptor");
+         inst.send.combined_desc = value;
+
+         skip_ws();
+         if (peek() == 's') {
+            if (!parse_sendg_indirect_desc(inst.send.indirect_desc[1]))
+               return false;
+         } else {
+            inst.send.indirect_desc[1].file = GEN_ARF;
+            inst.send.indirect_desc[1].type = GEN_TYPE_UQ;
+            inst.send.indirect_desc[1].nr = GEN_ARF_NULL;
+         }
+         return true;
+      }
 
       if (consume("a0.0")) {
          inst.send.desc_is_reg = true;
