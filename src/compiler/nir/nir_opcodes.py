@@ -861,8 +861,20 @@ binop("umul_32x16", tuint32, "", "src0 * (uint16_t) src1",
       description = "Multiply 32-bits with low 16-bits, with zero extension")
 
 binop("fdiv", tfloat, "", "src0 / src1")
-binop("idiv", tint, "", "(src1 == 0 || (src0 == u_intN_min(bit_size) && src1 == -1)) ? 0 : (src0 / src1)")
-binop("udiv", tuint, "", "src1 == 0 ? 0 : (src0 / src1)")
+binop("idiv", tint, "", """
+   if (src1 == 0 || (src0 == u_intN_min(bit_size) && src1 == -1)) {
+      dst = 0;
+      poison = true;
+   } else {
+      dst = src0 / src1;
+   }""")
+binop("udiv", tuint, "", """
+   if (src1 == 0) {
+      dst = 0;
+      poison = true;
+   } else {
+      dst = src0 / src1;
+   }""")
 
 opcode("uadd_with_carry_out", 2, tuint, [1, 1], [tuint, tuint],
        False, _2src_commutative, """
@@ -903,7 +915,13 @@ binop("uhadd", tuint, _2src_commutative, "(src0 & src1) + ((src0 ^ src1) >> 1)")
 binop("irhadd", tint, _2src_commutative, "(src0 | src1) - ((src0 ^ src1) >> 1)")
 binop("urhadd", tuint, _2src_commutative, "(src0 | src1) - ((src0 ^ src1) >> 1)")
 
-binop("umod", tuint, "", "src1 == 0 ? 0 : src0 % src1")
+binop("umod", tuint, "", """
+   if (src1 == 0) {
+      dst = 0;
+      poison = true;
+   } else {
+      dst = src0 % src1;
+   }""")
 
 # For signed integers, there are several different possible definitions of
 # "modulus" or "remainder".  We follow the conventions used by LLVM and
@@ -913,10 +931,21 @@ binop("umod", tuint, "", "src1 == 0 ? 0 : src0 % src1")
 #
 # http://mathforum.org/library/drmath/view/52343.html
 
-binop("irem", tint, "", "(src1 == 0 || (src0 == u_intN_min(bit_size) && src1 == -1)) ? 0 : src0 % src1")
-binop("imod", tint, "", "(src1 == 0 || (src0 == u_intN_min(bit_size) && src1 == -1)) ?"
-                        " 0 : ((src0 % src1 == 0 || (src0 >= 0) == (src1 >= 0)) ?"
-                        " src0 % src1 : src0 % src1 + src1)")
+binop("irem", tint, "", """
+   if (src1 == 0 || (src0 == u_intN_min(bit_size) && src1 == -1)) {
+      dst = 0;
+      poison = true;
+   } else {
+      dst = src0 % src1;
+   }""")
+binop("imod", tint, "", """
+   if (src1 == 0 || (src0 == u_intN_min(bit_size) && src1 == -1)) {
+      dst = 0;
+      poison = true;
+   } else {
+      dst = ((src0 % src1 == 0 || (src0 >= 0) == (src1 >= 0)) ?
+        src0 % src1 : src0 % src1 + src1);
+   }""")
 binop("fmod", tfloat, "", "src0 - src1 * floorf(src0 / src1)")
 binop("frem", tfloat, "", "src0 - src1 * truncf(src0 / src1)")
 
@@ -989,7 +1018,7 @@ opcode("ushr", 0, tuint, [0, 0], [tuint, tuint32], False, "",
        "src0 >> (src1 & (sizeof(src0) * 8 - 1))",
        description = "Unsigned right-shift." + shift_note)
 
-opcode("udiv_aligned_4", 0, tuint, [0], [tuint], False, "", """
+opcode("udiv_aligned_4", 0, tuint32, [0], [tuint32], False, "", """
 dst = src0 >> 2;
 if (src0 & 3)
    poison = true;
@@ -1324,28 +1353,28 @@ if (bits == 0) {
 # GLSL bitfieldExtract()
 opcode("ubitfield_extract", 0, tuint,
        [0, 0, 0], [tuint, tint32, tint32], False, "", """
-unsigned base = src0;
+uint64_t base = src0;
 int offset = src1, bits = src2;
 if (bits == 0) {
    dst = 0;
-} else if (bits < 0 || offset < 0 || offset + bits > bit_size) {
+} else if (bits < 0 || offset < 0 || (int64_t)offset + bits > bit_size) {
    dst = 0; /* undefined per the spec */
    poison = true;
 } else {
-   dst = (base >> offset) & ((1ull << bits) - 1);
+   dst = (base >> offset) & BITFIELD64_MASK(bits);
 }
 """)
 opcode("ibitfield_extract", 0, tint,
        [0, 0, 0], [tint, tint32, tint32], False, "", """
-int base = src0;
+int64_t base = src0;
 int offset = src1, bits = src2;
 if (bits == 0) {
    dst = 0;
-} else if (offset < 0 || bits < 0 || offset + bits > bit_size) {
+} else if (offset < 0 || bits < 0 || (int64_t)offset + bits > bit_size) {
    dst = 0;
    poison = true;
 } else {
-   dst = (int32_t)((uint32_t)base << (32 - offset - bits)) >> (32 - bits); /* use sign-extending shift */
+   dst = util_mask_sign_extend(base >> offset, bits);
 }
 """)
 
@@ -1390,7 +1419,7 @@ uint64_t base = src0, insert = src1;
 int offset = src2, bits = src3;
 if (bits == 0) {
    dst = base;
-} else if (offset < 0 || bits < 0 || bits + offset > bit_size) {
+} else if (offset < 0 || bits < 0 || (int64_t)bits + offset > bit_size) {
    dst = 0;
    poison = true;
 } else {
