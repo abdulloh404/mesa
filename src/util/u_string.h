@@ -63,6 +63,12 @@ util_strchrnul(const char *s, char c)
 
 #endif
 
+/* Maximum number of UTF-8 bytes produced by one wchar_t */
+#define UTF8_MAX_PER_WCHAR (sizeof(wchar_t) == 2 ? 3 : 4)
+
+int
+wstr_to_utf8(const wchar_t *src, char *dst, size_t dst_size);
+
 #if DETECT_OS_WINDOWS
 
 #define sprintf util_sprintf
