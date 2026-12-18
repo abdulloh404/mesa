@@ -33,6 +33,7 @@
 #include <wchar.h>
 #endif
 
+#include "util/compiler.h"
 #include "util/log.h"
 #include "util/macros.h"
 #include "util/u_dl.h"
@@ -84,6 +85,13 @@ static_assert(sizeof(D3DKMT_HANDLE) == sizeof(uint32_t), "kmt handle size");
    X(GETDEVICESTATE,                      get_device_state,                         "GetDeviceState")                      \
    X(DESTROYDEVICE,                       destroy_device,                           "DestroyDevice")                       \
    X(OPENADAPTERFROMLUID,                 open_adapter_from_luid,                   "OpenAdapterFromLuid")                 \
+   X(RESERVEGPUVIRTUALADDRESS,            reserve_gpu_virtual_address,              "ReserveGpuVirtualAddress")            \
+   X(FREEGPUVIRTUALADDRESS,               free_gpu_virtual_address,                 "FreeGpuVirtualAddress")               \
+   X(UPDATEGPUVIRTUALADDRESS,             update_gpu_virtual_address,               "UpdateGpuVirtualAddress")             \
+   X(EVICT,                               evict,                                    "Evict")                               \
+   X(QUERYSTATISTICS,                     query_statistics,                         "QueryStatistics")                     \
+   X(QUERYVIDEOMEMORYINFO,                query_video_memory_info,                  "QueryVideoMemoryInfo")                \
+   X(OPENSYNCOBJECTNTHANDLEFROMNAME,      open_sync_object_nt_handle_from_name,     "OpenSyncObjectNtHandleFromName")      \
    X(CLOSEADAPTER,                        close_adapter,                            "CloseAdapter")
 
 struct wddm_adapter {
@@ -409,6 +417,163 @@ wddm_query_adapter_id(const struct wddm_adapter *adapter,
    return STATUS_SUCCESS;
 }
 
+static uint32_t
+wddm_query_node_count(const struct wddm_adapter *adapter, uint32_t *node_count)
+{
+   *node_count = 0;
+
+   D3DKMT_QUERYSTATISTICS stats = {
+      .Type = D3DKMT_QUERYSTATISTICS_ADAPTER,
+      .AdapterLuid = adapter->luid,
+   };
+   NTSTATUS status = adapter->cb.query_statistics(&stats);
+   if (!NT_SUCCESS(status))
+      return status;
+
+   *node_count = stats.QueryResult.AdapterInformation.NodeCount;
+   return STATUS_SUCCESS;
+}
+
+static uint32_t
+wddm_query_node_info(const struct wddm_adapter *adapter, uint32_t ordinal,
+                     struct wddm_node_info *info)
+{
+   STATIC_ASSERT(WDDM_ENGINE_TYPE_OTHER == (enum wddm_engine_type)DXGK_ENGINE_TYPE_OTHER);
+   STATIC_ASSERT(WDDM_ENGINE_TYPE_3D == (enum wddm_engine_type)DXGK_ENGINE_TYPE_3D);
+   STATIC_ASSERT(WDDM_ENGINE_TYPE_VIDEO_DECODE == (enum wddm_engine_type)DXGK_ENGINE_TYPE_VIDEO_DECODE);
+   STATIC_ASSERT(WDDM_ENGINE_TYPE_VIDEO_ENCODE == (enum wddm_engine_type)DXGK_ENGINE_TYPE_VIDEO_ENCODE);
+   STATIC_ASSERT(WDDM_ENGINE_TYPE_VIDEO_PROCESSING == (enum wddm_engine_type)DXGK_ENGINE_TYPE_VIDEO_PROCESSING);
+   STATIC_ASSERT(WDDM_ENGINE_TYPE_SCENE_ASSEMBLY == (enum wddm_engine_type)DXGK_ENGINE_TYPE_SCENE_ASSEMBLY);
+   STATIC_ASSERT(WDDM_ENGINE_TYPE_COPY == (enum wddm_engine_type)DXGK_ENGINE_TYPE_COPY);
+   STATIC_ASSERT(WDDM_ENGINE_TYPE_OVERLAY == (enum wddm_engine_type)DXGK_ENGINE_TYPE_OVERLAY);
+   STATIC_ASSERT(WDDM_ENGINE_TYPE_CRYPTO == (enum wddm_engine_type)DXGK_ENGINE_TYPE_CRYPTO);
+   STATIC_ASSERT(sizeof(info->name) >=
+                 (DXGK_MAX_METADATA_NAME_LENGTH - 1) * UTF8_MAX_PER_WCHAR + 1);
+
+   memset(info, 0, sizeof(*info));
+
+   /* Only physical adapter 0 is supported */
+   assert(ordinal <= 0xffff);
+
+   D3DKMT_NODEMETADATA metadata = {
+      .NodeOrdinalAndAdapterIndex = ordinal,
+   };
+   D3DKMT_QUERYADAPTERINFO query = {
+      .hAdapter = adapter->handle,
+      .Type = KMTQAITYPE_NODEMETADATA,
+      .pPrivateDriverData = &metadata,
+      .PrivateDriverDataSize = sizeof(metadata),
+   };
+   NTSTATUS status = adapter->cb.query_adapter_info(&query);
+   if (!NT_SUCCESS(status))
+      return status;
+
+   info->ordinal = ordinal;
+   info->engine_type = (enum wddm_engine_type)metadata.NodeData.EngineType;
+
+   metadata.NodeData.FriendlyName[DXGK_MAX_METADATA_NAME_LENGTH - 1] = 0;
+   wstr_to_utf8(metadata.NodeData.FriendlyName, info->name, sizeof(info->name));
+   return STATUS_SUCCESS;
+}
+
+uint32_t
+wddm_query_nodes(const struct wddm_adapter *adapter,
+                 uint32_t *count, struct wddm_node_info *nodes)
+{
+   uint32_t node_count;
+   NTSTATUS status = wddm_query_node_count(adapter, &node_count);
+   if (!NT_SUCCESS(status)) {
+      *count = 0;
+      return status;
+   }
+
+   if (!nodes) {
+      *count = node_count;
+      return STATUS_SUCCESS;
+   }
+
+   const uint32_t n = MIN2(*count, node_count);
+   for (uint32_t i = 0; i < n; i++) {
+      status = wddm_query_node_info(adapter, i, &nodes[i]);
+      if (!NT_SUCCESS(status)) {
+         *count = i;
+         return status;
+      }
+   }
+   *count = n;
+   return STATUS_SUCCESS;
+}
+
+uint32_t
+wddm_query_segment_sizes(const struct wddm_adapter *adapter,
+                         struct wddm_segment_sizes *sizes)
+{
+   memset(sizes, 0, sizeof(*sizes));
+
+   D3DKMT_SEGMENTSIZEINFO segment = {};
+   D3DKMT_QUERYADAPTERINFO query = {
+      .hAdapter = adapter->handle,
+      .Type = KMTQAITYPE_GETSEGMENTSIZE,
+      .pPrivateDriverData = &segment,
+      .PrivateDriverDataSize = sizeof(segment),
+   };
+   NTSTATUS status = adapter->cb.query_adapter_info(&query);
+   if (!NT_SUCCESS(status))
+      return status;
+
+   sizes->dedicated_video = segment.DedicatedVideoMemorySize;
+   sizes->dedicated_system = segment.DedicatedSystemMemorySize;
+   sizes->shared_system = segment.SharedSystemMemorySize;
+   return STATUS_SUCCESS;
+}
+
+uint32_t
+wddm_query_adapter_name(const struct wddm_adapter *adapter, char *name, size_t size)
+{
+   if (size)
+      name[0] = '\0';
+
+   D3DKMT_ADAPTERREGISTRYINFO registry = {};
+   D3DKMT_QUERYADAPTERINFO query = {
+      .hAdapter = adapter->handle,
+      .Type = KMTQAITYPE_ADAPTERREGISTRYINFO_RENDER,
+      .pPrivateDriverData = &registry,
+      .PrivateDriverDataSize = sizeof(registry),
+   };
+   NTSTATUS status = adapter->cb.query_adapter_info(&query);
+   if (!NT_SUCCESS(status))
+      return status;
+
+   /* AdapterString is not guaranteed to be terminated. */
+   registry.AdapterString[ARRAY_SIZE(registry.AdapterString) - 1] = 0;
+   return wstr_to_utf8(registry.AdapterString, name, size);
+}
+
+uint32_t
+wddm_query_video_memory_info(const struct wddm_adapter *adapter,
+                             enum wddm_memory_segment_group group,
+                             struct wddm_video_memory_info *info)
+{
+   memset(info, 0, sizeof(*info));
+
+   D3DKMT_QUERYVIDEOMEMORYINFO query = {
+      .hAdapter = adapter->handle,
+      .MemorySegmentGroup = group == WDDM_MEMORY_SEGMENT_GROUP_NON_LOCAL ?
+                            D3DKMT_MEMORY_SEGMENT_GROUP_NON_LOCAL :
+                            D3DKMT_MEMORY_SEGMENT_GROUP_LOCAL,
+      .PhysicalAdapterIndex = 0,
+   };
+   NTSTATUS status = adapter->cb.query_video_memory_info(&query);
+   if (!NT_SUCCESS(status))
+      return status;
+
+   info->budget = query.Budget;
+   info->current_usage = query.CurrentUsage;
+   info->current_reservation = query.CurrentReservation;
+   info->available_for_reservation = query.AvailableForReservation;
+   return STATUS_SUCCESS;
+}
+
 uint32_t
 wddm_escape(struct wddm_device *device,
             const struct wddm_exec_context_virtual *ctx,
@@ -432,7 +597,7 @@ wddm_create_context_virtual(const struct wddm_device *device,
 {
    D3DKMT_CREATECONTEXTVIRTUAL create = {
       .hDevice = device->handle,
-      .NodeOrdinal = info->node,
+      .NodeOrdinal = info->node->ordinal,
       /* Bitmask of physical adapters in a linked adapter; only adapter 0 is supported */
       .EngineAffinity = 1,
       .ClientHint = D3DKMT_CLIENTHINT_VULKAN,
@@ -588,6 +753,60 @@ wddm_open_sync_from_nt_handle(const struct wddm_device *device,
    return STATUS_SUCCESS;
 }
 
+#ifdef _WIN32
+/* Initializes attr for a named object. name may be NULL for an unnamed
+ * object; object_name is storage for the UNICODE_STRING and must outlive attr.
+ */
+static uint32_t
+wddm_init_object_attributes(const wchar_t *name, ULONG attributes,
+                            void *security_descriptor,
+                            UNICODE_STRING *object_name,
+                            OBJECT_ATTRIBUTES *attr)
+{
+   UNICODE_STRING *pname = NULL;
+   if (name) {
+      /* UNICODE_STRING lengths are USHORT byte counts, terminator excluded. */
+      const size_t len = wcslen(name);
+      if (len == 0 || len > (USHRT_MAX / sizeof(WCHAR)) - 1)
+         return STATUS_OBJECT_NAME_INVALID;
+
+      *object_name = (UNICODE_STRING) {
+         .Length = (USHORT)(len * sizeof(WCHAR)),
+         .MaximumLength = (USHORT)((len + 1) * sizeof(WCHAR)),
+         .Buffer = (PWSTR)name,
+      };
+      pname = object_name;
+   }
+
+   InitializeObjectAttributes(attr, pname, attributes, NULL, security_descriptor);
+   return STATUS_SUCCESS;
+}
+
+uint32_t
+wddm_open_sync_nt_handle_from_name(const struct wddm_device *device,
+                                   const wchar_t *name, uint32_t access,
+                                   uintptr_t *nt_handle)
+{
+   if (!name)
+      return STATUS_OBJECT_NAME_INVALID;
+
+   UNICODE_STRING object_name;
+   OBJECT_ATTRIBUTES attr;
+   NTSTATUS status = wddm_init_object_attributes(name, 0, NULL, &object_name, &attr);
+   if (!NT_SUCCESS(status))
+      return status;
+
+   D3DKMT_OPENSYNCOBJECTNTHANDLEFROMNAME open = {
+      .dwDesiredAccess = access,
+      .pObjAttrib = &attr,
+   };
+   status = device->adapter->cb.open_sync_object_nt_handle_from_name(&open);
+   if (NT_SUCCESS(status))
+      *nt_handle = (uintptr_t)open.hNtHandle;
+   return status;
+}
+#endif
+
 uint32_t
 wddm_destroy_sync(const struct wddm_device *device,
                   struct wddm_sync *sync)
@@ -638,6 +857,9 @@ wddm_wait_syncs_from_cpu(const struct wddm_device *device,
    };
    return device->adapter->cb.wait_for_synchronization_object_from_cpu(&wait);
 }
+
+static_assert(WDDM_MAX_GPU_WAIT_SYNCS == D3DDDI_MAX_OBJECT_WAITED_ON, "GPU wait limit");
+static_assert(WDDM_MAX_GPU_SIGNAL_SYNCS == D3DDDI_MAX_OBJECT_SIGNALED, "GPU signal limit");
 
 uint32_t
 wddm_signal_syncs_from_gpu(const struct wddm_device *device,
@@ -792,6 +1014,23 @@ wddm_submit_command_to_hw_queue(const struct wddm_device *device,
 }
 
 uint32_t
+wddm_submit_command(const struct wddm_device *device,
+                    const struct wddm_exec_context_virtual *ctx,
+                    uint64_t cmd_buf, uint32_t cmd_length,
+                    const void *priv, uint32_t priv_size)
+{
+   D3DKMT_SUBMITCOMMAND submit = {
+      .Commands = cmd_buf,
+      .CommandLength = cmd_length,
+      .BroadcastContextCount = 1,
+      .BroadcastContext[0] = ctx->kmt,
+      .pPrivateDriverData = (void *)priv,
+      .PrivateDriverDataSize = priv_size,
+   };
+   return device->adapter->cb.submit_command(&submit);
+}
+
+uint32_t
 wddm_allocate_bo(const struct wddm_device *device,
                  const struct wddm_bo_create_info *info,
                  struct wddm_bo *bo)
@@ -905,6 +1144,172 @@ wddm_make_resident(const struct wddm_device *device,
    NTSTATUS status = device->adapter->cb.make_resident(&make_resident);
    if (status == STATUS_PENDING)
       *paging_fence_value = make_resident.PagingFenceValue;
+   return status;
+}
+
+uint32_t
+wddm_evict(const struct wddm_device *device,
+           uint32_t num_allocations, const uint32_t *allocations)
+{
+   D3DKMT_EVICT evict = {
+      .hDevice = device->handle,
+      .NumAllocations = num_allocations,
+      .AllocationList = (const D3DKMT_HANDLE *)allocations,
+   };
+   return device->adapter->cb.evict(&evict);
+}
+
+static D3DDDIGPUVIRTUALADDRESS_PROTECTION_TYPE
+wddm_gpu_va_protection(uint32_t protection)
+{
+   return (D3DDDIGPUVIRTUALADDRESS_PROTECTION_TYPE) {
+      .Write = !!(protection & WDDM_GPU_VA_PROTECTION_WRITE),
+      .Execute = !!(protection & WDDM_GPU_VA_PROTECTION_EXECUTE),
+      .Zero = !!(protection & WDDM_GPU_VA_PROTECTION_ZERO),
+      .NoAccess = !!(protection & WDDM_GPU_VA_PROTECTION_NO_ACCESS),
+   };
+}
+
+uint32_t
+wddm_reserve_gpu_va(const struct wddm_device *device,
+                    const struct wddm_paging_queue *queue,
+                    const struct wddm_gpu_va_constraint *constraint,
+                    uint64_t size, uint64_t *va)
+{
+   if (size == 0)
+      return STATUS_INVALID_PARAMETER;
+
+   D3DDDI_RESERVEGPUVIRTUALADDRESS reserve = {
+      .hPagingQueue = queue->handle,
+      .BaseAddress = constraint->address,
+      .MinimumAddress = constraint->min_address,
+      .MaximumAddress = constraint->max_address,
+      .Size = size,
+   };
+   NTSTATUS status = device->adapter->cb.reserve_gpu_virtual_address(&reserve);
+   if (NT_SUCCESS(status))
+      *va = reserve.VirtualAddress;
+   return status;
+}
+
+uint32_t
+wddm_free_gpu_va(const struct wddm_device *device,
+                 uint64_t base_address, uint64_t size)
+{
+   D3DKMT_FREEGPUVIRTUALADDRESS free_va = {
+      .hAdapter = device->adapter->handle,
+      .BaseAddress = base_address,
+      .Size = size,
+   };
+   return device->adapter->cb.free_gpu_virtual_address(&free_va);
+}
+
+uint32_t
+wddm_map_gpu_va_range(const struct wddm_device *device,
+                      const struct wddm_paging_queue *queue,
+                      const struct wddm_gpu_va_map *map,
+                      uint64_t *va, uint64_t *paging_fence_value)
+{
+   if (map->size == 0 || map->offset % 4096)
+      return STATUS_INVALID_PARAMETER;
+
+   D3DDDI_MAPGPUVIRTUALADDRESS args = {
+      .hPagingQueue = queue->handle,
+      .BaseAddress = map->va.address,
+      .MinimumAddress = map->va.min_address,
+      .MaximumAddress = map->va.max_address,
+      .hAllocation = map->allocation,
+      .OffsetInPages = map->offset / 4096,
+      .SizeInPages = align64(map->size, 4096) / 4096,
+      .Protection = wddm_gpu_va_protection(map->protection),
+      .DriverProtection = map->driver_protection,
+   };
+
+   NTSTATUS status = device->adapter->cb.map_gpu_virtual_address(&args);
+   if (NT_SUCCESS(status)) {
+      *va = args.VirtualAddress;
+      *paging_fence_value = args.PagingFenceValue;
+   }
+   return status;
+}
+
+uint32_t
+wddm_update_gpu_va(const struct wddm_device *device,
+                   const struct wddm_exec_context_virtual *ctx,
+                   uint32_t fence_handle, uint64_t fence_value,
+                   uint32_t num_ops, const struct wddm_gpu_va_update_op *ops)
+{
+   if (num_ops == 0)
+      return STATUS_INVALID_PARAMETER;
+
+   D3DDDI_UPDATEGPUVIRTUALADDRESS_OPERATION stack_ops[8];
+   D3DDDI_UPDATEGPUVIRTUALADDRESS_OPERATION *d3d_ops = stack_ops;
+   if (num_ops > ARRAY_SIZE(stack_ops)) {
+      d3d_ops = calloc(num_ops, sizeof(*d3d_ops));
+      if (!d3d_ops)
+         return STATUS_NO_MEMORY;
+   } else {
+      memset(stack_ops, 0, sizeof(stack_ops));
+   }
+
+   NTSTATUS status = STATUS_SUCCESS;
+   for (uint32_t i = 0; i < num_ops; i++) {
+      const struct wddm_gpu_va_update_op *op = &ops[i];
+      D3DDDI_UPDATEGPUVIRTUALADDRESS_OPERATION *d3d_op = &d3d_ops[i];
+
+      switch (op->type) {
+      case WDDM_GPU_VA_UPDATE_MAP:
+         d3d_op->OperationType = D3DDDI_UPDATEGPUVIRTUALADDRESS_MAP;
+         d3d_op->Map.BaseAddress = op->map.base_address;
+         d3d_op->Map.SizeInBytes = op->map.size;
+         d3d_op->Map.hAllocation = op->map.allocation;
+         d3d_op->Map.AllocationOffsetInBytes = op->map.allocation_offset;
+         d3d_op->Map.AllocationSizeInBytes = op->map.allocation_size;
+         break;
+      case WDDM_GPU_VA_UPDATE_UNMAP:
+         d3d_op->OperationType = D3DDDI_UPDATEGPUVIRTUALADDRESS_UNMAP;
+         d3d_op->Unmap.BaseAddress = op->unmap.base_address;
+         d3d_op->Unmap.SizeInBytes = op->unmap.size;
+         d3d_op->Unmap.Protection = wddm_gpu_va_protection(op->unmap.protection);
+         break;
+      case WDDM_GPU_VA_UPDATE_COPY:
+         d3d_op->OperationType = D3DDDI_UPDATEGPUVIRTUALADDRESS_COPY;
+         d3d_op->Copy.SourceAddress = op->copy.src_address;
+         d3d_op->Copy.SizeInBytes = op->copy.size;
+         d3d_op->Copy.DestAddress = op->copy.dst_address;
+         break;
+      case WDDM_GPU_VA_UPDATE_MAP_PROTECT:
+         d3d_op->OperationType = D3DDDI_UPDATEGPUVIRTUALADDRESS_MAP_PROTECT;
+         d3d_op->MapProtect.BaseAddress = op->map_protect.base_address;
+         d3d_op->MapProtect.SizeInBytes = op->map_protect.size;
+         d3d_op->MapProtect.hAllocation = op->map_protect.allocation;
+         d3d_op->MapProtect.AllocationOffsetInBytes = op->map_protect.allocation_offset;
+         d3d_op->MapProtect.AllocationSizeInBytes = op->map_protect.allocation_size;
+         d3d_op->MapProtect.Protection = wddm_gpu_va_protection(op->map_protect.protection);
+         d3d_op->MapProtect.DriverProtection = op->map_protect.driver_protection;
+         break;
+      default:
+         status = STATUS_INVALID_PARAMETER;
+         break;
+      }
+      if (!NT_SUCCESS(status))
+         break;
+   }
+
+   if (NT_SUCCESS(status)) {
+      D3DKMT_UPDATEGPUVIRTUALADDRESS update = {
+         .hDevice = device->handle,
+         .hContext = ctx->kmt,
+         .hFenceObject = fence_handle,
+         .NumOperations = num_ops,
+         .Operations = d3d_ops,
+         .FenceValue = fence_value,
+      };
+      status = device->adapter->cb.update_gpu_virtual_address(&update);
+   }
+
+   if (d3d_ops != stack_ops)
+      free(d3d_ops);
    return status;
 }
 
@@ -1079,34 +1484,6 @@ wddm_unlock(struct wddm_device *device,
    return device->adapter->cb.unlock2(&unlock);
 }
 
-/* Initializes attr for a named object. name may be NULL for an unnamed
- * object; object_name is storage for the UNICODE_STRING and must outlive attr.
- */
-static uint32_t
-wddm_init_object_attributes(const wchar_t *name, ULONG attributes,
-                            void *security_descriptor,
-                            UNICODE_STRING *object_name,
-                            OBJECT_ATTRIBUTES *attr)
-{
-   UNICODE_STRING *pname = NULL;
-   if (name) {
-      /* UNICODE_STRING lengths are USHORT byte counts, terminator excluded. */
-      const size_t len = wcslen(name);
-      if (len == 0 || len > (USHRT_MAX / sizeof(WCHAR)) - 1)
-         return STATUS_OBJECT_NAME_INVALID;
-
-      *object_name = (UNICODE_STRING) {
-         .Length = (USHORT)(len * sizeof(WCHAR)),
-         .MaximumLength = (USHORT)((len + 1) * sizeof(WCHAR)),
-         .Buffer = (PWSTR)name,
-      };
-      pname = object_name;
-   }
-
-   InitializeObjectAttributes(attr, pname, attributes, NULL, security_descriptor);
-   return STATUS_SUCCESS;
-}
-
 uint32_t
 wddm_share_objects(const struct wddm_device *device,
                    const struct wddm_share_info *info,
@@ -1149,5 +1526,52 @@ wddm_get_device_state(const struct wddm_device *device)
       return status;
    if (state.ExecutionState != D3DKMT_DEVICEEXECUTION_ACTIVE)
       return STATUS_DEVICE_REMOVED;
+   return status;
+}
+
+uint32_t
+wddm_get_execution_state(const struct wddm_device *device,
+                         enum wddm_execution_state *state)
+{
+   STATIC_ASSERT(WDDM_EXECUTION_STATE_ACTIVE == (enum wddm_execution_state)D3DKMT_DEVICEEXECUTION_ACTIVE);
+   STATIC_ASSERT(WDDM_EXECUTION_STATE_RESET == (enum wddm_execution_state)D3DKMT_DEVICEEXECUTION_RESET);
+   STATIC_ASSERT(WDDM_EXECUTION_STATE_HUNG == (enum wddm_execution_state)D3DKMT_DEVICEEXECUTION_HUNG);
+   STATIC_ASSERT(WDDM_EXECUTION_STATE_STOPPED == (enum wddm_execution_state)D3DKMT_DEVICEEXECUTION_STOPPED);
+   STATIC_ASSERT(WDDM_EXECUTION_STATE_ERROR_OUT_OF_MEMORY == (enum wddm_execution_state)D3DKMT_DEVICEEXECUTION_ERROR_OUTOFMEMORY);
+   STATIC_ASSERT(WDDM_EXECUTION_STATE_ERROR_DMA_FAULT == (enum wddm_execution_state)D3DKMT_DEVICEEXECUTION_ERROR_DMAFAULT);
+   STATIC_ASSERT(WDDM_EXECUTION_STATE_ERROR_DMA_PAGE_FAULT == (enum wddm_execution_state)D3DKMT_DEVICEEXECUTION_ERROR_DMAPAGEFAULT);
+
+   D3DKMT_GETDEVICESTATE args = {
+      .hDevice = device->handle,
+      .StateType = D3DKMT_DEVICESTATE_EXECUTION,
+   };
+   NTSTATUS status = device->adapter->cb.get_device_state(&args);
+   if (NT_SUCCESS(status))
+      *state = (enum wddm_execution_state)args.ExecutionState;
+   return status;
+}
+
+uint32_t
+wddm_get_page_fault_state(const struct wddm_device *device,
+                          struct wddm_page_fault_state *fault)
+{
+   memset(fault, 0, sizeof(*fault));
+
+   D3DKMT_GETDEVICESTATE args = {
+      .hDevice = device->handle,
+      .StateType = D3DKMT_DEVICESTATE_PAGE_FAULT,
+   };
+   NTSTATUS status = device->adapter->cb.get_device_state(&args);
+   if (!NT_SUCCESS(status))
+      return status;
+
+   const D3DKMT_DEVICEPAGEFAULT_STATE *state = &args.PageFaultState;
+   fault->address = state->FaultedVirtualAddress;
+   fault->general_error_code = state->FaultErrorCode.GeneralErrorCode;
+   fault->device_specific_code = state->FaultErrorCode.DeviceSpecificCode;
+   fault->flags = (uint32_t)state->PageFaultFlags;
+   fault->pipeline_stage = (uint32_t)state->FaultedPipelineStage;
+   fault->bind_table_entry = state->FaultedBindTableEntry;
+   fault->api_sequence_number = state->FaultedPrimitiveAPISequenceNumber;
    return status;
 }
