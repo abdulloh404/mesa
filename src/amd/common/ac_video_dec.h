@@ -84,9 +84,6 @@ struct ac_video_dec_avc {
    int8_t pic_init_qs_minus26;
    int8_t chroma_qp_index_offset;
    int8_t second_chroma_qp_index_offset;
-   uint8_t num_slice_groups_minus1;
-   uint8_t slice_group_map_type;
-   uint16_t slice_group_change_rate_minus1;
 
    uint8_t scaling_list_4x4[H264_SCALING_LIST_4X4_NUM_LISTS][H264_SCALING_LIST_4X4_NUM_ELEMENTS];
    uint8_t scaling_list_8x8[H264_SCALING_LIST_8X8_NUM_LISTS][H264_SCALING_LIST_8X8_NUM_ELEMENTS];
