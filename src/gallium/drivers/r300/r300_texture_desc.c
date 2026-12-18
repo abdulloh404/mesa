@@ -305,7 +305,10 @@ static void r300_setup_cbzb_flags(struct r300_screen *rscreen,
                        (bpp == 16 || bpp == 32) &&
                        tex->tex.macrotile[0];
 
-    if (SCREEN_DBG_ON(rscreen, DBG_NO_CBZB))
+    /* On RS740 the Z half of a CBZB clear can leave stale pixels and regular
+     * clears are also faster in most cases, so just disable CBZB for chips
+     * without hardware TCL. */
+    if (!rscreen->caps.has_hardware_tcl || SCREEN_DBG_ON(rscreen, DBG_NO_CBZB))
         first_level_valid = false;
 
     for (i = 0; i <= tex->b.last_level; i++)
