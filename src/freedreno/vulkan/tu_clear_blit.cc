@@ -6129,20 +6129,14 @@ store_cp_blit(struct tu_cmd_buffer *cmd,
 
 template <chip CHIP>
 static void
-store_3d_blit(struct tu_cmd_buffer *cmd,
-              struct tu_cs *cs,
-              const struct tu_image_view *src_iview,
-              const struct tu_image_view *dst_iview,
-              VkSampleCountFlagBits dst_samples,
-              bool separate_stencil,
-              enum pipe_format src_format,
-              enum pipe_format dst_format,
-              const VkRect2D *render_area,
-              uint32_t layer,
-              uint32_t gmem_offset,
-              uint32_t cpp)
+store_3d_blit_setup(struct tu_cmd_buffer *cmd,
+                    struct tu_cs *cs,
+                    const struct tu_image_view *dst_iview,
+                    bool separate_stencil,
+                    enum pipe_format src_format,
+                    enum pipe_format dst_format,
+                    VkSampleCountFlagBits dst_samples)
 {
-   const struct fdl6_view *src_fdl_view = tu_image_view_fdl_view(src_iview, separate_stencil);
    const struct fdl6_view *dst_fdl_view = tu_image_view_fdl_view(dst_iview, separate_stencil);
 
    /* sync GMEM writes with CACHE. */
@@ -6165,6 +6159,24 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
 
    r3d_setup<CHIP>(cmd, cs, src_format, dst_format, VK_IMAGE_ASPECT_COLOR_BIT,
                    0, false, dst_fdl_view->ubwc_enabled, dst_samples, dst_samples);
+}
+
+template <chip CHIP>
+static void
+store_3d_blit_layer(struct tu_cmd_buffer *cmd,
+                    struct tu_cs *cs,
+                    const struct tu_image_view *src_iview,
+                    const struct tu_image_view *dst_iview,
+                    bool separate_stencil,
+                    enum pipe_format src_format,
+                    enum pipe_format dst_format,
+                    const VkRect2D *render_area,
+                    uint32_t layer,
+                    uint32_t gmem_offset,
+                    uint32_t cpp)
+{
+   const struct fdl6_view *src_fdl_view = tu_image_view_fdl_view(src_iview, separate_stencil);
+   const struct fdl6_view *dst_fdl_view = tu_image_view_fdl_view(dst_iview, separate_stencil);
 
    r3d_coords(cmd, cs, render_area->offset, render_area->offset, render_area->extent);
 
@@ -6173,7 +6185,12 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
    r3d_src_gmem<CHIP>(cmd, cs, src_fdl_view, src_format, dst_format, gmem_offset, cpp);
 
    r3d_run(cmd, cs);
+}
 
+template <chip CHIP>
+static void
+store_3d_blit_teardown(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+{
    r3d_teardown<CHIP>(cmd, cs);
 
    /* Draws write to the CCU, unlike CP_EVENT_WRITE::BLIT which writes to
@@ -6190,6 +6207,29 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
    if (CHIP >= A7XX) {
       cs->scratch_to_reg(RB_BUFFER_CNTL(CHIP), tu_scratch(store_3d_blit.RB_BUFFER_CNTL), 1);
    }
+}
+
+template <chip CHIP>
+static void
+store_3d_blit(struct tu_cmd_buffer *cmd,
+              struct tu_cs *cs,
+              const struct tu_image_view *src_iview,
+              const struct tu_image_view *dst_iview,
+              VkSampleCountFlagBits dst_samples,
+              bool separate_stencil,
+              enum pipe_format src_format,
+              enum pipe_format dst_format,
+              const VkRect2D *render_area,
+              uint32_t layer,
+              uint32_t gmem_offset,
+              uint32_t cpp)
+{
+   store_3d_blit_setup<CHIP>(cmd, cs, dst_iview, separate_stencil, src_format,
+                             dst_format, dst_samples);
+   store_3d_blit_layer<CHIP>(cmd, cs, src_iview, dst_iview, separate_stencil,
+                             src_format, dst_format, render_area, layer,
+                             gmem_offset, cpp);
+   store_3d_blit_teardown<CHIP>(cmd, cs);
 }
 
 static bool
@@ -6576,13 +6616,35 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
       if (store_common || store_separate_stencil)
          tu_disable_draw_states(cmd, cs);
 
+      /* For a simple multi-layer store, the cache wait, scratch save, r3d
+       * setup/teardown and CCU clean are identical for every layer.  Keep the
+       * coordinates, destination view and GMEM source per layer.  FDM
+       * patchpoints, conditional stores and separate stencil planes keep the
+       * original per-layer sequence.
+       */
+      bool hoist_3d_setup = layers > 1 && store_common &&
+                            !store_separate_stencil &&
+                            !cmd->state.pass->has_fdm && !cond_exec &&
+                            !fast_path_conditional;
+
+      if (hoist_3d_setup)
+         store_3d_blit_setup<CHIP>(cmd, cs, dst_iview, false, src_format,
+                                   dst_format, dst->samples);
+
       for_each_layer(i, layer_mask, layers) {
          const VkRect2D *render_area =
             per_layer_render_area ? &cmd->state.render_areas[i] :
             &cmd->state.render_areas[0];
          if (store_common) {
-            store_3d_blit<CHIP>(cmd, cs, src_iview, dst_iview, dst->samples, false, src_format,
-                          dst_format, render_area, i, tu_attachment_gmem_offset(cmd, src, i), src->cpp);
+            if (hoist_3d_setup) {
+               store_3d_blit_layer<CHIP>(cmd, cs, src_iview, dst_iview, false,
+                                         src_format, dst_format, render_area, i,
+                                         tu_attachment_gmem_offset(cmd, src, i),
+                                         src->cpp);
+            } else {
+               store_3d_blit<CHIP>(cmd, cs, src_iview, dst_iview, dst->samples, false, src_format,
+                             dst_format, render_area, i, tu_attachment_gmem_offset(cmd, src, i), src->cpp);
+            }
          }
          if (store_separate_stencil) {
             store_3d_blit<CHIP>(cmd, cs, src_iview, dst_iview, dst->samples, true, PIPE_FORMAT_S8_UINT,
@@ -6590,6 +6652,9 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
                           tu_attachment_gmem_offset_stencil(cmd, src, i), src->samples);
          }
       }
+
+      if (hoist_3d_setup)
+         store_3d_blit_teardown<CHIP>(cmd, cs);
    } else {
       if (!per_layer_render_area) {
          const VkRect2D *render_area = &cmd->state.render_areas[0];
