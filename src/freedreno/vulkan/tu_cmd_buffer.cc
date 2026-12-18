@@ -1414,10 +1414,22 @@ tu_build_pipeline_draw_state_block(struct tu_device *device,
 {
    /* header + 10 fixed entries + one entry per dynamic bit, 3 dwords per entry */
    const uint32_t bound = 1 + 3 * (10 + util_bitcount(pipeline->set_state_mask));
+
+   /* The block never reaches the GPU from here: it is host memory a bind copies into the
+    * command stream.  So the builder only needs somewhere to emit into, and a grow-mode
+    * command stream is the wrong place - it allocates a GEM object and maps it into the GPU
+    * page table for bytes that are memcpy'd out and the object finished again.  An external
+    * stream over this buffer emits the same dwords and owns nothing. */
+   uint32_t buf[1 + 3 * (10 + TU_DYNAMIC_STATE_COUNT)];
+   if (bound > ARRAY_SIZE(buf))
+      return 0; /* a mask wider than the dynamic-state enum: keep the entry path */
+
    struct tu_cs cs;
    uint32_t dwords = 0;
 
-   tu_cs_init(&cs, device, TU_CS_MODE_GROW, bound, "pipeline_draw_state_block");
+   tu_cs_init_external(&cs, device, buf, buf + bound, 0, true);
+   tu_cs_begin(&cs);
+   tu_cs_reserve_space(&cs, bound);
    tu_emit_draw_state_block(&cs, pipeline, pipeline->set_state_mask);
 
    if (tu_cs_get_status(&cs) == VK_SUCCESS) {
@@ -1429,13 +1441,14 @@ tu_build_pipeline_draw_state_block(struct tu_device *device,
                                            dwords * sizeof(uint32_t), 8,
                                            VK_SYSTEM_ALLOCATION_SCOPE_OBJECT));
       if (block) {
-         memcpy(block, cs.start, dwords * sizeof(uint32_t));
+         memcpy(block, buf, dwords * sizeof(uint32_t));
          *block_out = block;
       } else {
          dwords = 0;
       }
    }
 
+   /* Nothing is owned by an external stream, so this frees no object - which is the point. */
    tu_cs_finish(&cs);
    return dwords;
 }
