@@ -1656,6 +1656,8 @@ RADV driver environment variables
       between devices
    ``noheap``
       disable VK_EXT_descriptor_heap
+   ``userqlog``
+      Print submitted, completed... job info logs for userqueues.
 
 .. envvar:: RADV_QUEUE_DISABLE
 
@@ -2036,8 +2038,8 @@ RadeonSI driver environment variables
       Enable CP register shadowing in kernel queue.
    ``userqnoshadowregs``
       Disable register shadowing in userqueue. This will also disable userqueue mcbp.
-   ``userqjoblog``
-      Print submitted, completed... job info for userqueues.
+   ``userqlog``
+      Print submitted, completed... job info logs for userqueues.
    ``novideotiling``
       Disable tiling for video.
    ``nodectier1``

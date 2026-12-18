@@ -225,8 +225,8 @@ struct amdgpu_winsys {
 
    /* Protected by bo_fence_lock. */
    struct amdgpu_queue queues[AMDGPU_MAX_QUEUES];
-   pthread_t userq_job_log_thread;
-   bool userq_job_log; /* enable userq job log thread */
+   pthread_t userq_log_thread;
+   bool userq_log;
 
    struct pb_cache bo_cache;
    struct pb_slabs bo_slabs;  /* Slab allocator. */

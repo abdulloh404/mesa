@@ -49,18 +49,21 @@ radv_amdgpu_bo_va_op(struct radv_amdgpu_winsys *ws, uint32_t bo_handle, uint64_t
 
    size = align64(size, ws->info.virtual_address_alignment);
 
-   if (ws->info.has_vm_timeline_syncobj_out && (bo_flags & RADEON_FLAG_VM_UPDATE_WAIT)) {
+   if ((ws->info.has_vm_timeline_syncobj_out && (bo_flags & RADEON_FLAG_VM_UPDATE_WAIT)) ||
+       ws->info.userq_ip_mask) {
       /* Wait for VM MAP updates when requested instead of delaying the updates at submit time.
        * This is a workaround to mitigate application bugs like use-before-alloc. Note that there is
        * still a very short period of time where the submit could start before the VM MAP updates
        * are actually done but this is deep UB territory. Also the BO VA will be only visible to the
        * application after VM updates are done, so it should be safe in most scenarios.
+       *
+       * In case of userqueue amdgpu_cs ioctl is not called and kernel gpu scheduler is also not
+       * used. So the vm fence dependency has to be added from radv when submitting the job. Hence
+       * call ac_drm_bo_va_op_raw2 with vm_timeline_seq_num for userqueue.
        */
-      assert(!ws->info.is_virtio && ops == AMDGPU_VA_OP_MAP);
-
       simple_mtx_lock(&ws->vm_ioctl_lock);
 
-      uint64_t vm_timeline_point = ++ws->vm_timeline_seq_num;
+      uint64_t vm_timeline_point = p_atomic_add_return(&ws->vm_timeline_seq_num, 1);
 
       r = ac_drm_bo_va_op_raw2(ws->dev, bo_handle, offset, size, addr, flags, ops, ws->vm_timeline_syncobj,
                                vm_timeline_point, 0, 0);
@@ -70,9 +73,12 @@ radv_amdgpu_bo_va_op(struct radv_amdgpu_winsys *ws, uint32_t bo_handle, uint64_t
       if (r)
          return r;
 
-      r = ac_drm_cs_syncobj_timeline_wait(ws->dev, &ws->vm_timeline_syncobj, &vm_timeline_point, 1, INT64_MAX,
-                                          DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL | DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT,
-                                          NULL);
+      if (bo_flags & RADEON_FLAG_VM_UPDATE_WAIT) {
+         assert(!ws->info.is_virtio && ops == AMDGPU_VA_OP_MAP);
+         r = ac_drm_cs_syncobj_timeline_wait(ws->dev, &ws->vm_timeline_syncobj, &vm_timeline_point, 1, INT64_MAX,
+                                             DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL | DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT,
+                                             NULL);
+      }
    } else {
       r = ac_drm_bo_va_op_raw(ws->dev, bo_handle, offset, size, addr, flags, ops);
    }
@@ -643,6 +649,8 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
       request.preferred_heap |= AMDGPU_GEM_DOMAIN_GDS;
    if (initial_domain & RADEON_DOMAIN_OA)
       request.preferred_heap |= AMDGPU_GEM_DOMAIN_OA;
+   if (initial_domain & RADEON_DOMAIN_DOORBELL)
+      request.preferred_heap |= AMDGPU_GEM_DOMAIN_DOORBELL;
 
    if (flags & RADEON_FLAG_CPU_ACCESS)
       request.flags |= AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED;
@@ -654,7 +662,8 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
       request.flags |= AMDGPU_GEM_CREATE_CPU_GTT_USWC;
    if (!(flags & RADEON_FLAG_IMPLICIT_SYNC))
       request.flags |= AMDGPU_GEM_CREATE_EXPLICIT_SYNC;
-   if ((initial_domain & RADEON_DOMAIN_VRAM_GTT) && (flags & RADEON_FLAG_NO_INTERPROCESS_SHARING) &&
+   if ((initial_domain & (RADEON_DOMAIN_VRAM_GTT | RADEON_DOMAIN_DOORBELL)) &&
+       (flags & RADEON_FLAG_NO_INTERPROCESS_SHARING) &&
        (ws->always_valid_bos || (flags & RADEON_FLAG_PREFER_LOCAL_BO))) {
       bo->base.is_local = true;
       request.flags |= AMDGPU_GEM_CREATE_VM_ALWAYS_VALID;
@@ -1171,6 +1180,8 @@ radv_amdgpu_bo_get_flags_from_fd(struct radeon_winsys *_ws, int fd, enum radeon_
       *domains |= RADEON_DOMAIN_GDS;
    if (info.preferred_heap & AMDGPU_GEM_DOMAIN_OA)
       *domains |= RADEON_DOMAIN_OA;
+   if (info.preferred_heap & AMDGPU_GEM_DOMAIN_DOORBELL)
+      *domains |= RADEON_DOMAIN_DOORBELL;
 
    if (info.alloc_flags & AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED)
       *flags |= RADEON_FLAG_CPU_ACCESS;
