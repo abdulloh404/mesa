@@ -249,11 +249,21 @@ sim_syncobj_export_sync_file(struct util_sync_provider *p,
       return -ENOENT;
    }
 
+   int ret = 0;
    int fd = -1;
    mtx_lock(&syncobj->mutex);
-   if (syncobj->pending_fd >= 0)
+   if (syncobj->pending_fd >= 0) {
       fd = os_dupfd_cloexec(syncobj->pending_fd);
+      if (fd < 0)
+         ret = -errno;
+   } else if (!syncobj->signaled) {
+      errno = EINVAL;
+      ret = -EINVAL;
+   }
    mtx_unlock(&syncobj->mutex);
+
+   if (ret)
+      return ret;
 
    *out_sync_file_fd = fd;
 
@@ -273,15 +283,18 @@ sim_syncobj_import_sync_file(struct util_sync_provider *p,
       return -ENOENT;
    }
 
-   int pending_fd = os_dupfd_cloexec(sync_file_fd);
-   if (pending_fd < 0)
-      return -errno;
+   int pending_fd = -1;
+   if (sync_file_fd >= 0) {
+      pending_fd = os_dupfd_cloexec(sync_file_fd);
+      if (pending_fd < 0)
+         return -errno;
+   }
 
    mtx_lock(&syncobj->mutex);
    if (syncobj->pending_fd >= 0)
       close(syncobj->pending_fd);
    syncobj->pending_fd = pending_fd;
-   syncobj->signaled = false;
+   syncobj->signaled = pending_fd < 0;
    mtx_unlock(&syncobj->mutex);
 
    return 0;
