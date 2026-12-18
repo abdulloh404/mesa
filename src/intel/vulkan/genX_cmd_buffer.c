@@ -5845,9 +5845,7 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
 
    if (expanded_dst_flags & VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT) {
       genX(cmd_buffer_flush_generated_draws)(cmd_buffer);
-#if GFX_VER >= 20
       cmd_buffer->state.mi_indirect_data_needs_cs_stall = true;
-#endif
    }
    if (dst_flags & VK_ACCESS_2_CONDITIONAL_RENDERING_READ_BIT_EXT)
       cmd_buffer->state.conditional_rendering_needs_cs_stall = true;
