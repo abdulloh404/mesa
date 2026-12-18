@@ -2373,9 +2373,9 @@ static VkResult pvr_pack_clear_color(VkFormat format,
    case ROGUE_PBESTATE_PACKMODE_U8U8U8:
    case ROGUE_PBESTATE_PACKMODE_R5SG5SB6:
       if (pbe_norm) {
-         pkd_color[0] = pvr_float_to_ufixed(color[0].f, 8) & 0xFFU;
-         pkd_color[0] |= (pvr_float_to_ufixed(color[1].f, 8) & 0xFFU) << 8;
-         pkd_color[0] |= (pvr_float_to_ufixed(color[2].f, 8) & 0xFFU) << 16;
+         pkd_color[0] = (uint32_t)pvr_float_to_f16(color[0].f, false);
+         pkd_color[0] |= (uint32_t)pvr_float_to_f16(color[1].f, false) << 16;
+         pkd_color[1] = (uint32_t)pvr_float_to_f16(color[2].f, false);
       } else {
          pkd_color[0] = color[0].ui & 0xFFU;
          pkd_color[0] |= (color[1].ui & 0xFFU) << 8;
