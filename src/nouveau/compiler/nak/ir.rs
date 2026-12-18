@@ -9285,7 +9285,7 @@ impl Instr {
     pub fn needs_yield(&self) -> bool {
         matches!(
             &self.op,
-            Op::Bar(_) | Op::BSync(_) | Op::Nanosleep(_) | Op::BPt(_)
+            Op::Bar(_) | Op::BSync(_) | Op::Nanosleep(_)
         )
     }
 
