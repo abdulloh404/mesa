@@ -33,9 +33,22 @@
 #include "compiler/shader_enums.h"
 #include <stdio.h>
 
+#include "nir/tgsi_to_nir.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+struct tgsi_token;
+
+static inline void
+pipe_shader_state_from_tgsi(struct pipe_shader_state *state,
+                            const struct tgsi_token *tokens,
+                            struct pipe_screen *screen)
+{
+   state->nir = tgsi_to_nir(tokens, screen, false, true);
+   memset(&state->stream_output, 0, sizeof(state->stream_output));
+}
 
 void util_set_vertex_buffers_mask(struct pipe_vertex_buffer *dst,
                                   uint32_t *enabled_buffers,

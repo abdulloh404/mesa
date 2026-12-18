@@ -563,7 +563,6 @@ st_link_glsl_to_nir(struct gl_context *ctx,
       struct gl_program *prog = shader->Program;
 
       shader->Program->info.separate_shader = shader_program->SeparateShader;
-      prog->state.type = PIPE_SHADER_IR_NIR;
 
       if (shader_program->data->spirv) {
          /* Parameters will be filled during NIR linking. */

@@ -28,7 +28,6 @@
 
 #include "compiler/nir/nir.h"
 #include "compiler/nir/nir_serialize.h"
-#include "nir/tgsi_to_nir.h"
 
 #include "pipe/p_state.h"
 
@@ -319,7 +318,7 @@ lima_fs_compile_shader(struct lima_context *ctx,
                        struct lima_fs_compiled_shader *fs)
 {
    struct lima_screen *screen = lima_screen(ctx->base.screen);
-   nir_shader *nir = nir_shader_clone(fs, ufs->base.ir.nir);
+   nir_shader *nir = nir_shader_clone(fs, ufs->base.nir);
 
    struct nir_lower_tex_options tex_options = {
       .swizzle_result = ~0u,
@@ -441,19 +440,8 @@ lima_create_fs_state(struct pipe_context *pctx,
    if (!so)
       return NULL;
 
-   nir_shader *nir;
-   if (cso->type == PIPE_SHADER_IR_NIR)
-      /* The backend takes ownership of the NIR shader on state
-       * creation. */
-      nir = cso->ir.nir;
-   else {
-      assert(cso->type == PIPE_SHADER_IR_TGSI);
-
-      nir = tgsi_to_nir(cso->tokens, pctx->screen, false);
-   }
-
-   so->base.type = PIPE_SHADER_IR_NIR;
-   so->base.ir.nir = nir;
+   nir_shader *nir = cso->nir;
+   so->base.nir = nir;
 
    /* Serialize the NIR to a binary blob that we can hash for the disk
     * cache.  Drop unnecessary information (like variable names)
@@ -511,7 +499,7 @@ lima_delete_fs_state(struct pipe_context *pctx, void *hwcso)
       }
    }
 
-   ralloc_free(so->base.ir.nir);
+   ralloc_free(so->base.nir);
    ralloc_free(so);
 }
 
@@ -521,7 +509,7 @@ lima_vs_compile_shader(struct lima_context *ctx,
                        struct lima_vs_uncompiled_shader *uvs,
                        struct lima_vs_compiled_shader *vs)
 {
-   nir_shader *nir = nir_shader_clone(vs, uvs->base.ir.nir);
+   nir_shader *nir = nir_shader_clone(vs, uvs->base.nir);
 
    lima_program_optimize_vs_nir(nir);
 
@@ -694,19 +682,8 @@ lima_create_vs_state(struct pipe_context *pctx,
    if (!so)
       return NULL;
 
-   nir_shader *nir;
-   if (cso->type == PIPE_SHADER_IR_NIR)
-      /* The backend takes ownership of the NIR shader on state
-       * creation. */
-      nir = cso->ir.nir;
-   else {
-      assert(cso->type == PIPE_SHADER_IR_TGSI);
-
-      nir = tgsi_to_nir(cso->tokens, pctx->screen, false);
-   }
-
-   so->base.type = PIPE_SHADER_IR_NIR;
-   so->base.ir.nir = nir;
+   nir_shader *nir = cso->nir;
+   so->base.nir = nir;
 
    /* Serialize the NIR to a binary blob that we can hash for the disk
     * cache.  Drop unnecessary information (like variable names)
@@ -760,7 +737,7 @@ lima_delete_vs_state(struct pipe_context *pctx, void *hwcso)
       }
    }
 
-   ralloc_free(so->base.ir.nir);
+   ralloc_free(so->base.nir);
    ralloc_free(so);
 }
 

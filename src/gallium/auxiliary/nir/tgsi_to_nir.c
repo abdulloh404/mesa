@@ -2155,7 +2155,8 @@ ttn_read_pipe_caps(struct ttn_compile *c,
 static struct ttn_compile *
 ttn_compile_init(const void *tgsi_tokens,
                  const nir_shader_compiler_options *options,
-                 struct pipe_screen *screen)
+                 struct pipe_screen *screen,
+                 bool internal)
 {
    struct ttn_compile *c;
    struct nir_shader *s;
@@ -2201,7 +2202,7 @@ ttn_compile_init(const void *tgsi_tokens,
    BITSET_SET32(s->info.textures_used, scan.samplers_declared);
    BITSET_ZERO(s->info.textures_used_by_txf); /* No scan information yet */
    BITSET_SET32(s->info.samplers_used, scan.samplers_declared);
-   s->info.internal = false;
+   s->info.internal = internal;
 
    /* Default for TGSI is separate, this is assumed throughout the tree */
    s->info.separate_shader = true;
@@ -2549,7 +2550,8 @@ load_nir_from_disk_cache(struct disk_cache *cache,
 struct nir_shader *
 tgsi_to_nir(const void *tgsi_tokens,
             struct pipe_screen *screen,
-            bool allow_disk_cache)
+            bool allow_disk_cache,
+            bool internal)
 {
    struct disk_cache *cache = NULL;
    struct ttn_compile *c;
@@ -2584,7 +2586,7 @@ tgsi_to_nir(const void *tgsi_tokens,
 
    /* Not in the cache */
 
-   c = ttn_compile_init(tgsi_tokens, NULL, screen);
+   c = ttn_compile_init(tgsi_tokens, NULL, screen, internal);
    s = c->build.shader;
    ttn_finalize_nir(c, screen);
    ralloc_free(c);

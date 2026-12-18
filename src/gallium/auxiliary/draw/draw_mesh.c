@@ -41,9 +41,9 @@ draw_create_mesh_shader(struct draw_context *draw,
    if (!ms)
       return NULL;
 
-   nir_tgsi_scan_shader(state->ir.nir, &ms->info, true);
+   nir_tgsi_scan_shader(state->nir, &ms->info, true);
 
-   nir_shader *nir = state->ir.nir;
+   nir_shader *nir = state->nir;
 
    ms->output_primitive = nir->info.mesh.primitive_type;
 

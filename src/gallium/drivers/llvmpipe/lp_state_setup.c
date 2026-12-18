@@ -771,7 +771,7 @@ lp_make_setup_variant_key(const struct llvmpipe_context *lp,
 {
    const struct lp_fragment_shader *fs = lp->fs;
    const struct pipe_rasterizer_state *rast = lp->rasterizer;
-   struct nir_shader *nir = fs->base.ir.nir;
+   struct nir_shader *nir = fs->base.nir;
 
    assert(sizeof key->inputs[0] == sizeof(uint));
 

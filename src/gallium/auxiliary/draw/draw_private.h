@@ -267,7 +267,6 @@ struct draw_context
    bool guard_band_xy;
    bool guard_band_points_lines_xy;
 
-   bool dump_vs;
    bool identity_viewport;
    bool bypass_viewport;
 
@@ -396,7 +395,6 @@ struct draw_context
    unsigned instance_id;
    unsigned start_instance;
    unsigned start_index;
-   unsigned constant_buffer_stride;
    struct draw_llvm *llvm;
 
    /** Texture sampler and sampler view state.

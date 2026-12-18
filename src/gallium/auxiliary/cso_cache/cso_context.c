@@ -372,12 +372,7 @@ cso_create_context(struct pipe_context *pipe, unsigned flags)
       ctx->has_tessellation = true;
    }
    if (pipe->screen->shader_caps[MESA_SHADER_COMPUTE].max_instructions > 0) {
-      int supported_irs =
-         pipe->screen->shader_caps[MESA_SHADER_COMPUTE].supported_irs;
-      if (supported_irs & ((1 << PIPE_SHADER_IR_TGSI) |
-                           (1 << PIPE_SHADER_IR_NIR))) {
-         ctx->has_compute_shader = true;
-      }
+      ctx->has_compute_shader = true;
    }
    if (pipe->screen->caps.max_stream_output_buffers != 0) {
       ctx->has_streamout = true;

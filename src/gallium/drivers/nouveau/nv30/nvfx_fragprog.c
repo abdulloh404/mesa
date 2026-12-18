@@ -947,7 +947,7 @@ nvfx_fragprog_prepare(struct nvfx_fpc *fpc)
 
    fpc->r_imm = CALLOC(fpc->fp->info.immediate_count, sizeof(struct nvfx_reg));
 
-   tgsi_parse_init(&p, fpc->fp->pipe.tokens);
+   tgsi_parse_init(&p, fpc->fp->tokens);
    while (!tgsi_parse_end_of_tokens(&p)) {
       const union tgsi_full_token *tok = &p.FullToken;
 
@@ -994,7 +994,7 @@ nvfx_fragprog_prepare(struct nvfx_fpc *fpc)
    }
    tgsi_parse_free(&p);
 
-   tgsi_parse_init(&p, fpc->fp->pipe.tokens);
+   tgsi_parse_init(&p, fpc->fp->tokens);
    while (!tgsi_parse_end_of_tokens(&p)) {
       const struct tgsi_full_declaration *fdec;
       tgsi_parse_token(&p);
@@ -1066,7 +1066,7 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
    if (!nvfx_fragprog_prepare(fpc))
       goto out_err;
 
-   tgsi_parse_init(&parse, fp->pipe.tokens);
+   tgsi_parse_init(&parse, fp->tokens);
    insns = UTIL_DYNARRAY_INIT;
 
    while (!tgsi_parse_end_of_tokens(&parse)) {
@@ -1116,7 +1116,7 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
    if(debug_get_option_nvfx_dump_fp())
    {
       debug_printf("\n");
-      tgsi_dump(fp->pipe.tokens, 0);
+      tgsi_dump(fp->tokens, 0);
 
       debug_printf("\n%s fragment program:\n", fpc->is_nv4x ? "nv4x" : "nv3x");
       for (unsigned i = 0; i < fp->insn_len; i += 4)
@@ -1147,6 +1147,6 @@ out:
 
 out_err:
    _debug_printf("Error: failed to compile this fragment program:\n");
-   tgsi_dump(fp->pipe.tokens, 0);
+   tgsi_dump(fp->tokens, 0);
    goto out;
 }

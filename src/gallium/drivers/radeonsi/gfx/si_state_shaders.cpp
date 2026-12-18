@@ -11,7 +11,6 @@
 #include "nir.h"
 #include "nir_xfb_info.h"
 #include "nir_serialize.h"
-#include "nir/tgsi_to_nir.h"
 #include "si_build_pm4.h"
 #include "sid.h"
 
@@ -3076,12 +3075,7 @@ void *si_create_shader_selector(struct pipe_context *ctx,
    sel->variants = (struct si_shader **)
       realloc(NULL, sel->variants_max_count * sizeof(struct si_shader *));
 
-   if (state->type == PIPE_SHADER_IR_TGSI) {
-      sel->nir = tgsi_to_nir(state->tokens, ctx->screen, true);
-   } else {
-      assert(state->type == PIPE_SHADER_IR_NIR);
-      sel->nir = state->ir.nir;
-   }
+   sel->nir = state->nir;
 
    si_nir_gather_info(sscreen, sel->nir, &sel->info, false);
 

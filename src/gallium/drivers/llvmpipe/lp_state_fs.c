@@ -70,7 +70,6 @@
 #include "util/os_time.h"
 #include "pipe/p_shader_tokens.h"
 #include "draw/draw_context.h"
-#include "nir/tgsi_to_nir.h"
 #include "gallivm/lp_bld_type.h"
 #include "gallivm/lp_bld_const.h"
 #include "gallivm/lp_bld_conv.h"
@@ -739,7 +738,7 @@ generate_fs_loop(struct gallivm_state *gallivm,
    LLVMValueRef min_depth_bounds = NULL, max_depth_bounds = NULL;
    struct lp_build_for_loop_state loop_state, sample_loop_state = {0};
    struct lp_build_mask_context mask;
-   struct nir_shader *nir = shader->base.ir.nir;
+   struct nir_shader *nir = shader->base.nir;
    const bool dual_source_blend = key->blend.rt[0].blend_enable &&
                                   util_blend_state_is_dual(&key->blend, 0);
    const bool post_depth_coverage = nir->info.fs.post_depth_coverage;
@@ -3228,7 +3227,7 @@ generate_fragment(struct llvmpipe_context *lp,
    assert(partial_mask == RAST_WHOLE ||
           partial_mask == RAST_EDGE_TEST);
 
-   struct nir_shader *nir = shader->base.ir.nir;
+   struct nir_shader *nir = shader->base.nir;
    struct gallivm_state *gallivm = variant->gallivm;
    struct lp_fragment_shader_variant_key *key = &variant->key;
    struct lp_shader_input inputs[PIPE_MAX_SHADER_INPUTS];
@@ -3858,7 +3857,7 @@ lp_debug_fs_variant(struct lp_fragment_shader_variant *variant)
 {
    debug_printf("llvmpipe: Fragment shader #%u variant #%u:\n",
                 variant->shader->no, variant->no);
-   nir_print_shader(variant->shader->base.ir.nir, stderr);
+   nir_print_shader(variant->shader->base.nir, stderr);
    dump_fs_variant_key(&variant->key);
    debug_printf("variant->opaque = %u\n", variant->opaque);
    debug_printf("variant->blit = %u\n", variant->blit);
@@ -3876,7 +3875,7 @@ lp_fs_get_ir_cache_key(struct lp_fragment_shader_variant *variant,
    void *ir_binary;
 
    blob_init(&blob);
-   nir_serialize(&blob, variant->shader->base.ir.nir, true);
+   nir_serialize(&blob, variant->shader->base.nir, true);
    ir_binary = blob.data;
    ir_size = blob.size;
 
@@ -3899,7 +3898,7 @@ generate_variant(struct llvmpipe_context *lp,
                  struct lp_fragment_shader *shader,
                  const struct lp_fragment_shader_variant_key *key)
 {
-   struct nir_shader *nir = shader->base.ir.nir;
+   struct nir_shader *nir = shader->base.nir;
    struct lp_fragment_shader_variant *variant =
       MALLOC(sizeof *variant + shader->variant_key_size - sizeof variant->key);
    if (!variant)
@@ -3915,7 +3914,7 @@ generate_variant(struct llvmpipe_context *lp,
    struct lp_cached_code cached = { 0 };
    unsigned char ir_blake3_cache_key[BLAKE3_KEY_LEN];
    bool needs_caching = false;
-   if (shader->base.ir.nir) {
+   if (shader->base.nir) {
       lp_fs_get_ir_cache_key(variant, ir_blake3_cache_key);
 
       lp_disk_cache_find_shader(screen, &cached, ir_blake3_cache_key);
@@ -4143,16 +4142,10 @@ llvmpipe_create_fs_state(struct pipe_context *pipe,
    shader->no = p_atomic_fetch_add(&fs_no, 1);
    util_shader_variant_list_init(&shader->variants);
 
-   shader->base.type = PIPE_SHADER_IR_NIR;
-
-   if (templ->type == PIPE_SHADER_IR_TGSI) {
-      shader->base.ir.nir = tgsi_to_nir(templ->tokens, pipe->screen, false);
-   } else {
-      shader->base.ir.nir = templ->ir.nir;
-   }
+   shader->base.nir = templ->nir;
 
    /* lower FRAG_RESULT_COLOR -> DATA[0-7] to correctly handle unused attachments */
-   nir_shader *nir = shader->base.ir.nir;
+   nir_shader *nir = shader->base.nir;
    NIR_PASS(_, nir, nir_lower_fragcolor, nir->info.fs.color_is_dual_source ? 1 : 8);
 
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
@@ -4311,7 +4304,7 @@ llvmpipe_destroy_fs(struct llvmpipe_context *llvmpipe,
    draw_delete_fragment_shader(llvmpipe ? llvmpipe->draw : NULL,
                                shader->draw_data);
 
-   ralloc_free(shader->base.ir.nir);
+   ralloc_free(shader->base.nir);
    assert(shader->variants.count == 0);
    FREE(shader);
 }
@@ -4539,7 +4532,7 @@ make_variant_key(struct llvmpipe_context *lp,
 {
    struct lp_fragment_shader_variant_key *key =
       (struct lp_fragment_shader_variant_key *)store;
-   struct nir_shader *nir = shader->base.ir.nir;
+   struct nir_shader *nir = shader->base.nir;
 
    memset(key, 0, sizeof(*key));
 

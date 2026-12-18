@@ -21,8 +21,7 @@
 static void *si_create_ts_state(struct pipe_context *ctx,
                                 const struct pipe_shader_state *state)
 {
-   assert(state->type == PIPE_SHADER_IR_NIR);
-   return si_create_compute_state_for_nir(ctx, state->ir.nir, MESA_SHADER_TASK);
+   return si_create_compute_state_for_nir(ctx, state->nir, MESA_SHADER_TASK);
 }
 
 static void si_bind_ts_state(struct pipe_context *ctx, void *state)

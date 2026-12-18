@@ -366,9 +366,7 @@ impl SharedCSOWrapper {
     /// The returned value is only safe to be executed on a pipe_context when the device supports
     /// shareable shaders.
     unsafe fn new(dev: &'static Device, nir: &NirShader) -> Self {
-        let cso_ptr = dev
-            .helper_ctx()
-            .create_compute_state(nir, nir.shared_size());
+        let cso_ptr = dev.helper_ctx().create_compute_state(nir);
 
         Self {
             cso_ptr: cso_ptr,

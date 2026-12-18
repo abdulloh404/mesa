@@ -31,7 +31,7 @@ impl LlvmContext {
 
     pub(super) fn create_nir_module(&self, shader: &EarthqaicComputeShader) -> LlvmModule<'_> {
         unsafe {
-            let nir = (*shader).base.ir.nir;
+            let nir = shader.base.nir;
             LlvmModule::new(self, lower_nir(self, nir))
         }
     }

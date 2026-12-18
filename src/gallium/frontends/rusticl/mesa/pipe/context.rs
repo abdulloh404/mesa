@@ -349,11 +349,9 @@ impl PipeContext {
         unsafe { self.pipe.as_ref().texture_unmap.unwrap()(self.pipe.as_ptr(), tx) };
     }
 
-    pub fn create_compute_state(&self, nir: &NirShader, static_local_mem: u32) -> *mut c_void {
+    pub fn create_compute_state(&self, nir: &NirShader) -> *mut c_void {
         let state = pipe_compute_state {
-            ir_type: pipe_shader_ir::PIPE_SHADER_IR_NIR,
-            prog: nir.dup_for_driver().cast(),
-            static_shared_mem: static_local_mem,
+            nir: nir.dup_for_driver(),
         };
         unsafe { self.pipe.as_ref().create_compute_state.unwrap()(self.pipe.as_ptr(), &state) }
     }

@@ -1011,7 +1011,6 @@ _mesa_get_fixed_func_fragment_program(struct gl_context *ctx)
       nir_shader *s =
          create_new_program(ctx, &key, prog, options);
 
-      prog->state.type = PIPE_SHADER_IR_NIR;
       prog->nir = s;
 
       prog->SamplersUsed = s->info.samplers_used[0];

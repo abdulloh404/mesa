@@ -151,7 +151,6 @@ svga_init_swtnl(struct svga_context *svga)
    if (svga->swtnl.draw == NULL)
       goto fail;
 
-
    draw_set_rasterize_stage(svga->swtnl.draw,
                  draw_vbuf_stage(svga->swtnl.draw, svga->swtnl.backend));
 

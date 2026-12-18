@@ -171,10 +171,9 @@ static void r300_dummy_fragment_shader(
     nir_store_var(&b, out, nir_imm_vec4(&b, 0, 0, 0, 1), 0xf);
 
     shader->dummy = true;
-    state.type = PIPE_SHADER_IR_NIR;
-    state.ir.nir = b.shader;
+    state.nir = b.shader;
     r300_translate_fragment_shader(r300, shader, state);
-    ralloc_free(state.ir.nir);
+    ralloc_free(state.nir);
 }
 
 static void r300_emit_fs_code_to_buffer(
@@ -372,7 +371,7 @@ static void r300_translate_fragment_shader(
     /* gl_FragColor (vs. gl_FragData[0]) makes the FS write the same value
      * to all bound color buffers. */
     shader->write_all = false;
-    nir_foreach_shader_out_variable(var, state.ir.nir) {
+    nir_foreach_shader_out_variable(var, state.nir) {
         if (var->data.location == FRAG_RESULT_COLOR) {
             shader->write_all = true;
             break;
@@ -404,7 +403,7 @@ static void r300_translate_fragment_shader(
     compiler.AllocateHwInputs = &allocate_hardware_inputs;
     compiler.UserData = &shader->inputs;
 
-    nir_shader *clone = nir_shader_clone(NULL, state.ir.nir);
+    nir_shader *clone = nir_shader_clone(NULL, state.nir);
     nir_to_rc(clone, (struct pipe_screen *)r300->screen, shader->compare_state,
               code, &compiler.Base);
 

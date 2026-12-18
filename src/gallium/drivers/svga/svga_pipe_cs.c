@@ -33,20 +33,20 @@ svga_create_compute_state(struct pipe_context *pipe,
    struct svga_context *svga = svga_context(pipe);
 
    struct svga_compute_shader *cs = CALLOC_STRUCT(svga_compute_shader);
-   nir_shader *nir = (nir_shader *)templ->prog;
+   nir_shader *nir = templ->nir;
 
    if (!cs) {
       /* The driver owns the NIR, even when it fails to create the shader */
-      if (templ->ir_type == PIPE_SHADER_IR_NIR)
-         ralloc_free(nir);
+      ralloc_free(nir);
       return NULL;
    }
 
    SVGA_STATS_TIME_PUSH(svga_sws(svga), SVGA_STATS_TIME_CREATECS);
 
-   assert(templ->ir_type == PIPE_SHADER_IR_NIR);
    /* nir_to_tgsi requires lowered images */
    NIR_PASS(_, nir, gl_nir_lower_images, NULL, false);
+
+   cs->shared_mem_size = nir->info.shared_size;
 
    struct svga_shader *shader = &cs->base;
 
@@ -59,17 +59,15 @@ svga_create_compute_state(struct pipe_context *pipe,
        * and the basic info comes from the NIR.
        */
       shader->nir = nir;
-      shader->type = PIPE_SHADER_IR_NIR;
+      shader->use_nir = true;
       svga_nir_scan_shader(shader, nir, &shader->info);
    } else {
       shader->tokens = nir_to_tgsi((void *)nir, pipe->screen);
-      shader->type = PIPE_SHADER_IR_TGSI;
+      shader->use_nir = false;
 
       /* Collect shader basic info */
       svga_tgsi_scan_shader(&cs->base);
    }
-
-   cs->shared_mem_size = templ->static_shared_mem;
 
    SVGA_STATS_TIME_POP(svga_sws(svga));
    return cs;

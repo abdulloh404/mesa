@@ -183,7 +183,7 @@ softpipe_launch_grid(struct pipe_context *context,
 
    fill_grid_size(context, info, grid_size);
 
-   uint32_t shared_mem_size = cs->shader.static_shared_mem + info->variable_shared_mem;
+   uint32_t shared_mem_size = cs->shared_size + info->variable_shared_mem;
    if (shared_mem_size) {
       local_mem = CALLOC(1, shared_mem_size);
    }

@@ -48,7 +48,6 @@
 #include "intel/compiler/intel_nir.h"
 #include "intel/compiler/intel_prim.h"
 #include "crocus_context.h"
-#include "nir/tgsi_to_nir.h"
 #include "program/prog_instruction.h"
 
 #define KEY_INIT_NO_ID()                              \
@@ -2721,13 +2720,7 @@ static struct crocus_uncompiled_shader *
 crocus_create_shader_state(struct pipe_context *ctx,
                            const struct pipe_shader_state *state)
 {
-   struct nir_shader *nir;
-
-   if (state->type == PIPE_SHADER_IR_TGSI)
-      nir = tgsi_to_nir(state->tokens, ctx->screen, false);
-   else
-      nir = state->ir.nir;
-
+   struct nir_shader *nir = state->nir;
    return crocus_create_uncompiled_shader(ctx, nir, &state->stream_output);
 }
 
@@ -2898,12 +2891,10 @@ static void *
 crocus_create_compute_state(struct pipe_context *ctx,
                             const struct pipe_compute_state *state)
 {
-   assert(state->ir_type == PIPE_SHADER_IR_NIR);
-
    struct crocus_context *ice = (void *) ctx;
    struct crocus_screen *screen = (void *) ctx->screen;
    struct crocus_uncompiled_shader *ish =
-      crocus_create_uncompiled_shader(ctx, (void *) state->prog, NULL);
+      crocus_create_uncompiled_shader(ctx, state->nir, NULL);
 
    ish->nos |= (1ull << CROCUS_NOS_TEXTURES);
    // XXX: disallow more than 64KB of shared variables

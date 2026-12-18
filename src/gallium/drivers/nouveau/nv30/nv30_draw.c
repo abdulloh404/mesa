@@ -396,7 +396,7 @@ nv30_render_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    if (nv30->draw_dirty & NV30_NEW_FRAGPROG) {
       struct nv30_fragprog *fp = nv30->fragprog.program;
       if (!fp->draw)
-         fp->draw = draw_create_fragment_shader(draw, &fp->pipe);
+         fp->draw = draw_create_fragment_shader_from_tgsi(draw, fp->tokens);
       draw_bind_fragment_shader(draw, fp->draw);
    }
    if (nv30->draw_dirty & NV30_NEW_VERTPROG) {

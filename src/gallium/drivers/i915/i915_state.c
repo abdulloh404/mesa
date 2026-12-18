@@ -580,36 +580,27 @@ i915_create_fs_state(struct pipe_context *pipe,
 
    ifs->draw_data = draw_create_fragment_shader(i915->draw, templ);
 
-   if (templ->type == PIPE_SHADER_IR_NIR) {
-      nir_shader *s = templ->ir.nir;
-      ifs->internal = s->info.internal;
+   nir_shader *s = templ->nir;
+   ifs->internal = s->info.internal;
 
-      char *msg = i915_check_control_flow(s);
-      if (msg) {
-         if (I915_DBG_ON(DBG_FS) &&
-             (!s->info.internal || NIR_DEBUG(PRINT_INTERNAL))) {
-            mesa_logi("failing shader:");
-            nir_log_shaderi(s);
-         }
-         if (templ->report_compile_error) {
-            ((struct pipe_shader_state *)templ)->error_message = strdup(msg);
-            ralloc_free(s);
-            i915_delete_fs_state(NULL, ifs);
-            return NULL;
-         }
+   char *msg = i915_check_control_flow(s);
+   if (msg) {
+      if (I915_DBG_ON(DBG_FS) &&
+            (!s->info.internal || NIR_DEBUG(PRINT_INTERNAL))) {
+         mesa_logi("failing shader:");
+         nir_log_shaderi(s);
       }
-
-      ifs->state.tokens = nir_to_tgsi_options(s, pipe->screen, &ntt_options);
-   } else {
-      assert(templ->type == PIPE_SHADER_IR_TGSI);
-      /* we need to keep a local copy of the tokens */
-      ifs->state.tokens = tgsi_dup_tokens(templ->tokens);
-      ifs->internal = i915->no_log_program_errors;
+      if (templ->report_compile_error) {
+         ((struct pipe_shader_state *)templ)->error_message = strdup(msg);
+         ralloc_free(s);
+         i915_delete_fs_state(NULL, ifs);
+         return NULL;
+      }
    }
 
-   ifs->state.type = PIPE_SHADER_IR_TGSI;
+   ifs->tokens = nir_to_tgsi_options(s, pipe->screen, &ntt_options);
 
-   tgsi_scan_shader(ifs->state.tokens, &ifs->info);
+   tgsi_scan_shader(ifs->tokens, &ifs->info);
 
    /* The shader's compiled to i915 instructions here */
    i915_translate_fragment_program(i915, ifs);
@@ -651,8 +642,8 @@ i915_delete_fs_state(struct pipe_context *pipe, void *shader)
    ralloc_free(ifs->error);
    FREE(ifs->program);
    ifs->program = NULL;
-   FREE((struct tgsi_token *)ifs->state.tokens);
-   ifs->state.tokens = NULL;
+   FREE((struct tgsi_token *)ifs->tokens);
+   ifs->tokens = NULL;
 
    if (ifs->draw_data) {
       if (likely(i915))
@@ -673,11 +664,9 @@ i915_create_vs_state(struct pipe_context *pipe,
    struct i915_context *i915 = i915_context(pipe);
    void *vertex_shader;
 
-   if (templ->type == PIPE_SHADER_IR_NIR) {
-      nir_shader *s = templ->ir.nir;
+   nir_shader *s = templ->nir;
 
-      NIR_PASS(_, s, nir_lower_point_size, 1.0, 255.0);
-   }
+   NIR_PASS(_, s, nir_lower_point_size, 1.0, 255.0);
 
    vertex_shader = draw_create_vertex_shader(i915->draw, templ);
 

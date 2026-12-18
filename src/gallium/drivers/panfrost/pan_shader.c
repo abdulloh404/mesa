@@ -8,7 +8,6 @@
  */
 
 #include "pan_shader.h"
-#include "nir/tgsi_to_nir.h"
 #include "util/u_memory.h"
 #include "util/u_prim.h"
 #include "nir_builder.h"
@@ -96,7 +95,7 @@ static void
 panfrost_shader_compile(struct panfrost_screen *screen, const nir_shader *ir,
                         struct util_debug_callback *dbg,
                         const struct pan_varying_layout *varying_layout,
-                        struct panfrost_shader_key *key, unsigned req_local_mem,
+                        struct panfrost_shader_key *key,
                         struct panfrost_shader_binary *out)
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_SHADER);
@@ -227,9 +226,6 @@ panfrost_shader_compile(struct panfrost_screen *screen, const nir_shader *ir,
       }
    }
 
-   assert(req_local_mem >= out->info.wls_size);
-   out->info.wls_size = req_local_mem;
-
    /* In both clone and tgsi_to_nir paths, the shader is ralloc'd against
     * a NULL context
     */
@@ -242,8 +238,7 @@ panfrost_shader_get(struct pipe_screen *pscreen,
                     struct panfrost_pool *desc_pool,
                     struct panfrost_uncompiled_shader *uncompiled,
                     struct util_debug_callback *dbg,
-                    struct panfrost_compiled_shader *state,
-                    unsigned req_local_mem)
+                    struct panfrost_compiled_shader *state)
 {
    struct panfrost_screen *screen = pan_screen(pscreen);
    struct panfrost_device *dev = pan_device(pscreen);
@@ -262,7 +257,7 @@ panfrost_shader_get(struct pipe_screen *pscreen,
       const struct pan_varying_layout *varying_layout =
          use_layout ? &uncompiled->vs_varying_layout : NULL;
       panfrost_shader_compile(screen, uncompiled->nir, dbg, varying_layout,
-                              &state->key, req_local_mem, &res);
+                              &state->key, &res);
 
       panfrost_disk_cache_store(screen->disk_cache, uncompiled, &state->key,
                                 &res);
@@ -382,7 +377,7 @@ panfrost_new_variant_locked(struct panfrost_context *ctx,
    };
 
    panfrost_shader_get(ctx->base.screen, &ctx->shaders, &ctx->descs, uncompiled,
-                       &ctx->base.debug, prog, 0);
+                       &ctx->base.debug, prog);
 
    prog->earlyzs = pan_earlyzs_analyze(&prog->info, dev->arch);
 
@@ -500,9 +495,7 @@ panfrost_create_shader_state(struct pipe_context *pctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_SHADER);
 
-   nir_shader *nir = (cso->type == PIPE_SHADER_IR_TGSI)
-                        ? tgsi_to_nir(cso->tokens, pctx->screen, false)
-                        : cso->ir.nir;
+   nir_shader *nir = cso->nir;
 
    struct panfrost_uncompiled_shader *so = panfrost_alloc_shader(nir);
 
@@ -613,7 +606,7 @@ panfrost_create_shader_state(struct pipe_context *pctx,
       so->xfb->key.vs.is_xfb = true;
 
       panfrost_shader_get(ctx->base.screen, &ctx->shaders, &ctx->descs, so,
-                          &ctx->base.debug, so->xfb, 0);
+                          &ctx->base.debug, so->xfb);
 
       /* Since transform feedback is handled via the transform
        * feedback program, the original program no longer uses XFB
@@ -711,14 +704,12 @@ panfrost_create_compute_state(struct pipe_context *pctx,
                               const struct pipe_compute_state *cso)
 {
    struct panfrost_context *ctx = pan_context(pctx);
-   struct panfrost_uncompiled_shader *so = panfrost_alloc_shader(cso->prog);
+   struct panfrost_uncompiled_shader *so = panfrost_alloc_shader(cso->nir);
    struct panfrost_compiled_shader *v = panfrost_alloc_variant(so);
    memset(v, 0, sizeof *v);
 
-   assert(cso->ir_type == PIPE_SHADER_IR_NIR && "TGSI kernels unsupported");
-
    panfrost_shader_get(pctx->screen, &ctx->shaders, &ctx->descs, so,
-                       &ctx->base.debug, v, cso->static_shared_mem);
+                       &ctx->base.debug, v);
 
    /* The NIR becomes invalid after this. For compute kernels, we never
     * need to access it again. Don't keep a dangling pointer around.

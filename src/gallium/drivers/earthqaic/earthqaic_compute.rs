@@ -42,11 +42,10 @@ pub extern "C" fn earthqaic_create_compute_state(
 ) -> *mut c_void {
     let jitdev = get_jitdev!(pctx);
 
-    let nir = unsafe { (*cstate).prog as *mut nir_shader };
+    let nir = unsafe { (*cstate).nir };
 
     let base = pipe_shader_state {
-        type_: pipe_shader_ir_PIPE_SHADER_IR_NIR,
-        ir: pipe_shader_state__bindgen_ty_1 { nir: nir },
+        nir: nir,
         ..Default::default()
     };
 

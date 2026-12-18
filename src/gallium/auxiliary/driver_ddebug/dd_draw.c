@@ -35,12 +35,11 @@
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
 #include "util/u_process.h"
-#include "tgsi/tgsi_parse.h"
-#include "tgsi/tgsi_scan.h"
 #include "util/os_time.h"
 #include <inttypes.h>
 #include "util/detect.h"
 #include "c99_alloca.h"
+#include "compiler/nir/nir.h"
 
 FILE *
 dd_get_file_stream(struct dd_screen *dscreen, unsigned apitrace_call_number)
@@ -73,28 +72,27 @@ dd_dump_dmesg(FILE *f)
 #endif
 }
 
-static unsigned
-dd_num_active_viewports(struct dd_draw_state *dstate)
+bool
+dd_shader_uses_multiple_viewports(const struct pipe_shader_state *state)
 {
-   struct tgsi_shader_info info;
-   const struct tgsi_token *tokens;
+   assert(state->nir != NULL);
+   return state->nir->info.outputs_written & (VARYING_BIT_VIEWPORT |
+                                                   VARYING_BIT_VIEWPORT_MASK);
+}
 
-   if (dstate->shaders[MESA_SHADER_GEOMETRY])
-      tokens = dstate->shaders[MESA_SHADER_GEOMETRY]->state.shader.tokens;
+static bool
+dd_uses_multiple_viewports(const struct dd_draw_state *dstate)
+{
+   if (dstate->shaders[MESA_SHADER_MESH])
+      return dstate->shaders[MESA_SHADER_MESH]->state.shader.uses_multiple_viewports;
+   else if (dstate->shaders[MESA_SHADER_GEOMETRY])
+      return dstate->shaders[MESA_SHADER_GEOMETRY]->state.shader.uses_multiple_viewports;
    else if (dstate->shaders[MESA_SHADER_TESS_EVAL])
-      tokens = dstate->shaders[MESA_SHADER_TESS_EVAL]->state.shader.tokens;
+      return dstate->shaders[MESA_SHADER_TESS_EVAL]->state.shader.uses_multiple_viewports;
    else if (dstate->shaders[MESA_SHADER_VERTEX])
-      tokens = dstate->shaders[MESA_SHADER_VERTEX]->state.shader.tokens;
+      return dstate->shaders[MESA_SHADER_VERTEX]->state.shader.uses_multiple_viewports;
    else
-      return 1;
-
-   if (tokens) {
-      tgsi_scan_shader(tokens, &info);
-      if (info.writes_viewport_index)
-         return PIPE_MAX_VIEWPORTS;
-   }
-
-   return 1;
+      return false;
 }
 
 #define COLOR_RESET	"\033[0m"
@@ -211,7 +209,8 @@ dd_dump_shader(struct dd_draw_state *dstate, mesa_shader_stage sh, FILE *f)
 
    if (sh == MESA_SHADER_FRAGMENT)
       if (dstate->rs) {
-         unsigned num_viewports = dd_num_active_viewports(dstate);
+         unsigned num_viewports = dd_uses_multiple_viewports(dstate) ?
+                                  PIPE_MAX_VIEWPORTS : 1;
 
          if (dstate->rs->state.rs.clip_plane_enable)
             DUMP(clip_state, &dstate->clip_state);
@@ -234,7 +233,7 @@ dd_dump_shader(struct dd_draw_state *dstate, mesa_shader_stage sh, FILE *f)
       return;
 
    fprintf(f, COLOR_SHADER "begin shader: %s" COLOR_RESET "\n", shader_str[sh]);
-   DUMP(shader_state, &dstate->shaders[sh]->state.shader);
+   DUMP(shader_state, &dstate->shaders[sh]->state.shader.cso);
 
    for (i = 0; i < PIPE_MAX_CONSTANT_BUFFERS; i++)
       if (dstate->constant_buffers[sh][i].buffer ||
@@ -796,9 +795,7 @@ dd_unreference_copy_of_draw_state(struct dd_draw_state_copy *state)
       pipe_so_target_reference(&dst->so_targets[i], NULL);
 
    for (i = 0; i < MESA_SHADER_MESH_STAGES; i++) {
-      if (dst->shaders[i])
-         tgsi_free_tokens(dst->shaders[i]->state.shader.tokens);
-
+      ralloc_free(state->shaders[i].state.shader.cso.nir);
       for (j = 0; j < PIPE_MAX_CONSTANT_BUFFERS; j++)
          pipe_resource_reference(&dst->constant_buffers[i][j].buffer, NULL);
       for (j = 0; j < PIPE_MAX_SAMPLERS; j++)
@@ -842,13 +839,11 @@ dd_copy_draw_state(struct dd_draw_state *dst, struct dd_draw_state *src)
       }
 
       if (src->shaders[i]) {
-         dst->shaders[i]->state.shader = src->shaders[i]->state.shader;
-         if (src->shaders[i]->state.shader.tokens) {
-            dst->shaders[i]->state.shader.tokens =
-               tgsi_dup_tokens(src->shaders[i]->state.shader.tokens);
-         } else {
-            dst->shaders[i]->state.shader.ir.nir = NULL;
-         }
+         dst->shaders[i]->state.shader.uses_multiple_viewports =
+            src->shaders[i]->state.shader.uses_multiple_viewports;
+         dst->shaders[i]->state.shader.cso = src->shaders[i]->state.shader.cso;
+         dst->shaders[i]->state.shader.cso.nir =
+            nir_shader_clone(NULL, src->shaders[i]->state.shader.cso.nir);
       } else {
          dst->shaders[i] = NULL;
       }

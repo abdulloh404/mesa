@@ -367,8 +367,7 @@ get_stencil_resolve_vs(struct d3d12_context *ctx)
    nir_store_var(&b, pos_out, nir_load_var(&b, pos_in), 0xf);
 
    struct pipe_shader_state state = {};
-   state.type = PIPE_SHADER_IR_NIR;
-   state.ir.nir = b.shader;
+   state.nir = b.shader;
    ctx->stencil_resolve_vs = ctx->base.create_vs_state(&ctx->base, &state);
 
    return ctx->stencil_resolve_vs;
@@ -445,8 +444,7 @@ get_stencil_resolve_fs(struct d3d12_context *ctx, bool no_flip)
    nir_store_var(&b, stencil_out, nir_channel(&b, &tex->def, 1), 0x1);
 
    struct pipe_shader_state state = {};
-   state.type = PIPE_SHADER_IR_NIR;
-   state.ir.nir = b.shader;
+   state.nir = b.shader;
    void *result;
    if (no_flip) {
       result = ctx->base.create_fs_state(&ctx->base, &state);

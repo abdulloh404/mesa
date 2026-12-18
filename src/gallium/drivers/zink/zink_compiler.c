@@ -39,9 +39,6 @@
 #include "compiler/nir/nir_serialize.h"
 #include "compiler/nir/nir_builtin_builder.h"
 
-#include "nir/tgsi_to_nir.h"
-#include "tgsi/tgsi_dump.h"
-
 #include "util/u_memory.h"
 
 #include "compiler/spirv/nir_spirv.h"
@@ -1408,19 +1405,6 @@ zink_screen_init_compiler(struct zink_screen *screen)
       screen->nir_options.has_umul_32x16 = true;
    }
 }
-
-struct nir_shader *
-zink_tgsi_to_nir(struct pipe_screen *screen, const struct tgsi_token *tokens)
-{
-   if (zink_debug & ZINK_DEBUG_TGSI) {
-      fprintf(stderr, "TGSI shader:\n---8<---\n");
-      tgsi_dump_to_file(tokens, 0, stderr);
-      fprintf(stderr, "---8<---\n\n");
-   }
-
-   return tgsi_to_nir(tokens, screen, false);
-}
-
 
 static bool
 def_is_64bit(nir_def *def, void *state)
@@ -6344,7 +6328,7 @@ zink_shader_serialize_blob(nir_shader *nir, struct blob *blob)
 {
    blob_init(blob);
 #ifndef NDEBUG
-   bool strip = !(zink_debug & (ZINK_DEBUG_NIR | ZINK_DEBUG_SPIRV | ZINK_DEBUG_TGSI));
+   bool strip = !(zink_debug & (ZINK_DEBUG_NIR | ZINK_DEBUG_SPIRV));
 #else
    bool strip = false;
 #endif

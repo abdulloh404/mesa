@@ -44,7 +44,7 @@ impl<'a> CSOWrapper<'a> {
     fn new(ctx: &QueueContext<'a>, nir: &NirShader) -> Option<CSOWrapper<'a>> {
         Some(Self {
             ctx: ctx.ctx,
-            cso: NonNull::new(ctx.create_compute_state(nir, nir.shared_size()))?,
+            cso: NonNull::new(ctx.create_compute_state(nir))?,
         })
     }
 }

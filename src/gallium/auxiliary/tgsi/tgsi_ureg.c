@@ -37,6 +37,7 @@
 #include "tgsi/tgsi_sanity.h"
 #include "util/glheader.h"
 #include "util/u_debug.h"
+#include "util/u_helpers.h"
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
 #include "util/u_math.h"
@@ -2171,8 +2172,12 @@ void *ureg_create_shader( struct ureg_program *ureg,
 {
    struct pipe_shader_state state = {0};
 
-   pipe_shader_state_from_tgsi(&state, ureg_finalize(ureg));
-   if(!state.tokens)
+   const struct tgsi_token *tokens = ureg_finalize(ureg);
+   if (!tokens)
+      return NULL;
+
+   pipe_shader_state_from_tgsi(&state, tokens, pipe->screen);
+   if (!state.nir)
       return NULL;
 
    if (so)

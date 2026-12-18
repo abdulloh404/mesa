@@ -2153,8 +2153,6 @@ agx_init_shader_caps(struct pipe_screen *pscreen)
 
       caps->max_sampler_views = PIPE_MAX_SHADER_SAMPLER_VIEWS;
 
-      caps->supported_irs = (1 << PIPE_SHADER_IR_NIR);
-
       caps->max_shader_buffers = PIPE_MAX_SHADER_BUFFERS;
 
       caps->max_shader_images = PIPE_MAX_SHADER_IMAGES;

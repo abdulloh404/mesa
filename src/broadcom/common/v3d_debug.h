@@ -44,7 +44,6 @@ extern uint32_t v3d_mesa_debug;
 #define V3D_DBG(flag) unlikely(v3d_mesa_debug & V3D_DEBUG_ ## flag)
 
 #define V3D_DEBUG_SHADERDB          (1 << 0)
-#define V3D_DEBUG_TGSI              (1 << 1)
 #define V3D_DEBUG_NIR               (1 << 2)
 #define V3D_DEBUG_VIR               (1 << 3)
 #define V3D_DEBUG_QPU               (1 << 4)
@@ -71,11 +70,10 @@ extern uint32_t v3d_mesa_debug;
 #define V3D_DEBUG_SYNC              (1 << 27)
 #define V3D_DEBUG_SOFT_BLEND        (1 << 28)
 
-#define V3D_DEBUG_SHADERS           (V3D_DEBUG_TGSI | V3D_DEBUG_NIR | \
-                                     V3D_DEBUG_VIR | V3D_DEBUG_QPU | \
-                                     V3D_DEBUG_FS | V3D_DEBUG_GS | \
-                                     V3D_DEBUG_VS | V3D_DEBUG_CS | \
-                                     V3D_DEBUG_RA)
+#define V3D_DEBUG_SHADERS           (V3D_DEBUG_NIR | V3D_DEBUG_VIR | \
+                                     V3D_DEBUG_QPU | V3D_DEBUG_FS | \
+                                     V3D_DEBUG_GS | V3D_DEBUG_VS | \
+                                     V3D_DEBUG_CS | V3D_DEBUG_RA)
 
 extern bool v3d_debug_flag_for_shader_stage(mesa_shader_stage stage);
 

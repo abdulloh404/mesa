@@ -29,6 +29,7 @@
 
 #include "util/u_draw_quad.h"
 #include "util/format/u_format.h"
+#include "util/u_helpers.h"
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
 #include "util/u_simple_shaders.h"
@@ -458,7 +459,7 @@ util_test_constant_buffer(struct pipe_context *ctx,
          util_report_result(FAIL);
          return;
       }
-      pipe_shader_state_from_tgsi(&state, tokens);
+      pipe_shader_state_from_tgsi(&state, tokens, ctx->screen);
       fs = ctx->create_fs_state(ctx, &state);
       cso_set_fragment_shader_handle(cso, fs);
    }
@@ -757,7 +758,7 @@ test_texture_barrier(struct pipe_context *ctx, bool use_fbfetch,
       util_report_result_helper(FAIL, name);
       return;
    }
-   pipe_shader_state_from_tgsi(&state, tokens);
+   pipe_shader_state_from_tgsi(&state, tokens, ctx->screen);
 
    void *fs = ctx->create_fs_state(ctx, &state);
    cso_set_fragment_shader_handle(cso, fs);
@@ -838,8 +839,7 @@ test_compute_clear_image_shader(struct pipe_context *ctx)
    }
 
    struct pipe_compute_state state = {0};
-   state.ir_type = PIPE_SHADER_IR_TGSI;
-   state.prog = tokens;
+   state.nir = tgsi_to_nir(tokens, ctx->screen, false, false);
 
    void *compute_shader = ctx->create_compute_state(ctx, &state);
    ctx->bind_compute_state(ctx, compute_shader);

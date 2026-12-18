@@ -350,8 +350,9 @@ class Context(Dispatcher):
 
     def _create_shader_state(self, state):
         # Strip the labels from the tokens
-        if state.tokens is not None:
-            state.tokens = self._tokenLabelRE.sub('', state.tokens)
+        tokens = getattr(state, 'tokens', None)
+        if tokens is not None:
+            state.tokens = self._tokenLabelRE.sub('', tokens)
         return state
 
     create_vs_state = _create_shader_state
@@ -612,10 +613,14 @@ class Context(Dispatcher):
     _dclRE = re.compile('^DCL\s+(IN|OUT|SAMP|SVIEW)\[([0-9]+)\].*$', re.MULTILINE)
 
     def _normalize_stage_state(self, stage):
-        if stage.shader is not None and stage.shader.tokens is not None:
+        if stage.shader is None:
+            return
+
+        tokens = getattr(stage.shader, 'tokens', None)
+        if tokens is not None:
             registers = {}
 
-            for mo in self._dclRE.finditer(stage.shader.tokens):
+            for mo in self._dclRE.finditer(tokens):
                 file_ = mo.group(1)
                 index = mo.group(2)
                 register = registers.setdefault(file_, set())

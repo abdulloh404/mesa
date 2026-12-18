@@ -1033,7 +1033,7 @@ i915_translate_fragment_program(struct i915_context *i915,
                                 struct i915_fragment_shader *fs)
 {
    struct i915_fp_compile *p;
-   const struct tgsi_token *tokens = fs->state.tokens;
+   const struct tgsi_token *tokens = fs->tokens;
    struct i915_token_list *i_tokens;
    bool debug =
       I915_DBG_ON(DBG_FS) && (!fs->internal || NIR_DEBUG(PRINT_INTERNAL));

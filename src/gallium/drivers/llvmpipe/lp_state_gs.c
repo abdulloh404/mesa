@@ -35,7 +35,6 @@
 #include "util/u_inlines.h"
 #include "draw/draw_context.h"
 #include "draw/draw_gs.h"
-#include "tgsi/tgsi_dump.h"
 
 
 static void *
@@ -50,12 +49,6 @@ llvmpipe_create_gs_state(struct pipe_context *pipe,
    state = CALLOC_STRUCT(lp_geometry_shader);
    if (!state)
       goto no_state;
-
-   /* debug */
-   if (LP_DEBUG & DEBUG_TGSI && templ->type == PIPE_SHADER_IR_TGSI) {
-      debug_printf("llvmpipe: Create geometry shader %p:\n", (void *)state);
-      tgsi_dump(templ->tokens, 0);
-   }
 
    state->dgs = draw_create_geometry_shader(llvmpipe->draw, templ);
    if (state->dgs == NULL) {

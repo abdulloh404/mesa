@@ -600,7 +600,6 @@ panfrost_init_shader_caps(struct panfrost_screen *screen)
       caps->max_texture_samplers = PIPE_MAX_SAMPLERS;
       STATIC_ASSERT(PIPE_MAX_SHADER_SAMPLER_VIEWS < 0x10000);
       caps->max_sampler_views = PIPE_MAX_SHADER_SAMPLER_VIEWS;
-      caps->supported_irs = (1 << PIPE_SHADER_IR_NIR);
       caps->max_shader_buffers = allow_side_effects ? 16 : 0;
       caps->max_shader_images = allow_side_effects ? PIPE_MAX_SHADER_IMAGES : 0;
    }

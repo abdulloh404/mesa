@@ -26,6 +26,7 @@
  **************************************************************************/
 
 
+#include "compiler/glsl_types.h"
 #include "compiler/nir/nir.h"
 #include "util/u_helpers.h"
 #include "util/u_memory.h"
@@ -49,8 +50,6 @@
 #include "sp_public.h"
 
 static const struct debug_named_value sp_debug_options[] = {
-   {"vs",        SP_DBG_VS,         "dump vertex shader assembly to stderr"},
-   {"gs",        SP_DBG_GS,         "dump geometry shader assembly to stderr"},
    {"fs",        SP_DBG_FS,         "dump fragment shader assembly to stderr"},
    {"cs",        SP_DBG_CS,         "dump compute shader assembly to stderr"},
    {"no_rast",   SP_DBG_NO_RAST,    "no-ops rasterization, for profiling purposes"},
@@ -206,24 +205,26 @@ softpipe_init_shader_caps(struct softpipe_screen *sp_screen)
    for (unsigned i = 0; i <= MESA_SHADER_COMPUTE; i++) {
       struct pipe_shader_caps *caps =
          (struct pipe_shader_caps *)&sp_screen->base.shader_caps[i];
+      const struct nir_shader_compiler_options **opts =
+         &sp_screen->base.nir_options[i];
 
       switch(i) {
       case MESA_SHADER_VERTEX:
       case MESA_SHADER_GEOMETRY:
          if (sp_screen->use_llvm) {
             draw_init_shader_caps(caps);
+            draw_init_nir_options(opts, &sp_compiler_options);
             break;
          }
          FALLTHROUGH;
       case MESA_SHADER_FRAGMENT:
       case MESA_SHADER_COMPUTE:
          tgsi_exec_init_shader_caps(caps);
+         *opts = &sp_compiler_options;
          break;
       default:
          continue;
       }
-
-      caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
    }
 }
 
@@ -399,6 +400,7 @@ softpipe_init_screen_caps(struct softpipe_screen *sp_screen)
 static void
 softpipe_destroy_screen( struct pipe_screen *screen )
 {
+   glsl_type_singleton_decref();
    FREE(screen);
 }
 
@@ -446,6 +448,8 @@ softpipe_create_screen(struct sw_winsys *winsys)
    if (!screen)
       return NULL;
 
+   glsl_type_singleton_init_or_ref();
+
    sp_debug = debug_get_option_sp_debug();
 
    screen->winsys = winsys;
@@ -462,9 +466,6 @@ softpipe_create_screen(struct sw_winsys *winsys)
    screen->base.context_create = softpipe_create_context;
    screen->base.flush_frontbuffer = softpipe_flush_frontbuffer;
    screen->use_llvm = sp_debug & SP_DBG_USE_LLVM;
-
-   for (unsigned i = 0; i <= MESA_SHADER_COMPUTE; i++)
-      screen->base.nir_options[i] = &sp_compiler_options;
 
    softpipe_init_screen_texture_funcs(&screen->base);
    softpipe_init_screen_fence_funcs(&screen->base);

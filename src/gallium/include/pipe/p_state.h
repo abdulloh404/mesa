@@ -292,12 +292,6 @@ struct pipe_stream_output_info
 };
 
 /**
- * The 'type' parameter identifies whether the shader state contains NIR, TGSI
- * tokens, etc.
- *
- * TODO pipe_compute_state should probably get similar treatment to handle
- * multiple IR's in a cleaner way..
- *
  * NOTE: since it is expected that the consumer will want to perform
  * additional passes on the nir_shader, the driver takes ownership of
  * the nir_shader.  If gallium frontends need to hang on to the IR (for
@@ -305,12 +299,7 @@ struct pipe_stream_output_info
  */
 struct pipe_shader_state
 {
-   enum pipe_shader_ir type;
-   /* TODO move tokens into union. */
-   const struct tgsi_token *tokens;
-   union {
-      struct nir_shader *nir;
-   } ir;
+   struct nir_shader *nir;
    struct pipe_stream_output_info stream_output;
 
    /* If the caller sets report_compile_error=true, the driver can fail
@@ -321,15 +310,6 @@ struct pipe_shader_state
    bool report_compile_error;
    char *error_message;
 };
-
-static inline void
-pipe_shader_state_from_tgsi(struct pipe_shader_state *state,
-                            const struct tgsi_token *tokens)
-{
-   state->type = PIPE_SHADER_IR_TGSI;
-   state->tokens = tokens;
-   memset(&state->stream_output, 0, sizeof(state->stream_output));
-}
 
 struct pipe_stencil_state
 {
@@ -1467,9 +1447,7 @@ struct pipe_ml_device {
 
 struct pipe_compute_state
 {
-   enum pipe_shader_ir ir_type; /**< IR type contained in prog. */
-   const void *prog; /**< Compute program to be executed. */
-   unsigned static_shared_mem; /**< equal to info.shared_size, used for shaders passed as TGSI */
+   struct nir_shader *nir; /**< Compute program to be executed. */
 };
 
 struct pipe_compute_state_object_info

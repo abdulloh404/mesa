@@ -161,7 +161,7 @@ r300_draw_init_vertex_shader(struct r300_context *r300,
 {
     /* Clone the NIR and apply the +9 varying shift to align VS outputs with
      * FS inputs (which get the same shift in nir_to_rc). */
-    nir_shader *nir = nir_shader_clone(NULL, vs->state.ir.nir);
+    nir_shader *nir = nir_shader_clone(NULL, vs->state.nir);
     ntr_fixup_varying_slots(nir, nir_var_shader_out);
 
     if (vs->shader->key.frontface)
@@ -177,8 +177,7 @@ r300_draw_init_vertex_shader(struct r300_context *r300,
 
     /* Hand the transformed NIR off to the draw module. */
     struct pipe_shader_state new_vs = {
-        .type = PIPE_SHADER_IR_NIR,
-        .ir.nir = nir,
+        .nir = nir,
     };
     vs->shader->draw_vs = draw_create_vertex_shader(r300->draw, &new_vs);
 }

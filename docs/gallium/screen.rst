@@ -769,8 +769,6 @@ support different features.
   (also used to implement atomic counters). Having this be non-0 also
   implies support for the ``LOAD``, ``STORE``, and ``ATOM*`` TGSI
   opcodes.
-* ``pipe_shader_caps.supported_irs``: Supported representations of the
-  program.  It should be a mask of ``pipe_shader_ir`` bits.
 * ``pipe_shader_caps.max_shader_images``: Maximum number of image units.
 * ``pipe_shader_caps.max_hw_atomic_counters``: If atomic counters are separate,
   how many HW counters are available for this stage. (0 uses SSBO atomics).

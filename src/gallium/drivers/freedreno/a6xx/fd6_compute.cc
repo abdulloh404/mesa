@@ -235,7 +235,7 @@ fd6_launch_grid(struct fd_context *ctx, const struct pipe_grid_info *info) in_dt
 
    with_crb (cs, 15) {
       uint32_t shared_size =
-         MAX2(((int)(cp->v->cs.req_local_mem + info->variable_shared_mem) - 1) / 1024, 1);
+         MAX2(((int)(cp->v->shared_size + info->variable_shared_mem) - 1) / 1024, 1);
       enum a6xx_const_ram_mode mode =
          cp->v->constlen > 256 ? CONSTLEN_512 :
          (cp->v->constlen > 192 ? CONSTLEN_256 :

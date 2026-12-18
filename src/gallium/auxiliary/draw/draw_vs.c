@@ -45,21 +45,13 @@
 #include "translate/translate.h"
 #include "translate/translate_cache.h"
 
-#include "tgsi/tgsi_dump.h"
 #include "tgsi/tgsi_exec.h"
-
-DEBUG_GET_ONCE_BOOL_OPTION(gallium_dump_vs, "GALLIUM_DUMP_VS", false)
-
 
 struct draw_vertex_shader *
 draw_create_vertex_shader(struct draw_context *draw,
                           const struct pipe_shader_state *shader)
 {
    struct draw_vertex_shader *vs = NULL;
-
-   if (draw->dump_vs) {
-      tgsi_dump(shader->tokens, 0);
-   }
 
 #if DRAW_LLVM_AVAILABLE
    if (draw->pt.middle.llvm) {
@@ -142,8 +134,6 @@ draw_delete_vertex_shader(struct draw_context *draw,
 bool
 draw_vs_init(struct draw_context *draw)
 {
-   draw->dump_vs = debug_get_option_gallium_dump_vs();
-
    if (!draw->llvm) {
       draw->vs.tgsi.machine = tgsi_exec_machine_create(MESA_SHADER_VERTEX);
       if (!draw->vs.tgsi.machine)

@@ -25,6 +25,7 @@
  *
  **************************************************************************/
 
+#include "compiler/glsl_types.h"
 #include "compiler/nir/nir.h"
 #include "draw/draw_context.h"
 #include "util/format/u_format.h"
@@ -250,7 +251,6 @@ i915_init_shader_caps(struct i915_screen *is)
 
    draw_init_shader_caps(caps);
 
-   caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
    /* mesa/st requires that this cap is the same across stages, and the FS
     * can't do ints.
     */
@@ -275,7 +275,6 @@ i915_init_shader_caps(struct i915_screen *is)
 
    caps = (struct pipe_shader_caps *)&is->base.shader_caps[MESA_SHADER_FRAGMENT];
 
-   caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
    /* XXX: some of these are just shader model 2.0 values, fix this! */
    caps->max_instructions = I915_MAX_ALU_INSN + I915_MAX_TEX_INSN;
    caps->max_alu_instructions = I915_MAX_ALU_INSN;
@@ -488,6 +487,8 @@ i915_destroy_screen(struct pipe_screen *screen)
    if (is->iws)
       is->iws->destroy(is->iws);
 
+   glsl_type_singleton_decref();
+
    FREE(is);
 }
 
@@ -552,6 +553,8 @@ i915_screen_create(struct i915_winsys *iws)
 
    is->base.nir_options[MESA_SHADER_VERTEX] = &gallivm_nir_options;
    is->base.nir_options[MESA_SHADER_FRAGMENT] = &i915_compiler_options;
+
+   glsl_type_singleton_init_or_ref();
 
    i915_init_screen_resource_functions(is);
 

@@ -789,23 +789,6 @@ enum pipe_endian
 #endif
 };
 
-/**
- * Shader intermediate representation.
- *
- * Note that if the driver requests something other than TGSI, it must
- * always be prepared to receive TGSI in addition to its preferred IR.
- * If the driver requests TGSI as its preferred IR, it will *always*
- * get TGSI.
- *
- * Note that PIPE_SHADER_IR_TGSI should be zero for backwards compat with
- * gallium frontends that only understand TGSI.
- */
-enum pipe_shader_ir
-{
-   PIPE_SHADER_IR_TGSI = 0,
-   PIPE_SHADER_IR_NIR,
-};
-
 /** Shader caps not specific to any single stage */
 struct pipe_shader_caps {
    unsigned max_instructions; /* if 0, it means the stage is unsupported */
@@ -824,7 +807,6 @@ struct pipe_shader_caps {
    unsigned max_shader_images;
    unsigned max_hw_atomic_counters;
    unsigned max_hw_atomic_counter_buffers;
-   unsigned supported_irs;
 
    bool indirect_temp_addr;
    bool indirect_const_addr;

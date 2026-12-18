@@ -130,7 +130,6 @@ nv50_init_shader_caps(struct nv50_screen *screen)
       caps->max_sampler_views = MIN2(16, PIPE_MAX_SAMPLERS);
       caps->max_shader_buffers =
       caps->max_shader_images = i == MESA_SHADER_COMPUTE ? NV50_MAX_GLOBALS - 1 : 0;
-      caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
    }
 }
 

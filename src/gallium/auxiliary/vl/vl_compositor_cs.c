@@ -154,8 +154,7 @@ static void *cs_create_shader_state(struct vl_compositor *c, struct cs_shader *s
    c->pipe->screen->finalize_nir(c->pipe->screen, s->b.shader, true);
 
    struct pipe_compute_state state = {0};
-   state.ir_type = PIPE_SHADER_IR_NIR;
-   state.prog = s->b.shader;
+   state.nir = s->b.shader;
 
    /* create compute shader */
    return c->pipe->create_compute_state(c->pipe, &state);

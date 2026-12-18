@@ -445,7 +445,6 @@ static void r300_init_shader_caps(struct r300_screen* r300screen)
        */
       caps->indirect_temp_addr = false;
    }
-   caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
 
    caps = (struct pipe_shader_caps *)&r300screen->screen.shader_caps[MESA_SHADER_FRAGMENT];
 
@@ -468,7 +467,6 @@ static void r300_init_shader_caps(struct r300_screen* r300screen)
    caps->max_temps = is_r500 ? 128 : is_r400 ? 64 : 32;
    caps->max_texture_samplers =
    caps->max_sampler_views = r300screen->caps.num_tex_units;
-   caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
 }
 
 static void r300_init_screen_caps(struct r300_screen* r300screen)

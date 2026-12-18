@@ -168,8 +168,9 @@ static void *evergreen_create_compute_state(struct pipe_context *ctx,
 	struct r600_pipe_compute *shader = CALLOC_STRUCT(r600_pipe_compute);
 
 	shader->ctx = rctx;
-	shader->local_size = cso->static_shared_mem;
-	shader->sel = r600_create_shader_state_tokens(ctx, cso->prog, cso->ir_type, MESA_SHADER_COMPUTE);
+	shader->local_size = cso->nir->info.shared_size;
+	shader->sel =
+		r600_create_shader_state_tokens(ctx, cso->nir, MESA_SHADER_COMPUTE);
 
 	/* Precompile the shader with the expected shader key, to reduce jank at
 	 * draw time. Also produces output for shader-db.

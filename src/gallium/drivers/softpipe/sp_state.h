@@ -99,24 +99,19 @@ struct sp_fragment_shader_variant
 };
 
 
-/** Subclass of pipe_shader_state */
 struct sp_fragment_shader {
-   struct pipe_shader_state shader;
+   const struct tgsi_token *tokens;
    struct sp_fragment_shader_variant *variants;
    struct draw_fragment_shader *draw_shader;
 };
 
 
-/** Subclass of pipe_shader_state */
 struct sp_vertex_shader {
-   struct pipe_shader_state shader;
    struct draw_vertex_shader *draw_data;
    int max_sampler;             /* -1 if no samplers */
 };
 
-/** Subclass of pipe_shader_state */
 struct sp_geometry_shader {
-   struct pipe_shader_state shader;
    struct draw_geometry_shader *draw_data;
    int max_sampler;
 };
@@ -130,9 +125,8 @@ struct sp_so_state {
    struct pipe_stream_output_info base;
 };
 
-/** Subclass of pipe_compute_state */
 struct sp_compute_shader {
-   struct pipe_compute_state shader;
+   unsigned shared_size;
    struct tgsi_token *tokens;
    struct tgsi_shader_info info;
    int max_sampler;             /* -1 if no samplers */

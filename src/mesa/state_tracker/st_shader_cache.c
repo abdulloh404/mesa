@@ -190,7 +190,6 @@ st_deserialise_nir_program(struct gl_context *ctx,
    assert(prog->nir == NULL);
    assert(prog->serialized_nir == NULL);
 
-   prog->state.type = PIPE_SHADER_IR_NIR;
    prog->serialized_nir_size = blob_read_intptr(&blob_reader);
    prog->serialized_nir = malloc(prog->serialized_nir_size);
    blob_copy_bytes(&blob_reader, prog->serialized_nir, prog->serialized_nir_size);

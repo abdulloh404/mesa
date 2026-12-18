@@ -29,7 +29,6 @@
 
 struct nir_shader;
 struct pipe_screen;
-struct pipe_shader_state;
 
 struct nir_to_tgsi_options {
    bool lower_cmp;
@@ -50,9 +49,5 @@ const void *nir_to_tgsi(struct nir_shader *s,
 const void *nir_to_tgsi_options(struct nir_shader *s,
                                 struct pipe_screen *screen,
                                 const struct nir_to_tgsi_options *ntt_options);
-
-const void *
-pipe_shader_state_to_tgsi_tokens(struct pipe_screen *screen,
-                                 const struct pipe_shader_state *cso);
 
 #endif /* NIR_TO_TGSI_H */

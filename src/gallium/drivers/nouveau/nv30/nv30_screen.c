@@ -66,7 +66,6 @@ nv30_init_shader_caps(struct nv30_screen *screen)
       ((eng3d->oclass >= NV40_3D_CLASS) ? (468 - 6): (256 - 6)) * sizeof(float[4]);
    caps->max_const_buffers = 1;
    caps->max_temps = (eng3d->oclass >= NV40_3D_CLASS) ? 32 : 13;
-   caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
 
    caps = (struct pipe_shader_caps *)&screen->base.base.shader_caps[MESA_SHADER_FRAGMENT];
 
@@ -82,7 +81,6 @@ nv30_init_shader_caps(struct nv30_screen *screen)
    caps->max_temps = 32;
    caps->max_texture_samplers =
    caps->max_sampler_views = 16;
-   caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
 }
 
 static void

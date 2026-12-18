@@ -6,6 +6,7 @@
  */
 
 #include "git_sha1.h" /* For MESA_GIT_SHA1 */
+#include "compiler/glsl_types.h"
 #include "compiler/nir/nir.h"
 #include "util/format/u_format.h"
 #include "util/u_memory.h"
@@ -244,7 +245,6 @@ vgpu9_init_shader_caps(struct svga_screen *svgascreen)
            SVGA3D_TEMPREG_MAX);
 
    caps->indirect_const_addr = true;
-   caps->supported_irs = (1 << PIPE_SHADER_IR_TGSI) | (1 << PIPE_SHADER_IR_NIR);
 
    caps = (struct pipe_shader_caps *)&svgascreen->screen.shader_caps[MESA_SHADER_FRAGMENT];
 
@@ -264,7 +264,6 @@ vgpu9_init_shader_caps(struct svga_screen *svgascreen)
 
    caps->max_texture_samplers =
    caps->max_sampler_views = 16;
-   caps->supported_irs = (1 << PIPE_SHADER_IR_TGSI) | (1 << PIPE_SHADER_IR_NIR);
 }
 
 static void
@@ -337,8 +336,6 @@ vgpu10_init_shader_caps(struct svga_screen *svgascreen)
        caps->max_texture_samplers =
        caps->max_sampler_views =
           sws->have_gl43 ? PIPE_MAX_SAMPLERS : SVGA3D_DX_MAX_SAMPLERS;
-       caps->supported_irs =
-          sws->have_gl43 ? (1 << PIPE_SHADER_IR_TGSI) | (1 << PIPE_SHADER_IR_NIR) : 0;
        caps->max_shader_images = sws->have_gl43 ? SVGA_MAX_IMAGES : 0;
        caps->max_shader_buffers = sws->have_gl43 ? SVGA_MAX_SHADER_BUFFERS : 0;
        caps->max_hw_atomic_counters =
@@ -759,6 +756,8 @@ svga_destroy_screen( struct pipe_screen *screen )
    mtx_destroy(&svgascreen->swc_mutex);
    mtx_destroy(&svgascreen->tex_mutex);
 
+   glsl_type_singleton_decref();
+
    svgascreen->sws->destroy(svgascreen->sws);
 
    FREE(svgascreen);
@@ -1011,6 +1010,8 @@ svga_screen_create(struct svga_winsys_screen *sws)
       svgascreen->max_vs_outputs = 10;
       svgascreen->max_gs_inputs  = 0;
    }
+
+   glsl_type_singleton_init_or_ref();
 
    /* common VGPU9 / VGPU10 caps */
    svgascreen->haveLineStipple =

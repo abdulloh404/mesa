@@ -3396,6 +3396,9 @@ do_alu_action(struct lp_build_nir_soa_context *bld,
    case nir_op_ffloor:
       result = lp_build_floor(float_bld, src[0]);
       break;
+   case nir_op_fmad:
+      result = lp_build_add(float_bld, lp_build_mul(float_bld, src[0], src[1]), src[2]);
+      break;
    case nir_op_ffma_weak:
       result = lp_build_fmuladd(builder, src[0], src[1], src[2]);
       break;
@@ -3642,8 +3645,15 @@ do_alu_action(struct lp_build_nir_soa_context *bld,
    case nir_op_udiv:
       result = do_int_divide(bld, true, src_bit_size[0], src[0], src[1]);
       break;
+   case nir_op_ifind_msb:
    case nir_op_ufind_msb: {
-      result = lp_build_ctlz(uint_bld, src[0]);
+      LLVMValueRef bits = src[0];
+      if (instr->op == nir_op_ifind_msb) {
+         LLVMValueRef neg = LLVMBuildICmp(builder, LLVMIntSLT, bits, int_bld->zero, "");
+         bits = LLVMBuildSelect(builder, neg, LLVMBuildNot(builder, bits, ""), bits, "");
+      }
+
+      result = lp_build_ctlz(uint_bld, bits);
       result = lp_build_sub(uint_bld, lp_build_const_int_vec(gallivm, uint_bld->type, src_bit_size[0] - 1), result);
       if (src_bit_size[0] < 32)
          result = LLVMBuildZExt(builder, result, dst_uint_bld->vec_type, "");

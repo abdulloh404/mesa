@@ -53,8 +53,6 @@
 #include "gallivm/lp_bld_format.h"
 #include "gallivm/lp_bld_misc.h"
 #include "gallivm/lp_bld_jit_sample.h"
-#include "tgsi/tgsi_exec.h"
-#include "tgsi/tgsi_dump.h"
 
 #include "util/u_math.h"
 #include "util/u_pointer.h"
@@ -528,8 +526,8 @@ draw_llvm_create_variant(struct draw_llvm *llvm,
    snprintf(module_name, sizeof(module_name), "draw_llvm_vs_variant%u",
             variant->shader->variants_created);
 
-   if (shader->base.state.ir.nir && llvm->draw->disk_cache_cookie) {
-      draw_get_ir_cache_key(shader->base.state.ir.nir,
+   if (shader->base.state.nir && llvm->draw->disk_cache_cookie) {
+      draw_get_ir_cache_key(shader->base.state.nir,
                             key,
                             shader->variant_key_size,
                             num_inputs,
@@ -546,10 +544,7 @@ draw_llvm_create_variant(struct draw_llvm *llvm,
    create_vs_jit_types(variant);
 
    if (gallivm_debug & (GALLIVM_DEBUG_TGSI | GALLIVM_DEBUG_IR)) {
-      if (llvm->draw->vs.vertex_shader->state.type == PIPE_SHADER_IR_TGSI)
-         tgsi_dump(llvm->draw->vs.vertex_shader->state.tokens, 0);
-      else
-         nir_print_shader(llvm->draw->vs.vertex_shader->state.ir.nir, stderr);
+      nir_print_shader(llvm->draw->vs.vertex_shader->state.nir, stderr);
       draw_llvm_dump_variant_key(&variant->key);
    }
 
@@ -619,7 +614,6 @@ generate_vs(struct draw_llvm *llvm,
             bool clamp_vertex_color,
             struct lp_build_mask_context *bld_mask)
 {
-   const struct tgsi_token *tokens = llvm->draw->vs.vertex_shader->state.tokens;
    LLVMValueRef consts_ptr =
       lp_jit_resources_constants(variant->gallivm, variant->resources_type, resources_ptr);
    LLVMValueRef ssbos_ptr =
@@ -644,18 +638,10 @@ generate_vs(struct draw_llvm *llvm,
    params.ssbo_ptr = ssbos_ptr;
    params.image = draw_image;
 
-   if (llvm->draw->vs.vertex_shader->state.ir.nir &&
-       llvm->draw->vs.vertex_shader->state.type == PIPE_SHADER_IR_NIR) {
-      lp_build_nir_soa(variant->gallivm,
-                       llvm->draw->vs.vertex_shader->state.ir.nir,
-                       &params,
-                       outputs);
-   } else {
-      lp_build_tgsi_soa(variant->gallivm,
-                        tokens,
-                        &params,
-                        outputs);
-   }
+   lp_build_nir_soa(variant->gallivm,
+                    llvm->draw->vs.vertex_shader->state.nir,
+                    &params,
+                    outputs);
 
    if (clamp_vertex_color) {
       const struct tgsi_shader_info *info = &llvm->draw->vs.vertex_shader->info;
@@ -2381,7 +2367,6 @@ draw_gs_llvm_generate(struct draw_llvm *llvm,
    char func_name[64];
    struct lp_type gs_type;
    struct draw_gs_llvm_iface gs_iface;
-   const struct tgsi_token *tokens = variant->shader->base.state.tokens;
    LLVMValueRef consts_ptr;
    LLVMValueRef ssbos_ptr;
    LLVMValueRef outputs[PIPE_MAX_SHADER_OUTPUTS][TGSI_NUM_CHANNELS];
@@ -2499,10 +2484,7 @@ draw_gs_llvm_generate(struct draw_llvm *llvm,
    }
 
    if (gallivm_debug & (GALLIVM_DEBUG_TGSI | GALLIVM_DEBUG_IR)) {
-      if (llvm->draw->gs.geometry_shader->state.type == PIPE_SHADER_IR_TGSI)
-         tgsi_dump(tokens, 0);
-      else
-         nir_print_shader(llvm->draw->gs.geometry_shader->state.ir.nir, stderr);
+      nir_print_shader(llvm->draw->gs.geometry_shader->state.nir, stderr);
       draw_gs_llvm_dump_variant_key(&variant->key);
    }
 
@@ -2524,16 +2506,10 @@ draw_gs_llvm_generate(struct draw_llvm *llvm,
    params.image = image;
    params.gs_vertex_streams = variant->shader->base.num_vertex_streams;
 
-   if (llvm->draw->gs.geometry_shader->state.type == PIPE_SHADER_IR_TGSI)
-      lp_build_tgsi_soa(variant->gallivm,
-                        tokens,
-                        &params,
-                        outputs);
-   else
-      lp_build_nir_soa(variant->gallivm,
-                       llvm->draw->gs.geometry_shader->state.ir.nir,
-                       &params,
-                       outputs);
+   lp_build_nir_soa(variant->gallivm,
+                    llvm->draw->gs.geometry_shader->state.nir,
+                    &params,
+                    outputs);
 
    lp_bld_llvm_sampler_soa_destroy(sampler);
    lp_bld_llvm_image_soa_destroy(image);
@@ -2572,8 +2548,8 @@ draw_gs_llvm_create_variant(struct draw_llvm *llvm,
 
    memcpy(&variant->key, key, shader->variant_key_size);
 
-   if (shader->base.state.ir.nir && llvm->draw->disk_cache_cookie) {
-      draw_get_ir_cache_key(shader->base.state.ir.nir,
+   if (shader->base.state.nir && llvm->draw->disk_cache_cookie) {
+      draw_get_ir_cache_key(shader->base.state.nir,
                             key,
                             shader->variant_key_size,
                             num_outputs,
@@ -3204,7 +3180,7 @@ draw_tcs_llvm_generate(struct draw_llvm *llvm,
       params.tcs_iface = &tcs_iface.base;
 
       lp_build_nir_soa(variant->gallivm,
-                       llvm->draw->tcs.tess_ctrl_shader->state.ir.nir,
+                       llvm->draw->tcs.tess_ctrl_shader->state.nir,
                        &params, NULL);
 
       lp_build_mask_end(&mask);
@@ -3252,8 +3228,8 @@ draw_tcs_llvm_create_variant(struct draw_llvm *llvm,
 
    memcpy(&variant->key, key, shader->variant_key_size);
 
-   if (shader->base.state.ir.nir && llvm->draw->disk_cache_cookie) {
-      draw_get_ir_cache_key(shader->base.state.ir.nir,
+   if (shader->base.state.nir && llvm->draw->disk_cache_cookie) {
+      draw_get_ir_cache_key(shader->base.state.nir,
                             key,
                             shader->variant_key_size,
                             num_outputs,
@@ -3271,7 +3247,7 @@ draw_tcs_llvm_create_variant(struct draw_llvm *llvm,
    create_tcs_jit_types(variant);
 
    if (gallivm_debug & (GALLIVM_DEBUG_TGSI | GALLIVM_DEBUG_IR)) {
-      nir_print_shader(llvm->draw->tcs.tess_ctrl_shader->state.ir.nir, stderr);
+      nir_print_shader(llvm->draw->tcs.tess_ctrl_shader->state.nir, stderr);
       draw_tcs_llvm_dump_variant_key(&variant->key);
    }
 
@@ -3749,7 +3725,7 @@ draw_tes_llvm_generate(struct draw_llvm *llvm,
       params.tes_iface = &tes_iface.base;
 
       lp_build_nir_soa(variant->gallivm,
-                       llvm->draw->tes.tess_eval_shader->state.ir.nir,
+                       llvm->draw->tes.tess_eval_shader->state.nir,
                        &params,
                        outputs);
 
@@ -3803,8 +3779,8 @@ draw_tes_llvm_create_variant(struct draw_llvm *llvm,
             variant->shader->variants_created);
 
    memcpy(&variant->key, key, shader->variant_key_size);
-   if (shader->base.state.ir.nir && llvm->draw->disk_cache_cookie) {
-      draw_get_ir_cache_key(shader->base.state.ir.nir,
+   if (shader->base.state.nir && llvm->draw->disk_cache_cookie) {
+      draw_get_ir_cache_key(shader->base.state.nir,
                             key,
                             shader->variant_key_size,
                             num_outputs,
@@ -3824,7 +3800,7 @@ draw_tes_llvm_create_variant(struct draw_llvm *llvm,
    variant->vertex_header_ptr_type = LLVMPointerType(variant->vertex_header_type, 0);
 
    if (gallivm_debug & (GALLIVM_DEBUG_TGSI | GALLIVM_DEBUG_IR)) {
-      nir_print_shader(llvm->draw->tes.tess_eval_shader->state.ir.nir, stderr);
+      nir_print_shader(llvm->draw->tes.tess_eval_shader->state.nir, stderr);
       draw_tes_llvm_dump_variant_key(&variant->key);
    }
 

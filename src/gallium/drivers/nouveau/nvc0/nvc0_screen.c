@@ -120,7 +120,6 @@ nvc0_init_shader_caps(struct nvc0_screen *screen)
       struct pipe_shader_caps *caps =
          (struct pipe_shader_caps *)&screen->base.base.shader_caps[i];
 
-      caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
       caps->max_instructions =
       caps->max_alu_instructions =
       caps->max_tex_instructions =

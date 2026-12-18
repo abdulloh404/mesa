@@ -75,8 +75,7 @@ v3d_disk_cache_compute_key(struct disk_cache *cache,
 {
         assert(cache);
 
-        assert(uncompiled->base.type == PIPE_SHADER_IR_NIR);
-        nir_shader *nir = uncompiled->base.ir.nir;
+        nir_shader *nir = uncompiled->base.nir;
 
         uint32_t ckey_size = v3d_key_size(nir->info.stage);
         struct v3d_key *ckey = malloc(ckey_size);
@@ -104,8 +103,7 @@ v3d_disk_cache_retrieve(struct v3d_context *v3d,
         if (!cache)
                 return NULL;
 
-        assert(uncompiled->base.type == PIPE_SHADER_IR_NIR);
-        nir_shader *nir = uncompiled->base.ir.nir;
+        nir_shader *nir = uncompiled->base.nir;
 
         cache_key cache_key;
         v3d_disk_cache_compute_key(cache, key, cache_key, uncompiled);
@@ -193,8 +191,7 @@ v3d_disk_cache_store(struct v3d_context *v3d,
         if (!cache)
                 return;
 
-        assert(uncompiled->base.type == PIPE_SHADER_IR_NIR);
-        nir_shader *nir = uncompiled->base.ir.nir;
+        nir_shader *nir = uncompiled->base.nir;
 
         cache_key cache_key;
         v3d_disk_cache_compute_key(cache, key, cache_key, uncompiled);

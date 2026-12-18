@@ -20,6 +20,8 @@
  * OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
  * USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
+
+#include "compiler/glsl_types.h"
 #include "util/u_memory.h"
 #include "util/format/u_format.h"
 #include "util/format/u_format_s3tc.h"
@@ -239,8 +241,6 @@ virgl_init_shader_caps(struct virgl_screen *vscreen)
          i == MESA_SHADER_FRAGMENT || i == MESA_SHADER_COMPUTE ?
          vscreen->caps.caps.v2.max_shader_image_frag_compute :
          vscreen->caps.caps.v2.max_shader_image_other_stages;
-
-      caps->supported_irs = (1 << PIPE_SHADER_IR_TGSI) | (1 << PIPE_SHADER_IR_NIR);
 
       caps->max_hw_atomic_counters =
          VIRGL_SHADER_STAGE_CAP_V2(max_atomic_counters, i);
@@ -828,6 +828,8 @@ virgl_destroy_screen(struct pipe_screen *screen)
 
    slab_destroy_parent(&vscreen->transfer_pool);
 
+   glsl_type_singleton_decref();
+
    if (vws)
       vws->destroy(vws);
 
@@ -1107,6 +1109,8 @@ virgl_create_screen(struct virgl_winsys *vws, const struct pipe_screen_config *c
    screen->no_coherent = virgl_debug & VIRGL_DEBUG_NO_COHERENT;
    screen->tweak_l8_srgb_readback |= !!(virgl_debug & VIRGL_DEBUG_L8_SRGB_ENABLE_READBACK);
    screen->shader_sync |= !!(virgl_debug & VIRGL_DEBUG_SHADER_SYNC);
+
+   glsl_type_singleton_init_or_ref();
 
    for (unsigned i = 0; i <= MESA_SHADER_COMPUTE; i++)
       screen->base.nir_options[i] = &screen->compiler_options;

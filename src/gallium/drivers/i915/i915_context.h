@@ -91,11 +91,8 @@ struct i915_winsys_batchbuffer;
 /** See constant_flags[] below */
 #define I915_CONSTFLAG_USER 0x1f
 
-/**
- * Subclass of pipe_shader_state
- */
 struct i915_fragment_shader {
-   struct pipe_shader_state state;
+   const struct tgsi_token *tokens;
 
    struct tgsi_shader_info info;
 
@@ -315,8 +312,6 @@ struct i915_context {
    int last_fired_vertices;
    int fired_vertices;
    int queued_vertices;
-
-   bool no_log_program_errors;
 
    /** blitter/hw-clear */
    struct blitter_context *blitter;
