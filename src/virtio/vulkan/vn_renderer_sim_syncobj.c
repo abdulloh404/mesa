@@ -17,6 +17,7 @@
 
 struct sim_sync_provider {
    struct util_sync_provider base;
+   struct vn_refcount refcount;
 
    mtx_t mutex;
    struct hash_table *syncobjs;
@@ -281,12 +282,23 @@ sim_syncobj_finalize(struct util_sync_provider *p)
 {
    struct sim_sync_provider *sim = (struct sim_sync_provider *)p;
 
+   if (!vn_refcount_dec(&sim->refcount))
+      return;
+
    /* destroy ht first since syncobj teardown requires sim->ida */
    _mesa_hash_table_destroy(sim->syncobjs, sim_syncobj_destroy_locked);
 
    util_idalloc_fini(&sim->ida);
    mtx_destroy(&sim->mutex);
    free(sim);
+}
+
+static struct util_sync_provider *
+sim_syncobj_clone(struct util_sync_provider *p)
+{
+   struct sim_sync_provider *sim = (struct sim_sync_provider *)p;
+   vn_refcount_inc(&sim->refcount);
+   return p;
 }
 
 struct util_sync_provider *
@@ -302,6 +314,7 @@ vn_renderer_sim_syncobj_get_sync(void)
       return NULL;
    }
 
+   s->refcount = VN_REFCOUNT_INIT(1);
    mtx_init(&s->mutex, mtx_plain);
    util_idalloc_init(&s->ida, 32);
 
@@ -320,7 +333,7 @@ vn_renderer_sim_syncobj_get_sync(void)
       .query = sim_syncobj_query,
       .transfer = NULL,
       .finalize = sim_syncobj_finalize,
-      .clone = NULL,
+      .clone = sim_syncobj_clone,
    };
 
    return &s->base;
