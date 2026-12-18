@@ -1171,8 +1171,7 @@ validate_tex_instr(nir_tex_instr *instr, validate_state *state)
       case nir_tex_src_bias:
          validate_assert(state, instr->op == nir_texop_txb ||
                                    instr->op == nir_texop_tg4 ||
-                                   instr->op == nir_texop_lod ||
-                                   instr->op == nir_texop_sparse_residency_intel);
+                                   instr->op == nir_texop_lod);
          break;
 
       case nir_tex_src_lod:
@@ -1185,9 +1184,7 @@ validate_tex_instr(nir_tex_instr *instr, validate_state *state)
 
       case nir_tex_src_ddx:
       case nir_tex_src_ddy:
-         validate_assert(state,
-                         instr->op == nir_texop_txd ||
-                            instr->op == nir_texop_sparse_residency_intel);
+         validate_assert(state, instr->op == nir_texop_txd);
          break;
 
       case nir_tex_src_texture_deref:

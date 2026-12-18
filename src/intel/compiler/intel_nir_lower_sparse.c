@@ -21,16 +21,6 @@
  * operation.
  * Legacy sampler messages return a packed bit per lane in the first component
  * while efficient 64bit messages return per-lane all-ones/zero values.
- *
- * The tex_* instructions with a compare value need to be lower into 2
- * instructions due to a HW limitation :
- *
- * SKL PRMs, Volume 7: 3D-Media-GPGPU, Messages, SIMD Payloads :
- *
- *    "The Pixel Null Mask field, when enabled via the Pixel Null Mask Enable
- *     will be incorect for sample_c when applied to a surface with 64-bit per
- *     texel format such as R16G16BA16_UNORM. Pixel Null mask Enable may
- *     incorrectly report pixels as referencing a Null surface."
  */
 
 static void
@@ -108,7 +98,7 @@ lower_sparse_image_load(nir_builder *b, nir_intrinsic_instr *intrin, bool jay)
 
    nir_def *txf =
       nir_build_tex(b,
-                    jay ? nir_texop_sparse_residency_txf_intel : nir_texop_txf,
+                    nir_texop_txf,
                     coord,
                     .texture_offset = bindless ? NULL : intrin->src[0].ssa,
                     .texture_handle = bindless ? intrin->src[0].ssa : NULL,
@@ -122,78 +112,6 @@ lower_sparse_image_load(nir_builder *b, nir_intrinsic_instr *intrin, bool jay)
    nir_def_rewrite_uses(
       &intrin->def,
       nir_vec(b, dests, intrin->num_components));
-}
-
-static bool
-split_tex_residency(nir_builder *b, nir_tex_instr *tex, bool jay)
-{
-   int compare_idx = nir_tex_instr_src_index(tex, nir_tex_src_comparator);
-
-   if (!jay && compare_idx == -1)
-      return false;
-
-   b->cursor = nir_after_instr(&tex->instr);
-
-   /* Clone the original instruction */
-   nir_tex_instr *sparse_tex =
-      nir_instr_as_tex(nir_instr_clone(b->shader, &tex->instr));
-   nir_def_init(&sparse_tex->instr, &sparse_tex->def,
-                tex->def.num_components, tex->def.bit_size);
-   nir_builder_instr_insert(b, &sparse_tex->instr);
-
-   if (jay) {
-      sparse_tex->op = tex->op == nir_texop_txf ?
-                       nir_texop_sparse_residency_txf_intel :
-                       nir_texop_sparse_residency_intel;
-      sparse_tex->def.num_components = 2;
-   }
-
-   /* txl/txb/tex and tg4 both access the same pixels for residency checking
-    * purposes, but using the former for residency-only queries lets us mask
-    * out unwanted color components, using fewer registers.
-    */
-   if (tex->op == nir_texop_tg4) {
-      if (sparse_tex->is_gather_implicit_lod) {
-         assert(nir_tex_instr_src_index(sparse_tex, nir_tex_src_lod) == -1);
-      } else if (nir_tex_instr_src_index(sparse_tex, nir_tex_src_lod) == -1 &&
-                 nir_tex_instr_src_index(sparse_tex, nir_tex_src_bias) == -1) {
-         /* Add explicit LOD 0 */
-         nir_builder bb = nir_builder_at(nir_after_instr(&tex->instr));
-         nir_tex_instr_add_src(sparse_tex, nir_tex_src_lod,
-                            nir_imm_int(&bb, 0));
-      }
-
-      if (jay)
-         ;
-      else if (nir_tex_instr_src_index(sparse_tex, nir_tex_src_bias) >= 0)
-         sparse_tex->op = nir_texop_txb;
-      else if (sparse_tex->is_gather_implicit_lod)
-         sparse_tex->op = nir_texop_tex;
-      else
-         sparse_tex->op = nir_texop_txl;
-
-      sparse_tex->component = 0;
-      sparse_tex->is_gather_implicit_lod = false;
-   }
-
-   /* Drop the compare source on the cloned instruction */
-   if (compare_idx != -1)
-      nir_tex_instr_remove_src(sparse_tex, compare_idx);
-
-   /* Drop the residency query on the original tex instruction */
-   tex->is_sparse = false;
-   tex->def.num_components = tex->def.num_components - 1;
-
-   nir_def *new_comps[NIR_MAX_VEC_COMPONENTS];
-   for (unsigned i = 0; i < tex->def.num_components; i++)
-      new_comps[i] = nir_channel(b, &tex->def, i);
-   new_comps[tex->def.num_components] =
-      nir_channel(b, &sparse_tex->def, sparse_tex->def.num_components - 1);
-
-   nir_def *new_vec = nir_vec(b, new_comps, tex->def.num_components + 1);
-
-   nir_def_rewrite_uses_after(&tex->def, new_vec);
-   return true;
 }
 
 static bool
@@ -221,11 +139,6 @@ lower_sparse_intrinsics(nir_builder *b, nir_instr *instr, void *cb_data)
       default:
          return false;
       }
-   }
-
-   case nir_instr_type_tex: {
-      nir_tex_instr *tex = nir_instr_as_tex(instr);
-      return tex->is_sparse && split_tex_residency(b, tex, jay);
    }
 
    default:
