@@ -697,6 +697,8 @@ bool
 etna_ml_operation_supported(struct pipe_ml_device *pdevice,
                             const struct pipe_ml_operation *operation)
 {
+   struct etna_screen *screen = etna_ml_device_screen(pdevice);
+   unsigned nn_core_version = screen->specs.nn_core_version;
    bool supported = false;
 
    for (unsigned i = 0; i < operation->input_count; i++) {
@@ -717,7 +719,7 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
          struct pipe_tensor *output_tensor = operation->output_tensors[0];
 
          // Dilation, per-axis quantization and missing biases not yet
-         // implemented
+         // implemented. Non-square kernels only work on V8 with stride one.
          if (bias_tensor &&
              tensor_quantization_supported(input_tensor) &&
              tensor_quantization_supported(weight_tensor) &&
@@ -725,6 +727,9 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
              tensor_quantization_supported(output_tensor) &&
              operation->conv.dilation_width_factor == 1 &&
              operation->conv.dilation_height_factor == 1 &&
+             (weight_tensor->dims[1] == weight_tensor->dims[2] ||
+              (nn_core_version >= 8 &&
+               operation->conv.stride_x == 1 && operation->conv.stride_y == 1)) &&
              convolution_activation_supported(operation)) {
             supported = true;
          }

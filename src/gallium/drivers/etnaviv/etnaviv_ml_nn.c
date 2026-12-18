@@ -788,8 +788,8 @@ etna_ml_lower_add_v8(struct etna_ml_subgraph *subgraph,
       operation->output_height = poperation->output_tensors[0]->dims[2] * poperation->output_tensors[0]->dims[3];
       operation->output_channels = poperation->output_tensors[0]->dims[1];
 
-      operation->weight_width = 1;
-      operation->weight_height = operation->input_width;
+      operation->weight_width = operation->input_width;
+      operation->weight_height = 1;
    } else if (input_channels % 3 == 0 &&
               input_height * input_width <= max_input_dim) {
       operation->input_width = 3;
@@ -800,8 +800,8 @@ etna_ml_lower_add_v8(struct etna_ml_subgraph *subgraph,
       operation->output_height = poperation->output_tensors[0]->dims[1] * poperation->output_tensors[0]->dims[2];
       operation->output_channels = poperation->output_tensors[0]->dims[3];
 
-      operation->weight_width = 1;
-      operation->weight_height = operation->input_width;
+      operation->weight_width = operation->input_width;
+      operation->weight_height = 1;
    } else {
       operation->input_width = input_width;
       operation->input_height = input_height;
@@ -1053,6 +1053,7 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    } else {
       SWAP(input_width, input_height);
       SWAP(output_width, output_height);
+      SWAP(weight_width, weight_height);
    }
 
    etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
@@ -1175,7 +1176,7 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
       image_cache_size = 0;
    } else {
       unsigned in_image_tile_x_size = map->out_image_tile_x_size + weight_width - 1;
-      unsigned in_image_tile_y_size = map->out_image_tile_y_size + weight_width - 1;
+      unsigned in_image_tile_y_size = map->out_image_tile_y_size + weight_height - 1;
       image_cache_size = in_image_tile_x_size * in_image_tile_y_size;
       image_cache_size = align(image_cache_size, 16);
       image_cache_size *= input_channels;
