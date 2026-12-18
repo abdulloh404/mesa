@@ -23,8 +23,8 @@ issues:
         'ethosu': 'ethosu'
         'earthqaic': 'earthqaic'
         'etnaviv': 'etnaviv'
-        'freedreno': 'freedreno'
-        'freedreno/ir3': ['freedreno', 'ir3']
+        'freedreno': '🐉::freedreno'
+        'freedreno/ir3': ['🐉::freedreno', '🐉::ir3']
         'gallium': 'gallium'
         'gbm': 'gbm'
         'gfxstream': 'gfxstream'
@@ -80,7 +80,7 @@ issues:
         'tegra': 'tegra'
         'tgsi': 'TGSI'
         'torx': 'torx'
-        'turnip': 'turnip'
+        'turnip': '🐉::turnip'
         'util': 'util'
         'v3d': 'v3d'
         'vaapi': 'VA-API'
@@ -120,14 +120,14 @@ merge_requests:
         '^bin/ci/': ['CI']
         '^.ci-farms(-disabled)?/': ['CI']
         '^.ci-farms(-disabled)?/austriancoder': ['etnaviv']
-        '^.ci-farms(-disabled)?/collabora': ['radeonsi', 'RADV', 'iris', 'ANV', 'panfrost', 'panvk', 'freedreno', 'turnip', 'venus', 'zink']
+        '^.ci-farms(-disabled)?/collabora': ['radeonsi', 'RADV', 'iris', 'ANV', 'panfrost', 'panvk', '🐉::freedreno', '🐉::turnip', 'venus', 'zink']
         '^.ci-farms(-disabled)?/igalia': ['vc4', 'v3d', 'v3dv']
         '^.ci-farms(-disabled)?/imagination': ['powervr']
-        '^.ci-farms(-disabled)?/lumag': ['freedreno']
+        '^.ci-farms(-disabled)?/lumag': ['🐉::freedreno']
         '^.ci-farms(-disabled)?/ondracka': ['r300', 'i915g']
-        '^.ci-farms(-disabled)?/qualcomm': ['freedreno', 'turnip']
-        '^.ci-farms(-disabled)?/valve-kws': ['radeonsi', 'RADV', 'NVK', 'freedreno', 'turnip', 'zink']
-        '^.ci-farms(-disabled)?/valve-mupuf': ['radeonsi', 'RADV', 'NVK', 'freedreno', 'turnip', 'zink']
+        '^.ci-farms(-disabled)?/qualcomm': ['🐉::freedreno', '🐉::turnip']
+        '^.ci-farms(-disabled)?/valve-kws': ['radeonsi', 'RADV', 'NVK', '🐉::freedreno', '🐉::turnip', 'zink']
+        '^.ci-farms(-disabled)?/valve-mupuf': ['radeonsi', 'RADV', 'NVK', '🐉::freedreno', '🐉::turnip', 'zink']
         '^.*/gitlab-ci(-inc)?.yml': ['CI']
         '^.*/ci/deqp-.*\.toml': ['CI']
         '^.*/ci/.*-(fails|flakes|skips)\.txt': ['CI-Expectations']
@@ -174,21 +174,21 @@ merge_requests:
         '^src/egl/': ['EGL']
         '^src/egl/drivers/wgl/': ['wgl']
         '^src/etnaviv/': ['etnaviv']
-        '^src/freedreno/common/': ['freedreno']
-        '^src/freedreno/computerator/': ['freedreno']
-        '^src/freedreno/decode/': ['freedreno']
-        '^src/freedreno/drm-shim/': ['freedreno']
-        '^src/freedreno/drm/': ['freedreno']
-        '^src/freedreno/ds/': ['freedreno']
-        '^src/freedreno/fdl/': ['freedreno']
-        '^src/freedreno/ir2/': ['freedreno']
-        '^src/freedreno/ir3/': ['ir3']
-        '^src/freedreno/isa/': ['freedreno']
-        '^src/freedreno/perfcntrs/': ['freedreno']
-        '^src/freedreno/qrisc/': ['freedreno']
-        '^src/freedreno/registers/': ['freedreno']
-        '^src/freedreno/rnn/': ['freedreno']
-        '^src/freedreno/vulkan/': ['turnip']
+        '^src/freedreno/common/': ['🐉::freedreno']
+        '^src/freedreno/computerator/': ['🐉::freedreno']
+        '^src/freedreno/decode/': ['🐉::freedreno']
+        '^src/freedreno/drm-shim/': ['🐉::freedreno']
+        '^src/freedreno/drm/': ['🐉::freedreno']
+        '^src/freedreno/ds/': ['🐉::freedreno']
+        '^src/freedreno/fdl/': ['🐉::freedreno']
+        '^src/freedreno/ir2/': ['🐉::freedreno']
+        '^src/freedreno/ir3/': ['🐉::ir3']
+        '^src/freedreno/isa/': ['🐉::freedreno']
+        '^src/freedreno/perfcntrs/': ['🐉::freedreno']
+        '^src/freedreno/qrisc/': ['🐉::freedreno']
+        '^src/freedreno/registers/': ['🐉::freedreno']
+        '^src/freedreno/rnn/': ['🐉::freedreno']
+        '^src/freedreno/vulkan/': ['🐉::turnip']
         '^src/gallium/auxiliary/': ['gallium']
         '^src/gallium/auxiliary/nir/': ['NIR']
         '^src/gallium/auxiliary/nir/.*tgsi.*': ['TGSI']
@@ -200,7 +200,7 @@ merge_requests:
         '^src/gallium/drivers/ethosu/': ['ethosu']
         '^src/gallium/drivers/earthqaic/': ['earthqaic']
         '^src/gallium/drivers/etnaviv/': ['etnaviv']
-        '^src/gallium/drivers/freedreno/': ['freedreno']
+        '^src/gallium/drivers/freedreno/': ['🐉::freedreno']
         '^src/gallium/drivers/grate/': ['tegra']
         '^src/gallium/drivers/i915/': ['i915g']
         '^src/gallium/drivers/iris/': ['iris']
@@ -245,7 +245,7 @@ merge_requests:
         '^src/gallium/winsys/d3d12/': ['d3d12']
         '^src/gallium/winsys/ethosu/': ['ethosu']
         '^src/gallium/winsys/etnaviv/': ['etnaviv']
-        '^src/gallium/winsys/freedreno/': ['freedreno']
+        '^src/gallium/winsys/freedreno/': ['🐉::freedreno']
         '^src/gallium/winsys/grate/': ['tegra']
         '^src/gallium/winsys/i915/': ['i915g']
         '^src/gallium/winsys/iris/': ['iris']
