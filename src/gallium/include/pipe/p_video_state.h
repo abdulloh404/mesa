@@ -390,9 +390,6 @@ struct pipe_h264_pps
 
    uint8_t  entropy_coding_mode_flag;
    uint8_t  bottom_field_pic_order_in_frame_present_flag;
-   uint8_t  num_slice_groups_minus1;
-   uint8_t  slice_group_map_type;
-   uint8_t  slice_group_change_rate_minus1;
    uint8_t  num_ref_idx_l0_default_active_minus1;
    uint8_t  num_ref_idx_l1_default_active_minus1;
    uint8_t  weighted_pred_flag;
