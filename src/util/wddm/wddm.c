@@ -13,6 +13,9 @@
 #include <d3dkmthk.h>
 #include <d3dukmdt.h>
 
+#include <limits.h>
+#include <wchar.h>
+
 #include "util/log.h"
 #include "util/u_math.h"
 
@@ -397,17 +400,22 @@ wddm_escape(struct wddm_device *device,
 
 uint32_t
 wddm_create_context_virtual(const struct wddm_device *device,
-                            uint32_t node, bool hw_queue, bool sync_only,
+                            const struct wddm_context_create_info *info,
                             struct wddm_exec_context_virtual *ctx)
 {
    D3DKMT_CREATECONTEXTVIRTUAL create = {
       .hDevice = device->handle,
-      .NodeOrdinal = node,
+      .NodeOrdinal = info->node,
+      /* Bitmask of physical adapters in a linked adapter; only adapter 0 is supported */
+      .EngineAffinity = 1,
       .ClientHint = D3DKMT_CLIENTHINT_VULKAN,
       .Flags = {
-         .HwQueueSupported = hw_queue,
-         .SynchronizationOnly = sync_only,
+         .HwQueueSupported = info->hw_queue,
+         .SynchronizationOnly = info->sync_only,
+         .DisableGpuTimeout = info->disable_gpu_timeout,
       },
+      .pPrivateDriverData = info->priv,
+      .PrivateDriverDataSize = info->priv_size,
    };
    NTSTATUS status = device->adapter->cb.create_context_virtual(&create);
    if (NT_SUCCESS(status))
@@ -430,10 +438,16 @@ wddm_destroy_context_virtual(const struct wddm_device *device,
 uint32_t
 wddm_create_hw_queue(const struct wddm_device *device,
                      const struct wddm_exec_context_virtual *ctx,
+                     const struct wddm_hw_queue_create_info *info,
                      struct wddm_hw_queue *hw_queue)
 {
    D3DKMT_CREATEHWQUEUE create = {
       .hHwContext = ctx->kmt,
+      .Flags = {
+         .DisableGpuTimeout = info->disable_gpu_timeout,
+      },
+      .pPrivateDriverData = info->priv,
+      .PrivateDriverDataSize = info->priv_size,
    };
    NTSTATUS status = device->adapter->cb.create_hw_queue(&create);
    if (!NT_SUCCESS(status))
@@ -493,18 +507,20 @@ wddm_destroy_paging_queue(const struct wddm_device *device,
 
 uint32_t
 wddm_create_sync(const struct wddm_device *device,
-                 uint64_t initial_value, bool shared,
+                 const struct wddm_sync_create_info *create_info,
                  struct wddm_sync *sync)
 {
    D3DDDI_SYNCHRONIZATIONOBJECTINFO2 info = {
       .Type = D3DDDI_MONITORED_FENCE,
       .Flags = {
-         .Shared = shared,
-         .NtSecuritySharing = shared,
-         .NoGPUAccess = true,
+         .Shared = create_info->shared,
+         .NtSecuritySharing = create_info->shared,
+         .NoGPUAccess = !create_info->gpu_access,
       },
       .MonitoredFence = {
-         .InitialFenceValue = initial_value,
+         .InitialFenceValue = create_info->initial_value,
+         /* Physical adapters the fence is mapped on; only adapter 0 is supported */
+         .EngineAffinity = 1,
       },
    };
 
@@ -524,15 +540,16 @@ wddm_create_sync(const struct wddm_device *device,
 uint32_t
 wddm_open_sync_from_nt_handle(const struct wddm_device *device,
                               uintptr_t nt_handle,
+                              bool shared, bool gpu_access,
                               struct wddm_sync *sync)
 {
    D3DKMT_OPENSYNCOBJECTFROMNTHANDLE2 open = {
       .hNtHandle = (HANDLE) nt_handle,
       .hDevice = device->handle,
       .Flags = {
-         .Shared = true,
-         .NtSecuritySharing = true,
-         .NoGPUAccess = true,
+         .Shared = shared,
+         .NtSecuritySharing = shared,
+         .NoGPUAccess = !gpu_access,
       },
    };
    NTSTATUS status = device->adapter->cb.open_sync_object_from_nt_handle2(&open);
@@ -749,31 +766,38 @@ wddm_submit_command_to_hw_queue(const struct wddm_device *device,
 
 uint32_t
 wddm_allocate_bo(const struct wddm_device *device,
-                 void *res_priv, uint32_t res_priv_size,
-                 void *alloc_priv, uint32_t alloc_priv_size,
-                 const void *d3d_ext, bool shared, bool nt_shared,
+                 const struct wddm_bo_create_info *info,
                  struct wddm_bo *bo)
 {
    /* TODO: consumed by the D3DDDI backend once it is wired up */
-   (void)d3d_ext;
+   (void)info->d3d_ext;
 
    memset(bo, 0, sizeof(*bo));
 
    D3DDDI_ALLOCATIONINFO2 alloc_info = {
-      .pPrivateDriverData = alloc_priv,
-      .PrivateDriverDataSize = alloc_priv_size,
+      .pSystemMem = info->host_ptr,
+      .pPrivateDriverData = info->alloc_priv,
+      .PrivateDriverDataSize = info->alloc_priv_size,
+      /* Primaries (display scanout) are not supported */
+      .VidPnSourceId = D3DDDI_ID_UNINITIALIZED,
+      .Flags = {
+         .OverridePriority = info->priority != 0,
+      },
+      .Priority = info->priority,
    };
 
    D3DKMT_CREATEALLOCATION alloc = {
       .hDevice = device->handle,
-      .pPrivateDriverData = res_priv,
-      .PrivateDriverDataSize = res_priv_size,
+      .pPrivateDriverData = info->res_priv,
+      .PrivateDriverDataSize = info->res_priv_size,
       .NumAllocations = 1,
       .pAllocationInfo2 = &alloc_info,
       .Flags = {
          .CreateResource = 1,
-         .CreateShared = shared,
-         .NtSecuritySharing = shared && nt_shared,
+         .CreateShared = info->shared,
+         .NtSecuritySharing = info->shared && info->nt_shared,
+         .NonSecure = info->non_secure,
+         .ReadOnly = info->read_only,
       },
    };
    NTSTATUS status = device->adapter->cb.create_allocation2(&alloc);
@@ -788,13 +812,18 @@ wddm_allocate_bo(const struct wddm_device *device,
 }
 
 uint32_t
-wddm_destroy_bo(const struct wddm_device *device, struct wddm_bo *bo)
+wddm_destroy_bo(const struct wddm_device *device, struct wddm_bo *bo,
+                bool assume_not_in_use, bool synchronous)
 {
    D3DKMT_DESTROYALLOCATION2 destroy = {
       .hDevice = device->handle,
       .hResource = bo->resource.kmt.local,
       .AllocationCount = bo->resource.kmt.local == 0 ? 1 : 0,
       .phAllocationList = bo->resource.kmt.local == 0 ? &bo->allocation : NULL,
+      .Flags = {
+         .AssumeNotInUse = assume_not_in_use,
+         .SynchronousDestroy = synchronous,
+      },
    };
    NTSTATUS status = device->adapter->cb.destroy_allocation2(&destroy);
    memset(bo, 0, sizeof(*bo));
@@ -835,11 +864,12 @@ wddm_make_resident(const struct wddm_device *device,
                    uint64_t *paging_fence_value)
 {
    D3DKMT_HANDLE alloc = bo->allocation;
+   UINT priority = 1;
    D3DDDI_MAKERESIDENT make_resident = {
       .hPagingQueue = queue->handle,
       .NumAllocations = 1,
       .AllocationList = &alloc,
-      .PriorityList = NULL,
+      .PriorityList = &priority,
       .Flags = {
           .MustSucceed = 1,
       },
@@ -1022,18 +1052,53 @@ wddm_unlock(struct wddm_device *device,
    return device->adapter->cb.unlock2(&unlock);
 }
 
+/* Initializes attr for a named object. name may be NULL for an unnamed
+ * object; object_name is storage for the UNICODE_STRING and must outlive attr.
+ */
+static uint32_t
+wddm_init_object_attributes(const wchar_t *name, ULONG attributes,
+                            void *security_descriptor,
+                            UNICODE_STRING *object_name,
+                            OBJECT_ATTRIBUTES *attr)
+{
+   UNICODE_STRING *pname = NULL;
+   if (name) {
+      /* UNICODE_STRING lengths are USHORT byte counts, terminator excluded. */
+      const size_t len = wcslen(name);
+      if (len == 0 || len > (USHRT_MAX / sizeof(WCHAR)) - 1)
+         return STATUS_OBJECT_NAME_INVALID;
+
+      *object_name = (UNICODE_STRING) {
+         .Length = (USHORT)(len * sizeof(WCHAR)),
+         .MaximumLength = (USHORT)((len + 1) * sizeof(WCHAR)),
+         .Buffer = (PWSTR)name,
+      };
+      pname = object_name;
+   }
+
+   InitializeObjectAttributes(attr, pname, attributes, NULL, security_descriptor);
+   return STATUS_SUCCESS;
+}
+
 uint32_t
 wddm_share_objects(const struct wddm_device *device,
-                   uint32_t access,
+                   const struct wddm_share_info *info,
                    uint32_t num_handles,
                    const uint32_t *handles,
                    uintptr_t *nt_handle)
 {
+   UNICODE_STRING object_name;
    OBJECT_ATTRIBUTES attr;
-   InitializeObjectAttributes(&attr, NULL, OBJ_INHERIT, NULL, NULL);
+   NTSTATUS status = wddm_init_object_attributes(info->name,
+                                                 info->inherit_handle ? OBJ_INHERIT : 0,
+                                                 info->security_descriptor,
+                                                 &object_name, &attr);
+   if (!NT_SUCCESS(status))
+      return status;
+
    HANDLE out = NULL;
-   NTSTATUS status = device->adapter->cb.share_objects(
-      num_handles, (D3DKMT_HANDLE *) handles, &attr, access, &out);
+   status = device->adapter->cb.share_objects(
+      num_handles, (D3DKMT_HANDLE *) handles, &attr, info->access, &out);
    if (NT_SUCCESS(status))
       *nt_handle = (uintptr_t)out;
    return status;
