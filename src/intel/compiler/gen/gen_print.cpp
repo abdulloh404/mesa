@@ -468,7 +468,9 @@ private:
 
          field_sep(SEND_SRC0_COLUMN);
          print_send_reg(inst->src[0], true,
-                        translated_send_as_opcode
+                        translated_send_as_opcode ||
+                        inst->opcode == GEN_OP_SENDG ||
+                        inst->opcode == GEN_OP_SENDGC
                            ? gen_inst_send_src0_len(inst)
                            : -1);
 
@@ -501,7 +503,23 @@ private:
 
          field_sep(SEND_EX_DESC_COLUMN);
          if (inst->opcode == GEN_OP_SENDG || inst->opcode == GEN_OP_SENDGC) {
-            hex_pad0_64(inst->send.combined_desc);
+            if (inst->send.indirect_desc[0].nr == GEN_ARF_SCALAR) {
+               format("s%u.%u",
+                      inst->send.indirect_desc[0].nr & 0xf,
+                      (unsigned)(inst->send.indirect_desc[0].subnr / sizeof(uint64_t)));
+            } else {
+               text("null:0");
+            }
+
+            field_sep(SEND_DESC_COLUMN);
+            format("0x%" PRIX64, inst->send.combined_desc);
+
+            if (inst->send.indirect_desc[1].nr == GEN_ARF_SCALAR) {
+               field_sep(SEND_DESC_COLUMN);
+               format("s%u.%u",
+                      inst->send.indirect_desc[1].nr & 0xf,
+                      (unsigned)(inst->send.indirect_desc[1].subnr / sizeof(uint64_t)));
+            }
          } else {
             print_send_ex_desc();
 
@@ -917,7 +935,10 @@ private:
       if (inst->no_dd_clear)                            { next(); text("NoDDClr"); }
       if (inst->thread_control == GEN_THREAD_SWITCH)    { next(); text("Switch"); }
       if (inst->fusion_control)                         { next(); text("Serialize"); }
-      if (gen_inst_is_send(inst) && inst->send.ex_bso)  { next(); text("ExBSO"); }
+      if (gen_inst_is_send(inst) && inst->send.ex_bso &&
+          inst->opcode != GEN_OP_SENDG && inst->opcode != GEN_OP_SENDGC) {
+         next(); text("ExBSO");
+      }
 
       if (inst->swsb.regdist || inst->swsb.mode) {
          next();
@@ -948,8 +969,19 @@ private:
    void
    print_send_lengths()
    {
-      if (inst->opcode == GEN_OP_SENDG || inst->opcode == GEN_OP_SENDGC)
+      if (inst->opcode == GEN_OP_SENDG || inst->opcode == GEN_OP_SENDGC) {
+         const enum lsc_opcode op =
+            (enum lsc_opcode)gen_64bit_msg_desc_get_opcode(inst->send.combined_desc);
+         const unsigned bytes =
+            lsc_data_size_register_bytes(
+               gen_lsc_64bit_msg_desc_get_data_size(inst->send.combined_desc)) *
+            inst->exec_size;
+
+         text(lsc_opcode_is_store(op) ? "wr:" : "rd:");
+         uint(bytes);
+         text(" B; ");
          return;
+      }
 
       const gen_message_desc msg =
          gen_message_desc_decode(devinfo, inst->send.desc_imm);
@@ -1280,11 +1312,9 @@ private:
          case GEN_SFID_SLM:
          case GEN_SFID_UGM: {
             enum lsc_addr_type_size addr_type_size = gen_lsc_64bit_msg_desc_get_addr_size_and_type(inst->send.combined_desc);
-            addr_type_size_name = gen_lsc_addr_type_size_to_string(addr_type_size);
-            if (!addr_type_size_name) {
-               text(".?");
-               return true;
-            }
+            addr_type_size_name =
+               addr_type_size == LSC_ADDR_TYPE_SIZE_STATEFUL_A32_INDEX ?
+               "a32" : "a64";
             break;
          }
          case GEN_SFID_TGM: {
@@ -1333,6 +1363,19 @@ private:
       default:
          unknown();
          return false;
+      }
+
+      if (inst->send.indirect_desc[0].nr == GEN_ARF_SCALAR &&
+          (inst->send.sfid == GEN_SFID_SLM ||
+           inst->send.sfid == GEN_SFID_TGM ||
+           inst->send.sfid == GEN_SFID_UGM)) {
+         const enum lsc_addr_type_size addr_type_size =
+            gen_lsc_64bit_msg_desc_get_addr_size_and_type(inst->send.combined_desc);
+         format(" surf[s%u.%u,%u][src0]",
+                inst->send.indirect_desc[0].nr & 0xf,
+                (unsigned)(inst->send.indirect_desc[0].subnr / sizeof(uint64_t)),
+                addr_type_size == LSC_ADDR_TYPE_SIZE_STATEFUL_A32_INDEX ? 1u : 2u);
+         return true;
       }
 
       for (int i = 0; i < 2; i++) {
