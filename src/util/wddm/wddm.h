@@ -76,6 +76,47 @@ struct wddm_hw_queue {
    struct wddm_sync progress_fence;
 };
 
+struct wddm_context_create_info {
+   uint32_t node;
+   bool hw_queue;
+   bool sync_only;
+   bool disable_gpu_timeout;
+
+   void *priv;
+   uint32_t priv_size;
+};
+
+struct wddm_hw_queue_create_info {
+   bool disable_gpu_timeout;
+
+   void *priv;
+   uint32_t priv_size;
+};
+
+struct wddm_sync_create_info {
+   uint64_t initial_value;
+   bool shared;
+   bool gpu_access;  /* also makes the fence value 64-bit */
+};
+
+struct wddm_bo_create_info {
+   void *res_priv;
+   uint32_t res_priv_size;
+   void *alloc_priv;
+   uint32_t alloc_priv_size;
+
+   const void *host_ptr;
+   uint32_t priority; /* D3DDDI_ALLOCATIONPRIORITY_*, 0 keeps the default */
+
+   bool shared;
+   bool nt_shared;
+   bool non_secure;
+   bool read_only;
+
+   /* TODO: consumed by the D3DDDI backend once it is wired up */
+   const void *d3d_ext;
+};
+
 struct wddm_bo_open_info {
    struct wddm_bo bo;
 
@@ -131,7 +172,7 @@ uint32_t wddm_escape(struct wddm_device *device,
                      void *priv, uint32_t priv_size);
 
 uint32_t wddm_create_context_virtual(const struct wddm_device *device,
-                                     uint32_t node, bool hw_queue, bool sync_only,
+                                     const struct wddm_context_create_info *info,
                                      struct wddm_exec_context_virtual *ctx);
 
 uint32_t wddm_destroy_context_virtual(const struct wddm_device *device,
@@ -139,6 +180,7 @@ uint32_t wddm_destroy_context_virtual(const struct wddm_device *device,
 
 uint32_t wddm_create_hw_queue(const struct wddm_device *device,
                               const struct wddm_exec_context_virtual *ctx,
+                              const struct wddm_hw_queue_create_info *info,
                               struct wddm_hw_queue *hw_queue);
 
 uint32_t wddm_destroy_hw_queue(const struct wddm_device *device,
@@ -152,11 +194,12 @@ uint32_t wddm_destroy_paging_queue(const struct wddm_device *device,
                                    struct wddm_paging_queue *queue);
 
 uint32_t wddm_create_sync(const struct wddm_device *device,
-                          uint64_t initial_value, bool shared,
+                          const struct wddm_sync_create_info *info,
                           struct wddm_sync *sync);
 
 uint32_t wddm_open_sync_from_nt_handle(const struct wddm_device *device,
                                        uintptr_t nt_handle,
+                                       bool shared, bool gpu_access,
                                        struct wddm_sync *sync);
 
 uint32_t wddm_destroy_sync(const struct wddm_device *device,
@@ -226,12 +269,11 @@ uint32_t wddm_submit_command_to_hw_queue(const struct wddm_device *device,
                                          uint32_t *written_primaries);
 
 uint32_t wddm_allocate_bo(const struct wddm_device *device,
-                          void *res_priv, uint32_t res_priv_size,
-                          void *alloc_priv, uint32_t alloc_priv_size,
-                          const void *d3d_ext, bool shared, bool nt_shared,
+                          const struct wddm_bo_create_info *info,
                           struct wddm_bo *bo);
 
-uint32_t wddm_destroy_bo(const struct wddm_device *device, struct wddm_bo *bo);
+uint32_t wddm_destroy_bo(const struct wddm_device *device, struct wddm_bo *bo,
+                         bool assume_not_in_use, bool synchronous);
 
 uint32_t wddm_map_gpu_va(const struct wddm_device *device,
                          const struct wddm_paging_queue *queue,
@@ -256,8 +298,18 @@ uint32_t wddm_lock(struct wddm_device *device,
 uint32_t wddm_unlock(struct wddm_device *device,
                      const struct wddm_bo *bo);
 
+struct wddm_share_info {
+   uint32_t access;
+
+   /* Full NT object path, or NULL for an unnamed object */
+   const wchar_t *name;
+   /* SECURITY_DESCRIPTOR, or NULL for the default one */
+   void *security_descriptor;
+   bool inherit_handle;
+};
+
 uint32_t wddm_share_objects(const struct wddm_device *device,
-                            uint32_t access,
+                            const struct wddm_share_info *info,
                             uint32_t num_handles,
                             const uint32_t *handles,
                             uintptr_t *nt_handle);
