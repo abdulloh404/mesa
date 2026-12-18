@@ -294,7 +294,7 @@ void vlVaHandleIQMatrixBufferHEVC(vlVaContext *context, vlVaBuffer *buf)
    }
 }
 
-void vlVaHandleSliceParameterBufferHEVC(vlVaContext *context, vlVaBuffer *buf)
+VAStatus vlVaHandleSliceParameterBufferHEVC(vlVaContext *context, vlVaBuffer *buf)
 {
    VASliceParameterBufferHEVC *h265 = buf->data;
 
@@ -302,15 +302,18 @@ void vlVaHandleSliceParameterBufferHEVC(vlVaContext *context, vlVaBuffer *buf)
       uint32_t slice_index = context->desc.h265.slice_parameter.slice_count + buffer_idx;
 
       const size_t max_pipe_hevc_slices = ARRAY_SIZE(context->desc.h265.slice_parameter.slice_data_offset);
-      assert(slice_index < max_pipe_hevc_slices);
       if (slice_index >= max_pipe_hevc_slices) {
+         /* Decoding the frame without the remaining slices would give a corrupt picture, so fail it
+          * here and in vlVaEndPicture.
+          */
          static bool warn_once = true;
          if (warn_once) {
-            fprintf(stderr, "Warning: Number of slices (%d) provided exceed driver's max supported (%d), stop handling remaining slices.\n",
+            fprintf(stderr, "Warning: Number of slices (%d) provided exceed driver's max supported (%d), the frame is not decoded.\n",
                slice_index + 1, (int)max_pipe_hevc_slices);
             warn_once = false;
          }
-         return;
+         context->slice_limit_exceeded = true;
+         return VA_STATUS_ERROR_MAX_NUM_EXCEEDED;
       }
 
       switch(h265->LongSliceFlags.fields.slice_type) {
@@ -349,6 +352,8 @@ void vlVaHandleSliceParameterBufferHEVC(vlVaContext *context, vlVaBuffer *buf)
       }
    }
    context->desc.h265.slice_parameter.slice_count += buf->num_elements;
+
+   return VA_STATUS_SUCCESS;
 }
 
 void vlVaDecoderHEVCBitstreamHeader(vlVaContext *context, vlVaBuffer *buf)

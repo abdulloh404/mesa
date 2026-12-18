@@ -427,6 +427,8 @@ typedef struct vlVaContext {
    unsigned slice_data_offset;
    bool have_slice_params;
    bool lost;
+   /* A slice parameter buffer of the current frame had more slices than the driver supports. */
+   bool slice_limit_exceeded;
 
    struct {
       struct util_dynarray buffers;
@@ -634,7 +636,7 @@ MESAPROC void vlVaHandleSliceParameterBufferVC1(vlVaContext *context, vlVaBuffer
 #endif
 #include "util/u_stub.h"
 MESAPROC void vlVaHandlePictureParameterBufferVP9(vlVaDriver *drv, vlVaContext *context, vlVaBuffer *buf) TAILV;
-MESAPROC void vlVaHandleSliceParameterBufferVP9(vlVaContext *context, vlVaBuffer *buf) TAILV;
+MESAPROC VAStatus vlVaHandleSliceParameterBufferVP9(vlVaContext *context, vlVaBuffer *buf) TAIL;
 MESAPROC void vlVaDecoderVP9BitstreamHeader(vlVaContext *context, vlVaBuffer *buf) TAILV;
 #undef __U_STUB__
 
@@ -644,7 +646,7 @@ MESAPROC void vlVaDecoderVP9BitstreamHeader(vlVaContext *context, vlVaBuffer *bu
 #include "util/u_stub.h"
 MESAPROC void vlVaHandlePictureParameterBufferH264(vlVaDriver *drv, vlVaContext *context, vlVaBuffer *buf) TAILV;
 MESAPROC void vlVaHandleIQMatrixBufferH264(vlVaContext *context, vlVaBuffer *buf) TAILV;
-MESAPROC void vlVaHandleSliceParameterBufferH264(vlVaContext *context, vlVaBuffer *buf) TAILV;
+MESAPROC VAStatus vlVaHandleSliceParameterBufferH264(vlVaContext *context, vlVaBuffer *buf) TAIL;
 #undef __U_STUB__
 
 #if !VIDEO_CODEC_H265DEC
@@ -653,7 +655,7 @@ MESAPROC void vlVaHandleSliceParameterBufferH264(vlVaContext *context, vlVaBuffe
 #include "util/u_stub.h"
 MESAPROC void vlVaHandlePictureParameterBufferHEVC(vlVaDriver *drv, vlVaContext *context, vlVaBuffer *buf) TAILV;
 MESAPROC void vlVaHandleIQMatrixBufferHEVC(vlVaContext *context, vlVaBuffer *buf) TAILV;
-MESAPROC void vlVaHandleSliceParameterBufferHEVC(vlVaContext *context, vlVaBuffer *buf) TAILV;
+MESAPROC VAStatus vlVaHandleSliceParameterBufferHEVC(vlVaContext *context, vlVaBuffer *buf) TAIL;
 MESAPROC void vlVaDecoderHEVCBitstreamHeader(vlVaContext *context, vlVaBuffer *buf) TAILV;
 #undef __U_STUB__
 
@@ -662,7 +664,7 @@ MESAPROC void vlVaDecoderHEVCBitstreamHeader(vlVaContext *context, vlVaBuffer *b
 #endif
 #include "util/u_stub.h"
 MESAPROC VAStatus vlVaHandlePictureParameterBufferAV1(vlVaDriver *drv, vlVaContext *context, vlVaBuffer *buf) TAIL;
-MESAPROC void vlVaHandleSliceParameterBufferAV1(vlVaContext *context, vlVaBuffer *buf) TAILV;
+MESAPROC VAStatus vlVaHandleSliceParameterBufferAV1(vlVaContext *context, vlVaBuffer *buf) TAIL;
 #undef __U_STUB__
 
 #if !VIDEO_CODEC_H264ENC
