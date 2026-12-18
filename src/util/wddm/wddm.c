@@ -46,14 +46,14 @@ static_assert(sizeof(D3DKMT_HANDLE) == sizeof(uint32_t), "kmt handle size");
    X(SUBMITSIGNALSYNCOBJECTSTOHWQUEUE,    submit_signal_sync_objects_to_hw_queue,   "SubmitSignalSyncObjectsToHwQueue")    \
    X(SUBMITWAITFORSYNCOBJECTSTOHWQUEUE,   submit_wait_for_sync_objects_to_hw_queue, "SubmitWaitForSyncObjectsToHwQueue")   \
    X(SUBMITPRESENTTOHWQUEUE,              submit_present_to_hw_queue,               "SubmitPresentToHwQueue")              \
-   X(CREATEALLOCATION,                    create_allocation,                        "CreateAllocation")                    \
-   X(DESTROYALLOCATION,                   destroy_allocation,                       "DestroyAllocation")                   \
-   X(LOCK,                                lock,                                     "Lock")                                \
-   X(UNLOCK,                              unlock,                                   "Unlock")                              \
+   X(CREATEALLOCATION2,                   create_allocation2,                       "CreateAllocation2")                   \
+   X(DESTROYALLOCATION2,                  destroy_allocation2,                      "DestroyAllocation2")                  \
+   X(LOCK2,                               lock2,                                    "Lock2")                               \
+   X(UNLOCK2,                             unlock2,                                  "Unlock2")                             \
    X(QUERYRESOURCEINFO,                   query_resource_info,                      "QueryResourceInfo")                   \
    X(QUERYRESOURCEINFOFROMNTHANDLE,       query_resource_info_from_nt_handle,       "QueryResourceInfoFromNtHandle")       \
-   X(ACQUIREKEYEDMUTEX,                   acquire_keyed_mutex,                      "AcquireKeyedMutex")                   \
-   X(RELEASEKEYEDMUTEX,                   release_keyed_mutex,                      "ReleaseKeyedMutex")                   \
+   X(ACQUIREKEYEDMUTEX2,                  acquire_keyed_mutex2,                     "AcquireKeyedMutex2")                  \
+   X(RELEASEKEYEDMUTEX2,                  release_keyed_mutex2,                     "ReleaseKeyedMutex2")                  \
    X(OPENRESOURCE,                        open_resource,                            "OpenResource")                        \
    X(OPENRESOURCEFROMNTHANDLE,            open_resource_from_nt_handle,             "OpenResourceFromNtHandle")            \
    X(SHAREOBJECTS,                        share_objects,                            "ShareObjects")                        \
@@ -701,12 +701,12 @@ wddm_acquire_keyed_mutex(const struct wddm_device *device,
       .QuadPart = (int64_t)timeout_ms * -10000ll,
    };
 
-   D3DKMT_ACQUIREKEYEDMUTEX acquire = {
+   D3DKMT_ACQUIREKEYEDMUTEX2 acquire = {
       .hKeyedMutex = bo->keyed_mutex,
       .Key = key,
       .pTimeout = timeout_ms != INFINITE ? &timeout : NULL,
    };
-   NTSTATUS status = device->adapter->cb.acquire_keyed_mutex(&acquire);
+   NTSTATUS status = device->adapter->cb.acquire_keyed_mutex2(&acquire);
    if (NT_SUCCESS(status))
       bo->fence_value = acquire.FenceValue;
    return status;
@@ -717,12 +717,12 @@ wddm_release_keyed_mutex(const struct wddm_device *device,
                          struct wddm_bo *bo,
                          uint64_t key)
 {
-   D3DKMT_RELEASEKEYEDMUTEX release = {
+   D3DKMT_RELEASEKEYEDMUTEX2 release = {
       .hKeyedMutex = bo->keyed_mutex,
       .Key = key,
       .FenceValue = ++bo->fence_value,
    };
-   return device->adapter->cb.release_keyed_mutex(&release);
+   return device->adapter->cb.release_keyed_mutex2(&release);
 }
 
 uint32_t
@@ -776,7 +776,7 @@ wddm_allocate_bo(const struct wddm_device *device,
          .NtSecuritySharing = shared && nt_shared,
       },
    };
-   NTSTATUS status = device->adapter->cb.create_allocation(&alloc);
+   NTSTATUS status = device->adapter->cb.create_allocation2(&alloc);
    if (!NT_SUCCESS(status))
       return status;
 
@@ -790,13 +790,13 @@ wddm_allocate_bo(const struct wddm_device *device,
 uint32_t
 wddm_destroy_bo(const struct wddm_device *device, struct wddm_bo *bo)
 {
-   D3DKMT_DESTROYALLOCATION destroy = {
+   D3DKMT_DESTROYALLOCATION2 destroy = {
       .hDevice = device->handle,
       .hResource = bo->resource.kmt.local,
       .AllocationCount = bo->resource.kmt.local == 0 ? 1 : 0,
       .phAllocationList = bo->resource.kmt.local == 0 ? &bo->allocation : NULL,
    };
-   NTSTATUS status = device->adapter->cb.destroy_allocation(&destroy);
+   NTSTATUS status = device->adapter->cb.destroy_allocation2(&destroy);
    memset(bo, 0, sizeof(*bo));
    return status;
 }
@@ -1000,14 +1000,11 @@ uint32_t
 wddm_lock(struct wddm_device *device,
           const struct wddm_bo *bo, void **ptr)
 {
-   D3DKMT_LOCK lock = {
+   D3DKMT_LOCK2 lock = {
       .hDevice = device->handle,
       .hAllocation = bo->allocation,
-      .Flags = {
-         .LockEntire = 1,
-      },
    };
-   NTSTATUS status = device->adapter->cb.lock(&lock);
+   NTSTATUS status = device->adapter->cb.lock2(&lock);
    if (!NT_SUCCESS(status))
       return status;
    *ptr = lock.pData;
@@ -1018,13 +1015,11 @@ uint32_t
 wddm_unlock(struct wddm_device *device,
             const struct wddm_bo *bo)
 {
-   D3DKMT_HANDLE alloc = bo->allocation;
-   D3DKMT_UNLOCK unlock = {
+   D3DKMT_UNLOCK2 unlock = {
       .hDevice = device->handle,
-      .NumAllocations = 1,
-      .phAllocations = &alloc,
+      .hAllocation = bo->allocation,
    };
-   return device->adapter->cb.unlock(&unlock);
+   return device->adapter->cb.unlock2(&unlock);
 }
 
 uint32_t
