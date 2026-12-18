@@ -28,7 +28,7 @@ genX(libanv_query_copy)(global void *destination_base,
    uint query_byte = (first_query + copy_item_idx) * query_stride;
    uint query_data_byte = query_byte + query_data_offset;
 
-   global uint64_t *query = query_data + (first_query + copy_item_idx) * query_stride;
+   global uint64_t *query = query_data + query_data_byte;
    global uint64_t *dest64 = destination_base + copy_item_idx * destination_stride;
    global uint32_t *dest32 = destination_base + copy_item_idx * destination_stride;
 
@@ -42,7 +42,7 @@ genX(libanv_query_copy)(global void *destination_base,
    }
 
    for (uint32_t i = 0; i < num_query_items; i++) {
-      uint32_t qw_offset = 1 + i * 2;
+      uint32_t qw_offset = i * 2;
       uint64_t v;
       if (compute_delta) {
          struct delta64 {
