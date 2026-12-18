@@ -4591,6 +4591,13 @@ tu_pipeline_finish(struct tu_pipeline *pipeline,
       vk_free2(&dev->vk.alloc, alloc, library->state_data);
    }
 
+   if (pipeline->type == TU_PIPELINE_GRAPHICS) {
+      struct tu_graphics_pipeline *gfx_pipeline =
+         tu_pipeline_to_graphics(pipeline);
+
+      vk_free2(&dev->vk.alloc, alloc, gfx_pipeline->draw_state_block);
+   }
+
    for (unsigned i = 0; i < ARRAY_SIZE(pipeline->shaders); i++) {
       if (pipeline->shaders[i])
          vk_pipeline_cache_object_unref(&dev->vk,
@@ -4716,6 +4723,17 @@ tu_pipeline_builder_build(struct tu_pipeline_builder *builder,
    }
 
    tu_pipeline_builder_emit_state<CHIP>(builder, *pipeline);
+
+   if ((*pipeline)->type == TU_PIPELINE_GRAPHICS) {
+      struct tu_graphics_pipeline *gfx_pipeline =
+         tu_pipeline_to_graphics(*pipeline);
+
+      /* Pack the block the bind emits, once, now that every group is final. */
+      gfx_pipeline->draw_state_dwords =
+         tu_build_pipeline_draw_state_block(builder->device, *pipeline,
+                                            builder->alloc,
+                                            &gfx_pipeline->draw_state_block);
+   }
 
    if ((*pipeline)->type == TU_PIPELINE_GRAPHICS_LIB) {
       struct tu_graphics_lib_pipeline *library =

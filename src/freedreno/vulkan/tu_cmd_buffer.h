@@ -945,6 +945,12 @@ void tu6_apply_depth_bounds_workaround(struct tu_device *device,
 void
 tu_cs_emit_draw_state(struct tu_cs *cs, uint32_t id, struct tu_draw_state state);
 
+uint32_t
+tu_build_pipeline_draw_state_block(struct tu_device *device,
+                                   const struct tu_pipeline *pipeline,
+                                   const VkAllocationCallbacks *alloc,
+                                   uint32_t **block_out);
+
 bool tu_enable_fdm_offset(struct tu_cmd_buffer *cmd);
 
 typedef void (*tu_fdm_bin_apply_t)(struct tu_cmd_buffer *cmd,

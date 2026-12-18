@@ -1373,6 +1373,73 @@ tu_cs_emit_draw_state(struct tu_cs *cs, uint32_t id, struct tu_draw_state state)
    tu_cs_emit_qw(cs, state.iova);
 }
 
+/**
+ * The whole draw-state block for one mask: the packet header, the ten fixed groups and
+ * every dynamic group the mask names.  Both the bind's entry-by-entry path and the
+ * precomputed block go through here, which is what keeps their bytes identical.
+ */
+static void
+tu_emit_draw_state_block(struct tu_cs *cs, const struct tu_pipeline *pipeline,
+                         uint32_t set_state_mask)
+{
+   tu_cs_emit_pkt7(cs, CP_SET_DRAW_STATE, 3 * (10 + util_bitcount(set_state_mask)));
+   tu_cs_emit_draw_state(cs, TU_DRAW_STATE_PROGRAM_CONFIG, pipeline->program.config_state);
+   tu_cs_emit_draw_state(cs, TU_DRAW_STATE_VS, pipeline->program.vs_state);
+   tu_cs_emit_draw_state(cs, TU_DRAW_STATE_VS_BINNING, pipeline->program.vs_binning_state);
+   tu_cs_emit_draw_state(cs, TU_DRAW_STATE_HS, pipeline->program.hs_state);
+   tu_cs_emit_draw_state(cs, TU_DRAW_STATE_DS, pipeline->program.ds_state);
+   tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS, pipeline->program.gs_state);
+   tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS_BINNING, pipeline->program.gs_binning_state);
+   tu_cs_emit_draw_state(cs, TU_DRAW_STATE_FS, pipeline->program.fs_state);
+   tu_cs_emit_draw_state(cs, TU_DRAW_STATE_VPC, pipeline->program.vpc_state);
+   tu_cs_emit_draw_state(cs, TU_DRAW_STATE_PRIM_MODE_GMEM, pipeline->prim_order.state_gmem);
+
+   u_foreach_bit (i, set_state_mask)
+      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_DYNAMIC + i, pipeline->dynamic_state[i]);
+}
+
+/**
+ * Build, once, the CP_SET_DRAW_STATE block that binding this pipeline emits, so a
+ * bind whose mask is still the pipeline's full set_state_mask copies dwords instead of
+ * running the id-to-enable-mask switch and the packet builder for every entry.
+ *
+ * Returns the dword count and stores the allocation in *block_out; 0 means the bind keeps
+ * the entry-by-entry path (allocation failure).
+ */
+uint32_t
+tu_build_pipeline_draw_state_block(struct tu_device *device,
+                                   const struct tu_pipeline *pipeline,
+                                   const VkAllocationCallbacks *alloc,
+                                   uint32_t **block_out)
+{
+   /* header + 10 fixed entries + one entry per dynamic bit, 3 dwords per entry */
+   const uint32_t bound = 1 + 3 * (10 + util_bitcount(pipeline->set_state_mask));
+   struct tu_cs cs;
+   uint32_t dwords = 0;
+
+   tu_cs_init(&cs, device, TU_CS_MODE_GROW, bound, "pipeline_draw_state_block");
+   tu_emit_draw_state_block(&cs, pipeline, pipeline->set_state_mask);
+
+   if (tu_cs_get_status(&cs) == VK_SUCCESS) {
+      dwords = cs.cur - cs.start;
+      assert(dwords <= bound);
+
+      uint32_t *block =
+         static_cast<uint32_t *>(vk_alloc2(&device->vk.alloc, alloc,
+                                           dwords * sizeof(uint32_t), 8,
+                                           VK_SYSTEM_ALLOCATION_SCOPE_OBJECT));
+      if (block) {
+         memcpy(block, cs.start, dwords * sizeof(uint32_t));
+         *block_out = block;
+      } else {
+         dwords = 0;
+      }
+   }
+
+   tu_cs_finish(&cs);
+   return dwords;
+}
+
 template <chip CHIP>
 void
 tu6_emit_msaa(struct tu_cs *cs, VkSampleCountFlagBits vk_samples,
@@ -5895,20 +5962,19 @@ tu_CmdBindPipeline(VkCommandBuffer commandBuffer,
    if (!(cmd->state.dirty & TU_CMD_DIRTY_DRAW_STATE)) {
       struct tu_cs *cs = &cmd->draw_cs;
 
-      tu_cs_emit_pkt7(cs, CP_SET_DRAW_STATE, 3 * (10 + util_bitcount(set_state_mask)));
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_PROGRAM_CONFIG, pipeline->program.config_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_VS, pipeline->program.vs_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_VS_BINNING, pipeline->program.vs_binning_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_HS, pipeline->program.hs_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_DS, pipeline->program.ds_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS, pipeline->program.gs_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_GS_BINNING, pipeline->program.gs_binning_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_FS, pipeline->program.fs_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_VPC, pipeline->program.vpc_state);
-      tu_cs_emit_draw_state(cs, TU_DRAW_STATE_PRIM_MODE_GMEM, pipeline->prim_order.state_gmem);
-
-      u_foreach_bit(i, set_state_mask)
-         tu_cs_emit_draw_state(cs, TU_DRAW_STATE_DYNAMIC + i, pipeline->dynamic_state[i]);
+      /* The common bind emits exactly the block the pipeline packed at creation.
+       * A mask the runtime reduced (depth/stencil test on without the attachment) still
+       * takes the entry-by-entry path, which produces the same bytes as before.
+       */
+      if (set_state_mask == pipeline->set_state_mask &&
+          gfx_pipeline->draw_state_dwords &&
+          !TU_DEBUG(NO_PIPELINE_DRAW_STATE)) {
+         tu_cs_reserve(cs, gfx_pipeline->draw_state_dwords);
+         tu_cs_emit_array(cs, gfx_pipeline->draw_state_block,
+                          gfx_pipeline->draw_state_dwords);
+      } else {
+         tu_emit_draw_state_block(cs, pipeline, set_state_mask);
+      }
    }
 
    cmd->state.pipeline_draw_states = set_state_mask;
