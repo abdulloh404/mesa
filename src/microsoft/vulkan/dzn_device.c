@@ -38,12 +38,14 @@
 #include "util/macros.h"
 #include "util/mesa-blake3.h"
 #include "util/u_dl.h"
+#include "util/u_string.h"
 
 #include "dzn_drirc.h"
 
 #include "glsl_types.h"
 
 #include "dxil_validator.h"
+#include "dzn_dxcore.h"
 
 #include "git_sha1.h"
 
@@ -55,7 +57,6 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <shlobj.h>
-#include "dzn_dxgi.h"
 #endif
 
 #define DZN_API_VERSION VK_MAKE_VERSION(1, 2, VK_HEADER_VERSION)
@@ -1114,15 +1115,20 @@ dzn_physical_device_get_properties(const struct dzn_physical_device *pdev,
                "%s",
                instance->drirc.debug.force_vk_devicename);
    } else {
+      size_t max_len = sizeof(properties->deviceName) -
+                       sizeof("Microsoft Direct3D12 (...)");
+      size_t desc_len = util_utf8_truncate_length(pdev->desc.description, max_len);
+      const char *suffix = pdev->desc.description[desc_len] ? "..." : "";
       snprintf(properties->deviceName,
                sizeof(properties->deviceName),
-               "Microsoft Direct3D12 (%s)", pdev->desc.description);
+               "Microsoft Direct3D12 (%.*s%s)", (int)desc_len,
+               pdev->desc.description, suffix);
    }
    memcpy(properties->pipelineCacheUUID,
           pdev->pipeline_cache_uuid, VK_UUID_SIZE);
    memcpy(properties->driverUUID, pdev->driver_uuid, VK_UUID_SIZE);
    memcpy(properties->deviceUUID, pdev->device_uuid, VK_UUID_SIZE);
-   memcpy(properties->deviceLUID, &pdev->desc.adapter_luid, VK_LUID_SIZE);
+   memcpy(properties->deviceLUID, pdev->desc.adapter_luid, VK_LUID_SIZE);
 
    STATIC_ASSERT(sizeof(pdev->desc.adapter_luid) == sizeof(properties->deviceLUID));
 
@@ -1133,7 +1139,8 @@ dzn_physical_device_get_properties(const struct dzn_physical_device *pdev,
 static VkResult
 dzn_physical_device_create(struct vk_instance *instance,
                            IUnknown *adapter,
-                           const struct dzn_physical_device_desc *desc)
+                           const struct vk_dx_adapter_info *desc,
+                           struct vk_physical_device **out)
 {
    struct dzn_physical_device *pdev =
       vk_zalloc(&instance->alloc, sizeof(*pdev), 8,
@@ -1217,8 +1224,8 @@ dzn_physical_device_create(struct vk_instance *instance,
       goto fail_clean;
 
    vk_warn_non_conformant_implementation("dzn");
-   list_addtail(&pdev->vk.link, &instance->physical_devices.list);
 
+   *out = &pdev->vk;
    return VK_SUCCESS;
 
 fail_clean:
@@ -1817,50 +1824,18 @@ dzn_GetPhysicalDeviceExternalBufferProperties(VkPhysicalDevice physicalDevice,
    }
 }
 
-VkResult
-dzn_instance_add_physical_device(struct vk_instance *instance,
-                                 IUnknown *adapter,
-                                 const struct dzn_physical_device_desc *desc)
+static VkResult
+dzn_try_create_for_dx(struct vk_instance *instance,
+                      const struct vk_dx_adapter_info *info,
+                      void *adapter,
+                      struct vk_physical_device **out)
 {
    struct dzn_instance *dzn_instance = container_of(instance, struct dzn_instance, vk);
    if ((dzn_instance->debug_flags & DZN_DEBUG_WARP) &&
-       !desc->is_warp)
+       !info->is_warp)
       return VK_ERROR_INCOMPATIBLE_DRIVER;
 
-   return dzn_physical_device_create(instance, adapter, desc);
-}
-
-void
-dzn_instance_destroy_physical_devices(struct vk_instance *instance)
-{
-   list_for_each_entry_safe(struct vk_physical_device, pdevice,
-                            &instance->physical_devices.list, link) {
-      list_del(&pdevice->link);
-      dzn_physical_device_destroy(pdevice);
-   }
-}
-
-static VkResult
-dzn_enumerate_physical_devices(struct vk_instance *instance)
-{
-   struct dzn_instance *dzn_instance =
-      container_of(instance, struct dzn_instance, vk);
-   if (!dzn_instance->d3d12_mod)
-      return VK_SUCCESS;
-
-   VkResult result = dzn_enumerate_physical_devices_dxcore(instance);
-#ifdef _WIN32
-   if (result == VK_ERROR_INCOMPATIBLE_DRIVER ||
-       result == VK_ERROR_INITIALIZATION_FAILED)
-      result = dzn_enumerate_physical_devices_dxgi(instance);
-#endif
-   if (result == VK_ERROR_INCOMPATIBLE_DRIVER)
-      return VK_SUCCESS;
-
-   if (result != VK_SUCCESS)
-      dzn_instance_destroy_physical_devices(instance);
-
-   return result;
+   return dzn_physical_device_create(instance, adapter, info, out);
 }
 
 static void
@@ -1904,7 +1879,6 @@ dzn_instance_create(const VkInstanceCreateInfo *pCreateInfo,
       return result;
    }
 
-   instance->vk.physical_devices.enumerate = dzn_enumerate_physical_devices;
    instance->vk.physical_devices.destroy = dzn_physical_device_destroy;
    instance->debug_flags =
       parse_debug_string(os_get_option("DZN_DEBUG"), dzn_debug_options);
@@ -1949,6 +1923,7 @@ dzn_instance_create(const VkInstanceCreateInfo *pCreateInfo,
    }
 
    if (instance->d3d12_mod) {
+      instance->vk.physical_devices.try_create_for_dx = dzn_try_create_for_dx;
       dzn_init_dri_config(instance);
 
       if (instance->drirc.debug.disable) {
