@@ -236,8 +236,27 @@ sim_syncobj_wait(struct util_sync_provider *p,
       }
 
       mtx_lock(&syncobj->mutex);
-      if (!syncobj->signaled)
-         sim_syncobj_update_locked(syncobj, poll_timeout);
+      if (!syncobj->signaled && syncobj->pending_fd >= 0) {
+         if (poll_timeout == 0) {
+            sim_syncobj_update_locked(syncobj, 0);
+         } else {
+            int fd = os_dupfd_cloexec(syncobj->pending_fd);
+            if (fd < 0) {
+               int err = errno;
+               mtx_unlock(&syncobj->mutex);
+               errno = err;
+               return -err;
+            }
+            mtx_unlock(&syncobj->mutex);
+
+            const bool ready = sim_syncobj_poll(fd, poll_timeout);
+            close(fd);
+
+            mtx_lock(&syncobj->mutex);
+            if (ready)
+               sim_syncobj_update_locked(syncobj, 0);
+         }
+      }
 
       if (!syncobj->signaled) {
          if (!wait_all && i < num_handles - 1 && syncobj->pending_fd < 0) {
