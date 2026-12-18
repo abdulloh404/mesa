@@ -1923,6 +1923,12 @@ r3d_setup(struct tu_cmd_buffer *cmd,
           VkSampleCountFlagBits src_samples,
           VkSampleCountFlagBits dst_samples)
 {
+   /* Half of the end-of-command-buffer CCU clean gate: r3d writes go through the
+    * CCU colour path in the PS stage (see the comment on r3d flush bits in this
+    * file), so any user of r3d_setup leaves the CCU dirty - clear included.
+    */
+   cmd->state.ccu_dirty = true;
+
    if (!cmd->state.pass && cmd->device->dbg_renderpass_stomp_cs) {
       tu_cs_emit_call(cs, cmd->device->dbg_renderpass_stomp_cs);
    }

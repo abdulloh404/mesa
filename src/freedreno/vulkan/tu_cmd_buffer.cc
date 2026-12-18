@@ -5661,9 +5661,18 @@ tu_EndCommandBuffer(VkCommandBuffer commandBuffer)
        cmd_buffer->state.suspend_resume == SR_IN_CHAIN ||
        cmd_buffer->state.suspend_resume == SR_IN_CHAIN_AFTER_PRE_CHAIN) {
       tu_clean_all_pending(&cmd_buffer->state.cache);
-      cmd_buffer->state.cache.flush_bits |=
-         TU_CMD_FLAG_CCU_CLEAN_COLOR |
-         TU_CMD_FLAG_CCU_CLEAN_DEPTH;
+      /* The unconditional pair below is what the blob does, but it is defensive:
+       * it is only needed if something in this command buffer could have written
+       * through the CCU. Pending cleans lifted above still emit through
+       * tu_emit_cache_flush; only the speculative part is gated.
+       * TU_DEBUG=no_eocb_clean restores the unconditional pair, per command buffer,
+       * inside one library.
+       */
+      if (cmd_buffer->state.ccu_dirty || TU_DEBUG(NO_EOCB_CLEAN)) {
+         cmd_buffer->state.cache.flush_bits |=
+            TU_CMD_FLAG_CCU_CLEAN_COLOR |
+            TU_CMD_FLAG_CCU_CLEAN_DEPTH;
+      }
       tu_emit_cache_flush<CHIP>(cmd_buffer);
    }
 
@@ -5810,6 +5819,11 @@ tu_CmdBindPipeline(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
    VK_FROM_HANDLE(tu_pipeline, pipeline, _pipeline);
+
+   /* Conservative half of the end-of-command-buffer CCU clean gate: a bound
+    * pipeline usually means draws or dispatches, which may write through the CCU.
+    */
+   cmd->state.ccu_dirty = true;
 
    if (pipelineBindPoint == VK_PIPELINE_BIND_POINT_COMPUTE) {
       cmd->state.shaders[MESA_SHADER_COMPUTE] =
@@ -6675,6 +6689,13 @@ tu_CmdExecuteCommands(VkCommandBuffer commandBuffer,
    for (uint32_t i = 0; i < commandBufferCount; i++) {
       VK_FROM_HANDLE(tu_cmd_buffer, secondary, pCmdBuffers[i]);
 
+      /* Half of the end-of-command-buffer CCU clean gate: whatever the secondary
+       * may have dirtied, this command buffer ends carrying the responsibility -
+       * the secondary's own end-of-cb clean runs inside this cs and the gate here
+       * must not have skipped the pair on the primary's account.
+       */
+      cmd->state.ccu_dirty |= secondary->state.ccu_dirty;
+
 #ifdef HAVE_PERFETTO
       /* Propagate viewport/scissor state so that we can emit the correct
        * state for Perfetto's binInfo. Avoid setting dirty flags to prevent
@@ -7376,6 +7397,11 @@ tu_CmdBeginRenderPass2(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
 
+   /* Half of the end-of-command-buffer CCU clean gate: a pass may clear or draw,
+    * both of which can leave lines dirty in the CCU.
+    */
+   cmd->state.ccu_dirty = true;
+
    if (TU_DEBUG(DYNAMIC)) {
       vk_common_CmdBeginRenderPass2(commandBuffer, pRenderPassBegin,
                                     pSubpassBeginInfo);
@@ -7518,6 +7544,9 @@ tu_CmdBeginRendering(VkCommandBuffer commandBuffer,
                      const VkRenderingInfo *pRenderingInfo)
 {
    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
+
+   /* Half of the end-of-command-buffer CCU clean gate; dynamic rendering likewise. */
+   cmd->state.ccu_dirty = true;
 
    tu_setup_dynamic_render_pass(cmd, pRenderingInfo);
    tu_setup_dynamic_framebuffer(cmd, pRenderingInfo);
