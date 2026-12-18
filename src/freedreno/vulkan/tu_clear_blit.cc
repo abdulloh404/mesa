@@ -3909,36 +3909,43 @@ tu_TransitionImageLayoutEXT(VkDevice device,
 }
 
 template <chip CHIP>
+static enum pipe_format
+copy_buffer_format(uint32_t block_size)
+{
+   switch (block_size) {
+   case 16:
+      return PIPE_FORMAT_R32G32B32A32_UINT;
+   case 4:
+      return PIPE_FORMAT_R32_UINT;
+   default:
+      assert(block_size == 1);
+      return PIPE_FORMAT_R8_UNORM;
+   }
+}
+
+template <chip CHIP>
 static void
-copy_buffer(struct tu_cmd_buffer *cmd,
-            uint64_t dst_va,
-            uint64_t src_va,
-            uint64_t size,
-            uint32_t block_size,
-            bool *unaligned_store)
+copy_buffer_setup(struct tu_cmd_buffer *cmd, uint32_t block_size)
+{
+   const struct blit_ops *ops = &r2d_ops<CHIP>;
+   enum pipe_format format = copy_buffer_format<CHIP>(block_size);
+
+   ops->setup(cmd, &cmd->cs, format, format, VK_IMAGE_ASPECT_COLOR_BIT, 0,
+              false, false, VK_SAMPLE_COUNT_1_BIT, VK_SAMPLE_COUNT_1_BIT);
+}
+
+template <chip CHIP>
+static void
+copy_buffer_region(struct tu_cmd_buffer *cmd,
+                   uint64_t dst_va,
+                   uint64_t src_va,
+                   uint64_t size,
+                   uint32_t block_size)
 {
    const struct blit_ops *ops = &r2d_ops<CHIP>;
    struct tu_cs *cs = &cmd->cs;
    uint64_t blocks = size / block_size;
-   enum pipe_format format;
-
-   switch (block_size) {
-   case 16:
-      format = PIPE_FORMAT_R32G32B32A32_UINT;
-      break;
-   case 4:
-      format = PIPE_FORMAT_R32_UINT;
-      break;
-   default:
-      assert(block_size == 1);
-      format = PIPE_FORMAT_R8_UNORM;
-      break;
-   }
-
-   handle_buffer_unaligned_store<CHIP>(cmd, dst_va, size, unaligned_store);
-
-   ops->setup(cmd, cs, format, format, VK_IMAGE_ASPECT_COLOR_BIT, 0, false, false,
-              VK_SAMPLE_COUNT_1_BIT, VK_SAMPLE_COUNT_1_BIT);
+   enum pipe_format format = copy_buffer_format<CHIP>(block_size);
 
    while (blocks) {
       uint32_t src_x = (src_va & 63) / block_size;
@@ -3954,8 +3961,30 @@ copy_buffer(struct tu_cmd_buffer *cmd,
       dst_va += width * block_size;
       blocks -= width;
    }
+}
 
-   ops->teardown(cmd, cs);
+template <chip CHIP>
+static void
+copy_buffer_teardown(struct tu_cmd_buffer *cmd)
+{
+   const struct blit_ops *ops = &r2d_ops<CHIP>;
+
+   ops->teardown(cmd, &cmd->cs);
+}
+
+template <chip CHIP>
+static void
+copy_buffer(struct tu_cmd_buffer *cmd,
+            uint64_t dst_va,
+            uint64_t src_va,
+            uint64_t size,
+            uint32_t block_size,
+            bool *unaligned_store)
+{
+   handle_buffer_unaligned_store<CHIP>(cmd, dst_va, size, unaligned_store);
+   copy_buffer_setup<CHIP>(cmd, block_size);
+   copy_buffer_region<CHIP>(cmd, dst_va, src_va, size, block_size);
+   copy_buffer_teardown<CHIP>(cmd);
 }
 
 template <chip CHIP>
@@ -3994,10 +4023,21 @@ tu_CmdCopyBuffer2(VkCommandBuffer commandBuffer,
    for (unsigned i = 0; i < pCopyBufferInfo->regionCount; ++i) {
       const VkBufferCopy2 *region = &pCopyBufferInfo->pRegions[i];
       total_size += region->size;
-      copy_buffer<CHIP>(cmd,
-                        vk_buffer_address(&dst_buffer->vk, region->dstOffset),
-                        vk_buffer_address(&src_buffer->vk, region->srcOffset),
-                        region->size, block_size, &unaligned_store);
+      handle_buffer_unaligned_store<CHIP>(
+         cmd, vk_buffer_address(&dst_buffer->vk, region->dstOffset),
+         region->size, &unaligned_store);
+   }
+
+   if (pCopyBufferInfo->regionCount) {
+      copy_buffer_setup<CHIP>(cmd, block_size);
+      for (unsigned i = 0; i < pCopyBufferInfo->regionCount; ++i) {
+         const VkBufferCopy2 *region = &pCopyBufferInfo->pRegions[i];
+         copy_buffer_region<CHIP>(
+            cmd, vk_buffer_address(&dst_buffer->vk, region->dstOffset),
+            vk_buffer_address(&src_buffer->vk, region->srcOffset),
+            region->size, block_size);
+      }
+      copy_buffer_teardown<CHIP>(cmd);
    }
 
    after_buffer_unaligned_buffer_store<CHIP>(cmd, unaligned_store);
