@@ -141,8 +141,10 @@ sim_syncobj_reset(struct util_sync_provider *p,
 
    for (uint32_t i = 0; i < num_handles; i++) {
       struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handles[i]);
-      if (!syncobj)
-         return -1;
+      if (!syncobj) {
+         errno = ENOENT;
+         return -ENOENT;
+      }
 
       mtx_lock(&syncobj->mutex);
       syncobj->signaled = false;
@@ -168,8 +170,10 @@ sim_syncobj_query(struct util_sync_provider *p,
 
    for (uint32_t i = 0; i < num_handles; i++) {
       struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handles[i]);
-      if (!syncobj)
-         return -1;
+      if (!syncobj) {
+         errno = ENOENT;
+         return -ENOENT;
+      }
 
       mtx_lock(&syncobj->mutex);
       sim_syncobj_update_locked(syncobj, 0);
@@ -200,8 +204,10 @@ sim_syncobj_wait(struct util_sync_provider *p,
    /* TODO poll all fds at the same time */
    for (uint32_t i = 0; i < num_handles; i++) {
       struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handles[i]);
-      if (!syncobj)
-         return -1;
+      if (!syncobj) {
+         errno = ENOENT;
+         return -ENOENT;
+      }
 
       mtx_lock(&syncobj->mutex);
       if (!syncobj->signaled)
@@ -238,8 +244,10 @@ sim_syncobj_export_sync_file(struct util_sync_provider *p,
    struct sim_sync_provider *sim = (struct sim_sync_provider *)p;
 
    struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handle);
-   if (!syncobj)
-      return -1;
+   if (!syncobj) {
+      errno = ENOENT;
+      return -ENOENT;
+   }
 
    int fd = -1;
    mtx_lock(&syncobj->mutex);
@@ -260,8 +268,10 @@ sim_syncobj_import_sync_file(struct util_sync_provider *p,
    struct sim_sync_provider *sim = (struct sim_sync_provider *)p;
 
    struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handle);
-   if (!syncobj)
-      return 0;
+   if (!syncobj) {
+      errno = ENOENT;
+      return -ENOENT;
+   }
 
    int pending_fd = os_dupfd_cloexec(sync_file_fd);
    if (pending_fd < 0)
