@@ -21,6 +21,7 @@
 #include "ac_cmdbuf.h"
 #include "amd_family.h"
 
+struct ac_addr_info;
 struct radeon_info;
 struct vk_device;
 struct vk_sync_type;
@@ -54,6 +55,30 @@ enum radeon_bo_flag { /* bitfield */
                       RADEON_FLAG_ENCRYPTED = (1 << 15),
                       RADEON_FLAG_EMULATE_SPARSE_RESIDENCY = (1 << 16),
                       RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE = (1 << 17),
+};
+
+enum radv_cs_domain_mode {
+   RADV_CS_DOMAIN_AUTO,
+   RADV_CS_DOMAIN_VRAM,
+   RADV_CS_DOMAIN_GTT,
+};
+
+/* Options passed to the winsys at creation. Backends ignore the ones that don't apply to them. */
+struct radv_winsys_options {
+   bool is_virtio;
+   bool vm_pad_1page;
+
+   /* Debugging */
+   bool debug_all_bos;
+   bool debug_log_bos;
+   bool debug_vm;
+   bool dump_ibs;
+   bool dump_bo_history;
+
+   /* Memory placement */
+   bool gtt_spill;
+   bool always_valid_bos;
+   enum radv_cs_domain_mode cs_domain_mode;
 };
 
 enum radeon_ctx_priority {
@@ -162,6 +187,7 @@ struct radeon_bo_metadata {
 struct radeon_winsys_ctx;
 
 struct radeon_winsys_bo {
+   uint32_t handle;
    uint64_t va;
    uint64_t size;
    /* buffer is created with AMDGPU_GEM_CREATE_VM_ALWAYS_VALID */
@@ -178,6 +204,7 @@ struct radeon_winsys_bo {
 struct radv_winsys_submit_info {
    enum amd_ip_type ip_type;
    int queue_index;
+   bool is_gang;
    unsigned cs_count;
    unsigned initial_preamble_count;
    unsigned continue_preamble_count;
@@ -228,6 +255,8 @@ enum radv_cs_dump_type {
 struct radeon_winsys {
    void (*destroy)(struct radeon_winsys *ws);
 
+   struct radeon_info *(*get_info)(struct radeon_winsys *ws);
+
    uint64_t (*query_value)(struct radeon_winsys *ws, enum radeon_value_id value);
 
    bool (*read_registers)(struct radeon_winsys *ws, unsigned reg_offset, unsigned num_registers, uint32_t *out);
@@ -257,8 +286,9 @@ struct radeon_winsys {
    bool (*buffer_set_metadata)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, struct radeon_bo_metadata *md);
    bool (*buffer_get_metadata)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, struct radeon_bo_metadata *md);
 
-   VkResult (*buffer_virtual_bind)(struct radeon_winsys *ws, struct radeon_winsys_bo *parent, uint64_t offset,
-                                   uint64_t size, struct radeon_winsys_bo *bo, uint64_t bo_offset);
+   VkResult (*buffer_virtual_bind)(struct radeon_winsys *ws, struct radeon_winsys_ctx *ctx,
+                                   struct radeon_winsys_bo *parent, uint64_t offset, uint64_t size,
+                                   struct radeon_winsys_bo *bo, uint64_t bo_offset);
 
    VkResult (*buffer_make_resident)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, bool resident);
 
@@ -303,6 +333,8 @@ struct radeon_winsys {
 
    void (*cs_dump)(struct ac_cmdbuf *cs, FILE *file, const int *trace_ids, int trace_id_count,
                    enum radv_cs_dump_type type);
+
+   void (*cs_get_cpu_addr)(void *cs, uint64_t va, struct ac_addr_info *addr_info);
 
    void (*cs_annotate)(struct ac_cmdbuf *cs, const char *marker);
 

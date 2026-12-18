@@ -12,31 +12,16 @@
 #define RADV_AMDGPU_WINSYS_H
 
 #include <pthread.h>
-#include "util/list.h"
-#include "util/rwlock.h"
 #include "util/simple_mtx.h"
 #include "ac_gpu_info.h"
 #include "ac_linux_drm.h"
+#include "radv_winsys_bo.h"
+#include "radv_alloc_tracker.h"
 #include "radv_radeon_winsys.h"
 #include "radv_amdgpu_winsys_public.h"
 
 #include "vk_sync.h"
 #include "vk_sync_timeline.h"
-
-/**
- * Process-global per-GPU allocation tracker.
- *
- * Tracks userspace BO allocation counters across all winsys instances for
- * the same GPU within this process. This ensures VK_EXT_memory_budget
- * reports correct process-wide usage even with multiple VkInstance objects.
- */
-struct radv_amdgpu_alloc_tracker {
-   uintptr_t cookie;
-   alignas(8) uint64_t allocated_vram;
-   alignas(8) uint64_t allocated_vram_vis;
-   alignas(8) uint64_t allocated_gtt;
-   uint32_t refcount;
-};
 
 struct radv_amdgpu_winsys {
    struct radeon_winsys base;
@@ -48,26 +33,16 @@ struct radv_amdgpu_winsys {
    bool debug_all_bos;
    bool debug_log_bos;
    bool dump_ibs;
-   FILE *bo_history_logfile;
    bool debug_vm;
    bool gtt_spill;
    bool always_valid_bos;
    bool vm_pad_1page;
-   enum radv_amdgpu_cs_domain_mode cs_domain_mode;
+   enum radv_cs_domain_mode cs_domain_mode;
 
-   struct radv_amdgpu_alloc_tracker *alloc_tracker;
+   struct radv_alloc_tracker *alloc_tracker;
 
-   /* Global BO list */
-   struct {
-      struct radv_amdgpu_winsys_bo **bos;
-      uint32_t count;
-      uint32_t capacity;
-      struct u_rwlock lock;
-   } global_bo_list;
-
-   /* BO log */
-   struct u_rwlock log_bo_list_lock;
-   struct list_head log_bo_list;
+   struct radv_winsys_bo_list global_bo_list;
+   struct radv_winsys_bo_log bo_log;
 
    simple_mtx_t vm_ioctl_lock;
    uint32_t vm_timeline_syncobj;

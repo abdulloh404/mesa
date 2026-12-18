@@ -1373,40 +1373,39 @@ radv_device_init_compiler_info(struct radv_device *device)
    device->compiler_info = info;
 }
 
-#ifndef _WIN32
-static enum radv_amdgpu_cs_domain_mode
+static enum radv_cs_domain_mode
 radv_get_cs_domain_mode(const struct radv_physical_device *pdev)
 {
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
    const char *cs_domain_str = pdev->drirc.performance.cs_domain;
 
    if (instance->perftest_flags & RADV_PERFTEST_SAM)
-      return RADV_AMDGPU_CS_DOMAIN_VRAM;
+      return RADV_CS_DOMAIN_VRAM;
    if (instance->perftest_flags & RADV_PERFTEST_NO_SAM)
-      return RADV_AMDGPU_CS_DOMAIN_GTT;
+      return RADV_CS_DOMAIN_GTT;
 
    if (strlen(cs_domain_str) > 0) {
       if (!strcmp(cs_domain_str, "vram")) {
-         return RADV_AMDGPU_CS_DOMAIN_VRAM;
+         return RADV_CS_DOMAIN_VRAM;
       } else if (!strcmp(cs_domain_str, "gtt")) {
-         return RADV_AMDGPU_CS_DOMAIN_GTT;
+         return RADV_CS_DOMAIN_GTT;
       } else if (strcmp(cs_domain_str, "auto")) {
          fprintf(stderr, "radv: Invalid value found for radv_cs_domain. "
                          "Accepted values are: auto, vram or gtt.\n");
       }
    }
 
-   return RADV_AMDGPU_CS_DOMAIN_AUTO;
+   return RADV_CS_DOMAIN_AUTO;
 }
 
 static void
-radv_get_winsys_options(const struct radv_physical_device *pdev, struct radv_amdgpu_winsys_options *options)
+radv_get_winsys_options(const struct radv_physical_device *pdev, struct radv_winsys_options *options)
 {
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
 
-   *options = (struct radv_amdgpu_winsys_options){
+   *options = (struct radv_winsys_options){
       .is_virtio =
-         pdev->drm_device_type == RADV_DRM_DEVICE_AMDGPU_VPIPE || pdev->drm_device_type == RADV_DRM_DEVICE_VIRTIO,
+         pdev->device_type == RADV_DEVICE_AMDGPU_VPIPE || pdev->device_type == RADV_DEVICE_VIRTIO,
       .vm_pad_1page = radv_use_vm_pad_1page(pdev),
       .debug_all_bos = RADV_DEBUG(instance, ALL_BOS),
       .debug_log_bos = RADV_DEBUG(instance, HANG),
@@ -1418,21 +1417,18 @@ radv_get_winsys_options(const struct radv_physical_device *pdev, struct radv_amd
       .cs_domain_mode = radv_get_cs_domain_mode(pdev),
    };
 }
-#endif
 
+#ifndef _WIN32
 static VkResult
-radv_create_winsys(struct radv_device *device)
+radv_create_winsys_drm(struct radv_device *device)
 {
-#ifdef _WIN32
-   return VK_ERROR_INCOMPATIBLE_DRIVER;
-#else
    const struct radv_physical_device *pdev = radv_device_physical(device);
    drmDevicePtr drm_device;
    VkResult result;
    int fd = -1;
    int r;
 
-   if (pdev->drm_device_type == RADV_DRM_DEVICE_AMDGPU || pdev->drm_device_type == RADV_DRM_DEVICE_VIRTIO) {
+   if (pdev->device_type == RADV_DEVICE_AMDGPU || pdev->device_type == RADV_DEVICE_VIRTIO) {
       r = drmGetDeviceFromDevId(pdev->render_devid, 0, &drm_device);
       if (r)
          return VK_ERROR_INITIALIZATION_FAILED;
@@ -1445,7 +1441,7 @@ radv_create_winsys(struct radv_device *device)
          return VK_ERROR_INITIALIZATION_FAILED;
    }
 
-   struct radv_amdgpu_winsys_options options;
+   struct radv_winsys_options options;
    radv_get_winsys_options(pdev, &options);
 
    result = radv_amdgpu_winsys_create(fd, &pdev->info, &options, &device->ws);
@@ -1454,7 +1450,23 @@ radv_create_winsys(struct radv_device *device)
       close(fd);
 
    return result;
+}
 #endif
+
+static VkResult
+radv_create_winsys(struct radv_device *device)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   switch (pdev->device_type) {
+#ifndef _WIN32
+   case RADV_DEVICE_AMDGPU:
+   case RADV_DEVICE_AMDGPU_VPIPE:
+   case RADV_DEVICE_VIRTIO:
+      return radv_create_winsys_drm(device);
+#endif
+   default:
+      return VK_ERROR_INCOMPATIBLE_DRIVER;
+   }
 }
 
 static void
