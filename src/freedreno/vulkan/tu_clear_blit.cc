@@ -6054,7 +6054,8 @@ store_cp_blit(struct tu_cmd_buffer *cmd,
               uint32_t layer,
               uint32_t gmem_offset,
               uint32_t cpp,
-              bool emit_sync)
+              bool emit_sync,
+              bool emit_ccu_clean)
 {
    const struct fdl6_view *dst_fdl_view = tu_image_view_fdl_view(dst_iview, separate_stencil);
 
@@ -6124,7 +6125,8 @@ store_cp_blit(struct tu_cmd_buffer *cmd,
     * sysmem, and we generally assume that GMEM renderpasses leave their
     * results in sysmem, so we need to flush manually here.
     */
-   tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_COLOR);
+   if (emit_ccu_clean)
+      tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_COLOR);
 }
 
 template <chip CHIP>
@@ -6685,6 +6687,15 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
       if (emit_sync)
          tu_emit_gmem_store_sync<CHIP>(cmd, cs);
 
+      /* One CCU clean after the last blit flushes all layer writes, so defer
+       * it when the layer loop is simple and every blit targets the common
+       * plane.  FDM patchpoints, conditional stores and separate stencil
+       * planes keep the original per-blit flush.
+       */
+      bool hoist_ccu_clean = layers > 1 && !cmd->state.pass->has_fdm &&
+                             !cond_exec && !fast_path_conditional &&
+                             store_common && !store_separate_stencil;
+
       for_each_layer (i, layer_mask, layers) {
          if (per_layer_render_area) {
             const VkRect2D *render_area = &cmd->state.render_areas[i];
@@ -6722,14 +6733,17 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
          if (store_common) {
             store_cp_blit<CHIP>(cmd, cs, src_iview, dst_iview, src->samples, false, src_format,
                           dst_format, i, tu_attachment_gmem_offset(cmd, src, i), src->cpp,
-                          false);
+                          false, !hoist_ccu_clean);
          }
          if (store_separate_stencil) {
             store_cp_blit<CHIP>(cmd, cs, src_iview, dst_iview, src->samples, true, PIPE_FORMAT_S8_UINT,
                           PIPE_FORMAT_S8_UINT, i, tu_attachment_gmem_offset_stencil(cmd, src, i), src->samples,
-                          false);
+                          false, !hoist_ccu_clean);
          }
       }
+
+      if (hoist_ccu_clean)
+         tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_COLOR);
    }
 
    if (fast_path_conditional)
