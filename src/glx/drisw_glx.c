@@ -165,7 +165,8 @@ get_drawable_geometry(struct dri_drawable * draw,
 
    drawable = pdraw->xDrawable;
 
-   uw = uh = 0;
+   /* A destroyed window fails the request.  A size of zero would make the driver create empty textures. */
+   uw = uh = 1;
    XGetGeometry(dpy, drawable, &root, x, y, &uw, &uh, &bw, &depth);
    *w = uw;
    *h = uh;
