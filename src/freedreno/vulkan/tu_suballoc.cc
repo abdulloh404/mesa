@@ -13,11 +13,14 @@
  * non-trivial cost.  So, being able to pack multiple allocations into a BO can
  * be a significant performance win.
  *
- * The allocator tracks a current BO it is linearly allocating from, and up to
- * one extra BO returned to the pool when all of its previous suballocations
- * have been freed. This means that fragmentation can be an issue for
- * default_size > PAGE_SIZE and small allocations.  Also, excessive BO
- * reallocation may happen for workloads where default size < working set size.
+ * The allocator tracks a current BO it is linearly allocating from, and a small
+ * cache of BOs returned to the pool when all of their previous suballocations
+ * have been freed, so that the next allocation reuses one instead of making a
+ * new GEM object.  By default that cache holds exactly one BO.  A wider cache is
+ * enabled per pool with tu_bo_suballocator_set_cache(), which is what a pool with
+ * a working set larger than its default_size wants: it trades a bounded amount of
+ * retained memory for the allocation cost of a BO.  Fragmentation can still be an
+ * issue for default_size > PAGE_SIZE and small allocations.
  */
 
 #include "tu_suballoc.h"
@@ -35,8 +38,24 @@ tu_bo_suballocator_init(struct tu_suballocator *suballoc,
    suballoc->default_size = default_size;
    suballoc->flags = flags;
    suballoc->bo = NULL;
-   suballoc->cached_bo = NULL;
+   suballoc->num_cached_bo = 0;
+   suballoc->cached_bo_size = 0;
+   suballoc->max_cached_bo = 1;
+   suballoc->max_cached_size = UINT32_MAX;
    suballoc->name = name;
+}
+
+/* How many recycled BOs this pool may keep, and how large they may add up to.
+ * Both bounds are needed: a pool sees requests of different sizes, and an
+ * unbounded cache would turn saved allocations into retained pages.  The floors
+ * keep a configured pool from doing worse than the single-slot default.
+ */
+void
+tu_bo_suballocator_set_cache(struct tu_suballocator *suballoc,
+                             uint32_t max_cached_bo, uint32_t max_cached_size)
+{
+   suballoc->max_cached_bo = MAX2(MIN2(max_cached_bo, TU_SUBALLOC_MAX_CACHED), 1);
+   suballoc->max_cached_size = MAX2(max_cached_size, suballoc->default_size);
 }
 
 void
@@ -44,8 +63,10 @@ tu_bo_suballocator_finish(struct tu_suballocator *suballoc)
 {
    if (suballoc->bo)
       tu_bo_finish(suballoc->dev, suballoc->bo);
-   if (suballoc->cached_bo)
-      tu_bo_finish(suballoc->dev, suballoc->cached_bo);
+   for (unsigned i = 0; i < suballoc->num_cached_bo; i++)
+      tu_bo_finish(suballoc->dev, suballoc->cached_bo[i]);
+   suballoc->num_cached_bo = 0;
+   suballoc->cached_bo_size = 0;
 }
 
 VkResult
@@ -71,13 +92,23 @@ tu_suballoc_bo_alloc(struct tu_suballoc_bo *suballoc_bo,
 
    uint32_t alloc_size = MAX2(size, suballoc->default_size);
 
-   /* Reuse a recycled suballoc BO if we have one and it's big enough, otherwise free it. */
-   if (suballoc->cached_bo) {
-      if (alloc_size <= suballoc->cached_bo->size)
-         suballoc->bo = suballoc->cached_bo;
-      else
-         tu_bo_finish(suballoc->dev, suballoc->cached_bo);
-      suballoc->cached_bo = NULL;
+   /* Reuse the smallest recycled BO that is big enough for this request, so a
+    * pool that sees requests of different sizes does not spend its large BO on a
+    * small one.  A recycled BO too small for this request stays in the cache - it
+    * may still fit a later one - and the budget bounds what is kept. */
+   int cached = -1;
+   for (unsigned i = 0; i < suballoc->num_cached_bo; i++) {
+      if (suballoc->cached_bo[i]->size < alloc_size)
+         continue;
+      if (cached < 0 || suballoc->cached_bo[i]->size < suballoc->cached_bo[cached]->size)
+         cached = i;
+   }
+
+   if (cached >= 0) {
+      suballoc->bo = suballoc->cached_bo[cached];
+      suballoc->cached_bo[cached] = suballoc->cached_bo[--suballoc->num_cached_bo];
+      suballoc->cached_bo[suballoc->num_cached_bo] = NULL;
+      suballoc->cached_bo_size -= suballoc->bo->size;
    }
 
    /* Allocate the new BO if we didn't have one cached. */
@@ -110,11 +141,14 @@ tu_suballoc_bo_free(struct tu_suballocator *suballoc, struct tu_suballoc_bo *bo)
    if (!bo->bo)
       return;
 
-   /* If we we held the last reference to this BO, so just move it to the
-    * suballocator for the next time we need to allocate.
+   /* If we held the last reference to this BO, keep it for the next allocation
+    * instead of freeing it, as long as the cache has room for it.
     */
-   if (p_atomic_read(&bo->bo->refcnt) == 1 && !suballoc->cached_bo) {
-      suballoc->cached_bo = bo->bo;
+   if (p_atomic_read(&bo->bo->refcnt) == 1 &&
+       suballoc->num_cached_bo < suballoc->max_cached_bo &&
+       suballoc->cached_bo_size + bo->bo->size <= suballoc->max_cached_size) {
+      suballoc->cached_bo[suballoc->num_cached_bo++] = bo->bo;
+      suballoc->cached_bo_size += bo->bo->size;
       return;
    }
 
