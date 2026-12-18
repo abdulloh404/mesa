@@ -80,7 +80,7 @@ impl ShaderModel for ShaderModel50 {
     }
 
     fn crs_size(&self, max_crs_depth: u32) -> u32 {
-        if max_crs_depth <= 16 {
+        if max_crs_depth < 16 {
             0
         } else if max_crs_depth <= 32 {
             1024
