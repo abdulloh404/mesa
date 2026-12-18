@@ -150,6 +150,8 @@ static uint32_t hostPid = 1;
 static bool isHostPidSet = false;
 static uint32_t g_numCores = 0;
 static uint32_t g_numThreads = 0;
+static uint32_t g_workgroupID = 0;
+static uint32_t g_constantBufferCount = 0;
 
 /* Ring buffer index */
 static uint32_t ringBufferIdx = 0;
@@ -1131,7 +1133,10 @@ void dispatchWorkerThreads(int32_t tid, AICExecContext *qctx) {
   AicJitEntryPointConfig entryConfig = {.coreID = qctx->virtualNSPId,
                                         .numCores = g_numCores,
                                         .threadID = (uint32_t)tid,
-                                        .numThreads = g_numThreads};
+                                        .numThreads = g_numThreads,
+                                        .workgroupID = g_workgroupID,
+                                        .constantBufferCount =
+                                            g_constantBufferCount};
   entryPointFunc = (AicJitDevExeFunction)entryPointFuncAddr;
   entryPointFunc(&entryConfig, listParamPtr);
   retVal = g_qurtHvxSet(QURT_HVX_RELEASE_CONTEXT);
@@ -1180,6 +1185,10 @@ processAicCommandDispatch(AICExecContext *qctx, uint32_t commandID,
     LOG_DEBUG(qctx->logFuncPtr, "AicCmdDispatch: numCores: %d", g_numCores);
   }
 
+  g_workgroupID = AicJit_AicCmdDispatch_workgroupID(aicCmdDispatch);
+  g_constantBufferCount =
+      AicJit_AicCmdDispatch_constantBufferCount(aicCmdDispatch);
+
   /* Calculate the entry point function address */
   if (exeIndex >= numLibAicDevExes) {
     qshimLog(NNC_LOG_MASK_ERROR, 3,
@@ -1215,6 +1224,14 @@ processAicCommandDispatch(AICExecContext *qctx, uint32_t commandID,
     uint32_t sizeArgList = AicJit_AicParameter_vec_len(
         AicJit_AicCmdDispatch_argList(aicCmdDispatch));
     LOG_DEBUG(qctx->logFuncPtr, "%s: sizeArgList: 0x%x", __func__, sizeArgList);
+
+    if (g_constantBufferCount > sizeArgList) {
+      qshimLog(NNC_LOG_MASK_ERROR, 1,
+               "%s: constantBufferCount exceeds argument list size",
+               __func__);
+      status = JIT_DEV_ERROR_INVALID_PARAMETER;
+      goto exit;
+    }
 
     listParamPtr = (AicJitPointerArray *)g_networkHeapMalloc(
         sizeof(AicJitPointerArray) + sizeof(void *) * (sizeArgList + 1));

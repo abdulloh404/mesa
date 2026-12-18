@@ -655,6 +655,8 @@ pub extern "C" fn earthqaic_ml_subgraph_invoke(
             subgraph.exe_name.clone(),
             1, // TODO: thread_bitmap, will need to crack it up at some point
             nsp_count,
+            0,
+            0,
         )
         .unwrap();
 }
