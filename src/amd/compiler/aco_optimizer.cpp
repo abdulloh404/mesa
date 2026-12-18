@@ -5698,9 +5698,16 @@ try_convert_sopc_to_sopk(aco_ptr<Instruction>& instr)
 }
 
 static void
-opt_split_cvt_pkrtz(opt_ctx& ctx, aco_ptr<Instruction>& instr)
+opt_split_cvt_pk_f16_f32(opt_ctx& ctx, aco_ptr<Instruction>& instr)
 {
    if (instr->isDPP() || instr->isSDWA())
+      return;
+
+   /* v_cvt_pk_f16_f32 always rounds to nearest even, but the split conversions round according
+    * to MODE.
+    */
+   bool rtz = instr->opcode != aco_opcode::v_cvt_pk_f16_f32;
+   if (!rtz && ctx.fp_mode.round16_64 != fp_round_ne)
       return;
 
    if (instr->definitions[0].regClass() != v1 && instr->definitions[0].regClass() != v2b)
@@ -5717,7 +5724,7 @@ opt_split_cvt_pkrtz(opt_ctx& ctx, aco_ptr<Instruction>& instr)
       return;
 
    alu_opt_info info;
-   if (!alu_opt_gather_info(ctx, instr.get(), info))
+   if (!alu_opt_gather_info(ctx, instr.get(), info) || info.omod)
       return;
    aco_type type = {aco_base_type_float, 1, 32};
 
@@ -5738,12 +5745,14 @@ opt_split_cvt_pkrtz(opt_ctx& ctx, aco_ptr<Instruction>& instr)
          return;
 
       parent_info[i].f32_to_f16 = true;
-      parent_info[i].f32_to_f16_rtz = true;
+      parent_info[i].f32_to_f16_rtz = rtz;
+      parent_info[i].clamp |= info.clamp;
       if (!alu_opt_info_is_valid(ctx, parent_info[i]))
          return;
    }
 
-   ctx.program->needs_fp_mode_insertion = true;
+   if (rtz)
+      ctx.program->needs_fp_mode_insertion = true;
 
    for (unsigned i = 0; i < (packed_cvt ? 2 : 1); i++) {
       if (packed_cvt) {
@@ -5774,7 +5783,7 @@ opt_split_cvt_pkrtz(opt_ctx& ctx, aco_ptr<Instruction>& instr)
    }
 }
 
-/* After opt_split_cvt_pkrtz, convert
+/* After opt_split_cvt_pk_f16_f32, convert
  * p_create_vector(undef, v_cvt_pkrtz_f16_f32(a, ...)) to
  * v_cvt_pkrtz_f16_f32(0, a)
  */
@@ -5969,8 +5978,9 @@ apply_literals(opt_ctx& ctx, aco_ptr<Instruction>& instr)
       try_convert_sopc_to_sopk(instr);
 
    if (instr->opcode == aco_opcode::v_cvt_pkrtz_f16_f32 ||
-       instr->opcode == aco_opcode::v_cvt_pkrtz_f16_f32_e64) {
-      opt_split_cvt_pkrtz(ctx, instr);
+       instr->opcode == aco_opcode::v_cvt_pkrtz_f16_f32_e64 ||
+       instr->opcode == aco_opcode::v_cvt_pk_f16_f32) {
+      opt_split_cvt_pk_f16_f32(ctx, instr);
       if (!instr)
          return;
    }
