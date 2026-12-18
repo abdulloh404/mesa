@@ -721,37 +721,20 @@ fill_weights(struct etna_ml_subgraph *subgraph, const struct etna_operation *ope
    unsigned superblocks = etna_ml_calculate_tiling_v8(screen, operation, NULL, NULL);
    unsigned full_superblock = DIV_ROUND_UP(output_channels, nn_core_count * superblocks);
 
-   unsigned channel_per_superblock[superblocks];
-   for (unsigned superblock = 0; superblock < superblocks; superblock++)
-      channel_per_superblock[superblock] = superblock * full_superblock * cores_used;
-
    for (unsigned core = 0; core < cores_used; core++) {
-      unsigned kernels_per_core = output_channels / cores_used;
-      if (core < output_channels % cores_used)
-         kernels_per_core++;
-
       encoder_reset(subgraph, operation, encoder);
-      encode_uint16(encoder, kernels_per_core);
+      encode_uint16(encoder, etna_ml_kernels_for_core(output_channels, core, cores_used));
 
       for (unsigned superblock = 0; superblock < superblocks; superblock++) {
-
-         unsigned kernels_in_superblock = full_superblock;
-         if (superblock == superblocks - 1) {
-            unsigned remaining_channels = output_channels - cores_used * (superblocks - 1) * full_superblock;
-            kernels_in_superblock = remaining_channels / cores_used;
-            if (core < remaining_channels % cores_used)
-               kernels_in_superblock += 1;
-         }
-
          unsigned first_channel;
+         unsigned kernels_in_superblock =
+            etna_ml_core_superblock_range(output_channels, core, cores_used,
+                                          superblock, superblocks, &first_channel);
+
          if (operation->depthwise)
             first_channel = cores_used - core - 1 + cores_used * full_superblock * superblock;
-         else
-            first_channel = channel_per_superblock[superblock];
 
          encode_superblock(subgraph, operation, encoder, kernels_in_superblock, first_channel);
-
-         channel_per_superblock[superblock] += kernels_in_superblock;
       }
 
       unsigned actual_bits = encoder_flush(subgraph, operation, encoder);
