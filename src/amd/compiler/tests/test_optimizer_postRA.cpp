@@ -1040,3 +1040,39 @@ BEGIN_TEST(optimizer_postRA.branching_sequence.tied_defs)
 
    finish_optimizer_postRA_test();
 END_TEST
+
+BEGIN_TEST(optimizer_postRA.aligned_vgprs)
+   for (radeon_family family : {CHIP_MI100, CHIP_MI200, CHIP_GFX940}) {
+      const std::string variant = std::string("_") + ac_get_family_name(family);
+      if (!setup_cs("v3 v4", GFX9, family, variant.c_str()))
+         continue;
+
+      Operand a(inputs[0], PhysReg(256));
+      Operand b(inputs[1], PhysReg(259));
+
+      /* Keep both vectors live so the optimizer can propagate their registers. */
+      auto split = bld.pseudo(aco_opcode::p_split_vector, bld.def(v1, PhysReg(263)),
+                              bld.def(v2, PhysReg(264)), a);
+      Operand hi(split.def(1).getTemp(), PhysReg(264));
+      Temp odd =
+         bld.pseudo(aco_opcode::p_extract_vector, bld.def(v2, PhysReg(266)), b, Operand::c32(1));
+      Temp even =
+         bld.pseudo(aco_opcode::p_extract_vector, bld.def(v2, PhysReg(268)), a, Operand::zero());
+
+      /* The split has two uses, the extracts only one each. */
+      //~gfx9_MI100>> v2: %_:v[14-15] = v_add_f64_e64 %_:v[1-2], %_:v[5-6]
+      //~gfx9_(MI200|GFX940)>> v2: %_:v[14-15] = v_add_f64_e64 %_:v[8-9], %_:v[10-11]
+      Temp sum0 = bld.vop3(aco_opcode::v_add_f64_e64, bld.def(v2, PhysReg(270)), hi,
+                           Operand(odd, PhysReg(266)));
+      //~gfx9_MI100! v2: %_:v[16-17] = v_add_f64_e64 %_:v[1-2], %_:v[0-1]
+      //~gfx9_(MI200|GFX940)! v2: %_:v[16-17] = v_add_f64_e64 %_:v[8-9], %_:v[0-1]
+      Temp sum1 = bld.vop3(aco_opcode::v_add_f64_e64, bld.def(v2, PhysReg(272)), hi,
+                           Operand(even, PhysReg(268)));
+      writeout(0, Operand(sum0, PhysReg(270)));
+      writeout(1, Operand(sum1, PhysReg(272)));
+      writeout(2, a);
+      writeout(3, b);
+
+      finish_optimizer_postRA_test();
+   }
+END_TEST

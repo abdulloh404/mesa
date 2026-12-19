@@ -801,6 +801,27 @@ BEGIN_TEST(regalloc.compact_relocate.npot_space)
    finish_ra_test(ra_test_policy{.use_compact_relocate = true});
 END_TEST
 
+BEGIN_TEST(regalloc.compact_relocate.split_vector)
+   if (!setup_cs("", GFX9))
+      return;
+
+   /* The first definition reuses the killed operand. Allocating the aligned
+    * second definition forces us to relocate both.
+    */
+   Temp src = bld.pseudo(aco_opcode::p_unit_test, bld.def(s3, PhysReg(0)));
+   Temp live = bld.pseudo(aco_opcode::p_unit_test, bld.def(s4, PhysReg(4)));
+   //>> s1: %a:s[6],  s2: %b:s[4-5] = p_split_vector %_:s[4-6]
+   auto split = bld.pseudo(aco_opcode::p_split_vector, bld.def(s1), bld.def(s2), src);
+   //! p_unit_test 0, %a:s[6]
+   //! p_unit_test 1, %b:s[4-5]
+   //! p_unit_test 2, %_:s[0-3]
+   writeout(0, split.def(0).getTemp());
+   writeout(1, split.def(1).getTemp());
+   writeout(2, live);
+
+   finish_ra_test(ra_test_policy{.use_compact_relocate = true});
+END_TEST
+
 BEGIN_TEST(regalloc.tied_defs.fmac.killed.from_fma)
    if (!setup_cs("", GFX11))
       return;
@@ -1786,4 +1807,191 @@ BEGIN_TEST(regalloc.dot2c_inline)
 
       finish_ra_test(ra_test_policy());
    }
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs)
+   for (radeon_family family : {CHIP_MI100, CHIP_MI200, CHIP_GFX940}) {
+      const std::string variant = std::string("_") + ac_get_family_name(family);
+      //>> v1: %addr:v[0], s2: %base:s[0-1] = p_startpgm
+      if (!setup_cs("v1 s2", GFX9, family, variant.c_str()))
+         continue;
+
+      //~gfx9_MI100! v3: %_:v[1-3] = global_load_dwordx3 %addr:v[0], %base:s[0-1]
+      //~gfx9_(MI200|GFX940)! v3: %_:v[2-4] = global_load_dwordx3 %addr:v[0], %base:s[0-1]
+      Temp data = bld.global(aco_opcode::global_load_dwordx3, bld.def(v3), inputs[0], inputs[1]);
+      writeout(0, data);
+      writeout(1, inputs[0]);
+
+      finish_ra_test(ra_test_policy());
+   }
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.precolored)
+   //>> v1: %_:v[0], v2: %addr:v[1-2] = p_startpgm
+   if (!setup_cs("v1 v2", GFX9, CHIP_GFX940))
+      return;
+
+   //! v2: %aligned:v[2-3] = p_parallelcopy %addr:v[1-2]
+   //! v1: %_:v[1] = global_load_dword %aligned:v[2-3], s1: undef
+   Temp data = bld.global(aco_opcode::global_load_dword, bld.def(v1), inputs[1], Operand(s1));
+   writeout(0, data);
+   writeout(1, inputs[0]);
+
+   finish_ra_test(ra_test_policy());
+
+   //>> v1: %_:v[3] = v_mov_b32 %_:v[2]
+   //! v1: %_:v[2] = v_mov_b32 %_:v[1]
+   ssa_elimination(program.get());
+   lower_to_hw_instr(program.get());
+   aco_print_program(program.get(), output);
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.compact_relocate)
+   if (!setup_cs("v1", GFX9, CHIP_GFX940))
+      return;
+
+   /* Eight v3 definitions need 32 registers. Keep a single VGPR live across
+    * the split to check that it is placed outside the reserved space.
+    */
+   Temp src = bld.pseudo(aco_opcode::p_unit_test, bld.def(RegClass(RegType::vgpr, 24)));
+   aco_ptr<Instruction> split{create_instruction(aco_opcode::p_split_vector, Format::PSEUDO, 1, 8)};
+   split->operands[0] = Operand(src);
+   for (Definition& def : split->definitions)
+      def = bld.def(v3);
+   Instruction* instr = bld.insert(std::move(split));
+   for (const Definition& def : instr->definitions)
+      bld.pseudo(aco_opcode::p_unit_test, def.getTemp());
+   //>> p_unit_test 0, %_:v[32]
+   writeout(0, inputs[0]);
+
+   finish_ra_test(ra_test_policy{.use_compact_relocate = true});
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.reduction)
+   if (!setup_cs("v2", GFX9, CHIP_GFX940))
+      return;
+
+   /* An SGPR spill can occupy the last VGPR before the reduction temporaries
+    * are allocated. Both linear pairs must still be aligned after lowering.
+    */
+   Temp spill = bld.pseudo(aco_opcode::p_start_linear_vgpr, bld.def(lv1));
+   Instruction* reduce =
+      bld.reduction(aco_opcode::p_reduce, bld.def(s2), bld.def(bld.lm), bld.def(s1, scc), inputs[0],
+                    Operand(lv2), Operand(lv1), fadd64);
+   reduce->reduction().cluster_size = program->wave_size;
+   writeout(0, reduce->definitions[0].getTemp());
+   end_linear_vgpr(spill);
+
+   finish_program(program.get(), true, true);
+   setup_reduce_temp(program.get());
+   live_var_analysis(program.get());
+   register_allocation(program.get());
+   if (validate_ra(program.get()))
+      fail_test("Invalid register allocation");
+
+   ssa_elimination(program.get());
+   lower_to_hw_instr(program.get());
+   //>> lv2: %_:v[#dst-#_] = v_add_f64_e64 %_:v[#src0-#_], %_:v[#src1-#_]
+   //; success = (dst | src0 | src1) % 2 == 0
+   aco_print_program(program.get(), output);
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.linear)
+   if (!setup_cs("v1", GFX9, CHIP_MI200))
+      return;
+
+   /* The normal VGPR must be moved before the linear copy overwrites it. */
+   program->dev.vgpr_limit = 8;
+   Temp tmp = bld.pseudo(aco_opcode::p_parallelcopy, bld.def(v1, PhysReg(256 + 5)), inputs[0]);
+   Temp single = bld.pseudo(aco_opcode::p_start_linear_vgpr, bld.def(lv1));
+   //>> v1: %_:v[#_] = p_parallelcopy %_:v[5]
+   //! lv1: %_:v[5] = p_parallelcopy %_:v[7]
+   //! lv2: %_:v[6-7] = p_start_linear_vgpr
+   Temp pair = bld.pseudo(aco_opcode::p_start_linear_vgpr, bld.def(lv2));
+   end_linear_vgpr(single);
+   end_linear_vgpr(pair);
+   writeout(0, tmp);
+
+   finish_ra_test(ra_test_policy());
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.linear_compact)
+   if (!setup_cs("", GFX9, CHIP_GFX940))
+      return;
+
+   /* Moving the triple to the top leaves a padding VGPR. A second
+    * compaction must not reclaim the registers of the pending copy.
+    */
+   program->dev.vgpr_limit = 8;
+   Temp pair = bld.pseudo(aco_opcode::p_start_linear_vgpr, bld.def(lv2));
+   Temp triple = bld.pseudo(aco_opcode::p_start_linear_vgpr, bld.def(v3.as_linear()));
+   end_linear_vgpr(pair);
+   //>> lv3: %moved:v[4-6] = p_parallelcopy %_:v[2-4]
+   //! v4: %_:v[0-3] = p_unit_test
+   Temp tmp = bld.pseudo(aco_opcode::p_unit_test, bld.def(v4));
+   //! p_end_linear_vgpr %moved:v[4-6]
+   end_linear_vgpr(triple);
+   writeout(0, tmp);
+
+   finish_ra_test(ra_test_policy{.use_compact_relocate = true});
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.split_vector)
+   if (!setup_cs("", GFX9, CHIP_GFX940))
+      return;
+
+   /* The split needs the last two aligned triples in the register file. */
+   Temp src = bld.pseudo(aco_opcode::p_unit_test, bld.def(v6));
+   std::vector<Temp> live;
+   for (unsigned i = 0; i < 62; i++)
+      live.push_back(bld.pseudo(aco_opcode::p_unit_test, bld.def(v3)));
+
+   auto split = bld.pseudo(aco_opcode::p_split_vector, bld.def(v3), bld.def(v3), src);
+   //>> p_unit_test 0, %_:v[252-254]
+   //! p_unit_test 1, %_:v[248-250]
+   writeout(0, split.def(0).getTemp());
+   writeout(1, split.def(1).getTemp());
+   for (Temp tmp : live)
+      bld.pseudo(aco_opcode::p_unit_test, tmp);
+
+   finish_ra_test(ra_test_policy());
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.create_vector)
+   if (!setup_cs("v1 v1 v1", GFX9, CHIP_MI200))
+      return;
+
+   //>> v2: %addr:v[2-3] = p_create_vector %_:v[1], %_:v[2]
+   //! v1: %_:v[1] = global_load_dword %addr:v[2-3], s1: undef
+   Temp addr = bld.pseudo(aco_opcode::p_create_vector, bld.def(v2), inputs[1], inputs[2]);
+   Temp data = bld.global(aco_opcode::global_load_dword, bld.def(v1), addr, Operand(s1));
+   writeout(0, data);
+   writeout(1, inputs[0]);
+
+   finish_ra_test(ra_test_policy());
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.spill)
+   if (!setup_cs("", GFX9, CHIP_GFX940))
+      return;
+
+   /* Budget four VGPRs per aligned v3. Even without trailing padding, 65 need 259. */
+   program->workgroup_size = 128;
+   std::vector<Temp> values;
+   bld.pseudo(aco_opcode::p_logical_start);
+   for (unsigned i = 0; i < 65; i++)
+      values.push_back(bld.pseudo(aco_opcode::p_unit_test, bld.def(v3)));
+   for (Temp value : values)
+      bld.pseudo(aco_opcode::p_unit_test, value);
+   bld.pseudo(aco_opcode::p_logical_end);
+
+   finish_program(program.get(), true, true);
+   live_var_analysis(program.get());
+   //>> VGPR demand: 260
+   fprintf(output, "VGPR demand: %d\n", program->max_reg_demand.vgpr);
+   spill(program.get());
+   schedule_program(program.get());
+   register_allocation(program.get());
+   if (!program->config->spilled_vgprs || validate_ra(program.get()))
+      fail_test("Expected a valid allocation after spilling");
 END_TEST

@@ -1042,7 +1042,6 @@ private:
 struct RegisterDemand {
    constexpr RegisterDemand() = default;
    constexpr RegisterDemand(const int16_t v, const int16_t s) noexcept : vgpr{v}, sgpr{s} {}
-   constexpr RegisterDemand(Temp t) noexcept { (*this)[t.type()] = t.size(); }
    int16_t vgpr = 0;
    int16_t sgpr = 0;
 
@@ -1073,14 +1072,6 @@ struct RegisterDemand {
       return type == RegType::vgpr ? vgpr : sgpr;
    }
 
-   constexpr RegisterDemand operator+(const Temp t) const noexcept
-   {
-      if (t.type() == RegType::sgpr)
-         return RegisterDemand(vgpr, sgpr + t.size());
-      else
-         return RegisterDemand(vgpr + t.size(), sgpr);
-   }
-
    constexpr RegisterDemand operator+(const RegisterDemand other) const noexcept
    {
       return RegisterDemand(vgpr + other.vgpr, sgpr + other.sgpr);
@@ -1102,18 +1093,6 @@ struct RegisterDemand {
    {
       vgpr -= other.vgpr;
       sgpr -= other.sgpr;
-      return *this;
-   }
-
-   constexpr RegisterDemand& operator+=(const Temp t) noexcept
-   {
-      (*this)[t.type()] += t.size();
-      return *this;
-   }
-
-   constexpr RegisterDemand& operator-=(const Temp t) noexcept
-   {
-      (*this)[t.type()] -= t.size();
       return *this;
    }
 
@@ -2301,6 +2280,7 @@ struct DeviceInfo {
    bool has_gfx6_mrt_export_bug = false;
    bool has_desc_resource_level = false;
    bool has_unpacked_d16 = false;
+   bool needs_aligned_vgprs = false;
 
    int32_t scratch_global_offset_min;
    int32_t scratch_global_offset_max;
@@ -2547,10 +2527,43 @@ void _aco_err(Program* program, const char* file, unsigned line, const char* fmt
 /* Returns the indices of operands to which definitions are tied to. */
 aco::small_vec<uint32_t, 2> get_tied_defs(Instruction* instr);
 
-/* utilities for dealing with register demand */
-RegisterDemand get_live_changes(Instruction* instr);
-RegisterDemand get_temp_registers(Instruction* instr);
-RegisterDemand get_temp_reg_changes(Instruction* instr);
+/* VGPR tuple alignment */
+inline bool
+needs_vgpr_alignment(const Program* program, RegClass rc)
+{
+   return program->dev.needs_aligned_vgprs && rc.type() == RegType::vgpr && rc.size() > 1;
+}
+
+inline bool
+is_vgpr_aligned(const Program* program, RegClass rc, PhysReg reg)
+{
+   return !needs_vgpr_alignment(program, rc) || reg.reg_b % 8 == 0;
+}
+
+/* Register demand in dwords, including padding for compact relocation. */
+inline unsigned
+get_padded_reg_size(const Program* program, RegClass rc)
+{
+   return needs_vgpr_alignment(program, rc) ? align(rc.size(), 2) : rc.size();
+}
+
+inline RegisterDemand
+get_reg_demand(const Program* program, RegClass rc)
+{
+   RegisterDemand demand;
+   demand[rc.type()] = get_padded_reg_size(program, rc);
+   return demand;
+}
+
+inline RegisterDemand
+get_reg_demand(const Program* program, Temp tmp)
+{
+   return get_reg_demand(program, tmp.regClass());
+}
+
+RegisterDemand get_live_changes(const Program* program, const Instruction* instr);
+RegisterDemand get_temp_registers(const Program* program, const Instruction* instr);
+RegisterDemand get_temp_reg_changes(const Program* program, const Instruction* instr);
 
 /* adjust num_waves for workgroup size and LDS limits */
 uint16_t max_suitable_waves(Program* program, uint16_t waves);
