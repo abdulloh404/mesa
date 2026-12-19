@@ -26,8 +26,7 @@ lower_ycbcr_tex_instr(nir_builder *b, nir_tex_instr *tex, void *_state)
    /* For the following instructions, we don't apply any change and let the
     * instruction apply to the first plane.
     */
-   if (tex->op == nir_texop_txs || tex->op == nir_texop_query_levels ||
-       tex->op == nir_texop_lod)
+   if (tex->op == nir_texop_txs || tex->op == nir_texop_lod)
       return false;
 
    int deref_src_idx = nir_tex_instr_src_index(tex, nir_tex_src_texture_deref);
@@ -51,6 +50,14 @@ lower_ycbcr_tex_instr(nir_builder *b, nir_tex_instr *tex, void *_state)
       state->cb(state->cb_data, set, binding, array_index);
    if (conversion == NULL)
       return false;
+
+   /* YUV image states don't have a num_mip_levels field */
+   if (tex->op == nir_texop_query_levels) {
+      b->cursor = nir_after_instr(&tex->instr);
+      nir_def *result = nir_imm_int(b, 1);
+      nir_def_rewrite_uses_after(&tex->def, result);
+      return true;
+   }
 
    /* Range expansion fix only needed for YCbCr Identity */
    if (conversion->ycbcr_model !=
