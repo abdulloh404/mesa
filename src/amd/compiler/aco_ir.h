@@ -2301,6 +2301,7 @@ struct DeviceInfo {
    bool has_gfx6_mrt_export_bug = false;
    bool has_desc_resource_level = false;
    bool has_unpacked_d16 = false;
+   bool needs_aligned_vgprs = false;
 
    int32_t scratch_global_offset_min;
    int32_t scratch_global_offset_max;
@@ -2546,6 +2547,28 @@ void _aco_err(Program* program, const char* file, unsigned line, const char* fmt
 
 /* Returns the indices of operands to which definitions are tied to. */
 aco::small_vec<uint32_t, 2> get_tied_defs(Instruction* instr);
+
+/* VGPR tuple alignment */
+inline bool
+needs_vgpr_alignment(const Program* program, RegClass rc)
+{
+   return program->dev.needs_aligned_vgprs && rc.type() == RegType::vgpr && rc.size() > 1;
+}
+
+/* Parallel copies can move tuples one dword at a time. Call arguments and
+ * return values follow the ABI and are not encoded in s_swappc_b64.
+ */
+inline bool
+needs_vgpr_alignment(const Program* program, const Instruction* instr, RegClass rc)
+{
+   return needs_vgpr_alignment(program, rc) && !instr->isPseudo() && !instr->isCall();
+}
+
+inline bool
+is_vgpr_aligned(const Program* program, const Instruction* instr, RegClass rc, PhysReg reg)
+{
+   return !needs_vgpr_alignment(program, instr, rc) || reg.reg_b % 8 == 0;
+}
 
 /* utilities for dealing with register demand */
 RegisterDemand get_live_changes(Instruction* instr);

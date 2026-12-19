@@ -1814,3 +1814,114 @@ BEGIN_TEST(regalloc.dot2c_inline)
       finish_ra_test(ra_test_policy());
    }
 END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs)
+   for (radeon_family family : {CHIP_MI100, CHIP_MI200, CHIP_GFX940}) {
+      const std::string variant = std::string("_") + ac_get_family_name(family);
+      //>> v1: %addr:v[0], s2: %base:s[0-1] = p_startpgm
+      if (!setup_cs("v1 s2", GFX9, family, variant.c_str()))
+         continue;
+
+      //~gfx9_MI100! v3: %_:v[1-3] = global_load_dwordx3 %addr:v[0], %base:s[0-1]
+      //~gfx9_(MI200|GFX940)! v3: %_:v[2-4] = global_load_dwordx3 %addr:v[0], %base:s[0-1]
+      Temp data = bld.global(aco_opcode::global_load_dwordx3, bld.def(v3), inputs[0], inputs[1]);
+      writeout(0, data);
+      writeout(1, inputs[0]);
+
+      finish_ra_test(ra_test_policy());
+   }
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.precolored)
+   //>> v1: %_:v[0], v2: %addr:v[1-2] = p_startpgm
+   if (!setup_cs("v1 v2", GFX9, CHIP_GFX940))
+      return;
+
+   //! v2: %aligned:v[2-3] = p_parallelcopy %addr:v[1-2]
+   //! v1: %_:v[#_] = global_load_dword %aligned:v[2-3], s1: undef
+   Temp data = bld.global(aco_opcode::global_load_dword, bld.def(v1), inputs[1], Operand(s1));
+   writeout(0, data);
+   writeout(1, inputs[0]);
+
+   finish_ra_test(ra_test_policy());
+
+   //>> v1: %_:v[3] = v_mov_b32 %_:v[2]
+   //! v1: %_:v[2] = v_mov_b32 %_:v[1]
+   ssa_elimination(program.get());
+   lower_to_hw_instr(program.get());
+   aco_print_program(program.get(), output);
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.call)
+   if (!setup_cs("", GFX9, CHIP_GFX940))
+      return;
+
+   /* The ABI can place both an argument and its return value at an odd VGPR. */
+   //>> s2: %_:s[#_-#_],  v2: %_:v[5-6] = p_call %_:s[#_], 0, %_:v[#_-#_], %_:s[#_-#_], %_:v[5-6]
+   create_call({param(v2, 5)}, {bld.def(v2, PhysReg(256 + 5))}, 4);
+
+   finish_ra_test(ra_test_policy());
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.create_vector)
+   if (!setup_cs("v1 v1 v1", GFX9, CHIP_MI200))
+      return;
+
+   //>> v2: %pair:v[1-2] = p_create_vector %_:v[1], %_:v[2]
+   //! v2: %addr:v[2-3] = p_parallelcopy %pair:v[1-2]
+   //! v1: %_:v[#_] = global_load_dword %addr:v[2-3], s1: undef
+   Temp addr = bld.pseudo(aco_opcode::p_create_vector, bld.def(v2), inputs[1], inputs[2]);
+   Temp data = bld.global(aco_opcode::global_load_dword, bld.def(v1), addr, Operand(s1));
+   writeout(0, data);
+   writeout(1, inputs[0]);
+
+   finish_ra_test(ra_test_policy());
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.compact_relocate)
+   if (!setup_cs("v2", GFX9, CHIP_GFX940))
+      return;
+
+   /* An odd-sized destination must not push the live address to an odd VGPR. */
+   //>> v2: %addr:v[0-1] = p_startpgm
+   //! v3: %_:v[2-4] = global_load_dwordx3 %addr:v[0-1], s1: undef
+   Temp data = bld.global(aco_opcode::global_load_dwordx3, bld.def(v3), inputs[0], Operand(s1));
+   writeout(0, data);
+   writeout(1, inputs[0]);
+
+   finish_ra_test(ra_test_policy{.use_compact_relocate = true});
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.pressure)
+   if (!setup_cs("v2", GFX9, CHIP_GFX940))
+      return;
+
+   /* Packing live triples without padding makes room for all 65 loads.
+    * The address and data operands of each store must still be aligned.
+    */
+   program->workgroup_size = 128;
+   std::vector<Temp> values;
+   bld.pseudo(aco_opcode::p_logical_start);
+   for (unsigned i = 0; i < 65; i++) {
+      values.push_back(
+         bld.global(aco_opcode::global_load_dwordx3, bld.def(v3), inputs[0], Operand(s1), i * 16));
+   }
+   for (unsigned i = 0; i < values.size(); i++)
+      bld.global(aco_opcode::global_store_dwordx3, inputs[0], Operand(s1), values[i], i * 16);
+   bld.pseudo(aco_opcode::p_logical_end);
+
+   finish_program(program.get(), true, true);
+   if (!validate_ir(program.get()) || !validate_cfg(program.get()))
+      fail_test("Invalid program before register allocation");
+
+   live_var_analysis(program.get());
+   //>> VGPR demand: 197
+   fprintf(output, "VGPR demand: %d\n", program->blocks[0].register_demand.vgpr);
+   spill(program.get());
+   schedule_program(program.get());
+   register_allocation(program.get());
+   if (program->config->spilled_vgprs)
+      fail_test("Unexpected VGPR spills");
+   if (validate_ra(program.get()) || !validate_cfg(program.get()))
+      fail_test("Invalid register allocation");
+END_TEST

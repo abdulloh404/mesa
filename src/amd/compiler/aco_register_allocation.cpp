@@ -387,7 +387,9 @@ struct DefInfo {
             bounds.size = vcc - bounds.lo();
       }
 
-      if (!data_stride)
+      if (needs_vgpr_alignment(ctx.program, instr.get(), rc_))
+         stride = data_stride = 8;
+      else if (!data_stride)
          data_stride = stride;
    }
 };
@@ -1091,7 +1093,7 @@ get_reg_simple(ra_ctx& ctx, const RegisterFile& reg_file, DefInfo info,
    /* do this late because using the upper bytes of a register can require
     * larger instruction encodings or copies
     * TODO: don't do this in situations where it doesn't benefit */
-   if (rc.is_subdword()) {
+   if (rc.is_subdword() && stride == 1) {
       for (const std::pair<const uint32_t, std::array<uint32_t, 4>>& entry :
            reg_file.subdword_regs) {
          assert(reg_file[PhysReg{entry.first}] == 0xF0000000);
@@ -1630,13 +1632,15 @@ add_rename(ra_ctx& ctx, Temp orig_val, Temp new_val)
    ctx.assignments[orig_val.id()].renamed = true;
 }
 
-/* Reallocates vars by sorting them and placing each variable after the previous
- * one. If one of the variables has 0xffffffff as an ID, the register assigned
- * for that variable will be returned.
+constexpr unsigned reserved_id = 0xffffffff;
+
+/* Pack variables consecutively in alignment order and return the location
+ * of the reserved space, if any.
  */
 PhysReg
 compact_relocate_vars(ra_ctx& ctx, const std::vector<IDAndRegClass>& vars,
-                      std::vector<parallelcopy>& parallelcopies, PhysReg start)
+                      std::vector<parallelcopy>& parallelcopies, PhysReg start,
+                      const Instruction* instr = nullptr)
 {
    /* This function assumes RegisterDemand/live_var_analysis rounds up sub-dword
     * temporary sizes to dwords.
@@ -1644,6 +1648,16 @@ compact_relocate_vars(ra_ctx& ctx, const std::vector<IDAndRegClass>& vars,
    std::vector<IDAndInfo> sorted;
    for (IDAndRegClass var : vars) {
       DefInfo info(ctx, ctx.pseudo_dummy, var.rc, -1);
+
+      /* Keep the reservation and the current instruction's operands aligned.
+       * Other values can be moved a dword at a time by the parallel copy.
+       */
+      if (instr && needs_vgpr_alignment(ctx.program, instr, var.rc) &&
+          (var.id == reserved_id ||
+           std::any_of(instr->operands.begin(), instr->operands.end(),
+                       [&](const Operand& op) { return op.isTemp() && op.tempId() == var.id; })))
+         info.stride = 8;
+
       sorted.emplace_back(var.id, info);
    }
 
@@ -1653,28 +1667,33 @@ compact_relocate_vars(ra_ctx& ctx, const std::vector<IDAndRegClass>& vars,
       {
          unsigned a_stride = MAX2(a.info.stride, 4);
          unsigned b_stride = MAX2(b.info.stride, 4);
-         /* Since the SGPR bounds should always be a multiple of two, we can place
-          * variables in this order:
-          * - the usual 4 SGPR aligned variables
-          * - then the 0xffffffff variable
-          * - then the unaligned variables
-          * - and finally the 2 SGPR aligned variables
-          * This way, we should always be able to place variables if the 0xffffffff one
-          * had a NPOT size.
-          *
-          * This also lets us avoid placing the 0xffffffff variable in VCC if it's s1/s2
-          * (required for pseudo-scalar transcendental) and places it first if it's a
-          * VGPR variable (required for ImageGather4D16Bug).
-          */
-         assert(a.info.rc.type() != RegType::sgpr || get_reg_bounds(ctx, a.info.rc).size % 2 == 0);
          assert(a_stride == 16 || a_stride == 8 || a_stride == 4);
          assert(b_stride == 16 || b_stride == 8 || b_stride == 4);
-         assert(a.info.rc.size() % (a_stride / 4u) == 0);
-         assert(b.info.rc.size() % (b_stride / 4u) == 0);
-         if ((a_stride == 16) != (b_stride == 16))
-            return a_stride > b_stride;
-         if (a.id == 0xffffffff || b.id == 0xffffffff)
-            return a.id == 0xffffffff;
+
+         if (a.info.rc.type() == RegType::vgpr) {
+            /* Pack aligned tuples first. Place a live v2 address before a v3
+             * destination so that both start at even VGPRs.
+             */
+            if (a_stride != b_stride)
+               return a_stride > b_stride;
+            if (a_stride == 8 && a.info.size % 2 != b.info.size % 2)
+               return a.info.size % 2 == 0;
+         } else {
+            assert(get_reg_bounds(ctx, a.info.rc).size % 2 == 0);
+            assert(a.info.rc.size() % (a_stride / 4u) == 0);
+            assert(b.info.rc.size() % (b_stride / 4u) == 0);
+
+            /* Place 4-aligned SGPRs before the reservation and 2-aligned
+             * SGPRs last. This accommodates odd-sized reservations and keeps
+             * reserved s1/s2 out of VCC for pseudo-scalar transcendental ops.
+             */
+            if ((a_stride == 16) != (b_stride == 16))
+               return a_stride > b_stride;
+         }
+
+         /* ImageGather4D16Bug needs the reservation before equally aligned VGPRs. */
+         if (a.id == reserved_id || b.id == reserved_id)
+            return a.id == reserved_id && b.id != reserved_id;
          if (a_stride != b_stride)
             return a_stride < b_stride;
          return ctx.assignments[a.id].reg < ctx.assignments[b.id].reg;
@@ -1685,10 +1704,8 @@ compact_relocate_vars(ra_ctx& ctx, const std::vector<IDAndRegClass>& vars,
    for (IDAndInfo& var : sorted) {
       next_reg.reg_b = align(next_reg.reg_b, MAX2(var.info.stride, 4));
 
-      /* 0xffffffff is a special variable ID used reserve a space for killed
-       * operands and definitions.
-       */
-      if (var.id != 0xffffffff) {
+      /* The reservation covers both killed operands and definitions. */
+      if (var.id != reserved_id) {
          if (next_reg != ctx.assignments[var.id].reg) {
             RegClass rc = ctx.assignments[var.id].rc;
             Temp tmp(var.id, rc);
@@ -1785,6 +1802,9 @@ get_reg_vector(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp, aco_ptr<Ins
        */
       RegClass vec_rc = RegClass::get(temp.type(), their_offset);
       DefInfo info(ctx, ctx.pseudo_dummy, vec_rc, -1);
+      /* Prefer an aligned vector when coalescing its components into free space. */
+      if (needs_vgpr_alignment(ctx.program, vec_rc))
+         info.stride = 8;
       std::optional<std::pair<PhysReg, uint32_t>> reg = get_reg_simple(ctx, reg_file, info);
       if (reg) {
          reg->first.reg_b += our_offset;
@@ -2096,16 +2116,16 @@ get_reg(ra_ctx& ctx, const RegisterFile& reg_file, Temp temp,
             continue;
          vars.emplace_back(id, ctx.assignments[id].rc);
       }
-      vars.emplace_back(0xffffffff, RegClass(info.rc.type(), MAX2(def_size, killed_op_size)));
+      vars.emplace_back(reserved_id, RegClass(info.rc.type(), MAX2(def_size, killed_op_size)));
 
-      PhysReg space = compact_relocate_vars(ctx, vars, parallelcopies, regs.lo());
+      PhysReg space = compact_relocate_vars(ctx, vars, parallelcopies, regs.lo(), instr.get());
 
       /* reallocate killed operands */
-      compact_relocate_vars(ctx, killed_op_vars, parallelcopies, space);
+      compact_relocate_vars(ctx, killed_op_vars, parallelcopies, space, instr.get());
 
       /* reallocate definitions */
-      def_vars.emplace_back(0xffffffff, info.rc);
-      return compact_relocate_vars(ctx, def_vars, parallelcopies, space);
+      def_vars.emplace_back(reserved_id, info.rc);
+      return compact_relocate_vars(ctx, def_vars, parallelcopies, space, instr.get());
    }
 
    return get_reg(ctx, reg_file, temp, parallelcopies, instr, operand_index);
@@ -2300,6 +2320,9 @@ operand_can_use_reg(ra_ctx& ctx, aco_ptr<Instruction>& instr, unsigned idx, Phys
                     RegClass rc)
 {
    amd_gfx_level gfx_level = ctx.program->gfx_level;
+   if (!is_vgpr_aligned(ctx.program, instr.get(), rc, reg))
+      return false;
+
    if (reg.byte()) {
       unsigned stride = get_subdword_operand_stride(ctx.program, instr.get(), idx, rc);
       if (reg.byte() % stride)
