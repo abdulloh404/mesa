@@ -1925,3 +1925,60 @@ BEGIN_TEST(regalloc.aligned_vgprs.pressure)
    if (validate_ra(program.get()) || !validate_cfg(program.get()))
       fail_test("Invalid register allocation");
 END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.linear)
+   if (!setup_cs("v1", GFX9, CHIP_MI200))
+      return;
+
+   /* The normal VGPR must be moved before the linear copy overwrites it. */
+   program->dev.vgpr_limit = 8;
+   Temp tmp = bld.pseudo(aco_opcode::p_parallelcopy, bld.def(v1, PhysReg(256 + 5)), inputs[0]);
+   Temp single = bld.pseudo(aco_opcode::p_start_linear_vgpr, bld.def(lv1));
+   //>> v1: %_:v[#_] = p_parallelcopy %_:v[5]
+   //! lv1: %_:v[5] = p_parallelcopy %_:v[7]
+   //! lv2: %_:v[6-7] = p_start_linear_vgpr
+   Temp pair = bld.pseudo(aco_opcode::p_start_linear_vgpr, bld.def(lv2));
+   end_linear_vgpr(single);
+   end_linear_vgpr(pair);
+   writeout(0, tmp);
+
+   finish_ra_test(ra_test_policy());
+END_TEST
+
+BEGIN_TEST(regalloc.aligned_vgprs.reduction)
+   if (!setup_cs("v2", GFX9, CHIP_GFX940))
+      return;
+
+   /* An SGPR spill can occupy the last VGPR before the reduction temporaries
+    * are allocated. Both linear pairs must still be aligned after lowering.
+    */
+   Temp spill = bld.pseudo(aco_opcode::p_start_linear_vgpr, bld.def(lv1));
+   Instruction* reduce =
+      bld.reduction(aco_opcode::p_reduce, bld.def(s2), bld.def(bld.lm), bld.def(s1, scc), inputs[0],
+                    Operand(lv2), Operand(lv1), fadd64);
+   reduce->reduction().cluster_size = program->wave_size;
+   writeout(0, reduce->definitions[0].getTemp());
+   end_linear_vgpr(spill);
+
+   finish_program(program.get(), true, true);
+   setup_reduce_temp(program.get());
+   if (!validate_ir(program.get()) || !validate_cfg(program.get()))
+      fail_test("Invalid program before register allocation");
+
+   live_var_analysis(program.get());
+   register_allocation(program.get());
+   if (validate_ra(program.get()) || !validate_cfg(program.get()))
+      fail_test("Invalid register allocation");
+
+   ssa_elimination(program.get());
+   lower_to_hw_instr(program.get());
+   for (const auto& instr : program->blocks[0].instructions) {
+      if (instr->opcode != aco_opcode::v_add_f64_e64)
+         continue;
+      if (instr->definitions[0].physReg().reg() % 2 || instr->operands[0].physReg().reg() % 2 ||
+          instr->operands[1].physReg().reg() % 2)
+         fail_test("Misaligned FP64 reduction");
+   }
+   //>> lv2: %_:v[#_-#_] = v_add_f64_e64 %_:v[#_-#_], %_:v[#_-#_]
+   aco_print_program(program.get(), output);
+END_TEST
