@@ -562,11 +562,63 @@ int eg_get_interpolator_index(enum glsl_interp_mode interpolate,
 	return -1;
 }
 
+static int emit_so_alu2(struct r600_shader_ctx *ctx, unsigned op,
+			unsigned dst_sel, unsigned dst_chan,
+			unsigned src0_sel, unsigned src0_chan,
+			unsigned src1_sel, unsigned src1_chan, uint32_t literal)
+{
+	struct r600_bytecode_alu alu;
+	int r;
+
+	memset(&alu, 0, sizeof(alu));
+	alu.op = op;
+	alu.src[0].sel = src0_sel;
+	alu.src[0].chan = src0_chan;
+	alu.src[1].sel = src1_sel;
+	alu.src[1].chan = src1_chan;
+	alu.src[1].value = literal;
+	alu.dst.sel = dst_sel;
+	alu.dst.chan = dst_chan;
+	alu.dst.write = 1;
+	alu.last = 1;
+	r = r600_bytecode_add_alu(ctx->bc, &alu);
+	if (r)
+		return r;
+	/* An ALU clause holds at most 128 slots, and a group with its
+	 * literals takes at most 7. */
+	if ((ctx->bc->cf_last->ndw >> 1) > 128 - 7)
+		ctx->bc->force_add_cf = 1;
+	return 0;
+}
+
+/* The GPU writes stream output little-endian, but on a big-endian host the
+ * buffers hold CPU-native data: vertex fetches swap 32-bit elements back.
+ * So swap each dword before it is written. t.x and t.y are scratch. */
+static int emit_so_bswap32(struct r600_shader_ctx *ctx,
+			   unsigned dst_sel, unsigned dst_chan,
+			   unsigned src_sel, unsigned src_chan, unsigned t)
+{
+	const unsigned L = V_SQ_ALU_SRC_LITERAL;
+	int r;
+
+	if ((r = emit_so_alu2(ctx, ALU_OP2_LSHL_INT, t, 0, src_sel, src_chan, L, 0, 24)) ||
+	    (r = emit_so_alu2(ctx, ALU_OP2_LSHR_INT, t, 1, src_sel, src_chan, L, 0, 24)) ||
+	    (r = emit_so_alu2(ctx, ALU_OP2_OR_INT, t, 0, t, 0, t, 1, 0)) ||
+	    (r = emit_so_alu2(ctx, ALU_OP2_AND_INT, t, 1, src_sel, src_chan, L, 0, 0xff00)) ||
+	    (r = emit_so_alu2(ctx, ALU_OP2_LSHL_INT, t, 1, t, 1, L, 0, 8)) ||
+	    (r = emit_so_alu2(ctx, ALU_OP2_OR_INT, t, 0, t, 0, t, 1, 0)) ||
+	    (r = emit_so_alu2(ctx, ALU_OP2_LSHR_INT, t, 1, src_sel, src_chan, L, 0, 8)) ||
+	    (r = emit_so_alu2(ctx, ALU_OP2_AND_INT, t, 1, t, 1, L, 0, 0xff00)))
+		return r;
+	return emit_so_alu2(ctx, ALU_OP2_OR_INT, dst_sel, dst_chan, t, 0, t, 1, 0);
+}
+
 static int emit_streamout(struct r600_shader_ctx *ctx, struct pipe_stream_output_info *so,
                           int stream, unsigned *stream_item_size UNUSED)
 {
 	unsigned so_gpr[PIPE_MAX_SHADER_OUTPUTS];
 	unsigned start_comp[PIPE_MAX_SHADER_OUTPUTS];
+	unsigned bswap_tmp = 0;
 	int j, r;
 	unsigned i;
 
@@ -588,6 +640,9 @@ static int emit_streamout(struct r600_shader_ctx *ctx, struct pipe_stream_output
 	if (so->num_outputs && ctx->bc->cf_last->op != CF_OP_ALU &&
             ctx->bc->cf_last->op != CF_OP_ALU_PUSH_BEFORE)
 		ctx->bc->force_add_cf = 1;
+	if (UTIL_ARCH_BIG_ENDIAN && so->num_outputs)
+		bswap_tmp = ctx->temp_reg + ctx->max_driver_temp_used++;
+
 	/* Initialize locations where the outputs are stored. */
 	for (i = 0; i < so->num_outputs; i++) {
 		if (stream != -1 && stream != so->output[i].stream)
@@ -601,7 +656,18 @@ static int emit_streamout(struct r600_shader_ctx *ctx, struct pipe_stream_output
 		 * only output the W component at offset 3, etc. If we want
 		 * to store Y, Z, or W at buffer offset 0, we need to use MOV
 		 * to move it to X and output X. */
-		if (so->output[i].dst_offset < so->output[i].start_component) {
+		if (UTIL_ARCH_BIG_ENDIAN) {
+			unsigned tmp = ctx->temp_reg + ctx->max_driver_temp_used++;
+
+			for (j = 0; j < so->output[i].num_components; j++) {
+				r = emit_so_bswap32(ctx, tmp, j, so_gpr[i],
+						    so->output[i].start_component + j, bswap_tmp);
+				if (r)
+					return r;
+			}
+			start_comp[i] = 0;
+			so_gpr[i] = tmp;
+		} else if (so->output[i].dst_offset < so->output[i].start_component) {
 			unsigned tmp = ctx->temp_reg + ctx->max_driver_temp_used++;
 
 			for (j = 0; j < so->output[i].num_components; j++) {
