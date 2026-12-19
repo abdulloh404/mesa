@@ -851,13 +851,6 @@ msm_bo_set_metadata(struct tu_device *dev, struct tu_bo *bo,
    msm_common_set_metadata(dev->fd, bo->gem_handle, metadata, metadata_size);
 }
 
-static int
-msm_bo_get_metadata(struct tu_device *dev, struct tu_bo *bo,
-                    void *metadata, uint32_t metadata_size)
-{
-   return msm_common_get_metadata(dev->fd, bo->gem_handle, metadata, metadata_size);
-}
-
 static void
 msm_bo_gem_close(struct tu_device *dev, struct tu_bo *bo)
 {
@@ -1325,7 +1318,6 @@ static const struct tu_knl msm_knl_funcs = {
       .bo_allow_dump = msm_bo_allow_dump,
       .bo_finish = msm_bo_finish,
       .bo_set_metadata = msm_bo_set_metadata,
-      .bo_get_metadata = msm_bo_get_metadata,
       .submit_create = msm_submit_create,
       .submit_finish = msm_submit_finish,
       .submit_add_entries = msm_submit_add_entries,

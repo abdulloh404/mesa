@@ -160,8 +160,6 @@ struct tu_knl {
    void (*bo_finish)(struct tu_device *dev, struct tu_bo *bo);
    void (*bo_set_metadata)(struct tu_device *dev, struct tu_bo *bo,
                            void *metadata, uint32_t metadata_size);
-   int (*bo_get_metadata)(struct tu_device *dev, struct tu_bo *bo,
-                          void *metadata, uint32_t metadata_size);
    void *(*submit_create)(struct tu_device *device);
    void (*submit_finish)(struct tu_device *device, void *_submit);
    void (*submit_add_entries)(struct tu_device *device, void *_submit,
@@ -264,8 +262,6 @@ void tu_bo_allow_dump(struct tu_device *dev, struct tu_bo *bo);
 
 void tu_bo_set_metadata(struct tu_device *dev, struct tu_bo *bo,
                         void *metadata, uint32_t metadata_size);
-int tu_bo_get_metadata(struct tu_device *dev, struct tu_bo *bo,
-                       void *metadata, uint32_t metadata_size);
 
 static inline struct tu_bo *
 tu_bo_get_ref(struct tu_bo *bo)
