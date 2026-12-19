@@ -877,7 +877,9 @@ kk_calculate_vbo_clamp(uint64_t vbuf, uint64_t sink, enum pipe_format format,
    }
 }
 
-/* The GS output primitive if one is bound, otherwise the input topology */
+/* The GS output primitive if one is bound, otherwise the tessellator output
+ * when tessellating, otherwise the input topology.
+ */
 static enum mesa_prim
 kk_rast_prim(struct kk_cmd_buffer *cmd)
 {
@@ -885,8 +887,37 @@ kk_rast_prim(struct kk_cmd_buffer *cmd)
    if (gs)
       return gs->info.gs.mode;
 
+   struct kk_shader *tcs = cmd->state.shaders[MESA_SHADER_TESS_CTRL];
+   struct kk_shader *tes = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
+   if (tes) {
+      struct kk_tess_info info = tes->info.tess.info;
+      if (tcs)
+         info = kk_tess_info_merge(info, tcs->info.tess.info);
+      if (info.points)
+         return MESA_PRIM_POINTS;
+      return info.mode == TESS_PRIMITIVE_ISOLINES ? MESA_PRIM_LINES
+                                                  : MESA_PRIM_TRIANGLES;
+   }
+
    return vk_topology_to_mesa(
       cmd->vk.dynamic_graphics_state.ia.primitive_topology);
+}
+
+static enum kk_rast_class
+kk_rast_class(struct kk_cmd_buffer *cmd)
+{
+   switch (u_reduced_prim(kk_rast_prim(cmd))) {
+   case MESA_PRIM_POINTS:
+      return KK_RAST_POINTS;
+   case MESA_PRIM_LINES:
+      return KK_RAST_LINES;
+   default:
+      /* POINT emits filled one-pixel quads, so only LINE uses wireframe. */
+      return cmd->vk.dynamic_graphics_state.rs.polygon_mode ==
+                   VK_POLYGON_MODE_LINE
+                ? KK_RAST_WIREFRAME
+                : KK_RAST_TRIANGLES;
+   }
 }
 
 static void
@@ -899,6 +930,27 @@ set_empty_scissor(mtl_render_encoder *enc)
 #define IS_DIRTY(bit) BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_##bit)
 #define IS_SHADER_DIRTY(bit)                                                   \
    (cmd->state.dirty_shaders & BITFIELD_BIT(MESA_SHADER_##bit))
+
+/* Reclassify the rasterized primitives when their inputs change and flag
+ * the state derived from them with KK_DIRTY_RAST_CLASS.
+ */
+static void
+kk_flush_rast_class(struct kk_cmd_buffer *cmd)
+{
+   struct kk_graphics_state *gfx = &cmd->state.gfx;
+   struct vk_dynamic_graphics_state *dyn = &cmd->vk.dynamic_graphics_state;
+
+   if (!IS_DIRTY(IA_PRIMITIVE_TOPOLOGY) && !IS_DIRTY(RS_POLYGON_MODE) &&
+       !IS_SHADER_DIRTY(TESS_CTRL) && !IS_SHADER_DIRTY(TESS_EVAL) &&
+       !IS_SHADER_DIRTY(GEOMETRY))
+      return;
+
+   enum kk_rast_class rast_class = kk_rast_class(cmd);
+   if (rast_class != gfx->rast_class) {
+      gfx->rast_class = rast_class;
+      gfx->dirty |= KK_DIRTY_RAST_CLASS;
+   }
+}
 
 static bool
 kk_flush_sample_locations(struct kk_cmd_buffer *cmd)
@@ -934,11 +986,10 @@ kk_flush_sample_locations(struct kk_cmd_buffer *cmd)
    }
 
    /* Determine if we have switched to or from multisampled bresenham lines */
-   if (IS_DIRTY(IA_PRIMITIVE_TOPOLOGY) || IS_DIRTY(RS_LINE_MODE)) {
+   if ((gfx->dirty & KK_DIRTY_RAST_CLASS) || IS_DIRTY(RS_LINE_MODE)) {
       bool was_ms_bresenham_lines = render->ms_bresenham_lines;
       render->ms_bresenham_lines =
-         u_reduced_prim(vk_topology_to_mesa(dyn->ia.primitive_topology)) ==
-            MESA_PRIM_LINES &&
+         kk_rast_class_is_line(gfx->rast_class) &&
          dyn->rs.line.mode == VK_LINE_RASTERIZATION_MODE_BRESENHAM &&
          render->samples > 1;
 
@@ -1425,12 +1476,11 @@ kk_flush_dynamic_state(struct kk_cmd_buffer *cmd)
       }
    }
 
-   if (IS_DIRTY(RS_CULL_MODE) || IS_DIRTY(IA_PRIMITIVE_TOPOLOGY) ||
-       IS_SHADER_DIRTY(GEOMETRY)) {
+   if (IS_DIRTY(RS_CULL_MODE) || (gfx->dirty & KK_DIRTY_RAST_CLASS)) {
       /* Only disable rendering if primitive type is culled. */
       gfx->is_cull_front_and_back =
          dyn->rs.cull_mode == VK_CULL_MODE_FRONT_AND_BACK &&
-         u_reduced_prim(kk_rast_prim(cmd)) == MESA_PRIM_TRIANGLES;
+         kk_rast_class_is_polygon(gfx->rast_class);
       if (gfx->is_cull_front_and_back) {
          set_empty_scissor(enc);
       } else {
@@ -1438,6 +1488,19 @@ kk_flush_dynamic_state(struct kk_cmd_buffer *cmd)
                            vk_front_face_to_mtl_cull_mode(dyn->rs.cull_mode));
          /* Enforce setting the correct scissors */
          BITSET_SET(dyn->dirty, MESA_VK_DYNAMIC_VP_VIEWPORT_COUNT);
+      }
+   }
+
+   /* Metal's wireframe fill mode still culls, faces, flat shades and depth
+    * biases the whole triangle, as VK_POLYGON_MODE_LINE requires.
+    */
+   if (gfx->dirty & KK_DIRTY_RAST_CLASS) {
+      enum mtl_triangle_fill_mode fill_mode =
+         gfx->rast_class == KK_RAST_WIREFRAME ? MTL_TRIANGLE_FILL_MODE_LINES
+                                              : MTL_TRIANGLE_FILL_MODE_FILL;
+      if (fill_mode != gfx->fill_mode) {
+         mtl_set_triangle_fill_mode(enc, fill_mode);
+         gfx->fill_mode = fill_mode;
       }
    }
 
@@ -1588,6 +1651,7 @@ kk_flush_gfx_state(struct kk_cmd_buffer *cmd)
    struct kk_graphics_state *gfx = &cmd->state.gfx;
    struct kk_descriptor_state *desc = &gfx->descriptors;
 
+   kk_flush_rast_class(cmd);
    kk_flush_render_pass(cmd);
    kk_flush_pipeline(cmd);
 
