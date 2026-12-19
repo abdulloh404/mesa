@@ -1463,10 +1463,13 @@ void st_init_extensions(struct pipe_screen *screen,
                                      depth_formats, consts->MaxSamples,
                                      PIPE_BIND_SAMPLER_VIEW);
 
+      /* The minimum of MAX_INTEGER_SAMPLES is 1, even if no integer
+       * format can be multisampled.
+       */
       consts->MaxIntegerSamples =
-         get_max_samples_for_formats(screen, ARRAY_SIZE(int_formats),
-                                     int_formats, consts->MaxSamples,
-                                     PIPE_BIND_SAMPLER_VIEW);
+         MAX2(1, get_max_samples_for_formats(screen, ARRAY_SIZE(int_formats),
+                                             int_formats, consts->MaxSamples,
+                                             PIPE_BIND_SAMPLER_VIEW));
 
       /* ARB_framebuffer_no_attachments, assume max no. of samples 32 */
       consts->MaxFramebufferSamples =
