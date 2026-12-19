@@ -777,7 +777,10 @@ zink_init_screen_caps(struct zink_screen *screen)
    }
    {
       uint32_t modes = BITFIELD_MASK(MESA_PRIM_COUNT);
-      if (!screen->info.feats.features.geometryShader)
+      /* KosmicKrisp runs a geometry shader as compute work before the draw, so a draw with the quads emulation
+       * shader ends the render pass.  Converting the quads to triangles keeps the frame in one render pass. */
+      if (!screen->info.feats.features.geometryShader ||
+          screen->info.driver_props.driverID == VK_DRIVER_ID_MESA_KOSMICKRISP)
          modes &= ~BITFIELD_BIT(MESA_PRIM_QUADS);
       modes &= ~BITFIELD_BIT(MESA_PRIM_QUAD_STRIP);
       modes &= ~BITFIELD_BIT(MESA_PRIM_POLYGON);
