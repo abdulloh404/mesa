@@ -20,7 +20,6 @@
 #ifdef GLX_USE_APPLEGL
 #include "apple/apple_glx_context.h"
 #include "apple/apple_glx.h"
-#include "util/u_debug.h"
 #else
 #ifndef GLX_USE_WINDOWSGL
 #include <X11/extensions/xf86vmode.h>
@@ -639,12 +638,6 @@ __glXCopyContext(Display *dpy, struct glx_context *source,
       return;
    }
 
-#if defined(GLX_DIRECT_RENDERING) && !defined(GLX_USE_APPLEGL)
-   if (gc->isDirect) {
-      /* NOT_DONE: This does not work yet */
-   }
-#endif
-
    /*
     ** If the source is the current context, send its tag so that the context
     ** can be flushed before the copy.
@@ -1153,12 +1146,6 @@ glXChooseVisual(Display * dpy, int screen, int *attribList)
          }
       }
    }
-
-#ifdef GLX_USE_APPLEGL
-   if(visualList && debug_get_bool_option("LIBGL_DUMP_VISUALID", false)) {
-      printf("visualid 0x%lx\n", visualList[0].visualid);
-   }
-#endif
 
    return visualList;
 }
@@ -2354,7 +2341,7 @@ static const struct name_address_pair GLX_functions[] = {
    GLX_FUNCTION(glXReleaseTexImageEXT),
 #endif
 
-#if defined(GLX_DIRECT_RENDERING) && defined(GLX_USE_DRM)
+#if defined(GLX_DIRECT_RENDERING) && !defined(GLX_USE_WINDOWSGL)
    /*** DRI configuration ***/
    GLX_FUNCTION(glXGetScreenDriver),
    GLX_FUNCTION(glXGetDriverConfig),
