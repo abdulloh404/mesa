@@ -2361,7 +2361,8 @@ copy_query_results_with_shader(struct anv_cmd_buffer *cmd_buffer,
                                VkQueryResultFlags flags)
 {
    VkPipelineStageFlags2 wait_stages = 0;
-   enum anv_pipe_bits needed_flushes = 0;
+   enum anv_pipe_bits needed_flushes =
+      cmd_buffer->state.queries.clear_bits;
 
    trace_intel_begin_query_copy_shader(&cmd_buffer->trace);
 
