@@ -334,6 +334,7 @@ pub extern "C" fn kraid_compile_nir(
     // These have to happen after register allocation because they may add
     // critical edges.
     pass!(s.opt_jump_thread());
+    pass!(s.opt_branch_over_jump());
     pass!(s.opt_fall_through());
 
     // These have to happen last since we can't remove any instructions after
