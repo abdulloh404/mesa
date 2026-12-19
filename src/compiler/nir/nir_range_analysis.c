@@ -2655,10 +2655,19 @@ ssa_def_bits_used(const nir_def *def, unsigned comp, int recur)
          case nir_intrinsic_clper_shift_pan:
          case nir_intrinsic_clper_accum_pan:
          case nir_intrinsic_clper_rotate_pan:
-            if (src_idx == 1)
-               bits_used |= (nir_intrinsic_cluster_size(use_intrin) * 2) - 1;
-            else
+            if (src_idx == 1) {
+               /* A cluster size of 0 means the whole subgroup, whose size we
+                * don't know here.  We don't use max_subgroup_size because
+                * clper_shift_pan (e.g.) can take a negative shift, meaning the
+                * high bits do matter.
+                */
+               unsigned cluster_size = nir_intrinsic_cluster_size(use_intrin);
+               if (cluster_size == 0)
+                  return all_bits;
+               bits_used |= (cluster_size * 2) - 1;
+            } else {
                bits_used |= ssa_def_bits_used(&use_intrin->def, comp, recur);
+            }
             break;
 
          case nir_intrinsic_reduce:
