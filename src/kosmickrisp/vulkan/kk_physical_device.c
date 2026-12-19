@@ -235,6 +235,9 @@ kk_get_device_features(
       .dualSrcBlend = true,
       .fragmentStoresAndAtomics = true,
       .fullDrawIndexUint32 = true,
+      /* Line mode uses Metal's wireframe fill mode; point mode uses a
+       * polygon point geometry shader. See kk_nir_lower_polygon.c. */
+      .fillModeNonSolid = true,
       .geometryShader = true,
       .imageCubeArray = true,
       .independentBlend = true,
