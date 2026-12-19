@@ -109,9 +109,27 @@ fd6_ubwc_compat_mode(const struct fd_dev_info *info, enum pipe_format format)
    case PIPE_FORMAT_R32G32B32A32_SINT:
       return FD6_UBWC_R32G32B32A32_INT;
 
-   case PIPE_FORMAT_Z32_FLOAT:
+   case PIPE_FORMAT_R16G16_FLOAT:
+      return info->props.ubwc_unorm_snorm_int_compatible ?
+         FD6_UBWC_R16G16_INT : FD6_UBWC_UNKNOWN_COMPAT;
+
+   case PIPE_FORMAT_R16G16B16A16_FLOAT:
+      return info->props.ubwc_unorm_snorm_int_compatible ?
+         FD6_UBWC_R16G16B16A16_INT : FD6_UBWC_UNKNOWN_COMPAT;
+
    case PIPE_FORMAT_R32_FLOAT:
-      /* TODO: a630 blob allows these, but not a660.  When is it legal? */
+      return info->props.ubwc_unorm_snorm_int_compatible ?
+         FD6_UBWC_R32_INT : FD6_UBWC_UNKNOWN_COMPAT;
+
+   case PIPE_FORMAT_R32G32_FLOAT:
+      return info->props.ubwc_unorm_snorm_int_compatible ?
+         FD6_UBWC_R32G32_INT : FD6_UBWC_UNKNOWN_COMPAT;
+
+   case PIPE_FORMAT_R32G32B32A32_FLOAT:
+      return info->props.ubwc_unorm_snorm_int_compatible ?
+         FD6_UBWC_R32G32B32A32_INT : FD6_UBWC_UNKNOWN_COMPAT;
+
+   case PIPE_FORMAT_Z32_FLOAT:
       return FD6_UBWC_UNKNOWN_COMPAT;
 
    case PIPE_FORMAT_B8G8R8A8_UNORM:
