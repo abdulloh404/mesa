@@ -47,6 +47,9 @@ kk_cmd_buffer_dirty_render_pass(struct kk_cmd_buffer *cmd)
 
    /* This may depend on render targets for ESO */
    BITSET_SET(dyn->dirty, MESA_VK_DYNAMIC_MS_RASTERIZATION_SAMPLES);
+
+   /* Depth attachment format determines fixed-point depth bias r */
+   cmd->state.gfx.polygon_params_dirty = true;
 }
 
 static void
@@ -877,15 +880,37 @@ kk_calculate_vbo_clamp(uint64_t vbuf, uint64_t sink, enum pipe_format format,
    }
 }
 
+/* Whether the bound pipeline processes VK_POLYGON_MODE_POINT through a
+ * geometry shader: it adds the triangle's depth bias itself and reads
+ * struct kk_polygon_params */
+static bool
+kk_has_polygon_gs(const struct kk_cmd_buffer *cmd)
+{
+   const struct kk_shader *vs = cmd->state.shaders[MESA_SHADER_VERTEX];
+   return vs && vs->info.polygon_gs;
+}
+
+/* The geometry shader of the bound pipeline: the application's, or the
+ * driver's polygon passthrough, which no shader binding carries */
+static const struct poly_gs_info *
+kk_cmd_gs_info(const struct kk_cmd_buffer *cmd)
+{
+   const struct kk_shader *gs = cmd->state.shaders[MESA_SHADER_GEOMETRY];
+   if (gs)
+      return &gs->info.gs;
+   const struct kk_shader *vs = cmd->state.shaders[MESA_SHADER_VERTEX];
+   return vs && vs->info.internal_gs ? &vs->info.internal_gs_info : NULL;
+}
+
 /* The GS output primitive if one is bound, otherwise the tessellator output
  * when tessellating, otherwise the input topology.
  */
 static enum mesa_prim
 kk_rast_prim(struct kk_cmd_buffer *cmd)
 {
-   struct kk_shader *gs = cmd->state.shaders[MESA_SHADER_GEOMETRY];
+   const struct poly_gs_info *gs = kk_cmd_gs_info(cmd);
    if (gs)
-      return gs->info.gs.mode;
+      return gs->mode;
 
    struct kk_shader *tcs = cmd->state.shaders[MESA_SHADER_TESS_CTRL];
    struct kk_shader *tes = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
@@ -941,8 +966,8 @@ kk_flush_rast_class(struct kk_cmd_buffer *cmd)
    struct vk_dynamic_graphics_state *dyn = &cmd->vk.dynamic_graphics_state;
 
    if (!IS_DIRTY(IA_PRIMITIVE_TOPOLOGY) && !IS_DIRTY(RS_POLYGON_MODE) &&
-       !IS_SHADER_DIRTY(TESS_CTRL) && !IS_SHADER_DIRTY(TESS_EVAL) &&
-       !IS_SHADER_DIRTY(GEOMETRY))
+       !IS_SHADER_DIRTY(VERTEX) && !IS_SHADER_DIRTY(TESS_CTRL) &&
+       !IS_SHADER_DIRTY(TESS_EVAL) && !IS_SHADER_DIRTY(GEOMETRY))
       return;
 
    enum kk_rast_class rast_class = kk_rast_class(cmd);
@@ -1400,9 +1425,9 @@ kk_upload_geometry_params(struct kk_cmd_buffer *cmd,
    bool indirect = kk_grid_is_indirect(draw->grid) ||
                    cmd->state.shaders[MESA_SHADER_TESS_EVAL];
    struct kk_graphics_state *gfx = &cmd->state.gfx;
-   struct kk_shader *gs = cmd->state.shaders[MESA_SHADER_GEOMETRY];
-   enum poly_gs_shape shape = gs->info.gs.shape;
-   uint32_t max_indices = gs->info.gs.max_indices;
+   const struct poly_gs_info *gs = kk_cmd_gs_info(cmd);
+   enum poly_gs_shape shape = gs->shape;
+   uint32_t max_indices = gs->max_indices;
 
    enum mesa_prim mode = kk_gs_in_prim(cmd);
    if (restart)
@@ -1435,9 +1460,9 @@ kk_upload_geometry_params(struct kk_cmd_buffer *cmd,
 
    if (shape == POLY_GS_SHAPE_STATIC_INDEXED) {
       /* Metal has no 8-bit indices and restarts 16-bit ones at 0xFFFF */
-      uint16_t indices[ARRAY_SIZE(gs->info.gs.topology)];
+      uint16_t indices[ARRAY_SIZE(gs->topology)];
       for (uint32_t i = 0u; i < max_indices; ++i) {
-         uint8_t index = gs->info.gs.topology[i];
+         uint8_t index = gs->topology[i];
          indices[i] = index == UINT8_MAX ? UINT16_MAX : index;
       }
 
@@ -1530,14 +1555,24 @@ kk_flush_dynamic_state(struct kk_cmd_buffer *cmd)
                                          : MTL_WINDING_CLOCKWISE);
    }
 
-   if (IS_DIRTY(RS_DEPTH_BIAS_FACTORS) || IS_DIRTY(RS_DEPTH_BIAS_ENABLE)) {
-      if (dyn->rs.depth_bias.enable)
+   /* Polygon point geometry shaders add their triangle's depth bias themselves */
+   bool suppress_depth_bias =
+      dyn->rs.depth_bias.enable && kk_has_polygon_gs(cmd);
+   if (IS_DIRTY(RS_DEPTH_BIAS_FACTORS) || IS_DIRTY(RS_DEPTH_BIAS_ENABLE) ||
+       suppress_depth_bias != gfx->depth_bias_suppressed) {
+      gfx->depth_bias_suppressed = suppress_depth_bias;
+      if (dyn->rs.depth_bias.enable && !suppress_depth_bias)
          mtl_set_depth_bias(enc, dyn->rs.depth_bias.constant_factor,
                             dyn->rs.depth_bias.slope_factor,
                             dyn->rs.depth_bias.clamp);
       else
          mtl_set_depth_bias(enc, 0.0f, 0.0f, 0.0f);
    }
+
+   if (IS_DIRTY(VP_VIEWPORT_COUNT) || IS_DIRTY(VP_VIEWPORTS) ||
+       IS_DIRTY(RS_DEPTH_BIAS_ENABLE) || IS_DIRTY(RS_DEPTH_BIAS_FACTORS) ||
+       IS_DIRTY(RS_DEPTH_CLIP_ENABLE) || IS_DIRTY(RS_DEPTH_CLAMP_ENABLE))
+      gfx->polygon_params_dirty = true;
 
    if (IS_DIRTY(RS_DEPTH_CLAMP_ENABLE) || IS_DIRTY(RS_DEPTH_CLIP_ENABLE) ||
        IS_DIRTY(VP_VIEWPORT_COUNT) || IS_DIRTY(VP_VIEWPORTS)) {
@@ -1902,7 +1937,7 @@ build_per_draw_upload_mask(struct kk_cmd_buffer *cmd)
    }
 
    /* So does a GS */
-   if (cmd->state.shaders[MESA_SHADER_GEOMETRY]) {
+   if (kk_cmd_gs_info(cmd)) {
       mask |= BITFIELD_BIT(MESA_SHADER_GEOMETRY);
    }
 
@@ -2122,7 +2157,7 @@ requires_unroll(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
     * topology through poly's bounds-checked input assembly, and
     * kk_draw_without_restart unrolls restart before it runs. */
    bool tess = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
-   bool geom = cmd->state.shaders[MESA_SHADER_GEOMETRY];
+   bool geom = kk_cmd_gs_info(cmd);
    if (tess || geom)
       return false;
 
@@ -2169,6 +2204,51 @@ upload_base_instance(struct kk_cmd_buffer *cmd, const struct kk_draw_data *data)
    }
 }
 
+/* Minimum resolvable difference of fixed-point depth formats */
+static float
+kk_depth_bias_r(VkFormat format)
+{
+   switch (format) {
+   case VK_FORMAT_D16_UNORM:
+   case VK_FORMAT_D16_UNORM_S8_UINT:
+      return 1.0f / (1u << 16);
+   case VK_FORMAT_X8_D24_UNORM_PACK32:
+   case VK_FORMAT_D24_UNORM_S8_UINT:
+      return 1.0f / (1u << 24);
+   default:
+      return 0.0f;
+   }
+}
+
+static uint64_t
+kk_upload_polygon_params(struct kk_cmd_buffer *cmd)
+{
+   const struct vk_dynamic_graphics_state *dyn =
+      &cmd->vk.dynamic_graphics_state;
+   struct kk_graphics_state *gfx = &cmd->state.gfx;
+   struct kk_polygon_params params = {
+      .clip_z = vk_rasterization_state_depth_clip_enable(&dyn->rs),
+   };
+
+   for (uint32_t i = 0; i < dyn->vp.viewport_count; ++i) {
+      const VkViewport *vp = &dyn->vp.viewports[i];
+      float w = fabsf(vp->width);
+      float h = fabsf(vp->height);
+      params.viewport_inv_size[i][0] = w > 0.0f ? 1.0f / w : 0.0f;
+      params.viewport_inv_size[i][1] = h > 0.0f ? 1.0f / h : 0.0f;
+      params.viewport_depth[i][0] = vp->minDepth;
+      params.viewport_depth[i][1] = vp->maxDepth - vp->minDepth;
+   }
+   if (dyn->rs.depth_bias.enable) {
+      params.depth_bias[0] = dyn->rs.depth_bias.constant_factor;
+      params.depth_bias[1] = dyn->rs.depth_bias.slope_factor;
+      params.depth_bias[2] = dyn->rs.depth_bias.clamp;
+   }
+   params.depth_bias[3] = kk_depth_bias_r(gfx->render.depth_att.vk_format);
+
+   return kk_pool_upload(cmd, &params, sizeof(params), 8u).gpu;
+}
+
 /* Prepares emulation data for stages like tessellation. It also upload system
  * values not present in Metal such as drawID. gs_restart is set when a GS draw
  * unrolls primitive restart. */
@@ -2207,6 +2287,12 @@ kk_upload_per_draw_data(struct kk_cmd_buffer *cmd, uint32_t upload_mask,
          &cmd->vk.dynamic_graphics_state;
       gfx->per_draw_data.provoking_last =
          dyn->rs.provoking_vertex == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT;
+   }
+
+   if (kk_has_polygon_gs(cmd) &&
+       (gfx->polygon_params_dirty || !gfx->per_draw_data.polygon_params)) {
+      gfx->per_draw_data.polygon_params = kk_upload_polygon_params(cmd);
+      gfx->polygon_params_dirty = false;
    }
 
    struct kk_ptr shader_data_gpu =
@@ -2371,10 +2457,10 @@ kk_launch_gs_prerast(struct kk_cmd_buffer *cmd,
    struct kk_graphics_state *gfx = &cmd->state.gfx;
    struct kk_shader *vs = cmd->state.shaders[MESA_SHADER_VERTEX];
    struct kk_shader *tes = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
-   struct kk_shader *gs = cmd->state.shaders[MESA_SHADER_GEOMETRY];
+   const struct poly_gs_info *gs = kk_cmd_gs_info(cmd);
    uint64_t vertex_params = gfx->per_draw_data.vertex_params;
    uint64_t geometry_params = gfx->per_draw_data.geometry_params;
-   enum poly_gs_shape shape = gs->info.gs.shape;
+   enum poly_gs_shape shape = gs->shape;
    struct kk_grid grid_vs, grid_gs;
 
    enum mesa_prim mode = kk_gs_in_prim(cmd);
@@ -2399,7 +2485,7 @@ kk_launch_gs_prerast(struct kk_cmd_buffer *cmd,
          .heap = kk_heap(cmd),
          .vs_outputs = (tes ? tes : vs)->info.outputs_written,
          .prim = mode,
-         .max_indices = gs->info.gs.max_indices,
+         .max_indices = gs->max_indices,
          .shape = shape,
       };
 
@@ -2447,7 +2533,7 @@ kk_launch_gs_prerast(struct kk_cmd_buffer *cmd,
    kk_dispatch_compute(enc, grid_gs, local_size);
 
    struct kk_draw_data rast = {
-      .primitive_type = mesa_prim_to_mtl_primitive_type(gs->info.gs.mode),
+      .primitive_type = mesa_prim_to_mtl_primitive_type(gs->mode),
    };
 
    if (poly_gs_indexed(shape)) {
@@ -2473,8 +2559,8 @@ build_draw_data(struct kk_cmd_buffer *cmd, struct kk_draw_command *data,
                 uint32_t draw_id)
 {
    /* Emulated stages rasterize a primitive of their own */
-   bool emulated = cmd->state.shaders[MESA_SHADER_TESS_EVAL] ||
-                   cmd->state.shaders[MESA_SHADER_GEOMETRY];
+   bool emulated =
+      cmd->state.shaders[MESA_SHADER_TESS_EVAL] || kk_cmd_gs_info(cmd);
    struct kk_draw_data draw = {
       .index.gpu = data->index_buffer,
       .index.el_size_B = data->index_buffer_el_size_B,
@@ -2527,7 +2613,7 @@ kk_draw(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
       return;
 
    bool tess = cmd->state.shaders[MESA_SHADER_TESS_EVAL];
-   bool geom = cmd->state.shaders[MESA_SHADER_GEOMETRY];
+   bool geom = kk_cmd_gs_info(cmd);
    bool fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
 
    bool draw_requires_unroll = requires_unroll(cmd, data);

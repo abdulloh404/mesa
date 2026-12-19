@@ -182,6 +182,9 @@ struct kk_graphics_state {
    enum kk_rast_class rast_class;
    /* Triangle fill mode of the current render encoder */
    enum mtl_triangle_fill_mode fill_mode;
+   /* Whether hardware depth bias was suppressed for a polygon GS pipeline */
+   bool depth_bias_suppressed;
+   bool polygon_params_dirty;
    bool need_to_start_render_pass;
 
    enum kk_dirty dirty;
@@ -416,6 +419,7 @@ kk_cmd_buffer_dirty_all_gfx(struct kk_cmd_buffer *cmd)
    cmd->state.dirty_shaders = ~0u;
    cmd->state.gfx.dirty = ~0u;
    cmd->state.gfx.descriptors.root_dirty = true;
+   cmd->state.gfx.polygon_params_dirty = true;
 
    /* We just flushed out the heap use. If we want to use it again, we'll need
     * to queue a free for it again.

@@ -50,6 +50,13 @@ kk_tess_info_merge(struct kk_tess_info a, struct kk_tess_info b)
 struct kk_shader_info {
    mesa_shader_stage stage;
    bool uses_per_draw_data;
+   /* The pipeline processes VK_POLYGON_MODE_POINT through a geometry shader
+    * lowered by kk_nir_lower_gs_polygon() */
+   bool polygon_gs;
+   /* That geometry shader is the driver's own passthrough, which no shader
+    * binding carries: draws take its info from here */
+   bool internal_gs;
+   struct poly_gs_info internal_gs_info;
 
    /* Required for fragment shader cull distance discards. */
    uint8_t num_cull_distances;
