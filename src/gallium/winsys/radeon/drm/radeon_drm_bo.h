@@ -46,8 +46,8 @@ struct radeon_bo {
    /* how many command streams is this bo referenced in? */
    int num_cs_references;
 
-   /* how many command streams, which are being emitted in a separate
-    * thread, is this bo referenced in? */
+   /* Number of submissions of this BO that are in flight in the CS thread,
+    * plus one for a fence BO whose CS has not been flushed. */
    int num_active_ioctls;
 };
 
