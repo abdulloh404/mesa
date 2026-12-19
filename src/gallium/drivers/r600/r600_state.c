@@ -722,18 +722,6 @@ r600_create_sampler_view_custom(struct pipe_context *ctx,
 	swizzle[2] = state->swizzle_b;
 	swizzle[3] = state->swizzle_a;
 
-	if (UTIL_ARCH_BIG_ENDIAN)
-		do_endian_swap = !tmp->db_compatible;
-
-	format = r600_translate_texformat(ctx->screen, state->format,
-					  swizzle,
-					  &word4, &yuv_format, do_endian_swap);
-	assert(format != ~0);
-	if (format == ~0) {
-		FREE(view);
-		return NULL;
-	}
-
 	if (state->format == PIPE_FORMAT_X24S8_UINT ||
 	    state->format == PIPE_FORMAT_S8X24_UINT ||
 	    state->format == PIPE_FORMAT_X32_S8X24_UINT ||
@@ -746,6 +734,20 @@ r600_create_sampler_view_custom(struct pipe_context *ctx,
 			return NULL;
 		}
 		tmp = tmp->flushed_depth_texture;
+	}
+
+	/* The flushed depth texture is written by the CB, so it needs the
+	 * byte swap even though the depth texture itself does not. */
+	if (UTIL_ARCH_BIG_ENDIAN)
+		do_endian_swap = !tmp->db_compatible;
+
+	format = r600_translate_texformat(ctx->screen, state->format,
+					  swizzle,
+					  &word4, &yuv_format, do_endian_swap);
+	assert(format != ~0);
+	if (format == ~0) {
+		FREE(view);
+		return NULL;
 	}
 
 	endian = r600_colorformat_endian_swap(format, do_endian_swap);
