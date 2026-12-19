@@ -1532,8 +1532,10 @@ static void r600_set_constant_buffer(struct pipe_context *ctx,
 	ptr = input->user_buffer;
 
 	if (ptr) {
-		/* Upload the user buffer. */
-		if (UTIL_ARCH_BIG_ENDIAN) {
+		/* Upload the user buffer. The shader reads the other UBOs with
+		 * a vertex fetch that swaps them. */
+		if (UTIL_ARCH_BIG_ENDIAN &&
+		    (index == 0 || index >= R600_MAX_USER_CONST_BUFFERS)) {
 			uint32_t *tmpPtr;
 			unsigned i, size = input->buffer_size;
 
