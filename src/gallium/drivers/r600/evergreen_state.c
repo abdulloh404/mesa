@@ -2748,7 +2748,9 @@ static void cayman_convert_border_color(union pipe_color_union *in,
                                         struct pipe_sampler_view *view)
 {
 	const enum pipe_format format = view->format;
-	const struct util_format_description *d = util_format_description(format);
+	struct util_format_description le_desc;
+	const struct util_format_description *d =
+		r600_format_description_le(format, &le_desc);
 
 	if (unlikely((d->nr_channels <= 2 &&
 		      !util_format_is_compressed(format)) ||
@@ -2852,7 +2854,9 @@ void evergreen_convert_border_color(const union pipe_color_union *in,
 				    const struct pipe_sampler_view *view)
 {
 	const enum pipe_format format = view->format;
-	const struct util_format_description *d = util_format_description(format);
+	struct util_format_description le_desc;
+	const struct util_format_description *d =
+		r600_format_description_le(format, &le_desc);
 	unsigned swizzle[4] = { view->swizzle_r, view->swizzle_g,
 				view->swizzle_b, view->swizzle_a };
 	const unsigned *input_swz = swizzle;
