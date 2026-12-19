@@ -66,16 +66,10 @@ static uint64_t
 count_samples(const struct fd_rb_samp_ctrs *start,
               const struct fd_rb_samp_ctrs *end)
 {
-   uint64_t n = 0;
-   unsigned i;
-
-   /* not quite sure what all of these are, possibly different
-    * counters for each MRT render target:
+   /* The HW doesn't write all of the slots (a306 leaves 4, 8, and 12 alone), so
+    * the others may have stale contents from a recycled BO.
     */
-   for (i = 0; i < 16; i += 4)
-      n += end->ctr[i] - start->ctr[i];
-
-   return n;
+   return end->ctr[0] - start->ctr[0];
 }
 
 static void
