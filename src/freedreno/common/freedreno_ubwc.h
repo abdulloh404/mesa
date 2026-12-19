@@ -26,6 +26,8 @@ enum fd6_ubwc_compat_type {
    FD6_UBWC_R32G32_INT,
    FD6_UBWC_R32G32B32A32_INT,
    FD6_UBWC_R32_FLOAT,
+   FD6_UBWC_R16_INT,
+   FD6_UBWC_A2B10G10R10_INT,
 };
 
 static inline enum fd6_ubwc_compat_type
@@ -81,6 +83,19 @@ fd6_ubwc_compat_mode(const struct fd_dev_info *info, enum pipe_format format)
    case PIPE_FORMAT_R16G16B16A16_UINT:
    case PIPE_FORMAT_R16G16B16A16_SINT:
       return FD6_UBWC_R16G16B16A16_INT;
+
+   case PIPE_FORMAT_R16_UNORM:
+   case PIPE_FORMAT_R16_SNORM:
+   case PIPE_FORMAT_R16_UINT:
+   case PIPE_FORMAT_R16_SINT:
+   case PIPE_FORMAT_R16_FLOAT:
+      return info->props.ubwc_unorm_snorm_int_compatible ?
+         FD6_UBWC_R16_INT : FD6_UBWC_UNKNOWN_COMPAT;
+
+   case PIPE_FORMAT_R10G10B10A2_UNORM:
+   case PIPE_FORMAT_R10G10B10A2_UINT:
+      return info->props.ubwc_unorm_snorm_int_compatible ?
+         FD6_UBWC_A2B10G10R10_INT : FD6_UBWC_UNKNOWN_COMPAT;
 
    case PIPE_FORMAT_R32_UINT:
    case PIPE_FORMAT_R32_SINT:
