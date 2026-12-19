@@ -17,6 +17,7 @@
 #define C_ASSERT(e) _Static_assert(e, #e)
 #endif
 
+#include <winddk_compat.h>
 #include <d3dkmthk.h>
 #include <d3dukmdt.h>
 
