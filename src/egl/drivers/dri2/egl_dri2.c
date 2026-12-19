@@ -714,7 +714,8 @@ dri2_setup_screen(struct _egl_display *disp)
    disp->Extensions.EXT_config_select_group = EGL_TRUE;
 
    disp->Extensions.EXT_create_context_robustness =
-      pscreen->caps.device_reset_status_query;
+      pscreen->caps.device_reset_status_query &&
+      pscreen->caps.robust_buffer_access_behavior;
    disp->RobustBufferAccess = pscreen->caps.robust_buffer_access_behavior;
 
    /* EXT_query_reset_notification_strategy complements and requires
