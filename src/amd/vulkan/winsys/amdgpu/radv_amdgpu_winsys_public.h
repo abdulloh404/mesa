@@ -18,6 +18,9 @@
 #include "radv_radeon_winsys.h"
 #include "vk_sync.h"
 
+VkResult radv_amdgpu_winsys_create_ac(struct ac_drm_device *dev, const struct radeon_info *info,
+                                      const struct radv_winsys_options *options, struct radeon_winsys **winsys);
+
 VkResult radv_amdgpu_winsys_create(int fd, const struct radeon_info *info,
                                    const struct radv_winsys_options *options, struct radeon_winsys **winsys);
 

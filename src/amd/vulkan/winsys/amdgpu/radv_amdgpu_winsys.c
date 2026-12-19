@@ -168,26 +168,15 @@ radv_amdgpu_winsys_unreserve_vmid(struct radeon_winsys *rws)
 }
 
 VkResult
-radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct radv_winsys_options *options,
-                          struct radeon_winsys **winsys)
+radv_amdgpu_winsys_create_ac(struct ac_drm_device *dev, const struct radeon_info *info,
+                             const struct radv_winsys_options *options, struct radeon_winsys **winsys)
 {
    VkResult result = VK_SUCCESS;
-
-   uint32_t drm_major, drm_minor, r;
-   ac_drm_device *dev;
    struct radv_amdgpu_winsys *ws = NULL;
 
-   r = ac_drm_device_initialize(fd, options->is_virtio, &drm_major, &drm_minor, &dev);
-   if (r) {
-      fprintf(stderr, "radv/amdgpu: failed to initialize device.\n");
-      return VK_ERROR_INITIALIZATION_FAILED;
-   }
-
    ws = calloc(1, sizeof(struct radv_amdgpu_winsys));
-   if (!ws) {
-      result = VK_ERROR_OUT_OF_HOST_MEMORY;
-      goto fail;
-   }
+   if (!ws)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    ws->dev = dev;
    ws->fd = ac_drm_device_get_fd(dev);
@@ -243,8 +232,28 @@ winsys_fail:
    if (ws->alloc_tracker)
       radv_alloc_tracker_release(ws->alloc_tracker);
    free(ws);
-fail:
-   ac_drm_device_deinitialize(dev);
+   return result;
+}
+
+VkResult
+radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct radv_winsys_options *options,
+                          struct radeon_winsys **winsys)
+{
+   VkResult result = VK_SUCCESS;
+
+   uint32_t drm_major, drm_minor, r;
+   ac_drm_device *dev;
+
+   r = ac_drm_device_initialize(fd, options->is_virtio, &drm_major, &drm_minor, &dev);
+   if (r) {
+      fprintf(stderr, "radv/amdgpu: failed to initialize device.\n");
+      return VK_ERROR_INITIALIZATION_FAILED;
+   }
+
+   result = radv_amdgpu_winsys_create_ac(dev, info, options, winsys);
+   if (result != VK_SUCCESS)
+      ac_drm_device_deinitialize(dev);
+
    return result;
 }
 
