@@ -25,6 +25,10 @@ subdir('ir2')
 subdir('ir3')
 subdir('fdl')
 
+if not with_nir_headers_only
+  subdir('optest')
+endif
+
 if system_has_kms_drm
   subdir('drm')
 endif

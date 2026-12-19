@@ -52,3 +52,8 @@ fraction = 20
 tests_per_group = 10000
 [deqp.env]
 tu_emulate_second_queue = "true"
+
+# NIR ALU opcode tests against constant folding, through computerator.
+[[gtest]]
+bin = "/install/computerator-nir-optest.sh"
+prefix = "nir-optest-"

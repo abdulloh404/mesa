@@ -409,6 +409,10 @@ idep_nir = declare_dependency(
   link_with : _libnir,
 )
 
+if not with_nir_headers_only
+  subdir('optest')
+endif
+
 if with_tests and not with_nir_headers_only
   if cc.get_id() == 'msvc' and cc.version().version_compare('< 19.29')
     msvc_designated_initializer = 'cpp_std=c++latest'

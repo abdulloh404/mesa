@@ -104,6 +104,12 @@ a6xx_assemble(struct backend *b, FILE *in)
    return &ir3_kernel->base;
 }
 
+static struct ir3_compiler *
+a6xx_get_compiler(struct backend *b)
+{
+   return to_a6xx_backend(b)->compiler;
+}
+
 static void
 a6xx_disassemble(struct kernel *kernel, struct ir3_disasm_options *options)
 {
@@ -434,10 +440,17 @@ cs_uav_emit(fd_cs &cs, struct fd_device *dev, struct kernel *kernel)
       ))
       .add(CP_LOAD_STATE6_EXT_SRC_ADDR(state));
 
-   fd_crb crb(cs, 3);
+   /* ir3 does reorderable SSBO loads with isam, which reads the buffer
+    * through the texture state with the SSBO index as the texture index, so
+    * also bind the same descriptors as textures.
+    */
+   fd_crb crb(cs, 6);
 
    crb.add(SP_CS_UAV_BASE(CHIP, state));
    crb.add(A6XX_SP_CS_USIZE(num_bufs));
+
+   crb.add(A6XX_SP_CS_TEXMEMOBJ_BASE(state));
+   crb.add(A6XX_SP_CS_TSIZE(num_bufs));
 
    fd_bo_del(state);
 }
@@ -551,6 +564,13 @@ a6xx_emit_grid(struct kernel *kernel, uint32_t grid[3],
    }
 
    cs_restore_emit<CHIP>(cs, a6xx_backend);
+
+   /* The buffers may reuse the iova of ones from an earlier submit, so drop
+    * any of their contents left in UCHE.
+    */
+   event_write<CHIP>(
+      cs, kernel, CHIP == A6XX ? CACHE_INVALIDATE : CACHE_INVALIDATE7, false);
+
    cs_program_emit<CHIP>(cs, kernel);
    cs_const_emit<CHIP>(cs, kernel, grid);
    cs_uav_emit<CHIP>(cs, a6xx_backend->dev, kernel);
@@ -710,6 +730,7 @@ a6xx_init(struct fd_device *dev, const struct fd_dev_id *dev_id)
       .emit_grid = a6xx_emit_grid<CHIP>,
       .set_perfcntrs = a6xx_set_perfcntrs,
       .read_perfcntrs = a6xx_read_perfcntrs,
+      .get_compiler = a6xx_get_compiler,
    };
 
    struct ir3_compiler_options compiler_options = {

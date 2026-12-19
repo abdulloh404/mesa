@@ -12,9 +12,12 @@ set -o xtrace
 CROSS_FILE=/cross_file-"$CROSS".txt
 
 if [ -d install/bin ]; then
-  # Keep pps-producer and amdgpu_list_devices binaries for tests that need them.
-  # Remove all other binaries to save space.
-  find install/bin -type f -not -name 'pps-producer' -not -name 'amdgpu_list_devices' -delete
+  # Keep only the tool binaries we want to run in CI and delete the rest to save space.
+  find install/bin -type f \
+    -not -name 'pps-producer' \
+    -not -name 'amdgpu_list_devices' \
+    -not -name 'computerator' \
+    -delete
 fi
 
 TEFLON_BUILD_DIR=_build/src/gallium/targets/teflon
@@ -64,6 +67,7 @@ for f in \
   .gitlab-ci/bin/structured_logger.py \
   .gitlab-ci/bin/custom_logger.py \
   src/amd/ci/radv-validate-cache.sh \
+  src/freedreno/ci/computerator-nir-optest.sh \
   .gitlab-ci/opencl_conformance_tests_mesa.csv \
 ; do
   cp -Rp "$f" install/

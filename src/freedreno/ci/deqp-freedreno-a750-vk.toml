@@ -103,3 +103,8 @@ tu_emulate_second_queue = "true"
 [[vkd3d]]
 vkd3d_folder = "/vkd3d-proton-tests/"
 prefix="vkd3d-" # The test names are pretty ambiguous, otherwise.
+
+# NIR ALU opcode tests against constant folding, through computerator.
+[[gtest]]
+bin = "/install/computerator-nir-optest.sh"
+prefix = "nir-optest-"
