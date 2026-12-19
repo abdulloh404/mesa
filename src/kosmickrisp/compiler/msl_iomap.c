@@ -62,7 +62,9 @@ static const struct {
 } VARYING_SLOT_INFO[NUM_TOTAL_VARYING_SLOTS] = {
    [VARYING_SLOT_POS] = {"position"},
    [VARYING_SLOT_PSIZ] = {"point_size"},
-   [VARYING_SLOT_PRIMITIVE_ID] = {"primitive_id"},
+   /* Forwarded as a flat varying when Metal's [[primitive_id]] would number
+    * rasterized primitives rather than the GS output or TES patch index. */
+   [VARYING_SLOT_PRIMITIVE_ID] = {"kk_primitive_id", .user = true},
    [VARYING_SLOT_LAYER] = {"render_target_array_index"},
    [VARYING_SLOT_VIEWPORT] = {"viewport_array_index"},
    [VARYING_SLOT_CLIP_DIST0] = {"clip_0", .user = true, .scalarized = true},
