@@ -1116,11 +1116,6 @@ static void handle_graphics_pipeline(struct lvp_pipeline *pipeline,
          memcpy(state->blend_color.color, ps->cb->blend_constants, 4 * sizeof(float));
          state->blend_color_dirty = true;
       }
-   } else if (ps->rp->color_attachment_count == 0) {
-      memset(&state->blend_state, 0, sizeof(state->blend_state));
-      state->blend_state.independent_blend_enable = true;
-      state->blend_state.rt[0].colormask = 0xf;
-      state->blend_dirty = true;
    }
 
    if (!BITSET_TEST(ps->dynamic, MESA_VK_DYNAMIC_RS_LINE_MODE))
