@@ -170,18 +170,7 @@ static void pvr_setup_transfer_surface(struct pvr_device *device,
                                        VkFormat format,
                                        VkImageAspectFlags aspect_mask)
 {
-   uint8_t plane;
-   switch (aspect_mask) {
-   case VK_IMAGE_ASPECT_PLANE_1_BIT:
-      plane = 1;
-      break;
-   case VK_IMAGE_ASPECT_PLANE_2_BIT:
-      plane = 2;
-      break;
-   default:
-      plane = 0;
-      break;
-   };
+   uint8_t plane = pvr_plane_id_from_aspect(aspect_mask);
 
    const uint32_t height =
       MAX2(vk_format_get_plane_height(image->vk.format,
