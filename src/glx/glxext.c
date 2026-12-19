@@ -218,6 +218,134 @@ __glXEventToWire(Display *dpy, XEvent *event, xEvent *wire)
 }
 
 /************************************************************************/
+/**
+ * The screens of the direct contexts that share objects with each other.
+ *
+ * Contexts can share objects with a context of another Display, and thus of
+ * another screen. An object lives until the last of those contexts is
+ * destroyed and refers to the driver screen of the context that created it,
+ * so every screen of the group has to live as long as the group does, even
+ * if its Display is closed sooner.
+ */
+struct glx_share_group
+{
+   int refcount;
+   unsigned num_screens;
+   struct glx_screen **screens;
+};
+
+static simple_mtx_t share_group_lock = SIMPLE_MTX_INITIALIZER;
+
+static void
+glx_screen_destroy(struct glx_screen *psc)
+{
+   glx_screen_cleanup(psc);
+
+#if defined(GLX_DIRECT_RENDERING) && !defined(GLX_USE_APPLEGL)
+   if (psc->driScreen.deinitScreen)
+      psc->driScreen.deinitScreen(psc);
+   /* Free the direct rendering per screen data */
+   driDestroyScreen(psc->frontend_screen);
+#endif
+   free(psc);
+}
+
+static void
+glx_screen_unref(struct glx_screen *psc)
+{
+   simple_mtx_lock(&share_group_lock);
+   bool destroy = --psc->refcount == 0;
+   simple_mtx_unlock(&share_group_lock);
+
+   if (destroy)
+      glx_screen_destroy(psc);
+}
+
+/**
+ * Add a context to the share group of the context it shares objects with.
+ */
+bool
+glx_context_join_share_group(struct glx_context *gc, struct glx_context *share)
+{
+   struct glx_share_group *group;
+   bool ret = false;
+
+   simple_mtx_lock(&share_group_lock);
+
+   group = share->share_group;
+   if (!group) {
+      group = calloc(1, sizeof(*group));
+      if (!group)
+         goto out;
+
+      group->screens = malloc(sizeof(*group->screens));
+      if (!group->screens) {
+         free(group);
+         goto out;
+      }
+
+      group->screens[0] = share->psc;
+      group->num_screens = 1;
+      group->refcount = 1;
+      share->psc->refcount++;
+      share->share_group = group;
+   }
+
+   unsigned i;
+   for (i = 0; i < group->num_screens; i++) {
+      if (group->screens[i] == gc->psc)
+         break;
+   }
+
+   if (i == group->num_screens) {
+      struct glx_screen **screens =
+         realloc(group->screens, (i + 1) * sizeof(*screens));
+      if (!screens)
+         goto out;
+
+      screens[i] = gc->psc;
+      group->screens = screens;
+      group->num_screens++;
+      gc->psc->refcount++;
+   }
+
+   group->refcount++;
+   gc->share_group = group;
+   ret = true;
+
+out:
+   simple_mtx_unlock(&share_group_lock);
+   return ret;
+}
+
+/**
+ * Remove a context from its share group. This must be done after the
+ * context is destroyed, because that can destroy the shared objects.
+ */
+void
+glx_context_leave_share_group(struct glx_context *gc)
+{
+   struct glx_share_group *group = gc->share_group;
+
+   if (!group)
+      return;
+
+   gc->share_group = NULL;
+
+   simple_mtx_lock(&share_group_lock);
+   bool destroy = --group->refcount == 0;
+   simple_mtx_unlock(&share_group_lock);
+
+   if (!destroy)
+      return;
+
+   for (unsigned i = 0; i < group->num_screens; i++)
+      glx_screen_unref(group->screens[i]);
+
+   free(group->screens);
+   free(group);
+}
+
 /*
 ** Free the per screen configs data as well as the array of
 ** __glXScreenConfigs.
@@ -234,15 +362,7 @@ FreeScreenConfigs(struct glx_display * priv)
       psc = priv->screens[i];
       if (!psc)
          continue;
-      glx_screen_cleanup(psc);
-
-#if defined(GLX_DIRECT_RENDERING) && !defined(GLX_USE_APPLEGL)
-      if (psc->driScreen.deinitScreen)
-         psc->driScreen.deinitScreen(psc);
-      /* Free the direct rendering per screen data */
-      driDestroyScreen(psc->frontend_screen);
-#endif
-      free(psc);
+      glx_screen_unref(psc);
    }
    free((char *) priv->screens);
    priv->screens = NULL;
@@ -709,6 +829,7 @@ glx_screen_init(struct glx_screen *psc,
 {
    /* Initialize per screen dynamic client GLX extensions */
    psc->ext_list_first_time = GL_TRUE;
+   psc->refcount = 1;
    psc->scr = screen;
    psc->dpy = priv->dpy;
    psc->display = priv;

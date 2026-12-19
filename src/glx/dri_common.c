@@ -872,7 +872,12 @@ dri_destroy_context(struct glx_context *context)
    free((char *) context->extensions);
  
    driDestroyContext(context->driContext);
- 
+
+   /* The shared objects can be destroyed with the context, and they need
+    * the screens of the share group until then.
+    */
+   glx_context_leave_share_group(context);
+
    free(context);
 }
 
@@ -930,6 +935,11 @@ dri_create_context_attribs(struct glx_screen *base,
    if (!glx_context_init(pcp, base, config_base))
       goto error_exit;
 
+   if (shareList && !glx_context_join_share_group(pcp, shareList)) {
+      *error = BadAlloc;
+      goto error_exit;
+   }
+
    ctx_attribs[num_ctx_attribs++] = __DRI_CTX_ATTRIB_MAJOR_VERSION;
    ctx_attribs[num_ctx_attribs++] = dca.major_ver;
    ctx_attribs[num_ctx_attribs++] = __DRI_CTX_ATTRIB_MINOR_VERSION;
@@ -986,7 +996,10 @@ dri_create_context_attribs(struct glx_screen *base,
    return pcp;
 
 error_exit:
-   free(pcp);
+   if (pcp) {
+      glx_context_leave_share_group(pcp);
+      free(pcp);
+   }
 
    return NULL;
 }

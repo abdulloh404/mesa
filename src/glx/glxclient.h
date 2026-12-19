@@ -288,6 +288,12 @@ struct glx_context
      */
    XID share_xid;
 
+   /**
+    * The screens of all the direct contexts that share objects with this
+    * context, or NULL if it doesn't share with any context.
+    */
+   struct glx_share_group *share_group;
+
    struct glx_screen *psc;
 
    /** link in glx_display::contexts */
@@ -439,6 +445,12 @@ glx_display_add_context(struct glx_context *gc);
 extern void
 glx_display_remove_context(struct glx_context *gc);
 
+extern bool
+glx_context_join_share_group(struct glx_context *gc,
+                             struct glx_context *share);
+extern void
+glx_context_leave_share_group(struct glx_context *gc);
+
 #define __glXSetError(gc,code)  \
    if (!(gc)->error) {          \
       (gc)->error = code;       \
@@ -547,6 +559,12 @@ struct glx_screen
    char *effectiveGLXexts;
 
    struct glx_display *display;
+
+   /**
+    * One reference is held by the display, and one by every share group
+    * with a context of this screen. See glx_share_group.
+    */
+   int refcount;
 
    Display *dpy;
    int scr;
