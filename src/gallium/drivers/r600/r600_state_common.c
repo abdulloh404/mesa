@@ -3243,6 +3243,12 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 			struct r600_so_target *t = (struct r600_so_target*)count_from_so;
 			uint64_t va = t->buf_filled_size->gpu_address + t->buf_filled_size_offset;
 
+			/* The stored filled size counts from the start of the buffer,
+			 * but the vertices to draw start at the bound range, so
+			 * subtract its offset (in dwords).
+			 */
+			radeon_set_context_reg(cs, R_028B28_VGT_STRMOUT_DRAW_OPAQUE_OFFSET,
+					       t->b.buffer_offset >> 2);
 			radeon_set_context_reg(cs, R_028B30_VGT_STRMOUT_DRAW_OPAQUE_VERTEX_STRIDE, t->stride_in_dw);
 
 			radeon_emit(cs, PKT3(PKT3_COPY_DW, 4, 0));

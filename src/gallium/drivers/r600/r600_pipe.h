@@ -55,7 +55,7 @@
 
 /* the number of CS dwords for flushing and drawing */
 #define R600_MAX_FLUSH_CS_DWORDS	18
-#define R600_MAX_DRAW_CS_DWORDS		58
+#define R600_MAX_DRAW_CS_DWORDS		61
 #define R600_MAX_PFP_SYNC_ME_DWORDS	16
 
 #define R600_MAX_USER_CONST_BUFFERS 15
