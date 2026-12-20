@@ -194,7 +194,8 @@ bool r600_is_format_supported(struct pipe_screen *screen,
 		}
 	}
 
-	if (unlikely(format == PIPE_FORMAT_L8_SRGB))
+	if (unlikely(format == PIPE_FORMAT_L8_SRGB ||
+		     format == PIPE_FORMAT_R8_SRGB))
 		return false;
 
 	if (usage & PIPE_BIND_SAMPLER_VIEW) {
