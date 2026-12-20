@@ -889,9 +889,15 @@ r600_lower_and_optimize_nir(nir_shader *sh,
    NIR_PASS(_, sh, nir_lower_alu_to_scalar, r600_lower_to_scalar_instr_filter, NULL);
    NIR_PASS(_, sh, r600_nir_lower_int_tg4);
 
-
-   if (gfx_level < EVERGREEN)
+   if (gfx_level < EVERGREEN) {
+      const auto tex = r600_shader_key_tex(key, sh->info.stage);
+      bool lowered = false;
+      if (tex.int32_border_mask)
+         NIR_PASS(lowered, sh, r600::r600_nir_lower_int32_border_pre_eg, tex.int32_border_mask);
+      if (lowered)
+         NIR_PASS(_, sh, nir_lower_alu_to_scalar, r600_lower_to_scalar_instr_filter, NULL);
       NIR_PASS(_, sh, r600::r600_nir_lower_buf_txf_pre_eg);
+   }
    NIR_PASS(_, sh, r600::r600_nir_lower_tex_to_backend, gfx_level);
 
    if (lower_64bit_io_to_vec2) {

@@ -1280,5 +1280,97 @@ r600_nir_lower_buf_txf_pre_eg(nir_shader *shader)
    return LowerTxfOnPreEG().run(shader);
 }
 
+/* R6xx/R7xx return 0 for the border color of textures with 32-bit
+ * integer channels. For the samplers in the mask, the driver puts the
+ * coordinate bounds and the border color in the buffer info constants,
+ * and the shader selects the border color for coordinates outside the
+ * bounds. Integer textures are only point sampled, so a coordinate is
+ * in bounds if it falls in [lo, hi), with the absolute value taken first
+ * for MIRROR_CLAMP_TO_BORDER.
+ */
+class LowerInt32BorderPreEG : public NirLowerInstruction {
+public:
+   LowerInt32BorderPreEG(uint32_t mask):
+       m_mask(mask)
+   {
+   }
+
+private:
+   bool filter(const nir_instr *instr) const override;
+   nir_def *lower(nir_instr *instr) override;
+   uint32_t m_mask;
+};
+
+bool
+LowerInt32BorderPreEG::filter(const nir_instr *instr) const
+{
+   if (instr->type != nir_instr_type_tex)
+      return false;
+
+   auto tex = nir_instr_as_tex(instr);
+   switch (tex->op) {
+   case nir_texop_tex:
+   case nir_texop_txb:
+   case nir_texop_txl:
+   case nir_texop_txd:
+      break;
+   default:
+      return false;
+   }
+
+   switch (tex->sampler_dim) {
+   case GLSL_SAMPLER_DIM_1D:
+   case GLSL_SAMPLER_DIM_2D:
+   case GLSL_SAMPLER_DIM_3D:
+   case GLSL_SAMPLER_DIM_RECT:
+      break;
+   default:
+      return false;
+   }
+
+   const nir_alu_type base = nir_alu_type_get_base_type(tex->dest_type);
+   return (base == nir_type_int || base == nir_type_uint) &&
+          tex->texture_index == tex->sampler_index &&
+          tex->sampler_index < 32 && (m_mask & (1u << tex->sampler_index)) &&
+          nir_tex_instr_src_index(tex, nir_tex_src_offset) < 0 &&
+          nir_tex_instr_src_index(tex, nir_tex_src_projector) < 0 &&
+          nir_tex_instr_src_index(tex, nir_tex_src_texture_offset) < 0 &&
+          nir_tex_instr_src_index(tex, nir_tex_src_sampler_offset) < 0;
+}
+
+nir_def *
+LowerInt32BorderPreEG::lower(nir_instr *instr)
+{
+   auto tex = nir_instr_as_tex(instr);
+   auto coord = tex->src[nir_tex_instr_src_index(tex, nir_tex_src_coord)].src.ssa;
+   const unsigned naxes = tex->coord_components - (tex->is_array ? 1 : 0);
+
+   auto buf_id = nir_imm_int(b, R600_BUFFER_INFO_CONST_BUFFER);
+   const unsigned base = R600_INT32_BORDER_INFO_OFFSET / 16 + 4 * tex->sampler_index;
+   auto lo = nir_load_ubo_vec4(b, 4, 32, buf_id, nir_imm_int(b, base));
+   auto hi = nir_load_ubo_vec4(b, 4, 32, buf_id, nir_imm_int(b, base + 1));
+   auto mirror = nir_load_ubo_vec4(b, 4, 32, buf_id, nir_imm_int(b, base + 2));
+   auto color = nir_load_ubo_vec4(b, 4, 32, buf_id, nir_imm_int(b, base + 3));
+
+   nir_def *outside = nir_imm_false(b);
+   for (unsigned k = 0; k < naxes; k++) {
+      auto c = nir_channel(b, coord, k);
+      auto t = nir_bcsel(b, nir_i2b(b, nir_channel(b, mirror, k)), nir_fabs(b, c), c);
+      outside = nir_ior(b, outside,
+                        nir_ior(b, nir_flt(b, t, nir_channel(b, lo, k)),
+                                nir_fge(b, t, nir_channel(b, hi, k))));
+   }
+
+   return nir_bcsel(b, outside,
+                    nir_trim_vector(b, color, tex->def.num_components),
+                    &tex->def);
+}
+
+bool
+r600_nir_lower_int32_border_pre_eg(nir_shader *shader, uint32_t mask)
+{
+   return LowerInt32BorderPreEG(mask).run(shader);
+}
+
 
 } // namespace r600

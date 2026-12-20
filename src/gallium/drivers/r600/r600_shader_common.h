@@ -132,6 +132,11 @@ struct r600_shader {
 	bool                    vs_draw_parameters_enabled;
 };
 
+/* Samplers whose lookups the shader has to fix up on R6xx/R7xx. */
+struct r600_tex_lower_key {
+	unsigned	int32_border_mask:16;
+};
+
 union r600_shader_key {
 	struct {
 		unsigned	nr_cbufs:4;
@@ -143,6 +148,7 @@ union r600_shader_key {
 		unsigned	alpha_to_one_and_coverage:1;
 		unsigned        apply_sample_id_mask:1;
 		unsigned        dual_source_blend:1;
+		struct r600_tex_lower_key tex;
 	} ps;
 	struct {
 		unsigned	nr_cbufs:4;
@@ -150,6 +156,7 @@ union r600_shader_key {
 		unsigned	as_es:1; /* export shader */
 		unsigned	as_ls:1; /* local shader */
 		unsigned	as_gs_a:1;
+		struct r600_tex_lower_key tex;
 	} vs;
 	struct {
 		unsigned	nr_cbufs:4;
@@ -165,8 +172,22 @@ union r600_shader_key {
 		unsigned	nr_cbufs:4;
 		unsigned        dynamic_ssbo_offset:4;
 		unsigned        tri_strip_adj_fix:1;
+		struct r600_tex_lower_key tex;
 	} gs;
 };
+
+static inline struct r600_tex_lower_key
+r600_shader_key_tex(const union r600_shader_key *key, mesa_shader_stage stage)
+{
+	const struct r600_tex_lower_key none = {0};
+
+	switch (stage) {
+	case MESA_SHADER_FRAGMENT: return key->ps.tex;
+	case MESA_SHADER_VERTEX: return key->vs.tex;
+	case MESA_SHADER_GEOMETRY: return key->gs.tex;
+	default: return none;
+	}
+}
 
 struct r600_shader_array {
 	unsigned gpr_start;
