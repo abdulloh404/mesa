@@ -258,6 +258,10 @@ static void r600_cache_nir_selector_info(struct r600_pipe_shader_selector *sel)
 		sel->nir->info.vs.window_space_position;
 	sel->nir_info.writes_viewport_index =
 		r600_nir_writes_viewport_index(sel->nir);
+	sel->nir_info.writes_clip =
+		sel->nir->info.outputs_written & (VARYING_BIT_CLIP_VERTEX |
+						  VARYING_BIT_CLIP_DIST0 |
+						  VARYING_BIT_CLIP_DIST1);
 	sel->nir_info.image_file_max =
 		(int)BITSET_LAST_BIT(sel->nir->info.images_used) - 1;
 	sel->nir_info.ps_nr_cbufs = r600_get_ps_nr_cbufs(sel->nir);
@@ -1064,6 +1068,12 @@ static inline void r600_shader_selector_key(struct pipe_context *ctx,
 		if (rctx->ps_shader->current->shader.gs_prim_id_input && !rctx->gs_shader) {
 			key->vs.as_gs_a = true;
 		}
+		/* PA_CL_CLIP_CNTL has only six user clip plane enables. */
+		if (!key->vs.as_ls && !key->vs.as_es &&
+		    (rctx->rasterizer->clip_plane_enable & ~0x3fu) &&
+		    !sel->nir_info.writes_clip &&
+		    !sel->nir_info.vs_window_space)
+			key->vs.lower_ucp = true;
 		if (rctx->vs_shader->current->shader.num_images || rctx->vs_shader->current->shader.num_ssbos) {
 			key->vs.nr_cbufs = rctx->framebuffer.state.nr_cbufs;
 			key->vs.dynamic_ssbo_offset = r600_image_buffer_offset(rctx, true, sel->type);
