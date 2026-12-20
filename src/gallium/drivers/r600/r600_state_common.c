@@ -2216,9 +2216,6 @@ static bool r600_update_derived_state(struct r600_context *rctx)
 	bool need_buf_const;
 	struct r600_pipe_shader *clip_so_current = NULL;
 
-	if (!rctx->blitter->running)
-		r600_update_compressed_resource_state(rctx, false);
-
 	SELECT_SHADER_OR_FAIL(ps);
 
 	r600_mark_atom_dirty(rctx, &rctx->shader_stages.atom);
@@ -2920,6 +2917,11 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 		r600_mark_atom_dirty(rctx, &rctx->cb_state.atom);
 		rctx->cb_state.do_update_surf_dirtiness = true;
 	}
+
+	/* This can blit, which binds other states, so do it before the
+	 * states that the draw depends on are chosen. */
+	if (!rctx->blitter->running)
+		r600_update_compressed_resource_state(rctx, false);
 
 	if (rctx->gs_shader) {
 		/* Determine whether the GS triangle strip adjacency fix should
