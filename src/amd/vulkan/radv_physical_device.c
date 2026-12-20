@@ -34,8 +34,14 @@
 #include "radv_video.h"
 #include "radv_wsi.h"
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(HAVE_AMDGPU_VIRTIO)
 typedef void *drmDevicePtr;
+#elif defined(_WIN32) && defined(HAVE_AMDGPU_VIRTIO)
+#include "vk_dx_adapter_info.h"
+#include "drm-uapi/amdgpu_drm.h"
+#include "winsys/amdgpu/radv_amdgpu_winsys_public.h"
+#include "ac_virtio_wddm.h"
+#include "util/wddm/wddm.h"
 #else
 #include "drm-uapi/amdgpu_drm.h"
 #include "util/os_drm.h"
@@ -2582,7 +2588,7 @@ radv_physical_device_destroy(struct vk_physical_device *vk_device)
    if (pdev->wsi_syncobj_fd != -1)
       close(pdev->wsi_syncobj_fd);
    simple_mtx_destroy(&pdev->drm_device_mtx);
-#ifndef _WIN32
+#if !defined(_WIN32) || defined(HAVE_AMDGPU_VIRTIO)
    if (pdev->drm_device)
       ac_drm_device_deinitialize(pdev->drm_device);
 #endif
@@ -2752,6 +2758,44 @@ radv_probe_drm_device(struct radv_physical_device *pdev, drmDevicePtr drm_device
 
    if (instance->vk.enabled_extensions.KHR_display && fd != -1)
       pdev->wsi_syncobj_fd = os_dupfd_cloexec(fd);
+
+   return VK_SUCCESS;
+}
+#elif defined(_WIN32) && defined(HAVE_AMDGPU_VIRTIO)
+static VkResult
+radv_open_vdrm_device(struct radv_instance *instance, const uint8_t luid[static VK_LUID_SIZE],
+                      ac_drm_device **dev_out)
+{
+   struct wddm_luid wluid;
+   static_assert(sizeof(wluid) == VK_LUID_SIZE);
+   memcpy(&wluid, luid, VK_LUID_SIZE);
+
+   struct wddm_device *wddm = wddm_open_device_by_luid(&wluid);
+   if (!wddm)
+      return VK_ERROR_INCOMPATIBLE_DRIVER;
+
+   int r = ac_virtio_wddm_device_initialize(wddm, dev_out);
+
+   return r ? VK_ERROR_INCOMPATIBLE_DRIVER : VK_SUCCESS;
+}
+
+static VkResult
+radv_probe_vdrm_device(struct radv_physical_device *pdev, ac_drm_device *dev)
+{
+   struct radv_instance *instance = radv_physical_device_instance(pdev);
+   assert(pdev->device_type == RADV_DEVICE_VIRTIO);
+   VkResult result;
+   uint32_t global_priority_mask;
+
+   result = radv_amdgpu_winsys_query_info_ac(dev, !RADV_DEBUG(instance, NO_CACHE_COMPAT), &pdev->info,
+                                             &pdev->syncobj_sync_type, &global_priority_mask);
+   if (result != VK_SUCCESS)
+      return vk_errorf(instance, result, "failed to query GPU info");
+
+   for (uint32_t p = RADEON_CTX_PRIORITY_LOW; p <= RADEON_CTX_PRIORITY_REALTIME; p++) {
+      if (global_priority_mask & BITFIELD_BIT(p))
+         pdev->global_priority_mask |= radeon_to_vk_priority(p);
+   }
 
    return VK_SUCCESS;
 }
@@ -3003,6 +3047,82 @@ radv_physical_device_finalize(struct radv_physical_device *pdev, int fd)
 fail:
    return result;
 }
+
+VkResult
+create_dx_physical_device(struct vk_instance *vk_instance,
+                          const struct vk_dx_adapter_info *info,
+                          void *adapter,
+                          struct vk_physical_device **out)
+{
+#ifdef _WIN32
+   struct radv_instance *instance = (struct radv_instance *)vk_instance;
+   struct radv_physical_device *pdev;
+   struct ac_drm_device *dev;
+   enum radv_device_type type;
+   VkResult result;
+
+   switch (info->vendor_id) {
+#ifdef HAVE_AMDGPU_VIRTIO
+   case VIRTGPU_PCI_VENDOR_ID:
+      type = RADV_DEVICE_VIRTIO;
+      break;
+#endif
+   default:
+      return VK_ERROR_INCOMPATIBLE_DRIVER;
+   }
+
+   pdev = vk_zalloc2(&vk_instance->alloc, NULL, sizeof(*pdev), 8, VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE);
+   if (!pdev)
+      return vk_error(instance, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   if (type == RADV_DEVICE_VIRTIO) {
+      result = radv_open_vdrm_device(instance, info->adapter_luid, &dev);
+      if (result != VK_SUCCESS) {
+         vk_free(&instance->vk.alloc, pdev);
+         return result;
+      }
+   } else {
+      dev = NULL;
+   }
+
+   result = radv_physical_device_init(pdev, instance, type);
+   if (result != VK_SUCCESS) {
+      if (dev)
+         ac_drm_device_deinitialize(dev);
+      vk_free(&instance->vk.alloc, pdev);
+      return result;
+   }
+
+   if (type == RADV_DEVICE_VIRTIO) {
+      result = radv_probe_vdrm_device(pdev, dev);
+      if (result != VK_SUCCESS)
+         goto fail;
+   } else {
+      UNREACHABLE("!vdrm");
+   }
+
+   result = radv_physical_device_finalize(pdev, -1);
+   if (result != VK_SUCCESS)
+      goto fail;
+
+   pdev->drm_device = dev;
+
+   *out = &pdev->vk;
+
+   return VK_SUCCESS;
+
+fail:
+   radv_physical_device_destroy(&pdev->vk);
+   if (dev)
+      ac_drm_device_deinitialize(dev);
+
+   return result;
+#else
+   /* TODO: WSL */
+   return VK_ERROR_INCOMPATIBLE_DRIVER;
+#endif
+}
+
 
 VkResult
 create_drm_physical_device(struct vk_instance *vk_instance, struct _drmDevice *device, struct vk_physical_device **out)
@@ -3280,7 +3400,7 @@ radv_GetPhysicalDeviceQueueFamilyProperties2(VkPhysicalDevice physicalDevice, ui
    }
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(HAVE_AMDGPU_VIRTIO)
 struct radeon_winsys_heap_info {
    uint64_t allocated_vram;
    uint64_t vram_usage;
@@ -3294,6 +3414,23 @@ static void
 radv_query_heap_info(struct radv_physical_device *pdev, struct radeon_winsys_heap_info *heap_info)
 {
    memset(heap_info, 0, sizeof(*heap_info));
+}
+#elif defined(HAVE_AMDGPU_VIRTIO)
+static void
+radv_query_heap_info(struct radv_physical_device *pdev, struct radeon_winsys_heap_info *heap_info)
+{
+   int r;
+
+   memset(heap_info, 0, sizeof(*heap_info));
+
+   if (!pdev->drm_device) {
+      fprintf(stderr, "radv: Failed to create the vDRM device for querying heap info.\n");
+      return;
+   }
+
+   r = radv_amdgpu_winsys_query_heap_info(pdev->drm_device, heap_info);
+   if (r)
+      fprintf(stderr, "radv: Failed to query heap info.\n");
 }
 #else
 static void

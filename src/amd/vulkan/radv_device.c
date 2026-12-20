@@ -38,8 +38,11 @@
 #include "vk_common_entrypoints.h"
 #include "vk_pipeline_cache.h"
 #include "vk_util.h"
-#ifndef _WIN32
+#if defined(_WIN32) || defined(HAVE_AMDGPU_VIRTIO)
 #include "winsys/amdgpu/radv_amdgpu_winsys_public.h"
+#endif
+#if defined(_WIN32) && defined(HAVE_AMDGPU_VIRTIO)
+#include "ac_virtio_wddm.h"
 #endif
 #include "util/mesa-blake3.h"
 #include "util/u_atomic.h"
@@ -1453,12 +1456,35 @@ radv_create_winsys_drm(struct radv_device *device)
 }
 #endif
 
+#if defined(_WIN32) && defined(HAVE_AMDGPU_VIRTIO)
+static VkResult
+radv_create_winsys_vdrm(struct radv_device *device)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   struct radv_winsys_options options;
+   radv_get_winsys_options(pdev, &options);
+
+   ac_drm_device *dev = NULL;
+   int r = ac_virtio_wddm_device_initialize(pdev->drm_device->wddm, &dev);
+   if (r)
+      return VK_ERROR_INITIALIZATION_FAILED;
+
+   return radv_amdgpu_winsys_create_ac(dev, &pdev->info, &options, &device->ws);
+}
+#endif
+
 static VkResult
 radv_create_winsys(struct radv_device *device)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    switch (pdev->device_type) {
-#ifndef _WIN32
+#ifdef _WIN32
+#ifdef HAVE_AMDGPU_VIRTIO
+   case RADV_DEVICE_VIRTIO:
+      return radv_create_winsys_vdrm(device);
+#endif
+#else
    case RADV_DEVICE_AMDGPU:
    case RADV_DEVICE_AMDGPU_VPIPE:
    case RADV_DEVICE_VIRTIO:

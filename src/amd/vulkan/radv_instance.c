@@ -398,7 +398,12 @@ radv_CreateInstance(const VkInstanceCreateInfo *pCreateInfo, const VkAllocationC
          fprintf(stderr, "radv: Failed to open log file: %s.\n", filename);
    }
 
+#ifdef _WIN32
+   instance->vk.physical_devices.try_create_for_dx = create_dx_physical_device;
+#else
    instance->vk.physical_devices.try_create_for_drm = create_drm_physical_device;
+#endif
+
    instance->vk.physical_devices.destroy = radv_physical_device_destroy;
 
    if (RADV_DEBUG(instance, STARTUP))
