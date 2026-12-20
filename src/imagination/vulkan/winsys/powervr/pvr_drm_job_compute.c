@@ -32,6 +32,7 @@
 #include "drm-uapi/pvr_drm.h"
 #include "pvr_device_info.h"
 #include "pvr_drm.h"
+#include "pvr_drm_bo.h"
 #include "pvr_drm_job_common.h"
 #include "pvr_drm_job_compute.h"
 #include "pvr_macros.h"
@@ -176,11 +177,13 @@ VkResult pvr_drm_winsys_compute_submit(
    UNUSED const struct pvr_device_info *dev_info,
    struct vk_sync *signal_sync)
 {
-   const struct pvr_drm_winsys *drm_ws = to_pvr_drm_winsys(ctx->ws);
+   struct pvr_drm_winsys *drm_ws = to_pvr_drm_winsys(ctx->ws);
    const struct pvr_drm_winsys_compute_ctx *drm_ctx =
       to_pvr_drm_winsys_compute_ctx(ctx);
 
-   struct drm_pvr_sync_op sync_ops[2];
+   struct drm_pvr_sync_op sync_ops[3];
+   uint64_t seq;
+   VkResult result;
    struct drm_pvr_job job_args = {
       .type = DRM_PVR_JOB_TYPE_COMPUTE,
       .context_handle = drm_ctx->handle,
@@ -218,10 +221,22 @@ VkResult pvr_drm_winsys_compute_submit(
       };
    }
 
+   seq = pvr_drm_winsys_submit_seq_begin(drm_ws);
+   if (seq) {
+      sync_ops[job_args.sync_ops.count++] = (struct drm_pvr_sync_op){
+         .handle = drm_ws->unmap_timeline_syncobj,
+         .flags = DRM_PVR_SYNC_OP_FLAG_SIGNAL |
+                  DRM_PVR_SYNC_OP_FLAG_HANDLE_TYPE_TIMELINE_SYNCOBJ,
+         .value = seq,
+      };
+   }
+
    /* Returns VK_ERROR_OUT_OF_DEVICE_MEMORY to match pvrsrv. */
-   return pvr_ioctlf(drm_ws->base.render_fd,
-                     DRM_IOCTL_PVR_SUBMIT_JOBS,
-                     &args,
-                     VK_ERROR_OUT_OF_DEVICE_MEMORY,
-                     "Failed to submit compute job");
+   result = pvr_ioctlf(drm_ws->base.render_fd,
+                       DRM_IOCTL_PVR_SUBMIT_JOBS,
+                       &args,
+                       VK_ERROR_OUT_OF_DEVICE_MEMORY,
+                       "Failed to submit compute job");
+   pvr_drm_winsys_submit_seq_end(drm_ws, seq, result);
+   return result;
 }

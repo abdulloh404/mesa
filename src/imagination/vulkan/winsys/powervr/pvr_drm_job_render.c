@@ -475,7 +475,7 @@ VkResult pvr_drm_winsys_render_submit(
    struct vk_sync *signal_sync_frag)
 
 {
-   const struct pvr_drm_winsys *drm_ws = to_pvr_drm_winsys(ctx->ws);
+   struct pvr_drm_winsys *drm_ws = to_pvr_drm_winsys(ctx->ws);
    const struct pvr_drm_winsys_render_ctx *drm_ctx =
       to_pvr_drm_winsys_render_ctx(ctx);
    const struct pvr_winsys_geometry_state *const geom_state =
@@ -487,9 +487,11 @@ VkResult pvr_drm_winsys_render_submit(
    const struct pvr_drm_winsys_rt_dataset *drm_rt_dataset =
       to_pvr_drm_winsys_rt_dataset(submit_info->rt_dataset);
 
-   struct drm_pvr_sync_op geom_sync_ops[2], pr_sync_ops[1], frag_sync_ops[3];
+   struct drm_pvr_sync_op geom_sync_ops[2], pr_sync_ops[2], frag_sync_ops[4];
    unsigned num_geom_syncs = 0, num_pr_syncs = 0, num_frag_syncs = 0;
    uint32_t geom_to_pr_syncobj;
+   uint64_t seq;
+   VkResult result;
 
    struct drm_pvr_job jobs_args[3] = {
       [0] = {
@@ -619,6 +621,20 @@ VkResult pvr_drm_winsys_render_submit(
       }
    }
 
+   seq = pvr_drm_winsys_submit_seq_begin(drm_ws);
+   if (seq) {
+      struct drm_pvr_sync_op unmap_sig = {
+         .handle = drm_ws->unmap_timeline_syncobj,
+         .flags = DRM_PVR_SYNC_OP_FLAG_SIGNAL |
+                  DRM_PVR_SYNC_OP_FLAG_HANDLE_TYPE_TIMELINE_SYNCOBJ,
+         .value = seq,
+      };
+      if (submit_info->has_fragment_job)
+         frag_sync_ops[num_frag_syncs++] = unmap_sig;
+      else
+         pr_sync_ops[num_pr_syncs++] = unmap_sig;
+   }
+
    jobs_args[0].sync_ops.count = num_geom_syncs;
    jobs_args[1].sync_ops.count = num_pr_syncs;
 
@@ -626,9 +642,11 @@ VkResult pvr_drm_winsys_render_submit(
       jobs_args[2].sync_ops.count = num_frag_syncs;
 
    /* Returns VK_ERROR_OUT_OF_DEVICE_MEMORY to match pvrsrv. */
-   return pvr_ioctlf(drm_ws->base.render_fd,
-                     DRM_IOCTL_PVR_SUBMIT_JOBS,
-                     &args,
-                     VK_ERROR_OUT_OF_DEVICE_MEMORY,
-                     "Failed to submit render job");
+   result = pvr_ioctlf(drm_ws->base.render_fd,
+                       DRM_IOCTL_PVR_SUBMIT_JOBS,
+                       &args,
+                       VK_ERROR_OUT_OF_DEVICE_MEMORY,
+                       "Failed to submit render job");
+   pvr_drm_winsys_submit_seq_end(drm_ws, seq, result);
+   return result;
 }
