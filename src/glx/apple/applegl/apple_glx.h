@@ -51,6 +51,12 @@ bool apple_glx_iosurface_enabled(void);
  */
 bool apple_glx_iosurface_forced(void);
 
+/* Return true if the next surface of the IOSurface transport should be a hosted CALayer (AppleDRI 1.3).  The server
+ * needs APPLE_DRI_CAP_CALAYERHOST.  LIBGL_APPLEDRI_LAYERHOST=0 turns it off.  =1 asks for it, and logs when the server
+ * or this system cannot.  Valid after apple_init_glx().
+ */
+bool apple_glx_layerhost_enabled(void);
+
 /* Select the shape events that the legacy transport needs.  Call it before the first legacy surface. */
 void apple_glx_legacy_surface_prepare(Display * dpy);
 void apple_glx_swap_buffers(Display * dpy, void *ptr);

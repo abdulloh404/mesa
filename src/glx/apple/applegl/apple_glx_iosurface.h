@@ -72,6 +72,9 @@ enum apple_glx_iosurface_registration {
 };
 
 void apple_glx_iosurface_begin_registration(struct apple_glx_iosurface *io);
+
+/* The same for a ring that registers a layer for CreateHostedSurface. */
+void apple_glx_iosurface_begin_hosted_registration(struct apple_glx_iosurface *io);
 enum apple_glx_iosurface_registration apple_glx_iosurface_registration_state(struct apple_glx_iosurface *io);
 
 /* Take the result of the registration.  Return true with the cookie in the state READY.  Return false in the state
@@ -95,6 +98,15 @@ unsigned int apple_glx_iosurface_get_uid(struct apple_glx_iosurface *io);
  */
 bool apple_glx_iosurface_note_size(const void *owner, unsigned int uid, unsigned width, unsigned height);
 
+/* A Changed event for uid carries the display that shows the window and the pixel scale of the server.  A hosted layer
+ * paces its frames to the display and takes the scale.  Other rings ignore both.  Any thread can call it, also with the
+ * display lock held.  The call only records the values.  The next hosted present applies them.
+ */
+void apple_glx_iosurface_note_display(const void *owner, unsigned int uid, unsigned int display, unsigned int scale);
+
+/* The same for the display of the create reply, when the event came before the ring had its uid. */
+void apple_glx_iosurface_set_display(struct apple_glx_iosurface *io, unsigned int display, unsigned int scale);
+
 /* The number of Changed events that the ring has taken. */
 uint64_t apple_glx_iosurface_get_events(struct apple_glx_iosurface *io);
 
@@ -107,6 +119,23 @@ void apple_glx_iosurface_set_window_size(struct apple_glx_iosurface *io, unsigne
 /* The size of the window as the server reported it last.  The ring has this size, or it must get it. */
 void apple_glx_iosurface_get_window_size(struct apple_glx_iosurface *io, unsigned *width, unsigned *height);
 
+/* Hosted layer (AppleDRI 1.3).  The ring then feeds a CAMetalLayer that the window server composites in the X window.
+ * The server reads no buffer and sends no BufferIdle event: a buffer comes free when the GPU has copied it.
+ */
+
+/* Return true if this system and libQuartzDRI.dylib can host a layer. */
+bool apple_glx_iosurface_layer_available(void);
+
+/* Drop the layer when the server did not take it.  Only before the first present. */
+void apple_glx_iosurface_unhost_layer(struct apple_glx_iosurface *io);
+
+bool apple_glx_iosurface_is_hosted(const struct apple_glx_iosurface *io);
+
+/* Copy buffer index into the layer.  The GPU work on the buffer must be done.  The buffer stays taken until the copy is
+ * done.  Return false if the copy did not start, and then give the buffer back with apple_glx_iosurface_release().
+ */
+bool apple_glx_iosurface_present_hosted(struct apple_glx_iosurface *io, int index);
+
 /* How long to wait for a BufferIdle event before apple_glx_iosurface_steal(), in milliseconds.  The ring measures how
  * long the server needs for a buffer, so a lost event costs less than a second.  See QDRIRing. */
 unsigned apple_glx_iosurface_idle_timeout_ms(struct apple_glx_iosurface *io);
@@ -115,6 +144,9 @@ unsigned apple_glx_iosurface_idle_timeout_ms(struct apple_glx_iosurface *io);
  * stays taken until apple_glx_iosurface_buffer_idle() or apple_glx_iosurface_release().
  */
 int apple_glx_iosurface_acquire(struct apple_glx_iosurface *io);
+
+/* Like apple_glx_iosurface_acquire(), but wait up to timeout_ms for a buffer to come free.  Return -1 on a timeout. */
+int apple_glx_iosurface_acquire_wait(struct apple_glx_iosurface *io, unsigned timeout_ms);
 
 /* Take the oldest buffer although the server did not report it idle. */
 int apple_glx_iosurface_steal(struct apple_glx_iosurface *io);

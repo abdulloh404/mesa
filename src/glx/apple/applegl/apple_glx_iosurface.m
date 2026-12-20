@@ -217,6 +217,14 @@ apple_glx_iosurface_begin_registration(struct apple_glx_iosurface *io)
    }
 }
 
+void
+apple_glx_iosurface_begin_hosted_registration(struct apple_glx_iosurface *io)
+{
+   @autoreleasepool {
+      [io->ring beginRegistrationHosted:YES registry:registry_for_ring() timeout:REGISTER_TIMEOUT_SECONDS];
+   }
+}
+
 enum apple_glx_iosurface_registration
 apple_glx_iosurface_registration_state(struct apple_glx_iosurface *io)
 {
@@ -258,6 +266,44 @@ apple_glx_iosurface_discard_cookie(struct apple_glx_iosurface *io,
    @autoreleasepool {
       [io->ring discardCookie:QDRICookieMake(cookie)];
    }
+}
+
+/* Hosted layer */
+
+bool
+apple_glx_iosurface_layer_available(void)
+{
+   Class cls;
+   bool ok;
+
+   if (!qdri_loader_load() || (cls = NSClassFromString(@"QDRILayerHost")) == Nil)
+      return false;
+
+   @autoreleasepool {
+      ok = [cls supported];
+   }
+
+   return ok;
+}
+
+void
+apple_glx_iosurface_unhost_layer(struct apple_glx_iosurface *io)
+{
+   @autoreleasepool {
+      [io->ring unhostLayer];
+   }
+}
+
+bool
+apple_glx_iosurface_is_hosted(const struct apple_glx_iosurface *io)
+{
+   return io->ring.hosted;
+}
+
+bool
+apple_glx_iosurface_present_hosted(struct apple_glx_iosurface *io, int index)
+{
+   return [io->ring presentHostedBuffer:(NSUInteger) index];
 }
 
 /* Ring and backing */
@@ -410,6 +456,18 @@ apple_glx_iosurface_note_size(const void *owner, unsigned int uid, unsigned widt
 }
 
 void
+apple_glx_iosurface_note_display(const void *owner, unsigned int uid, unsigned int display, unsigned int scale)
+{
+   [NSClassFromString(@"QDRIRing") noteDisplayForOwner:owner uid:uid display:display scale:scale];
+}
+
+void
+apple_glx_iosurface_set_display(struct apple_glx_iosurface *io, unsigned int display, unsigned int scale)
+{
+   [io->ring noteDisplay:display scale:scale];
+}
+
+void
 apple_glx_iosurface_buffer_idle(const void *owner, unsigned int uid, unsigned int index)
 {
    [NSClassFromString(@"QDRIRing") noteBufferIdleForOwner:owner uid:uid index:index];
@@ -476,6 +534,12 @@ void
 apple_glx_iosurface_release(struct apple_glx_iosurface *io, int index)
 {
    [io->ring releaseBuffer:(NSUInteger) index];
+}
+
+int
+apple_glx_iosurface_acquire_wait(struct apple_glx_iosurface *io, unsigned timeout_ms)
+{
+   return (int) [io->ring acquireBufferWithTimeout:timeout_ms / 1000.0];
 }
 
 /* GL */

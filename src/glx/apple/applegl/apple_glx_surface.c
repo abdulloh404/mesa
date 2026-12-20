@@ -306,11 +306,40 @@ create_shared_surface(Display * dpy, int screen, Drawable drawable, xp_client_id
    return send_shared_surface(dpy, screen, drawable, id, io, cookie, uid) ? REGISTRATION_DONE : REGISTRATION_FAILED;
 }
 
+/* Make the server show the layer of the ring, with the cookie of its registration.  Return true on success.  The server
+ * then reads no buffer of the ring.
+ */
+static bool
+create_hosted_surface(Display * dpy, int screen, Drawable drawable, xp_client_id id,
+                      struct apple_glx_iosurface *io, const unsigned char *cookie, unsigned int *uid)
+{
+   unsigned int width, height, display, scale;
+
+   apple_glx_iosurface_get_size(io, &width, &height);
+
+   *uid = 0;
+   if (!XAppleDRICreateHostedSurface(dpy, screen, drawable, id, cookie, width, height, uid) || *uid == 0) {
+      apple_glx_iosurface_discard_cookie(io, cookie);
+      apple_glx_iosurface_unhost_layer(io);
+      return false;
+   }
+
+   apple_glx_iosurface_set_uid(io, *uid);
+
+   /* The first Changed event came before the reply, when no ring had the uid. */
+   if (XAppleDRIGetSurfaceDisplay(*uid, &display, &scale))
+      apple_glx_iosurface_set_display(io, display, scale);
+   return true;
+}
+
 /* Send the request that makes the server show the ring. */
 static bool
 ring_send_request(Display * dpy, int screen, Drawable drawable, xp_client_id id, struct apple_glx_iosurface *io,
                   const unsigned char *cookie, unsigned int *uid)
 {
+   if (apple_glx_iosurface_is_hosted(io))
+      return create_hosted_surface(dpy, screen, drawable, id, io, cookie, uid);
+
    return send_shared_surface(dpy, screen, drawable, id, io, cookie, uid);
 }
 
@@ -318,6 +347,9 @@ ring_send_request(Display * dpy, int screen, Drawable drawable, xp_client_id id,
 static bool
 ring_present_buffer(Display * dpy, int screen, Drawable drawable, struct apple_glx_iosurface *io, int index)
 {
+   if (apple_glx_iosurface_is_hosted(io))
+      return apple_glx_iosurface_present_hosted(io, index);
+
    return XAppleDRIPresentSharedSurface(dpy, screen, drawable, index, 0, 0, 0, 0, 0);
 }
 
@@ -326,6 +358,10 @@ static void
 ring_pace(struct apple_glx_context *ac, struct apple_glx_iosurface *io)
 {
    GLint interval = 0;
+
+   /* The layer waits for the display in nextDrawable, so a hosted surface needs no pacing here. */
+   if (apple_glx_iosurface_is_hosted(io))
+      return;
 
    apple_cgl.get_parameter(ac->context_obj, kCGLCPSwapInterval, &interval);
    apple_glx_iosurface_throttle(io, interval);
@@ -367,7 +403,10 @@ note_ring_failure(struct apple_glx_surface *s, unsigned width, unsigned height)
 static void
 candidate_register(struct apple_glx_surface *s, struct apple_glx_iosurface *io)
 {
-   apple_glx_iosurface_begin_registration(io);
+   if (s->candidate_hosted)
+      apple_glx_iosurface_begin_hosted_registration(io);
+   else
+      apple_glx_iosurface_begin_registration(io);
 }
 
 /* Make the ring of a drawable on the legacy transport and start its registration.  The call returns at once. */
@@ -387,6 +426,8 @@ candidate_start(Display * dpy, struct apple_glx_drawable *d, xp_client_id id)
       return;
    }
 
+   /* A server that did not take the layer gets the surfaces. */
+   s->candidate_hosted = !s->prefer_shared && apple_glx_layerhost_enabled();
    candidate_register(s, io);
    s->candidate = io;
 }
@@ -442,6 +483,12 @@ apple_glx_surface_upgrade_begin(Display * dpy, struct apple_glx_context *ac, str
    default:
       /* The registry did not answer, or it refused.  The take logs the error. */
       apple_glx_iosurface_take_cookie(io, up->cookie);
+      if (s->candidate_hosted) {
+         /* The layer did not register.  The surfaces can. */
+         s->candidate_hosted = false;
+         candidate_register(s, io);
+         return false;
+      }
       apple_glx_iosurface_get_size(io, &width, &height);
       candidate_drop(s);
       note_ring_failure(s, width, height);
@@ -525,14 +572,18 @@ apple_glx_surface_upgrade_commit(Display * dpy, struct apple_glx_context *ac, st
    struct apple_glx_iosurface *io = s->candidate;
    xp_client_id id = apple_glx_get_client_id();
    unsigned int uid, width, height;
+   bool hosted;
 
    apple_glx_iosurface_get_size(io, &width, &height);
 
    /* The legacy surface has shown the frame.  The ring shows it from now on. */
    legacy_surface_remove(dpy, d);
 
+   hosted = apple_glx_iosurface_is_hosted(io);
    if (!ring_send_request(dpy, s->screen, d->drawable, id, io, up->cookie, &uid)) {
       /* The window has no surface.  Make the legacy one again, and try the ring later. */
+      /* A server that did not take the layer gets the surfaces. */
+      s->prefer_shared = s->prefer_shared || hosted;
       apple_glx_iosurface_release(io, up->index);
       apple_glx_iosurface_gl_free(ac->iosurface_gl, true);
       ac->iosurface_gl = NULL;
@@ -749,6 +800,12 @@ resize_locked(Display * dpy, struct apple_glx_context *ac, struct apple_glx_draw
       return;
    }
 
+   /* The server follows the window, and the layer took the new size.  The hosted surface stays. */
+   if (apple_glx_iosurface_is_hosted(s->iosurface)) {
+      apple_glx_context_drawable_resized(d, ac);
+      return;
+   }
+
    result = create_shared_surface(dpy, s->screen, d->drawable, apple_glx_get_client_id(), s->iosurface, &uid);
 
    d->lock(d);
@@ -854,6 +911,17 @@ acquire_buffer(Display * dpy, struct apple_glx_iosurface *io)
    unsigned int busy = 0, quiet = 0;
    int index;
 
+   /* The GPU frees the buffers of a hosted layer, and the server sends no event. */
+   if (apple_glx_iosurface_is_hosted(io)) {
+      while ((index = apple_glx_iosurface_acquire_wait(io, 10)) < 0) {
+         if (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) > deadline) {
+            apple_glx_log_error("%s: no buffer came free, reusing a buffer", __func__);
+            return apple_glx_iosurface_steal(io);
+         }
+      }
+      return index;
+   }
+
    while ((index = apple_glx_iosurface_acquire(io)) < 0) {
       if (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) > deadline) {
          apple_glx_log_error("%s: no BufferIdle event, reusing a buffer", __func__);
@@ -918,6 +986,7 @@ apple_glx_surface_present(Display * dpy, struct apple_glx_context *ac)
       if (apple_glx_iosurface_blit(io, ac->context_obj, &ac->iosurface_gl, ac->double_buffered, index) &&
           ring_present_buffer(dpy, ac->screen, d->drawable, io, index)) {
          /* The buffer stays taken until the BufferIdle event. */
+         /* A hosted layer frees it when the GPU copy is done. */
       }
       else {
          apple_glx_iosurface_release(io, index);

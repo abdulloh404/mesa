@@ -77,6 +77,8 @@ struct apple_glx_surface
     * ring_retry_at, which moves out by 1 s, 2 s, 4 s up to 30 s with each failure, or at once for a new window size.
     */
    struct apple_glx_iosurface *candidate;
+   /* The candidate registers a layer.  The next one registers surfaces after the server refused a layer. */
+   bool candidate_hosted, prefer_shared;
    unsigned ring_failures;
    uint64_t ring_retry_at;
    unsigned ring_failed_width, ring_failed_height;

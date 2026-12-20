@@ -89,6 +89,12 @@ surface_size_handler(Display * dpy, unsigned int uid, unsigned int width, unsign
    apple_glx_iosurface_note_size(dpy, uid, width, height);
 }
 
+static void
+surface_display_handler(Display * dpy, unsigned int uid, unsigned int display, unsigned int scale)
+{
+   apple_glx_iosurface_note_display(dpy, uid, display, scale);
+}
+
 static bool os_workarounds_enabled;
 
 static void
@@ -144,6 +150,31 @@ apple_glx_iosurface_enabled(void)
          warned = true;
          apple_glx_log_error("LIBGL_APPLEDRI_IOSURFACE=1, but the X server or libQuartzDRI.dylib lacks "
                              "support for it.  Using the legacy transport.");
+      }
+      return false;
+   }
+
+   return true;
+}
+
+/* LIBGL_APPLEDRI_LAYERHOST=0 keeps the IOSurface copy of the X server, and 1 asks for the hosted layer.  The
+ * default is the hosted layer when the server and this system have it.
+ */
+bool
+apple_glx_layerhost_enabled(void)
+{
+   static bool warned;
+   const char *value = getenv("LIBGL_APPLEDRI_LAYERHOST");
+   bool forced = value != NULL && value[0] != '\0' && atoi(value) != 0;
+
+   if (value != NULL && value[0] != '\0' && !forced)
+      return false;
+
+   if (!(server_capabilities & APPLE_DRI_CAP_CALAYERHOST) || !apple_glx_iosurface_layer_available()) {
+      if (forced && !warned) {
+         warned = true;
+         apple_glx_log_error("LIBGL_APPLEDRI_LAYERHOST=1, but the X server or this system cannot host a layer.  "
+                             "Using the IOSurface copy.");
       }
       return false;
    }
@@ -217,6 +248,7 @@ apple_init_glx(Display * dpy)
 
       XAppleDRISetSurfaceNotifyHandler(surface_notify_handler);
       XAppleDRISetSurfaceSizeHandler(surface_size_handler);
+      XAppleDRISetSurfaceDisplayHandler(surface_display_handler);
       XAppleDRISetSurfaceShapeHandler(surface_shape_handler);
       XAppleDRISetBufferIdleHandler(apple_glx_surface_buffer_idle);
       apple_glx_iosurface_load(apple_cgl_get_dl_handle());
