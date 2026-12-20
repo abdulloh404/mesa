@@ -711,7 +711,7 @@ r600_finalize_nir_common(nir_shader *nir, enum amd_gfx_level gfx_level)
    lower_tex_options.lower_tg4_offsets = true;
 
    NIR_PASS(_, nir, nir_lower_tex, &lower_tex_options);
-   NIR_PASS(_, nir, r600_nir_lower_txl_txf_array_or_cube);
+   NIR_PASS(_, nir, r600_nir_lower_txl_txf_array_or_cube, gfx_level);
    NIR_PASS(_, nir, r600_nir_lower_cube_to_2darray);
 
    NIR_PASS(_, nir, r600_nir_lower_pack_unpack_2x16);

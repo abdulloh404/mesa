@@ -131,7 +131,8 @@ r600_nir_lower_int_tg4(nir_shader *shader)
 #define R600_TEX_FACE_GRADIENTS 1
 
 static bool
-lower_txl_txf_array_or_cube(nir_builder *b, nir_tex_instr *tex)
+lower_txl_txf_array_or_cube(nir_builder *b, nir_tex_instr *tex,
+                            enum amd_gfx_level gfx_level)
 {
    assert(tex->op == nir_texop_txb || tex->op == nir_texop_txl);
    assert(nir_tex_instr_src_index(tex, nir_tex_src_ddx) < 0);
@@ -143,6 +144,29 @@ lower_txl_txf_array_or_cube(nir_builder *b, nir_tex_instr *tex)
    int bias_idx = nir_tex_instr_src_index(tex, nir_tex_src_bias);
    int min_lod_idx = nir_tex_instr_src_index(tex, nir_tex_src_min_lod);
    assert(lod_idx >= 0 || bias_idx >= 0);
+
+   /* A bias b scales the implicit derivatives by 2^b, so sample a cube
+    * shadow map with the scaled derivatives. On RV730, the path below
+    * (queried LOD plus bias, turned into isotropic gradients) samples the
+    * wrong level in tex-miplevel-selection "texture(bias) CubeShadow",
+    * while the derivatives give the right one.
+    */
+   if (gfx_level < EVERGREEN && tex->op == nir_texop_txb &&
+       tex->sampler_dim == GLSL_SAMPLER_DIM_CUBE && !tex->is_array && min_lod_idx < 0 &&
+       b->shader->info.stage == MESA_SHADER_FRAGMENT) {
+      int coord_idx = nir_tex_instr_src_index(tex, nir_tex_src_coord);
+      nir_def *coord = nir_trim_vector(b, tex->src[coord_idx].src.ssa, 3);
+      nir_def *scale = nir_fexp2(b, tex->src[bias_idx].src.ssa);
+
+      nir_def *ddx = nir_fmul(b, nir_ddx(b, coord), scale);
+      nir_def *ddy = nir_fmul(b, nir_ddy(b, coord), scale);
+
+      nir_tex_instr_remove_src(tex, bias_idx);
+      nir_tex_instr_add_src(tex, nir_tex_src_ddx, ddx);
+      nir_tex_instr_add_src(tex, nir_tex_src_ddy, ddy);
+      tex->op = nir_texop_txd;
+      return true;
+   }
 
    /* Check if sample_lz or sample_c_lz could handle this */
    if (unlikely(lod_idx >= 0 && bias_idx < 0 && min_lod_idx < 0 &&
@@ -197,7 +221,8 @@ lower_txl_txf_array_or_cube(nir_builder *b, nir_tex_instr *tex)
 }
 
 static bool
-r600_nir_lower_txl_txf_array_or_cube_impl(nir_function_impl *impl)
+r600_nir_lower_txl_txf_array_or_cube_impl(nir_function_impl *impl,
+                                          enum amd_gfx_level gfx_level)
 {
    nir_builder b = nir_builder_create(impl);
 
@@ -212,7 +237,7 @@ r600_nir_lower_txl_txf_array_or_cube_impl(nir_function_impl *impl)
             if (tex->is_shadow &&
                 (tex->op == nir_texop_txl || tex->op == nir_texop_txb) &&
                 (tex->is_array || tex->sampler_dim == GLSL_SAMPLER_DIM_CUBE))
-               progress |= lower_txl_txf_array_or_cube(&b, tex);
+               progress |= lower_txl_txf_array_or_cube(&b, tex, gfx_level);
          }
       }
    }
@@ -220,12 +245,12 @@ r600_nir_lower_txl_txf_array_or_cube_impl(nir_function_impl *impl)
 }
 
 bool
-r600_nir_lower_txl_txf_array_or_cube(nir_shader *shader)
+r600_nir_lower_txl_txf_array_or_cube(nir_shader *shader, enum amd_gfx_level gfx_level)
 {
    bool progress = false;
    nir_foreach_function_impl(impl, shader)
    {
-      if (r600_nir_lower_txl_txf_array_or_cube_impl(impl))
+      if (r600_nir_lower_txl_txf_array_or_cube_impl(impl, gfx_level))
          progress = true;
    }
    return progress;
