@@ -736,8 +736,6 @@ spec@glsl-1.30@execution@tex-miplevel-selection texturegrad cubeshadow,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection texturelod 1darrayshadow,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection texturelodoffset 1darrayshadow,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection textureoffset(bias) 1darrayshadow,Fail
-spec@glsl-1.50@execution@geometry@tri-strip-ordering-with-prim-restart gl_triangle_strip_adjacency ffs,Fail
-spec@glsl-1.50@execution@geometry@tri-strip-ordering-with-prim-restart gl_triangle_strip_adjacency other,Fail
 spec@glsl-1.50@execution@texelfetchoffset@gs-isampler2drect,Fail
 spec@glsl-1.50@execution@texelfetchoffset@gs-sampler2drect,Fail
 spec@glsl-1.50@execution@texelfetchoffset@gs-texelfetch-isampler2d,Fail
