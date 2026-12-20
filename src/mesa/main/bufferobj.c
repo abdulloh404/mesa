@@ -5531,8 +5531,10 @@ void * GLAPIENTRY
 _mesa_ReleaseClientPointerRangeMESA(GLbitfield flags, GLsizeiptr *size)
 {
    GET_CURRENT_CONTEXT(ctx);
-   struct pipe_screen *screen = ctx->pipe->screen;
+   struct pipe_context *pipe = ctx->pipe;
+   struct pipe_screen *screen = pipe->screen;
    struct pipe_clientptr_range ret;
+   bool release_all = !!(flags & GL_CLIENT_POINTER_RELEASE_ALL_MESA);
 
    if (!_mesa_has_MESA_map_buffer_client_pointer(ctx)) {
       _mesa_error(ctx, GL_INVALID_OPERATION, "ReleaseClientPointerRangeMESA(unsupported)");
@@ -5548,8 +5550,13 @@ _mesa_ReleaseClientPointerRangeMESA(GLbitfield flags, GLsizeiptr *size)
       return ret.start;
    }
 
+   /* flush all transfer_unmap_clientptr_range calls */
+   if (release_all) {
+      pipe->flush(pipe, NULL, 0);
+   }
+
    if (screen->clientptr_range_reclaim(screen, ctx->Shared->ClientPointerHeap,
-                                !!(flags & GL_CLIENT_POINTER_RELEASE_ALL_MESA),
+                                release_all,
                                 &ret)) {
       *size = ret.size;
       return ret.start;
