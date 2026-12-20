@@ -2500,6 +2500,7 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 	unsigned tmp, sid, ufi = 0;
 	int need_linear = 0;
 	bool need_sample = false;
+	bool need_centroid = false, need_center = false;
 	unsigned z_export = 0, stencil_export = 0, mask_export = 0;
 
 	/* Pull any state we use out of rctx.  Make sure that any additional
@@ -2553,8 +2554,12 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 			tmp |= S_028644_PT_SPRITE_TEX(1);
 		}
 
-		if (rshader->input[i].interpolate_location == R600_INTERP_LOC_CENTROID)
+		if (rshader->input[i].interpolate_location == R600_INTERP_LOC_CENTROID) {
 			tmp |= S_028644_SEL_CENTROID(1);
+			need_centroid = true;
+		} else if (!(tmp & S_028644_FLAT_SHADE(1))) {
+			need_center = true;
+		}
 
 		if (rshader->input[i].interpolate_location == R600_INTERP_LOC_SAMPLE) {
 			tmp |= S_028644_SEL_SAMPLE(1);
@@ -2616,12 +2621,20 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 				/* Without this, SEL_SAMPLE inputs are interpolated at
 				 * the pixel center. */
 				S_0286CC_BARYC_AT_SAMPLE_ENA(need_sample);
+	/* BARYC_SAMPLE_CNTL resets to CENTROIDS_ONLY, which interpolates
+	 * every input at the centroid, even those without SEL_CENTROID. */
+	if (pos_index != -1 &&
+	    rshader->input[pos_index].interpolate_location != R600_INTERP_LOC_CENTROID)
+		need_center = true;
+	if (need_centroid && need_center)
+		spi_ps_in_control_0 |= S_0286CC_BARYC_SAMPLE_CNTL(2);
+	else if (!need_centroid)
+		spi_ps_in_control_0 |= S_0286CC_BARYC_SAMPLE_CNTL(1);
 	spi_input_z = 0;
 	if (pos_index != -1) {
 		spi_ps_in_control_0 |= (S_0286CC_POSITION_ENA(1) |
 					S_0286CC_POSITION_CENTROID(rshader->input[pos_index].interpolate_location == R600_INTERP_LOC_CENTROID) |
-					S_0286CC_POSITION_ADDR(rshader->input[pos_index].gpr) |
-					S_0286CC_BARYC_SAMPLE_CNTL(1)) |
+					S_0286CC_POSITION_ADDR(rshader->input[pos_index].gpr)) |
 					S_0286CC_POSITION_SAMPLE(rshader->input[pos_index].interpolate_location == R600_INTERP_LOC_SAMPLE);
 		spi_input_z |= S_0286D8_PROVIDE_Z_TO_SPI(1);
 	}
