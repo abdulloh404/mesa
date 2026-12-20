@@ -2496,6 +2496,11 @@ buffer_data(struct gl_context *ctx, struct gl_buffer_object *bufObj,
             return;
       }
 
+      if (target == GL_EXTERNAL_VIRTUAL_MEMORY_BUFFER_AMD && buffer_usage_client_pointer(usage)) {
+         _mesa_error(ctx, GL_INVALID_OPERATION, "%s(client pointer usage with pinned memory target)", func);
+         return;
+      }
+
       if (bufObj->Immutable || bufObj->HandleAllocated) {
          _mesa_error(ctx, GL_INVALID_OPERATION, "%s(immutable)", func);
          return;
