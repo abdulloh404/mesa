@@ -98,6 +98,11 @@ struct blitter_context
    bool use_index_buffer;
    bool use_single_triangle;
 
+   /* Filter scaled linear color blits in the fragment shader with TXF, for
+    * hardware with coarse bilinear weights.
+    */
+   bool emulate_linear_filter;
+
    /* Private members, really. */
    struct pipe_context *pipe; /**< pipe context */
 
