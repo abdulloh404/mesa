@@ -133,7 +133,7 @@ apple_init_glx(Display * dpy)
    if (!XAppleDRIQueryExtension(dpy, &eventBase, &errorBase))
       return true;
 
-   if (!XAppleDRIQueryVersion(dpy, &major, &minor, &patch))
+   if (!XAppleDRIQueryVersion(dpy, &major, &minor, &patch, NULL))
       return true;
 
    if (!initialized) {

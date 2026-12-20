@@ -5,9 +5,6 @@
 files_libappleglx = files(
   'applegl/apple_cgl.c',
   'applegl/apple_cgl.h',
-  'appledri.c',
-  'appledri.h',
-  'appledristr.h',
   'applegl/apple_glapi.c',
   'applegl/apple_glx.c',
   'applegl/apple_glx_context.c',

@@ -46,6 +46,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 static XExtensionInfo _appledri_info_data;
@@ -122,10 +123,52 @@ shape_set_resend(struct shape_state *st)
    __atomic_store_n(&shape_resend_hint, true, __ATOMIC_RELEASE);
 }
 
+/* The handlers of the IOSurface events.  Each is a list, because the AppleGL client and the zink client of libGL can
+ * live in one process, and each registers its own handler.  A registration adds the handler once.  NULL removes all
+ * handlers of the list.  An event calls a copy of the list, so a handler can run while another thread registers.
+ */
+#define MAX_EVENT_HANDLERS 4
+
+static pthread_mutex_t handlers_lock = PTHREAD_MUTEX_INITIALIZER;
+
+#define HANDLER_ADD(array, fun) \
+   do { \
+      unsigned slot_; \
+      pthread_mutex_lock(&handlers_lock); \
+      if ((fun) == NULL) { \
+         memset((array), 0, sizeof(array)); \
+      } \
+      else { \
+         for (slot_ = 0; slot_ < MAX_EVENT_HANDLERS && (array)[slot_] != (fun); slot_++) { \
+            if ((array)[slot_] == NULL) { \
+               (array)[slot_] = (fun); \
+               break; \
+            } \
+         } \
+      } \
+      pthread_mutex_unlock(&handlers_lock); \
+   } while (0)
+
+#define HANDLER_CALL(array, ...) \
+   do { \
+      __typeof__(array) copy_; \
+      pthread_mutex_lock(&handlers_lock); \
+      memcpy(copy_, (array), sizeof(array)); \
+      pthread_mutex_unlock(&handlers_lock); \
+      for (unsigned slot_ = 0; slot_ < MAX_EVENT_HANDLERS; slot_++) { \
+         if (copy_[slot_] != NULL) \
+            copy_[slot_](__VA_ARGS__); \
+      } \
+   } while (0)
+
 static void (*surface_notify_handler) (Display *dpy, unsigned int uid, int kind);
+static void (*surface_size_handlers[MAX_EVENT_HANDLERS]) (Display *dpy, unsigned int uid, unsigned int width,
+                                                          unsigned int height);
 
 static Bool (*surface_shape_handler) (Display *dpy, unsigned int uid, unsigned int width, unsigned int height,
                                       int nboxes, const short *boxes);
+
+static void (*buffer_idle_handlers[MAX_EVENT_HANDLERS]) (Display *dpy, unsigned int uid, unsigned int index);
 
 static int
 close_display(Display *dpy, XExtCodes *codes)
@@ -151,12 +194,26 @@ XAppleDRISetSurfaceNotifyHandler(void (*fun) (Display *dpy, unsigned int uid, in
 }
 
 void *
+XAppleDRISetSurfaceSizeHandler(void (*fun) (Display *dpy, unsigned int uid, unsigned int width, unsigned int height))
+{
+   HANDLER_ADD(surface_size_handlers, fun);
+   return NULL;
+}
+
+void *
 XAppleDRISetSurfaceShapeHandler(Bool (*fun) (Display *dpy, unsigned int uid, unsigned int width,
                                              unsigned int height, int nboxes, const short *boxes))
 {
    void *old = surface_shape_handler;
    surface_shape_handler = fun;
    return old;
+}
+
+void *
+XAppleDRISetBufferIdleHandler(void (*fun) (Display *dpy, unsigned int uid, unsigned int index))
+{
+   HANDLER_ADD(buffer_idle_handlers, fun);
+   return NULL;
 }
 
 /* Close the open run and give an unknown region for its uid.  Return the number of regions in out.  The server sends
@@ -312,11 +369,22 @@ wire_to_event(Display *dpy, XEvent *re, xEvent *event)
          return False;
       }
 
+      /* A buffer idle event is not part of a shape run, and the client has no Changed event for it. */
+      if (sevent->kind == AppleDRISurfaceNotifyBufferIdle) {
+         const xAppleDRISurfaceBufferIdleEvent *ie = (const xAppleDRISurfaceBufferIdleEvent *) event;
+
+         HANDLER_CALL(buffer_idle_handlers, dpy, (unsigned int) ie->arg, (unsigned int) ie->index);
+         return False;
+      }
+
       /* The server sends a run with no other event in it. */
       if (st != NULL) {
          n = shape_drop(st, regions);
          shape_deliver(dpy, st, regions, n);
       }
+
+      if (sevent->kind == AppleDRISurfaceNotifyChanged)
+         HANDLER_CALL(surface_size_handlers, dpy, (unsigned int) sevent->arg, sevent->width, sevent->height);
 
       if (surface_notify_handler != NULL) {
          (*surface_notify_handler) (dpy, (unsigned int) sevent->arg,
@@ -361,7 +429,7 @@ XAppleDRIQueryExtension(Display *dpy, int *event_basep, int *error_basep)
 
 Bool
 XAppleDRIQueryVersion(Display *dpy, int *majorVersion, int *minorVersion,
-                      int *patchVersion)
+                      int *patchVersion, unsigned int *capabilities)
 {
    XExtDisplayInfo *info = find_display(dpy);
    xAppleDRIQueryVersionReply rep;
@@ -383,6 +451,11 @@ XAppleDRIQueryVersion(Display *dpy, int *majorVersion, int *minorVersion,
    *majorVersion = rep.majorVersion;
    *minorVersion = rep.minorVersion;
    *patchVersion = rep.patchVersion;
+   /* A server before 1.2 has no capabilities word, and sends whatever is in the unused field. */
+   if (capabilities != NULL) {
+      *capabilities = (rep.majorVersion > 1 || (rep.majorVersion == 1 && rep.minorVersion >= 2)) ?
+                      rep.capabilities : 0;
+   }
    UnlockDisplay(dpy);
    SyncHandle();
    TRACE("QueryVersion... return True");
@@ -536,6 +609,90 @@ XAppleDRISelectSurfaceShape(Display *dpy, Bool enable)
    UnlockDisplay(dpy);
    SyncHandle();
    TRACE("SelectSurfaceShape... return True");
+   return True;
+}
+
+Bool
+XAppleDRICreateSharedSurface(Display *dpy, int screen, Drawable drawable, unsigned int client_id,
+                             const unsigned char cookie[QuartzDRISharedSurfaceCookieSize], unsigned int width,
+                             unsigned int height, unsigned int nbuffers, unsigned int format, unsigned int *uid)
+{
+   XExtDisplayInfo *info = find_display(dpy);
+   xAppleDRICreateSharedSurfaceReply rep;
+   xAppleDRICreateSharedSurfaceReq *req;
+
+   TRACE("CreateSharedSurface...");
+   AppleDRICheckExtension(dpy, info, False);
+
+   /* The server checks these too.  A request it rejects is an X error, which kills a client with the default
+    * handler, so do not send one that is wrong.
+    */
+   if (width == 0 || width > 0xffff || height == 0 || height > 0xffff ||
+       nbuffers < QuartzDRISharedSurfaceMinBuffers || nbuffers > QuartzDRISharedSurfaceMaxBuffers ||
+       format != QuartzDRISharedSurfaceFormatBGRA8 || cookie == NULL || uid == NULL)
+      return False;
+
+   LockDisplay(dpy);
+   GetReq(AppleDRICreateSharedSurface, req);
+   req->reqType = info->codes->major_opcode;
+   req->driReqType = X_AppleDRICreateSharedSurface;
+   req->screen = screen;
+   req->drawable = drawable;
+   req->client_id = client_id;
+   memcpy(req->cookie, cookie, QuartzDRISharedSurfaceCookieSize);
+   req->width = width;
+   req->height = height;
+   req->nbuffers = nbuffers;
+   req->format = format;
+   req->pad1 = 0;
+   rep.uid = 0;
+   if (!_XReply(dpy, (xReply *) & rep, 0, xFalse) || rep.uid == 0) {
+      UnlockDisplay(dpy);
+      SyncHandle();
+      TRACE("CreateSharedSurface... return False");
+      return False;
+   }
+   *uid = rep.uid;
+   UnlockDisplay(dpy);
+   SyncHandle();
+   TRACE("CreateSharedSurface... return True");
+   return True;
+}
+
+Bool
+XAppleDRIPresentSharedSurface(Display *dpy, int screen, Drawable drawable, unsigned int index, unsigned int flags,
+                              unsigned int x, unsigned int y, unsigned int width, unsigned int height)
+{
+   XExtDisplayInfo *info = find_display(dpy);
+   xAppleDRIPresentSharedSurfaceReq *req;
+
+   TRACE("PresentSharedSurface...");
+   AppleDRICheckExtension(dpy, info, False);
+
+   if (index >= QuartzDRISharedSurfaceMaxBuffers || flags != 0 || x > 0xffff || y > 0xffff ||
+       width > 0xffff || height > 0xffff)
+      return False;
+
+   /* All zero is the whole surface.  Any other damage must not be empty. */
+   if ((x != 0 || y != 0 || width != 0 || height != 0) && (width == 0 || height == 0))
+      return False;
+
+   LockDisplay(dpy);
+   GetReq(AppleDRIPresentSharedSurface, req);
+   req->reqType = info->codes->major_opcode;
+   req->driReqType = X_AppleDRIPresentSharedSurface;
+   req->screen = screen;
+   req->drawable = drawable;
+   req->index = index;
+   req->flags = flags;
+   req->x = x;
+   req->y = y;
+   req->width = width;
+   req->height = height;
+   req->pad1 = 0;
+   UnlockDisplay(dpy);
+   SyncHandle();
+   TRACE("PresentSharedSurface... return True");
    return True;
 }
 

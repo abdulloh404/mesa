@@ -72,6 +72,8 @@ endif
 
 if with_dri_platform == 'apple'
   files_libglx += files('apple/applegl/applegl_glx.c')
+  # The Apple-DRI X extension client, for AppleGL and for the zink ring.
+  files_libglx += files('apple/appledri.c', 'apple/appledri.h', 'apple/appledristr.h')
   extra_libs_libglx += libappleglx
   # applegl_glx.c includes apple_glx_*.h, which reference deprecated CGL types.
   c_args_libglx += ['-DGL_SILENCE_DEPRECATION']
