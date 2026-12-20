@@ -2350,6 +2350,13 @@ load_push_data(struct nir_to_jay_state *nj,
       unsigned range = DIV_ROUND_UP(nir_intrinsic_range(intr), 4);
       unsigned range_base = jay_base_index(push_data[base_offset / 4]);
       jay_def push_data = jay_contiguous_def(UGPR, 32, range_base, range);
+
+      if (range == 1 && intr->def.bit_size == 32) {
+         assert(jay_num_values(dst) == 1);
+         jay_MOV(b, dst, push_data);
+         return;
+      }
+
       jay_def offset = nj_src(b, intr->src[0]);
       if (!intr->def.divergent)
          offset = emit_uniformize(nj, offset);
@@ -2767,16 +2774,20 @@ jay_emit_intrinsic(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       jay_def icp_handles = tcs ? tcs->icp_handles : gs->icp_handles;
       nir_src vertex_id = intr->src[0];
 
-      if (nir_src_is_const(vertex_id)) {
-         jay_copy(b, dst, jay_extract(icp_handles, nir_src_as_uint(vertex_id)));
+      if (nir_src_is_const(vertex_id) || jay_num_values(icp_handles) == 1) {
+         unsigned idx =
+            nir_src_is_const(vertex_id) ? nir_src_as_uint(vertex_id) : 0;
+         jay_copy(b, dst, jay_extract(icp_handles, idx));
       } else {
          jay_def addr = nj_src(b, vertex_id);
 
-         if (tcs) {
-            addr = jay_SHL_u32(b, addr, shift);
-         } else if (gs && s->info.gs.invocations == 1) {
-            addr =
-               jay_MAD_u32(b, jay_SHL_u32(b, lane_id(b), 2), addr, 1u << shift);
+         if (tcs || s->info.gs.invocations == 1) {
+            if (jay_is_uniform(addr)) {
+               addr = jay_SHL_u32(b, addr, shift);
+            } else {
+               addr = jay_MAD_u32(b, jay_SHL_u32(b, lane_id(b), 2u), addr,
+                                  1u << shift);
+            }
          } else {
             addr = jay_SHL_u32(b, addr, 2u);
          }
