@@ -2927,12 +2927,16 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 		 * be applied. Rotate every other triangle if
 		 * - triangle strips with adjacency are fed to the GS and
 		 * - primitive restart is disabled (the rotation doesn't help
-		 *   when the restart occurs after an odd number of triangles).
+		 *   when the restart occurs after an odd number of triangles) and
+		 * - the last vertex is the provoking vertex: with the first
+		 *   vertex convention the hardware already gives the GS the odd
+		 *   triangles in the order the draw module uses.
 		 */
 		bool gs_tri_strip_adj_fix =
 			!rctx->tes_shader &&
 			info->mode == MESA_PRIM_TRIANGLE_STRIP_ADJACENCY &&
-			!info->primitive_restart;
+			!info->primitive_restart &&
+			G_028814_PROVOKING_VTX_LAST(rctx->rasterizer->pa_su_sc_mode_cntl);
 		if (gs_tri_strip_adj_fix != rctx->gs_tri_strip_adj_fix)
 			rctx->gs_tri_strip_adj_fix = gs_tri_strip_adj_fix;
 	}
