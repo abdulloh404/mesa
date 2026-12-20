@@ -1372,5 +1372,62 @@ r600_nir_lower_int32_border_pre_eg(nir_shader *shader, uint32_t mask)
    return LowerInt32BorderPreEG(mask).run(shader);
 }
 
+/* For the textures in the mask, the sampler view reads the X channel of
+ * the format into alpha (see r600_create_sampler_view_custom), so replace
+ * the alpha of the result with 1.
+ */
+class LowerAlphaOnePreEG : public NirLowerInstruction {
+public:
+   LowerAlphaOnePreEG(uint32_t mask):
+       m_mask(mask)
+   {
+   }
+
+private:
+   bool filter(const nir_instr *instr) const override;
+   nir_def *lower(nir_instr *instr) override;
+   uint32_t m_mask;
+};
+
+bool
+LowerAlphaOnePreEG::filter(const nir_instr *instr) const
+{
+   if (instr->type != nir_instr_type_tex)
+      return false;
+
+   auto tex = nir_instr_as_tex(instr);
+   switch (tex->op) {
+   case nir_texop_tex:
+   case nir_texop_txb:
+   case nir_texop_txl:
+   case nir_texop_txd:
+   case nir_texop_txf:
+   case nir_texop_txf_ms:
+      if (tex->def.num_components != 4)
+         return false;
+      break;
+   default:
+      return false;
+   }
+
+   return tex->texture_index < 32 && (m_mask & (1u << tex->texture_index)) &&
+          nir_tex_instr_src_index(tex, nir_tex_src_texture_offset) < 0;
+}
+
+nir_def *
+LowerAlphaOnePreEG::lower(nir_instr *instr)
+{
+   auto tex = nir_instr_as_tex(instr);
+   b->cursor = nir_after_instr(instr);
+
+   return nir_vector_insert_imm(b, &tex->def, nir_imm_float(b, 1.0f), 3);
+}
+
+bool
+r600_nir_lower_alpha_one_pre_eg(nir_shader *shader, uint32_t mask)
+{
+   return LowerAlphaOnePreEG(mask).run(shader);
+}
+
 
 } // namespace r600

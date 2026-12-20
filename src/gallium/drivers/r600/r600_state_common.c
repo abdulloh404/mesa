@@ -1101,6 +1101,22 @@ static uint32_t r600_int32_border_mask(struct r600_context *rctx,
 	return mask;
 }
 
+/* Samplers of a stage whose view reads the X channel of the format as
+ * alpha (see r600_create_sampler_view_custom); the shader replaces it
+ * with 1. */
+static uint32_t r600_alpha_one_mask(struct r600_context *rctx,
+				    mesa_shader_stage shader_type)
+{
+	struct r600_textures_info *samplers = &rctx->samplers[shader_type];
+	uint32_t mask = 0;
+
+	u_foreach_bit(i, samplers->views.enabled_mask) {
+		if (samplers->views.views[i] && samplers->views.views[i]->force_alpha_one)
+			mask |= 1u << i;
+	}
+	return mask;
+}
+
 static void r600_set_tex_lower_key(struct r600_context *rctx,
 				   mesa_shader_stage shader_type,
 				   struct r600_tex_lower_key *key)
@@ -1109,6 +1125,7 @@ static void r600_set_tex_lower_key(struct r600_context *rctx,
 		return;
 
 	key->int32_border_mask = r600_int32_border_mask(rctx, shader_type);
+	key->alpha_one_mask = r600_alpha_one_mask(rctx, shader_type);
 }
 
 /* Compute the key for the hw shader variant */

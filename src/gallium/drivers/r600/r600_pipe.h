@@ -275,6 +275,9 @@ struct r600_pipe_sampler_view {
 	uint32_t			tex_resource_words[8];
 	bool				skip_mip_address_reloc;
 	bool				is_stencil_sampler;
+	/* R6xx/R7xx: DST_SEL_W reads the X channel; the shader forces the
+	 * alpha to 1. */
+	bool				force_alpha_one;
 };
 
 struct r600_rasterizer_state {

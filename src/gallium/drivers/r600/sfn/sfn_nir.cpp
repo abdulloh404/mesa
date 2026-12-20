@@ -894,6 +894,8 @@ r600_lower_and_optimize_nir(nir_shader *sh,
       bool lowered = false;
       if (tex.int32_border_mask)
          NIR_PASS(lowered, sh, r600::r600_nir_lower_int32_border_pre_eg, tex.int32_border_mask);
+      if (tex.alpha_one_mask)
+         NIR_PASS(lowered, sh, r600::r600_nir_lower_alpha_one_pre_eg, tex.alpha_one_mask);
       if (lowered)
          NIR_PASS(_, sh, nir_lower_alu_to_scalar, r600_lower_to_scalar_instr_filter, NULL);
       NIR_PASS(_, sh, r600::r600_nir_lower_buf_txf_pre_eg);
