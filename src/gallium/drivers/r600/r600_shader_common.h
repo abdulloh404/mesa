@@ -136,6 +136,7 @@ struct r600_shader {
 struct r600_tex_lower_key {
 	unsigned	int32_border_mask:16;
 	unsigned	alpha_one_mask:16;
+	unsigned	nearest_snap_mask:16;
 };
 
 union r600_shader_key {

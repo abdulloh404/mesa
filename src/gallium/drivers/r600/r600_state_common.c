@@ -1117,6 +1117,45 @@ static uint32_t r600_alpha_one_mask(struct r600_context *rctx,
 	return mask;
 }
 
+/* When point sampling on RV730, a coordinate within about 1/128 of a texel
+ * below a texel boundary selects the texel above it (measured). Evergreen
+ * avoids this with TRUNCATE_COORD, but R6xx/R7xx have no such bit. Return
+ * the samplers of a stage that point sample one level of a texture; the
+ * shader moves their coordinates to the center of the texel they lie in.
+ */
+static uint32_t r600_nearest_snap_mask(struct r600_context *rctx,
+				       mesa_shader_stage shader_type)
+{
+	struct r600_textures_info *samplers = &rctx->samplers[shader_type];
+	uint32_t mask = 0;
+
+	u_foreach_bit(i, samplers->views.enabled_mask) {
+		struct r600_pipe_sampler_view *view = samplers->views.views[i];
+		struct r600_pipe_sampler_state *state = samplers->states.states[i];
+
+		if (!view || !state)
+			continue;
+
+		const enum pipe_texture_target target = view->base.texture->target;
+		if (target == PIPE_BUFFER || target == PIPE_TEXTURE_CUBE ||
+		    target == PIPE_TEXTURE_CUBE_ARRAY)
+			continue;
+
+		const uint32_t w = state->tex_sampler_words[0];
+		if (G_03C000_XY_MAG_FILTER(w) != V_03C000_SQ_TEX_XY_FILTER_POINT ||
+		    G_03C000_XY_MIN_FILTER(w) != V_03C000_SQ_TEX_XY_FILTER_POINT)
+			continue;
+
+		/* The shader needs the size of the level that is sampled. */
+		if (G_03C000_MIP_FILTER(w) != V_03C000_SQ_TEX_Z_FILTER_NONE &&
+		    view->base.u.tex.first_level != view->base.u.tex.last_level)
+			continue;
+
+		mask |= 1u << i;
+	}
+	return mask;
+}
+
 static void r600_set_tex_lower_key(struct r600_context *rctx,
 				   mesa_shader_stage shader_type,
 				   struct r600_tex_lower_key *key)
@@ -1126,6 +1165,7 @@ static void r600_set_tex_lower_key(struct r600_context *rctx,
 
 	key->int32_border_mask = r600_int32_border_mask(rctx, shader_type);
 	key->alpha_one_mask = r600_alpha_one_mask(rctx, shader_type);
+	key->nearest_snap_mask = r600_nearest_snap_mask(rctx, shader_type);
 }
 
 /* Compute the key for the hw shader variant */

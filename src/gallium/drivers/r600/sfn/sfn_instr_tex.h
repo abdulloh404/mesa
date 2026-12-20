@@ -202,6 +202,9 @@ r600_nir_lower_int32_border_pre_eg(nir_shader *shader, uint32_t mask);
 bool
 r600_nir_lower_alpha_one_pre_eg(nir_shader *shader, uint32_t mask);
 
+bool
+r600_nir_lower_nearest_snap_pre_eg(nir_shader *shader, uint32_t mask);
+
 } // namespace r600
 
 #endif // INSTR_TEX_H
