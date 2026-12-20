@@ -1094,6 +1094,12 @@ static inline void r600_shader_selector_key(struct pipe_context *ctx,
 			r600_check_image_buffer_dirty(rctx, true, sel->type, key->ps.dynamic_ssbo_offset);
 		}
                 key->ps.apply_sample_id_mask = (rctx->ps_iter_samples > 1) || !rctx->rasterizer->multisample_enable;
+		/* With per-sample shading, R6xx/R7xx still interpolate inputs
+		 * at the pixel center or centroid unless SPI_PS_INPUT_CNTL
+		 * selects the sample, so ask for sample interpolation. */
+		key->ps.force_persample_interp = rctx->b.gfx_level < EVERGREEN &&
+						  rctx->rasterizer->multisample_enable &&
+						  rctx->ps_iter_samples > 1;
 		/* Dual-source blending only makes sense with nr_cbufs == 1. */
 		if (rctx->framebuffer.state.nr_cbufs == 1 && rctx->dual_src_blend) {
 			key->ps.nr_cbufs = 2;

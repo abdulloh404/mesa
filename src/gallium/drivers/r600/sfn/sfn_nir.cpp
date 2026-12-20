@@ -780,6 +780,28 @@ r600_lower_primitive_id(nir_shader *nir)
                                      nullptr);
 }
 
+static bool
+r600_force_persample_interp_instr(nir_builder *b, nir_intrinsic_instr *intr, void *_)
+{
+   if (intr->intrinsic != nir_intrinsic_load_barycentric_pixel &&
+       intr->intrinsic != nir_intrinsic_load_barycentric_centroid)
+      return false;
+
+   b->cursor = nir_before_instr(&intr->instr);
+   nir_def *bary = nir_load_barycentric_sample(b, intr->def.bit_size,
+                                               .interp_mode = nir_intrinsic_interp_mode(intr));
+   nir_def_replace(&intr->def, bary);
+   return true;
+}
+
+/* Interpolate all inputs at the sample position, for per-sample shading. */
+static bool
+r600_force_persample_interp(nir_shader *sh)
+{
+   return nir_shader_intrinsics_pass(sh, r600_force_persample_interp_instr,
+                                     nir_metadata_control_flow, NULL);
+}
+
 DEBUG_GET_ONCE_NUM_OPTION(skip_opt_start, "R600_SFN_SKIP_OPT_START", -1);
 DEBUG_GET_ONCE_NUM_OPTION(skip_opt_end, "R600_SFN_SKIP_OPT_END", -1);
 DEBUG_GET_ONCE_NUM_OPTION(skip_ra_start, "R600_SFN_SKIP_RA_START", -1);
@@ -825,6 +847,9 @@ r600_lower_and_optimize_nir(nir_shader *sh,
             r600_glsl_type_size,
             (nir_lower_io_options)(nir_lower_io_lower_64bit_to_32 |
                                    nir_lower_io_use_interpolated_input_intrinsics));
+
+   if (sh->info.stage == MESA_SHADER_FRAGMENT && key->ps.force_persample_interp)
+      NIR_PASS(_, sh, r600_force_persample_interp);
 
    if (sh->info.stage == MESA_SHADER_VERTEX || sh->info.stage == MESA_SHADER_TESS_EVAL)
       NIR_PASS(_, sh, nir_move_output_stores_to_end);

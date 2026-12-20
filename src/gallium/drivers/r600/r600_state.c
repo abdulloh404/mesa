@@ -2499,6 +2499,7 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 	int pos_index = -1, face_index = -1, fixed_pt_position_index = -1;
 	unsigned tmp, sid, ufi = 0;
 	int need_linear = 0;
+	bool need_sample = false;
 	unsigned z_export = 0, stencil_export = 0, mask_export = 0;
 
 	/* Pull any state we use out of rctx.  Make sure that any additional
@@ -2555,8 +2556,10 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 		if (rshader->input[i].interpolate_location == R600_INTERP_LOC_CENTROID)
 			tmp |= S_028644_SEL_CENTROID(1);
 
-		if (rshader->input[i].interpolate_location == R600_INTERP_LOC_SAMPLE)
+		if (rshader->input[i].interpolate_location == R600_INTERP_LOC_SAMPLE) {
 			tmp |= S_028644_SEL_SAMPLE(1);
+			need_sample = true;
+		}
 
 		if (rshader->input[i].interpolate == INTERP_MODE_NOPERSPECTIVE) {
 			need_linear = 1;
@@ -2609,7 +2612,10 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 
 	spi_ps_in_control_0 = S_0286CC_NUM_INTERP(rshader->ninput) |
 				S_0286CC_PERSP_GRADIENT_ENA(1)|
-				S_0286CC_LINEAR_GRADIENT_ENA(need_linear);
+				S_0286CC_LINEAR_GRADIENT_ENA(need_linear) |
+				/* Without this, SEL_SAMPLE inputs are interpolated at
+				 * the pixel center. */
+				S_0286CC_BARYC_AT_SAMPLE_ENA(need_sample);
 	spi_input_z = 0;
 	if (pos_index != -1) {
 		spi_ps_in_control_0 |= (S_0286CC_POSITION_ENA(1) |
