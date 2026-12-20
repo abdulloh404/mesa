@@ -936,3 +936,10 @@ option(
   value : true,
   description : 'Build panfrost Rust components.'
 )
+
+option(
+  'bundle-prefix',
+  type : 'string',
+  value : 'com.mesa',
+  description : 'Reverse-DNS prefix of the bundle identifiers and Mach service names on macOS',
+)

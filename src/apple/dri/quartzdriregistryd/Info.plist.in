@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>quartzdriregistryd</string>
+    <key>CFBundleIdentifier</key>
+    <string>@bundle_prefix@.QuartzDRIRegistry</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>quartzdriregistryd</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@bundle_short_version@</string>
+    <key>CFBundleVersion</key>
+    <string>@bundle_version@</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Part of the QuartzDRI project</string>
+</dict>
+</plist>

@@ -123,6 +123,7 @@ gitlab-ci*.yml @eric
 ###########
 
 # Apple
+/src/apple @jeremyhu
 /src/glx/apple @jeremyhu
 
 # Asahi
