@@ -279,7 +279,7 @@ get_push_range_bound_size(struct anv_cmd_buffer *cmd_buffer,
             cmd_buffer->device->physical, true);
       } else {
          struct anv_descriptor_set *set = bind_state->descriptors[range->index];
-         struct anv_state state = set->desc_surface_mem;
+         struct anv_state state = set->surfaces.state;
          assert(range->start * 32 < state.alloc_size);
          assert((range->start + range->length) * 32 <= state.alloc_size);
          return state.alloc_size;

@@ -635,8 +635,8 @@ anv_cmd_buffer_bind_descriptor_set(struct anv_cmd_buffer *cmd_buffer,
       }
 
       /* Always add a reference to the buffers */
-      anv_cmd_buffer_add_reloc_bo(cmd_buffer, set->desc_surface_addr.bo);
-      anv_cmd_buffer_add_reloc_bo(cmd_buffer, set->desc_sampler_addr.bo);
+      anv_cmd_buffer_add_reloc_bo(cmd_buffer, set->surfaces.addr.bo);
+      anv_cmd_buffer_add_reloc_bo(cmd_buffer, set->samplers.addr.bo);
 
       dirty_stages |= stages;
    }

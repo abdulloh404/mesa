@@ -3716,6 +3716,13 @@ struct anv_descriptor {
    };
 };
 
+struct anv_descriptor_set_alloc {
+   /* Allocation inside the pool */
+   struct anv_state state;
+   /* Address from the state */
+   struct anv_address addr;
+};
+
 struct anv_descriptor_set {
    struct vk_object_base base;
 
@@ -3735,20 +3742,10 @@ struct anv_descriptor_set {
     */
    uint32_t generate_surface_states;
 
-   /* State relative to anv_descriptor_pool::surface_bo */
-   struct anv_state desc_surface_mem;
-   /* State relative to anv_descriptor_pool::sampler_bo */
-   struct anv_state desc_sampler_mem;
+   struct anv_descriptor_set_alloc surfaces;
+   struct anv_descriptor_set_alloc samplers;
    /* Surface state for the descriptor buffer */
    struct anv_state desc_surface_state;
-
-   /* Descriptor set address pointing to desc_surface_mem (we don't need one
-    * for sampler because they're never accessed other than by the HW through
-    * the shader sampler handle).
-    */
-   struct anv_address desc_surface_addr;
-
-   struct anv_address desc_sampler_addr;
 
    /* Descriptor offset from the
     * device->va.internal_surface_state_pool.addr
@@ -3830,7 +3827,7 @@ anv_descriptor_set_address(struct anv_descriptor_set *set)
       push_set->set_used_on_gpu = true;
    }
 
-   return set->desc_surface_addr;
+   return set->surfaces.addr;
 }
 
 struct anv_descriptor_pool_heap {
