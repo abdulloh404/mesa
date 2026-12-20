@@ -13,12 +13,14 @@ quartz_dri_header_dir = get_option('includedir') / 'QuartzDRI'
 quartz_dri_shared_sources = files('QDRIRegistryErrors.m')
 quartz_dri_client_sources = files(
   'QDRIIOSurface.m',
+  'QDRILayer.m',
   'QDRIRegistry.m',
 )
 
 quartz_dri_public_headers = files(
   'QuartzDRI.h',
   'QDRIIOSurface.h',
+  'QDRILayer.h',
   'QDRIRegistry.h',
   'QDRIRegistryErrors.h',
 )
@@ -31,6 +33,8 @@ libquartzdri = shared_library(
   include_directories : inc_quartzdri,
   objc_args : ['-fobjc-arc'] + quartz_dri_compile_args,
   dependencies : dependency('appleframeworks', modules : ['CoreGraphics', 'CoreVideo', 'Foundation', 'IOSurface']),
+  # Metal and QuartzCore are weak, so a process that never hosts a layer (the X server) does not load them.
+  link_args : ['-weak_framework', 'Metal', '-weak_framework', 'QuartzCore'],
   install : true,
   install_dir : get_option('prefix') / get_option('libdir'),
 )

@@ -8,6 +8,7 @@ quartz_dri_tests = [
   ['test_dictionary_transfer', 'test_dictionary_transfer.m', [], 60],
   ['test_mach_port_transfer', 'test_mach_port_transfer.m', [], 60],
   ['test_iosurface_translation', 'test_iosurface_translation.m', ['IOSurface'], 60],
+  ['test_layer_host', 'test_layer_host.m', ['IOSurface', 'CoreGraphics', 'QuartzCore'], 60],
   ['test_registry_semantics', 'test_registry_semantics.m', [], 60],
   ['test_registry_sync', 'test_registry_sync.m', [], 60],
   ['test_ttl_expiry', 'test_ttl_expiry.m', [], 2],

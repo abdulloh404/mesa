@@ -15,6 +15,7 @@
 #define __QDRI_H__
 
 #import <QuartzDRI/QDRIIOSurface.h>
+#import <QuartzDRI/QDRILayer.h>
 #import <QuartzDRI/QDRIRegistry.h>
 #import <QuartzDRI/QDRIRegistryErrors.h>
 
