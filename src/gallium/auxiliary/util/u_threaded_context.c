@@ -2956,8 +2956,14 @@ tc_buffer_map(struct pipe_context *_pipe,
       uint8_t *map;
 
       if (usage & PIPE_MAP_CLIENT_POINTER) {
-         if (!tc->base.clientptr_uploader)
+         if (!tc->base.clientptr_uploader) {
             tc->base.clientptr_uploader = u_upload_clone_clientptr(&tc->base, tc->base.stream_uploader, resource->clientptr_heap);
+            if (!tc->base.clientptr_uploader) {
+               mesa_loge("tc: clientptr upload manager allocation failed");
+               slab_free(&tc->pool_transfers, ttrans);
+               return NULL;
+            }
+         }
 
          u_upload_alloc_clientptr_ref(tc->base.clientptr_uploader,
                      box->width + (box->x % tc->map_buffer_alignment),
