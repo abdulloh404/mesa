@@ -52,6 +52,9 @@
 #include "mesa/glapi/glapi/glapi.h"
 #include "dispatch.h"
 #include "x11_display.h"
+#if DETECT_OS_APPLE
+#include "apple/drisw/drisw_iosurface.h"
+#endif
 
 static int xshm_error = 0;
 static int xshm_opcode = -1;
@@ -167,7 +170,20 @@ get_drawable_geometry(struct dri_drawable * draw,
 
    /* A destroyed window fails the request.  A size of zero would make the driver create empty textures. */
    uw = uh = 1;
+#if DETECT_OS_APPLE
+   /* The IOSurface ring follows the window size from the server's events, and the GetGeometry reply would wait for the
+    * server to flush the window backing.  Only the size matters here. */
+   if (drisw_iosurface_window_size(dpy, drawable, &uw, &uh)) {
+      *x = *y = 0;
+      *w = uw;
+      *h = uh;
+      return;
+   }
+#endif
    XGetGeometry(dpy, drawable, &root, x, y, &uw, &uh, &bw, &depth);
+#if DETECT_OS_APPLE
+   drisw_iosurface_set_window_size(dpy, drawable, uw, uh);
+#endif
    *w = uw;
    *h = uh;
 }
@@ -470,14 +486,52 @@ static const __DRIkopperLoaderExtension kopperLoaderExtension = {
 #endif
 };
 
+#if DETECT_OS_APPLE
+/* zink presents through IOSurfaces that the X server reads, when the server and the registry allow it. */
+static enum dri_shared_surface_status
+appleSharedSurfaceCreate(unsigned width, unsigned height, unsigned nbuffers, struct dri_shared_buffer *buffers,
+                         void *loaderPrivate, void **ring)
+{
+   struct drisw_drawable *pdp = loaderPrivate;
+   struct drisw_screen *psc = (struct drisw_screen *) pdp->base.psc;
+
+   /* The server makes a shared surface only for a window that this client created.  Another request is an X error. */
+   const xcb_setup_t *setup = xcb_get_setup(XGetXCBConnection(psc->base.dpy));
+   if (!pdp->is_window || (pdp->base.xDrawable & ~setup->resource_id_mask) != setup->resource_id_base)
+      return DRI_SHARED_SURFACE_UNSUPPORTED;
+
+   if (psc->iosurface_state == 0)
+      psc->iosurface_state = drisw_iosurface_probe(psc->base.dpy) ? 1 : -1;
+   if (psc->iosurface_state < 0)
+      return DRI_SHARED_SURFACE_UNSUPPORTED;
+
+   return drisw_iosurface_ring_create(psc->base.dpy, psc->base.scr, pdp->base.xDrawable, width, height, nbuffers,
+                                       buffers, ring);
+}
+
+static const struct dri_shared_surface_loader appleSharedSurfaceLoader = {
+   .version = DRI_SHARED_SURFACE_LOADER_VERSION,
+   .create = appleSharedSurfaceCreate,
+   .acquire = drisw_iosurface_ring_acquire,
+   .present = drisw_iosurface_ring_present,
+   .destroy = drisw_iosurface_ring_destroy,
+};
+#endif
+
 static const struct dri_loader_funcs loader_funcs_shm = {
    .swrast = &swrastLoaderExtension_shm,
    .kopper = &kopperLoaderExtension,
+#if DETECT_OS_APPLE
+   .shared_surface = &appleSharedSurfaceLoader,
+#endif
 };
 
 static const struct dri_loader_funcs loader_funcs_noshm = {
    .swrast = &swrastLoaderExtension,
    .kopper = &kopperLoaderExtension,
+#if DETECT_OS_APPLE
+   .shared_surface = &appleSharedSurfaceLoader,
+#endif
 };
 
 /**
@@ -519,6 +573,12 @@ driswDestroyDrawable(__GLXDRIdrawable * pdraw)
    struct drisw_drawable *pdp = (struct drisw_drawable *) pdraw;
 
    driDestroyDrawable(pdp->base.dri_drawable);
+
+#if DETECT_OS_APPLE
+   /* The registration of a ring that has no frame yet. */
+   if (((struct drisw_screen *) pdraw->psc)->iosurface_state > 0)
+      drisw_iosurface_drawable_destroy(pdraw->psc->dpy, pdraw->xDrawable);
+#endif
 
 #ifdef HAVE_XCB_PRESENT
    if (pdp->resize_se) {
@@ -562,6 +622,7 @@ driswCreateDrawable(struct glx_screen *base, XID xDrawable,
    pdp->base.drawable = drawable;
    pdp->base.psc = &psc->base;
    pdp->config = modes;
+   pdp->is_window = !!(type & GLX_WINDOW_BIT);
    pdp->gc = XCreateGC(dpy, xDrawable, 0, NULL);
    pdp->xDepth = 0;
 
