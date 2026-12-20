@@ -549,8 +549,6 @@ spec@arb_fragment_layer_viewport@viewport-vs-write-gs-no-write-simple,Fail
 spec@arb_framebuffer_object@fbo-attachments-blit-scaled-linear,Fail
 spec@arb_framebuffer_object@fbo-blit-scaled-linear,Fail
 
-spec@arb_pipeline_statistics_query@arb_pipeline_statistics_query-vert,Fail
-
 spec@arb_pixel_buffer_object@texsubimage-unpack pbo,Fail
 
 spec@arb_sample_shading@builtin-gl-sample-mask 2,Fail

@@ -2447,9 +2447,8 @@ void r600_emit_clip_misc_state(struct r600_context *rctx, struct r600_atom *atom
 			       clipdist_mask |
 			       (culldist_mask << 8));
 	/* reuse needs to be set off if we write oViewport */
-	if (rctx->b.gfx_level >= EVERGREEN)
-		radeon_set_context_reg(cs, R_028AB4_VGT_REUSE_OFF,
-				       S_028AB4_REUSE_OFF(state->vs_out_viewport));
+	radeon_set_context_reg(cs, R_028AB4_VGT_REUSE_OFF,
+			       S_028AB4_REUSE_OFF(state->vs_out_viewport));
 }
 
 /* rast_prim is the primitive type after GS. */
