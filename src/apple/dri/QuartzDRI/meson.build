@@ -41,4 +41,4 @@ libquartzdri = shared_library(
   install_dir : get_option('prefix') / get_option('libdir'),
 )
 
-install_headers(quartz_dri_public_headers, install_dir : quartz_dri_header_dir)
+install_headers(quartz_dri_public_headers, files('module.modulemap'), install_dir : quartz_dri_header_dir)
