@@ -534,12 +534,7 @@ static void *r600_create_rs_state(struct pipe_context *ctx,
 
 	sc_mode_cntl = S_028A4C_MSAA_ENABLE(state->multisample) |
 		       S_028A4C_LINE_STIPPLE_ENABLE(state->line_stipple_enable) |
-		       S_028A4C_FORCE_EOV_CNTDWN_ENABLE(1) |
-		       S_028A4C_PS_ITER_SAMPLE(state->multisample && rctx->ps_iter_samples > 1);
-	if (rctx->b.family == CHIP_RV770) {
-		/* workaround possible rendering corruption on RV770 with hyperz together with sample shading */
-		sc_mode_cntl |= S_028A4C_TILE_COVER_DISABLE(state->multisample && rctx->ps_iter_samples > 1);
-	}
+		       S_028A4C_FORCE_EOV_CNTDWN_ENABLE(1);
 	if (rctx->b.gfx_level >= R700) {
 		sc_mode_cntl |= S_028A4C_FORCE_EOV_REZ_ENABLE(1) |
 				S_028A4C_R700_ZMM_LINE_OFFSET(1) |
@@ -571,6 +566,8 @@ static void *r600_create_rs_state(struct pipe_context *ctx,
 
 	r600_store_context_reg(&rs->buffer, R_0286D4_SPI_INTERP_CONTROL_0, spi_interp);
 	r600_store_context_reg(&rs->buffer, R_028A4C_PA_SC_MODE_CNTL, sc_mode_cntl);
+	rs->pa_sc_mode_cntl = sc_mode_cntl;
+	rs->pa_sc_mode_cntl_dw = rs->buffer.num_dw - 1;
 	r600_store_context_reg(&rs->buffer, R_028C08_PA_SU_VTX_CNTL,
 			       S_028C08_PIX_CENTER_HALF(state->half_pixel_center) |
 			       S_028C08_ROUND_MODE(V_028C08_X_ROUND_TO_EVEN) |
@@ -1518,6 +1515,23 @@ static void r600_emit_framebuffer_state(struct r600_context *rctx, struct r600_a
 	r600_emit_msaa_state(rctx, rctx->cb_state.nr_samples);
 }
 
+static void r600_emit_rasterizer_state(struct r600_context *rctx, struct r600_atom *atom)
+{
+	struct r600_rasterizer_state *rs = ((struct r600_cso_state *)atom)->cso;
+	bool ps_iter = rs->multisample_enable && rctx->ps_iter_samples > 1;
+	unsigned sc_mode_cntl = rs->pa_sc_mode_cntl | S_028A4C_PS_ITER_SAMPLE(ps_iter);
+
+	if (rctx->b.family == CHIP_RV770) {
+		/* workaround possible rendering corruption on RV770 with hyperz together with sample shading */
+		sc_mode_cntl |= S_028A4C_TILE_COVER_DISABLE(ps_iter);
+	}
+
+	/* PS_ITER_SAMPLE depends on the bound fragment shader, which can
+	 * change after the rasterizer state is created, so set it here. */
+	rs->buffer.buf[rs->pa_sc_mode_cntl_dw] = sc_mode_cntl;
+	r600_emit_cso_state(rctx, atom);
+}
+
 static void r600_set_min_samples(struct pipe_context *ctx, unsigned min_samples)
 {
 	struct r600_context *rctx = (struct r600_context *)ctx;
@@ -1526,11 +1540,10 @@ static void r600_set_min_samples(struct pipe_context *ctx, unsigned min_samples)
 		return;
 
 	rctx->ps_iter_samples = min_samples;
-	if (rctx->cb_state.nr_samples > 1) {
+	if (rctx->rasterizer_state.cso)
 		r600_mark_atom_dirty(rctx, &rctx->rasterizer_state.atom);
-		if (rctx->b.gfx_level == R600)
-			r600_mark_atom_dirty(rctx, &rctx->db_misc_state.atom);
-	}
+	if (rctx->cb_state.nr_samples > 1 && rctx->b.gfx_level == R600)
+		r600_mark_atom_dirty(rctx, &rctx->db_misc_state.atom);
 }
 
 static void r600_emit_cb_misc_state(struct r600_context *rctx, struct r600_atom *atom)
@@ -3149,7 +3162,7 @@ void r600_init_state_functions(struct r600_context *rctx)
 	r600_init_atom(rctx, &rctx->db_state.atom, id++, r600_emit_db_state, 11);
 	r600_init_atom(rctx, &rctx->dsa_state.atom, id++, r600_emit_cso_state, 0);
 	r600_init_atom(rctx, &rctx->poly_offset_state.atom, id++, r600_emit_polygon_offset, 9);
-	r600_init_atom(rctx, &rctx->rasterizer_state.atom, id++, r600_emit_cso_state, 0);
+	r600_init_atom(rctx, &rctx->rasterizer_state.atom, id++, r600_emit_rasterizer_state, 0);
 	r600_add_atom(rctx, &rctx->b.scissors.atom, id++);
 	r600_add_atom(rctx, &rctx->b.viewports.atom, id++);
 	r600_init_atom(rctx, &rctx->config_state.atom, id++, r600_emit_config_state, 3);
