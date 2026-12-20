@@ -225,6 +225,11 @@ if with_amdgpu_virtio
     'virtio/amdgpu_virtio_private.h',
     'virtio/amdgpu_virtio_proto.h')
   link_with += libvdrm
+  if with_platform_windows
+    amd_common_files += files(
+      'amdgpu_vamgr/amdgpu_vamgr.c',
+    )
+  endif
 endif
 
 if dep_elf.found()

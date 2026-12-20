@@ -6,11 +6,16 @@
 #ifndef AMDGPU_VIRTIO_H
 #define AMDGPU_VIRTIO_H
 
+#include "util/detect_os.h"
+
 struct amdvgpu_bo;
 struct amdvgpu_device;
 struct amdvgpu_context;
 typedef struct amdvgpu_device* amdvgpu_device_handle;
 typedef struct amdvgpu_bo* amdvgpu_bo_handle;
+
+enum amd_ip_type;
+struct wddm_device;
 
 struct util_sync_provider;
 
@@ -22,6 +27,13 @@ struct amdvgpu_bo_import_result {
 int amdvgpu_device_initialize(int fd, uint32_t *drm_major, uint32_t *drm_minor,
                               amdvgpu_device_handle* dev,
                               struct util_sync_provider **p);
+#if DETECT_OS_WINDOWS
+int amdvgpu_device_initialize_wddm(struct wddm_device *wddm, uint32_t *drm_major, uint32_t *drm_minor,
+                                   amdvgpu_device_handle* dev);
+int amdvgpu_transfer_many(amdvgpu_device_handle dev, enum amd_ip_type ip_type, int queue_idx,
+                          uint32_t *dst_handles, uint64_t *dst_points, uint32_t num_dst_handles,
+                          uint32_t *src_handles, uint64_t *src_points, uint32_t num_src_handles);
+#endif
 int amdvgpu_device_deinitialize(amdvgpu_device_handle dev);
 int amdvgpu_bo_va_op_raw(amdvgpu_device_handle dev,
                          uint32_t res_id,

@@ -227,6 +227,57 @@ static uint32_t cs_chunk_ib_to_virtio_ring_idx(amdvgpu_device_handle dev,
    return dev->virtio_ring_mapping[ib->ip_type] + ib->ring;
 }
 
+#if DETECT_OS_WINDOWS
+int
+amdvgpu_transfer_many(amdvgpu_device_handle dev, enum amd_ip_type ip_type, int queue_idx,
+                      uint32_t *dst_handles, uint64_t *dst_points, uint32_t num_dst_handles,
+                      uint32_t *src_handles, uint64_t *src_points, uint32_t num_src_handles)
+{
+   assert(dev->virtio_ring_mapping[ip_type] != 0);
+   int virtio_ring_idx = dev->virtio_ring_mapping[ip_type] + queue_idx;
+
+   // TODO: this is stupid
+   struct drm_virtgpu_execbuffer_syncobj *syncobjs = malloc(sizeof(*syncobjs) * (num_src_handles + num_dst_handles));
+   if (!syncobjs) {
+      return -1;
+   }
+
+   struct drm_virtgpu_execbuffer_syncobj *in_syncobjs = syncobjs;
+   struct drm_virtgpu_execbuffer_syncobj *out_syncobjs = syncobjs + num_src_handles;
+
+   for (uint32_t i = 0; i < num_dst_handles; i++) {
+      out_syncobjs[i].handle = dst_handles[i];
+      out_syncobjs[i].flags = 0;
+      out_syncobjs[i].point = dst_points[i];
+   }
+
+   for (uint32_t i = 0; i < num_src_handles; i++) {
+      in_syncobjs[i].handle = src_handles[i];
+      in_syncobjs[i].flags = 0;
+      in_syncobjs[i].point = src_points[i];
+   }
+
+   struct vdrm_execbuf_params vdrm_execbuf_p = {
+      .ring_idx = virtio_ring_idx,
+      .req = NULL,
+      .handles = NULL,
+      .num_handles = 0,
+      .in_syncobjs = in_syncobjs,
+      .out_syncobjs = out_syncobjs,
+      .has_in_fence_fd = 0,
+      .needs_out_fence_fd = 0,
+      .fence_fd = 0,
+      .num_in_syncobjs = num_src_handles,
+      .num_out_syncobjs = num_dst_handles,
+   };
+
+   int ret = vdrm_execbuf(dev->vdev, &vdrm_execbuf_p);
+   free(syncobjs);
+
+   return ret;
+}
+#endif
+
 int
 amdvgpu_cs_submit_raw2(amdvgpu_device_handle dev, uint32_t ctx_id,
                        uint32_t bo_list_handle,

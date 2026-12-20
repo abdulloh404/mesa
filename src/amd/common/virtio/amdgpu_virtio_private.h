@@ -19,6 +19,7 @@
 #include "amdgpu_virtio_proto.h"
 #include "amdgpu_virtio.h"
 
+struct wddm_device;
 struct amdvgpu_host_blob;
 struct amdvgpu_host_blob_allocator;
 
@@ -42,7 +43,10 @@ struct amdvgpu_device {
    int refcount;
    struct amdvgpu_device *next;
 
-   int fd;
+   union {
+      int fd;
+      struct wddm_device *wddm;
+   };
 
    /* Table mapping kms handles to amdvgpu_bo instances.
     * Used to maintain a 1-to-1 mapping between the 2.
