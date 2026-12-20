@@ -807,6 +807,8 @@ anv_update_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
       struct vk_acceleration_structure_build_state *state = &states[i];
       if (state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE)
          continue;
+      if ((state->config.build_flags & VK_BUILD_FLAG_HAS_QUADS) != build_flags)
+         continue;
 
       VK_FROM_HANDLE(vk_acceleration_structure, src, state->build_info->srcAccelerationStructure);
       VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
@@ -837,6 +839,8 @@ anv_update_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
       if (state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE)
+         continue;
+      if ((state->config.build_flags & VK_BUILD_FLAG_HAS_QUADS) != build_flags)
          continue;
 
       VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
