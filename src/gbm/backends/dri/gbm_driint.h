@@ -99,9 +99,10 @@ struct gbm_dri_bo {
 
    struct dri_image *image;
 
-   /* Used for cursors and the swrast front BO */
-   uint32_t handle, size;
    void *map;
+   void *map_data;
+   uint32_t map_stride;
+   uint32_t usage;
 };
 
 struct gbm_dri_surface {
@@ -127,41 +128,4 @@ gbm_dri_surface(struct gbm_surface *surface)
 {
    return (struct gbm_dri_surface *) surface;
 }
-
-static inline void *
-gbm_dri_bo_map_dumb(struct gbm_dri_bo *bo)
-{
-   struct drm_mode_map_dumb map_arg;
-   int ret;
-
-   if (bo->image != NULL)
-      return NULL;
-
-   if (bo->map != NULL)
-      return bo->map;
-
-   memset(&map_arg, 0, sizeof(map_arg));
-   map_arg.handle = bo->handle;
-
-   ret = drmIoctl(bo->base.gbm->v0.fd, DRM_IOCTL_MODE_MAP_DUMB, &map_arg);
-   if (ret)
-      return NULL;
-
-   bo->map = mmap(NULL, bo->size, PROT_WRITE,
-                  MAP_SHARED, bo->base.gbm->v0.fd, map_arg.offset);
-   if (bo->map == MAP_FAILED) {
-      bo->map = NULL;
-      return NULL;
-   }
-
-   return bo->map;
-}
-
-static inline void
-gbm_dri_bo_unmap_dumb(struct gbm_dri_bo *bo)
-{
-   munmap(bo->map, bo->size);
-   bo->map = NULL;
-}
-
 #endif

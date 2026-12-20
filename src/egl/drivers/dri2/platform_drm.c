@@ -479,7 +479,7 @@ swrast_put_image2(struct dri_drawable *driDrawable, int op, int x, int y, int wi
    x_bytes = x * (bpp >> 3);
    width_bytes = width * (bpp >> 3);
 
-   if (gbm_dri_bo_map_dumb(bo) == NULL)
+   if (bo->map == NULL)
       return;
 
    internal_stride = bo->base.v0.stride;
@@ -492,8 +492,6 @@ swrast_put_image2(struct dri_drawable *driDrawable, int op, int x, int y, int wi
       dst += internal_stride;
       src += stride;
    }
-
-   gbm_dri_bo_unmap_dumb(bo);
 }
 
 static void
@@ -522,7 +520,7 @@ swrast_get_image(struct dri_drawable *driDrawable, int x, int y, int width,
    internal_stride = bo->base.v0.stride;
    stride = width_bytes;
 
-   if (gbm_dri_bo_map_dumb(bo) == NULL)
+   if (bo->map == NULL)
       return;
 
    dst = data;
@@ -533,8 +531,6 @@ swrast_get_image(struct dri_drawable *driDrawable, int x, int y, int width,
       dst += stride;
       src += internal_stride;
    }
-
-   gbm_dri_bo_unmap_dumb(bo);
 }
 
 static void
