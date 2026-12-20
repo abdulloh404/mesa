@@ -492,6 +492,11 @@ struct tu_device
    bool use_z24uint_s8uint;
    bool use_lrz;
 
+   /* A fragment shader of fs_switch_label_instrlen units or more has been
+    * used, see tu6_draw_common.
+    */
+   bool long_fs_used;
+
    struct fd_rd_output rd_output;
 
    /* This is an internal queue for mapping/unmapping non-sparse BOs */

@@ -105,6 +105,12 @@ struct fd_dev_info {
        */
       uint32_t instr_cache_size;
 
+      /* Once a fragment shader of this many instrlen units or more has been
+       * used, every new fragment program needs two events before it, see
+       * tu6_draw_common. Zero if not needed.
+       */
+      uint32_t fs_switch_label_instrlen;
+
       bool has_hw_multiview;
 
       bool has_fs_tex_prefetch;
