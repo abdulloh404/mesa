@@ -3720,6 +3720,8 @@ struct anv_descriptor_set_alloc {
    struct anv_state state;
    /* Address from the state */
    struct anv_address addr;
+   /* Pointer to write descriptor */
+   void *mem;
 };
 
 struct anv_descriptor_set {
@@ -3803,6 +3805,10 @@ struct anv_buffer_view {
 struct anv_push_descriptor_set_tracker {
    /** Bitfield of written descriptor bindings */
    uint32_t written;
+   /** Size of the data */
+   uint32_t size;
+   /** Host copy of the descriptor data in device memory */
+   void *data;
 };
 
 struct anv_push_descriptor_set {
@@ -3811,6 +3817,9 @@ struct anv_push_descriptor_set {
    /* Put this field right behind anv_descriptor_set so it fills up the
     * descriptors[0] field. */
    struct anv_descriptor descriptors[MAX_PUSH_DESCRIPTORS];
+
+   /** Command buffer to which the push descriptor set belongs */
+   struct anv_cmd_buffer *cmd_buffer;
 
    /** True if the descriptor set buffer has been referenced by a draw or
     * dispatch command.
@@ -3892,6 +3901,9 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
 
 void
 anv_push_descriptor_set_finish(struct anv_push_descriptor_set *push_set);
+
+void
+anv_push_descriptor_set_flush(struct anv_push_descriptor_set *push_set);
 
 void
 anv_descriptor_set_write_image_view(struct anv_device *device,
