@@ -36,6 +36,7 @@ struct ring {
    int screen;
    Drawable drawable;
    bool loopback;
+   bool try_hosted;
    unsigned nbuffers;
    QDRIRing *ring;
 };
@@ -43,6 +44,9 @@ struct ring {
 /* The list of rings, to find the ring of a drawable. */
 static pthread_mutex_t rings_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct ring *rings;
+
+/* True when the server and this system can host a layer.  Set by drisw_iosurface_probe(). */
+static bool layerhost_usable;
 
 /* The client id that the X server knows this process by.  The calls are the ones that libGL makes for AppleGL. */
 static xp_client_id
@@ -85,6 +89,12 @@ static void
 size_changed(Display *dpy, unsigned int uid, unsigned int width, unsigned int height)
 {
    [NSClassFromString(@"QDRIRing") noteWindowSizeForOwner:dpy uid:uid width:width height:height];
+}
+
+static void
+display_changed(Display *dpy, unsigned int uid, unsigned int display, unsigned int scale)
+{
+   [NSClassFromString(@"QDRIRing") noteDisplayForOwner:dpy uid:uid display:display scale:scale];
 }
 
 static struct ring *
@@ -157,11 +167,27 @@ drisw_iosurface_probe(Display *dpy)
    @autoreleasepool {
       if (!qdri_loader_load())
          return false;
+
+      /* LIBGL_APPLEDRI_LAYERHOST=0 keeps the copy of the X server.  =1 logs when the layer is not possible. */
+      const char *layerhost = getenv("LIBGL_APPLEDRI_LAYERHOST");
+      bool forced = layerhost != NULL && layerhost[0] != '\0' && atoi(layerhost) != 0;
+
+      if (layerhost == NULL || layerhost[0] == '\0' || forced) {
+         layerhost_usable = (capabilities & APPLE_DRI_CAP_CALAYERHOST) &&
+                            [NSClassFromString(@"QDRILayerHost") supported];
+         if (forced && !layerhost_usable)
+            fprintf(stderr, "libGL: LIBGL_APPLEDRI_LAYERHOST=1, but the X server or this system cannot host a layer. "
+                            "Using the IOSurface copy.\n");
+      }
+      else {
+         layerhost_usable = false;
+      }
    }
 
    dispatch_once(&once, ^{
       XAppleDRISetBufferIdleHandler(buffer_idle);
       XAppleDRISetSurfaceSizeHandler(size_changed);
+      XAppleDRISetSurfaceDisplayHandler(display_changed);
    });
    return true;
 }
@@ -242,7 +268,7 @@ fill_buffers(struct ring *r, unsigned nbuffers, struct dri_shared_buffer *buffer
 static void
 begin_registration(struct ring *r)
 {
-   [r->ring beginRegistrationHosted:NO registry:nil timeout:REGISTER_TIMEOUT_SECONDS];
+   [r->ring beginRegistrationHosted:r->try_hosted registry:nil timeout:REGISTER_TIMEOUT_SECONDS];
 }
 
 /* Send the request that makes the server show the ring.  Return true on success. */
@@ -250,6 +276,10 @@ static bool
 send_request(struct ring *r, Display *dpy, int screen, Drawable drawable, unsigned width, unsigned height,
              QDRICookie cookie, unsigned int *uid)
 {
+   if (r->ring.hosted)
+      return XAppleDRICreateHostedSurface(dpy, screen, drawable, client_id(), cookie.bytes, width, height, uid) &&
+             *uid != 0;
+
    return XAppleDRICreateSharedSurface(dpy, screen, drawable, client_id(), cookie.bytes, width, height, r->nbuffers,
                                        QuartzDRISharedSurfaceFormatBGRA8, uid) && *uid != 0;
 }
@@ -294,6 +324,7 @@ drisw_iosurface_ring_create(Display *dpy, int screen, Drawable drawable, unsigne
          r->drawable = drawable;
          r->nbuffers = nbuffers;
          r->loopback = env_is("LIBGL_APPLEDRI_IOSURFACE", "loopback");
+         r->try_hosted = layerhost_usable;
 
          /* The GPU copy writes tightly packed rows, so the pitch must stay at the width of the frame. */
          if (ring_class != Nil)
@@ -329,11 +360,27 @@ drisw_iosurface_ring_create(Display *dpy, int screen, Drawable drawable, unsigne
             break;
 
          if (!send_request(r, dpy, screen, drawable, width, height, cookie, &uid)) {
+            if (r->ring.hosted) {
+               /* A server that does not take the layer gets the copy of the surfaces. */
+               [r->ring discardCookie:cookie];
+               [r->ring unhostLayer];
+               r->try_hosted = false;
+               begin_registration(r);
+               keep_pending(r);
+               return DRI_SHARED_SURFACE_PENDING;
+            }
             [r->ring discardCookie:cookie];
             break;
          }
 
          r->ring.uid = uid;
+         /* The first Changed event came before the reply, when no ring had the uid. */
+         if (r->ring.hosted) {
+            unsigned int display, scale;
+
+            if (XAppleDRIGetSurfaceDisplay(uid, &display, &scale))
+               [r->ring noteDisplay:display scale:scale];
+         }
          if (!fill_buffers(r, nbuffers, buffers))
             break;
          make_live(r);
@@ -347,6 +394,13 @@ drisw_iosurface_ring_create(Display *dpy, int screen, Drawable drawable, unsigne
          QDRICookie unused;
 
          [r->ring takeRegistrationCookie:&unused error:&error];
+         if (r->try_hosted) {
+            /* The layer did not register.  Try the surfaces. */
+            r->try_hosted = false;
+            begin_registration(r);
+            keep_pending(r);
+            return DRI_SHARED_SURFACE_PENDING;
+         }
          fprintf(stderr, "libGL: QDRIRegistry registration failed: %s\n", error.localizedDescription.UTF8String);
          break;
       }
@@ -374,12 +428,14 @@ drisw_iosurface_ring_acquire(void *ptr)
 {
    struct ring *r = ptr;
    struct timespec start;
+   bool hosted = r->ring.hosted;
    /* A server that does not answer must not hang the application.  The ring measures how long the server needs. */
    long timeout_ms = (long) (r->ring.idleTimeout * 1000);
 
    clock_gettime(CLOCK_MONOTONIC, &start);
    for (;;) {
-      NSInteger index = [r->ring acquireBuffer];
+      /* The GPU frees the buffers of a hosted ring, and the server sends no event. */
+      NSInteger index = hosted ? [r->ring acquireBufferWithTimeout:0.005] : [r->ring acquireBuffer];
 
       if (index >= 0)
          return (unsigned) index;
@@ -394,6 +450,9 @@ drisw_iosurface_ring_acquire(void *ptr)
          }
          return (unsigned) [r->ring stealBuffer];
       }
+
+      if (hosted)
+         continue;
 
       /* The idle event arrives in the event stream.  Read it, and let the handler clear the flag. */
       struct pollfd pfd = {.fd = ConnectionNumber(r->dpy), .events = POLLIN};
@@ -434,6 +493,14 @@ drisw_iosurface_ring_present(void *ptr, unsigned index, unsigned x, unsigned y, 
    if (r->loopback) {
       dump_frame(r, index);
       [r->ring releaseBuffer:index];
+      return;
+   }
+
+   if (r->ring.hosted) {
+      /* The buffer is ready, because the driver waited for its copy.  The server needs no request: it shows the layer.
+       * The window server composites the whole layer, so the damage does not matter.  The buffer is free again when the
+       * GPU has copied it. */
+      [r->ring presentHostedBuffer:index];
       return;
    }
 
