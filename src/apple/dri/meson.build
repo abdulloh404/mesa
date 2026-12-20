@@ -25,6 +25,16 @@ quartz_dri_compile_args = ['-DQDRI_BUNDLE_PREFIX="' + quartz_dri_bundle_prefix +
 
 subdir('QuartzDRI')
 
+# The loader of libGL.  libGL loads libQuartzDRI.dylib with dlopen at run time, so that it still works where the
+# library is absent.  The default path is the installed one.  AppleGL and zink link this one copy.
+inc_qdri_loader = include_directories('loader')
+libqdri_loader = static_library(
+  'qdri_loader',
+  ['loader/qdri_loader.c', 'loader/qdri_loader.h'],
+  c_args : ['-DQDRI_LIBRARY_PATH="' + get_option('prefix') / get_option('libdir') / 'libQuartzDRI.dylib' + '"'],
+  gnu_symbol_visibility : 'hidden',
+  build_by_default : false,
+)
 subdir('quartzdriregistryd')
 if get_option('build-tests')
   subdir('tests')
