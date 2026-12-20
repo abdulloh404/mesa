@@ -124,7 +124,6 @@ gitlab-ci*.yml @eric
 
 # Apple
 /src/glx/apple @jeremyhu
-/src/glx/applegl_glx.c @jeremyhu
 
 # Asahi
 /src/asahi/ @alyssa @marysaka @jannau

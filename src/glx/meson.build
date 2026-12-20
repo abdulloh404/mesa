@@ -71,9 +71,9 @@ if with_dri_platform == 'drm' or with_dri_platform == 'pseudo-drm'
 endif
 
 if with_dri_platform == 'apple'
-  files_libglx += files('applegl_glx.c')
+  files_libglx += files('apple/applegl/applegl_glx.c')
   extra_libs_libglx += libappleglx
-  # applegl_glx.c includes apple/apple_glx_*.h, which reference deprecated CGL types.
+  # applegl_glx.c includes apple_glx_*.h, which reference deprecated CGL types.
   c_args_libglx += ['-DGL_SILENCE_DEPRECATION']
 elif with_dri_platform == 'windows'
   files_libglx += files('driwindows_glx.c')
