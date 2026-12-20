@@ -732,7 +732,6 @@ spec@glsl-1.30@execution@range_analysis_fsat_of_nan,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection texture(bias) 1darrayshadow,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection texture(bias) cubeshadow,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection texturegrad cube,Fail
-spec@glsl-1.30@execution@tex-miplevel-selection texturegrad cubeshadow,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection texturelod 1darrayshadow,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection texturelodoffset 1darrayshadow,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection textureoffset(bias) 1darrayshadow,Fail
