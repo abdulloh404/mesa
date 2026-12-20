@@ -1881,16 +1881,11 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
             anv_physical_device_get_internal_surface_state_pool_va(pdevice)->addr;
       }
 
-      uint32_t surface_size, sampler_size;
-      anv_descriptor_set_layout_descriptor_buffer_size(layout, 0,
-                                                       &surface_size,
-                                                       &sampler_size);
-
       /* The previous buffer is either actively used by some GPU command (so
        * we can't modify it) or is too small.  Allocate a new one.
        */
-      struct anv_state desc_surface_mem =
-         anv_state_stream_alloc(push_stream, surface_size, ANV_UBO_ALIGNMENT);
+      struct anv_state desc_surface_mem = anv_state_stream_alloc(
+         push_stream, layout->descriptor_buffer_surface_size, ANV_UBO_ALIGNMENT);
       if (desc_surface_mem.map == NULL)
          return false;
 
@@ -1916,16 +1911,11 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
       assert(!pdevice->indirect_descriptors);
       struct anv_state_stream *push_stream = &cmd_buffer->dynamic_state_stream;
 
-      uint32_t surface_size, sampler_size;
-      anv_descriptor_set_layout_descriptor_buffer_size(layout, 0,
-                                                       &surface_size,
-                                                       &sampler_size);
-
       /* The previous buffer is either actively used by some GPU command (so
        * we can't modify it) or is too small.  Allocate a new one.
        */
-      struct anv_state desc_sampler_mem =
-         anv_state_stream_alloc(push_stream, sampler_size, ANV_SAMPLER_STATE_SIZE);
+      struct anv_state desc_sampler_mem = anv_state_stream_alloc(
+         push_stream, layout->descriptor_buffer_sampler_size, ANV_SAMPLER_STATE_SIZE);
       if (desc_sampler_mem.map == NULL)
          return false;
 
