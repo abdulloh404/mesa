@@ -6797,9 +6797,24 @@ void anv_image_view_init(struct anv_device *device,
 
 void anv_image_view_finish(struct anv_image_view *iview);
 
-enum isl_format
+static inline enum isl_format
 anv_isl_format_for_descriptor_type(const struct anv_device *device,
-                                   VkDescriptorType type);
+                                   VkDescriptorType type)
+{
+   switch (type) {
+   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+      return intel_indirect_ubos_use_sampler(device->info) ?
+             ISL_FORMAT_R32G32B32A32_FLOAT : ISL_FORMAT_RAW;
+
+   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+      return ISL_FORMAT_RAW;
+
+   default:
+      UNREACHABLE("Invalid descriptor type");
+   }
+}
 
 static inline isl_surf_usage_flags_t
 anv_isl_usage_for_descriptor_type(const VkDescriptorType type)

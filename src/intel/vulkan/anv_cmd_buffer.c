@@ -1018,25 +1018,6 @@ void anv_CmdBindTransformFeedbackBuffers2EXT(
    }
 }
 
-enum isl_format
-anv_isl_format_for_descriptor_type(const struct anv_device *device,
-                                   VkDescriptorType type)
-{
-   switch (type) {
-   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
-   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
-      return intel_indirect_ubos_use_sampler(device->info) ?
-             ISL_FORMAT_R32G32B32A32_FLOAT : ISL_FORMAT_RAW;
-
-   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
-      return ISL_FORMAT_RAW;
-
-   default:
-      UNREACHABLE("Invalid descriptor type");
-   }
-}
-
 struct anv_state
 anv_cmd_buffer_emit_dynamic(struct anv_cmd_buffer *cmd_buffer,
                             const void *data, uint32_t size, uint32_t alignment)
