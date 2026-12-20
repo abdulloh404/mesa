@@ -120,13 +120,17 @@ vdrm_execbuf(struct vdrm_device *vdev, struct vdrm_execbuf_params *p)
 
    simple_mtx_lock(&vdev->eb_lock);
 
-   p->req->seqno = ++vdev->next_seqno;
+   if (p->req)
+      p->req->seqno = ++vdev->next_seqno;
 
    ret = vdev->funcs->flush_locked(vdev, NULL);
    if (ret)
       goto out_unlock;
 
-   ret = vdev->funcs->execbuf_locked(vdev, p, p->req, p->req->len);
+   if (p->req)
+      ret = vdev->funcs->execbuf_locked(vdev, p, p->req, p->req->len);
+   else
+      ret = vdev->funcs->execbuf_locked(vdev, p, NULL, 0);
 
 out_unlock:
    simple_mtx_unlock(&vdev->eb_lock);
