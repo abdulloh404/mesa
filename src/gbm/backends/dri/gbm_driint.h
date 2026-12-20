@@ -52,8 +52,6 @@ struct gbm_dri_device {
    char *driver_name; /* Name of the DRI module, without the _dri suffix */
    bool software; /* A software driver was loaded */
    bool swrast; /* this is swrast */
-   bool has_dmabuf_import;
-   bool has_dmabuf_export;
    bool has_compression_modifiers;
 
    struct dri_screen *screen;

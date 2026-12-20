@@ -391,19 +391,6 @@ gbm_dri_is_format_supported(struct gbm_device *gbm,
    if (gbm_format_to_pipe_format(format) == 0)
       return 0;
 
-   /* If there is no query, fall back to the small table which was originally
-    * here. */
-   if (!dri->has_dmabuf_import) {
-      switch (format) {
-      case GBM_FORMAT_XRGB8888:
-      case GBM_FORMAT_ARGB8888:
-      case GBM_FORMAT_XBGR8888:
-         return 1;
-      default:
-         return 0;
-      }
-   }
-
    /* This returns false if the format isn't supported */
    if (!dri_query_dma_buf_modifiers(dri->screen, format, 0, NULL, NULL,
                                          &count))
@@ -426,9 +413,6 @@ gbm_dri_get_format_modifier_plane_count(struct gbm_device *gbm,
 {
    struct gbm_dri_device *dri = gbm_dri_device(gbm);
    uint64_t plane_count;
-
-   if (!dri->has_dmabuf_import)
-      return -1;
 
    format = core->v0.format_canonicalize(format);
    if (gbm_format_to_pipe_format(format) == 0)
@@ -536,15 +520,6 @@ gbm_dri_bo_get_plane_fd(struct gbm_bo *_bo, int plane)
    struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
    int fd = -1;
 
-   if (!dri->has_dmabuf_import) {
-      /* Preserve legacy behavior if plane is 0 */
-      if (plane == 0)
-         return gbm_dri_bo_get_fd(_bo);
-
-      errno = ENOSYS;
-      return -1;
-   }
-
    /* dumb BOs can only utilize non-planar formats */
    if (!bo->image) {
       errno = EINVAL;
@@ -575,15 +550,6 @@ gbm_dri_bo_get_stride(struct gbm_bo *_bo, int plane)
    struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
    struct dri_image *image;
    int stride = 0;
-
-   if (!dri->has_dmabuf_import) {
-      /* Preserve legacy behavior if plane is 0 */
-      if (plane == 0)
-         return _bo->v0.stride;
-
-      errno = ENOSYS;
-      return 0;
-   }
 
    if (plane >= get_number_planes(dri, bo->image)) {
       errno = EINVAL;
@@ -689,11 +655,6 @@ gbm_dri_bo_import(struct gbm_device *gbm,
    struct dri_image *image;
    unsigned dri_use = 0;
    int gbm_format;
-
-   if (!dri->has_dmabuf_import) {
-      errno = ENOSYS;
-      return NULL;
-   }
 
    switch (type) {
 #if HAVE_BIND_WL_DISPLAY
@@ -915,7 +876,7 @@ gbm_dri_bo_create(struct gbm_device *gbm,
 
    format = core->v0.format_canonicalize(format);
 
-   if (usage & GBM_BO_USE_WRITE || !dri->has_dmabuf_export)
+   if (usage & GBM_BO_USE_WRITE)
       return create_dumb(gbm, width, height, format, usage);
 
    bo = calloc(1, sizeof *bo);
@@ -1252,12 +1213,11 @@ dri_device_create(int fd, uint32_t gbm_backend_version)
 
    struct dri_screen *screen = dri->screen;
    struct pipe_screen *pscreen = screen->base.screen;
-#ifdef HAVE_LIBDRM
-   if (pscreen->caps.dmabuf & DRM_PRIME_CAP_IMPORT)
-      dri->has_dmabuf_import = true;
-   if (pscreen->caps.dmabuf & DRM_PRIME_CAP_EXPORT)
-      dri->has_dmabuf_export = true;
-#endif
+
+   if (pscreen->caps.dmabuf & (DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT)
+                           != (DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT))
+      goto err_dri;
+
    dri->has_compression_modifiers = pscreen->query_compression_rates &&
                                     pscreen->query_compression_modifiers;
 
