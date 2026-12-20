@@ -3223,6 +3223,10 @@ zink_buffer_map(struct pipe_context *pctx,
                      u_upload_clone_clientptr(upload_ctx,
                                               upload_ctx->stream_uploader,
                                               &clientptr_heap->b.b);
+                  if (!upload_ctx->clientptr_uploader) {
+                     mesa_loge("zink: client-pointer upload manager allocation failed");
+                     goto fail;
+                  }
                }
 
                u_upload_alloc_clientptr_ref(upload_ctx->clientptr_uploader, box->width,
