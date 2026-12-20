@@ -2272,10 +2272,10 @@ void r600_init_atom_start_cs(struct r600_context *rctx)
 		num_vs_threads = 60;
 		num_gs_threads = 4;
 		num_es_threads = 4;
-		num_ps_stack_entries = 128;
-		num_vs_stack_entries = 128;
-		num_gs_stack_entries = 0;
-		num_es_stack_entries = 0;
+		num_ps_stack_entries = 64;
+		num_vs_stack_entries = 64;
+		num_gs_stack_entries = 64;
+		num_es_stack_entries = 64;
 		break;
 	case CHIP_RV710:
 		num_ps_gprs = 192;
@@ -2287,10 +2287,10 @@ void r600_init_atom_start_cs(struct r600_context *rctx)
 		num_vs_threads = 48;
 		num_gs_threads = 4;
 		num_es_threads = 4;
-		num_ps_stack_entries = 128;
-		num_vs_stack_entries = 128;
-		num_gs_stack_entries = 0;
-		num_es_stack_entries = 0;
+		num_ps_stack_entries = 64;
+		num_vs_stack_entries = 64;
+		num_gs_stack_entries = 64;
+		num_es_stack_entries = 64;
 		break;
 	}
 
