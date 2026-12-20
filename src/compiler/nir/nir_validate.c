@@ -185,7 +185,7 @@ validate_assert_impl(validate_state *state, bool cond, const char *str,
 }
 
 #define validate_assert(state, cond) \
-   validate_assert_impl(state, (cond), #cond, __FILE__, __LINE__)
+   validate_assert_impl(state, !!(cond), #cond, __FILE__, __LINE__)
 
 static void
 validate_num_components(validate_state *state, unsigned num_components)
@@ -1896,7 +1896,7 @@ validate_var_decl(nir_variable *var, nir_variable_mode valid_modes,
       /* The "compact" flag is only valid on arrays of scalars. */
       assert(glsl_type_is_array(var->type));
 
-      const struct glsl_type *type = glsl_get_array_element(var->type);
+      ASSERTED const struct glsl_type *type = glsl_get_array_element(var->type);
       if (nir_is_arrayed_io(var, state->shader->info.stage)) {
          assert(glsl_type_is_array(type));
          assert(glsl_type_is_scalar(glsl_get_array_element(type)));
@@ -2127,7 +2127,7 @@ typedef struct {
 static void
 validate_live_defs(nir_function_impl *impl, validate_state *state)
 {
-   nir_metadata valid_metadata = impl->valid_metadata;
+   ASSERTED nir_metadata valid_metadata = impl->valid_metadata;
 
    /* Preserve live defs */
    block_liveness_metadata *blocks = ralloc_array(state->mem_ctx, block_liveness_metadata,
@@ -2189,7 +2189,7 @@ typedef struct {
 static void
 validate_divergence(nir_function_impl *impl, validate_state *state)
 {
-   nir_metadata valid_metadata = impl->valid_metadata;
+   ASSERTED nir_metadata valid_metadata = impl->valid_metadata;
 
    /* Preserve divergence information. */
    unsigned num_blocks = impl->num_blocks;
@@ -2301,7 +2301,7 @@ are_loop_terminators_equal(const nir_loop_terminator *a, const nir_loop_terminat
 static void
 validate_loop_info(nir_function_impl *impl, validate_state *state)
 {
-   nir_metadata valid_metadata = impl->valid_metadata;
+   ASSERTED nir_metadata valid_metadata = impl->valid_metadata;
 
    /* Preserve loop info */
    struct hash_table *loops = _mesa_pointer_hash_table_create(state->mem_ctx);
