@@ -3538,6 +3538,14 @@ st_texture_storage(struct gl_context *ctx,
          }
       }
 
+      /* The format has no MSAA support, but 1 sample is still valid. */
+      if (!found && texImage->NumSamples == 1 &&
+          screen->is_format_supported(screen, fmt, ptarget, 1, 1,
+                                      PIPE_BIND_SAMPLER_VIEW)) {
+         num_samples = 1;
+         found = true;
+      }
+
       if (!found) {
          _mesa_error(st->ctx, GL_INVALID_OPERATION, "%s(format/samplecount not supported)", func);
          return GL_FALSE;
