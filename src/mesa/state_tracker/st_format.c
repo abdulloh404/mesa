@@ -496,7 +496,7 @@ static const struct format_mapping format_map[] = {
    },
    {
       { GL_SR8_EXT, 0 },
-      { PIPE_FORMAT_R8_SRGB, 0 }
+      { PIPE_FORMAT_R8_SRGB, DEFAULT_SRGBA_FORMATS }
    },
    {
       { GL_SRG8_EXT, 0 },
