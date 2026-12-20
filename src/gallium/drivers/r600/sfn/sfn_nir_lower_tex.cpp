@@ -124,6 +124,12 @@ r600_nir_lower_int_tg4(nir_shader *shader)
    return progress;
 }
 
+/* nir_tex_instr::backend_flags: the gradients of this cube lookup were made
+ * from a LOD. They are not derivatives of the direction, so they must not be
+ * projected onto the face.
+ */
+#define R600_TEX_FACE_GRADIENTS 1
+
 static bool
 lower_txl_txf_array_or_cube(nir_builder *b, nir_tex_instr *tex)
 {
@@ -182,6 +188,9 @@ lower_txl_txf_array_or_cube(nir_builder *b, nir_tex_instr *tex)
       nir_tex_instr_remove_src(tex, min_lod_idx);
    nir_tex_instr_add_src(tex, nir_tex_src_ddx, grad);
    nir_tex_instr_add_src(tex, nir_tex_src_ddy, grad);
+
+   if (tex->sampler_dim == GLSL_SAMPLER_DIM_CUBE)
+      tex->backend_flags |= R600_TEX_FACE_GRADIENTS;
 
    tex->op = nir_texop_txd;
    return true;
@@ -246,6 +255,45 @@ r600_nir_lower_cube_to_2darray_filer(const nir_instr *instr, const void *_option
    }
 }
 
+/* Select the face's sc/tc/ma components of a cube-space derivative,
+ * with the signs cube_amd applies to the coordinate itself. Copied
+ * from build_cube_select() in ac_nir_lower_tex_coords.c.
+ */
+static void
+r600_build_cube_select(nir_builder *b, nir_def *ma, nir_def *id, nir_def *deriv,
+                       nir_def **out_ma, nir_def **out_sc, nir_def **out_tc)
+{
+   nir_def *deriv_x = nir_channel(b, deriv, 0);
+   nir_def *deriv_y = nir_channel(b, deriv, 1);
+   nir_def *deriv_z = nir_channel(b, deriv, 2);
+
+   nir_def *is_ma_positive = nir_fge_imm(b, ma, 0.0);
+   nir_def *sgn_ma =
+      nir_bcsel(b, is_ma_positive, nir_imm_float(b, 1.0), nir_imm_float(b, -1.0));
+   nir_def *neg_sgn_ma = nir_fneg(b, sgn_ma);
+
+   nir_def *face_id_half = nir_fmul_imm(b, id, 0.5);
+   nir_def *face_id_pos = nir_ftrunc(b, face_id_half);
+   nir_def *face_neg = nir_fneu(b, face_id_pos, face_id_half);
+   nir_def *is_ma_z = nir_fge_imm(b, face_id_pos, 2.0);
+   nir_def *is_ma_y = nir_fge_imm(b, face_id_pos, 1.0);
+   is_ma_y = nir_iand(b, is_ma_y, nir_inot(b, is_ma_z));
+   nir_def *is_not_ma_x = nir_ior(b, is_ma_z, is_ma_y);
+
+   nir_def *tmp = nir_bcsel(b, is_not_ma_x, deriv_x, deriv_z);
+   nir_def *sgn =
+      nir_bcsel(b, is_ma_y, nir_imm_float(b, 1.0), nir_bcsel(b, is_ma_z, sgn_ma, neg_sgn_ma));
+   *out_sc = nir_fmul(b, tmp, sgn);
+
+   tmp = nir_bcsel(b, is_ma_y, deriv_z, deriv_y);
+   sgn = nir_bcsel(b, is_ma_y, sgn_ma, nir_imm_float(b, -1.0));
+   *out_tc = nir_fmul(b, tmp, sgn);
+
+   tmp = nir_bcsel(b, is_ma_z, deriv_z, nir_bcsel(b, is_ma_y, deriv_y, deriv_x));
+   sgn = nir_bcsel(b, face_neg, nir_imm_float(b, -1.0), sgn_ma);
+   *out_ma = nir_fmul_imm(b, nir_fmul(b, tmp, sgn), 2.0);
+}
+
 static nir_def *
 r600_nir_lower_cube_to_2darray_impl(nir_builder *b, nir_instr *instr, void *_options)
 {
@@ -269,14 +317,33 @@ r600_nir_lower_cube_to_2darray_impl(nir_builder *b, nir_instr *instr, void *_opt
          nir_fmad(b, nir_fmax(b, slice, nir_imm_float(b, 0.0)), nir_imm_float(b, 8.0), z);
    }
 
-   if (tex->op == nir_texop_txd) {
-      int ddx_idx = nir_tex_instr_src_index(tex, nir_tex_src_ddx);
-      nir_src_rewrite(&tex->src[ddx_idx].src,
-                      nir_fmul_imm(b, tex->src[ddx_idx].src.ssa, 0.5));
+   if (tex->op == nir_texop_txd && (tex->backend_flags & R600_TEX_FACE_GRADIENTS)) {
+      for (unsigned i = 0; i < 2; i++) {
+         int idx = nir_tex_instr_src_index(tex, i ? nir_tex_src_ddy : nir_tex_src_ddx);
+         nir_src_rewrite(&tex->src[idx].src,
+                         nir_fmul_imm(b, tex->src[idx].src.ssa, 0.5));
+      }
+      tex->backend_flags &= ~R600_TEX_FACE_GRADIENTS;
+   } else if (tex->op == nir_texop_txd) {
+      /* Project the 3D derivatives onto the selected face, like
+       * ac_nir_lower_tex_coords does: for the face coordinate
+       * s = sc / |ma|, ds = dsc / |ma| - s * dma / |ma|.
+       */
+      nir_def *ma = nir_channel(b, cubed, 2);
+      nir_def *invma = nir_frcp(b, nir_fabs(b, ma));
+      nir_def *sc = nir_fmul(b, nir_channel(b, cubed, 1), invma);
+      nir_def *tc = nir_fmul(b, nir_channel(b, cubed, 0), invma);
+      nir_def *id = nir_channel(b, cubed, 3);
 
-      int ddy_idx = nir_tex_instr_src_index(tex, nir_tex_src_ddy);
-      nir_src_rewrite(&tex->src[ddy_idx].src,
-                      nir_fmul_imm(b, tex->src[ddy_idx].src.ssa, 0.5));
+      for (unsigned i = 0; i < 2; i++) {
+         int idx = nir_tex_instr_src_index(tex, i ? nir_tex_src_ddy : nir_tex_src_ddx);
+         nir_def *d_ma, *d_sc, *d_tc;
+         r600_build_cube_select(b, ma, id, tex->src[idx].src.ssa, &d_ma, &d_sc, &d_tc);
+         d_ma = nir_fmul(b, d_ma, invma);
+         nir_def *x = nir_fsub(b, nir_fmul(b, d_sc, invma), nir_fmul(b, d_ma, sc));
+         nir_def *y = nir_fsub(b, nir_fmul(b, d_tc, invma), nir_fmul(b, d_ma, tc));
+         nir_src_rewrite(&tex->src[idx].src, nir_vec3(b, x, y, nir_imm_float(b, 0.0)));
+      }
    }
 
    auto new_coord = nir_vec3(b, nir_channel(b, xy, 0), nir_channel(b, xy, 1), z);
