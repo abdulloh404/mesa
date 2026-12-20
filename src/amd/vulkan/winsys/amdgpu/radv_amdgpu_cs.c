@@ -6,7 +6,9 @@
  */
 
 #include <assert.h>
+#ifndef _WIN32
 #include <libsync.h>
+#endif
 #include <pthread.h>
 #include <stdlib.h>
 #include "drm-uapi/amdgpu_drm.h"
@@ -25,7 +27,13 @@
 #include "radv_winsys_cs.h"
 #include "radv_radeon_winsys.h"
 #include "sid.h"
+
+#ifdef _WIN32
+#include "vk_wddm2_monitored_fence.h"
+#include "ac_virtio_wddm.h"
+#else
 #include "vk_drm_syncobj.h"
+#endif
 #include "vk_sync.h"
 #include "vk_sync_dummy.h"
 
@@ -58,7 +66,9 @@ struct radv_amdgpu_cs {
 };
 
 struct radv_winsys_sem_counts {
+#ifndef _WIN32
    uint32_t syncobj_count;
+#endif
    uint32_t timeline_syncobj_count;
    uint32_t *syncobj;
    uint64_t *points;
@@ -637,6 +647,20 @@ radv_amdgpu_cs_submit_zero(struct radv_amdgpu_ctx *ctx, enum amd_ip_type ip_type
    if (!queue_syncobj)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
+#ifdef _WIN32
+   assert(sem_info->signal.timeline_syncobj_count > 0);
+   ctx->queue_syncobj_wait[hw_ip][queue_idx] = true;
+
+   ret = ac_virtio_wddm_transfer_many(ctx->ws->dev, hw_ip, queue_idx,
+                                      sem_info->signal.syncobj,
+                                      sem_info->signal.points,
+                                      sem_info->signal.timeline_syncobj_count,
+                                      sem_info->wait.syncobj,
+                                      sem_info->wait.points,
+                                      sem_info->wait.timeline_syncobj_count);
+
+   return ret ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
+#else
    if (sem_info->wait.syncobj_count || sem_info->wait.timeline_syncobj_count) {
       int fd;
       ret = ac_drm_cs_syncobj_export_sync_file(ctx->ws->dev, queue_syncobj, &fd);
@@ -719,6 +743,7 @@ radv_amdgpu_cs_submit_zero(struct radv_amdgpu_ctx *ctx, enum amd_ip_type ip_type
          return VK_ERROR_DEVICE_LOST;
    }
    return VK_SUCCESS;
+#endif
 }
 
 static VkResult
@@ -731,10 +756,10 @@ radv_amdgpu_winsys_cs_submit(struct radeon_winsys_ctx *_ctx, const struct radv_w
    VkResult result;
    unsigned wait_idx = 0, signal_idx = 0;
 
-   STACK_ARRAY(uint64_t, wait_points, wait_count);
-   STACK_ARRAY(uint32_t, wait_syncobj, wait_count);
-   STACK_ARRAY(uint64_t, signal_points, signal_count);
-   STACK_ARRAY(uint32_t, signal_syncobj, signal_count);
+   STACK_ARRAY(uint64_t, wait_points, wait_count + 1);
+   STACK_ARRAY(uint32_t, wait_syncobj, wait_count + 1);
+   STACK_ARRAY(uint64_t, signal_points, signal_count + 1);
+   STACK_ARRAY(uint32_t, signal_syncobj, signal_count + 1);
 
    if (!wait_points || !wait_syncobj || !signal_points || !signal_syncobj) {
       result = VK_ERROR_OUT_OF_HOST_MEMORY;
@@ -745,9 +770,18 @@ radv_amdgpu_winsys_cs_submit(struct radeon_winsys_ctx *_ctx, const struct radv_w
       if (waits[i].sync->type == &vk_sync_dummy_type)
          continue;
 
-      assert(vk_sync_type_is_drm_syncobj(waits[i].sync->type));
-      wait_syncobj[wait_idx] = ((struct vk_drm_syncobj *)waits[i].sync)->syncobj;
+#ifdef _WIN32
+      const struct vk_wddm2_monitored_fence *syncobj = vk_sync_as_wddm2_monitored_fence(waits[i].sync);
+      assert(syncobj);
+      wait_syncobj[wait_idx] = syncobj->handle;
+      wait_points[wait_idx] = vk_wddm2_monitored_fence_wait_value(&waits[i]);
+#else
+      const struct vk_drm_syncobj *syncobj = vk_sync_as_drm_syncobj(waits[i].sync);
+      assert(syncobj);
+      wait_syncobj[wait_idx] = syncobj->syncobj;
       wait_points[wait_idx] = waits[i].wait_value;
+#endif
+
       ++wait_idx;
    }
 
@@ -755,8 +789,16 @@ radv_amdgpu_winsys_cs_submit(struct radeon_winsys_ctx *_ctx, const struct radv_w
       if (signals[i].sync->type == &vk_sync_dummy_type)
          continue;
 
-      assert(vk_sync_type_is_drm_syncobj(signals[i].sync->type));
-      signal_syncobj[signal_idx] = ((struct vk_drm_syncobj *)signals[i].sync)->syncobj;
+#ifdef _WIN32
+      const struct vk_wddm2_monitored_fence *syncobj = vk_sync_as_wddm2_monitored_fence(signals[i].sync);
+      assert(syncobj);
+      signal_syncobj[signal_idx] = syncobj->handle;
+      signal_points[signal_idx] = vk_wddm2_monitored_fence_signal_value(&signals[i]);
+#else
+      const struct vk_drm_syncobj *syncobj = vk_sync_as_drm_syncobj(signals[i].sync);
+      assert(syncobj);
+      signal_syncobj[signal_idx] = syncobj->syncobj;
+#endif
       signal_points[signal_idx] = signals[i].signal_value;
       ++signal_idx;
    }
@@ -764,8 +806,30 @@ radv_amdgpu_winsys_cs_submit(struct radeon_winsys_ctx *_ctx, const struct radv_w
    assert(signal_idx <= signal_count);
    assert(wait_idx <= wait_count);
 
+#ifdef _WIN32
+   assert(ws->info.has_timeline_syncobj);
+
+   uint32_t queue_syncobj = radv_amdgpu_ctx_queue_syncobj(ctx, submit->ip_type, submit->queue_index);
+   uint64_t *queue_point = &ctx->queue_point[submit->ip_type][submit->queue_index];
+
+   if (ctx->queue_syncobj_wait[submit->ip_type][submit->queue_index] && *queue_point > 1) {
+      wait_syncobj[wait_idx] = queue_syncobj;
+      wait_points[wait_idx] = *queue_point;
+      ++wait_idx;
+   }
+
+   {
+      signal_syncobj[signal_idx] = queue_syncobj;
+      signal_points[signal_idx] = ++*queue_point;
+      ++signal_idx;
+   }
+
+   const uint32_t wait_timeline_syncobj_count = wait_idx;
+   const uint32_t signal_timeline_syncobj_count = signal_idx;
+#else
    const uint32_t wait_timeline_syncobj_count = ws->info.has_timeline_syncobj ? wait_idx : 0;
    const uint32_t signal_timeline_syncobj_count = ws->info.has_timeline_syncobj ? signal_idx : 0;
+#endif
 
    struct radv_winsys_sem_info sem_info = {
       .wait =
@@ -773,14 +837,18 @@ radv_amdgpu_winsys_cs_submit(struct radeon_winsys_ctx *_ctx, const struct radv_w
             .points = wait_points,
             .syncobj = wait_syncobj,
             .timeline_syncobj_count = wait_timeline_syncobj_count,
+#ifndef _WIN32
             .syncobj_count = wait_idx - wait_timeline_syncobj_count,
+#endif
          },
       .signal =
          {
             .points = signal_points,
             .syncobj = signal_syncobj,
             .timeline_syncobj_count = signal_timeline_syncobj_count,
+#ifndef _WIN32
             .syncobj_count = signal_idx - signal_timeline_syncobj_count,
+#endif
          },
       .cs_emit_wait = true,
       .cs_emit_signal = true,
@@ -887,6 +955,9 @@ radv_amdgpu_ctx_queue_syncobj(struct radv_amdgpu_ctx *ctx, unsigned ip, unsigned
    uint32_t *syncobj = &ctx->queue_syncobj[ip][ring];
    if (!*syncobj) {
       ac_drm_cs_create_syncobj2(ctx->ws->dev, DRM_SYNCOBJ_CREATE_SIGNALED, syncobj);
+#ifdef _WIN32
+      ctx->queue_point[ip][ring] = 1;
+#endif
    }
    return *syncobj;
 }
@@ -959,6 +1030,7 @@ radv_amdgpu_ctx_set_pstate(struct radeon_winsys_ctx *rwctx, enum radeon_ctx_psta
    return 0;
 }
 
+#ifndef _WIN32
 static void *
 radv_amdgpu_cs_alloc_syncobj_chunk(struct radv_winsys_sem_counts *counts, uint32_t queue_syncobj,
                                    struct drm_amdgpu_cs_chunk *chunk, int chunk_id)
@@ -981,17 +1053,24 @@ radv_amdgpu_cs_alloc_syncobj_chunk(struct radv_winsys_sem_counts *counts, uint32
    chunk->chunk_data = (uint64_t)(uintptr_t)syncobj;
    return syncobj;
 }
+#endif
 
 static void *
 radv_amdgpu_cs_alloc_timeline_syncobj_chunk(struct radv_winsys_sem_counts *counts, uint32_t queue_syncobj,
                                             struct drm_amdgpu_cs_chunk *chunk, int chunk_id)
 {
-   uint32_t count = counts->syncobj_count + counts->timeline_syncobj_count + (queue_syncobj ? 1 : 0);
+#ifdef _WIN32
+   const uint32_t binary_count = 0;
+#else
+   const uint32_t binary_count = counts->syncobj_count;
+#endif
+
+   uint32_t count = binary_count + counts->timeline_syncobj_count + (queue_syncobj ? 1 : 0);
    struct drm_amdgpu_cs_chunk_syncobj *syncobj = malloc(sizeof(struct drm_amdgpu_cs_chunk_syncobj) * count);
    if (!syncobj)
       return NULL;
 
-   for (unsigned i = 0; i < counts->syncobj_count; i++) {
+   for (unsigned i = 0; i < binary_count; i++) {
       struct drm_amdgpu_cs_chunk_syncobj *sem = &syncobj[i];
       sem->handle = counts->syncobj[i];
       sem->flags = 0;
@@ -999,8 +1078,8 @@ radv_amdgpu_cs_alloc_timeline_syncobj_chunk(struct radv_winsys_sem_counts *count
    }
 
    for (unsigned i = 0; i < counts->timeline_syncobj_count; i++) {
-      struct drm_amdgpu_cs_chunk_syncobj *sem = &syncobj[i + counts->syncobj_count];
-      sem->handle = counts->syncobj[i + counts->syncobj_count];
+      struct drm_amdgpu_cs_chunk_syncobj *sem = &syncobj[i + binary_count];
+      sem->handle = counts->syncobj[i + binary_count];
       sem->flags = DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT;
       sem->point = counts->points[i];
    }
@@ -1067,15 +1146,24 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
    assert(chunk_data[request->number_of_ibs - 1].ib_data.ip_type == request->ip_type);
 
    if (sem_info->cs_emit_wait &&
+#ifdef _WIN32
+       sem_info->wait.timeline_syncobj_count) {
+      uint32_t queue_wait_syncobj = 0;
+#else
        (sem_info->wait.timeline_syncobj_count || sem_info->wait.syncobj_count || *queue_syncobj_wait)) {
       uint32_t queue_wait_syncobj = *queue_syncobj_wait ? queue_syncobj : 0;
+#endif
 
       if (ctx->ws->info.has_timeline_syncobj) {
          wait_syncobj = radv_amdgpu_cs_alloc_timeline_syncobj_chunk(
             &sem_info->wait, queue_wait_syncobj, &chunks[num_chunks], AMDGPU_CHUNK_ID_SYNCOBJ_TIMELINE_WAIT);
       } else {
+#ifdef _WIN32
+         UNREACHABLE("!timeline");
+#else
          wait_syncobj = radv_amdgpu_cs_alloc_syncobj_chunk(&sem_info->wait, queue_wait_syncobj, &chunks[num_chunks],
                                                            AMDGPU_CHUNK_ID_SYNCOBJ_IN);
+#endif
       }
       if (!wait_syncobj) {
          result = VK_ERROR_OUT_OF_HOST_MEMORY;
@@ -1092,8 +1180,12 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
          signal_syncobj = radv_amdgpu_cs_alloc_timeline_syncobj_chunk(
             &sem_info->signal, queue_syncobj, &chunks[num_chunks], AMDGPU_CHUNK_ID_SYNCOBJ_TIMELINE_SIGNAL);
       } else {
+#ifdef _WIN32
+         UNREACHABLE("!timeline");
+#else
          signal_syncobj = radv_amdgpu_cs_alloc_syncobj_chunk(&sem_info->signal, queue_syncobj, &chunks[num_chunks],
                                                              AMDGPU_CHUNK_ID_SYNCOBJ_OUT);
+#endif
       }
       if (!signal_syncobj) {
          result = VK_ERROR_OUT_OF_HOST_MEMORY;

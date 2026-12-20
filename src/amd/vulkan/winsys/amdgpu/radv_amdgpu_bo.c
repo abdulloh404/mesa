@@ -16,12 +16,19 @@
 #include <inttypes.h>
 #include <pthread.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include "drm-uapi/amdgpu_drm.h"
+#include "ac_linux_drm.h"
+#include "ac_virtio_wddm.h"
+#else
 #include <xf86drm.h>
 #include "drm-uapi/amdgpu_drm.h"
 #include <sys/mman.h>
 #include "ac_linux_drm.h"
 
 #include "util/os_drm.h"
+#endif
+
 #include "util/os_time.h"
 #include "util/u_atomic.h"
 #include "util/u_math.h"
@@ -693,6 +700,9 @@ radv_amdgpu_winsys_bo_map(struct radeon_winsys *_ws, struct radeon_winsys_bo *_b
    }
 #endif
 
+#ifdef _WIN32
+   UNREACHABLE("!virtio");
+#else
    union drm_amdgpu_gem_mmap args;
    memset(&args, 0, sizeof(args));
    args.in.handle = bo->base.handle;
@@ -708,6 +718,7 @@ radv_amdgpu_winsys_bo_map(struct radeon_winsys *_ws, struct radeon_winsys_bo *_b
 
    bo->cpu_map = data;
    return data;
+#endif
 }
 
 static bool
@@ -721,9 +732,13 @@ radv_amdgpu_winsys_bo_unmap(struct radeon_winsys *_ws, struct radeon_winsys_bo *
 
    assert(bo->cpu_map);
    if (replace) {
+#ifdef _WIN32
+      return false;
+#else
       void *data = mmap(bo->cpu_map, bo->base.size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
       if (data == MAP_FAILED)
          return false;
+#endif
    } else {
 #if HAVE_AMDGPU_VIRTIO
       struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
@@ -731,7 +746,11 @@ radv_amdgpu_winsys_bo_unmap(struct radeon_winsys *_ws, struct radeon_winsys_bo *
          ac_drm_bo_cpu_unmap(ws->dev, bo->bo);
       else
 #endif
+#ifdef _WIN32
+         UNREACHABLE("!virtio");
+#else
          munmap(bo->cpu_map, bo->base.size);
+#endif
    }
    bo->cpu_map = NULL;
 

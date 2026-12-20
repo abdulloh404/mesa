@@ -21,7 +21,11 @@
 #include "radv_amdgpu_bo.h"
 #include "radv_amdgpu_cs.h"
 #include "radv_amdgpu_winsys_public.h"
+#ifdef _WIN32
+#include "vk_wddm2_monitored_fence.h"
+#else
 #include "vk_drm_syncobj.h"
+#endif
 
 static struct radeon_info *
 radv_amdgpu_winsys_get_info(struct radeon_winsys *rws)
@@ -215,7 +219,11 @@ radv_amdgpu_winsys_create_ac(struct ac_drm_device *dev, const struct radeon_info
    ws->base.destroy = radv_amdgpu_winsys_destroy;
    ws->base.get_fd = radv_amdgpu_winsys_get_fd;
    ws->base.get_sync_provider = radv_amdgpu_winsys_get_sync_provider;
+#ifdef _WIN32
+   ws->base.copy_sync_payloads = vk_wddm2_monitored_fence_copy_payloads;
+#else
    ws->base.copy_sync_payloads = vk_drm_syncobj_copy_payloads;
+#endif
    ws->base.reserve_vmid = radv_amdgpu_winsys_reserve_vmid;
    ws->base.unreserve_vmid = radv_amdgpu_winsys_unreserve_vmid;
    radv_amdgpu_bo_init_functions(ws);
@@ -310,7 +318,11 @@ radv_amdgpu_winsys_query_info_ac(struct ac_drm_device *dev, bool cache_compat,
    info->ip[AMD_IP_SDMA].num_queues = MIN2(info->ip[AMD_IP_SDMA].num_queues, MAX_RINGS_PER_TYPE);
    info->ip[AMD_IP_COMPUTE].num_queues = MIN2(info->ip[AMD_IP_COMPUTE].num_queues, MAX_RINGS_PER_TYPE);
 
+#ifdef _WIN32
+   *syncobj_sync_type = vk_wddm2_monitored_fence_type;
+#else
    *syncobj_sync_type = vk_drm_syncobj_get_type_from_provider(ac_drm_device_get_sync_provider(dev));
+#endif
 
    /* Determine which context priorities are supported. */
    for (uint32_t p = RADEON_CTX_PRIORITY_LOW; p <= RADEON_CTX_PRIORITY_REALTIME; p++) {
