@@ -64,6 +64,8 @@ static void _apple_glapi_create_table(void) {
     _glapi_table_patch(__applegl_api, "CopyPixels", __applegl_glCopyPixels);
     _glapi_table_patch(__applegl_api, "DrawBuffers", __applegl_glDrawBuffer);
     _glapi_table_patch(__applegl_api, "Viewport", __applegl_glViewport);
+    _glapi_table_patch(__applegl_api, "Flush", __applegl_glFlush);
+    _glapi_table_patch(__applegl_api, "Finish", __applegl_glFinish);
 }
 
 void apple_mesa_glapi_set_dispatch(void) {

@@ -27,6 +27,10 @@
  prior written authorization.
 */
 #include <assert.h>
+#include <poll.h>
+#include <pthread.h>
+#include <time.h>
+#include <unistd.h>
 #include <CoreGraphics/CGGeometry.h>
 #include <CoreGraphics/CGError.h>
 #include "glxclient.h"
@@ -35,11 +39,14 @@
 #include "apple_glx_drawable.h"
 #include "apple_glx_surface_mask.h"
 #include "apple_cgl.h"
+#include "apple_glx_iosurface.h"
 
 static bool surface_make_current(struct apple_glx_context *ac,
                                  struct apple_glx_drawable *d);
 
 static void surface_destroy(Display * dpy, struct apple_glx_drawable *d);
+
+static void candidate_drop(struct apple_glx_surface *s);
 
 
 static struct apple_glx_drawable_callbacks callbacks = {
@@ -108,7 +115,15 @@ apple_glx_surface_fix_position(const struct apple_glx_surface *s, CGLContextObj 
 void
 apple_glx_surface_update_context(const struct apple_glx_surface *s, CGLContextObj context_obj, bool in_handler)
 {
-   void *token = apple_glx_surface_mask_begin();
+   void *token;
+
+   /* The backing of an IOSurface surface is private and never moves.  Only its size changes. */
+   if (s->iosurface != NULL) {
+      apple_glx_iosurface_update(context_obj);
+      return;
+   }
+
+   token = apple_glx_surface_mask_begin();
 
    xp_update_gl_context(context_obj);
    apple_glx_surface_mask_end(s->uid, token, in_handler);
@@ -130,6 +145,12 @@ surface_make_current(struct apple_glx_context *ac,
    apple_glx_log_debug("%s: ac->context_obj %p s->surface_id %u",
                        __func__, (void *) ac->context_obj, s->surface_id);
 
+   if (s->iosurface != NULL) {
+      if (!apple_glx_iosurface_attach(s->iosurface, ac->context_obj))
+         return true;
+      goto attached;
+   }
+
    token = apple_glx_surface_mask_begin();
    error = xp_attach_gl_context(ac->context_obj, s->surface_id);
    apple_glx_surface_mask_end(s->uid, token, false);
@@ -142,7 +163,7 @@ surface_make_current(struct apple_glx_context *ac,
    /* Each bind places the layer at the window bottom, and a child window can get no change notification after it. */
    apple_glx_surface_fix_position(s, ac->context_obj);
 
-
+attached:
    if (!ac->made_current) {
       /* 
        * The first time a new context is made current the glViewport
@@ -164,6 +185,20 @@ surface_destroy(Display * dpy, struct apple_glx_drawable *d)
    struct apple_glx_surface *s = &d->types.surface;
 
    apple_glx_log_debug("%s: s->surface_id %u", __func__, s->surface_id);
+
+   /* A ring that waits for its registration, or that waits for the switch.  The registry drops its cookie. */
+   if (s->candidate != NULL)
+      candidate_drop(s);
+
+   if (s->iosurface != NULL) {
+      /* The server drops the shared surface with the destroy request.  The ring goes after that. */
+      if (!s->pending_destroy)
+         XAppleDRIDestroySurface(d->display, s->screen, d->drawable);
+
+      apple_glx_iosurface_destroy(s->iosurface);
+      s->iosurface = NULL;
+      return;
+   }
 
    apple_glx_surface_mask_forget(s->uid);
 
@@ -192,21 +227,348 @@ surface_destroy(Display * dpy, struct apple_glx_drawable *d)
    }
 }
 
+/* Return false if the window has gone. */
+static bool
+get_window_size(Display * dpy, Drawable drawable, unsigned int *width, unsigned int *height)
+{
+   Window root;
+   int x, y;
+   unsigned int border, depth;
+
+   if (!XGetGeometry(dpy, drawable, &root, &x, &y, width, height, &border, &depth))
+      return false;
+
+   if (*width == 0)
+      *width = 1;
+   if (*height == 0)
+      *height = 1;
+
+   return true;
+}
+
+/* Send CreateSharedSurface with the cookie of the registered buffers.  Return true on success. */
+static bool
+send_shared_surface(Display * dpy, int screen, Drawable drawable, xp_client_id id,
+                    struct apple_glx_iosurface *io, const unsigned char *cookie, unsigned int *uid)
+{
+   unsigned int width, height;
+
+   apple_glx_iosurface_get_size(io, &width, &height);
+
+   *uid = 0;
+   if (!XAppleDRICreateSharedSurface(dpy, screen, drawable, id, cookie, width, height,
+                                     APPLE_GLX_IOSURFACE_NBUFFERS, QuartzDRISharedSurfaceFormatBGRA8, uid) ||
+       *uid == 0) {
+      apple_glx_iosurface_discard_cookie(io, cookie);
+      return false;
+   }
+
+   apple_glx_iosurface_set_uid(io, *uid);
+   return true;
+}
+
+enum registration_result {
+   REGISTRATION_DONE,
+   REGISTRATION_PENDING,
+   REGISTRATION_UNAVAILABLE,   /* the registry did not answer */
+   REGISTRATION_FAILED,        /* the server did not take the ring */
+};
+
+/* Make the server show the ring.  The registry answers later than the call that starts the registration, and this
+ * function never waits for it.  The caller holds the lock of GLX.  It starts the registration, or reads the answer and
+ * sends the request, so each call does the next step.
+ */
+static enum registration_result
+create_shared_surface(Display * dpy, int screen, Drawable drawable, xp_client_id id,
+                      struct apple_glx_iosurface *io, unsigned int *uid)
+{
+   unsigned char cookie[APPLE_GLX_IOSURFACE_COOKIE_SIZE];
+
+   switch (apple_glx_iosurface_registration_state(io)) {
+   case APPLE_GLX_IOSURFACE_REGISTRATION_NONE:
+      apple_glx_iosurface_begin_registration(io);
+      return REGISTRATION_PENDING;
+
+   case APPLE_GLX_IOSURFACE_REGISTRATION_PENDING:
+      return REGISTRATION_PENDING;
+
+   case APPLE_GLX_IOSURFACE_REGISTRATION_FAILED:
+      apple_glx_iosurface_take_cookie(io, cookie);
+      return REGISTRATION_UNAVAILABLE;
+
+   case APPLE_GLX_IOSURFACE_REGISTRATION_READY:
+      break;
+   }
+
+   if (!apple_glx_iosurface_take_cookie(io, cookie))
+      return REGISTRATION_UNAVAILABLE;
+
+   return send_shared_surface(dpy, screen, drawable, id, io, cookie, uid) ? REGISTRATION_DONE : REGISTRATION_FAILED;
+}
+
+/* Send the request that makes the server show the ring. */
+static bool
+ring_send_request(Display * dpy, int screen, Drawable drawable, xp_client_id id, struct apple_glx_iosurface *io,
+                  const unsigned char *cookie, unsigned int *uid)
+{
+   return send_shared_surface(dpy, screen, drawable, id, io, cookie, uid);
+}
+
+/* Show a buffer that holds a frame.  Return false if the buffer did not go out. */
+static bool
+ring_present_buffer(Display * dpy, int screen, Drawable drawable, struct apple_glx_iosurface *io, int index)
+{
+   return XAppleDRIPresentSharedSurface(dpy, screen, drawable, index, 0, 0, 0, 0, 0);
+}
+
+/* Keep the frames to the display. */
+static void
+ring_pace(struct apple_glx_context *ac, struct apple_glx_iosurface *io)
+{
+   GLint interval = 0;
+
+   apple_cgl.get_parameter(ac->context_obj, kCGLCPSwapInterval, &interval);
+   apple_glx_iosurface_throttle(io, interval);
+}
+
+/* The server accepts a shared surface only for a window of this client. */
+static bool
+is_own_window(Display * dpy, Drawable drawable)
+{
+   struct _XDisplay *priv = (struct _XDisplay *) dpy;
+
+   return (drawable & ~priv->resource_mask) == priv->resource_base;
+}
+
+/* A drawable starts on the legacy transport.  A ring registers in the background, and the drawable switches to it at a
+ * swap, when the cookie is ready.  No call waits for the registry.  A failure of the registration or of the server
+ * starts the next try after a delay that doubles from 1 s to 30 s, and a success resets it.
+ */
+#define RING_RETRY_NS 1000000000ull
+#define RING_RETRY_MAX_NS 30000000000ull
+
+static uint64_t
+ring_retry_delay(unsigned failures)
+{
+   uint64_t delay = RING_RETRY_NS << (failures > 6 ? 5 : failures - 1);
+
+   return delay > RING_RETRY_MAX_NS ? RING_RETRY_MAX_NS : delay;
+}
+
+static void
+note_ring_failure(struct apple_glx_surface *s, unsigned width, unsigned height)
+{
+   s->ring_failures++;
+   s->ring_retry_at = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + ring_retry_delay(s->ring_failures);
+   s->ring_failed_width = width;
+   s->ring_failed_height = height;
+}
+
+static void
+candidate_register(struct apple_glx_surface *s, struct apple_glx_iosurface *io)
+{
+   apple_glx_iosurface_begin_registration(io);
+}
+
+/* Make the ring of a drawable on the legacy transport and start its registration.  The call returns at once. */
+static void
+candidate_start(Display * dpy, struct apple_glx_drawable *d, xp_client_id id)
+{
+   struct apple_glx_surface *s = &d->types.surface;
+   unsigned int width, height;
+   struct apple_glx_iosurface *io;
+
+   if (!get_window_size(dpy, d->drawable, &width, &height))
+      return;
+
+   io = apple_glx_iosurface_create(dpy, id, width, height);
+   if (io == NULL) {
+      note_ring_failure(s, width, height);
+      return;
+   }
+
+   candidate_register(s, io);
+   s->candidate = io;
+}
+
+static void
+candidate_drop(struct apple_glx_surface *s)
+{
+   /* The ring ends the registration, and the registry drops a cookie that is ready or that comes later. */
+   apple_glx_iosurface_destroy(s->candidate);
+   s->candidate = NULL;
+}
+
+bool
+apple_glx_surface_upgrade_begin(Display * dpy, struct apple_glx_context *ac, struct apple_glx_upgrade *up)
+{
+   struct apple_glx_drawable *d = ac->drawable;
+   struct apple_glx_surface *s;
+   struct apple_glx_iosurface *io;
+   unsigned int width, height, ring_width, ring_height;
+   xp_client_id id;
+   bool destroyed;
+   int index;
+
+   up->active = false;
+   if (d == NULL || d->type != APPLE_GLX_DRAWABLE_SURFACE || !apple_glx_iosurface_enabled())
+      return false;
+
+   s = &d->types.surface;
+   if (s->iosurface != NULL)
+      return false;
+
+   d->lock(d);
+   destroyed = s->pending_destroy;
+   d->unlock(d);
+   if (destroyed || !is_own_window(dpy, d->drawable))
+      return false;
+
+   io = s->candidate;
+   if (io == NULL) {
+      id = apple_glx_get_client_id();
+      if (id != 0 && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= s->ring_retry_at)
+         candidate_start(dpy, d, id);
+      return false;
+   }
+
+   switch (apple_glx_iosurface_registration_state(io)) {
+   case APPLE_GLX_IOSURFACE_REGISTRATION_PENDING:
+      return false;
+
+   case APPLE_GLX_IOSURFACE_REGISTRATION_READY:
+      break;
+
+   default:
+      /* The registry did not answer, or it refused.  The take logs the error. */
+      apple_glx_iosurface_take_cookie(io, up->cookie);
+      apple_glx_iosurface_get_size(io, &width, &height);
+      candidate_drop(s);
+      note_ring_failure(s, width, height);
+      return false;
+   }
+
+   /* The switch replaces the surface that the contexts use, so it waits for a drawable with one context. */
+   if (apple_glx_context_drawable_users(d) != 1)
+      return false;
+
+   /* The cookie names surfaces of the size that the window had when the ring was made. */
+   if (!get_window_size(dpy, d->drawable, &width, &height))
+      return false;
+   apple_glx_iosurface_get_size(io, &ring_width, &ring_height);
+   if (width != ring_width || height != ring_height) {
+      if (apple_glx_iosurface_resize(io, width, height))
+         candidate_register(s, io);
+      else
+         candidate_drop(s);
+      return false;
+   }
+
+   if (!apple_glx_iosurface_take_cookie(io, up->cookie))
+      goto fail;
+
+   /* The frame that the legacy surface shows next goes into the ring too, so the window keeps its content. */
+   index = apple_glx_iosurface_acquire(io);
+   if (index < 0) {
+      apple_glx_iosurface_discard_cookie(io, up->cookie);
+      goto fail;
+   }
+
+   if (!apple_glx_iosurface_blit(io, ac->context_obj, &ac->iosurface_gl, ac->double_buffered, index)) {
+      apple_glx_iosurface_release(io, index);
+      apple_glx_iosurface_discard_cookie(io, up->cookie);
+      goto fail;
+   }
+
+   up->index = index;
+   up->active = true;
+   return true;
+
+fail:
+   /* The GL objects of the context belong to the candidate. */
+   if (ac->iosurface_gl != NULL) {
+      apple_glx_iosurface_gl_free(ac->iosurface_gl, true);
+      ac->iosurface_gl = NULL;
+   }
+   candidate_drop(s);
+   note_ring_failure(s, width, height);
+   return false;
+}
+
+static bool
+create_legacy_surface(Display * dpy, int screen, struct apple_glx_drawable *d, xp_client_id id);
+
+/* Remove the legacy surface of a drawable.  The server accepts a shared surface only for a window that has no other
+ * surface.
+ */
+static void
+legacy_surface_remove(Display * dpy, struct apple_glx_drawable *d)
+{
+   struct apple_glx_surface *s = &d->types.surface;
+
+   apple_glx_surface_mask_forget(s->uid);
+   /* The events of the old surface find no drawable. */
+   s->uid = 0;
+
+   if (xp_destroy_surface(s->surface_id))
+      apple_glx_log_error("%s: xp_destroy_surface failed", __func__);
+   s->surface_id = 0;
+
+   XAppleDRIDestroySurface(dpy, s->screen, d->drawable);
+}
+
+void
+apple_glx_surface_upgrade_commit(Display * dpy, struct apple_glx_context *ac, struct apple_glx_upgrade *up)
+{
+   struct apple_glx_drawable *d = ac->drawable;
+   struct apple_glx_surface *s = &d->types.surface;
+   struct apple_glx_iosurface *io = s->candidate;
+   xp_client_id id = apple_glx_get_client_id();
+   unsigned int uid, width, height;
+
+   apple_glx_iosurface_get_size(io, &width, &height);
+
+   /* The legacy surface has shown the frame.  The ring shows it from now on. */
+   legacy_surface_remove(dpy, d);
+
+   if (!ring_send_request(dpy, s->screen, d->drawable, id, io, up->cookie, &uid)) {
+      /* The window has no surface.  Make the legacy one again, and try the ring later. */
+      apple_glx_iosurface_release(io, up->index);
+      apple_glx_iosurface_gl_free(ac->iosurface_gl, true);
+      ac->iosurface_gl = NULL;
+      candidate_drop(s);
+      note_ring_failure(s, width, height);
+      if (create_legacy_surface(dpy, s->screen, d, id))
+         apple_glx_log_error("%s: cannot make the legacy surface again for drawable 0x%lx", __func__, d->drawable);
+      else
+         surface_make_current(ac, d);
+      return;
+   }
+
+   if (!ring_present_buffer(dpy, s->screen, d->drawable, io, up->index))
+      apple_glx_iosurface_release(io, up->index);
+
+   d->lock(d);
+   s->iosurface = io;
+   s->candidate = NULL;
+   s->uid = uid;
+   s->ring_failures = 0;
+   d->unlock(d);
+
+   if (surface_make_current(ac, d))
+      apple_glx_log_error("%s: cannot attach the ring to the context", __func__);
+
+   apple_glx_log_debug("%s: drawable 0x%lx uses a shared surface with uid %u", __func__, d->drawable, uid);
+}
+
 /* Return true if an error occurred. */
 static bool
-create_surface(Display * dpy, int screen, struct apple_glx_drawable *d)
+create_legacy_surface(Display * dpy, int screen, struct apple_glx_drawable *d, xp_client_id id)
 {
    struct apple_glx_surface *s = &d->types.surface;
    unsigned int key[2];
-   xp_client_id id;
 
-   id = apple_glx_get_client_id();
-   if (0 == id)
-      return true;
-
-   assert(None != d->drawable);
-
-   s->pending_destroy = false;
+   apple_glx_legacy_surface_prepare(dpy);
 
    if (XAppleDRICreateSurface(dpy, screen, d->drawable, id, key, &s->uid)) {
       xp_error error;
@@ -231,6 +593,37 @@ create_surface(Display * dpy, int screen, struct apple_glx_drawable *d)
    return true;                 /* unable to create a surface. */
 }
 
+/* Return true if an error occurred.  The caller holds the lock of GLX, so the function never waits for the registry:
+ * the drawable starts on the legacy transport, and a swap switches it to the ring.
+ */
+static bool
+create_surface(Display * dpy, int screen, struct apple_glx_drawable *d)
+{
+   struct apple_glx_surface *s = &d->types.surface;
+   xp_client_id id;
+
+   id = apple_glx_get_client_id();
+   if (0 == id)
+      return true;
+
+   assert(None != d->drawable);
+
+   s->pending_destroy = false;
+   s->iosurface = NULL;
+   s->candidate = NULL;
+   s->screen = screen;
+   s->ring_failures = 0;
+   s->ring_retry_at = 0;
+
+   if (create_legacy_surface(dpy, screen, d, id))
+      return true;
+
+   if (apple_glx_iosurface_enabled() && is_own_window(dpy, d->drawable))
+      candidate_start(dpy, d, id);
+
+   return false;
+}
+
 /* Return true if an error occurred. */
 /* This returns a referenced object via resultptr. */
 bool
@@ -239,6 +632,8 @@ apple_glx_surface_create(Display * dpy, int screen,
                          struct apple_glx_drawable ** resultptr)
 {
    struct apple_glx_drawable *d;
+
+   apple_glx_surface_reap();
 
    if (apple_glx_drawable_create(dpy, screen, drawable, &d, &callbacks))
       return true;
@@ -278,6 +673,17 @@ apple_glx_surface_destroy(unsigned int uid)
 
    if (d) {
       d->types.surface.pending_destroy = true;
+
+      /* The handler of the event runs with the display lock held.  The teardown of a ring waits for the GPU and calls
+       * the window server, so a drawable with a ring waits for apple_glx_surface_reap().
+       */
+      if (d->types.surface.iosurface != NULL) {
+         d->types.surface.destroy_deferred = true;
+         d->release(d);
+         d->unlock(d);
+         return;
+      }
+
       d->release(d);
 
       /* 
@@ -295,4 +701,234 @@ apple_glx_surface_destroy(unsigned int uid)
           d->unlock(d);
       }
    }
+}
+
+void
+apple_glx_surface_reap(void)
+{
+   struct apple_glx_drawable *d;
+
+   while ((d = apple_glx_drawable_find_deferred_destroy()) != NULL) {
+      /* The same two releases as for a destroy without a ring: one for the lookup and one for the display. */
+      d->release(d);
+      if (!d->destroy(d)) {
+         /* apple_glx_drawable_find_deferred_destroy returns a locked drawable */
+         d->unlock(d);
+      }
+   }
+}
+
+/* IOSurface transport */
+
+void
+apple_glx_surface_buffer_idle(Display * dpy, unsigned int uid, unsigned int index)
+{
+   /* The event is for the ring of a drawable, or for a ring that a resize replaced.  The lookup tells which. */
+   apple_glx_iosurface_buffer_idle(dpy, uid, index);
+}
+
+/* Replace the backing and the ring for the new size, and tell the server.  The caller holds the lock of the ring and
+ * the lock of GLX, so the function does not wait for the registry: a call starts the registration, and the next calls
+ * (the next swaps) read the answer and send the request.  The drawable shows no new frame until then.  If the server
+ * does not take the new ring, the uid stays 0, and check_size_locked() asks again later.
+ */
+static void
+resize_locked(Display * dpy, struct apple_glx_context *ac, struct apple_glx_drawable *d, unsigned int width,
+              unsigned int height)
+{
+   struct apple_glx_surface *s = &d->types.surface;
+   unsigned int uid = 0, old_width, old_height;
+   enum registration_result result;
+
+   apple_glx_iosurface_get_size(s->iosurface, &old_width, &old_height);
+
+   /* A ring of the right size that waits for its registration keeps its surfaces: a new size would end the
+    * registration. */
+   if ((width != old_width || height != old_height) && !apple_glx_iosurface_resize(s->iosurface, width, height)) {
+      apple_glx_log_error("%s: cannot resize to %ux%u", __func__, width, height);
+      return;
+   }
+
+   result = create_shared_surface(dpy, s->screen, d->drawable, apple_glx_get_client_id(), s->iosurface, &uid);
+
+   d->lock(d);
+   if (result == REGISTRATION_DONE) {
+      s->uid = uid;
+      s->ring_failures = 0;
+   }
+   else if (result != REGISTRATION_PENDING) {
+      note_ring_failure(s, width, height);
+   }
+   d->unlock(d);
+
+   apple_glx_context_drawable_resized(d, ac);
+}
+
+/* True if a drawable without a ring can ask the server for one now: after the delay, or for a new window size. */
+static bool
+ring_retry_allowed(struct apple_glx_surface *s)
+{
+   unsigned width, height;
+
+   if (s->ring_failures == 0)
+      return true;
+
+   apple_glx_iosurface_get_window_size(s->iosurface, &width, &height);
+   if (width != s->ring_failed_width || height != s->ring_failed_height)
+      return true;
+
+   return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= s->ring_retry_at;
+}
+
+/* The Changed events of the server carry the size of the window.  The round trip of GetGeometry waits behind the flush
+ * of the window backing in the server, so the ring asks only when it has no size: after an event without a size (an
+ * older server), after an event that no ring took, and when the server did not take the last ring.
+ */
+static void
+check_size_locked(Display * dpy, struct apple_glx_context *ac, struct apple_glx_drawable *d)
+{
+   struct apple_glx_iosurface *io = d->types.surface.iosurface;
+   bool no_ring = apple_glx_iosurface_get_uid(io) == 0;
+   bool ask;
+   bool destroyed;
+   unsigned int width, height, old_width, old_height;
+
+   /* The window is gone, and GetGeometry would raise an error. */
+   d->lock(d);
+   destroyed = d->types.surface.pending_destroy;
+   d->unlock(d);
+   if (destroyed)
+      return;
+
+   /* A server that refused the last ring does not get a new request for each swap. */
+   if (no_ring && !ring_retry_allowed(&d->types.surface))
+      return;
+
+   /* The registry has not answered.  The geometry has not changed, and the round trip would only slow the swap. */
+   if (no_ring && apple_glx_iosurface_registration_state(io) == APPLE_GLX_IOSURFACE_REGISTRATION_PENDING)
+      return;
+
+   ask = apple_glx_iosurface_take_geometry_wanted(io) || no_ring;
+
+   if (ask) {
+      if (!get_window_size(dpy, d->drawable, &width, &height))
+         return;
+      apple_glx_iosurface_set_window_size(io, width, height);
+   }
+
+   apple_glx_iosurface_get_window_size(io, &width, &height);
+   apple_glx_iosurface_get_size(io, &old_width, &old_height);
+
+   if (width != old_width || height != old_height || no_ring)
+      resize_locked(dpy, ac, d, width, height);
+}
+
+void
+apple_glx_surface_check_size(Display * dpy, struct apple_glx_context *ac)
+{
+   struct apple_glx_drawable *d = ac->drawable;
+
+   apple_glx_surface_reap();
+
+   if (d == NULL || d->type != APPLE_GLX_DRAWABLE_SURFACE || d->types.surface.iosurface == NULL)
+      return;
+
+   /* The application sets the viewport after it sees the resize, so read the events that are already here. */
+   XEventsQueued(dpy, QueuedAfterReading);
+
+   apple_glx_iosurface_lock(d->types.surface.iosurface);
+   check_size_locked(dpy, ac, d);
+   apple_glx_iosurface_unlock(d->types.surface.iosurface);
+}
+
+/* Take a buffer of the ring.  The wait reads the connection without a request, so the Present requests stay in flight.
+ * It falls back to XSync when no idle event comes.  It ends after the idle timeout, so that a failed server cannot
+ * stop the application.
+ */
+static int
+acquire_buffer(Display * dpy, struct apple_glx_iosurface *io)
+{
+   uint64_t deadline = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) +
+                       (uint64_t) apple_glx_iosurface_idle_timeout_ms(io) * 1000000ull;
+   struct pollfd pfd = { .fd = ConnectionNumber(dpy), .events = POLLIN };
+   unsigned int busy = 0, quiet = 0;
+   int index;
+
+   while ((index = apple_glx_iosurface_acquire(io)) < 0) {
+      if (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) > deadline) {
+         apple_glx_log_error("%s: no BufferIdle event, reusing a buffer", __func__);
+         return apple_glx_iosurface_steal(io);
+      }
+
+      XEventsQueued(dpy, QueuedAfterFlush);
+      if ((index = apple_glx_iosurface_acquire(io)) >= 0)
+         break;
+
+      if (poll(&pfd, 1, 10) > 0)
+         busy++;
+      else
+         quiet++;
+
+      if (busy > 3 || quiet > 5) {
+         XSync(dpy, False);
+         busy = quiet = 0;
+      }
+   }
+
+   return index;
+}
+
+void
+apple_glx_surface_present(Display * dpy, struct apple_glx_context *ac)
+{
+   struct apple_glx_drawable *d = ac->drawable;
+   struct apple_glx_iosurface *io;
+   bool destroyed;
+   int index;
+
+   apple_glx_surface_reap();
+
+   if (d == NULL || d->type != APPLE_GLX_DRAWABLE_SURFACE || d->types.surface.iosurface == NULL)
+      return;
+
+   /* The server sent Destroyed for the window.  A present would only raise an error for the application. */
+   d->lock(d);
+   destroyed = d->types.surface.pending_destroy;
+   d->unlock(d);
+   if (destroyed)
+      return;
+
+   io = d->types.surface.iosurface;
+   apple_glx_iosurface_lock(io);
+
+   if (ac->need_update) {
+      apple_glx_iosurface_update(ac->context_obj);
+      ac->need_update = false;
+   }
+
+   /* A resize that the server did not take leaves no ring to present.  Try again first. */
+   if (apple_glx_iosurface_get_uid(io) == 0)
+      check_size_locked(dpy, ac, d);
+
+   if (apple_glx_iosurface_get_uid(io) != 0) {
+      ring_pace(ac, io);
+
+      index = acquire_buffer(dpy, io);
+
+      if (apple_glx_iosurface_blit(io, ac->context_obj, &ac->iosurface_gl, ac->double_buffered, index) &&
+          ring_present_buffer(dpy, ac->screen, d->drawable, io, index)) {
+         /* The buffer stays taken until the BufferIdle event. */
+      }
+      else {
+         apple_glx_iosurface_release(io, index);
+      }
+   }
+
+   /* Send the Present request and read the events of the server, which include the size of the window and the idle
+    * buffers.  This sends no request that has a reply.
+    */
+   XEventsQueued(dpy, QueuedAfterFlush);
+   check_size_locked(dpy, ac, d);
+
+   apple_glx_iosurface_unlock(io);
 }

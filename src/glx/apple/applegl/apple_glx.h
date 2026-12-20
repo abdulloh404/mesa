@@ -42,6 +42,17 @@
 xp_client_id apple_glx_get_client_id(void);
 bool apple_glx_os_workarounds_enabled(void);
 bool apple_init_glx(Display * dpy);
+
+/* Return true if new surfaces use the IOSurface transport.  Valid after apple_init_glx(). */
+bool apple_glx_iosurface_enabled(void);
+
+/* Return true if LIBGL_APPLEDRI_IOSURFACE=1 asks for the IOSurface transport.  Then a surface that cannot use it is an
+ * error and has no fallback.
+ */
+bool apple_glx_iosurface_forced(void);
+
+/* Select the shape events that the legacy transport needs.  Call it before the first legacy surface. */
+void apple_glx_legacy_surface_prepare(Display * dpy);
 void apple_glx_swap_buffers(Display * dpy, void *ptr);
 void apple_glx_waitx(Display * dpy, void *ptr);
 int apple_get_dri_event_base(void);

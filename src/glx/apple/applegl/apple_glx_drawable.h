@@ -58,16 +58,33 @@ enum
 
 struct apple_glx_context;
 struct apple_glx_drawable;
+struct apple_glx_iosurface;
 
 struct apple_glx_surface
 {
    xp_surface_id surface_id;
    unsigned int uid;
+   /* Not NULL when the surface uses the IOSurface transport.  surface_id and key are unused then. */
+   struct apple_glx_iosurface *iosurface;
+   int screen;
    /* CGS window and surface IDs from the server.  Only the macOS 26 workaround uses them.  See
     * https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16523
     */
    unsigned int key[2];
    bool pending_destroy;
+   /* A drawable on the legacy transport has its ring in candidate while the registry answers.  The server did not take
+    * the last rings, or the registry did not answer: ring_failures counts them in a row.  The next try comes after
+    * ring_retry_at, which moves out by 1 s, 2 s, 4 s up to 30 s with each failure, or at once for a new window size.
+    */
+   struct apple_glx_iosurface *candidate;
+   unsigned ring_failures;
+   uint64_t ring_retry_at;
+   unsigned ring_failed_width, ring_failed_height;
+   /* The Destroyed event of the server came for a drawable of the IOSurface transport.  The handler of the event only
+    * sets this flag and pending_destroy.  Its display reference goes in apple_glx_surface_reap(), on a thread of the
+    * application, because the teardown of the ring waits for the GPU and calls the window server.
+    */
+   bool destroy_deferred;
 };
 
 struct apple_glx_pbuffer
@@ -185,12 +202,51 @@ bool apple_glx_drawable_destroy_by_type(Display * dpy, GLXDrawable drawable,
 struct apple_glx_drawable *apple_glx_drawable_find_by_uid(unsigned int uid,
                                                           int flags);
 
+/* Return a surface drawable whose destroy the handler of a Destroyed event deferred, or NULL.  The drawable is locked
+ * and referenced, and the call clears destroy_deferred.
+ */
+struct apple_glx_drawable *apple_glx_drawable_find_deferred_destroy(void);
+
 /* Surfaces */
+
+/* A drawable starts on the legacy transport, and its ring registers in the background.  When the cookie is ready, the
+ * swap switches the drawable to the ring.  The begin call runs before the swap of the legacy surface.  It copies the
+ * frame into the ring, so that the window keeps its content.  The commit call runs after the swap.  No call waits for
+ * the registry.  The begin call returns true when the commit call must follow.
+ */
+struct apple_glx_upgrade {
+   bool active;
+   int index;
+   unsigned char cookie[16];
+};
+
+struct apple_glx_context;
+
+bool apple_glx_surface_upgrade_begin(Display * dpy, struct apple_glx_context *ac, struct apple_glx_upgrade *up);
+void apple_glx_surface_upgrade_commit(Display * dpy, struct apple_glx_context *ac, struct apple_glx_upgrade *up);
 
 bool apple_glx_surface_create(Display * dpy, int screen, GLXDrawable drawable,
                               struct apple_glx_drawable **resultptr);
 
 void apple_glx_surface_destroy(unsigned int uid);
+
+/* Finish the destroys that the handler of a Destroyed event deferred.  Call it from a thread of the application, with
+ * no lock of a drawable or a ring and not from an event handler.
+ */
+void apple_glx_surface_reap(void);
+
+/* IOSurface transport.  The caller holds no lock of the drawables or the contexts, and not the display lock. */
+
+/* Blit the default framebuffer of the current context into the ring and ask the server to show it.  The function
+ * also follows a change of the window size.  It does nothing for a surface of the legacy transport.
+ */
+void apple_glx_surface_present(Display * dpy, struct apple_glx_context *ac);
+
+/* Resize the backing and the ring if the window has a new size.  Call it before the application sets the viewport. */
+void apple_glx_surface_check_size(Display * dpy, struct apple_glx_context *ac);
+
+/* The handler of the BufferIdle event. */
+void apple_glx_surface_buffer_idle(Display * dpy, unsigned int uid, unsigned int index);
 
 /* Workaround for a macOS 26 regression.  See https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16523
  *

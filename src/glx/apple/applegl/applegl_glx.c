@@ -40,6 +40,7 @@
 #include "glxextensions.h"
 #include "apple_glx_context.h"
 #include "apple_glx.h"
+#include "apple_glx_drawable.h"
 #include "dri_common.h"
 #include "glx_error.h"
 
