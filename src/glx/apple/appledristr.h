@@ -43,7 +43,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define APPLEDRINAME "Apple-DRI"
 
 #define APPLE_DRI_MAJOR_VERSION	1       /* current version numbers */
-#define APPLE_DRI_MINOR_VERSION	2
+#define APPLE_DRI_MINOR_VERSION	3
 #define APPLE_DRI_PATCH_VERSION	0
 
 typedef struct _AppleDRIQueryVersion
@@ -168,11 +168,18 @@ typedef struct _AppleDRINotify
    CARD32 arg B32;
    CARD16 width B16;            /* Changed events: the window size, so the client needs no GetGeometry; 0 if unknown */
    CARD16 height B16;
-   CARD32 pad4 B32;
-   CARD32 pad5 B32;
+   CARD32 display B32;          /* Changed events, protocol 1.3: see below */
+   CARD16 scale B16;            /* Changed events, protocol 1.3: see below */
+   CARD16 pad5 B16;
    CARD32 pad6 B32;
 } xAppleDRINotifyEvent;
 #define sz_xAppleDRINotifyEvent	32
+
+/* Protocol 1.3: a Changed event also says where the window is shown.  display is the CGDirectDisplayID of the display
+ * that holds the largest part of the top level window, or 0 if the server does not know it.  scale is the number of X
+ * pixels for each point of the window server: 1 in the default mode, and 2 when the server runs in a native pixel mode
+ * on a Retina display.  A server before 1.3 leaves both at 0, and a client then takes scale as 1.
+ */
 
 typedef struct _AppleDRISelectSurfaceShape
 {
@@ -246,6 +253,28 @@ typedef struct {
 #define sz_xAppleDRICreateSharedSurfaceReply 32
 _Static_assert(sizeof(xAppleDRICreateSharedSurfaceReply) == sz_xAppleDRICreateSharedSurfaceReply,
                "xAppleDRICreateSharedSurfaceReply must match the wire size");
+
+/* Protocol 1.3: hosted surfaces.  The request has the layout of xAppleDRICreateSharedSurfaceReq.  The cookie names a
+ * hosting token (an xpc object from -[CAHostingToken createXPCRepresentation]).  width and height are the size of the
+ * layer of the client in pixels.  nbuffers and format are 0.  The reply is xAppleDRICreateSharedSurfaceReply.
+ */
+typedef struct _AppleDRICreateHostedSurface {
+    CARD8 reqType;               /* always DRIReqCode */
+    CARD8 driReqType;            /* always X_AppleDRICreateHostedSurface */
+    CARD16 length B16;           /* 10 */
+    CARD32 screen B32;
+    CARD32 drawable B32;
+    CARD32 client_id B32;        /* as in xAppleDRICreateSurfaceReq */
+    CARD8 cookie[16];            /* raw bytes, never swapped */
+    CARD16 width B16;            /* pixels, not 0 */
+    CARD16 height B16;           /* pixels, not 0 */
+    CARD8 nbuffers;              /* 0 */
+    CARD8 format;                /* 0 */
+    CARD16 pad1 B16;
+} xAppleDRICreateHostedSurfaceReq;
+#define sz_xAppleDRICreateHostedSurfaceReq 40
+_Static_assert(sizeof(xAppleDRICreateHostedSurfaceReq) == sz_xAppleDRICreateHostedSurfaceReq,
+               "xAppleDRICreateHostedSurfaceReq must match the wire size");
 
 /* No reply.  The damage is in pixels of the surface.  All four damage fields zero mean the whole surface. */
 typedef struct _AppleDRIPresentSharedSurface {

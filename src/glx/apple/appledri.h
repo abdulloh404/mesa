@@ -54,6 +54,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define X_AppleDRISelectSurfaceShape            9
 #define X_AppleDRICreateSharedSurface         10
 #define X_AppleDRIPresentSharedSurface        11
+#define X_AppleDRICreateHostedSurface         12
 
 /* Requests up to and including 18 were used in a previous version */
 
@@ -77,6 +78,8 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 /* Capability bits in xAppleDRIQueryVersionReply.capabilities (protocol 1.2 and later; 0 on a server before 1.2) */
 #define APPLE_DRI_CAP_IOSURFACE   (1u << 0)     /* CreateSharedSurface with IOSurface buffers */
+/* APPLE_DRI_CAP_CALAYERHOST needs protocol 1.3. */
+#define APPLE_DRI_CAP_CALAYERHOST (1u << 1)     /* CreateHostedSurface with a CALayer hosting token */
 
 /* Limits and values of the shared surface requests */
 #define QuartzDRISharedSurfaceMinBuffers 2
@@ -124,6 +127,19 @@ void *XAppleDRISetSurfaceNotifyHandler(void (*fun) (Display * dpy,
  */
 void *XAppleDRISetSurfaceSizeHandler(void (*fun) (Display * dpy, unsigned int uid, unsigned int width,
                                                   unsigned int height));
+
+/* The handler gets the display and the pixel scale of each Changed event, before the notify handler does.  display is
+ * a CGDirectDisplayID, or 0 if the server does not know it.  scale is 1 or more.  It runs with the display lock held.
+ * The call adds the handler to the handlers that exist and returns NULL.  A NULL handler removes all handlers.
+ */
+void *XAppleDRISetSurfaceDisplayHandler(void (*fun) (Display * dpy, unsigned int uid, unsigned int display,
+                                                     unsigned int scale));
+
+/* The display and scale of the last Changed event of surface uid, from the cache of the last few surfaces.  The first
+ * event of a surface comes before the reply that gives its uid, so a client reads it here once it has the uid.  Return
+ * False if no event is cached.
+ */
+Bool XAppleDRIGetSurfaceDisplay(unsigned int uid, unsigned int *display, unsigned int *scale);
 
 Bool XAppleDRIAuthConnection(Display * dpy, int screen, unsigned int magic);
 
@@ -182,6 +198,18 @@ Bool XAppleDRICreateSharedSurface(Display * dpy, int screen, Drawable drawable,
                                   const unsigned char cookie[QuartzDRISharedSurfaceCookieSize],
                                   unsigned int width, unsigned int height,
                                   unsigned int nbuffers, unsigned int format,
+                                  unsigned int *uid);
+
+/* Create the hosted surface of a drawable.  The server needs APPLE_DRI_CAP_CALAYERHOST.  cookie holds the 16 raw bytes
+ * of the cookie under which the client registered the hosting token of its CAContext.  width and height are the size
+ * of the layer in pixels.  The server shows the layer in the window and does no work for a frame.  It replaces the
+ * hosted surface of the drawable when the request comes again.  Return False, with no X error, when the arguments are
+ * out of range or the server did not make the surface.  *uid is not 0 on success.
+ */
+Bool XAppleDRICreateHostedSurface(Display * dpy, int screen, Drawable drawable,
+                                  unsigned int client_id,
+                                  const unsigned char cookie[QuartzDRISharedSurfaceCookieSize],
+                                  unsigned int width, unsigned int height,
                                   unsigned int *uid);
 
 /* Hand buffer index to the server.  The request has no reply.  Wait for the GPU work on the buffer before the call,
