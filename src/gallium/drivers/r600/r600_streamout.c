@@ -268,6 +268,7 @@ void r600_emit_streamout_end(struct r600_common_context *rctx)
 	}
 
 	rctx->streamout.begin_emitted = false;
+	rctx->streamout.pfp_sync_needed = true;
 	rctx->flags |= R600_CONTEXT_STREAMOUT_FLUSH;
 }
 

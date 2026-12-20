@@ -717,8 +717,6 @@ spec@ext_texture_snorm@fbo-blending-formats@GL_RGB16_SNORM,Fail
 spec@ext_texture_snorm@fbo-blending-formats@GL_RGB8_SNORM,Fail
 spec@ext_texture_snorm@fbo-blending-formats@GL_RGB_SNORM,Fail
 
-spec@ext_transform_feedback@immediate-reuse-index-buffer,Fail
-
 spec@glsl-1.20@execution@clipping@vs-clip-vertex-primitives,Fail
 
 spec@glsl-1.20@execution@fs-nan-builtin-max,Fail

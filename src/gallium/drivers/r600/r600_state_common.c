@@ -3189,9 +3189,23 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 		indirect_parameters.enabled = false;
 	}
 
+	bool sync_pfp = index_size && !has_user_indices &&
+			rctx->b.streamout.pfp_sync_needed;
+	if (sync_pfp)
+		cs_space += R600_MAX_PFP_SYNC_ME_DWORDS;
+
 	/* Emit states. */
 	r600_need_cs_space(rctx, cs_space, true, global_atomic_count);
 	r600_flush_emit(rctx);
+
+	/* Index buffers are read by PFP, which can run ahead of ME and fetch
+	 * indices before streamout has written them. Make PFP wait for ME
+	 * after the streamout flush above.
+	 */
+	if (sync_pfp) {
+		r600_emit_pfp_sync_me(rctx);
+		rctx->b.streamout.pfp_sync_needed = false;
+	}
 
 	mask = rctx->dirty_atoms;
 	while (mask != 0) {

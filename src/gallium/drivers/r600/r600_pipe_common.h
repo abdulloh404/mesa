@@ -435,6 +435,9 @@ struct r600_streamout {
 	unsigned			append_bitmask;
 	bool				suspended;
 
+	/* Streamout has written to buffers since PFP last waited for ME. */
+	bool				pfp_sync_needed;
+
 	/* External state which comes from the vertex shader,
 	 * it must be set explicitly when binding a shader. */
 	uint16_t			*stride_in_dw;
