@@ -915,6 +915,7 @@ bool v3d_fence_wait(struct v3d_screen *screen,
 
 int v3d_fence_context_init(struct v3d_context *v3d);
 void v3d_fence_context_finish(struct v3d_context *v3d);
+uint32_t v3d_fence_consume_in_sync(struct v3d_context *v3d);
 
 void v3d_update_primitive_counters(struct v3d_context *v3d);
 

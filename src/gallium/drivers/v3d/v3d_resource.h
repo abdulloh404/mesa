@@ -59,6 +59,9 @@ struct v3d_resource {
         int cpp;
         bool tiled;
 
+        /** Created by importing a memory object (GL_EXT_memory_object). */
+        bool from_memobj;
+
         /**
          * Indicates if the CS has written the resource
          */

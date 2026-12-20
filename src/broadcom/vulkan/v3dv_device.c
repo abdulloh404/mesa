@@ -38,6 +38,7 @@
 #endif
 
 #include "v3dv_device.h"
+#include "common/v3d_uuid.h"
 #include "v3dv_cmd_buffer.h"
 #include "v3dv_image.h"
 #include "v3dv_entrypoints.h"
@@ -925,7 +926,6 @@ init_uuids(struct v3dv_physical_device *device)
 
    copy_build_id_to_sha1(device->driver_build_sha1, note);
 
-   uint32_t vendor_id = v3dv_physical_device_vendor_id(device);
    uint32_t device_id = v3dv_physical_device_device_id(device);
 
    blake3_hasher blake3_ctx;
@@ -941,22 +941,13 @@ init_uuids(struct v3dv_physical_device *device)
    _mesa_blake3_final(&blake3_ctx, blake3);
    memcpy(device->pipeline_cache_uuid, blake3, VK_UUID_SIZE);
 
-   /* The driver UUID is used for determining sharability of images and memory
-    * between two Vulkan instances in separate processes.  People who want to
-    * share memory need to also check the device UUID (below) so all this
-    * needs to be is the build-id.
+   /* Driver and device UUIDs are computed by shared helpers so that the
+    * values reported by v3dv match the ones reported by the v3d Gallium
+    * driver, which is required for GL_EXT_memory_object/GL_EXT_semaphore
+    * interop between the two drivers.
     */
-   memcpy(device->driver_uuid, build_id_data(note), VK_UUID_SIZE);
-
-   /* The device UUID uniquely identifies the given device within the machine.
-    * Since we never have more than one device, this doesn't need to be a real
-    * UUID.
-    */
-   _mesa_blake3_init(&blake3_ctx);
-   _mesa_blake3_update(&blake3_ctx, &vendor_id, sizeof(vendor_id));
-   _mesa_blake3_update(&blake3_ctx, &device_id, sizeof(device_id));
-   _mesa_blake3_final(&blake3_ctx, blake3);
-   memcpy(device->device_uuid, blake3, VK_UUID_SIZE);
+   v3d_get_driver_uuid(device->driver_uuid);
+   v3d_get_device_uuid(device->device_uuid, &device->devinfo);
 
    return VK_SUCCESS;
 }
@@ -1862,20 +1853,13 @@ enumerate_devices(struct vk_instance *vk_instance)
 uint32_t
 v3dv_physical_device_vendor_id(const struct v3dv_physical_device *dev)
 {
-   return 0x14E4; /* Broadcom */
+   return v3d_vendor_id();
 }
 
 uint32_t
 v3dv_physical_device_device_id(const struct v3dv_physical_device *dev)
 {
-   switch (dev->devinfo.ver) {
-   case 42:
-      return 0xBE485FD3; /* Broadcom deviceID for 2711 */
-   case 71:
-      return 0x55701C33; /* Broadcom deviceID for 2712 */
-   default:
-      UNREACHABLE("Unsupported V3D version");
-   }
+   return v3d_device_id_from_version(dev->devinfo.ver);
 }
 
 /* We support multiqueue emulation */

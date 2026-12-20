@@ -1579,7 +1579,7 @@ v3d_launch_grid(struct pipe_context *pctx, const struct pipe_grid_info *info)
         submit.bo_handle_count = job->submit.bo_handle_count;
 
         /* Serialize this in the rest of our command stream. */
-        submit.in_sync = v3d->out_sync;
+        submit.in_sync = v3d_fence_consume_in_sync(v3d);
         submit.out_sync = v3d->out_sync;
 
         if (v3d->active_perfmon) {

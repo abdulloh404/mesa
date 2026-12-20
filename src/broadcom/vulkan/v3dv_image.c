@@ -287,16 +287,16 @@ v3d_setup_plane_slices(struct v3dv_device *device, struct v3dv_image *image,
     *
     * We additionally align to 4k, which improves UIF XOR performance.
     *
-    * Finally, because the Texture Base Address field must be 64-byte aligned,
-    * we also need to align linear images to 64 if the image is going to be
-    * used for transfer.
+    * Finally, because the Texture Base Address field must be 64-byte
+    * aligned, we always align linear images to 64.  Using 64 regardless of
+    * the image usage also keeps our layouts identical to the ones computed
+    * by the v3d Gallium driver, which is required for
+    * GL_EXT_memory_object/GL_EXT_semaphore interop.
     */
    if (image->tiled) {
       image->planes[plane].alignment = 4096;
    } else {
-      image->planes[plane].alignment =
-         (image->vk.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) ?
-            64 : image->planes[plane].cpp;
+      image->planes[plane].alignment = 64;
    }
 
    uint32_t align_offset =

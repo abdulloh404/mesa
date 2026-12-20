@@ -70,3 +70,7 @@ GL_EXT_vertex_array_bgra on etnaviv/HALTI0
 VK_KHR_depth_clamp_zero_one on pvr
 depthClamp on pvr
 VK_EXT_depth_clamp_control on pvr
+GL_EXT_memory_object on v3d
+GL_EXT_memory_object_fd on v3d
+GL_EXT_semaphore on v3d
+GL_EXT_semaphore_fd on v3d

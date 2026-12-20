@@ -814,6 +814,13 @@ create_image_from_buffer(struct v3dv_cmd_buffer *cmd_buffer,
       cmd_buffer, (uintptr_t)buffer_image,
       (v3dv_cmd_buffer_private_obj_destroy_cb)v3dv_DestroyImage);
 
+   /* We bind this image at an offset that is only guaranteed to be aligned
+    * to the texel size used for the copy, so we can't enforce the 64-byte
+    * alignment we use for regular linear images.
+    */
+   V3DV_FROM_HANDLE(v3dv_image, alias_image, buffer_image);
+   alias_image->planes[0].alignment = info->buf_bpp;
+
    /* Bind the buffer memory to the image
     */
    VkDeviceSize buffer_offset = buffer->mem_offset + region->bufferOffset +

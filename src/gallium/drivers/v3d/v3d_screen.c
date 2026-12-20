@@ -24,6 +24,7 @@
 
 #include "common/v3d_device_info.h"
 #include "common/v3d_limits.h"
+#include "common/v3d_uuid.h"
 #include "util/os_misc.h"
 #include "pipe/p_defines.h"
 #include "pipe/p_screen.h"
@@ -67,6 +68,20 @@ static const char *
 v3d_screen_get_vendor(struct pipe_screen *pscreen)
 {
         return "Broadcom";
+}
+
+static void
+v3d_screen_get_driver_uuid(struct pipe_screen *pscreen, char *uuid)
+{
+        v3d_get_driver_uuid(uuid);
+}
+
+static void
+v3d_screen_get_device_uuid(struct pipe_screen *pscreen, char *uuid)
+{
+        struct v3d_screen *screen = v3d_screen(pscreen);
+
+        v3d_get_device_uuid(uuid, &screen->devinfo);
 }
 
 static void
@@ -266,6 +281,7 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         caps->conditional_render_inverted = true;
         caps->cube_map_array = true;
         caps->texture_barrier = true;
+        caps->memobj = true;
         caps->polygon_offset_clamp = true;
         caps->texture_query_lod = true;
         caps->texture_shadow_lod = true;
@@ -374,6 +390,7 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         caps->image_store_formatted = false;
 
         caps->native_fence_fd = true;
+        caps->fence_signal = true;
 
         caps->clip_planes = 0;
         caps->depth_clip_disable = screen->devinfo.ver >= 71;
@@ -883,6 +900,8 @@ v3d_screen_create(int fd, const struct pipe_screen_config *config,
         pscreen->get_name = v3d_screen_get_name;
         pscreen->get_vendor = v3d_screen_get_vendor;
         pscreen->get_device_vendor = v3d_screen_get_vendor;
+        pscreen->get_driver_uuid = v3d_screen_get_driver_uuid;
+        pscreen->get_device_uuid = v3d_screen_get_device_uuid;
 #ifdef ENABLE_SHADER_CACHE
         pscreen->get_disk_shader_cache = v3d_screen_get_disk_shader_cache;
 #endif
