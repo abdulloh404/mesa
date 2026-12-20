@@ -6,6 +6,8 @@
 
 #include "sfn_nir.h"
 
+#include "../r600_nir_aaline.h"
+
 #include "../r600_asm.h"
 #include "../r600_pipe.h"
 #include "../r600_shader.h"
@@ -825,6 +827,10 @@ r600_lower_and_optimize_nir(nir_shader *sh,
             r600_glsl_type_size,
             (nir_lower_io_options)(nir_lower_io_lower_64bit_to_32 |
                                    nir_lower_io_use_interpolated_input_intrinsics));
+
+   if (sh->info.stage == MESA_SHADER_FRAGMENT && key->ps.line_smooth)
+      NIR_PASS(_, sh, r600_lower_aaline_fs, key->ps.line_stipple,
+               key->ps.line_stipple_pattern, key->ps.line_stipple_factor + 1);
 
    if (sh->info.stage == MESA_SHADER_VERTEX || sh->info.stage == MESA_SHADER_TESS_EVAL)
       NIR_PASS(_, sh, nir_move_output_stores_to_end);

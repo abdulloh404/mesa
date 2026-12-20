@@ -595,6 +595,28 @@ static void *r600_create_rs_state(struct pipe_context *ctx,
 		r600_store_context_reg(&rs->buffer, R_028350_SX_MISC,
 				       S_028350_MULTIPASS(state->rasterizer_discard));
 	}
+
+	rs->line_stipple_enable = state->line_stipple_enable;
+	rs->line_stipple_pattern = state->line_stipple_pattern;
+	rs->line_stipple_factor = state->line_stipple_factor;
+
+	/* The hardware cannot antialias lines.  Smooth lines are drawn as
+	 * triangles by an internal GS, which needs a rasterizer state that
+	 * fills both faces and applies the line offset. */
+	if (rctx->b.family != CHIP_R600 && /* no GS/ES stack entries */
+	    state->line_smooth && !state->multisample) {
+		struct pipe_rasterizer_state tri = *state;
+
+		tri.line_smooth = 0;
+		tri.line_stipple_enable = 0;
+		tri.poly_stipple_enable = 0;
+		tri.light_twoside = 0;
+		tri.cull_face = PIPE_FACE_NONE;
+		tri.fill_front = PIPE_POLYGON_MODE_FILL;
+		tri.fill_back = PIPE_POLYGON_MODE_FILL;
+		tri.offset_tri = state->offset_line;
+		rs->aaline = r600_create_rs_state(ctx, &tri);
+	}
 	return rs;
 }
 

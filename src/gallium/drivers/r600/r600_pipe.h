@@ -276,6 +276,12 @@ struct r600_rasterizer_state {
 	bool				flatshade;
 	bool				two_side;
 	unsigned			sprite_coord_enable;
+	/* R6xx/R7xx: smooth lines are drawn as triangles by an internal GS,
+	 * with this rasterizer state.  NULL if lines are not smoothed. */
+	struct r600_rasterizer_state	*aaline;
+	bool				line_stipple_enable;
+	uint16_t			line_stipple_pattern;
+	uint8_t				line_stipple_factor; /* factor - 1 */
 	unsigned                        clip_plane_enable;
 	unsigned			pa_sc_line_stipple;
 	unsigned			pa_cl_clip_cntl;
@@ -334,6 +340,8 @@ struct r600_pipe_shader_selector_info {
 	bool tes_vertex_order_cw;
 	bool tes_point_mode;
 	unsigned tcs_vertices_out;
+	uint64_t outputs_written;
+	uint64_t inputs_read;
 };
 
 struct r600_pipe_shader_selector {
@@ -357,6 +365,9 @@ struct r600_pipe_shader_selector {
 	enum mesa_prim	gs_output_prim;
 	unsigned		gs_max_out_vertices;
 	unsigned		gs_num_invocations;
+
+	/* VS: the GS that draws smooth lines, created on first use. */
+	struct r600_pipe_shader_selector *aaline_gs;
 
 	/* TCS/VS */
 	uint64_t        lds_patch_outputs_written_mask;
@@ -625,6 +636,13 @@ struct r600_context {
 	enum mesa_prim		last_primitive_type; /* Last primitive type used in draw_vbo. */
 	enum mesa_prim		current_rast_prim; /* primitive type after TES, GS */
 	enum mesa_prim		last_rast_prim;
+
+	/* While smooth lines are drawn by the internal GS: the rasterizer
+	 * state that the state tracker bound.  NULL otherwise. */
+	struct r600_rasterizer_state	*aaline_user_rs;
+	/* Driver constants of the internal GS: the user clip planes, then
+	 * the viewport scale and the line width. */
+	float				aaline_consts[R600_UCP_SIZE / 4 + 4];
 	unsigned			last_start_instance;
 
 	struct r600_isa		*isa;
@@ -1169,4 +1187,5 @@ void r600_palm_to_aruba_setup_buffer_constants(struct r600_context *rctx, int sh
 void r600_cedar_to_hemlock_setup_buffer_constants(struct r600_context *rctx, int shader_type);
 void r600_setup_buffer_constants(struct r600_context *rctx, int shader_type);
 void r600_update_driver_const_buffers(struct r600_context *rctx, bool compute_only);
+void r600_aaline_disable(struct r600_context *rctx);
 #endif
