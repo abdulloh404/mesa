@@ -638,28 +638,27 @@ test_put_and_get_between_instances_with_eviction(const char *driver_id)
 
       /*
        * At first we added two 1000KB entries to cache[0]. Now, when first
-       * 256KB entry is added, the two 1000KB entries are evicted because
-       * at minimum cache_max_size/2 is evicted on overflow.
+       * 256KB entry is added, the first 1000KB entry is evicted because
+       * at minimum cache_max_size / 4 is evicted on overflow.
+       * When adding the fifth small entry, the second 1000KB entry is also
+       * evicted.
        *
        * All four 256KB entries stay in the cache.
        */
       for (k = 0; k < ARRAY_SIZE(cache); k++) {
-         for (n = 0; n <= i; n++) {
-            result = (char *) disk_cache_get(cache[k], big_key[0], &size);
-            EXPECT_EQ(result, nullptr) << "disk_cache_get with non-existent item (pointer)";
-            EXPECT_EQ(size, 0) << "disk_cache_get with non-existent item (size)";
-            free(result);
+         result = (char *) disk_cache_get(cache[k], big_key[0], &size);
+         EXPECT_EQ(result, nullptr) << "disk_cache_get with non-existent item (pointer)";
+         EXPECT_EQ(size, 0) << "disk_cache_get with non-existent item (size)";
+         free(result);
 
+         if (i >= 4) {
             result = (char *) disk_cache_get(cache[k], big_key[1], &size);
             EXPECT_EQ(result, nullptr) << "disk_cache_get with non-existent item (pointer)";
             EXPECT_EQ(size, 0) << "disk_cache_get with non-existent item (size)";
             free(result);
+         }
 
-            result = (char *) disk_cache_get(cache[k], small_key[n], &size);
-            EXPECT_NE(result, nullptr) << "disk_cache_get of existing item (pointer)";
-            EXPECT_EQ(size, size_small) << "disk_cache_get of existing item (size)";
-            free(result);
-
+         for (n = 0; n <= i; n++) {
             result = (char *) disk_cache_get(cache[k], small_key[n], &size);
             EXPECT_NE(result, nullptr) << "disk_cache_get of existing item (pointer)";
             EXPECT_EQ(size, size_small) << "disk_cache_get of existing item (size)";
@@ -673,7 +672,7 @@ test_put_and_get_between_instances_with_eviction(const char *driver_id)
    small = (uint8_t *) malloc(size_small);
    memset(small, i, size_small);
 
-   /* Add another 256KB entry. This will evict first five 256KB entries
+   /* Add another 256KB entry. This will evict two 256KB entries
     * of eight that we added previously. */
    disk_cache_compute_key(cache[0], small, size_small, small_key2);
    disk_cache_put(cache[0], small_key2, small, size_small, NULL);
@@ -697,7 +696,7 @@ test_put_and_get_between_instances_with_eviction(const char *driver_id)
       }
    }
 
-   EXPECT_EQ(i, 10) << "2x disk_cache_get with 5 non-existent 256KB items";
+   EXPECT_EQ(i, 4) << "2x disk_cache_get with 2 non-existent 256KB items";
 
    disk_cache_destroy(cache[0]);
    disk_cache_destroy(cache[1]);
@@ -1259,16 +1258,34 @@ static void
 test_multipart_eviction(const char *driver_id)
 {
    const unsigned int entry_size = 512;
-   uint8_t blobs[7][entry_size];
-   cache_key keys[7];
+   uint8_t blobs[9][entry_size];
+   cache_key keys[9];
    unsigned int i;
    char *result;
    size_t size;
 
-   os_set_option("MESA_SHADER_CACHE_MAX_SIZE", "3K", true);
-   os_set_option("MESA_DISK_CACHE_DATABASE_EVICTION_SCORE_2X_PERIOD", "1", true);
+   /*
+    * 1. Allocate 3KB cache in 3 parts, each part is 1KB
+    * 2. Flush the cache by adding 3 dummy entries with 1KB each
+    * 3. Fill up cache with six 512K entries
+    * 4. Touch entries of the first part, which will bump last_access_time
+    *    of the first two cache entries
+    * 5. Insert seventh 512K entry that will cause eviction of the second part
+    * 6. Check that second entry of the second part gone due to eviction and
+    *    others present
+    */
 
+   os_set_option("MESA_SHADER_CACHE_MAX_SIZE", "3K", true);
    struct disk_cache *cache = disk_cache_create("test", driver_id, 0);
+
+   /* Flush the database by adding three dummy 1KB entries */
+   uint8_t one_KB[1024] = { 0 };
+   cache_key one_KB_key = { 0, 'O', 'N', 'E', 'K', 'B' };
+   for (i = 0; i < 3; i++) {
+      one_KB_key[0] = i;
+      disk_cache_put(cache, one_KB_key, one_KB, sizeof(one_KB), NULL);
+   }
+   disk_cache_wait_for_idle(cache);
 
    unsigned int entry_file_size = entry_size;
    entry_file_size -= sizeof(struct cache_entry_file_data);
@@ -1276,28 +1293,16 @@ test_multipart_eviction(const char *driver_id)
    entry_file_size -= cache->driver_keys_blob_size;
    entry_file_size -= 4 + 8; /* cache_item_metadata size + room for alignment */
 
-   /*
-    * 1. Allocate 3KB cache in 3 parts, each part is 1KB
-    * 2. Fill up cache with six 512K entries
-    * 3. Touch entries of the first part, which will bump last_access_time
-    *    of the first two cache entries
-    * 4. Insert seventh 512K entry that will cause eviction of the second part
-    * 5. Check that second entry of the second part gone due to eviction and
-    *    others present
-    */
-
    /* Fill up cache with six 512K entries. */
    for (i = 0; i < 6; i++) {
       memset(blobs[i], i, entry_file_size);
 
+      /* Force the entries into the different parts. */
       disk_cache_compute_key(cache,  blobs[i], entry_file_size, keys[i]);
+      keys[i][0] = i;
+
       disk_cache_put(cache, keys[i], blobs[i], entry_file_size, NULL);
       disk_cache_wait_for_idle(cache);
-
-      result = (char *) disk_cache_get(cache, keys[i], &size);
-      EXPECT_NE(result, nullptr) << "disk_cache_get with existent item (pointer)";
-      EXPECT_EQ(size, entry_file_size) << "disk_cache_get with existent item (size)";
-      free(result);
 
       /* Ensure that cache entries will have distinct last_access_time
        * during testing.
@@ -1306,26 +1311,37 @@ test_multipart_eviction(const char *driver_id)
          usleep(100000);
    }
 
-   /* Touch entries of the first part. Second part becomes outdated */
-   for (i = 0; i < 2; i++) {
-      result = (char *) disk_cache_get(cache, keys[i], &size);
-      EXPECT_NE(result, nullptr) << "disk_cache_get with existent item (pointer)";
-      EXPECT_EQ(size, entry_file_size) << "disk_cache_get with existent item (size)";
-      free(result);
+   /* Touch first entry of first part and second entry of second part */
+   result = (char *) disk_cache_get(cache, keys[0], &size);
+   EXPECT_NE(result, nullptr) << "disk_cache_get with existent item (pointer)";
+   EXPECT_EQ(size, entry_file_size) << "disk_cache_get with existent item (size)";
+   free(result);
+
+   result = (char *) disk_cache_get(cache, keys[4], &size);
+   EXPECT_NE(result, nullptr) << "disk_cache_get with existent item (pointer)";
+   EXPECT_EQ(size, entry_file_size) << "disk_cache_get with existent item (size)";
+   free(result);
+
+   /* Insert third entry into each part. */
+   for (i = 6; i < 9; i++) {
+      memset(blobs[i], i, entry_file_size);
+      /* Force the entries into the different parts. */
+      disk_cache_compute_key(cache,  blobs[i], entry_file_size, keys[i]);
+      keys[i][0] = i;
+      disk_cache_put(cache, keys[i], blobs[i], entry_file_size, NULL);
+      disk_cache_wait_for_idle(cache);
    }
 
-   /* Insert seventh entry. */
-   memset(blobs[6], 6, entry_file_size);
-   disk_cache_compute_key(cache,  blobs[6], entry_file_size, keys[6]);
-   disk_cache_put(cache, keys[6], blobs[6], entry_file_size, NULL);
-   disk_cache_wait_for_idle(cache);
-
-   /* Check whether third entry of the second part gone and others present. */
+   /* Check whether the oldest entries which didn't get touched got evicted. */
    for (i = 0; i < ARRAY_SIZE(blobs); i++) {
       result = (char *) disk_cache_get(cache, keys[i], &size);
-      if (i == 2) {
+      if (i == 3 || i == 1 || i == 2) {
+         /* First part: second entry got evicted.
+          * second and third part: first entry got evicted.
+          */
          EXPECT_EQ(result, nullptr) << "disk_cache_get with non-existent item (pointer)";
       } else {
+         /* Other parts should still be present. */
          EXPECT_NE(result, nullptr) << "disk_cache_get with existent item (pointer)";
          EXPECT_EQ(size, entry_file_size) << "disk_cache_get with existent item (size)";
       }
