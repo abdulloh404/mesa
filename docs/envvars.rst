@@ -25,6 +25,59 @@ LibGL environment variables
 
    if set to ``true``, forces an indirect rendering context/connection.
 
+.. envvar:: LIBGL_APPLEDRI_IOSURFACE
+
+   macOS only, for the AppleGL (CGL) client.  A nonzero number asks for
+   the IOSurface transport, and ``0`` selects the legacy transport (CGS
+   surfaces of the X server).  The IOSurface transport needs a server
+   with ``APPLE_DRI_CAP_IOSURFACE`` and ``libQuartzDRI.dylib``.  If
+   either is missing, libGL uses the legacy transport, and it logs a
+   message when the variable is a nonzero number.  If a drawable cannot set up the transport, the drawable
+   is an error when the variable is a nonzero number, and it uses the
+   legacy transport otherwise.  Without the variable, libGL uses the
+   IOSurface transport when it can.  The zink client reads the variable
+   too: ``0``, ``false``, ``no`` and ``off`` turn its IOSurface ring off,
+   so that it copies, and ``loopback`` runs the ring without an X server
+   or a registry, for tests.
+
+.. envvar:: LIBGL_APPLEDRI_IOSURFACE_DUMP
+
+   macOS only, for tests of the zink client with
+   ``LIBGL_APPLEDRI_IOSURFACE=loopback``.  The path of the file that
+   receives each presented frame.
+
+.. envvar:: LIBGL_APPLEDRI_LAYERHOST
+
+   macOS only, for the AppleGL (CGL) and zink clients with the IOSurface
+   transport.  When the server has ``APPLE_DRI_CAP_CALAYERHOST``
+   (AppleDRI 1.3), the client presents through a ``CALayer`` that the X
+   server hosts in the window, and the window server composites it.  This
+   is the default.  ``0`` keeps the copy of the X server.  ``1`` logs a
+   message when the server or the system cannot host a layer.  A failed
+   request falls back to the copy.  The layer is paced to the refresh rate
+   of the display that shows the window, which the server reports and which
+   follows the window when it moves.  :envvar:`LIBGL_APPLEDRI_IOSURFACE_REFRESH`
+   and the swap interval do not apply to it.  The layer is above all
+   drawing in the window, also above child windows, and the server does not
+   clip it to the visible region.
+
+.. envvar:: LIBGL_APPLEDRI_IOSURFACE_REFRESH
+
+   macOS only, for the AppleGL (CGL) client with the IOSurface transport.
+   The transport has no swap to wait for, so it paces a swap interval of
+   one or more to a display refresh rate.  ``max`` (the default) uses the
+   fastest active display, ``main`` uses the main display, a number is a
+   rate in Hz, and ``off`` or ``0`` turns the pacing off.
+
+.. envvar:: LIBGL_QUARTZDRI_SUPPORT_PATH
+
+   macOS only, for the AppleGL (CGL) client and for zink.  The path of the
+   ``libQuartzDRI.dylib`` that libGL loads for the IOSurface transport.
+   Both clients load the library through one loader.  libGL tries this
+   path first, then the directory of libGL, then the ``libQuartzDRI.dylib``
+   in the library directory of the Mesa build.  A process with raised
+   privileges ignores the variable.
+
 .. envvar:: LIBGL_ALWAYS_SOFTWARE
 
    if set to ``true``, always use software rendering
