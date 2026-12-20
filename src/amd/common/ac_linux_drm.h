@@ -12,6 +12,10 @@
 #if !defined(_WIN32)
 #include "drm-uapi/amdgpu_drm.h"
 #include "amdgpu.h"
+#elif defined(HAVE_AMDGPU_VIRTIO)
+#include "drm-uapi/amdgpu_drm.h"
+#include "amdgpu.h"
+typedef struct _drmDevice *drmDevicePtr;
 #else
 #define DRM_CAP_ADDFB2_MODIFIERS 0x10
 #define DRM_CAP_SYNCOBJ 0x13
@@ -325,8 +329,8 @@ typedef struct amdgpu_va *amdgpu_va_handle;
 extern "C" {
 #endif
 
-/* All functions are static inline stubs on Windows. */
-#ifdef _WIN32
+/* All functions are static inline stubs on Windows without vDRM. */
+#if defined(_WIN32) && !defined(HAVE_AMDGPU_VIRTIO)
 #define __U_STUB__
 #endif
 #include "util/u_stub.h"

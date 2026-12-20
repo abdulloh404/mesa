@@ -216,6 +216,7 @@ endif
 
 link_with = [ libamdgpu_addrlib ]
 c_args = ['-DADDR_FASTCALL=']
+wddm_dep = null_dep
 if with_amdgpu_virtio
   c_args += ['-DHAVE_AMDGPU_VIRTIO', '-DENABLE_DRM_AMDGPU']
   amd_common_files += files(
@@ -227,8 +228,10 @@ if with_amdgpu_virtio
   link_with += libvdrm
   if with_platform_windows
     amd_common_files += files(
+      'ac_virtio_wddm.c',
       'amdgpu_vamgr/amdgpu_vamgr.c',
     )
+    wddm_dep = idep_wddm
   endif
 endif
 
@@ -252,7 +255,7 @@ libamd_common = static_library(
   ],
   dependencies : [dep_llvm.partial_dependency(compile_args: true, includes: true)] + [
     dep_thread, dep_elf, dep_libdrm_amdgpu, dep_valgrind, dep_zstd,
-    idep_mesautil, idep_nir_headers, idep_nir, idep_amd_generated_headers
+    idep_mesautil, idep_nir_headers, idep_nir, idep_amd_generated_headers, wddm_dep
   ],
   link_with: [ link_with ],
   gnu_symbol_visibility : 'hidden',
