@@ -652,6 +652,7 @@ static void r600_bind_rs_state(struct pipe_context *ctx, void *state)
 
 	/* Re-emit PA_SC_LINE_STIPPLE. */
 	rctx->last_primitive_type = -1;
+	rctx->last_rast_prim = -1;
 }
 
 static void r600_delete_rs_state(struct pipe_context *ctx, void *state)
