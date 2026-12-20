@@ -26,7 +26,7 @@ uint64_t agx_best_modifiers[] = {
 
 static VkFormatFeatureFlags2
 hk_modifier_features(const struct agx_device *dev, uint64_t mod,
-                     VkFormat vk_format, const VkFormatProperties *props)
+                     VkFormat vk_format, const VkFormatProperties3 *props)
 {
    /* There's no corresponding fourcc, so don't advertise modifiers */
    if (vk_format == VK_FORMAT_B10G11R11_UFLOAT_PACK32 ||
@@ -41,14 +41,25 @@ hk_modifier_features(const struct agx_device *dev, uint64_t mod,
 
    if (mod == DRM_FORMAT_MOD_LINEAR)
       return props->linearTilingFeatures;
-   else
-      return props->optimalTilingFeatures;
+
+   VkFormatFeatureFlags2 features = props->optimalTilingFeatures;
+
+   /* Storage and host transfer images are never compressed */
+   if (mod == DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED) {
+      features &= ~(VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT |
+                    VK_FORMAT_FEATURE_2_STORAGE_IMAGE_ATOMIC_BIT |
+                    VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
+                    VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT |
+                    VK_FORMAT_FEATURE_2_HOST_IMAGE_TRANSFER_BIT_EXT);
+   }
+
+   return features;
 }
 
 static void
 get_drm_format_modifier_properties_list(
    const struct hk_physical_device *physical_device, VkFormat vk_format,
-   VkDrmFormatModifierPropertiesListEXT *list, const VkFormatProperties *props)
+   VkDrmFormatModifierPropertiesListEXT *list, const VkFormatProperties3 *props)
 {
    VK_OUTARRAY_MAKE_TYPED(VkDrmFormatModifierPropertiesEXT, out,
                           list->pDrmFormatModifierProperties,
@@ -68,7 +79,8 @@ get_drm_format_modifier_properties_list(
          *out_props = (VkDrmFormatModifierPropertiesEXT){
             .drmFormatModifier = mod,
             .drmFormatModifierPlaneCount = vk_format_get_plane_count(vk_format),
-            .drmFormatModifierTilingFeatures = flags,
+            .drmFormatModifierTilingFeatures =
+               vk_format_features2_to_features(flags),
          };
       };
    }
@@ -77,7 +89,8 @@ get_drm_format_modifier_properties_list(
 static void
 get_drm_format_modifier_properties_list_2(
    const struct hk_physical_device *physical_device, VkFormat vk_format,
-   VkDrmFormatModifierPropertiesList2EXT *list, const VkFormatProperties *props)
+   VkDrmFormatModifierPropertiesList2EXT *list,
+   const VkFormatProperties3 *props)
 {
    VK_OUTARRAY_MAKE_TYPED(VkDrmFormatModifierProperties2EXT, out,
                           list->pDrmFormatModifierProperties,
@@ -123,6 +136,12 @@ hk_GetPhysicalDeviceFormatProperties2(VkPhysicalDevice physicalDevice,
       .bufferFeatures = vk_format_features2_to_features(buffer2),
    };
 
+   const VkFormatProperties3 props = {
+      .linearTilingFeatures = linear2,
+      .optimalTilingFeatures = optimal2,
+      .bufferFeatures = buffer2,
+   };
+
    vk_foreach_struct(sType, ext, pFormatProperties->pNext) {
       switch (sType) {
       case VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3: {
@@ -134,13 +153,12 @@ hk_GetPhysicalDeviceFormatProperties2(VkPhysicalDevice physicalDevice,
       }
 
       case VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT:
-         get_drm_format_modifier_properties_list(
-            pdevice, format, ext, &pFormatProperties->formatProperties);
+         get_drm_format_modifier_properties_list(pdevice, format, ext, &props);
          break;
 
       case VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_2_EXT:
-         get_drm_format_modifier_properties_list_2(
-            pdevice, format, ext, &pFormatProperties->formatProperties);
+         get_drm_format_modifier_properties_list_2(pdevice, format, ext,
+                                                   &props);
          break;
 
       default:
