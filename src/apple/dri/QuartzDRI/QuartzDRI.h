@@ -18,5 +18,6 @@
 #import <QuartzDRI/QDRILayer.h>
 #import <QuartzDRI/QDRIRegistry.h>
 #import <QuartzDRI/QDRIRegistryErrors.h>
+#import <QuartzDRI/QDRIRing.h>
 
 #endif /* __QDRI_H__ */

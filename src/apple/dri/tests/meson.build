@@ -11,6 +11,7 @@ quartz_dri_tests = [
   ['test_layer_host', 'test_layer_host.m', ['IOSurface', 'CoreGraphics', 'QuartzCore'], 60],
   ['test_registry_semantics', 'test_registry_semantics.m', [], 60],
   ['test_registry_sync', 'test_registry_sync.m', [], 60],
+  ['test_ring', 'test_ring.m', ['IOSurface', 'CoreGraphics', 'QuartzCore'], 60],
   ['test_ttl_expiry', 'test_ttl_expiry.m', [], 2],
 ]
 

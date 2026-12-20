@@ -15,6 +15,7 @@ quartz_dri_client_sources = files(
   'QDRIIOSurface.m',
   'QDRILayer.m',
   'QDRIRegistry.m',
+  'QDRIRing.m',
 )
 
 quartz_dri_public_headers = files(
@@ -23,6 +24,7 @@ quartz_dri_public_headers = files(
   'QDRILayer.h',
   'QDRIRegistry.h',
   'QDRIRegistryErrors.h',
+  'QDRIRing.h',
 )
 
 # A plain dylib.  An absolute install_dir makes meson use the absolute path of the installed file as the install name.
