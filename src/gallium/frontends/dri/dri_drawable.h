@@ -40,6 +40,7 @@
 struct pipe_context;
 struct dri_context;
 struct dri_screen;
+struct drisw_shared_ring;
 
 struct dri_drawable
 {
@@ -91,6 +92,17 @@ struct dri_drawable
 
    /* generic for swrast */
    unsigned buffer_age;
+
+   /* drisw: ring of buffers that the loader shares with the display server */
+   struct drisw_shared_ring *shared_ring;
+   /* The loader cannot share surfaces for this drawable. */
+   bool shared_ring_unsupported;
+   /* The ring failed for a frame of this size.  A frame of another size tries again, and so does a frame after a
+    * delay that grows with each failure in a row.  shared_ring_retry_ns is a time of os_time_get_nano(). */
+   bool shared_ring_failed;
+   unsigned shared_ring_failed_width, shared_ring_failed_height;
+   unsigned shared_ring_failures;
+   int64_t shared_ring_retry_ns;
 
    /* kopper */
    struct kopper_loader_info info;
@@ -213,10 +225,8 @@ static inline void
 drisw_init_drawable(struct dri_drawable *drawable, bool isPixmap, int alphaBits)
 {
 }
-static inline void
-drisw_destroy_drawable(struct dri_drawable *drawable)
-{
-}
+void
+drisw_destroy_drawable(struct dri_drawable *drawable);
 
 void
 kopper_allocate_textures(struct dri_context *ctx,

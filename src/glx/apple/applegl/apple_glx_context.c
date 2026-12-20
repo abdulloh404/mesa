@@ -54,6 +54,7 @@
 #include "apple_visual.h"
 #include "apple_cgl.h"
 #include "apple_glx_drawable.h"
+#include "apple_glx_iosurface.h"
 
 #include "util/u_debug.h"
 
@@ -169,6 +170,7 @@ apple_glx_create_context(void **ptr, Display * dpy, int screen,
    ac->need_update = false;
    ac->is_current = false;
    ac->made_current = false;
+   ac->iosurface_gl = NULL;
    ac->last_surface_window = None;
    ac->profile_mask = profile_mask;
 
@@ -268,6 +270,10 @@ apple_glx_destroy_context(void **ptr, Display * dpy)
 
    unlock_context_list();
 
+
+   /* The context is not current here, so the GL objects go away with the context. */
+   apple_glx_iosurface_gl_free(ac->iosurface_gl, false);
+   ac->iosurface_gl = NULL;
 
    if (apple_cgl.clear_drawable(ac->context_obj)) {
       fprintf(stderr, "error: while clearing drawable!\n");
@@ -598,6 +604,10 @@ apple_glx_context_update(Display * dpy, void *ptr)
    if (dpy != NULL)
       XAppleDRIResendSurfaceShape(dpy);
 
+   /* The application sets the viewport after a resize, and the backing must have the new size by then. */
+   if (dpy != NULL)
+      apple_glx_surface_check_size(dpy, ac);
+
    if (NULL == ac->drawable && None != ac->last_surface_window) {
       bool failed;
 
@@ -648,6 +658,61 @@ apple_glx_context_update(Display * dpy, void *ptr)
           * current in another context.
           */
          d->destroy(d);
+      }
+   }
+}
+
+int
+apple_glx_context_drawable_users(const struct apple_glx_drawable *d)
+{
+   struct apple_glx_context *ac;
+   int users = 0;
+
+   lock_context_list();
+   for (ac = context_list; ac; ac = ac->next) {
+      if (ac->drawable == d)
+         users++;
+   }
+   unlock_context_list();
+
+   return users;
+}
+
+void
+apple_glx_context_drawable_resized(struct apple_glx_drawable *d, struct apple_glx_context *caller)
+{
+   struct apple_glx_context *ac;
+
+   lock_context_list();
+
+   for (ac = context_list; ac; ac = ac->next) {
+      if (ac->drawable == d && ac != caller)
+         ac->need_update = true;
+   }
+
+   unlock_context_list();
+
+   if (caller != NULL) {
+      apple_glx_iosurface_update(caller->context_obj);
+      caller->need_update = false;
+   }
+}
+
+void
+apple_glx_context_flushed(Display * dpy, void *ptr)
+{
+   struct apple_glx_context *ac = ptr;
+
+   if (ac->is_current && !ac->double_buffered && ac->drawable && APPLE_GLX_DRAWABLE_SURFACE == ac->drawable->type) {
+      if (ac->drawable->types.surface.iosurface) {
+         apple_glx_surface_present(dpy, ac);
+      }
+      else {
+         /* A single-buffered frame is on the screen already.  The ring takes the front buffer. */
+         struct apple_glx_upgrade up;
+
+         if (apple_glx_surface_upgrade_begin(dpy, ac, &up))
+            apple_glx_surface_upgrade_commit(dpy, ac, &up);
       }
    }
 }

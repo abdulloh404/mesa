@@ -1,0 +1,11 @@
+/* Copyright (c) 2026 Apple Inc. */
+/* SPDX-License-Identifier: MIT */
+
+/* Installed next to the headers.  A compiler that searches -I<prefix>/include finds the module as
+ * <prefix>/include/QuartzDRI/module.modulemap, for `import QuartzDRI` in Swift and `@import QuartzDRI;` in clang. */
+module QuartzDRI {
+    umbrella header "QuartzDRI.h"
+    export *
+    module * { export * }
+    link "QuartzDRI"
+}

@@ -65,6 +65,9 @@ subdir('compiler')
 if with_poly
   subdir('poly')
 endif
+if with_quartz_dri
+  subdir('apple/dri')
+endif
 if with_tools.contains('drm-shim')
   subdir('drm-shim')
 endif

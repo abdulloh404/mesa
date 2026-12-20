@@ -48,6 +48,8 @@
 
 #include "apple_glx_drawable.h"
 
+struct apple_glx_iosurface_gl;
+
 struct apple_glx_context
 {
    CGLContextObj context_obj;
@@ -60,6 +62,9 @@ struct apple_glx_context
    bool need_update;
    bool is_current;             /* True if the context is current in some thread. */
    bool made_current;           /* True if the context has ever been made current. */
+
+   /* GL objects of the IOSurface transport in this context.  NULL until the first swap. */
+   struct apple_glx_iosurface_gl *iosurface_gl;
 
    /* Requested GLX_CONTEXT_PROFILE_MASK_ARB, for glXQueryContext introspection. */
    int profile_mask;
@@ -91,6 +96,17 @@ bool apple_glx_copy_context(void *currentptr, void *srcptr, void *destptr,
 
 int apple_glx_context_surface_changed(unsigned int uid, pthread_t caller);
 
+/* The backing of the drawable has a new size.  The contexts of the drawable update at their next opportunity, and the
+ * context of the caller updates now.
+ */
+/* The number of contexts that use the drawable. */
+int apple_glx_context_drawable_users(const struct apple_glx_drawable *d);
+
+void apple_glx_context_drawable_resized(struct apple_glx_drawable *d, struct apple_glx_context *caller);
+
+/* A glFlush or glFinish ran.  A single buffered context shows its frame then. */
+void apple_glx_context_flushed(Display * dpy, void *ptr);
+
 void apple_glx_context_update(Display * dpy, void *ptr);
 
 bool apple_glx_context_uses_stereo(void *ptr);
@@ -106,5 +122,8 @@ bool apple_glx_context_get_swap_interval(void *ptr, int *interval);
 
 /* Defined in apple_glx_swap_interval.c. */
 struct glx_context *apple_glx_get_current_context(void);
+int apple_glx_set_swap_interval(struct glx_context *gc, int interval);
+int apple_glx_get_swap_interval(struct glx_context *gc);
+void apple_glx_swap_interval_ext(Display *dpy, GLXDrawable drawable, int interval);
 
 #endif /*APPLE_GLX_CONTEXT_H */

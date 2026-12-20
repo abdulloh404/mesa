@@ -558,6 +558,12 @@ if with_glx == 'auto'
     with_glx = 'disabled'
   endif
 endif
+
+# The QuartzDRI registry client library and daemon serve the clients that hand IOSurfaces to the X server: the GLX Apple
+# backend and zink.
+with_quartz_dri = host_machine.system() == 'darwin' and \
+  ((with_glx == 'dri' and with_dri_platform == 'apple') or with_gallium_zink)
+
 if with_glx == 'dri'
    if with_gallium
       with_dri = true

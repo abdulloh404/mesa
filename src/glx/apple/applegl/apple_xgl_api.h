@@ -35,6 +35,9 @@ void __applegl_glCopyPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLe
 void __applegl_glDrawBuffer(GLenum mode);
 void __applegl_glDrawBuffers(GLsizei n, const GLenum * bufs);
 
+void __applegl_glFlush(void);
+void __applegl_glFinish(void);
+
 void __applegl_glViewport(GLint x, GLint y, GLsizei width, GLsizei height);
 
 #endif

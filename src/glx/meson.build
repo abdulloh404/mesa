@@ -71,9 +71,27 @@ if with_dri_platform == 'drm' or with_dri_platform == 'pseudo-drm'
 endif
 
 if with_dri_platform == 'apple'
-  files_libglx += files('applegl_glx.c')
-  extra_libs_libglx += libappleglx
-  # applegl_glx.c and glxcmds.c include apple/apple_glx_*.h, which reference deprecated CGL types.
+  files_libglx += files('apple/applegl/applegl_glx.c')
+  # The Apple-DRI X extension client, for AppleGL and for the zink ring.
+  files_libglx += files('apple/appledri.c', 'apple/appledri.h', 'apple/appledristr.h')
+  # The ring that zink presents through, over IOSurfaces that the X server shares.  It loads libQuartzDRI.dylib at run
+  # time, so a libGL without the library presents by copying.  The headers come from the source tree.
+  libdrisw_iosurface = static_library(
+    'drisw_iosurface',
+    ['apple/drisw/drisw_iosurface.m', 'apple/drisw/drisw_iosurface.h'],
+    include_directories : [inc_include, inc_gallium, inc_quartzdri, inc_qdri_loader, include_directories('apple')],
+    objc_args : ['-fobjc-arc'],
+    dependencies : [
+      dep_xext,
+      dep_xplugin,
+      dependency('appleframeworks', modules : ['Foundation', 'IOSurface']),
+    ],
+    link_with : libqdri_loader,
+    gnu_symbol_visibility : 'hidden',
+    build_by_default : false,
+  )
+  extra_libs_libglx += [libappleglx, libdrisw_iosurface]
+  # applegl_glx.c includes apple_glx_*.h, which reference deprecated CGL types.
   c_args_libglx += ['-DGL_SILENCE_DEPRECATION']
 elif with_dri_platform == 'windows'
   files_libglx += files('driwindows_glx.c')

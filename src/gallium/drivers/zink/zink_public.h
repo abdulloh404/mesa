@@ -32,6 +32,10 @@ struct pipe_screen_config;
 struct pipe_screen *
 zink_create_screen(struct sw_winsys *winsys, const struct pipe_screen_config *config);
 
+/* Like zink_create_screen(), but copies non-swapchain frames through the winsys when presenting. */
+struct pipe_screen *
+zink_create_screen_sw_present(struct sw_winsys *winsys, const struct pipe_screen_config *config);
+
 struct pipe_screen *
 zink_drm_create_screen(int fd, const struct pipe_screen_config *config, struct renderonly *ro);
 struct pipe_screen *

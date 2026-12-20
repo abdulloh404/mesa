@@ -38,6 +38,9 @@ struct drisw_screen
    struct glx_screen base;
 
    bool kopper;
+
+   /* macOS: whether the X server and the registry can share IOSurfaces, 0 until the first query */
+   int iosurface_state;
 };
 
 struct drisw_drawable
@@ -50,6 +53,7 @@ struct drisw_drawable
    XShmSegmentInfo shminfo;
    int xDepth;
    int swapInterval;
+   bool is_window;
 
    /* kopper: Present ConfigureNotify tracking */
    struct xcb_special_event *resize_se;

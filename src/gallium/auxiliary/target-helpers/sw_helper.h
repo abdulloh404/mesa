@@ -101,7 +101,7 @@ struct pipe_screen *
 sw_screen_create_zink(struct sw_winsys *winsys, const struct pipe_screen_config *config, bool whatever)
 {
 #if defined(GALLIUM_ZINK)
-   return zink_create_screen(winsys, config);
+   return zink_create_screen_sw_present(winsys, config);
 #else
    return NULL;
 #endif

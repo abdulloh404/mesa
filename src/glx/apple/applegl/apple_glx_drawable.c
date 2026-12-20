@@ -551,3 +551,33 @@ apple_glx_drawable_find_by_uid(unsigned int uid, int flags)
 
    return NULL;
 }
+
+struct apple_glx_drawable *
+apple_glx_drawable_find_deferred_destroy(void)
+{
+   struct apple_glx_drawable *d;
+
+   lock_drawables_list();
+
+   for (d = drawables_list; d; d = d->next) {
+      if (APPLE_GLX_DRAWABLE_SURFACE != d->type)
+         continue;
+
+      /* Skip a busy drawable.  A drawable that is in creation holds its lock across calls to the X server, and
+       * the thread that waits for it would hold the list lock.  The next reap finds the drawable.
+       */
+      if (pthread_mutex_trylock(&d->mutex) != 0)
+         continue;
+      if (d->types.surface.destroy_deferred) {
+         d->types.surface.destroy_deferred = false;
+         d->reference(d);
+         unlock_drawables_list();
+         return d;
+      }
+      d->unlock(d);
+   }
+
+   unlock_drawables_list();
+
+   return NULL;
+}

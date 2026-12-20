@@ -22,8 +22,8 @@
 #include <X11/extensions/Xext.h>
 #include <X11/extensions/extutil.h>
 #ifdef GLX_USE_APPLEGL
-#include "apple/apple_glx.h"
-#include "apple/apple_visual.h"
+#include "apple/applegl/apple_glx.h"
+#include "apple/applegl/apple_visual.h"
 #endif
 #include "glxextensions.h"
 
@@ -991,6 +991,16 @@ __glXInitialize(Display * dpy)
    enum glx_driver glx_driver = 0;
    const char *env = os_get_option("MESA_LOADER_DRIVER_OVERRIDE");
 
+   /* drisw_glx.c takes the zink decision from these bits and reads no environment. */
+   bool zink_requested = env && !strcmp(env, "zink");
+#if DETECT_OS_APPLE
+   /* No Vulkan driver on macOS has an XCB surface, so GALLIUM_DRIVER=zink is an explicit request for zink on drisw. */
+   const char *gallium_driver = os_get_option("GALLIUM_DRIVER");
+   zink_requested |= gallium_driver && !strcmp(gallium_driver, "zink");
+#endif
+   if (zink_requested)
+      glx_driver |= GLX_DRIVER_ZINK_YES;
+
 #if defined(GLX_DIRECT_RENDERING)
    Bool glx_direct = !debug_get_bool_option("LIBGL_ALWAYS_INDIRECT", false);
 #if !DETECT_OS_APPLE
@@ -999,9 +1009,6 @@ __glXInitialize(Display * dpy)
 #if defined(GLX_USE_DRM)
    Bool kopper = !debug_get_bool_option("LIBGL_KOPPER_DISABLE", false);
 #endif
-
-   if (env && !strcmp(env, "zink"))
-      glx_driver |= GLX_DRIVER_ZINK_YES;
 
    dpyPriv->drawHash = __glxHashCreate();
 
@@ -1080,7 +1087,7 @@ __glXInitialize(Display * dpy)
 #endif
 #endif /* GLX_DIRECT_RENDERING */
 
-   if (!AllocAndFetchScreenConfigs(dpy, dpyPriv, glx_driver, !env)) {
+   if (!AllocAndFetchScreenConfigs(dpy, dpyPriv, glx_driver, !env && !zink_requested)) {
       Bool fail = True;
 #if defined(GLX_DIRECT_RENDERING)
       if (glx_driver & GLX_DRIVER_ZINK_INFER) {

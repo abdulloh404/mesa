@@ -1,0 +1,11 @@
+/* Copyright (c) 2026 Apple Inc. */
+/* SPDX-License-Identifier: MIT */
+
+/* Test-only module.  It exposes the initializer that points a client at a private daemon under another Mach service
+ * name, the hooks of the back-off, and the wire constants of the daemon.  The headers are not installed. */
+module QuartzDRIPrivate {
+    header "../QuartzDRI/QDRIRegistryPrivate.h"
+    header "../QuartzDRI/QDRIRegistryProtocol.h"
+    requires objc
+    export *
+}

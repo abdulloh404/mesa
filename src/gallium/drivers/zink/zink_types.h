@@ -1507,6 +1507,9 @@ struct zink_video_format_prop {
 /* log2 of the number of buckets in zink_screen::buffer_objs */
 #define ZINK_OBJ_CACHE_BUCKET_BITS 10
 
+struct sw_displaytarget;
+struct sw_winsys;
+
 struct zink_screen {
    struct pipe_screen base;
 
@@ -1749,6 +1752,15 @@ struct zink_screen {
    /* indexed by bit depth: 8, 10 */
    struct zink_video_format_prop video_format_prop_dpb[2];
    struct zink_video_format_prop video_format_prop_output[2];
+
+   /* Present by copying through the sw winsys, for loaders that cannot create a Vulkan surface (drisw). */
+   struct {
+      struct sw_winsys *winsys;
+      simple_mtx_t lock;
+      struct sw_displaytarget *dt;
+      enum pipe_format format;
+      unsigned width, height, stride;
+   } sw_present;
 };
 
 static inline struct zink_screen *

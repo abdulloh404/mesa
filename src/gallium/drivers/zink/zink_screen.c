@@ -46,6 +46,7 @@
 #include "util/u_string.h"
 #include "util/perf/u_trace.h"
 #include "util/u_transfer_helper.h"
+#include "util/box.h"
 #include "util/hex.h"
 #include "util/bitscan.h"
 #include "util/u_qsort.h"
@@ -54,6 +55,7 @@
 #include "util/u_cpu_detect.h"
 
 #include "vl/vl_video_buffer.h"
+#include "frontend/sw_winsys.h"
 
 #ifdef HAVE_LIBDRM
 #include <xf86drm.h>
@@ -775,7 +777,10 @@ zink_init_screen_caps(struct zink_screen *screen)
    }
    {
       uint32_t modes = BITFIELD_MASK(MESA_PRIM_COUNT);
-      if (!screen->info.feats.features.geometryShader)
+      /* KosmicKrisp runs a geometry shader as compute work before the draw, so a draw with the quads emulation
+       * shader ends the render pass.  Converting the quads to triangles keeps the frame in one render pass. */
+      if (!screen->info.feats.features.geometryShader ||
+          screen->info.driver_props.driverID == VK_DRIVER_ID_MESA_KOSMICKRISP)
          modes &= ~BITFIELD_BIT(MESA_PRIM_QUADS);
       modes &= ~BITFIELD_BIT(MESA_PRIM_QUAD_STRIP);
       modes &= ~BITFIELD_BIT(MESA_PRIM_POLYGON);
@@ -1783,6 +1788,11 @@ zink_destroy_screen(struct pipe_screen *pscreen)
    }
    slab_destroy_parent(&screen->transfer_pool);
    zink_resource_struct_pools_deinit(screen);
+   if (screen->sw_present.winsys) {
+      if (screen->sw_present.dt)
+         screen->sw_present.winsys->displaytarget_destroy(screen->sw_present.winsys, screen->sw_present.dt);
+      simple_mtx_destroy(&screen->sw_present.lock);
+   }
    ralloc_free(screen);
    glsl_type_singleton_decref();
 }
@@ -1791,6 +1801,98 @@ static bool
 zink_picks_device(int dev_major, uint64_t adapter_luid)
 {
    return (dev_major > 0 && dev_major < 255) || adapter_luid;
+}
+
+/* Check the hard requirements enforced by zink_internal_create_screen():
+ * nullDescriptor and timeline semaphores. This runs before screen->info is
+ * populated, so it queries the physical device directly.
+ */
+static bool
+zink_pdev_meets_requirements(const struct zink_screen *screen, VkPhysicalDevice pdev)
+{
+   VkPhysicalDeviceProperties props;
+   VKSCR(GetPhysicalDeviceProperties)(pdev, &props);
+
+   /* Only called when software rendering was not requested. */
+   if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU)
+      return false;
+
+   if (!VKSCR(GetPhysicalDeviceFeatures2))
+      return false;
+
+   uint32_t extension_count = 0;
+   if (VKSCR(EnumerateDeviceExtensionProperties)(pdev, NULL, &extension_count, NULL) != VK_SUCCESS)
+      return false;
+
+   VkExtensionProperties *extensions = malloc(sizeof(VkExtensionProperties) * extension_count);
+   if (!extensions)
+      return false;
+
+   bool have_robustness2 = false;
+   bool have_timeline_ext = false;
+   VkResult result = VKSCR(EnumerateDeviceExtensionProperties)(pdev, NULL, &extension_count, extensions);
+   if (result == VK_SUCCESS || result == VK_INCOMPLETE) {
+      for (uint32_t i = 0; i < extension_count; i++) {
+         if (!strcmp(extensions[i].extensionName, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME) ||
+             !strcmp(extensions[i].extensionName, VK_KHR_ROBUSTNESS_2_EXTENSION_NAME))
+            have_robustness2 = true;
+         else if (!strcmp(extensions[i].extensionName, VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME))
+            have_timeline_ext = true;
+      }
+   }
+   free(extensions);
+
+   /* Timeline semaphores are core in Vulkan 1.2, capped by the loader version. */
+   const bool core_timeline = MIN2(props.apiVersion, screen->instance_info->loader_version) >= VK_API_VERSION_1_2;
+   if (!have_robustness2 || !(have_timeline_ext || core_timeline))
+      return false;
+
+   VkPhysicalDeviceRobustness2FeaturesEXT rb2_feats = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT,
+   };
+   VkPhysicalDeviceTimelineSemaphoreFeatures timeline_feats = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES,
+      .pNext = &rb2_feats,
+   };
+   VkPhysicalDeviceFeatures2 feats = {
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+      .pNext = &timeline_feats,
+   };
+   VKSCR(GetPhysicalDeviceFeatures2)(pdev, &feats);
+
+   return rb2_feats.nullDescriptor && (have_timeline_ext || timeline_feats.timelineSemaphore);
+}
+
+/* Rank physical devices by type (discrete > integrated > virtual > other > CPU),
+ * breaking ties by Vulkan major.minor version. Higher values are preferred.
+ */
+static uint64_t
+zink_pdev_rank(const struct zink_screen *screen, VkPhysicalDevice pdev)
+{
+   VkPhysicalDeviceProperties props;
+   VKSCR(GetPhysicalDeviceProperties)(pdev, &props);
+
+   unsigned type_rank;
+   switch (props.deviceType) {
+   case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+      type_rank = 4;
+      break;
+   case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+      type_rank = 3;
+      break;
+   case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+      type_rank = 2;
+      break;
+   case VK_PHYSICAL_DEVICE_TYPE_CPU:
+      type_rank = 0;
+      break;
+   default:
+      type_rank = 1;
+      break;
+   }
+   /* Rank by zink's effective major.minor version, ignoring patch and variant bits. */
+   const uint32_t version = MIN2(props.apiVersion, screen->instance_info->loader_version);
+   return ((uint64_t)type_rank << 32) | (VK_API_VERSION_MAJOR(version) << 16) | VK_API_VERSION_MINOR(version);
 }
 
 static int
@@ -1914,17 +2016,63 @@ choose_pdev(struct zink_screen *screen, int64_t dev_major, int64_t dev_minor, ui
          return;
 
    } else {
-      VkPhysicalDevice pdev;
-      unsigned pdev_count = 1;
-      VkResult result = VKSCR(EnumeratePhysicalDevices)(screen->instance, &pdev_count, &pdev);
-      if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
+      /* The loader may list an unusable device first (for example, MoltenVK lacks
+       * nullDescriptor). When MESA_device_select is active, pick the first device
+       * that meets zink's requirements; otherwise rank capable devices ourselves.
+       */
+      uint32_t pdev_count;
+      VkPhysicalDevice *pdevs;
+      VkResult result = VKSCR(EnumeratePhysicalDevices)(screen->instance, &pdev_count, NULL);
+      if (result != VK_SUCCESS) {
          if (!screen->driver_name_is_inferred)
             mesa_loge("ZINK: vkEnumeratePhysicalDevices failed (%s)", vk_Result_to_str(result));
          return;
       }
       if (!pdev_count)
          return;
-      screen->pdev = pdev;
+
+      pdevs = malloc(sizeof(*pdevs) * pdev_count);
+      if (!pdevs) {
+         if (!screen->driver_name_is_inferred)
+            mesa_loge("ZINK: failed to allocate pdevs!");
+         return;
+      }
+      result = VKSCR(EnumeratePhysicalDevices)(screen->instance, &pdev_count, pdevs);
+      if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
+         if (!screen->driver_name_is_inferred) {
+            mesa_loge("ZINK: vkEnumeratePhysicalDevices failed (%s)", vk_Result_to_str(result));
+         }
+         free(pdevs);
+         return;
+      }
+      if (!pdev_count) {
+         free(pdevs);
+         return;
+      }
+
+      /* Fall back to pdevs[0] if no device qualifies so later checks report why it failed. */
+      screen->pdev = pdevs[0];
+      if (pdev_count > 1) {
+         /* Rank devices only when MESA_device_select is absent. Keep the first on ties. */
+         const bool rank_devices = !screen->instance_info->have_layer_MESA_device_select;
+         uint64_t best_rank = 0;
+         bool found = false;
+         for (uint32_t i = 0; i < pdev_count; i++) {
+            if (!zink_pdev_meets_requirements(screen, pdevs[i])) {
+               continue;
+            }
+            uint64_t rank = rank_devices ? zink_pdev_rank(screen, pdevs[i]) : 0;
+            if (!found || rank > best_rank) {
+               screen->pdev = pdevs[i];
+               best_rank = rank;
+               found = true;
+            }
+            if (!rank_devices) {
+               break;
+            }
+         }
+      }
+      free(pdevs);
    }
    VKSCR(GetPhysicalDeviceProperties)(screen->pdev, &screen->info.props);
 
@@ -2007,6 +2155,48 @@ init_queue(struct zink_screen *screen)
       screen->queue_video_decode = screen->queue;
 }
 
+/* A loader that can only put images (drisw) gets the frame copied into a displaytarget of its winsys. */
+static void
+zink_sw_present(struct zink_screen *screen, struct pipe_context *pctx, struct pipe_resource *pres,
+                void *winsys_drawable_handle, unsigned nboxes, struct pipe_box *sub_box)
+{
+   struct sw_winsys *ws = screen->sw_present.winsys;
+   struct pipe_transfer *xfer = NULL;
+   struct pipe_box box;
+   unsigned width = pres->width0, height = pres->height0;
+
+   u_box_2d(0, 0, width, height, &box);
+   void *src = pctx->texture_map(pctx, pres, 0, PIPE_MAP_READ, &box, &xfer);
+   if (!src)
+      return;
+
+   simple_mtx_lock(&screen->sw_present.lock);
+   if (!screen->sw_present.dt || screen->sw_present.format != pres->format ||
+       screen->sw_present.width != width || screen->sw_present.height != height) {
+      if (screen->sw_present.dt)
+         ws->displaytarget_destroy(ws, screen->sw_present.dt);
+      screen->sw_present.dt = ws->displaytarget_create(ws, PIPE_BIND_DISPLAY_TARGET, pres->format, width, height,
+                                                       64, NULL, &screen->sw_present.stride);
+      if (screen->sw_present.dt) {
+         screen->sw_present.format = pres->format;
+         screen->sw_present.width = width;
+         screen->sw_present.height = height;
+      }
+   }
+
+   if (screen->sw_present.dt) {
+      void *dst = ws->displaytarget_map(ws, screen->sw_present.dt, PIPE_MAP_WRITE);
+      if (dst) {
+         util_copy_rect(dst, pres->format, screen->sw_present.stride, 0, 0, width, height, src, xfer->stride, 0, 0);
+         ws->displaytarget_unmap(ws, screen->sw_present.dt);
+         ws->displaytarget_display(ws, screen->sw_present.dt, winsys_drawable_handle, nboxes, sub_box);
+      }
+   }
+   simple_mtx_unlock(&screen->sw_present.lock);
+
+   pctx->texture_unmap(pctx, xfer);
+}
+
 static void
 zink_flush_frontbuffer(struct pipe_screen *pscreen,
                        struct pipe_context *pctx,
@@ -2020,9 +2210,12 @@ zink_flush_frontbuffer(struct pipe_screen *pscreen,
    struct zink_resource *res = zink_resource(pres);
    struct zink_context *ctx = zink_context(pctx);
 
-   /* if the surface is no longer a swapchain, this is a no-op */
-   if (!zink_is_swapchain(res))
+   /* if the surface is no longer a swapchain, this is a no-op unless the loader presents by copying */
+   if (!zink_is_swapchain(res)) {
+      if (screen->sw_present.winsys)
+         zink_sw_present(screen, pctx, pres, winsys_drawable_handle, nboxes, sub_box);
       return;
+   }
 
    ctx = zink_tc_context_unwrap(pctx);
 
@@ -4261,6 +4454,19 @@ zink_create_screen(struct sw_winsys *winsys, const struct pipe_screen_config *co
    }
 
    return &ret->base;
+}
+
+struct pipe_screen *
+zink_create_screen_sw_present(struct sw_winsys *winsys, const struct pipe_screen_config *config)
+{
+   struct pipe_screen *pscreen = zink_create_screen(winsys, config);
+   if (pscreen && winsys) {
+      struct zink_screen *screen = zink_screen(pscreen);
+      screen->sw_present.winsys = winsys;
+      simple_mtx_init(&screen->sw_present.lock, mtx_plain);
+   }
+
+   return pscreen;
 }
 
 static inline int
