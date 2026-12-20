@@ -143,12 +143,13 @@ struct wsi_device {
    } x11;
 
    struct {
+      void *(*get_d3d12_device)(VkDevice device);
       void *(*get_d3d12_command_queue)(VkDevice device);
-      /* Needs to be per VkDevice, not VkPhysicalDevice, depends on queue config */
-      bool (*requires_blits)(VkDevice device);
-      VkResult (*create_image_memory)(VkDevice device, void *resource,
-                                      const VkAllocationCallbacks *alloc,
-                                      VkDeviceMemory *out);
+      /* Returns true when the swapchain's D3D12 queue is a private
+       * queue not shared with the application, so presents have to be
+       * ordered after the client's work through it.
+       */
+      bool needs_explicit_dxgi_sync;
    } win32;
 
    struct {
@@ -260,6 +261,10 @@ struct wsi_device {
    WSI_CB(MapMemory);
    WSI_CB(UnmapMemory);
    WSI_CB(WaitSemaphores);
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   WSI_CB(GetSemaphoreWin32HandleKHR);
+   WSI_CB(GetMemoryWin32HandlePropertiesKHR);
+#endif
 #undef WSI_CB
 
     struct wsi_interface *                  wsi[VK_ICD_WSI_PLATFORM_MAX];

@@ -32,11 +32,11 @@ dzn_wsi_proc_addr(VkPhysicalDevice physicalDevice, const char *pName)
 }
 
 static void *
-dzn_wsi_get_d3d12_command_queue(VkDevice dev)
+dzn_wsi_get_d3d12_device(VkDevice dev)
 {
    VK_FROM_HANDLE(dzn_device, device, dev);
 
-   return device->swapchain_queue->cmdqueue;
+   return device->dev;
 }
 
 static struct vk_queue *
@@ -44,35 +44,15 @@ dzn_wsi_get_blit_queue(VkDevice dev)
 {
    VK_FROM_HANDLE(dzn_device, device, dev);
 
-   return &device->swapchain_queue->vk;
+   return device->need_swapchain_blits ? &device->swapchain_queue->vk : NULL;
 }
 
-static bool
-dzn_wsi_needs_blits(VkDevice dev)
-{
-   VK_FROM_HANDLE(dzn_device, device, dev);
-   return device->need_swapchain_blits;
-}
-
-static VkResult
-dzn_wsi_create_image_memory(VkDevice dev, void *resource,
-                            const VkAllocationCallbacks *alloc,
-                            VkDeviceMemory *out)
+static void *
+dzn_wsi_get_d3d12_command_queue(VkDevice dev)
 {
    VK_FROM_HANDLE(dzn_device, device, dev);
 
-   struct dzn_device_memory *mem =
-      vk_zalloc2(&device->vk.alloc, alloc, sizeof(*mem), 8,
-                VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
-   if (!mem)
-      return VK_ERROR_OUT_OF_HOST_MEMORY;
-
-   vk_object_base_init(&device->vk, &mem->base, VK_OBJECT_TYPE_DEVICE_MEMORY);
-   mem->dedicated_res = resource;
-   ID3D12Resource_AddRef(mem->dedicated_res);
-
-   *out = dzn_device_memory_to_handle(mem);
-   return VK_SUCCESS;
+   return device->swapchain_queue->cmdqueue;
 }
 
 void
@@ -103,12 +83,12 @@ dzn_wsi_init(struct dzn_physical_device *physical_device)
    if (result != VK_SUCCESS)
       return result;
 
+   physical_device->wsi_device.win32.get_d3d12_device =
+      dzn_wsi_get_d3d12_device;
    physical_device->wsi_device.win32.get_d3d12_command_queue =
       dzn_wsi_get_d3d12_command_queue;
-   physical_device->wsi_device.win32.requires_blits = dzn_wsi_needs_blits;
+   physical_device->wsi_device.win32.needs_explicit_dxgi_sync = false;
    physical_device->wsi_device.get_blit_queue = dzn_wsi_get_blit_queue;
-   physical_device->wsi_device.win32.create_image_memory =
-      dzn_wsi_create_image_memory;
    physical_device->wsi_device.supports_modifiers = false;
    physical_device->vk.wsi_device = &physical_device->wsi_device;
 

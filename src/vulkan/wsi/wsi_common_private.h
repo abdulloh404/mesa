@@ -75,7 +75,6 @@ struct wsi_drm_image_params {
 
 struct wsi_dxgi_image_params {
    struct wsi_base_image_params base;
-   bool storage_image;
 };
 
 typedef uint32_t (*wsi_memory_type_select_cb)(const struct wsi_device *wsi,
@@ -257,6 +256,16 @@ struct wsi_swapchain {
    uint64_t present_serial;
 
    struct {
+      /* When using DXGI, we use a D3D12 queue to present that has no knowledge of our Vulkan
+       * queues, so we must synchronize manually. We do this by signaling the shared fence
+       * on the Vulkan queue to indicate that it is done, then wait on the D3D12 queue for
+       * that signal, then present on a D3D12 queue.
+       */
+      VkSemaphore present_semaphore;
+      uint64_t    present_semaphore_value;
+   } dxgi;
+
+   struct {
       enum wsi_swapchain_blit_type type;
       VkSemaphore *semaphores;
 
@@ -386,11 +395,6 @@ wsi_select_device_memory_type(const struct wsi_device *wsi,
 bool
 wsi_drm_image_needs_buffer_blit(const struct wsi_device *wsi,
                                 const struct wsi_drm_image_params *params);
-
-enum wsi_swapchain_blit_type
-wsi_dxgi_image_needs_blit(const struct wsi_device *wsi,
-                          const struct wsi_dxgi_image_params *params,
-                          VkDevice device);
 
 VkResult
 wsi_drm_configure_image(const struct wsi_swapchain *chain,
@@ -618,6 +622,10 @@ wsi_metal_configure_image(const struct wsi_swapchain *chain,
                           const struct wsi_metal_image_params *params,
                           struct wsi_image_info *info);
 #endif /* defined(VK_USE_PLATFORM_METAL_EXT) */
+
+#if defined(VK_USE_PLATFORM_WIN32_KHR)
+VkResult wsi_create_sync_for_dwm_scanout_wait(const struct wsi_swapchain *chain, struct vk_sync **sync_out);
+#endif /* defined(VK_USE_PLATFORM_WIN32_KHR) */
 
 #ifdef __cplusplus
 }
