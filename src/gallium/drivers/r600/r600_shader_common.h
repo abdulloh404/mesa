@@ -143,6 +143,7 @@ union r600_shader_key {
 		unsigned	alpha_to_one_and_coverage:1;
 		unsigned        apply_sample_id_mask:1;
 		unsigned        dual_source_blend:1;
+		unsigned        point_smooth:1;
 	} ps;
 	struct {
 		unsigned	nr_cbufs:4;

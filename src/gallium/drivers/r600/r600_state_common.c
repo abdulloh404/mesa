@@ -1094,6 +1094,11 @@ static inline void r600_shader_selector_key(struct pipe_context *ctx,
 			r600_check_image_buffer_dirty(rctx, true, sel->type, key->ps.dynamic_ssbo_offset);
 		}
                 key->ps.apply_sample_id_mask = (rctx->ps_iter_samples > 1) || !rctx->rasterizer->multisample_enable;
+		/* The hardware cannot smooth points, so the shader does it.
+		 * point_smooth stays set while other primitives are drawn,
+		 * and they must not be affected. */
+		key->ps.point_smooth = rctx->rasterizer->point_smooth &&
+				       rctx->current_rast_prim == MESA_PRIM_POINTS;
 		/* Dual-source blending only makes sense with nr_cbufs == 1. */
 		if (rctx->framebuffer.state.nr_cbufs == 1 && rctx->dual_src_blend) {
 			key->ps.nr_cbufs = 2;
@@ -2935,17 +2940,12 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 		if (gs_tri_strip_adj_fix != rctx->gs_tri_strip_adj_fix)
 			rctx->gs_tri_strip_adj_fix = gs_tri_strip_adj_fix;
 	}
-	if (!r600_update_derived_state(rctx)) {
-		/* useless to render because current rendering command
-		 * can't be achieved
-		 */
-		return;
-	}
-
+	/* The fragment shader key depends on the rasterized primitive. */
 	const enum mesa_prim rast_prim = rctx->current_rast_prim;
 
 	rctx->current_rast_prim = rctx->gs_shader ? rctx->gs_shader->gs_output_prim
-		: rctx->tes_shader ? rctx->tes_shader->nir_info.tes_prim_mode
+		: rctx->tes_shader ? (rctx->tes_shader->nir_info.tes_point_mode ? MESA_PRIM_POINTS
+				    : rctx->tes_shader->nir_info.tes_prim_mode)
 		: info->mode;
 
 	if (rast_prim != rctx->current_rast_prim) {
@@ -2958,6 +2958,13 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 		} else {
 			r600_set_clip_discard_distance(&rctx->b, 0);
 		}
+	}
+
+	if (!r600_update_derived_state(rctx)) {
+		/* useless to render because current rendering command
+		 * can't be achieved
+		 */
+		return;
 	}
 
 	if (rctx->b.gfx_level >= EVERGREEN) {
