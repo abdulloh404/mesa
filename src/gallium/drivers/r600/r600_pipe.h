@@ -913,8 +913,7 @@ unsigned r600_get_swizzle_combined(const unsigned char *swizzle_format,
 				   bool vtx);
 uint32_t r600_translate_texformat(struct pipe_screen *screen, enum pipe_format format,
 				  const unsigned char *swizzle_view,
-				  uint32_t *word4_p, uint32_t *yuv_format_p,
-				  bool do_endian_swap);
+				  uint32_t *word4_p, uint32_t *yuv_format_p);
 uint32_t r600_translate_colorformat(enum amd_gfx_level chip, enum pipe_format format,
 				  bool do_endian_swap);
 uint32_t r600_colorformat_endian_swap(uint32_t colorformat, bool do_endian_swap);

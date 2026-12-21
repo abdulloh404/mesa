@@ -3582,19 +3582,16 @@ unsigned r600_get_swizzle_combined(const unsigned char *swizzle_format,
 uint32_t r600_translate_texformat(struct pipe_screen *screen,
 				  enum pipe_format format,
 				  const unsigned char *swizzle_view,
-				  uint32_t *word4_p, uint32_t *yuv_format_p,
-				  bool do_endian_swap)
+				  uint32_t *word4_p, uint32_t *yuv_format_p)
 {
 	struct r600_screen *rscreen = (struct r600_screen *)screen;
 	uint32_t result = 0, word4 = 0, yuv_format = 0;
 	const struct util_format_description *desc;
+	struct util_format_description le_desc;
 	bool uniform = true;
 	bool is_srgb_valid = false;
 	const unsigned char swizzle_xxxx[4] = {0, 0, 0, 0};
 	const unsigned char swizzle_yyyy[4] = {1, 1, 1, 1};
-	const unsigned char swizzle_xxxy[4] = {0, 0, 0, 1};
-	const unsigned char swizzle_zyx1[4] = {2, 1, 0, 5};
-	const unsigned char swizzle_zyxw[4] = {2, 1, 0, 3};
 
 	int i;
 	const uint32_t sign_bit[4] = {
@@ -3604,41 +3601,11 @@ uint32_t r600_translate_texformat(struct pipe_screen *screen,
 		S_038010_FORMAT_COMP_W(V_038010_SQ_FORMAT_COMP_SIGNED)
 	};
 
-	/* Need to replace the specified texture formats in case of big-endian.
-	 * These formats are formats that have channels with number of bits
-	 * not divisible by 8.
-	 * Mesa conversion functions don't swap bits for those formats, and because
-	 * we transmit this over a serial bus to the GPU (PCIe), the
-	 * bit-endianness is important!!!
-	 * In case we have an "opposite" format, just use that for the swizzling
-	 * information. If we don't have such an "opposite" format, we need
-	 * to use a fixed swizzle info instead (see below)
-	 */
-	if (format == PIPE_FORMAT_R4A4_UNORM && do_endian_swap)
-		format = PIPE_FORMAT_A4R4_UNORM;
-
-	desc = util_format_description(format);
+	desc = r600_format_description_le(format, &le_desc);
 
 	/* Depth and stencil swizzling is handled separately. */
-	if (desc->colorspace != UTIL_FORMAT_COLORSPACE_ZS) {
-		/* Need to check for specific texture formats that don't have
-		 * an "opposite" format we can use. For those formats, we directly
-		 * specify the swizzling, which is the LE swizzling as defined in
-		 * u_format.csv
-		 */
-		if (do_endian_swap) {
-			if (format == PIPE_FORMAT_L4A4_UNORM)
-				word4 |= r600_get_swizzle_combined(swizzle_xxxy, swizzle_view, false);
-			else if (format == PIPE_FORMAT_B4G4R4A4_UNORM)
-				word4 |= r600_get_swizzle_combined(swizzle_zyxw, swizzle_view, false);
-			else if (format == PIPE_FORMAT_B4G4R4X4_UNORM || format == PIPE_FORMAT_B5G6R5_UNORM)
-				word4 |= r600_get_swizzle_combined(swizzle_zyx1, swizzle_view, false);
-			else
-				word4 |= r600_get_swizzle_combined(desc->swizzle, swizzle_view, false);
-		} else {
-			word4 |= r600_get_swizzle_combined(desc->swizzle, swizzle_view, false);
-		}
-	}
+	if (desc->colorspace != UTIL_FORMAT_COLORSPACE_ZS)
+		word4 |= r600_get_swizzle_combined(desc->swizzle, swizzle_view, false);
 
 	/* Colorspace (return non-RGB formats directly). */
 	switch (desc->colorspace) {
@@ -3854,7 +3821,7 @@ uint32_t r600_translate_texformat(struct pipe_screen *screen,
 		goto out_unknown;
 	}
 
-	i = util_format_get_first_non_void_channel(format);
+	i = r600_first_non_void_channel(desc);
 	if (i == -1)
 		goto out_unknown;
 
@@ -3994,8 +3961,10 @@ out_unknown:
 uint32_t r600_translate_colorformat(enum amd_gfx_level chip, enum pipe_format format,
 						bool do_endian_swap)
 {
-	const struct util_format_description *desc = util_format_description(format);
-	int channel = util_format_get_first_non_void_channel(format);
+	struct util_format_description le_desc;
+	const struct util_format_description *desc =
+		r600_format_description_le(format, &le_desc);
+	int channel = r600_first_non_void_channel(desc);
 	bool is_float;
 
 #define HAS_SIZE(x,y,z,w) \

@@ -226,8 +226,7 @@ static uint32_t r600_translate_dbformat(enum pipe_format format)
 
 static bool r600_is_sampler_format_supported(struct pipe_screen *screen, enum pipe_format format)
 {
-	return r600_translate_texformat(screen, format, NULL, NULL, NULL,
-                                   false) != ~0U;
+	return r600_translate_texformat(screen, format, NULL, NULL, NULL) != ~0U;
 }
 
 static bool r600_is_colorbuffer_format_supported(enum amd_gfx_level chip, enum pipe_format format)
@@ -809,7 +808,7 @@ static int evergreen_fill_tex_resource_words(struct r600_context *rctx,
 
 	format = r600_translate_texformat(rctx->b.b.screen, params->pipe_format,
 					  params->swizzle,
-					  &word4, &yuv_format, do_endian_swap);
+					  &word4, &yuv_format);
 	assert(format != ~0);
 	if (format == ~0) {
 		return -1;
