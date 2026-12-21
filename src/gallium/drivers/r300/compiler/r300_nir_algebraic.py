@@ -156,6 +156,10 @@ r300_nir_post_integer_lowering = [
         # ARL already floors indirect constant indices.
         (('fadd(is_only_used_by_load_ubo_vec4)', a, ('fneg', ('ffract', a))), a),
         (('ftrunc(is_only_used_by_load_ubo_vec4)', 'a@32(is_a_number_not_negative)'), a),
+        # For negative indices, add back the fractional part of abs(a)
+        # so ARL rounds toward zero too, e.g. -1.25 + 0.25 = -1.
+        (('ftrunc(is_only_used_by_load_ubo_vec4)', 'a@32'),
+         ('fadd', a, ('ffract', ('fmax', ('fneg', a), 0.0)))),
         # This is a D3D9 pattern from Wine when shader wants ffloor instead of fround on register load.
         (('fround_even(is_only_used_by_load_ubo_vec4)', ('fadd', a, ('fneg', ('ffract', a)))), a),
         (('ftrunc', 'a@32(is_a_number_not_negative)'), trunc_abs),
