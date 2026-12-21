@@ -3,4 +3,4 @@ DisableFormat: false
 
 AccessModifierOffset: -3
 
-ColumnLimit: 120
+ColumnLimit: 100
