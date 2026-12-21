@@ -505,7 +505,6 @@ emit_all_tex(struct schedule_state *s, struct rc_instruction *before)
    struct rc_instruction *inst_begin;
 
    assert(s->ReadyTEX);
-   notify_sem_wait(s);
 
    /* Node marker for R300 */
    inst_begin = rc_insert_new_instruction(s->C, before->Prev);
@@ -516,6 +515,12 @@ emit_all_tex(struct schedule_state *s, struct rc_instruction *before)
    while (readytex) {
       rc_insert_instruction(before->Prev, readytex->Instruction);
       DBG("%i: commit TEX reads\n", readytex->Instruction->IP);
+
+      /* A fetch can read a previous block's result before the
+       * semaphore wait on the last fetch in this block.
+       */
+      if (readytex->TexReadCount)
+         readytex->Instruction->U.I.TexSemWait = 1;
 
       /* All of the TEX instructions in the same TEX block have
        * their source registers read from before any of the
@@ -532,6 +537,8 @@ emit_all_tex(struct schedule_state *s, struct rc_instruction *before)
       commit_update_reads(s, readytex);
       readytex = readytex->NextReady;
    }
+   notify_sem_wait(s);
+
    readytex = s->ReadyTEX;
    s->ReadyTEX = NULL;
    while (readytex) {
