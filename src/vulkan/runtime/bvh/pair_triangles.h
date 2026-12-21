@@ -54,6 +54,7 @@ main(void)
       vec3 v2 = vec3(triangle.coords[2][0], triangle.coords[2][1], triangle.coords[2][2]);
 
       vk_aabb bounds = triangle.base.aabb;
+      float cand_sa = aabb_half_surface_area(bounds);
 
       while (true) {
          uint32_t target_invocation = subgroupBallotFindLSB(subgroupBallot(true));
@@ -66,39 +67,73 @@ main(void)
          vec3 target_v1 = subgroupShuffle(v1, target_invocation);
          vec3 target_v2 = subgroupShuffle(v2, target_invocation);
 
+         bool eq00 = (v0 == target_v0);
+         bool eq01 = (v0 == target_v1);
+         bool eq02 = (v0 == target_v2);
+         bool eq10 = (v1 == target_v0);
+         bool eq11 = (v1 == target_v1);
+         bool eq12 = (v1 == target_v2);
+         bool eq20 = (v2 == target_v0);
+         bool eq21 = (v2 == target_v1);
+         bool eq22 = (v2 == target_v2);
+
          uint32_t shared_edges = 0xffffffff;
-         if (v0 == target_v1 && v1 == target_v0)
+         if (eq01 && eq10)
             shared_edges = (0 << 2) | 0;
-         else if (v1 == target_v1 && v2 == target_v0)
+         else if (eq11 && eq20)
             shared_edges = (1 << 2) | 0;
-         else if (v2 == target_v1 && v0 == target_v0)
+         else if (eq21 && eq00)
             shared_edges = (2 << 2) | 0;
-         else if (v0 == target_v2 && v1 == target_v1)
+         else if (eq02 && eq11)
             shared_edges = (0 << 2) | 1;
-         else if (v1 == target_v2 && v2 == target_v1)
+         else if (eq12 && eq21)
             shared_edges = (1 << 2) | 1;
-         else if (v2 == target_v2 && v0 == target_v1)
+         else if (eq22 && eq01)
             shared_edges = (2 << 2) | 1;
-         else if (v0 == target_v0 && v1 == target_v2)
+         else if (eq00 && eq12)
             shared_edges = (0 << 2) | 2;
-         else if (v1 == target_v0 && v2 == target_v2)
+         else if (eq10 && eq22)
             shared_edges = (1 << 2) | 2;
-         else if (v2 == target_v0 && v0 == target_v2)
+         else if (eq20 && eq02)
             shared_edges = (2 << 2) | 2;
 
-         uint32_t v3_index = ((shared_edges >> 2) + 2) % 3;
-         vec3 v3 = vec3(triangle.coords[v3_index][0], triangle.coords[v3_index][1], triangle.coords[v3_index][2]);
-
-         bool should_merge = shared_edges != 0xffffffff && gl_SubgroupInvocationID != target_invocation;
+         bool should_merge = shared_edges != 0xffffffff && gl_SubgroupInvocationID != target_invocation &&
+                             triangle.triangle_id < (1u << 28);
          driver_should_merge_primitives(should_merge, target_id, triangle.triangle_id);
+
+         uvec4 cand_mask = subgroupBallot(should_merge);
+         if (cand_mask == uvec4(0)) {
+            if (gl_SubgroupInvocationID == target_invocation)
+               break;
+            else
+               continue;
+         }
+
+         vk_aabb target_bounds;
+         target_bounds.min = subgroupShuffle(bounds.min, target_invocation);
+         target_bounds.max = subgroupShuffle(bounds.max, target_invocation);
+         float target_sa = subgroupShuffle(cand_sa, target_invocation);
+
+         vec3 v3 = vec3(0.0);
          if (should_merge) {
+            uint32_t v3_index = ((shared_edges >> 2) + 2) % 3;
+            v3 = vec3(triangle.coords[v3_index][0], triangle.coords[v3_index][1], triangle.coords[v3_index][2]);
+
             vk_aabb merged_aabb;
-            merged_aabb.min = min(bounds.min, v3);
-            merged_aabb.max = max(bounds.max, v3);
-            float surface_area = aabb_half_surface_area(merged_aabb);
-            float min_surface_area = subgroupMin(surface_area);
-            if (surface_area != min_surface_area)
+            merged_aabb.min = min(target_bounds.min, v3);
+            merged_aabb.max = max(target_bounds.max, v3);
+            float merged_sa = aabb_half_surface_area(merged_aabb);
+            if (isnan(merged_sa) || merged_sa > (target_sa + cand_sa) * 1.05)
                should_merge = false;
+
+            float delta_sa = should_merge ? (isinf(cand_sa) ? 0.0 : (merged_sa - cand_sa)) : INFINITY;
+            if (subgroupBallotBitCount(cand_mask) > 1u) {
+               float min_delta_sa = subgroupMin(delta_sa);
+               if (should_merge && (delta_sa != min_delta_sa || isnan(delta_sa)))
+                  should_merge = false;
+            } else if (should_merge && isnan(delta_sa)) {
+               should_merge = false;
+            }
          }
 
          uvec4 merge_mask = subgroupBallot(should_merge);
