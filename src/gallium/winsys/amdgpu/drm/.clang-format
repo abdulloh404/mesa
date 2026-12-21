@@ -1,0 +1,6 @@
+BasedOnStyle: InheritParentConfig
+DisableFormat: false
+
+# Keep in sync with src/amd/.clang-format
+AccessModifierOffset: -3
+ColumnLimit: 100
