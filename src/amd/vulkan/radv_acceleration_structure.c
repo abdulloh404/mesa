@@ -55,12 +55,12 @@ static const uint32_t leaf_spv[] = {
 };
 
 struct acceleration_structure_layout {
-   uint32_t geometry_info_offset;
-   uint32_t leaf_node_offsets_offset;
-   uint32_t bvh_offset;
-   uint32_t leaf_nodes_offset;
-   uint32_t internal_nodes_offset;
-   uint32_t size;
+   uint64_t geometry_info_offset;
+   uint64_t leaf_node_offsets_offset;
+   uint64_t bvh_offset;
+   uint64_t leaf_nodes_offset;
+   uint64_t internal_nodes_offset;
+   uint64_t size;
 };
 
 struct update_scratch_layout {
@@ -77,6 +77,8 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
+   memset(accel_struct, 0, sizeof(*accel_struct));
+
    uint32_t internal_node_max_child_count = radv_use_bvh8(pdev) ? 8 : 4;
    /* There are no internal nodes with only one child node except the root node which does't matter here. */
    uint32_t last_internal_node_min_child_count = 2;
@@ -87,7 +89,7 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
       last_internal_node_min_child_count = 3;
 
    /* See CalcAccelStructInternalNodeCount (gpurt). */
-   uint32_t internal_count = (state->leaf_node_count * internal_node_max_child_count) /
+   uint64_t internal_count = ((uint64_t)state->leaf_node_count * internal_node_max_child_count) /
                                 (last_internal_node_min_child_count * (internal_node_max_child_count - 1)) +
                              1;
 
@@ -131,8 +133,8 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
    if (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
       hw_leaf_node_count = DIV_ROUND_UP(hw_leaf_node_count, 2);
 
-   uint64_t bvh_size = bvh_leaf_size * hw_leaf_node_count + internal_node_size * internal_count;
-   uint32_t offset = 0;
+   uint64_t bvh_size = (uint64_t)bvh_leaf_size * hw_leaf_node_count + (uint64_t)internal_node_size * internal_count;
+   uint64_t offset = 0;
    if (state->config.build_flags & RADV_BUILD_FLAG_BVH8)
       offset += sizeof(struct radv_accel_struct_header_gfx12);
    else
@@ -140,7 +142,7 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
 
    if (device->rra_trace.accel_structs) {
       accel_struct->geometry_info_offset = offset;
-      offset += sizeof(struct radv_accel_struct_geometry_info) * state->build_info->geometryCount;
+      offset += (uint64_t)sizeof(struct radv_accel_struct_geometry_info) * state->build_info->geometryCount;
    }
 
    /* On GFX12, we need additional space for leaf node offsets since they do not have the same
@@ -148,7 +150,7 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
     */
    accel_struct->leaf_node_offsets_offset = offset;
    if (state->config.build_flags & RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS)
-      offset += state->leaf_node_count * 4;
+      offset += (uint64_t)state->leaf_node_count * 4;
 
    /* Parent links, which have to go directly before bvh_offset as we index them using negative
     * offsets from there. */
@@ -156,7 +158,7 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
       offset += bvh_size / 64 * 4;
 
    /* The BVH and hence bvh_offset needs 64 byte alignment for RT nodes. */
-   offset = align(offset, radv_use_bvh8(pdev) ? 128 : 64);
+   offset = align64(offset, radv_use_bvh8(pdev) ? 128 : 64);
    accel_struct->bvh_offset = offset;
 
    /* root node */
@@ -164,14 +166,14 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
 
    if (!(state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)) {
       accel_struct->leaf_nodes_offset = offset;
-      offset += bvh_leaf_size * hw_leaf_node_count;
+      offset += (uint64_t)bvh_leaf_size * hw_leaf_node_count;
    }
 
    accel_struct->internal_nodes_offset = offset;
    /* Factor out the root node. */
-   offset += internal_node_size * (internal_count - 1);
+   offset += (uint64_t)internal_node_size * (internal_count - 1);
    if (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
-      offset += bvh_leaf_size * hw_leaf_node_count;
+      offset += (uint64_t)bvh_leaf_size * hw_leaf_node_count;
 
    accel_struct->size = offset;
 }
@@ -231,17 +233,17 @@ radv_get_as_size(VkDevice _device, const struct vk_acceleration_structure_build_
    return accel_struct.size;
 }
 
-static uint32_t
+static uint64_t
 radv_get_triangle_batches_size(const struct vk_acceleration_structure_build_state *state)
 {
-   return state->leaf_node_count * sizeof(struct radv_triangle_encode_task);
+   return (uint64_t)state->leaf_node_count * sizeof(struct radv_triangle_encode_task);
 }
 
 static VkDeviceSize
 radv_get_encode_scratch_size(VkDevice _device, const struct vk_acceleration_structure_build_state *state)
 {
    if (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES) {
-      uint32_t retry_batch_indices_size = state->leaf_node_count * sizeof(uint32_t);
+      uint64_t retry_batch_indices_size = (uint64_t)state->leaf_node_count * sizeof(uint32_t);
       return radv_get_triangle_batches_size(state) + retry_batch_indices_size;
    }
 
@@ -313,6 +315,7 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
    } else if (!radv_emulate_rt(pdev)) {
       if (!(state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR))
          state->config.build_flags |= RADV_BUILD_FLAG_USE_BOX16;
+
    }
 
    /* Build flags for updates. They can be set unconditionally because passes filter out unused build flags. */

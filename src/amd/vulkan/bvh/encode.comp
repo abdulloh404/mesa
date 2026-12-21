@@ -63,9 +63,10 @@ main()
       case VK_GEOMETRY_TYPE_TRIANGLES_KHR: {
          output_leaf_node_size = SIZEOF(radv_bvh_triangle_node);
 
-         vk_ir_triangle_node src_node =
-            DEREF(REF(vk_ir_triangle_node)(OFFSET(args.intermediate_bvh, gl_GlobalInvocationID.x * ir_leaf_node_size)));
-         VOID_REF dst_node = OFFSET(args.output_bvh, dst_leaf_offset + gl_GlobalInvocationID.x * output_leaf_node_size);
+         vk_ir_triangle_node src_node = DEREF(
+            REF(vk_ir_triangle_node)(OFFSET(args.intermediate_bvh, uint64_t(gl_GlobalInvocationID.x) * ir_leaf_node_size)));
+         VOID_REF dst_node =
+            OFFSET(args.output_bvh, uint64_t(dst_leaf_offset) + uint64_t(gl_GlobalInvocationID.x) * output_leaf_node_size);
 
          radv_encode_triangle_gfx10_3(dst_node, src_node);
 
@@ -74,9 +75,10 @@ main()
       case VK_GEOMETRY_TYPE_AABBS_KHR: {
          output_leaf_node_size = SIZEOF(radv_bvh_aabb_node);
 
-         vk_ir_aabb_node src_node =
-            DEREF(REF(vk_ir_aabb_node)(OFFSET(args.intermediate_bvh, gl_GlobalInvocationID.x * ir_leaf_node_size)));
-         VOID_REF dst_node = OFFSET(args.output_bvh, dst_leaf_offset + gl_GlobalInvocationID.x * output_leaf_node_size);
+         vk_ir_aabb_node src_node = DEREF(
+            REF(vk_ir_aabb_node)(OFFSET(args.intermediate_bvh, uint64_t(gl_GlobalInvocationID.x) * ir_leaf_node_size)));
+         VOID_REF dst_node =
+            OFFSET(args.output_bvh, uint64_t(dst_leaf_offset) + uint64_t(gl_GlobalInvocationID.x) * output_leaf_node_size);
 
          radv_encode_aabb_gfx10_3(dst_node, src_node);
 
@@ -98,7 +100,7 @@ main()
    /* Encode internal nodes. Revert the order so we start at the root */
    uint32_t global_id = DEREF(args.header).ir_internal_node_count - 1 - gl_GlobalInvocationID.x;
 
-   uint32_t intermediate_leaf_nodes_size = args.leaf_node_count * ir_leaf_node_size;
+   uint64_t intermediate_leaf_nodes_size = uint64_t(args.leaf_node_count) * ir_leaf_node_size;
    uint32_t dst_internal_offset = dst_leaf_offset + args.leaf_node_count * output_leaf_node_size;
 
    REF(vk_ir_box_node) intermediate_internal_nodes =
