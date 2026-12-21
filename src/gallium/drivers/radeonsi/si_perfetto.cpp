@@ -3,15 +3,15 @@
  *
  * SPDX-License-Identifier: MIT
  */
-#include <stdio.h>
 #include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "util/hash_table.h"
 #include "util/u_process.h"
 
-#include "si_pipe.h"
 #include "si_perfetto.h"
+#include "si_pipe.h"
 #include "si_tracepoints.h"
 
 #ifdef HAVE_PERFETTO
@@ -46,23 +46,22 @@ static const struct {
    {
       "draw",
       SI_DS_QUEUE_STAGE_DRAW,
-   }
-};
+   }};
 
 struct SIRenderpassTraits : public perfetto::DefaultDataSourceTraits {
    using IncrementalStateType = MesaRenderpassIncrementalState;
 };
 
-class SIRenderpassDataSource : public MesaRenderpassDataSource<SIRenderpassDataSource, 
-                                                               SIRenderpassTraits> {
-};
+class SIRenderpassDataSource
+    : public MesaRenderpassDataSource<SIRenderpassDataSource, SIRenderpassTraits> {};
 
 PERFETTO_DECLARE_DATA_SOURCE_STATIC_MEMBERS(SIRenderpassDataSource);
 PERFETTO_DEFINE_DATA_SOURCE_STATIC_MEMBERS(SIRenderpassDataSource);
 
 using perfetto::protos::pbzero::InternedGpuRenderStageSpecification_RenderStageCategory;
 
-static void sync_timestamp(SIRenderpassDataSource::TraceContext &ctx, struct si_ds_device *device)
+static void
+sync_timestamp(SIRenderpassDataSource::TraceContext &ctx, struct si_ds_device *device)
 {
    uint64_t cpu_ts, gpu_ts;
 
@@ -79,17 +78,17 @@ static void sync_timestamp(SIRenderpassDataSource::TraceContext &ctx, struct si_
 
    device->sync_gpu_ts = gpu_ts;
    device->next_clock_sync_ns = cpu_ts + 1000000000ull;
-   MesaRenderpassDataSource<SIRenderpassDataSource, SIRenderpassTraits>::
-      EmitClockSync(ctx, cpu_ts, gpu_ts, cpu_clock_id, device->gpu_clock_id);
+   MesaRenderpassDataSource<SIRenderpassDataSource, SIRenderpassTraits>::EmitClockSync(
+      ctx, cpu_ts, gpu_ts, cpu_clock_id, device->gpu_clock_id);
 }
 
-static void send_descriptors(SIRenderpassDataSource::TraceContext &ctx,
-                             struct si_ds_device *device)
+static void
+send_descriptors(SIRenderpassDataSource::TraceContext &ctx, struct si_ds_device *device)
 {
    PERFETTO_LOG("Sending renderstage descriptors");
 
    device->event_id = 0;
-   list_for_each_entry_safe(struct si_ds_queue, queue, &device->queues, link) {
+   list_for_each_entry_safe (struct si_ds_queue, queue, &device->queues, link) {
       for (uint32_t s = 0; s < ARRAY_SIZE(queue->stages); s++) {
          queue->stages[s].start_ns[0] = 0;
       }
@@ -100,7 +99,8 @@ static void send_descriptors(SIRenderpassDataSource::TraceContext &ctx,
 
       packet->set_timestamp(perfetto::base::GetBootTimeNs().count());
       packet->set_timestamp_clock_id(perfetto::protos::pbzero::BUILTIN_CLOCK_BOOTTIME);
-      packet->set_sequence_flags(perfetto::protos::pbzero::TracePacket::SEQ_INCREMENTAL_STATE_CLEARED);
+      packet->set_sequence_flags(
+         perfetto::protos::pbzero::TracePacket::SEQ_INCREMENTAL_STATE_CLEARED);
 
       auto interned_data = packet->set_interned_data();
 
@@ -121,15 +121,15 @@ static void send_descriptors(SIRenderpassDataSource::TraceContext &ctx,
       }
 
       /* Emit all the IID picked at device/queue creation. */
-      list_for_each_entry_safe(struct si_ds_queue, queue, &device->queues, link) {
+      list_for_each_entry_safe (struct si_ds_queue, queue, &device->queues, link) {
          for (unsigned s = 0; s < SI_DS_QUEUE_STAGE_N_STAGES; s++) {
             {
                /* We put the stage number in there so that all rows are order
                 * by si_ds_queue_stage.
                 */
                char name[100];
-               snprintf(name, sizeof(name), "%.10s-%s-%u-%s", util_get_process_name(), 
-                        queue->name, s, si_queue_stage_desc[s].name);
+               snprintf(name, sizeof(name), "%.10s-%s-%u-%s", util_get_process_name(), queue->name,
+                        s, si_queue_stage_desc[s].name);
 
                auto desc = interned_data->add_gpu_specifications();
                desc->set_iid(queue->stages[s].queue_iid);
@@ -148,7 +148,8 @@ static void send_descriptors(SIRenderpassDataSource::TraceContext &ctx,
    sync_timestamp(ctx, device);
 }
 
-static void begin_event(struct si_ds_queue *queue, uint64_t ts_ns, enum si_ds_queue_stage stage_id)
+static void
+begin_event(struct si_ds_queue *queue, uint64_t ts_ns, enum si_ds_queue_stage stage_id)
 {
    PERFETTO_LOG("begin event called - ts_ns=%" PRIu64, ts_ns);
    uint32_t level = queue->stages[stage_id].level;
@@ -168,9 +169,10 @@ static void begin_event(struct si_ds_queue *queue, uint64_t ts_ns, enum si_ds_qu
    queue->stages[stage_id].level++;
 }
 
-static void end_event(struct si_ds_queue *queue, uint64_t ts_ns, enum si_ds_queue_stage stage_id,
-                      uint32_t submission_id, const char *app_event, const void* payload = nullptr,
-                      trace_payload_as_extra_func payload_as_extra = nullptr)
+static void
+end_event(struct si_ds_queue *queue, uint64_t ts_ns, enum si_ds_queue_stage stage_id,
+          uint32_t submission_id, const char *app_event, const void *payload = nullptr,
+          trace_payload_as_extra_func payload_as_extra = nullptr)
 {
    PERFETTO_LOG("end event called - ts_ns=%" PRIu64, ts_ns);
    struct si_ds_device *device = queue->device;
@@ -206,9 +208,9 @@ static void end_event(struct si_ds_queue *queue, uint64_t ts_ns, enum si_ds_queu
        * stage_iid if not already seen. Otherwise, it's a driver event and we
        * have use the internal stage_iid.
        */
-      uint64_t stage_iid = app_event ?
-                           tctx.GetDataSourceLocked()->debug_marker_stage(tctx, app_event) :
-                           stage->stage_iid;
+      uint64_t stage_iid = app_event
+                              ? tctx.GetDataSourceLocked()->debug_marker_stage(tctx, app_event)
+                              : stage->stage_iid;
 
       auto packet = tctx.NewTracePacket();
 
@@ -248,35 +250,35 @@ extern "C" {
  * collected.
  */
 
-#define CREATE_DUAL_EVENT_CALLBACK(event_name, stage)                                             \
-void si_ds_begin_##event_name(struct si_ds_device *device, uint64_t ts_ns, uint16_t tp_idx,       \
-                              const void *flush_data,                                             \
-                              const struct trace_si_begin_##event_name *payload,                  \
-                              const void *indirect_data)                                          \
-{                                                                                                 \
-   const struct si_ds_flush_data *flush = (const struct si_ds_flush_data *) flush_data;           \
-   begin_event(flush->queue, ts_ns, stage);                                                       \
-}                                                                                                 \
-                                                                                                  \
-void si_ds_end_##event_name(struct si_ds_device *device, uint64_t ts_ns, uint16_t tp_idx,         \
-                            const void *flush_data,                                               \
-                            const struct trace_si_end_##event_name *payload,                      \
-                            const void *indirect_data)                                            \
-{                                                                                                 \
-   const struct si_ds_flush_data *flush = (const struct si_ds_flush_data *) flush_data;           \
-   end_event(flush->queue, ts_ns, stage, flush->submission_id, NULL, payload,                     \
-             (trace_payload_as_extra_func)&trace_payload_as_extra_si_end_##event_name);           \
-}                                                                                                 \
+#define CREATE_DUAL_EVENT_CALLBACK(event_name, stage)                                              \
+   void si_ds_begin_##event_name(                                                                  \
+      struct si_ds_device *device, uint64_t ts_ns, uint16_t tp_idx, const void *flush_data,        \
+      const struct trace_si_begin_##event_name *payload, const void *indirect_data)                \
+   {                                                                                               \
+      const struct si_ds_flush_data *flush = (const struct si_ds_flush_data *)flush_data;          \
+      begin_event(flush->queue, ts_ns, stage);                                                     \
+   }                                                                                               \
+                                                                                                   \
+   void si_ds_end_##event_name(                                                                    \
+      struct si_ds_device *device, uint64_t ts_ns, uint16_t tp_idx, const void *flush_data,        \
+      const struct trace_si_end_##event_name *payload, const void *indirect_data)                  \
+   {                                                                                               \
+      const struct si_ds_flush_data *flush = (const struct si_ds_flush_data *)flush_data;          \
+      end_event(flush->queue, ts_ns, stage, flush->submission_id, NULL, payload,                   \
+                (trace_payload_as_extra_func) & trace_payload_as_extra_si_end_##event_name);       \
+   }
 
 CREATE_DUAL_EVENT_CALLBACK(draw, SI_DS_QUEUE_STAGE_DRAW)
 CREATE_DUAL_EVENT_CALLBACK(compute, SI_DS_QUEUE_STAGE_COMPUTE)
 
-uint64_t si_ds_begin_submit(struct si_ds_queue *queue)
+uint64_t
+si_ds_begin_submit(struct si_ds_queue *queue)
 {
    return perfetto::base::GetBootTimeNs().count();
 }
 
-void si_ds_end_submit(struct si_ds_queue *queue, uint64_t start_ts)
+void
+si_ds_end_submit(struct si_ds_queue *queue, uint64_t start_ts)
 {
    if (!u_trace_should_process(&queue->device->trace_context)) {
       queue->device->sync_gpu_ts = 0;
@@ -303,7 +305,7 @@ void si_ds_end_submit(struct si_ds_queue *queue, uint64_t start_ts)
       auto submit = event->set_vk_queue_submit();
 
       submit->set_duration_ns(end_ts - start_ts);
-      submit->set_vk_queue((uintptr_t) queue);
+      submit->set_vk_queue((uintptr_t)queue);
       submit->set_submission_id(submission_id);
       submit->set_pid(getpid());
 #if defined(__linux__)
@@ -314,7 +316,8 @@ void si_ds_end_submit(struct si_ds_queue *queue, uint64_t start_ts)
 
 #endif /* HAVE_PERFETTO */
 
-static void si_driver_ds_init_once(void)
+static void
+si_driver_ds_init_once(void)
 {
 #ifdef HAVE_PERFETTO
    perfetto::DataSourceDescriptor dsd;
@@ -331,12 +334,14 @@ static void si_driver_ds_init_once(void)
 static once_flag si_driver_ds_once_flag = ONCE_FLAG_INIT;
 static uint64_t iid = 1;
 
-static uint64_t get_iid()
+static uint64_t
+get_iid()
 {
    return iid++;
 }
 
-static uint32_t si_pps_clock_id(uint32_t gpu_id)
+static uint32_t
+si_pps_clock_id(uint32_t gpu_id)
 {
    char buf[40];
    snprintf(buf, sizeof(buf), "org.freedesktop.mesa.amd.gpu%u", gpu_id);
@@ -344,14 +349,16 @@ static uint32_t si_pps_clock_id(uint32_t gpu_id)
    return _mesa_hash_string(buf) | 0x80000000;
 }
 
-void si_driver_ds_init(void)
+void
+si_driver_ds_init(void)
 {
    call_once(&si_driver_ds_once_flag, si_driver_ds_init_once);
    si_gpu_tracepoint_config_variable();
 }
 
-void si_ds_device_init(struct si_ds_device *device, const struct radeon_info *devinfo,
-                       uint32_t gpu_id, enum amd_ds_api api)
+void
+si_ds_device_init(struct si_ds_device *device, const struct radeon_info *devinfo, uint32_t gpu_id,
+                  enum amd_ds_api api)
 {
    device->gpu_id = gpu_id;
    device->gpu_clock_id = si_pps_clock_id(gpu_id);
@@ -361,14 +368,15 @@ void si_ds_device_init(struct si_ds_device *device, const struct radeon_info *de
    list_inithead(&device->queues);
 }
 
-void si_ds_device_fini(struct si_ds_device *device)
+void
+si_ds_device_fini(struct si_ds_device *device)
 {
    u_trace_context_fini(&device->trace_context);
 }
 
-struct si_ds_queue * si_ds_device_init_queue(struct si_ds_device *device, 
-                                             struct si_ds_queue *queue, 
-                                             const char *fmt_name, ...)
+struct si_ds_queue *
+si_ds_device_init_queue(struct si_ds_device *device, struct si_ds_queue *queue,
+                        const char *fmt_name, ...)
 {
    va_list ap;
    queue->device = device;
@@ -387,8 +395,9 @@ struct si_ds_queue * si_ds_device_init_queue(struct si_ds_device *device,
    return queue;
 }
 
-void si_ds_flush_data_init(struct si_ds_flush_data *data, struct si_ds_queue *queue, 
-                           uint64_t submission_id)
+void
+si_ds_flush_data_init(struct si_ds_flush_data *data, struct si_ds_queue *queue,
+                      uint64_t submission_id)
 {
    memset(data, 0, sizeof(*data));
 
@@ -398,7 +407,8 @@ void si_ds_flush_data_init(struct si_ds_flush_data *data, struct si_ds_queue *qu
    u_trace_init(&data->trace, &queue->device->trace_context);
 }
 
-void si_ds_flush_data_fini(struct si_ds_flush_data *data)
+void
+si_ds_flush_data_fini(struct si_ds_flush_data *data)
 {
    u_trace_fini(&data->trace);
 }

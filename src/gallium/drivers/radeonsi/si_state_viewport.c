@@ -4,14 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_build_pm4.h"
 #include "util/u_upload_mgr.h"
 #include "util/u_viewport.h"
+#include "si_build_pm4.h"
 
-#define GFX6_MAX_VIEWPORT_SIZE   16384
-#define GFX12_MAX_VIEWPORT_SIZE  65536
+#define GFX6_MAX_VIEWPORT_SIZE  16384
+#define GFX12_MAX_VIEWPORT_SIZE 65536
 
-static void si_get_small_prim_cull_info(struct si_context *sctx, struct si_small_prim_cull_info *out)
+static void
+si_get_small_prim_cull_info(struct si_context *sctx, struct si_small_prim_cull_info *out)
 {
    /* This is needed by the small primitive culling, because it's done
     * in screen space.
@@ -36,11 +37,11 @@ static void si_get_small_prim_cull_info(struct si_context *sctx, struct si_small
 
    float half_line_width = line_width * 0.5;
    if (info.scale[0] == 0 || info.scale[1] == 0) {
-     info.clip_half_line_width[0] = 0;
-     info.clip_half_line_width[1] = 0;
+      info.clip_half_line_width[0] = 0;
+      info.clip_half_line_width[1] = 0;
    } else {
-     info.clip_half_line_width[0] = half_line_width / fabs(info.scale[0]);
-     info.clip_half_line_width[1] = half_line_width / fabs(info.scale[1]);
+      info.clip_half_line_width[0] = half_line_width / fabs(info.scale[0]);
+      info.clip_half_line_width[1] = half_line_width / fabs(info.scale[1]);
    }
 
    /* If the Y axis is inverted (OpenGL default framebuffer), reverse it.
@@ -75,7 +76,8 @@ static void si_get_small_prim_cull_info(struct si_context *sctx, struct si_small
    *out = info;
 }
 
-static void si_emit_cull_state(struct si_context *sctx, unsigned index)
+static void
+si_emit_cull_state(struct si_context *sctx, unsigned index)
 {
    assert(sctx->screen->use_ngg_culling);
 
@@ -87,8 +89,8 @@ static void si_emit_cull_state(struct si_context *sctx, unsigned index)
       unsigned offset = 0;
 
       u_upload_data_ref(sctx->b.const_uploader, 0, sizeof(info),
-                    si_optimal_tcc_alignment(sctx, sizeof(info)), &info, &offset,
-                    (struct pipe_resource **)&sctx->small_prim_cull_info_buf);
+                        si_optimal_tcc_alignment(sctx, sizeof(info)), &info, &offset,
+                        (struct pipe_resource **)&sctx->small_prim_cull_info_buf);
 
       sctx->small_prim_cull_info_address = sctx->small_prim_cull_info_buf->gpu_address + offset;
       sctx->last_small_prim_cull_info = info;
@@ -98,12 +100,10 @@ static void si_emit_cull_state(struct si_context *sctx, unsigned index)
                              RADEON_USAGE_READ | RADEON_PRIO_CONST_BUFFER);
 
    if (sctx->gfx_level >= GFX12) {
-      gfx12_push_gfx_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 +
-                            GFX9_SGPR_SMALL_PRIM_CULL_INFO * 4,
+      gfx12_push_gfx_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 + GFX9_SGPR_SMALL_PRIM_CULL_INFO * 4,
                             sctx->small_prim_cull_info_address);
    } else if (sctx->screen->info.has_set_sh_pairs_packed) {
-      gfx11_push_gfx_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 +
-                            GFX9_SGPR_SMALL_PRIM_CULL_INFO * 4,
+      gfx11_push_gfx_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 + GFX9_SGPR_SMALL_PRIM_CULL_INFO * 4,
                             sctx->small_prim_cull_info_address);
    } else {
       radeon_begin(&sctx->gfx_cs);
@@ -124,8 +124,9 @@ static void si_emit_cull_state(struct si_context *sctx, unsigned index)
    SET_FIELD(sctx->current_gs_state, GS_STATE_SMALL_PRIM_PRECISION_LOG_SAMPLES, log_samples);
 }
 
-static void si_set_scissor_states(struct pipe_context *pctx, unsigned start_slot,
-                                  unsigned num_scissors, const struct pipe_scissor_state *state)
+static void
+si_set_scissor_states(struct pipe_context *pctx, unsigned start_slot, unsigned num_scissors,
+                      const struct pipe_scissor_state *state)
 {
    struct si_context *ctx = (struct si_context *)pctx;
    int i;
@@ -142,9 +143,9 @@ static void si_set_scissor_states(struct pipe_context *pctx, unsigned start_slot
 /* Since the guard band disables clipping, we have to clip per-pixel
  * using a scissor.
  */
-static void si_get_scissor_from_viewport(struct si_context *ctx,
-                                         const struct pipe_viewport_state *vp,
-                                         struct si_signed_scissor *scissor)
+static void
+si_get_scissor_from_viewport(struct si_context *ctx, const struct pipe_viewport_state *vp,
+                             struct si_signed_scissor *scissor)
 {
    float tmp, minx, miny, maxx, maxy;
 
@@ -173,10 +174,12 @@ static void si_get_scissor_from_viewport(struct si_context *ctx,
    scissor->maxy = ceilf(maxy);
 }
 
-static void si_clamp_scissor(struct si_context *ctx, struct pipe_scissor_state *out,
-                             struct si_signed_scissor *scissor)
+static void
+si_clamp_scissor(struct si_context *ctx, struct pipe_scissor_state *out,
+                 struct si_signed_scissor *scissor)
 {
-   unsigned max_scissor = ctx->gfx_level >= GFX12 ? GFX12_MAX_VIEWPORT_SIZE : GFX6_MAX_VIEWPORT_SIZE;
+   unsigned max_scissor =
+      ctx->gfx_level >= GFX12 ? GFX12_MAX_VIEWPORT_SIZE : GFX6_MAX_VIEWPORT_SIZE;
 
    out->minx = CLAMP(scissor->minx, 0, max_scissor);
    out->miny = CLAMP(scissor->miny, 0, max_scissor);
@@ -184,7 +187,8 @@ static void si_clamp_scissor(struct si_context *ctx, struct pipe_scissor_state *
    out->maxy = CLAMP(scissor->maxy, 0, max_scissor);
 }
 
-static void si_clip_scissor(struct pipe_scissor_state *out, struct pipe_scissor_state *clip)
+static void
+si_clip_scissor(struct pipe_scissor_state *out, struct pipe_scissor_state *clip)
 {
    out->minx = MAX2(out->minx, clip->minx);
    out->miny = MAX2(out->miny, clip->miny);
@@ -192,7 +196,8 @@ static void si_clip_scissor(struct pipe_scissor_state *out, struct pipe_scissor_
    out->maxy = MIN2(out->maxy, clip->maxy);
 }
 
-static void si_scissor_make_union(struct si_signed_scissor *out, struct si_signed_scissor *in)
+static void
+si_scissor_make_union(struct si_signed_scissor *out, struct si_signed_scissor *in)
 {
    out->minx = MIN2(out->minx, in->minx);
    out->miny = MIN2(out->miny, in->miny);
@@ -201,15 +206,16 @@ static void si_scissor_make_union(struct si_signed_scissor *out, struct si_signe
    out->quant_mode = MIN2(out->quant_mode, in->quant_mode);
 }
 
-static void si_emit_one_scissor(struct si_context *ctx, struct radeon_cmdbuf *cs,
-                                struct si_signed_scissor *vp_scissor,
-                                struct pipe_scissor_state *scissor)
+static void
+si_emit_one_scissor(struct si_context *ctx, struct radeon_cmdbuf *cs,
+                    struct si_signed_scissor *vp_scissor, struct pipe_scissor_state *scissor)
 {
    struct pipe_scissor_state final;
 
    if (ctx->vs_disables_clipping_viewport) {
       final.minx = final.miny = 0;
-      final.maxx = final.maxy = ctx->gfx_level >= GFX12 ? GFX12_MAX_VIEWPORT_SIZE : GFX6_MAX_VIEWPORT_SIZE;
+      final.maxx = final.maxy =
+         ctx->gfx_level >= GFX12 ? GFX12_MAX_VIEWPORT_SIZE : GFX6_MAX_VIEWPORT_SIZE;
    } else {
       si_clamp_scissor(ctx, &final, vp_scissor);
    }
@@ -259,7 +265,8 @@ static void si_emit_one_scissor(struct si_context *ctx, struct radeon_cmdbuf *cs
    radeon_end();
 }
 
-static void si_emit_guardband(struct si_context *sctx, unsigned index)
+static void
+si_emit_guardband(struct si_context *sctx, unsigned index)
 {
    const struct si_state_rasterizer *rs = sctx->queued.named.rasterizer;
    struct si_signed_scissor vp_as_scissor;
@@ -284,14 +291,12 @@ static void si_emit_guardband(struct si_context *sctx, unsigned index)
       vp_as_scissor.quant_mode = AC_QUANT_MODE_16_8_FIXED_POINT_1_256TH;
 
    ac_compute_guardband(&sctx->screen->info, vp_as_scissor.minx, vp_as_scissor.miny,
-                        vp_as_scissor.maxx, vp_as_scissor.maxy,
-                        vp_as_scissor.quant_mode, sctx->current_clip_discard_distance,
-                        &guardband);
+                        vp_as_scissor.maxx, vp_as_scissor.maxy, vp_as_scissor.quant_mode,
+                        sctx->current_clip_discard_distance, &guardband);
 
-   unsigned pa_su_vtx_cntl = S_028BE4_PIX_CENTER(rs->half_pixel_center) |
-                             S_028BE4_ROUND_MODE(V_028BE4_X_ROUND_TO_EVEN) |
-                             S_028BE4_QUANT_MODE(V_028BE4_X_16_8_FIXED_POINT_1_256TH +
-                                                 vp_as_scissor.quant_mode);
+   unsigned pa_su_vtx_cntl =
+      S_028BE4_PIX_CENTER(rs->half_pixel_center) | S_028BE4_ROUND_MODE(V_028BE4_X_ROUND_TO_EVEN) |
+      S_028BE4_QUANT_MODE(V_028BE4_X_16_8_FIXED_POINT_1_256TH + vp_as_scissor.quant_mode);
    unsigned pa_su_hardware_screen_offset =
       S_028234_HW_SCREEN_OFFSET_X(guardband.hw_screen_offset_x >> 4) |
       S_028234_HW_SCREEN_OFFSET_Y(guardband.hw_screen_offset_y >> 4);
@@ -303,10 +308,8 @@ static void si_emit_guardband(struct si_context *sctx, unsigned index)
    if (sctx->gfx_level >= GFX12) {
       radeon_begin(&sctx->gfx_cs);
       gfx12_begin_context_regs();
-      gfx12_opt_set_context_reg(R_028BE4_PA_SU_VTX_CNTL, AC_TRACKED_PA_SU_VTX_CNTL,
-                                pa_su_vtx_cntl);
-      gfx12_opt_set_context_reg4(R_02842C_PA_CL_GB_VERT_CLIP_ADJ,
-                                 AC_TRACKED_PA_CL_GB_VERT_CLIP_ADJ,
+      gfx12_opt_set_context_reg(R_028BE4_PA_SU_VTX_CNTL, AC_TRACKED_PA_SU_VTX_CNTL, pa_su_vtx_cntl);
+      gfx12_opt_set_context_reg4(R_02842C_PA_CL_GB_VERT_CLIP_ADJ, AC_TRACKED_PA_CL_GB_VERT_CLIP_ADJ,
                                  fui(guardband.clip_y), fui(guardband.discard_y),
                                  fui(guardband.clip_x), fui(guardband.discard_x));
       gfx12_opt_set_context_reg(R_028234_PA_SU_HARDWARE_SCREEN_OFFSET,
@@ -317,10 +320,8 @@ static void si_emit_guardband(struct si_context *sctx, unsigned index)
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
       radeon_begin(&sctx->gfx_cs);
       gfx11_begin_packed_context_regs();
-      gfx11_opt_set_context_reg(R_028BE4_PA_SU_VTX_CNTL, AC_TRACKED_PA_SU_VTX_CNTL,
-                                pa_su_vtx_cntl);
-      gfx11_opt_set_context_reg4(R_028BE8_PA_CL_GB_VERT_CLIP_ADJ,
-                                 AC_TRACKED_PA_CL_GB_VERT_CLIP_ADJ,
+      gfx11_opt_set_context_reg(R_028BE4_PA_SU_VTX_CNTL, AC_TRACKED_PA_SU_VTX_CNTL, pa_su_vtx_cntl);
+      gfx11_opt_set_context_reg4(R_028BE8_PA_CL_GB_VERT_CLIP_ADJ, AC_TRACKED_PA_CL_GB_VERT_CLIP_ADJ,
                                  fui(guardband.clip_y), fui(guardband.discard_y),
                                  fui(guardband.clip_x), fui(guardband.discard_x));
       gfx11_opt_set_context_reg(R_028234_PA_SU_HARDWARE_SCREEN_OFFSET,
@@ -331,8 +332,7 @@ static void si_emit_guardband(struct si_context *sctx, unsigned index)
    } else {
       radeon_begin(&sctx->gfx_cs);
       radeon_opt_set_context_reg5(R_028BE4_PA_SU_VTX_CNTL, AC_TRACKED_PA_SU_VTX_CNTL,
-                                  pa_su_vtx_cntl,
-                                  fui(guardband.clip_y), fui(guardband.discard_y),
+                                  pa_su_vtx_cntl, fui(guardband.clip_y), fui(guardband.discard_y),
                                   fui(guardband.clip_x), fui(guardband.discard_x));
       radeon_opt_set_context_reg(R_028234_PA_SU_HARDWARE_SCREEN_OFFSET,
                                  AC_TRACKED_PA_SU_HARDWARE_SCREEN_OFFSET,
@@ -341,7 +341,8 @@ static void si_emit_guardband(struct si_context *sctx, unsigned index)
    }
 }
 
-static void si_emit_scissors(struct si_context *ctx, unsigned index)
+static void
+si_emit_scissors(struct si_context *ctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &ctx->gfx_cs;
    struct pipe_scissor_state *states = ctx->scissors;
@@ -372,8 +373,9 @@ static void si_emit_scissors(struct si_context *ctx, unsigned index)
    }
 }
 
-static void si_set_viewport_states(struct pipe_context *pctx, unsigned start_slot,
-                                   unsigned num_viewports, const struct pipe_viewport_state *state)
+static void
+si_set_viewport_states(struct pipe_context *pctx, unsigned start_slot, unsigned num_viewports,
+                       const struct pipe_viewport_state *state)
 {
    struct si_context *ctx = (struct si_context *)pctx;
    int i;
@@ -386,9 +388,8 @@ static void si_set_viewport_states(struct pipe_context *pctx, unsigned start_slo
 
       si_get_scissor_from_viewport(ctx, &state[i], scissor);
 
-      int max_corner = MAX2(
-         MAX2(abs(scissor->maxx), abs(scissor->maxy)),
-         MAX2(abs(scissor->minx), abs(scissor->miny)));
+      int max_corner = MAX2(MAX2(abs(scissor->maxx), abs(scissor->maxy)),
+                            MAX2(abs(scissor->minx), abs(scissor->miny)));
 
       /* Determine the best quantization mode (subpixel precision),
        * but also leave enough space for the guardband.
@@ -437,7 +438,8 @@ static void si_set_viewport_states(struct pipe_context *pctx, unsigned start_slo
    si_mark_atom_dirty(ctx, &ctx->atoms.s.scissors);
 }
 
-static void gfx6_emit_one_viewport(struct si_context *ctx, struct pipe_viewport_state *state)
+static void
+gfx6_emit_one_viewport(struct si_context *ctx, struct pipe_viewport_state *state)
 {
    struct radeon_cmdbuf *cs = &ctx->gfx_cs;
 
@@ -451,7 +453,8 @@ static void gfx6_emit_one_viewport(struct si_context *ctx, struct pipe_viewport_
    radeon_end();
 }
 
-static void gfx6_emit_viewports(struct si_context *ctx)
+static void
+gfx6_emit_viewports(struct si_context *ctx)
 {
    struct radeon_cmdbuf *cs = &ctx->gfx_cs;
    struct pipe_viewport_state *states = ctx->viewports.states;
@@ -477,8 +480,9 @@ static void gfx6_emit_viewports(struct si_context *ctx)
       gfx6_emit_one_viewport(ctx, &states[i]);
 }
 
-static inline void si_viewport_zmin_zmax(const struct pipe_viewport_state *vp, bool halfz,
-                                         bool window_space_position, float *zmin, float *zmax)
+static inline void
+si_viewport_zmin_zmax(const struct pipe_viewport_state *vp, bool halfz, bool window_space_position,
+                      float *zmin, float *zmax)
 {
    if (window_space_position) {
       *zmin = 0;
@@ -488,7 +492,8 @@ static inline void si_viewport_zmin_zmax(const struct pipe_viewport_state *vp, b
    util_viewport_zmin_zmax(vp, halfz, zmin, zmax);
 }
 
-static void gfx6_emit_depth_ranges(struct si_context *ctx)
+static void
+gfx6_emit_depth_ranges(struct si_context *ctx)
 {
    struct radeon_cmdbuf *cs = &ctx->gfx_cs;
    struct pipe_viewport_state *states = ctx->viewports.states;
@@ -521,13 +526,15 @@ static void gfx6_emit_depth_ranges(struct si_context *ctx)
    radeon_end();
 }
 
-static void gfx6_emit_viewport_states(struct si_context *ctx, unsigned index)
+static void
+gfx6_emit_viewport_states(struct si_context *ctx, unsigned index)
 {
    gfx6_emit_viewports(ctx);
    gfx6_emit_depth_ranges(ctx);
 }
 
-static void gfx12_emit_viewport_states(struct si_context *ctx, unsigned index)
+static void
+gfx12_emit_viewport_states(struct si_context *ctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &ctx->gfx_cs;
    struct pipe_viewport_state *states = ctx->viewports.states;
@@ -584,7 +591,8 @@ static void gfx12_emit_viewport_states(struct si_context *ctx, unsigned index)
  * is delayed. When a shader with VIEWPORT_INDEX appears, this should be
  * called to emit the rest.
  */
-void si_update_vs_viewport_state(struct si_context *ctx)
+void
+si_update_vs_viewport_state(struct si_context *ctx)
 {
    struct si_shader_ctx_state *vs = si_get_vs(ctx);
    struct si_shader_info *info = vs->cso ? &vs->cso->info : NULL;
@@ -620,7 +628,8 @@ void si_update_vs_viewport_state(struct si_context *ctx)
    }
 }
 
-static void si_emit_window_rectangles(struct si_context *sctx, unsigned index)
+static void
+si_emit_window_rectangles(struct si_context *sctx, unsigned index)
 {
    /* There are four clipping rectangles. Their corner coordinates are inclusive.
     * Every pixel is assigned a number from 0 and 15 by setting bits 0-3 depending
@@ -634,7 +643,7 @@ static void si_emit_window_rectangles(struct si_context *sctx, unsigned index)
    static const unsigned outside[4] = {
       /* outside rectangle 0 */
       V_02820C_OUT | V_02820C_IN_1 | V_02820C_IN_2 | V_02820C_IN_21 | V_02820C_IN_3 |
-      V_02820C_IN_31 | V_02820C_IN_32 | V_02820C_IN_321,
+         V_02820C_IN_31 | V_02820C_IN_32 | V_02820C_IN_321,
       /* outside rectangles 0, 1 */
       V_02820C_OUT | V_02820C_IN_2 | V_02820C_IN_3 | V_02820C_IN_32,
       /* outside rectangles 0, 1, 2 */
@@ -670,11 +679,10 @@ static void si_emit_window_rectangles(struct si_context *sctx, unsigned index)
          }
 
          for (unsigned i = 0; i < num_rectangles; i++) {
-            gfx12_set_context_reg(R_028374_PA_SC_CLIPRECT_0_EXT + i * 4,
-                                  S_028374_TL_X_EXT(rects[i].minx >> 15) |
-                                  S_028374_TL_Y_EXT(rects[i].miny >> 15) |
-                                  S_028374_BR_X_EXT(rects[i].maxx >> 15) |
-                                  S_028374_BR_Y_EXT(rects[i].maxy >> 15));
+            gfx12_set_context_reg(
+               R_028374_PA_SC_CLIPRECT_0_EXT + i * 4,
+               S_028374_TL_X_EXT(rects[i].minx >> 15) | S_028374_TL_Y_EXT(rects[i].miny >> 15) |
+                  S_028374_BR_X_EXT(rects[i].maxx >> 15) | S_028374_BR_Y_EXT(rects[i].maxy >> 15));
          }
       }
       gfx12_end_context_regs();
@@ -694,9 +702,9 @@ static void si_emit_window_rectangles(struct si_context *sctx, unsigned index)
    }
 }
 
-static void si_set_window_rectangles(struct pipe_context *ctx, bool include,
-                                     unsigned num_rectangles,
-                                     const struct pipe_scissor_state *rects)
+static void
+si_set_window_rectangles(struct pipe_context *ctx, bool include, unsigned num_rectangles,
+                         const struct pipe_scissor_state *rects)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -709,7 +717,8 @@ static void si_set_window_rectangles(struct pipe_context *ctx, bool include,
    si_mark_atom_dirty(sctx, &sctx->atoms.s.window_rectangles);
 }
 
-void si_init_viewport_functions(struct si_context *ctx)
+void
+si_init_viewport_functions(struct si_context *ctx)
 {
    ctx->atoms.s.guardband.emit = si_emit_guardband;
    ctx->atoms.s.scissors.emit = si_emit_scissors;

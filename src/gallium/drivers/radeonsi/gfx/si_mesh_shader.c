@@ -4,28 +4,27 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_pipe.h"
-#include "si_build_pm4.h"
-#include "si_query.h"
-#include "si_gfx.h"
 #include "util/u_upload_mgr.h"
+#include "si_build_pm4.h"
+#include "si_gfx.h"
+#include "si_pipe.h"
+#include "si_query.h"
 
 #include "ac_cmdbuf_cp.h"
 
-#define SI_MESH_PIPELINE_STATE_DIRTY_MASK \
-   (BITFIELD_BIT(MESA_SHADER_TASK) | \
-    BITFIELD_BIT(MESA_SHADER_MESH) | \
-    BITFIELD_BIT(MESA_SHADER_FRAGMENT) | \
-    SI_SQTT_STATE_DIRTY_BIT)
+#define SI_MESH_PIPELINE_STATE_DIRTY_MASK                                                          \
+   (BITFIELD_BIT(MESA_SHADER_TASK) | BITFIELD_BIT(MESA_SHADER_MESH) |                              \
+    BITFIELD_BIT(MESA_SHADER_FRAGMENT) | SI_SQTT_STATE_DIRTY_BIT)
 
-static void *si_create_ts_state(struct pipe_context *ctx,
-                                const struct pipe_shader_state *state)
+static void *
+si_create_ts_state(struct pipe_context *ctx, const struct pipe_shader_state *state)
 {
    assert(state->type == PIPE_SHADER_IR_NIR);
    return si_create_compute_state_for_nir(ctx, state->ir.nir, MESA_SHADER_TASK);
 }
 
-static void si_bind_ts_state(struct pipe_context *ctx, void *state)
+static void
+si_bind_ts_state(struct pipe_context *ctx, void *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_compute *program = (struct si_compute *)state;
@@ -41,7 +40,8 @@ static void si_bind_ts_state(struct pipe_context *ctx, void *state)
    si_update_common_shader_state(sctx, sel, MESA_SHADER_TASK);
 }
 
-static void si_delete_ts_state(struct pipe_context *ctx, void *state)
+static void
+si_delete_ts_state(struct pipe_context *ctx, void *state)
 {
    struct si_compute *task = (struct si_compute *)state;
    struct si_context *sctx = (struct si_context *)ctx;
@@ -58,13 +58,13 @@ static void si_delete_ts_state(struct pipe_context *ctx, void *state)
    si_compute_reference(&task, NULL);
 }
 
-static bool si_init_mesh_scratch_ring(struct si_context *sctx)
+static bool
+si_init_mesh_scratch_ring(struct si_context *sctx)
 {
    if (!sctx->mesh_scratch_ring) {
       sctx->mesh_scratch_ring = si_aligned_buffer_create(
          &sctx->screen->b, SI_RESOURCE_FLAG_DRIVER_INTERNAL | SI_RESOURCE_FLAG_32BIT,
-         PIPE_USAGE_DEFAULT, AC_MESH_SCRATCH_NUM_ENTRIES * AC_MESH_SCRATCH_ENTRY_BYTES,
-         256);
+         PIPE_USAGE_DEFAULT, AC_MESH_SCRATCH_NUM_ENTRIES * AC_MESH_SCRATCH_ENTRY_BYTES, 256);
 
       if (!sctx->mesh_scratch_ring) {
          fprintf(stderr, "radeonsi: can't create mesh scratch ring\n");
@@ -78,10 +78,10 @@ static bool si_init_mesh_scratch_ring(struct si_context *sctx)
    return true;
 }
 
-static bool si_update_mesh_shader(struct si_context *sctx)
+static bool
+si_update_mesh_shader(struct si_context *sctx)
 {
-   bool is_ms_state_changed =
-      (sctx->dirty_shaders_mask & BITFIELD_BIT(MESA_SHADER_MESH)) != 0;
+   bool is_ms_state_changed = (sctx->dirty_shaders_mask & BITFIELD_BIT(MESA_SHADER_MESH)) != 0;
 
    struct si_shader *old_ms = sctx->ms_shader_state.current;
 
@@ -113,7 +113,8 @@ static bool si_update_mesh_shader(struct si_context *sctx)
    return true;
 }
 
-static void si_emit_prim_state(struct si_context *sctx)
+static void
+si_emit_prim_state(struct si_context *sctx)
 {
    si_emit_rasterizer_prim_state_for_mesh(sctx);
 
@@ -125,19 +126,19 @@ static void si_emit_prim_state(struct si_context *sctx)
    radeon_end();
 }
 
-#define set_task_sh_reg(reg, value) \
-   do { \
-      if (sctx->gfx_level >= GFX12) \
-         gfx12_push_compute_sh_reg(reg, value); \
-      else if (sctx->screen->info.has_set_sh_pairs_packed) \
-         gfx11_push_compute_sh_reg(reg, value); \
-      else \
-         radeon_set_sh_reg(reg, value); \
+#define set_task_sh_reg(reg, value)                                                                \
+   do {                                                                                            \
+      if (sctx->gfx_level >= GFX12)                                                                \
+         gfx12_push_compute_sh_reg(reg, value);                                                    \
+      else if (sctx->screen->info.has_set_sh_pairs_packed)                                         \
+         gfx11_push_compute_sh_reg(reg, value);                                                    \
+      else                                                                                         \
+         radeon_set_sh_reg(reg, value);                                                            \
    } while (0)
 
-static void si_emit_draw_mesh_tasks_ace_packets(struct si_context *sctx,
-                                                const struct pipe_grid_info *info,
-                                                bool prefetch)
+static void
+si_emit_draw_mesh_tasks_ace_packets(struct si_context *sctx, const struct pipe_grid_info *info,
+                                    bool prefetch)
 {
    struct radeon_cmdbuf *cs = sctx->gfx_cs.gang_cs;
    struct si_shader *shader = &sctx->ts_shader_state.program->shader;
@@ -158,11 +159,9 @@ static void si_emit_draw_mesh_tasks_ace_packets(struct si_context *sctx,
    if (uses_grid_size)
       grid_size_reg = reg;
 
-   unsigned dispatch_initiator =
-      S_00B800_COMPUTE_SHADER_EN(1) |
-      S_00B800_DISABLE_DISP_PREMPT_EN(1) |
-      S_00B800_TUNNEL_ENABLE(1) |
-      S_00B800_CS_W32_EN(shader->wave_size == 32);
+   unsigned dispatch_initiator = S_00B800_COMPUTE_SHADER_EN(1) |
+                                 S_00B800_DISABLE_DISP_PREMPT_EN(1) | S_00B800_TUNNEL_ENABLE(1) |
+                                 S_00B800_CS_W32_EN(shader->wave_size == 32);
 
    if (sctx->gfx_level >= GFX13)
       dispatch_initiator |= S_00B800_ORDER_MODE_GFX13(1);
@@ -173,32 +172,26 @@ static void si_emit_draw_mesh_tasks_ace_packets(struct si_context *sctx,
       si_emit_buffered_compute_sh_regs(sctx, cs);
 
       if (prefetch)
-         si_cp_dma_prefetch(cs, sctx->gfx_level, &shader->bo->b.b, 0,
-                            shader->bo->b.b.width0);
+         si_cp_dma_prefetch(cs, sctx->gfx_level, &shader->bo->b.b, 0, shader->bo->b.b.width0);
 
-      uint64_t data_va =
-         si_resource(info->indirect)->gpu_address + info->indirect_offset;
+      uint64_t data_va = si_resource(info->indirect)->gpu_address + info->indirect_offset;
 
-      uint64_t count_va = info->indirect_draw_count ?
-         si_resource(info->indirect_draw_count)->gpu_address +
-         info->indirect_draw_count_offset : 0;
+      uint64_t count_va =
+         info->indirect_draw_count
+            ? si_resource(info->indirect_draw_count)->gpu_address + info->indirect_draw_count_offset
+            : 0;
 
-      unsigned draw_id_loc =
-         uses_draw_id ? (draw_id_reg - SI_SH_REG_OFFSET) >> 2 : 0;
-      unsigned grid_size_loc =
-         uses_grid_size ? (grid_size_reg - SI_SH_REG_OFFSET) >> 2 : 0;
+      unsigned draw_id_loc = uses_draw_id ? (draw_id_reg - SI_SH_REG_OFFSET) >> 2 : 0;
+      unsigned grid_size_loc = uses_grid_size ? (grid_size_reg - SI_SH_REG_OFFSET) >> 2 : 0;
 
       radeon_begin(cs);
 
-      radeon_emit(PKT3(PKT3_DISPATCH_TASKMESH_INDIRECT_MULTI_ACE, 9, 0) |
-                  PKT3_SHADER_TYPE_S(1));
+      radeon_emit(PKT3(PKT3_DISPATCH_TASKMESH_INDIRECT_MULTI_ACE, 9, 0) | PKT3_SHADER_TYPE_S(1));
       radeon_emit(data_va);
       radeon_emit(data_va >> 32);
       radeon_emit(S_AD2_RING_ENTRY_REG(ring_entry_loc));
-      radeon_emit(S_AD3_COUNT_INDIRECT_ENABLE(!!count_va) |
-                  S_AD3_DRAW_INDEX_ENABLE(uses_draw_id) |
-                  S_AD3_XYZ_DIM_ENABLE(uses_grid_size) |
-                  S_AD3_DRAW_INDEX_REG(draw_id_loc));
+      radeon_emit(S_AD3_COUNT_INDIRECT_ENABLE(!!count_va) | S_AD3_DRAW_INDEX_ENABLE(uses_draw_id) |
+                  S_AD3_XYZ_DIM_ENABLE(uses_grid_size) | S_AD3_DRAW_INDEX_REG(draw_id_loc));
       radeon_emit(S_AD4_XYZ_DIM_REG(grid_size_loc));
       radeon_emit(info->draw_count);
       radeon_emit(count_va);
@@ -223,8 +216,7 @@ static void si_emit_draw_mesh_tasks_ace_packets(struct si_context *sctx,
       si_emit_buffered_compute_sh_regs(sctx, cs);
 
       if (prefetch)
-         si_cp_dma_prefetch(cs, sctx->gfx_level, &shader->bo->b.b, 0,
-                            shader->bo->b.b.width0);
+         si_cp_dma_prefetch(cs, sctx->gfx_level, &shader->bo->b.b, 0, shader->bo->b.b.width0);
 
       radeon_begin_again(cs);
 
@@ -240,45 +232,45 @@ static void si_emit_draw_mesh_tasks_ace_packets(struct si_context *sctx,
    }
 }
 
-#define radeon_emit_alt_hiz_logic() \
-   do { \
-      if (sctx->gfx_level == GFX12 && sctx->screen->options.alt_hiz_logic) \
-         radeon_emit_alt_hiz_packets(); \
+#define radeon_emit_alt_hiz_logic()                                                                \
+   do {                                                                                            \
+      if (sctx->gfx_level == GFX12 && sctx->screen->options.alt_hiz_logic)                         \
+         radeon_emit_alt_hiz_packets();                                                            \
    } while (0)
 
-static void clear_reg_saved_mask(struct si_context *sctx, unsigned reg)
+static void
+clear_reg_saved_mask(struct si_context *sctx, unsigned reg)
 {
    if (reg >= SI_SGPR_BASE_VERTEX && reg <= SI_SGPR_START_INSTANCE) {
       BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask,
-                   AC_TRACKED_SPI_SHADER_USER_DATA_ES__BASE_VERTEX +
-                   (reg - SI_SGPR_BASE_VERTEX));
+                   AC_TRACKED_SPI_SHADER_USER_DATA_ES__BASE_VERTEX + (reg - SI_SGPR_BASE_VERTEX));
    }
 }
 
-#define set_mesh_sh_reg(reg, value) \
-   do { \
-      unsigned addr = sh_base_reg + (reg) * 4; \
-      if ((reg) >= SI_SGPR_BASE_VERTEX && (reg) <= SI_SGPR_START_INSTANCE) { \
-         unsigned tracked_reg = AC_TRACKED_SPI_SHADER_USER_DATA_ES__BASE_VERTEX; \
-         tracked_reg += (reg) - SI_SGPR_BASE_VERTEX; \
-         if (sctx->gfx_level >= GFX12) \
-            gfx12_opt_push_gfx_sh_reg(addr, tracked_reg, value); \
-         else if (sctx->screen->info.has_set_sh_pairs_packed) \
-            gfx11_opt_push_gfx_sh_reg(addr, tracked_reg, value); \
-         else \
-            radeon_opt_set_sh_reg(addr, tracked_reg, value); \
-      } else { \
-         if (sctx->gfx_level >= GFX12) \
-            gfx12_push_gfx_sh_reg(addr, value); \
-         else if (sctx->screen->info.has_set_sh_pairs_packed) \
-            gfx11_push_gfx_sh_reg(addr, value); \
-         else \
-            radeon_set_sh_reg(addr, value); \
-      } \
+#define set_mesh_sh_reg(reg, value)                                                                \
+   do {                                                                                            \
+      unsigned addr = sh_base_reg + (reg) * 4;                                                     \
+      if ((reg) >= SI_SGPR_BASE_VERTEX && (reg) <= SI_SGPR_START_INSTANCE) {                       \
+         unsigned tracked_reg = AC_TRACKED_SPI_SHADER_USER_DATA_ES__BASE_VERTEX;                   \
+         tracked_reg += (reg) - SI_SGPR_BASE_VERTEX;                                               \
+         if (sctx->gfx_level >= GFX12)                                                             \
+            gfx12_opt_push_gfx_sh_reg(addr, tracked_reg, value);                                   \
+         else if (sctx->screen->info.has_set_sh_pairs_packed)                                      \
+            gfx11_opt_push_gfx_sh_reg(addr, tracked_reg, value);                                   \
+         else                                                                                      \
+            radeon_opt_set_sh_reg(addr, tracked_reg, value);                                       \
+      } else {                                                                                     \
+         if (sctx->gfx_level >= GFX12)                                                             \
+            gfx12_push_gfx_sh_reg(addr, value);                                                    \
+         else if (sctx->screen->info.has_set_sh_pairs_packed)                                      \
+            gfx11_push_gfx_sh_reg(addr, value);                                                    \
+         else                                                                                      \
+            radeon_set_sh_reg(addr, value);                                                        \
+      }                                                                                            \
    } while (0)
 
-static void si_emit_draw_mesh_tasks_gfx_packets(struct si_context *sctx,
-                                                const struct pipe_grid_info *info)
+static void
+si_emit_draw_mesh_tasks_gfx_packets(struct si_context *sctx, const struct pipe_grid_info *info)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    unsigned sh_base_reg = sctx->shader_pointers.sh_base[MESA_SHADER_MESH];
@@ -327,15 +319,15 @@ static void si_emit_draw_mesh_tasks_gfx_packets(struct si_context *sctx,
          clear_reg_saved_mask(sctx, grid_size_reg + i);
    }
 
-   unsigned grid_size_loc = grid_size_reg ?
-      (sh_base_reg + grid_size_reg * 4 - SI_SH_REG_OFFSET) >> 2 : 0;
-   unsigned ring_entry_loc =
-      (sh_base_reg + ring_entry_reg * 4 - SI_SH_REG_OFFSET) >> 2;
+   unsigned grid_size_loc =
+      grid_size_reg ? (sh_base_reg + grid_size_reg * 4 - SI_SH_REG_OFFSET) >> 2 : 0;
+   unsigned ring_entry_loc = (sh_base_reg + ring_entry_reg * 4 - SI_SH_REG_OFFSET) >> 2;
 
    bool linear_taskmesh_dispatch =
       sctx->ts_shader_state.program->sel.info.base.task.linear_taskmesh_dispatch;
 
-   radeon_emit(PKT3(PKT3_DISPATCH_TASKMESH_GFX, 2, sctx->render_cond_enabled) | PKT3_RESET_FILTER_CAM_S(1));
+   radeon_emit(PKT3(PKT3_DISPATCH_TASKMESH_GFX, 2, sctx->render_cond_enabled) |
+               PKT3_RESET_FILTER_CAM_S(1));
    radeon_emit(S_4D0_RING_ENTRY_REG(ring_entry_loc) | S_4D0_XYZ_DIM_REG(grid_size_loc));
    if (sctx->gfx_level >= GFX11)
       radeon_emit(S_4D1_XYZ_DIM_ENABLE(uses_grid_size) |
@@ -352,8 +344,8 @@ static void si_emit_draw_mesh_tasks_gfx_packets(struct si_context *sctx,
    sctx->last_instance_count = SI_INSTANCE_COUNT_UNKNOWN;
 }
 
-static void si_emit_draw_mesh_shader_only_packets(struct si_context *sctx,
-                                                  const struct pipe_grid_info *info)
+static void
+si_emit_draw_mesh_shader_only_packets(struct si_context *sctx, const struct pipe_grid_info *info)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    struct si_shader *shader = sctx->ms_shader_state.current;
@@ -405,9 +397,10 @@ static void si_emit_draw_mesh_shader_only_packets(struct si_context *sctx,
       si_emit_buffered_gfx_sh_regs_for_mesh(sctx);
       radeon_begin_again(cs);
 
-      uint64_t count_va = info->indirect_draw_count ?
-         si_resource(info->indirect_draw_count)->gpu_address +
-         info->indirect_draw_count_offset : 0;
+      uint64_t count_va =
+         info->indirect_draw_count
+            ? si_resource(info->indirect_draw_count)->gpu_address + info->indirect_draw_count_offset
+            : 0;
 
       uint64_t base_va = si_resource(info->indirect)->gpu_address;
       radeon_emit(PKT3(PKT3_SET_BASE, 2, 0));
@@ -415,10 +408,10 @@ static void si_emit_draw_mesh_shader_only_packets(struct si_context *sctx,
       radeon_emit(base_va);
       radeon_emit(base_va >> 32);
 
-      unsigned draw_id_loc = draw_id_reg ?
-         (sh_base_reg + draw_id_reg * 4 - SI_SH_REG_OFFSET) >> 2 : 0;
-      unsigned grid_size_loc = grid_size_reg ?
-         (sh_base_reg + grid_size_reg * 4 - SI_SH_REG_OFFSET) >> 2 : 0;
+      unsigned draw_id_loc =
+         draw_id_reg ? (sh_base_reg + draw_id_reg * 4 - SI_SH_REG_OFFSET) >> 2 : 0;
+      unsigned grid_size_loc =
+         grid_size_reg ? (sh_base_reg + grid_size_reg * 4 - SI_SH_REG_OFFSET) >> 2 : 0;
 
       radeon_emit(PKT3(PKT3_DISPATCH_MESH_INDIRECT_MULTI, 7, sctx->render_cond_enabled));
       radeon_emit(info->indirect_offset);
@@ -474,39 +467,41 @@ static void si_emit_draw_mesh_shader_only_packets(struct si_context *sctx,
    radeon_end();
 }
 
-static void si_prefetch_mesh_shaders(struct si_context *sctx)
+static void
+si_prefetch_mesh_shaders(struct si_context *sctx)
 {
    unsigned mask = sctx->prefetch_L2_mask;
 
    if (mask & SI_PREFETCH_GS) {
       struct si_shader *shader = sctx->queued.named.gs;
-      si_cp_dma_prefetch(&sctx->gfx_cs, sctx->gfx_level, &shader->bo->b.b,
-                         0, shader->bo->b.b.width0);
+      si_cp_dma_prefetch(&sctx->gfx_cs, sctx->gfx_level, &shader->bo->b.b, 0,
+                         shader->bo->b.b.width0);
    }
 
    if (mask & SI_PREFETCH_PS) {
       struct si_shader *shader = sctx->queued.named.ps;
-      si_cp_dma_prefetch(&sctx->gfx_cs, sctx->gfx_level, &shader->bo->b.b,
-                         0, shader->bo->b.b.width0);
+      si_cp_dma_prefetch(&sctx->gfx_cs, sctx->gfx_level, &shader->bo->b.b, 0,
+                         shader->bo->b.b.width0);
    }
 
    sctx->prefetch_L2_mask = 0;
 }
 
-static void si_set_task_tmpring_size(struct si_context *sctx, unsigned bytes_per_wave)
+static void
+si_set_task_tmpring_size(struct si_context *sctx, unsigned bytes_per_wave)
 {
    bytes_per_wave = ac_compute_scratch_wavesize(&sctx->screen->info, bytes_per_wave);
 
    sctx->max_seen_task_scratch_bytes_per_wave =
       MAX2(sctx->max_seen_task_scratch_bytes_per_wave, bytes_per_wave);
 
-   ac_get_scratch_tmpring_size(&sctx->screen->info,
-                               sctx->screen->info.max_scratch_waves,
+   ac_get_scratch_tmpring_size(&sctx->screen->info, sctx->screen->info.max_scratch_waves,
                                sctx->max_seen_task_scratch_bytes_per_wave,
                                &sctx->task_tmpring_size);
 }
 
-static void si_create_task_preamble_state(struct si_context *sctx)
+static void
+si_create_task_preamble_state(struct si_context *sctx)
 {
    struct si_pm4_state *pm4 = si_pm4_create_sized(sctx->screen, 64, false);
    if (!pm4)
@@ -521,8 +516,7 @@ static void si_create_task_preamble_state(struct si_context *sctx)
    ac_pm4_cmd_add(&pm4->base, sctx->task_ring->gpu_address & 0xFFFFFF00);
    ac_pm4_cmd_add(&pm4->base, sctx->task_ring->gpu_address >> 32);
 
-   ac_pm4_set_reg(&pm4->base,
-                  R_00B900_COMPUTE_USER_DATA_0 + GFX10_SGPR_TS_TASK_RING_ADDR * 4,
+   ac_pm4_set_reg(&pm4->base, R_00B900_COMPUTE_USER_DATA_0 + GFX10_SGPR_TS_TASK_RING_ADDR * 4,
                   sctx->task_ring->gpu_address);
 
    ac_pm4_set_reg(&pm4->base, R_00B810_COMPUTE_START_X, 0);
@@ -533,7 +527,8 @@ static void si_create_task_preamble_state(struct si_context *sctx)
    sctx->task_preamble_state = pm4;
 }
 
-static bool si_init_context_task_shader_states(struct si_context *sctx)
+static bool
+si_init_context_task_shader_states(struct si_context *sctx)
 {
    struct si_screen *sscreen = sctx->screen;
    struct radeon_winsys *ws = sscreen->ws;
@@ -549,19 +544,15 @@ static bool si_init_context_task_shader_states(struct si_context *sctx)
    if (!sctx->task_ring) {
       sctx->task_ring = si_aligned_buffer_create(
          &sscreen->b,
-         SI_RESOURCE_FLAG_DRIVER_INTERNAL |
-         SI_RESOURCE_FLAG_32BIT |
-         SI_RESOURCE_FLAG_CLEAR,
-         PIPE_USAGE_DEFAULT,
-         sscreen->task_info.bo_size_bytes, 256);
+         SI_RESOURCE_FLAG_DRIVER_INTERNAL | SI_RESOURCE_FLAG_32BIT | SI_RESOURCE_FLAG_CLEAR,
+         PIPE_USAGE_DEFAULT, sscreen->task_info.bo_size_bytes, 256);
 
       if (!sctx->task_ring) {
          fprintf(stderr, "radeonsi: can't create task ring\n");
          return false;
       }
 
-      uint32_t *ptr = (uint32_t *)ws->buffer_map(ws, sctx->task_ring->buf, NULL,
-                                                 PIPE_MAP_WRITE);
+      uint32_t *ptr = (uint32_t *)ws->buffer_map(ws, sctx->task_ring->buf, NULL, PIPE_MAP_WRITE);
       if (!ptr) {
          fprintf(stderr, "radeonsi: can't map task ring\n");
          si_resource_reference(&sctx->task_ring, NULL);
@@ -591,17 +582,15 @@ static bool si_init_context_task_shader_states(struct si_context *sctx)
 
    if (!sctx->task_wait_buf) {
       sctx->task_wait_buf =
-         si_aligned_buffer_create(&sscreen->b,
-                                  SI_RESOURCE_FLAG_DRIVER_INTERNAL,
-                                  PIPE_USAGE_DEFAULT, 4,
-                                  sscreen->info.tcc_cache_line_size);
+         si_aligned_buffer_create(&sscreen->b, SI_RESOURCE_FLAG_DRIVER_INTERNAL, PIPE_USAGE_DEFAULT,
+                                  4, sscreen->info.tcc_cache_line_size);
       if (!sctx->task_wait_buf) {
          fprintf(stderr, "radeonsi: can't create task wait buffer\n");
          return false;
       }
 
-      uint32_t *ptr = (uint32_t *)ws->buffer_map(ws, sctx->task_wait_buf->buf, NULL,
-                                                 PIPE_MAP_WRITE);
+      uint32_t *ptr =
+         (uint32_t *)ws->buffer_map(ws, sctx->task_wait_buf->buf, NULL, PIPE_MAP_WRITE);
       if (!ptr) {
          fprintf(stderr, "radeonsi: can't map task wait buffer\n");
          si_resource_reference(&sctx->task_wait_buf, NULL);
@@ -617,7 +606,8 @@ static bool si_init_context_task_shader_states(struct si_context *sctx)
    return true;
 }
 
-static void si_emit_task_state_init_packet(struct si_context *sctx)
+static void
+si_emit_task_state_init_packet(struct si_context *sctx)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
@@ -628,7 +618,8 @@ static void si_emit_task_state_init_packet(struct si_context *sctx)
    radeon_end();
 }
 
-static void si_emit_task_shader_packets(struct si_context *sctx)
+static void
+si_emit_task_shader_packets(struct si_context *sctx)
 {
    struct radeon_cmdbuf *cs = sctx->gfx_cs.gang_cs;
    struct si_shader *shader = &sctx->ts_shader_state.program->shader;
@@ -636,13 +627,10 @@ static void si_emit_task_shader_packets(struct si_context *sctx)
    struct si_shader_info *sinfo = &shader->selector->info;
    uint16_t *workgroup_size = sinfo->base.workgroup_size;
 
-   unsigned threads_per_threadgroup =
-      workgroup_size[0] * workgroup_size[1] * workgroup_size[2];
-   unsigned waves_per_workgroup =
-      DIV_ROUND_UP(threads_per_threadgroup, shader->wave_size);
-   unsigned compute_resource_limits =
-      ac_get_compute_resource_limits(&sctx->screen->info, waves_per_workgroup,
-                                     sctx->cs_max_waves_per_sh);
+   unsigned threads_per_threadgroup = workgroup_size[0] * workgroup_size[1] * workgroup_size[2];
+   unsigned waves_per_workgroup = DIV_ROUND_UP(threads_per_threadgroup, shader->wave_size);
+   unsigned compute_resource_limits = ac_get_compute_resource_limits(
+      &sctx->screen->info, waves_per_workgroup, sctx->cs_max_waves_per_sh);
 
    uint32_t num_threads[3];
    if (sctx->gfx_level >= GFX12) {
@@ -673,8 +661,7 @@ static void si_emit_task_shader_packets(struct si_context *sctx)
                                    sctx->task_scratch_buffer->gpu_address >> 40);
       }
 
-      gfx12_push_compute_sh_reg(R_00B854_COMPUTE_RESOURCE_LIMITS,
-                                compute_resource_limits);
+      gfx12_push_compute_sh_reg(R_00B854_COMPUTE_RESOURCE_LIMITS, compute_resource_limits);
 
       gfx12_push_compute_sh_reg(R_00B81C_COMPUTE_NUM_THREAD_X, num_threads[0]);
       gfx12_push_compute_sh_reg(R_00B820_COMPUTE_NUM_THREAD_Y, num_threads[1]);
@@ -693,8 +680,7 @@ static void si_emit_task_shader_packets(struct si_context *sctx)
                                    sctx->task_scratch_buffer->gpu_address >> 40);
       }
 
-      gfx11_push_compute_sh_reg(R_00B854_COMPUTE_RESOURCE_LIMITS,
-                                compute_resource_limits);
+      gfx11_push_compute_sh_reg(R_00B854_COMPUTE_RESOURCE_LIMITS, compute_resource_limits);
 
       gfx11_push_compute_sh_reg(R_00B81C_COMPUTE_NUM_THREAD_X, num_threads[0]);
       gfx11_push_compute_sh_reg(R_00B820_COMPUTE_NUM_THREAD_Y, num_threads[1]);
@@ -724,7 +710,8 @@ static void si_emit_task_shader_packets(struct si_context *sctx)
    }
 }
 
-static bool si_emit_task_shader(struct si_context *sctx, bool *prefetch)
+static bool
+si_emit_task_shader(struct si_context *sctx, bool *prefetch)
 {
    struct si_compute *program = sctx->ts_shader_state.program;
    struct si_shader *shader = &program->shader;
@@ -739,8 +726,7 @@ static bool si_emit_task_shader(struct si_context *sctx, bool *prefetch)
 
       si_set_task_tmpring_size(sctx, config->scratch_bytes_per_wave);
 
-      if (!si_setup_compute_scratch_buffer(sctx->screen, shader,
-                                           &sctx->task_scratch_buffer,
+      if (!si_setup_compute_scratch_buffer(sctx->screen, shader, &sctx->task_scratch_buffer,
                                            sctx->max_seen_task_scratch_bytes_per_wave))
          return false;
 
@@ -759,7 +745,8 @@ static bool si_emit_task_shader(struct si_context *sctx, bool *prefetch)
    return true;
 }
 
-static void si_emit_task_preamble_state(struct si_context *sctx)
+static void
+si_emit_task_preamble_state(struct si_context *sctx)
 {
    struct radeon_cmdbuf *cs = sctx->gfx_cs.gang_cs;
    struct si_pm4_state *preamble = sctx->task_preamble_state;
@@ -769,7 +756,8 @@ static void si_emit_task_preamble_state(struct si_context *sctx)
    radeon_end();
 }
 
-static void handle_indirect_resource(struct si_context *sctx, struct si_resource *res)
+static void
+handle_indirect_resource(struct si_context *sctx, struct si_resource *res)
 {
    struct si_screen *sscreen = sctx->screen;
 
@@ -783,7 +771,8 @@ static void handle_indirect_resource(struct si_context *sctx, struct si_resource
                              RADEON_USAGE_READ | RADEON_PRIO_DRAW_INDIRECT);
 }
 
-static void si_emit_task_wait_packets(struct si_context *sctx)
+static void
+si_emit_task_wait_packets(struct si_context *sctx)
 {
    if (sctx->task_wait_count == sctx->last_task_wait_count)
       return;
@@ -797,8 +786,8 @@ static void si_emit_task_wait_packets(struct si_context *sctx)
    sctx->last_task_wait_count = sctx->task_wait_count;
 }
 
-static void si_draw_mesh_tasks(struct pipe_context *ctx,
-                               const struct pipe_grid_info *info)
+static void
+si_draw_mesh_tasks(struct pipe_context *ctx, const struct pipe_grid_info *info)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -806,10 +795,8 @@ static void si_draw_mesh_tasks(struct pipe_context *ctx,
 
    si_check_dirty_buffers_textures(sctx);
 
-   unsigned shader_mask =
-      BITFIELD_BIT(MESA_SHADER_TASK) |
-      BITFIELD_BIT(MESA_SHADER_MESH) |
-      BITFIELD_BIT(MESA_SHADER_FRAGMENT);
+   unsigned shader_mask = BITFIELD_BIT(MESA_SHADER_TASK) | BITFIELD_BIT(MESA_SHADER_MESH) |
+                          BITFIELD_BIT(MESA_SHADER_FRAGMENT);
    if (sctx->gfx_level < GFX11)
       gfx6_decompress_textures(sctx, shader_mask);
    else if (sctx->gfx_level < GFX12)
@@ -857,12 +844,11 @@ static void si_draw_mesh_tasks(struct pipe_context *ctx,
 
    si_emit_prim_state(sctx);
 
-   uint64_t masked_atoms =
-      si_get_atom_bit(sctx, &sctx->atoms.s.gfx_add_all_to_bo_list) |
-      si_get_atom_bit(sctx, &sctx->atoms.s.streamout_enable) |
-      si_get_atom_bit(sctx, &sctx->atoms.s.ngg_cull_state) |
-      si_get_atom_bit(sctx, &sctx->atoms.s.tess_io_layout) |
-      si_get_atom_bit(sctx, &sctx->atoms.s.streamout_begin);
+   uint64_t masked_atoms = si_get_atom_bit(sctx, &sctx->atoms.s.gfx_add_all_to_bo_list) |
+                           si_get_atom_bit(sctx, &sctx->atoms.s.streamout_enable) |
+                           si_get_atom_bit(sctx, &sctx->atoms.s.ngg_cull_state) |
+                           si_get_atom_bit(sctx, &sctx->atoms.s.tess_io_layout) |
+                           si_get_atom_bit(sctx, &sctx->atoms.s.streamout_begin);
    si_emit_all_states(sctx, masked_atoms);
 
    if (sctx->bo_list_add_all_mesh_resources)
@@ -879,8 +865,7 @@ static void si_draw_mesh_tasks(struct pipe_context *ctx,
       } else {
          event = EventCmdDrawMeshTasksEXT;
       }
-      si_sqtt_write_event_marker(sctx, &sctx->gfx_cs, event,
-                                 UINT_MAX, UINT_MAX, UINT_MAX);
+      si_sqtt_write_event_marker(sctx, &sctx->gfx_cs, event, UINT_MAX, UINT_MAX, UINT_MAX);
    }
 
    if (sctx->ts_shader_state.program) {
@@ -913,7 +898,8 @@ static void si_draw_mesh_tasks(struct pipe_context *ctx,
    }
 }
 
-void si_init_task_mesh_shader_functions(struct si_context *sctx)
+void
+si_init_task_mesh_shader_functions(struct si_context *sctx)
 {
    sctx->b.create_ts_state = si_create_ts_state;
    sctx->b.delete_ts_state = si_delete_ts_state;

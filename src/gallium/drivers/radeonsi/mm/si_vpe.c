@@ -25,68 +25,64 @@
  *
  **************************************************************************/
 
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
-#include <stdarg.h>
-#include <pipe/p_state.h>
-#include <si_pipe.h>
 #include "si_vpe.h"
-#include "si_video.h"
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "gmlib/tonemap_adaptor.h"
 #include "lanczoslib/lanczos_adaptor.h"
+#include <pipe/p_state.h>
+#include "si_video.h"
+#include <si_pipe.h>
 
-#define SI_VPE_LOG_LEVEL_DEFAULT     0
-#define SI_VPE_LOG_LEVEL_INFO        1
-#define SI_VPE_LOG_LEVEL_WARNING     2
-#define SI_VPE_LOG_LEVEL_DEBUG       3
+#define SI_VPE_LOG_LEVEL_DEFAULT 0
+#define SI_VPE_LOG_LEVEL_INFO    1
+#define SI_VPE_LOG_LEVEL_WARNING 2
+#define SI_VPE_LOG_LEVEL_DEBUG   3
 
-#define SIVPE_INFO(dblv, fmt, args...)                                                              \
-   if ((dblv) >= SI_VPE_LOG_LEVEL_INFO) {                                                           \
-      printf("SIVPE INFO: %s: " fmt, __func__, ##args);                                             \
+#define SIVPE_INFO(dblv, fmt, args...)                                                             \
+   if ((dblv) >= SI_VPE_LOG_LEVEL_INFO) {                                                          \
+      printf("SIVPE INFO: %s: " fmt, __func__, ##args);                                            \
    }
 
-#define SIVPE_WARN(dblv, fmt, args...)                                                              \
-   if ((dblv) >= SI_VPE_LOG_LEVEL_WARNING) {                                                        \
-      printf("SIVPE WARNING: %s: " fmt, __func__, ##args);                                          \
+#define SIVPE_WARN(dblv, fmt, args...)                                                             \
+   if ((dblv) >= SI_VPE_LOG_LEVEL_WARNING) {                                                       \
+      printf("SIVPE WARNING: %s: " fmt, __func__, ##args);                                         \
    }
 
-#define SIVPE_DBG(dblv, fmt, args...)                                                               \
-   if ((dblv) >= SI_VPE_LOG_LEVEL_DEBUG) {                                                          \
-      printf("SIVPE DBG: %s: " fmt, __func__, ##args);                                              \
+#define SIVPE_DBG(dblv, fmt, args...)                                                              \
+   if ((dblv) >= SI_VPE_LOG_LEVEL_DEBUG) {                                                         \
+      printf("SIVPE DBG: %s: " fmt, __func__, ##args);                                             \
    }
 
-#define SIVPE_ERR(fmt, args...)                                                                     \
+#define SIVPE_ERR(fmt, args...)                                                                    \
    mesa_loge("SIVPE: %s:%d %s " fmt, __FILE__, __LINE__, __func__, ##args)
 
-#define SIVPE_PRINT(fmt, args...)                                                                   \
-   printf("SIVPE %s: " fmt, __func__, ##args);
+#define SIVPE_PRINT(fmt, args...) printf("SIVPE %s: " fmt, __func__, ##args);
 
 /* Pre-defined color primaries of BT601, BT709, BT2020 */
 static struct vpe_hdr_metadata Color_Parimaries[] = {
-                           /* RedX   RedY  GreenX GreenY BlueX  BlueY  WhiteX WhiteY minlum maxlum maxlig avglig*/
-   [VPE_PRIMARIES_BT601]  = {31500, 17000, 15500, 29750,  7750,  3500, 15635, 16450,    10,   270,   1,    1},
-   [VPE_PRIMARIES_BT709]  = {32000, 16500, 15000, 30000,  7500,  3000, 15635, 16450,    10,   270,   1,    1},
-   [VPE_PRIMARIES_BT2020] = {34000, 16000, 13249, 34500,  7500,  3000, 15635, 16450,    10,  1100,   1,    1},
+   /* RedX   RedY  GreenX GreenY BlueX  BlueY  WhiteX WhiteY minlum maxlum maxlig avglig*/
+   [VPE_PRIMARIES_BT601] = {31500, 17000, 15500, 29750, 7750, 3500, 15635, 16450, 10, 270, 1, 1},
+   [VPE_PRIMARIES_BT709] = {32000, 16500, 15000, 30000, 7500, 3000, 15635, 16450, 10, 270, 1, 1},
+   [VPE_PRIMARIES_BT2020] = {34000, 16000, 13249, 34500, 7500, 3000, 15635, 16450, 10, 1100, 1, 1},
 };
 
 /* Use this enum to help us for accessing the anonymous struct src, dst
  * in blit_info.
  */
-enum {
-   USE_SRC_SURFACE,
-   USE_DST_SURFACE
-};
+enum { USE_SRC_SURFACE, USE_DST_SURFACE };
 
 static void *
-si_vpe_zalloc(void* mem_ctx, size_t size)
+si_vpe_zalloc(void *mem_ctx, size_t size)
 {
    /* mem_ctx is optional for now */
    return CALLOC(1, size);
 }
 
 static void
-si_vpe_free(void* mem_ctx, void *ptr)
+si_vpe_free(void *mem_ctx, void *ptr)
 {
    /* mem_ctx is optional for now */
    if (ptr != NULL)
@@ -94,7 +90,7 @@ si_vpe_free(void* mem_ctx, void *ptr)
 }
 
 static void
-si_vpe_log(void* log_ctx, const char* fmt, ...)
+si_vpe_log(void *log_ctx, const char *fmt, ...)
 {
    /* log_ctx is optional for now */
    va_list args;
@@ -105,25 +101,25 @@ si_vpe_log(void* log_ctx, const char* fmt, ...)
 }
 
 static void
-si_vpe_log_silent(void* log_ctx, const char* fmt, ...)
+si_vpe_log_silent(void *log_ctx, const char *fmt, ...)
 {
 }
 
 static void
-si_vpe_populate_debug_options(struct vpe_debug_options* debug)
+si_vpe_populate_debug_options(struct vpe_debug_options *debug)
 {
    /* Enable debug options here if needed */
 }
 
 static void
-si_vpe_populate_callback_modules(struct vpe_callback_funcs* funcs, uint8_t log_level)
+si_vpe_populate_callback_modules(struct vpe_callback_funcs *funcs, uint8_t log_level)
 {
-   funcs->log     = log_level ? si_vpe_log : si_vpe_log_silent;
-   funcs->zalloc  = si_vpe_zalloc;
-   funcs->free    = si_vpe_free;
+   funcs->log = log_level ? si_vpe_log : si_vpe_log_silent;
+   funcs->zalloc = si_vpe_zalloc;
+   funcs->free = si_vpe_free;
 }
 
-static char*
+static char *
 si_vpe_get_cositing_str(enum vpe_chroma_cositing cositing)
 {
    switch (cositing) {
@@ -139,7 +135,7 @@ si_vpe_get_cositing_str(enum vpe_chroma_cositing cositing)
    }
 }
 
-static char*
+static char *
 si_vpe_get_primarie_str(enum vpe_color_primaries primarie)
 {
    switch (primarie) {
@@ -157,7 +153,7 @@ si_vpe_get_primarie_str(enum vpe_color_primaries primarie)
    }
 }
 
-static char*
+static char *
 si_vpe_get_tf_str(enum vpe_transfer_function tf)
 {
    switch (tf) {
@@ -183,7 +179,7 @@ si_vpe_get_tf_str(enum vpe_transfer_function tf)
    }
 }
 
-static char*
+static char *
 si_vpe_get_swizzle_str(enum vpe_swizzle_mode_values swizzle)
 {
    switch (swizzle) {
@@ -256,7 +252,7 @@ si_vpe_get_swizzle_str(enum vpe_swizzle_mode_values swizzle)
    }
 }
 
-static char*
+static char *
 si_vpe_get_format_str(enum vpe_surface_pixel_format format)
 {
    switch (format) {
@@ -329,7 +325,7 @@ next_buffer(struct vpe_video_processor *vpeproc)
 }
 
 static enum vpe_status
-si_vpe_populate_init_data(struct si_context *sctx, struct vpe_init_data* params, uint8_t log_level)
+si_vpe_populate_init_data(struct si_context *sctx, struct vpe_init_data *params, uint8_t log_level)
 {
    if (!sctx || !params)
       return VPE_STATUS_ERROR;
@@ -350,7 +346,6 @@ si_vpe_populate_init_data(struct si_context *sctx, struct vpe_init_data* params,
 
    return VPE_STATUS_OK;
 }
-
 
 static enum vpe_status
 si_vpe_allocate_buffer(struct vpe_build_bufs **bufs)
@@ -475,7 +470,8 @@ si_vpe_pipe_map_to_vpe_format(enum pipe_format format)
 static enum vpe_color_primaries
 si_vpe_maps_vpp_to_vpe_primaries(enum pipe_video_vpp_color_primaries colour_primaries)
 {
-   if (colour_primaries == PIPE_VIDEO_VPP_PRI_BT470BG || colour_primaries == PIPE_VIDEO_VPP_PRI_SMPTE170M)
+   if (colour_primaries == PIPE_VIDEO_VPP_PRI_BT470BG ||
+       colour_primaries == PIPE_VIDEO_VPP_PRI_SMPTE170M)
       return VPE_PRIMARIES_BT601;
 
    else if (colour_primaries == PIPE_VIDEO_VPP_PRI_BT709)
@@ -517,7 +513,7 @@ si_vpe_maps_vpp_to_vpe_transfer_function(enum pipe_video_vpp_transfer_characteri
 static enum ToneMapTransferFunction
 si_vpe_maps_vpe_to_gm_transfer_function(const enum vpe_transfer_function vpe_tf)
 {
-   switch(vpe_tf) {
+   switch (vpe_tf) {
    case VPE_TF_G22:
    case VPE_TF_G24:
       return TMG_TF_G24;
@@ -556,59 +552,60 @@ si_vpe_mpes_vpe_to_gm_primary(enum vpe_color_primaries vpe_pri)
 }
 
 static void
-si_vpe_load_primaries(struct vpe_hdr_metadata* vpe_hdr, enum vpe_color_primaries primaries,
-                      const struct pipe_video_vpp_hdr10metadata* metadata)
+si_vpe_load_primaries(struct vpe_hdr_metadata *vpe_hdr, enum vpe_color_primaries primaries,
+                      const struct pipe_video_vpp_hdr10metadata *metadata)
 {
-   enum vpe_color_primaries pri_idx = (primaries < VPE_PRIMARIES_COUNT)?
-                                      primaries : VPE_PRIMARIES_BT709;
+   enum vpe_color_primaries pri_idx =
+      (primaries < VPE_PRIMARIES_COUNT) ? primaries : VPE_PRIMARIES_BT709;
 
-   vpe_hdr->redX          = Color_Parimaries[pri_idx].redX;
-   vpe_hdr->redY          = Color_Parimaries[pri_idx].redY;
-   vpe_hdr->greenX        = Color_Parimaries[pri_idx].greenX;
-   vpe_hdr->greenY        = Color_Parimaries[pri_idx].greenY;
-   vpe_hdr->blueX         = Color_Parimaries[pri_idx].blueX;
-   vpe_hdr->blueY         = Color_Parimaries[pri_idx].blueY;
-   vpe_hdr->whiteX        = Color_Parimaries[pri_idx].whiteX;
-   vpe_hdr->whiteY        = Color_Parimaries[pri_idx].whiteY;
+   vpe_hdr->redX = Color_Parimaries[pri_idx].redX;
+   vpe_hdr->redY = Color_Parimaries[pri_idx].redY;
+   vpe_hdr->greenX = Color_Parimaries[pri_idx].greenX;
+   vpe_hdr->greenY = Color_Parimaries[pri_idx].greenY;
+   vpe_hdr->blueX = Color_Parimaries[pri_idx].blueX;
+   vpe_hdr->blueY = Color_Parimaries[pri_idx].blueY;
+   vpe_hdr->whiteX = Color_Parimaries[pri_idx].whiteX;
+   vpe_hdr->whiteY = Color_Parimaries[pri_idx].whiteY;
    vpe_hdr->min_mastering = Color_Parimaries[pri_idx].min_mastering;
    vpe_hdr->max_mastering = Color_Parimaries[pri_idx].max_mastering;
-   vpe_hdr->max_content   = Color_Parimaries[pri_idx].max_content;
-   vpe_hdr->avg_content   = Color_Parimaries[pri_idx].avg_content;
+   vpe_hdr->max_content = Color_Parimaries[pri_idx].max_content;
+   vpe_hdr->avg_content = Color_Parimaries[pri_idx].avg_content;
 
    if (metadata && metadata->valid) {
       if (metadata->display_primaries_x[0] || metadata->display_primaries_y[0] ||
           metadata->display_primaries_x[1] || metadata->display_primaries_y[1] ||
           metadata->display_primaries_x[2] || metadata->display_primaries_y[2] ||
-          metadata->white_point_x || metadata->white_point_y)
-      {
+          metadata->white_point_x || metadata->white_point_y) {
          vpe_hdr->greenX = metadata->display_primaries_x[0];
          vpe_hdr->greenY = metadata->display_primaries_y[0];
-         vpe_hdr->blueX  = metadata->display_primaries_x[1];
-         vpe_hdr->blueY  = metadata->display_primaries_y[1];
-         vpe_hdr->redX   = metadata->display_primaries_x[2];
-         vpe_hdr->redY   = metadata->display_primaries_y[2];
+         vpe_hdr->blueX = metadata->display_primaries_x[1];
+         vpe_hdr->blueY = metadata->display_primaries_y[1];
+         vpe_hdr->redX = metadata->display_primaries_x[2];
+         vpe_hdr->redY = metadata->display_primaries_y[2];
          vpe_hdr->whiteX = metadata->white_point_x;
          vpe_hdr->whiteY = metadata->white_point_y;
       }
 
-      vpe_hdr->min_mastering = (metadata->min_display_mastering_luminance)?
-                  metadata->min_display_mastering_luminance : vpe_hdr->min_mastering;
+      vpe_hdr->min_mastering = (metadata->min_display_mastering_luminance)
+                                  ? metadata->min_display_mastering_luminance
+                                  : vpe_hdr->min_mastering;
 
-      vpe_hdr->max_mastering = (metadata->max_display_mastering_luminance)?
-                  metadata->max_display_mastering_luminance : vpe_hdr->max_mastering;
+      vpe_hdr->max_mastering = (metadata->max_display_mastering_luminance)
+                                  ? metadata->max_display_mastering_luminance
+                                  : vpe_hdr->max_mastering;
 
-      vpe_hdr->max_content = (metadata->max_content_light_level)?
-                  metadata->max_content_light_level : vpe_hdr->max_content;
+      vpe_hdr->max_content = (metadata->max_content_light_level) ? metadata->max_content_light_level
+                                                                 : vpe_hdr->max_content;
 
-      vpe_hdr->avg_content = (metadata->max_pic_average_light_level)?
-                  metadata->max_pic_average_light_level : vpe_hdr->avg_content;
+      vpe_hdr->avg_content = (metadata->max_pic_average_light_level)
+                                ? metadata->max_pic_average_light_level
+                                : vpe_hdr->avg_content;
    }
 }
 
 static void
 si_vpe_set_color_space(const struct pipe_vpp_desc *process_properties,
-                       struct vpe_color_space *color_space,
-                       enum pipe_format format,
+                       struct vpe_color_space *color_space, enum pipe_format format,
                        int which_surface)
 {
    enum pipe_video_vpp_color_range color_range;
@@ -617,14 +614,14 @@ si_vpe_set_color_space(const struct pipe_vpp_desc *process_properties,
    enum pipe_video_vpp_transfer_characteristic transfer_characteristics;
 
    if (which_surface == USE_SRC_SURFACE) {
-      color_range              = process_properties->in_color_range;
-      chroma_siting            = process_properties->in_chroma_siting;
-      colour_primaries         = process_properties->in_color_primaries;
+      color_range = process_properties->in_color_range;
+      chroma_siting = process_properties->in_chroma_siting;
+      colour_primaries = process_properties->in_color_primaries;
       transfer_characteristics = process_properties->in_transfer_characteristics;
    } else {
-      color_range              = process_properties->out_color_range;
-      chroma_siting            = process_properties->out_chroma_siting;
-      colour_primaries         = process_properties->out_color_primaries;
+      color_range = process_properties->out_color_range;
+      chroma_siting = process_properties->out_chroma_siting;
+      colour_primaries = process_properties->out_color_primaries;
       transfer_characteristics = process_properties->out_transfer_characteristics;
    }
 
@@ -679,7 +676,7 @@ si_vpe_set_color_space(const struct pipe_vpp_desc *process_properties,
 
    /* Default use VPE_CHROMA_COSITING_NONE (CENTER | CENTER) */
    color_space->cositing = VPE_CHROMA_COSITING_NONE;
-   if (chroma_siting & PIPE_VIDEO_VPP_CHROMA_SITING_VERTICAL_CENTER){
+   if (chroma_siting & PIPE_VIDEO_VPP_CHROMA_SITING_VERTICAL_CENTER) {
       if (chroma_siting & PIPE_VIDEO_VPP_CHROMA_SITING_HORIZONTAL_LEFT)
          color_space->cositing = VPE_CHROMA_COSITING_LEFT;
    } else if (chroma_siting & PIPE_VIDEO_VPP_CHROMA_SITING_VERTICAL_TOP) {
@@ -696,10 +693,8 @@ si_vpe_set_color_space(const struct pipe_vpp_desc *process_properties,
 
 static enum vpe_status
 si_vpe_set_plane_info(struct vpe_video_processor *vpeproc,
-                      const struct pipe_vpp_desc *process_properties,
-                      struct pipe_surface *surfaces,
-                      int which_surface,
-                      struct vpe_surface_info *surface_info,
+                      const struct pipe_vpp_desc *process_properties, struct pipe_surface *surfaces,
+                      int which_surface, struct vpe_surface_info *surface_info,
                       bool is_geometric_scaling_round)
 {
    struct vpe_plane_address *plane_address = &surface_info->address;
@@ -728,37 +723,41 @@ si_vpe_set_plane_info(struct vpe_video_processor *vpeproc,
       si_tex_0 = (struct si_texture *)surfaces[0].texture;
       si_tex_1 = NULL;
       plane_address->type = VPE_PLN_ADDR_TYPE_VIDEO_PROGRESSIVE;
-      plane_address->video_progressive.luma_addr.quad_part = si_tex_0->buffer.gpu_address + si_tex_0->surface.u.gfx9.surf_offset;
+      plane_address->video_progressive.luma_addr.quad_part =
+         si_tex_0->buffer.gpu_address + si_tex_0->surface.u.gfx9.surf_offset;
       plane_address->video_progressive.chroma_addr.quad_part = 0;
    } else if (util_format_is_yuv(format) && util_format_get_num_planes(format) == 2) {
       si_tex_0 = (struct si_texture *)surfaces[0].texture;
       si_tex_1 = (struct si_texture *)surfaces[1].texture;
       plane_address->type = VPE_PLN_ADDR_TYPE_VIDEO_PROGRESSIVE;
-      plane_address->video_progressive.luma_addr.quad_part = si_tex_0->buffer.gpu_address + si_tex_0->surface.u.gfx9.surf_offset;
-      plane_address->video_progressive.chroma_addr.quad_part = si_tex_1->buffer.gpu_address + si_tex_1->surface.u.gfx9.surf_offset;
+      plane_address->video_progressive.luma_addr.quad_part =
+         si_tex_0->buffer.gpu_address + si_tex_0->surface.u.gfx9.surf_offset;
+      plane_address->video_progressive.chroma_addr.quad_part =
+         si_tex_1->buffer.gpu_address + si_tex_1->surface.u.gfx9.surf_offset;
    } else if (!util_format_is_yuv(format) && util_format_get_num_planes(format) == 1) {
       si_tex_0 = (struct si_texture *)surfaces[0].texture;
       si_tex_1 = NULL;
       plane_address->type = VPE_PLN_ADDR_TYPE_GRAPHICS;
-      plane_address->grph.addr.quad_part = si_tex_0->buffer.gpu_address + si_tex_0->surface.u.gfx9.surf_offset;
+      plane_address->grph.addr.quad_part =
+         si_tex_0->buffer.gpu_address + si_tex_0->surface.u.gfx9.surf_offset;
    } else
       return VPE_STATUS_NOT_SUPPORTED;
 
    /* 1st plane ret setting */
-   plane_size->surface_size.x         = 0;
-   plane_size->surface_size.y         = 0;
-   plane_size->surface_size.width     = surfaces[0].texture->width0;
-   plane_size->surface_size.height    = surfaces[0].texture->height0;
-   plane_size->surface_pitch          = si_tex_0->surface.u.gfx9.surf_pitch * si_tex_0->surface.blk_w;
+   plane_size->surface_size.x = 0;
+   plane_size->surface_size.y = 0;
+   plane_size->surface_size.width = surfaces[0].texture->width0;
+   plane_size->surface_size.height = surfaces[0].texture->height0;
+   plane_size->surface_pitch = si_tex_0->surface.u.gfx9.surf_pitch * si_tex_0->surface.blk_w;
    plane_size->surface_aligned_height = surfaces[0].texture->height0;
 
    /* YUV 2nd plane ret setting */
    if (util_format_is_yuv(format) && (util_format_get_num_planes(format) == 2)) {
-      plane_size->chroma_size.x         = 0;
-      plane_size->chroma_size.y         = 0;
-      plane_size->chroma_size.width     = surfaces[1].texture->width0;
-      plane_size->chroma_size.height    = surfaces[1].texture->height0;
-      plane_size->chroma_pitch          = si_tex_1->surface.u.gfx9.surf_pitch * si_tex_1->surface.blk_w;
+      plane_size->chroma_size.x = 0;
+      plane_size->chroma_size.y = 0;
+      plane_size->chroma_size.width = surfaces[1].texture->width0;
+      plane_size->chroma_size.height = surfaces[1].texture->height0;
+      plane_size->chroma_pitch = si_tex_1->surface.u.gfx9.surf_pitch * si_tex_1->surface.blk_w;
       plane_size->chrome_aligned_height = surfaces[1].texture->height0;
    }
 
@@ -771,40 +770,38 @@ si_vpe_set_plane_info(struct vpe_video_processor *vpeproc,
 static enum vpe_status
 si_vpe_set_surface_info(struct vpe_video_processor *vpeproc,
                         const struct pipe_vpp_desc *process_properties,
-                        struct pipe_surface *surfaces,
-                        int which_surface,
-                        struct vpe_surface_info *surface_info,
-                        bool is_geometric_scaling_round)
+                        struct pipe_surface *surfaces, int which_surface,
+                        struct vpe_surface_info *surface_info, bool is_geometric_scaling_round)
 {
    assert(surface_info);
 
    /* Set up surface pitch, plane address, color space */
-   if (VPE_STATUS_OK != si_vpe_set_plane_info(vpeproc, process_properties, surfaces, which_surface, surface_info, is_geometric_scaling_round))
+   if (VPE_STATUS_OK != si_vpe_set_plane_info(vpeproc, process_properties, surfaces, which_surface,
+                                              surface_info, is_geometric_scaling_round))
       return VPE_STATUS_NOT_SUPPORTED;
 
    struct si_texture *tex = (struct si_texture *)surfaces[0].texture;
-   surface_info->swizzle               = tex->surface.u.gfx9.swizzle_mode;
+   surface_info->swizzle = tex->surface.u.gfx9.swizzle_mode;
 
    /* DCC not supported */
    if (tex->surface.meta_offset)
       return VPE_STATUS_NOT_SUPPORTED;
 
    struct vpe_plane_dcc_param *dcc_param = &surface_info->dcc;
-   dcc_param->enable                     = false;
-   dcc_param->internal_dcc.dcc_indp_blk  = 0;
-   dcc_param->internal_dcc.meta_pitch    = 0;
-   dcc_param->internal_dcc.meta_offset   = 0;
+   dcc_param->enable = false;
+   dcc_param->internal_dcc.dcc_indp_blk = 0;
+   dcc_param->internal_dcc.meta_pitch = 0;
+   dcc_param->internal_dcc.meta_offset = 0;
 
    return VPE_STATUS_OK;
 }
 
 static bool
-si_vpe_reuse_scaling_info(struct vpe_video_processor *vpeproc,
-                          struct vpe_stream *stream,
+si_vpe_reuse_scaling_info(struct vpe_video_processor *vpeproc, struct vpe_stream *stream,
                           float *scaling_ratios)
 {
    if (vpeproc->lanczos_info) {
-      uint8_t scaling_pass_num = (vpeproc->geometric_passes)? vpeproc->geometric_passes : 1;
+      uint8_t scaling_pass_num = (vpeproc->geometric_passes) ? vpeproc->geometric_passes : 1;
       struct vpe_scaling_lanczos_info *lanczof = vpeproc->lanczos_info;
       uint8_t idx;
 
@@ -814,8 +811,7 @@ si_vpe_reuse_scaling_info(struct vpe_video_processor *vpeproc,
          else if (lanczof[idx].scaling_ratios[0] == scaling_ratios[0] &&
                   lanczof[idx].scaling_ratios[1] == scaling_ratios[1]) {
             SIVPE_INFO(vpeproc->log_level, "Reuse Scaling Coeff from array[%d]\n", idx);
-            memcpy(&stream->polyphase_scaling_coeffs,
-                   &lanczof[idx].filterCoeffs,
+            memcpy(&stream->polyphase_scaling_coeffs, &lanczof[idx].filterCoeffs,
                    sizeof(struct vpe_scaling_filter_coeffs));
             stream->use_external_scaling_coeffs = true;
             stream->scaling_info.taps.h_taps = stream->polyphase_scaling_coeffs.taps.h_taps;
@@ -833,15 +829,14 @@ si_vpe_reuse_scaling_info(struct vpe_video_processor *vpeproc,
 }
 
 static void
-si_vpe_init_polyphase_filter(struct vpe_video_processor *vpeproc,
-                             struct vpe_stream *stream,
+si_vpe_init_polyphase_filter(struct vpe_video_processor *vpeproc, struct vpe_stream *stream,
                              float *scaling_ratios)
 {
    uint32_t hw_num_taps[2] = {4, 4};
    uint32_t hTaps = stream->scaling_info.taps.h_taps;
    uint32_t vTaps = stream->scaling_info.taps.v_taps;
    uint32_t hw_num_phases = 64;
-   uint8_t scaling_pass_num = (vpeproc->geometric_passes)? vpeproc->geometric_passes : 1;
+   uint8_t scaling_pass_num = (vpeproc->geometric_passes) ? vpeproc->geometric_passes : 1;
 
    if (hTaps > 0)
       hw_num_taps[0] = hTaps;
@@ -856,14 +851,17 @@ si_vpe_init_polyphase_filter(struct vpe_video_processor *vpeproc,
    stream->polyphase_scaling_coeffs.nb_phases = hw_num_phases;
 
    if (scaling_ratios[0] > 0)
-      generate_lanczos_coeff(scaling_ratios[0], hw_num_taps[0], hw_num_phases, stream->polyphase_scaling_coeffs.horiz_polyphase_coeffs);
+      generate_lanczos_coeff(scaling_ratios[0], hw_num_taps[0], hw_num_phases,
+                             stream->polyphase_scaling_coeffs.horiz_polyphase_coeffs);
 
    if (scaling_ratios[1] > 0)
-      generate_lanczos_coeff(scaling_ratios[1], hw_num_taps[1], hw_num_phases, stream->polyphase_scaling_coeffs.vert_polyphase_coeffs);
+      generate_lanczos_coeff(scaling_ratios[1], hw_num_taps[1], hw_num_phases,
+                             stream->polyphase_scaling_coeffs.vert_polyphase_coeffs);
 
    /* backup the scaling ratio and coeff info for re-using in next round */
    if (!vpeproc->lanczos_info)
-      vpeproc->lanczos_info = (struct vpe_scaling_lanczos_info *)CALLOC(scaling_pass_num, sizeof(struct vpe_scaling_lanczos_info));
+      vpeproc->lanczos_info = (struct vpe_scaling_lanczos_info *)CALLOC(
+         scaling_pass_num, sizeof(struct vpe_scaling_lanczos_info));
 
    if (vpeproc->lanczos_info) {
       struct vpe_scaling_lanczos_info *lanczof = vpeproc->lanczos_info;
@@ -873,8 +871,7 @@ si_vpe_init_polyphase_filter(struct vpe_video_processor *vpeproc,
          if (lanczof[idx].scaling_ratios[0] == 0 && lanczof[idx].scaling_ratios[1] == 0) {
             lanczof[idx].scaling_ratios[0] = scaling_ratios[0];
             lanczof[idx].scaling_ratios[1] = scaling_ratios[1];
-            memcpy(&lanczof[idx].filterCoeffs,
-                   &stream->polyphase_scaling_coeffs,
+            memcpy(&lanczof[idx].filterCoeffs, &stream->polyphase_scaling_coeffs,
                    sizeof(struct vpe_scaling_filter_coeffs));
             SIVPE_INFO(vpeproc->log_level, "Backup Scaling Coeff into to array[%d]\n", idx);
             break;
@@ -888,34 +885,39 @@ si_vpe_init_polyphase_filter(struct vpe_video_processor *vpeproc,
 static void
 si_vpe_set_stream_in_param(struct vpe_video_processor *vpeproc,
                            const struct pipe_vpp_desc *process_properties,
-                           struct vpe_stream *stream,
-                           bool is_geometric_scaling_round)
+                           struct vpe_stream *stream, bool is_geometric_scaling_round)
 {
    struct vpe *vpe_handle = vpeproc->vpe_handle;
    struct vpe_scaling_info *scaling_info = &stream->scaling_info;
-   struct vpe_blend_info *blend_info     = &stream->blend_info;
-   struct vpe_color_adjust *color_adj    = &stream->color_adj;
-   float scaling_ratios[2] = { 1.0, 1.0 };
+   struct vpe_blend_info *blend_info = &stream->blend_info;
+   struct vpe_color_adjust *color_adj = &stream->color_adj;
+   float scaling_ratios[2] = {1.0, 1.0};
 
    /* Init: scaling_info */
-   scaling_info->src_rect.x            = process_properties->src_region.x0;
-   scaling_info->src_rect.y            = process_properties->src_region.y0;
-   scaling_info->src_rect.width        = process_properties->src_region.x1 - process_properties->src_region.x0;
-   scaling_info->src_rect.height       = process_properties->src_region.y1 - process_properties->src_region.y0;
-   scaling_info->dst_rect.x            = process_properties->dst_region.x0;
-   scaling_info->dst_rect.y            = process_properties->dst_region.y0;
-   scaling_info->dst_rect.width        = process_properties->dst_region.x1 - process_properties->dst_region.x0;
-   scaling_info->dst_rect.height       = process_properties->dst_region.y1 - process_properties->dst_region.y0;
-   scaling_info->taps.v_taps           = 0;
-   scaling_info->taps.h_taps           = 0;
-   scaling_info->taps.v_taps_c         = 4;
-   scaling_info->taps.h_taps_c         = 4;
+   scaling_info->src_rect.x = process_properties->src_region.x0;
+   scaling_info->src_rect.y = process_properties->src_region.y0;
+   scaling_info->src_rect.width =
+      process_properties->src_region.x1 - process_properties->src_region.x0;
+   scaling_info->src_rect.height =
+      process_properties->src_region.y1 - process_properties->src_region.y0;
+   scaling_info->dst_rect.x = process_properties->dst_region.x0;
+   scaling_info->dst_rect.y = process_properties->dst_region.y0;
+   scaling_info->dst_rect.width =
+      process_properties->dst_region.x1 - process_properties->dst_region.x0;
+   scaling_info->dst_rect.height =
+      process_properties->dst_region.y1 - process_properties->dst_region.y0;
+   scaling_info->taps.v_taps = 0;
+   scaling_info->taps.h_taps = 0;
+   scaling_info->taps.v_taps_c = 4;
+   scaling_info->taps.h_taps_c = 4;
 
    /* Get current scaling ratio */
    if (stream->scaling_info.dst_rect.width > 1)
-      scaling_ratios[0] = (float)stream->scaling_info.src_rect.width / (float)stream->scaling_info.dst_rect.width;
+      scaling_ratios[0] =
+         (float)stream->scaling_info.src_rect.width / (float)stream->scaling_info.dst_rect.width;
    if (stream->scaling_info.dst_rect.height > 1)
-      scaling_ratios[1] = (float)stream->scaling_info.src_rect.height / (float)stream->scaling_info.dst_rect.height;
+      scaling_ratios[1] =
+         (float)stream->scaling_info.src_rect.height / (float)stream->scaling_info.dst_rect.height;
 
    if (!si_vpe_reuse_scaling_info(vpeproc, stream, scaling_ratios)) {
       /* Failed to reuse scaling info,
@@ -925,34 +927,42 @@ si_vpe_set_stream_in_param(struct vpe_video_processor *vpeproc,
       si_vpe_init_polyphase_filter(vpeproc, stream, scaling_ratios);
    }
 
-   if(vpe_handle->level >= VPE_IP_LEVEL_2_0 && process_properties->sharpening.valid) {
-      scaling_info->enable_easf                         = true;
-      scaling_info->prefer_easf                         = true;
-      scaling_info->adaptive_sharpeness.enable          = true;
+   if (vpe_handle->level >= VPE_IP_LEVEL_2_0 && process_properties->sharpening.valid) {
+      scaling_info->enable_easf = true;
+      scaling_info->prefer_easf = true;
+      scaling_info->adaptive_sharpeness.enable = true;
       scaling_info->adaptive_sharpeness.sharpness_level = process_properties->sharpening.strength;
    } else {
-      scaling_info->enable_easf                         = false;
-      scaling_info->prefer_easf                         = false;
-      scaling_info->adaptive_sharpeness.enable          = false;
+      scaling_info->enable_easf = false;
+      scaling_info->prefer_easf = false;
+      scaling_info->adaptive_sharpeness.enable = false;
       scaling_info->adaptive_sharpeness.sharpness_level = 0;
    }
 
    if (process_properties->blend.mode & PIPE_VIDEO_VPP_BLEND_MODE_GLOBAL_ALPHA) {
-      blend_info->global_alpha_value   = process_properties->blend.global_alpha;
-      blend_info->blending             = true;
+      blend_info->global_alpha_value = process_properties->blend.global_alpha;
+      blend_info->blending = true;
       blend_info->pre_multiplied_alpha = false;
-      blend_info->global_alpha         = true;
+      blend_info->global_alpha = true;
    } else {
-      blend_info->global_alpha_value   = 0;
-      blend_info->blending             = false;
+      blend_info->global_alpha_value = 0;
+      blend_info->blending = false;
       blend_info->pre_multiplied_alpha = false;
-      blend_info->global_alpha         = false;
+      blend_info->global_alpha = false;
    }
 
-   color_adj->brightness = process_properties->color_balance_brightness.valid ? process_properties->color_balance_brightness.strength : 0.0;
-   color_adj->contrast   = process_properties->color_balance_contrast.valid ? process_properties->color_balance_contrast.strength : 1.0;
-   color_adj->hue        = process_properties->color_balance_hue.valid ? process_properties->color_balance_hue.strength : 0.0;
-   color_adj->saturation = process_properties->color_balance_saturation.valid ? process_properties->color_balance_saturation.strength : 1.0;
+   color_adj->brightness = process_properties->color_balance_brightness.valid
+                              ? process_properties->color_balance_brightness.strength
+                              : 0.0;
+   color_adj->contrast = process_properties->color_balance_contrast.valid
+                            ? process_properties->color_balance_contrast.strength
+                            : 1.0;
+   color_adj->hue = process_properties->color_balance_hue.valid
+                       ? process_properties->color_balance_hue.strength
+                       : 0.0;
+   color_adj->saturation = process_properties->color_balance_saturation.valid
+                              ? process_properties->color_balance_saturation.strength
+                              : 1.0;
 
    switch (process_properties->orientation & 0x7) {
    case PIPE_VIDEO_VPP_ROTATION_90:
@@ -969,24 +979,28 @@ si_vpe_set_stream_in_param(struct vpe_video_processor *vpeproc,
       break;
    }
 
-   stream->horizontal_mirror  = (process_properties->orientation & PIPE_VIDEO_VPP_FLIP_HORIZONTAL) ? true : false;
-   stream->vertical_mirror    = (process_properties->orientation & PIPE_VIDEO_VPP_FLIP_VERTICAL)   ? true : false;
+   stream->horizontal_mirror =
+      (process_properties->orientation & PIPE_VIDEO_VPP_FLIP_HORIZONTAL) ? true : false;
+   stream->vertical_mirror =
+      (process_properties->orientation & PIPE_VIDEO_VPP_FLIP_VERTICAL) ? true : false;
 
-   if (vpe_handle->level >= VPE_IP_LEVEL_2_0 && (process_properties->blend.mode & PIPE_VIDEO_VPP_BLEND_MODE_LUMA_KEY)) {
-      stream->enable_luma_key  = true;
+   if (vpe_handle->level >= VPE_IP_LEVEL_2_0 &&
+       (process_properties->blend.mode & PIPE_VIDEO_VPP_BLEND_MODE_LUMA_KEY)) {
+      stream->enable_luma_key = true;
       stream->lower_luma_bound = process_properties->blend.min_luma;
       stream->upper_luma_bound = process_properties->blend.max_luma;
    } else {
-      stream->enable_luma_key         = false;
-      stream->lower_luma_bound        = 0.0;
-      stream->upper_luma_bound        = 0.0;
+      stream->enable_luma_key = false;
+      stream->lower_luma_bound = 0.0;
+      stream->upper_luma_bound = 0.0;
    }
 
-   stream->flags.reserved          = 0;
+   stream->flags.reserved = 0;
    stream->flags.geometric_scaling = is_geometric_scaling_round;
-   stream->flags.hdr_metadata      = 0;
+   stream->flags.hdr_metadata = 0;
 
-   si_vpe_load_primaries(&stream->hdr_metadata, stream->surface_info.cs.primaries, &process_properties->in_hdr10metadata);
+   si_vpe_load_primaries(&stream->hdr_metadata, stream->surface_info.cs.primaries,
+                         &process_properties->in_hdr10metadata);
 }
 
 static void
@@ -996,24 +1010,26 @@ si_vpe_set_bg_stream_in_param(struct vpe_video_processor *vpeproc,
 {
    struct vpe *vpe_handle = vpeproc->vpe_handle;
    struct vpe_scaling_info *scaling_info = &stream->scaling_info;
-   struct vpe_blend_info *blend_info     = &stream->blend_info;
-   struct vpe_color_adjust *color_adj    = &stream->color_adj;
-   float scaling_ratios[2] = { 1.0, 1.0 };
+   struct vpe_blend_info *blend_info = &stream->blend_info;
+   struct vpe_color_adjust *color_adj = &stream->color_adj;
+   float scaling_ratios[2] = {1.0, 1.0};
 
    /* Init: scaling_info */
    /* BG Frame no need scaling */
-   scaling_info->src_rect.x            = process_properties->dst_region.x0;
-   scaling_info->src_rect.y            = process_properties->dst_region.y0;
-   scaling_info->src_rect.width        = process_properties->dst_region.x1 - process_properties->dst_region.x0;
-   scaling_info->src_rect.height       = process_properties->dst_region.y1 - process_properties->dst_region.y0;
-   scaling_info->dst_rect.x            = scaling_info->src_rect.x;
-   scaling_info->dst_rect.y            = scaling_info->src_rect.y;
-   scaling_info->dst_rect.width        = scaling_info->src_rect.width;
-   scaling_info->dst_rect.height       = scaling_info->src_rect.height;
-   scaling_info->taps.v_taps           = 0;
-   scaling_info->taps.h_taps           = 0;
-   scaling_info->taps.v_taps_c         = 4;
-   scaling_info->taps.h_taps_c         = 4;
+   scaling_info->src_rect.x = process_properties->dst_region.x0;
+   scaling_info->src_rect.y = process_properties->dst_region.y0;
+   scaling_info->src_rect.width =
+      process_properties->dst_region.x1 - process_properties->dst_region.x0;
+   scaling_info->src_rect.height =
+      process_properties->dst_region.y1 - process_properties->dst_region.y0;
+   scaling_info->dst_rect.x = scaling_info->src_rect.x;
+   scaling_info->dst_rect.y = scaling_info->src_rect.y;
+   scaling_info->dst_rect.width = scaling_info->src_rect.width;
+   scaling_info->dst_rect.height = scaling_info->src_rect.height;
+   scaling_info->taps.v_taps = 0;
+   scaling_info->taps.h_taps = 0;
+   scaling_info->taps.v_taps_c = 4;
+   scaling_info->taps.h_taps_c = 4;
 
    if (!si_vpe_reuse_scaling_info(vpeproc, stream, scaling_ratios)) {
       /* Failed to reuse scaling info,
@@ -1023,42 +1039,43 @@ si_vpe_set_bg_stream_in_param(struct vpe_video_processor *vpeproc,
       si_vpe_init_polyphase_filter(vpeproc, stream, scaling_ratios);
    }
 
-   scaling_info->enable_easf                         = false;
-   scaling_info->prefer_easf                         = false;
-   scaling_info->adaptive_sharpeness.enable          = false;
+   scaling_info->enable_easf = false;
+   scaling_info->prefer_easf = false;
+   scaling_info->adaptive_sharpeness.enable = false;
    scaling_info->adaptive_sharpeness.sharpness_level = 0;
 
    if (process_properties->blend.mode & PIPE_VIDEO_VPP_BLEND_MODE_GLOBAL_ALPHA) {
-      blend_info->global_alpha_value                    = 1.0;
-      blend_info->blending                              = true;
-      blend_info->pre_multiplied_alpha                  = false;
-      blend_info->global_alpha                          = true;
+      blend_info->global_alpha_value = 1.0;
+      blend_info->blending = true;
+      blend_info->pre_multiplied_alpha = false;
+      blend_info->global_alpha = true;
    } else {
-      blend_info->global_alpha_value                    = 0.0;
-      blend_info->blending                              = false;
-      blend_info->pre_multiplied_alpha                  = false;
-      blend_info->global_alpha                          = false;
+      blend_info->global_alpha_value = 0.0;
+      blend_info->blending = false;
+      blend_info->pre_multiplied_alpha = false;
+      blend_info->global_alpha = false;
    }
 
-   color_adj->brightness                             = 0.0;
-   color_adj->contrast                               = 1.0;
-   color_adj->hue                                    = 0.0;
-   color_adj->saturation                             = 1.0;
+   color_adj->brightness = 0.0;
+   color_adj->contrast = 1.0;
+   color_adj->hue = 0.0;
+   color_adj->saturation = 1.0;
 
-   stream->rotation                                  = VPE_ROTATION_ANGLE_0;
+   stream->rotation = VPE_ROTATION_ANGLE_0;
 
-   stream->horizontal_mirror                         = false;
-   stream->vertical_mirror                           = false;
+   stream->horizontal_mirror = false;
+   stream->vertical_mirror = false;
 
-   stream->enable_luma_key                           = false;
-   stream->lower_luma_bound                          = 0.0;
-   stream->upper_luma_bound                          = 0.0;
+   stream->enable_luma_key = false;
+   stream->lower_luma_bound = 0.0;
+   stream->upper_luma_bound = 0.0;
 
-   stream->flags.reserved                            = 0;
-   stream->flags.geometric_scaling                   = 0;
-   stream->flags.hdr_metadata                        = 0;
+   stream->flags.reserved = 0;
+   stream->flags.geometric_scaling = 0;
+   stream->flags.hdr_metadata = 0;
 
-   si_vpe_load_primaries(&stream->hdr_metadata, stream->surface_info.cs.primaries, &process_properties->out_hdr10metadata);
+   si_vpe_load_primaries(&stream->hdr_metadata, stream->surface_info.cs.primaries,
+                         &process_properties->out_hdr10metadata);
 }
 
 static void
@@ -1072,48 +1089,50 @@ si_vpe_set_stream_out_param(struct vpe_video_processor *vpeproc,
     * In other rounds, the background should be 0.
     */
    if (process_properties->background_color) {
-      build_param->target_rect.x      = 0;
-      build_param->target_rect.y      = 0;
-      build_param->target_rect.width  = vpeproc->dst_surfaces[0].texture->width0;
+      build_param->target_rect.x = 0;
+      build_param->target_rect.y = 0;
+      build_param->target_rect.width = vpeproc->dst_surfaces[0].texture->width0;
       build_param->target_rect.height = vpeproc->dst_surfaces[0].texture->height0;
    } else {
-      build_param->target_rect.x      = process_properties->dst_region.x0;
-      build_param->target_rect.y      = process_properties->dst_region.y0;
-      build_param->target_rect.width  = process_properties->dst_region.x1 - process_properties->dst_region.x0;
-      build_param->target_rect.height = process_properties->dst_region.y1 - process_properties->dst_region.y0;
+      build_param->target_rect.x = process_properties->dst_region.x0;
+      build_param->target_rect.y = process_properties->dst_region.y0;
+      build_param->target_rect.width =
+         process_properties->dst_region.x1 - process_properties->dst_region.x0;
+      build_param->target_rect.height =
+         process_properties->dst_region.y1 - process_properties->dst_region.y0;
    }
 
-   build_param->bg_color.is_ycbcr  = false;
-   build_param->bg_color.rgba.r    = 0;
-   build_param->bg_color.rgba.g    = 0;
-   build_param->bg_color.rgba.b    = 0;
-   build_param->bg_color.rgba.a    = 0;
+   build_param->bg_color.is_ycbcr = false;
+   build_param->bg_color.rgba.r = 0;
+   build_param->bg_color.rgba.g = 0;
+   build_param->bg_color.rgba.b = 0;
+   build_param->bg_color.rgba.a = 0;
 
    if (process_properties->background_color) {
       build_param->bg_color.rgba.a = (float)((background_color & 0xFF000000) >> 24) / 255.0;
       build_param->bg_color.rgba.r = (float)((background_color & 0x00FF0000) >> 16) / 255.0;
-      build_param->bg_color.rgba.g = (float)((background_color & 0x0000FF00) >>  8) / 255.0;
+      build_param->bg_color.rgba.g = (float)((background_color & 0x0000FF00) >> 8) / 255.0;
       build_param->bg_color.rgba.b = (float)(background_color & 0x000000FF) / 255.0;
    }
 
-   build_param->alpha_mode         = VPE_ALPHA_OPAQUE;
+   build_param->alpha_mode = VPE_ALPHA_OPAQUE;
    build_param->flags.hdr_metadata = 1;
 
-   si_vpe_load_primaries(&build_param->hdr_metadata, build_param->dst_surface.cs.primaries, &process_properties->out_hdr10metadata);
+   si_vpe_load_primaries(&build_param->hdr_metadata, build_param->dst_surface.cs.primaries,
+                         &process_properties->out_hdr10metadata);
 }
 
 static inline int
-si_vpe_is_tonemappingstream(enum vpe_transfer_function tf, unsigned int in_lum, unsigned int out_lum)
+si_vpe_is_tonemappingstream(enum vpe_transfer_function tf, unsigned int in_lum,
+                            unsigned int out_lum)
 {
-   return ((tf == VPE_TF_HLG) ||
-          ((tf == VPE_TF_G10 || tf == VPE_TF_PQ) && (in_lum > out_lum)));
+   return ((tf == VPE_TF_HLG) || ((tf == VPE_TF_G10 || tf == VPE_TF_PQ) && (in_lum > out_lum)));
 }
 
 static void
 si_vpe_set_tonemap(struct vpe_video_processor *vpeproc,
                    const struct pipe_vpp_desc *process_properties,
-                   struct vpe_build_param *build_param,
-                   uint8_t stream_idx)
+                   struct vpe_build_param *build_param, uint8_t stream_idx)
 {
    struct si_resource *fl_buf;
    enum vpe_lut_type lut_type;
@@ -1124,9 +1143,9 @@ si_vpe_set_tonemap(struct vpe_video_processor *vpeproc,
     */
 
    /* By default, disable HDR metadata and 3DLut */
-   build_param->streams[stream_idx].flags.hdr_metadata     = 0;
+   build_param->streams[stream_idx].flags.hdr_metadata = 0;
    build_param->streams[stream_idx].tm_params.enable_3dlut = 0;
-   build_param->streams[stream_idx].tm_params.UID          = 0;
+   build_param->streams[stream_idx].tm_params.UID = 0;
 
    if (!debug_get_bool_option("AMDGPU_SIVPE_HDR_TONEMAPPING", true)) {
       SIVPE_DBG(vpeproc->log_level, "Tonemapping is disabled by debug option, skip tonemapping\n");
@@ -1152,13 +1171,13 @@ si_vpe_set_tonemap(struct vpe_video_processor *vpeproc,
       fl_buf = NULL;
    }
 
-
    /* Allocate CPU buffer for generating 3DLut */
    if (!vpeproc->lut_data) {
       struct tonemap_param tm_par;
 
-      // Allocate CPU Formatted Buffer 
-      vpeproc->lut_data = (uint16_t *)CALLOC(VPE_LUT_DIM * VPE_LUT_DIM * VPE_LUT_DIM * 3, sizeof(uint16_t));
+      // Allocate CPU Formatted Buffer
+      vpeproc->lut_data =
+         (uint16_t *)CALLOC(VPE_LUT_DIM * VPE_LUT_DIM * VPE_LUT_DIM * 3, sizeof(uint16_t));
       if (!vpeproc->lut_data) {
          SIVPE_WARN(vpeproc->log_level, "Allocate lut resource faied, skip tonemapping\n");
          return;
@@ -1166,36 +1185,43 @@ si_vpe_set_tonemap(struct vpe_video_processor *vpeproc,
 
       /* Fill all parametters that GMLib needs to calculate tone mapping 3DLut */
       tm_par.tm_handle = vpeproc->gm_handle;
-      tm_par.lutDim    = VPE_LUT_DIM;
+      tm_par.lutDim = VPE_LUT_DIM;
       /* In */
-      tm_par.streamMetaData.redPrimaryX               = build_param->streams[stream_idx].hdr_metadata.redX;
-      tm_par.streamMetaData.redPrimaryY               = build_param->streams[stream_idx].hdr_metadata.redY;
-      tm_par.streamMetaData.greenPrimaryX             = build_param->streams[stream_idx].hdr_metadata.greenX;
-      tm_par.streamMetaData.greenPrimaryY             = build_param->streams[stream_idx].hdr_metadata.greenY;
-      tm_par.streamMetaData.bluePrimaryX              = build_param->streams[stream_idx].hdr_metadata.blueX;
-      tm_par.streamMetaData.bluePrimaryY              = build_param->streams[stream_idx].hdr_metadata.blueY;
-      tm_par.streamMetaData.whitePointX               = build_param->streams[stream_idx].hdr_metadata.whiteX;
-      tm_par.streamMetaData.whitePointY               = build_param->streams[stream_idx].hdr_metadata.whiteY;
-      tm_par.streamMetaData.maxMasteringLuminance     = build_param->streams[stream_idx].hdr_metadata.max_mastering;
-      tm_par.streamMetaData.minMasteringLuminance     = build_param->streams[stream_idx].hdr_metadata.min_mastering;
-      tm_par.streamMetaData.maxContentLightLevel      = build_param->streams[stream_idx].hdr_metadata.max_content;
-      tm_par.streamMetaData.maxFrameAverageLightLevel = build_param->streams[stream_idx].hdr_metadata.avg_content;
-      tm_par.inputContainerGamma                      = si_vpe_maps_vpe_to_gm_transfer_function(build_param->streams[stream_idx].surface_info.cs.tf);
+      tm_par.streamMetaData.redPrimaryX = build_param->streams[stream_idx].hdr_metadata.redX;
+      tm_par.streamMetaData.redPrimaryY = build_param->streams[stream_idx].hdr_metadata.redY;
+      tm_par.streamMetaData.greenPrimaryX = build_param->streams[stream_idx].hdr_metadata.greenX;
+      tm_par.streamMetaData.greenPrimaryY = build_param->streams[stream_idx].hdr_metadata.greenY;
+      tm_par.streamMetaData.bluePrimaryX = build_param->streams[stream_idx].hdr_metadata.blueX;
+      tm_par.streamMetaData.bluePrimaryY = build_param->streams[stream_idx].hdr_metadata.blueY;
+      tm_par.streamMetaData.whitePointX = build_param->streams[stream_idx].hdr_metadata.whiteX;
+      tm_par.streamMetaData.whitePointY = build_param->streams[stream_idx].hdr_metadata.whiteY;
+      tm_par.streamMetaData.maxMasteringLuminance =
+         build_param->streams[stream_idx].hdr_metadata.max_mastering;
+      tm_par.streamMetaData.minMasteringLuminance =
+         build_param->streams[stream_idx].hdr_metadata.min_mastering;
+      tm_par.streamMetaData.maxContentLightLevel =
+         build_param->streams[stream_idx].hdr_metadata.max_content;
+      tm_par.streamMetaData.maxFrameAverageLightLevel =
+         build_param->streams[stream_idx].hdr_metadata.avg_content;
+      tm_par.inputContainerGamma = si_vpe_maps_vpe_to_gm_transfer_function(
+         build_param->streams[stream_idx].surface_info.cs.tf);
       /* Out */
-      tm_par.dstMetaData.redPrimaryX                  = build_param->hdr_metadata.redX;
-      tm_par.dstMetaData.redPrimaryY                  = build_param->hdr_metadata.redY;
-      tm_par.dstMetaData.greenPrimaryX                = build_param->hdr_metadata.greenX;
-      tm_par.dstMetaData.greenPrimaryY                = build_param->hdr_metadata.greenY;
-      tm_par.dstMetaData.bluePrimaryX                 = build_param->hdr_metadata.blueX;
-      tm_par.dstMetaData.bluePrimaryY                 = build_param->hdr_metadata.blueY;
-      tm_par.dstMetaData.whitePointX                  = build_param->hdr_metadata.whiteX;
-      tm_par.dstMetaData.whitePointY                  = build_param->hdr_metadata.whiteY;
-      tm_par.dstMetaData.maxMasteringLuminance        = build_param->hdr_metadata.max_mastering;
-      tm_par.dstMetaData.minMasteringLuminance        = build_param->hdr_metadata.min_mastering;
-      tm_par.dstMetaData.maxContentLightLevel         = build_param->hdr_metadata.max_content;
-      tm_par.dstMetaData.maxFrameAverageLightLevel    = build_param->hdr_metadata.avg_content;
-      tm_par.outputContainerGamma                     = si_vpe_maps_vpe_to_gm_transfer_function(build_param->dst_surface.cs.tf);
-      tm_par.outputContainerPrimaries                 = si_vpe_mpes_vpe_to_gm_primary(build_param->dst_surface.cs.primaries);
+      tm_par.dstMetaData.redPrimaryX = build_param->hdr_metadata.redX;
+      tm_par.dstMetaData.redPrimaryY = build_param->hdr_metadata.redY;
+      tm_par.dstMetaData.greenPrimaryX = build_param->hdr_metadata.greenX;
+      tm_par.dstMetaData.greenPrimaryY = build_param->hdr_metadata.greenY;
+      tm_par.dstMetaData.bluePrimaryX = build_param->hdr_metadata.blueX;
+      tm_par.dstMetaData.bluePrimaryY = build_param->hdr_metadata.blueY;
+      tm_par.dstMetaData.whitePointX = build_param->hdr_metadata.whiteX;
+      tm_par.dstMetaData.whitePointY = build_param->hdr_metadata.whiteY;
+      tm_par.dstMetaData.maxMasteringLuminance = build_param->hdr_metadata.max_mastering;
+      tm_par.dstMetaData.minMasteringLuminance = build_param->hdr_metadata.min_mastering;
+      tm_par.dstMetaData.maxContentLightLevel = build_param->hdr_metadata.max_content;
+      tm_par.dstMetaData.maxFrameAverageLightLevel = build_param->hdr_metadata.avg_content;
+      tm_par.outputContainerGamma =
+         si_vpe_maps_vpe_to_gm_transfer_function(build_param->dst_surface.cs.tf);
+      tm_par.outputContainerPrimaries =
+         si_vpe_mpes_vpe_to_gm_primary(build_param->dst_surface.cs.primaries);
 
       /* Generat 3DLut Data.
        * If the meta data of source is changed during playback, it must be recalculated.
@@ -1211,16 +1237,15 @@ si_vpe_set_tonemap(struct vpe_video_processor *vpeproc,
       /* If FastLoading is supported, copy LUT data to GPU memory */
       if (lut_type == VPE_LUT_TYPE_GPU_3D_SWIZZLE) {
          uint64_t *fl_ptr;
-         fl_ptr = (uint64_t *)vpeproc->ws->buffer_map(vpeproc->ws,
-                                                      fl_buf->buf,
-                                                      &vpeproc->cs,
+         fl_ptr = (uint64_t *)vpeproc->ws->buffer_map(vpeproc->ws, fl_buf->buf, &vpeproc->cs,
                                                       PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
          if (!fl_ptr) {
             SIVPE_ERR("Mapping fast loading 3DLut failed\n");
             return;
          }
          /* Copy CPU Lut Data to GPU Lut Data Buffer */
-         if (tm_generate_formatted_3DLut(vpeproc->lut_data, VPE_LUT_DIM, VPE_LUTLF_DIM, TM_GMLIB_BITDEPTH, TM_GPU_BITDEPTH, fl_ptr)) {
+         if (tm_generate_formatted_3DLut(vpeproc->lut_data, VPE_LUT_DIM, VPE_LUTLF_DIM,
+                                         TM_GMLIB_BITDEPTH, TM_GPU_BITDEPTH, fl_ptr)) {
             SIVPE_ERR("Formatted 3DLut failed\n");
             vpeproc->ws->buffer_unmap(vpeproc->ws, fl_buf->buf);
             return;
@@ -1231,39 +1256,45 @@ si_vpe_set_tonemap(struct vpe_video_processor *vpeproc,
 
    if (lut_type == VPE_LUT_TYPE_CPU) {
       SIVPE_DBG(vpeproc->log_level, "Enable Tone mapping 3DLut\n");
-      build_param->streams[stream_idx].tm_params.lut_type          = VPE_LUT_TYPE_CPU;
+      build_param->streams[stream_idx].tm_params.lut_type = VPE_LUT_TYPE_CPU;
    } else {
       SIVPE_DBG(vpeproc->log_level, "Enable Tone mapping 3DLut with FastLoading\n");
-      build_param->streams[stream_idx].tm_params.lut_type          = VPE_LUT_TYPE_GPU_3D_SWIZZLE;
-      build_param->streams[stream_idx].dma_info.lut3d.data         = vpeproc->ws->buffer_get_virtual_address(fl_buf->buf);
-      build_param->streams[stream_idx].dma_info.lut3d.format       = VPE_SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616;
-      build_param->streams[stream_idx].dma_info.lut3d.mem_align    = VPE_3DLUT_ALIGNMENT_256;
-      build_param->streams[stream_idx].dma_info.lut3d.bias         = 0.0f;
-      build_param->streams[stream_idx].dma_info.lut3d.scale        = 1.0f;
-      build_param->streams[stream_idx].dma_info.lut3d.tmz          = 0;
+      build_param->streams[stream_idx].tm_params.lut_type = VPE_LUT_TYPE_GPU_3D_SWIZZLE;
+      build_param->streams[stream_idx].dma_info.lut3d.data =
+         vpeproc->ws->buffer_get_virtual_address(fl_buf->buf);
+      build_param->streams[stream_idx].dma_info.lut3d.format =
+         VPE_SURFACE_PIXEL_FORMAT_GRPH_ABGR16161616;
+      build_param->streams[stream_idx].dma_info.lut3d.mem_align = VPE_3DLUT_ALIGNMENT_256;
+      build_param->streams[stream_idx].dma_info.lut3d.bias = 0.0f;
+      build_param->streams[stream_idx].dma_info.lut3d.scale = 1.0f;
+      build_param->streams[stream_idx].dma_info.lut3d.tmz = 0;
       build_param->streams[stream_idx].tm_params.lut_container_dim = VPE_LUTLF_DIM;
-      vpeproc->ws->cs_add_buffer(&vpeproc->cs, fl_buf->buf, RADEON_USAGE_READ | RADEON_USAGE_SYNCHRONIZED, RADEON_DOMAIN_GTT);
+      vpeproc->ws->cs_add_buffer(&vpeproc->cs, fl_buf->buf,
+                                 RADEON_USAGE_READ | RADEON_USAGE_SYNCHRONIZED, RADEON_DOMAIN_GTT);
    }
 
-   build_param->streams[stream_idx].flags.hdr_metadata             = 1;
-   build_param->streams[stream_idx].tm_params.enable_3dlut         = 1;
-   build_param->streams[stream_idx].tm_params.UID                  = 1;
-   build_param->streams[stream_idx].tm_params.lut_data             = vpeproc->lut_data;
-   build_param->streams[stream_idx].tm_params.lut_dim              = VPE_LUT_DIM;
+   build_param->streams[stream_idx].flags.hdr_metadata = 1;
+   build_param->streams[stream_idx].tm_params.enable_3dlut = 1;
+   build_param->streams[stream_idx].tm_params.UID = 1;
+   build_param->streams[stream_idx].tm_params.lut_data = vpeproc->lut_data;
+   build_param->streams[stream_idx].tm_params.lut_dim = VPE_LUT_DIM;
    build_param->streams[stream_idx].tm_params.input_pq_norm_factor = 0;
-   build_param->streams[stream_idx].tm_params.shaper_tf            = build_param->streams[stream_idx].surface_info.cs.tf;
+   build_param->streams[stream_idx].tm_params.shaper_tf =
+      build_param->streams[stream_idx].surface_info.cs.tf;
    if (build_param->streams[stream_idx].surface_info.cs.tf == VPE_TF_PQ) {
       uint32_t pq_norm = build_param->streams[stream_idx].hdr_metadata.max_mastering;
 
-      build_param->streams[stream_idx].tm_params.shaper_tf            = VPE_TF_PQ_NORMALIZED;
-      build_param->streams[stream_idx].tm_params.input_pq_norm_factor = (uint16_t)CLAMP(pq_norm, 4000, 10000);
+      build_param->streams[stream_idx].tm_params.shaper_tf = VPE_TF_PQ_NORMALIZED;
+      build_param->streams[stream_idx].tm_params.input_pq_norm_factor =
+         (uint16_t)CLAMP(pq_norm, 4000, 10000);
    }
-   build_param->streams[stream_idx].tm_params.lut_in_gamut         = build_param->streams[stream_idx].surface_info.cs.primaries;
-   build_param->streams[stream_idx].tm_params.lut_out_tf           = build_param->dst_surface.cs.tf;
-   build_param->streams[stream_idx].tm_params.lut_out_gamut        = build_param->dst_surface.cs.primaries;
-   build_param->streams[stream_idx].flags.is_alpha_plane           = false;
-   build_param->streams[stream_idx].flags.is_alpha_combine         = false;
-   build_param->streams[stream_idx].flags.is_background_plane      = false;
+   build_param->streams[stream_idx].tm_params.lut_in_gamut =
+      build_param->streams[stream_idx].surface_info.cs.primaries;
+   build_param->streams[stream_idx].tm_params.lut_out_tf = build_param->dst_surface.cs.tf;
+   build_param->streams[stream_idx].tm_params.lut_out_gamut = build_param->dst_surface.cs.primaries;
+   build_param->streams[stream_idx].flags.is_alpha_plane = false;
+   build_param->streams[stream_idx].flags.is_alpha_combine = false;
+   build_param->streams[stream_idx].flags.is_background_plane = false;
 }
 
 static void
@@ -1318,8 +1349,7 @@ si_vpe_processor_destroy(struct pipe_video_codec *codec)
 }
 
 static void
-si_vpe_processor_begin_frame(struct pipe_video_codec *codec,
-                             struct pipe_video_buffer *target,
+si_vpe_processor_begin_frame(struct pipe_video_codec *codec, struct pipe_video_buffer *target,
                              struct pipe_picture_desc *picture)
 {
    struct vpe_video_processor *vpeproc = (struct vpe_video_processor *)codec;
@@ -1332,8 +1362,7 @@ si_vpe_processor_begin_frame(struct pipe_video_codec *codec,
 }
 
 static void
-si_vpe_cs_add_surface_buffer(struct vpe_video_processor *vpeproc,
-                             struct pipe_surface *surfaces,
+si_vpe_cs_add_surface_buffer(struct vpe_video_processor *vpeproc, struct pipe_surface *surfaces,
                              unsigned usage)
 {
    struct si_resource *si_res;
@@ -1357,93 +1386,95 @@ si_vpe_show_process_settings(struct vpe_video_processor *vpeproc,
          SIVPE_PRINT("======== Stream %d Settings ========\n", stream_idx);
 
          SIVPE_PRINT("src surface format: %s(%d) rect (%d, %d, %d, %d)\n",
-                  si_vpe_get_format_str(build_param->streams[stream_idx].surface_info.format),
-                  build_param->streams[stream_idx].surface_info.format,
-                  build_param->streams[stream_idx].surface_info.plane_size.surface_size.x,
-                  build_param->streams[stream_idx].surface_info.plane_size.surface_size.y,
-                  build_param->streams[stream_idx].surface_info.plane_size.surface_size.width,
-                  build_param->streams[stream_idx].surface_info.plane_size.surface_size.height);
+                     si_vpe_get_format_str(build_param->streams[stream_idx].surface_info.format),
+                     build_param->streams[stream_idx].surface_info.format,
+                     build_param->streams[stream_idx].surface_info.plane_size.surface_size.x,
+                     build_param->streams[stream_idx].surface_info.plane_size.surface_size.y,
+                     build_param->streams[stream_idx].surface_info.plane_size.surface_size.width,
+                     build_param->streams[stream_idx].surface_info.plane_size.surface_size.height);
 
          SIVPE_PRINT("src surface swizzle mode(%s)\n",
-                  si_vpe_get_swizzle_str(build_param->streams[stream_idx].surface_info.swizzle));
+                     si_vpe_get_swizzle_str(build_param->streams[stream_idx].surface_info.swizzle));
 
-         SIVPE_PRINT("src surface Cositing(%s), primaries(%s), tf(%s), range(%s)\n",
-                  si_vpe_get_cositing_str(build_param->streams[stream_idx].surface_info.cs.cositing),
-                  si_vpe_get_primarie_str(build_param->streams[stream_idx].surface_info.cs.primaries),
-                  si_vpe_get_tf_str(build_param->streams[stream_idx].surface_info.cs.tf),
-                  (build_param->streams[stream_idx].surface_info.cs.range == VPE_COLOR_RANGE_FULL)?"FULL":"STUDIO");
+         SIVPE_PRINT(
+            "src surface Cositing(%s), primaries(%s), tf(%s), range(%s)\n",
+            si_vpe_get_cositing_str(build_param->streams[stream_idx].surface_info.cs.cositing),
+            si_vpe_get_primarie_str(build_param->streams[stream_idx].surface_info.cs.primaries),
+            si_vpe_get_tf_str(build_param->streams[stream_idx].surface_info.cs.tf),
+            (build_param->streams[stream_idx].surface_info.cs.range == VPE_COLOR_RANGE_FULL)
+               ? "FULL"
+               : "STUDIO");
 
-         SIVPE_PRINT("Source surface pitch(%d), chroma pitch(%d), dst-surface pitch(%d), chroma pitch(%d)\n",
-                  build_param->streams[stream_idx].surface_info.plane_size.surface_pitch,
-                  build_param->streams[stream_idx].surface_info.plane_size.chroma_pitch,
-                  build_param->dst_surface.plane_size.surface_pitch,
-                  build_param->dst_surface.plane_size.chroma_pitch);
+         SIVPE_PRINT(
+            "Source surface pitch(%d), chroma pitch(%d), dst-surface pitch(%d), chroma pitch(%d)\n",
+            build_param->streams[stream_idx].surface_info.plane_size.surface_pitch,
+            build_param->streams[stream_idx].surface_info.plane_size.chroma_pitch,
+            build_param->dst_surface.plane_size.surface_pitch,
+            build_param->dst_surface.plane_size.chroma_pitch);
 
          SIVPE_PRINT("rotation(%d) horizontal_mirror(%d) vertical_mirror(%d)\n",
-                  build_param->streams[stream_idx].rotation,
-                  build_param->streams[stream_idx].horizontal_mirror,
-                  build_param->streams[stream_idx].vertical_mirror);
+                     build_param->streams[stream_idx].rotation,
+                     build_param->streams[stream_idx].horizontal_mirror,
+                     build_param->streams[stream_idx].vertical_mirror);
 
          SIVPE_PRINT("scaling_src_rect(%d, %d, %d, %d)\n",
-                  build_param->streams[stream_idx].scaling_info.src_rect.x,
-                  build_param->streams[stream_idx].scaling_info.src_rect.y,
-                  build_param->streams[stream_idx].scaling_info.src_rect.width,
-                  build_param->streams[stream_idx].scaling_info.src_rect.height);
+                     build_param->streams[stream_idx].scaling_info.src_rect.x,
+                     build_param->streams[stream_idx].scaling_info.src_rect.y,
+                     build_param->streams[stream_idx].scaling_info.src_rect.width,
+                     build_param->streams[stream_idx].scaling_info.src_rect.height);
 
          SIVPE_PRINT("scaling_dst_rect(%d, %d, %d, %d)\n",
-                  build_param->streams[stream_idx].scaling_info.dst_rect.x,
-                  build_param->streams[stream_idx].scaling_info.dst_rect.y,
-                  build_param->streams[stream_idx].scaling_info.dst_rect.width,
-                  build_param->streams[stream_idx].scaling_info.dst_rect.height);
+                     build_param->streams[stream_idx].scaling_info.dst_rect.x,
+                     build_param->streams[stream_idx].scaling_info.dst_rect.y,
+                     build_param->streams[stream_idx].scaling_info.dst_rect.width,
+                     build_param->streams[stream_idx].scaling_info.dst_rect.height);
 
          SIVPE_PRINT("scaling_taps h_taps(%d) v_taps(%d) h_taps_c(%d) v_taps_c(%d)\n",
-                  build_param->streams[stream_idx].scaling_info.taps.h_taps,
-                  build_param->streams[stream_idx].scaling_info.taps.v_taps,
-                  build_param->streams[stream_idx].scaling_info.taps.h_taps_c,
-                  build_param->streams[stream_idx].scaling_info.taps.v_taps_c);
+                     build_param->streams[stream_idx].scaling_info.taps.h_taps,
+                     build_param->streams[stream_idx].scaling_info.taps.v_taps,
+                     build_param->streams[stream_idx].scaling_info.taps.h_taps_c,
+                     build_param->streams[stream_idx].scaling_info.taps.v_taps_c);
 
-         SIVPE_PRINT("blend(%d) pre_multiplied_alpha(%d) global_alpha(%d) global_alpha_value: %0.3f\n",
-                  build_param->streams[stream_idx].blend_info.blending,
-                  build_param->streams[stream_idx].blend_info.pre_multiplied_alpha,
-                  build_param->streams[stream_idx].blend_info.global_alpha,
-                  build_param->streams[stream_idx].blend_info.global_alpha_value);
+         SIVPE_PRINT(
+            "blend(%d) pre_multiplied_alpha(%d) global_alpha(%d) global_alpha_value: %0.3f\n",
+            build_param->streams[stream_idx].blend_info.blending,
+            build_param->streams[stream_idx].blend_info.pre_multiplied_alpha,
+            build_param->streams[stream_idx].blend_info.global_alpha,
+            build_param->streams[stream_idx].blend_info.global_alpha_value);
 
-         SIVPE_PRINT("ToneMapping shaper_tf(%d) lut_out_tf(%d) lut_in_gamut(%d) lut_out_gamut(%d) enable3DLut(%d)\n",
-                  build_param->streams[stream_idx].tm_params.shaper_tf,
-                  build_param->streams[stream_idx].tm_params.lut_out_tf,
-                  build_param->streams[stream_idx].tm_params.lut_in_gamut,
-                  build_param->streams[stream_idx].tm_params.lut_out_gamut,
-                  build_param->streams[stream_idx].tm_params.enable_3dlut);
+         SIVPE_PRINT("ToneMapping shaper_tf(%d) lut_out_tf(%d) lut_in_gamut(%d) lut_out_gamut(%d) "
+                     "enable3DLut(%d)\n",
+                     build_param->streams[stream_idx].tm_params.shaper_tf,
+                     build_param->streams[stream_idx].tm_params.lut_out_tf,
+                     build_param->streams[stream_idx].tm_params.lut_in_gamut,
+                     build_param->streams[stream_idx].tm_params.lut_out_gamut,
+                     build_param->streams[stream_idx].tm_params.enable_3dlut);
       }
       SIVPE_PRINT("======== Stream Out Settings ========\n");
       SIVPE_PRINT("dst surface format: %s(%d) rect (%d, %d, %d, %d)\n",
-               si_vpe_get_format_str(build_param->dst_surface.format),
-               build_param->dst_surface.format,
-               build_param->dst_surface.plane_size.surface_size.x,
-               build_param->dst_surface.plane_size.surface_size.y,
-               build_param->dst_surface.plane_size.surface_size.width,
-               build_param->dst_surface.plane_size.surface_size.height);
+                  si_vpe_get_format_str(build_param->dst_surface.format),
+                  build_param->dst_surface.format,
+                  build_param->dst_surface.plane_size.surface_size.x,
+                  build_param->dst_surface.plane_size.surface_size.y,
+                  build_param->dst_surface.plane_size.surface_size.width,
+                  build_param->dst_surface.plane_size.surface_size.height);
 
       SIVPE_PRINT("dst surface swizzle mode(%s)\n",
-               si_vpe_get_swizzle_str(build_param->dst_surface.swizzle));
+                  si_vpe_get_swizzle_str(build_param->dst_surface.swizzle));
 
       SIVPE_PRINT("dst surface Cositing(%s), primaries(%s), tf(%s), range(%s)\n",
-               si_vpe_get_cositing_str(build_param->dst_surface.cs.cositing),
-               si_vpe_get_primarie_str(build_param->dst_surface.cs.primaries),
-               si_vpe_get_tf_str(build_param->dst_surface.cs.tf),
-               (build_param->dst_surface.cs.range == VPE_COLOR_RANGE_FULL)?"FULL":"STUDIO");
+                  si_vpe_get_cositing_str(build_param->dst_surface.cs.cositing),
+                  si_vpe_get_primarie_str(build_param->dst_surface.cs.primaries),
+                  si_vpe_get_tf_str(build_param->dst_surface.cs.tf),
+                  (build_param->dst_surface.cs.range == VPE_COLOR_RANGE_FULL) ? "FULL" : "STUDIO");
 
-      SIVPE_PRINT("target_rect(%d, %d, %d, %d)\n",
-               build_param->target_rect.x,
-               build_param->target_rect.y,
-               build_param->target_rect.width,
-               build_param->target_rect.height);
+      SIVPE_PRINT("target_rect(%d, %d, %d, %d)\n", build_param->target_rect.x,
+                  build_param->target_rect.y, build_param->target_rect.width,
+                  build_param->target_rect.height);
 
       SIVPE_PRINT("background color RGBA(%0.3f, %0.3f, %0.3f, %0.3f)\n",
-               build_param->bg_color.rgba.r,
-               build_param->bg_color.rgba.g,
-               build_param->bg_color.rgba.b,
-               build_param->bg_color.rgba.a);
+                  build_param->bg_color.rgba.r, build_param->bg_color.rgba.g,
+                  build_param->bg_color.rgba.b, build_param->bg_color.rgba.a);
 
       SIVPE_PRINT("alpha_mode = %d\n", build_param->alpha_mode);
    }
@@ -1454,8 +1485,7 @@ si_vpe_processor_check_and_build_settins(struct vpe_video_processor *vpeproc,
                                          const struct pipe_vpp_desc *process_properties,
                                          struct pipe_surface *src_surfaces,
                                          struct pipe_surface *dst_surfaces,
-                                         bool is_geometric_scaling_round,
-                                         bool final_blit)
+                                         bool is_geometric_scaling_round, bool final_blit)
 {
    enum vpe_status result = VPE_STATUS_OK;
    struct vpe *vpe_handle = vpeproc->vpe_handle;
@@ -1463,10 +1493,10 @@ si_vpe_processor_check_and_build_settins(struct vpe_video_processor *vpeproc,
    struct vpe_bufs_req bufs_required;
    uint8_t stream_idx = 0;
 
-   /* final_blit is true means that the output of current blit is the real output to be displayed or processed by next stage,
-    * not intermediate surface for geometric scaling.
-    * In this case, some special processing is needed for blending mode with global alpha,
-    * which requires using dst surface as background input stream for blending.
+   /* final_blit is true means that the output of current blit is the real output to be displayed or
+    * processed by next stage, not intermediate surface for geometric scaling. In this case, some
+    * special processing is needed for blending mode with global alpha, which requires using dst
+    * surface as background input stream for blending.
     */
    if (final_blit && process_properties->blend.mode) {
       SIVPE_INFO(vpeproc->log_level, "Going to handle blending blit\n");
@@ -1482,10 +1512,7 @@ si_vpe_processor_check_and_build_settins(struct vpe_video_processor *vpeproc,
    /* Use dst frame as background stream when blending mode is enabled */
    if (build_param->num_streams == 2) {
       /* Init background surface setting */
-      result = si_vpe_set_surface_info(vpeproc,
-                                       process_properties,
-                                       dst_surfaces,
-                                       USE_DST_SURFACE,
+      result = si_vpe_set_surface_info(vpeproc, process_properties, dst_surfaces, USE_DST_SURFACE,
                                        &build_param->streams[stream_idx].surface_info,
                                        is_geometric_scaling_round);
       if (VPE_STATUS_OK != result) {
@@ -1494,19 +1521,13 @@ si_vpe_processor_check_and_build_settins(struct vpe_video_processor *vpeproc,
       }
 
       /* Init background stream setting */
-      si_vpe_set_bg_stream_in_param(
-                  vpeproc,
-                  process_properties,
-                  &build_param->streams[stream_idx]);
+      si_vpe_set_bg_stream_in_param(vpeproc, process_properties, &build_param->streams[stream_idx]);
 
       stream_idx++;
    }
 
    /* Init input surface setting */
-   result = si_vpe_set_surface_info(vpeproc,
-                                    process_properties,
-                                    src_surfaces,
-                                    USE_SRC_SURFACE,
+   result = si_vpe_set_surface_info(vpeproc, process_properties, src_surfaces, USE_SRC_SURFACE,
                                     &build_param->streams[stream_idx].surface_info,
                                     is_geometric_scaling_round);
    if (VPE_STATUS_OK != result) {
@@ -1515,42 +1536,27 @@ si_vpe_processor_check_and_build_settins(struct vpe_video_processor *vpeproc,
    }
 
    /* Init input stream setting */
-   si_vpe_set_stream_in_param(
-               vpeproc,
-               process_properties,
-               &build_param->streams[stream_idx],
-               is_geometric_scaling_round);
+   si_vpe_set_stream_in_param(vpeproc, process_properties, &build_param->streams[stream_idx],
+                              is_geometric_scaling_round);
 
    /* Init output surface setting */
-   result = si_vpe_set_surface_info(vpeproc,
-                                    process_properties,
-                                    dst_surfaces,
-                                    USE_DST_SURFACE,
-                                    &build_param->dst_surface,
-                                    is_geometric_scaling_round);
+   result = si_vpe_set_surface_info(vpeproc, process_properties, dst_surfaces, USE_DST_SURFACE,
+                                    &build_param->dst_surface, is_geometric_scaling_round);
    if (VPE_STATUS_OK != result) {
       SIVPE_WARN(vpeproc->log_level, "Set Dst surface failed with result: %d\n", result);
       return result;
    }
 
    /* Init output stream setting */
-   si_vpe_set_stream_out_param(
-               vpeproc,
-               process_properties,
-               build_param);
+   si_vpe_set_stream_out_param(vpeproc, process_properties, build_param);
 
    /* Init Tonemap setting */
-   si_vpe_set_tonemap(
-               vpeproc,
-               process_properties,
-               build_param,
-               stream_idx
-   );
+   si_vpe_set_tonemap(vpeproc, process_properties, build_param, stream_idx);
 
    /* Shows details of current processing. */
    si_vpe_show_process_settings(vpeproc, build_param);
 
-   if(vpe_handle->level == VPE_IP_LEVEL_1_1) {
+   if (vpe_handle->level == VPE_IP_LEVEL_1_1) {
       build_param->num_instances = 2;
       build_param->collaboration_mode = true;
    } else {
@@ -1565,7 +1571,8 @@ si_vpe_processor_check_and_build_settins(struct vpe_video_processor *vpeproc,
    }
 
    if (VPE_EMBBUF_SIZE < bufs_required.emb_buf_size) {
-      SIVPE_ERR("Required Buffer size is out of allocated: %" PRIu64 "\n", bufs_required.emb_buf_size);
+      SIVPE_ERR("Required Buffer size is out of allocated: %" PRIu64 "\n",
+                bufs_required.emb_buf_size);
       return VPE_STATUS_NO_MEMORY;
    }
 
@@ -1575,10 +1582,8 @@ si_vpe_processor_check_and_build_settins(struct vpe_video_processor *vpeproc,
 static enum vpe_status
 si_vpe_construct_blt(struct vpe_video_processor *vpeproc,
                      const struct pipe_vpp_desc *process_properties,
-                     struct pipe_surface *src_surfaces,
-                     struct pipe_surface *dst_surfaces,
-                     bool is_geometric_scaling_round,
-                     bool final_blit)
+                     struct pipe_surface *src_surfaces, struct pipe_surface *dst_surfaces,
+                     bool is_geometric_scaling_round, bool final_blit)
 {
    enum vpe_status result = VPE_STATUS_OK;
    struct vpe *vpe_handle = vpeproc->vpe_handle;
@@ -1594,9 +1599,8 @@ si_vpe_construct_blt(struct vpe_video_processor *vpeproc,
    /* Check if the blt operation is supported and build related settings.
     * Command settings will be is stored in vpeproc->vpe_build_param.
     */
-   result = si_vpe_processor_check_and_build_settins(vpeproc, process_properties,
-                                                     src_surfaces, dst_surfaces,
-                                                     is_geometric_scaling_round,
+   result = si_vpe_processor_check_and_build_settins(vpeproc, process_properties, src_surfaces,
+                                                     dst_surfaces, is_geometric_scaling_round,
                                                      final_blit);
    if (VPE_STATUS_OK != result) {
       return result;
@@ -1613,9 +1617,7 @@ si_vpe_construct_blt(struct vpe_video_processor *vpeproc,
    /* Init EmbBuf address and size information */
    emb_buf = vpeproc->emb_buffers[vpeproc->cur_buf];
    /* Map EmbBuf for CPU access */
-   vpe_ptr = (uint64_t *)vpeproc->ws->buffer_map(vpeproc->ws,
-                                                 emb_buf->buf,
-                                                 NULL,
+   vpe_ptr = (uint64_t *)vpeproc->ws->buffer_map(vpeproc->ws, emb_buf->buf, NULL,
                                                  PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
    if (!vpe_ptr) {
       SIVPE_ERR("Mapping Embbuf failed\n");
@@ -1637,32 +1639,36 @@ si_vpe_construct_blt(struct vpe_video_processor *vpeproc,
    }
 
    /* Check buffer size */
-   if (vpeproc->vpe_build_bufs->cmd_buf.size == 0 || vpeproc->vpe_build_bufs->cmd_buf.size == vpeproc->cs.current.max_dw) {
+   if (vpeproc->vpe_build_bufs->cmd_buf.size == 0 ||
+       vpeproc->vpe_build_bufs->cmd_buf.size == vpeproc->cs.current.max_dw) {
       SIVPE_ERR("Cmdbuf size wrong\n");
       return VPE_STATUS_NO_MEMORY;
    }
-   if (vpeproc->vpe_build_bufs->emb_buf.size == 0 || vpeproc->vpe_build_bufs->emb_buf.size == VPE_EMBBUF_SIZE) {
+   if (vpeproc->vpe_build_bufs->emb_buf.size == 0 ||
+       vpeproc->vpe_build_bufs->emb_buf.size == VPE_EMBBUF_SIZE) {
       SIVPE_ERR("Embbuf size wrong\n");
       return VPE_STATUS_NO_MEMORY;
    }
    SIVPE_DBG(vpeproc->log_level, "Used buf size: %" PRIu64 ", %" PRIu64 "\n",
-              vpeproc->vpe_build_bufs->cmd_buf.size, vpeproc->vpe_build_bufs->emb_buf.size);
+             vpeproc->vpe_build_bufs->cmd_buf.size, vpeproc->vpe_build_bufs->emb_buf.size);
 
    /* Have to tell Command Submission context the command length */
    vpeproc->cs.current.cdw += (vpeproc->vpe_build_bufs->cmd_buf.size / 4);
 
    /* Add embbuf into bo_handle list */
-   vpeproc->ws->cs_add_buffer(&vpeproc->cs, emb_buf->buf, RADEON_USAGE_READ | RADEON_USAGE_SYNCHRONIZED, RADEON_DOMAIN_GTT);
+   vpeproc->ws->cs_add_buffer(&vpeproc->cs, emb_buf->buf,
+                              RADEON_USAGE_READ | RADEON_USAGE_SYNCHRONIZED, RADEON_DOMAIN_GTT);
 
    /* Add surface buffers into bo_handle list */
    si_vpe_cs_add_surface_buffer(vpeproc, src_surfaces, RADEON_USAGE_READ);
    si_vpe_cs_add_surface_buffer(vpeproc, dst_surfaces, RADEON_USAGE_WRITE);
 
-   /* Execute the flush command to force VPE bliting here in order to support blending functionality.
-    * When blending two images, vaRenderPicture will pass in the two (or more) images sequentially (one at a time), 
-    * meaning it will construct (at least) two vpe blit commands.
-    * Then, it will finally request VPE to start in vaEndPicture, which can cause VPE to malfunction.
-    * Therefore, after creating one vpe blit command, that command must be executed first to fulfill the blending requirement.
+   /* Execute the flush command to force VPE bliting here in order to support blending
+    * functionality. When blending two images, vaRenderPicture will pass in the two (or more) images
+    * sequentially (one at a time), meaning it will construct (at least) two vpe blit commands. Then,
+    * it will finally request VPE to start in vaEndPicture, which can cause VPE to malfunction.
+    * Therefore, after creating one vpe blit command, that command must be executed first to fulfill
+    * the blending requirement.
     */
    vpeproc->ws->cs_flush(&vpeproc->cs, PIPE_FLUSH_ASYNC, &vpeproc->last_fence);
    next_buffer(vpeproc);
@@ -1671,35 +1677,30 @@ si_vpe_construct_blt(struct vpe_video_processor *vpeproc,
 }
 
 static void
-si_vpe_find_substage_scal_ratios(float *p_scale_ratios,
-                                 float scaling_ratio,
-                                 float max_scale,
+si_vpe_find_substage_scal_ratios(float *p_scale_ratios, float scaling_ratio, float max_scale,
                                  uint32_t num_stages)
 {
    uint32_t i;
 
    for (i = 0; i < num_stages; i++) {
       if (i == num_stages - 1)
-         p_scale_ratios[i] = scaling_ratio/(float)(pow(max_scale, num_stages - 1));
+         p_scale_ratios[i] = scaling_ratio / (float)(pow(max_scale, num_stages - 1));
       else
          p_scale_ratios[i] = max_scale;
    }
 }
 
 static enum vpe_status
-si_vpe_decide_substage_scal_ratios(struct vpe_video_processor *vpeproc,
-                                   float *p_target_ratios)
+si_vpe_decide_substage_scal_ratios(struct vpe_video_processor *vpeproc, float *p_target_ratios)
 {
    uint8_t no_horizontal_passes, no_vertical_passes, no_of_passes;
    float *pHrSr, *pVtSr;
    uint32_t idx;
 
    /* The scaling ratios are the same as pre-processing */
-   if (vpeproc->geometric_scaling_ratios &&
-       vpeproc->scaling_ratios[0] == p_target_ratios[0] &&
-       vpeproc->scaling_ratios[1] == p_target_ratios[1] &&
-       vpeproc->geometric_buf[0] && vpeproc->geometric_buf[1]
-      )
+   if (vpeproc->geometric_scaling_ratios && vpeproc->scaling_ratios[0] == p_target_ratios[0] &&
+       vpeproc->scaling_ratios[1] == p_target_ratios[1] && vpeproc->geometric_buf[0] &&
+       vpeproc->geometric_buf[1])
       return VPE_STATUS_OK;
 
    /* Free geometric scaling resources */
@@ -1717,10 +1718,14 @@ si_vpe_decide_substage_scal_ratios(struct vpe_video_processor *vpeproc,
    }
 
    /* How many passes we need */
-   no_horizontal_passes = (p_target_ratios[0] > VPE_MAX_GEOMETRIC_DOWNSCALE) ?
-         (uint8_t)(ceil(log(p_target_ratios[0]) / log(VPE_MAX_GEOMETRIC_DOWNSCALE))) : 1;
-   no_vertical_passes   = (p_target_ratios[1] > VPE_MAX_GEOMETRIC_DOWNSCALE) ?
-         (uint8_t)(ceil(log(p_target_ratios[1]) / log(VPE_MAX_GEOMETRIC_DOWNSCALE))) : 1;
+   no_horizontal_passes =
+      (p_target_ratios[0] > VPE_MAX_GEOMETRIC_DOWNSCALE)
+         ? (uint8_t)(ceil(log(p_target_ratios[0]) / log(VPE_MAX_GEOMETRIC_DOWNSCALE)))
+         : 1;
+   no_vertical_passes =
+      (p_target_ratios[1] > VPE_MAX_GEOMETRIC_DOWNSCALE)
+         ? (uint8_t)(ceil(log(p_target_ratios[1]) / log(VPE_MAX_GEOMETRIC_DOWNSCALE)))
+         : 1;
    no_of_passes = MAX2(no_horizontal_passes, no_vertical_passes);
 
    /* Allocate ratio array depends on no_of_passes */
@@ -1737,20 +1742,22 @@ si_vpe_decide_substage_scal_ratios(struct vpe_video_processor *vpeproc,
 
    /* Calculate scaling ratios of every pass */
    if (no_horizontal_passes > 1)
-      si_vpe_find_substage_scal_ratios(pHrSr, p_target_ratios[0], VPE_MAX_GEOMETRIC_DOWNSCALE, no_horizontal_passes);
+      si_vpe_find_substage_scal_ratios(pHrSr, p_target_ratios[0], VPE_MAX_GEOMETRIC_DOWNSCALE,
+                                       no_horizontal_passes);
    else
       pHrSr[0] = p_target_ratios[0];
 
    if (no_vertical_passes > 1)
-      si_vpe_find_substage_scal_ratios(pVtSr, p_target_ratios[1], VPE_MAX_GEOMETRIC_DOWNSCALE, no_vertical_passes);
+      si_vpe_find_substage_scal_ratios(pVtSr, p_target_ratios[1], VPE_MAX_GEOMETRIC_DOWNSCALE,
+                                       no_vertical_passes);
    else
       pVtSr[0] = p_target_ratios[1];
 
    if (no_vertical_passes < no_horizontal_passes) {
       pVtSr[no_horizontal_passes - 1] = pVtSr[no_vertical_passes - 1];
-      pVtSr[no_vertical_passes - 1]   = 1.0f;
+      pVtSr[no_vertical_passes - 1] = 1.0f;
    } else if (no_vertical_passes > no_horizontal_passes) {
-      pHrSr[no_vertical_passes - 1]   = pHrSr[no_horizontal_passes - 1];
+      pHrSr[no_vertical_passes - 1] = pHrSr[no_horizontal_passes - 1];
       pHrSr[no_horizontal_passes - 1] = 1.0f;
    }
 
@@ -1780,25 +1787,29 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
    struct pipe_surface *tmp_geo_scaling_surf_2;
 
    /* Get input surface */
-   memcpy(vpeproc->src_surfaces, input_texture->get_surfaces(input_texture), sizeof(vpeproc->src_surfaces));
+   memcpy(vpeproc->src_surfaces, input_texture->get_surfaces(input_texture),
+          sizeof(vpeproc->src_surfaces));
    vpeproc->src_buffer = input_texture;
 
    /* Get scaling ratio info */
-   src_rect_width  = process_properties->src_region.x1 - process_properties->src_region.x0;
+   src_rect_width = process_properties->src_region.x1 - process_properties->src_region.x0;
    src_rect_height = process_properties->src_region.y1 - process_properties->src_region.y0;
-   dst_rect_width  = process_properties->dst_region.x1 - process_properties->dst_region.x0;
+   dst_rect_width = process_properties->dst_region.x1 - process_properties->dst_region.x0;
    dst_rect_height = process_properties->dst_region.y1 - process_properties->dst_region.y0;
 
-   scaling_ratio[0] = (float)src_rect_width  / dst_rect_width;
+   scaling_ratio[0] = (float)src_rect_width / dst_rect_width;
    scaling_ratio[1] = (float)src_rect_height / dst_rect_height;
 
    /* Perform general processing.
-    * If the scaling ratio is smaller than the max geometric downscale, it means the scaling can be done in one pass without geometric scaling.
-    * So that the blt command can be directly constructed without geometric scaling.
-    * Otherwise, the geometric scaling will be needed before blt command construction.
+    * If the scaling ratio is smaller than the max geometric downscale, it means the scaling can be
+    * done in one pass without geometric scaling. So that the blt command can be directly
+    * constructed without geometric scaling. Otherwise, the geometric scaling will be needed before
+    * blt command construction.
     */
-   if ((scaling_ratio[0] <= VPE_MAX_GEOMETRIC_DOWNSCALE) && (scaling_ratio[1] <= VPE_MAX_GEOMETRIC_DOWNSCALE)) {
-      result = si_vpe_construct_blt(vpeproc, process_properties, vpeproc->src_surfaces, vpeproc->dst_surfaces, false, true);
+   if ((scaling_ratio[0] <= VPE_MAX_GEOMETRIC_DOWNSCALE) &&
+       (scaling_ratio[1] <= VPE_MAX_GEOMETRIC_DOWNSCALE)) {
+      result = si_vpe_construct_blt(vpeproc, process_properties, vpeproc->src_surfaces,
+                                    vpeproc->dst_surfaces, false, true);
       return result == VPE_STATUS_OK ? 0 : 1;
    }
 
@@ -1809,20 +1820,17 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
    /* Perform geometric scaling */
    SIVPE_INFO(vpeproc->log_level, "Geometric Scaling\n");
    SIVPE_DBG(vpeproc->log_level, "\tRect  Src: (%d, %d, %d, %d) Dst: (%d, %d, %d, %d)\n",
-               process_properties->src_region.x0,
-               process_properties->src_region.y0,
-               process_properties->src_region.x1,
-               process_properties->src_region.y1,
-               process_properties->dst_region.x0,
-               process_properties->dst_region.y0,
-               process_properties->dst_region.x1,
-               process_properties->dst_region.y1);
+             process_properties->src_region.x0, process_properties->src_region.y0,
+             process_properties->src_region.x1, process_properties->src_region.y1,
+             process_properties->dst_region.x0, process_properties->dst_region.y0,
+             process_properties->dst_region.x1, process_properties->dst_region.y1);
    SIVPE_DBG(vpeproc->log_level, "\tscaling_ratio[0] = %f\n", scaling_ratio[0]);
    SIVPE_DBG(vpeproc->log_level, "\tscaling_ratio[1] = %f\n", scaling_ratio[1]);
 
-   /* Geometric Scaling #1: 
+   /* Geometric Scaling #1:
     * Decide how many passes and scaling ratios in each pass.
-    * geometric_buf[0] and geometric_buf[1] will be freed in si_vpe_decide_substage_scal_ratios function if the scaling ratios are updated.
+    * geometric_buf[0] and geometric_buf[1] will be freed in si_vpe_decide_substage_scal_ratios
+    * function if the scaling ratios are updated.
     */
    result = si_vpe_decide_substage_scal_ratios(vpeproc, scaling_ratio);
    if (VPE_STATUS_OK != result) {
@@ -1845,17 +1853,19 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
 
       memset(&templat, 0, sizeof(templat));
       templat.buffer_format = vpeproc->dst_buffer->buffer_format;
-      templat.width  = (int)(src_rect_width  / pHrSr[0]);
+      templat.width = (int)(src_rect_width / pHrSr[0]);
       templat.height = (int)(src_rect_height / pVtSr[0]);
-      vpeproc->geometric_buf[0] = vpeproc->base.context->create_video_buffer(vpeproc->base.context, &templat);
+      vpeproc->geometric_buf[0] =
+         vpeproc->base.context->create_video_buffer(vpeproc->base.context, &templat);
       if (!vpeproc->geometric_buf[0]) {
          SIVPE_ERR("Failed in allocating geometric scaling frame buffer[0]\n");
          return VPE_STATUS_NO_MEMORY;
       }
 
-      templat.width  = (int)(templat.width  / pHrSr[1]);
+      templat.width = (int)(templat.width / pHrSr[1]);
       templat.height = (int)(templat.height / pVtSr[1]);
-      vpeproc->geometric_buf[1] = vpeproc->base.context->create_video_buffer(vpeproc->base.context, &templat);
+      vpeproc->geometric_buf[1] =
+         vpeproc->base.context->create_video_buffer(vpeproc->base.context, &templat);
       if (!vpeproc->geometric_buf[1]) {
          vpeproc->geometric_buf[0]->destroy(vpeproc->geometric_buf[0]);
          vpeproc->geometric_buf[0] = NULL;
@@ -1884,14 +1894,14 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
       /* First Round:
        * Rewrite the source and destination regions for the first round of geometric scaling.
        * Should keep the source setting and destination setting from original command to complete
-       * the rotation, color space conversion, HDR TM, color adjustment and sharpness at the first round.
+       * the rotation, color space conversion, HDR TM, color adjustment and sharpness at the first
+       * round.
        */
       /* Blending will be done at the final round */
-      process_geoscl.blend.mode       = PIPE_VIDEO_VPP_BLEND_MODE_NONE;
+      process_geoscl.blend.mode = PIPE_VIDEO_VPP_BLEND_MODE_NONE;
       process_geoscl.background_color = 0;
       /* Use full color range during mulit-pass scaling */
-      process_geoscl.out_color_range  = PIPE_VIDEO_VPP_CHROMA_COLOR_RANGE_FULL;
-
+      process_geoscl.out_color_range = PIPE_VIDEO_VPP_CHROMA_COLOR_RANGE_FULL;
 
       /* Setup the scaling size of first round */
       src_region->x0 = process_properties->src_region.x0;
@@ -1901,7 +1911,7 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
 
       dst_region->x0 = 0;
       dst_region->y0 = 0;
-      dst_region->x1 = (int)(src_rect_width  / pHrSr[0]);
+      dst_region->x1 = (int)(src_rect_width / pHrSr[0]);
       dst_region->y1 = (int)(src_rect_height / pVtSr[0]);
 
       src_surfaces = vpeproc->src_surfaces;
@@ -1910,7 +1920,8 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
       /* First Round, no need to change the format of input and output frames
        * Set is_geometric_scaling_round = false
        */
-      result = si_vpe_construct_blt(vpeproc, &process_geoscl, src_surfaces, dst_surfaces, false, false);
+      result =
+         si_vpe_construct_blt(vpeproc, &process_geoscl, src_surfaces, dst_surfaces, false, false);
       if (VPE_STATUS_OK != result) {
          SIVPE_ERR("Failed in Geometric Scaling first blt command\n");
          return result;
@@ -1919,16 +1930,18 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
       /* Second to Final Round:
        * The source format should be reset to the format of DstFormat.
        * And other options which are completed at the first round should be cleaned.
-       * Set is_geometric_scaling_round = true to force the format of source format to the format of DstFormat.
+       * Set is_geometric_scaling_round = true to force the format of source format to the format of
+       * DstFormat.
        */
-      process_geoscl.orientation                  = PIPE_VIDEO_VPP_ORIENTATION_DEFAULT;
-      process_geoscl.in_color_range               = PIPE_VIDEO_VPP_CHROMA_COLOR_RANGE_FULL;
-      process_geoscl.in_chroma_siting             = process_properties->out_chroma_siting;
-      process_geoscl.in_color_primaries           = process_properties->out_color_primaries;
-      process_geoscl.in_transfer_characteristics  = process_properties->out_transfer_characteristics;
-      process_geoscl.in_matrix_coefficients       = process_properties->out_matrix_coefficients;
+      process_geoscl.orientation = PIPE_VIDEO_VPP_ORIENTATION_DEFAULT;
+      process_geoscl.in_color_range = PIPE_VIDEO_VPP_CHROMA_COLOR_RANGE_FULL;
+      process_geoscl.in_chroma_siting = process_properties->out_chroma_siting;
+      process_geoscl.in_color_primaries = process_properties->out_color_primaries;
+      process_geoscl.in_transfer_characteristics = process_properties->out_transfer_characteristics;
+      process_geoscl.in_matrix_coefficients = process_properties->out_matrix_coefficients;
 
-      memcpy(&process_geoscl.in_hdr10metadata, &process_properties->out_hdr10metadata, sizeof(struct pipe_video_vpp_hdr10metadata));
+      memcpy(&process_geoscl.in_hdr10metadata, &process_properties->out_hdr10metadata,
+             sizeof(struct pipe_video_vpp_hdr10metadata));
 
       /* disable filter */
       process_geoscl.color_balance_brightness.valid = false;
@@ -1941,15 +1954,16 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
       for (idx = 1; idx < vpeproc->geometric_passes - 1; idx++) {
          src_region->x1 = dst_region->x1;
          src_region->y1 = dst_region->y1;
-         dst_region->x1 = (int)(dst_region->x1  / pHrSr[idx]);
-         dst_region->y1 = (int)(dst_region->y1  / pVtSr[idx]);
+         dst_region->x1 = (int)(dst_region->x1 / pHrSr[idx]);
+         dst_region->y1 = (int)(dst_region->y1 / pVtSr[idx]);
 
          /* Swap the source and destination buffer */
          tmp_surfaces = src_surfaces;
          src_surfaces = dst_surfaces;
          dst_surfaces = tmp_surfaces;
 
-         result = si_vpe_construct_blt(vpeproc, &process_geoscl, src_surfaces, dst_surfaces, true, false);
+         result =
+            si_vpe_construct_blt(vpeproc, &process_geoscl, src_surfaces, dst_surfaces, true, false);
          if (VPE_STATUS_OK != result) {
             SIVPE_ERR("Failed in Geometric Scaling first blt command\n");
             return result;
@@ -1957,9 +1971,9 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
       }
 
       /* Final Round */
-      process_geoscl.blend.mode       = process_properties->blend.mode;
+      process_geoscl.blend.mode = process_properties->blend.mode;
       process_geoscl.background_color = process_properties->background_color;
-      process_geoscl.out_color_range  = process_properties->out_color_range;
+      process_geoscl.out_color_range = process_properties->out_color_range;
 
       src_region->x1 = dst_region->x1;
       src_region->y1 = dst_region->y1;
@@ -1970,7 +1984,8 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
 
       src_surfaces = dst_surfaces;
       dst_surfaces = vpeproc->dst_surfaces;
-      result = si_vpe_construct_blt(vpeproc, &process_geoscl, src_surfaces, dst_surfaces, true, true);
+      result =
+         si_vpe_construct_blt(vpeproc, &process_geoscl, src_surfaces, dst_surfaces, true, true);
       if (VPE_STATUS_OK != result) {
          SIVPE_ERR("Failed in Geometric Scaling first blt command\n");
          return result;
@@ -1981,8 +1996,7 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
 }
 
 static int
-si_vpe_processor_end_frame(struct pipe_video_codec *codec,
-                           struct pipe_video_buffer *target,
+si_vpe_processor_end_frame(struct pipe_video_codec *codec, struct pipe_video_buffer *target,
                            struct pipe_picture_desc *picture)
 {
    struct vpe_video_processor *vpeproc = (struct vpe_video_processor *)codec;
@@ -1990,7 +2004,8 @@ si_vpe_processor_end_frame(struct pipe_video_codec *codec,
 
    struct si_context *sctx = (struct si_context *)vpeproc->base.context;
    if (sctx->device_reset_callback.reset) {
-      enum pipe_reset_status status = vpeproc->ws->ctx_query_reset_status(sctx->ctx, true, NULL, NULL);
+      enum pipe_reset_status status =
+         vpeproc->ws->ctx_query_reset_status(sctx->ctx, true, NULL, NULL);
       if (status != PIPE_NO_RESET)
          sctx->device_reset_callback.reset(sctx->device_reset_callback.data, status);
    }
@@ -2004,12 +2019,11 @@ si_vpe_processor_end_frame(struct pipe_video_codec *codec,
 static void
 si_vpe_processor_flush(struct pipe_video_codec *codec)
 {
-
 }
 
-static int si_vpe_processor_fence_wait(struct pipe_video_codec *codec,
-                                       struct pipe_fence_handle *fence,
-                                       uint64_t timeout)
+static int
+si_vpe_processor_fence_wait(struct pipe_video_codec *codec, struct pipe_fence_handle *fence,
+                            uint64_t timeout)
 {
    struct vpe_video_processor *vpeproc = (struct vpe_video_processor *)codec;
    assert(codec);
@@ -2021,8 +2035,8 @@ static int si_vpe_processor_fence_wait(struct pipe_video_codec *codec,
    return 1;
 }
 
-static void si_vpe_processor_destroy_fence(struct pipe_video_codec *codec,
-                                           struct pipe_fence_handle *fence)
+static void
+si_vpe_processor_destroy_fence(struct pipe_video_codec *codec, struct pipe_fence_handle *fence)
 {
    struct vpe_video_processor *vpeproc = (struct vpe_video_processor *)codec;
    assert(codec);
@@ -2030,7 +2044,7 @@ static void si_vpe_processor_destroy_fence(struct pipe_video_codec *codec,
    vpeproc->ws->fence_reference(vpeproc->ws, &fence, NULL);
 }
 
-struct pipe_video_codec*
+struct pipe_video_codec *
 si_vpe_create_processor(struct pipe_context *context, const struct pipe_video_codec *templ)
 {
    struct si_context *sctx = (struct si_context *)context;
@@ -2048,7 +2062,8 @@ si_vpe_create_processor(struct pipe_context *context, const struct pipe_video_co
    /* SI_VPE debug log level
     * Default level(0) only shows error messages
     */
-   vpeproc->log_level = (uint8_t)debug_get_num_option("AMDGPU_SIVPE_LOG_LEVEL", SI_VPE_LOG_LEVEL_DEFAULT);
+   vpeproc->log_level =
+      (uint8_t)debug_get_num_option("AMDGPU_SIVPE_LOG_LEVEL", SI_VPE_LOG_LEVEL_DEFAULT);
 
    vpeproc->base = *templ;
    vpeproc->base.context = context;
@@ -2070,7 +2085,7 @@ si_vpe_create_processor(struct pipe_context *context, const struct pipe_video_co
    vpeproc->ws = ws;
 
    init_data = &vpeproc->vpe_data;
-   if (VPE_STATUS_OK != si_vpe_populate_init_data(sctx, init_data, vpeproc->log_level)){
+   if (VPE_STATUS_OK != si_vpe_populate_init_data(sctx, init_data, vpeproc->log_level)) {
       SIVPE_ERR("Init VPE populate data failed\n");
       goto fail;
    }
@@ -2108,10 +2123,11 @@ si_vpe_create_processor(struct pipe_context *context, const struct pipe_video_co
       SIVPE_INFO(vpeproc->log_level, "Number of emb_buf is %d\n", vpeproc->bufs_num);
 
    for (i = 0; i < vpeproc->bufs_num; i++) {
-      vpeproc->emb_buffers[i] = si_vid_create_buffer(vpeproc->screen, PIPE_USAGE_DEFAULT, 0, VPE_EMBBUF_SIZE);
+      vpeproc->emb_buffers[i] =
+         si_vid_create_buffer(vpeproc->screen, PIPE_USAGE_DEFAULT, 0, VPE_EMBBUF_SIZE);
       if (!vpeproc->emb_buffers[i]) {
-          SIVPE_ERR("Can't allocated emb_buf buffers.\n");
-          goto fail;
+         SIVPE_ERR("Can't allocated emb_buf buffers.\n");
+         goto fail;
       }
    }
 
@@ -2126,10 +2142,12 @@ si_vpe_create_processor(struct pipe_context *context, const struct pipe_video_co
        * It finally calls into si_buffer_create(screen, templ, 256) to create 256-alignment buffer
        */
       if (vpeproc->vpe_handle->level >= VPE_IP_LEVEL_2_0) {
-         vpeproc->fl3dlut_buf = si_vid_create_buffer(vpeproc->screen, PIPE_USAGE_DEFAULT, 0, VPE_FASTLOAD_SIZE);
+         vpeproc->fl3dlut_buf =
+            si_vid_create_buffer(vpeproc->screen, PIPE_USAGE_DEFAULT, 0, VPE_FASTLOAD_SIZE);
          if (!vpeproc->fl3dlut_buf) {
             vpeproc->fl3dlut_buf = NULL;
-            SIVPE_DBG(vpeproc->log_level, "Can't allocated fast loading buffers, can't support fast loading feature\n");
+            SIVPE_DBG(vpeproc->log_level,
+                      "Can't allocated fast loading buffers, can't support fast loading feature\n");
          }
       }
    }
@@ -2143,9 +2161,11 @@ si_vpe_create_processor(struct pipe_context *context, const struct pipe_video_co
 
    /* Allocate 2 streams.
     * For regular blit, only stream[0] is used for input surface.
-    * For global alpha blending, stream[0] is used for background surface and stream[1] is used for input surface.
+    * For global alpha blending, stream[0] is used for background surface and stream[1] is used for
+    * input surface.
     */
-   vpeproc->vpe_build_param->streams = (struct vpe_stream *)CALLOC(VPE_STREAM_MAX_NUM, sizeof(struct vpe_stream));
+   vpeproc->vpe_build_param->streams =
+      (struct vpe_stream *)CALLOC(VPE_STREAM_MAX_NUM, sizeof(struct vpe_stream));
    if (!vpeproc->vpe_build_param->streams) {
       SIVPE_ERR("Allocate streams sturcture failed\n");
       goto fail;

@@ -5,16 +5,17 @@
  */
 
 #include "gallium/auxiliary/nir/pipe_nir.h"
-#include "ac_surface.h"
+#include "nir/nir_serialize.h"
+#include "ac_nir_helpers.h"
 #include "ac_nir_surface.h"
-#include "si_pipe.h"
-#include "si_query.h"
+#include "ac_surface.h"
 #include "aco_interface.h"
 #include "nir_builder.h"
-#include "ac_nir_helpers.h"
-#include "nir/nir_serialize.h"
+#include "si_pipe.h"
+#include "si_query.h"
 
-void *si_create_shader_state(struct si_context *sctx, nir_shader *nir)
+void *
+si_create_shader_state(struct si_context *sctx, nir_shader *nir)
 {
    static blake3_hash zeros;
 
@@ -32,16 +33,18 @@ void *si_create_shader_state(struct si_context *sctx, nir_shader *nir)
 }
 
 /* unpack_2x16(src, x, y): x = src & 0xffff; y = src >> 16; */
-static void unpack_2x16(nir_builder *b, nir_def *src, nir_def **x, nir_def **y)
+static void
+unpack_2x16(nir_builder *b, nir_def *src, nir_def **x, nir_def **y)
 {
    *x = nir_iand_imm(b, src, 0xffff);
    *y = nir_ushr_imm(b, src, 16);
 }
 
-void *si_create_dcc_retile_cs(struct si_context *sctx, const struct radeon_surf *surf)
+void *
+si_create_dcc_retile_cs(struct si_context *sctx, const struct radeon_surf *surf)
 {
-   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, sctx->screen->nir_options,
-                                                  "dcc_retile");
+   nir_builder b =
+      nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, sctx->screen->nir_options, "dcc_retile");
    b.shader->info.workgroup_size[0] = 8;
    b.shader->info.workgroup_size[1] = 8;
    b.shader->info.workgroup_size[2] = 1;
@@ -63,30 +66,31 @@ void *si_create_dcc_retile_cs(struct si_context *sctx, const struct radeon_surf 
    nir_def *zero = nir_imm_int(&b, 0);
 
    /* Multiply the coordinates by the DCC block size (they are DCC block coordinates). */
-   coord = nir_imul(&b, coord, nir_imm_ivec2(&b, surf->u.gfx9.color.dcc_block_width,
-                                             surf->u.gfx9.color.dcc_block_height));
+   coord = nir_imul(
+      &b, coord,
+      nir_imm_ivec2(&b, surf->u.gfx9.color.dcc_block_width, surf->u.gfx9.color.dcc_block_height));
 
-   nir_def *src_offset =
-      ac_nir_dcc_addr_from_coord(&b, sctx->screen->info.gfx_level, sctx->screen->info.gb_addr_config,
-                                 surf->bpe, &surf->u.gfx9.color.dcc_equation,
-                                 src_dcc_pitch, src_dcc_height, zero, /* DCC slice size */
-                                 nir_channel(&b, coord, 0), nir_channel(&b, coord, 1), /* x, y */
-                                 zero, zero, zero); /* z, sample, pipe_xor */
+   nir_def *src_offset = ac_nir_dcc_addr_from_coord(
+      &b, sctx->screen->info.gfx_level, sctx->screen->info.gb_addr_config, surf->bpe,
+      &surf->u.gfx9.color.dcc_equation, src_dcc_pitch, src_dcc_height, zero, /* DCC slice size */
+      nir_channel(&b, coord, 0), nir_channel(&b, coord, 1),                  /* x, y */
+      zero, zero, zero); /* z, sample, pipe_xor */
    src_offset = nir_iadd(&b, src_offset, src_dcc_offset);
-   nir_def *value = nir_load_ssbo(&b, 1, 8, zero, src_offset, .align_mul=1);
+   nir_def *value = nir_load_ssbo(&b, 1, 8, zero, src_offset, .align_mul = 1);
 
-   nir_def *dst_offset =
-      ac_nir_dcc_addr_from_coord(&b, sctx->screen->info.gfx_level, sctx->screen->info.gb_addr_config,
-                                 surf->bpe, &surf->u.gfx9.color.display_dcc_equation,
-                                 dst_dcc_pitch, dst_dcc_height, zero, /* DCC slice size */
-                                 nir_channel(&b, coord, 0), nir_channel(&b, coord, 1), /* x, y */
-                                 zero, zero, zero); /* z, sample, pipe_xor */
-   nir_store_ssbo(&b, value, zero, dst_offset, .write_mask=0x1, .align_mul=1);
+   nir_def *dst_offset = ac_nir_dcc_addr_from_coord(
+      &b, sctx->screen->info.gfx_level, sctx->screen->info.gb_addr_config, surf->bpe,
+      &surf->u.gfx9.color.display_dcc_equation, dst_dcc_pitch, dst_dcc_height,
+      zero,                                                 /* DCC slice size */
+      nir_channel(&b, coord, 0), nir_channel(&b, coord, 1), /* x, y */
+      zero, zero, zero);                                    /* z, sample, pipe_xor */
+   nir_store_ssbo(&b, value, zero, dst_offset, .write_mask = 0x1, .align_mul = 1);
 
    return si_create_shader_state(sctx, b.shader);
 }
 
-void *gfx9_create_clear_dcc_msaa_cs(struct si_context *sctx, struct si_texture *tex)
+void *
+gfx9_create_clear_dcc_msaa_cs(struct si_context *sctx, struct si_texture *tex)
 {
    nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, sctx->screen->nir_options,
                                                   "clear_dcc_msaa");
@@ -110,29 +114,28 @@ void *gfx9_create_clear_dcc_msaa_cs(struct si_context *sctx, struct si_texture *
    /* Multiply the coordinates by the DCC block size (they are DCC block coordinates). */
    coord = nir_imul(&b, coord,
                     nir_imm_ivec3(&b, tex->surface.u.gfx9.color.dcc_block_width,
-                                      tex->surface.u.gfx9.color.dcc_block_height,
-                                      tex->surface.u.gfx9.color.dcc_block_depth));
+                                  tex->surface.u.gfx9.color.dcc_block_height,
+                                  tex->surface.u.gfx9.color.dcc_block_depth));
 
-   nir_def *offset =
-      ac_nir_dcc_addr_from_coord(&b, sctx->screen->info.gfx_level,
-                                 sctx->screen->info.gb_addr_config, tex->surface.bpe,
-                                 &tex->surface.u.gfx9.color.dcc_equation,
-                                 dcc_pitch, dcc_height, zero, /* DCC slice size */
-                                 nir_channel(&b, coord, 0), nir_channel(&b, coord, 1), /* x, y */
-                                 tex->buffer.b.b.array_size > 1 ? nir_channel(&b, coord, 2) : zero, /* z */
-                                 zero, pipe_xor); /* sample, pipe_xor */
+   nir_def *offset = ac_nir_dcc_addr_from_coord(
+      &b, sctx->screen->info.gfx_level, sctx->screen->info.gb_addr_config, tex->surface.bpe,
+      &tex->surface.u.gfx9.color.dcc_equation, dcc_pitch, dcc_height, zero, /* DCC slice size */
+      nir_channel(&b, coord, 0), nir_channel(&b, coord, 1),                 /* x, y */
+      tex->buffer.b.b.array_size > 1 ? nir_channel(&b, coord, 2) : zero,    /* z */
+      zero, pipe_xor);                                                      /* sample, pipe_xor */
 
    /* The trick here is that DCC elements for an even and the next odd sample are next to each other
     * in memory, so we only need to compute the address for sample 0 and the next DCC byte is always
     * sample 1. That's why the clear value has 2 bytes - we're clearing 2 samples at the same time.
     */
-   nir_store_ssbo(&b, clear_value, zero, offset, .write_mask=0x1, .align_mul=2);
+   nir_store_ssbo(&b, clear_value, zero, offset, .write_mask = 0x1, .align_mul = 2);
 
    return si_create_shader_state(sctx, b.shader);
 }
 
 /* Create a compute shader implementing clear_buffer or copy_buffer. */
-void *si_create_clear_buffer_rmw_cs(struct si_context *sctx)
+void *
+si_create_clear_buffer_rmw_cs(struct si_context *sctx)
 {
    nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, sctx->screen->nir_options,
                                                   "clear_buffer_rmw_cs");
@@ -168,14 +171,16 @@ void *si_create_clear_buffer_rmw_cs(struct si_context *sctx)
  * VS passes its outputs to TES directly, so the fixed-function shader only
  * has to write TESSOUTER and TESSINNER.
  */
-void *si_create_passthrough_tcs(struct si_context *sctx)
+void *
+si_create_passthrough_tcs(struct si_context *sctx)
 {
    unsigned locations[PIPE_MAX_SHADER_OUTPUTS];
    unsigned num_outputs = 0;
    struct si_shader_info *info = &sctx->shader.vs.cso->info;
 
-   u_foreach_bit64_two_masks(slot, info->base.outputs_written,
-                             VARYING_SLOT_VAR0_16BIT, info->base.outputs_written_16bit) {
+   u_foreach_bit64_two_masks(slot, info->base.outputs_written, VARYING_SLOT_VAR0_16BIT,
+                             info->base.outputs_written_16bit)
+   {
       locations[num_outputs++] = slot;
    }
 
@@ -190,7 +195,8 @@ void *si_create_passthrough_tcs(struct si_context *sctx)
 /* Store the clear color at the beginning of every 256B block. This is required when we clear DCC
  * to GFX11_DCC_CLEAR_SINGLE.
  */
-void *si_clear_image_dcc_single_shader(struct si_context *sctx, bool is_msaa, unsigned wg_dim)
+void *
+si_clear_image_dcc_single_shader(struct si_context *sctx, bool is_msaa, unsigned wg_dim)
 {
    nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, sctx->screen->nir_options,
                                                   "write_clear_color_dcc_single_%swgdim-%d",
@@ -229,7 +235,8 @@ void *si_clear_image_dcc_single_shader(struct si_context *sctx, bool is_msaa, un
    return si_create_shader_state(sctx, b.shader);
 }
 
-void *si_create_ubyte_to_ushort_compute_shader(struct si_context *sctx)
+void *
+si_create_ubyte_to_ushort_compute_shader(struct si_context *sctx)
 {
    nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, sctx->screen->nir_options,
                                                   "ubyte_to_ushort");
@@ -241,10 +248,10 @@ void *si_create_ubyte_to_ushort_compute_shader(struct si_context *sctx)
    nir_def *load_address = ac_get_global_ids(&b, 1, 32);
    nir_def *store_address = nir_imul_imm(&b, load_address, 2);
 
-   nir_def *ubyte_value = nir_load_ssbo(&b, 1, 8, nir_imm_int(&b, 1),
-                                        load_address, .access = ACCESS_RESTRICT);
-   nir_store_ssbo(&b, nir_u2u16(&b, ubyte_value), nir_imm_int(&b, 0),
-                  store_address, .access = ACCESS_RESTRICT);
+   nir_def *ubyte_value =
+      nir_load_ssbo(&b, 1, 8, nir_imm_int(&b, 1), load_address, .access = ACCESS_RESTRICT);
+   nir_store_ssbo(&b, nir_u2u16(&b, ubyte_value), nir_imm_int(&b, 0), store_address,
+                  .access = ACCESS_RESTRICT);
 
    return si_create_shader_state(sctx, b.shader);
 }
@@ -255,10 +262,12 @@ void *si_create_ubyte_to_ushort_compute_shader(struct si_context *sctx)
  *
  * After the shader finishes, FMASK should be cleared to identity.
  */
-void *si_create_fmask_expand_cs(struct si_context *sctx, unsigned num_samples, bool is_array)
+void *
+si_create_fmask_expand_cs(struct si_context *sctx, unsigned num_samples, bool is_array)
 {
-   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, sctx->screen->nir_options,
-                                                  "create_fmask_expand_cs%s", is_array ? "_array" : "");
+   nir_builder b =
+      nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, sctx->screen->nir_options,
+                                     "create_fmask_expand_cs%s", is_array ? "_array" : "");
    b.shader->info.workgroup_size[0] = 8;
    b.shader->info.workgroup_size[1] = 8;
    b.shader->info.workgroup_size[2] = 1;
@@ -269,7 +278,8 @@ void *si_create_fmask_expand_cs(struct si_context *sctx, unsigned num_samples, b
 
    b.shader->info.num_images = 1;
 
-   const struct glsl_type *img_type = glsl_image_type(GLSL_SAMPLER_DIM_MS, is_array, GLSL_TYPE_FLOAT);
+   const struct glsl_type *img_type =
+      glsl_image_type(GLSL_SAMPLER_DIM_MS, is_array, GLSL_TYPE_FLOAT);
    nir_variable *img = nir_variable_create(b.shader, nir_var_image, img_type, "image");
    img->data.access = ACCESS_RESTRICT;
 
@@ -292,17 +302,15 @@ void *si_create_fmask_expand_cs(struct si_context *sctx, unsigned num_samples, b
       coord[i] = nir_vec4(&b, nir_channel(&b, address, 0), nir_channel(&b, address, 1), z,
                           nir_undef(&b, 1, 32));
       values[i] = nir_image_deref_load(&b, 4, 32, img_deref, coord[i], sample, zero_lod,
-                                          .access = ACCESS_RESTRICT,
-                                          .image_dim = GLSL_SAMPLER_DIM_2D,
-                                          .image_array = is_array);
+                                       .access = ACCESS_RESTRICT, .image_dim = GLSL_SAMPLER_DIM_2D,
+                                       .image_array = is_array);
    }
 
    /* Store samples, ignoring FMASK. */
    for (unsigned i = 0; i < num_samples; i++) {
       nir_def *sample = nir_imm_int(&b, i);
       nir_image_deref_store(&b, img_deref, coord[i], sample, values[i], zero_lod,
-                            .access = ACCESS_RESTRICT,
-                            .image_dim = GLSL_SAMPLER_DIM_2D,
+                            .access = ACCESS_RESTRICT, .image_dim = GLSL_SAMPLER_DIM_2D,
                             .image_array = is_array);
    }
 
@@ -310,7 +318,8 @@ void *si_create_fmask_expand_cs(struct si_context *sctx, unsigned num_samples, b
 }
 
 /* This is just a pass-through shader with 1-3 MOV instructions. */
-void *si_get_blitter_vs(struct si_context *sctx, enum blitter_attrib_type type, unsigned num_layers)
+void *
+si_get_blitter_vs(struct si_context *sctx, enum blitter_attrib_type type, unsigned num_layers)
 {
    unsigned vs_blit_property;
    void **vs;
@@ -338,25 +347,23 @@ void *si_get_blitter_vs(struct si_context *sctx, enum blitter_attrib_type type, 
    if (sctx->gfx_level >= GFX11 && type != UTIL_BLITTER_ATTRIB_NONE)
       vs_blit_property++;
 
-   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_VERTEX, sctx->screen->nir_options,
-                                                  "get_blitter_vs_type-%d_layers-%d",
-                                                  type, num_layers   );
+   nir_builder b =
+      nir_builder_init_simple_shader(MESA_SHADER_VERTEX, sctx->screen->nir_options,
+                                     "get_blitter_vs_type-%d_layers-%d", type, num_layers);
 
    /* Tell the shader to load VS inputs from SGPRs: */
    b.shader->info.vs.blit_sgprs_amd = vs_blit_property;
    b.shader->info.vs.window_space_position = true;
    b.shader->info.io_lowered = true;
 
-   nir_def *pos = nir_load_input(&b, 4, 32, nir_imm_int(&b, 0),
-                                 .io_semantics.location = VERT_ATTRIB_GENERIC0);
-   nir_store_output(&b, pos, nir_imm_int(&b, 0),
-                    .io_semantics.location = VARYING_SLOT_POS);
+   nir_def *pos =
+      nir_load_input(&b, 4, 32, nir_imm_int(&b, 0), .io_semantics.location = VERT_ATTRIB_GENERIC0);
+   nir_store_output(&b, pos, nir_imm_int(&b, 0), .io_semantics.location = VARYING_SLOT_POS);
 
    if (type != UTIL_BLITTER_ATTRIB_NONE) {
       nir_def *attr = nir_load_input(&b, 4, 32, nir_imm_int(&b, 0),
                                      .io_semantics.location = VERT_ATTRIB_GENERIC1);
-      nir_store_output(&b, attr, nir_imm_int(&b, 0),
-                       .io_semantics.location = VARYING_SLOT_VAR0);
+      nir_store_output(&b, attr, nir_imm_int(&b, 0), .io_semantics.location = VARYING_SLOT_VAR0);
    }
 
    if (num_layers > 1) {
@@ -399,7 +406,8 @@ void *si_get_blitter_vs(struct si_context *sctx, enum blitter_attrib_type type, 
  *  1.z = pair_count
  *
  */
-void *si_create_query_result_cs(struct si_context *sctx)
+void *
+si_create_query_result_cs(struct si_context *sctx)
 {
    nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, sctx->screen->nir_options,
                                                   "create_query_result_cs");
@@ -442,7 +450,8 @@ void *si_create_query_result_cs(struct si_context *sctx)
     *       ...
     */
    nir_def *is_one_dword_result = nir_i2b(&b, nir_iand(&b, b0_bitfield, sixteen));
-   nir_if *if_one_dword_result = nir_push_if(&b, is_one_dword_result); {
+   nir_if *if_one_dword_result = nir_push_if(&b, is_one_dword_result);
+   {
 
       /*   int32_t value = load_ssbo(0, fence_offset);
        *   z = ~(value >> 31);
@@ -458,13 +467,16 @@ void *si_create_query_result_cs(struct si_context *sctx)
        *       y = result[1];
        *    }
        */
-      nir_if *if_negative = nir_push_if(&b, nir_ilt(&b, value, zero)); {
+      nir_if *if_negative = nir_push_if(&b, nir_ilt(&b, value, zero));
+      {
          nir_def *result = nir_load_ssbo(&b, 2, 32, zero, zero);
          nir_store_var(&b, x, nir_channel(&b, result, 0), 0x1);
          nir_store_var(&b, y, nir_channel(&b, result, 1), 0x1);
       }
       nir_pop_if(&b, if_negative);
-   } nir_push_else(&b, if_one_dword_result); {
+   }
+   nir_push_else(&b, if_one_dword_result);
+   {
 
       /* } else {
        *    x = 0; y = 0;
@@ -481,7 +493,8 @@ void *si_create_query_result_cs(struct si_context *sctx)
        *    }
        */
       nir_def *is_prev_acc_result = nir_i2b(&b, nir_iand(&b, b0_bitfield, one));
-      nir_if *if_prev_acc_result = nir_push_if(&b, is_prev_acc_result); {
+      nir_if *if_prev_acc_result = nir_push_if(&b, is_prev_acc_result);
+      {
          nir_def *result = nir_load_ssbo(&b, 3, 32, one, zero);
          nir_store_var(&b, x, nir_channel(&b, result, 0), 0x1);
          nir_store_var(&b, y, nir_channel(&b, result, 1), 0x1);
@@ -495,7 +508,8 @@ void *si_create_query_result_cs(struct si_context *sctx)
        *    ...
        */
       nir_def *z_value = nir_load_var(&b, z);
-      nir_if *if_not_z = nir_push_if(&b, nir_ieq(&b, z_value, zero)); {
+      nir_if *if_not_z = nir_push_if(&b, nir_ieq(&b, z_value, zero));
+      {
          nir_variable *outer_loop_iter =
             nir_local_variable_create(e, glsl_uint_type(), "outer_loop_iter");
          nir_store_var(&b, outer_loop_iter, zero, 0x1);
@@ -506,7 +520,8 @@ void *si_create_query_result_cs(struct si_context *sctx)
           *   while (result_index <= result_count) {
           *      ...
           */
-         nir_loop *loop_outer = nir_push_loop(&b); {
+         nir_loop *loop_outer = nir_push_loop(&b);
+         {
             nir_def *result_index = nir_load_var(&b, outer_loop_iter);
             nir_def *is_result_index_out_of_bound =
                nir_uge(&b, result_index, nir_channel(&b, buff_0, 2));
@@ -542,7 +557,8 @@ void *si_create_query_result_cs(struct si_context *sctx)
              *    do {
              *       ...
              */
-            nir_loop *loop_inner = nir_push_loop(&b); {
+            nir_loop *loop_inner = nir_push_loop(&b);
+            {
                nir_def *pitch_inner_loop = nir_load_var(&b, pitch);
                nir_def *i = nir_load_var(&b, inner_loop_iter);
 
@@ -566,7 +582,8 @@ void *si_create_query_result_cs(struct si_context *sctx)
                 */
                nir_def *difference;
                nir_def *is_so_overflow_mode = nir_i2b(&b, nir_iand_imm(&b, b0_bitfield, 256));
-               nir_if *if_so_overflow_mode = nir_push_if(&b, is_so_overflow_mode); {
+               nir_if *if_so_overflow_mode = nir_push_if(&b, is_so_overflow_mode);
+               {
                   first = nir_load_ssbo(&b, 1, 64, zero, nir_iadd(&b, pitch_inner_loop, eight));
                   second = nir_load_ssbo(&b, 1, 64, zero, nir_iadd(&b, new_pitch, eight));
                   nir_def *end_half_pair = nir_isub(&b, second, first);
@@ -575,11 +592,9 @@ void *si_create_query_result_cs(struct si_context *sctx)
                nir_pop_if(&b, if_so_overflow_mode);
 
                /* uint64_t sum = (x | (uint64_t) y << 32) + difference; */
-               nir_def *sum = nir_iadd(&b,
-                                       nir_pack_64_2x32_split(&b,
-                                                              nir_load_var(&b, x),
-                                                              nir_load_var(&b, y)),
-                                       nir_if_phi(&b, difference, start_half_pair));
+               nir_def *sum =
+                  nir_iadd(&b, nir_pack_64_2x32_split(&b, nir_load_var(&b, x), nir_load_var(&b, y)),
+                           nir_if_phi(&b, difference, start_half_pair));
                sum = nir_unpack_64_2x32(&b, sum);
 
                /* Increment inner loop iterator.
@@ -591,9 +606,8 @@ void *si_create_query_result_cs(struct si_context *sctx)
                /* Update pitch value.
                 *    pitch = i * pair_stride + pitch;
                 */
-               nir_def *incremented_pitch = nir_iadd(&b,
-                                             nir_imul(&b, i, nir_channel(&b, buff_1, 1)),
-                                             pitch_outer_loop);
+               nir_def *incremented_pitch =
+                  nir_iadd(&b, nir_imul(&b, i, nir_channel(&b, buff_1, 1)), pitch_outer_loop);
                nir_store_var(&b, pitch, incremented_pitch, 0x1);
 
                /* Update x and y.
@@ -604,7 +618,7 @@ void *si_create_query_result_cs(struct si_context *sctx)
                nir_store_var(&b, y, nir_channel(&b, sum, 1), 0x1);
 
                /* } while (i < pair_count);
-               */
+                */
                nir_def *is_pair_count_exceeded = nir_uge(&b, i, nir_channel(&b, buff_1, 2));
                nir_break_if(&b, is_pair_count_exceeded);
             }
@@ -630,9 +644,12 @@ void *si_create_query_result_cs(struct si_context *sctx)
     *       store_ssbo(<x, y, z>, 2, 0);
     */
    nir_def *is_acc_chaining = nir_i2b(&b, nir_iand(&b, b0_bitfield, two));
-   nir_if *if_acc_chaining = nir_push_if(&b, is_acc_chaining); {
+   nir_if *if_acc_chaining = nir_push_if(&b, is_acc_chaining);
+   {
       nir_store_ssbo(&b, nir_vec3(&b, x_value, y_value, z_value), two, zero);
-   } nir_push_else(&b, if_acc_chaining); {
+   }
+   nir_push_else(&b, if_acc_chaining);
+   {
 
       /* Store result availability.
        *    } else {
@@ -641,7 +658,8 @@ void *si_create_query_result_cs(struct si_context *sctx)
        *          ...
        */
       nir_def *is_result_available = nir_i2b(&b, nir_iand(&b, b0_bitfield, four));
-      nir_if *if_result_available = nir_push_if(&b, is_result_available); {
+      nir_if *if_result_available = nir_push_if(&b, is_result_available);
+      {
          nir_store_ssbo(&b, nir_iand(&b, nir_inot(&b, z_value), one), two, zero);
 
          /* Store full 64 bits result.
@@ -650,19 +668,22 @@ void *si_create_query_result_cs(struct si_context *sctx)
           *    }
           */
          nir_def *is_result_64_bits = nir_i2b(&b, nir_iand(&b, b0_bitfield, sixty_four));
-         nir_if *if_result_64_bits = nir_push_if(&b, is_result_64_bits); {
-            nir_store_ssbo(&b, nir_imm_ivec2(&b, 0, 0), two, zero,
-                           .write_mask = (1u << 1));
+         nir_if *if_result_64_bits = nir_push_if(&b, is_result_64_bits);
+         {
+            nir_store_ssbo(&b, nir_imm_ivec2(&b, 0, 0), two, zero, .write_mask = (1u << 1));
          }
          nir_pop_if(&b, if_result_64_bits);
-      } nir_push_else(&b, if_result_available); {
+      }
+      nir_push_else(&b, if_result_available);
+      {
 
          /* } else {
           *    if (~z) {
           *       ...
           */
          nir_def *is_bitwise_not_z = nir_i2b(&b, nir_inot(&b, z_value));
-         nir_if *if_bitwise_not_z = nir_push_if(&b, is_bitwise_not_z); {
+         nir_if *if_bitwise_not_z = nir_push_if(&b, is_bitwise_not_z);
+         {
             nir_def *ts_x, *ts_y;
 
             /* Apply timestamp conversion.
@@ -674,7 +695,8 @@ void *si_create_query_result_cs(struct si_context *sctx)
              *    }
              */
             nir_def *is_apply_timestamp = nir_i2b(&b, nir_iand_imm(&b, b0_bitfield, 32));
-            nir_if *if_apply_timestamp = nir_push_if(&b, is_apply_timestamp); {
+            nir_if *if_apply_timestamp = nir_push_if(&b, is_apply_timestamp);
+            {
                /* Add the frequency into the shader for timestamp conversion
                 * so that the backend can use the full range of optimizations
                 * for divide-by-constant.
@@ -682,9 +704,8 @@ void *si_create_query_result_cs(struct si_context *sctx)
                nir_def *clock_crystal_frequency =
                   nir_imm_int64(&b, sctx->screen->info.clock_crystal_freq);
 
-               nir_def *xy_million = nir_imul(&b,
-                                           nir_pack_64_2x32_split(&b, x_value, y_value),
-                                           nir_imm_int64(&b, 1000000));
+               nir_def *xy_million = nir_imul(&b, nir_pack_64_2x32_split(&b, x_value, y_value),
+                                              nir_imm_int64(&b, 1000000));
                nir_def *ts_converted = nir_udiv(&b, xy_million, clock_crystal_frequency);
                ts_converted = nir_unpack_64_2x32(&b, ts_converted);
                ts_x = nir_channel(&b, ts_converted, 0);
@@ -709,9 +730,12 @@ void *si_create_query_result_cs(struct si_context *sctx)
              * }
              */
             nir_def *is_result_64_bits = nir_i2b(&b, nir_iand(&b, b0_bitfield, sixty_four));
-            nir_if *if_result_64_bits = nir_push_if(&b, is_result_64_bits); {
+            nir_if *if_result_64_bits = nir_push_if(&b, is_result_64_bits);
+            {
                nir_store_ssbo(&b, nir_vec2(&b, nx, ny), two, zero);
-            } nir_push_else(&b, if_result_64_bits); {
+            }
+            nir_push_else(&b, if_result_64_bits);
+            {
 
                /* Clamping.
                 *    } else {
@@ -764,7 +788,8 @@ void *si_create_query_result_cs(struct si_context *sctx)
  *          2: write next summary buffer
  *  0.w = result_count
  */
-void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
+void *
+gfx11_create_sh_query_result_cs(struct si_context *sctx)
 {
    nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, sctx->screen->nir_options,
                                                   "gfx11_create_sh_query_result_cs");
@@ -798,10 +823,11 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
     * }
     */
    nir_def *is_prev_summary_buffer = nir_i2b(&b, nir_iand(&b, nir_channel(&b, buff_0, 2), one));
-   nir_if *if_prev_summary_buffer = nir_push_if(&b, is_prev_summary_buffer); {
+   nir_if *if_prev_summary_buffer = nir_push_if(&b, is_prev_summary_buffer);
+   {
       nir_def *result = nir_load_ssbo(&b, 2, 32, one, zero);
-         nir_store_var(&b, acc_result, nir_channel(&b, result, 0), 0x1);
-         nir_store_var(&b, acc_missing, nir_channel(&b, result, 1), 0x1);
+      nir_store_var(&b, acc_result, nir_channel(&b, result, 0), 0x1);
+      nir_store_var(&b, acc_missing, nir_channel(&b, result, 1), 0x1);
    }
    nir_pop_if(&b, if_prev_summary_buffer);
 
@@ -812,11 +838,11 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
    nir_def *is_overflow = nir_uge(&b, mode, two);
 
    /* uint32_t result_remaining = (is_overflow && acc_result) ? 0 : result_count; */
-   nir_variable *result_remaining = nir_local_variable_create(e, glsl_uint_type(), "result_remaining");
+   nir_variable *result_remaining =
+      nir_local_variable_create(e, glsl_uint_type(), "result_remaining");
    nir_variable *base_offset = nir_local_variable_create(e, glsl_uint_type(), "base_offset");
-   nir_def *state = nir_iand(&b,
-                             nir_isub(&b, zero, nir_b2i32(&b, is_overflow)),
-                             nir_load_var(&b, acc_result));
+   nir_def *state =
+      nir_iand(&b, nir_isub(&b, zero, nir_b2i32(&b, is_overflow)), nir_load_var(&b, acc_result));
    nir_def *value = nir_bcsel(&b, nir_i2b(&b, state), zero, nir_channel(&b, buff_0, 3));
    nir_store_var(&b, result_remaining, value, 0x1);
 
@@ -827,7 +853,8 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
     *   while (!result_remaining) {
     *      ...
     */
-   nir_loop *loop_outer = nir_push_loop(&b); {
+   nir_loop *loop_outer = nir_push_loop(&b);
+   {
       nir_def *condition = nir_load_var(&b, result_remaining);
       nir_break_if(&b, nir_ieq(&b, condition, zero));
 
@@ -837,9 +864,9 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
 
       /* uint32_t fence = load_ssbo(0, base_offset + sizeof(gfx11_sh_query_buffer_mem.stream)); */
       nir_def *b_offset = nir_load_var(&b, base_offset);
-      uint64_t buffer_mem_stream_size = sizeof(((struct gfx11_sh_query_buffer_mem*)0)->stream);
-      nir_def *fence = nir_load_ssbo(&b, 1, 32, zero,
-                                    nir_iadd_imm(&b, b_offset, buffer_mem_stream_size));
+      uint64_t buffer_mem_stream_size = sizeof(((struct gfx11_sh_query_buffer_mem *)0)->stream);
+      nir_def *fence =
+         nir_load_ssbo(&b, 1, 32, zero, nir_iadd_imm(&b, b_offset, buffer_mem_stream_size));
 
       /* if (!fence) {
        *    acc_missing = ~0u;
@@ -858,7 +885,8 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
        *    acc_result += buffer[0]@stream_offset;
        * }
        */
-      nir_if *if_sum_up_counts = nir_push_if(&b, nir_ieq(&b, mode, zero)); {
+      nir_if *if_sum_up_counts = nir_push_if(&b, nir_ieq(&b, mode, zero));
+      {
          nir_def *x_value = nir_load_ssbo(&b, 1, 32, zero, s_offset);
          x_value = nir_iadd(&b, nir_load_var(&b, acc_result), x_value);
          nir_store_var(&b, acc_result, x_value, 0x1);
@@ -869,12 +897,12 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
        *    uint32_t count = (config & 1) ? 4 : 1;
        *    ...
        */
-      nir_if *if_overflow = nir_push_if(&b, is_overflow); {
+      nir_if *if_overflow = nir_push_if(&b, is_overflow);
+      {
          nir_def *is_result_available = nir_i2b(&b, nir_iand(&b, mode, one));
          nir_def *initial_count = nir_bcsel(&b, is_result_available, four, one);
 
-         nir_variable *count =
-            nir_local_variable_create(e, glsl_uint_type(), "count");
+         nir_variable *count = nir_local_variable_create(e, glsl_uint_type(), "count");
          nir_store_var(&b, count, initial_count, 0x1);
 
          nir_variable *stream_offset =
@@ -885,12 +913,12 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
           *    do {
           *       ...
           */
-         nir_loop *loop_inner = nir_push_loop(&b); {
+         nir_loop *loop_inner = nir_push_loop(&b);
+         {
             /* uint32_t buffer[4] = load_ssbo(0, stream_offset + 2 * sizeof(uint64_t)); */
             nir_def *stream_offset_value = nir_load_var(&b, stream_offset);
-            nir_def *buffer =
-               nir_load_ssbo(&b, 4, 32, zero,
-                             nir_iadd_imm(&b, stream_offset_value, 2 * sizeof(uint64_t)));
+            nir_def *buffer = nir_load_ssbo(
+               &b, 4, 32, zero, nir_iadd_imm(&b, stream_offset_value, 2 * sizeof(uint64_t)));
 
             /* if (generated != emitted) {
              *    acc_result = 1;
@@ -900,7 +928,8 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
              */
             nir_def *generated = nir_channel(&b, buffer, 0);
             nir_def *emitted = nir_channel(&b, buffer, 2);
-            nir_if *if_not_equal = nir_push_if(&b, nir_ine(&b, generated, emitted)); {
+            nir_if *if_not_equal = nir_push_if(&b, nir_ine(&b, generated, emitted));
+            {
                nir_store_var(&b, acc_result, one, 0x1);
                nir_store_var(&b, base_offset, zero, 0x1);
                nir_jump(&b, nir_jump_break);
@@ -909,7 +938,7 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
 
             /* stream_offset += sizeof(gfx11_sh_query_buffer_mem.stream[0]); */
             uint64_t buffer_mem_stream0_size =
-               sizeof(((struct gfx11_sh_query_buffer_mem*)0)->stream[0]);
+               sizeof(((struct gfx11_sh_query_buffer_mem *)0)->stream[0]);
             stream_offset_value = nir_iadd_imm(&b, stream_offset_value, buffer_mem_stream0_size);
             nir_store_var(&b, stream_offset, stream_offset_value, 0x1);
 
@@ -926,7 +955,8 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
 
       /* base_offset += sizeof(gfx11_sh_query_buffer_mem); */
       nir_def *buffer_mem_size = nir_imm_int(&b, sizeof(struct gfx11_sh_query_buffer_mem));
-      nir_store_var(&b, base_offset, nir_iadd(&b, nir_load_var(&b, base_offset), buffer_mem_size), 0x1);
+      nir_store_var(&b, base_offset, nir_iadd(&b, nir_load_var(&b, base_offset), buffer_mem_size),
+                    0x1);
    }
    nir_pop_loop(&b, loop_outer); /* Outer loop end */
 
@@ -938,9 +968,12 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
     *    ...
     */
    nir_def *is_write_summary_buffer = nir_i2b(&b, nir_iand(&b, nir_channel(&b, buff_0, 2), two));
-   nir_if *if_write_summary_buffer = nir_push_if(&b, is_write_summary_buffer); {
+   nir_if *if_write_summary_buffer = nir_push_if(&b, is_write_summary_buffer);
+   {
       nir_store_ssbo(&b, nir_vec2(&b, acc_result_value, y_value), two, zero);
-   } nir_push_else(&b, if_write_summary_buffer); {
+   }
+   nir_push_else(&b, if_write_summary_buffer);
+   {
 
       /* } else {
        *    if ((config & 7) == 1) {
@@ -951,7 +984,8 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
        */
       nir_def *is_result_available = nir_ieq(&b, mode, one);
       nir_def *is_zero = nir_ieq(&b, y_value, zero);
-      acc_result_value = nir_bcsel(&b, is_result_available, nir_b2i32(&b, is_zero), acc_result_value);
+      acc_result_value =
+         nir_bcsel(&b, is_result_available, nir_b2i32(&b, is_zero), acc_result_value);
       nir_def *ny = nir_bcsel(&b, is_result_available, zero, y_value);
 
       /* if (!acc_missing) {
@@ -961,11 +995,13 @@ void *gfx11_create_sh_query_result_cs(struct si_context *sctx)
        *    }
        * }
        */
-      nir_if *if_zero = nir_push_if(&b, nir_ieq(&b, ny, zero)); {
+      nir_if *if_zero = nir_push_if(&b, nir_ieq(&b, ny, zero));
+      {
          nir_store_ssbo(&b, acc_result_value, two, zero);
 
          nir_def *is_so_any_overflow = nir_i2b(&b, nir_iand_imm(&b, nir_channel(&b, buff_0, 0), 8));
-         nir_if *if_so_any_overflow = nir_push_if(&b, is_so_any_overflow); {
+         nir_if *if_so_any_overflow = nir_push_if(&b, is_so_any_overflow);
+         {
             nir_store_ssbo(&b, zero, two, four);
          }
          nir_pop_if(&b, if_so_any_overflow);

@@ -2,22 +2,20 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_shader_internal.h"
 #include "nir_builder.h"
+#include "si_shader_internal.h"
 
-static nir_def *load_input(nir_builder *b, nir_intrinsic_instr *orig,
-                           unsigned location, bool flat)
+static nir_def *
+load_input(nir_builder *b, nir_intrinsic_instr *orig, unsigned location, bool flat)
 {
    if (flat) {
       return nir_load_input(b, orig->def.num_components, orig->def.bit_size,
-                            nir_get_io_offset_src(orig)->ssa,
-                            .io_semantics.location = location,
+                            nir_get_io_offset_src(orig)->ssa, .io_semantics.location = location,
                             .component = nir_intrinsic_component(orig));
    } else {
-      return nir_load_interpolated_input(b, orig->def.num_components, orig->def.bit_size,
-                                         orig->src[0].ssa, orig->src[1].ssa,
-                                         .io_semantics.location = location,
-                                         .component = nir_intrinsic_component(orig));
+      return nir_load_interpolated_input(
+         b, orig->def.num_components, orig->def.bit_size, orig->src[0].ssa, orig->src[1].ssa,
+         .io_semantics.location = location, .component = nir_intrinsic_component(orig));
    }
 }
 
@@ -27,7 +25,8 @@ typedef struct {
    bool back_color_added[2];
 } lower_color_state;
 
-static bool lower_flatshade_twoside(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+static bool
+lower_flatshade_twoside(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 {
    lower_color_state *state = (lower_color_state *)data;
    struct si_shader *shader = state->shader;
@@ -42,8 +41,9 @@ static bool lower_flatshade_twoside(nir_builder *b, nir_intrinsic_instr *intr, v
       return false;
 
    enum glsl_interp_mode interp_mode =
-      intr->intrinsic == nir_intrinsic_load_input ? INTERP_MODE_FLAT :
-         nir_intrinsic_interp_mode(nir_def_as_intrinsic(intr->src[0].ssa));
+      intr->intrinsic == nir_intrinsic_load_input
+         ? INTERP_MODE_FLAT
+         : nir_intrinsic_interp_mode(nir_def_as_intrinsic(intr->src[0].ssa));
    unsigned i = sem.location - VARYING_SLOT_COL0;
    bool progress = false;
 
@@ -72,7 +72,8 @@ static bool lower_flatshade_twoside(nir_builder *b, nir_intrinsic_instr *intr, v
             state->front_color_removed[i] = true;
             state->back_color_added[i] = true;
          } else if (shader->key.ps.opt.force_front_face_input == 0) {
-            /* The front face flag is non-constant. Load the back color too and select between them. */
+            /* The front face flag is non-constant. Load the back color too and select between them.
+             */
             b->cursor = nir_after_instr(&intr->instr);
             nir_def *def = nir_bcsel(b, nir_load_front_face(b, 1), &intr->def,
                                      load_input(b, intr, VARYING_SLOT_BFC0 + i, true));
@@ -105,7 +106,8 @@ static bool lower_flatshade_twoside(nir_builder *b, nir_intrinsic_instr *intr, v
             state->front_color_removed[i] = true;
             state->back_color_added[i] = true;
          } else if (shader->key.ps.opt.force_front_face_input == 0) {
-            /* The front face flag is non-constant. Load the back color too and select between them. */
+            /* The front face flag is non-constant. Load the back color too and select between them.
+             */
             b->cursor = nir_after_instr(&intr->instr);
             nir_def *def = nir_bcsel(b, nir_load_front_face(b, 1), &intr->def,
                                      load_input(b, intr, VARYING_SLOT_BFC0 + i, false));
@@ -119,12 +121,13 @@ static bool lower_flatshade_twoside(nir_builder *b, nir_intrinsic_instr *intr, v
    return progress;
 }
 
-bool si_nir_lower_color_flatshade_twoside(nir_shader *nir, struct si_shader *shader)
+bool
+si_nir_lower_color_flatshade_twoside(nir_shader *nir, struct si_shader *shader)
 {
    lower_color_state state = {.shader = shader};
 
-   bool progress = nir_shader_intrinsics_pass(nir, lower_flatshade_twoside,
-                                              nir_metadata_control_flow, &state);
+   bool progress =
+      nir_shader_intrinsics_pass(nir, lower_flatshade_twoside, nir_metadata_control_flow, &state);
 
    for (unsigned i = 0; i < 2; i++) {
       if (state.front_color_removed[i] && nir->info.inputs_read & (VARYING_BIT_COL0 << i)) {

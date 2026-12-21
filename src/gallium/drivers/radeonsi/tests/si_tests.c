@@ -24,7 +24,8 @@ static const struct debug_named_value test_options[] = {
    DEBUG_NAMED_VALUE_END /* must be last */
 };
 
-void si_run_tests(struct si_screen *sscreen)
+void
+si_run_tests(struct si_screen *sscreen)
 {
    uint64_t test_flags = debug_get_flags_option("AMD_TEST", test_options, 0);
 

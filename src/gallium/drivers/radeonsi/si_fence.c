@@ -4,13 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_pipe.h"
 #include "gfx/si_gfx.h"
-#include "ac_cmdbuf_cp.h"
 #include "util/os_time.h"
 #include "util/u_memory.h"
 #include "util/u_queue.h"
 #include "util/u_upload_mgr.h"
+#include "ac_cmdbuf_cp.h"
+#include "si_pipe.h"
 
 #include <libsync.h>
 
@@ -35,8 +35,7 @@ struct si_fence {
 };
 
 uint64_t
-si_get_eop_bug_va(struct si_context *ctx, struct si_resource *buf,
-                  unsigned query_type)
+si_get_eop_bug_va(struct si_context *ctx, struct si_resource *buf, unsigned query_type)
 {
    bool compute_ib = !ctx->is_gfx_queue;
    uint64_t eop_bug_va = 0;
@@ -60,13 +59,11 @@ si_get_eop_bug_va(struct si_context *ctx, struct si_resource *buf,
          } else {
             assert(ctx->screen->info.has_tmz_support);
             if (!ctx->eop_bug_scratch_tmz)
-               ctx->eop_bug_scratch_tmz =
-                  si_aligned_buffer_create(&sscreen->b,
-                                           PIPE_RESOURCE_FLAG_ENCRYPTED |
-                                           PIPE_RESOURCE_FLAG_UNMAPPABLE |
-                                           SI_RESOURCE_FLAG_DRIVER_INTERNAL,
-                                           PIPE_USAGE_DEFAULT,
-                                           16 * sscreen->info.max_render_backends, 256);
+               ctx->eop_bug_scratch_tmz = si_aligned_buffer_create(
+                  &sscreen->b,
+                  PIPE_RESOURCE_FLAG_ENCRYPTED | PIPE_RESOURCE_FLAG_UNMAPPABLE |
+                     SI_RESOURCE_FLAG_DRIVER_INTERNAL,
+                  PIPE_USAGE_DEFAULT, 16 * sscreen->info.max_render_backends, 256);
 
             scratch = ctx->eop_bug_scratch_tmz;
          }
@@ -82,8 +79,7 @@ si_get_eop_bug_va(struct si_context *ctx, struct si_resource *buf,
 
       eop_bug_va = scratch->gpu_address;
 
-      radeon_add_to_buffer_list(ctx, &ctx->gfx_cs, scratch,
-                               RADEON_USAGE_WRITE | RADEON_PRIO_QUERY);
+      radeon_add_to_buffer_list(ctx, &ctx->gfx_cs, scratch, RADEON_USAGE_WRITE | RADEON_PRIO_QUERY);
    }
 
    if (buf) {
@@ -106,21 +102,21 @@ si_get_eop_bug_va(struct si_context *ctx, struct si_resource *buf,
  * \param old_value    Previous fence value (for a bug workaround)
  * \param new_value    Fence value to write for this event.
  */
-void si_cp_release_mem(struct si_context *ctx, struct radeon_cmdbuf *cs, unsigned event,
-                       unsigned event_flags, unsigned dst_sel, unsigned int_sel, unsigned data_sel,
-                       struct si_resource *buf, uint64_t va, uint32_t new_fence,
-                       unsigned query_type)
+void
+si_cp_release_mem(struct si_context *ctx, struct radeon_cmdbuf *cs, unsigned event,
+                  unsigned event_flags, unsigned dst_sel, unsigned int_sel, unsigned data_sel,
+                  struct si_resource *buf, uint64_t va, uint32_t new_fence, unsigned query_type)
 {
    bool compute_ib = !ctx->is_gfx_queue;
    uint64_t eop_bug_va = si_get_eop_bug_va(ctx, buf, query_type);
 
-   ac_emit_cp_release_mem(&cs->current, ctx->gfx_level,
-                          compute_ib ? AMD_IP_COMPUTE : AMD_IP_GFX, event,
-                          event_flags, dst_sel, int_sel, data_sel, va,
-                          new_fence, eop_bug_va);
+   ac_emit_cp_release_mem(&cs->current, ctx->gfx_level, compute_ib ? AMD_IP_COMPUTE : AMD_IP_GFX,
+                          event, event_flags, dst_sel, int_sel, data_sel, va, new_fence,
+                          eop_bug_va);
 }
 
-unsigned si_cp_write_fence_dwords(struct si_screen *screen)
+unsigned
+si_cp_write_fence_dwords(struct si_screen *screen)
 {
    unsigned dwords = 6;
 
@@ -130,22 +126,25 @@ unsigned si_cp_write_fence_dwords(struct si_screen *screen)
    return dwords;
 }
 
-static void si_add_fence_dependency(struct si_context *sctx, struct pipe_fence_handle *fence,
-                                    uint64_t timeline_point)
+static void
+si_add_fence_dependency(struct si_context *sctx, struct pipe_fence_handle *fence,
+                        uint64_t timeline_point)
 {
    struct radeon_winsys *ws = sctx->ws;
 
    ws->cs_add_fence_dependency(&sctx->gfx_cs, fence, timeline_point);
 }
 
-static void si_add_syncobj_signal(struct si_context *sctx, struct pipe_fence_handle *fence,
-                                  uint64_t timeline_point)
+static void
+si_add_syncobj_signal(struct si_context *sctx, struct pipe_fence_handle *fence,
+                      uint64_t timeline_point)
 {
    sctx->ws->cs_add_syncobj_signal(&sctx->gfx_cs, fence, timeline_point);
 }
 
-static void si_fence_reference(struct pipe_screen *screen, struct pipe_fence_handle **dst,
-                               struct pipe_fence_handle *src)
+static void
+si_fence_reference(struct pipe_screen *screen, struct pipe_fence_handle **dst,
+                   struct pipe_fence_handle *src)
 {
    struct radeon_winsys *ws = ((struct si_screen *)screen)->ws;
    struct si_fence **sdst = (struct si_fence **)dst;
@@ -160,7 +159,8 @@ static void si_fence_reference(struct pipe_screen *screen, struct pipe_fence_han
    *sdst = ssrc;
 }
 
-static struct si_fence *si_alloc_fence()
+static struct si_fence *
+si_alloc_fence()
 {
    struct si_fence *fence = CALLOC_STRUCT(si_fence);
    if (!fence)
@@ -185,8 +185,8 @@ si_semaphore_create(struct pipe_screen *screen)
    return (struct pipe_fence_handle *)fence;
 }
 
-struct pipe_fence_handle *si_create_fence(struct pipe_context *ctx,
-                                          struct tc_unflushed_batch_token *tc_token)
+struct pipe_fence_handle *
+si_create_fence(struct pipe_context *ctx, struct tc_unflushed_batch_token *tc_token)
 {
    struct si_fence *fence = si_alloc_fence();
    if (!fence)
@@ -198,10 +198,10 @@ struct pipe_fence_handle *si_create_fence(struct pipe_context *ctx,
    return (struct pipe_fence_handle *)fence;
 }
 
-static bool si_fine_fence_signaled(struct radeon_winsys *rws, const struct si_fine_fence *fine)
+static bool
+si_fine_fence_signaled(struct radeon_winsys *rws, const struct si_fine_fence *fine)
 {
-   char *map =
-      rws->buffer_map(rws, fine->buf->buf, NULL, PIPE_MAP_READ | PIPE_MAP_UNSYNCHRONIZED);
+   char *map = rws->buffer_map(rws, fine->buf->buf, NULL, PIPE_MAP_READ | PIPE_MAP_UNSYNCHRONIZED);
    if (!map)
       return false;
 
@@ -209,7 +209,8 @@ static bool si_fine_fence_signaled(struct radeon_winsys *rws, const struct si_fi
    return *fence != 0;
 }
 
-static void si_fine_fence_set(struct si_context *ctx, struct si_fine_fence *fine, unsigned flags)
+static void
+si_fine_fence_set(struct si_context *ctx, struct si_fine_fence *fine, unsigned flags)
 {
    uint32_t *fence_ptr;
 
@@ -217,7 +218,7 @@ static void si_fine_fence_set(struct si_context *ctx, struct si_fine_fence *fine
 
    /* Use cached system memory for the fence. */
    u_upload_alloc_ref(ctx->cached_gtt_allocator, 0, 4, 4, &fine->offset,
-                  (struct pipe_resource **)&fine->buf, (void **)&fence_ptr);
+                      (struct pipe_resource **)&fine->buf, (void **)&fence_ptr);
    if (!fine->buf)
       return;
 
@@ -226,11 +227,13 @@ static void si_fine_fence_set(struct si_context *ctx, struct si_fine_fence *fine
    if (flags & PIPE_FLUSH_TOP_OF_PIPE) {
       uint32_t value = 0x80000000;
 
-      si_cp_write_data(ctx, fine->buf, fine->offset, 4, V_371_MEMORY, V_371_PREFETCH_PARSER, &value);
+      si_cp_write_data(ctx, fine->buf, fine->offset, 4, V_371_MEMORY, V_371_PREFETCH_PARSER,
+                       &value);
    } else if (flags & PIPE_FLUSH_BOTTOM_OF_PIPE) {
       uint64_t fence_va = fine->buf->gpu_address + fine->offset;
 
-      radeon_add_to_buffer_list(ctx, &ctx->gfx_cs, fine->buf, RADEON_USAGE_WRITE | RADEON_PRIO_QUERY);
+      radeon_add_to_buffer_list(ctx, &ctx->gfx_cs, fine->buf,
+                                RADEON_USAGE_WRITE | RADEON_PRIO_QUERY);
       si_cp_release_mem(ctx, &ctx->gfx_cs, V_028A90_BOTTOM_OF_PIPE_TS, 0, EOP_DST_SEL_MEM,
                         EOP_INT_SEL_NONE, EOP_DATA_SEL_VALUE_32BIT, NULL, fence_va, 0x80000000,
                         PIPE_QUERY_GPU_FINISHED);
@@ -239,8 +242,9 @@ static void si_fine_fence_set(struct si_context *ctx, struct si_fine_fence *fine
    }
 }
 
-static bool si_fence_finish(struct pipe_screen *screen, struct pipe_context *ctx,
-                            struct pipe_fence_handle *fence, uint64_t timeout)
+static bool
+si_fence_finish(struct pipe_screen *screen, struct pipe_context *ctx,
+                struct pipe_fence_handle *fence, uint64_t timeout)
 {
    struct radeon_winsys *rws = ((struct si_screen *)screen)->ws;
    struct si_fence *sfence = (struct si_fence *)fence;
@@ -338,8 +342,9 @@ static bool si_fence_finish(struct pipe_screen *screen, struct pipe_context *ctx
    return false;
 }
 
-static void si_create_fence_fd(struct pipe_context *ctx, struct pipe_fence_handle **pfence, int fd,
-                               enum pipe_fd_type type)
+static void
+si_create_fence_fd(struct pipe_context *ctx, struct pipe_fence_handle **pfence, int fd,
+                   enum pipe_fd_type type)
 {
    struct si_screen *sscreen = (struct si_screen *)ctx->screen;
    struct radeon_winsys *ws = sscreen->ws;
@@ -386,7 +391,8 @@ finish:
    *pfence = (struct pipe_fence_handle *)sfence;
 }
 
-static int si_fence_get_fd(struct pipe_screen *screen, struct pipe_fence_handle *fence)
+static int
+si_fence_get_fd(struct pipe_screen *screen, struct pipe_fence_handle *fence)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    struct radeon_winsys *ws = sscreen->ws;
@@ -418,9 +424,9 @@ static int si_fence_get_fd(struct pipe_screen *screen, struct pipe_fence_handle 
    return gfx_fd;
 }
 
-static void si_flush_all_queues(struct pipe_context *ctx,
-                                struct pipe_fence_handle **fence,
-                                unsigned flags, bool force_flush)
+static void
+si_flush_all_queues(struct pipe_context *ctx, struct pipe_fence_handle **fence, unsigned flags,
+                    bool force_flush)
 {
    struct pipe_screen *screen = ctx->screen;
    struct si_context *sctx = (struct si_context *)ctx;
@@ -513,8 +519,7 @@ static void si_flush_all_queues(struct pipe_context *ctx,
    }
    assert(!fine.buf);
 finish:
-   if (!(flags & (PIPE_FLUSH_DEFERRED | PIPE_FLUSH_ASYNC)) ||
-        (flags & PIPE_FLUSH_HINT_FINISH)) {
+   if (!(flags & (PIPE_FLUSH_DEFERRED | PIPE_FLUSH_ASYNC)) || (flags & PIPE_FLUSH_HINT_FINISH)) {
       /* sync if PIPE_FLUSH_HINT_FINISH is set: this is required to get the
        * BOs' num_active_ioctls value updated before the fence status can be
        * read.
@@ -523,15 +528,16 @@ finish:
    }
 }
 
-static void si_flush_from_st(struct pipe_context *ctx, struct pipe_fence_handle **fence,
-                             unsigned flags)
+static void
+si_flush_from_st(struct pipe_context *ctx, struct pipe_fence_handle **fence, unsigned flags)
 {
 #ifdef HAVE_GFX_COMPUTE
    return si_flush_all_queues(ctx, fence, flags, false);
 #endif
 }
 
-static void si_fence_server_signal(struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t value)
+static void
+si_fence_server_signal(struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t value)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_fence *sfence = (struct si_fence *)fence;
@@ -559,7 +565,8 @@ static void si_fence_server_signal(struct pipe_context *ctx, struct pipe_fence_h
    si_flush_all_queues(ctx, NULL, 0, true);
 }
 
-static void si_fence_server_sync(struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t value)
+static void
+si_fence_server_sync(struct pipe_context *ctx, struct pipe_fence_handle *fence, uint64_t value)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_fence *sfence = (struct si_fence *)fence;
@@ -584,7 +591,8 @@ static void si_fence_server_sync(struct pipe_context *ctx, struct pipe_fence_han
       si_add_fence_dependency(sctx, sfence->gfx, value);
 }
 
-void si_init_fence_functions(struct si_context *ctx)
+void
+si_init_fence_functions(struct si_context *ctx)
 {
    ctx->b.flush = si_flush_from_st;
 #ifdef HAVE_GFX_COMPUTE
@@ -594,7 +602,8 @@ void si_init_fence_functions(struct si_context *ctx)
 #endif
 }
 
-void si_init_screen_fence_functions(struct si_screen *screen)
+void
+si_init_screen_fence_functions(struct si_screen *screen)
 {
    screen->b.fence_finish = si_fence_finish;
    screen->b.fence_reference = si_fence_reference;

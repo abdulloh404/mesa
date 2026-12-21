@@ -4,20 +4,20 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_build_pm4.h"
-#include "si_query.h"
 #include "gfx/si_gfx.h"
 #include "gfx/si_shader_internal.h"
-#include "sid.h"
 #include "util/fast_idiv_by_const.h"
 #include "util/format/u_format.h"
 #include "util/hash_table.h"
+#include "util/u_blend.h"
 #include "util/u_dual_blend.h"
 #include "util/u_helpers.h"
 #include "util/u_memory.h"
-#include "util/u_upload_mgr.h"
-#include "util/u_blend.h"
 #include "util/u_process.h"
+#include "util/u_upload_mgr.h"
+#include "si_build_pm4.h"
+#include "si_query.h"
+#include "sid.h"
 
 #include "ac_cmdbuf.h"
 #include "ac_descriptors.h"
@@ -25,7 +25,8 @@
 #include "gfx10_format_table.h"
 
 /* 12.4 fixed-point */
-static unsigned si_pack_float_12p4(float x)
+static unsigned
+si_pack_float_12p4(float x)
 {
    return x <= 0 ? 0 : x >= 4096 ? 0xffff : x * 16;
 }
@@ -36,7 +37,8 @@ static unsigned si_pack_float_12p4(float x)
  * CB_TARGET_MASK is emitted here to avoid a hang with dual source blending
  * if there is not enough PS outputs.
  */
-static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
+static void
+si_emit_cb_render_state(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    struct si_state_blend *blend = sctx->queued.named.blend;
@@ -79,12 +81,11 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
          cb_dcc_control = S_028424_SAMPLE_MASK_TRACKER_DISABLE(oc_disable) |
                           S_028424_SAMPLE_MASK_TRACKER_WATERMARK(0);
       } else {
-         cb_dcc_control =
-            S_028424_OVERWRITE_COMBINER_MRT_SHARING_DISABLE(sctx->gfx_level <= GFX9) |
-            S_028424_OVERWRITE_COMBINER_WATERMARK(sctx->gfx_level >= GFX10 ? 6 : 4) |
-            S_028424_OVERWRITE_COMBINER_DISABLE(oc_disable) |
-            S_028424_DISABLE_CONSTANT_ENCODE_REG(sctx->gfx_level < GFX11 &&
-                                                 sctx->screen->info.has_dcc_constant_encode);
+         cb_dcc_control = S_028424_OVERWRITE_COMBINER_MRT_SHARING_DISABLE(sctx->gfx_level <= GFX9) |
+                          S_028424_OVERWRITE_COMBINER_WATERMARK(sctx->gfx_level >= GFX10 ? 6 : 4) |
+                          S_028424_OVERWRITE_COMBINER_DISABLE(oc_disable) |
+                          S_028424_DISABLE_CONSTANT_ENCODE_REG(
+                             sctx->gfx_level < GFX11 && sctx->screen->info.has_dcc_constant_encode);
       }
    }
 
@@ -97,19 +98,17 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
       unsigned spi_shader_col_format =
          sctx->shader.ps.cso ? sctx->shader.ps.current->key.ps.part.epilog.spi_shader_col_format
                              : 0;
-      unsigned num_cbufs = util_last_bit(sctx->framebuffer.colorbuf_enabled_4bit &
-                                         blend->cb_target_enabled_4bit) / 4;
+      unsigned num_cbufs =
+         util_last_bit(sctx->framebuffer.colorbuf_enabled_4bit & blend->cb_target_enabled_4bit) / 4;
 
       for (i = 0; i < num_cbufs; i++) {
          bool has_surf = sctx->framebuffer.state.cbufs[i].texture != NULL;
 
-         ac_set_sx_downconvert_state_for_mrt(sctx->gfx_level, !has_surf,
-                                             has_surf ? sctx->framebuffer.cb[i].cb.cb_color_info : 0,
-                                             has_surf ? sctx->framebuffer.cb[i].cb.cb_color_attrib : 0,
-                                             spi_shader_col_format,
-                                             cb_target_mask, i, &sx_ps_downconvert,
-                                             &sx_blend_opt_epsilon, &sx_blend_opt_control,
-                                             &cb_target_mask);
+         ac_set_sx_downconvert_state_for_mrt(
+            sctx->gfx_level, !has_surf, has_surf ? sctx->framebuffer.cb[i].cb.cb_color_info : 0,
+            has_surf ? sctx->framebuffer.cb[i].cb.cb_color_attrib : 0, spi_shader_col_format,
+            cb_target_mask, i, &sx_ps_downconvert, &sx_blend_opt_epsilon, &sx_blend_opt_control,
+            &cb_target_mask);
       }
 
       /* If there are no color outputs, the first color export is
@@ -125,8 +124,7 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
 
       radeon_begin(cs);
       gfx12_begin_context_regs();
-      gfx12_opt_set_context_reg(R_028850_CB_TARGET_MASK, AC_TRACKED_CB_TARGET_MASK,
-                                cb_target_mask);
+      gfx12_opt_set_context_reg(R_028850_CB_TARGET_MASK, AC_TRACKED_CB_TARGET_MASK, cb_target_mask);
       gfx12_opt_set_context_reg(R_028754_SX_PS_DOWNCONVERT, AC_TRACKED_SX_PS_DOWNCONVERT,
                                 sx_ps_downconvert);
       gfx12_opt_set_context_reg(R_028758_SX_BLEND_OPT_EPSILON, AC_TRACKED_SX_BLEND_OPT_EPSILON,
@@ -138,10 +136,8 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
       radeon_begin(cs);
       gfx11_begin_packed_context_regs();
-      gfx11_opt_set_context_reg(R_028238_CB_TARGET_MASK, AC_TRACKED_CB_TARGET_MASK,
-                                cb_target_mask);
-      gfx11_opt_set_context_reg(R_028424_CB_DCC_CONTROL, AC_TRACKED_CB_DCC_CONTROL,
-                                cb_dcc_control);
+      gfx11_opt_set_context_reg(R_028238_CB_TARGET_MASK, AC_TRACKED_CB_TARGET_MASK, cb_target_mask);
+      gfx11_opt_set_context_reg(R_028424_CB_DCC_CONTROL, AC_TRACKED_CB_DCC_CONTROL, cb_dcc_control);
       gfx11_opt_set_context_reg(R_028754_SX_PS_DOWNCONVERT, AC_TRACKED_SX_PS_DOWNCONVERT,
                                 sx_ps_downconvert);
       gfx11_opt_set_context_reg(R_028758_SX_BLEND_OPT_EPSILON, AC_TRACKED_SX_BLEND_OPT_EPSILON,
@@ -170,7 +166,8 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
  * Blender functions
  */
 
-static uint32_t si_translate_blend_function(int blend_func)
+static uint32_t
+si_translate_blend_function(int blend_func)
 {
    switch (blend_func) {
    case PIPE_BLEND_ADD:
@@ -191,7 +188,8 @@ static uint32_t si_translate_blend_function(int blend_func)
    return 0;
 }
 
-static uint32_t si_translate_blend_factor(enum amd_gfx_level gfx_level, int blend_fact)
+static uint32_t
+si_translate_blend_factor(enum amd_gfx_level gfx_level, int blend_fact)
 {
    switch (blend_fact) {
    case PIPE_BLENDFACTOR_ONE:
@@ -207,11 +205,11 @@ static uint32_t si_translate_blend_factor(enum amd_gfx_level gfx_level, int blen
    case PIPE_BLENDFACTOR_SRC_ALPHA_SATURATE:
       return V_028780_BLEND_SRC_ALPHA_SATURATE;
    case PIPE_BLENDFACTOR_CONST_COLOR:
-      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_CONSTANT_COLOR_GFX11:
-                                   V_028780_BLEND_CONSTANT_COLOR_GFX6;
+      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_CONSTANT_COLOR_GFX11
+                                                       : V_028780_BLEND_CONSTANT_COLOR_GFX6;
    case PIPE_BLENDFACTOR_CONST_ALPHA:
-      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_CONSTANT_ALPHA_GFX11 :
-                                   V_028780_BLEND_CONSTANT_ALPHA_GFX6;
+      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_CONSTANT_ALPHA_GFX11
+                                                       : V_028780_BLEND_CONSTANT_ALPHA_GFX6;
    case PIPE_BLENDFACTOR_ZERO:
       return V_028780_BLEND_ZERO;
    case PIPE_BLENDFACTOR_INV_SRC_COLOR:
@@ -223,23 +221,25 @@ static uint32_t si_translate_blend_factor(enum amd_gfx_level gfx_level, int blen
    case PIPE_BLENDFACTOR_INV_DST_COLOR:
       return V_028780_BLEND_ONE_MINUS_DST_COLOR;
    case PIPE_BLENDFACTOR_INV_CONST_COLOR:
-      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_ONE_MINUS_CONSTANT_COLOR_GFX11:
-                                   V_028780_BLEND_ONE_MINUS_CONSTANT_COLOR_GFX6;
+      return (gfx_level >= GFX11 && gfx_level < GFX13)
+                ? V_028780_BLEND_ONE_MINUS_CONSTANT_COLOR_GFX11
+                : V_028780_BLEND_ONE_MINUS_CONSTANT_COLOR_GFX6;
    case PIPE_BLENDFACTOR_INV_CONST_ALPHA:
-      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_ONE_MINUS_CONSTANT_ALPHA_GFX11:
-                                   V_028780_BLEND_ONE_MINUS_CONSTANT_ALPHA_GFX6;
+      return (gfx_level >= GFX11 && gfx_level < GFX13)
+                ? V_028780_BLEND_ONE_MINUS_CONSTANT_ALPHA_GFX11
+                : V_028780_BLEND_ONE_MINUS_CONSTANT_ALPHA_GFX6;
    case PIPE_BLENDFACTOR_SRC1_COLOR:
-      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_SRC1_COLOR_GFX11:
-                                   V_028780_BLEND_SRC1_COLOR_GFX6;
+      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_SRC1_COLOR_GFX11
+                                                       : V_028780_BLEND_SRC1_COLOR_GFX6;
    case PIPE_BLENDFACTOR_SRC1_ALPHA:
-      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_SRC1_ALPHA_GFX11:
-                                   V_028780_BLEND_SRC1_ALPHA_GFX6;
+      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_SRC1_ALPHA_GFX11
+                                                       : V_028780_BLEND_SRC1_ALPHA_GFX6;
    case PIPE_BLENDFACTOR_INV_SRC1_COLOR:
-      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_INV_SRC1_COLOR_GFX11:
-                                   V_028780_BLEND_INV_SRC1_COLOR_GFX6;
+      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_INV_SRC1_COLOR_GFX11
+                                                       : V_028780_BLEND_INV_SRC1_COLOR_GFX6;
    case PIPE_BLENDFACTOR_INV_SRC1_ALPHA:
-      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_INV_SRC1_ALPHA_GFX11:
-                                   V_028780_BLEND_INV_SRC1_ALPHA_GFX6;
+      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_INV_SRC1_ALPHA_GFX11
+                                                       : V_028780_BLEND_INV_SRC1_ALPHA_GFX6;
    default:
       PRINT_ERR("Bad blend factor %d not supported!\n", blend_fact);
       assert(0);
@@ -248,7 +248,8 @@ static uint32_t si_translate_blend_factor(enum amd_gfx_level gfx_level, int blen
    return 0;
 }
 
-static uint32_t si_translate_blend_opt_function(int blend_func)
+static uint32_t
+si_translate_blend_opt_function(int blend_func)
 {
    switch (blend_func) {
    case PIPE_BLEND_ADD:
@@ -266,7 +267,8 @@ static uint32_t si_translate_blend_opt_function(int blend_func)
    }
 }
 
-static uint32_t si_translate_blend_opt_factor(int blend_fact, bool is_alpha)
+static uint32_t
+si_translate_blend_opt_factor(int blend_fact, bool is_alpha)
 {
    switch (blend_fact) {
    case PIPE_BLENDFACTOR_ZERO:
@@ -291,9 +293,10 @@ static uint32_t si_translate_blend_opt_factor(int blend_fact, bool is_alpha)
    }
 }
 
-static void si_blend_check_commutativity(struct si_screen *sscreen, struct si_state_blend *blend,
-                                         enum pipe_blend_func func, enum pipe_blendfactor src,
-                                         enum pipe_blendfactor dst, unsigned chanmask)
+static void
+si_blend_check_commutativity(struct si_screen *sscreen, struct si_state_blend *blend,
+                             enum pipe_blend_func func, enum pipe_blendfactor src,
+                             enum pipe_blendfactor dst, unsigned chanmask)
 {
    /* Src factor is allowed when it does not depend on Dst */
    static const uint32_t src_allowed =
@@ -315,8 +318,9 @@ static void si_blend_check_commutativity(struct si_screen *sscreen, struct si_st
  * Get rid of DST in the blend factors by commuting the operands:
  *    func(src * DST, dst * 0) ---> func(src * 0, dst * SRC)
  */
-static void si_blend_remove_dst(unsigned *func, unsigned *src_factor, unsigned *dst_factor,
-                                unsigned expected_dst, unsigned replacement_src)
+static void
+si_blend_remove_dst(unsigned *func, unsigned *src_factor, unsigned *dst_factor,
+                    unsigned expected_dst, unsigned replacement_src)
 {
    if (*src_factor == expected_dst && *dst_factor == PIPE_BLENDFACTOR_ZERO) {
       *src_factor = PIPE_BLENDFACTOR_ZERO;
@@ -330,8 +334,9 @@ static void si_blend_remove_dst(unsigned *func, unsigned *src_factor, unsigned *
    }
 }
 
-static void *si_create_blend_state_mode(struct pipe_context *ctx,
-                                        const struct pipe_blend_state *state, unsigned mode)
+static void *
+si_create_blend_state_mode(struct pipe_context *ctx, const struct pipe_blend_state *state,
+                           unsigned mode)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_state_blend *blend = CALLOC_STRUCT_CL(si_state_blend);
@@ -350,13 +355,11 @@ static void *si_create_blend_state_mode(struct pipe_context *ctx,
    blend->dual_src_blend = util_blend_state_is_dual(state, 0);
    blend->logicop_enable = logicop_enable;
    blend->allows_noop_optimization =
-      state->rt[0].rgb_func == PIPE_BLEND_ADD &&
-      state->rt[0].alpha_func == PIPE_BLEND_ADD &&
+      state->rt[0].rgb_func == PIPE_BLEND_ADD && state->rt[0].alpha_func == PIPE_BLEND_ADD &&
       state->rt[0].rgb_src_factor == PIPE_BLENDFACTOR_DST_COLOR &&
       state->rt[0].alpha_src_factor == PIPE_BLENDFACTOR_DST_COLOR &&
       state->rt[0].rgb_dst_factor == PIPE_BLENDFACTOR_ZERO &&
-      state->rt[0].alpha_dst_factor == PIPE_BLENDFACTOR_ZERO &&
-      mode == V_028808_CB_NORMAL;
+      state->rt[0].alpha_dst_factor == PIPE_BLENDFACTOR_ZERO && mode == V_028808_CB_NORMAL;
 
    unsigned num_shader_outputs = state->max_rt + 1; /* estimate */
    if (blend->dual_src_blend)
@@ -559,12 +562,14 @@ static void *si_create_blend_state_mode(struct pipe_context *ctx,
    return blend;
 }
 
-static void *si_create_blend_state(struct pipe_context *ctx, const struct pipe_blend_state *state)
+static void *
+si_create_blend_state(struct pipe_context *ctx, const struct pipe_blend_state *state)
 {
    return si_create_blend_state_mode(ctx, state, V_028808_CB_NORMAL);
 }
 
-static bool si_check_blend_dst_sampler_noop(struct si_context *sctx)
+static bool
+si_check_blend_dst_sampler_noop(struct si_context *sctx)
 {
    if (sctx->framebuffer.state.nr_cbufs == 1) {
       struct si_shader_selector *sel = sctx->shader.ps.cso;
@@ -579,7 +584,7 @@ static bool si_check_blend_dst_sampler_noop(struct si_context *sctx)
          /* Determine if this fragment shader always writes vec4(1) if a specific texture
           * is all 1s.
           */
-         float in[4] = { 1.0, 1.0, 1.0, 1.0 };
+         float in[4] = {1.0, 1.0, 1.0, 1.0};
          float out[4];
          int texunit;
          if (si_nir_is_output_const_if_tex_is_const(nir, in, out, &texunit) &&
@@ -592,15 +597,15 @@ static bool si_check_blend_dst_sampler_noop(struct si_context *sctx)
          ralloc_free(nir);
       }
 
-      if (sel->info.writes_1_if_tex_is_1 &&
-          sel->info.writes_1_if_tex_is_1 != 0xff) {
+      if (sel->info.writes_1_if_tex_is_1 && sel->info.writes_1_if_tex_is_1 != 0xff) {
          /* Now check if the texture is cleared to 1 */
          int unit = sctx->shader.ps.cso->info.writes_1_if_tex_is_1 - 1;
          struct si_samplers *samp = &sctx->samplers[MESA_SHADER_FRAGMENT];
          if ((1u << unit) & samp->enabled_mask) {
-            struct si_texture* tex = (struct si_texture*) samp->views[unit]->texture;
+            struct si_texture *tex = (struct si_texture *)samp->views[unit]->texture;
             if (tex->is_depth &&
-                tex->depth_cleared_level_mask & BITFIELD_BIT(samp->views[unit]->u.tex.first_level) &&
+                tex->depth_cleared_level_mask &
+                   BITFIELD_BIT(samp->views[unit]->u.tex.first_level) &&
                 tex->depth_clear_value[0] == 1) {
                return false;
             }
@@ -612,12 +617,12 @@ static bool si_check_blend_dst_sampler_noop(struct si_context *sctx)
    return true;
 }
 
-static void si_draw_blend_dst_sampler_noop(struct pipe_context *ctx,
-                                           const struct pipe_draw_info *info,
-                                           unsigned drawid_offset,
-                                           const struct pipe_draw_indirect_info *indirect,
-                                           const struct pipe_draw_start_count_bias *draws,
-                                           unsigned num_draws) {
+static void
+si_draw_blend_dst_sampler_noop(struct pipe_context *ctx, const struct pipe_draw_info *info,
+                               unsigned drawid_offset,
+                               const struct pipe_draw_indirect_info *indirect,
+                               const struct pipe_draw_start_count_bias *draws, unsigned num_draws)
+{
    struct si_context *sctx = (struct si_context *)ctx;
 
    if (!si_check_blend_dst_sampler_noop(sctx))
@@ -626,12 +631,13 @@ static void si_draw_blend_dst_sampler_noop(struct pipe_context *ctx,
    sctx->real_draw_vbo(ctx, info, drawid_offset, indirect, draws, num_draws);
 }
 
-static void si_draw_vstate_blend_dst_sampler_noop(struct pipe_context *ctx,
-                                                  struct pipe_vertex_state *state,
-                                                  uint32_t partial_velem_mask,
-                                                  struct pipe_draw_vertex_state_info info,
-                                                  const struct pipe_draw_start_count_bias *draws,
-                                                  unsigned num_draws) {
+static void
+si_draw_vstate_blend_dst_sampler_noop(struct pipe_context *ctx, struct pipe_vertex_state *state,
+                                      uint32_t partial_velem_mask,
+                                      struct pipe_draw_vertex_state_info info,
+                                      const struct pipe_draw_start_count_bias *draws,
+                                      unsigned num_draws)
+{
    struct si_context *sctx = (struct si_context *)ctx;
 
    if (!si_check_blend_dst_sampler_noop(sctx))
@@ -640,7 +646,8 @@ static void si_draw_vstate_blend_dst_sampler_noop(struct pipe_context *ctx,
    sctx->real_draw_vertex_state(ctx, state, partial_velem_mask, info, draws, num_draws);
 }
 
-static void si_bind_blend_state(struct pipe_context *ctx, void *state)
+static void
+si_bind_blend_state(struct pipe_context *ctx, void *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_state_blend *old_blend = sctx->queued.named.blend;
@@ -707,17 +714,19 @@ static void si_bind_blend_state(struct pipe_context *ctx, void *state)
    }
 }
 
-static void si_delete_blend_state(struct pipe_context *ctx, void *state)
+static void
+si_delete_blend_state(struct pipe_context *ctx, void *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
    if (sctx->queued.named.blend == state)
       si_bind_blend_state(ctx, sctx->noop_blend);
 
-   si_pm4_free_state(sctx, (struct si_pm4_state*)state, SI_STATE_IDX(blend));
+   si_pm4_free_state(sctx, (struct si_pm4_state *)state, SI_STATE_IDX(blend));
 }
 
-static void si_set_blend_color(struct pipe_context *ctx, const struct pipe_blend_color *state)
+static void
+si_set_blend_color(struct pipe_context *ctx, const struct pipe_blend_color *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    static const struct pipe_blend_color zeros;
@@ -727,7 +736,8 @@ static void si_set_blend_color(struct pipe_context *ctx, const struct pipe_blend
    si_mark_atom_dirty(sctx, &sctx->atoms.s.blend_color);
 }
 
-static void si_emit_blend_color(struct si_context *sctx, unsigned index)
+static void
+si_emit_blend_color(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
@@ -741,7 +751,8 @@ static void si_emit_blend_color(struct si_context *sctx, unsigned index)
  * Clipping
  */
 
-static void si_set_clip_state(struct pipe_context *ctx, const struct pipe_clip_state *state)
+static void
+si_set_clip_state(struct pipe_context *ctx, const struct pipe_clip_state *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct pipe_constant_buffer cb;
@@ -761,7 +772,8 @@ static void si_set_clip_state(struct pipe_context *ctx, const struct pipe_clip_s
    si_set_internal_const_buffer(sctx, SI_VS_CONST_CLIP_PLANES, &cb);
 }
 
-static void si_emit_clip_state(struct si_context *sctx, unsigned index)
+static void
+si_emit_clip_state(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
@@ -774,12 +786,14 @@ static void si_emit_clip_state(struct si_context *sctx, unsigned index)
    radeon_end();
 }
 
-static void si_emit_clip_regs(struct si_context *sctx, unsigned index)
+static void
+si_emit_clip_regs(struct si_context *sctx, unsigned index)
 {
    struct si_shader *vs = si_get_vs(sctx)->current;
    struct si_state_rasterizer *rs = sctx->queued.named.rasterizer;
-   bool window_space = vs->selector->stage == MESA_SHADER_VERTEX ?
-                          vs->selector->info.base.vs.window_space_position : 0;
+   bool window_space = vs->selector->stage == MESA_SHADER_VERTEX
+                          ? vs->selector->info.base.vs.window_space_position
+                          : 0;
    unsigned ucp_mask = 0, clipdist_mask = 0, culldist_mask = 0;
 
    /* clipdist_mask can include lowered ClipVertex = Position, so check both fields. */
@@ -790,7 +804,7 @@ static void si_emit_clip_regs(struct si_context *sctx, unsigned index)
       unsigned num_bits = 0;
 
       /* Pack clipdist_mask and culldist_mask (remove holes) because that's how exports are packed. */
-      u_foreach_bit(i, vs->info.clipdist_mask) {
+      u_foreach_bit (i, vs->info.clipdist_mask) {
          if (rs->clip_plane_enable & BITFIELD_BIT(i))
             clipdist_mask |= BITFIELD_BIT(num_bits);
          num_bits++;
@@ -810,8 +824,7 @@ static void si_emit_clip_regs(struct si_context *sctx, unsigned index)
                          S_02881C_BYPASS_PRIM_RATE_COMBINER(sctx->gfx_level >= GFX10_3) |
                          clipdist_mask | (culldist_mask << 8);
 
-   unsigned pa_cl_clip_cntl = rs->pa_cl_clip_cntl | ucp_mask |
-                              S_028810_CLIP_DISABLE(window_space);
+   unsigned pa_cl_clip_cntl = rs->pa_cl_clip_cntl | ucp_mask | S_028810_CLIP_DISABLE(window_space);
    unsigned pa_cl_vs_out_cntl = pa_cl_cntl | vs->pa_cl_vs_out_cntl;
 
    if (sctx->gfx_level >= GFX12) {
@@ -846,7 +859,8 @@ static void si_emit_clip_regs(struct si_context *sctx, unsigned index)
  * Rasterizer
  */
 
-static uint32_t si_translate_fill(uint32_t func)
+static uint32_t
+si_translate_fill(uint32_t func)
 {
    switch (func) {
    case PIPE_POLYGON_MODE_FILL:
@@ -861,7 +875,8 @@ static uint32_t si_translate_fill(uint32_t func)
    }
 }
 
-static void *si_create_rs_state(struct pipe_context *ctx, const struct pipe_rasterizer_state *state)
+static void *
+si_create_rs_state(struct pipe_context *ctx, const struct pipe_rasterizer_state *state)
 {
    struct si_screen *sscreen = ((struct si_context *)ctx)->screen;
    struct si_state_rasterizer *rs = CALLOC_STRUCT_CL(si_state_rasterizer);
@@ -896,13 +911,14 @@ static void *si_create_rs_state(struct pipe_context *ctx, const struct pipe_rast
    rs->polygon_mode_is_points =
       (state->fill_front == PIPE_POLYGON_MODE_POINT && !(state->cull_face & PIPE_FACE_FRONT)) ||
       (state->fill_back == PIPE_POLYGON_MODE_POINT && !(state->cull_face & PIPE_FACE_BACK));
-   rs->pa_sc_line_stipple = state->line_stipple_enable ?
-                               S_028A0C_LINE_PATTERN(state->line_stipple_pattern) |
-                               S_028A0C_REPEAT_COUNT(state->line_stipple_factor) : 0;
+   rs->pa_sc_line_stipple = state->line_stipple_enable
+                               ? S_028A0C_LINE_PATTERN(state->line_stipple_pattern) |
+                                    S_028A0C_REPEAT_COUNT(state->line_stipple_factor)
+                               : 0;
    /* TODO: implement line stippling with perpendicular end caps. */
    /* Line width > 2 is an internal recommendation. */
-   rs->perpendicular_end_caps = state->multisample &&
-                                state->line_width > 2 && !state->line_stipple_enable;
+   rs->perpendicular_end_caps =
+      state->multisample && state->line_width > 2 && !state->line_stipple_enable;
    rs->point_size_per_vertex = state->point_size_per_vertex;
 
    rs->pa_cl_clip_cntl = S_028810_DX_CLIP_SPACE_DEF(state->clip_halfz) |
@@ -912,19 +928,20 @@ static void *si_create_rs_state(struct pipe_context *ctx, const struct pipe_rast
                          S_028810_DX_LINEAR_ATTR_CLIP_ENA(1);
 
    rs->ngg_cull_flags_tris = SI_NGG_CULL_CLIP_PLANE_ENABLE(state->clip_plane_enable);
-   rs->ngg_cull_flags_lines = (!rs->perpendicular_end_caps ? SI_NGG_CULL_SMALL_LINES_DIAMOND_EXIT : 0) |
-                              SI_NGG_CULL_CLIP_PLANE_ENABLE(state->clip_plane_enable);
+   rs->ngg_cull_flags_lines =
+      (!rs->perpendicular_end_caps ? SI_NGG_CULL_SMALL_LINES_DIAMOND_EXIT : 0) |
+      SI_NGG_CULL_CLIP_PLANE_ENABLE(state->clip_plane_enable);
 
    if (!state->front_ccw) {
-      rs->ngg_cull_face_negative_determinant = state->cull_face & PIPE_FACE_FRONT ||
-                                               rs->rasterizer_discard;
-      rs->ngg_cull_face_positive_determinant = state->cull_face & PIPE_FACE_BACK ||
-                                               rs->rasterizer_discard;
+      rs->ngg_cull_face_negative_determinant =
+         state->cull_face & PIPE_FACE_FRONT || rs->rasterizer_discard;
+      rs->ngg_cull_face_positive_determinant =
+         state->cull_face & PIPE_FACE_BACK || rs->rasterizer_discard;
    } else {
-      rs->ngg_cull_face_negative_determinant = state->cull_face & PIPE_FACE_BACK ||
-                                               rs->rasterizer_discard;
-      rs->ngg_cull_face_positive_determinant = state->cull_face & PIPE_FACE_FRONT ||
-                                               rs->rasterizer_discard;
+      rs->ngg_cull_face_negative_determinant =
+         state->cull_face & PIPE_FACE_BACK || rs->rasterizer_discard;
+      rs->ngg_cull_face_positive_determinant =
+         state->cull_face & PIPE_FACE_FRONT || rs->rasterizer_discard;
    }
 
    /* Force gl_FrontFacing to true or false if the other face is culled. */
@@ -935,14 +952,13 @@ static void *si_create_rs_state(struct pipe_context *ctx, const struct pipe_rast
          rs->force_front_face_input = 1;
    }
 
-   rs->spi_interp_control_0 = S_0286D4_FLAT_SHADE_ENA(1) |
-                              S_0286D4_PNT_SPRITE_ENA(state->point_quad_rasterization) |
-                              S_0286D4_PNT_SPRITE_OVRD_X(V_0286D4_SPI_PNT_SPRITE_SEL_S) |
-                              S_0286D4_PNT_SPRITE_OVRD_Y(V_0286D4_SPI_PNT_SPRITE_SEL_T) |
-                              S_0286D4_PNT_SPRITE_OVRD_Z(V_0286D4_SPI_PNT_SPRITE_SEL_0) |
-                              S_0286D4_PNT_SPRITE_OVRD_W(V_0286D4_SPI_PNT_SPRITE_SEL_1) |
-                              S_0286D4_PNT_SPRITE_TOP_1(state->sprite_coord_mode !=
-                                                        PIPE_SPRITE_COORD_UPPER_LEFT);
+   rs->spi_interp_control_0 =
+      S_0286D4_FLAT_SHADE_ENA(1) | S_0286D4_PNT_SPRITE_ENA(state->point_quad_rasterization) |
+      S_0286D4_PNT_SPRITE_OVRD_X(V_0286D4_SPI_PNT_SPRITE_SEL_S) |
+      S_0286D4_PNT_SPRITE_OVRD_Y(V_0286D4_SPI_PNT_SPRITE_SEL_T) |
+      S_0286D4_PNT_SPRITE_OVRD_Z(V_0286D4_SPI_PNT_SPRITE_SEL_0) |
+      S_0286D4_PNT_SPRITE_OVRD_W(V_0286D4_SPI_PNT_SPRITE_SEL_1) |
+      S_0286D4_PNT_SPRITE_TOP_1(state->sprite_coord_mode != PIPE_SPRITE_COORD_UPPER_LEFT);
 
    /* point size 12.4 fixed point */
    float psize_min, psize_max;
@@ -964,64 +980,57 @@ static void *si_create_rs_state(struct pipe_context *ctx, const struct pipe_rast
                             S_028A04_MAX_SIZE(si_pack_float_12p4(psize_max / 2));
    rs->pa_su_line_cntl = S_028A08_WIDTH(si_pack_float_12p4(state->line_width / 2));
 
-   rs->pa_sc_mode_cntl_0 = S_028A48_LINE_STIPPLE_ENABLE(state->line_stipple_enable) |
-                           S_028A48_MSAA_ENABLE(state->multisample || state->poly_smooth ||
-                                                state->line_smooth) |
-                           S_028A48_VPORT_SCISSOR_ENABLE(1) |
-                           S_028A48_ALTERNATE_RBS_PER_TILE(sscreen->info.gfx_level >= GFX9 &&
-                                                           sscreen->info.gfx_level <= GFX12);
+   rs->pa_sc_mode_cntl_0 =
+      S_028A48_LINE_STIPPLE_ENABLE(state->line_stipple_enable) |
+      S_028A48_MSAA_ENABLE(state->multisample || state->poly_smooth || state->line_smooth) |
+      S_028A48_VPORT_SCISSOR_ENABLE(1) |
+      S_028A48_ALTERNATE_RBS_PER_TILE(sscreen->info.gfx_level >= GFX9 &&
+                                      sscreen->info.gfx_level <= GFX12);
 
    bool polygon_mode_enabled =
       (state->fill_front != PIPE_POLYGON_MODE_FILL && !(state->cull_face & PIPE_FACE_FRONT)) ||
       (state->fill_back != PIPE_POLYGON_MODE_FILL && !(state->cull_face & PIPE_FACE_BACK));
 
-   rs->pa_su_sc_mode_cntl = S_028814_PROVOKING_VTX_LAST(!state->flatshade_first) |
-                            S_028814_FACE(!state->front_ccw) |
-                            S_028814_POLY_OFFSET_FRONT_ENABLE(util_get_offset(state, state->fill_front)) |
-                            S_028814_POLY_OFFSET_BACK_ENABLE(util_get_offset(state, state->fill_back)) |
-                            S_028814_POLY_OFFSET_PARA_ENABLE(state->offset_point || state->offset_line) |
-                            S_028814_POLY_MODE(polygon_mode_enabled) |
-                            S_028814_POLYMODE_FRONT_PTYPE(si_translate_fill(state->fill_front)) |
-                            S_028814_POLYMODE_BACK_PTYPE(si_translate_fill(state->fill_back)) |
-                            /* this must be set if POLY_MODE or PERPENDICULAR_ENDCAP_ENA is set */
-                            S_028814_KEEP_TOGETHER_ENABLE(sscreen->info.gfx_level >= GFX10 &&
-                                                          sscreen->info.gfx_level < GFX12 ?
-                                                             polygon_mode_enabled ||
-                                                             rs->perpendicular_end_caps : 0);
+   rs->pa_su_sc_mode_cntl =
+      S_028814_PROVOKING_VTX_LAST(!state->flatshade_first) | S_028814_FACE(!state->front_ccw) |
+      S_028814_POLY_OFFSET_FRONT_ENABLE(util_get_offset(state, state->fill_front)) |
+      S_028814_POLY_OFFSET_BACK_ENABLE(util_get_offset(state, state->fill_back)) |
+      S_028814_POLY_OFFSET_PARA_ENABLE(state->offset_point || state->offset_line) |
+      S_028814_POLY_MODE(polygon_mode_enabled) |
+      S_028814_POLYMODE_FRONT_PTYPE(si_translate_fill(state->fill_front)) |
+      S_028814_POLYMODE_BACK_PTYPE(si_translate_fill(state->fill_back)) |
+      /* this must be set if POLY_MODE or PERPENDICULAR_ENDCAP_ENA is set */
+      S_028814_KEEP_TOGETHER_ENABLE(sscreen->info.gfx_level >= GFX10 &&
+                                          sscreen->info.gfx_level < GFX12
+                                       ? polygon_mode_enabled || rs->perpendicular_end_caps
+                                       : 0);
    if (sscreen->info.gfx_level >= GFX13) {
-      rs->pa_su_cull_bits = S_0309FC_PAF_CULL_FRONT((state->cull_face & PIPE_FACE_FRONT) ? 1 : 0) |
-                            S_0309FC_PAF_CULL_BACK((state->cull_face & PIPE_FACE_BACK) ? 1 : 0) |
-                            S_0309FC_PAB_CULL_FRONT((state->cull_face & PIPE_FACE_FRONT) ? 1 : 0) |
-                            S_0309FC_PAB_CULL_BACK((state->cull_face & PIPE_FACE_BACK) ? 1 : 0); // TODO: benchmark
+      rs->pa_su_cull_bits =
+         S_0309FC_PAF_CULL_FRONT((state->cull_face & PIPE_FACE_FRONT) ? 1 : 0) |
+         S_0309FC_PAF_CULL_BACK((state->cull_face & PIPE_FACE_BACK) ? 1 : 0) |
+         S_0309FC_PAB_CULL_FRONT((state->cull_face & PIPE_FACE_FRONT) ? 1 : 0) |
+         S_0309FC_PAB_CULL_BACK((state->cull_face & PIPE_FACE_BACK) ? 1 : 0); // TODO: benchmark
    } else {
       rs->pa_su_cull_bits = S_028814_CULL_FRONT((state->cull_face & PIPE_FACE_FRONT) ? 1 : 0) |
                             S_028814_CULL_BACK((state->cull_face & PIPE_FACE_BACK) ? 1 : 0);
    }
 
    if (sscreen->info.gfx_level >= GFX10) {
-      rs->pa_cl_ngg_cntl = S_028838_INDEX_BUF_EDGE_FLAG_ENA(rs->polygon_mode_is_points ||
-                                                            rs->polygon_mode_is_lines) |
-                           S_028838_VERTEX_REUSE_DEPTH(sscreen->info.gfx_level >= GFX10_3 ? 30 : 0);
+      rs->pa_cl_ngg_cntl =
+         S_028838_INDEX_BUF_EDGE_FLAG_ENA(rs->polygon_mode_is_points || rs->polygon_mode_is_lines) |
+         S_028838_VERTEX_REUSE_DEPTH(sscreen->info.gfx_level >= GFX10_3 ? 30 : 0);
    }
 
    if (state->bottom_edge_rule) {
       /* OpenGL windows should set this. */
-      rs->pa_sc_edgerule = S_028230_ER_TRI(0xA) |
-                           S_028230_ER_POINT(0x5) |
-                           S_028230_ER_RECT(0x9) |
-                           S_028230_ER_LINE_LR(0x2A) |
-                           S_028230_ER_LINE_RL(0x2A) |
-                           S_028230_ER_LINE_TB(0xA) |
-                           S_028230_ER_LINE_BT(0xA);
+      rs->pa_sc_edgerule = S_028230_ER_TRI(0xA) | S_028230_ER_POINT(0x5) | S_028230_ER_RECT(0x9) |
+                           S_028230_ER_LINE_LR(0x2A) | S_028230_ER_LINE_RL(0x2A) |
+                           S_028230_ER_LINE_TB(0xA) | S_028230_ER_LINE_BT(0xA);
    } else {
       /* OpenGL FBOs and Direct3D should set this. */
-      rs->pa_sc_edgerule = S_028230_ER_TRI(0xA) |
-                           S_028230_ER_POINT(0x6) |
-                           S_028230_ER_RECT(0xA) |
-                           S_028230_ER_LINE_LR(0x19) |
-                           S_028230_ER_LINE_RL(0x25) |
-                           S_028230_ER_LINE_TB(0xA) |
-                           S_028230_ER_LINE_BT(0xA);
+      rs->pa_sc_edgerule = S_028230_ER_TRI(0xA) | S_028230_ER_POINT(0x6) | S_028230_ER_RECT(0xA) |
+                           S_028230_ER_LINE_LR(0x19) | S_028230_ER_LINE_RL(0x25) |
+                           S_028230_ER_LINE_TB(0xA) | S_028230_ER_LINE_BT(0xA);
    }
 
    if (rs->uses_poly_offset) {
@@ -1038,21 +1047,23 @@ static void *si_create_rs_state(struct pipe_context *ctx, const struct pipe_rast
       rs->pa_su_poly_offset_frontback_offset[1] = fui(state->offset_units * 2);
 
       /* 32-bit zbuffer */
-      rs->pa_su_poly_offset_db_fmt_cntl[2] = S_028B78_POLY_OFFSET_NEG_NUM_DB_BITS(-23) |
-                                             S_028B78_POLY_OFFSET_DB_IS_FLOAT_FMT(1);
+      rs->pa_su_poly_offset_db_fmt_cntl[2] =
+         S_028B78_POLY_OFFSET_NEG_NUM_DB_BITS(-23) | S_028B78_POLY_OFFSET_DB_IS_FLOAT_FMT(1);
       rs->pa_su_poly_offset_frontback_offset[2] = fui(state->offset_units);
    }
 
    return rs;
 }
 
-static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
+static void
+si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
 {
    struct si_state_rasterizer *state = sctx->queued.named.rasterizer;
    unsigned pa_su_sc_mode_cntl, pa_su_cull_cntl = 0;
 
    if (sctx->screen->info.gfx_level >= GFX13) {
-      unsigned last_pa_su_cull_cntl = sctx->tracked_regs.reg_value[AC_TRACKED_PA_SU_CULL_CNTL_UCONFIG];
+      unsigned last_pa_su_cull_cntl =
+         sctx->tracked_regs.reg_value[AC_TRACKED_PA_SU_CULL_CNTL_UCONFIG];
 
       if (!sctx->fixed_func_face_culling_has_effect) {
          /* Keep the previous cull bits because they have no effect. */
@@ -1069,7 +1080,8 @@ static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
 
       pa_su_sc_mode_cntl = state->pa_su_sc_mode_cntl;
    } else {
-      unsigned last_pa_su_sc_mode_cntl = sctx->tracked_regs.reg_value[AC_TRACKED_PA_SU_SC_MODE_CNTL];
+      unsigned last_pa_su_sc_mode_cntl =
+         sctx->tracked_regs.reg_value[AC_TRACKED_PA_SU_SC_MODE_CNTL];
       const unsigned cull_bits = S_028814_CULL_FRONT(1) | S_028814_CULL_BACK(1);
 
       if (!sctx->fixed_func_face_culling_has_effect &&
@@ -1185,8 +1197,7 @@ static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
       radeon_end(); /* don't track context rolls on GFX11 */
    } else {
       radeon_begin(&sctx->gfx_cs);
-      radeon_opt_set_context_reg(R_0286D4_SPI_INTERP_CONTROL_0,
-                                 AC_TRACKED_SPI_INTERP_CONTROL_0,
+      radeon_opt_set_context_reg(R_0286D4_SPI_INTERP_CONTROL_0, AC_TRACKED_SPI_INTERP_CONTROL_0,
                                  state->spi_interp_control_0);
       radeon_opt_set_context_reg(R_028A00_PA_SU_POINT_SIZE, AC_TRACKED_PA_SU_POINT_SIZE,
                                  state->pa_su_point_size);
@@ -1196,8 +1207,8 @@ static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
                                  state->pa_su_line_cntl);
       radeon_opt_set_context_reg(R_028A48_PA_SC_MODE_CNTL_0, AC_TRACKED_PA_SC_MODE_CNTL_0,
                                  state->pa_sc_mode_cntl_0);
-      radeon_opt_set_context_reg(R_028814_PA_SU_SC_MODE_CNTL,
-                                 AC_TRACKED_PA_SU_SC_MODE_CNTL, pa_su_sc_mode_cntl);
+      radeon_opt_set_context_reg(R_028814_PA_SU_SC_MODE_CNTL, AC_TRACKED_PA_SU_SC_MODE_CNTL,
+                                 pa_su_sc_mode_cntl);
       if (sctx->gfx_level >= GFX10) {
          radeon_opt_set_context_reg(R_028838_PA_CL_NGG_CNTL, AC_TRACKED_PA_CL_NGG_CNTL,
                                     state->pa_cl_ngg_cntl);
@@ -1208,14 +1219,13 @@ static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
       if (state->uses_poly_offset && sctx->framebuffer.state.zsbuf.texture) {
          unsigned db_format_index = sctx->framebuffer.zs.db_format_index;
 
-         radeon_opt_set_context_reg6(R_028B78_PA_SU_POLY_OFFSET_DB_FMT_CNTL,
-                                     AC_TRACKED_PA_SU_POLY_OFFSET_DB_FMT_CNTL,
-                                     state->pa_su_poly_offset_db_fmt_cntl[db_format_index],
-                                     state->pa_su_poly_offset_clamp,
-                                     state->pa_su_poly_offset_frontback_scale,
-                                     state->pa_su_poly_offset_frontback_offset[db_format_index],
-                                     state->pa_su_poly_offset_frontback_scale,
-                                     state->pa_su_poly_offset_frontback_offset[db_format_index]);
+         radeon_opt_set_context_reg6(
+            R_028B78_PA_SU_POLY_OFFSET_DB_FMT_CNTL, AC_TRACKED_PA_SU_POLY_OFFSET_DB_FMT_CNTL,
+            state->pa_su_poly_offset_db_fmt_cntl[db_format_index], state->pa_su_poly_offset_clamp,
+            state->pa_su_poly_offset_frontback_scale,
+            state->pa_su_poly_offset_frontback_offset[db_format_index],
+            state->pa_su_poly_offset_frontback_scale,
+            state->pa_su_poly_offset_frontback_offset[db_format_index]);
       }
       radeon_end_update_context_roll();
    }
@@ -1223,7 +1233,8 @@ static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
    sctx->emitted.named.rasterizer = state;
 }
 
-static void si_bind_rs_state(struct pipe_context *ctx, void *state)
+static void
+si_bind_rs_state(struct pipe_context *ctx, void *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_state_rasterizer *old_rs = (struct si_state_rasterizer *)sctx->queued.named.rasterizer;
@@ -1236,7 +1247,8 @@ static void si_bind_rs_state(struct pipe_context *ctx, void *state)
       si_mark_atom_dirty(sctx, &sctx->atoms.s.msaa_config);
 
       /* Update the small primitive filter workaround if necessary. */
-      if (sctx->screen->info.has_small_prim_filter_sample_loc_bug && sctx->framebuffer.nr_samples > 1)
+      if (sctx->screen->info.has_small_prim_filter_sample_loc_bug &&
+          sctx->framebuffer.nr_samples > 1)
          si_mark_atom_dirty(sctx, &sctx->atoms.s.sample_locations);
 
       /* NGG cull state uses multisample_enable. */
@@ -1248,8 +1260,7 @@ static void si_bind_rs_state(struct pipe_context *ctx, void *state)
       si_mark_atom_dirty(sctx, &sctx->atoms.s.msaa_config);
 
    if (sctx->screen->use_ngg_culling &&
-       (old_rs->half_pixel_center != rs->half_pixel_center ||
-        old_rs->line_width != rs->line_width))
+       (old_rs->half_pixel_center != rs->half_pixel_center || old_rs->line_width != rs->line_width))
       si_mark_atom_dirty(sctx, &sctx->atoms.s.ngg_cull_state);
 
    SET_FIELD(sctx->current_vs_state, VS_STATE_CLAMP_VERTEX_COLOR, rs->clamp_vertex_color);
@@ -1276,8 +1287,7 @@ static void si_bind_rs_state(struct pipe_context *ctx, void *state)
        old_rs->pa_cl_clip_cntl != rs->pa_cl_clip_cntl)
       si_mark_atom_dirty(sctx, &sctx->atoms.s.clip_regs);
 
-   if (old_rs->sprite_coord_enable != rs->sprite_coord_enable ||
-       old_rs->flatshade != rs->flatshade)
+   if (old_rs->sprite_coord_enable != rs->sprite_coord_enable || old_rs->flatshade != rs->flatshade)
       si_mark_atom_dirty(sctx, &sctx->atoms.s.spi_map);
 
    if (sctx->screen->dpbb_allowed && (old_rs->bottom_edge_rule != rs->bottom_edge_rule))
@@ -1290,22 +1300,18 @@ static void si_bind_rs_state(struct pipe_context *ctx, void *state)
        old_rs->clamp_fragment_color != rs->clamp_fragment_color)
       si_ps_key_update_rasterizer(sctx);
 
-   if (old_rs->flatshade != rs->flatshade ||
-       old_rs->multisample_enable != rs->multisample_enable)
+   if (old_rs->flatshade != rs->flatshade || old_rs->multisample_enable != rs->multisample_enable)
       si_ps_key_update_framebuffer_rasterizer_sample_shading(sctx);
 
-   if (old_rs->rasterizer_discard != rs->rasterizer_discard ||
-       old_rs->two_side != rs->two_side ||
+   if (old_rs->rasterizer_discard != rs->rasterizer_discard || old_rs->two_side != rs->two_side ||
        old_rs->poly_stipple_enable != rs->poly_stipple_enable ||
        old_rs->point_smooth != rs->point_smooth)
       si_update_ps_inputs_read_or_disabled(sctx);
 
-   if (old_rs->point_smooth != rs->point_smooth ||
-       old_rs->line_smooth != rs->line_smooth ||
+   if (old_rs->point_smooth != rs->point_smooth || old_rs->line_smooth != rs->line_smooth ||
        old_rs->poly_smooth != rs->poly_smooth ||
        old_rs->polygon_mode_is_points != rs->polygon_mode_is_points ||
-       old_rs->poly_stipple_enable != rs->poly_stipple_enable ||
-       old_rs->two_side != rs->two_side ||
+       old_rs->poly_stipple_enable != rs->poly_stipple_enable || old_rs->two_side != rs->two_side ||
        old_rs->point_size_per_vertex != rs->point_size_per_vertex ||
        old_rs->force_front_face_input != rs->force_front_face_input)
       si_vs_ps_key_update_rast_prim_smooth_stipple(sctx);
@@ -1313,24 +1319,21 @@ static void si_bind_rs_state(struct pipe_context *ctx, void *state)
    /* Used by si_get_vs_key_outputs in si_update_shaders: */
    if (old_rs->clip_plane_enable != rs->clip_plane_enable) {
       sctx->dirty_shaders_mask |=
-         BITFIELD_BIT(MESA_SHADER_VERTEX) |
-         BITFIELD_BIT(MESA_SHADER_TESS_EVAL) |
-         BITFIELD_BIT(MESA_SHADER_GEOMETRY) |
-         BITFIELD_BIT(MESA_SHADER_MESH);
+         BITFIELD_BIT(MESA_SHADER_VERTEX) | BITFIELD_BIT(MESA_SHADER_TESS_EVAL) |
+         BITFIELD_BIT(MESA_SHADER_GEOMETRY) | BITFIELD_BIT(MESA_SHADER_MESH);
    }
 
-   if (old_rs->line_smooth != rs->line_smooth ||
-       old_rs->poly_smooth != rs->poly_smooth ||
+   if (old_rs->line_smooth != rs->line_smooth || old_rs->poly_smooth != rs->poly_smooth ||
        old_rs->point_smooth != rs->point_smooth ||
-       old_rs->poly_stipple_enable != rs->poly_stipple_enable ||
-       old_rs->flatshade != rs->flatshade)
+       old_rs->poly_stipple_enable != rs->poly_stipple_enable || old_rs->flatshade != rs->flatshade)
       si_update_vrs_flat_shading(sctx);
 
    if (old_rs->flatshade_first != rs->flatshade_first)
       si_update_ngg_sgpr_state_provoking_vtx(sctx, si_get_vs(sctx)->current, sctx->ngg);
 }
 
-static void si_delete_rs_state(struct pipe_context *ctx, void *state)
+static void
+si_delete_rs_state(struct pipe_context *ctx, void *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_state_rasterizer *rs = (struct si_state_rasterizer *)state;
@@ -1344,15 +1347,15 @@ static void si_delete_rs_state(struct pipe_context *ctx, void *state)
 /*
  * inferred state between dsa and stencil ref
  */
-static void si_emit_stencil_ref(struct si_context *sctx, unsigned index)
+static void
+si_emit_stencil_ref(struct si_context *sctx, unsigned index)
 {
    struct pipe_stencil_ref *ref = &sctx->stencil_ref.state;
 
    if (sctx->gfx_level >= GFX12) {
       radeon_begin(&sctx->gfx_cs);
-      radeon_set_context_reg(R_028088_DB_STENCIL_REF,
-                             S_028088_TESTVAL(ref->ref_value[0]) |
-                             S_028088_TESTVAL_BF(ref->ref_value[1]));
+      radeon_set_context_reg(R_028088_DB_STENCIL_REF, S_028088_TESTVAL(ref->ref_value[0]) |
+                                                         S_028088_TESTVAL_BF(ref->ref_value[1]));
       radeon_end();
    } else {
       struct si_dsa_stencil_ref_part *dsa = &sctx->stencil_ref.dsa_part;
@@ -1361,17 +1364,16 @@ static void si_emit_stencil_ref(struct si_context *sctx, unsigned index)
       radeon_set_context_reg_seq(R_028430_DB_STENCILREFMASK, 2);
       radeon_emit(S_028430_STENCILTESTVAL(ref->ref_value[0]) |
                   S_028430_STENCILMASK(dsa->valuemask[0]) |
-                  S_028430_STENCILWRITEMASK(dsa->writemask[0]) |
-                  S_028430_STENCILOPVAL(1));
+                  S_028430_STENCILWRITEMASK(dsa->writemask[0]) | S_028430_STENCILOPVAL(1));
       radeon_emit(S_028434_STENCILTESTVAL_BF(ref->ref_value[1]) |
                   S_028434_STENCILMASK_BF(dsa->valuemask[1]) |
-                  S_028434_STENCILWRITEMASK_BF(dsa->writemask[1]) |
-                  S_028434_STENCILOPVAL_BF(1));
+                  S_028434_STENCILWRITEMASK_BF(dsa->writemask[1]) | S_028434_STENCILOPVAL_BF(1));
       radeon_end();
    }
 }
 
-static void si_set_stencil_ref(struct pipe_context *ctx, const struct pipe_stencil_ref state)
+static void
+si_set_stencil_ref(struct pipe_context *ctx, const struct pipe_stencil_ref state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -1386,7 +1388,8 @@ static void si_set_stencil_ref(struct pipe_context *ctx, const struct pipe_stenc
  * DSA
  */
 
-static uint32_t si_translate_stencil_op(int s_op)
+static uint32_t
+si_translate_stencil_op(int s_op)
 {
    switch (s_op) {
    case PIPE_STENCIL_OP_KEEP:
@@ -1413,7 +1416,8 @@ static uint32_t si_translate_stencil_op(int s_op)
    return 0;
 }
 
-static bool si_order_invariant_stencil_op(enum pipe_stencil_op op)
+static bool
+si_order_invariant_stencil_op(enum pipe_stencil_op op)
 {
    /* REPLACE is normally order invariant, except when the stencil
     * reference value is written by the fragment shader. Tracking this
@@ -1424,7 +1428,8 @@ static bool si_order_invariant_stencil_op(enum pipe_stencil_op op)
 /* Compute whether, assuming Z writes are disabled, this stencil state is order
  * invariant in the sense that the set of passing fragments as well as the
  * final stencil buffer result does not depend on the order of fragments. */
-static bool si_order_invariant_stencil_state(const struct pipe_stencil_state *state)
+static bool
+si_order_invariant_stencil_state(const struct pipe_stencil_state *state)
 {
    return !state->enabled || !state->writemask ||
           /* The following assumes that Z writes are disabled. */
@@ -1433,8 +1438,8 @@ static bool si_order_invariant_stencil_state(const struct pipe_stencil_state *st
           (state->func == PIPE_FUNC_NEVER && si_order_invariant_stencil_op(state->fail_op));
 }
 
-static void *si_create_dsa_state(struct pipe_context *ctx,
-                                 const struct pipe_depth_stencil_alpha_state *state)
+static void *
+si_create_dsa_state(struct pipe_context *ctx, const struct pipe_depth_stencil_alpha_state *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_state_dsa *dsa = CALLOC_STRUCT_CL(si_state_dsa);
@@ -1485,8 +1490,8 @@ static void *si_create_dsa_state(struct pipe_context *ctx,
       dsa->alpha_func = PIPE_FUNC_ALWAYS;
    }
 
-   dsa->depth_enabled = state->depth_enabled &&
-                        (state->depth_writemask || state->depth_func != PIPE_FUNC_ALWAYS);
+   dsa->depth_enabled =
+      state->depth_enabled && (state->depth_writemask || state->depth_func != PIPE_FUNC_ALWAYS);
    dsa->depth_write_enabled = state->depth_enabled && state->depth_writemask;
    dsa->stencil_enabled = state->stencil[0].enabled;
    dsa->stencil_write_enabled =
@@ -1501,9 +1506,9 @@ static void *si_create_dsa_state(struct pipe_context *ctx,
                                    S_028094_WRITEMASK_BF(state->stencil[1].writemask);
 
       if (sctx->screen->info.has_db_force_stencil_valid_bug) {
-         dsa->gfx12_force_stencil_valid = state->stencil[0].zpass_op != state->stencil[0].zfail_op ||
-                                          (state->stencil[1].enabled &&
-                                           state->stencil[1].zpass_op != state->stencil[1].zfail_op);
+         dsa->gfx12_force_stencil_valid =
+            state->stencil[0].zpass_op != state->stencil[0].zfail_op ||
+            (state->stencil[1].enabled && state->stencil[1].zpass_op != state->stencil[1].zfail_op);
       }
    }
 
@@ -1532,7 +1537,8 @@ static void *si_create_dsa_state(struct pipe_context *ctx,
    return dsa;
 }
 
-static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
+static void
+si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
 {
    struct si_state_dsa *state = sctx->queued.named.dsa;
    assert(state && state != sctx->emitted.named.dsa);
@@ -1602,10 +1608,8 @@ static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
                                     state->db_stencil_control);
       }
       if (state->depth_bounds_enabled) {
-         radeon_opt_set_context_reg2(R_028020_DB_DEPTH_BOUNDS_MIN,
-                                     AC_TRACKED_DB_DEPTH_BOUNDS_MIN,
-                                     state->db_depth_bounds_min,
-                                     state->db_depth_bounds_max);
+         radeon_opt_set_context_reg2(R_028020_DB_DEPTH_BOUNDS_MIN, AC_TRACKED_DB_DEPTH_BOUNDS_MIN,
+                                     state->db_depth_bounds_min, state->db_depth_bounds_max);
       }
       radeon_end_update_context_roll();
 
@@ -1621,7 +1625,8 @@ static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
    sctx->emitted.named.dsa = state;
 }
 
-static void si_bind_dsa_state(struct pipe_context *ctx, void *state)
+static void
+si_bind_dsa_state(struct pipe_context *ctx, void *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_state_dsa *old_dsa = sctx->queued.named.dsa;
@@ -1633,14 +1638,13 @@ static void si_bind_dsa_state(struct pipe_context *ctx, void *state)
    si_pm4_bind_state(sctx, dsa, dsa);
 
    /* Gfx12 doesn't need to combine a DSA state with a stencil ref state. */
-   if (sctx->gfx_level < GFX12 &&
-       memcmp(&dsa->stencil_ref, &sctx->stencil_ref.dsa_part,
-              sizeof(struct si_dsa_stencil_ref_part)) != 0) {
+   if (sctx->gfx_level < GFX12 && memcmp(&dsa->stencil_ref, &sctx->stencil_ref.dsa_part,
+                                         sizeof(struct si_dsa_stencil_ref_part)) != 0) {
       sctx->stencil_ref.dsa_part = dsa->stencil_ref;
       si_mark_atom_dirty(sctx, &sctx->atoms.s.stencil_ref);
    }
 
-   struct si_texture *zstex = (struct si_texture*)sctx->framebuffer.state.zsbuf.texture;
+   struct si_texture *zstex = (struct si_texture *)sctx->framebuffer.state.zsbuf.texture;
 
    if (sctx->gfx_level == GFX12 && !sctx->screen->options.alt_hiz_logic &&
        sctx->framebuffer.has_stencil && dsa->stencil_enabled && !zstex->gfx12_force_disable_hiz) {
@@ -1657,10 +1661,8 @@ static void si_bind_dsa_state(struct pipe_context *ctx, void *state)
       si_ps_key_update_dsa(sctx);
       si_update_ps_inputs_read_or_disabled(sctx);
       sctx->dirty_shaders_mask |=
-         BITFIELD_BIT(MESA_SHADER_VERTEX) |
-         BITFIELD_BIT(MESA_SHADER_TESS_EVAL) |
-         BITFIELD_BIT(MESA_SHADER_GEOMETRY) |
-         BITFIELD_BIT(MESA_SHADER_FRAGMENT) |
+         BITFIELD_BIT(MESA_SHADER_VERTEX) | BITFIELD_BIT(MESA_SHADER_TESS_EVAL) |
+         BITFIELD_BIT(MESA_SHADER_GEOMETRY) | BITFIELD_BIT(MESA_SHADER_FRAGMENT) |
          BITFIELD_BIT(MESA_SHADER_MESH);
    }
 
@@ -1687,17 +1689,19 @@ static void si_bind_dsa_state(struct pipe_context *ctx, void *state)
       si_mark_atom_dirty(sctx, &sctx->atoms.s.msaa_config);
 }
 
-static void si_delete_dsa_state(struct pipe_context *ctx, void *state)
+static void
+si_delete_dsa_state(struct pipe_context *ctx, void *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
    if (sctx->queued.named.dsa == state)
       si_bind_dsa_state(ctx, sctx->noop_dsa);
 
-   si_pm4_free_state(sctx, (struct si_pm4_state*)state, SI_STATE_IDX(dsa));
+   si_pm4_free_state(sctx, (struct si_pm4_state *)state, SI_STATE_IDX(dsa));
 }
 
-static void *si_create_db_flush_dsa(struct si_context *sctx)
+static void *
+si_create_db_flush_dsa(struct si_context *sctx)
 {
    struct pipe_depth_stencil_alpha_state dsa = {};
 
@@ -1706,7 +1710,8 @@ static void *si_create_db_flush_dsa(struct si_context *sctx)
 
 /* DB RENDER STATE */
 
-static void si_set_active_query_state(struct pipe_context *ctx, bool enable)
+static void
+si_set_active_query_state(struct pipe_context *ctx, bool enable)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -1714,10 +1719,12 @@ static void si_set_active_query_state(struct pipe_context *ctx, bool enable)
    if (enable) {
       /* Disable pipeline stats if there are no active queries. */
       if (sctx->num_hw_pipestat_streamout_queries)
-         si_clear_and_set_barrier_flags(sctx, AC_BARRIER_PIPELINESTAT_STOP, AC_BARRIER_PIPELINESTAT_START);
+         si_clear_and_set_barrier_flags(sctx, AC_BARRIER_PIPELINESTAT_STOP,
+                                        AC_BARRIER_PIPELINESTAT_START);
    } else {
       if (sctx->num_hw_pipestat_streamout_queries)
-         si_clear_and_set_barrier_flags(sctx, AC_BARRIER_PIPELINESTAT_START, AC_BARRIER_PIPELINESTAT_STOP);
+         si_clear_and_set_barrier_flags(sctx, AC_BARRIER_PIPELINESTAT_START,
+                                        AC_BARRIER_PIPELINESTAT_STOP);
    }
 
    /* Occlusion queries. */
@@ -1727,26 +1734,31 @@ static void si_set_active_query_state(struct pipe_context *ctx, bool enable)
    }
 }
 
-void si_save_qbo_state(struct si_context *sctx, struct si_qbo_state *st)
+void
+si_save_qbo_state(struct si_context *sctx, struct si_qbo_state *st)
 {
    si_get_pipe_constant_buffer(sctx, MESA_SHADER_COMPUTE, 0, &st->saved_const0);
 }
 
-void si_restore_qbo_state(struct si_context *sctx, struct si_qbo_state *st)
+void
+si_restore_qbo_state(struct si_context *sctx, struct si_qbo_state *st)
 {
    sctx->b.set_constant_buffer(&sctx->b, MESA_SHADER_COMPUTE, 0, &st->saved_const0);
 }
 
-static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
+static void
+si_emit_db_render_state(struct si_context *sctx, unsigned index)
 {
-   unsigned db_shader_control = 0, db_render_control = 0, db_count_control = 0, vrs_override_cntl = 0;
+   unsigned db_shader_control = 0, db_render_control = 0, db_count_control = 0,
+            vrs_override_cntl = 0;
 
    /* DB_RENDER_CONTROL */
    /* Program OREO_MODE optimally for GFX11+. */
    if (sctx->gfx_level >= GFX11) {
       bool z_export = G_02880C_Z_EXPORT_ENABLE(sctx->ps_db_shader_control);
       if (sctx->gfx_level < GFX13)
-         db_render_control |= S_028000_OREO_MODE(z_export ? V_028000_OMODE_BLEND : V_028000_OMODE_O_THEN_B);
+         db_render_control |=
+            S_028000_OREO_MODE(z_export ? V_028000_OMODE_BLEND : V_028000_OMODE_O_THEN_B);
    }
 
    if (sctx->gfx_level >= GFX12) {
@@ -1757,7 +1769,8 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
       if (sctx->dbcb_depth_copy_enabled || sctx->dbcb_stencil_copy_enabled) {
          db_render_control |= S_028000_DEPTH_COPY(sctx->dbcb_depth_copy_enabled) |
                               S_028000_STENCIL_COPY(sctx->dbcb_stencil_copy_enabled) |
-                              S_028000_COPY_CENTROID(1) | S_028000_COPY_SAMPLE(sctx->dbcb_copy_sample);
+                              S_028000_COPY_CENTROID(1) |
+                              S_028000_COPY_SAMPLE(sctx->dbcb_copy_sample);
       } else if (sctx->db_flush_depth_inplace || sctx->db_flush_stencil_inplace) {
          db_render_control |= S_028000_DEPTH_COMPRESS_DISABLE(sctx->db_flush_depth_inplace) |
                               S_028000_STENCIL_COMPRESS_DISABLE(sctx->db_flush_stencil_inplace);
@@ -1803,9 +1816,8 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
          db_count_control |= S_028004_SAMPLE_RATE(sctx->framebuffer.log_samples);
 
       if (sctx->gfx_level >= GFX7) {
-         db_count_control |= S_028004_ZPASS_ENABLE(1) |
-                             S_028004_SLICE_EVEN_ENABLE(1) |
-                             S_028004_SLICE_ODD_ENABLE(1);
+         db_count_control |=
+            S_028004_ZPASS_ENABLE(1) | S_028004_SLICE_EVEN_ENABLE(1) | S_028004_SLICE_ODD_ENABLE(1);
       }
 
       if (sctx->occlusion_query_mode == SI_OCCLUSION_QUERY_MODE_PRECISE_INTEGER ||
@@ -1828,11 +1840,10 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
 
    db_shader_control |= sctx->ps_db_shader_control;
 
-   if (sctx->screen->info.has_export_conflict_bug &&
-       sctx->queued.named.blend->blend_enable_4bit &&
+   if (sctx->screen->info.has_export_conflict_bug && sctx->queued.named.blend->blend_enable_4bit &&
        si_get_num_coverage_samples(sctx) == 1) {
-      db_shader_control |= S_02880C_OVERRIDE_INTRINSIC_RATE_ENABLE(1) |
-                           S_02880C_OVERRIDE_INTRINSIC_RATE(2);
+      db_shader_control |=
+         S_02880C_OVERRIDE_INTRINSIC_RATE_ENABLE(1) | S_02880C_OVERRIDE_INTRINSIC_RATE(2);
    }
 
    if (sctx->gfx_level >= GFX10_3) {
@@ -1849,8 +1860,9 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
           * The shader writes the VRS rate and we either pass it through or do MIN(shader, 1x1)
           * to disable coarse shading.
           */
-         mode = sctx->screen->options.vrs2x2 && G_02880C_KILL_ENABLE(db_shader_control) ?
-                   V_028064_SC_VRS_COMB_MODE_MIN : V_028064_SC_VRS_COMB_MODE_PASSTHRU;
+         mode = sctx->screen->options.vrs2x2 && G_02880C_KILL_ENABLE(db_shader_control)
+                   ? V_028064_SC_VRS_COMB_MODE_MIN
+                   : V_028064_SC_VRS_COMB_MODE_PASSTHRU;
          log_rate_x = log_rate_y = 0; /* 1x1 VRS (log2(1) == 0) */
       }
 
@@ -1869,8 +1881,8 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
    }
 
    unsigned db_render_override2 =
-         S_028010_DECOMPRESS_Z_ON_FLUSH(sctx->framebuffer.nr_samples >= 4) |
-         S_028010_CENTROID_COMPUTATION_MODE(sctx->gfx_level >= GFX10_3 ? 1 : 0);
+      S_028010_DECOMPRESS_Z_ON_FLUSH(sctx->framebuffer.nr_samples >= 4) |
+      S_028010_CENTROID_COMPUTATION_MODE(sctx->gfx_level >= GFX10_3 ? 1 : 0);
 
    if (sctx->gfx_level <= GFX11_7) {
       db_render_override2 |=
@@ -1883,26 +1895,27 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
       gfx12_begin_context_regs();
       gfx12_opt_set_context_reg(R_028000_DB_RENDER_CONTROL, AC_TRACKED_DB_RENDER_CONTROL,
                                 db_render_control);
-      gfx12_opt_set_context_reg(R_02800C_DB_RENDER_OVERRIDE, AC_TRACKED_DB_RENDER_OVERRIDE,
-                                S_02800C_FORCE_STENCIL_READ(1) |
-                                /* If both MSAA Z and stencil are bound, and stencil zpass and zfail
-                                 * states are different, we must set FORCE_STENCIL_VALID=1. */
-                                S_02800C_FORCE_STENCIL_VALID(sctx->framebuffer.nr_samples > 1 &&
-                                                             sctx->framebuffer.has_stencil &&
-                                                             sctx->queued.named.dsa->gfx12_force_stencil_valid));
+      gfx12_opt_set_context_reg(
+         R_02800C_DB_RENDER_OVERRIDE, AC_TRACKED_DB_RENDER_OVERRIDE,
+         S_02800C_FORCE_STENCIL_READ(1) |
+            /* If both MSAA Z and stencil are bound, and stencil zpass and zfail
+             * states are different, we must set FORCE_STENCIL_VALID=1. */
+            S_02800C_FORCE_STENCIL_VALID(sctx->framebuffer.nr_samples > 1 &&
+                                         sctx->framebuffer.has_stencil &&
+                                         sctx->queued.named.dsa->gfx12_force_stencil_valid));
       gfx12_opt_set_context_reg(R_028010_DB_RENDER_OVERRIDE2, AC_TRACKED_DB_RENDER_OVERRIDE2,
                                 S_028010_DECOMPRESS_Z_ON_FLUSH(sctx->framebuffer.nr_samples >= 4) |
-                                S_028010_CENTROID_COMPUTATION_MODE(1));
+                                   S_028010_CENTROID_COMPUTATION_MODE(1));
       gfx12_opt_set_context_reg(R_028060_DB_COUNT_CONTROL, AC_TRACKED_DB_COUNT_CONTROL,
                                 db_count_control);
       gfx12_opt_set_context_reg(R_02806C_DB_SHADER_CONTROL, AC_TRACKED_DB_SHADER_CONTROL,
                                 db_shader_control);
       if (sctx->gfx_level >= GFX13) {
          gfx12_opt_set_context_reg(R_0280A8_DB_VRS_OVERRIDE_CNTL,
-                                AC_TRACKED_DB_PA_SC_VRS_OVERRIDE_CNTL, vrs_override_cntl);
+                                   AC_TRACKED_DB_PA_SC_VRS_OVERRIDE_CNTL, vrs_override_cntl);
       } else {
          gfx12_opt_set_context_reg(R_0283D0_PA_SC_VRS_OVERRIDE_CNTL,
-                                AC_TRACKED_DB_PA_SC_VRS_OVERRIDE_CNTL, vrs_override_cntl);
+                                   AC_TRACKED_DB_PA_SC_VRS_OVERRIDE_CNTL, vrs_override_cntl);
       }
       gfx12_end_context_regs();
       radeon_end(); /* don't track context rolls on GFX12 */
@@ -1925,8 +1938,8 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
       radeon_begin(&sctx->gfx_cs);
       radeon_opt_set_context_reg2(R_028000_DB_RENDER_CONTROL, AC_TRACKED_DB_RENDER_CONTROL,
                                   db_render_control, db_count_control);
-      radeon_opt_set_context_reg(R_028010_DB_RENDER_OVERRIDE2,
-                                 AC_TRACKED_DB_RENDER_OVERRIDE2, db_render_override2);
+      radeon_opt_set_context_reg(R_028010_DB_RENDER_OVERRIDE2, AC_TRACKED_DB_RENDER_OVERRIDE2,
+                                 db_render_override2);
       radeon_opt_set_context_reg(R_02880C_DB_SHADER_CONTROL, AC_TRACKED_DB_SHADER_CONTROL,
                                  db_shader_control);
 
@@ -1945,9 +1958,9 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
  * Texture translation
  */
 
-static uint32_t si_translate_texformat(struct pipe_screen *screen, enum pipe_format format,
-                                       const struct util_format_description *desc,
-                                       int first_non_void)
+static uint32_t
+si_translate_texformat(struct pipe_screen *screen, enum pipe_format format,
+                       const struct util_format_description *desc, int first_non_void)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
 
@@ -1956,7 +1969,8 @@ static uint32_t si_translate_texformat(struct pipe_screen *screen, enum pipe_for
    return ac_translate_tex_dataformat(&sscreen->info, desc, first_non_void);
 }
 
-static unsigned is_wrap_mode_legal(struct si_screen *screen, unsigned wrap)
+static unsigned
+is_wrap_mode_legal(struct si_screen *screen, unsigned wrap)
 {
    if (!screen->info.compiler_info.has_3d_cube_border_color_mipmap) {
       switch (wrap) {
@@ -1970,7 +1984,8 @@ static unsigned is_wrap_mode_legal(struct si_screen *screen, unsigned wrap)
    return true;
 }
 
-static unsigned si_tex_wrap(unsigned wrap)
+static unsigned
+si_tex_wrap(unsigned wrap)
 {
    switch (wrap) {
    default:
@@ -1993,7 +2008,8 @@ static unsigned si_tex_wrap(unsigned wrap)
    }
 }
 
-static unsigned si_tex_mipfilter(unsigned filter)
+static unsigned
+si_tex_mipfilter(unsigned filter)
 {
    switch (filter) {
    case PIPE_TEX_MIPFILTER_NEAREST:
@@ -2006,7 +2022,8 @@ static unsigned si_tex_mipfilter(unsigned filter)
    }
 }
 
-static unsigned si_tex_compare(unsigned mode, unsigned compare)
+static unsigned
+si_tex_compare(unsigned mode, unsigned compare)
 {
    if (mode == PIPE_TEX_COMPARE_NONE)
       return V_008F30_SQ_TEX_DEPTH_COMPARE_NEVER;
@@ -2032,8 +2049,9 @@ static unsigned si_tex_compare(unsigned mode, unsigned compare)
    }
 }
 
-static unsigned si_tex_dim(struct si_screen *sscreen, struct si_texture *tex, unsigned view_target,
-                           unsigned nr_samples)
+static unsigned
+si_tex_dim(struct si_screen *sscreen, struct si_texture *tex, unsigned view_target,
+           unsigned nr_samples)
 {
    unsigned res_target = tex->buffer.b.b.target;
 
@@ -2045,8 +2063,7 @@ static unsigned si_tex_dim(struct si_screen *sscreen, struct si_texture *tex, un
 
    /* GFX9 allocates 1D textures as 2D. */
    if ((res_target == PIPE_TEXTURE_1D || res_target == PIPE_TEXTURE_1D_ARRAY) &&
-       sscreen->info.gfx_level == GFX9 &&
-       tex->surface.u.gfx9.resource_type == RADEON_RESOURCE_2D) {
+       sscreen->info.gfx_level == GFX9 && tex->surface.u.gfx9.resource_type == RADEON_RESOURCE_2D) {
       if (res_target == PIPE_TEXTURE_1D)
          res_target = PIPE_TEXTURE_2D;
       else
@@ -2076,14 +2093,14 @@ static unsigned si_tex_dim(struct si_screen *sscreen, struct si_texture *tex, un
  * Format support testing
  */
 
-static bool si_is_sampler_format_supported(struct pipe_screen *screen, enum pipe_format format)
+static bool
+si_is_sampler_format_supported(struct pipe_screen *screen, enum pipe_format format)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    const struct util_format_description *desc = util_format_description(format);
 
    /* Samplers don't support 64 bits per channel. */
-   if (desc->layout == UTIL_FORMAT_LAYOUT_PLAIN &&
-       desc->channel[0].size == 64)
+   if (desc->layout == UTIL_FORMAT_LAYOUT_PLAIN && desc->channel[0].size == 64)
       return false;
 
    if (sscreen->info.gfx_level >= GFX10) {
@@ -2093,26 +2110,24 @@ static bool si_is_sampler_format_supported(struct pipe_screen *screen, enum pipe
       return true;
    }
 
-   const int first_non_void =  util_format_get_first_non_void_channel(format);
+   const int first_non_void = util_format_get_first_non_void_channel(format);
 
    if (si_translate_texformat(screen, format, desc, first_non_void) == ~0U)
       return false;
 
-   if (desc->colorspace == UTIL_FORMAT_COLORSPACE_SRGB &&
-       desc->nr_channels != 4 && desc->nr_channels != 1)
+   if (desc->colorspace == UTIL_FORMAT_COLORSPACE_SRGB && desc->nr_channels != 4 &&
+       desc->nr_channels != 1)
       return false;
 
    if (desc->layout == UTIL_FORMAT_LAYOUT_ETC && !sscreen->info.has_etc_support)
       return false;
 
    if (desc->layout == UTIL_FORMAT_LAYOUT_SUBSAMPLED &&
-       (desc->format == PIPE_FORMAT_G8B8_G8R8_UNORM ||
-        desc->format == PIPE_FORMAT_B8G8_R8G8_UNORM))
+       (desc->format == PIPE_FORMAT_G8B8_G8R8_UNORM || desc->format == PIPE_FORMAT_B8G8_R8G8_UNORM))
       return false;
 
    /* Other "OTHER" layouts are unsupported. */
-   if (desc->layout == UTIL_FORMAT_LAYOUT_OTHER &&
-       desc->format != PIPE_FORMAT_R11G11B10_FLOAT &&
+   if (desc->layout == UTIL_FORMAT_LAYOUT_OTHER && desc->format != PIPE_FORMAT_R11G11B10_FLOAT &&
        desc->format != PIPE_FORMAT_R9G9B9E5_FLOAT)
       return false;
 
@@ -2126,8 +2141,7 @@ static bool si_is_sampler_format_supported(struct pipe_screen *screen, enum pipe
    /* Reject SCALED formats because we don't implement them for CB and do the same for texturing. */
    if ((desc->channel[first_non_void].type == UTIL_FORMAT_TYPE_UNSIGNED ||
         desc->channel[first_non_void].type == UTIL_FORMAT_TYPE_SIGNED) &&
-       !desc->channel[first_non_void].normalized &&
-       !desc->channel[first_non_void].pure_integer)
+       !desc->channel[first_non_void].normalized && !desc->channel[first_non_void].pure_integer)
       return false;
 
    /* Reject unsupported 32_*NORM and FIXED formats. */
@@ -2156,17 +2170,17 @@ static bool si_is_sampler_format_supported(struct pipe_screen *screen, enum pipe
    return true;
 }
 
-static uint32_t si_translate_buffer_dataformat(struct pipe_screen *screen,
-                                               const struct util_format_description *desc,
-                                               int first_non_void)
+static uint32_t
+si_translate_buffer_dataformat(struct pipe_screen *screen,
+                               const struct util_format_description *desc, int first_non_void)
 {
    assert(((struct si_screen *)screen)->info.gfx_level <= GFX9);
 
    return ac_translate_buffer_dataformat(desc, first_non_void);
 }
 
-static unsigned si_is_vertex_format_supported(struct pipe_screen *screen, enum pipe_format format,
-                                              unsigned usage)
+static unsigned
+si_is_vertex_format_supported(struct pipe_screen *screen, enum pipe_format format, unsigned usage)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    const struct util_format_description *desc;
@@ -2196,7 +2210,8 @@ static unsigned si_is_vertex_format_supported(struct pipe_screen *screen, enum p
 
    if (sscreen->info.gfx_level >= GFX10) {
       const struct gfx10_format *fmt = &ac_get_gfx10_format_table(sscreen->info.gfx_level)[format];
-      unsigned first_image_only_format = (sscreen->info.gfx_level >= GFX11 && sscreen->info.gfx_level < GFX13) ? 64 : 128;
+      unsigned first_image_only_format =
+         (sscreen->info.gfx_level >= GFX11 && sscreen->info.gfx_level < GFX13) ? 64 : 128;
 
       if (!fmt->img_format || fmt->img_format >= first_image_only_format)
          return 0;
@@ -2211,7 +2226,8 @@ static unsigned si_is_vertex_format_supported(struct pipe_screen *screen, enum p
    return usage;
 }
 
-static bool si_is_zs_format_supported(enum pipe_format format)
+static bool
+si_is_zs_format_supported(enum pipe_format format)
 {
    if (format == PIPE_FORMAT_Z16_UNORM_S8_UINT)
       return false;
@@ -2219,16 +2235,18 @@ static bool si_is_zs_format_supported(enum pipe_format format)
    return ac_is_zs_format_supported(format);
 }
 
-static bool si_is_reduction_mode_supported(struct pipe_screen *screen, enum pipe_format format)
+static bool
+si_is_reduction_mode_supported(struct pipe_screen *screen, enum pipe_format format)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
 
    return ac_is_reduction_mode_supported(&sscreen->info, format, true);
 }
 
-bool si_is_format_supported(struct pipe_screen *screen, enum pipe_format format,
-                                   enum pipe_texture_target target, unsigned sample_count,
-                                   unsigned storage_sample_count, unsigned usage)
+bool
+si_is_format_supported(struct pipe_screen *screen, enum pipe_format format,
+                       enum pipe_texture_target target, unsigned sample_count,
+                       unsigned storage_sample_count, unsigned usage)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    unsigned retval = 0;
@@ -2247,7 +2265,7 @@ bool si_is_format_supported(struct pipe_screen *screen, enum pipe_format format,
       usage |= PIPE_BIND_SAMPLER_VIEW;
 
    if ((target == PIPE_TEXTURE_3D || target == PIPE_TEXTURE_CUBE) &&
-        !sscreen->info.compiler_info.has_3d_cube_border_color_mipmap)
+       !sscreen->info.compiler_info.has_3d_cube_border_color_mipmap)
       return false;
 
    if (util_format_get_num_planes(format) >= 2)
@@ -2316,8 +2334,7 @@ bool si_is_format_supported(struct pipe_screen *screen, enum pipe_format format,
    }
 
    if (usage & PIPE_BIND_INDEX_BUFFER) {
-      if (format == PIPE_FORMAT_R8_UINT ||
-          format == PIPE_FORMAT_R16_UINT ||
+      if (format == PIPE_FORMAT_R8_UINT || format == PIPE_FORMAT_R16_UINT ||
           format == PIPE_FORMAT_R32_UINT)
          retval |= PIPE_BIND_INDEX_BUFFER;
    }
@@ -2326,8 +2343,7 @@ bool si_is_format_supported(struct pipe_screen *screen, enum pipe_format format,
        !(usage & PIPE_BIND_DEPTH_STENCIL))
       retval |= PIPE_BIND_LINEAR;
 
-   if ((usage & PIPE_BIND_SAMPLER_REDUCTION_MINMAX) &&
-       screen->caps.sampler_reduction_minmax &&
+   if ((usage & PIPE_BIND_SAMPLER_REDUCTION_MINMAX) && screen->caps.sampler_reduction_minmax &&
        si_is_reduction_mode_supported(screen, format))
       retval |= PIPE_BIND_SAMPLER_REDUCTION_MINMAX;
 
@@ -2338,12 +2354,13 @@ bool si_is_format_supported(struct pipe_screen *screen, enum pipe_format format,
  * framebuffer handling
  */
 
-static void si_initialize_color_surface(struct si_context *sctx, unsigned i)
+static void
+si_initialize_color_surface(struct si_context *sctx, unsigned i)
 {
    struct si_cb_surface_info *cb = &sctx->framebuffer.cb[i];
    struct pipe_surface *psurf = &sctx->framebuffer.state.cbufs[i];
    struct si_texture *tex = (struct si_texture *)sctx->framebuffer.state.cbufs[i].texture;
-   unsigned format, swap, ntype;//, endian;
+   unsigned format, swap, ntype; //, endian;
 
    memset(cb, 0, sizeof(*cb));
 
@@ -2370,8 +2387,7 @@ static void si_initialize_color_surface(struct si_context *sctx, unsigned i)
    if (psurf->format != tex->buffer.b.b.format) {
       const struct util_format_description *tex_desc =
          util_format_description(tex->buffer.b.b.format);
-      const struct util_format_description *surf_desc =
-         util_format_description(psurf->format);
+      const struct util_format_description *surf_desc = util_format_description(psurf->format);
 
       assert(tex_desc->block.bits == surf_desc->block.bits);
 
@@ -2409,7 +2425,8 @@ static void si_initialize_color_surface(struct si_context *sctx, unsigned i)
    cb->spi_shader_col_format_blend_alpha = formats.blend_alpha;
 }
 
-static void si_init_depth_surface(struct si_context *sctx)
+static void
+si_init_depth_surface(struct si_context *sctx)
 {
    struct si_zs_surface_info *zs = &sctx->framebuffer.zs;
    struct si_texture *tex = (struct si_texture *)sctx->framebuffer.state.zsbuf.texture;
@@ -2461,7 +2478,8 @@ static void si_init_depth_surface(struct si_context *sctx)
    ac_init_ds_surface(&sctx->screen->info, &ds_state, &zs->ds);
 }
 
-static void si_dec_framebuffer_counters(const struct pipe_framebuffer_state *state)
+static void
+si_dec_framebuffer_counters(const struct pipe_framebuffer_state *state)
 {
    for (int i = 0; i < state->nr_cbufs; ++i) {
       struct si_texture *tex;
@@ -2474,7 +2492,8 @@ static void si_dec_framebuffer_counters(const struct pipe_framebuffer_state *sta
    }
 }
 
-void si_mark_display_dcc_dirty(struct si_context *sctx, struct si_texture *tex)
+void
+si_mark_display_dcc_dirty(struct si_context *sctx, struct si_texture *tex)
 {
    assert(sctx->gfx_level < GFX12);
 
@@ -2492,7 +2511,8 @@ void si_mark_display_dcc_dirty(struct si_context *sctx, struct si_texture *tex)
    tex->displayable_dcc_dirty = true;
 }
 
-static void si_update_display_dcc_dirty(struct si_context *sctx)
+static void
+si_update_display_dcc_dirty(struct si_context *sctx)
 {
    const struct pipe_framebuffer_state *state = &sctx->framebuffer.state;
 
@@ -2502,8 +2522,8 @@ static void si_update_display_dcc_dirty(struct si_context *sctx)
    }
 }
 
-static void si_set_framebuffer_state(struct pipe_context *ctx,
-                                     const struct pipe_framebuffer_state *state)
+static void
+si_set_framebuffer_state(struct pipe_context *ctx, const struct pipe_framebuffer_state *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_texture *tex;
@@ -2525,9 +2545,9 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
    if ((!state->width || !state->height) && (state->nr_cbufs || state->zsbuf.texture))
       return;
 
-   ASSERTED bool is_msaa_resolve = state->nr_cbufs == 2 &&
-                                   state->cbufs[0].texture && state->cbufs[0].texture->nr_samples > 1 &&
-                                   state->cbufs[1].texture && state->cbufs[1].texture->nr_samples <= 1;
+   ASSERTED bool is_msaa_resolve =
+      state->nr_cbufs == 2 && state->cbufs[0].texture && state->cbufs[0].texture->nr_samples > 1 &&
+      state->cbufs[1].texture && state->cbufs[1].texture->nr_samples <= 1;
    assert(!is_msaa_resolve); /* CB_RESOLVE is never used (also not supported by GFX11+). */
 
    si_fb_barrier_after_rendering(sctx, SI_FB_BARRIER_SYNC_ALL);
@@ -2537,7 +2557,8 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
     */
    sctx->framebuffer.dirty_cbufs |=
       (1 << MAX2(sctx->framebuffer.state.nr_cbufs, state->nr_cbufs)) - 1;
-   sctx->framebuffer.dirty_zsbuf |= !pipe_surface_equal(&sctx->framebuffer.state.zsbuf, &state->zsbuf);
+   sctx->framebuffer.dirty_zsbuf |=
+      !pipe_surface_equal(&sctx->framebuffer.state.zsbuf, &state->zsbuf);
 
    si_dec_framebuffer_counters(&sctx->framebuffer.state);
    util_copy_framebuffer_state(&sctx->framebuffer.state, state);
@@ -2551,8 +2572,8 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
          struct pipe_surface *surf = &sctx->framebuffer.state.cbufs[i];
          tex = (struct si_texture *)sctx->framebuffer.state.cbufs[i].texture;
 
-         if (!vi_dcc_formats_are_incompatible(sctx->framebuffer.state.cbufs[i].texture,
-                                              surf->level, surf->format))
+         if (!vi_dcc_formats_are_incompatible(sctx->framebuffer.state.cbufs[i].texture, surf->level,
+                                              surf->format))
             continue;
 
          if (vi_dcc_enabled(tex, sctx->framebuffer.state.cbufs[i].level))
@@ -2685,8 +2706,8 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
          zstex->gfx12_force_disable_hiz = true;
 
       if (sctx->gfx_level == GFX12) {
-         sctx->framebuffer.gfx12_has_hiz = zstex->surface.u.gfx9.zs.hiz.offset &&
-                                         !zstex->gfx12_force_disable_hiz;
+         sctx->framebuffer.gfx12_has_hiz =
+            zstex->surface.u.gfx9.zs.hiz.offset && !zstex->gfx12_force_disable_hiz;
       }
    }
 
@@ -2724,12 +2745,10 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
    si_vs_ps_key_update_rast_prim_smooth_stipple(sctx);
    si_update_ps_inputs_read_or_disabled(sctx);
    si_update_vrs_flat_shading(sctx);
-   sctx->dirty_shaders_mask |=
-      BITFIELD_BIT(MESA_SHADER_VERTEX) |
-      BITFIELD_BIT(MESA_SHADER_TESS_EVAL) |
-      BITFIELD_BIT(MESA_SHADER_GEOMETRY) |
-      BITFIELD_BIT(MESA_SHADER_FRAGMENT) |
-      BITFIELD_BIT(MESA_SHADER_MESH);
+   sctx->dirty_shaders_mask |= BITFIELD_BIT(MESA_SHADER_VERTEX) |
+                               BITFIELD_BIT(MESA_SHADER_TESS_EVAL) |
+                               BITFIELD_BIT(MESA_SHADER_GEOMETRY) |
+                               BITFIELD_BIT(MESA_SHADER_FRAGMENT) | BITFIELD_BIT(MESA_SHADER_MESH);
 
    if (sctx->gfx_level < GFX12 && !sctx->decompression_enabled) {
       /* Prevent textures decompression when the framebuffer state
@@ -2739,7 +2758,8 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
    }
 }
 
-static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
+static void
+gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    struct pipe_framebuffer_state *state = &sctx->framebuffer.state;
@@ -2755,14 +2775,13 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
       /* RB+ depth-only rendering. See the comment where we set rbplus_depth_only_opt for more
        * information.
        */
-      if (i == 0 &&
-          sctx->screen->info.rbplus_allowed &&
+      if (i == 0 && sctx->screen->info.rbplus_allowed &&
           !sctx->queued.named.blend->cb_target_mask) {
-         radeon_set_context_reg(R_028C70_CB_COLOR0_INFO + i * 0x3C,
-                                (sctx->gfx_level >= GFX11 ?
-                                   S_028C70_FORMAT_GFX11(V_028C70_COLOR_32) :
-                                   S_028C70_FORMAT_GFX6(V_028C70_COLOR_32)) |
-                                S_028C70_NUMBER_TYPE(V_028C70_NUMBER_FLOAT));
+         radeon_set_context_reg(
+            R_028C70_CB_COLOR0_INFO + i * 0x3C,
+            (sctx->gfx_level >= GFX11 ? S_028C70_FORMAT_GFX11(V_028C70_COLOR_32)
+                                      : S_028C70_FORMAT_GFX6(V_028C70_COLOR_32)) |
+               S_028C70_NUMBER_TYPE(V_028C70_NUMBER_FLOAT));
          continue;
       }
 
@@ -2771,20 +2790,21 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
 
       if (!tex) {
          radeon_set_context_reg(R_028C70_CB_COLOR0_INFO + i * 0x3C,
-                                sctx->gfx_level >= GFX11 ?
-                                   S_028C70_FORMAT_GFX11(V_028C70_COLOR_INVALID) :
-                                   S_028C70_FORMAT_GFX6(V_028C70_COLOR_INVALID));
+                                sctx->gfx_level >= GFX11
+                                   ? S_028C70_FORMAT_GFX11(V_028C70_COLOR_INVALID)
+                                   : S_028C70_FORMAT_GFX6(V_028C70_COLOR_INVALID));
          continue;
       }
 
-      radeon_add_to_buffer_list(
-         sctx, &sctx->gfx_cs, &tex->buffer, RADEON_USAGE_READWRITE | RADEON_USAGE_CB_NEEDS_IMPLICIT_SYNC |
-         (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_COLOR_BUFFER_MSAA : RADEON_PRIO_COLOR_BUFFER));
+      radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, &tex->buffer,
+                                RADEON_USAGE_READWRITE | RADEON_USAGE_CB_NEEDS_IMPLICIT_SYNC |
+                                   (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_COLOR_BUFFER_MSAA
+                                                                   : RADEON_PRIO_COLOR_BUFFER));
 
       if (tex->cmask_buffer && tex->cmask_buffer != &tex->buffer) {
          radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, tex->cmask_buffer,
                                    RADEON_USAGE_READWRITE | RADEON_USAGE_CB_NEEDS_IMPLICIT_SYNC |
-                                   RADEON_PRIO_SEPARATE_META);
+                                      RADEON_PRIO_SEPARATE_META);
       }
 
       /* Compute mutable surface parameters. */
@@ -2817,10 +2837,10 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
          radeon_set_context_reg(R_028C60_CB_COLOR0_BASE + i * 0x3C, cb_surf.cb_color_base);
 
          radeon_set_context_reg_seq(R_028C6C_CB_COLOR0_VIEW + i * 0x3C, 4);
-         radeon_emit(cb_surf.cb_color_view);                      /* CB_COLOR0_VIEW */
-         radeon_emit(cb_surf.cb_color_info);                          /* CB_COLOR0_INFO */
-         radeon_emit(cb_surf.cb_color_attrib);                    /* CB_COLOR0_ATTRIB */
-         radeon_emit(cb_surf.cb_dcc_control);                        /* CB_COLOR0_FDCC_CONTROL */
+         radeon_emit(cb_surf.cb_color_view);   /* CB_COLOR0_VIEW */
+         radeon_emit(cb_surf.cb_color_info);   /* CB_COLOR0_INFO */
+         radeon_emit(cb_surf.cb_color_attrib); /* CB_COLOR0_ATTRIB */
+         radeon_emit(cb_surf.cb_dcc_control);  /* CB_COLOR0_FDCC_CONTROL */
 
          radeon_set_context_reg(R_028C94_CB_COLOR0_DCC_BASE + i * 0x3C, cb_surf.cb_dcc_base);
          radeon_set_context_reg(R_028E40_CB_COLOR0_BASE_EXT + i * 4, cb_surf.cb_color_base >> 32);
@@ -2829,20 +2849,20 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
          radeon_set_context_reg(R_028EE0_CB_COLOR0_ATTRIB3 + i * 4, cb_surf.cb_color_attrib3);
       } else if (sctx->gfx_level >= GFX10) {
          radeon_set_context_reg_seq(R_028C60_CB_COLOR0_BASE + i * 0x3C, 14);
-         radeon_emit(cb_surf.cb_color_base);             /* CB_COLOR0_BASE */
+         radeon_emit(cb_surf.cb_color_base);     /* CB_COLOR0_BASE */
          radeon_emit(0);                         /* hole */
          radeon_emit(0);                         /* hole */
-         radeon_emit(cb_surf.cb_color_view);         /* CB_COLOR0_VIEW */
-         radeon_emit(cb_surf.cb_color_info);             /* CB_COLOR0_INFO */
-         radeon_emit(cb_surf.cb_color_attrib);       /* CB_COLOR0_ATTRIB */
-         radeon_emit(cb_surf.cb_dcc_control);        /* CB_COLOR0_DCC_CONTROL */
-         radeon_emit(cb_surf.cb_color_cmask);            /* CB_COLOR0_CMASK */
+         radeon_emit(cb_surf.cb_color_view);     /* CB_COLOR0_VIEW */
+         radeon_emit(cb_surf.cb_color_info);     /* CB_COLOR0_INFO */
+         radeon_emit(cb_surf.cb_color_attrib);   /* CB_COLOR0_ATTRIB */
+         radeon_emit(cb_surf.cb_dcc_control);    /* CB_COLOR0_DCC_CONTROL */
+         radeon_emit(cb_surf.cb_color_cmask);    /* CB_COLOR0_CMASK */
          radeon_emit(0);                         /* hole */
-         radeon_emit(cb_surf.cb_color_fmask);            /* CB_COLOR0_FMASK */
+         radeon_emit(cb_surf.cb_color_fmask);    /* CB_COLOR0_FMASK */
          radeon_emit(0);                         /* hole */
          radeon_emit(tex->color_clear_value[0]); /* CB_COLOR0_CLEAR_WORD0 */
          radeon_emit(tex->color_clear_value[1]); /* CB_COLOR0_CLEAR_WORD1 */
-         radeon_emit(cb_surf.cb_dcc_base);               /* CB_COLOR0_DCC_BASE */
+         radeon_emit(cb_surf.cb_dcc_base);       /* CB_COLOR0_DCC_BASE */
 
          radeon_set_context_reg(R_028E40_CB_COLOR0_BASE_EXT + i * 4, cb_surf.cb_color_base >> 32);
          radeon_set_context_reg(R_028E60_CB_COLOR0_CMASK_BASE_EXT + i * 4,
@@ -2854,40 +2874,42 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
          radeon_set_context_reg(R_028EE0_CB_COLOR0_ATTRIB3 + i * 4, cb_surf.cb_color_attrib3);
       } else if (sctx->gfx_level == GFX9) {
          radeon_set_context_reg_seq(R_028C60_CB_COLOR0_BASE + i * 0x3C, 15);
-         radeon_emit(cb_surf.cb_color_base);                            /* CB_COLOR0_BASE */
-         radeon_emit(S_028C64_BASE_256B(cb_surf.cb_color_base >> 32));  /* CB_COLOR0_BASE_EXT */
-         radeon_emit(cb_surf.cb_color_attrib2);                     /* CB_COLOR0_ATTRIB2 */
-         radeon_emit(cb_surf.cb_color_view);                        /* CB_COLOR0_VIEW */
-         radeon_emit(cb_surf.cb_color_info);                            /* CB_COLOR0_INFO */
-         radeon_emit(cb_surf.cb_color_attrib);                          /* CB_COLOR0_ATTRIB */
-         radeon_emit(cb_surf.cb_dcc_control);                       /* CB_COLOR0_DCC_CONTROL */
-         radeon_emit(cb_surf.cb_color_cmask);                           /* CB_COLOR0_CMASK */
-         radeon_emit(S_028C80_BASE_256B(cb_surf.cb_color_cmask >> 32)); /* CB_COLOR0_CMASK_BASE_EXT */
-         radeon_emit(cb_surf.cb_color_fmask);                           /* CB_COLOR0_FMASK */
-         radeon_emit(S_028C88_BASE_256B(cb_surf.cb_color_fmask >> 32)); /* CB_COLOR0_FMASK_BASE_EXT */
-         radeon_emit(tex->color_clear_value[0]);                /* CB_COLOR0_CLEAR_WORD0 */
-         radeon_emit(tex->color_clear_value[1]);                /* CB_COLOR0_CLEAR_WORD1 */
-         radeon_emit(cb_surf.cb_dcc_base);                              /* CB_COLOR0_DCC_BASE */
-         radeon_emit(S_028C98_BASE_256B(cb_surf.cb_dcc_base >> 32));    /* CB_COLOR0_DCC_BASE_EXT */
+         radeon_emit(cb_surf.cb_color_base);                           /* CB_COLOR0_BASE */
+         radeon_emit(S_028C64_BASE_256B(cb_surf.cb_color_base >> 32)); /* CB_COLOR0_BASE_EXT */
+         radeon_emit(cb_surf.cb_color_attrib2);                        /* CB_COLOR0_ATTRIB2 */
+         radeon_emit(cb_surf.cb_color_view);                           /* CB_COLOR0_VIEW */
+         radeon_emit(cb_surf.cb_color_info);                           /* CB_COLOR0_INFO */
+         radeon_emit(cb_surf.cb_color_attrib);                         /* CB_COLOR0_ATTRIB */
+         radeon_emit(cb_surf.cb_dcc_control);                          /* CB_COLOR0_DCC_CONTROL */
+         radeon_emit(cb_surf.cb_color_cmask);                          /* CB_COLOR0_CMASK */
+         radeon_emit(
+            S_028C80_BASE_256B(cb_surf.cb_color_cmask >> 32)); /* CB_COLOR0_CMASK_BASE_EXT */
+         radeon_emit(cb_surf.cb_color_fmask);                  /* CB_COLOR0_FMASK */
+         radeon_emit(
+            S_028C88_BASE_256B(cb_surf.cb_color_fmask >> 32));       /* CB_COLOR0_FMASK_BASE_EXT */
+         radeon_emit(tex->color_clear_value[0]);                     /* CB_COLOR0_CLEAR_WORD0 */
+         radeon_emit(tex->color_clear_value[1]);                     /* CB_COLOR0_CLEAR_WORD1 */
+         radeon_emit(cb_surf.cb_dcc_base);                           /* CB_COLOR0_DCC_BASE */
+         radeon_emit(S_028C98_BASE_256B(cb_surf.cb_dcc_base >> 32)); /* CB_COLOR0_DCC_BASE_EXT */
 
          radeon_set_context_reg(R_0287A0_CB_MRT0_EPITCH + i * 4, cb_surf.cb_mrt_epitch);
       } else {
          /* GFX6-8 */
          radeon_set_context_reg_seq(R_028C60_CB_COLOR0_BASE + i * 0x3C,
                                     sctx->gfx_level >= GFX8 ? 14 : 13);
-         radeon_emit(cb_surf.cb_color_base);                              /* CB_COLOR0_BASE */
-         radeon_emit(cb_surf.cb_color_pitch);                             /* CB_COLOR0_PITCH */
-         radeon_emit(cb_surf.cb_color_slice);                             /* CB_COLOR0_SLICE */
-         radeon_emit(cb_surf.cb_color_view);                          /* CB_COLOR0_VIEW */
-         radeon_emit(cb_surf.cb_color_info);                              /* CB_COLOR0_INFO */
-         radeon_emit(cb_surf.cb_color_attrib);                            /* CB_COLOR0_ATTRIB */
-         radeon_emit(cb_surf.cb_dcc_control);                         /* CB_COLOR0_DCC_CONTROL */
-         radeon_emit(cb_surf.cb_color_cmask);                             /* CB_COLOR0_CMASK */
+         radeon_emit(cb_surf.cb_color_base);                            /* CB_COLOR0_BASE */
+         radeon_emit(cb_surf.cb_color_pitch);                           /* CB_COLOR0_PITCH */
+         radeon_emit(cb_surf.cb_color_slice);                           /* CB_COLOR0_SLICE */
+         radeon_emit(cb_surf.cb_color_view);                            /* CB_COLOR0_VIEW */
+         radeon_emit(cb_surf.cb_color_info);                            /* CB_COLOR0_INFO */
+         radeon_emit(cb_surf.cb_color_attrib);                          /* CB_COLOR0_ATTRIB */
+         radeon_emit(cb_surf.cb_dcc_control);                           /* CB_COLOR0_DCC_CONTROL */
+         radeon_emit(cb_surf.cb_color_cmask);                           /* CB_COLOR0_CMASK */
          radeon_emit(tex->surface.u.legacy.color.cmask_slice_tile_max); /* CB_COLOR0_CMASK_SLICE */
-         radeon_emit(cb_surf.cb_color_fmask);                             /* CB_COLOR0_FMASK */
-         radeon_emit(cb_surf.cb_color_fmask_slice);                       /* CB_COLOR0_FMASK_SLICE */
-         radeon_emit(tex->color_clear_value[0]);                  /* CB_COLOR0_CLEAR_WORD0 */
-         radeon_emit(tex->color_clear_value[1]);                  /* CB_COLOR0_CLEAR_WORD1 */
+         radeon_emit(cb_surf.cb_color_fmask);                           /* CB_COLOR0_FMASK */
+         radeon_emit(cb_surf.cb_color_fmask_slice);                     /* CB_COLOR0_FMASK_SLICE */
+         radeon_emit(tex->color_clear_value[0]);                        /* CB_COLOR0_CLEAR_WORD0 */
+         radeon_emit(tex->color_clear_value[1]);                        /* CB_COLOR0_CLEAR_WORD1 */
 
          if (sctx->gfx_level >= GFX8) /* R_028C94_CB_COLOR0_DCC_BASE */
             radeon_emit(cb_surf.cb_dcc_base);
@@ -2901,9 +2923,10 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
    if (state->zsbuf.texture && sctx->framebuffer.dirty_zsbuf) {
       struct si_texture *tex = (struct si_texture *)sctx->framebuffer.state.zsbuf.texture;
 
-      radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, &tex->buffer, RADEON_USAGE_READWRITE |
-                                (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_DEPTH_BUFFER_MSAA
-                                                                : RADEON_PRIO_DEPTH_BUFFER));
+      radeon_add_to_buffer_list(
+         sctx, &sctx->gfx_cs, &tex->buffer,
+         RADEON_USAGE_READWRITE | (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_DEPTH_BUFFER_MSAA
+                                                                  : RADEON_PRIO_DEPTH_BUFFER));
 
       const unsigned level = sctx->framebuffer.state.zsbuf.level;
 
@@ -2928,28 +2951,29 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
             radeon_set_context_reg_seq(R_02803C_DB_DEPTH_INFO, 7);
             radeon_emit(S_02803C_RESOURCE_LEVEL(1)); /* DB_DEPTH_INFO */
          }
-         radeon_emit(ds.db_z_info);                  /* DB_Z_INFO */
-         radeon_emit(ds.db_stencil_info);     /* DB_STENCIL_INFO */
+         radeon_emit(ds.db_z_info);       /* DB_Z_INFO */
+         radeon_emit(ds.db_stencil_info); /* DB_STENCIL_INFO */
          radeon_emit(ds.db_depth_base);   /* DB_Z_READ_BASE */
          radeon_emit(ds.db_stencil_base); /* DB_STENCIL_READ_BASE */
          radeon_emit(ds.db_depth_base);   /* DB_Z_WRITE_BASE */
          radeon_emit(ds.db_stencil_base); /* DB_STENCIL_WRITE_BASE */
 
          radeon_set_context_reg_seq(R_028068_DB_Z_READ_BASE_HI, 5);
-         radeon_emit(ds.db_depth_base >> 32);      /* DB_Z_READ_BASE_HI */
-         radeon_emit(ds.db_stencil_base >> 32);    /* DB_STENCIL_READ_BASE_HI */
-         radeon_emit(ds.db_depth_base >> 32);      /* DB_Z_WRITE_BASE_HI */
-         radeon_emit(ds.db_stencil_base >> 32);    /* DB_STENCIL_WRITE_BASE_HI */
+         radeon_emit(ds.db_depth_base >> 32);             /* DB_Z_READ_BASE_HI */
+         radeon_emit(ds.db_stencil_base >> 32);           /* DB_STENCIL_READ_BASE_HI */
+         radeon_emit(ds.db_depth_base >> 32);             /* DB_Z_WRITE_BASE_HI */
+         radeon_emit(ds.db_stencil_base >> 32);           /* DB_STENCIL_WRITE_BASE_HI */
          radeon_emit(ds.u.gfx6.db_htile_data_base >> 32); /* DB_HTILE_DATA_BASE_HI */
       } else if (sctx->gfx_level == GFX9) {
          radeon_set_context_reg_seq(R_028014_DB_HTILE_DATA_BASE, 3);
          radeon_emit(ds.u.gfx6.db_htile_data_base); /* DB_HTILE_DATA_BASE */
-         radeon_emit(S_028018_BASE_HI(ds.u.gfx6.db_htile_data_base >> 32)); /* DB_HTILE_DATA_BASE_HI */
-         radeon_emit(ds.db_depth_size);                          /* DB_DEPTH_SIZE */
+         radeon_emit(
+            S_028018_BASE_HI(ds.u.gfx6.db_htile_data_base >> 32)); /* DB_HTILE_DATA_BASE_HI */
+         radeon_emit(ds.db_depth_size);                            /* DB_DEPTH_SIZE */
 
          radeon_set_context_reg_seq(R_028038_DB_Z_INFO, 10);
-         radeon_emit(ds.db_z_info);                                   /* DB_Z_INFO */
-         radeon_emit(ds.db_stencil_info);                             /* DB_STENCIL_INFO */
+         radeon_emit(ds.db_z_info);                               /* DB_Z_INFO */
+         radeon_emit(ds.db_stencil_info);                         /* DB_STENCIL_INFO */
          radeon_emit(ds.db_depth_base);                           /* DB_Z_READ_BASE */
          radeon_emit(S_028044_BASE_HI(ds.db_depth_base >> 32));   /* DB_Z_READ_BASE_HI */
          radeon_emit(ds.db_stencil_base);                         /* DB_STENCIL_READ_BASE */
@@ -2967,15 +2991,15 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
          radeon_set_context_reg(R_028014_DB_HTILE_DATA_BASE, ds.u.gfx6.db_htile_data_base);
 
          radeon_set_context_reg_seq(R_02803C_DB_DEPTH_INFO, 9);
-         radeon_emit(ds.u.gfx6.db_depth_info);   /* DB_DEPTH_INFO */
-         radeon_emit(ds.db_z_info);           /* DB_Z_INFO */
-         radeon_emit(ds.db_stencil_info);     /* DB_STENCIL_INFO */
-         radeon_emit(ds.db_depth_base);   /* DB_Z_READ_BASE */
-         radeon_emit(ds.db_stencil_base); /* DB_STENCIL_READ_BASE */
-         radeon_emit(ds.db_depth_base);   /* DB_Z_WRITE_BASE */
-         radeon_emit(ds.db_stencil_base); /* DB_STENCIL_WRITE_BASE */
-         radeon_emit(ds.db_depth_size);   /* DB_DEPTH_SIZE */
-         radeon_emit(ds.u.gfx6.db_depth_slice);  /* DB_DEPTH_SLICE */
+         radeon_emit(ds.u.gfx6.db_depth_info);  /* DB_DEPTH_INFO */
+         radeon_emit(ds.db_z_info);             /* DB_Z_INFO */
+         radeon_emit(ds.db_stencil_info);       /* DB_STENCIL_INFO */
+         radeon_emit(ds.db_depth_base);         /* DB_Z_READ_BASE */
+         radeon_emit(ds.db_stencil_base);       /* DB_STENCIL_READ_BASE */
+         radeon_emit(ds.db_depth_base);         /* DB_Z_WRITE_BASE */
+         radeon_emit(ds.db_stencil_base);       /* DB_STENCIL_WRITE_BASE */
+         radeon_emit(ds.db_depth_size);         /* DB_DEPTH_SIZE */
+         radeon_emit(ds.u.gfx6.db_depth_slice); /* DB_DEPTH_SLICE */
       }
 
       radeon_set_context_reg_seq(R_028028_DB_STENCIL_CLEAR, 2);
@@ -2994,8 +3018,9 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
        * It determines the sample count for VRS, primitive-ordered pixel shading, and occlusion
        * queries.
        */
-      radeon_emit(S_028040_FORMAT(V_028040_Z_INVALID) |       /* DB_Z_INFO */
-                  S_028040_NUM_SAMPLES(sctx->gfx_level >= GFX11 ? sctx->framebuffer.log_samples : 0));
+      radeon_emit(
+         S_028040_FORMAT(V_028040_Z_INVALID) | /* DB_Z_INFO */
+         S_028040_NUM_SAMPLES(sctx->gfx_level >= GFX11 ? sctx->framebuffer.log_samples : 0));
       radeon_emit(S_028044_FORMAT(V_028044_STENCIL_INVALID)); /* DB_STENCIL_INFO */
    }
 
@@ -3004,8 +3029,7 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
    radeon_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR,
                           S_028208_BR_X(state->width) | S_028208_BR_Y(state->height));
 
-   if (sctx->screen->dpbb_allowed &&
-       sctx->screen->pbb_context_states_per_bin > 1)
+   if (sctx->screen->dpbb_allowed && sctx->screen->pbb_context_states_per_bin > 1)
       radeon_event_write(V_028A90_BREAK_BATCH);
 
    radeon_end();
@@ -3016,7 +3040,8 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
    sctx->framebuffer.dirty_zsbuf = false;
 }
 
-static void gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned index)
+static void
+gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    struct pipe_framebuffer_state *state = &sctx->framebuffer.state;
@@ -3033,12 +3058,11 @@ static void gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned 
       /* RB+ depth-only rendering. See the comment where we set rbplus_depth_only_opt for more
        * information.
        */
-      if (i == 0 &&
-          sctx->screen->info.rbplus_allowed &&
+      if (i == 0 && sctx->screen->info.rbplus_allowed &&
           !sctx->queued.named.blend->cb_target_mask) {
-         gfx11_set_context_reg(R_028C70_CB_COLOR0_INFO + i * 0x3C,
-                               S_028C70_FORMAT_GFX11(V_028C70_COLOR_32) |
-                               S_028C70_NUMBER_TYPE(V_028C70_NUMBER_FLOAT));
+         gfx11_set_context_reg(
+            R_028C70_CB_COLOR0_INFO + i * 0x3C,
+            S_028C70_FORMAT_GFX11(V_028C70_COLOR_32) | S_028C70_NUMBER_TYPE(V_028C70_NUMBER_FLOAT));
          continue;
       }
 
@@ -3051,14 +3075,15 @@ static void gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned 
          continue;
       }
 
-      radeon_add_to_buffer_list(
-         sctx, &sctx->gfx_cs, &tex->buffer, RADEON_USAGE_READWRITE | RADEON_USAGE_CB_NEEDS_IMPLICIT_SYNC |
-         (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_COLOR_BUFFER_MSAA : RADEON_PRIO_COLOR_BUFFER));
+      radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, &tex->buffer,
+                                RADEON_USAGE_READWRITE | RADEON_USAGE_CB_NEEDS_IMPLICIT_SYNC |
+                                   (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_COLOR_BUFFER_MSAA
+                                                                   : RADEON_PRIO_COLOR_BUFFER));
 
       if (tex->cmask_buffer && tex->cmask_buffer != &tex->buffer) {
          radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, tex->cmask_buffer,
                                    RADEON_USAGE_READWRITE | RADEON_USAGE_CB_NEEDS_IMPLICIT_SYNC |
-                                   RADEON_PRIO_SEPARATE_META);
+                                      RADEON_PRIO_SEPARATE_META);
       }
 
       /* Compute mutable surface parameters. */
@@ -3094,9 +3119,10 @@ static void gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned 
    if (state->zsbuf.texture && sctx->framebuffer.dirty_zsbuf) {
       struct si_texture *tex = (struct si_texture *)sctx->framebuffer.state.zsbuf.texture;
 
-      radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, &tex->buffer, RADEON_USAGE_READWRITE |
-                                (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_DEPTH_BUFFER_MSAA
-                                                                : RADEON_PRIO_DEPTH_BUFFER));
+      radeon_add_to_buffer_list(
+         sctx, &sctx->gfx_cs, &tex->buffer,
+         RADEON_USAGE_READWRITE | (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_DEPTH_BUFFER_MSAA
+                                                                  : RADEON_PRIO_DEPTH_BUFFER));
 
       const unsigned level = sctx->framebuffer.state.zsbuf.level;
 
@@ -3133,9 +3159,9 @@ static void gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned 
        * It determines the sample count for VRS, primitive-ordered pixel shading, and occlusion
        * queries.
        */
-      gfx11_set_context_reg(R_028040_DB_Z_INFO,
-                            S_028040_FORMAT(V_028040_Z_INVALID) |
-                            S_028040_NUM_SAMPLES(sctx->framebuffer.log_samples));
+      gfx11_set_context_reg(
+         R_028040_DB_Z_INFO,
+         S_028040_FORMAT(V_028040_Z_INVALID) | S_028040_NUM_SAMPLES(sctx->framebuffer.log_samples));
       gfx11_set_context_reg(R_028044_DB_STENCIL_INFO, S_028044_FORMAT(V_028044_STENCIL_INVALID));
    }
 
@@ -3145,8 +3171,7 @@ static void gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned 
                          S_028208_BR_X(state->width) | S_028208_BR_Y(state->height));
    gfx11_end_packed_context_regs();
 
-   if (sctx->screen->dpbb_allowed &&
-       sctx->screen->pbb_context_states_per_bin > 1)
+   if (sctx->screen->dpbb_allowed && sctx->screen->pbb_context_states_per_bin > 1)
       radeon_event_write(V_028A90_BREAK_BATCH);
 
    radeon_end();
@@ -3157,7 +3182,8 @@ static void gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned 
    sctx->framebuffer.dirty_zsbuf = false;
 }
 
-static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index)
+static void
+gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    struct pipe_framebuffer_state *state = &sctx->framebuffer.state;
@@ -3174,17 +3200,16 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
       /* RB+ depth-only rendering. See the comment where we set rbplus_depth_only_opt for more
        * information.
        */
-      if (i == 0 &&
-          sctx->screen->info.rbplus_allowed &&
+      if (i == 0 && sctx->screen->info.rbplus_allowed &&
           !sctx->queued.named.blend->cb_target_mask) {
          if (sctx->gfx_level >= GFX13)
-            gfx12_set_context_reg(R_028F20_CB_COLOR0_INFO,
-                                  S_028F20_FORMAT(V_028F20_COLOR_32) |
-                                  S_028F20_NUMBER_TYPE(V_028F20_NUMBER_FLOAT));
+            gfx12_set_context_reg(
+               R_028F20_CB_COLOR0_INFO,
+               S_028F20_FORMAT(V_028F20_COLOR_32) | S_028F20_NUMBER_TYPE(V_028F20_NUMBER_FLOAT));
          else
-            gfx12_set_context_reg(R_028EC0_CB_COLOR0_INFO,
-                                  S_028EC0_FORMAT(V_028C70_COLOR_32) |
-                                  S_028EC0_NUMBER_TYPE(V_028C70_NUMBER_FLOAT));
+            gfx12_set_context_reg(
+               R_028EC0_CB_COLOR0_INFO,
+               S_028EC0_FORMAT(V_028C70_COLOR_32) | S_028EC0_NUMBER_TYPE(V_028C70_NUMBER_FLOAT));
          continue;
       }
 
@@ -3201,9 +3226,10 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
          continue;
       }
 
-      radeon_add_to_buffer_list(
-         sctx, &sctx->gfx_cs, &tex->buffer, RADEON_USAGE_READWRITE | RADEON_USAGE_CB_NEEDS_IMPLICIT_SYNC |
-         (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_COLOR_BUFFER_MSAA : RADEON_PRIO_COLOR_BUFFER));
+      radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, &tex->buffer,
+                                RADEON_USAGE_READWRITE | RADEON_USAGE_CB_NEEDS_IMPLICIT_SYNC |
+                                   (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_COLOR_BUFFER_MSAA
+                                                                   : RADEON_PRIO_COLOR_BUFFER));
 
       /* Compute mutable surface parameters. */
       const struct ac_mutable_cb_state mutable_cb_state = {
@@ -3227,7 +3253,8 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
          gfx12_set_context_reg(R_028870_CB_COLOR0_FDCC_CONTROL + i * 0x18, cb_surf.cb_dcc_control);
          gfx12_set_context_reg(R_028F20_CB_COLOR0_INFO + i * 4, cb_surf.cb_color_info);
          gfx12_set_context_reg(R_028C84_CB_COLOR0_FMASK + i * 0x3C, cb_surf.cb_color_fmask);
-         gfx12_set_context_reg(R_028E80_CB_COLOR0_FMASK_BASE_EXT + i * 4, cb_surf.cb_color_fmask >> 32);
+         gfx12_set_context_reg(R_028E80_CB_COLOR0_FMASK_BASE_EXT + i * 4,
+                               cb_surf.cb_color_fmask >> 32);
       } else {
          gfx12_set_context_reg(R_028C60_CB_COLOR0_BASE + i * 0x24, cb_surf.cb_color_base);
          gfx12_set_context_reg(R_028C64_CB_COLOR0_VIEW + i * 0x24, cb_surf.cb_color_view);
@@ -3255,8 +3282,8 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
 
       radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, &tex->buffer,
                                 RADEON_USAGE_READWRITE | RADEON_USAGE_DB_NEEDS_IMPLICIT_SYNC |
-                                (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_DEPTH_BUFFER_MSAA
-                                                                : RADEON_PRIO_DEPTH_BUFFER));
+                                   (tex->buffer.b.b.nr_samples > 1 ? RADEON_PRIO_DEPTH_BUFFER_MSAA
+                                                                   : RADEON_PRIO_DEPTH_BUFFER));
       gfx12_set_context_reg(R_028004_DB_DEPTH_VIEW, zb->ds.db_depth_view);
       gfx12_set_context_reg(R_028008_DB_DEPTH_VIEW1, zb->ds.u.gfx12.db_depth_view1);
       gfx12_set_context_reg(R_028014_DB_DEPTH_SIZE_XY, zb->ds.db_depth_size);
@@ -3286,7 +3313,8 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
          /* Update the Z buffer zrange_precision information with mutable fields. */
          gfx12_set_context_reg(R_028018_DB_Z_INFO, ds.db_z_info);
          gfx12_set_context_reg(R_028098_DB_HTILE_DATA_BASE, zb->ds.u.gfx13.db_htile_data_base);
-         gfx12_set_context_reg(R_02809C_DB_HTILE_DATA_BASE_HI, zb->ds.u.gfx13.db_htile_data_base >> 32);
+         gfx12_set_context_reg(R_02809C_DB_HTILE_DATA_BASE_HI,
+                               zb->ds.u.gfx13.db_htile_data_base >> 32);
          gfx12_set_context_reg(R_028ABC_DB_HTILE_SURFACE, zb->ds.u.gfx13.db_htile_surface);
       }
       /* HiZ/S used only on gfx12 */
@@ -3304,12 +3332,11 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
          }
       }
    } else if (sctx->framebuffer.dirty_zsbuf) {
-      gfx12_set_context_reg(R_028018_DB_Z_INFO,
-                            S_028018_FORMAT(V_028018_Z_INVALID) |
-                            S_028018_NUM_SAMPLES(sctx->framebuffer.log_samples));
-      gfx12_set_context_reg(R_02801C_DB_STENCIL_INFO,
-                            S_02801C_FORMAT(V_02801C_STENCIL_INVALID) |
-                            S_02801C_TILE_STENCIL_DISABLE(1));
+      gfx12_set_context_reg(
+         R_028018_DB_Z_INFO,
+         S_028018_FORMAT(V_028018_Z_INVALID) | S_028018_NUM_SAMPLES(sctx->framebuffer.log_samples));
+      gfx12_set_context_reg(R_02801C_DB_STENCIL_INFO, S_02801C_FORMAT(V_02801C_STENCIL_INVALID) |
+                                                         S_02801C_TILE_STENCIL_DISABLE(1));
       if (sctx->gfx_level < GFX13) {
          gfx12_set_context_reg(R_028B94_PA_SC_HIZ_INFO, S_028B94_SURFACE_ENABLE(0));
          gfx12_set_context_reg(R_028B98_PA_SC_HIS_INFO, S_028B98_SURFACE_ENABLE(0));
@@ -3319,12 +3346,11 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
    /* Framebuffer dimensions. */
    /* PA_SC_WINDOW_SCISSOR_TL is set in gfx12_init_gfx_preamble_state */
    gfx12_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR,
-                         S_028208_BR_X(state->width - 1) |    /* inclusive */
-                         S_028208_BR_Y(state->height - 1));   /* inclusive */
+                         S_028208_BR_X(state->width - 1) |     /* inclusive */
+                            S_028208_BR_Y(state->height - 1)); /* inclusive */
    gfx12_end_context_regs();
 
-   if (sctx->screen->dpbb_allowed &&
-       sctx->screen->pbb_context_states_per_bin > 1)
+   if (sctx->screen->dpbb_allowed && sctx->screen->pbb_context_states_per_bin > 1)
       radeon_event_write(V_028A90_BREAK_BATCH);
 
    radeon_end();
@@ -3333,7 +3359,8 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
    sctx->framebuffer.dirty_zsbuf = false;
 }
 
-static bool si_out_of_order_rasterization(struct si_context *sctx)
+static bool
+si_out_of_order_rasterization(struct si_context *sctx)
 {
    struct si_state_blend *blend = sctx->queued.named.blend;
    struct si_state_dsa *dsa = sctx->queued.named.dsa;
@@ -3349,8 +3376,7 @@ static bool si_out_of_order_rasterization(struct si_context *sctx)
    if (colormask && blend->logicop_enable)
       return false;
 
-   struct si_dsa_order_invariance dsa_order_invariant = {.zs = true,
-                                                         .pass_set = true};
+   struct si_dsa_order_invariance dsa_order_invariant = {.zs = true, .pass_set = true};
 
    if (sctx->framebuffer.state.zsbuf.texture) {
       struct si_texture *zstex = (struct si_texture *)sctx->framebuffer.state.zsbuf.texture;
@@ -3362,8 +3388,7 @@ static bool si_out_of_order_rasterization(struct si_context *sctx)
       /* The set of PS invocations is always order invariant,
        * except when early Z/S tests are requested. */
       if (sctx->shader.ps.cso && sctx->shader.ps.cso->info.base.writes_memory &&
-          sctx->shader.ps.cso->info.base.fs.early_fragment_tests &&
-          !dsa_order_invariant.pass_set)
+          sctx->shader.ps.cso->info.base.fs.early_fragment_tests && !dsa_order_invariant.pass_set)
          return false;
 
       if (sctx->occlusion_query_mode == SI_OCCLUSION_QUERY_MODE_PRECISE_INTEGER &&
@@ -3391,7 +3416,8 @@ static bool si_out_of_order_rasterization(struct si_context *sctx)
    return true;
 }
 
-static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
+static void
+si_emit_msaa_config(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    unsigned num_tile_pipes = sctx->screen->info.num_tile_pipes;
@@ -3411,9 +3437,9 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
                                         sctx->framebuffer.state.width <= 65536 - 100 &&
                                         sctx->framebuffer.state.height <= 65536 - 100) |
       /* always 1: */
-      S_028A4C_SUPERTILE_WALK_ORDER_ENABLE(1) |
-      S_028A4C_TILE_WALK_ORDER_ENABLE(1) | S_028A4C_MULTI_SHADER_ENGINE_PRIM_DISCARD_ENABLE(1) |
-      S_028A4C_FORCE_EOV_CNTDWN_ENABLE(1) | S_028A4C_FORCE_EOV_REZ_ENABLE(1);
+      S_028A4C_SUPERTILE_WALK_ORDER_ENABLE(1) | S_028A4C_TILE_WALK_ORDER_ENABLE(1) |
+      S_028A4C_MULTI_SHADER_ENGINE_PRIM_DISCARD_ENABLE(1) | S_028A4C_FORCE_EOV_CNTDWN_ENABLE(1) |
+      S_028A4C_FORCE_EOV_REZ_ENABLE(1);
    unsigned db_eqaa = S_028804_HIGH_QUALITY_INTERSECTIONS(1) |
                       S_028804_INCOHERENT_EQAA_READS(sctx->gfx_level < GFX12) |
                       S_028804_STATIC_ANCHOR_ASSOCIATIONS(1);
@@ -3473,17 +3499,16 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
    unsigned sc_line_cntl = 0;
    unsigned sc_aa_config = 0;
 
-   if (coverage_samples > 1 && (rs->multisample_enable ||
-                                sctx->smoothing_enabled)) {
+   if (coverage_samples > 1 && (rs->multisample_enable || sctx->smoothing_enabled)) {
       unsigned log_samples = util_logbase2(coverage_samples);
 
-      sc_line_cntl |= S_028BDC_EXPAND_LINE_WIDTH(1) |
-                      S_028BDC_PERPENDICULAR_ENDCAP_ENA(rs->perpendicular_end_caps) |
-                      S_028BDC_EXTRA_DX_DY_PRECISION(rs->perpendicular_end_caps &&
-                                                     (sctx->family == CHIP_VEGA20 ||
-                                                      sctx->gfx_level >= GFX10));
-      sc_aa_config = S_028BE0_MSAA_NUM_SAMPLES(log_samples) |
-                     S_028BE0_MSAA_EXPOSED_SAMPLES(log_samples);
+      sc_line_cntl |=
+         S_028BDC_EXPAND_LINE_WIDTH(1) |
+         S_028BDC_PERPENDICULAR_ENDCAP_ENA(rs->perpendicular_end_caps) |
+         S_028BDC_EXTRA_DX_DY_PRECISION(rs->perpendicular_end_caps &&
+                                        (sctx->family == CHIP_VEGA20 || sctx->gfx_level >= GFX10));
+      sc_aa_config =
+         S_028BE0_MSAA_NUM_SAMPLES(log_samples) | S_028BE0_MSAA_EXPOSED_SAMPLES(log_samples);
 
       if (sctx->gfx_level < GFX12) {
          sc_aa_config |= S_028BE0_MAX_SAMPLE_DIST(si_msaa_max_distance[log_samples]) |
@@ -3491,8 +3516,7 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
       }
    }
 
-   if (sctx->framebuffer.nr_samples > 1 ||
-       sctx->smoothing_enabled) {
+   if (sctx->framebuffer.nr_samples > 1 || sctx->smoothing_enabled) {
       if (sctx->framebuffer.state.zsbuf.texture) {
          z_samples = sctx->framebuffer.state.zsbuf.texture->nr_samples;
          z_samples = MAX2(1, z_samples);
@@ -3523,10 +3547,8 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
    if (sctx->gfx_level >= GFX12) {
       radeon_begin(cs);
       gfx12_begin_context_regs();
-      gfx12_opt_set_context_reg(R_028BDC_PA_SC_LINE_CNTL, AC_TRACKED_PA_SC_LINE_CNTL,
-                                sc_line_cntl);
-      gfx12_opt_set_context_reg(R_028BE0_PA_SC_AA_CONFIG, AC_TRACKED_PA_SC_AA_CONFIG,
-                                sc_aa_config);
+      gfx12_opt_set_context_reg(R_028BDC_PA_SC_LINE_CNTL, AC_TRACKED_PA_SC_LINE_CNTL, sc_line_cntl);
+      gfx12_opt_set_context_reg(R_028BE0_PA_SC_AA_CONFIG, AC_TRACKED_PA_SC_AA_CONFIG, sc_aa_config);
       gfx12_opt_set_context_reg(R_028078_DB_EQAA, AC_TRACKED_DB_EQAA, db_eqaa);
       gfx12_opt_set_context_reg(R_028A4C_PA_SC_MODE_CNTL_1, AC_TRACKED_PA_SC_MODE_CNTL_1,
                                 sc_mode_cntl_1);
@@ -3535,10 +3557,8 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
       radeon_begin(cs);
       gfx11_begin_packed_context_regs();
-      gfx11_opt_set_context_reg(R_028BDC_PA_SC_LINE_CNTL, AC_TRACKED_PA_SC_LINE_CNTL,
-                                sc_line_cntl);
-      gfx11_opt_set_context_reg(R_028BE0_PA_SC_AA_CONFIG, AC_TRACKED_PA_SC_AA_CONFIG,
-                                sc_aa_config);
+      gfx11_opt_set_context_reg(R_028BDC_PA_SC_LINE_CNTL, AC_TRACKED_PA_SC_LINE_CNTL, sc_line_cntl);
+      gfx11_opt_set_context_reg(R_028BE0_PA_SC_AA_CONFIG, AC_TRACKED_PA_SC_AA_CONFIG, sc_aa_config);
       gfx11_opt_set_context_reg(R_028804_DB_EQAA, AC_TRACKED_DB_EQAA, db_eqaa);
       gfx11_opt_set_context_reg(R_028A4C_PA_SC_MODE_CNTL_1, AC_TRACKED_PA_SC_MODE_CNTL_1,
                                 sc_mode_cntl_1);
@@ -3555,7 +3575,8 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
    }
 }
 
-void si_update_ps_iter_samples(struct si_context *sctx)
+void
+si_update_ps_iter_samples(struct si_context *sctx)
 {
    if (sctx->ps_iter_samples == sctx->last_ps_iter_samples)
       return;
@@ -3568,7 +3589,8 @@ void si_update_ps_iter_samples(struct si_context *sctx)
       si_mark_atom_dirty(sctx, &sctx->atoms.s.dpbb_state);
 }
 
-static void si_set_min_samples(struct pipe_context *ctx, unsigned min_samples)
+static void
+si_set_min_samples(struct pipe_context *ctx, unsigned min_samples)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -3594,9 +3616,10 @@ static void si_set_min_samples(struct pipe_context *ctx, unsigned min_samples)
  * Build the sampler view descriptor for a buffer texture.
  * @param state 256-bit descriptor
  */
-void si_make_buffer_descriptor(struct si_screen *screen, struct si_resource *buf,
-                               enum pipe_format format, unsigned offset, unsigned num_elements,
-                               uint32_t *state)
+void
+si_make_buffer_descriptor(struct si_screen *screen, struct si_resource *buf,
+                          enum pipe_format format, unsigned offset, unsigned num_elements,
+                          uint32_t *state)
 {
    const struct util_format_description *desc;
    unsigned stride;
@@ -3659,24 +3682,21 @@ void si_make_buffer_descriptor(struct si_screen *screen, struct si_resource *buf
  * In this function, we choose our own image descriptor format because we emulate image opcodes
  * using buffer opcodes.
  */
-static void cdna_emu_make_image_descriptor(struct si_screen *screen, struct si_texture *tex,
-                                           bool sampler, enum pipe_texture_target target,
-                                           enum pipe_format pipe_format,
-                                           const unsigned char state_swizzle[4], unsigned first_level,
-                                           unsigned last_level, unsigned first_layer,
-                                           unsigned last_layer, unsigned width, unsigned height,
-                                           unsigned depth, uint32_t *state, uint32_t *fmask_state)
+static void
+cdna_emu_make_image_descriptor(struct si_screen *screen, struct si_texture *tex, bool sampler,
+                               enum pipe_texture_target target, enum pipe_format pipe_format,
+                               const unsigned char state_swizzle[4], unsigned first_level,
+                               unsigned last_level, unsigned first_layer, unsigned last_layer,
+                               unsigned width, unsigned height, unsigned depth, uint32_t *state,
+                               uint32_t *fmask_state)
 {
    const struct util_format_description *desc = util_format_description(pipe_format);
 
    /* We don't need support these. We only need enough to support VAAPI and OpenMAX. */
-   if (target == PIPE_TEXTURE_CUBE ||
-       target == PIPE_TEXTURE_CUBE_ARRAY ||
-       tex->buffer.b.b.last_level > 0 ||
-       tex->buffer.b.b.nr_samples >= 2 ||
+   if (target == PIPE_TEXTURE_CUBE || target == PIPE_TEXTURE_CUBE_ARRAY ||
+       tex->buffer.b.b.last_level > 0 || tex->buffer.b.b.nr_samples >= 2 ||
        desc->colorspace != UTIL_FORMAT_COLORSPACE_RGB ||
-       desc->layout == UTIL_FORMAT_LAYOUT_SUBSAMPLED ||
-       util_format_is_compressed(pipe_format)) {
+       desc->layout == UTIL_FORMAT_LAYOUT_SUBSAMPLED || util_format_is_compressed(pipe_format)) {
       assert(!"unexpected texture type");
       memset(state, 0, 8 * 4);
       return;
@@ -3746,11 +3766,13 @@ static void cdna_emu_make_image_descriptor(struct si_screen *screen, struct si_t
 /**
  * Build the sampler view descriptor for a texture.
  */
-static void gfx10_make_texture_descriptor(
-   struct si_screen *screen, struct si_texture *tex, bool sampler, enum pipe_texture_target target,
-   enum pipe_format pipe_format, const unsigned char state_swizzle[4], unsigned first_level,
-   unsigned last_level, unsigned first_layer, unsigned last_layer, unsigned width, unsigned height,
-   unsigned depth, bool get_bo_metadata, uint32_t *state, uint32_t *fmask_state)
+static void
+gfx10_make_texture_descriptor(struct si_screen *screen, struct si_texture *tex, bool sampler,
+                              enum pipe_texture_target target, enum pipe_format pipe_format,
+                              const unsigned char state_swizzle[4], unsigned first_level,
+                              unsigned last_level, unsigned first_layer, unsigned last_layer,
+                              unsigned width, unsigned height, unsigned depth, bool get_bo_metadata,
+                              uint32_t *state, uint32_t *fmask_state)
 {
    struct pipe_resource *res = &tex->buffer.b.b;
    const struct util_format_description *desc;
@@ -3809,7 +3831,7 @@ static void gfx10_make_texture_descriptor(
       .img_format = res->format,
       .width = width,
       .height = height,
-      .depth =  (type == V_008F1C_SQ_RSRC_IMG_3D && sampler) ? depth - 1 : last_layer,
+      .depth = (type == V_008F1C_SQ_RSRC_IMG_3D && sampler) ? depth - 1 : last_layer,
       .type = type,
       .swizzle =
          {
@@ -3825,10 +3847,11 @@ static void gfx10_make_texture_descriptor(
       .num_levels = res->last_level + 1,
       .first_layer = first_layer,
       .last_layer = last_layer,
-      .gfx10 = {
-         .uav3d = !!(type == V_008F1C_SQ_RSRC_IMG_3D && !sampler),
-         .upgraded_depth = tex->upgraded_depth,
-      },
+      .gfx10 =
+         {
+            .uav3d = !!(type == V_008F1C_SQ_RSRC_IMG_3D && !sampler),
+            .upgraded_depth = tex->upgraded_depth,
+         },
       .dcc_enabled = vi_dcc_enabled(tex, first_level),
    };
 
@@ -3856,14 +3879,13 @@ static void gfx10_make_texture_descriptor(
 /**
  * Build the sampler view descriptor for a texture (SI-GFX9).
  */
-void si_make_texture_descriptor(struct si_screen *screen, struct si_texture *tex,
-                                bool sampler, enum pipe_texture_target target,
-                                enum pipe_format pipe_format,
-                                const unsigned char state_swizzle[4], unsigned first_level,
-                                unsigned last_level, unsigned first_layer,
-                                unsigned last_layer, unsigned width, unsigned height,
-                                unsigned depth, bool get_bo_metadata,
-                                uint32_t *state, uint32_t *fmask_state)
+void
+si_make_texture_descriptor(struct si_screen *screen, struct si_texture *tex, bool sampler,
+                           enum pipe_texture_target target, enum pipe_format pipe_format,
+                           const unsigned char state_swizzle[4], unsigned first_level,
+                           unsigned last_level, unsigned first_layer, unsigned last_layer,
+                           unsigned width, unsigned height, unsigned depth, bool get_bo_metadata,
+                           uint32_t *state, uint32_t *fmask_state)
 {
    if (!screen->info.has_image_opcodes && !get_bo_metadata) {
       cdna_emu_make_image_descriptor(screen, tex, sampler, target, pipe_format, state_swizzle,
@@ -3874,8 +3896,8 @@ void si_make_texture_descriptor(struct si_screen *screen, struct si_texture *tex
 
    if (screen->info.gfx_level >= GFX10) {
       gfx10_make_texture_descriptor(screen, tex, sampler, target, pipe_format, state_swizzle,
-                                    first_level, last_level, first_layer, last_layer, width,
-                                    height, depth, get_bo_metadata, state, fmask_state);
+                                    first_level, last_level, first_layer, last_layer, width, height,
+                                    depth, get_bo_metadata, state, fmask_state);
       return;
    }
 
@@ -3995,9 +4017,9 @@ void si_make_texture_descriptor(struct si_screen *screen, struct si_texture *tex
  * @param texture  texture
  * @param state    sampler view template
  */
-static struct pipe_sampler_view *si_create_sampler_view(struct pipe_context *ctx,
-                                                        struct pipe_resource *texture,
-                                                        const struct pipe_sampler_view *state)
+static struct pipe_sampler_view *
+si_create_sampler_view(struct pipe_context *ctx, struct pipe_resource *texture,
+                       const struct pipe_sampler_view *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_sampler_view *view = CALLOC_STRUCT_CL(si_sampler_view);
@@ -4025,8 +4047,8 @@ static struct pipe_sampler_view *si_create_sampler_view(struct pipe_context *ctx
 
    /* Buffer resource. */
    if (texture->target == PIPE_BUFFER) {
-      uint32_t elements = si_clamp_texture_texel_count(sctx->screen->b.caps.max_texel_buffer_elements,
-                                                       state->format, state->u.buf.size);
+      uint32_t elements = si_clamp_texture_texel_count(
+         sctx->screen->b.caps.max_texel_buffer_elements, state->format, state->u.buf.size);
 
       si_make_buffer_descriptor(sctx->screen, si_resource(texture), state->format,
                                 state->u.buf.offset, elements, view->state);
@@ -4095,18 +4117,18 @@ static struct pipe_sampler_view *si_create_sampler_view(struct pipe_context *ctx
    view->dcc_incompatible =
       vi_dcc_formats_are_incompatible(texture, state->u.tex.first_level, state->format);
 
-   si_make_texture_descriptor(sctx->screen, tex, true, state->target, pipe_format, state_swizzle,
-                              state->u.tex.first_level, state->u.tex.last_level,
-                              state->u.tex.first_layer, last_layer, texture->width0,
-                              texture->height0, texture->depth0, false, view->state,
-                              view->fmask_state);
+   si_make_texture_descriptor(
+      sctx->screen, tex, true, state->target, pipe_format, state_swizzle, state->u.tex.first_level,
+      state->u.tex.last_level, state->u.tex.first_layer, last_layer, texture->width0,
+      texture->height0, texture->depth0, false, view->state, view->fmask_state);
 
    view->base_level_info = &surflevel[0];
    view->block_width = util_format_get_blockwidth(pipe_format);
    return &view->base;
 }
 
-static void si_sampler_view_destroy(struct pipe_context *ctx, struct pipe_sampler_view *state)
+static void
+si_sampler_view_destroy(struct pipe_context *ctx, struct pipe_sampler_view *state)
 {
    struct si_sampler_view *view = (struct si_sampler_view *)state;
 
@@ -4114,16 +4136,17 @@ static void si_sampler_view_destroy(struct pipe_context *ctx, struct pipe_sample
    FREE_CL(view);
 }
 
-static bool wrap_mode_uses_border_color(unsigned wrap, bool linear_filter)
+static bool
+wrap_mode_uses_border_color(unsigned wrap, bool linear_filter)
 {
    return wrap == PIPE_TEX_WRAP_CLAMP_TO_BORDER || wrap == PIPE_TEX_WRAP_MIRROR_CLAMP_TO_BORDER ||
           (linear_filter && (wrap == PIPE_TEX_WRAP_CLAMP || wrap == PIPE_TEX_WRAP_MIRROR_CLAMP));
 }
 
-static uint32_t si_translate_border_color(struct si_context *sctx,
-                                          const struct pipe_sampler_state *state,
-                                          const union pipe_color_union *color, bool is_integer,
-                                          uint32_t *border_color_ptr)
+static uint32_t
+si_translate_border_color(struct si_context *sctx, const struct pipe_sampler_state *state,
+                          const union pipe_color_union *color, bool is_integer,
+                          uint32_t *border_color_ptr)
 {
    bool linear_filter = state->min_img_filter != PIPE_TEX_FILTER_NEAREST ||
                         state->mag_img_filter != PIPE_TEX_FILTER_NEAREST;
@@ -4181,7 +4204,8 @@ static uint32_t si_translate_border_color(struct si_context *sctx,
    return V_008F3C_SQ_TEX_BORDER_COLOR_REGISTER;
 }
 
-static inline unsigned si_tex_filter(unsigned filter, unsigned max_aniso)
+static inline unsigned
+si_tex_filter(unsigned filter, unsigned max_aniso)
 {
    if (filter == PIPE_TEX_FILTER_LINEAR)
       return max_aniso > 1 ? V_008F38_SQ_TEX_XY_FILTER_ANISO_BILINEAR
@@ -4191,7 +4215,8 @@ static inline unsigned si_tex_filter(unsigned filter, unsigned max_aniso)
                            : V_008F38_SQ_TEX_XY_FILTER_POINT;
 }
 
-static inline unsigned si_tex_aniso_filter(unsigned filter)
+static inline unsigned
+si_tex_aniso_filter(unsigned filter)
 {
    if (filter < 2)
       return 0;
@@ -4204,7 +4229,8 @@ static inline unsigned si_tex_aniso_filter(unsigned filter)
    return 4;
 }
 
-static unsigned si_tex_filter_mode(unsigned mode)
+static unsigned
+si_tex_filter_mode(unsigned mode)
 {
    switch (mode) {
    case PIPE_TEX_REDUCTION_WEIGHTED_AVERAGE:
@@ -4219,8 +4245,8 @@ static unsigned si_tex_filter_mode(unsigned mode)
    return 0;
 }
 
-static void *si_create_sampler_state(struct pipe_context *ctx,
-                                     const struct pipe_sampler_state *state)
+static void *
+si_create_sampler_state(struct pipe_context *ctx, const struct pipe_sampler_state *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_screen *sscreen = sctx->screen;
@@ -4239,12 +4265,10 @@ static void *si_create_sampler_state(struct pipe_context *ctx,
    }
 
    /* Validate inputs. */
-   if (!is_wrap_mode_legal(sscreen, state->wrap_s) ||
-       !is_wrap_mode_legal(sscreen, state->wrap_t) ||
+   if (!is_wrap_mode_legal(sscreen, state->wrap_s) || !is_wrap_mode_legal(sscreen, state->wrap_t) ||
        !is_wrap_mode_legal(sscreen, state->wrap_r) ||
        (!sscreen->info.compiler_info.has_3d_cube_border_color_mipmap &&
-        (state->min_mip_filter != PIPE_TEX_MIPFILTER_NONE ||
-         state->max_anisotropy > 0))) {
+        (state->min_mip_filter != PIPE_TEX_MIPFILTER_NONE || state->max_anisotropy > 0))) {
       assert(0);
       return NULL;
    }
@@ -4254,10 +4278,8 @@ static void *si_create_sampler_state(struct pipe_context *ctx,
 #endif
 
    unsigned border_color_ptr = 0;
-   unsigned border_color_type =
-      si_translate_border_color(sctx, state, &state->border_color,
-                                state->border_color_is_integer,
-                                &border_color_ptr);
+   unsigned border_color_type = si_translate_border_color(
+      sctx, state, &state->border_color, state->border_color_is_integer, &border_color_ptr);
 
    struct ac_sampler_state ac_state = {
       .address_mode_u = si_tex_wrap(state->wrap_s),
@@ -4295,7 +4317,8 @@ static void *si_create_sampler_state(struct pipe_context *ctx,
          rstate->upgraded_depth_val[3] |= S_008F3C_UPGRADED_DEPTH(1);
    } else {
       border_color_ptr = 0;
-      border_color_type = si_translate_border_color(sctx, state, &clamped_border_color, false, &border_color_ptr);
+      border_color_type =
+         si_translate_border_color(sctx, state, &clamped_border_color, false, &border_color_ptr);
 
       rstate->upgraded_depth_val[3] = S_008F3C_BORDER_COLOR_TYPE(border_color_type);
 
@@ -4309,7 +4332,8 @@ static void *si_create_sampler_state(struct pipe_context *ctx,
    return rstate;
 }
 
-static void si_set_sample_mask(struct pipe_context *ctx, unsigned sample_mask)
+static void
+si_set_sample_mask(struct pipe_context *ctx, unsigned sample_mask)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -4320,7 +4344,8 @@ static void si_set_sample_mask(struct pipe_context *ctx, unsigned sample_mask)
    si_mark_atom_dirty(sctx, &sctx->atoms.s.sample_mask);
 }
 
-static void si_emit_sample_mask(struct si_context *sctx, unsigned index)
+static void
+si_emit_sample_mask(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    unsigned mask = sctx->sample_mask;
@@ -4339,7 +4364,8 @@ static void si_emit_sample_mask(struct si_context *sctx, unsigned index)
    radeon_end();
 }
 
-static void si_delete_sampler_state(struct pipe_context *ctx, void *state)
+static void
+si_delete_sampler_state(struct pipe_context *ctx, void *state)
 {
 #ifndef NDEBUG
    struct si_sampler_state *s = state;
@@ -4362,7 +4388,8 @@ struct si_fast_udiv_info32 {
                            the two strategies */
 };
 
-static struct si_fast_udiv_info32 si_compute_fast_udiv_info32(uint32_t D, unsigned num_bits)
+static struct si_fast_udiv_info32
+si_compute_fast_udiv_info32(uint32_t D, unsigned num_bits)
 {
    struct util_fast_udiv_info info = util_compute_fast_udiv_info(D, num_bits, 32);
 
@@ -4375,16 +4402,20 @@ static struct si_fast_udiv_info32 si_compute_fast_udiv_info32(uint32_t D, unsign
    return result;
 }
 
-static void *si_create_vertex_elements(struct pipe_context *ctx, unsigned count,
-                                       const struct pipe_vertex_element *elements)
+static void *
+si_create_vertex_elements(struct pipe_context *ctx, unsigned count,
+                          const struct pipe_vertex_element *elements)
 {
    struct si_screen *sscreen = (struct si_screen *)ctx->screen;
 
    if (sscreen->debug_flags & DBG(VERTEX_ELEMENTS)) {
       for (int i = 0; i < count; ++i) {
          const struct pipe_vertex_element *e = elements + i;
-         fprintf(stderr, "elements[%d]: offset %2d, buffer_index %d, dual_slot %d, format %3d, divisor %u\n",
-                i, e->src_offset, e->vertex_buffer_index, e->dual_slot, e->src_format, e->instance_divisor);
+         fprintf(
+            stderr,
+            "elements[%d]: offset %2d, buffer_index %d, dual_slot %d, format %3d, divisor %u\n", i,
+            e->src_offset, e->vertex_buffer_index, e->dual_slot, e->src_format,
+            e->instance_divisor);
       }
    }
 
@@ -4404,8 +4435,7 @@ static void *si_create_vertex_elements(struct pipe_context *ctx, unsigned count,
    v->count = count;
 
    unsigned num_vbos_in_user_sgprs = si_num_vbos_in_user_sgprs_inline(sscreen->info.gfx_level);
-   unsigned alloc_count =
-      count > num_vbos_in_user_sgprs ? count - num_vbos_in_user_sgprs : 0;
+   unsigned alloc_count = count > num_vbos_in_user_sgprs ? count - num_vbos_in_user_sgprs : 0;
    unsigned alloc_size = alloc_count * 16;
    /* Append the size of format dwords (5th dword of descriptor) for GFX13. */
    if (sscreen->info.gfx_level >= GFX13)
@@ -4540,9 +4570,8 @@ static void *si_create_vertex_elements(struct pipe_context *ctx, unsigned count,
        * into account would complicate the fast path (where everything
        * is nicely aligned).
        */
-      bool check_alignment =
-            log_hw_load_size >= 1 &&
-            (sscreen->info.gfx_level == GFX6 || sscreen->info.gfx_level >= GFX10);
+      bool check_alignment = log_hw_load_size >= 1 &&
+                             (sscreen->info.gfx_level == GFX6 || sscreen->info.gfx_level >= GFX10);
       bool opencode = sscreen->options.vs_fetch_always_opencode;
 
       if (check_alignment && ((elements[i].src_offset & ((1 << log_hw_load_size) - 1)) != 0 ||
@@ -4578,8 +4607,8 @@ static void *si_create_vertex_elements(struct pipe_context *ctx, unsigned count,
           *  - 1: index >= NUM_RECORDS (Structured)
           *  - 3: offset >= NUM_RECORDS (Raw)
           */
-         .gfx10_oob_select = v->elem[i].stride ? V_008F0C_OOB_SELECT_STRUCTURED
-                                               : V_008F0C_OOB_SELECT_RAW,
+         .gfx10_oob_select =
+            v->elem[i].stride ? V_008F0C_OOB_SELECT_STRUCTURED : V_008F0C_OOB_SELECT_RAW,
          .has_desc_resource_level = sscreen->info.compiler_info.has_desc_resource_level,
       };
 
@@ -4598,14 +4627,15 @@ static void *si_create_vertex_elements(struct pipe_context *ctx, unsigned count,
          FREE(v);
          return NULL;
       }
-      void *map =
-         sscreen->ws->buffer_map(sscreen->ws, v->instance_divisor_factor_buffer->buf, NULL, PIPE_MAP_WRITE);
+      void *map = sscreen->ws->buffer_map(sscreen->ws, v->instance_divisor_factor_buffer->buf, NULL,
+                                          PIPE_MAP_WRITE);
       memcpy(map, divisor_factors, num_divisors * sizeof(divisor_factors[0]));
    }
    return v;
 }
 
-static void si_bind_vertex_elements(struct pipe_context *ctx, void *state)
+static void
+si_bind_vertex_elements(struct pipe_context *ctx, void *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_vertex_elements *old = sctx->vertex_elements;
@@ -4629,8 +4659,7 @@ static void si_bind_vertex_elements(struct pipe_context *ctx, void *state)
         * If they change and fix_fetch doesn't, it must be due to different
         * src_offset alignment, which is reflected in fix_fetch_opencode. */
        old->fix_fetch_opencode != v->fix_fetch_opencode ||
-       memcmp(old->fix_fetch, v->fix_fetch, sizeof(v->fix_fetch[0]) *
-              MAX2(old->count, v->count)))
+       memcmp(old->fix_fetch, v->fix_fetch, sizeof(v->fix_fetch[0]) * MAX2(old->count, v->count)))
       si_vs_key_update_inputs(sctx);
 
    if (v->instance_divisor_is_fetched) {
@@ -4651,7 +4680,8 @@ static void si_bind_vertex_elements(struct pipe_context *ctx, void *state)
       pipe_resource_reference(&sctx->vertex_buffer[i].buffer.resource, NULL);
 }
 
-static void si_delete_vertex_element(struct pipe_context *ctx, void *state)
+static void
+si_delete_vertex_element(struct pipe_context *ctx, void *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_vertex_elements *v = (struct si_vertex_elements *)state;
@@ -4663,16 +4693,17 @@ static void si_delete_vertex_element(struct pipe_context *ctx, void *state)
    FREE(state);
 }
 
-static void si_set_vertex_buffers(struct pipe_context *ctx, unsigned count,
-                                  const struct pipe_vertex_buffer *buffers)
+static void
+si_set_vertex_buffers(struct pipe_context *ctx, unsigned count,
+                      const struct pipe_vertex_buffer *buffers)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    uint32_t unaligned = 0;
    unsigned i;
 
    assert(count <= ARRAY_SIZE(sctx->vertex_buffer));
-   assert(!count || (buffers && sctx->vertex_elements &&
-                     count == sctx->vertex_elements->num_vertex_buffers));
+   assert(!count ||
+          (buffers && sctx->vertex_elements && count == sctx->vertex_elements->num_vertex_buffers));
 
    for (i = 0; i < count; i++) {
       const struct pipe_vertex_buffer *src = buffers + i;
@@ -4711,22 +4742,18 @@ static void si_set_vertex_buffers(struct pipe_context *ctx, unsigned count,
       si_vs_key_update_inputs(sctx);
 }
 
-static void si_vertex_state_destroy(struct pipe_screen *screen,
-                                    struct pipe_vertex_state *state)
+static void
+si_vertex_state_destroy(struct pipe_screen *screen, struct pipe_vertex_state *state)
 {
    pipe_vertex_buffer_unreference(&state->input.vbuffer);
    pipe_resource_reference(&state->input.indexbuf, NULL);
    FREE(state);
 }
 
-
 static struct pipe_vertex_state *
-si_create_vertex_state(struct pipe_screen *screen,
-                       struct pipe_vertex_buffer *buffer,
-                       const struct pipe_vertex_element *elements,
-                       unsigned num_elements,
-                       struct pipe_resource *indexbuf,
-                       uint32_t full_velem_mask)
+si_create_vertex_state(struct pipe_screen *screen, struct pipe_vertex_buffer *buffer,
+                       const struct pipe_vertex_element *elements, unsigned num_elements,
+                       struct pipe_resource *indexbuf, uint32_t full_velem_mask)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    struct si_vertex_state *state = CALLOC_STRUCT(si_vertex_state);
@@ -4774,12 +4801,9 @@ si_create_vertex_state(struct pipe_screen *screen,
 }
 
 static struct pipe_vertex_state *
-si_pipe_create_vertex_state(struct pipe_screen *screen,
-                            struct pipe_vertex_buffer *buffer,
-                            const struct pipe_vertex_element *elements,
-                            unsigned num_elements,
-                            struct pipe_resource *indexbuf,
-                            uint32_t full_velem_mask)
+si_pipe_create_vertex_state(struct pipe_screen *screen, struct pipe_vertex_buffer *buffer,
+                            const struct pipe_vertex_element *elements, unsigned num_elements,
+                            struct pipe_resource *indexbuf, uint32_t full_velem_mask)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
 
@@ -4787,8 +4811,8 @@ si_pipe_create_vertex_state(struct pipe_screen *screen,
                                       full_velem_mask, &sscreen->vertex_state_cache);
 }
 
-static void si_pipe_vertex_state_destroy(struct pipe_screen *screen,
-                                         struct pipe_vertex_state *state)
+static void
+si_pipe_vertex_state_destroy(struct pipe_screen *screen, struct pipe_vertex_state *state)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
 
@@ -4799,8 +4823,9 @@ static void si_pipe_vertex_state_destroy(struct pipe_screen *screen,
  * Misc
  */
 
-static void si_set_tess_state(struct pipe_context *ctx, const float default_outer_level[4],
-                              const float default_inner_level[2])
+static void
+si_set_tess_state(struct pipe_context *ctx, const float default_outer_level[4],
+                  const float default_inner_level[2])
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct pipe_constant_buffer cb;
@@ -4817,7 +4842,8 @@ static void si_set_tess_state(struct pipe_context *ctx, const float default_oute
    si_set_internal_const_buffer(sctx, SI_HS_CONST_DEFAULT_TESS_LEVELS, &cb);
 }
 
-static void *si_create_blend_custom(struct si_context *sctx, unsigned mode)
+static void *
+si_create_blend_custom(struct si_context *sctx, unsigned mode)
 {
    struct pipe_blend_state blend;
 
@@ -4827,7 +4853,8 @@ static void *si_create_blend_custom(struct si_context *sctx, unsigned mode)
    return si_create_blend_state_mode(&sctx->b, &blend, mode);
 }
 
-static void si_pm4_emit_sqtt_pipeline(struct si_context *sctx, unsigned index)
+static void
+si_pm4_emit_sqtt_pipeline(struct si_context *sctx, unsigned index)
 {
    struct si_pm4_state *state = sctx->queued.array[index];
 
@@ -4835,11 +4862,12 @@ static void si_pm4_emit_sqtt_pipeline(struct si_context *sctx, unsigned index)
    si_pm4_emit_commands(sctx, &state->base);
    sctx->emitted.array[index] = state;
 
-   radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, ((struct si_sqtt_fake_pipeline*)state)->bo,
+   radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, ((struct si_sqtt_fake_pipeline *)state)->bo,
                              RADEON_USAGE_READ | RADEON_PRIO_SHADER_BINARY);
 }
 
-void si_init_state_compute_functions(struct si_context *sctx)
+void
+si_init_state_compute_functions(struct si_context *sctx)
 {
    sctx->b.create_sampler_state = si_create_sampler_state;
    sctx->b.delete_sampler_state = si_delete_sampler_state;
@@ -4849,7 +4877,8 @@ void si_init_state_compute_functions(struct si_context *sctx)
    sctx->b.resource_release = u_default_resource_release;
 }
 
-void si_init_state_functions(struct si_context *sctx)
+void
+si_init_state_functions(struct si_context *sctx)
 {
    sctx->atoms.s.pm4_states[SI_STATE_IDX(blend)].emit = si_pm4_emit_state;
    sctx->atoms.s.pm4_states[SI_STATE_IDX(rasterizer)].emit = si_pm4_emit_rasterizer;
@@ -4895,17 +4924,17 @@ void si_init_state_functions(struct si_context *sctx)
    sctx->custom_dsa_flush = si_create_db_flush_dsa(sctx);
 
    if (sctx->gfx_level < GFX11) {
-      sctx->custom_blend_fmask_decompress = si_create_blend_custom(sctx, V_028808_CB_FMASK_DECOMPRESS);
+      sctx->custom_blend_fmask_decompress =
+         si_create_blend_custom(sctx, V_028808_CB_FMASK_DECOMPRESS);
       sctx->custom_blend_eliminate_fastclear =
          si_create_blend_custom(sctx, V_028808_CB_ELIMINATE_FAST_CLEAR);
    }
 
    sctx->custom_blend_dcc_decompress =
-      si_create_blend_custom(sctx,
-                             sctx->gfx_level >= GFX13 ? V_028858_CB_DCC_DECOMPRESS_GFX13 :
-                             sctx->gfx_level >= GFX12 ? V_028858_CB_DCC_DECOMPRESS_GFX12 :
-                             sctx->gfx_level >= GFX11 ? V_028808_CB_DCC_DECOMPRESS_GFX11 :
-                                                        V_028808_CB_DCC_DECOMPRESS_GFX8);
+      si_create_blend_custom(sctx, sctx->gfx_level >= GFX13   ? V_028858_CB_DCC_DECOMPRESS_GFX13
+                                   : sctx->gfx_level >= GFX12 ? V_028858_CB_DCC_DECOMPRESS_GFX12
+                                   : sctx->gfx_level >= GFX11 ? V_028808_CB_DCC_DECOMPRESS_GFX11
+                                                              : V_028808_CB_DCC_DECOMPRESS_GFX8);
 
    sctx->b.set_clip_state = si_set_clip_state;
    sctx->b.set_stencil_ref = si_set_stencil_ref;
@@ -4925,31 +4954,35 @@ void si_init_state_functions(struct si_context *sctx)
    sctx->b.set_active_query_state = si_set_active_query_state;
 }
 
-void si_init_screen_state_functions(struct si_screen *sscreen)
+void
+si_init_screen_state_functions(struct si_screen *sscreen)
 {
    sscreen->b.create_vertex_state = si_pipe_create_vertex_state;
    sscreen->b.vertex_state_destroy = si_pipe_vertex_state_destroy;
 
-   util_vertex_state_cache_init(&sscreen->vertex_state_cache,
-                                si_create_vertex_state, si_vertex_state_destroy);
+   util_vertex_state_cache_init(&sscreen->vertex_state_cache, si_create_vertex_state,
+                                si_vertex_state_destroy);
 }
 
-void si_init_compute_preamble_state(struct si_context *sctx, struct si_pm4_state *pm4)
+void
+si_init_compute_preamble_state(struct si_context *sctx, struct si_pm4_state *pm4)
 {
    uint64_t border_color_va =
       sctx->border_color_buffer ? sctx->border_color_buffer->gpu_address : 0;
 
    const struct ac_preamble_state preamble_state = {
       .border_color_va = border_color_va,
-      .gfx11 = {
-         .compute_dispatch_interleave = 256,
-      },
+      .gfx11 =
+         {
+            .compute_dispatch_interleave = 256,
+         },
    };
 
    ac_init_compute_preamble_state(&preamble_state, &pm4->base);
 }
 
-static bool is_process_name_param(const char *name, const char *param)
+static bool
+is_process_name_param(const char *name, const char *param)
 {
    if (!strstr(util_get_process_name(), name))
       return false;
@@ -4959,8 +4992,8 @@ static bool is_process_name_param(const char *name, const char *param)
    return strstr(cmdline, param) != NULL;
 }
 
-static void si_init_graphics_preamble_state(struct si_context *sctx,
-                                            struct si_pm4_state *pm4)
+static void
+si_init_graphics_preamble_state(struct si_context *sctx, struct si_pm4_state *pm4)
 {
    struct si_screen *sscreen = sctx->screen;
    uint64_t border_color_va =
@@ -4981,12 +5014,12 @@ static void si_init_graphics_preamble_state(struct si_context *sctx,
    if (sctx->gfx_level >= GFX7 && sctx->gfx_level < GFX12) {
       /* If any sample location uses the -8 coordinate, the EXCLUSION fields should be set to 0. */
       ac_pm4_set_reg(&pm4->base, R_02882C_PA_SU_PRIM_FILTER_CNTL,
-                     S_02882C_XMAX_RIGHT_EXCLUSION(1) |
-                     S_02882C_YMAX_BOTTOM_EXCLUSION(1));
+                     S_02882C_XMAX_RIGHT_EXCLUSION(1) | S_02882C_YMAX_BOTTOM_EXCLUSION(1));
    }
 }
 
-static bool gfx6_init_gfx_preamble_state(struct si_context *sctx)
+static bool
+gfx6_init_gfx_preamble_state(struct si_context *sctx)
 {
    struct si_screen *sscreen = sctx->screen;
    bool has_clear_state = sscreen->info.has_clear_state;
@@ -5050,11 +5083,13 @@ static bool gfx6_init_gfx_preamble_state(struct si_context *sctx)
 done:
    ac_pm4_finalize(&pm4->base);
    sctx->cs_preamble_state = pm4;
-   sctx->cs_preamble_state_tmz = si_pm4_clone(sscreen, pm4); /* Make a copy of the preamble for TMZ. */
+   sctx->cs_preamble_state_tmz =
+      si_pm4_clone(sscreen, pm4); /* Make a copy of the preamble for TMZ. */
    return true;
 }
 
-static bool cdna_init_compute_preamble_state(struct si_context *sctx)
+static bool
+cdna_init_compute_preamble_state(struct si_context *sctx)
 {
    struct si_screen *sscreen = sctx->screen;
 
@@ -5068,12 +5103,14 @@ static bool cdna_init_compute_preamble_state(struct si_context *sctx)
 
    ac_pm4_finalize(&pm4->base);
    sctx->cs_preamble_state = pm4;
-   sctx->cs_preamble_state_tmz = si_pm4_clone(sscreen, pm4); /* Make a copy of the preamble for TMZ. */
+   sctx->cs_preamble_state_tmz =
+      si_pm4_clone(sscreen, pm4); /* Make a copy of the preamble for TMZ. */
 
    return true;
 }
 
-static bool gfx10_init_gfx_preamble_state(struct si_context *sctx)
+static bool
+gfx10_init_gfx_preamble_state(struct si_context *sctx)
 {
    struct si_screen *sscreen = sctx->screen;
 
@@ -5091,9 +5128,10 @@ static bool gfx10_init_gfx_preamble_state(struct si_context *sctx)
       if (sctx->gfx_level < GFX11_5 || sctx->gfx_level > GFX11_7) {
          ac_pm4_cmd_add(&pm4->base, PKT3(PKT3_CONTEXT_CONTROL, 1, 0));
          ac_pm4_cmd_add(&pm4->base, S_281_UPDATE_LOAD_ENABLES(1) | S_281_LOAD_PER_CONTEXT_STATE(1) |
-                           S_281_LOAD_CS_SH_REGS(1) | S_281_LOAD_GFX_SH_REGS(1) |
-                           S_281_LOAD_GLOBAL_UCONFIG(1));
-         ac_pm4_cmd_add(&pm4->base, S_282_UPDATE_SHADOW_ENABLES(1) | S_282_SHADOW_PER_CONTEXT_STATE(1) |
+                                       S_281_LOAD_CS_SH_REGS(1) | S_281_LOAD_GFX_SH_REGS(1) |
+                                       S_281_LOAD_GLOBAL_UCONFIG(1));
+         ac_pm4_cmd_add(&pm4->base,
+                        S_282_UPDATE_SHADOW_ENABLES(1) | S_282_SHADOW_PER_CONTEXT_STATE(1) |
                            S_282_SHADOW_CS_SH_REGS(1) | S_282_SHADOW_GFX_SH_REGS(1) |
                            S_282_SHADOW_GLOBAL_UCONFIG(1) | S_282_SHADOW_GLOBAL_CONFIG(1));
       }
@@ -5136,14 +5174,15 @@ static bool gfx10_init_gfx_preamble_state(struct si_context *sctx)
        */
       ac_pm4_set_reg(&pm4->base, R_028848_PA_CL_VRS_CNTL,
                      S_028848_VERTEX_RATE_COMBINER_MODE(V_028848_SC_VRS_COMB_MODE_OVERRIDE) |
-                     S_028848_SAMPLE_ITER_COMBINER_MODE(V_028848_SC_VRS_COMB_MODE_OVERRIDE));
+                        S_028848_SAMPLE_ITER_COMBINER_MODE(V_028848_SC_VRS_COMB_MODE_OVERRIDE));
    }
 
    if (sctx->gfx_level >= GFX11) {
       /* These are set by CLEAR_STATE on gfx10. We don't use CLEAR_STATE on gfx11. */
       ac_pm4_set_reg(&pm4->base, R_028034_PA_SC_SCREEN_SCISSOR_BR,
                      S_028034_BR_X(16384) | S_028034_BR_Y(16384));
-      ac_pm4_set_reg(&pm4->base, R_028204_PA_SC_WINDOW_SCISSOR_TL, S_028204_WINDOW_OFFSET_DISABLE(1));
+      ac_pm4_set_reg(&pm4->base, R_028204_PA_SC_WINDOW_SCISSOR_TL,
+                     S_028204_WINDOW_OFFSET_DISABLE(1));
       ac_pm4_set_reg(&pm4->base, R_0286E0_SPI_BARYC_CNTL, 0);
       ac_pm4_set_reg(&pm4->base, R_028828_PA_SU_LINE_STIPPLE_SCALE, 0);
       ac_pm4_set_reg(&pm4->base, R_028A98_VGT_DRAW_PAYLOAD_CNTL, 0);
@@ -5155,11 +5194,13 @@ static bool gfx10_init_gfx_preamble_state(struct si_context *sctx)
 done:
    ac_pm4_finalize(&pm4->base);
    sctx->cs_preamble_state = pm4;
-   sctx->cs_preamble_state_tmz = si_pm4_clone(sscreen, pm4); /* Make a copy of the preamble for TMZ. */
+   sctx->cs_preamble_state_tmz =
+      si_pm4_clone(sscreen, pm4); /* Make a copy of the preamble for TMZ. */
    return true;
 }
 
-static bool gfx12_init_gfx_preamble_state(struct si_context *sctx)
+static bool
+gfx12_init_gfx_preamble_state(struct si_context *sctx)
 {
    struct si_screen *sscreen = sctx->screen;
 
@@ -5172,11 +5213,12 @@ static bool gfx12_init_gfx_preamble_state(struct si_context *sctx)
    if (sctx->uses_userq_reg_shadowing) {
       ac_pm4_cmd_add(&pm4->base, PKT3(PKT3_CONTEXT_CONTROL, 1, 0));
       ac_pm4_cmd_add(&pm4->base, S_281_UPDATE_LOAD_ENABLES(1) | S_281_LOAD_PER_CONTEXT_STATE(1) |
-                        S_281_LOAD_CS_SH_REGS(1) | S_281_LOAD_GFX_SH_REGS(1) |
-                        S_281_LOAD_GLOBAL_UCONFIG(1));
-      ac_pm4_cmd_add(&pm4->base, S_282_UPDATE_SHADOW_ENABLES(1) | S_282_SHADOW_PER_CONTEXT_STATE(1) |
-                        S_282_SHADOW_CS_SH_REGS(1) | S_282_SHADOW_GFX_SH_REGS(1) |
-                        S_282_SHADOW_GLOBAL_UCONFIG(1) | S_282_SHADOW_GLOBAL_CONFIG(1));
+                                    S_281_LOAD_CS_SH_REGS(1) | S_281_LOAD_GFX_SH_REGS(1) |
+                                    S_281_LOAD_GLOBAL_UCONFIG(1));
+      ac_pm4_cmd_add(&pm4->base, S_282_UPDATE_SHADOW_ENABLES(1) |
+                                    S_282_SHADOW_PER_CONTEXT_STATE(1) | S_282_SHADOW_CS_SH_REGS(1) |
+                                    S_282_SHADOW_GFX_SH_REGS(1) | S_282_SHADOW_GLOBAL_UCONFIG(1) |
+                                    S_282_SHADOW_GLOBAL_CONFIG(1));
    } else if (sctx->is_gfx_queue && !sctx->uses_kernelq_reg_shadowing) {
       ac_pm4_cmd_add(&pm4->base, PKT3(PKT3_CONTEXT_CONTROL, 1, 0));
       ac_pm4_cmd_add(&pm4->base, S_281_UPDATE_LOAD_ENABLES(1));
@@ -5213,7 +5255,7 @@ static bool gfx12_init_gfx_preamble_state(struct si_context *sctx)
     */
    ac_pm4_set_reg(&pm4->base, R_028848_PA_CL_VRS_CNTL,
                   S_028848_VERTEX_RATE_COMBINER_MODE(V_028848_SC_VRS_COMB_MODE_OVERRIDE) |
-                  S_028848_SAMPLE_ITER_COMBINER_MODE(V_028848_SC_VRS_COMB_MODE_OVERRIDE));
+                     S_028848_SAMPLE_ITER_COMBINER_MODE(V_028848_SC_VRS_COMB_MODE_OVERRIDE));
 
    ac_pm4_set_reg(&pm4->base, R_028C54_PA_SC_CONSERVATIVE_RASTERIZATION_CNTL,
                   S_028C54_NULL_SQUAD_AA_MASK_ENABLE(1));
@@ -5222,11 +5264,13 @@ static bool gfx12_init_gfx_preamble_state(struct si_context *sctx)
 
 done:
    sctx->cs_preamble_state = pm4;
-   sctx->cs_preamble_state_tmz = si_pm4_clone(sscreen, pm4); /* Make a copy of the preamble for TMZ. */
+   sctx->cs_preamble_state_tmz =
+      si_pm4_clone(sscreen, pm4); /* Make a copy of the preamble for TMZ. */
    return true;
 }
 
-bool si_init_gfx_preamble_state(struct si_context *sctx)
+bool
+si_init_gfx_preamble_state(struct si_context *sctx)
 {
    bool ret;
 
@@ -5242,7 +5286,8 @@ bool si_init_gfx_preamble_state(struct si_context *sctx)
    return ret;
 }
 
-void si_ps_key_update_framebuffer(struct si_context *sctx)
+void
+si_ps_key_update_framebuffer(struct si_context *sctx)
 {
    struct si_shader_selector *sel = sctx->shader.ps.cso;
    union si_shader_key *key = &sctx->shader.ps.key;

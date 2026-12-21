@@ -4,22 +4,21 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_build_pm4.h"
 #include "util/u_memory.h"
 #include "util/u_suballoc.h"
+#include "si_build_pm4.h"
 
 static void si_set_streamout_enable(struct si_context *sctx, bool enable);
 
-static inline void si_so_target_reference(struct si_streamout_target **dst,
-                                          struct pipe_stream_output_target *src)
+static inline void
+si_so_target_reference(struct si_streamout_target **dst, struct pipe_stream_output_target *src)
 {
    pipe_so_target_reference((struct pipe_stream_output_target **)dst, src);
 }
 
-static struct pipe_stream_output_target *si_create_so_target(struct pipe_context *ctx,
-                                                             struct pipe_resource *buffer,
-                                                             unsigned buffer_offset,
-                                                             unsigned buffer_size)
+static struct pipe_stream_output_target *
+si_create_so_target(struct pipe_context *ctx, struct pipe_resource *buffer, unsigned buffer_offset,
+                    unsigned buffer_size)
 {
    struct si_streamout_target *t;
    struct si_resource *buf = si_resource(buffer);
@@ -39,7 +38,8 @@ static struct pipe_stream_output_target *si_create_so_target(struct pipe_context
    return &t->b;
 }
 
-static void si_so_target_destroy(struct pipe_context *ctx, struct pipe_stream_output_target *target)
+static void
+si_so_target_destroy(struct pipe_context *ctx, struct pipe_stream_output_target *target)
 {
    struct si_streamout_target *t = (struct si_streamout_target *)target;
    pipe_resource_reference(&t->b.buffer, NULL);
@@ -47,7 +47,8 @@ static void si_so_target_destroy(struct pipe_context *ctx, struct pipe_stream_ou
    FREE(t);
 }
 
-void si_streamout_buffers_dirty(struct si_context *sctx)
+void
+si_streamout_buffers_dirty(struct si_context *sctx)
 {
    if (!sctx->streamout.enabled_mask)
       return;
@@ -56,10 +57,10 @@ void si_streamout_buffers_dirty(struct si_context *sctx)
    si_set_streamout_enable(sctx, true);
 }
 
-static void si_set_streamout_targets(struct pipe_context *ctx, unsigned num_targets,
-                                     struct pipe_stream_output_target **targets,
-                                     const unsigned *offsets,
-                                     enum mesa_prim output_prim)
+static void
+si_set_streamout_targets(struct pipe_context *ctx, unsigned num_targets,
+                         struct pipe_stream_output_target **targets, const unsigned *offsets,
+                         enum mesa_prim output_prim)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    unsigned old_num_targets = sctx->streamout.num_targets;
@@ -99,8 +100,8 @@ static void si_set_streamout_targets(struct pipe_context *ctx, unsigned num_targ
        * VS_PARTIAL_FLUSH is required if the buffers are going to be
        * used as an input immediately.
        */
-      sctx->barrier_flags |= AC_BARRIER_INV_SMEM | AC_BARRIER_INV_VMEM |
-                             AC_BARRIER_SYNC_VS | AC_BARRIER_PFP_SYNC_ME;
+      sctx->barrier_flags |=
+         AC_BARRIER_INV_SMEM | AC_BARRIER_INV_VMEM | AC_BARRIER_SYNC_VS | AC_BARRIER_PFP_SYNC_ME;
 
       /* Make the streamout state buffer available to the CP for resuming and DrawTF. */
       if (sctx->screen->info.cp_sdma_ge_use_system_memory_scope)
@@ -219,15 +220,14 @@ static void si_set_streamout_targets(struct pipe_context *ctx, unsigned num_targ
 
    if (!!sctx->streamout.enabled_mask != !!enabled_mask) {
       /* to keep/remove streamout shader code as an optimization */
-      sctx->dirty_shaders_mask |=
-         BITFIELD_BIT(MESA_SHADER_VERTEX) |
-         BITFIELD_BIT(MESA_SHADER_TESS_EVAL) |
-         BITFIELD_BIT(MESA_SHADER_GEOMETRY);
+      sctx->dirty_shaders_mask |= BITFIELD_BIT(MESA_SHADER_VERTEX) |
+                                  BITFIELD_BIT(MESA_SHADER_TESS_EVAL) |
+                                  BITFIELD_BIT(MESA_SHADER_GEOMETRY);
    }
 
    sctx->streamout.output_prim = output_prim;
-   sctx->streamout.num_verts_per_prim = output_prim == MESA_PRIM_UNKNOWN ?
-                                           0 : mesa_vertices_per_prim(output_prim);
+   sctx->streamout.num_verts_per_prim =
+      output_prim == MESA_PRIM_UNKNOWN ? 0 : mesa_vertices_per_prim(output_prim);
    sctx->streamout.num_targets = num_targets;
    sctx->streamout.enabled_mask = enabled_mask;
    sctx->streamout.append_bitmask = append_bitmask;
@@ -246,7 +246,8 @@ static void si_set_streamout_targets(struct pipe_context *ctx, unsigned num_targ
    }
 }
 
-static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
+static void
+si_emit_streamout_begin(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    struct si_streamout_target **t = sctx->streamout.targets;
@@ -265,9 +266,9 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
          /* Only the first streamout target holds information. */
          if (first_target) {
             if (sctx->streamout.append_bitmask & (1 << i)) {
-               si_cp_copy_data(sctx, cs, COPY_DATA_REG, NULL,
-                               R_0309B0_GE_GS_ORDERED_ID_BASE >> 2, COPY_DATA_SRC_MEM,
-                               t[i]->buf_filled_size, t[i]->buf_filled_size_offset);
+               si_cp_copy_data(sctx, cs, COPY_DATA_REG, NULL, R_0309B0_GE_GS_ORDERED_ID_BASE >> 2,
+                               COPY_DATA_SRC_MEM, t[i]->buf_filled_size,
+                               t[i]->buf_filled_size_offset);
             } else {
                ac_cmdbuf_begin(&cs->current);
                ac_cmdbuf_set_ucfg_reg(R_0309B0_GE_GS_ORDERED_ID_BASE, 0);
@@ -280,16 +281,14 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
          if (sctx->streamout.append_bitmask & (1 << i)) {
             /* Restore the register value. */
             si_cp_copy_data(sctx, cs, COPY_DATA_REG, NULL,
-                            (R_031088_GDS_STRMOUT_DWORDS_WRITTEN_0 / 4) + i,
-                            COPY_DATA_SRC_MEM, t[i]->buf_filled_size,
-                            t[i]->buf_filled_size_offset);
+                            (R_031088_GDS_STRMOUT_DWORDS_WRITTEN_0 / 4) + i, COPY_DATA_SRC_MEM,
+                            t[i]->buf_filled_size, t[i]->buf_filled_size_offset);
          } else {
             /* Set to 0. */
             ac_cmdbuf_begin(&cs->current);
-            ac_cmdbuf_set_ucfg_perfctr_reg(
-               sctx->gfx_level,
-               sctx->is_gfx_queue ? AMD_IP_GFX : AMD_IP_COMPUTE,
-               R_031088_GDS_STRMOUT_DWORDS_WRITTEN_0 + i * 4, 0);
+            ac_cmdbuf_set_ucfg_perfctr_reg(sctx->gfx_level,
+                                           sctx->is_gfx_queue ? AMD_IP_GFX : AMD_IP_COMPUTE,
+                                           R_031088_GDS_STRMOUT_DWORDS_WRITTEN_0 + i * 4, 0);
             ac_cmdbuf_end();
          }
       } else {
@@ -300,8 +299,9 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
           */
          ac_cmdbuf_begin(&cs->current);
          ac_cmdbuf_set_ctx_reg_seq(R_028AD0_VGT_STRMOUT_BUFFER_SIZE_0 + 16 * i, 2);
-         ac_cmdbuf_emit((t[i]->b.buffer_offset + t[i]->b.buffer_size) >> 2); /* BUFFER_SIZE (in DW) */
-         ac_cmdbuf_emit(sctx->streamout.stride_in_dw[i]);                                    /* VTX_STRIDE (in DW) */
+         ac_cmdbuf_emit((t[i]->b.buffer_offset + t[i]->b.buffer_size) >>
+                        2);                               /* BUFFER_SIZE (in DW) */
+         ac_cmdbuf_emit(sctx->streamout.stride_in_dw[i]); /* VTX_STRIDE (in DW) */
 
          if (sctx->streamout.append_bitmask & (1 << i) && t[i]->buf_filled_size_valid) {
             uint64_t va = t[i]->buf_filled_size->gpu_address + t[i]->buf_filled_size_offset;
@@ -334,7 +334,8 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
    sctx->streamout.begin_emitted = true;
 }
 
-void si_emit_streamout_end(struct si_context *sctx)
+void
+si_emit_streamout_end(struct si_context *sctx)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    struct si_streamout_target **t = sctx->streamout.targets;
@@ -359,9 +360,8 @@ void si_emit_streamout_end(struct si_context *sctx)
          continue;
 
       if (sctx->gfx_level >= GFX11) {
-         si_cp_copy_data(sctx, &sctx->gfx_cs, COPY_DATA_DST_MEM,
-                         t[i]->buf_filled_size, t[i]->buf_filled_size_offset,
-                         COPY_DATA_REG, NULL,
+         si_cp_copy_data(sctx, &sctx->gfx_cs, COPY_DATA_DST_MEM, t[i]->buf_filled_size,
+                         t[i]->buf_filled_size_offset, COPY_DATA_REG, NULL,
                          (R_031088_GDS_STRMOUT_DWORDS_WRITTEN_0 >> 2) + i);
          /* For DrawTF reading buf_filled_size: */
          si_set_barrier_flags(sctx, AC_BARRIER_PFP_SYNC_ME);
@@ -372,10 +372,10 @@ void si_emit_streamout_end(struct si_context *sctx)
          ac_cmdbuf_emit(PKT3(PKT3_STRMOUT_BUFFER_UPDATE, 4, 0));
          ac_cmdbuf_emit(STRMOUT_SELECT_BUFFER(i) | STRMOUT_OFFSET_SOURCE(STRMOUT_OFFSET_NONE) |
                         STRMOUT_DATA_TYPE(1) | STRMOUT_STORE_BUFFER_FILLED_SIZE); /* control */
-         ac_cmdbuf_emit(va);                                  /* dst address lo */
-         ac_cmdbuf_emit(va >> 32);                            /* dst address hi */
-         ac_cmdbuf_emit(0);                                   /* unused */
-         ac_cmdbuf_emit(0);                                   /* unused */
+         ac_cmdbuf_emit(va);       /* dst address lo */
+         ac_cmdbuf_emit(va >> 32); /* dst address hi */
+         ac_cmdbuf_emit(0);        /* unused */
+         ac_cmdbuf_emit(0);        /* unused */
 
          /* Zero the buffer size. The counters (primitives generated,
           * primitives emitted) may be enabled even if there is not
@@ -401,7 +401,8 @@ void si_emit_streamout_end(struct si_context *sctx)
  * are no buffers bound.
  */
 
-static void si_emit_streamout_enable(struct si_context *sctx, unsigned index)
+static void
+si_emit_streamout_enable(struct si_context *sctx, unsigned index)
 {
    if (sctx->gfx_level >= GFX11) {
       SET_FIELD(sctx->current_gs_state, GS_STATE_STREAMOUT_QUERY_ENABLED,
@@ -419,7 +420,8 @@ static void si_emit_streamout_enable(struct si_context *sctx, unsigned index)
    }
 }
 
-static void si_set_streamout_enable(struct si_context *sctx, bool enable)
+static void
+si_set_streamout_enable(struct si_context *sctx, bool enable)
 {
    bool old_strmout_en = si_get_streamout_enable_state(sctx);
    unsigned old_hw_enabled_mask = sctx->streamout.hw_enabled_mask;
@@ -439,7 +441,8 @@ static void si_set_streamout_enable(struct si_context *sctx, bool enable)
    }
 }
 
-void si_update_prims_generated_query_state(struct si_context *sctx, unsigned type, int diff)
+void
+si_update_prims_generated_query_state(struct si_context *sctx, unsigned type, int diff)
 {
    if (type == PIPE_QUERY_PRIMITIVES_GENERATED) {
       bool old_strmout_en = si_get_streamout_enable_state(sctx);
@@ -455,13 +458,15 @@ void si_update_prims_generated_query_state(struct si_context *sctx, unsigned typ
       if (si_update_ngg(sctx)) {
          si_shader_change_notify(sctx);
          sctx->dirty_shaders_mask |=
-            (sctx->shader.gs.cso ? BITFIELD_BIT(MESA_SHADER_GEOMETRY) :
-               (sctx->shader.tes.cso ? BITFIELD_BIT(MESA_SHADER_TESS_EVAL) : BITFIELD_BIT(MESA_SHADER_VERTEX)));
+            (sctx->shader.gs.cso ? BITFIELD_BIT(MESA_SHADER_GEOMETRY)
+                                 : (sctx->shader.tes.cso ? BITFIELD_BIT(MESA_SHADER_TESS_EVAL)
+                                                         : BITFIELD_BIT(MESA_SHADER_VERTEX)));
       }
    }
 }
 
-void si_init_streamout_functions(struct si_context *sctx)
+void
+si_init_streamout_functions(struct si_context *sctx)
 {
    sctx->b.create_stream_output_target = si_create_so_target;
    sctx->b.stream_output_target_destroy = si_so_target_destroy;

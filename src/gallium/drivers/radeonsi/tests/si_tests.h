@@ -9,8 +9,7 @@
 
 #include "util/u_stub_gfx_compute.h"
 
-enum
-{
+enum {
    /* Tests: */
    DBG_TEST_CLEAR_BUFFER,
    DBG_TEST_COPY_BUFFER,

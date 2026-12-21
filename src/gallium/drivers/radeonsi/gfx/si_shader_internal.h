@@ -83,7 +83,8 @@ typedef struct nir_shader nir_shader;
 /* si_shader.c */
 bool si_is_multi_part_shader(struct si_shader *shader);
 bool si_is_merged_shader(struct si_shader *shader);
-enum ac_hw_stage si_select_hw_stage(const mesa_shader_stage stage, const union si_shader_key *const key,
+enum ac_hw_stage si_select_hw_stage(const mesa_shader_stage stage,
+                                    const union si_shader_key *const key,
                                     const enum amd_gfx_level gfx_level);
 bool gfx10_ngg_export_prim_early(struct si_shader *shader);
 unsigned si_calculate_needed_lds_size(enum amd_gfx_level gfx_level, struct si_shader *shader);
@@ -91,13 +92,10 @@ unsigned si_calculate_needed_lds_size(enum amd_gfx_level gfx_level, struct si_sh
 /* si_shader_args.c */
 void si_init_shader_args(struct si_shader *shader, struct si_shader_args *args,
                          const shader_info *info);
-void si_get_ps_prolog_args(struct si_shader_args *args,
-                           const union si_shader_part_key *key);
-void si_get_ps_epilog_args(struct si_shader_args *args,
-                           const union si_shader_part_key *key,
-                           struct ac_arg colors[MAX_DRAW_BUFFERS],
-                           struct ac_arg *depth, struct ac_arg *stencil,
-                           struct ac_arg *sample_mask);
+void si_get_ps_prolog_args(struct si_shader_args *args, const union si_shader_part_key *key);
+void si_get_ps_epilog_args(struct si_shader_args *args, const union si_shader_part_key *key,
+                           struct ac_arg colors[MAX_DRAW_BUFFERS], struct ac_arg *depth,
+                           struct ac_arg *stencil, struct ac_arg *sample_mask);
 
 struct nir_def;
 typedef struct nir_def nir_def;
@@ -114,20 +112,17 @@ bool si_nir_lower_abi(nir_shader *nir, struct si_shader *shader, struct si_shade
 bool si_nir_lower_intrinsics_early(nir_shader *nir);
 bool si_nir_lower_polygon_stipple(nir_shader *nir);
 bool si_nir_lower_color_flatshade_twoside(nir_shader *nir, struct si_shader *shader);
-bool si_nir_lower_resource(nir_shader *nir, struct si_shader *shader,
-                           struct si_shader_args *args);
-bool si_nir_lower_vs_inputs(nir_shader *nir, struct si_shader *shader,
-                            struct si_shader_args *args);
+bool si_nir_lower_resource(nir_shader *nir, struct si_shader *shader, struct si_shader_args *args);
+bool si_nir_lower_vs_inputs(nir_shader *nir, struct si_shader *shader, struct si_shader_args *args);
 bool si_nir_mark_divergent_texture_non_uniform(struct nir_shader *nir);
 
 /* si_shader_llvm.c */
 bool si_llvm_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
                             struct si_shader *shader, struct si_linked_shaders *linked,
                             struct util_debug_callback *debug);
-bool si_llvm_build_shader_part(struct si_screen *sscreen, mesa_shader_stage stage,
-                               bool prolog, struct ac_llvm_compiler *compiler,
-                               struct util_debug_callback *debug, const char *name,
-                               struct si_shader_part *result);
+bool si_llvm_build_shader_part(struct si_screen *sscreen, mesa_shader_stage stage, bool prolog,
+                               struct ac_llvm_compiler *compiler, struct util_debug_callback *debug,
+                               const char *name, struct si_shader_part *result);
 
 /* si_shader_aco.c */
 bool si_aco_compile_shader(struct si_shader *shader, struct si_linked_shaders *linked,

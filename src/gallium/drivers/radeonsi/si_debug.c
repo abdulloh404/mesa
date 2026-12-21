@@ -4,17 +4,18 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "ac_debug.h"
 #include "driver_ddebug/dd_util.h"
-#include "si_pipe.h"
 #include "util/u_dump.h"
 #include "util/u_log.h"
 #include "util/u_memory.h"
 #include "util/u_process.h"
+#include "ac_debug.h"
+#include "si_pipe.h"
 
 static void si_dump_bo_list(struct si_context *sctx, const struct radeon_saved_cs *saved, FILE *f);
 
-static enum amd_ip_type si_get_context_ip_type(struct si_context *sctx)
+static enum amd_ip_type
+si_get_context_ip_type(struct si_context *sctx)
 {
    return sctx->is_gfx_queue ? AMD_IP_GFX : AMD_IP_COMPUTE;
 }
@@ -23,8 +24,9 @@ static enum amd_ip_type si_get_context_ip_type(struct si_context *sctx)
  * Store a linearized copy of all chunks of \p cs together with the buffer
  * list in \p saved.
  */
-void si_save_cs(struct radeon_winsys *ws, struct radeon_cmdbuf *cs, struct radeon_saved_cs *saved,
-                bool get_buffer_list)
+void
+si_save_cs(struct radeon_winsys *ws, struct radeon_cmdbuf *cs, struct radeon_saved_cs *saved,
+           bool get_buffer_list)
 {
    uint32_t *buf;
    unsigned i;
@@ -61,7 +63,8 @@ oom:
    memset(saved, 0, sizeof(*saved));
 }
 
-static void si_clear_saved_cs(struct radeon_saved_cs *saved)
+static void
+si_clear_saved_cs(struct radeon_saved_cs *saved)
 {
    FREE(saved->ib);
    FREE(saved->bo_list);
@@ -69,7 +72,8 @@ static void si_clear_saved_cs(struct radeon_saved_cs *saved)
    memset(saved, 0, sizeof(*saved));
 }
 
-void si_destroy_saved_cs(struct si_saved_cs *scs)
+void
+si_destroy_saved_cs(struct si_saved_cs *scs)
 {
    si_clear_saved_cs(&scs->gfx);
    si_resource_reference(&scs->trace_buf, NULL);
@@ -85,7 +89,8 @@ void si_destroy_saved_cs(struct si_saved_cs *scs)
 #define COLOR_YELLOW "\033[1;33m"
 #define COLOR_CYAN   "\033[1;36m"
 
-static void si_dump_mmapped_reg(struct si_context *sctx, FILE *f, unsigned offset)
+static void
+si_dump_mmapped_reg(struct si_context *sctx, FILE *f, unsigned offset)
 {
    struct radeon_winsys *ws = sctx->ws;
    uint32_t value;
@@ -94,7 +99,8 @@ static void si_dump_mmapped_reg(struct si_context *sctx, FILE *f, unsigned offse
       ac_dump_reg(f, sctx->gfx_level, sctx->family, offset, value, ~0);
 }
 
-static void si_dump_debug_registers(struct si_context *sctx, FILE *f)
+static void
+si_dump_debug_registers(struct si_context *sctx, FILE *f)
 {
    fprintf(f, "Memory-mapped registers:\n");
    si_dump_mmapped_reg(sctx, f, R_008010_GRBM_STATUS);
@@ -138,17 +144,18 @@ struct si_log_chunk_cs {
    unsigned gfx_begin, gfx_end;
 };
 
-static void si_log_chunk_type_cs_destroy(void *data)
+static void
+si_log_chunk_type_cs_destroy(void *data)
 {
    struct si_log_chunk_cs *chunk = data;
    si_saved_cs_reference(&chunk->cs, NULL);
    free(chunk);
 }
 
-static void si_parse_current_ib(FILE *f, struct radeon_cmdbuf *cs, unsigned begin, unsigned end,
-                                int *last_trace_id, unsigned trace_id_count,
-                                enum amd_ip_type ip_type, enum amd_gfx_level gfx_level,
-                                enum radeon_family family)
+static void
+si_parse_current_ib(FILE *f, struct radeon_cmdbuf *cs, unsigned begin, unsigned end,
+                    int *last_trace_id, unsigned trace_id_count, enum amd_ip_type ip_type,
+                    enum amd_gfx_level gfx_level, enum radeon_family family)
 {
    unsigned orig_end = end;
    const char *ip_name = ac_get_ip_type_string(NULL, ip_type);
@@ -203,28 +210,30 @@ static void si_parse_current_ib(FILE *f, struct radeon_cmdbuf *cs, unsigned begi
    fprintf(f, "------------------- %s end (dw = %u) -------------------\n\n", ip_name, orig_end);
 }
 
-void si_print_current_ib(struct si_context *sctx, struct radeon_cmdbuf *cs,
-                         enum amd_ip_type ip_type, FILE *f)
+void
+si_print_current_ib(struct si_context *sctx, struct radeon_cmdbuf *cs, enum amd_ip_type ip_type,
+                    FILE *f)
 {
    simple_mtx_lock(&sctx->screen->print_ib_mutex);
 
-   si_parse_current_ib(f, cs, 0, cs->prev_dw + cs->current.cdw, NULL, 0, ip_type,
-                       sctx->gfx_level, sctx->family);
+   si_parse_current_ib(f, cs, 0, cs->prev_dw + cs->current.cdw, NULL, 0, ip_type, sctx->gfx_level,
+                       sctx->family);
 
    if (ip_type == AMD_IP_GFX) {
       struct radeon_cmdbuf *gang_cs = cs->gang_cs;
       if (gang_cs) {
          unsigned end = gang_cs->prev_dw + gang_cs->current.cdw;
          if (end)
-            si_parse_current_ib(f, gang_cs, 0, end, NULL, 0, AMD_IP_COMPUTE,
-                                sctx->gfx_level, sctx->family);
+            si_parse_current_ib(f, gang_cs, 0, end, NULL, 0, AMD_IP_COMPUTE, sctx->gfx_level,
+                                sctx->family);
       }
    }
 
    simple_mtx_unlock(&sctx->screen->print_ib_mutex);
 }
 
-static void si_log_chunk_type_cs_print(void *data, FILE *f)
+static void
+si_log_chunk_type_cs_print(void *data, FILE *f)
 {
    struct si_log_chunk_cs *chunk = data;
    struct si_context *ctx = chunk->ctx;
@@ -273,7 +282,8 @@ static const struct u_log_chunk_type si_log_chunk_type_cs = {
    .print = si_log_chunk_type_cs_print,
 };
 
-static void si_log_cs(struct si_context *ctx, struct u_log_context *log, bool dump_bo_list)
+static void
+si_log_cs(struct si_context *ctx, struct u_log_context *log, bool dump_bo_list)
 {
    assert(ctx->current_saved_cs);
 
@@ -299,13 +309,15 @@ static void si_log_cs(struct si_context *ctx, struct u_log_context *log, bool du
    u_log_chunk(log, &si_log_chunk_type_cs, chunk);
 }
 
-void si_auto_log_cs(void *data, struct u_log_context *log)
+void
+si_auto_log_cs(void *data, struct u_log_context *log)
 {
    struct si_context *ctx = (struct si_context *)data;
    si_log_cs(ctx, log, false);
 }
 
-void si_log_hw_flush(struct si_context *sctx)
+void
+si_log_hw_flush(struct si_context *sctx)
 {
    if (!sctx->log)
       return;
@@ -330,9 +342,12 @@ void si_log_hw_flush(struct si_context *sctx)
    }
 }
 
-static const char *priority_to_string(unsigned priority)
+static const char *
+priority_to_string(unsigned priority)
 {
-#define ITEM(x) if (priority == RADEON_PRIO_##x) return #x
+#define ITEM(x)                                                                                    \
+   if (priority == RADEON_PRIO_##x)                                                                \
+   return #x
    ITEM(FENCE_TRACE);
    ITEM(SO_FILLED_SIZE);
    ITEM(QUERY);
@@ -362,13 +377,14 @@ static const char *priority_to_string(unsigned priority)
    return "";
 }
 
-static int bo_list_compare_va(const struct radeon_bo_list_item *a,
-                              const struct radeon_bo_list_item *b)
+static int
+bo_list_compare_va(const struct radeon_bo_list_item *a, const struct radeon_bo_list_item *b)
 {
    return a->vm_address < b->vm_address ? -1 : a->vm_address > b->vm_address ? 1 : 0;
 }
 
-static void si_dump_bo_list(struct si_context *sctx, const struct radeon_saved_cs *saved, FILE *f)
+static void
+si_dump_bo_list(struct si_context *sctx, const struct radeon_saved_cs *saved, FILE *f)
 {
    unsigned i, j;
 
@@ -417,7 +433,8 @@ static void si_dump_bo_list(struct si_context *sctx, const struct radeon_saved_c
               "      Other buffers can still be allocated there.\n\n");
 }
 
-static void si_dump_command(const char *title, const char *command, FILE *f)
+static void
+si_dump_command(const char *title, const char *command, FILE *f)
 {
    char line[2000];
 
@@ -432,7 +449,8 @@ static void si_dump_command(const char *title, const char *command, FILE *f)
    pclose(p);
 }
 
-static void si_dump_debug_state(struct pipe_context *ctx, FILE *f, unsigned flags)
+static void
+si_dump_debug_state(struct pipe_context *ctx, FILE *f, unsigned flags)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -448,7 +466,8 @@ static void si_dump_debug_state(struct pipe_context *ctx, FILE *f, unsigned flag
    }
 }
 
-void si_check_vm_faults(struct si_context *sctx, struct radeon_saved_cs *saved)
+void
+si_check_vm_faults(struct si_context *sctx, struct radeon_saved_cs *saved)
 {
    struct pipe_screen *screen = sctx->b.screen;
    FILE *f;
@@ -498,7 +517,8 @@ void si_check_vm_faults(struct si_context *sctx, struct radeon_saved_cs *saved)
    exit(0);
 }
 
-void si_init_debug_functions(struct si_context *sctx)
+void
+si_init_debug_functions(struct si_context *sctx)
 {
    sctx->b.dump_debug_state = si_dump_debug_state;
 

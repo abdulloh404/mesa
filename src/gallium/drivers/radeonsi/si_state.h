@@ -7,8 +7,8 @@
 #ifndef SI_STATE_H
 #define SI_STATE_H
 
-#include "si_pm4.h"
 #include "util/format/u_format.h"
+#include "si_pm4.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -243,23 +243,25 @@ union si_state_atoms {
       struct si_atom vgt_pipeline_state;
       struct si_atom tess_io_layout;
       struct si_atom barrier;
-      struct si_atom streamout_begin; /* this must be done after barrier */
-      struct si_atom render_cond; /* this must be after barrier */
+      struct si_atom streamout_begin;   /* this must be done after barrier */
+      struct si_atom render_cond;       /* this must be after barrier */
       struct si_atom spi_ge_ring_state; /* this must be last because it waits for idle. */
    } s;
    struct si_atom array[sizeof(struct si_atoms_s) / sizeof(struct si_atom)];
 };
 
-#define SI_ATOM_BIT(name) (1ull << (offsetof(union si_state_atoms, s.name) / sizeof(struct si_atom)))
-#define SI_NUM_ATOMS      (sizeof(union si_state_atoms) / sizeof(struct si_atom))
+#define SI_ATOM_BIT(name)                                                                          \
+   (1ull << (offsetof(union si_state_atoms, s.name) / sizeof(struct si_atom)))
+#define SI_NUM_ATOMS (sizeof(union si_state_atoms) / sizeof(struct si_atom))
 
-static inline uint64_t si_atoms_that_always_roll_context(void)
+static inline uint64_t
+si_atoms_that_always_roll_context(void)
 {
-   return SI_STATE_BIT(blend) |
-          SI_ATOM_BIT(streamout_begin) | SI_ATOM_BIT(streamout_enable) | SI_ATOM_BIT(framebuffer) |
-          SI_ATOM_BIT(sample_locations) | SI_ATOM_BIT(sample_mask) | SI_ATOM_BIT(blend_color)|
-          SI_ATOM_BIT(clip_state) | SI_ATOM_BIT(scissors) | SI_ATOM_BIT(viewports)|
-          SI_ATOM_BIT(stencil_ref) | SI_ATOM_BIT(scratch_state) | SI_ATOM_BIT(window_rectangles);
+   return SI_STATE_BIT(blend) | SI_ATOM_BIT(streamout_begin) | SI_ATOM_BIT(streamout_enable) |
+          SI_ATOM_BIT(framebuffer) | SI_ATOM_BIT(sample_locations) | SI_ATOM_BIT(sample_mask) |
+          SI_ATOM_BIT(blend_color) | SI_ATOM_BIT(clip_state) | SI_ATOM_BIT(scissors) |
+          SI_ATOM_BIT(viewports) | SI_ATOM_BIT(stencil_ref) | SI_ATOM_BIT(scratch_state) |
+          SI_ATOM_BIT(window_rectangles);
 }
 
 struct si_shader_data {
@@ -274,8 +276,7 @@ struct si_shader_data {
 #define BASEVERTEX_DRAWID_STARTINSTANCE_MASK (BASEVERTEX_MASK | DRAWID_MASK | STARTINSTANCE_MASK)
 
 /* Private read-write buffer slots. */
-enum
-{
+enum {
    SI_VS_STREAMOUT_BUF0,
    SI_VS_STREAMOUT_BUF1,
    SI_VS_STREAMOUT_BUF2,
@@ -284,8 +285,8 @@ enum
    /* Image descriptor of color buffer 0 for KHR_blend_equation_advanced. */
    SI_PS_IMAGE_COLORBUF0,
    SI_PS_IMAGE_COLORBUF0_HI,
-   SI_PS_IMAGE_COLORBUF0_FMASK,        /* gfx6-10 */
-   SI_PS_IMAGE_COLORBUF0_FMASK_HI,     /* gfx6-10 */
+   SI_PS_IMAGE_COLORBUF0_FMASK,    /* gfx6-10 */
+   SI_PS_IMAGE_COLORBUF0_FMASK_HI, /* gfx6-10 */
 
    /* Internal constant buffers. */
    SI_HS_CONST_DEFAULT_TESS_LEVELS,
@@ -293,16 +294,16 @@ enum
    SI_VS_CONST_CLIP_PLANES,
    SI_PS_CONST_POLY_STIPPLE,
 
-   SI_RING_ESGS,                       /* gfx6-8 */
-   SI_RING_GSVS,                       /* gfx6-10 */
-   SI_GS_QUERY_EMULATED_COUNTERS_BUF,  /* gfx10+ */
+   SI_RING_ESGS,                      /* gfx6-8 */
+   SI_RING_GSVS,                      /* gfx6-10 */
+   SI_GS_QUERY_EMULATED_COUNTERS_BUF, /* gfx10+ */
    SI_RING_SHADER_LOG,
 
    SI_NUM_INTERNAL_BINDINGS,
 
    /* Aliases to reuse slots that are unused on other generations. */
-   SI_GS_QUERY_BUF = SI_RING_ESGS,           /* gfx10+ */
-   SI_STREAMOUT_STATE_BUF = SI_RING_GSVS,    /* gfx12+ */
+   SI_GS_QUERY_BUF = SI_RING_ESGS,        /* gfx10+ */
+   SI_STREAMOUT_STATE_BUF = SI_RING_GSVS, /* gfx12+ */
 };
 
 /* Indices into sctx->descriptors, laid out so that gfx and compute pipelines
@@ -316,8 +317,7 @@ enum
  *  11 - compute const and shader buffers
  *  12 - compute samplers and images
  */
-enum
-{
+enum {
    SI_SHADER_DESCS_CONST_AND_SHADER_BUFFERS,
    SI_SHADER_DESCS_SAMPLERS_AND_IMAGES,
    SI_NUM_SHADER_DESCS,
@@ -329,22 +329,24 @@ enum
 #define SI_NUM_DESCS           (SI_DESCS_FIRST_SHADER + SI_NUM_SHADERS * SI_NUM_SHADER_DESCS)
 
 #define SI_DESCS_SHADER_MASK(name)                                                                 \
-   BITFIELD_RANGE(SI_DESCS_FIRST_SHADER + MESA_SHADER_##name * SI_NUM_SHADER_DESCS,             \
-                     SI_NUM_SHADER_DESCS)
+   BITFIELD_RANGE(SI_DESCS_FIRST_SHADER + MESA_SHADER_##name * SI_NUM_SHADER_DESCS,                \
+                  SI_NUM_SHADER_DESCS)
 
-static inline bool si_descriptors_idx_is_compute(unsigned idx)
+static inline bool
+si_descriptors_idx_is_compute(unsigned idx)
 {
-   return idx >= SI_DESCS_FIRST_COMPUTE &&
-          idx < SI_DESCS_FIRST_COMPUTE + SI_NUM_SHADER_DESCS;
+   return idx >= SI_DESCS_FIRST_COMPUTE && idx < SI_DESCS_FIRST_COMPUTE + SI_NUM_SHADER_DESCS;
 }
 
-static inline unsigned si_const_and_shader_buffer_descriptors_idx(unsigned shader)
+static inline unsigned
+si_const_and_shader_buffer_descriptors_idx(unsigned shader)
 {
    return SI_DESCS_FIRST_SHADER + shader * SI_NUM_SHADER_DESCS +
           SI_SHADER_DESCS_CONST_AND_SHADER_BUFFERS;
 }
 
-static inline unsigned si_sampler_and_image_descriptors_idx(unsigned shader)
+static inline unsigned
+si_sampler_and_image_descriptors_idx(unsigned shader)
 {
    return SI_DESCS_FIRST_SHADER + shader * SI_NUM_SHADER_DESCS +
           SI_SHADER_DESCS_SAMPLERS_AND_IMAGES;
@@ -412,19 +414,19 @@ struct si_buffer_resources {
 /* si_descriptors.c */
 void si_get_inline_uniform_state(union si_shader_key *key, mesa_shader_stage shader,
                                  bool *inline_uniforms, uint32_t **inlined_values);
-void si_set_mutable_tex_desc_fields(struct si_screen *sscreen, struct si_texture *tex,
-                                    const struct legacy_surf_level *base_level_info,
-                                    unsigned base_level, unsigned first_level, unsigned block_width,
-                                    /* restrict decreases overhead of si_set_sampler_view_desc ~8x. */
-                                    bool is_stencil, uint16_t access, uint32_t * restrict state);
+void
+si_set_mutable_tex_desc_fields(struct si_screen *sscreen, struct si_texture *tex,
+                               const struct legacy_surf_level *base_level_info, unsigned base_level,
+                               unsigned first_level, unsigned block_width,
+                               /* restrict decreases overhead of si_set_sampler_view_desc ~8x. */
+                               bool is_stencil, uint16_t access, uint32_t *restrict state);
 void si_update_ps_colorbuf0_slot(struct si_context *sctx);
 void si_force_disable_ps_colorbuf0_slot(struct si_context *sctx);
 void si_invalidate_inlinable_uniforms(struct si_context *sctx, mesa_shader_stage shader);
 void si_get_pipe_constant_buffer(struct si_context *sctx, uint shader, uint slot,
                                  struct pipe_constant_buffer *cbuf);
-void si_set_shader_buffers(struct pipe_context *ctx, mesa_shader_stage shader,
-                           unsigned start_slot, unsigned count,
-                           const struct pipe_shader_buffer *sbuffers,
+void si_set_shader_buffers(struct pipe_context *ctx, mesa_shader_stage shader, unsigned start_slot,
+                           unsigned count, const struct pipe_shader_buffer *sbuffers,
                            unsigned writable_bitmask, bool internal_blit);
 void si_get_shader_buffers(struct si_context *sctx, mesa_shader_stage shader, uint start_slot,
                            uint count, struct pipe_shader_buffer *sbuf);
@@ -454,14 +456,12 @@ void si_set_active_descriptors(struct si_context *sctx, unsigned desc_idx,
 void si_set_active_descriptors_for_shader(struct si_context *sctx, struct si_shader_selector *sel);
 void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf);
 /* si_state.c */
-void si_make_texture_descriptor(struct si_screen *screen, struct si_texture *tex,
-                                bool sampler, enum pipe_texture_target target,
-                                enum pipe_format pipe_format,
+void si_make_texture_descriptor(struct si_screen *screen, struct si_texture *tex, bool sampler,
+                                enum pipe_texture_target target, enum pipe_format pipe_format,
                                 const unsigned char state_swizzle[4], unsigned first_level,
-                                unsigned last_level, unsigned first_layer,
-                                unsigned last_layer, unsigned width, unsigned height,
-                                unsigned depth, bool get_bo_metadata,
-                                uint32_t *state, uint32_t *fmask_state);
+                                unsigned last_level, unsigned first_layer, unsigned last_layer,
+                                unsigned width, unsigned height, unsigned depth,
+                                bool get_bo_metadata, uint32_t *state, uint32_t *fmask_state);
 void si_init_state_compute_functions(struct si_context *sctx);
 void si_init_state_functions(struct si_context *sctx);
 void si_init_screen_state_functions(struct si_screen *sscreen);
@@ -509,22 +509,22 @@ bool si_set_tcs_to_fixed_func_shader(struct si_context *sctx);
 void si_update_tess_io_layout_state(struct si_context *sctx);
 void si_update_common_shader_state(struct si_context *sctx, struct si_shader_selector *sel,
                                    mesa_shader_stage type);
-void *si_create_shader_selector(struct pipe_context *ctx,
-                                const struct pipe_shader_state *state);
+void *si_create_shader_selector(struct pipe_context *ctx, const struct pipe_shader_state *state);
 void si_destroy_shader_selector(struct pipe_context *ctx, void *cso);
 
 /* si_state_draw.cpp */
-void si_cp_dma_prefetch(struct radeon_cmdbuf *cs,
-                        enum amd_gfx_level gfx_level,
-                        struct pipe_resource *buf,
-                        unsigned offset, unsigned size);
-MESAPROC void si_set_vertex_buffer_descriptor(struct si_screen *sscreen, struct si_vertex_elements *velems,
-                                          const struct pipe_vertex_buffer *vb, unsigned element_index,
-                                          uint32_t *out, uint32_t *format_dword) TAILV;
+void si_cp_dma_prefetch(struct radeon_cmdbuf *cs, enum amd_gfx_level gfx_level,
+                        struct pipe_resource *buf, unsigned offset, unsigned size);
+MESAPROC void si_set_vertex_buffer_descriptor(struct si_screen *sscreen,
+                                              struct si_vertex_elements *velems,
+                                              const struct pipe_vertex_buffer *vb,
+                                              unsigned element_index, uint32_t *out,
+                                              uint32_t *format_dword) TAILV;
 void si_emit_buffered_compute_sh_regs(struct si_context *sctx, struct radeon_cmdbuf *cs);
 void si_emit_buffered_gfx_sh_regs_for_mesh(struct si_context *sctx);
 void si_emit_rasterizer_prim_state_for_mesh(struct si_context *sctx);
-bool si_update_shaders_for_mesh(struct si_context *sctx, struct si_shader *old_vs, struct si_shader *new_vs);
+bool si_update_shaders_for_mesh(struct si_context *sctx, struct si_shader *old_vs,
+                                struct si_shader *new_vs);
 void si_init_draw_functions_GFX6(struct si_context *sctx);
 void si_init_draw_functions_GFX7(struct si_context *sctx);
 void si_init_draw_functions_GFX8(struct si_context *sctx);
@@ -547,35 +547,39 @@ void si_emit_streamout_end(struct si_context *sctx);
 void si_update_prims_generated_query_state(struct si_context *sctx, unsigned type, int diff);
 void si_init_streamout_functions(struct si_context *sctx);
 
-static inline unsigned si_get_constbuf_slot(unsigned slot)
+static inline unsigned
+si_get_constbuf_slot(unsigned slot)
 {
    /* Constant buffers are in slots [32..47], ascending */
    return SI_NUM_SHADER_BUFFERS + slot;
 }
 
-static inline unsigned si_get_shaderbuf_slot(unsigned slot)
+static inline unsigned
+si_get_shaderbuf_slot(unsigned slot)
 {
    /* shader buffers are in slots [31..0], descending */
    return SI_NUM_SHADER_BUFFERS - 1 - slot;
 }
 
-static inline unsigned si_get_sampler_slot(unsigned slot)
+static inline unsigned
+si_get_sampler_slot(unsigned slot)
 {
    /* 32 samplers are in sampler slots [16..47], 16 dw per slot, ascending */
    /* those are equivalent to image slots [32..95], 8 dw per slot, ascending  */
    return SI_NUM_IMAGE_SLOTS / 2 + slot;
 }
 
-static inline unsigned si_get_image_slot(unsigned slot)
+static inline unsigned
+si_get_image_slot(unsigned slot)
 {
    /* image slots are in [31..0] (sampler slots [15..0]), descending */
    /* images are in slots [31..16], while FMASKs are in slots [15..0] */
    return SI_NUM_IMAGE_SLOTS - 1 - slot;
 }
 
-static inline unsigned si_clamp_texture_texel_count(unsigned max_texel_buffer_elements,
-                                                    enum pipe_format format,
-                                                    uint32_t size)
+static inline unsigned
+si_clamp_texture_texel_count(unsigned max_texel_buffer_elements, enum pipe_format format,
+                             uint32_t size)
 {
    /* The spec says:
     *    The number of texels in the texel array is then clamped to the value of

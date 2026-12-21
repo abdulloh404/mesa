@@ -4,12 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "amdgpu_bo.h"
-#include "amdgpu_cs.h"
+#include "util/log.h"
 #include "ac_linux_drm.h"
 #include "ac_pm4.h"
+#include "amdgpu_bo.h"
+#include "amdgpu_cs.h"
 #include "sid.h"
-#include "util/log.h"
 
 static void
 update_vm_timeline_point_to_wait(uint64_t *vm_timeline_point_to_wait, struct pb_buffer_lean *_buf)
@@ -43,9 +43,9 @@ amdgpu_userq_ring_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq,
    if (!userq->gtt_bo_map)
       return false;
 
-   userq->wptr_bo = amdgpu_bo_create(aws, aws->info.gart_page_size, 256, RADEON_DOMAIN_GTT,
-                                     RADEON_FLAG_GL2_BYPASS | RADEON_FLAG_NO_SUBALLOC |
-                                        RADEON_FLAG_NO_INTERPROCESS_SHARING);
+   userq->wptr_bo = amdgpu_bo_create(
+      aws, aws->info.gart_page_size, 256, RADEON_DOMAIN_GTT,
+      RADEON_FLAG_GL2_BYPASS | RADEON_FLAG_NO_SUBALLOC | RADEON_FLAG_NO_INTERPROCESS_SHARING);
    if (!userq->wptr_bo)
       return false;
 
@@ -54,24 +54,23 @@ amdgpu_userq_ring_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq,
    if (!userq->wptr_bo_map)
       return false;
 
-   userq->ring_ptr = (uint32_t*)userq->gtt_bo_map;
-   userq->user_fence_ptr = (uint64_t*)(userq->gtt_bo_map + AMDGPU_USERQ_RING_SIZE);
+   userq->ring_ptr = (uint32_t *)userq->gtt_bo_map;
+   userq->user_fence_ptr = (uint64_t *)(userq->gtt_bo_map + AMDGPU_USERQ_RING_SIZE);
    userq->user_fence_va = amdgpu_bo_get_va(userq->gtt_bo) + AMDGPU_USERQ_RING_SIZE;
    *userq->user_fence_ptr = 0;
    *userq->wptr_bo_map = 0;
    userq->next_wptr = 0;
 
-   userq->write_data_pkt_dbg_count_ptr = (uint64_t*)(userq->gtt_bo_map +
-                                                     AMDGPU_USERQ_RING_SIZE + 8);
-   userq->write_data_pkt_dbg_count_va = amdgpu_bo_get_va(userq->gtt_bo) +
-                                                     AMDGPU_USERQ_RING_SIZE + 8;
+   userq->write_data_pkt_dbg_count_ptr =
+      (uint64_t *)(userq->gtt_bo_map + AMDGPU_USERQ_RING_SIZE + 8);
+   userq->write_data_pkt_dbg_count_va =
+      amdgpu_bo_get_va(userq->gtt_bo) + AMDGPU_USERQ_RING_SIZE + 8;
    *userq->write_data_pkt_dbg_count_ptr = 0;
 
    /* Allocate memory for rptr. */
-   userq->vram_bo = amdgpu_bo_create(aws, aws->info.gart_page_size, 256, RADEON_DOMAIN_VRAM,
-                                        RADEON_FLAG_GL2_BYPASS |
-                                        RADEON_FLAG_NO_SUBALLOC |
-                                        RADEON_FLAG_NO_INTERPROCESS_SHARING);
+   userq->vram_bo = amdgpu_bo_create(
+      aws, aws->info.gart_page_size, 256, RADEON_DOMAIN_VRAM,
+      RADEON_FLAG_GL2_BYPASS | RADEON_FLAG_NO_SUBALLOC | RADEON_FLAG_NO_INTERPROCESS_SHARING);
    if (!userq->vram_bo)
       return false;
 
@@ -92,16 +91,17 @@ userq_job_log_thread(void *data)
          userq = &aws->queues[i].userq;
          if (userq->userq_handle) {
             uint64_t last_submitted_job = *userq->wptr_bo_map;
-            uint64_t last_completed_job = amdgpu_userq_dw_to_native_unit(userq, *userq->user_fence_ptr);
+            uint64_t last_completed_job =
+               amdgpu_userq_dw_to_native_unit(userq, *userq->user_fence_ptr);
             uint64_t last_write_data_pkt_dbg_count = *userq->write_data_pkt_dbg_count_ptr;
 
             if (userq->last_submitted_job != last_submitted_job ||
                 userq->last_completed_job != last_completed_job ||
                 userq->last_write_data_pkt_dbg_count != last_write_data_pkt_dbg_count) {
                mesa_logi("amdgpu: uq_log: %s:  submitted_job=%llx  completed_job=%llx"
-                         " write_data_pkt_dbg_count=%llx\n", amdgpu_userq_str[i],
-                         (long long)last_submitted_job, (long long)last_completed_job,
-                         (long long)last_write_data_pkt_dbg_count);
+                         " write_data_pkt_dbg_count=%llx\n",
+                         amdgpu_userq_str[i], (long long)last_submitted_job,
+                         (long long)last_completed_job, (long long)last_write_data_pkt_dbg_count);
                userq->last_submitted_job = last_submitted_job;
                userq->last_completed_job = last_completed_job;
                userq->last_write_data_pkt_dbg_count = last_write_data_pkt_dbg_count;
@@ -177,17 +177,15 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
    switch (userq->ip_type) {
    case AMD_IP_GFX:
       hw_ip_type = AMDGPU_HW_IP_GFX;
-      userq->gfx_data.csa_bo = amdgpu_bo_create(aws, aws->info.fw_based_mcbp.csa_size,
-                                                aws->info.fw_based_mcbp.csa_alignment,
-                                                RADEON_DOMAIN_VRAM,
-                                                RADEON_FLAG_NO_INTERPROCESS_SHARING);
+      userq->gfx_data.csa_bo = amdgpu_bo_create(
+         aws, aws->info.fw_based_mcbp.csa_size, aws->info.fw_based_mcbp.csa_alignment,
+         RADEON_DOMAIN_VRAM, RADEON_FLAG_NO_INTERPROCESS_SHARING);
       if (!userq->gfx_data.csa_bo)
          goto fail;
 
-      userq->gfx_data.shadow_bo = amdgpu_bo_create(aws, aws->info.fw_based_mcbp.shadow_size,
-                                                   aws->info.fw_based_mcbp.shadow_alignment,
-                                                   RADEON_DOMAIN_VRAM,
-                                                   RADEON_FLAG_NO_INTERPROCESS_SHARING);
+      userq->gfx_data.shadow_bo = amdgpu_bo_create(
+         aws, aws->info.fw_based_mcbp.shadow_size, aws->info.fw_based_mcbp.shadow_alignment,
+         RADEON_DOMAIN_VRAM, RADEON_FLAG_NO_INTERPROCESS_SHARING);
       if (!userq->gfx_data.shadow_bo)
          goto fail;
 
@@ -199,10 +197,9 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
       break;
    case AMD_IP_COMPUTE:
       hw_ip_type = AMDGPU_HW_IP_COMPUTE;
-      userq->compute_data.eop_bo = amdgpu_bo_create(aws, aws->info.fw_based_mcbp.eop_size,
-                                                    aws->info.fw_based_mcbp.eop_alignment,
-                                                    RADEON_DOMAIN_VRAM,
-                                                    RADEON_FLAG_NO_INTERPROCESS_SHARING);
+      userq->compute_data.eop_bo = amdgpu_bo_create(
+         aws, aws->info.fw_based_mcbp.eop_size, aws->info.fw_based_mcbp.eop_alignment,
+         RADEON_DOMAIN_VRAM, RADEON_FLAG_NO_INTERPROCESS_SHARING);
       if (!userq->compute_data.eop_bo)
          goto fail;
 
@@ -212,10 +209,9 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
       break;
    case AMD_IP_SDMA:
       hw_ip_type = AMDGPU_HW_IP_DMA;
-      userq->sdma_data.csa_bo = amdgpu_bo_create(aws, aws->info.fw_based_mcbp.sdma_csa_size,
-                                                 aws->info.fw_based_mcbp.sdma_csa_alignment,
-                                                 RADEON_DOMAIN_VRAM,
-                                                 RADEON_FLAG_NO_INTERPROCESS_SHARING);
+      userq->sdma_data.csa_bo = amdgpu_bo_create(
+         aws, aws->info.fw_based_mcbp.sdma_csa_size, aws->info.fw_based_mcbp.sdma_csa_alignment,
+         RADEON_DOMAIN_VRAM, RADEON_FLAG_NO_INTERPROCESS_SHARING);
       if (!userq->sdma_data.csa_bo)
          goto fail;
 
@@ -228,8 +224,7 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
       goto fail;
    }
 
-   userq->doorbell_bo = amdgpu_bo_create(aws, aws->info.gart_page_size, 256,
-                                         RADEON_DOMAIN_DOORBELL,
+   userq->doorbell_bo = amdgpu_bo_create(aws, aws->info.gart_page_size, 256, RADEON_DOMAIN_DOORBELL,
                                          RADEON_FLAG_NO_INTERPROCESS_SHARING);
    if (!userq->doorbell_bo)
       goto fail;
@@ -239,19 +234,18 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
    if (!userq->doorbell_bo_map)
       goto fail;
 
-   r = ac_drm_cs_syncobj_timeline_wait(aws->dev, &aws->vm_timeline_syncobj,
-                                       &vm_timeline_point_to_wait, 1,
-                                       INT64_MAX, DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL |
-                                          DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT, NULL);
+   r = ac_drm_cs_syncobj_timeline_wait(
+      aws->dev, &aws->vm_timeline_syncobj, &vm_timeline_point_to_wait, 1, INT64_MAX,
+      DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL | DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT, NULL);
    if (r) {
       mesa_loge("amdgpu: waiting for vm fences failed\n");
       goto fail;
    }
 
    uint64_t ring_va = amdgpu_bo_get_va(userq->gtt_bo);
-   unsigned priority = queue_index == AMDGPU_QUEUE_GFX_HIGH_PRIO ?
-                          AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_HIGH :
-                          AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_NORMAL_LOW;
+   unsigned priority = queue_index == AMDGPU_QUEUE_GFX_HIGH_PRIO
+                          ? AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_HIGH
+                          : AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_NORMAL_LOW;
 
    switch (userq->ip_type) {
    case AMD_IP_GFX:
@@ -267,11 +261,10 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
    }
 
    while (1) {
-      r = ac_drm_create_userqueue(aws->dev, hw_ip_type,
-                                  get_real_bo(amdgpu_winsys_bo(userq->doorbell_bo))->kms_handle,
-                                  userq->doorbell_index, ring_va, AMDGPU_USERQ_RING_SIZE,
-                                  amdgpu_bo_get_va(userq->wptr_bo), userq->rptr_va, mqd, priority,
-                                  &userq->userq_handle);
+      r = ac_drm_create_userqueue(
+         aws->dev, hw_ip_type, get_real_bo(amdgpu_winsys_bo(userq->doorbell_bo))->kms_handle,
+         userq->doorbell_index, ring_va, AMDGPU_USERQ_RING_SIZE, amdgpu_bo_get_va(userq->wptr_bo),
+         userq->rptr_va, mqd, priority, &userq->userq_handle);
       if (r == -EACCES && priority == AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_HIGH) {
          /* Try again with a lower priority. */
          priority = AMDGPU_USERQ_CREATE_FLAGS_QUEUE_PRIORITY_NORMAL_HIGH;
@@ -297,7 +290,7 @@ static bool
 amdgpu_userq_submit_cs_preamble_ib_once(struct radeon_cmdbuf *rcs, struct ac_pm4_state *pm4)
 {
    struct amdgpu_cs *acs = amdgpu_cs(rcs);
-   struct amdgpu_winsys *aws =  acs->aws;
+   struct amdgpu_winsys *aws = acs->aws;
    struct amdgpu_userq *userq = &aws->queues[acs->queue_index].userq;
    uint8_t *cs_preamble_ib_bo_map;
 
@@ -311,17 +304,16 @@ amdgpu_userq_submit_cs_preamble_ib_once(struct radeon_cmdbuf *rcs, struct ac_pm4
    userq->is_cs_preamble_ib_sent = true;
    assert(userq->ip_type == AMD_IP_GFX);
 
-   userq->cs_preamble_ib_bo = amdgpu_bo_create(aws, pm4->ndw * 4, 256, RADEON_DOMAIN_GTT,
-                                                  RADEON_FLAG_GL2_BYPASS |
-                                                     RADEON_FLAG_NO_INTERPROCESS_SHARING);
+   userq->cs_preamble_ib_bo =
+      amdgpu_bo_create(aws, pm4->ndw * 4, 256, RADEON_DOMAIN_GTT,
+                       RADEON_FLAG_GL2_BYPASS | RADEON_FLAG_NO_INTERPROCESS_SHARING);
    if (!userq->cs_preamble_ib_bo) {
       simple_mtx_unlock(&userq->lock);
       return false;
    }
 
-   cs_preamble_ib_bo_map = amdgpu_bo_map(&aws->dummy_sws.base, userq->cs_preamble_ib_bo,
-                                            NULL, PIPE_MAP_READ | PIPE_MAP_WRITE |
-                                               PIPE_MAP_UNSYNCHRONIZED);
+   cs_preamble_ib_bo_map = amdgpu_bo_map(&aws->dummy_sws.base, userq->cs_preamble_ib_bo, NULL,
+                                         PIPE_MAP_READ | PIPE_MAP_WRITE | PIPE_MAP_UNSYNCHRONIZED);
    if (!cs_preamble_ib_bo_map) {
       simple_mtx_unlock(&userq->lock);
       return false;
@@ -344,7 +336,7 @@ static bool
 amdgpu_userq_f32_init_reg_shadowing(struct radeon_cmdbuf *rcs, struct ac_pm4_state *pm4)
 {
    struct amdgpu_cs *acs = amdgpu_cs(rcs);
-   struct amdgpu_winsys *aws =  acs->aws;
+   struct amdgpu_winsys *aws = acs->aws;
    struct amdgpu_userq *userq = &aws->queues[acs->queue_index].userq;
    uint8_t *shadowing_ib_bo_map;
 
@@ -388,16 +380,18 @@ amdgpu_userq_f32_init_reg_shadowing(struct radeon_cmdbuf *rcs, struct ac_pm4_sta
 }
 
 static uint64_t
-amdgpu_userq_f32_get_shadow_regs_va(struct radeon_cmdbuf *rcs) {
+amdgpu_userq_f32_get_shadow_regs_va(struct radeon_cmdbuf *rcs)
+{
    struct amdgpu_cs *acs = amdgpu_cs(rcs);
-   struct amdgpu_winsys *aws =  acs->aws;
+   struct amdgpu_winsys *aws = acs->aws;
    struct amdgpu_userq *userq = &aws->queues[acs->queue_index].userq;
 
    assert(userq->ip_type == AMDGPU_HW_IP_GFX);
    return amdgpu_bo_get_va(userq->gfx_data.shadow_bo);
 }
 
-void amdgpu_userq_init_functions(struct amdgpu_screen_winsys *sws)
+void
+amdgpu_userq_init_functions(struct amdgpu_screen_winsys *sws)
 {
    sws->base.userq_submit_cs_preamble_ib_once = amdgpu_userq_submit_cs_preamble_ib_once;
    sws->base.userq_f32_init_reg_shadowing = amdgpu_userq_f32_init_reg_shadowing;

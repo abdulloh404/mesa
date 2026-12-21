@@ -8,25 +8,26 @@
 
 #include "radeon_vce.h"
 
-#include "pipe/p_video_codec.h"
-#include "radeon_bitstream.h"
 #include "gfx/si_gfx.h"
+#include "pipe/p_video_codec.h"
 #include "util/u_memory.h"
 #include "vl/vl_video_buffer.h"
+#include "radeon_bitstream.h"
 #include "si_video.h"
 
 #include <stdio.h>
 
-#define REF_LIST_MODIFICATION_OP_END                  0
-#define REF_LIST_MODIFICATION_OP_SHORT_TERM_SUBTRACT  1
-#define REF_LIST_MODIFICATION_OP_LONG_TERM            2
-#define REF_LIST_MODIFICATION_OP_VIEW_ADD             3
+#define REF_LIST_MODIFICATION_OP_END                 0
+#define REF_LIST_MODIFICATION_OP_SHORT_TERM_SUBTRACT 1
+#define REF_LIST_MODIFICATION_OP_LONG_TERM           2
+#define REF_LIST_MODIFICATION_OP_VIEW_ADD            3
 
-#define INTRAREFRESH_METHOD_BAR_BASED                 6
+#define INTRAREFRESH_METHOD_BAR_BASED 6
 
-#define FEEDBACK_SIZE                                 768
+#define FEEDBACK_SIZE 768
 
-static void task_info(struct rvce_encoder *enc, uint32_t op, uint32_t fb_idx)
+static void
+task_info(struct rvce_encoder *enc, uint32_t op, uint32_t fb_idx)
 {
    RVCE_BEGIN(0x00000002); // task info
    enc->enc_pic.ti.task_operation = op;
@@ -42,7 +43,8 @@ static void task_info(struct rvce_encoder *enc, uint32_t op, uint32_t fb_idx)
    RVCE_END();
 }
 
-static void get_rate_control_param(struct rvce_encoder *enc, struct pipe_h264_enc_picture_desc *pic)
+static void
+get_rate_control_param(struct rvce_encoder *enc, struct pipe_h264_enc_picture_desc *pic)
 {
    enc->enc_pic.rc.rc_method = pic->rate_ctrl[0].rate_ctrl_method;
    enc->enc_pic.rc.target_bitrate = pic->rate_ctrl[0].target_bitrate;
@@ -62,21 +64,19 @@ static void get_rate_control_param(struct rvce_encoder *enc, struct pipe_h264_en
    enc->enc_pic.rc.enforce_hrd = pic->rate_ctrl[0].enforce_hrd;
    enc->enc_pic.rc.target_bits_picture =
       enc->pic.rate_ctrl[0].target_bitrate *
-      ((float)enc->pic.rate_ctrl[0].frame_rate_den /
-      enc->pic.rate_ctrl[0].frame_rate_num);
+      ((float)enc->pic.rate_ctrl[0].frame_rate_den / enc->pic.rate_ctrl[0].frame_rate_num);
    enc->enc_pic.rc.peak_bits_picture_integer =
       enc->pic.rate_ctrl[0].peak_bitrate *
-      ((float)enc->pic.rate_ctrl[0].frame_rate_den /
-      enc->pic.rate_ctrl[0].frame_rate_num);
+      ((float)enc->pic.rate_ctrl[0].frame_rate_den / enc->pic.rate_ctrl[0].frame_rate_num);
    enc->enc_pic.rc.peak_bits_picture_fraction =
-      (((enc->pic.rate_ctrl[0].peak_bitrate *
-      (uint64_t)enc->pic.rate_ctrl[0].frame_rate_den) %
-      enc->pic.rate_ctrl[0].frame_rate_num) << 32) /
+      (((enc->pic.rate_ctrl[0].peak_bitrate * (uint64_t)enc->pic.rate_ctrl[0].frame_rate_den) %
+        enc->pic.rate_ctrl[0].frame_rate_num)
+       << 32) /
       enc->pic.rate_ctrl[0].frame_rate_num;
 }
 
-static void get_motion_estimation_param(struct rvce_encoder *enc,
-                                        struct pipe_h264_enc_picture_desc *pic)
+static void
+get_motion_estimation_param(struct rvce_encoder *enc, struct pipe_h264_enc_picture_desc *pic)
 {
    enc->enc_pic.me.enc_ime_decimation_search = 1;
    enc->enc_pic.me.motion_est_half_pixel = 1;
@@ -132,7 +132,8 @@ static void get_motion_estimation_param(struct rvce_encoder *enc,
    }
 }
 
-static void get_pic_control_param(struct rvce_encoder *enc, struct pipe_h264_enc_picture_desc *pic)
+static void
+get_pic_control_param(struct rvce_encoder *enc, struct pipe_h264_enc_picture_desc *pic)
 {
    uint32_t num_mbs_total, num_mbs_in_slice;
 
@@ -150,7 +151,8 @@ static void get_pic_control_param(struct rvce_encoder *enc, struct pipe_h264_enc
             use_app_config = false;
       }
       /* Except last one can be smaller */
-      if (pic->slices_descriptors[pic->num_slice_descriptors - 1].num_macroblocks > num_mbs_in_slice)
+      if (pic->slices_descriptors[pic->num_slice_descriptors - 1].num_macroblocks >
+          num_mbs_in_slice)
          use_app_config = false;
 
       if (!use_app_config) {
@@ -169,8 +171,10 @@ static void get_pic_control_param(struct rvce_encoder *enc, struct pipe_h264_enc
    enc->enc_pic.pc.enc_num_mbs_per_slice = num_mbs_in_slice;
    enc->enc_pic.pc.enc_number_of_reference_frames = 1;
    enc->enc_pic.pc.enc_max_num_ref_frames = pic->seq.max_num_ref_frames;
-   enc->enc_pic.pc.enc_num_default_active_ref_l0 = pic->pic_ctrl.num_ref_idx_l0_default_active_minus1 + 1;
-   enc->enc_pic.pc.enc_num_default_active_ref_l1 = pic->pic_ctrl.num_ref_idx_l1_default_active_minus1 + 1;
+   enc->enc_pic.pc.enc_num_default_active_ref_l0 =
+      pic->pic_ctrl.num_ref_idx_l0_default_active_minus1 + 1;
+   enc->enc_pic.pc.enc_num_default_active_ref_l1 =
+      pic->pic_ctrl.num_ref_idx_l1_default_active_minus1 + 1;
    enc->enc_pic.pc.enc_slice_mode = 1;
    enc->enc_pic.pc.enc_use_constrained_intra_pred = pic->pic_ctrl.constrained_intra_pred_flag;
    enc->enc_pic.pc.enc_cabac_enable = pic->pic_ctrl.enc_cabac_enable;
@@ -183,22 +187,26 @@ static void get_pic_control_param(struct rvce_encoder *enc, struct pipe_h264_enc
    enc->enc_pic.pc.log2_max_pic_order_cnt_lsb_minus4 = pic->seq.log2_max_pic_order_cnt_lsb_minus4;
 }
 
-static void get_task_info_param(struct rvce_encoder *enc)
+static void
+get_task_info_param(struct rvce_encoder *enc)
 {
    enc->enc_pic.ti.offset_of_next_task_info = 0xffffffff;
 }
 
-static void get_feedback_buffer_param(struct rvce_encoder *enc, struct pipe_enc_feedback_metadata* metadata)
+static void
+get_feedback_buffer_param(struct rvce_encoder *enc, struct pipe_enc_feedback_metadata *metadata)
 {
    enc->enc_pic.fb.feedback_ring_size = 0x00000001;
 }
 
-static void get_config_ext_param(struct rvce_encoder *enc)
+static void
+get_config_ext_param(struct rvce_encoder *enc)
 {
    enc->enc_pic.ce.enc_enable_perf_logging = 0x00000003;
 }
 
-static void get_param(struct rvce_encoder *enc, struct pipe_h264_enc_picture_desc *pic)
+static void
+get_param(struct rvce_encoder *enc, struct pipe_h264_enc_picture_desc *pic)
 {
    int i;
 
@@ -237,7 +245,8 @@ static void get_param(struct rvce_encoder *enc, struct pipe_h264_enc_picture_des
       struct pipe_h264_ref_list_mod_entry *entry = &pic->slice.ref_list0_mod_operations[i];
       switch (entry->modification_of_pic_nums_idc) {
       case 0:
-         enc->enc_pic.eo.enc_ref_list_modification_op[i] = REF_LIST_MODIFICATION_OP_SHORT_TERM_SUBTRACT;
+         enc->enc_pic.eo.enc_ref_list_modification_op[i] =
+            REF_LIST_MODIFICATION_OP_SHORT_TERM_SUBTRACT;
          enc->enc_pic.eo.enc_ref_list_modification_num[i] = entry->abs_diff_pic_num_minus1;
          break;
       case 2:
@@ -259,7 +268,8 @@ static void get_param(struct rvce_encoder *enc, struct pipe_h264_enc_picture_des
 
    for (i = 0; i < MIN2(4, pic->slice.num_ref_pic_marking_operations); i++) {
       struct pipe_h264_ref_pic_marking_entry *entry = &pic->slice.ref_pic_marking_operations[i];
-      enc->enc_pic.eo.enc_decoded_picture_marking_op[i] = entry->memory_management_control_operation;
+      enc->enc_pic.eo.enc_decoded_picture_marking_op[i] =
+         entry->memory_management_control_operation;
       switch (entry->memory_management_control_operation) {
       case 1:
          enc->enc_pic.eo.enc_decoded_picture_marking_num[i] = entry->difference_of_pic_nums_minus1;
@@ -283,7 +293,8 @@ static void get_param(struct rvce_encoder *enc, struct pipe_h264_enc_picture_des
    }
    if (pic->pic_ctrl.nal_unit_type == PIPE_H264_NAL_IDR_SLICE) {
       assert(pic->slice.num_ref_pic_marking_operations == 0);
-      enc->enc_pic.eo.enc_decoded_picture_marking_op[i++] = pic->slice.long_term_reference_flag ? 6 : 0;
+      enc->enc_pic.eo.enc_decoded_picture_marking_op[i++] =
+         pic->slice.long_term_reference_flag ? 6 : 0;
    }
    if (i < 4)
       enc->enc_pic.eo.enc_decoded_picture_marking_op[i] = 0;
@@ -297,7 +308,8 @@ static void get_param(struct rvce_encoder *enc, struct pipe_h264_enc_picture_des
    enc->enc_pic.eo.l1_chroma_offset = 0xffffffff;
 }
 
-static void create(struct rvce_encoder *enc)
+static void
+create(struct rvce_encoder *enc)
 {
    struct si_screen *sscreen = (struct si_screen *)enc->screen;
    task_info(enc, 0x00000000, 0);
@@ -305,7 +317,7 @@ static void create(struct rvce_encoder *enc)
    RVCE_BEGIN(0x01000001); // create cmd
    RVCE_CS(enc->enc_pic.ec.enc_use_circular_buffer);
    RVCE_CS(enc->pic.seq.profile_idc); // encProfile
-   RVCE_CS(enc->pic.seq.level_idc);                    // encLevel
+   RVCE_CS(enc->pic.seq.level_idc);   // encLevel
    RVCE_CS(enc->enc_pic.ec.enc_pic_struct_restriction);
    RVCE_CS(align(enc->base.width, 16));  // encImageWidth
    RVCE_CS(align(enc->base.height, 16)); // encImageHeight
@@ -334,8 +346,8 @@ static void create(struct rvce_encoder *enc)
 /**
  * Calculate the offsets into the DPB
  */
-static void frame_offset(struct rvce_encoder *enc, unsigned slot, signed *luma_offset,
-                         signed *chroma_offset)
+static void
+frame_offset(struct rvce_encoder *enc, unsigned slot, signed *luma_offset, signed *chroma_offset)
 {
    struct si_screen *sscreen = (struct si_screen *)enc->screen;
    unsigned pitch, vpitch, fsize, offset = 0;
@@ -356,7 +368,8 @@ static void frame_offset(struct rvce_encoder *enc, unsigned slot, signed *luma_o
    *chroma_offset = *luma_offset + pitch * vpitch;
 }
 
-static void encode(struct rvce_encoder *enc)
+static void
+encode(struct rvce_encoder *enc)
 {
    struct si_screen *sscreen = (struct si_screen *)enc->screen;
    signed luma_offset, chroma_offset;
@@ -364,13 +377,13 @@ static void encode(struct rvce_encoder *enc)
 
    task_info(enc, 0x00000003, 0);
 
-   RVCE_BEGIN(0x05000001);                                      // context buffer
+   RVCE_BEGIN(0x05000001);                              // context buffer
    RVCE_READWRITE(enc->dpb->buf, enc->dpb->domains, 0); // encodeContextAddressHi/Lo
    RVCE_END();
 
-   RVCE_BEGIN(0x05000004);                                   // video bitstream buffer
+   RVCE_BEGIN(0x05000004);                                        // video bitstream buffer
    RVCE_WRITE(enc->bs_handle, RADEON_DOMAIN_GTT, enc->bs_offset); // videoBitstreamRingAddressHi/Lo
-   RVCE_CS(enc->bs_size - enc->bs_offset);                   // videoBitstreamRingSize
+   RVCE_CS(enc->bs_size - enc->bs_offset);                        // videoBitstreamRingSize
    RVCE_END();
 
    if (enc->dual_pipe) {
@@ -385,7 +398,7 @@ static void encode(struct rvce_encoder *enc)
       RVCE_END();
    }
 
-   RVCE_BEGIN(0x03000001);                       // encode
+   RVCE_BEGIN(0x03000001); // encode
    RVCE_CS(enc->enc_pic.eo.insert_headers);
    RVCE_CS(enc->enc_pic.eo.picture_structure);
    RVCE_CS(enc->bs_size - enc->bs_offset); // allowedMaxBitstreamSize
@@ -395,10 +408,12 @@ static void encode(struct rvce_encoder *enc)
    RVCE_CS(enc->enc_pic.eo.end_of_stream);
 
    if (sscreen->info.gfx_level < GFX9) {
+      RVCE_READ(
+         enc->handle, RADEON_DOMAIN_VRAM,
+         (uint64_t)enc->luma->u.legacy.level[0].offset_256B * 256); // inputPictureLumaAddressHi/Lo
       RVCE_READ(enc->handle, RADEON_DOMAIN_VRAM,
-                (uint64_t)enc->luma->u.legacy.level[0].offset_256B * 256); // inputPictureLumaAddressHi/Lo
-      RVCE_READ(enc->handle, RADEON_DOMAIN_VRAM,
-                (uint64_t)enc->chroma->u.legacy.level[0].offset_256B * 256);        // inputPictureChromaAddressHi/Lo
+                (uint64_t)enc->chroma->u.legacy.level[0].offset_256B *
+                   256);                                       // inputPictureChromaAddressHi/Lo
       RVCE_CS(align(enc->luma->u.legacy.level[0].nblk_y, 16)); // encInputFrameYPitch
       RVCE_CS(enc->luma->u.legacy.level[0].nblk_x * enc->luma->bpe);     // encInputPicLumaPitch
       RVCE_CS(enc->chroma->u.legacy.level[0].nblk_x * enc->chroma->bpe); // encInputPicChromaPitch
@@ -512,7 +527,8 @@ static void encode(struct rvce_encoder *enc)
    RVCE_END();
 }
 
-static void rate_control(struct rvce_encoder *enc)
+static void
+rate_control(struct rvce_encoder *enc)
 {
    RVCE_BEGIN(0x04000005); // rate control
    RVCE_CS(enc->enc_pic.rc.rc_method);
@@ -546,14 +562,16 @@ static void rate_control(struct rvce_encoder *enc)
    RVCE_END();
 }
 
-static void config_extension(struct rvce_encoder *enc)
+static void
+config_extension(struct rvce_encoder *enc)
 {
    RVCE_BEGIN(0x04000001); // config extension
    RVCE_CS(enc->enc_pic.ce.enc_enable_perf_logging);
    RVCE_END();
 }
 
-static void feedback(struct rvce_encoder *enc)
+static void
+feedback(struct rvce_encoder *enc)
 {
    RVCE_BEGIN(0x05000005);                                    // feedback buffer
    RVCE_WRITE(enc->fb->res->buf, enc->fb->res->domains, 0x0); // feedbackRingAddressHi/Lo
@@ -561,7 +579,8 @@ static void feedback(struct rvce_encoder *enc)
    RVCE_END();
 }
 
-static void destroy(struct rvce_encoder *enc)
+static void
+destroy(struct rvce_encoder *enc)
 {
    task_info(enc, 0x00000001, 0);
 
@@ -571,7 +590,8 @@ static void destroy(struct rvce_encoder *enc)
    RVCE_END();
 }
 
-static void motion_estimation(struct rvce_encoder *enc)
+static void
+motion_estimation(struct rvce_encoder *enc)
 {
    RVCE_BEGIN(0x04000007); // motion estimation
    RVCE_CS(enc->enc_pic.me.enc_ime_decimation_search);
@@ -601,7 +621,8 @@ static void motion_estimation(struct rvce_encoder *enc)
    RVCE_END();
 }
 
-static void pic_control(struct rvce_encoder *enc)
+static void
+pic_control(struct rvce_encoder *enc)
 {
    RVCE_BEGIN(0x04000002); // pic control
    RVCE_CS(enc->enc_pic.pc.enc_use_constrained_intra_pred);
@@ -634,7 +655,8 @@ static void pic_control(struct rvce_encoder *enc)
    RVCE_END();
 }
 
-static void rdo(struct rvce_encoder *enc)
+static void
+rdo(struct rvce_encoder *enc)
 {
    RVCE_BEGIN(0x04000008); // rdo
    RVCE_CS(enc->enc_pic.rdo.enc_disable_tbe_pred_i_frame);
@@ -657,7 +679,8 @@ static void rdo(struct rvce_encoder *enc)
    RVCE_END();
 }
 
-static void config(struct rvce_encoder *enc)
+static void
+config(struct rvce_encoder *enc)
 {
    rate_control(enc);
    config_extension(enc);
@@ -666,14 +689,16 @@ static void config(struct rvce_encoder *enc)
    pic_control(enc);
 }
 
-static void session(struct rvce_encoder *enc)
+static void
+session(struct rvce_encoder *enc)
 {
    RVCE_BEGIN(0x00000001); // session cmd
    RVCE_CS(enc->stream_handle);
    RVCE_END();
 }
 
-static unsigned int write_sps(struct rvce_encoder *enc, uint8_t nal_byte, uint8_t *out)
+static unsigned int
+write_sps(struct rvce_encoder *enc, uint8_t nal_byte, uint8_t *out)
 {
    struct pipe_h264_enc_seq_param sps = enc->pic.seq;
    sps.log2_max_frame_num_minus4 = 3;
@@ -684,11 +709,13 @@ static unsigned int write_sps(struct rvce_encoder *enc, uint8_t nal_byte, uint8_
    return bs.bits_output / 8;
 }
 
-static unsigned int write_pps(struct rvce_encoder *enc, uint8_t nal_byte, uint8_t *out)
+static unsigned int
+write_pps(struct rvce_encoder *enc, uint8_t nal_byte, uint8_t *out)
 {
    struct pipe_h264_enc_pic_control pps = enc->pic.pic_ctrl;
    pps.deblocking_filter_control_present_flag = enc->enc_pic.pc.enc_loop_filter_disable ||
-      enc->enc_pic.pc.enc_lf_beta_offset || enc->enc_pic.pc.enc_lf_alpha_c0_offset;
+                                                enc->enc_pic.pc.enc_lf_beta_offset ||
+                                                enc->enc_pic.pc.enc_lf_alpha_c0_offset;
    pps.chroma_qp_index_offset = 0;
    pps.transform_8x8_mode_flag = 0;
    pps.second_chroma_qp_index_offset = 0;
@@ -702,7 +729,8 @@ static unsigned int write_pps(struct rvce_encoder *enc, uint8_t nal_byte, uint8_
 /**
  * flush commands to the hardware
  */
-static void flush(struct rvce_encoder *enc, unsigned flags, struct pipe_fence_handle **fence)
+static void
+flush(struct rvce_encoder *enc, unsigned flags, struct pipe_fence_handle **fence)
 {
    struct si_context *sctx = (struct si_context *)enc->base.context;
 
@@ -718,7 +746,8 @@ static void flush(struct rvce_encoder *enc, unsigned flags, struct pipe_fence_ha
 /**
  * destroy this video encoder
  */
-static void rvce_destroy(struct pipe_video_codec *encoder)
+static void
+rvce_destroy(struct pipe_video_codec *encoder)
 {
    struct rvce_encoder *enc = (struct rvce_encoder *)encoder;
    if (enc->stream_handle) {
@@ -736,7 +765,8 @@ static void rvce_destroy(struct pipe_video_codec *encoder)
    FREE(enc);
 }
 
-static unsigned get_dpb_size(struct rvce_encoder *enc, unsigned slots)
+static unsigned
+get_dpb_size(struct rvce_encoder *enc, unsigned slots)
 {
    struct si_screen *sscreen = (struct si_screen *)enc->screen;
    unsigned dpb_size;
@@ -759,8 +789,9 @@ static unsigned get_dpb_size(struct rvce_encoder *enc, unsigned slots)
    return dpb_size;
 }
 
-static void rvce_begin_frame(struct pipe_video_codec *encoder, struct pipe_video_buffer *source,
-                             struct pipe_picture_desc *picture)
+static void
+rvce_begin_frame(struct pipe_video_codec *encoder, struct pipe_video_buffer *source,
+                 struct pipe_picture_desc *picture)
 {
    struct rvce_encoder *enc = (struct rvce_encoder *)encoder;
    struct vl_video_buffer *vid_buf = (struct vl_video_buffer *)source;
@@ -793,7 +824,8 @@ static void rvce_begin_frame(struct pipe_video_codec *encoder, struct pipe_video
                .height = util_format_get_plane_height(source->buffer_format, i, source->height),
                .depth = 1,
             };
-            si_resource_copy_region(enc->base.context, dst->resources[i], 0, 0, 0, 0, vid_buf->resources[i], 0, &box);
+            si_resource_copy_region(enc->base.context, dst->resources[i], 0, 0, 0, 0,
+                                    vid_buf->resources[i], 0, &box);
          }
          enc->base.context->flush(enc->base.context, NULL, 0);
          vid_buf = (struct vl_video_buffer *)enc->source_copy;
@@ -813,7 +845,8 @@ static void rvce_begin_frame(struct pipe_video_codec *encoder, struct pipe_video
 
       dpb_size = get_dpb_size(enc, dpb_slots);
       if (!enc->dpb) {
-         enc->dpb = si_vid_create_buffer(enc->screen, PIPE_USAGE_DEFAULT, PIPE_RESOURCE_FLAG_UNMAPPABLE, dpb_size);
+         enc->dpb = si_vid_create_buffer(enc->screen, PIPE_USAGE_DEFAULT,
+                                         PIPE_RESOURCE_FLAG_UNMAPPABLE, dpb_size);
          if (!enc->dpb) {
             RVID_ERR("Can't create DPB buffer.\n");
             return;
@@ -847,11 +880,12 @@ static void rvce_begin_frame(struct pipe_video_codec *encoder, struct pipe_video
    }
 }
 
-static void *si_vce_encode_headers(struct rvce_encoder *enc)
+static void *
+si_vce_encode_headers(struct rvce_encoder *enc)
 {
    unsigned num_slices = 0, num_headers = 0;
 
-   util_dynarray_foreach(&enc->pic.raw_headers, struct pipe_enc_raw_header, header) {
+   util_dynarray_foreach (&enc->pic.raw_headers, struct pipe_enc_raw_header, header) {
       if (header->is_slice)
          num_slices++;
       num_headers++;
@@ -860,15 +894,14 @@ static void *si_vce_encode_headers(struct rvce_encoder *enc)
    if (!num_headers || !num_slices || num_headers == num_slices)
       return NULL;
 
-   size_t segments_size =
-      sizeof(struct rvce_output_unit_segment) * (num_headers - num_slices + 1);
+   size_t segments_size = sizeof(struct rvce_output_unit_segment) * (num_headers - num_slices + 1);
    struct rvce_feedback_data *data =
       CALLOC_VARIANT_LENGTH_STRUCT(rvce_feedback_data, segments_size);
    if (!data)
       return NULL;
 
-   uint8_t *ptr = enc->ws->buffer_map(enc->ws, enc->bs_handle, NULL,
-                                      PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
+   uint8_t *ptr =
+      enc->ws->buffer_map(enc->ws, enc->bs_handle, NULL, PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
    if (!ptr) {
       RVID_ERR("Can't map bs buffer.\n");
       FREE(data);
@@ -878,7 +911,7 @@ static void *si_vce_encode_headers(struct rvce_encoder *enc)
    unsigned offset = 0;
    struct rvce_output_unit_segment *slice_segment = NULL;
 
-   util_dynarray_foreach(&enc->pic.raw_headers, struct pipe_enc_raw_header, header) {
+   util_dynarray_foreach (&enc->pic.raw_headers, struct pipe_enc_raw_header, header) {
       if (header->is_slice) {
          if (slice_segment)
             continue;
@@ -920,9 +953,9 @@ static void *si_vce_encode_headers(struct rvce_encoder *enc)
    return data;
 }
 
-static void rvce_encode_bitstream(struct pipe_video_codec *encoder,
-                                  struct pipe_video_buffer *source,
-                                  struct pipe_resource *destination, void **fb)
+static void
+rvce_encode_bitstream(struct pipe_video_codec *encoder, struct pipe_video_buffer *source,
+                      struct pipe_resource *destination, void **fb)
 {
    struct rvce_encoder *enc = (struct rvce_encoder *)encoder;
    enc->get_buffer(destination, &enc->bs_handle, NULL);
@@ -943,8 +976,9 @@ static void rvce_encode_bitstream(struct pipe_video_codec *encoder,
    feedback(enc);
 }
 
-static int rvce_end_frame(struct pipe_video_codec *encoder, struct pipe_video_buffer *source,
-                          struct pipe_picture_desc *picture)
+static int
+rvce_end_frame(struct pipe_video_codec *encoder, struct pipe_video_buffer *source,
+               struct pipe_picture_desc *picture)
 {
    struct rvce_encoder *enc = (struct rvce_encoder *)encoder;
 
@@ -961,14 +995,15 @@ static int rvce_end_frame(struct pipe_video_codec *encoder, struct pipe_video_bu
    return 0;
 }
 
-static void rvce_get_feedback(struct pipe_video_codec *encoder, void *feedback, unsigned *size,
-                              struct pipe_enc_feedback_metadata* metadata)
+static void
+rvce_get_feedback(struct pipe_video_codec *encoder, void *feedback, unsigned *size,
+                  struct pipe_enc_feedback_metadata *metadata)
 {
    struct rvce_encoder *enc = (struct rvce_encoder *)encoder;
    struct rvce_fb_buffer *fb = feedback;
 
-   uint32_t *ptr = enc->ws->buffer_map(enc->ws, fb->res->buf, NULL,
-                                       PIPE_MAP_READ_WRITE | RADEON_MAP_TEMPORARY);
+   uint32_t *ptr =
+      enc->ws->buffer_map(enc->ws, fb->res->buf, NULL, PIPE_MAP_READ_WRITE | RADEON_MAP_TEMPORARY);
 
    if (ptr[1]) {
       *size = ptr[4] - ptr[9];
@@ -990,7 +1025,8 @@ static void rvce_get_feedback(struct pipe_video_codec *encoder, void *feedback, 
             metadata->codec_unit_metadata[i].flags = 0;
          } else {
             metadata->codec_unit_metadata[i].size = data->segments[i].size;
-            metadata->codec_unit_metadata[i].flags = PIPE_VIDEO_CODEC_UNIT_LOCATION_FLAG_SINGLE_NALU;
+            metadata->codec_unit_metadata[i].flags =
+               PIPE_VIDEO_CODEC_UNIT_LOCATION_FLAG_SINGLE_NALU;
          }
       }
       FREE(fb->data);
@@ -1006,17 +1042,16 @@ static void rvce_get_feedback(struct pipe_video_codec *encoder, void *feedback, 
    FREE(fb);
 }
 
-static int rvce_fence_wait(struct pipe_video_codec *encoder,
-                           struct pipe_fence_handle *fence,
-                           uint64_t timeout)
+static int
+rvce_fence_wait(struct pipe_video_codec *encoder, struct pipe_fence_handle *fence, uint64_t timeout)
 {
    struct rvce_encoder *enc = (struct rvce_encoder *)encoder;
 
    return enc->ws->fence_wait(enc->ws, fence, timeout);
 }
 
-static void rvce_destroy_fence(struct pipe_video_codec *encoder,
-                               struct pipe_fence_handle *fence)
+static void
+rvce_destroy_fence(struct pipe_video_codec *encoder, struct pipe_fence_handle *fence)
 {
    struct rvce_encoder *enc = (struct rvce_encoder *)encoder;
 
@@ -1026,16 +1061,17 @@ static void rvce_destroy_fence(struct pipe_video_codec *encoder,
 /**
  * flush any outstanding command buffers to the hardware
  */
-static void rvce_flush(struct pipe_video_codec *encoder)
+static void
+rvce_flush(struct pipe_video_codec *encoder)
 {
    struct rvce_encoder *enc = (struct rvce_encoder *)encoder;
 
    flush(enc, PIPE_FLUSH_ASYNC, NULL);
 }
 
-struct pipe_video_codec *si_vce_create_encoder(struct pipe_context *context,
-                                               const struct pipe_video_codec *templ,
-                                               struct radeon_winsys *ws, rvce_get_buffer get_buffer)
+struct pipe_video_codec *
+si_vce_create_encoder(struct pipe_context *context, const struct pipe_video_codec *templ,
+                      struct radeon_winsys *ws, rvce_get_buffer get_buffer)
 {
    struct si_screen *sscreen = (struct si_screen *)context->screen;
    struct si_context *sctx = (struct si_context *)context;
@@ -1097,7 +1133,8 @@ error:
 /**
  * check if kernel has the right fw version loaded
  */
-bool si_vce_is_fw_version_supported(struct si_screen *sscreen)
+bool
+si_vce_is_fw_version_supported(struct si_screen *sscreen)
 {
    unsigned version = (sscreen->info.vce_fw_version & (0xffu << 24)) >> 24;
    return version >= 40;
@@ -1106,8 +1143,9 @@ bool si_vce_is_fw_version_supported(struct si_screen *sscreen)
 /**
  * Add the buffer as relocation to the current command submission
  */
-void si_vce_add_buffer(struct rvce_encoder *enc, struct pb_buffer_lean *buf, unsigned usage,
-                       enum radeon_bo_domain domain, signed offset)
+void
+si_vce_add_buffer(struct rvce_encoder *enc, struct pb_buffer_lean *buf, unsigned usage,
+                  enum radeon_bo_domain domain, signed offset)
 {
    int reloc_idx;
 

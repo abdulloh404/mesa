@@ -11,12 +11,12 @@
 #include "si_build_pm4.h"
 
 #include "amd/common/sid.h"
-#include "si_pipe.h"
-#include "ac_cmdbuf_cp.h"
 #include "util/os_time.h"
 #include "util/u_memory.h"
 #include "util/u_suballoc.h"
 #include "util/u_upload_mgr.h"
+#include "ac_cmdbuf_cp.h"
+#include "si_pipe.h"
 
 static const struct si_query_ops hw_query_ops;
 static const struct si_query_ops sw_query_ops;
@@ -43,7 +43,8 @@ struct si_query_sw {
    struct pipe_fence_handle *fence;
 };
 
-static void si_query_sw_destroy(struct si_context *sctx, struct si_query *squery)
+static void
+si_query_sw_destroy(struct si_context *sctx, struct si_query *squery)
 {
    struct si_query_sw *query = (struct si_query_sw *)squery;
 
@@ -51,7 +52,8 @@ static void si_query_sw_destroy(struct si_context *sctx, struct si_query *squery
    FREE(query);
 }
 
-static enum radeon_value_id winsys_id_from_type(unsigned type)
+static enum radeon_value_id
+winsys_id_from_type(unsigned type)
 {
    switch (type) {
    case SI_QUERY_REQUESTED_VRAM:
@@ -101,7 +103,8 @@ static enum radeon_value_id winsys_id_from_type(unsigned type)
    }
 }
 
-static bool si_query_sw_begin(struct si_context *sctx, struct si_query *squery)
+static bool
+si_query_sw_begin(struct si_context *sctx, struct si_query *squery)
 {
    struct si_query_sw *query = (struct si_query_sw *)squery;
    enum radeon_value_id ws_id;
@@ -255,7 +258,8 @@ static bool si_query_sw_begin(struct si_context *sctx, struct si_query *squery)
    return true;
 }
 
-static bool si_query_sw_end(struct si_context *sctx, struct si_query *squery)
+static bool
+si_query_sw_end(struct si_context *sctx, struct si_query *squery)
 {
    struct si_query_sw *query = (struct si_query_sw *)squery;
    enum radeon_value_id ws_id;
@@ -412,8 +416,9 @@ static bool si_query_sw_end(struct si_context *sctx, struct si_query *squery)
    return true;
 }
 
-static bool si_query_sw_get_result(struct si_context *sctx, struct si_query *squery, bool wait,
-                                   union pipe_query_result *result)
+static bool
+si_query_sw_get_result(struct si_context *sctx, struct si_query *squery, bool wait,
+                       union pipe_query_result *result)
 {
    struct si_query_sw *query = (struct si_query_sw *)squery;
 
@@ -432,13 +437,17 @@ static bool si_query_sw_get_result(struct si_context *sctx, struct si_query *squ
    }
 
    case SI_QUERY_GFX_BO_LIST_SIZE:
-      result->u64 = query->end_time != query->begin_time ?
-         (query->end_result - query->begin_result) / (query->end_time - query->begin_time) : 0;
+      result->u64 =
+         query->end_time != query->begin_time
+            ? (query->end_result - query->begin_result) / (query->end_time - query->begin_time)
+            : 0;
       return true;
    case SI_QUERY_CS_THREAD_BUSY:
    case SI_QUERY_GALLIUM_THREAD_BUSY:
-      result->u64 = query->end_time != query->begin_time ?
-         (query->end_result - query->begin_result) * 100 / (query->end_time - query->begin_time) : 0;
+      result->u64 = query->end_time != query->begin_time
+                       ? (query->end_result - query->begin_result) * 100 /
+                            (query->end_time - query->begin_time)
+                       : 0;
       return true;
    case SI_QUERY_GPIN_ASIC_ID:
       result->u32 = 0;
@@ -473,7 +482,8 @@ static bool si_query_sw_get_result(struct si_context *sctx, struct si_query *squ
    return true;
 }
 
-static struct pipe_query *si_query_sw_create(unsigned query_type)
+static struct pipe_query *
+si_query_sw_create(unsigned query_type)
 {
    struct si_query_sw *query;
 
@@ -487,7 +497,8 @@ static struct pipe_query *si_query_sw_create(unsigned query_type)
    return (struct pipe_query *)query;
 }
 
-void si_query_buffer_destroy(struct si_screen *sscreen, struct si_query_buffer *buffer)
+void
+si_query_buffer_destroy(struct si_screen *sscreen, struct si_query_buffer *buffer)
 {
    struct si_query_buffer *prev = buffer->previous;
 
@@ -502,7 +513,8 @@ void si_query_buffer_destroy(struct si_screen *sscreen, struct si_query_buffer *
    si_resource_reference(&buffer->buf, NULL);
 }
 
-void si_query_buffer_reset(struct si_context *sctx, struct si_query_buffer *buffer)
+void
+si_query_buffer_reset(struct si_context *sctx, struct si_query_buffer *buffer)
 {
    /* Discard all query buffers except for the oldest. */
    while (buffer->previous) {
@@ -524,9 +536,10 @@ void si_query_buffer_reset(struct si_context *sctx, struct si_query_buffer *buff
    }
 }
 
-bool si_query_buffer_alloc(struct si_context *sctx, struct si_query_buffer *buffer,
-                           bool (*prepare_buffer)(struct si_context *, struct si_query_buffer *),
-                           unsigned size)
+bool
+si_query_buffer_alloc(struct si_context *sctx, struct si_query_buffer *buffer,
+                      bool (*prepare_buffer)(struct si_context *, struct si_query_buffer *),
+                      unsigned size)
 {
    if (!buffer->buf || buffer->results_end + size > buffer->buf->b.b.width0) {
       if (buffer->buf) {
@@ -546,10 +559,10 @@ bool si_query_buffer_alloc(struct si_context *sctx, struct si_query_buffer *buff
       /* We need to bypass GL2 for queries if SET_PREDICATION accesses it uncached
        * in a spinloop.
        */
-      buffer->buf =  si_aligned_buffer_create(&screen->b,
-                                              screen->info.cp_sdma_ge_use_system_memory_scope ?
-                                                 SI_RESOURCE_FLAG_GL2_BYPASS : 0,
-                                              PIPE_USAGE_STAGING, buf_size, 256);
+      buffer->buf = si_aligned_buffer_create(
+         &screen->b,
+         screen->info.cp_sdma_ge_use_system_memory_scope ? SI_RESOURCE_FLAG_GL2_BYPASS : 0,
+         PIPE_USAGE_STAGING, buf_size, 256);
       if (unlikely(!buffer->buf))
          return false;
    }
@@ -564,7 +577,8 @@ bool si_query_buffer_alloc(struct si_context *sctx, struct si_query_buffer *buff
    return true;
 }
 
-static void si_query_hw_destroy(struct si_context *sctx, struct si_query *squery)
+static void
+si_query_hw_destroy(struct si_context *sctx, struct si_query *squery)
 {
    struct si_query_hw *query = (struct si_query_hw *)squery;
 
@@ -573,7 +587,8 @@ static void si_query_hw_destroy(struct si_context *sctx, struct si_query *squery
    FREE(squery);
 }
 
-static bool si_query_hw_prepare_buffer(struct si_context *sctx, struct si_query_buffer *qbuf)
+static bool
+si_query_hw_prepare_buffer(struct si_context *sctx, struct si_query_buffer *qbuf)
 {
    struct si_query_hw *query = container_of(qbuf, struct si_query_hw, buffer);
    struct si_screen *screen = sctx->screen;
@@ -610,42 +625,58 @@ static bool si_query_hw_prepare_buffer(struct si_context *sctx, struct si_query_
    return true;
 }
 
-static unsigned si_query_pipestats_num_results(struct si_screen *sscreen)
+static unsigned
+si_query_pipestats_num_results(struct si_screen *sscreen)
 {
    return sscreen->info.gfx_level >= GFX11 ? 14 : 11;
 }
 
-static unsigned si_query_pipestat_dw_offset(enum pipe_statistics_query_index index)
+static unsigned
+si_query_pipestat_dw_offset(enum pipe_statistics_query_index index)
 {
    switch (index) {
-   case PIPE_STAT_QUERY_PS_INVOCATIONS: return 0;
-   case PIPE_STAT_QUERY_C_PRIMITIVES: return 2;
-   case PIPE_STAT_QUERY_C_INVOCATIONS: return 4;
-   case PIPE_STAT_QUERY_VS_INVOCATIONS: return 6;
-   case PIPE_STAT_QUERY_GS_INVOCATIONS: return 8;
-   case PIPE_STAT_QUERY_GS_PRIMITIVES: return 10;
-   case PIPE_STAT_QUERY_IA_PRIMITIVES: return 12;
-   case PIPE_STAT_QUERY_IA_VERTICES: return 14;
-   case PIPE_STAT_QUERY_HS_INVOCATIONS: return 16;
-   case PIPE_STAT_QUERY_DS_INVOCATIONS: return 18;
-   case PIPE_STAT_QUERY_CS_INVOCATIONS: return 20;
-   case PIPE_STAT_QUERY_MS_INVOCATIONS: return 22;
-   case PIPE_STAT_QUERY_MS_PRIMITIVES: return 24;
-   case PIPE_STAT_QUERY_TS_INVOCATIONS: return 26;
+   case PIPE_STAT_QUERY_PS_INVOCATIONS:
+      return 0;
+   case PIPE_STAT_QUERY_C_PRIMITIVES:
+      return 2;
+   case PIPE_STAT_QUERY_C_INVOCATIONS:
+      return 4;
+   case PIPE_STAT_QUERY_VS_INVOCATIONS:
+      return 6;
+   case PIPE_STAT_QUERY_GS_INVOCATIONS:
+      return 8;
+   case PIPE_STAT_QUERY_GS_PRIMITIVES:
+      return 10;
+   case PIPE_STAT_QUERY_IA_PRIMITIVES:
+      return 12;
+   case PIPE_STAT_QUERY_IA_VERTICES:
+      return 14;
+   case PIPE_STAT_QUERY_HS_INVOCATIONS:
+      return 16;
+   case PIPE_STAT_QUERY_DS_INVOCATIONS:
+      return 18;
+   case PIPE_STAT_QUERY_CS_INVOCATIONS:
+      return 20;
+   case PIPE_STAT_QUERY_MS_INVOCATIONS:
+      return 22;
+   case PIPE_STAT_QUERY_MS_PRIMITIVES:
+      return 24;
+   case PIPE_STAT_QUERY_TS_INVOCATIONS:
+      return 26;
    default:
       assert(false);
    }
    return ~0;
 }
 
-unsigned si_query_pipestat_end_dw_offset(struct si_screen *sscreen,
-                                         enum pipe_statistics_query_index index)
+unsigned
+si_query_pipestat_end_dw_offset(struct si_screen *sscreen, enum pipe_statistics_query_index index)
 {
    return si_query_pipestats_num_results(sscreen) * 2 + si_query_pipestat_dw_offset(index);
 }
 
-static struct pipe_query *si_query_hw_create(struct si_screen *sscreen, unsigned query_type,
-                                             unsigned index)
+static struct pipe_query *
+si_query_hw_create(struct si_screen *sscreen, unsigned query_type, unsigned index)
 {
    struct si_query_hw *query = CALLOC_STRUCT(si_query_hw);
    if (!query)
@@ -695,7 +726,8 @@ static struct pipe_query *si_query_hw_create(struct si_screen *sscreen, unsigned
       query->b.num_cs_dw_suspend = 6 + si_cp_write_fence_dwords(sscreen);
       query->index = index;
       if ((index == PIPE_STAT_QUERY_GS_PRIMITIVES || index == PIPE_STAT_QUERY_GS_INVOCATIONS) &&
-          sscreen->use_ngg && (sscreen->info.gfx_level >= GFX10 && sscreen->info.gfx_level <= GFX10_3))
+          sscreen->use_ngg &&
+          (sscreen->info.gfx_level >= GFX10 && sscreen->info.gfx_level <= GFX10_3))
          query->flags |= SI_QUERY_EMULATE_GS_COUNTERS;
 
       /* GFX11 only emulates PIPE_STAT_QUERY_GS_PRIMITIVES because the shader culls,
@@ -713,7 +745,8 @@ static struct pipe_query *si_query_hw_create(struct si_screen *sscreen, unsigned
    return (struct pipe_query *)query;
 }
 
-static void si_update_occlusion_query_state(struct si_context *sctx, unsigned type, int diff)
+static void
+si_update_occlusion_query_state(struct si_context *sctx, unsigned type, int diff)
 {
    if (type == PIPE_QUERY_OCCLUSION_COUNTER || type == PIPE_QUERY_OCCLUSION_PREDICATE ||
        type == PIPE_QUERY_OCCLUSION_PREDICATE_CONSERVATIVE) {
@@ -734,17 +767,17 @@ static void si_update_occlusion_query_state(struct si_context *sctx, unsigned ty
       assert(sctx->num_conservative_occlusion_queries >= 0);
 
       enum si_occlusion_query_mode new_mode =
-         sctx->num_integer_occlusion_queries ? SI_OCCLUSION_QUERY_MODE_PRECISE_INTEGER :
-         sctx->num_boolean_occlusion_queries ? SI_OCCLUSION_QUERY_MODE_PRECISE_BOOLEAN :
-         sctx->num_conservative_occlusion_queries ? SI_OCCLUSION_QUERY_MODE_CONSERVATIVE_BOOLEAN :
-         SI_OCCLUSION_QUERY_MODE_DISABLE;
+         sctx->num_integer_occlusion_queries        ? SI_OCCLUSION_QUERY_MODE_PRECISE_INTEGER
+         : sctx->num_boolean_occlusion_queries      ? SI_OCCLUSION_QUERY_MODE_PRECISE_BOOLEAN
+         : sctx->num_conservative_occlusion_queries ? SI_OCCLUSION_QUERY_MODE_CONSERVATIVE_BOOLEAN
+                                                    : SI_OCCLUSION_QUERY_MODE_DISABLE;
 
       /* Conservative queries are only available on gfx10+. On gfx11+, they perform worse
        * with late Z, but not early Z. Instead of trying to detect late Z, never enable
        * conservative queries to keep it simple. This is the recommended programming.
        */
       if (new_mode == SI_OCCLUSION_QUERY_MODE_CONSERVATIVE_BOOLEAN &&
-          (sctx->gfx_level < GFX10 || sctx ->gfx_level >= GFX11))
+          (sctx->gfx_level < GFX10 || sctx->gfx_level >= GFX11))
          new_mode = SI_OCCLUSION_QUERY_MODE_PRECISE_BOOLEAN;
 
       if (sctx->occlusion_query_mode != new_mode) {
@@ -752,7 +785,7 @@ static void si_update_occlusion_query_state(struct si_context *sctx, unsigned ty
 
          if (sctx->screen->info.has_out_of_order_rast &&
              (sctx->occlusion_query_mode == SI_OCCLUSION_QUERY_MODE_PRECISE_INTEGER) !=
-             (new_mode == SI_OCCLUSION_QUERY_MODE_PRECISE_INTEGER))
+                (new_mode == SI_OCCLUSION_QUERY_MODE_PRECISE_INTEGER))
             si_mark_atom_dirty(sctx, &sctx->atoms.s.msaa_config);
 
          sctx->occlusion_query_mode = new_mode;
@@ -760,7 +793,8 @@ static void si_update_occlusion_query_state(struct si_context *sctx, unsigned ty
    }
 }
 
-static unsigned event_type_for_stream(unsigned stream)
+static unsigned
+event_type_for_stream(unsigned stream)
 {
    switch (stream) {
    default:
@@ -775,7 +809,8 @@ static unsigned event_type_for_stream(unsigned stream)
    }
 }
 
-static void emit_sample_streamout(struct radeon_cmdbuf *cs, uint64_t va, unsigned stream)
+static void
+emit_sample_streamout(struct radeon_cmdbuf *cs, uint64_t va, unsigned stream)
 {
    radeon_begin(cs);
    radeon_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
@@ -785,8 +820,9 @@ static void emit_sample_streamout(struct radeon_cmdbuf *cs, uint64_t va, unsigne
    radeon_end();
 }
 
-static void si_query_hw_do_emit_start(struct si_context *sctx, struct si_query_hw *query,
-                                      struct si_resource *buffer, uint64_t va)
+static void
+si_query_hw_do_emit_start(struct si_context *sctx, struct si_query_hw *query,
+                          struct si_resource *buffer, uint64_t va)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
@@ -861,8 +897,7 @@ static void si_query_hw_do_emit_start(struct si_context *sctx, struct si_query_h
             bool ret = sctx->ws->cs_check_space(cs->gang_cs, 4);
             assert(ret);
 
-            uint64_t ts_va =
-               va + si_query_pipestat_dw_offset(PIPE_STAT_QUERY_TS_INVOCATIONS) * 4;
+            uint64_t ts_va = va + si_query_pipestat_dw_offset(PIPE_STAT_QUERY_TS_INVOCATIONS) * 4;
 
             radeon_begin(cs->gang_cs);
             radeon_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
@@ -881,14 +916,13 @@ static void si_query_hw_do_emit_start(struct si_context *sctx, struct si_query_h
                              RADEON_USAGE_WRITE | RADEON_PRIO_QUERY);
 }
 
-static void si_update_hw_pipeline_stats(struct si_context *sctx, unsigned type, int diff)
+static void
+si_update_hw_pipeline_stats(struct si_context *sctx, unsigned type, int diff)
 {
    if (type == PIPE_QUERY_PIPELINE_STATISTICS ||
        /* All streamout queries: */
-       type == PIPE_QUERY_PRIMITIVES_GENERATED ||
-       type == PIPE_QUERY_PRIMITIVES_EMITTED ||
-       type == PIPE_QUERY_SO_STATISTICS ||
-       type == PIPE_QUERY_SO_OVERFLOW_PREDICATE ||
+       type == PIPE_QUERY_PRIMITIVES_GENERATED || type == PIPE_QUERY_PRIMITIVES_EMITTED ||
+       type == PIPE_QUERY_SO_STATISTICS || type == PIPE_QUERY_SO_OVERFLOW_PREDICATE ||
        type == PIPE_QUERY_SO_OVERFLOW_ANY_PREDICATE) {
       if (type == PIPE_QUERY_PIPELINE_STATISTICS)
          sctx->num_pipeline_stat_queries += diff;
@@ -906,7 +940,8 @@ static void si_update_hw_pipeline_stats(struct si_context *sctx, unsigned type, 
    }
 }
 
-static void si_query_hw_emit_start(struct si_context *sctx, struct si_query_hw *query)
+static void
+si_query_hw_emit_start(struct si_context *sctx, struct si_query_hw *query)
 {
    uint64_t va;
 
@@ -931,8 +966,9 @@ static void si_query_hw_emit_start(struct si_context *sctx, struct si_query_hw *
    si_query_hw_do_emit_start(sctx, query, query->buffer.buf, va);
 }
 
-static void si_query_hw_do_emit_stop(struct si_context *sctx, struct si_query_hw *query,
-                                     struct si_resource *buffer, uint64_t va)
+static void
+si_query_hw_do_emit_stop(struct si_context *sctx, struct si_query_hw *query,
+                         struct si_resource *buffer, uint64_t va)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    uint64_t fence_va = 0;
@@ -1003,8 +1039,7 @@ static void si_query_hw_do_emit_stop(struct si_context *sctx, struct si_query_hw
             bool ret = sctx->ws->cs_check_space(cs->gang_cs, 4);
             assert(ret);
 
-            uint64_t ts_va =
-               va + si_query_pipestat_dw_offset(PIPE_STAT_QUERY_TS_INVOCATIONS) * 4;
+            uint64_t ts_va = va + si_query_pipestat_dw_offset(PIPE_STAT_QUERY_TS_INVOCATIONS) * 4;
 
             radeon_begin(cs->gang_cs);
             radeon_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
@@ -1030,7 +1065,8 @@ static void si_query_hw_do_emit_stop(struct si_context *sctx, struct si_query_hw
    }
 }
 
-static void si_query_hw_emit_stop(struct si_context *sctx, struct si_query_hw *query)
+static void
+si_query_hw_emit_stop(struct si_context *sctx, struct si_query_hw *query)
 {
    uint64_t va;
 
@@ -1057,8 +1093,8 @@ static void si_query_hw_emit_stop(struct si_context *sctx, struct si_query_hw *q
    si_update_hw_pipeline_stats(sctx, query->b.type, -1);
 }
 
-static void emit_set_predicate(struct si_context *ctx, struct si_resource *buf, uint64_t va,
-                               uint32_t op)
+static void
+emit_set_predicate(struct si_context *ctx, struct si_resource *buf, uint64_t va, uint32_t op)
 {
    struct radeon_cmdbuf *cs = &ctx->gfx_cs;
 
@@ -1067,7 +1103,8 @@ static void emit_set_predicate(struct si_context *ctx, struct si_resource *buf, 
    radeon_add_to_buffer_list(ctx, &ctx->gfx_cs, buf, RADEON_USAGE_READ | RADEON_PRIO_QUERY);
 }
 
-static void si_emit_query_predication(struct si_context *ctx, unsigned index)
+static void
+si_emit_query_predication(struct si_context *ctx, unsigned index)
 {
    uint32_t op;
    bool flag_wait, invert;
@@ -1122,7 +1159,8 @@ static void si_emit_query_predication(struct si_context *ctx, unsigned index)
                   op |= PREDICATION_CONTINUE;
                }
             } else {
-               emit_set_predicate(ctx, qbuf->buf, va + 4 * sizeof(uint64_t) * gfx10_query->stream, op);
+               emit_set_predicate(ctx, qbuf->buf, va + 4 * sizeof(uint64_t) * gfx10_query->stream,
+                                  op);
                op |= PREDICATION_CONTINUE;
             }
 
@@ -1199,8 +1237,8 @@ static void si_emit_query_predication(struct si_context *ctx, unsigned index)
    }
 }
 
-static struct pipe_query *si_create_query(struct pipe_context *ctx, unsigned query_type,
-                                          unsigned index)
+static struct pipe_query *
+si_create_query(struct pipe_context *ctx, unsigned query_type, unsigned index)
 {
    struct si_screen *sscreen = (struct si_screen *)ctx->screen;
 
@@ -1218,7 +1256,8 @@ static struct pipe_query *si_create_query(struct pipe_context *ctx, unsigned que
    return si_query_hw_create(sscreen, query_type, index);
 }
 
-static void si_destroy_query(struct pipe_context *ctx, struct pipe_query *query)
+static void
+si_destroy_query(struct pipe_context *ctx, struct pipe_query *query)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_query *squery = (struct si_query *)query;
@@ -1226,7 +1265,8 @@ static void si_destroy_query(struct pipe_context *ctx, struct pipe_query *query)
    squery->ops->destroy(sctx, squery);
 }
 
-static bool si_begin_query(struct pipe_context *ctx, struct pipe_query *query)
+static bool
+si_begin_query(struct pipe_context *ctx, struct pipe_query *query)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_query *squery = (struct si_query *)query;
@@ -1234,7 +1274,8 @@ static bool si_begin_query(struct pipe_context *ctx, struct pipe_query *query)
    return squery->ops->begin(sctx, squery);
 }
 
-static bool si_query_hw_begin(struct si_context *sctx, struct si_query *squery)
+static bool
+si_query_hw_begin(struct si_context *sctx, struct si_query *squery)
 {
    struct si_query_hw *query = (struct si_query_hw *)squery;
 
@@ -1257,7 +1298,8 @@ static bool si_query_hw_begin(struct si_context *sctx, struct si_query *squery)
    return true;
 }
 
-static bool si_end_query(struct pipe_context *ctx, struct pipe_query *query)
+static bool
+si_end_query(struct pipe_context *ctx, struct pipe_query *query)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_query *squery = (struct si_query *)query;
@@ -1265,7 +1307,8 @@ static bool si_end_query(struct pipe_context *ctx, struct pipe_query *query)
    return squery->ops->end(sctx, squery);
 }
 
-static bool si_query_hw_end(struct si_context *sctx, struct si_query *squery)
+static bool
+si_query_hw_end(struct si_context *sctx, struct si_query *squery)
 {
    struct si_query_hw *query = (struct si_query_hw *)squery;
 
@@ -1285,9 +1328,9 @@ static bool si_query_hw_end(struct si_context *sctx, struct si_query *squery)
    return true;
 }
 
-static void si_get_hw_query_result_shader_params(struct si_context *sctx,
-                                                 struct si_query_hw *squery, int index,
-                                                 struct si_hw_query_params *params)
+static void
+si_get_hw_query_result_shader_params(struct si_context *sctx, struct si_query_hw *squery, int index,
+                                     struct si_hw_query_params *params)
 {
    unsigned max_rbs = sctx->screen->info.max_render_backends;
 
@@ -1354,8 +1397,8 @@ static void si_get_hw_query_result_shader_params(struct si_context *sctx,
    }
 }
 
-static uint64_t si_query_read_result(void *map, unsigned start_index, unsigned end_index,
-                                     bool test_status_bit)
+static uint64_t
+si_query_read_result(void *map, unsigned start_index, unsigned end_index, bool test_status_bit)
 {
    uint32_t *current_result = (uint32_t *)map;
    uint64_t start, end;
@@ -1369,8 +1412,9 @@ static uint64_t si_query_read_result(void *map, unsigned start_index, unsigned e
    return 0;
 }
 
-static void si_query_hw_add_result(struct si_screen *sscreen, struct si_query_hw *query,
-                                   void *buffer, union pipe_query_result *result)
+static void
+si_query_hw_add_result(struct si_screen *sscreen, struct si_query_hw *query, void *buffer,
+                       union pipe_query_result *result)
 {
    unsigned max_rbs = sscreen->info.max_render_backends;
 
@@ -1452,18 +1496,21 @@ static void si_query_hw_add_result(struct si_screen *sscreen, struct si_query_hw
    }
 }
 
-static void si_query_hw_suspend(struct si_context *sctx, struct si_query *query)
+static void
+si_query_hw_suspend(struct si_context *sctx, struct si_query *query)
 {
    si_query_hw_emit_stop(sctx, (struct si_query_hw *)query);
 }
 
-static void si_query_hw_resume(struct si_context *sctx, struct si_query *query)
+static void
+si_query_hw_resume(struct si_context *sctx, struct si_query *query)
 {
    si_query_hw_emit_start(sctx, (struct si_query_hw *)query);
 }
 
-static bool si_get_query_result(struct pipe_context *ctx, struct pipe_query *query, bool wait,
-                                union pipe_query_result *result)
+static bool
+si_get_query_result(struct pipe_context *ctx, struct pipe_query *query, bool wait,
+                    union pipe_query_result *result)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_query *squery = (struct si_query *)query;
@@ -1471,9 +1518,10 @@ static bool si_get_query_result(struct pipe_context *ctx, struct pipe_query *que
    return squery->ops->get_result(sctx, squery, wait, result);
 }
 
-static void si_get_query_result_resource(struct pipe_context *ctx, struct pipe_query *query,
-                                         enum pipe_query_flags flags, enum pipe_query_value_type result_type,
-                                         int index, struct pipe_resource *resource, unsigned offset)
+static void
+si_get_query_result_resource(struct pipe_context *ctx, struct pipe_query *query,
+                             enum pipe_query_flags flags, enum pipe_query_value_type result_type,
+                             int index, struct pipe_resource *resource, unsigned offset)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_query *squery = (struct si_query *)query;
@@ -1481,13 +1529,15 @@ static void si_get_query_result_resource(struct pipe_context *ctx, struct pipe_q
    squery->ops->get_result_resource(sctx, squery, flags, result_type, index, resource, offset);
 }
 
-static void si_query_hw_clear_result(struct si_query_hw *query, union pipe_query_result *result)
+static void
+si_query_hw_clear_result(struct si_query_hw *query, union pipe_query_result *result)
 {
    util_query_clear_result(result, query->b.type);
 }
 
-static bool si_query_hw_get_result(struct si_context *sctx, struct si_query *squery, bool wait,
-                                   union pipe_query_result *result)
+static bool
+si_query_hw_get_result(struct si_context *sctx, struct si_query *squery, bool wait,
+                       union pipe_query_result *result)
 {
    struct si_screen *sscreen = sctx->screen;
    struct si_query_hw *query = (struct si_query_hw *)squery;
@@ -1515,18 +1565,16 @@ static bool si_query_hw_get_result(struct si_context *sctx, struct si_query *squ
    }
 
    /* Convert the time to expected units. */
-   if (squery->type == PIPE_QUERY_TIME_ELAPSED ||
-       squery->type == PIPE_QUERY_TIMESTAMP) {
+   if (squery->type == PIPE_QUERY_TIME_ELAPSED || squery->type == PIPE_QUERY_TIMESTAMP) {
       result->u64 = (1000000 * result->u64) / sscreen->info.clock_crystal_freq;
    }
    return true;
 }
 
-static void si_query_hw_get_result_resource(struct si_context *sctx, struct si_query *squery,
-                                            enum pipe_query_flags flags,
-                                            enum pipe_query_value_type result_type,
-                                            int index, struct pipe_resource *resource,
-                                            unsigned offset)
+static void
+si_query_hw_get_result_resource(struct si_context *sctx, struct si_query *squery,
+                                enum pipe_query_flags flags, enum pipe_query_value_type result_type,
+                                int index, struct pipe_resource *resource, unsigned offset)
 {
    struct si_query_hw *query = (struct si_query_hw *)squery;
    struct si_query_buffer *qbuf;
@@ -1657,8 +1705,8 @@ static void si_query_hw_get_result_resource(struct si_context *sctx, struct si_q
       unsigned writable_bitmask = 0x4;
 
       si_barrier_before_internal_op(sctx, 0, 3, ssbo, writable_bitmask, 0, NULL);
-      si_launch_grid_internal_ssbos(sctx, &grid, sctx->query_result_shader,
-                                    3, ssbo, writable_bitmask, false);
+      si_launch_grid_internal_ssbos(sctx, &grid, sctx->query_result_shader, 3, ssbo,
+                                    writable_bitmask, false);
       si_barrier_after_internal_op(sctx, 0, 3, ssbo, writable_bitmask, 0, NULL);
    }
 
@@ -1666,8 +1714,9 @@ static void si_query_hw_get_result_resource(struct si_context *sctx, struct si_q
    pipe_resource_reference(&tmp_buffer, NULL);
 }
 
-static void si_render_condition(struct pipe_context *ctx, struct pipe_query *query, bool condition,
-                                enum pipe_render_cond_flag mode)
+static void
+si_render_condition(struct pipe_context *ctx, struct pipe_query *query, bool condition,
+                    enum pipe_render_cond_flag mode)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_query_hw *squery = (struct si_query_hw *)query;
@@ -1721,7 +1770,8 @@ static void si_render_condition(struct pipe_context *ctx, struct pipe_query *que
    si_set_atom_dirty(sctx, atom, query != NULL);
 }
 
-void si_suspend_queries(struct si_context *sctx)
+void
+si_suspend_queries(struct si_context *sctx)
 {
    struct si_query *query;
 
@@ -1729,7 +1779,8 @@ void si_suspend_queries(struct si_context *sctx)
       query->ops->suspend(sctx, query);
 }
 
-void si_resume_queries(struct si_context *sctx)
+void
+si_resume_queries(struct si_context *sctx)
 {
    struct si_query *query;
 
@@ -1741,10 +1792,11 @@ void si_resume_queries(struct si_context *sctx)
 }
 
 #define XFULL(name_, query_type_, type_, result_type_, group_id_)                                  \
-   {                                                                                               \
-      .name = name_, .query_type = SI_QUERY_##query_type_, .type = PIPE_DRIVER_QUERY_TYPE_##type_, \
-      .result_type = PIPE_DRIVER_QUERY_RESULT_TYPE_##result_type_, .group_id = group_id_           \
-   }
+   {.name = name_,                                                                                 \
+    .query_type = SI_QUERY_##query_type_,                                                          \
+    .type = PIPE_DRIVER_QUERY_TYPE_##type_,                                                        \
+    .result_type = PIPE_DRIVER_QUERY_RESULT_TYPE_##result_type_,                                   \
+    .group_id = group_id_}
 
 #define X(name_, query_type_, type_, result_type_)                                                 \
    XFULL(name_, query_type_, type_, result_type_, ~(unsigned)0)
@@ -1845,7 +1897,8 @@ static struct pipe_driver_query_info si_driver_query_list[] = {
 #undef XG
 #undef XFULL
 
-static unsigned si_get_num_queries(struct si_screen *sscreen)
+static unsigned
+si_get_num_queries(struct si_screen *sscreen)
 {
    /* amdgpu */
    if (sscreen->info.is_amdgpu) {
@@ -1864,8 +1917,9 @@ static unsigned si_get_num_queries(struct si_screen *sscreen)
    return ARRAY_SIZE(si_driver_query_list) - 21;
 }
 
-static int si_get_driver_query_info(struct pipe_screen *screen, unsigned index,
-                                    struct pipe_driver_query_info *info)
+static int
+si_get_driver_query_info(struct pipe_screen *screen, unsigned index,
+                         struct pipe_driver_query_info *info)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    unsigned num_queries = si_get_num_queries(sscreen);
@@ -1912,8 +1966,9 @@ static int si_get_driver_query_info(struct pipe_screen *screen, unsigned index,
  * performance counter groups, so be careful when changing this and related
  * functions.
  */
-static int si_get_driver_query_group_info(struct pipe_screen *screen, unsigned index,
-                                          struct pipe_driver_query_group_info *info)
+static int
+si_get_driver_query_group_info(struct pipe_screen *screen, unsigned index,
+                               struct pipe_driver_query_group_info *info)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    unsigned num_pc_groups = 0;
@@ -1948,15 +2003,14 @@ static const struct si_query_ops hw_query_ops = {
    .resume = si_query_hw_resume,
 };
 
-static const struct si_query_ops sw_query_ops = {
-   .destroy = si_query_sw_destroy,
-   .begin = si_query_sw_begin,
-   .end = si_query_sw_end,
-   .get_result = si_query_sw_get_result,
-   .get_result_resource = NULL
-};
+static const struct si_query_ops sw_query_ops = {.destroy = si_query_sw_destroy,
+                                                 .begin = si_query_sw_begin,
+                                                 .end = si_query_sw_end,
+                                                 .get_result = si_query_sw_get_result,
+                                                 .get_result_resource = NULL};
 
-void si_init_query_functions(struct si_context *sctx)
+void
+si_init_query_functions(struct si_context *sctx)
 {
    sctx->b.create_query = si_create_query;
    sctx->b.create_batch_query = si_create_batch_query;
@@ -1974,19 +2028,21 @@ void si_init_query_functions(struct si_context *sctx)
    list_inithead(&sctx->active_queries);
 }
 
-void si_init_screen_query_functions(struct si_screen *sscreen)
+void
+si_init_screen_query_functions(struct si_screen *sscreen)
 {
    sscreen->b.get_driver_query_info = si_get_driver_query_info;
    sscreen->b.get_driver_query_group_info = si_get_driver_query_group_info;
 }
 
-bool si_need_emit_task_shader_query(struct si_context *sctx, struct radeon_cmdbuf *cs)
+bool
+si_need_emit_task_shader_query(struct si_context *sctx, struct radeon_cmdbuf *cs)
 {
-   return sctx->screen->b.caps.mesh.pipeline_statistic_queries &&
-      radeon_emitted(cs->gang_cs, 0);
+   return sctx->screen->b.caps.mesh.pipeline_statistic_queries && radeon_emitted(cs->gang_cs, 0);
 }
 
-void si_emit_task_shader_query_state(struct si_context *sctx)
+void
+si_emit_task_shader_query_state(struct si_context *sctx)
 {
    struct radeon_cmdbuf *cs = sctx->gfx_cs.gang_cs;
 
@@ -2004,9 +2060,8 @@ void si_emit_task_shader_query_state(struct si_context *sctx)
 
       struct si_query_hw *hw_query = (struct si_query_hw *)query;
 
-      uint64_t va =
-         hw_query->buffer.buf->gpu_address + hw_query->buffer.results_end +
-         si_query_pipestat_dw_offset(PIPE_STAT_QUERY_TS_INVOCATIONS) * 4;
+      uint64_t va = hw_query->buffer.buf->gpu_address + hw_query->buffer.results_end +
+                    si_query_pipestat_dw_offset(PIPE_STAT_QUERY_TS_INVOCATIONS) * 4;
 
       radeon_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
       radeon_emit(EVENT_TYPE(V_028A90_SAMPLE_PIPELINESTAT) | EVENT_INDEX(2));

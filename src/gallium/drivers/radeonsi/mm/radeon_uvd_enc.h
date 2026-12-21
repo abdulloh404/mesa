@@ -9,8 +9,8 @@
 #ifndef _RADEON_UVD_ENC_H
 #define _RADEON_UVD_ENC_H
 
-#include "si_pipe.h"
 #include "pipe/p_video_codec.h"
+#include "si_pipe.h"
 
 #define RENC_UVD_FW_INTERFACE_MAJOR_VERSION 1
 #define RENC_UVD_FW_INTERFACE_MINOR_VERSION 1
@@ -304,7 +304,8 @@ typedef struct ruvd_enc_feedback_buffer_s {
    uint32_t feedback_data_size;
 } ruvd_enc_feedback_buffer_t;
 
-typedef void (*radeon_uvd_enc_get_buffer)(struct pipe_resource *resource, struct pb_buffer_lean **handle,
+typedef void (*radeon_uvd_enc_get_buffer)(struct pipe_resource *resource,
+                                          struct pb_buffer_lean **handle,
                                           struct radeon_surf **surface);
 
 struct pipe_video_codec *radeon_uvd_create_encoder(struct pipe_context *context,

@@ -4,14 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "nir.h"
 #include "si_pipe.h"
 #include "si_shader_internal.h"
 #include "si_shader_llvm.h"
-#include "nir.h"
 
-static LLVMValueRef si_build_fs_interp(struct si_shader_context *ctx, unsigned attr_index,
-                                       unsigned chan, LLVMValueRef prim_mask, LLVMValueRef i,
-                                       LLVMValueRef j)
+static LLVMValueRef
+si_build_fs_interp(struct si_shader_context *ctx, unsigned attr_index, unsigned chan,
+                   LLVMValueRef prim_mask, LLVMValueRef i, LLVMValueRef j)
 {
    if (i || j) {
       return ac_build_fs_interp(&ctx->ac, LLVMConstInt(ctx->ac.i32, chan, 0),
@@ -35,10 +35,10 @@ static LLVMValueRef si_build_fs_interp(struct si_shader_context *ctx, unsigned a
  * @param face               SI_PARAM_FRONT_FACE
  * @param result             the return value (4 components)
  */
-static void interp_fs_color(struct si_shader_context *ctx, unsigned input_index,
-                            unsigned semantic_index, unsigned num_interp_inputs,
-                            unsigned colors_read_mask, LLVMValueRef interp_param,
-                            LLVMValueRef prim_mask, LLVMValueRef face, LLVMValueRef result[4])
+static void
+interp_fs_color(struct si_shader_context *ctx, unsigned input_index, unsigned semantic_index,
+                unsigned num_interp_inputs, unsigned colors_read_mask, LLVMValueRef interp_param,
+                LLVMValueRef prim_mask, LLVMValueRef face, LLVMValueRef result[4])
 {
    LLVMValueRef i = NULL, j = NULL;
    unsigned chan;
@@ -90,7 +90,8 @@ static void interp_fs_color(struct si_shader_context *ctx, unsigned input_index,
    }
 }
 
-static void si_alpha_test(struct si_shader_context *ctx, LLVMValueRef alpha)
+static void
+si_alpha_test(struct si_shader_context *ctx, LLVMValueRef alpha)
 {
    if (ctx->shader->key.ps.part.epilog.alpha_func != PIPE_FUNC_NEVER) {
       static LLVMRealPredicate cond_map[PIPE_FUNC_ALWAYS + 1] = {
@@ -101,7 +102,8 @@ static void si_alpha_test(struct si_shader_context *ctx, LLVMValueRef alpha)
       LLVMRealPredicate cond = cond_map[ctx->shader->key.ps.part.epilog.alpha_func];
       assert(cond);
 
-      LLVMValueRef alpha_ref = ac_to_float(&ctx->ac, ac_get_arg(&ctx->ac, ctx->args->alpha_reference));
+      LLVMValueRef alpha_ref =
+         ac_to_float(&ctx->ac, ac_get_arg(&ctx->ac, ctx->args->alpha_reference));
       if (LLVMTypeOf(alpha) == ctx->ac.f16)
          alpha_ref = LLVMBuildFPTrunc(ctx->ac.builder, alpha_ref, ctx->ac.f16, "");
 
@@ -117,14 +119,15 @@ struct si_ps_exports {
    struct ac_export_args args[10];
 };
 
-static LLVMValueRef pack_two_16bit(struct ac_llvm_context *ctx, LLVMValueRef args[2])
+static LLVMValueRef
+pack_two_16bit(struct ac_llvm_context *ctx, LLVMValueRef args[2])
 {
    LLVMValueRef tmp = ac_build_gather_values(ctx, args, 2);
    return LLVMBuildBitCast(ctx->builder, tmp, ctx->v2f16, "");
 }
 
-static LLVMValueRef get_color_32bit(struct si_shader_context *ctx, unsigned color_type,
-                                    LLVMValueRef value)
+static LLVMValueRef
+get_color_32bit(struct si_shader_context *ctx, unsigned color_type, LLVMValueRef value)
 {
    switch (color_type) {
    case SI_TYPE_FLOAT16:
@@ -144,9 +147,10 @@ static LLVMValueRef get_color_32bit(struct si_shader_context *ctx, unsigned colo
 }
 
 /* Initialize arguments for the shader export intrinsic */
-static bool si_llvm_init_ps_export_args(struct si_shader_context *ctx, LLVMValueRef *values,
-                                        unsigned cbuf, unsigned compacted_mrt_index,
-                                        unsigned color_type, struct ac_export_args *args)
+static bool
+si_llvm_init_ps_export_args(struct si_shader_context *ctx, LLVMValueRef *values, unsigned cbuf,
+                            unsigned compacted_mrt_index, unsigned color_type,
+                            struct ac_export_args *args)
 {
    const union si_shader_key *key = &ctx->shader->key;
    unsigned col_formats = key->ps.part.epilog.spi_shader_col_format;
@@ -187,8 +191,8 @@ static bool si_llvm_init_ps_export_args(struct si_shader_context *ctx, LLVMValue
    args->out[2] = f32undef;
    args->out[3] = f32undef;
 
-   LLVMValueRef (*packf)(struct ac_llvm_context * ctx, LLVMValueRef args[2]) = NULL;
-   LLVMValueRef (*packi)(struct ac_llvm_context * ctx, LLVMValueRef args[2], unsigned bits,
+   LLVMValueRef (*packf)(struct ac_llvm_context *ctx, LLVMValueRef args[2]) = NULL;
+   LLVMValueRef (*packi)(struct ac_llvm_context *ctx, LLVMValueRef args[2], unsigned bits,
                          bool hi) = NULL;
 
    switch (spi_shader_col_format) {
@@ -287,8 +291,8 @@ static bool si_llvm_init_ps_export_args(struct si_shader_context *ctx, LLVMValue
    return true;
 }
 
-static void si_llvm_build_clamp_alpha_test(struct si_shader_context *ctx,
-                                           LLVMValueRef *color, unsigned index)
+static void
+si_llvm_build_clamp_alpha_test(struct si_shader_context *ctx, LLVMValueRef *color, unsigned index)
 {
    int i;
 
@@ -306,9 +310,10 @@ static void si_llvm_build_clamp_alpha_test(struct si_shader_context *ctx,
       si_alpha_test(ctx, color[3]);
 }
 
-static void si_export_mrt_color(struct si_shader_context *ctx, LLVMValueRef *color, unsigned index,
-                                unsigned first_color_export, unsigned color_type,
-                                bool writes_all_cbufs, struct si_ps_exports *exp)
+static void
+si_export_mrt_color(struct si_shader_context *ctx, LLVMValueRef *color, unsigned index,
+                    unsigned first_color_export, unsigned color_type, bool writes_all_cbufs,
+                    struct si_ps_exports *exp)
 {
    if (writes_all_cbufs) {
       assert(exp->num == first_color_export);
@@ -317,16 +322,16 @@ static void si_export_mrt_color(struct si_shader_context *ctx, LLVMValueRef *col
        * iterate over all 8.
        */
       for (int c = 0; c < 8; c++) {
-         if (si_llvm_init_ps_export_args(ctx, color, c, exp->num - first_color_export,
-                                         color_type, &exp->args[exp->num])) {
+         if (si_llvm_init_ps_export_args(ctx, color, c, exp->num - first_color_export, color_type,
+                                         &exp->args[exp->num])) {
             assert(exp->args[exp->num].enabled_channels);
             exp->num++;
          }
       }
    } else {
       /* Export */
-      if (si_llvm_init_ps_export_args(ctx, color, index, exp->num - first_color_export,
-                                      color_type, &exp->args[exp->num])) {
+      if (si_llvm_init_ps_export_args(ctx, color, index, exp->num - first_color_export, color_type,
+                                      &exp->args[exp->num])) {
          assert(exp->args[exp->num].enabled_channels);
          exp->num++;
       }
@@ -346,7 +351,8 @@ static void si_export_mrt_color(struct si_shader_context *ctx, LLVMValueRef *col
  *
  * The alpha-ref SGPR is returned via its original location.
  */
-void si_llvm_ps_build_end(struct si_shader_context *ctx, const nir_shader *nir)
+void
+si_llvm_ps_build_end(struct si_shader_context *ctx, const nir_shader *nir)
 {
    LLVMBuilderRef builder = ctx->ac.builder;
    unsigned j, vgpr;
@@ -357,7 +363,7 @@ void si_llvm_ps_build_end(struct si_shader_context *ctx, const nir_shader *nir)
    LLVMValueRef ret;
 
    /* Read the output values. */
-   u_foreach_bit(semantic, (uint32_t)nir->info.outputs_written) {
+   u_foreach_bit (semantic, (uint32_t)nir->info.outputs_written) {
       unsigned i = ac_nir_get_io_driver_location(nir, semantic, false);
 
       switch (semantic) {
@@ -401,7 +407,7 @@ void si_llvm_ps_build_end(struct si_shader_context *ctx, const nir_shader *nir)
    /* Set VGPRs */
    vgpr = SI_SGPR_ALPHA_REF + 1;
 
-   u_foreach_bit(i, color_output_mask) {
+   u_foreach_bit (i, color_output_mask) {
       if (is_16bit_mask & BITFIELD_BIT(i)) {
          for (j = 0; j < 2; j++) {
             if (color[i][j * 2] || color[i][j * 2 + 1]) {
@@ -434,7 +440,8 @@ void si_llvm_ps_build_end(struct si_shader_context *ctx, const nir_shader *nir)
    ctx->return_value = ret;
 }
 
-static void si_llvm_emit_polygon_stipple(struct si_shader_context *ctx)
+static void
+si_llvm_emit_polygon_stipple(struct si_shader_context *ctx)
 {
    LLVMBuilderRef builder = ctx->ac.builder;
    LLVMValueRef desc, offset, row, bit, address[2];
@@ -458,8 +465,9 @@ static void si_llvm_emit_polygon_stipple(struct si_shader_context *ctx)
    ac_build_kill_if_false(&ctx->ac, bit);
 }
 
-static LLVMValueRef insert_ret_of_arg(struct si_shader_context *ctx, LLVMValueRef ret,
-                                      LLVMValueRef data, unsigned arg_index)
+static LLVMValueRef
+insert_ret_of_arg(struct si_shader_context *ctx, LLVMValueRef ret, LLVMValueRef data,
+                  unsigned arg_index)
 {
    bool is_vgpr = ctx->args->ac.args[arg_index].file == AC_ARG_VGPR;
    unsigned base = is_vgpr ? ctx->args->ac.num_sgprs_used : 0;
@@ -472,8 +480,8 @@ static LLVMValueRef insert_ret_of_arg(struct si_shader_context *ctx, LLVMValueRe
       data = ac_to_float(&ctx->ac, data);
 
    for (unsigned i = 0; i < ctx->args->ac.args[arg_index].size; i++) {
-      ret = LLVMBuildInsertValue(ctx->ac.builder, ret,
-                                 ac_llvm_extract_elem(&ctx->ac, data, i), index + i, "");
+      ret = LLVMBuildInsertValue(ctx->ac.builder, ret, ac_llvm_extract_elem(&ctx->ac, data, i),
+                                 index + i, "");
    }
    return ret;
 }
@@ -488,7 +496,8 @@ static LLVMValueRef insert_ret_of_arg(struct si_shader_context *ctx, LLVMValueRe
  * overridden by other states. (e.g. per-sample interpolation)
  * Interpolated colors are stored after the preloaded VGPRs.
  */
-void si_llvm_build_ps_prolog(struct si_shader_context *ctx, union si_shader_part_key *key)
+void
+si_llvm_build_ps_prolog(struct si_shader_context *ctx, union si_shader_part_key *key)
 {
    struct si_shader_args *args = ctx->args;
    si_get_ps_prolog_args(args, key);
@@ -569,7 +578,8 @@ void si_llvm_build_ps_prolog(struct si_shader_context *ctx, union si_shader_part
 
    /* Force per-sample interpolation. */
    if (key->ps_prolog.states.force_persp_sample_interp) {
-      LLVMValueRef persp_sample = ac_to_float(&ctx->ac, ac_get_arg(&ctx->ac, args->ac.persp_sample));
+      LLVMValueRef persp_sample =
+         ac_to_float(&ctx->ac, ac_get_arg(&ctx->ac, args->ac.persp_sample));
       /* Overwrite PERSP_CENTER. */
       ret = insert_ret_of_arg(ctx, ret, persp_sample, args->ac.persp_center.arg_index);
 
@@ -579,7 +589,8 @@ void si_llvm_build_ps_prolog(struct si_shader_context *ctx, union si_shader_part
       }
    }
    if (key->ps_prolog.states.force_linear_sample_interp) {
-      LLVMValueRef linear_sample = ac_to_float(&ctx->ac, ac_get_arg(&ctx->ac, args->ac.linear_sample));
+      LLVMValueRef linear_sample =
+         ac_to_float(&ctx->ac, ac_get_arg(&ctx->ac, args->ac.linear_sample));
       /* Overwrite LINEAR_CENTER. */
       ret = insert_ret_of_arg(ctx, ret, linear_sample, args->ac.linear_center.arg_index);
 
@@ -591,7 +602,8 @@ void si_llvm_build_ps_prolog(struct si_shader_context *ctx, union si_shader_part
 
    /* Force center interpolation. */
    if (key->ps_prolog.states.force_persp_center_interp) {
-      LLVMValueRef persp_center = ac_to_float(&ctx->ac, ac_get_arg(&ctx->ac, args->ac.persp_center));
+      LLVMValueRef persp_center =
+         ac_to_float(&ctx->ac, ac_get_arg(&ctx->ac, args->ac.persp_center));
       /* Overwrite PERSP_SAMPLE. */
       ret = insert_ret_of_arg(ctx, ret, persp_center, args->ac.persp_sample.arg_index);
 
@@ -601,7 +613,8 @@ void si_llvm_build_ps_prolog(struct si_shader_context *ctx, union si_shader_part
       }
    }
    if (key->ps_prolog.states.force_linear_center_interp) {
-      LLVMValueRef linear_center = ac_to_float(&ctx->ac, ac_get_arg(&ctx->ac, args->ac.linear_center));
+      LLVMValueRef linear_center =
+         ac_to_float(&ctx->ac, ac_get_arg(&ctx->ac, args->ac.linear_center));
       /* Overwrite LINEAR_SAMPLE. */
       ret = insert_ret_of_arg(ctx, ret, linear_center, args->ac.linear_sample.arg_index);
 
@@ -676,18 +689,18 @@ void si_llvm_build_ps_prolog(struct si_shader_context *ctx, union si_shader_part
        * to get this fast path that fully replaces sample_mask_in with sample_id.
        */
       if (key->ps_prolog.states.samplemask_log_ps_iter == 3) {
-         sample_mask_in =
-            LLVMBuildSelect(ctx->ac.builder, ac_build_load_helper_invocation(&ctx->ac),
-                            ctx->ac.i32_0,
-                            LLVMBuildShl(ctx->ac.builder, ctx->ac.i32_1, sample_id, ""), "");
+         sample_mask_in = LLVMBuildSelect(
+            ctx->ac.builder, ac_build_load_helper_invocation(&ctx->ac), ctx->ac.i32_0,
+            LLVMBuildShl(ctx->ac.builder, ctx->ac.i32_1, sample_id, ""), "");
       } else {
          uint32_t ps_iter_mask =
             ac_get_ps_iter_mask(1 << key->ps_prolog.states.samplemask_log_ps_iter);
-         sample_mask_in =
-            LLVMBuildAnd(ctx->ac.builder,
-                         ac_to_integer(&ctx->ac, ac_get_arg(&ctx->ac, args->ac.sample_coverage)),
-                         LLVMBuildShl(ctx->ac.builder, LLVMConstInt(ctx->ac.i32, ps_iter_mask, false),
-                                      sample_id, ""), "");
+         sample_mask_in = LLVMBuildAnd(
+            ctx->ac.builder,
+            ac_to_integer(&ctx->ac, ac_get_arg(&ctx->ac, args->ac.sample_coverage)),
+            LLVMBuildShl(ctx->ac.builder, LLVMConstInt(ctx->ac.i32, ps_iter_mask, false), sample_id,
+                         ""),
+            "");
       }
 
       sample_mask_in = ac_to_float(&ctx->ac, sample_mask_in);
@@ -713,7 +726,8 @@ void si_llvm_build_ps_prolog(struct si_shader_context *ctx, union si_shader_part
  * Build the pixel shader epilog function. This handles everything that must be
  * emulated for pixel shader exports. (alpha-test, format conversions, etc)
  */
-void si_llvm_build_ps_epilog(struct si_shader_context *ctx, union si_shader_part_key *key)
+void
+si_llvm_build_ps_epilog(struct si_shader_context *ctx, union si_shader_part_key *key)
 {
    int i;
    struct si_ps_exports exp = {};
@@ -751,7 +765,8 @@ void si_llvm_build_ps_epilog(struct si_shader_context *ctx, union si_shader_part
    }
    bool writes_z = key->ps_epilog.writes_z && !key->ps_epilog.states.kill_z;
    bool writes_stencil = key->ps_epilog.writes_stencil && !key->ps_epilog.states.kill_stencil;
-   bool writes_samplemask = key->ps_epilog.writes_samplemask && !key->ps_epilog.states.kill_samplemask;
+   bool writes_samplemask =
+      key->ps_epilog.writes_samplemask && !key->ps_epilog.states.kill_samplemask;
 
    /* Prepare the mrtz export. */
    if (writes_z || writes_stencil || writes_samplemask || mrtz_alpha) {
@@ -794,8 +809,8 @@ void si_llvm_build_ps_epilog(struct si_shader_context *ctx, union si_shader_part
    }
 
    if (exp.num) {
-      exp.args[exp.num - 1].valid_mask = 1;  /* whether the EXEC mask is valid */
-      exp.args[exp.num - 1].done = 1;        /* DONE bit */
+      exp.args[exp.num - 1].valid_mask = 1; /* whether the EXEC mask is valid */
+      exp.args[exp.num - 1].done = 1;       /* DONE bit */
 
       if (key->ps_epilog.states.dual_src_blend && ctx->ac.gfx_level >= GFX11) {
          ac_build_dual_src_blend_swizzle(&ctx->ac, &exp.args[first_color_export],

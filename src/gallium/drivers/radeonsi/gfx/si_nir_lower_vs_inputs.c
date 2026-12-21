@@ -8,9 +8,9 @@
 #include "nir_format_convert.h"
 
 #include "ac_nir.h"
+#include "si_pipe.h"
 #include "si_shader_internal.h"
 #include "si_state.h"
-#include "si_pipe.h"
 
 struct lower_vs_inputs_state {
    struct si_shader *shader;
@@ -42,10 +42,8 @@ get_vertex_index(nir_builder *b, int input_index, struct lower_vs_inputs_state *
 {
    const union si_shader_key *key = &s->shader->key;
 
-   bool divisor_is_one =
-      key->ge.mono.instance_divisor_is_one & (1u << input_index);
-   bool divisor_is_fetched =
-      key->ge.mono.instance_divisor_is_fetched & (1u << input_index);
+   bool divisor_is_one = key->ge.mono.instance_divisor_is_one & (1u << input_index);
+   bool divisor_is_fetched = key->ge.mono.instance_divisor_is_fetched & (1u << input_index);
 
    if (divisor_is_one || divisor_is_fetched) {
       nir_def *instance_id = nir_load_instance_id(b);
@@ -55,8 +53,8 @@ get_vertex_index(nir_builder *b, int input_index, struct lower_vs_inputs_state *
          index = instance_id;
       } else {
          nir_def *offset = nir_imm_int(b, input_index * 16);
-         nir_def *divisor = nir_load_ubo(b, 4, 32, s->instance_divisor_constbuf, offset,
-                                             .range = ~0);
+         nir_def *divisor =
+            nir_load_ubo(b, 4, 32, s->instance_divisor_constbuf, offset, .range = ~0);
 
          /* The faster NUW version doesn't work when InstanceID == UINT_MAX.
           * Such InstanceID might not be achievable in a reasonable time though.
@@ -95,8 +93,7 @@ get_vertex_index_for_all_inputs(nir_shader *nir, struct lower_vs_inputs_state *s
 }
 
 static void
-load_vs_input_from_blit_sgpr(nir_builder *b, unsigned input_index,
-                             struct lower_vs_inputs_state *s,
+load_vs_input_from_blit_sgpr(nir_builder *b, unsigned input_index, struct lower_vs_inputs_state *s,
                              nir_def *out[4])
 {
    nir_def *vertex_id = nir_load_vertex_id_zero_base(b);
@@ -228,8 +225,8 @@ opencoded_load_format(nir_builder *b, nir_def *rsrc, nir_def *vindex,
 
       /* Further split dwords and shorts if required */
       if (log_recombine < 0) {
-         for (unsigned src = load_num_channels, dst = load_num_channels << -log_recombine;
-              src > 0; --src) {
+         for (unsigned src = load_num_channels, dst = load_num_channels << -log_recombine; src > 0;
+              --src) {
             unsigned dst_bits = 1 << (3 + load_log_size + log_recombine);
             nir_def *loaded = loads[src - 1];
             for (unsigned i = 1 << -log_recombine; i > 0; --i, --dst) {
@@ -353,9 +350,9 @@ opencoded_load_format(nir_builder *b, nir_def *rsrc, nir_def *vindex,
 
    while (num_channels < 4) {
       unsigned pad_value = num_channels == 3 ? 1 : 0;
-      loads[num_channels] =
-         format == AC_FETCH_FORMAT_UINT || format == AC_FETCH_FORMAT_SINT ?
-         nir_imm_int(b, pad_value) : nir_imm_float(b, pad_value);
+      loads[num_channels] = format == AC_FETCH_FORMAT_UINT || format == AC_FETCH_FORMAT_SINT
+                               ? nir_imm_int(b, pad_value)
+                               : nir_imm_float(b, pad_value);
       num_channels++;
    }
 
@@ -370,8 +367,8 @@ opencoded_load_format(nir_builder *b, nir_def *rsrc, nir_def *vindex,
 
 static void
 load_vs_input_from_vertex_buffer(nir_builder *b, unsigned input_index,
-                                 struct lower_vs_inputs_state *s,
-                                 nir_intrinsic_instr *intr, nir_def *out[4])
+                                 struct lower_vs_inputs_state *s, nir_intrinsic_instr *intr,
+                                 nir_def *out[4])
 {
    const struct si_shader_selector *sel = s->shader->selector;
    const union si_shader_key *key = &s->shader->key;
@@ -380,8 +377,8 @@ load_vs_input_from_vertex_buffer(nir_builder *b, unsigned input_index,
    nir_def *vb_desc, *soffset = NULL;
    nir_def *zero = nir_imm_int(b, 0);
    unsigned vb_desc_load_index = 0;
-   nir_def *vertex_buffer_desc_list = si_nir_load_addr32_arg(s->shader->selector->screen, s->args,
-                                                             b, s->args->ac.vertex_buffers);
+   nir_def *vertex_buffer_desc_list =
+      si_nir_load_addr32_arg(s->shader->selector->screen, s->args, b, s->args->ac.vertex_buffers);
 
    if (s->shader->selector->screen->info.gfx_level >= GFX13) {
       /* Layout in user SGPRs. The VB descriptor list uses the same layout for each consecutive
@@ -421,8 +418,8 @@ load_vs_input_from_vertex_buffer(nir_builder *b, unsigned input_index,
           * and the load/store vectorizer will merge it with other SMEM loads.
           */
          nir_def *format_dwords =
-            ac_nir_load_smem(b, 4, vertex_buffer_desc_list, nir_imm_int(b, vb_format_desc * 16),
-                             16, ACCESS_CAN_SPECULATE);
+            ac_nir_load_smem(b, 4, vertex_buffer_desc_list, nir_imm_int(b, vb_format_desc * 16), 16,
+                             ACCESS_CAN_SPECULATE);
          /* soffset contains the format dword. */
          soffset = nir_channel(b, format_dwords, 3 - index % 4);
       }
@@ -444,8 +441,7 @@ load_vs_input_from_vertex_buffer(nir_builder *b, unsigned input_index,
       vb_desc = ac_nir_load_arg(b, &s->args->ac, vb_descriptor);
    } else {
       vb_desc = ac_nir_load_smem(b, 4, vertex_buffer_desc_list,
-                                 nir_imm_int(b, vb_desc_load_index * 16), 16,
-                                 ACCESS_CAN_SPECULATE);
+                                 nir_imm_int(b, vb_desc_load_index * 16), 16, ACCESS_CAN_SPECULATE);
    }
 
    nir_def *vertex_index = s->vertex_index[input_index];
@@ -456,8 +452,7 @@ load_vs_input_from_vertex_buffer(nir_builder *b, unsigned input_index,
     */
    bool opencode = key->ge.mono.vs_fetch_opencode & (1 << input_index);
    union si_vs_fix_fetch fix_fetch = key->ge.mono.vs_fix_fetch[input_index];
-   if (opencode ||
-       (fix_fetch.u.log_size == 3 && fix_fetch.u.format == AC_FETCH_FORMAT_FLOAT) ||
+   if (opencode || (fix_fetch.u.log_size == 3 && fix_fetch.u.format == AC_FETCH_FORMAT_FLOAT) ||
        fix_fetch.u.log_size == 2) {
       opencoded_load_format(b, vb_desc, vertex_index, fix_fetch, !opencode,
                             sel->screen->info.gfx_level, out);
@@ -499,12 +494,11 @@ load_vs_input_from_vertex_buffer(nir_builder *b, unsigned input_index,
    }
 
    for (unsigned i = 0; i < num_fetches; ++i) {
-      fetches[i] = nir_load_buffer_amd(b, channels_per_fetch, bit_size, vb_desc,
-                                       zero, soffset, vertex_index,
-                                       .base = fetch_stride * i,
-                                       .access = ACCESS_USES_FORMAT_AMD | ACCESS_CAN_REORDER |
-                                                 ACCESS_CAN_SPECULATE,
-                                       .dest_type = nir_intrinsic_dest_type(intr));
+      fetches[i] = nir_load_buffer_amd(
+         b, channels_per_fetch, bit_size, vb_desc, zero, soffset, vertex_index,
+         .base = fetch_stride * i,
+         .access = ACCESS_USES_FORMAT_AMD | ACCESS_CAN_REORDER | ACCESS_CAN_SPECULATE,
+         .dest_type = nir_intrinsic_dest_type(intr));
    }
 
    if (num_fetches == 1 && channels_per_fetch > 1) {
@@ -609,7 +603,5 @@ si_nir_lower_vs_inputs(nir_shader *nir, struct si_shader *shader, struct si_shad
    if (!nir->info.vs.blit_sgprs_amd)
       get_vertex_index_for_all_inputs(nir, &state);
 
-   return nir_shader_intrinsics_pass(nir, lower_vs_input_instr,
-                                       nir_metadata_control_flow,
-                                       &state);
+   return nir_shader_intrinsics_pass(nir, lower_vs_input_instr, nir_metadata_control_flow, &state);
 }

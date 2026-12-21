@@ -12,29 +12,31 @@ extern "C" {
 #endif
 
 /* ring size should be power of 2 and enough to hold AMDGPU_FENCE_RING_SIZE ibs */
-#define AMDGPU_USERQ_RING_SIZE 0x10000
-#define AMDGPU_USERQ_RING_SIZE_DW (AMDGPU_USERQ_RING_SIZE >> 2)
+#define AMDGPU_USERQ_RING_SIZE         0x10000
+#define AMDGPU_USERQ_RING_SIZE_DW      (AMDGPU_USERQ_RING_SIZE >> 2)
 #define AMDGPU_USERQ_RING_SIZE_DW_MASK (AMDGPU_USERQ_RING_SIZE_DW - 1)
 
 #define AMDGPU_USERQ_DOORBELL_INDEX_GFX     0x08D
 #define AMDGPU_USERQ_DOORBELL_INDEX_COMPUTE 4
 #define AMDGPU_USERQ_DOORBELL_INDEX_SDMA    0x100
 
-#define amdgpu_pkt_begin() uint32_t *__ring_ptr = userq->ring_ptr; \
+#define amdgpu_pkt_begin()                                                                         \
+   uint32_t *__ring_ptr = userq->ring_ptr;                                                         \
    uint64_t __next_wptr = userq->next_wptr;
 
-#define amdgpu_pkt_add_dw(value) do { \
-   *(__ring_ptr + (__next_wptr & AMDGPU_USERQ_RING_SIZE_DW_MASK)) = value; \
-   __next_wptr++; \
-} while (0)
+#define amdgpu_pkt_add_dw(value)                                                                   \
+   do {                                                                                            \
+      *(__ring_ptr + (__next_wptr & AMDGPU_USERQ_RING_SIZE_DW_MASK)) = value;                      \
+      __next_wptr++;                                                                               \
+   } while (0)
 
-#define amdgpu_pkt_end() do { \
-   assert(__next_wptr - *userq->user_fence_ptr <= AMDGPU_USERQ_RING_SIZE_DW); \
-   userq->next_wptr = __next_wptr; \
-} while (0)
+#define amdgpu_pkt_end()                                                                           \
+   do {                                                                                            \
+      assert(__next_wptr - *userq->user_fence_ptr <= AMDGPU_USERQ_RING_SIZE_DW);                   \
+      userq->next_wptr = __next_wptr;                                                              \
+   } while (0)
 
-#define amdgpu_pkt_get_ptr_skip_dw() \
-   (__ring_ptr + (__next_wptr++ & AMDGPU_USERQ_RING_SIZE_DW_MASK))
+#define amdgpu_pkt_get_ptr_skip_dw() (__ring_ptr + (__next_wptr++ & AMDGPU_USERQ_RING_SIZE_DW_MASK))
 
 #define amdgpu_pkt_get_next_wptr() __next_wptr
 
@@ -125,14 +127,11 @@ amdgpu_userq_dw_to_native_unit(const struct amdgpu_userq *userq, uint64_t value)
    return userq->ip_type == AMD_IP_SDMA ? value << 2 : value;
 }
 
-void
-amdgpu_userq_start_job_log_thread(struct amdgpu_winsys *aws);
+void amdgpu_userq_start_job_log_thread(struct amdgpu_winsys *aws);
 
-bool
-amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum amd_ip_type ip_type,
-                  unsigned queue_index);
-void
-amdgpu_userq_deinit(struct amdgpu_winsys *aws, struct amdgpu_userq *userq);
+bool amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq,
+                       enum amd_ip_type ip_type, unsigned queue_index);
+void amdgpu_userq_deinit(struct amdgpu_winsys *aws, struct amdgpu_userq *userq);
 
 void amdgpu_userq_init_functions(struct amdgpu_screen_winsys *sws);
 

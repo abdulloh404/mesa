@@ -10,9 +10,9 @@
 
 #include "pipebuffer/pb_cache.h"
 #include "util/pb_slab.h"
-#include "winsys/radeon_winsys.h"
 #include "util/simple_mtx.h"
 #include "util/u_queue.h"
+#include "winsys/radeon_winsys.h"
 #include "ac_linux_drm.h"
 #include "amdgpu_userq.h"
 
@@ -126,12 +126,14 @@ enum amdgpu_queue_index {
    AMDGPU_QUEUE_USES_ALT_FENCE = INT_MAX,
 };
 
-static inline enum amdgpu_queue_index amdgpu_ip_to_queue_index(enum amd_ip_type type, unsigned ctx_flags)
+static inline enum amdgpu_queue_index
+amdgpu_ip_to_queue_index(enum amd_ip_type type, unsigned ctx_flags)
 {
    switch (type) {
    case AMD_IP_GFX:
-      return  (ctx_flags & (PIPE_CONTEXT_HIGH_PRIORITY | PIPE_CONTEXT_REALTIME_PRIORITY)) ?
-         AMDGPU_QUEUE_GFX_HIGH_PRIO : AMDGPU_QUEUE_GFX;
+      return (ctx_flags & (PIPE_CONTEXT_HIGH_PRIORITY | PIPE_CONTEXT_REALTIME_PRIORITY))
+                ? AMDGPU_QUEUE_GFX_HIGH_PRIO
+                : AMDGPU_QUEUE_GFX;
    case AMD_IP_COMPUTE:
       return AMDGPU_QUEUE_COMPUTE;
    case AMD_IP_SDMA:
@@ -215,7 +217,9 @@ struct amdgpu_seq_no_fences {
 };
 
 /* valid_fence_mask should have 1 bit for each queue. */
-static_assert(sizeof(((struct amdgpu_seq_no_fences*)NULL)->valid_fence_mask) * 8 >= AMDGPU_MAX_QUEUES, "");
+static_assert(sizeof(((struct amdgpu_seq_no_fences *)NULL)->valid_fence_mask) * 8 >=
+                 AMDGPU_MAX_QUEUES,
+              "");
 
 /* One struct amdgpu_winsys is created for one gpu in amdgpu_winsys_create(). */
 struct amdgpu_winsys {
@@ -229,7 +233,7 @@ struct amdgpu_winsys {
    bool userq_job_log; /* enable userq job log thread */
 
    struct pb_cache bo_cache;
-   struct pb_slabs bo_slabs;  /* Slab allocator. */
+   struct pb_slabs bo_slabs; /* Slab allocator. */
 
    ac_drm_device *dev;
 
@@ -305,7 +309,7 @@ struct amdgpu_winsys {
 static inline struct amdgpu_screen_winsys *
 amdgpu_screen_winsys(struct radeon_winsys *base)
 {
-   return (struct amdgpu_screen_winsys*)base;
+   return (struct amdgpu_screen_winsys *)base;
 }
 
 static inline struct amdgpu_winsys *

@@ -6,32 +6,33 @@
  */
 
 #include "gfx/si_gfx.h"
-#include "si_build_pm4.h"
-#include "si_pipe.h"
-#include "sid.h"
 #include "util/os_time.h"
 #include "util/u_log.h"
 #include "util/u_upload_mgr.h"
 #include "ac_cmdbuf_cp.h"
 #include "ac_debug.h"
+#include "si_build_pm4.h"
+#include "si_pipe.h"
 #include "si_utrace.h"
+#include "sid.h"
 
-void si_reset_debug_log_buffer(struct si_context *sctx)
+void
+si_reset_debug_log_buffer(struct si_context *sctx)
 {
 #if SHADER_DEBUG_LOG
    /* Create and bind the debug log buffer. */
    unsigned size = 256 * 16 + 4;
    struct pipe_resource *buf = &si_aligned_buffer_create(sctx->b.screen, SI_RESOURCE_FLAG_CLEAR,
-                                                         PIPE_USAGE_STAGING, size, 256)->b.b;
+                                                         PIPE_USAGE_STAGING, size, 256)
+                                   ->b.b;
    si_set_internal_shader_buffer(sctx, SI_RING_SHADER_LOG,
-                                 &(struct pipe_shader_buffer){
-                                    .buffer = buf,
-                                    .buffer_size = size});
+                                 &(struct pipe_shader_buffer){.buffer = buf, .buffer_size = size});
    pipe_resource_reference(&buf, NULL);
 #endif
 }
 
-static void si_dump_debug_log(struct si_context *sctx, bool sync)
+static void
+si_dump_debug_log(struct si_context *sctx, bool sync)
 {
    struct pipe_resource *buf = sctx->internal_bindings.buffers[SI_RING_SHADER_LOG];
    if (!buf)
@@ -51,8 +52,7 @@ static void si_dump_debug_log(struct si_context *sctx, bool sync)
    fprintf(stderr, "Reading shader log...\n");
 
    uint32_t *map = pipe_buffer_map(&sctx->b, buf,
-                                   PIPE_MAP_READ | (sync ? 0 : PIPE_MAP_UNSYNCHRONIZED),
-                                   &transfer);
+                                   PIPE_MAP_READ | (sync ? 0 : PIPE_MAP_UNSYNCHRONIZED), &transfer);
    unsigned num = map[0];
    fprintf(stderr, "Shader log items: %u\n", num);
 
@@ -61,22 +61,22 @@ static void si_dump_debug_log(struct si_context *sctx, bool sync)
       return;
    }
 
-
    unsigned first = num > max_entries ? num - max_entries : 0;
    map++;
 
    for (unsigned i = first; i < num; i++) {
       unsigned idx = i % max_entries;
 
-      fprintf(stderr, "   [%u(%u)] = {%u, %u, %u, %u}\n", i, idx,
-              map[idx * 4], map[idx * 4 + 1], map[idx * 4 + 2], map[idx * 4 + 3]);
+      fprintf(stderr, "   [%u(%u)] = {%u, %u, %u, %u}\n", i, idx, map[idx * 4], map[idx * 4 + 1],
+              map[idx * 4 + 2], map[idx * 4 + 3]);
    }
    pipe_buffer_unmap(&sctx->b, transfer);
 
    si_reset_debug_log_buffer(sctx);
 }
 
-void si_flush_gfx_cs(struct si_context *ctx, unsigned flags, struct pipe_fence_handle **fence)
+void
+si_flush_gfx_cs(struct si_context *ctx, unsigned flags, struct pipe_fence_handle **fence)
 {
    struct radeon_cmdbuf *cs = &ctx->gfx_cs;
    struct radeon_winsys *ws = ctx->ws;
@@ -104,8 +104,7 @@ void si_flush_gfx_cs(struct si_context *ctx, unsigned flags, struct pipe_fence_h
       /* Random hangs without waiting for shaders and flushing cache */
       wait_flags |= wait_ps_cs | AC_BARRIER_INV_L2;
    } else if (!(flags & RADEON_FLUSH_START_NEXT_GFX_IB_NOW) ||
-              ((flags & RADEON_FLUSH_TOGGLE_SECURE_SUBMISSION) &&
-                !ws->cs_is_secure(cs))) {
+              ((flags & RADEON_FLUSH_TOGGLE_SECURE_SUBMISSION) && !ws->cs_is_secure(cs))) {
       /* TODO: this workaround fixes subtitles rendering with mpv -vo=vaapi and
        * tmz but shouldn't be necessary.
        */
@@ -123,8 +122,7 @@ void si_flush_gfx_cs(struct si_context *ctx, unsigned flags, struct pipe_fence_h
    /* Non-aux contexts must set up no-op API dispatch on GPU resets. This is
     * similar to si_get_reset_status but here we can ignore soft-recoveries,
     * while si_get_reset_status can't. */
-   if (!(ctx->context_flags & SI_CONTEXT_FLAG_AUX) &&
-       ctx->device_reset_callback.reset) {
+   if (!(ctx->context_flags & SI_CONTEXT_FLAG_AUX) && ctx->device_reset_callback.reset) {
       enum pipe_reset_status status = ctx->ws->ctx_query_reset_status(ctx->ctx, true, NULL, NULL);
       if (status != PIPE_NO_RESET)
          ctx->device_reset_callback.reset(ctx->device_reset_callback.data, status);
@@ -244,7 +242,8 @@ void si_flush_gfx_cs(struct si_context *ctx, unsigned flags, struct pipe_fence_h
 #endif
 }
 
-static void si_begin_gfx_cs_debug(struct si_context *ctx)
+static void
+si_begin_gfx_cs_debug(struct si_context *ctx)
 {
    static const uint32_t zeros[1];
    assert(!ctx->current_saved_cs);
@@ -273,8 +272,9 @@ static void si_begin_gfx_cs_debug(struct si_context *ctx)
                              RADEON_USAGE_READWRITE | RADEON_PRIO_FENCE_TRACE);
 }
 
-void si_install_draw_wrapper(struct si_context *sctx, pipe_draw_func wrapper,
-                             pipe_draw_vertex_state_func vstate_wrapper)
+void
+si_install_draw_wrapper(struct si_context *sctx, pipe_draw_func wrapper,
+                        pipe_draw_vertex_state_func vstate_wrapper)
 {
    if (wrapper) {
       if (wrapper != sctx->b.draw_vbo) {
@@ -292,41 +292,42 @@ void si_install_draw_wrapper(struct si_context *sctx, pipe_draw_func wrapper,
    }
 }
 
-static int si_tmz_preamble(struct si_context *sctx)
+static int
+si_tmz_preamble(struct si_context *sctx)
 {
    int secure = si_gfx_resources_check_encrypted(sctx);
    if ((secure == 1) != sctx->ws->cs_is_secure(&sctx->gfx_cs)) {
-      si_flush_gfx_cs(sctx, RADEON_FLUSH_ASYNC_START_NEXT_GFX_IB_NOW |
-                            RADEON_FLUSH_TOGGLE_SECURE_SUBMISSION, NULL);
+      si_flush_gfx_cs(
+         sctx, RADEON_FLUSH_ASYNC_START_NEXT_GFX_IB_NOW | RADEON_FLUSH_TOGGLE_SECURE_SUBMISSION,
+         NULL);
    }
    return secure;
 }
 
-static void si_draw_vbo_tmz_preamble(struct pipe_context *ctx,
-                                     const struct pipe_draw_info *info,
-                                     unsigned drawid_offset,
-                                     const struct pipe_draw_indirect_info *indirect,
-                                     const struct pipe_draw_start_count_bias *draws,
-                                     unsigned num_draws) {
+static void
+si_draw_vbo_tmz_preamble(struct pipe_context *ctx, const struct pipe_draw_info *info,
+                         unsigned drawid_offset, const struct pipe_draw_indirect_info *indirect,
+                         const struct pipe_draw_start_count_bias *draws, unsigned num_draws)
+{
    struct si_context *sctx = (struct si_context *)ctx;
 
    if (si_tmz_preamble(sctx) >= 0)
       sctx->real_draw_vbo(ctx, info, drawid_offset, indirect, draws, num_draws);
 }
 
-static void si_draw_vstate_tmz_preamble(struct pipe_context *ctx,
-                                        struct pipe_vertex_state *state,
-                                        uint32_t partial_velem_mask,
-                                        struct pipe_draw_vertex_state_info info,
-                                        const struct pipe_draw_start_count_bias *draws,
-                                        unsigned num_draws) {
+static void
+si_draw_vstate_tmz_preamble(struct pipe_context *ctx, struct pipe_vertex_state *state,
+                            uint32_t partial_velem_mask, struct pipe_draw_vertex_state_info info,
+                            const struct pipe_draw_start_count_bias *draws, unsigned num_draws)
+{
    struct si_context *sctx = (struct si_context *)ctx;
 
    if (si_tmz_preamble(sctx) >= 0)
       sctx->real_draw_vertex_state(ctx, state, partial_velem_mask, info, draws, num_draws);
 }
 
-void si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs)
+void
+si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs)
 {
    unsigned new_barrier_flags;
    bool is_secure = false;
@@ -346,20 +347,16 @@ void si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs)
       is_secure = ctx->ws->cs_is_secure(&ctx->gfx_cs);
 
       if (is_secure && !ctx->screen->attribute_pos_prim_ring_tmz) {
-         ctx->screen->attribute_pos_prim_ring_tmz =
-            si_aligned_buffer_create(&ctx->screen->b,
-                                     PIPE_RESOURCE_FLAG_UNMAPPABLE |
-                                     SI_RESOURCE_FLAG_32BIT |
-                                     SI_RESOURCE_FLAG_DRIVER_INTERNAL |
-                                     PIPE_RESOURCE_FLAG_ENCRYPTED |
-                                     SI_RESOURCE_FLAG_DISCARDABLE,
-                                     PIPE_USAGE_DEFAULT,
-                                     ctx->screen->info.total_attribute_pos_prim_ring_size,
-                                     2 * 1024 * 1024);
+         ctx->screen->attribute_pos_prim_ring_tmz = si_aligned_buffer_create(
+            &ctx->screen->b,
+            PIPE_RESOURCE_FLAG_UNMAPPABLE | SI_RESOURCE_FLAG_32BIT |
+               SI_RESOURCE_FLAG_DRIVER_INTERNAL | PIPE_RESOURCE_FLAG_ENCRYPTED |
+               SI_RESOURCE_FLAG_DISCARDABLE,
+            PIPE_USAGE_DEFAULT, ctx->screen->info.total_attribute_pos_prim_ring_size,
+            2 * 1024 * 1024);
       }
 
-      si_install_draw_wrapper(ctx, si_draw_vbo_tmz_preamble,
-                              si_draw_vstate_tmz_preamble);
+      si_install_draw_wrapper(ctx, si_draw_vbo_tmz_preamble, si_draw_vstate_tmz_preamble);
    }
 
    if (ctx->is_debug)
@@ -384,8 +381,8 @@ void si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs)
     * TODO: Do we also need to invalidate CB & DB caches?
     * TODO: figure out why the automatic invalidation isn't enough on gfx10+
     */
-   new_barrier_flags = AC_BARRIER_INV_L2 | AC_BARRIER_INV_ICACHE | AC_BARRIER_INV_SMEM |
-                       AC_BARRIER_INV_VMEM;
+   new_barrier_flags =
+      AC_BARRIER_INV_L2 | AC_BARRIER_INV_ICACHE | AC_BARRIER_INV_SMEM | AC_BARRIER_INV_VMEM;
 
    /* Disable pipeline stats if there are no active queries. */
    if (ctx->num_hw_pipestat_streamout_queries)
@@ -401,9 +398,8 @@ void si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs)
    if (ctx->screen->info.has_vgt_flush_ngg_legacy_bug && !ctx->ngg)
       new_barrier_flags |= AC_BARRIER_VGT_FLUSH;
 
-   si_clear_and_set_barrier_flags(ctx,
-                            AC_BARRIER_PIPELINESTAT_START | AC_BARRIER_PIPELINESTAT_STOP,
-                            new_barrier_flags);
+   si_clear_and_set_barrier_flags(ctx, AC_BARRIER_PIPELINESTAT_START | AC_BARRIER_PIPELINESTAT_STOP,
+                                  new_barrier_flags);
    si_mark_atom_dirty(ctx, &ctx->atoms.s.spi_ge_ring_state);
 
    if (ctx->screen->attribute_pos_prim_ring && !is_secure) {
@@ -434,8 +430,8 @@ void si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs)
 
    /* The CS initialization should be emitted before everything else. */
    if (ctx->cs_preamble_state) {
-      struct si_pm4_state *preamble = is_secure ? ctx->cs_preamble_state_tmz :
-                                                  ctx->cs_preamble_state;
+      struct si_pm4_state *preamble =
+         is_secure ? ctx->cs_preamble_state_tmz : ctx->cs_preamble_state;
       radeon_begin(&ctx->gfx_cs);
       radeon_emit_array(preamble->base.pm4, preamble->base.ndw);
       radeon_end();
@@ -477,8 +473,7 @@ void si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs)
    /* CLEAR_STATE disables all colorbuffers, so only enable bound ones. */
    bool has_clear_state = ctx->screen->info.has_clear_state;
    if (has_clear_state) {
-      ctx->framebuffer.dirty_cbufs =
-            BITFIELD_MASK(ctx->framebuffer.state.nr_cbufs);
+      ctx->framebuffer.dirty_cbufs = BITFIELD_MASK(ctx->framebuffer.state.nr_cbufs);
       /* CLEAR_STATE disables the zbuffer, so only enable it if it's bound. */
       ctx->framebuffer.dirty_zsbuf = ctx->framebuffer.state.zsbuf.texture != NULL;
    } else {
@@ -583,12 +578,14 @@ void si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs)
    ctx->task_state_init_emitted = false;
 }
 
-void si_trace_emit(struct si_context *sctx)
+void
+si_trace_emit(struct si_context *sctx)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    uint32_t trace_id = ++sctx->current_saved_cs->trace_id;
 
-   si_cp_write_data(sctx, sctx->current_saved_cs->trace_buf, 0, 4, V_371_MEMORY, V_371_MICRO_ENGINE, &trace_id);
+   si_cp_write_data(sctx, sctx->current_saved_cs->trace_buf, 0, 4, V_371_MEMORY, V_371_MICRO_ENGINE,
+                    &trace_id);
 
    ac_emit_cp_nop(&cs->current, AC_ENCODE_TRACE_POINT(trace_id));
 
@@ -597,10 +594,11 @@ void si_trace_emit(struct si_context *sctx)
 }
 
 /* timestamp logging for u_trace: */
-void si_emit_ts(struct si_context *sctx, struct si_resource* buffer, unsigned int offset)
+void
+si_emit_ts(struct si_context *sctx, struct si_resource *buffer, unsigned int offset)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    uint64_t va = buffer->gpu_address + offset;
    si_cp_release_mem(sctx, cs, V_028A90_BOTTOM_OF_PIPE_TS, 0, EOP_DST_SEL_MEM, EOP_INT_SEL_NONE,
-                        EOP_DATA_SEL_TIMESTAMP, buffer, va, 0, PIPE_QUERY_TIMESTAMP);
+                     EOP_DATA_SEL_TIMESTAMP, buffer, va, 0, PIPE_QUERY_TIMESTAMP);
 }

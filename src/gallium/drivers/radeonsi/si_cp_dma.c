@@ -4,28 +4,29 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_pipe.h"
 #include "gfx/si_gfx.h"
-#include "sid.h"
-#include "si_build_pm4.h"
 #include "ac_cmdbuf_cp.h"
+#include "si_build_pm4.h"
+#include "si_pipe.h"
+#include "sid.h"
 
 /* Set this if you want the ME to wait until CP DMA is done.
  * It should be set on the last CP DMA packet. */
-#define CP_DMA_SYNC        (1 << 0)
+#define CP_DMA_SYNC (1 << 0)
 
 /* Set this if the source data was used as a destination in a previous CP DMA
  * packet. It's for preventing a read-after-write (RAW) hazard between two
  * CP DMA packets. */
-#define CP_DMA_RAW_WAIT    (1 << 1)
-#define CP_DMA_CLEAR       (1 << 2)
+#define CP_DMA_RAW_WAIT (1 << 1)
+#define CP_DMA_CLEAR    (1 << 2)
 
 /* The max number of bytes that can be copied per packet. */
-static inline unsigned cp_dma_max_byte_count(struct si_context *sctx)
+static inline unsigned
+cp_dma_max_byte_count(struct si_context *sctx)
 {
-   unsigned max =
-      sctx->gfx_level >= GFX11 ? 32767 :
-      sctx->gfx_level >= GFX9 ? S_506_BYTE_COUNT(~0u) : S_415_BYTE_COUNT(~0u);
+   unsigned max = sctx->gfx_level >= GFX11  ? 32767
+                  : sctx->gfx_level >= GFX9 ? S_506_BYTE_COUNT(~0u)
+                                            : S_415_BYTE_COUNT(~0u);
 
    /* make it aligned for optimal performance */
    return max & ~(SI_CPDMA_ALIGNMENT - 1);
@@ -35,8 +36,9 @@ static inline unsigned cp_dma_max_byte_count(struct si_context *sctx)
  * a buffer. The size must fit in bits [20:0]. If CP_DMA_CLEAR is set, src_va is a 32-bit
  * clear value.
  */
-static void si_emit_cp_dma(struct si_context *sctx, struct radeon_cmdbuf *cs, uint64_t dst_va,
-                           uint64_t src_va, unsigned size, unsigned flags)
+static void
+si_emit_cp_dma(struct si_context *sctx, struct radeon_cmdbuf *cs, uint64_t dst_va, uint64_t src_va,
+               unsigned size, unsigned flags)
 {
    uint32_t header = 0, command = 0;
 
@@ -96,7 +98,8 @@ static void si_emit_cp_dma(struct si_context *sctx, struct radeon_cmdbuf *cs, ui
    radeon_end();
 }
 
-void si_cp_dma_wait_for_idle(struct si_context *sctx, struct radeon_cmdbuf *cs)
+void
+si_cp_dma_wait_for_idle(struct si_context *sctx, struct radeon_cmdbuf *cs)
 {
    /* Issue a dummy DMA that copies zero bytes.
     *
@@ -107,9 +110,10 @@ void si_cp_dma_wait_for_idle(struct si_context *sctx, struct radeon_cmdbuf *cs)
    si_emit_cp_dma(sctx, cs, 0, 0, 0, CP_DMA_SYNC);
 }
 
-static void si_cp_dma_prepare(struct si_context *sctx, struct pipe_resource *dst,
-                              struct pipe_resource *src, unsigned byte_count,
-                              uint64_t remaining_size, bool *is_first, unsigned *packet_flags)
+static void
+si_cp_dma_prepare(struct si_context *sctx, struct pipe_resource *dst, struct pipe_resource *src,
+                  unsigned byte_count, uint64_t remaining_size, bool *is_first,
+                  unsigned *packet_flags)
 {
    si_need_gfx_cs_space(sctx, 0, 0);
 
@@ -138,9 +142,9 @@ static void si_cp_dma_prepare(struct si_context *sctx, struct pipe_resource *dst
       *packet_flags |= CP_DMA_SYNC;
 }
 
-void si_cp_dma_clear_buffer(struct si_context *sctx, struct radeon_cmdbuf *cs,
-                            struct pipe_resource *dst, uint64_t offset, uint64_t size,
-                            unsigned value)
+void
+si_cp_dma_clear_buffer(struct si_context *sctx, struct radeon_cmdbuf *cs, struct pipe_resource *dst,
+                       uint64_t offset, uint64_t size, unsigned value)
 {
    struct si_resource *sdst = si_resource(dst);
    uint64_t va = sdst->gpu_address + offset;
@@ -182,7 +186,8 @@ void si_cp_dma_clear_buffer(struct si_context *sctx, struct radeon_cmdbuf *cs,
  *
  * \param size  Remaining size to the CP DMA alignment.
  */
-static void si_cp_dma_realign_engine(struct si_context *sctx, unsigned size, bool *is_first)
+static void
+si_cp_dma_realign_engine(struct si_context *sctx, unsigned size, bool *is_first)
 {
    uint64_t va;
    unsigned dma_flags = 0;
@@ -195,10 +200,11 @@ static void si_cp_dma_realign_engine(struct si_context *sctx, unsigned size, boo
     */
    if (!sctx->scratch_buffer || sctx->scratch_buffer->b.b.width0 < scratch_size) {
       si_resource_reference(&sctx->scratch_buffer, NULL);
-      sctx->scratch_buffer = si_aligned_buffer_create(&sctx->screen->b,
-                                                      PIPE_RESOURCE_FLAG_UNMAPPABLE | SI_RESOURCE_FLAG_DRIVER_INTERNAL |
-                                                      SI_RESOURCE_FLAG_DISCARDABLE,
-                                                      PIPE_USAGE_DEFAULT, scratch_size, 256);
+      sctx->scratch_buffer =
+         si_aligned_buffer_create(&sctx->screen->b,
+                                  PIPE_RESOURCE_FLAG_UNMAPPABLE | SI_RESOURCE_FLAG_DRIVER_INTERNAL |
+                                     SI_RESOURCE_FLAG_DISCARDABLE,
+                                  PIPE_USAGE_DEFAULT, scratch_size, 256);
       if (!sctx->scratch_buffer)
          return;
 
@@ -215,9 +221,9 @@ static void si_cp_dma_realign_engine(struct si_context *sctx, unsigned size, boo
 /**
  * Do memcpy between buffers using CP DMA.
  */
-void si_cp_dma_copy_buffer(struct si_context *sctx, struct pipe_resource *dst,
-                           struct pipe_resource *src, uint64_t dst_offset, uint64_t src_offset,
-                           unsigned size)
+void
+si_cp_dma_copy_buffer(struct si_context *sctx, struct pipe_resource *dst, struct pipe_resource *src,
+                      uint64_t dst_offset, uint64_t src_offset, unsigned size)
 {
    assert(size);
    assert(dst && src);
@@ -263,8 +269,9 @@ void si_cp_dma_copy_buffer(struct si_context *sctx, struct pipe_resource *dst,
       bool secure = si_resource(src)->flags & RADEON_FLAG_ENCRYPTED;
       assert(!secure || si_resource(dst)->flags & RADEON_FLAG_ENCRYPTED);
       if (secure != sctx->ws->cs_is_secure(&sctx->gfx_cs)) {
-         si_flush_gfx_cs(sctx, RADEON_FLUSH_ASYNC_START_NEXT_GFX_IB_NOW |
-                               RADEON_FLUSH_TOGGLE_SECURE_SUBMISSION, NULL);
+         si_flush_gfx_cs(
+            sctx, RADEON_FLUSH_ASYNC_START_NEXT_GFX_IB_NOW | RADEON_FLUSH_TOGGLE_SECURE_SUBMISSION,
+            NULL);
       }
    }
 
@@ -280,8 +287,8 @@ void si_cp_dma_copy_buffer(struct si_context *sctx, struct pipe_resource *dst,
       if (!byte_count)
          continue;
 
-      si_cp_dma_prepare(sctx, dst, src, byte_count, size + skipped_size + realign_size,
-                        &is_first, &dma_flags);
+      si_cp_dma_prepare(sctx, dst, src, byte_count, size + skipped_size + realign_size, &is_first,
+                        &dma_flags);
 
       si_emit_cp_dma(sctx, &sctx->gfx_cs, main_dst_offset, main_src_offset, byte_count, dma_flags);
 
@@ -294,8 +301,8 @@ void si_cp_dma_copy_buffer(struct si_context *sctx, struct pipe_resource *dst,
    if (skipped_size) {
       unsigned dma_flags = 0;
 
-      si_cp_dma_prepare(sctx, dst, src, skipped_size, skipped_size + realign_size,
-                        &is_first, &dma_flags);
+      si_cp_dma_prepare(sctx, dst, src, skipped_size, skipped_size + realign_size, &is_first,
+                        &dma_flags);
 
       si_emit_cp_dma(sctx, &sctx->gfx_cs, dst_offset, src_offset, skipped_size, dma_flags);
    }
@@ -307,8 +314,9 @@ void si_cp_dma_copy_buffer(struct si_context *sctx, struct pipe_resource *dst,
    sctx->num_cp_dma_calls++;
 }
 
-void si_cp_write_data(struct si_context *sctx, struct si_resource *buf, unsigned offset,
-                      unsigned size, unsigned dst_sel, unsigned engine, const void *data)
+void
+si_cp_write_data(struct si_context *sctx, struct si_resource *buf, unsigned offset, unsigned size,
+                 unsigned dst_sel, unsigned engine, const void *data)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
@@ -321,13 +329,14 @@ void si_cp_write_data(struct si_context *sctx, struct si_resource *buf, unsigned
    radeon_add_to_buffer_list(sctx, cs, buf, RADEON_USAGE_WRITE | RADEON_PRIO_CP_DMA);
    uint64_t va = buf->gpu_address + offset;
 
-   ac_emit_cp_write_data(&cs->current, engine, dst_sel, va, size / 4,
-                         (const uint32_t *)data, false);
+   ac_emit_cp_write_data(&cs->current, engine, dst_sel, va, size / 4, (const uint32_t *)data,
+                         false);
 }
 
-void si_cp_copy_data(struct si_context *sctx, struct radeon_cmdbuf *cs, unsigned dst_sel,
-                     struct si_resource *dst, unsigned dst_offset, unsigned src_sel,
-                     struct si_resource *src, unsigned src_offset)
+void
+si_cp_copy_data(struct si_context *sctx, struct radeon_cmdbuf *cs, unsigned dst_sel,
+                struct si_resource *dst, unsigned dst_offset, unsigned src_sel,
+                struct si_resource *src, unsigned src_offset)
 {
    /* cs can point to the compute IB, which has the buffer list in gfx_cs. */
    if (dst) {
@@ -340,6 +349,6 @@ void si_cp_copy_data(struct si_context *sctx, struct radeon_cmdbuf *cs, unsigned
    uint64_t dst_va = (dst ? dst->gpu_address : 0ull) + dst_offset;
    uint64_t src_va = (src ? src->gpu_address : 0ull) + src_offset;
 
-   ac_emit_cp_copy_data(&cs->current, src_sel, dst_sel, src_va, dst_va,
-                        AC_CP_COPY_DATA_WR_CONFIRM, false);
+   ac_emit_cp_copy_data(&cs->current, src_sel, dst_sel, src_va, dst_va, AC_CP_COPY_DATA_WR_CONFIRM,
+                        false);
 }

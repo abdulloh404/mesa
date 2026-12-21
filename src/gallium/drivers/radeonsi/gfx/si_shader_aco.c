@@ -22,11 +22,11 @@
  * USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#include "si_shader_internal.h"
-#include "si_pipe.h"
 #include "ac_hw_stage.h"
 #include "aco_interface.h"
 #include "nir.h"
+#include "si_pipe.h"
+#include "si_shader_internal.h"
 
 static void
 si_fill_aco_options(struct si_screen *screen, mesa_shader_stage stage,
@@ -59,8 +59,8 @@ si_fill_aco_shader_info(struct si_shader *shader, struct aco_shader_info *info,
 
    info->wave_size = shader->wave_size;
    info->workgroup_size = si_get_max_workgroup_size(shader);
-   info->merged_shader_compiled_separately = !shader->is_gs_copy_shader &&
-      si_is_multi_part_shader(shader) && !shader->is_monolithic;
+   info->merged_shader_compiled_separately =
+      !shader->is_gs_copy_shader && si_is_multi_part_shader(shader) && !shader->is_monolithic;
 
    info->image_2d_view_of_3d = gfx_level == GFX9;
    info->hw_stage = si_select_hw_stage(stage, key, gfx_level);
@@ -74,9 +74,9 @@ si_fill_aco_shader_info(struct si_shader *shader, struct aco_shader_info *info,
    switch (stage) {
    case MESA_SHADER_TESS_CTRL:
       info->vs.tcs_in_out_eq = key->ge.opt.same_patch_vertices;
-      info->vs.any_tcs_inputs_via_lds = sel->info.tcs_inputs_via_lds ||
-                                        (!shader->key.ge.opt.same_patch_vertices &&
-                                         sel->info.tcs_inputs_via_temp);
+      info->vs.any_tcs_inputs_via_lds =
+         sel->info.tcs_inputs_via_lds ||
+         (!shader->key.ge.opt.same_patch_vertices && sel->info.tcs_inputs_via_temp);
       break;
    case MESA_SHADER_FRAGMENT:
       info->ps.num_inputs = si_get_ps_num_interp(shader);
@@ -169,8 +169,8 @@ si_aco_compile_shader(struct si_shader *shader, struct si_linked_shaders *linked
 
    shaders[num_shaders++] = nir;
 
-   aco_compile_shader(&options, &info, num_shaders, shaders, args,
-                      si_aco_build_shader_binary, (void **)shader);
+   aco_compile_shader(&options, &info, num_shaders, shaders, args, si_aco_build_shader_binary,
+                      (void **)shader);
 
    return true;
 }
@@ -212,7 +212,7 @@ si_aco_resolve_symbols(struct si_shader *shader, uint32_t *code_for_write,
 }
 
 static void
-si_aco_build_shader_part_binary(void** priv_ptr, const aco_callback_params *params)
+si_aco_build_shader_part_binary(void **priv_ptr, const aco_callback_params *params)
 {
    struct si_shader_part *result = (struct si_shader_part *)priv_ptr;
    unsigned code_size = params->code_dw * 4;
@@ -236,8 +236,7 @@ si_aco_build_shader_part_binary(void** priv_ptr, const aco_callback_params *para
 }
 
 static bool
-si_aco_build_ps_prolog(struct aco_compiler_options *options,
-                       struct si_shader_part *result)
+si_aco_build_ps_prolog(struct aco_compiler_options *options, struct si_shader_part *result)
 {
    const union si_shader_part_key *key = &result->key;
 
@@ -258,7 +257,8 @@ si_aco_build_ps_prolog(struct aco_compiler_options *options,
       .uses_linear_centroid = key->ps_prolog.uses_linear_centroid,
 
       .samplemask_log_ps_iter = key->ps_prolog.states.samplemask_log_ps_iter,
-      .force_samplemask_to_helper_invocation = key->ps_prolog.states.force_samplemask_to_helper_invocation,
+      .force_samplemask_to_helper_invocation =
+         key->ps_prolog.states.force_samplemask_to_helper_invocation,
       .num_interp_inputs = key->ps_prolog.num_interp_inputs,
       .colors_read = key->ps_prolog.colors_read,
       .color_interp[0] = key->ps_prolog.color_interp[0],
@@ -275,14 +275,13 @@ si_aco_build_ps_prolog(struct aco_compiler_options *options,
    info.hw_stage = AC_HW_PIXEL_SHADER;
    info.workgroup_size = info.wave_size = key->ps_prolog.wave32 ? 32 : 64,
 
-   aco_compile_ps_prolog(options, &info, &pinfo, &args.ac,
-                         si_aco_build_shader_part_binary, (void **)result);
+   aco_compile_ps_prolog(options, &info, &pinfo, &args.ac, si_aco_build_shader_part_binary,
+                         (void **)result);
    return true;
 }
 
 static bool
-si_aco_build_ps_epilog(struct aco_compiler_options *options,
-                       struct si_shader_part *result)
+si_aco_build_ps_epilog(struct aco_compiler_options *options, struct si_shader_part *result)
 {
    const union si_shader_part_key *key = &result->key;
 
@@ -303,20 +302,19 @@ si_aco_build_ps_epilog(struct aco_compiler_options *options,
       .spi_shader_z_format = ACO_SPI_SHADER_Z_FORMAT_UNKNOWN,
       .skip_null_export = options->gfx_level >= GFX10 && !key->ps_epilog.uses_discard,
       .color_types = key->ps_epilog.color_types,
-      .color_map = { 0, 1, 2, 3, 4, 5, 6, 7 },
+      .color_map = {0, 1, 2, 3, 4, 5, 6, 7},
    };
 
    struct si_shader_args args;
-   si_get_ps_epilog_args(&args, key, pinfo.colors, &pinfo.depth, &pinfo.stencil,
-                         &pinfo.samplemask);
+   si_get_ps_epilog_args(&args, key, pinfo.colors, &pinfo.depth, &pinfo.stencil, &pinfo.samplemask);
    pinfo.alpha_reference = args.alpha_reference;
 
    struct aco_shader_info info = {0};
    info.hw_stage = AC_HW_PIXEL_SHADER;
    info.workgroup_size = info.wave_size = key->ps_epilog.wave32 ? 32 : 64,
 
-   aco_compile_ps_epilog(options, &info, &pinfo, &args.ac,
-                         si_aco_build_shader_part_binary, (void **)result);
+   aco_compile_ps_epilog(options, &info, &pinfo, &args.ac, si_aco_build_shader_part_binary,
+                         (void **)result);
    return true;
 }
 

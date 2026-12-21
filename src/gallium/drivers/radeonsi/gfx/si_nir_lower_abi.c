@@ -9,8 +9,8 @@
 #include "ac_nir.h"
 #include "si_pipe.h"
 #include "si_query.h"
-#include "si_state.h"
 #include "si_shader_internal.h"
+#include "si_state.h"
 
 struct lower_abi_state {
    struct si_shader *shader;
@@ -21,12 +21,13 @@ struct lower_abi_state {
    nir_def *gsvs_ring[4];
 };
 
-#define GET_FIELD_NIR(field) \
-   ac_nir_unpack_arg(b, &args->ac, args->vs_state_bits, \
-                     field##__SHIFT, util_bitcount(field##__MASK))
+#define GET_FIELD_NIR(field)                                                                       \
+   ac_nir_unpack_arg(b, &args->ac, args->vs_state_bits, field##__SHIFT,                            \
+                     util_bitcount(field##__MASK))
 
-nir_def *si_nir_load_addr32_arg(struct si_screen *sscreen, struct si_shader_args *args,
-                                nir_builder *b, struct ac_arg arg)
+nir_def *
+si_nir_load_addr32_arg(struct si_screen *sscreen, struct si_shader_args *args, nir_builder *b,
+                       struct ac_arg arg)
 {
    nir_def *addr = ac_nir_load_arg(b, &args->ac, arg);
    if (b->shader->info.use_aco_amd)
@@ -34,35 +35,34 @@ nir_def *si_nir_load_addr32_arg(struct si_screen *sscreen, struct si_shader_args
    return addr;
 }
 
-nir_def *si_nir_load_internal_binding(struct si_screen *sscreen, nir_builder *b,
-                                      struct si_shader_args *args, unsigned slot,
-                                      unsigned num_components)
+nir_def *
+si_nir_load_internal_binding(struct si_screen *sscreen, nir_builder *b, struct si_shader_args *args,
+                             unsigned slot, unsigned num_components)
 {
    nir_def *addr = si_nir_load_addr32_arg(sscreen, args, b, args->internal_bindings);
    return ac_nir_load_smem(b, num_components, addr, nir_imm_int(b, slot * 16), 16,
                            ACCESS_CAN_SPECULATE);
 }
 
-static nir_def *build_attr_ring_desc(nir_builder *b, struct si_shader *shader,
-                                         struct si_shader_args *args)
+static nir_def *
+build_attr_ring_desc(nir_builder *b, struct si_shader *shader, struct si_shader_args *args)
 {
    struct si_shader_selector *sel = shader->selector;
 
    nir_def *attr_address =
-      b->shader->info.stage == MESA_SHADER_VERTEX && b->shader->info.vs.blit_sgprs_amd ?
-      ac_nir_load_arg_at_offset(b, &args->ac, args->vs_blit_inputs,
-                                b->shader->info.vs.blit_sgprs_amd - 1, false) :
-      ac_nir_load_arg(b, &args->ac, args->gs_attr_address);
+      b->shader->info.stage == MESA_SHADER_VERTEX && b->shader->info.vs.blit_sgprs_amd
+         ? ac_nir_load_arg_at_offset(b, &args->ac, args->vs_blit_inputs,
+                                     b->shader->info.vs.blit_sgprs_amd - 1, false)
+         : ac_nir_load_arg(b, &args->ac, args->gs_attr_address);
 
    unsigned per_vertex_params = MAX2(1, si_shader_num_alloc_param_exports(shader));
    unsigned total_params = per_vertex_params + shader->info.nr_prim_param_exports;
    unsigned stride = 16 * total_params;
    uint32_t desc[4];
 
-   ac_build_attr_ring_descriptor(sel->screen->info.gfx_level,
-                                 sel->screen->info.compiler_info.has_desc_resource_level,
-                                 (uint64_t)sel->screen->info.address32_hi << 32,
-                                 0xffffffff, stride, desc);
+   ac_build_attr_ring_descriptor(
+      sel->screen->info.gfx_level, sel->screen->info.compiler_info.has_desc_resource_level,
+      (uint64_t)sel->screen->info.address32_hi << 32, 0xffffffff, stride, desc);
 
    nir_def *comp[] = {
       attr_address,
@@ -74,16 +74,15 @@ static nir_def *build_attr_ring_desc(nir_builder *b, struct si_shader *shader,
    return nir_vec(b, comp, 4);
 }
 
-static nir_def *build_tess_ring_desc(nir_builder *b, struct si_screen *screen,
-                                         struct si_shader_args *args)
+static nir_def *
+build_tess_ring_desc(nir_builder *b, struct si_screen *screen, struct si_shader_args *args)
 {
    nir_def *addr = ac_nir_load_arg(b, &args->ac, args->tes_offchip_addr);
    uint32_t desc[4];
 
    ac_build_raw_buffer_descriptor(screen->info.gfx_level,
                                   screen->info.compiler_info.has_desc_resource_level,
-                                  (uint64_t)screen->info.address32_hi << 32,
-                                  0xffffffff, desc);
+                                  (uint64_t)screen->info.address32_hi << 32, 0xffffffff, desc);
 
    nir_def *comp[4] = {
       addr,
@@ -95,8 +94,8 @@ static nir_def *build_tess_ring_desc(nir_builder *b, struct si_screen *screen,
    return nir_vec(b, comp, 4);
 }
 
-static nir_def *build_esgs_ring_desc(struct si_screen *sscreen, nir_builder *b,
-                                     struct si_shader_args *args)
+static nir_def *
+build_esgs_ring_desc(struct si_screen *sscreen, nir_builder *b, struct si_shader_args *args)
 {
    nir_def *desc = si_nir_load_internal_binding(sscreen, b, args, SI_RING_ESGS, 4);
 
@@ -108,10 +107,8 @@ static nir_def *build_esgs_ring_desc(struct si_screen *sscreen, nir_builder *b,
       vec[i] = nir_channel(b, desc, i);
 
    vec[1] = nir_ior_imm(b, vec[1], S_008F04_SWIZZLE_ENABLE_GFX6(1));
-   vec[3] = nir_ior_imm(b, vec[3],
-                        S_008F0C_ELEMENT_SIZE(1) |
-                        S_008F0C_INDEX_STRIDE(3) |
-                        S_008F0C_ADD_TID_ENABLE(1));
+   vec[3] = nir_ior_imm(
+      b, vec[3], S_008F0C_ELEMENT_SIZE(1) | S_008F0C_INDEX_STRIDE(3) | S_008F0C_ADD_TID_ENABLE(1));
 
    /* If MUBUF && ADD_TID_ENABLE, DATA_FORMAT means STRIDE[14:17] on gfx8-9, so set 0. */
    if (sscreen->info.gfx_level == GFX8)
@@ -120,7 +117,8 @@ static nir_def *build_esgs_ring_desc(struct si_screen *sscreen, nir_builder *b,
    return nir_vec(b, vec, 4);
 }
 
-static bool build_gsvs_ring_desc(nir_builder *b, struct lower_abi_state *s)
+static bool
+build_gsvs_ring_desc(nir_builder *b, struct lower_abi_state *s)
 {
    const struct si_shader_selector *sel = s->shader->selector;
    const union si_shader_key *key = &s->shader->key;
@@ -155,9 +153,13 @@ static bool build_gsvs_ring_desc(nir_builder *b, struct lower_abi_state *s)
          const struct ac_buffer_state buffer_state = {
             .size = num_records,
             .format = PIPE_FORMAT_R32_FLOAT,
-            .swizzle = {
-               PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z, PIPE_SWIZZLE_W,
-            },
+            .swizzle =
+               {
+                  PIPE_SWIZZLE_X,
+                  PIPE_SWIZZLE_Y,
+                  PIPE_SWIZZLE_Z,
+                  PIPE_SWIZZLE_W,
+               },
             .stride = stride,
             .swizzle_enable = true,
             .element_size = 1,
@@ -188,8 +190,8 @@ static bool build_gsvs_ring_desc(nir_builder *b, struct lower_abi_state *s)
    return false;
 }
 
-static nir_def *build_task_ring_desc(nir_builder *b, struct lower_abi_state *s,
-                                     bool payload)
+static nir_def *
+build_task_ring_desc(nir_builder *b, struct lower_abi_state *s, bool payload)
 {
    struct si_screen *screen = s->shader->selector->screen;
    struct ac_task_info *info = &screen->task_info;
@@ -199,7 +201,7 @@ static nir_def *build_task_ring_desc(nir_builder *b, struct lower_abi_state *s,
       .va = (uint64_t)screen->info.address32_hi << 32,
       .size = screen->task_info.num_entries * entry_size,
       .format = PIPE_FORMAT_R32_FLOAT,
-      .swizzle = { PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z, PIPE_SWIZZLE_W },
+      .swizzle = {PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z, PIPE_SWIZZLE_W},
       .gfx10_oob_select = V_008F0C_OOB_SELECT_DISABLED,
       .has_desc_resource_level = screen->info.compiler_info.has_desc_resource_level,
    };
@@ -221,7 +223,8 @@ static nir_def *build_task_ring_desc(nir_builder *b, struct lower_abi_state *s,
    return nir_vec(b, comp, 4);
 }
 
-static nir_def *build_mesh_scratch_ring_desc(nir_builder *b, struct lower_abi_state *s)
+static nir_def *
+build_mesh_scratch_ring_desc(nir_builder *b, struct lower_abi_state *s)
 {
    struct si_screen *screen = s->shader->selector->screen;
 
@@ -229,7 +232,7 @@ static nir_def *build_mesh_scratch_ring_desc(nir_builder *b, struct lower_abi_st
       .va = (uint64_t)screen->info.address32_hi << 32,
       .size = AC_MESH_SCRATCH_NUM_ENTRIES * AC_MESH_SCRATCH_ENTRY_BYTES,
       .format = PIPE_FORMAT_R32_FLOAT,
-      .swizzle = { PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z, PIPE_SWIZZLE_W },
+      .swizzle = {PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z, PIPE_SWIZZLE_W},
       .gfx10_oob_select = V_008F0C_OOB_SELECT_DISABLED,
       .has_desc_resource_level = screen->info.compiler_info.has_desc_resource_level,
    };
@@ -247,7 +250,8 @@ static nir_def *build_mesh_scratch_ring_desc(nir_builder *b, struct lower_abi_st
    return nir_vec(b, comp, 4);
 }
 
-static bool preload_reusable_variables(nir_builder *b, struct lower_abi_state *s)
+static bool
+preload_reusable_variables(nir_builder *b, struct lower_abi_state *s)
 {
    const struct si_shader_selector *sel = s->shader->selector;
    const union si_shader_key *key = &s->shader->key;
@@ -270,7 +274,8 @@ static bool preload_reusable_variables(nir_builder *b, struct lower_abi_state *s
    return build_gsvs_ring_desc(b, s) || progress;
 }
 
-static nir_def *get_num_vertices_per_prim(nir_builder *b, struct lower_abi_state *s)
+static nir_def *
+get_num_vertices_per_prim(nir_builder *b, struct lower_abi_state *s)
 {
    struct si_shader_args *args = s->args;
    unsigned num_vertices = si_get_num_vertices_per_output_prim(s->shader);
@@ -281,7 +286,8 @@ static nir_def *get_num_vertices_per_prim(nir_builder *b, struct lower_abi_state
       return nir_iadd_imm(b, GET_FIELD_NIR(GS_STATE_OUTPRIM), 1);
 }
 
-static nir_def *get_small_prim_precision(nir_builder *b, struct lower_abi_state *s, bool lines)
+static nir_def *
+get_small_prim_precision(nir_builder *b, struct lower_abi_state *s, bool lines)
 {
    /* Compute FP32 value "num_samples / quant_mode" using integer ops.
     * See si_shader.h for how this works.
@@ -297,7 +303,8 @@ static nir_def *get_small_prim_precision(nir_builder *b, struct lower_abi_state 
    return nir_ishl_imm(b, nir_ior_imm(b, precision, 0x70), 23);
 }
 
-static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_state *s)
+static bool
+lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_state *s)
 {
    nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
 
@@ -334,13 +341,11 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
    }
    case nir_intrinsic_load_tess_level_outer_default:
    case nir_intrinsic_load_tess_level_inner_default: {
-      nir_def *buf = si_nir_load_internal_binding(sel->screen, b, args,
-                                                  SI_HS_CONST_DEFAULT_TESS_LEVELS, 4);
+      nir_def *buf =
+         si_nir_load_internal_binding(sel->screen, b, args, SI_HS_CONST_DEFAULT_TESS_LEVELS, 4);
       unsigned num_components = intrin->def.num_components;
-      unsigned offset =
-         intrin->intrinsic == nir_intrinsic_load_tess_level_inner_default ? 16 : 0;
-      replacement = nir_load_ubo(b, num_components, 32, buf, nir_imm_int(b, offset),
-                                 .range = ~0);
+      unsigned offset = intrin->intrinsic == nir_intrinsic_load_tess_level_inner_default ? 16 : 0;
+      replacement = nir_load_ubo(b, num_components, 32, buf, nir_imm_int(b, offset), .range = ~0);
       break;
    }
    case nir_intrinsic_load_patch_vertices_in:
@@ -354,8 +359,10 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
          if (sel->screen->info.gfx_level >= GFX9 && shader->is_monolithic) {
             replacement = nir_imm_int(b, si_shader_lshs_vertex_stride(shader));
          } else {
-            nir_def *num_ls_out = ac_nir_unpack_arg(b, &args->ac, args->ac.tcs_offchip_layout, 17, 6);
-            nir_def *extra_dw = nir_bcsel(b, nir_ieq_imm(b, num_ls_out, 0), nir_imm_int(b, 0), nir_imm_int(b, 4));
+            nir_def *num_ls_out =
+               ac_nir_unpack_arg(b, &args->ac, args->ac.tcs_offchip_layout, 17, 6);
+            nir_def *extra_dw =
+               nir_bcsel(b, nir_ieq_imm(b, num_ls_out, 0), nir_imm_int(b, 0), nir_imm_int(b, 4));
             replacement = nir_iadd_nuw(b, nir_ishl_imm(b, num_ls_out, 4), extra_dw);
          }
       } else {
@@ -376,7 +383,8 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
       break;
    }
    case nir_intrinsic_load_tcs_mem_attrib_stride:
-      replacement = nir_imul_imm(b, ac_nir_unpack_arg(b, &args->ac, args->ac.tcs_offchip_layout, 12, 5), 256);
+      replacement =
+         nir_imul_imm(b, ac_nir_unpack_arg(b, &args->ac, args->ac.tcs_offchip_layout, 12, 5), 256);
       break;
    case nir_intrinsic_load_hs_out_patch_data_offset_amd: {
       nir_def *num_tcs_mem_outputs;
@@ -393,24 +401,21 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
       break;
    }
    case nir_intrinsic_load_clip_half_line_width_amd: {
-      nir_def *addr = si_nir_load_addr32_arg(s->shader->selector->screen, s->args,
-                                             b, args->small_prim_cull_info);
-      replacement = ac_nir_load_smem(b, 2, addr, nir_imm_int(b, 32), 16,
-                                     ACCESS_CAN_SPECULATE);
+      nir_def *addr = si_nir_load_addr32_arg(s->shader->selector->screen, s->args, b,
+                                             args->small_prim_cull_info);
+      replacement = ac_nir_load_smem(b, 2, addr, nir_imm_int(b, 32), 16, ACCESS_CAN_SPECULATE);
       break;
    }
    case nir_intrinsic_load_cull_triangle_viewport_xy_scale_and_offset_amd: {
-      nir_def *addr = si_nir_load_addr32_arg(s->shader->selector->screen, s->args,
-                                             b, args->small_prim_cull_info);
-      replacement = ac_nir_load_smem(b, 4, addr, nir_imm_int(b, 0), 16,
-                                     ACCESS_CAN_SPECULATE);
+      nir_def *addr = si_nir_load_addr32_arg(s->shader->selector->screen, s->args, b,
+                                             args->small_prim_cull_info);
+      replacement = ac_nir_load_smem(b, 4, addr, nir_imm_int(b, 0), 16, ACCESS_CAN_SPECULATE);
       break;
    }
    case nir_intrinsic_load_cull_line_viewport_xy_scale_and_offset_amd: {
-      nir_def *addr = si_nir_load_addr32_arg(s->shader->selector->screen, s->args,
-                                             b, args->small_prim_cull_info);
-      replacement = ac_nir_load_smem(b, 4, addr, nir_imm_int(b, 16), 16,
-                                     ACCESS_CAN_SPECULATE);
+      nir_def *addr = si_nir_load_addr32_arg(s->shader->selector->screen, s->args, b,
+                                             args->small_prim_cull_info);
+      replacement = ac_nir_load_smem(b, 4, addr, nir_imm_int(b, 16), 16, ACCESS_CAN_SPECULATE);
       break;
    }
    case nir_intrinsic_load_num_vertices_per_primitive_amd:
@@ -438,13 +443,12 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
       replacement = nir_imm_bool(b, true);
       break;
    case nir_intrinsic_load_cull_small_lines_enabled_amd:
-      replacement =
-         nir_imm_bool(b, key->ge.opt.ngg_culling & SI_NGG_CULL_SMALL_LINES_DIAMOND_EXIT);
+      replacement = nir_imm_bool(b, key->ge.opt.ngg_culling & SI_NGG_CULL_SMALL_LINES_DIAMOND_EXIT);
       break;
    case nir_intrinsic_load_provoking_vtx_in_prim_amd:
-      replacement = nir_bcsel(b, nir_i2b(b, GET_FIELD_NIR(GS_STATE_PROVOKING_VTX_FIRST)),
-                              nir_imm_int(b, 0),
-                              nir_iadd_imm(b, get_num_vertices_per_prim(b, s), -1));
+      replacement =
+         nir_bcsel(b, nir_i2b(b, GET_FIELD_NIR(GS_STATE_PROVOKING_VTX_FIRST)), nir_imm_int(b, 0),
+                   nir_iadd_imm(b, get_num_vertices_per_prim(b, s), -1));
       break;
    case nir_intrinsic_load_pipeline_stat_query_enabled_amd:
       replacement = nir_i2b(b, GET_FIELD_NIR(GS_STATE_PIPELINE_STATS_EMU));
@@ -459,8 +463,7 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
    case nir_intrinsic_load_user_clip_plane: {
       nir_def *buf = si_nir_load_internal_binding(sel->screen, b, args, SI_VS_CONST_CLIP_PLANES, 4);
       unsigned offset = nir_intrinsic_ucp_id(intrin) * 16;
-      replacement = nir_load_ubo(b, 4, 32, buf, nir_imm_int(b, offset),
-                                 .range = ~0);
+      replacement = nir_load_ubo(b, 4, 32, buf, nir_imm_int(b, offset), .range = ~0);
       break;
    }
    case nir_intrinsic_load_streamout_buffer_amd: {
@@ -469,7 +472,8 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
       break;
    }
    case nir_intrinsic_load_xfb_state_address_gfx12_amd: {
-      nir_def *address = si_nir_load_internal_binding(sel->screen, b, args, SI_STREAMOUT_STATE_BUF, 1);
+      nir_def *address =
+         si_nir_load_internal_binding(sel->screen, b, args, SI_STREAMOUT_STATE_BUF, 1);
       nir_def *address32_hi = nir_imm_int(b, s->shader->selector->screen->info.address32_hi);
       replacement = nir_pack_64_2x32_split(b, address, address32_hi);
       break;
@@ -477,8 +481,9 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
    case nir_intrinsic_atomic_add_gs_emit_prim_count_amd:
    case nir_intrinsic_atomic_add_shader_invocation_count_amd: {
       enum pipe_statistics_query_index index =
-         intrin->intrinsic == nir_intrinsic_atomic_add_gs_emit_prim_count_amd ?
-         PIPE_STAT_QUERY_GS_PRIMITIVES : PIPE_STAT_QUERY_GS_INVOCATIONS;
+         intrin->intrinsic == nir_intrinsic_atomic_add_gs_emit_prim_count_amd
+            ? PIPE_STAT_QUERY_GS_PRIMITIVES
+            : PIPE_STAT_QUERY_GS_INVOCATIONS;
 
       /* GFX11 only needs to emulate PIPE_STAT_QUERY_GS_PRIMITIVES because GS culls,
        * which makes the pipeline statistic incorrect.
@@ -490,8 +495,7 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
       unsigned offset = si_query_pipestat_end_dw_offset(sel->screen, index) * 4;
 
       nir_def *count = intrin->src[0].ssa;
-      nir_ssbo_atomic(b, 32, buf, nir_imm_int(b, offset), count,
-                      .atomic_op = nir_atomic_op_iadd);
+      nir_ssbo_atomic(b, 32, buf, nir_imm_int(b, offset), count, .atomic_op = nir_atomic_op_iadd);
       break;
    }
    case nir_intrinsic_atomic_add_gen_prim_count_amd:
@@ -499,9 +503,10 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
       nir_def *buf = si_nir_load_internal_binding(sel->screen, b, args, SI_GS_QUERY_BUF, 4);
 
       unsigned stream = nir_intrinsic_stream_id(intrin);
-      unsigned offset = intrin->intrinsic == nir_intrinsic_atomic_add_gen_prim_count_amd ?
-         offsetof(struct gfx11_sh_query_buffer_mem, stream[stream].generated_primitives) :
-         offsetof(struct gfx11_sh_query_buffer_mem, stream[stream].emitted_primitives);
+      unsigned offset =
+         intrin->intrinsic == nir_intrinsic_atomic_add_gen_prim_count_amd
+            ? offsetof(struct gfx11_sh_query_buffer_mem, stream[stream].generated_primitives)
+            : offsetof(struct gfx11_sh_query_buffer_mem, stream[stream].emitted_primitives);
 
       nir_def *prim_count = intrin->src[0].ssa;
       nir_ssbo_atomic(b, 32, buf, nir_imm_int(b, offset), prim_count,
@@ -547,8 +552,8 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
                                 ac_nir_load_arg(b, &s->args->ac, s->args->sample_locs[1]));
       sample_locs = nir_ushr(b, sample_locs, nir_imul_imm(b, sample_id, 8));
       sample_locs = nir_u2u32(b, sample_locs);
-      nir_def *sample_pos = nir_vec2(b, nir_iand_imm(b, sample_locs, 0xf),
-                                     nir_ubfe_imm(b, sample_locs, 4, 4));
+      nir_def *sample_pos =
+         nir_vec2(b, nir_iand_imm(b, sample_locs, 0xf), nir_ubfe_imm(b, sample_locs, 4, 4));
       replacement = nir_fmul_imm(b, nir_u2f32(b, sample_pos), 1.0 / 16);
       break;
    }
@@ -593,10 +598,9 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
       nir_def *comp[2];
 
       for (unsigned i = 0; i < 2; i++) {
-         comp[i] = nir_load_interpolated_input_amd(b, 32, baryc,
-                                                   ac_nir_load_arg(b, &args->ac, args->ac.prim_mask),
-                                                   .ps_input_info_amd.slot = base,
-                                                   .ps_input_info_amd.component = 2 + i);
+         comp[i] = nir_load_interpolated_input_amd(
+            b, 32, baryc, ac_nir_load_arg(b, &args->ac, args->ac.prim_mask),
+            .ps_input_info_amd.slot = base, .ps_input_info_amd.component = 2 + i);
       }
       replacement = nir_vec(b, comp, 2);
       break;
@@ -646,7 +650,8 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
       if (shader->is_monolithic) {
          replacement = nir_imm_bool(b, key->ge.opt.tes_reads_tess_factors);
       } else {
-         replacement = nir_ine_imm(b, ac_nir_unpack_arg(b, &args->ac, args->ac.tcs_offchip_layout, 31, 1), 0);
+         replacement =
+            nir_ine_imm(b, ac_nir_unpack_arg(b, &args->ac, args->ac.tcs_offchip_layout, 31, 1), 0);
       }
       break;
    case nir_intrinsic_load_tcs_primitive_mode_amd:
@@ -662,8 +667,7 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
    case nir_intrinsic_load_ring_gsvs_amd: {
       unsigned stream_id = nir_intrinsic_stream_id(intrin);
       /* Unused nir_load_ring_gsvs_amd may not be eliminated yet. */
-      replacement = s->gsvs_ring[stream_id] ?
-         s->gsvs_ring[stream_id] : nir_undef(b, 4, 32);
+      replacement = s->gsvs_ring[stream_id] ? s->gsvs_ring[stream_id] : nir_undef(b, 4, 32);
       break;
    }
    case nir_intrinsic_load_user_data_amd: {
@@ -673,13 +677,15 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
       if (args->cs_user_data[1].used && intrin->def.num_components > 4) {
          nir_def *high_vec4 = ac_nir_load_arg(b, &args->ac, args->cs_user_data[1]);
          for (unsigned i = 0; i < high_vec4->num_components; i++)
-            replacement = nir_vector_insert_imm(b, replacement, nir_channel(b, high_vec4, i), 4 + i);
+            replacement =
+               nir_vector_insert_imm(b, replacement, nir_channel(b, high_vec4, i), 4 + i);
       }
       break;
    }
    case nir_intrinsic_load_fbfetch_image_fmask_desc_amd:
       STATIC_ASSERT(SI_PS_IMAGE_COLORBUF0_FMASK % 2 == 0);
-      replacement = si_nir_load_internal_binding(sel->screen, b, args, SI_PS_IMAGE_COLORBUF0_FMASK, 8);
+      replacement =
+         si_nir_load_internal_binding(sel->screen, b, args, SI_PS_IMAGE_COLORBUF0_FMASK, 8);
       break;
    case nir_intrinsic_load_fbfetch_image_desc_amd:
       STATIC_ASSERT(SI_PS_IMAGE_COLORBUF0 % 2 == 0);
@@ -716,7 +722,8 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
    return true;
 }
 
-bool si_nir_lower_abi(nir_shader *nir, struct si_shader *shader, struct si_shader_args *args)
+bool
+si_nir_lower_abi(nir_shader *nir, struct si_shader *shader, struct si_shader_args *args)
 {
    struct lower_abi_state state = {
       .shader = shader,
@@ -729,16 +736,14 @@ bool si_nir_lower_abi(nir_shader *nir, struct si_shader *shader, struct si_shade
 
    bool progress = preload_reusable_variables(&b, &state);
 
-   nir_foreach_block_safe(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block_safe (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type == nir_instr_type_intrinsic)
             progress |= lower_intrinsic(&b, instr, &state);
       }
    }
 
-   nir_metadata preserved = progress ?
-      nir_metadata_control_flow :
-      nir_metadata_all;
+   nir_metadata preserved = progress ? nir_metadata_control_flow : nir_metadata_all;
    nir_progress(true, impl, preserved);
 
    return progress;

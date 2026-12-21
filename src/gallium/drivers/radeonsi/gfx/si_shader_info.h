@@ -8,7 +8,7 @@
 #include "ac_nir.h"
 #include "shader_info.h"
 
-#define SI_NUM_INTERP     32
+#define SI_NUM_INTERP 32
 
 enum si_color_output_type {
    SI_TYPE_ANY32,
@@ -22,8 +22,8 @@ struct si_shader_info {
    struct {
       blake3_hash source_blake3;
 
-      bool use_aco_amd:1;
-      bool writes_memory:1;
+      bool use_aco_amd : 1;
+      bool writes_memory : 1;
       uint8_t api_subgroup_size;
 
       uint8_t num_ubos;
@@ -36,24 +36,24 @@ struct si_shader_info {
 
       unsigned task_payload_size;
       uint16_t workgroup_size[3];
-      bool workgroup_size_variable:1;
-      enum gl_derivative_group derivative_group:2;
+      bool workgroup_size_variable : 1;
+      enum gl_derivative_group derivative_group : 2;
 
       uint8_t xfb_stride[MAX_XFB_BUFFERS];
-      uint8_t num_inlinable_uniforms:4;
+      uint8_t num_inlinable_uniforms : 4;
 
       union {
          struct {
-            uint8_t blit_sgprs_amd:4;
-            bool window_space_position:1;
+            uint8_t blit_sgprs_amd : 4;
+            bool window_space_position : 1;
          } vs;
 
          struct {
             enum tess_primitive_mode _primitive_mode;
             enum gl_tess_spacing spacing;
             uint8_t tcs_vertices_out;
-            bool ccw:1;
-            bool point_mode:1;
+            bool ccw : 1;
+            bool point_mode : 1;
          } tess;
 
          struct {
@@ -64,17 +64,17 @@ struct si_shader_info {
          } gs;
 
          struct {
-            bool uses_discard:1;
-            bool uses_fbfetch_output:1;
-            bool needs_coarse_quad_helper_invocations:1;
-            bool uses_sample_shading:1;
-            bool early_fragment_tests:1;
-            bool post_depth_coverage:1;
-            enum gl_frag_depth_layout depth_layout:3;
+            bool uses_discard : 1;
+            bool uses_fbfetch_output : 1;
+            bool needs_coarse_quad_helper_invocations : 1;
+            bool uses_sample_shading : 1;
+            bool early_fragment_tests : 1;
+            bool post_depth_coverage : 1;
+            enum gl_frag_depth_layout depth_layout : 3;
          } fs;
 
          struct {
-            uint8_t user_data_components_amd:4;
+            uint8_t user_data_components_amd : 4;
          } cs;
 
          struct {
@@ -102,8 +102,8 @@ struct si_shader_info {
    uint64_t tcs_inputs_via_lds;
 
    /* For VS before {TCS, TES, GS} and TES before GS. */
-   uint64_t ls_es_outputs_written;     /* "get_unique_index" bits */
-   uint64_t outputs_written_before_ps; /* "get_unique_index" bits */
+   uint64_t ls_es_outputs_written;      /* "get_unique_index" bits */
+   uint64_t outputs_written_before_ps;  /* "get_unique_index" bits */
    uint8_t num_tess_level_vram_outputs; /* max "get_unique_index_patch" + 1*/
 
    uint8_t clipdist_mask;
@@ -123,18 +123,18 @@ struct si_shader_info {
    uint8_t color_interpolate_loc[2];
    uint8_t colors_read; /**< which color components are read by the FS */
    uint8_t colors_written;
-   uint16_t output_color_types; /**< Each bit pair is enum si_color_output_type */
+   uint16_t output_color_types;  /**< Each bit pair is enum si_color_output_type */
    bool color0_writes_all_cbufs; /**< gl_FragColor */
    bool uses_sysval_ancillary;
-   bool uses_sysval_sample_mask_in;   /**< does fragment shader read sample mask? */
-   bool reads_tess_factors; /**< If TES reads TESSINNER or TESSOUTER */
-   bool writes_z;           /**< does fragment shader write Z value? */
+   bool uses_sysval_sample_mask_in; /**< does fragment shader read sample mask? */
+   bool reads_tess_factors;         /**< If TES reads TESSINNER or TESSOUTER */
+   bool writes_z;                   /**< does fragment shader write Z value? */
    /* We need both because both can be present in different conditional blocks. */
    bool output_z_equals_input_z; /**< gl_FragDepth == gl_FragCoord.z for any write */
    bool output_z_is_not_input_z; /**< gl_FragDepth != gl_FragCoord.z for any write */
-   bool writes_stencil;     /**< does fragment shader write stencil value? */
-   bool writes_samplemask;  /**< does fragment shader write sample mask? */
-   bool writes_edgeflag;    /**< vertex shader outputs edgeflag */
+   bool writes_stencil;          /**< does fragment shader write stencil value? */
+   bool writes_samplemask;       /**< does fragment shader write sample mask? */
+   bool writes_edgeflag;         /**< vertex shader outputs edgeflag */
    bool uses_interp_color;
    bool uses_persp_center_color;
    bool uses_persp_centroid_color;
@@ -246,7 +246,8 @@ struct si_shader_variant_info {
    uint8_t cs_images_sgpr_index;
    uint8_t cs_images_num_sgprs;
    uint8_t cs_num_images_in_user_sgprs;
-   uint8_t cs_image_buffer_mask; /* which image bindings are buffers, only the first few bits matter */
+   uint8_t
+      cs_image_buffer_mask; /* which image bindings are buffers, only the first few bits matter */
    uint16_t private_mem_vgprs;
    uint32_t ngg_lds_vertex_size; /* VS,TES: Cull+XFB, GS: GSVS size */
    uint32_t shared_size;

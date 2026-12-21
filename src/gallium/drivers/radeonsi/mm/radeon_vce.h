@@ -9,13 +9,13 @@
 #ifndef RADEON_VCE_H
 #define RADEON_VCE_H
 
-#include "si_pipe.h"
 #include "pipe/p_video_codec.h"
+#include "si_pipe.h"
 
 #define RVCE_CS(value) (enc->cs.current.buf[enc->cs.current.cdw++] = (value))
 #define RVCE_BEGIN(cmd)                                                                            \
    {                                                                                               \
-      uint32_t *begin = &enc->cs.current.buf[enc->cs.current.cdw++];                             \
+      uint32_t *begin = &enc->cs.current.buf[enc->cs.current.cdw++];                               \
       RVCE_CS(cmd)
 #define RVCE_READ(buf, domain, off)                                                                \
    si_vce_add_buffer(enc, (buf), RADEON_USAGE_READ, (domain), (off))
@@ -24,7 +24,7 @@
 #define RVCE_READWRITE(buf, domain, off)                                                           \
    si_vce_add_buffer(enc, (buf), RADEON_USAGE_READWRITE, (domain), (off))
 #define RVCE_END()                                                                                 \
-   *begin = (&enc->cs.current.buf[enc->cs.current.cdw] - begin) * 4;                             \
+   *begin = (&enc->cs.current.buf[enc->cs.current.cdw] - begin) * 4;                               \
    }
 
 #define RVCE_MAX_BITSTREAM_OUTPUT_ROW_SIZE (4096 * 16 * 2.5)
@@ -344,14 +344,14 @@ struct rvce_feedback_data {
 };
 
 struct rvce_tile_config_param {
-   uint32_t bankWidth              : 2;  /* Bank width: 1, 2, 4, 8 */
-   uint32_t bankHeight             : 2;  /* Bank height: 1, 2, 4, 8 */
-   uint32_t macroTileAspect        : 2;  /* MacroTileAspect: 1, 2, 4, 8 */
-   uint32_t numBanks               : 2;  /* Number of banks: 2, 4, 8, 16 */
-   uint32_t microTileMode          : 2;  /* Micro tile mode */
-   uint32_t pipeConfig             : 5;  /* Pipe config */
-   uint32_t tileSplit              : 3;  /* Tile split bytes: 64, 128, 256, 512, 1K, 2K, 4K */
-   uint32_t reserved               : 14; /* Reserved bits */
+   uint32_t bankWidth : 2;       /* Bank width: 1, 2, 4, 8 */
+   uint32_t bankHeight : 2;      /* Bank height: 1, 2, 4, 8 */
+   uint32_t macroTileAspect : 2; /* MacroTileAspect: 1, 2, 4, 8 */
+   uint32_t numBanks : 2;        /* Number of banks: 2, 4, 8, 16 */
+   uint32_t microTileMode : 2;   /* Micro tile mode */
+   uint32_t pipeConfig : 5;      /* Pipe config */
+   uint32_t tileSplit : 3;       /* Tile split bytes: 64, 128, 256, 512, 1K, 2K, 4K */
+   uint32_t reserved : 14;       /* Reserved bits */
 };
 
 struct pipe_video_codec *si_vce_create_encoder(struct pipe_context *context,

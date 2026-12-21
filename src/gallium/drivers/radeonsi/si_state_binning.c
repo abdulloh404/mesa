@@ -21,8 +21,8 @@ struct si_bin_size_map {
 typedef struct si_bin_size_map si_bin_size_subtable[3][10];
 
 /* Find the bin size where sum is >= table[i].start and < table[i + 1].start. */
-static struct uvec2 si_find_bin_size(struct si_screen *sscreen, const si_bin_size_subtable table[],
-                                     unsigned sum)
+static struct uvec2
+si_find_bin_size(struct si_screen *sscreen, const si_bin_size_subtable table[], unsigned sum)
 {
    unsigned log_num_rb_per_se =
       util_logbase2_ceil(sscreen->info.max_render_backends / sscreen->info.max_se);
@@ -41,7 +41,8 @@ static struct uvec2 si_find_bin_size(struct si_screen *sscreen, const si_bin_siz
    return size;
 }
 
-static struct uvec2 gfx9_get_color_bin_size(struct si_context *sctx, unsigned cb_target_enabled_4bit)
+static struct uvec2
+gfx9_get_color_bin_size(struct si_context *sctx, unsigned cb_target_enabled_4bit)
 {
    unsigned num_fragments = sctx->framebuffer.nr_color_samples;
    unsigned sum = 0;
@@ -155,7 +156,8 @@ static struct uvec2 gfx9_get_color_bin_size(struct si_context *sctx, unsigned cb
    return si_find_bin_size(sctx->screen, table, sum);
 }
 
-static struct uvec2 gfx9_get_depth_bin_size(struct si_context *sctx)
+static struct uvec2
+gfx9_get_depth_bin_size(struct si_context *sctx)
 {
    struct si_state_dsa *dsa = sctx->queued.named.dsa;
 
@@ -280,8 +282,9 @@ static struct uvec2 gfx9_get_depth_bin_size(struct si_context *sctx)
    return si_find_bin_size(sctx->screen, table, sum);
 }
 
-static void gfx10_get_bin_sizes(struct si_context *sctx, unsigned cb_target_enabled_4bit,
-                                struct uvec2 *color_bin_size, struct uvec2 *depth_bin_size)
+static void
+gfx10_get_bin_sizes(struct si_context *sctx, unsigned cb_target_enabled_4bit,
+                    struct uvec2 *color_bin_size, struct uvec2 *depth_bin_size)
 {
    const unsigned ZsTagSize = 64;
    const unsigned ZsNumTags = 312;
@@ -383,7 +386,8 @@ static void gfx10_get_bin_sizes(struct si_context *sctx, unsigned cb_target_enab
    }
 }
 
-static void si_emit_dpbb_disable(struct si_context *sctx)
+static void
+si_emit_dpbb_disable(struct si_context *sctx)
 {
    unsigned optimal_bin_selection = !sctx->queued.named.rasterizer->bottom_edge_rule;
 
@@ -397,21 +401,18 @@ static void si_emit_dpbb_disable(struct si_context *sctx)
        */
       struct uvec2 bin_size = {128, 128};
 
-      radeon_opt_set_context_reg(R_028C44_PA_SC_BINNER_CNTL_0,
-                                 AC_TRACKED_PA_SC_BINNER_CNTL_0,
-                                 S_028C44_BINNING_MODE(V_028C44_BINNING_DISABLED) |
-                                 S_028C44_BIN_SIZE_X_EXTEND(util_logbase2(bin_size.x) - 5) |
-                                 S_028C44_BIN_SIZE_Y_EXTEND(util_logbase2(bin_size.y) - 5) |
-                                 S_028C44_DISABLE_START_OF_PRIM(1) |
-                                 S_028C44_FPOVS_PER_BATCH(63) |
-                                 S_028C44_OPTIMAL_BIN_SELECTION(1) |
-                                 S_028C44_FLUSH_ON_BINNING_TRANSITION(1));
+      radeon_opt_set_context_reg(
+         R_028C44_PA_SC_BINNER_CNTL_0, AC_TRACKED_PA_SC_BINNER_CNTL_0,
+         S_028C44_BINNING_MODE(V_028C44_BINNING_DISABLED) |
+            S_028C44_BIN_SIZE_X_EXTEND(util_logbase2(bin_size.x) - 5) |
+            S_028C44_BIN_SIZE_Y_EXTEND(util_logbase2(bin_size.y) - 5) |
+            S_028C44_DISABLE_START_OF_PRIM(1) | S_028C44_FPOVS_PER_BATCH(63) |
+            S_028C44_OPTIMAL_BIN_SELECTION(1) | S_028C44_FLUSH_ON_BINNING_TRANSITION(1));
    } else if (sctx->gfx_level >= GFX10) {
       struct uvec2 bin_size = {};
       struct uvec2 bin_size_extend = {};
-      unsigned binning_disabled =
-         sctx->gfx_level >= GFX11_5 ? V_028C44_BINNING_DISABLED
-                                    : V_028C44_DISABLE_BINNING_USE_NEW_SC;
+      unsigned binning_disabled = sctx->gfx_level >= GFX11_5 ? V_028C44_BINNING_DISABLED
+                                                             : V_028C44_DISABLE_BINNING_USE_NEW_SC;
 
       bin_size.x = 128;
       bin_size.y = sctx->framebuffer.min_bytes_per_pixel <= 4 ? 128 : 64;
@@ -421,30 +422,26 @@ static void si_emit_dpbb_disable(struct si_context *sctx)
       if (bin_size.y >= 32)
          bin_size_extend.y = util_logbase2(bin_size.y) - 5;
 
-      radeon_opt_set_context_reg(R_028C44_PA_SC_BINNER_CNTL_0,
-                                 AC_TRACKED_PA_SC_BINNER_CNTL_0,
-                                 S_028C44_BINNING_MODE(binning_disabled) |
-                                 S_028C44_BIN_SIZE_X(bin_size.x == 16) |
-                                 S_028C44_BIN_SIZE_Y(bin_size.y == 16) |
-                                 S_028C44_BIN_SIZE_X_EXTEND(bin_size_extend.x) |
-                                 S_028C44_BIN_SIZE_Y_EXTEND(bin_size_extend.y) |
-                                 S_028C44_DISABLE_START_OF_PRIM(1) |
-                                 S_028C44_FPOVS_PER_BATCH(63) |
-                                 S_028C44_OPTIMAL_BIN_SELECTION(optimal_bin_selection) |
-                                 S_028C44_FLUSH_ON_BINNING_TRANSITION(1));
+      radeon_opt_set_context_reg(
+         R_028C44_PA_SC_BINNER_CNTL_0, AC_TRACKED_PA_SC_BINNER_CNTL_0,
+         S_028C44_BINNING_MODE(binning_disabled) | S_028C44_BIN_SIZE_X(bin_size.x == 16) |
+            S_028C44_BIN_SIZE_Y(bin_size.y == 16) | S_028C44_BIN_SIZE_X_EXTEND(bin_size_extend.x) |
+            S_028C44_BIN_SIZE_Y_EXTEND(bin_size_extend.y) | S_028C44_DISABLE_START_OF_PRIM(1) |
+            S_028C44_FPOVS_PER_BATCH(63) | S_028C44_OPTIMAL_BIN_SELECTION(optimal_bin_selection) |
+            S_028C44_FLUSH_ON_BINNING_TRANSITION(1));
    } else {
-      radeon_opt_set_context_reg(R_028C44_PA_SC_BINNER_CNTL_0,
-                                 AC_TRACKED_PA_SC_BINNER_CNTL_0,
+      radeon_opt_set_context_reg(R_028C44_PA_SC_BINNER_CNTL_0, AC_TRACKED_PA_SC_BINNER_CNTL_0,
                                  S_028C44_BINNING_MODE(V_028C44_DISABLE_BINNING_USE_LEGACY_SC) |
-                                 S_028C44_DISABLE_START_OF_PRIM(1) |
-                                 S_028C44_FLUSH_ON_BINNING_TRANSITION(sctx->family == CHIP_VEGA12 ||
-                                                                      sctx->family == CHIP_VEGA20 ||
-                                                                      sctx->family >= CHIP_RAVEN2));
+                                    S_028C44_DISABLE_START_OF_PRIM(1) |
+                                    S_028C44_FLUSH_ON_BINNING_TRANSITION(
+                                       sctx->family == CHIP_VEGA12 || sctx->family == CHIP_VEGA20 ||
+                                       sctx->family >= CHIP_RAVEN2));
    }
    radeon_end_update_context_roll();
 }
 
-void si_emit_dpbb_state(struct si_context *sctx, unsigned index)
+void
+si_emit_dpbb_state(struct si_context *sctx, unsigned index)
 {
    struct si_screen *sscreen = sctx->screen;
    struct si_state_blend *blend = sctx->queued.named.blend;
@@ -455,8 +452,8 @@ void si_emit_dpbb_state(struct si_context *sctx, unsigned index)
 
    assert(sctx->gfx_level >= GFX9);
 
-   if (!sscreen->dpbb_allowed || sctx->dpbb_force_off ||
-       sctx->dpbb_force_off_profile_vs || sctx->dpbb_force_off_profile_ps) {
+   if (!sscreen->dpbb_allowed || sctx->dpbb_force_off || sctx->dpbb_force_off_profile_vs ||
+       sctx->dpbb_force_off_profile_ps) {
       si_emit_dpbb_disable(sctx);
       return;
    }
@@ -465,11 +462,11 @@ void si_emit_dpbb_state(struct si_context *sctx, unsigned index)
       G_02880C_KILL_ENABLE(db_shader_control) || G_02880C_MASK_EXPORT_ENABLE(db_shader_control) ||
       G_02880C_COVERAGE_TO_MASK_ENABLE(db_shader_control) || blend->alpha_to_coverage;
 
-   bool db_can_reject_z_trivially = !G_02880C_Z_EXPORT_ENABLE(db_shader_control) ||
-                                    G_02880C_DEPTH_BEFORE_SHADER(db_shader_control) ||
-                                    (sctx->gfx_level >= GFX12 ?
-                                        G_028BBC_CONSERVATIVE_Z_EXPORT(pa_sc_hisz_control) :
-                                        G_02880C_CONSERVATIVE_Z_EXPORT(db_shader_control));
+   bool db_can_reject_z_trivially =
+      !G_02880C_Z_EXPORT_ENABLE(db_shader_control) ||
+      G_02880C_DEPTH_BEFORE_SHADER(db_shader_control) ||
+      (sctx->gfx_level >= GFX12 ? G_028BBC_CONSERVATIVE_Z_EXPORT(pa_sc_hisz_control)
+                                : G_02880C_CONSERVATIVE_Z_EXPORT(db_shader_control));
 
    /* Disable DPBB when it's believed to be inefficient. */
    if (sscreen->info.max_render_backends > 4 && ps_can_kill && db_can_reject_z_trivially &&
@@ -526,19 +523,17 @@ void si_emit_dpbb_state(struct si_context *sctx, unsigned index)
    }
 
    radeon_begin(&sctx->gfx_cs);
-   radeon_opt_set_context_reg(R_028C44_PA_SC_BINNER_CNTL_0, AC_TRACKED_PA_SC_BINNER_CNTL_0,
-                              S_028C44_BINNING_MODE(V_028C44_BINNING_ALLOWED) |
-                              S_028C44_BIN_SIZE_X(bin_size.x == 16) |
-                              S_028C44_BIN_SIZE_Y(bin_size.y == 16) |
-                              S_028C44_BIN_SIZE_X_EXTEND(bin_size_extend.x) |
-                              S_028C44_BIN_SIZE_Y_EXTEND(bin_size_extend.y) |
-                              S_028C44_CONTEXT_STATES_PER_BIN(sscreen->pbb_context_states_per_bin - 1) |
-                              S_028C44_PERSISTENT_STATES_PER_BIN(sscreen->pbb_persistent_states_per_bin - 1) |
-                              S_028C44_DISABLE_START_OF_PRIM(1) |
-                              S_028C44_FPOVS_PER_BATCH(fpovs_per_batch) |
-                              S_028C44_OPTIMAL_BIN_SELECTION(optimal_bin_selection) |
-                              S_028C44_FLUSH_ON_BINNING_TRANSITION(sctx->family == CHIP_VEGA12 ||
-                                                                   sctx->family == CHIP_VEGA20 ||
-                                                                   sctx->family >= CHIP_RAVEN2));
+   radeon_opt_set_context_reg(
+      R_028C44_PA_SC_BINNER_CNTL_0, AC_TRACKED_PA_SC_BINNER_CNTL_0,
+      S_028C44_BINNING_MODE(V_028C44_BINNING_ALLOWED) | S_028C44_BIN_SIZE_X(bin_size.x == 16) |
+         S_028C44_BIN_SIZE_Y(bin_size.y == 16) | S_028C44_BIN_SIZE_X_EXTEND(bin_size_extend.x) |
+         S_028C44_BIN_SIZE_Y_EXTEND(bin_size_extend.y) |
+         S_028C44_CONTEXT_STATES_PER_BIN(sscreen->pbb_context_states_per_bin - 1) |
+         S_028C44_PERSISTENT_STATES_PER_BIN(sscreen->pbb_persistent_states_per_bin - 1) |
+         S_028C44_DISABLE_START_OF_PRIM(1) | S_028C44_FPOVS_PER_BATCH(fpovs_per_batch) |
+         S_028C44_OPTIMAL_BIN_SELECTION(optimal_bin_selection) |
+         S_028C44_FLUSH_ON_BINNING_TRANSITION(sctx->family == CHIP_VEGA12 ||
+                                              sctx->family == CHIP_VEGA20 ||
+                                              sctx->family >= CHIP_RAVEN2));
    radeon_end_update_context_roll();
 }

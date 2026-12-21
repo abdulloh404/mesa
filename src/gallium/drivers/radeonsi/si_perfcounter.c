@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_build_pm4.h"
-#include "si_query.h"
 #include "gfx/si_gfx.h"
 #include "util/u_memory.h"
+#include "si_build_pm4.h"
+#include "si_query.h"
 
 #include "ac_cmdbuf_cp.h"
 #include "ac_perfcounter.h"
@@ -42,7 +42,8 @@ struct si_query_pc {
    struct si_query_group *groups;
 };
 
-static void si_pc_wait_idle(struct si_context *sctx)
+static void
+si_pc_wait_idle(struct si_context *sctx)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    enum ac_rgp_flush_bits flush_bits = 0;
@@ -51,25 +52,24 @@ static void si_pc_wait_idle(struct si_context *sctx)
    if (sctx->gfx_level != GFX9)
       return;
 
-   coher_cntl_stall_all = S_0085F0_DEST_BASE_0_ENA(1) |
-      S_0085F0_DEST_BASE_1_ENA(1) | S_0085F0_DEST_BASE_2_ENA(1) |
-      S_0085F0_DEST_BASE_3_ENA(1) | S_0085F0_DB_DEST_BASE_ENA(1) |
-      S_0085F0_CB0_DEST_BASE_ENA(1) | S_0085F0_CB1_DEST_BASE_ENA(1) |
-      S_0085F0_CB2_DEST_BASE_ENA(1) | S_0085F0_CB3_DEST_BASE_ENA(1) |
-      S_0085F0_CB4_DEST_BASE_ENA(1) | S_0085F0_CB5_DEST_BASE_ENA(1) |
-      S_0085F0_CB6_DEST_BASE_ENA(1) | S_0085F0_CB7_DEST_BASE_ENA(1);
+   coher_cntl_stall_all =
+      S_0085F0_DEST_BASE_0_ENA(1) | S_0085F0_DEST_BASE_1_ENA(1) | S_0085F0_DEST_BASE_2_ENA(1) |
+      S_0085F0_DEST_BASE_3_ENA(1) | S_0085F0_DB_DEST_BASE_ENA(1) | S_0085F0_CB0_DEST_BASE_ENA(1) |
+      S_0085F0_CB1_DEST_BASE_ENA(1) | S_0085F0_CB2_DEST_BASE_ENA(1) |
+      S_0085F0_CB3_DEST_BASE_ENA(1) | S_0085F0_CB4_DEST_BASE_ENA(1) |
+      S_0085F0_CB5_DEST_BASE_ENA(1) | S_0085F0_CB6_DEST_BASE_ENA(1) | S_0085F0_CB7_DEST_BASE_ENA(1);
 
    radeon_begin(cs);
    radeon_emit(PKT3(PKT3_EVENT_WRITE, 0, 0));
    radeon_emit(EVENT_TYPE(V_028A90_CS_PARTIAL_FLUSH | EVENT_INDEX(4)));
    radeon_end();
 
-   ac_emit_cp_acquire_mem(&cs->current, sctx->gfx_level, AMD_IP_GFX,
-                          V_581A_PREFETCH_PARSER, coher_cntl_stall_all,
-                          &sctx->context_roll, &flush_bits);
+   ac_emit_cp_acquire_mem(&cs->current, sctx->gfx_level, AMD_IP_GFX, V_581A_PREFETCH_PARSER,
+                          coher_cntl_stall_all, &sctx->context_roll, &flush_bits);
 }
 
-static void si_pc_emit_start(struct si_context *sctx, struct si_resource *buffer, uint64_t va)
+static void
+si_pc_emit_start(struct si_context *sctx, struct si_resource *buffer, uint64_t va)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
@@ -85,7 +85,8 @@ static void si_pc_emit_start(struct si_context *sctx, struct si_resource *buffer
 
 /* Note: The buffer was already added in si_pc_emit_start, so we don't have to
  * do it again in here. */
-static void si_pc_emit_stop(struct si_context *sctx, struct si_resource *buffer, uint64_t va)
+static void
+si_pc_emit_stop(struct si_context *sctx, struct si_resource *buffer, uint64_t va)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
@@ -107,17 +108,16 @@ static void si_pc_emit_stop(struct si_context *sctx, struct si_resource *buffer,
    if (!sctx->screen->info.never_send_perfcounter_stop)
       radeon_event_write(V_028A90_PERFCOUNTER_STOP);
 
-   radeon_set_uconfig_reg(
-      R_036020_CP_PERFMON_CNTL,
-      S_036020_PERFMON_STATE(sctx->screen->info.never_stop_sq_perf_counters ?
-                                V_036020_CP_PERFMON_STATE_START_COUNTING :
-                                V_036020_CP_PERFMON_STATE_STOP_COUNTING) |
-      S_036020_PERFMON_SAMPLE_ENABLE(1));
+   radeon_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
+                          S_036020_PERFMON_STATE(sctx->screen->info.never_stop_sq_perf_counters
+                                                    ? V_036020_CP_PERFMON_STATE_START_COUNTING
+                                                    : V_036020_CP_PERFMON_STATE_STOP_COUNTING) |
+                             S_036020_PERFMON_SAMPLE_ENABLE(1));
    radeon_end();
 }
 
-static void si_pc_emit_read(struct si_context *sctx, struct ac_pc_block *block, unsigned count,
-                            uint64_t va)
+static void
+si_pc_emit_read(struct si_context *sctx, struct ac_pc_block *block, unsigned count, uint64_t va)
 {
    struct ac_pc_block_base *regs = block->b->b;
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
@@ -131,13 +131,13 @@ static void si_pc_emit_read(struct si_context *sctx, struct ac_pc_block *block, 
             reg = regs->counters[idx];
 
          if (regs->counters_hi) {
-            ac_emit_cp_copy_data(&cs->current, COPY_DATA_PERF, COPY_DATA_DST_MEM,
-                                 reg >> 2, va, 0, false);
+            ac_emit_cp_copy_data(&cs->current, COPY_DATA_PERF, COPY_DATA_DST_MEM, reg >> 2, va, 0,
+                                 false);
             ac_emit_cp_copy_data(&cs->current, COPY_DATA_PERF, COPY_DATA_DST_MEM,
                                  regs->counters_hi[idx] >> 2, va + 4, 0, false);
          } else {
-            ac_emit_cp_copy_data(&cs->current, COPY_DATA_PERF, COPY_DATA_DST_MEM,
-                                 reg >> 2, va, AC_CP_COPY_DATA_COUNT_SEL, false);
+            ac_emit_cp_copy_data(&cs->current, COPY_DATA_PERF, COPY_DATA_DST_MEM, reg >> 2, va,
+                                 AC_CP_COPY_DATA_COUNT_SEL, false);
          }
          va += sizeof(uint64_t);
          reg += reg_delta;
@@ -145,14 +145,15 @@ static void si_pc_emit_read(struct si_context *sctx, struct ac_pc_block *block, 
    } else {
       /* Fake counters. */
       for (idx = 0; idx < count; ++idx) {
-         ac_emit_cp_copy_data(&cs->current, COPY_DATA_IMM, COPY_DATA_DST_MEM,
-                              0, va, AC_CP_COPY_DATA_COUNT_SEL, false);
+         ac_emit_cp_copy_data(&cs->current, COPY_DATA_IMM, COPY_DATA_DST_MEM, 0, va,
+                              AC_CP_COPY_DATA_COUNT_SEL, false);
          va += sizeof(uint64_t);
       }
    }
 }
 
-static void si_pc_query_destroy(struct si_context *sctx, struct si_query *squery)
+static void
+si_pc_query_destroy(struct si_context *sctx, struct si_query *squery)
 {
    struct si_query_pc *query = (struct si_query_pc *)squery;
 
@@ -168,7 +169,8 @@ static void si_pc_query_destroy(struct si_context *sctx, struct si_query *squery
    FREE(query);
 }
 
-static void si_pc_query_resume(struct si_context *sctx, struct si_query *squery)
+static void
+si_pc_query_resume(struct si_context *sctx, struct si_query *squery)
 /*
                                    struct si_query_hw *hwquery,
                                    struct si_resource *buffer, uint64_t va)*/
@@ -203,8 +205,9 @@ static void si_pc_query_resume(struct si_context *sctx, struct si_query *squery)
          ac_pc_emit_instance(&sctx->gfx_cs.current, group->se, -1, group->instance);
       }
 
-      ac_pc_emit_select(sctx->screen->info.gfx_level, sctx->is_gfx_queue ? AMD_IP_GFX : AMD_IP_COMPUTE,
-                        &sctx->gfx_cs.current, block, group->num_counters, group->selectors);
+      ac_pc_emit_select(sctx->screen->info.gfx_level,
+                        sctx->is_gfx_queue ? AMD_IP_GFX : AMD_IP_COMPUTE, &sctx->gfx_cs.current,
+                        block, group->num_counters, group->selectors);
    }
 
    if (current_se != -1 || current_instance != -1)
@@ -214,7 +217,8 @@ static void si_pc_query_resume(struct si_context *sctx, struct si_query *squery)
    si_pc_emit_start(sctx, query->buffer.buf, va);
 }
 
-static void si_pc_query_suspend(struct si_context *sctx, struct si_query *squery)
+static void
+si_pc_query_suspend(struct si_context *sctx, struct si_query *squery)
 {
    struct si_query_pc *query = (struct si_query_pc *)squery;
 
@@ -252,7 +256,8 @@ static void si_pc_query_suspend(struct si_context *sctx, struct si_query *squery
    ac_emit_cp_inhibit_clockgating(&sctx->gfx_cs.current, sctx->gfx_level, false);
 }
 
-static bool si_pc_query_begin(struct si_context *ctx, struct si_query *squery)
+static bool
+si_pc_query_begin(struct si_context *ctx, struct si_query *squery)
 {
    struct si_query_pc *query = (struct si_query_pc *)squery;
 
@@ -266,7 +271,8 @@ static bool si_pc_query_begin(struct si_context *ctx, struct si_query *squery)
    return true;
 }
 
-static bool si_pc_query_end(struct si_context *ctx, struct si_query *squery)
+static bool
+si_pc_query_end(struct si_context *ctx, struct si_query *squery)
 {
    struct si_query_pc *query = (struct si_query_pc *)squery;
 
@@ -278,8 +284,8 @@ static bool si_pc_query_end(struct si_context *ctx, struct si_query *squery)
    return query->buffer.buf != NULL;
 }
 
-static void si_pc_query_add_result(struct si_query_pc *query, void *buffer,
-                                   union pipe_query_result *result)
+static void
+si_pc_query_add_result(struct si_query_pc *query, void *buffer, union pipe_query_result *result)
 {
    uint64_t *results = buffer;
    unsigned i, j;
@@ -294,8 +300,9 @@ static void si_pc_query_add_result(struct si_query_pc *query, void *buffer,
    }
 }
 
-static bool si_pc_query_get_result(struct si_context *sctx, struct si_query *squery, bool wait,
-                                   union pipe_query_result *result)
+static bool
+si_pc_query_get_result(struct si_context *sctx, struct si_query *squery, bool wait,
+                       union pipe_query_result *result)
 {
    struct si_query_pc *query = (struct si_query_pc *)squery;
 
@@ -333,8 +340,9 @@ static const struct si_query_ops batch_query_ops = {
    .resume = si_pc_query_resume,
 };
 
-static struct si_query_group *get_group_state(struct si_screen *screen, struct si_query_pc *query,
-                                              struct ac_pc_block *block, unsigned sub_gid)
+static struct si_query_group *
+get_group_state(struct si_screen *screen, struct si_query_pc *query, struct ac_pc_block *block,
+                unsigned sub_gid)
 {
    struct si_perfcounters *pc = screen->perfcounters;
    struct si_query_group *group = query->groups;
@@ -399,8 +407,8 @@ static struct si_query_group *get_group_state(struct si_screen *screen, struct s
    return group;
 }
 
-struct pipe_query *si_create_batch_query(struct pipe_context *ctx, unsigned num_queries,
-                                         unsigned *query_types)
+struct pipe_query *
+si_create_batch_query(struct pipe_context *ctx, unsigned num_queries, unsigned *query_types)
 {
    struct si_screen *screen = (struct si_screen *)ctx->screen;
    struct si_perfcounters *pc = screen->perfcounters;
@@ -428,8 +436,8 @@ struct pipe_query *si_create_batch_query(struct pipe_context *ctx, unsigned num_
       if (query_types[i] < SI_QUERY_FIRST_PERFCOUNTER)
          goto error;
 
-      block =
-         ac_lookup_counter(&pc->base, query_types[i] - SI_QUERY_FIRST_PERFCOUNTER, &base_gid, &sub_index);
+      block = ac_lookup_counter(&pc->base, query_types[i] - SI_QUERY_FIRST_PERFCOUNTER, &base_gid,
+                                &sub_index);
       if (!block)
          goto error;
 
@@ -483,8 +491,8 @@ struct pipe_query *si_create_batch_query(struct pipe_context *ctx, unsigned num_
       struct si_query_counter *counter = &query->counters[i];
       struct ac_pc_block *block;
 
-      block =
-         ac_lookup_counter(&pc->base, query_types[i] - SI_QUERY_FIRST_PERFCOUNTER, &base_gid, &sub_index);
+      block = ac_lookup_counter(&pc->base, query_types[i] - SI_QUERY_FIRST_PERFCOUNTER, &base_gid,
+                                &sub_index);
 
       sub_gid = sub_index / block->b->selectors;
       sub_index = sub_index % block->b->selectors;
@@ -516,8 +524,9 @@ error:
 
 static bool si_init_perfcounters(struct si_screen *screen);
 
-int si_get_perfcounter_info(struct si_screen *screen, unsigned index,
-                            struct pipe_driver_query_info *info)
+int
+si_get_perfcounter_info(struct si_screen *screen, unsigned index,
+                        struct pipe_driver_query_info *info)
 {
    struct si_perfcounters *pc;
    struct ac_pc_block *block;
@@ -558,8 +567,9 @@ int si_get_perfcounter_info(struct si_screen *screen, unsigned index,
    return 1;
 }
 
-int si_get_perfcounter_group_info(struct si_screen *screen, unsigned index,
-                                  struct pipe_driver_query_group_info *info)
+int
+si_get_perfcounter_group_info(struct si_screen *screen, unsigned index,
+                              struct pipe_driver_query_group_info *info)
 {
    struct si_perfcounters *pc;
    struct ac_pc_block *block;
@@ -586,7 +596,8 @@ int si_get_perfcounter_group_info(struct si_screen *screen, unsigned index,
    return 1;
 }
 
-void si_destroy_perfcounters(struct si_screen *screen)
+void
+si_destroy_perfcounters(struct si_screen *screen)
 {
    struct si_perfcounters *pc = screen->perfcounters;
 
@@ -598,7 +609,8 @@ void si_destroy_perfcounters(struct si_screen *screen)
    screen->perfcounters = NULL;
 }
 
-static bool si_init_perfcounters(struct si_screen *screen)
+static bool
+si_init_perfcounters(struct si_screen *screen)
 {
    bool separate_se, separate_instance;
 
@@ -630,9 +642,8 @@ si_spm_init_bo(struct si_context *sctx, struct ac_spm *spm)
 
    spm->buffer_size = size;
 
-   spm->bo =
-      pipe_aligned_buffer_create(&sctx->screen->b, SI_RESOURCE_FLAG_DRIVER_INTERNAL,
-                                 PIPE_USAGE_DEFAULT, size, 4096);
+   spm->bo = pipe_aligned_buffer_create(&sctx->screen->b, SI_RESOURCE_FLAG_DRIVER_INTERNAL,
+                                        PIPE_USAGE_DEFAULT, size, 4096);
 
    return spm->bo != NULL;
 }

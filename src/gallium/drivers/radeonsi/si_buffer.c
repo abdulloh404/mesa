@@ -4,29 +4,30 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_pipe.h"
 #include "util/helpers.h"
 #include "util/u_memory.h"
 #include "util/u_transfer.h"
 #include "util/u_upload_mgr.h"
+#include "si_pipe.h"
 
 #include <inttypes.h>
 #include <stdio.h>
 
-bool si_cs_is_buffer_referenced(struct si_context *sctx, struct pb_buffer_lean *buf,
-                                unsigned usage)
+bool
+si_cs_is_buffer_referenced(struct si_context *sctx, struct pb_buffer_lean *buf, unsigned usage)
 {
    return sctx->ws->cs_is_buffer_referenced(&sctx->gfx_cs, buf, usage);
 }
 
-void *si_buffer_map(struct si_context *sctx, struct si_resource *resource,
-                    unsigned usage)
+void *
+si_buffer_map(struct si_context *sctx, struct si_resource *resource, unsigned usage)
 {
    return sctx->ws->buffer_map(sctx->ws, resource->buf, &sctx->gfx_cs, usage);
 }
 
-void si_init_resource_fields(struct si_screen *sscreen, struct si_resource *res, uint64_t size,
-                             unsigned alignment)
+void
+si_init_resource_fields(struct si_screen *sscreen, struct si_resource *res, uint64_t size,
+                        unsigned alignment)
 {
    struct si_texture *tex = (struct si_texture *)res;
 
@@ -122,8 +123,7 @@ void si_init_resource_fields(struct si_screen *sscreen, struct si_resource *res,
     * parallel GL2 traffic) such as asynchronous DRI prime blits, or when coherency with non-GL2
     * clients is required, such as with GFX12. GFX8 and older don't support RADEON_FLAG_GL2_BYPASS.
     */
-   if (sscreen->info.gfx_level >= GFX9 &&
-       res->b.b.flags & SI_RESOURCE_FLAG_GL2_BYPASS)
+   if (sscreen->info.gfx_level >= GFX9 && res->b.b.flags & SI_RESOURCE_FLAG_GL2_BYPASS)
       res->flags |= RADEON_FLAG_GL2_BYPASS;
 
    if (res->b.b.flags & SI_RESOURCE_FLAG_DISCARDABLE) {
@@ -144,7 +144,8 @@ void si_init_resource_fields(struct si_screen *sscreen, struct si_resource *res,
    }
 }
 
-bool si_alloc_resource(struct si_screen *sscreen, struct si_resource *res)
+bool
+si_alloc_resource(struct si_screen *sscreen, struct si_resource *res)
 {
    struct pb_buffer_lean *old_buf, *new_buf;
 
@@ -189,15 +190,17 @@ bool si_alloc_resource(struct si_screen *sscreen, struct si_resource *res)
 
    /* Print debug information. */
    if (sscreen->debug_flags & DBG(VM) && res->b.b.target == PIPE_BUFFER) {
-      fprintf(stderr, "VM start=0x%" PRIX64 "  end=0x%" PRIX64 " | Buffer %" PRIu64 " bytes | Flags: ",
+      fprintf(stderr,
+              "VM start=0x%" PRIX64 "  end=0x%" PRIX64 " | Buffer %" PRIu64 " bytes | Flags: ",
               res->gpu_address, res->gpu_address + res->buf->size, res->buf->size);
       si_res_print_flags(res->flags);
       fprintf(stderr, "\n");
    }
 
    if (res->b.b.flags & SI_RESOURCE_FLAG_CLEAR) {
-      struct si_aux_context *auxctx = res->flags & RADEON_FLAG_ENCRYPTED ?
-         &sscreen->aux_context.general : &sscreen->aux_context.compute_resource_init;
+      struct si_aux_context *auxctx = res->flags & RADEON_FLAG_ENCRYPTED
+                                         ? &sscreen->aux_context.general
+                                         : &sscreen->aux_context.compute_resource_init;
       struct si_context *ctx = si_get_aux_context(sscreen, auxctx);
       uint32_t value = 0;
 
@@ -209,7 +212,8 @@ bool si_alloc_resource(struct si_screen *sscreen, struct si_resource *res)
    return true;
 }
 
-static void si_resource_destroy(struct pipe_screen *screen, struct pipe_resource *buf)
+static void
+si_resource_destroy(struct pipe_screen *screen, struct pipe_resource *buf)
 {
    if (buf->target == PIPE_BUFFER) {
       struct si_screen *sscreen = (struct si_screen *)screen;
@@ -217,13 +221,13 @@ static void si_resource_destroy(struct pipe_screen *screen, struct pipe_resource
 
       threaded_resource_deinit(buf);
       util_range_destroy(&buffer->valid_buffer_range);
-      radeon_bo_reference(((struct si_screen*)screen)->ws, &buffer->buf, NULL);
+      radeon_bo_reference(((struct si_screen *)screen)->ws, &buffer->buf, NULL);
       util_idalloc_mt_free(&sscreen->buffer_ids, buffer->b.buffer_id_unique);
       FREE_CL(buffer);
    } else if (buf->flags & SI_RESOURCE_AUX_PLANE) {
       struct si_auxiliary_texture *tex = (struct si_auxiliary_texture *)buf;
 
-      radeon_bo_reference(((struct si_screen*)screen)->ws, &tex->buffer, NULL);
+      radeon_bo_reference(((struct si_screen *)screen)->ws, &tex->buffer, NULL);
       FREE_CL(tex);
    } else {
       struct si_texture *tex = (struct si_texture *)buf;
@@ -234,7 +238,7 @@ static void si_resource_destroy(struct pipe_screen *screen, struct pipe_resource
       if (tex->cmask_buffer != &tex->buffer) {
          si_resource_reference(&tex->cmask_buffer, NULL);
       }
-      radeon_bo_reference(((struct si_screen*)screen)->ws, &resource->buf, NULL);
+      radeon_bo_reference(((struct si_screen *)screen)->ws, &resource->buf, NULL);
       FREE_CL(tex);
    }
 }
@@ -245,7 +249,8 @@ static void si_resource_destroy(struct pipe_screen *screen, struct pipe_resource
  * This is used to avoid CPU-GPU synchronizations, because it makes the buffer
  * idle by discarding its contents.
  */
-static bool si_invalidate_buffer(struct si_context *sctx, struct si_resource *buf)
+static bool
+si_invalidate_buffer(struct si_context *sctx, struct si_resource *buf)
 {
    /* Shared buffers can't be reallocated. */
    if (buf->b.is_shared)
@@ -279,9 +284,10 @@ static bool si_invalidate_buffer(struct si_context *sctx, struct si_resource *bu
 }
 
 /* Replace the storage of dst with src. */
-void si_replace_buffer_storage(struct pipe_context *ctx, struct pipe_resource *dst,
-                               struct pipe_resource *src, unsigned num_rebinds, uint64_t rebind_mask,
-                               uint32_t delete_buffer_id)
+void
+si_replace_buffer_storage(struct pipe_context *ctx, struct pipe_resource *dst,
+                          struct pipe_resource *src, unsigned num_rebinds, uint64_t rebind_mask,
+                          uint32_t delete_buffer_id)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_resource *sdst = si_resource(dst);
@@ -303,8 +309,9 @@ void si_replace_buffer_storage(struct pipe_context *ctx, struct pipe_resource *d
    util_idalloc_mt_free(&sctx->screen->buffer_ids, delete_buffer_id);
 }
 
-bool si_reallocate_buffer_change_flags(struct si_context *sctx, struct pipe_resource *buf,
-                                       unsigned usage, unsigned bind)
+bool
+si_reallocate_buffer_change_flags(struct si_context *sctx, struct pipe_resource *buf,
+                                  unsigned usage, unsigned bind)
 {
    struct pipe_resource templ = *buf;
    templ.usage = usage;
@@ -325,7 +332,8 @@ bool si_reallocate_buffer_change_flags(struct si_context *sctx, struct pipe_reso
    return true;
 }
 
-static void si_invalidate_resource(struct pipe_context *ctx, struct pipe_resource *resource)
+static void
+si_invalidate_resource(struct pipe_context *ctx, struct pipe_resource *resource)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_resource *buf = si_resource(resource);
@@ -335,10 +343,10 @@ static void si_invalidate_resource(struct pipe_context *ctx, struct pipe_resourc
       (void)si_invalidate_buffer(sctx, buf);
 }
 
-static void *si_buffer_get_transfer(struct pipe_context *ctx, struct pipe_resource *resource,
-                                    unsigned usage, const struct pipe_box *box,
-                                    struct pipe_transfer **ptransfer, void *data,
-                                    struct si_resource *staging, unsigned offset)
+static void *
+si_buffer_get_transfer(struct pipe_context *ctx, struct pipe_resource *resource, unsigned usage,
+                       const struct pipe_box *box, struct pipe_transfer **ptransfer, void *data,
+                       struct si_resource *staging, unsigned offset)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_transfer *transfer;
@@ -362,9 +370,9 @@ static void *si_buffer_get_transfer(struct pipe_context *ctx, struct pipe_resour
    return data;
 }
 
-static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resource *resource,
-                                    unsigned level, unsigned usage, const struct pipe_box *box,
-                                    struct pipe_transfer **ptransfer)
+static void *
+si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resource *resource, unsigned level,
+                       unsigned usage, const struct pipe_box *box, struct pipe_transfer **ptransfer)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_resource *buf = si_resource(resource);
@@ -407,8 +415,7 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
     */
    bool force_discard_range = false;
    if (usage & (PIPE_MAP_DISCARD_WHOLE_RESOURCE | PIPE_MAP_DISCARD_RANGE) &&
-       !(usage & PIPE_MAP_PERSISTENT) &&
-       buf->b.b.flags & PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY) {
+       !(usage & PIPE_MAP_PERSISTENT) && buf->b.b.flags & PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY) {
       usage &= ~(PIPE_MAP_DISCARD_WHOLE_RESOURCE | PIPE_MAP_UNSYNCHRONIZED);
       usage |= PIPE_MAP_DISCARD_RANGE;
       force_discard_range = true;
@@ -434,8 +441,7 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
 
       /* Check if mapping this buffer would cause waiting for the GPU.
        */
-      if (buf->flags & (RADEON_FLAG_SPARSE | RADEON_FLAG_NO_CPU_ACCESS) ||
-          force_discard_range ||
+      if (buf->flags & (RADEON_FLAG_SPARSE | RADEON_FLAG_NO_CPU_ACCESS) || force_discard_range ||
           !si_is_buffer_idle(sctx, buf, RADEON_USAGE_READWRITE)) {
          /* Do a wait-free write-only transfer using a temporary buffer. */
          struct u_upload_mgr *uploader;
@@ -452,8 +458,8 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
             uploader = sctx->b.stream_uploader;
 
          u_upload_alloc_ref(uploader, 0, box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
-                        sctx->screen->info.tcc_cache_line_size, &offset,
-                        (struct pipe_resource **)&staging, (void **)&data);
+                            sctx->screen->info.tcc_cache_line_size, &offset,
+                            (struct pipe_resource **)&staging, (void **)&data);
 
          if (staging) {
             data += box->x % SI_MAP_BUFFER_ALIGNMENT;
@@ -474,15 +480,14 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
       struct si_resource *staging;
 
       assert(!(usage & (TC_TRANSFER_MAP_THREADED_UNSYNC | PIPE_MAP_THREAD_SAFE)));
-      staging = si_aligned_buffer_create(ctx->screen,
-                                         SI_RESOURCE_FLAG_GL2_BYPASS | SI_RESOURCE_FLAG_DRIVER_INTERNAL,
-                                         PIPE_USAGE_STAGING,
-                                         box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT), 256);
+      staging = si_aligned_buffer_create(
+         ctx->screen, SI_RESOURCE_FLAG_GL2_BYPASS | SI_RESOURCE_FLAG_DRIVER_INTERNAL,
+         PIPE_USAGE_STAGING, box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT), 256);
       if (staging) {
          /* Copy the VRAM buffer to the staging buffer. */
          si_barrier_before_simple_buffer_op(sctx, 0, &staging->b.b, resource);
-         si_copy_buffer(sctx, &staging->b.b, resource, box->x % SI_MAP_BUFFER_ALIGNMENT,
-                        box->x, box->width);
+         si_copy_buffer(sctx, &staging->b.b, resource, box->x % SI_MAP_BUFFER_ALIGNMENT, box->x,
+                        box->width);
          /* Since the CPU will wait for the copy to finish, we don't have to insert any GPU barrier
           * after the copy because there is no GPU reader.
           */
@@ -509,16 +514,17 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
    return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, NULL, 0);
 }
 
-static void si_buffer_do_flush_region(struct pipe_context *ctx, struct pipe_transfer *transfer,
-                                      const struct pipe_box *box)
+static void
+si_buffer_do_flush_region(struct pipe_context *ctx, struct pipe_transfer *transfer,
+                          const struct pipe_box *box)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_transfer *stransfer = (struct si_transfer *)transfer;
    struct si_resource *buf = si_resource(transfer->resource);
 
    if (stransfer->staging) {
-      unsigned src_offset =
-         stransfer->b.b.offset + transfer->box.x % SI_MAP_BUFFER_ALIGNMENT + (box->x - transfer->box.x);
+      unsigned src_offset = stransfer->b.b.offset + transfer->box.x % SI_MAP_BUFFER_ALIGNMENT +
+                            (box->x - transfer->box.x);
 
       /* Copy the staging buffer into the original one. */
       si_barrier_before_simple_buffer_op(sctx, 0, transfer->resource, &stransfer->staging->b.b);
@@ -530,8 +536,9 @@ static void si_buffer_do_flush_region(struct pipe_context *ctx, struct pipe_tran
    util_range_add(&buf->b.b, &buf->valid_buffer_range, box->x, box->x + box->width);
 }
 
-static void si_buffer_flush_region(struct pipe_context *ctx, struct pipe_transfer *transfer,
-                                   const struct pipe_box *rel_box)
+static void
+si_buffer_flush_region(struct pipe_context *ctx, struct pipe_transfer *transfer,
+                       const struct pipe_box *rel_box)
 {
    unsigned required_usage = PIPE_MAP_WRITE | PIPE_MAP_FLUSH_EXPLICIT;
 
@@ -543,7 +550,8 @@ static void si_buffer_flush_region(struct pipe_context *ctx, struct pipe_transfe
    }
 }
 
-static void si_buffer_transfer_unmap(struct pipe_context *ctx, struct pipe_transfer *transfer)
+static void
+si_buffer_transfer_unmap(struct pipe_context *ctx, struct pipe_transfer *transfer)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_transfer *stransfer = (struct si_transfer *)transfer;
@@ -551,8 +559,7 @@ static void si_buffer_transfer_unmap(struct pipe_context *ctx, struct pipe_trans
    if (transfer->usage & PIPE_MAP_WRITE && !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT))
       si_buffer_do_flush_region(ctx, transfer, &transfer->box);
 
-   if (transfer->usage & (PIPE_MAP_ONCE | RADEON_MAP_TEMPORARY) &&
-       !stransfer->staging)
+   if (transfer->usage & (PIPE_MAP_ONCE | RADEON_MAP_TEMPORARY) && !stransfer->staging)
       sctx->ws->buffer_unmap(sctx->ws, si_resource(stransfer->b.b.resource)->buf);
 
    si_resource_reference(&stransfer->staging, NULL);
@@ -569,8 +576,9 @@ static void si_buffer_transfer_unmap(struct pipe_context *ctx, struct pipe_trans
    }
 }
 
-static void si_buffer_subdata(struct pipe_context *ctx, struct pipe_resource *buffer,
-                              unsigned usage, unsigned offset, unsigned size, const void *data)
+static void
+si_buffer_subdata(struct pipe_context *ctx, struct pipe_resource *buffer, unsigned usage,
+                  unsigned offset, unsigned size, const void *data)
 {
    struct pipe_transfer *transfer = NULL;
    struct pipe_box box;
@@ -590,9 +598,9 @@ static void si_buffer_subdata(struct pipe_context *ctx, struct pipe_resource *bu
    si_buffer_transfer_unmap(ctx, transfer);
 }
 
-static struct si_resource *si_alloc_buffer_struct(struct pipe_screen *screen,
-                                                  const struct pipe_resource *templ,
-                                                  bool allow_cpu_storage)
+static struct si_resource *
+si_alloc_buffer_struct(struct pipe_screen *screen, const struct pipe_resource *templ,
+                       bool allow_cpu_storage)
 {
    struct si_resource *buf = MALLOC_STRUCT_CL(si_resource);
 
@@ -610,13 +618,12 @@ static struct si_resource *si_alloc_buffer_struct(struct pipe_screen *screen,
    return buf;
 }
 
-static struct pipe_resource *si_buffer_create(struct pipe_screen *screen,
-                                              const struct pipe_resource *templ, unsigned alignment)
+static struct pipe_resource *
+si_buffer_create(struct pipe_screen *screen, const struct pipe_resource *templ, unsigned alignment)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
-   struct si_resource *buf =
-      si_alloc_buffer_struct(screen, templ,
-                             templ->width0 <= sscreen->options.tc_max_cpu_storage_size);
+   struct si_resource *buf = si_alloc_buffer_struct(
+      screen, templ, templ->width0 <= sscreen->options.tc_max_cpu_storage_size);
 
    if (templ->flags & PIPE_RESOURCE_FLAG_SPARSE)
       buf->b.b.flags |= PIPE_RESOURCE_FLAG_UNMAPPABLE;
@@ -633,8 +640,9 @@ static struct pipe_resource *si_buffer_create(struct pipe_screen *screen,
    return &buf->b.b;
 }
 
-struct pipe_resource *pipe_aligned_buffer_create(struct pipe_screen *screen, unsigned flags,
-                                                 unsigned usage, unsigned size, unsigned alignment)
+struct pipe_resource *
+pipe_aligned_buffer_create(struct pipe_screen *screen, unsigned flags, unsigned usage,
+                           unsigned size, unsigned alignment)
 {
    struct pipe_resource buffer;
 
@@ -651,15 +659,16 @@ struct pipe_resource *pipe_aligned_buffer_create(struct pipe_screen *screen, uns
    return si_buffer_create(screen, &buffer, alignment);
 }
 
-struct si_resource *si_aligned_buffer_create(struct pipe_screen *screen, unsigned flags,
-                                             unsigned usage, unsigned size, unsigned alignment)
+struct si_resource *
+si_aligned_buffer_create(struct pipe_screen *screen, unsigned flags, unsigned usage, unsigned size,
+                         unsigned alignment)
 {
    return si_resource(pipe_aligned_buffer_create(screen, flags, usage, size, alignment));
 }
 
-static struct pipe_resource *si_buffer_from_user_memory(struct pipe_screen *screen,
-                                                        const struct pipe_resource *templ,
-                                                        void *user_memory)
+static struct pipe_resource *
+si_buffer_from_user_memory(struct pipe_screen *screen, const struct pipe_resource *templ,
+                           void *user_memory)
 {
    if (templ->target != PIPE_BUFFER)
       return NULL;
@@ -688,11 +697,10 @@ static struct pipe_resource *si_buffer_from_user_memory(struct pipe_screen *scre
    return &buf->b.b;
 }
 
-struct pipe_resource *si_buffer_from_winsys_buffer(struct pipe_screen *screen,
-                                                   const struct pipe_resource *templ,
-                                                   struct pb_buffer_lean *imported_buf,
-                                                   uint64_t offset,
-                                                   bool take_ownership)
+struct pipe_resource *
+si_buffer_from_winsys_buffer(struct pipe_screen *screen, const struct pipe_resource *templ,
+                             struct pb_buffer_lean *imported_buf, uint64_t offset,
+                             bool take_ownership)
 {
    if (offset + templ->width0 > imported_buf->size)
       return NULL;
@@ -730,8 +738,7 @@ struct pipe_resource *si_buffer_from_winsys_buffer(struct pipe_screen *screen,
          res->b.b.usage = PIPE_USAGE_STAGING;
    }
 
-   si_init_resource_fields(sscreen, res, imported_buf->size,
-                           1 << imported_buf->alignment_log2);
+   si_init_resource_fields(sscreen, res, imported_buf->size, 1 << imported_buf->alignment_log2);
 
    res->b.is_shared = true;
    res->b.buffer_id_unique = util_idalloc_mt_alloc(&sscreen->buffer_ids);
@@ -753,8 +760,8 @@ struct pipe_resource *si_buffer_from_winsys_buffer(struct pipe_screen *screen,
    return &res->b.b;
 }
 
-static struct pipe_resource *si_resource_create(struct pipe_screen *screen,
-                                                const struct pipe_resource *templ)
+static struct pipe_resource *
+si_resource_create(struct pipe_screen *screen, const struct pipe_resource *templ)
 {
    if (templ->target == PIPE_BUFFER) {
       return si_buffer_create(screen, templ, 256);
@@ -763,14 +770,15 @@ static struct pipe_resource *si_resource_create(struct pipe_screen *screen,
    }
 }
 
-static bool si_buffer_commit(struct si_context *ctx, struct si_resource *res,
-                             struct pipe_box *box, bool commit)
+static bool
+si_buffer_commit(struct si_context *ctx, struct si_resource *res, struct pipe_box *box, bool commit)
 {
    return ctx->ws->buffer_commit(ctx->ws, res->buf, box->x, box->width, commit);
 }
 
-static bool si_resource_commit(struct pipe_context *pctx, struct pipe_resource *resource,
-                               unsigned level, struct pipe_box *box, bool commit)
+static bool
+si_resource_commit(struct pipe_context *pctx, struct pipe_resource *resource, unsigned level,
+                   struct pipe_box *box, bool commit)
 {
    struct si_context *ctx = (struct si_context *)pctx;
    struct si_resource *res = si_resource(resource);
@@ -794,23 +802,24 @@ static bool si_resource_commit(struct pipe_context *pctx, struct pipe_resource *
       return si_texture_commit(ctx, res, level, box, commit);
 }
 
-void si_copy_buffer(struct si_context *sctx, struct pipe_resource *dst, struct pipe_resource *src,
-                    uint64_t dst_offset, uint64_t src_offset, unsigned size)
+void
+si_copy_buffer(struct si_context *sctx, struct pipe_resource *dst, struct pipe_resource *src,
+               uint64_t dst_offset, uint64_t src_offset, unsigned size)
 {
    if (!size)
       return;
 
-   if (si_compute_clear_copy_buffer(sctx, dst, dst_offset, src, src_offset, size, NULL, 0, 0,
-                                    false, true))
+   if (si_compute_clear_copy_buffer(sctx, dst, dst_offset, src, src_offset, size, NULL, 0, 0, false,
+                                    true))
       return;
 
    si_cp_dma_copy_buffer(sctx, dst, src, dst_offset, src_offset, size);
 }
 
-void si_clear_buffer(struct si_context *sctx, struct pipe_resource *dst,
-                     uint64_t offset, uint64_t size, uint32_t *clear_value,
-                     uint32_t clear_value_size, enum si_clear_method method,
-                     bool render_condition_enable)
+void
+si_clear_buffer(struct si_context *sctx, struct pipe_resource *dst, uint64_t offset, uint64_t size,
+                uint32_t *clear_value, uint32_t clear_value_size, enum si_clear_method method,
+                bool render_condition_enable)
 {
    if (!size)
       return;
@@ -824,11 +833,11 @@ void si_clear_buffer(struct si_context *sctx, struct pipe_resource *dst,
    assert(align(size, 16) < UINT32_MAX); /* we round up the size to 16 for compute */
 
    uint32_t clamped;
-   if (util_lower_clearsize_to_dword(clear_value, (int*)&clear_value_size, &clamped))
+   if (util_lower_clearsize_to_dword(clear_value, (int *)&clear_value_size, &clamped))
       clear_value = &clamped;
 
-   if (si_compute_clear_copy_buffer(sctx, dst, offset, NULL, 0, size, clear_value,
-                                    clear_value_size, 0, render_condition_enable,
+   if (si_compute_clear_copy_buffer(sctx, dst, offset, NULL, 0, size, clear_value, clear_value_size,
+                                    0, render_condition_enable,
                                     method == SI_AUTO_SELECT_CLEAR_METHOD))
       return;
 
@@ -839,10 +848,10 @@ void si_clear_buffer(struct si_context *sctx, struct pipe_resource *dst,
    si_cp_dma_clear_buffer(sctx, &sctx->gfx_cs, dst, offset, size, *clear_value);
 }
 
-void si_resource_copy_buffer(struct pipe_context *ctx, struct pipe_resource *dst,
-                             unsigned dst_level, unsigned dstx, unsigned dsty, unsigned dstz,
-                             struct pipe_resource *src, unsigned src_level,
-                             const struct pipe_box *src_box)
+void
+si_resource_copy_buffer(struct pipe_context *ctx, struct pipe_resource *dst, unsigned dst_level,
+                        unsigned dstx, unsigned dsty, unsigned dstz, struct pipe_resource *src,
+                        unsigned src_level, const struct pipe_box *src_box)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -857,30 +866,29 @@ void si_resource_copy_buffer(struct pipe_context *ctx, struct pipe_resource *dst
    si_barrier_after_simple_buffer_op(sctx, 0, dst, src);
 }
 
-static uint64_t si_resource_get_address(struct pipe_screen *screen,
-                                        struct pipe_resource *resource)
+static uint64_t
+si_resource_get_address(struct pipe_screen *screen, struct pipe_resource *resource)
 {
    struct si_resource *res = si_resource(resource);
    return res->gpu_address;
 }
 
-static struct pipe_vm_allocation *si_alloc_vm(struct pipe_screen *screen,
-                                              uint64_t start, uint64_t size)
+static struct pipe_vm_allocation *
+si_alloc_vm(struct pipe_screen *screen, uint64_t start, uint64_t size)
 {
    struct si_screen *sscreen = si_screen(screen);
    return sscreen->ws->alloc_vm(sscreen->ws, start, size);
 }
 
-static void si_free_vm(struct pipe_screen *screen,
-                       struct pipe_vm_allocation *alloc)
+static void
+si_free_vm(struct pipe_screen *screen, struct pipe_vm_allocation *alloc)
 {
    struct si_screen *sscreen = si_screen(screen);
    sscreen->ws->free_vm(sscreen->ws, alloc);
 }
 
-static bool si_resource_assign_vma(struct pipe_screen *screen,
-                                   struct pipe_resource *resource,
-                                   uint64_t address)
+static bool
+si_resource_assign_vma(struct pipe_screen *screen, struct pipe_resource *resource, uint64_t address)
 {
    struct si_screen *sscreen = si_screen(screen);
    struct si_resource *res = si_resource(resource);
@@ -892,7 +900,8 @@ static bool si_resource_assign_vma(struct pipe_screen *screen,
    return ret;
 }
 
-void si_init_screen_buffer_functions(struct si_screen *sscreen)
+void
+si_init_screen_buffer_functions(struct si_screen *sscreen)
 {
    sscreen->b.resource_create = si_resource_create;
    sscreen->b.resource_destroy = si_resource_destroy;
@@ -905,7 +914,8 @@ void si_init_screen_buffer_functions(struct si_screen *sscreen)
    }
 }
 
-void si_init_buffer_functions(struct si_context *sctx)
+void
+si_init_buffer_functions(struct si_context *sctx)
 {
    sctx->b.invalidate_resource = si_invalidate_resource;
    sctx->b.buffer_map = si_buffer_transfer_map;

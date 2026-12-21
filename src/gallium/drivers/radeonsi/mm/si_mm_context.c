@@ -8,7 +8,8 @@
 #include "si_pipe.h"
 #include "si_video.h"
 
-bool si_init_mm_context(struct si_screen *sscreen, struct si_context *sctx, unsigned flags)
+bool
+si_init_mm_context(struct si_screen *sscreen, struct si_context *sctx, unsigned flags)
 {
    /* Initialize multimedia functions if supported. */
    if (sscreen->b.get_video_param) {
@@ -21,5 +22,7 @@ bool si_init_mm_context(struct si_screen *sscreen, struct si_context *sctx, unsi
    return false;
 }
 
-void si_fini_mm_context(struct si_context *sctx) {
+void
+si_fini_mm_context(struct si_context *sctx)
+{
 }

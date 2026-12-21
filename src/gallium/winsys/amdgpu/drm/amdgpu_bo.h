@@ -9,8 +9,8 @@
 #ifndef AMDGPU_BO_H
 #define AMDGPU_BO_H
 
-#include "amdgpu_winsys.h"
 #include "util/pb_slab.h"
+#include "amdgpu_winsys.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,8 +41,8 @@ struct amdgpu_sparse_commitment {
 enum amdgpu_bo_type {
    AMDGPU_BO_SLAB_ENTRY,
    AMDGPU_BO_SPARSE,
-   AMDGPU_BO_REAL,               /* only REAL enums can be present after this */
-   AMDGPU_BO_REAL_REUSABLE,      /* only REAL_REUSABLE enums can be present after this */
+   AMDGPU_BO_REAL,          /* only REAL enums can be present after this */
+   AMDGPU_BO_REAL_REUSABLE, /* only REAL_REUSABLE enums can be present after this */
    AMDGPU_BO_REAL_REUSABLE_SLAB,
 };
 
@@ -52,7 +52,7 @@ enum amdgpu_bo_type {
 /* Base class of the buffer object that other structures inherit. */
 struct amdgpu_winsys_bo {
    struct pb_buffer_lean base;
-   enum amdgpu_bo_type type:8;
+   enum amdgpu_bo_type type : 8;
    struct amdgpu_seq_no_fences fences;
 
    /* Since some IPs like VCN want to have an unlimited number of queues, we can't generate our
@@ -158,53 +158,62 @@ struct amdgpu_bo_real_reusable_slab {
    struct amdgpu_bo_slab_entry *entries;
 };
 
-static inline bool is_real_bo(struct amdgpu_winsys_bo *bo)
+static inline bool
+is_real_bo(struct amdgpu_winsys_bo *bo)
 {
    return bo->type >= AMDGPU_BO_REAL;
 }
 
-static inline struct amdgpu_bo_real *get_real_bo(struct amdgpu_winsys_bo *bo)
+static inline struct amdgpu_bo_real *
+get_real_bo(struct amdgpu_winsys_bo *bo)
 {
    assert(is_real_bo(bo));
-   return (struct amdgpu_bo_real*)bo;
+   return (struct amdgpu_bo_real *)bo;
 }
 
-static inline struct amdgpu_bo_real_reusable *get_real_bo_reusable(struct amdgpu_winsys_bo *bo)
+static inline struct amdgpu_bo_real_reusable *
+get_real_bo_reusable(struct amdgpu_winsys_bo *bo)
 {
    assert(bo->type >= AMDGPU_BO_REAL_REUSABLE);
-   return (struct amdgpu_bo_real_reusable*)bo;
+   return (struct amdgpu_bo_real_reusable *)bo;
 }
 
-static inline struct amdgpu_bo_sparse *get_sparse_bo(struct amdgpu_winsys_bo *bo)
+static inline struct amdgpu_bo_sparse *
+get_sparse_bo(struct amdgpu_winsys_bo *bo)
 {
    assert(bo->type == AMDGPU_BO_SPARSE && bo->base.usage & RADEON_FLAG_SPARSE);
-   return (struct amdgpu_bo_sparse*)bo;
+   return (struct amdgpu_bo_sparse *)bo;
 }
 
-static inline struct amdgpu_bo_slab_entry *get_slab_entry_bo(struct amdgpu_winsys_bo *bo)
+static inline struct amdgpu_bo_slab_entry *
+get_slab_entry_bo(struct amdgpu_winsys_bo *bo)
 {
    assert(bo->type == AMDGPU_BO_SLAB_ENTRY);
-   return (struct amdgpu_bo_slab_entry*)bo;
+   return (struct amdgpu_bo_slab_entry *)bo;
 }
 
-static inline struct amdgpu_bo_real_reusable_slab *get_bo_from_slab(struct pb_slab *slab)
+static inline struct amdgpu_bo_real_reusable_slab *
+get_bo_from_slab(struct pb_slab *slab)
 {
    return container_of(slab, struct amdgpu_bo_real_reusable_slab, slab);
 }
 
-static inline struct amdgpu_bo_real *get_slab_entry_real_bo(struct amdgpu_winsys_bo *bo)
+static inline struct amdgpu_bo_real *
+get_slab_entry_real_bo(struct amdgpu_winsys_bo *bo)
 {
    assert(bo->type == AMDGPU_BO_SLAB_ENTRY);
-   return &get_bo_from_slab(((struct amdgpu_bo_slab_entry*)bo)->entry.slab)->b.b;
+   return &get_bo_from_slab(((struct amdgpu_bo_slab_entry *)bo)->entry.slab)->b.b;
 }
 
-static inline struct amdgpu_bo_real_reusable_slab *get_real_bo_reusable_slab(struct amdgpu_winsys_bo *bo)
+static inline struct amdgpu_bo_real_reusable_slab *
+get_real_bo_reusable_slab(struct amdgpu_winsys_bo *bo)
 {
    assert(bo->type == AMDGPU_BO_REAL_REUSABLE_SLAB);
-   return (struct amdgpu_bo_real_reusable_slab*)bo;
+   return (struct amdgpu_bo_real_reusable_slab *)bo;
 }
 
-static inline uint64_t amdgpu_bo_real_vm_address(struct amdgpu_bo_real *bo)
+static inline uint64_t
+amdgpu_bo_real_vm_address(struct amdgpu_bo_real *bo)
 {
    if (bo->b.base.usage & RADEON_FLAG_NO_VMA)
       return bo->va.svm;
@@ -245,9 +254,9 @@ get_fence_from_ring(struct amdgpu_winsys *aws, struct amdgpu_seq_no_fences *fenc
    return NULL;
 }
 
-static inline uint_seq_no pick_latest_seq_no(struct amdgpu_winsys *aws,
-                                             enum amdgpu_queue_index queue_index,
-                                             uint_seq_no n1, uint_seq_no n2)
+static inline uint_seq_no
+pick_latest_seq_no(struct amdgpu_winsys *aws, enum amdgpu_queue_index queue_index, uint_seq_no n1,
+                   uint_seq_no n2)
 {
    uint_seq_no latest = aws->queues[queue_index].latest_seq_no;
 
@@ -261,12 +270,13 @@ static inline uint_seq_no pick_latest_seq_no(struct amdgpu_winsys *aws,
    return s1 >= s2 ? n1 : n2;
 }
 
-static inline void add_seq_no_to_list(struct amdgpu_winsys *aws, struct amdgpu_seq_no_fences *fences,
-                                      enum amdgpu_queue_index queue_index, uint_seq_no seq_no)
+static inline void
+add_seq_no_to_list(struct amdgpu_winsys *aws, struct amdgpu_seq_no_fences *fences,
+                   enum amdgpu_queue_index queue_index, uint_seq_no seq_no)
 {
    if (fences->valid_fence_mask & BITFIELD_BIT(queue_index)) {
-      fences->seq_no[queue_index] = pick_latest_seq_no(aws, queue_index, seq_no,
-                                                       fences->seq_no[queue_index]);
+      fences->seq_no[queue_index] =
+         pick_latest_seq_no(aws, queue_index, seq_no, fences->seq_no[queue_index]);
    } else {
       fences->seq_no[queue_index] = seq_no;
       fences->valid_fence_mask |= BITFIELD_BIT(queue_index);
@@ -274,16 +284,12 @@ static inline void add_seq_no_to_list(struct amdgpu_winsys *aws, struct amdgpu_s
 }
 
 bool amdgpu_bo_can_reclaim(struct amdgpu_winsys *aws, struct pb_buffer_lean *_buf);
-struct pb_buffer_lean *amdgpu_bo_create(struct amdgpu_winsys *aws,
-                                   uint64_t size,
-                                   unsigned alignment,
-                                   enum radeon_bo_domain domain,
-                                   enum radeon_bo_flag flags);
+struct pb_buffer_lean *amdgpu_bo_create(struct amdgpu_winsys *aws, uint64_t size,
+                                        unsigned alignment, enum radeon_bo_domain domain,
+                                        enum radeon_bo_flag flags);
 void amdgpu_bo_destroy(struct amdgpu_winsys *aws, struct pb_buffer_lean *_buf);
-void *amdgpu_bo_map(struct radeon_winsys *rws,
-                    struct pb_buffer_lean *buf,
-                    struct radeon_cmdbuf *rcs,
-                    enum pipe_map_flags usage);
+void *amdgpu_bo_map(struct radeon_winsys *rws, struct pb_buffer_lean *buf,
+                    struct radeon_cmdbuf *rcs, enum pipe_map_flags usage);
 void amdgpu_bo_unmap(struct radeon_winsys *rws, struct pb_buffer_lean *buf);
 void amdgpu_bo_init_functions(struct amdgpu_screen_winsys *sws);
 
@@ -303,15 +309,15 @@ static inline void
 amdgpu_winsys_bo_reference(struct amdgpu_winsys *aws, struct amdgpu_winsys_bo **dst,
                            struct amdgpu_winsys_bo *src)
 {
-   radeon_bo_reference(&aws->dummy_sws.base,
-                       (struct pb_buffer_lean**)dst, (struct pb_buffer_lean*)src);
+   radeon_bo_reference(&aws->dummy_sws.base, (struct pb_buffer_lean **)dst,
+                       (struct pb_buffer_lean *)src);
 }
 
 /* Same as amdgpu_winsys_bo_reference, but ignore the value in *dst. */
 static inline void
 amdgpu_winsys_bo_set_reference(struct amdgpu_winsys_bo **dst, struct amdgpu_winsys_bo *src)
 {
-   radeon_bo_set_reference((struct pb_buffer_lean**)dst, (struct pb_buffer_lean*)src);
+   radeon_bo_set_reference((struct pb_buffer_lean **)dst, (struct pb_buffer_lean *)src);
 }
 
 /* Unreference dst, but don't assign anything. */

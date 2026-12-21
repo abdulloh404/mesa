@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_gfx.h"
 #include "ac_cmdbuf_cp.h"
 #include "ac_shader_util.h"
 #include "amd_family.h"
 #include "si_build_pm4.h"
+#include "si_gfx.h"
 #include "si_pipe.h"
 
 #include "util/hash_table.h"
@@ -17,15 +17,14 @@
 #include "ac_rgp.h"
 #include "ac_sqtt.h"
 
-#define SI_SQTT_TIMESTAMP_SIZE   8
-#define SI_SQTT_QUEUE_GRAPHICS   1
-#define SI_SQTT_QUEUE_COMPUTE    2
+#define SI_SQTT_TIMESTAMP_SIZE 8
+#define SI_SQTT_QUEUE_GRAPHICS 1
+#define SI_SQTT_QUEUE_COMPUTE  2
 
-static void
-si_emit_spi_config_cntl(struct si_context *sctx,
-                        struct radeon_cmdbuf *cs, bool enable);
+static void si_emit_spi_config_cntl(struct si_context *sctx, struct radeon_cmdbuf *cs, bool enable);
 
-static bool si_sqtt_init_bo(struct si_context *sctx)
+static bool
+si_sqtt_init_bo(struct si_context *sctx)
 {
    unsigned max_se = sctx->screen->info.max_se;
    uint64_t size;
@@ -35,16 +34,14 @@ static bool si_sqtt_init_bo(struct si_context *sctx)
    assert(!(sctx->sqtt.data->buffer_size & ((1u << SQTT_BUFFER_ALIGN_SHIFT) - 1)));
 
    /* Compute total size of the thread trace BO for all SEs. */
-   size = align64(sizeof(struct ac_sqtt_data_info) * max_se,
-                  1ull << SQTT_BUFFER_ALIGN_SHIFT);
+   size = align64(sizeof(struct ac_sqtt_data_info) * max_se, 1ull << SQTT_BUFFER_ALIGN_SHIFT);
    size += sctx->sqtt.data->buffer_size * (uint64_t)max_se;
 
    if (size > UINT32_MAX)
       return false;
 
-   sctx->sqtt.data->bo =
-      pipe_aligned_buffer_create(&sctx->screen->b, SI_RESOURCE_FLAG_DRIVER_INTERNAL,
-                                 PIPE_USAGE_DEFAULT, size, 4096);
+   sctx->sqtt.data->bo = pipe_aligned_buffer_create(
+      &sctx->screen->b, SI_RESOURCE_FLAG_DRIVER_INTERNAL, PIPE_USAGE_DEFAULT, size, 4096);
    if (!sctx->sqtt.data->bo)
       return false;
 
@@ -53,7 +50,8 @@ static bool si_sqtt_init_bo(struct si_context *sctx)
    return true;
 }
 
-static bool si_sqtt_add_queue_info_record(struct si_context *sctx)
+static bool
+si_sqtt_add_queue_info_record(struct si_context *sctx)
 {
    struct rgp_queue_info *queue_info = &sctx->sqtt.data->rgp_queue_info;
    struct rgp_queue_info_record *record;
@@ -64,10 +62,10 @@ static bool si_sqtt_add_queue_info_record(struct si_context *sctx)
 
    record->queue_id = (uintptr_t)sctx;
    record->queue_context = (uintptr_t)sctx->ctx;
-   record->hardware_info.engine_type = sctx->is_gfx_queue ? SQTT_ENGINE_TYPE_UNIVERSAL
-                                                          : SQTT_ENGINE_TYPE_COMPUTE;
-   record->hardware_info.queue_type = sctx->is_gfx_queue ? SQTT_QUEUE_TYPE_UNIVERSAL
-                                                         : SQTT_QUEUE_TYPE_COMPUTE;
+   record->hardware_info.engine_type =
+      sctx->is_gfx_queue ? SQTT_ENGINE_TYPE_UNIVERSAL : SQTT_ENGINE_TYPE_COMPUTE;
+   record->hardware_info.queue_type =
+      sctx->is_gfx_queue ? SQTT_QUEUE_TYPE_UNIVERSAL : SQTT_QUEUE_TYPE_COMPUTE;
 
    simple_mtx_lock(&queue_info->lock);
    list_addtail(&record->list, &queue_info->record);
@@ -77,9 +75,8 @@ static bool si_sqtt_add_queue_info_record(struct si_context *sctx)
    return true;
 }
 
-static void si_emit_sqtt_start(struct si_context *sctx,
-                               struct radeon_cmdbuf *cs,
-                               enum amd_ip_type ip_type)
+static void
+si_emit_sqtt_start(struct si_context *sctx, struct radeon_cmdbuf *cs, enum amd_ip_type ip_type)
 {
    struct si_screen *sscreen = sctx->screen;
    const bool is_compute_queue = ip_type == AMD_IP_COMPUTE;
@@ -95,8 +92,8 @@ static void si_emit_sqtt_start(struct si_context *sctx,
    ac_pm4_free_state(pm4);
 }
 
-static void si_emit_sqtt_stop(struct si_context *sctx, struct radeon_cmdbuf *cs,
-                              enum amd_ip_type ip_type)
+static void
+si_emit_sqtt_stop(struct si_context *sctx, struct radeon_cmdbuf *cs, enum amd_ip_type ip_type)
 {
    struct si_screen *sscreen = sctx->screen;
    const bool is_compute_queue = ip_type == AMD_IP_COMPUTE;
@@ -114,8 +111,8 @@ static void si_emit_sqtt_stop(struct si_context *sctx, struct radeon_cmdbuf *cs,
    if (sctx->screen->info.has_sqtt_rb_harvest_bug) {
       /* Some chips with disabled RBs should wait for idle because FINISH_DONE
        * doesn't work. */
-      sctx->barrier_flags |= AC_BARRIER_SYNC_AND_INV_CB | AC_BARRIER_SYNC_AND_INV_DB |
-                             AC_BARRIER_SYNC_CS;
+      sctx->barrier_flags |=
+         AC_BARRIER_SYNC_AND_INV_CB | AC_BARRIER_SYNC_AND_INV_DB | AC_BARRIER_SYNC_CS;
       sctx->emit_barrier(sctx, cs);
    }
 
@@ -125,25 +122,26 @@ static void si_emit_sqtt_stop(struct si_context *sctx, struct radeon_cmdbuf *cs,
    ac_pm4_free_state(pm4);
 }
 
-static void si_sqtt_start(struct si_context *sctx, struct radeon_cmdbuf *cs)
+static void
+si_sqtt_start(struct si_context *sctx, struct radeon_cmdbuf *cs)
 {
    enum amd_ip_type ip_type = sctx->ws->cs_get_ip_type(cs);
 
    radeon_begin(cs);
 
    switch (ip_type) {
-      case AMD_IP_GFX:
-         radeon_emit(PKT3(PKT3_CONTEXT_CONTROL, 1, 0));
-         radeon_emit(S_281_UPDATE_LOAD_ENABLES(1));
-         radeon_emit(S_282_UPDATE_SHADOW_ENABLES(1));
-         break;
-      case AMD_IP_COMPUTE:
-         radeon_emit(PKT3(PKT3_NOP, 0, 0));
-         radeon_emit(0);
-         break;
-      default:
-        /* Unsupported. */
-        assert(false);
+   case AMD_IP_GFX:
+      radeon_emit(PKT3(PKT3_CONTEXT_CONTROL, 1, 0));
+      radeon_emit(S_281_UPDATE_LOAD_ENABLES(1));
+      radeon_emit(S_282_UPDATE_SHADOW_ENABLES(1));
+      break;
+   case AMD_IP_COMPUTE:
+      radeon_emit(PKT3(PKT3_NOP, 0, 0));
+      radeon_emit(0);
+      break;
+   default:
+      /* Unsupported. */
+      assert(false);
    }
    radeon_end();
 
@@ -154,9 +152,8 @@ static void si_sqtt_start(struct si_context *sctx, struct radeon_cmdbuf *cs)
    si_cp_dma_wait_for_idle(sctx, cs);
 
    /* Make sure to wait-for-idle before starting SQTT. */
-   sctx->barrier_flags |= AC_BARRIER_SYNC_PS | AC_BARRIER_SYNC_CS |
-                          AC_BARRIER_INV_ICACHE | AC_BARRIER_INV_SMEM |
-                          AC_BARRIER_INV_VMEM | AC_BARRIER_INV_L2 |
+   sctx->barrier_flags |= AC_BARRIER_SYNC_PS | AC_BARRIER_SYNC_CS | AC_BARRIER_INV_ICACHE |
+                          AC_BARRIER_INV_SMEM | AC_BARRIER_INV_VMEM | AC_BARRIER_INV_L2 |
                           AC_BARRIER_PFP_SYNC_ME;
    sctx->emit_barrier(sctx, cs);
 
@@ -178,7 +175,8 @@ static void si_sqtt_start(struct si_context *sctx, struct radeon_cmdbuf *cs)
       ac_emit_spm_start(&cs->current, ip_type, &sctx->screen->info);
 }
 
-static void si_sqtt_stop(struct si_context *sctx, struct radeon_cmdbuf *cs)
+static void
+si_sqtt_stop(struct si_context *sctx, struct radeon_cmdbuf *cs)
 {
    struct radeon_winsys *ws = sctx->ws;
    enum amd_ip_type ip_type = sctx->ws->cs_get_ip_type(cs);
@@ -186,18 +184,18 @@ static void si_sqtt_stop(struct si_context *sctx, struct radeon_cmdbuf *cs)
    radeon_begin(cs);
 
    switch (ip_type) {
-      case AMD_IP_GFX:
-         radeon_emit(PKT3(PKT3_CONTEXT_CONTROL, 1, 0));
-         radeon_emit(S_281_UPDATE_LOAD_ENABLES(1));
-         radeon_emit(S_282_UPDATE_SHADOW_ENABLES(1));
-         break;
-      case AMD_IP_COMPUTE:
-         radeon_emit(PKT3(PKT3_NOP, 0, 0));
-         radeon_emit(0);
-         break;
-      default:
-        /* Unsupported. */
-        assert(false);
+   case AMD_IP_GFX:
+      radeon_emit(PKT3(PKT3_CONTEXT_CONTROL, 1, 0));
+      radeon_emit(S_281_UPDATE_LOAD_ENABLES(1));
+      radeon_emit(S_282_UPDATE_SHADOW_ENABLES(1));
+      break;
+   case AMD_IP_COMPUTE:
+      radeon_emit(PKT3(PKT3_NOP, 0, 0));
+      radeon_emit(0);
+      break;
+   default:
+      /* Unsupported. */
+      assert(false);
    }
    radeon_end();
 
@@ -214,9 +212,8 @@ static void si_sqtt_stop(struct si_context *sctx, struct radeon_cmdbuf *cs)
       ac_emit_spm_stop(&cs->current, ip_type, &sctx->screen->info);
 
    /* Make sure to wait-for-idle before stopping SQTT. */
-   sctx->barrier_flags |= AC_BARRIER_SYNC_PS | AC_BARRIER_SYNC_CS |
-                          AC_BARRIER_INV_ICACHE | AC_BARRIER_INV_SMEM |
-                          AC_BARRIER_INV_VMEM | AC_BARRIER_INV_L2 |
+   sctx->barrier_flags |= AC_BARRIER_SYNC_PS | AC_BARRIER_SYNC_CS | AC_BARRIER_INV_ICACHE |
+                          AC_BARRIER_INV_SMEM | AC_BARRIER_INV_VMEM | AC_BARRIER_INV_L2 |
                           AC_BARRIER_PFP_SYNC_ME;
    sctx->emit_barrier(sctx, cs);
 
@@ -231,15 +228,15 @@ static void si_sqtt_stop(struct si_context *sctx, struct radeon_cmdbuf *cs)
    ac_emit_cp_inhibit_clockgating(&sctx->gfx_cs.current, sctx->gfx_level, false);
 }
 
-static void si_sqtt_init_cs(struct si_context *sctx)
+static void
+si_sqtt_init_cs(struct si_context *sctx)
 {
    struct radeon_winsys *ws = sctx->ws;
    unsigned barriers;
 
    for (unsigned i = 0; i < ARRAY_SIZE(sctx->sqtt.start_cs); i++) {
       sctx->sqtt.start_cs[i] = CALLOC_STRUCT(radeon_cmdbuf);
-      if (!ws->cs_create(sctx->sqtt.start_cs[i], sctx->ctx, (enum amd_ip_type)i,
-                         NULL, NULL)) {
+      if (!ws->cs_create(sctx->sqtt.start_cs[i], sctx->ctx, (enum amd_ip_type)i, NULL, NULL)) {
          free(sctx->sqtt.start_cs[i]);
          sctx->sqtt.start_cs[i] = NULL;
          return;
@@ -252,8 +249,7 @@ static void si_sqtt_init_cs(struct si_context *sctx)
       si_sqtt_start(sctx, sctx->sqtt.start_cs[i]);
 
       sctx->sqtt.stop_cs[i] = CALLOC_STRUCT(radeon_cmdbuf);
-      if (!ws->cs_create(sctx->sqtt.stop_cs[i], sctx->ctx, (enum amd_ip_type)i,
-                         NULL, NULL)) {
+      if (!ws->cs_create(sctx->sqtt.stop_cs[i], sctx->ctx, (enum amd_ip_type)i, NULL, NULL)) {
          ws->cs_destroy(sctx->sqtt.start_cs[i]);
          free(sctx->sqtt.start_cs[i]);
          sctx->sqtt.start_cs[i] = NULL;
@@ -268,13 +264,15 @@ static void si_sqtt_init_cs(struct si_context *sctx)
    }
 }
 
-static void si_begin_sqtt(struct si_context *sctx, struct radeon_cmdbuf *rcs)
+static void
+si_begin_sqtt(struct si_context *sctx, struct radeon_cmdbuf *rcs)
 {
    struct radeon_cmdbuf *cs = sctx->sqtt.start_cs[sctx->ws->cs_get_ip_type(rcs)];
    sctx->ws->cs_flush(cs, 0, NULL);
 }
 
-static void si_end_sqtt(struct si_context *sctx, struct radeon_cmdbuf *rcs)
+static void
+si_end_sqtt(struct si_context *sctx, struct radeon_cmdbuf *rcs)
 {
    struct radeon_cmdbuf *cs = sctx->sqtt.stop_cs[sctx->ws->cs_get_ip_type(rcs)];
    sctx->ws->cs_flush(cs, 0, &sctx->sqtt.last_fence);
@@ -300,10 +298,9 @@ si_sqtt_resize_bo(struct si_context *sctx)
    return true;
 }
 
-static bool si_get_sqtt_trace(struct si_context *sctx,
-                              struct ac_sqtt_trace *sqtt,
-                              struct pipe_transfer **transfer,
-                              bool *resized)
+static bool
+si_get_sqtt_trace(struct si_context *sctx, struct ac_sqtt_trace *sqtt,
+                  struct pipe_transfer **transfer, bool *resized)
 {
    struct pipe_resource *bo = sctx->sqtt.data->bo;
 
@@ -336,7 +333,8 @@ static bool si_get_sqtt_trace(struct si_context *sctx,
    return true;
 }
 
-static void si_sqtt_sample_clocks(struct si_context *sctx)
+static void
+si_sqtt_sample_clocks(struct si_context *sctx)
 {
    /* TODO: Proper clock calibration */
    uint64_t cpu_timestamp = os_time_get_nano();
@@ -357,7 +355,8 @@ static void si_sqtt_sample_clocks(struct si_context *sctx)
    ac_sqtt_set_gpu_trace_clocks(sctx->sqtt.data, shader_clock_freq, memory_clock_freq);
 }
 
-bool si_init_sqtt(struct si_context *sctx)
+bool
+si_init_sqtt(struct si_context *sctx)
 {
    static bool warn_once = true;
    if (warn_once) {
@@ -433,24 +432,25 @@ bool si_init_sqtt(struct si_context *sctx)
 
    sctx->sqtt.next_event = EventInvalid;
    sctx->sqtt.cb_id = 0;
-   sctx->sqtt.device_id = ((uint64_t)sctx->screen->info.pci.domain << 48) |
-                          ((uint64_t)sctx->screen->info.pci.bus << 40)    |
-                          ((uint64_t)sctx->screen->info.pci.dev << 35)    |
-                          ((uint64_t)sctx->screen->info.pci.func << 32)   |
-                          ((uint64_t)sctx->screen->info.pci_id);
+   sctx->sqtt.device_id =
+      ((uint64_t)sctx->screen->info.pci.domain << 48) |
+      ((uint64_t)sctx->screen->info.pci.bus << 40) | ((uint64_t)sctx->screen->info.pci.dev << 35) |
+      ((uint64_t)sctx->screen->info.pci.func << 32) | ((uint64_t)sctx->screen->info.pci_id);
 
    si_sqtt_sample_clocks(sctx);
 
    return true;
 }
 
-static void si_sqtt_reset_queue_state(struct si_context *sctx)
+static void
+si_sqtt_reset_queue_state(struct si_context *sctx)
 {
    struct rgp_clock_calibration *clock_calibration = &sctx->sqtt.data->rgp_clock_calibration;
    struct rgp_queue_event *queue_event = &sctx->sqtt.data->rgp_queue_event;
 
    simple_mtx_lock(&clock_calibration->lock);
-   list_for_each_entry_safe (struct rgp_clock_calibration_record, record, &clock_calibration->record, list) {
+   list_for_each_entry_safe (struct rgp_clock_calibration_record, record,
+                             &clock_calibration->record, list) {
       clock_calibration->record_count--;
       list_del(&record->list);
       free(record);
@@ -458,16 +458,15 @@ static void si_sqtt_reset_queue_state(struct si_context *sctx)
    simple_mtx_unlock(&clock_calibration->lock);
 
    simple_mtx_lock(&queue_event->lock);
-   list_for_each_entry_safe (struct rgp_queue_event_record, record,
-                             &queue_event->record, list) {
+   list_for_each_entry_safe (struct rgp_queue_event_record, record, &queue_event->record, list) {
       list_del(&record->list);
       queue_event->record_count--;
       free(record);
    }
    simple_mtx_unlock(&queue_event->lock);
 
-   list_for_each_entry_safe (struct si_sqtt_timestamp, timestamp,
-                             &sctx->sqtt.timestamp.list, list) {
+   list_for_each_entry_safe (struct si_sqtt_timestamp, timestamp, &sctx->sqtt.timestamp.list,
+                             list) {
       si_resource_reference(&timestamp->bo, NULL);
       list_del(&timestamp->list);
       free(timestamp);
@@ -477,12 +476,14 @@ static void si_sqtt_reset_queue_state(struct si_context *sctx)
    sctx->sqtt.cb_id = 0;
 }
 
-bool si_is_sqtt_active(const struct si_context *sctx)
+bool
+si_is_sqtt_active(const struct si_context *sctx)
 {
    return sctx->sqtt.status == SQTT_STATUS_TRACING;
 }
 
-void si_destroy_sqtt(struct si_context *sctx)
+void
+si_destroy_sqtt(struct si_context *sctx)
 {
    struct si_screen *sscreen = sctx->screen;
    struct pipe_resource *bo = sctx->sqtt.data->bo;
@@ -497,34 +498,31 @@ void si_destroy_sqtt(struct si_context *sctx)
          sscreen->ws->cs_destroy(sctx->sqtt.stop_cs[i]);
    }
 
-   struct rgp_pso_correlation *pso_correlation =
-      &sctx->sqtt.data->rgp_pso_correlation;
+   struct rgp_pso_correlation *pso_correlation = &sctx->sqtt.data->rgp_pso_correlation;
    struct rgp_loader_events *loader_events = &sctx->sqtt.data->rgp_loader_events;
    struct rgp_code_object *code_object = &sctx->sqtt.data->rgp_code_object;
    struct rgp_queue_info *queue_info = &sctx->sqtt.data->rgp_queue_info;
-   list_for_each_entry_safe (struct rgp_pso_correlation_record, record,
-                             &pso_correlation->record, list) {
+   list_for_each_entry_safe (struct rgp_pso_correlation_record, record, &pso_correlation->record,
+                             list) {
       list_del(&record->list);
       pso_correlation->record_count--;
       free(record);
    }
 
-   list_for_each_entry_safe (struct rgp_loader_events_record, record,
-                             &loader_events->record, list) {
+   list_for_each_entry_safe (struct rgp_loader_events_record, record, &loader_events->record,
+                             list) {
       list_del(&record->list);
       loader_events->record_count--;
       free(record);
    }
 
-   list_for_each_entry_safe (struct rgp_queue_info_record, record,
-                             &queue_info->record, list) {
+   list_for_each_entry_safe (struct rgp_queue_info_record, record, &queue_info->record, list) {
       list_del(&record->list);
       queue_info->record_count--;
       free(record);
    }
 
-   list_for_each_entry_safe (struct rgp_code_object_record, record,
-                             &code_object->record, list) {
+   list_for_each_entry_safe (struct rgp_code_object_record, record, &code_object->record, list) {
       uint32_t mask = record->shader_stages_mask;
       int i;
 
@@ -544,8 +542,7 @@ void si_destroy_sqtt(struct si_context *sctx)
    si_resource_reference(&sctx->sqtt.timestamp.bo, NULL);
 
    hash_table_foreach (&sctx->sqtt.data->pipeline_bos->table, entry) {
-      struct si_sqtt_fake_pipeline *pipeline =
-         (struct si_sqtt_fake_pipeline *)entry->data;
+      struct si_sqtt_fake_pipeline *pipeline = (struct si_sqtt_fake_pipeline *)entry->data;
       si_resource_reference(&pipeline->bo, NULL);
       FREE(pipeline);
    }
@@ -559,7 +556,9 @@ void si_destroy_sqtt(struct si_context *sctx)
 
 static uint64_t num_frames = 0, num_submits = 0;
 
-static bool si_sqtt_must_start_capture(const struct si_context *sctx, bool end_of_frame) {
+static bool
+si_sqtt_must_start_capture(const struct si_context *sctx, bool end_of_frame)
+{
    if (sctx->sqtt.status != SQTT_STATUS_OFF)
       return false;
    if (sctx->sqtt.mode == AC_RGP_CAPTURE_MODE_SUBMIT)
@@ -568,8 +567,7 @@ static bool si_sqtt_must_start_capture(const struct si_context *sctx, bool end_o
    if (num_submits > 0 && !end_of_frame)
       return false;
    /* File based capture*/
-   if (sctx->sqtt.trigger_file &&
-       access(sctx->sqtt.trigger_file, W_OK) == 0) {
+   if (sctx->sqtt.trigger_file && access(sctx->sqtt.trigger_file, W_OK) == 0) {
       if (unlink(sctx->sqtt.trigger_file) == 0) {
          return true;
       } else {
@@ -577,13 +575,15 @@ static bool si_sqtt_must_start_capture(const struct si_context *sctx, bool end_o
           * because by then we'll trace every frame.
           */
          mesa_logw("could not remove thread "
-                     "trace trigger file, ignoring");
+                   "trace trigger file, ignoring");
       }
    }
    return num_frames == sctx->sqtt.start_frame;
 }
 
-static bool si_sqtt_must_stop_capture(const struct si_context *sctx, bool end_of_frame) {
+static bool
+si_sqtt_must_stop_capture(const struct si_context *sctx, bool end_of_frame)
+{
    if (sctx->sqtt.status != SQTT_STATUS_TRACING)
       return false;
    if (sctx->sqtt.mode == AC_RGP_CAPTURE_MODE_SUBMIT)
@@ -597,8 +597,8 @@ static bool si_sqtt_must_stop_capture(const struct si_context *sctx, bool end_of
    return num_frames >= sctx->sqtt.end_frame;
 }
 
-static void si_sqtt_stop_capture(struct si_context *sctx, struct radeon_cmdbuf *rcs,
-                                 bool allow_retry)
+static void
+si_sqtt_stop_capture(struct si_context *sctx, struct radeon_cmdbuf *rcs, bool allow_retry)
 {
    struct ac_sqtt_trace sqtt_trace = {0};
    struct pipe_transfer *transfers[2];
@@ -612,25 +612,24 @@ static void si_sqtt_stop_capture(struct si_context *sctx, struct radeon_cmdbuf *
    assert(sctx->sqtt.last_fence);
 
    /* Wait for SQTT to finish and read back the bo */
-   if (sctx->ws->fence_wait(sctx->ws, sctx->sqtt.last_fence,
-                            OS_TIMEOUT_INFINITE) &&
+   if (sctx->ws->fence_wait(sctx->ws, sctx->sqtt.last_fence, OS_TIMEOUT_INFINITE) &&
        si_get_sqtt_trace(sctx, &sqtt_trace, &transfers[0], &resized)) {
       struct ac_spm_trace spm_trace;
 
       /* Map the SPM counter buffer */
       if (sctx->sqtt.spm.bo)
-         sctx->sqtt.spm.ptr = pipe_buffer_map(&sctx->b, sctx->sqtt.spm.bo, PIPE_MAP_READ, &transfers[1]);
+         sctx->sqtt.spm.ptr =
+            pipe_buffer_map(&sctx->b, sctx->sqtt.spm.bo, PIPE_MAP_READ, &transfers[1]);
 
       if (sctx->sqtt.spm.ptr)
          ac_spm_get_trace(&sctx->sqtt.spm, &spm_trace);
 
       struct ac_rgp_capture_info info = {
          .mode = sctx->sqtt.mode,
-         .frame_idx = sctx->sqtt.mode == AC_RGP_CAPTURE_MODE_FRAME ? num_frames : num_submits
-      };
+         .frame_idx = sctx->sqtt.mode == AC_RGP_CAPTURE_MODE_FRAME ? num_frames : num_submits};
 
-      ac_dump_rgp_capture(&sctx->screen->info, &sqtt_trace,
-                          sctx->sqtt.spm.ptr ? &spm_trace : NULL, &info);
+      ac_dump_rgp_capture(&sctx->screen->info, &sqtt_trace, sctx->sqtt.spm.ptr ? &spm_trace : NULL,
+                          &info);
 
       if (sctx->sqtt.spm.ptr) {
          pipe_buffer_unmap(&sctx->b, transfers[1]);
@@ -654,7 +653,8 @@ static void si_sqtt_stop_capture(struct si_context *sctx, struct radeon_cmdbuf *
    si_sqtt_reset_queue_state(sctx);
 }
 
-void si_handle_sqtt(struct si_context *sctx, struct radeon_cmdbuf *rcs, bool end_of_frame)
+void
+si_handle_sqtt(struct si_context *sctx, struct radeon_cmdbuf *rcs, bool end_of_frame)
 {
    if (si_sqtt_must_stop_capture(sctx, end_of_frame))
       si_sqtt_stop_capture(sctx, rcs, true);
@@ -665,8 +665,7 @@ void si_handle_sqtt(struct si_context *sctx, struct radeon_cmdbuf *rcs, bool end
    if (si_sqtt_must_start_capture(sctx, end_of_frame)) {
       /* Wait for last submission */
       if (sctx->last_gfx_fence)
-         sctx->ws->fence_wait(sctx->ws, sctx->last_gfx_fence,
-                              OS_TIMEOUT_INFINITE);
+         sctx->ws->fence_wait(sctx->ws, sctx->last_gfx_fence, OS_TIMEOUT_INFINITE);
 
       /* Start SQTT */
       si_begin_sqtt(sctx, rcs);
@@ -674,23 +673,24 @@ void si_handle_sqtt(struct si_context *sctx, struct radeon_cmdbuf *rcs, bool end
       sctx->sqtt.status = SQTT_STATUS_TRACING;
 
       /* Force shader update to make sure si_sqtt_describe_pipeline_bind is
-         * called for the current "pipeline".
-         */
+       * called for the current "pipeline".
+       */
       sctx->dirty_shaders_mask |= SI_SQTT_STATE_DIRTY_BIT;
    }
    num_submits++;
 }
 
 /* ends a running capture without starting another one or counting a submit */
-void si_sqtt_finish_capture(struct si_context *sctx)
+void
+si_sqtt_finish_capture(struct si_context *sctx)
 {
    if (sctx->sqtt.status == SQTT_STATUS_TRACING)
       si_sqtt_stop_capture(sctx, &sctx->gfx_cs, false);
 }
 
-static void si_emit_sqtt_userdata(struct si_context *sctx,
-                                  struct radeon_cmdbuf *cs, const void *data,
-                                  uint32_t num_dwords)
+static void
+si_emit_sqtt_userdata(struct si_context *sctx, struct radeon_cmdbuf *cs, const void *data,
+                      uint32_t num_dwords)
 {
    const enum amd_ip_type ip_type = sctx->ws->cs_get_ip_type(cs);
    const uint32_t *dwords = (uint32_t *)data;
@@ -701,8 +701,7 @@ static void si_emit_sqtt_userdata(struct si_context *sctx,
       uint32_t count = MIN2(num_dwords, 2);
 
       radeon_set_uconfig_perfctr_reg_seq(sctx->gfx_level, ip_type,
-                                         R_030D08_SQ_THREAD_TRACE_USERDATA_2,
-                                         count);
+                                         R_030D08_SQ_THREAD_TRACE_USERDATA_2, count);
       radeon_emit_array(dwords, count);
 
       dwords += count;
@@ -712,18 +711,17 @@ static void si_emit_sqtt_userdata(struct si_context *sctx,
 }
 
 static void
-si_emit_spi_config_cntl(struct si_context *sctx,
-                        struct radeon_cmdbuf *cs, bool enable)
+si_emit_spi_config_cntl(struct si_context *sctx, struct radeon_cmdbuf *cs, bool enable)
 {
    ac_emit_cp_spi_config_cntl(&cs->current, sctx->gfx_level, enable);
 }
 
 static uint32_t num_events = 0;
-void si_sqtt_write_event_marker(struct si_context *sctx, struct radeon_cmdbuf *rcs,
-                                enum rgp_sqtt_marker_event_type api_type,
-                                uint32_t vertex_offset_user_data,
-                                uint32_t instance_offset_user_data,
-                                uint32_t draw_index_user_data)
+void
+si_sqtt_write_event_marker(struct si_context *sctx, struct radeon_cmdbuf *rcs,
+                           enum rgp_sqtt_marker_event_type api_type,
+                           uint32_t vertex_offset_user_data, uint32_t instance_offset_user_data,
+                           uint32_t draw_index_user_data)
 {
    struct rgp_sqtt_marker_event marker = {0};
 
@@ -732,8 +730,7 @@ void si_sqtt_write_event_marker(struct si_context *sctx, struct radeon_cmdbuf *r
    marker.cmd_id = num_events++;
    marker.cb_id = sctx->sqtt.cb_id;
 
-   if (vertex_offset_user_data == UINT_MAX ||
-       instance_offset_user_data == UINT_MAX) {
+   if (vertex_offset_user_data == UINT_MAX || instance_offset_user_data == UINT_MAX) {
       vertex_offset_user_data = 0;
       instance_offset_user_data = 0;
    }
@@ -750,9 +747,10 @@ void si_sqtt_write_event_marker(struct si_context *sctx, struct radeon_cmdbuf *r
    sctx->sqtt.next_event = EventInvalid;
 }
 
-void si_write_event_with_dims_marker(struct si_context *sctx, struct radeon_cmdbuf *rcs,
-                                     enum rgp_sqtt_marker_event_type api_type,
-                                     uint32_t x, uint32_t y, uint32_t z)
+void
+si_write_event_with_dims_marker(struct si_context *sctx, struct radeon_cmdbuf *rcs,
+                                enum rgp_sqtt_marker_event_type api_type, uint32_t x, uint32_t y,
+                                uint32_t z)
 {
    struct rgp_sqtt_marker_event_with_dims marker = {0};
 
@@ -770,7 +768,8 @@ void si_write_event_with_dims_marker(struct si_context *sctx, struct radeon_cmdb
    sctx->sqtt.next_event = EventInvalid;
 }
 
-void si_sqtt_describe_barrier_start(struct si_context *sctx, struct radeon_cmdbuf *rcs)
+void
+si_sqtt_describe_barrier_start(struct si_context *sctx, struct radeon_cmdbuf *rcs)
 {
    struct rgp_sqtt_marker_barrier_start marker = {0};
 
@@ -781,8 +780,9 @@ void si_sqtt_describe_barrier_start(struct si_context *sctx, struct radeon_cmdbu
    si_emit_sqtt_userdata(sctx, rcs, &marker, sizeof(marker) / 4);
 }
 
-void si_sqtt_describe_barrier_end(struct si_context *sctx, struct radeon_cmdbuf *rcs,
-                                  enum ac_rgp_flush_bits flush_bits)
+void
+si_sqtt_describe_barrier_end(struct si_context *sctx, struct radeon_cmdbuf *rcs,
+                             enum ac_rgp_flush_bits flush_bits)
 {
    struct rgp_sqtt_marker_barrier_end marker = {0};
 
@@ -794,9 +794,9 @@ void si_sqtt_describe_barrier_end(struct si_context *sctx, struct radeon_cmdbuf 
    si_emit_sqtt_userdata(sctx, rcs, &marker, sizeof(marker) / 4);
 }
 
-void si_write_user_event(struct si_context *sctx, struct radeon_cmdbuf *rcs,
-                         enum rgp_sqtt_marker_user_event_type type,
-                         const char *str, int len)
+void
+si_write_user_event(struct si_context *sctx, struct radeon_cmdbuf *rcs,
+                    enum rgp_sqtt_marker_user_event_type type, const char *str, int len)
 {
    if (type == UserEventPop) {
       assert(str == NULL);
@@ -818,13 +818,12 @@ void si_write_user_event(struct si_context *sctx, struct radeon_cmdbuf *rcs,
       memcpy(buffer + sizeof(marker), str, len);
       memset(buffer + sizeof(marker) + len, 0, marker.length - len);
 
-      si_emit_sqtt_userdata(sctx, rcs, buffer,
-                            sizeof(marker) / 4 + marker.length / 4);
+      si_emit_sqtt_userdata(sctx, rcs, buffer, sizeof(marker) / 4 + marker.length / 4);
    }
 }
 
-bool si_sqtt_pipeline_is_registered(struct ac_sqtt *sqtt,
-                                    uint64_t pipeline_hash)
+bool
+si_sqtt_pipeline_is_registered(struct ac_sqtt *sqtt, uint64_t pipeline_hash)
 {
    simple_mtx_lock(&sqtt->rgp_pso_correlation.lock);
    list_for_each_entry_safe (struct rgp_pso_correlation_record, record,
@@ -843,40 +842,39 @@ static enum rgp_hardware_stages
 si_sqtt_pipe_to_rgp_shader_stage(union si_shader_key *key, mesa_shader_stage stage)
 {
    switch (stage) {
-      case MESA_SHADER_VERTEX:
-         if (key->ge.as_ls)
-            return RGP_HW_STAGE_LS;
-         else if (key->ge.as_es)
-            return RGP_HW_STAGE_ES;
-         else if (key->ge.as_ngg)
-            return RGP_HW_STAGE_GS;
-         else
-            return RGP_HW_STAGE_VS;
-      case MESA_SHADER_TESS_CTRL:
-         return RGP_HW_STAGE_HS;
-      case MESA_SHADER_TESS_EVAL:
-         if (key->ge.as_es)
-            return RGP_HW_STAGE_ES;
-         else if (key->ge.as_ngg)
-            return RGP_HW_STAGE_GS;
-         else
-            return RGP_HW_STAGE_VS;
-      case MESA_SHADER_GEOMETRY:
-      case MESA_SHADER_MESH:
+   case MESA_SHADER_VERTEX:
+      if (key->ge.as_ls)
+         return RGP_HW_STAGE_LS;
+      else if (key->ge.as_es)
+         return RGP_HW_STAGE_ES;
+      else if (key->ge.as_ngg)
          return RGP_HW_STAGE_GS;
-      case MESA_SHADER_FRAGMENT:
-         return RGP_HW_STAGE_PS;
-      case MESA_SHADER_COMPUTE:
-      case MESA_SHADER_TASK:
-         return RGP_HW_STAGE_CS;
-      default:
-         UNREACHABLE("invalid mesa shader stage");
+      else
+         return RGP_HW_STAGE_VS;
+   case MESA_SHADER_TESS_CTRL:
+      return RGP_HW_STAGE_HS;
+   case MESA_SHADER_TESS_EVAL:
+      if (key->ge.as_es)
+         return RGP_HW_STAGE_ES;
+      else if (key->ge.as_ngg)
+         return RGP_HW_STAGE_GS;
+      else
+         return RGP_HW_STAGE_VS;
+   case MESA_SHADER_GEOMETRY:
+   case MESA_SHADER_MESH:
+      return RGP_HW_STAGE_GS;
+   case MESA_SHADER_FRAGMENT:
+      return RGP_HW_STAGE_PS;
+   case MESA_SHADER_COMPUTE:
+   case MESA_SHADER_TASK:
+      return RGP_HW_STAGE_CS;
+   default:
+      UNREACHABLE("invalid mesa shader stage");
    }
 }
 
 static bool
-si_sqtt_add_code_object(struct si_context *sctx,
-                        struct si_sqtt_fake_pipeline *pipeline,
+si_sqtt_add_code_object(struct si_context *sctx, struct si_sqtt_fake_pipeline *pipeline,
                         uint32_t *gfx_sh_offsets)
 {
    struct rgp_code_object *code_object = &sctx->sqtt.data->rgp_code_object;
@@ -929,7 +927,8 @@ si_sqtt_add_code_object(struct si_context *sctx,
 
       uint64_t va = pipeline->bo->gpu_address + (is_compute ? 0 : gfx_sh_offsets[i]);
 
-      memset(record->shader_data[i].rt_shader_name, 0, sizeof(record->shader_data[i].rt_shader_name));
+      memset(record->shader_data[i].rt_shader_name, 0,
+             sizeof(record->shader_data[i].rt_shader_name));
       record->shader_data[i].hash[0] = _mesa_hash_data(code, shader->binary.uploaded_code_size);
       record->shader_data[i].hash[1] = record->shader_data[i].hash[0];
       record->shader_data[i].code_size = shader->binary.uploaded_code_size;
@@ -941,7 +940,8 @@ si_sqtt_add_code_object(struct si_context *sctx,
       record->shader_data[i].hw_stage = hw_stage;
       record->shader_data[i].is_combined = false;
       record->shader_data[i].scratch_memory_size = shader->config.scratch_bytes_per_wave;
-      record->shader_data[i].lds_size = align(shader->config.lds_size, ac_shader_get_lds_alloc_granularity(sctx->gfx_level));
+      record->shader_data[i].lds_size =
+         align(shader->config.lds_size, ac_shader_get_lds_alloc_granularity(sctx->gfx_level));
       record->shader_data[i].wavefront_size = shader->wave_size;
 
       record->shader_stages_mask |= 1 << i;
@@ -956,26 +956,27 @@ si_sqtt_add_code_object(struct si_context *sctx,
    return true;
 }
 
-bool si_sqtt_register_pipeline(struct si_context *sctx, struct si_sqtt_fake_pipeline *pipeline,
-                               uint32_t *gfx_sh_offsets)
+bool
+si_sqtt_register_pipeline(struct si_context *sctx, struct si_sqtt_fake_pipeline *pipeline,
+                          uint32_t *gfx_sh_offsets)
 {
    assert(!si_sqtt_pipeline_is_registered(sctx->sqtt.data, pipeline->code_hash));
 
-   bool result = ac_sqtt_add_pso_correlation(sctx->sqtt.data, pipeline->code_hash, pipeline->code_hash);
+   bool result =
+      ac_sqtt_add_pso_correlation(sctx->sqtt.data, pipeline->code_hash, pipeline->code_hash);
    if (!result)
       return false;
 
-   result = ac_sqtt_add_code_object_loader_event(
-      sctx->sqtt.data, pipeline->code_hash, pipeline->bo->gpu_address);
+   result = ac_sqtt_add_code_object_loader_event(sctx->sqtt.data, pipeline->code_hash,
+                                                 pipeline->bo->gpu_address);
    if (!result)
       return false;
 
    return si_sqtt_add_code_object(sctx, pipeline, gfx_sh_offsets);
 }
 
-void si_sqtt_describe_pipeline_bind(struct si_context *sctx,
-                                    uint64_t pipeline_hash,
-                                    int bind_point)
+void
+si_sqtt_describe_pipeline_bind(struct si_context *sctx, uint64_t pipeline_hash, int bind_point)
 {
    struct rgp_sqtt_marker_pipeline_bind marker = {0};
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
@@ -992,10 +993,11 @@ void si_sqtt_describe_pipeline_bind(struct si_context *sctx,
    si_emit_sqtt_userdata(sctx, cs, &marker, sizeof(marker) / 4);
 }
 
-void si_sqtt_describe_begin(struct si_context *sctx, struct radeon_cmdbuf *rcs)
+void
+si_sqtt_describe_begin(struct si_context *sctx, struct radeon_cmdbuf *rcs)
 {
    enum amd_ip_type ip_type = sctx->ws->cs_get_ip_type(rcs);
-   
+
    if (!sctx->sqtt.data)
       return;
 
@@ -1062,7 +1064,8 @@ fail:
    return;
 }
 
-void si_sqtt_describe_flush(struct si_context *sctx)
+void
+si_sqtt_describe_flush(struct si_context *sctx)
 {
    if (!sctx->sqtt.data || !sctx->sqtt.cb_id)
       return;

@@ -8,10 +8,10 @@
 #ifndef AMDGPU_CS_H
 #define AMDGPU_CS_H
 
-#include "amdgpu_bo.h"
+#include "drm-uapi/amdgpu_drm.h"
 #include "util/u_memory.h"
 #include "ac_linux_drm.h"
-#include "drm-uapi/amdgpu_drm.h"
+#include "amdgpu_bo.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -50,63 +50,63 @@ enum ib_type {
 
 struct amdgpu_ib {
    /* A buffer out of which new IBs are allocated. */
-   struct pb_buffer_lean   *big_buffer;
-   uint8_t                 *big_buffer_cpu_ptr;
-   uint64_t                gpu_address;
-   unsigned                used_ib_space;
+   struct pb_buffer_lean *big_buffer;
+   uint8_t *big_buffer_cpu_ptr;
+   uint64_t gpu_address;
+   unsigned used_ib_space;
 
    /* The maximum seen size from cs_check_space. If the driver does
     * cs_check_space and flush, the newly allocated IB should have at least
     * this size.
     */
-   unsigned                max_check_space_size;
+   unsigned max_check_space_size;
 
-   unsigned                max_ib_bytes;
+   unsigned max_ib_bytes;
    /* ptr_ib_size initially points to cs->csc->chunk_ib->ib_bytes.
     * If in amdgpu_cs_check_space() ib chaining is required, then ptr_ib_size will point
     * to indirect buffer packet size field.
     */
-   uint32_t                *ptr_ib_size;
-   bool                    is_chained_ib;
+   uint32_t *ptr_ib_size;
+   bool is_chained_ib;
 };
 
 struct amdgpu_fence_list {
-   struct pipe_fence_handle    **list;
-   uint64_t                    *points;
-   unsigned                    num;
-   unsigned                    max;
+   struct pipe_fence_handle **list;
+   uint64_t *points;
+   unsigned num;
+   unsigned max;
 };
 
 struct amdgpu_buffer_list {
-   unsigned                    max_buffers;
-   unsigned                    num_buffers;
-   struct amdgpu_cs_buffer     *buffers;
+   unsigned max_buffers;
+   unsigned num_buffers;
+   struct amdgpu_cs_buffer *buffers;
 };
 
 struct amdgpu_cs;
 
 struct amdgpu_cs_context {
    struct drm_amdgpu_cs_chunk_ib chunk_ib[IB_NUM];
-   uint32_t                    *ib_main_addr; /* the beginning of IB before chaining */
+   uint32_t *ib_main_addr; /* the beginning of IB before chaining */
 
    struct amdgpu_cs *acs;
 
    /* Buffers. */
-   struct amdgpu_buffer_list   buffer_lists[NUM_BO_LIST_TYPES];
-   int16_t                     *buffer_indices_hashlist;
+   struct amdgpu_buffer_list buffer_lists[NUM_BO_LIST_TYPES];
+   int16_t *buffer_indices_hashlist;
 
-   struct amdgpu_winsys_bo     *last_added_bo;
-   unsigned                    last_added_bo_usage;
+   struct amdgpu_winsys_bo *last_added_bo;
+   unsigned last_added_bo_usage;
 
    struct amdgpu_seq_no_fences seq_no_dependencies;
 
-   struct amdgpu_fence_list    syncobj_dependencies;
-   struct amdgpu_fence_list    syncobj_to_signal;
+   struct amdgpu_fence_list syncobj_dependencies;
+   struct amdgpu_fence_list syncobj_to_signal;
 
-   struct pipe_fence_handle    *fence;
+   struct pipe_fence_handle *fence;
 
    /* the error returned from cs_flush for non-async submissions */
-   int                         error_code;
+   int error_code;
 
    /* TMZ: will this command be submitted using the TMZ flag */
    bool secure;
@@ -168,7 +168,7 @@ struct amdgpu_fence {
    struct amdgpu_winsys *aws;
 
    /* The following field aren't set for imported fences. */
-   struct amdgpu_ctx *ctx;  /* submission context */
+   struct amdgpu_ctx *ctx; /* submission context */
    uint32_t ip_type;
    uint64_t *user_fence_cpu_address;
    uint64_t seq_no;
@@ -178,10 +178,10 @@ struct amdgpu_fence {
     * thread. */
    struct util_queue_fence submitted;
 
-   volatile int signalled;              /* bool (int for atomicity) */
+   volatile int signalled; /* bool (int for atomicity) */
    bool imported;
-   uint8_t queue_index;       /* for non-imported fences */
-   uint_seq_no queue_seq_no;  /* winsys-generated sequence number */
+   uint8_t queue_index;      /* for non-imported fences */
+   uint_seq_no queue_seq_no; /* winsys-generated sequence number */
 };
 
 static inline struct amdgpu_cs_context *
@@ -192,12 +192,12 @@ amdgpu_csc_get_current(struct amdgpu_cs *acs)
 
 void amdgpu_fence_destroy(struct amdgpu_fence *fence);
 
-static inline void amdgpu_ctx_reference(struct amdgpu_ctx **dst, struct amdgpu_ctx *src)
+static inline void
+amdgpu_ctx_reference(struct amdgpu_ctx **dst, struct amdgpu_ctx *src)
 {
    struct amdgpu_ctx *old_dst = *dst;
 
-   if (pipe_reference(old_dst ? &old_dst->reference : NULL,
-                      src ? &src->reference : NULL)) {
+   if (pipe_reference(old_dst ? &old_dst->reference : NULL, src ? &src->reference : NULL)) {
       ac_drm_device *dev = old_dst->aws->dev;
       ac_drm_bo_cpu_unmap(dev, old_dst->user_fence_bo);
       ac_drm_bo_free(dev, old_dst->user_fence_bo);
@@ -207,8 +207,8 @@ static inline void amdgpu_ctx_reference(struct amdgpu_ctx **dst, struct amdgpu_c
    *dst = src;
 }
 
-static inline void amdgpu_fence_reference(struct pipe_fence_handle **dst,
-                                          struct pipe_fence_handle *src)
+static inline void
+amdgpu_fence_reference(struct pipe_fence_handle **dst, struct pipe_fence_handle *src)
 {
    struct amdgpu_fence **adst = (struct amdgpu_fence **)dst;
    struct amdgpu_fence *asrc = (struct amdgpu_fence *)src;
@@ -220,15 +220,16 @@ static inline void amdgpu_fence_reference(struct pipe_fence_handle **dst,
 }
 
 /* Same as amdgpu_fence_reference, but ignore the value in *dst. */
-static inline void amdgpu_fence_set_reference(struct pipe_fence_handle **dst,
-                                              struct pipe_fence_handle *src)
+static inline void
+amdgpu_fence_set_reference(struct pipe_fence_handle **dst, struct pipe_fence_handle *src)
 {
    *dst = src;
    pipe_reference(NULL, &((struct amdgpu_fence *)src)->reference); /* only increment refcount */
 }
 
 /* Unreference dst, but don't assign anything. */
-static inline void amdgpu_fence_drop_reference(struct pipe_fence_handle *dst)
+static inline void
+amdgpu_fence_drop_reference(struct pipe_fence_handle *dst)
 {
    struct amdgpu_fence *adst = (struct amdgpu_fence *)dst;
 
@@ -236,36 +237,36 @@ static inline void amdgpu_fence_drop_reference(struct pipe_fence_handle *dst)
       amdgpu_fence_destroy(adst);
 }
 
-struct amdgpu_cs_buffer *
-amdgpu_lookup_buffer_any_type(struct amdgpu_cs_context *csc, struct amdgpu_winsys_bo *bo);
+struct amdgpu_cs_buffer *amdgpu_lookup_buffer_any_type(struct amdgpu_cs_context *csc,
+                                                       struct amdgpu_winsys_bo *bo);
 
 static inline struct amdgpu_cs *
 amdgpu_cs(struct radeon_cmdbuf *rcs)
 {
-   struct amdgpu_cs *acs = (struct amdgpu_cs*)rcs->priv;
+   struct amdgpu_cs *acs = (struct amdgpu_cs *)rcs->priv;
    return acs;
 }
 
-#define get_container(member_ptr, container_type, container_member) \
+#define get_container(member_ptr, container_type, container_member)                                \
    (container_type *)((char *)(member_ptr) - offsetof(container_type, container_member))
 
 static inline bool
-amdgpu_bo_is_referenced_by_cs(struct amdgpu_cs *acs,
-                              struct amdgpu_winsys_bo *bo)
+amdgpu_bo_is_referenced_by_cs(struct amdgpu_cs *acs, struct amdgpu_winsys_bo *bo)
 {
    return amdgpu_lookup_buffer_any_type(amdgpu_csc_get_current(acs), bo) != NULL;
 }
 
-static inline unsigned get_buf_list_idx(struct amdgpu_winsys_bo *bo)
+static inline unsigned
+get_buf_list_idx(struct amdgpu_winsys_bo *bo)
 {
    /* AMDGPU_BO_REAL_REUSABLE* maps to AMDGPU_BO_REAL. */
-   static_assert(ARRAY_SIZE(((struct amdgpu_cs_context*)NULL)->buffer_lists) == NUM_BO_LIST_TYPES, "");
+   static_assert(ARRAY_SIZE(((struct amdgpu_cs_context *)NULL)->buffer_lists) == NUM_BO_LIST_TYPES,
+                 "");
    return MIN2(bo->type, AMDGPU_BO_REAL);
 }
 
 static inline bool
-amdgpu_bo_is_referenced_by_cs_with_usage(struct amdgpu_cs *acs,
-                                         struct amdgpu_winsys_bo *bo,
+amdgpu_bo_is_referenced_by_cs_with_usage(struct amdgpu_cs *acs, struct amdgpu_winsys_bo *bo,
                                          unsigned usage)
 {
    struct amdgpu_cs_buffer *buffer;
@@ -276,8 +277,7 @@ amdgpu_bo_is_referenced_by_cs_with_usage(struct amdgpu_cs *acs,
    return buffer && (buffer->usage & usage) != 0;
 }
 
-bool amdgpu_fence_wait(struct pipe_fence_handle *fence, uint64_t timeout,
-                       bool absolute);
+bool amdgpu_fence_wait(struct pipe_fence_handle *fence, uint64_t timeout, bool absolute);
 void amdgpu_cs_sync_flush(struct radeon_cmdbuf *rcs);
 void amdgpu_cs_init_functions(struct amdgpu_screen_winsys *sws);
 

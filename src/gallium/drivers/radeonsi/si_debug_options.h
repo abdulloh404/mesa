@@ -14,7 +14,8 @@ OPT_BOOL(mediump, false, "Use 16-bit IO for mediump.")
 /* for Maya */
 OPT_INT(tc_max_cpu_storage_size, 2500, "Enable the CPU storage for pipelined buffer uploads in TC.")
 /* for Creo and Snx */
-OPT_INT(max_vram_map_size, 8196, "Maximum size of a buffer in VRAM to map directly. Bigger buffers use staging uploads.")
+OPT_INT(max_vram_map_size, 8196,
+        "Maximum size of a buffer in VRAM to map directly. Bigger buffers use staging uploads.")
 OPT_BOOL(force_use_fma32, false, "Force use fma32 instruction for GPU family newer than gfx9")
 OPT_BOOL(dcc_msaa, true, "Enable DCC for MSAA for GFX10-10.3")
 OPT_BOOL(clear_lds, false, "Clear LDS at the end of shaders. Might decrease performance.")

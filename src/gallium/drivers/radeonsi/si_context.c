@@ -11,12 +11,14 @@
 #include "mm/si_mm.h"
 #include "util/hash_table.h"
 
-static void decref_implicit_resource(struct hash_entry *entry)
+static void
+decref_implicit_resource(struct hash_entry *entry)
 {
-   pipe_resource_reference((struct pipe_resource**)&entry->data, NULL);
+   pipe_resource_reference((struct pipe_resource **)&entry->data, NULL);
 }
 
-static void si_destroy_context(struct pipe_context *context)
+static void
+si_destroy_context(struct pipe_context *context)
 {
    struct si_context *sctx = (struct si_context *)context;
 
@@ -27,8 +29,7 @@ static void si_destroy_context(struct pipe_context *context)
       sctx->ws->ctx_destroy(sctx->ctx);
 
    if (sctx->dirty_implicit_resources)
-      _mesa_hash_table_destroy(sctx->dirty_implicit_resources,
-                               decref_implicit_resource);
+      _mesa_hash_table_destroy(sctx->dirty_implicit_resources, decref_implicit_resource);
 
    if (sctx->b.stream_uploader)
       u_upload_destroy(sctx->b.stream_uploader);
@@ -57,15 +58,16 @@ static void si_destroy_context(struct pipe_context *context)
    FREE(sctx);
 }
 
-static enum pipe_reset_status si_get_reset_status(struct pipe_context *ctx)
+static enum pipe_reset_status
+si_get_reset_status(struct pipe_context *ctx)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    if (sctx->context_flags & SI_CONTEXT_FLAG_AUX)
       return PIPE_NO_RESET;
 
    bool needs_reset, reset_completed;
-   enum pipe_reset_status status = sctx->ws->ctx_query_reset_status(sctx->ctx, false,
-                                                                    &needs_reset, &reset_completed);
+   enum pipe_reset_status status =
+      sctx->ws->ctx_query_reset_status(sctx->ctx, false, &needs_reset, &reset_completed);
 
    if (status != PIPE_NO_RESET) {
       if (sctx->has_reset_been_notified && reset_completed)
@@ -82,8 +84,8 @@ static enum pipe_reset_status si_get_reset_status(struct pipe_context *ctx)
    return status;
 }
 
-static void si_set_device_reset_callback(struct pipe_context *ctx,
-                                         const struct pipe_device_reset_callback *cb)
+static void
+si_set_device_reset_callback(struct pipe_context *ctx, const struct pipe_device_reset_callback *cb)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -93,7 +95,8 @@ static void si_set_device_reset_callback(struct pipe_context *ctx,
       memset(&sctx->device_reset_callback, 0, sizeof(sctx->device_reset_callback));
 }
 
-static void si_set_debug_callback(struct pipe_context *ctx, const struct util_debug_callback *cb)
+static void
+si_set_debug_callback(struct pipe_context *ctx, const struct util_debug_callback *cb)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_screen *screen = sctx->screen;
@@ -107,7 +110,8 @@ static void si_set_debug_callback(struct pipe_context *ctx, const struct util_de
       memset(&sctx->debug, 0, sizeof(sctx->debug));
 }
 
-static void si_set_log_context(struct pipe_context *ctx, struct u_log_context *log)
+static void
+si_set_log_context(struct pipe_context *ctx, struct u_log_context *log)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    sctx->log = log;
@@ -116,8 +120,8 @@ static void si_set_log_context(struct pipe_context *ctx, struct u_log_context *l
       u_log_add_auto_logger(log, si_auto_log_cs, sctx);
 }
 
-static void si_set_context_param(struct pipe_context *ctx, enum pipe_context_param param,
-                                 unsigned value)
+static void
+si_set_context_param(struct pipe_context *ctx, enum pipe_context_param param, unsigned value)
 {
    struct radeon_winsys *ws = ((struct si_context *)ctx)->ws;
 
@@ -129,7 +133,8 @@ static void si_set_context_param(struct pipe_context *ctx, enum pipe_context_par
    }
 }
 
-static void si_set_frontend_noop(struct pipe_context *ctx, bool enable)
+static void
+si_set_frontend_noop(struct pipe_context *ctx, bool enable)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -137,7 +142,8 @@ static void si_set_frontend_noop(struct pipe_context *ctx, bool enable)
    sctx->is_noop = enable;
 }
 
-struct pipe_context *si_create_context(struct pipe_screen *screen, unsigned flags)
+struct pipe_context *
+si_create_context(struct pipe_screen *screen, unsigned flags)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    STATIC_ASSERT(DBG_COUNT <= 64);
@@ -172,8 +178,7 @@ struct pipe_context *si_create_context(struct pipe_screen *screen, unsigned flag
    }
 
    /* Initialize private allocators. */
-   u_suballocator_init(&sctx->allocator_zeroed_memory, &sctx->b, 128 * 1024, 0,
-                       PIPE_USAGE_DEFAULT,
+   u_suballocator_init(&sctx->allocator_zeroed_memory, &sctx->b, 128 * 1024, 0, PIPE_USAGE_DEFAULT,
                        SI_RESOURCE_FLAG_CLEAR | SI_RESOURCE_FLAG_32BIT, false);
 
    sctx->cached_gtt_allocator = u_upload_create(&sctx->b, 16 * 1024, 0, PIPE_USAGE_STAGING, 0);
@@ -187,11 +192,10 @@ struct pipe_context *si_create_context(struct pipe_screen *screen, unsigned flag
     * - APUs: There is only one uploader instance writing to RAM. VRAM has the same perf on APUs.
     */
    bool is_apu = !sscreen->info.has_dedicated_vram;
-   sctx->b.stream_uploader =
-      u_upload_create(&sctx->b, 1024 * 1024, 0,
-                      sscreen->debug_flags & DBG(NO_WC_STREAM) ? PIPE_USAGE_STAGING
-                                                               : PIPE_USAGE_STREAM,
-                      SI_RESOURCE_FLAG_32BIT); /* same flags as const_uploader */
+   sctx->b.stream_uploader = u_upload_create(
+      &sctx->b, 1024 * 1024, 0,
+      sscreen->debug_flags & DBG(NO_WC_STREAM) ? PIPE_USAGE_STAGING : PIPE_USAGE_STREAM,
+      SI_RESOURCE_FLAG_32BIT); /* same flags as const_uploader */
    if (!sctx->b.stream_uploader) {
       mesa_loge("can't create stream_uploader");
       goto fail;
@@ -201,8 +205,7 @@ struct pipe_context *si_create_context(struct pipe_screen *screen, unsigned flag
       sctx->b.const_uploader = sctx->b.stream_uploader;
    } else {
       sctx->b.const_uploader =
-         u_upload_create(&sctx->b, 256 * 1024, 0, PIPE_USAGE_DEFAULT,
-                         SI_RESOURCE_FLAG_32BIT);
+         u_upload_create(&sctx->b, 256 * 1024, 0, PIPE_USAGE_DEFAULT, SI_RESOURCE_FLAG_32BIT);
       if (!sctx->b.const_uploader) {
          mesa_loge("can't create const_uploader");
          goto fail;
@@ -255,7 +258,7 @@ struct pipe_context *si_create_context(struct pipe_screen *screen, unsigned flag
          mtx_lock(&sscreen->aux_contexts[i].lock);
 
          if (sscreen->aux_contexts[i].ctx) {
-            struct si_context *saux = (struct si_context*)sscreen->aux_contexts[i].ctx;
+            struct si_context *saux = (struct si_context *)sscreen->aux_contexts[i].ctx;
             enum pipe_reset_status status =
                sctx->ws->ctx_query_reset_status(saux->ctx, true, NULL, NULL);
 
@@ -271,7 +274,7 @@ struct pipe_context *si_create_context(struct pipe_screen *screen, unsigned flag
 
       simple_mtx_lock(&sscreen->async_compute_context_lock);
       if (sscreen->async_compute_context) {
-         struct si_context *compute_ctx = (struct si_context*)sscreen->async_compute_context;
+         struct si_context *compute_ctx = (struct si_context *)sscreen->async_compute_context;
          enum pipe_reset_status status =
             sctx->ws->ctx_query_reset_status(compute_ctx->ctx, true, NULL, NULL);
 
@@ -292,20 +295,20 @@ fail:
    return NULL;
 }
 
-struct si_context *si_get_aux_context(struct si_screen *sscreen, struct si_aux_context *actx)
+struct si_context *
+si_get_aux_context(struct si_screen *sscreen, struct si_aux_context *actx)
 {
    mtx_lock(&actx->lock);
    /* Init aux_context on demand. */
    if (actx->ctx == NULL) {
-      bool compute = (!sscreen->info.has_graphics ||
-                      actx == &sscreen->aux_context.compute_resource_init ||
-                      actx == &sscreen->aux_context.shader_upload) &&
-                     !(sscreen->debug_flags & DBG(NO_COMPUTE));
+      bool compute =
+         (!sscreen->info.has_graphics || actx == &sscreen->aux_context.compute_resource_init ||
+          actx == &sscreen->aux_context.shader_upload) &&
+         !(sscreen->debug_flags & DBG(NO_COMPUTE));
       actx->ctx =
-         si_create_context(&sscreen->b,
-                           SI_CONTEXT_FLAG_AUX | PIPE_CONTEXT_LOSE_CONTEXT_ON_RESET |
-                           (sscreen->options.aux_debug ? PIPE_CONTEXT_DEBUG : 0) |
-                           (compute ? PIPE_CONTEXT_COMPUTE_ONLY : 0));
+         si_create_context(&sscreen->b, SI_CONTEXT_FLAG_AUX | PIPE_CONTEXT_LOSE_CONTEXT_ON_RESET |
+                                           (sscreen->options.aux_debug ? PIPE_CONTEXT_DEBUG : 0) |
+                                           (compute ? PIPE_CONTEXT_COMPUTE_ONLY : 0));
       assert(actx->ctx);
 
       if (sscreen->options.aux_debug) {
@@ -315,10 +318,11 @@ struct si_context *si_get_aux_context(struct si_screen *sscreen, struct si_aux_c
          ctx->set_log_context(ctx, &actx->log);
       }
    }
-   return (struct si_context*)actx->ctx;
+   return (struct si_context *)actx->ctx;
 }
 
-void si_put_aux_context_flush(struct si_aux_context *ctx)
+void
+si_put_aux_context_flush(struct si_aux_context *ctx)
 {
    ctx->ctx->flush(ctx->ctx, NULL, 0);
    mtx_unlock(&ctx->lock);

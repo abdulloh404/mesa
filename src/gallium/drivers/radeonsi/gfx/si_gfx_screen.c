@@ -3,16 +3,16 @@
  *
  * SPDX-License-Identifier: MIT
  */
-#include "si_gfx.h"
-#include "si_pipe.h"
 #include "compiler/nir/nir.h"
-#include "ac_shader_util.h"
-#include "ac_shadowed_regs.h"
 #include "util/disk_cache.h"
-#include "aco_interface.h"
 #include "util/hex.h"
 #include "util/u_cpu_detect.h"
 #include "util/u_screen.h"
+#include "ac_shader_util.h"
+#include "ac_shadowed_regs.h"
+#include "aco_interface.h"
+#include "si_gfx.h"
+#include "si_pipe.h"
 
 #include <sys/utsname.h>
 
@@ -59,7 +59,8 @@ static const struct debug_named_value radeonsi_shader_debug_options[] = {
    DEBUG_NAMED_VALUE_END /* must be last */
 };
 
-static void si_init_gs_info(struct si_screen *sscreen)
+static void
+si_init_gs_info(struct si_screen *sscreen)
 {
    sscreen->gs_table_depth = ac_get_gs_table_depth(sscreen->info.gfx_level, sscreen->info.family);
 }
@@ -71,12 +72,14 @@ parse_hex(char *out, const char *in, unsigned length)
       out[i] = 0;
 
    for (unsigned i = 0; i < 2 * length; ++i) {
-      unsigned v = in[i] <= '9' ? in[i] - '0' : (in[i] >= 'a' ? (in[i] - 'a' + 10) : (in[i] - 'A' + 10));
+      unsigned v =
+         in[i] <= '9' ? in[i] - '0' : (in[i] >= 'a' ? (in[i] - 'a' + 10) : (in[i] - 'A' + 10));
       out[i / 2] |= v << (4 * (1 - i % 2));
    }
 }
 
-static void si_disk_cache_create(struct si_screen *sscreen)
+static void
+si_disk_cache_create(struct si_screen *sscreen)
 {
    /* Don't use the cache if shader dumping is enabled. */
    if (sscreen->shader_debug_flags & DBG_ALL_SHADERS)
@@ -117,7 +120,8 @@ static void si_disk_cache_create(struct si_screen *sscreen)
                                                   cache_id, sscreen->info.address32_hi);
 }
 
-static void si_set_max_shader_compiler_threads(struct pipe_screen *screen, unsigned max_threads)
+static void
+si_set_max_shader_compiler_threads(struct pipe_screen *screen, unsigned max_threads)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
 
@@ -127,15 +131,17 @@ static void si_set_max_shader_compiler_threads(struct pipe_screen *screen, unsig
    /* Don't change the number of threads on the low priority queue. */
 }
 
-static bool si_is_parallel_shader_compilation_finished(struct pipe_screen *screen, void *shader,
-                                                       mesa_shader_stage shader_type)
+static bool
+si_is_parallel_shader_compilation_finished(struct pipe_screen *screen, void *shader,
+                                           mesa_shader_stage shader_type)
 {
    struct si_shader_selector *sel = (struct si_shader_selector *)shader;
 
    return util_queue_fence_is_signalled(&sel->ready);
 }
 
-static void si_setup_force_shader_use_aco(struct si_screen *sscreen, bool support_aco)
+static void
+si_setup_force_shader_use_aco(struct si_screen *sscreen, bool support_aco)
 {
    /* Usage:
     *   1. shader type: vs|tcs|tes|gs|ps|cs, specify a class of shaders to use aco
@@ -192,8 +198,8 @@ static void si_setup_force_shader_use_aco(struct si_screen *sscreen, bool suppor
    char line[1024];
    while (fgets(line, sizeof(line), f)) {
       if (sscreen->num_use_aco_shader_blakes * sizeof(blake3_hash) >= max_size) {
-         sscreen->use_aco_shader_blakes = REALLOC(
-            sscreen->use_aco_shader_blakes, max_size, max_size * 2);
+         sscreen->use_aco_shader_blakes =
+            REALLOC(sscreen->use_aco_shader_blakes, max_size, max_size * 2);
          max_size *= 2;
       }
 
@@ -211,19 +217,15 @@ static void si_setup_force_shader_use_aco(struct si_screen *sscreen, bool suppor
 static bool
 is_pro_graphics(struct si_screen *sscreen)
 {
-   return  strstr(sscreen->info.marketing_name, "Pro") ||
-           strstr(sscreen->info.marketing_name, "PRO") ||
-           strstr(sscreen->info.marketing_name, "Frontier");
+   return strstr(sscreen->info.marketing_name, "Pro") ||
+          strstr(sscreen->info.marketing_name, "PRO") ||
+          strstr(sscreen->info.marketing_name, "Frontier");
 }
 
 static bool
-si_is_compute_copy_faster(struct pipe_screen *pscreen,
-                          enum pipe_format src_format,
-                          enum pipe_format dst_format,
-                          unsigned width,
-                          unsigned height,
-                          unsigned depth,
-                          bool cpu)
+si_is_compute_copy_faster(struct pipe_screen *pscreen, enum pipe_format src_format,
+                          enum pipe_format dst_format, unsigned width, unsigned height,
+                          unsigned depth, bool cpu)
 {
    if (cpu)
       /* very basic for now */
@@ -232,24 +234,24 @@ si_is_compute_copy_faster(struct pipe_screen *pscreen,
 }
 
 static void
-si_driver_thread_add_job(struct pipe_screen *screen, void *data,
-                         struct util_queue_fence *fence,
-                         pipe_driver_thread_func execute,
-                         pipe_driver_thread_func cleanup,
+si_driver_thread_add_job(struct pipe_screen *screen, void *data, struct util_queue_fence *fence,
+                         pipe_driver_thread_func execute, pipe_driver_thread_func cleanup,
                          const size_t job_size)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    util_queue_add_job(&sscreen->shader_compiler_queue, data, fence, execute, cleanup, job_size);
 }
 
-static struct disk_cache *si_get_disk_shader_cache(struct pipe_screen *pscreen)
+static struct disk_cache *
+si_get_disk_shader_cache(struct pipe_screen *pscreen)
 {
    struct si_screen *sscreen = (struct si_screen *)pscreen;
 
    return sscreen->disk_shader_cache;
 }
 
-static unsigned si_varying_expression_max_cost(nir_shader *producer, nir_shader *consumer)
+static unsigned
+si_varying_expression_max_cost(nir_shader *producer, nir_shader *consumer)
 {
    unsigned num_profiles = si_get_num_shader_profiles();
 
@@ -264,18 +266,18 @@ static unsigned si_varying_expression_max_cost(nir_shader *producer, nir_shader 
    return ac_nir_varying_expression_max_cost(producer, consumer);
 }
 
-static bool enable_mesh_shader(struct si_screen *sscreen)
+static bool
+enable_mesh_shader(struct si_screen *sscreen)
 {
-   return sscreen->use_ngg &&
-      sscreen->info.gfx_level >= GFX10_3 &&
-      /* TODO: not support user queue for now */
-      !(sscreen->info.userq_ip_mask & BITFIELD_BIT(AMD_IP_GFX)) &&
-      /* don't support LLVM */
-      aco_is_gpu_supported(&sscreen->info) &&
-      !(sscreen->shader_debug_flags & DBG(USE_LLVM));
+   return sscreen->use_ngg && sscreen->info.gfx_level >= GFX10_3 &&
+          /* TODO: not support user queue for now */
+          !(sscreen->info.userq_ip_mask & BITFIELD_BIT(AMD_IP_GFX)) &&
+          /* don't support LLVM */
+          aco_is_gpu_supported(&sscreen->info) && !(sscreen->shader_debug_flags & DBG(USE_LLVM));
 }
 
-static bool si_alu_to_scalar_packed_math_filter(const nir_instr *instr, const void *data)
+static bool
+si_alu_to_scalar_packed_math_filter(const nir_instr *instr, const void *data)
 {
    if (instr->type == nir_instr_type_alu) {
       nir_alu_instr *alu = nir_instr_as_alu(instr);
@@ -294,18 +296,22 @@ static bool si_alu_to_scalar_packed_math_filter(const nir_instr *instr, const vo
    return true;
 }
 
-static void si_init_screen_nir_options(struct si_screen *sscreen)
+static void
+si_init_screen_nir_options(struct si_screen *sscreen)
 {
-   /*        |---------------------------------- Performance & Availability --------------------------------|
-    *        |MAD/MAC/MADAK/MADMK|MAD_LEGACY|MAC_LEGACY|    FMA     |FMAC/FMAAK/FMAMK|FMA_LEGACY|PK_FMA_F16,|Best choice
-    * Arch   |    F32,F16,F64    | F32,F16  | F32,F16  |F32,F16,F64 |    F32,F16     |   F32    |PK_FMAC_F16|F16,F32,F64
+   /*        |---------------------------------- Performance & Availability
+    * --------------------------------| |MAD/MAC/MADAK/MADMK|MAD_LEGACY|MAC_LEGACY|    FMA
+    * |FMAC/FMAAK/FMAMK|FMA_LEGACY|PK_FMA_F16,|Best choice Arch   |    F32,F16,F64    | F32,F16  |
+    * F32,F16  |F32,F16,F64 |    F32,F16     |   F32    |PK_FMAC_F16|F16,F32,F64
     * ------------------------------------------------------------------------------------------------------------------
-    * gfx6,7 |     1 , - , -     |  1 , -   |  1 , -   |1/4, - ,1/16|     - , -      |    -     |   - , -   | - ,MAD,FMA
-    * gfx8   |     1 , 1 , -     |  1 , -   |  - , -   |1/4, 1 ,1/16|     - , -      |    -     |   - , -   |MAD,MAD,FMA
-    * gfx9   |     1 ,1|0, -     |  1 , -   |  - , -   | 1 , 1 ,1/16|    0|1, -      |    -     |   2 , -   |FMA,MAD,FMA
-    * gfx10  |     1 , - , -     |  1 , -   |  1 , -   | 1 , 1 ,1/16|     1 , 1      |    -     |   2 , 2   |FMA,MAD,FMA
-    * gfx10.3|     - , - , -     |  - , -   |  - , -   | 1 , 1 ,1/16|     1 , 1      |    1     |   2 , 2   |  all FMA
-    * gfx11  |     - , - , -     |  - , -   |  - , -   | 2 , 2 ,1/16|     2 , 2      |    2     |   2 , 2   |  all FMA
+    * gfx6,7 |     1 , - , -     |  1 , -   |  1 , -   |1/4, - ,1/16|     - , -      |    -     | -
+    * , -   | - ,MAD,FMA gfx8   |     1 , 1 , -     |  1 , -   |  - , -   |1/4, 1 ,1/16|     - , -
+    * |    -     |   - , -   |MAD,MAD,FMA gfx9   |     1 ,1|0, -     |  1 , -   |  - , -   | 1 , 1
+    * ,1/16|    0|1, -      |    -     |   2 , -   |FMA,MAD,FMA gfx10  |     1 , - , -     |  1 , -
+    * |  1 , -   | 1 , 1 ,1/16|     1 , 1      |    -     |   2 , 2   |FMA,MAD,FMA gfx10.3|     - ,
+    * - , -     |  - , -   |  - , -   | 1 , 1 ,1/16|     1 , 1      |    1     |   2 , 2   |  all
+    * FMA gfx11  |     - , - , -     |  - , -   |  - , -   | 2 , 2 ,1/16|     2 , 2      |    2 | 2
+    * , 2   |  all FMA
     *
     * Tahiti, Hawaii, Carrizo, Vega20: FMA_F32 is full rate, FMA_F64 is 1/4
     * gfx9 supports MAD_F16 only on Vega10, Raven, Raven2, Renoir.
@@ -324,7 +330,7 @@ static void si_init_screen_nir_options(struct si_screen *sscreen)
    options->ignore_none_interpolation_in_sysval_gathering = true;
 
    bool use_fma32 = !(options->float_mul_add32 & nir_float_muladd_support_prefers_split) ||
-      (sscreen->info.gfx_level >= GFX9 && sscreen->options.force_use_fma32);
+                    (sscreen->info.gfx_level >= GFX9 && sscreen->options.force_use_fma32);
 
    if (sscreen->info.gfx_level >= GFX9)
       options->float_mul_add16 |= nir_float_muladd_support_fuse;
@@ -337,12 +343,13 @@ static void si_init_screen_nir_options(struct si_screen *sscreen)
 
    options->lower_uniforms_to_ubo = true;
    options->lower_to_scalar = true;
-   options->lower_to_scalar_filter =
-      sscreen->info.compiler_info.has_packed_math_16bit ? si_alu_to_scalar_packed_math_filter : NULL;
+   options->lower_to_scalar_filter = sscreen->info.compiler_info.has_packed_math_16bit
+                                        ? si_alu_to_scalar_packed_math_filter
+                                        : NULL;
    options->max_unroll_iterations = 128;
    options->max_unroll_iterations_aggressive = 128;
-   options->frag_coord_form = nir_frag_coord_xy_z_w_separate | nir_frag_coord_use_w_rcp |
-                              nir_frag_coord_use_pixel_coord;
+   options->frag_coord_form =
+      nir_frag_coord_xy_z_w_separate | nir_frag_coord_use_w_rcp | nir_frag_coord_use_pixel_coord;
    /* For OpenGL, rounding mode is undefined. We want fast packing with v_cvt_pkrtz_f16,
     * but if we use it, all f32->f16 conversions have to round towards zero,
     * because both scalar and vec2 down-conversions have to round equally.
@@ -353,9 +360,9 @@ static void si_init_screen_nir_options(struct si_screen *sscreen)
     * GFX8 has precision issues with this option.
     */
    options->force_f2f16_rtz = sscreen->info.gfx_level >= GFX9;
-   options->io_options |= (!has_16bit_io ? nir_io_mediump_is_32bit : 0) | nir_io_has_intrinsics |
-                          (sscreen->use_ngg_culling ?
-                              nir_io_compaction_groups_tes_inputs_into_pos_and_var_groups : 0);
+   options->io_options |=
+      (!has_16bit_io ? nir_io_mediump_is_32bit : 0) | nir_io_has_intrinsics |
+      (sscreen->use_ngg_culling ? nir_io_compaction_groups_tes_inputs_into_pos_and_var_groups : 0);
    if (has_16bit_io) {
       options->lower_mediump_io = sscreen->options.mediump ? si_nir_lower_mediump_io_option
                                                            : si_nir_lower_mediump_io_default;
@@ -373,34 +380,30 @@ static void si_init_screen_nir_options(struct si_screen *sscreen)
     */
    options->varying_expression_max_cost = si_varying_expression_max_cost;
 
-   unsigned max_support_shader = enable_mesh_shader(sscreen) ?
-      MESA_SHADER_MESH : MESA_SHADER_COMPUTE;
+   unsigned max_support_shader =
+      enable_mesh_shader(sscreen) ? MESA_SHADER_MESH : MESA_SHADER_COMPUTE;
    for (unsigned i = 0; i <= max_support_shader; i++)
       sscreen->b.nir_options[i] = sscreen->nir_options;
 }
 
-static void si_init_shader_caps(struct si_screen *sscreen)
+static void
+si_init_shader_caps(struct si_screen *sscreen)
 {
    for (unsigned i = 0; i <= MESA_SHADER_MESH; i++) {
       if (!sscreen->b.nir_options[i])
          continue;
 
-      struct pipe_shader_caps *caps =
-         (struct pipe_shader_caps *)&sscreen->b.shader_caps[i];
+      struct pipe_shader_caps *caps = (struct pipe_shader_caps *)&sscreen->b.shader_caps[i];
 
       /* Shader limits. */
-      caps->max_instructions =
-      caps->max_alu_instructions =
-      caps->max_tex_instructions =
-      caps->max_tex_indirections =
-      caps->max_control_flow_depth = 16384;
+      caps->max_instructions = caps->max_alu_instructions = caps->max_tex_instructions =
+         caps->max_tex_indirections = caps->max_control_flow_depth = 16384;
       caps->max_inputs = i == MESA_SHADER_VERTEX ? SI_MAX_ATTRIBS : 32;
       caps->max_outputs = i == MESA_SHADER_FRAGMENT ? 8 : 32;
-      caps->max_temps = 256; /* Max native temporaries. */
+      caps->max_temps = 256;                  /* Max native temporaries. */
       caps->max_const_buffer0_size = 1 << 26; /* 64 MB */
       caps->max_const_buffers = SI_NUM_CONST_BUFFERS;
-      caps->max_texture_samplers =
-      caps->max_sampler_views = SI_NUM_SAMPLERS;
+      caps->max_texture_samplers = caps->max_sampler_views = SI_NUM_SAMPLERS;
       caps->max_shader_buffers = SI_NUM_SHADER_BUFFERS;
       caps->max_shader_images = SI_NUM_IMAGES;
 
@@ -427,10 +430,10 @@ static void si_init_shader_caps(struct si_screen *sscreen)
    }
 }
 
-static void si_init_compute_caps(struct si_screen *sscreen)
+static void
+si_init_compute_caps(struct si_screen *sscreen)
 {
-   struct pipe_compute_caps *caps =
-      (struct pipe_compute_caps *)&sscreen->b.compute_caps;
+   struct pipe_compute_caps *caps = (struct pipe_compute_caps *)&sscreen->b.compute_caps;
 
    caps->grid_dimension = 3;
 
@@ -439,9 +442,7 @@ static void si_init_compute_caps(struct si_screen *sscreen)
    caps->max_grid_size[1] = UINT16_MAX;
    caps->max_grid_size[2] = UINT16_MAX;
 
-   caps->max_block_size[0] =
-   caps->max_block_size[1] =
-   caps->max_block_size[2] = 1024;
+   caps->max_block_size[0] = caps->max_block_size[1] = caps->max_block_size[2] = 1024;
 
    caps->max_threads_per_block = 1024;
    caps->address_bits = 64;
@@ -457,8 +458,8 @@ static void si_init_compute_caps(struct si_screen *sscreen)
     * make sure we never report more than
     * 4 * MAX_MEM_ALLOC_SIZE.
     */
-   caps->max_global_size = MIN2(4 * caps->max_mem_alloc_size,
-                                sscreen->info.max_heap_size_kb * 1024ull);
+   caps->max_global_size =
+      MIN2(4 * caps->max_mem_alloc_size, sscreen->info.max_heap_size_kb * 1024ull);
 
    /* Value reported by the closed source driver. */
    caps->max_local_size = sscreen->info.gfx_level == GFX6 ? 32 * 1024 : 64 * 1024;
@@ -478,11 +479,13 @@ static void si_init_compute_caps(struct si_screen *sscreen)
    else
       caps->subgroup_sizes = sscreen->info.gfx_level < GFX10 ? 64 : 64 | 32;
 
-   caps->max_variable_threads_per_block =
-      sscreen->info.compiler_info.has_cs_regalloc_hang_bug ? 256 : SI_MAX_VARIABLE_THREADS_PER_BLOCK;
+   caps->max_variable_threads_per_block = sscreen->info.compiler_info.has_cs_regalloc_hang_bug
+                                             ? 256
+                                             : SI_MAX_VARIABLE_THREADS_PER_BLOCK;
 }
 
-static void si_init_mesh_caps(struct si_screen *sscreen)
+static void
+si_init_mesh_caps(struct si_screen *sscreen)
 {
    struct pipe_mesh_caps *caps = (struct pipe_mesh_caps *)&sscreen->b.caps.mesh;
 
@@ -514,32 +517,28 @@ static void si_init_mesh_caps(struct si_screen *sscreen)
    caps->mesh_prefers_compact_vertex_output = true;
    caps->mesh_prefers_compact_primitive_output = false;
 
-   caps->max_task_work_group_count[0] =
-   caps->max_task_work_group_count[1] =
-   caps->max_task_work_group_count[2] = 65535;
+   caps->max_task_work_group_count[0] = caps->max_task_work_group_count[1] =
+      caps->max_task_work_group_count[2] = 65535;
 
-   caps->max_mesh_work_group_count[0] =
-   caps->max_mesh_work_group_count[1] =
-   caps->max_mesh_work_group_count[2] = 65535;
+   caps->max_mesh_work_group_count[0] = caps->max_mesh_work_group_count[1] =
+      caps->max_mesh_work_group_count[2] = 65535;
 
-   caps->max_task_work_group_size[0] =
-   caps->max_task_work_group_size[1] =
-   caps->max_task_work_group_size[2] = 1024;
+   caps->max_task_work_group_size[0] = caps->max_task_work_group_size[1] =
+      caps->max_task_work_group_size[2] = 1024;
 
-   caps->max_mesh_work_group_size[0] =
-   caps->max_mesh_work_group_size[1] =
-   caps->max_mesh_work_group_size[2] = 256;
+   caps->max_mesh_work_group_size[0] = caps->max_mesh_work_group_size[1] =
+      caps->max_mesh_work_group_size[2] = 256;
 
    caps->pipeline_statistic_queries = sscreen->info.gfx_level >= GFX11;
 }
 
-static void si_init_gfx_caps(struct si_screen *sscreen)
+static void
+si_init_gfx_caps(struct si_screen *sscreen)
 {
    struct pipe_caps *caps = (struct pipe_caps *)&sscreen->b.caps;
 
    /* Gfx8 (Polaris11) hangs, so don't enable this on Gfx8 and older chips. */
-   bool enable_sparse =
-      sscreen->info.gfx_level >= GFX9 && sscreen->info.has_sparse;
+   bool enable_sparse = sscreen->info.gfx_level >= GFX9 && sscreen->info.has_sparse;
 
    /* Supported features (boolean caps). */
    caps->max_dual_source_render_targets = true;
@@ -661,12 +660,10 @@ static void si_init_gfx_caps(struct si_screen *sscreen)
    /* Tahiti and Verde only: reduction mode is unsupported due to a bug
     * (it might work sometimes, but that's not enough)
     */
-   caps->sampler_reduction_minmax =
-   caps->sampler_reduction_minmax_arb =
+   caps->sampler_reduction_minmax = caps->sampler_reduction_minmax_arb =
       !(sscreen->info.family == CHIP_TAHITI || sscreen->info.family == CHIP_VERDE);
 
-   caps->texture_transfer_modes =
-      PIPE_TEXTURE_TRANSFER_BLIT | PIPE_TEXTURE_TRANSFER_COMPUTE;
+   caps->texture_transfer_modes = PIPE_TEXTURE_TRANSFER_BLIT | PIPE_TEXTURE_TRANSFER_COMPUTE;
 
    caps->draw_vertex_state = !(sscreen->debug_flags & DBG(NO_FAST_DISPLAY_LIST));
 
@@ -675,26 +672,19 @@ static void si_init_gfx_caps(struct si_screen *sscreen)
 
    caps->glsl_zero_init = 2;
 
-   caps->generate_mipmap =
-   caps->seamless_cube_map =
-   caps->seamless_cube_map_per_texture =
-   caps->cube_map_array =
-      sscreen->info.compiler_info.has_3d_cube_border_color_mipmap;
+   caps->generate_mipmap = caps->seamless_cube_map = caps->seamless_cube_map_per_texture =
+      caps->cube_map_array = sscreen->info.compiler_info.has_3d_cube_border_color_mipmap;
 
    caps->post_depth_coverage = sscreen->info.gfx_level >= GFX10;
 
    caps->max_vertex_buffers = SI_MAX_ATTRIBS;
 
-   caps->constant_buffer_offset_alignment =
-   caps->texture_buffer_offset_alignment =
-   caps->max_texture_gather_components =
-   caps->max_stream_output_buffers =
-   caps->max_vertex_streams =
-   caps->shader_buffer_offset_alignment =
-   caps->max_window_rectangles = 4;
+   caps->constant_buffer_offset_alignment = caps->texture_buffer_offset_alignment =
+      caps->max_texture_gather_components = caps->max_stream_output_buffers =
+         caps->max_vertex_streams = caps->shader_buffer_offset_alignment =
+            caps->max_window_rectangles = 4;
 
-   caps->glsl_feature_level =
-   caps->glsl_feature_level_compatibility = 460;
+   caps->glsl_feature_level = caps->glsl_feature_level_compatibility = 460;
    caps->fs_sample_variables = true;
 
    /* Optimal number for good TexSubImage performance on Polaris10. */
@@ -708,11 +698,10 @@ static void si_init_gfx_caps(struct si_screen *sscreen)
    unsigned max_size = MIN2((sscreen->info.max_heap_size_kb * 1024ull) / 4, UINT32_MAX);
 
    /* Allow max 512 MB to pass CTS with a 32-bit build. */
-   if (sizeof(void*) == 4)
+   if (sizeof(void *) == 4)
       max_size = MIN2(max_size, 512 * 1024 * 1024);
 
-   caps->max_constant_buffer_size =
-   caps->max_shader_buffer_size = max_size;
+   caps->max_constant_buffer_size = caps->max_shader_buffer_size = max_size;
 
    unsigned max_texels = caps->max_shader_buffer_size;
 
@@ -743,21 +732,19 @@ static void si_init_gfx_caps(struct si_screen *sscreen)
 
    caps->constbuf0_flags = SI_RESOURCE_FLAG_32BIT;
 
-   caps->draw_parameters =
-   caps->multi_draw_indirect =
-   caps->multi_draw_indirect_params = sscreen->has_draw_indirect_multi;
+   caps->draw_parameters = caps->multi_draw_indirect = caps->multi_draw_indirect_params =
+      sscreen->has_draw_indirect_multi;
 
    caps->max_shader_patch_varyings = 30;
 
-   caps->max_varyings =
-   caps->max_gs_invocations = 32;
+   caps->max_varyings = caps->max_gs_invocations = 32;
 
    caps->texture_border_color_quirk =
       sscreen->info.gfx_level <= GFX8 ? PIPE_QUIRK_TEXTURE_BORDER_COLOR_SWIZZLE_R600 : 0;
 
    /* Stream output. */
-   caps->max_stream_output_separate_components =
-   caps->max_stream_output_interleaved_components = 32 * 4;
+   caps->max_stream_output_separate_components = caps->max_stream_output_interleaved_components =
+      32 * 4;
 
    /* gfx9 has to report 256 to make piglit/gs-max-output pass.
     * gfx8 and earlier can do 1024.
@@ -768,12 +755,16 @@ static void si_init_gfx_caps(struct si_screen *sscreen)
    caps->max_vertex_attrib_stride = 2048;
 
    caps->max_texture_2d_size = sscreen->info.gfx_level >= GFX12 ? 65536 : 16384;
-   caps->max_texture_cube_levels = sscreen->info.compiler_info.has_3d_cube_border_color_mipmap ?
-      (sscreen->info.gfx_level >= GFX12 ? 17 : 15) /* 64K : 16K */ : 0;
-   caps->max_texture_3d_levels = sscreen->info.compiler_info.has_3d_cube_border_color_mipmap ?
-      /* This is limited by maximums that both the texture unit and layered rendering support. */
-      (sscreen->info.gfx_level >= GFX12 ? 15 : /* 16K */
-       (sscreen->info.gfx_level >= GFX10 ? 14 : 12)) /* 8K : 2K */ : 0;
+   caps->max_texture_cube_levels = sscreen->info.compiler_info.has_3d_cube_border_color_mipmap
+                                      ? (sscreen->info.gfx_level >= GFX12 ? 17 : 15) /* 64K : 16K */
+                                      : 0;
+   caps->max_texture_3d_levels =
+      sscreen->info.compiler_info.has_3d_cube_border_color_mipmap
+         ?
+         /* This is limited by maximums that both the texture unit and layered rendering support. */
+         (sscreen->info.gfx_level >= GFX12 ? 15 :          /* 16K */
+             (sscreen->info.gfx_level >= GFX10 ? 14 : 12)) /* 8K : 2K */
+         : 0;
    /* This is limited by maximums that both the texture unit and layered rendering support. */
    caps->max_texture_array_layers = sscreen->info.gfx_level >= GFX10 ? 8192 : 2048;
 
@@ -781,22 +772,17 @@ static void si_init_gfx_caps(struct si_screen *sscreen)
    caps->max_sparse_texture_size = enable_sparse ? caps->max_texture_2d_size : 0;
    caps->max_sparse_3d_texture_size = enable_sparse ? (1 << (caps->max_texture_3d_levels - 1)) : 0;
    caps->max_sparse_array_texture_layers = enable_sparse ? caps->max_texture_array_layers : 0;
-   caps->sparse_texture_full_array_cube_mipmaps =
-   caps->query_sparse_texture_residency =
-   caps->clamp_sparse_texture_lod = enable_sparse;
+   caps->sparse_texture_full_array_cube_mipmaps = caps->query_sparse_texture_residency =
+      caps->clamp_sparse_texture_lod = enable_sparse;
 
    /* Viewports and render targets. */
    caps->max_viewports = SI_MAX_VIEWPORTS;
-   caps->viewport_subpixel_bits =
-   caps->rasterizer_subpixel_bits =
-   caps->max_render_targets = 8;
+   caps->viewport_subpixel_bits = caps->rasterizer_subpixel_bits = caps->max_render_targets = 8;
    caps->framebuffer_msaa_constraints = sscreen->info.has_eqaa_surface_allocator ? 2 : 0;
 
-   caps->min_texture_gather_offset =
-   caps->min_texel_offset = -32;
+   caps->min_texture_gather_offset = caps->min_texel_offset = -32;
 
-   caps->max_texture_gather_offset =
-   caps->max_texel_offset = 31;
+   caps->max_texture_gather_offset = caps->max_texel_offset = 31;
 
    caps->shader_subgroup_size = 64;
    caps->shader_subgroup_supported_stages =
@@ -804,20 +790,16 @@ static void si_init_gfx_caps(struct si_screen *sscreen)
    caps->shader_subgroup_supported_features = PIPE_SHADER_SUBGROUP_FEATURE_MASK;
    caps->shader_subgroup_quad_all_stages = true;
 
-   caps->min_line_width =
-   caps->min_line_width_aa = 1; /* due to axis-aligned end caps at line width 1 */
+   caps->min_line_width = caps->min_line_width_aa =
+      1; /* due to axis-aligned end caps at line width 1 */
 
-   caps->min_point_size =
-   caps->min_point_size_aa =
-   caps->point_size_granularity =
-   caps->line_width_granularity = 1.0 / 8.0; /* due to the register field precision */
+   caps->min_point_size = caps->min_point_size_aa = caps->point_size_granularity =
+      caps->line_width_granularity = 1.0 / 8.0; /* due to the register field precision */
 
    /* This depends on the quant mode, though the precise interactions are unknown. */
-   caps->max_line_width =
-   caps->max_line_width_aa = 2048;
+   caps->max_line_width = caps->max_line_width_aa = 2048;
 
-   caps->max_point_size =
-   caps->max_point_size_aa = SI_MAX_POINT_SIZE;
+   caps->max_point_size = caps->max_point_size_aa = SI_MAX_POINT_SIZE;
 
    caps->max_texture_anisotropy = 16.0f;
 
@@ -832,7 +814,9 @@ static void si_init_gfx_caps(struct si_screen *sscreen)
    caps->hardware_gl_select = debug_get_bool_option("MESA_HW_ACCEL_SELECT", true);
 }
 
-bool si_init_gfx_screen(struct si_screen *sscreen) {
+bool
+si_init_gfx_screen(struct si_screen *sscreen)
+{
    unsigned hw_threads, num_comp_hi_threads, num_comp_lo_threads;
    const bool support_aco = aco_is_gpu_supported(&sscreen->info);
    bool support_llvm = false;
@@ -841,9 +825,9 @@ bool si_init_gfx_screen(struct si_screen *sscreen) {
    support_llvm = strlen(ac_get_llvm_processor_name(sscreen->info.family)) != 0;
 #endif
 
-   sscreen->has_gfx_compute = (support_aco || support_llvm) &&
-                              (sscreen->info.ip[AMD_IP_GFX].num_queues > 0 ||
-                               sscreen->info.ip[AMD_IP_COMPUTE].num_queues > 0);
+   sscreen->has_gfx_compute =
+      (support_aco || support_llvm) && (sscreen->info.ip[AMD_IP_GFX].num_queues > 0 ||
+                                        sscreen->info.ip[AMD_IP_COMPUTE].num_queues > 0);
 
    if (!sscreen->has_gfx_compute)
       return true;
@@ -852,15 +836,13 @@ bool si_init_gfx_screen(struct si_screen *sscreen) {
 
    if (sscreen->info.gfx_level >= GFX11) {
       sscreen->use_ngg = true;
-      sscreen->use_ngg_culling = sscreen->info.max_render_backends >= 2 &&
-                                 !(sscreen->debug_flags & DBG(NO_NGG_CULLING));
+      sscreen->use_ngg_culling =
+         sscreen->info.max_render_backends >= 2 && !(sscreen->debug_flags & DBG(NO_NGG_CULLING));
    } else {
       sscreen->use_ngg = !(sscreen->debug_flags & DBG(NO_NGG)) &&
                          sscreen->info.gfx_level >= GFX10 &&
-                         (sscreen->info.family != CHIP_NAVI14 ||
-                          is_pro_graphics(sscreen));
-      sscreen->use_ngg_culling = sscreen->use_ngg &&
-                                 sscreen->info.max_render_backends >= 2 &&
+                         (sscreen->info.family != CHIP_NAVI14 || is_pro_graphics(sscreen));
+      sscreen->use_ngg_culling = sscreen->use_ngg && sscreen->info.max_render_backends >= 2 &&
                                  !(sscreen->debug_flags & DBG(NO_NGG_CULLING));
    }
 
@@ -880,7 +862,8 @@ bool si_init_gfx_screen(struct si_screen *sscreen) {
    sscreen->b.driver_thread_add_job = si_driver_thread_add_job;
 
    sscreen->context_roll_log_filename = debug_get_option("AMD_ROLLS", NULL);
-   sscreen->shader_debug_flags = debug_get_flags_option("AMD_DEBUG", radeonsi_shader_debug_options, 0);
+   sscreen->shader_debug_flags =
+      debug_get_flags_option("AMD_DEBUG", radeonsi_shader_debug_options, 0);
 
    if (sscreen->debug_flags & DBG(NO_DISPLAY_DCC)) {
       sscreen->info.use_display_dcc_unaligned = false;
@@ -1001,20 +984,18 @@ bool si_init_gfx_screen(struct si_screen *sscreen) {
     * slots will be increased.
     */
    int num_slots = num_comp_hi_threads == 1 ? 64 : 1;
-   if (!util_queue_init(&sscreen->shader_compiler_queue, "sh", num_slots,
-                        num_comp_hi_threads,
-                        UTIL_QUEUE_INIT_RESIZE_IF_FULL |
-                        UTIL_QUEUE_INIT_SET_FULL_THREAD_AFFINITY, NULL)) {
+   if (!util_queue_init(&sscreen->shader_compiler_queue, "sh", num_slots, num_comp_hi_threads,
+                        UTIL_QUEUE_INIT_RESIZE_IF_FULL | UTIL_QUEUE_INIT_SET_FULL_THREAD_AFFINITY,
+                        NULL)) {
       si_destroy_shader_cache(sscreen);
       FREE(sscreen->nir_options);
       glsl_type_singleton_decref();
       return false;
    }
 
-   if (!util_queue_init(&sscreen->shader_compiler_queue_opt_variants, "sh_opt", num_slots,
-                        num_comp_lo_threads,
-                        UTIL_QUEUE_INIT_RESIZE_IF_FULL |
-                        UTIL_QUEUE_INIT_SET_FULL_THREAD_AFFINITY, NULL)) {
+   if (!util_queue_init(
+          &sscreen->shader_compiler_queue_opt_variants, "sh_opt", num_slots, num_comp_lo_threads,
+          UTIL_QUEUE_INIT_RESIZE_IF_FULL | UTIL_QUEUE_INIT_SET_FULL_THREAD_AFFINITY, NULL)) {
       si_destroy_shader_cache(sscreen);
       FREE(sscreen->nir_options);
       glsl_type_singleton_decref();
@@ -1038,26 +1019,27 @@ bool si_init_gfx_screen(struct si_screen *sscreen) {
    /* DCC stores have 50% performance of uncompressed stores and sometimes
     * even less than that. It's risky to enable on dGPUs.
     */
-   sscreen->always_allow_dcc_stores = !(sscreen->debug_flags & DBG(NO_DCC_STORE)) &&
-                                      (sscreen->debug_flags & DBG(DCC_STORE) ||
-                                       sscreen->info.gfx_level >= GFX11 || /* always enabled on gfx11 */
-                                       (sscreen->info.gfx_level >= GFX10_3 &&
-                                        !sscreen->info.has_dedicated_vram));
+   sscreen->always_allow_dcc_stores =
+      !(sscreen->debug_flags & DBG(NO_DCC_STORE)) &&
+      (sscreen->debug_flags & DBG(DCC_STORE) ||
+       sscreen->info.gfx_level >= GFX11 || /* always enabled on gfx11 */
+       (sscreen->info.gfx_level >= GFX10_3 && !sscreen->info.has_dedicated_vram));
 
-   sscreen->dpbb_allowed = !(sscreen->debug_flags & DBG(NO_DPBB)) &&
-                           (sscreen->info.gfx_level >= GFX10 ||
-                            /* Only enable primitive binning on gfx9 APUs by default. */
-                            (sscreen->info.gfx_level == GFX9 && !sscreen->info.has_dedicated_vram) ||
-                            sscreen->debug_flags & DBG(DPBB));
+   sscreen->dpbb_allowed =
+      !(sscreen->debug_flags & DBG(NO_DPBB)) &&
+      (sscreen->info.gfx_level >= GFX10 ||
+       /* Only enable primitive binning on gfx9 APUs by default. */
+       (sscreen->info.gfx_level == GFX9 && !sscreen->info.has_dedicated_vram) ||
+       sscreen->debug_flags & DBG(DPBB));
 
    if (sscreen->dpbb_allowed) {
       if ((sscreen->info.has_dedicated_vram && sscreen->info.max_render_backends > 4) ||
-	  sscreen->info.gfx_level >= GFX10) {
-	 /* Only bin draws that have no CONTEXT and SH register changes between
-	  * them because higher settings cause hangs. We've only been able to
-	  * reproduce hangs on smaller chips (e.g. Navi24, Phoenix), though all
-	  * chips might have them. What we see may be due to a driver bug.
-	  */
+          sscreen->info.gfx_level >= GFX10) {
+         /* Only bin draws that have no CONTEXT and SH register changes between
+          * them because higher settings cause hangs. We've only been able to
+          * reproduce hangs on smaller chips (e.g. Navi24, Phoenix), though all
+          * chips might have them. What we see may be due to a driver bug.
+          */
          sscreen->pbb_context_states_per_bin = 1;
          sscreen->pbb_persistent_states_per_bin = 1;
       } else {
@@ -1075,15 +1057,13 @@ bool si_init_gfx_screen(struct si_screen *sscreen) {
       sscreen->pbb_persistent_states_per_bin =
          debug_get_num_option("AMD_DEBUG_DPBB_PS", sscreen->pbb_persistent_states_per_bin);
 
-      assert(sscreen->pbb_context_states_per_bin >= 1 &&
-             sscreen->pbb_context_states_per_bin <= 6);
+      assert(sscreen->pbb_context_states_per_bin >= 1 && sscreen->pbb_context_states_per_bin <= 6);
       assert(sscreen->pbb_persistent_states_per_bin >= 1 &&
              sscreen->pbb_persistent_states_per_bin <= 32);
    }
 
    (void)simple_mtx_init(&sscreen->shader_parts_mutex, mtx_plain);
-   sscreen->use_monolithic_shaders =
-      (sscreen->shader_debug_flags & DBG(MONOLITHIC_SHADERS)) != 0;
+   sscreen->use_monolithic_shaders = (sscreen->shader_debug_flags & DBG(MONOLITHIC_SHADERS)) != 0;
 
    if (debug_get_bool_option("RADEON_DUMP_SHADERS", false))
       sscreen->shader_debug_flags |= DBG_ALL_SHADERS;
@@ -1114,15 +1094,11 @@ bool si_init_gfx_screen(struct si_screen *sscreen) {
    }
 
    if (sscreen->info.gfx_level >= GFX11) {
-      sscreen->attribute_pos_prim_ring =
-         si_aligned_buffer_create(&sscreen->b,
-                                  PIPE_RESOURCE_FLAG_UNMAPPABLE |
-                                  SI_RESOURCE_FLAG_32BIT |
-                                  SI_RESOURCE_FLAG_DRIVER_INTERNAL |
-                                  SI_RESOURCE_FLAG_DISCARDABLE,
-                                  PIPE_USAGE_DEFAULT,
-                                  sscreen->info.total_attribute_pos_prim_ring_size,
-                                  2 * 1024 * 1024);
+      sscreen->attribute_pos_prim_ring = si_aligned_buffer_create(
+         &sscreen->b,
+         PIPE_RESOURCE_FLAG_UNMAPPABLE | SI_RESOURCE_FLAG_32BIT | SI_RESOURCE_FLAG_DRIVER_INTERNAL |
+            SI_RESOURCE_FLAG_DISCARDABLE,
+         PIPE_USAGE_DEFAULT, sscreen->info.total_attribute_pos_prim_ring_size, 2 * 1024 * 1024);
 
       if (!sscreen->attribute_pos_prim_ring) {
          si_destroy_perfcounters(sscreen);
@@ -1138,7 +1114,9 @@ bool si_init_gfx_screen(struct si_screen *sscreen) {
    return true;
 }
 
-void si_fini_gfx_screen(struct si_screen *sscreen) {
+void
+si_fini_gfx_screen(struct si_screen *sscreen)
+{
    struct si_shader_part *parts[] = {sscreen->ps_prologs, sscreen->ps_epilogs};
    unsigned i;
 

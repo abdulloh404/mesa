@@ -5,11 +5,11 @@
  */
 
 #include "gfx/si_gfx.h"
-#include "si_pipe.h"
 #include "util/format/u_format.h"
 #include "util/u_pack_color.h"
 #include "util/u_surface.h"
 #include "ac_formats.h"
+#include "si_pipe.h"
 
 enum {
    SI_CLEAR = SI_SAVE_FRAGMENT_CONSTANT,
@@ -17,9 +17,9 @@ enum {
    SI_DEPTH_STENCIL = SI_SAVE_FRAMEBUFFER,
 };
 
-void si_init_buffer_clear(struct si_clear_info *info,
-                          struct pipe_resource *resource, uint64_t offset,
-                          uint32_t size, uint32_t clear_value)
+void
+si_init_buffer_clear(struct si_clear_info *info, struct pipe_resource *resource, uint64_t offset,
+                     uint32_t size, uint32_t clear_value)
 {
    info->resource = resource;
    info->offset = offset;
@@ -30,18 +30,18 @@ void si_init_buffer_clear(struct si_clear_info *info,
    info->format = PIPE_FORMAT_NONE;
 }
 
-static void si_init_buffer_clear_rmw(struct si_clear_info *info,
-                                     struct pipe_resource *resource, uint64_t offset,
-                                     uint32_t size, uint32_t clear_value, uint32_t writemask)
+static void
+si_init_buffer_clear_rmw(struct si_clear_info *info, struct pipe_resource *resource,
+                         uint64_t offset, uint32_t size, uint32_t clear_value, uint32_t writemask)
 {
    si_init_buffer_clear(info, resource, offset, size, clear_value);
    info->writemask = writemask;
    info->format = PIPE_FORMAT_NONE;
 }
 
-static void si_init_clear_image_dcc_single(struct si_clear_info *info, struct si_texture *tex,
-                                           unsigned level, enum pipe_format format,
-                                           const union pipe_color_union *color)
+static void
+si_init_clear_image_dcc_single(struct si_clear_info *info, struct si_texture *tex, unsigned level,
+                               enum pipe_format format, const union pipe_color_union *color)
 {
    info->resource = &tex->buffer.b.b;
    info->level = level;
@@ -49,15 +49,16 @@ static void si_init_clear_image_dcc_single(struct si_clear_info *info, struct si
    memcpy(&info->color, color, sizeof(info->color));
 }
 
-void si_execute_clears(struct si_context *sctx, struct si_clear_info *info,
-                       unsigned num_clears, bool render_condition_enable)
+void
+si_execute_clears(struct si_context *sctx, struct si_clear_info *info, unsigned num_clears,
+                  bool render_condition_enable)
 {
    assert(num_clears);
 
    /* Execute clears. */
    for (unsigned i = 0; i < num_clears; i++) {
       if (info[i].format) {
-         si_compute_clear_image_dcc_single(sctx, (struct si_texture*)info[i].resource,
+         si_compute_clear_image_dcc_single(sctx, (struct si_texture *)info[i].resource,
                                            info[i].level, info[i].format, &info[i].color,
                                            render_condition_enable);
          continue;
@@ -76,14 +77,14 @@ void si_execute_clears(struct si_context *sctx, struct si_clear_info *info,
                                      render_condition_enable);
       } else {
          /* Compute shaders are much faster on both dGPUs and APUs. Don't use CP DMA. */
-         si_clear_buffer(sctx, info[i].resource, info[i].offset, info[i].size,
-                         &info[i].clear_value, 4, SI_COMPUTE_CLEAR_METHOD,
-                         render_condition_enable);
+         si_clear_buffer(sctx, info[i].resource, info[i].offset, info[i].size, &info[i].clear_value,
+                         4, SI_COMPUTE_CLEAR_METHOD, render_condition_enable);
       }
    }
 }
 
-static bool si_alloc_separate_cmask(struct si_screen *sscreen, struct si_texture *tex)
+static bool
+si_alloc_separate_cmask(struct si_screen *sscreen, struct si_texture *tex)
 {
    assert(sscreen->info.gfx_level < GFX11);
 
@@ -112,8 +113,9 @@ static bool si_alloc_separate_cmask(struct si_screen *sscreen, struct si_texture
    return true;
 }
 
-static bool si_set_clear_color(struct si_texture *tex, enum pipe_format surface_format,
-                               const union pipe_color_union *color)
+static bool
+si_set_clear_color(struct si_texture *tex, enum pipe_format surface_format,
+                   const union pipe_color_union *color)
 {
    union util_color uc;
 
@@ -138,10 +140,10 @@ static bool si_set_clear_color(struct si_texture *tex, enum pipe_format surface_
    return true;
 }
 
-static bool gfx8_get_dcc_clear_parameters(struct si_screen *sscreen, enum pipe_format base_format,
-                                          enum pipe_format surface_format,
-                                          const union pipe_color_union *color, uint32_t *clear_value,
-                                          bool *eliminate_needed)
+static bool
+gfx8_get_dcc_clear_parameters(struct si_screen *sscreen, enum pipe_format base_format,
+                              enum pipe_format surface_format, const union pipe_color_union *color,
+                              uint32_t *clear_value, bool *eliminate_needed)
 {
    /* If we want to clear without needing a fast clear eliminate step, we
     * can set color and alpha independently to 0 or 1 (or 0/max for integer
@@ -248,10 +250,10 @@ static bool gfx8_get_dcc_clear_parameters(struct si_screen *sscreen, enum pipe_f
    return true;
 }
 
-static bool gfx11_get_dcc_clear_parameters(struct si_screen *sscreen, struct si_texture *tex,
-                                           unsigned level, enum pipe_format surface_format,
-                                           const union pipe_color_union *color, uint32_t *clear_value,
-                                           bool fail_if_slow)
+static bool
+gfx11_get_dcc_clear_parameters(struct si_screen *sscreen, struct si_texture *tex, unsigned level,
+                               enum pipe_format surface_format, const union pipe_color_union *color,
+                               uint32_t *clear_value, bool fail_if_slow)
 {
    const struct util_format_description *desc =
       util_format_description(ac_simplify_cb_format(surface_format));
@@ -274,7 +276,7 @@ static bool gfx11_get_dcc_clear_parameters(struct si_screen *sscreen, struct si_
       uint16_t us[8];
       uint32_t ui[4];
    } value = {};
-   util_pack_color_union(surface_format, (union util_color*)&value, color);
+   util_pack_color_union(surface_format, (union util_color *)&value, color);
 
    /* Check the cases where all components or bits are either all 0 or all 1. */
    bool all_bits_are_0 = true;
@@ -345,22 +347,22 @@ static bool gfx11_get_dcc_clear_parameters(struct si_screen *sscreen, struct si_
          return true;
       }
    } else if (desc->nr_channels == 4 && desc->channel[0].size == 8) {
-      if (value.ub[0] == 0x00 && value.ub[1] == 0x00 &&
-          value.ub[2] == 0x00 && value.ub[3] == 0xff) {
+      if (value.ub[0] == 0x00 && value.ub[1] == 0x00 && value.ub[2] == 0x00 &&
+          value.ub[3] == 0xff) {
          *clear_value = GFX11_DCC_CLEAR_0001_UNORM;
          return true;
-      } else if (value.ub[0] == 0xff && value.ub[1] == 0xff &&
-                 value.ub[2] == 0xff && value.ub[3] == 0x00) {
+      } else if (value.ub[0] == 0xff && value.ub[1] == 0xff && value.ub[2] == 0xff &&
+                 value.ub[3] == 0x00) {
          *clear_value = GFX11_DCC_CLEAR_1110_UNORM;
          return true;
       }
    } else if (desc->nr_channels == 4 && desc->channel[0].size == 16) {
-      if (value.us[0] == 0x0000 && value.us[1] == 0x0000 &&
-          value.us[2] == 0x0000 && value.us[3] == 0xffff) {
+      if (value.us[0] == 0x0000 && value.us[1] == 0x0000 && value.us[2] == 0x0000 &&
+          value.us[3] == 0xffff) {
          *clear_value = GFX11_DCC_CLEAR_0001_UNORM;
          return true;
-      } else if (value.us[0] == 0xffff && value.us[1] == 0xffff &&
-                 value.us[2] == 0xffff && value.us[3] == 0x0000) {
+      } else if (value.us[0] == 0xffff && value.us[1] == 0xffff && value.us[2] == 0xffff &&
+                 value.us[3] == 0x0000) {
          *clear_value = GFX11_DCC_CLEAR_1110_UNORM;
          return true;
       }
@@ -374,8 +376,7 @@ static bool gfx11_get_dcc_clear_parameters(struct si_screen *sscreen, struct si_
    uint64_t size = (uint64_t)width * height * depth * num_samples * tex->surface.bpe;
 
    /* These cases perform exceptionally well with DCC clear-to-single, so make them more likely. */
-   if ((num_samples <= 2 && tex->surface.bpe <= 2) ||
-       (num_samples == 1 && tex->surface.bpe == 4))
+   if ((num_samples <= 2 && tex->surface.bpe <= 2) || (num_samples == 1 && tex->surface.bpe == 4))
       size *= 2;
 
    /* These cases perform terribly with DCC clear-to-single. */
@@ -392,8 +393,9 @@ static bool gfx11_get_dcc_clear_parameters(struct si_screen *sscreen, struct si_
    return false;
 }
 
-bool vi_dcc_get_clear_info(struct si_context *sctx, struct si_texture *tex, unsigned level,
-                           unsigned clear_value, struct si_clear_info *out)
+bool
+vi_dcc_get_clear_info(struct si_context *sctx, struct si_texture *tex, unsigned level,
+                      unsigned clear_value, struct si_clear_info *out)
 {
    struct pipe_resource *dcc_buffer = &tex->buffer.b.b;
    uint64_t dcc_offset = tex->surface.meta_offset;
@@ -462,7 +464,8 @@ bool vi_dcc_get_clear_info(struct si_context *sctx, struct si_texture *tex, unsi
    return true;
 }
 
-static uint32_t si_get_htile_clear_value(struct si_texture *tex, float depth)
+static uint32_t
+si_get_htile_clear_value(struct si_texture *tex, float depth)
 {
    if (tex->htile_stencil_disabled)
       return HTILE_Z_CLEAR_REG(depth);
@@ -470,26 +473,26 @@ static uint32_t si_get_htile_clear_value(struct si_texture *tex, float depth)
       return HTILE_ZS_CLEAR_REG(depth);
 }
 
-static bool si_can_fast_clear_depth(struct si_texture *zstex, unsigned level, float depth,
-                                    unsigned buffers)
+static bool
+si_can_fast_clear_depth(struct si_texture *zstex, unsigned level, float depth, unsigned buffers)
 {
    /* TC-compatible HTILE only supports depth clears to 0 or 1. */
-   return buffers & PIPE_CLEAR_DEPTH &&
-          si_htile_enabled(zstex, level, PIPE_MASK_Z) &&
+   return buffers & PIPE_CLEAR_DEPTH && si_htile_enabled(zstex, level, PIPE_MASK_Z) &&
           (!zstex->tc_compatible_htile || depth == 0 || depth == 1);
 }
 
-static bool si_can_fast_clear_stencil(struct si_texture *zstex, unsigned level, uint8_t stencil,
-                                      unsigned buffers)
+static bool
+si_can_fast_clear_stencil(struct si_texture *zstex, unsigned level, uint8_t stencil,
+                          unsigned buffers)
 {
    /* TC-compatible HTILE only supports stencil clears to 0. */
-   return buffers & PIPE_CLEAR_STENCIL &&
-          si_htile_enabled(zstex, level, PIPE_MASK_S) &&
+   return buffers & PIPE_CLEAR_STENCIL && si_htile_enabled(zstex, level, PIPE_MASK_S) &&
           (!zstex->tc_compatible_htile || stencil == 0);
 }
 
-static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
-                          const union pipe_color_union *color, float depth, uint8_t stencil)
+static void
+si_fast_clear(struct si_context *sctx, unsigned *buffers, const union pipe_color_union *color,
+              float depth, uint8_t stencil)
 {
    struct pipe_framebuffer_state *fb = &sctx->framebuffer.state;
    struct si_clear_info info[8 * 3 + 1]; /* MRTs * (CMASK + DCC + clear_dcc_single) + ZS */
@@ -517,8 +520,7 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
       unsigned num_layers = util_num_layers(&tex->buffer.b.b, level);
 
       /* the clear is allowed if all layers are bound */
-      if (fb->cbufs[i].first_layer != 0 ||
-          fb->cbufs[i].last_layer != num_layers - 1) {
+      if (fb->cbufs[i].first_layer != 0 || fb->cbufs[i].last_layer != num_layers - 1) {
          continue;
       }
 
@@ -600,8 +602,7 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
             if (num_clears)
                memmove(&info[1], &info[0], sizeof(info[0]) * num_clears);
 
-            si_init_clear_image_dcc_single(&info[0], tex, level, fb->cbufs[i].format,
-                                           color);
+            si_init_clear_image_dcc_single(&info[0], tex, level, fb->cbufs[i].format, color);
             num_clears++;
          }
 
@@ -666,7 +667,8 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
 
             if (num_layers == 1) {
                /* Clear level 0. */
-               cmask_offset = tex->surface.cmask_offset + tex->surface.u.gfx9.color.cmask_level0.offset;
+               cmask_offset =
+                  tex->surface.cmask_offset + tex->surface.u.gfx9.color.cmask_level0.offset;
                clear_size = tex->surface.u.gfx9.color.cmask_level0.size;
             } else if (tex->buffer.b.b.last_level == 0) {
                /* Clear all layers having only 1 level. */
@@ -699,11 +701,10 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
 
          /* Do the fast clear. */
          assert(num_clears < ARRAY_SIZE(info));
-         si_init_buffer_clear(&info[num_clears++], &tex->cmask_buffer->b.b,
-                              cmask_offset, clear_size,
-                              tex->buffer.b.b.nr_samples >= 2 ?
-                                 CMASK_MSAA_FMASK_CLEAR_0_COLOR_CLEAR_REG :
-                                 CMASK_NOAA_COLOR_CLEAR_REG);
+         si_init_buffer_clear(
+            &info[num_clears++], &tex->cmask_buffer->b.b, cmask_offset, clear_size,
+            tex->buffer.b.b.nr_samples >= 2 ? CMASK_MSAA_FMASK_CLEAR_0_COLOR_CLEAR_REG
+                                            : CMASK_NOAA_COLOR_CLEAR_REG);
          clear_types |= SI_CLEAR_TYPE_CMASK;
          eliminate_needed = true;
          /* If we allocated a cmask buffer for this tex we need to re-emit
@@ -740,8 +741,7 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
    struct si_texture *zstex = (struct si_texture *)fb->zsbuf.texture;
    unsigned zs_num_layers = zstex ? util_num_layers(&zstex->buffer.b.b, fb->zsbuf.level) : 0;
 
-   if (zstex && fb->zsbuf.first_layer == 0 &&
-       fb->zsbuf.last_layer == zs_num_layers - 1 &&
+   if (zstex && fb->zsbuf.first_layer == 0 && fb->zsbuf.last_layer == zs_num_layers - 1 &&
        si_htile_enabled(zstex, fb->zsbuf.level, PIPE_MASK_ZS)) {
       unsigned level = fb->zsbuf.level;
       bool update_db_depth_clear = false;
@@ -753,10 +753,9 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
        * (the transition applies to the whole buffer, so make sure we're clearing
        * everything).
        */
-      bool whole_clear =
-         ((*buffers & PIPE_CLEAR_DEPTHSTENCIL) == PIPE_CLEAR_DEPTHSTENCIL) ||
-         (*buffers & PIPE_CLEAR_DEPTH && (!zstex->surface.has_stencil ||
-                                          zstex->htile_stencil_disabled));
+      bool whole_clear = ((*buffers & PIPE_CLEAR_DEPTHSTENCIL) == PIPE_CLEAR_DEPTHSTENCIL) ||
+                         (*buffers & PIPE_CLEAR_DEPTH &&
+                          (!zstex->surface.has_stencil || zstex->htile_stencil_disabled));
       if (zstex->enable_tc_compatible_htile_next_clear && whole_clear) {
          assert(zstex->buffer.b.b.last_level == 0);
          assert(!zstex->tc_compatible_htile);
@@ -819,8 +818,7 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
 
          /* Perform the clear if it's possible. */
          if (zstex->htile_stencil_disabled || !zstex->surface.has_stencil) {
-            if (htile_size &&
-                si_can_fast_clear_depth(zstex, level, depth, *buffers)) {
+            if (htile_size && si_can_fast_clear_depth(zstex, level, depth, *buffers)) {
                /* Z-only clear. */
                assert(num_clears < ARRAY_SIZE(info));
                si_init_buffer_clear(&info[num_clears++], &zstex->buffer.b.b, htile_offset,
@@ -832,8 +830,7 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
                update_db_depth_clear = true;
             }
          } else if ((*buffers & PIPE_CLEAR_DEPTHSTENCIL) == PIPE_CLEAR_DEPTHSTENCIL) {
-            if (htile_size &&
-                si_can_fast_clear_depth(zstex, level, depth, *buffers) &&
+            if (htile_size && si_can_fast_clear_depth(zstex, level, depth, *buffers) &&
                 si_can_fast_clear_stencil(zstex, level, stencil, *buffers)) {
                /* Combined Z+S clear. */
                assert(num_clears < ARRAY_SIZE(info));
@@ -857,8 +854,7 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
             const uint32_t htile_depth_writemask = 0xfffffc0f;
             const uint32_t htile_stencil_writemask = 0x000003f0;
 
-            if (htile_size &&
-                !(*buffers & PIPE_CLEAR_STENCIL) &&
+            if (htile_size && !(*buffers & PIPE_CLEAR_STENCIL) &&
                 si_can_fast_clear_depth(zstex, level, depth, *buffers)) {
                /* Z-only clear with stencil left intact. */
                assert(num_clears < ARRAY_SIZE(info));
@@ -870,8 +866,7 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
                zstex->depth_cleared_level_mask_once |= BITFIELD_BIT(level);
                zstex->depth_cleared_level_mask |= BITFIELD_BIT(level);
                update_db_depth_clear = true;
-            } else if (htile_size &&
-                       !(*buffers & PIPE_CLEAR_DEPTH) &&
+            } else if (htile_size && !(*buffers & PIPE_CLEAR_DEPTH) &&
                        si_can_fast_clear_stencil(zstex, level, stencil, *buffers)) {
                /* Stencil-only clear with depth left intact. */
                assert(num_clears < ARRAY_SIZE(info));
@@ -887,16 +882,14 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
       }
 
       /* Update DB_DEPTH_CLEAR. */
-      if (update_db_depth_clear &&
-          zstex->depth_clear_value[level] != (float)depth) {
+      if (update_db_depth_clear && zstex->depth_clear_value[level] != (float)depth) {
          zstex->depth_clear_value[level] = depth;
          sctx->framebuffer.dirty_zsbuf = true;
          si_mark_atom_dirty(sctx, &sctx->atoms.s.framebuffer);
       }
 
       /* Update DB_STENCIL_CLEAR. */
-      if (update_db_stencil_clear &&
-          zstex->stencil_clear_value[level] != stencil) {
+      if (update_db_stencil_clear && zstex->stencil_clear_value[level] != stencil) {
          zstex->stencil_clear_value[level] = stencil;
          sctx->framebuffer.dirty_zsbuf = true;
          si_mark_atom_dirty(sctx, &sctx->atoms.s.framebuffer);
@@ -910,8 +903,9 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
    }
 }
 
-static void si_fb_clear_via_compute(struct si_context *sctx, unsigned *buffers,
-                                    const union pipe_color_union *color)
+static void
+si_fb_clear_via_compute(struct si_context *sctx, unsigned *buffers,
+                        const union pipe_color_union *color)
 {
    struct pipe_framebuffer_state *fb = &sctx->framebuffer.state;
    unsigned color_buffer_mask = (*buffers & PIPE_CLEAR_COLOR) >> util_logbase2(PIPE_CLEAR_COLOR0);
@@ -939,8 +933,8 @@ static void si_fb_clear_via_compute(struct si_context *sctx, unsigned *buffers,
       bool compute_clear = sctx->screen->debug_flags & DBG(FORCE_COMPUTE_BLIT);
 
       if (sctx->gfx_level >= GFX12) {
-         if (tex->surface.is_linear || tex->surface.block256B_extent.depth > 1 || tex->surface.bpe <= 4 ||
-             (tex->surface.bpe == 16 && tex->buffer.b.b.nr_samples <= 2))
+         if (tex->surface.is_linear || tex->surface.block256B_extent.depth > 1 ||
+             tex->surface.bpe <= 4 || (tex->surface.bpe == 16 && tex->buffer.b.b.nr_samples <= 2))
             compute_clear = true;
       } else {
          /* If DCC is enabled (which can happen with thick tiling on gfx8, don't use compute to get
@@ -958,17 +952,16 @@ static void si_fb_clear_via_compute(struct si_context *sctx, unsigned *buffers,
       struct pipe_box box;
       u_box_3d(0, 0, surf->first_layer, width, height, depth, &box);
 
-      if (compute_clear &&
-          si_compute_clear_image(sctx, &tex->buffer.b.b, surf->format, surf->level, &box,
-                                 color, sctx->render_cond_enabled, true))
+      if (compute_clear && si_compute_clear_image(sctx, &tex->buffer.b.b, surf->format, surf->level,
+                                                  &box, color, sctx->render_cond_enabled, true))
          *buffers &= ~(PIPE_CLEAR_COLOR0 << i); /* success */
    }
 }
 
-static void gfx6_clear(struct pipe_context *ctx, unsigned buffers,
-                       uint32_t color_clear_mask, uint8_t stencil_clear_mask,
-                       const struct pipe_scissor_state *scissor_state,
-                       const union pipe_color_union *color, double depth, unsigned stencil)
+static void
+gfx6_clear(struct pipe_context *ctx, unsigned buffers, uint32_t color_clear_mask,
+           uint8_t stencil_clear_mask, const struct pipe_scissor_state *scissor_state,
+           const union pipe_color_union *color, double depth, unsigned stencil)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct pipe_framebuffer_state *fb = &sctx->framebuffer.state;
@@ -1085,10 +1078,10 @@ static void gfx6_clear(struct pipe_context *ctx, unsigned buffers,
    }
 }
 
-static void gfx12_clear(struct pipe_context *ctx, unsigned buffers,
-                        uint32_t color_clear_mask, uint8_t stencil_clear_mask,
-                        const struct pipe_scissor_state *scissor_state,
-                        const union pipe_color_union *color, double depth, unsigned stencil)
+static void
+gfx12_clear(struct pipe_context *ctx, unsigned buffers, uint32_t color_clear_mask,
+            uint8_t stencil_clear_mask, const struct pipe_scissor_state *scissor_state,
+            const union pipe_color_union *color, double depth, unsigned stencil)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct pipe_framebuffer_state *fb = &sctx->framebuffer.state;
@@ -1127,11 +1120,11 @@ static void gfx12_clear(struct pipe_context *ctx, unsigned buffers,
    }
 }
 
-static bool si_try_normal_clear(struct si_context *sctx, struct pipe_surface *dst,
-                                unsigned dstx, unsigned dsty, unsigned width, unsigned height,
-                                bool render_condition_enabled, unsigned buffers,
-                                const union pipe_color_union *color,
-                                float depth, unsigned stencil)
+static bool
+si_try_normal_clear(struct si_context *sctx, struct pipe_surface *dst, unsigned dstx, unsigned dsty,
+                    unsigned width, unsigned height, bool render_condition_enabled,
+                    unsigned buffers, const union pipe_color_union *color, float depth,
+                    unsigned stencil)
 {
    unsigned surf_width = u_minify(dst->texture->width0, dst->level);
    unsigned surf_height = u_minify(dst->texture->height0, dst->level);
@@ -1140,12 +1133,10 @@ static bool si_try_normal_clear(struct si_context *sctx, struct pipe_surface *ds
       return false;
 
    /* This is worth it only if it's a whole image clear. */
-   if (dstx == 0 && dsty == 0 &&
-       width == surf_width &&
-       height == surf_height &&
-       dst->first_layer == 0 &&
-       dst->last_layer == util_max_layer(dst->texture, dst->level) &&
-       /* pipe->clear honors render_condition, so only use it if it's unset or if it's set and enabled. */
+   if (dstx == 0 && dsty == 0 && width == surf_width && height == surf_height &&
+       dst->first_layer == 0 && dst->last_layer == util_max_layer(dst->texture, dst->level) &&
+       /* pipe->clear honors render_condition, so only use it if it's unset or if it's set and
+          enabled. */
        (!sctx->render_cond || render_condition_enabled) &&
        sctx->is_gfx_queue) {
       struct pipe_context *ctx = &sctx->b;
@@ -1175,12 +1166,13 @@ static bool si_try_normal_clear(struct si_context *sctx, struct pipe_surface *ds
    return false;
 }
 
-bool si_compute_fast_clear_image(struct si_context *sctx, struct pipe_resource *dst,
-                                 enum pipe_format format, unsigned level, const struct pipe_box *box,
-                                 const union pipe_color_union *color, bool render_condition_enable,
-                                 bool fail_if_slow)
+bool
+si_compute_fast_clear_image(struct si_context *sctx, struct pipe_resource *dst,
+                            enum pipe_format format, unsigned level, const struct pipe_box *box,
+                            const union pipe_color_union *color, bool render_condition_enable,
+                            bool fail_if_slow)
 {
-   struct si_texture *sdst = (struct si_texture*)dst;
+   struct si_texture *sdst = (struct si_texture *)dst;
 
    if (sctx->screen->debug_flags & (DBG(FORCE_GFX_BLIT) | DBG(FORCE_COMPUTE_BLIT)))
       return false;
@@ -1198,8 +1190,8 @@ bool si_compute_fast_clear_image(struct si_context *sctx, struct pipe_resource *
 
    /* Get the DCC clear value. */
    if (sctx->gfx_level >= GFX11) {
-      if (!gfx11_get_dcc_clear_parameters(sctx->screen, sdst, level, format,
-                                          color, &dcc_value, fail_if_slow))
+      if (!gfx11_get_dcc_clear_parameters(sctx->screen, sdst, level, format, color, &dcc_value,
+                                          fail_if_slow))
          return false;
    } else {
       if (!gfx8_get_dcc_clear_parameters(sctx->screen, dst->format, format, color, &dcc_value,
@@ -1250,10 +1242,10 @@ bool si_compute_fast_clear_image(struct si_context *sctx, struct pipe_resource *
    return true;
 }
 
-static void si_clear_render_target(struct pipe_context *ctx, struct pipe_surface *dst,
-                                   const union pipe_color_union *color, unsigned dstx,
-                                   unsigned dsty, unsigned width, unsigned height,
-                                   bool render_condition_enabled)
+static void
+si_clear_render_target(struct pipe_context *ctx, struct pipe_surface *dst,
+                       const union pipe_color_union *color, unsigned dstx, unsigned dsty,
+                       unsigned width, unsigned height, bool render_condition_enabled)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_texture *sdst = (struct si_texture *)dst->texture;
@@ -1270,8 +1262,8 @@ static void si_clear_render_target(struct pipe_context *ctx, struct pipe_surface
       return;
 
    struct pipe_box box;
-   u_box_3d(dstx, dsty, dst->first_layer, width, height,
-            dst->last_layer - dst->first_layer + 1, &box);
+   u_box_3d(dstx, dsty, dst->first_layer, width, height, dst->last_layer - dst->first_layer + 1,
+            &box);
 
    if (si_compute_fast_clear_image(sctx, dst->texture, dst->format, dst->level, &box, color,
                                    render_condition_enabled, true))
@@ -1281,14 +1273,13 @@ static void si_clear_render_target(struct pipe_context *ctx, struct pipe_surface
                               render_condition_enabled, true))
       return;
 
-   si_gfx_clear_render_target(ctx, dst, color, dstx, dsty, width, height,
-                              render_condition_enabled);
+   si_gfx_clear_render_target(ctx, dst, color, dstx, dsty, width, height, render_condition_enabled);
 }
 
-void si_gfx_clear_render_target(struct pipe_context *ctx, struct pipe_surface *dst,
-                                const union pipe_color_union *color, unsigned dstx,
-                                unsigned dsty, unsigned width, unsigned height,
-                                bool render_condition_enabled)
+void
+si_gfx_clear_render_target(struct pipe_context *ctx, struct pipe_surface *dst,
+                           const union pipe_color_union *color, unsigned dstx, unsigned dsty,
+                           unsigned width, unsigned height, bool render_condition_enabled)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -1298,10 +1289,10 @@ void si_gfx_clear_render_target(struct pipe_context *ctx, struct pipe_surface *d
    si_blitter_end(sctx);
 }
 
-static void si_clear_depth_stencil(struct pipe_context *ctx, struct pipe_surface *dst,
-                                   unsigned clear_flags, double depth, unsigned stencil,
-                                   unsigned dstx, unsigned dsty, unsigned width, unsigned height,
-                                   bool render_condition_enabled)
+static void
+si_clear_depth_stencil(struct pipe_context *ctx, struct pipe_surface *dst, unsigned clear_flags,
+                       double depth, unsigned stencil, unsigned dstx, unsigned dsty, unsigned width,
+                       unsigned height, bool render_condition_enabled)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    union pipe_color_union unused = {};
@@ -1318,7 +1309,8 @@ static void si_clear_depth_stencil(struct pipe_context *ctx, struct pipe_surface
    si_blitter_end(sctx);
 }
 
-void si_init_clear_functions(struct si_context *sctx)
+void
+si_init_clear_functions(struct si_context *sctx)
 {
    sctx->b.clear_render_target = si_clear_render_target;
    sctx->b.clear_texture = u_default_clear_texture;

@@ -17,7 +17,8 @@
 static void si_fix_resource_usage(struct si_screen *sscreen, struct si_shader *shader);
 
 /* Get the number of all interpolated inputs */
-unsigned si_get_ps_num_interp(struct si_shader *ps)
+unsigned
+si_get_ps_num_interp(struct si_shader *ps)
 {
    unsigned num_interp = ps->info.num_ps_inputs;
 
@@ -30,7 +31,8 @@ unsigned si_get_ps_num_interp(struct si_shader *ps)
 }
 
 /** Whether the shader runs as a combination of multiple API shaders */
-bool si_is_multi_part_shader(struct si_shader *shader)
+bool
+si_is_multi_part_shader(struct si_shader *shader)
 {
    if (shader->selector->screen->info.gfx_level <= GFX8 ||
        shader->selector->stage > MESA_SHADER_GEOMETRY)
@@ -42,7 +44,8 @@ bool si_is_multi_part_shader(struct si_shader *shader)
 }
 
 /** Whether the shader runs on a merged HW stage (LSHS or ESGS) */
-bool si_is_merged_shader(struct si_shader *shader)
+bool
+si_is_merged_shader(struct si_shader *shader)
 {
    if (shader->selector->stage > MESA_SHADER_GEOMETRY || shader->is_gs_copy_shader)
       return false;
@@ -50,10 +53,11 @@ bool si_is_merged_shader(struct si_shader *shader)
    return shader->key.ge.as_ngg || si_is_multi_part_shader(shader);
 }
 
-static bool si_is_color_builtin(unsigned loc)
+static bool
+si_is_color_builtin(unsigned loc)
 {
-   return loc == VARYING_SLOT_COL0 || loc == VARYING_SLOT_COL1 ||
-          loc == VARYING_SLOT_BFC0 || loc == VARYING_SLOT_BFC1;
+   return loc == VARYING_SLOT_COL0 || loc == VARYING_SLOT_COL1 || loc == VARYING_SLOT_BFC0 ||
+          loc == VARYING_SLOT_BFC1;
 }
 
 /**
@@ -61,7 +65,8 @@ static bool si_is_color_builtin(unsigned loc)
  * less than 64, so that a 64-bit bitmask of used inputs or outputs can be
  * calculated.
  */
-unsigned si_shader_io_get_unique_index(unsigned semantic)
+unsigned
+si_shader_io_get_unique_index(unsigned semantic)
 {
    switch (semantic) {
    case VARYING_SLOT_POS:
@@ -115,11 +120,12 @@ unsigned si_shader_io_get_unique_index(unsigned semantic)
    }
 }
 
-unsigned si_get_max_workgroup_size(const struct si_shader *shader)
+unsigned
+si_get_max_workgroup_size(const struct si_shader *shader)
 {
    struct si_screen *sscreen = shader->selector->screen;
-   mesa_shader_stage stage = shader->is_gs_copy_shader ?
-      MESA_SHADER_VERTEX : shader->selector->stage;
+   mesa_shader_stage stage =
+      shader->is_gs_copy_shader ? MESA_SHADER_VERTEX : shader->selector->stage;
 
    assert(shader->wave_size);
 
@@ -131,8 +137,9 @@ unsigned si_get_max_workgroup_size(const struct si_shader *shader)
          return shader->info.num_streamout_vec4s ? 256 : 128;
 
       /* As part of merged shader. */
-      return sscreen->info.gfx_level >= GFX9 &&
-         (shader->key.ge.as_ls || shader->key.ge.as_es) ? 128 : shader->wave_size;
+      return sscreen->info.gfx_level >= GFX9 && (shader->key.ge.as_ls || shader->key.ge.as_es)
+                ? 128
+                : shader->wave_size;
 
    case MESA_SHADER_TESS_CTRL:
       /* Return this so that LLVM doesn't remove s_barrier
@@ -157,36 +164,34 @@ unsigned si_get_max_workgroup_size(const struct si_shader *shader)
       return sscreen->b.compute_caps.max_variable_threads_per_block;
 
    uint16_t *local_size = shader->selector->info.base.workgroup_size;
-   unsigned max_work_group_size = (uint32_t)local_size[0] *
-                                  (uint32_t)local_size[1] *
-                                  (uint32_t)local_size[2];
+   unsigned max_work_group_size =
+      (uint32_t)local_size[0] * (uint32_t)local_size[1] * (uint32_t)local_size[2];
 
    /* Without multi-row export, we need at least number of output vertex/primitive
     * threads in workgroup for export (one vertex/primitive per thread).
     */
    if (stage == MESA_SHADER_MESH && sscreen->info.gfx_level < GFX11) {
-      max_work_group_size = MAX3(max_work_group_size,
-                                 shader->selector->info.base.mesh.max_vertices_out,
-                                 shader->selector->info.base.mesh.max_primitives_out);
+      max_work_group_size =
+         MAX3(max_work_group_size, shader->selector->info.base.mesh.max_vertices_out,
+              shader->selector->info.base.mesh.max_primitives_out);
    }
 
    assert(max_work_group_size);
    return max_work_group_size;
 }
 
-
-unsigned si_get_shader_prefetch_size(struct si_shader *shader)
+unsigned
+si_get_shader_prefetch_size(struct si_shader *shader)
 {
    struct si_screen *sscreen = shader->selector->screen;
 
    /* This excludes arrays of constants after instructions. */
-   return ac_get_instr_prefetch_size(sscreen->info.gfx_level,
-                                     sscreen->info.instr_prefetch_distance,
+   return ac_get_instr_prefetch_size(sscreen->info.gfx_level, sscreen->info.instr_prefetch_distance,
                                      shader->complete_shader_binary_size);
-
 }
 
-unsigned si_calculate_needed_lds_size(enum amd_gfx_level gfx_level, struct si_shader *shader)
+unsigned
+si_calculate_needed_lds_size(enum amd_gfx_level gfx_level, struct si_shader *shader)
 {
    mesa_shader_stage stage =
       shader->is_gs_copy_shader ? MESA_SHADER_VERTEX : shader->selector->stage;
@@ -194,8 +199,8 @@ unsigned si_calculate_needed_lds_size(enum amd_gfx_level gfx_level, struct si_sh
 
    if (gfx_level >= GFX9 && stage <= MESA_SHADER_GEOMETRY &&
        (stage == MESA_SHADER_GEOMETRY || shader->key.ge.as_ngg)) {
-      unsigned size_in_dw = shader->key.ge.as_ngg ? shader->ngg.info.esgs_lds_size
-                                                  : shader->gs_info.esgs_lds_size;
+      unsigned size_in_dw =
+         shader->key.ge.as_ngg ? shader->ngg.info.esgs_lds_size : shader->gs_info.esgs_lds_size;
 
       if (stage == MESA_SHADER_GEOMETRY && shader->key.ge.as_ngg)
          size_in_dw += shader->ngg.info.ngg_out_lds_size;
@@ -203,9 +208,7 @@ unsigned si_calculate_needed_lds_size(enum amd_gfx_level gfx_level, struct si_sh
       lds_size = size_in_dw * 4;
    }
 
-   if (stage == MESA_SHADER_COMPUTE ||
-       stage == MESA_SHADER_TASK ||
-       stage == MESA_SHADER_MESH) {
+   if (stage == MESA_SHADER_COMPUTE || stage == MESA_SHADER_TASK || stage == MESA_SHADER_MESH) {
       lds_size = shader->info.shared_size;
    }
 
@@ -214,17 +217,20 @@ unsigned si_calculate_needed_lds_size(enum amd_gfx_level gfx_level, struct si_sh
    return lds_size;
 }
 
-unsigned si_shader_encode_vgprs(struct si_shader *shader)
+unsigned
+si_shader_encode_vgprs(struct si_shader *shader)
 {
    struct radeon_info *info = &shader->selector->screen->info;
    assert(info->gfx_level >= GFX10 || shader->wave_size == 64);
 
    return DIV_ROUND_UP(shader->config.num_vgprs,
                        (info->compiler_info.wave64_vgpr_encode_granularity *
-                        (shader->wave_size == 32 ? 2 : 1))) - 1;
+                        (shader->wave_size == 32 ? 2 : 1))) -
+          1;
 }
 
-unsigned si_shader_encode_sgprs(struct si_shader *shader)
+unsigned
+si_shader_encode_sgprs(struct si_shader *shader)
 {
    if (shader->selector->screen->info.gfx_level >= GFX10)
       return 0; /* Gfx10+ don't have the SGPRS field and always allocate 128 SGPRs. */
@@ -232,7 +238,8 @@ unsigned si_shader_encode_sgprs(struct si_shader *shader)
    return shader->config.num_sgprs / 8 - 1;
 }
 
-static void si_calculate_max_simd_waves(struct si_shader *shader)
+static void
+si_calculate_max_simd_waves(struct si_shader *shader)
 {
    struct si_screen *sscreen = shader->selector->screen;
    struct ac_shader_config *conf = &shader->config;
@@ -261,17 +268,17 @@ static void si_calculate_max_simd_waves(struct si_shader *shader)
    case MESA_SHADER_TASK:
    case MESA_SHADER_MESH:
    case MESA_SHADER_COMPUTE: {
-         unsigned max_workgroup_size = si_get_max_workgroup_size(shader);
-         lds_per_wave = align(conf->lds_size, lds_increment) / DIV_ROUND_UP(max_workgroup_size, shader->wave_size);
-      }
-      break;
+      unsigned max_workgroup_size = si_get_max_workgroup_size(shader);
+      lds_per_wave =
+         align(conf->lds_size, lds_increment) / DIV_ROUND_UP(max_workgroup_size, shader->wave_size);
+   } break;
    default:;
    }
 
    /* Compute the per-SIMD wave counts. */
    if (conf->num_sgprs) {
-      max_simd_waves =
-         MIN2(max_simd_waves, sscreen->info.compiler_info.num_physical_sgprs_per_simd / conf->num_sgprs);
+      max_simd_waves = MIN2(
+         max_simd_waves, sscreen->info.compiler_info.num_physical_sgprs_per_simd / conf->num_sgprs);
    }
 
    if (conf->num_vgprs) {
@@ -283,7 +290,8 @@ static void si_calculate_max_simd_waves(struct si_shader *shader)
        */
       unsigned num_vgprs = conf->num_vgprs;
       if (sscreen->info.gfx_level >= GFX10_3) {
-         unsigned real_vgpr_gran = sscreen->info.compiler_info.num_physical_wave64_vgprs_per_simd / 64;
+         unsigned real_vgpr_gran =
+            sscreen->info.compiler_info.num_physical_wave64_vgprs_per_simd / 64;
          num_vgprs = util_align_npot(num_vgprs, real_vgpr_gran * (shader->wave_size == 32 ? 2 : 1));
       } else {
          num_vgprs = align(num_vgprs, shader->wave_size == 32 ? 8 : 4);
@@ -295,9 +303,9 @@ static void si_calculate_max_simd_waves(struct si_shader *shader)
       max_simd_waves = MIN2(max_simd_waves, max_vgprs / num_vgprs);
    }
 
-   /* Use MESA_SHADER_COMPUTE because that's the maximum allocatable LDS size for occupancy calculations.
-    * Other shaders can allocate less per workgroup, but multiple workgroups can still allocate
-    * the maximum.
+   /* Use MESA_SHADER_COMPUTE because that's the maximum allocatable LDS size for occupancy
+    * calculations. Other shaders can allocate less per workgroup, but multiple workgroups can still
+    * allocate the maximum.
     */
    unsigned max_lds_size =
       ac_get_max_lds_size_per_wg(sscreen->info.gfx_level, MESA_SHADER_COMPUTE, false);
@@ -308,17 +316,18 @@ static void si_calculate_max_simd_waves(struct si_shader *shader)
    shader->info.max_simd_waves = max_simd_waves;
 }
 
-unsigned si_map_io_driver_location(unsigned semantic)
+unsigned
+si_map_io_driver_location(unsigned semantic)
 {
    if ((semantic >= VARYING_SLOT_PATCH0 && semantic < VARYING_SLOT_TESS_MAX) ||
-       semantic == VARYING_SLOT_TESS_LEVEL_INNER ||
-       semantic == VARYING_SLOT_TESS_LEVEL_OUTER)
+       semantic == VARYING_SLOT_TESS_LEVEL_INNER || semantic == VARYING_SLOT_TESS_LEVEL_OUTER)
       return ac_shader_io_get_unique_index_patch(semantic);
 
    return si_shader_io_get_unique_index(semantic);
 }
 
-static bool si_lower_io_to_mem(struct si_shader *shader, nir_shader *nir)
+static bool
+si_lower_io_to_mem(struct si_shader *shader, nir_shader *nir)
 {
    struct si_shader_selector *sel = shader->selector;
    struct si_shader_selector *next_sel = shader->next_shader ? shader->next_shader->selector : sel;
@@ -330,8 +339,7 @@ static bool si_lower_io_to_mem(struct si_shader *shader, nir_shader *nir)
    if (nir->info.stage == MESA_SHADER_VERTEX) {
       if (key->ge.as_ls) {
          NIR_PASS(_, nir, ac_nir_lower_ls_outputs_to_mem,
-                  is_gfx9_mono_tcs ? NULL : si_map_io_driver_location,
-                  sel->screen->info.gfx_level,
+                  is_gfx9_mono_tcs ? NULL : si_map_io_driver_location, sel->screen->info.gfx_level,
                   key->ge.opt.same_patch_vertices,
                   is_gfx9_mono_tcs ? next_sel->info.tcs_inputs_via_temp : 0,
                   is_gfx9_mono_tcs ? next_sel->info.tcs_inputs_via_lds : ~0ull);
@@ -343,23 +351,22 @@ static bool si_lower_io_to_mem(struct si_shader *shader, nir_shader *nir)
       }
    } else if (nir->info.stage == MESA_SHADER_TESS_CTRL) {
       NIR_PASS(_, nir, ac_nir_lower_hs_inputs_to_mem,
-               is_gfx9_mono_tcs ? NULL : si_map_io_driver_location,
-               sel->screen->info.gfx_level, key->ge.opt.same_patch_vertices,
-               sel->info.tcs_inputs_via_temp, sel->info.tcs_inputs_via_lds);
+               is_gfx9_mono_tcs ? NULL : si_map_io_driver_location, sel->screen->info.gfx_level,
+               key->ge.opt.same_patch_vertices, sel->info.tcs_inputs_via_temp,
+               sel->info.tcs_inputs_via_lds);
 
       /* Used by hs_emit_write_tess_factors() when monolithic shader. */
       if (nir->info.tess._primitive_mode == TESS_PRIMITIVE_UNSPECIFIED)
          nir->info.tess._primitive_mode = key->ge.opt.tes_prim_mode;
 
       nir_tcs_info tcs_info;
-      nir_gather_tcs_info(nir, &tcs_info, nir->info.tess._primitive_mode,
-                          nir->info.tess.spacing);
+      nir_gather_tcs_info(nir, &tcs_info, nir->info.tess._primitive_mode, nir->info.tess.spacing);
       ac_nir_tess_io_info tess_io_info;
       ac_nir_get_tess_io_info(nir, &tcs_info, ~0ull, ~0, si_map_io_driver_location, false,
                               &tess_io_info);
 
-      NIR_PASS(_, nir, ac_nir_lower_hs_outputs_to_mem, &tcs_info, &tess_io_info, si_map_io_driver_location,
-               sel->screen->info.gfx_level, shader->wave_size);
+      NIR_PASS(_, nir, ac_nir_lower_hs_outputs_to_mem, &tcs_info, &tess_io_info,
+               si_map_io_driver_location, sel->screen->info.gfx_level, shader->wave_size);
       return true;
    } else if (nir->info.stage == MESA_SHADER_TESS_EVAL) {
       NIR_PASS(_, nir, ac_nir_lower_tes_inputs_to_mem, si_map_io_driver_location);
@@ -379,27 +386,28 @@ static bool si_lower_io_to_mem(struct si_shader *shader, nir_shader *nir)
    return false;
 }
 
-static bool gfx10_ngg_writes_user_edgeflags(struct si_shader *shader)
+static bool
+gfx10_ngg_writes_user_edgeflags(struct si_shader *shader)
 {
-   return gfx10_has_variable_edgeflags(shader) &&
-          shader->selector->info.writes_edgeflag;
+   return gfx10_has_variable_edgeflags(shader) && shader->selector->info.writes_edgeflag;
 }
 
-bool gfx10_ngg_export_prim_early(struct si_shader *shader)
+bool
+gfx10_ngg_export_prim_early(struct si_shader *shader)
 {
    struct si_shader_selector *sel = shader->selector;
 
    assert(shader->key.ge.as_ngg && !shader->key.ge.as_es);
 
-   return sel->stage != MESA_SHADER_GEOMETRY &&
-          !gfx10_ngg_writes_user_edgeflags(shader) &&
+   return sel->stage != MESA_SHADER_GEOMETRY && !gfx10_ngg_writes_user_edgeflags(shader) &&
           /* gfx10.x is sometimes slower with the late primitive export, so use the early prim
            * export by default. */
           sel->screen->info.gfx_level < GFX11;
 }
 
-static void si_lower_ngg(struct si_shader *shader, nir_shader *nir,
-                         struct si_temp_shader_variant_info *temp_info)
+static void
+si_lower_ngg(struct si_shader *shader, nir_shader *nir,
+             struct si_temp_shader_variant_info *temp_info)
 {
    struct si_shader_selector *sel = shader->selector;
    const union si_shader_key *key = &shader->key;
@@ -416,7 +424,8 @@ static void si_lower_ngg(struct si_shader *shader, nir_shader *nir,
 
    if (nir->info.stage == MESA_SHADER_MESH) {
       options.max_workgroup_size = align(options.max_workgroup_size, shader->wave_size);
-      options.has_param_exports = shader->info.nr_param_exports || shader->info.nr_prim_param_exports;
+      options.has_param_exports =
+         shader->info.nr_param_exports || shader->info.nr_prim_param_exports;
       options.has_gen_prim_query = false;
       options.has_ms_gs_invocations_query = false;
       options.multiview = false;
@@ -430,9 +439,10 @@ static void si_lower_ngg(struct si_shader *shader, nir_shader *nir,
    options.can_cull = si_shader_culling_enabled(shader);
    options.disable_streamout = !shader->info.num_streamout_vec4s;
    options.has_param_exports = shader->info.nr_param_exports;
-   options.cull_clipdist_mask = si_shader_culling_enabled(shader) ?
-                                     SI_NGG_CULL_GET_CLIP_PLANE_ENABLE(key->ge.opt.ngg_culling) |
-                                     shader->info.culldist_mask : 0;
+   options.cull_clipdist_mask =
+      si_shader_culling_enabled(shader)
+         ? SI_NGG_CULL_GET_CLIP_PLANE_ENABLE(key->ge.opt.ngg_culling) | shader->info.culldist_mask
+         : 0;
    options.write_pos_to_clipvertex = shader->key.ge.mono.write_pos_to_clipvertex;
    options.force_vrs = sel->screen->options.vrs2x2;
    options.use_gfx12_xfb_intrinsic = !nir->info.use_aco_amd;
@@ -443,14 +453,13 @@ static void si_lower_ngg(struct si_shader *shader, nir_shader *nir,
    if (options.can_cull)
       shader->info.culldist_mask = 0;
 
-   if (nir->info.stage == MESA_SHADER_VERTEX ||
-       nir->info.stage == MESA_SHADER_TESS_EVAL) {
+   if (nir->info.stage == MESA_SHADER_VERTEX || nir->info.stage == MESA_SHADER_TESS_EVAL) {
       /* Per instance inputs, used to remove instance load after culling. */
       unsigned instance_rate_inputs = 0;
 
       if (nir->info.stage == MESA_SHADER_VERTEX) {
-         instance_rate_inputs = key->ge.mono.instance_divisor_is_one |
-                                key->ge.mono.instance_divisor_is_fetched;
+         instance_rate_inputs =
+            key->ge.mono.instance_divisor_is_one | key->ge.mono.instance_divisor_is_fetched;
 
          /* Manually mark the instance ID used, so the shader can repack it. */
          if (instance_rate_inputs)
@@ -494,7 +503,8 @@ static void si_lower_ngg(struct si_shader *shader, nir_shader *nir,
    NIR_PASS(_, nir, nir_lower_io_to_scalar, nir_var_shader_out, NULL, NULL);
 }
 
-struct nir_shader *si_deserialize_shader(struct si_shader_selector *sel)
+struct nir_shader *
+si_deserialize_shader(struct si_shader_selector *sel)
 {
    struct pipe_screen *screen = &sel->screen->b;
    const void *options = screen->nir_options[sel->stage];
@@ -504,9 +514,10 @@ struct nir_shader *si_deserialize_shader(struct si_shader_selector *sel)
    return nir_deserialize(NULL, options, &blob_reader);
 }
 
-static void si_nir_assign_param_offsets(nir_shader *nir, struct si_shader *shader,
-                                        int8_t slot_remap[NUM_TOTAL_VARYING_SLOTS],
-                                        struct si_temp_shader_variant_info *temp_info)
+static void
+si_nir_assign_param_offsets(nir_shader *nir, struct si_shader *shader,
+                            int8_t slot_remap[NUM_TOTAL_VARYING_SLOTS],
+                            struct si_temp_shader_variant_info *temp_info)
 {
    struct si_shader_selector *sel = shader->selector;
    struct si_shader_variant_info *info = &shader->info;
@@ -518,8 +529,8 @@ static void si_nir_assign_param_offsets(nir_shader *nir, struct si_shader *shade
    nir_function_impl *impl = nir_shader_get_entrypoint(nir);
    assert(impl);
 
-   nir_foreach_block(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_intrinsic)
             continue;
 
@@ -552,9 +563,9 @@ static void si_nir_assign_param_offsets(nir_shader *nir, struct si_shader *shade
             assert(slot_remap[sem.location] == -1);
 
             temp_info->vs_output_param_offset[sem.location] =
-               intr->intrinsic == nir_intrinsic_store_per_primitive_output ?
-               info->nr_prim_param_exports++ :
-               info->nr_param_exports++;
+               intr->intrinsic == nir_intrinsic_store_per_primitive_output
+                  ? info->nr_prim_param_exports++
+                  : info->nr_param_exports++;
          }
       }
    }
@@ -584,8 +595,9 @@ static void si_nir_assign_param_offsets(nir_shader *nir, struct si_shader *shade
    nir->info.per_primitive_outputs = per_primitive_outputs;
 }
 
-static void si_assign_param_offsets(nir_shader *nir, struct si_shader *shader,
-                                    struct si_temp_shader_variant_info *temp_info)
+static void
+si_assign_param_offsets(nir_shader *nir, struct si_shader *shader,
+                        struct si_temp_shader_variant_info *temp_info)
 {
    /* Initialize this first. */
    shader->info.nr_param_exports = 0;
@@ -595,14 +607,13 @@ static void si_assign_param_offsets(nir_shader *nir, struct si_shader *shader,
    memset(temp_info->vs_output_param_offset, AC_EXP_PARAM_UNDEFINED,
           sizeof(temp_info->vs_output_param_offset));
 
-    /* Before we mess with io locations set clamp flag for color builtins */
-   if (nir->info.stage == MESA_SHADER_VERTEX ||
-       nir->info.stage == MESA_SHADER_TESS_EVAL ||
+   /* Before we mess with io locations set clamp flag for color builtins */
+   if (nir->info.stage == MESA_SHADER_VERTEX || nir->info.stage == MESA_SHADER_TESS_EVAL ||
        nir->info.stage == MESA_SHADER_GEOMETRY) {
       nir_function_impl *impl = nir_shader_get_entrypoint(nir);
       assert(impl);
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr_safe(instr, block) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr_safe (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -613,7 +624,7 @@ static void si_assign_param_offsets(nir_shader *nir, struct si_shader *shader,
             nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
             if (si_is_color_builtin(sem.location)) {
                sem.clamp = 1;
-               nir_intrinsic_set_io_semantics(intr,sem);
+               nir_intrinsic_set_io_semantics(intr, sem);
             }
          }
       }
@@ -627,8 +638,7 @@ static void si_assign_param_offsets(nir_shader *nir, struct si_shader *shader,
 
    /* This sets DEFAULT_VAL for constant outputs in vs_output_param_offset. */
    /* TODO: This doesn't affect GS and MS. */
-   NIR_PASS(_, nir, ac_nir_optimize_outputs, false, slot_remap,
-            temp_info->vs_output_param_offset);
+   NIR_PASS(_, nir, ac_nir_optimize_outputs, false, slot_remap, temp_info->vs_output_param_offset);
 
    /* Assign the non-constant outputs. */
    si_nir_assign_param_offsets(nir, shader, slot_remap, temp_info);
@@ -640,10 +650,11 @@ static void si_assign_param_offsets(nir_shader *nir, struct si_shader *shader,
    }
 }
 
-bool si_should_clear_lds(struct si_screen *sscreen, const struct nir_shader *shader)
+bool
+si_should_clear_lds(struct si_screen *sscreen, const struct nir_shader *shader)
 {
-   return mesa_shader_stage_is_compute(shader->info.stage) &&
-      shader->info.shared_size > 0 && sscreen->options.clear_lds;
+   return mesa_shader_stage_is_compute(shader->info.stage) && shader->info.shared_size > 0 &&
+          sscreen->options.clear_lds;
 }
 
 /* Run passes that eliminate code and affect si_shader_variant_info. These should be run before
@@ -654,7 +665,8 @@ bool si_should_clear_lds(struct si_screen *sscreen, const struct nir_shader *sha
  * Changes done here aren't reflected in si_shader_info because that's only gathered when we
  * first receive the shader.
  */
-static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
+static void
+si_preprocess_nir(struct si_nir_shader_ctx *ctx)
 {
    struct si_shader *shader = ctx->shader;
    struct si_shader_selector *sel = shader->selector;
@@ -676,8 +688,8 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
 
    const struct nir_lower_image_options lower_image_options = {
       .lower_cube_size = true,
-      .lower_to_fragment_mask_load_amd = sel->screen->info.compiler_info.has_fmask &&
-                                         !(sel->screen->debug_flags & DBG(NO_FMASK)),
+      .lower_to_fragment_mask_load_amd =
+         sel->screen->info.compiler_info.has_fmask && !(sel->screen->debug_flags & DBG(NO_FMASK)),
    };
    NIR_PASS(progress, nir, nir_lower_image, &lower_image_options);
 
@@ -692,9 +704,8 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
 
    if (mesa_shader_stage_is_compute(nir->info.stage)) {
       if (sel->screen->info.compiler_info.has_cs_regalloc_hang_bug) {
-         const uint32_t wg_size = nir->info.workgroup_size[0] *
-                                  nir->info.workgroup_size[1] *
-                                  nir->info.workgroup_size[2];
+         const uint32_t wg_size =
+            nir->info.workgroup_size[0] * nir->info.workgroup_size[1] * nir->info.workgroup_size[2];
 
          if (wg_size > 256) {
             si_nir_opts(sel->screen, nir, true);
@@ -714,15 +725,15 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
        * On Gfx12, we always use a non-linear thread order if the workgroup X and Y size is
        * divisible by 2.
        */
-      NIR_PASS(progress, nir, nir_lower_compute_system_values,
-               &(nir_lower_compute_system_values_options){
-                  .lower_local_invocation_index =
-                     nir->info.derivative_group == DERIVATIVE_GROUP_QUADS ||
-                     (sel->screen->info.gfx_level >= GFX12 &&
-                      nir->info.derivative_group == DERIVATIVE_GROUP_NONE &&
-                      (nir->info.workgroup_size_variable ||
-                       (nir->info.workgroup_size[0] % 2 == 0 && nir->info.workgroup_size[1] % 2 == 0)))
-               });
+      NIR_PASS(
+         progress, nir, nir_lower_compute_system_values,
+         &(nir_lower_compute_system_values_options){
+            .lower_local_invocation_index =
+               nir->info.derivative_group == DERIVATIVE_GROUP_QUADS ||
+               (sel->screen->info.gfx_level >= GFX12 &&
+                nir->info.derivative_group == DERIVATIVE_GROUP_NONE &&
+                (nir->info.workgroup_size_variable ||
+                 (nir->info.workgroup_size[0] % 2 == 0 && nir->info.workgroup_size[1] % 2 == 0)))});
 
       /* Gfx12 supports this in hw. */
       if (sel->screen->info.gfx_level < GFX12 &&
@@ -754,20 +765,18 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
    if (nir->info.stage == MESA_SHADER_GEOMETRY) {
       NIR_PASS(progress, nir, nir_lower_gs_intrinsics,
                nir_lower_gs_intrinsics_per_stream |
-               (shader->key.ge.as_ngg ?
-                   nir_lower_gs_intrinsics_count_primitives |
-                   nir_lower_gs_intrinsics_count_vertices_per_primitive |
-                   nir_lower_gs_intrinsics_overwrite_incomplete : 0));
+                  (shader->key.ge.as_ngg ? nir_lower_gs_intrinsics_count_primitives |
+                                              nir_lower_gs_intrinsics_count_vertices_per_primitive |
+                                              nir_lower_gs_intrinsics_overwrite_incomplete
+                                         : 0));
       NIR_PASS(progress, nir, nir_lower_vars_to_ssa);
    }
 
    /* nir_opt_clip_cull_const, si_nir_kill_outputs, and ac_nir_optimize_outputs require outputs
     * to be scalar.
     */
-   if (nir->info.stage == MESA_SHADER_VERTEX ||
-       nir->info.stage == MESA_SHADER_TESS_EVAL ||
-       nir->info.stage == MESA_SHADER_GEOMETRY ||
-       nir->info.stage == MESA_SHADER_MESH)
+   if (nir->info.stage == MESA_SHADER_VERTEX || nir->info.stage == MESA_SHADER_TESS_EVAL ||
+       nir->info.stage == MESA_SHADER_GEOMETRY || nir->info.stage == MESA_SHADER_MESH)
       NIR_PASS(progress, nir, nir_lower_io_to_scalar, nir_var_shader_out, NULL, NULL);
 
    /* IO must be scalar when this is called. */
@@ -780,8 +789,8 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
 
    bool inline_uniforms = false;
    uint32_t *inlined_uniform_values;
-   si_get_inline_uniform_state((union si_shader_key*)key, nir->info.stage,
-                               &inline_uniforms, &inlined_uniform_values);
+   si_get_inline_uniform_state((union si_shader_key *)key, nir->info.stage, &inline_uniforms,
+                               &inlined_uniform_values);
 
    if (inline_uniforms) {
       /* Most places use shader information from the default variant, not
@@ -852,11 +861,13 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
             lower_sample_mask_in_options.behavior = ac_nir_lower_samplemask_sample_shading_max;
          } else if (sample_shading) {
             lower_sample_mask_in_options.behavior = ac_nir_lower_samplemask_sample_shading_partial;
-            lower_sample_mask_in_options.ps_iter_samples = 1 << key->ps.part.prolog.samplemask_log_ps_iter;
+            lower_sample_mask_in_options.ps_iter_samples =
+               1 << key->ps.part.prolog.samplemask_log_ps_iter;
          } else if (msaa_disabled) {
             lower_sample_mask_in_options.behavior = ac_nir_lower_samplemask_1sample_no_vrs;
          } else {
-            lower_sample_mask_in_options.behavior = ac_nir_lower_samplemask_unknown_states_no_sample_shading;
+            lower_sample_mask_in_options.behavior =
+               ac_nir_lower_samplemask_unknown_states_no_sample_shading;
          }
 
          NIR_PASS(progress, nir, ac_nir_lower_sample_mask_in, &lower_sample_mask_in_options);
@@ -908,7 +919,8 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
          if (nir->info.fs.uses_sample_shading)
             lower_sample_mask_in_options.behavior = ac_nir_lower_samplemask_sample_shading_max;
          else
-            lower_sample_mask_in_options.behavior = ac_nir_lower_samplemask_unknown_states_no_sample_shading;
+            lower_sample_mask_in_options.behavior =
+               ac_nir_lower_samplemask_unknown_states_no_sample_shading;
 
          NIR_PASS(progress, nir, ac_nir_lower_sample_mask_in, &lower_sample_mask_in_options);
 
@@ -938,8 +950,7 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
     * VS input loads are moved to top because we always want them at the beginning and issued
     * all at once.
     */
-   if (nir->info.stage == MESA_SHADER_VERTEX ||
-       nir->info.stage == MESA_SHADER_FRAGMENT)
+   if (nir->info.stage == MESA_SHADER_VERTEX || nir->info.stage == MESA_SHADER_FRAGMENT)
       NIR_PASS(progress, nir, nir_opt_move_to_top, nir_move_to_top_input_loads_simple);
 
    /* Remove dead temps before we lower indirect indexing. */
@@ -965,7 +976,8 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
    progress |= ac_nir_lower_indirect_derefs(nir);
 
    NIR_PASS(_, nir, si_nir_mark_divergent_texture_non_uniform);
-   NIR_PASS(progress, nir, nir_lower_explicit_io, nir_var_mem_shared, nir_address_format_32bit_offset);
+   NIR_PASS(progress, nir, nir_lower_explicit_io, nir_var_mem_shared,
+            nir_address_format_32bit_offset);
 
    if (progress)
       si_nir_opts(shader->selector->screen, nir, false);
@@ -976,7 +988,8 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
  * si_shader_variant_info except info gathered by si_get_late_shader_variant_info
  * because any other changes in shader info aren't be reflected in hw registers.
  */
-static void si_postprocess_nir(struct si_nir_shader_ctx *ctx)
+static void
+si_postprocess_nir(struct si_nir_shader_ctx *ctx)
 {
    struct si_shader *shader = ctx->shader;
    struct si_shader_selector *sel = shader->selector;
@@ -986,10 +999,11 @@ static void si_postprocess_nir(struct si_nir_shader_ctx *ctx)
 
    si_init_shader_args(shader, &ctx->args, &nir->info);
 
-   NIR_PASS(progress, nir, ac_nir_lower_tex_coords,
-            &(ac_nir_lower_tex_coords_options){
-               .lower_array_layer_round_even = !sel->screen->info.compiler_info.conformant_trunc_coord,
-            });
+   NIR_PASS(
+      progress, nir, ac_nir_lower_tex_coords,
+      &(ac_nir_lower_tex_coords_options){
+         .lower_array_layer_round_even = !sel->screen->info.compiler_info.conformant_trunc_coord,
+      });
 
    NIR_PASS(progress, nir, ac_nir_lower_image_tex,
             &(ac_nir_lower_image_tex_options){
@@ -1014,8 +1028,7 @@ static void si_postprocess_nir(struct si_nir_shader_ctx *ctx)
    /* Legacy GS is not the last VGT stage because there is also the GS copy shader. */
    bool is_last_vgt_stage =
       nir->info.stage == MESA_SHADER_MESH ||
-      ((nir->info.stage == MESA_SHADER_VERTEX ||
-        nir->info.stage == MESA_SHADER_TESS_EVAL ||
+      ((nir->info.stage == MESA_SHADER_VERTEX || nir->info.stage == MESA_SHADER_TESS_EVAL ||
         (nir->info.stage == MESA_SHADER_GEOMETRY && shader->key.ge.as_ngg)) &&
        !shader->key.ge.as_ls && !shader->key.ge.as_es);
 
@@ -1034,14 +1047,11 @@ static void si_postprocess_nir(struct si_nir_shader_ctx *ctx)
       } else if (nir->info.stage == MESA_SHADER_VERTEX ||
                  nir->info.stage == MESA_SHADER_TESS_EVAL) {
          /* Lower last VGT none-NGG VS/TES shader stage. */
-         NIR_PASS(_, nir, ac_nir_lower_legacy_vs,
-                  sel->screen->info.gfx_level,
+         NIR_PASS(_, nir, ac_nir_lower_legacy_vs, sel->screen->info.gfx_level,
                   shader->info.clipdist_mask | shader->info.culldist_mask,
                   shader->key.ge.mono.write_pos_to_clipvertex,
-                  ctx->temp_info.vs_output_param_offset,
-                  shader->info.nr_param_exports,
-                  shader->key.ge.mono.u.vs_export_prim_id,
-                  !shader->info.num_streamout_vec4s,
+                  ctx->temp_info.vs_output_param_offset, shader->info.nr_param_exports,
+                  shader->key.ge.mono.u.vs_export_prim_id, !shader->info.num_streamout_vec4s,
                   sel->screen->options.vrs2x2);
       }
       progress = true;
@@ -1090,7 +1100,7 @@ static void si_postprocess_nir(struct si_nir_shader_ctx *ctx)
    assert(shader->wave_size == 32 || shader->wave_size == 64);
 
    NIR_PASS(progress, nir, nir_lower_subgroups,
-            &(struct nir_lower_subgroups_options) {
+            &(struct nir_lower_subgroups_options){
                .subgroup_size = shader->wave_size,
                .ballot_bit_size = shader->wave_size,
                .ballot_components = 1,
@@ -1141,8 +1151,8 @@ static void si_postprocess_nir(struct si_nir_shader_ctx *ctx)
    /* This must be done before load/store vectorization to lower 16-bit SMEM loads to 32 bits,
     * so that they can be vectorized as 32-bit loads. 16-bit loads are never vectorized.
     */
-   NIR_PASS(progress, nir, ac_nir_lower_mem_access_bit_sizes,
-            sel->screen->info.gfx_level, !nir->info.use_aco_amd);
+   NIR_PASS(progress, nir, ac_nir_lower_mem_access_bit_sizes, sel->screen->info.gfx_level,
+            !nir->info.use_aco_amd);
 
    /* Load/store vectorization requires that offset computations are optimized. */
    if (progress) {
@@ -1152,17 +1162,18 @@ static void si_postprocess_nir(struct si_nir_shader_ctx *ctx)
 
    NIR_PASS(progress, nir, nir_opt_load_store_vectorize,
             &(nir_load_store_vectorize_options){
-               .modes = nir_var_mem_ssbo | nir_var_mem_ubo | nir_var_mem_shared | nir_var_mem_global |
-                        nir_var_shader_temp,
+               .modes = nir_var_mem_ssbo | nir_var_mem_ubo | nir_var_mem_shared |
+                        nir_var_mem_global | nir_var_shader_temp,
                .bounds_checked_modes = nir_var_mem_ssbo | nir_var_mem_ubo | nir_var_mem_shared,
                .callback = ac_nir_mem_vectorize_callback,
-               .cb_data = &(struct ac_nir_config){sel->screen->info.gfx_level, sel->info.base.use_aco_amd},
+               .cb_data =
+                  &(struct ac_nir_config){sel->screen->info.gfx_level, sel->info.base.use_aco_amd},
                .has_shared2_amd = true,
             });
 
    /* This must be done again if 8-bit or 16-bit buffer stores were vectorized. */
-   NIR_PASS(progress, nir, ac_nir_lower_mem_access_bit_sizes,
-            sel->screen->info.gfx_level, !nir->info.use_aco_amd);
+   NIR_PASS(progress, nir, ac_nir_lower_mem_access_bit_sizes, sel->screen->info.gfx_level,
+            !nir->info.use_aco_amd);
 
    if (ac_nir_might_lower_bit_size(nir)) {
       if (sel->screen->info.gfx_level >= GFX8)
@@ -1179,15 +1190,16 @@ static void si_postprocess_nir(struct si_nir_shader_ctx *ctx)
       progress |= ac_nir_optimize_uniform_atomics(nir);
 
    NIR_PASS(progress, nir, nir_opt_uniform_subgroup,
-         &(struct nir_lower_subgroups_options){
-            .subgroup_size = shader->wave_size,
-            .ballot_bit_size = shader->wave_size,
-            .ballot_components = 1,
-            .lower_ballot_bit_count_to_mbcnt_amd = true,
-         });
+            &(struct nir_lower_subgroups_options){
+               .subgroup_size = shader->wave_size,
+               .ballot_bit_size = shader->wave_size,
+               .ballot_components = 1,
+               .lower_ballot_bit_count_to_mbcnt_amd = true,
+            });
 
    NIR_PASS(progress, nir, si_nir_lower_abi, shader, &ctx->args);
-   /* Global access lowering must be called after lowering ABI which emits regular load_global intrinsics. */
+   /* Global access lowering must be called after lowering ABI which emits regular load_global
+    * intrinsics. */
    NIR_PASS(progress, nir, ac_nir_lower_global_access, sel->screen->info.gfx_level);
    NIR_PASS(progress, nir, nir_lower_int64);
    NIR_PASS(progress, nir, nir_lower_fp16_casts, nir_lower_fp16_split_fp64);
@@ -1254,10 +1266,10 @@ static void si_postprocess_nir(struct si_nir_shader_ctx *ctx)
    NIR_PASS(_, nir, nir_lower_alu_width, ac_nir_opt_vectorize_cb, &sel->screen->info.gfx_level);
    NIR_PASS(_, nir, nir_opt_sink,
             nir_move_const_undef | nir_move_copies | nir_move_alu | nir_move_comparisons |
-            nir_move_load_ubo | nir_move_load_ssbo);
+               nir_move_load_ubo | nir_move_load_ssbo);
    NIR_PASS(_, nir, nir_opt_move,
             nir_move_const_undef | nir_move_copies | nir_move_alu | nir_move_comparisons |
-            nir_move_load_ubo);
+               nir_move_load_ubo);
    /* Run nir_opt_move again to make sure that comparisons are as close as possible to the first
     * use to prevent SCC spilling.
     */
@@ -1274,7 +1286,8 @@ static void si_postprocess_nir(struct si_nir_shader_ctx *ctx)
    NIR_PASS(_, nir, nir_opt_group_loads, nir_group_same_resource_only, 200);
 }
 
-static void get_input_nir(struct si_shader *shader, struct si_nir_shader_ctx *ctx)
+static void
+get_input_nir(struct si_shader *shader, struct si_nir_shader_ctx *ctx)
 {
    struct si_shader_selector *sel = shader->selector;
 
@@ -1299,7 +1312,8 @@ static void get_input_nir(struct si_shader *shader, struct si_nir_shader_ctx *ct
    }
 }
 
-static void get_prev_stage_input_nir(struct si_shader *shader, struct si_linked_shaders *linked)
+static void
+get_prev_stage_input_nir(struct si_shader *shader, struct si_linked_shaders *linked)
 {
    const union si_shader_key *key = &shader->key;
 
@@ -1327,7 +1341,8 @@ static void get_prev_stage_input_nir(struct si_shader *shader, struct si_linked_
    get_input_nir(&linked->producer_shader, &linked->producer);
 }
 
-static void get_nir_shaders(struct si_shader *shader, struct si_linked_shaders *linked)
+static void
+get_nir_shaders(struct si_shader *shader, struct si_linked_shaders *linked)
 {
    memset(linked, 0, sizeof(*linked));
    get_input_nir(shader, &linked->consumer);
@@ -1355,11 +1370,9 @@ static void get_nir_shaders(struct si_shader *shader, struct si_linked_shaders *
 
 /* Generate code for the hardware VS shader stage to go with a geometry shader */
 static struct si_shader *
-si_nir_generate_gs_copy_shader(struct si_screen *sscreen,
-                               struct ac_llvm_compiler *compiler,
-                               struct si_shader *gs_shader,
-                               nir_shader *gs_nir, nir_shader *gs_copy_shader,
-                               struct util_debug_callback *debug)
+si_nir_generate_gs_copy_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
+                               struct si_shader *gs_shader, nir_shader *gs_nir,
+                               nir_shader *gs_copy_shader, struct util_debug_callback *debug)
 {
    struct si_shader *shader;
    struct si_shader_selector *gs_selector = gs_shader->selector;
@@ -1419,9 +1432,10 @@ si_nir_generate_gs_copy_shader(struct si_screen *sscreen,
 
    bool ok =
 #if AMD_LLVM_AVAILABLE
-      !gs_nir->info.use_aco_amd ? si_llvm_compile_shader(sscreen, compiler, shader, &linked, debug) :
+      !gs_nir->info.use_aco_amd ? si_llvm_compile_shader(sscreen, compiler, shader, &linked, debug)
+                                :
 #endif
-      si_aco_compile_shader(shader, &linked, debug);
+                                si_aco_compile_shader(shader, &linked, debug);
 
 #if !AMD_LLVM_AVAILABLE
    assert(gs_nir->info.use_aco_amd);
@@ -1444,15 +1458,16 @@ si_nir_generate_gs_copy_shader(struct si_screen *sscreen,
 }
 
 static void
-debug_message_stderr(void *data, unsigned *id, enum util_debug_type ptype,
-                      const char *fmt, va_list args)
+debug_message_stderr(void *data, unsigned *id, enum util_debug_type ptype, const char *fmt,
+                     va_list args)
 {
    vfprintf(stderr, fmt, args);
    fprintf(stderr, "\n");
 }
 
-bool si_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
-                       struct si_shader *shader, struct util_debug_callback *debug)
+bool
+si_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
+                  struct si_shader *shader, struct util_debug_callback *debug)
 {
    bool ret = true;
    struct si_shader_selector *sel = shader->selector;
@@ -1482,7 +1497,7 @@ bool si_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compi
 #if AMD_LLVM_AVAILABLE
       !nir->info.use_aco_amd ? si_llvm_compile_shader(sscreen, compiler, shader, &linked, debug) :
 #endif
-      si_aco_compile_shader(shader, &linked, debug);
+                             si_aco_compile_shader(shader, &linked, debug);
 
 #if !AMD_LLVM_AVAILABLE
    assert(nir->info.use_aco_amd);
@@ -1493,9 +1508,8 @@ bool si_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compi
 
    /* The GS copy shader is compiled next. */
    if (nir->info.stage == MESA_SHADER_GEOMETRY && !shader->key.ge.as_ngg) {
-      shader->gs_copy_shader =
-         si_nir_generate_gs_copy_shader(sscreen, compiler, shader, nir,
-                                        linked.consumer.gs_copy_shader, debug);
+      shader->gs_copy_shader = si_nir_generate_gs_copy_shader(
+         sscreen, compiler, shader, nir, linked.consumer.gs_copy_shader, debug);
       if (!shader->gs_copy_shader) {
          mesa_loge("can't create GS copy shader");
          ret = false;
@@ -1504,10 +1518,8 @@ bool si_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compi
    }
 
    /* Compute vs_output_ps_input_cntl. */
-   if ((nir->info.stage == MESA_SHADER_VERTEX ||
-        nir->info.stage == MESA_SHADER_TESS_EVAL ||
-        nir->info.stage == MESA_SHADER_GEOMETRY ||
-        nir->info.stage == MESA_SHADER_MESH) &&
+   if ((nir->info.stage == MESA_SHADER_VERTEX || nir->info.stage == MESA_SHADER_TESS_EVAL ||
+        nir->info.stage == MESA_SHADER_GEOMETRY || nir->info.stage == MESA_SHADER_MESH) &&
        !shader->key.ge.as_ls && !shader->key.ge.as_es) {
       uint8_t *vs_output_param_offset = linked.consumer.temp_info.vs_output_param_offset;
 
@@ -1516,12 +1528,13 @@ bool si_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compi
        *
        * VS and TES must set VARYING_BIT_PRIMITIVE_ID if they export it.
        */
-      uint64_t outputs_written = sel->info.base.outputs_written |
-                                 (shader->key.ge.mono.u.vs_export_prim_id ?
-                                     VARYING_BIT_PRIMITIVE_ID : 0);
+      uint64_t outputs_written =
+         sel->info.base.outputs_written |
+         (shader->key.ge.mono.u.vs_export_prim_id ? VARYING_BIT_PRIMITIVE_ID : 0);
 
-      u_foreach_bit64_two_masks(semantic, outputs_written,
-                                VARYING_SLOT_VAR0_16BIT, sel->info.base.outputs_written_16bit) {
+      u_foreach_bit64_two_masks(semantic, outputs_written, VARYING_SLOT_VAR0_16BIT,
+                                sel->info.base.outputs_written_16bit)
+      {
          unsigned offset = vs_output_param_offset[semantic];
          unsigned ps_input_cntl;
 
@@ -1535,8 +1548,7 @@ bool si_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compi
             offset -= AC_EXP_PARAM_DEFAULT_VAL_0000;
 
             /* OFFSET=0x20 means that DEFAULT_VAL is used. */
-            ps_input_cntl = S_028644_OFFSET(0x20) |
-                            S_028644_DEFAULT_VAL(offset);
+            ps_input_cntl = S_028644_OFFSET(0x20) | S_028644_DEFAULT_VAL(offset);
          }
 
          if (sscreen->info.gfx_level >= GFX11 &&
@@ -1549,8 +1561,8 @@ bool si_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compi
 
    /* Validate SGPR and VGPR usage for compute to detect compiler bugs. */
    if (mesa_shader_stage_is_compute(nir->info.stage)) {
-      unsigned max_vgprs =
-         sscreen->info.compiler_info.num_physical_wave64_vgprs_per_simd * (shader->wave_size == 32 ? 2 : 1);
+      unsigned max_vgprs = sscreen->info.compiler_info.num_physical_wave64_vgprs_per_simd *
+                           (shader->wave_size == 32 ? 2 : 1);
       unsigned max_sgprs = sscreen->info.compiler_info.num_physical_sgprs_per_simd;
       unsigned max_sgprs_per_wave = 128;
       unsigned simds_per_tg = 4; /* assuming WGP mode on gfx10 */
@@ -1576,8 +1588,7 @@ bool si_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compi
    }
 
    /* Add/remove the scratch offset to/from input SGPRs. */
-   if (!sel->screen->info.has_scratch_base_registers &&
-       !si_is_merged_shader(shader)) {
+   if (!sel->screen->info.has_scratch_base_registers && !si_is_merged_shader(shader)) {
       if (nir->info.use_aco_amd) {
          /* When aco scratch_offset arg is added explicitly at the beginning.
           * After compile if no scratch used, reduce the input sgpr count.
@@ -1629,10 +1640,9 @@ out:
  * \return         non-NULL on success
  */
 static struct si_shader_part *
-si_get_shader_part(struct si_screen *sscreen, struct si_shader_part **list,
-                   mesa_shader_stage stage, bool prolog, union si_shader_part_key *key,
-                   struct ac_llvm_compiler *compiler, struct util_debug_callback *debug,
-                   const char *name)
+si_get_shader_part(struct si_screen *sscreen, struct si_shader_part **list, mesa_shader_stage stage,
+                   bool prolog, union si_shader_part_key *key, struct ac_llvm_compiler *compiler,
+                   struct util_debug_callback *debug, const char *name)
 {
    struct si_shader_part *result;
 
@@ -1654,11 +1664,11 @@ si_get_shader_part(struct si_screen *sscreen, struct si_shader_part **list,
 #if AMD_LLVM_AVAILABLE
       !(sscreen->use_aco ||
         (stage == MESA_SHADER_FRAGMENT &&
-         ((prolog && key->ps_prolog.use_aco) ||
-          (!prolog && key->ps_epilog.use_aco)))) ?
-      si_llvm_build_shader_part(sscreen, stage, prolog, compiler, debug, name, result) :
+         ((prolog && key->ps_prolog.use_aco) || (!prolog && key->ps_epilog.use_aco))))
+         ? si_llvm_build_shader_part(sscreen, stage, prolog, compiler, debug, name, result)
+         :
 #endif
-      si_aco_build_shader_part(sscreen, stage, prolog, debug, name, result);
+         si_aco_build_shader_part(sscreen, stage, prolog, debug, name, result);
 
    if (ok) {
       result->next = *list;
@@ -1672,12 +1682,12 @@ si_get_shader_part(struct si_screen *sscreen, struct si_shader_part **list,
    return result;
 }
 
-
 /**
  * Select and compile (or reuse) TCS parts (epilog).
  */
-static bool si_shader_select_tcs_parts(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
-                                       struct si_shader *shader, struct util_debug_callback *debug)
+static bool
+si_shader_select_tcs_parts(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
+                           struct si_shader *shader, struct util_debug_callback *debug)
 {
    if (sscreen->info.gfx_level >= GFX9) {
       assert(shader->wave_size == 32 || shader->wave_size == 64);
@@ -1685,7 +1695,8 @@ static bool si_shader_select_tcs_parts(struct si_screen *sscreen, struct ac_llvm
       shader->previous_stage =
          shader->key.ge.part.tcs.ls->main_parts.named.ls[wave_size_index][shader->key.ge.use_aco];
       assert(shader->previous_stage->key.ge.use_aco == si_shader_uses_aco(shader));
-      assert((shader->previous_stage->binary.type == SI_SHADER_BINARY_RAW) == si_shader_uses_aco(shader));
+      assert((shader->previous_stage->binary.type == SI_SHADER_BINARY_RAW) ==
+             si_shader_uses_aco(shader));
    }
 
    return true;
@@ -1694,20 +1705,23 @@ static bool si_shader_select_tcs_parts(struct si_screen *sscreen, struct ac_llvm
 /**
  * Select and compile (or reuse) GS parts (prolog).
  */
-static bool si_shader_select_gs_parts(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
-                                      struct si_shader *shader, struct util_debug_callback *debug)
+static bool
+si_shader_select_gs_parts(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
+                          struct si_shader *shader, struct util_debug_callback *debug)
 {
    if (sscreen->info.gfx_level >= GFX9) {
       if (shader->key.ge.as_ngg) {
          assert(shader->wave_size == 32 || shader->wave_size == 64);
          unsigned wave_size_index = shader->wave_size == 64;
-         shader->previous_stage =
-            shader->key.ge.part.gs.es->main_parts.named.ngg_es[wave_size_index][shader->key.ge.use_aco];
+         shader->previous_stage = shader->key.ge.part.gs.es->main_parts.named
+                                     .ngg_es[wave_size_index][shader->key.ge.use_aco];
       } else {
-         shader->previous_stage = shader->key.ge.part.gs.es->main_parts.named.es[shader->key.ge.use_aco];
+         shader->previous_stage =
+            shader->key.ge.part.gs.es->main_parts.named.es[shader->key.ge.use_aco];
       }
       assert(shader->previous_stage->key.ge.use_aco == si_shader_uses_aco(shader));
-      assert((shader->previous_stage->binary.type == SI_SHADER_BINARY_RAW) == si_shader_uses_aco(shader));
+      assert((shader->previous_stage->binary.type == SI_SHADER_BINARY_RAW) ==
+             si_shader_uses_aco(shader));
    }
 
    return true;
@@ -1717,7 +1731,8 @@ static bool si_shader_select_gs_parts(struct si_screen *sscreen, struct ac_llvm_
  * Compute the PS prolog key, which contains all the information needed to
  * build the PS prolog function, and set related bits in shader->config.
  */
-static void si_get_ps_prolog_key(struct si_shader *shader, union si_shader_part_key *key)
+static void
+si_get_ps_prolog_key(struct si_shader *shader, union si_shader_part_key *key)
 {
    struct si_shader_info *info = &shader->selector->info;
 
@@ -1733,30 +1748,32 @@ static void si_get_ps_prolog_key(struct si_shader *shader, union si_shader_part_
        key->ps_prolog.states.force_linear_sample_interp ||
        key->ps_prolog.states.force_persp_center_interp ||
        key->ps_prolog.states.force_linear_center_interp ||
-       key->ps_prolog.states.bc_optimize_for_persp || key->ps_prolog.states.bc_optimize_for_linear ||
+       key->ps_prolog.states.bc_optimize_for_persp ||
+       key->ps_prolog.states.bc_optimize_for_linear ||
        key->ps_prolog.states.samplemask_log_ps_iter ||
        key->ps_prolog.states.force_samplemask_to_helper_invocation);
-   key->ps_prolog.uses_persp_centroid =
-      G_0286CC_PERSP_CENTROID_ENA(shader->config.spi_ps_input_addr); /* addr because the PS prolog may use it */
+   key->ps_prolog.uses_persp_centroid = G_0286CC_PERSP_CENTROID_ENA(
+      shader->config.spi_ps_input_addr); /* addr because the PS prolog may use it */
    key->ps_prolog.uses_persp_pull_model =
       G_0286CC_PERSP_PULL_MODEL_ENA(shader->config.spi_ps_input_ena);
    /* The PS prolog can change one to the other, so we need both or neither to be set. */
    assert(G_0286CC_LINEAR_SAMPLE_ENA(shader->config.spi_ps_input_addr) ==
           G_0286CC_LINEAR_CENTER_ENA(shader->config.spi_ps_input_addr));
    key->ps_prolog.uses_linear_sample_and_center =
-      G_0286CC_LINEAR_SAMPLE_ENA(shader->config.spi_ps_input_addr) || /* addr because the PS prolog may use it */
+      G_0286CC_LINEAR_SAMPLE_ENA(
+         shader->config.spi_ps_input_addr) || /* addr because the PS prolog may use it */
       G_0286CC_LINEAR_CENTER_ENA(shader->config.spi_ps_input_addr);
-   key->ps_prolog.uses_linear_centroid =
-      G_0286CC_LINEAR_CENTROID_ENA(shader->config.spi_ps_input_addr); /* addr because the PS prolog may use it */
-   key->ps_prolog.reserve_line_stipple_tex_ena =
-      G_0286CC_LINE_STIPPLE_TEX_ENA(shader->config.spi_ps_input_addr); /* unused but may need to be reserved */
+   key->ps_prolog.uses_linear_centroid = G_0286CC_LINEAR_CENTROID_ENA(
+      shader->config.spi_ps_input_addr); /* addr because the PS prolog may use it */
+   key->ps_prolog.reserve_line_stipple_tex_ena = G_0286CC_LINE_STIPPLE_TEX_ENA(
+      shader->config.spi_ps_input_addr); /* unused but may need to be reserved */
    key->ps_prolog.fragcoord_usage_mask =
       (G_0286CC_POS_Z_FLOAT_ENA(shader->config.spi_ps_input_ena) << 2) |
       (G_0286CC_POS_W_FLOAT_ENA(shader->config.spi_ps_input_ena) << 3);
-   key->ps_prolog.uses_ancillary =
-      G_0286CC_ANCILLARY_ENA(shader->config.spi_ps_input_addr); /* addr because the PS prolog may use it */
-   key->ps_prolog.uses_sample_coverage =
-      G_0286CC_SAMPLE_COVERAGE_ENA(shader->config.spi_ps_input_addr); /* addr because the PS prolog may use it */
+   key->ps_prolog.uses_ancillary = G_0286CC_ANCILLARY_ENA(
+      shader->config.spi_ps_input_addr); /* addr because the PS prolog may use it */
+   key->ps_prolog.uses_sample_coverage = G_0286CC_SAMPLE_COVERAGE_ENA(
+      shader->config.spi_ps_input_addr); /* addr because the PS prolog may use it */
 
    if (shader->info.ps_colors_read) {
       uint8_t *color = shader->selector->info.color_attr_index;
@@ -1846,7 +1863,8 @@ static void si_get_ps_prolog_key(struct si_shader *shader, union si_shader_part_
 /**
  * Check whether a PS prolog is required based on the key.
  */
-static bool si_need_ps_prolog(const union si_shader_part_key *key)
+static bool
+si_need_ps_prolog(const union si_shader_part_key *key)
 {
    return key->ps_prolog.colors_read || key->ps_prolog.states.force_persp_sample_interp ||
           key->ps_prolog.states.force_linear_sample_interp ||
@@ -1862,7 +1880,8 @@ static bool si_need_ps_prolog(const union si_shader_part_key *key)
  * Compute the PS epilog key, which contains all the information needed to
  * build the PS epilog function.
  */
-static void si_get_ps_epilog_key(struct si_shader *shader, union si_shader_part_key *key)
+static void
+si_get_ps_epilog_key(struct si_shader *shader, union si_shader_part_key *key)
 {
    struct si_shader_info *info = &shader->selector->info;
    memset(key, 0, sizeof(*key));
@@ -1873,9 +1892,10 @@ static void si_get_ps_epilog_key(struct si_shader *shader, union si_shader_part_
                                  shader->key.ps.part.epilog.alpha_func != PIPE_FUNC_ALWAYS;
    key->ps_epilog.colors_written = info->colors_written;
    key->ps_epilog.color_types = info->output_color_types;
-   key->ps_epilog.writes_all_cbufs = info->color0_writes_all_cbufs &&
-                                     /* Check whether a non-zero color buffer is bound. */
-                                     !!(shader->key.ps.part.epilog.spi_shader_col_format & 0xfffffff0);
+   key->ps_epilog.writes_all_cbufs =
+      info->color0_writes_all_cbufs &&
+      /* Check whether a non-zero color buffer is bound. */
+      !!(shader->key.ps.part.epilog.spi_shader_col_format & 0xfffffff0);
    key->ps_epilog.writes_z = info->writes_z;
    key->ps_epilog.writes_stencil = info->writes_stencil;
    key->ps_epilog.writes_samplemask = info->writes_samplemask;
@@ -1885,8 +1905,9 @@ static void si_get_ps_epilog_key(struct si_shader *shader, union si_shader_part_
 /**
  * Select and compile (or reuse) pixel shader parts (prolog & epilog).
  */
-static bool si_shader_select_ps_parts(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
-                                      struct si_shader *shader, struct util_debug_callback *debug)
+static bool
+si_shader_select_ps_parts(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
+                          struct si_shader *shader, struct util_debug_callback *debug)
 {
    union si_shader_part_key prolog_key;
    union si_shader_part_key epilog_key;
@@ -1896,9 +1917,8 @@ static bool si_shader_select_ps_parts(struct si_screen *sscreen, struct ac_llvm_
 
    /* The prolog is a no-op if these aren't set. */
    if (si_need_ps_prolog(&prolog_key)) {
-      shader->prolog =
-         si_get_shader_part(sscreen, &sscreen->ps_prologs, MESA_SHADER_FRAGMENT, true, &prolog_key,
-                            compiler, debug, "Fragment Shader Prolog");
+      shader->prolog = si_get_shader_part(sscreen, &sscreen->ps_prologs, MESA_SHADER_FRAGMENT, true,
+                                          &prolog_key, compiler, debug, "Fragment Shader Prolog");
       if (!shader->prolog)
          return false;
    }
@@ -1906,9 +1926,8 @@ static bool si_shader_select_ps_parts(struct si_screen *sscreen, struct ac_llvm_
    /* Get the epilog. */
    si_get_ps_epilog_key(shader, &epilog_key);
 
-   shader->epilog =
-      si_get_shader_part(sscreen, &sscreen->ps_epilogs, MESA_SHADER_FRAGMENT, false, &epilog_key,
-                         compiler, debug, "Fragment Shader Epilog");
+   shader->epilog = si_get_shader_part(sscreen, &sscreen->ps_epilogs, MESA_SHADER_FRAGMENT, false,
+                                       &epilog_key, compiler, debug, "Fragment Shader Epilog");
    if (!shader->epilog)
       return false;
 
@@ -1923,7 +1942,8 @@ static bool si_shader_select_ps_parts(struct si_screen *sscreen, struct ac_llvm_
    return true;
 }
 
-void si_multiwave_lds_size_workaround(struct si_screen *sscreen, unsigned *lds_size)
+void
+si_multiwave_lds_size_workaround(struct si_screen *sscreen, unsigned *lds_size)
 {
    /* If tessellation is all offchip and on-chip GS isn't used, this
     * workaround is not needed.
@@ -1938,7 +1958,8 @@ void si_multiwave_lds_size_workaround(struct si_screen *sscreen, unsigned *lds_s
       *lds_size = MAX2(*lds_size, 8 * ac_shader_get_lds_alloc_granularity(sscreen->info.gfx_level));
 }
 
-static void si_fix_resource_usage(struct si_screen *sscreen, struct si_shader *shader)
+static void
+si_fix_resource_usage(struct si_screen *sscreen, struct si_shader *shader)
 {
    unsigned min_sgprs = shader->info.num_input_sgprs + 2; /* VCC */
 
@@ -1950,7 +1971,8 @@ static void si_fix_resource_usage(struct si_screen *sscreen, struct si_shader *s
    }
 }
 
-static void si_init_mesh_shader_ngg_info(struct si_shader *shader)
+static void
+si_init_mesh_shader_ngg_info(struct si_shader *shader)
 {
    struct si_shader_selector *sel = shader->selector;
 
@@ -1961,8 +1983,9 @@ static void si_init_mesh_shader_ngg_info(struct si_shader *shader)
    shader->ngg.info.ngg_out_lds_size = 0;
 }
 
-bool si_create_shader_variant(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
-                              struct si_shader *shader, struct util_debug_callback *debug)
+bool
+si_create_shader_variant(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
+                         struct si_shader *shader, struct util_debug_callback *debug)
 {
    struct si_shader_selector *sel = shader->selector;
    struct si_shader *mainp = *si_get_main_shader_part(sel, &shader->key, shader->wave_size);
@@ -2029,8 +2052,7 @@ bool si_create_shader_variant(struct si_screen *sscreen, struct ac_llvm_compiler
             assert(!mainp->gs_copy_shader->scratch_va);
 
             shader->gs_copy_shader = CALLOC_STRUCT(si_shader);
-            memcpy(shader->gs_copy_shader, mainp->gs_copy_shader,
-                   sizeof(*shader->gs_copy_shader));
+            memcpy(shader->gs_copy_shader, mainp->gs_copy_shader, sizeof(*shader->gs_copy_shader));
             /* Increase the reference count. */
             pipe_reference(NULL, &shader->gs_copy_shader->bo->b.b.reference);
             /* Initialize some fields differently. */
@@ -2063,10 +2085,8 @@ bool si_create_shader_variant(struct si_screen *sscreen, struct ac_llvm_compiler
 
       /* Update SGPR and VGPR counts. */
       if (shader->prolog) {
-         shader->config.num_sgprs =
-            MAX2(shader->config.num_sgprs, shader->prolog->num_sgprs);
-         shader->config.num_vgprs =
-            MAX2(shader->config.num_vgprs, shader->prolog->num_vgprs);
+         shader->config.num_sgprs = MAX2(shader->config.num_sgprs, shader->prolog->num_sgprs);
+         shader->config.num_vgprs = MAX2(shader->config.num_vgprs, shader->prolog->num_vgprs);
       }
       if (shader->previous_stage) {
          shader->config.num_sgprs =
@@ -2084,18 +2104,19 @@ bool si_create_shader_variant(struct si_screen *sscreen, struct ac_llvm_compiler
                  shader->previous_stage->config.scratch_bytes_per_wave);
          shader->config.mem_ordered |= shader->previous_stage->config.mem_ordered;
 
-         shader->info.uses_sysval_instance_id |= shader->previous_stage->info.uses_sysval_instance_id;
-         shader->info.uses_sysval_base_instance |= shader->previous_stage->info.uses_sysval_base_instance;
+         shader->info.uses_sysval_instance_id |=
+            shader->previous_stage->info.uses_sysval_instance_id;
+         shader->info.uses_sysval_base_instance |=
+            shader->previous_stage->info.uses_sysval_base_instance;
          shader->info.uses_sysval_draw_id |= shader->previous_stage->info.uses_sysval_draw_id;
          shader->info.uses_vs_state_indexed |= shader->previous_stage->info.uses_vs_state_indexed;
-         shader->info.uses_gs_state_provoking_vtx_first |= shader->previous_stage->info.uses_gs_state_provoking_vtx_first;
+         shader->info.uses_gs_state_provoking_vtx_first |=
+            shader->previous_stage->info.uses_gs_state_provoking_vtx_first;
          shader->info.uses_gs_state_outprim |= shader->previous_stage->info.uses_gs_state_outprim;
       }
       if (shader->epilog) {
-         shader->config.num_sgprs =
-            MAX2(shader->config.num_sgprs, shader->epilog->num_sgprs);
-         shader->config.num_vgprs =
-            MAX2(shader->config.num_vgprs, shader->epilog->num_vgprs);
+         shader->config.num_sgprs = MAX2(shader->config.num_sgprs, shader->epilog->num_sgprs);
+         shader->config.num_vgprs = MAX2(shader->config.num_vgprs, shader->epilog->num_vgprs);
       }
       si_calculate_max_simd_waves(shader);
    }
@@ -2106,17 +2127,18 @@ bool si_create_shader_variant(struct si_screen *sscreen, struct ac_llvm_compiler
       const struct si_shader_selector *es_sel =
          shader->previous_stage_sel ? shader->previous_stage_sel : gs_sel;
       const unsigned input_prim = si_get_input_prim(gs_sel, &shader->key, false);
-      unsigned gs_vertices_out = gs_sel->stage == MESA_SHADER_GEOMETRY ? gs_sel->info.base.gs.vertices_out : 0;
-      unsigned gs_invocations = gs_sel->stage == MESA_SHADER_GEOMETRY ? gs_sel->info.base.gs.invocations : 0;
+      unsigned gs_vertices_out =
+         gs_sel->stage == MESA_SHADER_GEOMETRY ? gs_sel->info.base.gs.vertices_out : 0;
+      unsigned gs_invocations =
+         gs_sel->stage == MESA_SHADER_GEOMETRY ? gs_sel->info.base.gs.invocations : 0;
       unsigned max_workgroup_size = si_get_max_workgroup_size(shader);
 
-      if (!ac_ngg_compute_subgroup_info(gs_sel->screen->info.gfx_level, es_sel->stage,
-                                        gs_sel->stage == MESA_SHADER_GEOMETRY,
-                                        input_prim, gs_vertices_out, gs_invocations,
-                                        max_workgroup_size, max_workgroup_size, shader->wave_size,
-                                        es_sel->info.esgs_vertex_stride, shader->info.ngg_lds_vertex_size,
-                                        shader->info.ngg_lds_scratch_size, gs_sel->info.tess_turns_off_ngg,
-                                        gs_sel->stage == MESA_SHADER_GEOMETRY ? 255 : 0, &shader->ngg.info)) {
+      if (!ac_ngg_compute_subgroup_info(
+             gs_sel->screen->info.gfx_level, es_sel->stage, gs_sel->stage == MESA_SHADER_GEOMETRY,
+             input_prim, gs_vertices_out, gs_invocations, max_workgroup_size, max_workgroup_size,
+             shader->wave_size, es_sel->info.esgs_vertex_stride, shader->info.ngg_lds_vertex_size,
+             shader->info.ngg_lds_scratch_size, gs_sel->info.tess_turns_off_ngg,
+             gs_sel->stage == MESA_SHADER_GEOMETRY ? 255 : 0, &shader->ngg.info)) {
          mesa_loge("Failed to compute subgroup info");
          return false;
       }
@@ -2125,13 +2147,13 @@ bool si_create_shader_variant(struct si_screen *sscreen, struct ac_llvm_compiler
        * doesn't store the low 8 bits.
        */
       if (sel->stage == MESA_SHADER_GEOMETRY)
-         shader->ngg.info.esgs_lds_size = align(shader->ngg.info.esgs_lds_size, 64); /* align to 256B in dword units */
+         shader->ngg.info.esgs_lds_size =
+            align(shader->ngg.info.esgs_lds_size, 64); /* align to 256B in dword units */
    } else if (sscreen->info.gfx_level >= GFX9 && sel->stage == MESA_SHADER_GEOMETRY) {
-      ac_legacy_gs_compute_subgroup_info(sel->info.base.gs.input_primitive,
-                                         sel->info.base.gs.vertices_out,
-                                         sel->info.base.gs.invocations,
-                                         shader->previous_stage_sel->info.esgs_vertex_stride,
-                                         &shader->gs_info);
+      ac_legacy_gs_compute_subgroup_info(
+         sel->info.base.gs.input_primitive, sel->info.base.gs.vertices_out,
+         sel->info.base.gs.invocations, shader->previous_stage_sel->info.esgs_vertex_stride,
+         &shader->gs_info);
    } else if (sel->stage == MESA_SHADER_MESH) {
       si_init_mesh_shader_ngg_info(shader);
    }
@@ -2150,7 +2172,8 @@ bool si_create_shader_variant(struct si_screen *sscreen, struct ac_llvm_compiler
    return ok;
 }
 
-void si_shader_destroy(struct si_shader *shader)
+void
+si_shader_destroy(struct si_shader *shader)
 {
    si_resource_reference(&shader->bo, NULL);
 

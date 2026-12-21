@@ -5,22 +5,22 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_gfx.h"
-#include "si_pipe.h"
 #include "util/format/u_format.h"
+#include "util/hash_table.h"
 #include "util/u_log.h"
 #include "util/u_surface.h"
-#include "util/hash_table.h"
 #include "ac_nir_meta.h"
+#include "si_gfx.h"
+#include "si_pipe.h"
 
-enum
-{
+enum {
    SI_COPY = SI_SAVE_FRAMEBUFFER | SI_SAVE_TEXTURES | SI_DISABLE_RENDER_COND,
    SI_BLIT = SI_SAVE_FRAMEBUFFER | SI_SAVE_TEXTURES,
    SI_DECOMPRESS = SI_SAVE_FRAMEBUFFER | SI_DISABLE_RENDER_COND,
 };
 
-void si_blitter_begin(struct si_context *sctx, enum si_blitter_op op)
+void
+si_blitter_begin(struct si_context *sctx, enum si_blitter_op op)
 {
    util_blitter_save_vertex_buffers(sctx->blitter, sctx->vertex_buffer,
                                     sctx->vertex_elements->num_vertex_buffers);
@@ -81,7 +81,8 @@ void si_blitter_begin(struct si_context *sctx, enum si_blitter_op op)
    sctx->blitter_running = true;
 }
 
-void si_blitter_end(struct si_context *sctx)
+void
+si_blitter_end(struct si_context *sctx)
 {
    sctx->blitter_running = false;
 
@@ -113,15 +114,16 @@ void si_blitter_end(struct si_context *sctx)
    si_update_ps_colorbuf0_slot(sctx);
 }
 
-static unsigned u_max_sample(struct pipe_resource *r)
+static unsigned
+u_max_sample(struct pipe_resource *r)
 {
    return r->nr_samples ? r->nr_samples - 1 : 0;
 }
 
-static unsigned si_blit_dbcb_copy(struct si_context *sctx, struct si_texture *src,
-                                  struct si_texture *dst, unsigned planes, unsigned level_mask,
-                                  unsigned first_layer, unsigned last_layer, unsigned first_sample,
-                                  unsigned last_sample)
+static unsigned
+si_blit_dbcb_copy(struct si_context *sctx, struct si_texture *src, struct si_texture *dst,
+                  unsigned planes, unsigned level_mask, unsigned first_layer, unsigned last_layer,
+                  unsigned first_sample, unsigned last_sample)
 {
    struct pipe_surface zsurf = {0}, cbsurf;
    unsigned layer, sample, checked_last_layer, max_layer;
@@ -188,10 +190,10 @@ static unsigned si_blit_dbcb_copy(struct si_context *sctx, struct si_texture *sr
 
 /* Helper function for si_blit_decompress_zs_in_place.
  */
-static void si_blit_decompress_zs_planes_in_place(struct si_context *sctx,
-                                                  struct si_texture *texture, unsigned planes,
-                                                  unsigned level_mask, unsigned first_layer,
-                                                  unsigned last_layer)
+static void
+si_blit_decompress_zs_planes_in_place(struct si_context *sctx, struct si_texture *texture,
+                                      unsigned planes, unsigned level_mask, unsigned first_layer,
+                                      unsigned last_layer)
 {
    struct pipe_surface zsurf = {0};
    unsigned layer, max_layer, checked_last_layer;
@@ -254,9 +256,10 @@ static void si_blit_decompress_zs_planes_in_place(struct si_context *sctx,
 /* Helper function of si_flush_depth_texture: decompress the given levels
  * of Z and/or S planes in place.
  */
-static void si_blit_decompress_zs_in_place(struct si_context *sctx, struct si_texture *texture,
-                                           unsigned levels_z, unsigned levels_s,
-                                           unsigned first_layer, unsigned last_layer)
+static void
+si_blit_decompress_zs_in_place(struct si_context *sctx, struct si_texture *texture,
+                               unsigned levels_z, unsigned levels_s, unsigned first_layer,
+                               unsigned last_layer)
 {
    unsigned both = levels_z & levels_s;
 
@@ -280,9 +283,10 @@ static void si_blit_decompress_zs_in_place(struct si_context *sctx, struct si_te
    }
 }
 
-static void si_decompress_depth(struct si_context *sctx, struct si_texture *tex,
-                                unsigned required_planes, unsigned first_level, unsigned last_level,
-                                unsigned first_layer, unsigned last_layer)
+static void
+si_decompress_depth(struct si_context *sctx, struct si_texture *tex, unsigned required_planes,
+                    unsigned first_level, unsigned last_level, unsigned first_layer,
+                    unsigned last_layer)
 {
    unsigned inplace_planes = 0;
    unsigned copy_planes = 0;
@@ -381,8 +385,7 @@ static void si_decompress_depth(struct si_context *sctx, struct si_texture *tex,
        */
       if (has_htile && !tc_compat_htile &&
           /* We can only transition the whole buffer in one clear, so no mipmapping: */
-          tex->buffer.b.b.last_level == 0 &&
-          tex->surface.flags & RADEON_SURF_TC_COMPATIBLE_HTILE &&
+          tex->buffer.b.b.last_level == 0 && tex->surface.flags & RADEON_SURF_TC_COMPATIBLE_HTILE &&
           (inplace_planes & PIPE_MASK_Z || !tex->htile_stencil_disabled))
          tex->enable_tc_compatible_htile_next_clear = true;
 
@@ -399,8 +402,8 @@ static void si_decompress_depth(struct si_context *sctx, struct si_texture *tex,
       si_make_CB_shader_coherent(sctx, tex->buffer.b.b.nr_samples, false, true /* no DCC */);
 }
 
-static void si_decompress_sampler_depth_textures(struct si_context *sctx,
-                                                 struct si_samplers *textures)
+static void
+si_decompress_sampler_depth_textures(struct si_context *sctx, struct si_samplers *textures)
 {
    unsigned i;
    unsigned mask = textures->needs_depth_decompress_mask;
@@ -427,10 +430,10 @@ static void si_decompress_sampler_depth_textures(struct si_context *sctx,
    }
 }
 
-static void si_blit_decompress_color(struct si_context *sctx, struct si_texture *tex,
-                                     unsigned first_level, unsigned last_level,
-                                     unsigned first_layer, unsigned last_layer,
-                                     bool need_dcc_decompress, bool need_fmask_expand)
+static void
+si_blit_decompress_color(struct si_context *sctx, struct si_texture *tex, unsigned first_level,
+                         unsigned last_level, unsigned first_layer, unsigned last_layer,
+                         bool need_dcc_decompress, bool need_fmask_expand)
 {
    void *custom_blend;
    unsigned layer, checked_last_layer, max_layer;
@@ -507,18 +510,18 @@ static void si_blit_decompress_color(struct si_context *sctx, struct si_texture 
 
          if (custom_blend == sctx->custom_blend_fmask_decompress ||
              custom_blend == sctx->custom_blend_dcc_decompress) {
-            /* On GFX6-8, the CB FMASK cache writes corrupted data if cache lines are flushed after their
-            * context has been retired. To avoid this, we must flush the CB metadata caches immediately
-            * after every FMASK decompress.
-            */
+            /* On GFX6-8, the CB FMASK cache writes corrupted data if cache lines are flushed after
+             * their context has been retired. To avoid this, we must flush the CB metadata caches
+             * immediately after every FMASK decompress.
+             */
             if (sctx->gfx_level <= GFX8 && custom_blend == sctx->custom_blend_fmask_decompress)
                si_emit_barrier_direct(sctx, AC_BARRIER_SYNC_AND_INV_CB);
             else
                si_set_barrier_flags(sctx, AC_BARRIER_SYNC_AND_INV_CB);
          }
 
-         /* When running FMASK decompression with DCC, we need to run the "eliminate fast clear" pass
-          * separately because FMASK decompression doesn't eliminate DCC fast clear. This makes
+         /* When running FMASK decompression with DCC, we need to run the "eliminate fast clear"
+          * pass separately because FMASK decompression doesn't eliminate DCC fast clear. This makes
           * render->texture transitions more expensive. It can be disabled by
           * allow_dcc_msaa_clear_to_reg_for_bpp.
           *
@@ -526,10 +529,10 @@ static void si_blit_decompress_color(struct si_context *sctx, struct si_texture 
           *       to disable both the FMASK decompression and fast clear elimination passes.
           */
          if (sctx->screen->allow_dcc_msaa_clear_to_reg_for_bpp[util_logbase2(tex->surface.bpe)] &&
-             custom_blend == sctx->custom_blend_fmask_decompress &&
-             vi_dcc_enabled(tex, level)) {
+             custom_blend == sctx->custom_blend_fmask_decompress && vi_dcc_enabled(tex, level)) {
             si_blitter_begin(sctx, SI_DECOMPRESS);
-            util_blitter_custom_color(sctx->blitter, &cbsurf, sctx->custom_blend_eliminate_fastclear);
+            util_blitter_custom_color(sctx->blitter, &cbsurf,
+                                      sctx->custom_blend_eliminate_fastclear);
             si_blitter_end(sctx);
          }
       }
@@ -559,15 +562,14 @@ expand_fmask:
    }
 }
 
-static void si_decompress_color_texture(struct si_context *sctx, struct si_texture *tex,
-                                        unsigned first_level, unsigned last_level,
-                                        bool need_fmask_expand)
+static void
+si_decompress_color_texture(struct si_context *sctx, struct si_texture *tex, unsigned first_level,
+                            unsigned last_level, bool need_fmask_expand)
 {
    assert(sctx->gfx_level < GFX11);
 
    /* CMASK or DCC can be discarded and we can still end up here. */
-   if (!tex->cmask_buffer && !tex->surface.fmask_size &&
-       !vi_dcc_enabled(tex, first_level))
+   if (!tex->cmask_buffer && !tex->surface.fmask_size && !vi_dcc_enabled(tex, first_level))
       return;
 
    si_blit_decompress_color(sctx, tex, first_level, last_level, 0,
@@ -575,8 +577,8 @@ static void si_decompress_color_texture(struct si_context *sctx, struct si_textu
                             need_fmask_expand);
 }
 
-static void si_decompress_sampler_color_textures(struct si_context *sctx,
-                                                 struct si_samplers *textures)
+static void
+si_decompress_sampler_color_textures(struct si_context *sctx, struct si_samplers *textures)
 {
    unsigned i;
    unsigned mask = textures->needs_color_decompress_mask;
@@ -599,7 +601,8 @@ static void si_decompress_sampler_color_textures(struct si_context *sctx,
    }
 }
 
-static void si_decompress_image_color_textures(struct si_context *sctx, struct si_images *images)
+static void
+si_decompress_image_color_textures(struct si_context *sctx, struct si_images *images)
 {
    unsigned i;
    unsigned mask = images->needs_color_decompress_mask;
@@ -622,9 +625,10 @@ static void si_decompress_image_color_textures(struct si_context *sctx, struct s
    }
 }
 
-static void si_check_render_feedback_texture(struct si_context *sctx, struct si_texture *tex,
-                                             unsigned first_level, unsigned last_level,
-                                             unsigned first_layer, unsigned last_layer)
+static void
+si_check_render_feedback_texture(struct si_context *sctx, struct si_texture *tex,
+                                 unsigned first_level, unsigned last_level, unsigned first_layer,
+                                 unsigned last_layer)
 {
    bool render_feedback = false;
 
@@ -651,8 +655,9 @@ static void si_check_render_feedback_texture(struct si_context *sctx, struct si_
       si_texture_disable_dcc(sctx, tex);
 }
 
-static void si_check_render_feedback_textures(struct si_context *sctx, struct si_samplers *textures,
-                                              uint32_t in_use_mask)
+static void
+si_check_render_feedback_textures(struct si_context *sctx, struct si_samplers *textures,
+                                  uint32_t in_use_mask)
 {
    uint32_t mask = textures->enabled_mask & in_use_mask;
 
@@ -675,8 +680,9 @@ static void si_check_render_feedback_textures(struct si_context *sctx, struct si
    }
 }
 
-static void si_check_render_feedback_images(struct si_context *sctx, struct si_images *images,
-                                            uint32_t in_use_mask)
+static void
+si_check_render_feedback_images(struct si_context *sctx, struct si_images *images,
+                                uint32_t in_use_mask)
 {
    uint32_t mask = images->enabled_mask & in_use_mask;
 
@@ -699,7 +705,8 @@ static void si_check_render_feedback_images(struct si_context *sctx, struct si_i
    }
 }
 
-static void si_check_render_feedback_resident_textures(struct si_context *sctx)
+static void
+si_check_render_feedback_resident_textures(struct si_context *sctx)
 {
    assert(sctx->gfx_level < GFX12);
 
@@ -718,7 +725,8 @@ static void si_check_render_feedback_resident_textures(struct si_context *sctx)
    }
 }
 
-static void si_check_render_feedback_resident_images(struct si_context *sctx)
+static void
+si_check_render_feedback_resident_images(struct si_context *sctx)
 {
    assert(sctx->gfx_level < GFX12);
 
@@ -737,7 +745,8 @@ static void si_check_render_feedback_resident_images(struct si_context *sctx)
    }
 }
 
-static void si_check_render_feedback(struct si_context *sctx)
+static void
+si_check_render_feedback(struct si_context *sctx)
 {
    assert(sctx->gfx_level < GFX12);
 
@@ -765,7 +774,8 @@ static void si_check_render_feedback(struct si_context *sctx)
    sctx->need_check_render_feedback = false;
 }
 
-static void si_decompress_resident_color_textures(struct si_context *sctx)
+static void
+si_decompress_resident_color_textures(struct si_context *sctx)
 {
    assert(sctx->gfx_level < GFX11);
 
@@ -779,7 +789,8 @@ static void si_decompress_resident_color_textures(struct si_context *sctx)
    }
 }
 
-static void si_decompress_resident_depth_textures(struct si_context *sctx)
+static void
+si_decompress_resident_depth_textures(struct si_context *sctx)
 {
    util_dynarray_foreach (&sctx->resident_tex_needs_depth_decompress, struct si_texture_handle *,
                           tex_handle) {
@@ -793,7 +804,8 @@ static void si_decompress_resident_depth_textures(struct si_context *sctx)
    }
 }
 
-static void si_decompress_resident_images(struct si_context *sctx)
+static void
+si_decompress_resident_images(struct si_context *sctx)
 {
    assert(sctx->gfx_level < GFX11);
 
@@ -807,7 +819,8 @@ static void si_decompress_resident_images(struct si_context *sctx)
    }
 }
 
-void gfx6_decompress_textures(struct si_context *sctx, unsigned shader_mask)
+void
+gfx6_decompress_textures(struct si_context *sctx, unsigned shader_mask)
 {
    unsigned compressed_colortex_counter, mask;
 
@@ -848,22 +861,23 @@ void gfx6_decompress_textures(struct si_context *sctx, unsigned shader_mask)
    if (shader_mask & BITFIELD_BIT(MESA_SHADER_FRAGMENT)) {
       if (sctx->ps_uses_fbfetch) {
          struct pipe_surface *cb0 = &sctx->framebuffer.state.cbufs[0];
-         si_decompress_color_texture(sctx, (struct si_texture *)cb0->texture,
-                                     cb0->first_layer, cb0->last_layer, false);
+         si_decompress_color_texture(sctx, (struct si_texture *)cb0->texture, cb0->first_layer,
+                                     cb0->last_layer, false);
       }
 
       si_check_render_feedback(sctx);
    }
 }
 
-void gfx11_decompress_textures(struct si_context *sctx, unsigned shader_mask)
+void
+gfx11_decompress_textures(struct si_context *sctx, unsigned shader_mask)
 {
    if (sctx->blitter_running)
       return;
 
    /* Decompress depth textures if needed. */
    unsigned mask = sctx->shader_needs_decompress_mask & shader_mask;
-   u_foreach_bit(i, mask) {
+   u_foreach_bit (i, mask) {
       assert(sctx->samplers[i].needs_depth_decompress_mask);
       si_decompress_sampler_depth_textures(sctx, &sctx->samplers[i]);
    }
@@ -880,9 +894,10 @@ void gfx11_decompress_textures(struct si_context *sctx, unsigned shader_mask)
  * blitting if any decompression is needed.
  * The driver doesn't decompress resources automatically while u_blitter is
  * rendering. */
-void si_decompress_subresource(struct pipe_context *ctx, struct pipe_resource *tex, unsigned planes,
-                               unsigned level, unsigned first_layer, unsigned last_layer,
-                               bool need_fmask_expand)
+void
+si_decompress_subresource(struct pipe_context *ctx, struct pipe_resource *tex, unsigned planes,
+                          unsigned level, unsigned first_layer, unsigned last_layer,
+                          bool need_fmask_expand)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_texture *stex = (struct si_texture *)tex;
@@ -905,8 +920,7 @@ void si_decompress_subresource(struct pipe_context *ctx, struct pipe_resource *t
          si_fb_barrier_after_rendering(sctx, SI_FB_BARRIER_SYNC_DB);
 
       si_decompress_depth(sctx, stex, planes, level, level, first_layer, last_layer);
-   } else if (stex->surface.fmask_size || stex->cmask_buffer ||
-              vi_dcc_enabled(stex, level)) {
+   } else if (stex->surface.fmask_size || stex->cmask_buffer || vi_dcc_enabled(stex, level)) {
       /* If we've rendered into the framebuffer and it's a blitting
        * source, make sure the decompression pass is invoked
        * by dirtying the framebuffer.
@@ -924,10 +938,10 @@ void si_decompress_subresource(struct pipe_context *ctx, struct pipe_resource *t
    }
 }
 
-void si_resource_copy_region(struct pipe_context *ctx, struct pipe_resource *dst,
-                             unsigned dst_level, unsigned dstx, unsigned dsty, unsigned dstz,
-                             struct pipe_resource *src, unsigned src_level,
-                             const struct pipe_box *src_box)
+void
+si_resource_copy_region(struct pipe_context *ctx, struct pipe_resource *dst, unsigned dst_level,
+                        unsigned dstx, unsigned dsty, unsigned dstz, struct pipe_resource *src,
+                        unsigned src_level, const struct pipe_box *src_box)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -945,10 +959,10 @@ void si_resource_copy_region(struct pipe_context *ctx, struct pipe_resource *dst
    si_gfx_copy_image(sctx, dst, dst_level, dstx, dsty, dstz, src, src_level, src_box);
 }
 
-void si_gfx_copy_image(struct si_context *sctx, struct pipe_resource *dst,
-                       unsigned dst_level, unsigned dstx, unsigned dsty, unsigned dstz,
-                       struct pipe_resource *src, unsigned src_level,
-                       const struct pipe_box *src_box)
+void
+si_gfx_copy_image(struct si_context *sctx, struct pipe_resource *dst, unsigned dst_level,
+                  unsigned dstx, unsigned dsty, unsigned dstz, struct pipe_resource *src,
+                  unsigned src_level, const struct pipe_box *src_box)
 {
    struct si_texture *ssrc = (struct si_texture *)src;
    struct pipe_surface dst_surf;
@@ -998,8 +1012,8 @@ void si_gfx_copy_image(struct si_context *sctx, struct pipe_resource *dst,
          dst_surf.format = src_templ.format = PIPE_FORMAT_R32G32B32A32_UINT;
          break;
       default:
-         mesa_loge("Unhandled format %s with blocksize %u",
-                   util_format_short_name(src->format), ssrc->surface.bpe);
+         mesa_loge("Unhandled format %s with blocksize %u", util_format_short_name(src->format),
+                   ssrc->surface.bpe);
          assert(0);
       }
    }
@@ -1022,27 +1036,27 @@ void si_gfx_copy_image(struct si_context *sctx, struct pipe_resource *dst,
    /* Copy. */
    si_blitter_begin(sctx, SI_COPY);
    util_blitter_blit_generic(sctx->blitter, &dst_surf, &dstbox, src_view, src_box, src->width0,
-                             src->height0, PIPE_MASK_RGBAZS, PIPE_TEX_FILTER_NEAREST, NULL,
-                             false, false, 0, NULL);
+                             src->height0, PIPE_MASK_RGBAZS, PIPE_TEX_FILTER_NEAREST, NULL, false,
+                             false, 0, NULL);
    si_blitter_end(sctx);
 
    pipe_sampler_view_reference(&src_view, NULL);
 }
 
-static void si_blit(struct pipe_context *ctx, const struct pipe_blit_info *info)
+static void
+si_blit(struct pipe_context *ctx, const struct pipe_blit_info *info)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_texture *sdst = (struct si_texture *)info->dst.resource;
 
-   if (sctx->gfx_level >= GFX7 &&
-       (info->dst.resource->bind & PIPE_BIND_PRIME_BLIT_DST) && sdst->surface.is_linear &&
+   if (sctx->gfx_level >= GFX7 && (info->dst.resource->bind & PIPE_BIND_PRIME_BLIT_DST) &&
+       sdst->surface.is_linear &&
        /* Use SDMA or async compute when copying to a DRI_PRIME imported linear surface. */
        info->dst.box.x == 0 && info->dst.box.y == 0 && info->dst.box.z == 0 &&
        info->src.box.x == 0 && info->src.box.y == 0 && info->src.box.z == 0 &&
        info->dst.level == 0 && info->src.level == 0 &&
        info->src.box.width == info->dst.resource->width0 &&
-       info->src.box.height == info->dst.resource->height0 &&
-       info->src.box.depth == 1 &&
+       info->src.box.height == info->dst.resource->height0 && info->src.box.depth == 1 &&
        util_can_blit_via_copy_region(info, true, sctx->render_cond != NULL)) {
       struct si_texture *ssrc = (struct si_texture *)info->src.resource;
 
@@ -1058,10 +1072,10 @@ static void si_blit(struct pipe_context *ctx, const struct pipe_blit_info *info)
          si_init_aux_async_compute_ctx(sscreen);
 
       if (sscreen->async_compute_context) {
-         si_compute_copy_image((struct si_context*)sctx->screen->async_compute_context,
+         si_compute_copy_image((struct si_context *)sctx->screen->async_compute_context,
                                info->dst.resource, 0, info->src.resource, 0, 0, 0, 0,
                                &info->src.box, false);
-         si_flush_gfx_cs((struct si_context*)sctx->screen->async_compute_context, 0, NULL);
+         si_flush_gfx_cs((struct si_context *)sctx->screen->async_compute_context, 0, NULL);
          simple_mtx_unlock(&sscreen->async_compute_context_lock);
          return;
       }
@@ -1078,7 +1092,8 @@ static void si_blit(struct pipe_context *ctx, const struct pipe_blit_info *info)
    si_gfx_blit(ctx, info);
 }
 
-void si_gfx_blit(struct pipe_context *ctx, const struct pipe_blit_info *info)
+void
+si_gfx_blit(struct pipe_context *ctx, const struct pipe_blit_info *info)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -1091,8 +1106,7 @@ void si_gfx_blit(struct pipe_context *ctx, const struct pipe_blit_info *info)
    vi_disable_dcc_if_incompatible_format(sctx, info->dst.resource, info->dst.level,
                                          info->dst.format);
    si_decompress_subresource(ctx, info->src.resource, PIPE_MASK_RGBAZS, info->src.level,
-                             info->src.box.z, info->src.box.z + info->src.box.depth - 1,
-                             false);
+                             info->src.box.z, info->src.box.z + info->src.box.depth - 1, false);
 
    if (unlikely(si_is_sqtt_active(sctx)))
       sctx->sqtt.next_event = EventCmdBlitImage;
@@ -1101,10 +1115,8 @@ void si_gfx_blit(struct pipe_context *ctx, const struct pipe_blit_info *info)
    void *fs = NULL;
    if (!util_format_is_depth_or_stencil(info->dst.resource->format) &&
        !util_format_is_depth_or_stencil(info->src.resource->format) &&
-       !util_format_is_pure_integer(info->dst.format) &&
-       info->dst.resource->nr_samples <= 1 &&
-       info->src.resource->nr_samples >= 2 &&
-       !info->sample0_only &&
+       !util_format_is_pure_integer(info->dst.format) && info->dst.resource->nr_samples <= 1 &&
+       info->src.resource->nr_samples >= 2 && !info->sample0_only &&
        (info->filter == PIPE_TEX_FILTER_NEAREST ||
         /* No scaling */
         (info->dst.box.width == abs(info->src.box.width) &&
@@ -1168,9 +1180,10 @@ void si_gfx_blit(struct pipe_context *ctx, const struct pipe_blit_info *info)
    si_blitter_end(sctx);
 }
 
-static bool si_generate_mipmap(struct pipe_context *ctx, struct pipe_resource *tex,
-                               enum pipe_format format, unsigned base_level, unsigned last_level,
-                               unsigned first_layer, unsigned last_layer)
+static bool
+si_generate_mipmap(struct pipe_context *ctx, struct pipe_resource *tex, enum pipe_format format,
+                   unsigned base_level, unsigned last_level, unsigned first_layer,
+                   unsigned last_layer)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_texture *stex = (struct si_texture *)tex;
@@ -1199,7 +1212,8 @@ static bool si_generate_mipmap(struct pipe_context *ctx, struct pipe_resource *t
    return true;
 }
 
-static void si_flush_resource(struct pipe_context *ctx, struct pipe_resource *res)
+static void
+si_flush_resource(struct pipe_context *ctx, struct pipe_resource *res)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_texture *tex = (struct si_texture *)res;
@@ -1208,8 +1222,8 @@ static void si_flush_resource(struct pipe_context *ctx, struct pipe_resource *re
       return;
 
    if (!tex->is_depth && (tex->cmask_buffer || vi_dcc_enabled(tex, 0))) {
-      si_blit_decompress_color(sctx, tex, 0, res->last_level, 0, util_max_layer(res, 0),
-                               false, false);
+      si_blit_decompress_color(sctx, tex, 0, res->last_level, 0, util_max_layer(res, 0), false,
+                               false);
 
       if (tex->surface.display_dcc_offset && tex->displayable_dcc_dirty) {
          si_retile_dcc(sctx, tex);
@@ -1218,18 +1232,20 @@ static void si_flush_resource(struct pipe_context *ctx, struct pipe_resource *re
    }
 }
 
-void si_flush_implicit_resources(struct si_context *sctx)
+void
+si_flush_implicit_resources(struct si_context *sctx)
 {
    assert(sctx->gfx_level < GFX12);
 
-   hash_table_foreach(sctx->dirty_implicit_resources, entry) {
+   hash_table_foreach (sctx->dirty_implicit_resources, entry) {
       si_flush_resource(&sctx->b, entry->data);
       pipe_resource_reference((struct pipe_resource **)&entry->data, NULL);
    }
    _mesa_hash_table_clear(sctx->dirty_implicit_resources, NULL);
 }
 
-void si_decompress_dcc(struct si_context *sctx, struct si_texture *tex)
+void
+si_decompress_dcc(struct si_context *sctx, struct si_texture *tex)
 {
    assert(sctx->gfx_level < GFX12);
    assert(!tex->is_depth);
@@ -1246,7 +1262,8 @@ void si_decompress_dcc(struct si_context *sctx, struct si_texture *tex)
                             util_max_layer(&tex->buffer.b.b, 0), true, false);
 }
 
-void si_init_blit_functions(struct si_context *sctx)
+void
+si_init_blit_functions(struct si_context *sctx)
 {
    sctx->b.resource_copy_region = si_resource_copy_region;
 

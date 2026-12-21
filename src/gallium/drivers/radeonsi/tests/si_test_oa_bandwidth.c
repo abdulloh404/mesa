@@ -2,11 +2,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "ac_nir_helpers.h"
+#include "nir_builder.h"
+#include "si_pipe.h"
 #include "si_tests.h"
 #include "si_tests_private.h"
-#include "si_pipe.h"
-#include "nir_builder.h"
-#include "ac_nir_helpers.h"
 
 void
 si_test_oa_bandwidth(struct si_screen *sscreen)
@@ -47,7 +47,8 @@ si_test_oa_bandwidth(struct si_screen *sscreen)
          nir_def *local_id = nir_channel(&b, nir_load_local_invocation_id(&b), 0);
          nir_def *wg_id = nir_channel(&b, nir_load_workgroup_id(&b), 0);
          nir_def *global_id = ac_get_global_ids(&b, 1, 32);
-         nir_def *atomic_address = nir_load_ssbo_address(&b, 1, 64, nir_imm_int(&b, 1), nir_imm_int(&b, 0));
+         nir_def *atomic_address =
+            nir_load_ssbo_address(&b, 1, 64, nir_imm_int(&b, 1), nir_imm_int(&b, 0));
 
          nir_if *if_tid0 = nir_push_if(&b, nir_ieq(&b, local_id, nir_imm_int(&b, 0)));
 
@@ -57,30 +58,33 @@ si_test_oa_bandwidth(struct si_screen *sscreen)
                                                          ordered_id, atomic_src);
 
          if (SHADER_DEBUG_LOG) {
-            ac_nir_store_debug_log_amd(&b, sctx->gfx_level, nir_vec4(&b, ordered_id, count,
-                                                                     nir_imm_int(&b, 0), nir_imm_int(&b, 0)));
+            ac_nir_store_debug_log_amd(
+               &b, sctx->gfx_level,
+               nir_vec4(&b, ordered_id, count, nir_imm_int(&b, 0), nir_imm_int(&b, 0)));
          }
 
          nir_store_shared(&b, nir_imm_int(&b, 0), nir_imm_int(&b, 0));
          nir_pop_if(&b, if_tid0);
 
-         nir_barrier(&b, .execution_scope=SCOPE_WORKGROUP, .memory_scope=SCOPE_WORKGROUP,
-                     .memory_semantics=NIR_MEMORY_ACQ_REL, .memory_modes=nir_var_mem_shared);
+         nir_barrier(&b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+                     .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared);
          nir_def *loaded_zero = nir_load_shared(&b, 1, 32, nir_imm_int(&b, 0));
 
          /* Convert the global thread ID into bytes. */
          for (unsigned i = 0; i < DIV_ROUND_UP(num_dwords_per_thread, 4); i++) {
-            nir_def *offset = nir_iadd_imm(&b, nir_imul_imm(&b, global_id, 4 * num_dwords_per_thread), i * 16);
+            nir_def *offset =
+               nir_iadd_imm(&b, nir_imul_imm(&b, global_id, 4 * num_dwords_per_thread), i * 16);
             offset = nir_iadd(&b, offset, loaded_zero);
-            nir_store_ssbo(&b, nir_imm_zero(&b, MIN2(4, num_dwords_per_thread), 32), nir_imm_int(&b, 0), offset,
-                           .access = ACCESS_RESTRICT);
+            nir_store_ssbo(&b, nir_imm_zero(&b, MIN2(4, num_dwords_per_thread), 32),
+                           nir_imm_int(&b, 0), offset, .access = ACCESS_RESTRICT);
          }
 
          void *shader = si_create_shader_state(sctx, b.shader);
          ctx->bind_compute_state(ctx, shader);
 
-         unsigned wave_size = ((struct si_compute*)shader)->shader.wave_size;
-         sctx->cs_max_waves_per_sh = debug_get_num_option("max_wg_per_sa", 8) * (block_size / wave_size);
+         unsigned wave_size = ((struct si_compute *)shader)->shader.wave_size;
+         sctx->cs_max_waves_per_sh =
+            debug_get_num_option("max_wg_per_sa", 8) * (block_size / wave_size);
          assert(sctx->cs_max_waves_per_sh);
 
          struct pipe_grid_info info = {};
@@ -98,7 +102,8 @@ si_test_oa_bandwidth(struct si_screen *sscreen)
          for (unsigned i = 0; i < num_warmup_repeats + num_repeats; i++) {
             uint32_t clear_value = 0;
             si_barrier_before_simple_buffer_op(sctx, 0, sb2.buffer, NULL);
-            si_clear_buffer(sctx, sb2.buffer, 0, 8, &clear_value, 4, SI_AUTO_SELECT_CLEAR_METHOD, false);
+            si_clear_buffer(sctx, sb2.buffer, 0, 8, &clear_value, 4, SI_AUTO_SELECT_CLEAR_METHOD,
+                            false);
             si_barrier_after_simple_buffer_op(sctx, 0, sb2.buffer, NULL);
 
             if (i >= num_warmup_repeats)
@@ -110,11 +115,13 @@ si_test_oa_bandwidth(struct si_screen *sscreen)
                ctx->end_query(ctx, q);
                ctx->get_query_result(ctx, q, true, &result);
 
-               total[util_logbase2(num_dwords_per_thread)][util_logbase2(block_size) - 5].u64 += result.u64;
+               total[util_logbase2(num_dwords_per_thread)][util_logbase2(block_size) - 5].u64 +=
+                  result.u64;
             }
          }
 
-         total[util_logbase2(num_dwords_per_thread)][util_logbase2(block_size) - 5].u64 /= num_repeats;
+         total[util_logbase2(num_dwords_per_thread)][util_logbase2(block_size) - 5].u64 /=
+            num_repeats;
       }
    }
 

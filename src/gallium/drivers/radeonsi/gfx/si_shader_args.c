@@ -2,11 +2,12 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_shader_internal.h"
 #include "si_pipe.h"
+#include "si_shader_internal.h"
 
-static void declare_streamout_params(struct si_shader_args *args, struct si_shader *shader,
-                                     const shader_info *info)
+static void
+declare_streamout_params(struct si_shader_args *args, struct si_shader *shader,
+                         const shader_info *info)
 {
    if (shader->selector->screen->info.gfx_level >= GFX11) {
       /* NGG streamout. */
@@ -32,8 +33,9 @@ static void declare_streamout_params(struct si_shader_args *args, struct si_shad
    }
 }
 
-static void declare_const_and_shader_buffers(struct si_shader_args *args, struct si_shader *shader,
-                                             const shader_info *info, bool assign_params)
+static void
+declare_const_and_shader_buffers(struct si_shader_args *args, struct si_shader *shader,
+                                 const shader_info *info, bool assign_params)
 {
    enum ac_arg_type const_shader_buf_type;
 
@@ -47,28 +49,30 @@ static void declare_const_and_shader_buffers(struct si_shader_args *args, struct
       assign_params ? &args->const_and_shader_buffers : &args->other_const_and_shader_buffers);
 }
 
-static void declare_samplers_and_images(struct si_shader_args *args, bool assign_params)
+static void
+declare_samplers_and_images(struct si_shader_args *args, bool assign_params)
 {
    ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_CONST_ADDR,
               assign_params ? &args->samplers_and_images : &args->other_samplers_and_images);
 }
 
-static void declare_per_stage_desc_pointers(struct si_shader_args *args, struct si_shader *shader,
-                                            const shader_info *info, bool assign_params)
+static void
+declare_per_stage_desc_pointers(struct si_shader_args *args, struct si_shader *shader,
+                                const shader_info *info, bool assign_params)
 {
    declare_const_and_shader_buffers(args, shader, info, assign_params);
    declare_samplers_and_images(args, assign_params);
 }
 
-static void declare_global_desc_pointers(struct si_shader_args *args)
+static void
+declare_global_desc_pointers(struct si_shader_args *args)
 {
    ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_CONST_ADDR, &args->internal_bindings);
-   ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_CONST_ADDR,
-              &args->bindless_samplers_and_images);
+   ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_CONST_ADDR, &args->bindless_samplers_and_images);
 }
 
-static void declare_vb_descriptor_input_sgprs(struct si_shader_args *args,
-                                              struct si_shader *shader)
+static void
+declare_vb_descriptor_input_sgprs(struct si_shader_args *args, struct si_shader *shader)
 {
    ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_CONST_ADDR, &args->ac.vertex_buffers);
 
@@ -103,7 +107,8 @@ static void declare_vb_descriptor_input_sgprs(struct si_shader_args *args,
    }
 }
 
-static void declare_vs_input_vgprs(struct si_shader_args *args, struct si_shader *shader)
+static void
+declare_vs_input_vgprs(struct si_shader_args *args, struct si_shader *shader)
 {
    ac_add_arg(&args->ac, AC_ARG_VGPR, 1, AC_ARG_VALUE, &args->ac.vertex_id);
 
@@ -136,17 +141,17 @@ static void declare_vs_input_vgprs(struct si_shader_args *args, struct si_shader
    }
 }
 
-static void declare_vs_blit_inputs(struct si_shader *shader, struct si_shader_args *args,
-                                   const shader_info *info)
+static void
+declare_vs_blit_inputs(struct si_shader *shader, struct si_shader_args *args,
+                       const shader_info *info)
 {
    bool has_attribute_ring_address = shader->selector->screen->info.gfx_level >= GFX11;
 
    ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_VALUE, &args->vs_blit_inputs); /* i16 x1, y1 */
    ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_VALUE, NULL);                  /* i16 x1, y1 */
-   ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_VALUE, NULL);                /* depth */
+   ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_VALUE, NULL);                  /* depth */
 
-   if (info->vs.blit_sgprs_amd ==
-       SI_VS_BLIT_SGPRS_POS_TEXCOORD + has_attribute_ring_address) {
+   if (info->vs.blit_sgprs_amd == SI_VS_BLIT_SGPRS_POS_TEXCOORD + has_attribute_ring_address) {
       ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_VALUE, NULL); /* texcoord.x1 */
       ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_VALUE, NULL); /* texcoord.y1 */
       ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_VALUE, NULL); /* texcoord.x2 */
@@ -158,7 +163,8 @@ static void declare_vs_blit_inputs(struct si_shader *shader, struct si_shader_ar
    }
 }
 
-static void declare_tes_input_vgprs(struct si_shader_args *args)
+static void
+declare_tes_input_vgprs(struct si_shader_args *args)
 {
    ac_add_arg(&args->ac, AC_ARG_VGPR, 1, AC_ARG_VALUE, &args->ac.tes_u);
    ac_add_arg(&args->ac, AC_ARG_VGPR, 1, AC_ARG_VALUE, &args->ac.tes_v);
@@ -172,15 +178,16 @@ enum {
    SI_SHADER_MERGED_VERTEX_OR_TESSEVAL_GEOMETRY,
 };
 
-static void si_add_arg_checked(struct ac_shader_args *args, enum ac_arg_regfile file, unsigned registers,
-                               enum ac_arg_type type, struct ac_arg *arg, unsigned idx)
+static void
+si_add_arg_checked(struct ac_shader_args *args, enum ac_arg_regfile file, unsigned registers,
+                   enum ac_arg_type type, struct ac_arg *arg, unsigned idx)
 {
    assert(args->arg_count == idx);
    ac_add_arg(args, file, registers, type, arg);
 }
 
-void si_init_shader_args(struct si_shader *shader, struct si_shader_args *args,
-                         const shader_info *info)
+void
+si_init_shader_args(struct si_shader *shader, struct si_shader_args *args, const shader_info *info)
 {
    unsigned i, num_returns, num_return_sgprs;
    unsigned num_prolog_vgprs = 0;
@@ -307,7 +314,8 @@ void si_init_shader_args(struct si_shader *shader, struct si_shader_args *args,
       } else {
          /* TCS inputs are passed via VGPRs from VS. */
          if (shader->key.ge.opt.same_patch_vertices && !info->use_aco_amd) {
-            unsigned num_inputs = util_last_bit64(shader->previous_stage_sel->info.ls_es_outputs_written);
+            unsigned num_inputs =
+               util_last_bit64(shader->previous_stage_sel->info.ls_es_outputs_written);
             for (i = 0; i < num_inputs * 4; i++)
                ac_add_arg(&args->ac, AC_ARG_VGPR, 1, AC_ARG_VALUE, NULL);
          }
@@ -542,8 +550,7 @@ void si_init_shader_args(struct si_shader *shader, struct si_shader_args *args,
       if (shader->info.uses_sysval_workgroup_size)
          ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_VALUE, &args->block_size);
 
-      unsigned cs_user_data_dwords =
-         info->cs.user_data_components_amd;
+      unsigned cs_user_data_dwords = info->cs.user_data_components_amd;
       if (cs_user_data_dwords) {
          ac_add_arg(&args->ac, AC_ARG_SGPR, MIN2(cs_user_data_dwords, 4), AC_ARG_VALUE,
                     &args->cs_user_data[0]);
@@ -565,8 +572,7 @@ void si_init_shader_args(struct si_shader *shader, struct si_shader_args *args,
       for (unsigned i = 0; i < shader->info.cs_num_images_in_user_sgprs; i++) {
          /* On GFX13, image_buffer descriptors are stored as 8 dwords. */
          unsigned num_sgprs =
-            (BITSET_TEST(info->image_buffers, i) &&
-             sel->screen->info.gfx_level < GFX13) ? 4 : 8;
+            (BITSET_TEST(info->image_buffers, i) && sel->screen->info.gfx_level < GFX13) ? 4 : 8;
 
          while (args->ac.num_sgprs_used % num_sgprs != 0)
             ac_add_arg(&args->ac, AC_ARG_SGPR, 1, AC_ARG_VALUE, NULL);
@@ -673,8 +679,8 @@ void si_init_shader_args(struct si_shader *shader, struct si_shader_args *args,
    shader->info.num_input_vgprs -= num_prolog_vgprs;
 }
 
-void si_get_ps_prolog_args(struct si_shader_args *args,
-                           const union si_shader_part_key *key)
+void
+si_get_ps_prolog_args(struct si_shader_args *args, const union si_shader_part_key *key)
 {
    memset(args, 0, sizeof(*args));
 
@@ -709,7 +715,7 @@ void si_get_ps_prolog_args(struct si_shader_args *args,
       ac_add_arg(&args->ac, AC_ARG_VGPR, 1, AC_ARG_VALUE, &args->ac.line_stipple_tex_ena);
 
    /* POS_X|Y|Z|W_FLOAT */
-   u_foreach_bit(i, key->ps_prolog.fragcoord_usage_mask)
+   u_foreach_bit (i, key->ps_prolog.fragcoord_usage_mask)
       ac_add_arg(&args->ac, AC_ARG_VGPR, 1, AC_ARG_VALUE, &args->ac.frag_pos[i]);
 
    ac_add_arg(&args->ac, AC_ARG_VGPR, 1, AC_ARG_VALUE, &args->ac.front_face);
@@ -723,11 +729,10 @@ void si_get_ps_prolog_args(struct si_shader_args *args,
    ac_add_arg(&args->ac, AC_ARG_VGPR, 1, AC_ARG_VALUE, &args->ac.pos_fixed_pt);
 }
 
-void si_get_ps_epilog_args(struct si_shader_args *args,
-                           const union si_shader_part_key *key,
-                           struct ac_arg colors[MAX_DRAW_BUFFERS],
-                           struct ac_arg *depth, struct ac_arg *stencil,
-                           struct ac_arg *sample_mask)
+void
+si_get_ps_epilog_args(struct si_shader_args *args, const union si_shader_part_key *key,
+                      struct ac_arg colors[MAX_DRAW_BUFFERS], struct ac_arg *depth,
+                      struct ac_arg *stencil, struct ac_arg *sample_mask)
 {
    memset(args, 0, sizeof(*args));
 

@@ -2,23 +2,19 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_shader_internal.h"
 #include "nir.h"
+#include "si_shader_internal.h"
 
-bool si_nir_kill_outputs(nir_shader *nir, const union si_shader_key *key)
+bool
+si_nir_kill_outputs(nir_shader *nir, const union si_shader_key *key)
 {
    nir_function_impl *impl = nir_shader_get_entrypoint(nir);
    assert(impl);
-   assert(nir->info.stage <= MESA_SHADER_GEOMETRY ||
-          nir->info.stage == MESA_SHADER_MESH);
+   assert(nir->info.stage <= MESA_SHADER_GEOMETRY || nir->info.stage == MESA_SHADER_MESH);
 
-   if (!key->ge.opt.kill_outputs &&
-       !key->ge.opt.kill_pointsize &&
-       !key->ge.opt.kill_layer &&
-       !key->ge.opt.kill_clip_distances &&
-       !(nir->info.outputs_written & VARYING_BIT_LAYER) &&
-       !key->ge.opt.remove_streamout &&
-       !key->ge.mono.remove_streamout) {
+   if (!key->ge.opt.kill_outputs && !key->ge.opt.kill_pointsize && !key->ge.opt.kill_layer &&
+       !key->ge.opt.kill_clip_distances && !(nir->info.outputs_written & VARYING_BIT_LAYER) &&
+       !key->ge.opt.remove_streamout && !key->ge.mono.remove_streamout) {
       return nir_no_progress(impl);
    }
 
@@ -29,8 +25,8 @@ bool si_nir_kill_outputs(nir_shader *nir, const union si_shader_key *key)
       nir->xfb_info = NULL;
    }
 
-   nir_foreach_block(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_intrinsic)
             continue;
 
@@ -53,8 +49,7 @@ bool si_nir_kill_outputs(nir_shader *nir, const union si_shader_key *key)
             /* Remove the output store if the output is not used as a sysval or varying. */
             if ((sem.no_sysval_output ||
                  !nir_slot_is_sysval_output(sem.location, MESA_SHADER_FRAGMENT)) &&
-                (sem.no_varying ||
-                 !nir_slot_is_varying(sem.location, MESA_SHADER_FRAGMENT))) {
+                (sem.no_varying || !nir_slot_is_varying(sem.location, MESA_SHADER_FRAGMENT))) {
                nir_instr_remove(instr);
                progress = true;
                continue;
@@ -67,8 +62,7 @@ bool si_nir_kill_outputs(nir_shader *nir, const union si_shader_key *key)
          }
 
          if (nir_slot_is_varying(sem.location, MESA_SHADER_FRAGMENT) &&
-             key->ge.opt.kill_outputs &
-             (1ull << si_shader_io_get_unique_index(sem.location)))
+             key->ge.opt.kill_outputs & (1ull << si_shader_io_get_unique_index(sem.location)))
             progress |= nir_remove_varying(intr, MESA_SHADER_FRAGMENT);
 
          switch (sem.location) {
@@ -86,8 +80,8 @@ bool si_nir_kill_outputs(nir_shader *nir, const union si_shader_key *key)
          case VARYING_SLOT_CLIP_DIST1:
             if (key->ge.opt.kill_clip_distances) {
                assert(nir_intrinsic_src_type(intr) == nir_type_float32);
-               unsigned index = (sem.location - VARYING_SLOT_CLIP_DIST0) * 4 +
-                                nir_intrinsic_component(intr);
+               unsigned index =
+                  (sem.location - VARYING_SLOT_CLIP_DIST0) * 4 + nir_intrinsic_component(intr);
 
                if (key->ge.opt.kill_clip_distances & BITFIELD_BIT(index))
                   progress |= nir_remove_sysval_output(intr, MESA_SHADER_FRAGMENT);

@@ -2,8 +2,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_shader_internal.h"
 #include "nir_builder.h"
+#include "si_shader_internal.h"
 
 static bool
 lower_intrinsic_filter(const nir_instr *instr, const void *dummy)
@@ -27,10 +27,8 @@ lower_intrinsic_instr(nir_builder *b, nir_instr *instr, void *dummy)
    }
 }
 
-bool si_nir_lower_intrinsics_early(nir_shader *nir)
+bool
+si_nir_lower_intrinsics_early(nir_shader *nir)
 {
-   return nir_shader_lower_instructions(nir,
-                                        lower_intrinsic_filter,
-                                        lower_intrinsic_instr,
-                                        NULL);
+   return nir_shader_lower_instructions(nir, lower_intrinsic_filter, lower_intrinsic_instr, NULL);
 }

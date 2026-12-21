@@ -5,41 +5,47 @@
  */
 
 #include <ctype.h>
-#include "si_pipe.h"
+#include "drm-uapi/drm.h"
 #include "util/u_screen.h"
 #include <sys/utsname.h>
-#include "drm-uapi/drm.h"
+#include "si_pipe.h"
 
-static const char *si_get_vendor(struct pipe_screen *pscreen)
+static const char *
+si_get_vendor(struct pipe_screen *pscreen)
 {
    return "AMD";
 }
 
-static const char *si_get_device_vendor(struct pipe_screen *pscreen)
+static const char *
+si_get_device_vendor(struct pipe_screen *pscreen)
 {
    return "AMD";
 }
 
-static void si_get_driver_uuid(struct pipe_screen *pscreen, char *uuid)
+static void
+si_get_driver_uuid(struct pipe_screen *pscreen, char *uuid)
 {
    ac_compute_driver_uuid(uuid, PIPE_UUID_SIZE);
 }
 
-static void si_get_device_uuid(struct pipe_screen *pscreen, char *uuid)
+static void
+si_get_device_uuid(struct pipe_screen *pscreen, char *uuid)
 {
    struct si_screen *sscreen = (struct si_screen *)pscreen;
 
    ac_compute_device_uuid(&sscreen->info, uuid, PIPE_UUID_SIZE);
 }
 
-static const char *si_get_name(struct pipe_screen *pscreen)
+static const char *
+si_get_name(struct pipe_screen *pscreen)
 {
    struct si_screen *sscreen = (struct si_screen *)pscreen;
 
    return sscreen->renderer_string;
 }
 
-static uint64_t si_get_timestamp(struct pipe_screen *screen)
+static uint64_t
+si_get_timestamp(struct pipe_screen *screen)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    uint64_t timestamp = sscreen->ws->query_value(sscreen->ws, RADEON_TIMESTAMP);
@@ -47,7 +53,8 @@ static uint64_t si_get_timestamp(struct pipe_screen *screen)
    return timestamp * 1000000.0 / sscreen->info.clock_crystal_freq;
 }
 
-static void si_query_memory_info(struct pipe_screen *screen, struct pipe_memory_info *info)
+static void
+si_query_memory_info(struct pipe_screen *screen, struct pipe_memory_info *info)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    struct radeon_winsys *ws = sscreen->ws;
@@ -83,7 +90,8 @@ static void si_query_memory_info(struct pipe_screen *screen, struct pipe_memory_
       info->nr_device_memory_evictions = info->device_memory_evicted / 64;
 }
 
-void si_init_renderer_string(struct si_screen *sscreen)
+void
+si_init_renderer_string(struct si_screen *sscreen)
 {
    char first_name[256], second_name[32] = {}, kernel_version[128] = {};
    struct utsname uname_data;
@@ -101,16 +109,16 @@ void si_init_renderer_string(struct si_screen *sscreen)
 #if AMD_LLVM_AVAILABLE
       !sscreen->use_aco ? "LLVM " MESA_LLVM_VERSION_STRING :
 #endif
-      "ACO";
+                        "ACO";
 
    snprintf(sscreen->renderer_string, sizeof(sscreen->renderer_string),
             "%s (radeonsi, %s%s%s, DRM %i.%i%s)", first_name, second_name,
-            sscreen->has_gfx_compute ? ", " : "",
-            sscreen->has_gfx_compute ? compiler_name : "",
+            sscreen->has_gfx_compute ? ", " : "", sscreen->has_gfx_compute ? compiler_name : "",
             sscreen->info.drm_major, sscreen->info.drm_minor, kernel_version);
 }
 
-static int si_get_screen_fd(struct pipe_screen *screen)
+static int
+si_get_screen_fd(struct pipe_screen *screen)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    struct radeon_winsys *ws = sscreen->ws;
@@ -118,7 +126,8 @@ static int si_get_screen_fd(struct pipe_screen *screen)
    return ws->get_fd(ws);
 }
 
-void si_init_screen_get_functions(struct si_screen *sscreen)
+void
+si_init_screen_get_functions(struct si_screen *sscreen)
 {
    sscreen->b.get_name = si_get_name;
    sscreen->b.get_vendor = si_get_vendor;
@@ -130,7 +139,8 @@ void si_init_screen_get_functions(struct si_screen *sscreen)
    sscreen->b.query_memory_info = si_query_memory_info;
 }
 
-void si_init_screen_caps(struct si_screen *sscreen)
+void
+si_init_screen_caps(struct si_screen *sscreen)
 {
    struct pipe_caps *caps = (struct pipe_caps *)&sscreen->b.caps;
 
@@ -139,7 +149,7 @@ void si_init_screen_caps(struct si_screen *sscreen)
    /* Fixup dmabuf caps for the virtio + vpipe case (when fd=-1, u_init_pipe_screen_caps
     * fails to set this capability). */
    if (sscreen->info.is_virtio)
-         caps->dmabuf |= DRM_PRIME_CAP_EXPORT | DRM_PRIME_CAP_IMPORT;
+      caps->dmabuf |= DRM_PRIME_CAP_EXPORT | DRM_PRIME_CAP_IMPORT;
 
    caps->graphics = caps->mesh_shader = caps->compute = false;
 
@@ -154,16 +164,17 @@ void si_init_screen_caps(struct si_screen *sscreen)
 
    caps->uma = !sscreen->info.has_dedicated_vram;
 
-   caps->context_priority_mask = sscreen->info.is_amdgpu ?
-      PIPE_CONTEXT_PRIORITY_LOW | PIPE_CONTEXT_PRIORITY_MEDIUM | PIPE_CONTEXT_PRIORITY_HIGH | PIPE_CONTEXT_PRIORITY_REALTIME: 0;
+   caps->context_priority_mask = sscreen->info.is_amdgpu
+                                    ? PIPE_CONTEXT_PRIORITY_LOW | PIPE_CONTEXT_PRIORITY_MEDIUM |
+                                         PIPE_CONTEXT_PRIORITY_HIGH | PIPE_CONTEXT_PRIORITY_REALTIME
+                                    : 0;
 
    caps->fence_signal = sscreen->info.has_syncobj;
 
    caps->native_fence_fd = sscreen->info.has_fence_to_handle;
 
-   caps->device_type = sscreen->info.has_dedicated_vram
-      ? PIPE_DEVICE_TYPE_DISCRETE_GPU
-      : PIPE_DEVICE_TYPE_INTEGRATED_GPU;
+   caps->device_type = sscreen->info.has_dedicated_vram ? PIPE_DEVICE_TYPE_DISCRETE_GPU
+                                                        : PIPE_DEVICE_TYPE_INTEGRATED_GPU;
    caps->vendor_id = ATI_VENDOR_ID;
    caps->device_id = sscreen->info.pci_id;
    caps->video_memory = sscreen->info.vram_size_kb >> 10;
@@ -181,7 +192,7 @@ void si_init_screen_caps(struct si_screen *sscreen)
    if (sscreen->info.has_timeline_syncobj)
       caps->max_timeline_semaphore_difference = UINT64_MAX;
 
-      /* Up to 16 bytes are accelerated */
+   /* Up to 16 bytes are accelerated */
    caps->hw_clear_buffer_sizes = 1 | 2 | 4 | 8 | 16;
 
    caps->device_reset_status_query = true;

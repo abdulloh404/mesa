@@ -2,11 +2,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_shader.h"
-#include "si_shader_internal.h"
-#include "si_pipe.h"
 #include "ac_rtld.h"
 #include "ac_shader_util.h"
+#include "si_pipe.h"
+#include "si_shader.h"
+#include "si_shader_internal.h"
 
 /* Overview:
  * Helper utilities for handling radeonsi shader binaries.
@@ -16,8 +16,9 @@
 static const char scratch_rsrc_dword0_symbol[] = "SCRATCH_RSRC_DWORD0";
 static const char scratch_rsrc_dword1_symbol[] = "SCRATCH_RSRC_DWORD1";
 
-static bool si_shader_binary_open(struct si_screen *screen, struct si_shader *shader,
-                                  struct ac_rtld_binary *rtld)
+static bool
+si_shader_binary_open(struct si_screen *screen, struct si_shader *shader,
+                      struct ac_rtld_binary *rtld)
 {
    const struct si_shader_selector *sel = shader->selector;
    const char *part_elfs[5];
@@ -39,23 +40,24 @@ static bool si_shader_binary_open(struct si_screen *screen, struct si_shader *sh
 
 #undef add_part
 
-   bool ok = ac_rtld_open(
-      rtld, (struct ac_rtld_open_info){.gfx_level = screen->info.gfx_level,
-                                       .options =
-                                          {
-                                             .halt_at_entry = screen->options.halt_shaders,
-                                             .waitcnt_wa = num_parts > 1 &&
-                                                           screen->info.needs_llvm_wait_wa,
-                                          },
-                                       .shader_type = sel->stage,
-                                       .wave_size = shader->wave_size,
-                                       .num_parts = num_parts,
-                                       .elf_ptrs = part_elfs,
-                                       .elf_sizes = part_sizes});
+   bool ok =
+      ac_rtld_open(rtld, (struct ac_rtld_open_info){
+                            .gfx_level = screen->info.gfx_level,
+                            .options =
+                               {
+                                  .halt_at_entry = screen->options.halt_shaders,
+                                  .waitcnt_wa = num_parts > 1 && screen->info.needs_llvm_wait_wa,
+                               },
+                            .shader_type = sel->stage,
+                            .wave_size = shader->wave_size,
+                            .num_parts = num_parts,
+                            .elf_ptrs = part_elfs,
+                            .elf_sizes = part_sizes});
    return ok;
 }
 
-static unsigned get_shader_binaries(struct si_shader *shader, struct si_shader_binary *bin[4])
+static unsigned
+get_shader_binaries(struct si_shader *shader, struct si_shader_binary *bin[4])
 {
    unsigned num_bin = 0;
 
@@ -76,7 +78,8 @@ static unsigned get_shader_binaries(struct si_shader *shader, struct si_shader_b
 /* si_get_shader_binary_size should only be called once per shader
  * and the result should be stored in shader->complete_shader_binary_size.
  */
-unsigned si_get_shader_binary_size(struct si_screen *screen, struct si_shader *shader)
+unsigned
+si_get_shader_binary_size(struct si_screen *screen, struct si_shader *shader)
 {
    if (shader->binary.type == SI_SHADER_BINARY_ELF) {
       struct ac_rtld_binary rtld;
@@ -97,8 +100,8 @@ unsigned si_get_shader_binary_size(struct si_screen *screen, struct si_shader *s
    }
 }
 
-static bool si_get_external_symbol(enum amd_gfx_level gfx_level, void *data, const char *name,
-                                   uint64_t *value)
+static bool
+si_get_external_symbol(enum amd_gfx_level gfx_level, void *data, const char *name, uint64_t *value)
 {
    uint64_t *scratch_va = data;
 
@@ -120,16 +123,13 @@ static bool si_get_external_symbol(enum amd_gfx_level gfx_level, void *data, con
    return false;
 }
 
-static void *pre_upload_binary(struct si_screen *sscreen, struct si_shader *shader,
-                               unsigned binary_size, bool dma_upload,
-                               struct si_context **upload_ctx,
-                               struct pipe_resource **staging,
-                               unsigned *staging_offset,
-                               int64_t bo_offset)
+static void *
+pre_upload_binary(struct si_screen *sscreen, struct si_shader *shader, unsigned binary_size,
+                  bool dma_upload, struct si_context **upload_ctx, struct pipe_resource **staging,
+                  unsigned *staging_offset, int64_t bo_offset)
 {
-   unsigned aligned_size = ac_align_shader_binary_for_prefetch(sscreen->info.gfx_level,
-                                                               sscreen->info.instr_prefetch_distance,
-                                                               binary_size);
+   unsigned aligned_size = ac_align_shader_binary_for_prefetch(
+      sscreen->info.gfx_level, sscreen->info.instr_prefetch_distance, binary_size);
 
    if (bo_offset >= 0) {
       /* sqtt needs to upload shaders as a pipeline, where all shaders
@@ -144,7 +144,7 @@ static void *pre_upload_binary(struct si_screen *sscreen, struct si_shader *shad
       shader->bo = si_aligned_buffer_create(
          &sscreen->b,
          SI_RESOURCE_FLAG_DRIVER_INTERNAL | SI_RESOURCE_FLAG_32BIT |
-         (dma_upload ? PIPE_RESOURCE_FLAG_UNMAPPABLE : 0),
+            (dma_upload ? PIPE_RESOURCE_FLAG_UNMAPPABLE : 0),
          PIPE_USAGE_IMMUTABLE, align(aligned_size, SI_CPDMA_ALIGNMENT), 256);
       if (!shader->bo)
          return NULL;
@@ -158,15 +158,15 @@ static void *pre_upload_binary(struct si_screen *sscreen, struct si_shader *shad
       *upload_ctx = si_get_aux_context(sscreen, &sscreen->aux_context.shader_upload);
 
       void *ret;
-      u_upload_alloc_ref((*upload_ctx)->b.stream_uploader, 0, binary_size, 256,
-                     staging_offset, staging, &ret);
+      u_upload_alloc_ref((*upload_ctx)->b.stream_uploader, 0, binary_size, 256, staging_offset,
+                         staging, &ret);
       if (!ret)
          si_put_aux_context_flush(&sscreen->aux_context.shader_upload);
 
       return ret;
    } else {
-      void *ptr = sscreen->ws->buffer_map(sscreen->ws,
-         shader->bo->buf, NULL,
+      void *ptr = sscreen->ws->buffer_map(
+         sscreen->ws, shader->bo->buf, NULL,
          PIPE_MAP_READ_WRITE | PIPE_MAP_UNSYNCHRONIZED | RADEON_MAP_TEMPORARY);
       if (!ptr)
          return NULL;
@@ -175,12 +175,11 @@ static void *pre_upload_binary(struct si_screen *sscreen, struct si_shader *shad
    }
 }
 
-static void post_upload_binary(struct si_screen *sscreen, struct si_shader *shader,
-                               void *code, unsigned code_size,
-                               unsigned binary_size, bool dma_upload,
-                               struct si_context *upload_ctx,
-                               struct pipe_resource *staging,
-                               unsigned staging_offset)
+static void
+post_upload_binary(struct si_screen *sscreen, struct si_shader *shader, void *code,
+                   unsigned code_size, unsigned binary_size, bool dma_upload,
+                   struct si_context *upload_ctx, struct pipe_resource *staging,
+                   unsigned staging_offset)
 {
    if (sscreen->debug_flags & DBG(SQTT)) {
       /* Remember the uploaded code */
@@ -196,8 +195,7 @@ static void post_upload_binary(struct si_screen *sscreen, struct si_shader *shad
        * a compute shader, and we can't use shaders in the code that is responsible for making
        * them available.
        */
-      si_cp_dma_copy_buffer(upload_ctx, &shader->bo->b.b, staging, 0, staging_offset,
-                            binary_size);
+      si_cp_dma_copy_buffer(upload_ctx, &shader->bo->b.b, staging, 0, staging_offset, binary_size);
       si_barrier_after_simple_buffer_op(upload_ctx, 0, &shader->bo->b.b, staging);
       si_set_barrier_flags(upload_ctx, AC_BARRIER_INV_ICACHE | AC_BARRIER_INV_L2);
 
@@ -220,8 +218,9 @@ static void post_upload_binary(struct si_screen *sscreen, struct si_shader *shad
    }
 }
 
-static int upload_binary_elf(struct si_screen *sscreen, struct si_shader *shader,
-                             uint64_t scratch_va, bool dma_upload, int64_t bo_offset)
+static int
+upload_binary_elf(struct si_screen *sscreen, struct si_shader *shader, uint64_t scratch_va,
+                  bool dma_upload, int64_t bo_offset)
 {
    struct ac_rtld_binary binary;
    if (!si_shader_binary_open(sscreen, shader, &binary))
@@ -231,9 +230,8 @@ static int upload_binary_elf(struct si_screen *sscreen, struct si_shader *shader
    struct pipe_resource *staging = NULL;
    unsigned staging_offset = 0;
 
-   void *rx_ptr = pre_upload_binary(sscreen, shader, binary.rx_size, dma_upload,
-                                    &upload_ctx, &staging, &staging_offset,
-                                    bo_offset);
+   void *rx_ptr = pre_upload_binary(sscreen, shader, binary.rx_size, dma_upload, &upload_ctx,
+                                    &staging, &staging_offset, bo_offset);
    if (!rx_ptr)
       return -1;
 
@@ -247,17 +245,17 @@ static int upload_binary_elf(struct si_screen *sscreen, struct si_shader *shader
 
    int size = ac_rtld_upload(&u);
 
-   post_upload_binary(sscreen, shader, rx_ptr, size, binary.rx_size, dma_upload,
-                      upload_ctx, staging, staging_offset);
+   post_upload_binary(sscreen, shader, rx_ptr, size, binary.rx_size, dma_upload, upload_ctx,
+                      staging, staging_offset);
 
    ac_rtld_close(&binary);
 
    return size;
 }
 
-
-static int upload_binary_raw(struct si_screen *sscreen, struct si_shader *shader,
-                             uint64_t scratch_va, bool dma_upload, int64_t bo_offset)
+static int
+upload_binary_raw(struct si_screen *sscreen, struct si_shader *shader, uint64_t scratch_va,
+                  bool dma_upload, int64_t bo_offset)
 {
    struct si_shader_binary *bin[4];
    unsigned num_bin = get_shader_binaries(shader, bin);
@@ -273,9 +271,8 @@ static int upload_binary_raw(struct si_screen *sscreen, struct si_shader *shader
    struct pipe_resource *staging = NULL;
    unsigned staging_offset = 0;
 
-   void *rx_ptr = pre_upload_binary(sscreen, shader, code_size, dma_upload,
-                                    &upload_ctx, &staging, &staging_offset,
-                                    bo_offset);
+   void *rx_ptr = pre_upload_binary(sscreen, shader, code_size, dma_upload, &upload_ctx, &staging,
+                                    &staging_offset, bo_offset);
    if (!rx_ptr)
       return -1;
 
@@ -306,13 +303,14 @@ static int upload_binary_raw(struct si_screen *sscreen, struct si_shader *shader
       }
    }
 
-   post_upload_binary(sscreen, shader, rx_ptr, code_size, code_size, dma_upload,
-                      upload_ctx, staging, staging_offset);
+   post_upload_binary(sscreen, shader, rx_ptr, code_size, code_size, dma_upload, upload_ctx,
+                      staging, staging_offset);
    return code_size;
 }
 
-int si_shader_binary_upload_at(struct si_screen *sscreen, struct si_shader *shader,
-                               uint64_t scratch_va, int64_t bo_offset)
+int
+si_shader_binary_upload_at(struct si_screen *sscreen, struct si_shader *shader, uint64_t scratch_va,
+                           int64_t bo_offset)
 {
    bool dma_upload = !(sscreen->debug_flags & DBG(NO_DMA_SHADERS)) && sscreen->info.has_cp_dma &&
                      sscreen->info.has_dedicated_vram && !sscreen->info.all_vram_visible &&
@@ -341,13 +339,14 @@ int si_shader_binary_upload_at(struct si_screen *sscreen, struct si_shader *shad
    return r;
 }
 
-int si_shader_binary_upload(struct si_screen *sscreen, struct si_shader *shader,
-                            uint64_t scratch_va)
+int
+si_shader_binary_upload(struct si_screen *sscreen, struct si_shader *shader, uint64_t scratch_va)
 {
    return si_shader_binary_upload_at(sscreen, shader, scratch_va, -1);
 }
 
-void si_shader_binary_clean(struct si_shader_binary *binary)
+void
+si_shader_binary_clean(struct si_shader_binary *binary)
 {
    free((void *)binary->code_buffer);
    binary->code_buffer = NULL;
@@ -367,9 +366,9 @@ void si_shader_binary_clean(struct si_shader_binary *binary)
    binary->uploaded_code_size = 0;
 }
 
-static void print_disassembly(const char *disasm, size_t nbytes,
-                              const char *name, FILE *file,
-                              struct util_debug_callback *debug)
+static void
+print_disassembly(const char *disasm, size_t nbytes, const char *name, FILE *file,
+                  struct util_debug_callback *debug)
 {
    if (debug && debug->debug_message) {
       /* Very long debug messages are cut off, so send the
@@ -402,11 +401,10 @@ static void print_disassembly(const char *disasm, size_t nbytes,
    }
 }
 
-static void si_shader_dump_disassembly(struct si_screen *screen,
-                                       const struct si_shader_binary *binary,
-                                       mesa_shader_stage stage, unsigned wave_size,
-                                       struct util_debug_callback *debug, const char *name,
-                                       FILE *file)
+static void
+si_shader_dump_disassembly(struct si_screen *screen, const struct si_shader_binary *binary,
+                           mesa_shader_stage stage, unsigned wave_size,
+                           struct util_debug_callback *debug, const char *name, FILE *file)
 {
    if (binary->type == SI_SHADER_BINARY_RAW) {
       print_disassembly(binary->disasm_string, binary->disasm_size, name, file, debug);
@@ -415,13 +413,12 @@ static void si_shader_dump_disassembly(struct si_screen *screen,
 
    struct ac_rtld_binary rtld_binary;
 
-   if (!ac_rtld_open(&rtld_binary, (struct ac_rtld_open_info){
-                                      .gfx_level = screen->info.gfx_level,
-                                      .shader_type = stage,
-                                      .wave_size = wave_size,
-                                      .num_parts = 1,
-                                      .elf_ptrs = &binary->code_buffer,
-                                      .elf_sizes = &binary->code_size}))
+   if (!ac_rtld_open(&rtld_binary, (struct ac_rtld_open_info){.gfx_level = screen->info.gfx_level,
+                                                              .shader_type = stage,
+                                                              .wave_size = wave_size,
+                                                              .num_parts = 1,
+                                                              .elf_ptrs = &binary->code_buffer,
+                                                              .elf_sizes = &binary->code_size}))
       return;
 
    const char *disasm;
@@ -439,8 +436,9 @@ out:
    ac_rtld_close(&rtld_binary);
 }
 
-void si_shader_dump_stats_for_shader_db(struct si_screen *screen, struct si_shader *shader,
-                                        struct util_debug_callback *debug)
+void
+si_shader_dump_stats_for_shader_db(struct si_screen *screen, struct si_shader *shader,
+                                   struct util_debug_callback *debug)
 {
    const struct ac_shader_config *conf = &shader->config;
    static const char *stages[] = {"VS", "TCS", "TES", "GS", "PS", "CS"};
@@ -476,32 +474,31 @@ void si_shader_dump_stats_for_shader_db(struct si_screen *screen, struct si_shad
       else
          UNREACHABLE("invalid shader key");
    } else if (shader->selector->stage == MESA_SHADER_FRAGMENT) {
-      num_ps_outputs = util_bitcount(shader->selector->info.colors_written) +
-                       (shader->info.writes_z ||
-                        shader->info.writes_stencil ||
-                        shader->info.writes_sample_mask);
+      num_ps_outputs =
+         util_bitcount(shader->selector->info.colors_written) +
+         (shader->info.writes_z || shader->info.writes_stencil || shader->info.writes_sample_mask);
    }
 
-   util_debug_message(debug, SHADER_INFO,
-                      "Shader Stats: SGPRS: %d VGPRS: %d Code Size: %d "
-                      "LDS: %d Scratch: %d Max Waves: %d Spilled SGPRs: %d "
-                      "Spilled VGPRs: %d PrivMem VGPRs: %d LSOutputs: %u HSOutputs: %u "
-                      "HSPatchOuts: %u ESOutputs: %u GSOutputs: %u VSOutputs: %u PSOutputs: %u "
-                      "InlineUniforms: %u DivergentLoop: %u (%s, W%u)",
-                      conf->num_sgprs, conf->num_vgprs, si_get_shader_binary_size(screen, shader),
-                      align(conf->lds_size, ac_shader_get_lds_alloc_granularity(screen->info.gfx_level)),
-                      conf->scratch_bytes_per_wave, shader->info.max_simd_waves,
-                      conf->spilled_sgprs, conf->spilled_vgprs, shader->info.private_mem_vgprs,
-                      num_ls_outputs, num_hs_outputs,
-                      shader->selector->info.tess_io_info.highest_remapped_vram_patch_output,
-                      num_es_outputs, num_gs_outputs, num_vs_outputs, num_ps_outputs,
-                      shader->selector->info.base.num_inlinable_uniforms,
-                      shader->selector->info.has_divergent_loop,
-                      stages[shader->selector->stage], shader->wave_size);
+   util_debug_message(
+      debug, SHADER_INFO,
+      "Shader Stats: SGPRS: %d VGPRS: %d Code Size: %d "
+      "LDS: %d Scratch: %d Max Waves: %d Spilled SGPRs: %d "
+      "Spilled VGPRs: %d PrivMem VGPRs: %d LSOutputs: %u HSOutputs: %u "
+      "HSPatchOuts: %u ESOutputs: %u GSOutputs: %u VSOutputs: %u PSOutputs: %u "
+      "InlineUniforms: %u DivergentLoop: %u (%s, W%u)",
+      conf->num_sgprs, conf->num_vgprs, si_get_shader_binary_size(screen, shader),
+      align(conf->lds_size, ac_shader_get_lds_alloc_granularity(screen->info.gfx_level)),
+      conf->scratch_bytes_per_wave, shader->info.max_simd_waves, conf->spilled_sgprs,
+      conf->spilled_vgprs, shader->info.private_mem_vgprs, num_ls_outputs, num_hs_outputs,
+      shader->selector->info.tess_io_info.highest_remapped_vram_patch_output, num_es_outputs,
+      num_gs_outputs, num_vs_outputs, num_ps_outputs,
+      shader->selector->info.base.num_inlinable_uniforms, shader->selector->info.has_divergent_loop,
+      stages[shader->selector->stage], shader->wave_size);
 }
 
-static void si_shader_dump_stats(struct si_screen *sscreen, struct si_shader *shader, FILE *file,
-                                 bool check_debug_option)
+static void
+si_shader_dump_stats(struct si_screen *sscreen, struct si_shader *shader, FILE *file,
+                     bool check_debug_option)
 {
    const struct ac_shader_config *conf = &shader->config;
 
@@ -527,8 +524,7 @@ static void si_shader_dump_stats(struct si_screen *sscreen, struct si_shader *sh
               "User SGPRs: %u of %u\n"
               "Shader buffers in user SGPRs: %u\n"
               "Images in user SGPRs: %u\n",
-              shader->info.cs_num_user_sgprs,
-              ac_get_max_user_sgprs(sscreen->info.gfx_level, true),
+              shader->info.cs_num_user_sgprs, ac_get_max_user_sgprs(sscreen->info.gfx_level, true),
               shader->info.cs_num_shaderbufs_in_user_sgprs,
               shader->info.cs_num_images_in_user_sgprs);
    }
@@ -550,7 +546,8 @@ static void si_shader_dump_stats(struct si_screen *sscreen, struct si_shader *sh
            conf->lds_size, conf->scratch_bytes_per_wave, shader->info.max_simd_waves);
 }
 
-static void si_dump_shader_key_vs(const union si_shader_key *key, FILE *f)
+static void
+si_dump_shader_key_vs(const union si_shader_key *key, FILE *f)
 {
    fprintf(f, "  mono.instance_divisor_is_one = %u\n", key->ge.mono.instance_divisor_is_one);
    fprintf(f, "  mono.instance_divisor_is_fetched = %u\n",
@@ -570,7 +567,8 @@ static void si_dump_shader_key_vs(const union si_shader_key *key, FILE *f)
    fprintf(f, "}\n");
 }
 
-static void si_dump_shader_key(const struct si_shader *shader, FILE *f)
+static void
+si_dump_shader_key(const struct si_shader *shader, FILE *f)
 {
    const union si_shader_key *key = &shader->key;
    mesa_shader_stage stage = shader->selector->stage;
@@ -646,10 +644,12 @@ static void si_dump_shader_key(const struct si_shader *shader, FILE *f)
       fprintf(f, "  epilog.color_is_int10 = 0x%X\n", key->ps.part.epilog.color_is_int10);
       fprintf(f, "  epilog.alpha_func = %u\n", key->ps.part.epilog.alpha_func);
       fprintf(f, "  epilog.alpha_to_one = %u\n", key->ps.part.epilog.alpha_to_one);
-      fprintf(f, "  epilog.alpha_to_coverage_via_mrtz = %u\n", key->ps.part.epilog.alpha_to_coverage_via_mrtz);
+      fprintf(f, "  epilog.alpha_to_coverage_via_mrtz = %u\n",
+              key->ps.part.epilog.alpha_to_coverage_via_mrtz);
       fprintf(f, "  epilog.clamp_color = %u\n", key->ps.part.epilog.clamp_color);
       fprintf(f, "  epilog.dual_src_blend = %u\n", key->ps.part.epilog.dual_src_blend);
-      fprintf(f, "  epilog.rbplus_depth_only_opt = %u\n", key->ps.part.epilog.rbplus_depth_only_opt);
+      fprintf(f, "  epilog.rbplus_depth_only_opt = %u\n",
+              key->ps.part.epilog.rbplus_depth_only_opt);
       fprintf(f, "  epilog.kill_z = %u\n", key->ps.part.epilog.kill_z);
       fprintf(f, "  epilog.kill_stencil = %u\n", key->ps.part.epilog.kill_stencil);
       fprintf(f, "  epilog.kill_samplemask = %u\n", key->ps.part.epilog.kill_samplemask);
@@ -693,10 +693,8 @@ static void si_dump_shader_key(const struct si_shader *shader, FILE *f)
    if (stage <= MESA_SHADER_GEOMETRY || stage == MESA_SHADER_MESH) {
       if (key->ge.opt.inline_uniforms) {
          fprintf(f, "  opt.inline_uniforms = %u (0x%x, 0x%x, 0x%x, 0x%x)\n",
-                 key->ge.opt.inline_uniforms,
-                 key->ge.opt.inlined_uniform_values[0],
-                 key->ge.opt.inlined_uniform_values[1],
-                 key->ge.opt.inlined_uniform_values[2],
+                 key->ge.opt.inline_uniforms, key->ge.opt.inlined_uniform_values[0],
+                 key->ge.opt.inlined_uniform_values[1], key->ge.opt.inlined_uniform_values[2],
                  key->ge.opt.inlined_uniform_values[3]);
       } else {
          fprintf(f, "  opt.inline_uniforms = 0\n");
@@ -704,10 +702,8 @@ static void si_dump_shader_key(const struct si_shader *shader, FILE *f)
    } else {
       if (key->ps.opt.inline_uniforms) {
          fprintf(f, "  opt.inline_uniforms = %u (0x%x, 0x%x, 0x%x, 0x%x)\n",
-                 key->ps.opt.inline_uniforms,
-                 key->ps.opt.inlined_uniform_values[0],
-                 key->ps.opt.inlined_uniform_values[1],
-                 key->ps.opt.inlined_uniform_values[2],
+                 key->ps.opt.inline_uniforms, key->ps.opt.inlined_uniform_values[0],
+                 key->ps.opt.inlined_uniform_values[1], key->ps.opt.inlined_uniform_values[2],
                  key->ps.opt.inlined_uniform_values[3]);
       } else {
          fprintf(f, "  opt.inline_uniforms = 0\n");
@@ -715,7 +711,8 @@ static void si_dump_shader_key(const struct si_shader *shader, FILE *f)
    }
 }
 
-const char *si_get_shader_name(const struct si_shader *shader)
+const char *
+si_get_shader_name(const struct si_shader *shader)
 {
    switch (shader->selector->stage) {
    case MESA_SHADER_VERTEX:
@@ -754,11 +751,13 @@ const char *si_get_shader_name(const struct si_shader *shader)
    }
 }
 
-bool si_can_dump_shader(struct si_screen *sscreen, mesa_shader_stage stage,
-                        enum si_shader_dump_type dump_type)
+bool
+si_can_dump_shader(struct si_screen *sscreen, mesa_shader_stage stage,
+                   enum si_shader_dump_type dump_type)
 {
    static uint64_t filter[] = {
-      [SI_DUMP_SHADER_KEY] = DBG(NIR) | DBG(INIT_LLVM) | DBG(LLVM) | DBG(INIT_ACO) | DBG(ACO) | DBG(ASM),
+      [SI_DUMP_SHADER_KEY] =
+         DBG(NIR) | DBG(INIT_LLVM) | DBG(LLVM) | DBG(INIT_ACO) | DBG(ACO) | DBG(ASM),
       [SI_DUMP_INIT_NIR] = DBG(INIT_NIR),
       [SI_DUMP_NIR] = DBG(NIR),
       [SI_DUMP_INIT_LLVM_IR] = DBG(INIT_LLVM),
@@ -767,7 +766,8 @@ bool si_can_dump_shader(struct si_screen *sscreen, mesa_shader_stage stage,
       [SI_DUMP_ACO_IR] = DBG(ACO),
       [SI_DUMP_ASM] = DBG(ASM),
       [SI_DUMP_STATS] = DBG(STATS),
-      [SI_DUMP_ALWAYS] = DBG(VS) | DBG(TCS) | DBG(TES) | DBG(GS) | DBG(PS) | DBG(CS) | DBG(TS) | DBG(MS),
+      [SI_DUMP_ALWAYS] =
+         DBG(VS) | DBG(TCS) | DBG(TES) | DBG(GS) | DBG(PS) | DBG(CS) | DBG(TS) | DBG(MS),
    };
    assert(dump_type < ARRAY_SIZE(filter));
 
@@ -779,8 +779,9 @@ bool si_can_dump_shader(struct si_screen *sscreen, mesa_shader_stage stage,
           sscreen->shader_debug_flags & filter[dump_type];
 }
 
-void si_shader_dump(struct si_screen *sscreen, struct si_shader *shader,
-                    struct util_debug_callback *debug, FILE *file, bool check_debug_option)
+void
+si_shader_dump(struct si_screen *sscreen, struct si_shader *shader,
+               struct util_debug_callback *debug, FILE *file, bool check_debug_option)
 {
    mesa_shader_stage stage = shader->selector->stage;
 
@@ -802,8 +803,8 @@ void si_shader_dump(struct si_screen *sscreen, struct si_shader *shader,
       fprintf(file, "\n%s:\n", si_get_shader_name(shader));
 
       if (shader->prolog)
-         si_shader_dump_disassembly(sscreen, &shader->prolog->binary, stage, shader->wave_size, debug,
-                                    "prolog", file);
+         si_shader_dump_disassembly(sscreen, &shader->prolog->binary, stage, shader->wave_size,
+                                    debug, "prolog", file);
       if (shader->previous_stage)
          si_shader_dump_disassembly(sscreen, &shader->previous_stage->binary, stage,
                                     shader->wave_size, debug, "previous stage", file);
@@ -811,8 +812,8 @@ void si_shader_dump(struct si_screen *sscreen, struct si_shader *shader,
                                  file);
 
       if (shader->epilog)
-         si_shader_dump_disassembly(sscreen, &shader->epilog->binary, stage, shader->wave_size, debug,
-                                    "epilog", file);
+         si_shader_dump_disassembly(sscreen, &shader->epilog->binary, stage, shader->wave_size,
+                                    debug, "epilog", file);
       fprintf(file, "\n");
 
       si_shader_dump_stats(sscreen, shader, file, check_debug_option);

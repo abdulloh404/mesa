@@ -4,15 +4,15 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "gfx/si_gfx.h"
 #include "si_build_pm4.h"
 #include "si_query.h"
-#include "gfx/si_gfx.h"
 
 #include "ac_barrier.h"
 #include "ac_cmdbuf_cp.h"
 
-static struct si_resource *si_get_wait_mem_scratch_bo(struct si_context *ctx,
-                                                      struct radeon_cmdbuf *cs, bool is_secure)
+static struct si_resource *
+si_get_wait_mem_scratch_bo(struct si_context *ctx, struct radeon_cmdbuf *cs, bool is_secure)
 {
    struct si_screen *sscreen = ctx->screen;
 
@@ -23,13 +23,11 @@ static struct si_resource *si_get_wait_mem_scratch_bo(struct si_context *ctx,
    } else {
       assert(sscreen->info.has_tmz_support);
       if (!ctx->wait_mem_scratch_tmz) {
-         ctx->wait_mem_scratch_tmz =
-            si_aligned_buffer_create(&sscreen->b,
-                                     PIPE_RESOURCE_FLAG_UNMAPPABLE |
-                                     SI_RESOURCE_FLAG_DRIVER_INTERNAL |
-                                     PIPE_RESOURCE_FLAG_ENCRYPTED,
-                                     PIPE_USAGE_DEFAULT, 4,
-                                     sscreen->info.tcc_cache_line_size);
+         ctx->wait_mem_scratch_tmz = si_aligned_buffer_create(
+            &sscreen->b,
+            PIPE_RESOURCE_FLAG_UNMAPPABLE | SI_RESOURCE_FLAG_DRIVER_INTERNAL |
+               PIPE_RESOURCE_FLAG_ENCRYPTED,
+            PIPE_USAGE_DEFAULT, 4, sscreen->info.tcc_cache_line_size);
          si_cp_write_data(ctx, ctx->wait_mem_scratch_tmz, 0, 4, V_371_MEMORY, V_371_MICRO_ENGINE,
                           &ctx->wait_mem_number);
       }
@@ -38,7 +36,8 @@ static struct si_resource *si_get_wait_mem_scratch_bo(struct si_context *ctx,
    }
 }
 
-static unsigned get_reduced_barrier_flags(struct si_context *ctx)
+static unsigned
+get_reduced_barrier_flags(struct si_context *ctx)
 {
    unsigned flags = ctx->barrier_flags;
 
@@ -91,8 +90,8 @@ static unsigned get_reduced_barrier_flags(struct si_context *ctx)
    }
 
    /* We use a TS event to flush CB/DB on GFX9+. */
-   bool uses_ts_event = ctx->gfx_level >= GFX9 &&
-                        flags & (AC_BARRIER_SYNC_AND_INV_CB | AC_BARRIER_SYNC_AND_INV_DB);
+   bool uses_ts_event =
+      ctx->gfx_level >= GFX9 && flags & (AC_BARRIER_SYNC_AND_INV_CB | AC_BARRIER_SYNC_AND_INV_DB);
 
    /* TS events wait for everything. */
    if (uses_ts_event)
@@ -132,8 +131,8 @@ static unsigned get_reduced_barrier_flags(struct si_context *ctx)
    return flags;
 }
 
-static enum ac_barrier_flags si_get_ac_barrier_flags(enum amd_gfx_level gfx_level,
-                                                     unsigned si_flags)
+static enum ac_barrier_flags
+si_get_ac_barrier_flags(enum amd_gfx_level gfx_level, unsigned si_flags)
 {
    enum ac_barrier_flags flags = si_flags;
 
@@ -150,7 +149,8 @@ static enum ac_barrier_flags si_get_ac_barrier_flags(enum amd_gfx_level gfx_leve
    return flags;
 }
 
-static void si_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
+static void
+si_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
 {
    enum amd_gfx_level gfx_level = sctx->gfx_level;
    enum amd_ip_type ip_type = sctx->is_gfx_queue ? AMD_IP_GFX : AMD_IP_COMPUTE;
@@ -162,13 +162,12 @@ static void si_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
    if (!flags)
       return;
 
-   const uint32_t flush_cb_db = flags & (AC_BARRIER_SYNC_AND_INV_CB |
-                                         AC_BARRIER_SYNC_AND_INV_DB);
+   const uint32_t flush_cb_db = flags & (AC_BARRIER_SYNC_AND_INV_CB | AC_BARRIER_SYNC_AND_INV_DB);
 
    if (gfx_level >= GFX9) {
       if (gfx_level < GFX11 && flush_cb_db) {
-         struct si_resource* wait_mem_scratch =
-           si_get_wait_mem_scratch_bo(sctx, cs, sctx->ws->cs_is_secure(cs));
+         struct si_resource *wait_mem_scratch =
+            si_get_wait_mem_scratch_bo(sctx, cs, sctx->ws->cs_is_secure(cs));
 
          wait_mem_va = wait_mem_scratch->gpu_address;
          wait_mem_number = &sctx->wait_mem_number;
@@ -177,8 +176,7 @@ static void si_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
       }
 
       if (si_need_emit_task_shader_query(sctx, cs) &&
-          (flags & (AC_BARRIER_PIPELINESTAT_START |
-                    AC_BARRIER_PIPELINESTAT_STOP))) {
+          (flags & (AC_BARRIER_PIPELINESTAT_START | AC_BARRIER_PIPELINESTAT_STOP))) {
          radeon_begin(cs->gang_cs);
          radeon_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE,
                            S_00B828_PIPELINESTAT_ENABLE(sctx->pipeline_stats_enabled));
@@ -199,8 +197,8 @@ static void si_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
    if (unlikely(si_is_sqtt_active(sctx)))
       si_sqtt_describe_barrier_start(sctx, cs);
 
-   ac_emit_barrier(&cs->current, gfx_level, ip_type, &barrier,
-                   &sctx->context_roll, &rgp_flush_bits);
+   ac_emit_barrier(&cs->current, gfx_level, ip_type, &barrier, &sctx->context_roll,
+                   &rgp_flush_bits);
 
    if (unlikely(si_is_sqtt_active(sctx)))
       si_sqtt_describe_barrier_end(sctx, cs, rgp_flush_bits);
@@ -212,17 +210,17 @@ static void si_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
    }
 }
 
-static void si_emit_barrier_as_atom(struct si_context *sctx, unsigned index)
+static void
+si_emit_barrier_as_atom(struct si_context *sctx, unsigned index)
 {
    sctx->emit_barrier(sctx, &sctx->gfx_cs);
 }
 
-void si_barrier_before_internal_op(struct si_context *sctx, unsigned flags,
-                                   unsigned num_buffers,
-                                   const struct pipe_shader_buffer *buffers,
-                                   unsigned writable_buffers_mask,
-                                   unsigned num_images,
-                                   const struct pipe_image_view *images)
+void
+si_barrier_before_internal_op(struct si_context *sctx, unsigned flags, unsigned num_buffers,
+                              const struct pipe_shader_buffer *buffers,
+                              unsigned writable_buffers_mask, unsigned num_images,
+                              const struct pipe_image_view *images)
 {
    unsigned new_barriers;
 
@@ -230,7 +228,8 @@ void si_barrier_before_internal_op(struct si_context *sctx, unsigned flags,
    new_barriers = AC_BARRIER_INV_VMEM;
 
    for (unsigned i = 0; i < num_images; i++) {
-      /* The driver doesn't decompress resources automatically for internal blits, so do it manually. */
+      /* The driver doesn't decompress resources automatically for internal blits, so do it
+       * manually. */
       si_decompress_subresource(&sctx->b, images[i].resource, PIPE_MASK_RGBAZS,
                                 images[i].u.tex.level, images[i].u.tex.first_layer,
                                 images[i].u.tex.last_layer,
@@ -238,14 +237,12 @@ void si_barrier_before_internal_op(struct si_context *sctx, unsigned flags,
    }
 
    /* Don't sync if buffers are idle. */
-   const uint64_t ps_mask = SI_BIND_CONSTANT_BUFFER(MESA_SHADER_FRAGMENT) |
-                            SI_BIND_SHADER_BUFFER(MESA_SHADER_FRAGMENT) |
-                            SI_BIND_IMAGE_BUFFER(MESA_SHADER_FRAGMENT) |
-                            SI_BIND_SAMPLER_BUFFER(MESA_SHADER_FRAGMENT);
-   const uint64_t cs_mask = SI_BIND_CONSTANT_BUFFER(MESA_SHADER_COMPUTE) |
-                            SI_BIND_SHADER_BUFFER(MESA_SHADER_COMPUTE) |
-                            SI_BIND_IMAGE_BUFFER(MESA_SHADER_COMPUTE) |
-                            SI_BIND_SAMPLER_BUFFER(MESA_SHADER_COMPUTE);
+   const uint64_t ps_mask =
+      SI_BIND_CONSTANT_BUFFER(MESA_SHADER_FRAGMENT) | SI_BIND_SHADER_BUFFER(MESA_SHADER_FRAGMENT) |
+      SI_BIND_IMAGE_BUFFER(MESA_SHADER_FRAGMENT) | SI_BIND_SAMPLER_BUFFER(MESA_SHADER_FRAGMENT);
+   const uint64_t cs_mask =
+      SI_BIND_CONSTANT_BUFFER(MESA_SHADER_COMPUTE) | SI_BIND_SHADER_BUFFER(MESA_SHADER_COMPUTE) |
+      SI_BIND_IMAGE_BUFFER(MESA_SHADER_COMPUTE) | SI_BIND_SAMPLER_BUFFER(MESA_SHADER_COMPUTE);
 
    for (unsigned i = 0; i < num_buffers; i++) {
       struct si_resource *buf = si_resource(buffers[i].buffer);
@@ -256,8 +253,10 @@ void si_barrier_before_internal_op(struct si_context *sctx, unsigned flags,
       /* We always wait for the last write. If the buffer is used for write, also wait
        * for the last read.
        */
-      if (!si_is_buffer_idle(sctx, buf, RADEON_USAGE_WRITE |
-                             (writable_buffers_mask & BITFIELD_BIT(i) ? RADEON_USAGE_READ : 0))) {
+      if (!si_is_buffer_idle(
+             sctx, buf,
+             RADEON_USAGE_WRITE |
+                (writable_buffers_mask & BITFIELD_BIT(i) ? RADEON_USAGE_READ : 0))) {
          if (buf->bind_history & ps_mask)
             new_barriers |= AC_BARRIER_SYNC_PS;
          else
@@ -277,8 +276,9 @@ void si_barrier_before_internal_op(struct si_context *sctx, unsigned flags,
        * for the last read.
        */
       if (!si_is_buffer_idle(sctx, img, RADEON_USAGE_WRITE | (writable ? RADEON_USAGE_READ : 0))) {
-         si_make_CB_shader_coherent(sctx, images[i].resource->nr_samples, true,
-               ((struct si_texture*)images[i].resource)->surface.u.gfx9.color.dcc.pipe_aligned);
+         si_make_CB_shader_coherent(
+            sctx, images[i].resource->nr_samples, true,
+            ((struct si_texture *)images[i].resource)->surface.u.gfx9.color.dcc.pipe_aligned);
          new_barriers |= AC_BARRIER_SYNC_PS | AC_BARRIER_SYNC_CS;
       }
    }
@@ -286,12 +286,11 @@ void si_barrier_before_internal_op(struct si_context *sctx, unsigned flags,
    si_set_barrier_flags(sctx, new_barriers);
 }
 
-void si_barrier_after_internal_op(struct si_context *sctx, unsigned flags,
-                                  unsigned num_buffers,
-                                  const struct pipe_shader_buffer *buffers,
-                                  unsigned writable_buffers_mask,
-                                  unsigned num_images,
-                                  const struct pipe_image_view *images)
+void
+si_barrier_after_internal_op(struct si_context *sctx, unsigned flags, unsigned num_buffers,
+                             const struct pipe_shader_buffer *buffers,
+                             unsigned writable_buffers_mask, unsigned num_images,
+                             const struct pipe_image_view *images)
 {
    unsigned new_barriers = AC_BARRIER_SYNC_CS;
 
@@ -324,7 +323,7 @@ void si_barrier_after_internal_op(struct si_context *sctx, unsigned flags,
     */
    if (sctx->gfx_level >= GFX10 && sctx->screen->info.tcc_rb_non_coherent) {
       for (unsigned i = 0; i < num_images; i++) {
-         if (vi_dcc_enabled((struct si_texture*)images[i].resource, images[i].u.tex.level) &&
+         if (vi_dcc_enabled((struct si_texture *)images[i].resource, images[i].u.tex.level) &&
              images[i].access & PIPE_IMAGE_ACCESS_WRITE &&
              (sctx->screen->always_allow_dcc_stores ||
               images[i].access & SI_IMAGE_ACCESS_ALLOW_DCC_STORE)) {
@@ -337,8 +336,9 @@ void si_barrier_after_internal_op(struct si_context *sctx, unsigned flags,
    si_set_barrier_flags(sctx, new_barriers);
 }
 
-static void si_set_dst_src_barrier_buffers(struct pipe_shader_buffer *buffers,
-                                           struct pipe_resource *dst, struct pipe_resource *src)
+static void
+si_set_dst_src_barrier_buffers(struct pipe_shader_buffer *buffers, struct pipe_resource *dst,
+                               struct pipe_resource *src)
 {
    assert(dst);
    memset(buffers, 0, sizeof(buffers[0]) * 2);
@@ -348,8 +348,9 @@ static void si_set_dst_src_barrier_buffers(struct pipe_shader_buffer *buffers,
 }
 
 /* This is for simple buffer ops that have 1 dst and 0-1 src. */
-void si_barrier_before_simple_buffer_op(struct si_context *sctx, unsigned flags,
-                                        struct pipe_resource *dst, struct pipe_resource *src)
+void
+si_barrier_before_simple_buffer_op(struct si_context *sctx, unsigned flags,
+                                   struct pipe_resource *dst, struct pipe_resource *src)
 {
    struct pipe_shader_buffer barrier_buffers[2];
    si_set_dst_src_barrier_buffers(barrier_buffers, dst, src);
@@ -357,21 +358,24 @@ void si_barrier_before_simple_buffer_op(struct si_context *sctx, unsigned flags,
 }
 
 /* This is for simple buffer ops that have 1 dst and 0-1 src. */
-void si_barrier_after_simple_buffer_op(struct si_context *sctx, unsigned flags,
-                                       struct pipe_resource *dst, struct pipe_resource *src)
+void
+si_barrier_after_simple_buffer_op(struct si_context *sctx, unsigned flags,
+                                  struct pipe_resource *dst, struct pipe_resource *src)
 {
    struct pipe_shader_buffer barrier_buffers[2];
    si_set_dst_src_barrier_buffers(barrier_buffers, dst, src);
    si_barrier_after_internal_op(sctx, flags, src ? 2 : 1, barrier_buffers, 0x1, 0, NULL);
 }
 
-static void si_texture_barrier(struct pipe_context *ctx, unsigned flags)
+static void
+si_texture_barrier(struct pipe_context *ctx, unsigned flags)
 {
    si_fb_barrier_after_rendering((struct si_context *)ctx, SI_FB_BARRIER_SYNC_CB);
 }
 
 /* This enforces coherency between shader stores and any past and future access. */
-static void si_memory_barrier(struct pipe_context *ctx, unsigned flags)
+static void
+si_memory_barrier(struct pipe_context *ctx, unsigned flags)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    unsigned new_barriers;
@@ -442,15 +446,16 @@ static void si_memory_barrier(struct pipe_context *ctx, unsigned flags)
    si_set_barrier_flags(sctx, new_barriers);
 }
 
-static void si_set_sampler_depth_decompress_mask(struct si_context *sctx, struct si_texture *tex)
+static void
+si_set_sampler_depth_decompress_mask(struct si_context *sctx, struct si_texture *tex)
 {
    assert(sctx->gfx_level < GFX12);
 
    /* Check all sampler bindings in all shaders where depth textures are bound, and update
     * which samplers should be decompressed.
     */
-   u_foreach_bit(sh, sctx->shader_has_depth_tex) {
-      u_foreach_bit(i, sctx->samplers[sh].has_depth_tex_mask) {
+   u_foreach_bit (sh, sctx->shader_has_depth_tex) {
+      u_foreach_bit (i, sctx->samplers[sh].has_depth_tex_mask) {
          if (sctx->samplers[sh].views[i]->texture == &tex->buffer.b.b) {
             sctx->samplers[sh].needs_depth_decompress_mask |= 1 << i;
             sctx->shader_needs_decompress_mask |= 1 << sh;
@@ -459,14 +464,16 @@ static void si_set_sampler_depth_decompress_mask(struct si_context *sctx, struct
    }
 }
 
-void si_fb_barrier_before_rendering(struct si_context *sctx)
+void
+si_fb_barrier_before_rendering(struct si_context *sctx)
 {
    /* Wait for all shaders because all image loads must finish before CB/DB can write there. */
    if (sctx->framebuffer.state.nr_cbufs || sctx->framebuffer.state.zsbuf.texture)
       si_set_barrier_flags(sctx, AC_BARRIER_SYNC_CS | AC_BARRIER_SYNC_PS);
 }
 
-void si_fb_barrier_after_rendering(struct si_context *sctx, unsigned flags)
+void
+si_fb_barrier_after_rendering(struct si_context *sctx, unsigned flags)
 {
    if (sctx->gfx_level < GFX12 && !sctx->decompression_enabled) {
       /* Setting dirty_level_mask should ignore SI_FB_BARRIER_SYNC_* because it triggers
@@ -519,7 +526,8 @@ void si_fb_barrier_after_rendering(struct si_context *sctx, unsigned flags)
           * which is always uncompressed. So here we flush DB manually between individual
           * generate_mipmap blits.
           */
-         si_make_DB_shader_coherent(sctx, 1, false, sctx->framebuffer.DB_has_shader_readable_metadata,
+         si_make_DB_shader_coherent(sctx, 1, false,
+                                    sctx->framebuffer.DB_has_shader_readable_metadata,
                                     sctx->framebuffer.DB_meta_pipe_misaligned);
       } else if (sctx->screen->info.family == CHIP_NAVI33) {
          struct si_texture *old_ztex = (struct si_texture *)sctx->framebuffer.state.zsbuf.texture;
@@ -546,7 +554,8 @@ void si_fb_barrier_after_rendering(struct si_context *sctx, unsigned flags)
    }
 }
 
-void si_barrier_before_image_fast_clear(struct si_context *sctx, unsigned types)
+void
+si_barrier_before_image_fast_clear(struct si_context *sctx, unsigned types)
 {
    /* Invalidate the VMEM cache because we always use compute. */
    unsigned new_barriers = AC_BARRIER_INV_VMEM;
@@ -571,7 +580,8 @@ void si_barrier_before_image_fast_clear(struct si_context *sctx, unsigned types)
    si_set_barrier_flags(sctx, new_barriers);
 }
 
-void si_barrier_after_image_fast_clear(struct si_context *sctx, unsigned types)
+void
+si_barrier_after_image_fast_clear(struct si_context *sctx, unsigned types)
 {
    /* Wait for idle. */
    unsigned new_barriers = AC_BARRIER_SYNC_CS;
@@ -580,9 +590,8 @@ void si_barrier_after_image_fast_clear(struct si_context *sctx, unsigned types)
     * stores don't see the CMASK/DCC that the clear's compute shader wrote until L2 is
     * written back. si_barrier_before_image_fast_clear already invalidated L2.
     */
-   if (types & (SI_CLEAR_TYPE_CMASK | SI_CLEAR_TYPE_DCC) &&
-       sctx->gfx_level >= GFX10 && sctx->gfx_level < GFX12 &&
-       sctx->screen->info.tcc_rb_non_coherent)
+   if (types & (SI_CLEAR_TYPE_CMASK | SI_CLEAR_TYPE_DCC) && sctx->gfx_level >= GFX10 &&
+       sctx->gfx_level < GFX12 && sctx->screen->info.tcc_rb_non_coherent)
       new_barriers |= AC_BARRIER_WB_L2;
 
    /* GFX6-8: CB and DB don't use L2. */
@@ -592,7 +601,8 @@ void si_barrier_after_image_fast_clear(struct si_context *sctx, unsigned types)
    si_set_barrier_flags(sctx, new_barriers);
 }
 
-void si_init_barrier_functions(struct si_context *sctx)
+void
+si_init_barrier_functions(struct si_context *sctx)
 {
    sctx->emit_barrier = si_emit_barrier;
 

@@ -8,13 +8,14 @@
 
 /* For MSAA sample positions. */
 #define FILL_SREG(s0x, s0y, s1x, s1y, s2x, s2y, s3x, s3y)                                          \
-   ((((unsigned)(s0x)&0xf) << 0) | (((unsigned)(s0y)&0xf) << 4) | (((unsigned)(s1x)&0xf) << 8) |   \
-    (((unsigned)(s1y)&0xf) << 12) | (((unsigned)(s2x)&0xf) << 16) |                                \
-    (((unsigned)(s2y)&0xf) << 20) | (((unsigned)(s3x)&0xf) << 24) | (((unsigned)(s3y)&0xf) << 28))
+   ((((unsigned)(s0x) & 0xf) << 0) | (((unsigned)(s0y) & 0xf) << 4) |                              \
+    (((unsigned)(s1x) & 0xf) << 8) | (((unsigned)(s1y) & 0xf) << 12) |                             \
+    (((unsigned)(s2x) & 0xf) << 16) | (((unsigned)(s2y) & 0xf) << 20) |                            \
+    (((unsigned)(s3x) & 0xf) << 24) | (((unsigned)(s3y) & 0xf) << 28))
 
 /* For obtaining location coordinates from registers */
-#define SEXT4(x)               ((int)((x) | ((x)&0x8 ? 0xfffffff0 : 0)))
-#define GET_SFIELD(reg, index) SEXT4(((reg) >> ((index)*4)) & 0xf)
+#define SEXT4(x)               ((int)((x) | ((x) & 0x8 ? 0xfffffff0 : 0)))
+#define GET_SFIELD(reg, index) SEXT4(((reg) >> ((index) * 4)) & 0xf)
 #define GET_SX(reg, index)     GET_SFIELD((reg)[(index) / 4], ((index) % 4) * 2)
 #define GET_SY(reg, index)     GET_SFIELD((reg)[(index) / 4], ((index) % 4) * 2 + 1)
 
@@ -114,8 +115,9 @@ unsigned si_msaa_max_distance[5] = {
    7, /* 16x MSAA */
 };
 
-static void si_get_sample_position(struct pipe_context *ctx, unsigned sample_count,
-                                   unsigned sample_index, float *out_value)
+static void
+si_get_sample_position(struct pipe_context *ctx, unsigned sample_count, unsigned sample_index,
+                       float *out_value)
 {
    const uint32_t *sample_locs;
 
@@ -142,7 +144,8 @@ static void si_get_sample_position(struct pipe_context *ctx, unsigned sample_cou
    out_value[1] = (GET_SY(sample_locs, sample_index) + 8) / 16.0f;
 }
 
-static uint32_t convert_locs_to_unsigned(uint32_t locs)
+static uint32_t
+convert_locs_to_unsigned(uint32_t locs)
 {
    uint32_t result = 0;
 
@@ -153,8 +156,9 @@ static uint32_t convert_locs_to_unsigned(uint32_t locs)
    return result;
 }
 
-static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid_priority,
-                                      uint32_t sample_locs, uint32_t max_sample_dist)
+static void
+si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid_priority, uint32_t sample_locs,
+                          uint32_t max_sample_dist)
 {
    if (sctx->gfx_level >= GFX12) {
       radeon_begin(&sctx->gfx_cs);
@@ -206,9 +210,10 @@ static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid
    }
 }
 
-static void si_emit_max_16_sample_locs(struct si_context *sctx, uint64_t centroid_priority,
-                                       const uint32_t *sample_locs, unsigned num_samples,
-                                       uint32_t max_sample_dist)
+static void
+si_emit_max_16_sample_locs(struct si_context *sctx, uint64_t centroid_priority,
+                           const uint32_t *sample_locs, unsigned num_samples,
+                           uint32_t max_sample_dist)
 {
    radeon_begin(&sctx->gfx_cs);
 
@@ -250,7 +255,8 @@ static void si_emit_max_16_sample_locs(struct si_context *sctx, uint64_t centroi
    radeon_end();
 }
 
-static void si_emit_sample_locations(struct si_context *sctx, unsigned index)
+static void
+si_emit_sample_locations(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    struct si_state_rasterizer *rs = sctx->queued.named.rasterizer;
@@ -286,7 +292,8 @@ static void si_emit_sample_locations(struct si_context *sctx, unsigned index)
          si_emit_max_16_sample_locs(sctx, centroid_priority_8x, sample_locs_8x, 8, max_sample_dist);
          break;
       case 16:
-         si_emit_max_16_sample_locs(sctx, centroid_priority_16x, sample_locs_16x, 16, max_sample_dist);
+         si_emit_max_16_sample_locs(sctx, centroid_priority_16x, sample_locs_16x, 16,
+                                    max_sample_dist);
          break;
       }
 
@@ -312,13 +319,14 @@ static void si_emit_sample_locations(struct si_context *sctx, unsigned index)
       radeon_opt_set_context_reg(R_028830_PA_SU_SMALL_PRIM_FILTER_CNTL,
                                  AC_TRACKED_PA_SU_SMALL_PRIM_FILTER_CNTL,
                                  S_028830_SMALL_PRIM_FILTER_ENABLE(small_prim_filter_enable) |
-                                 /* Small line culling doesn't work on Polaris10-12. */
-                                 S_028830_LINE_FILTER_DISABLE(sctx->family <= CHIP_POLARIS12));
+                                    /* Small line culling doesn't work on Polaris10-12. */
+                                    S_028830_LINE_FILTER_DISABLE(sctx->family <= CHIP_POLARIS12));
       radeon_end();
    }
 }
 
-void si_init_msaa_functions(struct si_context *sctx)
+void
+si_init_msaa_functions(struct si_context *sctx)
 {
    sctx->atoms.s.sample_locations.emit = si_emit_sample_locations;
    sctx->b.get_sample_position = si_get_sample_position;

@@ -5,37 +5,39 @@
  */
 
 #include "si_video_dec.h"
-#include "si_pipe.h"
-#include "si_video.h"
 #include "util/u_video.h"
 #include "util/vl_zscan_data.h"
 #include "vl/vl_video_buffer.h"
-#include "ac_debug.h"
 #include "ac_cmdbuf_sdma.h"
+#include "ac_debug.h"
+#include "si_pipe.h"
+#include "si_video.h"
 
-#define ERROR(fmt, args...) \
-   do { \
-      vid->error = true; \
-      mesa_loge("%s:%d %s DECODER - " fmt "\n", __FILE__, __LINE__, __func__, ##args); \
-   } while(0)
+#define ERROR(fmt, args...)                                                                        \
+   do {                                                                                            \
+      vid->error = true;                                                                           \
+      mesa_loge("%s:%d %s DECODER - " fmt "\n", __FILE__, __LINE__, __func__, ##args);             \
+   } while (0)
 
-static void si_dec_begin_frame(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
-                               struct pipe_picture_desc *picture)
+static void
+si_dec_begin_frame(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
+                   struct pipe_picture_desc *picture)
 {
    struct si_video_dec *vid = (struct si_video_dec *)decoder;
 
    vid->bs_size = 0;
    if (vid->bs_buffers[vid->cur_buffer]) {
-      vid->bs_ptr = vid->ws->buffer_map(vid->ws, vid->bs_buffers[vid->cur_buffer]->buf,
-                                        NULL, PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
+      vid->bs_ptr = vid->ws->buffer_map(vid->ws, vid->bs_buffers[vid->cur_buffer]->buf, NULL,
+                                        PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
       if (!vid->bs_ptr)
          ERROR("Failed to map bitstream buffer!");
    }
 }
 
-static void si_dec_decode_bitstream(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
-                                    struct pipe_picture_desc *picture, unsigned num_buffers,
-                                    const void *const *buffers, const unsigned *sizes)
+static void
+si_dec_decode_bitstream(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
+                        struct pipe_picture_desc *picture, unsigned num_buffers,
+                        const void *const *buffers, const unsigned *sizes)
 {
    struct si_video_dec *vid = (struct si_video_dec *)decoder;
 
@@ -64,13 +66,15 @@ static void si_dec_decode_bitstream(struct pipe_video_codec *decoder, struct pip
          }
          si_resource_reference(&vid->bs_buffers[vid->cur_buffer], NULL);
          vid->bs_buffers[vid->cur_buffer] = buf;
-      } else if (!si_vid_resize_buffer(vid->base.context, &vid->bs_buffers[vid->cur_buffer], total_bs_size)) {
+      } else if (!si_vid_resize_buffer(vid->base.context, &vid->bs_buffers[vid->cur_buffer],
+                                       total_bs_size)) {
          ERROR("Can't resize bitstream buffer!");
          return;
       }
 
       buf = vid->bs_buffers[vid->cur_buffer];
-      vid->bs_ptr = vid->ws->buffer_map(vid->ws, buf->buf, NULL, PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
+      vid->bs_ptr =
+         vid->ws->buffer_map(vid->ws, buf->buf, NULL, PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
       if (!vid->bs_ptr) {
          ERROR("Failed to map bitstream buffer!");
          return;
@@ -86,7 +90,8 @@ static void si_dec_decode_bitstream(struct pipe_video_codec *decoder, struct pip
    }
 }
 
-static int si_dec_flush(struct si_video_dec *vid, unsigned flags, struct pipe_fence_handle **fence)
+static int
+si_dec_flush(struct si_video_dec *vid, unsigned flags, struct pipe_fence_handle **fence)
 {
    struct si_screen *sscreen = (struct si_screen *)vid->screen;
    struct si_context *main_sctx = (struct si_context *)vid->main_ctx;
@@ -115,8 +120,9 @@ static int si_dec_flush(struct si_video_dec *vid, unsigned flags, struct pipe_fe
    return vid->ws->cs_flush(&vid->cs, flags, fence);
 }
 
-static uint64_t si_dec_buf_address(struct si_video_dec *vid, struct si_resource *buf,
-                                   unsigned usage, enum radeon_bo_domain domains)
+static uint64_t
+si_dec_buf_address(struct si_video_dec *vid, struct si_resource *buf, unsigned usage,
+                   enum radeon_bo_domain domains)
 {
    struct si_screen *sscreen = (struct si_screen *)vid->screen;
 
@@ -130,8 +136,9 @@ static uint64_t si_dec_buf_address(struct si_video_dec *vid, struct si_resource 
    return vid->ws->buffer_get_reloc_offset(buf->buf) | (reloc_idx * 4) << 32;
 }
 
-static void si_dec_fill_surface(struct si_video_dec *vid, struct pipe_resource *res,
-                                unsigned usage, struct ac_video_surface *surf)
+static void
+si_dec_fill_surface(struct si_video_dec *vid, struct pipe_resource *res, unsigned usage,
+                    struct ac_video_surface *surf)
 {
    struct si_screen *sscreen = (struct si_screen *)vid->screen;
    struct si_texture *tex = (struct si_texture *)res;
@@ -160,19 +167,23 @@ static void si_dec_fill_surface(struct si_video_dec *vid, struct pipe_resource *
    }
 }
 
-static struct si_resource *si_dec_get_emb_buffer(struct si_video_dec *vid)
+static struct si_resource *
+si_dec_get_emb_buffer(struct si_video_dec *vid)
 {
    struct si_resource *emb_buffer = vid->emb_buffers[vid->cur_buffer];
 
    if (vid->dec->embedded_size && !emb_buffer) {
-      emb_buffer = si_vid_create_buffer(vid->screen, PIPE_USAGE_DEFAULT, 0, vid->dec->embedded_size);
+      emb_buffer =
+         si_vid_create_buffer(vid->screen, PIPE_USAGE_DEFAULT, 0, vid->dec->embedded_size);
       vid->emb_buffers[vid->cur_buffer] = emb_buffer;
    }
 
    return emb_buffer;
 }
 
-static int si_dec_init_decoder(struct si_video_dec *vid, struct ac_video_dec_session_param *param, bool protected)
+static int
+si_dec_init_decoder(struct si_video_dec *vid, struct ac_video_dec_session_param *param,
+                    bool protected)
 {
    struct si_screen *sscreen = (struct si_screen *)vid->screen;
    int ret = 0;
@@ -199,7 +210,8 @@ static int si_dec_init_decoder(struct si_video_dec *vid, struct ac_video_dec_ses
 
    if (vid->dec->session_size) {
       unsigned flags = vid->dec->init_session_buf ? 0 : PIPE_RESOURCE_FLAG_UNMAPPABLE;
-      vid->session_buffer = si_vid_create_buffer(vid->screen, PIPE_USAGE_DEFAULT, flags, vid->dec->session_size);
+      vid->session_buffer =
+         si_vid_create_buffer(vid->screen, PIPE_USAGE_DEFAULT, flags, vid->dec->session_size);
       if (!vid->session_buffer) {
          ret = -ENOMEM;
          goto err;
@@ -207,9 +219,9 @@ static int si_dec_init_decoder(struct si_video_dec *vid, struct ac_video_dec_ses
    }
 
    if (protected && vid->dec->session_tmz_size) {
-      vid->session_tmz_buffer = si_vid_create_buffer(vid->screen, PIPE_USAGE_DEFAULT,
-                                                     PIPE_RESOURCE_FLAG_UNMAPPABLE | PIPE_RESOURCE_FLAG_ENCRYPTED,
-                                                     vid->dec->session_tmz_size);
+      vid->session_tmz_buffer = si_vid_create_buffer(
+         vid->screen, PIPE_USAGE_DEFAULT,
+         PIPE_RESOURCE_FLAG_UNMAPPABLE | PIPE_RESOURCE_FLAG_ENCRYPTED, vid->dec->session_tmz_size);
       if (!vid->session_tmz_buffer) {
          ret = -ENOMEM;
          goto err;
@@ -217,8 +229,8 @@ static int si_dec_init_decoder(struct si_video_dec *vid, struct ac_video_dec_ses
    }
 
    if (vid->dec->init_session_buf) {
-      struct si_resource *session_buf = (protected && vid->dec->session_tmz_size) ?
-                                        vid->session_tmz_buffer : vid->session_buffer;
+      struct si_resource *session_buf =
+         (protected && vid->dec->session_tmz_size) ? vid->session_tmz_buffer : vid->session_buffer;
       void *ptr = vid->ws->buffer_map(vid->ws, session_buf->buf, NULL,
                                       PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
       if (!ptr) {
@@ -248,10 +260,12 @@ static int si_dec_init_decoder(struct si_video_dec *vid, struct ac_video_dec_ses
    };
 
    if (vid->session_buffer)
-      cmd.session_va = si_dec_buf_address(vid, vid->session_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd.session_va =
+         si_dec_buf_address(vid, vid->session_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
 
    if (emb_buffer) {
-      cmd.embedded_va = si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd.embedded_va =
+         si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
       cmd.embedded_ptr =
          vid->ws->buffer_map(vid->ws, emb_buffer->buf, NULL, PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
       if (!cmd.embedded_ptr) {
@@ -289,7 +303,8 @@ err_cs:
    return ret;
 }
 
-static int si_dec_destroy_decoder(struct si_video_dec *vid)
+static int
+si_dec_destroy_decoder(struct si_video_dec *vid)
 {
    /* No destroy cmd needed */
    if (vid->dec->max_destroy_cmd_dw == 0)
@@ -308,7 +323,8 @@ static int si_dec_destroy_decoder(struct si_video_dec *vid)
    };
 
    if (emb_buffer) {
-      cmd.embedded_va = si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd.embedded_va =
+         si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
       cmd.embedded_ptr =
          vid->ws->buffer_map(vid->ws, emb_buffer->buf, NULL, PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
       if (!cmd.embedded_ptr)
@@ -328,7 +344,8 @@ static int si_dec_destroy_decoder(struct si_video_dec *vid)
    return ret;
 }
 
-static enum pipe_format dpb_format(struct si_video_dec *vid)
+static enum pipe_format
+dpb_format(struct si_video_dec *vid)
 {
    assert(vid->dec->param.sub_sample == AC_VIDEO_SUBSAMPLE_420);
 
@@ -344,28 +361,34 @@ static enum pipe_format dpb_format(struct si_video_dec *vid)
    }
 }
 
-static enum ac_video_dec_tier select_tier(struct si_video_dec *vid, struct pipe_video_buffer *target)
+static enum ac_video_dec_tier
+select_tier(struct si_video_dec *vid, struct pipe_video_buffer *target)
 {
    struct si_screen *sscreen = (struct si_screen *)vid->screen;
 
-   if (vid->dec->tiers & AC_VIDEO_DEC_TIER3 && !(sscreen->multimedia_debug_flags & DBG(NO_DECODE_TIER3))) {
+   if (vid->dec->tiers & AC_VIDEO_DEC_TIER3 &&
+       !(sscreen->multimedia_debug_flags & DBG(NO_DECODE_TIER3))) {
       /* UDT requires tiling */
-      struct si_texture *tex = (struct si_texture *)((struct vl_video_buffer *)target)->resources[0];
+      struct si_texture *tex =
+         (struct si_texture *)((struct vl_video_buffer *)target)->resources[0];
       if (!tex->surface.is_linear)
          return AC_VIDEO_DEC_TIER3;
    }
 
-   if (vid->dec->tiers & AC_VIDEO_DEC_TIER2 && !(sscreen->multimedia_debug_flags & DBG(NO_DECODE_TIER2)))
+   if (vid->dec->tiers & AC_VIDEO_DEC_TIER2 &&
+       !(sscreen->multimedia_debug_flags & DBG(NO_DECODE_TIER2)))
       return AC_VIDEO_DEC_TIER2;
 
-   if (vid->dec->tiers & AC_VIDEO_DEC_TIER1 && !(sscreen->multimedia_debug_flags & DBG(NO_DECODE_TIER1)))
+   if (vid->dec->tiers & AC_VIDEO_DEC_TIER1 &&
+       !(sscreen->multimedia_debug_flags & DBG(NO_DECODE_TIER1)))
       return AC_VIDEO_DEC_TIER1;
 
    return AC_VIDEO_DEC_TIER0;
 }
 
-static void decode_cmd_init(struct si_video_dec *vid, struct pipe_picture_desc *pic,
-                            struct pipe_video_buffer *target, struct ac_video_dec_decode_cmd *cmd)
+static void
+decode_cmd_init(struct si_video_dec *vid, struct pipe_picture_desc *pic,
+                struct pipe_video_buffer *target, struct ac_video_dec_decode_cmd *cmd)
 {
    struct si_screen *sscreen = (struct si_screen *)vid->screen;
 
@@ -396,7 +419,8 @@ static void decode_cmd_init(struct si_video_dec *vid, struct pipe_picture_desc *
    vid->bs_ptr = NULL;
 }
 
-static bool begin_sdma_cs(struct si_video_dec *vid, bool tmz)
+static bool
+begin_sdma_cs(struct si_video_dec *vid, bool tmz)
 {
    struct si_context *sctx = (struct si_context *)vid->base.context;
 
@@ -418,8 +442,9 @@ static bool begin_sdma_cs(struct si_video_dec *vid, bool tmz)
    return true;
 }
 
-static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *pic,
-                            struct ac_video_dec_decode_cmd *cmd)
+static int
+decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *pic,
+                 struct ac_video_dec_decode_cmd *cmd)
 {
    struct si_screen *sscreen = (struct si_screen *)vid->screen;
    struct si_resource *emb_buffer = NULL;
@@ -431,13 +456,16 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
    }
 
    if (vid->session_buffer)
-      cmd->session_va = si_dec_buf_address(vid, vid->session_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd->session_va =
+         si_dec_buf_address(vid, vid->session_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
 
    if (vid->session_tmz_buffer)
-      cmd->session_tmz_va = si_dec_buf_address(vid, vid->session_tmz_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd->session_tmz_va = si_dec_buf_address(vid, vid->session_tmz_buffer, RADEON_USAGE_READWRITE,
+                                               RADEON_DOMAIN_VRAM);
 
    if (emb_buffer) {
-      cmd->embedded_va = si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd->embedded_va =
+         si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
       cmd->embedded_ptr =
          vid->ws->buffer_map(vid->ws, emb_buffer->buf, NULL, PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
       if (!cmd->embedded_ptr)
@@ -452,7 +480,8 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
          unsigned flags = PIPE_RESOURCE_FLAG_UNMAPPABLE;
          if (pic->protected_playback)
             flags |= PIPE_RESOURCE_FLAG_ENCRYPTED;
-         vid->dpb_buffer = si_vid_create_buffer(vid->screen, PIPE_USAGE_DEFAULT, flags, vid->dpb_size);
+         vid->dpb_buffer =
+            si_vid_create_buffer(vid->screen, PIPE_USAGE_DEFAULT, flags, vid->dpb_size);
          if (!vid->dpb_buffer)
             return -ENOMEM;
       }
@@ -467,7 +496,8 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
 
    if (cmd->tier == AC_VIDEO_DEC_TIER1) {
       struct si_resource *resize_dpb = NULL;
-      if (vid->dec->param.max_width < vid->base.width || vid->dec->param.max_height < vid->base.height) {
+      if (vid->dec->param.max_width < vid->base.width ||
+          vid->dec->param.max_height < vid->base.height) {
          resize_dpb = vid->dpb_buffer;
          vid->dpb_buffer = NULL;
       }
@@ -475,23 +505,26 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
          unsigned bind = PIPE_BIND_VIDEO_DECODE_DPB;
          if (pic->protected_playback)
             bind |= PIPE_BIND_PROTECTED;
-         vid->dpb_buffer = si_resource(vid->screen->resource_create(vid->screen, &(struct pipe_resource){
-            .format = dpb_format(vid),
-            .target = PIPE_TEXTURE_2D_ARRAY,
-            .width0 = width,
-            .height0 = height,
-            .depth0 = 1,
-            .array_size = vid->dec->param.max_num_ref,
-            .usage = PIPE_USAGE_DEFAULT,
-            .bind = bind,
-         }));
+         vid->dpb_buffer = si_resource(
+            vid->screen->resource_create(vid->screen, &(struct pipe_resource){
+                                                         .format = dpb_format(vid),
+                                                         .target = PIPE_TEXTURE_2D_ARRAY,
+                                                         .width0 = width,
+                                                         .height0 = height,
+                                                         .depth0 = 1,
+                                                         .array_size = vid->dec->param.max_num_ref,
+                                                         .usage = PIPE_USAGE_DEFAULT,
+                                                         .bind = bind,
+                                                      }));
          if (!vid->dpb_buffer)
             return -ENOMEM;
       }
       if (resize_dpb) {
-         uint32_t src_slice_size = ((struct si_texture *)resize_dpb)->surface.u.gfx9.surf_slice_size +
+         uint32_t src_slice_size =
+            ((struct si_texture *)resize_dpb)->surface.u.gfx9.surf_slice_size +
             ((struct si_texture *)resize_dpb->b.b.next)->surface.u.gfx9.surf_slice_size;
-         uint32_t dst_slice_size = ((struct si_texture *)vid->dpb_buffer)->surface.u.gfx9.surf_slice_size +
+         uint32_t dst_slice_size =
+            ((struct si_texture *)vid->dpb_buffer)->surface.u.gfx9.surf_slice_size +
             ((struct si_texture *)vid->dpb_buffer->b.b.next)->surface.u.gfx9.surf_slice_size;
          uint64_t src_offset = 0;
          uint64_t dst_offset = 0;
@@ -499,16 +532,19 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
             for (uint32_t slice = 0; slice < vid->dec->param.max_num_ref; slice++) {
                uint64_t size = src_slice_size;
                while (size) {
-                  size -= ac_emit_sdma_copy_linear(&vid->cs_sdma->current, sscreen->info.sdma_ip_version,
-                                                   resize_dpb->gpu_address + src_offset + src_slice_size - size,
-                                                   vid->dpb_buffer->gpu_address + dst_offset + src_slice_size - size,
-                                                   size, pic->protected_playback);
+                  size -= ac_emit_sdma_copy_linear(
+                     &vid->cs_sdma->current, sscreen->info.sdma_ip_version,
+                     resize_dpb->gpu_address + src_offset + src_slice_size - size,
+                     vid->dpb_buffer->gpu_address + dst_offset + src_slice_size - size, size,
+                     pic->protected_playback);
                }
                src_offset += src_slice_size;
                dst_offset += dst_slice_size;
             }
-            vid->ws->cs_add_buffer(vid->cs_sdma, resize_dpb->buf, RADEON_USAGE_READ | RADEON_USAGE_SYNCHRONIZED, 0);
-            vid->ws->cs_add_buffer(vid->cs_sdma, vid->dpb_buffer->buf, RADEON_USAGE_WRITE | RADEON_USAGE_SYNCHRONIZED, 0);
+            vid->ws->cs_add_buffer(vid->cs_sdma, resize_dpb->buf,
+                                   RADEON_USAGE_READ | RADEON_USAGE_SYNCHRONIZED, 0);
+            vid->ws->cs_add_buffer(vid->cs_sdma, vid->dpb_buffer->buf,
+                                   RADEON_USAGE_WRITE | RADEON_USAGE_SYNCHRONIZED, 0);
             vid->ws->cs_flush(vid->cs_sdma, 0, NULL);
          }
          si_resource_reference(&resize_dpb, NULL);
@@ -516,7 +552,8 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
          vid->dec->param.max_height = vid->base.height;
          cmd->dpb_resize = true;
       }
-      si_dec_fill_surface(vid, &vid->dpb_buffer->b.b, RADEON_USAGE_READWRITE, &cmd->ref_surfaces[0]);
+      si_dec_fill_surface(vid, &vid->dpb_buffer->b.b, RADEON_USAGE_READWRITE,
+                          &cmd->ref_surfaces[0]);
    }
 
    if (cmd->tier == AC_VIDEO_DEC_TIER2) {
@@ -534,15 +571,15 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
             if (pic->protected_playback)
                bind |= PIPE_BIND_PROTECTED;
             ref = vid->screen->resource_create(vid->screen, &(struct pipe_resource){
-               .format = dpb_format(vid),
-               .target = PIPE_TEXTURE_2D,
-               .width0 = width,
-               .height0 = height,
-               .depth0 = 1,
-               .array_size = 1,
-               .usage = PIPE_USAGE_DEFAULT,
-               .bind = bind,
-            });
+                                                               .format = dpb_format(vid),
+                                                               .target = PIPE_TEXTURE_2D,
+                                                               .width0 = width,
+                                                               .height0 = height,
+                                                               .depth0 = 1,
+                                                               .array_size = 1,
+                                                               .usage = PIPE_USAGE_DEFAULT,
+                                                               .bind = bind,
+                                                            });
             if (!ref)
                return -ENOMEM;
             vid->dpb[ref_id] = ref;
@@ -564,8 +601,9 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
    return ret;
 }
 
-static int si_dec_h264(struct si_video_dec *vid, struct pipe_video_buffer *target,
-                       struct pipe_h264_picture_desc *pic)
+static int
+si_dec_h264(struct si_video_dec *vid, struct pipe_video_buffer *target,
+            struct pipe_h264_picture_desc *pic)
 {
    if (!vid->dec) {
       struct ac_video_dec_session_param param = {
@@ -589,16 +627,20 @@ static int si_dec_h264(struct si_video_dec *vid, struct pipe_video_buffer *targe
    struct ac_video_dec_avc *h264 = &cmd.codec_param.avc;
    h264->sps_flags.direct_8x8_inference_flag = pic->pps->sps->direct_8x8_inference_flag;
    h264->sps_flags.frame_mbs_only_flag = pic->pps->sps->frame_mbs_only_flag;
-   h264->sps_flags.delta_pic_order_always_zero_flag = pic->pps->sps->delta_pic_order_always_zero_flag;
+   h264->sps_flags.delta_pic_order_always_zero_flag =
+      pic->pps->sps->delta_pic_order_always_zero_flag;
    h264->sps_flags.separate_colour_plane_flag = pic->pps->sps->separate_colour_plane_flag;
-   h264->sps_flags.gaps_in_frame_num_value_allowed_flag = pic->pps->sps->gaps_in_frame_num_value_allowed_flag;
+   h264->sps_flags.gaps_in_frame_num_value_allowed_flag =
+      pic->pps->sps->gaps_in_frame_num_value_allowed_flag;
 
    h264->pps_flags.transform_8x8_mode_flag = pic->pps->transform_8x8_mode_flag;
    h264->pps_flags.redundant_pic_cnt_present_flag = pic->pps->redundant_pic_cnt_present_flag;
    h264->pps_flags.constrained_intra_pred_flag = pic->pps->constrained_intra_pred_flag;
-   h264->pps_flags.deblocking_filter_control_present_flag = pic->pps->deblocking_filter_control_present_flag;
+   h264->pps_flags.deblocking_filter_control_present_flag =
+      pic->pps->deblocking_filter_control_present_flag;
    h264->pps_flags.weighted_pred_flag = pic->pps->weighted_pred_flag;
-   h264->pps_flags.bottom_field_pic_order_in_frame_present_flag = pic->pps->bottom_field_pic_order_in_frame_present_flag;
+   h264->pps_flags.bottom_field_pic_order_in_frame_present_flag =
+      pic->pps->bottom_field_pic_order_in_frame_present_flag;
    h264->pps_flags.entropy_coding_mode_flag = pic->pps->entropy_coding_mode_flag;
    h264->pps_flags.weighted_bipred_idc = pic->pps->weighted_bipred_idc;
 
@@ -710,8 +752,9 @@ static int si_dec_h264(struct si_video_dec *vid, struct pipe_video_buffer *targe
    return decode_cmd_build(vid, &pic->base, &cmd);
 }
 
-static int si_dec_h265(struct si_video_dec *vid, struct pipe_video_buffer *target,
-                       struct pipe_h265_picture_desc *pic)
+static int
+si_dec_h265(struct si_video_dec *vid, struct pipe_video_buffer *target,
+            struct pipe_h265_picture_desc *pic)
 {
    if (!vid->dec) {
       struct ac_video_dec_session_param param = {
@@ -736,33 +779,42 @@ static int si_dec_h265(struct si_video_dec *vid, struct pipe_video_buffer *targe
    h265->sps_flags.separate_colour_plane_flag = pic->pps->sps->separate_colour_plane_flag;
    h265->sps_flags.scaling_list_enabled_flag = pic->pps->sps->scaling_list_enabled_flag;
    h265->sps_flags.amp_enabled_flag = pic->pps->sps->amp_enabled_flag;
-   h265->sps_flags.sample_adaptive_offset_enabled_flag = pic->pps->sps->sample_adaptive_offset_enabled_flag;
+   h265->sps_flags.sample_adaptive_offset_enabled_flag =
+      pic->pps->sps->sample_adaptive_offset_enabled_flag;
    h265->sps_flags.pcm_enabled_flag = pic->pps->sps->pcm_enabled_flag;
    h265->sps_flags.pcm_loop_filter_disabled_flag = pic->pps->sps->pcm_loop_filter_disabled_flag;
    h265->sps_flags.long_term_ref_pics_present_flag = pic->pps->sps->long_term_ref_pics_present_flag;
    h265->sps_flags.sps_temporal_mvp_enabled_flag = pic->pps->sps->sps_temporal_mvp_enabled_flag;
-   h265->sps_flags.strong_intra_smoothing_enabled_flag = pic->pps->sps->strong_intra_smoothing_enabled_flag;
+   h265->sps_flags.strong_intra_smoothing_enabled_flag =
+      pic->pps->sps->strong_intra_smoothing_enabled_flag;
 
-   h265->pps_flags.dependent_slice_segments_enabled_flag = pic->pps->dependent_slice_segments_enabled_flag;
+   h265->pps_flags.dependent_slice_segments_enabled_flag =
+      pic->pps->dependent_slice_segments_enabled_flag;
    h265->pps_flags.output_flag_present_flag = pic->pps->output_flag_present_flag;
    h265->pps_flags.sign_data_hiding_enabled_flag = pic->pps->sign_data_hiding_enabled_flag;
    h265->pps_flags.cabac_init_present_flag = pic->pps->cabac_init_present_flag;
    h265->pps_flags.constrained_intra_pred_flag = pic->pps->constrained_intra_pred_flag;
    h265->pps_flags.transform_skip_enabled_flag = pic->pps->transform_skip_enabled_flag;
    h265->pps_flags.cu_qp_delta_enabled_flag = pic->pps->cu_qp_delta_enabled_flag;
-   h265->pps_flags.pps_slice_chroma_qp_offsets_present_flag = pic->pps->pps_slice_chroma_qp_offsets_present_flag;
+   h265->pps_flags.pps_slice_chroma_qp_offsets_present_flag =
+      pic->pps->pps_slice_chroma_qp_offsets_present_flag;
    h265->pps_flags.weighted_pred_flag = pic->pps->weighted_pred_flag;
    h265->pps_flags.weighted_bipred_flag = pic->pps->weighted_bipred_flag;
    h265->pps_flags.transquant_bypass_enabled_flag = pic->pps->transquant_bypass_enabled_flag;
    h265->pps_flags.tiles_enabled_flag = pic->pps->tiles_enabled_flag;
    h265->pps_flags.entropy_coding_sync_enabled_flag = pic->pps->entropy_coding_sync_enabled_flag;
    h265->pps_flags.uniform_spacing_flag = pic->pps->uniform_spacing_flag;
-   h265->pps_flags.loop_filter_across_tiles_enabled_flag = pic->pps->loop_filter_across_tiles_enabled_flag;
-   h265->pps_flags.pps_loop_filter_across_slices_enabled_flag = pic->pps->pps_loop_filter_across_slices_enabled_flag;
-   h265->pps_flags.deblocking_filter_override_enabled_flag = pic->pps->deblocking_filter_override_enabled_flag;
-   h265->pps_flags.pps_deblocking_filter_disabled_flag = pic->pps->pps_deblocking_filter_disabled_flag;
+   h265->pps_flags.loop_filter_across_tiles_enabled_flag =
+      pic->pps->loop_filter_across_tiles_enabled_flag;
+   h265->pps_flags.pps_loop_filter_across_slices_enabled_flag =
+      pic->pps->pps_loop_filter_across_slices_enabled_flag;
+   h265->pps_flags.deblocking_filter_override_enabled_flag =
+      pic->pps->deblocking_filter_override_enabled_flag;
+   h265->pps_flags.pps_deblocking_filter_disabled_flag =
+      pic->pps->pps_deblocking_filter_disabled_flag;
    h265->pps_flags.lists_modification_present_flag = pic->pps->lists_modification_present_flag;
-   h265->pps_flags.slice_segment_header_extension_present_flag = pic->pps->slice_segment_header_extension_present_flag;
+   h265->pps_flags.slice_segment_header_extension_present_flag =
+      pic->pps->slice_segment_header_extension_present_flag;
 
    h265->pic_flags.irap_pic_flag = pic->IntraPicFlag;
    h265->pic_flags.idr_pic_flag = pic->IDRPicFlag;
@@ -775,16 +827,21 @@ static int si_dec_h265(struct si_video_dec *vid, struct pipe_video_buffer *targe
    h265->bit_depth_luma_minus8 = pic->pps->sps->bit_depth_luma_minus8;
    h265->bit_depth_chroma_minus8 = pic->pps->sps->bit_depth_chroma_minus8;
    h265->log2_max_pic_order_cnt_lsb_minus4 = pic->pps->sps->log2_max_pic_order_cnt_lsb_minus4;
-   h265->log2_min_luma_coding_block_size_minus3 = pic->pps->sps->log2_min_luma_coding_block_size_minus3;
-   h265->log2_diff_max_min_luma_coding_block_size = pic->pps->sps->log2_diff_max_min_luma_coding_block_size;
+   h265->log2_min_luma_coding_block_size_minus3 =
+      pic->pps->sps->log2_min_luma_coding_block_size_minus3;
+   h265->log2_diff_max_min_luma_coding_block_size =
+      pic->pps->sps->log2_diff_max_min_luma_coding_block_size;
    h265->log2_min_transform_block_size_minus2 = pic->pps->sps->log2_min_transform_block_size_minus2;
-   h265->log2_diff_max_min_transform_block_size = pic->pps->sps->log2_diff_max_min_transform_block_size;
+   h265->log2_diff_max_min_transform_block_size =
+      pic->pps->sps->log2_diff_max_min_transform_block_size;
    h265->max_transform_hierarchy_depth_inter = pic->pps->sps->max_transform_hierarchy_depth_inter;
    h265->max_transform_hierarchy_depth_intra = pic->pps->sps->max_transform_hierarchy_depth_intra;
    h265->pcm_sample_bit_depth_luma_minus1 = pic->pps->sps->pcm_sample_bit_depth_luma_minus1;
    h265->pcm_sample_bit_depth_chroma_minus1 = pic->pps->sps->pcm_sample_bit_depth_chroma_minus1;
-   h265->log2_min_pcm_luma_coding_block_size_minus3 = pic->pps->sps->log2_min_pcm_luma_coding_block_size_minus3;
-   h265->log2_diff_max_min_pcm_luma_coding_block_size = pic->pps->sps->log2_diff_max_min_pcm_luma_coding_block_size;
+   h265->log2_min_pcm_luma_coding_block_size_minus3 =
+      pic->pps->sps->log2_min_pcm_luma_coding_block_size_minus3;
+   h265->log2_diff_max_min_pcm_luma_coding_block_size =
+      pic->pps->sps->log2_diff_max_min_pcm_luma_coding_block_size;
    h265->num_extra_slice_header_bits = pic->pps->num_extra_slice_header_bits;
    h265->init_qp_minus26 = pic->pps->init_qp_minus26;
    h265->diff_cu_qp_delta_depth = pic->pps->diff_cu_qp_delta_depth;
@@ -804,10 +861,14 @@ static int si_dec_h265(struct si_video_dec *vid, struct pipe_video_buffer *targe
 
    memcpy(h265->scaling_list_4x4, pic->pps->sps->ScalingList4x4, sizeof(h265->scaling_list_4x4));
    memcpy(h265->scaling_list_8x8, pic->pps->sps->ScalingList8x8, sizeof(h265->scaling_list_8x8));
-   memcpy(h265->scaling_list_16x16, pic->pps->sps->ScalingList16x16, sizeof(h265->scaling_list_16x16));
-   memcpy(h265->scaling_list_32x32, pic->pps->sps->ScalingList32x32, sizeof(h265->scaling_list_32x32));
-   memcpy(h265->scaling_list_dc_coef_16x16, pic->pps->sps->ScalingListDCCoeff16x16, sizeof(h265->scaling_list_dc_coef_16x16));
-   memcpy(h265->scaling_list_dc_coef_32x32, pic->pps->sps->ScalingListDCCoeff32x32, sizeof(h265->scaling_list_dc_coef_32x32));
+   memcpy(h265->scaling_list_16x16, pic->pps->sps->ScalingList16x16,
+          sizeof(h265->scaling_list_16x16));
+   memcpy(h265->scaling_list_32x32, pic->pps->sps->ScalingList32x32,
+          sizeof(h265->scaling_list_32x32));
+   memcpy(h265->scaling_list_dc_coef_16x16, pic->pps->sps->ScalingListDCCoeff16x16,
+          sizeof(h265->scaling_list_dc_coef_16x16));
+   memcpy(h265->scaling_list_dc_coef_32x32, pic->pps->sps->ScalingListDCCoeff32x32,
+          sizeof(h265->scaling_list_dc_coef_32x32));
 
    h265->num_short_term_ref_pic_sets = pic->pps->sps->num_short_term_ref_pic_sets;
    h265->num_long_term_ref_pics_sps = pic->pps->sps->num_long_term_ref_pics_sps;
@@ -817,8 +878,10 @@ static int si_dec_h265(struct si_video_dec *vid, struct pipe_video_buffer *targe
    h265->num_bits_for_st_ref_pic_set_in_slice = pic->NumShortTermPictureSliceHeaderBits;
    h265->curr_poc = pic->CurrPicOrderCntVal;
 
-   memcpy(h265->ref_pic_set_st_curr_before, pic->RefPicSetStCurrBefore, sizeof(h265->ref_pic_set_st_curr_before));
-   memcpy(h265->ref_pic_set_st_curr_after, pic->RefPicSetStCurrAfter, sizeof(h265->ref_pic_set_st_curr_after));
+   memcpy(h265->ref_pic_set_st_curr_before, pic->RefPicSetStCurrBefore,
+          sizeof(h265->ref_pic_set_st_curr_before));
+   memcpy(h265->ref_pic_set_st_curr_after, pic->RefPicSetStCurrAfter,
+          sizeof(h265->ref_pic_set_st_curr_after));
    memcpy(h265->ref_pic_set_lt_curr, pic->RefPicSetLtCurr, sizeof(h265->ref_pic_set_lt_curr));
 
    h265->curr_pic_id = 0x7f;
@@ -865,8 +928,9 @@ static int si_dec_h265(struct si_video_dec *vid, struct pipe_video_buffer *targe
    return decode_cmd_build(vid, &pic->base, &cmd);
 }
 
-static int si_dec_mjpeg(struct si_video_dec *vid, struct pipe_video_buffer *target,
-                        struct pipe_mjpeg_picture_desc *pic)
+static int
+si_dec_mjpeg(struct si_video_dec *vid, struct pipe_video_buffer *target,
+             struct pipe_mjpeg_picture_desc *pic)
 {
    if (!vid->dec) {
       struct ac_video_dec_session_param param = {
@@ -916,8 +980,9 @@ static int si_dec_mjpeg(struct si_video_dec *vid, struct pipe_video_buffer *targ
    return decode_cmd_build(vid, &pic->base, &cmd);
 }
 
-static int si_dec_vp9(struct si_video_dec *vid, struct pipe_video_buffer *target,
-                      struct pipe_vp9_picture_desc *pic)
+static int
+si_dec_vp9(struct si_video_dec *vid, struct pipe_video_buffer *target,
+           struct pipe_vp9_picture_desc *pic)
 {
    if (!vid->dec) {
       struct ac_video_dec_session_param param = {
@@ -941,9 +1006,11 @@ static int si_dec_vp9(struct si_video_dec *vid, struct pipe_video_buffer *target
    struct ac_video_dec_vp9 *vp9 = &cmd.codec_param.vp9;
    vp9->pic_flags.error_resilient_mode = pic->picture_parameter.pic_fields.error_resilient_mode;
    vp9->pic_flags.intra_only = pic->picture_parameter.pic_fields.intra_only;
-   vp9->pic_flags.allow_high_precision_mv = pic->picture_parameter.pic_fields.allow_high_precision_mv;
+   vp9->pic_flags.allow_high_precision_mv =
+      pic->picture_parameter.pic_fields.allow_high_precision_mv;
    vp9->pic_flags.refresh_frame_context = pic->picture_parameter.pic_fields.refresh_frame_context;
-   vp9->pic_flags.frame_parallel_decoding_mode = pic->picture_parameter.pic_fields.frame_parallel_decoding_mode;
+   vp9->pic_flags.frame_parallel_decoding_mode =
+      pic->picture_parameter.pic_fields.frame_parallel_decoding_mode;
    vp9->pic_flags.use_prev_frame_mvs = pic->picture_parameter.pic_fields.use_prev_frame_mvs;
    vp9->pic_flags.show_frame = pic->picture_parameter.pic_fields.show_frame;
    vp9->pic_flags.use_uncompressed_header = 1;
@@ -969,25 +1036,35 @@ static int si_dec_vp9(struct si_video_dec *vid, struct pipe_video_buffer *target
    vp9->compressed_header_size = pic->picture_parameter.first_partition_size;
    vp9->uncompressed_header_size = pic->picture_parameter.frame_header_length_in_bytes;
 
-   vp9->loop_filter.loop_filter_flags.mode_ref_delta_enabled = pic->picture_parameter.mode_ref_delta_enabled;
-   vp9->loop_filter.loop_filter_flags.mode_ref_delta_update = pic->picture_parameter.mode_ref_delta_update;
+   vp9->loop_filter.loop_filter_flags.mode_ref_delta_enabled =
+      pic->picture_parameter.mode_ref_delta_enabled;
+   vp9->loop_filter.loop_filter_flags.mode_ref_delta_update =
+      pic->picture_parameter.mode_ref_delta_update;
    vp9->loop_filter.loop_filter_level = pic->picture_parameter.filter_level;
    vp9->loop_filter.loop_filter_sharpness = pic->picture_parameter.sharpness_level;
-   memcpy(vp9->loop_filter.loop_filter_ref_deltas, pic->picture_parameter.ref_deltas, sizeof(vp9->loop_filter.loop_filter_ref_deltas));
-   memcpy(vp9->loop_filter.loop_filter_mode_deltas, pic->picture_parameter.mode_deltas, sizeof(vp9->loop_filter.loop_filter_mode_deltas));
+   memcpy(vp9->loop_filter.loop_filter_ref_deltas, pic->picture_parameter.ref_deltas,
+          sizeof(vp9->loop_filter.loop_filter_ref_deltas));
+   memcpy(vp9->loop_filter.loop_filter_mode_deltas, pic->picture_parameter.mode_deltas,
+          sizeof(vp9->loop_filter.loop_filter_mode_deltas));
 
-   vp9->segmentation.flags.segmentation_enabled = pic->picture_parameter.pic_fields.segmentation_enabled;
+   vp9->segmentation.flags.segmentation_enabled =
+      pic->picture_parameter.pic_fields.segmentation_enabled;
    if (vp9->segmentation.flags.segmentation_enabled) {
-      vp9->segmentation.flags.segmentation_update_map = pic->picture_parameter.pic_fields.segmentation_update_map;
-      vp9->segmentation.flags.segmentation_temporal_update = pic->picture_parameter.pic_fields.segmentation_temporal_update;
-      vp9->segmentation.flags.segmentation_update_data = pic->picture_parameter.pic_fields.segmentation_update_data;
+      vp9->segmentation.flags.segmentation_update_map =
+         pic->picture_parameter.pic_fields.segmentation_update_map;
+      vp9->segmentation.flags.segmentation_temporal_update =
+         pic->picture_parameter.pic_fields.segmentation_temporal_update;
+      vp9->segmentation.flags.segmentation_update_data =
+         pic->picture_parameter.pic_fields.segmentation_update_data;
       vp9->segmentation.flags.segmentation_abs_delta = pic->picture_parameter.abs_delta;
       for (unsigned i = 0; i < VP9_MAX_SEGMENTS; i++) {
          vp9->segmentation.feature_data[i][0] = pic->slice_parameter.seg_param[i].alt_quant;
          vp9->segmentation.feature_data[i][1] = pic->slice_parameter.seg_param[i].alt_lf;
-         vp9->segmentation.feature_data[i][2] = pic->slice_parameter.seg_param[i].segment_flags.segment_reference;
+         vp9->segmentation.feature_data[i][2] =
+            pic->slice_parameter.seg_param[i].segment_flags.segment_reference;
          vp9->segmentation.feature_data[i][3] = 0;
-         vp9->segmentation.feature_mask[i] = (pic->slice_parameter.seg_param[i].alt_quant_enabled << 0) |
+         vp9->segmentation.feature_mask[i] =
+            (pic->slice_parameter.seg_param[i].alt_quant_enabled << 0) |
             (pic->slice_parameter.seg_param[i].alt_lf_enabled << 1) |
             (pic->slice_parameter.seg_param[i].segment_flags.segment_reference_enabled << 2) |
             (pic->slice_parameter.seg_param[i].segment_flags.segment_reference_skipped << 3);
@@ -1032,7 +1109,8 @@ static int si_dec_vp9(struct si_video_dec *vid, struct pipe_video_buffer *target
 
    for (unsigned i = 0; i < VP9_NUM_REF_FRAMES; i++) {
       if (pic->ref[i] && vp9->ref_frame_id_list[i] == 0x7f)
-         vp9->ref_frame_id_list[i] = valid_ref == UINT32_MAX ? 0 : vp9->ref_frame_id_list[valid_ref];
+         vp9->ref_frame_id_list[i] =
+            valid_ref == UINT32_MAX ? 0 : vp9->ref_frame_id_list[valid_ref];
    }
 
    vp9->ref_frames[0] = vp9->ref_frame_id_list[pic->picture_parameter.pic_fields.last_ref_frame];
@@ -1046,8 +1124,9 @@ static int si_dec_vp9(struct si_video_dec *vid, struct pipe_video_buffer *target
    return decode_cmd_build(vid, &pic->base, &cmd);
 }
 
-static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target,
-                      struct pipe_av1_picture_desc *pic)
+static int
+si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target,
+           struct pipe_av1_picture_desc *pic)
 {
    if (!vid->dec) {
       struct ac_video_dec_session_param param = {
@@ -1083,26 +1162,38 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
    av1->order_hint_bits = pic->picture_parameter.order_hint_bits_minus_1 + 1;
    av1->interp_filter = pic->picture_parameter.interp_filter;
 
-   av1->loop_filter.loop_filter_flags.mode_ref_delta_enabled = pic->picture_parameter.loop_filter_info_fields.mode_ref_delta_enabled;
-   av1->loop_filter.loop_filter_flags.mode_ref_delta_update = pic->picture_parameter.loop_filter_info_fields.mode_ref_delta_update;
-   av1->loop_filter.loop_filter_flags.delta_lf_multi = pic->picture_parameter.mode_control_fields.delta_lf_multi;
-   av1->loop_filter.loop_filter_flags.delta_lf_present = pic->picture_parameter.mode_control_fields.delta_lf_present_flag;
+   av1->loop_filter.loop_filter_flags.mode_ref_delta_enabled =
+      pic->picture_parameter.loop_filter_info_fields.mode_ref_delta_enabled;
+   av1->loop_filter.loop_filter_flags.mode_ref_delta_update =
+      pic->picture_parameter.loop_filter_info_fields.mode_ref_delta_update;
+   av1->loop_filter.loop_filter_flags.delta_lf_multi =
+      pic->picture_parameter.mode_control_fields.delta_lf_multi;
+   av1->loop_filter.loop_filter_flags.delta_lf_present =
+      pic->picture_parameter.mode_control_fields.delta_lf_present_flag;
    av1->loop_filter.loop_filter_level[0] = pic->picture_parameter.filter_level[0];
    av1->loop_filter.loop_filter_level[1] = pic->picture_parameter.filter_level[1];
    av1->loop_filter.loop_filter_level[2] = pic->picture_parameter.filter_level_u;
    av1->loop_filter.loop_filter_level[3] = pic->picture_parameter.filter_level_v;
-   av1->loop_filter.loop_filter_sharpness = pic->picture_parameter.loop_filter_info_fields.sharpness_level;
-   memcpy(av1->loop_filter.loop_filter_ref_deltas, pic->picture_parameter.ref_deltas, sizeof(av1->loop_filter.loop_filter_ref_deltas));
-   memcpy(av1->loop_filter.loop_filter_mode_deltas, pic->picture_parameter.mode_deltas, sizeof(av1->loop_filter.loop_filter_mode_deltas));
+   av1->loop_filter.loop_filter_sharpness =
+      pic->picture_parameter.loop_filter_info_fields.sharpness_level;
+   memcpy(av1->loop_filter.loop_filter_ref_deltas, pic->picture_parameter.ref_deltas,
+          sizeof(av1->loop_filter.loop_filter_ref_deltas));
+   memcpy(av1->loop_filter.loop_filter_mode_deltas, pic->picture_parameter.mode_deltas,
+          sizeof(av1->loop_filter.loop_filter_mode_deltas));
    av1->loop_filter.delta_lf_res = pic->picture_parameter.mode_control_fields.log2_delta_lf_res;
 
-   av1->loop_restoration.frame_restoration_type[0] = pic->picture_parameter.loop_restoration_fields.yframe_restoration_type;
-   av1->loop_restoration.frame_restoration_type[1] = pic->picture_parameter.loop_restoration_fields.cbframe_restoration_type;
-   av1->loop_restoration.frame_restoration_type[2] = pic->picture_parameter.loop_restoration_fields.crframe_restoration_type;
+   av1->loop_restoration.frame_restoration_type[0] =
+      pic->picture_parameter.loop_restoration_fields.yframe_restoration_type;
+   av1->loop_restoration.frame_restoration_type[1] =
+      pic->picture_parameter.loop_restoration_fields.cbframe_restoration_type;
+   av1->loop_restoration.frame_restoration_type[2] =
+      pic->picture_parameter.loop_restoration_fields.crframe_restoration_type;
    for (unsigned i = 0; i < AV1_MAX_NUM_PLANES; i++)
-      av1->loop_restoration.log2_restoration_size_minus5[i] = util_logbase2(pic->picture_parameter.lr_unit_size[i]) - 5;
+      av1->loop_restoration.log2_restoration_size_minus5[i] =
+         util_logbase2(pic->picture_parameter.lr_unit_size[i]) - 5;
 
-   av1->quantization.flags.delta_q_present = pic->picture_parameter.mode_control_fields.delta_q_present_flag;
+   av1->quantization.flags.delta_q_present =
+      pic->picture_parameter.mode_control_fields.delta_q_present_flag;
    av1->quantization.delta_q_res = pic->picture_parameter.mode_control_fields.log2_delta_q_res;
    av1->quantization.base_q_idx = pic->picture_parameter.base_qindex;
    av1->quantization.delta_q_y_dc = pic->picture_parameter.y_dc_delta_q;
@@ -1120,12 +1211,18 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
       av1->quantization.qm_v = 0xff;
    }
 
-   av1->segmentation.flags.segmentation_enabled = pic->picture_parameter.seg_info.segment_info_fields.enabled;
-   av1->segmentation.flags.segmentation_update_map = pic->picture_parameter.seg_info.segment_info_fields.update_map;
-   av1->segmentation.flags.segmentation_temporal_update = pic->picture_parameter.seg_info.segment_info_fields.temporal_update;
-   av1->segmentation.flags.segmentation_update_data = pic->picture_parameter.seg_info.segment_info_fields.update_data;
-   memcpy(av1->segmentation.feature_mask, pic->picture_parameter.seg_info.feature_mask, sizeof(av1->segmentation.feature_mask));
-   memcpy(av1->segmentation.feature_data, pic->picture_parameter.seg_info.feature_data, sizeof(av1->segmentation.feature_data));
+   av1->segmentation.flags.segmentation_enabled =
+      pic->picture_parameter.seg_info.segment_info_fields.enabled;
+   av1->segmentation.flags.segmentation_update_map =
+      pic->picture_parameter.seg_info.segment_info_fields.update_map;
+   av1->segmentation.flags.segmentation_temporal_update =
+      pic->picture_parameter.seg_info.segment_info_fields.temporal_update;
+   av1->segmentation.flags.segmentation_update_data =
+      pic->picture_parameter.seg_info.segment_info_fields.update_data;
+   memcpy(av1->segmentation.feature_mask, pic->picture_parameter.seg_info.feature_mask,
+          sizeof(av1->segmentation.feature_mask));
+   memcpy(av1->segmentation.feature_data, pic->picture_parameter.seg_info.feature_data,
+          sizeof(av1->segmentation.feature_data));
 
    av1->cdef.cdef_damping_minus3 = pic->picture_parameter.cdef_damping_minus_3;
    av1->cdef.cdef_bits = pic->picture_parameter.cdef_bits;
@@ -1136,30 +1233,50 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
       av1->cdef.cdef_uv_sec_strength[i] = pic->picture_parameter.cdef_uv_strengths[i] & 0x3;
    }
 
-   av1->film_grain.flags.apply_grain = pic->picture_parameter.film_grain_info.film_grain_info_fields.apply_grain;
+   av1->film_grain.flags.apply_grain =
+      pic->picture_parameter.film_grain_info.film_grain_info_fields.apply_grain;
    if (av1->film_grain.flags.apply_grain) {
-      av1->film_grain.flags.chroma_scaling_from_luma = pic->picture_parameter.film_grain_info.film_grain_info_fields.chroma_scaling_from_luma;
-      av1->film_grain.flags.overlap_flag = pic->picture_parameter.film_grain_info.film_grain_info_fields.overlap_flag;
-      av1->film_grain.flags.clip_to_restricted_range = pic->picture_parameter.film_grain_info.film_grain_info_fields.clip_to_restricted_range;
-      av1->film_grain.grain_scaling_minus8 = pic->picture_parameter.film_grain_info.film_grain_info_fields.grain_scaling_minus_8;
-      av1->film_grain.ar_coeff_lag = pic->picture_parameter.film_grain_info.film_grain_info_fields.ar_coeff_lag;
-      av1->film_grain.ar_coeff_shift_minus6 = pic->picture_parameter.film_grain_info.film_grain_info_fields.ar_coeff_shift_minus_6;
-      av1->film_grain.grain_scale_shift = pic->picture_parameter.film_grain_info.film_grain_info_fields.grain_scale_shift;
+      av1->film_grain.flags.chroma_scaling_from_luma =
+         pic->picture_parameter.film_grain_info.film_grain_info_fields.chroma_scaling_from_luma;
+      av1->film_grain.flags.overlap_flag =
+         pic->picture_parameter.film_grain_info.film_grain_info_fields.overlap_flag;
+      av1->film_grain.flags.clip_to_restricted_range =
+         pic->picture_parameter.film_grain_info.film_grain_info_fields.clip_to_restricted_range;
+      av1->film_grain.grain_scaling_minus8 =
+         pic->picture_parameter.film_grain_info.film_grain_info_fields.grain_scaling_minus_8;
+      av1->film_grain.ar_coeff_lag =
+         pic->picture_parameter.film_grain_info.film_grain_info_fields.ar_coeff_lag;
+      av1->film_grain.ar_coeff_shift_minus6 =
+         pic->picture_parameter.film_grain_info.film_grain_info_fields.ar_coeff_shift_minus_6;
+      av1->film_grain.grain_scale_shift =
+         pic->picture_parameter.film_grain_info.film_grain_info_fields.grain_scale_shift;
       av1->film_grain.grain_seed = pic->picture_parameter.film_grain_info.grain_seed;
       av1->film_grain.num_y_points = pic->picture_parameter.film_grain_info.num_y_points;
-      memcpy(av1->film_grain.point_y_value, pic->picture_parameter.film_grain_info.point_y_value, sizeof(av1->film_grain.point_y_value));
-      memcpy(av1->film_grain.point_y_scaling, pic->picture_parameter.film_grain_info.point_y_scaling, sizeof(av1->film_grain.point_y_scaling));
+      memcpy(av1->film_grain.point_y_value, pic->picture_parameter.film_grain_info.point_y_value,
+             sizeof(av1->film_grain.point_y_value));
+      memcpy(av1->film_grain.point_y_scaling,
+             pic->picture_parameter.film_grain_info.point_y_scaling,
+             sizeof(av1->film_grain.point_y_scaling));
       av1->film_grain.num_cb_points = pic->picture_parameter.film_grain_info.num_cb_points;
-      memcpy(av1->film_grain.point_cb_value, pic->picture_parameter.film_grain_info.point_cb_value, sizeof(av1->film_grain.point_cb_value));
-      memcpy(av1->film_grain.point_cb_scaling, pic->picture_parameter.film_grain_info.point_cb_scaling, sizeof(av1->film_grain.point_cb_scaling));
+      memcpy(av1->film_grain.point_cb_value, pic->picture_parameter.film_grain_info.point_cb_value,
+             sizeof(av1->film_grain.point_cb_value));
+      memcpy(av1->film_grain.point_cb_scaling,
+             pic->picture_parameter.film_grain_info.point_cb_scaling,
+             sizeof(av1->film_grain.point_cb_scaling));
       av1->film_grain.num_cr_points = pic->picture_parameter.film_grain_info.num_cr_points;
-      memcpy(av1->film_grain.point_cr_value, pic->picture_parameter.film_grain_info.point_cr_value, sizeof(av1->film_grain.point_cr_value));
-      memcpy(av1->film_grain.point_cr_scaling, pic->picture_parameter.film_grain_info.point_cr_scaling, sizeof(av1->film_grain.point_cr_scaling));
+      memcpy(av1->film_grain.point_cr_value, pic->picture_parameter.film_grain_info.point_cr_value,
+             sizeof(av1->film_grain.point_cr_value));
+      memcpy(av1->film_grain.point_cr_scaling,
+             pic->picture_parameter.film_grain_info.point_cr_scaling,
+             sizeof(av1->film_grain.point_cr_scaling));
       for (unsigned i = 0; i < AV1_MAX_NUM_POS_LUMA; i++)
-         av1->film_grain.ar_coeffs_y_plus128[i] = pic->picture_parameter.film_grain_info.ar_coeffs_y[i] + 128;
+         av1->film_grain.ar_coeffs_y_plus128[i] =
+            pic->picture_parameter.film_grain_info.ar_coeffs_y[i] + 128;
       for (unsigned i = 0; i < AV1_MAX_NUM_POS_CHROMA; i++) {
-         av1->film_grain.ar_coeffs_cb_plus128[i] = pic->picture_parameter.film_grain_info.ar_coeffs_cb[i] + 128;
-         av1->film_grain.ar_coeffs_cr_plus128[i] = pic->picture_parameter.film_grain_info.ar_coeffs_cr[i] + 128;
+         av1->film_grain.ar_coeffs_cb_plus128[i] =
+            pic->picture_parameter.film_grain_info.ar_coeffs_cb[i] + 128;
+         av1->film_grain.ar_coeffs_cr_plus128[i] =
+            pic->picture_parameter.film_grain_info.ar_coeffs_cr[i] + 128;
       }
       av1->film_grain.cb_mult = pic->picture_parameter.film_grain_info.cb_mult;
       av1->film_grain.cb_luma_mult = pic->picture_parameter.film_grain_info.cb_luma_mult;
@@ -1176,18 +1293,24 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
       av1->tile_info.tile_col_start_sb[i] = pic->picture_parameter.tile_col_start_sb[i];
       av1->tile_info.tile_row_start_sb[i] = pic->picture_parameter.tile_row_start_sb[i];
    }
-   memcpy(av1->tile_info.width_in_sbs, pic->picture_parameter.width_in_sbs, sizeof(av1->tile_info.width_in_sbs));
-   memcpy(av1->tile_info.height_in_sbs, pic->picture_parameter.height_in_sbs, sizeof(av1->tile_info.height_in_sbs));
+   memcpy(av1->tile_info.width_in_sbs, pic->picture_parameter.width_in_sbs,
+          sizeof(av1->tile_info.width_in_sbs));
+   memcpy(av1->tile_info.height_in_sbs, pic->picture_parameter.height_in_sbs,
+          sizeof(av1->tile_info.height_in_sbs));
    for (unsigned i = 0; i < AV1_MAX_NUM_TILES; i++) {
       av1->tile_info.tile_offset[i] = pic->slice_parameter.slice_data_offset[i];
       av1->tile_info.tile_size[i] = pic->slice_parameter.slice_data_size[i];
    }
 
-   av1->pic_flags.use_128x128_superblock = pic->picture_parameter.seq_info_fields.use_128x128_superblock;
+   av1->pic_flags.use_128x128_superblock =
+      pic->picture_parameter.seq_info_fields.use_128x128_superblock;
    av1->pic_flags.enable_filter_intra = pic->picture_parameter.seq_info_fields.enable_filter_intra;
-   av1->pic_flags.enable_intra_edge_filter = pic->picture_parameter.seq_info_fields.enable_intra_edge_filter;
-   av1->pic_flags.enable_interintra_compound = pic->picture_parameter.seq_info_fields.enable_interintra_compound;
-   av1->pic_flags.enable_masked_compound = pic->picture_parameter.seq_info_fields.enable_masked_compound;
+   av1->pic_flags.enable_intra_edge_filter =
+      pic->picture_parameter.seq_info_fields.enable_intra_edge_filter;
+   av1->pic_flags.enable_interintra_compound =
+      pic->picture_parameter.seq_info_fields.enable_interintra_compound;
+   av1->pic_flags.enable_masked_compound =
+      pic->picture_parameter.seq_info_fields.enable_masked_compound;
    av1->pic_flags.enable_dual_filter = pic->picture_parameter.seq_info_fields.enable_dual_filter;
    av1->pic_flags.enable_jnt_comp = pic->picture_parameter.seq_info_fields.enable_jnt_comp;
    av1->pic_flags.enable_ref_frame_mvs = pic->picture_parameter.seq_info_fields.ref_frame_mvs;
@@ -1196,16 +1319,21 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
       pic->picture_parameter.loop_restoration_fields.yframe_restoration_type ||
       pic->picture_parameter.loop_restoration_fields.cbframe_restoration_type ||
       pic->picture_parameter.loop_restoration_fields.crframe_restoration_type;
-   av1->pic_flags.film_grain_params_present = pic->picture_parameter.seq_info_fields.film_grain_params_present;
+   av1->pic_flags.film_grain_params_present =
+      pic->picture_parameter.seq_info_fields.film_grain_params_present;
    av1->pic_flags.disable_cdf_update = pic->picture_parameter.pic_info_fields.disable_cdf_update;
    av1->pic_flags.use_superres = pic->picture_parameter.pic_info_fields.use_superres;
-   av1->pic_flags.allow_screen_content_tools = pic->picture_parameter.pic_info_fields.allow_screen_content_tools;
+   av1->pic_flags.allow_screen_content_tools =
+      pic->picture_parameter.pic_info_fields.allow_screen_content_tools;
    av1->pic_flags.force_integer_mv = pic->picture_parameter.pic_info_fields.force_integer_mv;
    av1->pic_flags.allow_intrabc = pic->picture_parameter.pic_info_fields.allow_intrabc;
-   av1->pic_flags.allow_high_precision_mv = pic->picture_parameter.pic_info_fields.allow_high_precision_mv;
-   av1->pic_flags.is_motion_mode_switchable = pic->picture_parameter.pic_info_fields.is_motion_mode_switchable;
+   av1->pic_flags.allow_high_precision_mv =
+      pic->picture_parameter.pic_info_fields.allow_high_precision_mv;
+   av1->pic_flags.is_motion_mode_switchable =
+      pic->picture_parameter.pic_info_fields.is_motion_mode_switchable;
    av1->pic_flags.use_ref_frame_mvs = pic->picture_parameter.pic_info_fields.use_ref_frame_mvs;
-   av1->pic_flags.disable_frame_end_update_cdf = pic->picture_parameter.pic_info_fields.disable_frame_end_update_cdf;
+   av1->pic_flags.disable_frame_end_update_cdf =
+      pic->picture_parameter.pic_info_fields.disable_frame_end_update_cdf;
    av1->pic_flags.allow_warped_motion = pic->picture_parameter.pic_info_fields.allow_warped_motion;
    av1->pic_flags.reduced_tx_set = pic->picture_parameter.mode_control_fields.reduced_tx_set_used;
    av1->pic_flags.reference_select = pic->picture_parameter.mode_control_fields.reference_select;
@@ -1263,18 +1391,20 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
 
    for (unsigned i = 0; i < AV1_NUM_REF_FRAMES; i++) {
       if (pic->ref[i] && av1->ref_frame_id_list[i] == 0x7f)
-         av1->ref_frame_id_list[i] = valid_ref == UINT32_MAX ? 0 : av1->ref_frame_id_list[valid_ref];
+         av1->ref_frame_id_list[i] =
+            valid_ref == UINT32_MAX ? 0 : av1->ref_frame_id_list[valid_ref];
    }
 
    for (unsigned i = 0; i < AV1_TOTAL_REFS_PER_FRAME; i++)
-       av1->ref_frames[i].ref_id = av1->ref_frame_id_list[pic->picture_parameter.ref_frame_idx[i]];
+      av1->ref_frames[i].ref_id = av1->ref_frame_id_list[pic->picture_parameter.ref_frame_idx[i]];
 
    cmd.cur_id = av1->cur_id;
    return decode_cmd_build(vid, &pic->base, &cmd);
 }
 
-static int si_dec_mpeg12(struct si_video_dec *vid, struct pipe_video_buffer *target,
-                         struct pipe_mpeg12_picture_desc *pic)
+static int
+si_dec_mpeg12(struct si_video_dec *vid, struct pipe_video_buffer *target,
+              struct pipe_mpeg12_picture_desc *pic)
 {
    if (!vid->dec) {
       struct ac_video_dec_session_param param = {
@@ -1324,8 +1454,9 @@ static int si_dec_mpeg12(struct si_video_dec *vid, struct pipe_video_buffer *tar
    return decode_cmd_build(vid, &pic->base, &cmd);
 }
 
-static int si_dec_vc1(struct si_video_dec *vid, struct pipe_video_buffer *target,
-                      struct pipe_vc1_picture_desc *pic)
+static int
+si_dec_vc1(struct si_video_dec *vid, struct pipe_video_buffer *target,
+           struct pipe_vc1_picture_desc *pic)
 {
    if (!vid->dec) {
       struct ac_video_dec_session_param param = {
@@ -1395,8 +1526,9 @@ static int si_dec_vc1(struct si_video_dec *vid, struct pipe_video_buffer *target
    return decode_cmd_build(vid, &pic->base, &cmd);
 }
 
-static int si_dec_end_frame(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
-                            struct pipe_picture_desc *picture)
+static int
+si_dec_end_frame(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
+                 struct pipe_picture_desc *picture)
 {
    struct si_video_dec *vid = (struct si_video_dec *)decoder;
    int ret;
@@ -1448,22 +1580,25 @@ static int si_dec_end_frame(struct pipe_video_codec *decoder, struct pipe_video_
    return ret;
 }
 
-static int si_dec_fence_wait(struct pipe_video_codec *decoder, struct pipe_fence_handle *fence,
-                             uint64_t timeout)
+static int
+si_dec_fence_wait(struct pipe_video_codec *decoder, struct pipe_fence_handle *fence,
+                  uint64_t timeout)
 {
    struct si_video_dec *vid = (struct si_video_dec *)decoder;
 
    return vid->ws->fence_wait(vid->ws, fence, timeout);
 }
 
-static void si_dec_destroy_fence(struct pipe_video_codec *decoder, struct pipe_fence_handle *fence)
+static void
+si_dec_destroy_fence(struct pipe_video_codec *decoder, struct pipe_fence_handle *fence)
 {
    struct si_video_dec *vid = (struct si_video_dec *)decoder;
 
    vid->ws->fence_reference(vid->ws, &fence, NULL);
 }
 
-static void si_dec_destroy(struct pipe_video_codec *decoder)
+static void
+si_dec_destroy(struct pipe_video_codec *decoder)
 {
    struct si_video_dec *vid = (struct si_video_dec *)decoder;
 
@@ -1497,8 +1632,8 @@ static void si_dec_destroy(struct pipe_video_codec *decoder)
    FREE(vid);
 }
 
-static struct pipe_video_codec *create_decoder(struct pipe_context *context,
-                                               const struct pipe_video_codec *templ)
+static struct pipe_video_codec *
+create_decoder(struct pipe_context *context, const struct pipe_video_codec *templ)
 {
    struct si_context *sctx = (struct si_context *)context;
 
@@ -1521,8 +1656,9 @@ static struct pipe_video_codec *create_decoder(struct pipe_context *context,
    return &dec->base;
 }
 
-static void si_dec_inst_begin_frame(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
-                                    struct pipe_picture_desc *picture)
+static void
+si_dec_inst_begin_frame(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
+                        struct pipe_picture_desc *picture)
 {
    struct si_video_dec_inst *vid = (struct si_video_dec_inst *)decoder;
    struct pipe_video_codec *inst = vid->inst[vid->cur_inst];
@@ -1530,9 +1666,10 @@ static void si_dec_inst_begin_frame(struct pipe_video_codec *decoder, struct pip
    inst->begin_frame(inst, target, picture);
 }
 
-static void si_dec_inst_decode_bitstream(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
-                                         struct pipe_picture_desc *picture, unsigned num_buffers,
-                                         const void *const *buffers, const unsigned *sizes)
+static void
+si_dec_inst_decode_bitstream(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
+                             struct pipe_picture_desc *picture, unsigned num_buffers,
+                             const void *const *buffers, const unsigned *sizes)
 {
    struct si_video_dec_inst *vid = (struct si_video_dec_inst *)decoder;
    struct pipe_video_codec *inst = vid->inst[vid->cur_inst];
@@ -1540,8 +1677,9 @@ static void si_dec_inst_decode_bitstream(struct pipe_video_codec *decoder, struc
    inst->decode_bitstream(inst, target, picture, num_buffers, buffers, sizes);
 }
 
-static int si_dec_inst_end_frame(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
-                                 struct pipe_picture_desc *picture)
+static int
+si_dec_inst_end_frame(struct pipe_video_codec *decoder, struct pipe_video_buffer *target,
+                      struct pipe_picture_desc *picture)
 {
    struct si_video_dec_inst *vid = (struct si_video_dec_inst *)decoder;
    struct pipe_video_codec *inst = vid->inst[vid->cur_inst];
@@ -1552,8 +1690,9 @@ static int si_dec_inst_end_frame(struct pipe_video_codec *decoder, struct pipe_v
    return ret;
 }
 
-static int si_dec_inst_fence_wait(struct pipe_video_codec *decoder, struct pipe_fence_handle *fence,
-                                  uint64_t timeout)
+static int
+si_dec_inst_fence_wait(struct pipe_video_codec *decoder, struct pipe_fence_handle *fence,
+                       uint64_t timeout)
 {
    struct si_video_dec_inst *vid = (struct si_video_dec_inst *)decoder;
    struct pipe_video_codec *inst = vid->inst[0];
@@ -1561,7 +1700,8 @@ static int si_dec_inst_fence_wait(struct pipe_video_codec *decoder, struct pipe_
    return inst->fence_wait(inst, fence, timeout);
 }
 
-static void si_dec_inst_destroy_fence(struct pipe_video_codec *decoder, struct pipe_fence_handle *fence)
+static void
+si_dec_inst_destroy_fence(struct pipe_video_codec *decoder, struct pipe_fence_handle *fence)
 {
    struct si_video_dec_inst *vid = (struct si_video_dec_inst *)decoder;
    struct pipe_video_codec *inst = vid->inst[0];
@@ -1569,7 +1709,8 @@ static void si_dec_inst_destroy_fence(struct pipe_video_codec *decoder, struct p
    inst->destroy_fence(inst, fence);
 }
 
-static void si_dec_inst_destroy(struct pipe_video_codec *decoder)
+static void
+si_dec_inst_destroy(struct pipe_video_codec *decoder)
 {
    struct si_video_dec_inst *vid = (struct si_video_dec_inst *)decoder;
 
@@ -1582,9 +1723,9 @@ static void si_dec_inst_destroy(struct pipe_video_codec *decoder)
    FREE(vid);
 }
 
-static struct pipe_video_codec *create_inst_decoder(struct pipe_context *context,
-                                                    const struct pipe_video_codec *templ,
-                                                    unsigned num_inst)
+static struct pipe_video_codec *
+create_inst_decoder(struct pipe_context *context, const struct pipe_video_codec *templ,
+                    unsigned num_inst)
 {
    struct si_video_dec_inst *dec = CALLOC_STRUCT(si_video_dec_inst);
    if (!dec)
@@ -1617,8 +1758,8 @@ err:
    return NULL;
 }
 
-struct pipe_video_codec *si_create_video_decoder(struct pipe_context *context,
-                                                 const struct pipe_video_codec *templ)
+struct pipe_video_codec *
+si_create_video_decoder(struct pipe_context *context, const struct pipe_video_codec *templ)
 {
    struct si_context *sctx = (struct si_context *)context;
 

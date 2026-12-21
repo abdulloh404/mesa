@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "si_shader_llvm.h"
 #include "ac_debug.h"
 #include "ac_nir.h"
 #include "ac_nir_to_llvm.h"
@@ -11,14 +12,14 @@
 #include "nir.h"
 #include "si_pipe.h"
 #include "si_shader_internal.h"
-#include "si_shader_llvm.h"
 
 struct si_llvm_diagnostics {
    struct util_debug_callback *debug;
    unsigned retval;
 };
 
-static void si_diagnostic_handler(LLVMDiagnosticInfoRef di, void *context)
+static void
+si_diagnostic_handler(LLVMDiagnosticInfoRef di, void *context)
 {
    struct si_llvm_diagnostics *diag = (struct si_llvm_diagnostics *)context;
    LLVMDiagnosticSeverity severity = LLVMGetDiagInfoSeverity(di);
@@ -50,10 +51,11 @@ static void si_diagnostic_handler(LLVMDiagnosticInfoRef di, void *context)
    LLVMDisposeMessage(description);
 }
 
-static bool si_compile_llvm(struct si_screen *sscreen, struct si_shader_binary *binary,
-                            struct ac_shader_config *conf, struct ac_llvm_compiler *compiler,
-                            struct ac_llvm_context *ac, struct util_debug_callback *debug,
-                            mesa_shader_stage stage, const char *name)
+static bool
+si_compile_llvm(struct si_screen *sscreen, struct si_shader_binary *binary,
+                struct ac_shader_config *conf, struct ac_llvm_compiler *compiler,
+                struct ac_llvm_context *ac, struct util_debug_callback *debug,
+                mesa_shader_stage stage, const char *name)
 {
    unsigned count = p_atomic_inc_return(&sscreen->num_compilations);
 
@@ -90,13 +92,12 @@ static bool si_compile_llvm(struct si_screen *sscreen, struct si_shader_binary *
    }
 
    struct ac_rtld_binary rtld;
-   if (!ac_rtld_open(&rtld, (struct ac_rtld_open_info){
-                               .gfx_level = sscreen->info.gfx_level,
-                               .shader_type = stage,
-                               .wave_size = ac->wave_size,
-                               .num_parts = 1,
-                               .elf_ptrs = &binary->code_buffer,
-                               .elf_sizes = &binary->code_size}))
+   if (!ac_rtld_open(&rtld, (struct ac_rtld_open_info){.gfx_level = sscreen->info.gfx_level,
+                                                       .shader_type = stage,
+                                                       .wave_size = ac->wave_size,
+                                                       .num_parts = 1,
+                                                       .elf_ptrs = &binary->code_buffer,
+                                                       .elf_sizes = &binary->code_size}))
       return false;
 
    bool ok = ac_rtld_read_config(&sscreen->info.compiler_info, &rtld, conf);
@@ -104,21 +105,22 @@ static bool si_compile_llvm(struct si_screen *sscreen, struct si_shader_binary *
    return ok;
 }
 
-static void si_llvm_context_init(struct si_shader_context *ctx, struct si_screen *sscreen,
-                                 struct ac_llvm_compiler *compiler, unsigned wave_size,
-                                 bool exports_color_null, bool exports_mrtz,
-                                 enum ac_float_mode float_mode)
+static void
+si_llvm_context_init(struct si_shader_context *ctx, struct si_screen *sscreen,
+                     struct ac_llvm_compiler *compiler, unsigned wave_size, bool exports_color_null,
+                     bool exports_mrtz, enum ac_float_mode float_mode)
 {
    memset(ctx, 0, sizeof(*ctx));
    ctx->screen = sscreen;
    ctx->compiler = compiler;
 
-   ac_llvm_context_init(&ctx->ac, compiler, &sscreen->info.compiler_info, float_mode,
-                        wave_size, exports_color_null, exports_mrtz);
+   ac_llvm_context_init(&ctx->ac, compiler, &sscreen->info.compiler_info, float_mode, wave_size,
+                        exports_color_null, exports_mrtz);
 }
 
-void si_llvm_create_func(struct si_shader_context *ctx, const char *name, LLVMTypeRef *return_types,
-                         unsigned num_return_elems, unsigned max_workgroup_size)
+void
+si_llvm_create_func(struct si_shader_context *ctx, const char *name, LLVMTypeRef *return_types,
+                    unsigned num_return_elems, unsigned max_workgroup_size)
 {
    LLVMTypeRef ret_type;
    enum ac_llvm_calling_convention call_conv;
@@ -162,7 +164,8 @@ void si_llvm_create_func(struct si_shader_context *ctx, const char *name, LLVMTy
 
    /* Setup the function */
    ctx->return_type = ret_type;
-   ctx->main_fn = ac_build_main(&ctx->args->ac, &ctx->ac, call_conv, name, ret_type, ctx->ac.module);
+   ctx->main_fn =
+      ac_build_main(&ctx->args->ac, &ctx->ac, call_conv, name, ret_type, ctx->ac.module);
    ctx->return_value = LLVMGetUndef(ctx->return_type);
 
    if (ctx->screen->info.address32_hi) {
@@ -176,8 +179,7 @@ void si_llvm_create_func(struct si_shader_context *ctx, const char *name, LLVMTy
     */
    mesa_shader_stage dump_stage =
       ctx->shader->is_gs_copy_shader ? MESA_SHADER_GEOMETRY : ctx->stage;
-   bool record_asm = ctx->screen->record_llvm_ir ||
-                     ctx->screen->options.debug_disassembly ||
+   bool record_asm = ctx->screen->record_llvm_ir || ctx->screen->options.debug_disassembly ||
                      ctx->screen->debug_flags & DBG(CHECK_VM) ||
                      si_can_dump_shader(ctx->screen, dump_stage, SI_DUMP_ASM) ||
                      si_can_dump_shader(ctx->screen, real_stage, SI_DUMP_ASM);
@@ -186,7 +188,8 @@ void si_llvm_create_func(struct si_shader_context *ctx, const char *name, LLVMTy
    ac_llvm_set_target_features(ctx->main_fn.value, &ctx->ac, false, record_asm);
 }
 
-static void si_llvm_create_main_func(struct si_shader_context *ctx)
+static void
+si_llvm_create_main_func(struct si_shader_context *ctx)
 {
    struct si_shader *shader = ctx->shader;
    LLVMTypeRef returns[AC_MAX_ARGS];
@@ -202,13 +205,13 @@ static void si_llvm_create_main_func(struct si_shader_context *ctx)
 
    /* Reserve register locations for VGPR inputs the PS prolog may need. */
    if (ctx->stage == MESA_SHADER_FRAGMENT && !ctx->shader->is_monolithic) {
-      ac_llvm_add_target_dep_function_attr(
-         ctx->main_fn.value, "InitialPSInputAddr",
-         si_get_spi_ps_input_addr_for_prolog(shader->selector));
+      ac_llvm_add_target_dep_function_attr(ctx->main_fn.value, "InitialPSInputAddr",
+                                           si_get_spi_ps_input_addr_for_prolog(shader->selector));
    }
 }
 
-static void si_llvm_optimize_module(struct si_shader_context *ctx)
+static void
+si_llvm_optimize_module(struct si_shader_context *ctx)
 {
    /* Dump LLVM IR before any optimization passes */
    if (si_can_dump_shader(ctx->screen, ctx->stage, SI_DUMP_INIT_LLVM_IR))
@@ -218,7 +221,8 @@ static void si_llvm_optimize_module(struct si_shader_context *ctx)
    ac_llvm_optimize_module(ctx->compiler->meo, ctx->ac.module);
 }
 
-static void si_llvm_dispose(struct si_shader_context *ctx)
+static void
+si_llvm_dispose(struct si_shader_context *ctx)
 {
    LLVMDisposeModule(ctx->ac.module);
    LLVMContextDispose(ctx->ac.context);
@@ -228,14 +232,15 @@ static void si_llvm_dispose(struct si_shader_context *ctx)
 /**
  * Load a dword from a constant buffer.
  */
-LLVMValueRef si_buffer_load_const(struct si_shader_context *ctx, LLVMValueRef resource,
-                                  LLVMValueRef offset)
+LLVMValueRef
+si_buffer_load_const(struct si_shader_context *ctx, LLVMValueRef resource, LLVMValueRef offset)
 {
-   return ac_build_buffer_load(&ctx->ac, resource, 1, NULL, offset, NULL, ctx->ac.f32,
-                               0, true, true);
+   return ac_build_buffer_load(&ctx->ac, resource, 1, NULL, offset, NULL, ctx->ac.f32, 0, true,
+                               true);
 }
 
-void si_llvm_build_ret(struct si_shader_context *ctx, LLVMValueRef ret)
+void
+si_llvm_build_ret(struct si_shader_context *ctx, LLVMValueRef ret)
 {
    if (LLVMGetTypeKind(LLVMTypeOf(ret)) == LLVMVoidTypeKind)
       LLVMBuildRetVoid(ctx->ac.builder);
@@ -243,14 +248,16 @@ void si_llvm_build_ret(struct si_shader_context *ctx, LLVMValueRef ret)
       LLVMBuildRet(ctx->ac.builder, ret);
 }
 
-LLVMValueRef si_insert_input_ret(struct si_shader_context *ctx, LLVMValueRef ret,
-                                 struct ac_arg param, unsigned return_index)
+LLVMValueRef
+si_insert_input_ret(struct si_shader_context *ctx, LLVMValueRef ret, struct ac_arg param,
+                    unsigned return_index)
 {
    return LLVMBuildInsertValue(ctx->ac.builder, ret, ac_get_arg(&ctx->ac, param), return_index, "");
 }
 
-LLVMValueRef si_insert_input_ret_float(struct si_shader_context *ctx, LLVMValueRef ret,
-                                       struct ac_arg param, unsigned return_index)
+LLVMValueRef
+si_insert_input_ret_float(struct si_shader_context *ctx, LLVMValueRef ret, struct ac_arg param,
+                          unsigned return_index)
 {
    LLVMBuilderRef builder = ctx->ac.builder;
    LLVMValueRef p = ac_get_arg(&ctx->ac, param);
@@ -258,8 +265,9 @@ LLVMValueRef si_insert_input_ret_float(struct si_shader_context *ctx, LLVMValueR
    return LLVMBuildInsertValue(builder, ret, ac_to_float(&ctx->ac, p), return_index, "");
 }
 
-LLVMValueRef si_insert_input_ptr(struct si_shader_context *ctx, LLVMValueRef ret,
-                                 struct ac_arg param, unsigned return_index)
+LLVMValueRef
+si_insert_input_ptr(struct si_shader_context *ctx, LLVMValueRef ret, struct ac_arg param,
+                    unsigned return_index)
 {
    LLVMBuilderRef builder = ctx->ac.builder;
    LLVMValueRef ptr = ac_get_arg(&ctx->ac, param);
@@ -267,23 +275,24 @@ LLVMValueRef si_insert_input_ptr(struct si_shader_context *ctx, LLVMValueRef ret
    return LLVMBuildInsertValue(builder, ret, ptr, return_index, "");
 }
 
-LLVMValueRef si_prolog_get_internal_binding_slot(struct si_shader_context *ctx, unsigned slot)
+LLVMValueRef
+si_prolog_get_internal_binding_slot(struct si_shader_context *ctx, unsigned slot)
 {
-   LLVMValueRef list = LLVMBuildIntToPtr(
-      ctx->ac.builder, ac_get_arg(&ctx->ac, ctx->args->internal_bindings),
-      LLVMPointerTypeInContext(ctx->ac.context, AC_ADDR_SPACE_CONST_32BIT), "");
+   LLVMValueRef list =
+      LLVMBuildIntToPtr(ctx->ac.builder, ac_get_arg(&ctx->ac, ctx->args->internal_bindings),
+                        LLVMPointerTypeInContext(ctx->ac.context, AC_ADDR_SPACE_CONST_32BIT), "");
    LLVMValueRef index = LLVMConstInt(ctx->ac.i32, slot, 0);
 
-   return ac_build_load_to_sgpr(&ctx->ac,
-                                (struct ac_llvm_pointer) { .t = ctx->ac.v4i32, .v = list },
+   return ac_build_load_to_sgpr(&ctx->ac, (struct ac_llvm_pointer){.t = ctx->ac.v4i32, .v = list},
                                 index);
 }
 
 /**
  * Get the value of a shader input parameter and extract a bitfield.
  */
-static LLVMValueRef unpack_llvm_param(struct si_shader_context *ctx, LLVMValueRef value,
-                                      unsigned rshift, unsigned bitwidth)
+static LLVMValueRef
+unpack_llvm_param(struct si_shader_context *ctx, LLVMValueRef value, unsigned rshift,
+                  unsigned bitwidth)
 {
    if (LLVMGetTypeKind(LLVMTypeOf(value)) == LLVMFloatTypeKind)
       value = ac_to_integer(&ctx->ac, value);
@@ -299,8 +308,9 @@ static LLVMValueRef unpack_llvm_param(struct si_shader_context *ctx, LLVMValueRe
    return value;
 }
 
-LLVMValueRef si_unpack_param(struct si_shader_context *ctx, struct ac_arg param, unsigned rshift,
-                             unsigned bitwidth)
+LLVMValueRef
+si_unpack_param(struct si_shader_context *ctx, struct ac_arg param, unsigned rshift,
+                unsigned bitwidth)
 {
    LLVMValueRef value = ac_get_arg(&ctx->ac, param);
 
@@ -311,9 +321,9 @@ LLVMValueRef si_unpack_param(struct si_shader_context *ctx, struct ac_arg param,
  * Given two parts (LS/HS or ES/GS) of a merged shader, build a wrapper function that
  * runs them in sequence to form a monolithic shader.
  */
-static void si_build_wrapper_function(struct si_shader_context *ctx,
-                                      struct ac_llvm_pointer parts[2],
-                                      bool same_thread_count)
+static void
+si_build_wrapper_function(struct si_shader_context *ctx, struct ac_llvm_pointer parts[2],
+                          bool same_thread_count)
 {
    LLVMBuilderRef builder = ctx->ac.builder;
 
@@ -358,7 +368,8 @@ static void si_build_wrapper_function(struct si_shader_context *ctx,
       assert(num_params == LLVMCountParams(parts[1].value));
 
       for (unsigned i = 0; i < num_params; i++) {
-         LLVMValueRef ret_value = LLVMBuildExtractValue(builder, ret, i, "");;
+         LLVMValueRef ret_value = LLVMBuildExtractValue(builder, ret, i, "");
+         ;
          LLVMTypeRef ret_type = LLVMTypeOf(ret_value);
          LLVMTypeRef param_type = LLVMTypeOf(LLVMGetParam(parts[1].value, i));
 
@@ -393,8 +404,9 @@ static void si_build_wrapper_function(struct si_shader_context *ctx,
    LLVMBuildRetVoid(builder);
 }
 
-static LLVMValueRef si_llvm_load_sampler_desc(struct ac_shader_abi *abi, LLVMValueRef index,
-                                              enum ac_descriptor_type desc_type)
+static LLVMValueRef
+si_llvm_load_sampler_desc(struct ac_shader_abi *abi, LLVMValueRef index,
+                          enum ac_descriptor_type desc_type)
 {
    struct si_shader_context *ctx = si_shader_context_from_abi(abi);
    LLVMBuilderRef builder = ctx->ac.builder;
@@ -439,8 +451,9 @@ static LLVMValueRef si_llvm_load_sampler_desc(struct ac_shader_abi *abi, LLVMVal
    return index;
 }
 
-static bool si_llvm_translate_nir(struct si_shader_context *ctx, struct si_shader *shader,
-                                  struct nir_shader *nir)
+static bool
+si_llvm_translate_nir(struct si_shader_context *ctx, struct si_shader *shader,
+                      struct nir_shader *nir)
 {
    struct si_shader_selector *sel = shader->selector;
    const struct si_shader_info *info = &sel->info;
@@ -458,11 +471,10 @@ static bool si_llvm_translate_nir(struct si_shader_context *ctx, struct si_shade
       break;
 
    case MESA_SHADER_FRAGMENT: {
-      ctx->abi.kill_ps_if_inf_interp =
-         ctx->screen->options.no_infinite_interp &&
-         (ctx->shader->selector->info.uses_sysval_persp_center ||
-          ctx->shader->selector->info.uses_sysval_persp_centroid ||
-          ctx->shader->selector->info.uses_sysval_persp_sample);
+      ctx->abi.kill_ps_if_inf_interp = ctx->screen->options.no_infinite_interp &&
+                                       (ctx->shader->selector->info.uses_sysval_persp_center ||
+                                        ctx->shader->selector->info.uses_sysval_persp_centroid ||
+                                        ctx->shader->selector->info.uses_sysval_persp_sample);
       break;
    }
 
@@ -534,8 +546,7 @@ static bool si_llvm_translate_nir(struct si_shader_context *ctx, struct si_shade
        */
       if (ctx->stage == MESA_SHADER_TESS_CTRL) {
          /* We need the barrier only if TCS inputs are read from LDS. */
-         if (!shader->key.ge.opt.same_patch_vertices ||
-             shader->selector->info.tcs_inputs_via_lds) {
+         if (!shader->key.ge.opt.same_patch_vertices || shader->selector->info.tcs_inputs_via_lds) {
             ac_build_waitcnt(&ctx->ac, AC_WAIT_DS);
 
             /* If both input and output patches are wholly in one wave, we don't need a barrier.
@@ -554,8 +565,8 @@ static bool si_llvm_translate_nir(struct si_shader_context *ctx, struct si_shade
 
    ctx->abi.clamp_shadow_reference = true;
    ctx->abi.robust_buffer_access = true;
-   ctx->abi.clamp_div_by_zero = ctx->screen->options.clamp_div_by_zero ||
-                                info->options & SI_PROFILE_CLAMP_DIV_BY_ZERO;
+   ctx->abi.clamp_div_by_zero =
+      ctx->screen->options.clamp_div_by_zero || info->options & SI_PROFILE_CLAMP_DIV_BY_ZERO;
    ctx->abi.disable_aniso_single_level = true;
 
    if (!ac_nir_translate(&ctx->ac, &ctx->abi, &ctx->args->ac, nir))
@@ -592,8 +603,9 @@ static bool si_llvm_translate_nir(struct si_shader_context *ctx, struct si_shade
    return true;
 }
 
-static void assert_registers_equal(struct si_screen *sscreen, unsigned reg, unsigned nir_value,
-                                   unsigned llvm_value, bool allow_zero)
+static void
+assert_registers_equal(struct si_screen *sscreen, unsigned reg, unsigned nir_value,
+                       unsigned llvm_value, bool allow_zero)
 {
    if (nir_value != llvm_value) {
       mesa_loge("Unexpected non-matching shader config:");
@@ -609,15 +621,16 @@ static void assert_registers_equal(struct si_screen *sscreen, unsigned reg, unsi
    assert(nir_value == llvm_value);
 }
 
-bool si_llvm_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
-                            struct si_shader *shader, struct si_linked_shaders *linked,
-                            struct util_debug_callback *debug)
+bool
+si_llvm_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *compiler,
+                       struct si_shader *shader, struct si_linked_shaders *linked,
+                       struct util_debug_callback *debug)
 {
    struct si_shader_selector *sel = shader->selector;
    struct si_shader_context ctx;
    nir_shader *nir = linked->consumer.nir;
-   enum ac_float_mode float_mode = nir->info.stage == MESA_SHADER_KERNEL ?
-                                       AC_FLOAT_MODE_DEFAULT : AC_FLOAT_MODE_DEFAULT_OPENGL;
+   enum ac_float_mode float_mode =
+      nir->info.stage == MESA_SHADER_KERNEL ? AC_FLOAT_MODE_DEFAULT : AC_FLOAT_MODE_DEFAULT_OPENGL;
    bool exports_color_null = false;
    bool exports_mrtz = false;
 
@@ -630,8 +643,8 @@ bool si_llvm_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *
          exports_color_null = shader->info.uses_discard || sscreen->info.gfx_level < GFX10;
    }
 
-   si_llvm_context_init(&ctx, sscreen, compiler, shader->wave_size, exports_color_null, exports_mrtz,
-                        float_mode);
+   si_llvm_context_init(&ctx, sscreen, compiler, shader->wave_size, exports_color_null,
+                        exports_mrtz, float_mode);
    ctx.args = &linked->consumer.args;
 
    if (!si_llvm_translate_nir(&ctx, shader, nir)) {
@@ -700,16 +713,16 @@ bool si_llvm_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *
        nir->info.float_controls_execution_mode & FLOAT_CONTROLS_ROUNDING_MODE_RTZ_FP32)
       config.float_mode |= V_00B028_FP_32_ROUND_TOWARDS_ZERO;
 
-   if (!(nir->info.float_controls_execution_mode & (FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP16 |
-                                                    FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP64)) &&
-       nir->info.float_controls_execution_mode & (FLOAT_CONTROLS_ROUNDING_MODE_RTZ_FP16 |
-                                                  FLOAT_CONTROLS_ROUNDING_MODE_RTZ_FP64))
+   if (!(nir->info.float_controls_execution_mode &
+         (FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP16 | FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP64)) &&
+       nir->info.float_controls_execution_mode &
+          (FLOAT_CONTROLS_ROUNDING_MODE_RTZ_FP16 | FLOAT_CONTROLS_ROUNDING_MODE_RTZ_FP64))
       config.float_mode |= V_00B028_FP_16_64_ROUND_TOWARDS_ZERO;
 
-   if (!(nir->info.float_controls_execution_mode & (FLOAT_CONTROLS_DENORM_PRESERVE_FP16 |
-                                                    FLOAT_CONTROLS_DENORM_PRESERVE_FP64)) &&
-       nir->info.float_controls_execution_mode & (FLOAT_CONTROLS_DENORM_FLUSH_TO_ZERO_FP16 |
-                                                  FLOAT_CONTROLS_DENORM_FLUSH_TO_ZERO_FP64))
+   if (!(nir->info.float_controls_execution_mode &
+         (FLOAT_CONTROLS_DENORM_PRESERVE_FP16 | FLOAT_CONTROLS_DENORM_PRESERVE_FP64)) &&
+       nir->info.float_controls_execution_mode &
+          (FLOAT_CONTROLS_DENORM_FLUSH_TO_ZERO_FP16 | FLOAT_CONTROLS_DENORM_FLUSH_TO_ZERO_FP64))
       config.float_mode &= ~V_00B028_FP_16_64_DENORMS;
 
    shader->config = config;
@@ -717,10 +730,10 @@ bool si_llvm_compile_shader(struct si_screen *sscreen, struct ac_llvm_compiler *
    return true;
 }
 
-bool si_llvm_build_shader_part(struct si_screen *sscreen, mesa_shader_stage stage,
-                               bool prolog, struct ac_llvm_compiler *compiler,
-                               struct util_debug_callback *debug, const char *name,
-                               struct si_shader_part *result)
+bool
+si_llvm_build_shader_part(struct si_screen *sscreen, mesa_shader_stage stage, bool prolog,
+                          struct ac_llvm_compiler *compiler, struct util_debug_callback *debug,
+                          const char *name, struct si_shader_part *result)
 {
    union si_shader_part_key *key = &result->key;
 
@@ -743,9 +756,10 @@ bool si_llvm_build_shader_part(struct si_screen *sscreen, mesa_shader_stage stag
          shader.key.ps.part.epilog = key->ps_epilog.states;
          wave32 = key->ps_epilog.wave32;
          exports_color_null = key->ps_epilog.colors_written;
-         exports_mrtz = (key->ps_epilog.writes_z && !key->ps_epilog.states.kill_z) ||
-                        (key->ps_epilog.writes_stencil && !key->ps_epilog.states.kill_stencil) ||
-                        (key->ps_epilog.writes_samplemask && !key->ps_epilog.states.kill_samplemask);
+         exports_mrtz =
+            (key->ps_epilog.writes_z && !key->ps_epilog.states.kill_z) ||
+            (key->ps_epilog.writes_stencil && !key->ps_epilog.states.kill_stencil) ||
+            (key->ps_epilog.writes_samplemask && !key->ps_epilog.states.kill_samplemask);
          if (!exports_mrtz && !exports_color_null)
             exports_color_null = key->ps_epilog.uses_discard || sscreen->info.gfx_level < GFX10;
       }
@@ -780,8 +794,8 @@ bool si_llvm_build_shader_part(struct si_screen *sscreen, mesa_shader_stage stag
    si_llvm_optimize_module(&ctx);
 
    struct ac_shader_config config = {0};
-   bool ret = si_compile_llvm(sscreen, &result->binary, &config, compiler,
-                              &ctx.ac, debug, ctx.stage, name);
+   bool ret =
+      si_compile_llvm(sscreen, &result->binary, &config, compiler, &ctx.ac, debug, ctx.stage, name);
    result->num_vgprs = config.num_vgprs;
    result->num_sgprs = config.num_sgprs;
 

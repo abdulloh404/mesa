@@ -8,7 +8,8 @@
 #include "si_pipe.h"
 #include "si_shader_internal.h"
 
-void si_nir_opts(struct si_screen *sscreen, struct nir_shader *nir, bool has_array_temps)
+void
+si_nir_opts(struct si_screen *sscreen, struct nir_shader *nir, bool has_array_temps)
 {
    bool progress;
 
@@ -35,8 +36,7 @@ void si_nir_opts(struct si_screen *sscreen, struct nir_shader *nir, bool has_arr
       NIR_PASS(progress, nir, nir_opt_remove_phis);
       NIR_PASS(progress, nir, nir_opt_dce);
       /* nir_opt_if_optimize_phi_true_false is disabled on LLVM14 (#6976) */
-      NIR_PASS(lower_phis_to_scalar, nir, nir_opt_if,
-               nir_opt_if_optimize_phi_true_false);
+      NIR_PASS(lower_phis_to_scalar, nir, nir_opt_if, nir_opt_if_optimize_phi_true_false);
       NIR_PASS(progress, nir, nir_opt_dead_cf);
 
       if (lower_alu_to_scalar) {
@@ -91,7 +91,8 @@ void si_nir_opts(struct si_screen *sscreen, struct nir_shader *nir, bool has_arr
    NIR_PASS(_, nir, nir_lower_var_copies);
 }
 
-void si_nir_late_opts(nir_shader *nir)
+void
+si_nir_late_opts(nir_shader *nir)
 {
    if (nir->info.stage != MESA_SHADER_VERTEX && nir->info.stage != MESA_SHADER_GEOMETRY)
       NIR_PASS(_, nir, nir_opt_reassociate_for_fma);
@@ -109,13 +110,13 @@ void si_nir_late_opts(nir_shader *nir)
    NIR_PASS(_, nir, nir_opt_uadd_carry, 32 | 64);
 }
 
-void si_finalize_nir(struct pipe_screen *screen, struct nir_shader *nir,
-                     bool optimize)
+void
+si_finalize_nir(struct pipe_screen *screen, struct nir_shader *nir, bool optimize)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
 
    if (nir->info.io_lowered) {
-      nir_foreach_variable_with_modes(var, nir, nir_var_shader_in | nir_var_shader_out) {
+      nir_foreach_variable_with_modes (var, nir, nir_var_shader_in | nir_var_shader_out) {
          UNREACHABLE("no IO variables should be present with lowered IO");
       }
    } else {
@@ -129,7 +130,8 @@ void si_finalize_nir(struct pipe_screen *screen, struct nir_shader *nir,
       /* This reduces code size for some shaders. */
       si_nir_late_opts(nir);
    } else {
-      /* These are needed to prevent regressing Max Waves 16 -> 8 for alien_isolation/832.shader_test. */
+      /* These are needed to prevent regressing Max Waves 16 -> 8 for
+       * alien_isolation/832.shader_test. */
       NIR_PASS(_, nir, nir_lower_alu_to_scalar, nir->options->lower_to_scalar_filter, NULL);
       NIR_PASS(_, nir, nir_opt_copy_prop);
       /* nir_find_inlinable_uniforms can't find anything without these. */
@@ -145,9 +147,8 @@ void si_finalize_nir(struct pipe_screen *screen, struct nir_shader *nir,
    NIR_PASS_ASSERT_NO_PROGRESS(nir, nir_lower_system_values);
 
    /* Remove uniforms because those should have been lowered to UBOs already. */
-   nir_foreach_variable_with_modes_safe(var, nir, nir_var_uniform) {
-      if (!glsl_type_get_image_count(var->type) &&
-          !glsl_type_get_texture_count(var->type) &&
+   nir_foreach_variable_with_modes_safe (var, nir, nir_var_uniform) {
+      if (!glsl_type_get_image_count(var->type) && !glsl_type_get_texture_count(var->type) &&
           !glsl_type_get_sampler_count(var->type))
          exec_node_remove(&var->node);
    }

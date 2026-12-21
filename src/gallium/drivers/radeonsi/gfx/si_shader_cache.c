@@ -18,7 +18,8 @@
 /**
  * Return the IR key for the shader cache.
  */
-void si_get_ir_cache_key(struct si_shader *shader, unsigned char ir_blake3_cache_key[BLAKE3_KEY_LEN])
+void
+si_get_ir_cache_key(struct si_shader *shader, unsigned char ir_blake3_cache_key[BLAKE3_KEY_LEN])
 {
    struct blob blob = {};
    unsigned ir_size;
@@ -63,11 +64,9 @@ void si_get_ir_cache_key(struct si_shader *shader, unsigned char ir_blake3_cache
       shader_variant_flags |= 1 << 7;
    if (sel->screen->options.clamp_div_by_zero)
       shader_variant_flags |= 1 << 8;
-   if ((sel->stage == MESA_SHADER_VERTEX ||
-        sel->stage == MESA_SHADER_TESS_EVAL ||
+   if ((sel->stage == MESA_SHADER_VERTEX || sel->stage == MESA_SHADER_TESS_EVAL ||
         sel->stage == MESA_SHADER_GEOMETRY) &&
-       (!is_ge || !shader->key.ge.as_es) &&
-       sel->screen->options.vrs2x2)
+       (!is_ge || !shader->key.ge.as_es) && sel->screen->options.vrs2x2)
       shader_variant_flags |= 1 << 10;
    if (sel->screen->options.inline_uniforms)
       shader_variant_flags |= 1 << 11;
@@ -88,7 +87,8 @@ void si_get_ir_cache_key(struct si_shader *shader, unsigned char ir_blake3_cache
 }
 
 /** Copy "data" to "ptr" and return the next dword following copied data. */
-static uint32_t *write_data(uint32_t *ptr, const void *data, unsigned size)
+static uint32_t *
+write_data(uint32_t *ptr, const void *data, unsigned size)
 {
    /* data may be NULL if size == 0 */
    if (size)
@@ -98,7 +98,8 @@ static uint32_t *write_data(uint32_t *ptr, const void *data, unsigned size)
 }
 
 /** Read data from "ptr". Return the next dword following the data. */
-static uint32_t *read_data(uint32_t *ptr, void *data, unsigned size)
+static uint32_t *
+read_data(uint32_t *ptr, void *data, unsigned size)
 {
    memcpy(data, ptr, size);
    ptr += DIV_ROUND_UP(size, 4);
@@ -109,7 +110,8 @@ static uint32_t *read_data(uint32_t *ptr, void *data, unsigned size)
  * Write the size as uint followed by the data. Return the next dword
  * following the copied data.
  */
-static uint32_t *write_chunk(uint32_t *ptr, const void *data, unsigned size)
+static uint32_t *
+write_chunk(uint32_t *ptr, const void *data, unsigned size)
 {
    *ptr++ = size;
    return write_data(ptr, data, size);
@@ -119,7 +121,8 @@ static uint32_t *write_chunk(uint32_t *ptr, const void *data, unsigned size)
  * Read the size as uint followed by the data. Return both via parameters.
  * Return the next dword following the data.
  */
-static uint32_t *read_chunk(uint32_t *ptr, void **data, unsigned *size)
+static uint32_t *
+read_chunk(uint32_t *ptr, void **data, unsigned *size)
 {
    *size = *ptr++;
    assert(*data == NULL);
@@ -138,7 +141,8 @@ struct si_shader_blob_head {
 /**
  * Return the shader binary in a buffer.
  */
-static uint32_t *si_get_shader_binary(struct si_shader *shader)
+static uint32_t *
+si_get_shader_binary(struct si_shader *shader)
 {
    /* There is always a size of data followed by the data itself. */
    unsigned llvm_ir_size =
@@ -150,14 +154,11 @@ static uint32_t *si_get_shader_binary(struct si_shader *shader)
        shader->binary.num_symbols > UINT_MAX / 32)
       return NULL;
 
-   unsigned size = sizeof(struct si_shader_blob_head) +
-                   align(sizeof(shader->config), 4) +
-                   align(sizeof(shader->info), 4) +
-                   4 + 4 + align(shader->binary.code_size, 4) +
-                   4 + shader->binary.num_symbols * 8 +
-                   4 + align(llvm_ir_size, 4) +
-                   4 + align(shader->binary.disasm_size, 4);
-   uint32_t *buffer = (uint32_t*)CALLOC(1, size);
+   unsigned size = sizeof(struct si_shader_blob_head) + align(sizeof(shader->config), 4) +
+                   align(sizeof(shader->info), 4) + 4 + 4 + align(shader->binary.code_size, 4) + 4 +
+                   shader->binary.num_symbols * 8 + 4 + align(llvm_ir_size, 4) + 4 +
+                   align(shader->binary.disasm_size, 4);
+   uint32_t *buffer = (uint32_t *)CALLOC(1, size);
    if (!buffer)
       return NULL;
 
@@ -183,7 +184,8 @@ static uint32_t *si_get_shader_binary(struct si_shader *shader)
    return buffer;
 }
 
-static bool si_load_shader_binary(struct si_shader *shader, void *binary)
+static bool
+si_load_shader_binary(struct si_shader *shader, void *binary)
 {
    struct si_shader_blob_head *head = (struct si_shader_blob_head *)binary;
    unsigned chunk_size;
@@ -207,15 +209,15 @@ static bool si_load_shader_binary(struct si_shader *shader, void *binary)
    ptr = read_chunk(ptr, (void **)&shader->binary.disasm_string, &chunk_size);
    shader->binary.disasm_size = chunk_size;
 
-   if (!shader->is_gs_copy_shader &&
-       shader->selector->stage == MESA_SHADER_GEOMETRY && !shader->key.ge.as_ngg) {
+   if (!shader->is_gs_copy_shader && shader->selector->stage == MESA_SHADER_GEOMETRY &&
+       !shader->key.ge.as_ngg) {
       shader->gs_copy_shader = CALLOC_STRUCT(si_shader);
       if (!shader->gs_copy_shader)
          goto fail;
 
       shader->gs_copy_shader->is_gs_copy_shader = true;
 
-      if (!si_load_shader_binary(shader->gs_copy_shader, (uint8_t*)binary + head->size)) {
+      if (!si_load_shader_binary(shader->gs_copy_shader, (uint8_t *)binary + head->size)) {
          FREE(shader->gs_copy_shader);
          shader->gs_copy_shader = NULL;
          goto fail;
@@ -242,8 +244,10 @@ fail:
  * Insert a shader into the cache. It's assumed the shader is not in the cache.
  * Use si_shader_cache_load_shader before calling this.
  */
-void si_shader_cache_insert_shader(struct si_screen *sscreen, unsigned char ir_blake3_cache_key[BLAKE3_KEY_LEN],
-                                   struct si_shader *shader, bool insert_into_disk_cache)
+void
+si_shader_cache_insert_shader(struct si_screen *sscreen,
+                              unsigned char ir_blake3_cache_key[BLAKE3_KEY_LEN],
+                              struct si_shader *shader, bool insert_into_disk_cache)
 {
    uint32_t *hw_binary;
    struct hash_entry *entry;
@@ -272,7 +276,7 @@ void si_shader_cache_insert_shader(struct si_screen *sscreen, unsigned char ir_b
 
       /* Combine both binaries. */
       size += *gs_copy_binary;
-      uint32_t *combined_binary = (uint32_t*)MALLOC(size);
+      uint32_t *combined_binary = (uint32_t *)MALLOC(size);
       if (!combined_binary) {
          FREE(hw_binary);
          FREE(gs_copy_binary);
@@ -290,8 +294,8 @@ void si_shader_cache_insert_shader(struct si_screen *sscreen, unsigned char ir_b
       if (_mesa_hash_table_insert(sscreen->shader_cache,
                                   mem_dup(ir_blake3_cache_key, BLAKE3_KEY_LEN),
                                   hw_binary) == NULL) {
-          FREE(hw_binary);
-          return;
+         FREE(hw_binary);
+         return;
       }
 
       sscreen->shader_cache_size += size;
@@ -306,8 +310,10 @@ void si_shader_cache_insert_shader(struct si_screen *sscreen, unsigned char ir_b
       FREE(hw_binary);
 }
 
-bool si_shader_cache_load_shader(struct si_screen *sscreen, unsigned char ir_blake3_cache_key[BLAKE3_KEY_LEN],
-                                 struct si_shader *shader)
+bool
+si_shader_cache_load_shader(struct si_screen *sscreen,
+                            unsigned char ir_blake3_cache_key[BLAKE3_KEY_LEN],
+                            struct si_shader *shader)
 {
    struct hash_entry *entry = _mesa_hash_table_search(sscreen->shader_cache, ir_blake3_cache_key);
 
@@ -326,7 +332,7 @@ bool si_shader_cache_load_shader(struct si_screen *sscreen, unsigned char ir_bla
    disk_cache_compute_key(sscreen->disk_shader_cache, ir_blake3_cache_key, BLAKE3_KEY_LEN, blake3);
 
    size_t total_size;
-   uint32_t *buffer = (uint32_t*)disk_cache_get(sscreen->disk_shader_cache, blake3, &total_size);
+   uint32_t *buffer = (uint32_t *)disk_cache_get(sscreen->disk_shader_cache, blake3, &total_size);
    if (buffer) {
       unsigned size = *buffer;
       unsigned gs_copy_binary_size = 0;
@@ -360,25 +366,29 @@ bool si_shader_cache_load_shader(struct si_screen *sscreen, unsigned char ir_bla
    return false;
 }
 
-static uint32_t si_shader_cache_key_hash(const void *key)
+static uint32_t
+si_shader_cache_key_hash(const void *key)
 {
    /* Take the first dword of BLAKE3. */
    return *(uint32_t *)key;
 }
 
-static bool si_shader_cache_key_equals(const void *a, const void *b)
+static bool
+si_shader_cache_key_equals(const void *a, const void *b)
 {
    /* Compare BLAKE3s. */
    return memcmp(a, b, BLAKE3_KEY_LEN) == 0;
 }
 
-static void si_destroy_shader_cache_entry(struct hash_entry *entry)
+static void
+si_destroy_shader_cache_entry(struct hash_entry *entry)
 {
    FREE((void *)entry->key);
    FREE(entry->data);
 }
 
-bool si_init_shader_cache(struct si_screen *sscreen)
+bool
+si_init_shader_cache(struct si_screen *sscreen)
 {
    (void)simple_mtx_init(&sscreen->shader_cache_mutex, mtx_plain);
    sscreen->shader_cache =
@@ -390,14 +400,16 @@ bool si_init_shader_cache(struct si_screen *sscreen)
    return sscreen->shader_cache != NULL;
 }
 
-void si_destroy_shader_cache(struct si_screen *sscreen)
+void
+si_destroy_shader_cache(struct si_screen *sscreen)
 {
    if (sscreen->shader_cache)
       _mesa_hash_table_destroy(sscreen->shader_cache, si_destroy_shader_cache_entry);
    simple_mtx_destroy(&sscreen->shader_cache_mutex);
 }
 
-void si_init_screen_live_shader_cache(struct si_screen *sscreen)
+void
+si_init_screen_live_shader_cache(struct si_screen *sscreen)
 {
    util_live_shader_cache_init(&sscreen->live_shader_cache, si_create_shader_selector,
                                si_destroy_shader_selector);

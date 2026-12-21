@@ -25,8 +25,7 @@ struct radeon_cmdbuf;
 
 #define SI_MAX_STREAMS 4
 
-enum
-{
+enum {
    SI_QUERY_DRAW_CALLS = PIPE_QUERY_DRIVER_SPECIFIC,
    SI_QUERY_DECOMPRESS_CALLS,
    SI_QUERY_COMPUTE_CALLS,
@@ -103,11 +102,7 @@ enum
    SI_QUERY_FIRST_PERFCOUNTER = PIPE_QUERY_DRIVER_SPECIFIC + 100,
 };
 
-enum
-{
-   SI_QUERY_GROUP_GPIN = 0,
-   SI_NUM_SW_QUERY_GROUPS
-};
+enum { SI_QUERY_GROUP_GPIN = 0, SI_NUM_SW_QUERY_GROUPS };
 
 struct si_query_ops {
    void (*destroy)(struct si_context *, struct si_query *);
@@ -115,8 +110,7 @@ struct si_query_ops {
    bool (*end)(struct si_context *, struct si_query *);
    bool (*get_result)(struct si_context *, struct si_query *, bool wait,
                       union pipe_query_result *result);
-   void (*get_result_resource)(struct si_context *, struct si_query *,
-                               enum pipe_query_flags flags,
+   void (*get_result_resource)(struct si_context *, struct si_query *, enum pipe_query_flags flags,
                                enum pipe_query_value_type result_type, int index,
                                struct pipe_resource *resource, unsigned offset);
 
@@ -138,8 +132,7 @@ struct si_query {
    struct list_head active_list;
 };
 
-enum
-{
+enum {
    SI_QUERY_HW_FLAG_NO_START = (1 << 0),
    /* gap */
    /* whether begin_query doesn't clear the result */

@@ -4,14 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "nir.h"
 #include "si_pipe.h"
 #include "si_shader_internal.h"
 #include "si_shader_llvm.h"
-#include "nir.h"
 
-static LLVMValueRef si_nir_load_tcs_varyings(struct ac_shader_abi *abi, unsigned num_components,
-                                             unsigned bit_size, gl_varying_slot slot,
-                                             unsigned component, bool high_16bits)
+static LLVMValueRef
+si_nir_load_tcs_varyings(struct ac_shader_abi *abi, unsigned num_components, unsigned bit_size,
+                         gl_varying_slot slot, unsigned component, bool high_16bits)
 {
    struct si_shader_context *ctx = si_shader_context_from_abi(abi);
 
@@ -19,8 +19,8 @@ static LLVMValueRef si_nir_load_tcs_varyings(struct ac_shader_abi *abi, unsigned
    assert(bit_size == 16 || bit_size == 32);
 
    /* Load the TCS input from a VGPR. */
-   unsigned func_param = ctx->args->ac.tcs_rel_ids.arg_index + 1 +
-                         si_shader_io_get_unique_index(slot) * 4;
+   unsigned func_param =
+      ctx->args->ac.tcs_rel_ids.arg_index + 1 + si_shader_io_get_unique_index(slot) * 4;
    LLVMValueRef *value = alloca(sizeof(LLVMValueRef) * num_components);
 
    for (unsigned i = 0; i < num_components; i++) {
@@ -37,7 +37,8 @@ static LLVMValueRef si_nir_load_tcs_varyings(struct ac_shader_abi *abi, unsigned
    return ac_build_gather_values(&ctx->ac, value, num_components);
 }
 
-void si_llvm_ls_build_end(struct si_shader_context *ctx, const nir_shader *nir)
+void
+si_llvm_ls_build_end(struct si_shader_context *ctx, const nir_shader *nir)
 {
    struct si_shader *shader = ctx->shader;
    bool same_thread_count = shader->key.ge.opt.same_patch_vertices;
@@ -67,7 +68,8 @@ void si_llvm_ls_build_end(struct si_shader_context *ctx, const nir_shader *nir)
 
    ret = si_insert_input_ret(ctx, ret, ctx->args->vs_state_bits, 8 + SI_SGPR_VS_STATE_BITS);
 
-   ret = si_insert_input_ret(ctx, ret, ctx->args->ac.tcs_offchip_layout, 8 + GFX9_SGPR_TCS_OFFCHIP_LAYOUT);
+   ret = si_insert_input_ret(ctx, ret, ctx->args->ac.tcs_offchip_layout,
+                             8 + GFX9_SGPR_TCS_OFFCHIP_LAYOUT);
    ret = si_insert_input_ret(ctx, ret, ctx->args->tes_offchip_addr, 8 + GFX9_SGPR_TCS_OFFCHIP_ADDR);
 
    unsigned vgpr = 8 + GFX9_TCS_NUM_USER_SGPR;
@@ -80,8 +82,9 @@ void si_llvm_ls_build_end(struct si_shader_context *ctx, const nir_shader *nir)
 
       struct si_shader_info *info = &shader->selector->info;
 
-      u_foreach_bit64_two_masks(semantic, nir->info.outputs_written,
-                                VARYING_SLOT_VAR0_16BIT, nir->info.outputs_written_16bit) {
+      u_foreach_bit64_two_masks(semantic, nir->info.outputs_written, VARYING_SLOT_VAR0_16BIT,
+                                nir->info.outputs_written_16bit)
+      {
          int param = si_shader_io_get_unique_index(semantic);
 
          if (!(info->ls_es_outputs_written & BITFIELD64_BIT(param)))
@@ -93,8 +96,8 @@ void si_llvm_ls_build_end(struct si_shader_context *ctx, const nir_shader *nir)
             if (!ctx->abi.outputs[4 * i + chan])
                continue;
 
-            LLVMValueRef value = LLVMBuildLoad2(ctx->ac.builder, ctx->ac.f32,
-                                                ctx->abi.outputs[4 * i + chan], "");
+            LLVMValueRef value =
+               LLVMBuildLoad2(ctx->ac.builder, ctx->ac.f32, ctx->abi.outputs[4 * i + chan], "");
             ret = LLVMBuildInsertValue(ctx->ac.builder, ret, value, vgpr + param * 4 + chan, "");
          }
       }
@@ -103,7 +106,8 @@ void si_llvm_ls_build_end(struct si_shader_context *ctx, const nir_shader *nir)
    ctx->return_value = ret;
 }
 
-void si_llvm_init_tcs_callbacks(struct si_shader_context *ctx)
+void
+si_llvm_init_tcs_callbacks(struct si_shader_context *ctx)
 {
    ctx->abi.load_tess_varyings = si_nir_load_tcs_varyings;
 }

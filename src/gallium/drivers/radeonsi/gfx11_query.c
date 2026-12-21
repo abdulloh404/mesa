@@ -4,17 +4,18 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "util/u_memory.h"
+#include "util/u_suballoc.h"
 #include "si_pipe.h"
 #include "si_query.h"
 #include "sid.h"
-#include "util/u_memory.h"
-#include "util/u_suballoc.h"
 
 #include "ac_cmdbuf_cp.h"
 
 #include <stddef.h>
 
-static void emit_shader_query(struct si_context *sctx, unsigned index)
+static void
+emit_shader_query(struct si_context *sctx, unsigned index)
 {
    assert(!list_is_empty(&sctx->shader_query_buffers));
 
@@ -23,9 +24,9 @@ static void emit_shader_query(struct si_context *sctx, unsigned index)
    qbuf->head += sizeof(struct gfx11_sh_query_buffer_mem);
 }
 
-static void gfx11_release_query_buffers(struct si_context *sctx,
-                                        struct gfx11_sh_query_buffer *first,
-                                        struct gfx11_sh_query_buffer *last)
+static void
+gfx11_release_query_buffers(struct si_context *sctx, struct gfx11_sh_query_buffer *first,
+                            struct gfx11_sh_query_buffer *last)
 {
    while (first) {
       struct gfx11_sh_query_buffer *qbuf = first;
@@ -49,7 +50,8 @@ static void gfx11_release_query_buffers(struct si_context *sctx,
    }
 }
 
-static bool gfx11_alloc_query_buffer(struct si_context *sctx)
+static bool
+gfx11_alloc_query_buffer(struct si_context *sctx)
 {
    if (si_is_atom_dirty(sctx, &sctx->atoms.s.shader_query))
       return true;
@@ -116,14 +118,16 @@ success:
    return true;
 }
 
-static void gfx11_sh_query_destroy(struct si_context *sctx, struct si_query *rquery)
+static void
+gfx11_sh_query_destroy(struct si_context *sctx, struct si_query *rquery)
 {
    struct gfx11_sh_query *query = (struct gfx11_sh_query *)rquery;
    gfx11_release_query_buffers(sctx, query->first, query->last);
    FREE(query);
 }
 
-static bool gfx11_sh_query_begin(struct si_context *sctx, struct si_query *rquery)
+static bool
+gfx11_sh_query_begin(struct si_context *sctx, struct si_query *rquery)
 {
    struct gfx11_sh_query *query = (struct gfx11_sh_query *)rquery;
 
@@ -148,7 +152,8 @@ static bool gfx11_sh_query_begin(struct si_context *sctx, struct si_query *rquer
    return true;
 }
 
-static bool gfx11_sh_query_end(struct si_context *sctx, struct si_query *rquery)
+static bool
+gfx11_sh_query_end(struct si_context *sctx, struct si_query *rquery)
 {
    struct gfx11_sh_query *query = (struct gfx11_sh_query *)rquery;
 
@@ -176,7 +181,8 @@ static bool gfx11_sh_query_end(struct si_context *sctx, struct si_query *rquery)
    if (old_streamout_query_enable_state != si_get_streamout_enable_state(sctx))
       si_mark_atom_dirty(sctx, &sctx->atoms.s.streamout_enable);
 
-   if (sctx->streamout.num_ngg_queries <= 0 || !si_is_atom_dirty(sctx, &sctx->atoms.s.shader_query)) {
+   if (sctx->streamout.num_ngg_queries <= 0 ||
+       !si_is_atom_dirty(sctx, &sctx->atoms.s.shader_query)) {
       si_set_internal_shader_buffer(sctx, SI_GS_QUERY_BUF, NULL);
 
       /* If a query_begin is followed by a query_end without a draw
@@ -188,9 +194,9 @@ static bool gfx11_sh_query_end(struct si_context *sctx, struct si_query *rquery)
    return true;
 }
 
-static void gfx11_sh_query_add_result(struct gfx11_sh_query *query,
-                                      struct gfx11_sh_query_buffer_mem *qmem,
-                                      union pipe_query_result *result)
+static void
+gfx11_sh_query_add_result(struct gfx11_sh_query *query, struct gfx11_sh_query_buffer_mem *qmem,
+                          union pipe_query_result *result)
 {
    switch (query->b.type) {
    case PIPE_QUERY_PRIMITIVES_EMITTED:
@@ -211,8 +217,8 @@ static void gfx11_sh_query_add_result(struct gfx11_sh_query *query,
       break;
    case PIPE_QUERY_SO_OVERFLOW_ANY_PREDICATE:
       for (unsigned stream = 0; stream < SI_MAX_STREAMS; ++stream) {
-         result->b |= qmem->stream[stream].emitted_primitives !=
-                      qmem->stream[stream].generated_primitives;
+         result->b |=
+            qmem->stream[stream].emitted_primitives != qmem->stream[stream].generated_primitives;
       }
       break;
    default:
@@ -220,8 +226,9 @@ static void gfx11_sh_query_add_result(struct gfx11_sh_query *query,
    }
 }
 
-static bool gfx11_sh_query_get_result(struct si_context *sctx, struct si_query *rquery, bool wait,
-                                      union pipe_query_result *result)
+static bool
+gfx11_sh_query_get_result(struct si_context *sctx, struct si_query *rquery, bool wait,
+                          union pipe_query_result *result)
 {
    struct gfx11_sh_query *query = (struct gfx11_sh_query *)rquery;
 
@@ -265,11 +272,11 @@ static bool gfx11_sh_query_get_result(struct si_context *sctx, struct si_query *
    return true;
 }
 
-static void gfx11_sh_query_get_result_resource(struct si_context *sctx, struct si_query *rquery,
-                                               enum pipe_query_flags flags,
-                                               enum pipe_query_value_type result_type,
-                                               int index, struct pipe_resource *resource,
-                                               unsigned offset)
+static void
+gfx11_sh_query_get_result_resource(struct si_context *sctx, struct si_query *rquery,
+                                   enum pipe_query_flags flags,
+                                   enum pipe_query_value_type result_type, int index,
+                                   struct pipe_resource *resource, unsigned offset)
 {
    struct gfx11_sh_query *query = (struct gfx11_sh_query *)rquery;
    struct si_qbo_state saved_state = {};
@@ -425,8 +432,8 @@ static const struct si_query_ops gfx11_sh_query_ops = {
    .get_result_resource = gfx11_sh_query_get_result_resource,
 };
 
-struct pipe_query *gfx11_sh_query_create(struct si_screen *screen, enum pipe_query_type query_type,
-                                         unsigned index)
+struct pipe_query *
+gfx11_sh_query_create(struct si_screen *screen, enum pipe_query_type query_type, unsigned index)
 {
    struct gfx11_sh_query *query = CALLOC_STRUCT(gfx11_sh_query);
    if (unlikely(!query))
@@ -439,13 +446,15 @@ struct pipe_query *gfx11_sh_query_create(struct si_screen *screen, enum pipe_que
    return (struct pipe_query *)query;
 }
 
-void si_gfx11_init_query(struct si_context *sctx)
+void
+si_gfx11_init_query(struct si_context *sctx)
 {
    list_inithead(&sctx->shader_query_buffers);
    sctx->atoms.s.shader_query.emit = emit_shader_query;
 }
 
-void si_gfx11_destroy_query(struct si_context *sctx)
+void
+si_gfx11_destroy_query(struct si_context *sctx)
 {
    if (!sctx->shader_query_buffers.next)
       return;

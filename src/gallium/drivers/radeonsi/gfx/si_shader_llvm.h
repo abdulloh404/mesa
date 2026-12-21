@@ -7,8 +7,8 @@
 #ifndef SI_SHADER_LLVM_H
 #define SI_SHADER_LLVM_H
 
-#include "ac_shader_abi.h"
 #include "ac_llvm_build.h"
+#include "ac_shader_abi.h"
 #include "si_shader.h"
 
 #define SI_MERGED_WRAP_IF_LABEL 11500
@@ -32,7 +32,8 @@ struct si_shader_context {
    LLVMValueRef return_value;
 };
 
-static inline struct si_shader_context *si_shader_context_from_abi(struct ac_shader_abi *abi)
+static inline struct si_shader_context *
+si_shader_context_from_abi(struct ac_shader_abi *abi)
 {
    return container_of(abi, struct si_shader_context, abi);
 }

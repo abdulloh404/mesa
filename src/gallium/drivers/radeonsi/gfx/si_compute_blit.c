@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_pipe.h"
 #include "util/format/u_format.h"
 #include "util/format_srgb.h"
 #include "util/hash_table.h"
 #include "ac_nir_meta.h"
+#include "si_pipe.h"
 
-static void si_compute_begin_internal(struct si_context *sctx, bool render_condition_enabled)
+static void
+si_compute_begin_internal(struct si_context *sctx, bool render_condition_enabled)
 {
    sctx->barrier_flags &= ~AC_BARRIER_PIPELINESTAT_START;
    if (sctx->num_hw_pipestat_streamout_queries)
@@ -26,7 +27,8 @@ static void si_compute_begin_internal(struct si_context *sctx, bool render_condi
    sctx->blitter_running = true;
 }
 
-static void si_compute_end_internal(struct si_context *sctx)
+static void
+si_compute_end_internal(struct si_context *sctx)
 {
    sctx->barrier_flags &= ~AC_BARRIER_PIPELINESTAT_STOP;
    if (sctx->num_hw_pipestat_streamout_queries)
@@ -39,8 +41,8 @@ static void si_compute_end_internal(struct si_context *sctx)
    si_update_ps_colorbuf0_slot(sctx);
 }
 
-static void si_launch_grid_internal(struct si_context *sctx, const struct pipe_grid_info *info,
-                                    void *shader)
+static void
+si_launch_grid_internal(struct si_context *sctx, const struct pipe_grid_info *info, void *shader)
 {
    void *saved_cs = sctx->cs_shader_state.program;
    sctx->b.bind_compute_state(&sctx->b, shader);
@@ -48,10 +50,10 @@ static void si_launch_grid_internal(struct si_context *sctx, const struct pipe_g
    sctx->b.bind_compute_state(&sctx->b, saved_cs);
 }
 
-void si_launch_grid_internal_ssbos(struct si_context *sctx, struct pipe_grid_info *info,
-                                   void *shader, unsigned num_buffers,
-                                   const struct pipe_shader_buffer *buffers,
-                                   unsigned writeable_bitmask, bool render_condition_enable)
+void
+si_launch_grid_internal_ssbos(struct si_context *sctx, struct pipe_grid_info *info, void *shader,
+                              unsigned num_buffers, const struct pipe_shader_buffer *buffers,
+                              unsigned writeable_bitmask, bool render_condition_enable)
 {
    /* Save states. */
    struct pipe_shader_buffer saved_sb[3] = {};
@@ -66,8 +68,7 @@ void si_launch_grid_internal_ssbos(struct si_context *sctx, struct pipe_grid_inf
    }
 
    /* Bind buffers and launch compute. */
-   si_set_shader_buffers(&sctx->b, MESA_SHADER_COMPUTE, 0, num_buffers, buffers,
-                         writeable_bitmask,
+   si_set_shader_buffers(&sctx->b, MESA_SHADER_COMPUTE, 0, num_buffers, buffers, writeable_bitmask,
                          true /* don't update bind_history to prevent unnecessary syncs later */);
 
    si_compute_begin_internal(sctx, render_condition_enable);
@@ -102,9 +103,10 @@ set_work_size(struct pipe_grid_info *info, unsigned block_x, unsigned block_y, u
  * Clear a buffer using read-modify-write with a 32-bit write bitmask.
  * The clear value has 32 bits.
  */
-void si_compute_clear_buffer_rmw(struct si_context *sctx, struct pipe_resource *dst,
-                                 unsigned dst_offset, unsigned size, uint32_t clear_value,
-                                 uint32_t writebitmask, bool render_condition_enable)
+void
+si_compute_clear_buffer_rmw(struct si_context *sctx, struct pipe_resource *dst, unsigned dst_offset,
+                            unsigned size, uint32_t clear_value, uint32_t writebitmask,
+                            bool render_condition_enable)
 {
    assert(dst_offset % 4 == 0);
    assert(size % 4 == 0);
@@ -145,12 +147,12 @@ void si_compute_clear_buffer_rmw(struct si_context *sctx, struct pipe_resource *
  * The first and last thread can store less than 16B (up to 1B store granularity) depending on how
  * much dst is unaligned.
  */
-bool si_compute_clear_copy_buffer(struct si_context *sctx, struct pipe_resource *dst,
-                                  unsigned dst_offset, struct pipe_resource *src,
-                                  unsigned src_offset, unsigned size,
-                                  const uint32_t *clear_value, unsigned clear_value_size,
-                                  unsigned dwords_per_thread, bool render_condition_enable,
-                                  bool fail_if_slow)
+bool
+si_compute_clear_copy_buffer(struct si_context *sctx, struct pipe_resource *dst,
+                             unsigned dst_offset, struct pipe_resource *src, unsigned src_offset,
+                             unsigned size, const uint32_t *clear_value, unsigned clear_value_size,
+                             unsigned dwords_per_thread, bool render_condition_enable,
+                             bool fail_if_slow)
 {
    assert(dst->target != PIPE_BUFFER || dst_offset + size <= dst->width0);
    assert(!src || src->target != PIPE_BUFFER || src_offset + size <= src->width0);
@@ -197,8 +199,8 @@ bool si_compute_clear_copy_buffer(struct si_context *sctx, struct pipe_resource 
 
    void *shader = _mesa_hash_table_u64_search(sctx->cs_dma_shaders, dispatch.shader_key.key);
    if (!shader) {
-      shader = si_create_shader_state(sctx, ac_create_clear_copy_buffer_cs(&options,
-                                                                           &dispatch.shader_key));
+      shader = si_create_shader_state(
+         sctx, ac_create_clear_copy_buffer_cs(&options, &dispatch.shader_key));
       _mesa_hash_table_u64_insert(sctx->cs_dma_shaders, dispatch.shader_key.key, shader);
    }
 
@@ -210,16 +212,16 @@ bool si_compute_clear_copy_buffer(struct si_context *sctx, struct pipe_resource 
    struct pipe_grid_info grid = {};
    set_work_size(&grid, dispatch.workgroup_size, 1, 1, dispatch.num_threads, 1, 1);
 
-   si_launch_grid_internal_ssbos(sctx, &grid, shader, dispatch.num_ssbos, sb,
-                                 is_copy ? 0x2 : 0x1, render_condition_enable);
+   si_launch_grid_internal_ssbos(sctx, &grid, shader, dispatch.num_ssbos, sb, is_copy ? 0x2 : 0x1,
+                                 render_condition_enable);
 
    sctx->compute_dispatch_interleave = 0; /* this will restore the default value */
    return true;
 }
 
-static void si_pipe_clear_buffer(struct pipe_context *ctx, struct pipe_resource *dst,
-                                 unsigned offset, unsigned size, const void *clear_value,
-                                 int clear_value_size)
+static void
+si_pipe_clear_buffer(struct pipe_context *ctx, struct pipe_resource *dst, unsigned offset,
+                     unsigned size, const void *clear_value, int clear_value_size)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -229,9 +231,10 @@ static void si_pipe_clear_buffer(struct pipe_context *ctx, struct pipe_resource 
    si_barrier_after_simple_buffer_op(sctx, 0, dst, NULL);
 }
 
-void si_compute_shorten_ubyte_buffer(struct si_context *sctx, struct pipe_resource *dst, struct pipe_resource *src,
-                                     uint64_t dst_offset, uint64_t src_offset, unsigned count,
-                                     bool render_condition_enable)
+void
+si_compute_shorten_ubyte_buffer(struct si_context *sctx, struct pipe_resource *dst,
+                                struct pipe_resource *src, uint64_t dst_offset, uint64_t src_offset,
+                                unsigned count, bool render_condition_enable)
 {
    if (!count)
       return;
@@ -255,20 +258,19 @@ void si_compute_shorten_ubyte_buffer(struct si_context *sctx, struct pipe_resour
                                  render_condition_enable);
 }
 
-static void si_compute_save_and_bind_images(struct si_context *sctx, unsigned num_images,
-                                            struct pipe_image_view *images,
-                                            struct pipe_image_view *saved_images)
+static void
+si_compute_save_and_bind_images(struct si_context *sctx, unsigned num_images,
+                                struct pipe_image_view *images,
+                                struct pipe_image_view *saved_images)
 {
    for (unsigned i = 0; i < num_images; i++) {
-      assert(sctx->b.screen->is_format_supported(sctx->b.screen, images[i].format,
-                                                 images[i].resource->target,
-                                                 images[i].resource->nr_samples,
-                                                 images[i].resource->nr_storage_samples,
-                                                 PIPE_BIND_SHADER_IMAGE));
+      assert(sctx->b.screen->is_format_supported(
+         sctx->b.screen, images[i].format, images[i].resource->target,
+         images[i].resource->nr_samples, images[i].resource->nr_storage_samples,
+         PIPE_BIND_SHADER_IMAGE));
 
       /* Always allow DCC stores on gfx10+. */
-      if (sctx->gfx_level >= GFX10 &&
-          images[i].access & PIPE_IMAGE_ACCESS_WRITE &&
+      if (sctx->gfx_level >= GFX10 && images[i].access & PIPE_IMAGE_ACCESS_WRITE &&
           !(images[i].access & SI_IMAGE_ACCESS_DCC_OFF))
          images[i].access |= SI_IMAGE_ACCESS_ALLOW_DCC_STORE;
 
@@ -290,15 +292,17 @@ static void si_compute_save_and_bind_images(struct si_context *sctx, unsigned nu
    sctx->b.set_shader_images(&sctx->b, MESA_SHADER_COMPUTE, 0, num_images, 0, images);
 }
 
-static void si_compute_restore_images(struct si_context *sctx, unsigned num_images,
-                                      struct pipe_image_view *saved_images)
+static void
+si_compute_restore_images(struct si_context *sctx, unsigned num_images,
+                          struct pipe_image_view *saved_images)
 {
    sctx->b.set_shader_images(&sctx->b, MESA_SHADER_COMPUTE, 0, num_images, 0, saved_images);
    for (unsigned i = 0; i < num_images; i++)
       pipe_resource_reference(&saved_images[i].resource, NULL);
 }
 
-void si_retile_dcc(struct si_context *sctx, struct si_texture *tex)
+void
+si_retile_dcc(struct si_context *sctx, struct si_texture *tex)
 {
    assert(sctx->gfx_level < GFX12);
 
@@ -317,8 +321,8 @@ void si_retile_dcc(struct si_context *sctx, struct si_texture *tex)
    sb.buffer_size = tex->buffer.bo_size - sb.buffer_offset;
 
    sctx->cs_user_data[0] = tex->surface.meta_offset - tex->surface.display_dcc_offset;
-   sctx->cs_user_data[1] = (tex->surface.u.gfx9.color.dcc_pitch_max + 1) |
-                           (tex->surface.u.gfx9.color.dcc_height << 16);
+   sctx->cs_user_data[1] =
+      (tex->surface.u.gfx9.color.dcc_pitch_max + 1) | (tex->surface.u.gfx9.color.dcc_height << 16);
    sctx->cs_user_data[2] = (tex->surface.u.gfx9.color.display_dcc_pitch_max + 1) |
                            (tex->surface.u.gfx9.color.display_dcc_height << 16);
 
@@ -331,7 +335,8 @@ void si_retile_dcc(struct si_context *sctx, struct si_texture *tex)
 
    /* Dispatch compute. */
    unsigned width = DIV_ROUND_UP(tex->buffer.b.b.width0, tex->surface.u.gfx9.color.dcc_block_width);
-   unsigned height = DIV_ROUND_UP(tex->buffer.b.b.height0, tex->surface.u.gfx9.color.dcc_block_height);
+   unsigned height =
+      DIV_ROUND_UP(tex->buffer.b.b.height0, tex->surface.u.gfx9.color.dcc_block_height);
 
    struct pipe_grid_info info = {};
    set_work_size(&info, 8, 8, 1, width, height, 1);
@@ -343,10 +348,11 @@ void si_retile_dcc(struct si_context *sctx, struct si_texture *tex)
    /* Don't flush caches. L2 will be flushed by the kernel fence. */
 }
 
-void gfx9_clear_dcc_msaa(struct si_context *sctx, struct pipe_resource *res, uint32_t clear_value,
-                         bool render_condition_enable)
+void
+gfx9_clear_dcc_msaa(struct si_context *sctx, struct pipe_resource *res, uint32_t clear_value,
+                    bool render_condition_enable)
 {
-   struct si_texture *tex = (struct si_texture*)res;
+   struct si_texture *tex = (struct si_texture *)res;
 
    assert(sctx->gfx_level < GFX11);
 
@@ -359,10 +365,9 @@ void gfx9_clear_dcc_msaa(struct si_context *sctx, struct pipe_resource *res, uin
    sb.buffer_offset = tex->surface.meta_offset;
    sb.buffer_size = tex->buffer.bo_size - sb.buffer_offset;
 
-   sctx->cs_user_data[0] = (tex->surface.u.gfx9.color.dcc_pitch_max + 1) |
-                           (tex->surface.u.gfx9.color.dcc_height << 16);
-   sctx->cs_user_data[1] = (clear_value & 0xffff) |
-                           ((uint32_t)tex->surface.tile_swizzle << 16);
+   sctx->cs_user_data[0] =
+      (tex->surface.u.gfx9.color.dcc_pitch_max + 1) | (tex->surface.u.gfx9.color.dcc_height << 16);
+   sctx->cs_user_data[1] = (clear_value & 0xffff) | ((uint32_t)tex->surface.tile_swizzle << 16);
 
    /* These variables identify the shader variant. */
    unsigned swizzle_mode = tex->surface.u.gfx9.swizzle_mode;
@@ -370,15 +375,18 @@ void gfx9_clear_dcc_msaa(struct si_context *sctx, struct pipe_resource *res, uin
    unsigned log2_samples = util_logbase2(tex->buffer.b.b.nr_samples);
    bool fragments8 = tex->buffer.b.b.nr_storage_samples == 8;
    bool is_array = tex->buffer.b.b.array_size > 1;
-   void **shader = &sctx->cs_clear_dcc_msaa[swizzle_mode][bpe_log2][fragments8][log2_samples - 2][is_array];
+   void **shader =
+      &sctx->cs_clear_dcc_msaa[swizzle_mode][bpe_log2][fragments8][log2_samples - 2][is_array];
 
    if (!*shader)
       *shader = gfx9_create_clear_dcc_msaa_cs(sctx, tex);
 
    /* Dispatch compute. */
    unsigned width = DIV_ROUND_UP(tex->buffer.b.b.width0, tex->surface.u.gfx9.color.dcc_block_width);
-   unsigned height = DIV_ROUND_UP(tex->buffer.b.b.height0, tex->surface.u.gfx9.color.dcc_block_height);
-   unsigned depth = DIV_ROUND_UP(tex->buffer.b.b.array_size, tex->surface.u.gfx9.color.dcc_block_depth);
+   unsigned height =
+      DIV_ROUND_UP(tex->buffer.b.b.height0, tex->surface.u.gfx9.color.dcc_block_height);
+   unsigned depth =
+      DIV_ROUND_UP(tex->buffer.b.b.array_size, tex->surface.u.gfx9.color.dcc_block_depth);
 
    struct pipe_grid_info info = {};
    set_work_size(&info, 8, 8, 1, width, height, depth);
@@ -387,7 +395,8 @@ void gfx9_clear_dcc_msaa(struct si_context *sctx, struct pipe_resource *res, uin
 }
 
 /* Expand FMASK to make it identity, so that image stores can ignore it. */
-void si_compute_expand_fmask(struct pipe_context *ctx, struct pipe_resource *tex)
+void
+si_compute_expand_fmask(struct pipe_context *ctx, struct pipe_resource *tex)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    bool is_array = tex->target == PIPE_TEXTURE_2D_ARRAY;
@@ -402,7 +411,7 @@ void si_compute_expand_fmask(struct pipe_context *ctx, struct pipe_resource *tex
       return;
 
    si_make_CB_shader_coherent(sctx, tex->nr_samples, true,
-                              ((struct si_texture*)tex)->surface.u.gfx9.color.dcc.pipe_aligned);
+                              ((struct si_texture *)tex)->surface.u.gfx9.color.dcc.pipe_aligned);
 
    /* Save states. */
    struct pipe_image_view saved_image = {0};
@@ -441,25 +450,18 @@ void si_compute_expand_fmask(struct pipe_context *ctx, struct pipe_resource *tex
 
    /* Array of fully expanded FMASK values, arranged by [log2(fragments)][log2(samples)-1]. */
    static const uint64_t fmask_expand_values[4][4] = {
-      {FMASK_EQAA_2S_1F_EXPANDED,
-       FMASK_EQAA_4S_1F_EXPANDED,
-       FMASK_EQAA_8S_1F_EXPANDED,
+      {FMASK_EQAA_2S_1F_EXPANDED, FMASK_EQAA_4S_1F_EXPANDED, FMASK_EQAA_8S_1F_EXPANDED,
        FMASK_EQAA_16S_1F_EXPANDED},
 
-      {FMASK_2xMSAA_EXPANDED,
-       FMASK_EQAA_4S_2F_EXPANDED,
-       FMASK_EQAA_8S_2F_EXPANDED,
+      {FMASK_2xMSAA_EXPANDED, FMASK_EQAA_4S_2F_EXPANDED, FMASK_EQAA_8S_2F_EXPANDED,
        FMASK_EQAA_16S_2F_EXPANDED},
 
-      {0,  /* unused */
-       FMASK_4xMSAA_EXPANDED,
-       FMASK_EQAA_8S_4F_EXPANDED,
-       FMASK_EQAA_16S_4F_EXPANDED},
+      {0, /* unused */
+       FMASK_4xMSAA_EXPANDED, FMASK_EQAA_8S_4F_EXPANDED, FMASK_EQAA_16S_4F_EXPANDED},
 
-      {0,  /* unused */
-       0,  /* unused */
-       FMASK_8xMSAA_EXPANDED,
-       FMASK_EQAA_16S_8F_EXPANDED},
+      {0, /* unused */
+       0, /* unused */
+       FMASK_8xMSAA_EXPANDED, FMASK_EQAA_16S_8F_EXPANDED},
    };
 
    /* Clear FMASK to identity. */
@@ -467,15 +469,15 @@ void si_compute_expand_fmask(struct pipe_context *ctx, struct pipe_resource *tex
 
    si_clear_buffer(sctx, tex, stex->surface.fmask_offset, stex->surface.fmask_size,
                    (uint32_t *)&fmask_expand_values[log_fragments][log_samples - 1],
-                   log_fragments >= 2 && log_samples == 4 ? 8 : 4,
-                   SI_AUTO_SELECT_CLEAR_METHOD, false);
+                   log_fragments >= 2 && log_samples == 4 ? 8 : 4, SI_AUTO_SELECT_CLEAR_METHOD,
+                   false);
    si_barrier_after_simple_buffer_op(sctx, 0, tex, NULL);
 }
 
-void si_compute_clear_image_dcc_single(struct si_context *sctx, struct si_texture *tex,
-                                       unsigned level, enum pipe_format format,
-                                       const union pipe_color_union *color,
-                                       bool render_condition_enable)
+void
+si_compute_clear_image_dcc_single(struct si_context *sctx, struct si_texture *tex, unsigned level,
+                                  enum pipe_format format, const union pipe_color_union *color,
+                                  bool render_condition_enable)
 {
    assert(sctx->gfx_level >= GFX11); /* not believed to be useful on gfx10 */
    unsigned dcc_block_width = tex->surface.u.gfx9.color.dcc_block_width;
@@ -520,21 +522,24 @@ void si_compute_clear_image_dcc_single(struct si_context *sctx, struct si_textur
    si_compute_restore_images(sctx, 1, &saved_image);
 }
 
-void si_init_compute_blit_functions(struct si_context *sctx)
+void
+si_init_compute_blit_functions(struct si_context *sctx)
 {
    sctx->b.clear_buffer = si_pipe_clear_buffer;
 }
 
-bool si_should_blit_clamp_to_edge(const struct pipe_blit_info *info, unsigned coord_mask)
+bool
+si_should_blit_clamp_to_edge(const struct pipe_blit_info *info, unsigned coord_mask)
 {
    return util_is_box_out_of_bounds(&info->src.box, coord_mask, info->src.resource->width0,
                                     info->src.resource->height0, 1, info->src.level);
 }
 
-bool si_compute_clear_image(struct si_context *sctx, struct pipe_resource *tex,
-                            enum pipe_format format, unsigned level, const struct pipe_box *box,
-                            const union pipe_color_union *color, bool render_condition_enable,
-                            bool fail_if_slow)
+bool
+si_compute_clear_image(struct si_context *sctx, struct pipe_resource *tex, enum pipe_format format,
+                       unsigned level, const struct pipe_box *box,
+                       const union pipe_color_union *color, bool render_condition_enable,
+                       bool fail_if_slow)
 {
    unsigned access = 0;
 
@@ -556,13 +561,13 @@ bool si_compute_clear_image(struct si_context *sctx, struct pipe_resource *tex,
    return si_compute_blit(sctx, &info, color, access, 0, fail_if_slow);
 }
 
-bool si_compute_copy_image(struct si_context *sctx, struct pipe_resource *dst, unsigned dst_level,
-                           struct pipe_resource *src, unsigned src_level, unsigned dstx,
-                           unsigned dsty, unsigned dstz, const struct pipe_box *src_box,
-                           bool fail_if_slow)
+bool
+si_compute_copy_image(struct si_context *sctx, struct pipe_resource *dst, unsigned dst_level,
+                      struct pipe_resource *src, unsigned src_level, unsigned dstx, unsigned dsty,
+                      unsigned dstz, const struct pipe_box *src_box, bool fail_if_slow)
 {
-   struct si_texture *ssrc = (struct si_texture*)src;
-   struct si_texture *sdst = (struct si_texture*)dst;
+   struct si_texture *ssrc = (struct si_texture *)src;
+   struct si_texture *sdst = (struct si_texture *)dst;
    enum pipe_format src_format = util_format_linear(src->format);
    enum pipe_format dst_format = util_format_linear(dst->format);
 
@@ -572,26 +577,24 @@ bool si_compute_copy_image(struct si_context *sctx, struct pipe_resource *dst, u
       return false;
 
    /* Interpret as integer values to avoid NaN issues */
-   if (!vi_dcc_enabled(ssrc, src_level) &&
-       !vi_dcc_enabled(sdst, dst_level) &&
-       src_format == dst_format &&
-       util_format_is_float(src_format) &&
+   if (!vi_dcc_enabled(ssrc, src_level) && !vi_dcc_enabled(sdst, dst_level) &&
+       src_format == dst_format && util_format_is_float(src_format) &&
        !util_format_is_compressed(src_format)) {
-      switch(util_format_get_blocksizebits(src_format)) {
-        case 16:
-          src_format = dst_format = PIPE_FORMAT_R16_UINT;
-          break;
-        case 32:
-          src_format = dst_format = PIPE_FORMAT_R32_UINT;
-          break;
-        case 64:
-          src_format = dst_format = PIPE_FORMAT_R32G32_UINT;
-          break;
-        case 128:
-          src_format = dst_format = PIPE_FORMAT_R32G32B32A32_UINT;
-          break;
-        default:
-          assert(false);
+      switch (util_format_get_blocksizebits(src_format)) {
+      case 16:
+         src_format = dst_format = PIPE_FORMAT_R16_UINT;
+         break;
+      case 32:
+         src_format = dst_format = PIPE_FORMAT_R32_UINT;
+         break;
+      case 64:
+         src_format = dst_format = PIPE_FORMAT_R32G32_UINT;
+         break;
+      case 128:
+         src_format = dst_format = PIPE_FORMAT_R32G32B32A32_UINT;
+         break;
+      default:
+         assert(false);
       }
    }
 
@@ -669,7 +672,8 @@ bool si_compute_copy_image(struct si_context *sctx, struct pipe_resource *dst, u
    return success;
 }
 
-static unsigned get_tex_dim(struct si_texture *tex)
+static unsigned
+get_tex_dim(struct si_texture *tex)
 {
    switch (tex->buffer.b.b.target) {
    case PIPE_TEXTURE_3D:
@@ -683,7 +687,8 @@ static unsigned get_tex_dim(struct si_texture *tex)
    }
 }
 
-static bool get_tex_is_array(struct si_texture *tex)
+static bool
+get_tex_is_array(struct si_texture *tex)
 {
    switch (tex->buffer.b.b.target) {
    case PIPE_TEXTURE_CUBE:
@@ -692,13 +697,15 @@ static bool get_tex_is_array(struct si_texture *tex)
    case PIPE_TEXTURE_CUBE_ARRAY:
       return true;
    default:
-      return false;;
+      return false;
+      ;
    }
 }
 
-bool si_compute_blit(struct si_context *sctx, const struct pipe_blit_info *info,
-                     const union pipe_color_union *clear_color, unsigned dst_access,
-                     unsigned src_access, bool fail_if_slow)
+bool
+si_compute_blit(struct si_context *sctx, const struct pipe_blit_info *info,
+                const union pipe_color_union *clear_color, unsigned dst_access, unsigned src_access,
+                bool fail_if_slow)
 {
    struct si_texture *sdst = (struct si_texture *)info->dst.resource;
    struct si_texture *ssrc = (struct si_texture *)info->src.resource;
@@ -709,18 +716,16 @@ bool si_compute_blit(struct si_context *sctx, const struct pipe_blit_info *info,
     * AMD_DEBUG=nofmask fixes them. EQAA image stores are also unimplemented.
     * MSAA image stores work fine on Gfx11 (it has neither FMASK nor EQAA).
     */
-   if (sctx->screen->info.compiler_info.has_fmask && !(sctx->screen->debug_flags & DBG(NO_FMASK)) && dst_samples > 1)
+   if (sctx->screen->info.compiler_info.has_fmask && !(sctx->screen->debug_flags & DBG(NO_FMASK)) &&
+       dst_samples > 1)
       return false;
 
    if (sctx->is_gfx_queue && sctx->screen->debug_flags & DBG(FORCE_GFX_BLIT) &&
        !((src_access | dst_access) & SI_IMAGE_ACCESS_BLOCK_FORMAT_AS_UINT))
       return false;
 
-   if (info->dst_sample != 0 ||
-       info->alpha_blend ||
-       info->num_window_rectangles ||
-       info->swizzle_enable ||
-       info->scissor_enable ||
+   if (info->dst_sample != 0 || info->alpha_blend || info->num_window_rectangles ||
+       info->swizzle_enable || info->scissor_enable ||
        util_format_is_depth_or_stencil(info->dst.format) ||
        util_format_is_depth_or_stencil(info->src.format))
       return false;
@@ -744,30 +749,32 @@ bool si_compute_blit(struct si_context *sctx, const struct pipe_blit_info *info,
    };
 
    ac_cs_blit_description blit = {
-      .dst = {
-         .surf = &sdst->surface,
-         .dim = get_tex_dim(sdst),
-         .is_array = get_tex_is_array(sdst),
-         .width0 = info->dst.resource->width0,
-         .height0 = info->dst.resource->height0,
-         .depth0 = info->dst.resource->depth0,
-         .num_samples = info->dst.resource->nr_samples,
-         .level = info->dst.level,
-         .box = info->dst.box,
-         .format = info->dst.format,
-      },
-      .src = {
-         .surf = ssrc ? &ssrc->surface : NULL,
-         .dim = ssrc ? get_tex_dim(ssrc) : 0,
-         .is_array = ssrc ? get_tex_is_array(ssrc) : false,
-         .width0 = ssrc ? info->src.resource->width0 : 0,
-         .height0 = ssrc ? info->src.resource->height0 : 0,
-         .depth0 = ssrc ? info->src.resource->depth0 : 0,
-         .num_samples = ssrc ? info->src.resource->nr_samples : 0,
-         .level = info->src.level,
-         .box = info->src.box,
-         .format = info->src.format,
-      },
+      .dst =
+         {
+            .surf = &sdst->surface,
+            .dim = get_tex_dim(sdst),
+            .is_array = get_tex_is_array(sdst),
+            .width0 = info->dst.resource->width0,
+            .height0 = info->dst.resource->height0,
+            .depth0 = info->dst.resource->depth0,
+            .num_samples = info->dst.resource->nr_samples,
+            .level = info->dst.level,
+            .box = info->dst.box,
+            .format = info->dst.format,
+         },
+      .src =
+         {
+            .surf = ssrc ? &ssrc->surface : NULL,
+            .dim = ssrc ? get_tex_dim(ssrc) : 0,
+            .is_array = ssrc ? get_tex_is_array(ssrc) : false,
+            .width0 = ssrc ? info->src.resource->width0 : 0,
+            .height0 = ssrc ? info->src.resource->height0 : 0,
+            .depth0 = ssrc ? info->src.resource->depth0 : 0,
+            .num_samples = ssrc ? info->src.resource->nr_samples : 0,
+            .level = info->src.level,
+            .box = info->src.box,
+            .format = info->src.format,
+         },
       .src_has_non_identity_fmask = ssrc && ssrc->surface.fmask_size,
       .sample0_only = info->sample0_only,
       /* Compute queues can't fail because there is no alternative. */
@@ -840,21 +847,24 @@ bool si_compute_blit(struct si_context *sctx, const struct pipe_blit_info *info,
       memcpy(sctx->cs_user_data, dispatch->user_data, sizeof(sctx->cs_user_data));
 
       struct pipe_grid_info grid = {
-         .block = {
-            dispatch->wg_size[0],
-            dispatch->wg_size[1],
-            dispatch->wg_size[2],
-         },
-         .last_block = {
-            dispatch->last_wg_size[0],
-            dispatch->last_wg_size[1],
-            dispatch->last_wg_size[2],
-         },
-         .grid = {
-            dispatch->num_workgroups[0],
-            dispatch->num_workgroups[1],
-            dispatch->num_workgroups[2],
-         },
+         .block =
+            {
+               dispatch->wg_size[0],
+               dispatch->wg_size[1],
+               dispatch->wg_size[2],
+            },
+         .last_block =
+            {
+               dispatch->last_wg_size[0],
+               dispatch->last_wg_size[1],
+               dispatch->last_wg_size[2],
+            },
+         .grid =
+            {
+               dispatch->num_workgroups[0],
+               dispatch->num_workgroups[1],
+               dispatch->num_workgroups[2],
+            },
       };
 
       si_launch_grid_internal(sctx, &grid, shader);

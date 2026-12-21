@@ -7,15 +7,15 @@
 #include "si_tests.h"
 #include "si_tests_private.h"
 
+#include "util/streaming-load-memcpy.h"
 #include "si_pipe.h"
 #include "si_query.h"
-#include "util/streaming-load-memcpy.h"
 
-#define MIN_SIZE   512
-#define MAX_SIZE   (256 * 1024 * 1024)
-#define SIZE_SHIFT 1
+#define MIN_SIZE    512
+#define MAX_SIZE    (256 * 1024 * 1024)
+#define SIZE_SHIFT  1
 #define WARMUP_RUNS 16
-#define NUM_RUNS   32
+#define NUM_RUNS    32
 
 enum {
    TEST_FILL_VRAM,
@@ -29,12 +29,9 @@ enum {
 };
 
 static const char *test_strings[] = {
-   [TEST_FILL_VRAM] = "fill->VRAM",
-   [TEST_FILL_VRAM_12B] = "fill->VRAM 12B",
-   [TEST_FILL_GTT] = "fill->GTT",
-   [TEST_FILL_GTT_12B] = "fill->GTT 12B",
-   [TEST_COPY_VRAM_VRAM] = "VRAM->VRAM",
-   [TEST_COPY_VRAM_GTT] = "VRAM->GTT",
+   [TEST_FILL_VRAM] = "fill->VRAM",      [TEST_FILL_VRAM_12B] = "fill->VRAM 12B",
+   [TEST_FILL_GTT] = "fill->GTT",        [TEST_FILL_GTT_12B] = "fill->GTT 12B",
+   [TEST_COPY_VRAM_VRAM] = "VRAM->VRAM", [TEST_COPY_VRAM_GTT] = "VRAM->GTT",
    [TEST_COPY_GTT_VRAM] = "GTT->VRAM",
 };
 
@@ -48,10 +45,8 @@ enum {
 };
 
 static const char *method_strings[] = {
-   [METHOD_DEFAULT] = "Default",
-   [METHOD_CP_DMA] = "CP DMA",
-   [METHOD_COMPUTE_2DW] = "CS 2dw",
-   [METHOD_COMPUTE_3DW] = "CS 3dw",
+   [METHOD_DEFAULT] = "Default",    [METHOD_CP_DMA] = "CP DMA",
+   [METHOD_COMPUTE_2DW] = "CS 2dw", [METHOD_COMPUTE_3DW] = "CS 3dw",
    [METHOD_COMPUTE_4DW] = "CS 4dw",
 };
 
@@ -114,7 +109,8 @@ static const struct align_info_t align_info[] = {
    [ALIGN_SRC1_DST2] = {"src=1 dst=2", 1, 2},
 };
 
-void si_test_dma_perf(struct si_screen *sscreen)
+void
+si_test_dma_perf(struct si_screen *sscreen)
 {
    struct pipe_screen *screen = &sscreen->b;
    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
@@ -160,7 +156,8 @@ void si_test_dma_perf(struct si_screen *sscreen)
 
             if (test_flavor == TEST_FILL_VRAM_12B || test_flavor == TEST_FILL_GTT_12B) {
                if ((method != METHOD_DEFAULT && method != METHOD_COMPUTE_3DW &&
-                    method != METHOD_COMPUTE_4DW) || dst_offset % 4)
+                    method != METHOD_COMPUTE_4DW) ||
+                   dst_offset % 4)
                   continue;
 
                dwords_per_thread = method == METHOD_COMPUTE_3DW ? 3 : 4;
@@ -196,7 +193,9 @@ void si_test_dma_perf(struct si_screen *sscreen)
                }
 
                dst = pipe_aligned_buffer_create(screen, 0, dst_usage, dst_offset + size, 256);
-               src = is_copy ? pipe_aligned_buffer_create(screen, 0, src_usage, src_offset + size, 256) : NULL;
+               src = is_copy
+                        ? pipe_aligned_buffer_create(screen, 0, src_usage, src_offset + size, 256)
+                        : NULL;
 
                struct pipe_query *q = ctx->create_query(ctx, PIPE_QUERY_TIME_ELAPSED, 0);
                bool success = true;
@@ -238,7 +237,8 @@ void si_test_dma_perf(struct si_screen *sscreen)
                      } else {
                         /* CP DMA clears must be aligned to 4 bytes. */
                         if (dst_offset % 4 || size % 4 ||
-                            /* CP DMA clears are so slow on GFX6-8 that we risk getting a GPU timeout. */
+                            /* CP DMA clears are so slow on GFX6-8 that we risk getting a GPU
+                               timeout. */
                             (sctx->gfx_level <= GFX8 && size > 512 * 1024)) {
                            success = false;
                            continue;
@@ -253,10 +253,9 @@ void si_test_dma_perf(struct si_screen *sscreen)
                   } else {
                      /* Compute */
                      si_barrier_before_simple_buffer_op(sctx, 0, dst, src);
-                     success &=
-                        si_compute_clear_copy_buffer(sctx, dst, dst_offset, src, src_offset,
-                                                     size, clear_value, clear_value_size,
-                                                     dwords_per_thread, false, false);
+                     success &= si_compute_clear_copy_buffer(sctx, dst, dst_offset, src, src_offset,
+                                                             size, clear_value, clear_value_size,
+                                                             dwords_per_thread, false, false);
                      si_barrier_after_simple_buffer_op(sctx, 0, dst, src);
                   }
 
@@ -280,7 +279,8 @@ void si_test_dma_perf(struct si_screen *sscreen)
                if (success && result.u64) {
                   double GB = 1024.0 * 1024.0 * 1024.0;
                   double seconds = result.u64 / (double)NUM_RUNS / (1000.0 * 1000.0 * 1000.0);
-                  double GBps = (size / GB) / seconds * (test_flavor == TEST_COPY_VRAM_VRAM ? 2 : 1);
+                  double GBps =
+                     (size / GB) / seconds * (test_flavor == TEST_COPY_VRAM_VRAM ? 2 : 1);
                   printf("%8.2f,", GBps);
                } else {
                   printf("%8s,", "n/a");
@@ -300,23 +300,23 @@ si_test_mem_perf(struct si_screen *sscreen)
 {
    struct radeon_winsys *ws = sscreen->ws;
    const size_t buffer_size = 16 * 1024 * 1024;
-   const enum radeon_bo_domain domains[] = { 0, RADEON_DOMAIN_VRAM, RADEON_DOMAIN_GTT };
-   const uint64_t flags[] = { 0, RADEON_FLAG_GTT_WC };
+   const enum radeon_bo_domain domains[] = {0, RADEON_DOMAIN_VRAM, RADEON_DOMAIN_GTT};
+   const uint64_t flags[] = {0, RADEON_FLAG_GTT_WC};
    const int n_loops = 2;
-   char *title[] = { "Write To", "Read From", "Stream From" };
-   char *domain_str[] = { "RAM", "VRAM", "GTT" };
+   char *title[] = {"Write To", "Read From", "Stream From"};
+   char *domain_str[] = {"RAM", "VRAM", "GTT"};
 
    for (int i = 0; i < 3; i++) {
       printf("| %12s", title[i]);
 
       printf(" | Size (kB) | Flags |");
       for (int l = 0; l < n_loops; l++)
-          printf(" Run %d (MB/s) |", l + 1);
+         printf(" Run %d (MB/s) |", l + 1);
       printf("\n");
 
       printf("|--------------|-----------|-------|");
       for (int l = 0; l < n_loops; l++)
-          printf("--------------|");
+         printf("--------------|");
       printf("\n");
       for (int j = 0; j < ARRAY_SIZE(domains); j++) {
          enum radeon_bo_domain domain = domains[j];
@@ -328,13 +328,14 @@ si_test_mem_perf(struct si_screen *sscreen)
             void *ptr = NULL;
 
             if (domains[j]) {
-               bo = ws->buffer_create(ws, buffer_size, 4096, domains[j],
-                                      RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_NO_SUBALLOC |
-                                      flags[k]);
+               bo = ws->buffer_create(
+                  ws, buffer_size, 4096, domains[j],
+                  RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_NO_SUBALLOC | flags[k]);
                if (!bo)
                   continue;
 
-               ptr = ws->buffer_map(ws, bo, NULL, RADEON_MAP_TEMPORARY | (i ? PIPE_MAP_READ : PIPE_MAP_WRITE));
+               ptr = ws->buffer_map(ws, bo, NULL,
+                                    RADEON_MAP_TEMPORARY | (i ? PIPE_MAP_READ : PIPE_MAP_WRITE));
                if (!ptr) {
                   radeon_bo_reference(ws, &bo, NULL);
                   continue;
@@ -377,7 +378,7 @@ si_test_mem_perf(struct si_screen *sscreen)
                 * not skipped.
                 */
                if (debug_get_num_option("AMD_DEBUG", 0) == 0x123)
-                   assert(memcmp(ptr, cpu, buffer_size));
+                  assert(memcmp(ptr, cpu, buffer_size));
 
                float dt = (after - before) / (1000000000.0);
                float bandwidth = (buffer_size / (1024 * 1024)) / dt;
@@ -398,7 +399,6 @@ si_test_mem_perf(struct si_screen *sscreen)
       printf("\n");
    }
 
-
    exit(0);
 }
 
@@ -407,7 +407,8 @@ si_test_mem_perf(struct si_screen *sscreen)
 #define COLOR_YELLOW "\033[1;33m"
 #define COLOR_CYAN   "\033[1;36m"
 
-void si_test_clear_buffer(struct si_screen *sscreen)
+void
+si_test_clear_buffer(struct si_screen *sscreen)
 {
    struct pipe_screen *screen = &sscreen->b;
    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
@@ -417,11 +418,8 @@ void si_test_clear_buffer(struct si_screen *sscreen)
 
    srand(0x9b47d95b);
 
-   printf("dst, si,dw, %-*s, %-*s, %-*s, %-*s\n",
-          32, "clear value",
-          buf_size * 2, "init dst",
-          buf_size * 2, "expected dst",
-          buf_size * 2, "observed dst");
+   printf("dst, si,dw, %-*s, %-*s, %-*s, %-*s\n", 32, "clear value", buf_size * 2, "init dst",
+          buf_size * 2, "expected dst", buf_size * 2, "observed dst");
    printf("off, ze,th\n");
 
    /* Generate an infinite number of random tests. */
@@ -472,14 +470,12 @@ void si_test_clear_buffer(struct si_screen *sscreen)
 
       printf("%s, %s", COLOR_RESET, COLOR_CYAN);
       for (unsigned i = 0; i < buf_size; i++) {
-         printf("%s%02x",
-                i < dst_offset || i >= dst_offset + op_size ? COLOR_CYAN : COLOR_RESET,
+         printf("%s%02x", i < dst_offset || i >= dst_offset + op_size ? COLOR_CYAN : COLOR_RESET,
                 init_dst_buffer[i]);
       }
       printf("%s, ", COLOR_RESET);
       for (unsigned i = 0; i < buf_size; i++) {
-         printf("%s%02x",
-                i >= dst_offset && i < dst_offset + op_size ? COLOR_YELLOW : COLOR_CYAN,
+         printf("%s%02x", i >= dst_offset && i < dst_offset + op_size ? COLOR_YELLOW : COLOR_CYAN,
                 expected_dst_buffer[i]);
       }
       printf("%s, ", COLOR_RESET);
@@ -487,7 +483,7 @@ void si_test_clear_buffer(struct si_screen *sscreen)
 
       si_barrier_before_simple_buffer_op(sctx, 0, dst, NULL);
       bool done = si_compute_clear_copy_buffer(sctx, dst, dst_offset, NULL, 0, op_size,
-                                               (uint32_t*)clear_value, clear_value_size,
+                                               (uint32_t *)clear_value, clear_value_size,
                                                dwords_per_thread, false, false);
       si_barrier_after_simple_buffer_op(sctx, 0, dst, NULL);
 
@@ -501,8 +497,9 @@ void si_test_clear_buffer(struct si_screen *sscreen)
 
          for (unsigned i = 0; i < buf_size; i++) {
             printf("%s%02x",
-                   read_dst_buffer[i] != expected_dst_buffer[i] ? COLOR_RED :
-                   i >= dst_offset && i < dst_offset + op_size ? COLOR_YELLOW : COLOR_CYAN,
+                   read_dst_buffer[i] != expected_dst_buffer[i]  ? COLOR_RED
+                   : i >= dst_offset && i < dst_offset + op_size ? COLOR_YELLOW
+                                                                 : COLOR_CYAN,
                    read_dst_buffer[i]);
          }
 
@@ -521,7 +518,8 @@ void si_test_clear_buffer(struct si_screen *sscreen)
    ctx->destroy(ctx);
 }
 
-void si_test_copy_buffer(struct si_screen *sscreen)
+void
+si_test_copy_buffer(struct si_screen *sscreen)
 {
    struct pipe_screen *screen = &sscreen->b;
    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
@@ -531,10 +529,8 @@ void si_test_copy_buffer(struct si_screen *sscreen)
 
    srand(0x9b47d95b);
 
-   printf("src,dst, si,dw, %-*s, %-*s, %-*s, %-*s\n",
-          MIN2(buf_size, 32) * 2, "init src",
-          MIN2(buf_size, 32) * 2, "init dst",
-          MIN2(buf_size, 32) * 2, "expected dst",
+   printf("src,dst, si,dw, %-*s, %-*s, %-*s, %-*s\n", MIN2(buf_size, 32) * 2, "init src",
+          MIN2(buf_size, 32) * 2, "init dst", MIN2(buf_size, 32) * 2, "expected dst",
           MIN2(buf_size, 32) * 2, "observed dst");
    printf("off,off, ze,th\n");
 
@@ -577,8 +573,7 @@ void si_test_copy_buffer(struct si_screen *sscreen)
          }
          printf("%s, %s", COLOR_RESET, COLOR_CYAN);
          for (unsigned i = 0; i < buf_size; i++) {
-            printf("%s%02x",
-                   i < dst_offset || i >= dst_offset + op_size ? COLOR_CYAN : COLOR_RESET,
+            printf("%s%02x", i < dst_offset || i >= dst_offset + op_size ? COLOR_CYAN : COLOR_RESET,
                    init_dst_buffer[i]);
          }
          printf("%s, ", COLOR_RESET);
@@ -607,8 +602,9 @@ void si_test_copy_buffer(struct si_screen *sscreen)
          if (buf_size <= 32) {
             for (unsigned i = 0; i < buf_size; i++) {
                printf("%s%02x",
-                      read_dst_buffer[i] != expected_dst_buffer[i] ? COLOR_RED :
-                      i >= dst_offset && i < dst_offset + op_size ? COLOR_YELLOW : COLOR_CYAN,
+                      read_dst_buffer[i] != expected_dst_buffer[i]  ? COLOR_RED
+                      : i >= dst_offset && i < dst_offset + op_size ? COLOR_YELLOW
+                                                                    : COLOR_CYAN,
                       read_dst_buffer[i]);
             }
             printf("%s, ", COLOR_RESET);

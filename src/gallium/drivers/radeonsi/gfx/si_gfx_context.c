@@ -7,35 +7,35 @@
 #include "si_pipe.h"
 #include "si_utrace.h"
 
-#include "amd_family.h"
 #include "aco_interface.h"
+#include "amd_family.h"
 
 #if AMD_LLVM_AVAILABLE
 #include "ac_llvm_util.h"
 #endif
 
-#include "util/hash_table.h"
 #include "driver_ddebug/dd_util.h"
+#include "util/hash_table.h"
 
-void si_init_aux_async_compute_ctx(struct si_screen *sscreen)
+void
+si_init_aux_async_compute_ctx(struct si_screen *sscreen)
 {
    if (sscreen->debug_flags & DBG(NO_COMPUTE))
       return;
 
    assert(!sscreen->async_compute_context);
    sscreen->async_compute_context =
-      si_create_context(&sscreen->b,
-                        SI_CONTEXT_FLAG_AUX |
-                        PIPE_CONTEXT_LOSE_CONTEXT_ON_RESET |
-                        (sscreen->options.aux_debug ? PIPE_CONTEXT_DEBUG : 0) |
-                        PIPE_CONTEXT_COMPUTE_ONLY);
+      si_create_context(&sscreen->b, SI_CONTEXT_FLAG_AUX | PIPE_CONTEXT_LOSE_CONTEXT_ON_RESET |
+                                        (sscreen->options.aux_debug ? PIPE_CONTEXT_DEBUG : 0) |
+                                        PIPE_CONTEXT_COMPUTE_ONLY);
 
    /* Limit the numbers of waves allocated for this context. */
    if (sscreen->async_compute_context)
-      ((struct si_context*)sscreen->async_compute_context)->cs_max_waves_per_sh = 2;
+      ((struct si_context *)sscreen->async_compute_context)->cs_max_waves_per_sh = 2;
 }
 
-struct ac_llvm_compiler *si_create_llvm_compiler(struct si_screen *sscreen)
+struct ac_llvm_compiler *
+si_create_llvm_compiler(struct si_screen *sscreen)
 {
 #if AMD_LLVM_AVAILABLE
    struct ac_llvm_compiler *compiler = CALLOC_STRUCT(ac_llvm_compiler);
@@ -53,7 +53,8 @@ struct ac_llvm_compiler *si_create_llvm_compiler(struct si_screen *sscreen)
 #endif
 }
 
-void si_destroy_llvm_compiler(struct ac_llvm_compiler *compiler)
+void
+si_destroy_llvm_compiler(struct ac_llvm_compiler *compiler)
 {
 #if AMD_LLVM_AVAILABLE
    ac_destroy_llvm_compiler(compiler);
@@ -69,7 +70,8 @@ void si_destroy_llvm_compiler(struct ac_llvm_compiler *compiler)
  *      call and print the results.
  *   4) glretrace --benchmark --markers ..
  */
-static void si_emit_string_marker(struct pipe_context *ctx, const char *string, int len)
+static void
+si_emit_string_marker(struct pipe_context *ctx, const char *string, int len)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -82,7 +84,8 @@ static void si_emit_string_marker(struct pipe_context *ctx, const char *string, 
       u_log_printf(sctx->log, "\nString marker: %*s\n", len, string);
 }
 
-bool si_init_gfx_context(struct si_screen *sscreen, struct si_context *sctx, unsigned flags)
+bool
+si_init_gfx_context(struct si_screen *sscreen, struct si_context *sctx, unsigned flags)
 {
    struct radeon_winsys *ws = sscreen->ws;
 
@@ -95,14 +98,13 @@ bool si_init_gfx_context(struct si_screen *sscreen, struct si_context *sctx, uns
    if (!sscreen->has_gfx_compute)
       return false;
 
-   sctx->is_gfx_queue = sscreen->info.gfx_level == GFX6 ||
-                        /* Compute queues hang on Raven and derivatives, see:
-                         * https://gitlab.freedesktop.org/mesa/mesa/-/issues/12310 */
-                        ((sscreen->info.family == CHIP_RAVEN ||
-                          sscreen->info.family == CHIP_RAVEN2) &&
-                         !sscreen->info.has_dedicated_vram) ||
-                        !sscreen->info.ip[AMD_IP_COMPUTE].num_queues ||
-                        !(flags & PIPE_CONTEXT_COMPUTE_ONLY);
+   sctx->is_gfx_queue =
+      sscreen->info.gfx_level == GFX6 ||
+      /* Compute queues hang on Raven and derivatives, see:
+       * https://gitlab.freedesktop.org/mesa/mesa/-/issues/12310 */
+      ((sscreen->info.family == CHIP_RAVEN || sscreen->info.family == CHIP_RAVEN2) &&
+       !sscreen->info.has_dedicated_vram) ||
+      !sscreen->info.ip[AMD_IP_COMPUTE].num_queues || !(flags & PIPE_CONTEXT_COMPUTE_ONLY);
 
    if (sctx->is_gfx_queue) {
       if (sscreen->info.userq_ip_mask & (1 << AMD_IP_GFX))
@@ -140,8 +142,9 @@ bool si_init_gfx_context(struct si_screen *sscreen, struct si_context *sctx, uns
          return false;
       }
 
-      sctx->border_color_buffer = si_resource(pipe_buffer_create(
-         &sscreen->b, 0, PIPE_USAGE_DEFAULT, SI_MAX_BORDER_COLORS * sizeof(*sctx->border_color_table)));
+      sctx->border_color_buffer =
+         si_resource(pipe_buffer_create(&sscreen->b, 0, PIPE_USAGE_DEFAULT,
+                                        SI_MAX_BORDER_COLORS * sizeof(*sctx->border_color_table)));
       if (!sctx->border_color_buffer) {
          mesa_loge("can't create border_color_buffer");
          return false;
@@ -251,12 +254,10 @@ bool si_init_gfx_context(struct si_screen *sscreen, struct si_context *sctx, uns
    /* GFX7 cannot unbind a constant buffer (S_BUFFER_LOAD doesn't skip loads
     * if NUM_RECORDS == 0). We need to use a dummy buffer instead. */
    if (sctx->gfx_level == GFX7) {
-      sctx->null_const_buf.buffer =
-         pipe_aligned_buffer_create(&sscreen->b,
-                                    PIPE_RESOURCE_FLAG_UNMAPPABLE | SI_RESOURCE_FLAG_32BIT |
-                                    SI_RESOURCE_FLAG_DRIVER_INTERNAL,
-                                    PIPE_USAGE_DEFAULT, 16,
-                                    sctx->screen->info.tcc_cache_line_size);
+      sctx->null_const_buf.buffer = pipe_aligned_buffer_create(
+         &sscreen->b,
+         PIPE_RESOURCE_FLAG_UNMAPPABLE | SI_RESOURCE_FLAG_32BIT | SI_RESOURCE_FLAG_DRIVER_INTERNAL,
+         PIPE_USAGE_DEFAULT, 16, sctx->screen->info.tcc_cache_line_size);
       if (!sctx->null_const_buf.buffer) {
          mesa_loge("can't create null_const_buf");
          return false;
@@ -302,9 +303,9 @@ bool si_init_gfx_context(struct si_screen *sscreen, struct si_context *sctx, uns
           ac_check_profile_state(&sscreen->info)) {
          sscreen->debug_flags &= DBG(SQTT);
          mesa_loge("Canceling RGP trace request as a hang condition has been "
-                  "detected. Force the GPU into a profiling mode with e.g. "
-                  "\"echo profile_peak  > "
-                  "/sys/class/drm/card0/device/power_dpm_force_performance_level\"");
+                   "detected. Force the GPU into a profiling mode with e.g. "
+                   "\"echo profile_peak  > "
+                   "/sys/class/drm/card0/device/power_dpm_force_performance_level\"");
       } else {
          if (!si_init_sqtt(sctx))
             return false;
@@ -319,12 +320,9 @@ bool si_init_gfx_context(struct si_screen *sscreen, struct si_context *sctx, uns
    assert(sctx->gfx_cs.current.cdw == sctx->initial_gfx_cs_size);
 
    if (sctx->gfx_level >= GFX9 && sctx->gfx_level < GFX11) {
-      sctx->wait_mem_scratch =
-           si_aligned_buffer_create(&sscreen->b,
-                                    PIPE_RESOURCE_FLAG_UNMAPPABLE |
-                                    SI_RESOURCE_FLAG_DRIVER_INTERNAL,
-                                    PIPE_USAGE_DEFAULT, 4,
-                                    sscreen->info.tcc_cache_line_size);
+      sctx->wait_mem_scratch = si_aligned_buffer_create(
+         &sscreen->b, PIPE_RESOURCE_FLAG_UNMAPPABLE | SI_RESOURCE_FLAG_DRIVER_INTERNAL,
+         PIPE_USAGE_DEFAULT, 4, sscreen->info.tcc_cache_line_size);
       if (!sctx->wait_mem_scratch) {
          mesa_loge("can't create wait_mem_scratch");
          return false;
@@ -363,7 +361,9 @@ bool si_init_gfx_context(struct si_screen *sscreen, struct si_context *sctx, uns
    return true;
 }
 
-void si_fini_gfx_context(struct si_context *sctx) {
+void
+si_fini_gfx_context(struct si_context *sctx)
+{
    if (!si_screen(sctx->b.screen)->has_gfx_compute)
       return;
 
@@ -405,7 +405,7 @@ void si_fini_gfx_context(struct si_context *sctx) {
       si_pm4_free_state(sctx, sctx->cs_preamble_state_tmz, ~0);
 
    if (sctx->fixed_func_tcs_shader_cache) {
-      hash_table_foreach(sctx->fixed_func_tcs_shader_cache, entry) {
+      hash_table_foreach (sctx->fixed_func_tcs_shader_cache, entry) {
          sctx->b.delete_tcs_state(&sctx->b, entry->data);
       }
       _mesa_hash_table_destroy(sctx->fixed_func_tcs_shader_cache, NULL);
@@ -497,22 +497,21 @@ void si_fini_gfx_context(struct si_context *sctx) {
    si_saved_cs_reference(&sctx->current_saved_cs, NULL);
 
    if (sctx->cs_dma_shaders) {
-      hash_table_u64_foreach(sctx->cs_dma_shaders, entry) {
+      hash_table_u64_foreach (sctx->cs_dma_shaders, entry) {
          sctx->b.delete_compute_state(&sctx->b, entry.data);
       }
       _mesa_hash_table_u64_destroy(sctx->cs_dma_shaders);
    }
 
-
    if (sctx->cs_blit_shaders) {
-      hash_table_u64_foreach(sctx->cs_blit_shaders, entry) {
+      hash_table_u64_foreach (sctx->cs_blit_shaders, entry) {
          sctx->b.delete_compute_state(&sctx->b, entry.data);
       }
       _mesa_hash_table_u64_destroy(sctx->cs_blit_shaders);
    }
 
    if (sctx->ps_resolve_shaders) {
-      hash_table_u64_foreach(sctx->ps_resolve_shaders, entry) {
+      hash_table_u64_foreach (sctx->ps_resolve_shaders, entry) {
          sctx->b.delete_fs_state(&sctx->b, entry.data);
       }
       _mesa_hash_table_u64_destroy(sctx->ps_resolve_shaders);

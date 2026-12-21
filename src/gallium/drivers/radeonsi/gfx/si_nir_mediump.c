@@ -3,12 +3,13 @@
  *
  * SPDX-License-Identifier: MIT
  */
-#include "si_gfx.h"
-#include "nir.h"
 #include "nir/nir_xfb_info.h"
+#include "nir.h"
+#include "si_gfx.h"
 
-static bool si_nir_can_lower_mediump_io(mesa_shader_stage prev_stage, bool prev_stage_has_xfb,
-                                 mesa_shader_stage next_stage, bool config_option)
+static bool
+si_nir_can_lower_mediump_io(mesa_shader_stage prev_stage, bool prev_stage_has_xfb,
+                            mesa_shader_stage next_stage, bool config_option)
 {
    /* This is the filter that determines when mediump IO is lowered.
     *
@@ -20,16 +21,17 @@ static bool si_nir_can_lower_mediump_io(mesa_shader_stage prev_stage, bool prev_
           prev_stage == MESA_SHADER_FRAGMENT;
 }
 
-static void si_nir_lower_mediump_io(nir_shader *nir, bool config_option)
+static void
+si_nir_lower_mediump_io(nir_shader *nir, bool config_option)
 {
    nir_variable_mode modes = 0;
 
    if (si_nir_can_lower_mediump_io(nir->info.stage, nir->xfb_info != NULL, nir->info.next_stage,
-                            config_option))
+                                   config_option))
       modes |= nir_var_shader_out;
 
-   if (si_nir_can_lower_mediump_io(nir->info.prev_stage, nir->info.prev_stage_has_xfb, nir->info.stage,
-                            config_option))
+   if (si_nir_can_lower_mediump_io(nir->info.prev_stage, nir->info.prev_stage_has_xfb,
+                                   nir->info.stage, config_option))
       modes |= nir_var_shader_in;
 
    if (modes) {
@@ -45,12 +47,14 @@ static void si_nir_lower_mediump_io(nir_shader *nir, bool config_option)
    NIR_PASS(_, nir, nir_clear_mediump_io_flag);
 }
 
-void si_nir_lower_mediump_io_default(nir_shader *nir)
+void
+si_nir_lower_mediump_io_default(nir_shader *nir)
 {
    si_nir_lower_mediump_io(nir, false);
 }
 
-void si_nir_lower_mediump_io_option(nir_shader *nir)
+void
+si_nir_lower_mediump_io_option(nir_shader *nir)
 {
    si_nir_lower_mediump_io(nir, true);
 }

@@ -111,11 +111,11 @@
 #ifndef SI_SHADER_H
 #define SI_SHADER_H
 
-#include "shader_info.h"
-#include "ac_binary.h"
 #include "util/mesa-blake3.h"
 #include "util/u_live_shader_cache.h"
 #include "util/u_queue.h"
+#include "ac_binary.h"
+#include "shader_info.h"
 #include "si_pm4.h"
 #include "si_shader_info.h"
 
@@ -128,21 +128,20 @@ extern "C" {
 struct nir_shader;
 struct nir_instr;
 
-#define SI_MAX_ATTRIBS    16
-#define SI_MAX_VS_OUTPUTS 40
-#define SI_USER_CLIP_PLANE_MASK  BITFIELD_MASK(8)
+#define SI_MAX_ATTRIBS          16
+#define SI_MAX_VS_OUTPUTS       40
+#define SI_USER_CLIP_PLANE_MASK BITFIELD_MASK(8)
 
-#define INTERP_MODE_COLOR  INTERP_MODE_COUNT
+#define INTERP_MODE_COLOR INTERP_MODE_COUNT
 
-#define SI_PS_INPUT_CNTL_0000          (S_028644_OFFSET(0x20) | S_028644_DEFAULT_VAL(0))
-#define SI_PS_INPUT_CNTL_0001          (S_028644_OFFSET(0x20) | S_028644_DEFAULT_VAL(3))
-#define SI_PS_INPUT_CNTL_UNUSED        SI_PS_INPUT_CNTL_0000
+#define SI_PS_INPUT_CNTL_0000   (S_028644_OFFSET(0x20) | S_028644_DEFAULT_VAL(0))
+#define SI_PS_INPUT_CNTL_0001   (S_028644_OFFSET(0x20) | S_028644_DEFAULT_VAL(3))
+#define SI_PS_INPUT_CNTL_UNUSED SI_PS_INPUT_CNTL_0000
 /* D3D9 behaviour for COLOR0 requires 0001. GL is undefined. */
 #define SI_PS_INPUT_CNTL_UNUSED_COLOR0 SI_PS_INPUT_CNTL_0001
 
 /* SGPR user data indices */
-enum
-{
+enum {
    SI_SGPR_INTERNAL_BINDINGS,
    SI_SGPR_BINDLESS_SAMPLERS_AND_IMAGES,
    SI_SGPR_CONST_AND_SHADER_BUFFERS, /* or just a constant buffer 0 pointer */
@@ -218,8 +217,7 @@ union si_vbo_args {
 };
 
 /* LLVM function parameter indices */
-enum
-{
+enum {
    SI_NUM_RESOURCE_PARAMS = 4,
 
    /* PS only parameters */
@@ -256,10 +254,10 @@ enum {
 /* These fields are only set in current_vs_state (except INDEXED) in si_context, and they are
  * accessible in the shader via vs_state_bits in VS, TES, and GS.
  */
-#define VS_STATE_CLAMP_VERTEX_COLOR__SHIFT   0
-#define VS_STATE_CLAMP_VERTEX_COLOR__MASK    0x1 /* Shared by VS and GS */
-#define VS_STATE_INDEXED__SHIFT              1
-#define VS_STATE_INDEXED__MASK               0x1 /* Shared by VS and GS */
+#define VS_STATE_CLAMP_VERTEX_COLOR__SHIFT 0
+#define VS_STATE_CLAMP_VERTEX_COLOR__MASK  0x1 /* Shared by VS and GS */
+#define VS_STATE_INDEXED__SHIFT            1
+#define VS_STATE_INDEXED__MASK             0x1 /* Shared by VS and GS */
 
 /* These fields are only set in current_gs_state in si_context, and they are accessible
  * in the shader via vs_state_bits in legacy GS, the GS copy shader, and any NGG shader.
@@ -268,18 +266,18 @@ enum {
 /* The LDS size of ES outputs in bytes for NGG GS, in multiples of 256 (bits [8:15]).
  * This is used to determine the LDS address of GS outputs, which is after ES outputs.
  */
-#define GS_STATE_GS_OUT_LDS_OFFSET_256B__SHIFT  6
-#define GS_STATE_GS_OUT_LDS_OFFSET_256B__MASK   0xff
+#define GS_STATE_GS_OUT_LDS_OFFSET_256B__SHIFT 6
+#define GS_STATE_GS_OUT_LDS_OFFSET_256B__MASK  0xff
 /* The number of ES outputs is derived from the last output index of SI_UNIQUE_SLOT_* + 1, which
  * can be 55 at most. The ESGS vertex stride in dwords is: NUM_ES_OUTPUTS * 4 + 1
  * Only used by GFX9+ to compute LDS addresses of GS inputs.
  */
-#define GS_STATE_NUM_ES_OUTPUTS__SHIFT          14
-#define GS_STATE_NUM_ES_OUTPUTS__MASK           0x3f
-#define GS_STATE_CULL_FACE_NEGATIVE_DETERMINANT__SHIFT  20
-#define GS_STATE_CULL_FACE_NEGATIVE_DETERMINANT__MASK   0x1
-#define GS_STATE_CULL_FACE_POSITIVE_DETERMINANT__SHIFT  21
-#define GS_STATE_CULL_FACE_POSITIVE_DETERMINANT__MASK   0x1
+#define GS_STATE_NUM_ES_OUTPUTS__SHIFT                 14
+#define GS_STATE_NUM_ES_OUTPUTS__MASK                  0x3f
+#define GS_STATE_CULL_FACE_NEGATIVE_DETERMINANT__SHIFT 20
+#define GS_STATE_CULL_FACE_NEGATIVE_DETERMINANT__MASK  0x1
+#define GS_STATE_CULL_FACE_POSITIVE_DETERMINANT__SHIFT 21
+#define GS_STATE_CULL_FACE_POSITIVE_DETERMINANT__MASK  0x1
 /* Small prim filter precision = num_samples / quant_mode where num_samples is in {1, 2, 4, 8} and
  * quant_mode is in {256, 1024, 4096}, which is equal to 1/2^n where n is between 5 and 12.
  *
@@ -327,35 +325,35 @@ enum {
  * Line precision ignores log_samples, so the shader should do:
  *    line_precision = triangle_precision + log_samples
  */
-#define GS_STATE_SMALL_PRIM_PRECISION__SHIFT    22  /* triangle_precision */
-#define GS_STATE_SMALL_PRIM_PRECISION__MASK     0x7
+#define GS_STATE_SMALL_PRIM_PRECISION__SHIFT             22 /* triangle_precision */
+#define GS_STATE_SMALL_PRIM_PRECISION__MASK              0x7
 #define GS_STATE_SMALL_PRIM_PRECISION_LOG_SAMPLES__SHIFT 25
 #define GS_STATE_SMALL_PRIM_PRECISION_LOG_SAMPLES__MASK  0x3
-#define GS_STATE_STREAMOUT_QUERY_ENABLED__SHIFT 27
-#define GS_STATE_STREAMOUT_QUERY_ENABLED__MASK  0x1
-#define GS_STATE_PROVOKING_VTX_FIRST__SHIFT     28
-#define GS_STATE_PROVOKING_VTX_FIRST__MASK      0x1
-#define GS_STATE_OUTPRIM__SHIFT                 29
-#define GS_STATE_OUTPRIM__MASK                  0x3
-#define GS_STATE_PIPELINE_STATS_EMU__SHIFT      31
-#define GS_STATE_PIPELINE_STATS_EMU__MASK       0x1
+#define GS_STATE_STREAMOUT_QUERY_ENABLED__SHIFT          27
+#define GS_STATE_STREAMOUT_QUERY_ENABLED__MASK           0x1
+#define GS_STATE_PROVOKING_VTX_FIRST__SHIFT              28
+#define GS_STATE_PROVOKING_VTX_FIRST__MASK               0x1
+#define GS_STATE_OUTPRIM__SHIFT                          29
+#define GS_STATE_OUTPRIM__MASK                           0x3
+#define GS_STATE_PIPELINE_STATS_EMU__SHIFT               31
+#define GS_STATE_PIPELINE_STATS_EMU__MASK                0x1
 
 #define ENCODE_FIELD(field, value) (((unsigned)(value) & field##__MASK) << field##__SHIFT)
-#define CLEAR_FIELD(field) (~((unsigned)field##__MASK << field##__SHIFT))
+#define CLEAR_FIELD(field)         (~((unsigned)field##__MASK << field##__SHIFT))
 
 /* This is called by functions that change states. */
-#define SET_FIELD(var, field, value) do { \
-   assert((value) == ((unsigned)(value) & field##__MASK)); \
-   (var) &= CLEAR_FIELD(field); \
-   (var) |= ENCODE_FIELD(field, value); \
-} while (0)
+#define SET_FIELD(var, field, value)                                                               \
+   do {                                                                                            \
+      assert((value) == ((unsigned)(value) & field##__MASK));                                      \
+      (var) &= CLEAR_FIELD(field);                                                                 \
+      (var) |= ENCODE_FIELD(field, value);                                                         \
+   } while (0)
 
 /* This is called during shader compilation and returns LLVMValueRef. */
-#define GET_FIELD(ctx, field) si_unpack_param((ctx), (ctx)->args->vs_state_bits, field##__SHIFT, \
-                                             util_bitcount(field##__MASK))
+#define GET_FIELD(ctx, field)                                                                      \
+   si_unpack_param((ctx), (ctx)->args->vs_state_bits, field##__SHIFT, util_bitcount(field##__MASK))
 
-enum
-{
+enum {
    /* These represent the number of SGPRs the shader uses. */
    SI_VS_BLIT_SGPRS_POS = 3,
    SI_VS_BLIT_SGPRS_POS_TEXCOORD = 9,
@@ -366,9 +364,10 @@ enum
 /* The following two are only set for vertex shaders that cull.
  * TES and GS get the primitive type from shader_info.
  */
-#define SI_NGG_CULL_VS_TRIANGLES             (1 << 0)   /* this implies W, view.xy, and small prim culling */
-#define SI_NGG_CULL_VS_LINES                 (1 << 1)   /* this implies W and view.xy culling */
-#define SI_NGG_CULL_SMALL_LINES_DIAMOND_EXIT (1 << 2)   /* cull small lines according to the diamond exit rule */
+#define SI_NGG_CULL_VS_TRIANGLES (1 << 0) /* this implies W, view.xy, and small prim culling */
+#define SI_NGG_CULL_VS_LINES     (1 << 1) /* this implies W and view.xy culling */
+#define SI_NGG_CULL_SMALL_LINES_DIAMOND_EXIT                                                       \
+   (1 << 2) /* cull small lines according to the diamond exit rule */
 #define SI_NGG_CULL_CLIP_PLANE_ENABLE(enable) (((enable) & 0xff) << 3)
 #define SI_NGG_CULL_GET_CLIP_PLANE_ENABLE(x)  (((x) >> 3) & 0xff)
 
@@ -380,24 +379,24 @@ struct si_shader_profile {
 extern struct si_shader_profile si_shader_profiles[];
 unsigned si_get_num_shader_profiles(void);
 
-#define SI_PROFILE_WAVE32                    (1 << 0)
-#define SI_PROFILE_GFX10_WAVE64              (1 << 1)
+#define SI_PROFILE_WAVE32       (1 << 0)
+#define SI_PROFILE_GFX10_WAVE64 (1 << 1)
 /* bit gap */
-#define SI_PROFILE_VS_NO_BINNING             (1 << 3)
-#define SI_PROFILE_GFX9_GFX10_PS_NO_BINNING  (1 << 4)
-#define SI_PROFILE_CLAMP_DIV_BY_ZERO         (1 << 5)
-#define SI_PROFILE_NO_OPT_UNIFORM_VARYINGS   (1 << 6)
+#define SI_PROFILE_VS_NO_BINNING            (1 << 3)
+#define SI_PROFILE_GFX9_GFX10_PS_NO_BINNING (1 << 4)
+#define SI_PROFILE_CLAMP_DIV_BY_ZERO        (1 << 5)
+#define SI_PROFILE_NO_OPT_UNIFORM_VARYINGS  (1 << 6)
 
 enum si_shader_dump_type {
    SI_DUMP_SHADER_KEY,
-   SI_DUMP_INIT_NIR,       /* initial input NIR when shaders are created (before lowering) */
-   SI_DUMP_NIR,            /* final NIR after lowering when shader variants are created */
-   SI_DUMP_INIT_LLVM_IR,   /* initial LLVM IR before optimizations */
-   SI_DUMP_LLVM_IR,        /* final LLVM IR */
-   SI_DUMP_INIT_ACO_IR,    /* initial ACO IR before optimizations */
-   SI_DUMP_ACO_IR,         /* final ACO IR */
-   SI_DUMP_ASM,            /* final asm shaders */
-   SI_DUMP_STATS,          /* print statistics as shader-db */
+   SI_DUMP_INIT_NIR,     /* initial input NIR when shaders are created (before lowering) */
+   SI_DUMP_NIR,          /* final NIR after lowering when shader variants are created */
+   SI_DUMP_INIT_LLVM_IR, /* initial LLVM IR before optimizations */
+   SI_DUMP_LLVM_IR,      /* final LLVM IR */
+   SI_DUMP_INIT_ACO_IR,  /* initial ACO IR before optimizations */
+   SI_DUMP_ACO_IR,       /* final ACO IR */
+   SI_DUMP_ASM,          /* final asm shaders */
+   SI_DUMP_STATS,        /* print statistics as shader-db */
    SI_DUMP_ALWAYS,
 };
 
@@ -486,7 +485,8 @@ union si_main_shader_parts {
       struct si_shader *ngg[2][2];    /* !as_es && as_ngg in the key */
       struct si_shader *ngg_es[2][2]; /* as_es && as_ngg in the key */
    } named;
-   struct si_shader *variants[sizeof(struct si_main_shader_parts_named) / sizeof(struct si_shader*)];
+   struct si_shader
+      *variants[sizeof(struct si_main_shader_parts_named) / sizeof(struct si_shader *)];
 };
 
 /* A shader selector is a gallium CSO and contains shader variants and
@@ -565,13 +565,13 @@ struct si_ps_epilog_bits {
    unsigned color_is_int10 : 8;
    unsigned alpha_func : 3;
    unsigned alpha_to_one : 1;
-   unsigned alpha_to_coverage_via_mrtz : 1;  /* gfx11+ or alpha_to_one */
+   unsigned alpha_to_coverage_via_mrtz : 1; /* gfx11+ or alpha_to_one */
    unsigned clamp_color : 1;
    unsigned dual_src_blend : 1;
-   unsigned rbplus_depth_only_opt:1;
-   unsigned kill_z:1;
-   unsigned kill_stencil:1;
-   unsigned kill_samplemask:1;
+   unsigned rbplus_depth_only_opt : 1;
+   unsigned kill_z : 1;
+   unsigned kill_stencil : 1;
+   unsigned kill_samplemask : 1;
 };
 
 union si_shader_part_key {
@@ -614,20 +614,20 @@ struct si_shader_key_ge {
    /* Prolog and epilog flags. */
    union {
       struct {
-         struct si_shader_selector *ls;      /* for merged LS-HS */
-      } tcs; /* tessellation control shader */
+         struct si_shader_selector *ls; /* for merged LS-HS */
+      } tcs;                            /* tessellation control shader */
       struct {
-         struct si_shader_selector *es;      /* for merged ES-GS */
+         struct si_shader_selector *es; /* for merged ES-GS */
       } gs;
    } part;
 
    /* These three are initially set according to the NEXT_SHADER property,
     * or guessed if the property doesn't seem correct.
     */
-   unsigned as_es : 1;  /* whether it's a shader before GS */
-   unsigned as_ls : 1;  /* whether it's VS before TCS */
-   unsigned as_ngg : 1; /* whether it's the last GE stage and NGG is enabled,
-                           also set for the stage right before GS */
+   unsigned as_es : 1;   /* whether it's a shader before GS */
+   unsigned as_ls : 1;   /* whether it's VS before TCS */
+   unsigned as_ngg : 1;  /* whether it's the last GE stage and NGG is enabled,
+                            also set for the stage right before GS */
    unsigned use_aco : 1; /* whether the shader variant is using ACO */
 
    /* Flags for monolithic compilation only. */
@@ -690,13 +690,13 @@ struct si_shader_key_ge {
       unsigned prefer_mono : 1;
 
       /* VS and TCS have the same number of patch vertices. */
-      unsigned same_patch_vertices:1;
+      unsigned same_patch_vertices : 1;
 
       /* For TCS. */
       unsigned tes_prim_mode : 2;
       unsigned tes_reads_tess_factors : 1;
 
-      unsigned inline_uniforms:1;
+      unsigned inline_uniforms : 1;
 
       /* This must be kept last to limit the number of variants
        * depending only on the uniform values.
@@ -732,7 +732,7 @@ struct si_shader_key_ps {
        * possible, because it's in the "opt" group.
        */
       unsigned prefer_mono : 1;
-      unsigned inline_uniforms:1;
+      unsigned inline_uniforms : 1;
 
       /* This eliminates the FRONT_FACE input VGPR as well as shader code using it. */
       int force_front_face_input : 2; /* 0 = gl_FrontFacing, 1 = true, -1 = false */
@@ -927,8 +927,7 @@ void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
 /* si_shader_nir.c */
 void si_nir_opts(struct si_screen *sscreen, struct nir_shader *nir, bool has_array_temps);
 void si_nir_late_opts(struct nir_shader *nir);
-void si_finalize_nir(struct pipe_screen *screen, struct nir_shader *nir,
-                     bool optimize);
+void si_finalize_nir(struct pipe_screen *screen, struct nir_shader *nir, bool optimize);
 
 /* si_state_shaders.cpp */
 unsigned si_shader_num_alloc_param_exports(struct si_shader *shader);
@@ -938,8 +937,8 @@ unsigned si_shader_lshs_vertex_stride(struct si_shader *ls);
 bool si_should_clear_lds(struct si_screen *sscreen, const struct nir_shader *shader);
 unsigned si_get_output_prim_simplified(const struct si_shader_selector *sel,
                                        const union si_shader_key *key);
-void si_get_scratch_tmpring_size(struct si_context *sctx, unsigned bytes_per_wave,
-                                 bool is_compute, unsigned *spi_tmpring_size);
+void si_get_scratch_tmpring_size(struct si_context *sctx, unsigned bytes_per_wave, bool is_compute,
+                                 unsigned *spi_tmpring_size);
 
 /* si_shader_binary.c */
 unsigned si_get_shader_binary_size(struct si_screen *screen, struct si_shader *shader);
@@ -959,9 +958,9 @@ void si_shader_dump(struct si_screen *sscreen, struct si_shader *shader,
 /* Inline helpers. */
 
 /* Return the pointer to the main shader part's pointer. */
-static inline struct si_shader **si_get_main_shader_part(struct si_shader_selector *sel,
-                                                         const union si_shader_key *key,
-                                                         unsigned wave_size)
+static inline struct si_shader **
+si_get_main_shader_part(struct si_shader_selector *sel, const union si_shader_key *key,
+                        unsigned wave_size)
 {
    assert(wave_size == 32 || wave_size == 64);
    unsigned wave_size_index = wave_size == 64;
@@ -983,7 +982,8 @@ static inline struct si_shader **si_get_main_shader_part(struct si_shader_select
    return &sel->main_parts.named.other[wave_size_index][sel->info.base.use_aco_amd];
 }
 
-static inline bool gfx10_has_variable_edgeflags(struct si_shader *shader)
+static inline bool
+gfx10_has_variable_edgeflags(struct si_shader *shader)
 {
    unsigned output_prim = si_get_output_prim_simplified(shader->selector, &shader->key);
 
@@ -991,7 +991,8 @@ static inline bool gfx10_has_variable_edgeflags(struct si_shader *shader)
           (output_prim == MESA_PRIM_TRIANGLES || output_prim == MESA_PRIM_UNKNOWN);
 }
 
-static inline bool si_shader_culling_enabled(struct si_shader *shader)
+static inline bool
+si_shader_culling_enabled(struct si_shader *shader)
 {
    /* Legacy VS/TES/GS and ES/MS don't cull in the shader. */
    if (!shader->key.ge.as_ngg || shader->key.ge.as_es ||
@@ -1010,10 +1011,11 @@ static inline bool si_shader_culling_enabled(struct si_shader *shader)
           (output_prim == MESA_PRIM_TRIANGLES || output_prim == MESA_PRIM_LINES);
 }
 
-static inline bool si_shader_uses_aco(struct si_shader *shader)
+static inline bool
+si_shader_uses_aco(struct si_shader *shader)
 {
-   return shader->selector->stage <= MESA_SHADER_GEOMETRY ?
-            shader->key.ge.use_aco : shader->selector->info.base.use_aco_amd;
+   return shader->selector->stage <= MESA_SHADER_GEOMETRY ? shader->key.ge.use_aco
+                                                          : shader->selector->info.base.use_aco_amd;
 }
 
 #ifdef __cplusplus

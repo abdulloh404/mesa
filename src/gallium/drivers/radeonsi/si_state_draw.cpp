@@ -4,20 +4,20 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_build_pm4.h"
 #include "ac_cmdbuf_cp.h"
+#include "si_build_pm4.h"
 
 #include "util/hash_table.h"
 #define XXH_INLINE_ALL
-#include "util/xxhash.h"
+#include "gfx/si_gfx.h"
 #include "util/u_cpu_detect.h"
 #include "util/u_draw.h"
 #include "util/u_index_modify.h"
 #include "util/u_upload_mgr.h"
+#include "util/xxhash.h"
 #include "ac_rtld.h"
 #include "si_build_pm4.h"
 #include "si_tracepoints.h"
-#include "gfx/si_gfx.h"
 
 #if (GFX_VER == 6)
 #define GFX(name) name##GFX6
@@ -45,10 +45,11 @@
 #error "Unknown gfx level"
 #endif
 
-#define SI_VERTEX_PIPELINE_STATE_DIRTY_MASK \
+#define SI_VERTEX_PIPELINE_STATE_DIRTY_MASK                                                        \
    (BITFIELD_MASK(MESA_SHADER_FRAGMENT + 1) | SI_SQTT_STATE_DIRTY_BIT)
 
-static inline uint32_t hash_shader_for_sqtt(XXH64_state_t* xh, struct si_shader *shader)
+static inline uint32_t
+hash_shader_for_sqtt(XXH64_state_t *xh, struct si_shader *shader)
 {
    /* Hash the key. */
    if (shader->selector->stage == MESA_SHADER_FRAGMENT) {
@@ -65,11 +66,9 @@ static inline uint32_t hash_shader_for_sqtt(XXH64_state_t* xh, struct si_shader 
    return align_uintptr(shader->binary.uploaded_code_size, 256);
 }
 
-static inline uint32_t upload_shader_for_sqtt(struct si_context *sctx,
-                                              struct si_sqtt_fake_pipeline *pipeline,
-                                              struct si_shader *shader,
-                                              uint32_t offset,
-                                              uint64_t scratch_va)
+static inline uint32_t
+upload_shader_for_sqtt(struct si_context *sctx, struct si_sqtt_fake_pipeline *pipeline,
+                       struct si_shader *shader, uint32_t offset, uint64_t scratch_va)
 {
    struct si_resource *original_bo = shader->bo;
 
@@ -94,10 +93,11 @@ static inline uint32_t upload_shader_for_sqtt(struct si_context *sctx,
    return align(size, 256);
 }
 
-template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ms HAS_MS, si_has_ngg NGG>
-static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *sctx,
-                                                             struct si_shader *old_vs,
-                                                             struct si_shader *new_vs)
+template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ms HAS_MS,
+          si_has_ngg NGG>
+static bool
+si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *sctx, struct si_shader *old_vs,
+                                                 struct si_shader *new_vs)
 {
    struct pipe_context *ctx = &sctx->b;
 
@@ -106,14 +106,12 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
 
    if (HAS_TESS) {
       if (GFX_VERSION >= GFX12) {
-         vgt_stages |= S_028A98_HS_EN(1) |
-                       S_028A98_HS_W32_EN(sctx->queued.named.hs->wave_size == 32);
+         vgt_stages |=
+            S_028A98_HS_EN(1) | S_028A98_HS_W32_EN(sctx->queued.named.hs->wave_size == 32);
       } else {
-         vgt_stages |= S_028B54_LS_EN(V_028B54_LS_STAGE_ON) |
-                       S_028B54_HS_EN(1) |
-                       S_028B54_DYNAMIC_HS(1) |
-                       S_028B54_HS_W32_EN(GFX_VERSION >= GFX10 &&
-                                          sctx->queued.named.hs->wave_size == 32);
+         vgt_stages |=
+            S_028B54_LS_EN(V_028B54_LS_STAGE_ON) | S_028B54_HS_EN(1) | S_028B54_DYNAMIC_HS(1) |
+            S_028B54_HS_W32_EN(GFX_VERSION >= GFX10 && sctx->queued.named.hs->wave_size == 32);
       }
    }
 
@@ -125,8 +123,7 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
          assert(sctx->shader.gs.current->wave_size == 64);
 
          vgt_stages |= S_028B54_ES_EN(HAS_TESS ? V_028B54_ES_STAGE_DS : V_028B54_ES_STAGE_REAL) |
-                       S_028B54_GS_EN(1) |
-                       S_028B54_VS_EN(V_028B54_VS_STAGE_COPY_SHADER) |
+                       S_028B54_GS_EN(1) | S_028B54_VS_EN(V_028B54_VS_STAGE_COPY_SHADER) |
                        S_028B54_VS_W32_EN(GFX_VERSION >= GFX10 &&
                                           sctx->shader.gs.current->gs_copy_shader->wave_size == 32);
       } else if (HAS_TESS) {
@@ -134,8 +131,7 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
       }
 
       vgt_stages |= S_028B54_MAX_PRIMGRP_IN_WAVE(GFX_VERSION >= GFX9 ? 2 : 0) |
-                    S_028B54_VS_W32_EN(!HAS_GS && GFX_VERSION >= GFX10 &&
-                                       new_vs->wave_size == 32);
+                    S_028B54_VS_W32_EN(!HAS_GS && GFX_VERSION >= GFX10 && new_vs->wave_size == 32);
    }
 
    /* Update GE_CNTL. */
@@ -147,12 +143,11 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
       if (NGG) {
          if (HAS_TESS) {
             if (GFX_VERSION >= GFX11) {
-               ge_cntl = new_vs->ge_cntl |
-                         S_03096C_BREAK_PRIMGRP_AT_EOI(key.u.tess_uses_prim_id);
+               ge_cntl = new_vs->ge_cntl | S_03096C_BREAK_PRIMGRP_AT_EOI(key.u.tess_uses_prim_id);
             } else {
                /* PRIM_GRP_SIZE_GFX10 is set by si_emit_vgt_pipeline_state. */
-               ge_cntl = S_03096C_VERT_GRP_SIZE(0) |
-                         S_03096C_BREAK_WAVE_AT_EOI(key.u.tess_uses_prim_id);
+               ge_cntl =
+                  S_03096C_VERT_GRP_SIZE(0) | S_03096C_BREAK_WAVE_AT_EOI(key.u.tess_uses_prim_id);
             }
          } else {
             ge_cntl = new_vs->ge_cntl;
@@ -189,8 +184,8 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
    }
 
    bool fixed_func_face_culling_needed = !NGG || !si_shader_culling_enabled(new_vs);
-   bool fixed_func_face_culling_has_effect = (!HAS_TESS && !HAS_GS && !HAS_MS) ||
-                                             new_vs->selector->info.rast_prim == MESA_PRIM_TRIANGLES;
+   bool fixed_func_face_culling_has_effect =
+      (!HAS_TESS && !HAS_GS && !HAS_MS) || new_vs->selector->info.rast_prim == MESA_PRIM_TRIANGLES;
 
    if (sctx->fixed_func_face_culling_needed != fixed_func_face_culling_needed ||
        sctx->fixed_func_face_culling_has_effect != fixed_func_face_culling_has_effect) {
@@ -199,16 +194,14 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
       sctx->dirty_atoms |= SI_STATE_BIT(rasterizer);
    }
 
-   if (!old_vs ||
-       old_vs->pa_cl_vs_out_cntl != new_vs->pa_cl_vs_out_cntl ||
+   if (!old_vs || old_vs->pa_cl_vs_out_cntl != new_vs->pa_cl_vs_out_cntl ||
        old_vs->info.clipdist_mask != new_vs->info.clipdist_mask ||
        old_vs->info.culldist_mask != new_vs->info.culldist_mask)
       si_mark_atom_dirty(sctx, &sctx->atoms.s.clip_regs);
 
    struct si_shader *old_ps = sctx->shader.ps.current;
 
-   bool is_ps_state_changed =
-      (sctx->dirty_shaders_mask & BITFIELD_BIT(MESA_SHADER_FRAGMENT)) != 0;
+   bool is_ps_state_changed = (sctx->dirty_shaders_mask & BITFIELD_BIT(MESA_SHADER_FRAGMENT)) != 0;
 
    if (is_ps_state_changed) {
       int r = si_shader_select(ctx, &sctx->shader.ps);
@@ -226,14 +219,13 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
 
       unsigned pa_sc_hisz_control = sctx->shader.ps.current->ps.pa_sc_hisz_control;
       if (GFX_VERSION >= GFX12 && sctx->screen->dpbb_allowed &&
-         sctx->ps_pa_sc_hisz_control != pa_sc_hisz_control) {
+          sctx->ps_pa_sc_hisz_control != pa_sc_hisz_control) {
          sctx->ps_pa_sc_hisz_control = pa_sc_hisz_control;
          si_mark_atom_dirty(sctx, &sctx->atoms.s.dpbb_state);
       }
    }
 
-   if (si_pm4_state_changed(sctx, ps) ||
-       (!NGG && si_pm4_state_changed(sctx, vs)) ||
+   if (si_pm4_state_changed(sctx, ps) || (!NGG && si_pm4_state_changed(sctx, vs)) ||
        (NGG && si_pm4_state_changed(sctx, gs))) {
       sctx->atoms.s.spi_map.emit = sctx->emit_spi_map[sctx->shader.ps.current->ps.num_interp];
       si_mark_atom_dirty(sctx, &sctx->atoms.s.spi_map);
@@ -241,14 +233,12 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
 
    if (is_ps_state_changed) {
       if ((GFX_VERSION >= GFX10_3 || (GFX_VERSION >= GFX9 && sctx->screen->info.rbplus_allowed)) &&
-         si_pm4_state_changed(sctx, ps) &&
-         (!old_ps ||
-          old_ps->key.ps.part.epilog.spi_shader_col_format !=
-          sctx->shader.ps.current->key.ps.part.epilog.spi_shader_col_format))
+          si_pm4_state_changed(sctx, ps) &&
+          (!old_ps || old_ps->key.ps.part.epilog.spi_shader_col_format !=
+                         sctx->shader.ps.current->key.ps.part.epilog.spi_shader_col_format))
          si_mark_atom_dirty(sctx, &sctx->atoms.s.cb_render_state);
 
-      if (sctx->smoothing_enabled !=
-         sctx->shader.ps.current->key.ps.mono.poly_line_smoothing) {
+      if (sctx->smoothing_enabled != sctx->shader.ps.current->key.ps.mono.poly_line_smoothing) {
          sctx->smoothing_enabled = sctx->shader.ps.current->key.ps.mono.poly_line_smoothing;
          si_mark_atom_dirty(sctx, &sctx->atoms.s.msaa_config);
 
@@ -264,31 +254,38 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
       }
    }
 
-   if ((GFX_VERSION <= GFX8 &&
-        (si_pm4_state_enabled_and_changed(sctx, ls) || si_pm4_state_enabled_and_changed(sctx, es))) ||
+   if ((GFX_VERSION <= GFX8 && (si_pm4_state_enabled_and_changed(sctx, ls) ||
+                                si_pm4_state_enabled_and_changed(sctx, es))) ||
        si_pm4_state_enabled_and_changed(sctx, hs) || si_pm4_state_enabled_and_changed(sctx, gs) ||
-       (!NGG && si_pm4_state_enabled_and_changed(sctx, vs)) || si_pm4_state_enabled_and_changed(sctx, ps)) {
+       (!NGG && si_pm4_state_enabled_and_changed(sctx, vs)) ||
+       si_pm4_state_enabled_and_changed(sctx, ps)) {
       unsigned scratch_size = 0;
 
       if (HAS_MS) {
-         scratch_size = MAX2(scratch_size, sctx->ms_shader_state.current->config.scratch_bytes_per_wave);
+         scratch_size =
+            MAX2(scratch_size, sctx->ms_shader_state.current->config.scratch_bytes_per_wave);
       } else if (HAS_TESS) {
          if (GFX_VERSION <= GFX8) /* LS */
-            scratch_size = MAX2(scratch_size, sctx->shader.vs.current->config.scratch_bytes_per_wave);
+            scratch_size =
+               MAX2(scratch_size, sctx->shader.vs.current->config.scratch_bytes_per_wave);
 
          scratch_size = MAX2(scratch_size, sctx->queued.named.hs->config.scratch_bytes_per_wave);
 
          if (HAS_GS) {
             if (GFX_VERSION <= GFX8) /* ES */
-               scratch_size = MAX2(scratch_size, sctx->shader.tes.current->config.scratch_bytes_per_wave);
+               scratch_size =
+                  MAX2(scratch_size, sctx->shader.tes.current->config.scratch_bytes_per_wave);
 
-            scratch_size = MAX2(scratch_size, sctx->shader.gs.current->config.scratch_bytes_per_wave);
+            scratch_size =
+               MAX2(scratch_size, sctx->shader.gs.current->config.scratch_bytes_per_wave);
          } else {
-            scratch_size = MAX2(scratch_size, sctx->shader.tes.current->config.scratch_bytes_per_wave);
+            scratch_size =
+               MAX2(scratch_size, sctx->shader.tes.current->config.scratch_bytes_per_wave);
          }
       } else if (HAS_GS) {
          if (GFX_VERSION <= GFX8) /* ES */
-            scratch_size = MAX2(scratch_size, sctx->shader.vs.current->config.scratch_bytes_per_wave);
+            scratch_size =
+               MAX2(scratch_size, sctx->shader.vs.current->config.scratch_bytes_per_wave);
 
          scratch_size = MAX2(scratch_size, sctx->shader.gs.current->config.scratch_bytes_per_wave);
       } else {
@@ -330,7 +327,7 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
       uint32_t total_size = 0;
 
       /* Compute pipeline code hash. */
-      XXH64_state_t* xh = XXH64_createState();
+      XXH64_state_t *xh = XXH64_createState();
       XXH64_reset(xh, scratch_bo_size);
 
       if (HAS_MS) {
@@ -363,18 +360,19 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
           * the shaders live sequentially in memory (shader N address = shader 0 + offset N)
           */
          struct si_resource *bo = si_aligned_buffer_create(
-            &sctx->screen->b,
-            SI_RESOURCE_FLAG_DRIVER_INTERNAL | SI_RESOURCE_FLAG_32BIT,
+            &sctx->screen->b, SI_RESOURCE_FLAG_DRIVER_INTERNAL | SI_RESOURCE_FLAG_32BIT,
             PIPE_USAGE_IMMUTABLE, align(total_size, SI_CPDMA_ALIGNMENT), 256);
 
-         char *ptr = (char *) (bo ? sctx->screen->ws->buffer_map(sctx->screen->ws,
-               bo->buf, NULL,
-               (enum pipe_map_flags)(PIPE_MAP_READ_WRITE | PIPE_MAP_UNSYNCHRONIZED | RADEON_MAP_TEMPORARY)) :
-             NULL);
+         char *ptr =
+            (char *)(bo ? sctx->screen->ws->buffer_map(
+                             sctx->screen->ws, bo->buf, NULL,
+                             (enum pipe_map_flags)(PIPE_MAP_READ_WRITE | PIPE_MAP_UNSYNCHRONIZED |
+                                                   RADEON_MAP_TEMPORARY))
+                        : NULL);
 
          if (ptr) {
-            pipeline = (struct si_sqtt_fake_pipeline *)
-               CALLOC(1, sizeof(struct si_sqtt_fake_pipeline));
+            pipeline =
+               (struct si_sqtt_fake_pipeline *)CALLOC(1, sizeof(struct si_sqtt_fake_pipeline));
 
             if (pipeline) {
                pipeline->code_hash = pipeline_code_hash;
@@ -385,7 +383,7 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
 
                uint32_t offset = 0;
                uint64_t scratch_va = sctx->scratch_buffer ? sctx->scratch_buffer->gpu_address : 0;
-               uint32_t gfx_sh_offsets[SI_NUM_SHADERS] = { 0 };
+               uint32_t gfx_sh_offsets[SI_NUM_SHADERS] = {0};
                if (HAS_MS) {
                   if (sctx->ts_shader_state.program) {
                      struct si_shader *shader = &sctx->ts_shader_state.program->shader;
@@ -407,15 +405,16 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
                      struct si_shader *shader = sctx->shaders[i].current;
                      if (sctx->shaders[i].cso && shader) {
                         gfx_sh_offsets[i] = offset;
-                        offset += upload_shader_for_sqtt(sctx, pipeline, shader, offset, scratch_va);
+                        offset +=
+                           upload_shader_for_sqtt(sctx, pipeline, shader, offset, scratch_va);
                      }
                   }
                }
                ac_pm4_finalize(&pipeline->pm4.base);
                sctx->screen->ws->buffer_unmap(sctx->screen->ws, bo->buf);
 
-               _mesa_hash_table_u64_insert(sctx->sqtt.data->pipeline_bos,
-                                          pipeline_code_hash, pipeline);
+               _mesa_hash_table_u64_insert(sctx->sqtt.data->pipeline_bos, pipeline_code_hash,
+                                           pipeline);
 
                si_sqtt_register_pipeline(sctx, pipeline, gfx_sh_offsets);
             } else {
@@ -428,7 +427,7 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
          }
       } else {
          pipeline = (struct si_sqtt_fake_pipeline *)_mesa_hash_table_u64_search(
-             sctx->sqtt.data->pipeline_bos, pipeline_code_hash);
+            sctx->sqtt.data->pipeline_bos, pipeline_code_hash);
       }
       assert(pipeline);
 
@@ -450,21 +449,29 @@ static bool si_update_shaders_shared_by_vertex_and_mesh_pipe(struct si_context *
 
 #if GFX_VER == 6 /* declare this function only once because it handles all chips. */
 
-bool si_update_shaders_for_mesh(struct si_context *sctx, struct si_shader *old_vs, struct si_shader *new_vs)
+bool
+si_update_shaders_for_mesh(struct si_context *sctx, struct si_shader *old_vs,
+                           struct si_shader *new_vs)
 {
    switch (sctx->screen->info.gfx_level) {
    case GFX10_3:
-      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX10_3, TESS_OFF, GS_OFF, MS_ON, NGG_ON>(sctx, old_vs, new_vs);
+      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX10_3, TESS_OFF, GS_OFF, MS_ON,
+                                                              NGG_ON>(sctx, old_vs, new_vs);
    case GFX11:
-      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX11, TESS_OFF, GS_OFF, MS_ON, NGG_ON>(sctx, old_vs, new_vs);
+      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX11, TESS_OFF, GS_OFF, MS_ON,
+                                                              NGG_ON>(sctx, old_vs, new_vs);
    case GFX11_5:
-      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX11_5, TESS_OFF, GS_OFF, MS_ON, NGG_ON>(sctx, old_vs, new_vs);
+      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX11_5, TESS_OFF, GS_OFF, MS_ON,
+                                                              NGG_ON>(sctx, old_vs, new_vs);
    case GFX11_7:
-      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX11_7, TESS_OFF, GS_OFF, MS_ON, NGG_ON>(sctx, old_vs, new_vs);
+      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX11_7, TESS_OFF, GS_OFF, MS_ON,
+                                                              NGG_ON>(sctx, old_vs, new_vs);
    case GFX12:
-      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX12, TESS_OFF, GS_OFF, MS_ON, NGG_ON>(sctx, old_vs, new_vs);
+      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX12, TESS_OFF, GS_OFF, MS_ON,
+                                                              NGG_ON>(sctx, old_vs, new_vs);
    case GFX13:
-      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX13, TESS_OFF, GS_OFF, MS_ON, NGG_ON>(sctx, old_vs, new_vs);
+      return si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX13, TESS_OFF, GS_OFF, MS_ON,
+                                                              NGG_ON>(sctx, old_vs, new_vs);
    default:
       UNREACHABLE("invalid GFX version for mesh shaders");
    }
@@ -473,14 +480,14 @@ bool si_update_shaders_for_mesh(struct si_context *sctx, struct si_shader *old_v
 #endif
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG>
-static bool si_update_shaders(struct si_context *sctx)
+static bool
+si_update_shaders(struct si_context *sctx)
 {
-   bool is_vs_state_changed =
-      (sctx->dirty_shaders_mask & BITFIELD_BIT(MESA_SHADER_VERTEX)) != 0;
+   bool is_vs_state_changed = (sctx->dirty_shaders_mask & BITFIELD_BIT(MESA_SHADER_VERTEX)) != 0;
    bool is_tess_state_changed =
-      ((sctx->dirty_shaders_mask & (BITFIELD_BIT(MESA_SHADER_TESS_CTRL) | BITFIELD_BIT(MESA_SHADER_TESS_EVAL))) != 0);
-   bool is_gs_state_changed =
-      (sctx->dirty_shaders_mask & BITFIELD_BIT(MESA_SHADER_GEOMETRY)) != 0;
+      ((sctx->dirty_shaders_mask &
+        (BITFIELD_BIT(MESA_SHADER_TESS_CTRL) | BITFIELD_BIT(MESA_SHADER_TESS_EVAL))) != 0);
+   bool is_gs_state_changed = (sctx->dirty_shaders_mask & BITFIELD_BIT(MESA_SHADER_GEOMETRY)) != 0;
 
    struct pipe_context *ctx = (struct pipe_context *)sctx;
    struct si_shader *old_vs = si_get_vs_inline(sctx, HAS_TESS, HAS_GS)->current;
@@ -612,7 +619,8 @@ static bool si_update_shaders(struct si_context *sctx)
 
    /* If we start to use any of these, we need to update the SGPR. */
    if (!old_vs ||
-       old_vs->info.uses_gs_state_provoking_vtx_first != hw_vs->info.uses_gs_state_provoking_vtx_first ||
+       old_vs->info.uses_gs_state_provoking_vtx_first !=
+          hw_vs->info.uses_gs_state_provoking_vtx_first ||
        old_vs->info.uses_gs_state_outprim != hw_vs->info.uses_gs_state_outprim) {
       si_update_ngg_sgpr_state_out_prim(sctx, hw_vs, NGG);
       si_update_ngg_sgpr_state_provoking_vtx(sctx, hw_vs, NGG);
@@ -621,7 +629,8 @@ static bool si_update_shaders(struct si_context *sctx)
    if (HAS_TESS && (is_vs_state_changed || is_tess_state_changed))
       si_update_tess_io_layout_state(sctx);
 
-   if (!si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX_VERSION, HAS_TESS, HAS_GS, MS_OFF, NGG>(sctx, old_vs, hw_vs))
+   if (!si_update_shaders_shared_by_vertex_and_mesh_pipe<GFX_VERSION, HAS_TESS, HAS_GS, MS_OFF, NGG>(
+          sctx, old_vs, hw_vs))
       return false;
 
    /* si_shader_select_with_key can clear the ngg_culling in the shader key if the shader
@@ -635,7 +644,8 @@ static bool si_update_shaders(struct si_context *sctx)
 }
 
 ALWAYS_INLINE
-static unsigned si_conv_pipe_prim(unsigned mode)
+static unsigned
+si_conv_pipe_prim(unsigned mode)
 {
    static const unsigned prim_conv[] = {
       [MESA_PRIM_POINTS] = V_008958_DI_PT_POINTLIST,
@@ -658,8 +668,9 @@ static unsigned si_conv_pipe_prim(unsigned mode)
    return prim_conv[mode];
 }
 
-template<amd_gfx_level GFX_VERSION>
-static void si_cp_dma_prefetch_inline(struct radeon_cmdbuf *cs, uint64_t address, unsigned size)
+template <amd_gfx_level GFX_VERSION>
+static void
+si_cp_dma_prefetch_inline(struct radeon_cmdbuf *cs, uint64_t address, unsigned size)
 {
    assert(GFX_VERSION >= GFX7);
 
@@ -699,10 +710,9 @@ static void si_cp_dma_prefetch_inline(struct radeon_cmdbuf *cs, uint64_t address
 
 #if GFX_VER == 6 /* declare this function only once because it handles all chips. */
 
-void si_cp_dma_prefetch(struct radeon_cmdbuf *cs,
-                        enum amd_gfx_level gfx_level,
-                        struct pipe_resource *buf,
-                        unsigned offset, unsigned size)
+void
+si_cp_dma_prefetch(struct radeon_cmdbuf *cs, enum amd_gfx_level gfx_level,
+                   struct pipe_resource *buf, unsigned offset, unsigned size)
 {
    uint64_t address = si_resource(buf)->gpu_address + offset;
    switch (gfx_level) {
@@ -743,8 +753,9 @@ void si_cp_dma_prefetch(struct radeon_cmdbuf *cs,
 
 #endif
 
-template<amd_gfx_level GFX_VERSION>
-static void si_prefetch_shader_async(struct si_context *sctx, struct si_shader *shader)
+template <amd_gfx_level GFX_VERSION>
+static void
+si_prefetch_shader_async(struct si_context *sctx, struct si_shader *shader)
 {
    struct pipe_resource *bo = &shader->bo->b.b;
    si_cp_dma_prefetch_inline<GFX_VERSION>(&sctx->gfx_cs, shader->gpu_address, bo->width0);
@@ -753,9 +764,9 @@ static void si_prefetch_shader_async(struct si_context *sctx, struct si_shader *
 /**
  * Prefetch shaders.
  */
-template<amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG>
-ALWAYS_INLINE
-static void si_prefetch_shaders(struct si_context *sctx)
+template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG>
+ALWAYS_INLINE static void
+si_prefetch_shaders(struct si_context *sctx)
 {
    unsigned mask = sctx->prefetch_L2_mask;
 
@@ -778,7 +789,7 @@ static void si_prefetch_shaders(struct si_context *sctx)
       if ((HAS_GS || NGG) && mask & SI_PREFETCH_GS)
          si_prefetch_shader_async<GFX_VERSION>(sctx, sctx->queued.named.gs);
       if (!NGG && mask & SI_PREFETCH_VS)
-            si_prefetch_shader_async<GFX_VERSION>(sctx, sctx->queued.named.vs);
+         si_prefetch_shader_async<GFX_VERSION>(sctx, sctx->queued.named.vs);
    } else {
       /* GFX6-GFX8 */
       /* Choose the right spot for the VBO prefetch. */
@@ -808,8 +819,8 @@ static void si_prefetch_shaders(struct si_context *sctx)
    sctx->prefetch_L2_mask = 0;
 }
 
-static unsigned si_num_prims_for_vertices(enum mesa_prim prim,
-                                          unsigned count, unsigned vertices_per_patch)
+static unsigned
+si_num_prims_for_vertices(enum mesa_prim prim, unsigned count, unsigned vertices_per_patch)
 {
    switch (prim) {
    case MESA_PRIM_PATCHES:
@@ -824,7 +835,8 @@ static unsigned si_num_prims_for_vertices(enum mesa_prim prim,
    }
 }
 
-static unsigned si_get_init_multi_vgt_param(struct si_screen *sscreen, union si_vgt_param_key *key)
+static unsigned
+si_get_init_multi_vgt_param(struct si_screen *sscreen, union si_vgt_param_key *key)
 {
    STATIC_ASSERT(sizeof(union si_vgt_param_key) == 2);
    unsigned max_primgroup_in_wave = 2;
@@ -875,8 +887,7 @@ static unsigned si_get_init_multi_vgt_param(struct si_screen *sscreen, union si_
        */
       if (sscreen->info.max_se <= 2 || key->u.prim == MESA_PRIM_POLYGON ||
           key->u.prim == MESA_PRIM_LINE_LOOP || key->u.prim == MESA_PRIM_TRIANGLE_FAN ||
-          key->u.prim == MESA_PRIM_TRIANGLE_STRIP_ADJACENCY ||
-          key->u.primitive_restart ||
+          key->u.prim == MESA_PRIM_TRIANGLE_STRIP_ADJACENCY || key->u.primitive_restart ||
           key->u.count_from_stream_output)
          wd_switch_on_eop = true;
 
@@ -938,12 +949,13 @@ static unsigned si_get_init_multi_vgt_param(struct si_screen *sscreen, union si_
           S_028AA8_WD_SWITCH_ON_EOP(sscreen->info.gfx_level >= GFX7 ? wd_switch_on_eop : 0) |
           /* The following field was moved to VGT_SHADER_STAGES_EN in GFX9. */
           S_028AA8_MAX_PRIMGRP_IN_WAVE(sscreen->info.gfx_level == GFX8 ? max_primgroup_in_wave
-                                                                        : 0) |
+                                                                       : 0) |
           S_030960_EN_INST_OPT_BASIC(sscreen->info.gfx_level >= GFX9) |
           S_030960_EN_INST_OPT_ADV(sscreen->info.gfx_level >= GFX9);
 }
 
-static void si_init_ia_multi_vgt_param_table(struct si_context *sctx)
+static void
+si_init_ia_multi_vgt_param_table(struct si_context *sctx)
 {
    for (int prim = 0; prim <= SI_PRIM_RECTANGLE_LIST; prim++)
       for (int uses_instancing = 0; uses_instancing < 2; uses_instancing++)
@@ -972,7 +984,8 @@ static void si_init_ia_multi_vgt_param_table(struct si_context *sctx)
                            }
 }
 
-static bool si_is_line_stipple_enabled(struct si_context *sctx)
+static bool
+si_is_line_stipple_enabled(struct si_context *sctx)
 {
    struct si_state_rasterizer *rs = sctx->queued.named.rasterizer;
 
@@ -995,20 +1008,17 @@ enum si_alt_hiz_logic {
    ALT_HIZ_LOGIC_ON,
 };
 
-template <si_is_draw_vertex_state IS_DRAW_VERTEX_STATE> ALWAYS_INLINE
-static bool num_instanced_prims_less_than(const struct pipe_draw_indirect_info *indirect,
-                                          enum mesa_prim prim,
-                                          unsigned min_vertex_count,
-                                          unsigned instance_count,
-                                          unsigned num_prims,
-                                          uint8_t vertices_per_patch)
+template <si_is_draw_vertex_state IS_DRAW_VERTEX_STATE>
+ALWAYS_INLINE static bool
+num_instanced_prims_less_than(const struct pipe_draw_indirect_info *indirect, enum mesa_prim prim,
+                              unsigned min_vertex_count, unsigned instance_count,
+                              unsigned num_prims, uint8_t vertices_per_patch)
 {
    if (IS_DRAW_VERTEX_STATE)
       return 0;
 
    if (indirect) {
-      return indirect->buffer ||
-             (instance_count > 1 && indirect->count_from_stream_output);
+      return indirect->buffer || (instance_count > 1 && indirect->count_from_stream_output);
    } else {
       return instance_count > 1 &&
              si_num_prims_for_vertices(prim, min_vertex_count, vertices_per_patch) < num_prims;
@@ -1016,11 +1026,11 @@ static bool num_instanced_prims_less_than(const struct pipe_draw_indirect_info *
 }
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS,
-          si_is_draw_vertex_state IS_DRAW_VERTEX_STATE> ALWAYS_INLINE
-static unsigned si_get_ia_multi_vgt_param(struct si_context *sctx,
-                                          const struct pipe_draw_indirect_info *indirect,
-                                          enum mesa_prim prim, unsigned instance_count,
-                                          bool primitive_restart, unsigned min_vertex_count)
+          si_is_draw_vertex_state IS_DRAW_VERTEX_STATE>
+ALWAYS_INLINE static unsigned
+si_get_ia_multi_vgt_param(struct si_context *sctx, const struct pipe_draw_indirect_info *indirect,
+                          enum mesa_prim prim, unsigned instance_count, bool primitive_restart,
+                          unsigned min_vertex_count)
 {
    union si_vgt_param_key key = sctx->ia_multi_vgt_param_key;
    unsigned primgroup_size;
@@ -1035,19 +1045,18 @@ static unsigned si_get_ia_multi_vgt_param(struct si_context *sctx,
    }
 
    key.u.prim = prim;
-   key.u.uses_instancing = !IS_DRAW_VERTEX_STATE &&
-                           ((indirect && indirect->buffer) || instance_count > 1);
+   key.u.uses_instancing =
+      !IS_DRAW_VERTEX_STATE && ((indirect && indirect->buffer) || instance_count > 1);
    if (GFX_VERSION == GFX7 || GFX_VERSION == GFX8) {
       key.u.multi_instances_smaller_than_primgroup =
-         num_instanced_prims_less_than<IS_DRAW_VERTEX_STATE>(indirect, prim, min_vertex_count,
-                                                             instance_count, primgroup_size,
-                                                             sctx->patch_vertices);
+         num_instanced_prims_less_than<IS_DRAW_VERTEX_STATE>(
+            indirect, prim, min_vertex_count, instance_count, primgroup_size, sctx->patch_vertices);
    } else {
       key.u.multi_instances_smaller_than_primgroup = 0;
    }
    key.u.primitive_restart = !IS_DRAW_VERTEX_STATE && primitive_restart;
-   key.u.count_from_stream_output = !IS_DRAW_VERTEX_STATE && indirect &&
-                                    indirect->count_from_stream_output;
+   key.u.count_from_stream_output =
+      !IS_DRAW_VERTEX_STATE && indirect && indirect->count_from_stream_output;
    key.u.line_stipple_enabled = si_is_line_stipple_enabled(sctx);
 
    ia_multi_vgt_param =
@@ -1055,18 +1064,17 @@ static unsigned si_get_ia_multi_vgt_param(struct si_context *sctx,
 
    if (HAS_GS) {
       /* GS requirement. */
-      if (GFX_VERSION <= GFX8 &&
-          SI_GS_PER_ES / primgroup_size >= sctx->screen->gs_table_depth - 3)
+      if (GFX_VERSION <= GFX8 && SI_GS_PER_ES / primgroup_size >= sctx->screen->gs_table_depth - 3)
          ia_multi_vgt_param |= S_028AA8_PARTIAL_ES_WAVE_ON(1);
 
       /* GS hw bug with single-primitive instances and SWITCH_ON_EOI.
        * The hw doc says all multi-SE chips are affected, but Vulkan
        * only applies it to Hawaii. Do what Vulkan does.
        */
-      if (GFX_VERSION == GFX7 &&
-          sctx->family == CHIP_HAWAII && G_028AA8_SWITCH_ON_EOI(ia_multi_vgt_param) &&
-          num_instanced_prims_less_than<IS_DRAW_VERTEX_STATE>(indirect, prim, min_vertex_count,
-                                                              instance_count, 2, sctx->patch_vertices)) {
+      if (GFX_VERSION == GFX7 && sctx->family == CHIP_HAWAII &&
+          G_028AA8_SWITCH_ON_EOI(ia_multi_vgt_param) &&
+          num_instanced_prims_less_than<IS_DRAW_VERTEX_STATE>(
+             indirect, prim, min_vertex_count, instance_count, 2, sctx->patch_vertices)) {
          /* The cache flushes should have been emitted already. */
          assert(sctx->barrier_flags == 0);
          sctx->barrier_flags = AC_BARRIER_VGT_FLUSH;
@@ -1078,8 +1086,9 @@ static unsigned si_get_ia_multi_vgt_param(struct si_context *sctx,
 }
 
 /* rast_prim is the primitive type after GS. */
-template<amd_gfx_level GFX_VERSION, si_has_gs HAS_GS, si_has_ngg NGG> ALWAYS_INLINE
-static void si_emit_rasterizer_prim_state(struct si_context *sctx)
+template <amd_gfx_level GFX_VERSION, si_has_gs HAS_GS, si_has_ngg NGG>
+ALWAYS_INLINE static void
+si_emit_rasterizer_prim_state(struct si_context *sctx)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
@@ -1090,8 +1099,7 @@ static void si_emit_rasterizer_prim_state(struct si_context *sctx)
        * reset the stipple pattern at each packet (line strips, line loops).
        */
       enum mesa_prim rast_prim = sctx->current_rast_prim;
-      bool reset_per_prim = rast_prim == MESA_PRIM_LINES ||
-                            rast_prim == MESA_PRIM_LINES_ADJACENCY;
+      bool reset_per_prim = rast_prim == MESA_PRIM_LINES || rast_prim == MESA_PRIM_LINES_ADJACENCY;
       /* 0 = no reset, 1 = reset per prim, 2 = reset per packet */
       if (GFX_VERSION >= GFX12) {
          radeon_opt_set_context_reg(R_028A44_PA_SC_LINE_STIPPLE_RESET,
@@ -1100,10 +1108,9 @@ static void si_emit_rasterizer_prim_state(struct si_context *sctx)
       } else {
          struct si_state_rasterizer *rs = sctx->queued.named.rasterizer;
 
-         radeon_opt_set_context_reg(R_028A0C_PA_SC_LINE_STIPPLE,
-                                    AC_TRACKED_PA_SC_LINE_STIPPLE,
-                                    rs->pa_sc_line_stipple |
-                                    S_028A0C_AUTO_RESET_CNTL(reset_per_prim ? 1 : 2));
+         radeon_opt_set_context_reg(
+            R_028A0C_PA_SC_LINE_STIPPLE, AC_TRACKED_PA_SC_LINE_STIPPLE,
+            rs->pa_sc_line_stipple | S_028A0C_AUTO_RESET_CNTL(reset_per_prim ? 1 : 2));
       }
    }
 
@@ -1112,8 +1119,8 @@ static void si_emit_rasterizer_prim_state(struct si_context *sctx)
          radeon_opt_set_uconfig_reg(R_030998_VGT_GS_OUT_PRIM_TYPE,
                                     AC_TRACKED_VGT_GS_OUT_PRIM_TYPE_UCONFIG, sctx->gs_out_prim);
       } else {
-         radeon_opt_set_context_reg(R_028A6C_VGT_GS_OUT_PRIM_TYPE,
-                                    AC_TRACKED_VGT_GS_OUT_PRIM_TYPE, sctx->gs_out_prim);
+         radeon_opt_set_context_reg(R_028A6C_VGT_GS_OUT_PRIM_TYPE, AC_TRACKED_VGT_GS_OUT_PRIM_TYPE,
+                                    sctx->gs_out_prim);
       }
    }
 
@@ -1125,7 +1132,8 @@ static void si_emit_rasterizer_prim_state(struct si_context *sctx)
 
 #if GFX_VER == 6 /* declare this function only once because it handles all chips. */
 
-void si_emit_rasterizer_prim_state_for_mesh(struct si_context *sctx)
+void
+si_emit_rasterizer_prim_state_for_mesh(struct si_context *sctx)
 {
    switch (sctx->screen->info.gfx_level) {
    case GFX10_3:
@@ -1154,8 +1162,9 @@ void si_emit_rasterizer_prim_state_for_mesh(struct si_context *sctx)
 #endif
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
-          si_is_draw_vertex_state IS_DRAW_VERTEX_STATE, si_has_sh_pairs_packed HAS_SH_PAIRS_PACKED> ALWAYS_INLINE
-static void si_emit_vs_state(struct si_context *sctx, unsigned index_size)
+          si_is_draw_vertex_state IS_DRAW_VERTEX_STATE, si_has_sh_pairs_packed HAS_SH_PAIRS_PACKED>
+ALWAYS_INLINE static void
+si_emit_vs_state(struct si_context *sctx, unsigned index_size)
 {
    if (!IS_DRAW_VERTEX_STATE && sctx->num_vs_blit_sgprs) {
       /* Re-emit the state after we leave u_blitter. */
@@ -1165,7 +1174,8 @@ static void si_emit_vs_state(struct si_context *sctx, unsigned index_size)
    }
 
    unsigned vs_state = sctx->current_vs_state; /* all VS bits */
-   unsigned gs_state = sctx->current_gs_state; /* only GS and NGG bits; VS bits will be copied here */
+   unsigned gs_state =
+      sctx->current_gs_state; /* only GS and NGG bits; VS bits will be copied here */
 
    if (sctx->vs_uses_vs_state_indexed && index_size)
       vs_state |= ENCODE_FIELD(VS_STATE_INDEXED, 1);
@@ -1173,17 +1183,16 @@ static void si_emit_vs_state(struct si_context *sctx, unsigned index_size)
    /* Copy all state bits from vs_state to gs_state. */
    gs_state |= vs_state;
 
-   if (vs_state != sctx->last_vs_state ||
-       ((HAS_GS || NGG) && gs_state != sctx->last_gs_state)) {
+   if (vs_state != sctx->last_vs_state || ((HAS_GS || NGG) && gs_state != sctx->last_gs_state)) {
       struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
       /* These are all constant expressions. */
-      unsigned vs_base = si_get_user_data_base(GFX_VERSION, HAS_TESS, HAS_GS, NGG,
-                                               MESA_SHADER_VERTEX);
-      unsigned tes_base = si_get_user_data_base(GFX_VERSION, HAS_TESS, HAS_GS, NGG,
-                                                MESA_SHADER_TESS_EVAL);
-      unsigned gs_base = si_get_user_data_base(GFX_VERSION, HAS_TESS, HAS_GS, NGG,
-                                               MESA_SHADER_GEOMETRY);
+      unsigned vs_base =
+         si_get_user_data_base(GFX_VERSION, HAS_TESS, HAS_GS, NGG, MESA_SHADER_VERTEX);
+      unsigned tes_base =
+         si_get_user_data_base(GFX_VERSION, HAS_TESS, HAS_GS, NGG, MESA_SHADER_TESS_EVAL);
+      unsigned gs_base =
+         si_get_user_data_base(GFX_VERSION, HAS_TESS, HAS_GS, NGG, MESA_SHADER_GEOMETRY);
       unsigned gs_copy_base = R_00B130_SPI_SHADER_USER_DATA_VS_0;
 
       radeon_begin(cs);
@@ -1202,9 +1211,11 @@ static void si_emit_vs_state(struct si_context *sctx, unsigned index_size)
             radeon_set_or_push_gfx_sh_reg(gs_copy_base + SI_SGPR_VS_STATE_BITS * 4, gs_state);
       } else if (HAS_TESS) {
          radeon_set_or_push_gfx_sh_reg(vs_base + SI_SGPR_VS_STATE_BITS * 4, vs_state);
-         radeon_set_or_push_gfx_sh_reg(tes_base + SI_SGPR_VS_STATE_BITS * 4, NGG ? gs_state : vs_state);
+         radeon_set_or_push_gfx_sh_reg(tes_base + SI_SGPR_VS_STATE_BITS * 4,
+                                       NGG ? gs_state : vs_state);
       } else {
-         radeon_set_or_push_gfx_sh_reg(vs_base + SI_SGPR_VS_STATE_BITS * 4, NGG ? gs_state : vs_state);
+         radeon_set_or_push_gfx_sh_reg(vs_base + SI_SGPR_VS_STATE_BITS * 4,
+                                       NGG ? gs_state : vs_state);
       }
       radeon_end();
 
@@ -1214,9 +1225,10 @@ static void si_emit_vs_state(struct si_context *sctx, unsigned index_size)
    }
 }
 
-template <amd_gfx_level GFX_VERSION> ALWAYS_INLINE
-static bool si_prim_restart_index_changed(struct si_context *sctx, unsigned index_size,
-                                          bool primitive_restart, unsigned restart_index)
+template <amd_gfx_level GFX_VERSION>
+ALWAYS_INLINE static bool
+si_prim_restart_index_changed(struct si_context *sctx, unsigned index_size, bool primitive_restart,
+                              unsigned restart_index)
 {
    if (!primitive_restart)
       return false;
@@ -1244,18 +1256,18 @@ static bool si_prim_restart_index_changed(struct si_context *sctx, unsigned inde
 }
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS,
-          si_is_draw_vertex_state IS_DRAW_VERTEX_STATE> ALWAYS_INLINE
-static void si_emit_ia_multi_vgt_param(struct si_context *sctx,
-                                       const struct pipe_draw_indirect_info *indirect,
-                                       enum mesa_prim prim, unsigned instance_count,
-                                       bool primitive_restart, unsigned min_vertex_count)
+          si_is_draw_vertex_state IS_DRAW_VERTEX_STATE>
+ALWAYS_INLINE static void
+si_emit_ia_multi_vgt_param(struct si_context *sctx, const struct pipe_draw_indirect_info *indirect,
+                           enum mesa_prim prim, unsigned instance_count, bool primitive_restart,
+                           unsigned min_vertex_count)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    unsigned ia_multi_vgt_param;
 
    ia_multi_vgt_param =
-      si_get_ia_multi_vgt_param<GFX_VERSION, HAS_TESS, HAS_GS, IS_DRAW_VERTEX_STATE>
-         (sctx, indirect, prim, instance_count, primitive_restart, min_vertex_count);
+      si_get_ia_multi_vgt_param<GFX_VERSION, HAS_TESS, HAS_GS, IS_DRAW_VERTEX_STATE>(
+         sctx, indirect, prim, instance_count, primitive_restart, min_vertex_count);
 
    radeon_begin(cs);
    if (GFX_VERSION == GFX9) {
@@ -1264,31 +1276,30 @@ static void si_emit_ia_multi_vgt_param(struct si_context *sctx,
          BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, AC_TRACKED_IA_MULTI_VGT_PARAM_UCONFIG);
 
       radeon_opt_set_uconfig_reg_idx(R_030960_IA_MULTI_VGT_PARAM,
-                                     AC_TRACKED_IA_MULTI_VGT_PARAM_UCONFIG,
-                                     4, ia_multi_vgt_param);
+                                     AC_TRACKED_IA_MULTI_VGT_PARAM_UCONFIG, 4, ia_multi_vgt_param);
    } else if (GFX_VERSION >= GFX7) {
-      radeon_opt_set_context_reg_idx(R_028AA8_IA_MULTI_VGT_PARAM,
-                                     AC_TRACKED_IA_MULTI_VGT_PARAM, 1, ia_multi_vgt_param);
+      radeon_opt_set_context_reg_idx(R_028AA8_IA_MULTI_VGT_PARAM, AC_TRACKED_IA_MULTI_VGT_PARAM, 1,
+                                     ia_multi_vgt_param);
    } else {
-      radeon_opt_set_context_reg(R_028AA8_IA_MULTI_VGT_PARAM,
-                                 AC_TRACKED_IA_MULTI_VGT_PARAM, ia_multi_vgt_param);
+      radeon_opt_set_context_reg(R_028AA8_IA_MULTI_VGT_PARAM, AC_TRACKED_IA_MULTI_VGT_PARAM,
+                                 ia_multi_vgt_param);
    }
    radeon_end();
 }
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
-          si_is_draw_vertex_state IS_DRAW_VERTEX_STATE> ALWAYS_INLINE
-static void si_emit_draw_registers(struct si_context *sctx,
-                                   const struct pipe_draw_indirect_info *restrict indirect,
-                                   enum mesa_prim prim, unsigned index_size,
-                                   unsigned instance_count, bool primitive_restart,
-                                   unsigned restart_index, unsigned min_vertex_count)
+          si_is_draw_vertex_state IS_DRAW_VERTEX_STATE>
+ALWAYS_INLINE static void
+si_emit_draw_registers(struct si_context *sctx,
+                       const struct pipe_draw_indirect_info *restrict indirect, enum mesa_prim prim,
+                       unsigned index_size, unsigned instance_count, bool primitive_restart,
+                       unsigned restart_index, unsigned min_vertex_count)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
    if (GFX_VERSION <= GFX9) {
-      si_emit_ia_multi_vgt_param<GFX_VERSION, HAS_TESS, HAS_GS, IS_DRAW_VERTEX_STATE>
-         (sctx, indirect, prim, instance_count, primitive_restart, min_vertex_count);
+      si_emit_ia_multi_vgt_param<GFX_VERSION, HAS_TESS, HAS_GS, IS_DRAW_VERTEX_STATE>(
+         sctx, indirect, prim, instance_count, primitive_restart, min_vertex_count);
    }
 
    radeon_begin(cs);
@@ -1318,10 +1329,10 @@ static void si_emit_draw_registers(struct si_context *sctx,
          if (primitive_restart != sctx->last_primitive_restart_en) {
             radeon_set_uconfig_reg(R_03092C_GE_MULTI_PRIM_IB_RESET_EN,
                                    S_03092C_RESET_EN(primitive_restart) |
-                                   /* This disables primitive restart for non-indexed draws.
-                                    * By keeping this set, we don't have to unset RESET_EN
-                                    * for non-indexed draws. */
-                                   S_03092C_DISABLE_FOR_AUTO_INDEX(1));
+                                      /* This disables primitive restart for non-indexed draws.
+                                       * By keeping this set, we don't have to unset RESET_EN
+                                       * for non-indexed draws. */
+                                      S_03092C_DISABLE_FOR_AUTO_INDEX(1));
             sctx->last_primitive_restart_en = primitive_restart;
          }
          if (si_prim_restart_index_changed<GFX_VERSION>(sctx, index_size, primitive_restart,
@@ -1360,10 +1371,8 @@ static void si_emit_draw_registers(struct si_context *sctx,
 }
 
 static ALWAYS_INLINE void
-gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx,
-                                   struct radeon_cmdbuf *cs,
-                                   unsigned *num_regs,
-                                   struct ac_gfx11_reg_pair *reg_pairs)
+gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, struct radeon_cmdbuf *cs,
+                                   unsigned *num_regs, struct ac_gfx11_reg_pair *reg_pairs)
 {
    unsigned reg_count = *num_regs;
 
@@ -1382,8 +1391,8 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx,
       return;
    }
 
-   unsigned packet = reg_count <= 14 ? PKT3_SET_SH_REG_PAIRS_PACKED_N :
-                                       PKT3_SET_SH_REG_PAIRS_PACKED;
+   unsigned packet =
+      reg_count <= 14 ? PKT3_SET_SH_REG_PAIRS_PACKED_N : PKT3_SET_SH_REG_PAIRS_PACKED;
    unsigned padded_reg_count = align(reg_count, 2);
 
    radeon_begin(cs);
@@ -1405,19 +1414,21 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx,
    radeon_end();
 }
 
-#define gfx12_emit_buffered_sh_regs_inline(num_regs, regs, reset_filter_cam) do { \
-   unsigned __reg_count = *(num_regs); \
-   if (__reg_count) { \
-      radeon_emit(PKT3(PKT3_SET_SH_REG_PAIRS, __reg_count * 2 - 1, 0) | \
-                  PKT3_RESET_FILTER_CAM_S(reset_filter_cam)); \
-      radeon_emit_array(regs, __reg_count * 2); \
-      *(num_regs) = 0; \
-   } \
-} while (0)
+#define gfx12_emit_buffered_sh_regs_inline(num_regs, regs, reset_filter_cam)                       \
+   do {                                                                                            \
+      unsigned __reg_count = *(num_regs);                                                          \
+      if (__reg_count) {                                                                           \
+         radeon_emit(PKT3(PKT3_SET_SH_REG_PAIRS, __reg_count * 2 - 1, 0) |                         \
+                     PKT3_RESET_FILTER_CAM_S(reset_filter_cam));                                   \
+         radeon_emit_array(regs, __reg_count * 2);                                                 \
+         *(num_regs) = 0;                                                                          \
+      }                                                                                            \
+   } while (0)
 
 #if GFX_VER == 6 /* declare this function only once because there is only one variant. */
 
-void si_emit_buffered_compute_sh_regs(struct si_context *sctx, struct radeon_cmdbuf *cs)
+void
+si_emit_buffered_compute_sh_regs(struct si_context *sctx, struct radeon_cmdbuf *cs)
 {
    if (sctx->gfx_level >= GFX12) {
       radeon_begin(cs);
@@ -1432,7 +1443,8 @@ void si_emit_buffered_compute_sh_regs(struct si_context *sctx, struct radeon_cmd
 }
 
 /* Used by mesh pipeline only. */
-void si_emit_buffered_gfx_sh_regs_for_mesh(struct si_context *sctx)
+void
+si_emit_buffered_gfx_sh_regs_for_mesh(struct si_context *sctx)
 {
    if (sctx->gfx_level >= GFX12) {
       radeon_begin(&sctx->gfx_cs);
@@ -1440,42 +1452,42 @@ void si_emit_buffered_gfx_sh_regs_for_mesh(struct si_context *sctx)
                                          sctx->buffered_gfx_sh_regs.gfx12.regs, true);
       radeon_end();
    } else {
-      gfx11_emit_buffered_sh_regs_inline(sctx, &sctx->gfx_cs,
-                                         &sctx->buffered_gfx_sh_regs.num,
+      gfx11_emit_buffered_sh_regs_inline(sctx, &sctx->gfx_cs, &sctx->buffered_gfx_sh_regs.num,
                                          sctx->buffered_gfx_sh_regs.gfx11.regs);
    }
 }
 
 #endif
 
-#define radeon_emit_alt_hiz_logic() do { \
-   static_assert(GFX_VERSION == GFX12 || !ALT_HIZ_LOGIC, ""); \
-   if (GFX_VERSION == GFX12 && ALT_HIZ_LOGIC) \
-      radeon_emit_alt_hiz_packets(); \
-} while (0)
+#define radeon_emit_alt_hiz_logic()                                                                \
+   do {                                                                                            \
+      static_assert(GFX_VERSION == GFX12 || !ALT_HIZ_LOGIC, "");                                   \
+      if (GFX_VERSION == GFX12 && ALT_HIZ_LOGIC)                                                   \
+         radeon_emit_alt_hiz_packets();                                                            \
+   } while (0)
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
           si_is_draw_vertex_state IS_DRAW_VERTEX_STATE, si_has_sh_pairs_packed HAS_SH_PAIRS_PACKED,
-          si_alt_hiz_logic ALT_HIZ_LOGIC> ALWAYS_INLINE
-static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw_info *restrict info,
-                                 unsigned drawid_base,
-                                 const struct pipe_draw_indirect_info *restrict indirect,
-                                 const struct pipe_draw_start_count_bias *restrict draws,
-                                 unsigned num_draws,
-                                 struct pipe_resource *restrict indexbuf, unsigned index_size,
-                                 unsigned index_offset, unsigned instance_count)
+          si_alt_hiz_logic ALT_HIZ_LOGIC>
+ALWAYS_INLINE static void
+si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw_info *restrict info,
+                     unsigned drawid_base, const struct pipe_draw_indirect_info *restrict indirect,
+                     const struct pipe_draw_start_count_bias *restrict draws, unsigned num_draws,
+                     struct pipe_resource *restrict indexbuf, unsigned index_size,
+                     unsigned index_offset, unsigned instance_count)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
    if (unlikely(si_is_sqtt_active(sctx))) {
-      si_sqtt_write_event_marker(sctx, &sctx->gfx_cs, sctx->sqtt.next_event,
-                                 UINT_MAX, UINT_MAX, UINT_MAX);
+      si_sqtt_write_event_marker(sctx, &sctx->gfx_cs, sctx->sqtt.next_event, UINT_MAX, UINT_MAX,
+                                 UINT_MAX);
    }
 
    uint32_t use_opaque = 0;
 
    if (!IS_DRAW_VERTEX_STATE && indirect && indirect->count_from_stream_output) {
-      struct si_streamout_target *t = (struct si_streamout_target *)indirect->count_from_stream_output;
+      struct si_streamout_target *t =
+         (struct si_streamout_target *)indirect->count_from_stream_output;
 
       radeon_begin(cs);
       radeon_set_context_reg(R_028B30_VGT_STRMOUT_DRAW_OPAQUE_VERTEX_STRIDE, t->stride);
@@ -1485,14 +1497,15 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          /* Use PKT3_LOAD_CONTEXT_REG_INDEX instead of si_cp_copy_data to support state shadowing. */
          uint64_t va = t->buf_filled_size->gpu_address + t->buf_filled_size_draw_count_offset;
 
-         // TODO: GFX12: This may be discarded by PFP if the shadow base address is provided by the MQD.
-         ac_emit_cp_load_context_reg_index(&cs->current,
-                                           R_028B2C_VGT_STRMOUT_DRAW_OPAQUE_BUFFER_FILLED_SIZE,
-                                           1, va, false);
+         // TODO: GFX12: This may be discarded by PFP if the shadow base address is provided by the
+         // MQD.
+         ac_emit_cp_load_context_reg_index(
+            &cs->current, R_028B2C_VGT_STRMOUT_DRAW_OPAQUE_BUFFER_FILLED_SIZE, 1, va, false);
       } else {
          si_cp_copy_data(sctx, &sctx->gfx_cs, COPY_DATA_REG, NULL,
-                         R_028B2C_VGT_STRMOUT_DRAW_OPAQUE_BUFFER_FILLED_SIZE >> 2, COPY_DATA_SRC_MEM,
-                         t->buf_filled_size, t->buf_filled_size_draw_count_offset);
+                         R_028B2C_VGT_STRMOUT_DRAW_OPAQUE_BUFFER_FILLED_SIZE >> 2,
+                         COPY_DATA_SRC_MEM, t->buf_filled_size,
+                         t->buf_filled_size_draw_count_offset);
       }
       use_opaque = S_0287F0_USE_OPAQUE(1);
       indirect = NULL;
@@ -1508,13 +1521,11 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
       /* Workaround for incorrect stats with adjacent primitive types
        * (see PAL's waDisableInstancePacking).
        */
-      if (sctx->num_pipeline_stat_queries &&
-          sctx->shader.gs.cso == NULL &&
+      if (sctx->num_pipeline_stat_queries && sctx->shader.gs.cso == NULL &&
           (instance_count > 1 || indirect) &&
-          (1 << info->mode) & (1 << MESA_PRIM_LINES_ADJACENCY |
-                               1 << MESA_PRIM_LINE_STRIP_ADJACENCY |
-                               1 << MESA_PRIM_TRIANGLES_ADJACENCY |
-                               1 << MESA_PRIM_TRIANGLE_STRIP_ADJACENCY)) {
+          (1 << info->mode) &
+             (1 << MESA_PRIM_LINES_ADJACENCY | 1 << MESA_PRIM_LINE_STRIP_ADJACENCY |
+              1 << MESA_PRIM_TRIANGLES_ADJACENCY | 1 << MESA_PRIM_TRIANGLE_STRIP_ADJACENCY)) {
          disable_instance_packing = true;
       }
    }
@@ -1538,8 +1549,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
 
          if (GFX_VERSION <= GFX7 && UTIL_ARCH_BIG_ENDIAN) {
             /* GFX7 doesn't support ubyte indices. */
-            index_type |= index_size == 2 ? V_028A7C_VGT_DMA_SWAP_16_BIT
-                                          : V_028A7C_VGT_DMA_SWAP_32_BIT;
+            index_type |=
+               index_size == 2 ? V_028A7C_VGT_DMA_SWAP_16_BIT : V_028A7C_VGT_DMA_SWAP_32_BIT;
          }
 
          if (GFX_VERSION >= GFX9) {
@@ -1580,13 +1591,13 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
       }
    }
 
-   unsigned sh_base_reg = si_get_user_data_base(GFX_VERSION, HAS_TESS, HAS_GS, NGG,
-                                                MESA_SHADER_VERTEX);
+   unsigned sh_base_reg =
+      si_get_user_data_base(GFX_VERSION, HAS_TESS, HAS_GS, NGG, MESA_SHADER_VERTEX);
    bool render_cond_bit = sctx->render_cond_enabled;
    const unsigned tracked_base_vertex_reg =
-      HAS_TESS ? AC_TRACKED_SPI_SHADER_USER_DATA_LS__BASE_VERTEX :
-      HAS_GS || NGG ? AC_TRACKED_SPI_SHADER_USER_DATA_ES__BASE_VERTEX :
-      AC_TRACKED_SPI_SHADER_USER_DATA_VS__BASE_VERTEX;
+      HAS_TESS        ? AC_TRACKED_SPI_SHADER_USER_DATA_LS__BASE_VERTEX
+      : HAS_GS || NGG ? AC_TRACKED_SPI_SHADER_USER_DATA_ES__BASE_VERTEX
+                      : AC_TRACKED_SPI_SHADER_USER_DATA_VS__BASE_VERTEX;
 
    if (!IS_DRAW_VERTEX_STATE && indirect) {
       assert(num_draws == 1);
@@ -1605,9 +1616,10 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
       }
 
       /* Invalidate tracked draw constants because DrawIndirect overwrites them. */
-      BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg); /* BaseVertex */
+      BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg);     /* BaseVertex */
       BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg + 1); /* DrawID */
-      BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg + 2); /* StartInstance */
+      BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask,
+                   tracked_base_vertex_reg + 2); /* StartInstance */
       sctx->last_instance_count = SI_INSTANCE_COUNT_UNKNOWN;
 
       radeon_emit(PKT3(PKT3_SET_BASE, 2, 0));
@@ -1632,8 +1644,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
       }
 
       if (!sctx->screen->has_draw_indirect_multi) {
-         radeon_emit(PKT3(index_size ? PKT3_DRAW_INDEX_INDIRECT : PKT3_DRAW_INDIRECT, 3,
-                          render_cond_bit));
+         radeon_emit(
+            PKT3(index_size ? PKT3_DRAW_INDEX_INDIRECT : PKT3_DRAW_INDIRECT, 3, render_cond_bit));
          radeon_emit(indirect->offset);
          radeon_emit((sh_base_reg + SI_SGPR_BASE_VERTEX * 4 - SI_SH_REG_OFFSET) >> 2);
          radeon_emit((sh_base_reg + SI_SGPR_START_INSTANCE * 4 - SI_SH_REG_OFFSET) >> 2);
@@ -1716,8 +1728,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                radeon_opt_set_sh_reg2(sh_base_reg + SI_SGPR_BASE_VERTEX * 4,
                                       tracked_base_vertex_reg, base_vertex, drawid_base);
             } else {
-               radeon_opt_set_sh_reg(sh_base_reg + SI_SGPR_BASE_VERTEX * 4,
-                                     tracked_base_vertex_reg, base_vertex);
+               radeon_opt_set_sh_reg(sh_base_reg + SI_SGPR_BASE_VERTEX * 4, tracked_base_vertex_reg,
+                                     base_vertex);
             }
          }
       }
@@ -1739,7 +1751,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          /* Re-emit draw constants after we leave u_blitter. */
          BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg); /* BaseVertex */
          BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg + 1); /* DrawID */
-         BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg + 2); /* StartInstance */
+         BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask,
+                      tracked_base_vertex_reg + 2); /* StartInstance */
 
          /* Blit VS doesn't use BASE_VERTEX, START_INSTANCE, and DRAWID. */
          radeon_set_sh_reg_seq(sh_base_reg + SI_SGPR_VS_BLIT_DATA * 4, sctx->num_vs_blit_sgprs);
@@ -1747,8 +1760,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
       }
 
       /* Don't update draw_id in the following code if it doesn't increment. */
-      bool increment_draw_id = !IS_DRAW_VERTEX_STATE && num_draws > 1 &&
-                               set_draw_id && info->increment_draw_id;
+      bool increment_draw_id =
+         !IS_DRAW_VERTEX_STATE && num_draws > 1 && set_draw_id && info->increment_draw_id;
 
       if (index_size) {
          /* NOT_EOP allows merging multiple draws into 1 wave, but only user VGPRs
@@ -1766,8 +1779,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
           *  else for (all draws);
           *
           */
-         bool index_bias_varies = !IS_DRAW_VERTEX_STATE && num_draws > 1 &&
-                                  info->index_bias_varies;
+         bool index_bias_varies = !IS_DRAW_VERTEX_STATE && num_draws > 1 && info->index_bias_varies;
 
          if (increment_draw_id) {
             if (index_bias_varies) {
@@ -1790,8 +1802,10 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                   radeon_emit_alt_hiz_logic();
                }
                if (num_draws > 1) {
-                  BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg); /* BaseVertex */
-                  BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg + 1); /* DrawID */
+                  BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask,
+                               tracked_base_vertex_reg); /* BaseVertex */
+                  BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask,
+                               tracked_base_vertex_reg + 1); /* DrawID */
                }
             } else {
                /* Only DrawID varies. */
@@ -1811,7 +1825,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                   radeon_emit_alt_hiz_logic();
                }
                if (num_draws > 1) {
-                  BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg + 1); /* DrawID */
+                  BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask,
+                               tracked_base_vertex_reg + 1); /* DrawID */
                }
             }
          } else {
@@ -1833,7 +1848,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                   radeon_emit_alt_hiz_logic();
                }
                if (num_draws > 1) {
-                  BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg); /* BaseVertex */
+                  BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask,
+                               tracked_base_vertex_reg); /* BaseVertex */
                }
             } else {
                /* DrawID and BaseVertex are constant. */
@@ -1864,8 +1880,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
             }
          }
       } else {
-         if (sctx->screen->info.has_draw_opaque_ge_bug && !IS_DRAW_VERTEX_STATE &&
-             indirect && indirect->count_from_stream_output) {
+         if (sctx->screen->info.has_draw_opaque_ge_bug && !IS_DRAW_VERTEX_STATE && indirect &&
+             indirect->count_from_stream_output) {
             /* DrawTransformFeedback requires 3 SQ_NON_EVENTs after the packet. */
             assert(num_draws == 1);
 
@@ -1893,8 +1909,10 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                radeon_emit_alt_hiz_logic();
             }
             if (num_draws > 1 && (IS_DRAW_VERTEX_STATE || !sctx->num_vs_blit_sgprs)) {
-               BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg); /* BaseVertex */
-               BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg + 1); /* DrawID */
+               BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask,
+                            tracked_base_vertex_reg); /* BaseVertex */
+               BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask,
+                            tracked_base_vertex_reg + 1); /* DrawID */
             }
          } else {
             for (unsigned i = 0; i < num_draws; i++) {
@@ -1908,23 +1926,24 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                radeon_emit_alt_hiz_logic();
             }
             if (num_draws > 1 && (IS_DRAW_VERTEX_STATE || !sctx->num_vs_blit_sgprs)) {
-               BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg); /* BaseVertex */
+               BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask,
+                            tracked_base_vertex_reg); /* BaseVertex */
             }
          }
       }
    }
 
    if (GFX_VERSION >= GFX9 && unlikely(si_is_sqtt_active(sctx)))
-     radeon_event_write(V_028A90_THREAD_TRACE_MARKER);
+      radeon_event_write(V_028A90_THREAD_TRACE_MARKER);
    radeon_end();
 }
 
 /* Return false if not bound. */
-template<amd_gfx_level GFX_VERSION>
-static void ALWAYS_INLINE si_set_vb_descriptor(struct si_vertex_elements *velems,
-                                               const struct pipe_vertex_buffer *vb,
-                                               unsigned index, /* vertex element index */
-                                               uint32_t *desc, uint32_t *format_dword) /* where to upload descriptors */
+template <amd_gfx_level GFX_VERSION>
+static void ALWAYS_INLINE
+si_set_vb_descriptor(struct si_vertex_elements *velems, const struct pipe_vertex_buffer *vb,
+                     unsigned index,                         /* vertex element index */
+                     uint32_t *desc, uint32_t *format_dword) /* where to upload descriptors */
 {
    struct si_resource *buf = si_resource(vb->buffer.resource);
    int64_t offset = (int64_t)((int)vb->buffer_offset) + velems->elem[index].src_offset;
@@ -1950,8 +1969,7 @@ static void ALWAYS_INLINE si_set_vb_descriptor(struct si_vertex_elements *velems
       desc[0] = va;
       desc[1] = S_008F04_BASE_ADDRESS_HI(va >> 32) | S_008F04_NUM_RECORDS_1(num_records);
       desc[2] = num_records >> 7;
-      desc[3] = S_008F0C_NUM_RECORDS_3(num_records >> 39) |
-                S_008F0C_STRIDE(stride) |
+      desc[3] = S_008F0C_NUM_RECORDS_3(num_records >> 39) | S_008F0C_STRIDE(stride) |
                 /* 0: oob = total_offset + payload > numRecords
                  * 1: oob = total_offset + payload > numRecords || offset + payload > stride */
                 S_008F0C_OOB_SELECT_GFX13(0);
@@ -1966,9 +1984,10 @@ static void ALWAYS_INLINE si_set_vb_descriptor(struct si_vertex_elements *velems
 
 #if GFX_VER == 6 /* declare this function only once because it supports all chips. */
 
-void si_set_vertex_buffer_descriptor(struct si_screen *sscreen, struct si_vertex_elements *velems,
-                                     const struct pipe_vertex_buffer *vb, unsigned element_index,
-                                     uint32_t *out, uint32_t *format_dword)
+void
+si_set_vertex_buffer_descriptor(struct si_screen *sscreen, struct si_vertex_elements *velems,
+                                const struct pipe_vertex_buffer *vb, unsigned element_index,
+                                uint32_t *out, uint32_t *format_dword)
 {
    switch (sscreen->info.gfx_level) {
    case GFX6:
@@ -2011,9 +2030,9 @@ void si_set_vertex_buffer_descriptor(struct si_screen *sscreen, struct si_vertex
 
 #endif
 
-template<util_popcnt POPCNT>
-static ALWAYS_INLINE unsigned get_next_vertex_state_elem(struct pipe_vertex_state *state,
-                                                         uint32_t *partial_velem_mask)
+template <util_popcnt POPCNT>
+static ALWAYS_INLINE unsigned
+get_next_vertex_state_elem(struct pipe_vertex_state *state, uint32_t *partial_velem_mask)
 {
    unsigned semantic_index = u_bit_scan(partial_velem_mask);
    assert(state->input.full_velem_mask & BITFIELD_BIT(semantic_index));
@@ -2021,8 +2040,9 @@ static ALWAYS_INLINE unsigned get_next_vertex_state_elem(struct pipe_vertex_stat
    return util_bitcount_fast<POPCNT>(state->input.full_velem_mask & BITFIELD_MASK(semantic_index));
 }
 
-template<amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG>
-static unsigned get_vb_descriptor_sgpr_ptr_offset(void)
+template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG>
+static unsigned
+get_vb_descriptor_sgpr_ptr_offset(void)
 {
    /* Find the location of the VB descriptor pointer. */
    unsigned dw_offset = SI_VS_NUM_USER_SGPR;
@@ -2036,10 +2056,11 @@ static unsigned get_vb_descriptor_sgpr_ptr_offset(void)
 }
 
 template <amd_gfx_level GFX_VERSION, si_is_draw_vertex_state IS_DRAW_VERTEX_STATE,
-          util_popcnt POPCNT> ALWAYS_INLINE
-static unsigned si_emit_VB_descriptors(struct si_context *sctx, struct si_vertex_state *vstate,
-                                       uint32_t *partial_velem_mask, struct si_vertex_elements *velems,
-                                       unsigned sh_base, unsigned count_in_user_sgprs)
+          util_popcnt POPCNT>
+ALWAYS_INLINE static unsigned
+si_emit_VB_descriptors(struct si_context *sctx, struct si_vertex_state *vstate,
+                       uint32_t *partial_velem_mask, struct si_vertex_elements *velems,
+                       unsigned sh_base, unsigned count_in_user_sgprs)
 {
    unsigned i = 0;
 
@@ -2073,7 +2094,8 @@ static unsigned si_emit_VB_descriptors(struct si_context *sctx, struct si_vertex
       /* the first iteration always executes */
       do {
          if (IS_DRAW_VERTEX_STATE) {
-            unsigned velem_index = get_next_vertex_state_elem<POPCNT>(&vstate->b, partial_velem_mask);
+            unsigned velem_index =
+               get_next_vertex_state_elem<POPCNT>(&vstate->b, partial_velem_mask);
             uint32_t *desc = &vstate->descriptors[velem_index * 5];
 
             radeon_emit_array(desc, 4);
@@ -2109,7 +2131,8 @@ static unsigned si_emit_VB_descriptors(struct si_context *sctx, struct si_vertex
       /* The first iteration always executes. */
       do {
          if (IS_DRAW_VERTEX_STATE) {
-            unsigned velem_index = get_next_vertex_state_elem<POPCNT>(&vstate->b, partial_velem_mask);
+            unsigned velem_index =
+               get_next_vertex_state_elem<POPCNT>(&vstate->b, partial_velem_mask);
 
             radeon_emit_array(&vstate->descriptors[velem_index * 4], 4);
          } else {
@@ -2129,10 +2152,11 @@ static unsigned si_emit_VB_descriptors(struct si_context *sctx, struct si_vertex
 }
 
 template <amd_gfx_level GFX_VERSION, si_is_draw_vertex_state IS_DRAW_VERTEX_STATE,
-          util_popcnt POPCNT> ALWAYS_INLINE
-static void si_upload_VB_descriptors(struct si_context *sctx, struct si_vertex_state *vstate,
-                                     uint32_t *partial_velem_mask, struct si_vertex_elements *velems,
-                                     uint32_t *ptr, unsigned i, unsigned count)
+          util_popcnt POPCNT>
+ALWAYS_INLINE static void
+si_upload_VB_descriptors(struct si_context *sctx, struct si_vertex_state *vstate,
+                         uint32_t *partial_velem_mask, struct si_vertex_elements *velems,
+                         uint32_t *ptr, unsigned i, unsigned count)
 {
    if (GFX_VERSION >= GFX13) {
       /* The layout is the same as user SGPRs for each group of 4. */
@@ -2144,13 +2168,14 @@ static void si_upload_VB_descriptors(struct si_context *sctx, struct si_vertex_s
          unsigned j = 0;
          do {
             if (IS_DRAW_VERTEX_STATE) {
-               unsigned index = get_next_vertex_state_elem<POPCNT>(&vstate->b, partial_velem_mask) * 5;
+               unsigned index =
+                  get_next_vertex_state_elem<POPCNT>(&vstate->b, partial_velem_mask) * 5;
                memcpy(ptr, &vstate->descriptors[index], 16);
                *format_dword = vstate->descriptors[index + 4];
             } else {
                unsigned vbo_index = velems->vertex_buffer_index[i];
-               si_set_vb_descriptor<GFX_VERSION>(velems, &sctx->vertex_buffer[vbo_index],
-                                                 i, ptr, format_dword);
+               si_set_vb_descriptor<GFX_VERSION>(velems, &sctx->vertex_buffer[vbo_index], i, ptr,
+                                                 format_dword);
             }
             ptr += 4;
             format_dword--;
@@ -2162,11 +2187,13 @@ static void si_upload_VB_descriptors(struct si_context *sctx, struct si_vertex_s
       /* The first iteration always executes. */
       do {
          if (IS_DRAW_VERTEX_STATE) {
-            unsigned velem_index = get_next_vertex_state_elem<POPCNT>(&vstate->b, partial_velem_mask);
+            unsigned velem_index =
+               get_next_vertex_state_elem<POPCNT>(&vstate->b, partial_velem_mask);
             memcpy(ptr, &vstate->descriptors[velem_index * 4], 16);
          } else {
             unsigned vbo_index = velems->vertex_buffer_index[i];
-            si_set_vb_descriptor<GFX_VERSION>(velems, &sctx->vertex_buffer[vbo_index], i, ptr, NULL);
+            si_set_vb_descriptor<GFX_VERSION>(velems, &sctx->vertex_buffer[vbo_index], i, ptr,
+                                              NULL);
          }
          ptr += 4;
          i++;
@@ -2176,16 +2203,15 @@ static void si_upload_VB_descriptors(struct si_context *sctx, struct si_vertex_s
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
           si_is_draw_vertex_state IS_DRAW_VERTEX_STATE, si_has_sh_pairs_packed HAS_SH_PAIRS_PACKED,
-          util_popcnt POPCNT> ALWAYS_INLINE
-static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
-                                                  struct pipe_vertex_state *state,
-                                                  uint32_t partial_velem_mask)
+          util_popcnt POPCNT>
+ALWAYS_INLINE static bool
+si_upload_and_prefetch_VB_descriptors(struct si_context *sctx, struct pipe_vertex_state *state,
+                                      uint32_t partial_velem_mask)
 {
    struct si_vertex_state *vstate = (struct si_vertex_state *)state;
-   unsigned count = IS_DRAW_VERTEX_STATE ? util_bitcount_fast<POPCNT>(partial_velem_mask) :
-                                           sctx->num_vertex_elements;
-   unsigned sh_base = si_get_user_data_base(GFX_VERSION, HAS_TESS, HAS_GS, NGG,
-                                            MESA_SHADER_VERTEX);
+   unsigned count = IS_DRAW_VERTEX_STATE ? util_bitcount_fast<POPCNT>(partial_velem_mask)
+                                         : sctx->num_vertex_elements;
+   unsigned sh_base = si_get_user_data_base(GFX_VERSION, HAS_TESS, HAS_GS, NGG, MESA_SHADER_VERTEX);
    unsigned vb_desc_ptr_offset =
       sh_base + get_vb_descriptor_sgpr_ptr_offset<GFX_VERSION, HAS_TESS, HAS_GS, NGG>();
    unsigned num_vbos_in_user_sgprs = si_num_vbos_in_user_sgprs_inline(GFX_VERSION);
@@ -2197,9 +2223,8 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
       assert(IS_DRAW_VERTEX_STATE || !sctx->vertex_elements_but_no_buffers);
 
       struct si_vertex_elements *velems = sctx->vertex_elements;
-      unsigned alloc_size = IS_DRAW_VERTEX_STATE ?
-                               vstate->velems.vb_desc_list_alloc_size :
-                               velems->vb_desc_list_alloc_size;
+      unsigned alloc_size = IS_DRAW_VERTEX_STATE ? vstate->velems.vb_desc_list_alloc_size
+                                                 : velems->vb_desc_list_alloc_size;
       uint64_t vb_descriptors_address = 0;
       uint32_t *ptr;
 
@@ -2223,7 +2248,8 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
 
          /* GFX6 doesn't support the L2 prefetch. */
          if (GFX_VERSION >= GFX7)
-            si_cp_dma_prefetch_inline<GFX_VERSION>(&sctx->gfx_cs, vb_descriptors_address, alloc_size);
+            si_cp_dma_prefetch_inline<GFX_VERSION>(&sctx->gfx_cs, vb_descriptors_address,
+                                                   alloc_size);
       }
 
       unsigned count_in_user_sgprs = MIN2(count, num_vbos_in_user_sgprs);
@@ -2231,7 +2257,7 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
 
       if (count_in_user_sgprs) {
          i = si_emit_VB_descriptors<GFX_VERSION, IS_DRAW_VERTEX_STATE, POPCNT>(
-                  sctx, vstate, &partial_velem_mask, velems, sh_base, count_in_user_sgprs);
+            sctx, vstate, &partial_velem_mask, velems, sh_base, count_in_user_sgprs);
       }
 
       if (IS_DRAW_VERTEX_STATE ? partial_velem_mask : alloc_size) {
@@ -2240,7 +2266,7 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
          radeon_end();
 
          si_upload_VB_descriptors<GFX_VERSION, IS_DRAW_VERTEX_STATE, POPCNT>(
-                  sctx, vstate, &partial_velem_mask, velems, ptr, i, count);
+            sctx, vstate, &partial_velem_mask, velems, ptr, i, count);
       }
 
       if (IS_DRAW_VERTEX_STATE) {
@@ -2260,10 +2286,11 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
    return true;
 }
 
-static void si_get_draw_start_count(struct si_context *sctx, const struct pipe_draw_info *info,
-                                    const struct pipe_draw_indirect_info *indirect,
-                                    const struct pipe_draw_start_count_bias *draws,
-                                    unsigned num_draws, unsigned *start, unsigned *count)
+static void
+si_get_draw_start_count(struct si_context *sctx, const struct pipe_draw_info *info,
+                        const struct pipe_draw_indirect_info *indirect,
+                        const struct pipe_draw_start_count_bias *draws, unsigned num_draws,
+                        unsigned *start, unsigned *count)
 {
    if (indirect && !indirect->count_from_stream_output) {
       unsigned indirect_count;
@@ -2273,10 +2300,9 @@ static void si_get_draw_start_count(struct si_context *sctx, const struct pipe_d
       unsigned *data;
 
       if (indirect->indirect_draw_count) {
-         data = (unsigned*)
-                pipe_buffer_map_range(&sctx->b, indirect->indirect_draw_count,
-                                      indirect->indirect_draw_count_offset, sizeof(unsigned),
-                                      PIPE_MAP_READ, &transfer);
+         data = (unsigned *)pipe_buffer_map_range(&sctx->b, indirect->indirect_draw_count,
+                                                  indirect->indirect_draw_count_offset,
+                                                  sizeof(unsigned), PIPE_MAP_READ, &transfer);
 
          indirect_count = *data;
 
@@ -2291,9 +2317,8 @@ static void si_get_draw_start_count(struct si_context *sctx, const struct pipe_d
       }
 
       map_size = (indirect_count - 1) * indirect->stride + 3 * sizeof(unsigned);
-      data = (unsigned*)
-             pipe_buffer_map_range(&sctx->b, indirect->buffer, indirect->offset, map_size,
-                                   PIPE_MAP_READ, &transfer);
+      data = (unsigned *)pipe_buffer_map_range(&sctx->b, indirect->buffer, indirect->offset,
+                                               map_size, PIPE_MAP_READ, &transfer);
 
       begin = UINT_MAX;
       end = 0;
@@ -2332,22 +2357,20 @@ static void si_get_draw_start_count(struct si_context *sctx, const struct pipe_d
    }
 }
 
-#define DRAW_CLEANUP do {                                 \
-      if (release_indexbuf) \
-         pipe_resource_reference(&indexbuf, NULL);        \
+#define DRAW_CLEANUP                                                                               \
+   do {                                                                                            \
+      if (release_indexbuf)                                                                        \
+         pipe_resource_reference(&indexbuf, NULL);                                                 \
    } while (0)
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
           si_is_draw_vertex_state IS_DRAW_VERTEX_STATE, si_has_sh_pairs_packed HAS_SH_PAIRS_PACKED,
-          util_popcnt POPCNT, si_alt_hiz_logic ALT_HIZ_LOGIC> ALWAYS_INLINE
-static void si_draw(struct pipe_context *ctx,
-                    const struct pipe_draw_info *restrict info,
-                    unsigned drawid_offset,
-                    const struct pipe_draw_indirect_info *restrict indirect,
-                    const struct pipe_draw_start_count_bias *restrict draws,
-                    unsigned num_draws,
-                    struct pipe_vertex_state *restrict state,
-                    uint32_t partial_velem_mask)
+          util_popcnt POPCNT, si_alt_hiz_logic ALT_HIZ_LOGIC>
+ALWAYS_INLINE static void
+si_draw(struct pipe_context *ctx, const struct pipe_draw_info *restrict info,
+        unsigned drawid_offset, const struct pipe_draw_indirect_info *restrict indirect,
+        const struct pipe_draw_start_count_bias *restrict draws, unsigned num_draws,
+        struct pipe_vertex_state *restrict state, uint32_t partial_velem_mask)
 {
    /* Keep code that uses the least number of local variables as close to the beginning
     * of this function as possible to minimize register pressure.
@@ -2384,10 +2407,10 @@ static void si_draw(struct pipe_context *ctx,
 
    struct si_shader_selector *vs = sctx->shader.vs.cso;
    struct si_vertex_state *vstate = (struct si_vertex_state *)state;
-   const unsigned num_vertex_elements = IS_DRAW_VERTEX_STATE ? vstate->velems.count
-                                                             : sctx->num_vertex_elements;
+   const unsigned num_vertex_elements =
+      IS_DRAW_VERTEX_STATE ? vstate->velems.count : sctx->num_vertex_elements;
    if (unlikely(!vs || !sctx->shader.ps.cso || (HAS_TESS != (info->mode == MESA_PRIM_PATCHES))) ||
-                num_vertex_elements < vs->info.num_vs_inputs) {
+       num_vertex_elements < vs->info.num_vs_inputs) {
 #ifndef NDEBUG
       if (!vs)
          mesa_loge("draw: missing vertex shader");
@@ -2402,7 +2425,8 @@ static void si_draw(struct pipe_context *ctx,
 
       if (num_vertex_elements < vs->info.num_vs_inputs) {
          mesa_loge("draw: not enough vertex elements for a vertex shader "
-                   "(has: %u, need: %u)", num_vertex_elements, vs->info.num_vs_inputs);
+                   "(has: %u, need: %u)",
+                   num_vertex_elements, vs->info.num_vs_inputs);
       }
 #endif
       assert(0);
@@ -2417,9 +2441,8 @@ static void si_draw(struct pipe_context *ctx,
        * adjacency are fed to the GS. This doesn't work if primitive
        * restart occurs after an odd number of triangles.
        */
-      bool gs_tri_strip_adj_fix =
-         !HAS_TESS && prim == MESA_PRIM_TRIANGLE_STRIP_ADJACENCY &&
-         !sctx->queued.named.rasterizer->flatshade_first;
+      bool gs_tri_strip_adj_fix = !HAS_TESS && prim == MESA_PRIM_TRIANGLE_STRIP_ADJACENCY &&
+                                  !sctx->queued.named.rasterizer->flatshade_first;
 
       if (gs_tri_strip_adj_fix != sctx->shader.gs.key.ge.mono.u.gs_tri_strip_adj_fix) {
          sctx->shader.gs.key.ge.mono.u.gs_tri_strip_adj_fix = gs_tri_strip_adj_fix;
@@ -2443,7 +2466,8 @@ static void si_draw(struct pipe_context *ctx,
          size = count * 2;
 
          /* Don't use u_upload_alloc_ref because we don't need to map the buffer for CPU access. */
-         indexbuf = pipe_buffer_create(&sctx->screen->b, 0, PIPE_USAGE_IMMUTABLE, start_offset + size);
+         indexbuf =
+            pipe_buffer_create(&sctx->screen->b, 0, PIPE_USAGE_IMMUTABLE, start_offset + size);
          if (unlikely(!indexbuf))
             return;
 
@@ -2489,7 +2513,7 @@ static void si_draw(struct pipe_context *ctx,
       }
    }
 
-#define NEED_MIN_DIRECT_COUNT (GFX_VERSION == GFX7 || GFX_VERSION == GFX8)
+#define NEED_MIN_DIRECT_COUNT   (GFX_VERSION == GFX7 || GFX_VERSION == GFX8)
 #define NEED_TOTAL_DIRECT_COUNT (NGG && !HAS_TESS && !HAS_GS)
    unsigned min_direct_count = 0;
    unsigned total_direct_count = 0;
@@ -2510,7 +2534,8 @@ static void si_draw(struct pipe_context *ctx,
       }
 
       if (NEED_TOTAL_DIRECT_COUNT)
-         total_direct_count = INT_MAX; /* just set something other than 0 to enable shader culling */
+         total_direct_count =
+            INT_MAX; /* just set something other than 0 to enable shader culling */
    } else if (NEED_MIN_DIRECT_COUNT || NEED_TOTAL_DIRECT_COUNT) {
       if (NEED_TOTAL_DIRECT_COUNT)
          total_direct_count = draws[0].count;
@@ -2595,11 +2620,11 @@ static void si_draw(struct pipe_context *ctx,
 
          if (util_prim_is_lines(sctx->current_rast_prim)) {
             /* Overwrite it to mask out face cull flags. */
-            ngg_culling = rs->ngg_cull_flags_lines |
-                          (!HAS_TESS && !HAS_GS ? SI_NGG_CULL_VS_LINES : 0);
+            ngg_culling =
+               rs->ngg_cull_flags_lines | (!HAS_TESS && !HAS_GS ? SI_NGG_CULL_VS_LINES : 0);
          } else {
-            ngg_culling = rs->ngg_cull_flags_tris |
-                          (!HAS_TESS && !HAS_GS ? SI_NGG_CULL_VS_TRIANGLES : 0);
+            ngg_culling =
+               rs->ngg_cull_flags_tris | (!HAS_TESS && !HAS_GS ? SI_NGG_CULL_VS_TRIANGLES : 0);
          }
 
          if (ngg_culling != old_ngg_culling) {
@@ -2613,9 +2638,9 @@ static void si_draw(struct pipe_context *ctx,
       }
 
       if (needs_shader_update) {
-         sctx->dirty_shaders_mask |=
-            (HAS_GS ? BITFIELD_BIT(MESA_SHADER_GEOMETRY) :
-               (HAS_TESS ? BITFIELD_BIT(MESA_SHADER_TESS_EVAL) : BITFIELD_BIT(MESA_SHADER_VERTEX)));
+         sctx->dirty_shaders_mask |= (HAS_GS ? BITFIELD_BIT(MESA_SHADER_GEOMETRY)
+                                             : (HAS_TESS ? BITFIELD_BIT(MESA_SHADER_TESS_EVAL)
+                                                         : BITFIELD_BIT(MESA_SHADER_VERTEX)));
       }
    }
 
@@ -2664,15 +2689,15 @@ static void si_draw(struct pipe_context *ctx,
    /* This emits states and flushes caches. */
    si_emit_all_states(sctx, masked_atoms);
    /* This can be done after si_emit_all_states because it doesn't set barrier flags. */
-   si_emit_draw_registers<GFX_VERSION, HAS_TESS, HAS_GS, NGG, IS_DRAW_VERTEX_STATE>
-         (sctx, indirect, prim, index_size, instance_count, primitive_restart,
-          info->restart_index, min_direct_count);
+   si_emit_draw_registers<GFX_VERSION, HAS_TESS, HAS_GS, NGG, IS_DRAW_VERTEX_STATE>(
+      sctx, indirect, prim, index_size, instance_count, primitive_restart, info->restart_index,
+      min_direct_count);
 
    /* <-- CUs are idle here if the barrier atom waited. */
 
    /* This must be done after si_emit_all_states, which can affect this. */
-   si_emit_vs_state<GFX_VERSION, HAS_TESS, HAS_GS, NGG, IS_DRAW_VERTEX_STATE, HAS_SH_PAIRS_PACKED>
-         (sctx, index_size);
+   si_emit_vs_state<GFX_VERSION, HAS_TESS, HAS_GS, NGG, IS_DRAW_VERTEX_STATE, HAS_SH_PAIRS_PACKED>(
+      sctx, index_size);
 
    /* This needs to be done after cache flushes because ACQUIRE_MEM rolls the context. */
    if (GFX_VERSION == GFX9 && gfx9_scissor_bug &&
@@ -2685,17 +2710,18 @@ static void si_draw(struct pipe_context *ctx,
    /* This uploads VBO descriptors, sets user SGPRs, and executes the L2 prefetch.
     * It should done after cache flushing.
     */
-   if (unlikely((!si_upload_and_prefetch_VB_descriptors
-                     <GFX_VERSION, HAS_TESS, HAS_GS, NGG, IS_DRAW_VERTEX_STATE, HAS_SH_PAIRS_PACKED, POPCNT>
-                     (sctx, state, partial_velem_mask)))) {
+   if (unlikely((
+          !si_upload_and_prefetch_VB_descriptors<GFX_VERSION, HAS_TESS, HAS_GS, NGG,
+                                                 IS_DRAW_VERTEX_STATE, HAS_SH_PAIRS_PACKED, POPCNT>(
+             sctx, state, partial_velem_mask)))) {
       DRAW_CLEANUP;
       return;
    }
 
    si_emit_draw_packets<GFX_VERSION, HAS_TESS, HAS_GS, NGG, IS_DRAW_VERTEX_STATE,
-                        HAS_SH_PAIRS_PACKED, ALT_HIZ_LOGIC>
-         (sctx, info, drawid_offset, indirect, draws, num_draws, indexbuf,
-          index_size, index_offset, instance_count);
+                        HAS_SH_PAIRS_PACKED, ALT_HIZ_LOGIC>(sctx, info, drawid_offset, indirect,
+                                                            draws, num_draws, indexbuf, index_size,
+                                                            index_offset, instance_count);
    /* <-- CUs start to get busy here if we waited. */
 
    /* Start prefetches after the draw has been started. Both will run
@@ -2746,27 +2772,22 @@ static void si_draw(struct pipe_context *ctx,
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
           si_has_sh_pairs_packed HAS_SH_PAIRS_PACKED, si_alt_hiz_logic ALT_HIZ_LOGIC>
-static void si_draw_vbo(struct pipe_context *ctx,
-                        const struct pipe_draw_info *restrict info,
-                        unsigned drawid_offset,
-                        const struct pipe_draw_indirect_info *restrict indirect,
-                        const struct pipe_draw_start_count_bias *restrict draws,
-                        unsigned num_draws)
+static void
+si_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info *restrict info,
+            unsigned drawid_offset, const struct pipe_draw_indirect_info *restrict indirect,
+            const struct pipe_draw_start_count_bias *restrict draws, unsigned num_draws)
 {
    si_draw<GFX_VERSION, HAS_TESS, HAS_GS, NGG, DRAW_VERTEX_STATE_OFF, HAS_SH_PAIRS_PACKED,
-         POPCNT_NO, ALT_HIZ_LOGIC>
-      (ctx, info, drawid_offset, indirect, draws, num_draws, NULL, 0);
+           POPCNT_NO, ALT_HIZ_LOGIC>(ctx, info, drawid_offset, indirect, draws, num_draws, NULL, 0);
 }
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
           si_has_sh_pairs_packed HAS_SH_PAIRS_PACKED, util_popcnt POPCNT,
           si_alt_hiz_logic ALT_HIZ_LOGIC>
-static void si_draw_vertex_state(struct pipe_context *ctx,
-                                 struct pipe_vertex_state *vstate,
-                                 uint32_t partial_velem_mask,
-                                 struct pipe_draw_vertex_state_info info,
-                                 const struct pipe_draw_start_count_bias *restrict draws,
-                                 unsigned num_draws)
+static void
+si_draw_vertex_state(struct pipe_context *ctx, struct pipe_vertex_state *vstate,
+                     uint32_t partial_velem_mask, struct pipe_draw_vertex_state_info info,
+                     const struct pipe_draw_start_count_bias *restrict draws, unsigned num_draws)
 {
    struct si_vertex_state *state = (struct si_vertex_state *)vstate;
    struct pipe_draw_info dinfo = {};
@@ -2777,17 +2798,17 @@ static void si_draw_vertex_state(struct pipe_context *ctx,
    dinfo.index.resource = state->b.input.indexbuf;
 
    si_draw<GFX_VERSION, HAS_TESS, HAS_GS, NGG, DRAW_VERTEX_STATE_ON, HAS_SH_PAIRS_PACKED, POPCNT,
-           ALT_HIZ_LOGIC>
-      (ctx, &dinfo, 0, NULL, draws, num_draws, vstate, partial_velem_mask);
+           ALT_HIZ_LOGIC>(ctx, &dinfo, 0, NULL, draws, num_draws, vstate, partial_velem_mask);
 
    if (info.take_vertex_state_ownership)
       pipe_vertex_state_reference(&vstate, NULL);
 }
 
-static void si_draw_rectangle(struct blitter_context *blitter, void *vertex_elements_cso,
-                              blitter_get_vs_func get_vs, int x1, int y1, int x2, int y2,
-                              float depth, unsigned num_instances, enum blitter_attrib_type type,
-                              const struct blitter_attrib *attrib)
+static void
+si_draw_rectangle(struct blitter_context *blitter, void *vertex_elements_cso,
+                  blitter_get_vs_func get_vs, int x1, int y1, int x2, int y2, float depth,
+                  unsigned num_instances, enum blitter_attrib_type type,
+                  const struct blitter_attrib *attrib)
 {
    struct pipe_context *pipe = util_blitter_get_pipe(blitter);
    struct si_context *sctx = (struct si_context *)pipe;
@@ -2796,8 +2817,8 @@ static void si_draw_rectangle(struct blitter_context *blitter, void *vertex_elem
 
    if (!util_is_uint16(x1) || !util_is_uint16(x2) || !util_is_uint16(y1) || !util_is_uint16(y2)) {
       /* Fallback when coordinates can't fit in uint16. */
-      util_blitter_draw_rectangle(blitter, vertex_elements_cso, get_vs, x1, y1, x2, y2,
-                                  depth, num_instances, type, attrib);
+      util_blitter_draw_rectangle(blitter, vertex_elements_cso, get_vs, x1, y1, x2, y2, depth,
+                                  num_instances, type, attrib);
       return;
    }
 
@@ -2834,7 +2855,8 @@ static void si_draw_rectangle(struct blitter_context *blitter, void *vertex_elem
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
           util_popcnt POPCNT>
-static void si_init_draw_vbo(struct si_context *sctx)
+static void
+si_init_draw_vbo(struct si_context *sctx)
 {
    if (NGG && GFX_VERSION < GFX10)
       return;
@@ -2868,51 +2890,48 @@ static void si_init_draw_vbo(struct si_context *sctx)
 }
 
 template <amd_gfx_level GFX_VERSION>
-static void si_init_draw_vbo_all_pipeline_options(struct si_context *sctx)
+static void
+si_init_draw_vbo_all_pipeline_options(struct si_context *sctx)
 {
    if (util_get_cpu_caps()->has_popcnt) {
       si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_OFF, NGG_OFF, POPCNT_YES>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_ON,  NGG_OFF, POPCNT_YES>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_ON,  GS_OFF, NGG_OFF, POPCNT_YES>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_ON,  GS_ON,  NGG_OFF, POPCNT_YES>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_ON, NGG_OFF, POPCNT_YES>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_ON, GS_OFF, NGG_OFF, POPCNT_YES>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_ON, GS_ON, NGG_OFF, POPCNT_YES>(sctx);
       si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_OFF, NGG_ON, POPCNT_YES>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_ON,  NGG_ON, POPCNT_YES>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_ON,  GS_OFF, NGG_ON, POPCNT_YES>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_ON,  GS_ON,  NGG_ON, POPCNT_YES>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_ON, NGG_ON, POPCNT_YES>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_ON, GS_OFF, NGG_ON, POPCNT_YES>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_ON, GS_ON, NGG_ON, POPCNT_YES>(sctx);
    } else {
       si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_OFF, NGG_OFF, POPCNT_NO>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_ON,  NGG_OFF, POPCNT_NO>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_ON,  GS_OFF, NGG_OFF, POPCNT_NO>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_ON,  GS_ON,  NGG_OFF, POPCNT_NO>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_ON, NGG_OFF, POPCNT_NO>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_ON, GS_OFF, NGG_OFF, POPCNT_NO>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_ON, GS_ON, NGG_OFF, POPCNT_NO>(sctx);
       si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_OFF, NGG_ON, POPCNT_NO>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_ON,  NGG_ON, POPCNT_NO>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_ON,  GS_OFF, NGG_ON, POPCNT_NO>(sctx);
-      si_init_draw_vbo<GFX_VERSION, TESS_ON,  GS_ON,  NGG_ON, POPCNT_NO>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_OFF, GS_ON, NGG_ON, POPCNT_NO>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_ON, GS_OFF, NGG_ON, POPCNT_NO>(sctx);
+      si_init_draw_vbo<GFX_VERSION, TESS_ON, GS_ON, NGG_ON, POPCNT_NO>(sctx);
    }
 }
 
-static void si_invalid_draw_vbo(struct pipe_context *pipe,
-                                const struct pipe_draw_info *info,
-                                unsigned drawid_offset,
-                                const struct pipe_draw_indirect_info *indirect,
-                                const struct pipe_draw_start_count_bias *draws,
-                                unsigned num_draws)
+static void
+si_invalid_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
+                    unsigned drawid_offset, const struct pipe_draw_indirect_info *indirect,
+                    const struct pipe_draw_start_count_bias *draws, unsigned num_draws)
 {
    UNREACHABLE("vertex shader not bound");
 }
 
-static void si_invalid_draw_vertex_state(struct pipe_context *ctx,
-                                         struct pipe_vertex_state *vstate,
-                                         uint32_t partial_velem_mask,
-                                         struct pipe_draw_vertex_state_info info,
-                                         const struct pipe_draw_start_count_bias *draws,
-                                         unsigned num_draws)
+static void
+si_invalid_draw_vertex_state(struct pipe_context *ctx, struct pipe_vertex_state *vstate,
+                             uint32_t partial_velem_mask, struct pipe_draw_vertex_state_info info,
+                             const struct pipe_draw_start_count_bias *draws, unsigned num_draws)
 {
    UNREACHABLE("vertex shader not bound");
 }
 
-extern "C"
-void GFX(si_init_draw_functions_)(struct si_context *sctx)
+extern "C" void
+GFX(si_init_draw_functions_)(struct si_context *sctx)
 {
    assert(sctx->gfx_level == GFX());
 

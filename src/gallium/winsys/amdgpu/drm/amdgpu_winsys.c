@@ -9,37 +9,31 @@
 
 #include "amdgpu_cs.h"
 
+#include <fcntl.h>
+#include <stdio.h>
+#include <xf86drm.h>
+#include "drm-uapi/amdgpu_drm.h"
+#include "util/hash_table.h"
+#include "util/log.h"
 #include "util/os_drm.h"
 #include "util/os_file.h"
 #include "util/os_misc.h"
+#include "util/thread_sched.h"
 #include "util/u_cpu_detect.h"
 #include "util/u_hash_table.h"
-#include "util/hash_table.h"
-#include "util/log.h"
-#include "util/thread_sched.h"
 #include "util/u_process.h"
 #include "util/xmlconfig.h"
-#include "drm-uapi/amdgpu_drm.h"
-#include <xf86drm.h>
-#include <stdio.h>
 #include <sys/stat.h>
-#include <fcntl.h>
 #include "sid.h"
 
-char amdgpu_userq_str[AMDGPU_MAX_QUEUES][8] = {
-   "gfx",
-   "gfx_hi",
-   "comp",
-   "sdma"
-};
+char amdgpu_userq_str[AMDGPU_MAX_QUEUES][8] = {"gfx", "gfx_hi", "comp", "sdma"};
 
 static struct hash_table *dev_tab = NULL;
 static simple_mtx_t dev_tab_mutex = SIMPLE_MTX_INITIALIZER;
 
 /* Helper function to do the ioctls needed for setup and init. */
-static bool do_winsys_init(struct amdgpu_winsys *aws,
-                           const struct amdgpu_winsys_options *options,
-                           int fd)
+static bool
+do_winsys_init(struct amdgpu_winsys *aws, const struct amdgpu_winsys_options *options, int fd)
 {
    if (!ac_query_gpu_info(fd, aws->dev, &aws->info, false, false)) {
       mesa_loge("amdgpu: ac_query_gpu_info failed.\n");
@@ -72,7 +66,7 @@ static bool do_winsys_init(struct amdgpu_winsys *aws,
    if (options->dump_bo_history) {
       char bo_hist_filename[512];
       sprintf(bo_hist_filename, "/tmp/radeonsi_bo_history_%.12s_%lu_%u.log",
-              util_get_process_name(), (long unsigned) getpid(), aws->fd);
+              util_get_process_name(), (long unsigned)getpid(), aws->fd);
       aws->bo_history_logfile = fopen(bo_hist_filename, "w+");
       if (!aws->bo_history_logfile)
          mesa_loge("radeonsi: Failed to create /tmp/radeonsi_bo_history.log.\n");
@@ -86,7 +80,8 @@ fail:
    return false;
 }
 
-static void do_winsys_deinit(struct amdgpu_winsys *aws)
+static void
+do_winsys_deinit(struct amdgpu_winsys *aws)
 {
    if (aws->reserve_vmid)
       ac_drm_vm_unreserve_vmid(aws->dev, 0);
@@ -129,7 +124,8 @@ static void do_winsys_deinit(struct amdgpu_winsys *aws)
    FREE(aws);
 }
 
-static void amdgpu_winsys_destroy_locked(struct radeon_winsys *rws, struct amdgpu_winsys *aws, bool locked)
+static void
+amdgpu_winsys_destroy_locked(struct radeon_winsys *rws, struct amdgpu_winsys *aws, bool locked)
 {
    struct amdgpu_screen_winsys *sws = amdgpu_screen_winsys(rws);
    bool destroy;
@@ -145,8 +141,7 @@ static void amdgpu_winsys_destroy_locked(struct radeon_winsys *rws, struct amdgp
 
    destroy = pipe_reference(&aws->reference, NULL);
    if (destroy && dev_tab) {
-      _mesa_hash_table_remove_key(dev_tab,
-                                  (void *)ac_drm_device_get_cookie(aws->dev));
+      _mesa_hash_table_remove_key(dev_tab, (void *)ac_drm_device_get_cookie(aws->dev));
       if (_mesa_hash_table_num_entries(dev_tab) == 0) {
          _mesa_hash_table_destroy(dev_tab, NULL);
          dev_tab = NULL;
@@ -167,27 +162,28 @@ static void amdgpu_winsys_destroy_locked(struct radeon_winsys *rws, struct amdgp
    FREE(rws);
 }
 
-static void amdgpu_winsys_destroy(struct radeon_winsys *rws)
+static void
+amdgpu_winsys_destroy(struct radeon_winsys *rws)
 {
    amdgpu_winsys_destroy_locked(rws, amdgpu_screen_winsys(rws)->aws, false);
 }
 
-static void amdgpu_winsys_query_info(struct radeon_winsys *rws, struct radeon_info *info)
+static void
+amdgpu_winsys_query_info(struct radeon_winsys *rws, struct radeon_info *info)
 {
    struct amdgpu_winsys *aws = amdgpu_winsys(rws);
 
    *info = aws->info;
 }
 
-static bool amdgpu_cs_request_feature(struct radeon_cmdbuf *rcs,
-                                      enum radeon_feature_id fid,
-                                      bool enable)
+static bool
+amdgpu_cs_request_feature(struct radeon_cmdbuf *rcs, enum radeon_feature_id fid, bool enable)
 {
    return false;
 }
 
-static uint64_t amdgpu_query_value(struct radeon_winsys *rws,
-                                   enum radeon_value_id value)
+static uint64_t
+amdgpu_query_value(struct radeon_winsys *rws, enum radeon_value_id value)
 {
    struct amdgpu_winsys *aws = amdgpu_winsys(rws);
    struct amdgpu_heap_info heap = {0};
@@ -255,17 +251,18 @@ static uint64_t amdgpu_query_value(struct radeon_winsys *rws,
    return 0;
 }
 
-static bool amdgpu_read_registers(struct radeon_winsys *rws,
-                                  unsigned reg_offset,
-                                  unsigned num_registers, uint32_t *out)
+static bool
+amdgpu_read_registers(struct radeon_winsys *rws, unsigned reg_offset, unsigned num_registers,
+                      uint32_t *out)
 {
    struct amdgpu_winsys *aws = amdgpu_winsys(rws);
 
-   return ac_drm_read_mm_registers(aws->dev, reg_offset / 4, num_registers,
-                                   0xffffffff, 0, out) == 0;
+   return ac_drm_read_mm_registers(aws->dev, reg_offset / 4, num_registers, 0xffffffff, 0, out) ==
+          0;
 }
 
-static bool amdgpu_winsys_unref(struct radeon_winsys *rws)
+static bool
+amdgpu_winsys_unref(struct radeon_winsys *rws)
 {
    struct amdgpu_screen_winsys *sws = amdgpu_screen_winsys(rws);
    struct amdgpu_winsys *aws = sws->aws;
@@ -294,7 +291,7 @@ static bool amdgpu_winsys_unref(struct radeon_winsys *rws)
    if (ret && sws->kms_handles) {
       struct drm_gem_close args;
 
-      hash_table_foreach(sws->kms_handles, entry) {
+      hash_table_foreach (sws->kms_handles, entry) {
          args.handle = (uintptr_t)entry->data;
          drm_ioctl(sws->fd, DRM_IOCTL_GEM_CLOSE, &args);
       }
@@ -304,28 +301,30 @@ static bool amdgpu_winsys_unref(struct radeon_winsys *rws)
    return ret;
 }
 
-static void amdgpu_pin_threads_to_L3_cache(struct radeon_winsys *rws,
-                                           unsigned cpu)
+static void
+amdgpu_pin_threads_to_L3_cache(struct radeon_winsys *rws, unsigned cpu)
 {
    struct amdgpu_winsys *aws = amdgpu_winsys(rws);
 
-   util_thread_sched_apply_policy(aws->cs_queue.threads[0],
-                                  UTIL_THREAD_DRIVER_SUBMIT, cpu, NULL);
+   util_thread_sched_apply_policy(aws->cs_queue.threads[0], UTIL_THREAD_DRIVER_SUBMIT, cpu, NULL);
 }
 
-static uint32_t kms_handle_hash(const void *key)
+static uint32_t
+kms_handle_hash(const void *key)
 {
    const struct amdgpu_bo_real *bo = key;
 
    return bo->kms_handle;
 }
 
-static bool kms_handle_equals(const void *a, const void *b)
+static bool
+kms_handle_equals(const void *a, const void *b)
 {
    return a == b;
 }
 
-static bool amdgpu_cs_is_secure(struct radeon_cmdbuf *rcs)
+static bool
+amdgpu_cs_is_secure(struct radeon_cmdbuf *rcs)
 {
    struct amdgpu_cs *acs = amdgpu_cs(rcs);
    return amdgpu_csc_get_current(acs)->secure;
@@ -363,7 +362,7 @@ amdgpu_cs_set_pstate(struct radeon_cmdbuf *rcs, enum radeon_ctx_pstate pstate)
 
    uint32_t amdgpu_pstate = radeon_to_amdgpu_pstate(pstate);
    return ac_drm_cs_ctx_stable_pstate(acs->aws->dev, acs->ctx->ctx_handle,
-      AMDGPU_CTX_OP_SET_STABLE_PSTATE, amdgpu_pstate, NULL) == 0;
+                                      AMDGPU_CTX_OP_SET_STABLE_PSTATE, amdgpu_pstate, NULL) == 0;
 }
 
 static bool
@@ -398,8 +397,7 @@ amdgpu_drm_winsys_get_fd(struct radeon_winsys *rws)
 
 PUBLIC struct radeon_winsys *
 amdgpu_winsys_create(int fd, const struct pipe_screen_config *config,
-                     radeon_screen_create_t screen_create,
-                     uint64_t debug_flags,
+                     radeon_screen_create_t screen_create, uint64_t debug_flags,
                      const struct amdgpu_winsys_options *options)
 {
    struct amdgpu_screen_winsys *sws;
@@ -430,7 +428,8 @@ amdgpu_winsys_create(int fd, const struct pipe_screen_config *config,
          int render_fd = open(render_device, O_RDWR | O_CLOEXEC);
 
          if (render_fd >= 0) {
-            r = ac_drm_device_initialize(render_fd, options->is_virtio, &drm_major, &drm_minor, &dev);
+            r = ac_drm_device_initialize(render_fd, options->is_virtio, &drm_major, &drm_minor,
+                                         &dev);
             close(render_fd);
             if (r) {
                mesa_logd("amdgpu: amd%s_device_initialize failed for %s\n",
@@ -456,7 +455,7 @@ amdgpu_winsys_create(int fd, const struct pipe_screen_config *config,
        * This function is returning an existing winsys instance, which
        * has its own device handle.
        */
-      ac_drm_device_deinitialize((void*)dev);
+      ac_drm_device_deinitialize((void *)dev);
 
       simple_mtx_lock(&aws->sws_list_lock);
       for (sws_iter = aws->sws_list; sws_iter; sws_iter = sws_iter->next) {
@@ -470,8 +469,7 @@ amdgpu_winsys_create(int fd, const struct pipe_screen_config *config,
       }
       simple_mtx_unlock(&aws->sws_list_lock);
 
-      sws->kms_handles = _mesa_hash_table_create(NULL, kms_handle_hash,
-                                                kms_handle_equals);
+      sws->kms_handles = _mesa_hash_table_create(NULL, kms_handle_hash, kms_handle_equals);
       if (!sws->kms_handles)
          goto fail;
 
@@ -491,8 +489,7 @@ amdgpu_winsys_create(int fd, const struct pipe_screen_config *config,
        */
       aws->fd = ac_drm_device_get_fd(dev);
       if (!are_file_descriptions_equal(aws->fd, fd)) {
-         sws->kms_handles = _mesa_hash_table_create(NULL, kms_handle_hash,
-                                                   kms_handle_equals);
+         sws->kms_handles = _mesa_hash_table_create(NULL, kms_handle_hash, kms_handle_equals);
          if (!sws->kms_handles)
             goto fail;
       } else {
@@ -515,28 +512,24 @@ amdgpu_winsys_create(int fd, const struct pipe_screen_config *config,
          goto fail_alloc;
 
       /* Create managers. */
-      uint64_t cache_mem_kb = aws->info.has_dedicated_vram ?
-         aws->info.vram_size_kb :
-         ((uint64_t)aws->info.vram_size_kb + aws->info.gart_size_kb);
+      uint64_t cache_mem_kb = aws->info.has_dedicated_vram
+                                 ? aws->info.vram_size_kb
+                                 : ((uint64_t)aws->info.vram_size_kb + aws->info.gart_size_kb);
 
-      pb_cache_init(&aws->bo_cache, RADEON_NUM_HEAPS,
-                    500000, aws->check_vm ? 1.0f : 1.25f, 0,
-                    cache_mem_kb * 1024 / 8,
-                    offsetof(struct amdgpu_bo_real_reusable, cache_entry), aws,
+      pb_cache_init(&aws->bo_cache, RADEON_NUM_HEAPS, 500000, aws->check_vm ? 1.0f : 1.25f, 0,
+                    cache_mem_kb * 1024 / 8, offsetof(struct amdgpu_bo_real_reusable, cache_entry),
+                    aws,
                     /* Cast to void* because one of the function parameters
                      * is a struct pointer instead of void*. */
-                    (void*)amdgpu_bo_destroy, (void*)amdgpu_bo_can_reclaim);
+                    (void *)amdgpu_bo_destroy, (void *)amdgpu_bo_can_reclaim);
 
-      if (!pb_slabs_init(&aws->bo_slabs,
-                         8,  /* min slab entry size: 256 bytes */
-                         20, /* max slab entry size: 1 MB (slab size = 2 MB) */
-                         RADEON_NUM_HEAPS, true,
-                         aws,
-                         amdgpu_bo_can_reclaim_slab,
+      if (!pb_slabs_init(&aws->bo_slabs, 8, /* min slab entry size: 256 bytes */
+                         20,                /* max slab entry size: 1 MB (slab size = 2 MB) */
+                         RADEON_NUM_HEAPS, true, aws, amdgpu_bo_can_reclaim_slab,
                          amdgpu_bo_slab_alloc,
                          /* Cast to void* because one of the function parameters
                           * is a struct pointer instead of void*. */
-                         (void*)amdgpu_bo_slab_free)) {
+                         (void *)amdgpu_bo_slab_free)) {
          amdgpu_winsys_destroy_locked(&sws->base, aws, true);
          simple_mtx_unlock(&dev_tab_mutex);
          return NULL;
@@ -549,14 +542,13 @@ amdgpu_winsys_create(int fd, const struct pipe_screen_config *config,
       list_inithead(&aws->global_bo_list);
       aws->bo_export_table = util_hash_table_create_ptr_keys();
 
-      (void) simple_mtx_init(&aws->sws_list_lock, mtx_plain);
-      (void) simple_mtx_init(&aws->global_bo_list_lock, mtx_plain);
-      (void) simple_mtx_init(&aws->bo_fence_lock, mtx_plain);
-      (void) simple_mtx_init(&aws->stats_lock, mtx_plain);
-      (void) simple_mtx_init(&aws->bo_export_table_lock, mtx_plain);
+      (void)simple_mtx_init(&aws->sws_list_lock, mtx_plain);
+      (void)simple_mtx_init(&aws->global_bo_list_lock, mtx_plain);
+      (void)simple_mtx_init(&aws->bo_fence_lock, mtx_plain);
+      (void)simple_mtx_init(&aws->stats_lock, mtx_plain);
+      (void)simple_mtx_init(&aws->bo_export_table_lock, mtx_plain);
 
-      if (!util_queue_init(&aws->cs_queue, "cs", 8, 1,
-                           UTIL_QUEUE_INIT_RESIZE_IF_FULL, NULL)) {
+      if (!util_queue_init(&aws->cs_queue, "cs", 8, 1, UTIL_QUEUE_INIT_RESIZE_IF_FULL, NULL)) {
          amdgpu_winsys_destroy_locked(&sws->base, aws, true);
          simple_mtx_unlock(&dev_tab_mutex);
          return NULL;
@@ -567,7 +559,7 @@ amdgpu_winsys_create(int fd, const struct pipe_screen_config *config,
       if (aws->reserve_vmid) {
          r = ac_drm_vm_reserve_vmid(aws->dev, 0);
          if (r) {
-            amdgpu_winsys_destroy_locked(&sws->base, aws,true);
+            amdgpu_winsys_destroy_locked(&sws->base, aws, true);
             simple_mtx_unlock(&dev_tab_mutex);
             return NULL;
          }

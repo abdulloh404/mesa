@@ -4,13 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "util/u_video.h"
+#include "vl/vl_video_buffer.h"
+#include "radeon_uvd_enc.h"
+#include "radeon_vce.h"
 #include "si_mm.h"
 #include "si_pipe.h"
 #include "si_video.h"
-#include "radeon_vce.h"
-#include "radeon_uvd_enc.h"
-#include "util/u_video.h"
-#include "vl/vl_video_buffer.h"
 
 static const struct debug_named_value radeonsi_multimedia_debug_options[] = {
    /* Multimedia options: */
@@ -26,7 +26,8 @@ static const struct debug_named_value radeonsi_multimedia_debug_options[] = {
    DEBUG_NAMED_VALUE_END /* must be last */
 };
 
-static void si_init_video_caps(struct si_screen *sscreen)
+static void
+si_init_video_caps(struct si_screen *sscreen)
 {
    const struct ac_video_proc_caps *proc = &sscreen->info.video_caps.proc;
    struct pipe_video_caps *caps = (struct pipe_video_caps *)&sscreen->b.video_caps;
@@ -38,45 +39,41 @@ static void si_init_video_caps(struct si_screen *sscreen)
       PIPE_VIDEO_VPP_TONE_MAPPING_HDR_TO_HDR | PIPE_VIDEO_VPP_TONE_MAPPING_HDR_TO_SDR;
    caps->vpp.color_balance = true;
    caps->vpp.sharpening = proc->sharpening;
-   caps->vpp.filter_range[PIPE_VIDEO_VPP_FILTER_BRIGHTNESS] =
-      (struct pipe_video_vpp_filter_range) {
-         .min_value = -100.0f,
-         .max_value = 100.0f,
-         .default_value = 0.0f,
-         .step = 0.1f,
-      };
-   caps->vpp.filter_range[PIPE_VIDEO_VPP_FILTER_CONTRAST] =
-      (struct pipe_video_vpp_filter_range) {
-         .min_value = 0.0f,
-         .max_value = 2.0f,
-         .default_value = 1.0f,
-         .step = 0.01f,
-      };
-   caps->vpp.filter_range[PIPE_VIDEO_VPP_FILTER_HUE] =
-      (struct pipe_video_vpp_filter_range) {
-         .min_value = -180.0f,
-         .max_value = 180.0f,
-         .default_value = 0.0f,
-         .step = 1.0f,
-      };
-   caps->vpp.filter_range[PIPE_VIDEO_VPP_FILTER_SATURATION] =
-      (struct pipe_video_vpp_filter_range) {
-         .min_value = 0.0f,
-         .max_value = 3.0f,
-         .default_value = 1.0f,
-         .step = 0.01f,
-      };
-   caps->vpp.filter_range[PIPE_VIDEO_VPP_FILTER_SHARPENING] =
-      (struct pipe_video_vpp_filter_range) {
-         .min_value = 0.0f,
-         .max_value = 10.0f,
-         .default_value = 3.0f,
-         .step = 1.0f,
-      };
+   caps->vpp.filter_range[PIPE_VIDEO_VPP_FILTER_BRIGHTNESS] = (struct pipe_video_vpp_filter_range){
+      .min_value = -100.0f,
+      .max_value = 100.0f,
+      .default_value = 0.0f,
+      .step = 0.1f,
+   };
+   caps->vpp.filter_range[PIPE_VIDEO_VPP_FILTER_CONTRAST] = (struct pipe_video_vpp_filter_range){
+      .min_value = 0.0f,
+      .max_value = 2.0f,
+      .default_value = 1.0f,
+      .step = 0.01f,
+   };
+   caps->vpp.filter_range[PIPE_VIDEO_VPP_FILTER_HUE] = (struct pipe_video_vpp_filter_range){
+      .min_value = -180.0f,
+      .max_value = 180.0f,
+      .default_value = 0.0f,
+      .step = 1.0f,
+   };
+   caps->vpp.filter_range[PIPE_VIDEO_VPP_FILTER_SATURATION] = (struct pipe_video_vpp_filter_range){
+      .min_value = 0.0f,
+      .max_value = 3.0f,
+      .default_value = 1.0f,
+      .step = 0.01f,
+   };
+   caps->vpp.filter_range[PIPE_VIDEO_VPP_FILTER_SHARPENING] = (struct pipe_video_vpp_filter_range){
+      .min_value = 0.0f,
+      .max_value = 10.0f,
+      .default_value = 3.0f,
+      .step = 1.0f,
+   };
 }
 
-static int si_video_get_param(struct pipe_screen *screen, enum pipe_video_profile profile,
-                              enum pipe_video_entrypoint entrypoint, enum pipe_video_cap param)
+static int
+si_video_get_param(struct pipe_screen *screen, enum pipe_video_profile profile,
+                   enum pipe_video_entrypoint entrypoint, enum pipe_video_cap param)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    enum ac_video_codec codec = si_pipe_video_profile_to_codec(profile);
@@ -310,8 +307,7 @@ static int si_video_get_param(struct pipe_screen *screen, enum pipe_video_profil
       }
 
       case PIPE_VIDEO_CAP_ENC_INTRA_REFRESH:
-         return PIPE_VIDEO_ENC_INTRA_REFRESH_ROW |
-                PIPE_VIDEO_ENC_INTRA_REFRESH_COLUMN |
+         return PIPE_VIDEO_ENC_INTRA_REFRESH_ROW | PIPE_VIDEO_ENC_INTRA_REFRESH_COLUMN |
                 PIPE_VIDEO_ENC_INTRA_REFRESH_P_FRAME;
 
       case PIPE_VIDEO_CAP_ENC_ROI: {
@@ -348,10 +344,8 @@ static int si_video_get_param(struct pipe_screen *screen, enum pipe_video_profil
       switch (param) {
       case PIPE_VIDEO_CAP_SUPPORTED:
          if (profile != PIPE_VIDEO_PROFILE_MPEG2_SIMPLE &&
-             profile != PIPE_VIDEO_PROFILE_MPEG2_MAIN &&
-             profile != PIPE_VIDEO_PROFILE_VC1_SIMPLE &&
-             profile != PIPE_VIDEO_PROFILE_VC1_MAIN &&
-             profile != PIPE_VIDEO_PROFILE_VC1_ADVANCED &&
+             profile != PIPE_VIDEO_PROFILE_MPEG2_MAIN && profile != PIPE_VIDEO_PROFILE_VC1_SIMPLE &&
+             profile != PIPE_VIDEO_PROFILE_VC1_MAIN && profile != PIPE_VIDEO_PROFILE_VC1_ADVANCED &&
              profile != PIPE_VIDEO_PROFILE_MPEG4_AVC_CONSTRAINED_BASELINE &&
              profile != PIPE_VIDEO_PROFILE_MPEG4_AVC_MAIN &&
              profile != PIPE_VIDEO_PROFILE_MPEG4_AVC_HIGH &&
@@ -360,8 +354,7 @@ static int si_video_get_param(struct pipe_screen *screen, enum pipe_video_profil
              profile != PIPE_VIDEO_PROFILE_HEVC_MAIN_STILL &&
              profile != PIPE_VIDEO_PROFILE_JPEG_BASELINE &&
              profile != PIPE_VIDEO_PROFILE_VP9_PROFILE0 &&
-             profile != PIPE_VIDEO_PROFILE_VP9_PROFILE2 &&
-             profile != PIPE_VIDEO_PROFILE_AV1_MAIN &&
+             profile != PIPE_VIDEO_PROFILE_VP9_PROFILE2 && profile != PIPE_VIDEO_PROFILE_AV1_MAIN &&
              profile != PIPE_VIDEO_PROFILE_AV1_PROFILE2)
             return 0;
 
@@ -396,9 +389,9 @@ static int si_video_get_param(struct pipe_screen *screen, enum pipe_video_profil
    return 0;
 }
 
-static bool si_vid_is_format_supported(struct pipe_screen *screen, enum pipe_format format,
-                                       enum pipe_video_profile profile,
-                                       enum pipe_video_entrypoint entrypoint)
+static bool
+si_vid_is_format_supported(struct pipe_screen *screen, enum pipe_format format,
+                           enum pipe_video_profile profile, enum pipe_video_entrypoint entrypoint)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    enum ac_video_codec codec = si_pipe_video_profile_to_codec(profile);
@@ -471,7 +464,8 @@ static bool si_vid_is_format_supported(struct pipe_screen *screen, enum pipe_for
    }
 }
 
-bool si_init_mm_screen(struct si_screen *sscreen)
+bool
+si_init_mm_screen(struct si_screen *sscreen)
 {
    sscreen->multimedia_debug_flags =
       debug_get_flags_option("AMD_DEBUG", radeonsi_multimedia_debug_options, 0);

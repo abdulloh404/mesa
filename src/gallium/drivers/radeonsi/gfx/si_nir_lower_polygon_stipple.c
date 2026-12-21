@@ -2,10 +2,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_shader_internal.h"
 #include "nir_builder.h"
+#include "si_shader_internal.h"
 
-bool si_nir_lower_polygon_stipple(nir_shader *nir)
+bool
+si_nir_lower_polygon_stipple(nir_shader *nir)
 {
    nir_function_impl *impl = nir_shader_get_entrypoint(nir);
 

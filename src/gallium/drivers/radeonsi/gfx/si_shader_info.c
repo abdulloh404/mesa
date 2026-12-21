@@ -4,53 +4,59 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_pipe.h"
-#include "si_shader_internal.h"
 #include "util/mesa-blake3.h"
+#include "ac_nir.h"
+#include "aco_interface.h"
 #include "nir.h"
 #include "nir_builder.h"
 #include "nir_tcs_info.h"
 #include "nir_xfb_info.h"
-#include "aco_interface.h"
-#include "ac_nir.h"
+#include "si_pipe.h"
+#include "si_shader_internal.h"
 
-struct si_shader_profile si_shader_profiles[] =
-{
+struct si_shader_profile si_shader_profiles[] = {
    {
       /* Plot3D */
-      {0x38c94662, 0x7b634109, 0x50f8254a, 0x0f4986a9, 0x11e59716, 0x3081e1a2, 0xbb2a0c59, 0xc29e853a},
+      {0x38c94662, 0x7b634109, 0x50f8254a, 0x0f4986a9, 0x11e59716, 0x3081e1a2, 0xbb2a0c59,
+       0xc29e853a},
       SI_PROFILE_VS_NO_BINNING,
    },
    {
       /* Viewperf/Energy */
-      {0x3279654e, 0xf51c358d, 0xc526e175, 0xd198eb26, 0x75c36c86, 0xd796398b, 0xc99b5e92, 0xddc31503},
-      SI_PROFILE_NO_OPT_UNIFORM_VARYINGS,    /* Uniform propagation regresses performance. */
+      {0x3279654e, 0xf51c358d, 0xc526e175, 0xd198eb26, 0x75c36c86, 0xd796398b, 0xc99b5e92,
+       0xddc31503},
+      SI_PROFILE_NO_OPT_UNIFORM_VARYINGS, /* Uniform propagation regresses performance. */
    },
    {
       /* Viewperf/Medical */
-      {0x4a041ad8, 0xe105a058, 0x2e9f7a38, 0xef4d1c2f, 0xb8aee798, 0x821f166b, 0x17b42668, 0xa4d1cc0a},
+      {0x4a041ad8, 0xe105a058, 0x2e9f7a38, 0xef4d1c2f, 0xb8aee798, 0x821f166b, 0x17b42668,
+       0xa4d1cc0a},
       SI_PROFILE_GFX9_GFX10_PS_NO_BINNING,
    },
    {
       /* Viewperf/Medical, a shader with a divergent loop doesn't benefit from Wave32,
        * probably due to interpolation performance.
        */
-      {0xa9c7e2c2, 0x3e01de01, 0x886cab63, 0x24327678, 0xe247c394, 0x2ecc4bf9, 0xc196d978, 0x2ba7a89c},
+      {0xa9c7e2c2, 0x3e01de01, 0x886cab63, 0x24327678, 0xe247c394, 0x2ecc4bf9, 0xc196d978,
+       0x2ba7a89c},
       SI_PROFILE_GFX10_WAVE64,
    },
    {
       /* Viewperf/Creo */
-      {0x182bd6b3, 0x5e8fba11, 0xa7b74071, 0xc69f6153, 0xc57aef8c, 0x9076492a, 0x53dc83ee, 0x921fb114},
+      {0x182bd6b3, 0x5e8fba11, 0xa7b74071, 0xc69f6153, 0xc57aef8c, 0x9076492a, 0x53dc83ee,
+       0x921fb114},
       SI_PROFILE_CLAMP_DIV_BY_ZERO,
    },
 };
 
-unsigned si_get_num_shader_profiles(void)
+unsigned
+si_get_num_shader_profiles(void)
 {
    return ARRAY_SIZE(si_shader_profiles);
 }
 
-static const nir_src *get_texture_src(nir_tex_instr *instr, nir_tex_src_type type)
+static const nir_src *
+get_texture_src(nir_tex_instr *instr, nir_tex_src_type type)
 {
    for (unsigned i = 0; i < instr->num_srcs; i++) {
       if (instr->src[i].src_type == type)
@@ -61,7 +67,7 @@ static const nir_src *get_texture_src(nir_tex_instr *instr, nir_tex_src_type typ
 
 static void
 get_color_input_interp_info(nir_intrinsic_instr *intr, enum glsl_interp_mode *interp_mode,
-                                unsigned *interp_location)
+                            unsigned *interp_location)
 {
    assert(nir_is_input_load(intr));
 
@@ -95,8 +101,9 @@ get_color_input_interp_info(nir_intrinsic_instr *intr, enum glsl_interp_mode *in
    }
 }
 
-static void gather_io_instrinsic(const nir_shader *nir, struct si_shader_info *info,
-                                 nir_intrinsic_instr *intr, bool is_input)
+static void
+gather_io_instrinsic(const nir_shader *nir, struct si_shader_info *info, nir_intrinsic_instr *intr,
+                     bool is_input)
 {
    unsigned mask, bit_size;
    bool is_output_load;
@@ -205,8 +212,7 @@ static void gather_io_instrinsic(const nir_shader *nir, struct si_shader_info *i
          unsigned slot_semantic = semantic + i;
 
          /* Call the translation functions to validate the semantic (call assertions in them). */
-         if (nir->info.stage != MESA_SHADER_FRAGMENT &&
-             semantic != VARYING_SLOT_EDGE) {
+         if (nir->info.stage != MESA_SHADER_FRAGMENT && semantic != VARYING_SLOT_EDGE) {
             /* VARYING_SLOT_PRIMITIVE_INDICES = VARYING_SLOT_TESS_LEVEL_INNER */
             if ((nir->info.stage != MESA_SHADER_MESH &&
                  semantic == VARYING_SLOT_TESS_LEVEL_INNER) ||
@@ -226,12 +232,12 @@ static void gather_io_instrinsic(const nir_shader *nir, struct si_shader_info *i
 
          if (!is_output_load && mask) {
             /* Output stores. */
-            unsigned gs_streams = (uint32_t)nir_intrinsic_io_semantics(intr).gs_streams <<
-                                  (nir_intrinsic_component(intr) * 2);
+            unsigned gs_streams = (uint32_t)nir_intrinsic_io_semantics(intr).gs_streams
+                                  << (nir_intrinsic_component(intr) * 2);
             bool writes_stream0 = false;
 
             /* Iterate over all components. */
-            u_foreach_bit(i, mask) {
+            u_foreach_bit (i, mask) {
                unsigned stream = (gs_streams >> (i * 2)) & 0x3;
                writes_stream0 |= stream == 0;
             }
@@ -257,12 +263,10 @@ static void gather_io_instrinsic(const nir_shader *nir, struct si_shader_info *i
                     slot_semantic >= VARYING_SLOT_VAR0_16BIT) &&
                    slot_semantic != VARYING_SLOT_EDGE) {
                   /* Ignore outputs that are not passed from VS to PS. */
-                  if (slot_semantic != VARYING_SLOT_POS &&
-                      slot_semantic != VARYING_SLOT_PSIZ &&
+                  if (slot_semantic != VARYING_SLOT_POS && slot_semantic != VARYING_SLOT_PSIZ &&
                       slot_semantic != VARYING_SLOT_CLIP_VERTEX &&
                       slot_semantic != VARYING_SLOT_LAYER &&
-                      slot_semantic != VARYING_SLOT_PRIMITIVE_INDICES &&
-                      writes_stream0) {
+                      slot_semantic != VARYING_SLOT_PRIMITIVE_INDICES && writes_stream0) {
                      info->outputs_written_before_ps |=
                         BITFIELD64_BIT(si_shader_io_get_unique_index(slot_semantic));
                   }
@@ -291,7 +295,7 @@ static void gather_io_instrinsic(const nir_shader *nir, struct si_shader_info *i
 
                      unsigned clipdist_slot_comp = (slot_semantic - VARYING_SLOT_CLIP_DIST0) * 4;
 
-                     u_foreach_bit(comp, mask) {
+                     u_foreach_bit (comp, mask) {
                         unsigned index = clipdist_slot_comp + comp;
 
                         if (index < nir->info.clip_distance_array_size)
@@ -330,7 +334,8 @@ static void gather_io_instrinsic(const nir_shader *nir, struct si_shader_info *i
    }
 }
 
-static bool gather_instruction(struct nir_builder *b, nir_instr *instr, void *data)
+static bool
+gather_instruction(struct nir_builder *b, nir_instr *instr, void *data)
 {
    const struct nir_shader *nir = b->shader;
    struct si_shader_info *info = (struct si_shader_info *)data;
@@ -351,8 +356,8 @@ static bool gather_instruction(struct nir_builder *b, nir_instr *instr, void *da
       }
 
       switch (intr->intrinsic) {
-      case nir_intrinsic_load_barycentric_at_offset:   /* uses center */
-      case nir_intrinsic_load_barycentric_at_sample:   /* uses center */
+      case nir_intrinsic_load_barycentric_at_offset: /* uses center */
+      case nir_intrinsic_load_barycentric_at_sample: /* uses center */
          if (nir_intrinsic_interp_mode(intr) == INTERP_MODE_FLAT)
             break;
 
@@ -405,8 +410,8 @@ static bool gather_instruction(struct nir_builder *b, nir_instr *instr, void *da
 }
 
 /* Return descriptor slot usage masks from the given shader info. */
-static void si_get_active_slot_masks(struct si_screen *sscreen, nir_shader *nir,
-                                     struct si_shader_info *info)
+static void
+si_get_active_slot_masks(struct si_screen *sscreen, nir_shader *nir, struct si_shader_info *info)
 {
    unsigned start, num_shaderbufs, num_constbufs, num_images, num_msaa_images, num_samplers;
 
@@ -437,8 +442,9 @@ static void si_get_active_slot_masks(struct si_screen *sscreen, nir_shader *nir,
    info->active_samplers_and_images = BITFIELD64_RANGE(start, num_images / 2 + num_samplers);
 }
 
-void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
-                        struct si_shader_info *info, bool colors_lowered)
+void
+si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir, struct si_shader_info *info,
+                   bool colors_lowered)
 {
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
 
@@ -455,14 +461,12 @@ void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
    if (sscreen->shader_debug_flags & DBG(USE_LLVM)) {
       nir->info.use_aco_amd = false;
    } else {
-      nir->info.use_aco_amd = aco_is_gpu_supported(&sscreen->info) &&
-                              sscreen->info.has_image_opcodes &&
-                              (sscreen->use_aco || nir->info.use_aco_amd || force_use_aco ||
-                               nir->info.stage == MESA_SHADER_MESH ||
-                               nir->info.stage == MESA_SHADER_TASK ||
-                               /* Use ACO for streamout on gfx12 because it's faster. */
-                               (sscreen->info.gfx_level >= GFX12 && nir->xfb_info &&
-                                nir->xfb_info->output_count));
+      nir->info.use_aco_amd =
+         aco_is_gpu_supported(&sscreen->info) && sscreen->info.has_image_opcodes &&
+         (sscreen->use_aco || nir->info.use_aco_amd || force_use_aco ||
+          nir->info.stage == MESA_SHADER_MESH || nir->info.stage == MESA_SHADER_TASK ||
+          /* Use ACO for streamout on gfx12 because it's faster. */
+          (sscreen->info.gfx_level >= GFX12 && nir->xfb_info && nir->xfb_info->output_count));
    }
 #else
    assert(aco_is_gpu_supported(&sscreen->info));
@@ -521,7 +525,8 @@ void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
    case MESA_SHADER_FRAGMENT:
       info->base.fs.uses_discard = nir->info.fs.uses_discard;
       info->base.fs.uses_fbfetch_output = nir->info.fs.uses_fbfetch_output;
-      info->base.fs.needs_coarse_quad_helper_invocations = nir->info.fs.needs_coarse_quad_helper_invocations;
+      info->base.fs.needs_coarse_quad_helper_invocations =
+         nir->info.fs.needs_coarse_quad_helper_invocations;
       info->base.fs.uses_sample_shading = nir->info.fs.uses_sample_shading;
       info->base.fs.early_fragment_tests = nir->info.fs.early_fragment_tests;
       info->base.fs.post_depth_coverage = nir->info.fs.post_depth_coverage;
@@ -575,36 +580,46 @@ void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
 
    if (nir->info.stage == MESA_SHADER_TESS_CTRL) {
       nir_tcs_info tcs_info;
-      nir_gather_tcs_info(nir, &tcs_info, nir->info.tess._primitive_mode,
-                          nir->info.tess.spacing);
+      nir_gather_tcs_info(nir, &tcs_info, nir->info.tess._primitive_mode, nir->info.tess.spacing);
       ac_nir_get_tess_io_info(nir, &tcs_info, ~0ull, ~0, si_map_io_driver_location, false,
                               &info->tess_io_info);
    }
 
    /* tess factors are loaded as input instead of system value */
-   info->reads_tess_factors = nir->info.inputs_read &
-      (BITFIELD64_BIT(VARYING_SLOT_TESS_LEVEL_INNER) |
-       BITFIELD64_BIT(VARYING_SLOT_TESS_LEVEL_OUTER));
+   info->reads_tess_factors =
+      nir->info.inputs_read & (BITFIELD64_BIT(VARYING_SLOT_TESS_LEVEL_INNER) |
+                               BITFIELD64_BIT(VARYING_SLOT_TESS_LEVEL_OUTER));
 
-   info->uses_sysval_front_face = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRONT_FACE) |
-                                  BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRONT_FACE_FSIGN);
-   info->uses_sysval_invocation_id = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_INVOCATION_ID);
-   info->uses_sysval_primitive_id = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PRIMITIVE_ID) ||
-                                    nir->info.inputs_read & VARYING_BIT_PRIMITIVE_ID;
-   info->uses_sysval_ancillary = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID) ||
-                                 BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_LAYER_ID) ||
-                                 BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_SHADING_RATE) ||
-                                 /* The PS prolog uses LAYER_ID for fbfetch. */
-                                 (nir->info.stage == MESA_SHADER_FRAGMENT && nir->info.fs.uses_fbfetch_output) ||
-                                 /* The PS prolog uses SAMPLE_ID for SAMPLE_MASK_IN. */
-                                 BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_MASK_IN);
-   info->uses_sysval_sample_mask_in = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_MASK_IN);
-   info->uses_sysval_linear_sample = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_LINEAR_SAMPLE);
-   info->uses_sysval_linear_centroid = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_LINEAR_CENTROID);
-   info->uses_sysval_linear_center = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_LINEAR_PIXEL);
-   info->uses_sysval_persp_sample = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_PERSP_SAMPLE);
-   info->uses_sysval_persp_centroid = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_PERSP_CENTROID);
-   info->uses_sysval_persp_center = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_PERSP_PIXEL);
+   info->uses_sysval_front_face =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRONT_FACE) |
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRONT_FACE_FSIGN);
+   info->uses_sysval_invocation_id =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_INVOCATION_ID);
+   info->uses_sysval_primitive_id =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PRIMITIVE_ID) ||
+      nir->info.inputs_read & VARYING_BIT_PRIMITIVE_ID;
+   info->uses_sysval_ancillary =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID) ||
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_LAYER_ID) ||
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_SHADING_RATE) ||
+      /* The PS prolog uses LAYER_ID for fbfetch. */
+      (nir->info.stage == MESA_SHADER_FRAGMENT && nir->info.fs.uses_fbfetch_output) ||
+      /* The PS prolog uses SAMPLE_ID for SAMPLE_MASK_IN. */
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_MASK_IN);
+   info->uses_sysval_sample_mask_in =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_MASK_IN);
+   info->uses_sysval_linear_sample =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_LINEAR_SAMPLE);
+   info->uses_sysval_linear_centroid =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_LINEAR_CENTROID);
+   info->uses_sysval_linear_center =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_LINEAR_PIXEL);
+   info->uses_sysval_persp_sample =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_PERSP_SAMPLE);
+   info->uses_sysval_persp_centroid =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_PERSP_CENTROID);
+   info->uses_sysval_persp_center =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_PERSP_PIXEL);
 
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
       info->writes_z = nir->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_DEPTH);
@@ -617,7 +632,6 @@ void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
       if (nir->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_COLOR)) {
          info->colors_written |= 0x1;
          info->color0_writes_all_cbufs = info->colors_written == 0x1;
-
       }
    } else {
       info->writes_primid = nir->info.outputs_written & VARYING_BIT_PRIMITIVE_ID;
@@ -627,7 +641,7 @@ void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
       info->writes_edgeflag = nir->info.outputs_written & VARYING_BIT_EDGE;
 
       if (nir->xfb_info) {
-         u_foreach_bit(buf, nir->xfb_info->buffers_written) {
+         u_foreach_bit (buf, nir->xfb_info->buffers_written) {
             unsigned stream = nir->xfb_info->buffer_to_stream[buf];
             info->enabled_streamout_buffer_mask |= BITFIELD_BIT(buf) << (stream * 4);
          }
@@ -641,38 +655,37 @@ void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
       assert(!BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD_XY));
 
       info->output_z_equals_input_z &= !info->output_z_is_not_input_z;
-      info->allow_flat_shading = !(info->uses_sysval_persp_center || info->uses_sysval_persp_centroid ||
-                                   info->uses_sysval_persp_sample || info->uses_sysval_linear_center ||
-                                   info->uses_sysval_linear_centroid || info->uses_sysval_linear_sample ||
-                                   info->uses_sysval_pull_model || nir->info.writes_memory ||
-                                   nir->info.fs.uses_fbfetch_output ||
-                                   nir->info.fs.needs_coarse_quad_helper_invocations ||
-                                   BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD_Z) ||
-                                   BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD_W_RCP) ||
-                                   BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PIXEL_COORD) ||
-                                   BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_POINT_COORD) ||
-                                   BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID) ||
-                                   BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_POS) ||
-                                   BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_MASK_IN) ||
-                                   BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_HELPER_INVOCATION) ||
-                                   BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SUBGROUP_INVOCATION));
+      info->allow_flat_shading =
+         !(info->uses_sysval_persp_center || info->uses_sysval_persp_centroid ||
+           info->uses_sysval_persp_sample || info->uses_sysval_linear_center ||
+           info->uses_sysval_linear_centroid || info->uses_sysval_linear_sample ||
+           info->uses_sysval_pull_model || nir->info.writes_memory ||
+           nir->info.fs.uses_fbfetch_output || nir->info.fs.needs_coarse_quad_helper_invocations ||
+           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD_Z) ||
+           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD_W_RCP) ||
+           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PIXEL_COORD) ||
+           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_POINT_COORD) ||
+           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID) ||
+           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_POS) ||
+           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_MASK_IN) ||
+           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_HELPER_INVOCATION) ||
+           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SUBGROUP_INVOCATION));
    }
 
    info->num_inputs = nir->num_inputs;
    info->has_divergent_loop = nir_has_divergent_loop(nir);
 
    if (nir->info.stage == MESA_SHADER_VERTEX) {
-      info->num_vs_inputs = nir->info.stage == MESA_SHADER_VERTEX && !nir->info.vs.blit_sgprs_amd ?
-                               nir->num_inputs : 0;
+      info->num_vs_inputs = nir->info.stage == MESA_SHADER_VERTEX && !nir->info.vs.blit_sgprs_amd
+                               ? nir->num_inputs
+                               : 0;
       unsigned num_vbos_in_sgprs = si_num_vbos_in_user_sgprs_inline(sscreen->info.gfx_level);
       info->num_vbos_in_user_sgprs = MIN2(info->num_vs_inputs, num_vbos_in_sgprs);
    }
 
-   if (nir->info.stage == MESA_SHADER_VERTEX ||
-       nir->info.stage == MESA_SHADER_TESS_CTRL ||
+   if (nir->info.stage == MESA_SHADER_VERTEX || nir->info.stage == MESA_SHADER_TESS_CTRL ||
        nir->info.stage == MESA_SHADER_TESS_EVAL) {
-      info->esgs_vertex_stride =
-         util_last_bit64(info->ls_es_outputs_written) * 16;
+      info->esgs_vertex_stride = util_last_bit64(info->ls_es_outputs_written) * 16;
 
       /* For the ESGS ring in LDS, add 1 dword to reduce LDS bank
        * conflicts, i.e. each vertex will start on a different bank.
@@ -685,9 +698,9 @@ void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
       }
 
       info->tcs_inputs_via_temp = nir->info.tess.tcs_same_invocation_inputs_read;
-      info->tcs_inputs_via_lds = nir->info.tess.tcs_cross_invocation_inputs_read |
-                                 (nir->info.tess.tcs_same_invocation_inputs_read &
-                                  nir->info.inputs_read_indirectly);
+      info->tcs_inputs_via_lds =
+         nir->info.tess.tcs_cross_invocation_inputs_read |
+         (nir->info.tess.tcs_same_invocation_inputs_read & nir->info.inputs_read_indirectly);
    }
 
    /* clipdist_mask cannot be determined here from nir->info.clip_distance_array_size because
@@ -702,8 +715,9 @@ void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
                             nir->info.cull_distance_array_size;
 
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
-      u_foreach_bit64_two_masks(semantic, nir->info.inputs_read,
-                                VARYING_SLOT_VAR0_16BIT, nir->info.inputs_read_16bit) {
+      u_foreach_bit64_two_masks(semantic, nir->info.inputs_read, VARYING_SLOT_VAR0_16BIT,
+                                nir->info.inputs_read_16bit)
+      {
          if ((semantic <= VARYING_SLOT_VAR31 || semantic >= VARYING_SLOT_VAR0_16BIT) &&
              semantic != VARYING_SLOT_PNTC) {
             info->inputs_read |= 1ull << si_shader_io_get_unique_index(semantic);
@@ -732,11 +746,11 @@ void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
        * - num_invocations * gs.vertices_out > 256
        * - LDS usage is too high
        */
-      info->tess_turns_off_ngg = sscreen->info.gfx_level >= GFX10 &&
-                                sscreen->info.gfx_level <= GFX10_3 &&
-                                (nir->info.gs.invocations * nir->info.gs.vertices_out > 256 ||
-                                 nir->info.gs.invocations * nir->info.gs.vertices_out *
-                                 (nir->num_outputs * 4 + 1) > 6500 /* max dw per GS primitive */);
+      info->tess_turns_off_ngg =
+         sscreen->info.gfx_level >= GFX10 && sscreen->info.gfx_level <= GFX10_3 &&
+         (nir->info.gs.invocations * nir->info.gs.vertices_out > 256 ||
+          nir->info.gs.invocations * nir->info.gs.vertices_out * (nir->num_outputs * 4 + 1) >
+             6500 /* max dw per GS primitive */);
       break;
 
    case MESA_SHADER_VERTEX:
@@ -759,17 +773,14 @@ void si_nir_gather_info(struct si_screen *sscreen, struct nir_shader *nir,
    }
 
    bool ngg_culling_allowed =
-      sscreen->info.gfx_level >= GFX10 &&
-      sscreen->use_ngg_culling &&
-      nir->info.outputs_written & VARYING_BIT_POS &&
-      nir->info.stage != MESA_SHADER_MESH &&
+      sscreen->info.gfx_level >= GFX10 && sscreen->use_ngg_culling &&
+      nir->info.outputs_written & VARYING_BIT_POS && nir->info.stage != MESA_SHADER_MESH &&
       !nir->info.writes_memory &&
       /* NGG GS supports culling with streamout because it culls after streamout. */
       (nir->info.stage == MESA_SHADER_GEOMETRY || !info->enabled_streamout_buffer_mask) &&
       (nir->info.stage != MESA_SHADER_GEOMETRY || info->gs_writes_stream0) &&
       (nir->info.stage != MESA_SHADER_VERTEX ||
-       (!nir->info.vs.blit_sgprs_amd &&
-        !nir->info.vs.window_space_position));
+       (!nir->info.vs.blit_sgprs_amd && !nir->info.vs.window_space_position));
 
    info->ngg_cull_vert_threshold = UINT_MAX; /* disabled (changed below) */
 

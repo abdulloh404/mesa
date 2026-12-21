@@ -4,16 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_gfx.h"
-#include "ac_rtld.h"
 #include "nir/tgsi_to_nir.h"
-#include "ac_shader_util.h"
-#include "si_build_pm4.h"
-#include "si_shader_internal.h"
 #include "util/u_memory.h"
 #include "util/u_upload_mgr.h"
-#include "si_tracepoints.h"
+#include "ac_rtld.h"
+#include "ac_shader_util.h"
 #include "nir.h"
+#include "si_build_pm4.h"
+#include "si_gfx.h"
+#include "si_shader_internal.h"
+#include "si_tracepoints.h"
 
 #define COMPUTE_DBG(sscreen, fmt, args...)                                                         \
    do {                                                                                            \
@@ -22,7 +22,8 @@
    } while (0);
 
 /* Asynchronous compute shader compilation. */
-static void si_create_compute_state_async(void *job, void *gdata, int thread_index)
+static void
+si_create_compute_state_async(void *job, void *gdata, int thread_index)
 {
    struct si_compute *program = (struct si_compute *)job;
    struct si_shader_selector *sel = &program->sel;
@@ -80,17 +81,17 @@ static void si_create_compute_state_async(void *job, void *gdata, int thread_ind
       else
          shader->config.rsrc1 |= S_00B848_VGPRS_GFX6(si_shader_encode_vgprs(shader));
 
-      shader->config.rsrc2 = S_00B84C_SCRATCH_EN(shader->config.scratch_bytes_per_wave > 0) |
-                             S_00B84C_TGID_X_EN(shader->info.uses_sysval_workgroup_id_x) |
-                             S_00B84C_TGID_Y_EN(shader->info.uses_sysval_workgroup_id_y) |
-                             S_00B84C_TGID_Z_EN(shader->info.uses_sysval_workgroup_id_z) |
-                             S_00B84C_TG_SIZE_EN(shader->info.uses_sgpr_tg_size) |
-                             S_00B84C_TIDIG_COMP_CNT(shader->info.uses_sysval_local_invocation_id_z
-                                                        ? 2
-                                                        : shader->info.uses_sysval_local_invocation_id_y ? 1 : 0) |
-                             S_00B84C_LDS_SIZE(ac_shader_encode_lds_size(shader->config.lds_size,
-                                                                         sscreen->info.gfx_level,
-                                                                         sel->stage));
+      shader->config.rsrc2 =
+         S_00B84C_SCRATCH_EN(shader->config.scratch_bytes_per_wave > 0) |
+         S_00B84C_TGID_X_EN(shader->info.uses_sysval_workgroup_id_x) |
+         S_00B84C_TGID_Y_EN(shader->info.uses_sysval_workgroup_id_y) |
+         S_00B84C_TGID_Z_EN(shader->info.uses_sysval_workgroup_id_z) |
+         S_00B84C_TG_SIZE_EN(shader->info.uses_sgpr_tg_size) |
+         S_00B84C_TIDIG_COMP_CNT(shader->info.uses_sysval_local_invocation_id_z   ? 2
+                                 : shader->info.uses_sysval_local_invocation_id_y ? 1
+                                                                                  : 0) |
+         S_00B84C_LDS_SIZE(ac_shader_encode_lds_size(shader->config.lds_size,
+                                                     sscreen->info.gfx_level, sel->stage));
       if (sscreen->info.gfx_level >= GFX13)
          shader->config.rsrc2 |= S_00B84C_USER_SGPR_GFX13(shader->info.cs_num_user_sgprs);
       else
@@ -118,8 +119,9 @@ static void si_create_compute_state_async(void *job, void *gdata, int thread_ind
    sel->nir = NULL;
 }
 
-void *si_create_compute_state_for_nir(struct pipe_context *ctx, nir_shader *nir,
-                                      enum mesa_shader_stage stage)
+void *
+si_create_compute_state_for_nir(struct pipe_context *ctx, nir_shader *nir,
+                                enum mesa_shader_stage stage)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_screen *sscreen = (struct si_screen *)ctx->screen;
@@ -145,12 +147,13 @@ void *si_create_compute_state_for_nir(struct pipe_context *ctx, nir_shader *nir,
    sel->compiler_ctx_state.is_debug_context = sctx->is_debug;
    p_atomic_inc(&sscreen->num_shaders_created);
 
-   si_schedule_initial_compile(sctx, stage, &sel->ready, &sel->compiler_ctx_state,
-                               program, si_create_compute_state_async);
+   si_schedule_initial_compile(sctx, stage, &sel->ready, &sel->compiler_ctx_state, program,
+                               si_create_compute_state_async);
    return program;
 }
 
-static void *si_create_compute_state(struct pipe_context *ctx, const struct pipe_compute_state *cso)
+static void *
+si_create_compute_state(struct pipe_context *ctx, const struct pipe_compute_state *cso)
 {
    nir_shader *nir;
 
@@ -166,8 +169,9 @@ static void *si_create_compute_state(struct pipe_context *ctx, const struct pipe
    return si_create_compute_state_for_nir(ctx, nir, MESA_SHADER_COMPUTE);
 }
 
-static void si_get_compute_state_info(struct pipe_context *ctx, void *state,
-                                      struct pipe_compute_state_object_info *info)
+static void
+si_get_compute_state_info(struct pipe_context *ctx, void *state,
+                          struct pipe_compute_state_object_info *info)
 {
    struct si_compute *program = (struct si_compute *)state;
    struct si_shader_selector *sel = &program->sel;
@@ -182,7 +186,8 @@ static void si_get_compute_state_info(struct pipe_context *ctx, void *state,
    info->max_threads = si_get_max_workgroup_size(&program->shader);
 }
 
-static void si_bind_compute_state(struct pipe_context *ctx, void *state)
+static void
+si_bind_compute_state(struct pipe_context *ctx, void *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_compute *program = (struct si_compute *)state;
@@ -201,17 +206,15 @@ static void si_bind_compute_state(struct pipe_context *ctx, void *state)
    sctx->compute_image_sgprs_dirty = true;
 
    if (unlikely((sctx->screen->debug_flags & DBG(SQTT)) && sctx->sqtt.data)) {
-      uint32_t pipeline_code_hash = _mesa_hash_data_with_seed(
-         program->shader.binary.code_buffer,
-         program->shader.binary.code_size,
-         0);
+      uint32_t pipeline_code_hash = _mesa_hash_data_with_seed(program->shader.binary.code_buffer,
+                                                              program->shader.binary.code_size, 0);
 
       if (!si_sqtt_pipeline_is_registered(sctx->sqtt.data, pipeline_code_hash)) {
          /* Short lived fake pipeline: we don't need to reupload the compute shaders,
           * as we do for the gfx ones so just create a temp pipeline to be able to
           * call si_sqtt_register_pipeline, and then drop it.
           */
-         struct si_sqtt_fake_pipeline pipeline = { 0 };
+         struct si_sqtt_fake_pipeline pipeline = {0};
          pipeline.code_hash = pipeline_code_hash;
          pipeline.bo = program->shader.bo;
 
@@ -222,8 +225,9 @@ static void si_bind_compute_state(struct pipe_context *ctx, void *state)
    }
 }
 
-static void si_set_global_binding(struct pipe_context *ctx, unsigned first, unsigned n,
-                                  struct pipe_resource **resources, uint32_t **handles)
+static void
+si_set_global_binding(struct pipe_context *ctx, unsigned first, unsigned n,
+                      struct pipe_resource **resources, uint32_t **handles)
 {
    unsigned i;
    struct si_context *sctx = (struct si_context *)ctx;
@@ -232,8 +236,8 @@ static void si_set_global_binding(struct pipe_context *ctx, unsigned first, unsi
       struct pipe_resource **new_global_buffers;
       unsigned old_max = sctx->max_global_buffers;
       sctx->max_global_buffers = first + n;
-      new_global_buffers = realloc(
-         sctx->global_buffers, sctx->max_global_buffers * sizeof(sctx->global_buffers[0]));
+      new_global_buffers =
+         realloc(sctx->global_buffers, sctx->max_global_buffers * sizeof(sctx->global_buffers[0]));
       if (!new_global_buffers) {
          mesa_loge("failed to allocate compute global_buffers");
          sctx->max_global_buffers = old_max;
@@ -266,10 +270,10 @@ static void si_set_global_binding(struct pipe_context *ctx, unsigned first, unsi
    }
 }
 
-bool si_setup_compute_scratch_buffer(struct si_screen *screen,
-                                     struct si_shader *shader,
-                                     struct si_resource **scratch_buffer,
-                                     unsigned max_scratch_bytes_per_wave)
+bool
+si_setup_compute_scratch_buffer(struct si_screen *screen, struct si_shader *shader,
+                                struct si_resource **scratch_buffer,
+                                unsigned max_scratch_bytes_per_wave)
 {
    uint64_t scratch_bo_size = *scratch_buffer ? (*scratch_buffer)->b.b.width0 : 0;
    uint64_t scratch_needed = (uint64_t)max_scratch_bytes_per_wave * screen->info.max_scratch_waves;
@@ -278,12 +282,11 @@ bool si_setup_compute_scratch_buffer(struct si_screen *screen,
    if (scratch_bo_size < scratch_needed) {
       si_resource_reference(scratch_buffer, NULL);
 
-      *scratch_buffer =
-         si_aligned_buffer_create(&screen->b,
-                                  PIPE_RESOURCE_FLAG_UNMAPPABLE | SI_RESOURCE_FLAG_DRIVER_INTERNAL |
-                                  SI_RESOURCE_FLAG_DISCARDABLE,
-                                  PIPE_USAGE_DEFAULT,
-                                  scratch_needed, screen->info.pte_fragment_size);
+      *scratch_buffer = si_aligned_buffer_create(
+         &screen->b,
+         PIPE_RESOURCE_FLAG_UNMAPPABLE | SI_RESOURCE_FLAG_DRIVER_INTERNAL |
+            SI_RESOURCE_FLAG_DISCARDABLE,
+         PIPE_USAGE_DEFAULT, scratch_needed, screen->info.pte_fragment_size);
 
       if (!*scratch_buffer)
          return false;
@@ -304,9 +307,9 @@ bool si_setup_compute_scratch_buffer(struct si_screen *screen,
    return true;
 }
 
-static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute *program,
-                                     struct si_shader *shader, bool *prefetch,
-                                     unsigned variable_shared_size)
+static bool
+si_switch_compute_shader(struct si_context *sctx, struct si_compute *program,
+                         struct si_shader *shader, bool *prefetch, unsigned variable_shared_size)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    const struct ac_shader_config *config = &shader->config;
@@ -354,8 +357,7 @@ static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute 
       si_get_scratch_tmpring_size(sctx, config->scratch_bytes_per_wave, true,
                                   &sctx->compute_tmpring_size);
 
-      if (!si_setup_compute_scratch_buffer(sctx->screen, shader,
-                                           &sctx->compute_scratch_buffer,
+      if (!si_setup_compute_scratch_buffer(sctx->screen, shader, &sctx->compute_scratch_buffer,
                                            sctx->max_seen_compute_scratch_bytes_per_wave)) {
          if (!sctx->screen->info.has_scratch_base_registers)
             simple_mtx_unlock(&shader->selector->mutex);
@@ -379,18 +381,18 @@ static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute 
 
    if (sctx->gfx_level >= GFX12) {
       gfx12_push_compute_sh_reg(R_00B830_COMPUTE_PGM_LO, shader_va >> 8);
-      gfx12_opt_push_compute_sh_reg(R_00B848_COMPUTE_PGM_RSRC1,
-                                    AC_TRACKED_COMPUTE_PGM_RSRC1, config->rsrc1);
-      gfx12_opt_push_compute_sh_reg(R_00B84C_COMPUTE_PGM_RSRC2,
-                                    AC_TRACKED_COMPUTE_PGM_RSRC2, rsrc2);
+      gfx12_opt_push_compute_sh_reg(R_00B848_COMPUTE_PGM_RSRC1, AC_TRACKED_COMPUTE_PGM_RSRC1,
+                                    config->rsrc1);
+      gfx12_opt_push_compute_sh_reg(R_00B84C_COMPUTE_PGM_RSRC2, AC_TRACKED_COMPUTE_PGM_RSRC2,
+                                    rsrc2);
       if (sctx->gfx_level >= GFX13) {
-         gfx12_opt_push_compute_sh_reg(R_00B88C_COMPUTE_PGM_RSRC3,
-                                       AC_TRACKED_COMPUTE_PGM_RSRC3, config->rsrc3);
+         gfx12_opt_push_compute_sh_reg(R_00B88C_COMPUTE_PGM_RSRC3, AC_TRACKED_COMPUTE_PGM_RSRC3,
+                                       config->rsrc3);
          gfx12_opt_push_compute_sh_reg(R_00B858_COMPUTE_TMPRING_SIZE,
                                        AC_TRACKED_COMPUTE_TMPRING_SIZE, sctx->compute_tmpring_size);
       } else {
-         gfx12_opt_push_compute_sh_reg(R_00B8A0_COMPUTE_PGM_RSRC3,
-                                       AC_TRACKED_COMPUTE_PGM_RSRC3, config->rsrc3);
+         gfx12_opt_push_compute_sh_reg(R_00B8A0_COMPUTE_PGM_RSRC3, AC_TRACKED_COMPUTE_PGM_RSRC3,
+                                       config->rsrc3);
          gfx12_opt_push_compute_sh_reg(R_00B860_COMPUTE_TMPRING_SIZE,
                                        AC_TRACKED_COMPUTE_TMPRING_SIZE, sctx->compute_tmpring_size);
       }
@@ -405,14 +407,14 @@ static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute 
    } else if (sctx->screen->info.has_set_sh_pairs_packed) {
       assert(sctx->gfx_level <= GFX11_5);
       gfx11_push_compute_sh_reg(R_00B830_COMPUTE_PGM_LO, shader_va >> 8);
-      gfx11_opt_push_compute_sh_reg(R_00B848_COMPUTE_PGM_RSRC1,
-                                    AC_TRACKED_COMPUTE_PGM_RSRC1, config->rsrc1);
-      gfx11_opt_push_compute_sh_reg(R_00B84C_COMPUTE_PGM_RSRC2,
-                                    AC_TRACKED_COMPUTE_PGM_RSRC2, rsrc2);
-      gfx11_opt_push_compute_sh_reg(R_00B8A0_COMPUTE_PGM_RSRC3,
-                                    AC_TRACKED_COMPUTE_PGM_RSRC3, config->rsrc3);
-      gfx11_opt_push_compute_sh_reg(R_00B860_COMPUTE_TMPRING_SIZE,
-                                    AC_TRACKED_COMPUTE_TMPRING_SIZE, sctx->compute_tmpring_size);
+      gfx11_opt_push_compute_sh_reg(R_00B848_COMPUTE_PGM_RSRC1, AC_TRACKED_COMPUTE_PGM_RSRC1,
+                                    config->rsrc1);
+      gfx11_opt_push_compute_sh_reg(R_00B84C_COMPUTE_PGM_RSRC2, AC_TRACKED_COMPUTE_PGM_RSRC2,
+                                    rsrc2);
+      gfx11_opt_push_compute_sh_reg(R_00B8A0_COMPUTE_PGM_RSRC3, AC_TRACKED_COMPUTE_PGM_RSRC3,
+                                    config->rsrc3);
+      gfx11_opt_push_compute_sh_reg(R_00B860_COMPUTE_TMPRING_SIZE, AC_TRACKED_COMPUTE_TMPRING_SIZE,
+                                    sctx->compute_tmpring_size);
       if (config->scratch_bytes_per_wave) {
          gfx11_opt_push_compute_sh_reg(R_00B840_COMPUTE_DISPATCH_SCRATCH_BASE_LO,
                                        AC_TRACKED_COMPUTE_DISPATCH_SCRATCH_BASE_LO,
@@ -424,11 +426,10 @@ static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute 
    } else {
       radeon_begin(cs);
       radeon_set_sh_reg(R_00B830_COMPUTE_PGM_LO, shader_va >> 8);
-      radeon_opt_set_sh_reg2(R_00B848_COMPUTE_PGM_RSRC1,
-                             AC_TRACKED_COMPUTE_PGM_RSRC1,
+      radeon_opt_set_sh_reg2(R_00B848_COMPUTE_PGM_RSRC1, AC_TRACKED_COMPUTE_PGM_RSRC1,
                              config->rsrc1, rsrc2);
-      radeon_opt_set_sh_reg(R_00B860_COMPUTE_TMPRING_SIZE,
-                            AC_TRACKED_COMPUTE_TMPRING_SIZE, sctx->compute_tmpring_size);
+      radeon_opt_set_sh_reg(R_00B860_COMPUTE_TMPRING_SIZE, AC_TRACKED_COMPUTE_TMPRING_SIZE,
+                            sctx->compute_tmpring_size);
 
       if (config->scratch_bytes_per_wave && sctx->screen->info.has_scratch_base_registers) {
          radeon_opt_set_sh_reg2(R_00B840_COMPUTE_DISPATCH_SCRATCH_BASE_LO,
@@ -438,8 +439,8 @@ static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute 
       }
 
       if (sctx->gfx_level >= GFX10) {
-         radeon_opt_set_sh_reg(R_00B8A0_COMPUTE_PGM_RSRC3,
-                               AC_TRACKED_COMPUTE_PGM_RSRC3, config->rsrc3);
+         radeon_opt_set_sh_reg(R_00B8A0_COMPUTE_PGM_RSRC3, AC_TRACKED_COMPUTE_PGM_RSRC3,
+                               config->rsrc3);
       }
       radeon_end();
    }
@@ -456,7 +457,8 @@ static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute 
    return true;
 }
 
-static void si_setup_nir_user_data(struct si_context *sctx, const struct pipe_grid_info *info)
+static void
+si_setup_nir_user_data(struct si_context *sctx, const struct pipe_grid_info *info)
 {
    struct si_compute *program = sctx->cs_shader_state.program;
    struct si_shader_selector *sel = &program->sel;
@@ -605,7 +607,8 @@ static bool si_get_2d_interleave_size(const struct pipe_grid_info *info,
 }
 #endif
 
-static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_grid_info *info)
+static void
+si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_grid_info *info)
 {
    struct si_screen *sscreen = sctx->screen;
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
@@ -616,37 +619,32 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
 
    if (unlikely(si_is_sqtt_active(sctx))) {
       if (info->indirect) {
-         si_sqtt_write_event_marker(sctx, &sctx->gfx_cs,
-                                    EventCmdDispatchIndirect,
-                                    UINT_MAX, UINT_MAX, UINT_MAX);
+         si_sqtt_write_event_marker(sctx, &sctx->gfx_cs, EventCmdDispatchIndirect, UINT_MAX,
+                                    UINT_MAX, UINT_MAX);
       } else {
-         si_write_event_with_dims_marker(sctx, &sctx->gfx_cs,
-                                         EventCmdDispatch,
-                                         info->grid[0], info->grid[1], info->grid[2]);
+         si_write_event_with_dims_marker(sctx, &sctx->gfx_cs, EventCmdDispatch, info->grid[0],
+                                         info->grid[1], info->grid[2]);
       }
    }
 
    radeon_begin(cs);
-   unsigned compute_resource_limits =
-      ac_get_compute_resource_limits(&sscreen->info, waves_per_workgroup,
-                                     sctx->cs_max_waves_per_sh);
+   unsigned compute_resource_limits = ac_get_compute_resource_limits(
+      &sscreen->info, waves_per_workgroup, sctx->cs_max_waves_per_sh);
 
    if (sctx->gfx_level >= GFX12) {
       gfx12_opt_push_compute_sh_reg(R_00B854_COMPUTE_RESOURCE_LIMITS,
-                                    AC_TRACKED_COMPUTE_RESOURCE_LIMITS,
-                                    compute_resource_limits);
+                                    AC_TRACKED_COMPUTE_RESOURCE_LIMITS, compute_resource_limits);
    } else if (sctx->screen->info.has_set_sh_pairs_packed) {
       gfx11_opt_push_compute_sh_reg(R_00B854_COMPUTE_RESOURCE_LIMITS,
-                                    AC_TRACKED_COMPUTE_RESOURCE_LIMITS,
-                                    compute_resource_limits);
+                                    AC_TRACKED_COMPUTE_RESOURCE_LIMITS, compute_resource_limits);
    } else {
-      radeon_opt_set_sh_reg(R_00B854_COMPUTE_RESOURCE_LIMITS,
-                            AC_TRACKED_COMPUTE_RESOURCE_LIMITS,
+      radeon_opt_set_sh_reg(R_00B854_COMPUTE_RESOURCE_LIMITS, AC_TRACKED_COMPUTE_RESOURCE_LIMITS,
                             compute_resource_limits);
    }
 
-   unsigned dispatch_initiator = S_00B800_COMPUTE_SHADER_EN(1) | S_00B800_FORCE_START_AT_000(1) |
-                                 S_00B800_CS_W32_EN(sctx->cs_shader_state.program->shader.wave_size == 32);
+   unsigned dispatch_initiator =
+      S_00B800_COMPUTE_SHADER_EN(1) | S_00B800_FORCE_START_AT_000(1) |
+      S_00B800_CS_W32_EN(sctx->cs_shader_state.program->shader.wave_size == 32);
 
    /* If the KMD allows it (there is a KMD hw register for it), allow launching waves out-of-order. */
    bool order_mode = !sctx->cs_shader_state.program->sel.info.uses_atomic_ordered_add;
@@ -726,8 +724,8 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
        * Only these values are valid: 0 (disabled), 64, 128, 256, 512
        * 64 = RT, 256 = non-RT (run benchmarks to be sure)
        */
-      unsigned dispatch_interleave = S_00B8BC_INTERLEAVE_1D(sctx->compute_dispatch_interleave ?
-                                                               sctx->compute_dispatch_interleave : 256);
+      unsigned dispatch_interleave = S_00B8BC_INTERLEAVE_1D(
+         sctx->compute_dispatch_interleave ? sctx->compute_dispatch_interleave : 256);
 #if 0 /* Disabled because we haven't found a case where it's faster. */
       unsigned log_x, log_y;
 
@@ -757,9 +755,9 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
       }
 #endif
 
-      unsigned compute_dispatch_interleave_reg = sctx->gfx_level >= GFX13 ?
-                                                    R_00B898_COMPUTE_DISPATCH_INTERLEAVE :
-                                                    R_00B8BC_COMPUTE_DISPATCH_INTERLEAVE;
+      unsigned compute_dispatch_interleave_reg = sctx->gfx_level >= GFX13
+                                                    ? R_00B898_COMPUTE_DISPATCH_INTERLEAVE
+                                                    : R_00B8BC_COMPUTE_DISPATCH_INTERLEAVE;
       if (sctx->is_gfx_queue) {
          radeon_opt_set_sh_reg_idx(compute_dispatch_interleave_reg,
                                    AC_TRACKED_COMPUTE_DISPATCH_INTERLEAVE, 2, dispatch_interleave);
@@ -770,22 +768,21 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
    }
 
    if (sctx->gfx_level >= GFX12) {
-      gfx12_opt_push_compute_sh_reg(R_00B81C_COMPUTE_NUM_THREAD_X,
-                                    AC_TRACKED_COMPUTE_NUM_THREAD_X, num_threads[0]);
-      gfx12_opt_push_compute_sh_reg(R_00B820_COMPUTE_NUM_THREAD_Y,
-                                    AC_TRACKED_COMPUTE_NUM_THREAD_Y, num_threads[1]);
-      gfx12_opt_push_compute_sh_reg(R_00B824_COMPUTE_NUM_THREAD_Z,
-                                    AC_TRACKED_COMPUTE_NUM_THREAD_Z, num_threads[2]);
+      gfx12_opt_push_compute_sh_reg(R_00B81C_COMPUTE_NUM_THREAD_X, AC_TRACKED_COMPUTE_NUM_THREAD_X,
+                                    num_threads[0]);
+      gfx12_opt_push_compute_sh_reg(R_00B820_COMPUTE_NUM_THREAD_Y, AC_TRACKED_COMPUTE_NUM_THREAD_Y,
+                                    num_threads[1]);
+      gfx12_opt_push_compute_sh_reg(R_00B824_COMPUTE_NUM_THREAD_Z, AC_TRACKED_COMPUTE_NUM_THREAD_Z,
+                                    num_threads[2]);
    } else if (sctx->screen->info.has_set_sh_pairs_packed) {
-      gfx11_opt_push_compute_sh_reg(R_00B81C_COMPUTE_NUM_THREAD_X,
-                                    AC_TRACKED_COMPUTE_NUM_THREAD_X, num_threads[0]);
-      gfx11_opt_push_compute_sh_reg(R_00B820_COMPUTE_NUM_THREAD_Y,
-                                    AC_TRACKED_COMPUTE_NUM_THREAD_Y, num_threads[1]);
-      gfx11_opt_push_compute_sh_reg(R_00B824_COMPUTE_NUM_THREAD_Z,
-                                    AC_TRACKED_COMPUTE_NUM_THREAD_Z, num_threads[2]);
+      gfx11_opt_push_compute_sh_reg(R_00B81C_COMPUTE_NUM_THREAD_X, AC_TRACKED_COMPUTE_NUM_THREAD_X,
+                                    num_threads[0]);
+      gfx11_opt_push_compute_sh_reg(R_00B820_COMPUTE_NUM_THREAD_Y, AC_TRACKED_COMPUTE_NUM_THREAD_Y,
+                                    num_threads[1]);
+      gfx11_opt_push_compute_sh_reg(R_00B824_COMPUTE_NUM_THREAD_Z, AC_TRACKED_COMPUTE_NUM_THREAD_Z,
+                                    num_threads[2]);
    } else {
-      radeon_opt_set_sh_reg3(R_00B81C_COMPUTE_NUM_THREAD_X,
-                             AC_TRACKED_COMPUTE_NUM_THREAD_X,
+      radeon_opt_set_sh_reg3(R_00B81C_COMPUTE_NUM_THREAD_X, AC_TRACKED_COMPUTE_NUM_THREAD_X,
                              num_threads[0], num_threads[1], num_threads[2]);
    }
 
@@ -809,7 +806,7 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
       unsigned pkt = PKT3_DISPATCH_INDIRECT;
 
       if (sctx->gfx_level >= GFX12 && G_00B800_INTERLEAVE_2D_EN(dispatch_initiator))
-          pkt = PKT3_DISPATCH_INDIRECT_INTERLEAVED;
+         pkt = PKT3_DISPATCH_INDIRECT_INTERLEAVED;
 
       radeon_emit(PKT3(pkt, 1, render_cond_bit) | PKT3_SHADER_TYPE_S(1));
       radeon_emit(info->indirect_offset);
@@ -833,7 +830,8 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
    radeon_end();
 }
 
-static bool si_check_needs_implicit_sync(struct si_context *sctx, uint32_t usage)
+static bool
+si_check_needs_implicit_sync(struct si_context *sctx, uint32_t usage)
 {
    /* If the compute shader is going to read from a texture/image written by a
     * previous draw, we must wait for its completion before continuing.
@@ -874,7 +872,8 @@ static bool si_check_needs_implicit_sync(struct si_context *sctx, uint32_t usage
    return false;
 }
 
-static void si_launch_grid(struct pipe_context *ctx, const struct pipe_grid_info *info)
+static void
+si_launch_grid(struct pipe_context *ctx, const struct pipe_grid_info *info)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_screen *sscreen = sctx->screen;
@@ -894,9 +893,8 @@ static void si_launch_grid(struct pipe_context *ctx, const struct pipe_grid_info
                         (sctx->force_shader_coherency.with_db ||
                          si_check_needs_implicit_sync(sctx, RADEON_USAGE_DB_NEEDS_IMPLICIT_SYNC));
 
-         si_fb_barrier_after_rendering(sctx,
-                                       (sync_cb ? SI_FB_BARRIER_SYNC_CB : 0) |
-                                       (sync_db ? SI_FB_BARRIER_SYNC_DB : 0));
+         si_fb_barrier_after_rendering(
+            sctx, (sync_cb ? SI_FB_BARRIER_SYNC_CB : 0) | (sync_db ? SI_FB_BARRIER_SYNC_DB : 0));
 
          if (sync_cb)
             sctx->num_draw_calls_sh_coherent.with_cb = sctx->num_draw_calls;
@@ -926,9 +924,9 @@ static void si_launch_grid(struct pipe_context *ctx, const struct pipe_grid_info
    if (unlikely(radeon_uses_secure_bos(sctx->ws))) {
       bool secure = si_compute_resources_check_encrypted(sctx);
       if (secure != sctx->ws->cs_is_secure(&sctx->gfx_cs)) {
-         si_flush_gfx_cs(sctx, RADEON_FLUSH_ASYNC_START_NEXT_GFX_IB_NOW |
-                               RADEON_FLUSH_TOGGLE_SECURE_SUBMISSION,
-                         NULL);
+         si_flush_gfx_cs(
+            sctx, RADEON_FLUSH_ASYNC_START_NEXT_GFX_IB_NOW | RADEON_FLUSH_TOGGLE_SECURE_SUBMISSION,
+            NULL);
       }
    }
 
@@ -937,8 +935,8 @@ static void si_launch_grid(struct pipe_context *ctx, const struct pipe_grid_info
 
    /* Skipping setting redundant registers on compute queues breaks compute. */
    if (!sctx->is_gfx_queue) {
-      BITSET_CLEAR_RANGE(sctx->tracked_regs.reg_saved_mask,
-                         AC_FIRST_TRACKED_OTHER_REG, AC_NUM_ALL_TRACKED_REGS - 1);
+      BITSET_CLEAR_RANGE(sctx->tracked_regs.reg_saved_mask, AC_FIRST_TRACKED_OTHER_REG,
+                         AC_NUM_ALL_TRACKED_REGS - 1);
    }
 
    /* First emit registers. */
@@ -982,8 +980,8 @@ static void si_launch_grid(struct pipe_context *ctx, const struct pipe_grid_info
 
    /* Prefetch the compute shader to L2. */
    if (sctx->gfx_level >= GFX7 && sctx->screen->info.has_cp_dma && prefetch)
-      si_cp_dma_prefetch(&sctx->gfx_cs, sctx->gfx_level, &program->shader.bo->b.b,
-                         0, program->shader.bo->b.b.width0);
+      si_cp_dma_prefetch(&sctx->gfx_cs, sctx->gfx_level, &program->shader.bo->b.b, 0,
+                         program->shader.bo->b.b.width0);
 
    si_setup_nir_user_data(sctx, info);
 
@@ -997,10 +995,11 @@ static void si_launch_grid(struct pipe_context *ctx, const struct pipe_grid_info
    if (sctx->gfx_level < GFX12) {
       /* Mark displayable DCC as dirty for bound images. */
       unsigned display_dcc_store_mask = sctx->images[MESA_SHADER_COMPUTE].display_dcc_store_mask &
-                                  BITFIELD_MASK(program->sel.info.base.num_images);
+                                        BITFIELD_MASK(program->sel.info.base.num_images);
       while (display_dcc_store_mask) {
-         struct si_texture *tex = (struct si_texture *)
-            sctx->images[MESA_SHADER_COMPUTE].views[u_bit_scan(&display_dcc_store_mask)].resource;
+         struct si_texture *tex = (struct si_texture *)sctx->images[MESA_SHADER_COMPUTE]
+                                     .views[u_bit_scan(&display_dcc_store_mask)]
+                                     .resource;
 
          si_mark_display_dcc_dirty(sctx, tex);
       }
@@ -1015,7 +1014,8 @@ static void si_launch_grid(struct pipe_context *ctx, const struct pipe_grid_info
       trace_si_end_compute(&sctx->trace, info->grid[0], info->grid[1], info->grid[2]);
 }
 
-void si_destroy_compute(struct si_compute *program)
+void
+si_destroy_compute(struct si_compute *program)
 {
    struct si_shader_selector *sel = &program->sel;
 
@@ -1028,7 +1028,8 @@ void si_destroy_compute(struct si_compute *program)
    FREE(program);
 }
 
-static void si_delete_compute_state(struct pipe_context *ctx, void *state)
+static void
+si_delete_compute_state(struct pipe_context *ctx, void *state)
 {
    struct si_compute *program = (struct si_compute *)state;
    struct si_context *sctx = (struct si_context *)ctx;
@@ -1045,7 +1046,8 @@ static void si_delete_compute_state(struct pipe_context *ctx, void *state)
    si_compute_reference(&program, NULL);
 }
 
-void si_init_compute_functions(struct si_context *sctx)
+void
+si_init_compute_functions(struct si_context *sctx)
 {
    sctx->b.create_compute_state = si_create_compute_state;
    sctx->b.delete_compute_state = si_delete_compute_state;

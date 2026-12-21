@@ -5,13 +5,13 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_pipe.h"
 #include "gfx/si_gfx.h"
 #include "util/u_memory.h"
 #include "ac_cmdbuf_sdma.h"
+#include "si_pipe.h"
 
-static
-bool si_prepare_for_sdma_copy(struct si_context *sctx, struct si_texture *dst,struct si_texture *src)
+static bool
+si_prepare_for_sdma_copy(struct si_context *sctx, struct si_texture *dst, struct si_texture *src)
 {
    if (dst->surface.bpe != src->surface.bpe)
       return false;
@@ -26,14 +26,16 @@ bool si_prepare_for_sdma_copy(struct si_context *sctx, struct si_texture *dst,st
    return true;
 }
 
-static unsigned minify_as_blocks(unsigned width, unsigned level, unsigned blk_w)
+static unsigned
+minify_as_blocks(unsigned width, unsigned level, unsigned blk_w)
 {
    width = u_minify(width, level);
    return DIV_ROUND_UP(width, blk_w);
 }
 
-static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_texture *sdst,
-                                       struct si_texture *ssrc)
+static bool
+si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_texture *sdst,
+                           struct si_texture *ssrc)
 {
    bool is_v7 = sctx->gfx_level >= GFX12;
    unsigned bpp = sdst->surface.bpe;
@@ -45,7 +47,7 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
    unsigned copy_height = DIV_ROUND_UP(ssrc->buffer.b.b.height0, ssrc->surface.blk_h);
 
    bool tmz = (ssrc->buffer.flags & RADEON_FLAG_ENCRYPTED);
-   assert (!tmz || (sdst->buffer.flags & RADEON_FLAG_ENCRYPTED));
+   assert(!tmz || (sdst->buffer.flags & RADEON_FLAG_ENCRYPTED));
 
    /* Linear -> linear sub-window copy. */
    if (ssrc->surface.is_linear && sdst->surface.is_linear) {
@@ -57,9 +59,8 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
       dst_address += sdst->surface.u.gfx9.offset[0];
 
       while (bytes > 0) {
-         uint64_t bytes_written =
-            ac_emit_sdma_copy_linear(&cs->current, sctx->screen->info.sdma_ip_version,
-                                     src_address, dst_address, bytes, tmz);
+         uint64_t bytes_written = ac_emit_sdma_copy_linear(
+            &cs->current, sctx->screen->info.sdma_ip_version, src_address, dst_address, bytes, tmz);
 
          bytes -= bytes_written;
          src_address += bytes_written;
@@ -87,21 +88,20 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
          /* Compress only when dst has DCC. If src has DCC, it automatically decompresses according
           * to PTE.D (page table bit) even if we don't enable DCC in the packet.
           */
-         dcc = tiled == sdst &&
-               tiled->buffer.flags & RADEON_FLAG_GFX12_ALLOW_DCC;
+         dcc = tiled == sdst && tiled->buffer.flags & RADEON_FLAG_GFX12_ALLOW_DCC;
 
          /* Check if everything fits into the bitfields */
-         if (!(tiled_width <= (1 << 16) && tiled_height <= (1 << 16) &&
-               linear_pitch <= (1 << 16) && linear_slice_pitch <= (1ull << 32) &&
-               copy_width <= (1 << 16) && copy_height <= (1 << 16)))
+         if (!(tiled_width <= (1 << 16) && tiled_height <= (1 << 16) && linear_pitch <= (1 << 16) &&
+               linear_slice_pitch <= (1ull << 32) && copy_width <= (1 << 16) &&
+               copy_height <= (1 << 16)))
             return false;
       } else {
          dcc = vi_dcc_enabled(tiled, 0) && sctx->screen->info.sdma_supports_compression;
 
          /* Check if everything fits into the bitfields */
-         if (!(tiled_width <= (1 << 14) && tiled_height <= (1 << 14) &&
-               linear_pitch <= (1 << 14) && linear_slice_pitch <= (1 << 28) &&
-               copy_width <= (1 << 14) && copy_height <= (1 << 14)))
+         if (!(tiled_width <= (1 << 14) && tiled_height <= (1 << 14) && linear_pitch <= (1 << 14) &&
+               linear_slice_pitch <= (1 << 28) && copy_width <= (1 << 14) &&
+               copy_height <= (1 << 14)))
             return false;
       }
 
@@ -137,11 +137,12 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
                .z = 0,
             },
          .is_compressed = dcc,
-         .extent = {
-            .width = tiled_width,
-            .height = tiled_height,
-            .depth = 1,
-         },
+         .extent =
+            {
+               .width = tiled_width,
+               .height = tiled_height,
+               .depth = 1,
+            },
          .first_level = 0,
          .num_levels = tiled->buffer.b.b.last_level + 1,
          .surf_type = 0,
@@ -149,9 +150,8 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
          .htile_enabled = false,
       };
 
-      ac_emit_sdma_copy_tiled_sub_window(&cs->current, &sctx->screen->info,
-                                         &surf_linear, &surf_tiled, detile,
-                                         copy_width, copy_height, 1, tmz);
+      ac_emit_sdma_copy_tiled_sub_window(&cs->current, &sctx->screen->info, &surf_linear,
+                                         &surf_tiled, detile, copy_width, copy_height, 1, tmz);
 
       return true;
    }
@@ -159,13 +159,15 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
    return false;
 }
 
-static
-bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, struct si_texture *ssrc)
+static bool
+cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, struct si_texture *ssrc)
 {
    struct radeon_info *info = &sctx->screen->info;
    unsigned bpp = sdst->surface.bpe;
-   uint64_t dst_address = sdst->buffer.gpu_address + sdst->surface.u.legacy.level[0].offset_256B * 256;
-   uint64_t src_address = ssrc->buffer.gpu_address + ssrc->surface.u.legacy.level[0].offset_256B * 256;
+   uint64_t dst_address =
+      sdst->buffer.gpu_address + sdst->surface.u.legacy.level[0].offset_256B * 256;
+   uint64_t src_address =
+      ssrc->buffer.gpu_address + ssrc->surface.u.legacy.level[0].offset_256B * 256;
    unsigned dst_mode = sdst->surface.u.legacy.level[0].mode;
    unsigned src_mode = ssrc->surface.u.legacy.level[0].mode;
    unsigned dst_tile_index = sdst->surface.u.legacy.tiling_index[0];
@@ -178,10 +180,8 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
    unsigned src_tile_swizzle = src_mode == RADEON_SURF_MODE_2D ? ssrc->surface.tile_swizzle : 0;
    unsigned dst_pitch = sdst->surface.u.legacy.level[0].nblk_x;
    unsigned src_pitch = ssrc->surface.u.legacy.level[0].nblk_x;
-   uint64_t dst_slice_pitch =
-      ((uint64_t)sdst->surface.u.legacy.level[0].slice_size_dw * 4) / bpp;
-   uint64_t src_slice_pitch =
-      ((uint64_t)ssrc->surface.u.legacy.level[0].slice_size_dw * 4) / bpp;
+   uint64_t dst_slice_pitch = ((uint64_t)sdst->surface.u.legacy.level[0].slice_size_dw * 4) / bpp;
+   uint64_t src_slice_pitch = ((uint64_t)ssrc->surface.u.legacy.level[0].slice_size_dw * 4) / bpp;
    unsigned dst_width = minify_as_blocks(sdst->buffer.b.b.width0, 0, sdst->surface.blk_w);
    unsigned src_width = minify_as_blocks(ssrc->buffer.b.b.width0, 0, ssrc->surface.blk_w);
    unsigned copy_width = DIV_ROUND_UP(ssrc->buffer.b.b.width0, ssrc->surface.blk_w);
@@ -196,8 +196,7 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
        src_pitch <= (1 << 14) && dst_pitch <= (1 << 14) && src_slice_pitch <= (1 << 28) &&
        dst_slice_pitch <= (1 << 28) && copy_width <= (1 << 14) && copy_height <= (1 << 14) &&
        /* HW limitation - GFX7: */
-       (sctx->gfx_level != GFX7 ||
-        (copy_width < (1 << 14) && copy_height < (1 << 14))) &&
+       (sctx->gfx_level != GFX7 || (copy_width < (1 << 14) && copy_height < (1 << 14))) &&
        /* HW limitation - some GFX7 parts: */
        ((sctx->family != CHIP_BONAIRE && sctx->family != CHIP_KAVERI) ||
         (copy_width != (1 << 14) && copy_height != (1 << 14)))) {
@@ -233,9 +232,8 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
          .slice_pitch = dst_slice_pitch,
       };
 
-      ac_emit_sdma_copy_linear_sub_window(&cs->current, info->sdma_ip_version,
-                                          &surf_src, &surf_dst, copy_width,
-                                          copy_height, 1);
+      ac_emit_sdma_copy_linear_sub_window(&cs->current, info->sdma_ip_version, &surf_src, &surf_dst,
+                                          copy_width, copy_height, 1);
       return true;
    }
 
@@ -264,10 +262,8 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
        * can copy the remainder of the line that is not visible to
        * make it aligned.
        */
-      if (copy_width % xalign != 0 && 0 + copy_width == linear_width &&
-          copy_width == tiled_width &&
-          align(copy_width, xalign) <= linear_pitch &&
-          align(copy_width, xalign) <= tiled_pitch)
+      if (copy_width % xalign != 0 && 0 + copy_width == linear_width && copy_width == tiled_width &&
+          align(copy_width, xalign) <= linear_pitch && align(copy_width, xalign) <= tiled_pitch)
          copy_width_aligned = align(copy_width, xalign);
 
       /* HW limitations. */
@@ -298,9 +294,10 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
       case V_009910_ADDR_SURF_THIN_MICRO_TILING:
       case V_009910_ADDR_SURF_DEPTH_MICRO_TILING:
          if (0 /* TODO: THICK microtiling */)
-            granularity =
-               bpp == 1 ? 32 / (8 * bpp)
-                        : bpp == 2 ? 64 / (8 * bpp) : bpp <= 8 ? 128 / (8 * bpp) : 256 / (8 * bpp);
+            granularity = bpp == 1   ? 32 / (8 * bpp)
+                          : bpp == 2 ? 64 / (8 * bpp)
+                          : bpp <= 8 ? 128 / (8 * bpp)
+                                     : 256 / (8 * bpp);
          else
             granularity = bpp <= 2 ? 64 / (8 * bpp) : bpp <= 8 ? 128 / (8 * bpp) : 256 / (8 * bpp);
          break;
@@ -312,12 +309,10 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
        * If linear_x == 0 && tiled_x % granularity != 0, the hw
        * starts reading from an address preceding linear_address!!!
        */
-      start_linear_address =
-         (uint64_t)linear->surface.u.legacy.level[0].offset_256B * 256;
+      start_linear_address = (uint64_t)linear->surface.u.legacy.level[0].offset_256B * 256;
 
-      end_linear_address =
-         (uint64_t)linear->surface.u.legacy.level[0].offset_256B * 256 +
-         bpp * ((copy_height - 1) * (uint64_t)linear_pitch + copy_width);
+      end_linear_address = (uint64_t)linear->surface.u.legacy.level[0].offset_256B * 256 +
+                           bpp * ((copy_height - 1) * (uint64_t)linear_pitch + copy_width);
 
       if ((0 + copy_width) % granularity)
          end_linear_address += granularity - (0 + copy_width) % granularity;
@@ -375,9 +370,8 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
             .htile_enabled = false,
          };
 
-         ac_emit_sdma_copy_tiled_sub_window(&cs->current, info, &surf_linear,
-                                            &surf_tiled, detile, copy_width_aligned,
-                                            copy_height, 1, false);
+         ac_emit_sdma_copy_tiled_sub_window(&cs->current, info, &surf_linear, &surf_tiled, detile,
+                                            copy_width_aligned, copy_height, 1, false);
          return true;
       }
    }
@@ -385,7 +379,8 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
    return false;
 }
 
-bool si_sdma_copy_image(struct si_context *sctx, struct si_texture *dst, struct si_texture *src)
+bool
+si_sdma_copy_image(struct si_context *sctx, struct si_texture *dst, struct si_texture *src)
 {
    struct radeon_winsys *ws = sctx->ws;
 
@@ -419,33 +414,33 @@ bool si_sdma_copy_image(struct si_context *sctx, struct si_texture *dst, struct 
    si_flush_gfx_cs(sctx, 0, NULL);
 
    switch (sctx->gfx_level) {
-      case GFX7:
-      case GFX8:
-         if (!cik_sdma_copy_texture(sctx, dst, src))
-            return false;
-         break;
-      case GFX9:
-      case GFX10:
-      case GFX10_3:
-      case GFX11:
-      case GFX11_5:
-      case GFX11_7:
-      case GFX12:
-         if (!si_sdma_v4_v5_copy_texture(sctx, dst, src))
-            return false;
-         break;
-      default:
+   case GFX7:
+   case GFX8:
+      if (!cik_sdma_copy_texture(sctx, dst, src))
          return false;
+      break;
+   case GFX9:
+   case GFX10:
+   case GFX10_3:
+   case GFX11:
+   case GFX11_5:
+   case GFX11_7:
+   case GFX12:
+      if (!si_sdma_v4_v5_copy_texture(sctx, dst, src))
+         return false;
+      break;
+   default:
+      return false;
    }
 
-   radeon_add_to_buffer_list(sctx, sctx->sdma_cs, &src->buffer, RADEON_USAGE_READ |
-                             RADEON_PRIO_SAMPLER_TEXTURE);
-   radeon_add_to_buffer_list(sctx, sctx->sdma_cs, &dst->buffer, RADEON_USAGE_WRITE |
-                             RADEON_PRIO_SAMPLER_TEXTURE);
+   radeon_add_to_buffer_list(sctx, sctx->sdma_cs, &src->buffer,
+                             RADEON_USAGE_READ | RADEON_PRIO_SAMPLER_TEXTURE);
+   radeon_add_to_buffer_list(sctx, sctx->sdma_cs, &dst->buffer,
+                             RADEON_USAGE_WRITE | RADEON_PRIO_SAMPLER_TEXTURE);
 
    unsigned flags = RADEON_FLUSH_START_NEXT_GFX_IB_NOW;
    if (unlikely(radeon_uses_secure_bos(sctx->ws))) {
-      if ((bool) (src->buffer.flags & RADEON_FLAG_ENCRYPTED) !=
+      if ((bool)(src->buffer.flags & RADEON_FLAG_ENCRYPTED) !=
           sctx->ws->cs_is_secure(sctx->sdma_cs)) {
          flags = RADEON_FLUSH_TOGGLE_SECURE_SUBMISSION;
       }

@@ -35,19 +35,20 @@
  * Sampler states are never unbound except when FMASK is bound.
  */
 
-#include "si_pipe.h"
 #include "gfx/si_gfx.h"
-#include "si_build_pm4.h"
-#include "sid.h"
 #include "util/format/u_format.h"
 #include "util/hash_table.h"
 #include "util/u_idalloc.h"
 #include "util/u_memory.h"
 #include "util/u_upload_mgr.h"
+#include "si_build_pm4.h"
+#include "si_pipe.h"
+#include "sid.h"
 
 #include "ac_descriptors.h"
 
-static uint64_t si_desc_extract_buffer_address(const uint32_t *desc)
+static uint64_t
+si_desc_extract_buffer_address(const uint32_t *desc)
 {
    uint64_t va = desc[0] | ((uint64_t)G_008F04_BASE_ADDRESS_HI(desc[1]) << 32);
 
@@ -57,8 +58,9 @@ static uint64_t si_desc_extract_buffer_address(const uint32_t *desc)
    return va;
 }
 
-static void si_init_descriptors(struct si_descriptors *desc, short shader_userdata_rel_index,
-                                unsigned element_dw_size, unsigned num_elements)
+static void
+si_init_descriptors(struct si_descriptors *desc, short shader_userdata_rel_index,
+                    unsigned element_dw_size, unsigned num_elements)
 {
    desc->list = (uint32_t *)align_calloc(num_elements * element_dw_size * 4, MESA_CACHE_LINE_SIZE);
    desc->element_dw_size = element_dw_size;
@@ -67,13 +69,15 @@ static void si_init_descriptors(struct si_descriptors *desc, short shader_userda
    desc->slot_index_to_bind_directly = -1;
 }
 
-static void si_release_descriptors(struct si_descriptors *desc)
+static void
+si_release_descriptors(struct si_descriptors *desc)
 {
    si_resource_reference(&desc->buffer, NULL);
    align_free(desc->list);
 }
 
-static void si_upload_descriptors(struct si_context *sctx, struct si_descriptors *desc)
+static void
+si_upload_descriptors(struct si_context *sctx, struct si_descriptors *desc)
 {
    unsigned slot_size = desc->element_dw_size * 4;
    unsigned first_slot_offset = desc->first_active_slot * slot_size;
@@ -101,8 +105,8 @@ static void si_upload_descriptors(struct si_context *sctx, struct si_descriptors
    uint32_t *ptr;
    unsigned buffer_offset;
    u_upload_alloc_ref(sctx->b.const_uploader, first_slot_offset, upload_size,
-                  si_optimal_tcc_alignment(sctx, upload_size), &buffer_offset,
-                  (struct pipe_resource **)&desc->buffer, (void **)&ptr);
+                      si_optimal_tcc_alignment(sctx, upload_size), &buffer_offset,
+                      (struct pipe_resource **)&desc->buffer, (void **)&ptr);
    if (!desc->buffer) {
       sctx->ws->ctx_set_sw_reset_status(sctx->ctx, PIPE_GUILTY_CONTEXT_RESET,
                                         "radeonsi: not enough memory to upload descriptors\n");
@@ -136,7 +140,8 @@ si_add_descriptors_to_bo_list(struct si_context *sctx, struct si_descriptors *de
 
 /* SAMPLER VIEWS */
 
-static inline unsigned si_get_sampler_view_priority(struct si_resource *res)
+static inline unsigned
+si_get_sampler_view_priority(struct si_resource *res)
 {
    if (res->b.b.target == PIPE_BUFFER)
       return RADEON_PRIO_SAMPLER_BUFFER;
@@ -147,13 +152,14 @@ static inline unsigned si_get_sampler_view_priority(struct si_resource *res)
    return RADEON_PRIO_SAMPLER_TEXTURE;
 }
 
-static struct si_descriptors *si_sampler_and_image_descriptors(struct si_context *sctx,
-                                                               unsigned shader)
+static struct si_descriptors *
+si_sampler_and_image_descriptors(struct si_context *sctx, unsigned shader)
 {
    return &sctx->descriptors[si_sampler_and_image_descriptors_idx(shader)];
 }
 
-static void si_release_sampler_views(struct si_samplers *samplers)
+static void
+si_release_sampler_views(struct si_samplers *samplers)
 {
    int i;
 
@@ -162,8 +168,9 @@ static void si_release_sampler_views(struct si_samplers *samplers)
    }
 }
 
-static void si_sampler_view_add_buffer(struct si_context *sctx, struct pipe_resource *resource,
-                                       unsigned usage, bool is_stencil_sampler)
+static void
+si_sampler_view_add_buffer(struct si_context *sctx, struct pipe_resource *resource, unsigned usage,
+                           bool is_stencil_sampler)
 {
    struct si_texture *tex = (struct si_texture *)resource;
    unsigned priority;
@@ -180,7 +187,8 @@ static void si_sampler_view_add_buffer(struct si_context *sctx, struct pipe_reso
    radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, &tex->buffer, usage | priority);
 }
 
-static void si_sampler_views_begin_new_cs(struct si_context *sctx, struct si_samplers *samplers)
+static void
+si_sampler_views_begin_new_cs(struct si_context *sctx, struct si_samplers *samplers)
 {
    unsigned mask = samplers->enabled_mask;
 
@@ -194,8 +202,9 @@ static void si_sampler_views_begin_new_cs(struct si_context *sctx, struct si_sam
    }
 }
 
-static bool si_sampler_views_check_encrypted(struct si_context *sctx, struct si_samplers *samplers,
-                                             unsigned samplers_declared)
+static bool
+si_sampler_views_check_encrypted(struct si_context *sctx, struct si_samplers *samplers,
+                                 unsigned samplers_declared)
 {
    unsigned mask = samplers->enabled_mask & samplers_declared;
 
@@ -212,7 +221,8 @@ static bool si_sampler_views_check_encrypted(struct si_context *sctx, struct si_
 }
 
 /* Set buffer descriptor fields that can be changed by reallocations. */
-static void si_set_buf_desc_address(struct si_resource *buf, uint64_t offset, uint32_t *state)
+static void
+si_set_buf_desc_address(struct si_resource *buf, uint64_t offset, uint32_t *state)
 {
    uint64_t va = buf->gpu_address + offset;
 
@@ -231,11 +241,12 @@ static void si_set_buf_desc_address(struct si_resource *buf, uint64_t offset, ui
  * \param is_stencil       select between separate Z & Stencil
  * \param state            descriptor to update
  */
-void si_set_mutable_tex_desc_fields(struct si_screen *sscreen, struct si_texture *tex,
-                                    const struct legacy_surf_level *base_level_info,
-                                    unsigned base_level, unsigned first_level, unsigned block_width,
-                                    /* restrict decreases overhead of si_set_sampler_view_desc ~8x. */
-                                    bool is_stencil, uint16_t access, uint32_t * restrict state)
+void
+si_set_mutable_tex_desc_fields(struct si_screen *sscreen, struct si_texture *tex,
+                               const struct legacy_surf_level *base_level_info, unsigned base_level,
+                               unsigned first_level, unsigned block_width,
+                               /* restrict decreases overhead of si_set_sampler_view_desc ~8x. */
+                               bool is_stencil, uint16_t access, uint32_t *restrict state)
 {
    if (tex->is_depth && !si_can_sample_zs(tex, is_stencil)) {
       tex = tex->flushed_depth_texture;
@@ -247,8 +258,9 @@ void si_set_mutable_tex_desc_fields(struct si_screen *sscreen, struct si_texture
       .va = tex->buffer.gpu_address,
       .gfx10 =
          {
-            .write_compress_enable = ac_surface_supports_dcc_image_stores(sscreen->info.gfx_level, &tex->surface) &&
-                                     (access & SI_IMAGE_ACCESS_ALLOW_DCC_STORE),
+            .write_compress_enable =
+               ac_surface_supports_dcc_image_stores(sscreen->info.gfx_level, &tex->surface) &&
+               (access & SI_IMAGE_ACCESS_ALLOW_DCC_STORE),
             .iterate_256 = tex->is_depth && tex->buffer.b.b.nr_samples >= 2,
          },
       .gfx6 =
@@ -291,9 +303,9 @@ void si_set_mutable_tex_desc_fields(struct si_screen *sscreen, struct si_texture
        *   - jpeg vaapi get image (#10375)
        */
       if ((tex->buffer.b.b.format == PIPE_FORMAT_R8G8_R8B8_UNORM ||
-          tex->buffer.b.b.format == PIPE_FORMAT_G8R8_B8R8_UNORM) &&
+           tex->buffer.b.b.format == PIPE_FORMAT_G8R8_B8R8_UNORM) &&
           (hw_format == V_008F14_IMG_DATA_FORMAT_GB_GR ||
-             hw_format == V_008F14_IMG_DATA_FORMAT_BG_RG)) {
+           hw_format == V_008F14_IMG_DATA_FORMAT_BG_RG)) {
          epitch = (epitch + 1) * 2 - 1;
       }
 
@@ -302,9 +314,9 @@ void si_set_mutable_tex_desc_fields(struct si_screen *sscreen, struct si_texture
    }
 }
 
-static void si_set_sampler_state_desc(struct si_sampler_state *sstate,
-                                      struct si_sampler_view *sview, struct si_texture *tex,
-                                      uint32_t *desc)
+static void
+si_set_sampler_state_desc(struct si_sampler_state *sstate, struct si_sampler_view *sview,
+                          struct si_texture *tex, uint32_t *desc)
 {
    if (tex && tex->upgraded_depth && sview && !sview->is_stencil_sampler)
       memcpy(desc, sstate->upgraded_depth_val, 4 * 4);
@@ -312,10 +324,11 @@ static void si_set_sampler_state_desc(struct si_sampler_state *sstate,
       memcpy(desc, sstate->val, 4 * 4);
 }
 
-static void si_set_sampler_view_desc(struct si_context *sctx, struct si_sampler_view *sview,
-                                     struct si_sampler_state *sstate,
-                                     /* restrict decreases overhead of si_set_sampler_view_desc ~8x. */
-                                     uint32_t * restrict desc)
+static void
+si_set_sampler_view_desc(struct si_context *sctx, struct si_sampler_view *sview,
+                         struct si_sampler_state *sstate,
+                         /* restrict decreases overhead of si_set_sampler_view_desc ~8x. */
+                         uint32_t *restrict desc)
 {
    struct pipe_sampler_view *view = &sview->base;
    struct si_texture *tex = (struct si_texture *)view->texture;
@@ -355,7 +368,8 @@ static void si_set_sampler_view_desc(struct si_context *sctx, struct si_sampler_
    }
 }
 
-static bool color_needs_decompression(struct si_texture *tex)
+static bool
+color_needs_decompression(struct si_texture *tex)
 {
    struct si_screen *sscreen = si_screen(tex->buffer.b.b.screen);
 
@@ -366,18 +380,20 @@ static bool color_needs_decompression(struct si_texture *tex)
           (tex->dirty_level_mask && (tex->cmask_buffer || tex->surface.meta_offset));
 }
 
-static bool depth_needs_decompression(struct si_texture *tex, bool is_stencil)
+static bool
+depth_needs_decompression(struct si_texture *tex, bool is_stencil)
 {
    /* If the depth/stencil texture is TC-compatible, no decompression
     * will be done. The decompression function will only flush DB caches
     * to make it coherent with shaders. That's necessary because the driver
     * doesn't flush DB caches in any other case.
     */
-   return tex->db_compatible && (tex->dirty_level_mask || (is_stencil && tex->stencil_dirty_level_mask));
+   return tex->db_compatible &&
+          (tex->dirty_level_mask || (is_stencil && tex->stencil_dirty_level_mask));
 }
 
-static void si_reset_sampler_view_slot(struct si_samplers *samplers, unsigned slot,
-                                       uint32_t * restrict desc)
+static void
+si_reset_sampler_view_slot(struct si_samplers *samplers, unsigned slot, uint32_t *restrict desc)
 {
    pipe_sampler_view_reference(&samplers->views[slot], NULL);
    memset(desc, 0, 8 * 4);
@@ -388,11 +404,10 @@ static void si_reset_sampler_view_slot(struct si_samplers *samplers, unsigned sl
       si_set_sampler_state_desc(samplers->sampler_states[slot], NULL, NULL, desc + 12);
 }
 
-static void si_set_sampler_views(struct si_context *sctx, unsigned shader,
-                                unsigned start_slot, unsigned count,
-                                unsigned unbind_num_trailing_slots,
-                                struct pipe_sampler_view **views,
-                                bool disallow_early_out)
+static void
+si_set_sampler_views(struct si_context *sctx, unsigned shader, unsigned start_slot, unsigned count,
+                     unsigned unbind_num_trailing_slots, struct pipe_sampler_view **views,
+                     bool disallow_early_out)
 {
    struct si_samplers *samplers = &sctx->samplers[shader];
    struct si_descriptors *descs = si_sampler_and_image_descriptors(sctx, shader);
@@ -472,7 +487,7 @@ static void si_set_sampler_views(struct si_context *sctx, unsigned shader,
    for (unsigned i = 0; i < unbind_num_trailing_slots; i++) {
       unsigned slot = start_slot + count + i;
       unsigned desc_slot = si_get_sampler_slot(slot);
-      uint32_t * restrict desc = descs->list + desc_slot * 16;
+      uint32_t *restrict desc = descs->list + desc_slot * 16;
 
       if (samplers->views[slot])
          si_reset_sampler_view_slot(samplers, slot, desc);
@@ -489,7 +504,8 @@ static void si_set_sampler_views(struct si_context *sctx, unsigned shader,
       si_mark_atom_dirty(sctx, &sctx->atoms.s.gfx_shader_pointers);
 }
 
-static void si_update_shader_needs_decompress_mask(struct si_context *sctx, unsigned shader)
+static void
+si_update_shader_needs_decompress_mask(struct si_context *sctx, unsigned shader)
 {
    if (sctx->gfx_level >= GFX12)
       return;
@@ -509,23 +525,23 @@ static void si_update_shader_needs_decompress_mask(struct si_context *sctx, unsi
       sctx->shader_has_depth_tex &= ~shader_bit;
 }
 
-static void si_pipe_set_sampler_views(struct pipe_context *ctx, mesa_shader_stage shader,
-                                      unsigned start, unsigned count,
-                                      unsigned unbind_num_trailing_slots,
-                                      struct pipe_sampler_view **views)
+static void
+si_pipe_set_sampler_views(struct pipe_context *ctx, mesa_shader_stage shader, unsigned start,
+                          unsigned count, unsigned unbind_num_trailing_slots,
+                          struct pipe_sampler_view **views)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
    if ((!count && !unbind_num_trailing_slots) || shader >= SI_NUM_SHADERS)
       return;
 
-   si_set_sampler_views(sctx, shader, start, count, unbind_num_trailing_slots,
-                        views, false);
+   si_set_sampler_views(sctx, shader, start, count, unbind_num_trailing_slots, views, false);
    si_update_shader_needs_decompress_mask(sctx, shader);
 }
 
-static void si_samplers_update_needs_color_decompress_mask(struct si_context *sctx,
-                                                           struct si_samplers *samplers)
+static void
+si_samplers_update_needs_color_decompress_mask(struct si_context *sctx,
+                                               struct si_samplers *samplers)
 {
    assert(sctx->gfx_level < GFX12);
 
@@ -549,7 +565,8 @@ static void si_samplers_update_needs_color_decompress_mask(struct si_context *sc
 
 /* IMAGE VIEWS */
 
-static void si_release_image_views(struct si_images *images)
+static void
+si_release_image_views(struct si_images *images)
 {
    unsigned i;
 
@@ -560,7 +577,8 @@ static void si_release_image_views(struct si_images *images)
    }
 }
 
-static void si_image_views_begin_new_cs(struct si_context *sctx, struct si_images *images)
+static void
+si_image_views_begin_new_cs(struct si_context *sctx, struct si_images *images)
 {
    uint mask = images->enabled_mask;
 
@@ -575,8 +593,9 @@ static void si_image_views_begin_new_cs(struct si_context *sctx, struct si_image
    }
 }
 
-static bool si_image_views_check_encrypted(struct si_context *sctx, struct si_images *images,
-                                           unsigned images_declared)
+static bool
+si_image_views_check_encrypted(struct si_context *sctx, struct si_images *images,
+                               unsigned images_declared)
 {
    uint mask = images->enabled_mask & images_declared;
 
@@ -593,7 +612,8 @@ static bool si_image_views_check_encrypted(struct si_context *sctx, struct si_im
    return false;
 }
 
-static void si_disable_shader_image(struct si_context *ctx, unsigned shader, unsigned slot)
+static void
+si_disable_shader_image(struct si_context *ctx, unsigned shader, unsigned slot)
 {
    struct si_images *images = &ctx->images[shader];
 
@@ -613,7 +633,8 @@ static void si_disable_shader_image(struct si_context *ctx, unsigned shader, uns
    }
 }
 
-static void si_mark_image_range_valid(const struct pipe_image_view *view)
+static void
+si_mark_image_range_valid(const struct pipe_image_view *view)
 {
    struct si_resource *res = si_resource(view->resource);
 
@@ -624,8 +645,9 @@ static void si_mark_image_range_valid(const struct pipe_image_view *view)
                   view->u.buf.offset + view->u.buf.size);
 }
 
-static void si_set_shader_image_desc(struct si_context *ctx, const struct pipe_image_view *view,
-                                     bool skip_decompress, uint32_t *desc, uint32_t *fmask_desc)
+static void
+si_set_shader_image_desc(struct si_context *ctx, const struct pipe_image_view *view,
+                         bool skip_decompress, uint32_t *desc, uint32_t *fmask_desc)
 {
    struct si_screen *screen = ctx->screen;
    struct si_resource *res;
@@ -638,8 +660,7 @@ static void si_set_shader_image_desc(struct si_context *ctx, const struct pipe_i
       uint32_t elements = si_clamp_texture_texel_count(screen->b.caps.max_texel_buffer_elements,
                                                        view->format, view->u.buf.size);
 
-      si_make_buffer_descriptor(screen, res, view->format, view->u.buf.offset, elements,
-                                desc);
+      si_make_buffer_descriptor(screen, res, view->format, view->u.buf.offset, elements, desc);
       si_set_buf_desc_address(res, view->u.buf.offset, desc);
    } else {
       static const unsigned char swizzle[4] = {0, 1, 2, 3};
@@ -654,8 +675,7 @@ static void si_set_shader_image_desc(struct si_context *ctx, const struct pipe_i
       assert(!tex->is_depth);
       assert(fmask_desc || tex->surface.fmask_offset == 0);
 
-      if (uses_dcc && !skip_decompress &&
-          !(access & SI_IMAGE_ACCESS_DCC_OFF) &&
+      if (uses_dcc && !skip_decompress && !(access & SI_IMAGE_ACCESS_DCC_OFF) &&
           ((!(access & SI_IMAGE_ACCESS_ALLOW_DCC_STORE) && (access & PIPE_IMAGE_ACCESS_WRITE)) ||
            !vi_dcc_formats_compatible(screen, res->b.b.format, view->format))) {
          /* If DCC can't be disabled, at least decompress it.
@@ -707,8 +727,9 @@ static void si_set_shader_image_desc(struct si_context *ctx, const struct pipe_i
    }
 }
 
-static void si_set_shader_image(struct si_context *ctx, unsigned shader, unsigned slot,
-                                const struct pipe_image_view *view, bool skip_decompress)
+static void
+si_set_shader_image(struct si_context *ctx, unsigned shader, unsigned slot,
+                    const struct pipe_image_view *view, bool skip_decompress)
 {
    struct si_images *images = &ctx->images[shader];
    struct si_descriptors *descs = si_sampler_and_image_descriptors(ctx, shader);
@@ -768,15 +789,15 @@ static void si_set_shader_image(struct si_context *ctx, unsigned shader, unsigne
       si_mark_atom_dirty(ctx, &ctx->atoms.s.gfx_shader_pointers);
 
    /* Since this can flush, it must be done after enabled_mask is updated. */
-   si_sampler_view_add_buffer(ctx, &res->b.b,
-                              (view->access & PIPE_IMAGE_ACCESS_WRITE) ?
-                                 RADEON_USAGE_READWRITE : RADEON_USAGE_READ, false);
+   si_sampler_view_add_buffer(
+      ctx, &res->b.b,
+      (view->access & PIPE_IMAGE_ACCESS_WRITE) ? RADEON_USAGE_READWRITE : RADEON_USAGE_READ, false);
 }
 
-static void si_set_shader_images(struct pipe_context *pipe, mesa_shader_stage shader,
-                                 unsigned start_slot, unsigned count,
-                                 unsigned unbind_num_trailing_slots,
-                                 const struct pipe_image_view *views)
+static void
+si_set_shader_images(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot,
+                     unsigned count, unsigned unbind_num_trailing_slots,
+                     const struct pipe_image_view *views)
 {
    struct si_context *ctx = (struct si_context *)pipe;
    unsigned i, slot;
@@ -799,16 +820,15 @@ static void si_set_shader_images(struct pipe_context *pipe, mesa_shader_stage sh
    for (i = 0; i < unbind_num_trailing_slots; ++i, ++slot)
       si_set_shader_image(ctx, shader, slot, NULL, false);
 
-   if (shader == MESA_SHADER_COMPUTE &&
-       ctx->cs_shader_state.program &&
+   if (shader == MESA_SHADER_COMPUTE && ctx->cs_shader_state.program &&
        start_slot < ctx->cs_shader_state.program->shader.info.cs_num_images_in_user_sgprs)
       ctx->compute_image_sgprs_dirty = true;
 
    si_update_shader_needs_decompress_mask(ctx, shader);
 }
 
-static void si_images_update_needs_color_decompress_mask(struct si_context *sctx,
-                                                         struct si_images *images)
+static void
+si_images_update_needs_color_decompress_mask(struct si_context *sctx, struct si_images *images)
 {
    assert(sctx->gfx_level < GFX12);
 
@@ -830,7 +850,8 @@ static void si_images_update_needs_color_decompress_mask(struct si_context *sctx
    }
 }
 
-void si_force_disable_ps_colorbuf0_slot(struct si_context *sctx)
+void
+si_force_disable_ps_colorbuf0_slot(struct si_context *sctx)
 {
    if (sctx->ps_uses_fbfetch) {
       sctx->ps_uses_fbfetch = false;
@@ -838,7 +859,8 @@ void si_force_disable_ps_colorbuf0_slot(struct si_context *sctx)
    }
 }
 
-void si_update_ps_colorbuf0_slot(struct si_context *sctx)
+void
+si_update_ps_colorbuf0_slot(struct si_context *sctx)
 {
    struct si_buffer_resources *buffers = &sctx->internal_bindings;
    struct si_descriptors *descs = &sctx->descriptors[SI_DESCS_INTERNAL];
@@ -923,8 +945,9 @@ void si_update_ps_colorbuf0_slot(struct si_context *sctx)
 
 /* SAMPLER STATES */
 
-static void si_bind_sampler_states(struct pipe_context *ctx, mesa_shader_stage shader,
-                                   unsigned start, unsigned count, void **states)
+static void
+si_bind_sampler_states(struct pipe_context *ctx, mesa_shader_stage shader, unsigned start,
+                       unsigned count, void **states)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_samplers *samplers = &sctx->samplers[shader];
@@ -970,12 +993,11 @@ static void si_bind_sampler_states(struct pipe_context *ctx, mesa_shader_stage s
 
 /* BUFFER RESOURCES */
 
-static void si_init_buffer_resources(struct si_context *sctx,
-                                     struct si_buffer_resources *buffers,
-                                     struct si_descriptors *descs, unsigned num_buffers,
-                                     short shader_userdata_rel_index,
-                                     unsigned priority,
-                                     unsigned priority_constbuf)
+static void
+si_init_buffer_resources(struct si_context *sctx, struct si_buffer_resources *buffers,
+                         struct si_descriptors *descs, unsigned num_buffers,
+                         short shader_userdata_rel_index, unsigned priority,
+                         unsigned priority_constbuf)
 {
    buffers->priority = priority;
    buffers->priority_constbuf = priority_constbuf;
@@ -1008,8 +1030,8 @@ static void si_init_buffer_resources(struct si_context *sctx,
    }
 }
 
-static void si_release_buffer_resources(struct si_buffer_resources *buffers,
-                                        struct si_descriptors *descs)
+static void
+si_release_buffer_resources(struct si_buffer_resources *buffers, struct si_descriptors *descs)
 {
    int i;
 
@@ -1021,8 +1043,8 @@ static void si_release_buffer_resources(struct si_buffer_resources *buffers,
    FREE(buffers->offsets);
 }
 
-static void si_buffer_resources_begin_new_cs(struct si_context *sctx,
-                                             struct si_buffer_resources *buffers)
+static void
+si_buffer_resources_begin_new_cs(struct si_context *sctx, struct si_buffer_resources *buffers)
 {
    uint64_t mask = buffers->enabled_mask;
 
@@ -1033,12 +1055,12 @@ static void si_buffer_resources_begin_new_cs(struct si_context *sctx,
       radeon_add_to_buffer_list(
          sctx, &sctx->gfx_cs, si_resource(buffers->buffers[i]),
          (buffers->writable_mask & (1llu << i) ? RADEON_USAGE_READWRITE : RADEON_USAGE_READ) |
-         (i < SI_NUM_SHADER_BUFFERS ? buffers->priority : buffers->priority_constbuf));
+            (i < SI_NUM_SHADER_BUFFERS ? buffers->priority : buffers->priority_constbuf));
    }
 }
 
-static bool si_buffer_resources_check_encrypted(struct si_context *sctx,
-                                                struct si_buffer_resources *buffers)
+static bool
+si_buffer_resources_check_encrypted(struct si_context *sctx, struct si_buffer_resources *buffers)
 {
    uint64_t mask = buffers->enabled_mask;
 
@@ -1052,10 +1074,10 @@ static bool si_buffer_resources_check_encrypted(struct si_context *sctx,
    return false;
 }
 
-static void si_get_buffer_from_descriptors(struct si_buffer_resources *buffers,
-                                           struct si_descriptors *descs, unsigned idx,
-                                           struct pipe_resource **buf, unsigned *offset,
-                                           unsigned *size)
+static void
+si_get_buffer_from_descriptors(struct si_buffer_resources *buffers, struct si_descriptors *descs,
+                               unsigned idx, struct pipe_resource **buf, unsigned *offset,
+                               unsigned *size)
 {
    pipe_resource_reference(buf, buffers->buffers[idx]);
    if (*buf) {
@@ -1080,15 +1102,16 @@ static void si_get_buffer_from_descriptors(struct si_buffer_resources *buffers,
 
 /* CONSTANT BUFFERS */
 
-static struct si_descriptors *si_const_and_shader_buffer_descriptors(struct si_context *sctx,
-                                                                     unsigned shader)
+static struct si_descriptors *
+si_const_and_shader_buffer_descriptors(struct si_context *sctx, unsigned shader)
 {
    return &sctx->descriptors[si_const_and_shader_buffer_descriptors_idx(shader)];
 }
 
-static void si_set_constant_buffer(struct si_context *sctx, struct si_buffer_resources *buffers,
-                                   unsigned descriptors_idx, uint slot,
-                                   const struct pipe_constant_buffer *input)
+static void
+si_set_constant_buffer(struct si_context *sctx, struct si_buffer_resources *buffers,
+                       unsigned descriptors_idx, uint slot,
+                       const struct pipe_constant_buffer *input)
 {
    struct si_descriptors *descs = &sctx->descriptors[descriptors_idx];
    assert(slot < descs->num_elements);
@@ -1127,7 +1150,8 @@ static void si_set_constant_buffer(struct si_context *sctx, struct si_buffer_res
       uint32_t *desc = descs->list + slot * 4;
       if (sctx->gfx_level >= GFX13) {
          uint64_t va = si_resource(buffer)->gpu_address + buffer_offset;
-         ac_build_raw_buffer_descriptor(sctx->gfx_level, sctx->screen->info.compiler_info.has_desc_resource_level,
+         ac_build_raw_buffer_descriptor(sctx->gfx_level,
+                                        sctx->screen->info.compiler_info.has_desc_resource_level,
                                         va, input->buffer_size, desc);
       } else {
          si_set_buf_desc_address(si_resource(buffer), buffer_offset, desc);
@@ -1156,8 +1180,9 @@ static void si_set_constant_buffer(struct si_context *sctx, struct si_buffer_res
       si_mark_atom_dirty(sctx, &sctx->atoms.s.gfx_shader_pointers);
 }
 
-void si_get_inline_uniform_state(union si_shader_key *key, mesa_shader_stage shader,
-                                 bool *inline_uniforms, uint32_t **inlined_values)
+void
+si_get_inline_uniform_state(union si_shader_key *key, mesa_shader_stage shader,
+                            bool *inline_uniforms, uint32_t **inlined_values)
 {
    if (shader == MESA_SHADER_FRAGMENT) {
       *inline_uniforms = key->ps.opt.inline_uniforms;
@@ -1168,15 +1193,16 @@ void si_get_inline_uniform_state(union si_shader_key *key, mesa_shader_stage sha
    }
 }
 
-void si_invalidate_inlinable_uniforms(struct si_context *sctx, mesa_shader_stage shader)
+void
+si_invalidate_inlinable_uniforms(struct si_context *sctx, mesa_shader_stage shader)
 {
    if (shader == MESA_SHADER_COMPUTE || shader == MESA_SHADER_TASK)
       return;
 
    bool inline_uniforms;
    uint32_t *inlined_values;
-   struct si_shader_ctx_state *state = shader == MESA_SHADER_MESH ?
-      &sctx->ms_shader_state : &sctx->shaders[shader];
+   struct si_shader_ctx_state *state =
+      shader == MESA_SHADER_MESH ? &sctx->ms_shader_state : &sctx->shaders[shader];
    si_get_inline_uniform_state(&state->key, shader, &inline_uniforms, &inlined_values);
 
    if (inline_uniforms) {
@@ -1190,9 +1216,9 @@ void si_invalidate_inlinable_uniforms(struct si_context *sctx, mesa_shader_stage
    }
 }
 
-static void si_pipe_set_constant_buffer(struct pipe_context *ctx, mesa_shader_stage shader,
-                                        uint slot,
-                                        const struct pipe_constant_buffer *input)
+static void
+si_pipe_set_constant_buffer(struct pipe_context *ctx, mesa_shader_stage shader, uint slot,
+                            const struct pipe_constant_buffer *input)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -1201,8 +1227,7 @@ static void si_pipe_set_constant_buffer(struct pipe_context *ctx, mesa_shader_st
 
    if (input) {
       if (input->buffer) {
-         if (slot == 0 &&
-             !(si_resource(input->buffer)->flags & RADEON_FLAG_32BIT)) {
+         if (slot == 0 && !(si_resource(input->buffer)->flags & RADEON_FLAG_32BIT)) {
             assert(!"constant buffer 0 must have a 32-bit VM address, use const_uploader");
             return;
          }
@@ -1215,13 +1240,12 @@ static void si_pipe_set_constant_buffer(struct pipe_context *ctx, mesa_shader_st
 
    slot = si_get_constbuf_slot(slot);
    si_set_constant_buffer(sctx, &sctx->const_and_shader_buffers[shader],
-                          si_const_and_shader_buffer_descriptors_idx(shader), slot,
-                          input);
+                          si_const_and_shader_buffer_descriptors_idx(shader), slot, input);
 }
 
-static void si_set_inlinable_constants(struct pipe_context *ctx,
-                                       mesa_shader_stage shader,
-                                       uint num_values, uint32_t *values)
+static void
+si_set_inlinable_constants(struct pipe_context *ctx, mesa_shader_stage shader, uint num_values,
+                           uint32_t *values)
 {
    struct si_context *sctx = (struct si_context *)ctx;
 
@@ -1230,8 +1254,8 @@ static void si_set_inlinable_constants(struct pipe_context *ctx,
 
    bool inline_uniforms;
    uint32_t *inlined_values;
-   struct si_shader_ctx_state *state = shader == MESA_SHADER_MESH ?
-      &sctx->ms_shader_state : &sctx->shaders[shader];
+   struct si_shader_ctx_state *state =
+      shader == MESA_SHADER_MESH ? &sctx->ms_shader_state : &sctx->shaders[shader];
    si_get_inline_uniform_state(&state->key, shader, &inline_uniforms, &inlined_values);
 
    if (!inline_uniforms) {
@@ -1255,8 +1279,9 @@ static void si_set_inlinable_constants(struct pipe_context *ctx,
    }
 }
 
-void si_get_pipe_constant_buffer(struct si_context *sctx, uint shader, uint slot,
-                                 struct pipe_constant_buffer *cbuf)
+void
+si_get_pipe_constant_buffer(struct si_context *sctx, uint shader, uint slot,
+                            struct pipe_constant_buffer *cbuf)
 {
    cbuf->user_buffer = NULL;
    si_get_buffer_from_descriptors(
@@ -1266,10 +1291,10 @@ void si_get_pipe_constant_buffer(struct si_context *sctx, uint shader, uint slot
 
 /* SHADER BUFFERS */
 
-static void si_set_shader_buffer(struct si_context *sctx, struct si_buffer_resources *buffers,
-                                 unsigned descriptors_idx, uint slot,
-                                 const struct pipe_shader_buffer *sbuffer, bool writable,
-                                 unsigned priority)
+static void
+si_set_shader_buffer(struct si_context *sctx, struct si_buffer_resources *buffers,
+                     unsigned descriptors_idx, uint slot, const struct pipe_shader_buffer *sbuffer,
+                     bool writable, unsigned priority)
 {
    struct si_descriptors *descs = &sctx->descriptors[descriptors_idx];
    uint32_t *desc = descs->list + slot * 4;
@@ -1300,8 +1325,9 @@ static void si_set_shader_buffer(struct si_context *sctx, struct si_buffer_resou
 
    if (sctx->gfx_level >= GFX13) {
       uint64_t va = buf->gpu_address + sbuffer->buffer_offset;
-      ac_build_raw_buffer_descriptor(sctx->gfx_level, sctx->screen->info.compiler_info.has_desc_resource_level,
-                                     va, sbuffer->buffer_size, desc);
+      ac_build_raw_buffer_descriptor(sctx->gfx_level,
+                                     sctx->screen->info.compiler_info.has_desc_resource_level, va,
+                                     sbuffer->buffer_size, desc);
    } else {
       si_set_buf_desc_address(buf, sbuffer->buffer_offset, desc);
       desc[2] = sbuffer->buffer_size;
@@ -1325,10 +1351,10 @@ static void si_set_shader_buffer(struct si_context *sctx, struct si_buffer_resou
                   sbuffer->buffer_offset + sbuffer->buffer_size);
 }
 
-void si_set_shader_buffers(struct pipe_context *ctx, mesa_shader_stage shader,
-                           unsigned start_slot, unsigned count,
-                           const struct pipe_shader_buffer *sbuffers,
-                           unsigned writable_bitmask, bool internal_blit)
+void
+si_set_shader_buffers(struct pipe_context *ctx, mesa_shader_stage shader, unsigned start_slot,
+                      unsigned count, const struct pipe_shader_buffer *sbuffers,
+                      unsigned writable_bitmask, bool internal_blit)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_buffer_resources *buffers = &sctx->const_and_shader_buffers[shader];
@@ -1337,8 +1363,7 @@ void si_set_shader_buffers(struct pipe_context *ctx, mesa_shader_stage shader,
 
    assert(start_slot + count <= SI_NUM_SHADER_BUFFERS);
 
-   if (shader == MESA_SHADER_COMPUTE &&
-       sctx->cs_shader_state.program &&
+   if (shader == MESA_SHADER_COMPUTE && sctx->cs_shader_state.program &&
        start_slot < sctx->cs_shader_state.program->shader.info.cs_num_shaderbufs_in_user_sgprs)
       sctx->compute_shaderbuf_sgprs_dirty = true;
 
@@ -1357,16 +1382,17 @@ void si_set_shader_buffers(struct pipe_context *ctx, mesa_shader_stage shader,
    }
 }
 
-static void si_pipe_set_shader_buffers(struct pipe_context *ctx, mesa_shader_stage shader,
-                                       unsigned start_slot, unsigned count,
-                                       const struct pipe_shader_buffer *sbuffers,
-                                       unsigned writable_bitmask)
+static void
+si_pipe_set_shader_buffers(struct pipe_context *ctx, mesa_shader_stage shader, unsigned start_slot,
+                           unsigned count, const struct pipe_shader_buffer *sbuffers,
+                           unsigned writable_bitmask)
 {
    si_set_shader_buffers(ctx, shader, start_slot, count, sbuffers, writable_bitmask, false);
 }
 
-void si_get_shader_buffers(struct si_context *sctx, mesa_shader_stage shader, uint start_slot,
-                           uint count, struct pipe_shader_buffer *sbuf)
+void
+si_get_shader_buffers(struct si_context *sctx, mesa_shader_stage shader, uint start_slot,
+                      uint count, struct pipe_shader_buffer *sbuf)
 {
    struct si_buffer_resources *buffers = &sctx->const_and_shader_buffers[shader];
    struct si_descriptors *descs = si_const_and_shader_buffer_descriptors(sctx, shader);
@@ -1379,22 +1405,25 @@ void si_get_shader_buffers(struct si_context *sctx, mesa_shader_stage shader, ui
 
 /* RING BUFFERS */
 
-void si_set_internal_const_buffer(struct si_context *sctx, uint slot,
-                                  const struct pipe_constant_buffer *input)
+void
+si_set_internal_const_buffer(struct si_context *sctx, uint slot,
+                             const struct pipe_constant_buffer *input)
 {
    si_set_constant_buffer(sctx, &sctx->internal_bindings, SI_DESCS_INTERNAL, slot, input);
 }
 
-void si_set_internal_shader_buffer(struct si_context *sctx, uint slot,
-                                   const struct pipe_shader_buffer *sbuffer)
+void
+si_set_internal_shader_buffer(struct si_context *sctx, uint slot,
+                              const struct pipe_shader_buffer *sbuffer)
 {
    si_set_shader_buffer(sctx, &sctx->internal_bindings, SI_DESCS_INTERNAL, slot, sbuffer, true,
                         RADEON_PRIO_SHADER_RW_BUFFER);
 }
 
-void si_set_ring_buffer(struct si_context *sctx, uint slot, struct pipe_resource *buffer,
-                        unsigned stride, unsigned num_records, bool add_tid, bool swizzle,
-                        unsigned element_size, unsigned index_stride, uint64_t offset)
+void
+si_set_ring_buffer(struct si_context *sctx, uint slot, struct pipe_resource *buffer,
+                   unsigned stride, unsigned num_records, bool add_tid, bool swizzle,
+                   unsigned element_size, unsigned index_stride, uint64_t offset)
 {
    struct si_buffer_resources *buffers = &sctx->internal_bindings;
    struct si_descriptors *descs = &sctx->descriptors[SI_DESCS_INTERNAL];
@@ -1466,9 +1495,13 @@ void si_set_ring_buffer(struct si_context *sctx, uint slot, struct pipe_resource
          .va = va,
          .size = num_records,
          .format = PIPE_FORMAT_R32_FLOAT,
-         .swizzle = {
-            PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z, PIPE_SWIZZLE_W,
-         },
+         .swizzle =
+            {
+               PIPE_SWIZZLE_X,
+               PIPE_SWIZZLE_Y,
+               PIPE_SWIZZLE_Z,
+               PIPE_SWIZZLE_W,
+            },
          .stride = stride,
          .swizzle_enable = swizzle_enable,
          .gfx10_oob_select = V_008F0C_OOB_SELECT_DISABLED,
@@ -1496,7 +1529,8 @@ void si_set_ring_buffer(struct si_context *sctx, uint slot, struct pipe_resource
 
 /* INTERNAL CONST BUFFERS */
 
-static void si_set_polygon_stipple(struct pipe_context *ctx, const struct pipe_poly_stipple *state)
+static void
+si_set_polygon_stipple(struct pipe_context *ctx, const struct pipe_poly_stipple *state)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct pipe_constant_buffer cb = {};
@@ -1514,7 +1548,8 @@ static void si_set_polygon_stipple(struct pipe_context *ctx, const struct pipe_p
 
 /* TEXTURE METADATA ENABLE/DISABLE */
 
-static void si_resident_handles_update_needs_color_decompress(struct si_context *sctx)
+static void
+si_resident_handles_update_needs_color_decompress(struct si_context *sctx)
 {
    assert(sctx->gfx_level < GFX12);
 
@@ -1532,8 +1567,7 @@ static void si_resident_handles_update_needs_color_decompress(struct si_context 
       if (!color_needs_decompression(tex))
          continue;
 
-      util_dynarray_append(&sctx->resident_tex_needs_color_decompress,
-                           *tex_handle);
+      util_dynarray_append(&sctx->resident_tex_needs_color_decompress, *tex_handle);
    }
 
    util_dynarray_foreach (&sctx->resident_img_handles, struct si_image_handle *, img_handle) {
@@ -1548,8 +1582,7 @@ static void si_resident_handles_update_needs_color_decompress(struct si_context 
       if (!color_needs_decompression(tex))
          continue;
 
-      util_dynarray_append(&sctx->resident_img_needs_color_decompress,
-                           *img_handle);
+      util_dynarray_append(&sctx->resident_img_needs_color_decompress, *img_handle);
    }
 }
 
@@ -1557,7 +1590,8 @@ static void si_resident_handles_update_needs_color_decompress(struct si_context 
  * while the texture is bound, possibly by a different context. In that case,
  * call this function to update needs_*_decompress_masks.
  */
-void si_update_needs_color_decompress_masks(struct si_context *sctx)
+void
+si_update_needs_color_decompress_masks(struct si_context *sctx)
 {
    assert(sctx->gfx_level < GFX11);
 
@@ -1575,9 +1609,10 @@ void si_update_needs_color_decompress_masks(struct si_context *sctx)
 /* Reset descriptors of buffer resources after \p buf has been invalidated.
  * If buf == NULL, reset all descriptors.
  */
-static bool si_reset_buffer_resources(struct si_context *sctx, struct si_buffer_resources *buffers,
-                                      unsigned descriptors_idx, uint64_t slot_mask,
-                                      struct pipe_resource *buf, unsigned priority)
+static bool
+si_reset_buffer_resources(struct si_context *sctx, struct si_buffer_resources *buffers,
+                          unsigned descriptors_idx, uint64_t slot_mask, struct pipe_resource *buf,
+                          unsigned priority)
 {
    struct si_descriptors *descs = &sctx->descriptors[descriptors_idx];
    bool noop = true;
@@ -1593,16 +1628,18 @@ static bool si_reset_buffer_resources(struct si_context *sctx, struct si_buffer_
          if (!si_descriptors_idx_is_compute(descriptors_idx))
             si_mark_atom_dirty(sctx, &sctx->atoms.s.gfx_shader_pointers);
 
-         radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, si_resource(buffer),
-                                   (buffers->writable_mask & (1llu << i) ?
-                                       RADEON_USAGE_READWRITE : RADEON_USAGE_READ) | priority);
+         radeon_add_to_buffer_list(
+            sctx, &sctx->gfx_cs, si_resource(buffer),
+            (buffers->writable_mask & (1llu << i) ? RADEON_USAGE_READWRITE : RADEON_USAGE_READ) |
+               priority);
          noop = false;
       }
    }
    return !noop;
 }
 
-static void si_mark_bindless_descriptors_dirty(struct si_context *sctx)
+static void
+si_mark_bindless_descriptors_dirty(struct si_context *sctx)
 {
    sctx->bindless_descriptors_dirty = true;
    /* gfx_shader_pointers uploads bindless descriptors. */
@@ -1617,7 +1654,8 @@ static void si_mark_bindless_descriptors_dirty(struct si_context *sctx)
  *
  * If buf == NULL, update all buffer bindings.
  */
-void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
+void
+si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
 {
    struct si_resource *buffer = si_resource(buf);
    unsigned i;
@@ -1639,8 +1677,7 @@ void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
          struct si_resource *buf = si_resource(sctx->vertex_buffer[i].buffer.resource);
          if (buf) {
             radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, buf,
-                                      RADEON_USAGE_READ |
-                                      RADEON_PRIO_VERTEX_BUFFER);
+                                      RADEON_USAGE_READ | RADEON_PRIO_VERTEX_BUFFER);
          }
       }
    } else if (buffer->bind_history & SI_BIND_VERTEX_BUFFER) {
@@ -1657,8 +1694,7 @@ void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
          if (sctx->vertex_buffer[vb].buffer.resource == buf) {
             sctx->vertex_buffers_dirty = num_elems > 0;
             radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, buffer,
-                                      RADEON_USAGE_READ |
-                                      RADEON_PRIO_VERTEX_BUFFER);
+                                      RADEON_USAGE_READ | RADEON_PRIO_VERTEX_BUFFER);
             break;
          }
       }
@@ -1678,8 +1714,8 @@ void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
          sctx->descriptors_dirty |= 1u << SI_DESCS_INTERNAL;
          si_mark_atom_dirty(sctx, &sctx->atoms.s.gfx_shader_pointers);
 
-         radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, si_resource(buffer), RADEON_USAGE_WRITE |
-                                   RADEON_PRIO_SHADER_RW_BUFFER);
+         radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, si_resource(buffer),
+                                   RADEON_USAGE_WRITE | RADEON_PRIO_SHADER_RW_BUFFER);
 
          /* Update the streamout state. */
          if (sctx->streamout.begin_emitted)
@@ -1692,8 +1728,9 @@ void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
    /* Constant and shader buffers. */
    if (!buffer || buffer->bind_history & SI_BIND_CONSTANT_BUFFER_ALL) {
       unsigned mask = buffer ? (buffer->bind_history & SI_BIND_CONSTANT_BUFFER_ALL) >>
-                               SI_BIND_CONSTANT_BUFFER_SHIFT : BITFIELD_MASK(SI_NUM_SHADERS);
-      u_foreach_bit(shader, mask) {
+                                  SI_BIND_CONSTANT_BUFFER_SHIFT
+                             : BITFIELD_MASK(SI_NUM_SHADERS);
+      u_foreach_bit (shader, mask) {
          si_reset_buffer_resources(sctx, &sctx->const_and_shader_buffers[shader],
                                    si_const_and_shader_buffer_descriptors_idx(shader),
                                    BITFIELD64_RANGE(SI_NUM_SHADER_BUFFERS, SI_NUM_CONST_BUFFERS),
@@ -1702,9 +1739,10 @@ void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
    }
 
    if (!buffer || buffer->bind_history & SI_BIND_SHADER_BUFFER_ALL) {
-      unsigned mask = buffer ? (buffer->bind_history & SI_BIND_SHADER_BUFFER_ALL) >>
-                               SI_BIND_SHADER_BUFFER_SHIFT : BITFIELD_MASK(SI_NUM_SHADERS);
-      u_foreach_bit(shader, mask) {
+      unsigned mask =
+         buffer ? (buffer->bind_history & SI_BIND_SHADER_BUFFER_ALL) >> SI_BIND_SHADER_BUFFER_SHIFT
+                : BITFIELD_MASK(SI_NUM_SHADERS);
+      u_foreach_bit (shader, mask) {
          if (si_reset_buffer_resources(sctx, &sctx->const_and_shader_buffers[shader],
                                        si_const_and_shader_buffer_descriptors_idx(shader),
                                        BITFIELD64_MASK(SI_NUM_SHADER_BUFFERS), buf,
@@ -1717,9 +1755,10 @@ void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
 
    if (!buffer || buffer->bind_history & SI_BIND_SAMPLER_BUFFER_ALL) {
       unsigned mask = buffer ? (buffer->bind_history & SI_BIND_SAMPLER_BUFFER_ALL) >>
-                               SI_BIND_SAMPLER_BUFFER_SHIFT : BITFIELD_MASK(SI_NUM_SHADERS);
+                                  SI_BIND_SAMPLER_BUFFER_SHIFT
+                             : BITFIELD_MASK(SI_NUM_SHADERS);
       /* Texture buffers - update bindings. */
-      u_foreach_bit(shader, mask) {
+      u_foreach_bit (shader, mask) {
          struct si_samplers *samplers = &sctx->samplers[shader];
          struct si_descriptors *descs = si_sampler_and_image_descriptors(sctx, shader);
          unsigned mask = samplers->enabled_mask;
@@ -1737,8 +1776,8 @@ void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
                if (shader != MESA_SHADER_COMPUTE)
                   si_mark_atom_dirty(sctx, &sctx->atoms.s.gfx_shader_pointers);
 
-               radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, si_resource(buffer), RADEON_USAGE_READ |
-                                         RADEON_PRIO_SAMPLER_BUFFER);
+               radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, si_resource(buffer),
+                                         RADEON_USAGE_READ | RADEON_PRIO_SAMPLER_BUFFER);
             }
          }
       }
@@ -1746,9 +1785,10 @@ void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
 
    /* Shader images */
    if (!buffer || buffer->bind_history & SI_BIND_IMAGE_BUFFER_ALL) {
-      unsigned mask = buffer ? (buffer->bind_history & SI_BIND_IMAGE_BUFFER_ALL) >>
-                               SI_BIND_IMAGE_BUFFER_SHIFT : BITFIELD_MASK(SI_NUM_SHADERS);
-      u_foreach_bit(shader, mask) {
+      unsigned mask =
+         buffer ? (buffer->bind_history & SI_BIND_IMAGE_BUFFER_ALL) >> SI_BIND_IMAGE_BUFFER_SHIFT
+                : BITFIELD_MASK(SI_NUM_SHADERS);
+      u_foreach_bit (shader, mask) {
          struct si_images *images = &sctx->images[shader];
          struct si_descriptors *descs = si_sampler_and_image_descriptors(sctx, shader);
          unsigned mask = images->enabled_mask;
@@ -1770,8 +1810,7 @@ void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
                   si_mark_atom_dirty(sctx, &sctx->atoms.s.gfx_shader_pointers);
 
                radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, si_resource(buffer),
-                                         RADEON_USAGE_READWRITE |
-                                         RADEON_PRIO_SAMPLER_BUFFER);
+                                         RADEON_USAGE_READWRITE | RADEON_PRIO_SAMPLER_BUFFER);
 
                if (shader == MESA_SHADER_COMPUTE)
                   sctx->compute_image_sgprs_dirty = true;
@@ -1796,8 +1835,8 @@ void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
             (*tex_handle)->desc_dirty = true;
             si_mark_bindless_descriptors_dirty(sctx);
 
-            radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, si_resource(buffer), RADEON_USAGE_READ |
-                                      RADEON_PRIO_SAMPLER_BUFFER);
+            radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, si_resource(buffer),
+                                      RADEON_USAGE_READ | RADEON_PRIO_SAMPLER_BUFFER);
          }
       }
    }
@@ -1841,8 +1880,8 @@ void si_rebind_buffer(struct si_context *sctx, struct pipe_resource *buf)
    }
 }
 
-static void si_upload_bindless_descriptor(struct si_context *sctx, unsigned desc_slot,
-                                          unsigned num_dwords)
+static void
+si_upload_bindless_descriptor(struct si_context *sctx, unsigned desc_slot, unsigned num_dwords)
 {
    struct si_descriptors *desc = &sctx->bindless_descriptors;
    unsigned desc_slot_offset = desc_slot * 16;
@@ -1856,7 +1895,8 @@ static void si_upload_bindless_descriptor(struct si_context *sctx, unsigned desc
                     V_371_MICRO_ENGINE, data);
 }
 
-static void si_upload_bindless_descriptors(struct si_context *sctx)
+static void
+si_upload_bindless_descriptors(struct si_context *sctx)
 {
    if (!sctx->bindless_descriptors_dirty)
       return;
@@ -1901,8 +1941,8 @@ static void si_upload_bindless_descriptors(struct si_context *sctx)
 }
 
 /* Update mutable image descriptor fields of all resident textures. */
-static void si_update_bindless_texture_descriptor(struct si_context *sctx,
-                                                  struct si_texture_handle *tex_handle)
+static void
+si_update_bindless_texture_descriptor(struct si_context *sctx, struct si_texture_handle *tex_handle)
 {
    struct si_sampler_view *sview = (struct si_sampler_view *)tex_handle->view;
    struct si_descriptors *desc = &sctx->bindless_descriptors;
@@ -1921,8 +1961,8 @@ static void si_update_bindless_texture_descriptor(struct si_context *sctx,
    }
 }
 
-static void si_update_bindless_image_descriptor(struct si_context *sctx,
-                                                struct si_image_handle *img_handle)
+static void
+si_update_bindless_image_descriptor(struct si_context *sctx, struct si_image_handle *img_handle)
 {
    struct si_descriptors *desc = &sctx->bindless_descriptors;
    unsigned desc_slot_offset = img_handle->desc_slot * 16;
@@ -1944,7 +1984,8 @@ static void si_update_bindless_image_descriptor(struct si_context *sctx,
    }
 }
 
-static void si_update_all_resident_texture_descriptors(struct si_context *sctx)
+static void
+si_update_all_resident_texture_descriptors(struct si_context *sctx)
 {
    util_dynarray_foreach (&sctx->resident_tex_handles, struct si_texture_handle *, tex_handle) {
       si_update_bindless_texture_descriptor(sctx, *tex_handle);
@@ -1956,7 +1997,8 @@ static void si_update_all_resident_texture_descriptors(struct si_context *sctx)
 }
 
 /* Update mutable image descriptor fields of all bound textures. */
-void si_update_all_texture_descriptors(struct si_context *sctx)
+void
+si_update_all_texture_descriptors(struct si_context *sctx)
 {
    unsigned shader;
 
@@ -1998,7 +2040,8 @@ void si_update_all_texture_descriptors(struct si_context *sctx)
 
 /* SHADER USER DATA */
 
-static void si_mark_shader_pointers_dirty(struct si_context *sctx, unsigned shader)
+static void
+si_mark_shader_pointers_dirty(struct si_context *sctx, unsigned shader)
 {
    sctx->shader_pointers_dirty |=
       BITFIELD_RANGE(SI_DESCS_FIRST_SHADER + shader * SI_NUM_SHADER_DESCS, SI_NUM_SHADER_DESCS);
@@ -2009,18 +2052,18 @@ static void si_mark_shader_pointers_dirty(struct si_context *sctx, unsigned shad
    si_mark_atom_dirty(sctx, &sctx->atoms.s.gfx_shader_pointers);
 }
 
-void si_shader_pointers_mark_dirty(struct si_context *sctx)
+void
+si_shader_pointers_mark_dirty(struct si_context *sctx)
 {
    sctx->shader_pointers_dirty =
       BITFIELD_RANGE(SI_DESCS_FIRST_SHADER, SI_NUM_DESCS - SI_DESCS_FIRST_SHADER);
    sctx->vertex_buffers_dirty = sctx->num_vertex_elements > 0;
    si_mark_atom_dirty(sctx, &sctx->atoms.s.gfx_shader_pointers);
-   sctx->graphics_internal_bindings_pointer_dirty =
-   sctx->compute_internal_bindings_pointer_dirty =
-   sctx->task_internal_bindings_pointer_dirty = sctx->descriptors[SI_DESCS_INTERNAL].buffer != NULL;
-   sctx->graphics_bindless_pointer_dirty =
-   sctx->compute_bindless_pointer_dirty =
-   sctx->task_bindless_pointer_dirty = sctx->bindless_descriptors.buffer != NULL;
+   sctx->graphics_internal_bindings_pointer_dirty = sctx->compute_internal_bindings_pointer_dirty =
+      sctx->task_internal_bindings_pointer_dirty =
+         sctx->descriptors[SI_DESCS_INTERNAL].buffer != NULL;
+   sctx->graphics_bindless_pointer_dirty = sctx->compute_bindless_pointer_dirty =
+      sctx->task_bindless_pointer_dirty = sctx->bindless_descriptors.buffer != NULL;
    sctx->compute_shaderbuf_sgprs_dirty = true;
    sctx->compute_image_sgprs_dirty = true;
    if (sctx->gfx_level >= GFX11)
@@ -2030,7 +2073,8 @@ void si_shader_pointers_mark_dirty(struct si_context *sctx)
 /* Set a base register address for user data constants in the given shader.
  * This assigns a mapping from PIPE_SHADER_* to SPI_SHADER_USER_DATA_*.
  */
-void si_set_user_data_base(struct si_context *sctx, unsigned shader, uint32_t new_base)
+void
+si_set_user_data_base(struct si_context *sctx, unsigned shader, uint32_t new_base)
 {
    uint32_t *base = &sctx->shader_pointers.sh_base[shader];
 
@@ -2055,26 +2099,25 @@ void si_set_user_data_base(struct si_context *sctx, unsigned shader, uint32_t ne
  * - NGG
  * - vertex shader
  */
-void si_shader_change_notify(struct si_context *sctx)
+void
+si_shader_change_notify(struct si_context *sctx)
 {
    if (!sctx->shader.vs.cso) {
       si_set_user_data_base(sctx, MESA_SHADER_VERTEX, 0);
       return;
    }
 
-   si_set_user_data_base(sctx, MESA_SHADER_VERTEX,
-                         si_get_user_data_base(sctx->gfx_level,
-                                               sctx->shader.tes.cso ? TESS_ON : TESS_OFF,
-                                               sctx->shader.gs.cso ? GS_ON : GS_OFF,
-                                               sctx->ngg ? NGG_ON : NGG_OFF,
-                                               MESA_SHADER_VERTEX));
+   si_set_user_data_base(
+      sctx, MESA_SHADER_VERTEX,
+      si_get_user_data_base(sctx->gfx_level, sctx->shader.tes.cso ? TESS_ON : TESS_OFF,
+                            sctx->shader.gs.cso ? GS_ON : GS_OFF, sctx->ngg ? NGG_ON : NGG_OFF,
+                            MESA_SHADER_VERTEX));
 
-   si_set_user_data_base(sctx, MESA_SHADER_TESS_EVAL,
-                         si_get_user_data_base(sctx->gfx_level,
-                                               sctx->shader.tes.cso ? TESS_ON : TESS_OFF,
-                                               sctx->shader.gs.cso ? GS_ON : GS_OFF,
-                                               sctx->ngg ? NGG_ON : NGG_OFF,
-                                               MESA_SHADER_TESS_EVAL));
+   si_set_user_data_base(
+      sctx, MESA_SHADER_TESS_EVAL,
+      si_get_user_data_base(sctx->gfx_level, sctx->shader.tes.cso ? TESS_ON : TESS_OFF,
+                            sctx->shader.gs.cso ? GS_ON : GS_OFF, sctx->ngg ? NGG_ON : NGG_OFF,
+                            MESA_SHADER_TESS_EVAL));
 
    /* Update as_* flags in shader keys. Ignore disabled shader stages.
     *   as_ls = VS before TCS
@@ -2107,54 +2150,58 @@ void si_shader_change_notify(struct si_context *sctx)
    }
 }
 
-#define si_emit_consecutive_shader_pointers(sctx, pointer_mask, sh_base, type) do { \
-   unsigned sh_reg_base = (sh_base); \
-   if (sh_reg_base) { \
-      unsigned mask = shader_pointers_dirty & (pointer_mask); \
-      \
-      while (mask) { \
-         int start, count; \
-         u_bit_scan_consecutive_range(&mask, &start, &count); \
-         \
-         struct si_descriptors *descs = &sctx->descriptors[start]; \
-         unsigned sh_offset = sh_reg_base + descs->shader_userdata_offset; \
-         \
-         radeon_set_sh_reg_seq(sh_offset, count); \
-         for (int i = 0; i < count; i++) \
-            radeon_emit_32bit_pointer(descs[i].gpu_address); \
-      } \
-   } \
-} while (0)
+#define si_emit_consecutive_shader_pointers(sctx, pointer_mask, sh_base, type)                     \
+   do {                                                                                            \
+      unsigned sh_reg_base = (sh_base);                                                            \
+      if (sh_reg_base) {                                                                           \
+         unsigned mask = shader_pointers_dirty & (pointer_mask);                                   \
+                                                                                                   \
+         while (mask) {                                                                            \
+            int start, count;                                                                      \
+            u_bit_scan_consecutive_range(&mask, &start, &count);                                   \
+                                                                                                   \
+            struct si_descriptors *descs = &sctx->descriptors[start];                              \
+            unsigned sh_offset = sh_reg_base + descs->shader_userdata_offset;                      \
+                                                                                                   \
+            radeon_set_sh_reg_seq(sh_offset, count);                                               \
+            for (int i = 0; i < count; i++)                                                        \
+               radeon_emit_32bit_pointer(descs[i].gpu_address);                                    \
+         }                                                                                         \
+      }                                                                                            \
+   } while (0)
 
-#define gfx11_push_consecutive_shader_pointers(sctx, pointer_mask, sh_base, type) do { \
-   unsigned sh_reg_base = (sh_base); \
-   if (sh_reg_base) { \
-      unsigned mask = shader_pointers_dirty & (pointer_mask); \
-      \
-      u_foreach_bit(i, mask) { \
-         struct si_descriptors *descs = &sctx->descriptors[i]; \
-         unsigned sh_reg = sh_reg_base + descs->shader_userdata_offset; \
-         \
-         gfx11_push_##type##_sh_reg(sh_reg, descs->gpu_address); \
-      } \
-   } \
-} while (0)
+#define gfx11_push_consecutive_shader_pointers(sctx, pointer_mask, sh_base, type)                  \
+   do {                                                                                            \
+      unsigned sh_reg_base = (sh_base);                                                            \
+      if (sh_reg_base) {                                                                           \
+         unsigned mask = shader_pointers_dirty & (pointer_mask);                                   \
+                                                                                                   \
+         u_foreach_bit (i, mask) {                                                                 \
+            struct si_descriptors *descs = &sctx->descriptors[i];                                  \
+            unsigned sh_reg = sh_reg_base + descs->shader_userdata_offset;                         \
+                                                                                                   \
+            gfx11_push_##type##_sh_reg(sh_reg, descs->gpu_address);                                \
+         }                                                                                         \
+      }                                                                                            \
+   } while (0)
 
-#define gfx12_push_consecutive_shader_pointers(sctx, pointer_mask, sh_base, type) do { \
-   unsigned sh_reg_base = (sh_base); \
-   if (sh_reg_base) { \
-      unsigned mask = shader_pointers_dirty & (pointer_mask); \
-      \
-      u_foreach_bit(i, mask) { \
-         struct si_descriptors *descs = &sctx->descriptors[i]; \
-         unsigned sh_reg = sh_reg_base + descs->shader_userdata_offset; \
-         \
-         gfx12_push_##type##_sh_reg(sh_reg, descs->gpu_address); \
-      } \
-   } \
-} while (0)
+#define gfx12_push_consecutive_shader_pointers(sctx, pointer_mask, sh_base, type)                  \
+   do {                                                                                            \
+      unsigned sh_reg_base = (sh_base);                                                            \
+      if (sh_reg_base) {                                                                           \
+         unsigned mask = shader_pointers_dirty & (pointer_mask);                                   \
+                                                                                                   \
+         u_foreach_bit (i, mask) {                                                                 \
+            struct si_descriptors *descs = &sctx->descriptors[i];                                  \
+            unsigned sh_reg = sh_reg_base + descs->shader_userdata_offset;                         \
+                                                                                                   \
+            gfx12_push_##type##_sh_reg(sh_reg, descs->gpu_address);                                \
+         }                                                                                         \
+      }                                                                                            \
+   } while (0)
 
-static void si_emit_global_shader_pointers(struct si_context *sctx, struct si_descriptors *descs)
+static void
+si_emit_global_shader_pointers(struct si_context *sctx, struct si_descriptors *descs)
 {
    assert(sctx->gfx_level < GFX12 && !sctx->screen->info.has_set_sh_pairs_packed);
 
@@ -2190,7 +2237,8 @@ static void si_emit_global_shader_pointers(struct si_context *sctx, struct si_de
    radeon_end();
 }
 
-static void gfx11_push_global_shader_pointers(struct si_context *sctx, struct si_descriptors *descs)
+static void
+gfx11_push_global_shader_pointers(struct si_context *sctx, struct si_descriptors *descs)
 {
    gfx11_push_gfx_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + descs->shader_userdata_offset,
                          descs->gpu_address);
@@ -2200,7 +2248,8 @@ static void gfx11_push_global_shader_pointers(struct si_context *sctx, struct si
                          descs->gpu_address);
 }
 
-static void gfx12_push_global_shader_pointers(struct si_context *sctx, struct si_descriptors *descs)
+static void
+gfx12_push_global_shader_pointers(struct si_context *sctx, struct si_descriptors *descs)
 {
    gfx12_push_gfx_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + descs->shader_userdata_offset,
                          descs->gpu_address);
@@ -2210,8 +2259,8 @@ static void gfx12_push_global_shader_pointers(struct si_context *sctx, struct si
                          descs->gpu_address);
 }
 
-static void si_upload_shader_descriptors(struct si_context *sctx,
-                                         unsigned descriptors_dirty)
+static void
+si_upload_shader_descriptors(struct si_context *sctx, unsigned descriptors_dirty)
 {
    if (descriptors_dirty & BITFIELD_BIT(SI_DESCS_INTERNAL)) {
       sctx->graphics_internal_bindings_pointer_dirty = true;
@@ -2231,23 +2280,22 @@ static void si_upload_shader_descriptors(struct si_context *sctx,
    si_upload_bindless_descriptors(sctx);
 }
 
-static void si_emit_graphics_shader_pointers(struct si_context *sctx, unsigned index)
+static void
+si_emit_graphics_shader_pointers(struct si_context *sctx, unsigned index)
 {
    bool is_mesh_pipeline = !!sctx->ms_shader_state.cso;
    uint32_t *sh_base = sctx->shader_pointers.sh_base;
-   unsigned emit_desc_mask = is_mesh_pipeline ?
-      BITFIELD_BIT(SI_DESCS_INTERNAL) |
-      SI_DESCS_SHADER_MASK(FRAGMENT) |
-      SI_DESCS_SHADER_MASK(TASK) |
-      SI_DESCS_SHADER_MASK(MESH) :
-      BITFIELD_RANGE(0, SI_DESCS_FIRST_COMPUTE);
+   unsigned emit_desc_mask = is_mesh_pipeline
+                                ? BITFIELD_BIT(SI_DESCS_INTERNAL) | SI_DESCS_SHADER_MASK(FRAGMENT) |
+                                     SI_DESCS_SHADER_MASK(TASK) | SI_DESCS_SHADER_MASK(MESH)
+                                : BITFIELD_RANGE(0, SI_DESCS_FIRST_COMPUTE);
 
    unsigned descriptors_dirty = sctx->descriptors_dirty & emit_desc_mask;
    unsigned shader_pointers_dirty = sctx->shader_pointers_dirty & emit_desc_mask;
    shader_pointers_dirty |= descriptors_dirty;
 
-   unsigned attribute_ring_addr_sgpr = is_mesh_pipeline ?
-      GFX11_SGPR_MS_ATTRIBUTE_RING_ADDR : GFX9_SGPR_ATTRIBUTE_RING_ADDR;
+   unsigned attribute_ring_addr_sgpr =
+      is_mesh_pipeline ? GFX11_SGPR_MS_ATTRIBUTE_RING_ADDR : GFX9_SGPR_ATTRIBUTE_RING_ADDR;
 
    /* Blits shouldn't set VS shader pointers. */
    if (sctx->num_vs_blit_sgprs)
@@ -2271,11 +2319,10 @@ static void si_emit_graphics_shader_pointers(struct si_context *sctx, unsigned i
                                              sh_base[MESA_SHADER_MESH], gfx);
 
       if (sctx->gs_attribute_ring_pointer_dirty) {
-         gfx12_push_gfx_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 +
-                               attribute_ring_addr_sgpr * 4,
-                               sctx->ws->cs_is_secure(&sctx->gfx_cs) ?
-                                 sctx->screen->attribute_pos_prim_ring_tmz->gpu_address:
-                                 sctx->screen->attribute_pos_prim_ring->gpu_address);
+         gfx12_push_gfx_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 + attribute_ring_addr_sgpr * 4,
+                               sctx->ws->cs_is_secure(&sctx->gfx_cs)
+                                  ? sctx->screen->attribute_pos_prim_ring_tmz->gpu_address
+                                  : sctx->screen->attribute_pos_prim_ring->gpu_address);
          sctx->gs_attribute_ring_pointer_dirty = false;
       }
 
@@ -2303,11 +2350,10 @@ static void si_emit_graphics_shader_pointers(struct si_context *sctx, unsigned i
                                              sh_base[MESA_SHADER_MESH], gfx);
 
       if (sctx->gs_attribute_ring_pointer_dirty) {
-         gfx11_push_gfx_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 +
-                               attribute_ring_addr_sgpr * 4,
-                               sctx->ws->cs_is_secure(&sctx->gfx_cs) ?
-                                 sctx->screen->attribute_pos_prim_ring_tmz->gpu_address:
-                                 sctx->screen->attribute_pos_prim_ring->gpu_address);
+         gfx11_push_gfx_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 + attribute_ring_addr_sgpr * 4,
+                               sctx->ws->cs_is_secure(&sctx->gfx_cs)
+                                  ? sctx->screen->attribute_pos_prim_ring_tmz->gpu_address
+                                  : sctx->screen->attribute_pos_prim_ring->gpu_address);
          sctx->gs_attribute_ring_pointer_dirty = false;
       }
 
@@ -2337,11 +2383,10 @@ static void si_emit_graphics_shader_pointers(struct si_context *sctx, unsigned i
 
       if (sctx->gs_attribute_ring_pointer_dirty) {
          assert(sctx->gfx_level >= GFX11);
-         radeon_set_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 +
-                           attribute_ring_addr_sgpr * 4,
-                           sctx->ws->cs_is_secure(&sctx->gfx_cs) ?
-                              sctx->screen->attribute_pos_prim_ring_tmz->gpu_address:
-                              sctx->screen->attribute_pos_prim_ring->gpu_address);
+         radeon_set_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 + attribute_ring_addr_sgpr * 4,
+                           sctx->ws->cs_is_secure(&sctx->gfx_cs)
+                              ? sctx->screen->attribute_pos_prim_ring_tmz->gpu_address
+                              : sctx->screen->attribute_pos_prim_ring->gpu_address);
          sctx->gs_attribute_ring_pointer_dirty = false;
       }
       radeon_end();
@@ -2360,12 +2405,12 @@ static void si_emit_graphics_shader_pointers(struct si_context *sctx, unsigned i
    sctx->shader_pointers_dirty &= ~emit_desc_mask;
 }
 
-static void si_emit_compute_shader_pointer_packets(struct si_context *sctx,
-                                                   struct radeon_cmdbuf *cs,
-                                                   unsigned shader_pointers_dirty,
-                                                   unsigned shader_pointers_mask,
-                                                   bool *internal_bindings_pointer_dirty,
-                                                   bool *bindless_pointer_dirty)
+static void
+si_emit_compute_shader_pointer_packets(struct si_context *sctx, struct radeon_cmdbuf *cs,
+                                       unsigned shader_pointers_dirty,
+                                       unsigned shader_pointers_mask,
+                                       bool *internal_bindings_pointer_dirty,
+                                       bool *bindless_pointer_dirty)
 {
    radeon_begin(cs);
 
@@ -2376,15 +2421,15 @@ static void si_emit_compute_shader_pointer_packets(struct si_context *sctx,
 
       if (*internal_bindings_pointer_dirty) {
          gfx12_push_compute_sh_reg(R_00B900_COMPUTE_USER_DATA_0 +
-                                   sctx->descriptors[SI_DESCS_INTERNAL].shader_userdata_offset,
+                                      sctx->descriptors[SI_DESCS_INTERNAL].shader_userdata_offset,
                                    sctx->descriptors[SI_DESCS_INTERNAL].gpu_address);
          *internal_bindings_pointer_dirty = false;
       }
 
       if (*bindless_pointer_dirty) {
-         gfx12_push_compute_sh_reg(R_00B900_COMPUTE_USER_DATA_0 +
-                                   sctx->bindless_descriptors.shader_userdata_offset,
-                                   sctx->bindless_descriptors.gpu_address);
+         gfx12_push_compute_sh_reg(
+            R_00B900_COMPUTE_USER_DATA_0 + sctx->bindless_descriptors.shader_userdata_offset,
+            sctx->bindless_descriptors.gpu_address);
          *bindless_pointer_dirty = false;
       }
    } else if (sctx->screen->info.has_set_sh_pairs_packed) {
@@ -2393,20 +2438,20 @@ static void si_emit_compute_shader_pointer_packets(struct si_context *sctx,
 
       if (*internal_bindings_pointer_dirty) {
          gfx11_push_compute_sh_reg(R_00B900_COMPUTE_USER_DATA_0 +
-                                   sctx->descriptors[SI_DESCS_INTERNAL].shader_userdata_offset,
+                                      sctx->descriptors[SI_DESCS_INTERNAL].shader_userdata_offset,
                                    sctx->descriptors[SI_DESCS_INTERNAL].gpu_address);
          *internal_bindings_pointer_dirty = false;
       }
 
       if (*bindless_pointer_dirty) {
-         gfx11_push_compute_sh_reg(R_00B900_COMPUTE_USER_DATA_0 +
-                                   sctx->bindless_descriptors.shader_userdata_offset,
-                                   sctx->bindless_descriptors.gpu_address);
+         gfx11_push_compute_sh_reg(
+            R_00B900_COMPUTE_USER_DATA_0 + sctx->bindless_descriptors.shader_userdata_offset,
+            sctx->bindless_descriptors.gpu_address);
          *bindless_pointer_dirty = false;
       }
    } else {
-      si_emit_consecutive_shader_pointers(sctx, shader_pointers_mask,
-                                          R_00B900_COMPUTE_USER_DATA_0, compute);
+      si_emit_consecutive_shader_pointers(sctx, shader_pointers_mask, R_00B900_COMPUTE_USER_DATA_0,
+                                          compute);
 
       if (*internal_bindings_pointer_dirty) {
          radeon_emit_one_32bit_pointer(&sctx->descriptors[SI_DESCS_INTERNAL],
@@ -2415,8 +2460,7 @@ static void si_emit_compute_shader_pointer_packets(struct si_context *sctx,
       }
 
       if (*bindless_pointer_dirty) {
-         radeon_emit_one_32bit_pointer(&sctx->bindless_descriptors,
-                                       R_00B900_COMPUTE_USER_DATA_0);
+         radeon_emit_one_32bit_pointer(&sctx->bindless_descriptors, R_00B900_COMPUTE_USER_DATA_0);
          *bindless_pointer_dirty = false;
       }
    }
@@ -2424,18 +2468,18 @@ static void si_emit_compute_shader_pointer_packets(struct si_context *sctx,
    radeon_end();
 }
 
-void si_emit_compute_shader_pointers(struct si_context *sctx)
+void
+si_emit_compute_shader_pointers(struct si_context *sctx)
 {
-   unsigned descriptors_dirty = sctx->descriptors_dirty &
-                                (BITFIELD_BIT(SI_DESCS_INTERNAL) | SI_DESCS_SHADER_MASK(COMPUTE));
+   unsigned descriptors_dirty =
+      sctx->descriptors_dirty & (BITFIELD_BIT(SI_DESCS_INTERNAL) | SI_DESCS_SHADER_MASK(COMPUTE));
    unsigned shader_pointers_dirty = sctx->shader_pointers_dirty | descriptors_dirty;
 
    si_upload_shader_descriptors(sctx, descriptors_dirty);
 
-   si_emit_compute_shader_pointer_packets(sctx, &sctx->gfx_cs, shader_pointers_dirty,
-                                          SI_DESCS_SHADER_MASK(COMPUTE),
-                                          &sctx->compute_internal_bindings_pointer_dirty,
-                                          &sctx->compute_bindless_pointer_dirty);
+   si_emit_compute_shader_pointer_packets(
+      sctx, &sctx->gfx_cs, shader_pointers_dirty, SI_DESCS_SHADER_MASK(COMPUTE),
+      &sctx->compute_internal_bindings_pointer_dirty, &sctx->compute_bindless_pointer_dirty);
 
    sctx->shader_pointers_dirty &= ~SI_DESCS_SHADER_MASK(COMPUTE);
 
@@ -2446,11 +2490,12 @@ void si_emit_compute_shader_pointers(struct si_context *sctx)
    unsigned num_shaderbufs = shader->info.cs_num_shaderbufs_in_user_sgprs;
 
    if (num_shaderbufs && sctx->compute_shaderbuf_sgprs_dirty) {
-      struct si_descriptors *desc = si_const_and_shader_buffer_descriptors(sctx, MESA_SHADER_COMPUTE);
+      struct si_descriptors *desc =
+         si_const_and_shader_buffer_descriptors(sctx, MESA_SHADER_COMPUTE);
 
-      radeon_set_sh_reg_seq(R_00B900_COMPUTE_USER_DATA_0 +
-                            shader->info.cs_shaderbufs_sgpr_index * 4,
-                            num_shaderbufs * 4);
+      radeon_set_sh_reg_seq(
+         R_00B900_COMPUTE_USER_DATA_0 + shader->info.cs_shaderbufs_sgpr_index * 4,
+         num_shaderbufs * 4);
 
       for (unsigned i = 0; i < num_shaderbufs; i++)
          radeon_emit_array(&desc->list[si_get_shaderbuf_slot(i) * 4], 4);
@@ -2463,8 +2508,7 @@ void si_emit_compute_shader_pointers(struct si_context *sctx)
    if (num_images && sctx->compute_image_sgprs_dirty) {
       struct si_descriptors *desc = si_sampler_and_image_descriptors(sctx, MESA_SHADER_COMPUTE);
 
-      radeon_set_sh_reg_seq(R_00B900_COMPUTE_USER_DATA_0 +
-                            shader->info.cs_images_sgpr_index * 4,
+      radeon_set_sh_reg_seq(R_00B900_COMPUTE_USER_DATA_0 + shader->info.cs_images_sgpr_index * 4,
                             shader->info.cs_images_num_sgprs);
 
       for (unsigned i = 0; i < num_images; i++) {
@@ -2474,8 +2518,7 @@ void si_emit_compute_shader_pointers(struct si_context *sctx)
          /* On pre-GFX13 image buffer descriptors are 4 dwords. On GFX13 we upload
           * the full 8-dword image slot for buffers.
           */
-         if ((shader->info.cs_image_buffer_mask & BITFIELD_BIT(i)) &&
-             sctx->gfx_level < GFX13)
+         if ((shader->info.cs_image_buffer_mask & BITFIELD_BIT(i)) && sctx->gfx_level < GFX13)
             num_sgprs = 4;
 
          radeon_emit_array(&desc->list[desc_offset], num_sgprs);
@@ -2486,26 +2529,27 @@ void si_emit_compute_shader_pointers(struct si_context *sctx)
    radeon_end();
 }
 
-void si_emit_task_shader_pointers(struct si_context *sctx)
+void
+si_emit_task_shader_pointers(struct si_context *sctx)
 {
-   unsigned descriptors_dirty = sctx->descriptors_dirty &
-                                (BITFIELD_BIT(SI_DESCS_INTERNAL) | SI_DESCS_SHADER_MASK(TASK));
+   unsigned descriptors_dirty =
+      sctx->descriptors_dirty & (BITFIELD_BIT(SI_DESCS_INTERNAL) | SI_DESCS_SHADER_MASK(TASK));
    unsigned shader_pointers_dirty = sctx->shader_pointers_dirty | descriptors_dirty;
 
    si_upload_shader_descriptors(sctx, descriptors_dirty);
 
-   si_emit_compute_shader_pointer_packets(sctx, sctx->gfx_cs.gang_cs, shader_pointers_dirty,
-                                          SI_DESCS_SHADER_MASK(TASK),
-                                          &sctx->task_internal_bindings_pointer_dirty,
-                                          &sctx->task_bindless_pointer_dirty);
+   si_emit_compute_shader_pointer_packets(
+      sctx, sctx->gfx_cs.gang_cs, shader_pointers_dirty, SI_DESCS_SHADER_MASK(TASK),
+      &sctx->task_internal_bindings_pointer_dirty, &sctx->task_bindless_pointer_dirty);
 
    sctx->shader_pointers_dirty &= ~SI_DESCS_SHADER_MASK(TASK);
 }
 
 /* BINDLESS */
 
-static void si_init_bindless_descriptors(struct si_context *sctx, struct si_descriptors *desc,
-                                         short shader_userdata_rel_index, unsigned num_elements)
+static void
+si_init_bindless_descriptors(struct si_context *sctx, struct si_descriptors *desc,
+                             short shader_userdata_rel_index, unsigned num_elements)
 {
    ASSERTED unsigned desc_slot;
 
@@ -2525,13 +2569,15 @@ static void si_init_bindless_descriptors(struct si_context *sctx, struct si_desc
    assert(desc_slot == 0);
 }
 
-static void si_release_bindless_descriptors(struct si_context *sctx)
+static void
+si_release_bindless_descriptors(struct si_context *sctx)
 {
    si_release_descriptors(&sctx->bindless_descriptors);
    util_idalloc_fini(&sctx->bindless_used_slots);
 }
 
-static unsigned si_get_first_free_bindless_slot(struct si_context *sctx)
+static unsigned
+si_get_first_free_bindless_slot(struct si_context *sctx)
 {
    struct si_descriptors *desc = &sctx->bindless_descriptors;
    unsigned desc_slot;
@@ -2552,8 +2598,8 @@ static unsigned si_get_first_free_bindless_slot(struct si_context *sctx)
    return desc_slot;
 }
 
-static unsigned si_create_bindless_descriptor(struct si_context *sctx, uint32_t *desc_list,
-                                              unsigned size)
+static unsigned
+si_create_bindless_descriptor(struct si_context *sctx, uint32_t *desc_list, unsigned size)
 {
    struct si_descriptors *desc = &sctx->bindless_descriptors;
    unsigned desc_slot, desc_slot_offset;
@@ -2583,9 +2629,10 @@ static unsigned si_create_bindless_descriptor(struct si_context *sctx, uint32_t 
    return desc_slot;
 }
 
-static void si_update_bindless_buffer_descriptor(struct si_context *sctx, unsigned desc_slot,
-                                                 struct pipe_resource *resource, uint64_t offset,
-                                                 bool *desc_dirty)
+static void
+si_update_bindless_buffer_descriptor(struct si_context *sctx, unsigned desc_slot,
+                                     struct pipe_resource *resource, uint64_t offset,
+                                     bool *desc_dirty)
 {
    struct si_descriptors *desc = &sctx->bindless_descriptors;
    struct si_resource *buf = si_resource(resource);
@@ -2608,8 +2655,9 @@ static void si_update_bindless_buffer_descriptor(struct si_context *sctx, unsign
    }
 }
 
-static uint64_t si_create_texture_handle(struct pipe_context *ctx, struct pipe_sampler_view *view,
-                                         const struct pipe_sampler_state *state)
+static uint64_t
+si_create_texture_handle(struct pipe_context *ctx, struct pipe_sampler_view *view,
+                         const struct pipe_sampler_state *state)
 {
    struct si_sampler_view *sview = (struct si_sampler_view *)view;
    struct si_context *sctx = (struct si_context *)ctx;
@@ -2654,7 +2702,8 @@ static uint64_t si_create_texture_handle(struct pipe_context *ctx, struct pipe_s
    return handle;
 }
 
-static void si_delete_texture_handle(struct pipe_context *ctx, uint64_t handle)
+static void
+si_delete_texture_handle(struct pipe_context *ctx, uint64_t handle)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_texture_handle *tex_handle;
@@ -2674,8 +2723,8 @@ static void si_delete_texture_handle(struct pipe_context *ctx, uint64_t handle)
    FREE(tex_handle);
 }
 
-static void si_make_texture_handle_resident(struct pipe_context *ctx, uint64_t handle,
-                                            bool resident)
+static void
+si_make_texture_handle_resident(struct pipe_context *ctx, uint64_t handle, bool resident)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_texture_handle *tex_handle;
@@ -2699,13 +2748,11 @@ static void si_make_texture_handle_resident(struct pipe_context *ctx, uint64_t h
              * nothing while the texture isn't dirty.
              */
             if (tex->db_compatible) {
-               util_dynarray_append(&sctx->resident_tex_needs_depth_decompress,
-                                    tex_handle);
+               util_dynarray_append(&sctx->resident_tex_needs_depth_decompress, tex_handle);
             }
 
             if (color_needs_decompression(tex)) {
-               util_dynarray_append(&sctx->resident_tex_needs_color_decompress,
-                                    tex_handle);
+               util_dynarray_append(&sctx->resident_tex_needs_color_decompress, tex_handle);
             }
 
             if (vi_dcc_enabled(tex, sview->base.u.tex.first_level) &&
@@ -2748,7 +2795,8 @@ static void si_make_texture_handle_resident(struct pipe_context *ctx, uint64_t h
    }
 }
 
-static uint64_t si_create_image_handle(struct pipe_context *ctx, const struct pipe_image_view *view)
+static uint64_t
+si_create_image_handle(struct pipe_context *ctx, const struct pipe_image_view *view)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_image_handle *img_handle;
@@ -2789,7 +2837,8 @@ static uint64_t si_create_image_handle(struct pipe_context *ctx, const struct pi
    return handle;
 }
 
-static void si_delete_image_handle(struct pipe_context *ctx, uint64_t handle)
+static void
+si_delete_image_handle(struct pipe_context *ctx, uint64_t handle)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_image_handle *img_handle;
@@ -2806,8 +2855,9 @@ static void si_delete_image_handle(struct pipe_context *ctx, uint64_t handle)
    FREE(img_handle);
 }
 
-static void si_make_image_handle_resident(struct pipe_context *ctx, uint64_t handle,
-                                          unsigned access, bool resident)
+static void
+si_make_image_handle_resident(struct pipe_context *ctx, uint64_t handle, unsigned access,
+                              bool resident)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_image_handle *img_handle;
@@ -2830,8 +2880,7 @@ static void si_make_image_handle_resident(struct pipe_context *ctx, uint64_t han
 
          if (sctx->gfx_level < GFX12) {
             if (color_needs_decompression(tex)) {
-               util_dynarray_append(&sctx->resident_img_needs_color_decompress,
-                                    img_handle);
+               util_dynarray_append(&sctx->resident_img_needs_color_decompress, img_handle);
             }
 
             if (vi_dcc_enabled(tex, level) && p_atomic_read(&tex->framebuffers_bound))
@@ -2856,9 +2905,9 @@ static void si_make_image_handle_resident(struct pipe_context *ctx, uint64_t han
       /* Add the buffers to the current CS in case si_begin_new_cs()
        * is not going to be called.
        */
-      si_sampler_view_add_buffer(sctx, view->resource,
-                                 (access & PIPE_IMAGE_ACCESS_WRITE) ?
-                                    RADEON_USAGE_READWRITE : RADEON_USAGE_READ, false);
+      si_sampler_view_add_buffer(
+         sctx, view->resource,
+         (access & PIPE_IMAGE_ACCESS_WRITE) ? RADEON_USAGE_READWRITE : RADEON_USAGE_READ, false);
    } else {
       /* Remove the image handle from the per-context list. */
       util_dynarray_delete_unordered(&sctx->resident_img_handles, struct si_image_handle *,
@@ -2871,7 +2920,8 @@ static void si_make_image_handle_resident(struct pipe_context *ctx, uint64_t han
    }
 }
 
-static void si_resident_buffers_add_all_to_bo_list(struct si_context *sctx)
+static void
+si_resident_buffers_add_all_to_bo_list(struct si_context *sctx)
 {
    unsigned num_resident_tex_handles, num_resident_img_handles;
 
@@ -2902,7 +2952,8 @@ static void si_emit_gfx_resources_add_all_to_bo_list(struct si_context *sctx, un
 
 /* INIT/DEINIT/UPLOAD */
 
-void si_init_all_descriptors(struct si_context *sctx)
+void
+si_init_all_descriptors(struct si_context *sctx)
 {
    unsigned hs_sgpr0, gs_sgpr0;
 
@@ -2930,14 +2981,11 @@ void si_init_all_descriptors(struct si_context *sctx)
 
       if (is_2nd) {
          if (i == MESA_SHADER_TESS_CTRL) {
-            rel_dw_offset =
-               (hs_sgpr0 - R_00B430_SPI_SHADER_USER_DATA_HS_0) / 4;
+            rel_dw_offset = (hs_sgpr0 - R_00B430_SPI_SHADER_USER_DATA_HS_0) / 4;
          } else if (sctx->gfx_level >= GFX10) { /* MESA_SHADER_GEOMETRY */
-            rel_dw_offset =
-               (gs_sgpr0 - R_00B230_SPI_SHADER_USER_DATA_GS_0) / 4;
+            rel_dw_offset = (gs_sgpr0 - R_00B230_SPI_SHADER_USER_DATA_GS_0) / 4;
          } else {
-            rel_dw_offset =
-               (gs_sgpr0 - R_00B330_SPI_SHADER_USER_DATA_ES_0) / 4;
+            rel_dw_offset = (gs_sgpr0 - R_00B330_SPI_SHADER_USER_DATA_ES_0) / 4;
          }
       } else {
          rel_dw_offset = SI_SGPR_CONST_AND_SHADER_BUFFERS;
@@ -2950,14 +2998,11 @@ void si_init_all_descriptors(struct si_context *sctx)
 
       if (is_2nd) {
          if (i == MESA_SHADER_TESS_CTRL) {
-            rel_dw_offset =
-               (hs_sgpr0 + 4 - R_00B430_SPI_SHADER_USER_DATA_HS_0) / 4;
+            rel_dw_offset = (hs_sgpr0 + 4 - R_00B430_SPI_SHADER_USER_DATA_HS_0) / 4;
          } else if (sctx->gfx_level >= GFX10) { /* MESA_SHADER_GEOMETRY */
-            rel_dw_offset =
-               (gs_sgpr0 + 4 - R_00B230_SPI_SHADER_USER_DATA_GS_0) / 4;
+            rel_dw_offset = (gs_sgpr0 + 4 - R_00B230_SPI_SHADER_USER_DATA_GS_0) / 4;
          } else {
-            rel_dw_offset =
-               (gs_sgpr0 + 4 - R_00B330_SPI_SHADER_USER_DATA_ES_0) / 4;
+            rel_dw_offset = (gs_sgpr0 + 4 - R_00B330_SPI_SHADER_USER_DATA_ES_0) / 4;
          }
       } else {
          rel_dw_offset = SI_SGPR_SAMPLERS_AND_IMAGES;
@@ -3011,16 +3056,17 @@ void si_init_all_descriptors(struct si_context *sctx)
    sctx->atoms.s.gfx_shader_pointers.emit = si_emit_graphics_shader_pointers;
 
    /* Set immutable mappings. */
-   si_set_user_data_base(sctx, MESA_SHADER_TESS_CTRL,
-                         si_get_user_data_base(sctx->gfx_level, TESS_OFF, GS_OFF,
-                                               NGG_OFF, MESA_SHADER_TESS_CTRL));
-   si_set_user_data_base(sctx, MESA_SHADER_GEOMETRY,
-                         si_get_user_data_base(sctx->gfx_level, TESS_OFF, GS_OFF,
-                                               NGG_OFF, MESA_SHADER_GEOMETRY));
+   si_set_user_data_base(
+      sctx, MESA_SHADER_TESS_CTRL,
+      si_get_user_data_base(sctx->gfx_level, TESS_OFF, GS_OFF, NGG_OFF, MESA_SHADER_TESS_CTRL));
+   si_set_user_data_base(
+      sctx, MESA_SHADER_GEOMETRY,
+      si_get_user_data_base(sctx->gfx_level, TESS_OFF, GS_OFF, NGG_OFF, MESA_SHADER_GEOMETRY));
    si_set_user_data_base(sctx, MESA_SHADER_FRAGMENT, R_00B030_SPI_SHADER_USER_DATA_PS_0);
 }
 
-void si_release_all_descriptors(struct si_context *sctx)
+void
+si_release_all_descriptors(struct si_context *sctx)
 {
    int i;
 
@@ -3040,7 +3086,8 @@ void si_release_all_descriptors(struct si_context *sctx)
    si_release_bindless_descriptors(sctx);
 }
 
-int si_gfx_resources_check_encrypted(struct si_context *sctx)
+int
+si_gfx_resources_check_encrypted(struct si_context *sctx)
 {
    bool use_encrypted_bo = false;
 
@@ -3051,11 +3098,10 @@ int si_gfx_resources_check_encrypted(struct si_context *sctx)
 
       use_encrypted_bo |=
          si_buffer_resources_check_encrypted(sctx, &sctx->const_and_shader_buffers[i]);
-      use_encrypted_bo |=
-         si_sampler_views_check_encrypted(sctx, &sctx->samplers[i],
-                                          current_shader->cso->info.base.textures_used);
-      use_encrypted_bo |= si_image_views_check_encrypted(sctx, &sctx->images[i],
-                                          BITFIELD_MASK(current_shader->cso->info.base.num_images));
+      use_encrypted_bo |= si_sampler_views_check_encrypted(
+         sctx, &sctx->samplers[i], current_shader->cso->info.base.textures_used);
+      use_encrypted_bo |= si_image_views_check_encrypted(
+         sctx, &sctx->images[i], BITFIELD_MASK(current_shader->cso->info.base.num_images));
    }
    use_encrypted_bo |= si_buffer_resources_check_encrypted(sctx, &sctx->internal_bindings);
 
@@ -3067,16 +3113,14 @@ int si_gfx_resources_check_encrypted(struct si_context *sctx)
             continue;
 
          /* Are we reading from this framebuffer */
-         if (((blend->blend_enable_4bit >> (4 * i)) & 0xf) ||
-             vi_dcc_enabled(tex, 0)) {
+         if (((blend->blend_enable_4bit >> (4 * i)) & 0xf) || vi_dcc_enabled(tex, 0)) {
             use_encrypted_bo = true;
          }
       }
    }
 
-   struct si_texture* zs = (struct si_texture *)sctx->framebuffer.state.zsbuf.texture;
-   if (zs &&
-         (zs->buffer.flags & RADEON_FLAG_ENCRYPTED)) {
+   struct si_texture *zs = (struct si_texture *)sctx->framebuffer.state.zsbuf.texture;
+   if (zs && (zs->buffer.flags & RADEON_FLAG_ENCRYPTED)) {
       /* TODO: This isn't needed if depth.func is PIPE_FUNC_NEVER or PIPE_FUNC_ALWAYS */
       use_encrypted_bo = true;
    }
@@ -3103,7 +3147,8 @@ int si_gfx_resources_check_encrypted(struct si_context *sctx)
    return use_encrypted_bo;
 }
 
-static void si_emit_gfx_resources_add_all_to_bo_list(struct si_context *sctx, unsigned index)
+static void
+si_emit_gfx_resources_add_all_to_bo_list(struct si_context *sctx, unsigned index)
 {
    for (unsigned i = 0; i < SI_NUM_GRAPHICS_SHADERS; i++) {
       si_buffer_resources_begin_new_cs(sctx, &sctx->const_and_shader_buffers[i]);
@@ -3125,22 +3170,25 @@ static void si_emit_gfx_resources_add_all_to_bo_list(struct si_context *sctx, un
       si_resident_buffers_add_all_to_bo_list(sctx);
 }
 
-bool si_compute_resources_check_encrypted(struct si_context *sctx)
+bool
+si_compute_resources_check_encrypted(struct si_context *sctx)
 {
    unsigned sh = MESA_SHADER_COMPUTE;
 
-   struct si_shader_info* info = &sctx->cs_shader_state.program->sel.info;
+   struct si_shader_info *info = &sctx->cs_shader_state.program->sel.info;
 
    /* TODO: we should assert that either use_encrypted_bo is false,
     * or all writable buffers are encrypted.
     */
    return si_buffer_resources_check_encrypted(sctx, &sctx->const_and_shader_buffers[sh]) ||
           si_sampler_views_check_encrypted(sctx, &sctx->samplers[sh], info->base.textures_used) ||
-          si_image_views_check_encrypted(sctx, &sctx->images[sh], BITFIELD_MASK(info->base.num_images)) ||
+          si_image_views_check_encrypted(sctx, &sctx->images[sh],
+                                         BITFIELD_MASK(info->base.num_images)) ||
           si_buffer_resources_check_encrypted(sctx, &sctx->internal_bindings);
 }
 
-void si_compute_resources_add_all_to_bo_list(struct si_context *sctx)
+void
+si_compute_resources_add_all_to_bo_list(struct si_context *sctx)
 {
    unsigned sh = MESA_SHADER_COMPUTE;
 
@@ -3156,7 +3204,8 @@ void si_compute_resources_add_all_to_bo_list(struct si_context *sctx)
    sctx->bo_list_add_all_compute_resources = false;
 }
 
-void si_mesh_resources_add_all_to_bo_list(struct si_context *sctx)
+void
+si_mesh_resources_add_all_to_bo_list(struct si_context *sctx)
 {
    unsigned stages[] = {
       MESA_SHADER_TASK,
@@ -3180,7 +3229,8 @@ void si_mesh_resources_add_all_to_bo_list(struct si_context *sctx)
    sctx->bo_list_add_all_mesh_resources = false;
 }
 
-void si_add_all_descriptors_to_bo_list(struct si_context *sctx)
+void
+si_add_all_descriptors_to_bo_list(struct si_context *sctx)
 {
    for (unsigned i = 0; i < SI_NUM_DESCS; ++i)
       si_add_descriptors_to_bo_list(sctx, &sctx->descriptors[i]);
@@ -3192,7 +3242,8 @@ void si_add_all_descriptors_to_bo_list(struct si_context *sctx)
    sctx->bo_list_add_all_mesh_resources = true;
 }
 
-void si_set_active_descriptors(struct si_context *sctx, unsigned desc_idx, uint64_t new_active_mask)
+void
+si_set_active_descriptors(struct si_context *sctx, unsigned desc_idx, uint64_t new_active_mask)
 {
    struct si_descriptors *desc = &sctx->descriptors[desc_idx];
 
@@ -3217,7 +3268,8 @@ void si_set_active_descriptors(struct si_context *sctx, unsigned desc_idx, uint6
    desc->num_active_slots = count;
 }
 
-void si_set_active_descriptors_for_shader(struct si_context *sctx, struct si_shader_selector *sel)
+void
+si_set_active_descriptors_for_shader(struct si_context *sctx, struct si_shader_selector *sel)
 {
    if (!sel)
       return;

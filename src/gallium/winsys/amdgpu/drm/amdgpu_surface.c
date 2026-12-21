@@ -5,10 +5,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "amdgpu_winsys.h"
 #include "util/format/u_format.h"
+#include "amdgpu_winsys.h"
 
-static int amdgpu_surface_sanity(const struct pipe_resource *tex)
+static int
+amdgpu_surface_sanity(const struct pipe_resource *tex)
 {
    switch (tex->target) {
    case PIPE_TEXTURE_1D:
@@ -40,12 +41,10 @@ static int amdgpu_surface_sanity(const struct pipe_resource *tex)
    return 0;
 }
 
-static int amdgpu_surface_init(struct radeon_winsys *rws,
-                               const struct radeon_info *info,
-                               const struct pipe_resource *tex,
-                               uint64_t flags, unsigned bpe,
-                               enum radeon_surf_mode mode,
-                               struct radeon_surf *surf)
+static int
+amdgpu_surface_init(struct radeon_winsys *rws, const struct radeon_info *info,
+                    const struct pipe_resource *tex, uint64_t flags, unsigned bpe,
+                    enum radeon_surf_mode mode, struct radeon_surf *surf)
 {
    struct amdgpu_winsys *aws = amdgpu_winsys(rws);
    int r;
@@ -64,12 +63,10 @@ static int amdgpu_surface_init(struct radeon_winsys *rws,
    config.info.storage_samples = tex->nr_storage_samples;
    config.info.levels = tex->last_level + 1;
    config.info.num_channels = util_format_get_nr_components(tex->format);
-   config.is_1d = tex->target == PIPE_TEXTURE_1D ||
-                  tex->target == PIPE_TEXTURE_1D_ARRAY;
+   config.is_1d = tex->target == PIPE_TEXTURE_1D || tex->target == PIPE_TEXTURE_1D_ARRAY;
    config.is_3d = tex->target == PIPE_TEXTURE_3D;
    config.is_cube = tex->target == PIPE_TEXTURE_CUBE;
-   config.is_array = tex->target == PIPE_TEXTURE_1D_ARRAY ||
-                     tex->target == PIPE_TEXTURE_2D_ARRAY ||
+   config.is_array = tex->target == PIPE_TEXTURE_1D_ARRAY || tex->target == PIPE_TEXTURE_2D_ARRAY ||
                      tex->target == PIPE_TEXTURE_CUBE_ARRAY;
    config.blk_w = util_format_get_blockwidth(tex->format);
    config.blk_h = util_format_get_blockheight(tex->format);
@@ -101,12 +98,9 @@ static int amdgpu_surface_init(struct radeon_winsys *rws,
 }
 
 static uint64_t
-amdgpu_surface_offset_from_coord(struct radeon_winsys *rws,
-                                 const struct radeon_info *info,
-                                 const struct radeon_surf *surf,
-                                 const struct pipe_resource *tex,
-                                 unsigned level, unsigned x,
-                                 unsigned y, unsigned layer)
+amdgpu_surface_offset_from_coord(struct radeon_winsys *rws, const struct radeon_info *info,
+                                 const struct radeon_surf *surf, const struct pipe_resource *tex,
+                                 unsigned level, unsigned x, unsigned y, unsigned layer)
 {
    struct amdgpu_winsys *aws = amdgpu_winsys(rws);
    unsigned samples = MAX2(1, tex->nr_samples);
@@ -122,12 +116,12 @@ amdgpu_surface_offset_from_coord(struct radeon_winsys *rws,
       .array_size = tex->array_size,
    };
 
-   return ac_surface_addr_from_coord(
-      aws->addrlib, info, surf, &surf_info,
-      level, x, y, layer, tex->target == PIPE_TEXTURE_3D);
+   return ac_surface_addr_from_coord(aws->addrlib, info, surf, &surf_info, level, x, y, layer,
+                                     tex->target == PIPE_TEXTURE_3D);
 }
 
-void amdgpu_surface_init_functions(struct amdgpu_screen_winsys *sws)
+void
+amdgpu_surface_init_functions(struct amdgpu_screen_winsys *sws)
 {
    sws->base.surface_init = amdgpu_surface_init;
    sws->base.surface_offset_from_coord = amdgpu_surface_offset_from_coord;

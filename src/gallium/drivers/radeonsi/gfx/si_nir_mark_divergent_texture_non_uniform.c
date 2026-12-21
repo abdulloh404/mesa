@@ -2,10 +2,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_shader_internal.h"
 #include "nir.h"
+#include "si_shader_internal.h"
 
-bool si_nir_mark_divergent_texture_non_uniform(struct nir_shader *nir)
+bool
+si_nir_mark_divergent_texture_non_uniform(struct nir_shader *nir)
 {
    /* sampler_non_uniform and texture_non_uniform are always false in GLSL,
     * but this can lead to unexpected behavior if texture/sampler index come from
@@ -27,8 +28,8 @@ bool si_nir_mark_divergent_texture_non_uniform(struct nir_shader *nir)
    nir_function_impl *impl = nir_shader_get_entrypoint(nir);
    nir_metadata_require(impl, nir_metadata_divergence);
 
-   nir_foreach_block_safe(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block_safe (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_tex)
             continue;
 
@@ -51,10 +52,9 @@ bool si_nir_mark_divergent_texture_non_uniform(struct nir_shader *nir)
          }
 
          /* If dest is already divergent, divergence won't change. */
-         divergence_changed |= !tex->def.divergent &&
-            (tex->texture_non_uniform || tex->sampler_non_uniform);
+         divergence_changed |=
+            !tex->def.divergent && (tex->texture_non_uniform || tex->sampler_non_uniform);
       }
    }
-   return nir_progress(divergence_changed, impl,
-                       nir_metadata_all & ~nir_metadata_divergence);
+   return nir_progress(divergence_changed, impl, nir_metadata_all & ~nir_metadata_divergence);
 }

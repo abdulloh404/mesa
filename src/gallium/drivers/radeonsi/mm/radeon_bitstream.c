@@ -8,7 +8,8 @@
 
 static const uint32_t index_to_shifts[4] = {24, 16, 8, 0};
 
-static void radeon_bs_output_one_byte(struct radeon_bitstream *bs, uint8_t byte)
+static void
+radeon_bs_output_one_byte(struct radeon_bitstream *bs, uint8_t byte)
 {
    if (bs->buf) {
       *(bs->buf++) = byte;
@@ -27,11 +28,12 @@ static void radeon_bs_output_one_byte(struct radeon_bitstream *bs, uint8_t byte)
    }
 }
 
-static void radeon_bs_emulation_prevention(struct radeon_bitstream *bs, uint8_t byte)
+static void
+radeon_bs_emulation_prevention(struct radeon_bitstream *bs, uint8_t byte)
 {
    if (bs->emulation_prevention) {
-      if ((bs->num_zeros >= 2) && ((byte == 0x00) || (byte == 0x01) ||
-         (byte == 0x02) || (byte == 0x03))) {
+      if ((bs->num_zeros >= 2) &&
+          ((byte == 0x00) || (byte == 0x01) || (byte == 0x02) || (byte == 0x03))) {
          radeon_bs_output_one_byte(bs, 0x03);
          bs->bits_output += 8;
          bs->num_zeros = 0;
@@ -40,14 +42,16 @@ static void radeon_bs_emulation_prevention(struct radeon_bitstream *bs, uint8_t 
    }
 }
 
-void radeon_bs_reset(struct radeon_bitstream *bs, uint8_t *out, struct radeon_cmdbuf *cs)
+void
+radeon_bs_reset(struct radeon_bitstream *bs, uint8_t *out, struct radeon_cmdbuf *cs)
 {
    memset(bs, 0, sizeof(*bs));
    bs->buf = out;
    bs->cs = cs;
 }
 
-void radeon_bs_set_emulation_prevention(struct radeon_bitstream *bs, bool set)
+void
+radeon_bs_set_emulation_prevention(struct radeon_bitstream *bs, bool set)
 {
    if (set != bs->emulation_prevention) {
       bs->emulation_prevention = set;
@@ -55,7 +59,8 @@ void radeon_bs_set_emulation_prevention(struct radeon_bitstream *bs, bool set)
    }
 }
 
-void radeon_bs_byte_align(struct radeon_bitstream *bs)
+void
+radeon_bs_byte_align(struct radeon_bitstream *bs)
 {
    uint32_t num_padding_zeros = (32 - bs->bits_in_shifter) % 8;
 
@@ -63,7 +68,8 @@ void radeon_bs_byte_align(struct radeon_bitstream *bs)
       radeon_bs_code_fixed_bits(bs, 0, num_padding_zeros);
 }
 
-void radeon_bs_flush_headers(struct radeon_bitstream *bs)
+void
+radeon_bs_flush_headers(struct radeon_bitstream *bs)
 {
    if (bs->bits_in_shifter != 0) {
       uint8_t output_byte = bs->shifter >> 24;
@@ -81,15 +87,15 @@ void radeon_bs_flush_headers(struct radeon_bitstream *bs)
    }
 }
 
-void radeon_bs_code_fixed_bits(struct radeon_bitstream *bs, uint32_t value, uint32_t num_bits)
+void
+radeon_bs_code_fixed_bits(struct radeon_bitstream *bs, uint32_t value, uint32_t num_bits)
 {
    uint32_t bits_to_pack = 0;
    bs->bits_size += num_bits;
 
    while (num_bits > 0) {
       uint32_t value_to_pack = value & (0xffffffff >> (32 - num_bits));
-      bits_to_pack =
-         num_bits > (32 - bs->bits_in_shifter) ? (32 - bs->bits_in_shifter) : num_bits;
+      bits_to_pack = num_bits > (32 - bs->bits_in_shifter) ? (32 - bs->bits_in_shifter) : num_bits;
 
       if (bits_to_pack < num_bits)
          value_to_pack = value_to_pack >> (num_bits - bits_to_pack);
@@ -109,7 +115,8 @@ void radeon_bs_code_fixed_bits(struct radeon_bitstream *bs, uint32_t value, uint
    }
 }
 
-void radeon_bs_code_ue(struct radeon_bitstream *bs, uint32_t value)
+void
+radeon_bs_code_ue(struct radeon_bitstream *bs, uint32_t value)
 {
    uint32_t x = 0;
    uint32_t ue_code = value + 1;
@@ -121,11 +128,12 @@ void radeon_bs_code_ue(struct radeon_bitstream *bs, uint32_t value)
    }
 
    if (x > 1)
-     radeon_bs_code_fixed_bits(bs, 0, x - 1);
+      radeon_bs_code_fixed_bits(bs, 0, x - 1);
    radeon_bs_code_fixed_bits(bs, ue_code, x);
 }
 
-void radeon_bs_code_se(struct radeon_bitstream *bs, int32_t value)
+void
+radeon_bs_code_se(struct radeon_bitstream *bs, int32_t value)
 {
    uint32_t v = 0;
 
@@ -135,7 +143,8 @@ void radeon_bs_code_se(struct radeon_bitstream *bs, int32_t value)
    radeon_bs_code_ue(bs, v);
 }
 
-void radeon_bs_code_uvlc(struct radeon_bitstream *bs, uint32_t value)
+void
+radeon_bs_code_uvlc(struct radeon_bitstream *bs, uint32_t value)
 {
    uint32_t num_bits = 0;
    uint64_t value_plus1 = (uint64_t)value + 1;
@@ -150,7 +159,8 @@ void radeon_bs_code_uvlc(struct radeon_bitstream *bs, uint32_t value)
    radeon_bs_code_fixed_bits(bs, (uint32_t)value_plus1, num_leading_zeros);
 }
 
-void radeon_bs_code_ns(struct radeon_bitstream *bs, uint32_t value, uint32_t max)
+void
+radeon_bs_code_ns(struct radeon_bitstream *bs, uint32_t value, uint32_t max)
 {
    uint32_t w = 0;
    uint32_t m;
@@ -158,7 +168,7 @@ void radeon_bs_code_ns(struct radeon_bitstream *bs, uint32_t value, uint32_t max
 
    assert(value < max);
 
-   while ( max_num ) {
+   while (max_num) {
       max_num >>= 1;
       w++;
    }
@@ -174,8 +184,8 @@ void radeon_bs_code_ns(struct radeon_bitstream *bs, uint32_t value, uint32_t max
    }
 }
 
-static void radeon_bs_h264_hrd_parameters(struct radeon_bitstream *bs,
-                                          struct pipe_h264_enc_hrd_params *hrd)
+static void
+radeon_bs_h264_hrd_parameters(struct radeon_bitstream *bs, struct pipe_h264_enc_hrd_params *hrd)
 {
    radeon_bs_code_ue(bs, hrd->cpb_cnt_minus1);
    radeon_bs_code_fixed_bits(bs, hrd->bit_rate_scale, 4);
@@ -191,7 +201,9 @@ static void radeon_bs_h264_hrd_parameters(struct radeon_bitstream *bs,
    radeon_bs_code_fixed_bits(bs, hrd->time_offset_length, 5);
 }
 
-void radeon_bs_h264_sps(struct radeon_bitstream *bs, uint8_t nal_byte, struct pipe_h264_enc_seq_param *sps)
+void
+radeon_bs_h264_sps(struct radeon_bitstream *bs, uint8_t nal_byte,
+                   struct pipe_h264_enc_seq_param *sps)
 {
    radeon_bs_set_emulation_prevention(bs, false);
    radeon_bs_code_fixed_bits(bs, 0x00000001, 32);
@@ -203,15 +215,15 @@ void radeon_bs_h264_sps(struct radeon_bitstream *bs, uint8_t nal_byte, struct pi
    radeon_bs_code_fixed_bits(bs, sps->level_idc, 8);
    radeon_bs_code_ue(bs, 0x0); /* seq_parameter_set_id */
 
-   if (sps->profile_idc == 100 || sps->profile_idc == 110 ||
-       sps->profile_idc == 122 || sps->profile_idc == 244 ||
-       sps->profile_idc == 44  || sps->profile_idc == 83 ||
-       sps->profile_idc == 86  || sps->profile_idc == 118 ||
-       sps->profile_idc == 128 || sps->profile_idc == 138) {
+   if (sps->profile_idc == 100 || sps->profile_idc == 110 || sps->profile_idc == 122 ||
+       sps->profile_idc == 244 || sps->profile_idc == 44 || sps->profile_idc == 83 ||
+       sps->profile_idc == 86 || sps->profile_idc == 118 || sps->profile_idc == 128 ||
+       sps->profile_idc == 138) {
       radeon_bs_code_ue(bs, 0x1); /* chroma_format_idc */
       radeon_bs_code_ue(bs, 0x0); /* bit_depth_luma_minus8 */
       radeon_bs_code_ue(bs, 0x0); /* bit_depth_chroma_minus8 */
-      radeon_bs_code_fixed_bits(bs, 0x0, 2); /* qpprime_y_zero_transform_bypass_flag + seq_scaling_matrix_present_flag */
+      radeon_bs_code_fixed_bits(
+         bs, 0x0, 2); /* qpprime_y_zero_transform_bypass_flag + seq_scaling_matrix_present_flag */
    }
 
    radeon_bs_code_ue(bs, sps->log2_max_frame_num_minus4);
@@ -284,16 +296,17 @@ void radeon_bs_h264_sps(struct radeon_bitstream *bs, uint8_t nal_byte, struct pi
       radeon_bs_code_fixed_bits(bs, sps->vui_flags.vcl_hrd_parameters_present_flag, 1);
       if (sps->vui_flags.vcl_hrd_parameters_present_flag)
          radeon_bs_h264_hrd_parameters(bs, &sps->vcl_hrd_parameters);
-      if (sps->vui_flags.nal_hrd_parameters_present_flag || sps->vui_flags.vcl_hrd_parameters_present_flag)
+      if (sps->vui_flags.nal_hrd_parameters_present_flag ||
+          sps->vui_flags.vcl_hrd_parameters_present_flag)
          radeon_bs_code_fixed_bits(bs, sps->vui_flags.low_delay_hrd_flag, 1);
       radeon_bs_code_fixed_bits(bs, sps->vui_flags.pic_struct_present_flag, 1);
       radeon_bs_code_fixed_bits(bs, sps->vui_flags.bitstream_restriction_flag, 1);
       if (sps->vui_flags.bitstream_restriction_flag) {
          radeon_bs_code_fixed_bits(bs, 0x1, 1); /* motion_vectors_over_pic_boundaries_flag */
-         radeon_bs_code_ue(bs, 0x0); /* max_bytes_per_pic_denom */
-         radeon_bs_code_ue(bs, 0x0); /* max_bits_per_mb_denom */
-         radeon_bs_code_ue(bs, 16); /* log2_max_mv_length_horizontal */
-         radeon_bs_code_ue(bs, 16); /* log2_max_mv_length_vertical */
+         radeon_bs_code_ue(bs, 0x0);            /* max_bytes_per_pic_denom */
+         radeon_bs_code_ue(bs, 0x0);            /* max_bits_per_mb_denom */
+         radeon_bs_code_ue(bs, 16);             /* log2_max_mv_length_horizontal */
+         radeon_bs_code_ue(bs, 16);             /* log2_max_mv_length_vertical */
          radeon_bs_code_ue(bs, sps->max_num_reorder_frames);
          radeon_bs_code_ue(bs, sps->max_dec_frame_buffering);
       }
@@ -303,7 +316,9 @@ void radeon_bs_h264_sps(struct radeon_bitstream *bs, uint8_t nal_byte, struct pi
    radeon_bs_byte_align(bs);
 }
 
-void radeon_bs_h264_pps(struct radeon_bitstream *bs, uint8_t nal_byte, struct pipe_h264_enc_pic_control *pps)
+void
+radeon_bs_h264_pps(struct radeon_bitstream *bs, uint8_t nal_byte,
+                   struct pipe_h264_enc_pic_control *pps)
 {
    radeon_bs_set_emulation_prevention(bs, false);
    radeon_bs_code_fixed_bits(bs, 0x00000001, 32);
@@ -313,7 +328,7 @@ void radeon_bs_h264_pps(struct radeon_bitstream *bs, uint8_t nal_byte, struct pi
    radeon_bs_code_ue(bs, 0x0); /* seq_parameter_set_id */
    radeon_bs_code_fixed_bits(bs, pps->enc_cabac_enable, 1);
    radeon_bs_code_fixed_bits(bs, 0x0, 1); /* bottom_field_pic_order_in_frame_present_flag */
-   radeon_bs_code_ue(bs, 0x0); /* num_slice_groups_minus_1 */
+   radeon_bs_code_ue(bs, 0x0);            /* num_slice_groups_minus_1 */
    radeon_bs_code_ue(bs, pps->num_ref_idx_l0_default_active_minus1);
    radeon_bs_code_ue(bs, pps->num_ref_idx_l1_default_active_minus1);
    radeon_bs_code_fixed_bits(bs, 0x0, 1); /* weighted_pred_flag */
@@ -334,8 +349,8 @@ void radeon_bs_h264_pps(struct radeon_bitstream *bs, uint8_t nal_byte, struct pi
    radeon_bs_byte_align(bs);
 }
 
-static void radeon_bs_hevc_profile_tier(struct radeon_bitstream *bs,
-                                        struct pipe_h265_profile_tier *pt)
+static void
+radeon_bs_hevc_profile_tier(struct radeon_bitstream *bs, struct pipe_h265_profile_tier *pt)
 {
    radeon_bs_code_fixed_bits(bs, pt->general_profile_space, 2);
    radeon_bs_code_fixed_bits(bs, pt->general_tier_flag, 1);
@@ -351,9 +366,9 @@ static void radeon_bs_hevc_profile_tier(struct radeon_bitstream *bs,
    radeon_bs_code_fixed_bits(bs, 0x0, 12);
 }
 
-static void radeon_bs_hevc_profile_tier_level(struct radeon_bitstream *bs,
-                                              uint32_t max_num_sub_layers_minus1,
-                                              struct pipe_h265_profile_tier_level *ptl)
+static void
+radeon_bs_hevc_profile_tier_level(struct radeon_bitstream *bs, uint32_t max_num_sub_layers_minus1,
+                                  struct pipe_h265_profile_tier_level *ptl)
 {
    uint32_t i;
 
@@ -379,10 +394,10 @@ static void radeon_bs_hevc_profile_tier_level(struct radeon_bitstream *bs,
    }
 }
 
-static void radeon_bs_hevc_sub_layer_hrd_parameters(struct radeon_bitstream *bs,
-                                                    uint32_t cpb_cnt,
-                                                    uint32_t sub_pic_hrd_params_present_flag,
-                                                    struct pipe_h265_enc_sublayer_hrd_params *hrd)
+static void
+radeon_bs_hevc_sub_layer_hrd_parameters(struct radeon_bitstream *bs, uint32_t cpb_cnt,
+                                        uint32_t sub_pic_hrd_params_present_flag,
+                                        struct pipe_h265_enc_sublayer_hrd_params *hrd)
 {
    for (uint32_t i = 0; i < cpb_cnt; i++) {
       radeon_bs_code_ue(bs, hrd->bit_rate_value_minus1[i]);
@@ -395,10 +410,9 @@ static void radeon_bs_hevc_sub_layer_hrd_parameters(struct radeon_bitstream *bs,
    }
 }
 
-static void radeon_bs_hevc_hrd_parameters(struct radeon_bitstream *bs,
-                                          uint32_t common_inf_present_flag,
-                                          uint32_t max_sub_layers_minus1,
-                                          struct pipe_h265_enc_hrd_params *hrd)
+static void
+radeon_bs_hevc_hrd_parameters(struct radeon_bitstream *bs, uint32_t common_inf_present_flag,
+                              uint32_t max_sub_layers_minus1, struct pipe_h265_enc_hrd_params *hrd)
 {
    if (common_inf_present_flag) {
       radeon_bs_code_fixed_bits(bs, hrd->nal_hrd_parameters_present_flag, 1);
@@ -432,14 +446,12 @@ static void radeon_bs_hevc_hrd_parameters(struct radeon_bitstream *bs,
       if (!hrd->low_delay_hrd_flag[i])
          radeon_bs_code_ue(bs, hrd->cpb_cnt_minus1[i]);
       if (hrd->nal_hrd_parameters_present_flag) {
-         radeon_bs_hevc_sub_layer_hrd_parameters(bs,
-                                                 hrd->cpb_cnt_minus1[i] + 1,
+         radeon_bs_hevc_sub_layer_hrd_parameters(bs, hrd->cpb_cnt_minus1[i] + 1,
                                                  hrd->sub_pic_hrd_params_present_flag,
                                                  &hrd->nal_hrd_parameters[i]);
       }
       if (hrd->vcl_hrd_parameters_present_flag) {
-         radeon_bs_hevc_sub_layer_hrd_parameters(bs,
-                                                 hrd->cpb_cnt_minus1[i] + 1,
+         radeon_bs_hevc_sub_layer_hrd_parameters(bs, hrd->cpb_cnt_minus1[i] + 1,
                                                  hrd->sub_pic_hrd_params_present_flag,
                                                  &hrd->vlc_hrd_parameters[i]);
       }
@@ -447,10 +459,10 @@ static void radeon_bs_hevc_hrd_parameters(struct radeon_bitstream *bs,
 }
 
 /* returns NumPicTotalCurr */
-uint32_t radeon_bs_hevc_st_ref_pic_set(struct radeon_bitstream *bs,
-                                       uint32_t index,
-                                       uint32_t num_short_term_ref_pic_sets,
-                                       struct pipe_h265_st_ref_pic_set *st_rps)
+uint32_t
+radeon_bs_hevc_st_ref_pic_set(struct radeon_bitstream *bs, uint32_t index,
+                              uint32_t num_short_term_ref_pic_sets,
+                              struct pipe_h265_st_ref_pic_set *st_rps)
 {
    struct pipe_h265_st_ref_pic_set *ref_rps = NULL;
    struct pipe_h265_st_ref_pic_set *rps = &st_rps[index];
@@ -490,7 +502,8 @@ uint32_t radeon_bs_hevc_st_ref_pic_set(struct radeon_bitstream *bs,
    return num_pic_total_curr;
 }
 
-void radeon_bs_hevc_vps(struct radeon_bitstream *bs, struct pipe_h265_enc_vid_param *vps)
+void
+radeon_bs_hevc_vps(struct radeon_bitstream *bs, struct pipe_h265_enc_vid_param *vps)
 {
    radeon_bs_set_emulation_prevention(bs, false);
    radeon_bs_code_fixed_bits(bs, 0x00000001, 32);
@@ -512,7 +525,7 @@ void radeon_bs_hevc_vps(struct radeon_bitstream *bs, struct pipe_h265_enc_vid_pa
       radeon_bs_code_ue(bs, vps->vps_max_latency_increase_plus1[i]);
    }
    radeon_bs_code_fixed_bits(bs, 0x0, 6); /* vps_max_layer_id */
-   radeon_bs_code_ue(bs, 0x0); /* vps_num_layer_sets_minus1 */
+   radeon_bs_code_ue(bs, 0x0);            /* vps_num_layer_sets_minus1 */
    radeon_bs_code_fixed_bits(bs, vps->vps_timing_info_present_flag, 1);
    if (vps->vps_timing_info_present_flag) {
       radeon_bs_code_fixed_bits(bs, vps->vps_num_units_in_tick, 32);
@@ -528,7 +541,8 @@ void radeon_bs_hevc_vps(struct radeon_bitstream *bs, struct pipe_h265_enc_vid_pa
    radeon_bs_byte_align(bs);
 }
 
-void radeon_bs_hevc_sps(struct radeon_bitstream *bs, struct pipe_h265_enc_seq_param *sps)
+void
+radeon_bs_hevc_sps(struct radeon_bitstream *bs, struct pipe_h265_enc_seq_param *sps)
 {
    radeon_bs_set_emulation_prevention(bs, false);
    radeon_bs_code_fixed_bits(bs, 0x00000001, 32);
@@ -581,7 +595,8 @@ void radeon_bs_hevc_sps(struct radeon_bitstream *bs, struct pipe_h265_enc_seq_pa
    if (sps->long_term_ref_pics_present_flag) {
       radeon_bs_code_ue(bs, sps->num_long_term_ref_pics_sps);
       for (i = 0; i < sps->num_long_term_ref_pics_sps; i++) {
-         radeon_bs_code_fixed_bits(bs, sps->lt_ref_pic_poc_lsb_sps[i], sps->log2_max_pic_order_cnt_lsb_minus4 + 4);
+         radeon_bs_code_fixed_bits(bs, sps->lt_ref_pic_poc_lsb_sps[i],
+                                   sps->log2_max_pic_order_cnt_lsb_minus4 + 4);
          radeon_bs_code_fixed_bits(bs, sps->used_by_curr_pic_lt_sps_flag[i], 1);
       }
    }
@@ -622,10 +637,10 @@ void radeon_bs_hevc_sps(struct radeon_bitstream *bs, struct pipe_h265_enc_seq_pa
          radeon_bs_code_ue(bs, sps->chroma_sample_loc_type_top_field);
          radeon_bs_code_ue(bs, sps->chroma_sample_loc_type_bottom_field);
       }
-      radeon_bs_code_fixed_bits(bs, 0x0, 1);  /* neutral chroma indication flag */
-      radeon_bs_code_fixed_bits(bs, 0x0, 1);  /* field seq flag */
-      radeon_bs_code_fixed_bits(bs, 0x0, 1);  /* frame field info present flag */
-      radeon_bs_code_fixed_bits(bs, 0x0, 1);  /* default display windows flag */
+      radeon_bs_code_fixed_bits(bs, 0x0, 1); /* neutral chroma indication flag */
+      radeon_bs_code_fixed_bits(bs, 0x0, 1); /* field seq flag */
+      radeon_bs_code_fixed_bits(bs, 0x0, 1); /* frame field info present flag */
+      radeon_bs_code_fixed_bits(bs, 0x0, 1); /* default display windows flag */
       /* vui timing info present flag */
       radeon_bs_code_fixed_bits(bs, (sps->vui_flags.timing_info_present_flag), 1);
       if (sps->vui_flags.timing_info_present_flag) {
@@ -636,17 +651,19 @@ void radeon_bs_hevc_sps(struct radeon_bitstream *bs, struct pipe_h265_enc_seq_pa
             radeon_bs_code_ue(bs, sps->num_ticks_poc_diff_one_minus1);
          radeon_bs_code_fixed_bits(bs, sps->vui_flags.hrd_parameters_present_flag, 1);
          if (sps->vui_flags.hrd_parameters_present_flag)
-            radeon_bs_hevc_hrd_parameters(bs, 1, sps->sps_max_sub_layers_minus1, &sps->hrd_parameters);
+            radeon_bs_hevc_hrd_parameters(bs, 1, sps->sps_max_sub_layers_minus1,
+                                          &sps->hrd_parameters);
       }
-      radeon_bs_code_fixed_bits(bs, 0x0, 1);  /* bitstream restriction flag */
+      radeon_bs_code_fixed_bits(bs, 0x0, 1); /* bitstream restriction flag */
    }
-   radeon_bs_code_fixed_bits(bs, 0x0, 1);  /* sps extension present flag */
+   radeon_bs_code_fixed_bits(bs, 0x0, 1); /* sps extension present flag */
 
    radeon_bs_code_fixed_bits(bs, 0x1, 1); /* rbsp_stop_one_bit */
    radeon_bs_byte_align(bs);
 }
 
-void radeon_bs_hevc_pps(struct radeon_bitstream *bs, struct pipe_h265_enc_pic_param *pps)
+void
+radeon_bs_hevc_pps(struct radeon_bitstream *bs, struct pipe_h265_enc_pic_param *pps)
 {
    radeon_bs_set_emulation_prevention(bs, false);
    radeon_bs_code_fixed_bits(bs, 0x00000001, 32);
@@ -694,7 +711,8 @@ void radeon_bs_hevc_pps(struct radeon_bitstream *bs, struct pipe_h265_enc_pic_pa
    radeon_bs_byte_align(bs);
 }
 
-static void radeon_bs_code_leb128(uint8_t *buf, uint32_t value, uint32_t num_bytes)
+static void
+radeon_bs_code_leb128(uint8_t *buf, uint32_t value, uint32_t num_bytes)
 {
    uint8_t leb128_byte = 0;
    uint32_t i = 0;
@@ -708,12 +726,14 @@ static void radeon_bs_code_leb128(uint8_t *buf, uint32_t value, uint32_t num_byt
       *(buf + i) = leb128_byte;
       num_bytes--;
       i++;
-   } while((leb128_byte & 0x80));
+   } while ((leb128_byte & 0x80));
 
    assert(!value);
 }
 
-void radeon_bs_av1_seq(struct radeon_bitstream *bs, uint8_t *obu_bytes, struct pipe_av1_enc_seq_param *seq)
+void
+radeon_bs_av1_seq(struct radeon_bitstream *bs, uint8_t *obu_bytes,
+                  struct pipe_av1_enc_seq_param *seq)
 {
    uint8_t *out = bs->buf;
 
@@ -738,15 +758,17 @@ void radeon_bs_av1_seq(struct radeon_bitstream *bs, uint8_t *obu_bytes, struct p
          radeon_bs_code_fixed_bits(bs, seq->num_units_in_display_tick, 32);
          radeon_bs_code_fixed_bits(bs, seq->time_scale, 32);
          radeon_bs_code_fixed_bits(bs, seq->seq_bits.equal_picture_interval, 1);
-          if (seq->seq_bits.equal_picture_interval)
-              radeon_bs_code_uvlc(bs, seq->num_tick_per_picture_minus1);
-          radeon_bs_code_fixed_bits(bs, seq->seq_bits.decoder_model_info_present_flag, 1);
-          if (seq->seq_bits.decoder_model_info_present_flag) {
-             radeon_bs_code_fixed_bits(bs, seq->decoder_model_info.buffer_delay_length_minus1, 5);
-             radeon_bs_code_fixed_bits(bs, seq->decoder_model_info.num_units_in_decoding_tick, 32);
-             radeon_bs_code_fixed_bits(bs, seq->decoder_model_info.buffer_removal_time_length_minus1, 5);
-             radeon_bs_code_fixed_bits(bs, seq->decoder_model_info.frame_presentation_time_length_minus1, 5);
-          }
+         if (seq->seq_bits.equal_picture_interval)
+            radeon_bs_code_uvlc(bs, seq->num_tick_per_picture_minus1);
+         radeon_bs_code_fixed_bits(bs, seq->seq_bits.decoder_model_info_present_flag, 1);
+         if (seq->seq_bits.decoder_model_info_present_flag) {
+            radeon_bs_code_fixed_bits(bs, seq->decoder_model_info.buffer_delay_length_minus1, 5);
+            radeon_bs_code_fixed_bits(bs, seq->decoder_model_info.num_units_in_decoding_tick, 32);
+            radeon_bs_code_fixed_bits(bs, seq->decoder_model_info.buffer_removal_time_length_minus1,
+                                      5);
+            radeon_bs_code_fixed_bits(
+               bs, seq->decoder_model_info.frame_presentation_time_length_minus1, 5);
+         }
       }
 
       radeon_bs_code_fixed_bits(bs, seq->seq_bits.initial_display_delay_present_flag, 1);
@@ -778,8 +800,10 @@ void radeon_bs_av1_seq(struct radeon_bitstream *bs, uint8_t *obu_bytes, struct p
    radeon_bs_code_fixed_bits(bs, width_bits - 1, 4); /* frame_width_bits_minus_1 */
    unsigned height_bits = util_logbase2(seq->pic_height_in_luma_samples) + 1;
    radeon_bs_code_fixed_bits(bs, height_bits - 1, 4); /*frame_height_bits_minus_1 */
-   radeon_bs_code_fixed_bits(bs, seq->pic_width_in_luma_samples - 1, width_bits); /* max_frame_width_minus_1 */
-   radeon_bs_code_fixed_bits(bs, seq->pic_height_in_luma_samples - 1, height_bits); /* max_frame_height_minus_1 */
+   radeon_bs_code_fixed_bits(bs, seq->pic_width_in_luma_samples - 1,
+                             width_bits); /* max_frame_width_minus_1 */
+   radeon_bs_code_fixed_bits(bs, seq->pic_height_in_luma_samples - 1,
+                             height_bits); /* max_frame_height_minus_1 */
 
    if (!seq->seq_bits.reduced_still_picture_header)
       radeon_bs_code_fixed_bits(bs, seq->seq_bits.frame_id_number_present_flag, 1);

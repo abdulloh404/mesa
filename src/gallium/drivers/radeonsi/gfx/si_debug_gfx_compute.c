@@ -4,15 +4,16 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "util/u_log.h"
+#include "util/u_memory.h"
 #include "ac_debug.h"
 #include "ac_rtld.h"
 #include "si_pipe.h"
-#include "util/u_log.h"
-#include "util/u_memory.h"
 
 DEBUG_GET_ONCE_OPTION(replace_shaders, "RADEON_REPLACE_SHADERS", NULL)
 
-static void si_dump_shader(struct si_screen *sscreen, struct si_shader *shader, FILE *f)
+static void
+si_dump_shader(struct si_screen *sscreen, struct si_shader *shader, FILE *f)
 {
    if (shader->shader_log)
       fwrite(shader->shader_log, shader->shader_log_size, 1, f);
@@ -23,9 +24,9 @@ static void si_dump_shader(struct si_screen *sscreen, struct si_shader *shader, 
       unsigned size = shader->bo->b.b.width0;
       fprintf(f, "BO: VA=%" PRIx64 " Size=%u\n", shader->bo->gpu_address, size);
 
-      const char *mapped = sscreen->ws->buffer_map(sscreen->ws,
-         shader->bo->buf, NULL,
-         PIPE_MAP_UNSYNCHRONIZED | PIPE_MAP_READ | RADEON_MAP_TEMPORARY);
+      const char *mapped =
+         sscreen->ws->buffer_map(sscreen->ws, shader->bo->buf, NULL,
+                                 PIPE_MAP_UNSYNCHRONIZED | PIPE_MAP_READ | RADEON_MAP_TEMPORARY);
 
       for (unsigned i = 0; i < size; i += 4) {
          fprintf(f, " %4x: %08x\n", i, *(uint32_t *)(mapped + i));
@@ -54,7 +55,8 @@ struct si_log_chunk_shader {
    struct si_compute *program;
 };
 
-static void si_log_chunk_shader_destroy(void *data)
+static void
+si_log_chunk_shader_destroy(void *data)
 {
    struct si_log_chunk_shader *chunk = data;
    si_shader_selector_reference(chunk->ctx, &chunk->sel, NULL);
@@ -62,7 +64,8 @@ static void si_log_chunk_shader_destroy(void *data)
    FREE(chunk);
 }
 
-static void si_log_chunk_shader_print(void *data, FILE *f)
+static void
+si_log_chunk_shader_print(void *data, FILE *f)
 {
    struct si_log_chunk_shader *chunk = data;
    struct si_screen *sscreen = chunk->ctx->screen;
@@ -74,8 +77,9 @@ static struct u_log_chunk_type si_log_chunk_type_shader = {
    .print = si_log_chunk_shader_print,
 };
 
-static void si_dump_gfx_shader(struct si_context *ctx, const struct si_shader_ctx_state *state,
-                               struct u_log_context *log)
+static void
+si_dump_gfx_shader(struct si_context *ctx, const struct si_shader_ctx_state *state,
+                   struct u_log_context *log)
 {
    struct si_shader *current = state->current;
 
@@ -89,9 +93,9 @@ static void si_dump_gfx_shader(struct si_context *ctx, const struct si_shader_ct
    u_log_chunk(log, &si_log_chunk_type_shader, chunk);
 }
 
-static void si_dump_compute_shader(struct si_context *ctx,
-                                   struct si_compute *program,
-                                   struct u_log_context *log)
+static void
+si_dump_compute_shader(struct si_context *ctx, struct si_compute *program,
+                       struct u_log_context *log)
 {
    if (!program)
       return;
@@ -109,7 +113,8 @@ static void si_dump_compute_shader(struct si_context *ctx,
  *
  * TODO: key this off some hash
  */
-bool si_replace_shader(unsigned num, struct si_shader_binary *binary)
+bool
+si_replace_shader(unsigned num, struct si_shader_binary *binary)
 {
    const char *p = debug_get_option_replace_shaders();
    const char *semicolon;
@@ -208,7 +213,8 @@ file_error:
 #define COLOR_YELLOW "\033[1;33m"
 #define COLOR_CYAN   "\033[1;36m"
 
-static void si_dump_framebuffer(struct si_context *sctx, struct u_log_context *log)
+static void
+si_dump_framebuffer(struct si_context *sctx, struct u_log_context *log)
 {
    struct pipe_framebuffer_state *state = &sctx->framebuffer.state;
    struct si_texture *tex;
@@ -252,14 +258,16 @@ struct si_log_chunk_desc_list {
    uint32_t list[0];
 };
 
-static void si_log_chunk_desc_list_destroy(void *data)
+static void
+si_log_chunk_desc_list_destroy(void *data)
 {
    struct si_log_chunk_desc_list *chunk = data;
    si_resource_reference(&chunk->buf, NULL);
    FREE(chunk);
 }
 
-static void si_log_chunk_desc_list_print(void *data, FILE *f)
+static void
+si_log_chunk_desc_list_print(void *data, FILE *f)
 {
    struct si_log_chunk_desc_list *chunk = data;
    unsigned sq_img_rsrc_word0 =
@@ -279,38 +287,38 @@ static void si_log_chunk_desc_list_print(void *data, FILE *f)
       switch (chunk->element_dw_size) {
       case 4:
          for (unsigned j = 0; j < 4; j++)
-            ac_dump_reg(f, chunk->gfx_level, chunk->family,
-                        R_008F00_SQ_BUF_RSRC_WORD0 + j * 4, gpu_list[j], 0xffffffff);
+            ac_dump_reg(f, chunk->gfx_level, chunk->family, R_008F00_SQ_BUF_RSRC_WORD0 + j * 4,
+                        gpu_list[j], 0xffffffff);
          break;
       case 8:
          for (unsigned j = 0; j < 8; j++)
-            ac_dump_reg(f, chunk->gfx_level, chunk->family,
-                        sq_img_rsrc_word0 + j * 4, gpu_list[j], 0xffffffff);
+            ac_dump_reg(f, chunk->gfx_level, chunk->family, sq_img_rsrc_word0 + j * 4, gpu_list[j],
+                        0xffffffff);
 
          fprintf(f, COLOR_CYAN "    Buffer:" COLOR_RESET "\n");
          for (unsigned j = 0; j < buf_desc_num_dwords; j++)
-            ac_dump_reg(f, chunk->gfx_level, chunk->family,
-                        R_008F00_SQ_BUF_RSRC_WORD0 + j * 4, gpu_list[j], 0xffffffff);
+            ac_dump_reg(f, chunk->gfx_level, chunk->family, R_008F00_SQ_BUF_RSRC_WORD0 + j * 4,
+                        gpu_list[j], 0xffffffff);
          break;
       case 16:
          for (unsigned j = 0; j < 8; j++)
-            ac_dump_reg(f, chunk->gfx_level,  chunk->family,
-                        sq_img_rsrc_word0 + j * 4, gpu_list[j], 0xffffffff);
+            ac_dump_reg(f, chunk->gfx_level, chunk->family, sq_img_rsrc_word0 + j * 4, gpu_list[j],
+                        0xffffffff);
 
          fprintf(f, COLOR_CYAN "    Buffer:" COLOR_RESET "\n");
          for (unsigned j = 0; j < buf_desc_num_dwords; j++)
-            ac_dump_reg(f, chunk->gfx_level, chunk->family,
-                        R_008F00_SQ_BUF_RSRC_WORD0 + j * 4, gpu_list[j], 0xffffffff);
+            ac_dump_reg(f, chunk->gfx_level, chunk->family, R_008F00_SQ_BUF_RSRC_WORD0 + j * 4,
+                        gpu_list[j], 0xffffffff);
 
          fprintf(f, COLOR_CYAN "    FMASK:" COLOR_RESET "\n");
          for (unsigned j = 0; j < 8; j++)
-            ac_dump_reg(f, chunk->gfx_level, chunk->family,
-                        sq_img_rsrc_word0 + j * 4, gpu_list[8 + j], 0xffffffff);
+            ac_dump_reg(f, chunk->gfx_level, chunk->family, sq_img_rsrc_word0 + j * 4,
+                        gpu_list[8 + j], 0xffffffff);
 
          fprintf(f, COLOR_CYAN "    Sampler state:" COLOR_RESET "\n");
          for (unsigned j = 0; j < 4; j++)
-            ac_dump_reg(f, chunk->gfx_level, chunk->family,
-                        R_008F30_SQ_IMG_SAMP_WORD0 + j * 4, gpu_list[12 + j], 0xffffffff);
+            ac_dump_reg(f, chunk->gfx_level, chunk->family, R_008F30_SQ_IMG_SAMP_WORD0 + j * 4,
+                        gpu_list[12 + j], 0xffffffff);
          break;
       }
 
@@ -327,10 +335,11 @@ static const struct u_log_chunk_type si_log_chunk_type_descriptor_list = {
    .print = si_log_chunk_desc_list_print,
 };
 
-static void si_dump_descriptor_list(struct si_screen *screen, struct si_descriptors *desc,
-                                    const char *shader_name, const char *elem_name,
-                                    unsigned element_dw_size, unsigned num_elements,
-                                    slot_remap_func slot_remap, struct u_log_context *log)
+static void
+si_dump_descriptor_list(struct si_screen *screen, struct si_descriptors *desc,
+                        const char *shader_name, const char *elem_name, unsigned element_dw_size,
+                        unsigned num_elements, slot_remap_func slot_remap,
+                        struct u_log_context *log)
 {
    if (!desc->list)
       return;
@@ -352,8 +361,8 @@ static void si_dump_descriptor_list(struct si_screen *screen, struct si_descript
       num_elements--;
    }
 
-   struct si_log_chunk_desc_list *chunk =
-      CALLOC_VARIANT_LENGTH_STRUCT(si_log_chunk_desc_list, 4 * (size_t)element_dw_size * num_elements);
+   struct si_log_chunk_desc_list *chunk = CALLOC_VARIANT_LENGTH_STRUCT(
+      si_log_chunk_desc_list, 4 * (size_t)element_dw_size * num_elements);
    chunk->shader_name = shader_name;
    chunk->elem_name = elem_name;
    chunk->element_dw_size = element_dw_size;
@@ -373,13 +382,15 @@ static void si_dump_descriptor_list(struct si_screen *screen, struct si_descript
    u_log_chunk(log, &si_log_chunk_type_descriptor_list, chunk);
 }
 
-static unsigned si_identity(unsigned slot)
+static unsigned
+si_identity(unsigned slot)
 {
    return slot;
 }
 
-static void si_dump_descriptors(struct si_context *sctx, mesa_shader_stage stage,
-                                const struct si_shader_info *info, struct u_log_context *log)
+static void
+si_dump_descriptors(struct si_context *sctx, mesa_shader_stage stage,
+                    const struct si_shader_info *info, struct u_log_context *log)
 {
    struct si_descriptors *descs =
       &sctx->descriptors[SI_DESCS_FIRST_SHADER + stage * SI_NUM_SHADER_DESCS];
@@ -398,9 +409,9 @@ static void si_dump_descriptors(struct si_context *sctx, mesa_shader_stage stage
          sctx->const_and_shader_buffers[stage].enabled_mask >> SI_NUM_SHADER_BUFFERS;
       enabled_shaderbuf = 0;
       for (int i = 0; i < SI_NUM_SHADER_BUFFERS; i++) {
-         enabled_shaderbuf |=
-            (sctx->const_and_shader_buffers[stage].enabled_mask &
-             1llu << (SI_NUM_SHADER_BUFFERS - i - 1)) << i;
+         enabled_shaderbuf |= (sctx->const_and_shader_buffers[stage].enabled_mask &
+                               1llu << (SI_NUM_SHADER_BUFFERS - i - 1))
+                              << i;
       }
       enabled_samplers = sctx->samplers[stage].enabled_mask;
       enabled_images = sctx->images[stage].enabled_mask;
@@ -419,9 +430,9 @@ static void si_dump_descriptors(struct si_context *sctx, mesa_shader_stage stage
                            " - Image", 8, util_last_bit(enabled_images), si_get_image_slot, log);
 }
 
-static void si_dump_gfx_descriptors(struct si_context *sctx,
-                                    const struct si_shader_ctx_state *state,
-                                    struct u_log_context *log)
+static void
+si_dump_gfx_descriptors(struct si_context *sctx, const struct si_shader_ctx_state *state,
+                        struct u_log_context *log)
 {
    if (!state->cso || !state->current)
       return;
@@ -429,9 +440,9 @@ static void si_dump_gfx_descriptors(struct si_context *sctx,
    si_dump_descriptors(sctx, state->cso->stage, &state->cso->info, log);
 }
 
-static void si_dump_compute_descriptors(struct si_context *sctx,
-                                        const struct si_compute *program,
-                                        struct u_log_context *log)
+static void
+si_dump_compute_descriptors(struct si_context *sctx, const struct si_compute *program,
+                            struct u_log_context *log)
 {
    if (!program)
       return;
@@ -456,18 +467,18 @@ struct si_shader_inst {
  * The caller must keep \p rtld_binary alive as long as \p instructions are
  * used and then close it afterwards.
  */
-static void si_add_split_disasm(struct si_screen *screen, struct ac_rtld_binary *rtld_binary,
-                                struct si_shader_binary *binary, uint64_t *addr, unsigned *num,
-                                struct si_shader_inst *instructions,
-                                mesa_shader_stage stage, unsigned wave_size)
+static void
+si_add_split_disasm(struct si_screen *screen, struct ac_rtld_binary *rtld_binary,
+                    struct si_shader_binary *binary, uint64_t *addr, unsigned *num,
+                    struct si_shader_inst *instructions, mesa_shader_stage stage,
+                    unsigned wave_size)
 {
-   if (!ac_rtld_open(rtld_binary, (struct ac_rtld_open_info){
-                                     .gfx_level = screen->info.gfx_level,
-                                     .shader_type = stage,
-                                     .wave_size = wave_size,
-                                     .num_parts = 1,
-                                     .elf_ptrs = &binary->code_buffer,
-                                     .elf_sizes = &binary->code_size}))
+   if (!ac_rtld_open(rtld_binary, (struct ac_rtld_open_info){.gfx_level = screen->info.gfx_level,
+                                                             .shader_type = stage,
+                                                             .wave_size = wave_size,
+                                                             .num_parts = 1,
+                                                             .elf_ptrs = &binary->code_buffer,
+                                                             .elf_sizes = &binary->code_size}))
       return;
 
    const char *disasm;
@@ -504,8 +515,9 @@ static void si_add_split_disasm(struct si_screen *screen, struct ac_rtld_binary 
  * those that are being executed right now with information about waves that
  * execute them. This is most useful during a GPU hang.
  */
-static void si_print_annotated_shader(struct si_shader *shader, struct ac_wave_info *waves,
-                                      unsigned num_waves, FILE *f)
+static void
+si_print_annotated_shader(struct si_shader *shader, struct ac_wave_info *waves, unsigned num_waves,
+                          FILE *f)
 {
    if (!shader)
       return;
@@ -587,7 +599,8 @@ static void si_print_annotated_shader(struct si_shader *shader, struct ac_wave_i
       ac_rtld_close(&rtld_binaries[i]);
 }
 
-void si_dump_annotated_shaders(struct si_context *sctx, FILE *f)
+void
+si_dump_annotated_shaders(struct si_context *sctx, FILE *f)
 {
    struct ac_wave_info waves[AC_MAX_WAVES_PER_CHIP];
    unsigned num_waves = ac_get_wave_info(sctx->gfx_level, &sctx->screen->info, NULL, waves);
@@ -621,7 +634,8 @@ void si_dump_annotated_shaders(struct si_context *sctx, FILE *f)
       fprintf(f, "\n\n");
 }
 
-void si_log_draw_state(struct si_context *sctx, struct u_log_context *log)
+void
+si_log_draw_state(struct si_context *sctx, struct u_log_context *log)
 {
    if (!log)
       return;
@@ -636,9 +650,8 @@ void si_log_draw_state(struct si_context *sctx, struct u_log_context *log)
    si_dump_gfx_shader(sctx, &sctx->shader.gs, log);
    si_dump_gfx_shader(sctx, &sctx->shader.ps, log);
 
-   si_dump_descriptor_list(sctx->screen, &sctx->descriptors[SI_DESCS_INTERNAL], "", "RW buffers",
-                           4, sctx->descriptors[SI_DESCS_INTERNAL].num_active_slots, si_identity,
-                           log);
+   si_dump_descriptor_list(sctx->screen, &sctx->descriptors[SI_DESCS_INTERNAL], "", "RW buffers", 4,
+                           sctx->descriptors[SI_DESCS_INTERNAL].num_active_slots, si_identity, log);
    si_dump_compute_descriptors(sctx, sctx->ts_shader_state.program, log);
    si_dump_gfx_descriptors(sctx, &sctx->ms_shader_state, log);
    si_dump_gfx_descriptors(sctx, &sctx->shader.vs, log);
@@ -648,7 +661,8 @@ void si_log_draw_state(struct si_context *sctx, struct u_log_context *log)
    si_dump_gfx_descriptors(sctx, &sctx->shader.ps, log);
 }
 
-void si_log_compute_state(struct si_context *sctx, struct u_log_context *log)
+void
+si_log_compute_state(struct si_context *sctx, struct u_log_context *log)
 {
    if (!log)
       return;
@@ -657,7 +671,8 @@ void si_log_compute_state(struct si_context *sctx, struct u_log_context *log)
    si_dump_compute_descriptors(sctx, sctx->cs_shader_state.program, log);
 }
 
-void si_gather_context_rolls(struct si_context *sctx)
+void
+si_gather_context_rolls(struct si_context *sctx)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
    uint32_t **ibs = alloca(sizeof(ibs[0]) * (cs->num_prev + 1));

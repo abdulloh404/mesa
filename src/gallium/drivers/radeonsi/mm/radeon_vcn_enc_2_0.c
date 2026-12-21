@@ -7,14 +7,15 @@
  **************************************************************************/
 
 #include "pipe/p_video_codec.h"
+#include "util/u_video.h"
 #include "radeon_vcn_enc.h"
 #include "si_pipe.h"
-#include "util/u_video.h"
 
-#define RENCODE_FW_INTERFACE_MAJOR_VERSION         1
-#define RENCODE_FW_INTERFACE_MINOR_VERSION         20
+#define RENCODE_FW_INTERFACE_MAJOR_VERSION 1
+#define RENCODE_FW_INTERFACE_MINOR_VERSION 20
 
-static void radeon_enc_quality_params(struct radeon_encoder *enc)
+static void
+radeon_enc_quality_params(struct radeon_encoder *enc)
 {
    RADEON_ENC_BEGIN(enc->cmd.quality_params);
    RADEON_ENC_CS(enc->enc_pic.quality_params.vbaq_mode);
@@ -25,7 +26,8 @@ static void radeon_enc_quality_params(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_loop_filter_hevc(struct radeon_encoder *enc)
+static void
+radeon_enc_loop_filter_hevc(struct radeon_encoder *enc)
 {
    RADEON_ENC_BEGIN(enc->cmd.deblocking_filter_hevc);
    RADEON_ENC_CS(enc->enc_pic.hevc_deblock.loop_filter_across_slices_enabled);
@@ -38,7 +40,8 @@ static void radeon_enc_loop_filter_hevc(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_input_format(struct radeon_encoder *enc)
+static void
+radeon_enc_input_format(struct radeon_encoder *enc)
 {
    RADEON_ENC_BEGIN(enc->cmd.input_format);
    RADEON_ENC_CS(enc->enc_pic.enc_input_format.input_color_volume);
@@ -51,7 +54,8 @@ static void radeon_enc_input_format(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_output_format(struct radeon_encoder *enc)
+static void
+radeon_enc_output_format(struct radeon_encoder *enc)
 {
    RADEON_ENC_BEGIN(enc->cmd.output_format);
    RADEON_ENC_CS(enc->enc_pic.enc_output_format.output_color_volume);
@@ -61,7 +65,8 @@ static void radeon_enc_output_format(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static uint32_t radeon_enc_ref_swizzle_mode(struct radeon_encoder *enc)
+static uint32_t
+radeon_enc_ref_swizzle_mode(struct radeon_encoder *enc)
 {
    /* return RENCODE_REC_SWIZZLE_MODE_LINEAR; for debugging purpose */
    if (enc->enc_pic.bit_depth_luma_minus8 != 0)
@@ -70,7 +75,8 @@ static uint32_t radeon_enc_ref_swizzle_mode(struct radeon_encoder *enc)
       return RENCODE_REC_SWIZZLE_MODE_256B_S;
 }
 
-static void radeon_enc_ctx(struct radeon_encoder *enc)
+static void
+radeon_enc_ctx(struct radeon_encoder *enc)
 {
    enc->enc_pic.ctx_buf.swizzle_mode = radeon_enc_ref_swizzle_mode(enc);
    enc->enc_pic.ctx_buf.two_pass_search_center_map_offset = 0;
@@ -105,7 +111,8 @@ static void radeon_enc_ctx(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_spec_misc_hevc(struct radeon_encoder *enc)
+static void
+radeon_enc_spec_misc_hevc(struct radeon_encoder *enc)
 {
    RADEON_ENC_BEGIN(enc->cmd.spec_misc_hevc);
    RADEON_ENC_CS(enc->enc_pic.hevc_spec_misc.log2_min_luma_coding_block_size_minus3);
@@ -119,7 +126,8 @@ static void radeon_enc_spec_misc_hevc(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-void radeon_enc_2_0_init(struct radeon_encoder *enc)
+void
+radeon_enc_2_0_init(struct radeon_encoder *enc)
 {
    struct si_screen *sscreen = (struct si_screen *)enc->screen;
    uint32_t minor_version;
@@ -135,8 +143,7 @@ void radeon_enc_2_0_init(struct radeon_encoder *enc)
       enc->spec_misc = radeon_enc_spec_misc_hevc;
    }
 
-   minor_version =
-      MIN2(sscreen->info.vcn_enc_minor_version, RENCODE_FW_INTERFACE_MINOR_VERSION);
+   minor_version = MIN2(sscreen->info.vcn_enc_minor_version, RENCODE_FW_INTERFACE_MINOR_VERSION);
 
    enc->enc_pic.session_info.interface_version =
       ((RENCODE_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |

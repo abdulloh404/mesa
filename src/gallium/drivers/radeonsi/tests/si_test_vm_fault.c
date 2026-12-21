@@ -7,10 +7,11 @@
 #include "si_tests.h"
 #include "si_tests_private.h"
 
-#include "si_pipe.h"
 #include "util/u_tests.h"
+#include "si_pipe.h"
 
-void si_test_vmfault(struct si_screen *sscreen, uint64_t test_flags)
+void
+si_test_vmfault(struct si_screen *sscreen, uint64_t test_flags)
 {
    struct pipe_context *ctx = sscreen->aux_context.general.ctx;
    struct si_context *sctx = (struct si_context *)ctx;

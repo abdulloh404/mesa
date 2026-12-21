@@ -8,23 +8,23 @@
 #define SI_PIPE_H
 
 #include "gfx/si_shader.h"
-#include "si_state.h"
-#include "winsys/radeon_winsys.h"
+#include "util/log.h"
+#include "util/perf/u_trace.h"
 #include "util/u_blitter.h"
 #include "util/u_idalloc.h"
 #include "util/u_log.h"
 #include "util/u_suballoc.h"
 #include "util/u_threaded_context.h"
 #include "util/u_vertex_state_cache.h"
-#include "util/perf/u_trace.h"
-#include "util/log.h"
+#include "winsys/radeon_winsys.h"
 #include "ac_barrier.h"
 #include "ac_cmdbuf.h"
 #include "ac_descriptors.h"
 #include "ac_guardband.h"
-#include "ac_sqtt.h"
 #include "ac_spm.h"
+#include "ac_sqtt.h"
 #include "si_perfetto.h"
+#include "si_state.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,15 +32,15 @@ extern "C" {
 
 #include "util/u_stub_gfx_compute.h"
 
-#undef  MESA_LOG_TAG
+#undef MESA_LOG_TAG
 #define MESA_LOG_TAG "radeonsi"
 
 struct ac_llvm_compiler;
 
 #define SHADER_DEBUG_LOG 0
 
-#define ATI_VENDOR_ID         0x1002
-#define SI_NOT_QUERY          0xffffffff
+#define ATI_VENDOR_ID 0x1002
+#define SI_NOT_QUERY  0xffffffff
 
 /* special primitive types */
 #define SI_PRIM_RECTANGLE_LIST MESA_PRIM_COUNT
@@ -57,32 +57,33 @@ struct ac_llvm_compiler;
 /* Alignment for optimal CP DMA performance. */
 #define SI_CPDMA_ALIGNMENT 32
 
-#define SI_PREFETCH_LS              (1 << 1)
-#define SI_PREFETCH_HS              (1 << 2)
-#define SI_PREFETCH_ES              (1 << 3)
-#define SI_PREFETCH_GS              (1 << 4)
-#define SI_PREFETCH_VS              (1 << 5)
-#define SI_PREFETCH_PS              (1 << 6)
+#define SI_PREFETCH_LS (1 << 1)
+#define SI_PREFETCH_HS (1 << 2)
+#define SI_PREFETCH_ES (1 << 3)
+#define SI_PREFETCH_GS (1 << 4)
+#define SI_PREFETCH_VS (1 << 5)
+#define SI_PREFETCH_PS (1 << 6)
 
-#define SI_MAX_BORDER_COLORS              4096
-#define SI_MAX_VIEWPORTS                  16
-#define SI_MAP_BUFFER_ALIGNMENT           64
+#define SI_MAX_BORDER_COLORS    4096
+#define SI_MAX_VIEWPORTS        16
+#define SI_MAP_BUFFER_ALIGNMENT 64
 /* We only support the minimum allowed value (512), so that we can pack a 3D block size
  * in 1 SGPR. */
 #define SI_MAX_VARIABLE_THREADS_PER_BLOCK 512
 
-#define SI_CONTEXT_FLAG_AUX               (1u << 31)
+#define SI_CONTEXT_FLAG_AUX (1u << 31)
 
-#define SI_RESOURCE_FLAG_FORCE_LINEAR      (PIPE_RESOURCE_FLAG_DRV_PRIV << 0)
-#define SI_RESOURCE_FLAG_FLUSHED_DEPTH     (PIPE_RESOURCE_FLAG_DRV_PRIV << 1)
-#define SI_RESOURCE_FLAG_GL2_BYPASS        (PIPE_RESOURCE_FLAG_DRV_PRIV << 2)
-#define SI_RESOURCE_FLAG_DISCARDABLE       (PIPE_RESOURCE_FLAG_DRV_PRIV << 3) /* Discard instead of evict. */
-#define SI_RESOURCE_FLAG_DRIVER_INTERNAL   (PIPE_RESOURCE_FLAG_DRV_PRIV << 4)
-#define SI_RESOURCE_AUX_PLANE              (PIPE_RESOURCE_FLAG_DRV_PRIV << 5)
-#define SI_RESOURCE_FLAG_32BIT             (PIPE_RESOURCE_FLAG_DRV_PRIV << 6)
-#define SI_RESOURCE_FLAG_CLEAR             (PIPE_RESOURCE_FLAG_DRV_PRIV << 7)
+#define SI_RESOURCE_FLAG_FORCE_LINEAR  (PIPE_RESOURCE_FLAG_DRV_PRIV << 0)
+#define SI_RESOURCE_FLAG_FLUSHED_DEPTH (PIPE_RESOURCE_FLAG_DRV_PRIV << 1)
+#define SI_RESOURCE_FLAG_GL2_BYPASS    (PIPE_RESOURCE_FLAG_DRV_PRIV << 2)
+#define SI_RESOURCE_FLAG_DISCARDABLE                                                               \
+   (PIPE_RESOURCE_FLAG_DRV_PRIV << 3) /* Discard instead of evict. */
+#define SI_RESOURCE_FLAG_DRIVER_INTERNAL (PIPE_RESOURCE_FLAG_DRV_PRIV << 4)
+#define SI_RESOURCE_AUX_PLANE            (PIPE_RESOURCE_FLAG_DRV_PRIV << 5)
+#define SI_RESOURCE_FLAG_32BIT           (PIPE_RESOURCE_FLAG_DRV_PRIV << 6)
+#define SI_RESOURCE_FLAG_CLEAR           (PIPE_RESOURCE_FLAG_DRV_PRIV << 7)
 
-#define SI_SQTT_STATE_DIRTY_BIT            BITFIELD_BIT(MESA_SHADER_MESH + 1)
+#define SI_SQTT_STATE_DIRTY_BIT BITFIELD_BIT(MESA_SHADER_MESH + 1)
 
 enum si_has_gs {
    GS_OFF,
@@ -116,8 +117,7 @@ enum si_occlusion_query_mode {
 };
 
 /* Debug flags. */
-enum
-{
+enum {
    /* Information logging options: */
    DBG_INFO,
    DBG_TEX,
@@ -185,8 +185,7 @@ enum
 };
 
 /* Debug options for shaders. */
-enum
-{
+enum {
    /* Shader logging options: */
    DBG_VS = MESA_SHADER_VERTEX,
    DBG_TCS = MESA_SHADER_TESS_CTRL,
@@ -222,8 +221,7 @@ enum
 };
 
 /* Debug options for multimedia. */
-enum
-{
+enum {
    DBG_NO_EFC,
    DBG_LOW_LATENCY_DECODE,
    DBG_LOW_LATENCY_ENCODE,
@@ -237,24 +235,25 @@ enum
 #define DBG_ALL_SHADERS (((1 << (DBG_MS + 1)) - 1))
 #define DBG(name)       (1ull << DBG_##name)
 
-#define SI_BIND_CONSTANT_BUFFER_SHIFT     0
-#define SI_BIND_SHADER_BUFFER_SHIFT       SI_NUM_SHADERS
-#define SI_BIND_IMAGE_BUFFER_SHIFT        (SI_NUM_SHADERS * 2)
-#define SI_BIND_SAMPLER_BUFFER_SHIFT      (SI_NUM_SHADERS * 3)
-#define SI_BIND_OTHER_BUFFER_SHIFT        (SI_NUM_SHADERS * 4)
+#define SI_BIND_CONSTANT_BUFFER_SHIFT 0
+#define SI_BIND_SHADER_BUFFER_SHIFT   SI_NUM_SHADERS
+#define SI_BIND_IMAGE_BUFFER_SHIFT    (SI_NUM_SHADERS * 2)
+#define SI_BIND_SAMPLER_BUFFER_SHIFT  (SI_NUM_SHADERS * 3)
+#define SI_BIND_OTHER_BUFFER_SHIFT    (SI_NUM_SHADERS * 4)
 
 /* Bind masks for all shader stages. */
-#define SI_BIND_CONSTANT_BUFFER_ALL       (BITFIELD64_MASK(SI_NUM_SHADERS) << SI_BIND_CONSTANT_BUFFER_SHIFT)
-#define SI_BIND_SHADER_BUFFER_ALL         (BITFIELD64_MASK(SI_NUM_SHADERS) << SI_BIND_SHADER_BUFFER_SHIFT)
-#define SI_BIND_IMAGE_BUFFER_ALL          (BITFIELD64_MASK(SI_NUM_SHADERS) << SI_BIND_IMAGE_BUFFER_SHIFT)
-#define SI_BIND_SAMPLER_BUFFER_ALL        (BITFIELD64_MASK(SI_NUM_SHADERS) << SI_BIND_SAMPLER_BUFFER_SHIFT)
+#define SI_BIND_CONSTANT_BUFFER_ALL                                                                \
+   (BITFIELD64_MASK(SI_NUM_SHADERS) << SI_BIND_CONSTANT_BUFFER_SHIFT)
+#define SI_BIND_SHADER_BUFFER_ALL  (BITFIELD64_MASK(SI_NUM_SHADERS) << SI_BIND_SHADER_BUFFER_SHIFT)
+#define SI_BIND_IMAGE_BUFFER_ALL   (BITFIELD64_MASK(SI_NUM_SHADERS) << SI_BIND_IMAGE_BUFFER_SHIFT)
+#define SI_BIND_SAMPLER_BUFFER_ALL (BITFIELD64_MASK(SI_NUM_SHADERS) << SI_BIND_SAMPLER_BUFFER_SHIFT)
 
-#define SI_BIND_CONSTANT_BUFFER(shader)   (BITFIELD64_BIT(shader) << SI_BIND_CONSTANT_BUFFER_SHIFT)
-#define SI_BIND_SHADER_BUFFER(shader)     (BITFIELD64_BIT(shader) << SI_BIND_SHADER_BUFFER_SHIFT)
-#define SI_BIND_IMAGE_BUFFER(shader)      (BITFIELD64_BIT(shader) << SI_BIND_IMAGE_BUFFER_SHIFT)
-#define SI_BIND_SAMPLER_BUFFER(shader)    (BITFIELD64_BIT(shader) << SI_BIND_SAMPLER_BUFFER_SHIFT)
-#define SI_BIND_VERTEX_BUFFER             BITFIELD64_BIT(SI_BIND_OTHER_BUFFER_SHIFT + 0)
-#define SI_BIND_STREAMOUT_BUFFER          BITFIELD64_BIT(SI_BIND_OTHER_BUFFER_SHIFT + 1)
+#define SI_BIND_CONSTANT_BUFFER(shader) (BITFIELD64_BIT(shader) << SI_BIND_CONSTANT_BUFFER_SHIFT)
+#define SI_BIND_SHADER_BUFFER(shader)   (BITFIELD64_BIT(shader) << SI_BIND_SHADER_BUFFER_SHIFT)
+#define SI_BIND_IMAGE_BUFFER(shader)    (BITFIELD64_BIT(shader) << SI_BIND_IMAGE_BUFFER_SHIFT)
+#define SI_BIND_SAMPLER_BUFFER(shader)  (BITFIELD64_BIT(shader) << SI_BIND_SAMPLER_BUFFER_SHIFT)
+#define SI_BIND_VERTEX_BUFFER           BITFIELD64_BIT(SI_BIND_OTHER_BUFFER_SHIFT + 0)
+#define SI_BIND_STREAMOUT_BUFFER        BITFIELD64_BIT(SI_BIND_OTHER_BUFFER_SHIFT + 1)
 
 /* Only 32-bit buffer allocations are supported, gallium doesn't support more
  * at the moment.
@@ -274,8 +273,8 @@ struct si_resource {
    /* Resource properties. */
    uint64_t bo_size;
    uint8_t bo_alignment_log2;
-   enum radeon_bo_domain domains:8;
-   enum radeon_bo_flag flags:16;
+   enum radeon_bo_domain domains : 8;
+   enum radeon_bo_flag flags : 16;
    uint64_t bind_history; /* bitmask of SI_BIND_xxx_BUFFER */
 
    /* The buffer range which is initialized (with a write transfer,
@@ -329,7 +328,7 @@ struct si_texture {
     */
    uint64_t cmask_base_address_reg;
    struct si_resource *cmask_buffer;
-   unsigned cb_color_info; /* fast clear enable bit */
+   unsigned cb_color_info;        /* fast clear enable bit */
    unsigned color_clear_value[2]; /* not on gfx11 */
    unsigned num_level0_transfers;
    unsigned plane_index; /* other planes are different pipe_resources */
@@ -339,17 +338,17 @@ struct si_texture {
    /* Depth buffer compression and fast clear. */
    float depth_clear_value[RADEON_SURF_MAX_LEVELS];
    uint8_t stencil_clear_value[RADEON_SURF_MAX_LEVELS];
-   uint16_t depth_cleared_level_mask_once; /* if it was cleared at least once */
-   uint16_t depth_cleared_level_mask;     /* track if it's cleared (can be false negative) */
+   uint16_t depth_cleared_level_mask_once;   /* if it was cleared at least once */
+   uint16_t depth_cleared_level_mask;        /* track if it's cleared (can be false negative) */
    uint16_t stencil_cleared_level_mask_once; /* if it was cleared at least once */
-   uint16_t dirty_level_mask;         /* each bit says if that mipmap is compressed */
-   uint16_t stencil_dirty_level_mask; /* each bit says if that mipmap is compressed */
+   uint16_t dirty_level_mask;                /* each bit says if that mipmap is compressed */
+   uint16_t stencil_dirty_level_mask;        /* each bit says if that mipmap is compressed */
    enum pipe_format db_render_format : 16;
    bool fmask_is_identity : 1;
    bool tc_compatible_htile : 1;
    bool enable_tc_compatible_htile_next_clear : 1;
    bool htile_stencil_disabled : 1;
-   bool upgraded_depth : 1;  /* upgraded from unorm to Z32_FLOAT */
+   bool upgraded_depth : 1; /* upgraded from unorm to Z32_FLOAT */
    bool is_depth : 1;
    bool db_compatible : 1;
    bool can_sample_z : 1;
@@ -503,7 +502,7 @@ struct si_screen {
 
    struct {
 #define OPT_BOOL(name, dflt, description) bool name : 1;
-#define OPT_INT(name, dflt, description) int name;
+#define OPT_INT(name, dflt, description)  int name;
 #include "si_debug_options.h"
    } options;
 
@@ -853,7 +852,7 @@ struct si_sqtt_fake_pipeline {
 struct si_small_prim_cull_info {
    float scale[2], translate[2];
    float scale_no_aa[2], translate_no_aa[2];
-   float clip_half_line_width[2];      /* line_width * 0.5 in clip space in X and Y directions */
+   float clip_half_line_width[2]; /* line_width * 0.5 in clip space in X and Y directions */
 };
 
 struct si_vertex_state {
@@ -925,7 +924,7 @@ struct si_context {
    void *cs_clear_buffer_rmw;
    void *cs_ubyte_to_ushort;
    void *cs_dcc_retile[32];
-   void *cs_fmask_expand[3][2]; /* [log2(samples)-1][is_array] */
+   void *cs_fmask_expand[3][2];           /* [log2(samples)-1][is_array] */
    struct hash_table_u64 *cs_dma_shaders; /* clear_buffer and copy_buffer shaders */
    struct hash_table_u64 *cs_blit_shaders;
    struct hash_table_u64 *ps_resolve_shaders;
@@ -938,16 +937,16 @@ struct si_context {
    unsigned wait_mem_number;
    uint16_t prefetch_L2_mask;
 
-   bool blitter_running:1;
-   bool suppress_update_ps_colorbuf0_slot:1;
-   bool is_noop:1;
-   bool is_gfx_queue:1;
-   bool uses_kernelq_reg_shadowing:1;
-   bool uses_userq_reg_shadowing:1;
+   bool blitter_running : 1;
+   bool suppress_update_ps_colorbuf0_slot : 1;
+   bool is_noop : 1;
+   bool is_gfx_queue : 1;
+   bool uses_kernelq_reg_shadowing : 1;
+   bool uses_userq_reg_shadowing : 1;
    bool gfx_flush_in_progress : 1;
    bool gfx_last_ib_is_busy : 1;
    bool compute_is_busy : 1;
-   bool gfx11_force_msaa_num_samples_zero:1;
+   bool gfx11_force_msaa_num_samples_zero : 1;
    int8_t pipeline_stats_enabled; /* -1 = unknown, 0 = disabled, 1 = enabled */
 
    unsigned num_gfx_cs_flushes;
@@ -980,8 +979,8 @@ struct si_context {
    struct pipe_clip_state clip_state;
    struct si_shader_data shader_pointers;
    struct si_stencil_ref stencil_ref;
-   bool blend_color_any_nonzeros:1;
-   bool clip_state_any_nonzeros:1;
+   bool blend_color_any_nonzeros : 1;
+   bool clip_state_any_nonzeros : 1;
    bool viewport0_y_inverted;
    struct pipe_scissor_state scissors[SI_MAX_VIEWPORTS];
    struct si_streamout streamout;
@@ -1025,11 +1024,12 @@ struct si_context {
    /* shader information */
    uint64_t ps_inputs_read_or_disabled;
    struct si_vertex_elements *vertex_elements;
-   unsigned num_vertex_elements;  /* 0 if the VS uses blit SGPRs to compute VS inputs */
+   unsigned num_vertex_elements; /* 0 if the VS uses blit SGPRs to compute VS inputs */
    unsigned cs_max_waves_per_sh;
    uint32_t compute_tmpring_size;
    uint16_t compute_dispatch_interleave;
-   uint16_t dirty_shaders_mask; /* 0: vs, 1: tcs, 2: tes, 3: gs, 4: ps, 5: cs, 6: ts, 7: ms, 8: misc (e.g. sqtt) */
+   uint16_t dirty_shaders_mask; /* 0: vs, 1: tcs, 2: tes, 3: gs, 4: ps, 5: cs, 6: ts, 7: ms, 8: misc
+                                   (e.g. sqtt) */
    bool vertex_elements_but_no_buffers;
    bool uses_nontrivial_vs_inputs;
    bool force_trivial_vs_inputs;
@@ -1286,11 +1286,7 @@ struct si_context {
       struct ac_spm spm;
       struct pipe_fence_handle *last_fence;
       enum rgp_sqtt_marker_event_type next_event;
-      enum {
-         SQTT_STATUS_OFF,
-         SQTT_STATUS_TRACING,
-         SQTT_STATUS_STOPPING
-      } status;
+      enum { SQTT_STATUS_OFF, SQTT_STATUS_TRACING, SQTT_STATUS_STOPPING } status;
       struct si_sqtt_timestamp timestamp;
       uint64_t device_id;
       uint32_t cb_id;
@@ -1307,7 +1303,8 @@ struct si_context {
    /* Shaders. */
    void *cs_clear_image_dcc_single[2][3]; /* [is_msaa][wg_dim] */
    /* Only used for DCC MSAA clears with 4-8 fragments and 4-16 samples. */
-   void *cs_clear_dcc_msaa[32][5][2][3][2]; /* [swizzle_mode][log2(bpe)][fragments == 8][log2(samples)-2][is_array] */
+   void *cs_clear_dcc_msaa[32][5][2][3][2]; /* [swizzle_mode][log2(bpe)][fragments ==
+                                               8][log2(samples)-2][is_array] */
 
    /* u_trace logging*/
    struct si_ds_device ds;
@@ -1331,34 +1328,32 @@ struct si_context {
 };
 
 /* si_barrier.c */
-#define SI_FB_BARRIER_SYNC_CB      BITFIELD_BIT(0)
-#define SI_FB_BARRIER_SYNC_DB      BITFIELD_BIT(1)
-#define SI_FB_BARRIER_SYNC_ALL     BITFIELD_RANGE(0, 2)
+#define SI_FB_BARRIER_SYNC_CB  BITFIELD_BIT(0)
+#define SI_FB_BARRIER_SYNC_DB  BITFIELD_BIT(1)
+#define SI_FB_BARRIER_SYNC_ALL BITFIELD_RANGE(0, 2)
 
 static void si_mark_atom_dirty(struct si_context *sctx, struct si_atom *atom);
-static inline void si_set_barrier_flags(struct si_context *sctx, unsigned flags)
+static inline void
+si_set_barrier_flags(struct si_context *sctx, unsigned flags)
 {
    sctx->barrier_flags |= flags;
    si_mark_atom_dirty(sctx, &sctx->atoms.s.barrier);
 }
-static inline void si_clear_and_set_barrier_flags(struct si_context *sctx, unsigned clear, unsigned set)
+static inline void
+si_clear_and_set_barrier_flags(struct si_context *sctx, unsigned clear, unsigned set)
 {
    sctx->barrier_flags &= ~clear;
    sctx->barrier_flags |= set;
    si_mark_atom_dirty(sctx, &sctx->atoms.s.barrier);
 }
 
-void si_barrier_before_internal_op(struct si_context *sctx, unsigned flags,
-                                   unsigned num_buffers,
+void si_barrier_before_internal_op(struct si_context *sctx, unsigned flags, unsigned num_buffers,
                                    const struct pipe_shader_buffer *buffers,
-                                   unsigned writable_buffers_mask,
-                                   unsigned num_images,
+                                   unsigned writable_buffers_mask, unsigned num_images,
                                    const struct pipe_image_view *images);
-void si_barrier_after_internal_op(struct si_context *sctx, unsigned flags,
-                                  unsigned num_buffers,
+void si_barrier_after_internal_op(struct si_context *sctx, unsigned flags, unsigned num_buffers,
                                   const struct pipe_shader_buffer *buffers,
-                                  unsigned writable_buffers_mask,
-                                  unsigned num_images,
+                                  unsigned writable_buffers_mask, unsigned num_images,
                                   const struct pipe_image_view *images);
 void si_barrier_before_simple_buffer_op(struct si_context *sctx, unsigned flags,
                                         struct pipe_resource *dst, struct pipe_resource *src);
@@ -1373,8 +1368,7 @@ void si_init_barrier_functions(struct si_context *sctx);
 /* si_buffer.c */
 bool si_cs_is_buffer_referenced(struct si_context *sctx, struct pb_buffer_lean *buf,
                                 unsigned usage);
-void *si_buffer_map(struct si_context *sctx, struct si_resource *resource,
-                    unsigned usage);
+void *si_buffer_map(struct si_context *sctx, struct si_resource *resource, unsigned usage);
 void si_init_resource_fields(struct si_screen *sscreen, struct si_resource *res, uint64_t size,
                              unsigned alignment);
 bool si_alloc_resource(struct si_screen *sscreen, struct si_resource *res);
@@ -1385,8 +1379,7 @@ struct si_resource *si_aligned_buffer_create(struct pipe_screen *screen, unsigne
 struct pipe_resource *si_buffer_from_winsys_buffer(struct pipe_screen *screen,
                                                    const struct pipe_resource *templ,
                                                    struct pb_buffer_lean *imported_buf,
-                                                   uint64_t offset,
-                                                   bool take_ownership);
+                                                   uint64_t offset, bool take_ownership);
 void si_replace_buffer_storage(struct pipe_context *ctx, struct pipe_resource *dst,
                                struct pipe_resource *src, unsigned num_rebinds,
                                uint64_t rebind_mask, uint32_t delete_buffer_id);
@@ -1394,14 +1387,10 @@ bool si_reallocate_buffer_change_flags(struct si_context *sctx, struct pipe_reso
                                        unsigned usage, unsigned bind);
 void si_init_screen_buffer_functions(struct si_screen *sscreen);
 void si_init_buffer_functions(struct si_context *sctx);
-enum si_clear_method {
-  SI_COMPUTE_CLEAR_METHOD,
-  SI_AUTO_SELECT_CLEAR_METHOD
-};
-void si_clear_buffer(struct si_context *sctx, struct pipe_resource *dst,
-                     uint64_t offset, uint64_t size, uint32_t *clear_value,
-                     uint32_t clear_value_size, enum si_clear_method method,
-                     bool render_condition_enable);
+enum si_clear_method { SI_COMPUTE_CLEAR_METHOD, SI_AUTO_SELECT_CLEAR_METHOD };
+void si_clear_buffer(struct si_context *sctx, struct pipe_resource *dst, uint64_t offset,
+                     uint64_t size, uint32_t *clear_value, uint32_t clear_value_size,
+                     enum si_clear_method method, bool render_condition_enable);
 void si_copy_buffer(struct si_context *sctx, struct pipe_resource *dst, struct pipe_resource *src,
                     uint64_t dst_offset, uint64_t src_offset, unsigned size);
 void si_resource_copy_buffer(struct pipe_context *ctx, struct pipe_resource *dst,
@@ -1410,9 +1399,9 @@ void si_resource_copy_buffer(struct pipe_context *ctx, struct pipe_resource *dst
                              const struct pipe_box *src_box);
 
 /* si_clear.c */
-#define SI_CLEAR_TYPE_CMASK  (1 << 0)
-#define SI_CLEAR_TYPE_DCC    (1 << 1)
-#define SI_CLEAR_TYPE_HTILE  (1 << 2)
+#define SI_CLEAR_TYPE_CMASK (1 << 0)
+#define SI_CLEAR_TYPE_DCC   (1 << 1)
+#define SI_CLEAR_TYPE_HTILE (1 << 2)
 
 struct si_clear_info {
    struct pipe_resource *resource;
@@ -1428,65 +1417,67 @@ struct si_clear_info {
 
 bool vi_dcc_get_clear_info(struct si_context *sctx, struct si_texture *tex, unsigned level,
                            unsigned clear_value, struct si_clear_info *out);
-void si_init_buffer_clear(struct si_clear_info *info,
-                          struct pipe_resource *resource, uint64_t offset,
-                          uint32_t size, uint32_t clear_value);
-void si_execute_clears(struct si_context *sctx, struct si_clear_info *info,
-                       unsigned num_clears, bool render_condition_enabled);
+void si_init_buffer_clear(struct si_clear_info *info, struct pipe_resource *resource,
+                          uint64_t offset, uint32_t size, uint32_t clear_value);
+void si_execute_clears(struct si_context *sctx, struct si_clear_info *info, unsigned num_clears,
+                       bool render_condition_enabled);
 bool si_compute_fast_clear_image(struct si_context *sctx, struct pipe_resource *tex,
-                                 enum pipe_format format, unsigned level, const struct pipe_box *box,
-                                 const union pipe_color_union *color, bool render_condition_enable,
-                                 bool fail_if_slow);
+                                 enum pipe_format format, unsigned level,
+                                 const struct pipe_box *box, const union pipe_color_union *color,
+                                 bool render_condition_enable, bool fail_if_slow);
 void si_gfx_clear_render_target(struct pipe_context *ctx, struct pipe_surface *dst,
-                                const union pipe_color_union *color, unsigned dstx,
-                                unsigned dsty, unsigned width, unsigned height,
-                                bool render_condition_enabled);
+                                const union pipe_color_union *color, unsigned dstx, unsigned dsty,
+                                unsigned width, unsigned height, bool render_condition_enabled);
 void si_init_clear_functions(struct si_context *sctx);
 
 /* si_compute.c */
-bool si_setup_compute_scratch_buffer(struct si_screen *screen,
-                                     struct si_shader *shader,
+bool si_setup_compute_scratch_buffer(struct si_screen *screen, struct si_shader *shader,
                                      struct si_resource **scratch_buffer,
                                      unsigned max_scratch_bytes_per_wave);
 void si_destroy_compute(struct si_compute *program);
 
 /* si_compute_blit.c */
-MESAPROC bool si_should_blit_clamp_to_edge(const struct pipe_blit_info *info, unsigned coord_mask) TAILB;
+MESAPROC bool si_should_blit_clamp_to_edge(const struct pipe_blit_info *info,
+                                           unsigned coord_mask) TAILB;
 MESAPROC void si_launch_grid_internal_ssbos(struct si_context *sctx, struct pipe_grid_info *info,
-                                        void *shader, unsigned num_buffers,
-                                        const struct pipe_shader_buffer *buffers,
-                                        unsigned writeable_bitmask, bool render_condition_enable) TAILV;
-MESAPROC bool si_compute_clear_copy_buffer(struct si_context *sctx, struct pipe_resource *dst,
-                                       unsigned dst_offset, struct pipe_resource *src,
-                                       unsigned src_offset, unsigned size,
-                                       const uint32_t *clear_value, unsigned clear_value_size,
-                                       unsigned dwords_per_thread, bool render_condition_enable,
-                                       bool fail_if_slow) TAILB;
-MESAPROC void si_compute_clear_buffer_rmw(struct si_context *sctx, struct pipe_resource *dst,
-                                      unsigned dst_offset, unsigned size, uint32_t clear_value,
-                                      uint32_t writebitmask, bool render_condition_enable) TAILV;
-MESAPROC void si_compute_shorten_ubyte_buffer(struct si_context *sctx, struct pipe_resource *dst, struct pipe_resource *src,
-                                          uint64_t dst_offset, uint64_t src_offset, unsigned size,
-                                          bool render_condition_enable) TAILV;
-MESAPROC void si_compute_clear_image_dcc_single(struct si_context *sctx, struct si_texture *tex,
-                                            unsigned level, enum pipe_format format,
-                                            const union pipe_color_union *color,
+                                            void *shader, unsigned num_buffers,
+                                            const struct pipe_shader_buffer *buffers,
+                                            unsigned writeable_bitmask,
                                             bool render_condition_enable) TAILV;
+MESAPROC bool si_compute_clear_copy_buffer(struct si_context *sctx, struct pipe_resource *dst,
+                                           unsigned dst_offset, struct pipe_resource *src,
+                                           unsigned src_offset, unsigned size,
+                                           const uint32_t *clear_value, unsigned clear_value_size,
+                                           unsigned dwords_per_thread, bool render_condition_enable,
+                                           bool fail_if_slow) TAILB;
+MESAPROC void si_compute_clear_buffer_rmw(struct si_context *sctx, struct pipe_resource *dst,
+                                          unsigned dst_offset, unsigned size, uint32_t clear_value,
+                                          uint32_t writebitmask,
+                                          bool render_condition_enable) TAILV;
+MESAPROC void si_compute_shorten_ubyte_buffer(struct si_context *sctx, struct pipe_resource *dst,
+                                              struct pipe_resource *src, uint64_t dst_offset,
+                                              uint64_t src_offset, unsigned size,
+                                              bool render_condition_enable) TAILV;
+MESAPROC void si_compute_clear_image_dcc_single(struct si_context *sctx, struct si_texture *tex,
+                                                unsigned level, enum pipe_format format,
+                                                const union pipe_color_union *color,
+                                                bool render_condition_enable) TAILV;
 MESAPROC void si_retile_dcc(struct si_context *sctx, struct si_texture *tex) TAILV;
-MESAPROC void gfx9_clear_dcc_msaa(struct si_context *sctx, struct pipe_resource *res, uint32_t clear_value,
-                              bool render_condition_enable) TAILV;
+MESAPROC void gfx9_clear_dcc_msaa(struct si_context *sctx, struct pipe_resource *res,
+                                  uint32_t clear_value, bool render_condition_enable) TAILV;
 MESAPROC void si_compute_expand_fmask(struct pipe_context *ctx, struct pipe_resource *tex) TAILV;
 MESAPROC bool si_compute_clear_image(struct si_context *sctx, struct pipe_resource *tex,
-                                 enum pipe_format format, unsigned level, const struct pipe_box *box,
-                                 const union pipe_color_union *color, bool render_condition_enable,
-                                 bool fail_if_slow) TAILB;
-MESAPROC bool si_compute_copy_image(struct si_context *sctx, struct pipe_resource *dst, unsigned dst_level,
-                                struct pipe_resource *src, unsigned src_level, unsigned dstx,
-                                unsigned dsty, unsigned dstz, const struct pipe_box *src_box,
-                                bool fail_if_slow) TAILB;
+                                     enum pipe_format format, unsigned level,
+                                     const struct pipe_box *box,
+                                     const union pipe_color_union *color,
+                                     bool render_condition_enable, bool fail_if_slow) TAILB;
+MESAPROC bool si_compute_copy_image(struct si_context *sctx, struct pipe_resource *dst,
+                                    unsigned dst_level, struct pipe_resource *src,
+                                    unsigned src_level, unsigned dstx, unsigned dsty, unsigned dstz,
+                                    const struct pipe_box *src_box, bool fail_if_slow) TAILB;
 MESAPROC bool si_compute_blit(struct si_context *sctx, const struct pipe_blit_info *info,
-                          const union pipe_color_union *clear_color, unsigned dst_access,
-                          unsigned src_access, bool fail_if_slow) TAILB;
+                              const union pipe_color_union *clear_color, unsigned dst_access,
+                              unsigned src_access, bool fail_if_slow) TAILB;
 MESAPROC void si_init_compute_blit_functions(struct si_context *sctx) TAILV;
 
 /* si_cp_dma.c */
@@ -1530,8 +1521,7 @@ MESAPROC void si_gather_context_rolls(struct si_context *sctx) TAILV;
 MESAPROC void si_log_compute_state(struct si_context *sctx, struct u_log_context *log) TAILV;
 
 /* si_fence.c */
-uint64_t si_get_eop_bug_va(struct si_context *ctx, struct si_resource *buf,
-                           unsigned query_type);
+uint64_t si_get_eop_bug_va(struct si_context *ctx, struct si_resource *buf, unsigned query_type);
 void si_cp_release_mem(struct si_context *ctx, struct radeon_cmdbuf *cs, unsigned event,
                        unsigned event_flags, unsigned dst_sel, unsigned int_sel, unsigned data_sel,
                        struct si_resource *buf, uint64_t va, uint32_t new_fence,
@@ -1554,7 +1544,7 @@ void si_reset_debug_log_buffer(struct si_context *sctx);
 void si_flush_gfx_cs(struct si_context *ctx, unsigned flags, struct pipe_fence_handle **fence);
 void si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs);
 void si_trace_emit(struct si_context *sctx);
-void si_emit_ts(struct si_context *sctx, struct si_resource* buffer, unsigned int offset);
+void si_emit_ts(struct si_context *sctx, struct si_resource *buffer, unsigned int offset);
 /* Replace the sctx->b.draw_vbo function with a wrapper. This can be use to implement
  * optimizations without affecting the normal draw_vbo functions perf.
  */
@@ -1652,7 +1642,8 @@ si_screen(struct pipe_screen *pscreen)
    return (struct si_screen *)s;
 }
 
-static inline void si_compute_reference(struct si_compute **dst, struct si_compute *src)
+static inline void
+si_compute_reference(struct si_compute **dst, struct si_compute *src)
 {
    if (pipe_reference(&(*dst)->sel.base.reference, &src->sel.base.reference))
       si_destroy_compute(*dst);
@@ -1660,17 +1651,20 @@ static inline void si_compute_reference(struct si_compute **dst, struct si_compu
    *dst = src;
 }
 
-static inline struct si_resource *si_resource(struct pipe_resource *r)
+static inline struct si_resource *
+si_resource(struct pipe_resource *r)
 {
    return (struct si_resource *)r;
 }
 
-static inline void si_resource_reference(struct si_resource **ptr, struct si_resource *res)
+static inline void
+si_resource_reference(struct si_resource **ptr, struct si_resource *res)
 {
    pipe_resource_reference((struct pipe_resource **)ptr, (struct pipe_resource *)res);
 }
 
-static inline void si_texture_reference(struct si_texture **ptr, struct si_texture *res)
+static inline void
+si_texture_reference(struct si_texture **ptr, struct si_texture *res)
 {
    pipe_resource_reference((struct pipe_resource **)ptr, &res->buffer.b.b);
 }
@@ -1686,7 +1680,8 @@ si_shader_selector_reference(struct si_context *sctx, /* sctx can optionally be 
    util_shader_reference(&sctx->b, &sscreen->live_shader_cache, (void **)dst, src);
 }
 
-static inline bool vi_dcc_enabled(struct si_texture *tex, unsigned level)
+static inline bool
+vi_dcc_enabled(struct si_texture *tex, unsigned level)
 {
    /* Gfx12 always returns false because DCC is transparent to the driver.
     * I think DCC doesn't have to be disabled if a color buffer is simultaneously bound as a sampler.
@@ -1694,12 +1689,14 @@ static inline bool vi_dcc_enabled(struct si_texture *tex, unsigned level)
    return !tex->is_depth && tex->surface.meta_offset && level < tex->surface.num_meta_levels;
 }
 
-static inline uint64_t si_get_atom_bit(struct si_context *sctx, struct si_atom *atom)
+static inline uint64_t
+si_get_atom_bit(struct si_context *sctx, struct si_atom *atom)
 {
    return 1ull << (atom - sctx->atoms.array);
 }
 
-static inline void si_set_atom_dirty(struct si_context *sctx, struct si_atom *atom, bool dirty)
+static inline void
+si_set_atom_dirty(struct si_context *sctx, struct si_atom *atom, bool dirty)
 {
    uint64_t bit = si_get_atom_bit(sctx, atom);
 
@@ -1709,12 +1706,14 @@ static inline void si_set_atom_dirty(struct si_context *sctx, struct si_atom *at
       sctx->dirty_atoms &= ~bit;
 }
 
-static inline bool si_is_atom_dirty(struct si_context *sctx, struct si_atom *atom)
+static inline bool
+si_is_atom_dirty(struct si_context *sctx, struct si_atom *atom)
 {
    return (sctx->dirty_atoms & si_get_atom_bit(sctx, atom)) != 0;
 }
 
-static inline void si_mark_atom_dirty(struct si_context *sctx, struct si_atom *atom)
+static inline void
+si_mark_atom_dirty(struct si_context *sctx, struct si_atom *atom)
 {
    si_set_atom_dirty(sctx, atom, true);
 }
@@ -1743,7 +1742,8 @@ si_get_api_vs_inline(struct si_context *sctx, enum amd_gfx_level gfx_level,
       return sctx->shader.vs.current;
 }
 
-static inline struct si_shader_ctx_state *si_get_vs(struct si_context *sctx)
+static inline struct si_shader_ctx_state *
+si_get_vs(struct si_context *sctx)
 {
    if (sctx->shader.gs.cso)
       return &sctx->shader.gs;
@@ -1755,7 +1755,8 @@ static inline struct si_shader_ctx_state *si_get_vs(struct si_context *sctx)
       return &sctx->ms_shader_state;
 }
 
-static inline bool si_get_streamout_enable_state(struct si_context *sctx)
+static inline bool
+si_get_streamout_enable_state(struct si_context *sctx)
 {
    if (sctx->blitter_running)
       return false;
@@ -1772,7 +1773,8 @@ static inline bool si_get_streamout_enable_state(struct si_context *sctx)
     * it. So the 2 queries are in conflict when XFB is disabled.
     *
     * Possible solutions:
-    * - For NGG: Emulate SO_OVERFLOW queries using memory stores separately from PRIMITIVES_GENERATED.
+    * - For NGG: Emulate SO_OVERFLOW queries using memory stores separately from
+    * PRIMITIVES_GENERATED.
     * - For legacy: Emulate SO_OVERFLOW queries using memory stores, same as NGG.
     */
    if (sctx->gfx_level >= GFX11) {
@@ -1780,15 +1782,15 @@ static inline bool si_get_streamout_enable_state(struct si_context *sctx)
        * streamout is enabled and any streamout queries except PRIMITIVES_GENERATED are active.
        */
       return sctx->streamout.prims_gen_query_enabled ||
-            (sctx->streamout.streamout_enabled &&
-              (sctx->streamout.num_ngg_queries -
-               sctx->streamout.prims_gen_query_enabled > 0));
+             (sctx->streamout.streamout_enabled &&
+              (sctx->streamout.num_ngg_queries - sctx->streamout.prims_gen_query_enabled > 0));
    } else {
       return sctx->streamout.streamout_enabled || sctx->streamout.prims_gen_query_enabled;
    }
 }
 
-static inline unsigned si_optimal_tcc_alignment(struct si_context *sctx, unsigned upload_size)
+static inline unsigned
+si_optimal_tcc_alignment(struct si_context *sctx, unsigned upload_size)
 {
    unsigned alignment, tcc_cache_line_size;
 
@@ -1802,7 +1804,8 @@ static inline unsigned si_optimal_tcc_alignment(struct si_context *sctx, unsigne
    return MIN2(alignment, tcc_cache_line_size);
 }
 
-static inline void si_saved_cs_reference(struct si_saved_cs **dst, struct si_saved_cs *src)
+static inline void
+si_saved_cs_reference(struct si_saved_cs **dst, struct si_saved_cs *src)
 {
    if (pipe_reference(&(*dst)->reference, &src->reference))
       si_destroy_saved_cs(*dst);
@@ -1810,8 +1813,9 @@ static inline void si_saved_cs_reference(struct si_saved_cs **dst, struct si_sav
    *dst = src;
 }
 
-static inline void si_make_CB_shader_coherent(struct si_context *sctx, unsigned num_samples,
-                                              bool shaders_read_metadata, bool dcc_pipe_aligned)
+static inline void
+si_make_CB_shader_coherent(struct si_context *sctx, unsigned num_samples,
+                           bool shaders_read_metadata, bool dcc_pipe_aligned)
 {
    sctx->barrier_flags |= AC_BARRIER_SYNC_AND_INV_CB | AC_BARRIER_INV_VMEM;
    sctx->force_shader_coherency.with_cb = false;
@@ -1838,17 +1842,16 @@ static inline void si_make_CB_shader_coherent(struct si_context *sctx, unsigned 
    si_mark_atom_dirty(sctx, &sctx->atoms.s.barrier);
 }
 
-static inline void si_make_DB_shader_coherent(struct si_context *sctx, unsigned num_samples,
-                                              bool include_stencil, bool shaders_read_metadata,
-                                              bool meta_pipe_misaligned)
+static inline void
+si_make_DB_shader_coherent(struct si_context *sctx, unsigned num_samples, bool include_stencil,
+                           bool shaders_read_metadata, bool meta_pipe_misaligned)
 {
    sctx->barrier_flags |= AC_BARRIER_SYNC_AND_INV_DB | AC_BARRIER_INV_VMEM;
    sctx->force_shader_coherency.with_db = false;
 
    if (sctx->gfx_level >= GFX10 && sctx->gfx_level < GFX12) {
       /* DB and TC access pipe-misaligned metadata through different L2 channels. */
-      if (sctx->screen->info.tcc_rb_non_coherent ||
-          (shaders_read_metadata && meta_pipe_misaligned))
+      if (sctx->screen->info.tcc_rb_non_coherent || (shaders_read_metadata && meta_pipe_misaligned))
          sctx->barrier_flags |= AC_BARRIER_INV_L2;
       else if (shaders_read_metadata)
          sctx->barrier_flags |= AC_BARRIER_INV_L2_METADATA;
@@ -1869,12 +1872,14 @@ static inline void si_make_DB_shader_coherent(struct si_context *sctx, unsigned 
    si_mark_atom_dirty(sctx, &sctx->atoms.s.barrier);
 }
 
-static inline bool si_can_sample_zs(struct si_texture *tex, bool stencil_sampler)
+static inline bool
+si_can_sample_zs(struct si_texture *tex, bool stencil_sampler)
 {
    return (stencil_sampler && tex->can_sample_s) || (!stencil_sampler && tex->can_sample_z);
 }
 
-static inline bool si_htile_enabled(struct si_texture *tex, unsigned level, unsigned zs_mask)
+static inline bool
+si_htile_enabled(struct si_texture *tex, unsigned level, unsigned zs_mask)
 {
    struct si_screen *sscreen = si_screen(tex->buffer.b.b.screen);
 
@@ -1898,8 +1903,8 @@ static inline bool si_htile_enabled(struct si_texture *tex, unsigned level, unsi
    }
 }
 
-static inline bool vi_tc_compat_htile_enabled(struct si_texture *tex, unsigned level,
-                                              unsigned zs_mask)
+static inline bool
+vi_tc_compat_htile_enabled(struct si_texture *tex, unsigned level, unsigned zs_mask)
 {
    struct si_screen *sscreen = si_screen(tex->buffer.b.b.screen);
 
@@ -1910,7 +1915,8 @@ static inline bool vi_tc_compat_htile_enabled(struct si_texture *tex, unsigned l
    return tex->tc_compatible_htile && si_htile_enabled(tex, level, zs_mask);
 }
 
-static inline unsigned si_get_ps_iter_samples(struct si_context *sctx)
+static inline unsigned
+si_get_ps_iter_samples(struct si_context *sctx)
 {
    if (sctx->gfx11_force_msaa_num_samples_zero)
       return 1;
@@ -1921,7 +1927,8 @@ static inline unsigned si_get_ps_iter_samples(struct si_context *sctx)
    return MIN2(sctx->ps_iter_samples, sctx->framebuffer.nr_color_samples);
 }
 
-static inline bool si_any_colorbuffer_written(struct si_context *sctx)
+static inline bool
+si_any_colorbuffer_written(struct si_context *sctx)
 {
    if (sctx->queued.named.rasterizer->rasterizer_discard)
       return false;
@@ -1939,18 +1946,19 @@ static inline bool si_any_colorbuffer_written(struct si_context *sctx)
    ((1 << MESA_PRIM_LINES) | (1 << MESA_PRIM_LINE_LOOP) | (1 << MESA_PRIM_LINE_STRIP) |            \
     (1 << MESA_PRIM_LINES_ADJACENCY) | (1 << MESA_PRIM_LINE_STRIP_ADJACENCY))
 
-#define UTIL_ALL_PRIM_TRIANGLE_MODES \
-   ((1 << MESA_PRIM_TRIANGLES) | (1 << MESA_PRIM_TRIANGLE_STRIP) | \
-    (1 << MESA_PRIM_TRIANGLE_FAN) | (1 << MESA_PRIM_QUADS) | (1 << MESA_PRIM_QUAD_STRIP) | \
-    (1 << MESA_PRIM_POLYGON) | (1 << MESA_PRIM_TRIANGLES_ADJACENCY) | \
-    (1 << MESA_PRIM_TRIANGLE_STRIP_ADJACENCY))
+#define UTIL_ALL_PRIM_TRIANGLE_MODES                                                               \
+   ((1 << MESA_PRIM_TRIANGLES) | (1 << MESA_PRIM_TRIANGLE_STRIP) | (1 << MESA_PRIM_TRIANGLE_FAN) | \
+    (1 << MESA_PRIM_QUADS) | (1 << MESA_PRIM_QUAD_STRIP) | (1 << MESA_PRIM_POLYGON) |              \
+    (1 << MESA_PRIM_TRIANGLES_ADJACENCY) | (1 << MESA_PRIM_TRIANGLE_STRIP_ADJACENCY))
 
-static inline bool util_prim_is_lines(unsigned prim)
+static inline bool
+util_prim_is_lines(unsigned prim)
 {
    return ((1 << prim) & UTIL_ALL_PRIM_LINE_MODES) != 0;
 }
 
-static inline bool util_rast_prim_is_triangles(unsigned prim)
+static inline bool
+util_rast_prim_is_triangles(unsigned prim)
 {
    return ((1 << prim) & UTIL_ALL_PRIM_TRIANGLE_MODES) != 0;
 }
@@ -1965,19 +1973,19 @@ static inline bool util_rast_prim_is_triangles(unsigned prim)
  * The buffer list becomes empty after every context flush and must be
  * rebuilt.
  */
-static inline void radeon_add_to_buffer_list(struct si_context *sctx, struct radeon_cmdbuf *cs,
-                                             struct si_resource *bo, unsigned usage)
+static inline void
+radeon_add_to_buffer_list(struct si_context *sctx, struct radeon_cmdbuf *cs, struct si_resource *bo,
+                          unsigned usage)
 {
    assert(usage);
-   sctx->ws->cs_add_buffer(cs, bo->buf, usage | RADEON_USAGE_SYNCHRONIZED,
-                           bo->domains);
+   sctx->ws->cs_add_buffer(cs, bo->buf, usage | RADEON_USAGE_SYNCHRONIZED, bo->domains);
 }
 
 /* Return the number of samples that the rasterizer uses. */
-static inline unsigned si_get_num_coverage_samples(struct si_context *sctx)
+static inline unsigned
+si_get_num_coverage_samples(struct si_context *sctx)
 {
-   if (sctx->framebuffer.nr_samples > 1 &&
-       sctx->queued.named.rasterizer->multisample_enable)
+   if (sctx->framebuffer.nr_samples > 1 && sctx->queued.named.rasterizer->multisample_enable)
       return sctx->framebuffer.nr_samples;
 
    /* Note that smoothing_enabled is set by si_update_shaders. */
@@ -2013,8 +2021,8 @@ si_num_vbos_in_user_sgprs_inline(enum amd_gfx_level gfx_level)
       return ARRAY_SIZE(((union si_vbo_args *)0)->gfx6.descriptors);
 }
 
-static inline
-void si_check_dirty_buffers_textures(struct si_context *sctx)
+static inline void
+si_check_dirty_buffers_textures(struct si_context *sctx)
 {
    /* Recompute and re-emit the texture resource states if needed. */
    unsigned dirty_tex_counter = p_atomic_read(&sctx->screen->dirty_tex_counter);
@@ -2034,7 +2042,8 @@ void si_check_dirty_buffers_textures(struct si_context *sctx)
    }
 }
 
-static inline void si_set_clip_discard_distance(struct si_context *sctx, float distance)
+static inline void
+si_set_clip_discard_distance(struct si_context *sctx, float distance)
 {
    /* Determine whether the guardband registers change.
     *
@@ -2099,8 +2108,8 @@ si_update_ngg_cull_face_state(struct si_context *sctx)
  * It's expected that hw_vs and ngg are inline constants in draw_vbo after optimizations.
  */
 static ALWAYS_INLINE void
-si_set_rasterized_prim(struct si_context *sctx, enum mesa_prim rast_prim,
-                       struct si_shader *hw_vs, bool ngg)
+si_set_rasterized_prim(struct si_context *sctx, enum mesa_prim rast_prim, struct si_shader *hw_vs,
+                       bool ngg)
 {
    if (rast_prim != sctx->current_rast_prim) {
       bool is_rect = rast_prim == SI_PRIM_RECTANGLE_LIST;
@@ -2142,7 +2151,8 @@ si_set_rasterized_prim(struct si_context *sctx, enum mesa_prim rast_prim,
  * 5) sctx->barrier_flags |= ...;
  *    sctx->emit_barrier(sctx, cs); // immediate (2 is better though)
  */
-static inline void si_emit_barrier_direct(struct si_context *sctx, unsigned flags)
+static inline void
+si_emit_barrier_direct(struct si_context *sctx, unsigned flags)
 {
    sctx->barrier_flags |= flags;
    if (sctx->barrier_flags) {
@@ -2151,14 +2161,15 @@ static inline void si_emit_barrier_direct(struct si_context *sctx, unsigned flag
    }
 }
 
-static inline bool si_is_buffer_idle(struct si_context *sctx, struct si_resource *buf,
-                                     unsigned usage)
+static inline bool
+si_is_buffer_idle(struct si_context *sctx, struct si_resource *buf, unsigned usage)
 {
    return !si_cs_is_buffer_referenced(sctx, buf->buf, usage) &&
           sctx->ws->buffer_wait(sctx->ws, buf->buf, 0, usage | RADEON_USAGE_DISALLOW_SLOW_REPLY);
 }
 
-static inline bool si_vs_uses_vbos(struct si_shader_selector *sel)
+static inline bool
+si_vs_uses_vbos(struct si_shader_selector *sel)
 {
    return !sel || !sel->info.base.vs.blit_sgprs_amd;
 }
@@ -2173,7 +2184,7 @@ si_emit_all_states(struct si_context *sctx, uint64_t skip_atom_mask)
       sctx->dirty_atoms &= skip_atom_mask;
 
       /* u_bit_scan64 is too slow on i386. */
-      if (sizeof(void*) == 8) {
+      if (sizeof(void *) == 8) {
          do {
             unsigned i = u_bit_scan64(&dirty);
             sctx->atoms.array[i].emit(sctx, i);
@@ -2196,8 +2207,7 @@ si_emit_all_states(struct si_context *sctx, uint64_t skip_atom_mask)
    }
 }
 
-#define PRINT_ERR(fmt, args...)                                                                    \
-   mesa_loge("%s:%d %s - " fmt, __FILE__, __LINE__, __func__, ##args)
+#define PRINT_ERR(fmt, args...) mesa_loge("%s:%d %s - " fmt, __FILE__, __LINE__, __func__, ##args)
 
 #ifdef __cplusplus
 }

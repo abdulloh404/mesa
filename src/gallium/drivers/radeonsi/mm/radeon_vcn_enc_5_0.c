@@ -9,15 +9,16 @@
 
 #include "util/u_video.h"
 
-#include "si_pipe.h"
 #include "radeon_vcn_enc.h"
+#include "si_pipe.h"
 
-#define RENCODE_FW_INTERFACE_MAJOR_VERSION   1
-#define RENCODE_FW_INTERFACE_MINOR_VERSION   10
+#define RENCODE_FW_INTERFACE_MAJOR_VERSION 1
+#define RENCODE_FW_INTERFACE_MINOR_VERSION 10
 
-#define RENCODE_AV1_MIN_TILE_WIDTH                         256
+#define RENCODE_AV1_MIN_TILE_WIDTH 256
 
-static void radeon_enc_cdf_default_table(struct radeon_encoder *enc)
+static void
+radeon_enc_cdf_default_table(struct radeon_encoder *enc)
 {
    bool use_cdf_default = enc->enc_pic.frame_type == PIPE_AV1_ENC_FRAME_TYPE_KEY ||
                           enc->enc_pic.frame_type == PIPE_AV1_ENC_FRAME_TYPE_INTRA_ONLY ||
@@ -32,7 +33,8 @@ static void radeon_enc_cdf_default_table(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_spec_misc(struct radeon_encoder *enc)
+static void
+radeon_enc_spec_misc(struct radeon_encoder *enc)
 {
    RADEON_ENC_BEGIN(enc->cmd.spec_misc_h264);
    RADEON_ENC_CS(enc->enc_pic.spec_misc.constrained_intra_pred_flag);
@@ -48,7 +50,8 @@ static void radeon_enc_spec_misc(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_encode_params(struct radeon_encoder *enc)
+static void
+radeon_enc_encode_params(struct radeon_encoder *enc)
 {
    if (enc->luma->meta_offset)
       RADEON_ENC_ERR("DCC surfaces not supported.\n");
@@ -61,16 +64,16 @@ static void radeon_enc_encode_params(struct radeon_encoder *enc)
       enc->enc_pic.enc_params.pic_type = radeon_enc_h2645_picture_type(enc->enc_pic.picture_type);
    }
    enc->enc_pic.enc_params.input_pic_luma_pitch = enc->luma->u.gfx9.surf_pitch;
-   enc->enc_pic.enc_params.input_pic_chroma_pitch = enc->chroma ?
-      enc->chroma->u.gfx9.surf_pitch : enc->luma->u.gfx9.surf_pitch;
+   enc->enc_pic.enc_params.input_pic_chroma_pitch =
+      enc->chroma ? enc->chroma->u.gfx9.surf_pitch : enc->luma->u.gfx9.surf_pitch;
    enc->enc_pic.enc_params.input_pic_swizzle_mode = enc->luma->u.gfx9.swizzle_mode;
 
    RADEON_ENC_BEGIN(enc->cmd.enc_params);
    RADEON_ENC_CS(enc->enc_pic.enc_params.pic_type);
    RADEON_ENC_CS(enc->enc_pic.enc_params.allowed_max_bitstream_size);
    RADEON_ENC_READ(enc->handle, RADEON_DOMAIN_VRAM, enc->luma->u.gfx9.surf_offset);
-   RADEON_ENC_READ(enc->handle, RADEON_DOMAIN_VRAM, enc->chroma ?
-      enc->chroma->u.gfx9.surf_offset : enc->luma->u.gfx9.surf_pitch);
+   RADEON_ENC_READ(enc->handle, RADEON_DOMAIN_VRAM,
+                   enc->chroma ? enc->chroma->u.gfx9.surf_offset : enc->luma->u.gfx9.surf_pitch);
    RADEON_ENC_CS(enc->enc_pic.enc_params.input_pic_luma_pitch);
    RADEON_ENC_CS(enc->enc_pic.enc_params.input_pic_chroma_pitch);
    RADEON_ENC_CS(enc->enc_pic.enc_params.input_pic_swizzle_mode);
@@ -78,7 +81,8 @@ static void radeon_enc_encode_params(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_encode_params_h264(struct radeon_encoder *enc)
+static void
+radeon_enc_encode_params_h264(struct radeon_encoder *enc)
 {
    enc->enc_pic.h264_enc_params.lsm_reference_pictures[0].list = 0;
    enc->enc_pic.h264_enc_params.lsm_reference_pictures[0].list_index = 0xFFFFFFFF;
@@ -90,11 +94,10 @@ static void radeon_enc_encode_params_h264(struct radeon_encoder *enc)
    enc->enc_pic.h264_enc_params.ref_list0[1] = 0;
    enc->enc_pic.h264_enc_params.ref_list1[0] = 0;
 
-   if (enc->enc_pic.enc_params.reference_picture_index != 0xFFFFFFFF){
+   if (enc->enc_pic.enc_params.reference_picture_index != 0xFFFFFFFF) {
       enc->enc_pic.h264_enc_params.lsm_reference_pictures[0].list = 0;
       enc->enc_pic.h264_enc_params.lsm_reference_pictures[0].list_index = 0;
-      enc->enc_pic.h264_enc_params.ref_list0[0] =
-               enc->enc_pic.enc_params.reference_picture_index;
+      enc->enc_pic.h264_enc_params.ref_list0[0] = enc->enc_pic.enc_params.reference_picture_index;
       enc->enc_pic.h264_enc_params.num_active_references_l0 = 1;
    }
 
@@ -102,13 +105,13 @@ static void radeon_enc_encode_params_h264(struct radeon_encoder *enc)
       enc->enc_pic.h264_enc_params.lsm_reference_pictures[1].list = 1;
       enc->enc_pic.h264_enc_params.lsm_reference_pictures[1].list_index = 0;
       enc->enc_pic.h264_enc_params.ref_list1[0] =
-               enc->enc_pic.h264_enc_params.l1_reference_picture0_index;
+         enc->enc_pic.h264_enc_params.l1_reference_picture0_index;
       enc->enc_pic.h264_enc_params.num_active_references_l1 = 1;
    } else if (enc->enc_pic.h264_enc_params.l0_reference_picture1_index != 0xFFFFFFFF) {
       enc->enc_pic.h264_enc_params.lsm_reference_pictures[1].list = 0;
       enc->enc_pic.h264_enc_params.lsm_reference_pictures[1].list_index = 1;
       enc->enc_pic.h264_enc_params.ref_list0[1] =
-               enc->enc_pic.h264_enc_params.l0_reference_picture1_index;
+         enc->enc_pic.h264_enc_params.l0_reference_picture1_index;
       enc->enc_pic.h264_enc_params.num_active_references_l0 = 2;
    }
 
@@ -131,7 +134,8 @@ static void radeon_enc_encode_params_h264(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_spec_misc_av1(struct radeon_encoder *enc)
+static void
+radeon_enc_spec_misc_av1(struct radeon_encoder *enc)
 {
    /* if enabled using the input parameters, it is required to have cdef_bits
     * > 0 */
@@ -168,28 +172,27 @@ static void radeon_enc_spec_misc_av1(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static uint32_t radeon_enc_ref_swizzle_mode(struct radeon_encoder *enc)
+static uint32_t
+radeon_enc_ref_swizzle_mode(struct radeon_encoder *enc)
 {
    /* return RENCODE_REC_SWIZZLE_MODE_LINEAR; for debugging purpose */
    return RENCODE_REC_SWIZZLE_MODE_256B_D_GFX12;
 }
 
-static void radeon_enc_ctx(struct radeon_encoder *enc)
+static void
+radeon_enc_ctx(struct radeon_encoder *enc)
 {
    int i;
    uint32_t swizzle_mode = radeon_enc_ref_swizzle_mode(enc);
-   bool is_h264 = u_reduce_video_profile(enc->base.profile)
-                             == PIPE_VIDEO_FORMAT_MPEG4_AVC;
-   bool is_av1 = u_reduce_video_profile(enc->base.profile)
-                             == PIPE_VIDEO_FORMAT_AV1;
+   bool is_h264 = u_reduce_video_profile(enc->base.profile) == PIPE_VIDEO_FORMAT_MPEG4_AVC;
+   bool is_av1 = u_reduce_video_profile(enc->base.profile) == PIPE_VIDEO_FORMAT_AV1;
 
    RADEON_ENC_BEGIN(enc->cmd.ctx);
    RADEON_ENC_READWRITE(enc->dpb->buf, enc->dpb->domains, 0);
    RADEON_ENC_CS(enc->enc_pic.ctx_buf.num_reconstructed_pictures);
 
    for (i = 0; i < RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES; i++) {
-      rvcn_enc_reconstructed_picture_t *pic =
-                            &enc->enc_pic.ctx_buf.reconstructed_pictures[i];
+      rvcn_enc_reconstructed_picture_t *pic = &enc->enc_pic.ctx_buf.reconstructed_pictures[i];
       RADEON_ENC_READWRITE(enc->dpb->buf, enc->dpb->domains, 0);
       RADEON_ENC_CS(enc->enc_pic.ctx_buf.rec_luma_pitch);
       RADEON_ENC_READWRITE(enc->dpb->buf, enc->dpb->domains, 0);
@@ -197,8 +200,7 @@ static void radeon_enc_ctx(struct radeon_encoder *enc)
       RADEON_ENC_READWRITE(enc->dpb->buf, enc->dpb->domains, 0);
       RADEON_ENC_CS(0);
       RADEON_ENC_CS(swizzle_mode);
-      RADEON_ENC_READWRITE(enc->meta->buf, enc->meta->domains,
-                           pic->frame_context_buffer_offset);
+      RADEON_ENC_READWRITE(enc->meta->buf, enc->meta->domains, pic->frame_context_buffer_offset);
       if (is_h264) {
          RADEON_ENC_CS(pic->h264.colloc_buffer_offset);
          RADEON_ENC_CS(0);
@@ -214,7 +216,7 @@ static void radeon_enc_ctx(struct radeon_encoder *enc)
 
    for (int i = 0; i < RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES; i++) {
       rvcn_enc_reconstructed_picture_t *pic =
-                            &enc->enc_pic.ctx_buf.pre_encode_reconstructed_pictures[i];
+         &enc->enc_pic.ctx_buf.pre_encode_reconstructed_pictures[i];
       RADEON_ENC_READWRITE(enc->dpb->buf, enc->dpb->domains, 0);
       RADEON_ENC_CS(enc->enc_pic.ctx_buf.rec_luma_pitch);
       RADEON_ENC_READWRITE(enc->dpb->buf, enc->dpb->domains, 0);
@@ -222,8 +224,7 @@ static void radeon_enc_ctx(struct radeon_encoder *enc)
       RADEON_ENC_READWRITE(enc->dpb->buf, enc->dpb->domains, 0);
       RADEON_ENC_CS(0);
       RADEON_ENC_CS(swizzle_mode);
-      RADEON_ENC_READWRITE(enc->meta->buf, enc->meta->domains,
-                           pic->frame_context_buffer_offset);
+      RADEON_ENC_READWRITE(enc->meta->buf, enc->meta->domains, pic->frame_context_buffer_offset);
       if (is_h264) {
          RADEON_ENC_CS(pic->h264.colloc_buffer_offset);
          RADEON_ENC_CS(0);
@@ -246,13 +247,12 @@ static void radeon_enc_ctx(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_ctx_tier2(struct radeon_encoder *enc)
+static void
+radeon_enc_ctx_tier2(struct radeon_encoder *enc)
 {
    uint32_t num_refs = 0;
-   bool is_h264 = u_reduce_video_profile(enc->base.profile)
-                             == PIPE_VIDEO_FORMAT_MPEG4_AVC;
-   bool is_av1 = u_reduce_video_profile(enc->base.profile)
-                             == PIPE_VIDEO_FORMAT_AV1;
+   bool is_h264 = u_reduce_video_profile(enc->base.profile) == PIPE_VIDEO_FORMAT_MPEG4_AVC;
+   bool is_av1 = u_reduce_video_profile(enc->base.profile) == PIPE_VIDEO_FORMAT_AV1;
 
    for (uint32_t i = 0; i < RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES; i++) {
       if (enc->enc_pic.dpb_bufs[i]) {
@@ -279,9 +279,11 @@ static void radeon_enc_ctx_tier2(struct radeon_encoder *enc)
       struct si_texture *luma = enc->enc_pic.dpb_bufs[i]->luma;
       struct si_texture *chroma = enc->enc_pic.dpb_bufs[i]->chroma;
       struct si_resource *fcb = enc->enc_pic.dpb_bufs[i]->fcb;
-      RADEON_ENC_READWRITE(luma->buffer.buf, luma->buffer.domains, luma->surface.u.gfx9.surf_offset);
+      RADEON_ENC_READWRITE(luma->buffer.buf, luma->buffer.domains,
+                           luma->surface.u.gfx9.surf_offset);
       RADEON_ENC_CS(luma->surface.u.gfx9.surf_pitch);
-      RADEON_ENC_READWRITE(chroma->buffer.buf, chroma->buffer.domains, chroma->surface.u.gfx9.surf_offset);
+      RADEON_ENC_READWRITE(chroma->buffer.buf, chroma->buffer.domains,
+                           chroma->surface.u.gfx9.surf_offset);
       RADEON_ENC_CS(chroma->surface.u.gfx9.surf_pitch);
       RADEON_ENC_CS(0);
       RADEON_ENC_CS(0);
@@ -311,9 +313,11 @@ static void radeon_enc_ctx_tier2(struct radeon_encoder *enc)
       struct si_texture *luma = enc->enc_pic.dpb_bufs[i]->pre_luma;
       struct si_texture *chroma = enc->enc_pic.dpb_bufs[i]->pre_chroma;
       struct si_resource *fcb = enc->enc_pic.dpb_bufs[i]->pre_fcb;
-      RADEON_ENC_READWRITE(luma->buffer.buf, luma->buffer.domains, luma->surface.u.gfx9.surf_offset);
+      RADEON_ENC_READWRITE(luma->buffer.buf, luma->buffer.domains,
+                           luma->surface.u.gfx9.surf_offset);
       RADEON_ENC_CS(luma->surface.u.gfx9.surf_pitch);
-      RADEON_ENC_READWRITE(chroma->buffer.buf, chroma->buffer.domains, chroma->surface.u.gfx9.surf_offset);
+      RADEON_ENC_READWRITE(chroma->buffer.buf, chroma->buffer.domains,
+                           chroma->surface.u.gfx9.surf_offset);
       RADEON_ENC_CS(chroma->surface.u.gfx9.surf_pitch);
       RADEON_ENC_CS(0);
       RADEON_ENC_CS(0);
@@ -342,19 +346,19 @@ static void radeon_enc_ctx_tier2(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_ctx_override(struct radeon_encoder *enc)
+static void
+radeon_enc_ctx_override(struct radeon_encoder *enc)
 {
    RADEON_ENC_BEGIN(enc->cmd.ctx_override);
    for (int i = 0; i < RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES; i++) {
-      rvcn_enc_reconstructed_picture_t *pic =
-                            &enc->enc_pic.ctx_buf.reconstructed_pictures[i];
+      rvcn_enc_reconstructed_picture_t *pic = &enc->enc_pic.ctx_buf.reconstructed_pictures[i];
       RADEON_ENC_CS(pic->luma_offset);
       RADEON_ENC_CS(pic->chroma_offset);
       RADEON_ENC_CS(pic->chroma_v_offset);
    }
    for (int i = 0; i < RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES; i++) {
       rvcn_enc_reconstructed_picture_t *pic =
-                            &enc->enc_pic.ctx_buf.pre_encode_reconstructed_pictures[i];
+         &enc->enc_pic.ctx_buf.pre_encode_reconstructed_pictures[i];
       RADEON_ENC_CS(pic->luma_offset);
       RADEON_ENC_CS(pic->chroma_offset);
       RADEON_ENC_CS(pic->chroma_v_offset);
@@ -362,20 +366,22 @@ static void radeon_enc_ctx_override(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_metadata(struct radeon_encoder *enc)
+static void
+radeon_enc_metadata(struct radeon_encoder *enc)
 {
    if (!enc->meta)
       return;
 
    enc->enc_pic.metadata.two_pass_search_center_map_offset =
-               enc->enc_pic.ctx_buf.two_pass_search_center_map_offset;
+      enc->enc_pic.ctx_buf.two_pass_search_center_map_offset;
    RADEON_ENC_BEGIN(enc->cmd.metadata);
    RADEON_ENC_READWRITE(enc->meta->buf, enc->meta->domains, 0);
    RADEON_ENC_CS(enc->enc_pic.metadata.two_pass_search_center_map_offset);
    RADEON_ENC_END();
 }
 
-static void radeon_enc_output_format(struct radeon_encoder *enc)
+static void
+radeon_enc_output_format(struct radeon_encoder *enc)
 {
    enc->enc_pic.enc_output_format.output_chroma_subsampling = 0;
 
@@ -388,7 +394,8 @@ static void radeon_enc_output_format(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_rc_per_pic(struct radeon_encoder *enc)
+static void
+radeon_enc_rc_per_pic(struct radeon_encoder *enc)
 {
    RADEON_ENC_BEGIN(enc->cmd.rc_per_pic);
    RADEON_ENC_CS(enc->enc_pic.rc_per_pic.qp_i);
@@ -410,13 +417,13 @@ static void radeon_enc_rc_per_pic(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_encode_params_hevc(struct radeon_encoder *enc)
+static void
+radeon_enc_encode_params_hevc(struct radeon_encoder *enc)
 {
    enc->enc_pic.hevc_enc_params.lsm_reference_pictures_list_index = 0;
-   enc->enc_pic.hevc_enc_params.ref_list0[0] =
-            enc->enc_pic.enc_params.reference_picture_index;
+   enc->enc_pic.hevc_enc_params.ref_list0[0] = enc->enc_pic.enc_params.reference_picture_index;
    enc->enc_pic.hevc_enc_params.num_active_references_l0 =
-            (enc->enc_pic.enc_params.pic_type == RENCODE_PICTURE_TYPE_I) ? 0 : 1;
+      (enc->enc_pic.enc_params.pic_type == RENCODE_PICTURE_TYPE_I) ? 0 : 1;
 
    RADEON_ENC_BEGIN(enc->cmd.enc_params_hevc);
    RADEON_ENC_CS(enc->enc_pic.hevc_enc_params.ref_list0[0]);
@@ -427,7 +434,8 @@ static void radeon_enc_encode_params_hevc(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_encode_params_av1(struct radeon_encoder *enc)
+static void
+radeon_enc_encode_params_av1(struct radeon_encoder *enc)
 {
    RADEON_ENC_BEGIN(enc->cmd.enc_params_av1);
    for (int i = 0; i < RENCODE_AV1_REFS_PER_FRAME; i++)
@@ -438,7 +446,8 @@ static void radeon_enc_encode_params_av1(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_spec_misc_hevc(struct radeon_encoder *enc)
+static void
+radeon_enc_spec_misc_hevc(struct radeon_encoder *enc)
 {
    RADEON_ENC_BEGIN(enc->cmd.spec_misc_hevc);
    RADEON_ENC_CS(enc->enc_pic.hevc_spec_misc.log2_min_luma_coding_block_size_minus3);
@@ -458,8 +467,9 @@ static void radeon_enc_spec_misc_hevc(struct radeon_encoder *enc)
  * nb_tiles: number of tiles trying to partition
  * min_nb_sb: the minimum amount of sbs in a tile
  */
-bool radeon_enc_is_av1_uniform_tile (uint32_t nb_sb, uint32_t nb_tiles,
-                                     uint32_t min_nb_sb, struct tile_1d_layout *p)
+bool
+radeon_enc_is_av1_uniform_tile(uint32_t nb_sb, uint32_t nb_tiles, uint32_t min_nb_sb,
+                               struct tile_1d_layout *p)
 {
    if (!min_nb_sb)
       min_nb_sb = 1;
@@ -474,14 +484,14 @@ bool radeon_enc_is_av1_uniform_tile (uint32_t nb_sb, uint32_t nb_tiles,
          return false;
 
       /* if remainder exists it needs to larger than min_nb_sb */
-      if ((nb_remainder_sb && (nb_remainder_sb < min_nb_sb))
-         || ((nb_main_sb * nb_main_tile + nb_remainder_sb) != nb_sb)
-         || (nb_main_tile + !!(nb_remainder_sb) != nb_tiles))
+      if ((nb_remainder_sb && (nb_remainder_sb < min_nb_sb)) ||
+          ((nb_main_sb * nb_main_tile + nb_remainder_sb) != nb_sb) ||
+          (nb_main_tile + !!(nb_remainder_sb) != nb_tiles))
          return false;
 
-      p->nb_main_sb     = nb_main_sb;
-      p->nb_main_tile   = nb_main_tile;
-      p->nb_border_sb   = nb_remainder_sb;
+      p->nb_main_sb = nb_main_sb;
+      p->nb_main_tile = nb_main_tile;
+      p->nb_border_sb = nb_remainder_sb;
       p->nb_border_tile = !!(nb_remainder_sb);
 
       return true;
@@ -491,14 +501,15 @@ bool radeon_enc_is_av1_uniform_tile (uint32_t nb_sb, uint32_t nb_tiles,
    return false;
 }
 
-void radeon_enc_av1_tile_layout (uint32_t nb_sb, uint32_t nb_tiles, uint32_t min_nb_sb,
-                                 struct tile_1d_layout *p)
+void
+radeon_enc_av1_tile_layout(uint32_t nb_sb, uint32_t nb_tiles, uint32_t min_nb_sb,
+                           struct tile_1d_layout *p)
 {
    if (!min_nb_sb)
       min_nb_sb = 1;
 
    if (radeon_enc_is_av1_uniform_tile(nb_sb, nb_tiles, min_nb_sb, p))
-         p->uniform_tile_flag = true;
+      p->uniform_tile_flag = true;
    else {
       uint32_t nb_main_sb = nb_sb / nb_tiles;
 
@@ -515,9 +526,9 @@ void radeon_enc_av1_tile_layout (uint32_t nb_sb, uint32_t nb_tiles, uint32_t min
 
       p->uniform_tile_flag = false;
       if (nb_tiles <= 1) {
-         p->nb_main_sb     = nb_sb;
-         p->nb_main_tile   = 1;
-         p->nb_border_sb   = 0;
+         p->nb_main_sb = nb_sb;
+         p->nb_main_tile = 1;
+         p->nb_border_sb = 0;
          p->nb_border_tile = 0;
       } else {
          uint32_t nb_remainder_sb = nb_sb % nb_tiles;
@@ -538,9 +549,9 @@ void radeon_enc_av1_tile_layout (uint32_t nb_sb, uint32_t nb_tiles, uint32_t min
 }
 
 /* num_tile_cols and num_tile_rows will be changed if not fit */
-static void radeon_enc_av1_tile_default(struct radeon_encoder *enc,
-                                        uint32_t *num_tile_cols,
-                                        uint32_t *num_tile_rows)
+static void
+radeon_enc_av1_tile_default(struct radeon_encoder *enc, uint32_t *num_tile_cols,
+                            uint32_t *num_tile_rows)
 {
    struct tile_1d_layout tile_layout;
    uint32_t i;
@@ -557,13 +568,13 @@ static void radeon_enc_av1_tile_default(struct radeon_encoder *enc,
    uint32_t max_tile_ares_in_sb = 0;
    uint32_t max_tile_height_in_sb = 0;
    uint32_t min_log2_tiles_width_in_sb =
-                     radeon_enc_av1_tile_log2(max_tile_width_in_sb, frame_width_in_sb);
-   uint32_t min_log2_tiles = MAX2(min_log2_tiles_width_in_sb,
-                     radeon_enc_av1_tile_log2(max_tile_area_sb,
-                                              frame_width_in_sb * frame_height_in_sb));
+      radeon_enc_av1_tile_log2(max_tile_width_in_sb, frame_width_in_sb);
+   uint32_t min_log2_tiles =
+      MAX2(min_log2_tiles_width_in_sb,
+           radeon_enc_av1_tile_log2(max_tile_area_sb, frame_width_in_sb * frame_height_in_sb));
 
-   radeon_enc_av1_tile_layout(frame_width_in_sb, *num_tile_cols,
-                              min_tile_width_in_sb, &tile_layout);
+   radeon_enc_av1_tile_layout(frame_width_in_sb, *num_tile_cols, min_tile_width_in_sb,
+                              &tile_layout);
 
    *num_tile_cols = tile_layout.nb_main_tile + tile_layout.nb_border_tile;
    uniform_col = tile_layout.uniform_tile_flag;
@@ -579,14 +590,12 @@ static void radeon_enc_av1_tile_default(struct radeon_encoder *enc,
    }
 
    if (min_log2_tiles)
-      max_tile_ares_in_sb = (frame_width_in_sb * frame_height_in_sb)
-                                             >> (min_log2_tiles + 1);
+      max_tile_ares_in_sb = (frame_width_in_sb * frame_height_in_sb) >> (min_log2_tiles + 1);
    else
       max_tile_ares_in_sb = frame_width_in_sb * frame_height_in_sb;
 
    max_tile_height_in_sb = DIV_ROUND_UP(max_tile_ares_in_sb, widest_tiles_in_sb);
-   *num_tile_rows = MAX2(*num_tile_rows,
-                         DIV_ROUND_UP(frame_height_in_sb, max_tile_height_in_sb));
+   *num_tile_rows = MAX2(*num_tile_rows, DIV_ROUND_UP(frame_height_in_sb, max_tile_height_in_sb));
 
    radeon_enc_av1_tile_layout(frame_height_in_sb, *num_tile_rows, 1, &tile_layout);
    *num_tile_rows = tile_layout.nb_main_tile + tile_layout.nb_border_tile;
@@ -615,7 +624,8 @@ static void radeon_enc_av1_tile_default(struct radeon_encoder *enc,
    }
 }
 
-static void radeon_enc_tile_config_av1(struct radeon_encoder *enc)
+static void
+radeon_enc_tile_config_av1(struct radeon_encoder *enc)
 {
    /* It needs to check if the input tile setting meet the current capability
     * or not, if not then regenerate the setting, if needed at the corresponding
@@ -632,24 +642,21 @@ static void radeon_enc_tile_config_av1(struct radeon_encoder *enc)
    uint32_t min_tile_num_in_width = DIV_ROUND_UP(frame_width_in_sb, max_tile_width_in_sb);
    uint32_t num_tile_cols, num_tile_rows;
 
-   num_tile_cols = CLAMP(p_config->num_tile_cols,
-                         MAX2(1, min_tile_num_in_width),
+   num_tile_cols = CLAMP(p_config->num_tile_cols, MAX2(1, min_tile_num_in_width),
                          MIN2(RENCODE_AV1_TILE_CONFIG_MAX_NUM_COLS, max_tile_num_in_width));
    /* legacy way of splitting tiles, if width is less than or equal to 64 sbs, it cannot be
     * split */
    if (enc->enc_pic.av1_tile_splitting_legacy_flag)
       num_tile_cols = (frame_width_in_sb <= 64) ? 1 : num_tile_cols;
 
-   num_tile_rows = CLAMP(p_config->num_tile_rows,
-                         1, RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS);
+   num_tile_rows = CLAMP(p_config->num_tile_rows, 1, RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS);
 
    p_config->apply_app_setting = false;
 
    /* if no adjust necessary then use user's setting */
-   if (num_tile_rows == p_config->num_tile_rows &&
-       num_tile_cols == p_config->num_tile_cols) {
+   if (num_tile_rows == p_config->num_tile_rows && num_tile_cols == p_config->num_tile_cols) {
       for (i = 0; i < num_tile_cols; i++) {
-        if (p_config->tile_widths[i] <= min_tile_width_in_sb)
+         if (p_config->tile_widths[i] <= min_tile_width_in_sb)
             break;
       }
       if (i == num_tile_cols)
@@ -677,12 +684,11 @@ static void radeon_enc_tile_config_av1(struct radeon_encoder *enc)
       RADEON_ENC_CS(p_config->tile_widths[i]);
    for (i = 0; i < RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS; i++)
       RADEON_ENC_CS(p_config->tile_height[i]);
-   p_config->num_tile_groups = MIN2(p_config->num_tile_groups,
-                                    p_config->num_tile_cols * p_config->num_tile_rows);
+   p_config->num_tile_groups =
+      MIN2(p_config->num_tile_groups, p_config->num_tile_cols * p_config->num_tile_rows);
    RADEON_ENC_CS(p_config->num_tile_groups);
-   for (i = 0;
-        i < RENCODE_AV1_TILE_CONFIG_MAX_NUM_COLS * RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS;
-        i++ ) {
+   for (i = 0; i < RENCODE_AV1_TILE_CONFIG_MAX_NUM_COLS * RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS;
+        i++) {
       RADEON_ENC_CS(p_config->tile_groups[i].start);
       RADEON_ENC_CS(p_config->tile_groups[i].end);
    }
@@ -692,7 +698,8 @@ static void radeon_enc_tile_config_av1(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_av1_tile_info(struct radeon_encoder *enc, struct radeon_bitstream *bs)
+static void
+radeon_enc_av1_tile_info(struct radeon_encoder *enc, struct radeon_bitstream *bs)
 {
    rvcn_enc_av1_tile_config_t *p_config = &enc->enc_pic.av1_tile_config;
    uint32_t i = 0;
@@ -701,8 +708,8 @@ static void radeon_enc_av1_tile_info(struct radeon_encoder *enc, struct radeon_b
    uint32_t maxTileWidthSb = RENCODE_AV1_MAX_TILE_WIDTH >> 6;
    uint32_t maxTileAreaSb = RENCODE_AV1_MAX_TILE_AREA >> (2 * 6);
    uint32_t minLog2TileCols = radeon_enc_av1_tile_log2(maxTileWidthSb, sbCols);
-   uint32_t minLog2Tiles = MAX2(minLog2TileCols,
-                                radeon_enc_av1_tile_log2(maxTileAreaSb, sbRows * sbCols));
+   uint32_t minLog2Tiles =
+      MAX2(minLog2TileCols, radeon_enc_av1_tile_log2(maxTileAreaSb, sbRows * sbCols));
    uint32_t maxLog2TileCols = radeon_enc_av1_tile_log2(1, MIN2(sbCols, 64));
    uint32_t maxLog2TileRows = radeon_enc_av1_tile_log2(1, MIN2(sbRows, 64));
    uint32_t TileColsLog2, TileRowsLog2;
@@ -742,7 +749,7 @@ static void radeon_enc_av1_tile_info(struct radeon_encoder *enc, struct radeon_b
          maxWidthInSb = MIN2(sbCols - startSb, maxTileWidthSb);
          radeon_bs_code_ns(bs, p_config->tile_widths[i] - 1, maxWidthInSb);
          startSb += p_config->tile_widths[i];
-         widestTileSb = MAX2( p_config->tile_widths[i], widestTileSb);
+         widestTileSb = MAX2(p_config->tile_widths[i], widestTileSb);
       }
 
       if (minLog2Tiles > 0)
@@ -750,7 +757,7 @@ static void radeon_enc_av1_tile_info(struct radeon_encoder *enc, struct radeon_b
       else
          maxTileAreaSb = sbRows * sbCols;
 
-      maxTileHeightSb = MAX2( maxTileAreaSb / widestTileSb, 1);
+      maxTileHeightSb = MAX2(maxTileAreaSb / widestTileSb, 1);
       startSb = 0;
 
       for (i = 0; i < p_config->num_tile_rows; i++) {
@@ -761,7 +768,8 @@ static void radeon_enc_av1_tile_info(struct radeon_encoder *enc, struct radeon_b
    }
 
    if (TileColsLog2 > 0 || TileRowsLog2 > 0) {
-      radeon_enc_av1_bs_instruction_type(enc, bs, RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_CONTEXT_UPDATE_TILE_ID, 0);
+      radeon_enc_av1_bs_instruction_type(
+         enc, bs, RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_CONTEXT_UPDATE_TILE_ID, 0);
 
       radeon_enc_av1_bs_instruction_type(enc, bs, RENCODE_AV1_BITSTREAM_INSTRUCTION_COPY, 0);
 
@@ -769,15 +777,17 @@ static void radeon_enc_av1_tile_info(struct radeon_encoder *enc, struct radeon_b
    }
 }
 
-static void radeon_enc_av1_write_delta_q(struct radeon_bitstream *bs, int32_t q)
+static void
+radeon_enc_av1_write_delta_q(struct radeon_bitstream *bs, int32_t q)
 {
    radeon_bs_code_fixed_bits(bs, !!(q), 1);
 
    if (q)
-      radeon_bs_code_fixed_bits(bs, q, ( 1 + 6 ));
+      radeon_bs_code_fixed_bits(bs, q, (1 + 6));
 }
 
-static void radeon_enc_av1_quantization_params(struct radeon_encoder *enc, struct radeon_bitstream *bs)
+static void
+radeon_enc_av1_quantization_params(struct radeon_encoder *enc, struct radeon_bitstream *bs)
 {
    rvcn_enc_av1_spec_misc_t *p = &enc->enc_pic.av1_spec_misc;
 
@@ -803,7 +813,8 @@ static void radeon_enc_av1_quantization_params(struct radeon_encoder *enc, struc
    radeon_bs_code_fixed_bits(bs, 0, 1);
 }
 
-static int32_t radeon_enc_av1_get_relative_dist(struct radeon_encoder *enc, uint32_t a, uint32_t b)
+static int32_t
+radeon_enc_av1_get_relative_dist(struct radeon_encoder *enc, uint32_t a, uint32_t b)
 {
    uint32_t diff = a - b;
    uint32_t m = 1 << (enc->enc_pic.av1.desc->seq.order_hint_bits - 1);
@@ -811,27 +822,30 @@ static int32_t radeon_enc_av1_get_relative_dist(struct radeon_encoder *enc, uint
    return diff;
 }
 
-bool radeon_enc_av1_skip_mode_allowed(struct radeon_encoder *enc, uint32_t frames[2])
+bool
+radeon_enc_av1_skip_mode_allowed(struct radeon_encoder *enc, uint32_t frames[2])
 {
    if (enc->enc_pic.frame_type == PIPE_AV1_ENC_FRAME_TYPE_KEY ||
        enc->enc_pic.frame_type == PIPE_AV1_ENC_FRAME_TYPE_INTRA_ONLY ||
-       !enc->enc_pic.av1.compound ||
-       !enc->enc_pic.av1.desc->seq.seq_bits.enable_order_hint)
+       !enc->enc_pic.av1.compound || !enc->enc_pic.av1.desc->seq.seq_bits.enable_order_hint)
       return false;
 
    int32_t forward_idx = -1, backward_idx = -1;
    uint32_t forward_hint = 0, backward_hint = 0;
 
    for (uint32_t i = 0; i < RENCODE_AV1_REFS_PER_FRAME; i++) {
-      uint32_t ref_hint = enc->enc_pic.av1.desc->dpb[enc->enc_pic.av1.desc->dpb_ref_frame_idx[i]].order_hint;
-      int32_t dist = radeon_enc_av1_get_relative_dist(enc, ref_hint, enc->enc_pic.av1.desc->order_hint);
+      uint32_t ref_hint =
+         enc->enc_pic.av1.desc->dpb[enc->enc_pic.av1.desc->dpb_ref_frame_idx[i]].order_hint;
+      int32_t dist =
+         radeon_enc_av1_get_relative_dist(enc, ref_hint, enc->enc_pic.av1.desc->order_hint);
       if (dist < 0) {
          if (forward_idx < 0 || radeon_enc_av1_get_relative_dist(enc, ref_hint, forward_hint) > 0) {
             forward_idx = i;
             forward_hint = ref_hint;
          }
       } else if (dist > 0) {
-         if (backward_idx < 0 || radeon_enc_av1_get_relative_dist(enc, ref_hint, backward_hint) < 0) {
+         if (backward_idx < 0 ||
+             radeon_enc_av1_get_relative_dist(enc, ref_hint, backward_hint) < 0) {
             backward_idx = i;
             backward_hint = ref_hint;
          }
@@ -851,9 +865,11 @@ bool radeon_enc_av1_skip_mode_allowed(struct radeon_encoder *enc, uint32_t frame
    uint32_t second_forward_hint;
 
    for (uint32_t i = 0; i < RENCODE_AV1_REFS_PER_FRAME; i++) {
-      uint32_t ref_hint = enc->enc_pic.av1.desc->dpb[enc->enc_pic.av1.desc->dpb_ref_frame_idx[i]].order_hint;
+      uint32_t ref_hint =
+         enc->enc_pic.av1.desc->dpb[enc->enc_pic.av1.desc->dpb_ref_frame_idx[i]].order_hint;
       if (radeon_enc_av1_get_relative_dist(enc, ref_hint, forward_hint) < 0) {
-         if (second_forward_idx < 0 || radeon_enc_av1_get_relative_dist(enc, ref_hint, second_forward_hint) > 0) {
+         if (second_forward_idx < 0 ||
+             radeon_enc_av1_get_relative_dist(enc, ref_hint, second_forward_hint) > 0) {
             second_forward_idx = i;
             second_forward_hint = ref_hint;
          }
@@ -868,7 +884,9 @@ bool radeon_enc_av1_skip_mode_allowed(struct radeon_encoder *enc, uint32_t frame
    return true;
 }
 
-static void radeon_enc_av1_frame_header(struct radeon_encoder *enc, struct radeon_bitstream *bs, bool frame_header)
+static void
+radeon_enc_av1_frame_header(struct radeon_encoder *enc, struct radeon_bitstream *bs,
+                            bool frame_header)
 {
    bool frame_is_intra = enc->enc_pic.frame_type == PIPE_AV1_ENC_FRAME_TYPE_KEY ||
                          enc->enc_pic.frame_type == PIPE_AV1_ENC_FRAME_TYPE_INTRA_ONLY;
@@ -884,9 +902,11 @@ static void radeon_enc_av1_frame_header(struct radeon_encoder *enc, struct radeo
    /*  delta_q_params  */
    radeon_enc_av1_bs_instruction_type(enc, bs, RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_Q_PARAMS, 0);
    /*  delta_lf_params  */
-   radeon_enc_av1_bs_instruction_type(enc, bs, RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_LF_PARAMS, 0);
+   radeon_enc_av1_bs_instruction_type(enc, bs, RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_LF_PARAMS,
+                                      0);
    /*  loop_filter_params  */
-   radeon_enc_av1_bs_instruction_type(enc, bs, RENCODE_AV1_BITSTREAM_INSTRUCTION_LOOP_FILTER_PARAMS, 0);
+   radeon_enc_av1_bs_instruction_type(enc, bs, RENCODE_AV1_BITSTREAM_INSTRUCTION_LOOP_FILTER_PARAMS,
+                                      0);
    /*  cdef_params  */
    radeon_enc_av1_bs_instruction_type(enc, bs, RENCODE_AV1_BITSTREAM_INSTRUCTION_CDEF_PARAMS, 0);
    /*  lr_params  */
@@ -913,7 +933,8 @@ static void radeon_enc_av1_frame_header(struct radeon_encoder *enc, struct radeo
    /*  film_grain_params() */
 }
 
-static void radeon_enc_obu_instruction(struct radeon_encoder *enc)
+static void
+radeon_enc_obu_instruction(struct radeon_encoder *enc)
 {
    bool frame_header = !enc->enc_pic.av1.desc->enable_frame_obu;
    struct radeon_bitstream bs;
@@ -922,15 +943,15 @@ static void radeon_enc_obu_instruction(struct radeon_encoder *enc)
 
    RADEON_ENC_BEGIN(enc->cmd.bitstream_instruction_av1);
 
-   radeon_enc_av1_bs_instruction_type(enc, &bs,
-         RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_START,
-            frame_header ? RENCODE_OBU_START_TYPE_FRAME_HEADER
-                         : RENCODE_OBU_START_TYPE_FRAME);
+   radeon_enc_av1_bs_instruction_type(
+      enc, &bs, RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_START,
+      frame_header ? RENCODE_OBU_START_TYPE_FRAME_HEADER : RENCODE_OBU_START_TYPE_FRAME);
 
    radeon_enc_av1_frame_header(enc, &bs, frame_header);
 
    if (!frame_header)
-      radeon_enc_av1_bs_instruction_type(enc, &bs, RENCODE_AV1_BITSTREAM_INSTRUCTION_TILE_GROUP_OBU, 0);
+      radeon_enc_av1_bs_instruction_type(enc, &bs, RENCODE_AV1_BITSTREAM_INSTRUCTION_TILE_GROUP_OBU,
+                                         0);
 
    radeon_enc_av1_bs_instruction_type(enc, &bs, RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_END, 0);
 
@@ -941,12 +962,14 @@ static void radeon_enc_obu_instruction(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-static void radeon_enc_session_init(struct radeon_encoder *enc)
+static void
+radeon_enc_session_init(struct radeon_encoder *enc)
 {
    enc->enc_pic.session_init.slice_output_enabled = 0;
    enc->enc_pic.session_init.display_remote = 0;
    enc->enc_pic.session_init.pre_encode_mode = enc->enc_pic.quality_modes.pre_encode_mode;
-   enc->enc_pic.session_init.pre_encode_chroma_enabled = !!(enc->enc_pic.quality_modes.pre_encode_mode);
+   enc->enc_pic.session_init.pre_encode_chroma_enabled =
+      !!(enc->enc_pic.quality_modes.pre_encode_mode);
 
    RADEON_ENC_BEGIN(enc->cmd.session_init);
    RADEON_ENC_CS(enc->enc_pic.session_init.encode_standard);
@@ -962,7 +985,8 @@ static void radeon_enc_session_init(struct radeon_encoder *enc)
    RADEON_ENC_END();
 }
 
-void radeon_enc_5_0_init(struct radeon_encoder *enc)
+void
+radeon_enc_5_0_init(struct radeon_encoder *enc)
 {
    struct si_screen *sscreen = (struct si_screen *)enc->screen;
    uint32_t minor_version;
@@ -997,10 +1021,9 @@ void radeon_enc_5_0_init(struct radeon_encoder *enc)
       enc->encode_params_codec_spec = radeon_enc_encode_params_av1;
    }
 
-   minor_version =
-      MIN2(sscreen->info.vcn_enc_minor_version, RENCODE_FW_INTERFACE_MINOR_VERSION);
+   minor_version = MIN2(sscreen->info.vcn_enc_minor_version, RENCODE_FW_INTERFACE_MINOR_VERSION);
 
    enc->enc_pic.session_info.interface_version =
       ((RENCODE_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |
-      (minor_version << RENCODE_IF_MINOR_VERSION_SHIFT));
+       (minor_version << RENCODE_IF_MINOR_VERSION_SHIFT));
 }

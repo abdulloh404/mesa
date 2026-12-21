@@ -11,11 +11,11 @@
 #include "tests/si_tests.h"
 
 #include "driver_ddebug/dd_util.h"
-#include "si_public.h"
 #include "util/u_memory.h"
 #include "util/u_suballoc.h"
 #include "util/u_upload_mgr.h"
 #include "util/xmlconfig.h"
+#include "si_public.h"
 
 #if AMD_LLVM_AVAILABLE
 #include "ac_llvm_util.h"
@@ -45,7 +45,8 @@ static const struct debug_named_value radeonsi_debug_options[] = {
    {"shadowregs", DBG(SHADOW_REGS), "Enable CP register shadowing."},
    {"userqnoshadowregs", DBG(USERQ_NO_SHADOW_REGS), "Disable register shadowing in userqueue."},
    {"nofastdlist", DBG(NO_FAST_DISPLAY_LIST), "Disable fast display lists"},
-   {"nodmashaders", DBG(NO_DMA_SHADERS), "Disable uploading shaders via CP DMA and map them directly."},
+   {"nodmashaders", DBG(NO_DMA_SHADERS),
+    "Disable uploading shaders via CP DMA and map them directly."},
    {"ibcachesflush", DBG(IB_CACHES_FLUSH), "Flush all caches at the beginning of IBs."},
    {"bo_history", DBG(BO_HISTORY), "Logs BO VA operations and CS flushes."},
    {"bo_all", DBG(BO_LIST_ALL), "Always add all BOs to CS."},
@@ -65,7 +66,8 @@ static const struct debug_named_value radeonsi_debug_options[] = {
    {"notiling", DBG(NO_TILING), "Disable tiling"},
    {"nodisplaytiling", DBG(NO_DISPLAY_TILING), "Disable display tiling"},
    {"nodisplaydcc", DBG(NO_DISPLAY_DCC), "Disable display DCC"},
-   {"noexporteddcc", DBG(NO_EXPORTED_DCC), "Disable DCC for all exported buffers (via DMABUF, etc.)"},
+   {"noexporteddcc", DBG(NO_EXPORTED_DCC),
+    "Disable DCC for all exported buffers (via DMABUF, etc.)"},
    {"nodcc", DBG(NO_DCC), "Disable DCC."},
    {"nodccclear", DBG(NO_DCC_CLEAR), "Disable DCC fast clear."},
    {"nodccstore", DBG(NO_DCC_STORE), "Disable DCC stores"},
@@ -73,15 +75,20 @@ static const struct debug_named_value radeonsi_debug_options[] = {
    {"nodccmsaa", DBG(NO_DCC_MSAA), "Disable DCC for MSAA"},
    {"nofmask", DBG(NO_FMASK), "Disable MSAA compression"},
 
-   {"forcegfxblit", DBG(FORCE_GFX_BLIT), "Force the use of fragment shaders for image clears, copies, blits, and resolve."},
-   {"forcecomputeblit", DBG(FORCE_COMPUTE_BLIT), "Force the use of compute shaders for image clears, copies, blits, and resolve."},
-   {"forcefastclear", DBG(FORCE_FAST_CLEAR), "Force the use of image \"fast clear\" when possible. For debug only."},
+   {"forcegfxblit", DBG(FORCE_GFX_BLIT),
+    "Force the use of fragment shaders for image clears, copies, blits, and resolve."},
+   {"forcecomputeblit", DBG(FORCE_COMPUTE_BLIT),
+    "Force the use of compute shaders for image clears, copies, blits, and resolve."},
+   {"forcefastclear", DBG(FORCE_FAST_CLEAR),
+    "Force the use of image \"fast clear\" when possible. For debug only."},
 
-   {"extra_md", DBG(EXTRA_METADATA), "Set UMD metadata for all textures and with additional fields for umr"},
+   {"extra_md", DBG(EXTRA_METADATA),
+    "Set UMD metadata for all textures and with additional fields for umr"},
 
    {"tmz", DBG(TMZ), "Force allocation of scanout/depth/stencil buffer as encrypted"},
    {"sqtt", DBG(SQTT), "Enable SQTT"},
-   {"export_modifier", DBG(EXPORT_MODIFIER), "Export real modifier instead of DRM_FORMAT_MOD_INVALID"},
+   {"export_modifier", DBG(EXPORT_MODIFIER),
+    "Export real modifier instead of DRM_FORMAT_MOD_INVALID"},
 
    {"userqjoblog", DBG(USERQ_JOB_LOG), "Log more informations when using userq"},
 
@@ -89,22 +96,24 @@ static const struct debug_named_value radeonsi_debug_options[] = {
    {"safer", DBG(SAFER), "Disable basic and medium optimizations"},
    {"safest", DBG(SAFEST), "Disable all optimizations"},
 
-   {"use_radeon", DBG(USE_RADEON), "Allow using the deprecated radeon kernel module on GFX6-7 (GCN 1-2)"},
+   {"use_radeon", DBG(USE_RADEON),
+    "Allow using the deprecated radeon kernel module on GFX6-7 (GCN 1-2)"},
 
    DEBUG_NAMED_VALUE_END /* must be last */
 };
 
-bool si_virtgpu_probe_nctx(int fd, const struct virgl_renderer_capset_drm *caps)
+bool
+si_virtgpu_probe_nctx(int fd, const struct virgl_renderer_capset_drm *caps)
 {
-   #ifdef HAVE_AMDGPU_VIRTIO
+#ifdef HAVE_AMDGPU_VIRTIO
    return caps->context_type == VIRTGPU_DRM_CONTEXT_AMDGPU;
-   #else
+#else
    return false;
-   #endif
+#endif
 }
 
-static bool si_is_resource_busy(struct pipe_screen *screen, struct pipe_resource *resource,
-                                unsigned usage)
+static bool
+si_is_resource_busy(struct pipe_screen *screen, struct pipe_resource *resource, unsigned usage)
 {
    struct radeon_winsys *ws = ((struct si_screen *)screen)->ws;
 
@@ -113,11 +122,11 @@ static bool si_is_resource_busy(struct pipe_screen *screen, struct pipe_resource
                             * If mapping for read, we only need to wait for writes.
                             */
                            (usage & PIPE_MAP_WRITE ? RADEON_USAGE_READWRITE : RADEON_USAGE_WRITE) |
-                           RADEON_USAGE_DISALLOW_SLOW_REPLY);
+                              RADEON_USAGE_DISALLOW_SLOW_REPLY);
 }
 
-static struct pipe_context *si_pipe_create_context(struct pipe_screen *screen, void *priv,
-                                                   unsigned flags)
+static struct pipe_context *
+si_pipe_create_context(struct pipe_screen *screen, void *priv, unsigned flags)
 {
    struct si_screen *sscreen = (struct si_screen *)screen;
    struct pipe_context *ctx;
@@ -144,11 +153,9 @@ static struct pipe_context *si_pipe_create_context(struct pipe_screen *screen, v
    /* Use asynchronous flushes only on amdgpu, since the radeon
     * implementation for fence_server_sync is incomplete. */
    struct pipe_context *tc =
-      threaded_context_create(ctx, &sscreen->pool_transfers,
-                              si_replace_buffer_storage,
+      threaded_context_create(ctx, &sscreen->pool_transfers, si_replace_buffer_storage,
                               &(struct threaded_context_options){
-                                 .create_fence = sscreen->info.is_amdgpu ?
-                                       si_create_fence : NULL,
+                                 .create_fence = sscreen->info.is_amdgpu ? si_create_fence : NULL,
                                  .is_resource_busy = si_is_resource_busy,
                                  .driver_calls_flush_notify = true,
                                  .unsynchronized_create_fence_fd = true,
@@ -164,7 +171,8 @@ static struct pipe_context *si_pipe_create_context(struct pipe_screen *screen, v
 /*
  * pipe_screen
  */
-void si_destroy_screen(struct pipe_screen *pscreen)
+void
+si_destroy_screen(struct pipe_screen *pscreen)
 {
    struct si_screen *sscreen = (struct si_screen *)pscreen;
 
@@ -175,7 +183,7 @@ void si_destroy_screen(struct pipe_screen *pscreen)
       mtx_lock(&sscreen->aux_contexts[i].lock);
 
       if (sscreen->aux_contexts[i].ctx) {
-         struct si_context *saux = (struct si_context*)sscreen->aux_contexts[i].ctx;
+         struct si_context *saux = (struct si_context *)sscreen->aux_contexts[i].ctx;
          struct u_log_context *aux_log = saux->log;
          if (aux_log) {
             saux->b.set_log_context(&saux->b, NULL);
@@ -202,9 +210,9 @@ void si_destroy_screen(struct pipe_screen *pscreen)
    FREE(sscreen);
 }
 
-static struct pipe_screen *radeonsi_screen_create_impl(struct radeon_winsys *ws,
-                                                       const struct pipe_screen_config *config,
-                                                       uint64_t debug_flags)
+static struct pipe_screen *
+radeonsi_screen_create_impl(struct radeon_winsys *ws, const struct pipe_screen_config *config,
+                            uint64_t debug_flags)
 {
    struct si_screen *sscreen = CALLOC_STRUCT(si_screen);
 
@@ -231,8 +239,7 @@ static struct pipe_screen *radeonsi_screen_create_impl(struct radeon_winsys *ws,
 
    sscreen->debug_flags = debug_flags;
 
-   if ((sscreen->debug_flags & DBG(TMZ)) &&
-       !sscreen->info.has_tmz_support) {
+   if ((sscreen->debug_flags & DBG(TMZ)) && !sscreen->info.has_tmz_support) {
       fprintf(stderr, "radeonsi: requesting TMZ features but TMZ is not supported\n");
       FREE(sscreen);
       return NULL;
@@ -276,14 +283,15 @@ static struct pipe_screen *radeonsi_screen_create_impl(struct radeon_winsys *ws,
    return &sscreen->b;
 }
 
-struct pipe_screen *radeonsi_screen_create(int fd, const struct pipe_screen_config *config)
+struct pipe_screen *
+radeonsi_screen_create(int fd, const struct pipe_screen_config *config)
 {
    struct radeon_winsys *rw = NULL;
    drmVersionPtr version;
 
    version = drmGetVersion(fd);
    if (!version)
-     return NULL;
+      return NULL;
 
 #if AMD_LLVM_AVAILABLE
    /* LLVM must be initialized before util_queue because both u_queue and LLVM call atexit,
@@ -296,7 +304,7 @@ struct pipe_screen *radeonsi_screen_create(int fd, const struct pipe_screen_conf
 #endif
 
    driParseConfigFiles(config->options, config->options_info,
-                       &(driConfigFileParseParams) { .driverName = "radeonsi" });
+                       &(driConfigFileParseParams){.driverName = "radeonsi"});
 
    uint64_t debug_flags = debug_get_flags_option("R600_DEBUG", radeonsi_debug_options, 0);
    debug_flags |= debug_get_flags_option("AMD_DEBUG", radeonsi_debug_options, 0);
@@ -342,15 +350,16 @@ struct pipe_screen *radeonsi_screen_create(int fd, const struct pipe_screen_conf
       switch (version->version_major) {
       case 2:
          mesa_logw(
-            "Support of the radeon kernel module is disabled and will be removed in a future release.\n"
+            "Support of the radeon kernel module is disabled and will be removed in a future "
+            "release.\n"
             "Switching to the amdgpu kernel module is recommended (default since Linux 7.1).\n"
             "If you experience bugs with the amdgpu module, please report here:\n"
             "   https://gitlab.freedesktop.org/drm/amd/-/work_items\n");
          if (debug_flags & DBG(USE_RADEON)) {
             rw = radeon_drm_winsys_create(fd, config, radeonsi_screen_create_impl, debug_flags);
          } else {
-            printf(
-               "If you want to keep using radeon, use the AMD_DEBUG=use_radeon environment variable.\n");
+            printf("If you want to keep using radeon, use the AMD_DEBUG=use_radeon environment "
+                   "variable.\n");
          }
          break;
       case 3:

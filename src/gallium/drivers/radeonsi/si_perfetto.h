@@ -9,19 +9,19 @@
 
 #include <stdint.h>
 
-#include "util/perf/u_trace.h"
 #include "amd/common/ac_gpu_info.h"
+#include "util/perf/u_trace.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Perfetto collects TracePackets from the application and/or drivers. It is the root object of a 
+/* Perfetto collects TracePackets from the application and/or drivers. It is the root object of a
  * Perfetto trace. A Perfetto trace is a linear sequence of TracePackets.
- * TracePackets contains timestamp and timestamp_clock_id along with lots of other data 
+ * TracePackets contains timestamp and timestamp_clock_id along with lots of other data
  * like gpu_counter_event and gpu_render_stage_event.
  * gpu_render_stage_event contains data such as event_id, duration, gpu_id, stage_iid, context etc.
- * So a render stage can be named as "draw" which will collect start timestamp and end timestamp 
+ * So a render stage can be named as "draw" which will collect start timestamp and end timestamp
  * along with other payload data of each draw call from OpenGL
  */
 
@@ -134,16 +134,17 @@ void si_ds_flush_data_fini(struct si_ds_flush_data *data);
 
 #ifdef HAVE_PERFETTO
 uint64_t si_ds_begin_submit(struct si_ds_queue *queue);
-void si_ds_end_submit(struct si_ds_queue *queue,
-                         uint64_t start_ts);
+void si_ds_end_submit(struct si_ds_queue *queue, uint64_t start_ts);
 
 #else
-static inline uint64_t si_ds_begin_submit(struct si_ds_queue *queue)
+static inline uint64_t
+si_ds_begin_submit(struct si_ds_queue *queue)
 {
    return 0;
 }
 
-static inline void si_ds_end_submit(struct si_ds_queue *queue, uint64_t start_ts)
+static inline void
+si_ds_end_submit(struct si_ds_queue *queue, uint64_t start_ts)
 {
 }
 

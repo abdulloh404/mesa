@@ -2,11 +2,11 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_shader_internal.h"
 #include "nir_builder.h"
+#include "si_shader_internal.h"
 
-static bool clamp_shadow_comparison_value(nir_builder *b, nir_tex_instr *tex,
-                                          void *state)
+static bool
+clamp_shadow_comparison_value(nir_builder *b, nir_tex_instr *tex, void *state)
 {
    if (!tex->is_shadow || tex->op == nir_texop_lod)
       return false;
@@ -32,7 +32,8 @@ static bool clamp_shadow_comparison_value(nir_builder *b, nir_tex_instr *tex,
    return true;
 }
 
-bool si_nir_clamp_shadow_comparison_value(nir_shader *nir)
+bool
+si_nir_clamp_shadow_comparison_value(nir_shader *nir)
 {
    /* Section 8.23.1 (Depth Texture Comparison Mode) of the
     * OpenGL 4.5 spec says:
@@ -46,6 +47,5 @@ bool si_nir_clamp_shadow_comparison_value(nir_shader *nir)
     * Z24 anymore. Do it manually here for GFX8-9; GFX10 has
     * an explicitly clamped 32-bit float format.
     */
-   return nir_shader_tex_pass(nir, clamp_shadow_comparison_value,
-                              nir_metadata_control_flow, NULL);
+   return nir_shader_tex_pass(nir, clamp_shadow_comparison_value, nir_metadata_control_flow, NULL);
 }

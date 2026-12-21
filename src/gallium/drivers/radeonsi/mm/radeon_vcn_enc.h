@@ -9,44 +9,44 @@
 #ifndef _RADEON_VCN_ENC_H
 #define _RADEON_VCN_ENC_H
 
+#include "pipe/p_video_codec.h"
 #include "ac_vcn.h"
 #include "radeon_bitstream.h"
-#include "pipe/p_video_codec.h"
 
 #include "ac_vcn_enc.h"
 
 #define RADEON_ENC_CS(value) (enc->cs.current.buf[enc->cs.current.cdw++] = (value))
-#define RADEON_ENC_BEGIN(cmd)                                                                    \
-   {                                                                                             \
-      uint32_t *begin = &enc->cs.current.buf[enc->cs.current.cdw++];                             \
+#define RADEON_ENC_BEGIN(cmd)                                                                      \
+   {                                                                                               \
+      uint32_t *begin = &enc->cs.current.buf[enc->cs.current.cdw++];                               \
       RADEON_ENC_CS(cmd)
-#define RADEON_ENC_READ(buf, domain, off)                                                        \
+#define RADEON_ENC_READ(buf, domain, off)                                                          \
    radeon_enc_add_buffer(enc, (buf), RADEON_USAGE_READ, (domain), (off))
-#define RADEON_ENC_WRITE(buf, domain, off)                                                       \
+#define RADEON_ENC_WRITE(buf, domain, off)                                                         \
    radeon_enc_add_buffer(enc, (buf), RADEON_USAGE_WRITE, (domain), (off))
-#define RADEON_ENC_READWRITE(buf, domain, off)                                                   \
+#define RADEON_ENC_READWRITE(buf, domain, off)                                                     \
    radeon_enc_add_buffer(enc, (buf), RADEON_USAGE_READWRITE, (domain), (off))
-#define RADEON_ENC_END()                                                                         \
-   *begin = (&enc->cs.current.buf[enc->cs.current.cdw] - begin) * 4;                             \
-   enc->total_task_size += *begin;                                                               \
+#define RADEON_ENC_END()                                                                           \
+   *begin = (&enc->cs.current.buf[enc->cs.current.cdw] - begin) * 4;                               \
+   enc->total_task_size += *begin;                                                                 \
    }
-#define RADEON_ENC_ADDR_SWAP()                                                                   \
-   do {                                                                                          \
-      unsigned int *low  = &enc->cs.current.buf[enc->cs.current.cdw - 2];                        \
-      unsigned int *high = &enc->cs.current.buf[enc->cs.current.cdw - 1];                        \
-      unsigned int temp = *low;                                                                  \
-      *low = *high;                                                                              \
-      *high = temp;                                                                              \
-   } while(0)
+#define RADEON_ENC_ADDR_SWAP()                                                                     \
+   do {                                                                                            \
+      unsigned int *low = &enc->cs.current.buf[enc->cs.current.cdw - 2];                           \
+      unsigned int *high = &enc->cs.current.buf[enc->cs.current.cdw - 1];                          \
+      unsigned int temp = *low;                                                                    \
+      *low = *high;                                                                                \
+      *high = temp;                                                                                \
+   } while (0)
 
-#define RADEON_ENC_ERR(fmt, args...)                                                             \
-   do {                                                                                          \
-      enc->error = true;                                                                         \
-      mesa_loge("%s:%d %s VCN - " fmt, __FILE__, __LINE__, __func__, ##args);           \
-   } while(0)
+#define RADEON_ENC_ERR(fmt, args...)                                                               \
+   do {                                                                                            \
+      enc->error = true;                                                                           \
+      mesa_loge("%s:%d %s VCN - " fmt, __FILE__, __LINE__, __func__, ##args);                      \
+   } while (0)
 
-typedef void (*radeon_enc_get_buffer)(struct pipe_resource *resource, struct pb_buffer_lean **handle,
-                                      struct radeon_surf **surface);
+typedef void (*radeon_enc_get_buffer)(struct pipe_resource *resource,
+                                      struct pb_buffer_lean **handle, struct radeon_surf **surface);
 
 struct pipe_video_codec *radeon_create_encoder(struct pipe_context *context,
                                                const struct pipe_video_codec *templat,
@@ -56,12 +56,12 @@ struct pipe_video_codec *radeon_create_encoder(struct pipe_context *context,
 struct radeon_enc_dpb_buffer {
    struct pipe_video_buffer templ, *pre;
 
-   struct si_texture *luma;      /* recon luma */
-   struct si_texture *chroma;    /* recon chroma */
-   struct si_resource *fcb;      /* frame context buffer*/
-   struct si_texture *pre_luma;  /* preenc recon luma */
-   struct si_texture *pre_chroma;/* preenc recon chroma */
-   struct si_resource *pre_fcb;  /* preenc frame context buffer */
+   struct si_texture *luma;       /* recon luma */
+   struct si_texture *chroma;     /* recon chroma */
+   struct si_resource *fcb;       /* frame context buffer*/
+   struct si_texture *pre_luma;   /* preenc recon luma */
+   struct si_texture *pre_chroma; /* preenc recon chroma */
+   struct si_resource *pre_fcb;   /* preenc frame context buffer */
 };
 
 struct radeon_enc_fb_buffer {
@@ -110,13 +110,11 @@ struct radeon_enc_pic {
 
    struct {
       union {
-         struct
-         {
+         struct {
             uint32_t av1_cdf_frame_context_offset;
             uint32_t av1_cdef_algorithm_context_offset;
          } av1;
-         struct
-         {
+         struct {
             uint32_t colloc_buffer_offset;
          } h264;
       };
@@ -260,10 +258,7 @@ struct radeon_encoder {
 
    struct ac_video_enc_codec_caps *caps;
 
-   enum {
-      DPB_LEGACY = 0,
-      DPB_TIER_2
-   } dpb_type;
+   enum { DPB_LEGACY = 0, DPB_TIER_2 } dpb_type;
 
    struct pipe_context *ectx;
    struct pipe_context *main_ctx;
@@ -289,20 +284,19 @@ struct rvcn_enc_feedback_data {
  */
 
 struct tile_1d_layout {
-   bool     uniform_tile_flag;
-   uint32_t nb_main_sb;     /* if non-uniform, it means the first part */
-   uint32_t nb_border_sb;   /* if non-uniform, it means the second part */
+   bool uniform_tile_flag;
+   uint32_t nb_main_sb;   /* if non-uniform, it means the first part */
+   uint32_t nb_border_sb; /* if non-uniform, it means the second part */
    uint32_t nb_main_tile;
    uint32_t nb_border_tile;
 };
 
-void radeon_enc_add_buffer(struct radeon_encoder *enc, struct pb_buffer_lean *buf,
-                           unsigned usage, enum radeon_bo_domain domain, signed offset);
+void radeon_enc_add_buffer(struct radeon_encoder *enc, struct pb_buffer_lean *buf, unsigned usage,
+                           enum radeon_bo_domain domain, signed offset);
 
 void radeon_enc_dummy(struct radeon_encoder *enc);
 
-void radeon_enc_code_leb128(unsigned char *buf, unsigned int value,
-                            unsigned int num_bytes);
+void radeon_enc_code_leb128(unsigned char *buf, unsigned int value, unsigned int num_bytes);
 
 void radeon_enc_1_2_init(struct radeon_encoder *enc);
 
@@ -324,15 +318,17 @@ unsigned int radeon_enc_write_sps_hevc(struct radeon_encoder *enc, uint8_t *out)
 
 unsigned int radeon_enc_write_pps_hevc(struct radeon_encoder *enc, uint8_t *out);
 
-unsigned int radeon_enc_write_sequence_header(struct radeon_encoder *enc, uint8_t *obu_bytes, uint8_t *out);
+unsigned int radeon_enc_write_sequence_header(struct radeon_encoder *enc, uint8_t *obu_bytes,
+                                              uint8_t *out);
 
-void radeon_enc_av1_bs_instruction_type(struct radeon_encoder *enc,
-                                        struct radeon_bitstream *bs,
+void radeon_enc_av1_bs_instruction_type(struct radeon_encoder *enc, struct radeon_bitstream *bs,
                                         unsigned int inst, unsigned int obu_type);
 
-void radeon_enc_av1_obu_header(struct radeon_encoder *enc, struct radeon_bitstream *bs, uint32_t obu_type);
+void radeon_enc_av1_obu_header(struct radeon_encoder *enc, struct radeon_bitstream *bs,
+                               uint32_t obu_type);
 
-void radeon_enc_av1_frame_header_common(struct radeon_encoder *enc, struct radeon_bitstream *bs, bool frame_header);
+void radeon_enc_av1_frame_header_common(struct radeon_encoder *enc, struct radeon_bitstream *bs,
+                                        bool frame_header);
 
 void radeon_enc_av1_tile_group(struct radeon_encoder *enc, struct radeon_bitstream *bs);
 
@@ -344,11 +340,11 @@ unsigned int radeon_enc_h2645_picture_type(enum pipe_h2645_enc_picture_type type
 
 unsigned int radeon_enc_av1_picture_type(enum pipe_av1_enc_frame_type type);
 
-bool radeon_enc_is_av1_uniform_tile (uint32_t nb_sb, uint32_t nb_tiles,
-                                     uint32_t min_nb_sb, struct tile_1d_layout *p);
+bool radeon_enc_is_av1_uniform_tile(uint32_t nb_sb, uint32_t nb_tiles, uint32_t min_nb_sb,
+                                    struct tile_1d_layout *p);
 
-void radeon_enc_av1_tile_layout (uint32_t nb_sb, uint32_t nb_tiles, uint32_t min_nb_sb,
-                                 struct tile_1d_layout *p);
+void radeon_enc_av1_tile_layout(uint32_t nb_sb, uint32_t nb_tiles, uint32_t min_nb_sb,
+                                struct tile_1d_layout *p);
 
 bool radeon_enc_av1_skip_mode_allowed(struct radeon_encoder *enc, uint32_t frames[2]);
 

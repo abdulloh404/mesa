@@ -46,6 +46,7 @@ struct si_video_dec_inst {
    unsigned cur_inst;
 };
 
-struct pipe_video_codec *si_create_video_decoder(struct pipe_context *context, const struct pipe_video_codec *templ);
+struct pipe_video_codec *si_create_video_decoder(struct pipe_context *context,
+                                                 const struct pipe_video_codec *templ);
 
 #endif

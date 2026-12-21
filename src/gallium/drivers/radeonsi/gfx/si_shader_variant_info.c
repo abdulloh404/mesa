@@ -2,25 +2,26 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "si_shader_internal.h"
 #include "ac_shader_util.h"
 #include "nir.h"
 #include "nir_range_analysis.h"
 #include "si_pipe.h"
+#include "si_shader_internal.h"
 
 /* The spi_shader_*_format fields depend on the framebuffer state and the
  * NIR shader (monolithic or main part).
  */
-void si_shader_update_spi_shader_formats(struct si_shader *shader, nir_shader *nir)
+void
+si_shader_update_spi_shader_formats(struct si_shader *shader, nir_shader *nir)
 {
    unsigned spi_shader_col_format = shader->key.ps.part.epilog.spi_shader_col_format;
    unsigned value = 0, num_mrts = 0;
    unsigned i, num_targets = (util_last_bit(spi_shader_col_format) + 3) / 4;
    uint64_t colors_written = UINT64_MAX;
 
-   shader->info.spi_shader_z_format = ac_get_spi_shader_z_format(shader->info.writes_z, shader->info.writes_stencil,
-                                                                 shader->info.writes_sample_mask,
-                                                                 shader->key.ps.part.epilog.alpha_to_coverage_via_mrtz);
+   shader->info.spi_shader_z_format = ac_get_spi_shader_z_format(
+      shader->info.writes_z, shader->info.writes_stencil, shader->info.writes_sample_mask,
+      shader->key.ps.part.epilog.alpha_to_coverage_via_mrtz);
 
    if (nir) {
       colors_written = (nir->info.outputs_written >> FRAG_RESULT_DATA0) & BITFIELD_MASK(8);
@@ -79,8 +80,9 @@ void si_shader_update_spi_shader_formats(struct si_shader *shader, nir_shader *n
    shader->info.spi_shader_col_format = value;
 }
 
-void si_get_shader_variant_info(struct si_shader *shader,
-                                struct si_temp_shader_variant_info *temp_info, nir_shader *nir)
+void
+si_get_shader_variant_info(struct si_shader *shader, struct si_temp_shader_variant_info *temp_info,
+                           nir_shader *nir)
 {
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
    assert(nir->info.use_aco_amd == si_shader_uses_aco(shader));
@@ -98,19 +100,16 @@ void si_get_shader_variant_info(struct si_shader *shader,
       for (unsigned i = 0; i < ARRAY_SIZE(shader->info.ps_inputs); i++)
          shader->info.ps_inputs[i].interpolate = INTERP_MODE_FLAT;
 
-      shader->info.num_ps_per_primitive_inputs =
-         util_bitcount64(nir->info.per_primitive_inputs);
+      shader->info.num_ps_per_primitive_inputs = util_bitcount64(nir->info.per_primitive_inputs);
 
       /* gl_Layer is always from shader arg, not varying */
-      uint64_t maybe_per_prim_inputs =
-         nir->info.inputs_read & ~nir->info.per_primitive_inputs &
-         (VARYING_BIT_PRIMITIVE_ID | VARYING_BIT_VIEWPORT);
-      shader->info.num_ps_maybe_per_primitive_inputs =
-         util_bitcount64(maybe_per_prim_inputs);
+      uint64_t maybe_per_prim_inputs = nir->info.inputs_read & ~nir->info.per_primitive_inputs &
+                                       (VARYING_BIT_PRIMITIVE_ID | VARYING_BIT_VIEWPORT);
+      shader->info.num_ps_maybe_per_primitive_inputs = util_bitcount64(maybe_per_prim_inputs);
    }
 
-   nir_foreach_block(block, nir_shader_get_entrypoint(nir)) {
-      nir_foreach_instr(instr, block) {
+   nir_foreach_block (block, nir_shader_get_entrypoint(nir)) {
+      nir_foreach_instr (instr, block) {
          unsigned mask;
 
          switch (instr->type) {
@@ -175,7 +174,7 @@ void si_get_shader_variant_info(struct si_shader *shader,
                   if (intr->intrinsic == nir_intrinsic_load_input &&
                       (shader->key.ge.mono.instance_divisor_is_one |
                        shader->key.ge.mono.instance_divisor_is_fetched) &
-                      BITFIELD_BIT(nir_intrinsic_base(intr))) {
+                         BITFIELD_BIT(nir_intrinsic_base(intr))) {
                      /* Instanced attribs. */
                      shader->info.uses_sysval_instance_id = true;
                      shader->info.uses_sysval_base_instance = true;
@@ -205,7 +204,8 @@ void si_get_shader_variant_info(struct si_shader *shader,
             case nir_intrinsic_load_color1_amd: {
                assert(!shader->is_monolithic && nir->info.stage == MESA_SHADER_FRAGMENT);
                unsigned col_index = intr->intrinsic == nir_intrinsic_load_color1_amd;
-               shader->info.ps_colors_read |= nir_def_components_read(&intr->def) << (col_index * 4);
+               shader->info.ps_colors_read |= nir_def_components_read(&intr->def)
+                                              << (col_index * 4);
 
                gl_varying_slot location = VARYING_SLOT_COL0 + col_index;
                unsigned index = ac_nir_get_io_driver_location(nir, location, true);
@@ -228,8 +228,8 @@ void si_get_shader_variant_info(struct si_shader *shader,
                      shader->info.writes_stencil = true;
                   else if (sem.location == FRAG_RESULT_SAMPLE_MASK)
                      shader->info.writes_sample_mask = true;
-               } else if ((nir->info.stage <= MESA_SHADER_GEOMETRY &&
-                           !shader->key.ge.as_ls && !shader->key.ge.as_es) ||
+               } else if ((nir->info.stage <= MESA_SHADER_GEOMETRY && !shader->key.ge.as_ls &&
+                           !shader->key.ge.as_es) ||
                           nir->info.stage == MESA_SHADER_MESH) {
                   nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
 
@@ -237,7 +237,8 @@ void si_get_shader_variant_info(struct si_shader *shader,
                    * can reduce their number.
                    */
                   if ((sem.location == VARYING_SLOT_CLIP_DIST0 ||
-                       sem.location == VARYING_SLOT_CLIP_DIST1) && !sem.no_sysval_output) {
+                       sem.location == VARYING_SLOT_CLIP_DIST1) &&
+                      !sem.no_sysval_output) {
                      assert(nir_src_as_uint(*nir_get_io_offset_src(intr)) == 0);
                      unsigned index = (sem.location - VARYING_SLOT_CLIP_DIST0) * 4 +
                                       nir_intrinsic_component(intr);
@@ -246,7 +247,7 @@ void si_get_shader_variant_info(struct si_shader *shader,
                         assert(shader->selector->info.clipdist_mask & BITFIELD_BIT(index));
                         shader->info.clipdist_mask |= BITFIELD_BIT(index);
                      } else if (index < nir->info.clip_distance_array_size +
-                                        nir->info.cull_distance_array_size) {
+                                           nir->info.cull_distance_array_size) {
                         shader->info.culldist_mask |= BITFIELD_BIT(index);
                      }
                   }
@@ -268,7 +269,8 @@ void si_get_shader_variant_info(struct si_shader *shader,
          case nir_instr_type_tex: {
             nir_tex_instr *tex = nir_instr_as_tex(instr);
 
-            temp_info->has_non_uniform_tex_access |= tex->texture_non_uniform || tex->sampler_non_uniform;
+            temp_info->has_non_uniform_tex_access |=
+               tex->texture_non_uniform || tex->sampler_non_uniform;
             temp_info->has_shadow_comparison |= tex->is_shadow;
             break;
          }
@@ -303,11 +305,13 @@ void si_get_shader_variant_info(struct si_shader *shader,
       shader->config.spi_ps_input_ena =
          S_0286CC_PERSP_SAMPLE_ENA(BITSET_TEST(sysvals, SYSTEM_VALUE_BARYCENTRIC_PERSP_SAMPLE)) |
          S_0286CC_PERSP_CENTER_ENA(BITSET_TEST(sysvals, SYSTEM_VALUE_BARYCENTRIC_PERSP_PIXEL)) |
-         S_0286CC_PERSP_CENTROID_ENA(BITSET_TEST(sysvals, SYSTEM_VALUE_BARYCENTRIC_PERSP_CENTROID)) |
+         S_0286CC_PERSP_CENTROID_ENA(
+            BITSET_TEST(sysvals, SYSTEM_VALUE_BARYCENTRIC_PERSP_CENTROID)) |
          S_0286CC_PERSP_PULL_MODEL_ENA(BITSET_TEST(sysvals, SYSTEM_VALUE_BARYCENTRIC_PULL_MODEL)) |
          S_0286CC_LINEAR_SAMPLE_ENA(BITSET_TEST(sysvals, SYSTEM_VALUE_BARYCENTRIC_LINEAR_SAMPLE)) |
          S_0286CC_LINEAR_CENTER_ENA(BITSET_TEST(sysvals, SYSTEM_VALUE_BARYCENTRIC_LINEAR_PIXEL)) |
-         S_0286CC_LINEAR_CENTROID_ENA(BITSET_TEST(sysvals, SYSTEM_VALUE_BARYCENTRIC_LINEAR_CENTROID)) |
+         S_0286CC_LINEAR_CENTROID_ENA(
+            BITSET_TEST(sysvals, SYSTEM_VALUE_BARYCENTRIC_LINEAR_CENTROID)) |
          S_0286CC_POS_Z_FLOAT_ENA(!!(frag_coord_mask & 0x4)) |
          S_0286CC_POS_W_FLOAT_ENA(!!(frag_coord_mask & 0x8)) |
          S_0286CC_FRONT_FACE_ENA(BITSET_TEST(sysvals, SYSTEM_VALUE_FRONT_FACE) |
@@ -326,13 +330,13 @@ void si_get_shader_variant_info(struct si_shader *shader,
           *
           * Reserve register locations for VGPR inputs the PS prolog may need.
           */
-         shader->config.spi_ps_input_addr = shader->config.spi_ps_input_ena |
-                                            si_get_spi_ps_input_addr_for_prolog(shader->selector);
+         shader->config.spi_ps_input_addr =
+            shader->config.spi_ps_input_ena | si_get_spi_ps_input_addr_for_prolog(shader->selector);
       }
    }
 
-   if ((nir->info.stage <= MESA_SHADER_GEOMETRY &&
-        !shader->key.ge.as_ls && !shader->key.ge.as_es) ||
+   if ((nir->info.stage <= MESA_SHADER_GEOMETRY && !shader->key.ge.as_ls &&
+        !shader->key.ge.as_es) ||
        nir->info.stage == MESA_SHADER_MESH) {
       if (nir->xfb_info) {
          unsigned num_streamout_dwords = 0;
@@ -349,8 +353,7 @@ void si_get_shader_variant_info(struct si_shader *shader,
       shader->info.clipdist_mask &= ~shader->key.ge.opt.kill_clip_distances;
    }
 
-   if (nir->info.stage == MESA_SHADER_COMPUTE ||
-       nir->info.stage == MESA_SHADER_KERNEL ||
+   if (nir->info.stage == MESA_SHADER_COMPUTE || nir->info.stage == MESA_SHADER_KERNEL ||
        nir->info.stage == MESA_SHADER_TASK) {
       /* nir_clear_shared_memory uses local_invocation_index. */
       if (shader->selector->screen->info.gfx_level < GFX12 &&
@@ -365,9 +368,10 @@ void si_get_shader_variant_info(struct si_shader *shader,
       const unsigned max_user_sgprs =
          ac_get_max_user_sgprs(shader->selector->screen->info.gfx_level, true);
 
-      unsigned num_user_sgprs = SI_NUM_RESOURCE_SGPRS + (shader->info.uses_sysval_num_workgroups ? 3 : 0) +
-                            (shader->info.uses_sysval_workgroup_size ? 1 : 0) +
-                            shader->selector->nir->info.cs.user_data_components_amd;
+      unsigned num_user_sgprs = SI_NUM_RESOURCE_SGPRS +
+                                (shader->info.uses_sysval_num_workgroups ? 3 : 0) +
+                                (shader->info.uses_sysval_workgroup_size ? 1 : 0) +
+                                shader->selector->nir->info.cs.user_data_components_amd;
 
       if (nir->info.stage == MESA_SHADER_TASK) {
          /* task ring entry and draw id
@@ -378,8 +382,8 @@ void si_get_shader_variant_info(struct si_shader *shader,
          /* Compute shaders */
          /* Fast path for compute shaders - some descriptors passed via user SGPRs. */
          /* Shader buffers in user SGPRs. */
-         for (unsigned i = 0; i < MIN2(8, nir->info.num_ssbos) &&
-                              num_user_sgprs <= max_user_sgprs - 4; i++) {
+         for (unsigned i = 0;
+              i < MIN2(8, nir->info.num_ssbos) && num_user_sgprs <= max_user_sgprs - 4; i++) {
             num_user_sgprs = align(num_user_sgprs, 4);
             if (i == 0)
                shader->info.cs_shaderbufs_sgpr_index = num_user_sgprs;
@@ -403,9 +407,10 @@ void si_get_shader_variant_info(struct si_shader *shader,
              * so the user-SGPR fast path in si_nir_lower_resource returns a descriptor
              * with the correct number of components.
              */
-            unsigned num_sgprs =
-               (BITSET_TEST(nir->info.image_buffers, i) &&
-                shader->selector->screen->info.gfx_level < GFX13) ? 4 : 8;
+            unsigned num_sgprs = (BITSET_TEST(nir->info.image_buffers, i) &&
+                                  shader->selector->screen->info.gfx_level < GFX13)
+                                    ? 4
+                                    : 8;
 
             if (align(num_user_sgprs, num_sgprs) + num_sgprs > max_user_sgprs)
                break;
@@ -428,14 +433,15 @@ void si_get_shader_variant_info(struct si_shader *shader,
 }
 
 /* Late shader variant info for AMD-specific intrinsics. */
-void si_get_late_shader_variant_info(struct si_shader *shader, struct si_shader_args *args,
-                                     nir_shader *nir)
+void
+si_get_late_shader_variant_info(struct si_shader *shader, struct si_shader_args *args,
+                                nir_shader *nir)
 {
    /* mesh shader know this after ac_nir_lower_ngg_mesh() */
    shader->info.shared_size = nir->info.shared_size;
 
-   nir_foreach_block(block, nir_shader_get_entrypoint(nir)) {
-      nir_foreach_instr(instr, block) {
+   nir_foreach_block (block, nir_shader_get_entrypoint(nir)) {
+      nir_foreach_instr (instr, block) {
          if (instr->type != nir_instr_type_intrinsic)
             continue;
 
@@ -466,8 +472,8 @@ void si_get_late_shader_variant_info(struct si_shader *shader, struct si_shader_
          case nir_intrinsic_export_amd: {
             unsigned target = nir_intrinsic_target(intr);
             if (target >= V_008DFC_SQ_EXP_POS && target <= V_008DFC_SQ_EXP_POS + 4) {
-               shader->info.nr_pos_exports = MAX2(shader->info.nr_pos_exports,
-                                                  target - V_008DFC_SQ_EXP_POS + 1);
+               shader->info.nr_pos_exports =
+                  MAX2(shader->info.nr_pos_exports, target - V_008DFC_SQ_EXP_POS + 1);
             }
             break;
          }
@@ -478,7 +484,8 @@ void si_get_late_shader_variant_info(struct si_shader *shader, struct si_shader_
    }
 }
 
-void si_set_spi_ps_input_config_for_separate_prolog(struct si_shader *shader)
+void
+si_set_spi_ps_input_config_for_separate_prolog(struct si_shader *shader)
 {
    const union si_shader_key *key = &shader->key;
 
@@ -531,7 +538,8 @@ void si_set_spi_ps_input_config_for_separate_prolog(struct si_shader *shader)
       shader->config.spi_ps_input_ena &= C_0286CC_SAMPLE_COVERAGE_ENA;
 }
 
-void si_fixup_spi_ps_input_config(struct si_shader *shader)
+void
+si_fixup_spi_ps_input_config(struct si_shader *shader)
 {
    /* POW_W_FLOAT requires that one set of perspective barycentric coordinates is enabled. */
    if (G_0286CC_POS_W_FLOAT_ENA(shader->config.spi_ps_input_ena) &&
@@ -566,12 +574,11 @@ void si_fixup_spi_ps_input_config(struct si_shader *shader)
    }
 }
 
-unsigned si_get_spi_ps_input_addr_for_prolog(struct si_shader_selector *sel)
+unsigned
+si_get_spi_ps_input_addr_for_prolog(struct si_shader_selector *sel)
 {
-   unsigned spi_ps_input_addr = S_0286D0_PERSP_SAMPLE_ENA(1) |
-                                S_0286D0_PERSP_CENTER_ENA(1) |
-                                S_0286D0_FRONT_FACE_ENA(1) |
-                                S_0286D0_POS_FIXED_PT_ENA(1);
+   unsigned spi_ps_input_addr = S_0286D0_PERSP_SAMPLE_ENA(1) | S_0286D0_PERSP_CENTER_ENA(1) |
+                                S_0286D0_FRONT_FACE_ENA(1) | S_0286D0_POS_FIXED_PT_ENA(1);
 
    /* This includes color interpolation at centroid even if the main shader part doesn't
     * use the barycentrics. The PS prolog can still use them.
@@ -580,10 +587,8 @@ unsigned si_get_spi_ps_input_addr_for_prolog(struct si_shader_selector *sel)
       spi_ps_input_addr |= S_0286D0_PERSP_CENTROID_ENA(1);
 
    /* The PS prolog can change one to the other, so we need both. */
-   if (sel->info.uses_sysval_linear_sample ||
-       sel->info.uses_sysval_linear_center) {
-      spi_ps_input_addr |= S_0286D0_LINEAR_SAMPLE_ENA(1) |
-                           S_0286D0_LINEAR_CENTER_ENA(1);
+   if (sel->info.uses_sysval_linear_sample || sel->info.uses_sysval_linear_center) {
+      spi_ps_input_addr |= S_0286D0_LINEAR_SAMPLE_ENA(1) | S_0286D0_LINEAR_CENTER_ENA(1);
    }
 
    if (sel->info.uses_sysval_linear_centroid)
@@ -592,16 +597,12 @@ unsigned si_get_spi_ps_input_addr_for_prolog(struct si_shader_selector *sel)
    /* If barycentrics and pos.w aren't used, we may need LINE_STIPPLE_TEX_ENA as the filler
     * input VGPR. See si_fixup_spi_ps_input_config for more information.
     */
-   if (!sel->info.uses_sysval_persp_sample &&
-       !sel->info.uses_sysval_persp_center &&
-       !sel->info.uses_sysval_persp_centroid &&
-       !sel->info.uses_sysval_linear_sample &&
-       !sel->info.uses_sysval_linear_center &&
-       !sel->info.uses_sysval_linear_centroid &&
+   if (!sel->info.uses_sysval_persp_sample && !sel->info.uses_sysval_persp_center &&
+       !sel->info.uses_sysval_persp_centroid && !sel->info.uses_sysval_linear_sample &&
+       !sel->info.uses_sysval_linear_center && !sel->info.uses_sysval_linear_centroid &&
        !sel->info.uses_sysval_frag_coord_w &&
        /* We don't set LINE_STIPPLE_TEX_ENA with LLVM, and never on GFX12. */
-       sel->info.base.use_aco_amd &&
-       sel->screen->info.gfx_level != GFX12)
+       sel->info.base.use_aco_amd && sel->screen->info.gfx_level != GFX12)
       spi_ps_input_addr |= S_0286D0_LINE_STIPPLE_TEX_ENA(1);
 
    if (sel->info.uses_sysval_ancillary)
