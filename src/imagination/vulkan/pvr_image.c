@@ -198,7 +198,7 @@ static void pvr_image_plane_setup_mip_levels(struct pvr_image *image, uint8_t i)
    plane->size = plane->layer_size * image->vk.array_layers;
 }
 
-static void pvr_image_setup_mip_levels(struct pvr_image *image)
+void pvr_image_setup_mip_levels(struct pvr_image *image)
 {
    VkDeviceSize offset = 0;
    for (uint8_t plane = 0; plane < image->plane_count; plane++) {
@@ -211,8 +211,6 @@ static void pvr_image_setup_mip_levels(struct pvr_image *image)
 
    image->total_size = offset;
 }
-
-static unsigned get_pbe_stride_align(const struct pvr_device_info *dev_info);
 
 static VkResult pvr_pick_modifier(const VkImageCreateInfo *pCreateInfo,
                                   unsigned pbe_stride_align,
@@ -302,7 +300,8 @@ void pvr_image_init(struct pvr_device *device,
                     const VkImageCreateInfo *pCreateInfo,
                     struct pvr_image *image)
 {
-   unsigned pbe_stride_align = get_pbe_stride_align(&device->pdevice->dev_info);
+   unsigned pbe_stride_align =
+      pvr_get_pbe_stride_align(&device->pdevice->dev_info);
 
    image->plane_count = vk_format_get_plane_count(image->vk.format);
    image->alignment = device->pdevice->ws->page_size;
@@ -484,7 +483,7 @@ void pvr_GetDeviceImageSubresourceLayout(
 #define PVR_BUILD_ARCH_ROGUE
 #include "pvr_csb.h"
 
-static unsigned get_pbe_stride_align(const struct pvr_device_info *dev_info)
+unsigned pvr_get_pbe_stride_align(const struct pvr_device_info *dev_info)
 {
    return PVR_HAS_FEATURE(dev_info, pbe_stride_align_1pixel)
              ? 1

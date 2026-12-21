@@ -24,6 +24,7 @@
 #define PVR_MAX_PLANE_COUNT 3
 
 struct pvr_device;
+struct pvr_device_info;
 
 struct pvr_mip_level {
    /* Offset of the mip level in bytes */
@@ -173,5 +174,8 @@ void pvr_image_init(struct pvr_device *device,
                     const VkImageCreateInfo *pCreateInfo,
                     struct pvr_image *image);
 void pvr_image_fini(struct pvr_device *device, struct pvr_image *image);
+
+unsigned pvr_get_pbe_stride_align(const struct pvr_device_info *dev_info);
+void pvr_image_setup_mip_levels(struct pvr_image *image);
 
 #endif /* PVR_IMAGE_H */
