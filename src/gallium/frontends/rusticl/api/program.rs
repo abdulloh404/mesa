@@ -125,6 +125,12 @@ fn validate_devices<'a>(
         devs = default.to_vec();
     }
 
+    // CL_INVALID_DEVICE if any device in device_list is not in the list of devices associated with
+    // program, or with context for clLinkProgram.
+    if !devs.iter().all(|dev| default.contains(dev)) {
+        return Err(CL_INVALID_DEVICE);
+    }
+
     Ok(devs)
 }
 
@@ -450,12 +456,6 @@ pub fn link_program(
     // CL_INVALID_VALUE if num_input_programs is zero and input_programs is NULL
     if input_programs.is_empty() {
         return Err(CL_INVALID_VALUE);
-    }
-
-    // CL_INVALID_DEVICE if any device in device_list is not in the list of devices associated with
-    // context.
-    if !devices.iter().all(|device| context.devs.contains(device)) {
-        return Err(CL_INVALID_DEVICE);
     }
 
     // CL_INVALID_CONTEXT if the context associated with programs in input_programs is not the same
