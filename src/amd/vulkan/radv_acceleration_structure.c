@@ -164,15 +164,20 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
    /* root node */
    offset += internal_node_size;
 
-   if (!(state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)) {
+   bool inline_leaves = (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES) ||
+                        (!radv_use_bvh8(pdev) && (state->config.build_flags & VK_BUILD_FLAG_HAS_QUADS));
+
+   if (!inline_leaves) {
       accel_struct->leaf_nodes_offset = offset;
       offset += (uint64_t)bvh_leaf_size * hw_leaf_node_count;
+   } else {
+      accel_struct->leaf_nodes_offset = 0;
    }
 
    accel_struct->internal_nodes_offset = offset;
    /* Factor out the root node. */
    offset += (uint64_t)internal_node_size * (internal_count - 1);
-   if (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
+   if (inline_leaves)
       offset += (uint64_t)bvh_leaf_size * hw_leaf_node_count;
 
    accel_struct->size = offset;
@@ -316,6 +321,11 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
       if (!(state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR))
          state->config.build_flags |= RADV_BUILD_FLAG_USE_BOX16;
 
+      if (state->build_info->type != VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR &&
+          geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR &&
+          !(state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR) &&
+          !(state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_BIT_KHR))
+         state->config.late_pair_compression = true;
    }
 
    /* Build flags for updates. They can be set unconditionally because passes filter out unused build flags. */
@@ -791,6 +801,9 @@ radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
       if ((state->config.build_flags & RADV_ENCODE_BUILD_FLAGS) != build_flags)
          continue;
 
+      assert(!(build_flags & VK_BUILD_FLAG_HAS_QUADS) ||
+             vk_get_as_geometry_type(state->build_info) == VK_GEOMETRY_TYPE_TRIANGLES_KHR);
+
       VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
 
       struct acceleration_structure_layout layout;
@@ -812,8 +825,14 @@ radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
       struct radv_dispatch_info dispatch = {
          .unaligned = true,
          .ordered = true,
-         .blocks = {MAX2(state->leaf_node_count, 1), 1, 1},
       };
+      if (build_flags & VK_BUILD_FLAG_HAS_QUADS) {
+         dispatch.indirect_va = intermediate_header_addr + offsetof(struct vk_ir_header, ir_internal_node_count);
+      } else {
+         dispatch.blocks[0] = MAX2(state->leaf_node_count, 1);
+         dispatch.blocks[1] = 1;
+         dispatch.blocks[2] = 1;
+      }
 
       radv_compute_dispatch(cmd_buffer, &dispatch);
    }
@@ -1133,6 +1152,7 @@ radv_encode(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct v
 
    bool has_build = false;
    bool has_batch_compress = false;
+   bool has_indirect_encode = false;
    bool has_update = false;
    bool flushed_compute = false;
    for (uint32_t i = 0; i < build_count; i++) {
@@ -1143,12 +1163,14 @@ radv_encode(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct v
          has_build = true;
          if (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
             has_batch_compress = true;
+         if (!radv_use_bvh8(pdev) && (state->config.build_flags & VK_BUILD_FLAG_HAS_QUADS))
+            has_indirect_encode = true;
       }
    }
 
    if (has_update) {
       if (!flushed_compute_after_init_scratch) {
-         vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
+         vk_bvh_build_barrier_compute_to_compute(commandBuffer, has_indirect_encode);
          flushed_compute = true;
       }
 
@@ -1187,7 +1209,7 @@ radv_encode(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct v
       return;
 
    if (!flushed_compute)
-      vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
+      vk_bvh_build_barrier_compute_to_compute(commandBuffer, has_indirect_encode);
 
    if (radv_use_bvh8(pdev)) {
       vk_build_stage(radv_encode_as_gfx12, commandBuffer, vk_device, meta, args, states, build_count,

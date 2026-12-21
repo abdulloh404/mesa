@@ -58,11 +58,88 @@ radv_encode_triangle_gfx10_3(VOID_REF dst_addr, vk_ir_triangle_node src)
       barycentrics_control |= (opaque ? 128 : 0);
    }
 
-   DEREF(dst).coords = src.coords;
+   for (uint32_t i = 0; i < 3; ++i)
+      for (uint32_t j = 0; j < 3; ++j)
+         DEREF(dst).coords[i][j] = src.coords[i][j];
+   for (uint32_t j = 0; j < 3; ++j)
+      DEREF(dst).coords[3][j] = 0.0;
    DEREF(dst).triangle_id = src.triangle_id;
    DEREF(dst).geometry_id_and_flags = src.geometry_id_and_flags;
+   DEREF(dst).triangle_id1 = 0;
    DEREF(dst).id = barycentrics_control;
 }
+
+#if ((VK_USED_BUILD_FLAGS & VK_BUILD_FLAG_HAS_QUADS) != 0)
+vk_aabb
+radv_triangle_aabb(vec3 v0, vec3 v1, vec3 v2)
+{
+   vk_aabb aabb;
+   aabb.min = min(min(v0, v1), v2);
+   aabb.max = max(max(v0, v1), v2);
+   return aabb;
+}
+
+bool
+radv_encode_triangle_quad_gfx10_3(VOID_REF dst_addr, vk_ir_triangle_node src, vk_ir_triangle_node_quad quad,
+                                  out vk_aabb t0_aabb, out vk_aabb t1_aabb)
+{
+   uint32_t e0 = (quad.triangle_id >> 28) & 3u;
+   uint32_t e1 = (quad.triangle_id >> 30) & 3u;
+   if (quad.triangle_id == VK_QUAD_TRIANGLE_ID_UNUSED || e0 >= 3u || e1 >= 3u) {
+      radv_encode_triangle_gfx10_3(dst_addr, src);
+      t0_aabb = src.base.aabb;
+      t1_aabb = t0_aabb;
+      return false;
+   }
+
+   REF(radv_bvh_triangle_node) dst = REF(radv_bvh_triangle_node)(dst_addr);
+
+   uint32_t opaque_bit = 0;
+   if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS) {
+      bool opaque = (src.geometry_id_and_flags & VK_GEOMETRY_OPAQUE) != 0;
+      opaque_bit = opaque ? 128u : 0u;
+   }
+
+   uint32_t idx0 = (e0 + 2u) % 3u;
+   uint32_t idx1 = e0;
+   uint32_t idx2 = (e0 + 1u) % 3u;
+
+   vec3 v0 = vec3(src.coords[idx0][0], src.coords[idx0][1], src.coords[idx0][2]);
+   vec3 v1 = vec3(src.coords[idx1][0], src.coords[idx1][1], src.coords[idx1][2]);
+   vec3 v2 = vec3(src.coords[idx2][0], src.coords[idx2][1], src.coords[idx2][2]);
+   vec3 v3 = vec3(quad.coords[0], quad.coords[1], quad.coords[2]);
+
+   DEREF(dst).coords[0][0] = v0.x;
+   DEREF(dst).coords[0][1] = v0.y;
+   DEREF(dst).coords[0][2] = v0.z;
+   DEREF(dst).coords[1][0] = v1.x;
+   DEREF(dst).coords[1][1] = v1.y;
+   DEREF(dst).coords[1][2] = v1.z;
+   DEREF(dst).coords[2][0] = v2.x;
+   DEREF(dst).coords[2][1] = v2.y;
+   DEREF(dst).coords[2][2] = v2.z;
+   DEREF(dst).coords[3][0] = v3.x;
+   DEREF(dst).coords[3][1] = v3.y;
+   DEREF(dst).coords[3][2] = v3.z;
+
+   uint32_t i_src0 = (2u - e0) % 3u;
+   uint32_t j_src0 = (3u - e0) % 3u;
+   uint32_t ctrl0 = i_src0 | (j_src0 << 2) | opaque_bit;
+
+   uint32_t i_src1 = (3u - e1) % 3u;
+   uint32_t j_src1 = (4u - e1) % 3u;
+   uint32_t ctrl1 = i_src1 | (j_src1 << 2) | opaque_bit;
+
+   DEREF(dst).triangle_id = src.triangle_id;
+   DEREF(dst).geometry_id_and_flags = src.geometry_id_and_flags;
+   DEREF(dst).triangle_id1 = quad.triangle_id & 0x0fffffffu;
+   DEREF(dst).id = ctrl0 | (ctrl1 << 8);
+
+   t0_aabb = radv_triangle_aabb(v0, v1, v2);
+   t1_aabb = radv_triangle_aabb(v1, v3, v2);
+   return true;
+}
+#endif
 #endif
 
 struct bit_writer {

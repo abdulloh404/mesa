@@ -112,7 +112,17 @@ radv_should_use_box16(REF(vk_ir_box_node) child_node, vk_aabb child_aabb)
 uint32_t
 ir_child_hw_slots(uint32_t ir_id)
 {
-   return ir_id == RADV_BVH_INVALID_NODE ? 0 : 1;
+   if (ir_id == RADV_BVH_INVALID_NODE)
+      return 0;
+
+   if (VK_TEST_BUILD_FLAG_HAS_QUADS && ir_id_to_type(ir_id) == vk_ir_node_triangle) {
+      REF(vk_ir_triangle_node_quad) quad =
+         vk_ir_triangle_node_get_quad_ref(REF(vk_ir_triangle_node)OFFSET(args.intermediate_bvh, ir_id_to_offset(ir_id)));
+      if (DEREF(quad).triangle_id != VK_QUAD_TRIANGLE_ID_UNUSED)
+         return 2;
+   }
+
+   return 1;
 }
 
 void
@@ -121,7 +131,7 @@ main()
    uint32_t dst_leaf_offset =
       id_to_offset(RADV_BVH_ROOT_NODE) + SIZEOF(radv_bvh_box32_node);
 
-   const bool inline_quad_leaves = false;
+   const bool inline_quad_leaves = VK_TEST_BUILD_FLAG_HAS_QUADS;
 
    uint32_t ir_leaf_node_size = vk_ir_node_size(args.geometry_type);
    uint32_t output_leaf_node_size;
@@ -335,7 +345,41 @@ main()
             hw_aabbs[hw_slot] = DEREF(child_node).base.aabb;
             set_parent(child_node_id, node_id);
             hw_slot++;
+         } else if (inline_quad_leaves) {
+            uint32_t dst_offset = cur_offset;
+            cur_offset += child_bytes[i];
 
+            REF(vk_ir_triangle_node) ir_tri_ptr = REF(vk_ir_triangle_node)OFFSET(args.intermediate_bvh, offset);
+            vk_ir_triangle_node src_tri = DEREF(ir_tri_ptr);
+            vk_ir_triangle_node_quad quad = vk_ir_triangle_node_get_quad(ir_tri_ptr);
+
+            vk_aabb t0_aabb, t1_aabb;
+            bool is_paired = radv_encode_triangle_quad_gfx10_3(
+               OFFSET(args.output_bvh, dst_offset), src_tri, quad, t0_aabb, t1_aabb);
+
+            uint32_t child_flags = 0;
+            if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS) {
+               child_flags = (src_tri.geometry_id_and_flags & VK_GEOMETRY_OPAQUE) != 0
+                                ? VK_BVH_BOX_FLAG_ONLY_OPAQUE
+                                : VK_BVH_BOX_FLAG_NO_OPAQUE;
+               flags |= (child_flags & 0x3) << (hw_slot * 8);
+            }
+
+            uint32_t tri0_id = pack_node_id(dst_offset, radv_bvh_node_triangle);
+            hw_children[hw_slot] = tri0_id;
+            hw_aabbs[hw_slot] = t0_aabb;
+            set_parent(tri0_id, node_id);
+            hw_slot++;
+
+            if (is_paired) {
+               uint32_t tri1_id = pack_node_id(dst_offset, radv_bvh_node_triangle + 1);
+               hw_children[hw_slot] = tri1_id;
+               hw_aabbs[hw_slot] = t1_aabb;
+               if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
+                  flags |= (child_flags & 0x3) << (hw_slot * 8);
+               /* tri1 shares the same 64B node and parent link dword as tri0. */
+               hw_slot++;
+            }
          } else {
             uint32_t child_index = offset / ir_leaf_node_size;
             uint32_t dst_offset = dst_leaf_offset + child_index * output_leaf_node_size;
