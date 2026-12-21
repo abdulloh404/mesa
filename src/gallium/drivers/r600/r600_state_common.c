@@ -4027,7 +4027,9 @@ uint32_t r600_translate_colorformat(enum amd_gfx_level chip, enum pipe_format fo
 	case 3:
 		if (HAS_SIZE(5,6,5,0)) {
 			return V_0280A0_COLOR_5_6_5;
-		} else if (HAS_SIZE(32,8,24,0)) {
+		} else if (HAS_SIZE(32,8,24,0) || HAS_SIZE(32,24,8,0)) {
+			/* Z32_FLOAT_S8X24_UINT lists X24 before S8 on
+			 * big-endian. */
 			return V_0280A0_COLOR_X24_8_32_FLOAT;
 		}
 		break;
