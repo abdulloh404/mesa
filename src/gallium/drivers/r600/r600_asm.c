@@ -2635,8 +2635,9 @@ void r600_vertex_data_type(enum pipe_format pformat,
 				  unsigned *format,
 				  unsigned *num_format, unsigned *format_comp, unsigned *endian)
 {
+	struct util_format_description le_desc;
 	const struct util_format_description *desc;
-	unsigned i;
+	int i;
 
 	*format = 0;
 	*num_format = 0;
@@ -2663,17 +2664,21 @@ void r600_vertex_data_type(enum pipe_format pformat,
 
 	if (pformat == PIPE_FORMAT_A1B5G5R5_UNORM) {
 		*format = FMT_5_5_5_1;
+		*endian = r600_endian_swap(16);
 		return;
 	}
 
-	desc = util_format_description(pformat);
+	desc = r600_format_description_le(pformat, &le_desc);
 	if (desc->layout != UTIL_FORMAT_LAYOUT_PLAIN) {
 		goto out_unknown;
 	}
 
-	i = util_format_get_first_non_void_channel(pformat);
+	i = r600_first_non_void_channel(desc);
+	if (i == -1)
+		goto out_unknown;
 
-	*endian = r600_endian_swap(desc->channel[i].size);
+	*endian = r600_endian_swap(desc->is_bitmask && !desc->is_array ?
+				   desc->block.bits : desc->channel[i].size);
 
 	switch (desc->channel[i].type) {
 	/* Half-floats, floats, ints */

@@ -679,13 +679,14 @@ static void evergreen_fill_buffer_resource_words(struct r600_context *rctx,
 	int stride = util_format_get_blocksize(params->pipe_format);
 	unsigned format, num_format, format_comp, endian;
 	unsigned swizzle_res;
+	struct util_format_description le_desc;
 	const struct util_format_description *desc;
 
 	r600_vertex_data_type(params->pipe_format,
 			      &format, &num_format, &format_comp,
 			      &endian);
 
-	desc = util_format_description(params->pipe_format);
+	desc = r600_format_description_le(params->pipe_format, &le_desc);
 
 	if (params->force_swizzle)
 		swizzle_res = r600_get_swizzle_combined(params->swizzle, NULL, true);

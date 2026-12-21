@@ -302,6 +302,7 @@ void *r600_create_vertex_fetch_shader(struct pipe_context *ctx,
 	struct r600_context *rctx = (struct r600_context *)ctx;
 	struct r600_bytecode bc;
 	struct r600_bytecode_vtx vtx;
+	struct util_format_description le_desc;
 	const struct util_format_description *desc;
 	unsigned fetch_resource_start = rctx->b.gfx_level >= EVERGREEN ? 0 : 160;
 	unsigned format, num_format, format_comp, endian;
@@ -371,7 +372,7 @@ void *r600_create_vertex_fetch_shader(struct pipe_context *ctx,
 		r600_vertex_data_type(elements[i].src_format,
 				      &format, &num_format, &format_comp, &endian);
 
-		desc = util_format_description(elements[i].src_format);
+		desc = r600_format_description_le(elements[i].src_format, &le_desc);
 
 		if (unlikely(elements[i].src_offset > 65535)) {
 			R600_ERR("too big src_offset: %u\n", elements[i].src_offset);
