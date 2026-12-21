@@ -4,6 +4,7 @@
  */
 
 #include "compiler/brw/brw_eu_defines.h"
+#include "util/bitset.h"
 #include "util/hash_table.h"
 #include "util/lut.h"
 #include "util/macros.h"
@@ -24,13 +25,16 @@
  * If a value appears in multiple positions, we emit copies to legalize.
  */
 static void
-lower_contiguous_sources(jay_builder *b, jay_inst *I)
+lower_contiguous_sources(jay_builder *b, jay_inst *I,
+                         BITSET_WORD *src_indices)
 {
    b->cursor = jay_before_inst(I);
-   uint32_t seen[JAY_MAX_DEF_LENGTH], nr_seen = 0;
+   jay_def marked_srcs[JAY_MAX_SRCS];
+   unsigned num_marked = 0;
 
-   jay_foreach_src(I, s) {
-      if (jay_num_values(I->src[s]) > 1 || I->op == JAY_OPCODE_SEND) {
+   jay_foreach_ssa_src(I, s) {
+      unsigned size = jay_num_values(I->src[s]);
+      if (size > 1 || I->op == JAY_OPCODE_SEND) {
          bool duplicate_vector = false;
          for (unsigned i = 0; i < s; ++i) {
             duplicate_vector |= jay_defs_equivalent(I->src[s], I->src[i]);
@@ -43,16 +47,25 @@ lower_contiguous_sources(jay_builder *b, jay_inst *I)
             continue;
          }
 
+         /* Save the original def for cleanup.  The jay_insert_channel() below
+          * will not modify its collect array (if it exists).
+          */
+         marked_srcs[num_marked++] = I->src[s];
+
+         /* A contiguous SSA range has no internal duplicates. */
+         if (!I->src[s].collect) {
+            uint32_t base = jay_base_index(I->src[s]);
+            if (!BITSET_TEST_COUNT(src_indices, base, size)) {
+               BITSET_SET_COUNT(src_indices, base, size);
+               continue;
+            }
+         }
+
          jay_foreach_index(I->src[s], c, index) {
             /* Search for the index */
-            unsigned i;
-            for (i = 0; i < nr_seen && seen[i] != index; ++i) {
-            }
-
-            if (i == nr_seen) {
+            if (!BITSET_TEST(src_indices, index)) {
                /* Record a new index */
-               assert(nr_seen < ARRAY_SIZE(seen));
-               seen[nr_seen++] = index;
+               BITSET_SET(src_indices, index);
             } else {
                /* Insert a copy to access a duplicated index */
                jay_def copy =
@@ -67,6 +80,19 @@ lower_contiguous_sources(jay_builder *b, jay_inst *I)
          }
 
          jay_replace_src(&I->src[s], I->src[s]);
+      }
+   }
+
+   /* Clear the original indices, not the copies we just allocated. */
+   for (unsigned s = 0; s < num_marked; ++s) {
+      jay_def src = marked_srcs[s];
+      if (!src.collect) {
+         BITSET_CLEAR_COUNT(src_indices, jay_base_index(src),
+                            jay_num_values(src));
+      } else {
+         jay_foreach_index(src, c, index) {
+            BITSET_CLEAR(src_indices, index);
+         }
       }
    }
 }
@@ -370,8 +396,6 @@ jay_lower_pre_ra(jay_shader *s)
                jay_replace_src(&I->src[I->num_srcs - 2], copy);
             }
 
-            /* lower_immediates must be last since it consumes I */
-            lower_contiguous_sources(&b, I);
             b.cursor = f->prioritize_pressure ? jay_before_inst(I) :
                                                 jay_before_function(f);
             lower_immediates(&b, I, constants);
@@ -380,6 +404,14 @@ jay_lower_pre_ra(jay_shader *s)
          lower_repeated_phi_srcs(f, block, &phi_srcs);
       }
 
+      BITSET_WORD *src_indices = BITSET_CALLOC(f->ssa_alloc);
+
+      jay_builder b = { .shader = s, .func = f };
+      jay_foreach_inst_in_func(f, block, I) {
+         lower_contiguous_sources(&b, I, src_indices);
+      }
+
+      free(src_indices);
       u_sparse_bitset_free(&phi_srcs);
    }
 

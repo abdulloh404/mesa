@@ -462,6 +462,8 @@ fp_math_ctrl_for_type(struct vtn_builder *b, struct vtn_type *type)
    } else if (glsl_type_is_cmat(type->type)) {
       struct glsl_cmat_description desc = *glsl_get_cmat_description(type->type);
       base_type = desc.element_type;
+   } else if (glsl_type_is_cvec(type->type)) {
+      base_type = glsl_get_base_type(glsl_get_cvec_element(type->type));
    } else {
       base_type = glsl_get_base_type(type->type);
    }
@@ -778,6 +780,13 @@ vtn_handle_alu(struct vtn_builder *b, SpvOp opcode,
       return;
    }
 
+   if (glsl_type_is_cvec(dest_type)) {
+      vtn_handle_cooperative_vector_alu(b, dest_val, dest_type, opcode, w, count);
+      b->nb.fp_math_ctrl = nir_fp_fast_math;
+      return;
+   }
+
+   /* Collect the various SSA sources */
    const unsigned num_inputs = count - 3;
    struct vtn_ssa_value *vtn_src[4] = { NULL, };
 
@@ -1493,6 +1502,11 @@ vtn_handle_bitcast(struct vtn_builder *b, const uint32_t *w, unsigned count)
    struct vtn_type *type = vtn_get_type(b, w[1]);
    if (type->base_type == vtn_base_type_cooperative_matrix) {
       vtn_handle_cooperative_instruction(b, SpvOpBitcast, w, count);
+      return;
+   }
+
+   if (type->base_type == vtn_base_type_cooperative_vector) {
+      vtn_handle_cooperative_vector_instruction(b, SpvOpBitcast, w, count);
       return;
    }
 

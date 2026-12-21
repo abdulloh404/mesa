@@ -323,6 +323,13 @@ combine_stores_block(struct combine_stores_state *state, nir_block *block)
          combine_stores_with_modes(state, nir_var_shader_out);
          break;
 
+      case nir_intrinsic_cvec_load:
+      case nir_intrinsic_cvec_store:
+      case nir_intrinsic_cvec_matmul:
+      case nir_intrinsic_cvec_matmuladd:
+         combine_stores_with_modes(state, state->modes);
+         break;
+
       case nir_intrinsic_report_ray_intersection:
          combine_stores_with_modes(state, nir_var_mem_ssbo |
                                              nir_var_mem_global |

@@ -52,6 +52,7 @@ static struct {
    struct hash_table *explicit_matrix_types;
    struct hash_table *array_types;
    struct hash_table_u64 *cmat_types;
+   struct hash_table_u64 *cvec_types;
    struct hash_table *struct_types;
    struct hash_table *interface_types;
    struct hash_table *subroutine_types;
@@ -425,6 +426,7 @@ glsl_get_bare_type(const glsl_type *t)
                              0);
 
    case GLSL_TYPE_COOPERATIVE_MATRIX:
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
    case GLSL_TYPE_SAMPLER:
    case GLSL_TYPE_TEXTURE:
    case GLSL_TYPE_IMAGE:
@@ -1449,6 +1451,56 @@ glsl_cmat_type(const struct glsl_cmat_description *desc)
    return t;
 }
 
+static const glsl_type *
+make_cvec_type(linear_ctx *lin_ctx, const struct glsl_cvec_description desc)
+{
+   assert(lin_ctx != NULL);
+
+   glsl_type *t = linear_zalloc(lin_ctx, glsl_type);
+   t->base_type = GLSL_TYPE_COOPERATIVE_VECTOR;
+   t->sampled_type = GLSL_TYPE_VOID;
+   t->vector_elements = 1;
+   t->cvec_desc = desc;
+
+   const glsl_type *element_type = glsl_simple_type(desc.element_type, 1, 1);
+   t->name_id = (uintptr_t) linear_asprintf(lin_ctx, "coopvec<%s, %u>",
+                                            glsl_get_type_name(element_type),
+                                            desc.components);
+
+   return t;
+}
+
+const glsl_type *
+glsl_cvec_type(const struct glsl_cvec_description *desc)
+{
+   const uint64_t key = (uint64_t)desc->components |
+                        (uint64_t)desc->element_type << 16;
+
+   simple_mtx_lock(&glsl_type_cache_mutex);
+   assert(glsl_type_cache.users > 0);
+   void *mem_ctx = glsl_type_cache.mem_ctx;
+
+   if (glsl_type_cache.cvec_types == NULL) {
+      glsl_type_cache.cvec_types =
+         _mesa_hash_table_u64_create(mem_ctx);
+   }
+   struct hash_table_u64 *cvec_types = glsl_type_cache.cvec_types;
+
+   const glsl_type *t = _mesa_hash_table_u64_search(cvec_types, key);
+   if (t == NULL) {
+      t = make_cvec_type(glsl_type_cache.lin_ctx, *desc);
+      _mesa_hash_table_u64_insert(cvec_types, key, (void *) t);
+   }
+
+   simple_mtx_unlock(&glsl_type_cache_mutex);
+
+   assert(t->base_type == GLSL_TYPE_COOPERATIVE_VECTOR);
+   assert(t->cvec_desc.components == desc->components);
+   assert(t->cvec_desc.element_type == desc->element_type);
+
+   return t;
+}
+
 bool
 glsl_type_compare_no_precision(const glsl_type *a, const glsl_type *b)
 {
@@ -1875,6 +1927,7 @@ glsl_get_component_slots(const glsl_type *t)
       return 1;
 
    case GLSL_TYPE_COOPERATIVE_MATRIX:
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
    case GLSL_TYPE_ATOMIC_UINT:
    case GLSL_TYPE_VOID:
    case GLSL_TYPE_ERROR:
@@ -1947,6 +2000,7 @@ glsl_get_component_slots_aligned(const glsl_type *t, unsigned offset)
       return 1;
 
    case GLSL_TYPE_COOPERATIVE_MATRIX:
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
    case GLSL_TYPE_ATOMIC_UINT:
    case GLSL_TYPE_VOID:
    case GLSL_TYPE_ERROR:
@@ -2800,7 +2854,7 @@ glsl_get_explicit_type_for_size_align(const glsl_type *t,
       type_info(t, size, alignment);
       assert(*alignment > 0);
       return t;
-   } else if (glsl_type_is_cmat(t)) {
+   } else if (glsl_type_is_cmat(t) || glsl_type_is_cvec(t)) {
       *size = 0;
       *alignment = 0;
       return t;
@@ -3031,6 +3085,7 @@ glsl_count_vec4_slots(const glsl_type *t, bool is_gl_vertex_input, bool is_bindl
       return 1;
 
    case GLSL_TYPE_COOPERATIVE_MATRIX:
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
    case GLSL_TYPE_ATOMIC_UINT:
    case GLSL_TYPE_VOID:
    case GLSL_TYPE_ERROR:
@@ -3262,6 +3317,10 @@ encode_type_to_blob(struct blob *blob, const glsl_type *type)
       blob_write_uint32(blob, encoded.u32);
       blob_write_bytes(blob, &type->cmat_desc, sizeof(type->cmat_desc));
       return;
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
+      blob_write_uint32(blob, encoded.u32);
+      blob_write_bytes(blob, &type->cvec_desc, sizeof(type->cvec_desc));
+      return;
    case GLSL_TYPE_STRUCT:
    case GLSL_TYPE_INTERFACE:
       encoded.strct.length = MIN2(type->length, 0xfffff);
@@ -3376,6 +3435,11 @@ decode_type_from_blob(struct blob_reader *blob)
       const struct glsl_cmat_description *desc =
          blob_read_bytes(blob, sizeof(struct glsl_cmat_description));
       return glsl_cmat_type(desc);
+   }
+   case GLSL_TYPE_COOPERATIVE_VECTOR: {
+      const struct glsl_cvec_description *desc =
+         blob_read_bytes(blob, sizeof(struct glsl_cvec_description));
+      return glsl_cvec_type(desc);
    }
    case GLSL_TYPE_STRUCT:
    case GLSL_TYPE_INTERFACE: {
@@ -3633,6 +3697,20 @@ glsl_get_cmat_description(const glsl_type *t)
    return &t->cmat_desc;
 }
 
+const glsl_type *
+glsl_get_cvec_element(const glsl_type *t)
+{
+   assert(t->base_type == GLSL_TYPE_COOPERATIVE_VECTOR);
+   return glsl_simple_type(t->cvec_desc.element_type, 1, 1);
+}
+
+const struct glsl_cvec_description *
+glsl_get_cvec_description(const glsl_type *t)
+{
+   assert(t->base_type == GLSL_TYPE_COOPERATIVE_VECTOR);
+   return &t->cvec_desc;
+}
+
 unsigned
 glsl_get_length(const glsl_type *t)
 {
@@ -3885,6 +3963,7 @@ glsl_get_natural_size_align_bytes(const glsl_type *type,
       break;
 
    case GLSL_TYPE_COOPERATIVE_MATRIX:
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
    case GLSL_TYPE_ATOMIC_UINT:
    case GLSL_TYPE_SUBROUTINE:
    case GLSL_TYPE_VOID:
@@ -3952,6 +4031,7 @@ glsl_get_word_size_align_bytes(const glsl_type *type,
       break;
 
    case GLSL_TYPE_COOPERATIVE_MATRIX:
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
    case GLSL_TYPE_ATOMIC_UINT:
    case GLSL_TYPE_SUBROUTINE:
    case GLSL_TYPE_VOID:
@@ -4014,6 +4094,7 @@ glsl_get_vec4_size_align_bytes(const glsl_type *type,
    case GLSL_TYPE_TEXTURE:
    case GLSL_TYPE_IMAGE:
    case GLSL_TYPE_COOPERATIVE_MATRIX:
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
    case GLSL_TYPE_ATOMIC_UINT:
    case GLSL_TYPE_SUBROUTINE:
    case GLSL_TYPE_VOID:

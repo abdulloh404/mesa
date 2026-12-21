@@ -13,6 +13,7 @@
 #include "compiler/shader_enums.h"
 #include "util/bitscan.h"
 #include "util/enum_operators.h"
+#include "util/macros.h"
 
 #ifndef __OPENCL_VERSION__
 #include "util/shader_stats.h"
@@ -1050,6 +1051,70 @@ typedef struct intel_shader_bin {
    unsigned num_stats;
 } intel_shader_bin;
 #endif
+
+/**
+ * Cooperative vector optimal matrix tile layout.
+ *
+ * For SINT8 and FLOAT16, INFERENCING_OPTIMAL and TRAINING_OPTIMAL matrices are
+ * stored as row-major 256-byte tiles matching the 8x32B DPAS A operand layout,
+ * with out-of-bounds tail elements zero-padded at conversion time.  Shared
+ * between the compiler, host conversion (anv_cvec.c), and device conversion
+ * (cooperative_vector.cl).
+ */
+#define INTEL_CVEC_TILE_ROWS 8
+#define INTEL_CVEC_TILE_ROW_BYTES 32
+#define INTEL_CVEC_TILE_BYTES (INTEL_CVEC_TILE_ROWS * INTEL_CVEC_TILE_ROW_BYTES)
+
+static inline uint64_t
+intel_cvec_num_k_tiles(uint32_t cols, uint32_t elem_bytes)
+{
+   return DIV_ROUND_UP((uint64_t)cols * elem_bytes, INTEL_CVEC_TILE_ROW_BYTES);
+}
+
+static inline uint64_t
+intel_cvec_tiled_rows(uint32_t rows)
+{
+   return ALIGN_POT((uint64_t)rows, INTEL_CVEC_TILE_ROWS);
+}
+
+static inline uint64_t
+intel_cvec_tiled_cols(uint32_t cols, uint32_t elem_bytes)
+{
+   return intel_cvec_num_k_tiles(cols, elem_bytes) *
+          (INTEL_CVEC_TILE_ROW_BYTES / elem_bytes);
+}
+
+static inline bool
+intel_cvec_matrix_size(uint32_t rows, uint32_t cols, uint32_t elem_bytes,
+                       uint64_t *out_size)
+{
+   const uint64_t mt = DIV_ROUND_UP((uint64_t)rows, INTEL_CVEC_TILE_ROWS);
+   const uint64_t kt = intel_cvec_num_k_tiles(cols, elem_bytes);
+   if (kt != 0 && mt > ~(uint64_t)0 / INTEL_CVEC_TILE_BYTES / kt)
+      return false;
+   *out_size = mt * kt * INTEL_CVEC_TILE_BYTES;
+   return true;
+}
+
+static inline uint64_t
+intel_cvec_tile_offset(uint32_t mt, uint32_t kt,
+                       uint32_t cols, uint32_t elem_bytes)
+{
+   return ((uint64_t)mt * intel_cvec_num_k_tiles(cols, elem_bytes) + kt) *
+          INTEL_CVEC_TILE_BYTES;
+}
+
+static inline uint64_t
+intel_cvec_element_offset(uint32_t row, uint32_t col,
+                          uint32_t cols, uint32_t elem_bytes)
+{
+   const uint32_t tile_k = INTEL_CVEC_TILE_ROW_BYTES / elem_bytes;
+   return intel_cvec_tile_offset(row / INTEL_CVEC_TILE_ROWS, col / tile_k,
+                                 cols, elem_bytes) +
+          (row % INTEL_CVEC_TILE_ROWS) * INTEL_CVEC_TILE_ROW_BYTES +
+          (col % tile_k) * elem_bytes;
+}
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

@@ -6,6 +6,7 @@
 #include "compiler/gen/gen_enums.h"
 #include "util/bitset.h"
 #include "util/lut.h"
+#include "util/u_dynarray.h"
 #include "jay_builder.h"
 #include "jay_ir.h"
 #include "jay_opcodes.h"
@@ -150,6 +151,133 @@ fuse_demote(jay_inst *demote, jay_inst **defs)
    demote->type = cmp->type;
 }
 
+struct dpas_zip_candidate {
+   jay_inst *consumer;
+   jay_inst *producer;
+};
+
+/* Match a native-width DPAS whose accumulator reads same-block, unpredicated
+ * single-group ZIPs of a preceding DPAS's positional UGPR result in row order.
+ */
+static jay_inst *
+match_dpas_zip_acc(jay_inst *I,
+                   jay_block *block,
+                   jay_inst **defs,
+                   jay_block **def_block,
+                   unsigned native_width)
+{
+   assert(I->op == JAY_OPCODE_DPAS);
+
+   jay_def acc = I->src[0];
+   if (acc.file != GPR || acc.negate || acc.abs)
+      return NULL;
+
+   const enum jay_type acc_type = jay_dpas_acc_type(I);
+   if (jay_type_size_B(acc_type) != 4)
+      return NULL;
+
+   const unsigned rcount = jay_dpas_rcount(I);
+   if (jay_num_values(acc) != rcount)
+      return NULL;
+
+   jay_inst *prod = NULL;
+   jay_foreach_comp(acc, c) {
+      unsigned idx = jay_channel(acc, c);
+      jay_inst *zip = defs[idx];
+      if (!zip || zip->op != JAY_OPCODE_ZIP || zip->predication ||
+          def_block[idx] != block)
+         return NULL;
+
+      if (!jay_is_null(zip->src[1]) || !jay_is_null(zip->src[2]) ||
+          !jay_is_null(zip->src[3]))
+         return NULL;
+
+      jay_def lo = zip->src[0];
+      if (lo.file != UGPR || lo.collect || lo.negate || lo.abs ||
+          jay_num_values(lo) != native_width)
+         return NULL;
+
+      unsigned lo_base = jay_base_index(lo);
+      if (def_block[lo_base] != block)
+         return NULL;
+
+      jay_inst *lo_def = defs[lo_base];
+      if (!lo_def || lo_def->op != JAY_OPCODE_DPAS || lo_def->predication ||
+          lo_def->dst.file != UGPR || lo_def->dst.collect ||
+          jay_num_values(lo_def->dst) != rcount * native_width ||
+          jay_dpas_acc_type(lo_def) != acc_type)
+         return NULL;
+
+      if (lo_base != jay_base_index(lo_def->dst) + c * native_width)
+         return NULL;
+
+      if (c == 0)
+         prod = lo_def;
+      else if (prod != lo_def)
+         return NULL;
+   }
+
+   return prod;
+}
+
+static void
+propagate_dpas_zip(jay_function *f, jay_inst **defs)
+{
+   const unsigned native_width = 8 * reg_unit(f->shader->devinfo);
+   if (!f->shader->info.wg.uses_systolic ||
+       f->shader->dispatch_width != native_width)
+      return;
+
+   jay_block **def_block = calloc(f->ssa_alloc, sizeof(def_block[0]));
+   BITSET_WORD *non_dpas_acc_use = BITSET_CALLOC(f->ssa_alloc);
+
+   struct dpas_zip_candidate storage[32];
+   struct util_dynarray candidates;
+   util_dynarray_init_from_stack(&candidates, storage, sizeof(storage));
+
+   jay_foreach_inst_in_func(f, block, I) {
+      jay_foreach_dst_index(I, _, d) {
+         def_block[d] = block;
+      }
+
+      jay_inst *prod =
+         I->op == JAY_OPCODE_DPAS ?
+            match_dpas_zip_acc(I, block, defs, def_block, native_width) :
+            NULL;
+      if (prod) {
+         struct dpas_zip_candidate cand = { I, prod };
+         util_dynarray_append(&candidates, cand);
+      }
+
+      jay_foreach_src_index(I, s, _, idx) {
+         if (!(prod && s == 0))
+            BITSET_SET(non_dpas_acc_use, idx);
+      }
+   }
+
+   /* Profitability: bypass the ZIPs only when the zipped GPR result has no
+    * other uses anywhere in the function, so DCE can remove the ZIPs instead
+    * of keeping both representations live.
+    */
+   util_dynarray_foreach(&candidates, struct dpas_zip_candidate, cand) {
+      bool can_replace = true;
+      jay_foreach_comp(cand->consumer->src[0], c) {
+         if (BITSET_TEST(non_dpas_acc_use,
+                         jay_channel(cand->consumer->src[0], c))) {
+            can_replace = false;
+            break;
+         }
+      }
+
+      if (can_replace)
+         jay_replace_src(&cand->consumer->src[0], cand->producer->dst);
+   }
+
+   util_dynarray_fini(&candidates);
+   free(non_dpas_acc_use);
+   free(def_block);
+}
+
 static void
 propagate_forwards(jay_function *f)
 {
@@ -202,6 +330,10 @@ propagate_forwards(jay_function *f)
             continue;
 
          if (def->op == JAY_OPCODE_MOV) {
+            /* UNZIP requires a GPR source. */
+            if (I->op == JAY_OPCODE_UNZIP && def->src[0].file != GPR)
+               continue;
+
             /* Default values must have the same file as their dest, do not
              * propagate invalid there.
              *
@@ -251,6 +383,7 @@ propagate_forwards(jay_function *f)
       }
    }
 
+   propagate_dpas_zip(f, defs);
    free(defs);
 }
 
@@ -372,6 +505,7 @@ propagate_backwards(jay_function *f)
           use->dst.file != J_ADDRESS &&
           jay_num_values(use->dst) == jay_num_values(use->src[0]) &&
           !(I->op == JAY_OPCODE_SEND && I->dst.file != use->dst.file) &&
+          !(I->op == JAY_OPCODE_UNZIP && use->dst.file != UGPR) &&
           (!jay_is_flag(use->dst) || jay_num_isa_srcs(I) < 3)) {
 
          *(flag ? &I->cond_flag : &I->dst) = use->dst;

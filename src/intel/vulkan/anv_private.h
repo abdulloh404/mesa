@@ -1615,6 +1615,9 @@ struct anv_physical_device {
     /** Can the platform support cooperative matrices and is it enabled? */
     bool                                        has_cooperative_matrix;
 
+    /** Can the platform support cooperative vectors and is it enabled? */
+    bool                                        has_cooperative_vector;
+
     /** Whether changing render target entries to a different surface state
      *  requires a render target cache flush
      */
@@ -2530,6 +2533,7 @@ enum anv_internal_kernel_name {
    ANV_INTERNAL_KERNEL_COPY_QUERY_RESULTS_COMPUTE,
    ANV_INTERNAL_KERNEL_COPY_QUERY_RESULTS_FRAGMENT,
    ANV_INTERNAL_KERNEL_MEMCPY_COMPUTE,
+   ANV_INTERNAL_KERNEL_CONVERT_COOPERATIVE_VECTOR,
    ANV_INTERNAL_KERNEL_DGC_GFX_COMPUTE,
    ANV_INTERNAL_KERNEL_DGC_GFX_FRAGMENT,
    ANV_INTERNAL_KERNEL_DGC_GFX_POSTPROCESS_FRAGMENT,
@@ -7659,6 +7663,12 @@ struct anv_memcpy_state {
 
 VkResult anv_device_init_internal_kernels(struct anv_device *device);
 void anv_device_finish_internal_kernels(struct anv_device *device);
+/* In anv_cvec.c, shared with the device-side conversion. */
+struct anv_cvec_convert_params;
+bool anv_cvec_prepare_convert(const VkConvertCooperativeVectorMatrixInfoNV *info,
+                              struct anv_cvec_convert_params *params,
+                              uint64_t *elem_count);
+
 VkResult anv_device_get_internal_shader(struct anv_device *device,
                                         enum anv_internal_kernel_name name,
                                         struct anv_shader_internal **out_bin);

@@ -502,6 +502,11 @@ vtn_pointer_dereference(struct vtn_builder *b,
             tail = nir_build_deref_cast(&b->nb, &tail->def, tail->modes,
                                         glsl_array_type(element_type, 0, 0), 0);
             type = type->component_type;
+         } else if (type->base_type == vtn_base_type_cooperative_vector) {
+            const struct glsl_type *element_type = glsl_get_cvec_element(type->type);
+            tail = nir_build_deref_cast(&b->nb, &tail->def, tail->modes,
+                                        glsl_array_type(element_type, 0, 0), 0);
+            type = type->component_type;
          } else {
             type = type->array_element;
          }
@@ -550,6 +555,15 @@ _vtn_local_load_store(struct vtn_builder *b, bool load, nir_deref_instr *deref,
       } else {
          nir_deref_instr *src_deref = vtn_get_deref_for_ssa_value(b, inout);
          nir_cmat_copy(&b->nb, &deref->def, &src_deref->def);
+      }
+   } else if (glsl_type_is_cvec(deref->type)) {
+      if (load) {
+         nir_deref_instr *temp = vtn_create_cvec_temporary(b, deref->type, "cvec_ssa");
+         nir_cvec_copy(&b->nb, &temp->def, &deref->def);
+         vtn_set_ssa_value_var(b, inout, temp->var);
+      } else {
+         nir_deref_instr *src_deref = vtn_get_deref_for_ssa_value(b, inout);
+         nir_cvec_copy(&b->nb, &deref->def, &src_deref->def);
       }
    } else if (glsl_type_is_vector_or_scalar(deref->type)) {
       if (load) {
@@ -601,12 +615,14 @@ get_deref_tail(nir_deref_instr *deref)
       nir_deref_instr *grandparent =
          nir_def_as_deref(parent->parent.ssa);
 
-      if (glsl_type_is_cmat(grandparent->type))
+      if (glsl_type_is_cmat(grandparent->type) ||
+          glsl_type_is_cvec(grandparent->type))
          return grandparent;
    }
 
    if (glsl_type_is_vector(parent->type) ||
-       glsl_type_is_cmat(parent->type))
+       glsl_type_is_cmat(parent->type) ||
+       glsl_type_is_cvec(parent->type))
       return parent;
    else
       return deref;
@@ -632,6 +648,15 @@ vtn_local_load(struct vtn_builder *b, nir_deref_instr *src,
          val->def = nir_cmat_extract(&b->nb,
                                      glsl_get_bit_size(src->type),
                                      &mat->def, src->arr.index.ssa);
+      } else if (glsl_type_is_cvec(src_tail->type)) {
+         assert(val->is_variable);
+         nir_deref_instr *vec = vtn_get_deref_for_ssa_value(b, val);
+
+         /* Reset is_variable because we are repurposing val. */
+         val->is_variable = false;
+         val->def = nir_cvec_extract(&b->nb,
+                                     glsl_get_bit_size(src->type),
+                                     &vec->def, src->arr.index.ssa);
       } else {
          val->def = nir_vector_extract(&b->nb, val->def, src->arr.index.ssa);
       }
@@ -654,6 +679,11 @@ vtn_local_store(struct vtn_builder *b, struct vtn_ssa_value *src,
          nir_deref_instr *mat = vtn_get_deref_for_ssa_value(b, val);
          nir_deref_instr *dst = vtn_create_cmat_temporary(b, dest_tail->type, "cmat_insert");
          nir_cmat_insert(&b->nb, &dst->def, src->def, &mat->def, dest->arr.index.ssa);
+         vtn_set_ssa_value_var(b, val, dst->var);
+      } else if (glsl_type_is_cvec(dest_tail->type)) {
+         nir_deref_instr *vec = vtn_get_deref_for_ssa_value(b, val);
+         nir_deref_instr *dst = vtn_create_cvec_temporary(b, dest_tail->type, "cvec_insert");
+         nir_cvec_insert(&b->nb, &dst->def, src->def, &vec->def, dest->arr.index.ssa);
          vtn_set_ssa_value_var(b, val, dst->var);
       } else {
          val->def = nir_vector_insert(&b->nb, val->def, src->def,
@@ -743,6 +773,7 @@ _vtn_variable_load_store(struct vtn_builder *b, bool load,
    case GLSL_TYPE_BOOL:
    case GLSL_TYPE_DOUBLE:
    case GLSL_TYPE_COOPERATIVE_MATRIX:
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
       if (glsl_type_is_vector_or_scalar(ptr->type->pointed->type)) {
          /* We hit a vector or scalar; go ahead and emit the load[s] */
          nir_deref_instr *deref = vtn_pointer_to_deref(b, ptr);

@@ -382,6 +382,8 @@ ir_constant::clone(linear_ctx *linalloc, struct hash_table *ht) const
 
    case GLSL_TYPE_COOPERATIVE_MATRIX:
       UNREACHABLE("unsupported base type cooperative matrix");
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
+      UNREACHABLE("unsupported base type cooperative vector");
    }
 
    return NULL;

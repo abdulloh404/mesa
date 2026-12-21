@@ -257,7 +257,7 @@ index("nir_alu_type", "src_type")
 # The nir_alu_type of the data output from a load or conversion
 index("nir_alu_type", "dest_type")
 
-# Source and destination data types for dpas_intel.  Needed here to
+# Source and destination data types for Intel DPAS intrinsics.  Needed here to
 # represent types that won't have a nir_alu_type.
 index("enum glsl_base_type", "src_base_type")
 index("enum glsl_base_type", "src_base_type2")
@@ -370,6 +370,20 @@ index("struct glsl_cmat_description", "cmat_desc", size = 2)
 index("enum glsl_matrix_layout", "matrix_layout")
 index("nir_cmat_signed", "cmat_signed_mask")
 index("nir_op", "alu_op")
+# For Cooperative Vector intrinsics.
+index("struct glsl_cvec_description", "cvec_desc")
+index("nir_cvec_type", "input_interpretation")
+index("nir_cvec_type", "matrix_interpretation")
+index("nir_cvec_type", "bias_interpretation")
+index("nir_cvec_matrix_layout", "cvec_matrix_layout")
+# The logical input vector size of a cooperative vector matrix multiply.
+index("unsigned", "matmul_k")
+# The logical output vector size of a cooperative vector matrix multiply.
+index("unsigned", "matmul_m")
+# Tile coordinates of a cooperative vector matrix multiply A tile load.
+index("unsigned", "tile_m")
+index("unsigned", "tile_k")
+index("bool", "matrix_transpose")
 index("unsigned", "neg_lo_amd")
 index("unsigned", "neg_hi_amd")
 index("unsigned", "submat_a")
@@ -1574,6 +1588,51 @@ intrinsic("cmat_insert", src_comp=[-1, 1, -1, 1])
 intrinsic("cmat_copy", src_comp=[-1, -1])
 intrinsic("cmat_transpose", src_comp=[-1, -1], indices=[SATURATE, CMAT_SIGNED_MASK, FP_MATH_CTRL])
 intrinsic("cmat_get_coordinate", src_comp=[1], dest_comp=2, indices=[CMAT_DESC], bit_sizes=[32])
+
+# SPV_NV_cooperative_vector.
+#
+# Cooperative vectors are referred through derefs to variables,
+# the destination of the operations appears as the first source,
+# ordering follows the SPIR-V operation.
+#
+# Unlike cooperative matrices, cooperative vectors are logically
+# per-invocation values: they do not require a fully occupied subgroup
+# nor uniform control flow.
+#
+# Load/Store/Matmul take a byte offset source relative to the pointer,
+# matching the SPIR-V operations.
+#
+# Length takes a type not a value, that's encoded as a CVEC_DESC.
+intrinsic("cvec_construct", src_comp=[-1, 1])
+intrinsic("cvec_load", src_comp=[-1, -1, 1], indices=[ACCESS])
+intrinsic("cvec_store", src_comp=[-1, -1, 1], indices=[ACCESS])
+intrinsic("cvec_length", src_comp=[], dest_comp=1, indices=[CVEC_DESC], bit_sizes=[32])
+intrinsic("cvec_convert", src_comp=[-1, -1], indices=[SATURATE, CMAT_SIGNED_MASK, ROUNDING_MODE, FP_MATH_CTRL])
+intrinsic("cvec_unary_op", src_comp=[-1, -1], indices=[ALU_OP, FP_MATH_CTRL])
+intrinsic("cvec_binary_op", src_comp=[-1, -1, -1], indices=[ALU_OP, FP_MATH_CTRL])
+intrinsic("cvec_scalar_op", src_comp=[-1, -1, -1], indices=[ALU_OP, FP_MATH_CTRL])
+intrinsic("cvec_bitcast", src_comp=[-1, -1])
+intrinsic("cvec_extract", src_comp=[-1, 1], dest_comp=1)
+intrinsic("cvec_insert", src_comp=[-1, 1, -1, 1])
+intrinsic("cvec_copy", src_comp=[-1, -1])
+# Matrix-vector multiply.  The output vector size M is the component count
+# of the destination cooperative vector and the logical input vector size K
+# is the MATMUL_K index (the input deref component count may differ from K
+# when INPUT_INTERPRETATION is a packed type).
+#
+# cvec_matmul: src[] = { dst cvec deref, input cvec deref, matrix pointer,
+#                        matrix byte offset, matrix stride }
+intrinsic("cvec_matmul", src_comp=[-1, -1, -1, 1, 1],
+          indices=[INPUT_INTERPRETATION, MATRIX_INTERPRETATION,
+                   CVEC_MATRIX_LAYOUT, MATMUL_K, MATRIX_TRANSPOSE,
+                   CMAT_SIGNED_MASK, SATURATE, ACCESS])
+# cvec_matmuladd: src[] = { dst cvec deref, input cvec deref, matrix pointer,
+#                           matrix byte offset, bias pointer, bias byte offset,
+#                           matrix stride }
+intrinsic("cvec_matmuladd", src_comp=[-1, -1, -1, 1, -1, 1, 1],
+          indices=[INPUT_INTERPRETATION, MATRIX_INTERPRETATION,
+                   BIAS_INTERPRETATION, CVEC_MATRIX_LAYOUT, MATMUL_K,
+                   MATRIX_TRANSPOSE, CMAT_SIGNED_MASK, SATURATE, ACCESS])
 
 # src[] = { deref }.
 load("heap_descriptor_deref", [-1], [ACCESS, RESOURCE_TYPE],
@@ -3105,13 +3164,78 @@ system_value("ray_query_global_intel", 1, bit_sizes=[64])
 # Source 1: B matrix (type specified by SRC_BASE_TYPE)
 # Source 2: A matrix (type specified by SRC_BASE_TYPE)
 #
-# The matrix parameters are the slices owned by the invocation.
+# The number of components in the A/B sources may not match the destination
+# due to different packing factors.
 #
-# The number of components in the A/B sources may not match the
-# destination due to different packing factors.
-intrinsic("dpas_intel", dest_comp=0, src_comp=[0, -1, -1],
-          indices=[DEST_BASE_TYPE, SRC_BASE_TYPE, SATURATE, SYSTOLIC_DEPTH, REPEAT_COUNT],
+# Native DPAS: operands are already laid out for one native hardware DPAS
+# execution group.
+#
+# Subgroup DPAS: accumulator, B source, and result columns are laid out over
+# the shader subgroup.  The backend lowers a subgroup wider than native DPAS
+# into one native DPAS per native group.  The A source is one positional
+# native tile shared by all groups.  The B source is the packed DPAS source-1
+# payload: its NIR components are 32-bit payload dwords even when
+# SRC_BASE_TYPE is 8- or 16-bit.
+for dpas_intrinsic in ["dpas_native_intel", "dpas_subgroup_intel"]:
+   intrinsic(dpas_intrinsic, dest_comp=0, src_comp=[0, -1, -1],
+             indices=[DEST_BASE_TYPE, SRC_BASE_TYPE, SATURATE,
+                      SYSTOLIC_DEPTH, REPEAT_COUNT],
+             flags=[CAN_ELIMINATE])
+
+# Load one DPAS src2 (A) tile of the matrix of a cooperative vector
+# matrix multiply: the 8 x k_tile_width tile (TILE_M, TILE_K), returned in
+# the DPAS A register layout (component r, lane c = packed tile dword
+# 16r+c, i.e. row 2r + c/8, dword c%8 of the tile).  Rows beyond
+# MATMUL_M and elements beyond MATMUL_K are zero.
+#
+# The load and the assembly of the result are independent of the
+# execution mask and never access bytes outside of the matrix, so the
+# result feeds DPAS correctly under any execution mask (the DPAS reads
+# the A registers positionally, including the lane positions of
+# inactive invocations).  This cannot be expressed with NIR ALU
+# instructions, which execute under the mask; the backend builds the
+# tile with mask-disabled gathers and moves.
+#
+# The matrix pointer, offset and stride must be subgroup uniform.  The
+# memory must not be written while the shader reads it (the SPIR-V
+# environment makes the same guarantee for the source matrix), and the
+# 64-byte matrix base / 16-byte stride alignments of the Vulkan
+# environment are assumed.
+#
+# src[] = { pointer, byte_offset, stride_bytes } (deref variant), with
+# the pointer replaced by the address-format specific sources by
+# nir_lower_explicit_io for the other variants.
+# dest_comp is 4 for 256-byte tiles (FP16/INT8) and 2 for 128-byte raw FP8 tiles.
+intrinsic("load_cvec_tile_deref_intel", dest_comp=0, bit_sizes=[32],
+          src_comp=[-1, 1, 1],
+          indices=[MATRIX_INTERPRETATION, MATRIX_LAYOUT, MATMUL_M, MATMUL_K,
+                   TILE_M, TILE_K, ALIGN_MUL, ALIGN_OFFSET],
           flags=[CAN_ELIMINATE])
+# src[] = { address64, stride_bytes64 }
+intrinsic("load_cvec_tile_global_intel", dest_comp=0, bit_sizes=[32],
+          src_comp=[1, 1],
+          indices=[MATRIX_INTERPRETATION, MATRIX_LAYOUT, MATMUL_M, MATMUL_K,
+                   TILE_M, TILE_K, ALIGN_MUL, ALIGN_OFFSET],
+          flags=[CAN_ELIMINATE, CAN_REORDER])
+# src[] = { buffer_index, byte_offset, stride_bytes }
+intrinsic("load_cvec_tile_ssbo_intel", dest_comp=0, bit_sizes=[32],
+          src_comp=[-1, 1, 1],
+          indices=[MATRIX_INTERPRETATION, MATRIX_LAYOUT, MATMUL_M, MATMUL_K,
+                   TILE_M, TILE_K, ALIGN_MUL, ALIGN_OFFSET],
+          flags=[CAN_ELIMINATE, CAN_REORDER])
+# Contiguous positional cooperative-vector tile block load (64 or 32 dwords).
+# src[] = { address64 }
+intrinsic("load_cvec_tile_block_global_intel", dest_comp=0, bit_sizes=[32],
+          src_comp=[1],
+          indices=[ACCESS, ALIGN_MUL, ALIGN_OFFSET],
+          flags=[CAN_ELIMINATE, CAN_REORDER])
+# Decode a packed 128-byte (u32x2) FP8 positional tile into a 256-byte (u32x4)
+# FP16 positional tile.
+# src[] = { raw_tile }
+intrinsic("decode_cvec_tile_fp8_intel", dest_comp=4, bit_sizes=[32],
+          src_comp=[2],
+          indices=[MATRIX_INTERPRETATION],
+          flags=[CAN_ELIMINATE, CAN_REORDER])
 
 intrinsic("convert_cmat_intel", dest_comp=0, src_comp=[-1],
           indices=[DST_CMAT_DESC, SRC_CMAT_DESC],

@@ -30,7 +30,8 @@ index_ssa_def_cb(nir_def *def, void *state)
 {
    unsigned *index = (unsigned *) state;
    def->index = *index;
-   unsigned nr = def->num_components;
+   unsigned nr = jay_nir_is_cvec_tile(def) ? def->num_components * 16 :
+                                             def->num_components;
 
    nir_intrinsic_instr *intr = nir_def_as_intrinsic_or_null(def);
    if (intr && intr->intrinsic == nir_intrinsic_select_active_intel) {
@@ -1242,6 +1243,11 @@ jay_process_nir_for_simd(const struct intel_device_info *devinfo,
     */
    while (JAY_NIR_PASS(nir_opt_algebraic_integer_promotion, 16)) {
       JAY_NIR_PASS(nir_opt_dce);
+   }
+
+   if (nir->info.has_cooperative_vector) {
+      JAY_NIR_PASS(intel_nir_opt_cvec_tile_loads);
+      brw_nir_lower_int64(pt);
    }
 
    JAY_NIR_PASS(nir_opt_algebraic_late);

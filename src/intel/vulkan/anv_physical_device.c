@@ -327,6 +327,7 @@ get_device_extensions(const struct anv_physical_device *device,
       .KHR_compute_shader_derivatives        = true,
       .KHR_cooperative_matrix                = device->has_cooperative_matrix,
       .NV_cooperative_matrix2                = device->has_cooperative_matrix,
+      .NV_cooperative_vector                 = device->has_cooperative_vector,
       .KHR_copy_commands2                    = true,
       .KHR_copy_memory_indirect              = true,
       .KHR_create_renderpass2                = true,
@@ -1094,6 +1095,9 @@ get_features(const struct anv_physical_device *pdevice,
       /* VK_NV_cooperative_matrix2 */
       .cooperativeMatrixPerElementOperationsNV = pdevice->has_cooperative_matrix,
 
+      /* VK_NV_cooperative_vector */
+      .cooperativeVectorNV = pdevice->has_cooperative_vector,
+
       /* VK_KHR_shader_maximal_reconvergence */
       .shaderMaximalReconvergence = true,
 
@@ -1721,6 +1725,10 @@ get_properties(const struct anv_physical_device *pdevice,
 
       /* VK_KHR_cooperative_matrix */
       .cooperativeMatrixSupportedStages = VK_SHADER_STAGE_COMPUTE_BIT,
+
+      /* VK_NV_cooperative_vector */
+      .cooperativeVectorSupportedStages = VK_SHADER_STAGE_COMPUTE_BIT,
+      .maxCooperativeVectorComponents = 128,
 
       /* Vulkan 1.4 */
       .dynamicRenderingLocalReadDepthStencilAttachments = true,
@@ -3173,6 +3181,10 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    if (result != VK_SUCCESS)
       goto fail_drirc;
 
+   device->has_cooperative_vector = device->info.ver >= 20 &&
+      device->info.has_systolic &&
+      intel_use_jay_for_stage(&device->info, MESA_SHADER_COMPUTE);
+
    if (is_virtio) {
       struct util_sync_provider *sync = intel_virtio_sync_provider(fd);
       device->sync_syncobj_type = vk_drm_syncobj_get_type_from_provider(sync);
@@ -3816,6 +3828,58 @@ VkResult anv_GetPhysicalDeviceCooperativeMatrixFlexibleDimensionsPropertiesNV(
 {
    VK_OUTARRAY_MAKE_TYPED(VkCooperativeMatrixFlexibleDimensionsPropertiesNV, out, pProperties, pPropertyCount);
    /* TODO: When we enable flexible dimensions, fill this properly. */
+   return vk_outarray_status(&out);
+}
+
+VkResult anv_GetPhysicalDeviceCooperativeVectorPropertiesNV(
+   VkPhysicalDevice                            physicalDevice,
+   uint32_t*                                   pPropertyCount,
+   VkCooperativeVectorPropertiesNV*            pProperties)
+{
+   ANV_FROM_HANDLE(anv_physical_device, pdevice, physicalDevice);
+   VK_OUTARRAY_MAKE_TYPED(VkCooperativeVectorPropertiesNV, out, pProperties,
+                          pPropertyCount);
+
+#define ENTRY(i_type, ii_type, mi_type, bi_type, r_type)         \
+   { VK_COMPONENT_TYPE_##i_type, VK_COMPONENT_TYPE_##ii_type,    \
+     VK_COMPONENT_TYPE_##mi_type, VK_COMPONENT_TYPE_##bi_type,   \
+     VK_COMPONENT_TYPE_##r_type }
+
+   static const struct {
+      VkComponentTypeKHR input;
+      VkComponentTypeKHR input_interpretation;
+      VkComponentTypeKHR matrix_interpretation;
+      VkComponentTypeKHR bias_interpretation;
+      VkComponentTypeKHR result;
+   } table[] = {
+      ENTRY(FLOAT16_KHR, FLOAT16_KHR,     FLOAT16_KHR,   FLOAT16_KHR, FLOAT16_KHR),
+      ENTRY(FLOAT16_KHR, FLOAT16_KHR,     FLOAT16_KHR,   FLOAT32_KHR, FLOAT32_KHR),
+      ENTRY(FLOAT16_KHR, FLOAT_E4M3_NV,   FLOAT_E4M3_NV, FLOAT16_KHR, FLOAT16_KHR),
+      ENTRY(FLOAT16_KHR, FLOAT_E5M2_NV,   FLOAT_E5M2_NV, FLOAT16_KHR, FLOAT16_KHR),
+      ENTRY(UINT32_KHR,  SINT8_PACKED_NV, SINT8_KHR,     SINT32_KHR,  SINT32_KHR),
+      ENTRY(FLOAT32_KHR, SINT8_KHR,       SINT8_KHR,     SINT32_KHR,  SINT32_KHR),
+      ENTRY(SINT8_KHR,   SINT8_KHR,       SINT8_KHR,     SINT32_KHR,  SINT32_KHR),
+   };
+
+#undef ENTRY
+
+   if (!pdevice->has_cooperative_vector)
+      return vk_outarray_status(&out);
+
+   for (unsigned i = 0; i < ARRAY_SIZE(table); i++) {
+      vk_outarray_append_typed(VkCooperativeVectorPropertiesNV, &out, p) {
+         *p = (VkCooperativeVectorPropertiesNV){
+            .sType = VK_STRUCTURE_TYPE_COOPERATIVE_VECTOR_PROPERTIES_NV,
+            .inputType = table[i].input,
+            .inputInterpretation = table[i].input_interpretation,
+            .matrixInterpretation = table[i].matrix_interpretation,
+            .biasInterpretation = table[i].bias_interpretation,
+            .resultType = table[i].result,
+            .transpose = false,
+         };
+      }
+   }
+
    return vk_outarray_status(&out);
 }
 

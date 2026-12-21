@@ -31,6 +31,7 @@ bool intel_nir_clamp_image_1d_2d_array_sizes(nir_shader *shader);
 bool intel_nir_clamp_per_vertex_loads(nir_shader *shader);
 bool intel_nir_cleanup_resource_intel(nir_shader *shader);
 
+bool intel_nir_lower_cvec(nir_shader *shader);
 bool intel_nir_lower_fragment_outputs(nir_shader *shader,
                                       unsigned nr_colour_regions,
                                       bool replicate_alpha,
@@ -49,6 +50,7 @@ bool intel_nir_lower_sparse_intrinsics(nir_shader *nir, bool jay);
 bool intel_nir_lower_local_ids(nir_shader *nir);
 bool intel_nir_lower_vec2_surface_sampler(nir_shader *nir);
 
+bool intel_nir_opt_cvec_tile_loads(nir_shader *nir);
 bool intel_nir_opt_peephole_ffma(nir_shader *shader);
 bool intel_nir_opt_peephole_imul32x16(nir_shader *shader);
 
@@ -76,6 +78,15 @@ bool intel_nir_pulls_at_sample(nir_shader *shader);
 unsigned intel_nir_split_conversions_cb(const nir_instr *instr, void *data);
 
 bool intel_nir_lower_printf(nir_shader *nir);
+
+static inline bool
+intel_cvec_layout_is_tiled(nir_cvec_matrix_layout layout, nir_cvec_type type)
+{
+   return (layout == NIR_CVEC_MATRIX_LAYOUT_INFERENCING_OPTIMAL ||
+           layout == NIR_CVEC_MATRIX_LAYOUT_TRAINING_OPTIMAL) &&
+          (type == NIR_CVEC_TYPE_SINT8 ||
+           type == NIR_CVEC_TYPE_FLOAT16);
+}
 
 #ifdef __cplusplus
 }

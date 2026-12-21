@@ -256,6 +256,9 @@ typedef struct shader_info {
    /** Was this shader linked with any transform feedback varyings? */
    bool has_transform_feedback_varyings:1;
 
+   /** If the shader uses SPV_NV_cooperative_vector. */
+   bool has_cooperative_vector:1;
+
    /* Whether flrp has been lowered. */
    bool flrp_lowered:1;
 

@@ -394,3 +394,118 @@ TEST_F(Optimizer, BogusCopyprop)
       jay_XOR(b, JAY_TYPE_U32, out, wx, uflag);
    });
 }
+
+TEST_F(Optimizer, DpasZipPropagate)
+{
+   /* Native SIMD16 DPAS chain: bypass intermediate ZIPs and DCE them. */
+   CASEB({
+      check_out = false;
+      const_cast<struct intel_device_info *>(b->shader->devinfo)->grf_size = 64;
+      b->shader->dispatch_width = 16;
+      b->shader->info.wg.uses_systolic = true;
+
+      jay_def B = jay_alloc_def(b, GPR, 32, 8);
+      jay_def A = jay_alloc_def(b, UGPR, 32, 16);
+      jay_PRELOAD(b, B, 0);
+      jay_PRELOAD(b, A, 0);
+
+      jay_def t0 = jay_alloc_def(b, UGPR, 32, 32);
+      jay_def g0 = jay_alloc_def(b, GPR, 32, 2);
+      jay_def t1 = jay_alloc_def(b, UGPR, 32, 32);
+      jay_def g1 = jay_alloc_def(b, GPR, 32, 2);
+
+      jay_DPAS(b, t0, jay_null(), B, A, 8, 2, JAY_TYPE_F32, JAY_TYPE_F16);
+      if (!after) {
+         jay_foreach_comp(g0, c) {
+            jay_ZIP(b, jay_extract(g0, c), jay_extract_range(t0, c * 16, 16),
+                    jay_null(), jay_null(), jay_null());
+         }
+      }
+      jay_DPAS(b, t1, after ? t0 : g0, B, A, 8, 2, JAY_TYPE_F32, JAY_TYPE_F16);
+      jay_foreach_comp(g1, c) {
+         jay_ZIP(b, jay_extract(g1, c), jay_extract_range(t1, c * 16, 16),
+                 jay_null(), jay_null(), jay_null());
+         UNIT(b, jay_extract(g1, c));
+      }
+   });
+
+   /* Mixed use in a later block vetoes the fold. */
+   NEGCASE({
+      check_out = false;
+      const_cast<struct intel_device_info *>(b->shader->devinfo)->grf_size = 64;
+      b->shader->dispatch_width = 16;
+      b->shader->info.wg.uses_systolic = true;
+      jay_block *blk0 = b->cursor.block;
+
+      jay_def B = jay_alloc_def(b, GPR, 32, 8);
+      jay_def A = jay_alloc_def(b, UGPR, 32, 16);
+      jay_PRELOAD(b, B, 0);
+      jay_PRELOAD(b, A, 0);
+
+      jay_def t0 = jay_alloc_def(b, UGPR, 32, 32);
+      jay_def g0 = jay_alloc_def(b, GPR, 32, 2);
+      jay_def t1 = jay_alloc_def(b, UGPR, 32, 32);
+      jay_def g1 = jay_alloc_def(b, GPR, 32, 2);
+
+      jay_DPAS(b, t0, jay_null(), B, A, 8, 2, JAY_TYPE_F32, JAY_TYPE_F16);
+      jay_foreach_comp(g0, c) {
+         jay_ZIP(b, jay_extract(g0, c), jay_extract_range(t0, c * 16, 16),
+                 jay_null(), jay_null(), jay_null());
+      }
+      jay_DPAS(b, t1, g0, B, A, 8, 2, JAY_TYPE_F32, JAY_TYPE_F16);
+      jay_foreach_comp(g1, c) {
+         jay_ZIP(b, jay_extract(g1, c), jay_extract_range(t1, c * 16, 16),
+                 jay_null(), jay_null(), jay_null());
+         UNIT(b, jay_extract(g1, c));
+      }
+
+      jay_block *blk1 = jay_test_block(b->func);
+      jay_block_add_successor(blk0, blk1, GPR);
+      b->cursor = jay_after_block(blk1);
+      UNIT(b, jay_extract(g0, 0));
+   });
+
+   /* Reordered or repeated accumulator rows must not fold. */
+   for (unsigned mode = 0; mode < 2; ++mode) {
+      jay_builder *b = jay_test_builder(mem_ctx);
+      const_cast<struct intel_device_info *>(b->shader->devinfo)->grf_size = 64;
+      b->shader->dispatch_width = 16;
+      b->shader->info.wg.uses_systolic = true;
+
+      jay_def B = jay_alloc_def(b, GPR, 32, 8);
+      jay_def A = jay_alloc_def(b, UGPR, 32, 16);
+      jay_PRELOAD(b, B, 0);
+      jay_PRELOAD(b, A, 0);
+
+      jay_def t0 = jay_alloc_def(b, UGPR, 32, 32);
+      jay_def g0 = jay_alloc_def(b, GPR, 32, 2);
+      jay_def t1 = jay_alloc_def(b, UGPR, 32, 32);
+      jay_def g1 = jay_alloc_def(b, GPR, 32, 2);
+
+      jay_DPAS(b, t0, jay_null(), B, A, 8, 2, JAY_TYPE_F32, JAY_TYPE_F16);
+      jay_foreach_comp(g0, c) {
+         jay_ZIP(b, jay_extract(g0, c), jay_extract_range(t0, c * 16, 16),
+                 jay_null(), jay_null(), jay_null());
+      }
+
+      jay_def rows[2] = {
+         jay_extract(g0, mode == 0 ? 1 : 0),
+         jay_extract(g0, 0),
+      };
+      jay_def acc = jay_collect_vectors(b, rows, 2);
+      jay_inst *dpas1 =
+         jay_DPAS(b, t1, acc, B, A, 8, 2, JAY_TYPE_F32, JAY_TYPE_F16);
+      jay_foreach_comp(g1, c) {
+         jay_ZIP(b, jay_extract(g1, c), jay_extract_range(t1, c * 16, 16),
+                 jay_null(), jay_null(), jay_null());
+         UNIT(b, jay_extract(g1, c));
+      }
+
+      jay_validate(b->shader, "test setup");
+      JAY_PASS(b->shader, jay_optimize_and_dce);
+      EXPECT_EQ(dpas1->src[0].file, GPR);
+      EXPECT_EQ(jay_channel(dpas1->src[0], 0),
+                jay_channel(g0, mode == 0 ? 1 : 0));
+      EXPECT_EQ(jay_channel(dpas1->src[0], 1), jay_channel(g0, 0));
+   }
+}

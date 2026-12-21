@@ -231,6 +231,7 @@ libanv_files = files(
   'anv_image.c',
   'anv_image_host_copy.c',
   'anv_image_view.c',
+  'anv_cvec.c',
   'anv_internal_kernels.c',
   'anv_internal_kernels.h',
   'anv_instance.c',

@@ -1240,6 +1240,8 @@ do_comparison(linear_ctx *linalloc, int operation, ir_rvalue *op0, ir_rvalue *op
 
    case GLSL_TYPE_COOPERATIVE_MATRIX:
       UNREACHABLE("unsupported base type cooperative matrix");
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
+      UNREACHABLE("unsupported base type cooperative vector");
    }
 
    if (cmp == NULL)

@@ -115,6 +115,9 @@ get_src_words(struct validate_state *validate, jay_inst *I, unsigned s)
       return jay_grf_size_B(shader) / 2;
    }
 
+   if (I->op == JAY_OPCODE_UNZIP)
+      return 2;
+
    if (I->op == JAY_OPCODE_DPAS) {
       const unsigned dpas_exec_size = 8 * reg_unit(shader->devinfo);
       const unsigned grf_size = shader->devinfo->grf_size;
@@ -135,7 +138,8 @@ get_src_words(struct validate_state *validate, jay_inst *I, unsigned s)
          UNREACHABLE("invalid DPAS source");
       }
 
-      return bytes / (shader->dispatch_width * 2);
+      /* DPAS may mix UGPR payloads with per-lane GPR vectors. */
+      return bytes / (I->src[s].file == UGPR ? 2 : shader->dispatch_width * 2);
    }
 
    if (I->op == JAY_OPCODE_SLICE_REPACK && !jay_slice_repack_unpack(I))
@@ -359,7 +363,11 @@ validate_inst(struct validate_state *validate, jay_inst *I)
          I->op == JAY_OPCODE_DEMOTE || I->op == JAY_OPCODE_IS_HELPER);
 
    if (I->op == JAY_OPCODE_DPAS) {
-      CHECK_EQ(jay_num_regs(I->dst), get_src_words(validate, I, 0));
+      unsigned dst_bytes = jay_num_regs(I->dst) * 2 *
+                           (I->dst.file == UGPR ? 1 : shader->dispatch_width);
+      unsigned acc_bytes = jay_dpas_rcount(I) * 8 * reg_unit(shader->devinfo) *
+                           jay_type_size_B(jay_dpas_acc_type(I));
+      CHECK_EQ(dst_bytes, acc_bytes);
    } else if (I->op == JAY_OPCODE_SEL) {
       CHECK(jay_is_flag(I->src[2]) && "SEL src[2] (selector) must be a flag");
    } else if (I->op == JAY_OPCODE_SEND) {
@@ -381,6 +389,15 @@ validate_inst(struct validate_state *validate, jay_inst *I)
          CHECK(jay_is_null(I->src[s]) == is_null);
          CHECK(I->src[s].file == UGPR || is_null);
       }
+   } else if (I->op == JAY_OPCODE_UNZIP) {
+      unsigned width = jay_ugpr_per_grf(shader);
+      CHECK(I->type == JAY_TYPE_U32);
+      CHECK(I->dst.file == UGPR);
+      CHECK(jay_num_regs(I->dst) == width * 2);
+      CHECK(I->src[0].file == GPR);
+      CHECK(jay_num_regs(I->src[0]) == 2);
+      CHECK(jay_unzip_group(I) < shader->dispatch_width / width);
+      CHECK(I->simd_split == 0 && I->simd_offs == 0);
    } else if (I->op == JAY_OPCODE_SLICE_REPACK) {
       const bool unpack = jay_slice_repack_unpack(I);
       const unsigned pf = 1 << jay_slice_repack_factor_log2(I);

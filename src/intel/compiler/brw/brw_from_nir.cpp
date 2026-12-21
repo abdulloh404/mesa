@@ -4246,7 +4246,7 @@ brw_from_nir_emit_cs_intrinsic(nir_to_brw_state &ntb,
       break;
    }
 
-   case nir_intrinsic_dpas_intel: {
+   case nir_intrinsic_dpas_native_intel: {
       const unsigned sdepth = nir_intrinsic_systolic_depth(instr);
       const unsigned rcount = nir_intrinsic_repeat_count(instr);
 

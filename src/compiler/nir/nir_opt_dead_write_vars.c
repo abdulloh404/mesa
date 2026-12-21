@@ -212,6 +212,13 @@ remove_dead_write_vars_local(nir_shader *shader, nir_block *block,
          break;
       }
 
+      case nir_intrinsic_cvec_load:
+      case nir_intrinsic_cvec_store:
+      case nir_intrinsic_cvec_matmul:
+      case nir_intrinsic_cvec_matmuladd:
+         clear_unused_for_modes(unused_writes, nir_var_all);
+         break;
+
       case nir_intrinsic_execute_callable:
       case nir_intrinsic_rt_execute_callable: {
          /* Mark payload as it can be used by the callee */

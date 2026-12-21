@@ -103,6 +103,8 @@ to_gen_reg_nr(jay_shader *s,
       simd_offs = 0;
    } else if (I->op == JAY_OPCODE_QUAD_SWAP) {
       simd_offs = 0;
+   } else if (!is_dest && I->op == JAY_OPCODE_UNZIP) {
+      simd_offs = jay_unzip_group(I);
    }
 
    if (d.file == UGPR || (d.file == ACCUM && I->uniform)) {
@@ -416,6 +418,7 @@ static const struct {
    OP(WHILE, WHILE, 0),
    OP(XOR, XOR, 2),
    OP(ZIP, MOV, 4),
+   OP(UNZIP, MOV, 1),
    OP(SLICE_REPACK, MOV, 1),
    /* clang-format on */
 };

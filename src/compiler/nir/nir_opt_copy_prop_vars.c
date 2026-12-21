@@ -242,6 +242,22 @@ gather_vars_written(struct copy_prop_var_state *state,
             written->modes |= nir_src_as_deref(intrin->src[0])->modes;
             break;
 
+         case nir_intrinsic_cvec_construct:
+         case nir_intrinsic_cvec_load:
+         case nir_intrinsic_cvec_store:
+         case nir_intrinsic_cvec_convert:
+         case nir_intrinsic_cvec_unary_op:
+         case nir_intrinsic_cvec_binary_op:
+         case nir_intrinsic_cvec_scalar_op:
+         case nir_intrinsic_cvec_bitcast:
+         case nir_intrinsic_cvec_insert:
+         case nir_intrinsic_cvec_copy:
+         case nir_intrinsic_cvec_matmul:
+         case nir_intrinsic_cvec_matmuladd:
+            written->modes |= nir_def_is_deref(intrin->src[0].ssa) ?
+               nir_src_as_deref(intrin->src[0])->modes : nir_var_mem_global;
+            break;
+
          case nir_intrinsic_deref_atomic:
          case nir_intrinsic_deref_atomic_swap:
          case nir_intrinsic_store_deref:
@@ -1137,6 +1153,24 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          apply_barrier_for_modes(state, copies,
                                  nir_src_as_deref(intrin->src[0])->modes);
          break;
+
+      case nir_intrinsic_cvec_construct:
+      case nir_intrinsic_cvec_load:
+      case nir_intrinsic_cvec_store:
+      case nir_intrinsic_cvec_convert:
+      case nir_intrinsic_cvec_unary_op:
+      case nir_intrinsic_cvec_binary_op:
+      case nir_intrinsic_cvec_scalar_op:
+      case nir_intrinsic_cvec_bitcast:
+      case nir_intrinsic_cvec_insert:
+      case nir_intrinsic_cvec_copy:
+      case nir_intrinsic_cvec_matmul:
+      case nir_intrinsic_cvec_matmuladd: {
+         nir_variable_mode modes = nir_def_is_deref(intrin->src[0].ssa) ?
+            nir_src_as_deref(intrin->src[0])->modes : nir_var_mem_global;
+         apply_barrier_for_modes(state, copies, modes);
+         break;
+      }
 
       case nir_intrinsic_emit_vertex:
       case nir_intrinsic_emit_vertex_with_counter:

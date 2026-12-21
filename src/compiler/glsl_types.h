@@ -76,6 +76,7 @@ enum glsl_base_type {
    GLSL_TYPE_BOOL,
    GLSL_TYPE_YUV_CSC_STANDARD_EXT,
    GLSL_TYPE_COOPERATIVE_MATRIX,
+   GLSL_TYPE_COOPERATIVE_VECTOR,
    GLSL_TYPE_SAMPLER,
    GLSL_TYPE_TEXTURE,
    GLSL_TYPE_IMAGE,
@@ -182,6 +183,7 @@ glsl_base_type_get_bit_size(const enum glsl_base_type base_type)
    case GLSL_TYPE_SUBROUTINE:
    case GLSL_TYPE_COOPERATIVE_MATRIX:
    case GLSL_TYPE_YUV_CSC_STANDARD_EXT:
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
       return 32;
 
    case GLSL_TYPE_FLOAT16:
@@ -314,6 +316,13 @@ struct glsl_cmat_description {
 static_assert(sizeof(struct glsl_cmat_description) == 8,
               "glsl_cmat_description must fit in two NIR const_index slots");
 
+struct glsl_cvec_description {
+   uint16_t components;
+   uint16_t element_type; /* enum glsl_base_type */
+};
+static_assert(sizeof(struct glsl_cvec_description) == 4,
+              "glsl_cvec_description must fit in one NIR const_index slot");
+
 const char *glsl_get_type_name(const glsl_type *type);
 
 struct glsl_type {
@@ -332,7 +341,10 @@ struct glsl_type {
    unsigned interface_packing:2;
    unsigned interface_row_major:1;
 
-   struct glsl_cmat_description cmat_desc;
+   union {
+      struct glsl_cmat_description cmat_desc;
+      struct glsl_cvec_description cvec_desc;
+   };
 
    /**
     * For \c GLSL_TYPE_STRUCT this specifies if the struct is packed or not.
@@ -559,6 +571,7 @@ static inline bool glsl_type_is_struct(const glsl_type *t) { return t->base_type
 static inline bool glsl_type_is_interface(const glsl_type *t) { return t->base_type == GLSL_TYPE_INTERFACE; }
 static inline bool glsl_type_is_array(const glsl_type *t) { return t->base_type == GLSL_TYPE_ARRAY; }
 static inline bool glsl_type_is_cmat(const glsl_type *t) { return t->base_type == GLSL_TYPE_COOPERATIVE_MATRIX; }
+static inline bool glsl_type_is_cvec(const glsl_type *t) { return t->base_type == GLSL_TYPE_COOPERATIVE_VECTOR; }
 static inline bool glsl_type_is_void(const glsl_type *t) { return t->base_type == GLSL_TYPE_VOID; }
 static inline bool glsl_type_is_subroutine(const glsl_type *t) { return t->base_type == GLSL_TYPE_SUBROUTINE; }
 static inline bool glsl_type_is_error(const glsl_type *t) { return t->base_type == GLSL_TYPE_ERROR; }
@@ -871,6 +884,9 @@ const glsl_type *glsl_type_wrap_in_arrays(const glsl_type *t,
 const glsl_type *glsl_get_cmat_element(const glsl_type *t);
 const struct glsl_cmat_description *glsl_get_cmat_description(const glsl_type *t);
 
+const glsl_type *glsl_get_cvec_element(const glsl_type *t);
+const struct glsl_cvec_description *glsl_get_cvec_description(const glsl_type *t);
+
 /**
  * Return the amount of atomic counter storage required for a type.
  */
@@ -1101,6 +1117,7 @@ const glsl_type *glsl_array_type(const glsl_type *element,
                                         unsigned array_size,
                                         unsigned explicit_stride);
 const glsl_type *glsl_cmat_type(const struct glsl_cmat_description *desc);
+const glsl_type *glsl_cvec_type(const struct glsl_cvec_description *desc);
 const glsl_type *glsl_struct_type_with_explicit_alignment(const glsl_struct_field *fields,
                                                                  unsigned num_fields,
                                                                  const char *name,

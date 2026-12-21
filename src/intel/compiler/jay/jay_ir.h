@@ -1209,6 +1209,13 @@ jay_flag_type_shader(const jay_shader *shader)
 static inline unsigned
 jay_simd_width_logical(const jay_shader *s, const jay_inst *I)
 {
+   /* DPAS consumes positional register payloads, not a vector ALU operand.
+    * In particular, a UGPR result has rcount native registers, not rcount
+    * times the execution size.
+    */
+   if (I->op == JAY_OPCODE_DPAS)
+      return 8 * reg_unit(s->devinfo);
+
    /* Handle uniform SENDs with SIMD > 1 (e.g. for txf combining) */
    if (I->op == JAY_OPCODE_SEND && jay_send_explicit_simd_width(I) > 0) {
       return jay_send_explicit_simd_width(I);
@@ -1228,7 +1235,8 @@ jay_simd_width_logical(const jay_shader *s, const jay_inst *I)
    }
 
    bool dst_size_from_src =
-      I->op == JAY_OPCODE_MUL_32_PART || I->op == JAY_OPCODE_MULLH;
+      I->op == JAY_OPCODE_MUL_32_PART || I->op == JAY_OPCODE_MULLH ||
+      (I->op == JAY_OPCODE_CMP && jay_is_null(I->dst));
    unsigned type_size_B = jay_type_size_B(type);
    unsigned dst_size_B = dst_size_from_src ? jay_num_regs(I->src[0]) * 2 :
                                              jay_num_regs(I->dst) * 2;
@@ -1359,7 +1367,7 @@ jay_flag_type(jay_function *func)
 }
 
 /* Represents an allocated register number with file in the top 3 bits. */
-typedef uint16_t jay_reg;
+typedef uint32_t jay_reg;
 
 /**
  * Represents a contiguous set of registers that may be clobbered for lowering
@@ -1371,7 +1379,7 @@ struct jay_temp {
    uint16_t n;
 } PACKED;
 
-static_assert(sizeof(struct jay_temp) == 4);
+static_assert(sizeof(struct jay_temp) == 6);
 
 /** Represents a set of registers that may be clobbered for lowering swaps */
 struct jay_temp_regs {

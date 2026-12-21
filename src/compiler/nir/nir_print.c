@@ -771,6 +771,20 @@ print_constant(nir_constant *c, const struct glsl_type *type, print_state *state
       fprintf(fp, ")");
       break;
 
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
+      fprintf(fp, "%s(", glsl_get_type_name(type));
+      if (c->num_elements) {
+         for (unsigned i = 0; i < c->num_elements; i++) {
+            if (i)
+               fprintf(fp, ", ");
+            print_constant(c->elements[i], glsl_get_cvec_element(type), state);
+         }
+      } else {
+         print_constant(c, glsl_get_cvec_element(type), state);
+      }
+      fprintf(fp, ")");
+      break;
+
    default:
       UNREACHABLE("not reached");
    }

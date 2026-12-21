@@ -358,6 +358,7 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
    case nir_intrinsic_load_debug_log_desc_amd:
    case nir_intrinsic_load_xfb_state_address_gfx12_amd:
    case nir_intrinsic_cmat_length:
+   case nir_intrinsic_cvec_length:
    case nir_intrinsic_cmat_get_coordinate:
    case nir_intrinsic_load_vs_primitive_stride_ir3:
    case nir_intrinsic_load_vs_vertex_stride_ir3:
@@ -409,6 +410,11 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
    case nir_intrinsic_test_fs_config_intel:
    case nir_intrinsic_select_active_intel:
    case nir_intrinsic_read_handle_intel:
+   case nir_intrinsic_load_cvec_tile_deref_intel:
+   case nir_intrinsic_load_cvec_tile_global_intel:
+   case nir_intrinsic_load_cvec_tile_ssbo_intel:
+   case nir_intrinsic_load_cvec_tile_block_global_intel:
+   case nir_intrinsic_decode_cvec_tile_fp8_intel:
    case nir_intrinsic_load_ttmp_register_amd:
    case nir_intrinsic_load_scalar_arg_amd:
    case nir_intrinsic_load_ro_sink_address_poly:
@@ -1162,9 +1168,11 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
    case nir_intrinsic_rq_load:
    case nir_intrinsic_load_ray_triangle_vertex_positions:
    case nir_intrinsic_cmat_extract:
+   case nir_intrinsic_cvec_extract:
    case nir_intrinsic_cmat_muladd_amd:
    case nir_intrinsic_cmat_muladd_pan:
-   case nir_intrinsic_dpas_intel:
+   case nir_intrinsic_dpas_native_intel:
+   case nir_intrinsic_dpas_subgroup_intel:
    case nir_intrinsic_convert_cmat_intel:
    case nir_intrinsic_load_coverage_mask_intel:
    case nir_intrinsic_gather_lanes_intel:

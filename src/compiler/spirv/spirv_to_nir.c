@@ -59,6 +59,7 @@ static const struct spirv_capabilities implemented_capabilities = {
    .CooperativeMatrixReductionsEXT = true,
    .CooperativeMatrixPerElementOperationsEXT = true,
    .CooperativeMatrixConversionsNV = true,
+   .CooperativeVectorNV = true,
    .CooperativeMatrixTensorAddressingNV = true,
    .CooperativeMatrixBlockLoadsNV = true,
    .CooperativeMatrixDecodeVectorNV = true,
@@ -461,6 +462,7 @@ vtn_base_type_to_string(enum vtn_base_type t)
    CASE(function);
    CASE(event);
    CASE(cooperative_matrix);
+   CASE(cooperative_vector);
    CASE(tensor_layout);
    CASE(tensor_view);
    CASE(buffer);
@@ -504,6 +506,9 @@ vtn_undef_ssa_value(struct vtn_builder *b, const struct glsl_type *type)
    if (glsl_type_is_cmat(type)) {
       nir_deref_instr *mat = vtn_create_cmat_temporary(b, type, "cmat_undef");
       vtn_set_ssa_value_var(b, val, mat->var);
+   } else if (glsl_type_is_cvec(type)) {
+      nir_deref_instr *vec = vtn_create_cvec_temporary(b, type, "cvec_undef");
+      vtn_set_ssa_value_var(b, val, vec->var);
    } else if (glsl_type_is_vector_or_scalar(type)) {
       unsigned num_components = glsl_get_vector_elements(val->type);
       unsigned bit_size = glsl_get_bit_size(val->type);
@@ -542,6 +547,32 @@ vtn_const_ssa_value(struct vtn_builder *b, nir_constant *constant,
                          nir_build_imm(&b->nb, 1, glsl_get_bit_size(element_type),
                                        constant->values));
       vtn_set_ssa_value_var(b, val, mat->var);
+   } else if (glsl_type_is_cvec(type)) {
+      const struct glsl_type *element_type = glsl_get_cvec_element(type);
+      const unsigned bit_size = glsl_get_bit_size(element_type);
+      nir_deref_instr *vec = vtn_create_cvec_temporary(b, type, "cvec_constant");
+      if (constant->num_elements == 0) {
+         nir_cvec_construct(&b->nb, &vec->def,
+                            nir_build_imm(&b->nb, 1, bit_size, constant->values));
+      } else {
+         vtn_assert(constant->num_elements ==
+                    glsl_get_cvec_description(type)->components);
+         const uint64_t first_bits =
+            nir_const_value_as_uint(constant->elements[0]->values[0], bit_size);
+         nir_cvec_construct(&b->nb, &vec->def,
+                            nir_build_imm(&b->nb, 1, bit_size,
+                                          constant->elements[0]->values));
+         for (unsigned i = 1; i < constant->num_elements; i++) {
+            if (nir_const_value_as_uint(constant->elements[i]->values[0], bit_size) ==
+                first_bits)
+               continue;
+            nir_def *elem = nir_build_imm(&b->nb, 1, bit_size,
+                                          constant->elements[i]->values);
+            nir_cvec_insert(&b->nb, &vec->def, elem, &vec->def,
+                            nir_imm_int(&b->nb, i));
+         }
+      }
+      vtn_set_ssa_value_var(b, val, vec->var);
    } else if (glsl_type_is_vector_or_scalar(type)) {
       val->def = nir_build_imm(&b->nb, glsl_get_vector_elements(val->type),
                                glsl_get_bit_size(val->type),
@@ -1300,6 +1331,7 @@ vtn_types_compatible(struct vtn_builder *b,
    case vtn_base_type_sampled_image:
    case vtn_base_type_event:
    case vtn_base_type_cooperative_matrix:
+   case vtn_base_type_cooperative_vector:
       return t1->type == t2->type;
 
    case vtn_base_type_buffer:
@@ -1394,6 +1426,7 @@ vtn_type_copy(struct vtn_builder *b, struct vtn_type *src)
    case vtn_base_type_accel_struct:
    case vtn_base_type_ray_query:
    case vtn_base_type_cooperative_matrix:
+   case vtn_base_type_cooperative_vector:
    case vtn_base_type_buffer:
       /* Nothing more to do */
       break;
@@ -2536,6 +2569,10 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
       vtn_handle_cooperative_type(b, val, opcode, w, count);
       break;
 
+   case SpvOpTypeCooperativeVectorNV:
+      vtn_handle_cooperative_vector_type(b, val, opcode, w, count);
+      break;
+
    case SpvOpTypeEvent:
       val->type->base_type = vtn_base_type_event;
       /*
@@ -2885,7 +2922,7 @@ vtn_create_ssa_value(struct vtn_builder *b, const struct glsl_type *type)
 
 
    if (!glsl_type_is_vector_or_scalar(type) &&
-       !glsl_type_is_cmat(type)) {
+       !glsl_type_is_cmat(type) && !glsl_type_is_cvec(type)) {
       unsigned elems = glsl_get_length(val->type);
       val->elems = vtn_alloc_array(b, struct vtn_ssa_value *, elems);
       if (glsl_type_is_array_or_matrix(type)) {
@@ -2907,7 +2944,7 @@ vtn_create_ssa_value(struct vtn_builder *b, const struct glsl_type *type)
 void
 vtn_set_ssa_value_var(struct vtn_builder *b, struct vtn_ssa_value *ssa, nir_variable *var)
 {
-   vtn_assert(glsl_type_is_cmat(var->type));
+   vtn_assert(glsl_type_is_cmat(var->type) || glsl_type_is_cvec(var->type));
    vtn_assert(var->type == ssa->type);
    ssa->is_variable = true;
    ssa->var = var;
@@ -4591,6 +4628,10 @@ vtn_vector_construct(struct vtn_builder *b, unsigned num_components,
 struct vtn_ssa_value *
 vtn_composite_copy_logical(struct vtn_builder *b, struct vtn_ssa_value *src, struct vtn_type* dest_type)
 {
+   if (glsl_type_is_cvec(src->type)) {
+      vtn_assert(src->type == dest_type->type);
+      return src;
+   }
    assert(!src->is_variable);
 
    struct vtn_ssa_value *dest = vtn_zalloc(b, struct vtn_ssa_value);
@@ -4621,11 +4662,14 @@ vtn_composite_insert(struct vtn_builder *b, struct vtn_ssa_value *src,
 {
    if (glsl_type_is_cmat(src->type))
       return vtn_cooperative_matrix_insert(b, src, insert, indices, num_indices);
+   if (glsl_type_is_cvec(src->type))
+      return vtn_cooperative_vector_insert(b, src, insert, indices, num_indices);
 
    /* Straight copy, use the source type as the destination type. */
    struct vtn_ssa_value *dest = vtn_composite_copy_logical(b, src, src_type);
 
    struct vtn_ssa_value *cur = dest;
+   struct vtn_ssa_value *parent = NULL;
    unsigned i;
    for (i = 0; i < num_indices - 1; i++) {
       /* If we got a vector here, that means the next index will be trying to
@@ -4635,10 +4679,15 @@ vtn_composite_insert(struct vtn_builder *b, struct vtn_ssa_value *src,
                   "OpCompositeInsert has too many indices.");
       vtn_fail_if(indices[i] >= glsl_get_length(cur->type),
                   "All indices in an OpCompositeInsert must be in-bounds");
+      parent = cur;
       cur = cur->elems[indices[i]];
    }
 
-   if (glsl_type_is_vector_or_scalar(cur->type)) {
+   if (glsl_type_is_cvec(cur->type)) {
+      vtn_assert(parent != NULL);
+      parent->elems[indices[i - 1]] =
+         vtn_cooperative_vector_insert(b, cur, insert, indices + i, 1);
+   } else if (glsl_type_is_vector_or_scalar(cur->type)) {
       vtn_fail_if(indices[i] >= glsl_get_vector_elements(cur->type),
                   "All indices in an OpCompositeInsert must be in-bounds");
 
@@ -4663,9 +4712,13 @@ vtn_composite_extract(struct vtn_builder *b, struct vtn_ssa_value *src,
 {
    if (glsl_type_is_cmat(src->type))
       return vtn_cooperative_matrix_extract(b, src, indices, num_indices);
+   if (glsl_type_is_cvec(src->type))
+      return vtn_cooperative_vector_extract(b, src, indices, num_indices);
 
    struct vtn_ssa_value *cur = src;
    for (unsigned i = 0; i < num_indices; i++) {
+      if (glsl_type_is_cvec(cur->type))
+         return vtn_cooperative_vector_extract(b, cur, indices + i, num_indices - i);
       if (glsl_type_is_vector_or_scalar(cur->type)) {
          vtn_assert(i == num_indices - 1);
          vtn_fail_if(indices[i] >= glsl_get_vector_elements(cur->type),
@@ -4700,11 +4753,26 @@ vtn_handle_composite(struct vtn_builder *b, SpvOp opcode,
 
    switch (opcode) {
    case SpvOpVectorExtractDynamic:
+      if (glsl_type_is_cvec(vtn_ssa_value(b, w[3])->type)) {
+         nir_deref_instr *src = vtn_get_deref_for_id(b, w[3]);
+         ssa->def = nir_cvec_extract(&b->nb, glsl_get_bit_size(type->type),
+                                     &src->def, vtn_get_nir_ssa(b, w[4]));
+         break;
+      }
       ssa->def = nir_vector_extract(&b->nb, vtn_get_nir_ssa(b, w[3]),
                                     vtn_get_nir_ssa(b, w[4]));
       break;
 
    case SpvOpVectorInsertDynamic:
+      if (type->base_type == vtn_base_type_cooperative_vector) {
+         nir_deref_instr *src = vtn_get_deref_for_id(b, w[3]);
+         nir_deref_instr *dst =
+            vtn_create_cvec_temporary(b, type->type, "cvec_insert_dynamic");
+         nir_cvec_insert(&b->nb, &dst->def, vtn_get_nir_ssa(b, w[4]),
+                         &src->def, vtn_get_nir_ssa(b, w[5]));
+         vtn_set_ssa_value_var(b, ssa, dst->var);
+         break;
+      }
       ssa->def = nir_vector_insert(&b->nb, vtn_get_nir_ssa(b, w[3]),
                                    vtn_get_nir_ssa(b, w[4]),
                                    vtn_get_nir_ssa(b, w[5]));
@@ -4726,6 +4794,21 @@ vtn_handle_composite(struct vtn_builder *b, SpvOp opcode,
          nir_deref_instr *mat = vtn_create_cmat_temporary(b, type->type, "cmat_construct");
          nir_cmat_construct(&b->nb, &mat->def, vtn_get_nir_ssa(b, w[3]));
          vtn_set_ssa_value_var(b, ssa, mat->var);
+      } else if (type->base_type == vtn_base_type_cooperative_vector) {
+         nir_deref_instr *vec = vtn_create_cvec_temporary(b, type->type, "cvec_construct");
+         if (opcode == SpvOpCompositeConstructReplicateEXT || elems == 1) {
+            nir_cvec_construct(&b->nb, &vec->def, vtn_get_nir_ssa(b, w[3]));
+         } else {
+            vtn_fail_if(elems != glsl_get_cvec_description(type->type)->components,
+                        "OpCompositeConstruct of a cooperative vector must "
+                        "have one constituent per component");
+            nir_cvec_construct(&b->nb, &vec->def, vtn_get_nir_ssa(b, w[3]));
+            for (unsigned i = 1; i < elems; i++) {
+               nir_cvec_insert(&b->nb, &vec->def, vtn_get_nir_ssa(b, w[3 + i]),
+                               &vec->def, nir_imm_int(&b->nb, i));
+            }
+         }
+         vtn_set_ssa_value_var(b, ssa, vec->var);
       } else if (glsl_type_is_vector_or_scalar(type->type)) {
          if (opcode == SpvOpCompositeConstructReplicateEXT) {
             nir_def *src = vtn_get_nir_ssa(b, w[3]);
@@ -5796,6 +5879,7 @@ vtn_handle_variable_or_type_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpTypeAccelerationStructureKHR:
    case SpvOpTypeRayQueryKHR:
    case SpvOpTypeCooperativeMatrixKHR:
+   case SpvOpTypeCooperativeVectorNV:
    case SpvOpTypeUntypedPointerKHR:
    case SpvOpTypeBufferEXT:
    case SpvOpTypeTensorLayoutNV:
@@ -5930,6 +6014,7 @@ vtn_handle_select(struct vtn_builder *b, SpvOp opcode,
    case vtn_base_type_matrix:
    case vtn_base_type_array:
    case vtn_base_type_struct:
+   case vtn_base_type_cooperative_vector:
       /* OK. */
       break;
    case vtn_base_type_pointer:
@@ -6904,6 +6989,13 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpCooperativeMatrixLoadTensorNV:
    case SpvOpCooperativeMatrixStoreTensorNV:
       vtn_handle_cooperative_instruction(b, opcode, w, count);
+      break;
+
+   case SpvOpCooperativeVectorLoadNV:
+   case SpvOpCooperativeVectorStoreNV:
+   case SpvOpCooperativeVectorMatrixMulNV:
+   case SpvOpCooperativeVectorMatrixMulAddNV:
+      vtn_handle_cooperative_vector_instruction(b, opcode, w, count);
       break;
 
    default:

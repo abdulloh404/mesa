@@ -2228,14 +2228,18 @@ brw_nir_lower_phis_to_scalar_cb(const nir_instr *instr, const void *_)
    nir_foreach_phi_src(src, phi) {
       const nir_intrinsic_instr *intrin = nir_src_as_intrinsic(src->src);
 
-      if (intrin != NULL && intrin->intrinsic == nir_intrinsic_dpas_intel)
+      if (intrin != NULL &&
+          (intrin->intrinsic == nir_intrinsic_dpas_native_intel ||
+           intrin->intrinsic == nir_intrinsic_dpas_subgroup_intel))
          return 0;
    }
 
    nir_foreach_use(use_src, &phi->def) {
       const nir_intrinsic_instr *intrin = nir_src_as_intrinsic(*use_src);
 
-      if (intrin != NULL && intrin->intrinsic == nir_intrinsic_dpas_intel)
+      if (intrin != NULL &&
+          (intrin->intrinsic == nir_intrinsic_dpas_native_intel ||
+           intrin->intrinsic == nir_intrinsic_dpas_subgroup_intel))
          return 0;
    }
 

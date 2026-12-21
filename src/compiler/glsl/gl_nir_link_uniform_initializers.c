@@ -174,6 +174,8 @@ copy_constant_to_storage(union gl_constant_value *storage,
             break;
          case GLSL_TYPE_COOPERATIVE_MATRIX:
             UNREACHABLE("unsupported base type cooperative matrix");
+         case GLSL_TYPE_COOPERATIVE_VECTOR:
+            UNREACHABLE("unsupported base type cooperative vector");
          }
          i += dmul;
       }
