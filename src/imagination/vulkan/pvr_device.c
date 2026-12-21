@@ -43,6 +43,7 @@
 
 #include "hwdef/pvr_hw_utils.h"
 #include "hwdef/rogue_hw_utils.h"
+#include "pvr_android.h"
 #include "pvr_bo.h"
 #include "vk_debug_utils.h"
 #include "pvr_buffer.h"
@@ -232,7 +233,6 @@ VkResult pvr_AllocateMemory(VkDevice _device,
    VkResult result;
 
    assert(pAllocateInfo->sType == VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
-   assert(pAllocateInfo->allocationSize > 0);
 
    const VkMemoryType *mem_type =
       &device->pdevice->memory.memoryTypes[pAllocateInfo->memoryTypeIndex];
@@ -261,6 +261,7 @@ VkResult pvr_AllocateMemory(VkDevice _device,
       case VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR:
          fd_info = ext;
          break;
+      case VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID:
       case VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO:
          break;
       case VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO:
@@ -277,7 +278,13 @@ VkResult pvr_AllocateMemory(VkDevice _device,
       }
    }
 
-   if (fd_info && fd_info->handleType) {
+   assert(pAllocateInfo->allocationSize > 0 || mem->vk.ahardware_buffer);
+   if (mem->vk.ahardware_buffer) {
+      result =
+         pvr_android_import_ahb(device, mem, pAllocateInfo, aligned_alloc_size);
+      if (result != VK_SUCCESS)
+         goto err_vk_device_memory_destroy;
+   } else if (fd_info && fd_info->handleType) {
       assert(
          fd_info->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
          fd_info->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);

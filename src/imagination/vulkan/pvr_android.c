@@ -9,6 +9,9 @@
 #include "pvr_physical_device.h"
 #include "pvr_winsys.h"
 
+#include <cutils/native_handle.h>
+#include <vndk/hardware_buffer.h>
+
 #include "drm-uapi/drm_fourcc.h"
 
 #include "util/u_math.h"
@@ -81,11 +84,37 @@ static VkResult pvr_android_anb_image_init(struct pvr_device *device,
    return VK_SUCCESS;
 }
 
+static VkResult pvr_android_ahb_image_init(struct pvr_device *device,
+                                           struct pvr_image *image,
+                                           const VkImageCreateInfo *pCreateInfo)
+{
+   if (image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
+      pvr_image_init(device, pCreateInfo, image);
+      return VK_SUCCESS;
+   }
+
+   const uint64_t linear_modifier = DRM_FORMAT_MOD_LINEAR;
+   const VkImageDrmFormatModifierListCreateInfoEXT mod_list = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT,
+      .pNext = pCreateInfo->pNext,
+      .drmFormatModifierCount = 1,
+      .pDrmFormatModifiers = &linear_modifier,
+   };
+   VkImageCreateInfo info = *pCreateInfo;
+   info.tiling = image->vk.tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT;
+   info.pNext = &mod_list;
+   pvr_image_init(device, &info, image);
+   return VK_SUCCESS;
+}
+
 VkResult pvr_android_image_init(struct pvr_device *device,
                                 struct pvr_image *image,
                                 const VkImageCreateInfo *pCreateInfo,
                                 const VkAllocationCallbacks *pAllocator)
 {
+   if (vk_image_is_android_hardware_buffer(&image->vk))
+      return pvr_android_ahb_image_init(device, image, pCreateInfo);
+
    if (vk_image_is_android_native_buffer(&image->vk)) {
       const VkNativeBufferANDROID *anb =
          vk_find_struct_const(pCreateInfo->pNext, NATIVE_BUFFER_ANDROID);
@@ -115,6 +144,14 @@ VkResult pvr_android_bind_image_memory(struct pvr_device *device,
                                        struct pvr_device_memory **mem,
                                        VkDeviceSize *offset)
 {
+   if (vk_image_is_android_hardware_buffer(&image->vk)) {
+      if (*mem && (*mem)->ahb_stride) {
+         image->planes[0].physical_extent.width = (*mem)->ahb_stride;
+         pvr_image_setup_mip_levels(image);
+      }
+      return VK_SUCCESS;
+   }
+
    assert(vk_image_is_android_native_buffer_alias(&image->vk));
    const VkNativeBufferANDROID *anb =
       vk_find_struct_const(info->pNext, NATIVE_BUFFER_ANDROID);
@@ -137,4 +174,54 @@ VkResult pvr_android_bind_image_memory(struct pvr_device *device,
    *mem = pvr_device_memory_from_handle(image->vk.anb_memory);
    *offset = 0;
    return VK_SUCCESS;
+}
+
+static VkResult pvr_get_ahb_stride(const struct pvr_device *device,
+                                   const struct pvr_image *image,
+                                   struct AHardwareBuffer *ahb,
+                                   uint32_t *stride)
+{
+   VkImageDrmFormatModifierExplicitCreateInfoEXT mod;
+   VkSubresourceLayout layout;
+   VkResult result = vk_android_get_ahb_layout(ahb, &mod, &layout, 1);
+   if (result != VK_SUCCESS)
+      return result;
+
+   result = pvr_validate_gralloc_layout(device,
+                                        image->vk.format,
+                                        image->vk.extent,
+                                        image->vk.array_layers,
+                                        &mod);
+   if (result != VK_SUCCESS)
+      return result;
+
+   *stride = layout.rowPitch / vk_format_get_blocksize(image->vk.format);
+   return VK_SUCCESS;
+}
+
+VkResult pvr_android_import_ahb(struct pvr_device *device,
+                                struct pvr_device_memory *mem,
+                                const VkMemoryAllocateInfo *info,
+                                VkDeviceSize aligned_alloc_size)
+{
+   struct AHardwareBuffer *ahb = mem->vk.ahardware_buffer;
+   const native_handle_t *handle = AHardwareBuffer_getNativeHandle(ahb);
+   if (!handle || handle->numFds < 1 || handle->data[0] < 0)
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
+
+   const VkMemoryDedicatedAllocateInfo *dedicated =
+      vk_find_struct_const(info->pNext, MEMORY_DEDICATED_ALLOCATE_INFO);
+   if (dedicated && dedicated->image) {
+      VK_FROM_HANDLE(pvr_image, image, dedicated->image);
+      VkResult result =
+         pvr_get_ahb_stride(device, image, ahb, &mem->ahb_stride);
+      if (result != VK_SUCCESS)
+         return result;
+   }
+
+   /* The AHB retains ownership of its fd. */
+   return pvr_device_memory_import_fd(device,
+                                      mem,
+                                      handle->data[0],
+                                      aligned_alloc_size);
 }

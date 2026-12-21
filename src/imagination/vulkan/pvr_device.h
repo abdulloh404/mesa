@@ -212,6 +212,9 @@ struct pvr_device {
 struct pvr_device_memory {
    struct vk_device_memory vk;
    struct pvr_winsys_bo *bo;
+#ifdef VK_USE_PLATFORM_ANDROID_KHR
+   uint32_t ahb_stride;
+#endif
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(pvr_device_memory,

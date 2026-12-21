@@ -276,7 +276,8 @@ VkResult pvr_CreateImage(VkDevice _device,
    if (!image)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
-   if (vk_image_is_android_native_buffer(&image->vk) ||
+   if (vk_image_is_android_hardware_buffer(&image->vk) ||
+       vk_image_is_android_native_buffer(&image->vk) ||
        vk_image_is_android_native_buffer_alias(&image->vk)) {
       VkResult result =
          pvr_android_image_init(device, image, pCreateInfo, pAllocator);
@@ -390,7 +391,8 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
       VK_FROM_HANDLE(pvr_image, image, pBindInfos[i].image);
       VkDeviceSize offset = pBindInfos[i].memoryOffset;
 
-      if (vk_image_is_android_native_buffer_alias(&image->vk)) {
+      if (vk_image_is_android_hardware_buffer(&image->vk) ||
+          vk_image_is_android_native_buffer_alias(&image->vk)) {
          result = pvr_android_bind_image_memory(device,
                                                 image,
                                                 &pBindInfos[i],

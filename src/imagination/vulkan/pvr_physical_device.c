@@ -245,6 +245,7 @@ static void pvr_physical_device_get_supported_extensions(
       .EXT_vertex_attribute_divisor = true,
       .EXT_zero_initialize_device_memory = true,
 #ifdef VK_USE_PLATFORM_ANDROID_KHR
+      .ANDROID_external_memory_android_hardware_buffer = true,
       .ANDROID_native_buffer = true,
 #endif
 #ifdef PVR_USE_WSI_PLATFORM
