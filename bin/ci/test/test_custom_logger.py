@@ -3,7 +3,7 @@ import subprocess
 from datetime import datetime
 
 import pytest
-from custom_logger import CustomLogger
+from utils.custom_logger import CustomLogger
 
 
 @pytest.fixture
@@ -17,7 +17,7 @@ def custom_logger(tmp_log_file):
 
 
 def run_script_with_args(args):
-    import custom_logger
+    import utils.custom_logger as custom_logger
 
     script_path = custom_logger.__file__
     return subprocess.run(

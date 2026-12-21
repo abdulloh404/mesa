@@ -15,9 +15,13 @@ import plotly.express as px
 import plotly.graph_objs as go
 from gitlab import Gitlab, base
 from gitlab.v4.objects import ProjectPipeline
-from gitlab_common import (GITLAB_URL, get_gitlab_pipeline_from_url,
-                           get_token_from_default_dir, pretty_duration,
-                           read_token)
+from utils.gitlab_common import (
+    GITLAB_URL,
+    get_gitlab_pipeline_from_url,
+    get_token_from_default_dir,
+    pretty_duration,
+    read_token
+)
 
 
 def calculate_queued_at(job) -> datetime:

@@ -22,8 +22,12 @@ import gitlab
 from gitlab.base import RESTObjectList
 from gitlab.exceptions import GitlabAuthenticationError
 from gitlab.v4.objects import Project, ProjectMergeRequest
-from gitlab_common import get_token_from_default_dir, read_token, pretty_duration
 from rich.console import Console
+from utils.gitlab_common import (
+    get_token_from_default_dir,
+    read_token,
+    pretty_duration,
+)
 
 REFRESH_WAIT = 30
 MARGE_BOT_USER_ID = 9716

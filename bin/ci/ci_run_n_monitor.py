@@ -14,6 +14,7 @@ and show the job(s) logs.
 
 import argparse
 import re
+import statistics
 import sys
 import time
 from collections import defaultdict, Counter
@@ -26,7 +27,7 @@ from typing import Callable, Dict, TYPE_CHECKING, Iterable, Literal, Optional, T
 
 import gitlab
 import gitlab.v4.objects
-from gitlab_common import (
+from utils.gitlab_common import (
     GITLAB_URL,
     TOKEN_DIR,
     get_server_and_project_from_url,
@@ -40,6 +41,7 @@ from gitlab_common import (
 )
 from gitlab_gql import GitlabGQL, create_job_needs_dag, filter_dag, print_dag, print_formatted_list
 from rich.console import Console
+from utils import TrackJobStatus
 
 if TYPE_CHECKING:
     from gitlab_gql import Dag
@@ -61,6 +63,14 @@ RUNNING_STATUSES = frozenset({"created", "pending", "running"})
 
 PROFILES: dict[str, dict] = {
     # a750-vk runs both VKCTS and vkd3d together.
+    "build_images": {
+        "target": [".*"],
+        "include_stage": [
+            "container",
+            "build-.*",
+            "code-validation",
+        ],
+    },
     "uprev_vkd3d": {
         "target": [".*vkd3d.*|a750-vk"],
         "stress": 15,
@@ -195,7 +205,7 @@ def pretty_wait(sec: int) -> None:
         time.sleep(sec)
         return
     for val in range(sec, 0, -1):
-        print(f"⏲  {val:2d} seconds", end="\r")  # U+23F2 Timer clock
+        print(f"\033[2K\r⏲  {val:2d} seconds", end="\r")  # [2K to clean line it it were longer U+23F2 Timer clock
         time.sleep(1)
 
 
@@ -266,13 +276,17 @@ def monitor_pipeline(
         project=project,
         enable_attempts=enable_attempts,
         jobs_waiting=jobs_waiting,
+        no_new_job_after=no_new_job_after,
     )
+    jobs_stata = TrackJobStatus()
     while True:
+        print(f"\033[2K\r{jobs_stata.report()}")  # clean the line and print a separator
         deps_failed = []
         to_cancel = []
         jobs_waiting.clear()
         for job in sorted(pipeline.jobs.list(all=True), key=lambda j: j.name):
             job = cast(gitlab.v4.objects.ProjectPipelineJob, job)
+            jobs_stata[job.name] = job.status
             if job_filter(
                 job_name=job.name,
                 job_stage=job.stage,
@@ -310,7 +324,10 @@ def monitor_pipeline(
                 name: Counter(info[1] for info in runs.values())
                 for name, runs in execution_times.items()
             }
+            n_inprogress = 0
             for job_name, counter in sorted(status_counters.items()):
+                for inprogress_state in RUNNING_STATUSES:
+                    n_inprogress += counter.get(inprogress_state, 0)
                 n_succeed = counter.get("success", 0)
                 n_failed = counter.get("failed", 0)
                 n_total_completed = n_succeed + n_failed
@@ -318,14 +335,19 @@ def monitor_pipeline(
                 print(
                     f"* {job_name:{name_field_pad}} succ: {n_succeed}; "
                     f"fail: {n_failed}; "
-                    f"total: {n_total_seen} of {stress}",
+                    f"total: {n_total_seen} of {stress if stress != -1 else "∞"}",  # U+221E infinite
                 )
                 if stress < 0 or n_total_completed < stress:
                     enough = False
+            if no_new_job_after is not None and datetime.now(UTC) > no_new_job_after:
+                msg = f"No new job after {no_new_job_after:%Y-%m-%d %H:%M} condition reached"
+                if n_inprogress != 0:
+                    print(f"{msg}, enable job inhibited... ({n_inprogress} jobs in progress)")
+                else:
+                    print(f"{msg}, and no more jobs in progress")
+                    return None, None, execution_times
 
             if not enough:
-                if no_new_job_after is not None and datetime.now(UTC) > no_new_job_after:
-                    return None, None, execution_times
                 pretty_wait(polling_period)
                 continue
 
@@ -370,6 +392,7 @@ def enable_job(
     enable_attempts: dict[tuple[int, str], int],
     action_type: Literal["target", "dep", "retry"],
     jobs_waiting: list[str] = list,
+    no_new_job_after: datetime | None = None,
 ) -> bool:
     """
     Enable a job to run.
@@ -378,10 +401,15 @@ def enable_job(
     :param enable_attempts: A dictionary to track the number of attempts made for each job for a give status.
     :param action_type: The type of action to perform.
     :param jobs_waiting:
+    :param no_new_job_after: inhibit the enable after this limit
     :return: True if the job was enabled, False otherwise.
     """
     # We want to run this job, but it is not ready to run yet, so let's try again in the next
     # iteration.
+
+    if no_new_job_after is not None and datetime.now(UTC) > no_new_job_after:
+        return False
+
     if job.status == "created":
         jobs_waiting.append(job.name)
         return False
@@ -665,11 +693,6 @@ def parse_args() -> argparse.Namespace:
         help="Exit after printing target jobs and dependencies",
     )
     flowctrl_group.add_argument(
-        "--force-manual", action="store_true",
-        help="Deprecated argument; manual jobs are always force-enabled"
-    )
-
-    flowctrl_group.add_argument(
         "--no-job-log",
         action="store_true",
         help="When there is only one target job, inhibit the job trace output in the console.",
@@ -734,7 +757,7 @@ def print_detected_jobs(
         print(f"{color}Running {len(job_list)} {kind} jobs:")
         print_formatted_list(job_list, indentation=8, color=color)
 
-    print("[yellow]Detected target job and its dependencies:")
+    print(f"[yellow]Detected {len(target_dep_dag)} target job and its dependencies:")
     print_dag(target_dep_dag, indentation=8, color="[yellow]")
     print_job_set("[magenta]", "dependency", dependency_jobs)
     print_job_set("[blue]", "target", target_jobs)
@@ -783,6 +806,7 @@ def find_dependencies(
 
     dependency_jobs = set(chain.from_iterable(d["needs"] for d in target_dep_dag.values()))
     target_jobs = set(target_dep_dag.keys())
+    print(f"Pipeline with {len(dag)} jobs")
     print_detected_jobs(target_dep_dag, dependency_jobs, target_jobs)
     return target_jobs.union(dependency_jobs)
 
@@ -790,11 +814,17 @@ def find_dependencies(
 def print_monitor_summary(
     execution_collection: Dict[str, Dict[int, Tuple[float, str, str]]],
     t_start: float,
+    pipeline: gitlab.v4.objects.ProjectPipeline,
+    no_new_job_after: datetime | None = None,
 ) -> None:
     """Summary of the test execution"""
     t_end = time.perf_counter()
     spend_minutes = (t_end - t_start) / 60
-    print(f"⏲ Duration of script execution: {spend_minutes:0.1f} minutes")  # U+23F2 Timer clock
+    print(f"===\nRun'n'monitor pipeline {pipeline.web_url} summary:")
+    duration_message = f"⏲ Duration of script execution: {spend_minutes:0.1f} minutes"  # U+23F2 Timer clock
+    if no_new_job_after is not None and datetime.now(UTC) > no_new_job_after:
+        duration_message = f"{duration_message} [yellow](No new jobs after {no_new_job_after:%Y-%m-%d %H:%M})"
+    print(duration_message)
     if len(execution_collection) == 0:
         return
     print(f"⏲ Jobs execution times:")  # U+23F2 Timer clock
@@ -805,7 +835,8 @@ def print_monitor_summary(
         job_executions = execution_collection[name]
         job_times = ', '.join([__job_duration_record(job_execution)
                                for job_execution in sorted(job_executions.items())])
-        print(f"* {name:{name_field_pad}}: ({len(job_executions)}) {job_times}")
+        job_stats = __job_duration_stats(list(job_executions.values()))
+        print(f"* {name:{name_field_pad}}: ({len(job_executions)}) {job_times}[default] {job_stats}")
 
 
 def __job_duration_record(dict_item: tuple) -> str:
@@ -819,6 +850,15 @@ def __job_duration_record(dict_item: tuple) -> str:
         f"{STATUS_COLORS[job_status]}"
         f"{link2print(job_url, job_id)}: {pretty_duration(job_duration):>8}"
     )
+
+
+def __job_duration_stats(data: list) -> str:
+    durations = [job_duration for job_duration, job_status, _ in data if job_status in COMPLETED_STATUSES]
+    if len(durations) > 1:
+        avg = pretty_duration(statistics.mean(durations))
+        std = pretty_duration(statistics.stdev(durations))
+        return f"Completed ({len(durations)}) on average in {avg} (std:{std})"
+    return ""
 
 
 def link2print(url: str, text: str, text_pad: int = 0) -> str:
@@ -976,7 +1016,12 @@ def main() -> None:
         if target_job_id:
             print_log(cur_project, target_job_id)
 
-        print_monitor_summary(exec_t, t_start)
+        print_monitor_summary(
+            exec_t,
+            t_start,
+            pipe,
+            args.no_new_job_after,
+        )
 
         sys.exit(ret)
     except gitlab.exceptions.GitlabAuthenticationError as exception:
