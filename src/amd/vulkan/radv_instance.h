@@ -98,8 +98,9 @@ enum radv_debug_flag {
 
 #define RADV_DEBUG(instance, flag) BITSET_TEST((instance)->debug_flags, RADV_DEBUG_##flag)
 
-#define RADV_DEBUG_DUMP_SHADERS(instance)                                                                              \
-   BITSET_TEST_RANGE((instance)->debug_flags, RADV_DEBUG_DUMP_SHADERS_BEGIN, RADV_DEBUG_DUMP_SHADERS_END)
+#define RADV_DEBUG_DUMP_SHADERS(instance)                                                          \
+   BITSET_TEST_RANGE((instance)->debug_flags, RADV_DEBUG_DUMP_SHADERS_BEGIN,                       \
+                     RADV_DEBUG_DUMP_SHADERS_END)
 
 enum {
    RADV_PERFTEST_LOCAL_BOS = 1u << 0,
@@ -204,7 +205,8 @@ static bool
 radv_bvh_dumping_enabled(const struct radv_instance *instance)
 {
    /* Gathering bvh stats uses a large part of the rra code for dumping bvhs. */
-   return (instance->vk.trace_mode & (RADV_TRACE_MODE_RRA | RADV_TRACE_MODE_GAMMA)) || radv_bvh_stats_file();
+   return (instance->vk.trace_mode & (RADV_TRACE_MODE_RRA | RADV_TRACE_MODE_GAMMA)) ||
+          radv_bvh_stats_file();
 }
 
 #endif /* RADV_INSTANCE_H */

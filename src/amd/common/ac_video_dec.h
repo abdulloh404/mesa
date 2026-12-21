@@ -7,8 +7,8 @@
 #ifndef AC_VIDEO_DEC_H
 #define AC_VIDEO_DEC_H
 
-#include "ac_video.h"
 #include "ac_gpu_info.h"
+#include "ac_video.h"
 
 #define AC_VIDEO_DEC_MAX_REFS 17
 
@@ -18,12 +18,12 @@ enum ac_video_dec_protected_content {
    AC_VIDEO_DEC_PROTECTED_CONTENT_LEGACY,
 };
 
-#define H264_SCALING_LIST_4X4_NUM_LISTS         6
-#define H264_SCALING_LIST_4X4_NUM_ELEMENTS      16
-#define H264_SCALING_LIST_8X8_NUM_LISTS         2
-#define H264_SCALING_LIST_8X8_NUM_ELEMENTS      64
-#define H264_MAX_NUM_REF_PICS                   16
-#define H264_NUM_FIELDS                         2
+#define H264_SCALING_LIST_4X4_NUM_LISTS    6
+#define H264_SCALING_LIST_4X4_NUM_ELEMENTS 16
+#define H264_SCALING_LIST_8X8_NUM_LISTS    2
+#define H264_SCALING_LIST_8X8_NUM_ELEMENTS 64
+#define H264_MAX_NUM_REF_PICS              16
+#define H264_NUM_FIELDS                    2
 
 struct ac_video_dec_avc {
    struct {
@@ -92,19 +92,19 @@ struct ac_video_dec_avc {
    uint8_t scaling_list_8x8[H264_SCALING_LIST_8X8_NUM_LISTS][H264_SCALING_LIST_8X8_NUM_ELEMENTS];
 };
 
-#define H265_SCALING_LIST_4X4_NUM_LISTS             6
-#define H265_SCALING_LIST_4X4_NUM_ELEMENTS          16
-#define H265_SCALING_LIST_8X8_NUM_LISTS             6
-#define H265_SCALING_LIST_8X8_NUM_ELEMENTS          64
-#define H265_SCALING_LIST_16X16_NUM_LISTS           6
-#define H265_SCALING_LIST_16X16_NUM_ELEMENTS        64
-#define H265_SCALING_LIST_32X32_NUM_LISTS           2
-#define H265_SCALING_LIST_32X32_NUM_ELEMENTS        64
-#define H265_CHROMA_QP_OFFSET_LIST_SIZE             6
-#define H265_TILE_COLS_LIST_SIZE                    19
-#define H265_TILE_ROWS_LIST_SIZE                    21
-#define H265_MAX_NUM_REF_PICS                       15
-#define H265_MAX_RPS_SIZE                           8
+#define H265_SCALING_LIST_4X4_NUM_LISTS      6
+#define H265_SCALING_LIST_4X4_NUM_ELEMENTS   16
+#define H265_SCALING_LIST_8X8_NUM_LISTS      6
+#define H265_SCALING_LIST_8X8_NUM_ELEMENTS   64
+#define H265_SCALING_LIST_16X16_NUM_LISTS    6
+#define H265_SCALING_LIST_16X16_NUM_ELEMENTS 64
+#define H265_SCALING_LIST_32X32_NUM_LISTS    2
+#define H265_SCALING_LIST_32X32_NUM_ELEMENTS 64
+#define H265_CHROMA_QP_OFFSET_LIST_SIZE      6
+#define H265_TILE_COLS_LIST_SIZE             19
+#define H265_TILE_ROWS_LIST_SIZE             21
+#define H265_MAX_NUM_REF_PICS                15
+#define H265_MAX_RPS_SIZE                    8
 
 struct ac_video_dec_hevc {
    struct {
@@ -198,8 +198,10 @@ struct ac_video_dec_hevc {
 
    uint8_t scaling_list_4x4[H265_SCALING_LIST_4X4_NUM_LISTS][H265_SCALING_LIST_4X4_NUM_ELEMENTS];
    uint8_t scaling_list_8x8[H265_SCALING_LIST_8X8_NUM_LISTS][H265_SCALING_LIST_8X8_NUM_ELEMENTS];
-   uint8_t scaling_list_16x16[H265_SCALING_LIST_16X16_NUM_LISTS][H265_SCALING_LIST_16X16_NUM_ELEMENTS];
-   uint8_t scaling_list_32x32[H265_SCALING_LIST_32X32_NUM_LISTS][H265_SCALING_LIST_32X32_NUM_ELEMENTS];
+   uint8_t scaling_list_16x16[H265_SCALING_LIST_16X16_NUM_LISTS]
+                             [H265_SCALING_LIST_16X16_NUM_ELEMENTS];
+   uint8_t scaling_list_32x32[H265_SCALING_LIST_32X32_NUM_LISTS]
+                             [H265_SCALING_LIST_32X32_NUM_ELEMENTS];
    uint8_t scaling_list_dc_coef_16x16[H265_SCALING_LIST_16X16_NUM_LISTS];
    uint8_t scaling_list_dc_coef_32x32[H265_SCALING_LIST_32X32_NUM_LISTS];
 
@@ -219,16 +221,16 @@ struct ac_video_dec_hevc {
    uint8_t ref_pic_set_lt_curr[H265_MAX_RPS_SIZE];
 };
 
-#define VP9_MAX_SEGMENTS                       8
-#define VP9_MAX_SEGMENTATION_TREE_PROBS        7
-#define VP9_MAX_SEGMENTATION_PRED_PROBS        3
-#define VP9_SEG_LVL_MAX                        4
-#define VP9_SEG_ABS_DELTA                      1
-#define VP9_MAX_LOOP_FILTER                    63
-#define VP9_LOOP_FILTER_ADJUSTMENTS            2
-#define VP9_NUM_REF_FRAMES                     8
-#define VP9_TOTAL_REFS_PER_FRAME               3
-#define VP9_MAX_REF_FRAMES                     4
+#define VP9_MAX_SEGMENTS                8
+#define VP9_MAX_SEGMENTATION_TREE_PROBS 7
+#define VP9_MAX_SEGMENTATION_PRED_PROBS 3
+#define VP9_SEG_LVL_MAX                 4
+#define VP9_SEG_ABS_DELTA               1
+#define VP9_MAX_LOOP_FILTER             63
+#define VP9_LOOP_FILTER_ADJUSTMENTS     2
+#define VP9_NUM_REF_FRAMES              8
+#define VP9_TOTAL_REFS_PER_FRAME        3
+#define VP9_MAX_REF_FRAMES              4
 
 enum ac_video_dec_vp9_seg_level_features {
    AC_VIDEO_DEC_VP9_SEG_LEVEL_ALT_QUANT = 0, /* Use alternate Quantizer */
@@ -306,23 +308,23 @@ struct ac_video_dec_vp9 {
    } segmentation;
 };
 
-#define AV1_MAX_LOOP_FILTER_STRENGTHS  4
-#define AV1_TOTAL_REFS_PER_FRAME       7
-#define AV1_LOOP_FILTER_ADJUSTMENTS    2
-#define AV1_MAX_NUM_PLANES             3
-#define AV1_MAX_SEGMENTS               8
-#define AV1_SEG_LVL_MAX                8
-#define AV1_MAX_CDEF_FILTER_STRENGTHS  8
-#define AV1_NUM_REF_FRAMES             8
-#define AV1_GLOBAL_MOTION_PARAMS       6
-#define AV1_MAX_NUM_Y_POINTS           14
-#define AV1_MAX_NUM_CB_POINTS          10
-#define AV1_MAX_NUM_CR_POINTS          10
-#define AV1_MAX_NUM_POS_LUMA           24
-#define AV1_MAX_NUM_POS_CHROMA         25
-#define AV1_MAX_TILE_COLS              64
-#define AV1_MAX_TILE_ROWS              64
-#define AV1_MAX_NUM_TILES              256
+#define AV1_MAX_LOOP_FILTER_STRENGTHS 4
+#define AV1_TOTAL_REFS_PER_FRAME      7
+#define AV1_LOOP_FILTER_ADJUSTMENTS   2
+#define AV1_MAX_NUM_PLANES            3
+#define AV1_MAX_SEGMENTS              8
+#define AV1_SEG_LVL_MAX               8
+#define AV1_MAX_CDEF_FILTER_STRENGTHS 8
+#define AV1_NUM_REF_FRAMES            8
+#define AV1_GLOBAL_MOTION_PARAMS      6
+#define AV1_MAX_NUM_Y_POINTS          14
+#define AV1_MAX_NUM_CB_POINTS         10
+#define AV1_MAX_NUM_CR_POINTS         10
+#define AV1_MAX_NUM_POS_LUMA          24
+#define AV1_MAX_NUM_POS_CHROMA        25
+#define AV1_MAX_TILE_COLS             64
+#define AV1_MAX_TILE_ROWS             64
+#define AV1_MAX_NUM_TILES             256
 
 struct ac_video_dec_av1_ref_frame {
    uint32_t width;
@@ -636,10 +638,12 @@ struct ac_video_dec {
    int (*build_decode_cmd)(struct ac_video_dec *dec, struct ac_video_dec_decode_cmd *cmd);
 };
 
-uint32_t ac_video_dec_dpb_size(const struct radeon_info *info, struct ac_video_dec_session_param *param);
+uint32_t ac_video_dec_dpb_size(const struct radeon_info *info,
+                               struct ac_video_dec_session_param *param);
 void ac_video_dec_dpb_extent(const struct radeon_info *info,
-                             struct ac_video_dec_session_param *param,
-                             uint32_t *width, uint32_t *height);
-struct ac_video_dec *ac_create_video_decoder(const struct radeon_info *info, struct ac_video_dec_session_param *param);
+                             struct ac_video_dec_session_param *param, uint32_t *width,
+                             uint32_t *height);
+struct ac_video_dec *ac_create_video_decoder(const struct radeon_info *info,
+                                             struct ac_video_dec_session_param *param);
 
 #endif

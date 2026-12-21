@@ -6,8 +6,8 @@
 
 #include "ac_binary.h"
 
-#include "ac_gpu_info.h"
 #include "util/u_math.h"
+#include "ac_gpu_info.h"
 
 #include <sid.h>
 #include <stdio.h>
@@ -16,9 +16,10 @@
 #define SPILLED_VGPRS 0x8
 
 /* Parse configuration data in .AMDGPU.config section format. */
-void ac_parse_llvm_binary_config(const char *data, size_t nbytes, unsigned wave_size,
-                                 const struct ac_compiler_info *compiler_info,
-                                 struct ac_shader_config *conf)
+void
+ac_parse_llvm_binary_config(const char *data, size_t nbytes, unsigned wave_size,
+                            const struct ac_compiler_info *compiler_info,
+                            struct ac_shader_config *conf)
 {
    unsigned lds_granularity = compiler_info->gfx_level >= GFX7 ? 512 : 256;
    unsigned ps_lds_granularity = compiler_info->gfx_level >= GFX11 ? 1024 : lds_granularity;
@@ -33,14 +34,12 @@ void ac_parse_llvm_binary_config(const char *data, size_t nbytes, unsigned wave_
       case R_00B228_SPI_SHADER_PGM_RSRC1_GS:
       case R_00B848_COMPUTE_PGM_RSRC1:
       case R_00B428_SPI_SHADER_PGM_RSRC1_HS: {
-         unsigned vgprs_field = compiler_info->gfx_level >= GFX13
-                                   ? G_00B028_VGPRS_GFX13(value)
-                                   : G_00B028_VGPRS_GFX6(value);
+         unsigned vgprs_field = compiler_info->gfx_level >= GFX13 ? G_00B028_VGPRS_GFX13(value)
+                                                                  : G_00B028_VGPRS_GFX6(value);
 
-         conf->num_vgprs = MAX2(conf->num_vgprs,
-                                (vgprs_field + 1) *
-                                compiler_info->wave64_vgpr_encode_granularity *
-                                (wave_size == 32 ? 2 : 1));
+         conf->num_vgprs = MAX2(conf->num_vgprs, (vgprs_field + 1) *
+                                                    compiler_info->wave64_vgpr_encode_granularity *
+                                                    (wave_size == 32 ? 2 : 1));
 
          conf->num_sgprs = MAX2(conf->num_sgprs, (G_00B028_SGPRS(value) + 1) * 8);
          /* TODO: LLVM doesn't set FLOAT_MODE or MEM_ORDERED for non-compute shaders,
@@ -49,9 +48,8 @@ void ac_parse_llvm_binary_config(const char *data, size_t nbytes, unsigned wave_
          bool has_mem_ordered =
             compiler_info->gfx_level >= GFX10 && compiler_info->gfx_level < GFX12;
          conf->float_mode = G_00B028_FLOAT_MODE(value);
-         conf->mem_ordered = (reg != R_00B848_COMPUTE_PGM_RSRC1 ||
-                              G_00B848_MEM_ORDERED(value)) &&
-                             has_mem_ordered;
+         conf->mem_ordered =
+            (reg != R_00B848_COMPUTE_PGM_RSRC1 || G_00B848_MEM_ORDERED(value)) && has_mem_ordered;
          conf->rsrc1 = value;
          break;
       }
@@ -128,9 +126,9 @@ void ac_parse_llvm_binary_config(const char *data, size_t nbytes, unsigned wave_
       conf->spi_ps_input_addr = conf->spi_ps_input_ena;
 }
 
-unsigned ac_align_shader_binary_for_prefetch(enum amd_gfx_level gfx_level,
-                                             unsigned prefetch_distance,
-                                             unsigned size)
+unsigned
+ac_align_shader_binary_for_prefetch(enum amd_gfx_level gfx_level, unsigned prefetch_distance,
+                                    unsigned size)
 {
    /* The SQ fetches up to N cache lines of 16 dwords
     * ahead of the PC, configurable by SH_MEM_CONFIG and
@@ -157,14 +155,11 @@ unsigned ac_align_shader_binary_for_prefetch(enum amd_gfx_level gfx_level,
    return size;
 }
 
-unsigned ac_get_instr_prefetch_size(enum amd_gfx_level gfx_level,
-                                    unsigned prefetch_distance,
-                                    unsigned size)
+unsigned
+ac_get_instr_prefetch_size(enum amd_gfx_level gfx_level, unsigned prefetch_distance, unsigned size)
 {
    assert(gfx_level >= GFX11);
-   unsigned aligned_size = ac_align_shader_binary_for_prefetch(gfx_level,
-                                                               prefetch_distance,
-                                                               size);
+   unsigned aligned_size = ac_align_shader_binary_for_prefetch(gfx_level, prefetch_distance, size);
 
    unsigned inst_pref_size = DIV_ROUND_UP(aligned_size, 128);
 

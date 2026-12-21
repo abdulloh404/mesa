@@ -6,12 +6,12 @@
 #ifndef AC_LLVM_BUILD_H
 #define AC_LLVM_BUILD_H
 
+#include <llvm-c/Core.h>
 #include "ac_llvm_util.h"
 #include "ac_shader_args.h"
 #include "ac_shader_util.h"
 #include "amd_family.h"
 #include "nir_opcodes.h"
-#include <llvm-c/Core.h>
 
 #include <stdbool.h>
 
@@ -19,8 +19,7 @@
 extern "C" {
 #endif
 
-enum
-{
+enum {
    AC_ADDR_SPACE_FLAT = 0, /* Slower than global. */
    AC_ADDR_SPACE_GLOBAL = 1,
    AC_ADDR_SPACE_GDS = 2,
@@ -30,13 +29,16 @@ enum
 };
 
 /* Fine-grained wait flags for GFX12, older chips merge them. */
-#define AC_WAIT_DS     (1 << 0) /* s_wait_dscnt (GFX12) or lgkmcnt (GFX6-11): LDS (all gens), GDS (GFX6-11) */
-#define AC_WAIT_KM     (1 << 1) /* s_wait_kmcnt (GFX12) or lgkmcnt (GFX6-11): SMEM, message */
-#define AC_WAIT_EXP    (1 << 2) /* s_wait_expcnt: Exports */
-#define AC_WAIT_LOAD   (1 << 3) /* s_wait_loadcnt (GFX12) or vmcnt (GFX6-11): VMEM loads */
-#define AC_WAIT_STORE  (1 << 4) /* s_wait_storecnt (GFX12) or vscnt (GFX10-11) or vmcnt (GFX6-9): VMEM stores */
-#define AC_WAIT_SAMPLE (1 << 5) /* s_wait_samplecnt (GFX12) or vmcnt (GFX6-11): VMEM sample/gather */
-#define AC_WAIT_BVH    (1 << 6) /* s_wait_bvhcnt (GFX12) or vmcnt (GFX6-11): BVH */
+#define AC_WAIT_DS                                                                                 \
+   (1 << 0) /* s_wait_dscnt (GFX12) or lgkmcnt (GFX6-11): LDS (all gens), GDS (GFX6-11) */
+#define AC_WAIT_KM   (1 << 1) /* s_wait_kmcnt (GFX12) or lgkmcnt (GFX6-11): SMEM, message */
+#define AC_WAIT_EXP  (1 << 2) /* s_wait_expcnt: Exports */
+#define AC_WAIT_LOAD (1 << 3) /* s_wait_loadcnt (GFX12) or vmcnt (GFX6-11): VMEM loads */
+#define AC_WAIT_STORE                                                                              \
+   (1 << 4) /* s_wait_storecnt (GFX12) or vscnt (GFX10-11) or vmcnt (GFX6-9): VMEM stores */
+#define AC_WAIT_SAMPLE                                                                             \
+   (1 << 5)                  /* s_wait_samplecnt (GFX12) or vmcnt (GFX6-11): VMEM sample/gather */
+#define AC_WAIT_BVH (1 << 6) /* s_wait_bvhcnt (GFX12) or vmcnt (GFX6-11): BVH */
 
 struct ac_llvm_flow;
 struct ac_llvm_compiler;
@@ -191,8 +193,8 @@ LLVMValueRef ac_build_concat(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMVa
 LLVMValueRef ac_extract_components(struct ac_llvm_context *ctx, LLVMValueRef value, unsigned start,
                                    unsigned channels);
 
-LLVMValueRef ac_build_expand(struct ac_llvm_context *ctx, LLVMValueRef value,
-                             unsigned src_channels, unsigned dst_channels);
+LLVMValueRef ac_build_expand(struct ac_llvm_context *ctx, LLVMValueRef value, unsigned src_channels,
+                             unsigned dst_channels);
 
 LLVMValueRef ac_build_expand_to_vec4(struct ac_llvm_context *ctx, LLVMValueRef value,
                                      unsigned num_channels);
@@ -210,7 +212,8 @@ LLVMValueRef ac_build_fs_interp_mov(struct ac_llvm_context *ctx, unsigned parame
                                     LLVMValueRef llvm_chan, LLVMValueRef attr_number,
                                     LLVMValueRef params);
 
-LLVMValueRef ac_build_gep0(struct ac_llvm_context *ctx, struct ac_llvm_pointer ptr, LLVMValueRef index);
+LLVMValueRef ac_build_gep0(struct ac_llvm_context *ctx, struct ac_llvm_pointer ptr,
+                           LLVMValueRef index);
 
 LLVMValueRef ac_build_load_to_sgpr(struct ac_llvm_context *ctx, struct ac_llvm_pointer ptr,
                                    LLVMValueRef index);
@@ -244,22 +247,19 @@ LLVMValueRef ac_build_buffer_load_byte(struct ac_llvm_context *ctx, LLVMValueRef
 
 LLVMValueRef ac_build_safe_tbuffer_load(struct ac_llvm_context *ctx, LLVMValueRef rsrc,
                                         LLVMValueRef vindex, LLVMValueRef voffset,
-                                        LLVMValueRef soffset,
-                                        const enum pipe_format format,
-                                        unsigned channel_bit_size,
-                                        unsigned const_offset,
-                                        unsigned align_offset,
-                                        unsigned align_mul,
-                                        unsigned num_channels,
-                                        enum gl_access_qualifier access,
+                                        LLVMValueRef soffset, const enum pipe_format format,
+                                        unsigned channel_bit_size, unsigned const_offset,
+                                        unsigned align_offset, unsigned align_mul,
+                                        unsigned num_channels, enum gl_access_qualifier access,
                                         bool can_speculate);
 
-void ac_build_buffer_store_short(struct ac_llvm_context *ctx, LLVMValueRef rsrc,
-                                 LLVMValueRef vdata, LLVMValueRef voffset, LLVMValueRef soffset,
+void ac_build_buffer_store_short(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef vdata,
+                                 LLVMValueRef voffset, LLVMValueRef soffset,
                                  enum gl_access_qualifier access);
 
 void ac_build_buffer_store_byte(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef vdata,
-                                LLVMValueRef voffset, LLVMValueRef soffset, enum gl_access_qualifier access);
+                                LLVMValueRef voffset, LLVMValueRef soffset,
+                                enum gl_access_qualifier access);
 
 void ac_set_range_metadata(struct ac_llvm_context *ctx, LLVMValueRef value, unsigned lo,
                            unsigned hi);
@@ -298,8 +298,7 @@ void ac_build_export(struct ac_llvm_context *ctx, struct ac_export_args *a);
 
 void ac_build_export_null(struct ac_llvm_context *ctx, bool uses_discard);
 
-enum ac_image_opcode
-{
+enum ac_image_opcode {
    ac_image_sample,
    ac_image_gather4,
    ac_image_load,
@@ -312,8 +311,7 @@ enum ac_image_opcode
    ac_image_atomic_cmpswap,
 };
 
-enum ac_atomic_op
-{
+enum ac_atomic_op {
    ac_atomic_swap,
    ac_atomic_add,
    ac_atomic_sub,
@@ -338,9 +336,9 @@ struct ac_image_args {
    unsigned dmask : 4;
    bool unorm : 1;
    bool level_zero : 1;
-   bool d16 : 1;        /* GFX8+: data and return values are 16-bit */
-   bool a16 : 1;        /* GFX9+: address components except compare, offset and bias are 16-bit */
-   bool g16 : 1;        /* GFX10+: derivatives are 16-bit; GFX<=9: must be equal to a16 */
+   bool d16 : 1; /* GFX8+: data and return values are 16-bit */
+   bool a16 : 1; /* GFX9+: address components except compare, offset and bias are 16-bit */
+   bool g16 : 1; /* GFX10+: derivatives are 16-bit; GFX<=9: must be equal to a16 */
    bool tfe : 1;
    unsigned attributes; /* additional call-site specific AC_FUNC_ATTRs */
 
@@ -380,8 +378,7 @@ LLVMValueRef ac_build_isign(struct ac_llvm_context *ctx, LLVMValueRef src0);
 LLVMValueRef ac_build_fsign(struct ac_llvm_context *ctx, LLVMValueRef src);
 LLVMValueRef ac_build_bit_count(struct ac_llvm_context *ctx, LLVMValueRef src0);
 
-LLVMValueRef ac_build_fsat(struct ac_llvm_context *ctx, LLVMValueRef src,
-                           LLVMTypeRef type);
+LLVMValueRef ac_build_fsat(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMTypeRef type);
 
 LLVMValueRef ac_build_bitfield_reverse(struct ac_llvm_context *ctx, LLVMValueRef src0);
 
@@ -430,8 +427,7 @@ LLVMValueRef ac_build_reduce(struct ac_llvm_context *ctx, LLVMValueRef src, nir_
                              unsigned cluster_size);
 
 LLVMValueRef ac_build_quad_swizzle(struct ac_llvm_context *ctx, LLVMValueRef src, unsigned lane0,
-                                   unsigned lane1, unsigned lane2, unsigned lane3,
-                                   bool use_wqm);
+                                   unsigned lane1, unsigned lane2, unsigned lane3, bool use_wqm);
 
 LLVMValueRef ac_build_shuffle(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef index);
 
@@ -467,8 +463,7 @@ struct ac_ngg_prim {
 
 LLVMValueRef ac_get_arg(struct ac_llvm_context *ctx, struct ac_arg arg);
 
-enum ac_llvm_calling_convention
-{
+enum ac_llvm_calling_convention {
    AC_LLVM_AMDGPU_VS = 87,
    AC_LLVM_AMDGPU_GS = 88,
    AC_LLVM_AMDGPU_PS = 89,
@@ -482,8 +477,7 @@ struct ac_llvm_pointer ac_build_main(const struct ac_shader_args *args, struct a
 
 LLVMValueRef ac_build_is_inf_or_nan(struct ac_llvm_context *ctx, LLVMValueRef a);
 
-void ac_build_dual_src_blend_swizzle(struct ac_llvm_context *ctx,
-                                     struct ac_export_args *mrt0,
+void ac_build_dual_src_blend_swizzle(struct ac_llvm_context *ctx, struct ac_export_args *mrt0,
                                      struct ac_export_args *mrt1);
 
 unsigned ac_get_llvm_cache_flags(struct ac_llvm_context *ctx, enum gl_access_qualifier access,

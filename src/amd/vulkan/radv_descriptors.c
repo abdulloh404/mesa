@@ -12,7 +12,8 @@
 #include "radv_image_view.h"
 #include "radv_sampler.h"
 
-static_assert(RADV_SAMPLER_DESC_SIZE == 16 && RADV_BUFFER_DESC_SIZE == 16 && RADV_ACCEL_STRUCT_DESC_SIZE == 16,
+static_assert(RADV_SAMPLER_DESC_SIZE == 16 && RADV_BUFFER_DESC_SIZE == 16 &&
+                 RADV_ACCEL_STRUCT_DESC_SIZE == 16,
               "Sampler/buffer/acceleration structure descriptor sizes must match.");
 
 uint32_t
@@ -41,8 +42,8 @@ radv_descriptor_alignment(enum amd_gfx_level gfx_level, VkDescriptorType type)
 
 bool
 radv_mutable_descriptor_type_size_alignment(const struct radv_device *device,
-                                            const VkMutableDescriptorTypeListEXT *list, uint64_t *out_size,
-                                            uint64_t *out_align)
+                                            const VkMutableDescriptorTypeListEXT *list,
+                                            uint64_t *out_size, uint64_t *out_align)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    uint32_t max_size = 0;
@@ -86,23 +87,24 @@ radv_mutable_descriptor_type_size_alignment(const struct radv_device *device,
 
 /* VK_EXT_descriptor_buffer */
 VKAPI_ATTR void VKAPI_CALL
-radv_GetDescriptorSetLayoutSizeEXT(VkDevice device, VkDescriptorSetLayout layout, VkDeviceSize *pLayoutSizeInBytes)
+radv_GetDescriptorSetLayoutSizeEXT(VkDevice device, VkDescriptorSetLayout layout,
+                                   VkDeviceSize *pLayoutSizeInBytes)
 {
    VK_FROM_HANDLE(radv_descriptor_set_layout, set_layout, layout);
    *pLayoutSizeInBytes = set_layout->size;
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_GetDescriptorSetLayoutBindingOffsetEXT(VkDevice device, VkDescriptorSetLayout layout, uint32_t binding,
-                                            VkDeviceSize *pOffset)
+radv_GetDescriptorSetLayoutBindingOffsetEXT(VkDevice device, VkDescriptorSetLayout layout,
+                                            uint32_t binding, VkDeviceSize *pOffset)
 {
    VK_FROM_HANDLE(radv_descriptor_set_layout, set_layout, layout);
    *pOffset = set_layout->binding[binding].offset;
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_GetDescriptorEXT(VkDevice _device, const VkDescriptorGetInfoEXT *pDescriptorInfo, size_t dataSize,
-                      void *pDescriptor)
+radv_GetDescriptorEXT(VkDevice _device, const VkDescriptorGetInfoEXT *pDescriptorInfo,
+                      size_t dataSize, void *pDescriptor)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -113,15 +115,19 @@ radv_GetDescriptorEXT(VkDevice _device, const VkDescriptorGetInfoEXT *pDescripto
       break;
    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: {
       if (pDescriptorInfo->data.pCombinedImageSampler) {
-         VK_FROM_HANDLE(radv_sampler, sampler, pDescriptorInfo->data.pCombinedImageSampler->sampler);
+         VK_FROM_HANDLE(radv_sampler, sampler,
+                        pDescriptorInfo->data.pCombinedImageSampler->sampler);
 
          if (sampler->vk.ycbcr_conversion) {
-            radv_write_image_descriptor_ycbcr(device, pDescriptor, pDescriptorInfo->data.pCombinedImageSampler, true);
+            radv_write_image_descriptor_ycbcr(device, pDescriptor,
+                                              pDescriptorInfo->data.pCombinedImageSampler, true);
          } else {
-            radv_write_image_descriptor(pDescriptor, radv_get_sampled_image_desc_size(pdev), pDescriptorInfo->type,
+            radv_write_image_descriptor(pDescriptor, radv_get_sampled_image_desc_size(pdev),
+                                        pDescriptorInfo->type,
                                         pDescriptorInfo->data.pCombinedImageSampler);
-            radv_write_sampler_descriptor((uint32_t *)pDescriptor + radv_get_combined_image_sampler_offset(pdev) / 4,
-                                          pDescriptorInfo->data.pCombinedImageSampler->sampler);
+            radv_write_sampler_descriptor(
+               (uint32_t *)pDescriptor + radv_get_combined_image_sampler_offset(pdev) / 4,
+               pDescriptorInfo->data.pCombinedImageSampler->sampler);
          }
       } else {
          memset(pDescriptor, 0, radv_get_combined_image_sampler_desc_size(pdev));
@@ -130,12 +136,13 @@ radv_GetDescriptorEXT(VkDevice _device, const VkDescriptorGetInfoEXT *pDescripto
    }
    case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
    case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE: {
-      const VkDescriptorImageInfo *image_info = pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT
-                                                   ? pDescriptorInfo->data.pInputAttachmentImage
-                                                   : pDescriptorInfo->data.pSampledImage;
+      const VkDescriptorImageInfo *image_info =
+         pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT
+            ? pDescriptorInfo->data.pInputAttachmentImage
+            : pDescriptorInfo->data.pSampledImage;
 
-      radv_write_image_descriptor(pDescriptor, radv_get_sampled_image_desc_size(pdev), pDescriptorInfo->type,
-                                  image_info);
+      radv_write_image_descriptor(pDescriptor, radv_get_sampled_image_desc_size(pdev),
+                                  pDescriptorInfo->type, image_info);
       break;
    }
    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
@@ -144,30 +151,34 @@ radv_GetDescriptorEXT(VkDevice _device, const VkDescriptorGetInfoEXT *pDescripto
       break;
    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: {
-      const VkDescriptorAddressInfoEXT *addr_info = pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-                                                       ? pDescriptorInfo->data.pUniformBuffer
-                                                       : pDescriptorInfo->data.pStorageBuffer;
+      const VkDescriptorAddressInfoEXT *addr_info =
+         pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+            ? pDescriptorInfo->data.pUniformBuffer
+            : pDescriptorInfo->data.pStorageBuffer;
 
-      radv_write_buffer_descriptor(device, pDescriptorInfo->type, pDescriptor, addr_info ? addr_info->address : 0,
+      radv_write_buffer_descriptor(device, pDescriptorInfo->type, pDescriptor,
+                                   addr_info ? addr_info->address : 0,
                                    addr_info ? addr_info->range : 0);
       break;
    }
    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER: {
-      const VkDescriptorAddressInfoEXT *addr_info = pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER
-                                                       ? pDescriptorInfo->data.pUniformTexelBuffer
-                                                       : pDescriptorInfo->data.pStorageTexelBuffer;
+      const VkDescriptorAddressInfoEXT *addr_info =
+         pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER
+            ? pDescriptorInfo->data.pUniformTexelBuffer
+            : pDescriptorInfo->data.pStorageTexelBuffer;
 
       if (addr_info && addr_info->address) {
-         radv_make_texel_buffer_descriptor(device, addr_info->address, addr_info->format, addr_info->range,
-                                           pDescriptor);
+         radv_make_texel_buffer_descriptor(device, addr_info->address, addr_info->format,
+                                           addr_info->range, pDescriptor);
       } else {
          memset(pDescriptor, 0, radv_get_texel_buffer_desc_size(pdev));
       }
       break;
    }
    case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
-      radv_write_accel_struct_descriptor(device, pDescriptor, pDescriptorInfo->data.accelerationStructure);
+      radv_write_accel_struct_descriptor(device, pDescriptor,
+                                         pDescriptorInfo->data.accelerationStructure);
       break;
    }
    default:
@@ -177,7 +188,8 @@ radv_GetDescriptorEXT(VkDevice _device, const VkDescriptorGetInfoEXT *pDescripto
 
 /* VK_EXT_descriptor_heap */
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_WriteSamplerDescriptorsEXT(VkDevice _device, uint32_t samplerCount, const VkSamplerCreateInfo *pSamplers,
+radv_WriteSamplerDescriptorsEXT(VkDevice _device, uint32_t samplerCount,
+                                const VkSamplerCreateInfo *pSamplers,
                                 const VkHostAddressRangeEXT *pDescriptors)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
@@ -231,9 +243,11 @@ radv_WriteResourceDescriptorsEXT(VkDevice _device, uint32_t resourceCount,
             const VkSamplerYcbcrConversionInfo *ycbcr_conversion =
                vk_find_struct_const(desc_info->pView->pNext, SAMPLER_YCBCR_CONVERSION_INFO);
             if (ycbcr_conversion) {
-               radv_write_image_descriptor_ycbcr(device, host_addr_range->address, &desc_image_info, false);
+               radv_write_image_descriptor_ycbcr(device, host_addr_range->address, &desc_image_info,
+                                                 false);
             } else {
-               radv_write_image_descriptor(host_addr_range->address, size, resource->type, &desc_image_info);
+               radv_write_image_descriptor(host_addr_range->address, size, resource->type,
+                                           &desc_image_info);
             }
 
             radv_image_view_finish(&iview);
@@ -247,7 +261,8 @@ radv_WriteResourceDescriptorsEXT(VkDevice _device, uint32_t resourceCount,
          const VkDeviceAddressRangeKHR *addr_range = resource->data.pAddressRange;
 
          radv_write_buffer_descriptor(device, resource->type, host_addr_range->address,
-                                      addr_range ? addr_range->address : 0, addr_range ? addr_range->size : 0);
+                                      addr_range ? addr_range->address : 0,
+                                      addr_range ? addr_range->size : 0);
          break;
       }
       case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
@@ -255,8 +270,9 @@ radv_WriteResourceDescriptorsEXT(VkDevice _device, uint32_t resourceCount,
          const VkTexelBufferDescriptorInfoEXT *desc_info = resource->data.pTexelBuffer;
 
          if (desc_info && desc_info->addressRange.address) {
-            radv_make_texel_buffer_descriptor(device, desc_info->addressRange.address, desc_info->format,
-                                              desc_info->addressRange.size, host_addr_range->address);
+            radv_make_texel_buffer_descriptor(device, desc_info->addressRange.address,
+                                              desc_info->format, desc_info->addressRange.size,
+                                              host_addr_range->address);
          } else {
             memset(host_addr_range->address, 0, radv_get_texel_buffer_desc_size(pdev));
          }
@@ -265,7 +281,8 @@ radv_WriteResourceDescriptorsEXT(VkDevice _device, uint32_t resourceCount,
       case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: {
          const VkDeviceAddressRangeKHR *addr_range = resource->data.pAddressRange;
 
-         radv_write_accel_struct_descriptor(device, host_addr_range->address, addr_range ? addr_range->address : 0);
+         radv_write_accel_struct_descriptor(device, host_addr_range->address,
+                                            addr_range ? addr_range->address : 0);
          break;
       }
       default:

@@ -39,16 +39,17 @@ struct radv_serialized_shader_arena_block;
 struct nir_parameter;
 typedef struct nir_parameter nir_parameter;
 
-#define RADV_GRAPHICS_STAGE_BITS                                                                                       \
+#define RADV_GRAPHICS_STAGE_BITS                                                                   \
    (VK_SHADER_STAGE_ALL_GRAPHICS | VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_TASK_BIT_EXT)
-#define RADV_RT_STAGE_BITS                                                                                             \
-   (VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_ANY_HIT_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR |           \
-    VK_SHADER_STAGE_MISS_BIT_KHR | VK_SHADER_STAGE_INTERSECTION_BIT_KHR | VK_SHADER_STAGE_CALLABLE_BIT_KHR)
+#define RADV_RT_STAGE_BITS                                                                         \
+   (VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_ANY_HIT_BIT_KHR |                             \
+    VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR | VK_SHADER_STAGE_MISS_BIT_KHR |                           \
+    VK_SHADER_STAGE_INTERSECTION_BIT_KHR | VK_SHADER_STAGE_CALLABLE_BIT_KHR)
 
 #define RADV_STAGE_MASK ((1 << MESA_VULKAN_SHADER_STAGES) - 1)
 
-#define radv_foreach_stage(stage, stage_bits)                                                                          \
-   for (mesa_shader_stage stage, __tmp = (mesa_shader_stage)((stage_bits) & RADV_STAGE_MASK);                          \
+#define radv_foreach_stage(stage, stage_bits)                                                      \
+   for (mesa_shader_stage stage, __tmp = (mesa_shader_stage)((stage_bits) & RADV_STAGE_MASK);      \
         stage = ffs(__tmp) - 1, __tmp; __tmp &= ~(1 << (stage)))
 
 enum radv_nggc_settings {
@@ -313,7 +314,8 @@ radv_is_last_vgt_stage(const struct radv_shader_stage *stage)
 {
    return (stage->info.stage == MESA_SHADER_VERTEX || stage->info.stage == MESA_SHADER_TESS_EVAL ||
            stage->info.stage == MESA_SHADER_GEOMETRY || stage->info.stage == MESA_SHADER_MESH) &&
-          (stage->info.next_stage == MESA_SHADER_FRAGMENT || stage->info.next_stage == MESA_SHADER_NONE);
+          (stage->info.next_stage == MESA_SHADER_FRAGMENT ||
+           stage->info.next_stage == MESA_SHADER_NONE);
 }
 
 struct radv_vs_prolog_key {
@@ -366,7 +368,8 @@ struct radv_shader_binary_legacy {
     * where the +2 is for 0 of the ir strings. */
    uint8_t data[0];
 };
-static_assert(sizeof(struct radv_shader_binary_legacy) == offsetof(struct radv_shader_binary_legacy, data),
+static_assert(sizeof(struct radv_shader_binary_legacy) ==
+                 offsetof(struct radv_shader_binary_legacy, data),
               "Unexpected padding");
 
 struct radv_shader_binary_rtld {
@@ -396,7 +399,11 @@ struct radv_shader_part_binary {
    uint8_t data[0];
 };
 
-enum radv_shader_arena_type { RADV_SHADER_ARENA_DEFAULT, RADV_SHADER_ARENA_REPLAYABLE, RADV_SHADER_ARENA_REPLAYED };
+enum radv_shader_arena_type {
+   RADV_SHADER_ARENA_DEFAULT,
+   RADV_SHADER_ARENA_REPLAYABLE,
+   RADV_SHADER_ARENA_REPLAYED
+};
 
 struct radv_shader_arena {
    struct list_head list;
@@ -691,79 +698,97 @@ struct radv_shader_upload {
 void radv_optimize_nir(struct nir_shader *shader, bool optimize_conservatively);
 void radv_optimize_nir_algebraic_early(nir_shader *shader);
 void radv_optimize_nir_algebraic_late(nir_shader *shader);
-void radv_optimize_nir_algebraic(nir_shader *shader, bool opt_offsets, bool opt_mqsad, enum amd_gfx_level gfx_level);
+void radv_optimize_nir_algebraic(nir_shader *shader, bool opt_offsets, bool opt_mqsad,
+                                 enum amd_gfx_level gfx_level);
 
-void radv_shader_stage_key_init(const struct radv_compiler_info *compiler_info, uint32_t required_subgroup_size,
-                                struct radv_shader_stage_key *key);
+void radv_shader_stage_key_init(const struct radv_compiler_info *compiler_info,
+                                uint32_t required_subgroup_size, struct radv_shader_stage_key *key);
 
-void radv_shader_stage_init(VkShaderStageFlagBits stage, const char *entrypoint, const VkSpecializationInfo *spec_info,
-                            const void *pNext, const struct radv_shader_stage_key *key,
+void radv_shader_stage_init(VkShaderStageFlagBits stage, const char *entrypoint,
+                            const VkSpecializationInfo *spec_info, const void *pNext,
+                            const struct radv_shader_stage_key *key,
                             struct radv_shader_stage *out_stage);
 
-nir_shader *radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage,
-                                     const struct radv_spirv_to_nir_options *options, bool is_internal);
+nir_shader *radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info,
+                                     struct radv_shader_stage *stage,
+                                     const struct radv_spirv_to_nir_options *options,
+                                     bool is_internal);
 
 void radv_init_shader_arenas(struct radv_device *device);
 void radv_destroy_shader_arenas(struct radv_device *device);
 VkResult radv_init_shader_upload_queue(struct radv_device *device);
 void radv_destroy_shader_upload_queue(struct radv_device *device);
 
-struct radv_shader_binary_debug_info radv_parse_binary_debug_info(const struct radv_compiler_info *compiler_info,
-                                                                  const struct radv_shader_binary *binary);
+struct radv_shader_binary_debug_info
+radv_parse_binary_debug_info(const struct radv_compiler_info *compiler_info,
+                             const struct radv_shader_binary *binary);
 
 void radv_free_binary_debug_info(struct radv_shader_binary_debug_info *dbg);
 
-VkResult radv_shader_create_uncached(struct radv_device *device, const struct radv_shader_binary *binary,
-                                     bool replayable, struct radv_serialized_shader_arena_block *replay_block,
-                                     struct radv_shader_debug_info *dbg, struct radv_shader **out_shader);
+VkResult radv_shader_create_uncached(struct radv_device *device,
+                                     const struct radv_shader_binary *binary, bool replayable,
+                                     struct radv_serialized_shader_arena_block *replay_block,
+                                     struct radv_shader_debug_info *dbg,
+                                     struct radv_shader **out_shader);
 
 void radv_postprocess_nir(const struct radv_compiler_info *compiler_info,
-                          const struct radv_graphics_state_key *gfx_state, struct radv_shader_stage *stage);
+                          const struct radv_graphics_state_key *gfx_state,
+                          struct radv_shader_stage *stage);
 
-bool radv_shader_should_clear_lds(const struct radv_compiler_info *compiler_info, const nir_shader *shader);
+bool radv_shader_should_clear_lds(const struct radv_compiler_info *compiler_info,
+                                  const nir_shader *shader);
 
 struct radv_shader_binary *radv_shader_nir_to_asm(const struct radv_compiler_info *compiler_info,
-                                                  struct radv_shader_stage *pl_stage, struct nir_shader *const *shaders,
-                                                  int shader_count, const struct radv_graphics_state_key *gfx_state);
+                                                  struct radv_shader_stage *pl_stage,
+                                                  struct nir_shader *const *shaders,
+                                                  int shader_count,
+                                                  const struct radv_graphics_state_key *gfx_state);
 
-void radv_shader_dump_asm(const struct radv_compiler_info *compiler_info, struct radv_shader_debug_info *debug,
-                          const struct radv_shader_binary *binary, const struct radv_shader_info *info);
+void radv_shader_dump_asm(const struct radv_compiler_info *compiler_info,
+                          struct radv_shader_debug_info *debug,
+                          const struct radv_shader_binary *binary,
+                          const struct radv_shader_info *info);
 
-char *radv_dump_nir_shaders(const struct radv_compiler_info *compiler_info, struct nir_shader *const *shaders,
-                            int shader_count);
+char *radv_dump_nir_shaders(const struct radv_compiler_info *compiler_info,
+                            struct nir_shader *const *shaders, int shader_count);
 
 VkResult radv_shader_wait_for_upload(struct radv_device *device, uint64_t seq);
 
-union radv_shader_arena_block *radv_alloc_shader_memory(struct radv_device *device, uint32_t size, bool replayable,
-                                                        void *ptr);
+union radv_shader_arena_block *radv_alloc_shader_memory(struct radv_device *device, uint32_t size,
+                                                        bool replayable, void *ptr);
 
-union radv_shader_arena_block *radv_replay_shader_arena_block(struct radv_device *device,
-                                                              const struct radv_serialized_shader_arena_block *src,
-                                                              void *ptr);
+union radv_shader_arena_block *
+radv_replay_shader_arena_block(struct radv_device *device,
+                               const struct radv_serialized_shader_arena_block *src, void *ptr);
 
 void radv_free_shader_memory(struct radv_device *device, union radv_shader_arena_block *alloc);
 
 struct radv_shader *radv_create_trap_handler_shader(struct radv_device *device);
 
-struct radv_shader *radv_compile_rt_prolog(struct radv_device *device, struct radv_shader_stage *stage,
+struct radv_shader *radv_compile_rt_prolog(struct radv_device *device,
+                                           struct radv_shader_stage *stage,
                                            struct radv_shader_debug_info *debug);
 
-struct radv_shader_part *radv_shader_part_create(struct radv_device *device, struct radv_shader_part_binary *binary,
+struct radv_shader_part *radv_shader_part_create(struct radv_device *device,
+                                                 struct radv_shader_part_binary *binary,
                                                  unsigned wave_size);
 
 void radv_aco_fill_compiler_options(struct aco_compiler_options *aco_info,
                                     const struct radv_compiler_info *compiler_info,
                                     const struct radv_shader_stage_key *stage_key,
-                                    const struct radv_graphics_state_key *gfx_state, bool should_use_wgp,
-                                    bool can_dump_shader);
+                                    const struct radv_graphics_state_key *gfx_state,
+                                    bool should_use_wgp, bool can_dump_shader);
 
 void radv_aco_build_shader_part(void **bin, const aco_callback_params *params);
 
 void radv_shader_part_destroy(struct radv_device *device, struct radv_shader_part *shader_part);
 
-void radv_shader_part_cache_init(struct radv_shader_part_cache *cache, struct radv_shader_part_cache_ops *ops);
-void radv_shader_part_cache_finish(struct radv_device *device, struct radv_shader_part_cache *cache);
-struct radv_shader_part *radv_shader_part_cache_get(struct radv_device *device, struct radv_shader_part_cache *cache,
+void radv_shader_part_cache_init(struct radv_shader_part_cache *cache,
+                                 struct radv_shader_part_cache_ops *ops);
+void radv_shader_part_cache_finish(struct radv_device *device,
+                                   struct radv_shader_part_cache *cache);
+struct radv_shader_part *radv_shader_part_cache_get(struct radv_device *device,
+                                                    struct radv_shader_part_cache *cache,
                                                     struct set *local_entries, const void *key);
 
 uint64_t radv_shader_get_va(const struct radv_shader *shader);
@@ -780,14 +805,16 @@ bool radv_is_traversal_shader(nir_shader *nir);
 
 bool radv_is_meta_shader(nir_shader *nir);
 
-unsigned radv_get_inst_pref_size(const struct radv_compiler_info *compiler_info, unsigned exec_size);
+unsigned radv_get_inst_pref_size(const struct radv_compiler_info *compiler_info,
+                                 unsigned exec_size);
 
 bool radv_can_dump_shader(const struct radv_compiler_info *compiler_info, nir_shader *nir);
 
 bool radv_can_dump_shader_stats(const struct radv_compiler_info *compiler_info, nir_shader *nir);
 
 /* Returns true on success and false on failure */
-bool radv_shader_get_code(struct radv_device *device, const struct radv_shader *shader, void *dest_ptr);
+bool radv_shader_get_code(struct radv_device *device, const struct radv_shader *shader,
+                          void *dest_ptr);
 bool radv_shader_upload(struct radv_device *device, struct radv_shader *shader);
 
 extern const struct vk_pipeline_cache_object_ops radv_shader_ops;
@@ -828,7 +855,8 @@ radv_shader_part_from_cache_entry(const void *key)
 }
 
 static inline unsigned
-radv_shader_encode_vgprs(const struct ac_compiler_info *info, unsigned num_vgprs, unsigned wave_size)
+radv_shader_encode_vgprs(const struct ac_compiler_info *info, unsigned num_vgprs,
+                         unsigned wave_size)
 {
    const unsigned enc_granularity = info->wave64_vgpr_encode_granularity * 64 / wave_size;
 
@@ -879,7 +907,8 @@ uint32_t radv_get_user_sgpr(const struct radv_shader *shader, int idx);
 static inline bool
 radv_shader_need_indirect_descriptors(const struct radv_shader *shader)
 {
-   const struct radv_userdata_info *loc = radv_get_user_sgpr_info(shader, AC_UD_INDIRECT_DESCRIPTORS);
+   const struct radv_userdata_info *loc =
+      radv_get_user_sgpr_info(shader, AC_UD_INDIRECT_DESCRIPTORS);
    return loc->sgpr_idx != -1;
 }
 
@@ -893,7 +922,8 @@ radv_shader_need_push_constants_upload(const struct radv_shader *shader)
 static inline bool
 radv_shader_need_dynamic_descriptors_offset_addr(const struct radv_shader *shader)
 {
-   const struct radv_userdata_info *loc = radv_get_user_sgpr_info(shader, AC_UD_DYNAMIC_DESCRIPTORS_OFFSET_ADDR);
+   const struct radv_userdata_info *loc =
+      radv_get_user_sgpr_info(shader, AC_UD_DYNAMIC_DESCRIPTORS_OFFSET_ADDR);
    return loc->sgpr_idx != -1;
 }
 

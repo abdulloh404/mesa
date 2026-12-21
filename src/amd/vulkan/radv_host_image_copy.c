@@ -22,8 +22,9 @@ radv_get_texel_scale(VkFormat format, const VkImageSubresourceLayers *subresourc
 }
 
 static const struct ac_surface_copy_region
-radv_get_surface_copy_region(struct radv_device *device, const struct radv_image *image, const void *host_ptr,
-                             uint32_t memory_row_length, uint32_t memory_image_height,
+radv_get_surface_copy_region(struct radv_device *device, const struct radv_image *image,
+                             const void *host_ptr, uint32_t memory_row_length,
+                             uint32_t memory_image_height,
                              const VkImageSubresourceLayers *subresource, VkOffset3D image_offset,
                              VkExtent3D image_extent, VkHostImageCopyFlags flags)
 {
@@ -83,10 +84,12 @@ radv_CopyImageToMemory(VkDevice _device, const VkCopyImageToMemoryInfo *pCopyIma
       const VkImageToMemoryCopy *copy = &pCopyImageToMemoryInfo->pRegions[i];
 
       const struct ac_surface_copy_region surf_copy_region = radv_get_surface_copy_region(
-         device, image, copy->pHostPointer, copy->memoryRowLength, copy->memoryImageHeight, &copy->imageSubresource,
-         copy->imageOffset, copy->imageExtent, pCopyImageToMemoryInfo->flags);
+         device, image, copy->pHostPointer, copy->memoryRowLength, copy->memoryImageHeight,
+         &copy->imageSubresource, copy->imageOffset, copy->imageExtent,
+         pCopyImageToMemoryInfo->flags);
 
-      if (!ac_surface_copy_surface_to_mem(pdev->addrlib, &pdev->info, surf, &surf_info, &surf_copy_region))
+      if (!ac_surface_copy_surface_to_mem(pdev->addrlib, &pdev->info, surf, &surf_info,
+                                          &surf_copy_region))
          return VK_ERROR_INITIALIZATION_FAILED;
    }
 
@@ -110,10 +113,12 @@ radv_CopyMemoryToImage(VkDevice _device, const VkCopyMemoryToImageInfo *pCopyMem
       const VkMemoryToImageCopy *copy = &pCopyMemoryToImageInfo->pRegions[i];
 
       const struct ac_surface_copy_region surf_copy_region = radv_get_surface_copy_region(
-         device, image, copy->pHostPointer, copy->memoryRowLength, copy->memoryImageHeight, &copy->imageSubresource,
-         copy->imageOffset, copy->imageExtent, pCopyMemoryToImageInfo->flags);
+         device, image, copy->pHostPointer, copy->memoryRowLength, copy->memoryImageHeight,
+         &copy->imageSubresource, copy->imageOffset, copy->imageExtent,
+         pCopyMemoryToImageInfo->flags);
 
-      if (!ac_surface_copy_mem_to_surface(pdev->addrlib, &pdev->info, surf, &surf_info, &surf_copy_region))
+      if (!ac_surface_copy_mem_to_surface(pdev->addrlib, &pdev->info, surf, &surf_info,
+                                          &surf_copy_region))
          return VK_ERROR_INITIALIZATION_FAILED;
    }
 

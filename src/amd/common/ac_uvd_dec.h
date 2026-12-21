@@ -12,13 +12,13 @@
 #include "ac_video_dec.h"
 
 /* UVD uses PM4 packet type 0 and 2 */
-#define RUVD_PKT_TYPE_S(x)        (((unsigned)(x)&0x3) << 30)
+#define RUVD_PKT_TYPE_S(x)        (((unsigned)(x) & 0x3) << 30)
 #define RUVD_PKT_TYPE_G(x)        (((x) >> 30) & 0x3)
 #define RUVD_PKT_TYPE_C           0x3FFFFFFF
-#define RUVD_PKT_COUNT_S(x)       (((unsigned)(x)&0x3FFF) << 16)
+#define RUVD_PKT_COUNT_S(x)       (((unsigned)(x) & 0x3FFF) << 16)
 #define RUVD_PKT_COUNT_G(x)       (((x) >> 16) & 0x3FFF)
 #define RUVD_PKT_COUNT_C          0xC000FFFF
-#define RUVD_PKT0_BASE_INDEX_S(x) (((unsigned)(x)&0xFFFF) << 0)
+#define RUVD_PKT0_BASE_INDEX_S(x) (((unsigned)(x) & 0xFFFF) << 0)
 #define RUVD_PKT0_BASE_INDEX_G(x) (((x) >> 0) & 0xFFFF)
 #define RUVD_PKT0_BASE_INDEX_C    0xFFFF0000
 #define RUVD_PKT0(index, count)                                                                    \
@@ -98,11 +98,7 @@
 #define RUVD_VC1_PROFILE_MAIN     0x00000001
 #define RUVD_VC1_PROFILE_ADVANCED 0x00000002
 
-enum ruvd_surface_type
-{
-   RUVD_SURFACE_TYPE_LEGACY = 0,
-   RUVD_SURFACE_TYPE_GFX9
-};
+enum ruvd_surface_type { RUVD_SURFACE_TYPE_LEGACY = 0, RUVD_SURFACE_TYPE_GFX9 };
 
 struct ruvd_mvc_element {
    uint16_t viewOrderIndex;
@@ -433,8 +429,11 @@ struct ac_uvd_stream_handle {
 void ac_uvd_init_stream_handle(struct ac_uvd_stream_handle *handle);
 unsigned ac_uvd_alloc_stream_handle(struct ac_uvd_stream_handle *handle);
 
-uint32_t ac_uvd_dec_dpb_size(const struct radeon_info *info, struct ac_video_dec_session_param *param);
-uint32_t ac_uvd_dec_dpb_alignment(const struct radeon_info *info, struct ac_video_dec_session_param *param);
-struct ac_video_dec *ac_uvd_create_video_decoder(const struct radeon_info *info, struct ac_video_dec_session_param *param);
+uint32_t ac_uvd_dec_dpb_size(const struct radeon_info *info,
+                             struct ac_video_dec_session_param *param);
+uint32_t ac_uvd_dec_dpb_alignment(const struct radeon_info *info,
+                                  struct ac_video_dec_session_param *param);
+struct ac_video_dec *ac_uvd_create_video_decoder(const struct radeon_info *info,
+                                                 struct ac_video_dec_session_param *param);
 
 #endif

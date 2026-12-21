@@ -77,11 +77,13 @@ enum radv_ud_index {
  *                     +--------------------------------+
  *                     | ...                            |
  *                     +--------------------------------+
- *                     | descriptor, slot N             |  N = popcount(mask) + popcount(ds_shared_mask) - 1
+ *                     | descriptor, slot N             |  N = popcount(mask) +
+ * popcount(ds_shared_mask) - 1
  *                     +--------------------------------+
  *
  * Bits 30 and 31 of mask are for depth/stencil input attachments without index.
- * ds_shared_mask has the indices shared by depth and stencil: they have two consecutive descriptors, depth first.
+ * ds_shared_mask has the indices shared by depth and stencil: they have two consecutive
+ * descriptors, depth first.
  */
 #define RADV_MSRTSS_INPUTS_DESC_OFFSET 32
 #define RADV_MSRTSS_MAX_INPUTS         30
@@ -170,10 +172,12 @@ struct radv_shader_debug_info;
 struct radv_compiler_info;
 
 void radv_declare_shader_args(const struct radv_compiler_info *compiler_info,
-                              const struct radv_graphics_state_key *gfx_state, struct radv_shader_stage *stage,
-                              mesa_shader_stage previous_stage, struct radv_shader_debug_info *debug);
+                              const struct radv_graphics_state_key *gfx_state,
+                              struct radv_shader_stage *stage, mesa_shader_stage previous_stage,
+                              struct radv_shader_debug_info *debug);
 
-void radv_declare_ps_epilog_args(const struct radv_compiler_info *compiler_info, const struct radv_ps_epilog_key *key,
+void radv_declare_ps_epilog_args(const struct radv_compiler_info *compiler_info,
+                                 const struct radv_ps_epilog_key *key,
                                  struct radv_shader_args *args);
 
 #endif /* RADV_SHADER_ARGS_H */

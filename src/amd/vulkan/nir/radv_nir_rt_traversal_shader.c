@@ -28,7 +28,8 @@ struct traversal_vars {
    /* RT pipeline-specific traversal vars */
    nir_variable *ahit_isec_count;
 
-   /* Variables backing the nir_deref_instrs of radv_ray_traversal_args used in the common RT traversal loop. */
+   /* Variables backing the nir_deref_instrs of radv_ray_traversal_args used in the common RT
+    * traversal loop. */
    nir_variable *origin;
    nir_variable *dir;
    nir_variable *inv_dir;
@@ -86,17 +87,22 @@ struct traversal_data {
 static void
 init_traversal_result(nir_shader *shader, struct radv_nir_rt_traversal_result *result)
 {
-   result->sbt_index = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_sbt_index");
-   result->tmax = nir_variable_create(shader, nir_var_shader_temp, glsl_float_type(), "traversal_tmax");
-   result->hit = nir_variable_create(shader, nir_var_shader_temp, glsl_bool_type(), "traversal_hit");
-   result->primitive_addr =
-      nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(), "traversal_primitive_addr");
-   result->primitive_id = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_primitive_id");
-   result->geometry_id_and_flags =
-      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_geometry_id_and_flags");
-   result->instance_addr =
-      nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(), "traversal_instance_addr");
-   result->hit_kind = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_hit_kind");
+   result->sbt_index =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_sbt_index");
+   result->tmax =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_float_type(), "traversal_tmax");
+   result->hit =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_bool_type(), "traversal_hit");
+   result->primitive_addr = nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(),
+                                                "traversal_primitive_addr");
+   result->primitive_id =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_primitive_id");
+   result->geometry_id_and_flags = nir_variable_create(
+      shader, nir_var_shader_temp, glsl_uint_type(), "traversal_geometry_id_and_flags");
+   result->instance_addr = nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(),
+                                               "traversal_instance_addr");
+   result->hit_kind =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_hit_kind");
 
    result->barycentrics = NULL;
 }
@@ -141,27 +147,37 @@ init_traversal_vars(nir_shader *shader, struct traversal_vars *vars)
    vars->origin = nir_variable_create(shader, nir_var_shader_temp, vec3_type, "traversal_origin");
    vars->dir = nir_variable_create(shader, nir_var_shader_temp, vec3_type, "traversal_dir");
    vars->inv_dir = nir_variable_create(shader, nir_var_shader_temp, vec3_type, "traversal_inv_dir");
-   vars->sbt_offset_and_flags =
-      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_sbt_offset_and_flags");
-   vars->instance_addr = nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(), "instance_addr");
-   vars->bvh_base = nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(), "traversal_bvh_base");
-   vars->stack = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_stack_ptr");
-   vars->top_stack = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_top_stack_ptr");
-   vars->stack_low_watermark =
-      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_stack_low_watermark");
-   vars->current_node = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "current_node;");
-   vars->previous_node = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "previous_node");
-   vars->parent_node = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "parent_node");
-   vars->instance_top_node = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "instance_top_node");
+   vars->sbt_offset_and_flags = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(),
+                                                    "traversal_sbt_offset_and_flags");
+   vars->instance_addr =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(), "instance_addr");
+   vars->bvh_base =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(), "traversal_bvh_base");
+   vars->stack =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_stack_ptr");
+   vars->top_stack =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "traversal_top_stack_ptr");
+   vars->stack_low_watermark = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(),
+                                                   "traversal_stack_low_watermark");
+   vars->current_node =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "current_node;");
+   vars->previous_node =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "previous_node");
+   vars->parent_node =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "parent_node");
+   vars->instance_top_node =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "instance_top_node");
    vars->instance_bottom_node =
       nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "instance_bottom_node");
-   vars->second_iteration = nir_variable_create(shader, nir_var_shader_temp, glsl_bool_type(), "second_iteration");
+   vars->second_iteration =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_bool_type(), "second_iteration");
 }
 
 /* Maps traversal state variables from one traversal_vars to another.
  */
 static void
-map_traversal_vars(struct hash_table *var_remap, const struct traversal_vars *src, const struct traversal_vars *dst)
+map_traversal_vars(struct hash_table *var_remap, const struct traversal_vars *src,
+                   const struct traversal_vars *dst)
 {
    if (dst->ahit_isec_count)
       _mesa_hash_table_insert(var_remap, src->ahit_isec_count, dst->ahit_isec_count);
@@ -188,17 +204,21 @@ map_traversal_vars(struct hash_table *var_remap, const struct traversal_vars *sr
 static void
 init_anyhit_vars(nir_shader *shader, struct anyhit_shader_vars *vars)
 {
-   vars->ahit_accept = nir_variable_create(shader, nir_var_shader_temp, glsl_bool_type(), "ahit_accept");
-   vars->ahit_terminate = nir_variable_create(shader, nir_var_shader_temp, glsl_bool_type(), "ahit_terminate");
+   vars->ahit_accept =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_bool_type(), "ahit_accept");
+   vars->ahit_terminate =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_bool_type(), "ahit_terminate");
    vars->shader_record_ptr =
       nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(), "ahit_shader_record");
-   vars->opaque = nir_variable_create(shader, nir_var_shader_temp, glsl_bool_type(), "intersection_opaque");
-   vars->origin =
-      nir_variable_create(shader, nir_var_shader_temp, glsl_vector_type(GLSL_TYPE_FLOAT, 3), "param_origin");
-   vars->dir = nir_variable_create(shader, nir_var_shader_temp, glsl_vector_type(GLSL_TYPE_FLOAT, 3), "param_dir");
+   vars->opaque =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_bool_type(), "intersection_opaque");
+   vars->origin = nir_variable_create(shader, nir_var_shader_temp,
+                                      glsl_vector_type(GLSL_TYPE_FLOAT, 3), "param_origin");
+   vars->dir = nir_variable_create(shader, nir_var_shader_temp,
+                                   glsl_vector_type(GLSL_TYPE_FLOAT, 3), "param_dir");
    vars->tmin = nir_variable_create(shader, nir_var_shader_temp, glsl_float_type(), "ahit_tmin");
-   vars->cull_mask_and_flags =
-      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "ahit_cull_mask_and_flags");
+   vars->cull_mask_and_flags = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(),
+                                                   "ahit_cull_mask_and_flags");
 }
 
 static void
@@ -251,13 +271,15 @@ lower_ahit_isec_intrinsics(nir_builder *b, nir_intrinsic_instr *intr, void *_par
       ret = nir_load_var(b, params->anyhit_vars->tmin);
       break;
    case nir_intrinsic_load_ray_instance_custom_index:
-      ret = radv_load_custom_instance(compiler_info, b, nir_load_var(b, params->candidate->instance_addr));
+      ret = radv_load_custom_instance(compiler_info, b,
+                                      nir_load_var(b, params->candidate->instance_addr));
       break;
    case nir_intrinsic_load_primitive_id:
       ret = nir_load_var(b, params->candidate->primitive_id);
       break;
    case nir_intrinsic_load_instance_id:
-      ret = radv_load_instance_id(compiler_info, b, nir_load_var(b, params->candidate->instance_addr));
+      ret =
+         radv_load_instance_id(compiler_info, b, nir_load_var(b, params->candidate->instance_addr));
       break;
    case nir_intrinsic_load_ray_hit_kind:
       ret = nir_load_var(b, params->candidate->hit_kind);
@@ -289,7 +311,8 @@ lower_ahit_isec_intrinsics(nir_builder *b, nir_intrinsic_instr *intr, void *_par
    case nir_intrinsic_load_ray_object_to_world: {
       unsigned c = nir_intrinsic_column(intr);
       nir_def *otw_matrix[3];
-      radv_load_otw_matrix(compiler_info, b, nir_load_var(b, params->candidate->instance_addr), otw_matrix);
+      radv_load_otw_matrix(compiler_info, b, nir_load_var(b, params->candidate->instance_addr),
+                           otw_matrix);
       ret = nir_vec3(b, nir_channel(b, otw_matrix[0], c), nir_channel(b, otw_matrix[1], c),
                      nir_channel(b, otw_matrix[2], c));
       break;
@@ -323,16 +346,19 @@ lower_ahit_isec_intrinsics(nir_builder *b, nir_intrinsic_instr *intr, void *_par
       return true;
    }
    case nir_intrinsic_report_ray_intersection: {
-      nir_def *in_range = nir_iand(b, nir_fge(b, nir_load_var(b, params->trav_vars->result.tmax), intr->src[0].ssa),
-                                   nir_fge(b, intr->src[0].ssa, nir_load_var(b, params->anyhit_vars->tmin)));
+      nir_def *in_range =
+         nir_iand(b, nir_fge(b, nir_load_var(b, params->trav_vars->result.tmax), intr->src[0].ssa),
+                  nir_fge(b, intr->src[0].ssa, nir_load_var(b, params->anyhit_vars->tmin)));
       nir_push_if(b, in_range);
       {
          nir_store_var(b, params->anyhit_vars->ahit_accept, nir_imm_true(b), 0x1);
          nir_store_var(b, params->candidate->tmax, intr->src[0].ssa, 1);
          nir_store_var(b, params->candidate->hit_kind, intr->src[1].ssa, 1);
-         nir_def *terminate_on_first_hit = nir_test_mask(b, nir_load_var(b, params->anyhit_vars->cull_mask_and_flags),
-                                                         SpvRayFlagsTerminateOnFirstHitKHRMask);
-         nir_def *terminate = nir_ior(b, terminate_on_first_hit, nir_load_var(b, params->anyhit_vars->ahit_terminate));
+         nir_def *terminate_on_first_hit =
+            nir_test_mask(b, nir_load_var(b, params->anyhit_vars->cull_mask_and_flags),
+                          SpvRayFlagsTerminateOnFirstHitKHRMask);
+         nir_def *terminate = nir_ior(b, terminate_on_first_hit,
+                                      nir_load_var(b, params->anyhit_vars->ahit_terminate));
          nir_store_var(b, params->anyhit_vars->ahit_terminate, terminate, 1);
 
          nir_push_if(b, terminate);
@@ -359,8 +385,8 @@ lower_ahit_isec_intrinsics(nir_builder *b, nir_intrinsic_instr *intr, void *_par
 
 /* Insert an inlined shader into the traversal shader. */
 static void
-insert_inlined_shader(nir_builder *b, struct traversal_inlining_params *params, nir_shader *shader, nir_def *idx,
-                      uint32_t call_idx)
+insert_inlined_shader(nir_builder *b, struct traversal_inlining_params *params, nir_shader *shader,
+                      nir_def *idx, uint32_t call_idx)
 {
    struct hash_table *var_remap = _mesa_pointer_hash_table_create(NULL);
 
@@ -389,7 +415,8 @@ insert_inlined_shader(nir_builder *b, struct traversal_inlining_params *params, 
 
    nir_opt_dead_cf(shader);
 
-   nir_shader_intrinsics_pass(shader, lower_ahit_isec_intrinsics, nir_metadata_control_flow, &src_params);
+   nir_shader_intrinsics_pass(shader, lower_ahit_isec_intrinsics, nir_metadata_control_flow,
+                              &src_params);
 
    nir_lower_returns(shader);
    nir_opt_dce(shader);
@@ -447,7 +474,8 @@ lower_any_hit_for_intersection(nir_shader *any_hit)
    nir_def *hit_kind = nir_load_param(b, 2);
    nir_def *scratch_offset = nir_load_param(b, 3);
 
-   nir_deref_instr *commit = nir_build_deref_cast(b, commit_ptr, nir_var_function_temp, glsl_bool_type(), 0);
+   nir_deref_instr *commit =
+      nir_build_deref_cast(b, commit_ptr, nir_var_function_temp, glsl_bool_type(), 0);
 
    nir_foreach_block_safe (block, impl) {
       nir_foreach_instr_safe (instr, block) {
@@ -470,8 +498,9 @@ lower_any_hit_for_intersection(nir_shader *any_hit)
 
             case nir_intrinsic_terminate_ray:
                b->cursor = nir_after_instr(instr);
-               /* Insert a return from the any-hit shader here, so that we jump back to the intersection shader.
-                * Keep the intrinsic so the intersection shader lowering can use it to update state variables.
+               /* Insert a return from the any-hit shader here, so that we jump back to the
+                * intersection shader. Keep the intrinsic so the intersection shader lowering can
+                * use it to update state variables.
                 */
                nir_push_if(b, nir_imm_true(b));
                nir_jump(b, nir_jump_return);
@@ -495,11 +524,13 @@ lower_any_hit_for_intersection(nir_shader *any_hit)
              */
             case nir_intrinsic_load_scratch:
                b->cursor = nir_before_instr(instr);
-               nir_src_rewrite(&intrin->src[0], nir_iadd_nuw(b, scratch_offset, intrin->src[0].ssa));
+               nir_src_rewrite(&intrin->src[0],
+                               nir_iadd_nuw(b, scratch_offset, intrin->src[0].ssa));
                break;
             case nir_intrinsic_store_scratch:
                b->cursor = nir_before_instr(instr);
-               nir_src_rewrite(&intrin->src[1], nir_iadd_nuw(b, scratch_offset, intrin->src[1].ssa));
+               nir_src_rewrite(&intrin->src[1],
+                               nir_iadd_nuw(b, scratch_offset, intrin->src[1].ssa));
                break;
             case nir_intrinsic_load_rt_arg_scratch_offset_amd:
                b->cursor = nir_after_instr(instr);
@@ -632,8 +663,8 @@ radv_nir_lower_intersection_shader(nir_shader *intersection, nir_shader *any_hit
 }
 
 static void
-radv_ray_tracing_group_ahit_info(struct radv_ray_tracing_group *group, uint32_t *shader_index, uint32_t *handle_index,
-                                 struct radv_rt_case_data *data)
+radv_ray_tracing_group_ahit_info(struct radv_ray_tracing_group *group, uint32_t *shader_index,
+                                 uint32_t *handle_index, struct radv_rt_case_data *data)
 {
    if (group->type == VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR) {
       *shader_index = group->any_hit_shader;
@@ -647,8 +678,8 @@ radv_build_ahit_case(nir_builder *b, nir_def *sbt_idx, struct radv_ray_tracing_g
 {
    struct traversal_inlining_params *params = data->param_data;
 
-   nir_shader *nir_stage =
-      radv_pipeline_cache_handle_to_nir(data->compiler_info, data->pipeline->stages[group->any_hit_shader].nir);
+   nir_shader *nir_stage = radv_pipeline_cache_handle_to_nir(
+      data->compiler_info, data->pipeline->stages[group->any_hit_shader].nir);
    assert(nir_stage);
 
    params->preprocess(nir_stage, params->preprocess_data);
@@ -658,8 +689,8 @@ radv_build_ahit_case(nir_builder *b, nir_def *sbt_idx, struct radv_ray_tracing_g
 }
 
 static void
-radv_ray_tracing_group_isec_info(struct radv_ray_tracing_group *group, uint32_t *shader_index, uint32_t *handle_index,
-                                 struct radv_rt_case_data *data)
+radv_ray_tracing_group_isec_info(struct radv_ray_tracing_group *group, uint32_t *shader_index,
+                                 uint32_t *handle_index, struct radv_rt_case_data *data)
 {
    if (group->type == VK_RAY_TRACING_SHADER_GROUP_TYPE_PROCEDURAL_HIT_GROUP_KHR) {
       *shader_index = group->intersection_shader;
@@ -673,16 +704,16 @@ radv_build_isec_case(nir_builder *b, nir_def *sbt_idx, struct radv_ray_tracing_g
 {
    struct traversal_inlining_params *params = data->param_data;
 
-   nir_shader *nir_stage =
-      radv_pipeline_cache_handle_to_nir(data->compiler_info, data->pipeline->stages[group->intersection_shader].nir);
+   nir_shader *nir_stage = radv_pipeline_cache_handle_to_nir(
+      data->compiler_info, data->pipeline->stages[group->intersection_shader].nir);
    assert(nir_stage);
 
    params->preprocess(nir_stage, params->preprocess_data);
 
    nir_shader *any_hit_stage = NULL;
    if (group->any_hit_shader != VK_SHADER_UNUSED_KHR) {
-      any_hit_stage =
-         radv_pipeline_cache_handle_to_nir(data->compiler_info, data->pipeline->stages[group->any_hit_shader].nir);
+      any_hit_stage = radv_pipeline_cache_handle_to_nir(
+         data->compiler_info, data->pipeline->stages[group->any_hit_shader].nir);
       assert(any_hit_stage);
 
       params->preprocess(any_hit_stage, params->preprocess_data);
@@ -696,8 +727,8 @@ radv_build_isec_case(nir_builder *b, nir_def *sbt_idx, struct radv_ray_tracing_g
 }
 
 static void
-radv_build_trace_ray_hit_token(struct radv_ray_history_builder *builder, nir_builder *b, struct traversal_data *data,
-                               nir_def *iteration_instance_count)
+radv_build_trace_ray_hit_token(struct radv_ray_history_builder *builder, nir_builder *b,
+                               struct traversal_data *data, nir_def *iteration_instance_count)
 {
    if (!radv_ray_history_builder_begin_token(builder, b, radv_packed_token_trace_ray_hit))
       return;
@@ -706,7 +737,8 @@ radv_build_trace_ray_hit_token(struct radv_ray_history_builder *builder, nir_bui
    radv_ray_history_builder_append(builder, nir_load_var(b, data->trav_vars.ahit_isec_count));
    radv_ray_history_builder_append(builder, nir_load_var(b, data->trav_vars.result.primitive_id));
 
-   nir_def *geometry_id = nir_iand_imm(b, nir_load_var(b, data->trav_vars.result.geometry_id_and_flags), 0xFFFFFFF);
+   nir_def *geometry_id =
+      nir_iand_imm(b, nir_load_var(b, data->trav_vars.result.geometry_id_and_flags), 0xFFFFFFF);
    radv_ray_history_builder_append(builder, geometry_id);
 
    nir_def *instance_id_and_hit_kind =
@@ -714,7 +746,8 @@ radv_build_trace_ray_hit_token(struct radv_ray_history_builder *builder, nir_bui
                       nir_iadd_imm(b, nir_load_var(b, data->trav_vars.result.instance_addr),
                                    offsetof(struct radv_bvh_instance_node, instance_id)));
    instance_id_and_hit_kind =
-      nir_ior(b, instance_id_and_hit_kind, nir_ishl_imm(b, nir_load_var(b, data->trav_vars.result.hit_kind), 24));
+      nir_ior(b, instance_id_and_hit_kind,
+              nir_ishl_imm(b, nir_load_var(b, data->trav_vars.result.hit_kind), 24));
    radv_ray_history_builder_append(builder, instance_id_and_hit_kind);
 
    radv_ray_history_builder_append(builder, nir_load_var(b, data->trav_vars.result.tmax));
@@ -723,8 +756,8 @@ radv_build_trace_ray_hit_token(struct radv_ray_history_builder *builder, nir_bui
 }
 
 static void
-radv_build_trace_ray_miss_token(struct radv_ray_history_builder *builder, nir_builder *b, struct traversal_data *data,
-                                nir_def *iteration_instance_count)
+radv_build_trace_ray_miss_token(struct radv_ray_history_builder *builder, nir_builder *b,
+                                struct traversal_data *data, nir_def *iteration_instance_count)
 {
    if (!radv_ray_history_builder_begin_token(builder, b, radv_packed_token_trace_ray_miss))
       return;
@@ -737,20 +770,22 @@ radv_build_trace_ray_miss_token(struct radv_ray_history_builder *builder, nir_bu
 
 static void
 handle_candidate_triangle(nir_builder *b, struct radv_triangle_intersection *intersection,
-                          const struct radv_ray_traversal_args *args, const struct radv_ray_flags *ray_flags)
+                          const struct radv_ray_traversal_args *args,
+                          const struct radv_ray_flags *ray_flags)
 {
    struct traversal_data *data = args->data;
    const bool uses_descriptor_heap =
       data->pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
 
    nir_def *geometry_id = nir_iand_imm(b, intersection->base.geometry_id_and_flags, 0xfffffff);
-   nir_def *sbt_idx =
-      nir_iadd(b,
-               nir_iadd(b, data->params->sbt_offset,
-                        nir_iand_imm(b, nir_load_var(b, data->trav_vars.sbt_offset_and_flags), 0xffffff)),
-               nir_imul(b, data->params->sbt_stride, geometry_id));
+   nir_def *sbt_idx = nir_iadd(
+      b,
+      nir_iadd(b, data->params->sbt_offset,
+               nir_iand_imm(b, nir_load_var(b, data->trav_vars.sbt_offset_and_flags), 0xffffff)),
+      nir_imul(b, data->params->sbt_stride, geometry_id));
 
-   nir_def *hit_kind = nir_bcsel(b, intersection->frontface, nir_imm_int(b, 0xFE), nir_imm_int(b, 0xFF));
+   nir_def *hit_kind =
+      nir_bcsel(b, intersection->frontface, nir_imm_int(b, 0xFE), nir_imm_int(b, 0xFF));
 
    /* Barycentrics are in hit attribute storage - they need special backup handling */
    nir_def *prev_barycentrics = nir_load_var(b, data->trav_vars.result.barycentrics);
@@ -764,9 +799,11 @@ handle_candidate_triangle(nir_builder *b, struct radv_triangle_intersection *int
    nir_store_var(b, candidate_result.barycentrics, intersection->barycentrics, 0x3);
    nir_store_var(b, candidate_result.primitive_addr, intersection->base.node_addr, 1);
    nir_store_var(b, candidate_result.primitive_id, intersection->base.primitive_id, 1);
-   nir_store_var(b, candidate_result.geometry_id_and_flags, intersection->base.geometry_id_and_flags, 1);
+   nir_store_var(b, candidate_result.geometry_id_and_flags,
+                 intersection->base.geometry_id_and_flags, 1);
    nir_store_var(b, candidate_result.tmax, intersection->t, 0x1);
-   nir_store_var(b, candidate_result.instance_addr, nir_load_var(b, data->trav_vars.instance_addr), 0x1);
+   nir_store_var(b, candidate_result.instance_addr, nir_load_var(b, data->trav_vars.instance_addr),
+                 0x1);
    nir_store_var(b, candidate_result.hit_kind, hit_kind, 0x1);
    nir_store_var(b, candidate_result.sbt_index, sbt_idx, 0x1);
 
@@ -805,15 +842,17 @@ handle_candidate_triangle(nir_builder *b, struct radv_triangle_intersection *int
 
          if (data->trav_vars.ahit_isec_count)
             nir_store_var(b, data->trav_vars.ahit_isec_count,
-                          nir_iadd_imm(b, nir_load_var(b, data->trav_vars.ahit_isec_count), 1), 0x1);
+                          nir_iadd_imm(b, nir_load_var(b, data->trav_vars.ahit_isec_count), 1),
+                          0x1);
 
-         radv_visit_inlined_shaders(b, sbt_data.shader_addr,
-                                    !(data->pipeline->base.base.create_flags &
-                                      VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_ANY_HIT_SHADERS_BIT_KHR),
-                                    &case_data, radv_ray_tracing_group_ahit_info, radv_build_ahit_case);
+         radv_visit_inlined_shaders(
+            b, sbt_data.shader_addr,
+            !(data->pipeline->base.base.create_flags &
+              VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_ANY_HIT_SHADERS_BIT_KHR),
+            &case_data, radv_ray_tracing_group_ahit_info, radv_build_ahit_case);
       } else {
-         struct radv_nir_sbt_data sbt_data =
-            radv_nir_load_sbt_entry(b, nir_load_sbt_base_amd(b), sbt_idx, SBT_HIT, SBT_AHIT_ISEC_PTR);
+         struct radv_nir_sbt_data sbt_data = radv_nir_load_sbt_entry(
+            b, nir_load_sbt_base_amd(b), sbt_idx, SBT_HIT, SBT_AHIT_ISEC_PTR);
 
          if (!(data->pipeline->base.base.create_flags &
                VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_ANY_HIT_SHADERS_BIT_KHR)) {
@@ -822,14 +861,17 @@ handle_candidate_triangle(nir_builder *b, struct radv_triangle_intersection *int
 
          unsigned hit_attrib_param_count = DIV_ROUND_UP(data->params->hit_attrib_size, 4);
          unsigned payload_param_count = DIV_ROUND_UP(data->params->payload_size, 4);
-         nir_variable **hit_attrib_vars = rzalloc_array_size(b->shader, sizeof(nir_variable *), hit_attrib_param_count);
+         nir_variable **hit_attrib_vars =
+            rzalloc_array_size(b->shader, sizeof(nir_variable *), hit_attrib_param_count);
          for (unsigned i = 0; i < hit_attrib_param_count; i++) {
-            hit_attrib_vars[i] =
-               nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "inner_hit_attrib");
+            hit_attrib_vars[i] = nir_variable_create(b->shader, nir_var_shader_temp,
+                                                     glsl_uint_type(), "inner_hit_attrib");
             if (i < 2)
-               nir_store_var(b, hit_attrib_vars[i], nir_channel(b, intersection->barycentrics, i), 0x1);
+               nir_store_var(b, hit_attrib_vars[i], nir_channel(b, intersection->barycentrics, i),
+                             0x1);
          }
-         unsigned param_count = AHIT_ISEC_ARG_HIT_ATTRIB_PAYLOAD_BASE + hit_attrib_param_count + payload_param_count;
+         unsigned param_count =
+            AHIT_ISEC_ARG_HIT_ATTRIB_PAYLOAD_BASE + hit_attrib_param_count + payload_param_count;
          nir_def **params = rzalloc_array_size(b->shader, sizeof(nir_def *), param_count);
          params[RT_ARG_LAUNCH_ID] = nir_load_ray_launch_id(b);
          params[RT_ARG_LAUNCH_SIZE] = nir_load_ray_launch_size(b);
@@ -858,25 +900,29 @@ handle_candidate_triangle(nir_builder *b, struct radv_triangle_intersection *int
          params[AHIT_ISEC_ARG_HIT_KIND] = &nir_build_deref_var(b, candidate_result.hit_kind)->def;
          params[AHIT_ISEC_ARG_ACCEPT] = &nir_build_deref_var(b, ahit_vars.ahit_accept)->def;
          params[AHIT_ISEC_ARG_TERMINATE] = &nir_build_deref_var(b, ahit_vars.ahit_terminate)->def;
-         params[AHIT_ISEC_ARG_COMMITTED_RAY_TMAX] = &nir_build_deref_var(b, candidate_result.tmax)->def;
+         params[AHIT_ISEC_ARG_COMMITTED_RAY_TMAX] =
+            &nir_build_deref_var(b, candidate_result.tmax)->def;
          for (unsigned i = 0; i < hit_attrib_param_count; ++i) {
             params[AHIT_ISEC_ARG_HIT_ATTRIB_PAYLOAD_BASE + i] =
                nir_instr_def(&nir_build_deref_var(b, hit_attrib_vars[i])->instr);
          }
          for (unsigned i = 0; i < payload_param_count; ++i) {
             unsigned param_idx = AHIT_ISEC_ARG_HIT_ATTRIB_PAYLOAD_BASE + hit_attrib_param_count + i;
-            params[param_idx] = nir_instr_def(&nir_build_deref_cast(b, nir_load_ray_payload_ptr_amd(b, 32, .base = i),
-                                                                    nir_var_shader_call_data_in, glsl_uint_type(), 4)
-                                                  ->instr);
+            params[param_idx] = nir_instr_def(
+               &nir_build_deref_cast(b, nir_load_ray_payload_ptr_amd(b, 32, .base = i),
+                                     nir_var_shader_call_data_in, glsl_uint_type(), 4)
+                   ->instr);
          }
-         nir_build_indirect_call(b, data->ahit_isec_func, sbt_data.shader_addr, param_count, params);
+         nir_build_indirect_call(b, data->ahit_isec_func, sbt_data.shader_addr, param_count,
+                                 params);
 
          if (!(data->pipeline->base.base.create_flags &
                VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_ANY_HIT_SHADERS_BIT_KHR)) {
             nir_push_else(b, NULL);
             nir_store_var(b, ahit_vars.ahit_accept, nir_imm_true(b), 0x1);
             nir_store_var(b, ahit_vars.ahit_terminate,
-                          nir_test_mask(b, data->params->cull_mask_and_flags, SpvRayFlagsTerminateOnFirstHitKHRMask),
+                          nir_test_mask(b, data->params->cull_mask_and_flags,
+                                        SpvRayFlagsTerminateOnFirstHitKHRMask),
                           0x1);
             nir_pop_if(b, NULL);
          }
@@ -906,11 +952,11 @@ handle_candidate_aabb(nir_builder *b, struct radv_leaf_intersection *intersectio
       data->pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
 
    nir_def *geometry_id = nir_iand_imm(b, intersection->geometry_id_and_flags, 0xfffffff);
-   nir_def *sbt_idx =
-      nir_iadd(b,
-               nir_iadd(b, data->params->sbt_offset,
-                        nir_iand_imm(b, nir_load_var(b, data->trav_vars.sbt_offset_and_flags), 0xffffff)),
-               nir_imul(b, data->params->sbt_stride, geometry_id));
+   nir_def *sbt_idx = nir_iadd(
+      b,
+      nir_iadd(b, data->params->sbt_offset,
+               nir_iand_imm(b, nir_load_var(b, data->trav_vars.sbt_offset_and_flags), 0xffffff)),
+      nir_imul(b, data->params->sbt_stride, geometry_id));
 
    struct radv_nir_rt_traversal_result candidate_result;
    struct anyhit_shader_vars ahit_vars;
@@ -927,7 +973,8 @@ handle_candidate_aabb(nir_builder *b, struct radv_leaf_intersection *intersectio
    nir_store_var(b, candidate_result.primitive_id, intersection->primitive_id, 1);
    nir_store_var(b, candidate_result.geometry_id_and_flags, intersection->geometry_id_and_flags, 1);
    nir_store_var(b, candidate_result.tmax, nir_load_var(b, data->trav_vars.result.tmax), 0x1);
-   nir_store_var(b, candidate_result.instance_addr, nir_load_var(b, data->trav_vars.instance_addr), 0x1);
+   nir_store_var(b, candidate_result.instance_addr, nir_load_var(b, data->trav_vars.instance_addr),
+                 0x1);
    nir_store_var(b, candidate_result.sbt_index, sbt_idx, 0x1);
    nir_store_var(b, ahit_vars.ahit_accept, nir_imm_false(b), 0x1);
    nir_store_var(b, ahit_vars.ahit_terminate, nir_imm_false(b), 0x1);
@@ -939,11 +986,12 @@ handle_candidate_aabb(nir_builder *b, struct radv_leaf_intersection *intersectio
 
    if (data->trav_vars.ahit_isec_count)
       nir_store_var(b, data->trav_vars.ahit_isec_count,
-                    nir_iadd_imm(b, nir_load_var(b, data->trav_vars.ahit_isec_count), 1 << 16), 0x1);
+                    nir_iadd_imm(b, nir_load_var(b, data->trav_vars.ahit_isec_count), 1 << 16),
+                    0x1);
 
    if (data->params->preprocess_ahit_isec) {
-      struct radv_nir_sbt_data sbt_data =
-         radv_nir_load_sbt_entry(b, nir_load_sbt_base_amd(b), sbt_idx, SBT_HIT, SBT_INTERSECTION_IDX);
+      struct radv_nir_sbt_data sbt_data = radv_nir_load_sbt_entry(
+         b, nir_load_sbt_base_amd(b), sbt_idx, SBT_HIT, SBT_INTERSECTION_IDX);
       nir_store_var(b, ahit_vars.shader_record_ptr, sbt_data.shader_record_ptr, 0x1);
 
       nir_def *prev_hit_attribs[RADV_MAX_HIT_ATTRIB_DWORDS];
@@ -965,10 +1013,11 @@ handle_candidate_aabb(nir_builder *b, struct radv_leaf_intersection *intersectio
          .param_data = &inlining_params,
       };
 
-      radv_visit_inlined_shaders(b, sbt_data.shader_addr,
-                                 !(data->pipeline->base.base.create_flags &
-                                   VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_INTERSECTION_SHADERS_BIT_KHR),
-                                 &case_data, radv_ray_tracing_group_isec_info, radv_build_isec_case);
+      radv_visit_inlined_shaders(
+         b, sbt_data.shader_addr,
+         !(data->pipeline->base.base.create_flags &
+           VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_INTERSECTION_SHADERS_BIT_KHR),
+         &case_data, radv_ray_tracing_group_isec_info, radv_build_isec_case);
 
       nir_push_if(b, nir_load_var(b, ahit_vars.ahit_accept));
       {
@@ -986,9 +1035,11 @@ handle_candidate_aabb(nir_builder *b, struct radv_leaf_intersection *intersectio
          radv_nir_load_sbt_entry(b, nir_load_sbt_base_amd(b), sbt_idx, SBT_HIT, SBT_AHIT_ISEC_PTR);
       unsigned hit_attrib_param_count = DIV_ROUND_UP(data->params->hit_attrib_size, 4);
       unsigned payload_param_count = DIV_ROUND_UP(data->params->payload_size, 4);
-      nir_variable **hit_attrib_vars = rzalloc_array_size(b->shader, sizeof(nir_variable *), hit_attrib_param_count);
+      nir_variable **hit_attrib_vars =
+         rzalloc_array_size(b->shader, sizeof(nir_variable *), hit_attrib_param_count);
       for (unsigned i = 0; i < hit_attrib_param_count; i++) {
-         hit_attrib_vars[i] = nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "inner_hit_attrib");
+         hit_attrib_vars[i] = nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(),
+                                                  "inner_hit_attrib");
       }
 
       if (!(data->pipeline->base.base.create_flags &
@@ -996,7 +1047,8 @@ handle_candidate_aabb(nir_builder *b, struct radv_leaf_intersection *intersectio
          nir_push_if(b, nir_ine_imm(b, sbt_data.shader_addr, 0));
       }
 
-      unsigned param_count = AHIT_ISEC_ARG_HIT_ATTRIB_PAYLOAD_BASE + hit_attrib_param_count + payload_param_count;
+      unsigned param_count =
+         AHIT_ISEC_ARG_HIT_ATTRIB_PAYLOAD_BASE + hit_attrib_param_count + payload_param_count;
       nir_def **params = rzalloc_array_size(b->shader, sizeof(nir_def *), param_count);
       params[RT_ARG_LAUNCH_ID] = nir_load_ray_launch_id(b);
       params[RT_ARG_LAUNCH_SIZE] = nir_load_ray_launch_size(b);
@@ -1025,16 +1077,18 @@ handle_candidate_aabb(nir_builder *b, struct radv_leaf_intersection *intersectio
       params[AHIT_ISEC_ARG_HIT_KIND] = &nir_build_deref_var(b, candidate_result.hit_kind)->def;
       params[AHIT_ISEC_ARG_ACCEPT] = &nir_build_deref_var(b, ahit_vars.ahit_accept)->def;
       params[AHIT_ISEC_ARG_TERMINATE] = &nir_build_deref_var(b, ahit_vars.ahit_terminate)->def;
-      params[AHIT_ISEC_ARG_COMMITTED_RAY_TMAX] = &nir_build_deref_var(b, candidate_result.tmax)->def;
+      params[AHIT_ISEC_ARG_COMMITTED_RAY_TMAX] =
+         &nir_build_deref_var(b, candidate_result.tmax)->def;
       for (unsigned i = 0; i < hit_attrib_param_count; ++i) {
          params[AHIT_ISEC_ARG_HIT_ATTRIB_PAYLOAD_BASE + i] =
             nir_instr_def(&nir_build_deref_var(b, hit_attrib_vars[i])->instr);
       }
       for (unsigned i = 0; i < payload_param_count; ++i) {
          unsigned param_idx = AHIT_ISEC_ARG_HIT_ATTRIB_PAYLOAD_BASE + hit_attrib_param_count + i;
-         params[param_idx] = nir_instr_def(&nir_build_deref_cast(b, nir_load_ray_payload_ptr_amd(b, 32, .base = i),
-                                                                 nir_var_shader_call_data_in, glsl_uint_type(), 4)
-                                               ->instr);
+         params[param_idx] =
+            nir_instr_def(&nir_build_deref_cast(b, nir_load_ray_payload_ptr_amd(b, 32, .base = i),
+                                                nir_var_shader_call_data_in, glsl_uint_type(), 4)
+                              ->instr);
       }
       nir_build_indirect_call(b, data->ahit_isec_func, sbt_data.shader_addr, param_count, params);
       nir_pop_if(b, NULL);
@@ -1053,7 +1107,8 @@ handle_candidate_aabb(nir_builder *b, struct radv_leaf_intersection *intersectio
 }
 
 static void
-store_stack_entry(nir_builder *b, nir_def *index, nir_def *value, const struct radv_ray_traversal_args *args)
+store_stack_entry(nir_builder *b, nir_def *index, nir_def *value,
+                  const struct radv_ray_traversal_args *args)
 {
    nir_store_shared(b, value, index, .base = 0, .align_mul = 4);
 }
@@ -1065,13 +1120,15 @@ load_stack_entry(nir_builder *b, nir_def *index, const struct radv_ray_traversal
 }
 
 struct radv_nir_rt_traversal_result
-radv_build_traversal(const struct radv_compiler_info *compiler_info, struct radv_ray_tracing_pipeline *pipeline,
-                     nir_builder *b, struct radv_nir_rt_traversal_params *params,
+radv_build_traversal(const struct radv_compiler_info *compiler_info,
+                     struct radv_ray_tracing_pipeline *pipeline, nir_builder *b,
+                     struct radv_nir_rt_traversal_params *params,
                      struct radv_ray_tracing_stage_info *info)
 {
-   const bool uses_descriptor_heap = pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
-   nir_variable *barycentrics =
-      nir_variable_create(b->shader, nir_var_ray_hit_attrib, glsl_vector_type(GLSL_TYPE_FLOAT, 2), "barycentrics");
+   const bool uses_descriptor_heap =
+      pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
+   nir_variable *barycentrics = nir_variable_create(
+      b->shader, nir_var_ray_hit_attrib, glsl_vector_type(GLSL_TYPE_FLOAT, 2), "barycentrics");
    barycentrics->data.driver_location = 0;
 
    struct traversal_data data = {
@@ -1112,16 +1169,19 @@ radv_build_traversal(const struct radv_compiler_info *compiler_info, struct radv
    nir_def *bvh_offset;
    nir_push_if(b, nir_ine_imm(b, params->accel_struct, 0));
    {
-      bvh_offset = nir_load_global(
-         b, 1, 32, nir_iadd_imm(b, params->accel_struct, offsetof(struct radv_accel_struct_header, bvh_offset)),
-         .access = ACCESS_NON_WRITEABLE);
+      bvh_offset =
+         nir_load_global(b, 1, 32,
+                         nir_iadd_imm(b, params->accel_struct,
+                                      offsetof(struct radv_accel_struct_header, bvh_offset)),
+                         .access = ACCESS_NON_WRITEABLE);
       nir_store_var(b, data.trav_vars.current_node, nir_imm_int(b, RADV_BVH_ROOT_NODE), 0x1);
    }
    nir_push_else(b, NULL);
    {
       nir_store_var(
          b, data.trav_vars.current_node,
-         nir_imm_int(b, radv_use_bvh_stack_rtn(compiler_info) ? RADV_BVH_STACK_TERMINAL_NODE : RADV_BVH_INVALID_NODE),
+         nir_imm_int(b, radv_use_bvh_stack_rtn(compiler_info) ? RADV_BVH_STACK_TERMINAL_NODE
+                                                              : RADV_BVH_INVALID_NODE),
          0x1);
    }
    nir_pop_if(b, NULL);
@@ -1134,8 +1194,8 @@ radv_build_traversal(const struct radv_compiler_info *compiler_info, struct radv
    uint32_t stack_stride;
 
    if (radv_use_bvh_stack_rtn(compiler_info)) {
-      stack_idx = radv_build_bvh_stack_rtn_addr(b, stack_idx, compiler_info, compiler_info->key.rt_wave_size, 0,
-                                                MAX_STACK_ENTRY_COUNT);
+      stack_idx = radv_build_bvh_stack_rtn_addr(
+         b, stack_idx, compiler_info, compiler_info->key.rt_wave_size, 0, MAX_STACK_ENTRY_COUNT);
       stack_stride = 1;
    } else {
       stack_idx = nir_imul_imm(b, stack_idx, sizeof(uint32_t));
@@ -1158,7 +1218,8 @@ radv_build_traversal(const struct radv_compiler_info *compiler_info, struct radv
    nir_store_var(b, data.trav_vars.previous_node, nir_imm_int(b, RADV_BVH_INVALID_NODE), 0x1);
    nir_store_var(b, data.trav_vars.parent_node, nir_imm_int(b, RADV_BVH_INVALID_NODE), 0x1);
    nir_store_var(b, data.trav_vars.instance_top_node, nir_imm_int(b, RADV_BVH_INVALID_NODE), 0x1);
-   nir_store_var(b, data.trav_vars.instance_bottom_node, nir_imm_int(b, RADV_BVH_NO_INSTANCE_ROOT), 0x1);
+   nir_store_var(b, data.trav_vars.instance_bottom_node, nir_imm_int(b, RADV_BVH_NO_INSTANCE_ROOT),
+                 0x1);
    nir_store_var(b, data.trav_vars.second_iteration, nir_imm_false(b), 0x1);
 
    nir_store_var(b, data.trav_vars.top_stack, nir_imm_int(b, -1), 1);
@@ -1167,8 +1228,8 @@ radv_build_traversal(const struct radv_compiler_info *compiler_info, struct radv
    if (compiler_info->rra_trace->ray_history_addr) {
       data.trav_vars.ahit_isec_count =
          nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "ahit_isec_count");
-      iteration_instance_count =
-         nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "iteration_instance_count");
+      iteration_instance_count = nir_variable_create(b->shader, nir_var_shader_temp,
+                                                     glsl_uint_type(), "iteration_instance_count");
       nir_store_var(b, iteration_instance_count, nir_imm_int(b, 0), 0x1);
       trav_vars_args.iteration_instance_count = nir_build_deref_var(b, iteration_instance_count);
 
@@ -1195,10 +1256,12 @@ radv_build_traversal(const struct radv_compiler_info *compiler_info, struct radv
       .unset_flags = info ? info->unset_flags : 0,
       .stack_store_cb = store_stack_entry,
       .stack_load_cb = load_stack_entry,
-      .aabb_cb = (pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_RAY_TRACING_SKIP_AABBS_BIT_KHR)
-                    ? NULL
-                    : handle_candidate_aabb,
-      .triangle_cb = (pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_RAY_TRACING_SKIP_TRIANGLES_BIT_KHR)
+      .aabb_cb =
+         (pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_RAY_TRACING_SKIP_AABBS_BIT_KHR)
+            ? NULL
+            : handle_candidate_aabb,
+      .triangle_cb = (pipeline->base.base.create_flags &
+                      VK_PIPELINE_CREATE_2_RAY_TRACING_SKIP_TRIANGLES_BIT_KHR)
                         ? NULL
                         : handle_candidate_triangle,
       .use_bvh_stack_rtn = radv_use_bvh_stack_rtn(compiler_info),
@@ -1206,8 +1269,8 @@ radv_build_traversal(const struct radv_compiler_info *compiler_info, struct radv
       .ray_history_builder = &ray_history_builder,
    };
 
-   radv_ray_history_builder_trace_ray(&ray_history_builder, b, &args, params->accel_struct, params->sbt_offset,
-                                      params->sbt_stride, params->miss_index);
+   radv_ray_history_builder_trace_ray(&ray_history_builder, b, &args, params->accel_struct,
+                                      params->sbt_offset, params->sbt_stride, params->miss_index);
 
    if (compiler_info->key.bvh8)
       radv_build_ray_traversal_gfx12(compiler_info, b, &args);
@@ -1217,9 +1280,11 @@ radv_build_traversal(const struct radv_compiler_info *compiler_info, struct radv
    if (compiler_info->rra_trace->ray_history_addr) {
       nir_def *hit = nir_load_var(b, data.trav_vars.result.hit);
       nir_push_if(b, hit);
-      radv_build_trace_ray_hit_token(&ray_history_builder, b, &data, nir_load_var(b, iteration_instance_count));
+      radv_build_trace_ray_hit_token(&ray_history_builder, b, &data,
+                                     nir_load_var(b, iteration_instance_count));
       nir_push_else(b, NULL);
-      radv_build_trace_ray_miss_token(&ray_history_builder, b, &data, nir_load_var(b, iteration_instance_count));
+      radv_build_trace_ray_miss_token(&ray_history_builder, b, &data,
+                                      nir_load_var(b, iteration_instance_count));
       nir_pop_if(b, NULL);
    }
 
@@ -1238,9 +1303,11 @@ preprocess_traversal_shader_ahit_isec(nir_shader *nir, void *cb)
 }
 
 nir_shader *
-radv_build_traversal_shader(const struct radv_compiler_info *compiler_info, struct radv_ray_tracing_pipeline *pipeline,
-                            struct radv_ray_tracing_stage_info *info, radv_nir_traversal_preprocess_cb preprocess,
-                            uint32_t payload_size, uint32_t hit_attrib_size)
+radv_build_traversal_shader(const struct radv_compiler_info *compiler_info,
+                            struct radv_ray_tracing_pipeline *pipeline,
+                            struct radv_ray_tracing_stage_info *info,
+                            radv_nir_traversal_preprocess_cb preprocess, uint32_t payload_size,
+                            uint32_t hit_attrib_size)
 {
    /* Create the traversal shader as an intersection shader to prevent validation failures due to
     * invalid variable modes.*/
@@ -1250,7 +1317,8 @@ radv_build_traversal_shader(const struct radv_compiler_info *compiler_info, stru
    b.shader->info.api_subgroup_size = compiler_info->key.rt_wave_size;
    b.shader->info.max_subgroup_size = compiler_info->key.rt_wave_size;
    b.shader->info.min_subgroup_size = compiler_info->key.rt_wave_size;
-   b.shader->info.shared_size = compiler_info->key.rt_wave_size * MAX_STACK_ENTRY_COUNT * sizeof(uint32_t);
+   b.shader->info.shared_size =
+      compiler_info->key.rt_wave_size * MAX_STACK_ENTRY_COUNT * sizeof(uint32_t);
 
    struct radv_nir_rt_traversal_params params = {0};
 
@@ -1286,19 +1354,22 @@ radv_build_traversal_shader(const struct radv_compiler_info *compiler_info, stru
    params.hit_attrib_size = hit_attrib_size;
    params.ignore_cull_mask = false;
 
-   struct radv_nir_rt_traversal_result result = radv_build_traversal(compiler_info, pipeline, &b, &params, info);
+   struct radv_nir_rt_traversal_result result =
+      radv_build_traversal(compiler_info, pipeline, &b, &params, info);
 
    b.cursor = nir_before_impl(nir_shader_get_entrypoint(b.shader));
 
    /* Register storage for hit attributes during traversal */
    nir_deref_instr *hit_attrib_derefs[RADV_MAX_HIT_ATTRIB_DWORDS];
    for (unsigned i = 0; i < ARRAY_SIZE(hit_attrib_derefs); ++i) {
-      hit_attrib_derefs[i] = nir_build_deref_var(
-         &b, nir_local_variable_create(nir_shader_get_entrypoint(b.shader), glsl_uint_type(), "ahit_attrib"));
+      hit_attrib_derefs[i] =
+         nir_build_deref_var(&b, nir_local_variable_create(nir_shader_get_entrypoint(b.shader),
+                                                           glsl_uint_type(), "ahit_attrib"));
    }
    b.cursor = nir_after_impl(nir_shader_get_entrypoint(b.shader));
 
-   radv_nir_lower_rt_storage(b.shader, hit_attrib_derefs, NULL, NULL, compiler_info->key.rt_wave_size);
+   radv_nir_lower_rt_storage(b.shader, hit_attrib_derefs, NULL, NULL,
+                             compiler_info->key.rt_wave_size);
 
    nir_push_if(&b, nir_load_var(&b, result.hit));
    {
@@ -1311,9 +1382,10 @@ radv_build_traversal_shader(const struct radv_compiler_info *compiler_info, stru
       else
          primitive_addr = nir_undef(&b, 1, 64);
 
-      nir_execute_closest_hit_amd(&b, nir_load_var(&b, result.sbt_index), nir_load_var(&b, result.tmax), primitive_addr,
-                                  nir_load_var(&b, result.primitive_id), nir_load_var(&b, result.instance_addr),
-                                  nir_load_var(&b, result.geometry_id_and_flags), nir_load_var(&b, result.hit_kind));
+      nir_execute_closest_hit_amd(
+         &b, nir_load_var(&b, result.sbt_index), nir_load_var(&b, result.tmax), primitive_addr,
+         nir_load_var(&b, result.primitive_id), nir_load_var(&b, result.instance_addr),
+         nir_load_var(&b, result.geometry_id_and_flags), nir_load_var(&b, result.hit_kind));
    }
    nir_push_else(&b, NULL);
    {

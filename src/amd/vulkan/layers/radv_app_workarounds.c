@@ -57,8 +57,8 @@ quantic_dream_UnmapMemory2(VkDevice _device, const VkMemoryUnmapInfo *pMemoryUnm
 
 /* RAGE2 */
 VKAPI_ATTR void VKAPI_CALL
-rage2_CmdBeginRenderPass(VkCommandBuffer commandBuffer, const VkRenderPassBeginInfo *pRenderPassBegin,
-                         VkSubpassContents contents)
+rage2_CmdBeginRenderPass(VkCommandBuffer commandBuffer,
+                         const VkRenderPassBeginInfo *pRenderPassBegin, VkSubpassContents contents)
 {
    VK_FROM_HANDLE(vk_framebuffer, framebuffer, pRenderPassBegin->framebuffer);
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
@@ -87,13 +87,15 @@ rage2_CmdBeginRenderPass(VkCommandBuffer commandBuffer, const VkRenderPassBeginI
 
 /* Strange Brigade (Vulkan) */
 VKAPI_ATTR void VKAPI_CALL
-strange_brigade_CmdPipelineBarrier2(VkCommandBuffer commandBuffer, const VkDependencyInfo *pDependencyInfo)
+strange_brigade_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
+                                    const VkDependencyInfo *pDependencyInfo)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
    for (uint32_t i = 0; i < pDependencyInfo->imageMemoryBarrierCount; i++) {
-      VkImageMemoryBarrier2 *barrier = (VkImageMemoryBarrier2 *)&pDependencyInfo->pImageMemoryBarriers[i];
+      VkImageMemoryBarrier2 *barrier =
+         (VkImageMemoryBarrier2 *)&pDependencyInfo->pImageMemoryBarriers[i];
 
       if (barrier->newLayout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR &&
           barrier->srcAccessMask == VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT) {
@@ -110,22 +112,24 @@ strange_brigade_CmdPipelineBarrier2(VkCommandBuffer commandBuffer, const VkDepen
 
 /* GFXBench 5.0 */
 VKAPI_ATTR void VKAPI_CALL
-gfxbench5_CmdPipelineBarrier2(VkCommandBuffer commandBuffer, const VkDependencyInfo *pDependencyInfo)
+gfxbench5_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
+                              const VkDependencyInfo *pDependencyInfo)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
    for (uint32_t i = 0; i < pDependencyInfo->imageMemoryBarrierCount; i++) {
-      VkImageMemoryBarrier2 *barrier = (VkImageMemoryBarrier2 *)&pDependencyInfo->pImageMemoryBarriers[i];
+      VkImageMemoryBarrier2 *barrier =
+         (VkImageMemoryBarrier2 *)&pDependencyInfo->pImageMemoryBarriers[i];
 
       if (barrier->oldLayout == VK_IMAGE_LAYOUT_PREINITIALIZED) {
          VK_FROM_HANDLE(radv_image, image, barrier->image);
 
          if (image->vk.tiling != VK_IMAGE_TILING_LINEAR) {
-            /* GFXBench 5.0 uses VK_IMAGE_LAYOUT_PREINITIALIZED as the old layout for optimally-tiled
-             * depth images. PREINITIALIZED is only useful for linear images per the spec, and is
-             * semantically equivalent to UNDEFINED for optimal tiling. Replace it to avoid hitting
-             * unhandled layout cases in the core driver.
+            /* GFXBench 5.0 uses VK_IMAGE_LAYOUT_PREINITIALIZED as the old layout for
+             * optimally-tiled depth images. PREINITIALIZED is only useful for linear images per the
+             * spec, and is semantically equivalent to UNDEFINED for optimal tiling. Replace it to
+             * avoid hitting unhandled layout cases in the core driver.
              */
             barrier->oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
          }
@@ -153,7 +157,8 @@ ue5_CmdSetViewport(VkCommandBuffer commandBuffer, uint32_t firstViewport, uint32
    if (state->dynamic.vk.vp.viewport_count < total_count)
       state->dynamic.vk.vp.viewport_count = total_count;
 
-   device->layer_dispatch.app.CmdSetViewport(commandBuffer, firstViewport, viewportCount, pViewports);
+   device->layer_dispatch.app.CmdSetViewport(commandBuffer, firstViewport, viewportCount,
+                                             pViewports);
 }
 
 VKAPI_ATTR void VKAPI_CALL

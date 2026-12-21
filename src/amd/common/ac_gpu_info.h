@@ -10,16 +10,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-#include "amd_family.h"
 #include "ac_video.h"
+#include "amd_family.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define AMD_MAX_SE         32
-#define AMD_MAX_SA_PER_SE  2
-#define AMD_MAX_WGP        60
+#define AMD_MAX_SE        32
+#define AMD_MAX_SA_PER_SE 2
+#define AMD_MAX_WGP       60
 
 /* Memory is divided among memory channels such that each 256B maps to a different memory channel
  * and the memory channel index increments with each 256B block, which wraps around to 0 after
@@ -62,18 +62,18 @@ extern "C" {
  *   some fixed image coordinates (x,y) map to a different memory channel for each image, so if
  *   a shader were to access multiple images at some fixed image coordinates (x,y) with the same
  *   bpp, each image would load from a different channel if radeon_surf::tile_swizzle is different.
- *   If multiple render targets are bound, it's recommended that they all have different tile_swizzle,
- *   so that MRT0 goes to channel A, MRT1 goes to channel B (A != B), etc. Other than that, image
- *   tiling does the optimal thing for us. The main purpose of 4K and bigger tiling is to distribute
- *   work among all memory channels evenly. Linear and 256B tiling generally don't do that.
+ *   If multiple render targets are bound, it's recommended that they all have different
+ * tile_swizzle, so that MRT0 goes to channel A, MRT1 goes to channel B (A != B), etc. Other than
+ * that, image tiling does the optimal thing for us. The main purpose of 4K and bigger tiling is to
+ * distribute work among all memory channels evenly. Linear and 256B tiling generally don't do that.
  *
  * - Performance is also affected by how many memory channels a VMEM instruction or a clause
  *   intersects. Stores are more sensitive to this than loads because they are often globally
  *   coherent. For example, a 32-lane VMEM store can store to address range=128..640 (size=512),
  *   which stores data to 3 memory channels, while storing to address range=256..768 stores the same
  *   amount of data to only 2 memory channels. The latter case has better performance (less VMEM
- *   latency) when all memory channels are already busy because the wave only has to wait for replies
- *   from 2 channels instead of 3, and 1 channel has less work to do. Examples are:
+ *   latency) when all memory channels are already busy because the wave only has to wait for
+ * replies from 2 channels instead of 3, and 1 channel has less work to do. Examples are:
  *   - Our clear_buffer and copy_buffer compute shaders where the store address of lane 0 is always
  *     a multiple of 256, so that each subgroup always stores to a 256B-aligned memory region of
  *     size 256*N.
@@ -87,7 +87,8 @@ extern "C" {
  * Number 256 comes from GB_ADDR_CONFIG.PIPE_INTERLEAVE_SIZE. It's always 256 on all GCN and RDNA
  * chips. "Pipe" means a memory channel in this context.
  */
-#define AMD_MEMCHANNEL_INTERLEAVE_BYTES 256 /* always equal to GB_ADDR_CONFIG.PIPE_INTERLEAVE_SIZE */
+#define AMD_MEMCHANNEL_INTERLEAVE_BYTES                                                            \
+   256 /* always equal to GB_ADDR_CONFIG.PIPE_INTERLEAVE_SIZE */
 
 struct amdgpu_gpu_info;
 struct drm_amdgpu_info_device;
@@ -167,14 +168,14 @@ struct ac_compiler_info {
     * be rounded using ALU in the shader regardless of TRUNC_COORD because the HW truncates it too.
     *
     * If TA_CNTL2.TRUNCATE_COORD_MODE == 1, all of the issues above are fixed. TRUNC_COORD == 0 is
-    * the same, and TRUNC_COORD == 1 makes coordinate truncation D3D9/GL/Vulkan-conformant regardless
-    * of other sampler states because first the HW selects the filter (from either the min or mag
-    * filter) and then truncation is applied only if the selected filter is nearest. Additionally,
-    * nir_texop_tg4 no longer has to clear the TRUNC_COORD bit, and the shader no longer has to round
-    * the layer coordinate using ALU.
+    * the same, and TRUNC_COORD == 1 makes coordinate truncation D3D9/GL/Vulkan-conformant
+    * regardless of other sampler states because first the HW selects the filter (from either the
+    * min or mag filter) and then truncation is applied only if the selected filter is nearest.
+    * Additionally, nir_texop_tg4 no longer has to clear the TRUNC_COORD bit, and the shader no
+    * longer has to round the layer coordinate using ALU.
     *
-    * Behavior if TA_CNTL2.TRUNCATE_COORD_MODE == 1 (always conformant, set TRUNC_COORD = is_d3d9_gl_vk):
-    *    truncate_coord_xy = TRUNC_COORD && (xy_filter == Point && !gather);
+    * Behavior if TA_CNTL2.TRUNCATE_COORD_MODE == 1 (always conformant, set TRUNC_COORD =
+    * is_d3d9_gl_vk): truncate_coord_xy = TRUNC_COORD && (xy_filter == Point && !gather);
     *    truncate_coord_z = TRUNC_COORD && (z_filter == Point);
     *    truncate_coord_layer = false;
     *
@@ -444,12 +445,12 @@ struct radeon_info {
    uint32_t instr_prefetch_distance;
 
    /* Pos, prim, and attribute rings. */
-   uint32_t attribute_ring_size_per_se;   /* GFX11+ */
-   uint32_t pos_ring_size_per_se;         /* GFX12+ */
-   uint32_t prim_ring_size_per_se;        /* GFX12+ */
-   uint32_t pos_prim_ring_unit_size;      /* GFX12+ */
-   uint32_t pos_ring_offset;              /* GFX12+ */
-   uint32_t prim_ring_offset;             /* GFX12+ */
+   uint32_t attribute_ring_size_per_se;         /* GFX11+ */
+   uint32_t pos_ring_size_per_se;               /* GFX12+ */
+   uint32_t prim_ring_size_per_se;              /* GFX12+ */
+   uint32_t pos_prim_ring_unit_size;            /* GFX12+ */
+   uint32_t pos_ring_offset;                    /* GFX12+ */
+   uint32_t prim_ring_offset;                   /* GFX12+ */
    uint32_t total_attribute_pos_prim_ring_size; /* GFX11+ */
 
    /* Tessellation rings. */
@@ -469,8 +470,8 @@ struct radeon_info {
    uint32_t mc_arb_ramcfg;
    uint32_t gb_addr_config;
    uint32_t pa_sc_tile_steering_override; /* CLEAR_STATE also sets this */
-   uint32_t max_render_backends;  /* number of render backends incl. disabled ones */
-   uint32_t num_tile_pipes; /* pipe count from PIPE_CONFIG */
+   uint32_t max_render_backends;          /* number of render backends incl. disabled ones */
+   uint32_t num_tile_pipes;               /* pipe count from PIPE_CONFIG */
    uint64_t enabled_rb_mask; /* bitmask of enabled physical RBs, up to max_render_backends bits */
    uint64_t max_alignment;   /* from addrlib */
    uint32_t pbb_max_alloc_count;
@@ -500,7 +501,6 @@ struct radeon_info {
    } fw_based_mcbp;
 };
 
-
 /* If compiler_compat_mode is true, then ac_compiler_info must be identical between:
  * - CHIP_VANGOGH and CHIP_REMBRANDT
  * - CHIP_NAVI33, CHIP_PHOENIX and CHIP_PHOENIX2
@@ -508,21 +508,19 @@ struct radeon_info {
  *
  * conformant_trunc_coord is an exception, and might differ.
  */
-bool ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
-                       bool require_pci_bus_info,
+bool ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info, bool require_pci_bus_info,
                        bool compiler_compat_mode);
 void ac_fill_compiler_info(struct radeon_info *info,
                            const struct drm_amdgpu_info_device *device_info, bool compat_mode);
 void ac_fill_tiling_info(struct radeon_info *info, const struct amdgpu_gpu_info *amdinfo);
 void ac_fill_memory_info(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info,
                          const struct drm_amdgpu_memory_info *meminfo);
-bool
-ac_fill_hw_ip_info(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info,
-                   unsigned ip_type, const struct drm_amdgpu_info_hw_ip *ip_info);
-bool
-ac_identify_chip(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info);
+bool ac_fill_hw_ip_info(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info,
+                        unsigned ip_type, const struct drm_amdgpu_info_hw_ip *ip_info);
+bool ac_identify_chip(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info);
 void ac_fill_bug_info(struct radeon_info *info);
-void ac_fill_feature_info(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info);
+void ac_fill_feature_info(struct radeon_info *info,
+                          const struct drm_amdgpu_info_device *device_info);
 void ac_fill_hw_info(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info);
 void ac_fill_tess_info(struct radeon_info *info);
 
@@ -578,8 +576,7 @@ struct ac_task_info {
 /* num_entries must be a power of two. */
 void ac_get_task_info_layout(uint16_t num_entries, uint32_t payload_entry_size,
                              struct ac_task_info *task_info);
-void ac_get_task_info(const struct radeon_info *info,
-                      struct ac_task_info *task_info);
+void ac_get_task_info(const struct radeon_info *info, struct ac_task_info *task_info);
 
 uint32_t ac_memory_ops_per_clock(uint32_t vram_type);
 

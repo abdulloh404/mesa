@@ -4,11 +4,12 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "ac_debug.h"
-#include <string.h>
 #include <stdlib.h>
+#include <string.h>
+#include "ac_debug.h"
 
-int main(int argc, char **argv)
+int
+main(int argc, char **argv)
 {
    if (argc < 3) {
       fprintf(stderr, "Usage: [LLVM processor] [IB filenames]\n");
@@ -45,7 +46,7 @@ int main(int argc, char **argv)
       int size = ftell(f);
       fseek(f, 0, SEEK_SET);
 
-      uint32_t *ib = (uint32_t*)malloc(size);
+      uint32_t *ib = (uint32_t *)malloc(size);
 
       if (fread(ib, size, 1, f) != 1) {
          fprintf(stderr, "Can't read IB: %s\n", filename);

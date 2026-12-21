@@ -13,11 +13,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "ac_surface.h"
+#include "addrlib/inc/addrinterface.h"
 #include "util/macros.h"
 #include "util/u_atomic.h"
 #include "util/u_math.h"
-#include "addrlib/inc/addrinterface.h"
+#include "ac_surface.h"
 
 #include "ac_surface_test.h"
 
@@ -29,19 +29,18 @@
 /* DCC address computation without mipmapping.
  * CMASK address computation without mipmapping and without multisampling.
  */
-static unsigned gfx9_meta_addr_from_coord(const struct radeon_info *info,
-                                          /* Shader key inputs: */
-                                          /* equation varies with resource_type, swizzle_mode,
-                                           * bpp, number of fragments, pipe_aligned, rb_aligned */
-                                          const struct gfx9_addr_meta_equation *eq,
-                                          unsigned meta_block_width, unsigned meta_block_height,
-                                          unsigned meta_block_depth,
-                                          /* Shader inputs: */
-                                          unsigned meta_pitch, unsigned meta_height,
-                                          unsigned x, unsigned y, unsigned z,
-                                          unsigned sample, unsigned pipe_xor,
-                                          /* Shader outputs (CMASK only): */
-                                          unsigned *bit_position)
+static unsigned
+gfx9_meta_addr_from_coord(const struct radeon_info *info,
+                          /* Shader key inputs: */
+                          /* equation varies with resource_type, swizzle_mode,
+                           * bpp, number of fragments, pipe_aligned, rb_aligned */
+                          const struct gfx9_addr_meta_equation *eq, unsigned meta_block_width,
+                          unsigned meta_block_height, unsigned meta_block_depth,
+                          /* Shader inputs: */
+                          unsigned meta_pitch, unsigned meta_height, unsigned x, unsigned y,
+                          unsigned z, unsigned sample, unsigned pipe_xor,
+                          /* Shader outputs (CMASK only): */
+                          unsigned *bit_position)
 {
    /* The compiled shader shouldn't be complicated considering there are a lot of constants here. */
    unsigned meta_block_width_log2 = util_logbase2(meta_block_width);
@@ -72,8 +71,7 @@ static unsigned gfx9_meta_addr_from_coord(const struct radeon_info *info,
             continue;
 
          assert(eq->bit[b].coord[c].ord < 32);
-         unsigned ison = (coords[eq->bit[b].coord[c].dim] >>
-                                 eq->bit[b].coord[c].ord) & 0x1;
+         unsigned ison = (coords[eq->bit[b].coord[c].dim] >> eq->bit[b].coord[c].ord) & 0x1;
 
          xor ^= ison;
       }
@@ -92,17 +90,16 @@ static unsigned gfx9_meta_addr_from_coord(const struct radeon_info *info,
 }
 
 /* DCC/CMASK/HTILE address computation for GFX10. */
-static unsigned gfx10_meta_addr_from_coord(const struct radeon_info *info,
-                                           /* Shader key inputs: */
-                                           const uint16_t *equation,
-                                           unsigned meta_block_width, unsigned meta_block_height,
-                                           unsigned blkSizeLog2,
-                                           /* Shader inputs: */
-                                           unsigned meta_pitch, unsigned meta_slice_size,
-                                           unsigned x, unsigned y, unsigned z,
-                                           unsigned pipe_xor,
-                                           /* Shader outputs: (CMASK only) */
-                                           unsigned *bit_position)
+static unsigned
+gfx10_meta_addr_from_coord(const struct radeon_info *info,
+                           /* Shader key inputs: */
+                           const uint16_t *equation, unsigned meta_block_width,
+                           unsigned meta_block_height, unsigned blkSizeLog2,
+                           /* Shader inputs: */
+                           unsigned meta_pitch, unsigned meta_slice_size, unsigned x, unsigned y,
+                           unsigned z, unsigned pipe_xor,
+                           /* Shader outputs: (CMASK only) */
+                           unsigned *bit_position)
 {
    /* The compiled shader shouldn't be complicated considering there are a lot of constants here. */
    unsigned meta_block_width_log2 = util_logbase2(meta_block_width);
@@ -115,8 +112,8 @@ static unsigned gfx10_meta_addr_from_coord(const struct radeon_info *info,
       unsigned v = 0;
 
       for (unsigned c = 0; c < 4; c++) {
-         if (equation[i*4+c] != 0) {
-            unsigned mask = equation[i*4+c];
+         if (equation[i * 4 + c] != 0) {
+            unsigned mask = equation[i * 4 + c];
             unsigned bits = coord[c];
 
             while (mask)
@@ -139,41 +136,36 @@ static unsigned gfx10_meta_addr_from_coord(const struct radeon_info *info,
    if (bit_position)
       *bit_position = (address & 1) << 2;
 
-   return (meta_slice_size * z) +
-          (blkIndex * (1 << blkSizeLog2)) +
-          ((address >> 1) ^ pipeXor);
+   return (meta_slice_size * z) + (blkIndex * (1 << blkSizeLog2)) + ((address >> 1) ^ pipeXor);
 }
 
 /* DCC address computation without mipmapping and MSAA. */
-static unsigned gfx10_dcc_addr_from_coord(const struct radeon_info *info,
-                                          /* Shader key inputs: */
-                                          /* equation varies with bpp and pipe_aligned */
-                                          const uint16_t *equation, unsigned bpp,
-                                          unsigned meta_block_width, unsigned meta_block_height,
-                                          /* Shader inputs: */
-                                          unsigned dcc_pitch, unsigned dcc_slice_size,
-                                          unsigned x, unsigned y, unsigned z,
-                                          unsigned pipe_xor)
+static unsigned
+gfx10_dcc_addr_from_coord(const struct radeon_info *info,
+                          /* Shader key inputs: */
+                          /* equation varies with bpp and pipe_aligned */
+                          const uint16_t *equation, unsigned bpp, unsigned meta_block_width,
+                          unsigned meta_block_height,
+                          /* Shader inputs: */
+                          unsigned dcc_pitch, unsigned dcc_slice_size, unsigned x, unsigned y,
+                          unsigned z, unsigned pipe_xor)
 {
    unsigned bpp_log2 = util_logbase2(bpp >> 3);
    unsigned meta_block_width_log2 = util_logbase2(meta_block_width);
    unsigned meta_block_height_log2 = util_logbase2(meta_block_height);
    unsigned blkSizeLog2 = meta_block_width_log2 + meta_block_height_log2 + bpp_log2 - 8;
 
-   return gfx10_meta_addr_from_coord(info, equation,
-                                     meta_block_width, meta_block_height,
-                                     blkSizeLog2,
-                                     dcc_pitch, dcc_slice_size,
-                                     x, y, z, pipe_xor, NULL);
+   return gfx10_meta_addr_from_coord(info, equation, meta_block_width, meta_block_height,
+                                     blkSizeLog2, dcc_pitch, dcc_slice_size, x, y, z, pipe_xor,
+                                     NULL);
 }
 
-static bool one_dcc_address_test(const char *name, const char *test, ADDR_HANDLE addrlib,
-                                 const struct radeon_info *info, unsigned width, unsigned height,
-                                 unsigned depth, unsigned samples, unsigned bpp,
-                                 unsigned swizzle_mode, bool pipe_aligned, bool rb_aligned,
-                                 unsigned mrt_index,
-                                 unsigned start_x, unsigned start_y, unsigned start_z,
-                                 unsigned start_sample)
+static bool
+one_dcc_address_test(const char *name, const char *test, ADDR_HANDLE addrlib,
+                     const struct radeon_info *info, unsigned width, unsigned height,
+                     unsigned depth, unsigned samples, unsigned bpp, unsigned swizzle_mode,
+                     bool pipe_aligned, bool rb_aligned, unsigned mrt_index, unsigned start_x,
+                     unsigned start_y, unsigned start_z, unsigned start_sample)
 {
    ADDR2_COMPUTE_PIPEBANKXOR_INPUT xin = {sizeof(ADDR2_COMPUTE_PIPEBANKXOR_INPUT)};
    ADDR2_COMPUTE_PIPEBANKXOR_OUTPUT xout = {sizeof(ADDR2_COMPUTE_PIPEBANKXOR_OUTPUT)};
@@ -203,11 +195,7 @@ static bool one_dcc_address_test(const char *name, const char *test, ADDR_HANDLE
 
    /* Compute xor. */
    static AddrFormat format[] = {
-      ADDR_FMT_8,
-      ADDR_FMT_16,
-      ADDR_FMT_32,
-      ADDR_FMT_32_32,
-      ADDR_FMT_32_32_32_32,
+      ADDR_FMT_8, ADDR_FMT_16, ADDR_FMT_32, ADDR_FMT_32_32, ADDR_FMT_32_32_32_32,
    };
    xin.flags.color = 1;
    xin.flags.texture = 1;
@@ -260,26 +248,27 @@ static bool one_dcc_address_test(const char *name, const char *test, ADDR_HANDLE
 
                unsigned addr;
                if (info->gfx_level == GFX9) {
-                  addr = gfx9_meta_addr_from_coord(info, &dout.equation.gfx9, dout.metaBlkWidth, dout.metaBlkHeight,
-                                                   dout.metaBlkDepth, dout.pitch, dout.height,
-                                                   in.x, in.y, in.slice, in.sample, in.pipeXor, NULL);
+                  addr = gfx9_meta_addr_from_coord(info, &dout.equation.gfx9, dout.metaBlkWidth,
+                                                   dout.metaBlkHeight, dout.metaBlkDepth,
+                                                   dout.pitch, dout.height, in.x, in.y, in.slice,
+                                                   in.sample, in.pipeXor, NULL);
                   if (in.sample == 1) {
-                     /* Sample 0 should be one byte before sample 1. The DCC MSAA clear relies on it. */
-                     assert(addr - 1 ==
-                            gfx9_meta_addr_from_coord(info, &dout.equation.gfx9, dout.metaBlkWidth, dout.metaBlkHeight,
-                                                      dout.metaBlkDepth, dout.pitch, dout.height,
-                                                      in.x, in.y, in.slice, 0, in.pipeXor, NULL));
+                     /* Sample 0 should be one byte before sample 1. The DCC MSAA clear relies on
+                      * it. */
+                     assert(addr - 1 == gfx9_meta_addr_from_coord(
+                                           info, &dout.equation.gfx9, dout.metaBlkWidth,
+                                           dout.metaBlkHeight, dout.metaBlkDepth, dout.pitch,
+                                           dout.height, in.x, in.y, in.slice, 0, in.pipeXor, NULL));
                   }
                } else {
-                  addr = gfx10_dcc_addr_from_coord(info, dout.equation.gfx10_bits,
-                                                   in.bpp, dout.metaBlkWidth, dout.metaBlkHeight,
-                                                   dout.pitch, dout.dccRamSliceSize,
-                                                   in.x, in.y, in.slice, in.pipeXor);
+                  addr = gfx10_dcc_addr_from_coord(
+                     info, dout.equation.gfx10_bits, in.bpp, dout.metaBlkWidth, dout.metaBlkHeight,
+                     dout.pitch, dout.dccRamSliceSize, in.x, in.y, in.slice, in.pipeXor);
                }
 
                if (out.addr != addr) {
-                  printf("%s fail (%s) at %ux%ux%u@%u: expected = %llu, got = %u\n",
-                         name, test, in.x, in.y, in.slice, in.sample, out.addr, addr);
+                  printf("%s fail (%s) at %ux%ux%u@%u: expected = %llu, got = %u\n", name, test,
+                         in.x, in.y, in.slice, in.sample, out.addr, addr);
                   return false;
                }
             }
@@ -289,7 +278,8 @@ static bool one_dcc_address_test(const char *name, const char *test, ADDR_HANDLE
    return true;
 }
 
-static void run_dcc_address_test(const char *name, const struct radeon_info *info, bool full)
+static void
+run_dcc_address_test(const char *name, const struct radeon_info *info, bool full)
 {
    unsigned total = 0;
    unsigned fails = 0;
@@ -313,7 +303,7 @@ static void run_dcc_address_test(const char *name, const struct radeon_info *inf
    }
 
    if (full) {
-      last_size = 6*6 - 1;
+      last_size = 6 * 6 - 1;
       max_samples = 8;
       min_bpp = 8;
       max_bpp = 128;
@@ -341,9 +331,12 @@ static void run_dcc_address_test(const char *name, const struct radeon_info *inf
       for (unsigned swizzle_mode = 0; swizzle_mode < num_swizzle_modes; swizzle_mode++) {
          for (unsigned bpp = min_bpp; bpp <= max_bpp; bpp *= 2) {
             /* addrlib can do DccAddrFromCoord with MSAA images only on gfx9 */
-            for (unsigned samples = 1; samples <= (info->gfx_level == GFX9 ? max_samples : 1); samples *= 2) {
-               for (int rb_aligned = true; rb_aligned >= (samples > 1 ? true : false); rb_aligned--) {
-                  for (int pipe_aligned = true; pipe_aligned >= (samples > 1 ? true : false); pipe_aligned--) {
+            for (unsigned samples = 1; samples <= (info->gfx_level == GFX9 ? max_samples : 1);
+                 samples *= 2) {
+               for (int rb_aligned = true; rb_aligned >= (samples > 1 ? true : false);
+                    rb_aligned--) {
+                  for (int pipe_aligned = true; pipe_aligned >= (samples > 1 ? true : false);
+                       pipe_aligned--) {
                      for (unsigned mrt_index = 0; mrt_index < 2; mrt_index++) {
                         unsigned depth = 2;
                         char test[256];
@@ -351,9 +344,9 @@ static void run_dcc_address_test(const char *name, const struct radeon_info *inf
                         snprintf(test, sizeof(test), "%ux%ux%u %ubpp %u samples rb:%u pipe:%u",
                                  width, height, depth, bpp, samples, rb_aligned, pipe_aligned);
 
-                        if (one_dcc_address_test(name, test, addrlib, info, width, height, depth, samples,
-                                                 bpp, swizzle_modes[swizzle_mode], pipe_aligned,
-                                                 rb_aligned, mrt_index, 0, 0, 0, 0)) {
+                        if (one_dcc_address_test(name, test, addrlib, info, width, height, depth,
+                                                 samples, bpp, swizzle_modes[swizzle_mode],
+                                                 pipe_aligned, rb_aligned, mrt_index, 0, 0, 0, 0)) {
                         } else {
                            local_fails++;
                         }
@@ -373,30 +366,26 @@ static void run_dcc_address_test(const char *name, const struct radeon_info *inf
 }
 
 /* HTILE address computation without mipmapping. */
-static unsigned gfx10_htile_addr_from_coord(const struct radeon_info *info,
-                                            const uint16_t *equation,
-                                            unsigned meta_block_width,
-                                            unsigned meta_block_height,
-                                            unsigned htile_pitch, unsigned htile_slice_size,
-                                            unsigned x, unsigned y, unsigned z,
-                                            unsigned pipe_xor)
+static unsigned
+gfx10_htile_addr_from_coord(const struct radeon_info *info, const uint16_t *equation,
+                            unsigned meta_block_width, unsigned meta_block_height,
+                            unsigned htile_pitch, unsigned htile_slice_size, unsigned x, unsigned y,
+                            unsigned z, unsigned pipe_xor)
 {
    unsigned meta_block_width_log2 = util_logbase2(meta_block_width);
    unsigned meta_block_height_log2 = util_logbase2(meta_block_height);
    unsigned blkSizeLog2 = meta_block_width_log2 + meta_block_height_log2 - 4;
 
-   return gfx10_meta_addr_from_coord(info, equation,
-                                     meta_block_width, meta_block_height,
-                                     blkSizeLog2,
-                                     htile_pitch, htile_slice_size,
-                                     x, y, z, pipe_xor, NULL);
+   return gfx10_meta_addr_from_coord(info, equation, meta_block_width, meta_block_height,
+                                     blkSizeLog2, htile_pitch, htile_slice_size, x, y, z, pipe_xor,
+                                     NULL);
 }
 
-static bool one_htile_address_test(const char *name, const char *test, ADDR_HANDLE addrlib,
-                                   const struct radeon_info *info,
-                                   unsigned width, unsigned height, unsigned depth,
-                                   unsigned bpp, unsigned swizzle_mode,
-                                   unsigned start_x, unsigned start_y, unsigned start_z)
+static bool
+one_htile_address_test(const char *name, const char *test, ADDR_HANDLE addrlib,
+                       const struct radeon_info *info, unsigned width, unsigned height,
+                       unsigned depth, unsigned bpp, unsigned swizzle_mode, unsigned start_x,
+                       unsigned start_y, unsigned start_z)
 {
    ADDR2_COMPUTE_PIPEBANKXOR_INPUT xin = {0};
    ADDR2_COMPUTE_PIPEBANKXOR_OUTPUT xout = {0};
@@ -418,7 +407,8 @@ static bool one_htile_address_test(const char *name, const char *test, ADDR_HAND
    hin.unalignedWidth = in.unalignedWidth = width;
    hin.unalignedHeight = in.unalignedHeight = height;
    hin.numSlices = in.numSlices = depth;
-   hin.numMipLevels = in.numMipLevels = 1; /* addrlib can't do HtileAddrFromCoord with mipmapping. */
+   hin.numMipLevels = in.numMipLevels =
+      1; /* addrlib can't do HtileAddrFromCoord with mipmapping. */
    hin.firstMipIdInTail = 1;
 
    int ret = Addr2ComputeHtileInfo(addrlib, &hin, &hout);
@@ -452,14 +442,12 @@ static bool one_htile_address_test(const char *name, const char *test, ADDR_HAND
                abort();
             }
 
-            unsigned addr =
-               gfx10_htile_addr_from_coord(info, hout.equation.gfx10_bits,
-                                           hout.metaBlkWidth, hout.metaBlkHeight,
-                                           hout.pitch, hout.sliceSize,
-                                           in.x, in.y, in.slice, in.pipeXor);
+            unsigned addr = gfx10_htile_addr_from_coord(
+               info, hout.equation.gfx10_bits, hout.metaBlkWidth, hout.metaBlkHeight, hout.pitch,
+               hout.sliceSize, in.x, in.y, in.slice, in.pipeXor);
             if (out.addr != addr) {
-               printf("%s fail (%s) at %ux%ux%u: expected = %llu, got = %u\n",
-                      name, test, in.x, in.y, in.slice, out.addr, addr);
+               printf("%s fail (%s) at %ux%ux%u: expected = %llu, got = %u\n", name, test, in.x,
+                      in.y, in.slice, out.addr, addr);
                return false;
             }
          }
@@ -469,11 +457,12 @@ static bool one_htile_address_test(const char *name, const char *test, ADDR_HAND
    return true;
 }
 
-static void run_htile_address_test(const char *name, const struct radeon_info *info, bool full)
+static void
+run_htile_address_test(const char *name, const struct radeon_info *info, bool full)
 {
    unsigned total = 0;
    unsigned fails = 0;
-   unsigned first_size = 0, last_size = 6*6 - 1;
+   unsigned first_size = 0, last_size = 6 * 6 - 1;
    unsigned swizzle_modes[2], num_swizzle_modes = 0;
 
    switch (info->gfx_level) {
@@ -508,8 +497,8 @@ static void run_htile_address_test(const char *name, const struct radeon_info *i
       for (unsigned swizzle_mode = 0; swizzle_mode < num_swizzle_modes; swizzle_mode++) {
          for (unsigned depth = 1; depth <= 2; depth *= 2) {
             for (unsigned bpp = 16; bpp <= 32; bpp *= 2) {
-               if (one_htile_address_test(name, name, addrlib, info, width, height, depth,
-                                          bpp, swizzle_modes[swizzle_mode], 0, 0, 0)) {
+               if (one_htile_address_test(name, name, addrlib, info, width, height, depth, bpp,
+                                          swizzle_modes[swizzle_mode], 0, 0, 0)) {
                } else {
                   p_atomic_inc(&fails);
                }
@@ -524,36 +513,34 @@ static void run_htile_address_test(const char *name, const struct radeon_info *i
 }
 
 /* CMASK address computation without mipmapping and MSAA. */
-static unsigned gfx10_cmask_addr_from_coord(const struct radeon_info *info,
-                                            /* Shader key inputs: */
-                                            /* equation varies with bpp and pipe_aligned */
-                                            const uint16_t *equation, unsigned bpp,
-                                            unsigned meta_block_width, unsigned meta_block_height,
-                                            /* Shader inputs: */
-                                            unsigned cmask_pitch, unsigned cmask_slice_size,
-                                            unsigned x, unsigned y, unsigned z,
-                                            unsigned pipe_xor,
-                                            /* Shader outputs: */
-                                            unsigned *bit_position)
+static unsigned
+gfx10_cmask_addr_from_coord(const struct radeon_info *info,
+                            /* Shader key inputs: */
+                            /* equation varies with bpp and pipe_aligned */
+                            const uint16_t *equation, unsigned bpp, unsigned meta_block_width,
+                            unsigned meta_block_height,
+                            /* Shader inputs: */
+                            unsigned cmask_pitch, unsigned cmask_slice_size, unsigned x, unsigned y,
+                            unsigned z, unsigned pipe_xor,
+                            /* Shader outputs: */
+                            unsigned *bit_position)
 
 {
    unsigned meta_block_width_log2 = util_logbase2(meta_block_width);
    unsigned meta_block_height_log2 = util_logbase2(meta_block_height);
    unsigned blkSizeLog2 = meta_block_width_log2 + meta_block_height_log2 - 7;
 
-   return gfx10_meta_addr_from_coord(info, equation,
-                                     meta_block_width, meta_block_height,
-                                     blkSizeLog2,
-                                     cmask_pitch, cmask_slice_size,
-                                     x, y, z, pipe_xor, bit_position);
+   return gfx10_meta_addr_from_coord(info, equation, meta_block_width, meta_block_height,
+                                     blkSizeLog2, cmask_pitch, cmask_slice_size, x, y, z, pipe_xor,
+                                     bit_position);
 }
 
-static bool one_cmask_address_test(const char *name, const char *test, ADDR_HANDLE addrlib,
-                                   const struct radeon_info *info,
-                                   unsigned width, unsigned height, unsigned depth,
-                                   unsigned bpp, unsigned swizzle_mode,
-                                   bool pipe_aligned, bool rb_aligned, unsigned mrt_index,
-                                   unsigned start_x, unsigned start_y, unsigned start_z)
+static bool
+one_cmask_address_test(const char *name, const char *test, ADDR_HANDLE addrlib,
+                       const struct radeon_info *info, unsigned width, unsigned height,
+                       unsigned depth, unsigned bpp, unsigned swizzle_mode, bool pipe_aligned,
+                       bool rb_aligned, unsigned mrt_index, unsigned start_x, unsigned start_y,
+                       unsigned start_z)
 {
    ADDR2_COMPUTE_PIPEBANKXOR_INPUT xin = {sizeof(xin)};
    ADDR2_COMPUTE_PIPEBANKXOR_OUTPUT xout = {sizeof(xout)};
@@ -584,11 +571,7 @@ static bool one_cmask_address_test(const char *name, const char *test, ADDR_HAND
 
    /* Compute xor. */
    static AddrFormat format[] = {
-      ADDR_FMT_8,
-      ADDR_FMT_16,
-      ADDR_FMT_32,
-      ADDR_FMT_32_32,
-      ADDR_FMT_32_32_32_32,
+      ADDR_FMT_8, ADDR_FMT_16, ADDR_FMT_32, ADDR_FMT_32_32, ADDR_FMT_32_32_32_32,
    };
    xin.flags = cin.colorFlags;
    xin.format = format[util_logbase2(bpp / 8)];
@@ -614,26 +597,20 @@ static bool one_cmask_address_test(const char *name, const char *test, ADDR_HAND
             unsigned addr, bit_position;
 
             if (info->gfx_level == GFX9) {
-               addr = gfx9_meta_addr_from_coord(info, &cout.equation.gfx9,
-                                                cout.metaBlkWidth, cout.metaBlkHeight, 1,
-                                                cout.pitch, cout.height,
-                                                in.x, in.y, in.slice, 0, in.pipeXor,
-                                                &bit_position);
+               addr = gfx9_meta_addr_from_coord(info, &cout.equation.gfx9, cout.metaBlkWidth,
+                                                cout.metaBlkHeight, 1, cout.pitch, cout.height,
+                                                in.x, in.y, in.slice, 0, in.pipeXor, &bit_position);
             } else {
-               addr = gfx10_cmask_addr_from_coord(info, cout.equation.gfx10_bits,
-                                                  bpp, cout.metaBlkWidth,
-                                                  cout.metaBlkHeight,
-                                                  cout.pitch, cout.sliceSize,
-                                                  in.x, in.y, in.slice,
-                                                  in.pipeXor,
-                                                  &bit_position);
+               addr = gfx10_cmask_addr_from_coord(
+                  info, cout.equation.gfx10_bits, bpp, cout.metaBlkWidth, cout.metaBlkHeight,
+                  cout.pitch, cout.sliceSize, in.x, in.y, in.slice, in.pipeXor, &bit_position);
             }
 
             if (out.addr != addr || out.bitPosition != bit_position) {
                printf("%s fail (%s) at %ux%ux%u: expected (addr) = %llu, got = %u, "
                       "expected (bit_position) = %u, got = %u\n",
-                      name, test, in.x, in.y, in.slice, out.addr, addr,
-                      out.bitPosition, bit_position);
+                      name, test, in.x, in.y, in.slice, out.addr, addr, out.bitPosition,
+                      bit_position);
                return false;
             }
          }
@@ -643,12 +620,13 @@ static bool one_cmask_address_test(const char *name, const char *test, ADDR_HAND
    return true;
 }
 
-static void run_cmask_address_test(const char *name, const struct radeon_info *info, bool full)
+static void
+run_cmask_address_test(const char *name, const struct radeon_info *info, bool full)
 {
    unsigned total = 0;
    unsigned fails = 0;
    unsigned swizzle_mode = info->gfx_level == GFX9 ? ADDR_SW_64KB_S_X : ADDR_SW_64KB_Z_X;
-   unsigned first_size = 0, last_size = 6*6 - 1, max_bpp = 32;
+   unsigned first_size = 0, last_size = 6 * 6 - 1, max_bpp = 32;
 
    /* GFX11 doesn't have CMASK. */
    if (info->gfx_level >= GFX11)
@@ -677,11 +655,8 @@ static void run_cmask_address_test(const char *name, const struct radeon_info *i
          for (unsigned bpp = 16; bpp <= max_bpp; bpp *= 2) {
             for (int rb_aligned = true; rb_aligned >= true; rb_aligned--) {
                for (int pipe_aligned = true; pipe_aligned >= true; pipe_aligned--) {
-                  if (one_cmask_address_test(name, name, addrlib, info,
-                                             width, height, depth, bpp,
-                                             swizzle_mode,
-                                             pipe_aligned, rb_aligned,
-                                             0, 0, 0, 0)) {
+                  if (one_cmask_address_test(name, name, addrlib, info, width, height, depth, bpp,
+                                             swizzle_mode, pipe_aligned, rb_aligned, 0, 0, 0, 0)) {
                   } else {
                      p_atomic_inc(&fails);
                   }
@@ -696,7 +671,8 @@ static void run_cmask_address_test(const char *name, const struct radeon_info *i
    printf("%16s total: %u, fail: %u\n", name, total, fails);
 }
 
-int main(int argc, char **argv)
+int
+main(int argc, char **argv)
 {
    bool full = false;
 
@@ -707,7 +683,7 @@ int main(int argc, char **argv)
 
    puts("DCC:");
    for (unsigned i = 0; i < ARRAY_SIZE(ac_surface_fake_devices); ++i) {
-      struct radeon_info info = { .drm_major = 0 };
+      struct radeon_info info = {.drm_major = 0};
       get_radeon_info(&info, &ac_surface_fake_devices[i]);
 
       if (info.gfx_level < GFX9 || info.gfx_level >= GFX12)
@@ -718,7 +694,7 @@ int main(int argc, char **argv)
 
    puts("HTILE:");
    for (unsigned i = 0; i < ARRAY_SIZE(ac_surface_fake_devices); ++i) {
-      struct radeon_info info = { .drm_major = 0 };
+      struct radeon_info info = {.drm_major = 0};
       get_radeon_info(&info, &ac_surface_fake_devices[i]);
 
       /* Only GFX10+ is currently supported. GFX12 doesn't have HTILE. */
@@ -730,7 +706,7 @@ int main(int argc, char **argv)
 
    puts("CMASK:");
    for (unsigned i = 0; i < ARRAY_SIZE(ac_surface_fake_devices); ++i) {
-      struct radeon_info info = { .drm_major = 0 };
+      struct radeon_info info = {.drm_major = 0};
       get_radeon_info(&info, &ac_surface_fake_devices[i]);
 
       if (info.gfx_level >= GFX11)

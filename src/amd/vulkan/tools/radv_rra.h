@@ -129,7 +129,8 @@ void radv_rra_trace_clear_ray_history(VkDevice _device, struct radv_rra_trace_da
 
 void radv_rra_accel_struct_buffer_ref(struct radv_rra_accel_struct_buffer *buffer);
 
-void radv_rra_accel_struct_buffer_unref(struct radv_device *device, struct radv_rra_accel_struct_buffer *buffer);
+void radv_rra_accel_struct_buffer_unref(struct radv_device *device,
+                                        struct radv_rra_accel_struct_buffer *buffer);
 
 struct set;
 void radv_rra_accel_struct_buffers_unref(struct radv_device *device, struct set *buffers);
@@ -201,7 +202,8 @@ struct rra_accel_struct_header {
    char unused3[44];
 };
 
-static_assert(sizeof(struct rra_accel_struct_header) == 120, "rra_accel_struct_header does not match RRA spec");
+static_assert(sizeof(struct rra_accel_struct_header) == 120,
+              "rra_accel_struct_header does not match RRA spec");
 
 struct rra_accel_struct_metadata {
    uint64_t virtual_address;
@@ -209,7 +211,8 @@ struct rra_accel_struct_metadata {
    char unused[116];
 };
 
-static_assert(sizeof(struct rra_accel_struct_metadata) == 128, "rra_accel_struct_metadata does not match RRA spec");
+static_assert(sizeof(struct rra_accel_struct_metadata) == 128,
+              "rra_accel_struct_metadata does not match RRA spec");
 
 struct rra_geometry_info {
    uint32_t primitive_count : 29;
@@ -227,7 +230,8 @@ struct rra_validation_context {
    char location[63];
 };
 
-void PRINTFLIKE(2, 3) rra_validation_fail(struct rra_validation_context *ctx, const char *message, ...);
+void PRINTFLIKE(2, 3)
+   rra_validation_fail(struct rra_validation_context *ctx, const char *message, ...);
 
 static inline uint64_t
 radv_node_to_addr(uint64_t node)
@@ -260,20 +264,22 @@ struct rra_transcoding_context {
 };
 
 bool rra_validate_node_gfx10_3(struct hash_table_u64 *accel_struct_vas, uint8_t *data, void *node,
-                               uint32_t geometry_count, uint32_t size, bool is_bottom_level, uint32_t depth);
+                               uint32_t geometry_count, uint32_t size, bool is_bottom_level,
+                               uint32_t depth);
 
 void rra_gather_bvh_info_gfx10_3(const uint8_t *bvh, uint32_t node_id, struct rra_bvh_info *dst);
 
-uint32_t rra_transcode_node_gfx10_3(struct rra_transcoding_context *ctx, uint32_t parent_id, uint32_t src_id,
-                                    vk_aabb bounds);
+uint32_t rra_transcode_node_gfx10_3(struct rra_transcoding_context *ctx, uint32_t parent_id,
+                                    uint32_t src_id, vk_aabb bounds);
 
 bool rra_validate_node_gfx12(struct hash_table_u64 *accel_struct_vas, uint8_t *data, void *node,
-                             uint32_t geometry_count, uint32_t size, bool is_bottom_level, uint32_t depth);
+                             uint32_t geometry_count, uint32_t size, bool is_bottom_level,
+                             uint32_t depth);
 
 void rra_gather_bvh_info_gfx12(const uint8_t *bvh, uint32_t node_id, struct rra_bvh_info *dst);
 
-void rra_transcode_node_gfx12(struct rra_transcoding_context *ctx, uint32_t parent_id, uint32_t src_id,
-                              uint32_t dst_offset);
+void rra_transcode_node_gfx12(struct rra_transcoding_context *ctx, uint32_t parent_id,
+                              uint32_t src_id, uint32_t dst_offset);
 
 struct radv_bvh_stats_gfx10_3 {
    uint32_t max_depth;
@@ -296,10 +302,12 @@ struct radv_bvh_stats_gfx12 {
 };
 
 void radv_gather_bvh_stats_gfx10_3(const uint8_t *bvh, uint32_t node_id, uint32_t depth, float p,
-                                   struct hash_table_u64 *blas_sah, struct radv_bvh_stats_gfx10_3 *stats);
+                                   struct hash_table_u64 *blas_sah,
+                                   struct radv_bvh_stats_gfx10_3 *stats);
 
 void radv_gather_bvh_stats_gfx12(const uint8_t *bvh, uint32_t node_id, uint32_t depth, float p,
-                                 struct hash_table_u64 *blas_sah, struct radv_bvh_stats_gfx12 *stats);
+                                 struct hash_table_u64 *blas_sah,
+                                 struct radv_bvh_stats_gfx12 *stats);
 
 VkResult radv_dump_bvh_stats(VkQueue vk_queue);
 

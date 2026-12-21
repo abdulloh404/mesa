@@ -9,7 +9,8 @@
 #include "vk_shader_module.h"
 
 static VkResult
-get_gfx_copy_memory_to_image_indirect_pipeline_layout(struct radv_device *device, VkPipelineLayout *layout_out)
+get_gfx_copy_memory_to_image_indirect_pipeline_layout(struct radv_device *device,
+                                                      VkPipelineLayout *layout_out)
 {
    enum radv_meta_object_key_type key = RADV_META_OBJECT_KEY_COPY_MEMORY_TO_IMAGE_INDIRECT_GFX;
 
@@ -18,8 +19,8 @@ get_gfx_copy_memory_to_image_indirect_pipeline_layout(struct radv_device *device
       .size = 48,
    };
 
-   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range, &key, sizeof(key),
-                                      layout_out);
+   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range,
+                                      &key, sizeof(key), layout_out);
 }
 
 struct radv_gfx_copy_memory_to_image_indirect_key {
@@ -33,9 +34,11 @@ struct radv_gfx_copy_memory_to_image_indirect_key {
 };
 
 static VkResult
-get_gfx_copy_memory_to_image_indirect_pipeline(struct radv_device *device, const struct radv_image *image,
-                                               VkFormat format, VkImageAspectFlags aspect_mask,
-                                               VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
+get_gfx_copy_memory_to_image_indirect_pipeline(struct radv_device *device,
+                                               const struct radv_image *image, VkFormat format,
+                                               VkImageAspectFlags aspect_mask,
+                                               VkPipeline *pipeline_out,
+                                               VkPipelineLayout *layout_out)
 {
    VkFormat aspect_format = vk_format_get_aspect_format(image->vk.format, aspect_mask);
    const struct util_format_description *fmt = vk_format_description(aspect_format);
@@ -57,7 +60,8 @@ get_gfx_copy_memory_to_image_indirect_pipeline(struct radv_device *device, const
    if (aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT)
       key.format = format;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -141,8 +145,8 @@ get_gfx_copy_memory_to_image_indirect_pipeline(struct radv_device *device, const
       .pAttachments =
          (VkPipelineColorBlendAttachmentState[]){
             {
-               .colorWriteMask = VK_COLOR_COMPONENT_A_BIT | VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                                 VK_COLOR_COMPONENT_B_BIT,
+               .colorWriteMask = VK_COLOR_COMPONENT_A_BIT | VK_COLOR_COMPONENT_R_BIT |
+                                 VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT,
             },
          },
       .blendConstants = {0.0f, 0.0f, 0.0f, 0.0f}};
@@ -196,8 +200,9 @@ get_gfx_copy_memory_to_image_indirect_pipeline(struct radv_device *device, const
       UNREACHABLE("Unhandled aspect");
    }
 
-   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device, &pipeline_create_info, &render,
-                                             &key, sizeof(key), pipeline_out);
+   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device,
+                                             &pipeline_create_info, &render, &key, sizeof(key),
+                                             pipeline_out);
 
    ralloc_free(vs_module);
    ralloc_free(fs_module);
@@ -205,8 +210,9 @@ get_gfx_copy_memory_to_image_indirect_pipeline(struct radv_device *device, const
 }
 
 void
-radv_gfx_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
-                                       const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo)
+radv_gfx_copy_memory_to_image_indirect(
+   struct radv_cmd_buffer *cmd_buffer,
+   const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo)
 {
    VK_FROM_HANDLE(radv_image, dst_image, pCopyMemoryToImageIndirectInfo->dstImage);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -217,16 +223,18 @@ radv_gfx_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
    VkResult result;
 
    for (uint32_t i = 0; i < copy_count; i++) {
-      const VkImageSubresourceLayers *imageSubresource = &pCopyMemoryToImageIndirectInfo->pImageSubresources[i];
+      const VkImageSubresourceLayers *imageSubresource =
+         &pCopyMemoryToImageIndirectInfo->pImageSubresources[i];
       const VkImageAspectFlags aspect_mask = imageSubresource->aspectMask;
       const unsigned bind_idx = dst_image->disjoint ? radv_plane_from_aspect(aspect_mask) : 0;
       struct radv_image_view dst_iview;
       VkPipelineLayout layout;
       VkPipeline pipeline;
 
-      const VkExtent3D extent = vk_image_mip_level_extent(&dst_image->vk, imageSubresource->mipLevel);
-      const VkExtent3D img_extent_el =
-         vk_image_extent_to_elements(&dst_image->vk, (VkExtent3D){extent.width, extent.height, extent.depth});
+      const VkExtent3D extent =
+         vk_image_mip_level_extent(&dst_image->vk, imageSubresource->mipLevel);
+      const VkExtent3D img_extent_el = vk_image_extent_to_elements(
+         &dst_image->vk, (VkExtent3D){extent.width, extent.height, extent.depth});
 
       radv_cs_add_buffer(device->ws, cs->b, dst_image->bindings[bind_idx].bo);
 
@@ -237,18 +245,21 @@ radv_gfx_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
          const uint32_t queue_mask = radv_image_queue_family_mask(dst_image, cmd_buffer->qf);
          const VkFormat raw_format = vk_format_for_size(vk_format_get_blocksize(img_bsurf.format));
 
-         if (!radv_dcc_formats_compatible(pdev->info.gfx_level, img_bsurf.format, raw_format, NULL) &&
-             radv_layout_dcc_compressed(device, dst_image, imageSubresource->mipLevel, dst_image_layout, queue_mask)) {
+         if (!radv_dcc_formats_compatible(pdev->info.gfx_level, img_bsurf.format, raw_format,
+                                          NULL) &&
+             radv_layout_dcc_compressed(device, dst_image, imageSubresource->mipLevel,
+                                        dst_image_layout, queue_mask)) {
             radv_describe_barrier_start(cmd_buffer, RGP_BARRIER_UNKNOWN_REASON);
 
-            radv_decompress_dcc(cmd_buffer, dst_image,
-                                &(VkImageSubresourceRange){
-                                   .aspectMask = imageSubresource->aspectMask,
-                                   .baseMipLevel = imageSubresource->mipLevel,
-                                   .levelCount = 1,
-                                   .baseArrayLayer = imageSubresource->baseArrayLayer,
-                                   .layerCount = vk_image_subresource_layer_count(&dst_image->vk, imageSubresource),
-                                });
+            radv_decompress_dcc(
+               cmd_buffer, dst_image,
+               &(VkImageSubresourceRange){
+                  .aspectMask = imageSubresource->aspectMask,
+                  .baseMipLevel = imageSubresource->mipLevel,
+                  .levelCount = 1,
+                  .baseArrayLayer = imageSubresource->baseArrayLayer,
+                  .layerCount = vk_image_subresource_layer_count(&dst_image->vk, imageSubresource),
+               });
             img_bsurf.disable_compression = true;
 
             radv_describe_barrier_end(cmd_buffer);
@@ -264,8 +275,8 @@ radv_gfx_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
          format = vk_format_depth_only(dst_image->vk.format);
       }
 
-      result = get_gfx_copy_memory_to_image_indirect_pipeline(device, dst_image, format, imageSubresource->aspectMask,
-                                                              &pipeline, &layout);
+      result = get_gfx_copy_memory_to_image_indirect_pipeline(
+         device, dst_image, format, imageSubresource->aspectMask, &pipeline, &layout);
       if (result != VK_SUCCESS) {
          vk_command_buffer_set_error(&cmd_buffer->vk, result);
          return;
@@ -273,9 +284,11 @@ radv_gfx_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
 
       radv_meta_bind_graphics_pipeline(cmd_buffer, pipeline);
 
-      const uint32_t slice_count = vk_image_subresource_layer_count(&dst_image->vk, imageSubresource);
+      const uint32_t slice_count =
+         vk_image_subresource_layer_count(&dst_image->vk, imageSubresource);
 
-      radv_meta_set_viewport_and_scissor(cmd_buffer, 0, 0, img_extent_el.width, img_extent_el.height);
+      radv_meta_set_viewport_and_scissor(cmd_buffer, 0, 0, img_extent_el.width,
+                                         img_extent_el.height);
 
       for (uint32_t slice = 0; slice < slice_count; slice++) {
          const VkImageViewUsage2CreateInfoKHR iview_usage_info = {
@@ -284,25 +297,25 @@ radv_gfx_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
                                                 : VK_IMAGE_USAGE_2_DEPTH_STENCIL_ATTACHMENT_BIT_KHR,
          };
 
-         radv_image_view_init(
-            &dst_iview, device,
-            &(VkImageViewCreateInfo){
-               .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-               .pNext = &iview_usage_info,
-               .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
-               .image = radv_image_to_handle(dst_image),
-               .viewType = radv_meta_get_view_type(dst_image, true),
-               .format = format,
-               .subresourceRange =
-                  {
-                     .aspectMask = imageSubresource->aspectMask,
-                     .baseMipLevel = imageSubresource->mipLevel,
-                     .levelCount = 1,
-                     .baseArrayLayer = imageSubresource->baseArrayLayer + slice,
-                     .layerCount = 1,
-                  },
-            },
-            &(struct radv_image_view_extra_create_info){.disable_dcc_mrt = img_bsurf.disable_compression});
+         radv_image_view_init(&dst_iview, device,
+                              &(VkImageViewCreateInfo){
+                                 .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                                 .pNext = &iview_usage_info,
+                                 .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
+                                 .image = radv_image_to_handle(dst_image),
+                                 .viewType = radv_meta_get_view_type(dst_image, true),
+                                 .format = format,
+                                 .subresourceRange =
+                                    {
+                                       .aspectMask = imageSubresource->aspectMask,
+                                       .baseMipLevel = imageSubresource->mipLevel,
+                                       .levelCount = 1,
+                                       .baseArrayLayer = imageSubresource->baseArrayLayer + slice,
+                                       .layerCount = 1,
+                                    },
+                              },
+                              &(struct radv_image_view_extra_create_info){
+                                 .disable_dcc_mrt = img_bsurf.disable_compression});
 
          VkRenderingInfo rendering_info = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -343,8 +356,8 @@ radv_gfx_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
             img_extent_el.height,
          };
 
-         radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(vertex_push_constants),
-                                  vertex_push_constants);
+         radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
+                                  sizeof(vertex_push_constants), vertex_push_constants);
 
          uint32_t buffer_view_desc[8] = {0};
          radv_make_texel_buffer_descriptor(device, 0, format, ~0, buffer_view_desc);
@@ -355,8 +368,9 @@ radv_gfx_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
             buffer_view_desc[3], buffer_view_desc[4],
          };
 
-         radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(vertex_push_constants),
-                                  sizeof(fragment_push_constants), fragment_push_constants);
+         radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                  sizeof(vertex_push_constants), sizeof(fragment_push_constants),
+                                  fragment_push_constants);
 
          radv_CmdBeginRendering(radv_cmd_buffer_to_handle(cmd_buffer), &rendering_info);
 

@@ -8,12 +8,12 @@
 
 #include <stdint.h>
 
-#include "ac_uvd_dec.h"
-#include "ac_cmdbuf.h"
-#include "util/os_time.h"
 #include "util/detect_os.h"
+#include "util/os_time.h"
 #include "util/u_math.h"
 #include "util/u_memory.h"
+#include "ac_cmdbuf.h"
+#include "ac_uvd_dec.h"
 
 #if DETECT_OS_POSIX
 #include <unistd.h>
@@ -71,7 +71,8 @@ calc_ctx_size_hevc(struct ac_uvd_decoder *dec)
 
    if (dec->base.param.max_bit_depth == 10) {
       unsigned log2_ctb_size, width_in_ctb, height_in_ctb, num_16x16_block_per_ctb;
-      unsigned context_buffer_size_per_ctb_row, cm_buffer_size, max_mb_address, db_left_tile_pxl_size;
+      unsigned context_buffer_size_per_ctb_row, cm_buffer_size, max_mb_address,
+         db_left_tile_pxl_size;
       unsigned db_left_tile_ctx_size = 4096 / 16 * (32 + 16 * 4);
       const unsigned coeff_10bit = 2;
       /* 64x64 is the maximum ctb size. */
@@ -84,13 +85,15 @@ calc_ctx_size_hevc(struct ac_uvd_decoder *dec)
       context_buffer_size_per_ctb_row = align(width_in_ctb * num_16x16_block_per_ctb * 16, 256);
       max_mb_address = (unsigned)ceil(height * 8 / 2048.0);
 
-      cm_buffer_size = dec->base.param.max_num_ref * context_buffer_size_per_ctb_row * height_in_ctb;
+      cm_buffer_size =
+         dec->base.param.max_num_ref * context_buffer_size_per_ctb_row * height_in_ctb;
       db_left_tile_pxl_size = coeff_10bit * (max_mb_address * 2 * 2048 + 1024);
 
       return cm_buffer_size + db_left_tile_ctx_size + db_left_tile_pxl_size;
    }
 
-   return ((width + 255) / 16) * ((height + 255) / 16) * 16 * dec->base.param.max_num_ref + 52 * 1024;
+   return ((width + 255) / 16) * ((height + 255) / 16) * 16 * dec->base.param.max_num_ref +
+          52 * 1024;
 }
 
 static uint32_t
@@ -179,13 +182,11 @@ uvd_build_create_cmd(struct ac_video_dec *decoder, struct ac_video_dec_create_cm
    uint8_t *emb = cmd->embedded_ptr;
    uint64_t msg_va = cmd->embedded_va;
 
-   struct cmd_buffer cmd_buf = {
-      .dec = dec,
-      .cs = {
-         .buf = cmd->cmd_buffer,
-         .max_dw = decoder->max_create_cmd_dw,
-      }
-   };
+   struct cmd_buffer cmd_buf = {.dec = dec,
+                                .cs = {
+                                   .buf = cmd->cmd_buffer,
+                                   .max_dw = decoder->max_create_cmd_dw,
+                                }};
 
    struct ruvd_msg *msg = (struct ruvd_msg *)emb;
    memset(msg, 0, sizeof(*msg));
@@ -229,13 +230,11 @@ uvd_build_destroy_cmd(struct ac_video_dec *decoder, struct ac_video_dec_destroy_
    msg->msg_type = RUVD_MSG_DESTROY;
    msg->stream_handle = dec->stream_handle;
 
-   struct cmd_buffer cmd_buf = {
-      .dec = dec,
-      .cs = {
-         .buf = cmd->cmd_buffer,
-         .max_dw = decoder->max_destroy_cmd_dw,
-      }
-   };
+   struct cmd_buffer cmd_buf = {.dec = dec,
+                                .cs = {
+                                   .buf = cmd->cmd_buffer,
+                                   .max_dw = decoder->max_destroy_cmd_dw,
+                                }};
 
    send_cmd(&cmd_buf, RUVD_CMD_MSG_BUFFER, cmd->embedded_va);
 
@@ -244,7 +243,8 @@ uvd_build_destroy_cmd(struct ac_video_dec *decoder, struct ac_video_dec_destroy_
 }
 
 static uint32_t
-build_avc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, struct ruvd_h264 *codec)
+build_avc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
+              struct ruvd_h264 *codec)
 {
    struct ac_video_dec_avc *avc = &cmd->codec_param.avc;
    struct ruvd_h264 msg = {0};
@@ -320,7 +320,8 @@ build_avc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, s
 }
 
 static uint32_t
-build_hevc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, struct ruvd_h265 *codec)
+build_hevc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
+               struct ruvd_h265 *codec)
 {
    struct ac_video_dec_hevc *hevc = &cmd->codec_param.hevc;
    struct ruvd_hevc_its *its = cmd_buf->it_probs_ptr;
@@ -372,8 +373,10 @@ build_hevc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, 
    msg.max_transform_hierarchy_depth_intra = hevc->max_transform_hierarchy_depth_intra;
    msg.pcm_sample_bit_depth_luma_minus1 = hevc->pcm_sample_bit_depth_luma_minus1;
    msg.pcm_sample_bit_depth_chroma_minus1 = hevc->pcm_sample_bit_depth_chroma_minus1;
-   msg.log2_min_pcm_luma_coding_block_size_minus3 = hevc->log2_min_pcm_luma_coding_block_size_minus3;
-   msg.log2_diff_max_min_pcm_luma_coding_block_size = hevc->log2_diff_max_min_pcm_luma_coding_block_size;
+   msg.log2_min_pcm_luma_coding_block_size_minus3 =
+      hevc->log2_min_pcm_luma_coding_block_size_minus3;
+   msg.log2_diff_max_min_pcm_luma_coding_block_size =
+      hevc->log2_diff_max_min_pcm_luma_coding_block_size;
    msg.num_extra_slice_header_bits = hevc->num_extra_slice_header_bits;
    msg.num_short_term_ref_pic_sets = hevc->num_short_term_ref_pic_sets;
    msg.num_long_term_ref_pic_sps = hevc->num_long_term_ref_pics_sps;
@@ -432,15 +435,18 @@ build_hevc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, 
 }
 
 static uint32_t
-build_mpeg2_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, struct ruvd_mpeg2 *codec)
+build_mpeg2_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
+                struct ruvd_mpeg2 *codec)
 {
    struct ac_video_dec_mpeg2 *mpeg2 = &cmd->codec_param.mpeg2;
    struct ruvd_mpeg2 msg = {0};
 
    msg.load_intra_quantiser_matrix = mpeg2->load_intra_quantiser_matrix;
    msg.load_nonintra_quantiser_matrix = mpeg2->load_nonintra_quantiser_matrix;
-   memcpy(msg.intra_quantiser_matrix, mpeg2->intra_quantiser_matrix, sizeof(msg.intra_quantiser_matrix));
-   memcpy(msg.nonintra_quantiser_matrix, mpeg2->nonintra_quantiser_matrix, sizeof(msg.nonintra_quantiser_matrix));
+   memcpy(msg.intra_quantiser_matrix, mpeg2->intra_quantiser_matrix,
+          sizeof(msg.intra_quantiser_matrix));
+   memcpy(msg.nonintra_quantiser_matrix, mpeg2->nonintra_quantiser_matrix,
+          sizeof(msg.nonintra_quantiser_matrix));
    msg.chroma_format = 1;
    msg.picture_coding_type = mpeg2->picture_coding_type;
    memcpy(msg.f_code, mpeg2->f_code, sizeof(msg.f_code));
@@ -458,7 +464,8 @@ build_mpeg2_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
 }
 
 static uint32_t
-build_vc1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, struct ruvd_vc1 *codec)
+build_vc1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
+              struct ruvd_vc1 *codec)
 {
    struct ac_video_dec_vc1 *vc1 = &cmd->codec_param.vc1;
    struct ruvd_vc1 msg = {0};
@@ -501,8 +508,7 @@ build_vc1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, s
  * Apply tiling settings to a UVD decode message on GFX6-8.
  */
 static void
-uvd_msg_apply_tiling_gfx6(struct ruvd_msg *msg,
-                          const struct ac_uvd_decoder *const dec,
+uvd_msg_apply_tiling_gfx6(struct ruvd_msg *msg, const struct ac_uvd_decoder *const dec,
                           const struct radeon_surf *const surf_y,
                           const struct radeon_surf *const surf_uv)
 {
@@ -514,8 +520,7 @@ uvd_msg_apply_tiling_gfx6(struct ruvd_msg *msg,
    if (surf_mode == RADEON_SURF_MODE_1D) {
       msg->body.decode.dt_tiling_mode = RUVD_TILE_8X8;
       msg->body.decode.dt_array_mode = RUVD_ARRAY_MODE_1D_THIN;
-      msg->body.decode.dt_surf_tile_config =
-         RUVD_MICRO_TILE_MODE(surf_y->micro_tile_mode);
+      msg->body.decode.dt_surf_tile_config = RUVD_MICRO_TILE_MODE(surf_y->micro_tile_mode);
    } else if (surf_mode == RADEON_SURF_MODE_2D) {
       msg->body.decode.dt_tiling_mode = RUVD_TILE_8X8;
       msg->body.decode.dt_array_mode = RUVD_ARRAY_MODE_2D_THIN;
@@ -552,8 +557,7 @@ uvd_msg_apply_tiling_gfx6(struct ruvd_msg *msg,
    }
 
    if (surf_mode == RADEON_SURF_MODE_1D) {
-      msg->body.decode.dt_uv_surf_tile_config =
-         RUVD_MICRO_TILE_MODE(surf_uv->micro_tile_mode);
+      msg->body.decode.dt_uv_surf_tile_config = RUVD_MICRO_TILE_MODE(surf_uv->micro_tile_mode);
    } else if (surf_mode == RADEON_SURF_MODE_2D) {
       msg->body.decode.dt_uv_surf_tile_config =
          RUVD_MICRO_TILE_MODE(surf_uv->micro_tile_mode) |
@@ -605,13 +609,15 @@ uvd_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
       dt_uv_pitch = surf_uv ? surf_uv->u.gfx9.surf_pitch : 0;
       msg->body.decode.dt_wa_chroma_bottom_offset = surf_y->u.gfx9.swizzle_mode;
       msg->body.decode.dt_luma_top_offset = 0;
-      msg->body.decode.dt_chroma_top_offset = cmd->decode_surface.planes[1].va - cmd->decode_surface.planes[0].va;
+      msg->body.decode.dt_chroma_top_offset =
+         cmd->decode_surface.planes[1].va - cmd->decode_surface.planes[0].va;
    } else {
       dt_pitch = surf_y->u.legacy.level[0].nblk_x * surf_y->blk_w;
       dt_uv_pitch = surf_uv ? surf_uv->u.legacy.level[0].nblk_x * surf_uv->blk_w : 0;
       msg->body.decode.dt_luma_top_offset = 0;
       if (dec->is_amdgpu)
-         msg->body.decode.dt_chroma_top_offset = cmd->decode_surface.planes[1].va - cmd->decode_surface.planes[0].va;
+         msg->body.decode.dt_chroma_top_offset =
+            cmd->decode_surface.planes[1].va - cmd->decode_surface.planes[0].va;
       else
          msg->body.decode.dt_chroma_top_offset = cmd->decode_surface.planes[1].va;
 
@@ -629,10 +635,11 @@ uvd_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
 
    struct cmd_buffer cmd_buf = {
       .dec = dec,
-      .cs = {
-         .buf = cmd->cmd_buffer,
-         .max_dw = decoder->max_decode_cmd_dw,
-      },
+      .cs =
+         {
+            .buf = cmd->cmd_buffer,
+            .max_dw = decoder->max_decode_cmd_dw,
+         },
       .it_probs_ptr = emb + dec->it_probs_offset,
    };
 
@@ -733,11 +740,11 @@ ac_uvd_dec_dpb_size(const struct radeon_info *info, struct ac_video_dec_session_
 
    case AC_VIDEO_CODEC_HEVC:
       if (param->max_bit_depth == 10) {
-         return align((align(width, dpb_alignment) *
-                align(height, dpb_alignment) * 9) / 4, 256) * max_references;
+         return align((align(width, dpb_alignment) * align(height, dpb_alignment) * 9) / 4, 256) *
+                max_references;
       }
-      return align((align(width, dpb_alignment) *
-             align(height, dpb_alignment) * 3) / 2, 256) * max_references;
+      return align((align(width, dpb_alignment) * align(height, dpb_alignment) * 3) / 2, 256) *
+             max_references;
 
    case AC_VIDEO_CODEC_MPEG2:
       return image_size * 6;
@@ -767,7 +774,8 @@ ac_uvd_dec_dpb_alignment(const struct radeon_info *info, struct ac_video_dec_ses
 }
 
 struct ac_video_dec *
-ac_uvd_create_video_decoder(const struct radeon_info *info, struct ac_video_dec_session_param *param)
+ac_uvd_create_video_decoder(const struct radeon_info *info,
+                            struct ac_video_dec_session_param *param)
 {
    struct ac_uvd_decoder *dec = CALLOC_STRUCT(ac_uvd_decoder);
    if (!dec)

@@ -40,12 +40,14 @@ radv_calculate_lds_size(const struct radv_shader_info *radv, const enum amd_gfx_
 
 static inline void
 radv_aco_convert_shader_info(struct aco_shader_info *aco_info, const struct radv_shader_info *radv,
-                             const struct radv_shader_args *radv_args, const struct radv_compiler_info *compiler_info)
+                             const struct radv_shader_args *radv_args,
+                             const struct radv_compiler_info *compiler_info)
 {
    bool ngg_wave_id_en = radv->ngg_wave_id_en;
    /* Separately compiled shader, where the next stage might use NGG streamout. */
    ngg_wave_id_en |= radv->is_ngg && radv->merged_shader_compiled_separately &&
-                     radv->next_stage == MESA_SHADER_GEOMETRY && compiler_info->ac->gfx_level >= GFX11;
+                     radv->next_stage == MESA_SHADER_GEOMETRY &&
+                     compiler_info->ac->gfx_level >= GFX11;
 
    ASSIGN_FIELD(wave_size);
    ASSIGN_FIELD(workgroup_size);
@@ -66,13 +68,14 @@ radv_aco_convert_shader_info(struct aco_shader_info *aco_info, const struct radv
    aco_info->epilog_pc = radv_args->epilog_pc;
    aco_info->hw_stage = radv_select_hw_stage(radv, compiler_info->ac->gfx_level);
    aco_info->next_stage_pc = radv_args->next_stage_pc;
-   aco_info->schedule_ngg_pos_exports =
-      compiler_info->ac->gfx_level < GFX11 && radv->has_ngg_culling && radv->has_ngg_early_prim_export;
+   aco_info->schedule_ngg_pos_exports = compiler_info->ac->gfx_level < GFX11 &&
+                                        radv->has_ngg_culling && radv->has_ngg_early_prim_export;
    aco_info->lds_size = radv_calculate_lds_size(radv, compiler_info->ac->gfx_level);
 }
 
 static inline void
-radv_aco_convert_vs_prolog_key(struct aco_vs_prolog_info *aco_info, const struct radv_vs_prolog_key *radv,
+radv_aco_convert_vs_prolog_key(struct aco_vs_prolog_info *aco_info,
+                               const struct radv_vs_prolog_key *radv,
                                const struct radv_shader_args *radv_args)
 {
    ASSIGN_FIELD(instance_rate_inputs);
@@ -92,7 +95,8 @@ radv_aco_convert_vs_prolog_key(struct aco_vs_prolog_info *aco_info, const struct
 }
 
 static inline void
-radv_aco_convert_ps_epilog_key(struct aco_ps_epilog_info *aco_info, const struct radv_ps_epilog_key *radv,
+radv_aco_convert_ps_epilog_key(struct aco_ps_epilog_info *aco_info,
+                               const struct radv_ps_epilog_key *radv,
                                const struct radv_shader_args *radv_args)
 {
    ASSIGN_FIELD(spi_shader_col_format);

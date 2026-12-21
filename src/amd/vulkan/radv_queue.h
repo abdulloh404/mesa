@@ -104,7 +104,7 @@ radv_queue_device(const struct radv_queue *queue)
    return (struct radv_device *)queue->vk.base.device;
 }
 
-#define radv_queue_set_lost(queue, ...)                                                                                \
+#define radv_queue_set_lost(queue, ...)                                                            \
    (radv_queue_handle_fault_state((queue)), vk_queue_set_lost(&(queue)->vk, __VA_ARGS__))
 
 void radv_queue_handle_fault_state(struct radv_queue *queue);
@@ -120,7 +120,8 @@ VkResult radv_queue_init_emulated(struct radv_device *device, struct radv_queue 
 
 void radv_queue_finish(struct radv_queue *queue);
 
-enum radeon_ctx_priority radv_get_queue_global_priority(const VkDeviceQueueGlobalPriorityCreateInfo *pObj);
+enum radeon_ctx_priority
+radv_get_queue_global_priority(const VkDeviceQueueGlobalPriorityCreateInfo *pObj);
 
 void radv_emit_graphics(struct radv_device *device, struct radv_cmd_stream *cs);
 
@@ -128,7 +129,8 @@ bool radv_queue_internal_submit(struct radv_queue *queue, struct ac_cmdbuf *cs);
 
 enum amd_ip_type radv_queue_ring(const struct radv_queue *queue);
 
-enum amd_ip_type radv_queue_family_to_ring(const struct radv_physical_device *dev, enum radv_queue_family f);
+enum amd_ip_type radv_queue_family_to_ring(const struct radv_physical_device *dev,
+                                           enum radv_queue_family f);
 
 static inline enum radeon_ctx_priority
 vk_to_radeon_priority(VkQueueGlobalPriority priority)

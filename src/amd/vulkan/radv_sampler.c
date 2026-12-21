@@ -66,9 +66,11 @@ radv_tex_filter(VkFilter filter, unsigned max_ansio)
 {
    switch (filter) {
    case VK_FILTER_NEAREST:
-      return (max_ansio > 1 ? V_008F38_SQ_TEX_XY_FILTER_ANISO_POINT : V_008F38_SQ_TEX_XY_FILTER_POINT);
+      return (max_ansio > 1 ? V_008F38_SQ_TEX_XY_FILTER_ANISO_POINT
+                            : V_008F38_SQ_TEX_XY_FILTER_POINT);
    case VK_FILTER_LINEAR:
-      return (max_ansio > 1 ? V_008F38_SQ_TEX_XY_FILTER_ANISO_BILINEAR : V_008F38_SQ_TEX_XY_FILTER_BILINEAR);
+      return (max_ansio > 1 ? V_008F38_SQ_TEX_XY_FILTER_ANISO_BILINEAR
+                            : V_008F38_SQ_TEX_XY_FILTER_BILINEAR);
    default:
       UNREACHABLE("illegal texture filter");
    }
@@ -132,7 +134,8 @@ radv_tex_filter_mode(VkSamplerReductionMode mode)
 }
 
 static uint32_t
-radv_get_max_anisotropy(const struct radv_compiler_info *compiler_info, const struct vk_sampler_state *sampler_state)
+radv_get_max_anisotropy(const struct radv_compiler_info *compiler_info,
+                        const struct vk_sampler_state *sampler_state)
 {
    if (compiler_info->key.force_aniso >= 0)
       return compiler_info->key.force_aniso;
@@ -146,15 +149,17 @@ radv_get_max_anisotropy(const struct radv_compiler_info *compiler_info, const st
 static VkBorderColor
 radv_get_border_color(const struct vk_sampler_state *sampler_state)
 {
-   const bool uses_border_color = sampler_state->address_mode_u == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
-                                  sampler_state->address_mode_v == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
-                                  sampler_state->address_mode_w == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+   const bool uses_border_color =
+      sampler_state->address_mode_u == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
+      sampler_state->address_mode_v == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
+      sampler_state->address_mode_w == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
 
    return uses_border_color ? sampler_state->border_color : VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
 }
 
 static VkResult
-radv_register_border_color(struct radv_device *device, VkClearColorValue value, bool request_index, uint32_t *index)
+radv_register_border_color(struct radv_device *device, VkClearColorValue value, bool request_index,
+                           uint32_t *index)
 {
    VkResult result = VK_SUCCESS;
 
@@ -182,7 +187,8 @@ radv_register_border_color(struct radv_device *device, VkClearColorValue value, 
    }
 
    /* Copy to the GPU wrt endian-ness. */
-   util_memcpy_cpu_to_le32(&device->border_color_data.colors_gpu_ptr[*index], &value, sizeof(VkClearColorValue));
+   util_memcpy_cpu_to_le32(&device->border_color_data.colors_gpu_ptr[*index], &value,
+                           sizeof(VkClearColorValue));
    device->border_color_data.used[*index] = true;
 
 exit:
@@ -208,19 +214,22 @@ radv_make_sampler_descriptor(const struct radv_compiler_info *compiler_info,
    const uint32_t max_aniso_ratio = radv_tex_aniso_filter(max_aniso);
    const unsigned filter_mode = radv_tex_filter_mode(sampler_state->reduction_mode);
    unsigned depth_compare_func = V_008F30_SQ_TEX_DEPTH_COMPARE_NEVER;
-   const bool trunc_coord =
-      ((sampler_state->min_filter == VK_FILTER_NEAREST && sampler_state->mag_filter == VK_FILTER_NEAREST) ||
-       compiler_info->ac->conformant_trunc_coord) &&
-      !compiler_info->key.disable_trunc_coord;
+   const bool trunc_coord = ((sampler_state->min_filter == VK_FILTER_NEAREST &&
+                              sampler_state->mag_filter == VK_FILTER_NEAREST) ||
+                             compiler_info->ac->conformant_trunc_coord) &&
+                            !compiler_info->key.disable_trunc_coord;
    const VkBorderColor border_color = radv_get_border_color(sampler_state);
-   const bool disable_cube_wrap = sampler_state->flags & VK_SAMPLER_CREATE_NON_SEAMLESS_CUBE_MAP_BIT_EXT;
+   const bool disable_cube_wrap =
+      sampler_state->flags & VK_SAMPLER_CREATE_NON_SEAMLESS_CUBE_MAP_BIT_EXT;
 
    if (sampler_state->compare_enable)
       depth_compare_func = radv_tex_compare(sampler_state->compare_op);
 
    /* If we don't have a custom color, set the ptr to 0 */
    const uint32_t border_color_ptr =
-      sampler_state->border_color_index != MESA_VK_MAX_CUSTOM_BORDER_COLOR ? sampler_state->border_color_index : 0;
+      sampler_state->border_color_index != MESA_VK_MAX_CUSTOM_BORDER_COLOR
+         ? sampler_state->border_color_index
+         : 0;
 
    struct ac_sampler_state ac_state = {
       .address_mode_u = radv_tex_wrap(sampler_state->address_mode_u),
@@ -247,7 +256,8 @@ radv_make_sampler_descriptor(const struct radv_compiler_info *compiler_info,
 }
 
 VkResult
-radv_sampler_init(struct radv_device *device, struct radv_sampler *sampler, const VkSamplerCreateInfo *pCreateInfo)
+radv_sampler_init(struct radv_device *device, struct radv_sampler *sampler,
+                  const VkSamplerCreateInfo *pCreateInfo)
 {
    vk_sampler_init(&device->vk, &sampler->vk, pCreateInfo);
 
@@ -268,15 +278,15 @@ radv_sampler_init(struct radv_device *device, struct radv_sampler *sampler, cons
          bool request_index = false;
          VkResult result;
 
-         const VkOpaqueCaptureDescriptorDataCreateInfoEXT *opaque_info =
-            vk_find_struct_const(pCreateInfo->pNext, OPAQUE_CAPTURE_DESCRIPTOR_DATA_CREATE_INFO_EXT);
+         const VkOpaqueCaptureDescriptorDataCreateInfoEXT *opaque_info = vk_find_struct_const(
+            pCreateInfo->pNext, OPAQUE_CAPTURE_DESCRIPTOR_DATA_CREATE_INFO_EXT);
          if (opaque_info) {
             request_index = true;
             border_color_index = *((const uint32_t *)opaque_info->opaqueCaptureDescriptorData);
          }
 
-         result =
-            radv_register_border_color(device, sampler->vk.border_color_value, request_index, &border_color_index);
+         result = radv_register_border_color(device, sampler->vk.border_color_value, request_index,
+                                             &border_color_index);
          if (result != VK_SUCCESS)
             return result == VK_ERROR_TOO_MANY_OBJECTS ? VK_ERROR_UNKNOWN : result;
 
@@ -291,7 +301,8 @@ radv_sampler_init(struct radv_device *device, struct radv_sampler *sampler, cons
 }
 
 static void
-radv_destroy_sampler(struct radv_device *device, const VkAllocationCallbacks *pAllocator, struct radv_sampler *sampler)
+radv_destroy_sampler(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
+                     struct radv_sampler *sampler)
 {
    radv_sampler_finish(device, sampler);
    vk_free2(&device->vk.alloc, pAllocator, sampler);
@@ -300,21 +311,23 @@ radv_destroy_sampler(struct radv_device *device, const VkAllocationCallbacks *pA
 void
 radv_sampler_finish(struct radv_device *device, struct radv_sampler *sampler)
 {
-   if (sampler->border_color_index != RADV_BORDER_COLOR_COUNT && !sampler->border_color_index_from_user)
+   if (sampler->border_color_index != RADV_BORDER_COLOR_COUNT &&
+       !sampler->border_color_index_from_user)
       radv_unregister_border_color(device, sampler->border_color_index);
 
    vk_sampler_finish(&sampler->vk);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_CreateSampler(VkDevice _device, const VkSamplerCreateInfo *pCreateInfo, const VkAllocationCallbacks *pAllocator,
-                   VkSampler *pSampler)
+radv_CreateSampler(VkDevice _device, const VkSamplerCreateInfo *pCreateInfo,
+                   const VkAllocationCallbacks *pAllocator, VkSampler *pSampler)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    struct radv_sampler *sampler;
    VkResult result;
 
-   sampler = vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*sampler), 8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+   sampler = vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*sampler), 8,
+                        VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
    if (!sampler)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
@@ -342,7 +355,8 @@ radv_DestroySampler(VkDevice _device, VkSampler _sampler, const VkAllocationCall
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_GetSamplerOpaqueCaptureDescriptorDataEXT(VkDevice _device, const VkSamplerCaptureDescriptorDataInfoEXT *pInfo,
+radv_GetSamplerOpaqueCaptureDescriptorDataEXT(VkDevice _device,
+                                              const VkSamplerCaptureDescriptorDataInfoEXT *pInfo,
                                               void *pData)
 {
    VK_FROM_HANDLE(radv_sampler, sampler, pInfo->sampler);
@@ -352,7 +366,8 @@ radv_GetSamplerOpaqueCaptureDescriptorDataEXT(VkDevice _device, const VkSamplerC
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_RegisterCustomBorderColorEXT(VkDevice _device, const VkSamplerCustomBorderColorCreateInfoEXT *pBorderColor,
+radv_RegisterCustomBorderColorEXT(VkDevice _device,
+                                  const VkSamplerCustomBorderColorCreateInfoEXT *pBorderColor,
                                   VkBool32 requestIndex, uint32_t *pIndex)
 {
    VK_FROM_HANDLE(radv_device, device, _device);

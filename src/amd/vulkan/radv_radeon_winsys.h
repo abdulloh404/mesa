@@ -99,9 +99,12 @@ enum radeon_value_id {
 #define RADEON_SURF_MODE_MASK     0xFF
 #define RADEON_SURF_MODE_SHIFT    8
 
-#define RADEON_SURF_GET(v, field) (((v) >> RADEON_SURF_##field##_SHIFT) & RADEON_SURF_##field##_MASK)
-#define RADEON_SURF_SET(v, field) (((v) & RADEON_SURF_##field##_MASK) << RADEON_SURF_##field##_SHIFT)
-#define RADEON_SURF_CLR(v, field) ((v) & ~(RADEON_SURF_##field##_MASK << RADEON_SURF_##field##_SHIFT))
+#define RADEON_SURF_GET(v, field)                                                                  \
+   (((v) >> RADEON_SURF_##field##_SHIFT) & RADEON_SURF_##field##_MASK)
+#define RADEON_SURF_SET(v, field)                                                                  \
+   (((v) & RADEON_SURF_##field##_MASK) << RADEON_SURF_##field##_SHIFT)
+#define RADEON_SURF_CLR(v, field)                                                                  \
+   ((v) & ~(RADEON_SURF_##field##_MASK << RADEON_SURF_##field##_SHIFT))
 
 enum radeon_bo_layout {
    RADEON_LAYOUT_LINEAR = 0,
@@ -230,48 +233,59 @@ struct radeon_winsys {
 
    uint64_t (*query_value)(struct radeon_winsys *ws, enum radeon_value_id value);
 
-   bool (*read_registers)(struct radeon_winsys *ws, unsigned reg_offset, unsigned num_registers, uint32_t *out);
+   bool (*read_registers)(struct radeon_winsys *ws, unsigned reg_offset, unsigned num_registers,
+                          uint32_t *out);
 
-   bool (*query_gpuvm_fault)(struct radeon_winsys *ws, struct radv_winsys_gpuvm_fault_info *fault_info);
+   bool (*query_gpuvm_fault)(struct radeon_winsys *ws,
+                             struct radv_winsys_gpuvm_fault_info *fault_info);
 
-   VkResult (*buffer_create)(struct radeon_winsys *ws, uint64_t size, unsigned alignment, enum radeon_bo_domain domain,
-                             enum radeon_bo_flag flags, unsigned priority, uint64_t address,
-                             struct radeon_winsys_bo **out_bo);
+   VkResult (*buffer_create)(struct radeon_winsys *ws, uint64_t size, unsigned alignment,
+                             enum radeon_bo_domain domain, enum radeon_bo_flag flags,
+                             unsigned priority, uint64_t address, struct radeon_winsys_bo **out_bo);
 
    void (*buffer_destroy)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo);
-   void *(*buffer_map)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, bool use_fixed_addr, void *fixed_addr);
+   void *(*buffer_map)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, bool use_fixed_addr,
+                       void *fixed_addr);
 
-   VkResult (*buffer_from_ptr)(struct radeon_winsys *ws, void *pointer, uint64_t size, unsigned priority,
-                               struct radeon_winsys_bo **out_bo);
+   VkResult (*buffer_from_ptr)(struct radeon_winsys *ws, void *pointer, uint64_t size,
+                               unsigned priority, struct radeon_winsys_bo **out_bo);
 
-   VkResult (*buffer_from_fd)(struct radeon_winsys *ws, int fd, enum radeon_bo_flag flags, unsigned priority,
-                              struct radeon_winsys_bo **out_bo, uint64_t *alloc_size);
+   VkResult (*buffer_from_fd)(struct radeon_winsys *ws, int fd, enum radeon_bo_flag flags,
+                              unsigned priority, struct radeon_winsys_bo **out_bo,
+                              uint64_t *alloc_size);
 
    bool (*buffer_get_fd)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, int *fd);
 
-   bool (*buffer_get_flags_from_fd)(struct radeon_winsys *ws, int fd, enum radeon_bo_domain *domains,
-                                    enum radeon_bo_flag *flags);
+   bool (*buffer_get_flags_from_fd)(struct radeon_winsys *ws, int fd,
+                                    enum radeon_bo_domain *domains, enum radeon_bo_flag *flags);
 
    bool (*buffer_unmap)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, bool replace);
 
-   bool (*buffer_set_metadata)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, struct radeon_bo_metadata *md);
-   bool (*buffer_get_metadata)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, struct radeon_bo_metadata *md);
+   bool (*buffer_set_metadata)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo,
+                               struct radeon_bo_metadata *md);
+   bool (*buffer_get_metadata)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo,
+                               struct radeon_bo_metadata *md);
 
-   VkResult (*buffer_virtual_bind)(struct radeon_winsys *ws, struct radeon_winsys_bo *parent, uint64_t offset,
-                                   uint64_t size, struct radeon_winsys_bo *bo, uint64_t bo_offset);
+   VkResult (*buffer_virtual_bind)(struct radeon_winsys *ws, struct radeon_winsys_bo *parent,
+                                   uint64_t offset, uint64_t size, struct radeon_winsys_bo *bo,
+                                   uint64_t bo_offset);
 
-   VkResult (*buffer_make_resident)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, bool resident);
+   VkResult (*buffer_make_resident)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo,
+                                    bool resident);
 
-   VkResult (*ctx_create)(struct radeon_winsys *ws, enum radeon_ctx_priority priority, struct radeon_winsys_ctx **ctx);
+   VkResult (*ctx_create)(struct radeon_winsys *ws, enum radeon_ctx_priority priority,
+                          struct radeon_winsys_ctx **ctx);
    void (*ctx_destroy)(struct radeon_winsys_ctx *ctx);
 
-   bool (*ctx_wait_idle)(struct radeon_winsys_ctx *ctx, enum amd_ip_type amd_ip_type, int ring_index);
+   bool (*ctx_wait_idle)(struct radeon_winsys_ctx *ctx, enum amd_ip_type amd_ip_type,
+                         int ring_index);
 
    int (*ctx_set_pstate)(struct radeon_winsys_ctx *ctx, uint32_t pstate, uint64_t timeout);
 
    enum radeon_bo_domain (*cs_domain)(const struct radeon_winsys *ws);
 
-   struct ac_cmdbuf *(*cs_create)(struct radeon_winsys *ws, enum amd_ip_type amd_ip_type, bool is_secondary);
+   struct ac_cmdbuf *(*cs_create)(struct radeon_winsys *ws, enum amd_ip_type amd_ip_type,
+                                  bool is_secondary);
 
    void (*cs_destroy)(struct ac_cmdbuf *cs);
 
@@ -288,18 +302,20 @@ struct radeon_winsys {
    void (*cs_set_last_cp_dma_header)(struct ac_cmdbuf *cs, uint32_t *ib_ptr);
    uint32_t *(*cs_get_last_cp_dma_header)(struct ac_cmdbuf *cs);
 
-   VkResult (*cs_submit)(struct radeon_winsys_ctx *ctx, const struct radv_winsys_submit_info *submit,
-                         uint32_t wait_count, const struct vk_sync_wait *waits, uint32_t signal_count,
+   VkResult (*cs_submit)(struct radeon_winsys_ctx *ctx,
+                         const struct radv_winsys_submit_info *submit, uint32_t wait_count,
+                         const struct vk_sync_wait *waits, uint32_t signal_count,
                          const struct vk_sync_signal *signals);
 
    void (*cs_add_buffer)(struct ac_cmdbuf *cs, struct radeon_winsys_bo *bo);
 
    void (*cs_execute_secondary)(struct ac_cmdbuf *parent, struct ac_cmdbuf *child, bool allow_ib2);
 
-   void (*cs_execute_ib)(struct ac_cmdbuf *cs, struct radeon_winsys_bo *bo, const uint64_t va, const uint32_t cdw,
-                         const bool predicate);
+   void (*cs_execute_ib)(struct ac_cmdbuf *cs, struct radeon_winsys_bo *bo, const uint64_t va,
+                         const uint32_t cdw, const bool predicate);
 
-   void (*cs_chain_dgc_ib)(struct ac_cmdbuf *cs, uint64_t va, uint32_t cdw, uint64_t trailer_va, const bool predicate);
+   void (*cs_chain_dgc_ib)(struct ac_cmdbuf *cs, uint64_t va, uint32_t cdw, uint64_t trailer_va,
+                           const bool predicate);
 
    void (*cs_dump)(struct ac_cmdbuf *cs, FILE *file, const int *trace_ids, int trace_id_count,
                    enum radv_cs_dump_type type);
@@ -318,8 +334,9 @@ struct radeon_winsys {
 
    struct util_sync_provider *(*get_sync_provider)(struct radeon_winsys *ws);
 
-   VkResult (*copy_sync_payloads)(struct vk_device *device, uint32_t wait_count, const struct vk_sync_wait *waits,
-                                  uint32_t signal_count, const struct vk_sync_signal *signals);
+   VkResult (*copy_sync_payloads)(struct vk_device *device, uint32_t wait_count,
+                                  const struct vk_sync_wait *waits, uint32_t signal_count,
+                                  const struct vk_sync_signal *signals);
 
    int (*reserve_vmid)(struct radeon_winsys *ws);
    void (*unreserve_vmid)(struct radeon_winsys *ws);

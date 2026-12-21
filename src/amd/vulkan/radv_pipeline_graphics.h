@@ -56,7 +56,8 @@ struct radv_graphics_pipeline {
    /* Whether the pipeline uses a VRS attachment. */
    bool uses_vrs_attachment;
 
-   /* Whether depth/stencil states must be ignored because the pipeline has no depth/stencil attachments. */
+   /* Whether depth/stencil states must be ignored because the pipeline has no depth/stencil
+    * attachments. */
    bool ignore_ds_state;
 
    /* Whether the pipeline imported binaries. */
@@ -103,9 +104,11 @@ radv_pipeline_has_stage(const struct radv_graphics_pipeline *pipeline, mesa_shad
    return pipeline->base.shaders[stage];
 }
 
-void radv_destroy_graphics_pipeline(struct radv_device *device, struct radv_graphics_pipeline *pipeline);
+void radv_destroy_graphics_pipeline(struct radv_device *device,
+                                    struct radv_graphics_pipeline *pipeline);
 
-void radv_destroy_graphics_lib_pipeline(struct radv_device *device, struct radv_graphics_lib_pipeline *pipeline);
+void radv_destroy_graphics_lib_pipeline(struct radv_device *device,
+                                        struct radv_graphics_lib_pipeline *pipeline);
 
 struct radv_graphics_pipeline_key {
    struct radv_graphics_state_key gfx_state;
@@ -128,13 +131,15 @@ struct radv_graphics_pipeline_state {
    blake3_hash libs_blake3;
 };
 
-void radv_graphics_pipeline_hash(const struct radv_device *device, const struct radv_graphics_pipeline_state *gfx_state,
+void radv_graphics_pipeline_hash(const struct radv_device *device,
+                                 const struct radv_graphics_pipeline_state *gfx_state,
                                  unsigned char *hash);
 
 VkResult radv_generate_graphics_pipeline_state(struct radv_device *device,
                                                const VkGraphicsPipelineCreateInfo *pCreateInfo,
                                                struct radv_graphics_pipeline_state *gfx_state);
 
-void radv_graphics_pipeline_state_finish(struct radv_device *device, struct radv_graphics_pipeline_state *gfx_state);
+void radv_graphics_pipeline_state_finish(struct radv_device *device,
+                                         struct radv_graphics_pipeline_state *gfx_state);
 
 #endif /* RADV_PIPELINE_GRAPHICS_H */

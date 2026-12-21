@@ -4,8 +4,8 @@
  */
 
 #include <stdbool.h>
-#include <stdint.h>
 #include <stddef.h>
+#include <stdint.h>
 #include "common/amd_family.h"
 #include "drm-uapi/amdgpu_drm.h"
 

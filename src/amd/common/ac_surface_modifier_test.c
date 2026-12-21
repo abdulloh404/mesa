@@ -1,4 +1,4 @@
- /* Make the test not meaningless when asserts are disabled. */
+/* Make the test not meaningless when asserts are disabled. */
 #undef NDEBUG
 
 #include <assert.h>
@@ -8,13 +8,13 @@
 
 #include "drm-uapi/drm_fourcc.h"
 
-#include "ac_surface.h"
+#include "addrlib/inc/addrinterface.h"
 #include "util/format/u_format.h"
 #include "util/macros.h"
+#include "util/mesa-blake3.h"
 #include "util/u_math.h"
 #include "util/u_vector.h"
-#include "util/mesa-blake3.h"
-#include "addrlib/inc/addrinterface.h"
+#include "ac_surface.h"
 
 #include "ac_surface_test.h"
 
@@ -41,7 +41,7 @@ struct test_entry {
    unsigned char hash[BLAKE3_KEY_LEN];
 
    /* u_vector requires power of two sizing */
-   char padding[sizeof(void*) == 8 ? 0 : 4];
+   char padding[sizeof(void *) == 8 ? 0 : 4];
 };
 
 static uint64_t
@@ -63,11 +63,10 @@ block_count(unsigned w, unsigned h, unsigned elem_bits, unsigned block_bits,
    return ((uint64_t)w * h) >> align_bits;
 }
 
-
 static ADDR2_COMPUTE_DCC_ADDRFROMCOORD_INPUT
-gfx9_get_addr_from_coord_base(ADDR_HANDLE addrlib, const struct radeon_surf *surf,
-                              unsigned w, unsigned h, enum pipe_format format,
-                              bool rb_aligned, bool pipe_aligned)
+gfx9_get_addr_from_coord_base(ADDR_HANDLE addrlib, const struct radeon_surf *surf, unsigned w,
+                              unsigned h, enum pipe_format format, bool rb_aligned,
+                              bool pipe_aligned)
 {
    ADDR2_COMPUTE_DCCINFO_INPUT din = {0};
    ADDR2_COMPUTE_DCCINFO_OUTPUT dout = {0};
@@ -104,15 +103,15 @@ gfx9_get_addr_from_coord_base(ADDR_HANDLE addrlib, const struct radeon_surf *sur
    dcc_input.compressBlkWidth = dout.compressBlkWidth;
    dcc_input.compressBlkHeight = dout.compressBlkHeight;
    dcc_input.compressBlkDepth = dout.compressBlkDepth;
-   dcc_input.metaBlkWidth     = dout.metaBlkWidth;
-   dcc_input.metaBlkHeight    = dout.metaBlkHeight;
-   dcc_input.metaBlkDepth     = dout.metaBlkDepth;
+   dcc_input.metaBlkWidth = dout.metaBlkWidth;
+   dcc_input.metaBlkHeight = dout.metaBlkHeight;
+   dcc_input.metaBlkDepth = dout.metaBlkDepth;
    return dcc_input;
 }
 
-static void gfx9_generate_hash(struct ac_addrlib *ac_addrlib,
-                               struct test_entry *entry,
-                               const struct radeon_surf *surf)
+static void
+gfx9_generate_hash(struct ac_addrlib *ac_addrlib, struct test_entry *entry,
+                   const struct radeon_surf *surf)
 {
    ADDR_HANDLE addrlib = ac_addrlib_get_handle(ac_addrlib);
 
@@ -124,7 +123,7 @@ static void gfx9_generate_hash(struct ac_addrlib *ac_addrlib,
    _mesa_blake3_update(&ctx, &surf->meta_offset, sizeof(surf->meta_offset));
    _mesa_blake3_update(&ctx, &surf->display_dcc_offset, sizeof(surf->display_dcc_offset));
    _mesa_blake3_update(&ctx, &surf->u.gfx9.color.display_dcc_pitch_max,
-                     sizeof(surf->u.gfx9.color.display_dcc_pitch_max));
+                       sizeof(surf->u.gfx9.color.display_dcc_pitch_max));
 
    ADDR2_COMPUTE_SURFACE_ADDRFROMCOORD_INPUT input = {0};
    input.size = sizeof(input);
@@ -141,17 +140,15 @@ static void gfx9_generate_hash(struct ac_addrlib *ac_addrlib,
 
    ADDR2_COMPUTE_DCC_ADDRFROMCOORD_INPUT dcc_input = {0};
    if (surf->meta_offset) {
-      dcc_input = gfx9_get_addr_from_coord_base(addrlib, surf, entry->w,
-                                                entry->h, entry->format,
+      dcc_input = gfx9_get_addr_from_coord_base(addrlib, surf, entry->w, entry->h, entry->format,
                                                 surf->u.gfx9.color.dcc.rb_aligned,
                                                 surf->u.gfx9.color.dcc.pipe_aligned);
    }
 
    ADDR2_COMPUTE_DCC_ADDRFROMCOORD_INPUT display_dcc_input = {0};
    if (surf->display_dcc_offset) {
-      display_dcc_input = gfx9_get_addr_from_coord_base(addrlib, surf, entry->w,
-                                                        entry->h, entry->format,
-                                                        false, false);
+      display_dcc_input = gfx9_get_addr_from_coord_base(addrlib, surf, entry->w, entry->h,
+                                                        entry->format, false, false);
    }
 
    for (unsigned i = 0; i < 1000; ++i) {
@@ -200,9 +197,9 @@ static void gfx9_generate_hash(struct ac_addrlib *ac_addrlib,
    _mesa_blake3_final(&ctx, entry->hash);
 }
 
-static void gfx12_generate_hash(struct ac_addrlib *ac_addrlib,
-                                struct test_entry *entry,
-                                const struct radeon_surf *surf)
+static void
+gfx12_generate_hash(struct ac_addrlib *ac_addrlib, struct test_entry *entry,
+                    const struct radeon_surf *surf)
 {
    ADDR_HANDLE addrlib = ac_addrlib_get_handle(ac_addrlib);
 
@@ -215,7 +212,7 @@ static void gfx12_generate_hash(struct ac_addrlib *ac_addrlib,
    _mesa_blake3_update(&ctx, &surf->meta_offset, sizeof(surf->meta_offset));
    _mesa_blake3_update(&ctx, &surf->display_dcc_offset, sizeof(surf->display_dcc_offset));
    _mesa_blake3_update(&ctx, &surf->u.gfx9.color.display_dcc_pitch_max,
-                     sizeof(surf->u.gfx9.color.display_dcc_pitch_max));
+                       sizeof(surf->u.gfx9.color.display_dcc_pitch_max));
 
    ADDR3_COMPUTE_SURFACE_ADDRFROMCOORD_INPUT input = {0};
    input.size = sizeof(input);
@@ -249,52 +246,42 @@ static void gfx12_generate_hash(struct ac_addrlib *ac_addrlib,
    _mesa_blake3_final(&ctx, entry->hash);
 }
 
-static void test_modifier(const struct radeon_info *info,
-                          const char *name,
-                          struct ac_addrlib *addrlib,
-                          uint64_t modifier,
-                          enum pipe_format format,
-                          struct u_vector *test_entries)
+static void
+test_modifier(const struct radeon_info *info, const char *name, struct ac_addrlib *addrlib,
+              uint64_t modifier, enum pipe_format format, struct u_vector *test_entries)
 {
    unsigned elem_bits = util_logbase2(util_format_get_blocksize(format));
    const unsigned dims[][2] = {
-      {1, 1},
-      {1920, 1080},
-      {1366, 768},
-      {3840, 2160},
-      {233, 938},
+      {1, 1}, {1920, 1080}, {1366, 768}, {3840, 2160}, {233, 938},
    };
    for (unsigned i = 0; i < ARRAY_SIZE(dims); ++i) {
-      struct ac_surf_config config = (struct ac_surf_config) {
-         .info = (struct ac_surf_info) {
-            .width = dims[i][0],
-            .height = dims[i][1],
-            .depth = 1,
-            .samples = 1,
-            .storage_samples = 1,
-            .levels = 1,
-            .num_channels = 3,
-            .array_size = 1
-         },
+      struct ac_surf_config config = (struct ac_surf_config){
+         .info = (struct ac_surf_info){.width = dims[i][0],
+                                       .height = dims[i][1],
+                                       .depth = 1,
+                                       .samples = 1,
+                                       .storage_samples = 1,
+                                       .levels = 1,
+                                       .num_channels = 3,
+                                       .array_size = 1},
          .blk_w = 1,
          .blk_h = 1,
          .bpe = util_format_get_blocksize(format),
          .modifier = modifier,
       };
 
-      struct test_entry entry = {
-         .modifier = modifier,
-         .w = config.info.width,
-         .h = config.info.height,
-         .format = format,
-         .name = name,
-         .pipes = G_0098F8_NUM_PIPES(info->gb_addr_config),
-         .rb = G_0098F8_NUM_RB_PER_SE(info->gb_addr_config) +
-               G_0098F8_NUM_SHADER_ENGINES_GFX9(info->gb_addr_config),
-         .se = G_0098F8_NUM_SHADER_ENGINES_GFX9(info->gb_addr_config),
-         .banks_or_pkrs = info->gfx_level >= GFX10 ?
-            G_0098F8_NUM_PKRS(info->gb_addr_config) : G_0098F8_NUM_BANKS(info->gb_addr_config)
-      };
+      struct test_entry entry = {.modifier = modifier,
+                                 .w = config.info.width,
+                                 .h = config.info.height,
+                                 .format = format,
+                                 .name = name,
+                                 .pipes = G_0098F8_NUM_PIPES(info->gb_addr_config),
+                                 .rb = G_0098F8_NUM_RB_PER_SE(info->gb_addr_config) +
+                                       G_0098F8_NUM_SHADER_ENGINES_GFX9(info->gb_addr_config),
+                                 .se = G_0098F8_NUM_SHADER_ENGINES_GFX9(info->gb_addr_config),
+                                 .banks_or_pkrs = info->gfx_level >= GFX10
+                                                     ? G_0098F8_NUM_PKRS(info->gb_addr_config)
+                                                     : G_0098F8_NUM_BANKS(info->gb_addr_config)};
 
       struct radeon_surf surf;
 
@@ -367,9 +354,9 @@ static void test_modifier(const struct radeon_info *info,
             }
          }
 
-         surf_size = block_count(dims[i][0], dims[i][1],
-                  elem_bits, block_size_bits, &aligned_pitch,
-                  &aligned_height) << block_size_bits;
+         surf_size = block_count(dims[i][0], dims[i][1], elem_bits, block_size_bits, &aligned_pitch,
+                                 &aligned_height)
+                     << block_size_bits;
       } else {
          unsigned alignment = 256;
 
@@ -386,9 +373,8 @@ static void test_modifier(const struct radeon_info *info,
       if (ac_modifier_has_dcc_retile(modifier)) {
          unsigned dcc_align = info->gfx_level >= GFX10 ? 4096 : 65536;
          unsigned dcc_pitch;
-         uint64_t dcc_size = block_count(dims[i][0], dims[i][1],
-                     elem_bits, 20, &dcc_pitch,
-                     NULL) << 12;
+         uint64_t dcc_size = block_count(dims[i][0], dims[i][1], elem_bits, 20, &dcc_pitch, NULL)
+                             << 12;
 
          assert(surf.u.gfx9.color.display_dcc_size == align(dcc_size, dcc_align));
          assert(surf.u.gfx9.color.display_dcc_pitch_max + 1 == dcc_pitch);
@@ -406,13 +392,10 @@ static void test_modifier(const struct radeon_info *info,
             if (info->gfx_level >= GFX10_3 &&
                 G_0098F8_NUM_PKRS(info->gb_addr_config) == num_pipes && num_pipes > 1)
                ++num_pipes;
-            block_bits = 16 +
-               num_pipes +
-               G_0098F8_PIPE_INTERLEAVE_SIZE_GFX9(info->gb_addr_config);
+            block_bits = 16 + num_pipes + G_0098F8_PIPE_INTERLEAVE_SIZE_GFX9(info->gb_addr_config);
             block_bits = MAX2(block_bits, 20);
-            dcc_align = MAX2(4096, 256 <<
-                                  (num_pipes +
-                                   G_0098F8_PIPE_INTERLEAVE_SIZE_GFX9(info->gb_addr_config)));
+            dcc_align = MAX2(
+               4096, 256 << (num_pipes + G_0098F8_PIPE_INTERLEAVE_SIZE_GFX9(info->gb_addr_config)));
          } else {
             unsigned num_se = G_0098F8_NUM_SHADER_ENGINES_GFX9(info->gb_addr_config);
             unsigned num_rb_per_se = G_0098F8_NUM_RB_PER_SE(info->gb_addr_config);
@@ -420,16 +403,15 @@ static void test_modifier(const struct radeon_info *info,
             unsigned num_pipes = G_0098F8_NUM_PIPES(info->gb_addr_config) + num_se;
             block_bits = 18 + num_rb;
             block_bits = MAX2(block_bits, 20);
-            dcc_align = 1 << MAX2(block_size_bits,
-                                  MIN2(num_pipes, block_size_bits - 8) + num_rb + 8);
+            dcc_align =
+               1 << MAX2(block_size_bits, MIN2(num_pipes, block_size_bits - 8) + num_rb + 8);
          }
 
          expected_offset = align(expected_offset, dcc_align);
          assert(surf.meta_offset == expected_offset);
 
-         uint64_t dcc_size = block_count(dims[i][0], dims[i][1],
-                     elem_bits, block_bits,
-                     NULL, NULL) << (block_bits - 8);
+         uint64_t dcc_size = block_count(dims[i][0], dims[i][1], elem_bits, block_bits, NULL, NULL)
+                             << (block_bits - 8);
          dcc_size = align64(dcc_size, dcc_align);
          assert(surf.meta_size == dcc_size);
 
@@ -444,12 +426,12 @@ static void test_modifier(const struct radeon_info *info,
       else
          gfx9_generate_hash(addrlib, &entry, &surf);
 
-      *(struct test_entry*)u_vector_add(test_entries) = entry;
+      *(struct test_entry *)u_vector_add(test_entries) = entry;
    }
 }
 
-static void run_modifier_test(struct u_vector *test_entries, const char *name,
-                                  const struct radeon_info *info)
+static void
+run_modifier_test(struct u_vector *test_entries, const char *name, const struct radeon_info *info)
 {
    struct ac_addrlib *addrlib = ac_addrlib_create(info, NULL);
    assert(addrlib);
@@ -459,13 +441,8 @@ static void run_modifier_test(struct u_vector *test_entries, const char *name,
       .dcc_retile = true,
    };
 
-   enum pipe_format formats[] = {
-      PIPE_FORMAT_R8_UNORM,
-      PIPE_FORMAT_R16_UNORM,
-      PIPE_FORMAT_R32_FLOAT,
-      PIPE_FORMAT_R32G32_FLOAT,
-      PIPE_FORMAT_R32G32B32A32_FLOAT
-   };
+   enum pipe_format formats[] = {PIPE_FORMAT_R8_UNORM, PIPE_FORMAT_R16_UNORM, PIPE_FORMAT_R32_FLOAT,
+                                 PIPE_FORMAT_R32G32_FLOAT, PIPE_FORMAT_R32G32B32A32_FLOAT};
    for (unsigned j = 0; j < ARRAY_SIZE(formats); ++j) {
       unsigned mod_count = 0;
       ac_get_supported_modifiers(info, &options, formats[j], &mod_count, NULL);
@@ -482,30 +459,35 @@ static void run_modifier_test(struct u_vector *test_entries, const char *name,
    ac_addrlib_destroy(addrlib);
 }
 
-static int compare_test_entry(const void *a, const void *b)
+static int
+compare_test_entry(const void *a, const void *b)
 {
    return memcmp(a, b, sizeof(struct test_entry));
 }
 
-static bool test_entry_key_equal(const struct test_entry *a, const struct test_entry *b)
+static bool
+test_entry_key_equal(const struct test_entry *a, const struct test_entry *b)
 {
    return a->modifier == b->modifier && a->w == b->w && a->h == b->h && a->format == b->format;
 }
 
-static bool test_entry_value_equal(const struct test_entry *a, const struct test_entry *b)
+static bool
+test_entry_value_equal(const struct test_entry *a, const struct test_entry *b)
 {
    if (memcmp(a->hash, b->hash, sizeof(a->hash)))
       return false;
    return true;
 }
 
-static void print_test_entry(const struct test_entry *e)
+static void
+print_test_entry(const struct test_entry *e)
 {
    fprintf(stderr, "%.16" PRIx64 " %.4d %.4d %.2d %s %d %d %d %d\n", e->modifier, e->w, e->h,
            util_format_get_blocksize(e->format), e->name, e->pipes, e->rb, e->se, e->banks_or_pkrs);
 }
 
-int main()
+int
+main()
 {
    STATIC_ASSERT(sizeof(struct test_entry) == 64);
 
@@ -513,7 +495,7 @@ int main()
    u_vector_init_pow2(&test_entries, 64, sizeof(struct test_entry));
 
    for (unsigned i = 0; i < ARRAY_SIZE(ac_surface_fake_devices); ++i) {
-      struct radeon_info info = { .drm_major = 0 };
+      struct radeon_info info = {.drm_major = 0};
 
       get_radeon_info(&info, &ac_surface_fake_devices[i]);
 
@@ -524,16 +506,13 @@ int main()
       run_modifier_test(&test_entries, ac_surface_fake_devices[i].name, &info);
    }
 
-   qsort(u_vector_tail(&test_entries),
-         u_vector_length(&test_entries),
-         sizeof(struct test_entry),
+   qsort(u_vector_tail(&test_entries), u_vector_length(&test_entries), sizeof(struct test_entry),
          compare_test_entry);
 
    struct test_entry *cur, *prev = NULL, *prevprev = NULL;
    bool mismatched_duplicates = false;
-   u_vector_foreach(cur, &test_entries) {
-      if (prev && test_entry_key_equal(cur, prev) &&
-          !test_entry_value_equal(cur, prev)) {
+   u_vector_foreach (cur, &test_entries) {
+      if (prev && test_entry_key_equal(cur, prev) && !test_entry_value_equal(cur, prev)) {
          if (!prevprev || !test_entry_key_equal(prev, prevprev)) {
             print_test_entry(prev);
          }

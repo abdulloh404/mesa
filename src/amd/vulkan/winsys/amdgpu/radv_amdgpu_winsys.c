@@ -52,7 +52,8 @@ radv_amdgpu_winsys_query_value(struct radeon_winsys *rws, enum radeon_value_id v
       ac_drm_query_heap_info(ws->dev, AMDGPU_GEM_DOMAIN_VRAM, 0, &heap);
       return heap.heap_usage;
    case RADEON_VRAM_VIS_USAGE:
-      ac_drm_query_heap_info(ws->dev, AMDGPU_GEM_DOMAIN_VRAM, AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED, &heap);
+      ac_drm_query_heap_info(ws->dev, AMDGPU_GEM_DOMAIN_VRAM, AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED,
+                             &heap);
       return heap.heap_usage;
    case RADEON_GTT_USAGE:
       ac_drm_query_heap_info(ws->dev, AMDGPU_GEM_DOMAIN_GTT, 0, &heap);
@@ -74,7 +75,8 @@ radv_amdgpu_winsys_query_value(struct radeon_winsys *rws, enum radeon_value_id v
 }
 
 static bool
-radv_amdgpu_winsys_read_registers(struct radeon_winsys *rws, unsigned reg_offset, unsigned num_registers, uint32_t *out)
+radv_amdgpu_winsys_read_registers(struct radeon_winsys *rws, unsigned reg_offset,
+                                  unsigned num_registers, uint32_t *out)
 {
    struct radv_amdgpu_winsys *ws = (struct radv_amdgpu_winsys *)rws;
 
@@ -82,7 +84,8 @@ radv_amdgpu_winsys_read_registers(struct radeon_winsys *rws, unsigned reg_offset
 }
 
 static bool
-radv_amdgpu_winsys_query_gpuvm_fault(struct radeon_winsys *rws, struct radv_winsys_gpuvm_fault_info *fault_info)
+radv_amdgpu_winsys_query_gpuvm_fault(struct radeon_winsys *rws,
+                                     struct radv_winsys_gpuvm_fault_info *fault_info)
 {
    struct radv_amdgpu_winsys *ws = (struct radv_amdgpu_winsys *)rws;
    struct drm_amdgpu_info_gpuvm_fault gpuvm_fault = {0};
@@ -165,7 +168,8 @@ radv_amdgpu_winsys_destroy(struct radeon_winsys *rws)
 {
    struct radv_amdgpu_winsys *ws = (struct radv_amdgpu_winsys *)rws;
 
-   if (ws->info.compiler_info.has_smem_with_null_prt_bug || ws->info.has_sparse_render_vmfault_bug) {
+   if (ws->info.compiler_info.has_smem_with_null_prt_bug ||
+       ws->info.has_sparse_render_vmfault_bug) {
       simple_mtx_destroy(&ws->null_prt_bug.lock);
       if (ws->null_prt_bug.bo)
          ws->base.buffer_destroy(&ws->base, ws->null_prt_bug.bo);
@@ -223,7 +227,8 @@ radv_amdgpu_winsys_unreserve_vmid(struct radeon_winsys *rws)
 }
 
 VkResult
-radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct radv_amdgpu_winsys_options *options,
+radv_amdgpu_winsys_create(int fd, const struct radeon_info *info,
+                          const struct radv_amdgpu_winsys_options *options,
                           struct radeon_winsys **winsys)
 {
    VkResult result = VK_SUCCESS;
@@ -329,7 +334,8 @@ radv_amdgpu_ctx_is_priority_permitted(ac_drm_device *dev, enum radeon_ctx_priori
 }
 
 VkResult
-radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat, struct radeon_winsys_info *info)
+radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat,
+                              struct radeon_winsys_info *info)
 {
    uint32_t drm_major, drm_minor, r;
    VkResult result = VK_SUCCESS;
@@ -364,10 +370,13 @@ radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat, struct 
    for (enum amd_ip_type ip_type = AMD_IP_UVD; ip_type <= AMD_IP_VCN_ENC; ip_type++)
       info->base.max_submitted_ibs[ip_type] = 1;
 
-   info->base.ip[AMD_IP_SDMA].num_queues = MIN2(info->base.ip[AMD_IP_SDMA].num_queues, MAX_RINGS_PER_TYPE);
-   info->base.ip[AMD_IP_COMPUTE].num_queues = MIN2(info->base.ip[AMD_IP_COMPUTE].num_queues, MAX_RINGS_PER_TYPE);
+   info->base.ip[AMD_IP_SDMA].num_queues =
+      MIN2(info->base.ip[AMD_IP_SDMA].num_queues, MAX_RINGS_PER_TYPE);
+   info->base.ip[AMD_IP_COMPUTE].num_queues =
+      MIN2(info->base.ip[AMD_IP_COMPUTE].num_queues, MAX_RINGS_PER_TYPE);
 
-   info->syncobj_sync_type = vk_drm_syncobj_get_type_from_provider(ac_drm_device_get_sync_provider(dev));
+   info->syncobj_sync_type =
+      vk_drm_syncobj_get_type_from_provider(ac_drm_device_get_sync_provider(dev));
 
    /* Determine which context priorities are supported. */
    for (uint32_t p = RADEON_CTX_PRIORITY_LOW; p <= RADEON_CTX_PRIORITY_REALTIME; p++) {

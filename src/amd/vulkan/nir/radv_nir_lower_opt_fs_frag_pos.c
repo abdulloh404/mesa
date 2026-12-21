@@ -12,18 +12,18 @@
  *
  * If any component has only integer uses with only bit 0 used, such as (pixel_coord & 0x1) or
  * (f2u32(frag_coord_xy) & 0x1), which indicates that the shader does screen-space patterning, then
- * we can take advantage of the fact that quads always start on even screen coordinates, meaning that
- * bit 0 of pixel_coord is always present in the first 2 bits of the subgroup invocation ID, which
- * completely eliminates the original system values. Other passes optimize it to constant lane masks
- * if possible. The replacement:
+ * we can take advantage of the fact that quads always start on even screen coordinates, meaning
+ * that bit 0 of pixel_coord is always present in the first 2 bits of the subgroup invocation ID,
+ * which completely eliminates the original system values. Other passes optimize it to constant lane
+ * masks if possible. The replacement:
  *
  *    pixel_coord.x = subgroup_invocation & 0x1;
  *    pixel_coord.y = (subgroup_invocation >> 1) & 0x1;
  *
- *    If dynamic VRS disallows that replacement, load_use_quad_pos_amd is used to do it conditionally.
- *    The pixel_coord VGPR initialization is disabled if load_use_quad_pos_amd==true. The main reason
- *    we do this is because VRS is always dynamic state in DX12, which means this is the only path
- *    that can use quad_pos through DX12:
+ *    If dynamic VRS disallows that replacement, load_use_quad_pos_amd is used to do it
+ * conditionally. The pixel_coord VGPR initialization is disabled if load_use_quad_pos_amd==true.
+ * The main reason we do this is because VRS is always dynamic state in DX12, which means this is
+ * the only path that can use quad_pos through DX12:
  *
  *    pixel_coord.x = load_use_quad_pos_amd ? subgroup_invocation & 0x1 : pixel_coord.x;
  *    pixel_coord.y = load_use_quad_pos_amd ? (subgroup_invocation >> 1) & 0x1 : pixel_coord.y;
@@ -82,8 +82,8 @@ gather_fs_frag_pos(nir_builder *b, nir_intrinsic_instr *intr, void *data)
       integer_bits_used[0] = 0;
       integer_bits_used[1] = 0;
 
-      nir_gather_type_uses_of_float_def(&intr->def, &state->frag_pos_float_uses, &integer_uses, integer_bits_used,
-                                        false);
+      nir_gather_type_uses_of_float_def(&intr->def, &state->frag_pos_float_uses, &integer_uses,
+                                        integer_bits_used, false);
       uint8_t only_bit0_uses = (integer_bits_used[0] == 0x1) | ((integer_bits_used[1] == 0x1) << 1);
 
       state->has_frag_coord_xy |= intr->intrinsic == nir_intrinsic_load_frag_coord_xy;
@@ -100,7 +100,8 @@ gather_fs_frag_pos(nir_builder *b, nir_intrinsic_instr *intr, void *data)
       uint8_t comp_mask = nir_def_components_read(&intr->def);
       uint8_t only_bit0_uses =
          (comp_mask & 0x1 ? nir_def_bits_used(nir_scalar_resolved(&intr->def, 0)) == 0x1 : 0) |
-         ((comp_mask & 0x2 ? nir_def_bits_used(nir_scalar_resolved(&intr->def, 1)) == 0x1 : 0) << 1);
+         ((comp_mask & 0x2 ? nir_def_bits_used(nir_scalar_resolved(&intr->def, 1)) == 0x1 : 0)
+          << 1);
 
       state->has_pixel_coord = true;
       state->frag_pos_integer_uses |= comp_mask & ~only_bit0_uses;
@@ -136,12 +137,12 @@ get_quad_pos(nir_builder *b, bool is_float)
 }
 
 static nir_def *
-select_frag_pos_bit0_or_sysval(opt_fs_frag_coord_and_pixel_coord_state *state, nir_builder *b, nir_def *sysval,
-                               bool is_float)
+select_frag_pos_bit0_or_sysval(opt_fs_frag_coord_and_pixel_coord_state *state, nir_builder *b,
+                               nir_def *sysval, bool is_float)
 {
    assert(state->frag_pos_only_bit0_uses || state->dynamic_quad_pos_comp_mask);
-   uint8_t mask =
-      state->dynamic_quad_pos_comp_mask ? state->dynamic_quad_pos_comp_mask : state->frag_pos_only_bit0_uses;
+   uint8_t mask = state->dynamic_quad_pos_comp_mask ? state->dynamic_quad_pos_comp_mask
+                                                    : state->frag_pos_only_bit0_uses;
    nir_def *cond = nir_vec2(b, nir_imm_bool(b, !!(mask & 0x1)), nir_imm_bool(b, !!(mask & 0x2)));
 
    if (state->dynamic_quad_pos_comp_mask)
@@ -175,11 +176,14 @@ lower_fs_frag_pos(nir_builder *b, nir_intrinsic_instr *intr, void *data)
          nir_def_replace(&intr->def, nir_fadd_imm(b, float_pixel_coord, 0.5));
          return true;
       } else if (state->select_frag_coord_xy_dynamically) {
-         nir_def_replace(&intr->def, nir_bcsel(b, nir_load_use_float_frag_coord_xy_amd(b), nir_load_frag_coord_xy(b),
-                                               nir_fadd_imm(b, nir_u2f32(b, nir_load_pixel_coord(b)), 0.5)));
+         nir_def_replace(
+            &intr->def,
+            nir_bcsel(b, nir_load_use_float_frag_coord_xy_amd(b), nir_load_frag_coord_xy(b),
+                      nir_fadd_imm(b, nir_u2f32(b, nir_load_pixel_coord(b)), 0.5)));
          return true;
       } else if (state->frag_pos_only_bit0_uses) {
-         nir_def_replace(&intr->def, select_frag_pos_bit0_or_sysval(state, b, nir_load_frag_coord_xy(b), true));
+         nir_def_replace(&intr->def,
+                         select_frag_pos_bit0_or_sysval(state, b, nir_load_frag_coord_xy(b), true));
          return true;
       }
       return false;
@@ -197,10 +201,12 @@ lower_fs_frag_pos(nir_builder *b, nir_intrinsic_instr *intr, void *data)
       if (state->lower_to_frag_coord_xy) {
          if (state->select_frag_coord_xy_dynamically) {
             nir_def_replace(&intr->def, nir_bcsel(b, nir_load_use_float_frag_coord_xy_amd(b),
-                                                  nir_f2u16(b, nir_load_frag_coord_xy(b)), nir_load_pixel_coord(b)));
+                                                  nir_f2u16(b, nir_load_frag_coord_xy(b)),
+                                                  nir_load_pixel_coord(b)));
          } else if (state->frag_pos_only_bit0_uses) {
             nir_def_replace(&intr->def,
-                            select_frag_pos_bit0_or_sysval(state, b, nir_f2u16(b, nir_load_frag_coord_xy(b)), false));
+                            select_frag_pos_bit0_or_sysval(
+                               state, b, nir_f2u16(b, nir_load_frag_coord_xy(b)), false));
          } else {
             nir_def_replace(&intr->def, nir_f2u16(b, nir_load_frag_coord_xy(b)));
          }
@@ -212,7 +218,8 @@ lower_fs_frag_pos(nir_builder *b, nir_intrinsic_instr *intr, void *data)
          nir_def_replace(&intr->def, get_quad_pos(b, false));
          return true;
       } else if (state->dynamic_quad_pos_comp_mask) {
-         nir_def_replace(&intr->def, select_frag_pos_bit0_or_sysval(state, b, nir_load_pixel_coord(b), false));
+         nir_def_replace(&intr->def,
+                         select_frag_pos_bit0_or_sysval(state, b, nir_load_pixel_coord(b), false));
          return true;
       }
       return false;
@@ -250,8 +257,9 @@ radv_nir_lower_opt_fs_frag_pos(nir_shader *shader, bool vrs_may_be_enabled, bool
     * float or integer doesn't change the number of initialized PS VGPRs, but we can eliminate
     * the conversion from float to integer if we lower to pixel_coord.
     */
-   bool only_one_comp_used_as_integer =
-      !state.frag_pos_float_uses && util_bitcount(state.frag_pos_integer_uses) == 1 && !state.frag_pos_only_bit0_uses;
+   bool only_one_comp_used_as_integer = !state.frag_pos_float_uses &&
+                                        util_bitcount(state.frag_pos_integer_uses) == 1 &&
+                                        !state.frag_pos_only_bit0_uses;
 
    if (always_at_pixel_center) {
       /* fragcoord_xy will be lowered to pixel_coord + 0.5 when it's beneficial. */
@@ -264,8 +272,9 @@ radv_nir_lower_opt_fs_frag_pos(nir_shader *shader, bool vrs_may_be_enabled, bool
     * only one used component and it's integer (starting from pixel_coord allows us to remove
     * the conversion to integer, and that's the only benefit).
     */
-   state.lower_to_pixel_coord = (state.has_frag_coord_xy || state.has_sample_pos) &&
-                                (state.frag_pos_integer_uses == 0x3 || only_one_comp_used_as_integer);
+   state.lower_to_pixel_coord =
+      (state.has_frag_coord_xy || state.has_sample_pos) &&
+      (state.frag_pos_integer_uses == 0x3 || only_one_comp_used_as_integer);
 
    /* Lower to frag_coord_xy only if we have pixel_coord or sample_pos and at least one component
     * of frag_coord_xy or sample_pos is used as float (implied by having a float use).
@@ -273,7 +282,8 @@ radv_nir_lower_opt_fs_frag_pos(nir_shader *shader, bool vrs_may_be_enabled, bool
     * This also lowers pixel_coord to frag_coord_xy because we don't want both to be present, and
     * it also lowers sample_pos to ffract(frag_coord_xy).
     */
-   state.lower_to_frag_coord_xy = (state.has_pixel_coord || state.has_sample_pos) && state.frag_pos_float_uses;
+   state.lower_to_frag_coord_xy =
+      (state.has_pixel_coord || state.has_sample_pos) && state.frag_pos_float_uses;
 
    /* Only select frag_coord_xy dynamically if both components are used and at least one component
     * is used as float. We don't do this if only 1 component is used because it wouldn't reduce
@@ -286,21 +296,24 @@ radv_nir_lower_opt_fs_frag_pos(nir_shader *shader, bool vrs_may_be_enabled, bool
     * We don't do this if sample_pos is present because sample_pos implies sample shading, which is
     * unlikely to have a single-sample framebuffer or all sample positions at the pixel center.
     */
-   state.select_frag_coord_xy_dynamically = !state.has_sample_pos && state.frag_pos_float_uses &&
-                                            (state.frag_pos_float_uses | state.frag_pos_integer_uses) == 0x3;
+   state.select_frag_coord_xy_dynamically =
+      !state.has_sample_pos && state.frag_pos_float_uses &&
+      (state.frag_pos_float_uses | state.frag_pos_integer_uses) == 0x3;
 
    /* Don't select quad_pos dynamically if it doesn't completely remove pixel_coord since that
     * would only add ALU with no benefit.
     */
-   if (state.dynamic_quad_pos_comp_mask && state.dynamic_quad_pos_comp_mask != state.frag_pos_integer_uses)
+   if (state.dynamic_quad_pos_comp_mask &&
+       state.dynamic_quad_pos_comp_mask != state.frag_pos_integer_uses)
       state.dynamic_quad_pos_comp_mask = 0;
 
    /* select_frag_coord_xy_dynamically is incompatible with dynamic_quad_pos_comp_mask. */
    if (state.select_frag_coord_xy_dynamically)
       state.dynamic_quad_pos_comp_mask = 0;
 
-   if (!state.frag_pos_only_bit0_uses && !state.lower_to_pixel_coord && !state.lower_to_frag_coord_xy &&
-       !state.select_frag_coord_xy_dynamically && !state.dynamic_quad_pos_comp_mask)
+   if (!state.frag_pos_only_bit0_uses && !state.lower_to_pixel_coord &&
+       !state.lower_to_frag_coord_xy && !state.select_frag_coord_xy_dynamically &&
+       !state.dynamic_quad_pos_comp_mask)
       return false;
 
    /* If lower_to_pixel_coord is true, then frag_pos_only_bit0_uses must already be 0. If it's false,

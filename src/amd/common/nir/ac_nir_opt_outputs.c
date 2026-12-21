@@ -36,7 +36,8 @@ struct ac_out_info {
    struct ac_chan_info chan[8];
 };
 
-static void ac_remove_varying(struct ac_out_info *out)
+static void
+ac_remove_varying(struct ac_out_info *out)
 {
    /* Remove the output. (all channels) */
    for (unsigned i = 0; i < ARRAY_SIZE(out->chan); i++) {
@@ -49,9 +50,9 @@ static void ac_remove_varying(struct ac_out_info *out)
 }
 
 /* Return true if the output matches DEFAULT_VAL and has been eliminated. */
-static bool ac_eliminate_const_output(struct ac_out_info *out,
-                                      gl_varying_slot semantic,
-                                      uint8_t *param_export_index)
+static bool
+ac_eliminate_const_output(struct ac_out_info *out, gl_varying_slot semantic,
+                          uint8_t *param_export_index)
 {
    if (!(out->types & 32))
       return false;
@@ -102,16 +103,17 @@ static bool ac_eliminate_const_output(struct ac_out_info *out,
    return true;
 }
 
-static bool ac_eliminate_duplicated_output(struct ac_out_info *outputs,
-                                           BITSET_DECLARE(outputs_optimized, NUM_TOTAL_VARYING_SLOTS),
-                                           gl_varying_slot current, struct nir_builder *b,
-                                           int8_t slot_remap[NUM_TOTAL_VARYING_SLOTS])
+static bool
+ac_eliminate_duplicated_output(struct ac_out_info *outputs,
+                               BITSET_DECLARE(outputs_optimized, NUM_TOTAL_VARYING_SLOTS),
+                               gl_varying_slot current, struct nir_builder *b,
+                               int8_t slot_remap[NUM_TOTAL_VARYING_SLOTS])
 {
    struct ac_out_info *cur = &outputs[current];
    unsigned p, copy_back_channels = 0;
 
    /* Check all outputs before current. */
-   BITSET_FOREACH_SET(p, outputs_optimized, current) {
+   BITSET_FOREACH_SET (p, outputs_optimized, current) {
       struct ac_out_info *prev = &outputs[p];
 
       /* Only compare with real outputs. */
@@ -142,11 +144,10 @@ static bool ac_eliminate_duplicated_output(struct ac_out_info *outputs,
          }
 
          /* Test whether the values are different. */
-         if (prev_chan != cur_chan &&
-             (prev_chan->type != nir_instr_type_load_const ||
-              cur_chan->type != nir_instr_type_load_const ||
-              nir_instr_as_load_const(prev_chan)->value[0].u32 !=
-              nir_instr_as_load_const(cur_chan)->value[0].u32)) {
+         if (prev_chan != cur_chan && (prev_chan->type != nir_instr_type_load_const ||
+                                       cur_chan->type != nir_instr_type_load_const ||
+                                       nir_instr_as_load_const(prev_chan)->value[0].u32 !=
+                                          nir_instr_as_load_const(cur_chan)->value[0].u32)) {
             different = true;
             break;
          }
@@ -195,14 +196,10 @@ static bool ac_eliminate_duplicated_output(struct ac_out_info *outputs,
       sem.no_sysval_output = 1;
 
       /* Write just one component. */
-      prev_chan->store_intr = nir_store_output(b, nir_instr_def(cur_chan->value),
-                                               nir_imm_int(b, 0),
-                                               .base = prev->base,
-                                               .component = i % 4,
-                                               .io_semantics = sem,
-                                               .src_type = src_type,
-                                               .write_mask = 0x1,
-                                               .io_xfb = xfb);
+      prev_chan->store_intr =
+         nir_store_output(b, nir_instr_def(cur_chan->value), nir_imm_int(b, 0), .base = prev->base,
+                          .component = i % 4, .io_semantics = sem, .src_type = src_type,
+                          .write_mask = 0x1, .io_xfb = xfb);
 
       /* Update the undef channels in the output info. */
       assert(!prev_chan->value);
@@ -220,26 +217,26 @@ static bool ac_eliminate_duplicated_output(struct ac_out_info *outputs,
    return true;
 }
 
-bool ac_nir_optimize_outputs(nir_shader *nir, bool sprite_tex_disallowed,
-                             int8_t slot_remap[NUM_TOTAL_VARYING_SLOTS],
-                             uint8_t param_export_index[NUM_TOTAL_VARYING_SLOTS])
+bool
+ac_nir_optimize_outputs(nir_shader *nir, bool sprite_tex_disallowed,
+                        int8_t slot_remap[NUM_TOTAL_VARYING_SLOTS],
+                        uint8_t param_export_index[NUM_TOTAL_VARYING_SLOTS])
 {
    nir_function_impl *impl = nir_shader_get_entrypoint(nir);
    assert(impl);
 
-   if (nir->info.stage != MESA_SHADER_VERTEX &&
-       nir->info.stage != MESA_SHADER_TESS_EVAL) {
+   if (nir->info.stage != MESA_SHADER_VERTEX && nir->info.stage != MESA_SHADER_TESS_EVAL) {
       return nir_no_progress(impl);
    }
 
-   struct ac_out_info outputs[NUM_TOTAL_VARYING_SLOTS] = { 0 };
+   struct ac_out_info outputs[NUM_TOTAL_VARYING_SLOTS] = {0};
 
    BITSET_DECLARE(outputs_optimized, NUM_TOTAL_VARYING_SLOTS);
    BITSET_ZERO(outputs_optimized);
 
    /* Gather outputs. */
-   nir_foreach_block(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_intrinsic)
             continue;
 
@@ -290,10 +287,9 @@ bool ac_nir_optimize_outputs(nir_shader *nir, bool sprite_tex_disallowed,
    struct nir_builder b = nir_builder_create(impl);
 
    /* Optimize outputs. */
-   BITSET_FOREACH_SET(i, outputs_optimized, NUM_TOTAL_VARYING_SLOTS) {
-      progress |=
-         ac_eliminate_const_output(&outputs[i], i, param_export_index) ||
-         ac_eliminate_duplicated_output(outputs, outputs_optimized, i, &b, slot_remap);
+   BITSET_FOREACH_SET (i, outputs_optimized, NUM_TOTAL_VARYING_SLOTS) {
+      progress |= ac_eliminate_const_output(&outputs[i], i, param_export_index) ||
+                  ac_eliminate_duplicated_output(outputs, outputs_optimized, i, &b, slot_remap);
    }
 
    return nir_progress(progress, impl, nir_metadata_control_flow);

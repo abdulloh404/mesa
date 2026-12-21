@@ -20,7 +20,8 @@
 #include "vk_log.h"
 
 void
-radv_free_memory(struct radv_device *device, const VkAllocationCallbacks *pAllocator, struct radv_device_memory *mem)
+radv_free_memory(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
+                 struct radv_device_memory *mem)
 {
    if (mem == NULL)
       return;
@@ -55,7 +56,8 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
 
    assert(pAllocateInfo->sType == VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
 
-   const VkImportMemoryFdInfoKHR *import_info = vk_find_struct_const(pAllocateInfo->pNext, IMPORT_MEMORY_FD_INFO_KHR);
+   const VkImportMemoryFdInfoKHR *import_info =
+      vk_find_struct_const(pAllocateInfo->pNext, IMPORT_MEMORY_FD_INFO_KHR);
    const VkMemoryDedicatedAllocateInfo *dedicate_info =
       vk_find_struct_const(pAllocateInfo->pNext, MEMORY_DEDICATED_ALLOCATE_INFO);
    const VkExportMemoryAllocateInfo *export_info =
@@ -67,8 +69,8 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
       vk_find_struct_const(pAllocateInfo->pNext, WSI_MEMORY_ALLOCATE_INFO_MESA);
 
    if (pAllocateInfo->allocationSize == 0 && !ahb_import_info &&
-       !(export_info &&
-         (export_info->handleTypes & VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID))) {
+       !(export_info && (export_info->handleTypes &
+                         VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID))) {
       /* Apparently, this is allowed */
       *pMem = VK_NULL_HANDLE;
       return VK_SUCCESS;
@@ -115,8 +117,8 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
    if (replay_info && replay_info->opaqueCaptureAddress)
       replay_address = replay_info->opaqueCaptureAddress;
 
-   unsigned priority =
-      MIN2(RADV_BO_PRIORITY_APPLICATION_MAX - 1, (int)(priority_float * RADV_BO_PRIORITY_APPLICATION_MAX));
+   unsigned priority = MIN2(RADV_BO_PRIORITY_APPLICATION_MAX - 1,
+                            (int)(priority_float * RADV_BO_PRIORITY_APPLICATION_MAX));
 
    if (mem->vk.ahardware_buffer) {
       result = radv_import_ahb_memory(device, mem, priority);
@@ -135,12 +137,14 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
       /* TODO: Remove this in a few Mesa releases, once clients without modifiers support on GFX6-8
        * (Mesa < 26.3) are no longer common.
        */
-      if (mem->image && mem->image->plane_count == 1 && !vk_format_is_depth_or_stencil(mem->image->vk.format) &&
-          mem->image->vk.samples == 1 && mem->image->vk.tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
+      if (mem->image && mem->image->plane_count == 1 &&
+          !vk_format_is_depth_or_stencil(mem->image->vk.format) && mem->image->vk.samples == 1 &&
+          mem->image->vk.tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
          struct radeon_bo_metadata metadata;
          device->ws->buffer_get_metadata(device->ws, mem->bo, &metadata);
 
-         struct radv_image_create_info create_info = {.no_metadata_planes = true, .bo_metadata = &metadata};
+         struct radv_image_create_info create_info = {.no_metadata_planes = true,
+                                                      .bo_metadata = &metadata};
 
          /* This gives a basic ability to import radeonsi images
           * that don't have DCC. This is not guaranteed by any
@@ -152,7 +156,8 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
          }
       }
    } else if (mem->vk.host_ptr) {
-      result = radv_bo_from_ptr(device, mem->vk.host_ptr, pAllocateInfo->allocationSize, priority, mem);
+      result =
+         radv_bo_from_ptr(device, mem->vk.host_ptr, pAllocateInfo->allocationSize, priority, mem);
       if (result != VK_SUCCESS)
          goto fail;
    } else {
@@ -196,7 +201,8 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
        * (see DCC tiling flags).
        */
       if (pdev->info.gfx_level >= GFX12 && pdev->info.gfx12_supports_dcc_write_compress_disable &&
-          domain == RADEON_DOMAIN_VRAM && (flags & RADEON_FLAG_NO_CPU_ACCESS) && !radv_is_dcc_disabled(pdev) &&
+          domain == RADEON_DOMAIN_VRAM && (flags & RADEON_FLAG_NO_CPU_ACCESS) &&
+          !radv_is_dcc_disabled(pdev) &&
           (!mem->image || mem->image->planes[0].surface.u.gfx9.gfx12_enable_dcc)) {
          flags |= RADEON_FLAG_GFX12_ALLOW_DCC;
       }
@@ -214,8 +220,8 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
          mtx_unlock(&device->overallocation_mutex);
       }
 
-      result = radv_bo_create(device, &mem->vk.base, alloc_size, pdev->info.max_alignment, domain, flags, priority,
-                              replay_address, is_internal, &mem->bo);
+      result = radv_bo_create(device, &mem->vk.base, alloc_size, pdev->info.max_alignment, domain,
+                              flags, priority, replay_address, is_internal, &mem->bo);
 
       if (result != VK_SUCCESS) {
          if (device->overallocation_disallowed) {
@@ -270,9 +276,10 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
    *pMem = radv_device_memory_to_handle(mem);
    radv_rmv_log_heap_create(device, *pMem, is_internal, mem->vk.alloc_flags);
 
-   vk_device_memory_report_emit(&device->vk, result, /* is_alloc */ true, mem->vk.import_handle_type != 0,
-                                result == VK_SUCCESS ? mem->bo->obj_id : 0, result == VK_SUCCESS ? mem->bo->size : 0,
-                                VK_OBJECT_TYPE_DEVICE_MEMORY, (uintptr_t)mem, mem->heap_index);
+   vk_device_memory_report_emit(
+      &device->vk, result, /* is_alloc */ true, mem->vk.import_handle_type != 0,
+      result == VK_SUCCESS ? mem->bo->obj_id : 0, result == VK_SUCCESS ? mem->bo->size : 0,
+      VK_OBJECT_TYPE_DEVICE_MEMORY, (uintptr_t)mem, mem->heap_index);
 
    if (import_info)
       close(import_info->fd);
@@ -280,9 +287,9 @@ radv_alloc_memory(struct radv_device *device, const VkMemoryAllocateInfo *pAlloc
    return VK_SUCCESS;
 
 fail:
-   vk_device_memory_report_emit(&device->vk, result, /* is_alloc */ true, mem->vk.import_handle_type != 0,
-                                0 /* obj_id */, 0 /* obj_size */, VK_OBJECT_TYPE_DEVICE_MEMORY, (uintptr_t)mem,
-                                mem->heap_index);
+   vk_device_memory_report_emit(&device->vk, result, /* is_alloc */ true,
+                                mem->vk.import_handle_type != 0, 0 /* obj_id */, 0 /* obj_size */,
+                                VK_OBJECT_TYPE_DEVICE_MEMORY, (uintptr_t)mem, mem->heap_index);
    radv_free_memory(device, pAllocator, mem);
    return result;
 }
@@ -302,9 +309,9 @@ radv_FreeMemory(VkDevice _device, VkDeviceMemory _mem, const VkAllocationCallbac
    VK_FROM_HANDLE(radv_device_memory, mem, _mem);
 
    if (mem)
-      vk_device_memory_report_emit(&device->vk, VK_SUCCESS, /* is_alloc */ false, mem->vk.import_handle_type != 0,
-                                   mem->bo->obj_id, mem->bo->size, VK_OBJECT_TYPE_DEVICE_MEMORY, (uintptr_t)mem,
-                                   mem->heap_index);
+      vk_device_memory_report_emit(&device->vk, VK_SUCCESS, /* is_alloc */ false,
+                                   mem->vk.import_handle_type != 0, mem->bo->obj_id, mem->bo->size,
+                                   VK_OBJECT_TYPE_DEVICE_MEMORY, (uintptr_t)mem, mem->heap_index);
 
    radv_free_memory(device, pAllocator, mem);
 }
@@ -348,7 +355,8 @@ radv_UnmapMemory2(VkDevice _device, const VkMemoryUnmapInfo *pMemoryUnmapInfo)
 
    vk_rmv_log_cpu_map(&device->vk, radv_buffer_get_va(mem->bo), true);
    if (mem->vk.host_ptr == NULL) {
-      if (!device->ws->buffer_unmap(device->ws, mem->bo, (pMemoryUnmapInfo->flags & VK_MEMORY_UNMAP_RESERVE_BIT_EXT)))
+      if (!device->ws->buffer_unmap(device->ws, mem->bo,
+                                    (pMemoryUnmapInfo->flags & VK_MEMORY_UNMAP_RESERVE_BIT_EXT)))
          return vk_error(device, VK_ERROR_MEMORY_MAP_FAILED);
    }
 
@@ -356,26 +364,30 @@ radv_UnmapMemory2(VkDevice _device, const VkMemoryUnmapInfo *pMemoryUnmapInfo)
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_FlushMappedMemoryRanges(VkDevice _device, uint32_t memoryRangeCount, const VkMappedMemoryRange *pMemoryRanges)
+radv_FlushMappedMemoryRanges(VkDevice _device, uint32_t memoryRangeCount,
+                             const VkMappedMemoryRange *pMemoryRanges)
 {
    return VK_SUCCESS;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_InvalidateMappedMemoryRanges(VkDevice _device, uint32_t memoryRangeCount, const VkMappedMemoryRange *pMemoryRanges)
+radv_InvalidateMappedMemoryRanges(VkDevice _device, uint32_t memoryRangeCount,
+                                  const VkMappedMemoryRange *pMemoryRanges)
 {
    return VK_SUCCESS;
 }
 
 VKAPI_ATTR uint64_t VKAPI_CALL
-radv_GetDeviceMemoryOpaqueCaptureAddress(VkDevice device, const VkDeviceMemoryOpaqueCaptureAddressInfo *pInfo)
+radv_GetDeviceMemoryOpaqueCaptureAddress(VkDevice device,
+                                         const VkDeviceMemoryOpaqueCaptureAddressInfo *pInfo)
 {
    VK_FROM_HANDLE(radv_device_memory, mem, pInfo->memory);
    return radv_buffer_get_va(mem->bo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_GetDeviceMemoryCommitment(VkDevice device, VkDeviceMemory memory, VkDeviceSize *pCommittedMemoryInBytes)
+radv_GetDeviceMemoryCommitment(VkDevice device, VkDeviceMemory memory,
+                               VkDeviceSize *pCommittedMemoryInBytes)
 {
    *pCommittedMemoryInBytes = 0;
 }

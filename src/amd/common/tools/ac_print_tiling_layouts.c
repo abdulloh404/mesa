@@ -7,25 +7,28 @@
 
 #include "util/macros.h"
 #include "util/u_math.h"
-#include "amdgpu_devices.h"
 #include "amdgfxregs.h"
+#include "amdgpu_devices.h"
 
 #include "addrlib/inc/addrinterface.h"
 
-#define addr_check(call) do { \
-   int r = call; \
-   if (r) { \
-      fprintf(stderr, "%s failed. (error = %u)\n", #call, r); \
-      exit(1); \
-   } \
-} while (0)
+#define addr_check(call)                                                                           \
+   do {                                                                                            \
+      int r = call;                                                                                \
+      if (r) {                                                                                     \
+         fprintf(stderr, "%s failed. (error = %u)\n", #call, r);                                   \
+         exit(1);                                                                                  \
+      }                                                                                            \
+   } while (0)
 
-static void *ADDR_API allocSysMem(const ADDR_ALLOCSYSMEM_INPUT *pInput)
+static void *ADDR_API
+allocSysMem(const ADDR_ALLOCSYSMEM_INPUT *pInput)
 {
    return malloc(pInput->sizeInBytes);
 }
 
-static ADDR_E_RETURNCODE ADDR_API freeSysMem(const ADDR_FREESYSMEM_INPUT *pInput)
+static ADDR_E_RETURNCODE ADDR_API
+freeSysMem(const ADDR_FREESYSMEM_INPUT *pInput)
 {
    free(pInput->pVirtAddr);
    return ADDR_OK;
@@ -67,27 +70,30 @@ addrlib_create(const struct amdgpu_device *dev)
 
    ADDR_CREATE_INPUT create_info = {
       .size = sizeof(create_info),
-      .chipEngine = gfx_version < 9 ? CIASICIDGFXENGINE_SOUTHERNISLAND :
-                                      CIASICIDGFXENGINE_ARCTICISLAND,
+      .chipEngine =
+         gfx_version < 9 ? CIASICIDGFXENGINE_SOUTHERNISLAND : CIASICIDGFXENGINE_ARCTICISLAND,
       .chipFamily = dev->dev.family,
       .chipRevision = dev->dev.external_rev,
-      .callbacks = {
-         .allocSysMem = allocSysMem,
-         .freeSysMem = freeSysMem,
-      },
-      .createFlags = {
-         .useTileIndex = gfx_version < 9,
-      },
-      .regValue = {
-         .gbAddrConfig = get_register_value(dev, R_0098F8_GB_ADDR_CONFIG),
-         .backendDisables = gfx_version < 9 ? dev->dev.enabled_rb_pipes_mask : 0,
-         .noOfBanks = gfx_version < 9 ? mc_arb_ramcfg & 0x3 : 0,
-         .noOfRanks = gfx_version < 9 ? (mc_arb_ramcfg & 0x4) >> 2 : 0,
-         .pTileConfig = gfx_version < 9 ? gb_tile_mode : NULL,
-         .noOfEntries = 32,
-         .pMacroTileConfig = gfx_version >= 7 && gfx_version < 9 ? gb_macrotile_mode : NULL,
-         .noOfMacroEntries = gfx_version >= 7 && gfx_version < 9 ? 16 : 0,
-      },
+      .callbacks =
+         {
+            .allocSysMem = allocSysMem,
+            .freeSysMem = freeSysMem,
+         },
+      .createFlags =
+         {
+            .useTileIndex = gfx_version < 9,
+         },
+      .regValue =
+         {
+            .gbAddrConfig = get_register_value(dev, R_0098F8_GB_ADDR_CONFIG),
+            .backendDisables = gfx_version < 9 ? dev->dev.enabled_rb_pipes_mask : 0,
+            .noOfBanks = gfx_version < 9 ? mc_arb_ramcfg & 0x3 : 0,
+            .noOfRanks = gfx_version < 9 ? (mc_arb_ramcfg & 0x4) >> 2 : 0,
+            .pTileConfig = gfx_version < 9 ? gb_tile_mode : NULL,
+            .noOfEntries = 32,
+            .pMacroTileConfig = gfx_version >= 7 && gfx_version < 9 ? gb_macrotile_mode : NULL,
+            .noOfMacroEntries = gfx_version >= 7 && gfx_version < 9 ? 16 : 0,
+         },
    };
    ADDR_CREATE_OUTPUT lib = {
       .size = sizeof(lib),
@@ -157,9 +163,10 @@ get_tile_size(ADDR_HANDLE hlib, unsigned gfx_version, unsigned bpp, unsigned swi
    } else if (gfx_version >= 9) {
       ADDR2_COMPUTE_SURFACE_INFO_INPUT in = {
          .size = sizeof(in),
-         .flags = {
-            .color = 1,
-         },
+         .flags =
+            {
+               .color = 1,
+            },
          .swizzleMode = swizzle_mode,
          .resourceType = ADDR_RSRC_TEX_2D,
          .format = format,
@@ -195,11 +202,12 @@ get_tile_size(ADDR_HANDLE hlib, unsigned gfx_version, unsigned bpp, unsigned swi
          .height = 4096,
          .numSlices = 1,
          .numMipLevels = 1,
-         .flags = {
-            .color = 1,
-            .display = display,
-            .prt = mode == ADDR_TM_PRT_TILED_THIN1,
-         },
+         .flags =
+            {
+               .color = 1,
+               .display = display,
+               .prt = mode == ADDR_TM_PRT_TILED_THIN1,
+            },
          .numFrags = 1,
          .tileType = display ? ADDR_DISPLAYABLE : ADDR_NON_DISPLAYABLE,
          .pTileInfo = &tile_info,
@@ -223,8 +231,8 @@ get_tile_size(ADDR_HANDLE hlib, unsigned gfx_version, unsigned bpp, unsigned swi
 }
 
 static unsigned
-addr_from_coord(ADDR_HANDLE hlib, unsigned gfx_version, legacy_tile_info *legacy_info,
-                unsigned bpp, unsigned swizzle_mode, unsigned x, unsigned y)
+addr_from_coord(ADDR_HANDLE hlib, unsigned gfx_version, legacy_tile_info *legacy_info, unsigned bpp,
+                unsigned swizzle_mode, unsigned x, unsigned y)
 {
    if (gfx_version >= 12) {
       ADDR3_COMPUTE_SURFACE_ADDRFROMCOORD_INPUT in = {
@@ -236,11 +244,12 @@ addr_from_coord(ADDR_HANDLE hlib, unsigned gfx_version, legacy_tile_info *legacy
          .flags = {{0}},
          .resourceType = ADDR_RSRC_TEX_2D,
          .bpp = bpp,
-         .unAlignedDims = {
-            .width = 4096,
-            .height = 4096,
-            .depth = 1,
-         },
+         .unAlignedDims =
+            {
+               .width = 4096,
+               .height = 4096,
+               .depth = 1,
+            },
          .numMipLevels = 1,
          .numSamples = 1,
          .pitchInElement = 4096,
@@ -258,9 +267,10 @@ addr_from_coord(ADDR_HANDLE hlib, unsigned gfx_version, legacy_tile_info *legacy
          .y = y,
 
          .swizzleMode = swizzle_mode,
-         .flags = {
-            .color = 1,
-         },
+         .flags =
+            {
+               .color = 1,
+            },
          .resourceType = ADDR_RSRC_TEX_2D,
          .bpp = bpp,
          .unalignedWidth = 4096,
@@ -375,7 +385,8 @@ print_tiling_layouts(const struct amdgpu_device *dev)
          /* Determine the tile size. */
          unsigned tile_width = 0, tile_height = 0;
          legacy_tile_info legacy_info = {0};
-         get_tile_size(lib, gfx_version, bpp, swizzle_mode, &tile_width, &tile_height, &legacy_info);
+         get_tile_size(lib, gfx_version, bpp, swizzle_mode, &tile_width, &tile_height,
+                       &legacy_info);
 
          unsigned num_x_bits = util_logbase2(tile_width);
          unsigned num_y_bits = util_logbase2(tile_height);
@@ -387,7 +398,8 @@ print_tiling_layouts(const struct amdgpu_device *dev)
          assert(num_x_bits < 32 && num_y_bits < 32);
 
          for (unsigned coord = 0; coord < 2; coord++) {
-            for (unsigned coord_bit = 0; coord_bit < (coord ? num_y_bits : num_x_bits); coord_bit++) {
+            for (unsigned coord_bit = 0; coord_bit < (coord ? num_y_bits : num_x_bits);
+                 coord_bit++) {
                unsigned x = coord == 0 ? BITFIELD_BIT(coord_bit) : 0;
                unsigned y = coord == 1 ? BITFIELD_BIT(coord_bit) : 0;
 
@@ -406,14 +418,14 @@ print_tiling_layouts(const struct amdgpu_device *dev)
 
          /* Print inputs. */
          if (gfx_version >= 9) {
-            printf("%-17s| bpe %2u| sw %2u| %3ux%-3u| {", name, bpp / 8, swizzle_mode,
-                   tile_width, tile_height);
+            printf("%-17s| bpe %2u| sw %2u| %3ux%-3u| {", name, bpp / 8, swizzle_mode, tile_width,
+                   tile_height);
          } else {
             unsigned mode = swizzle_mode & ~DISPLAYABLE;
             bool display = swizzle_mode & DISPLAYABLE;
 
-            printf("%-17s| bpe %2u| am%*s%u| %3ux%-3u| {", name, bpp / 8,
-                   mode < 10 ? 2 : 1, display ? "D" : "", mode, tile_width, tile_height);
+            printf("%-17s| bpe %2u| am%*s%u| %3ux%-3u| {", name, bpp / 8, mode < 10 ? 2 : 1,
+                   display ? "D" : "", mode, tile_width, tile_height);
          }
 
          /* Print the layout. */
@@ -421,7 +433,8 @@ print_tiling_layouts(const struct amdgpu_device *dev)
             bool found = false; /* multiple matches are XOR'd */
 
             for (unsigned coord = 0; coord < 2; coord++) {
-               for (unsigned coord_bit = 0; coord_bit < (coord ? num_y_bits : num_x_bits); coord_bit++) {
+               for (unsigned coord_bit = 0; coord_bit < (coord ? num_y_bits : num_x_bits);
+                    coord_bit++) {
                   if (coord_bit_flips_addr_bits[coord][coord_bit] & BITFIELD_BIT(addr_bit)) {
                      printf("%s%c%u", found ? "^" : "", "XYZS"[coord], coord_bit);
                      found = true;

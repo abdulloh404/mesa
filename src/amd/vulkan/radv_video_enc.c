@@ -75,7 +75,8 @@ radv_probe_video_encode(struct radv_physical_device *pdev)
       return;
 
    /* WRITE_MEMORY is needed for SetEvent and is required to pass CTS */
-   if (pdev->info.video_caps.queue[AMD_IP_VCN_ENC].write_memory != AC_VIDEO_WRITE_MEMORY_SUPPORT_NONE) {
+   if (pdev->info.video_caps.queue[AMD_IP_VCN_ENC].write_memory !=
+       AC_VIDEO_WRITE_MEMORY_SUPPORT_NONE) {
       pdev->video_encode_enabled = true;
       return;
    }
@@ -88,24 +89,29 @@ radv_init_physical_device_encoder(struct radv_physical_device *pdev)
 {
    if (pdev->info.vcn_ip_version >= VCN_5_0_0) {
       pdev->enc_hw_ver = RADV_VIDEO_ENC_HW_5;
-      pdev->encoder_interface_version = ((RENCODE_V5_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |
-                                         (RENCODE_V5_FW_INTERFACE_MINOR_VERSION << RENCODE_IF_MINOR_VERSION_SHIFT));
+      pdev->encoder_interface_version =
+         ((RENCODE_V5_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |
+          (RENCODE_V5_FW_INTERFACE_MINOR_VERSION << RENCODE_IF_MINOR_VERSION_SHIFT));
    } else if (pdev->info.vcn_ip_version >= VCN_4_0_0) {
       pdev->enc_hw_ver = RADV_VIDEO_ENC_HW_4;
-      pdev->encoder_interface_version = ((RENCODE_V4_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |
-                                         (RENCODE_V4_FW_INTERFACE_MINOR_VERSION << RENCODE_IF_MINOR_VERSION_SHIFT));
+      pdev->encoder_interface_version =
+         ((RENCODE_V4_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |
+          (RENCODE_V4_FW_INTERFACE_MINOR_VERSION << RENCODE_IF_MINOR_VERSION_SHIFT));
    } else if (pdev->info.vcn_ip_version >= VCN_3_0_0) {
       pdev->enc_hw_ver = RADV_VIDEO_ENC_HW_3;
-      pdev->encoder_interface_version = ((RENCODE_V3_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |
-                                         (RENCODE_V3_FW_INTERFACE_MINOR_VERSION << RENCODE_IF_MINOR_VERSION_SHIFT));
+      pdev->encoder_interface_version =
+         ((RENCODE_V3_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |
+          (RENCODE_V3_FW_INTERFACE_MINOR_VERSION << RENCODE_IF_MINOR_VERSION_SHIFT));
    } else if (pdev->info.vcn_ip_version >= VCN_2_0_0) {
       pdev->enc_hw_ver = RADV_VIDEO_ENC_HW_2;
-      pdev->encoder_interface_version = ((RENCODE_V2_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |
-                                         (RENCODE_V2_FW_INTERFACE_MINOR_VERSION << RENCODE_IF_MINOR_VERSION_SHIFT));
+      pdev->encoder_interface_version =
+         ((RENCODE_V2_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |
+          (RENCODE_V2_FW_INTERFACE_MINOR_VERSION << RENCODE_IF_MINOR_VERSION_SHIFT));
    } else {
       pdev->enc_hw_ver = RADV_VIDEO_ENC_HW_1_2;
-      pdev->encoder_interface_version = ((RENCODE_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |
-                                         (RENCODE_FW_INTERFACE_MINOR_VERSION << RENCODE_IF_MINOR_VERSION_SHIFT));
+      pdev->encoder_interface_version =
+         ((RENCODE_FW_INTERFACE_MAJOR_VERSION << RENCODE_IF_MAJOR_VERSION_SHIFT) |
+          (RENCODE_FW_INTERFACE_MINOR_VERSION << RENCODE_IF_MINOR_VERSION_SHIFT));
    }
 
    ac_vcn_enc_init_cmds(&pdev->vcn_enc_cmds, pdev->info.vcn_ip_version);
@@ -126,7 +132,8 @@ radv_enc_rate_control_method(VkVideoEncodeRateControlModeFlagBitsKHR mode)
 }
 
 static void
-radv_enc_rc_per_pic_default(struct radv_video_session *vid, rvcn_enc_rate_ctl_per_picture_t *per_pic)
+radv_enc_rc_per_pic_default(struct radv_video_session *vid,
+                            rvcn_enc_rate_ctl_per_picture_t *per_pic)
 {
    const uint32_t min_qp = vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR ? 1 : 0;
    const uint32_t max_qp = vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR ? 255 : 51;
@@ -186,9 +193,12 @@ radv_enc_rc_layer_init_default(rvcn_enc_rate_ctl_layer_init_t *layer_init)
    layer_init[0].vbv_buffer_size = 20000000;
    layer_init[0].target_bit_rate = 16000;
    layer_init[0].peak_bit_rate = 32000;
-   layer_init[0].avg_target_bits_per_picture = radv_vcn_per_frame_integer(16000, frame_rate_den, frame_rate_num);
-   layer_init[0].peak_bits_per_picture_integer = radv_vcn_per_frame_integer(32000, frame_rate_den, frame_rate_num);
-   layer_init[0].peak_bits_per_picture_fractional = radv_vcn_per_frame_frac(32000, frame_rate_den, frame_rate_num);
+   layer_init[0].avg_target_bits_per_picture =
+      radv_vcn_per_frame_integer(16000, frame_rate_den, frame_rate_num);
+   layer_init[0].peak_bits_per_picture_integer =
+      radv_vcn_per_frame_integer(32000, frame_rate_den, frame_rate_num);
+   layer_init[0].peak_bits_per_picture_fractional =
+      radv_vcn_per_frame_frac(32000, frame_rate_den, frame_rate_num);
 }
 
 static void
@@ -224,7 +234,8 @@ radv_enc_emulation_prevention(struct radv_cmd_buffer *cmd_buffer, unsigned char 
 {
    struct radv_enc_state *enc = &cmd_buffer->video.enc;
    if (enc->emulation_prevention) {
-      if ((enc->num_zeros >= 2) && ((byte == 0x00) || (byte == 0x01) || (byte == 0x02) || (byte == 0x03))) {
+      if ((enc->num_zeros >= 2) &&
+          ((byte == 0x00) || (byte == 0x01) || (byte == 0x02) || (byte == 0x03))) {
          radv_enc_output_one_byte(cmd_buffer, 0x03);
          enc->bits_output += 8;
          enc->num_zeros = 0;
@@ -234,7 +245,8 @@ radv_enc_emulation_prevention(struct radv_cmd_buffer *cmd_buffer, unsigned char 
 }
 
 static void
-radv_enc_code_fixed_bits(struct radv_cmd_buffer *cmd_buffer, unsigned int value, unsigned int num_bits)
+radv_enc_code_fixed_bits(struct radv_cmd_buffer *cmd_buffer, unsigned int value,
+                         unsigned int num_bits)
 {
    struct radv_enc_state *enc = &cmd_buffer->video.enc;
    unsigned int bits_to_pack = 0;
@@ -242,7 +254,8 @@ radv_enc_code_fixed_bits(struct radv_cmd_buffer *cmd_buffer, unsigned int value,
 
    while (num_bits > 0) {
       unsigned int value_to_pack = value & (0xffffffff >> (32 - num_bits));
-      bits_to_pack = num_bits > (32 - enc->bits_in_shifter) ? (32 - enc->bits_in_shifter) : num_bits;
+      bits_to_pack =
+         num_bits > (32 - enc->bits_in_shifter) ? (32 - enc->bits_in_shifter) : num_bits;
 
       if (bits_to_pack < num_bits)
          value_to_pack = value_to_pack >> (num_bits - bits_to_pack);
@@ -389,14 +402,14 @@ radv_enc_h265_pic_type(enum StdVideoH265PictureType type)
 
 #define RADEON_ENC_CS(value) (cmd_buffer->cs->b->buf[cmd_buffer->cs->b->cdw++] = (value))
 
-#define RADEON_ENC_BEGIN(cmd)                                                                                          \
-   {                                                                                                                   \
-      uint32_t *begin = &cmd_buffer->cs->b->buf[cmd_buffer->cs->b->cdw++];                                             \
+#define RADEON_ENC_BEGIN(cmd)                                                                      \
+   {                                                                                               \
+      uint32_t *begin = &cmd_buffer->cs->b->buf[cmd_buffer->cs->b->cdw++];                         \
       RADEON_ENC_CS(cmd)
 
-#define RADEON_ENC_END()                                                                                               \
-   *begin = (&cmd_buffer->cs->b->buf[cmd_buffer->cs->b->cdw] - begin) * 4;                                             \
-   cmd_buffer->video.enc.total_task_size += *begin;                                                                    \
+#define RADEON_ENC_END()                                                                           \
+   *begin = (&cmd_buffer->cs->b->buf[cmd_buffer->cs->b->cdw] - begin) * 4;                         \
+   cmd_buffer->video.enc.total_task_size += *begin;                                                \
    }
 
 /* this function has to be in pair with AV1 header copy instruction type at the end */
@@ -412,7 +425,8 @@ radv_enc_av1_bs_copy_end(struct radv_cmd_buffer *cmd_buffer, uint32_t bits)
 
 /* av1 bitstream instruction type */
 static void
-radv_enc_av1_bs_instruction_type(struct radv_cmd_buffer *cmd_buffer, uint32_t inst, uint32_t obu_type)
+radv_enc_av1_bs_instruction_type(struct radv_cmd_buffer *cmd_buffer, uint32_t inst,
+                                 uint32_t obu_type)
 {
    struct radv_cmd_stream *cs = cmd_buffer->cs;
    struct radv_enc_state *enc = &cmd_buffer->video.enc;
@@ -477,8 +491,8 @@ radv_enc_task_info(struct radv_cmd_buffer *cmd_buffer, bool feedback)
 }
 
 static VkExtent2D
-radv_enc_aligned_coded_extent(const struct radv_physical_device *pdev, VkVideoCodecOperationFlagsKHR op,
-                              VkExtent2D extent)
+radv_enc_aligned_coded_extent(const struct radv_physical_device *pdev,
+                              VkVideoCodecOperationFlagsKHR op, VkExtent2D extent)
 {
    uint32_t alignment_width;
    uint32_t alignment_height;
@@ -512,7 +526,8 @@ radv_enc_aligned_coded_extent(const struct radv_physical_device *pdev, VkVideoCo
 }
 
 static void
-radv_enc_session_init(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEncodeInfoKHR *enc_info)
+radv_enc_session_init(struct radv_cmd_buffer *cmd_buffer,
+                      const struct VkVideoEncodeInfoKHR *enc_info)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -522,11 +537,13 @@ radv_enc_session_init(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEn
    switch (vid->vk.op) {
    case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR:
       for (uint32_t i = 0; i < cmd_buffer->video.params->h264_enc.h264_sps_count; i++) {
-         const StdVideoH264SequenceParameterSet *sps = &cmd_buffer->video.params->h264_enc.h264_sps[i].base;
+         const StdVideoH264SequenceParameterSet *sps =
+            &cmd_buffer->video.params->h264_enc.h264_sps[i].base;
          if (enc_info) {
             const struct VkVideoEncodeH264PictureInfoKHR *h264_picture_info =
                vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_H264_PICTURE_INFO_KHR);
-            if (sps->seq_parameter_set_id != h264_picture_info->pStdPictureInfo->seq_parameter_set_id)
+            if (sps->seq_parameter_set_id !=
+                h264_picture_info->pStdPictureInfo->seq_parameter_set_id)
                continue;
          }
          extent.width = MAX2((sps->pic_width_in_mbs_minus1 + 1) * 16, extent.width);
@@ -535,11 +552,13 @@ radv_enc_session_init(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEn
       break;
    case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR:
       for (uint32_t i = 0; i < cmd_buffer->video.params->h265_enc.h265_sps_count; i++) {
-         const StdVideoH265SequenceParameterSet *sps = &cmd_buffer->video.params->h265_enc.h265_sps[i].base;
+         const StdVideoH265SequenceParameterSet *sps =
+            &cmd_buffer->video.params->h265_enc.h265_sps[i].base;
          if (enc_info) {
             const struct VkVideoEncodeH265PictureInfoKHR *h265_picture_info =
                vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_H265_PICTURE_INFO_KHR);
-            if (sps->sps_seq_parameter_set_id != h265_picture_info->pStdPictureInfo->pps_seq_parameter_set_id)
+            if (sps->sps_seq_parameter_set_id !=
+                h265_picture_info->pStdPictureInfo->pps_seq_parameter_set_id)
                continue;
          }
          extent.width = MAX2(sps->pic_width_in_luma_samples, extent.width);
@@ -614,7 +633,8 @@ radv_enc_layer_select(struct radv_cmd_buffer *cmd_buffer, int tl_idx)
 }
 
 static void
-radv_enc_slice_control(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEncodeInfoKHR *enc_info)
+radv_enc_slice_control(struct radv_cmd_buffer *cmd_buffer,
+                       const struct VkVideoEncodeInfoKHR *enc_info)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -624,7 +644,8 @@ radv_enc_slice_control(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoE
    uint32_t num_mbs_in_slice;
    uint32_t width_in_mbs = DIV_ROUND_UP(cmd_buffer->video.enc.coded_width, 16);
    uint32_t height_in_mbs = DIV_ROUND_UP(cmd_buffer->video.enc.coded_height, 16);
-   num_mbs_in_slice = DIV_ROUND_UP(width_in_mbs * height_in_mbs, h264_picture_info->naluSliceEntryCount);
+   num_mbs_in_slice =
+      DIV_ROUND_UP(width_in_mbs * height_in_mbs, h264_picture_info->naluSliceEntryCount);
 
    uint32_t slice_control_mode = RENCODE_H264_SLICE_CONTROL_MODE_FIXED_MBS;
 
@@ -636,7 +657,8 @@ radv_enc_slice_control(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoE
       RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.slice_info_h264);
       RADEON_ENC_CS(h264_picture_info->naluSliceEntryCount);
       for (uint32_t i = 1; i < h264_picture_info->naluSliceEntryCount; ++i) {
-         uint32_t slice_size = h264_picture_info->pNaluSliceEntries[i].pStdSliceHeader->first_mb_in_slice - last_mb;
+         uint32_t slice_size =
+            h264_picture_info->pNaluSliceEntries[i].pStdSliceHeader->first_mb_in_slice - last_mb;
          RADEON_ENC_CS(slice_size);
          last_mb = h264_picture_info->pNaluSliceEntries[i].pStdSliceHeader->first_mb_in_slice;
 
@@ -655,7 +677,8 @@ radv_enc_slice_control(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoE
 }
 
 static void
-radv_enc_spec_misc_h264(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEncodeInfoKHR *enc_info)
+radv_enc_spec_misc_h264(struct radv_cmd_buffer *cmd_buffer,
+                        const struct VkVideoEncodeInfoKHR *enc_info)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -688,14 +711,16 @@ radv_enc_spec_misc_h264(struct radv_cmd_buffer *cmd_buffer, const struct VkVideo
 }
 
 static void
-radv_enc_spec_misc_hevc(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEncodeInfoKHR *enc_info)
+radv_enc_spec_misc_hevc(struct radv_cmd_buffer *cmd_buffer,
+                        const struct VkVideoEncodeInfoKHR *enc_info)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct VkVideoEncodeH265PictureInfoKHR *h265_picture_info =
       vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_H265_PICTURE_INFO_KHR);
    const StdVideoEncodeH265PictureInfo *pic = h265_picture_info->pStdPictureInfo;
-   const VkVideoEncodeH265NaluSliceSegmentInfoKHR *h265_slice = &h265_picture_info->pNaluSliceSegmentEntries[0];
+   const VkVideoEncodeH265NaluSliceSegmentInfoKHR *h265_slice =
+      &h265_picture_info->pNaluSliceSegmentEntries[0];
    const StdVideoEncodeH265SliceSegmentHeader *slice = h265_slice->pStdSliceSegmentHeader;
    const StdVideoH265SequenceParameterSet *sps =
       vk_video_find_h265_enc_std_sps(cmd_buffer->video.params, pic->pps_seq_parameter_set_id);
@@ -721,7 +746,8 @@ radv_enc_spec_misc_hevc(struct radv_cmd_buffer *cmd_buffer, const struct VkVideo
 }
 
 static void
-radv_enc_slice_control_hevc(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEncodeInfoKHR *enc_info)
+radv_enc_slice_control_hevc(struct radv_cmd_buffer *cmd_buffer,
+                            const struct VkVideoEncodeInfoKHR *enc_info)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -732,7 +758,8 @@ radv_enc_slice_control_hevc(struct radv_cmd_buffer *cmd_buffer, const struct VkV
 
    width_in_ctb = DIV_ROUND_UP(cmd_buffer->video.enc.coded_width, 64);
    height_in_ctb = DIV_ROUND_UP(cmd_buffer->video.enc.coded_height, 64);
-   num_ctbs_in_slice = DIV_ROUND_UP(width_in_ctb * height_in_ctb, h265_picture_info->naluSliceSegmentEntryCount);
+   num_ctbs_in_slice =
+      DIV_ROUND_UP(width_in_ctb * height_in_ctb, h265_picture_info->naluSliceSegmentEntryCount);
 
    uint32_t slice_control_mode = RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_CTBS;
    if (ac_vcn_enc_variable_slice_mode_supported(&pdev->info, false) &&
@@ -743,11 +770,13 @@ radv_enc_slice_control_hevc(struct radv_cmd_buffer *cmd_buffer, const struct VkV
       RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.slice_info_hevc);
       RADEON_ENC_CS(h265_picture_info->naluSliceSegmentEntryCount);
       for (uint32_t i = 1; i < h265_picture_info->naluSliceSegmentEntryCount; ++i) {
-         uint32_t slice_size =
-            h265_picture_info->pNaluSliceSegmentEntries[i].pStdSliceSegmentHeader->slice_segment_address - last_ctb;
+         uint32_t slice_size = h265_picture_info->pNaluSliceSegmentEntries[i]
+                                  .pStdSliceSegmentHeader->slice_segment_address -
+                               last_ctb;
          RADEON_ENC_CS(slice_size);
          RADEON_ENC_CS(1); // is_independent
-         last_ctb = h265_picture_info->pNaluSliceSegmentEntries[i].pStdSliceSegmentHeader->slice_segment_address;
+         last_ctb = h265_picture_info->pNaluSliceSegmentEntries[i]
+                       .pStdSliceSegmentHeader->slice_segment_address;
 
          /* Preserve compatibility with apps that simply copy pNaluSliceSegmentEntries */
          if (slice_size == 0)
@@ -775,8 +804,8 @@ radv_enc_av1_get_relative_dist(uint32_t order_hint_bits_minus_1, uint32_t a, uin
 }
 
 static bool
-radv_enc_av1_skip_mode_allowed(uint32_t order_hint_bits, uint32_t *ref_order_hint, uint32_t curr_order_hint,
-                               uint32_t frames[2])
+radv_enc_av1_skip_mode_allowed(uint32_t order_hint_bits, uint32_t *ref_order_hint,
+                               uint32_t curr_order_hint, uint32_t frames[2])
 {
    int32_t forward_idx = -1, backward_idx = -1;
    uint32_t forward_hint = 0, backward_hint = 0;
@@ -785,12 +814,14 @@ radv_enc_av1_skip_mode_allowed(uint32_t order_hint_bits, uint32_t *ref_order_hin
       uint32_t ref_hint = ref_order_hint[i];
       int32_t dist = radv_enc_av1_get_relative_dist(order_hint_bits, ref_hint, curr_order_hint);
       if (dist < 0) {
-         if (forward_idx < 0 || radv_enc_av1_get_relative_dist(order_hint_bits, ref_hint, forward_hint) > 0) {
+         if (forward_idx < 0 ||
+             radv_enc_av1_get_relative_dist(order_hint_bits, ref_hint, forward_hint) > 0) {
             forward_idx = i;
             forward_hint = ref_hint;
          }
       } else if (dist > 0) {
-         if (backward_idx < 0 || radv_enc_av1_get_relative_dist(order_hint_bits, ref_hint, backward_hint) < 0) {
+         if (backward_idx < 0 ||
+             radv_enc_av1_get_relative_dist(order_hint_bits, ref_hint, backward_hint) < 0) {
             backward_idx = i;
             backward_hint = ref_hint;
          }
@@ -829,7 +860,8 @@ radv_enc_av1_skip_mode_allowed(uint32_t order_hint_bits, uint32_t *ref_order_hin
 }
 
 static void
-radv_enc_spec_misc_av1(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEncodeInfoKHR *enc_info,
+radv_enc_spec_misc_av1(struct radv_cmd_buffer *cmd_buffer,
+                       const struct VkVideoEncodeInfoKHR *enc_info,
                        struct radv_enc_av1_state *av1_state)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -847,8 +879,10 @@ radv_enc_spec_misc_av1(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoE
       /* 2 cols only supported for width > 4096. */
       if (cmd_buffer->video.enc.coded_width <= 4096 && pic->pTileInfo->TileCols > 1) {
          tile_config->num_tile_cols = 1;
-         tile_config->num_tile_rows = MIN2(pic->pTileInfo->TileRows * pic->pTileInfo->TileCols, sb_h);
-         tile_config->uniform_tile_spacing = util_is_power_of_two_or_zero(tile_config->num_tile_rows);
+         tile_config->num_tile_rows =
+            MIN2(pic->pTileInfo->TileRows * pic->pTileInfo->TileCols, sb_h);
+         tile_config->uniform_tile_spacing =
+            util_is_power_of_two_or_zero(tile_config->num_tile_rows);
       } else {
          tile_config->uniform_tile_spacing = pic->pTileInfo->flags.uniform_tile_spacing_flag;
          tile_config->num_tile_cols = pic->pTileInfo->TileCols;
@@ -863,14 +897,17 @@ radv_enc_spec_misc_av1(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoE
          }
       }
       tile_config->context_update_tile_id = pic->pTileInfo->context_update_tile_id;
-      tile_config->context_update_tile_id_mode = tile_config->context_update_tile_id == 0
-                                                    ? RENCODE_AV1_CONTEXT_UPDATE_TILE_ID_MODE_DEFAULT
-                                                    : RENCODE_AV1_CONTEXT_UPDATE_TILE_ID_MODE_CUSTOMIZED;
+      tile_config->context_update_tile_id_mode =
+         tile_config->context_update_tile_id == 0
+            ? RENCODE_AV1_CONTEXT_UPDATE_TILE_ID_MODE_DEFAULT
+            : RENCODE_AV1_CONTEXT_UPDATE_TILE_ID_MODE_CUSTOMIZED;
    } else {
       tile_config->num_tile_cols = cmd_buffer->video.enc.coded_width > 4096 ? 2 : 1;
-      uint32_t max_tile_width = DIV_ROUND_UP(cmd_buffer->video.enc.coded_width, tile_config->num_tile_cols);
+      uint32_t max_tile_width =
+         DIV_ROUND_UP(cmd_buffer->video.enc.coded_width, tile_config->num_tile_cols);
       uint32_t max_tile_height = (4096 * 2304) / max_tile_width;
-      tile_config->num_tile_rows = DIV_ROUND_UP(cmd_buffer->video.enc.coded_height, max_tile_height);
+      tile_config->num_tile_rows =
+         DIV_ROUND_UP(cmd_buffer->video.enc.coded_height, max_tile_height);
       tile_config->uniform_tile_spacing = util_is_power_of_two_or_zero(tile_config->num_tile_rows);
       tile_config->context_update_tile_id = 0;
       tile_config->context_update_tile_id_mode = RENCODE_AV1_CONTEXT_UPDATE_TILE_ID_MODE_DEFAULT;
@@ -915,20 +952,22 @@ radv_enc_spec_misc_av1(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoE
 
    av1_state->skip_mode_allowed =
       seq->flags.enable_order_hint &&
-      av1_picture_info->predictionMode >= VK_VIDEO_ENCODE_AV1_PREDICTION_MODE_UNIDIRECTIONAL_COMPOUND_KHR;
+      av1_picture_info->predictionMode >=
+         VK_VIDEO_ENCODE_AV1_PREDICTION_MODE_UNIDIRECTIONAL_COMPOUND_KHR;
 
    if (av1_state->skip_mode_allowed) {
       uint32_t skip_frames[2];
       uint32_t ref_order_hint[STD_VIDEO_AV1_REFS_PER_FRAME];
       for (unsigned i = 0; i < STD_VIDEO_AV1_REFS_PER_FRAME; i++)
          ref_order_hint[i] = pic->ref_order_hint[pic->ref_frame_idx[i]];
-      av1_state->skip_mode_allowed =
-         radv_enc_av1_skip_mode_allowed(seq->order_hint_bits_minus_1, ref_order_hint, pic->order_hint, skip_frames);
+      av1_state->skip_mode_allowed = radv_enc_av1_skip_mode_allowed(
+         seq->order_hint_bits_minus_1, ref_order_hint, pic->order_hint, skip_frames);
       av1_state->disallow_skip_mode = !av1_state->skip_mode_allowed;
       /* Skip mode frames must match reference frames */
       if (av1_state->skip_mode_allowed) {
-         av1_state->disallow_skip_mode = !pic->flags.skip_mode_present || skip_frames[0] != 0 ||
-                                         av1_picture_info->referenceNameSlotIndices[skip_frames[1]] == -1;
+         av1_state->disallow_skip_mode =
+            !pic->flags.skip_mode_present || skip_frames[0] != 0 ||
+            av1_picture_info->referenceNameSlotIndices[skip_frames[1]] == -1;
       }
    } else {
       av1_state->disallow_skip_mode = 1;
@@ -985,7 +1024,8 @@ radv_enc_spec_misc_av1(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoE
       for (int i = 0; i < RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS; i++)
          RADEON_ENC_CS(tile_config->tile_height[i]);
       RADEON_ENC_CS(tile_config->num_tile_groups);
-      for (int i = 0; i < RENCODE_AV1_TILE_CONFIG_MAX_NUM_COLS * RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS; i++) {
+      for (int i = 0;
+           i < RENCODE_AV1_TILE_CONFIG_MAX_NUM_COLS * RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS; i++) {
          RADEON_ENC_CS(tile_config->tile_groups[i].start);
          RADEON_ENC_CS(tile_config->tile_groups[i].end);
       }
@@ -1009,7 +1049,8 @@ radv_enc_rc_session_init(struct radv_cmd_buffer *cmd_buffer, uint32_t vbv_buffer
 }
 
 static void
-radv_enc_rc_layer_init(struct radv_cmd_buffer *cmd_buffer, rvcn_enc_rate_ctl_layer_init_t *layer_init)
+radv_enc_rc_layer_init(struct radv_cmd_buffer *cmd_buffer,
+                       rvcn_enc_rate_ctl_layer_init_t *layer_init)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -1027,7 +1068,8 @@ radv_enc_rc_layer_init(struct radv_cmd_buffer *cmd_buffer, rvcn_enc_rate_ctl_lay
 }
 
 static void
-radv_enc_deblocking_filter_h264(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *enc_info)
+radv_enc_deblocking_filter_h264(struct radv_cmd_buffer *cmd_buffer,
+                                const VkVideoEncodeInfoKHR *enc_info)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -1049,14 +1091,16 @@ radv_enc_deblocking_filter_h264(struct radv_cmd_buffer *cmd_buffer, const VkVide
 }
 
 static void
-radv_enc_deblocking_filter_hevc(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *enc_info)
+radv_enc_deblocking_filter_hevc(struct radv_cmd_buffer *cmd_buffer,
+                                const VkVideoEncodeInfoKHR *enc_info)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct VkVideoEncodeH265PictureInfoKHR *h265_picture_info =
       vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_H265_PICTURE_INFO_KHR);
    const StdVideoEncodeH265PictureInfo *pic = h265_picture_info->pStdPictureInfo;
-   const VkVideoEncodeH265NaluSliceSegmentInfoKHR *h265_slice = &h265_picture_info->pNaluSliceSegmentEntries[0];
+   const VkVideoEncodeH265NaluSliceSegmentInfoKHR *h265_slice =
+      &h265_picture_info->pNaluSliceSegmentEntries[0];
    const StdVideoEncodeH265SliceSegmentHeader *slice = h265_slice->pStdSliceSegmentHeader;
    const StdVideoH265SequenceParameterSet *sps =
       vk_video_find_h265_enc_std_sps(cmd_buffer->video.params, pic->pps_seq_parameter_set_id);
@@ -1094,9 +1138,10 @@ radv_enc_latency(struct radv_cmd_buffer *cmd_buffer, VkVideoEncodeTuningModeKHR 
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
-   const bool low_latency = tuning_mode == VK_VIDEO_ENCODE_TUNING_MODE_LOW_LATENCY_KHR ||
-                            tuning_mode == VK_VIDEO_ENCODE_TUNING_MODE_ULTRA_LOW_LATENCY_KHR ||
-                            radv_physical_device_instance(pdev)->perftest_flags & RADV_PERFTEST_LOWLATENCYENC;
+   const bool low_latency =
+      tuning_mode == VK_VIDEO_ENCODE_TUNING_MODE_LOW_LATENCY_KHR ||
+      tuning_mode == VK_VIDEO_ENCODE_TUNING_MODE_ULTRA_LOW_LATENCY_KHR ||
+      radv_physical_device_instance(pdev)->perftest_flags & RADV_PERFTEST_LOWLATENCYENC;
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.enc_latency);
    RADEON_ENC_CS(low_latency ? 1000 : 0);
@@ -1166,7 +1211,8 @@ radv_enc_slice_header(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
    radv_enc_code_ue(cmd_buffer, pic->pic_parameter_set_id);
 
    unsigned int max_frame_num_bits = sps->log2_max_frame_num_minus4 + 4;
-   radv_enc_code_fixed_bits(cmd_buffer, pic->frame_num % (1 << max_frame_num_bits), max_frame_num_bits);
+   radv_enc_code_fixed_bits(cmd_buffer, pic->frame_num % (1 << max_frame_num_bits),
+                            max_frame_num_bits);
 
    if (pic->flags.IdrPicFlag)
       radv_enc_code_ue(cmd_buffer, pic->idr_pic_id);
@@ -1189,7 +1235,8 @@ radv_enc_slice_header(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
 
       /* num ref idx active override flag
        * only override if it's different from the PPS value */
-      bool ref_idx_active_override_flag = num_active_l0_refs_minus1 != pps->num_ref_idx_l0_default_active_minus1;
+      bool ref_idx_active_override_flag =
+         num_active_l0_refs_minus1 != pps->num_ref_idx_l0_default_active_minus1;
       radv_enc_code_fixed_bits(cmd_buffer, ref_idx_active_override_flag, 1);
       if (ref_idx_active_override_flag) {
          radv_enc_code_ue(cmd_buffer, num_active_l0_refs_minus1);
@@ -1200,39 +1247,49 @@ radv_enc_slice_header(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
       radv_enc_code_fixed_bits(cmd_buffer, ref_lists->flags.ref_pic_list_modification_flag_l0, 1);
       if (ref_lists->flags.ref_pic_list_modification_flag_l0) {
          const StdVideoEncodeH264RefListModEntry *entry = NULL;
-         for (unsigned op = 0; op < MIN2(ref_lists->refList0ModOpCount, num_active_l0_refs_minus1 + 1); op++) {
+         for (unsigned op = 0;
+              op < MIN2(ref_lists->refList0ModOpCount, num_active_l0_refs_minus1 + 1); op++) {
             entry = &ref_lists->pRefList0ModOperations[op];
 
             radv_enc_code_ue(cmd_buffer, entry->modification_of_pic_nums_idc);
             if (entry->modification_of_pic_nums_idc ==
                    STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_SHORT_TERM_SUBTRACT ||
-                entry->modification_of_pic_nums_idc == STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_SHORT_TERM_ADD)
+                entry->modification_of_pic_nums_idc ==
+                   STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_SHORT_TERM_ADD)
                radv_enc_code_ue(cmd_buffer, entry->abs_diff_pic_num_minus1);
-            else if (entry->modification_of_pic_nums_idc == STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_LONG_TERM)
+            else if (entry->modification_of_pic_nums_idc ==
+                     STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_LONG_TERM)
                radv_enc_code_ue(cmd_buffer, entry->long_term_pic_num);
          }
 
-         if (entry && entry->modification_of_pic_nums_idc != STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_END)
+         if (entry &&
+             entry->modification_of_pic_nums_idc != STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_END)
             radv_enc_code_ue(cmd_buffer, STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_END);
       }
 
       if (pic->primary_pic_type == STD_VIDEO_H264_PICTURE_TYPE_B) {
-         radv_enc_code_fixed_bits(cmd_buffer, ref_lists->flags.ref_pic_list_modification_flag_l1, 1);
+         radv_enc_code_fixed_bits(cmd_buffer, ref_lists->flags.ref_pic_list_modification_flag_l1,
+                                  1);
          if (ref_lists->flags.ref_pic_list_modification_flag_l1) {
             const StdVideoEncodeH264RefListModEntry *entry = NULL;
-            for (unsigned op = 0; op < MIN2(ref_lists->refList1ModOpCount, /* num_active_l1_refs_minus1 + */ 1); op++) {
+            for (unsigned op = 0;
+                 op < MIN2(ref_lists->refList1ModOpCount, /* num_active_l1_refs_minus1 + */ 1);
+                 op++) {
                entry = &ref_lists->pRefList1ModOperations[op];
 
                radv_enc_code_ue(cmd_buffer, entry->modification_of_pic_nums_idc);
                if (entry->modification_of_pic_nums_idc ==
                       STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_SHORT_TERM_SUBTRACT ||
-                   entry->modification_of_pic_nums_idc == STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_SHORT_TERM_ADD)
+                   entry->modification_of_pic_nums_idc ==
+                      STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_SHORT_TERM_ADD)
                   radv_enc_code_ue(cmd_buffer, entry->abs_diff_pic_num_minus1);
-               else if (entry->modification_of_pic_nums_idc == STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_LONG_TERM)
+               else if (entry->modification_of_pic_nums_idc ==
+                        STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_LONG_TERM)
                   radv_enc_code_ue(cmd_buffer, entry->long_term_pic_num);
             }
 
-            if (entry && entry->modification_of_pic_nums_idc != STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_END)
+            if (entry && entry->modification_of_pic_nums_idc !=
+                            STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_END)
                radv_enc_code_ue(cmd_buffer, STD_VIDEO_H264_MODIFICATION_OF_PIC_NUMS_IDC_END);
          }
       }
@@ -1240,21 +1297,29 @@ radv_enc_slice_header(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
 
    if (pic->flags.IdrPicFlag) {
       radv_enc_code_fixed_bits(cmd_buffer, 0x0, 1);
-      radv_enc_code_fixed_bits(cmd_buffer, pic->flags.long_term_reference_flag, 1); /* long_term_reference_flag */
+      radv_enc_code_fixed_bits(cmd_buffer, pic->flags.long_term_reference_flag,
+                               1); /* long_term_reference_flag */
    } else if (pic->flags.is_reference) {
       radv_enc_code_fixed_bits(cmd_buffer, ref_lists->refPicMarkingOpCount > 0 ? 1 : 0, 1);
       for (unsigned op = 0; op < ref_lists->refPicMarkingOpCount; op++) {
-         const StdVideoEncodeH264RefPicMarkingEntry *entry = &ref_lists->pRefPicMarkingOperations[op];
+         const StdVideoEncodeH264RefPicMarkingEntry *entry =
+            &ref_lists->pRefPicMarkingOperations[op];
          radv_enc_code_ue(cmd_buffer, entry->memory_management_control_operation);
-         if (entry->memory_management_control_operation == STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_UNMARK_SHORT_TERM ||
-             entry->memory_management_control_operation == STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_MARK_LONG_TERM)
+         if (entry->memory_management_control_operation ==
+                STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_UNMARK_SHORT_TERM ||
+             entry->memory_management_control_operation ==
+                STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_MARK_LONG_TERM)
             radv_enc_code_ue(cmd_buffer, entry->difference_of_pic_nums_minus1);
-         if (entry->memory_management_control_operation == STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_UNMARK_LONG_TERM)
+         if (entry->memory_management_control_operation ==
+             STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_UNMARK_LONG_TERM)
             radv_enc_code_ue(cmd_buffer, entry->long_term_pic_num);
-         if (entry->memory_management_control_operation == STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_MARK_LONG_TERM ||
-             entry->memory_management_control_operation == STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_MARK_CURRENT_AS_LONG_TERM)
+         if (entry->memory_management_control_operation ==
+                STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_MARK_LONG_TERM ||
+             entry->memory_management_control_operation ==
+                STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_MARK_CURRENT_AS_LONG_TERM)
             radv_enc_code_ue(cmd_buffer, entry->long_term_frame_idx);
-         if (entry->memory_management_control_operation == STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_SET_MAX_LONG_TERM_INDEX)
+         if (entry->memory_management_control_operation ==
+             STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_SET_MAX_LONG_TERM_INDEX)
             radv_enc_code_ue(cmd_buffer, entry->max_long_term_frame_idx_plus1);
          if (entry->memory_management_control_operation == STD_VIDEO_H264_MEM_MGMT_CONTROL_OP_END)
             break;
@@ -1262,7 +1327,8 @@ radv_enc_slice_header(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
    }
 
    if (pic->primary_pic_type != STD_VIDEO_H264_PICTURE_TYPE_IDR &&
-       pic->primary_pic_type != STD_VIDEO_H264_PICTURE_TYPE_I && pps->flags.entropy_coding_mode_flag)
+       pic->primary_pic_type != STD_VIDEO_H264_PICTURE_TYPE_I &&
+       pps->flags.entropy_coding_mode_flag)
       radv_enc_code_ue(cmd_buffer, slice_info->pStdSliceHeader->cabac_init_idc);
 
    radv_enc_flush_headers(cmd_buffer);
@@ -1301,7 +1367,8 @@ radv_enc_slice_header(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
 }
 
 static unsigned int
-radv_enc_hevc_st_ref_pic_set(struct radv_cmd_buffer *cmd_buffer, const StdVideoH265SequenceParameterSet *sps,
+radv_enc_hevc_st_ref_pic_set(struct radv_cmd_buffer *cmd_buffer,
+                             const StdVideoH265SequenceParameterSet *sps,
                              const StdVideoH265ShortTermRefPicSet *rps)
 {
    const StdVideoH265ShortTermRefPicSet *ref_rps;
@@ -1365,7 +1432,8 @@ radv_enc_slice_header_hevc(struct radv_cmd_buffer *cmd_buffer, const VkVideoEnco
    const struct VkVideoEncodeH265PictureInfoKHR *h265_picture_info =
       vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_H265_PICTURE_INFO_KHR);
    const StdVideoEncodeH265PictureInfo *pic = h265_picture_info->pStdPictureInfo;
-   const VkVideoEncodeH265NaluSliceSegmentInfoKHR *h265_slice = &h265_picture_info->pNaluSliceSegmentEntries[0];
+   const VkVideoEncodeH265NaluSliceSegmentInfoKHR *h265_slice =
+      &h265_picture_info->pNaluSliceSegmentEntries[0];
    const StdVideoEncodeH265SliceSegmentHeader *slice = h265_slice->pStdSliceSegmentHeader;
    const StdVideoH265SequenceParameterSet *sps =
       vk_video_find_h265_enc_std_sps(cmd_buffer->video.params, pic->pps_seq_parameter_set_id);
@@ -1442,7 +1510,8 @@ radv_enc_slice_header_hevc(struct radv_cmd_buffer *cmd_buffer, const VkVideoEnco
       radv_enc_code_fixed_bits(cmd_buffer, pic->PicOrderCntVal % (1 << max_poc_bits), max_poc_bits);
       radv_enc_code_fixed_bits(cmd_buffer, pic->flags.short_term_ref_pic_set_sps_flag, 0x1);
       if (!pic->flags.short_term_ref_pic_set_sps_flag) {
-         num_pic_total_curr = radv_enc_hevc_st_ref_pic_set(cmd_buffer, sps, pic->pShortTermRefPicSet);
+         num_pic_total_curr =
+            radv_enc_hevc_st_ref_pic_set(cmd_buffer, sps, pic->pShortTermRefPicSet);
       } else if (sps->num_short_term_ref_pic_sets > 1) {
          radv_enc_code_fixed_bits(cmd_buffer, pic->short_term_ref_pic_set_idx,
                                   util_logbase2_ceil(sps->num_short_term_ref_pic_sets));
@@ -1459,7 +1528,8 @@ radv_enc_slice_header_hevc(struct radv_cmd_buffer *cmd_buffer, const VkVideoEnco
                   radv_enc_code_fixed_bits(cmd_buffer, lt->lt_idx_sps[i],
                                            util_logbase2_ceil(sps->num_long_term_ref_pics_sps));
             } else {
-               radv_enc_code_fixed_bits(cmd_buffer, lt->poc_lsb_lt[i], sps->log2_max_pic_order_cnt_lsb_minus4 + 4);
+               radv_enc_code_fixed_bits(cmd_buffer, lt->poc_lsb_lt[i],
+                                        sps->log2_max_pic_order_cnt_lsb_minus4 + 4);
                radv_enc_code_fixed_bits(cmd_buffer, !!(lt->used_by_curr_pic_lt_flag & (1 << i)), 1);
                if (lt->used_by_curr_pic_lt_flag & (1 << i))
                   num_pic_total_curr++;
@@ -1485,9 +1555,11 @@ radv_enc_slice_header_hevc(struct radv_cmd_buffer *cmd_buffer, const VkVideoEnco
       inst_index++;
    }
 
-   if ((pic->pic_type == STD_VIDEO_H265_PICTURE_TYPE_P) || (pic->pic_type == STD_VIDEO_H265_PICTURE_TYPE_B)) {
+   if ((pic->pic_type == STD_VIDEO_H265_PICTURE_TYPE_P) ||
+       (pic->pic_type == STD_VIDEO_H265_PICTURE_TYPE_B)) {
       /* it never has to be 1 since we only support one L0 pic */
-      radv_enc_code_fixed_bits(cmd_buffer, 0 /* slice->flags.num_ref_idx_active_override_flag */, 1);
+      radv_enc_code_fixed_bits(cmd_buffer, 0 /* slice->flags.num_ref_idx_active_override_flag */,
+                               1);
 
       if (pps->flags.lists_modification_present_flag && num_pic_total_curr > 1) {
          const StdVideoEncodeH265ReferenceListsInfo *rl = pic->pRefLists;
@@ -1541,7 +1613,8 @@ radv_enc_slice_header_hevc(struct radv_cmd_buffer *cmd_buffer, const VkVideoEnco
    if (pps->flags.deblocking_filter_override_enabled_flag) {
       radv_enc_code_fixed_bits(cmd_buffer, slice->flags.deblocking_filter_override_flag, 1);
       if (slice->flags.deblocking_filter_override_flag) {
-         radv_enc_code_fixed_bits(cmd_buffer, slice->flags.slice_deblocking_filter_disabled_flag, 1);
+         radv_enc_code_fixed_bits(cmd_buffer, slice->flags.slice_deblocking_filter_disabled_flag,
+                                  1);
          if (!slice->flags.slice_deblocking_filter_disabled_flag) {
             radv_enc_code_se(cmd_buffer, slice->slice_beta_offset_div2);
             radv_enc_code_se(cmd_buffer, slice->slice_tc_offset_div2);
@@ -1556,7 +1629,8 @@ radv_enc_slice_header_hevc(struct radv_cmd_buffer *cmd_buffer, const VkVideoEnco
          instruction[inst_index] = RENCODE_HEVC_HEADER_INSTRUCTION_LOOP_FILTER_ACROSS_SLICES_ENABLE;
          inst_index++;
       } else {
-         radv_enc_code_fixed_bits(cmd_buffer, slice->flags.slice_loop_filter_across_slices_enabled_flag, 1);
+         radv_enc_code_fixed_bits(cmd_buffer,
+                                  slice->flags.slice_loop_filter_across_slices_enabled_flag, 1);
          radv_enc_flush_headers(cmd_buffer);
          instruction[inst_index] = RENCODE_HEADER_INSTRUCTION_COPY;
          num_bits[inst_index] = enc->bits_output - bits_copied;
@@ -1578,8 +1652,8 @@ radv_enc_slice_header_hevc(struct radv_cmd_buffer *cmd_buffer, const VkVideoEnco
 }
 
 static void
-dpb_image_sizes(struct radv_image *image, uint32_t *luma_pitch, uint32_t *luma_size, uint32_t *chroma_size,
-                uint32_t *colloc_bytes)
+dpb_image_sizes(struct radv_image *image, uint32_t *luma_pitch, uint32_t *luma_size,
+                uint32_t *chroma_size, uint32_t *colloc_bytes)
 {
    uint32_t rec_alignment = 64;
    uint32_t aligned_width = align(image->vk.extent.width, rec_alignment);
@@ -1614,13 +1688,15 @@ radv_enc_ctx(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *inf
    bool is_av1 = vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR;
 
    if (info->pSetupReferenceSlot) {
-      dpb_iv = radv_image_view_from_handle(info->pSetupReferenceSlot->pPictureResource->imageViewBinding);
+      dpb_iv =
+         radv_image_view_from_handle(info->pSetupReferenceSlot->pPictureResource->imageViewBinding);
       if (info->pSetupReferenceSlot->slotIndex > max_ref_slot_idx)
          max_ref_slot_idx = info->pSetupReferenceSlot->slotIndex;
    }
 
    if (info->referenceSlotCount > 0) {
-      dpb_iv = radv_image_view_from_handle(info->pReferenceSlots[0].pPictureResource->imageViewBinding);
+      dpb_iv =
+         radv_image_view_from_handle(info->pReferenceSlots[0].pPictureResource->imageViewBinding);
       for (unsigned i = 0; i < info->referenceSlotCount; i++) {
          if (info->pReferenceSlots[i].slotIndex > max_ref_slot_idx)
             max_ref_slot_idx = info->pReferenceSlots[i].slotIndex;
@@ -1662,7 +1738,8 @@ radv_enc_ctx(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *inf
    unsigned colloc_buffer_offset = 0;
    uint32_t sdb_frame_offset = offset;
 
-   if (vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR && pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_3) {
+   if (vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR &&
+       pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_3) {
       colloc_buffer_offset = offset;
       offset += colloc_bytes;
    } else if (is_av1)
@@ -1807,8 +1884,10 @@ radv_enc_ctx2(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *in
       }
       metadata_size = align(metadata_size, ENC_ALIGNMENT);
 
-      uint32_t dpb_array_idx = !intra_only_dpb ? res->baseArrayLayer + dpb_iv->vk.base_array_layer : 0;
-      uint64_t luma_va = dpb_img->bindings[0].addr + dpb_array_idx * (luma_size + chroma_size + metadata_size);
+      uint32_t dpb_array_idx =
+         !intra_only_dpb ? res->baseArrayLayer + dpb_iv->vk.base_array_layer : 0;
+      uint64_t luma_va =
+         dpb_img->bindings[0].addr + dpb_array_idx * (luma_size + chroma_size + metadata_size);
       uint64_t chroma_va = luma_va + luma_size;
       uint64_t fcb_va = chroma_va + chroma_size;
 
@@ -1845,7 +1924,8 @@ radv_enc_ctx2(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *in
 }
 
 static void
-radv_enc_bitstream(struct radv_cmd_buffer *cmd_buffer, struct radv_buffer *buffer, VkDeviceSize offset)
+radv_enc_bitstream(struct radv_cmd_buffer *cmd_buffer, struct radv_buffer *buffer,
+                   VkDeviceSize offset)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -1888,21 +1968,25 @@ radv_enc_intra_refresh(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeIn
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.intra_refresh);
    if (enc_info->flags & VK_VIDEO_ENCODE_INTRA_REFRESH_BIT_KHR && intra_refresh) {
-      const uint32_t block_size = vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR ? 16 : 64;
+      const uint32_t block_size =
+         vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR ? 16 : 64;
       uint32_t size_in_blocks = 0;
       bool overlap = true;
 
       if (vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
          const struct VkVideoEncodeH264PictureInfoKHR *h264_picture_info =
             vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_H264_PICTURE_INFO_KHR);
-         const VkVideoEncodeH264NaluSliceInfoKHR *h264_slice = &h264_picture_info->pNaluSliceEntries[0];
+         const VkVideoEncodeH264NaluSliceInfoKHR *h264_slice =
+            &h264_picture_info->pNaluSliceEntries[0];
          const StdVideoEncodeH264SliceHeader *slice = h264_slice->pStdSliceHeader;
 
-         overlap = slice->disable_deblocking_filter_idc != STD_VIDEO_H264_DISABLE_DEBLOCKING_FILTER_IDC_DISABLED;
+         overlap = slice->disable_deblocking_filter_idc !=
+                   STD_VIDEO_H264_DISABLE_DEBLOCKING_FILTER_IDC_DISABLED;
       } else if (vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR) {
          const struct VkVideoEncodeH265PictureInfoKHR *h265_picture_info =
             vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_H265_PICTURE_INFO_KHR);
-         const VkVideoEncodeH265NaluSliceSegmentInfoKHR *h265_slice = &h265_picture_info->pNaluSliceSegmentEntries[0];
+         const VkVideoEncodeH265NaluSliceSegmentInfoKHR *h265_slice =
+            &h265_picture_info->pNaluSliceSegmentEntries[0];
          const StdVideoEncodeH265SliceSegmentHeader *slice = h265_slice->pStdSliceSegmentHeader;
 
          overlap = slice->flags.slice_deblocking_filter_disabled_flag == 0;
@@ -1923,7 +2007,8 @@ radv_enc_intra_refresh(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeIn
          break;
       }
 
-      const uint32_t region_size = DIV_ROUND_UP(size_in_blocks, intra_refresh->intraRefreshCycleDuration);
+      const uint32_t region_size =
+         DIV_ROUND_UP(size_in_blocks, intra_refresh->intraRefreshCycleDuration);
       RADEON_ENC_CS(region_size * intra_refresh->intraRefreshIndex);
       RADEON_ENC_CS(region_size + (overlap ? 1 : 0));
    } else {
@@ -1935,32 +2020,36 @@ radv_enc_intra_refresh(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeIn
 }
 
 static void
-radv_enc_qp_map_input(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEncodeInfoKHR *enc_info)
+radv_enc_qp_map_input(struct radv_cmd_buffer *cmd_buffer,
+                      const struct VkVideoEncodeInfoKHR *enc_info)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct VkVideoEncodeQuantizationMapInfoKHR *quantization_map_info =
       vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_QUANTIZATION_MAP_INFO_KHR);
    const struct radv_image_view *qp_map_view =
-      quantization_map_info ? radv_image_view_from_handle(quantization_map_info->quantizationMap) : NULL;
+      quantization_map_info ? radv_image_view_from_handle(quantization_map_info->quantizationMap)
+                            : NULL;
    const struct radv_image *qp_map = qp_map_view ? qp_map_view->image : NULL;
    struct radv_cmd_stream *cs = cmd_buffer->cs;
 
    if (!(enc_info->flags & VK_VIDEO_ENCODE_WITH_QUANTIZATION_DELTA_MAP_BIT_KHR) || !qp_map)
       return;
 
-   const uint64_t va_in = qp_map->bindings[0].addr + qp_map->planes[0].surface.u.gfx9.surf_offset +
-                          qp_map_view->vk.base_array_layer * qp_map->planes[0].surface.u.gfx9.surf_slice_size;
+   const uint64_t va_in =
+      qp_map->bindings[0].addr + qp_map->planes[0].surface.u.gfx9.surf_offset +
+      qp_map_view->vk.base_array_layer * qp_map->planes[0].surface.u.gfx9.surf_slice_size;
    radv_cs_add_buffer(device->ws, cs->b, qp_map->bindings[0].bo);
 
-   const uint64_t va_out =
-      radv_buffer_get_va(cmd_buffer->video.vid->qp_map.mem->bo) + cmd_buffer->video.vid->qp_map.offset;
+   const uint64_t va_out = radv_buffer_get_va(cmd_buffer->video.vid->qp_map.mem->bo) +
+                           cmd_buffer->video.vid->qp_map.offset;
    radv_cs_add_buffer(device->ws, cmd_buffer->cs->b, cmd_buffer->video.vid->qp_map.mem->bo);
 
    radv_vcn_sq_header(cs, &cmd_buffer->video.sq, RADEON_VCN_ENGINE_TYPE_COMMON);
 
-   struct rvcn_cmn_engine_ib_package *ib_header = (struct rvcn_cmn_engine_ib_package *)&(cs->b->buf[cs->b->cdw]);
-   ib_header->package_size =
-      sizeof(struct rvcn_cmn_engine_ib_package) + sizeof(struct rvcn_cmn_engine_op_resolveinputparamlayout);
+   struct rvcn_cmn_engine_ib_package *ib_header =
+      (struct rvcn_cmn_engine_ib_package *)&(cs->b->buf[cs->b->cdw]);
+   ib_header->package_size = sizeof(struct rvcn_cmn_engine_ib_package) +
+                             sizeof(struct rvcn_cmn_engine_op_resolveinputparamlayout);
    cs->b->cdw++;
    ib_header->package_type = RADEON_VCN_IB_COMMON_OP_RESOLVEINPUTPARAMLAYOUT;
    cs->b->cdw++;
@@ -1989,7 +2078,8 @@ radv_enc_qp_map(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEncodeIn
    const struct VkVideoEncodeQuantizationMapInfoKHR *quantiziation_map_info =
       vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_QUANTIZATION_MAP_INFO_KHR);
    const struct radv_image_view *qp_map_view =
-      quantiziation_map_info ? radv_image_view_from_handle(quantiziation_map_info->quantizationMap) : NULL;
+      quantiziation_map_info ? radv_image_view_from_handle(quantiziation_map_info->quantizationMap)
+                             : NULL;
    const struct radv_image *qp_map = qp_map_view ? qp_map_view->image : NULL;
 
    RADEON_ENC_BEGIN(pdev->vcn_enc_cmds.enc_qp_map);
@@ -2003,11 +2093,13 @@ radv_enc_qp_map(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEncodeIn
          RADEON_ENC_CS(0);
       } else {
          uint32_t rc_method = radv_enc_rate_control_method(cmd_buffer->video.enc.rate_control_mode);
-         const uint32_t qp_map_type =
-            rc_method == RENCODE_RATE_CONTROL_METHOD_NONE ? RENCODE_QP_MAP_TYPE_DELTA : RENCODE_QP_MAP_TYPE_MAP_PA;
+         const uint32_t qp_map_type = rc_method == RENCODE_RATE_CONTROL_METHOD_NONE
+                                         ? RENCODE_QP_MAP_TYPE_DELTA
+                                         : RENCODE_QP_MAP_TYPE_MAP_PA;
          radv_cs_add_buffer(device->ws, cmd_buffer->cs->b, qp_map->bindings[0].bo);
-         const uint64_t va = qp_map->bindings[0].addr + qp_map->planes[0].surface.u.gfx9.surf_offset +
-                             qp_map_view->vk.base_array_layer * qp_map->planes[0].surface.u.gfx9.surf_slice_size;
+         const uint64_t va =
+            qp_map->bindings[0].addr + qp_map->planes[0].surface.u.gfx9.surf_offset +
+            qp_map_view->vk.base_array_layer * qp_map->planes[0].surface.u.gfx9.surf_slice_size;
          RADEON_ENC_CS(qp_map_type);
          RADEON_ENC_CS(va >> 32);
          RADEON_ENC_CS(va & 0xffffffff);
@@ -2019,7 +2111,8 @@ radv_enc_qp_map(struct radv_cmd_buffer *cmd_buffer, const struct VkVideoEncodeIn
       /* Enable cu_qp_delta on old FW */
       if (cmd_buffer->video.vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR &&
           !pdev->info.video_caps.enc[AC_VIDEO_CODEC_HEVC].hevc.cu_qp_delta &&
-          radv_enc_rate_control_method(cmd_buffer->video.enc.rate_control_mode) == RENCODE_RATE_CONTROL_METHOD_NONE)
+          radv_enc_rate_control_method(cmd_buffer->video.enc.rate_control_mode) ==
+             RENCODE_RATE_CONTROL_METHOD_NONE)
          qp_map_type = RENCODE_QP_MAP_TYPE_DELTA;
 
       RADEON_ENC_CS(qp_map_type);
@@ -2040,19 +2133,22 @@ radv_enc_rc_per_pic(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoK
 
    unsigned qp = per_pic->qp_i;
 
-   if (enc_info && cmd_buffer->video.enc.rate_control_mode == VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DISABLED_BIT_KHR) {
+   if (enc_info && cmd_buffer->video.enc.rate_control_mode ==
+                      VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DISABLED_BIT_KHR) {
       switch (vid->vk.op) {
       case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR: {
          const struct VkVideoEncodeH264PictureInfoKHR *h264_picture_info =
             vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_H264_PICTURE_INFO_KHR);
-         const VkVideoEncodeH264NaluSliceInfoKHR *h264_slice = &h264_picture_info->pNaluSliceEntries[0];
+         const VkVideoEncodeH264NaluSliceInfoKHR *h264_slice =
+            &h264_picture_info->pNaluSliceEntries[0];
          qp = h264_slice->constantQp;
          break;
       }
       case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR: {
          const struct VkVideoEncodeH265PictureInfoKHR *h265_picture_info =
             vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_H265_PICTURE_INFO_KHR);
-         const VkVideoEncodeH265NaluSliceSegmentInfoKHR *h265_slice = &h265_picture_info->pNaluSliceSegmentEntries[0];
+         const VkVideoEncodeH265NaluSliceSegmentInfoKHR *h265_slice =
+            &h265_picture_info->pNaluSliceSegmentEntries[0];
          qp = h265_slice->constantQp;
          break;
       }
@@ -2067,8 +2163,8 @@ radv_enc_rc_per_pic(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoK
       }
    }
 
-   uint32_t cmd =
-      pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_5 ? pdev->vcn_enc_cmds.rc_per_pic : pdev->vcn_enc_cmds.rc_per_pic_ex;
+   uint32_t cmd = pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_5 ? pdev->vcn_enc_cmds.rc_per_pic
+                                                          : pdev->vcn_enc_cmds.rc_per_pic_ex;
 
    RADEON_ENC_BEGIN(cmd);
    RADEON_ENC_CS(qp); // qp_i
@@ -2100,10 +2196,14 @@ radv_enc_params(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *
       vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_H265_PICTURE_INFO_KHR);
    const struct VkVideoEncodeAV1PictureInfoKHR *av1_picture_info =
       vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_AV1_PICTURE_INFO_KHR);
-   const StdVideoEncodeH264PictureInfo *h264_pic = h264_picture_info ? h264_picture_info->pStdPictureInfo : NULL;
-   const StdVideoEncodeH265PictureInfo *h265_pic = h265_picture_info ? h265_picture_info->pStdPictureInfo : NULL;
-   const StdVideoEncodeAV1PictureInfo *av1_pic = av1_picture_info ? av1_picture_info->pStdPictureInfo : NULL;
-   struct radv_image_view *src_iv = radv_image_view_from_handle(enc_info->srcPictureResource.imageViewBinding);
+   const StdVideoEncodeH264PictureInfo *h264_pic =
+      h264_picture_info ? h264_picture_info->pStdPictureInfo : NULL;
+   const StdVideoEncodeH265PictureInfo *h265_pic =
+      h265_picture_info ? h265_picture_info->pStdPictureInfo : NULL;
+   const StdVideoEncodeAV1PictureInfo *av1_pic =
+      av1_picture_info ? av1_picture_info->pStdPictureInfo : NULL;
+   struct radv_image_view *src_iv =
+      radv_image_view_from_handle(enc_info->srcPictureResource.imageViewBinding);
    struct radv_image *src_img = src_iv->image;
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -2112,9 +2212,10 @@ radv_enc_params(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *
    uint64_t va = src_img->bindings[0].addr;
    uint64_t luma_va = va + src_img->planes[0].surface.u.gfx9.surf_offset +
                       array_idx * src_img->planes[0].surface.u.gfx9.surf_slice_size;
-   uint64_t chroma_va = src_img->plane_count > 1 ? (va + src_img->planes[1].surface.u.gfx9.surf_offset +
-                                                    array_idx * src_img->planes[1].surface.u.gfx9.surf_slice_size)
-                                                 : 0;
+   uint64_t chroma_va = src_img->plane_count > 1
+                           ? (va + src_img->planes[1].surface.u.gfx9.surf_offset +
+                              array_idx * src_img->planes[1].surface.u.gfx9.surf_slice_size)
+                           : 0;
    uint32_t pic_type;
    unsigned int slot_idx = 0xffffffff;
    unsigned int max_layers = cmd_buffer->video.enc.rate_control_num_layers;
@@ -2149,15 +2250,17 @@ radv_enc_params(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *
          pic_type = RENCODE_PICTURE_TYPE_I;
          break;
       default:
-         if (av1_picture_info->predictionMode >= VK_VIDEO_ENCODE_AV1_PREDICTION_MODE_UNIDIRECTIONAL_COMPOUND_KHR)
+         if (av1_picture_info->predictionMode >=
+             VK_VIDEO_ENCODE_AV1_PREDICTION_MODE_UNIDIRECTIONAL_COMPOUND_KHR)
             pic_type = RENCODE_PICTURE_TYPE_B;
          else
             pic_type = RENCODE_PICTURE_TYPE_P;
          slot_idx = av1_picture_info->referenceNameSlotIndices[0];
          break;
       }
-      radv_enc_layer_select(cmd_buffer,
-                            MIN2(av1_pic->pExtensionHeader ? av1_pic->pExtensionHeader->temporal_id : 0, max_layers));
+      radv_enc_layer_select(
+         cmd_buffer,
+         MIN2(av1_pic->pExtensionHeader ? av1_pic->pExtensionHeader->temporal_id : 0, max_layers));
    } else {
       assert(0);
       return;
@@ -2170,9 +2273,10 @@ radv_enc_params(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *
    RADEON_ENC_CS(luma_va & 0xffffffff);
    RADEON_ENC_CS(chroma_va >> 32);
    RADEON_ENC_CS(chroma_va & 0xffffffff);
-   RADEON_ENC_CS(src_img->planes[0].surface.u.gfx9.surf_pitch);                                // luma pitch
-   RADEON_ENC_CS(src_img->plane_count > 1 ? src_img->planes[1].surface.u.gfx9.surf_pitch : 0); // chroma pitch
-   RADEON_ENC_CS(src_img->planes[0].surface.u.gfx9.swizzle_mode);                              // swizzle mode
+   RADEON_ENC_CS(src_img->planes[0].surface.u.gfx9.surf_pitch); // luma pitch
+   RADEON_ENC_CS(src_img->plane_count > 1 ? src_img->planes[1].surface.u.gfx9.surf_pitch
+                                          : 0);                   // chroma pitch
+   RADEON_ENC_CS(src_img->planes[0].surface.u.gfx9.swizzle_mode); // swizzle mode
 
    if (pdev->enc_hw_ver < RADV_VIDEO_ENC_HW_5)
       RADEON_ENC_CS(slot_idx); // ref0_idx
@@ -2211,18 +2315,21 @@ radv_enc_params_h264(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfo
       assert(num_active_l0_refs <= 2);
       for (unsigned i = 0; i < num_active_l0_refs; i++) {
          slot_idx_0[i] = h264_pic->pRefLists->RefPicList0[i];
-         slot_info_0[i] = vk_find_struct_const(enc_info->pReferenceSlots[slot_to_ref_idx[slot_idx_0[i]]].pNext,
-                                               VIDEO_ENCODE_H264_DPB_SLOT_INFO_KHR);
+         slot_info_0[i] =
+            vk_find_struct_const(enc_info->pReferenceSlots[slot_to_ref_idx[slot_idx_0[i]]].pNext,
+                                 VIDEO_ENCODE_H264_DPB_SLOT_INFO_KHR);
       }
       break;
    case STD_VIDEO_H264_PICTURE_TYPE_B:
       assert(num_active_l0_refs == 1);
       slot_idx_0[0] = h264_pic->pRefLists->RefPicList0[0];
       slot_idx_1 = h264_pic->pRefLists->RefPicList1[0];
-      slot_info_0[0] = vk_find_struct_const(enc_info->pReferenceSlots[slot_to_ref_idx[slot_idx_0[0]]].pNext,
-                                            VIDEO_ENCODE_H264_DPB_SLOT_INFO_KHR);
-      slot_info_1 = vk_find_struct_const(enc_info->pReferenceSlots[slot_to_ref_idx[slot_idx_1]].pNext,
-                                         VIDEO_ENCODE_H264_DPB_SLOT_INFO_KHR);
+      slot_info_0[0] =
+         vk_find_struct_const(enc_info->pReferenceSlots[slot_to_ref_idx[slot_idx_0[0]]].pNext,
+                              VIDEO_ENCODE_H264_DPB_SLOT_INFO_KHR);
+      slot_info_1 =
+         vk_find_struct_const(enc_info->pReferenceSlots[slot_to_ref_idx[slot_idx_1]].pNext,
+                              VIDEO_ENCODE_H264_DPB_SLOT_INFO_KHR);
       break;
    default:
       break;
@@ -2382,7 +2489,8 @@ radv_enc_op_preset(struct radv_cmd_buffer *cmd_buffer, uint32_t quality_level)
       break;
    case 0:
    default:
-      if (pdev->enc_hw_ver < RADV_VIDEO_ENC_HW_5 && vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR)
+      if (pdev->enc_hw_ver < RADV_VIDEO_ENC_HW_5 &&
+          vid->vk.op == VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR)
          preset_mode = RENCODE_IB_OP_SET_BALANCE_ENCODING_MODE;
       else
          preset_mode = RENCODE_IB_OP_SET_SPEED_ENCODING_MODE;
@@ -2552,7 +2660,8 @@ radv_enc_output_format(struct radv_cmd_buffer *cmd_buffer)
 static void
 radv_enc_headers_h264(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *enc_info)
 {
-   const struct radv_physical_device *pdev = radv_device_physical(radv_cmd_buffer_device(cmd_buffer));
+   const struct radv_physical_device *pdev =
+      radv_device_physical(radv_cmd_buffer_device(cmd_buffer));
    const struct VkVideoEncodeH264PictureInfoKHR *h264_picture_info =
       vk_find_struct_const(enc_info->pNext, VIDEO_ENCODE_H264_PICTURE_INFO_KHR);
    const StdVideoEncodeH264PictureInfo *pic = h264_picture_info->pStdPictureInfo;
@@ -2560,8 +2669,9 @@ radv_enc_headers_h264(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
    unsigned num_ref_l0 = 0;
    switch (pic->primary_pic_type) {
    case STD_VIDEO_H264_PICTURE_TYPE_P:
-      num_ref_l0 =
-         MIN2(pic->pRefLists->num_ref_idx_l0_active_minus1, pdev->info.vcn_ip_version >= VCN_3_0_0 ? 1 : 0) + 1;
+      num_ref_l0 = MIN2(pic->pRefLists->num_ref_idx_l0_active_minus1,
+                        pdev->info.vcn_ip_version >= VCN_3_0_0 ? 1 : 0) +
+                   1;
       break;
    case STD_VIDEO_H264_PICTURE_TYPE_B:
       /* maxBPictureL0ReferenceCount = 1 when supported */
@@ -2698,7 +2808,8 @@ radv_enc_av1_tile_log2(unsigned blk_size, unsigned target)
 }
 
 static void
-radv_enc_av1_obu_instruction(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInfoKHR *enc_info,
+radv_enc_av1_obu_instruction(struct radv_cmd_buffer *cmd_buffer,
+                             const VkVideoEncodeInfoKHR *enc_info,
                              struct radv_enc_av1_state *av1_state)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -2710,8 +2821,8 @@ radv_enc_av1_obu_instruction(struct radv_cmd_buffer *cmd_buffer, const VkVideoEn
    const StdVideoAV1SequenceHeader *seq = &params->av1_enc.seq_hdr.base;
    const StdVideoEncodeAV1ExtensionHeader *ext_header =
       av1_picture_info->generateObuExtensionHeader ? av1_pic->pExtensionHeader : NULL;
-   bool frame_is_intra =
-      av1_pic->frame_type == STD_VIDEO_AV1_FRAME_TYPE_KEY || av1_pic->frame_type == STD_VIDEO_AV1_FRAME_TYPE_INTRA_ONLY;
+   bool frame_is_intra = av1_pic->frame_type == STD_VIDEO_AV1_FRAME_TYPE_KEY ||
+                         av1_pic->frame_type == STD_VIDEO_AV1_FRAME_TYPE_INTRA_ONLY;
    bool error_resilient_mode = false;
 
    radv_enc_reset(cmd_buffer);
@@ -2754,14 +2865,16 @@ radv_enc_av1_obu_instruction(struct radv_cmd_buffer *cmd_buffer, const VkVideoEn
    if (seq->seq_force_screen_content_tools == STD_VIDEO_AV1_SELECT_SCREEN_CONTENT_TOOLS)
       radv_enc_code_fixed_bits(cmd_buffer, av1_pic->flags.allow_screen_content_tools, 1);
 
-   if (av1_pic->flags.allow_screen_content_tools && seq->seq_force_integer_mv == STD_VIDEO_AV1_SELECT_INTEGER_MV)
+   if (av1_pic->flags.allow_screen_content_tools &&
+       seq->seq_force_integer_mv == STD_VIDEO_AV1_SELECT_INTEGER_MV)
       /*  force_integer_mv  */
       radv_enc_code_fixed_bits(cmd_buffer, av1_pic->flags.force_integer_mv, 1);
 
    if (seq->flags.frame_id_numbers_present_flag)
       /*  current_frame_id  */
-      radv_enc_code_fixed_bits(cmd_buffer, av1_pic->current_frame_id,
-                               seq->delta_frame_id_length_minus_2 + 2 + seq->additional_frame_id_length_minus_1 + 1);
+      radv_enc_code_fixed_bits(
+         cmd_buffer, av1_pic->current_frame_id,
+         seq->delta_frame_id_length_minus_2 + 2 + seq->additional_frame_id_length_minus_1 + 1);
 
    bool frame_size_override = false;
    if (av1_pic->frame_type == STD_VIDEO_AV1_FRAME_TYPE_SWITCH)
@@ -2789,13 +2902,15 @@ radv_enc_av1_obu_instruction(struct radv_cmd_buffer *cmd_buffer, const VkVideoEn
        seq->flags.enable_order_hint) {
       for (unsigned i = 0; i < STD_VIDEO_AV1_NUM_REF_FRAMES; i++)
          /*  ref_order_hint  */
-         radv_enc_code_fixed_bits(cmd_buffer, av1_pic->ref_order_hint[i], seq->order_hint_bits_minus_1 + 1);
+         radv_enc_code_fixed_bits(cmd_buffer, av1_pic->ref_order_hint[i],
+                                  seq->order_hint_bits_minus_1 + 1);
    }
 
    if (frame_is_intra) {
       if (frame_size_override) {
          /*  frame_width_minus_1  */
-         radv_enc_code_fixed_bits(cmd_buffer, cmd_buffer->video.enc.coded_width - 1, seq->frame_width_bits_minus_1 + 1);
+         radv_enc_code_fixed_bits(cmd_buffer, cmd_buffer->video.enc.coded_width - 1,
+                                  seq->frame_width_bits_minus_1 + 1);
          /*  frame_height_minus_1  */
          radv_enc_code_fixed_bits(cmd_buffer, cmd_buffer->video.enc.coded_height - 1,
                                   seq->frame_height_bits_minus_1 + 1);
@@ -2847,10 +2962,12 @@ radv_enc_av1_obu_instruction(struct radv_cmd_buffer *cmd_buffer, const VkVideoEn
 
       if (!av1_pic->flags.allow_screen_content_tools || !av1_pic->flags.force_integer_mv)
          /*  allow_high_precision_mv  */
-         radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_ALLOW_HIGH_PRECISION_MV, 0);
+         radv_enc_av1_bs_instruction_type(
+            cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_ALLOW_HIGH_PRECISION_MV, 0);
 
       /*  read_interpolation_filter  */
-      radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_READ_INTERPOLATION_FILTER, 0);
+      radv_enc_av1_bs_instruction_type(
+         cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_READ_INTERPOLATION_FILTER, 0);
 
       radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_COPY, 0);
       /*  is_motion_mode_switchable  */
@@ -2866,7 +2983,8 @@ radv_enc_av1_obu_instruction(struct radv_cmd_buffer *cmd_buffer, const VkVideoEn
       uint32_t sb_cols = DIV_ROUND_UP(cmd_buffer->video.enc.coded_width, 64);
       uint32_t sb_rows = DIV_ROUND_UP(cmd_buffer->video.enc.coded_height, 64);
       uint32_t min_log2_tile_cols = radv_enc_av1_tile_log2(64, sb_cols);
-      uint32_t min_log2_tiles = MAX2(min_log2_tile_cols, radv_enc_av1_tile_log2(64 * 36, sb_rows * sb_cols));
+      uint32_t min_log2_tiles =
+         MAX2(min_log2_tile_cols, radv_enc_av1_tile_log2(64 * 36, sb_rows * sb_cols));
       uint32_t tile_cols_log2 = radv_enc_av1_tile_log2(1, av1_state->tile_config.num_tile_cols);
       uint32_t tile_rows_log2 = radv_enc_av1_tile_log2(1, av1_state->tile_config.num_tile_rows);
       uint32_t max_log2_tile_cols = radv_enc_av1_tile_log2(1, MIN2(sb_cols, 64));
@@ -2920,46 +3038,58 @@ radv_enc_av1_obu_instruction(struct radv_cmd_buffer *cmd_buffer, const VkVideoEn
       }
 
       if (tile_cols_log2 || tile_rows_log2) {
-         radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_CONTEXT_UPDATE_TILE_ID, 0);
+         radv_enc_av1_bs_instruction_type(
+            cmd_buffer, RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_CONTEXT_UPDATE_TILE_ID, 0);
          radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_COPY, 0);
          radv_enc_code_fixed_bits(cmd_buffer, av1_state->tile_config.tile_size_bytes_minus_1, 2);
       }
 
       /*  quantization_params  */
-      radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_BASE_Q_IDX, 0);
+      radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_BASE_Q_IDX,
+                                       0);
 
       radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_COPY, 0);
 
-      radv_enc_av1_write_delta_q(cmd_buffer, av1_pic->pQuantization ? av1_pic->pQuantization->DeltaQYDc : 0);
+      radv_enc_av1_write_delta_q(cmd_buffer,
+                                 av1_pic->pQuantization ? av1_pic->pQuantization->DeltaQYDc : 0);
 
       if (seq->pColorConfig && seq->pColorConfig->flags.separate_uv_delta_q)
          radv_enc_code_fixed_bits(cmd_buffer, 1, 1);
 
-      radv_enc_av1_write_delta_q(cmd_buffer, av1_pic->pQuantization ? av1_pic->pQuantization->DeltaQUDc : 0);
-      radv_enc_av1_write_delta_q(cmd_buffer, av1_pic->pQuantization ? av1_pic->pQuantization->DeltaQUAc : 0);
+      radv_enc_av1_write_delta_q(cmd_buffer,
+                                 av1_pic->pQuantization ? av1_pic->pQuantization->DeltaQUDc : 0);
+      radv_enc_av1_write_delta_q(cmd_buffer,
+                                 av1_pic->pQuantization ? av1_pic->pQuantization->DeltaQUAc : 0);
 
       if (seq->pColorConfig && seq->pColorConfig->flags.separate_uv_delta_q) {
-         radv_enc_av1_write_delta_q(cmd_buffer, av1_pic->pQuantization ? av1_pic->pQuantization->DeltaQVDc : 0);
-         radv_enc_av1_write_delta_q(cmd_buffer, av1_pic->pQuantization ? av1_pic->pQuantization->DeltaQVAc : 0);
+         radv_enc_av1_write_delta_q(cmd_buffer,
+                                    av1_pic->pQuantization ? av1_pic->pQuantization->DeltaQVDc : 0);
+         radv_enc_av1_write_delta_q(cmd_buffer,
+                                    av1_pic->pQuantization ? av1_pic->pQuantization->DeltaQVAc : 0);
       }
 
       /* using qmatrix */
       radv_enc_code_fixed_bits(cmd_buffer, 0, 1);
    } else {
       /*  tile_info  */
-      radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_TILE_INFO, 0);
+      radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_TILE_INFO,
+                                       0);
       /*  quantization_params  */
-      radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_QUANTIZATION_PARAMS, 0);
+      radv_enc_av1_bs_instruction_type(cmd_buffer,
+                                       RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_QUANTIZATION_PARAMS, 0);
       radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_COPY, 0);
    }
    /*  segmentation_enable  */
    radv_enc_code_fixed_bits(cmd_buffer, 0, 1);
    /*  delta_q_params  */
-   radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_Q_PARAMS, 0);
+   radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_Q_PARAMS,
+                                    0);
    /*  delta_lf_params  */
-   radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_LF_PARAMS, 0);
+   radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_LF_PARAMS,
+                                    0);
    /*  loop_filter_params  */
-   radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_LOOP_FILTER_PARAMS, 0);
+   radv_enc_av1_bs_instruction_type(cmd_buffer,
+                                    RENCODE_AV1_BITSTREAM_INSTRUCTION_LOOP_FILTER_PARAMS, 0);
    /*  cdef_params  */
    radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_CDEF_PARAMS, 0);
    /*  lr_params  */
@@ -2970,8 +3100,8 @@ radv_enc_av1_obu_instruction(struct radv_cmd_buffer *cmd_buffer, const VkVideoEn
 
    if (!frame_is_intra) {
       /*  reference_select  */
-      bool compound =
-         av1_picture_info->predictionMode >= VK_VIDEO_ENCODE_AV1_PREDICTION_MODE_UNIDIRECTIONAL_COMPOUND_KHR;
+      bool compound = av1_picture_info->predictionMode >=
+                      VK_VIDEO_ENCODE_AV1_PREDICTION_MODE_UNIDIRECTIONAL_COMPOUND_KHR;
       radv_enc_code_fixed_bits(cmd_buffer, compound, 1);
    }
 
@@ -2983,12 +3113,13 @@ radv_enc_av1_obu_instruction(struct radv_cmd_buffer *cmd_buffer, const VkVideoEn
    radv_enc_code_fixed_bits(cmd_buffer, 0, 1);
 
    if (!frame_is_intra)
-      for (uint32_t ref = STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME; ref <= STD_VIDEO_AV1_REFERENCE_NAME_ALTREF_FRAME;
-           ref++)
+      for (uint32_t ref = STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME;
+           ref <= STD_VIDEO_AV1_REFERENCE_NAME_ALTREF_FRAME; ref++)
          /*  is_global  */
          radv_enc_code_fixed_bits(cmd_buffer, 0, 1);
 
-   radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_TILE_GROUP_OBU, 0);
+   radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_TILE_GROUP_OBU,
+                                    0);
    radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_END, 0);
 
    radv_enc_av1_bs_instruction_type(cmd_buffer, RENCODE_AV1_BITSTREAM_INSTRUCTION_END, 0);
@@ -3069,7 +3200,8 @@ radv_vcn_encode_video(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
    radv_enc_session_init(cmd_buffer, enc_info);
 
    /* Only update current frame QP with RC disabled. */
-   if (cmd_buffer->video.enc.rate_control_mode == VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DISABLED_BIT_KHR) {
+   if (cmd_buffer->video.enc.rate_control_mode ==
+       VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DISABLED_BIT_KHR) {
       rvcn_enc_rate_ctl_per_picture_t per_pic;
       radv_enc_rc_per_pic_default(vid, &per_pic);
       for (unsigned i = 0; i < cmd_buffer->video.enc.rate_control_num_layers; i++) {
@@ -3128,9 +3260,10 @@ radv_vcn_encode_video(struct radv_cmd_buffer *cmd_buffer, const VkVideoEncodeInf
    *enc->p_task_size = enc->total_task_size;
 
    radv_vcn_sq_tail(cs, &cmd_buffer->video.sq);
-   if (feedback_query_va &&
-       pdev->info.video_caps.queue[AMD_IP_VCN_ENC].write_memory == AC_VIDEO_WRITE_MEMORY_SUPPORT_FULL)
-      ac_emit_video_write_memory(cs->b, &pdev->info, cs->hw_ip, feedback_query_va + cmd_buffer->video.status_offset, 1);
+   if (feedback_query_va && pdev->info.video_caps.queue[AMD_IP_VCN_ENC].write_memory ==
+                               AC_VIDEO_WRITE_MEMORY_SUPPORT_FULL)
+      ac_emit_video_write_memory(cs->b, &pdev->info, cs->hw_ip,
+                                 feedback_query_va + cmd_buffer->video.status_offset, 1);
 }
 
 void
@@ -3145,7 +3278,8 @@ radv_video_enc_init_cdf(struct radv_device *device, struct radv_video_session *v
 }
 
 void
-radv_video_enc_control_video_coding(struct radv_cmd_buffer *cmd_buffer, const VkVideoCodingControlInfoKHR *control_info)
+radv_video_enc_control_video_coding(struct radv_cmd_buffer *cmd_buffer,
+                                    const VkVideoCodingControlInfoKHR *control_info)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    struct radv_video_session *vid = cmd_buffer->video.vid;
@@ -3188,11 +3322,14 @@ radv_video_enc_control_video_coding(struct radv_cmd_buffer *cmd_buffer, const Vk
          radv_enc_rc_layer_init_default(&rc_layer_init[0]);
       } else {
          if (h264_rate_control)
-            cmd_buffer->video.enc.rate_control_num_layers = MAX2(1, h264_rate_control->temporalLayerCount);
+            cmd_buffer->video.enc.rate_control_num_layers =
+               MAX2(1, h264_rate_control->temporalLayerCount);
          else if (h265_rate_control)
-            cmd_buffer->video.enc.rate_control_num_layers = MAX2(1, h265_rate_control->subLayerCount);
+            cmd_buffer->video.enc.rate_control_num_layers =
+               MAX2(1, h265_rate_control->subLayerCount);
          else if (av1_rate_control)
-            cmd_buffer->video.enc.rate_control_num_layers = MAX2(1, av1_rate_control->temporalLayerCount);
+            cmd_buffer->video.enc.rate_control_num_layers =
+               MAX2(1, av1_rate_control->temporalLayerCount);
          else
             cmd_buffer->video.enc.rate_control_num_layers = 1;
 
@@ -3213,7 +3350,8 @@ radv_video_enc_control_video_coding(struct radv_cmd_buffer *cmd_buffer, const Vk
             radv_vcn_enc_invalid_frame_rate(&frame_rate_den, &frame_rate_num);
             rc_layer_init[l].frame_rate_den = frame_rate_den;
             rc_layer_init[l].frame_rate_num = frame_rate_num;
-            rc_layer_init[l].vbv_buffer_size = (rate_control->virtualBufferSizeInMs / 1000.) * layer->averageBitrate;
+            rc_layer_init[l].vbv_buffer_size =
+               (rate_control->virtualBufferSizeInMs / 1000.) * layer->averageBitrate;
             rc_layer_init[l].avg_target_bits_per_picture =
                radv_vcn_per_frame_integer(layer->averageBitrate, frame_rate_den, frame_rate_num);
             rc_layer_init[l].peak_bits_per_picture_integer =
@@ -3275,8 +3413,8 @@ radv_video_enc_control_video_coding(struct radv_cmd_buffer *cmd_buffer, const Vk
          }
 
          if (rate_control->virtualBufferSizeInMs > 0) {
-            vbv_buffer_level =
-               lroundf((float)rate_control->initialVirtualBufferSizeInMs / rate_control->virtualBufferSizeInMs * 64);
+            vbv_buffer_level = lroundf((float)rate_control->initialVirtualBufferSizeInMs /
+                                       rate_control->virtualBufferSizeInMs * 64);
          }
       }
 
@@ -3332,7 +3470,8 @@ radv_video_enc_control_video_coding(struct radv_cmd_buffer *cmd_buffer, const Vk
 }
 
 void
-radv_video_enc_begin_video_coding(struct radv_cmd_buffer *cmd_buffer, const VkVideoBeginCodingInfoKHR *pBeginInfo)
+radv_video_enc_begin_video_coding(struct radv_cmd_buffer *cmd_buffer,
+                                  const VkVideoBeginCodingInfoKHR *pBeginInfo)
 {
    const struct VkVideoEncodeRateControlInfoKHR *rc_info =
       vk_find_struct_const(pBeginInfo->pNext, VIDEO_ENCODE_RATE_CONTROL_INFO_KHR);
@@ -3359,19 +3498,22 @@ radv_CmdEncodeVideoKHR(VkCommandBuffer commandBuffer, const VkVideoEncodeInfoKHR
 
 VKAPI_ATTR VkResult VKAPI_CALL
 radv_GetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR(
-   VkPhysicalDevice physicalDevice, const VkPhysicalDeviceVideoEncodeQualityLevelInfoKHR *pQualityLevelInfo,
+   VkPhysicalDevice physicalDevice,
+   const VkPhysicalDeviceVideoEncodeQualityLevelInfoKHR *pQualityLevelInfo,
    VkVideoEncodeQualityLevelPropertiesKHR *pQualityLevelProperties)
 {
    VK_FROM_HANDLE(radv_physical_device, pdev, physicalDevice);
-   pQualityLevelProperties->preferredRateControlMode = VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DEFAULT_KHR;
+   pQualityLevelProperties->preferredRateControlMode =
+      VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DEFAULT_KHR;
    pQualityLevelProperties->preferredRateControlLayerCount = 0;
 
    switch (pQualityLevelInfo->pVideoProfile->videoCodecOperation) {
    case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR: {
-      struct VkVideoEncodeH264QualityLevelPropertiesKHR *ext =
-         vk_find_struct(pQualityLevelProperties->pNext, VIDEO_ENCODE_H264_QUALITY_LEVEL_PROPERTIES_KHR);
+      struct VkVideoEncodeH264QualityLevelPropertiesKHR *ext = vk_find_struct(
+         pQualityLevelProperties->pNext, VIDEO_ENCODE_H264_QUALITY_LEVEL_PROPERTIES_KHR);
       if (ext) {
-         ext->preferredRateControlFlags = VK_VIDEO_ENCODE_H264_RATE_CONTROL_ATTEMPT_HRD_COMPLIANCE_BIT_KHR;
+         ext->preferredRateControlFlags =
+            VK_VIDEO_ENCODE_H264_RATE_CONTROL_ATTEMPT_HRD_COMPLIANCE_BIT_KHR;
          ext->preferredGopFrameCount = 60;
          ext->preferredIdrPeriod = 60;
          ext->preferredConsecutiveBFrameCount = 0;
@@ -3386,10 +3528,11 @@ radv_GetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR(
       break;
    }
    case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR: {
-      struct VkVideoEncodeH265QualityLevelPropertiesKHR *ext =
-         vk_find_struct(pQualityLevelProperties->pNext, VIDEO_ENCODE_H265_QUALITY_LEVEL_PROPERTIES_KHR);
+      struct VkVideoEncodeH265QualityLevelPropertiesKHR *ext = vk_find_struct(
+         pQualityLevelProperties->pNext, VIDEO_ENCODE_H265_QUALITY_LEVEL_PROPERTIES_KHR);
       if (ext) {
-         ext->preferredRateControlFlags = VK_VIDEO_ENCODE_H265_RATE_CONTROL_ATTEMPT_HRD_COMPLIANCE_BIT_KHR;
+         ext->preferredRateControlFlags =
+            VK_VIDEO_ENCODE_H265_RATE_CONTROL_ATTEMPT_HRD_COMPLIANCE_BIT_KHR;
          ext->preferredGopFrameCount = 60;
          ext->preferredIdrPeriod = 60;
          ext->preferredConsecutiveBFrameCount = 0;
@@ -3403,8 +3546,8 @@ radv_GetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR(
       break;
    }
    case VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR: {
-      struct VkVideoEncodeAV1QualityLevelPropertiesKHR *ext =
-         vk_find_struct(pQualityLevelProperties->pNext, VIDEO_ENCODE_AV1_QUALITY_LEVEL_PROPERTIES_KHR);
+      struct VkVideoEncodeAV1QualityLevelPropertiesKHR *ext = vk_find_struct(
+         pQualityLevelProperties->pNext, VIDEO_ENCODE_AV1_QUALITY_LEVEL_PROPERTIES_KHR);
       if (ext) {
          ext->preferredRateControlFlags =
             0; // https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/35767#note_2979437
@@ -3416,20 +3559,24 @@ radv_GetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR(
          ext->preferredConstantQIndex.predictiveQIndex = 128;
          ext->preferredConstantQIndex.bipredictiveQIndex = 128;
          ext->preferredMaxSingleReferenceCount = 1;
-         ext->preferredSingleReferenceNameMask =
-            (1 << (STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME - STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME));
+         ext->preferredSingleReferenceNameMask = (1 << (STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME -
+                                                        STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME));
          if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_5) {
             ext->preferredMaxUnidirectionalCompoundReferenceCount = 2;
             ext->preferredMaxUnidirectionalCompoundGroup1ReferenceCount = 2;
             ext->preferredUnidirectionalCompoundReferenceNameMask =
-               (1 << (STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME - STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME)) |
-               (1 << (STD_VIDEO_AV1_REFERENCE_NAME_GOLDEN_FRAME - STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME));
+               (1 << (STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME -
+                      STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME)) |
+               (1 << (STD_VIDEO_AV1_REFERENCE_NAME_GOLDEN_FRAME -
+                      STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME));
             ext->preferredMaxBidirectionalCompoundReferenceCount = 2;
             ext->preferredMaxBidirectionalCompoundGroup1ReferenceCount = 1;
             ext->preferredMaxBidirectionalCompoundGroup2ReferenceCount = 1;
             ext->preferredBidirectionalCompoundReferenceNameMask =
-               (1 << (STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME - STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME)) |
-               (1 << (STD_VIDEO_AV1_REFERENCE_NAME_ALTREF_FRAME - STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME));
+               (1 << (STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME -
+                      STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME)) |
+               (1 << (STD_VIDEO_AV1_REFERENCE_NAME_ALTREF_FRAME -
+                      STD_VIDEO_AV1_REFERENCE_NAME_LAST_FRAME));
          } else {
             ext->preferredMaxUnidirectionalCompoundReferenceCount = 0;
             ext->preferredMaxUnidirectionalCompoundGroup1ReferenceCount = 0;
@@ -3449,7 +3596,8 @@ radv_GetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR(
 }
 
 void
-radv_video_patch_encode_session_parameters(struct radv_device *device, struct vk_video_session_parameters *params)
+radv_video_patch_encode_session_parameters(struct radv_device *device,
+                                           struct vk_video_session_parameters *params)
 {
    struct radv_physical_device *pdev = radv_device_physical(device);
    struct ac_video_enc_codec_caps *caps;
@@ -3460,7 +3608,8 @@ radv_video_patch_encode_session_parameters(struct radv_device *device, struct vk
       for (unsigned i = 0; i < params->h264_enc.h264_pps_count; i++) {
          params->h264_enc.h264_pps[i].base.pic_init_qp_minus26 = 0;
          params->h264_enc.h264_pps[i].base.pic_init_qs_minus26 = 0;
-         if (!caps->avc.transform_8x8 || !params->h264_enc.h264_pps[i].base.flags.entropy_coding_mode_flag)
+         if (!caps->avc.transform_8x8 ||
+             !params->h264_enc.h264_pps[i].base.flags.entropy_coding_mode_flag)
             params->h264_enc.h264_pps[i].base.flags.transform_8x8_mode_flag = 0;
 
          params->h264_enc.h264_pps[i].base.num_ref_idx_l0_default_active_minus1 = 0;
@@ -3486,8 +3635,10 @@ radv_video_patch_encode_session_parameters(struct radv_device *device, struct vk
 
          if (aligned_extent.width != extent.width || aligned_extent.height != extent.height) {
             params->h265_enc.h265_sps[i].base.flags.conformance_window_flag = 1;
-            params->h265_enc.h265_sps[i].base.conf_win_right_offset += (aligned_extent.width - extent.width) / 2;
-            params->h265_enc.h265_sps[i].base.conf_win_bottom_offset += (aligned_extent.height - extent.height) / 2;
+            params->h265_enc.h265_sps[i].base.conf_win_right_offset +=
+               (aligned_extent.width - extent.width) / 2;
+            params->h265_enc.h265_sps[i].base.conf_win_bottom_offset +=
+               (aligned_extent.height - extent.height) / 2;
          }
 
          params->h265_enc.h265_sps[i].base.log2_min_luma_coding_block_size_minus3 =
@@ -3531,9 +3682,11 @@ radv_video_patch_encode_session_parameters(struct radv_device *device, struct vk
       params->av1_enc.seq_hdr.base.max_frame_height_minus_1 = aligned_extent.height - 1;
 
       /* Also override the bit length if they're too small now */
-      if (aligned_extent.width >= (1 << (params->av1_enc.seq_hdr.base.frame_width_bits_minus_1 + 1)))
+      if (aligned_extent.width >=
+          (1 << (params->av1_enc.seq_hdr.base.frame_width_bits_minus_1 + 1)))
          params->av1_enc.seq_hdr.base.frame_width_bits_minus_1++;
-      if (aligned_extent.height >= (1 << (params->av1_enc.seq_hdr.base.frame_height_bits_minus_1 + 1)))
+      if (aligned_extent.height >=
+          (1 << (params->av1_enc.seq_hdr.base.frame_height_bits_minus_1 + 1)))
          params->av1_enc.seq_hdr.base.frame_height_bits_minus_1++;
 
       /* AMD does not support loop restoration */
@@ -3550,12 +3703,12 @@ radv_video_patch_encode_session_parameters(struct radv_device *device, struct vk
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_GetEncodedVideoSessionParametersKHR(VkDevice device,
-                                         const VkVideoEncodeSessionParametersGetInfoKHR *pVideoSessionParametersInfo,
-                                         VkVideoEncodeSessionParametersFeedbackInfoKHR *pFeedbackInfo,
-                                         size_t *pDataSize, void *pData)
+radv_GetEncodedVideoSessionParametersKHR(
+   VkDevice device, const VkVideoEncodeSessionParametersGetInfoKHR *pVideoSessionParametersInfo,
+   VkVideoEncodeSessionParametersFeedbackInfoKHR *pFeedbackInfo, size_t *pDataSize, void *pData)
 {
-   VK_FROM_HANDLE(vk_video_session_parameters, templ, pVideoSessionParametersInfo->videoSessionParameters);
+   VK_FROM_HANDLE(vk_video_session_parameters, templ,
+                  pVideoSessionParametersInfo->videoSessionParameters);
    size_t total_size = 0;
    size_t size_limit = 0;
    VkBool32 has_overrides = VK_FALSE;
@@ -3566,13 +3719,16 @@ radv_GetEncodedVideoSessionParametersKHR(VkDevice device,
    switch (templ->op) {
    case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR: {
       const struct VkVideoEncodeH264SessionParametersGetInfoKHR *h264_get_info =
-         vk_find_struct_const(pVideoSessionParametersInfo->pNext, VIDEO_ENCODE_H264_SESSION_PARAMETERS_GET_INFO_KHR);
+         vk_find_struct_const(pVideoSessionParametersInfo->pNext,
+                              VIDEO_ENCODE_H264_SESSION_PARAMETERS_GET_INFO_KHR);
       struct VkVideoEncodeH264SessionParametersFeedbackInfoKHR *h264_feedback_info =
-         pFeedbackInfo ? vk_find_struct(pFeedbackInfo->pNext, VIDEO_ENCODE_H264_SESSION_PARAMETERS_FEEDBACK_INFO_KHR)
+         pFeedbackInfo ? vk_find_struct(pFeedbackInfo->pNext,
+                                        VIDEO_ENCODE_H264_SESSION_PARAMETERS_FEEDBACK_INFO_KHR)
                        : NULL;
       size_t sps_size = 0, pps_size = 0;
       if (h264_get_info->writeStdSPS) {
-         const StdVideoH264SequenceParameterSet *sps = vk_video_find_h264_enc_std_sps(templ, h264_get_info->stdSPSId);
+         const StdVideoH264SequenceParameterSet *sps =
+            vk_video_find_h264_enc_std_sps(templ, h264_get_info->stdSPSId);
          assert(sps);
          vk_video_encode_h264_sps(sps, size_limit, &sps_size, pData);
          size_limit = size_limit > sps_size ? size_limit - sps_size : 0;
@@ -3580,11 +3736,13 @@ radv_GetEncodedVideoSessionParametersKHR(VkDevice device,
             h264_feedback_info->hasStdSPSOverrides = VK_FALSE;
       }
       if (h264_get_info->writeStdPPS) {
-         const StdVideoH264PictureParameterSet *pps = vk_video_find_h264_enc_std_pps(templ, h264_get_info->stdPPSId);
+         const StdVideoH264PictureParameterSet *pps =
+            vk_video_find_h264_enc_std_pps(templ, h264_get_info->stdPPSId);
          assert(pps);
          char *data_ptr = pData ? (char *)pData + sps_size : NULL;
-         vk_video_encode_h264_pps(pps, templ->h264_enc.profile_idc == STD_VIDEO_H264_PROFILE_IDC_HIGH, size_limit,
-                                  &pps_size, data_ptr);
+         vk_video_encode_h264_pps(pps,
+                                  templ->h264_enc.profile_idc == STD_VIDEO_H264_PROFILE_IDC_HIGH,
+                                  size_limit, &pps_size, data_ptr);
          if (h264_feedback_info)
             h264_feedback_info->hasStdPPSOverrides = VK_TRUE;
          has_overrides = VK_TRUE;
@@ -3594,13 +3752,16 @@ radv_GetEncodedVideoSessionParametersKHR(VkDevice device,
    }
    case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR: {
       const struct VkVideoEncodeH265SessionParametersGetInfoKHR *h265_get_info =
-         vk_find_struct_const(pVideoSessionParametersInfo->pNext, VIDEO_ENCODE_H265_SESSION_PARAMETERS_GET_INFO_KHR);
+         vk_find_struct_const(pVideoSessionParametersInfo->pNext,
+                              VIDEO_ENCODE_H265_SESSION_PARAMETERS_GET_INFO_KHR);
       struct VkVideoEncodeH265SessionParametersFeedbackInfoKHR *h265_feedback_info =
-         pFeedbackInfo ? vk_find_struct(pFeedbackInfo->pNext, VIDEO_ENCODE_H265_SESSION_PARAMETERS_FEEDBACK_INFO_KHR)
+         pFeedbackInfo ? vk_find_struct(pFeedbackInfo->pNext,
+                                        VIDEO_ENCODE_H265_SESSION_PARAMETERS_FEEDBACK_INFO_KHR)
                        : NULL;
       size_t sps_size = 0, pps_size = 0, vps_size = 0;
       if (h265_get_info->writeStdVPS) {
-         const StdVideoH265VideoParameterSet *vps = vk_video_find_h265_enc_std_vps(templ, h265_get_info->stdVPSId);
+         const StdVideoH265VideoParameterSet *vps =
+            vk_video_find_h265_enc_std_vps(templ, h265_get_info->stdVPSId);
          assert(vps);
          vk_video_encode_h265_vps(vps, size_limit, &vps_size, pData);
          size_limit = size_limit > vps_size ? size_limit - vps_size : 0;
@@ -3608,7 +3769,8 @@ radv_GetEncodedVideoSessionParametersKHR(VkDevice device,
             h265_feedback_info->hasStdVPSOverrides = VK_FALSE;
       }
       if (h265_get_info->writeStdSPS) {
-         const StdVideoH265SequenceParameterSet *sps = vk_video_find_h265_enc_std_sps(templ, h265_get_info->stdSPSId);
+         const StdVideoH265SequenceParameterSet *sps =
+            vk_video_find_h265_enc_std_sps(templ, h265_get_info->stdSPSId);
          assert(sps);
          char *data_ptr = pData ? (char *)pData + vps_size : NULL;
          vk_video_encode_h265_sps(sps, size_limit, &sps_size, data_ptr);
@@ -3618,7 +3780,8 @@ radv_GetEncodedVideoSessionParametersKHR(VkDevice device,
          has_overrides = VK_TRUE;
       }
       if (h265_get_info->writeStdPPS) {
-         const StdVideoH265PictureParameterSet *pps = vk_video_find_h265_enc_std_pps(templ, h265_get_info->stdPPSId);
+         const StdVideoH265PictureParameterSet *pps =
+            vk_video_find_h265_enc_std_pps(templ, h265_get_info->stdPPSId);
          assert(pps);
          char *data_ptr = pData ? (char *)pData + vps_size + sps_size : NULL;
          vk_video_encode_h265_pps(pps, size_limit, &pps_size, data_ptr);
@@ -3653,14 +3816,15 @@ radv_GetEncodedVideoSessionParametersKHR(VkDevice device,
 #define VCN_ENC_SESSION_SIZE 128 * 1024
 
 VkResult
-radv_video_get_encode_session_memory_requirements(struct radv_device *device, struct radv_video_session *vid,
-                                                  uint32_t *pMemoryRequirementsCount,
-                                                  VkVideoSessionMemoryRequirementsKHR *pMemoryRequirements)
+radv_video_get_encode_session_memory_requirements(
+   struct radv_device *device, struct radv_video_session *vid, uint32_t *pMemoryRequirementsCount,
+   VkVideoSessionMemoryRequirementsKHR *pMemoryRequirements)
 {
    struct radv_physical_device *pdev = radv_device_physical(device);
    uint32_t memory_type_bits = device->memory_types_allowed;
 
-   VK_OUTARRAY_MAKE_TYPED(VkVideoSessionMemoryRequirementsKHR, out, pMemoryRequirements, pMemoryRequirementsCount);
+   VK_OUTARRAY_MAKE_TYPED(VkVideoSessionMemoryRequirementsKHR, out, pMemoryRequirements,
+                          pMemoryRequirementsCount);
 
    vk_outarray_append_typed(VkVideoSessionMemoryRequirementsKHR, &out, m)
    {
@@ -3679,7 +3843,8 @@ radv_video_get_encode_session_memory_requirements(struct radv_device *device, st
          m->memoryRequirements.memoryTypeBits = memory_type_bits;
 
          for (unsigned i = 0; i < pdev->memory_properties.memoryTypeCount; i++)
-            if (!(pdev->memory_properties.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT))
+            if (!(pdev->memory_properties.memoryTypes[i].propertyFlags &
+                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT))
                m->memoryRequirements.memoryTypeBits &= ~(1u << i);
       }
    }
@@ -3730,7 +3895,8 @@ radv_video_get_encode_session_memory_requirements(struct radv_device *device, st
 }
 
 void
-radv_video_get_enc_dpb_image(struct radv_device *device, const struct VkVideoProfileListInfoKHR *profile_list,
+radv_video_get_enc_dpb_image(struct radv_device *device,
+                             const struct VkVideoProfileListInfoKHR *profile_list,
                              struct radv_image *image, struct radv_image_create_info *create_info)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -3740,12 +3906,14 @@ radv_video_get_enc_dpb_image(struct radv_device *device, const struct VkVideoPro
    bool is_av1 = false;
 
    for (unsigned i = 0; i < profile_list->profileCount; i++) {
-      if (profile_list->pProfiles[i].videoCodecOperation == VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
+      if (profile_list->pProfiles[i].videoCodecOperation ==
+          VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
          if (pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_3) {
             has_h264_b_support = true;
          }
       }
-      if (profile_list->pProfiles[i].videoCodecOperation == VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR) {
+      if (profile_list->pProfiles[i].videoCodecOperation ==
+          VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR) {
          is_av1 = true;
       }
    }

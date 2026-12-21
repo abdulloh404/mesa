@@ -25,11 +25,12 @@
 uint32_t radv_descriptor_alignment(enum amd_gfx_level gfx_level, VkDescriptorType type);
 
 bool radv_mutable_descriptor_type_size_alignment(const struct radv_device *device,
-                                                 const VkMutableDescriptorTypeListEXT *list, uint64_t *out_size,
-                                                 uint64_t *out_align);
+                                                 const VkMutableDescriptorTypeListEXT *list,
+                                                 uint64_t *out_size, uint64_t *out_align);
 
 static ALWAYS_INLINE void
-radv_write_texel_buffer_descriptor(struct radv_device *device, unsigned *dst, const VkBufferView _buffer_view)
+radv_write_texel_buffer_descriptor(struct radv_device *device, unsigned *dst,
+                                   const VkBufferView _buffer_view)
 {
    VK_FROM_HANDLE(radv_buffer_view, buffer_view, _buffer_view);
    unsigned desc_size = radv_get_texel_buffer_desc_size(radv_device_physical(device));
@@ -43,8 +44,8 @@ radv_write_texel_buffer_descriptor(struct radv_device *device, unsigned *dst, co
 }
 
 static ALWAYS_INLINE void
-radv_write_buffer_descriptor(struct radv_device *device, VkDescriptorType descriptor_type, unsigned *dst, uint64_t va,
-                             uint64_t range)
+radv_write_buffer_descriptor(struct radv_device *device, VkDescriptorType descriptor_type,
+                             unsigned *dst, uint64_t va, uint64_t range)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
@@ -53,7 +54,8 @@ radv_write_buffer_descriptor(struct radv_device *device, VkDescriptorType descri
       return;
    }
 
-   if (pdev->info.compiler_info.has_smem_with_null_prt_bug && descriptor_type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
+   if (pdev->info.compiler_info.has_smem_with_null_prt_bug &&
+       descriptor_type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
       /* Always use the "LOW" address space for UBOs because they are read-only and sparse feedback
        * isn't possible. This avoids clearing the control bit in shaders.
        */
@@ -64,13 +66,14 @@ radv_write_buffer_descriptor(struct radv_device *device, VkDescriptorType descri
     * we return from vkGetBufferMemoryRequirements) and this allows the shader compiler to create
     * more efficient 8/16-bit buffer accesses.
     */
-   ac_build_raw_buffer_descriptor(pdev->info.gfx_level, pdev->info.compiler_info.has_desc_resource_level, va,
+   ac_build_raw_buffer_descriptor(pdev->info.gfx_level,
+                                  pdev->info.compiler_info.has_desc_resource_level, va,
                                   align(range, 4), dst);
 }
 
 static ALWAYS_INLINE void
-radv_write_buffer_descriptor_impl(struct radv_device *device, VkDescriptorType descriptor_type, unsigned *dst,
-                                  const VkDescriptorBufferInfo *buffer_info)
+radv_write_buffer_descriptor_impl(struct radv_device *device, VkDescriptorType descriptor_type,
+                                  unsigned *dst, const VkDescriptorBufferInfo *buffer_info)
 {
    VK_FROM_HANDLE(radv_buffer, buffer, buffer_info->buffer);
    uint64_t va = 0, range = 0;
@@ -95,7 +98,8 @@ radv_write_block_descriptor(void *dst, const VkWriteDescriptorSet *writeset)
 }
 
 static ALWAYS_INLINE void
-radv_write_dynamic_buffer_descriptor(struct radv_descriptor_range *range, const VkDescriptorBufferInfo *buffer_info)
+radv_write_dynamic_buffer_descriptor(struct radv_descriptor_range *range,
+                                     const VkDescriptorBufferInfo *buffer_info)
 {
    VK_FROM_HANDLE(radv_buffer, buffer, buffer_info->buffer);
    unsigned size;
@@ -154,7 +158,8 @@ radv_write_image_descriptor(unsigned *dst, unsigned size, VkDescriptorType descr
 }
 
 static ALWAYS_INLINE void
-radv_write_image_descriptor_ycbcr(struct radv_device *device, unsigned *dst, const VkDescriptorImageInfo *image_info,
+radv_write_image_descriptor_ycbcr(struct radv_device *device, unsigned *dst,
+                                  const VkDescriptorImageInfo *image_info,
                                   bool use_combined_image_sampler)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -169,8 +174,9 @@ radv_write_image_descriptor_ycbcr(struct radv_device *device, unsigned *dst, con
    }
 
    const uint32_t plane_count = vk_format_get_plane_count(iview->vk.format);
-   const uint32_t desc_size = use_combined_image_sampler ? radv_get_combined_image_sampler_desc_size(pdev)
-                                                         : radv_get_sampled_image_desc_size(pdev);
+   const uint32_t desc_size = use_combined_image_sampler
+                                 ? radv_get_combined_image_sampler_desc_size(pdev)
+                                 : radv_get_sampled_image_desc_size(pdev);
    const uint32_t stride = desc_size / 4;
 
    for (uint32_t i = 0; i < plane_count; i++) {
@@ -189,7 +195,8 @@ radv_write_sampler_descriptor(unsigned *dst, VkSampler _sampler)
 
 static ALWAYS_INLINE void
 radv_write_combined_image_sampler_descriptor(struct radv_device *device, unsigned *dst,
-                                             VkDescriptorType descriptor_type, const VkDescriptorImageInfo *image_info,
+                                             VkDescriptorType descriptor_type,
+                                             const VkDescriptorImageInfo *image_info,
                                              bool has_sampler)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);

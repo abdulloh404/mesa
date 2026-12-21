@@ -14,8 +14,7 @@ nir_shader *
 ac_nir_create_gs_copy_shader(const nir_shader *gs_nir, ac_nir_lower_legacy_gs_options *options,
                              ac_nir_prerast_out *out)
 {
-   nir_builder b = nir_builder_init_simple_shader(
-      MESA_SHADER_VERTEX, gs_nir->options, "gs_copy");
+   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_VERTEX, gs_nir->options, "gs_copy");
 
    b.shader->info.api_subgroup_size = 64;
    b.shader->info.max_subgroup_size = 64;
@@ -42,8 +41,9 @@ ac_nir_create_gs_copy_shader(const nir_shader *gs_nir, ac_nir_lower_legacy_gs_op
 
       unsigned offset = 0;
 
-      u_foreach_bit64_two_masks(i, gs_nir->info.outputs_written,
-                                VARYING_SLOT_VAR0_16BIT, gs_nir->info.outputs_written_16bit) {
+      u_foreach_bit64_two_masks(i, gs_nir->info.outputs_written, VARYING_SLOT_VAR0_16BIT,
+                                gs_nir->info.outputs_written_16bit)
+      {
          u_foreach_bit (j, out->infos[i].components_mask) {
             if (((out->infos[i].stream >> (j * 2)) & 0x3) != stream)
                continue;
@@ -55,8 +55,7 @@ ac_nir_create_gs_copy_shader(const nir_shader *gs_nir, ac_nir_lower_legacy_gs_op
 
             unsigned base = offset * gs_nir->info.gs.vertices_out * 16;
             out->outputs[i][j] =
-               nir_load_buffer_amd(&b, 1, 32, gsvs_ring, vtx_offset, zero, zero,
-                                   .base = base,
+               nir_load_buffer_amd(&b, 1, 32, gsvs_ring, vtx_offset, zero, zero, .base = base,
                                    .access = ACCESS_COHERENT | ACCESS_NON_TEMPORAL |
                                              ACCESS_CAN_REORDER | ACCESS_CAN_SPECULATE);
             offset += 4;
@@ -71,15 +70,13 @@ ac_nir_create_gs_copy_shader(const nir_shader *gs_nir, ac_nir_lower_legacy_gs_op
 
       if (stream == 0) {
          ac_nir_export_position(&b, options->gfx_level, options->export_clipdist_mask, false,
-                                options->write_pos_to_clipvertex,  !options->has_param_exports,
-                                options->force_vrs, b.shader->info.outputs_written | VARYING_BIT_POS,
-                                out, NULL);
+                                options->write_pos_to_clipvertex, !options->has_param_exports,
+                                options->force_vrs,
+                                b.shader->info.outputs_written | VARYING_BIT_POS, out, NULL);
 
          if (options->has_param_exports) {
-            ac_nir_export_parameters(&b, options->param_offsets,
-                                     b.shader->info.outputs_written,
-                                     b.shader->info.outputs_written_16bit,
-                                     out);
+            ac_nir_export_parameters(&b, options->param_offsets, b.shader->info.outputs_written,
+                                     b.shader->info.outputs_written_16bit, out);
          }
       }
 

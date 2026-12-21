@@ -11,8 +11,7 @@
 
 /* This code is adapted from ac_llvm_cull.c, hence the copyright to AMD. */
 
-typedef struct
-{
+typedef struct {
    nir_def *w_reflection;
    nir_def *all_w_negative_or_zero_or_nan;
    nir_def *any_w_negative;
@@ -32,7 +31,8 @@ analyze_position_w(nir_builder *b, nir_def *pos[][4], unsigned num_vertices,
 
       w_info->w_reflection = nir_ixor(b, neg_w, w_info->w_reflection);
       w_info->any_w_negative = nir_ior(b, neg_w, w_info->any_w_negative);
-      w_info->all_w_negative_or_zero_or_nan = nir_iand(b, neg_or_zero_or_nan_w, w_info->all_w_negative_or_zero_or_nan);
+      w_info->all_w_negative_or_zero_or_nan =
+         nir_iand(b, neg_or_zero_or_nan_w, w_info->all_w_negative_or_zero_or_nan);
    }
 }
 
@@ -105,14 +105,14 @@ static nir_def *
 point_outside_triangle(nir_builder *b, nir_def *p[2], nir_def *pos[3][2], nir_def *distance)
 {
    nir_def **vtx_a = pos[0], **vtx_b = pos[1], **vtx_c = pos[2];
-   nir_def *a_b[2] = { nir_fsub(b, vtx_b[0], vtx_a[0]), nir_fsub(b, vtx_b[1], vtx_a[1]) };
-   nir_def *a_c[2] = { nir_fsub(b, vtx_c[0], vtx_a[0]), nir_fsub(b, vtx_c[1], vtx_a[1]) };
-   nir_def *b_c[2] = { nir_fsub(b, vtx_c[0], vtx_b[0]), nir_fsub(b, vtx_c[1], vtx_b[1]) };
-   nir_def *a_p[2] = { nir_fsub(b, p[0], vtx_a[0]), nir_fsub(b, p[1], vtx_a[1]) };
-   nir_def *b_p[2] = { nir_fsub(b, p[0], vtx_b[0]), nir_fsub(b, p[1], vtx_b[1]) };
+   nir_def *a_b[2] = {nir_fsub(b, vtx_b[0], vtx_a[0]), nir_fsub(b, vtx_b[1], vtx_a[1])};
+   nir_def *a_c[2] = {nir_fsub(b, vtx_c[0], vtx_a[0]), nir_fsub(b, vtx_c[1], vtx_a[1])};
+   nir_def *b_c[2] = {nir_fsub(b, vtx_c[0], vtx_b[0]), nir_fsub(b, vtx_c[1], vtx_b[1])};
+   nir_def *a_p[2] = {nir_fsub(b, p[0], vtx_a[0]), nir_fsub(b, p[1], vtx_a[1])};
+   nir_def *b_p[2] = {nir_fsub(b, p[0], vtx_b[0]), nir_fsub(b, p[1], vtx_b[1])};
 
    /* Compute 2D cross products, which we need for computing distances from lines. */
-   nir_def *crosses[3] = { cross(b, a_p, a_c), cross(b, a_b, a_p), cross(b, b_c, b_p) };
+   nir_def *crosses[3] = {cross(b, a_p, a_c), cross(b, a_b, a_p), cross(b, b_c, b_p)};
 
    /* These are distances from the 3 infinite lines going through triangle edges.
     *
@@ -135,13 +135,14 @@ point_outside_triangle(nir_builder *b, nir_def *p[2], nir_def *pos[3][2], nir_de
     *
     * Explanation:
     *
-    * If the point it outside the triangle, 2 distances are positive and 1 is negative, or 2 distances
-    * are negative and 1 is positive (depending on winding and where the point is). max_distance > distance
-    * will pass because at least 1 distance is positive, and min_distance < -distance will pass because at
-    * least 1 distance is negative.
+    * If the point it outside the triangle, 2 distances are positive and 1 is negative, or 2
+    * distances are negative and 1 is positive (depending on winding and where the point is).
+    * max_distance > distance will pass because at least 1 distance is positive, and min_distance <
+    * -distance will pass because at least 1 distance is negative.
     *
-    * However, if the point is inside the triangle, either all distances are positive (min_distance < -distance
-    * will fail) or all distances are negative (max_distance > distance will fail), depending on winding.
+    * However, if the point is inside the triangle, either all distances are positive (min_distance
+    * < -distance will fail) or all distances are negative (max_distance > distance will fail),
+    * depending on winding.
     *
     * Note that min/max_distance are not distances from the triangle, but they are distances from
     * the lines. This can falsely return that the distance between the point and the triangle is
@@ -154,8 +155,8 @@ point_outside_triangle(nir_builder *b, nir_def *p[2], nir_def *pos[3][2], nir_de
 }
 
 static nir_def *
-cull_small_primitive_triangle(nir_builder *b, bool use_point_tri_intersection,
-                              nir_def *bbox_min[2], nir_def *bbox_max[2], nir_def *pos[3][4])
+cull_small_primitive_triangle(nir_builder *b, bool use_point_tri_intersection, nir_def *bbox_min[2],
+                              nir_def *bbox_max[2], nir_def *pos[3][4])
 {
    nir_def *vp = nir_load_cull_triangle_viewport_xy_scale_and_offset_amd(b);
    nir_def *small_prim_precision = nir_load_cull_small_triangle_precision_amd(b);
@@ -175,7 +176,8 @@ cull_small_primitive_triangle(nir_builder *b, bool use_point_tri_intersection,
       min = nir_fsub(b, min, small_prim_precision);
       max = nir_fadd(b, max, small_prim_precision);
 
-      /* Determine if the bbox intersects the sample point, by checking if the min and max round to the same int. */
+      /* Determine if the bbox intersects the sample point, by checking if the min and max round to
+       * the same int. */
       bbox_pixel_min[chan] = nir_fround_even(b, min);
       bbox_pixel_max[chan] = nir_fround_even(b, max);
 
@@ -249,12 +251,14 @@ cull_small_primitive_triangle(nir_builder *b, bool use_point_tri_intersection,
             /* Transform the coordinates to screen space. */
             for (unsigned vtx = 0; vtx < 3; ++vtx) {
                for (unsigned chan = 0; chan < 2; ++chan)
-                  screen_pos[vtx][chan] = nir_ffma_weak(b, pos[vtx][chan], vp_scale[chan], vp_translate[chan]);
+                  screen_pos[vtx][chan] =
+                     nir_ffma_weak(b, pos[vtx][chan], vp_scale[chan], vp_translate[chan]);
             }
 
-            /* small_prim_precision is the rasterization precision in X an Y axes, meaning it's the size of
-             * one cell in the fixed-point grid that vertex positions are snapped to. When floating-point
-             * coordinates are snapped (rounded) to fixed-point, vertex positions can be shifted by
+            /* small_prim_precision is the rasterization precision in X an Y axes, meaning it's the
+             * size of one cell in the fixed-point grid that vertex positions are snapped to. When
+             * floating-point coordinates are snapped (rounded) to fixed-point, vertex positions can
+             * be shifted by
              * +-small_prim_precision.
              *
              * We need a precision value that works in all directions. Compute the worst-case
@@ -283,8 +287,7 @@ cull_small_primitive_triangle(nir_builder *b, bool use_point_tri_intersection,
 }
 
 static void
-call_accept_func(nir_builder *b, nir_def *accepted, ac_nir_cull_accepted accept_func,
-                 void *state)
+call_accept_func(nir_builder *b, nir_def *accepted, ac_nir_cull_accepted accept_func, void *state)
 {
    if (!accept_func)
       return;
@@ -298,14 +301,9 @@ call_accept_func(nir_builder *b, nir_def *accepted, ac_nir_cull_accepted accept_
 }
 
 static nir_def *
-ac_nir_cull_triangle(nir_builder *b,
-                     bool skip_face_culling,
-                     bool skip_viewport_state_culling,
-                     bool use_point_tri_intersection,
-                     nir_def *initially_accepted,
-                     nir_def *pos[3][4],
-                     position_w_info *w_info,
-                     ac_nir_cull_accepted accept_func,
+ac_nir_cull_triangle(nir_builder *b, bool skip_face_culling, bool skip_viewport_state_culling,
+                     bool use_point_tri_intersection, nir_def *initially_accepted,
+                     nir_def *pos[3][4], position_w_info *w_info, ac_nir_cull_accepted accept_func,
                      void *state)
 {
    nir_def *accepted = initially_accepted;
@@ -327,8 +325,8 @@ ac_nir_cull_triangle(nir_builder *b,
       if (!skip_viewport_state_culling) {
          nir_if *if_cull_small_prims = nir_push_if(b, nir_load_cull_small_triangles_enabled_amd(b));
          {
-            nir_def *small_prim_rejected = cull_small_primitive_triangle(b, use_point_tri_intersection,
-                                                                         bbox_min, bbox_max, pos);
+            nir_def *small_prim_rejected = cull_small_primitive_triangle(
+               b, use_point_tri_intersection, bbox_min, bbox_max, pos);
             bbox_rejected = nir_ior(b, bbox_rejected, small_prim_rejected);
          }
          nir_pop_if(b, if_cull_small_prims);
@@ -392,9 +390,8 @@ calc_bbox_line(nir_builder *b, nir_def *pos[3][4], nir_def *bbox_min[2], nir_def
 }
 
 static nir_def *
-cull_small_primitive_line(nir_builder *b, nir_def *pos[3][4],
-                          nir_def *bbox_min[2], nir_def *bbox_max[2],
-                          nir_def *prim_is_small_else)
+cull_small_primitive_line(nir_builder *b, nir_def *pos[3][4], nir_def *bbox_min[2],
+                          nir_def *bbox_max[2], nir_def *prim_is_small_else)
 {
    nir_def *prim_is_small = NULL;
 
@@ -477,12 +474,8 @@ cull_small_primitive_line(nir_builder *b, nir_def *pos[3][4],
 }
 
 static nir_def *
-ac_nir_cull_line(nir_builder *b,
-                 bool skip_viewport_state_culling,
-                 nir_def *initially_accepted,
-                 nir_def *pos[3][4],
-                 position_w_info *w_info,
-                 ac_nir_cull_accepted accept_func,
+ac_nir_cull_line(nir_builder *b, bool skip_viewport_state_culling, nir_def *initially_accepted,
+                 nir_def *pos[3][4], position_w_info *w_info, ac_nir_cull_accepted accept_func,
                  void *state)
 {
    nir_def *accepted = initially_accepted;
@@ -514,14 +507,9 @@ ac_nir_cull_line(nir_builder *b,
 }
 
 nir_def *
-ac_nir_cull_primitive(nir_builder *b,
-                      bool skip_face_culling,
-                      bool skip_viewport_state_culling,
-                      bool use_point_tri_intersection,
-                      nir_def *initially_accepted,
-                      nir_def *pos[3][4],
-                      unsigned num_vertices,
-                      ac_nir_cull_accepted accept_func,
+ac_nir_cull_primitive(nir_builder *b, bool skip_face_culling, bool skip_viewport_state_culling,
+                      bool use_point_tri_intersection, nir_def *initially_accepted,
+                      nir_def *pos[3][4], unsigned num_vertices, ac_nir_cull_accepted accept_func,
                       void *state)
 {
    position_w_info w_info = {0};

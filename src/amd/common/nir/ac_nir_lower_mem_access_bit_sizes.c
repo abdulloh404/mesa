@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "../compiler/aco_nir_call_attribs.h"
 #include "util/blake3/blake3_impl.h"
 #include "ac_nir.h"
 #include "ac_nir_helpers.h"
-#include "../compiler/aco_nir_call_attribs.h"
 
 #include "nir_builder.h"
 
@@ -31,7 +31,8 @@ set_smem_access_flags(nir_builder *b, nir_intrinsic_instr *intrin, void *cb_data
    mem_access_cb_data *cb_data = (mem_access_cb_data *)cb_data_;
    intrin->instr.pass_flags = 0;
 
-   /* Detect descriptors that are used in top level control flow, and mark all smem users as CAN_SPECULATE. */
+   /* Detect descriptors that are used in top level control flow, and mark all smem users as
+    * CAN_SPECULATE. */
    if (!cb_data->had_terminate) {
       switch (intrin->intrinsic) {
       case nir_intrinsic_terminate:
@@ -72,11 +73,13 @@ set_smem_access_flags(nir_builder *b, nir_intrinsic_instr *intrin, void *cb_data
    /* Check if this instruction can use SMEM. */
    const enum gl_access_qualifier access = nir_intrinsic_access(intrin);
    bool glc = access & (ACCESS_VOLATILE | ACCESS_COHERENT);
-   bool reorder = nir_intrinsic_can_reorder(intrin) || ((access & ACCESS_NON_WRITEABLE) && !(access & ACCESS_VOLATILE));
+   bool reorder = nir_intrinsic_can_reorder(intrin) ||
+                  ((access & ACCESS_NON_WRITEABLE) && !(access & ACCESS_VOLATILE));
    if (!reorder || (glc && cb_data->gfx_level < GFX8))
       return false;
 
-   if (intrin->intrinsic == nir_intrinsic_load_ssbo && (access & ACCESS_ATOMIC) && intrin->def.bit_size == 64)
+   if (intrin->intrinsic == nir_intrinsic_load_ssbo && (access & ACCESS_ATOMIC) &&
+       intrin->def.bit_size == 64)
       return false;
 
    nir_intrinsic_set_access(intrin, access | ACCESS_SMEM_AMD);
@@ -94,9 +97,9 @@ ac_nir_flag_smem_for_loads(nir_shader *shader, enum amd_gfx_level gfx_level, boo
    /* Only use the 'ignore_undef' divergence option for ACO where we can guarantee that
     * uniform phis with undef src are residing in SGPRs, and hence, indeed uniform.
     */
-   uint32_t options =
-      shader->options->divergence_analysis_options | (use_llvm ? 0 : nir_divergence_ignore_undef_if_phi_srcs);
-   nir_foreach_function_impl(impl, shader) {
+   uint32_t options = shader->options->divergence_analysis_options |
+                      (use_llvm ? 0 : nir_divergence_ignore_undef_if_phi_srcs);
+   nir_foreach_function_impl (impl, shader) {
       nir_divergence_analysis_impl(impl, (nir_divergence_options)options);
    }
 
@@ -117,7 +120,8 @@ ac_nir_flag_smem_for_loads(nir_shader *shader, enum amd_gfx_level gfx_level, boo
  *    s_cselect_b64 <dw0:1>, s[0:1], <dw0:1>
  */
 static bool
-fixup_smem_null_descriptor_gfx6(nir_builder *b, nir_intrinsic_instr *intrin, fixup_mem_access_state *state)
+fixup_smem_null_descriptor_gfx6(nir_builder *b, nir_intrinsic_instr *intrin,
+                                fixup_mem_access_state *state)
 {
    nir_def *desc = intrin->src[0].ssa;
    b->cursor = nir_after_def(desc);
@@ -168,7 +172,8 @@ fixup_smem_null_descriptor_gfx6(nir_builder *b, nir_intrinsic_instr *intrin, fix
 }
 
 static bool
-fixup_smem_robust_oob_gfx6(nir_builder *b, nir_intrinsic_instr *intrin, fixup_mem_access_state *state)
+fixup_smem_robust_oob_gfx6(nir_builder *b, nir_intrinsic_instr *intrin,
+                           fixup_mem_access_state *state)
 {
    nir_def *desc = intrin->src[0].ssa;
    nir_def *offs = intrin->src[1].ssa;
@@ -180,8 +185,8 @@ fixup_smem_robust_oob_gfx6(nir_builder *b, nir_intrinsic_instr *intrin, fixup_me
     * highest possible offset that the current SMEM instruction
     * can use. We know for sure it will not go beyond that.
     */
-   const uint32_t offset_uub = nir_unsigned_upper_bound(b->shader, state->range_ht,
-                                                        nir_scalar_resolved(offs, 0));
+   const uint32_t offset_uub =
+      nir_unsigned_upper_bound(b->shader, state->range_ht, nir_scalar_resolved(offs, 0));
 
    /* We allow the SMEM instruction to read beyond
     * the allocated BO (so they might read from the padding).
@@ -244,10 +249,8 @@ fixup_smem_oob_access_gfx6(nir_builder *b, nir_intrinsic_instr *intrin, void *st
  * Fixup memory access issues on old GPUs.
  */
 bool
-ac_nir_fixup_mem_access_gfx6(nir_shader *shader,
-                             struct ac_shader_args *args,
-                             const uint32_t padding_bytes,
-                             const bool fixup_smem_null_desc,
+ac_nir_fixup_mem_access_gfx6(nir_shader *shader, struct ac_shader_args *args,
+                             const uint32_t padding_bytes, const bool fixup_smem_null_desc,
                              const bool fixup_smem_oob)
 {
    fixup_mem_access_state state = {
@@ -266,8 +269,9 @@ ac_nir_fixup_mem_access_gfx6(nir_shader *shader,
 }
 
 static nir_mem_access_size_align
-lower_mem_access_cb(nir_intrinsic_op intrin, uint8_t bytes, uint8_t bit_size, uint32_t align_mul, uint32_t align_offset,
-                    bool offset_is_const, enum gl_access_qualifier access, const void *cb_data_)
+lower_mem_access_cb(nir_intrinsic_op intrin, uint8_t bytes, uint8_t bit_size, uint32_t align_mul,
+                    uint32_t align_offset, bool offset_is_const, enum gl_access_qualifier access,
+                    const void *cb_data_)
 {
    const mem_access_cb_data *cb_data = (mem_access_cb_data *)cb_data_;
    const bool is_load = nir_intrinsic_infos[intrin].has_dest;
@@ -277,7 +281,8 @@ lower_mem_access_cb(nir_intrinsic_op intrin, uint8_t bytes, uint8_t bit_size, ui
 
    if (intrin == nir_intrinsic_load_shared || intrin == nir_intrinsic_store_shared) {
       /* Don't use >64-bit LDS loads for performance reasons. */
-      unsigned max_bytes = intrin == nir_intrinsic_store_shared && cb_data->gfx_level >= GFX7 ? 16 : 8;
+      unsigned max_bytes =
+         intrin == nir_intrinsic_store_shared && cb_data->gfx_level >= GFX7 ? 16 : 8;
       bytes = MIN3(bytes, combined_align, max_bytes);
       bytes = bytes == 12 ? bytes : round_down_to_power_of_2(bytes);
 
@@ -336,7 +341,8 @@ lower_mem_access_cb(nir_intrinsic_op intrin, uint8_t bytes, uint8_t bit_size, ui
          } else if (is_buffer_load) {
             /* Bounds checking makes this safe. */
             bytes = larger;
-         } else if (ac_nir_can_increase_load_size(align_mul, align_offset, original_bytes, larger)) {
+         } else if (ac_nir_can_increase_load_size(align_mul, align_offset, original_bytes,
+                                                  larger)) {
             /* Additional trailing bytes stay within an accessible page. */
             bytes = larger;
          } else if (can_align_down) {
@@ -417,9 +423,8 @@ ac_nir_lower_mem_access_bit_sizes(nir_shader *shader, enum amd_gfx_level gfx_lev
    };
    nir_lower_mem_access_bit_sizes_options lower_mem_access_options = {
       .callback = &lower_mem_access_cb,
-      .modes = nir_var_mem_ubo | nir_var_mem_push_const | nir_var_mem_ssbo |
-               nir_var_mem_global | nir_var_mem_constant | nir_var_mem_shared |
-               nir_var_shader_temp,
+      .modes = nir_var_mem_ubo | nir_var_mem_push_const | nir_var_mem_ssbo | nir_var_mem_global |
+               nir_var_mem_constant | nir_var_mem_shared | nir_var_shader_temp,
       .may_lower_unaligned_stores_to_atomics = false,
       .cb_data = &cb_data,
    };

@@ -12,8 +12,8 @@
 
 #include <inttypes.h>
 
-const struct si_reg *ac_find_register(enum amd_gfx_level gfx_level, enum radeon_family family,
-                                      unsigned offset)
+const struct si_reg *
+ac_find_register(enum amd_gfx_level gfx_level, enum radeon_family family, unsigned offset)
 {
    const struct si_reg *table;
    unsigned table_size;
@@ -85,16 +85,16 @@ const struct si_reg *ac_find_register(enum amd_gfx_level gfx_level, enum radeon_
    return NULL;
 }
 
-const char *ac_get_register_name(enum amd_gfx_level gfx_level, enum radeon_family family,
-                                 unsigned offset)
+const char *
+ac_get_register_name(enum amd_gfx_level gfx_level, enum radeon_family family, unsigned offset)
 {
    const struct si_reg *reg = ac_find_register(gfx_level, family, offset);
 
    return reg ? sid_strings + reg->name_offset : "(no name)";
 }
 
-bool ac_register_exists(enum amd_gfx_level gfx_level, enum radeon_family family,
-                        unsigned offset)
+bool
+ac_register_exists(enum amd_gfx_level gfx_level, enum radeon_family family, unsigned offset)
 {
    return ac_find_register(gfx_level, family, offset) != NULL;
 }
@@ -106,8 +106,9 @@ bool ac_register_exists(enum amd_gfx_level gfx_level, enum radeon_family family,
  * \param old_dmesg_timestamp	previous dmesg timestamp parsed at init time
  * \param out_addr		detected VM fault addr
  */
-bool ac_vm_fault_occurred(enum amd_gfx_level gfx_level, uint64_t *old_dmesg_timestamp,
-                         uint64_t *out_addr)
+bool
+ac_vm_fault_occurred(enum amd_gfx_level gfx_level, uint64_t *old_dmesg_timestamp,
+                     uint64_t *out_addr)
 {
 #ifdef _WIN32
    return false;
@@ -224,8 +225,9 @@ ac_get_umr_waves(const struct radeon_info *info, enum amd_ip_type ring)
       return NULL;
 
    char cmd[256];
-   sprintf(cmd, "umr --by-pci %04x:%02x:%02x.%01x -O bits,halt_waves -go 0 -wa %s -go 1 2>&1", info->pci.domain,
-           info->pci.bus, info->pci.dev, info->pci.func, info->gfx_level >= GFX10 ? "gfx_0.0.0" : "gfx");
+   sprintf(cmd, "umr --by-pci %04x:%02x:%02x.%01x -O bits,halt_waves -go 0 -wa %s -go 1 2>&1",
+           info->pci.domain, info->pci.bus, info->pci.dev, info->pci.func,
+           info->gfx_level >= GFX10 ? "gfx_0.0.0" : "gfx");
 
    char line[2048];
    FILE *p = popen(cmd, "r");
@@ -244,7 +246,8 @@ ac_get_umr_waves(const struct radeon_info *info, enum amd_ip_type ring)
 #endif
 }
 
-static int compare_wave(const void *p1, const void *p2)
+static int
+compare_wave(const void *p1, const void *p2)
 {
    struct ac_wave_info *w1 = (struct ac_wave_info *)p1;
    struct ac_wave_info *w2 = (struct ac_wave_info *)p2;
@@ -300,9 +303,9 @@ ac_read_umr_register(const char **_scan, size_t *remaining_scan, const char *nam
 }
 
 /* Return wave information. "waves" should be a large enough array. */
-unsigned ac_get_wave_info(enum amd_gfx_level gfx_level, const struct radeon_info *info,
-                          const char *wave_dump,
-                          struct ac_wave_info waves[AC_MAX_WAVES_PER_CHIP])
+unsigned
+ac_get_wave_info(enum amd_gfx_level gfx_level, const struct radeon_info *info,
+                 const char *wave_dump, struct ac_wave_info waves[AC_MAX_WAVES_PER_CHIP])
 {
 #ifdef _WIN32
    return 0;
@@ -359,10 +362,14 @@ unsigned ac_get_wave_info(enum amd_gfx_level gfx_level, const struct radeon_info
             progress |= ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_STATUS", &w->status);
             progress |= ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_PC_LO", &w->pc_lo);
             progress |= ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_PC_HI", &w->pc_hi);
-            progress |= ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_EXEC_LO", &w->exec_lo);
-            progress |= ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_EXEC_HI", &w->exec_hi);
-            progress |= ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_INST_DW0", &w->inst_dw0);
-            progress |= ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_INST_DW1", &w->inst_dw1);
+            progress |=
+               ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_EXEC_LO", &w->exec_lo);
+            progress |=
+               ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_EXEC_HI", &w->exec_hi);
+            progress |=
+               ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_INST_DW0", &w->inst_dw0);
+            progress |=
+               ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_INST_DW1", &w->inst_dw1);
 
             uint32_t wave;
             if (ac_read_umr_register(&scan, &remaining_scan, "SQ_WAVE_HW_ID", &wave)) {
@@ -415,24 +422,8 @@ unsigned ac_get_wave_info(enum amd_gfx_level gfx_level, const struct radeon_info
 
 /* List of GFXHUB clients from AMDGPU source code. */
 static const char *const gfx10_gfxhub_client_ids[] = {
-   "CB/DB",
-   "Reserved",
-   "GE1",
-   "GE2",
-   "CPF",
-   "CPC",
-   "CPG",
-   "RLC",
-   "TCP",
-   "SQC (inst)",
-   "SQC (data)",
-   "SQG",
-   "Reserved",
-   "SDMA0",
-   "SDMA1",
-   "GCR",
-   "SDMA2",
-   "SDMA3",
+   "CB/DB",      "Reserved",   "GE1", "GE2",      "CPF",   "CPC",   "CPG", "RLC",   "TCP",
+   "SQC (inst)", "SQC (data)", "SQG", "Reserved", "SDMA0", "SDMA1", "GCR", "SDMA2", "SDMA3",
 };
 
 static const char *
@@ -443,8 +434,8 @@ ac_get_gfx10_gfxhub_client(unsigned cid)
    return gfx10_gfxhub_client_ids[cid];
 }
 
-void ac_print_gpuvm_fault_status(FILE *output, enum amd_gfx_level gfx_level,
-                                 uint32_t status)
+void
+ac_print_gpuvm_fault_status(FILE *output, enum amd_gfx_level gfx_level, uint32_t status)
 {
    if (gfx_level >= GFX10) {
       const uint8_t cid = G_00A130_CID(status);
@@ -462,11 +453,12 @@ void ac_print_gpuvm_fault_status(FILE *output, enum amd_gfx_level gfx_level,
 }
 
 void
-ac_dump_texture_descriptor(FILE *output, enum amd_gfx_level gfx_level,
-                           enum radeon_family family, uint32_t desc[8])
+ac_dump_texture_descriptor(FILE *output, enum amd_gfx_level gfx_level, enum radeon_family family,
+                           uint32_t desc[8])
 {
-   const uint32_t base_reg = gfx_level >= GFX10 ? R_00A000_SQ_IMG_RSRC_WORD0 : R_008F10_SQ_IMG_RSRC_WORD0;
+   const uint32_t base_reg =
+      gfx_level >= GFX10 ? R_00A000_SQ_IMG_RSRC_WORD0 : R_008F10_SQ_IMG_RSRC_WORD0;
 
    for (uint32_t i = 0; i < 8; i++)
-      ac_dump_reg(output, gfx_level, family, base_reg + i * 4,  desc[i], ~0);
+      ac_dump_reg(output, gfx_level, family, base_reg + i * 4, desc[i], ~0);
 }

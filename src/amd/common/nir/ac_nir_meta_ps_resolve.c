@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "ac_nir_meta.h"
-#include "ac_nir_helpers.h"
-#include "nir_builder.h"
 #include "compiler/aco_interface.h"
+#include "ac_nir_helpers.h"
+#include "ac_nir_meta.h"
+#include "nir_builder.h"
 
 static nir_def *
 build_tex_load_ms(nir_builder *b, unsigned num_components, unsigned bit_size,
@@ -25,8 +25,7 @@ build_tex_load_ms(nir_builder *b, unsigned num_components, unsigned bit_size,
 }
 
 nir_shader *
-ac_create_resolve_ps(const struct ac_ps_resolve_options *options,
-                     const ac_ps_resolve_key *key)
+ac_create_resolve_ps(const struct ac_ps_resolve_options *options, const ac_ps_resolve_key *key)
 {
    if (options->print_key) {
       fprintf(stderr, "Internal shader: resolve_ps\n");
@@ -43,13 +42,12 @@ ac_create_resolve_ps(const struct ac_ps_resolve_options *options,
 
    nir_builder b =
       nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT, options->nir_options, "ac_resolve_ps");
-   b.shader->info.use_aco_amd = options->use_aco ||
-                                (key->use_aco && aco_is_gpu_supported(options->info));
+   b.shader->info.use_aco_amd =
+      options->use_aco || (key->use_aco && aco_is_gpu_supported(options->info));
    BITSET_SET(b.shader->info.textures_used, 1);
 
-   const struct glsl_type *sampler_type =
-      glsl_sampler_type(GLSL_SAMPLER_DIM_MS, /*shadow*/ false, /*is_array*/ key->src_is_array,
-                        GLSL_TYPE_FLOAT);
+   const struct glsl_type *sampler_type = glsl_sampler_type(
+      GLSL_SAMPLER_DIM_MS, /*shadow*/ false, /*is_array*/ key->src_is_array, GLSL_TYPE_FLOAT);
    nir_variable *sampler = nir_variable_create(b.shader, nir_var_uniform, sampler_type, "samp0");
    sampler->data.binding = 0;
 
@@ -99,8 +97,8 @@ ac_create_resolve_ps(const struct ac_ps_resolve_options *options,
       /* If all samples are identical, load only sample 0. */
       if_identical = nir_push_if(&b, cond);
       {
-         sample0 = build_tex_load_ms(&b, key->last_src_channel + 1, key->d16 ? 16 : 32,
-                                     deref, coord, nir_imm_intN_t(&b, 0, coord->bit_size));
+         sample0 = build_tex_load_ms(&b, key->last_src_channel + 1, key->d16 ? 16 : 32, deref,
+                                     coord, nir_imm_intN_t(&b, 0, coord->bit_size));
       }
       nir_push_else(&b, if_identical);
    }
@@ -112,8 +110,7 @@ ac_create_resolve_ps(const struct ac_ps_resolve_options *options,
 
    for (unsigned i = 0; i < num_samples; i++) {
       coord_src[i] = nir_pad_vector(&b, coord, num_src_coords);
-      coord_src[i] = nir_vector_insert_imm(&b, coord_src[i],
-                                           nir_imm_intN_t(&b, i, coord->bit_size),
+      coord_src[i] = nir_vector_insert_imm(&b, coord_src[i], nir_imm_intN_t(&b, i, coord->bit_size),
                                            num_src_coords - 1);
    }
 
@@ -124,8 +121,8 @@ ac_create_resolve_ps(const struct ac_ps_resolve_options *options,
 
    nir_def *samples[16] = {0};
    for (unsigned i = 0; i < num_samples; i++) {
-      samples[i] = build_tex_load_ms(&b, key->last_src_channel + 1, key->d16 ? 16 : 32,
-                                     deref, nir_trim_vector(&b, coord_src[i], num_src_coords - 1),
+      samples[i] = build_tex_load_ms(&b, key->last_src_channel + 1, key->d16 ? 16 : 32, deref,
+                                     nir_trim_vector(&b, coord_src[i], num_src_coords - 1),
                                      nir_channel(&b, coord_src[i], num_src_coords - 1));
    }
    nir_def *result = ac_resolve_samples(&b, samples, num_samples, AC_NIR_RESOLVE_AVERAGE);
@@ -141,8 +138,7 @@ ac_create_resolve_ps(const struct ac_ps_resolve_options *options,
                                      nir_imm_floatN_t(&b, i == 3 ? 1 : 0, result->bit_size), i);
    }
 
-   nir_store_output(&b, result, zero,
-                    .write_mask = BITFIELD_MASK(key->last_dst_channel + 1),
+   nir_store_output(&b, result, zero, .write_mask = BITFIELD_MASK(key->last_dst_channel + 1),
                     .src_type = key->d16 ? nir_type_float16 : nir_type_float32,
                     .io_semantics.location = FRAG_RESULT_DATA0);
 

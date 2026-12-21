@@ -20,7 +20,8 @@
 #include "sid.h"
 
 static uint32_t
-radv_get_compute_resource_limits(const struct radv_physical_device *pdev, const struct radv_shader_info *info)
+radv_get_compute_resource_limits(const struct radv_physical_device *pdev,
+                                 const struct radv_shader_info *info)
 {
    unsigned waves_per_workgroup;
    unsigned max_waves_per_sh = 0;
@@ -52,9 +53,13 @@ radv_get_compute_shader_metadata(const struct radv_device *device, const struct 
 
    if (cs->info.descriptor_heap) {
       metadata->heap_resource_sgpr =
-         ((cs->info.user_data_0 + locs->descriptor_heaps[RADV_HEAP_RESOURCE].sgpr_idx * 4) - SI_SH_REG_OFFSET) >> 2;
+         ((cs->info.user_data_0 + locs->descriptor_heaps[RADV_HEAP_RESOURCE].sgpr_idx * 4) -
+          SI_SH_REG_OFFSET) >>
+         2;
       metadata->heap_sampler_sgpr =
-         ((cs->info.user_data_0 + locs->descriptor_heaps[RADV_HEAP_SAMPLER].sgpr_idx * 4) - SI_SH_REG_OFFSET) >> 2;
+         ((cs->info.user_data_0 + locs->descriptor_heaps[RADV_HEAP_SAMPLER].sgpr_idx * 4) -
+          SI_SH_REG_OFFSET) >>
+         2;
    } else {
       metadata->indirect_descriptors_sgpr = radv_get_user_sgpr(cs, AC_UD_INDIRECT_DESCRIPTORS);
    }
@@ -63,8 +68,9 @@ radv_get_compute_shader_metadata(const struct radv_device *device, const struct 
 }
 
 static struct radv_shader_binary *
-radv_compute_shader_compile(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *cs_stage,
-                            bool is_internal, struct radv_shader_debug_info *dbg)
+radv_compute_shader_compile(const struct radv_compiler_info *compiler_info,
+                            struct radv_shader_stage *cs_stage, bool is_internal,
+                            struct radv_shader_debug_info *dbg)
 {
 
    /* Compile SPIR-V shader to NIR. */
@@ -77,8 +83,8 @@ radv_compute_shader_compile(const struct radv_compiler_info *compiler_info, stru
 
    /* Run the shader info pass. */
    radv_nir_shader_info_init(cs_stage->stage, MESA_SHADER_NONE, &cs_stage->info);
-   radv_nir_shader_info_pass(compiler_info, cs_stage->nir, &cs_stage->layout, &cs_stage->key, NULL, false,
-                             &cs_stage->info);
+   radv_nir_shader_info_pass(compiler_info, cs_stage->nir, &cs_stage->layout, &cs_stage->key, NULL,
+                             false, &cs_stage->info);
 
    radv_declare_shader_args(compiler_info, NULL, cs_stage, MESA_SHADER_NONE, dbg);
 
@@ -100,7 +106,8 @@ radv_compute_shader_compile(const struct radv_compiler_info *compiler_info, stru
    }
 
    /* Compile NIR shader to AMD assembly. */
-   struct radv_shader_binary *cs_binary = radv_shader_nir_to_asm(compiler_info, cs_stage, &cs_stage->nir, 1, NULL);
+   struct radv_shader_binary *cs_binary =
+      radv_shader_nir_to_asm(compiler_info, cs_stage, &cs_stage->nir, 1, NULL);
 
    /* Dump NIR after nir_to_asm, because ACO modifies it. */
    char *nir_string = NULL;

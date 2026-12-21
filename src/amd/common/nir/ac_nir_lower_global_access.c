@@ -132,7 +132,8 @@ try_extract_additions(lower_state *state, nir_scalar *scalar, bool require_nuw, 
       bool rewrite_src = try_extract_additions(state, &src, true, mul);
       b->cursor = nir_after_instr(&alu->instr);
       if (src.def && mul == 1 && state->out_offset &&
-          nir_is_op_nuw(b->shader, &state->range_ht, nir_op_iadd, src, nir_get_scalar(state->out_offset, 0))) {
+          nir_is_op_nuw(b->shader, &state->range_ht, nir_op_iadd, src,
+                        nir_get_scalar(state->out_offset, 0))) {
          b->cursor = state->addr_cursor;
          state->out_offset = nir_iadd_nuw(b, nir_mov_scalar(b, src), state->out_offset);
       } else if (src.def && mul == 1 && state->out_offset == NULL) {
@@ -197,7 +198,7 @@ process_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *s)
    case nir_intrinsic_global_atomic:
       op = nir_intrinsic_global_atomic_amd;
       break;
-    case nir_intrinsic_global_atomic_swap:
+   case nir_intrinsic_global_atomic_swap:
       op = nir_intrinsic_global_atomic_swap_amd;
       break;
    case nir_intrinsic_store_global:
@@ -210,9 +211,9 @@ process_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *s)
 
    nir_src *addr_src = &intrin->src[addr_src_idx];
 
-
    state->b = b;
-   uint32_t bit_size = op == nir_intrinsic_store_global_amd ? intrin->src[0].ssa->bit_size : intrin->def.bit_size;
+   uint32_t bit_size =
+      op == nir_intrinsic_store_global_amd ? intrin->src[0].ssa->bit_size : intrin->def.bit_size;
    state->required_align = !is_smem ? 1 : bit_size >= 32 ? 4 : bit_size / 8;
    state->out_const = 0;
    state->out_offset = NULL;
@@ -242,13 +243,14 @@ process_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *s)
    new_intrin->num_components = intrin->num_components;
 
    if (op != nir_intrinsic_store_global_amd)
-      nir_def_init(&new_intrin->instr, &new_intrin->def,
-                   intrin->def.num_components, intrin->def.bit_size);
+      nir_def_init(&new_intrin->instr, &new_intrin->def, intrin->def.num_components,
+                   intrin->def.bit_size);
 
    unsigned num_src = nir_intrinsic_infos[intrin->intrinsic].num_srcs;
    for (unsigned i = 0; i < num_src; i++)
       new_intrin->src[i] = nir_src_for_ssa(intrin->src[i].ssa);
-   new_intrin->src[num_src] = nir_src_for_ssa(state->out_offset ? state->out_offset : nir_imm_zero(b, 1, 32));
+   new_intrin->src[num_src] =
+      nir_src_for_ssa(state->out_offset ? state->out_offset : nir_imm_zero(b, 1, 32));
    new_intrin->src[addr_src_idx] = nir_src_for_ssa(addr);
 
    if (nir_intrinsic_has_access(intrin))
@@ -279,8 +281,8 @@ ac_nir_lower_global_access(nir_shader *shader, enum amd_gfx_level gfx_level)
    _mesa_pointer_hash_table_init(&state.numlsb_ht, NULL);
    state.gfx_level = gfx_level;
 
-   bool progress = nir_shader_intrinsics_pass(shader, process_instr,
-                                              nir_metadata_control_flow, &state);
+   bool progress =
+      nir_shader_intrinsics_pass(shader, process_instr, nir_metadata_control_flow, &state);
 
    _mesa_hash_table_fini(&state.range_ht, NULL);
    _mesa_hash_table_fini(&state.numlsb_ht, NULL);

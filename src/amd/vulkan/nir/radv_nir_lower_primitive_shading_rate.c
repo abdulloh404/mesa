@@ -29,7 +29,8 @@ radv_nir_lower_primitive_shading_rate(nir_shader *nir, enum amd_gfx_level gfx_le
             continue;
 
          nir_variable *var = nir_intrinsic_get_var(intr, 0);
-         if (var->data.mode != nir_var_shader_out || var->data.location != VARYING_SLOT_PRIMITIVE_SHADING_RATE)
+         if (var->data.mode != nir_var_shader_out ||
+             var->data.location != VARYING_SLOT_PRIMITIVE_SHADING_RATE)
             continue;
 
          b.cursor = nir_before_instr(instr);
@@ -72,7 +73,8 @@ radv_nir_lower_primitive_shading_rate(nir_shader *nir, enum amd_gfx_level gfx_le
             y_rate_shift += 26;
          }
 
-         out = nir_ior(&b, nir_ishl_imm(&b, x_rate, x_rate_shift), nir_ishl_imm(&b, y_rate, y_rate_shift));
+         out = nir_ior(&b, nir_ishl_imm(&b, x_rate, x_rate_shift),
+                       nir_ishl_imm(&b, y_rate, y_rate_shift));
 
          nir_src_rewrite(&intr->src[1], out);
 

@@ -189,5 +189,4 @@ drm_shim_driver_init(void)
 
    /* nothing looks at the pci id, so fix it to a RV515 */
    drm_shim_pci_device_setup(0x1002, 0x7140, "0000:01:00.0", "radeon");
-
 }

@@ -12,8 +12,8 @@
 #include "util/memstream.h"
 
 #include "ac_gpu_info.h"
-#include <vector>
 #include <string>
+#include <vector>
 
 using namespace aco;
 

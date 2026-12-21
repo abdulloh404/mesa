@@ -9,22 +9,25 @@
  */
 
 #include "ac_nir.h"
-#include "nir_builder.h"
 #include "amdgfxregs.h"
+#include "nir_builder.h"
 
-static nir_def *get_field(nir_builder *b, nir_def *desc, unsigned index, unsigned mask)
+static nir_def *
+get_field(nir_builder *b, nir_def *desc, unsigned index, unsigned mask)
 {
    return nir_ubfe_imm(b, nir_channel(b, desc, index), ffs(mask) - 1, util_bitcount(mask));
 }
 
-static nir_def *handle_null_desc(nir_builder *b, nir_def *desc, nir_def *value)
+static nir_def *
+handle_null_desc(nir_builder *b, nir_def *desc, nir_def *value)
 {
    nir_def *is_null = nir_ieq_imm(b, nir_channel(b, desc, 1), 0);
    return nir_bcsel(b, is_null, nir_imm_int(b, 0), value);
 }
 
-static nir_def *query_samples(nir_builder *b, nir_def *desc, enum glsl_sampler_dim dim,
-                              enum amd_gfx_level gfx_level)
+static nir_def *
+query_samples(nir_builder *b, nir_def *desc, enum glsl_sampler_dim dim,
+              enum amd_gfx_level gfx_level)
 {
    nir_def *samples;
 
@@ -42,7 +45,8 @@ static nir_def *query_samples(nir_builder *b, nir_def *desc, enum glsl_sampler_d
    return handle_null_desc(b, desc, samples);
 }
 
-static nir_def *query_levels(nir_builder *b, nir_def *desc, enum amd_gfx_level gfx_level)
+static nir_def *
+query_levels(nir_builder *b, nir_def *desc, enum amd_gfx_level gfx_level)
 {
    nir_def *base_level, *last_level;
 
@@ -70,9 +74,11 @@ ac_nir_get_buffer_num_records(nir_builder *b, unsigned bit_size, nir_def *desc,
 
    if (gfx_level >= GFX13) {
       /* The number indicates the bit position of the result. */
-      nir_def *num_records0 = nir_u2u64(b, get_field(b, desc, 1, ~C_008F04_NUM_RECORDS_1));  /* 7 bits */
-      nir_def *num_records7 = nir_u2u64(b, nir_channel(b, desc, 2));                         /* 32 bits */
-      nir_def *num_records39 = nir_u2u64(b, get_field(b, desc, 3, ~C_008F0C_NUM_RECORDS_3)); /* 6 bits */
+      nir_def *num_records0 =
+         nir_u2u64(b, get_field(b, desc, 1, ~C_008F04_NUM_RECORDS_1)); /* 7 bits */
+      nir_def *num_records7 = nir_u2u64(b, nir_channel(b, desc, 2));   /* 32 bits */
+      nir_def *num_records39 =
+         nir_u2u64(b, get_field(b, desc, 3, ~C_008F0C_NUM_RECORDS_3)); /* 6 bits */
 
       num_records7 = nir_ishl_imm(b, num_records7, 7);
       num_records39 = nir_ishl_imm(b, num_records39, 39);
@@ -94,8 +100,8 @@ ac_nir_get_buffer_num_records(nir_builder *b, unsigned bit_size, nir_def *desc,
 }
 
 static nir_def *
-lower_query_size(nir_builder *b, nir_def *desc, nir_src *lod,
-                 enum glsl_sampler_dim dim, bool is_array, enum amd_gfx_level gfx_level)
+lower_query_size(nir_builder *b, nir_def *desc, nir_src *lod, enum glsl_sampler_dim dim,
+                 bool is_array, enum amd_gfx_level gfx_level)
 {
    if (dim == GLSL_SAMPLER_DIM_BUF) {
       if (gfx_level >= GFX13) {
@@ -263,8 +269,7 @@ lower_query_size(nir_builder *b, nir_def *desc, nir_src *lod,
          uav3d = nir_ieq_imm(b, get_field(b, desc, 5, ~C_00A014_ARRAY_PITCH), 1);
       }
 
-      nir_def *layers_3d =
-         nir_isub(b, uav_depth, get_field(b, desc, 4, ~C_00A010_BASE_ARRAY));
+      nir_def *layers_3d = nir_isub(b, uav_depth, get_field(b, desc, 4, ~C_00A010_BASE_ARRAY));
       layers_3d = nir_iadd_imm(b, layers_3d, 1);
       depth = nir_bcsel(b, uav3d, layers_3d, depth);
    }
@@ -295,9 +300,10 @@ lower_query_size(nir_builder *b, nir_def *desc, nir_src *lod,
    return handle_null_desc(b, desc, result);
 }
 
-static bool lower_resinfo(nir_builder *b, nir_instr *instr, void *data)
+static bool
+lower_resinfo(nir_builder *b, nir_instr *instr, void *data)
 {
-   enum amd_gfx_level gfx_level = *(enum amd_gfx_level*)data;
+   enum amd_gfx_level gfx_level = *(enum amd_gfx_level *)data;
    nir_def *result = NULL;
 
    if (instr->type == nir_instr_type_intrinsic &&
@@ -308,8 +314,8 @@ static bool lower_resinfo(nir_builder *b, nir_instr *instr, void *data)
 
       b->cursor = nir_before_instr(instr);
 
-      nir_def *desc = nir_ssbo_descriptor_amd(b, intr->src[0].ssa,
-                                              .access = nir_intrinsic_access(intr));
+      nir_def *desc =
+         nir_ssbo_descriptor_amd(b, intr->src[0].ssa, .access = nir_intrinsic_access(intr));
 
       if (intr->intrinsic == nir_intrinsic_get_ssbo_size) {
          result = ac_nir_get_buffer_num_records(b, intr->def.bit_size, desc, gfx_level);
@@ -333,11 +339,9 @@ static bool lower_resinfo(nir_builder *b, nir_instr *instr, void *data)
       case nir_intrinsic_image_samples:
          dim = nir_intrinsic_image_dim(intr);
          is_array = nir_intrinsic_image_array(intr);
-         desc = nir_image_descriptor_amd(b, dim == GLSL_SAMPLER_DIM_BUF ? 4 : 8,
-                                         32, intr->src[0].ssa,
-                                         .image_dim = dim,
-                                         .image_array = is_array,
-                                         .access = nir_intrinsic_access(intr));
+         desc = nir_image_descriptor_amd(
+            b, dim == GLSL_SAMPLER_DIM_BUF ? 4 : 8, 32, intr->src[0].ssa, .image_dim = dim,
+            .image_array = is_array, .access = nir_intrinsic_access(intr));
          break;
 
       case nir_intrinsic_image_deref_size:
@@ -345,33 +349,27 @@ static bool lower_resinfo(nir_builder *b, nir_instr *instr, void *data)
          type = nir_def_as_deref(intr->src[0].ssa)->type;
          dim = glsl_get_sampler_dim(type);
          is_array = glsl_sampler_type_is_array(type);
-         desc = nir_image_deref_descriptor_amd(b, dim == GLSL_SAMPLER_DIM_BUF ? 4 : 8,
-                                               32, intr->src[0].ssa,
-                                               .image_dim = dim,
-                                               .image_array = is_array,
-                                               .access = nir_intrinsic_access(intr));
+         desc = nir_image_deref_descriptor_amd(
+            b, dim == GLSL_SAMPLER_DIM_BUF ? 4 : 8, 32, intr->src[0].ssa, .image_dim = dim,
+            .image_array = is_array, .access = nir_intrinsic_access(intr));
          break;
 
       case nir_intrinsic_bindless_image_size:
       case nir_intrinsic_bindless_image_samples:
          dim = nir_intrinsic_image_dim(intr);
          is_array = nir_intrinsic_image_array(intr);
-         desc = nir_bindless_image_descriptor_amd(b, dim == GLSL_SAMPLER_DIM_BUF ? 4 : 8,
-                                                  32, intr->src[0].ssa,
-                                                  .image_dim = dim,
-                                                  .image_array = is_array,
-                                                  .access = nir_intrinsic_access(intr));
+         desc = nir_bindless_image_descriptor_amd(
+            b, dim == GLSL_SAMPLER_DIM_BUF ? 4 : 8, 32, intr->src[0].ssa, .image_dim = dim,
+            .image_array = is_array, .access = nir_intrinsic_access(intr));
          break;
 
       case nir_intrinsic_image_heap_size:
       case nir_intrinsic_image_heap_samples:
          dim = nir_intrinsic_image_dim(intr);
          is_array = nir_intrinsic_image_array(intr);
-         desc = nir_image_heap_descriptor_amd(b, dim == GLSL_SAMPLER_DIM_BUF ? 4 : 8,
-                                              32, intr->src[0].ssa,
-                                              .image_dim = dim,
-                                              .image_array = is_array,
-                                              .access = nir_intrinsic_access(intr));
+         desc = nir_image_heap_descriptor_amd(
+            b, dim == GLSL_SAMPLER_DIM_BUF ? 4 : 8, 32, intr->src[0].ssa, .image_dim = dim,
+            .image_array = is_array, .access = nir_intrinsic_access(intr));
          break;
 
       default:
@@ -441,8 +439,7 @@ static bool lower_resinfo(nir_builder *b, nir_instr *instr, void *data)
 
          switch (tex->op) {
          case nir_texop_txs:
-            result = lower_query_size(b, desc, lod, tex->sampler_dim, tex->is_array,
-                                      gfx_level);
+            result = lower_query_size(b, desc, lod, tex->sampler_dim, tex->is_array, gfx_level);
             break;
          case nir_texop_query_levels:
             result = query_levels(b, desc, gfx_level);
@@ -473,9 +470,8 @@ static bool lower_resinfo(nir_builder *b, nir_instr *instr, void *data)
    return true;
 }
 
-bool ac_nir_lower_resinfo(nir_shader *nir, enum amd_gfx_level gfx_level)
+bool
+ac_nir_lower_resinfo(nir_shader *nir, enum amd_gfx_level gfx_level)
 {
-   return nir_shader_instructions_pass(nir, lower_resinfo,
-                                       nir_metadata_control_flow,
-                                       &gfx_level);
+   return nir_shader_instructions_pass(nir, lower_resinfo, nir_metadata_control_flow, &gfx_level);
 }

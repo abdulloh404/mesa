@@ -62,8 +62,8 @@ enum radv_video_enc_hw_ver {
  * - full: Disable HiZ/HiS at draw time when required to prevent the issue to happen. This solution
  *   should be completely safe but it might decrease performance in some cases.
  *
- * - full_rez: Disable HiZ/HiS like full and force the fragment Z-order to early-Z-then-ReZ to recover
- *   some of the early-Z rejection lost by disabling HiZ.
+ * - full_rez: Disable HiZ/HiS like full and force the fragment Z-order to early-Z-then-ReZ to
+ * recover some of the early-Z rejection lost by disabling HiZ.
  */
 enum radv_gfx12_hiz_wa {
    RADV_GFX12_HIZ_WA_DISABLED,
@@ -103,7 +103,8 @@ struct radv_physical_device {
    /* Whether to enable FMASK compression for MSAA textures (GFX6-GFX10.3) */
    bool use_fmask;
 
-   /* Whether to use space for 2 descriptors for sampled image descriptors, even when fmask is disabled. */
+   /* Whether to use space for 2 descriptors for sampled image descriptors, even when fmask is
+    * disabled. */
    bool force_64_byte_sampled_image;
 
    /* Whether to enable HTILE compression for depth/stencil images. */
@@ -218,7 +219,8 @@ struct radv_physical_device {
    struct radv_drirc drirc;
 };
 
-VK_DEFINE_HANDLE_CASTS(radv_physical_device, vk.base, VkPhysicalDevice, VK_OBJECT_TYPE_PHYSICAL_DEVICE)
+VK_DEFINE_HANDLE_CASTS(radv_physical_device, vk.base, VkPhysicalDevice,
+                       VK_OBJECT_TYPE_PHYSICAL_DEVICE)
 
 bool radv_sparse_enabled(const struct radv_physical_device *pdev);
 
@@ -250,7 +252,8 @@ radv_use_vm_pad_1page(const struct radv_physical_device *pdev)
 {
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
 
-   return (pdev->info.compiler_info.has_smem_oob_access_bug && !RADV_DEBUG(instance, NO_SMEM_MITIGATION)) ||
+   return (pdev->info.compiler_info.has_smem_oob_access_bug &&
+           !RADV_DEBUG(instance, NO_SMEM_MITIGATION)) ||
           pdev->info.has_smem_partial_oob_access_bug;
 }
 
@@ -269,7 +272,8 @@ radv_has_uvd(struct radv_physical_device *pdev)
 static inline enum radv_queue_family
 vk_queue_to_radv(const struct radv_physical_device *pdev, int queue_family_index)
 {
-   if (queue_family_index == VK_QUEUE_FAMILY_EXTERNAL || queue_family_index == VK_QUEUE_FAMILY_FOREIGN_EXT)
+   if (queue_family_index == VK_QUEUE_FAMILY_EXTERNAL ||
+       queue_family_index == VK_QUEUE_FAMILY_FOREIGN_EXT)
       return RADV_QUEUE_FOREIGN;
    if (queue_family_index == VK_QUEUE_FAMILY_IGNORED)
       return RADV_QUEUE_IGNORED;

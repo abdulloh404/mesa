@@ -54,5 +54,6 @@ radv_nir_remap_color_attachment(nir_shader *shader, const struct radv_graphics_s
          color_remap[gfx_state->ps.epilog.color_map[i]] = i;
    }
 
-   return nir_shader_intrinsics_pass(shader, remap_color_attachment, nir_metadata_control_flow, &color_remap);
+   return nir_shader_intrinsics_pass(shader, remap_color_attachment, nir_metadata_control_flow,
+                                     &color_remap);
 }

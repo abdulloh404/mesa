@@ -15,7 +15,8 @@
 
 VKAPI_ATTR VkResult VKAPI_CALL
 radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCreateInfo *pCreateInfo,
-                               const VkAllocationCallbacks *pAllocator, VkDescriptorSetLayout *pSetLayout)
+                               const VkAllocationCallbacks *pAllocator,
+                               VkDescriptorSetLayout *pSetLayout)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -35,7 +36,8 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
 
          bool has_ycbcr_sampler = false;
          for (unsigned i = 0; i < pCreateInfo->pBindings[j].descriptorCount; ++i) {
-            if (radv_sampler_from_handle(pCreateInfo->pBindings[j].pImmutableSamplers[i])->vk.ycbcr_conversion)
+            if (radv_sampler_from_handle(pCreateInfo->pBindings[j].pImmutableSamplers[i])
+                   ->vk.ycbcr_conversion)
                has_ycbcr_sampler = true;
          }
 
@@ -73,8 +75,10 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
       ycbcr_sampler_offsets = samplers + 4 * immutable_sampler_count;
       set_layout->ycbcr_sampler_offsets_offset = (char *)ycbcr_sampler_offsets - (char *)set_layout;
 
-      uintptr_t first_ycbcr_sampler_offset = (uintptr_t)ycbcr_sampler_offsets + sizeof(uint32_t) * num_bindings;
-      first_ycbcr_sampler_offset = align_uintptr(first_ycbcr_sampler_offset, alignof(struct vk_ycbcr_conversion_state));
+      uintptr_t first_ycbcr_sampler_offset =
+         (uintptr_t)ycbcr_sampler_offsets + sizeof(uint32_t) * num_bindings;
+      first_ycbcr_sampler_offset =
+         align_uintptr(first_ycbcr_sampler_offset, alignof(struct vk_ycbcr_conversion_state));
       ycbcr_samplers = (struct vk_ycbcr_conversion_state *)first_ycbcr_sampler_offset;
    } else
       set_layout->ycbcr_sampler_offsets_offset = 0;
@@ -97,12 +101,14 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
 
    uint32_t first_alignment = 32;
    if (pCreateInfo->bindingCount > 0) {
-      uint32_t last_alignment =
-         radv_descriptor_alignment(pdev->info.gfx_level, bindings[pCreateInfo->bindingCount - 1].descriptorType);
-      if (bindings[pCreateInfo->bindingCount - 1].descriptorType == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
+      uint32_t last_alignment = radv_descriptor_alignment(
+         pdev->info.gfx_level, bindings[pCreateInfo->bindingCount - 1].descriptorType);
+      if (bindings[pCreateInfo->bindingCount - 1].descriptorType ==
+          VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
          uint64_t mutable_size = 0, mutable_align = 0;
-         radv_mutable_descriptor_type_size_alignment(device, &sorted->mutable_type_lists[pCreateInfo->bindingCount - 1],
-                                                     &mutable_size, &mutable_align);
+         radv_mutable_descriptor_type_size_alignment(
+            device, &sorted->mutable_type_lists[pCreateInfo->bindingCount - 1], &mutable_size,
+            &mutable_align);
          last_alignment = mutable_align;
       }
 
@@ -114,12 +120,14 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
          const VkDescriptorSetLayoutBinding *binding = bindings + j;
          const VkDescriptorBindingFlags binding_flags = sorted->flags[j];
          uint32_t b = binding->binding;
-         uint32_t alignment = radv_descriptor_alignment(pdev->info.gfx_level, binding->descriptorType);
+         uint32_t alignment =
+            radv_descriptor_alignment(pdev->info.gfx_level, binding->descriptorType);
          uint32_t descriptor_count = binding->descriptorCount;
          uint32_t max_sampled_image_descriptors = 1;
          bool has_ycbcr_sampler = false;
 
-         if (binding->descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && binding->pImmutableSamplers) {
+         if (binding->descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER &&
+             binding->pImmutableSamplers) {
             for (unsigned i = 0; i < binding->descriptorCount; ++i) {
                struct vk_ycbcr_conversion *conversion =
                   radv_sampler_from_handle(binding->pImmutableSamplers[i])->vk.ycbcr_conversion;
@@ -127,7 +135,8 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
                if (conversion) {
                   has_ycbcr_sampler = true;
                   max_sampled_image_descriptors =
-                     MAX2(max_sampled_image_descriptors, vk_format_get_plane_count(conversion->state.format));
+                     MAX2(max_sampled_image_descriptors,
+                          vk_format_get_plane_count(conversion->state.format));
                }
             }
          }
@@ -166,8 +175,8 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
             break;
          case VK_DESCRIPTOR_TYPE_MUTABLE_EXT: {
             uint64_t mutable_size = 0, mutable_align = 0;
-            radv_mutable_descriptor_type_size_alignment(device, &sorted->mutable_type_lists[j], &mutable_size,
-                                                        &mutable_align);
+            radv_mutable_descriptor_type_size_alignment(device, &sorted->mutable_type_lists[j],
+                                                        &mutable_size, &mutable_align);
             assert(mutable_size && mutable_align);
             set_layout->binding[b].size = mutable_size;
             alignment = mutable_align;
@@ -184,7 +193,8 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
             break;
          }
 
-         if ((pass == 0 && alignment != first_alignment) || (pass == 1 && alignment == first_alignment))
+         if ((pass == 0 && alignment != first_alignment) ||
+             (pass == 1 && alignment == first_alignment))
             continue;
 
          set_layout->size = align(set_layout->size, alignment);
@@ -195,7 +205,8 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
          set_layout->binding[b].has_ycbcr_sampler = has_ycbcr_sampler;
 
          if (binding_flags & VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT) {
-            assert(!binding->pImmutableSamplers); /* Terribly ill defined  how many samplers are valid */
+            assert(
+               !binding->pImmutableSamplers); /* Terribly ill defined  how many samplers are valid */
             assert(binding->binding == num_bindings - 1);
 
             set_layout->has_variable_descriptors = true;
@@ -208,7 +219,8 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
             set_layout->has_immutable_samplers = true;
 
             for (uint32_t i = 0; i < binding->descriptorCount; i++)
-               memcpy(samplers + 4 * i, &radv_sampler_from_handle(binding->pImmutableSamplers[i])->state,
+               memcpy(samplers + 4 * i,
+                      &radv_sampler_from_handle(binding->pImmutableSamplers[i])->state,
                       RADV_SAMPLER_DESC_SIZE);
 
             samplers += 4 * binding->descriptorCount;
@@ -218,8 +230,8 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
                ycbcr_sampler_offsets[b] = (const char *)ycbcr_samplers - (const char *)set_layout;
                for (uint32_t i = 0; i < binding->descriptorCount; i++) {
                   if (radv_sampler_from_handle(binding->pImmutableSamplers[i])->vk.ycbcr_conversion)
-                     ycbcr_samplers[i] =
-                        radv_sampler_from_handle(binding->pImmutableSamplers[i])->vk.ycbcr_conversion->state;
+                     ycbcr_samplers[i] = radv_sampler_from_handle(binding->pImmutableSamplers[i])
+                                            ->vk.ycbcr_conversion->state;
                   else
                      ycbcr_samplers[i].format = VK_FORMAT_UNDEFINED;
                }
@@ -240,8 +252,10 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
     * carefully constructed to not have pointers so a full hash instead of a per-field hash
     * should be ok.
     */
-   uint32_t hash_offset = offsetof(struct radv_descriptor_set_layout, hash) + sizeof(set_layout->hash);
-   _mesa_blake3_compute((const char *)set_layout + hash_offset, size - hash_offset, set_layout->hash);
+   uint32_t hash_offset =
+      offsetof(struct radv_descriptor_set_layout, hash) + sizeof(set_layout->hash);
+   _mesa_blake3_compute((const char *)set_layout + hash_offset, size - hash_offset,
+                        set_layout->hash);
 
    *pSetLayout = radv_descriptor_set_layout_to_handle(set_layout);
 
@@ -249,7 +263,8 @@ radv_CreateDescriptorSetLayout(VkDevice _device, const VkDescriptorSetLayoutCrea
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_GetDescriptorSetLayoutSupport(VkDevice _device, const VkDescriptorSetLayoutCreateInfo *pCreateInfo,
+radv_GetDescriptorSetLayoutSupport(VkDevice _device,
+                                   const VkDescriptorSetLayoutCreateInfo *pCreateInfo,
                                    VkDescriptorSetLayoutSupport *pSupport)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
@@ -272,12 +287,14 @@ radv_GetDescriptorSetLayoutSupport(VkDevice _device, const VkDescriptorSetLayout
 
    uint32_t first_alignment = 32;
    if (pCreateInfo->bindingCount > 0) {
-      uint32_t last_alignment =
-         radv_descriptor_alignment(pdev->info.gfx_level, bindings[pCreateInfo->bindingCount - 1].descriptorType);
-      if (bindings[pCreateInfo->bindingCount - 1].descriptorType == VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
+      uint32_t last_alignment = radv_descriptor_alignment(
+         pdev->info.gfx_level, bindings[pCreateInfo->bindingCount - 1].descriptorType);
+      if (bindings[pCreateInfo->bindingCount - 1].descriptorType ==
+          VK_DESCRIPTOR_TYPE_MUTABLE_EXT) {
          uint64_t mutable_size = 0, mutable_align = 0;
-         radv_mutable_descriptor_type_size_alignment(device, &sorted->mutable_type_lists[pCreateInfo->bindingCount - 1],
-                                                     &mutable_size, &mutable_align);
+         radv_mutable_descriptor_type_size_alignment(
+            device, &sorted->mutable_type_lists[pCreateInfo->bindingCount - 1], &mutable_size,
+            &mutable_align);
          last_alignment = mutable_align;
       }
 
@@ -292,7 +309,8 @@ radv_GetDescriptorSetLayoutSupport(VkDevice _device, const VkDescriptorSetLayout
          const VkDescriptorBindingFlags binding_flags = sorted->flags[i];
 
          uint64_t descriptor_size = 0;
-         uint64_t descriptor_alignment = radv_descriptor_alignment(pdev->info.gfx_level, binding->descriptorType);
+         uint64_t descriptor_alignment =
+            radv_descriptor_alignment(pdev->info.gfx_level, binding->descriptorType);
          uint32_t descriptor_count = binding->descriptorCount;
          switch (binding->descriptorType) {
          case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
@@ -324,7 +342,8 @@ radv_GetDescriptorSetLayoutSupport(VkDevice _device, const VkDescriptorSetLayout
             descriptor_count = 1;
             break;
          case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
-            if (!radv_mutable_descriptor_type_size_alignment(device, &sorted->mutable_type_lists[i], &descriptor_size,
+            if (!radv_mutable_descriptor_type_size_alignment(device, &sorted->mutable_type_lists[i],
+                                                             &descriptor_size,
                                                              &descriptor_alignment)) {
                supported = false;
             }
@@ -354,7 +373,8 @@ radv_GetDescriptorSetLayoutSupport(VkDevice _device, const VkDescriptorSetLayout
          if (max_count < descriptor_count) {
             supported = false;
          }
-         if (variable_count && (binding_flags & VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT)) {
+         if (variable_count &&
+             (binding_flags & VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT)) {
             variable_count->maxVariableDescriptorCount = MIN2(UINT32_MAX, max_count);
          }
          size += descriptor_count * descriptor_size;
@@ -376,9 +396,11 @@ radv_alloc_descriptor_pool_entry(struct radv_device *device, struct radv_descrip
       if (set->header.size) {
          uint64_t pool_vma_offset = util_vma_heap_alloc(&pool->bo_heap, set->header.size, 32);
          if (!pool_vma_offset)
-            return pool->bo_heap.free_size < set->header.size ? VK_ERROR_OUT_OF_POOL_MEMORY : VK_ERROR_FRAGMENTED_POOL;
+            return pool->bo_heap.free_size < set->header.size ? VK_ERROR_OUT_OF_POOL_MEMORY
+                                                              : VK_ERROR_FRAGMENTED_POOL;
 
-         assert(pool_vma_offset >= RADV_POOL_HEAP_OFFSET && pool_vma_offset <= pool->size + RADV_POOL_HEAP_OFFSET);
+         assert(pool_vma_offset >= RADV_POOL_HEAP_OFFSET &&
+                pool_vma_offset <= pool->size + RADV_POOL_HEAP_OFFSET);
          set->header.offset = pool_vma_offset - RADV_POOL_HEAP_OFFSET;
          current_offset = set->header.offset;
       }
@@ -431,14 +453,16 @@ radv_descriptor_set_create(struct radv_device *device, struct radv_descriptor_po
    vk_object_base_init(&device->vk, &set->header.base, VK_OBJECT_TYPE_DESCRIPTOR_SET);
 
    if (dynamic_offset_count) {
-      set->header.dynamic_descriptors = (struct radv_descriptor_range *)((uint8_t *)set + range_offset);
+      set->header.dynamic_descriptors =
+         (struct radv_descriptor_range *)((uint8_t *)set + range_offset);
    }
 
    set->header.layout = layout;
    uint32_t layout_size = layout->size;
    if (variable_count) {
       uint32_t stride = layout->binding[layout->binding_count - 1].size;
-      if (layout->binding[layout->binding_count - 1].type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK)
+      if (layout->binding[layout->binding_count - 1].type ==
+          VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK)
          stride = 1;
 
       layout_size = layout->binding[layout->binding_count - 1].offset + variable_count * stride;
@@ -490,7 +514,8 @@ radv_descriptor_set_destroy(struct radv_device *device, struct radv_descriptor_p
    vk_descriptor_set_layout_unref(&device->vk, &set->header.layout->vk);
 
    if (set->header.size)
-      util_vma_heap_free(&pool->bo_heap, (uint64_t)set->header.offset + RADV_POOL_HEAP_OFFSET, set->header.size);
+      util_vma_heap_free(&pool->bo_heap, (uint64_t)set->header.offset + RADV_POOL_HEAP_OFFSET,
+                         set->header.size);
    pool->entry_count--;
 
    vk_object_base_finish(&set->header.base);
@@ -508,17 +533,17 @@ radv_AllocateDescriptorSets(VkDevice _device, const VkDescriptorSetAllocateInfo 
    uint32_t i;
    struct radv_descriptor_set *set = NULL;
 
-   const VkDescriptorSetVariableDescriptorCountAllocateInfo *variable_counts =
-      vk_find_struct_const(pAllocateInfo->pNext, DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO);
+   const VkDescriptorSetVariableDescriptorCountAllocateInfo *variable_counts = vk_find_struct_const(
+      pAllocateInfo->pNext, DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO);
 
    /* allocate a set of buffers for each shader to contain descriptors */
    for (i = 0; i < pAllocateInfo->descriptorSetCount; i++) {
       VK_FROM_HANDLE(radv_descriptor_set_layout, layout, pAllocateInfo->pSetLayouts[i]);
 
-      uint32_t variable_count =
-         layout->has_variable_descriptors && variable_counts && i < variable_counts->descriptorSetCount
-            ? variable_counts->pDescriptorCounts[i]
-            : 0;
+      uint32_t variable_count = layout->has_variable_descriptors && variable_counts &&
+                                      i < variable_counts->descriptorSetCount
+                                   ? variable_counts->pDescriptorCounts[i]
+                                   : 0;
 
       assert(!(layout->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT));
 
@@ -557,7 +582,8 @@ radv_FreeDescriptorSets(VkDevice _device, VkDescriptorPool descriptorPool, uint3
 static ALWAYS_INLINE void
 radv_update_descriptor_sets_impl(struct radv_device *device, struct radv_cmd_buffer *cmd_buffer,
                                  VkDescriptorSet dstSetOverride, uint32_t descriptorWriteCount,
-                                 const VkWriteDescriptorSet *pDescriptorWrites, uint32_t descriptorCopyCount,
+                                 const VkWriteDescriptorSet *pDescriptorWrites,
+                                 uint32_t descriptorCopyCount,
                                  const VkCopyDescriptorSet *pDescriptorCopies)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -582,7 +608,8 @@ radv_update_descriptor_sets_impl(struct radv_device *device, struct radv_cmd_buf
          radv_write_block_descriptor((uint8_t *)ptr + writeset->dstArrayElement, writeset);
          continue;
       } else if (writeset->descriptorType == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR) {
-         accel_structs = vk_find_struct_const(writeset->pNext, WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR);
+         accel_structs =
+            vk_find_struct_const(writeset->pNext, WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR);
       }
 
       ptr += binding_layout->size * writeset->dstArrayElement / 4;
@@ -592,13 +619,16 @@ radv_update_descriptor_sets_impl(struct radv_device *device, struct radv_cmd_buf
          case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC: {
             unsigned idx = writeset->dstArrayElement + j;
             idx += binding_layout->dynamic_offset_offset;
-            assert(!(set->header.layout->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT));
-            radv_write_dynamic_buffer_descriptor(set->header.dynamic_descriptors + idx, writeset->pBufferInfo + j);
+            assert(
+               !(set->header.layout->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT));
+            radv_write_dynamic_buffer_descriptor(set->header.dynamic_descriptors + idx,
+                                                 writeset->pBufferInfo + j);
             break;
          }
          case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
          case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-            radv_write_buffer_descriptor_impl(device, writeset->descriptorType, ptr, writeset->pBufferInfo + j);
+            radv_write_buffer_descriptor_impl(device, writeset->descriptorType, ptr,
+                                              writeset->pBufferInfo + j);
             break;
          case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
          case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
@@ -610,16 +640,16 @@ radv_update_descriptor_sets_impl(struct radv_device *device, struct radv_cmd_buf
             break;
          case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
          case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
-            radv_write_image_descriptor(ptr, radv_get_sampled_image_desc_size(pdev), writeset->descriptorType,
-                                        writeset->pImageInfo + j);
+            radv_write_image_descriptor(ptr, radv_get_sampled_image_desc_size(pdev),
+                                        writeset->descriptorType, writeset->pImageInfo + j);
             break;
          case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER: {
             if (binding_layout->has_ycbcr_sampler) {
                radv_write_image_descriptor_ycbcr(device, ptr, writeset->pImageInfo + j, true);
             } else {
-               radv_write_combined_image_sampler_descriptor(device, ptr, writeset->descriptorType,
-                                                            writeset->pImageInfo + j,
-                                                            !binding_layout->immutable_samplers_offset);
+               radv_write_combined_image_sampler_descriptor(
+                  device, ptr, writeset->descriptorType, writeset->pImageInfo + j,
+                  !binding_layout->immutable_samplers_offset);
             }
 
             if (copy_immutable_samplers) {
@@ -640,10 +670,11 @@ radv_update_descriptor_sets_impl(struct radv_device *device, struct radv_cmd_buf
             }
             break;
          case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: {
-            VK_FROM_HANDLE(vk_acceleration_structure, accel_struct, accel_structs->pAccelerationStructures[j]);
+            VK_FROM_HANDLE(vk_acceleration_structure, accel_struct,
+                           accel_structs->pAccelerationStructures[j]);
 
-            radv_write_accel_struct_descriptor(device, ptr,
-                                               accel_struct ? vk_acceleration_structure_get_va(accel_struct) : 0);
+            radv_write_accel_struct_descriptor(
+               device, ptr, accel_struct ? vk_acceleration_structure_get_va(accel_struct) : 0);
             break;
          }
          default:
@@ -704,23 +735,25 @@ radv_update_descriptor_sets_impl(struct radv_device *device, struct radv_cmd_buf
 
 VKAPI_ATTR void VKAPI_CALL
 radv_UpdateDescriptorSets(VkDevice _device, uint32_t descriptorWriteCount,
-                          const VkWriteDescriptorSet *pDescriptorWrites, uint32_t descriptorCopyCount,
+                          const VkWriteDescriptorSet *pDescriptorWrites,
+                          uint32_t descriptorCopyCount,
                           const VkCopyDescriptorSet *pDescriptorCopies)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
 
-   radv_update_descriptor_sets_impl(device, NULL, VK_NULL_HANDLE, descriptorWriteCount, pDescriptorWrites,
-                                    descriptorCopyCount, pDescriptorCopies);
+   radv_update_descriptor_sets_impl(device, NULL, VK_NULL_HANDLE, descriptorWriteCount,
+                                    pDescriptorWrites, descriptorCopyCount, pDescriptorCopies);
 }
 
 void
 radv_cmd_update_descriptor_sets(struct radv_device *device, struct radv_cmd_buffer *cmd_buffer,
                                 VkDescriptorSet dstSetOverride, uint32_t descriptorWriteCount,
-                                const VkWriteDescriptorSet *pDescriptorWrites, uint32_t descriptorCopyCount,
+                                const VkWriteDescriptorSet *pDescriptorWrites,
+                                uint32_t descriptorCopyCount,
                                 const VkCopyDescriptorSet *pDescriptorCopies)
 {
    /* Assume cmd_buffer != NULL to optimize out cmd_buffer checks in generic code above. */
    assume(cmd_buffer != NULL);
-   radv_update_descriptor_sets_impl(device, cmd_buffer, dstSetOverride, descriptorWriteCount, pDescriptorWrites,
-                                    descriptorCopyCount, pDescriptorCopies);
+   radv_update_descriptor_sets_impl(device, cmd_buffer, dstSetOverride, descriptorWriteCount,
+                                    pDescriptorWrites, descriptorCopyCount, pDescriptorCopies);
 }

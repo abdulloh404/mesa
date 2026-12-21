@@ -46,7 +46,8 @@ create_llvm_function(struct ac_llvm_context *ctx, LLVMModuleRef module, LLVMBuil
                      const struct ac_shader_args *args, enum ac_llvm_calling_convention convention,
                      unsigned max_workgroup_size, const struct radv_llvm_compiler_options *options)
 {
-   struct ac_llvm_pointer main_function = ac_build_main(args, ctx, convention, "main", ctx->voidt, module);
+   struct ac_llvm_pointer main_function =
+      ac_build_main(args, ctx, convention, "main", ctx->voidt, module);
 
    if (options->address32_hi) {
       ac_llvm_add_target_dep_function_attr(main_function.value, "amdgpu-32bit-address-high-bits",
@@ -102,9 +103,10 @@ create_function(struct radv_shader_context *ctx, mesa_shader_stage stage, bool h
       }
    }
 
-   ctx->main_function = create_llvm_function(&ctx->ac, ctx->ac.module, ctx->ac.builder, &ctx->args->ac,
-                                             get_llvm_calling_convention(ctx->main_function.value, stage),
-                                             ctx->max_workgroup_size, ctx->options);
+   ctx->main_function =
+      create_llvm_function(&ctx->ac, ctx->ac.module, ctx->ac.builder, &ctx->args->ac,
+                           get_llvm_calling_convention(ctx->main_function.value, stage),
+                           ctx->max_workgroup_size, ctx->options);
 }
 
 static LLVMValueRef
@@ -148,7 +150,8 @@ radv_load_ssbo(struct ac_shader_abi *abi, LLVMValueRef buffer_ptr, bool write, b
 }
 
 static LLVMValueRef
-radv_get_sampler_desc(struct ac_shader_abi *abi, LLVMValueRef index, enum ac_descriptor_type desc_type)
+radv_get_sampler_desc(struct ac_shader_abi *abi, LLVMValueRef index,
+                      enum ac_descriptor_type desc_type)
 {
    struct radv_shader_context *ctx = radv_shader_context_from_abi(abi);
 
@@ -156,7 +159,8 @@ radv_get_sampler_desc(struct ac_shader_abi *abi, LLVMValueRef index, enum ac_des
     * use the tail from plane 1 so that we can store only the first 16 bytes
     * of the last plane. */
    if (desc_type == AC_DESC_PLANE_2 && index && LLVMTypeOf(index) == ctx->ac.i32) {
-      LLVMValueRef plane1_addr = LLVMBuildSub(ctx->ac.builder, index, LLVMConstInt(ctx->ac.i32, 32, false), "");
+      LLVMValueRef plane1_addr =
+         LLVMBuildSub(ctx->ac.builder, index, LLVMConstInt(ctx->ac.i32, 32, false), "");
       LLVMValueRef descriptor1 = radv_load_rsrc(ctx, plane1_addr, ctx->ac.v8i32);
       LLVMValueRef descriptor2 = radv_load_rsrc(ctx, index, ctx->ac.v4i32);
 
@@ -181,9 +185,10 @@ ac_llvm_finalize_module(struct radv_shader_context *ctx, struct ac_midend_optimi
 }
 
 static LLVMModuleRef
-ac_translate_nir_to_llvm(struct ac_llvm_compiler *ac_llvm, const struct radv_llvm_compiler_options *options,
-                         const struct radv_shader_info *info, struct nir_shader *const *shaders, int shader_count,
-                         const struct radv_shader_args *args)
+ac_translate_nir_to_llvm(struct ac_llvm_compiler *ac_llvm,
+                         const struct radv_llvm_compiler_options *options,
+                         const struct radv_shader_info *info, struct nir_shader *const *shaders,
+                         int shader_count, const struct radv_shader_args *args)
 {
    struct radv_shader_context ctx = {0};
    ctx.args = args;
@@ -200,11 +205,12 @@ ac_translate_nir_to_llvm(struct ac_llvm_compiler *ac_llvm, const struct radv_llv
    bool exports_color_null = false;
    if (shaders[0]->info.stage == MESA_SHADER_FRAGMENT) {
       exports_mrtz = radv_ps_writes_mrtz(info);
-      exports_color_null = !exports_mrtz || (shaders[0]->info.outputs_written & (0xffu << FRAG_RESULT_DATA0));
+      exports_color_null =
+         !exports_mrtz || (shaders[0]->info.outputs_written & (0xffu << FRAG_RESULT_DATA0));
    }
 
-   ac_llvm_context_init(&ctx.ac, ac_llvm, options->compiler_info, float_mode, info->wave_size, exports_color_null,
-                        exports_mrtz);
+   ac_llvm_context_init(&ctx.ac, ac_llvm, options->compiler_info, float_mode, info->wave_size,
+                        exports_color_null, exports_mrtz);
 
    uint32_t length = 1;
    for (uint32_t i = 0; i < shader_count; i++)
@@ -253,7 +259,8 @@ ac_translate_nir_to_llvm(struct ac_llvm_compiler *ac_llvm, const struct radv_llv
       ctx.stage = shaders[shader_idx]->info.stage;
       ctx.shader = shaders[shader_idx];
 
-      if (shader_idx && !(shaders[shader_idx]->info.stage == MESA_SHADER_GEOMETRY && info->is_ngg)) {
+      if (shader_idx &&
+          !(shaders[shader_idx]->info.stage == MESA_SHADER_GEOMETRY && info->is_ngg)) {
          /* Execute a barrier before the second shader in
           * a merged shader.
           *
@@ -283,8 +290,8 @@ ac_translate_nir_to_llvm(struct ac_llvm_compiler *ac_llvm, const struct radv_llv
          LLVMBasicBlockRef then_block = LLVMAppendBasicBlockInContext(ctx.ac.context, fn, "");
          merge_block = LLVMAppendBasicBlockInContext(ctx.ac.context, fn, "");
 
-         LLVMValueRef count =
-            ac_unpack_param(&ctx.ac, ac_get_arg(&ctx.ac, args->ac.merged_wave_info), 8 * shader_idx, 8);
+         LLVMValueRef count = ac_unpack_param(
+            &ctx.ac, ac_get_arg(&ctx.ac, args->ac.merged_wave_info), 8 * shader_idx, 8);
          LLVMValueRef thread_id = ac_get_thread_id(&ctx.ac);
          LLVMValueRef cond = LLVMBuildICmp(ctx.ac.builder, LLVMIntULT, thread_id, count, "");
          LLVMBuildCondBr(ctx.ac.builder, cond, then_block, merge_block);
@@ -305,7 +312,8 @@ ac_translate_nir_to_llvm(struct ac_llvm_compiler *ac_llvm, const struct radv_llv
    LLVMBuildRetVoid(ctx.ac.builder);
 
    if (options->dump_preoptir) {
-      fprintf(stderr, "%s LLVM IR:\n\n", radv_get_shader_name(info, shaders[shader_count - 1]->info.stage));
+      fprintf(stderr, "%s LLVM IR:\n\n",
+              radv_get_shader_name(info, shaders[shader_count - 1]->info.stage));
       ac_dump_module(ctx.ac.module);
       fprintf(stderr, "\n");
    }
@@ -333,7 +341,8 @@ ac_diagnostic_handler(LLVMDiagnosticInfoRef di, void *context)
 }
 
 static unsigned
-radv_llvm_compile(LLVMModuleRef M, char **pelf_buffer, size_t *pelf_size, struct ac_llvm_compiler *ac_llvm)
+radv_llvm_compile(LLVMModuleRef M, char **pelf_buffer, size_t *pelf_size,
+                  struct ac_llvm_compiler *ac_llvm)
 {
    unsigned retval = 0;
    LLVMContextRef llvm_ctx;
@@ -350,8 +359,9 @@ radv_llvm_compile(LLVMModuleRef M, char **pelf_buffer, size_t *pelf_size, struct
 }
 
 static void
-ac_compile_llvm_module(struct ac_llvm_compiler *ac_llvm, LLVMModuleRef llvm_module, struct radv_shader_binary **rbinary,
-                       const char *name, const struct radv_llvm_compiler_options *options)
+ac_compile_llvm_module(struct ac_llvm_compiler *ac_llvm, LLVMModuleRef llvm_module,
+                       struct radv_shader_binary **rbinary, const char *name,
+                       const struct radv_llvm_compiler_options *options)
 {
    char *elf_buffer = NULL;
    size_t elf_size = 0;
@@ -397,22 +407,25 @@ ac_compile_llvm_module(struct ac_llvm_compiler *ac_llvm, LLVMModuleRef llvm_modu
 }
 
 static void
-radv_compile_nir_shader(struct ac_llvm_compiler *ac_llvm, const struct radv_llvm_compiler_options *options,
+radv_compile_nir_shader(struct ac_llvm_compiler *ac_llvm,
+                        const struct radv_llvm_compiler_options *options,
                         const struct radv_shader_info *info, struct radv_shader_binary **rbinary,
-                        const struct radv_shader_args *args, struct nir_shader *const *nir, int nir_count)
+                        const struct radv_shader_args *args, struct nir_shader *const *nir,
+                        int nir_count)
 {
 
    LLVMModuleRef llvm_module;
 
    llvm_module = ac_translate_nir_to_llvm(ac_llvm, options, info, nir, nir_count, args);
 
-   ac_compile_llvm_module(ac_llvm, llvm_module, rbinary, radv_get_shader_name(info, nir[nir_count - 1]->info.stage),
-                          options);
+   ac_compile_llvm_module(ac_llvm, llvm_module, rbinary,
+                          radv_get_shader_name(info, nir[nir_count - 1]->info.stage), options);
 }
 
 void
-llvm_compile_shader(const struct radv_llvm_compiler_options *options, const struct radv_shader_info *info,
-                    unsigned shader_count, struct nir_shader *const *shaders, struct radv_shader_binary **binary,
+llvm_compile_shader(const struct radv_llvm_compiler_options *options,
+                    const struct radv_shader_info *info, unsigned shader_count,
+                    struct nir_shader *const *shaders, struct radv_shader_binary **binary,
                     const struct radv_shader_args *args)
 {
    enum ac_target_machine_options tm_options = 0;

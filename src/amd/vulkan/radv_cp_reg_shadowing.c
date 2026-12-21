@@ -36,7 +36,8 @@ radv_create_shadow_regs_preamble(struct radv_device *device, struct radv_queue_s
       goto fail;
 
    /* fill the cs for shadow regs preamble ib that starts the register shadowing */
-   pm4 = ac_create_shadowing_ib_preamble(gpu_info, radv_buffer_get_va(queue_state->shadowed_regs), device->pbb_allowed);
+   pm4 = ac_create_shadowing_ib_preamble(gpu_info, radv_buffer_get_va(queue_state->shadowed_regs),
+                                         device->pbb_allowed);
    if (!pm4)
       goto fail_create;
 
@@ -44,10 +45,10 @@ radv_create_shadow_regs_preamble(struct radv_device *device, struct radv_queue_s
 
    ws->cs_pad(cs->b, 0);
 
-   result = radv_bo_create(
-      device, NULL, cs->b->cdw * 4, 4096, ws->cs_domain(ws),
-      RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_READ_ONLY | RADEON_FLAG_GTT_WC,
-      RADV_BO_PRIORITY_CS, 0, true, &queue_state->shadow_regs_ib);
+   result = radv_bo_create(device, NULL, cs->b->cdw * 4, 4096, ws->cs_domain(ws),
+                           RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING |
+                              RADEON_FLAG_READ_ONLY | RADEON_FLAG_GTT_WC,
+                           RADV_BO_PRIORITY_CS, 0, true, &queue_state->shadow_regs_ib);
    if (result != VK_SUCCESS)
       goto fail_ib_buffer;
 
@@ -96,7 +97,8 @@ radv_emit_shadow_regs_preamble(struct radv_cmd_stream *cs, const struct radv_dev
 {
    struct radeon_winsys *ws = device->ws;
 
-   ws->cs_execute_ib(cs->b, queue_state->shadow_regs_ib, 0, queue_state->shadow_regs_ib_size_dw & 0xffff, false);
+   ws->cs_execute_ib(cs->b, queue_state->shadow_regs_ib, 0,
+                     queue_state->shadow_regs_ib_size_dw & 0xffff, false);
 
    radv_cs_add_buffer(device->ws, cs->b, queue_state->shadowed_regs);
    radv_cs_add_buffer(device->ws, cs->b, queue_state->shadow_regs_ib);

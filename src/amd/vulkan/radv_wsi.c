@@ -71,8 +71,8 @@ radv_wsi_get_prime_blit_queue(VkDevice _device)
          .queueCount = 1,
       };
 
-      device->private_sdma_queue =
-         vk_zalloc(&device->vk.alloc, sizeof(struct radv_queue), 8, VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+      device->private_sdma_queue = vk_zalloc(&device->vk.alloc, sizeof(struct radv_queue), 8,
+                                             VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
       if (!device->private_sdma_queue) {
          simple_mtx_unlock(&device->blit_queue_mtx);
          return NULL;
@@ -98,8 +98,9 @@ radv_init_wsi(struct radv_physical_device *pdev)
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
 
    VkResult result =
-      wsi_device_init(&pdev->wsi_device, radv_physical_device_to_handle(pdev), radv_wsi_proc_addr, &instance->vk.alloc,
-                      pdev->wsi_master_fd, &pdev->drirc.options, &(struct wsi_device_options){.sw_device = false});
+      wsi_device_init(&pdev->wsi_device, radv_physical_device_to_handle(pdev), radv_wsi_proc_addr,
+                      &instance->vk.alloc, pdev->wsi_master_fd, &pdev->drirc.options,
+                      &(struct wsi_device_options){.sw_device = false});
    if (result != VK_SUCCESS)
       return result;
 

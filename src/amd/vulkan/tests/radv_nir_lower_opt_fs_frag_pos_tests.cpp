@@ -40,7 +40,8 @@ radv_nir_lower_opt_fs_frag_pos_test::run(bool vrs, bool sample_shading, bool exp
 TEST_F(radv_nir_lower_opt_fs_frag_pos_test, pixelx_bit0_fragy_bit0_vrs)
 {
    nir_unit_test_output(b, nir_iand_imm(b, nir_channel(b, nir_load_pixel_coord(b), 0), 0x1), 0);
-   nir_unit_test_output(b, nir_iand_imm(b, nir_f2u32(b, nir_channel(b, nir_load_frag_coord_xy(b), 1)), 0x1), 1);
+   nir_unit_test_output(
+      b, nir_iand_imm(b, nir_f2u32(b, nir_channel(b, nir_load_frag_coord_xy(b), 1)), 0x1), 1);
 
    run(true, false, true);
 
@@ -77,7 +78,8 @@ TEST_F(radv_nir_lower_opt_fs_frag_pos_test, pixelx_bit0_fragy_bit0_vrs)
 
 TEST_F(radv_nir_lower_opt_fs_frag_pos_test, fragx_bit0_sampleposy)
 {
-   nir_unit_test_output(b, nir_iand_imm(b, nir_f2u32(b, nir_channel(b, nir_load_frag_coord_xy(b), 0)), 0x1), 0);
+   nir_unit_test_output(
+      b, nir_iand_imm(b, nir_f2u32(b, nir_channel(b, nir_load_frag_coord_xy(b), 0)), 0x1), 0);
    nir_unit_test_output(b, nir_channel(b, nir_load_sample_pos(b), 1), 1);
 
    run(false, true, true);
@@ -106,7 +108,8 @@ TEST_F(radv_nir_lower_opt_fs_frag_pos_test, fragx_bit0_sampleposy)
 
 TEST_F(radv_nir_lower_opt_fs_frag_pos_test, fragx_bit0_sampleposy_vrs)
 {
-   nir_unit_test_output(b, nir_iand_imm(b, nir_f2u32(b, nir_channel(b, nir_load_frag_coord_xy(b), 0)), 0x1), 0);
+   nir_unit_test_output(
+      b, nir_iand_imm(b, nir_f2u32(b, nir_channel(b, nir_load_frag_coord_xy(b), 0)), 0x1), 0);
    nir_unit_test_output(b, nir_channel(b, nir_load_sample_pos(b), 1), 1);
 
    run(true, true, true);
@@ -135,7 +138,8 @@ TEST_F(radv_nir_lower_opt_fs_frag_pos_test, fragx_bit0_sampleposy_vrs)
 
 TEST_F(radv_nir_lower_opt_fs_frag_pos_test, fragx_bit0_pixelx_vrs)
 {
-   nir_unit_test_output(b, nir_iand_imm(b, nir_f2u32(b, nir_channel(b, nir_load_frag_coord_xy(b), 0)), 0x1), 0);
+   nir_unit_test_output(
+      b, nir_iand_imm(b, nir_f2u32(b, nir_channel(b, nir_load_frag_coord_xy(b), 0)), 0x1), 0);
    nir_unit_test_output(b, nir_channel(b, nir_load_pixel_coord(b), 0), 1);
 
    run(true, false, true);

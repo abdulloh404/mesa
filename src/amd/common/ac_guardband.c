@@ -7,14 +7,14 @@
 
 #include "amd_family.h"
 
+#include "util/macros.h"
 #include "ac_gpu_info.h"
 #include "ac_guardband.h"
-#include "util/macros.h"
 
 void
-ac_compute_guardband(const struct radeon_info *info, int minx, int miny,
-                     int maxx, int maxy, enum ac_quant_mode quant_mode,
-                     float clip_discard_distance, struct ac_guardband *guardband)
+ac_compute_guardband(const struct radeon_info *info, int minx, int miny, int maxx, int maxy,
+                     enum ac_quant_mode quant_mode, float clip_discard_distance,
+                     struct ac_guardband *guardband)
 {
    float left, top, right, bottom, max_range, guardband_x, guardband_y;
    float scale[2], translate[2];
@@ -26,10 +26,11 @@ ac_compute_guardband(const struct radeon_info *info, int minx, int miny,
    int hw_screen_offset_y = (maxy + miny) / 2;
 
    /* GFX6-GFX7 need to align the offset to an ubertile consisting of all SEs. */
-   const unsigned hw_screen_offset_alignment =
-      info->gfx_level >= GFX13 ? 16 :
-      info->gfx_level >= GFX11 ? 32 :
-      info->gfx_level >= GFX8 ? 16 : MAX2(info->se_tile_repeat, 16);
+   const unsigned hw_screen_offset_alignment = info->gfx_level >= GFX13   ? 16
+                                               : info->gfx_level >= GFX11 ? 32
+                                               : info->gfx_level >= GFX8
+                                                  ? 16
+                                                  : MAX2(info->se_tile_repeat, 16);
    const unsigned max_hw_screen_offset = info->gfx_level >= GFX12 ? 32768 : 8176;
 
    /* Indexed by quantization modes */
@@ -38,8 +39,7 @@ ac_compute_guardband(const struct radeon_info *info, int minx, int miny,
    /* Ensure that the whole viewport stays representable in absolute
     * coordinates.
     */
-   assert(maxx <= max_viewport_size[quant_mode] &&
-          maxy <= max_viewport_size[quant_mode]);
+   assert(maxx <= max_viewport_size[quant_mode] && maxy <= max_viewport_size[quant_mode]);
 
    hw_screen_offset_x = CLAMP(hw_screen_offset_x, 0, max_hw_screen_offset);
    hw_screen_offset_y = CLAMP(hw_screen_offset_y, 0, max_hw_screen_offset);

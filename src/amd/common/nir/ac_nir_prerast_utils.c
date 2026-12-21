@@ -12,8 +12,8 @@
 #include "nir_xfb_info.h"
 
 void
-ac_nir_store_var_components(nir_builder *b, nir_variable *var, nir_def *value,
-                            unsigned component, unsigned writemask)
+ac_nir_store_var_components(nir_builder *b, nir_variable *var, nir_def *value, unsigned component,
+                            unsigned writemask)
 {
    /* component store */
    if (value->num_components != 4) {
@@ -22,8 +22,9 @@ ac_nir_store_var_components(nir_builder *b, nir_variable *var, nir_def *value,
       /* add undef component before and after value to form a vec4 */
       nir_def *comp[4];
       for (int i = 0; i < 4; i++) {
-         comp[i] = (i >= component && i < component + value->num_components) ?
-            nir_channel(b, value, i - component) : undef;
+         comp[i] = (i >= component && i < component + value->num_components)
+                      ? nir_channel(b, value, i - component)
+                      : undef;
       }
 
       value = nir_vec(b, comp, 4);
@@ -37,9 +38,7 @@ ac_nir_store_var_components(nir_builder *b, nir_variable *var, nir_def *value,
 }
 
 unsigned
-ac_nir_map_io_location(unsigned location,
-                       uint64_t mask,
-                       ac_nir_map_io_driver_location map_io)
+ac_nir_map_io_location(unsigned location, uint64_t mask, ac_nir_map_io_driver_location map_io)
 {
    /* Unlinked shaders:
     * We are unaware of the inputs of the next stage while lowering outputs.
@@ -86,8 +85,9 @@ ac_nir_calc_io_off(nir_builder *b, unsigned component, nir_def *io_offset, nir_d
  * - 64-bit outputs are lowered
  * - no indirect indexing is present
  */
-void ac_nir_gather_prerast_store_output_info(nir_builder *b, nir_intrinsic_instr *intrin,
-                                             ac_nir_prerast_out *out, bool gather_values)
+void
+ac_nir_gather_prerast_store_output_info(nir_builder *b, nir_intrinsic_instr *intrin,
+                                        ac_nir_prerast_out *out, bool gather_values)
 {
    assert(intrin->intrinsic == nir_intrinsic_store_output);
    assert(nir_src_is_const(intrin->src[1]) && !nir_src_as_uint(intrin->src[1]));
@@ -120,8 +120,7 @@ void ac_nir_gather_prerast_store_output_info(nir_builder *b, nir_intrinsic_instr
       const unsigned c = component_offset + i;
 
       /* The same output component should always belong to the same stream. */
-      assert(!(info->components_mask & (1 << c)) ||
-             ((info->stream >> (c * 2)) & 3) == stream);
+      assert(!(info->components_mask & (1 << c)) || ((info->stream >> (c * 2)) & 3) == stream);
 
       /* Components of the same output slot may belong to different streams. */
       info->stream |= stream << (c * 2);
@@ -137,9 +136,9 @@ void ac_nir_gather_prerast_store_output_info(nir_builder *b, nir_intrinsic_instr
 
       nir_def *store_component = nir_channel(b, intrin->src[0].ssa, i);
 
-      /* Gather constant output components. This must be done only once when we gather info but not SSA defs
-       * because we want to gather all stores and then determine if they are all constants and if they are
-       * the same constants.
+      /* Gather constant output components. This must be done only once when we gather info but not
+       * SSA defs because we want to gather all stores and then determine if they are all constants
+       * and if they are the same constants.
        */
       if (!gather_values && !(info->nonconst_mask & BITFIELD_BIT(c))) {
          nir_scalar s = nir_scalar_resolved(store_component, 0);
@@ -179,10 +178,12 @@ void ac_nir_gather_prerast_store_output_info(nir_builder *b, nir_intrinsic_instr
       if (store_val->bit_size == 16) {
          if (gather_values) {
             if (io_sem.high_16bits) {
-               nir_def *lo = output[c] ? nir_unpack_32_2x16_split_x(b, output[c]) : nir_imm_intN_t(b, 0, 16);
+               nir_def *lo =
+                  output[c] ? nir_unpack_32_2x16_split_x(b, output[c]) : nir_imm_intN_t(b, 0, 16);
                output[c] = nir_pack_32_2x16_split(b, lo, store_component);
             } else {
-               nir_def *hi = output[c] ? nir_unpack_32_2x16_split_y(b, output[c]) : nir_imm_intN_t(b, 0, 16);
+               nir_def *hi =
+                  output[c] ? nir_unpack_32_2x16_split_y(b, output[c]) : nir_imm_intN_t(b, 0, 16);
                output[c] = nir_pack_32_2x16_split(b, store_component, hi);
             }
          }
@@ -198,7 +199,8 @@ void ac_nir_gather_prerast_store_output_info(nir_builder *b, nir_intrinsic_instr
    if (b->shader->info.stage == MESA_SHADER_GEOMETRY) {
       info->xfb_lds_components_mask |= write_mask << component_offset;
    } else {
-      info->xfb_lds_components_mask |= nir_instr_xfb_write_mask(intrin) & (write_mask << component_offset);
+      info->xfb_lds_components_mask |=
+         nir_instr_xfb_write_mask(intrin) & (write_mask << component_offset);
 
       /* For VS, we store edge flags in LDS where the LDS space is shared with XFB, so we need
        * to include edge flags in the XFB LDS size even though XFB doesn't use it.
@@ -229,8 +231,7 @@ ac_nir_export_primitive(nir_builder *b, nir_def *prim, nir_def *row)
 {
    unsigned write_mask = BITFIELD_MASK(prim->num_components);
 
-   export(b, nir_pad_vec4(b, prim), row, V_008DFC_SQ_EXP_PRIM, AC_EXP_FLAG_DONE,
-          write_mask);
+   export(b, nir_pad_vec4(b, prim), row, V_008DFC_SQ_EXP_PRIM, AC_EXP_FLAG_DONE, write_mask);
 }
 
 static nir_def *
@@ -258,7 +259,7 @@ get_pos0_output(nir_builder *b, nir_def **output)
    for (int i = 0; i < 4; i++) {
       if (output[i])
          vec[i] = nir_u2u32(b, output[i]);
-     else
+      else
          vec[i] = nir_imm_float(b, i == 3 ? 1.0 : 0.0);
    }
 
@@ -266,16 +267,10 @@ get_pos0_output(nir_builder *b, nir_def **output)
 }
 
 void
-ac_nir_export_position(nir_builder *b,
-                       enum amd_gfx_level gfx_level,
-                       uint32_t export_clipdist_mask,
-                       bool dont_export_cull_distances,
-                       bool write_pos_to_clipvertex,
-                       bool no_param_export,
-                       bool force_vrs,
-                       uint64_t outputs_written,
-                       ac_nir_prerast_out *out,
-                       nir_def *row)
+ac_nir_export_position(nir_builder *b, enum amd_gfx_level gfx_level, uint32_t export_clipdist_mask,
+                       bool dont_export_cull_distances, bool write_pos_to_clipvertex,
+                       bool no_param_export, bool force_vrs, uint64_t outputs_written,
+                       ac_nir_prerast_out *out, nir_def *row)
 {
    nir_intrinsic_instr *exp[4];
    unsigned exp_num = 0;
@@ -286,19 +281,16 @@ ac_nir_export_position(nir_builder *b,
                                               b->shader->info.cull_distance_array_size);
    }
 
-   uint64_t mask =
-      VARYING_BIT_PSIZ |
-      VARYING_BIT_EDGE |
-      VARYING_BIT_LAYER |
-      VARYING_BIT_VIEWPORT |
-      VARYING_BIT_PRIMITIVE_SHADING_RATE;
+   uint64_t mask = VARYING_BIT_PSIZ | VARYING_BIT_EDGE | VARYING_BIT_LAYER | VARYING_BIT_VIEWPORT |
+                   VARYING_BIT_PRIMITIVE_SHADING_RATE;
 
    /* clear output mask if no one written */
    if (!out->outputs[VARYING_SLOT_PSIZ][0] || !out->infos[VARYING_SLOT_PSIZ].as_sysval_mask)
       outputs_written &= ~VARYING_BIT_PSIZ;
    if (!out->outputs[VARYING_SLOT_EDGE][0] || !out->infos[VARYING_SLOT_EDGE].as_sysval_mask)
       outputs_written &= ~VARYING_BIT_EDGE;
-   if (!out->outputs[VARYING_SLOT_PRIMITIVE_SHADING_RATE][0] || !out->infos[VARYING_SLOT_PRIMITIVE_SHADING_RATE].as_sysval_mask)
+   if (!out->outputs[VARYING_SLOT_PRIMITIVE_SHADING_RATE][0] ||
+       !out->infos[VARYING_SLOT_PRIMITIVE_SHADING_RATE].as_sysval_mask)
       outputs_written &= ~VARYING_BIT_PRIMITIVE_SHADING_RATE;
    if (!out->outputs[VARYING_SLOT_LAYER][0] || !out->infos[VARYING_SLOT_LAYER].as_sysval_mask)
       outputs_written &= ~VARYING_BIT_LAYER;
@@ -315,13 +307,13 @@ ac_nir_export_position(nir_builder *b,
       gl_varying_slot slot = write_pos_to_clipvertex ? VARYING_SLOT_POS : VARYING_SLOT_CLIP_VERTEX;
       nir_def *vtx = get_export_output(b, out->outputs[slot]);
 
-      u_foreach_bit(i, export_clipdist_mask) {
+      u_foreach_bit (i, export_clipdist_mask) {
          nir_def *ucp = nir_load_user_clip_plane(b, .ucp_id = i);
          clip_dist[i] = nir_fdot4(b, vtx, ucp);
       }
    } else {
       /* Gather clip/cull distances. */
-      u_foreach_bit(i, export_clipdist_mask) {
+      u_foreach_bit (i, export_clipdist_mask) {
          assert(outputs_written & (VARYING_BIT_CLIP_DIST0 << (i / 4)));
          clip_dist[i] = out->outputs[VARYING_SLOT_CLIP_DIST0 + i / 4][i % 4];
       }
@@ -329,15 +321,15 @@ ac_nir_export_position(nir_builder *b,
 
    /* If clip/cull distances are sparsely populated or some components are >= 0, pack them. */
    unsigned num = 0;
-   u_foreach_bit(i, export_clipdist_mask) {
+   u_foreach_bit (i, export_clipdist_mask) {
       clip_dist[num++] = clip_dist[i];
    }
    export_clipdist_mask = BITFIELD_MASK(num);
 
    if (outputs_written & VARYING_BIT_POS) {
       /* GFX10 (Navi1x) skip POS0 exports if EXEC=0 and DONE=0, causing a hang.
-      * Setting valid_mask=1 prevents it and has no other effect.
-      */
+       * Setting valid_mask=1 prevents it and has no other effect.
+       */
       const unsigned pos_flags = gfx_level == GFX10 ? AC_EXP_FLAG_VALID_MASK : 0;
       nir_def *pos = get_pos0_output(b, out->outputs[VARYING_SLOT_POS]);
 
@@ -349,7 +341,7 @@ ac_nir_export_position(nir_builder *b,
 
    if ((outputs_written & mask) || force_vrs) {
       nir_def *zero = nir_imm_float(b, 0);
-      nir_def *vec[4] = { zero, zero, zero, zero };
+      nir_def *vec[4] = {zero, zero, zero, zero};
       unsigned write_mask = 0;
 
       if (outputs_written & VARYING_BIT_PSIZ) {
@@ -396,8 +388,7 @@ ac_nir_export_position(nir_builder *b,
       }
 
       exp[exp_num] = export(b, nir_vec(b, vec, 4), row,
-                            V_008DFC_SQ_EXP_POS + exp_num + exp_pos_offset,
-                            0, write_mask);
+                            V_008DFC_SQ_EXP_POS + exp_num + exp_pos_offset, 0, write_mask);
       exp_num++;
    }
 
@@ -433,16 +424,13 @@ ac_nir_export_position(nir_builder *b,
 }
 
 void
-ac_nir_export_parameters(nir_builder *b,
-                         const uint8_t *param_offsets,
-                         uint64_t outputs_written,
-                         uint16_t outputs_written_16bit,
-                         ac_nir_prerast_out *out)
+ac_nir_export_parameters(nir_builder *b, const uint8_t *param_offsets, uint64_t outputs_written,
+                         uint16_t outputs_written_16bit, ac_nir_prerast_out *out)
 {
    uint32_t exported_params = 0;
 
-   u_foreach_bit64_two_masks(slot, outputs_written,
-                             VARYING_SLOT_VAR0_16BIT, outputs_written_16bit) {
+   u_foreach_bit64_two_masks(slot, outputs_written, VARYING_SLOT_VAR0_16BIT, outputs_written_16bit)
+   {
       unsigned offset = param_offsets[slot];
       if (offset > AC_EXP_PARAM_OFFSET_31)
          continue;
@@ -464,20 +452,16 @@ ac_nir_export_parameters(nir_builder *b,
       if (exported_params & BITFIELD_BIT(offset))
          continue;
 
-      nir_export_amd(
-         b, get_export_output(b, out->outputs[slot]),
-         .target = V_008DFC_SQ_EXP_PARAM + offset,
-         .enabled_channels = write_mask);
+      nir_export_amd(b, get_export_output(b, out->outputs[slot]),
+                     .target = V_008DFC_SQ_EXP_PARAM + offset, .enabled_channels = write_mask);
       exported_params |= BITFIELD_BIT(offset);
    }
 }
 
 void
-ac_nir_store_parameters_to_attr_ring(nir_builder *b,
-                                     const uint8_t *param_offsets,
+ac_nir_store_parameters_to_attr_ring(nir_builder *b, const uint8_t *param_offsets,
                                      const uint64_t outputs_written,
-                                     const uint16_t outputs_written_16bit,
-                                     ac_nir_prerast_out *out,
+                                     const uint16_t outputs_written_16bit, ac_nir_prerast_out *out,
                                      nir_def *num_export_threads_in_wave)
 {
    nir_def *attr_rsrc = nir_load_ring_attr_amd(b);
@@ -486,9 +470,11 @@ ac_nir_store_parameters_to_attr_ring(nir_builder *b,
     * some of them are garbage or have unused components, so align the number of export threads
     * to 8.
     */
-   nir_def *num_attr_ring_store_threads = nir_iand_imm(b, nir_iadd_imm(b, num_export_threads_in_wave, 7), ~7);
+   nir_def *num_attr_ring_store_threads =
+      nir_iand_imm(b, nir_iadd_imm(b, num_export_threads_in_wave, 7), ~7);
 
-   nir_if *if_attr_ring_store = nir_push_if(b, nir_is_subgroup_invocation_lt_amd(b, num_attr_ring_store_threads));
+   nir_if *if_attr_ring_store =
+      nir_push_if(b, nir_is_subgroup_invocation_lt_amd(b, num_attr_ring_store_threads));
 
    nir_def *attr_offset = nir_load_ring_attr_offset_amd(b);
    nir_def *vindex = nir_load_local_invocation_index(b);
@@ -497,8 +483,8 @@ ac_nir_store_parameters_to_attr_ring(nir_builder *b,
 
    uint32_t exported_params = 0;
 
-   u_foreach_bit64_two_masks(slot, outputs_written,
-                             VARYING_SLOT_VAR0_16BIT, outputs_written_16bit) {
+   u_foreach_bit64_two_masks(slot, outputs_written, VARYING_SLOT_VAR0_16BIT, outputs_written_16bit)
+   {
       const unsigned offset = param_offsets[slot];
 
       if (offset > AC_EXP_PARAM_OFFSET_31)
@@ -516,10 +502,9 @@ ac_nir_store_parameters_to_attr_ring(nir_builder *b,
       }
 
       nir_store_buffer_amd(b, nir_vec(b, comp, 4), attr_rsrc, voffset, attr_offset, vindex,
-                           .base = offset * 16,
-                           .memory_modes = nir_var_shader_out,
-                           .access = ACCESS_COHERENT | ACCESS_IS_SWIZZLED_AMD,
-                           .align_mul = 16, .align_offset = 0);
+                           .base = offset * 16, .memory_modes = nir_var_shader_out,
+                           .access = ACCESS_COHERENT | ACCESS_IS_SWIZZLED_AMD, .align_mul = 16,
+                           .align_offset = 0);
 
       exported_params |= BITFIELD_BIT(offset);
    }
@@ -558,7 +543,8 @@ ac_nir_get_sorted_xfb_info(const nir_shader *nir)
 }
 
 void
-ac_nir_emit_legacy_streamout(nir_builder *b, unsigned stream, nir_xfb_info *info, ac_nir_prerast_out *out)
+ac_nir_emit_legacy_streamout(nir_builder *b, unsigned stream, nir_xfb_info *info,
+                             ac_nir_prerast_out *out)
 {
    nir_def *so_vtx_count = nir_ubfe_imm(b, nir_load_streamout_config_amd(b), 16, 7);
    nir_def *tid = nir_load_subgroup_invocation(b);
@@ -568,7 +554,7 @@ ac_nir_emit_legacy_streamout(nir_builder *b, unsigned stream, nir_xfb_info *info
 
    nir_def *so_buffers[NIR_MAX_XFB_BUFFERS];
    nir_def *so_write_offset[NIR_MAX_XFB_BUFFERS];
-   u_foreach_bit(i, info->buffers_written) {
+   u_foreach_bit (i, info->buffers_written) {
       so_buffers[i] = nir_load_streamout_buffer_amd(b, i);
 
       unsigned stride = info->buffers[i].stride;
@@ -589,7 +575,7 @@ ac_nir_emit_legacy_streamout(nir_builder *b, unsigned stream, nir_xfb_info *info
 
       nir_def **output_data = out->outputs[output->location];
 
-      u_foreach_bit(out_comp, output->component_mask) {
+      u_foreach_bit (out_comp, output->component_mask) {
          if (!output_data[out_comp])
             continue;
 
@@ -615,8 +601,7 @@ ac_nir_emit_legacy_streamout(nir_builder *b, unsigned stream, nir_xfb_info *info
          if (num_values && (num_values == 4 || store_buffer_index != output->buffer || has_hole)) {
             nir_store_buffer_amd(b, nir_vec(b, values, num_values), so_buffers[store_buffer_index],
                                  so_write_offset[store_buffer_index], zero, zero,
-                                 .base = store_offset,
-                                 .access = ACCESS_NON_TEMPORAL);
+                                 .base = store_offset, .access = ACCESS_NON_TEMPORAL);
             num_values = 0;
          }
 
@@ -633,8 +618,7 @@ ac_nir_emit_legacy_streamout(nir_builder *b, unsigned stream, nir_xfb_info *info
    if (num_values) {
       /* Flush the remaining components to memory (as an up to vec4 store) */
       nir_store_buffer_amd(b, nir_vec(b, values, num_values), so_buffers[store_buffer_index],
-                           so_write_offset[store_buffer_index], zero, zero,
-                           .base = store_offset,
+                           so_write_offset[store_buffer_index], zero, zero, .base = store_offset,
                            .access = ACCESS_NON_TEMPORAL);
    }
 
@@ -648,14 +632,9 @@ ac_nir_accum_ior(nir_builder *b, nir_def *accum_result, nir_def *new_term)
 }
 
 bool
-ac_nir_gs_shader_query(nir_builder *b,
-                       bool has_gen_prim_query,
-                       bool has_gs_invocations_query,
-                       bool has_gs_primitives_query,
-                       unsigned num_vertices_per_primitive,
-                       unsigned wave_size,
-                       nir_def *vertex_count[4],
-                       nir_def *primitive_count[4])
+ac_nir_gs_shader_query(nir_builder *b, bool has_gen_prim_query, bool has_gs_invocations_query,
+                       bool has_gs_primitives_query, unsigned num_vertices_per_primitive,
+                       unsigned wave_size, nir_def *vertex_count[4], nir_def *primitive_count[4])
 {
    nir_def *pipeline_query_enabled = NULL;
    nir_def *prim_gen_query_enabled = NULL;
@@ -704,7 +683,8 @@ ac_nir_gs_shader_query(nir_builder *b,
          nir_def *gs_vtx_cnt = vtx_cnt.def;
          nir_def *gs_prm_cnt = prm_cnt.def;
          if (num_vertices_per_primitive > 1)
-            gs_prm_cnt = nir_iadd(b, nir_imul_imm(b, gs_prm_cnt, -1u * (num_vertices_per_primitive - 1)), gs_vtx_cnt);
+            gs_prm_cnt = nir_iadd(
+               b, nir_imul_imm(b, gs_prm_cnt, -1u * (num_vertices_per_primitive - 1)), gs_vtx_cnt);
          num_prims_in_wave[i] = nir_reduce(b, gs_prm_cnt, .reduction_op = nir_op_iadd);
       }
    }
@@ -763,8 +743,8 @@ ac_nir_pack_ngg_prim_exp_arg(nir_builder *b, unsigned num_vertices_per_primitive
 
    for (unsigned i = 0; i < num_vertices_per_primitives; ++i) {
       assert(vertex_indices[i]);
-      arg = nir_ior(b, arg, nir_ishl_imm(b, vertex_indices[i],
-                                         (gfx_level >= GFX12 ? 9u : 10u) * i));
+      arg =
+         nir_ior(b, arg, nir_ishl_imm(b, vertex_indices[i], (gfx_level >= GFX12 ? 9u : 10u) * i));
    }
 
    if (is_null_prim) {
@@ -781,8 +761,8 @@ void
 ac_nir_clamp_vertex_color_outputs(nir_builder *b, ac_nir_prerast_out *out)
 {
    /* Clamp color outputs. */
-   if (!(b->shader->info.outputs_written & (VARYING_BIT_COL0 | VARYING_BIT_COL1 |
-                                            VARYING_BIT_BFC0 | VARYING_BIT_BFC1)))
+   if (!(b->shader->info.outputs_written &
+         (VARYING_BIT_COL0 | VARYING_BIT_COL1 | VARYING_BIT_BFC0 | VARYING_BIT_BFC1)))
       return;
 
    unsigned i = 0;
@@ -793,7 +773,7 @@ ac_nir_clamp_vertex_color_outputs(nir_builder *b, ac_nir_prerast_out *out)
    {
       for (unsigned slot = 0; slot < NUM_TOTAL_VARYING_SLOTS; slot++) {
          unsigned clamp_mask = out->infos[slot].clamp_components_mask;
-         u_foreach_bit(comp, clamp_mask) {
+         u_foreach_bit (comp, clamp_mask) {
             assert(i < 16 && comp < 4);
             color_channels[i] = &out->outputs[slot][comp];
             color_channels_clamped[i] = nir_fsat(b, out->outputs[slot][comp]);
@@ -811,8 +791,7 @@ ac_nir_clamp_vertex_color_outputs(nir_builder *b, ac_nir_prerast_out *out)
 }
 
 static void
-ac_nir_ngg_alloc_vertices_fully_culled_workaround(nir_builder *b,
-                                                  nir_def *num_vtx,
+ac_nir_ngg_alloc_vertices_fully_culled_workaround(nir_builder *b, nir_def *num_vtx,
                                                   nir_def *num_prim)
 {
    /* HW workaround for a GPU hang with 100% culling on GFX10.
@@ -825,31 +804,29 @@ ac_nir_ngg_alloc_vertices_fully_culled_workaround(nir_builder *b,
    nir_if *if_prim_cnt_0 = nir_push_if(b, is_prim_cnt_0);
    {
       nir_def *one = nir_imm_int(b, 1);
-      nir_sendmsg_amd(b, nir_ior(b, nir_ishl_imm(b, one, 12), one), .base = AC_SENDMSG_GS_ALLOC_REQ);
+      nir_sendmsg_amd(b, nir_ior(b, nir_ishl_imm(b, one, 12), one),
+                      .base = AC_SENDMSG_GS_ALLOC_REQ);
 
       nir_def *tid = nir_load_subgroup_invocation(b);
       nir_def *is_thread_0 = nir_ieq_imm(b, tid, 0);
       nir_if *if_thread_0 = nir_push_if(b, is_thread_0);
       {
          /* The vertex indices are 0, 0, 0. */
-         nir_export_amd(b, nir_imm_zero(b, 4, 32),
-                        .target = V_008DFC_SQ_EXP_PRIM,
-                        .flags = AC_EXP_FLAG_DONE,
-                        .enabled_channels = 1);
+         nir_export_amd(b, nir_imm_zero(b, 4, 32), .target = V_008DFC_SQ_EXP_PRIM,
+                        .flags = AC_EXP_FLAG_DONE, .enabled_channels = 1);
 
          /* The HW culls primitives with NaN. -1 is also NaN and can save
           * a dword in binary code by inlining constant.
           */
-         nir_export_amd(b, nir_imm_ivec4(b, -1, -1, -1, -1),
-                        .target = V_008DFC_SQ_EXP_POS,
-                        .flags = AC_EXP_FLAG_DONE,
-                        .enabled_channels = 0xf);
+         nir_export_amd(b, nir_imm_ivec4(b, -1, -1, -1, -1), .target = V_008DFC_SQ_EXP_POS,
+                        .flags = AC_EXP_FLAG_DONE, .enabled_channels = 0xf);
       }
       nir_pop_if(b, if_thread_0);
    }
    nir_push_else(b, if_prim_cnt_0);
    {
-      nir_sendmsg_amd(b, nir_ior(b, nir_ishl_imm(b, num_prim, 12), num_vtx), .base = AC_SENDMSG_GS_ALLOC_REQ);
+      nir_sendmsg_amd(b, nir_ior(b, nir_ishl_imm(b, num_prim, 12), num_vtx),
+                      .base = AC_SENDMSG_GS_ALLOC_REQ);
    }
    nir_pop_if(b, if_prim_cnt_0);
 }
@@ -860,9 +837,7 @@ ac_nir_ngg_alloc_vertices_fully_culled_workaround(nir_builder *b,
  * When either the vertex or primitive count is 0, both should be set to 0.
  */
 void
-ac_nir_ngg_alloc_vertices_and_primitives(nir_builder *b,
-                                         nir_def *num_vtx,
-                                         nir_def *num_prim,
+ac_nir_ngg_alloc_vertices_and_primitives(nir_builder *b, nir_def *num_vtx, nir_def *num_prim,
                                          bool fully_culled_workaround)
 {
    if (fully_culled_workaround) {
@@ -875,19 +850,18 @@ ac_nir_ngg_alloc_vertices_and_primitives(nir_builder *b,
     * - bits 0..10: number of vertices in group
     * - bits 12..22: number of primitives in group
     */
-   nir_sendmsg_amd(b, nir_ior(b, nir_ishl_imm(b, num_prim, 12), num_vtx), .base = AC_SENDMSG_GS_ALLOC_REQ);
+   nir_sendmsg_amd(b, nir_ior(b, nir_ishl_imm(b, num_prim, 12), num_vtx),
+                   .base = AC_SENDMSG_GS_ALLOC_REQ);
 }
 
 void
-ac_nir_create_output_phis(nir_builder *b,
-                          const uint64_t outputs_written,
-                          const uint64_t outputs_written_16bit,
-                          ac_nir_prerast_out *out)
+ac_nir_create_output_phis(nir_builder *b, const uint64_t outputs_written,
+                          const uint64_t outputs_written_16bit, ac_nir_prerast_out *out)
 {
    nir_def *undef = nir_undef(b, 1, 32); /* inserted at the start of the shader */
 
-   u_foreach_bit64_two_masks(slot, outputs_written,
-                             VARYING_SLOT_VAR0_16BIT, outputs_written_16bit) {
+   u_foreach_bit64_two_masks(slot, outputs_written, VARYING_SLOT_VAR0_16BIT, outputs_written_16bit)
+   {
       for (unsigned j = 0; j < 4; j++) {
          if (out->outputs[slot][j])
             out->outputs[slot][j] = nir_if_phi(b, out->outputs[slot][j], undef);
@@ -900,7 +874,7 @@ write_values_to_lanes(nir_builder *b, nir_def **values, unsigned lane_mask)
 {
    nir_def *lanes = nir_imm_int(b, 0);
 
-   u_foreach_bit(i, lane_mask) {
+   u_foreach_bit (i, lane_mask) {
       lanes = nir_write_invocation_amd(b, lanes, values[i], nir_imm_int(b, i));
    }
    return lanes;
@@ -912,23 +886,18 @@ read_values_from_4_lanes(nir_builder *b, nir_def *values, unsigned lane_mask)
    nir_def *undef = nir_undef(b, 1, 32);
    nir_def *per_lane[4] = {undef, undef, undef, undef};
 
-   u_foreach_bit(i, lane_mask) {
+   u_foreach_bit (i, lane_mask) {
       per_lane[i] = nir_read_invocation(b, values, nir_imm_int(b, i));
    }
    return nir_vec(b, per_lane, 4);
 }
 
 void
-ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
-                                       nir_xfb_info *info,
-                                       enum amd_gfx_level gfx_level,
-                                       bool has_xfb_prim_query,
-                                       bool use_gfx12_xfb_intrinsic,
-                                       nir_def *scratch_base,
-                                       nir_def *tid_in_tg,
-                                       nir_def *gen_prim[4],
-                                       nir_def *so_buffer_ret[4],
-                                       nir_def *buffer_offsets_ret[4],
+ac_nir_ngg_build_streamout_buffer_info(nir_builder *b, nir_xfb_info *info,
+                                       enum amd_gfx_level gfx_level, bool has_xfb_prim_query,
+                                       bool use_gfx12_xfb_intrinsic, nir_def *scratch_base,
+                                       nir_def *tid_in_tg, nir_def *gen_prim[4],
+                                       nir_def *so_buffer_ret[4], nir_def *buffer_offsets_ret[4],
                                        nir_def *emit_prim_ret[4])
 {
    nir_def *prim_stride[4] = {0};
@@ -939,11 +908,10 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
     */
    nir_def *num_vert_per_prim = nir_load_num_vertices_per_primitive_amd(b);
 
-   u_foreach_bit(buffer, info->buffers_written) {
+   u_foreach_bit (buffer, info->buffers_written) {
       assert(info->buffers[buffer].stride);
 
-      prim_stride[buffer] =
-         nir_imul_imm(b, num_vert_per_prim, info->buffers[buffer].stride);
+      prim_stride[buffer] = nir_imul_imm(b, num_vert_per_prim, info->buffers[buffer].stride);
       so_buffer_ret[buffer] = nir_load_streamout_buffer_amd(b, .base = buffer);
    }
 
@@ -954,7 +922,8 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
 
       for (unsigned buffer = 0; buffer < 4; buffer++) {
          if (info->buffers_written & BITFIELD_BIT(buffer)) {
-            nir_def *buffer_size = ac_nir_get_buffer_num_records(b, 32, so_buffer_ret[buffer], gfx_level);
+            nir_def *buffer_size =
+               ac_nir_get_buffer_num_records(b, 32, so_buffer_ret[buffer], gfx_level);
             /* In radeonsi, we may not know if a feedback buffer has been bound when
              * compile time, so have to check buffer size in runtime to disable the
              * GDS update for unbind buffer to prevent the case that previous draw
@@ -988,7 +957,8 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
          xfb_state_address = nir_load_xfb_state_address_gfx12_amd(b);
          xfb_voffset = nir_imul_imm(b, tid_in_tg, 8);
 
-         nir_if *if_4lanes = nir_push_if(b, nir_iand(b, any_buffer_valid, nir_ult_imm(b, tid_in_tg, 4)));
+         nir_if *if_4lanes =
+            nir_push_if(b, nir_iand(b, any_buffer_valid, nir_ult_imm(b, tid_in_tg, 4)));
          {
             /* Move workgroup buffer sizes from SGPRs to the first 4 lanes. */
             nir_def *workgroup_buffer_size_per_lane =
@@ -1001,8 +971,8 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
              *    lane 2: uvec2(ordered_id, workgroup_buffer_size2)
              *    lane 3: uvec2(ordered_id, workgroup_buffer_size3)
              */
-            nir_def *atomic_src = nir_pack_64_2x32_split(b, ordered_id,
-                                                         workgroup_buffer_size_per_lane);
+            nir_def *atomic_src =
+               nir_pack_64_2x32_split(b, ordered_id, workgroup_buffer_size_per_lane);
 
             /* The memory layout of the xfb state is:
              *    struct {
@@ -1030,27 +1000,30 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
              * LLVM.
              */
             if (use_gfx12_xfb_intrinsic) {
-               buffer_offset_per_lane =
-                  nir_ordered_add_loop_gfx12_amd(b, xfb_state_address, xfb_voffset, ordered_id,
-                                                 atomic_src);
+               buffer_offset_per_lane = nir_ordered_add_loop_gfx12_amd(
+                  b, xfb_state_address, xfb_voffset, ordered_id, atomic_src);
 
                /* Move the buffer offsets from the 4 lanes to lane 0. */
-               buffer_offsets = read_values_from_4_lanes(b, buffer_offset_per_lane, info->buffers_written);
+               buffer_offsets =
+                  read_values_from_4_lanes(b, buffer_offset_per_lane, info->buffers_written);
             } else {
                /* The NIR version of the above using nir_atomic_op_ordered_add_gfx12_amd. */
                enum { NUM_ATOMICS_IN_FLIGHT = 6 };
 
                nir_variable *result_ring[NUM_ATOMICS_IN_FLIGHT] = {0};
                for (unsigned i = 0; i < NUM_ATOMICS_IN_FLIGHT; i++)
-                  result_ring[i] = nir_local_variable_create(b->impl, glsl_uint64_t_type(), "result");
+                  result_ring[i] =
+                     nir_local_variable_create(b->impl, glsl_uint64_t_type(), "result");
 
                /* Issue the first N-1 atomics. The shader must not wait because we want them to be
                 * pipelined. It will only wait for the oldest atomic in the NIR loop.
                 */
                for (unsigned i = 0; i < NUM_ATOMICS_IN_FLIGHT - 1; i++) {
-                  nir_store_var(b, result_ring[i],
-                                nir_global_atomic_amd(b, 64, xfb_state_address, atomic_src, xfb_voffset,
-                                                      .atomic_op = nir_atomic_op_ordered_add_gfx12_amd), 0x1);
+                  nir_store_var(
+                     b, result_ring[i],
+                     nir_global_atomic_amd(b, 64, xfb_state_address, atomic_src, xfb_voffset,
+                                           .atomic_op = nir_atomic_op_ordered_add_gfx12_amd),
+                     0x1);
                   ac_nir_sleep(b, 24);
                }
 
@@ -1066,9 +1039,11 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
                      int read_index = i;
 
                      /* Issue (or repeat) the atomic. */
-                     nir_store_var(b, result_ring[issue_index],
-                                   nir_global_atomic_amd(b, 64, xfb_state_address, atomic_src, xfb_voffset,
-                                                         .atomic_op = nir_atomic_op_ordered_add_gfx12_amd), 0x1);
+                     nir_store_var(
+                        b, result_ring[issue_index],
+                        nir_global_atomic_amd(b, 64, xfb_state_address, atomic_src, xfb_voffset,
+                                              .atomic_op = nir_atomic_op_ordered_add_gfx12_amd),
+                        0x1);
 
                      /* Break if the oldest atomic succeeded in incrementing the offsets. */
                      nir_def *oldest_result = nir_load_var(b, result_ring[read_index]);
@@ -1094,7 +1069,8 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
                      {
                         nir_def *result = nir_load_var(b, result_ring[read_index]);
                         buffer_offset_per_lane = nir_unpack_64_2x32_split_y(b, result);
-                        buffer_offsets = read_values_from_4_lanes(b, buffer_offset_per_lane, info->buffers_written);
+                        buffer_offsets = read_values_from_4_lanes(b, buffer_offset_per_lane,
+                                                                  info->buffers_written);
                         nir_store_var(b, buffer_offsets_var, buffer_offsets, info->buffers_written);
                      }
                      nir_pop_if(b, NULL);
@@ -1111,11 +1087,10 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
          if_invocation_0 = nir_push_if(b, nir_ieq_imm(b, tid_in_tg, 0));
       } else {
          nir_def *ordered_id = nir_load_ordered_id_amd(b);
-         buffer_offsets =
-            nir_ordered_xfb_counter_add_gfx11_amd(b, ordered_id,
-                                                  nir_vec(b, workgroup_buffer_sizes, 4),
-                                                  /* mask of buffers to update */
-                                                  .write_mask = info->buffers_written);
+         buffer_offsets = nir_ordered_xfb_counter_add_gfx11_amd(
+            b, ordered_id, nir_vec(b, workgroup_buffer_sizes, 4),
+            /* mask of buffers to update */
+            .write_mask = info->buffers_written);
       }
 
       nir_def *emit_prim[4];
@@ -1124,8 +1099,9 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
       nir_def *any_overflow = nir_imm_false(b);
       nir_def *overflow_amount[4] = {undef, undef, undef, undef};
 
-      u_foreach_bit(buffer, info->buffers_written) {
-         nir_def *buffer_size = ac_nir_get_buffer_num_records(b, 32, so_buffer_ret[buffer], gfx_level);
+      u_foreach_bit (buffer, info->buffers_written) {
+         nir_def *buffer_size =
+            ac_nir_get_buffer_num_records(b, 32, so_buffer_ret[buffer], gfx_level);
 
          /* Only consider overflow for valid feedback buffers because
           * otherwise the ordered operation above (GDS atomic return) might
@@ -1140,17 +1116,15 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
          nir_def *overflow = nir_ilt(b, buffer_size, buffer_offset);
 
          any_overflow = nir_ior(b, any_overflow, overflow);
-         nir_def *new_buffer_offset = nir_iadd(b, buffer_offset,
-                                               workgroup_buffer_sizes[buffer]);
-         overflow_amount[buffer] = nir_imax(b, nir_imm_int(b, 0),
-                                            nir_isub(b, new_buffer_offset, buffer_size));
+         nir_def *new_buffer_offset = nir_iadd(b, buffer_offset, workgroup_buffer_sizes[buffer]);
+         overflow_amount[buffer] =
+            nir_imax(b, nir_imm_int(b, 0), nir_isub(b, new_buffer_offset, buffer_size));
 
          unsigned stream = info->buffer_to_stream[buffer];
          /* when previous workgroup overflow, we can't emit any primitive */
-         emit_prim[stream] = nir_bcsel(
-            b, overflow, nir_imm_int(b, 0),
-            /* we can emit part primitives, limited by smallest buffer */
-            nir_imin(b, emit_prim[stream], remain_prim));
+         emit_prim[stream] = nir_bcsel(b, overflow, nir_imm_int(b, 0),
+                                       /* we can emit part primitives, limited by smallest buffer */
+                                       nir_imin(b, emit_prim[stream], remain_prim));
 
          /* Save to LDS for being accessed by other waves in this workgroup. */
          nir_store_shared(b, buffer_offset, scratch_base, .base = buffer * 4);
@@ -1192,7 +1166,7 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
       }
 
       /* Save to LDS for being accessed by other waves in this workgroup. */
-      u_foreach_bit(stream, info->streams_written) {
+      u_foreach_bit (stream, info->streams_written) {
          nir_store_shared(b, emit_prim[stream], scratch_base, .base = 16 + stream * 4);
       }
 
@@ -1210,21 +1184,17 @@ ac_nir_ngg_build_streamout_buffer_info(nir_builder *b,
    }
    nir_pop_if(b, if_invocation_0);
 
-   nir_barrier(b, .execution_scope = SCOPE_WORKGROUP,
-                      .memory_scope = SCOPE_WORKGROUP,
-                      .memory_semantics = NIR_MEMORY_ACQ_REL,
-                      .memory_modes = nir_var_mem_shared);
+   nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+               .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared);
 
    /* Fetch the per-buffer offsets in all waves. */
-   u_foreach_bit(buffer, info->buffers_written) {
-      buffer_offsets_ret[buffer] =
-         nir_load_shared(b, 1, 32, scratch_base, .base = buffer * 4);
+   u_foreach_bit (buffer, info->buffers_written) {
+      buffer_offsets_ret[buffer] = nir_load_shared(b, 1, 32, scratch_base, .base = buffer * 4);
    }
 
    /* Fetch the per-stream emit prim in all waves. */
-   u_foreach_bit(stream, info->streams_written) {
-      emit_prim_ret[stream] =
-         nir_load_shared(b, 1, 32, scratch_base, .base = 16 + stream * 4);
+   u_foreach_bit (stream, info->streams_written) {
+      emit_prim_ret[stream] = nir_load_shared(b, 1, 32, scratch_base, .base = 16 + stream * 4);
    }
 }
 
@@ -1233,7 +1203,8 @@ ac_nir_get_gs_out_lds_offset(ac_nir_prerast_out *pr_out, gl_varying_slot slot, u
 {
    assert(component < 4);
    unsigned lds_slot_offset = pr_out->infos[slot].packed_slot_gs_out_offset;
-   unsigned lds_component_mask = pr_out->infos[slot].components_mask & ~pr_out->infos[slot].const_mask;
+   unsigned lds_component_mask =
+      pr_out->infos[slot].components_mask & ~pr_out->infos[slot].const_mask;
 
    return lds_slot_offset + util_bitcount(lds_component_mask & BITFIELD_MASK(component)) * 4;
 }
@@ -1243,7 +1214,8 @@ ac_nir_ngg_get_xfb_lds_offset(ac_nir_prerast_out *pr_out, gl_varying_slot slot, 
 {
    assert(component < 4);
    unsigned lds_slot_offset = pr_out->infos[slot].packed_slot_xfb_lds_offset;
-   unsigned lds_component_mask = pr_out->infos[slot].xfb_lds_components_mask & ~pr_out->infos[slot].const_mask;
+   unsigned lds_component_mask =
+      pr_out->infos[slot].xfb_lds_components_mask & ~pr_out->infos[slot].const_mask;
 
    return lds_slot_offset + util_bitcount(lds_component_mask & BITFIELD_MASK(component)) * 4;
 }
@@ -1291,8 +1263,8 @@ ac_nir_load_shared_xfb(nir_builder *b, nir_def *vtxptr, ac_nir_prerast_out *pr_o
 }
 
 void
-ac_nir_store_shared_gs_out(nir_builder *b, nir_def *value, nir_def *vtxptr, ac_nir_prerast_out *pr_out,
-                           gl_varying_slot slot, unsigned component)
+ac_nir_store_shared_gs_out(nir_builder *b, nir_def *value, nir_def *vtxptr,
+                           ac_nir_prerast_out *pr_out, gl_varying_slot slot, unsigned component)
 {
    assert(value->num_components == 1);
    assert(value->bit_size == 32);
@@ -1317,15 +1289,14 @@ ac_nir_load_shared_gs_out(nir_builder *b, nir_def *vtxptr, ac_nir_prerast_out *p
 }
 
 void
-ac_nir_ngg_build_streamout_vertex(nir_builder *b, nir_xfb_info *info,
-                                  unsigned stream, nir_def *so_buffer[4],
-                                  nir_def *buffer_offsets[4],
+ac_nir_ngg_build_streamout_vertex(nir_builder *b, nir_xfb_info *info, unsigned stream,
+                                  nir_def *so_buffer[4], nir_def *buffer_offsets[4],
                                   unsigned vertex_index, nir_def *vtx_lds_addr,
                                   ac_nir_prerast_out *pr_out)
 {
    unsigned vertex_offset[NIR_MAX_XFB_BUFFERS] = {0};
 
-   u_foreach_bit(buffer, info->buffers_written) {
+   u_foreach_bit (buffer, info->buffers_written) {
       /* We use imm_offset for the vertex offset within a primitive, and GFX11 only supports
        * 12-bit unsigned imm_offset. (GFX12 supports 24-bit signed imm_offset)
        */
@@ -1404,12 +1375,13 @@ ac_nir_compute_prerast_packed_output_info(ac_nir_prerast_out *pr_out)
       pr_out->infos[i].packed_slot_xfb_lds_offset = xfb_lds_offset;
 
       if (pr_out->infos[i].components_mask & ~pr_out->infos[i].const_mask) {
-         gs_out_offset += util_bitcount(pr_out->infos[i].components_mask &
-                                        ~pr_out->infos[i].const_mask) * 4;
+         gs_out_offset +=
+            util_bitcount(pr_out->infos[i].components_mask & ~pr_out->infos[i].const_mask) * 4;
       }
       if (pr_out->infos[i].xfb_lds_components_mask & ~pr_out->infos[i].const_mask) {
-         xfb_lds_offset += util_bitcount(pr_out->infos[i].xfb_lds_components_mask &
-                                         ~pr_out->infos[i].const_mask) * 4;
+         xfb_lds_offset +=
+            util_bitcount(pr_out->infos[i].xfb_lds_components_mask & ~pr_out->infos[i].const_mask) *
+            4;
       }
    }
 

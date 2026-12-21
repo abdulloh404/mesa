@@ -18,14 +18,17 @@ struct radv_device;
 struct radv_queue_state;
 struct radv_queue;
 
-VkResult radv_create_shadow_regs_preamble(struct radv_device *device, struct radv_queue_state *queue_state);
+VkResult radv_create_shadow_regs_preamble(struct radv_device *device,
+                                          struct radv_queue_state *queue_state);
 
-void radv_destroy_shadow_regs_preamble(struct radv_device *device, struct radv_queue_state *queue_state,
+void radv_destroy_shadow_regs_preamble(struct radv_device *device,
+                                       struct radv_queue_state *queue_state,
                                        struct radeon_winsys *ws);
 
 void radv_emit_shadow_regs_preamble(struct radv_cmd_stream *cs, const struct radv_device *device,
                                     struct radv_queue_state *queue_state);
 
-VkResult radv_init_shadowed_regs_buffer_state(const struct radv_device *device, struct radv_queue *queue);
+VkResult radv_init_shadowed_regs_buffer_state(const struct radv_device *device,
+                                              struct radv_queue *queue);
 
 #endif /* RADV_CP_REG_SHADOWING_H */

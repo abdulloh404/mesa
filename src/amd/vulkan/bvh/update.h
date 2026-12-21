@@ -11,12 +11,14 @@
 #include "encode.h"
 
 void
-radv_get_triangle(inout vk_aabb bounds, inout vk_ir_triangle_node node, vk_bvh_geometry_data geom_data,
-                  uint32_t primitive_index)
+radv_get_triangle(inout vk_aabb bounds, inout vk_ir_triangle_node node,
+                  vk_bvh_geometry_data geom_data, uint32_t primitive_index)
 {
-   triangle_indices indices = load_indices(geom_data.indices, geom_data.index_format, primitive_index);
+   triangle_indices indices =
+      load_indices(geom_data.indices, geom_data.index_format, primitive_index);
 
-   triangle_vertices vertices = load_vertices(geom_data.data, indices, geom_data.vertex_format, geom_data.stride);
+   triangle_vertices vertices =
+      load_vertices(geom_data.data, indices, geom_data.vertex_format, geom_data.stride);
 
    if (geom_data.transform != NULL) {
       mat4 transform = mat4(1.0);
@@ -42,8 +44,8 @@ radv_get_triangle(inout vk_aabb bounds, inout vk_ir_triangle_node node, vk_bvh_g
 }
 
 void
-radv_build_triangle(inout vk_aabb bounds, VOID_REF dst_ptr, vk_bvh_geometry_data geom_data, uint32_t global_id,
-                    bool gfx12)
+radv_build_triangle(inout vk_aabb bounds, VOID_REF dst_ptr, vk_bvh_geometry_data geom_data,
+                    uint32_t global_id, bool gfx12)
 {
    bounds.min = vec3(INFINITY);
    bounds.max = vec3(-INFINITY);
@@ -58,8 +60,9 @@ radv_build_triangle(inout vk_aabb bounds, VOID_REF dst_ptr, vk_bvh_geometry_data
 }
 
 void
-radv_build_triangle(inout vk_aabb bounds, VOID_REF dst_ptr, vk_bvh_geometry_data geom_data, uint32_t primitive_index,
-                    vk_bvh_geometry_data second_geom_data, uint32_t second_primitive_index)
+radv_build_triangle(inout vk_aabb bounds, VOID_REF dst_ptr, vk_bvh_geometry_data geom_data,
+                    uint32_t primitive_index, vk_bvh_geometry_data second_geom_data,
+                    uint32_t second_primitive_index)
 {
    bounds.min = vec3(INFINITY);
    bounds.max = vec3(-INFINITY);
@@ -74,8 +77,8 @@ radv_build_triangle(inout vk_aabb bounds, VOID_REF dst_ptr, vk_bvh_geometry_data
 }
 
 void
-radv_build_aabb(inout vk_aabb bounds, VOID_REF src_ptr, VOID_REF dst_ptr, uint32_t geometry_id, uint32_t global_id,
-                bool gfx12)
+radv_build_aabb(inout vk_aabb bounds, VOID_REF src_ptr, VOID_REF dst_ptr, uint32_t geometry_id,
+                uint32_t global_id, bool gfx12)
 {
    for (uint32_t vec = 0; vec < 2; vec++)
       for (uint32_t comp = 0; comp < 3; comp++) {

@@ -196,8 +196,8 @@ struct radv_attachment {
    /* iview is an MSRTSS transient image that is rendered to. */
    bool msrtss;
 
-   /* The internal multisampled image of VK_EXT_multisampled_render_to_single_sampled is only resolved
-    * when the store op is VK_ATTACHMENT_STORE_OP_STORE.
+   /* The internal multisampled image of VK_EXT_multisampled_render_to_single_sampled is only
+    * resolved when the store op is VK_ATTACHMENT_STORE_OP_STORE.
     */
    bool skip_msrtss_resolve; /* Color or depth. */
    bool skip_msrtss_stencil_resolve;
@@ -641,7 +641,8 @@ radv_get_descriptors_state(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoi
 }
 
 ALWAYS_INLINE static const struct radv_push_constant_state *
-radv_get_push_constants_state(const struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bind_point)
+radv_get_push_constants_state(const struct radv_cmd_buffer *cmd_buffer,
+                              VkPipelineBindPoint bind_point)
 {
    return &cmd_buffer->push_constant_state[vk_to_bind_point(bind_point)];
 }
@@ -660,14 +661,14 @@ radv_get_num_pipeline_stat_queries(struct radv_cmd_buffer *cmd_buffer)
           cmd_buffer->state.active_prims_xfb_queries;
 }
 
-bool radv_cmd_buffer_vram_suballoc(struct radv_cmd_buffer *cmd_buffer, unsigned size, unsigned alignment,
-                                   uint64_t *out_va);
+bool radv_cmd_buffer_vram_suballoc(struct radv_cmd_buffer *cmd_buffer, unsigned size,
+                                   unsigned alignment, uint64_t *out_va);
 
-bool radv_cmd_buffer_upload_alloc(struct radv_cmd_buffer *cmd_buffer, unsigned size, unsigned alignment,
-                                  uint64_t *out_va, void **ptr);
+bool radv_cmd_buffer_upload_alloc(struct radv_cmd_buffer *cmd_buffer, unsigned size,
+                                  unsigned alignment, uint64_t *out_va, void **ptr);
 
-bool radv_cmd_buffer_upload_data(struct radv_cmd_buffer *cmd_buffer, unsigned size, unsigned alignment,
-                                 const void *data, uint64_t *out_va);
+bool radv_cmd_buffer_upload_data(struct radv_cmd_buffer *cmd_buffer, unsigned size,
+                                 unsigned alignment, const void *data, uint64_t *out_va);
 
 void radv_cmd_buffer_trace_emit(struct radv_cmd_buffer *cmd_buffer);
 
@@ -707,12 +708,14 @@ struct radv_image_transition {
    } color;
 };
 
-struct radv_image_transition radv_get_image_transition(const struct radv_device *device, const struct radv_image *image,
-                                                       VkImageLayout src_layout, VkImageLayout dst_layout,
-                                                       unsigned src_queue_mask, unsigned dst_queue_mask,
-                                                       const VkImageSubresourceRange *range);
+struct radv_image_transition
+radv_get_image_transition(const struct radv_device *device, const struct radv_image *image,
+                          VkImageLayout src_layout, VkImageLayout dst_layout,
+                          unsigned src_queue_mask, unsigned dst_queue_mask,
+                          const VkImageSubresourceRange *range);
 
-unsigned radv_transition_queue_family_mask(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image,
+unsigned radv_transition_queue_family_mask(struct radv_cmd_buffer *cmd_buffer,
+                                           const struct radv_image *image,
                                            enum radv_queue_family qf);
 
 struct radv_barrier_info {
@@ -723,7 +726,8 @@ struct radv_barrier_info {
    bool has_image_transitions;
 };
 
-struct radv_barrier_info radv_get_barrier_info(struct radv_cmd_buffer *cmd_buffer, uint32_t dep_count,
+struct radv_barrier_info radv_get_barrier_info(struct radv_cmd_buffer *cmd_buffer,
+                                               uint32_t dep_count,
                                                const VkDependencyInfo *dep_infos);
 
 void radv_gang_barrier(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 src_stage_mask,
@@ -739,7 +743,8 @@ struct radv_image_barrier_layouts {
 };
 
 /**
- * Return the depth/color and stencil layouts and the queue family indices of an image memory barrier.
+ * Return the depth/color and stencil layouts and the queue family indices of an image memory
+ * barrier.
  */
 static inline struct radv_image_barrier_layouts
 radv_get_image_barrier_layouts(const VkImageMemoryBarrier2 *barrier)
@@ -789,13 +794,13 @@ struct radv_aspect_transition {
 };
 
 /**
- * Split an image layout transition into depth-only and stencil-only transitions when the stencil layouts differ
- * from the depth layouts. Return the number of transitions written to out.
+ * Split an image layout transition into depth-only and stencil-only transitions when the stencil
+ * layouts differ from the depth layouts. Return the number of transitions written to out.
  */
 static inline uint32_t
-radv_split_image_transition(const VkImageSubresourceRange *range, VkImageLayout src_layout, VkImageLayout dst_layout,
-                            VkImageLayout src_stencil_layout, VkImageLayout dst_stencil_layout,
-                            struct radv_aspect_transition out[2])
+radv_split_image_transition(const VkImageSubresourceRange *range, VkImageLayout src_layout,
+                            VkImageLayout dst_layout, VkImageLayout src_stencil_layout,
+                            VkImageLayout dst_stencil_layout, struct radv_aspect_transition out[2])
 {
    if (!(range->aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) ||
        (vk_depth_and_stencil_layouts_equal(src_layout, src_stencil_layout) &&
@@ -822,8 +827,10 @@ radv_split_image_transition(const VkImageSubresourceRange *range, VkImageLayout 
 void radv_set_descriptor_set(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bind_point,
                              struct radv_descriptor_set *set, unsigned idx);
 
-void radv_update_ds_clear_metadata(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
-                                   VkClearDepthStencilValue ds_clear_value, VkImageAspectFlags aspects);
+void radv_update_ds_clear_metadata(struct radv_cmd_buffer *cmd_buffer,
+                                   const struct radv_image_view *iview,
+                                   VkClearDepthStencilValue ds_clear_value,
+                                   VkImageAspectFlags aspects);
 
 void radv_update_fce_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
                               const VkImageSubresourceRange *range, bool value);
@@ -831,21 +838,26 @@ void radv_update_fce_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_im
 void radv_update_dcc_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
                               const VkImageSubresourceRange *range, bool value);
 
-void radv_update_color_clear_metadata(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
-                                      int cb_idx, uint32_t color_values[2]);
+void radv_update_color_clear_metadata(struct radv_cmd_buffer *cmd_buffer,
+                                      const struct radv_image_view *iview, int cb_idx,
+                                      uint32_t color_values[2]);
 
 void radv_update_hiz_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
                               const VkImageSubresourceRange *range, bool enable);
 
 unsigned radv_instance_rate_prolog_index(unsigned num_attributes, uint32_t instance_rate_inputs);
 
-enum ac_barrier_flags radv_src_access_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 src_stages,
+enum ac_barrier_flags radv_src_access_flush(struct radv_cmd_buffer *cmd_buffer,
+                                            VkPipelineStageFlags2 src_stages,
                                             VkAccessFlags2 src_flags, VkAccessFlags3KHR src3_flags,
-                                            const struct radv_image *image, const VkImageSubresourceRange *range);
+                                            const struct radv_image *image,
+                                            const VkImageSubresourceRange *range);
 
-enum ac_barrier_flags radv_dst_access_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 dst_stages,
+enum ac_barrier_flags radv_dst_access_flush(struct radv_cmd_buffer *cmd_buffer,
+                                            VkPipelineStageFlags2 dst_stages,
                                             VkAccessFlags2 dst_flags, VkAccessFlags3KHR dst3_flags,
-                                            const struct radv_image *image, const VkImageSubresourceRange *range);
+                                            const struct radv_image *image,
+                                            const VkImageSubresourceRange *range);
 
 void radv_precompute_hw_sample_location_state(const struct radv_physical_device *pdev,
                                               struct radv_sample_locations_state *state);
@@ -857,7 +869,8 @@ struct radv_resolve_barrier {
    VkAccessFlags2 dst_access_mask;
 };
 
-void radv_emit_resolve_barrier(struct radv_cmd_buffer *cmd_buffer, const struct radv_resolve_barrier *barrier);
+void radv_emit_resolve_barrier(struct radv_cmd_buffer *cmd_buffer,
+                               const struct radv_resolve_barrier *barrier);
 
 struct radv_draw_info {
    /**
@@ -935,7 +948,8 @@ struct radv_dispatch_info {
    uint64_t indirect_va;
 };
 
-void radv_compute_dispatch(struct radv_cmd_buffer *cmd_buffer, const struct radv_dispatch_info *info);
+void radv_compute_dispatch(struct radv_cmd_buffer *cmd_buffer,
+                           const struct radv_dispatch_info *info);
 
 /*
  * Takes x,y,z as exact numbers of invocations, instead of blocks.
@@ -943,19 +957,22 @@ void radv_compute_dispatch(struct radv_cmd_buffer *cmd_buffer, const struct radv
  * Limitations: Can't call normal dispatch functions without binding or rebinding
  *              the compute pipeline.
  */
-void radv_unaligned_dispatch(struct radv_cmd_buffer *cmd_buffer, uint32_t x, uint32_t y, uint32_t z);
+void radv_unaligned_dispatch(struct radv_cmd_buffer *cmd_buffer, uint32_t x, uint32_t y,
+                             uint32_t z);
 
 uint32_t radv_init_fmask(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
                          const VkImageSubresourceRange *range);
 
-uint32_t radv_init_display_dcc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, uint32_t value);
+uint32_t radv_init_display_dcc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
+                               uint32_t value);
 
 void radv_emit_cache_flush(struct radv_cmd_buffer *cmd_buffer, bool pws_defer_allowed);
 
-void radv_emit_set_predication_state(struct radv_cmd_buffer *cmd_buffer, bool draw_visible, unsigned pred_op,
-                                     uint64_t va);
+void radv_emit_set_predication_state(struct radv_cmd_buffer *cmd_buffer, bool draw_visible,
+                                     unsigned pred_op, uint64_t va);
 
-void radv_begin_conditional_rendering(struct radv_cmd_buffer *cmd_buffer, uint64_t va, bool draw_visible);
+void radv_begin_conditional_rendering(struct radv_cmd_buffer *cmd_buffer, uint64_t va,
+                                      bool draw_visible);
 
 void radv_end_conditional_rendering(struct radv_cmd_buffer *cmd_buffer);
 
@@ -973,7 +990,8 @@ struct radv_vbo_info {
 };
 
 static ALWAYS_INLINE void
-radv_get_vbo_info(const struct radv_cmd_buffer *cmd_buffer, uint32_t idx, struct radv_vbo_info *vbo_info)
+radv_get_vbo_info(const struct radv_cmd_buffer *cmd_buffer, uint32_t idx,
+                  struct radv_vbo_info *vbo_info)
 {
    const struct radv_vertex_buffer_state *vertex_buffer = &cmd_buffer->state.vertex_buffer;
    const struct radv_dynamic_state *d = &cmd_buffer->state.dynamic;

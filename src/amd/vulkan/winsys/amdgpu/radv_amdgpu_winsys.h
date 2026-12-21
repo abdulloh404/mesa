@@ -17,8 +17,8 @@
 #include "util/simple_mtx.h"
 #include "ac_gpu_info.h"
 #include "ac_linux_drm.h"
-#include "radv_radeon_winsys.h"
 #include "radv_amdgpu_winsys_public.h"
+#include "radv_radeon_winsys.h"
 
 #include "vk_sync.h"
 #include "vk_sync_timeline.h"

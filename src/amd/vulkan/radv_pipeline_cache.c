@@ -39,7 +39,8 @@ radv_hash_graphics_spirv_to_nir(blake3_hash hash, const struct radv_shader_stage
    for (unsigned i = 0; i < stage->layout.num_sets; i++) {
       if (!stage->layout.set[i].layout)
          continue;
-      _mesa_blake3_update(&ctx, stage->layout.set[i].layout->hash, sizeof(stage->layout.set[i].layout->hash));
+      _mesa_blake3_update(&ctx, stage->layout.set[i].layout->hash,
+                          sizeof(stage->layout.set[i].layout->hash));
    }
    _mesa_blake3_final(&ctx, hash);
 }
@@ -77,7 +78,8 @@ radv_shader_destroy(struct vk_device *_device, struct vk_pipeline_cache_object *
 }
 
 struct radv_shader *
-radv_shader_deserialize(struct radv_device *device, const void *key_data, size_t key_size, struct blob_reader *blob)
+radv_shader_deserialize(struct radv_device *device, const void *key_data, size_t key_size,
+                        struct blob_reader *blob)
 {
    const struct radv_shader_binary *binary;
 
@@ -110,8 +112,8 @@ radv_shader_deserialize(struct radv_device *device, const void *key_data, size_t
 }
 
 static struct vk_pipeline_cache_object *
-radv_shader_cache_deserialize(struct vk_pipeline_cache *cache, const void *key_data, size_t key_size,
-                              struct blob_reader *blob)
+radv_shader_cache_deserialize(struct vk_pipeline_cache *cache, const void *key_data,
+                              size_t key_size, struct blob_reader *blob)
 {
    struct radv_device *device = container_of(cache->base.device, struct radv_device, vk);
    struct radv_shader *shader;
@@ -131,7 +133,8 @@ serialize_shader_debug_info(struct blob *blob, const struct radv_shader_debug_in
 }
 
 static void
-serialize_binary(struct blob *blob, const struct radv_shader_binary *binary, const struct radv_shader_debug_info *dbg)
+serialize_binary(struct blob *blob, const struct radv_shader_binary *binary,
+                 const struct radv_shader_debug_info *dbg)
 {
    if (dbg && (dbg->spirv_size || dbg->nir_string || dbg->args_string)) {
       blob_init(blob);
@@ -164,7 +167,8 @@ radv_shader_cache_serialize(struct vk_pipeline_cache_object *object, struct blob
 }
 
 static bool
-radv_is_cache_disabled(const struct radv_compiler_info *compiler_info, const struct vk_pipeline_cache *cache)
+radv_is_cache_disabled(const struct radv_compiler_info *compiler_info,
+                       const struct vk_pipeline_cache *cache)
 {
    if (compiler_info->cache_disabled)
       return true;
@@ -182,10 +186,12 @@ radv_is_cache_disabled(const struct radv_compiler_info *compiler_info, const str
 }
 
 struct radv_shader *
-radv_shader_create(struct radv_device *device, struct vk_pipeline_cache *cache, const struct radv_shader_binary *binary,
-                   bool skip_cache, struct radv_shader_debug_info *dbg)
+radv_shader_create(struct radv_device *device, struct vk_pipeline_cache *cache,
+                   const struct radv_shader_binary *binary, bool skip_cache,
+                   struct radv_shader_debug_info *dbg)
 {
-   if (radv_is_cache_disabled(&device->compiler_info, cache) || skip_cache || (dbg && dbg->dump_shader)) {
+   if (radv_is_cache_disabled(&device->compiler_info, cache) || skip_cache ||
+       (dbg && dbg->dump_shader)) {
       struct radv_shader *shader;
       radv_shader_create_uncached(device, binary, false, NULL, dbg, &shader);
       return shader;
@@ -201,8 +207,8 @@ radv_shader_create(struct radv_device *device, struct vk_pipeline_cache *cache, 
    serialize_binary(&blob, binary, dbg);
 
    struct vk_pipeline_cache_object *shader_obj;
-   shader_obj =
-      vk_pipeline_cache_create_and_insert_object(cache, hash, sizeof(hash), blob.data, blob.size, &radv_shader_ops);
+   shader_obj = vk_pipeline_cache_create_and_insert_object(cache, hash, sizeof(hash), blob.data,
+                                                           blob.size, &radv_shader_ops);
 
    blob_finish(&blob);
 
@@ -227,16 +233,19 @@ struct radv_pipeline_cache_object {
 const struct vk_pipeline_cache_object_ops radv_pipeline_ops;
 
 static struct radv_pipeline_cache_object *
-radv_pipeline_cache_object_create(struct vk_device *device, unsigned num_shaders, const void *hash, unsigned data_size)
+radv_pipeline_cache_object_create(struct vk_device *device, unsigned num_shaders, const void *hash,
+                                  unsigned data_size)
 {
-   const size_t size =
-      sizeof(struct radv_pipeline_cache_object) + (num_shaders * sizeof(struct radv_shader *)) + data_size;
+   const size_t size = sizeof(struct radv_pipeline_cache_object) +
+                       (num_shaders * sizeof(struct radv_shader *)) + data_size;
 
-   struct radv_pipeline_cache_object *object = vk_zalloc(&device->alloc, size, 8, VK_SYSTEM_ALLOCATION_SCOPE_CACHE);
+   struct radv_pipeline_cache_object *object =
+      vk_zalloc(&device->alloc, size, 8, VK_SYSTEM_ALLOCATION_SCOPE_CACHE);
    if (!object)
       return NULL;
 
-   vk_pipeline_cache_object_init(device, &object->base, &radv_pipeline_ops, object->blake3, BLAKE3_KEY_LEN);
+   vk_pipeline_cache_object_init(device, &object->base, &radv_pipeline_ops, object->blake3,
+                                 BLAKE3_KEY_LEN);
    object->num_shaders = num_shaders;
    object->data = &object->shaders[num_shaders];
    object->data_size = data_size;
@@ -246,10 +255,12 @@ radv_pipeline_cache_object_create(struct vk_device *device, unsigned num_shaders
 }
 
 static void
-radv_pipeline_cache_object_destroy(struct vk_device *_device, struct vk_pipeline_cache_object *object)
+radv_pipeline_cache_object_destroy(struct vk_device *_device,
+                                   struct vk_pipeline_cache_object *object)
 {
    struct radv_device *device = container_of(_device, struct radv_device, vk);
-   struct radv_pipeline_cache_object *pipeline_obj = container_of(object, struct radv_pipeline_cache_object, base);
+   struct radv_pipeline_cache_object *pipeline_obj =
+      container_of(object, struct radv_pipeline_cache_object, base);
 
    for (unsigned i = 0; i < pipeline_obj->num_shaders; i++) {
       if (pipeline_obj->shaders[i])
@@ -261,8 +272,8 @@ radv_pipeline_cache_object_destroy(struct vk_device *_device, struct vk_pipeline
 }
 
 static struct vk_pipeline_cache_object *
-radv_pipeline_cache_object_deserialize(struct vk_pipeline_cache *cache, const void *key_data, size_t key_size,
-                                       struct blob_reader *blob)
+radv_pipeline_cache_object_deserialize(struct vk_pipeline_cache *cache, const void *key_data,
+                                       size_t key_size, struct blob_reader *blob)
 {
    struct radv_device *device = container_of(cache->base.device, struct radv_device, vk);
    assert(key_size == BLAKE3_KEY_LEN);
@@ -285,7 +296,8 @@ radv_pipeline_cache_object_deserialize(struct vk_pipeline_cache *cache, const vo
       if (!hash)
          goto fail;
 
-      shader = vk_pipeline_cache_lookup_object(cache, hash, sizeof(blake3_hash), &radv_shader_ops, NULL);
+      shader =
+         vk_pipeline_cache_lookup_object(cache, hash, sizeof(blake3_hash), &radv_shader_ops, NULL);
       if (!shader)
          goto fail;
 
@@ -307,13 +319,15 @@ fail:
 static bool
 radv_pipeline_cache_object_serialize(struct vk_pipeline_cache_object *object, struct blob *blob)
 {
-   struct radv_pipeline_cache_object *pipeline_obj = container_of(object, struct radv_pipeline_cache_object, base);
+   struct radv_pipeline_cache_object *pipeline_obj =
+      container_of(object, struct radv_pipeline_cache_object, base);
 
    blob_write_uint32(blob, pipeline_obj->num_shaders);
    blob_write_uint32(blob, pipeline_obj->data_size);
 
    for (unsigned i = 0; i < pipeline_obj->num_shaders; i++)
-      blob_write_bytes(blob, pipeline_obj->shaders[i]->hash, sizeof(pipeline_obj->shaders[i]->hash));
+      blob_write_bytes(blob, pipeline_obj->shaders[i]->hash,
+                       sizeof(pipeline_obj->shaders[i]->hash));
 
    blob_write_bytes(blob, pipeline_obj->data, pipeline_obj->data_size);
 
@@ -327,7 +341,8 @@ const struct vk_pipeline_cache_object_ops radv_pipeline_ops = {
 };
 
 static void
-radv_report_pso_cache_stats(struct radv_device *device, const struct radv_pipeline *pipeline, bool cache_hit)
+radv_report_pso_cache_stats(struct radv_device *device, const struct radv_pipeline *pipeline,
+                            bool cache_hit)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
@@ -349,22 +364,26 @@ radv_report_pso_cache_stats(struct radv_device *device, const struct radv_pipeli
       device->pso_cache_stats[pipeline->type].misses++;
    }
 
-   fprintf(
-      stderr,
-      "radv: PSO cache stats: gfx (hits=%d, misses=%d), gfx_lib (hits=%d, misses=%d), compute (hits=%d, misses=%d), rt "
-      "(hits=%d, misses=%d)\n",
-      device->pso_cache_stats[RADV_PIPELINE_GRAPHICS].hits, device->pso_cache_stats[RADV_PIPELINE_GRAPHICS].misses,
-      device->pso_cache_stats[RADV_PIPELINE_GRAPHICS_LIB].hits,
-      device->pso_cache_stats[RADV_PIPELINE_GRAPHICS_LIB].misses, device->pso_cache_stats[RADV_PIPELINE_COMPUTE].hits,
-      device->pso_cache_stats[RADV_PIPELINE_COMPUTE].misses, device->pso_cache_stats[RADV_PIPELINE_RAY_TRACING].hits,
-      device->pso_cache_stats[RADV_PIPELINE_RAY_TRACING].misses);
+   fprintf(stderr,
+           "radv: PSO cache stats: gfx (hits=%d, misses=%d), gfx_lib (hits=%d, misses=%d), compute "
+           "(hits=%d, misses=%d), rt "
+           "(hits=%d, misses=%d)\n",
+           device->pso_cache_stats[RADV_PIPELINE_GRAPHICS].hits,
+           device->pso_cache_stats[RADV_PIPELINE_GRAPHICS].misses,
+           device->pso_cache_stats[RADV_PIPELINE_GRAPHICS_LIB].hits,
+           device->pso_cache_stats[RADV_PIPELINE_GRAPHICS_LIB].misses,
+           device->pso_cache_stats[RADV_PIPELINE_COMPUTE].hits,
+           device->pso_cache_stats[RADV_PIPELINE_COMPUTE].misses,
+           device->pso_cache_stats[RADV_PIPELINE_RAY_TRACING].hits,
+           device->pso_cache_stats[RADV_PIPELINE_RAY_TRACING].misses);
 
    simple_mtx_unlock(&device->pso_cache_stats_mtx);
 }
 
 static struct radv_pipeline_cache_object *
 radv_pipeline_cache_object_search(struct radv_device *device, struct vk_pipeline_cache *cache,
-                                  const struct radv_pipeline *pipeline, bool *found_in_application_cache)
+                                  const struct radv_pipeline *pipeline,
+                                  bool *found_in_application_cache)
 {
    *found_in_application_cache = false;
 
@@ -377,8 +396,8 @@ radv_pipeline_cache_object_search(struct radv_device *device, struct vk_pipeline
       found = NULL;
    }
 
-   struct vk_pipeline_cache_object *object =
-      vk_pipeline_cache_lookup_object(cache, pipeline->blake3, BLAKE3_KEY_LEN, &radv_pipeline_ops, found);
+   struct vk_pipeline_cache_object *object = vk_pipeline_cache_lookup_object(
+      cache, pipeline->blake3, BLAKE3_KEY_LEN, &radv_pipeline_ops, found);
 
    radv_report_pso_cache_stats(device, pipeline, !!object);
 
@@ -390,11 +409,13 @@ radv_pipeline_cache_object_search(struct radv_device *device, struct vk_pipeline
 
 bool
 radv_graphics_pipeline_cache_search(struct radv_device *device, struct vk_pipeline_cache *cache,
-                                    struct radv_graphics_pipeline *pipeline, bool *found_in_application_cache)
+                                    struct radv_graphics_pipeline *pipeline,
+                                    bool *found_in_application_cache)
 {
    struct radv_pipeline_cache_object *pipeline_obj;
 
-   pipeline_obj = radv_pipeline_cache_object_search(device, cache, &pipeline->base, found_in_application_cache);
+   pipeline_obj =
+      radv_pipeline_cache_object_search(device, cache, &pipeline->base, found_in_application_cache);
    if (!pipeline_obj)
       return false;
 
@@ -415,11 +436,13 @@ radv_graphics_pipeline_cache_search(struct radv_device *device, struct vk_pipeli
 
 bool
 radv_compute_pipeline_cache_search(struct radv_device *device, struct vk_pipeline_cache *cache,
-                                   struct radv_compute_pipeline *pipeline, bool *found_in_application_cache)
+                                   struct radv_compute_pipeline *pipeline,
+                                   bool *found_in_application_cache)
 {
    struct radv_pipeline_cache_object *pipeline_obj;
 
-   pipeline_obj = radv_pipeline_cache_object_search(device, cache, &pipeline->base, found_in_application_cache);
+   pipeline_obj =
+      radv_pipeline_cache_object_search(device, cache, &pipeline->base, found_in_application_cache);
    if (!pipeline_obj)
       return false;
 
@@ -431,7 +454,8 @@ radv_compute_pipeline_cache_search(struct radv_device *device, struct vk_pipelin
 }
 
 void
-radv_pipeline_cache_insert(struct radv_device *device, struct vk_pipeline_cache *cache, struct radv_pipeline *pipeline)
+radv_pipeline_cache_insert(struct radv_device *device, struct vk_pipeline_cache *cache,
+                           struct radv_pipeline *pipeline)
 {
    if (radv_is_cache_disabled(&device->compiler_info, cache))
       return;
@@ -489,8 +513,8 @@ struct radv_ray_tracing_pipeline_cache_data {
 };
 
 static struct vk_pipeline_cache_object *
-radv_pipeline_cache_lookup_nir_handle(const struct radv_compiler_info *compiler_info, struct vk_pipeline_cache *cache,
-                                      const uint8_t *blake3)
+radv_pipeline_cache_lookup_nir_handle(const struct radv_compiler_info *compiler_info,
+                                      struct vk_pipeline_cache *cache, const uint8_t *blake3)
 {
    if (radv_is_cache_disabled(compiler_info, cache))
       return NULL;
@@ -498,16 +522,19 @@ radv_pipeline_cache_lookup_nir_handle(const struct radv_compiler_info *compiler_
    if (!cache)
       cache = compiler_info->mem_cache;
 
-   return vk_pipeline_cache_lookup_object(cache, blake3, BLAKE3_KEY_LEN, &vk_raw_data_cache_object_ops, NULL);
+   return vk_pipeline_cache_lookup_object(cache, blake3, BLAKE3_KEY_LEN,
+                                          &vk_raw_data_cache_object_ops, NULL);
 }
 
 bool
 radv_ray_tracing_pipeline_cache_search(struct radv_device *device, struct vk_pipeline_cache *cache,
-                                       struct radv_ray_tracing_pipeline *pipeline, bool *found_in_application_cache)
+                                       struct radv_ray_tracing_pipeline *pipeline,
+                                       bool *found_in_application_cache)
 {
    struct radv_pipeline_cache_object *pipeline_obj;
 
-   pipeline_obj = radv_pipeline_cache_object_search(device, cache, &pipeline->base.base, found_in_application_cache);
+   pipeline_obj = radv_pipeline_cache_object_search(device, cache, &pipeline->base.base,
+                                                    found_in_application_cache);
    if (!pipeline_obj)
       return false;
 
@@ -518,7 +545,8 @@ radv_ray_tracing_pipeline_cache_search(struct radv_device *device, struct vk_pip
    unsigned idx = 0;
 
    if (data->has_traversal_shader) {
-      pipeline->base.base.shaders[MESA_SHADER_INTERSECTION] = radv_shader_ref(pipeline_obj->shaders[idx++]);
+      pipeline->base.base.shaders[MESA_SHADER_INTERSECTION] =
+         radv_shader_ref(pipeline_obj->shaders[idx++]);
       pipeline->traversal_stack_size = data->traversal_stack_size;
    }
 
@@ -526,15 +554,16 @@ radv_ray_tracing_pipeline_cache_search(struct radv_device *device, struct vk_pip
    for (unsigned i = 0; i < num_stages; i++) {
       pipeline->stages[i].stack_size = data->stages[i].stack_size;
       pipeline->stages[i].info = data->stages[i].info;
-      memcpy(pipeline->stages[i].blake3, data->stages[i].blake3, sizeof(pipeline->stages[i].blake3));
+      memcpy(pipeline->stages[i].blake3, data->stages[i].blake3,
+             sizeof(pipeline->stages[i].blake3));
       pipeline->stages[i].needs_nir = data->stages[i].needs_nir;
 
       if (data->stages[i].has_shader)
          pipeline->stages[i].shader = radv_shader_ref(pipeline_obj->shaders[idx++]);
 
       if (pipeline->stages[i].needs_nir) {
-         pipeline->stages[i].nir =
-            radv_pipeline_cache_lookup_nir_handle(&device->compiler_info, cache, pipeline->stages[i].blake3);
+         pipeline->stages[i].nir = radv_pipeline_cache_lookup_nir_handle(
+            &device->compiler_info, cache, pipeline->stages[i].blake3);
          complete &= pipeline->stages[i].nir != NULL;
       }
    }
@@ -542,9 +571,11 @@ radv_ray_tracing_pipeline_cache_search(struct radv_device *device, struct vk_pip
       if (group_data[i].has_shader) {
          pipeline->groups[i].ahit_isec_shader = radv_shader_ref(pipeline_obj->shaders[idx++]);
          if (pipeline->groups[i].any_hit_shader != VK_SHADER_UNUSED_KHR)
-            pipeline->stages[pipeline->groups[i].any_hit_shader].stack_size = group_data[i].ahit_isec_stack_size;
+            pipeline->stages[pipeline->groups[i].any_hit_shader].stack_size =
+               group_data[i].ahit_isec_stack_size;
          if (pipeline->groups[i].intersection_shader != VK_SHADER_UNUSED_KHR)
-            pipeline->stages[pipeline->groups[i].intersection_shader].stack_size = group_data[i].ahit_isec_stack_size;
+            pipeline->stages[pipeline->groups[i].intersection_shader].stack_size =
+               group_data[i].ahit_isec_stack_size;
       }
    }
 
@@ -556,8 +587,8 @@ radv_ray_tracing_pipeline_cache_search(struct radv_device *device, struct vk_pip
 
 void
 radv_ray_tracing_pipeline_cache_insert(struct radv_device *device, struct vk_pipeline_cache *cache,
-                                       struct radv_ray_tracing_pipeline *pipeline, unsigned num_stages,
-                                       unsigned num_groups)
+                                       struct radv_ray_tracing_pipeline *pipeline,
+                                       unsigned num_stages, unsigned num_groups)
 {
    if (radv_is_cache_disabled(&device->compiler_info, cache))
       return;
@@ -583,8 +614,8 @@ radv_ray_tracing_pipeline_cache_insert(struct radv_device *device, struct vk_pip
                         num_stages * sizeof(struct radv_ray_tracing_stage_cache_data) +
                         num_groups * sizeof(struct radv_ray_tracing_group_cache_data);
 
-   struct radv_pipeline_cache_object *pipeline_obj =
-      radv_pipeline_cache_object_create(&device->vk, num_shaders, pipeline->base.base.blake3, data_size);
+   struct radv_pipeline_cache_object *pipeline_obj = radv_pipeline_cache_object_create(
+      &device->vk, num_shaders, pipeline->base.base.blake3, data_size);
    struct radv_ray_tracing_pipeline_cache_data *data = pipeline_obj->data;
    struct radv_ray_tracing_group_cache_data *group_data = (void *)&data->stages[num_stages];
 
@@ -593,7 +624,8 @@ radv_ray_tracing_pipeline_cache_insert(struct radv_device *device, struct vk_pip
 
    unsigned idx = 0;
    if (data->has_traversal_shader) {
-      pipeline_obj->shaders[idx++] = radv_shader_ref(pipeline->base.base.shaders[MESA_SHADER_INTERSECTION]);
+      pipeline_obj->shaders[idx++] =
+         radv_shader_ref(pipeline->base.base.shaders[MESA_SHADER_INTERSECTION]);
       data->traversal_stack_size = pipeline->traversal_stack_size;
    }
 
@@ -605,7 +637,8 @@ radv_ray_tracing_pipeline_cache_insert(struct radv_device *device, struct vk_pip
       data->stages[i].info = pipeline->stages[i].info;
       data->stages[i].has_shader = !!pipeline->stages[i].shader;
       data->stages[i].needs_nir = data->is_library && pipeline->stages[i].nir;
-      memcpy(data->stages[i].blake3, pipeline->stages[i].blake3, sizeof(pipeline->stages[i].blake3));
+      memcpy(data->stages[i].blake3, pipeline->stages[i].blake3,
+             sizeof(pipeline->stages[i].blake3));
 
       if (pipeline->stages[i].shader)
          pipeline_obj->shaders[idx++] = radv_shader_ref(pipeline->stages[i].shader);
@@ -630,8 +663,9 @@ radv_ray_tracing_pipeline_cache_insert(struct radv_device *device, struct vk_pip
 }
 
 nir_shader *
-radv_pipeline_cache_lookup_nir(const struct radv_compiler_info *compiler_info, struct vk_pipeline_cache *cache,
-                               mesa_shader_stage stage, const blake3_hash key)
+radv_pipeline_cache_lookup_nir(const struct radv_compiler_info *compiler_info,
+                               struct vk_pipeline_cache *cache, mesa_shader_stage stage,
+                               const blake3_hash key)
 {
    if (radv_is_cache_disabled(compiler_info, cache))
       return NULL;
@@ -639,12 +673,14 @@ radv_pipeline_cache_lookup_nir(const struct radv_compiler_info *compiler_info, s
    if (!cache)
       cache = compiler_info->mem_cache;
 
-   return vk_pipeline_cache_lookup_nir(cache, key, sizeof(blake3_hash), &compiler_info->nir_options[stage], NULL, NULL);
+   return vk_pipeline_cache_lookup_nir(cache, key, sizeof(blake3_hash),
+                                       &compiler_info->nir_options[stage], NULL, NULL);
 }
 
 void
-radv_pipeline_cache_insert_nir(const struct radv_compiler_info *compiler_info, struct vk_pipeline_cache *cache,
-                               const blake3_hash key, const nir_shader *nir)
+radv_pipeline_cache_insert_nir(const struct radv_compiler_info *compiler_info,
+                               struct vk_pipeline_cache *cache, const blake3_hash key,
+                               const nir_shader *nir)
 {
    if (radv_is_cache_disabled(compiler_info, cache))
       return;
@@ -656,8 +692,8 @@ radv_pipeline_cache_insert_nir(const struct radv_compiler_info *compiler_info, s
 }
 
 VkShaderStageFlags
-radv_graphics_shaders_lookup_nir(const struct radv_compiler_info *compiler_info, struct vk_pipeline_cache *cache,
-                                 struct radv_shader_stage *stages)
+radv_graphics_shaders_lookup_nir(const struct radv_compiler_info *compiler_info,
+                                 struct vk_pipeline_cache *cache, struct radv_shader_stage *stages)
 {
    VkShaderStageFlags misses = 0;
 
@@ -671,7 +707,8 @@ radv_graphics_shaders_lookup_nir(const struct radv_compiler_info *compiler_info,
 
       int64_t stage_start = os_time_get_nano();
 
-      const struct radv_spirv_to_nir_options options = radv_get_graphics_spirv_to_nir_options(&stages[s]);
+      const struct radv_spirv_to_nir_options options =
+         radv_get_graphics_spirv_to_nir_options(&stages[s]);
       blake3_hash key;
 
       radv_hash_graphics_spirv_to_nir(key, &stages[s], &options);
@@ -686,8 +723,9 @@ radv_graphics_shaders_lookup_nir(const struct radv_compiler_info *compiler_info,
 }
 
 void
-radv_graphics_shaders_insert_nir(const struct radv_compiler_info *compiler_info, struct vk_pipeline_cache *cache,
-                                 struct radv_shader_stage *stages, VkShaderStageFlags nir_cache_misses)
+radv_graphics_shaders_insert_nir(const struct radv_compiler_info *compiler_info,
+                                 struct vk_pipeline_cache *cache, struct radv_shader_stage *stages,
+                                 VkShaderStageFlags nir_cache_misses)
 {
    if (!compiler_info->enable_nir_cache)
       return;
@@ -695,7 +733,8 @@ radv_graphics_shaders_insert_nir(const struct radv_compiler_info *compiler_info,
    radv_foreach_stage (s, nir_cache_misses) {
       int64_t stage_start = os_time_get_nano();
 
-      const struct radv_spirv_to_nir_options options = radv_get_graphics_spirv_to_nir_options(&stages[s]);
+      const struct radv_spirv_to_nir_options options =
+         radv_get_graphics_spirv_to_nir_options(&stages[s]);
       blake3_hash key;
 
       radv_hash_graphics_spirv_to_nir(key, &stages[s], &options);
@@ -710,7 +749,8 @@ radv_pipeline_cache_handle_to_nir(const struct radv_compiler_info *compiler_info
                                   struct vk_pipeline_cache_object *object)
 {
    struct blob_reader blob;
-   struct vk_raw_data_cache_object *nir_object = container_of(object, struct vk_raw_data_cache_object, base);
+   struct vk_raw_data_cache_object *nir_object =
+      container_of(object, struct vk_raw_data_cache_object, base);
    blob_reader_init(&blob, nir_object->data, nir_object->data_size);
    nir_shader *nir = nir_deserialize(NULL, NULL, &blob);
 
@@ -724,7 +764,8 @@ radv_pipeline_cache_handle_to_nir(const struct radv_compiler_info *compiler_info
 }
 
 struct vk_pipeline_cache_object *
-radv_pipeline_cache_create_nir_handle(struct radv_device *device, const uint8_t *blake3, const void *data, size_t size)
+radv_pipeline_cache_create_nir_handle(struct radv_device *device, const uint8_t *blake3,
+                                      const void *data, size_t size)
 {
    struct vk_raw_data_cache_object *object =
       vk_raw_data_cache_object_create(&device->vk, blake3, BLAKE3_KEY_LEN, data, size);
@@ -732,7 +773,8 @@ radv_pipeline_cache_create_nir_handle(struct radv_device *device, const uint8_t 
 }
 
 struct vk_pipeline_cache_object *
-radv_pipeline_cache_nir_to_handle(struct radv_device *device, struct nir_shader *nir, const uint8_t *blake3)
+radv_pipeline_cache_nir_to_handle(struct radv_device *device, struct nir_shader *nir,
+                                  const uint8_t *blake3)
 {
    struct blob blob;
    blob_init(&blob);
@@ -764,9 +806,11 @@ radv_pipeline_cache_insert_nir_handle(struct radv_device *device, struct vk_pipe
 }
 
 VkResult
-radv_pipeline_cache_get_binaries(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
-                                 const unsigned char *blake3, struct util_dynarray *pipeline_binaries,
-                                 uint32_t *num_binaries, bool *found_in_internal_cache)
+radv_pipeline_cache_get_binaries(struct radv_device *device,
+                                 const VkAllocationCallbacks *pAllocator,
+                                 const unsigned char *blake3,
+                                 struct util_dynarray *pipeline_binaries, uint32_t *num_binaries,
+                                 bool *found_in_internal_cache)
 {
    struct vk_pipeline_cache *cache = device->mem_cache;
    VkResult result;
@@ -781,7 +825,8 @@ radv_pipeline_cache_get_binaries(struct radv_device *device, const VkAllocationC
    if (!object)
       return VK_SUCCESS;
 
-   struct radv_pipeline_cache_object *pipeline_obj = container_of(object, struct radv_pipeline_cache_object, base);
+   struct radv_pipeline_cache_object *pipeline_obj =
+      container_of(object, struct radv_pipeline_cache_object, base);
 
    bool complete = true;
    bool is_rt = false;
@@ -809,11 +854,12 @@ radv_pipeline_cache_get_binaries(struct radv_device *device, const VkAllocationC
             shader = pipeline_obj->shaders[idx++];
 
          if (data->is_library)
-            nir = radv_pipeline_cache_lookup_nir_handle(&device->compiler_info, cache, data->stages[i].blake3);
+            nir = radv_pipeline_cache_lookup_nir_handle(&device->compiler_info, cache,
+                                                        data->stages[i].blake3);
 
-         result = radv_create_pipeline_binary_from_rt_shader(device, pAllocator, shader, false, data->stages[i].blake3,
-                                                             &stage_data->info, stage_data->stack_size, nir,
-                                                             pipeline_binaries, num_binaries);
+         result = radv_create_pipeline_binary_from_rt_shader(
+            device, pAllocator, shader, false, data->stages[i].blake3, &stage_data->info,
+            stage_data->stack_size, nir, pipeline_binaries, num_binaries);
 
          if (data->is_library)
             complete &= nir != NULL;
@@ -826,9 +872,9 @@ radv_pipeline_cache_get_binaries(struct radv_device *device, const VkAllocationC
       }
 
       if (traversal_shader) {
-         result = radv_create_pipeline_binary_from_rt_shader(device, pAllocator, traversal_shader, true,
-                                                             traversal_shader->hash, NULL, 0, NULL, pipeline_binaries,
-                                                             num_binaries);
+         result = radv_create_pipeline_binary_from_rt_shader(device, pAllocator, traversal_shader,
+                                                             true, traversal_shader->hash, NULL, 0,
+                                                             NULL, pipeline_binaries, num_binaries);
          if (result != VK_SUCCESS)
             goto fail;
       }
@@ -843,16 +889,16 @@ radv_pipeline_cache_get_binaries(struct radv_device *device, const VkAllocationC
             /* The GS copy-shader is a VS placed after all other stages */
             gs_copy_shader = shader;
          } else {
-            result =
-               radv_create_pipeline_binary_from_shader(device, pAllocator, shader, pipeline_binaries, num_binaries);
+            result = radv_create_pipeline_binary_from_shader(device, pAllocator, shader,
+                                                             pipeline_binaries, num_binaries);
             if (result != VK_SUCCESS)
                goto fail;
          }
       }
 
       if (gs_copy_shader) {
-         result = radv_create_pipeline_binary_from_shader(device, pAllocator, gs_copy_shader, pipeline_binaries,
-                                                          num_binaries);
+         result = radv_create_pipeline_binary_from_shader(device, pAllocator, gs_copy_shader,
+                                                          pipeline_binaries, num_binaries);
          if (result != VK_SUCCESS)
             goto fail;
       }

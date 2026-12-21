@@ -34,7 +34,8 @@ radv_utrace_create_buffer(struct u_trace_context *utctx, uint64_t size_B)
       return NULL;
 
    VkResult result = radv_bo_create(device, NULL, align(size_B, 4096), 4096, RADEON_DOMAIN_GTT,
-                                    RADEON_FLAG_NO_INTERPROCESS_SHARING, RADV_BO_PRIORITY_QUERY_POOL, 0, true, &bo->bo);
+                                    RADEON_FLAG_NO_INTERPROCESS_SHARING,
+                                    RADV_BO_PRIORITY_QUERY_POOL, 0, true, &bo->bo);
    if (result != VK_SUCCESS) {
       free(bo);
       return NULL;
@@ -62,7 +63,8 @@ radv_utrace_destroy_buffer(struct u_trace_context *utctx, void *buffer)
 }
 
 static bool
-radv_utrace_write_timestamp(struct u_trace *ut, void *cs, void *timestamps, uint64_t offset_B, uint32_t flags)
+radv_utrace_write_timestamp(struct u_trace *ut, void *cs, void *timestamps, uint64_t offset_B,
+                            uint32_t flags)
 {
    struct radv_cmd_buffer *cmd_buffer = cs;
 
@@ -107,8 +109,8 @@ radv_utrace_write_timestamp(struct u_trace *ut, void *cs, void *timestamps, uint
 }
 
 static uint64_t
-radv_utrace_read_timestamp(struct u_trace_context *utctx, void *timestamps, uint64_t offset_B, uint32_t flags,
-                           void *flush_data)
+radv_utrace_read_timestamp(struct u_trace_context *utctx, void *timestamps, uint64_t offset_B,
+                           uint32_t flags, void *flush_data)
 {
    struct radv_device *device = utctx->pctx;
    struct radv_physical_device *pdev = radv_device_physical(device);
@@ -157,7 +159,8 @@ radv_device_init_utrace(struct radv_device *device)
       return VK_SUCCESS;
 
 #ifndef RADV_U_TRACE
-   fprintf(stderr, "radv: warning: u_trace enabled but radv-u_trace was not enabled for the build.\n");
+   fprintf(stderr,
+           "radv: warning: u_trace enabled but radv-u_trace was not enabled for the build.\n");
 #endif
 
    radv_gpu_tracepoint_config_variable();
@@ -168,9 +171,9 @@ radv_device_init_utrace(struct radv_device *device)
    if (!device->utrace.context)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
-   u_trace_context_init(device->utrace.context, device, 8, 0, radv_utrace_create_buffer, radv_utrace_destroy_buffer,
-                        radv_utrace_write_timestamp, radv_utrace_read_timestamp, NULL, NULL,
-                        radv_utrace_delete_flush_data);
+   u_trace_context_init(device->utrace.context, device, 8, 0, radv_utrace_create_buffer,
+                        radv_utrace_destroy_buffer, radv_utrace_write_timestamp,
+                        radv_utrace_read_timestamp, NULL, NULL, radv_utrace_delete_flush_data);
 
    device->utrace.context->enabled_traces |= U_TRACE_TYPE_RANGES;
 
@@ -190,8 +193,8 @@ radv_device_finish_utrace(struct radv_device *device)
 }
 
 static void
-radv_utrace_copy_buffer(struct u_trace_context *utctx, void *cmdstream, void *_src, uint64_t src_offset, void *_dst,
-                        uint64_t dst_offset, uint64_t size_B)
+radv_utrace_copy_buffer(struct u_trace_context *utctx, void *cmdstream, void *_src,
+                        uint64_t src_offset, void *_dst, uint64_t dst_offset, uint64_t size_B)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, cmdstream);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -238,13 +241,15 @@ radv_utrace_copy_tracepoints_barrier(VkCommandBuffer cmd_buffer)
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-utrace_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSubmits, VkFence _fence)
+utrace_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSubmits,
+                    VkFence _fence)
 {
    VK_FROM_HANDLE(radv_queue, queue, _queue);
    struct radv_device *device = radv_queue_device(queue);
    struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_instance *instance = radv_physical_device_instance(pdev);
-   if (!device->utrace.context || !(device->vk.capture_key_pressed || instance->vk.trace_per_submit))
+   if (!device->utrace.context ||
+       !(device->vk.capture_key_pressed || instance->vk.trace_per_submit))
       return device->layer_dispatch.utrace.QueueSubmit2(_queue, submitCount, pSubmits, _fence);
 
    struct util_dynarray traces;
@@ -450,7 +455,8 @@ utrace_CmdExecuteCommands(VkCommandBuffer commandBuffer, uint32_t commandBufferC
 
    trace_radv_begin_secondary(cmd_buffer->utrace.trace, cmd_buffer);
 
-   device->layer_dispatch.utrace.CmdExecuteCommands(commandBuffer, commandBufferCount, pCommandBuffers);
+   device->layer_dispatch.utrace.CmdExecuteCommands(commandBuffer, commandBufferCount,
+                                                    pCommandBuffers);
 
    trace_radv_end_secondary(cmd_buffer->utrace.trace, cmd_buffer);
 
@@ -462,7 +468,7 @@ utrace_CmdExecuteCommands(VkCommandBuffer commandBuffer, uint32_t commandBufferC
          continue;
 
       u_trace_clone_append(u_trace_begin_iterator(secondary->utrace.trace),
-                           u_trace_end_iterator(secondary->utrace.trace), cmd_buffer->utrace.trace, commandBuffer,
-                           radv_utrace_copy_buffer);
+                           u_trace_end_iterator(secondary->utrace.trace), cmd_buffer->utrace.trace,
+                           commandBuffer, radv_utrace_copy_buffer);
    }
 }

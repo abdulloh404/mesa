@@ -33,7 +33,8 @@ char hw_stage_symbol_string[RGP_HW_STAGE_MAX][16] = {
    "_amdgpu_vs_main", "_amdgpu_ls_main", "_amdgpu_hs_main", "_amdgpu_es_main",
    "_amdgpu_gs_main", "_amdgpu_ps_main", "_amdgpu_cs_main"};
 
-static const char *get_api_stage_string(mesa_shader_stage stage)
+static const char *
+get_api_stage_string(mesa_shader_stage stage)
 {
    switch (stage) {
    case MESA_SHADER_VERTEX:
@@ -57,7 +58,8 @@ static const char *get_api_stage_string(mesa_shader_stage stage)
    }
 }
 
-static const char *get_hw_stage_symbol(struct rgp_code_object_record *record, unsigned index)
+static const char *
+get_hw_stage_symbol(struct rgp_code_object_record *record, unsigned index)
 {
    if (record->is_rt)
       return record->shader_data[index].rt_shader_name;
@@ -65,7 +67,8 @@ static const char *get_hw_stage_symbol(struct rgp_code_object_record *record, un
       return hw_stage_symbol_string[record->shader_data[index].hw_stage];
 }
 
-static const char *rt_subtype_from_stage(mesa_shader_stage stage, uint32_t is_rt_traversal)
+static const char *
+rt_subtype_from_stage(mesa_shader_stage stage, uint32_t is_rt_traversal)
 {
    if (is_rt_traversal)
       return "Traversal";
@@ -94,8 +97,8 @@ static const char *rt_subtype_from_stage(mesa_shader_stage stage, uint32_t is_rt
  * for msgpack specification refer to
  * github.com/msgpack/msgpack/blob/master/spec.md
  */
-static void ac_rgp_write_msgpack(FILE *output, struct rgp_code_object_record *record,
-                                 uint32_t *written_size)
+static void
+ac_rgp_write_msgpack(FILE *output, struct rgp_code_object_record *record, uint32_t *written_size)
 {
    struct ac_msgpack msgpack;
    uint32_t i;
@@ -207,9 +210,9 @@ static void ac_rgp_write_msgpack(FILE *output, struct rgp_code_object_record *re
    ac_msgpack_destroy(&msgpack);
 }
 
-static uint32_t get_lowest_shader(uint32_t *shader_stages_mask,
-                                  struct rgp_code_object_record *record,
-                                  struct rgp_shader_data **rgp_shader_data)
+static uint32_t
+get_lowest_shader(uint32_t *shader_stages_mask, struct rgp_code_object_record *record,
+                  struct rgp_shader_data **rgp_shader_data)
 {
    uint32_t i, lowest = 0;
    uint32_t mask;
@@ -239,8 +242,9 @@ static uint32_t get_lowest_shader(uint32_t *shader_stages_mask,
 /**
  *  write the shader code into elf object in text section
  */
-static void ac_rgp_file_write_elf_text(FILE *output, uint32_t *elf_size_calc,
-                                       struct rgp_code_object_record *record, uint32_t *text_size)
+static void
+ac_rgp_file_write_elf_text(FILE *output, uint32_t *elf_size_calc,
+                           struct rgp_code_object_record *record, uint32_t *text_size)
 {
    struct rgp_shader_data *rgp_shader_data = NULL;
    struct rgp_shader_data *prev_rgp_shader_data = NULL;
@@ -332,9 +336,10 @@ uint32_t rgp_elf_hw_stage_string_offset[RGP_HW_STAGE_MAX] = {
    (uintptr_t)((struct ac_rgp_elf_string_table *)0)->cs_main,
 };
 
-static void ac_rgp_file_write_elf_symbol_table(FILE *output, uint32_t *elf_size_calc,
-                                               struct rgp_code_object_record *record,
-                                               uint32_t *symbol_table_size)
+static void
+ac_rgp_file_write_elf_symbol_table(FILE *output, uint32_t *elf_size_calc,
+                                   struct rgp_code_object_record *record,
+                                   uint32_t *symbol_table_size)
 {
    Elf64_Sym elf_sym;
    uint32_t i;
@@ -383,9 +388,10 @@ struct ac_rgp_elf_note_msgpack_hdr {
    char name[sizeof(NOTE_MSGPACK_NAME)];
 };
 
-void ac_rgp_file_write_elf_object(FILE *output, size_t file_elf_start,
-                                  struct rgp_code_object_record *record, uint32_t *written_size,
-                                  uint32_t flags)
+void
+ac_rgp_file_write_elf_object(FILE *output, size_t file_elf_start,
+                             struct rgp_code_object_record *record, uint32_t *written_size,
+                             uint32_t flags)
 {
    Elf64_Ehdr elf_hdr = {0};
    Elf64_Shdr sec_hdr[5];

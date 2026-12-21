@@ -38,8 +38,8 @@ struct radv_device;
 struct radv_device_memory;
 
 VkResult radv_image_from_gralloc(VkDevice device_h, const VkImageCreateInfo *base_info,
-                                 const VkNativeBufferANDROID *gralloc_info, const VkAllocationCallbacks *alloc,
-                                 VkImage *out_image_h);
+                                 const VkNativeBufferANDROID *gralloc_info,
+                                 const VkAllocationCallbacks *alloc, VkImage *out_image_h);
 
 VkResult radv_android_get_wsi_memory(VkDevice device_h, const VkBindImageMemoryInfo *bind_info,
                                      VkDeviceMemory *out_memory_h);
@@ -48,7 +48,8 @@ unsigned radv_ahb_format_for_vk_format(VkFormat vk_format);
 
 VkFormat radv_select_android_external_format(const void *next, VkFormat default_format);
 
-VkResult radv_import_ahb_memory(struct radv_device *device, struct radv_device_memory *mem, unsigned priority);
+VkResult radv_import_ahb_memory(struct radv_device *device, struct radv_device_memory *mem,
+                                unsigned priority);
 
 bool radv_android_gralloc_supports_format(VkFormat format, VkImageUsageFlags2KHR usage);
 

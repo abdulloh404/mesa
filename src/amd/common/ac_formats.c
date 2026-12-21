@@ -5,15 +5,13 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "ac_gpu_info.h"
 #include "ac_formats.h"
 #include "ac_gpu_info.h"
 
 #include "amdgfxregs.h"
 
 uint32_t
-ac_translate_buffer_numformat(const struct util_format_description *desc,
-                              int first_non_void)
+ac_translate_buffer_numformat(const struct util_format_description *desc, int first_non_void)
 {
    if (desc->format == PIPE_FORMAT_R11G11B10_FLOAT)
       return V_008F0C_BUF_NUM_FORMAT_FLOAT;
@@ -45,8 +43,7 @@ ac_translate_buffer_numformat(const struct util_format_description *desc,
 }
 
 uint32_t
-ac_translate_buffer_dataformat(const struct util_format_description *desc,
-                               int first_non_void)
+ac_translate_buffer_dataformat(const struct util_format_description *desc, int first_non_void)
 {
    int i;
 
@@ -119,8 +116,7 @@ ac_translate_buffer_dataformat(const struct util_format_description *desc,
 }
 
 uint32_t
-ac_translate_tex_numformat(const struct util_format_description *desc,
-                           int first_non_void)
+ac_translate_tex_numformat(const struct util_format_description *desc, int first_non_void)
 {
    uint32_t num_format;
 
@@ -197,8 +193,7 @@ ac_translate_tex_numformat(const struct util_format_description *desc,
 
 uint32_t
 ac_translate_tex_dataformat(const struct radeon_info *info,
-                            const struct util_format_description *desc,
-                            int first_non_void)
+                            const struct util_format_description *desc, int first_non_void)
 {
    bool uniform = true;
    int i;
@@ -364,8 +359,7 @@ ac_translate_tex_dataformat(const struct radeon_info *info,
          return ~0;
       case 4:
          /* 5551 and 1555 UINT formats fail on Gfx8/Carrizo´. */
-         if (info->family == CHIP_CARRIZO &&
-             desc->channel[1].size == 5 &&
+         if (info->family == CHIP_CARRIZO && desc->channel[1].size == 5 &&
              desc->channel[2].size == 5 &&
              desc->channel[first_non_void].type == UTIL_FORMAT_TYPE_UNSIGNED &&
              desc->channel[first_non_void].pure_integer)
@@ -456,8 +450,7 @@ ac_get_cb_format(enum amd_gfx_level gfx_level, enum pipe_format format)
    if (format == PIPE_FORMAT_R11G11B10_FLOAT) /* isn't plain */
       return V_028C70_COLOR_10_11_11;
 
-   if (gfx_level >= GFX10_3 &&
-       format == PIPE_FORMAT_R9G9B9E5_FLOAT) /* isn't plain */
+   if (gfx_level >= GFX10_3 && format == PIPE_FORMAT_R9G9B9E5_FLOAT) /* isn't plain */
       return V_028C70_COLOR_5_9_9_9;
 
    if (desc->layout != UTIL_FORMAT_LAYOUT_PLAIN)
@@ -474,8 +467,7 @@ ac_get_cb_format(enum amd_gfx_level gfx_level, enum pipe_format format)
    if (first_non_void >= 0 && first_non_void <= 3 &&
        (desc->channel[first_non_void].type == UTIL_FORMAT_TYPE_UNSIGNED ||
         desc->channel[first_non_void].type == UTIL_FORMAT_TYPE_SIGNED) &&
-       !desc->channel[first_non_void].normalized &&
-       !desc->channel[first_non_void].pure_integer)
+       !desc->channel[first_non_void].normalized && !desc->channel[first_non_void].pure_integer)
       return V_028C70_COLOR_INVALID;
 
    switch (desc->nr_channels) {
@@ -542,7 +534,8 @@ ac_get_cb_format(enum amd_gfx_level gfx_level, enum pipe_format format)
    return V_028C70_COLOR_INVALID;
 }
 
-unsigned ac_get_cb_number_type(enum pipe_format format)
+unsigned
+ac_get_cb_number_type(enum pipe_format format)
 {
    const struct util_format_description *desc = util_format_description(format);
    int chan = util_format_get_first_non_void_channel(format);
@@ -572,8 +565,7 @@ ac_translate_colorswap(enum amd_gfx_level gfx_level, enum pipe_format format, bo
    if (format == PIPE_FORMAT_R11G11B10_FLOAT) /* isn't plain */
       return V_028C70_SWAP_STD;
 
-   if (gfx_level >= GFX10_3 &&
-       format == PIPE_FORMAT_R9G9B9E5_FLOAT) /* isn't plain */
+   if (gfx_level >= GFX10_3 && format == PIPE_FORMAT_R9G9B9E5_FLOAT) /* isn't plain */
       return V_028C70_SWAP_STD;
 
    if (desc->layout != UTIL_FORMAT_LAYOUT_PLAIN)
@@ -760,8 +752,8 @@ ac_alpha_is_on_msb(const struct radeon_info *info, enum pipe_format format)
 
    /* The following code matches the hw behavior. */
    if (desc->nr_channels == 1) {
-      return (comp_swap == V_028C70_SWAP_ALT_REV) != (info->family == CHIP_RAVEN2 ||
-                                                      info->family == CHIP_RENOIR);
+      return (comp_swap == V_028C70_SWAP_ALT_REV) !=
+             (info->family == CHIP_RAVEN2 || info->family == CHIP_RENOIR);
    }
 
    return comp_swap != V_028C70_SWAP_STD_REV && comp_swap != V_028C70_SWAP_ALT_REV;
@@ -793,8 +785,7 @@ ac_is_reduction_mode_supported(const struct radeon_info *info, enum pipe_format 
          return false;
 
       /* no integer or depth format support */
-      if (util_format_is_pure_integer(format) ||
-          (shadow_samplers && util_format_has_depth(desc)))
+      if (util_format_is_pure_integer(format) || (shadow_samplers && util_format_has_depth(desc)))
          return false;
    }
 
@@ -802,11 +793,12 @@ ac_is_reduction_mode_supported(const struct radeon_info *info, enum pipe_format 
 }
 
 void
-ac_set_sx_downconvert_state_for_mrt(enum amd_gfx_level gfx_level, bool is_null, unsigned cb_color_info,
-                                    unsigned cb_color_attrib, unsigned spi_shader_col_format,
-                                    unsigned cb_target_mask, unsigned mrt_index,
-                                    uint32_t *sx_ps_downconvert, uint32_t *sx_blend_opt_epsilon,
-                                    uint32_t *sx_blend_opt_control, uint32_t *fix_cb_target_mask)
+ac_set_sx_downconvert_state_for_mrt(enum amd_gfx_level gfx_level, bool is_null,
+                                    unsigned cb_color_info, unsigned cb_color_attrib,
+                                    unsigned spi_shader_col_format, unsigned cb_target_mask,
+                                    unsigned mrt_index, uint32_t *sx_ps_downconvert,
+                                    uint32_t *sx_blend_opt_epsilon, uint32_t *sx_blend_opt_control,
+                                    uint32_t *fix_cb_target_mask)
 {
    if (is_null) {
       /* If the color buffer is not set, the driver sets 32_R as the SPI color format, because
@@ -816,18 +808,19 @@ ac_set_sx_downconvert_state_for_mrt(enum amd_gfx_level gfx_level, bool is_null, 
       return;
    }
 
-   unsigned cb_format = gfx_level >= GFX11 ? G_028C70_FORMAT_GFX11(cb_color_info):
-                                             G_028C70_FORMAT_GFX6(cb_color_info);
+   unsigned cb_format = gfx_level >= GFX11 ? G_028C70_FORMAT_GFX11(cb_color_info)
+                                           : G_028C70_FORMAT_GFX6(cb_color_info);
    unsigned cb_swap = G_028C70_COMP_SWAP(cb_color_info);
    unsigned spi_format = (spi_shader_col_format >> (mrt_index * 4)) & 0xf;
    unsigned colormask = (cb_target_mask >> (mrt_index * 4)) & 0xf;
 
    /* Set if RGB and A are present. */
-   bool has_alpha = !(gfx_level >= GFX11 ? G_028C74_FORCE_DST_ALPHA_1_GFX11(cb_color_attrib):
-                                           G_028C74_FORCE_DST_ALPHA_1_GFX6(cb_color_attrib));
+   bool has_alpha = !(gfx_level >= GFX11 ? G_028C74_FORCE_DST_ALPHA_1_GFX11(cb_color_attrib)
+                                         : G_028C74_FORCE_DST_ALPHA_1_GFX6(cb_color_attrib));
    bool has_rgb;
 
-   if (cb_format == V_028C70_COLOR_8 || cb_format == V_028C70_COLOR_16 || cb_format == V_028C70_COLOR_32)
+   if (cb_format == V_028C70_COLOR_8 || cb_format == V_028C70_COLOR_16 ||
+       cb_format == V_028C70_COLOR_32)
       has_rgb = !has_alpha;
    else
       has_rgb = true;
@@ -940,8 +933,8 @@ ac_set_sx_downconvert_state_for_mrt(enum amd_gfx_level gfx_level, bool is_null, 
          if (gfx_level >= GFX12) {
             *sx_ps_downconvert |= V_028754_SX_RT_EXPORT_9_9_9_E5 << (mrt_index * 4);
          } else {
-            /* GFX10.3-11 have a bug where R9G9B9E5 is broken with RB+ when the color mask is neither
-             * full nor empty.
+            /* GFX10.3-11 have a bug where R9G9B9E5 is broken with RB+ when the color mask is
+             * neither full nor empty.
              *
              * If A is missing in the color mask, add it. If it's the only bit set, remove it.
              */

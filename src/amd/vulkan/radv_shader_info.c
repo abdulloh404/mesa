@@ -29,14 +29,16 @@ radv_use_vs_prolog(const nir_shader *nir, const struct radv_graphics_state_key *
 }
 
 static bool
-radv_use_per_attribute_vb_descs(const nir_shader *nir, const struct radv_graphics_state_key *gfx_state,
+radv_use_per_attribute_vb_descs(const nir_shader *nir,
+                                const struct radv_graphics_state_key *gfx_state,
                                 const struct radv_shader_stage_key *stage_key)
 {
    return stage_key->vertex_robustness1 || radv_use_vs_prolog(nir, gfx_state);
 }
 
 static void
-gather_load_vs_input_info(const nir_shader *nir, const nir_intrinsic_instr *intrin, struct radv_shader_info *info,
+gather_load_vs_input_info(const nir_shader *nir, const nir_intrinsic_instr *intrin,
+                          struct radv_shader_info *info,
                           const struct radv_graphics_state_key *gfx_state,
                           const struct radv_shader_stage_key *stage_key)
 {
@@ -57,14 +59,16 @@ gather_load_vs_input_info(const nir_shader *nir, const nir_intrinsic_instr *intr
       if (radv_use_per_attribute_vb_descs(nir, gfx_state, stage_key))
          info->vs.vb_desc_usage_mask |= BITFIELD_BIT(generic_loc);
       else
-         info->vs.vb_desc_usage_mask |= BITFIELD_BIT(gfx_state->vi.vertex_attribute_bindings[generic_loc]);
+         info->vs.vb_desc_usage_mask |=
+            BITFIELD_BIT(gfx_state->vi.vertex_attribute_bindings[generic_loc]);
 
       info->vs.input_slot_usage_mask |= BITFIELD_RANGE(generic_loc, io_sem.num_slots);
    }
 }
 
 static void
-gather_load_fs_input_info(const nir_shader *nir, const nir_intrinsic_instr *intrin, struct radv_shader_info *info,
+gather_load_fs_input_info(const nir_shader *nir, const nir_intrinsic_instr *intrin,
+                          struct radv_shader_info *info,
                           const struct radv_graphics_state_key *gfx_state)
 {
    const nir_io_semantics io_sem = nir_intrinsic_io_semantics(intrin);
@@ -93,7 +97,8 @@ gather_load_fs_input_info(const nir_shader *nir, const nir_intrinsic_instr *intr
             info->ps.explicit_strict_shaded_mask |= mapped_mask;
          else
             info->ps.explicit_shaded_mask |= mapped_mask;
-      } else if (intrin->intrinsic == nir_intrinsic_load_interpolated_input && intrin->def.bit_size == 16) {
+      } else if (intrin->intrinsic == nir_intrinsic_load_interpolated_input &&
+                 intrin->def.bit_size == 16) {
          if (io_sem.high_16bits)
             info->ps.float16_hi_shaded_mask |= mapped_mask;
          else
@@ -114,7 +119,8 @@ gather_load_fs_input_info(const nir_shader *nir, const nir_intrinsic_instr *intr
 }
 
 static void
-gather_intrinsic_load_input_info(const nir_shader *nir, const nir_intrinsic_instr *instr, struct radv_shader_info *info,
+gather_intrinsic_load_input_info(const nir_shader *nir, const nir_intrinsic_instr *instr,
+                                 struct radv_shader_info *info,
                                  const struct radv_graphics_state_key *gfx_state,
                                  const struct radv_shader_stage_key *stage_key)
 {
@@ -167,7 +173,8 @@ gather_intrinsic_store_output_info(const nir_shader *nir, const nir_intrinsic_in
       }
    }
 
-   if ((location == VARYING_SLOT_CLIP_DIST0 || location == VARYING_SLOT_CLIP_DIST1) && !io_sem.no_sysval_output) {
+   if ((location == VARYING_SLOT_CLIP_DIST0 || location == VARYING_SLOT_CLIP_DIST1) &&
+       !io_sem.no_sysval_output) {
       unsigned base = (location == VARYING_SLOT_CLIP_DIST1 ? 4 : 0) + component;
       unsigned clip_array_mask = BITFIELD_MASK(nir->info.clip_distance_array_size);
       info->outinfo.clip_dist_mask |= (write_mask << base) & clip_array_mask;
@@ -176,7 +183,8 @@ gather_intrinsic_store_output_info(const nir_shader *nir, const nir_intrinsic_in
 }
 
 static void
-gather_push_constant_info(const nir_shader *nir, const nir_intrinsic_instr *instr, struct radv_shader_info *info)
+gather_push_constant_info(const nir_shader *nir, const nir_intrinsic_instr *instr,
+                          struct radv_shader_info *info)
 {
    uint32_t offset, size;
    bool src_is_const;
@@ -221,9 +229,10 @@ gather_push_constant_info(const nir_shader *nir, const nir_intrinsic_instr *inst
 }
 
 static void
-gather_intrinsic_info(const nir_shader *nir, const nir_intrinsic_instr *instr, struct radv_shader_info *info,
-                      const struct radv_graphics_state_key *gfx_state, const struct radv_shader_stage_key *stage_key,
-                      bool consider_force_vrs)
+gather_intrinsic_info(const nir_shader *nir, const nir_intrinsic_instr *instr,
+                      struct radv_shader_info *info,
+                      const struct radv_graphics_state_key *gfx_state,
+                      const struct radv_shader_stage_key *stage_key, bool consider_force_vrs)
 {
    switch (instr->intrinsic) {
    case nir_intrinsic_load_barycentric_sample:
@@ -375,13 +384,14 @@ gather_tex_info(const nir_shader *nir, const nir_tex_instr *instr, struct radv_s
 
 static void
 gather_info_block(const nir_shader *nir, const nir_block *block, struct radv_shader_info *info,
-                  const struct radv_graphics_state_key *gfx_state, const struct radv_shader_stage_key *stage_key,
-                  bool consider_force_vrs)
+                  const struct radv_graphics_state_key *gfx_state,
+                  const struct radv_shader_stage_key *stage_key, bool consider_force_vrs)
 {
    nir_foreach_instr (instr, block) {
       switch (instr->type) {
       case nir_instr_type_intrinsic:
-         gather_intrinsic_info(nir, nir_instr_as_intrinsic(instr), info, gfx_state, stage_key, consider_force_vrs);
+         gather_intrinsic_info(nir, nir_instr_as_intrinsic(instr), info, gfx_state, stage_key,
+                               consider_force_vrs);
          break;
       case nir_instr_type_tex:
          gather_tex_info(nir, nir_instr_as_tex(instr), info);
@@ -410,20 +420,20 @@ gather_xfb_info(const nir_shader *nir, struct radv_shader_info *info)
 }
 
 static void
-assign_outinfo_param(struct radv_vs_output_info *outinfo, gl_varying_slot idx, unsigned *total_param_exports,
-                     unsigned extra_offset)
+assign_outinfo_param(struct radv_vs_output_info *outinfo, gl_varying_slot idx,
+                     unsigned *total_param_exports, unsigned extra_offset)
 {
    if (outinfo->vs_output_param_offset[idx] == AC_EXP_PARAM_UNDEFINED)
       outinfo->vs_output_param_offset[idx] = extra_offset + (*total_param_exports)++;
 }
 
 static void
-assign_outinfo_params(struct radv_vs_output_info *outinfo, uint64_t mask, unsigned *total_param_exports,
-                      unsigned extra_offset)
+assign_outinfo_params(struct radv_vs_output_info *outinfo, uint64_t mask,
+                      unsigned *total_param_exports, unsigned extra_offset)
 {
    u_foreach_bit64 (idx, mask) {
-      if (idx >= VARYING_SLOT_VAR0 || idx == VARYING_SLOT_LAYER || idx == VARYING_SLOT_PRIMITIVE_ID ||
-          idx == VARYING_SLOT_VIEWPORT)
+      if (idx >= VARYING_SLOT_VAR0 || idx == VARYING_SLOT_LAYER ||
+          idx == VARYING_SLOT_PRIMITIVE_ID || idx == VARYING_SLOT_VIEWPORT)
          assign_outinfo_param(outinfo, idx, total_param_exports, extra_offset);
    }
 }
@@ -452,7 +462,8 @@ radv_set_vs_output_param(enum amd_gfx_level gfx_level, struct radv_shader_stage 
    struct radv_vs_output_info *outinfo = &stage->info.outinfo;
    uint64_t per_vtx_mask, per_prim_mask;
 
-   memset(outinfo->vs_output_param_offset, AC_EXP_PARAM_UNDEFINED, sizeof(outinfo->vs_output_param_offset));
+   memset(outinfo->vs_output_param_offset, AC_EXP_PARAM_UNDEFINED,
+          sizeof(outinfo->vs_output_param_offset));
 
    if (gfx_state->rs.rasterizer_discard)
       return;
@@ -462,11 +473,12 @@ radv_set_vs_output_param(enum amd_gfx_level gfx_level, struct radv_shader_stage 
    /* Implicit primitive ID for VS and TES is added by ac_nir_lower_legacy_vs / ac_nir_lower_ngg,
     * it can be configured as either a per-vertex or per-primitive output depending on the GPU.
     */
-   const bool implicit_prim_id_per_prim =
-      export_prim_id && stage->info.is_ngg && gfx_level >= GFX10_3 && stage->nir->info.stage == MESA_SHADER_VERTEX;
-   const bool implicit_prim_id_per_vertex =
-      export_prim_id && !implicit_prim_id_per_prim &&
-      (stage->nir->info.stage == MESA_SHADER_VERTEX || stage->nir->info.stage == MESA_SHADER_TESS_EVAL);
+   const bool implicit_prim_id_per_prim = export_prim_id && stage->info.is_ngg &&
+                                          gfx_level >= GFX10_3 &&
+                                          stage->nir->info.stage == MESA_SHADER_VERTEX;
+   const bool implicit_prim_id_per_vertex = export_prim_id && !implicit_prim_id_per_prim &&
+                                            (stage->nir->info.stage == MESA_SHADER_VERTEX ||
+                                             stage->nir->info.stage == MESA_SHADER_TESS_EVAL);
 
    unsigned total_param_exports = 0;
 
@@ -498,7 +510,8 @@ radv_set_vs_output_param(enum amd_gfx_level gfx_level, struct radv_shader_stage 
    if (implicit_prim_id_per_prim) {
       /* Mark the primitive ID as output when it's implicitly exported by VS. */
       if (outinfo->vs_output_param_offset[VARYING_SLOT_PRIMITIVE_ID] == AC_EXP_PARAM_UNDEFINED)
-         outinfo->vs_output_param_offset[VARYING_SLOT_PRIMITIVE_ID] = extra_offset + total_param_exports++;
+         outinfo->vs_output_param_offset[VARYING_SLOT_PRIMITIVE_ID] =
+            extra_offset + total_param_exports++;
 
       outinfo->export_prim_id_per_primitive = true;
    }
@@ -526,7 +539,8 @@ radv_compute_esgs_itemsize(enum amd_gfx_level gfx_level, uint32_t num_varyings)
 }
 
 static void
-gather_shader_info_ngg_query(const struct radv_compiler_info *compiler_info, struct radv_shader_info *info)
+gather_shader_info_ngg_query(const struct radv_compiler_info *compiler_info,
+                             struct radv_shader_info *info)
 {
    info->gs.has_pipeline_stat_query =
       compiler_info->key.emulate_ngg_gs_query_pipeline_stat && info->stage == MESA_SHADER_GEOMETRY;
@@ -570,8 +584,8 @@ radv_gather_unlinked_patch_io_mask(const uint64_t nir_io_mask, const uint32_t ni
 
 static void
 gather_shader_info_vs(const struct radv_compiler_info *compiler_info, const nir_shader *nir,
-                      const struct radv_graphics_state_key *gfx_state, const struct radv_shader_stage_key *stage_key,
-                      struct radv_shader_info *info)
+                      const struct radv_graphics_state_key *gfx_state,
+                      const struct radv_shader_stage_key *stage_key, struct radv_shader_info *info)
 {
    if (radv_use_vs_prolog(nir, gfx_state)) {
       info->vs.has_prolog = true;
@@ -599,28 +613,34 @@ gather_shader_info_vs(const struct radv_compiler_info *compiler_info, const nir_
     * through a user SGPR for NGG streamout with VS. Otherwise, the XFB offset is incorrectly
     * computed because using the maximum number of vertices can't work.
     */
-   info->vs.dynamic_num_verts_per_prim = gfx_state->ia.topology == V_008958_DI_PT_NONE && info->is_ngg && nir->xfb_info;
+   info->vs.dynamic_num_verts_per_prim =
+      gfx_state->ia.topology == V_008958_DI_PT_NONE && info->is_ngg && nir->xfb_info;
 
    if (!info->outputs_linked)
-      info->vs.num_linked_outputs = util_last_bit64(radv_gather_unlinked_io_mask(nir->info.outputs_written));
+      info->vs.num_linked_outputs =
+         util_last_bit64(radv_gather_unlinked_io_mask(nir->info.outputs_written));
 
    if (info->next_stage == MESA_SHADER_TESS_CTRL) {
       info->vs.as_ls = true;
    } else if (info->next_stage == MESA_SHADER_GEOMETRY) {
       info->vs.as_es = true;
-      info->esgs_itemsize = radv_compute_esgs_itemsize(compiler_info->ac->gfx_level, info->vs.num_linked_outputs);
+      info->esgs_itemsize =
+         radv_compute_esgs_itemsize(compiler_info->ac->gfx_level, info->vs.num_linked_outputs);
    }
 
-   if (info->is_ngg && (info->next_stage == MESA_SHADER_FRAGMENT || info->next_stage == MESA_SHADER_NONE)) {
+   if (info->is_ngg &&
+       (info->next_stage == MESA_SHADER_FRAGMENT || info->next_stage == MESA_SHADER_NONE)) {
       gather_shader_info_ngg_query(compiler_info, info);
    }
 }
 
 static void
 gather_shader_info_tcs(const struct radv_compiler_info *compiler_info, const nir_shader *nir,
-                       const struct radv_graphics_state_key *gfx_state, struct radv_shader_info *info)
+                       const struct radv_graphics_state_key *gfx_state,
+                       struct radv_shader_info *info)
 {
-   ac_nir_map_io_driver_location map_output = info->outputs_linked ? NULL : radv_map_io_driver_location;
+   ac_nir_map_io_driver_location map_output =
+      info->outputs_linked ? NULL : radv_map_io_driver_location;
 
    nir_tcs_info tcs_info;
    nir_gather_tcs_info(nir, &tcs_info, nir->info.tess._primitive_mode, nir->info.tess.spacing);
@@ -634,13 +654,15 @@ gather_shader_info_tcs(const struct radv_compiler_info *compiler_info, const nir
    info->tcs.tes_patch_inputs_read = ~0ULL;
 
    if (!info->inputs_linked)
-      info->tcs.num_linked_inputs = util_last_bit64(radv_gather_unlinked_io_mask(nir->info.inputs_read));
+      info->tcs.num_linked_inputs =
+         util_last_bit64(radv_gather_unlinked_io_mask(nir->info.inputs_read));
 
    if (gfx_state->ts.patch_control_points) {
-      radv_get_tess_wg_info(compiler_info, &info->tcs.io_info, nir->info.tess.tcs_vertices_out,
-                            gfx_state->ts.patch_control_points,
-                            /* TODO: This should be only inputs in LDS (not VGPR inputs) to reduce LDS usage */
-                            info->tcs.num_linked_inputs, &info->num_tess_patches, &info->tcs.lds_size);
+      radv_get_tess_wg_info(
+         compiler_info, &info->tcs.io_info, nir->info.tess.tcs_vertices_out,
+         gfx_state->ts.patch_control_points,
+         /* TODO: This should be only inputs in LDS (not VGPR inputs) to reduce LDS usage */
+         info->tcs.num_linked_inputs, &info->num_tess_patches, &info->tcs.lds_size);
    }
 }
 
@@ -660,28 +682,33 @@ gather_shader_info_tes(const struct radv_compiler_info *compiler_info, const nir
    if (!info->inputs_linked) {
       info->tes.num_linked_inputs = util_last_bit64(radv_gather_unlinked_io_mask(
          nir->info.inputs_read & ~(VARYING_BIT_TESS_LEVEL_OUTER | VARYING_BIT_TESS_LEVEL_INNER)));
-      info->tes.num_linked_patch_inputs =
-         util_last_bit64(radv_gather_unlinked_patch_io_mask(nir->info.inputs_read, nir->info.patch_inputs_read));
+      info->tes.num_linked_patch_inputs = util_last_bit64(
+         radv_gather_unlinked_patch_io_mask(nir->info.inputs_read, nir->info.patch_inputs_read));
    }
    if (!info->outputs_linked)
-      info->tes.num_linked_outputs = util_last_bit64(radv_gather_unlinked_io_mask(nir->info.outputs_written));
+      info->tes.num_linked_outputs =
+         util_last_bit64(radv_gather_unlinked_io_mask(nir->info.outputs_written));
 
    if (info->next_stage == MESA_SHADER_GEOMETRY) {
       info->tes.as_es = true;
-      info->esgs_itemsize = radv_compute_esgs_itemsize(compiler_info->ac->gfx_level, info->tes.num_linked_outputs);
+      info->esgs_itemsize =
+         radv_compute_esgs_itemsize(compiler_info->ac->gfx_level, info->tes.num_linked_outputs);
    }
 
-   if (info->is_ngg && (info->next_stage == MESA_SHADER_FRAGMENT || info->next_stage == MESA_SHADER_NONE)) {
+   if (info->is_ngg &&
+       (info->next_stage == MESA_SHADER_FRAGMENT || info->next_stage == MESA_SHADER_NONE)) {
       gather_shader_info_ngg_query(compiler_info, info);
    }
 }
 
 void
 radv_get_esgs_gsvs_ring_size(const struct radv_device *device, struct radv_shader_regs *regs,
-                             const struct radv_shader_info *es_info, const struct radv_shader_info *gs_info)
+                             const struct radv_shader_info *es_info,
+                             const struct radv_shader_info *gs_info)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
-   const unsigned esgs_vertex_stride = es_info ? es_info->esgs_itemsize : gs_info->legacy_gs_info.esgs_itemsize;
+   const unsigned esgs_vertex_stride =
+      es_info ? es_info->esgs_itemsize : gs_info->legacy_gs_info.esgs_itemsize;
 
    unsigned num_se = pdev->info.max_se;
    unsigned wave_size = 64;
@@ -697,11 +724,13 @@ radv_get_esgs_gsvs_ring_size(const struct radv_device *device, struct radv_shade
    /* Calculate the minimum size. */
    unsigned min_esgs_ring_size = align(esgs_vertex_stride * gs_vertex_reuse * wave_size, alignment);
    /* These are recommended sizes, not minimum sizes. */
-   unsigned esgs_ring_size = max_gs_waves * 2 * wave_size * esgs_vertex_stride * gs_info->gs.vertices_in;
+   unsigned esgs_ring_size =
+      max_gs_waves * 2 * wave_size * esgs_vertex_stride * gs_info->gs.vertices_in;
 
    unsigned gsvs_emit_size = 0;
    for (unsigned stream = 0; stream < 4; stream++) {
-      gsvs_emit_size += (uint32_t)gs_info->gs.num_components_per_stream[stream] * 4 * gs_info->gs.vertices_out;
+      gsvs_emit_size +=
+         (uint32_t)gs_info->gs.num_components_per_stream[stream] * 4 * gs_info->gs.vertices_out;
    }
 
    unsigned gsvs_ring_size = max_gs_waves * 2 * wave_size * gsvs_emit_size;
@@ -717,17 +746,18 @@ radv_get_esgs_gsvs_ring_size(const struct radv_device *device, struct radv_shade
 }
 
 void
-radv_get_legacy_gs_info(const struct radv_compiler_info *compiler_info, struct radv_shader_info *es_info,
-                        struct radv_shader_info *gs_info)
+radv_get_legacy_gs_info(const struct radv_compiler_info *compiler_info,
+                        struct radv_shader_info *es_info, struct radv_shader_info *gs_info)
 {
    struct radv_legacy_gs_info *out = &gs_info->legacy_gs_info;
    const unsigned esgs_vertex_stride = es_info ? es_info->esgs_itemsize : out->esgs_itemsize;
    ac_legacy_gs_subgroup_info info;
 
-   ac_legacy_gs_compute_subgroup_info(gs_info->gs.input_prim, gs_info->gs.vertices_out, gs_info->gs.invocations,
-                                      esgs_vertex_stride, &info);
+   ac_legacy_gs_compute_subgroup_info(gs_info->gs.input_prim, gs_info->gs.vertices_out,
+                                      gs_info->gs.invocations, esgs_vertex_stride, &info);
 
-   const uint32_t lds_granularity = ac_shader_get_lds_alloc_granularity(compiler_info->ac->gfx_level);
+   const uint32_t lds_granularity =
+      ac_shader_get_lds_alloc_granularity(compiler_info->ac->gfx_level);
    const uint32_t total_lds_bytes = align(info.esgs_lds_size * 4, lds_granularity);
 
    out->gs_inst_prims_in_subgroup = info.gs_inst_prims_in_subgroup;
@@ -747,7 +777,8 @@ gather_shader_info_gs(const struct radv_compiler_info *compiler_info, const nir_
    info->gs.invocations = nir->info.gs.invocations;
 
    if (!info->inputs_linked)
-      info->gs.num_linked_inputs = util_last_bit64(radv_gather_unlinked_io_mask(nir->info.inputs_read));
+      info->gs.num_linked_inputs =
+         util_last_bit64(radv_gather_unlinked_io_mask(nir->info.inputs_read));
 
    if (info->is_ngg)
       gather_shader_info_ngg_query(compiler_info, info);
@@ -758,7 +789,8 @@ gather_shader_info_gs(const struct radv_compiler_info *compiler_info, const nir_
 
 static void
 gather_shader_info_mesh(const struct radv_compiler_info *compiler_info, const nir_shader *nir,
-                        const struct radv_shader_stage_key *stage_key, struct radv_shader_info *info)
+                        const struct radv_shader_stage_key *stage_key,
+                        struct radv_shader_info *info)
 {
    struct gfx10_ngg_info *ngg_info = &info->ngg_info;
 
@@ -806,15 +838,18 @@ static void
 calc_mesh_workgroup_size(const struct radv_compiler_info *compiler_info, const nir_shader *nir,
                          struct radv_shader_info *info)
 {
-   unsigned api_workgroup_size = ac_compute_cs_workgroup_size(nir->info.workgroup_size, false, UINT32_MAX);
+   unsigned api_workgroup_size =
+      ac_compute_cs_workgroup_size(nir->info.workgroup_size, false, UINT32_MAX);
 
    if (compiler_info->ac->gfx_level >= GFX11) {
-      /* Use multi-row export. It is also necessary to use the API workgroup size for non-emulated queries. */
+      /* Use multi-row export. It is also necessary to use the API workgroup size for non-emulated
+       * queries. */
       info->workgroup_size = api_workgroup_size;
    } else {
       struct gfx10_ngg_info *ngg_info = &info->ngg_info;
-      unsigned min_ngg_workgroup_size = ac_compute_ngg_workgroup_size(
-         ngg_info->hw_max_esverts, ngg_info->max_gsprims, ngg_info->max_out_verts, ngg_info->prim_amp_factor);
+      unsigned min_ngg_workgroup_size =
+         ac_compute_ngg_workgroup_size(ngg_info->hw_max_esverts, ngg_info->max_gsprims,
+                                       ngg_info->max_out_verts, ngg_info->prim_amp_factor);
 
       info->workgroup_size = MAX2(min_ngg_workgroup_size, api_workgroup_size);
    }
@@ -826,12 +861,13 @@ radv_force_disable_vrs(const struct radv_compiler_info *compiler_info, const str
 {
    /* Disable VRS in these cases:
     *
-    * - if the fragment shader reads gl_SampleMaskIn or writes gl_SampleMask and has_vrs_ds_export_bug = true.
-    *   fragmentShadingRateWithShaderSampleMask is set to VK_FALSE when has_vrs_ds_export_bug is present
-    *   because the hardware doesn't properly encode the VRS pixel as part of the SAMPLE_COVERAGE PS VGPR.
-    * - on GFX10.3, if the fragment shader requests a fragment interlock execution mode even if the ordered
-    *   section was optimized out, to consistently implement fragmentShadingRateWithFragmentShaderInterlock =
-    *   VK_FALSE.
+    * - if the fragment shader reads gl_SampleMaskIn or writes gl_SampleMask and
+    * has_vrs_ds_export_bug = true. fragmentShadingRateWithShaderSampleMask is set to VK_FALSE when
+    * has_vrs_ds_export_bug is present because the hardware doesn't properly encode the VRS pixel as
+    * part of the SAMPLE_COVERAGE PS VGPR.
+    * - on GFX10.3, if the fragment shader requests a fragment interlock execution mode even if the
+    * ordered section was optimized out, to consistently implement
+    * fragmentShadingRateWithFragmentShaderInterlock = VK_FALSE.
     */
 
    const bool supports_vrs_with_sample_mask =
@@ -840,23 +876,24 @@ radv_force_disable_vrs(const struct radv_compiler_info *compiler_info, const str
 
    return gfx_state->ms.sample_shading_enable || nir->info.fs.uses_sample_shading ||
           !supports_vrs_with_sample_mask ||
-          (compiler_info->ac->gfx_level == GFX10_3 && (nir->info.fs.sample_interlock_ordered ||
-                                    nir->info.fs.sample_interlock_unordered || nir->info.fs.pixel_interlock_ordered ||
-                                    nir->info.fs.pixel_interlock_unordered));
+          (compiler_info->ac->gfx_level == GFX10_3 &&
+           (nir->info.fs.sample_interlock_ordered || nir->info.fs.sample_interlock_unordered ||
+            nir->info.fs.pixel_interlock_ordered || nir->info.fs.pixel_interlock_unordered));
 }
 
 static void
 gather_shader_info_fs(const struct radv_compiler_info *compiler_info, const nir_shader *nir,
-                      const struct radv_graphics_state_key *gfx_state, struct radv_shader_info *info)
+                      const struct radv_graphics_state_key *gfx_state,
+                      struct radv_shader_info *info)
 {
    enum amd_gfx_level gfx_level = compiler_info->ac->gfx_level;
    info->ps.num_inputs = util_bitcount64(nir->info.inputs_read);
    info->ps.can_discard = nir->info.fs.uses_discard;
-   info->ps.early_fragment_test =
-      nir->info.fs.early_fragment_tests ||
-      (nir->info.fs.early_and_late_fragment_tests && nir->info.fs.depth_layout == FRAG_DEPTH_LAYOUT_NONE &&
-       nir->info.fs.stencil_front_layout == FRAG_STENCIL_LAYOUT_NONE &&
-       nir->info.fs.stencil_back_layout == FRAG_STENCIL_LAYOUT_NONE);
+   info->ps.early_fragment_test = nir->info.fs.early_fragment_tests ||
+                                  (nir->info.fs.early_and_late_fragment_tests &&
+                                   nir->info.fs.depth_layout == FRAG_DEPTH_LAYOUT_NONE &&
+                                   nir->info.fs.stencil_front_layout == FRAG_STENCIL_LAYOUT_NONE &&
+                                   nir->info.fs.stencil_back_layout == FRAG_STENCIL_LAYOUT_NONE);
    info->ps.post_depth_coverage = nir->info.fs.post_depth_coverage;
    info->ps.depth_layout = nir->info.fs.depth_layout;
    info->ps.writes_memory = nir->info.writes_memory;
@@ -867,22 +904,30 @@ gather_shader_info_fs(const struct radv_compiler_info *compiler_info, const nir_
    info->ps.viewport_index_input = nir->info.inputs_read & VARYING_BIT_VIEWPORT;
    info->ps.writes_z = nir->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_DEPTH);
    info->ps.writes_stencil = nir->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_STENCIL);
-   info->ps.writes_sample_mask = nir->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_SAMPLE_MASK);
-   info->ps.reads_sample_mask_in = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_MASK_IN);
+   info->ps.writes_sample_mask =
+      nir->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_SAMPLE_MASK);
+   info->ps.reads_sample_mask_in =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_MASK_IN);
    info->ps.reads_sample_id = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID);
-   info->ps.reads_frag_shading_rate = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_SHADING_RATE);
-   info->ps.reads_front_face = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRONT_FACE) |
-                               BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRONT_FACE_FSIGN);
-   info->ps.reads_barycentric_model = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_PULL_MODEL);
-   info->ps.reads_fully_covered = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FULLY_COVERED);
+   info->ps.reads_frag_shading_rate =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_SHADING_RATE);
+   info->ps.reads_front_face =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRONT_FACE) |
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRONT_FACE_FSIGN);
+   info->ps.reads_barycentric_model =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_PULL_MODEL);
+   info->ps.reads_fully_covered =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FULLY_COVERED);
 
-   bool uses_persp_or_linear_interp = info->ps.reads_persp_center || info->ps.reads_persp_centroid ||
-                                      info->ps.reads_persp_sample || info->ps.reads_linear_center ||
-                                      info->ps.reads_linear_centroid || info->ps.reads_linear_sample;
+   bool uses_persp_or_linear_interp =
+      info->ps.reads_persp_center || info->ps.reads_persp_centroid || info->ps.reads_persp_sample ||
+      info->ps.reads_linear_center || info->ps.reads_linear_centroid ||
+      info->ps.reads_linear_sample;
 
    info->ps.allow_flat_shading =
-      !(uses_persp_or_linear_interp || info->ps.needs_sample_positions || info->ps.reads_frag_shading_rate ||
-        info->ps.writes_memory || nir->info.fs.needs_coarse_quad_helper_invocations ||
+      !(uses_persp_or_linear_interp || info->ps.needs_sample_positions ||
+        info->ps.reads_frag_shading_rate || info->ps.writes_memory ||
+        nir->info.fs.needs_coarse_quad_helper_invocations ||
         info->ps.needs_poly_line_smooth_coverage || info->ps.reads_fully_covered ||
         BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD_XY) ||
         BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD_Z) ||
@@ -895,8 +940,8 @@ gather_shader_info_fs(const struct radv_compiler_info *compiler_info, const nir_
         BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_HELPER_INVOCATION) ||
         BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SUBGROUP_INVOCATION));
 
-   info->ps.pops_is_per_sample =
-      info->ps.pops && (nir->info.fs.sample_interlock_ordered || nir->info.fs.sample_interlock_unordered);
+   info->ps.pops_is_per_sample = info->ps.pops && (nir->info.fs.sample_interlock_ordered ||
+                                                   nir->info.fs.sample_interlock_unordered);
 
    /* From the Vulkan 1.1.129 spec, 26.7. Sample Shading:
     *
@@ -914,7 +959,8 @@ gather_shader_info_fs(const struct radv_compiler_info *compiler_info, const nir_
     *
     * Otherwise, sample shading is considered disabled."
     */
-   info->ps.uses_sample_shading = nir->info.fs.uses_sample_shading || gfx_state->ms.sample_shading_enable;
+   info->ps.uses_sample_shading =
+      nir->info.fs.uses_sample_shading || gfx_state->ms.sample_shading_enable;
    if (nir->info.fs.uses_sample_shading) {
       info->ps.min_sample_shading = 1.0f;
    } else if (gfx_state->ms.sample_shading_enable) {
@@ -939,7 +985,8 @@ gather_shader_info_fs(const struct radv_compiler_info *compiler_info, const nir_
       (gfx_state->ps.stencil_output_needs_epilog && info->ps.writes_stencil) ||
       (gfx_state->ps.sample_mask_output_needs_epilog && info->ps.writes_sample_mask) ||
       (writes_mrt0_alpha &&
-       ((gfx_level >= GFX11 && gfx_state->ms.alpha_to_coverage_unknown && radv_ps_writes_mrtz(info)) ||
+       ((gfx_level >= GFX11 && gfx_state->ms.alpha_to_coverage_unknown &&
+         radv_ps_writes_mrtz(info)) ||
         (gfx_state->ms.alpha_to_coverage_unknown && gfx_state->ms.alpha_to_one_enable)));
 
    if (!info->ps.has_epilog) {
@@ -960,17 +1007,18 @@ gather_shader_info_fs(const struct radv_compiler_info *compiler_info, const nir_
    if (gfx_level >= GFX10_3) {
       info->ps.force_disable_vrs = radv_force_disable_vrs(compiler_info, nir, gfx_state);
 
-      /* Disallow force_vrs when using sample mask or fully covered, as the hardware's sample coverage
-       * and shader rate won't have the correct value.
+      /* Disallow force_vrs when using sample mask or fully covered, as the hardware's sample
+       * coverage and shader rate won't have the correct value.
        */
       bool disallow_due_to_sample_coverage =
          !gfx_state->has_vrs_ds_export_bug &&
-            (nir->info.fs.sample_mask_in_declared || nir->info.fs.sample_mask_out_declared);
+         (nir->info.fs.sample_mask_in_declared || nir->info.fs.sample_mask_out_declared);
 
       /* Do not enable if the PS uses gl_FragCoord because it breaks postprocessing in some games. */
       info->ps.disallow_force_vrs_per_vertex =
          gfx_state->ps.force_vrs_enabled &&
-         (info->ps.can_discard || BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD_XY) ||
+         (info->ps.can_discard ||
+          BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD_XY) ||
           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD_Z) ||
           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_FRAG_COORD_W_RCP) ||
           BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PIXEL_COORD) ||
@@ -993,7 +1041,8 @@ gather_shader_info_rt(const nir_shader *nir, struct radv_shader_info *info)
 
 static void
 gather_shader_info_task(const struct radv_compiler_info *compiler_info, const nir_shader *nir,
-                        const struct radv_shader_stage_key *stage_key, struct radv_shader_info *info)
+                        const struct radv_shader_stage_key *stage_key,
+                        struct radv_shader_info *info)
 {
    info->ms.task_payload_size = nir->info.task_payload_size;
 
@@ -1013,8 +1062,8 @@ gather_shader_info_task(const struct radv_compiler_info *compiler_info, const ni
    /* Task->Mesh dispatch is linear when Y = Z = 1.
     * GFX11 CP can optimize this case with a field in its draw packets.
     */
-   info->cs.linear_taskmesh_dispatch =
-      nir->info.mesh.ts_mesh_dispatch_dimensions[1] == 1 && nir->info.mesh.ts_mesh_dispatch_dimensions[2] == 1;
+   info->cs.linear_taskmesh_dispatch = nir->info.mesh.ts_mesh_dispatch_dimensions[1] == 1 &&
+                                       nir->info.mesh.ts_mesh_dispatch_dimensions[2] == 1;
 
    info->cs.has_query = compiler_info->key.mesh_shader_queries;
 }
@@ -1054,9 +1103,11 @@ radv_get_user_data_0(enum amd_gfx_level gfx_level, struct radv_shader_info *info
       assert(info->stage != MESA_SHADER_MESH);
       return R_00B130_SPI_SHADER_USER_DATA_VS_0;
    case MESA_SHADER_TESS_CTRL:
-      return gfx_level == GFX9 ? R_00B430_SPI_SHADER_USER_DATA_LS_0 : R_00B430_SPI_SHADER_USER_DATA_HS_0;
+      return gfx_level == GFX9 ? R_00B430_SPI_SHADER_USER_DATA_LS_0
+                               : R_00B430_SPI_SHADER_USER_DATA_HS_0;
    case MESA_SHADER_GEOMETRY:
-      return gfx_level == GFX9 ? R_00B330_SPI_SHADER_USER_DATA_ES_0 : R_00B230_SPI_SHADER_USER_DATA_GS_0;
+      return gfx_level == GFX9 ? R_00B330_SPI_SHADER_USER_DATA_ES_0
+                               : R_00B230_SPI_SHADER_USER_DATA_GS_0;
    case MESA_SHADER_FRAGMENT:
       return R_00B030_SPI_SHADER_USER_DATA_PS_0;
    case MESA_SHADER_COMPUTE:
@@ -1074,7 +1125,8 @@ radv_get_user_data_0(enum amd_gfx_level gfx_level, struct radv_shader_info *info
 }
 
 static bool
-radv_is_merged_shader_compiled_separately(enum amd_gfx_level gfx_level, const struct radv_shader_info *info)
+radv_is_merged_shader_compiled_separately(enum amd_gfx_level gfx_level,
+                                          const struct radv_shader_info *info)
 {
    if (gfx_level >= GFX9) {
       switch (info->stage) {
@@ -1098,7 +1150,8 @@ radv_is_merged_shader_compiled_separately(enum amd_gfx_level gfx_level, const st
 }
 
 void
-radv_nir_shader_info_init(mesa_shader_stage stage, mesa_shader_stage next_stage, struct radv_shader_info *info)
+radv_nir_shader_info_init(mesa_shader_stage stage, mesa_shader_stage next_stage,
+                          struct radv_shader_info *info)
 {
    memset(info, 0, sizeof(*info));
 
@@ -1110,8 +1163,9 @@ radv_nir_shader_info_init(mesa_shader_stage stage, mesa_shader_stage next_stage,
 }
 
 void
-radv_nir_shader_info_pass(const struct radv_compiler_info *compiler_info, const struct nir_shader *nir,
-                          const struct radv_shader_layout *layout, const struct radv_shader_stage_key *stage_key,
+radv_nir_shader_info_pass(const struct radv_compiler_info *compiler_info,
+                          const struct nir_shader *nir, const struct radv_shader_layout *layout,
+                          const struct radv_shader_stage_key *stage_key,
                           const struct radv_graphics_state_key *gfx_state, bool consider_force_vrs,
                           struct radv_shader_info *info)
 {
@@ -1121,7 +1175,8 @@ radv_nir_shader_info_pass(const struct radv_compiler_info *compiler_info, const 
       info->loads_dynamic_offsets = true;
 
       /* Independent sets only make sense for graphics stages. */
-      if (layout->independent_sets && (mesa_to_vk_shader_stage(nir->info.stage) & RADV_GRAPHICS_STAGE_BITS))
+      if (layout->independent_sets &&
+          (mesa_to_vk_shader_stage(nir->info.stage) & RADV_GRAPHICS_STAGE_BITS))
          info->loads_dynamic_descriptors_offset_addr = true;
    }
 
@@ -1156,24 +1211,30 @@ radv_nir_shader_info_pass(const struct radv_compiler_info *compiler_info, const 
       /* Per primitive outputs. */
       outinfo->writes_viewport_index_per_primitive = per_prim_mask & VARYING_BIT_VIEWPORT;
       outinfo->writes_layer_per_primitive = per_prim_mask & VARYING_BIT_LAYER;
-      outinfo->writes_primitive_shading_rate_per_primitive = per_prim_mask & VARYING_BIT_PRIMITIVE_SHADING_RATE;
+      outinfo->writes_primitive_shading_rate_per_primitive =
+         per_prim_mask & VARYING_BIT_PRIMITIVE_SHADING_RATE;
       outinfo->export_prim_id_per_primitive = per_prim_mask & VARYING_BIT_PRIMITIVE_ID;
    }
 
    info->needs_draw_id |= BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_DRAW_ID);
-   info->vs.needs_base_instance |= BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BASE_INSTANCE);
-   info->vs.needs_instance_id |= BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_INSTANCE_ID);
+   info->vs.needs_base_instance |=
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_BASE_INSTANCE);
+   info->vs.needs_instance_id |=
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_INSTANCE_ID);
    info->uses_view_index |= BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_VIEW_INDEX);
-   info->uses_invocation_id |= BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_INVOCATION_ID);
+   info->uses_invocation_id |=
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_INVOCATION_ID);
    info->uses_prim_id |= BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PRIMITIVE_ID);
 
    /* Used by compute and mesh shaders. Mesh shaders must always declare this before GFX11. */
-   info->cs.uses_grid_size = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_NUM_WORKGROUPS) ||
-                             (nir->info.stage == MESA_SHADER_MESH && compiler_info->ac->gfx_level < GFX11);
-   info->cs.uses_local_invocation_idx = BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_LOCAL_INVOCATION_INDEX) |
-                                        BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SUBGROUP_ID) |
-                                        BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_NUM_SUBGROUPS) |
-                                        radv_shader_should_clear_lds(compiler_info, nir);
+   info->cs.uses_grid_size =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_NUM_WORKGROUPS) ||
+      (nir->info.stage == MESA_SHADER_MESH && compiler_info->ac->gfx_level < GFX11);
+   info->cs.uses_local_invocation_idx =
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_LOCAL_INVOCATION_INDEX) |
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SUBGROUP_ID) |
+      BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_NUM_SUBGROUPS) |
+      radv_shader_should_clear_lds(compiler_info, nir);
    info->cs.derivative_group = nir->info.derivative_group;
 
    if (nir->info.stage == MESA_SHADER_COMPUTE || nir->info.stage == MESA_SHADER_TASK ||
@@ -1188,7 +1249,8 @@ radv_nir_shader_info_pass(const struct radv_compiler_info *compiler_info, const 
    info->user_data_0 = radv_get_user_data_0(compiler_info->ac->gfx_level, info);
    info->merged_shader_compiled_separately =
       radv_is_merged_shader_compiled_separately(compiler_info->ac->gfx_level, info);
-   info->force_indirect_descriptors = info->merged_shader_compiled_separately || stage_key->indirect_bindable;
+   info->force_indirect_descriptors =
+      info->merged_shader_compiled_separately || stage_key->indirect_bindable;
    info->descriptor_heap = stage_key->descriptor_heap;
 
    switch (nir->info.stage) {
@@ -1232,15 +1294,17 @@ radv_nir_shader_info_pass(const struct radv_compiler_info *compiler_info, const 
    switch (nir->info.stage) {
    case MESA_SHADER_COMPUTE:
    case MESA_SHADER_TASK:
-      info->workgroup_size = ac_compute_cs_workgroup_size(nir->info.workgroup_size, nir->info.workgroup_size_variable,
-                                                          nir->info.cs.num_invocations_per_variable_workgroup);
+      info->workgroup_size =
+         ac_compute_cs_workgroup_size(nir->info.workgroup_size, nir->info.workgroup_size_variable,
+                                      nir->info.cs.num_invocations_per_variable_workgroup);
 
       /* Allow the compiler to assume that the shader always has full subgroups,
        * meaning that the initial EXEC mask is -1 in all waves (all lanes enabled).
        * This assumption is incorrect for internal (meta) shaders because they can use unaligned
        * dispatch.
        */
-      info->cs.uses_full_subgroups = !nir->info.internal && (info->workgroup_size % info->wave_size) == 0;
+      info->cs.uses_full_subgroups =
+         !nir->info.internal && (info->workgroup_size % info->wave_size) == 0;
       break;
    case MESA_SHADER_VERTEX:
       if (info->vs.as_ls || info->vs.as_es || info->is_ngg) {
@@ -1254,9 +1318,9 @@ radv_nir_shader_info_pass(const struct radv_compiler_info *compiler_info, const 
       break;
    case MESA_SHADER_TESS_CTRL:
       if (gfx_state->ts.patch_control_points) {
-         info->workgroup_size =
-            ac_compute_lshs_workgroup_size(compiler_info->ac->gfx_level, MESA_SHADER_TESS_CTRL, info->num_tess_patches,
-                                           gfx_state->ts.patch_control_points, info->tcs.tcs_vertices_out);
+         info->workgroup_size = ac_compute_lshs_workgroup_size(
+            compiler_info->ac->gfx_level, MESA_SHADER_TESS_CTRL, info->num_tess_patches,
+            gfx_state->ts.patch_control_points, info->tcs.tcs_vertices_out);
       } else {
          /* Set the maximum possible value when the workgroup size can't be determined. */
          info->workgroup_size = 256;
@@ -1308,7 +1372,8 @@ radv_nir_shader_info_pass(const struct radv_compiler_info *compiler_info, const 
 }
 
 static void
-clamp_gsprims_to_esverts(unsigned *max_gsprims, unsigned max_esverts, unsigned min_verts_per_prim, bool use_adjacency)
+clamp_gsprims_to_esverts(unsigned *max_gsprims, unsigned max_esverts, unsigned min_verts_per_prim,
+                         bool use_adjacency)
 {
    unsigned max_reuse = max_esverts - min_verts_per_prim;
    if (use_adjacency)
@@ -1317,7 +1382,8 @@ clamp_gsprims_to_esverts(unsigned *max_gsprims, unsigned max_esverts, unsigned m
 }
 
 static unsigned
-radv_get_num_input_vertices(const struct radv_shader_info *es_info, const struct radv_shader_info *gs_info)
+radv_get_num_input_vertices(const struct radv_shader_info *es_info,
+                            const struct radv_shader_info *gs_info)
 {
    if (gs_info) {
       return gs_info->gs.vertices_in;
@@ -1335,7 +1401,8 @@ radv_get_num_input_vertices(const struct radv_shader_info *es_info, const struct
 }
 
 static unsigned
-radv_get_pre_rast_input_topology(const struct radv_shader_info *es_info, const struct radv_shader_info *gs_info)
+radv_get_pre_rast_input_topology(const struct radv_shader_info *es_info,
+                                 const struct radv_shader_info *gs_info)
 {
    if (gs_info) {
       return gs_info->gs.input_prim;
@@ -1353,7 +1420,8 @@ radv_get_pre_rast_input_topology(const struct radv_shader_info *es_info, const s
 }
 
 static unsigned
-gfx10_get_ngg_vert_prim_lds_size(const struct radv_shader_info *es_info, const struct radv_shader_info *gs_info,
+gfx10_get_ngg_vert_prim_lds_size(const struct radv_shader_info *es_info,
+                                 const struct radv_shader_info *gs_info,
                                  const struct gfx10_ngg_info *ngg_info)
 {
    if (gs_info) {
@@ -1380,9 +1448,10 @@ gfx10_get_ngg_info(const struct radv_compiler_info *compiler_info, struct radv_s
    const unsigned gs_vertices_out = gs_info ? gs_info->gs.vertices_out : 0;
    ac_ngg_subgroup_info info;
 
-   ac_ngg_compute_subgroup_info(gfx_level, es_info->stage, !!gs_info, input_prim, gs_vertices_out, gs_num_invocations,
-                                128, 256, stage_info->wave_size, es_info->esgs_itemsize,
-                                stage_info->ngg_lds_vertex_size, stage_info->ngg_lds_scratch_size, false, 0, &info);
+   ac_ngg_compute_subgroup_info(gfx_level, es_info->stage, !!gs_info, input_prim, gs_vertices_out,
+                                gs_num_invocations, 128, 256, stage_info->wave_size,
+                                es_info->esgs_itemsize, stage_info->ngg_lds_vertex_size,
+                                stage_info->ngg_lds_scratch_size, false, 0, &info);
 
    out->hw_max_esverts = info.hw_max_esverts;
    out->max_gsprims = info.max_gsprims;
@@ -1393,10 +1462,12 @@ gfx10_get_ngg_info(const struct radv_compiler_info *compiler_info, struct radv_s
    out->prim_amp_factor = gs_info ? gs_info->gs.vertices_out : 1;
 
    const struct radv_shader_info *rinfo = gs_info ? gs_info : es_info;
-   out->lds_size = rinfo->ngg_lds_scratch_size + gfx10_get_ngg_vert_prim_lds_size(es_info, gs_info, out);
+   out->lds_size =
+      rinfo->ngg_lds_scratch_size + gfx10_get_ngg_vert_prim_lds_size(es_info, gs_info, out);
 
-   unsigned workgroup_size = ac_compute_ngg_workgroup_size(info.hw_max_esverts, info.max_gsprims * gs_num_invocations,
-                                                           info.max_out_verts, out->prim_amp_factor);
+   unsigned workgroup_size =
+      ac_compute_ngg_workgroup_size(info.hw_max_esverts, info.max_gsprims * gs_num_invocations,
+                                    info.max_out_verts, out->prim_amp_factor);
    if (gs_info) {
       gs_info->workgroup_size = workgroup_size;
    }
@@ -1415,21 +1486,23 @@ gfx10_ngg_set_esgs_ring_itemsize(struct radv_shader_info *es_info, struct radv_s
 }
 
 static void
-radv_determine_ngg_settings(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *ngg_stage,
-                            struct radv_shader_stage *fs_stage, const struct radv_graphics_state_key *gfx_state)
+radv_determine_ngg_settings(const struct radv_compiler_info *compiler_info,
+                            struct radv_shader_stage *ngg_stage, struct radv_shader_stage *fs_stage,
+                            const struct radv_graphics_state_key *gfx_state)
 {
    uint64_t ps_inputs_read;
 
    assert(ngg_stage->info.is_ngg);
    assert(ngg_stage->stage != MESA_SHADER_TESS_EVAL || !ngg_stage->info.tes.as_es);
-   assert(ngg_stage->stage != MESA_SHADER_VERTEX || (!ngg_stage->info.tes.as_es && !ngg_stage->info.vs.as_ls));
+   assert(ngg_stage->stage != MESA_SHADER_VERTEX ||
+          (!ngg_stage->info.tes.as_es && !ngg_stage->info.vs.as_ls));
    assert(!fs_stage || fs_stage->stage == MESA_SHADER_FRAGMENT);
 
    if (fs_stage) {
       ps_inputs_read = fs_stage->nir->info.inputs_read;
    } else {
-      /* Rely on the number of VS/TES/GS outputs when the FS is unknown (for fast-link or unlinked ESO)
-       * because this should be a good approximation of the number of FS inputs.
+      /* Rely on the number of VS/TES/GS outputs when the FS is unknown (for fast-link or unlinked
+       * ESO) because this should be a good approximation of the number of FS inputs.
        */
       ps_inputs_read = ngg_stage->nir->info.outputs_written;
 
@@ -1439,18 +1512,21 @@ radv_determine_ngg_settings(const struct radv_compiler_info *compiler_info, stru
 
    unsigned num_vertices_per_prim = 0;
    if (ngg_stage->stage == MESA_SHADER_VERTEX) {
-      num_vertices_per_prim = radv_get_num_vertices_per_prim(compiler_info->ac->gfx_level, gfx_state);
+      num_vertices_per_prim =
+         radv_get_num_vertices_per_prim(compiler_info->ac->gfx_level, gfx_state);
    } else if (ngg_stage->stage == MESA_SHADER_TESS_EVAL) {
-      num_vertices_per_prim = ngg_stage->nir->info.tess.point_mode                                   ? 1
-                              : ngg_stage->nir->info.tess._primitive_mode == TESS_PRIMITIVE_ISOLINES ? 2
-                                                                                                     : 3;
+      num_vertices_per_prim = ngg_stage->nir->info.tess.point_mode ? 1
+                              : ngg_stage->nir->info.tess._primitive_mode == TESS_PRIMITIVE_ISOLINES
+                                 ? 2
+                                 : 3;
    } else {
       assert(ngg_stage->stage == MESA_SHADER_GEOMETRY);
       num_vertices_per_prim = mesa_vertices_per_prim(ngg_stage->nir->info.gs.output_primitive);
    }
 
-   ngg_stage->info.has_ngg_culling = radv_consider_culling(compiler_info, ngg_stage->nir, ps_inputs_read,
-                                                           num_vertices_per_prim, &ngg_stage->info, gfx_state);
+   ngg_stage->info.has_ngg_culling =
+      radv_consider_culling(compiler_info, ngg_stage->nir, ps_inputs_read, num_vertices_per_prim,
+                            &ngg_stage->info, gfx_state);
 
    if (ngg_stage->stage != MESA_SHADER_GEOMETRY) {
       nir_function_impl *impl = nir_shader_get_entrypoint(ngg_stage->nir);
@@ -1469,42 +1545,54 @@ radv_determine_ngg_settings(const struct radv_compiler_info *compiler_info, stru
        * - vertex indices are packed into 1 VGPR to be passed as-is to the prim export
        * - Navi23 and later chips can optionally skip the gs_alloc_req message
        *
-       * If switching NGG passthrough on/off leads to unnecessary context rolls, we should stop using it.
+       * If switching NGG passthrough on/off leads to unnecessary context rolls, we should stop
+       * using it.
        */
-      ngg_stage->info.is_ngg_passthrough = !ngg_stage->info.has_ngg_culling && !gfx_state->rs.rasterizer_discard;
+      ngg_stage->info.is_ngg_passthrough =
+         !ngg_stage->info.has_ngg_culling && !gfx_state->rs.rasterizer_discard;
    }
 }
 
 static void
-radv_link_shaders_info(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stages,
+radv_link_shaders_info(const struct radv_compiler_info *compiler_info,
+                       struct radv_shader_stage *stages,
                        const struct radv_graphics_state_key *gfx_state)
 {
-   struct radv_shader_stage *vs_stage = stages[MESA_SHADER_VERTEX].nir ? &stages[MESA_SHADER_VERTEX] : NULL;
-   struct radv_shader_stage *tcs_stage = stages[MESA_SHADER_TESS_CTRL].nir ? &stages[MESA_SHADER_TESS_CTRL] : NULL;
-   struct radv_shader_stage *tes_stage = stages[MESA_SHADER_TESS_EVAL].nir ? &stages[MESA_SHADER_TESS_EVAL] : NULL;
-   struct radv_shader_stage *gs_stage = stages[MESA_SHADER_GEOMETRY].nir ? &stages[MESA_SHADER_GEOMETRY] : NULL;
-   struct radv_shader_stage *ms_stage = stages[MESA_SHADER_MESH].nir ? &stages[MESA_SHADER_MESH] : NULL;
-   struct radv_shader_stage *fs_stage = stages[MESA_SHADER_FRAGMENT].nir ? &stages[MESA_SHADER_FRAGMENT] : NULL;
+   struct radv_shader_stage *vs_stage =
+      stages[MESA_SHADER_VERTEX].nir ? &stages[MESA_SHADER_VERTEX] : NULL;
+   struct radv_shader_stage *tcs_stage =
+      stages[MESA_SHADER_TESS_CTRL].nir ? &stages[MESA_SHADER_TESS_CTRL] : NULL;
+   struct radv_shader_stage *tes_stage =
+      stages[MESA_SHADER_TESS_EVAL].nir ? &stages[MESA_SHADER_TESS_EVAL] : NULL;
+   struct radv_shader_stage *gs_stage =
+      stages[MESA_SHADER_GEOMETRY].nir ? &stages[MESA_SHADER_GEOMETRY] : NULL;
+   struct radv_shader_stage *ms_stage =
+      stages[MESA_SHADER_MESH].nir ? &stages[MESA_SHADER_MESH] : NULL;
+   struct radv_shader_stage *fs_stage =
+      stages[MESA_SHADER_FRAGMENT].nir ? &stages[MESA_SHADER_FRAGMENT] : NULL;
    struct radv_shader_stage *es_stage = tes_stage && tes_stage->info.tes.as_es ? tes_stage
                                         : vs_stage && vs_stage->info.vs.as_es  ? vs_stage
                                                                                : NULL;
-   struct radv_shader_stage *prerast_stage = ms_stage                                  ? ms_stage
-                                             : gs_stage                                ? gs_stage
-                                             : tes_stage && !tes_stage->info.tes.as_es ? tes_stage
-                                             : vs_stage && !vs_stage->info.vs.as_es && !vs_stage->info.vs.as_ls
-                                                ? vs_stage
-                                                : NULL;
-   struct radv_shader_stage *ngg_stage = prerast_stage && prerast_stage->info.is_ngg ? prerast_stage : NULL;
+   struct radv_shader_stage *prerast_stage =
+      ms_stage                                                           ? ms_stage
+      : gs_stage                                                         ? gs_stage
+      : tes_stage && !tes_stage->info.tes.as_es                          ? tes_stage
+      : vs_stage && !vs_stage->info.vs.as_es && !vs_stage->info.vs.as_ls ? vs_stage
+                                                                         : NULL;
+   struct radv_shader_stage *ngg_stage =
+      prerast_stage && prerast_stage->info.is_ngg ? prerast_stage : NULL;
 
    /* Export primitive ID and clip/cull distances if read by the FS, or export unconditionally when
     * the next stage is unknown (with graphics pipeline library).
     */
-   if (prerast_stage && (prerast_stage->info.next_stage == MESA_SHADER_FRAGMENT ||
-                         !(gfx_state->lib_flags & VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT))) {
+   if (prerast_stage &&
+       (prerast_stage->info.next_stage == MESA_SHADER_FRAGMENT ||
+        !(gfx_state->lib_flags & VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT))) {
       const bool ps_prim_id_in = !fs_stage || fs_stage->info.ps.prim_id_input;
       const bool ps_clip_dists_in = !fs_stage || !!fs_stage->info.ps.input_clips_culls_mask;
 
-      radv_set_vs_output_param(compiler_info->ac->gfx_level, prerast_stage, gfx_state, ps_prim_id_in, ps_clip_dists_in);
+      radv_set_vs_output_param(compiler_info->ac->gfx_level, prerast_stage, gfx_state,
+                               ps_prim_id_in, ps_clip_dists_in);
    }
 
    if (prerast_stage && !ms_stage) {
@@ -1550,19 +1638,22 @@ radv_link_shaders_info(const struct radv_compiler_info *compiler_info, struct ra
             vs_stage->info.vs.tcs_in_out_eq =
                compiler_info->ac->gfx_level >= GFX9 &&
                gfx_state->ts.patch_control_points == tcs_stage->info.tcs.tcs_vertices_out &&
-               vs_stage->nir->info.float_controls_execution_mode == tcs_stage->nir->info.float_controls_execution_mode;
+               vs_stage->nir->info.float_controls_execution_mode ==
+                  tcs_stage->nir->info.float_controls_execution_mode;
 
             if (vs_stage->info.vs.tcs_in_out_eq) {
                vs_stage->info.vs.tcs_inputs_via_temp =
                   vs_stage->nir->info.outputs_written &
-                  ~(vs_stage->nir->info.outputs_read_indirectly | vs_stage->nir->info.outputs_written_indirectly) &
+                  ~(vs_stage->nir->info.outputs_read_indirectly |
+                    vs_stage->nir->info.outputs_written_indirectly) &
                   tcs_stage->nir->info.tess.tcs_same_invocation_inputs_read;
                vs_stage->info.vs.tcs_inputs_via_lds =
                   tcs_stage->nir->info.tess.tcs_cross_invocation_inputs_read |
                   (tcs_stage->nir->info.tess.tcs_same_invocation_inputs_read &
                    tcs_stage->nir->info.inputs_read_indirectly) |
                   (tcs_stage->nir->info.tess.tcs_same_invocation_inputs_read &
-                   (vs_stage->nir->info.outputs_read_indirectly | vs_stage->nir->info.outputs_written_indirectly));
+                   (vs_stage->nir->info.outputs_read_indirectly |
+                    vs_stage->nir->info.outputs_written_indirectly));
             }
          }
       }
@@ -1592,7 +1683,8 @@ radv_nir_shader_info_merge(const struct radv_shader_stage *src, struct radv_shad
 
    dst_info->loads_push_constants |= src_info->loads_push_constants;
    dst_info->loads_dynamic_offsets |= src_info->loads_dynamic_offsets;
-   dst_info->loads_dynamic_descriptors_offset_addr |= src_info->loads_dynamic_descriptors_offset_addr;
+   dst_info->loads_dynamic_descriptors_offset_addr |=
+      src_info->loads_dynamic_descriptors_offset_addr;
    dst_info->desc_set_used_mask |= src_info->desc_set_used_mask;
    dst_info->uses_view_index |= src_info->uses_view_index;
    dst_info->uses_prim_id |= src_info->uses_prim_id;
@@ -1616,7 +1708,8 @@ radv_nir_shader_info_merge(const struct radv_shader_stage *src, struct radv_shad
 
 void
 radv_nir_shader_info_link(const struct radv_compiler_info *compiler_info,
-                          const struct radv_graphics_state_key *gfx_state, struct radv_shader_stage *stages)
+                          const struct radv_graphics_state_key *gfx_state,
+                          struct radv_shader_stage *stages)
 {
    radv_link_shaders_info(compiler_info, stages, gfx_state);
 
@@ -1627,8 +1720,10 @@ radv_nir_shader_info_link(const struct radv_compiler_info *compiler_info,
       }
 
       /* Merge shader info for VS+GS or TES+GS. */
-      if ((stages[MESA_SHADER_VERTEX].nir || stages[MESA_SHADER_TESS_EVAL].nir) && stages[MESA_SHADER_GEOMETRY].nir) {
-         mesa_shader_stage pre_stage = stages[MESA_SHADER_TESS_EVAL].nir ? MESA_SHADER_TESS_EVAL : MESA_SHADER_VERTEX;
+      if ((stages[MESA_SHADER_VERTEX].nir || stages[MESA_SHADER_TESS_EVAL].nir) &&
+          stages[MESA_SHADER_GEOMETRY].nir) {
+         mesa_shader_stage pre_stage =
+            stages[MESA_SHADER_TESS_EVAL].nir ? MESA_SHADER_TESS_EVAL : MESA_SHADER_VERTEX;
 
          radv_nir_shader_info_merge(&stages[pre_stage], &stages[MESA_SHADER_GEOMETRY]);
       }

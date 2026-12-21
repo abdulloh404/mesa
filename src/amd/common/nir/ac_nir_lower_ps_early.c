@@ -58,21 +58,17 @@ get_baryc_var(nir_builder *b, nir_intrinsic_op baryc_op, enum glsl_interp_mode m
       }
    case nir_intrinsic_load_barycentric_centroid:
       if (mode == INTERP_MODE_NOPERSPECTIVE) {
-         return get_baryc_var_common(b, s->options->sample_shading ||
-                                     s->centroid_to_pixel, &s->linear_centroid,
-                                     "linear_centroid");
+         return get_baryc_var_common(b, s->options->sample_shading || s->centroid_to_pixel,
+                                     &s->linear_centroid, "linear_centroid");
       } else {
-         return get_baryc_var_common(b, s->options->sample_shading ||
-                                     s->centroid_to_pixel, &s->persp_centroid,
-                                     "persp_centroid");
+         return get_baryc_var_common(b, s->options->sample_shading || s->centroid_to_pixel,
+                                     &s->persp_centroid, "persp_centroid");
       }
    case nir_intrinsic_load_barycentric_sample:
       if (mode == INTERP_MODE_NOPERSPECTIVE) {
-         return get_baryc_var_common(b, s->sample_to_pixel, &s->linear_sample,
-                                     "linear_sample");
+         return get_baryc_var_common(b, s->sample_to_pixel, &s->linear_sample, "linear_sample");
       } else {
-         return get_baryc_var_common(b, s->sample_to_pixel, &s->persp_sample,
-                                     "persp_sample");
+         return get_baryc_var_common(b, s->sample_to_pixel, &s->persp_sample, "persp_sample");
       }
    default:
       return NULL;
@@ -96,14 +92,16 @@ init_interp_param(nir_builder *b, lower_ps_early_state *s)
    if (s->options->sample_shading) {
       set_interp_vars(b, nir_load_barycentric_sample(b, 32, .interp_mode = INTERP_MODE_SMOOTH),
                       s->persp_center, s->persp_centroid);
-      set_interp_vars(b, nir_load_barycentric_sample(b, 32, .interp_mode = INTERP_MODE_NOPERSPECTIVE),
+      set_interp_vars(b,
+                      nir_load_barycentric_sample(b, 32, .interp_mode = INTERP_MODE_NOPERSPECTIVE),
                       s->linear_center, s->linear_centroid);
    }
 
    if (s->options->msaa_disabled) {
       set_interp_vars(b, nir_load_barycentric_pixel(b, 32, .interp_mode = INTERP_MODE_SMOOTH),
                       s->persp_sample, s->persp_centroid);
-      set_interp_vars(b, nir_load_barycentric_pixel(b, 32, .interp_mode = INTERP_MODE_NOPERSPECTIVE),
+      set_interp_vars(b,
+                      nir_load_barycentric_pixel(b, 32, .interp_mode = INTERP_MODE_NOPERSPECTIVE),
                       s->linear_sample, s->linear_centroid);
    }
 }
@@ -111,8 +109,8 @@ init_interp_param(nir_builder *b, lower_ps_early_state *s)
 static bool
 rewrite_ps_load_barycentric(nir_builder *b, nir_intrinsic_instr *intrin, lower_ps_early_state *s)
 {
-   nir_variable *baryc_var = get_baryc_var(b, intrin->intrinsic,
-                                           nir_intrinsic_interp_mode(intrin), s);
+   nir_variable *baryc_var =
+      get_baryc_var(b, intrin->intrinsic, nir_intrinsic_interp_mode(intrin), s);
    if (!baryc_var)
       return false;
 
@@ -179,9 +177,8 @@ optimize_lower_ps_outputs(nir_builder *b, nir_intrinsic_instr *intrin, lower_ps_
       } else {
          nir_def *ref = nir_load_alpha_reference_amd(b);
          ref = nir_convert_to_bit_size(b, ref, nir_type_float, value->bit_size);
-         nir_def *alpha = s->options->alpha_to_one ?
-                             nir_imm_floatN_t(b, 1, value->bit_size) :
-                             nir_channel(b, value, 3 - component);
+         nir_def *alpha = s->options->alpha_to_one ? nir_imm_floatN_t(b, 1, value->bit_size)
+                                                   : nir_channel(b, value, 3 - component);
          nir_def *cond = nir_compare_func(b, s->options->alpha_func, alpha, ref);
          nir_discard_if(b, nir_inot(b, cond));
       }
@@ -225,7 +222,7 @@ optimize_lower_ps_outputs(nir_builder *b, nir_intrinsic_instr *intrin, lower_ps_
 
    /* Replace disabled channels in a non-contiguous writemask with undef. */
    if (!util_is_power_of_two_nonzero(writemask + 1)) {
-      u_foreach_bit(i, BITFIELD_MASK(num_components) & ~writemask) {
+      u_foreach_bit (i, BITFIELD_MASK(num_components) & ~writemask) {
          value = nir_vector_insert_imm(b, value, nir_undef(b, 1, value->bit_size), i);
          progress = true;
       }
@@ -309,23 +306,18 @@ fbfetch_color_buffer0(nir_builder *b, lower_ps_early_state *s)
       sample_id = nir_load_sample_id(b);
 
       if (s->options->fbfetch_apply_fmask) {
-         nir_def *fmask =
-            nir_bindless_image_fragment_mask_load_amd(
-               b, nir_load_fbfetch_image_fmask_desc_amd(b), coords,
-               .image_dim = dim,
-               .image_array = s->options->fbfetch_layered,
-               .access = ACCESS_CAN_REORDER);
+         nir_def *fmask = nir_bindless_image_fragment_mask_load_amd(
+            b, nir_load_fbfetch_image_fmask_desc_amd(b), coords, .image_dim = dim,
+            .image_array = s->options->fbfetch_layered, .access = ACCESS_CAN_REORDER);
          sample_id = nir_ubfe(b, fmask, nir_ishl_imm(b, sample_id, 2), nir_imm_int(b, 3));
       }
    } else {
       sample_id = zero;
    }
 
-   return nir_bindless_image_load(b, 4, 32, nir_load_fbfetch_image_desc_amd(b), coords, sample_id,
-                                  zero,
-                                  .image_dim = dim,
-                                  .image_array = s->options->fbfetch_layered,
-                                  .access = ACCESS_CAN_REORDER);
+   return nir_bindless_image_load(
+      b, 4, 32, nir_load_fbfetch_image_desc_amd(b), coords, sample_id, zero, .image_dim = dim,
+      .image_array = s->options->fbfetch_layered, .access = ACCESS_CAN_REORDER);
 }
 
 static bool
@@ -333,8 +325,7 @@ lower_color_inputs_to_load_color01(nir_builder *b, nir_intrinsic_instr *intr)
 {
    nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
 
-   if (sem.location != VARYING_SLOT_COL0 &&
-       sem.location != VARYING_SLOT_COL1)
+   if (sem.location != VARYING_SLOT_COL0 && sem.location != VARYING_SLOT_COL1)
       return false;
 
    nir_def *load = NULL;
@@ -392,7 +383,8 @@ lower_ps_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       break;
    case nir_intrinsic_load_front_face_fsign:
       if (s->options->force_front_face) {
-         nir_def_replace(&intrin->def, nir_imm_float(b, s->options->force_front_face == 1 ? 1 : -1));
+         nir_def_replace(&intrin->def,
+                         nir_imm_float(b, s->options->force_front_face == 1 ? 1 : -1));
          return true;
       } else if (s->options->has_front_face_select) {
          /* 0=sysval, 1=front, -1=back */
@@ -412,10 +404,11 @@ lower_ps_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
          return false;
       } else {
          /* We have to use the alternative way to get sample_pos. */
-         nir_def *num_samples = s->options->load_sample_positions_always_loads_current_ones ?
-                                   nir_undef(b, 1, 32) : nir_load_rasterization_samples_amd(b);
-         nir_def_replace(&intrin->def, nir_load_sample_positions_amd(b, 32, nir_load_sample_id(b),
-                                                                     num_samples));
+         nir_def *num_samples = s->options->load_sample_positions_always_loads_current_ones
+                                   ? nir_undef(b, 1, 32)
+                                   : nir_load_rasterization_samples_amd(b);
+         nir_def_replace(&intrin->def,
+                         nir_load_sample_positions_amd(b, 32, nir_load_sample_id(b), num_samples));
       }
       return true;
    case nir_intrinsic_load_sample_id:
@@ -425,9 +418,8 @@ lower_ps_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       }
       return false;
    case nir_intrinsic_load_barycentric_at_offset:
-      nir_def_replace(&intrin->def,
-                      lower_load_barycentric_at_offset(b, intrin->src[0].ssa,
-                                                       nir_intrinsic_interp_mode(intrin)));
+      nir_def_replace(&intrin->def, lower_load_barycentric_at_offset(
+                                       b, intrin->src[0].ssa, nir_intrinsic_interp_mode(intrin)));
       return true;
    case nir_intrinsic_load_barycentric_at_sample: {
       unsigned mode = nir_intrinsic_interp_mode(intrin);
@@ -449,8 +441,9 @@ lower_ps_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
        * always loads the sample positions that are currently set in the rasterizer state
        * even if MSAA is disabled.
        */
-      nir_def *num_samples = s->options->load_sample_positions_always_loads_current_ones ?
-                                nir_undef(b, 1, 32) : nir_load_rasterization_samples_amd(b);
+      nir_def *num_samples = s->options->load_sample_positions_always_loads_current_ones
+                                ? nir_undef(b, 1, 32)
+                                : nir_load_rasterization_samples_amd(b);
       nir_def *sample_pos = nir_load_sample_positions_amd(b, 32, sample_id, num_samples);
       sample_pos = nir_fadd_imm(b, sample_pos, -0.5f);
 
@@ -469,8 +462,7 @@ lower_ps_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
          nir_pop_if(b, NULL);
          nir_def_replace(&intrin->def, nir_if_phi(b, pixel, at_sample));
       } else {
-         nir_def_replace(&intrin->def,
-                         lower_load_barycentric_at_offset(b, sample_pos, mode));
+         nir_def_replace(&intrin->def, lower_load_barycentric_at_offset(b, sample_pos, mode));
       }
       return true;
    }
@@ -526,11 +518,10 @@ ac_nir_lower_ps_early(nir_shader *nir, const ac_nir_lower_ps_early_options *opti
    /* Don't gather shader_info. Just gather the single thing we want to know. */
    nir_shader_intrinsics_pass(nir, gather_info, nir_metadata_all, &state);
 
-   bool progress = nir_shader_intrinsics_pass(nir, lower_ps_intrinsic,
-                                              nir_metadata_none, &state);
+   bool progress = nir_shader_intrinsics_pass(nir, lower_ps_intrinsic, nir_metadata_none, &state);
 
-   if (state.persp_center || state.persp_centroid || state.persp_sample ||
-       state.linear_center || state.linear_centroid || state.linear_sample) {
+   if (state.persp_center || state.persp_centroid || state.persp_sample || state.linear_center ||
+       state.linear_centroid || state.linear_sample) {
       assert(progress);
 
       /* This must be after lower_ps_intrinsic. */

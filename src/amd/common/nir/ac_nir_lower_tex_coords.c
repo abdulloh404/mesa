@@ -35,16 +35,15 @@
  * the selcoords major axis.
  */
 static void
-build_cube_select(nir_builder *b, nir_def *ma, nir_def *id, nir_def *deriv,
-                  nir_def **out_ma, nir_def **out_sc, nir_def **out_tc)
+build_cube_select(nir_builder *b, nir_def *ma, nir_def *id, nir_def *deriv, nir_def **out_ma,
+                  nir_def **out_sc, nir_def **out_tc)
 {
    nir_def *deriv_x = nir_channel(b, deriv, 0);
    nir_def *deriv_y = nir_channel(b, deriv, 1);
    nir_def *deriv_z = nir_channel(b, deriv, 2);
 
    nir_def *is_ma_positive = nir_fge_imm(b, ma, 0.0);
-   nir_def *sgn_ma =
-      nir_bcsel(b, is_ma_positive, nir_imm_float(b, 1.0), nir_imm_float(b, -1.0));
+   nir_def *sgn_ma = nir_bcsel(b, is_ma_positive, nir_imm_float(b, 1.0), nir_imm_float(b, -1.0));
    nir_def *neg_sgn_ma = nir_fneg(b, sgn_ma);
 
    nir_def *face_id_half = nir_fmul_imm(b, id, 0.5);
@@ -104,8 +103,8 @@ prepare_cube_coords(nir_builder *b, nir_tex_instr *tex, nir_def **coord, nir_src
    if (tex->is_array && coords[3]) {
       uint32_t old_fp_math_ctrl = b->fp_math_ctrl;
       b->fp_math_ctrl |= nir_fp_preserve_inf;
-      coords[3] = nir_fclamp(b, coords[3], nir_imm_float(b, 0.0f),
-                             nir_imm_float(b, (float)(8192 / 6 - 1)));
+      coords[3] =
+         nir_fclamp(b, coords[3], nir_imm_float(b, 0.0f), nir_imm_float(b, (float)(8192 / 6 - 1)));
       b->fp_math_ctrl = old_fp_math_ctrl;
    }
 
@@ -233,7 +232,8 @@ typedef struct {
    nir_intrinsic_instr *load;
 } coord_info;
 
-static bool can_move_coord(nir_scalar scalar, coord_info *info, nir_block *toplevel_block, bool txd)
+static bool
+can_move_coord(nir_scalar scalar, coord_info *info, nir_block *toplevel_block, bool txd)
 {
    if (scalar.def->bit_size != 32)
       return false;
@@ -305,16 +305,19 @@ instr_needs_move(nir_cursor cursor, nir_instr *instr)
       return false;
 
    switch (cursor.option) {
-   case nir_cursor_before_block: return true;
-   case nir_cursor_after_block: return false;
+   case nir_cursor_before_block:
+      return true;
+   case nir_cursor_after_block:
+      return false;
    case nir_cursor_before_instr:
    case nir_cursor_after_instr:
-      foreach_list_typed_from(nir_instr, other, node, &(block)->instr_list, &cursor.instr->node) {
+      foreach_list_typed_from (nir_instr, other, node, &(block)->instr_list, &cursor.instr->node) {
          if (instr == other)
             return true;
       }
       return false;
-   default: UNREACHABLE("unhandled cursor mode");
+   default:
+      UNREACHABLE("unhandled cursor mode");
    }
 }
 
@@ -350,8 +353,9 @@ build_coordinate(struct move_tex_coords_state *state, nir_scalar scalar, coord_i
    return nir_mov_scalar(b, scalar);
 }
 
-static bool can_optimize_txd(nir_shader *shader, struct loop_if_state *loop_if, nir_tex_instr *tex,
-                             bool *need_strict_wqm_coord)
+static bool
+can_optimize_txd(nir_shader *shader, struct loop_if_state *loop_if, nir_tex_instr *tex,
+                 bool *need_strict_wqm_coord)
 {
    nir_instr *ddxy_instrs[NIR_MAX_VEC_COMPONENTS * 2];
    unsigned size = nir_tex_parse_txd_coords(shader, tex, ddxy_instrs);
@@ -373,7 +377,8 @@ static bool can_optimize_txd(nir_shader *shader, struct loop_if_state *loop_if, 
    return true;
 }
 
-static bool optimize_txd(nir_tex_instr *tex)
+static bool
+optimize_txd(nir_tex_instr *tex)
 {
    if (tex->op == nir_texop_txd) {
       tex->op = nir_texop_tex;
@@ -501,8 +506,9 @@ move_ddxy(struct move_tex_coords_state *state, nir_function_impl *impl, nir_intr
    return true;
 }
 
-static bool move_coords_from_divergent_cf(struct move_tex_coords_state *state,
-                                          struct loop_if_state *loop_if, struct exec_list *cf_list)
+static bool
+move_coords_from_divergent_cf(struct move_tex_coords_state *state, struct loop_if_state *loop_if,
+                              struct exec_list *cf_list)
 {
    nir_function_impl *impl = state->toplevel_b.impl;
    nir_shader *shader = impl->function->shader;
@@ -600,9 +606,8 @@ ac_nir_lower_tex_coords(nir_shader *nir, const ac_nir_lower_tex_coords_options *
 
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
       nir_function_impl *impl = nir_shader_get_entrypoint(nir);
-      nir_metadata_require(
-         impl, nir_metadata_divergence | nir_metadata_dominance | nir_metadata_instr_index |
-               nir_metadata_block_index);
+      nir_metadata_require(impl, nir_metadata_divergence | nir_metadata_dominance |
+                                    nir_metadata_instr_index | nir_metadata_block_index);
 
       struct move_tex_coords_state state;
       state.toplevel_b = nir_builder_create(impl);
@@ -616,8 +621,8 @@ ac_nir_lower_tex_coords(nir_shader *nir, const ac_nir_lower_tex_coords_options *
       progress |= nir_progress(impl_progress, impl, nir_metadata_control_flow);
    }
 
-   progress |= nir_shader_instructions_pass(
-      nir, lower_tex, nir_metadata_control_flow, (void *)options);
+   progress |=
+      nir_shader_instructions_pass(nir, lower_tex, nir_metadata_control_flow, (void *)options);
 
    return progress;
 }

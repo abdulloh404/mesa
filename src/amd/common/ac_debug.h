@@ -7,16 +7,16 @@
 #ifndef AC_DEBUG_H
 #define AC_DEBUG_H
 
-#include "amd_family.h"
 #include "ac_gpu_info.h"
+#include "amd_family.h"
 
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 
-#define AC_ENCODE_TRACE_POINT(id) (0xcafe0000 | ((id)&0xffff))
-#define AC_IS_TRACE_POINT(x)      (((x)&0xcafe0000) == 0xcafe0000)
-#define AC_GET_TRACE_POINT_ID(x)  ((x)&0xffff)
+#define AC_ENCODE_TRACE_POINT(id) (0xcafe0000 | ((id) & 0xffff))
+#define AC_IS_TRACE_POINT(x)      (((x) & 0xcafe0000) == 0xcafe0000)
+#define AC_GET_TRACE_POINT_ID(x)  ((x) & 0xffff)
 
 #define AC_MAX_WAVES_PER_CHIP (64 * 40)
 
@@ -65,16 +65,13 @@ const struct si_reg *ac_find_register(enum amd_gfx_level gfx_level, enum radeon_
                                       unsigned offset);
 const char *ac_get_register_name(enum amd_gfx_level gfx_level, enum radeon_family family,
                                  unsigned offset);
-bool ac_register_exists(enum amd_gfx_level gfx_level, enum radeon_family family,
-                        unsigned offset);
+bool ac_register_exists(enum amd_gfx_level gfx_level, enum radeon_family family, unsigned offset);
 bool ac_vm_fault_occurred(enum amd_gfx_level gfx_level, uint64_t *old_dmesg_timestamp,
-                         uint64_t *out_addr);
+                          uint64_t *out_addr);
 char *ac_get_umr_waves(const struct radeon_info *info, enum amd_ip_type ring);
 unsigned ac_get_wave_info(enum amd_gfx_level gfx_level, const struct radeon_info *info,
-                          const char *wave_dump,
-                          struct ac_wave_info waves[AC_MAX_WAVES_PER_CHIP]);
-void ac_print_gpuvm_fault_status(FILE *output, enum amd_gfx_level gfx_level,
-                                 uint32_t status);
+                          const char *wave_dump, struct ac_wave_info waves[AC_MAX_WAVES_PER_CHIP]);
+void ac_print_gpuvm_fault_status(FILE *output, enum amd_gfx_level gfx_level, uint32_t status);
 
 /* ac_gather_context_rolls.c */
 struct hash_table;
@@ -109,7 +106,8 @@ void ac_print_string_value(FILE *file, const char *name, const char *value);
 void ac_dump_reg(FILE *file, enum amd_gfx_level gfx_level, enum radeon_family family,
                  unsigned offset, uint32_t value, uint32_t field_mask);
 uint32_t ac_ib_get(struct ac_ib_parser *ib);
-void ac_ib_handle_address(struct ac_ib_parser *ib, uint32_t addr_lo, uint32_t addr_hi, uint32_t size);
+void ac_ib_handle_address(struct ac_ib_parser *ib, uint32_t addr_lo, uint32_t addr_hi,
+                          uint32_t size);
 void ac_parse_ib_chunk(struct ac_ib_parser *ib);
 void ac_parse_ib(struct ac_ib_parser *ib, const char *name);
 

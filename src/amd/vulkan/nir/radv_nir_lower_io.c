@@ -27,7 +27,8 @@ radv_nir_lower_io(nir_shader *nir)
     */
    NIR_PASS(_, nir, nir_lower_array_deref_of_vec, nir_var_shader_in | nir_var_shader_out, NULL,
             nir_lower_direct_array_deref_of_vec_load | nir_lower_indirect_array_deref_of_vec_load |
-               nir_lower_direct_array_deref_of_vec_store | nir_lower_indirect_array_deref_of_vec_store);
+               nir_lower_direct_array_deref_of_vec_store |
+               nir_lower_indirect_array_deref_of_vec_store);
 
    if (nir->info.stage == MESA_SHADER_TESS_CTRL) {
       NIR_PASS(_, nir, nir_lower_tess_level_array_vars_to_vec);
@@ -42,7 +43,8 @@ radv_nir_lower_io(nir_shader *nir)
 
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
       NIR_PASS(_, nir, nir_lower_io_indirect_loads, nir_var_shader_in,
-               nir_io_indirect_loads_lower_vertex_index | nir_io_indirect_loads_lower_divergent_offset_only);
+               nir_io_indirect_loads_lower_vertex_index |
+                  nir_io_indirect_loads_lower_divergent_offset_only);
    }
 
    if (nir->xfb_info)
@@ -89,32 +91,36 @@ radv_map_io_driver_location(unsigned semantic)
 }
 
 bool
-radv_nir_lower_io_to_mem(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage)
+radv_nir_lower_io_to_mem(const struct radv_compiler_info *compiler_info,
+                         struct radv_shader_stage *stage)
 {
    const struct radv_shader_info *info = &stage->info;
-   ac_nir_map_io_driver_location map_input = info->inputs_linked ? NULL : radv_map_io_driver_location;
-   ac_nir_map_io_driver_location map_output = info->outputs_linked ? NULL : radv_map_io_driver_location;
+   ac_nir_map_io_driver_location map_input =
+      info->inputs_linked ? NULL : radv_map_io_driver_location;
+   ac_nir_map_io_driver_location map_output =
+      info->outputs_linked ? NULL : radv_map_io_driver_location;
    nir_shader *nir = stage->nir;
 
    if (nir->info.stage == MESA_SHADER_VERTEX) {
       if (info->vs.as_ls) {
          NIR_PASS(_, nir, ac_nir_lower_ls_outputs_to_mem, map_output, compiler_info->ac->gfx_level,
-                  info->vs.tcs_in_out_eq, info->vs.tcs_inputs_via_temp, info->vs.tcs_inputs_via_lds);
+                  info->vs.tcs_in_out_eq, info->vs.tcs_inputs_via_temp,
+                  info->vs.tcs_inputs_via_lds);
          return true;
       } else if (info->vs.as_es) {
-         NIR_PASS(_, nir, ac_nir_lower_es_outputs_to_mem, map_output, compiler_info->ac->gfx_level, info->esgs_itemsize,
-                  info->gs_inputs_read);
+         NIR_PASS(_, nir, ac_nir_lower_es_outputs_to_mem, map_output, compiler_info->ac->gfx_level,
+                  info->esgs_itemsize, info->gs_inputs_read);
          return true;
       }
    } else if (nir->info.stage == MESA_SHADER_TESS_CTRL) {
-      NIR_PASS(_, nir, ac_nir_lower_hs_inputs_to_mem, map_input, compiler_info->ac->gfx_level, info->vs.tcs_in_out_eq,
-               info->vs.tcs_inputs_via_temp, info->vs.tcs_inputs_via_lds);
+      NIR_PASS(_, nir, ac_nir_lower_hs_inputs_to_mem, map_input, compiler_info->ac->gfx_level,
+               info->vs.tcs_in_out_eq, info->vs.tcs_inputs_via_temp, info->vs.tcs_inputs_via_lds);
 
       nir_tcs_info tcs_info;
       nir_gather_tcs_info(nir, &tcs_info, nir->info.tess._primitive_mode, nir->info.tess.spacing);
       ac_nir_tess_io_info tess_io_info;
-      ac_nir_get_tess_io_info(nir, &tcs_info, info->tcs.tes_inputs_read, info->tcs.tes_patch_inputs_read, map_output,
-                              true, &tess_io_info);
+      ac_nir_get_tess_io_info(nir, &tcs_info, info->tcs.tes_inputs_read,
+                              info->tcs.tes_patch_inputs_read, map_output, true, &tess_io_info);
 
       NIR_PASS(_, nir, ac_nir_lower_hs_outputs_to_mem, &tcs_info, &tess_io_info, map_output,
                compiler_info->ac->gfx_level, info->wave_size);
@@ -124,13 +130,14 @@ radv_nir_lower_io_to_mem(const struct radv_compiler_info *compiler_info, struct 
       NIR_PASS(_, nir, ac_nir_lower_tes_inputs_to_mem, map_input);
 
       if (info->tes.as_es) {
-         NIR_PASS(_, nir, ac_nir_lower_es_outputs_to_mem, map_output, compiler_info->ac->gfx_level, info->esgs_itemsize,
-                  info->gs_inputs_read);
+         NIR_PASS(_, nir, ac_nir_lower_es_outputs_to_mem, map_output, compiler_info->ac->gfx_level,
+                  info->esgs_itemsize, info->gs_inputs_read);
       }
 
       return true;
    } else if (nir->info.stage == MESA_SHADER_GEOMETRY) {
-      NIR_PASS(_, nir, ac_nir_lower_gs_inputs_to_mem, map_input, compiler_info->ac->gfx_level, false);
+      NIR_PASS(_, nir, ac_nir_lower_gs_inputs_to_mem, map_input, compiler_info->ac->gfx_level,
+               false);
       return true;
    } else if (nir->info.stage == MESA_SHADER_TASK) {
       ac_nir_lower_task_outputs_to_mem(nir, info->cs.has_query, compiler_info->ac->gfx_level);
@@ -144,7 +151,8 @@ radv_nir_lower_io_to_mem(const struct radv_compiler_info *compiler_info, struct 
 }
 
 static bool
-radv_nir_lower_draw_id_to_zero_callback(struct nir_builder *b, nir_intrinsic_instr *intrin, UNUSED void *state)
+radv_nir_lower_draw_id_to_zero_callback(struct nir_builder *b, nir_intrinsic_instr *intrin,
+                                        UNUSED void *state)
 {
    if (intrin->intrinsic != nir_intrinsic_load_draw_id)
       return false;
@@ -159,5 +167,6 @@ radv_nir_lower_draw_id_to_zero_callback(struct nir_builder *b, nir_intrinsic_ins
 bool
 radv_nir_lower_draw_id_to_zero(nir_shader *shader)
 {
-   return nir_shader_intrinsics_pass(shader, radv_nir_lower_draw_id_to_zero_callback, nir_metadata_control_flow, NULL);
+   return nir_shader_intrinsics_pass(shader, radv_nir_lower_draw_id_to_zero_callback,
+                                     nir_metadata_control_flow, NULL);
 }

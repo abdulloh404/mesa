@@ -25,22 +25,25 @@ radv_spm_init_bo(struct radv_device *device)
    /* Allocate the SPM buffer (it must be in VRAM). */
    result = radv_backed_buffer_init(
       device, &device->spm_buffer, device->spm.buffer_size,
-      device->rgp_use_staging_buffer ? radv_memory_type_invisible_vram : radv_memory_type_visible_vram,
-      VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_TRANSFER_DST_BIT, !device->rgp_use_staging_buffer);
+      device->rgp_use_staging_buffer ? radv_memory_type_invisible_vram
+                                     : radv_memory_type_visible_vram,
+      VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_TRANSFER_DST_BIT,
+      !device->rgp_use_staging_buffer);
    if (result != VK_SUCCESS)
       return false;
 
    /* Allocate a staging buffer in GTT. */
    if (device->rgp_use_staging_buffer) {
-      result =
-         radv_backed_buffer_init(device, &device->spm_staging_buffer, device->spm.buffer_size, radv_memory_type_gtt,
-                                 VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_TRANSFER_DST_BIT, true);
+      result = radv_backed_buffer_init(
+         device, &device->spm_staging_buffer, device->spm.buffer_size, radv_memory_type_gtt,
+         VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_TRANSFER_DST_BIT, true);
       if (result != VK_SUCCESS)
          return false;
    }
 
    device->spm.bo = &device->spm_buffer.buffer;
-   device->spm.ptr = device->rgp_use_staging_buffer ? device->spm_staging_buffer.map : device->spm_buffer.map;
+   device->spm.ptr =
+      device->rgp_use_staging_buffer ? device->spm_staging_buffer.map : device->spm_buffer.map;
 
    return true;
 }
@@ -106,7 +109,8 @@ radv_spm_init(struct radv_device *device)
       return false;
 
    /* Default buffer size to 32MB. */
-   device->spm.buffer_size = (uint32_t)debug_get_num_option("RADV_CACHE_COUNTERS_BUFFER_SIZE", 32 * 1024 * 1024);
+   device->spm.buffer_size =
+      (uint32_t)debug_get_num_option("RADV_CACHE_COUNTERS_BUFFER_SIZE", 32 * 1024 * 1024);
 
    if (!radv_spm_init_bo(device))
       return false;

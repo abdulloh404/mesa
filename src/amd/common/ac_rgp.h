@@ -9,10 +9,10 @@
 #define AC_RGP_H
 
 #include <stdint.h>
-#include "amd_family.h"
 #include "compiler/shader_enums.h"
 #include "util/list.h"
 #include "util/simple_mtx.h"
+#include "amd_family.h"
 
 struct radeon_info;
 struct ac_sqtt_trace;
@@ -23,8 +23,7 @@ struct rgp_sqtt_marker_barrier_end;
 /* Below values are from from llvm project
  * llvm/include/llvm/BinaryFormat/ELF.h
  */
-enum elf_gfxip_level
-{
+enum elf_gfxip_level {
    EF_AMDGPU_MACH_AMDGCN_GFX801 = 0x028,
    EF_AMDGPU_MACH_AMDGCN_GFX900 = 0x02c,
    EF_AMDGPU_MACH_AMDGCN_GFX1010 = 0x033,
@@ -35,8 +34,7 @@ enum elf_gfxip_level
    EF_AMDGPU_MACH_AMDGCN_GFX1200 = 0x04e,
 };
 
-enum sqtt_version
-{
+enum sqtt_version {
    SQTT_VERSION_NONE = 0x0,
    SQTT_VERSION_2_2 = 0x5, /* GFX8 */
    SQTT_VERSION_2_3 = 0x6, /* GFX9 */
@@ -90,8 +88,7 @@ struct rgp_code_object {
    simple_mtx_t lock;
 };
 
-enum rgp_loader_event_type
-{
+enum rgp_loader_event_type {
    RGP_LOAD_TO_GPU_MEMORY = 0,
    RGP_UNLOAD_FROM_GPU_MEMORY,
 };
@@ -125,20 +122,20 @@ struct rgp_pso_correlation {
 };
 
 enum sqtt_queue_type {
-   SQTT_QUEUE_TYPE_UNKNOWN   = 0x0,
+   SQTT_QUEUE_TYPE_UNKNOWN = 0x0,
    SQTT_QUEUE_TYPE_UNIVERSAL = 0x1,
-   SQTT_QUEUE_TYPE_COMPUTE   = 0x2,
-   SQTT_QUEUE_TYPE_DMA       = 0x3,
+   SQTT_QUEUE_TYPE_COMPUTE = 0x2,
+   SQTT_QUEUE_TYPE_DMA = 0x3,
 };
 
 enum sqtt_engine_type {
-   SQTT_ENGINE_TYPE_UNKNOWN                 = 0x0,
-   SQTT_ENGINE_TYPE_UNIVERSAL               = 0x1,
-   SQTT_ENGINE_TYPE_COMPUTE                 = 0x2,
-   SQTT_ENGINE_TYPE_EXCLUSIVE_COMPUTE       = 0x3,
-   SQTT_ENGINE_TYPE_DMA                     = 0x4,
+   SQTT_ENGINE_TYPE_UNKNOWN = 0x0,
+   SQTT_ENGINE_TYPE_UNIVERSAL = 0x1,
+   SQTT_ENGINE_TYPE_COMPUTE = 0x2,
+   SQTT_ENGINE_TYPE_EXCLUSIVE_COMPUTE = 0x3,
+   SQTT_ENGINE_TYPE_DMA = 0x4,
    SQTT_ENGINE_TYPE_HIGH_PRIORITY_UNIVERSAL = 0x7,
-   SQTT_ENGINE_TYPE_HIGH_PRIORITY_GRAPHICS  = 0x8,
+   SQTT_ENGINE_TYPE_HIGH_PRIORITY_GRAPHICS = 0x8,
 };
 
 struct sqtt_queue_hardware_info {
@@ -236,21 +233,19 @@ enum ac_rgp_flush_bits {
    AC_RGP_FLUSH_INVAL_L1 = 0x8000,
 };
 
-void
-ac_rgp_flush_bits_to_barrier_marker(enum ac_rgp_flush_bits flush_bits,
-                                    struct rgp_sqtt_marker_barrier_end *marker);
+void ac_rgp_flush_bits_to_barrier_marker(enum ac_rgp_flush_bits flush_bits,
+                                         struct rgp_sqtt_marker_barrier_end *marker);
 
 int ac_dump_rgp_capture(const struct radeon_info *info, struct ac_sqtt_trace *sqtt_trace,
                         const struct ac_spm_trace *spm_trace,
                         const struct ac_rgp_capture_info *capture_info);
-
 
 enum elf_gfxip_level ac_gfx_level_to_elf_gfxip_level(enum amd_gfx_level gfx_level);
 
 enum sqtt_version ac_gfx_level_to_sqtt_version(enum amd_gfx_level gfx_level);
 
 void ac_rgp_file_write_elf_object(FILE *output, size_t file_elf_start,
-                                  struct rgp_code_object_record *record,
-                                  uint32_t *written_size, uint32_t flags);
+                                  struct rgp_code_object_record *record, uint32_t *written_size,
+                                  uint32_t flags);
 
 #endif

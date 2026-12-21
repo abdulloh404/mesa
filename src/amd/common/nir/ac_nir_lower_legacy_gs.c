@@ -18,8 +18,7 @@ typedef struct {
 } lower_legacy_gs_state;
 
 static bool
-lower_legacy_gs_store_output(nir_builder *b, nir_intrinsic_instr *intrin,
-                             lower_legacy_gs_state *s)
+lower_legacy_gs_store_output(nir_builder *b, nir_intrinsic_instr *intrin, lower_legacy_gs_state *s)
 {
    ac_nir_gather_prerast_store_output_info(b, intrin, &s->out, true);
    nir_instr_remove(&intrin->instr);
@@ -40,12 +39,13 @@ lower_legacy_gs_emit_vertex_with_counter(nir_builder *b, nir_intrinsic_instr *in
 
    unsigned offset = 0;
 
-   u_foreach_bit64_two_masks(slot, b->shader->info.outputs_written,
-                             VARYING_SLOT_VAR0_16BIT, b->shader->info.outputs_written_16bit) {
+   u_foreach_bit64_two_masks(slot, b->shader->info.outputs_written, VARYING_SLOT_VAR0_16BIT,
+                             b->shader->info.outputs_written_16bit)
+   {
       unsigned mask = ac_nir_gs_output_component_mask_with_stream(&s->out.infos[slot], stream);
       nir_def **output = s->out.outputs[slot];
 
-      u_foreach_bit(c, mask) {
+      u_foreach_bit (c, mask) {
          if (ac_nir_is_const_output(&s->out, slot, c))
             continue;
 
@@ -64,13 +64,13 @@ lower_legacy_gs_emit_vertex_with_counter(nir_builder *b, nir_intrinsic_instr *in
                align_offset = v_const_offset % align_mul;
             }
 
-            nir_store_buffer_amd(b, store_val, gsvs_ring, voffset, soffset, nir_imm_int(b, 0),
-                                 .access = ACCESS_COHERENT | ACCESS_NON_TEMPORAL |
-                                           ACCESS_IS_SWIZZLED_AMD,
-                                 .base = base,
-                                 /* For ACO to not reorder this store around EmitVertex/EndPrimitve */
-                                 .memory_modes = nir_var_shader_out,
-                                 .align_mul = align_mul, .align_offset = align_offset);
+            nir_store_buffer_amd(
+               b, store_val, gsvs_ring, voffset, soffset, nir_imm_int(b, 0),
+               .access = ACCESS_COHERENT | ACCESS_NON_TEMPORAL | ACCESS_IS_SWIZZLED_AMD,
+               .base = base,
+               /* For ACO to not reorder this store around EmitVertex/EndPrimitve */
+               .memory_modes = nir_var_shader_out, .align_mul = align_mul,
+               .align_offset = align_offset);
          }
 
          offset += 4;
@@ -108,7 +108,7 @@ lower_legacy_gs_set_vertex_and_primitive_count(nir_builder *b, nir_intrinsic_ins
 
 static bool
 lower_legacy_gs_end_primitive_with_counter(nir_builder *b, nir_intrinsic_instr *intrin,
-                                               lower_legacy_gs_state *s)
+                                           lower_legacy_gs_state *s)
 {
    b->cursor = nir_before_instr(&intrin->instr);
    const unsigned stream = nir_intrinsic_stream_id(intrin);
@@ -124,7 +124,7 @@ lower_legacy_gs_end_primitive_with_counter(nir_builder *b, nir_intrinsic_instr *
 static bool
 lower_legacy_gs_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
 {
-   lower_legacy_gs_state *s = (lower_legacy_gs_state *) state;
+   lower_legacy_gs_state *s = (lower_legacy_gs_state *)state;
 
    if (intrin->intrinsic == nir_intrinsic_store_output)
       return lower_legacy_gs_store_output(b, intrin, s);
@@ -141,7 +141,7 @@ lower_legacy_gs_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *sta
 static bool
 gather_output_store_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
 {
-   lower_legacy_gs_state *s = (lower_legacy_gs_state *) state;
+   lower_legacy_gs_state *s = (lower_legacy_gs_state *)state;
 
    if (intrin->intrinsic == nir_intrinsic_store_output) {
       ac_nir_gather_prerast_store_output_info(b, intrin, &s->out, false);
@@ -182,8 +182,7 @@ ac_nir_lower_legacy_gs(nir_shader *nir, ac_nir_lower_legacy_gs_options *options,
       break;
    }
 
-   nir_shader_intrinsics_pass(nir, lower_legacy_gs_intrinsic,
-                              nir_metadata_control_flow, &s);
+   nir_shader_intrinsics_pass(nir, lower_legacy_gs_intrinsic, nir_metadata_control_flow, &s);
 
    nir_function_impl *impl = nir_shader_get_entrypoint(nir);
 
@@ -191,21 +190,16 @@ ac_nir_lower_legacy_gs(nir_shader *nir, ac_nir_lower_legacy_gs_options *options,
    nir_builder *b = &builder;
 
    /* Emit shader query for mix use legacy/NGG GS */
-   bool progress = ac_nir_gs_shader_query(b,
-                                          options->has_gen_prim_query,
-                                          options->has_pipeline_stats_query,
-                                          options->has_pipeline_stats_query,
-                                          num_vertices_per_primitive,
-                                          64,
-                                          s.vertex_count,
-                                          s.primitive_count);
+   bool progress =
+      ac_nir_gs_shader_query(b, options->has_gen_prim_query, options->has_pipeline_stats_query,
+                             options->has_pipeline_stats_query, num_vertices_per_primitive, 64,
+                             s.vertex_count, s.primitive_count);
 
    /* Wait for all stores to finish. */
-   nir_barrier(b, .execution_scope = SCOPE_INVOCATION,
-                      .memory_scope = SCOPE_DEVICE,
-                      .memory_semantics = NIR_MEMORY_RELEASE,
-                      .memory_modes = nir_var_shader_out | nir_var_mem_ssbo |
-                                      nir_var_mem_global | nir_var_image);
+   nir_barrier(
+      b, .execution_scope = SCOPE_INVOCATION, .memory_scope = SCOPE_DEVICE,
+      .memory_semantics = NIR_MEMORY_RELEASE,
+      .memory_modes = nir_var_shader_out | nir_var_mem_ssbo | nir_var_mem_global | nir_var_image);
 
    /* Signal that the GS is done. */
    nir_sendmsg_amd(b, nir_load_gs_wave_id_amd(b),

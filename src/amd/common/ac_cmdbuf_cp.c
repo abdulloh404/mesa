@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "ac_cmdbuf.h"
 #include "ac_cmdbuf_cp.h"
+#include "ac_cmdbuf.h"
 #include "ac_gpu_info.h"
 #include "ac_rgp.h"
 #include "ac_shader_util.h"
@@ -16,8 +16,7 @@
 
 void
 ac_emit_cp_indirect_buffer(struct ac_cmdbuf *cs, uint64_t va, uint32_t cdw,
-                           enum ac_cp_indirect_buffer_flags flags,
-                           bool predicate)
+                           enum ac_cp_indirect_buffer_flags flags, bool predicate)
 {
    uint32_t dword2_flags = 0;
 
@@ -35,8 +34,8 @@ ac_emit_cp_indirect_buffer(struct ac_cmdbuf *cs, uint64_t va, uint32_t cdw,
 }
 
 void
-ac_emit_cp_cond_exec(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                     uint64_t va, uint32_t count, bool predicate)
+ac_emit_cp_cond_exec(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, uint64_t va,
+                     uint32_t count, bool predicate)
 {
    ac_cmdbuf_begin(cs);
    if (gfx_level >= GFX7) {
@@ -55,24 +54,20 @@ ac_emit_cp_cond_exec(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 }
 
 void
-ac_emit_cp_write_data_head(struct ac_cmdbuf *cs, uint32_t engine_sel,
-                           uint32_t dst_sel, uint64_t va, uint32_t size,
-                           bool predicate)
+ac_emit_cp_write_data_head(struct ac_cmdbuf *cs, uint32_t engine_sel, uint32_t dst_sel, uint64_t va,
+                           uint32_t size, bool predicate)
 {
    ac_cmdbuf_begin(cs);
    ac_cmdbuf_emit(PKT3(PKT3_WRITE_DATA, 2 + size, predicate));
-   ac_cmdbuf_emit(S_371_DST_SEL(dst_sel) |
-                  S_371_WR_CONFIRM(1) |
-                  S_371_ENGINE_SEL(engine_sel));
+   ac_cmdbuf_emit(S_371_DST_SEL(dst_sel) | S_371_WR_CONFIRM(1) | S_371_ENGINE_SEL(engine_sel));
    ac_cmdbuf_emit(va);
    ac_cmdbuf_emit(va >> 32);
    ac_cmdbuf_end();
 }
 
 void
-ac_emit_cp_write_data(struct ac_cmdbuf *cs, uint32_t engine_sel,
-                      uint32_t dst_sel, uint64_t va, uint32_t size,
-                      const uint32_t *data, bool predicate)
+ac_emit_cp_write_data(struct ac_cmdbuf *cs, uint32_t engine_sel, uint32_t dst_sel, uint64_t va,
+                      uint32_t size, const uint32_t *data, bool predicate)
 {
    ac_emit_cp_write_data_head(cs, engine_sel, dst_sel, va, size, predicate);
    ac_cmdbuf_begin(cs);
@@ -81,15 +76,13 @@ ac_emit_cp_write_data(struct ac_cmdbuf *cs, uint32_t engine_sel,
 }
 
 void
-ac_emit_cp_write_data_imm(struct ac_cmdbuf *cs, unsigned engine_sel,
-                          uint64_t va, uint32_t value)
+ac_emit_cp_write_data_imm(struct ac_cmdbuf *cs, unsigned engine_sel, uint64_t va, uint32_t value)
 {
    ac_emit_cp_write_data(cs, engine_sel, V_371_MEMORY, va, 1, &value, false);
 }
 
 void
-ac_emit_cp_wait_mem(struct ac_cmdbuf *cs, uint64_t va, uint32_t ref,
-                    uint32_t mask, unsigned flags)
+ac_emit_cp_wait_mem(struct ac_cmdbuf *cs, uint64_t va, uint32_t ref, uint32_t mask, unsigned flags)
 {
    ac_cmdbuf_begin(cs);
    ac_cmdbuf_emit(PKT3(PKT3_WAIT_REG_MEM, 5, 0));
@@ -148,15 +141,16 @@ is_ts_event(unsigned event_type)
 void
 ac_emit_cp_acquire_mem_pws(struct ac_cmdbuf *cs, ASSERTED enum amd_gfx_level gfx_level,
                            ASSERTED enum amd_ip_type ip_type, uint32_t event_type,
-                           uint32_t stage_sel, uint32_t count,
-                           uint32_t gcr_cntl)
+                           uint32_t stage_sel, uint32_t count, uint32_t gcr_cntl)
 {
    assert(gfx_level >= GFX11 && ip_type == AMD_IP_GFX);
 
    const bool ts = is_ts_event(event_type);
    const bool ps_done = event_type == V_028A90_PS_DONE;
    const bool cs_done = event_type == V_028A90_CS_DONE;
-   const uint32_t counter_sel = ts ? V_581B_TS_SELECT : ps_done ? V_581B_PS_SELECT : V_581B_CS_SELECT;
+   const uint32_t counter_sel = ts        ? V_581B_TS_SELECT
+                                : ps_done ? V_581B_PS_SELECT
+                                          : V_581B_CS_SELECT;
 
    assert((int)ts + (int)cs_done + (int)ps_done == 1);
    assert(!gcr_cntl || stage_sel == V_581B_CP_PFP || stage_sel == V_581B_CP_ME);
@@ -164,10 +158,8 @@ ac_emit_cp_acquire_mem_pws(struct ac_cmdbuf *cs, ASSERTED enum amd_gfx_level gfx
 
    ac_cmdbuf_begin(cs);
    ac_cmdbuf_emit(PKT3(PKT3_ACQUIRE_MEM, 6, 0));
-   ac_cmdbuf_emit(S_581B_PWS_STAGE_SEL(stage_sel) |
-                  S_581B_PWS_COUNTER_SEL(counter_sel) |
-                  S_581B_PWS_ENA2(1) |
-                  S_581B_PWS_COUNT(count));
+   ac_cmdbuf_emit(S_581B_PWS_STAGE_SEL(stage_sel) | S_581B_PWS_COUNTER_SEL(counter_sel) |
+                  S_581B_PWS_ENA2(1) | S_581B_PWS_COUNT(count));
    ac_cmdbuf_emit(0xffffffff); /* GCR_SIZE */
    ac_cmdbuf_emit(0x01ffffff); /* GCR_SIZE_HI */
    ac_cmdbuf_emit(0);          /* GCR_BASE_LO */
@@ -193,8 +185,8 @@ ac_emit_cp_release_mem_pws(struct ac_cmdbuf *cs, ASSERTED enum amd_gfx_level gfx
 {
    assert(gfx_level >= GFX11 && ip_type == AMD_IP_GFX);
    /* Only GFX12+ supports GCR ops with PS_DONE & CS_DONE in RELEASE_MEM. */
-   assert(gfx_level >= GFX12 || !gcr_cntl || (event_type != V_028A90_PS_DONE &&
-                                              event_type != V_028A90_CS_DONE));
+   assert(gfx_level >= GFX12 || !gcr_cntl ||
+          (event_type != V_028A90_PS_DONE && event_type != V_028A90_CS_DONE));
 
    /* Extract GCR_CNTL fields because the encoding is different in RELEASE_MEM. */
    assert(G_587_GLI_INV(gcr_cntl) == 0);
@@ -215,16 +207,13 @@ ac_emit_cp_release_mem_pws(struct ac_cmdbuf *cs, ASSERTED enum amd_gfx_level gfx
 
    ac_cmdbuf_begin(cs);
    ac_cmdbuf_emit(PKT3(PKT3_RELEASE_MEM, 6, 0));
-   ac_cmdbuf_emit(S_491_EVENT_TYPE(event_type) |
-                   S_491_EVENT_INDEX(ts ? 5 : 6) |
-                   (gfx_level >= GFX12 ? 0 : S_491_GLM_WB(glm_wb) | S_491_GLM_INV(glm_inv) | S_491_GL1_INV(gl1_inv)) |
-                   S_491_GLV_INV(glv_inv) |
-                   S_491_GL2_INV(gl2_inv) |
-                   S_491_GL2_WB(gl2_wb) |
-                   S_491_SEQ(gcr_seq) |
-                   S_491_GLK_WB(glk_wb) |
-                   S_491_GLK_INV(glk_inv) |
-                   S_491_PWS_ENABLE(1));
+   ac_cmdbuf_emit(S_491_EVENT_TYPE(event_type) | S_491_EVENT_INDEX(ts ? 5 : 6) |
+                  (gfx_level >= GFX12
+                      ? 0
+                      : S_491_GLM_WB(glm_wb) | S_491_GLM_INV(glm_inv) | S_491_GL1_INV(gl1_inv)) |
+                  S_491_GLV_INV(glv_inv) | S_491_GL2_INV(gl2_inv) | S_491_GL2_WB(gl2_wb) |
+                  S_491_SEQ(gcr_seq) | S_491_GLK_WB(glk_wb) | S_491_GLK_INV(glk_inv) |
+                  S_491_PWS_ENABLE(1));
    ac_cmdbuf_emit(0); /* DST_SEL, INT_SEL, DATA_SEL */
    ac_cmdbuf_emit(0); /* ADDRESS_LO */
    ac_cmdbuf_emit(0); /* ADDRESS_HI */
@@ -235,12 +224,10 @@ ac_emit_cp_release_mem_pws(struct ac_cmdbuf *cs, ASSERTED enum amd_gfx_level gfx
 }
 
 void
-ac_emit_cp_copy_data(struct ac_cmdbuf *cs, uint32_t src_sel, uint32_t dst_sel,
-                     uint64_t src_va, uint64_t dst_va,
-                     enum ac_cp_copy_data_flags flags, bool predicate)
+ac_emit_cp_copy_data(struct ac_cmdbuf *cs, uint32_t src_sel, uint32_t dst_sel, uint64_t src_va,
+                     uint64_t dst_va, enum ac_cp_copy_data_flags flags, bool predicate)
 {
-   uint32_t dword0 = COPY_DATA_SRC_SEL(src_sel) |
-                     COPY_DATA_DST_SEL(dst_sel);
+   uint32_t dword0 = COPY_DATA_SRC_SEL(src_sel) | COPY_DATA_DST_SEL(dst_sel);
 
    if (flags & AC_CP_COPY_DATA_WR_CONFIRM)
       dword0 |= COPY_DATA_WR_CONFIRM;
@@ -274,8 +261,8 @@ ac_emit_cp_pfp_sync_me(struct ac_cmdbuf *cs, bool predicate)
 }
 
 void
-ac_emit_cp_set_predication(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                           uint64_t va, uint32_t op)
+ac_emit_cp_set_predication(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, uint64_t va,
+                           uint32_t op)
 {
    ac_cmdbuf_begin(cs);
    if (gfx_level >= GFX9) {
@@ -293,7 +280,7 @@ ac_emit_cp_set_predication(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 
 void
 ac_emit_cp_gfx11_ge_rings(struct ac_cmdbuf *cs, const struct radeon_info *info,
-                         uint64_t attr_ring_va, bool enable_gfx12_partial_hiz_wa)
+                          uint64_t attr_ring_va, bool enable_gfx12_partial_hiz_wa)
 {
    assert(info->gfx_level >= GFX11);
    assert((attr_ring_va >> 32) == info->address32_hi);
@@ -307,8 +294,7 @@ ac_emit_cp_gfx11_ge_rings(struct ac_cmdbuf *cs, const struct radeon_info *info,
 
    if (info->gfx_level >= GFX13) {
       ac_cmdbuf_emit(S_03111C_MEM_SIZE((info->attribute_ring_size_per_se >> 16) - 1) |
-                     S_03111C_FILL_CTRL(1) |
-                     S_03111C_CMM_USE_POLICY(gfx12_load_regular_temporal) |
+                     S_03111C_FILL_CTRL(1) | S_03111C_CMM_USE_POLICY(gfx12_load_regular_temporal) |
                      S_03111C_CMM_SCOPE(gfx12_scope_device)); /* SPI_ATTRIBUTE_RING_SIZE */
    } else {
       ac_cmdbuf_emit(S_03111C_MEM_SIZE((info->attribute_ring_size_per_se >> 16) - 1) |
@@ -324,17 +310,18 @@ ac_emit_cp_gfx11_ge_rings(struct ac_cmdbuf *cs, const struct radeon_info *info,
       /* When one of these 4 registers is updated, all 4 must be updated. */
       if (info->gfx_level >= GFX13) {
          ac_cmdbuf_set_ucfg_reg_seq(R_031210_GE_POS_RING_BASE, 4);
-         ac_cmdbuf_emit(pos_va >> 16);              /* R_031210_GE_POS_RING_BASE */
-         ac_cmdbuf_emit(S_031214_MEM_SIZE(info->pos_ring_size_per_se >> ring_shift)); /* R_031214_GE_POS_RING_SIZE */
-         ac_cmdbuf_emit(prim_va >> 16);             /* R_031218_GE_PRIM_RING_BASE */
-         ac_cmdbuf_emit(S_03121C_MEM_SIZE(info->prim_ring_size_per_se >> ring_shift) |
-                        S_03121C_SCOPE(gfx12_scope_device) |
-                        S_03121C_PAF_TEMPORAL(gfx12_store_high_temporal_stay_dirty) |
-                        S_03121C_PAB_TEMPORAL(gfx12_load_last_use_discard) |
-                        S_03121C_SPEC_DATA_READ(gfx12_spec_read_auto) |
-                        S_03121C_FORCE_SE_SCOPE(1) |
-                        S_03121C_PAB_NOFILL(1) |
-                        S_03121C_PAB_CSB_TEMPORAL(gfx12_store_high_temporal));   /* R_03121C_GE_PRIM_RING_SIZE */
+         ac_cmdbuf_emit(pos_va >> 16); /* R_031210_GE_POS_RING_BASE */
+         ac_cmdbuf_emit(S_031214_MEM_SIZE(info->pos_ring_size_per_se >>
+                                          ring_shift)); /* R_031214_GE_POS_RING_SIZE */
+         ac_cmdbuf_emit(prim_va >> 16);                 /* R_031218_GE_PRIM_RING_BASE */
+         ac_cmdbuf_emit(
+            S_03121C_MEM_SIZE(info->prim_ring_size_per_se >> ring_shift) |
+            S_03121C_SCOPE(gfx12_scope_device) |
+            S_03121C_PAF_TEMPORAL(gfx12_store_high_temporal_stay_dirty) |
+            S_03121C_PAB_TEMPORAL(gfx12_load_last_use_discard) |
+            S_03121C_SPEC_DATA_READ(gfx12_spec_read_auto) | S_03121C_FORCE_SE_SCOPE(1) |
+            S_03121C_PAB_NOFILL(1) |
+            S_03121C_PAB_CSB_TEMPORAL(gfx12_store_high_temporal)); /* R_03121C_GE_PRIM_RING_SIZE */
       } else {
          ac_cmdbuf_set_ucfg_reg_seq(R_0309A0_GE_POS_RING_BASE, 4);
          ac_cmdbuf_emit(pos_va >> 16);
@@ -344,8 +331,7 @@ ac_emit_cp_gfx11_ge_rings(struct ac_cmdbuf *cs, const struct radeon_info *info,
                         S_0309AC_SCOPE(gfx12_scope_device) |
                         S_0309AC_PAF_TEMPORAL(gfx12_store_high_temporal_stay_dirty) |
                         S_0309AC_PAB_TEMPORAL(gfx12_load_last_use_discard) |
-                        S_0309AC_SPEC_DATA_READ(gfx12_spec_read_auto) |
-                        S_0309AC_FORCE_SE_SCOPE(1) |
+                        S_0309AC_SPEC_DATA_READ(gfx12_spec_read_auto) | S_0309AC_FORCE_SE_SCOPE(1) |
                         S_0309AC_PAB_NOFILL(1));
       }
 
@@ -365,8 +351,7 @@ ac_emit_cp_gfx11_ge_rings(struct ac_cmdbuf *cs, const struct radeon_info *info,
 }
 
 void
-ac_emit_cp_tess_rings(struct ac_cmdbuf *cs, const struct radeon_info *info,
-                      uint64_t attr_ring_va)
+ac_emit_cp_tess_rings(struct ac_cmdbuf *cs, const struct radeon_info *info, uint64_t attr_ring_va)
 {
    const uint64_t va = attr_ring_va + info->tess_offchip_ring_size;
    uint32_t tf_ring_size = info->tess_factor_ring_size / 4;
@@ -409,8 +394,8 @@ ac_emit_cp_tess_rings(struct ac_cmdbuf *cs, const struct radeon_info *info,
 }
 
 void
-ac_emit_cp_gfx_scratch(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                       uint64_t va, uint32_t size)
+ac_emit_cp_gfx_scratch(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, uint64_t va,
+                       uint32_t size)
 {
    ac_cmdbuf_begin(cs);
 
@@ -430,9 +415,8 @@ ac_emit_cp_gfx_scratch(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
  * for idle on older chips. "engine" determines whether to sync in PFP or ME.
  */
 void
-ac_emit_cp_acquire_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                       enum amd_ip_type ip_type, uint32_t engine,
-                       uint32_t gcr_cntl, bool *context_roll,
+ac_emit_cp_acquire_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, enum amd_ip_type ip_type,
+                       uint32_t engine, uint32_t gcr_cntl, bool *context_roll,
                        enum ac_rgp_flush_bits *flush_bits)
 {
    assert(ip_type != AMD_IP_GFX ||
@@ -441,10 +425,8 @@ ac_emit_cp_acquire_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 
    if (gfx_level >= GFX10) {
       /* ACQUIRE_MEM in PFP is implemented as ACQUIRE_MEM in ME + PFP_SYNC_ME. */
-      const uint32_t engine_flag =
-         ip_type == AMD_IP_GFX ? S_581A_ENGINE_SEL(engine) : 0;
-      const uint32_t coher_size_hi =
-         gfx_level >= GFX11 && ip_type == AMD_IP_GFX ? 0xffffff : 0xff;
+      const uint32_t engine_flag = ip_type == AMD_IP_GFX ? S_581A_ENGINE_SEL(engine) : 0;
+      const uint32_t coher_size_hi = gfx_level >= GFX11 && ip_type == AMD_IP_GFX ? 0xffffff : 0xff;
 
       /* Flush caches. This doesn't wait for idle. */
       ac_cmdbuf_begin(cs);
@@ -469,19 +451,19 @@ ac_emit_cp_acquire_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
       if (gfx_level == GFX9 || is_mec) {
          /* Flush caches and wait for the caches to assert idle. */
          ac_cmdbuf_emit(PKT3(PKT3_ACQUIRE_MEM, 5, 0) | PKT3_SHADER_TYPE_S(is_mec));
-         ac_cmdbuf_emit(gcr_cntl);      /* CP_COHER_CNTL */
-         ac_cmdbuf_emit(0xffffffff);    /* CP_COHER_SIZE */
-         ac_cmdbuf_emit(0x000000ff);    /* CP_COHER_SIZE_HI */
-         ac_cmdbuf_emit(0);             /* CP_COHER_BASE */
-         ac_cmdbuf_emit(0);             /* CP_COHER_BASE_HI */
-         ac_cmdbuf_emit(0x0000000A);    /* POLL_INTERVAL */
+         ac_cmdbuf_emit(gcr_cntl);   /* CP_COHER_CNTL */
+         ac_cmdbuf_emit(0xffffffff); /* CP_COHER_SIZE */
+         ac_cmdbuf_emit(0x000000ff); /* CP_COHER_SIZE_HI */
+         ac_cmdbuf_emit(0);          /* CP_COHER_BASE */
+         ac_cmdbuf_emit(0);          /* CP_COHER_BASE_HI */
+         ac_cmdbuf_emit(0x0000000A); /* POLL_INTERVAL */
       } else {
          /* ACQUIRE_MEM is only required on the compute ring. */
          ac_cmdbuf_emit(PKT3(PKT3_SURFACE_SYNC, 3, 0));
-         ac_cmdbuf_emit(gcr_cntl);      /* CP_COHER_CNTL */
-         ac_cmdbuf_emit(0xffffffff);    /* CP_COHER_SIZE */
-         ac_cmdbuf_emit(0);             /* CP_COHER_BASE */
-         ac_cmdbuf_emit(0x0000000A);    /* POLL_INTERVAL */
+         ac_cmdbuf_emit(gcr_cntl);   /* CP_COHER_CNTL */
+         ac_cmdbuf_emit(0xffffffff); /* CP_COHER_SIZE */
+         ac_cmdbuf_emit(0);          /* CP_COHER_BASE */
+         ac_cmdbuf_emit(0x0000000A); /* POLL_INTERVAL */
       }
 
       ac_cmdbuf_end();
@@ -500,15 +482,13 @@ ac_emit_cp_acquire_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 }
 
 void
-ac_emit_cp_release_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                       enum amd_ip_type ip_type, uint32_t event,
-                       uint32_t event_flags, uint32_t dst_sel,
-                       uint32_t int_sel, uint32_t data_sel, uint64_t va,
-                       uint32_t new_fence, uint64_t eop_bug_va)
+ac_emit_cp_release_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, enum amd_ip_type ip_type,
+                       uint32_t event, uint32_t event_flags, uint32_t dst_sel, uint32_t int_sel,
+                       uint32_t data_sel, uint64_t va, uint32_t new_fence, uint64_t eop_bug_va)
 {
    /* Only GFX12+ supports GCR ops with PS_DONE & CS_DONE in RELEASE_MEM. */
-   assert(gfx_level >= GFX12 || !event_flags || (event != V_028A90_PS_DONE &&
-                                                 event != V_028A90_CS_DONE));
+   assert(gfx_level >= GFX12 || !event_flags ||
+          (event != V_028A90_PS_DONE && event != V_028A90_CS_DONE));
 
    const bool is_mec = gfx_level >= GFX7 && ip_type == AMD_IP_COMPUTE;
 
@@ -522,9 +502,7 @@ ac_emit_cp_release_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
    const uint32_t op = EVENT_TYPE(event) |
                        EVENT_INDEX(event == V_028A90_CS_DONE || event == V_028A90_PS_DONE ? 6 : 5) |
                        event_flags;
-   const uint32_t sel = EOP_DST_SEL(dst_sel) |
-                        EOP_INT_SEL(int_sel) |
-                        EOP_DATA_SEL(data_sel);
+   const uint32_t sel = EOP_DST_SEL(dst_sel) | EOP_INT_SEL(int_sel) | EOP_DATA_SEL(data_sel);
 
    ac_cmdbuf_begin(cs);
 
@@ -555,13 +533,13 @@ ac_emit_cp_release_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
        * queue, and with RELEASE_MEM on the compute queue.
        */
       if (event == V_028B9C_CS_DONE || event == V_028B9C_PS_DONE) {
-         assert(event_flags == 0 && dst_sel == EOP_DST_SEL_MEM && data_sel == EOP_DATA_SEL_VALUE_32BIT);
+         assert(event_flags == 0 && dst_sel == EOP_DST_SEL_MEM &&
+                data_sel == EOP_DATA_SEL_VALUE_32BIT);
 
          ac_cmdbuf_emit(PKT3(PKT3_EVENT_WRITE_EOS, 3, false));
          ac_cmdbuf_emit(op);
          ac_cmdbuf_emit(va);
-         ac_cmdbuf_emit(((va >> 32) & 0xffff) |
-                        EOS_DATA_SEL(EOS_DATA_SEL_VALUE_32BIT));
+         ac_cmdbuf_emit(((va >> 32) & 0xffff) | EOS_DATA_SEL(EOS_DATA_SEL_VALUE_32BIT));
          ac_cmdbuf_emit(new_fence);
       } else {
          if (gfx_level == GFX7 || gfx_level == GFX8) {
@@ -590,21 +568,19 @@ ac_emit_cp_release_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 }
 
 void
-ac_emit_cp_atomic_mem(struct ac_cmdbuf *cs, uint32_t atomic_op,
-                      uint32_t atomic_cmd, uint64_t va, uint64_t data,
-                      uint64_t compare_data)
+ac_emit_cp_atomic_mem(struct ac_cmdbuf *cs, uint32_t atomic_op, uint32_t atomic_cmd, uint64_t va,
+                      uint64_t data, uint64_t compare_data)
 {
    ac_cmdbuf_begin(cs);
    ac_cmdbuf_emit(PKT3(PKT3_ATOMIC_MEM, 7, 0));
-   ac_cmdbuf_emit(S_1E1_ATOMIC(atomic_op) |
-                  S_1E1_COMMAND(atomic_cmd));
-   ac_cmdbuf_emit(va);                    /* addr lo */
-   ac_cmdbuf_emit(va >> 32);              /* addr hi */
-   ac_cmdbuf_emit(data);                  /* data lo */
-   ac_cmdbuf_emit(data >> 32);            /* data hi */
-   ac_cmdbuf_emit(compare_data);          /* compare data lo */
-   ac_cmdbuf_emit(compare_data >> 32);    /* compare data hi */
-   ac_cmdbuf_emit(10);                    /* loop interval */
+   ac_cmdbuf_emit(S_1E1_ATOMIC(atomic_op) | S_1E1_COMMAND(atomic_cmd));
+   ac_cmdbuf_emit(va);                 /* addr lo */
+   ac_cmdbuf_emit(va >> 32);           /* addr hi */
+   ac_cmdbuf_emit(data);               /* data lo */
+   ac_cmdbuf_emit(data >> 32);         /* data hi */
+   ac_cmdbuf_emit(compare_data);       /* compare data lo */
+   ac_cmdbuf_emit(compare_data >> 32); /* compare data hi */
+   ac_cmdbuf_emit(10);                 /* loop interval */
    ac_cmdbuf_end();
 }
 
@@ -618,9 +594,8 @@ ac_emit_cp_nop(struct ac_cmdbuf *cs, uint32_t value)
 }
 
 void
-ac_emit_cp_load_context_reg_index(struct ac_cmdbuf *cs, uint32_t reg,
-                                  uint32_t reg_count, uint64_t va,
-                                  bool predicate)
+ac_emit_cp_load_context_reg_index(struct ac_cmdbuf *cs, uint32_t reg, uint32_t reg_count,
+                                  uint64_t va, bool predicate)
 {
    assert(reg_count);
 
@@ -634,37 +609,31 @@ ac_emit_cp_load_context_reg_index(struct ac_cmdbuf *cs, uint32_t reg,
 }
 
 void
-ac_emit_cp_inhibit_clockgating(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                               bool inhibit)
+ac_emit_cp_inhibit_clockgating(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, bool inhibit)
 {
    if (gfx_level >= GFX11)
       return; /* not needed */
 
    ac_cmdbuf_begin(cs);
    if (gfx_level >= GFX10) {
-      ac_cmdbuf_set_ucfg_reg(R_037390_RLC_PERFMON_CLK_CNTL,
-                             S_037390_PERFMON_CLOCK_STATE(inhibit));
+      ac_cmdbuf_set_ucfg_reg(R_037390_RLC_PERFMON_CLK_CNTL, S_037390_PERFMON_CLOCK_STATE(inhibit));
    } else if (gfx_level >= GFX8) {
-      ac_cmdbuf_set_ucfg_reg(R_0372FC_RLC_PERFMON_CLK_CNTL,
-                             S_0372FC_PERFMON_CLOCK_STATE(inhibit));
+      ac_cmdbuf_set_ucfg_reg(R_0372FC_RLC_PERFMON_CLK_CNTL, S_0372FC_PERFMON_CLOCK_STATE(inhibit));
    }
    ac_cmdbuf_end();
 }
 
 void
-ac_emit_cp_spi_config_cntl(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                           bool enable)
+ac_emit_cp_spi_config_cntl(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, bool enable)
 {
    ac_cmdbuf_begin(cs);
    if (gfx_level >= GFX12) {
-      ac_cmdbuf_set_ucfg_reg(R_031120_SPI_SQG_EVENT_CTL,
-                             S_031120_ENABLE_SQG_TOP_EVENTS(enable) |
-                             S_031120_ENABLE_SQG_BOP_EVENTS(enable));
+      ac_cmdbuf_set_ucfg_reg(R_031120_SPI_SQG_EVENT_CTL, S_031120_ENABLE_SQG_TOP_EVENTS(enable) |
+                                                            S_031120_ENABLE_SQG_BOP_EVENTS(enable));
    } else if (gfx_level >= GFX9) {
-      uint32_t spi_config_cntl = S_031100_GPR_WRITE_PRIORITY(0x2c688) |
-                                 S_031100_EXP_PRIORITY_ORDER(3) |
-                                 S_031100_ENABLE_SQG_TOP_EVENTS(enable) |
-                                 S_031100_ENABLE_SQG_BOP_EVENTS(enable);
+      uint32_t spi_config_cntl =
+         S_031100_GPR_WRITE_PRIORITY(0x2c688) | S_031100_EXP_PRIORITY_ORDER(3) |
+         S_031100_ENABLE_SQG_TOP_EVENTS(enable) | S_031100_ENABLE_SQG_BOP_EVENTS(enable);
 
       if (gfx_level >= GFX10)
          spi_config_cntl |= S_031100_PS_PKR_PRIORITY_CNTL(3);
@@ -672,9 +641,9 @@ ac_emit_cp_spi_config_cntl(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
       ac_cmdbuf_set_ucfg_reg(R_031100_SPI_CONFIG_CNTL, spi_config_cntl);
    } else {
       /* SPI_CONFIG_CNTL is a protected register on GFX6-GFX8. */
-      ac_cmdbuf_set_privileged_cfg_reg(R_009100_SPI_CONFIG_CNTL,
-                                       S_009100_ENABLE_SQG_TOP_EVENTS(enable) |
-                                       S_009100_ENABLE_SQG_BOP_EVENTS(enable));
+      ac_cmdbuf_set_privileged_cfg_reg(
+         R_009100_SPI_CONFIG_CNTL,
+         S_009100_ENABLE_SQG_TOP_EVENTS(enable) | S_009100_ENABLE_SQG_BOP_EVENTS(enable));
    }
    ac_cmdbuf_end();
 }
@@ -691,7 +660,6 @@ ac_emit_cp_update_windowed_counters(struct ac_cmdbuf *cs, const struct radeon_in
          ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_STOP);
       }
    }
-   ac_cmdbuf_set_sh_reg(R_00B82C_COMPUTE_PERFCOUNT_ENABLE,
-                        S_00B82C_PERFCOUNT_ENABLE(enable));
+   ac_cmdbuf_set_sh_reg(R_00B82C_COMPUTE_PERFCOUNT_ENABLE, S_00B82C_PERFCOUNT_ENABLE(enable));
    ac_cmdbuf_end();
 }

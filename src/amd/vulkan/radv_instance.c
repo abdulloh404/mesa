@@ -32,15 +32,15 @@
 #endif
 
 static const struct debug_control_bitset radv_debug_options[] = {
-#define OPT1(name, bit)                                                                                                \
-   {                                                                                                                   \
-      .string = name,                                                                                                  \
-      .range = {bit, bit},                                                                                             \
+#define OPT1(name, bit)                                                                            \
+   {                                                                                               \
+      .string = name,                                                                              \
+      .range = {bit, bit},                                                                         \
    }
-#define OPT2(name, start, end)                                                                                         \
-   {                                                                                                                   \
-      .string = name,                                                                                                  \
-      .range = {start, end},                                                                                           \
+#define OPT2(name, start, end)                                                                     \
+   {                                                                                               \
+      .string = name,                                                                              \
+      .range = {start, end},                                                                       \
    }
    OPT1("nofastclears", RADV_DEBUG_NO_FAST_CLEARS),
    OPT1("nodcc", RADV_DEBUG_NO_DCC),
@@ -290,7 +290,8 @@ radv_instance_init_rdp(struct radv_instance *instance)
          instance->vk.trace_trigger_file = NULL;
          instance->vk.trace_per_submit = false;
 
-         /* Warning to the user in case RADV_THREAD_TRACE_INSTRUCTION_TIMING / _SE_MASK vars are used. */
+         /* Warning to the user in case RADV_THREAD_TRACE_INSTRUCTION_TIMING / _SE_MASK vars are
+          * used. */
          if (os_get_option("RADV_THREAD_TRACE_INSTRUCTION_TIMING") ||
              os_get_option("RADV_THREAD_TRACE_INSTRUCTION_TIMING_SE_MASK")) {
             fprintf(stderr, "radv: warning: RADV_THREAD_TRACE_INSTRUCTION_TIMING / "
@@ -323,8 +324,8 @@ radv_instance_finish_rdp(struct radv_instance *instance)
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_CreateInstance(const VkInstanceCreateInfo *pCreateInfo, const VkAllocationCallbacks *pAllocator,
-                    VkInstance *pInstance)
+radv_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
+                    const VkAllocationCallbacks *pAllocator, VkInstance *pInstance)
 {
    struct radv_instance *instance;
    VkResult result;
@@ -340,8 +341,8 @@ radv_CreateInstance(const VkInstanceCreateInfo *pCreateInfo, const VkAllocationC
    vk_instance_dispatch_table_from_entrypoints(&dispatch_table, &radv_instance_entrypoints, true);
    vk_instance_dispatch_table_from_entrypoints(&dispatch_table, &wsi_instance_entrypoints, false);
 
-   result =
-      vk_instance_init(&instance->vk, &radv_instance_extensions_supported, &dispatch_table, pCreateInfo, pAllocator);
+   result = vk_instance_init(&instance->vk, &radv_instance_extensions_supported, &dispatch_table,
+                             pCreateInfo, pAllocator);
    if (result != VK_SUCCESS) {
       vk_free(pAllocator, instance);
       return vk_error(NULL, result);
@@ -352,20 +353,26 @@ radv_CreateInstance(const VkInstanceCreateInfo *pCreateInfo, const VkAllocationC
    simple_mtx_init(&instance->shader_dump_mtx, mtx_plain);
 
    parse_debug_bitset(os_get_option("RADV_DEBUG"), radv_debug_options, instance->debug_flags);
-   instance->perftest_flags = parse_debug_string(os_get_option("RADV_PERFTEST"), radv_perftest_options);
-   instance->experimental_flags = parse_debug_string(os_get_option("RADV_EXPERIMENTAL"), radv_experimental_options);
-   instance->trap_excp_flags = parse_debug_string(os_get_option("RADV_TRAP_HANDLER_EXCP"), radv_trap_excp_options);
+   instance->perftest_flags =
+      parse_debug_string(os_get_option("RADV_PERFTEST"), radv_perftest_options);
+   instance->experimental_flags =
+      parse_debug_string(os_get_option("RADV_EXPERIMENTAL"), radv_experimental_options);
+   instance->trap_excp_flags =
+      parse_debug_string(os_get_option("RADV_TRAP_HANDLER_EXCP"), radv_trap_excp_options);
    instance->profile_pstate = radv_parse_pstate(debug_get_option("RADV_PROFILE_PSTATE", "peak"));
-   instance->queue_disable_flags = parse_debug_string(os_get_option("RADV_QUEUE_DISABLE"), radv_queue_disable_options);
+   instance->queue_disable_flags =
+      parse_debug_string(os_get_option("RADV_QUEUE_DISABLE"), radv_queue_disable_options);
 
-   const bool has_shader_stage_flags = RADV_DEBUG(instance, DUMP_VS) || RADV_DEBUG(instance, DUMP_TCS) ||
-                                       RADV_DEBUG(instance, DUMP_TES) || RADV_DEBUG(instance, DUMP_GS) ||
-                                       RADV_DEBUG(instance, DUMP_PS) || RADV_DEBUG(instance, DUMP_TASK) ||
-                                       RADV_DEBUG(instance, DUMP_MESH) || RADV_DEBUG(instance, DUMP_CS);
+   const bool has_shader_stage_flags =
+      RADV_DEBUG(instance, DUMP_VS) || RADV_DEBUG(instance, DUMP_TCS) ||
+      RADV_DEBUG(instance, DUMP_TES) || RADV_DEBUG(instance, DUMP_GS) ||
+      RADV_DEBUG(instance, DUMP_PS) || RADV_DEBUG(instance, DUMP_TASK) ||
+      RADV_DEBUG(instance, DUMP_MESH) || RADV_DEBUG(instance, DUMP_CS);
 
-   const bool has_compilation_stage_flags = RADV_DEBUG(instance, DUMP_SPIRV) || RADV_DEBUG(instance, DUMP_NIR) ||
-                                            RADV_DEBUG(instance, DUMP_PREOPT_IR) ||
-                                            RADV_DEBUG(instance, DUMP_BACKEND_IR) || RADV_DEBUG(instance, DUMP_ASM);
+   const bool has_compilation_stage_flags =
+      RADV_DEBUG(instance, DUMP_SPIRV) || RADV_DEBUG(instance, DUMP_NIR) ||
+      RADV_DEBUG(instance, DUMP_PREOPT_IR) || RADV_DEBUG(instance, DUMP_BACKEND_IR) ||
+      RADV_DEBUG(instance, DUMP_ASM);
 
    if (has_shader_stage_flags && !has_compilation_stage_flags) {
       /* When shader stages are specified but compilation stages aren't:
@@ -439,7 +446,8 @@ radv_EnumerateInstanceExtensionProperties(const char *pLayerName, uint32_t *pPro
    if (pLayerName)
       return vk_error(NULL, VK_ERROR_LAYER_NOT_PRESENT);
 
-   return vk_enumerate_instance_extension_properties(&radv_instance_extensions_supported, pPropertyCount, pProperties);
+   return vk_enumerate_instance_extension_properties(&radv_instance_extensions_supported,
+                                                     pPropertyCount, pProperties);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL

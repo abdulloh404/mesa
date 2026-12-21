@@ -85,7 +85,8 @@ radv_nir_load_cmat(nir_builder *b, const lower_cmat_params *params, nir_def *src
 {
    nir_deref_instr *deref = nir_def_as_deref(src);
    struct glsl_cmat_description desc = *glsl_get_cmat_description(deref->type);
-   return nir_build_load_deref(b, radv_nir_cmat_length(desc, params), radv_nir_cmat_bits(desc), src, 0);
+   return nir_build_load_deref(b, radv_nir_cmat_length(desc, params), radv_nir_cmat_bits(desc), src,
+                               0);
 }
 
 static const struct glsl_type *
@@ -102,19 +103,22 @@ radv_nir_translate_matrix_type(const struct glsl_type *orig_type, struct hash_ta
       return glsl_vector_type(desc.element_type, length);
    } else if (glsl_type_is_array(orig_type)) {
       const struct glsl_type *elem_type = glsl_get_array_element(orig_type);
-      const struct glsl_type *new_elem_type = radv_nir_translate_matrix_type(elem_type, type_map, params);
+      const struct glsl_type *new_elem_type =
+         radv_nir_translate_matrix_type(elem_type, type_map, params);
 
       if (elem_type == new_elem_type)
          return orig_type;
 
-      return glsl_array_type(new_elem_type, glsl_get_length(orig_type), glsl_get_explicit_stride(orig_type));
+      return glsl_array_type(new_elem_type, glsl_get_length(orig_type),
+                             glsl_get_explicit_stride(orig_type));
    } else if (glsl_type_is_struct(orig_type)) {
       unsigned num_fields = glsl_get_length(orig_type);
 
       bool change = false;
       for (unsigned i = 0; i < num_fields; ++i) {
          const struct glsl_type *field_type = glsl_get_struct_field(orig_type, i);
-         const struct glsl_type *new_field_type = radv_nir_translate_matrix_type(field_type, type_map, params);
+         const struct glsl_type *new_field_type =
+            radv_nir_translate_matrix_type(field_type, type_map, params);
 
          if (field_type != new_field_type) {
             change = true;
@@ -133,8 +137,8 @@ radv_nir_translate_matrix_type(const struct glsl_type *orig_type, struct hash_ta
          fields[i].type = radv_nir_translate_matrix_type(fields[i].type, type_map, params);
       }
 
-      const struct glsl_type *ret =
-         glsl_struct_type(fields, num_fields, glsl_get_type_name(orig_type), glsl_struct_type_is_packed(orig_type));
+      const struct glsl_type *ret = glsl_struct_type(
+         fields, num_fields, glsl_get_type_name(orig_type), glsl_struct_type_is_packed(orig_type));
       free(fields);
 
       _mesa_hash_table_insert(type_map, orig_type, (void *)ret);
@@ -144,8 +148,8 @@ radv_nir_translate_matrix_type(const struct glsl_type *orig_type, struct hash_ta
 }
 
 static nir_def *
-radv_get_base_row(nir_builder *b, struct glsl_cmat_description desc, const lower_cmat_params *params,
-                  nir_def *local_idx)
+radv_get_base_row(nir_builder *b, struct glsl_cmat_description desc,
+                  const lower_cmat_params *params, nir_def *local_idx)
 {
    nir_def *base_row;
 
@@ -160,7 +164,8 @@ radv_get_base_row(nir_builder *b, struct glsl_cmat_description desc, const lower
          base_row = nir_imul_imm(b, base_row, 8);
       }
    } else {
-      base_row = desc.use == GLSL_CMAT_USE_ACCUMULATOR ? nir_udiv_imm(b, local_idx, 16) : nir_imm_int(b, 0);
+      base_row =
+         desc.use == GLSL_CMAT_USE_ACCUMULATOR ? nir_udiv_imm(b, local_idx, 16) : nir_imm_int(b, 0);
    }
 
    return base_row;
@@ -175,7 +180,8 @@ shuffle_xor_imm(nir_builder *b, nir_def *data, unsigned imm)
       return nir_rotate(b, data, nir_imm_int(b, 32), .cluster_size = 64);
    } else if (imm < 32) {
       /* All of these map to a single DPP/v_permlanex16 instruction */
-      return nir_masked_swizzle_amd(b, data, .swizzle_mask = 0x1f | (imm << 10), .fetch_inactive = 1);
+      return nir_masked_swizzle_amd(b, data, .swizzle_mask = 0x1f | (imm << 10),
+                                    .fetch_inactive = 1);
    } else {
       /* There isn't a single instruction that can do this, but for cooperative matrix
        * opcodes all invocations must be active.
@@ -264,7 +270,8 @@ get_load_tr_row_col(nir_builder *b, unsigned bit_size, nir_def **row, nir_def **
       *row = nir_imul_imm(b, nir_udiv_imm(b, lane_id, 16), 8);
       *row = nir_iadd(b, *row, nir_iand_imm(b, lane_id, 7));
 
-      nir_def *odd8 = nir_inverse_ballot_imm(b, UINT64_C(0xff00ff00ff00ff00), b->shader->info.api_subgroup_size);
+      nir_def *odd8 =
+         nir_inverse_ballot_imm(b, UINT64_C(0xff00ff00ff00ff00), b->shader->info.api_subgroup_size);
       *col = nir_bcsel(b, odd8, nir_imm_int(b, 8), nir_imm_int(b, 0));
    } else {
       /*
@@ -277,7 +284,8 @@ get_load_tr_row_col(nir_builder *b, unsigned bit_size, nir_def **row, nir_def **
       *row = nir_imul_imm(b, nir_udiv_imm(b, lane_id, 8), 4);
       *row = nir_iadd(b, *row, nir_iand_imm(b, lane_id, 3));
 
-      nir_def *odd4 = nir_inverse_ballot_imm(b, UINT64_C(0xf0f0f0f0f0f0f0f0), b->shader->info.api_subgroup_size);
+      nir_def *odd4 =
+         nir_inverse_ballot_imm(b, UINT64_C(0xf0f0f0f0f0f0f0f0), b->shader->info.api_subgroup_size);
       *col = nir_bcsel(b, odd4, nir_imm_int(b, 8), nir_imm_int(b, 0));
    }
 }
@@ -294,26 +302,28 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
    nir_deref_instr *deref = nir_src_as_deref(intr->src[is_load]);
    nir_def *stride = intr->src[2].ssa;
 
-   const uint32_t ptr_stride = glsl_get_bit_size(deref->type) / 8 * glsl_get_vector_elements(deref->type);
+   const uint32_t ptr_stride =
+      glsl_get_bit_size(deref->type) / 8 * glsl_get_vector_elements(deref->type);
    const unsigned idx_bits = deref->def.bit_size;
    deref = nir_build_deref_cast(b, &deref->def, deref->modes, deref->type, ptr_stride);
 
-   bool load_acc_as_b = is_load && params->gfx_level < GFX11_7 && desc.use == GLSL_CMAT_USE_ACCUMULATOR &&
-                        radv_nir_cmat_bits(desc) == 8 && params->wave_size == 32 &&
-                        layout == GLSL_MATRIX_LAYOUT_COLUMN_MAJOR;
+   bool load_acc_as_b = is_load && params->gfx_level < GFX11_7 &&
+                        desc.use == GLSL_CMAT_USE_ACCUMULATOR && radv_nir_cmat_bits(desc) == 8 &&
+                        params->wave_size == 32 && layout == GLSL_MATRIX_LAYOUT_COLUMN_MAJOR;
    if (load_acc_as_b)
       desc.use = GLSL_CMAT_USE_B;
 
    /* A input is transposed */
    if (desc.use == GLSL_CMAT_USE_A)
-      layout =
-         layout == GLSL_MATRIX_LAYOUT_COLUMN_MAJOR ? GLSL_MATRIX_LAYOUT_ROW_MAJOR : GLSL_MATRIX_LAYOUT_COLUMN_MAJOR;
+      layout = layout == GLSL_MATRIX_LAYOUT_COLUMN_MAJOR ? GLSL_MATRIX_LAYOUT_ROW_MAJOR
+                                                         : GLSL_MATRIX_LAYOUT_COLUMN_MAJOR;
 
    unsigned length = radv_nir_cmat_length(desc, params);
 
-   bool use_tr_load = params->gfx_level >= GFX12 && layout == GLSL_MATRIX_LAYOUT_ROW_MAJOR && is_load &&
-                      radv_nir_cmat_bits(desc) < 32 &&
-                      nir_deref_mode_must_be(deref, nir_var_mem_global | nir_var_mem_ubo | nir_var_mem_ssbo);
+   bool use_tr_load =
+      params->gfx_level >= GFX12 && layout == GLSL_MATRIX_LAYOUT_ROW_MAJOR && is_load &&
+      radv_nir_cmat_bits(desc) < 32 &&
+      nir_deref_mode_must_be(deref, nir_var_mem_global | nir_var_mem_ubo | nir_var_mem_ssbo);
 
    if (use_tr_load) {
       assert(!load_acc_as_b);
@@ -325,7 +335,8 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
       row = nir_u2uN(b, nir_imul(b, row, stride), idx_bits);
 
       deref = nir_build_deref_ptr_as_array(b, deref, row);
-      deref = nir_build_deref_cast(b, &deref->def, deref->modes, glsl_scalar_type(desc.element_type), elem_bits / 8);
+      deref = nir_build_deref_cast(b, &deref->def, deref->modes,
+                                   glsl_scalar_type(desc.element_type), elem_bits / 8);
       deref = nir_build_deref_ptr_as_array(b, deref, col);
 
       /* Convert buffer deref to a global one. */
@@ -400,14 +411,16 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
       col_offset = nir_imul(b, col_offset, nir_u2uN(b, stride, idx_bits));
 
       nir_deref_instr *iter_deref = nir_build_deref_ptr_as_array(b, deref, col_offset);
-      iter_deref = nir_build_deref_cast(b, &iter_deref->def, deref->modes, glsl_scalar_type(desc.element_type),
-                                        radv_nir_cmat_bits(desc) / 8);
+      iter_deref =
+         nir_build_deref_cast(b, &iter_deref->def, deref->modes,
+                              glsl_scalar_type(desc.element_type), radv_nir_cmat_bits(desc) / 8);
       iter_deref = nir_build_deref_ptr_as_array(b, iter_deref, row_offset);
 
       if (align_mul) {
          unsigned align_offset = row_iter * radv_nir_cmat_bits(desc) / 8 % align_mul;
-         iter_deref = nir_build_deref_cast_with_alignment(b, &iter_deref->def, deref->modes, iter_deref->type,
-                                                          radv_nir_cmat_bits(desc) / 8, align_mul, align_offset);
+         iter_deref = nir_build_deref_cast_with_alignment(
+            b, &iter_deref->def, deref->modes, iter_deref->type, radv_nir_cmat_bits(desc) / 8,
+            align_mul, align_offset);
       }
 
       if (is_load) {
@@ -421,7 +434,8 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
       nir_def *mat = nir_vec(b, vars, length);
 
       if (load_acc_as_b) {
-         /* Shift data in the high bits for the first 16 lanes (it's already there for the other 16.) */
+         /* Shift data in the high bits for the first 16 lanes (it's already there for the
+          * other 16.) */
          nir_def *lo = nir_ult_imm(b, local_idx, 16);
          nir_def *shift = nir_bcsel(b, lo, nir_imm_int(b, 8), nir_imm_int(b, 0));
          for (unsigned i = 0; i < mat->num_components / 4; i++) {
@@ -444,7 +458,8 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
 }
 
 static bool
-lower_cmat_tensor_load_store(nir_builder *b, nir_cmat_call_instr *call, const lower_cmat_params *params)
+lower_cmat_tensor_load_store(nir_builder *b, nir_cmat_call_instr *call,
+                             const lower_cmat_params *params)
 {
    bool is_load = call->op != nir_cmat_call_op_tensor_store;
    nir_deref_instr *cmat_deref = nir_src_as_deref(call->params[!is_load]);
@@ -504,13 +519,11 @@ lower_cmat_tensor_load_store(nir_builder *b, nir_cmat_call_instr *call, const lo
     */
    unsigned vec_width = 0;
    if (info.decode_vec_fnptr) {
-      const struct glsl_type *out_type =
-         glsl_get_bare_type(info.decode_vec_fnptr->params[0].type);
+      const struct glsl_type *out_type = glsl_get_bare_type(info.decode_vec_fnptr->params[0].type);
       vec_width = glsl_get_vector_elements(out_type);
    }
-   info.use_vec_decode = is_load && desc.use == GLSL_CMAT_USE_A &&
-                         vec_width > 0 &&
-                         (length / mul) % vec_width == 0;
+   info.use_vec_decode =
+      is_load && desc.use == GLSL_CMAT_USE_A && vec_width > 0 && (length / mul) % vec_width == 0;
    nir_def *vec_decoded = NULL;
 
    for (unsigned i = 0; i < length / mul; ++i) {
@@ -605,8 +618,9 @@ lower_cmat_muladd(nir_builder *b, nir_intrinsic_instr *intr, const lower_cmat_pa
    enum glsl_base_type b_element_type =
       glsl_apply_signedness_to_base_type(b_desc.element_type, cmat_signed_mask & NIR_CMAT_B_SIGNED);
 
-   nir_def *ret = nir_cmat_muladd_amd(b, A, B, C, .saturate = nir_intrinsic_saturate(intr),
-                                      .src_base_type = a_element_type, .src_base_type2 = b_element_type);
+   nir_def *ret =
+      nir_cmat_muladd_amd(b, A, B, C, .saturate = nir_intrinsic_saturate(intr),
+                          .src_base_type = a_element_type, .src_base_type2 = b_element_type);
 
    nir_deref_instr *dst_deref = nir_src_as_deref(intr->src[0]);
    nir_store_deref(b, dst_deref, ret, nir_component_mask(ret->num_components));
@@ -615,7 +629,8 @@ lower_cmat_muladd(nir_builder *b, nir_intrinsic_instr *intr, const lower_cmat_pa
 }
 
 static nir_def *
-convert_base_type(nir_builder *b, nir_def *src, enum glsl_base_type src_type, enum glsl_base_type dst_type, bool sat)
+convert_base_type(nir_builder *b, nir_def *src, enum glsl_base_type src_type,
+                  enum glsl_base_type dst_type, bool sat)
 {
    if (dst_type == src_type)
       return src;
@@ -647,7 +662,8 @@ convert_base_type(nir_builder *b, nir_def *src, enum glsl_base_type src_type, en
    }
 
    nir_op op = nir_type_conversion_op(nir_get_nir_type_for_glsl_base_type(src_type),
-                                      nir_get_nir_type_for_glsl_base_type(dst_type), nir_rounding_mode_undef);
+                                      nir_get_nir_type_for_glsl_base_type(dst_type),
+                                      nir_rounding_mode_undef);
 
    return nir_build_alu1(b, op, src);
 }
@@ -700,7 +716,8 @@ convert_use(nir_builder *b, nir_def *src, enum glsl_cmat_use src_use, enum glsl_
       } else {
          /* Same as above, but operate on 32 bits at once, using byte_perm as vectorized bcsel. */
          assert(src->bit_size < 32);
-         nir_def *packed = nir_extract_bits(b, components, num_comps, 0, num_comps / (32 / src->bit_size), 32);
+         nir_def *packed =
+            nir_extract_bits(b, components, num_comps, 0, num_comps / (32 / src->bit_size), 32);
          num_comps /= 32 / src->bit_size;
          for (unsigned i = 0; i < num_comps; i++)
             components[i] = nir_channel(b, packed, i);
@@ -725,8 +742,8 @@ convert_use(nir_builder *b, nir_def *src, enum glsl_cmat_use src_use, enum glsl_
             memcpy(components, tmp, sizeof(components));
          }
 
-         nir_def *unpacked =
-            nir_extract_bits(b, components, num_comps, 0, num_comps * (32 / src->bit_size), src->bit_size);
+         nir_def *unpacked = nir_extract_bits(b, components, num_comps, 0,
+                                              num_comps * (32 / src->bit_size), src->bit_size);
          num_comps *= 32 / src->bit_size;
          for (unsigned i = 0; i < num_comps; i++)
             components[i] = nir_channel(b, unpacked, i);
@@ -738,7 +755,8 @@ convert_use(nir_builder *b, nir_def *src, enum glsl_cmat_use src_use, enum glsl_
       assert(num_comps == 16);
       if (src->bit_size == 32) {
          for (unsigned keep32 = 0; keep32 < ((params->wave_size == 64) ? 2 : 1); keep32++) {
-            nir_def *keep = nir_inverse_ballot_imm(b, keep32 ? UINT32_MAX : 0xffff0000ffffull, params->wave_size);
+            nir_def *keep = nir_inverse_ballot_imm(b, keep32 ? UINT32_MAX : 0xffff0000ffffull,
+                                                   params->wave_size);
             num_comps /= 2;
             for (unsigned i = 0; i < num_comps; i++) {
                components[i] = nir_bcsel(b, keep, components[i * 2], components[i * 2 + 1]);
@@ -747,7 +765,8 @@ convert_use(nir_builder *b, nir_def *src, enum glsl_cmat_use src_use, enum glsl_
       } else {
          /* Same as above, but operate on 32 bits at once, using byte_perm as vectorized bcsel. */
          assert(src->bit_size < 32);
-         nir_def *packed = nir_extract_bits(b, components, num_comps, 0, num_comps / (32 / src->bit_size), 32);
+         nir_def *packed =
+            nir_extract_bits(b, components, num_comps, 0, num_comps / (32 / src->bit_size), 32);
          num_comps /= 32 / src->bit_size;
          for (unsigned i = 0; i < num_comps; i++)
             components[i] = nir_channel(b, packed, i);
@@ -756,7 +775,8 @@ convert_use(nir_builder *b, nir_def *src, enum glsl_cmat_use src_use, enum glsl_
          nir_def *high_sel = nir_imm_int(b, src->bit_size == 8 ? 0x07050301 : 0x07060302);
 
          for (unsigned keep32 = 0; keep32 < ((params->wave_size == 64) ? 2 : 1); keep32++) {
-            nir_def *keep = nir_inverse_ballot_imm(b, keep32 ? UINT32_MAX : 0xffff0000ffffull, params->wave_size);
+            nir_def *keep = nir_inverse_ballot_imm(b, keep32 ? UINT32_MAX : 0xffff0000ffffull,
+                                                   params->wave_size);
             nir_def *perm = nir_bcsel(b, keep, low_sel, high_sel);
             num_comps /= 2;
             for (unsigned i = 0; i < num_comps; i++) {
@@ -764,8 +784,8 @@ convert_use(nir_builder *b, nir_def *src, enum glsl_cmat_use src_use, enum glsl_
             }
          }
 
-         nir_def *unpacked =
-            nir_extract_bits(b, components, num_comps, 0, num_comps * (32 / src->bit_size), src->bit_size);
+         nir_def *unpacked = nir_extract_bits(b, components, num_comps, 0,
+                                              num_comps * (32 / src->bit_size), src->bit_size);
          num_comps *= 32 / src->bit_size;
          for (unsigned i = 0; i < num_comps; i++)
             components[i] = nir_channel(b, unpacked, i);
@@ -819,7 +839,8 @@ convert_use(nir_builder *b, nir_def *src, enum glsl_cmat_use src_use, enum glsl_
 }
 
 static bool
-lower_cmat_convert_transpose(nir_builder *b, nir_intrinsic_instr *intr, const lower_cmat_params *params)
+lower_cmat_convert_transpose(nir_builder *b, nir_intrinsic_instr *intr,
+                             const lower_cmat_params *params)
 {
    b->fp_math_ctrl = nir_intrinsic_fp_math_ctrl(intr);
    nir_deref_instr *dst_deref = nir_src_as_deref(intr->src[0]);
@@ -839,8 +860,10 @@ lower_cmat_convert_transpose(nir_builder *b, nir_intrinsic_instr *intr, const lo
 
    nir_cmat_signed cmat_signed_mask = nir_intrinsic_cmat_signed_mask(intr);
 
-   dst_element_type = glsl_apply_signedness_to_base_type(dst_element_type, cmat_signed_mask & NIR_CMAT_RESULT_SIGNED);
-   src_element_type = glsl_apply_signedness_to_base_type(src_element_type, cmat_signed_mask & NIR_CMAT_A_SIGNED);
+   dst_element_type = glsl_apply_signedness_to_base_type(dst_element_type,
+                                                         cmat_signed_mask & NIR_CMAT_RESULT_SIGNED);
+   src_element_type =
+      glsl_apply_signedness_to_base_type(src_element_type, cmat_signed_mask & NIR_CMAT_A_SIGNED);
 
    if (transpose) {
       /* SPIR-V supports acc -> b/a and a/b -> acc transposes */
@@ -939,7 +962,8 @@ static bool
 lower_cmat_bitcast(nir_builder *b, nir_intrinsic_instr *intr, const lower_cmat_params *params)
 {
    nir_def *src1 = radv_nir_load_cmat(b, params, intr->src[1].ssa);
-   nir_store_deref(b, nir_src_as_deref(intr->src[0]), src1, nir_component_mask(src1->num_components));
+   nir_store_deref(b, nir_src_as_deref(intr->src[0]), src1,
+                   nir_component_mask(src1->num_components));
    nir_instr_remove(&intr->instr);
    return true;
 }
@@ -953,7 +977,8 @@ lower_cmat_copy(nir_builder *b, nir_intrinsic_instr *intr)
 }
 
 static bool
-lower_cmat_reduce_finish_call(nir_builder *b, nir_cmat_call_instr *call, const lower_cmat_params *params)
+lower_cmat_reduce_finish_call(nir_builder *b, nir_cmat_call_instr *call,
+                              const lower_cmat_params *params)
 {
    nir_deref_instr *dst_deref = nir_src_as_deref(call->params[0]);
    nir_deref_instr *src0_deref = nir_src_as_deref(call->params[1]);
@@ -977,7 +1002,8 @@ lower_cmat_reduce_finish_call(nir_builder *b, nir_cmat_call_instr *call, const l
    }
 
    if (reduce & NIR_CMAT_REDUCE_COLUMN) {
-      nir_variable *col_tmp = nir_local_variable_create(b->impl, glsl_get_bare_type(fnptr->params[0].type), "col_tmp");
+      nir_variable *col_tmp =
+         nir_local_variable_create(b->impl, glsl_get_bare_type(fnptr->params[0].type), "col_tmp");
       /* All of the rows contains the same data, so just reduce both first rows. */
       nir_def *row_accum0 = nir_channel(b, src0, 0);
       nir_def *row_accum1 = nir_channel(b, src1, 0);
@@ -996,8 +1022,8 @@ lower_cmat_reduce_finish_call(nir_builder *b, nir_cmat_call_instr *call, const l
          nir_def *row0_accum = nir_channel(b, src0, i * mul);
          nir_def *row1_accum = nir_channel(b, src1, i * mul);
 
-         nir_variable *row_tmp =
-            nir_local_variable_create(b->impl, glsl_get_bare_type(fnptr->params[0].type), "row_tmp");
+         nir_variable *row_tmp = nir_local_variable_create(
+            b->impl, glsl_get_bare_type(fnptr->params[0].type), "row_tmp");
          nir_deref_instr *row_tmp_deref = nir_build_deref_var(b, row_tmp);
 
          nir_call(b, fnptr, &row_tmp_deref->def, row0_accum, row1_accum);
@@ -1038,7 +1064,8 @@ lower_cmat_reduce_call(nir_builder *b, nir_cmat_call_instr *call, const lower_cm
    }
 
    if (reduce & NIR_CMAT_REDUCE_COLUMN) {
-      nir_variable *col_tmp = nir_local_variable_create(b->impl, glsl_get_bare_type(fnptr->params[0].type), "col_tmp");
+      nir_variable *col_tmp =
+         nir_local_variable_create(b->impl, glsl_get_bare_type(fnptr->params[0].type), "col_tmp");
 
       nir_deref_instr *col_tmp_deref = nir_build_deref_var(b, col_tmp);
       nir_store_deref(b, col_tmp_deref, vars[0], 1);
@@ -1061,8 +1088,8 @@ lower_cmat_reduce_call(nir_builder *b, nir_cmat_call_instr *call, const lower_cm
       for (unsigned i = 0; i < length / mul; ++i) {
          nir_def *row_accum = vars[i * mul];
 
-         nir_variable *row_tmp =
-            nir_local_variable_create(b->impl, glsl_get_bare_type(fnptr->params[0].type), "row_tmp");
+         nir_variable *row_tmp = nir_local_variable_create(
+            b->impl, glsl_get_bare_type(fnptr->params[0].type), "row_tmp");
          nir_deref_instr *row_tmp_deref = nir_build_deref_var(b, row_tmp);
          nir_store_deref(b, row_tmp_deref, row_accum, 1);
 
@@ -1088,7 +1115,8 @@ lower_cmat_reduce_call(nir_builder *b, nir_cmat_call_instr *call, const lower_cm
 }
 
 static bool
-lower_cmat_reduce_2x2_call(nir_builder *b, nir_cmat_call_instr *call, const lower_cmat_params *params)
+lower_cmat_reduce_2x2_call(nir_builder *b, nir_cmat_call_instr *call,
+                           const lower_cmat_params *params)
 {
    nir_deref_instr *dst_deref = nir_src_as_deref(call->params[0]);
    nir_deref_instr *src_deref = nir_src_as_deref(call->params[1]);
@@ -1108,7 +1136,8 @@ lower_cmat_reduce_2x2_call(nir_builder *b, nir_cmat_call_instr *call, const lowe
       }
    }
 
-   nir_variable *qd_tmp = nir_local_variable_create(b->impl, glsl_get_bare_type(fnptr->params[0].type), "qd_tmp");
+   nir_variable *qd_tmp =
+      nir_local_variable_create(b->impl, glsl_get_bare_type(fnptr->params[0].type), "qd_tmp");
    nir_deref_instr *qd_tmp_deref = nir_build_deref_var(b, qd_tmp);
 
    nir_def *low16 = nir_inverse_ballot_imm(b, 0xffff0000ffff, params->wave_size);
@@ -1116,7 +1145,8 @@ lower_cmat_reduce_2x2_call(nir_builder *b, nir_cmat_call_instr *call, const lowe
       for (unsigned i = 0; i < length / mul / 2; i++) {
          if (params->gfx_level >= GFX11_7) {
             /* The neighboring row is in the VGPR next to us */
-            nir_call(b, fnptr, &qd_tmp_deref->def, src_components[m][i * 2], src_components[m][i * 2 + 1]);
+            nir_call(b, fnptr, &qd_tmp_deref->def, src_components[m][i * 2],
+                     src_components[m][i * 2 + 1]);
             src_components[m][i] = nir_load_deref(b, qd_tmp_deref);
          } else {
             /* The neighboring row is in the upper 16 lanes */
@@ -1127,7 +1157,8 @@ lower_cmat_reduce_2x2_call(nir_builder *b, nir_cmat_call_instr *call, const lowe
             }
 
             /* Fill the duplicated space with the rows from the next VGPR */
-            src_components[m][i] = nir_bcsel(b, low16, src_components[m][i * 2], src_components[m][i * 2 + 1]);
+            src_components[m][i] =
+               nir_bcsel(b, low16, src_components[m][i * 2], src_components[m][i * 2 + 1]);
          }
 
          /* Get data from the neighboring column */
@@ -1163,7 +1194,8 @@ lower_cmat_reduce_2x2_call(nir_builder *b, nir_cmat_call_instr *call, const lowe
       /* For GFX12, we still have to swap the row(s) in upper half coming from the bottom two
        * matrices with low row(s) in the from other two matrices.
        */
-      nir_def *low = nir_inverse_ballot_imm(b, BITFIELD64_MASK(params->wave_size / 2), params->wave_size);
+      nir_def *low =
+         nir_inverse_ballot_imm(b, BITFIELD64_MASK(params->wave_size / 2), params->wave_size);
       for (unsigned i = 0; i < length / mul / 2; i++) {
          nir_def **comp0 = &vars[i];
          nir_def **comp1 = &vars[length / mul / 2 + i];
@@ -1194,7 +1226,8 @@ lower_cmat_reduce_2x2_call(nir_builder *b, nir_cmat_call_instr *call, const lowe
 }
 
 static bool
-lower_cmat_deref(nir_deref_instr *deref, struct hash_table *type_map, const lower_cmat_params *params)
+lower_cmat_deref(nir_deref_instr *deref, struct hash_table *type_map,
+                 const lower_cmat_params *params)
 {
    const struct glsl_type *new_type = radv_nir_translate_matrix_type(deref->type, type_map, params);
    if (new_type != deref->type) {
@@ -1205,7 +1238,8 @@ lower_cmat_deref(nir_deref_instr *deref, struct hash_table *type_map, const lowe
 }
 
 static bool
-lower_cmat_per_element_op(nir_builder *b, nir_cmat_call_instr *call, const lower_cmat_params *params)
+lower_cmat_per_element_op(nir_builder *b, nir_cmat_call_instr *call,
+                          const lower_cmat_params *params)
 {
    nir_def *src = radv_nir_load_cmat(b, params, call->params[3].ssa);
    nir_deref_instr *dst_deref = nir_src_as_deref(call->params[0]);
@@ -1213,7 +1247,8 @@ lower_cmat_per_element_op(nir_builder *b, nir_cmat_call_instr *call, const lower
 
    struct glsl_cmat_description desc = *glsl_get_cmat_description(dst_deref->type);
 
-   nir_variable *elem_tmp = nir_local_variable_create(b->impl, glsl_get_cmat_element(dst_deref->type), "elemtmp");
+   nir_variable *elem_tmp =
+      nir_local_variable_create(b->impl, glsl_get_cmat_element(dst_deref->type), "elemtmp");
    nir_deref_instr *elem_deref = nir_build_deref_var(b, elem_tmp);
    nir_def *local_idx = nir_load_subgroup_invocation(b);
    nir_def *inner_idx = nir_iand_imm(b, local_idx, 15);
@@ -1259,7 +1294,8 @@ lower_cmat_per_element_op(nir_builder *b, nir_cmat_call_instr *call, const lower
          nir_def *def = call->params[p].ssa;
          if (deref) {
             if (glsl_type_is_cmat(deref->type)) {
-               def = nir_build_load_deref(b, radv_nir_cmat_length(desc, params), radv_nir_cmat_bits(desc), def);
+               def = nir_build_load_deref(b, radv_nir_cmat_length(desc, params),
+                                          radv_nir_cmat_bits(desc), def);
                def = nir_channel(b, def, i * mul);
             }
          }
@@ -1277,7 +1313,8 @@ lower_cmat_per_element_op(nir_builder *b, nir_cmat_call_instr *call, const lower
 }
 
 static bool
-lower_cmat_get_coordinate(nir_builder *b, nir_intrinsic_instr *intr, const lower_cmat_params *params)
+lower_cmat_get_coordinate(nir_builder *b, nir_intrinsic_instr *intr,
+                          const lower_cmat_params *params)
 {
    struct glsl_cmat_description desc = nir_intrinsic_cmat_desc(intr);
 
@@ -1285,8 +1322,9 @@ lower_cmat_get_coordinate(nir_builder *b, nir_intrinsic_instr *intr, const lower
    nir_def *local_idx = nir_load_subgroup_invocation(b);
    nir_def *inner_idx = nir_iand_imm(b, local_idx, 15);
    nir_def *base_row = radv_get_base_row(b, desc, params, local_idx);
-   uint32_t row_increase =
-      params->gfx_level < GFX11_7 && desc.use == GLSL_CMAT_USE_ACCUMULATOR ? params->wave_size / 16 : 1;
+   uint32_t row_increase = params->gfx_level < GFX11_7 && desc.use == GLSL_CMAT_USE_ACCUMULATOR
+                              ? params->wave_size / 16
+                              : 1;
 
    comps[0] = nir_iadd(b, base_row, nir_imul_imm(b, intr->src[0].ssa, row_increase));
    comps[1] = inner_idx;
@@ -1300,7 +1338,8 @@ lower_cmat_get_coordinate(nir_builder *b, nir_intrinsic_instr *intr, const lower
 }
 
 bool
-radv_nir_lower_cooperative_matrix(nir_shader *shader, enum amd_gfx_level gfx_level, unsigned wave_size)
+radv_nir_lower_cooperative_matrix(nir_shader *shader, enum amd_gfx_level gfx_level,
+                                  unsigned wave_size)
 {
    bool progress = false;
 
@@ -1316,7 +1355,8 @@ radv_nir_lower_cooperative_matrix(nir_shader *shader, enum amd_gfx_level gfx_lev
    struct hash_table *type_map = _mesa_pointer_hash_table_create(NULL);
 
    nir_foreach_variable_with_modes (var, shader, nir_var_shader_temp) {
-      const struct glsl_type *new_type = radv_nir_translate_matrix_type(var->type, type_map, &params);
+      const struct glsl_type *new_type =
+         radv_nir_translate_matrix_type(var->type, type_map, &params);
       if (new_type != var->type) {
          var->type = new_type;
          progress = true;
@@ -1324,7 +1364,8 @@ radv_nir_lower_cooperative_matrix(nir_shader *shader, enum amd_gfx_level gfx_lev
    }
 
    nir_foreach_function_temp_variable (var, func->impl) {
-      const struct glsl_type *new_type = radv_nir_translate_matrix_type(var->type, type_map, &params);
+      const struct glsl_type *new_type =
+         radv_nir_translate_matrix_type(var->type, type_map, &params);
       if (new_type != var->type) {
          var->type = new_type;
          progress = true;
@@ -1333,7 +1374,8 @@ radv_nir_lower_cooperative_matrix(nir_shader *shader, enum amd_gfx_level gfx_lev
 
    nir_builder b = nir_builder_create(func->impl);
 
-   /* Iterate in reverse order so that lowering can still use the matrix types from the derefs before we change it. */
+   /* Iterate in reverse order so that lowering can still use the matrix types from the derefs
+    * before we change it. */
    nir_foreach_block_reverse (block, func->impl) {
       nir_foreach_instr_reverse_safe (instr, block) {
          b.cursor = nir_before_instr(instr);
@@ -1446,9 +1488,11 @@ apply_component_mods(nir_scalar *comp, unsigned num_comps, unsigned stride, nir_
 
 /* Apply neg_lo/neg_hi modifiers to A/B and neg/abs to C. */
 static bool
-opt_cmat_modifiers(nir_builder *b, nir_intrinsic_instr *intrin, enum amd_gfx_level gfx_level, unsigned src_idx)
+opt_cmat_modifiers(nir_builder *b, nir_intrinsic_instr *intrin, enum amd_gfx_level gfx_level,
+                   unsigned src_idx)
 {
-   unsigned length_mul = src_idx == 2 && intrin->src[2].ssa->bit_size == 16 && gfx_level < GFX11_7 ? 2 : 1;
+   unsigned length_mul =
+      src_idx == 2 && intrin->src[2].ssa->bit_size == 16 && gfx_level < GFX11_7 ? 2 : 1;
    nir_scalar comp[NIR_MAX_VEC_COMPONENTS] = {0};
    nir_def *src = intrin->src[src_idx].ssa;
 

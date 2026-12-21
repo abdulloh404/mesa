@@ -26,11 +26,13 @@ radv_nir_load_sbt_entry(nir_builder *b, nir_def *base, nir_def *idx, enum radv_n
    nir_def *stride_offset = nir_imm_int(b, binding + (binding == SBT_RAYGEN ? 8 : 16));
    nir_def *stride = ac_nir_load_smem(b, 1, base, stride_offset, 4, 0);
 
-   nir_def *addr = nir_iadd(b, desc, nir_u2u64(b, nir_iadd_imm(b, nir_imul(b, idx, stride), offset)));
+   nir_def *addr =
+      nir_iadd(b, desc, nir_u2u64(b, nir_iadd_imm(b, nir_imul(b, idx, stride), offset)));
 
    bool offset_is_addr = offset == SBT_RECURSIVE_PTR || offset == SBT_AHIT_ISEC_PTR;
    unsigned load_size = offset_is_addr ? 64 : 32;
-   data.shader_addr = nir_load_global(b, 1, load_size, addr, .access = ACCESS_CAN_REORDER | ACCESS_NON_WRITEABLE);
+   data.shader_addr =
+      nir_load_global(b, 1, load_size, addr, .access = ACCESS_CAN_REORDER | ACCESS_NON_WRITEABLE);
    data.shader_record_ptr = nir_iadd_imm(b, addr, RADV_RT_HANDLE_SIZE - offset);
 
    return data;
@@ -45,7 +47,8 @@ radv_nir_inline_constants(nir_shader *dst, nir_shader *src)
    uint32_t old_constant_data_size = dst->constant_data_size;
    uint32_t base_offset = align(dst->constant_data_size, 64);
    dst->constant_data_size = base_offset + src->constant_data_size;
-   dst->constant_data = rerzalloc_size(dst, dst->constant_data, old_constant_data_size, dst->constant_data_size);
+   dst->constant_data =
+      rerzalloc_size(dst, dst->constant_data, old_constant_data_size, dst->constant_data_size);
    memcpy((char *)dst->constant_data + base_offset, src->constant_data, src->constant_data_size);
 
    if (!base_offset)
@@ -80,17 +83,21 @@ compare_inlined_shader_case(const void *a, const void *b)
 {
    const struct inlined_shader_case *visit_a = a;
    const struct inlined_shader_case *visit_b = b;
-   return visit_a->call_idx > visit_b->call_idx ? 1 : visit_a->call_idx < visit_b->call_idx ? -1 : 0;
+   return visit_a->call_idx > visit_b->call_idx   ? 1
+          : visit_a->call_idx < visit_b->call_idx ? -1
+                                                  : 0;
 }
 
 static void
 insert_inlined_range(nir_builder *b, nir_def *sbt_idx, radv_insert_shader_case shader_case,
-                     struct radv_rt_case_data *data, struct inlined_shader_case *cases, uint32_t length)
+                     struct radv_rt_case_data *data, struct inlined_shader_case *cases,
+                     uint32_t length)
 {
    if (length >= INLINED_SHADER_BSEARCH_THRESHOLD) {
       nir_push_if(b, nir_ige_imm(b, sbt_idx, cases[length / 2].call_idx));
       {
-         insert_inlined_range(b, sbt_idx, shader_case, data, cases + (length / 2), length - (length / 2));
+         insert_inlined_range(b, sbt_idx, shader_case, data, cases + (length / 2),
+                              length - (length / 2));
       }
       nir_push_else(b, NULL);
       {
@@ -104,10 +111,12 @@ insert_inlined_range(nir_builder *b, nir_def *sbt_idx, radv_insert_shader_case s
 }
 
 void
-radv_visit_inlined_shaders(nir_builder *b, nir_def *sbt_idx, bool can_have_null_shaders, struct radv_rt_case_data *data,
-                           radv_get_group_info group_info, radv_insert_shader_case shader_case)
+radv_visit_inlined_shaders(nir_builder *b, nir_def *sbt_idx, bool can_have_null_shaders,
+                           struct radv_rt_case_data *data, radv_get_group_info group_info,
+                           radv_insert_shader_case shader_case)
 {
-   struct inlined_shader_case *cases = calloc(data->pipeline->group_count, sizeof(struct inlined_shader_case));
+   struct inlined_shader_case *cases =
+      calloc(data->pipeline->group_count, sizeof(struct inlined_shader_case));
    uint32_t case_count = 0;
 
    for (unsigned i = 0; i < data->pipeline->group_count; i++) {
@@ -159,8 +168,9 @@ radv_visit_inlined_shaders(nir_builder *b, nir_def *sbt_idx, bool can_have_null_
 /* Lowers RT I/O vars to registers or shared memory. If hit_attribs is NULL, attributes are
  * lowered to shared memory. */
 bool
-radv_nir_lower_rt_storage(nir_shader *shader, nir_deref_instr **hit_attribs, nir_deref_instr **payload_in,
-                          nir_variable **payload_out, uint32_t workgroup_size)
+radv_nir_lower_rt_storage(nir_shader *shader, nir_deref_instr **hit_attribs,
+                          nir_deref_instr **payload_in, nir_variable **payload_out,
+                          uint32_t workgroup_size)
 {
    bool progress = false;
    nir_function_impl *impl = radv_get_rt_shader_entrypoint(shader);
@@ -193,9 +203,10 @@ radv_nir_lower_rt_storage(nir_shader *shader, nir_deref_instr **hit_attribs, nir
              intrin->intrinsic == nir_intrinsic_store_hit_attrib_amd) {
             nir_def *offset;
             if (!hit_attribs)
-               offset = nir_imul_imm(
-                  &b, nir_iadd_imm(&b, nir_load_subgroup_invocation(&b), nir_intrinsic_base(intrin) * workgroup_size),
-                  sizeof(uint32_t));
+               offset = nir_imul_imm(&b,
+                                     nir_iadd_imm(&b, nir_load_subgroup_invocation(&b),
+                                                  nir_intrinsic_base(intrin) * workgroup_size),
+                                     sizeof(uint32_t));
 
             if (intrin->intrinsic == nir_intrinsic_load_hit_attrib_amd) {
                nir_def *ret;
@@ -206,7 +217,8 @@ radv_nir_lower_rt_storage(nir_shader *shader, nir_deref_instr **hit_attribs, nir
                nir_def_rewrite_uses(nir_instr_def(instr), ret);
             } else {
                if (hit_attribs)
-                  nir_store_deref(&b, hit_attribs[nir_intrinsic_base(intrin)], intrin->src->ssa, 0x1);
+                  nir_store_deref(&b, hit_attribs[nir_intrinsic_base(intrin)], intrin->src->ssa,
+                                  0x1);
                else
                   nir_store_shared(&b, intrin->src->ssa, offset, .base = 0, .align_mul = 4);
             }
@@ -215,14 +227,16 @@ radv_nir_lower_rt_storage(nir_shader *shader, nir_deref_instr **hit_attribs, nir
             if (!payload_in)
                continue;
             if (intrin->intrinsic == nir_intrinsic_load_incoming_ray_payload_amd)
-               nir_def_rewrite_uses(nir_instr_def(instr), nir_load_deref(&b, payload_in[nir_intrinsic_base(intrin)]));
+               nir_def_rewrite_uses(nir_instr_def(instr),
+                                    nir_load_deref(&b, payload_in[nir_intrinsic_base(intrin)]));
             else
                nir_store_deref(&b, payload_in[nir_intrinsic_base(intrin)], intrin->src->ssa, 0x1);
          } else {
             if (!payload_out)
                continue;
             if (intrin->intrinsic == nir_intrinsic_load_outgoing_ray_payload_amd)
-               nir_def_rewrite_uses(nir_instr_def(instr), nir_load_var(&b, payload_out[nir_intrinsic_base(intrin)]));
+               nir_def_rewrite_uses(nir_instr_def(instr),
+                                    nir_load_var(&b, payload_out[nir_intrinsic_base(intrin)]));
             else
                nir_store_var(&b, payload_out[nir_intrinsic_base(intrin)], intrin->src->ssa, 0x1);
          }
@@ -231,13 +245,15 @@ radv_nir_lower_rt_storage(nir_shader *shader, nir_deref_instr **hit_attribs, nir
    }
 
    if (!hit_attribs)
-      shader->info.shared_size = MAX2(shader->info.shared_size, workgroup_size * RADV_MAX_HIT_ATTRIB_SIZE);
+      shader->info.shared_size =
+         MAX2(shader->info.shared_size, workgroup_size * RADV_MAX_HIT_ATTRIB_SIZE);
 
    return nir_progress(progress, impl, nir_metadata_control_flow);
 }
 
 void
-radv_nir_param_from_type(nir_parameter *param, const glsl_type *type, bool uniform, unsigned driver_attribs)
+radv_nir_param_from_type(nir_parameter *param, const glsl_type *type, bool uniform,
+                         unsigned driver_attribs)
 {
    param->num_components = glsl_get_vector_elements(type);
    param->bit_size = glsl_get_bit_size(type);
@@ -247,7 +263,8 @@ radv_nir_param_from_type(nir_parameter *param, const glsl_type *type, bool unifo
 }
 
 void
-radv_nir_return_param_from_type(nir_parameter *param, const glsl_type *type, bool uniform, unsigned driver_attribs)
+radv_nir_return_param_from_type(nir_parameter *param, const glsl_type *type, bool uniform,
+                                unsigned driver_attribs)
 {
    param->num_components = 1;
    param->bit_size = 32;
@@ -258,8 +275,9 @@ radv_nir_return_param_from_type(nir_parameter *param, const glsl_type *type, boo
 }
 
 void
-radv_build_rt_prolog(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage,
-                     bool uses_descriptor_heap, struct radv_shader_debug_info *debug)
+radv_build_rt_prolog(const struct radv_compiler_info *compiler_info,
+                     struct radv_shader_stage *stage, bool uses_descriptor_heap,
+                     struct radv_shader_debug_info *debug)
 {
    nir_builder b = radv_meta_nir_init_shader(MESA_SHADER_COMPUTE, "rt_prolog");
    stage->stage = MESA_SHADER_COMPUTE;
@@ -293,30 +311,36 @@ radv_build_rt_prolog(const struct radv_compiler_info *compiler_info, struct radv
       radv_nir_init_cps_function(raygen_function, uses_descriptor_heap);
       raygen_function->driver_attributes &= ~ACO_NIR_FUNCTION_ATTRIB_DIVERGENT_CALL;
    } else {
-      radv_nir_init_rt_function_params(raygen_function, MESA_SHADER_RAYGEN, 0, 0, uses_descriptor_heap);
+      radv_nir_init_rt_function_params(raygen_function, MESA_SHADER_RAYGEN, 0, 0,
+                                       uses_descriptor_heap);
    }
 
    nir_def *descriptors, *dynamic_descriptors, *heap_resource, *heap_sampler;
    if (uses_descriptor_heap) {
-      heap_resource = ac_nir_load_arg(&b, &stage->args.ac, stage->args.descriptors[RADV_HEAP_RESOURCE]);
-      heap_sampler = ac_nir_load_arg(&b, &stage->args.ac, stage->args.descriptors[RADV_HEAP_SAMPLER]);
+      heap_resource =
+         ac_nir_load_arg(&b, &stage->args.ac, stage->args.descriptors[RADV_HEAP_RESOURCE]);
+      heap_sampler =
+         ac_nir_load_arg(&b, &stage->args.ac, stage->args.descriptors[RADV_HEAP_SAMPLER]);
    } else {
       descriptors = ac_nir_load_arg(&b, &stage->args.ac, stage->args.descriptors[0]);
-      dynamic_descriptors = ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.dynamic_descriptors);
+      dynamic_descriptors =
+         ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.dynamic_descriptors);
    }
 
    nir_def *push_constants = ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.push_constants);
-   nir_def *sbt_desc = nir_pack_64_2x32(&b, ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.rt.sbt_descriptors));
-   nir_def *launch_size_addr =
-      nir_pack_64_2x32(&b, ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.rt.launch_size_addr));
-   nir_def *traversal_addr =
-      nir_pack_64_2x32_split(&b, ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.rt.traversal_shader_addr),
-                             nir_imm_int(&b, compiler_info->hw.address32_hi));
+   nir_def *sbt_desc =
+      nir_pack_64_2x32(&b, ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.rt.sbt_descriptors));
+   nir_def *launch_size_addr = nir_pack_64_2x32(
+      &b, ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.rt.launch_size_addr));
+   nir_def *traversal_addr = nir_pack_64_2x32_split(
+      &b, ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.rt.traversal_shader_addr),
+      nir_imm_int(&b, compiler_info->hw.address32_hi));
    nir_def *is_compute_queue =
       ac_nir_unpack_arg(&b, &stage->args.ac, stage->args.cs_state, CS_STATE_IS_COMPUTE_QUEUE__SHIFT,
                         util_bitcount(CS_STATE_IS_COMPUTE_QUEUE__MASK));
 
-   nir_def *raygen_sbt = nir_pack_64_2x32(&b, ac_nir_load_smem(&b, 2, sbt_desc, nir_imm_int(&b, 0), 4, 0));
+   nir_def *raygen_sbt =
+      nir_pack_64_2x32(&b, ac_nir_load_smem(&b, 2, sbt_desc, nir_imm_int(&b, 0), 4, 0));
    nir_def *launch_sizes = ac_nir_load_smem(&b, 3, launch_size_addr, nir_imm_int(&b, 0), 4, 0);
 
    nir_def *wg_id_vec = nir_load_workgroup_id(&b);
@@ -328,7 +352,8 @@ radv_build_rt_prolog(const struct radv_compiler_info *compiler_info, struct radv
 
    nir_def *local_id = nir_channel(&b, nir_load_local_invocation_id(&b), 0);
 
-   nir_def *unswizzled_id_x = nir_iadd(&b, nir_imul_imm(&b, wg_ids[0], compiler_info->key.rt_wave_size), local_id);
+   nir_def *unswizzled_id_x =
+      nir_iadd(&b, nir_imul_imm(&b, wg_ids[0], compiler_info->key.rt_wave_size), local_id);
    nir_def *unswizzled_id_y = wg_ids[1];
 
    /* Swizzle ray launch IDs. We dispatch a 1D 32x1/64x1 workgroup natively. Many games dispatch
@@ -365,13 +390,17 @@ radv_build_rt_prolog(const struct radv_compiler_info *compiler_info, struct radv
     */
    nir_def *swizzled_id_shifted_x = nir_ushr_imm(&b, swizzled_id_x, 1);
    nir_def *swizzled_id_shifted_y = nir_ushr_imm(&b, swizzled_id_y, 1);
-   swizzled_id_x = nir_bitfield_select(&b, nir_imm_int(&b, 0x11), swizzled_id_x, swizzled_id_shifted_x);
-   swizzled_id_y = nir_bitfield_select(&b, nir_imm_int(&b, 0x11), swizzled_id_y, swizzled_id_shifted_y);
+   swizzled_id_x =
+      nir_bitfield_select(&b, nir_imm_int(&b, 0x11), swizzled_id_x, swizzled_id_shifted_x);
+   swizzled_id_y =
+      nir_bitfield_select(&b, nir_imm_int(&b, 0x11), swizzled_id_y, swizzled_id_shifted_y);
 
    swizzled_id_shifted_x = nir_ushr_imm(&b, swizzled_id_x, 2);
    swizzled_id_shifted_y = nir_ushr_imm(&b, swizzled_id_y, 2);
-   swizzled_id_x = nir_bitfield_select(&b, nir_imm_int(&b, 0x3), swizzled_id_x, swizzled_id_shifted_x);
-   swizzled_id_y = nir_bitfield_select(&b, nir_imm_int(&b, 0x3), swizzled_id_y, swizzled_id_shifted_y);
+   swizzled_id_x =
+      nir_bitfield_select(&b, nir_imm_int(&b, 0x3), swizzled_id_x, swizzled_id_shifted_x);
+   swizzled_id_y =
+      nir_bitfield_select(&b, nir_imm_int(&b, 0x3), swizzled_id_y, swizzled_id_shifted_y);
 
    uint32_t workgroup_width = 8;
    uint32_t workgroup_height = compiler_info->key.rt_wave_size == 32 ? 4 : 8;
@@ -398,10 +427,11 @@ radv_build_rt_prolog(const struct radv_compiler_info *compiler_info, struct radv
     */
    nir_def *y_wg_bound = nir_iand_imm(&b, nir_channel(&b, launch_sizes, 1), ~workgroup_height_mask);
 
-   /* If parts of this wave would've exceeded the launch size in the X dimension, their threads will be masked out and
-    * exec won't equal -1. In that case, using swizzled IDs is invalid.
+   /* If parts of this wave would've exceeded the launch size in the X dimension, their threads will
+    * be masked out and exec won't equal -1. In that case, using swizzled IDs is invalid.
     */
-   nir_def *partial_oob_x = nir_ine_imm(&b, nir_ballot(&b, 1, compiler_info->key.rt_wave_size, nir_imm_true(&b)), -1);
+   nir_def *partial_oob_x =
+      nir_ine_imm(&b, nir_ballot(&b, 1, compiler_info->key.rt_wave_size, nir_imm_true(&b)), -1);
    nir_def *partial_oob_y = nir_uge(&b, wg_ids[1], y_wg_bound);
 
    nir_def *partial_oob = nir_ior(&b, partial_oob_x, partial_oob_y);
@@ -410,8 +440,8 @@ radv_build_rt_prolog(const struct radv_compiler_info *compiler_info, struct radv
    nir_def *id_y = nir_bcsel(&b, partial_oob, unswizzled_id_y, swizzled_id_y);
 
    /* shaderGroupBaseAlignment is RADV_RT_HANDLE_SIZE */
-   nir_def *raygen_addr =
-      nir_pack_64_2x32(&b, ac_nir_load_smem(&b, 2, raygen_sbt, nir_imm_int(&b, 0), RADV_RT_HANDLE_SIZE, 0));
+   nir_def *raygen_addr = nir_pack_64_2x32(
+      &b, ac_nir_load_smem(&b, 2, raygen_sbt, nir_imm_int(&b, 0), RADV_RT_HANDLE_SIZE, 0));
    nir_def *shader_record_ptr = nir_iadd_imm(&b, raygen_sbt, RADV_RT_HANDLE_SIZE);
 
    if (compiler_info->key.rt_cps) {

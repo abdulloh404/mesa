@@ -28,7 +28,8 @@ struct test_state {
    _mesa_string_buffer *result = NULL;
 };
 
-static bool format_offset(_mesa_string_buffer *str, nir_def *add, nir_def *src)
+static bool
+format_offset(_mesa_string_buffer *str, nir_def *add, nir_def *src)
 {
    nir_scalar s = nir_get_scalar(add, 0);
 
@@ -64,8 +65,9 @@ static bool format_offset(_mesa_string_buffer *str, nir_def *add, nir_def *src)
    return true;
 }
 
-static void format_intrinsic(_mesa_string_buffer *str, nir_intrinsic_instr *intrin, nir_def *offset,
-                             bool print_access)
+static void
+format_intrinsic(_mesa_string_buffer *str, nir_intrinsic_instr *intrin, nir_def *offset,
+                 bool print_access)
 {
    unsigned num_components, bit_size;
    if (nir_intrinsic_infos[intrin->intrinsic].has_dest) {
@@ -111,7 +113,8 @@ static void format_intrinsic(_mesa_string_buffer *str, nir_intrinsic_instr *intr
       _mesa_string_buffer_append_char(str, ')');
 }
 
-void create_shader(test_state *state, nir_shader_compiler_options *options)
+void
+create_shader(test_state *state, nir_shader_compiler_options *options)
 {
    subtest *st = state->st;
    nir_builder _b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, options, NULL);
@@ -177,7 +180,8 @@ void create_shader(test_state *state, nir_shader_compiler_options *options)
       if (st->gfx_level >= GFX12)
          _mesa_string_buffer_printf(state->result, "gfx%u,", st->gfx_level - GFX12 + 12);
       else if (st->gfx_level >= GFX11_5)
-         _mesa_string_buffer_printf(state->result, "gfx11.%u,", (st->gfx_level > GFX11_5 ? 7u : 5u));
+         _mesa_string_buffer_printf(state->result, "gfx11.%u,",
+                                    (st->gfx_level > GFX11_5 ? 7u : 5u));
       else if (st->gfx_level >= GFX11)
          _mesa_string_buffer_printf(state->result, "gfx%u,", st->gfx_level - GFX11 + 11);
       else if (st->gfx_level == GFX10_3)
@@ -191,7 +195,8 @@ void create_shader(test_state *state, nir_shader_compiler_options *options)
    _mesa_string_buffer_append(state->result, " ->");
 }
 
-static bool count_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state_)
+static bool
+count_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state_)
 {
    test_state *state = (test_state *)state_;
    if (intrin->intrinsic == state->st->op)
@@ -199,7 +204,8 @@ static bool count_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *s
    return false;
 }
 
-static bool visit_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state_)
+static bool
+visit_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state_)
 {
    test_state *state = (test_state *)state_;
 
@@ -213,7 +219,8 @@ static bool visit_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *s
    return false;
 }
 
-static void run_subtest(subtest *st, bool print = false)
+static void
+run_subtest(subtest *st, bool print = false)
 {
    test_state state;
    state.st = st;
@@ -253,7 +260,7 @@ static void run_subtest(subtest *st, bool print = false)
 }
 
 class lower_mem_access_test : public ::testing::Test {
- protected:
+protected:
    lower_mem_access_test()
    {
       glsl_type_singleton_init_or_ref();

@@ -47,7 +47,7 @@ struct ac_rdf_index_entry {
    uint64_t chunk_header_size;
    uint64_t chunk_data_offset;
    uint64_t chunk_data_size; /* Chunk data size as stored (compressed size when compressed). */
-   uint64_t uncompressed_data_size;  /* Data size before compression; 0 when not compressed. */
+   uint64_t uncompressed_data_size; /* Data size before compression; 0 when not compressed. */
 };
 static_assert(sizeof(struct ac_rdf_index_entry) == 64, "ac_rdf_index_entry must be 64 bytes");
 
@@ -263,16 +263,16 @@ ac_rdf_chunk_end(struct ac_rdf_writer *rdf_writer)
 
       if (compressed_buffer) {
          /* 2. Compress data (ZSTD_CLEVEL_DEFAULT matches amdrdf). */
-         size_t compressed_data_size = ZSTD_compress(compressed_buffer, compressed_buffer_size,
-                                                     rdf_writer->uncompressed_chunk_data.data,
-                                                     rdf_writer->uncompressed_chunk_data.size,
-                                                     ZSTD_CLEVEL_DEFAULT);
+         size_t compressed_data_size = ZSTD_compress(
+            compressed_buffer, compressed_buffer_size, rdf_writer->uncompressed_chunk_data.data,
+            rdf_writer->uncompressed_chunk_data.size, ZSTD_CLEVEL_DEFAULT);
 
          /* 3. Write compressed data to the output. */
          if (!ZSTD_isError(compressed_data_size) &&
              rdf_write(rdf_writer, compressed_buffer, compressed_data_size)) {
             rdf_writer->current_chunk.chunk_data_size = compressed_data_size;
-            rdf_writer->current_chunk.uncompressed_data_size = rdf_writer->uncompressed_chunk_data.size;
+            rdf_writer->current_chunk.uncompressed_data_size =
+               rdf_writer->uncompressed_chunk_data.size;
             ret = true;
          }
 
@@ -281,9 +281,10 @@ ac_rdf_chunk_end(struct ac_rdf_writer *rdf_writer)
 #endif
    } else {
       /* Uncompressed case */
-      rdf_writer->current_chunk.chunk_data_size = rdf_writer->write_offset -
-                                                  rdf_writer->current_chunk.chunk_data_offset;
-      assert(rdf_writer->current_chunk.uncompressed_data_size == 0); /* Should be 0 for uncompressed */
+      rdf_writer->current_chunk.chunk_data_size =
+         rdf_writer->write_offset - rdf_writer->current_chunk.chunk_data_offset;
+      assert(rdf_writer->current_chunk.uncompressed_data_size ==
+             0); /* Should be 0 for uncompressed */
       ret = true;
    }
 
@@ -313,8 +314,8 @@ ac_rdf_finalize(struct ac_rdf_writer *rdf_writer)
 
    /* Append the chunk index, then back-patch the header to point at it. */
    uint64_t index_offset = rdf_writer->write_offset;
-   uint64_t entry_count = util_dynarray_num_elements(&rdf_writer->chunk_index,
-                                                     struct ac_rdf_index_entry);
+   uint64_t entry_count =
+      util_dynarray_num_elements(&rdf_writer->chunk_index, struct ac_rdf_index_entry);
    uint64_t index_size = entry_count * sizeof(struct ac_rdf_index_entry);
 
    if (!rdf_write(rdf_writer, util_dynarray_begin(&rdf_writer->chunk_index), index_size))

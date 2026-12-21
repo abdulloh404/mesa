@@ -85,8 +85,7 @@
  */
 struct radeon_info;
 
-enum ac_quant_mode
-{
+enum ac_quant_mode {
    /* The small prim precision computation depends on the enum values to be like this. */
    AC_QUANT_MODE_16_8_FIXED_POINT_1_256TH,
    AC_QUANT_MODE_14_10_FIXED_POINT_1_1024TH,
@@ -102,9 +101,8 @@ struct ac_guardband {
    int hw_screen_offset_y;
 };
 
-void
-ac_compute_guardband(const struct radeon_info *info, int minx, int miny,
-                     int maxx, int maxy, enum ac_quant_mode quant_mode,
-                     float clip_discard_distance, struct ac_guardband *guardband);
+void ac_compute_guardband(const struct radeon_info *info, int minx, int miny, int maxx, int maxy,
+                          enum ac_quant_mode quant_mode, float clip_discard_distance,
+                          struct ac_guardband *guardband);
 
 #endif /* AC_GUARDBAND_H */

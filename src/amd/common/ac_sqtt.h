@@ -8,14 +8,14 @@
 #ifndef AC_SQTT_H
 #define AC_SQTT_H
 
-#include <stdint.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 #include <assert.h>
+#include "util/simple_mtx.h"
 #include "ac_pm4.h"
 #include "ac_rgp.h"
 #include "amd_family.h"
-#include "util/simple_mtx.h"
 
 #define SQTT_BUFFER_ALIGN_SHIFT 12
 
@@ -113,8 +113,7 @@ bool ac_is_sqtt_complete(const struct radeon_info *rad_info, const struct ac_sqt
 /**
  * Identifiers for RGP SQ thread-tracing markers (Table 1)
  */
-enum rgp_sqtt_marker_identifier
-{
+enum rgp_sqtt_marker_identifier {
    RGP_SQTT_MARKER_IDENTIFIER_EVENT = 0x0,
    RGP_SQTT_MARKER_IDENTIFIER_CB_START = 0x1,
    RGP_SQTT_MARKER_IDENTIFIER_CB_END = 0x2,
@@ -214,8 +213,7 @@ static_assert(sizeof(struct rgp_sqtt_marker_cb_end) == 12,
  * API types used in RGP SQ thread-tracing markers for the "General API"
  * packet.
  */
-enum rgp_sqtt_marker_general_api_type
-{
+enum rgp_sqtt_marker_general_api_type {
    ApiCmdBindPipeline = 0,
    ApiCmdBindDescriptorSets = 1,
    ApiCmdBindIndexBuffer = 2,
@@ -291,8 +289,7 @@ static_assert(sizeof(struct rgp_sqtt_marker_general_api) == 4,
 /**
  * API types used in RGP SQ thread-tracing markers (Table 16).
  */
-enum rgp_sqtt_marker_event_type
-{
+enum rgp_sqtt_marker_event_type {
    EventCmdDraw = 0,
    EventCmdDrawIndexed = 1,
    EventCmdDrawIndirect = 2,
@@ -484,7 +481,6 @@ struct rgp_sqtt_marker_layout_transition {
 static_assert(sizeof(struct rgp_sqtt_marker_layout_transition) == 8,
               "rgp_sqtt_marker_layout_transition doesn't match RGP spec");
 
-
 /**
  * "User Event" RGP SQTT instrumentation marker (Table 8)
  */
@@ -507,8 +503,7 @@ struct rgp_sqtt_marker_user_event_with_length {
 static_assert(sizeof(struct rgp_sqtt_marker_user_event) == 4,
               "rgp_sqtt_marker_user_event doesn't match RGP spec");
 
-enum rgp_sqtt_marker_user_event_type
-{
+enum rgp_sqtt_marker_user_event_type {
    UserEventTrigger = 0,
    UserEventPop,
    UserEventPush,
@@ -549,8 +544,7 @@ bool ac_sqtt_add_code_object_loader_event(struct ac_sqtt *sqtt, uint64_t pipelin
 bool ac_sqtt_add_clock_calibration(struct ac_sqtt *sqtt, uint64_t cpu_timestamp,
                                    uint64_t gpu_timestamp);
 
-void ac_sqtt_set_gpu_trace_clocks(struct ac_sqtt *sqtt,
-                                  uint32_t trace_shader_core_clock,
+void ac_sqtt_set_gpu_trace_clocks(struct ac_sqtt *sqtt, uint32_t trace_shader_core_clock,
                                   uint32_t trace_memory_clock);
 
 bool ac_check_profile_state(const struct radeon_info *info);

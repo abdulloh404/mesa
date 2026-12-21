@@ -32,9 +32,11 @@ radv_nir_lower_callee_signature(nir_function *function)
    unsigned old_num_params = function->num_params;
 
    function->num_params += ACO_NIR_CALL_SYSTEM_ARG_COUNT;
-   function->params = rzalloc_array_size(function->shader, function->num_params, sizeof(nir_parameter));
+   function->params =
+      rzalloc_array_size(function->shader, function->num_params, sizeof(nir_parameter));
 
-   memcpy(function->params + ACO_NIR_CALL_SYSTEM_ARG_COUNT, old_params, old_num_params * sizeof(nir_parameter));
+   memcpy(function->params + ACO_NIR_CALL_SYSTEM_ARG_COUNT, old_params,
+          old_num_params * sizeof(nir_parameter));
 
    /* These are not return params, but each callee will modify these registers
     * as part of the next callee selection. Make sure modification is allowed by
@@ -43,11 +45,13 @@ radv_nir_lower_callee_signature(nir_function *function)
     */
    function->params[ACO_NIR_CALL_SYSTEM_ARG_DIVERGENT_PC].num_components = 1;
    function->params[ACO_NIR_CALL_SYSTEM_ARG_DIVERGENT_PC].bit_size = 64;
-   function->params[ACO_NIR_CALL_SYSTEM_ARG_DIVERGENT_PC].driver_attributes = ACO_NIR_PARAM_ATTRIB_DISCARDABLE;
+   function->params[ACO_NIR_CALL_SYSTEM_ARG_DIVERGENT_PC].driver_attributes =
+      ACO_NIR_PARAM_ATTRIB_DISCARDABLE;
    function->params[ACO_NIR_CALL_SYSTEM_ARG_UNIFORM_PC].num_components = 1;
    function->params[ACO_NIR_CALL_SYSTEM_ARG_UNIFORM_PC].bit_size = 64;
    function->params[ACO_NIR_CALL_SYSTEM_ARG_UNIFORM_PC].is_uniform = true;
-   function->params[ACO_NIR_CALL_SYSTEM_ARG_UNIFORM_PC].driver_attributes = ACO_NIR_PARAM_ATTRIB_DISCARDABLE;
+   function->params[ACO_NIR_CALL_SYSTEM_ARG_UNIFORM_PC].driver_attributes =
+      ACO_NIR_PARAM_ATTRIB_DISCARDABLE;
 
    for (unsigned i = ACO_NIR_CALL_SYSTEM_ARG_COUNT; i < function->num_params; ++i) {
       if (!function->params[i].is_return)
@@ -70,15 +74,17 @@ radv_nir_lower_callee_signature(nir_function *function)
          nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
 
          if (intr->intrinsic == nir_intrinsic_load_param)
-            nir_intrinsic_set_param_idx(intr, nir_intrinsic_param_idx(intr) + ACO_NIR_CALL_SYSTEM_ARG_COUNT);
+            nir_intrinsic_set_param_idx(
+               intr, nir_intrinsic_param_idx(intr) + ACO_NIR_CALL_SYSTEM_ARG_COUNT);
       }
    }
 }
 
 /* Checks if caller can call callee using tail calls.
  *
- * If the ABIs mismatch, we might need to insert move instructions to move return values from callee return registers to
- * caller return registers after the call. In that case, tail-calls are impossible to do correctly.
+ * If the ABIs mismatch, we might need to insert move instructions to move return values from callee
+ * return registers to caller return registers after the call. In that case, tail-calls are
+ * impossible to do correctly.
  */
 static bool
 is_tail_call_compatible(nir_function *caller, nir_function *callee)
@@ -90,20 +96,23 @@ is_tail_call_compatible(nir_function *caller, nir_function *callee)
    if ((caller->driver_attributes & ACO_NIR_FUNCTION_ATTRIB_ABI_MASK) ==
        (callee->driver_attributes & ACO_NIR_FUNCTION_ATTRIB_ABI_MASK))
       return true;
-   /* The recursive shader ABI and the traversal shader ABI are built so that return parameters occupy exactly
-    * the same registers, to allow tail calls from the traversal shader. */
-   if ((caller->driver_attributes & ACO_NIR_FUNCTION_ATTRIB_ABI_MASK) == ACO_NIR_CALL_ABI_TRAVERSAL &&
-       (callee->driver_attributes & ACO_NIR_FUNCTION_ATTRIB_ABI_MASK) == ACO_NIR_CALL_ABI_RT_RECURSIVE)
+   /* The recursive shader ABI and the traversal shader ABI are built so that return parameters
+    * occupy exactly the same registers, to allow tail calls from the traversal shader. */
+   if ((caller->driver_attributes & ACO_NIR_FUNCTION_ATTRIB_ABI_MASK) ==
+          ACO_NIR_CALL_ABI_TRAVERSAL &&
+       (callee->driver_attributes & ACO_NIR_FUNCTION_ATTRIB_ABI_MASK) ==
+          ACO_NIR_CALL_ABI_RT_RECURSIVE)
       return true;
    return false;
 }
 
 static void
-gather_tail_call_instrs_block(nir_function *caller, const struct nir_block *block, struct set *tail_calls)
+gather_tail_call_instrs_block(nir_function *caller, const struct nir_block *block,
+                              struct set *tail_calls)
 {
    nir_foreach_instr_reverse (instr, block) {
-      /* Making an instruction a tail call effectively moves it beyond the last block. If there are any instructions
-       * in the way, this reordering may be incorrect.
+      /* Making an instruction a tail call effectively moves it beyond the last block. If there are
+       * any instructions in the way, this reordering may be incorrect.
        */
       if (instr->type != nir_instr_type_call)
          return;
@@ -120,10 +129,11 @@ gather_tail_call_instrs_block(nir_function *caller, const struct nir_block *bloc
          if ((call->callee->params[i].driver_attributes & ACO_NIR_PARAM_ATTRIB_DISCARDABLE) &&
              !(caller->params[i].driver_attributes & ACO_NIR_PARAM_ATTRIB_DISCARDABLE))
             return;
-         bool has_preserved_regs =
-            (caller->driver_attributes & ACO_NIR_FUNCTION_ATTRIB_ABI_MASK) == ACO_NIR_CALL_ABI_AHIT_ISEC;
-         if (has_preserved_regs && ((call->callee->params[i].driver_attributes & ACO_NIR_PARAM_ATTRIB_DISCARDABLE) !=
-                                    (caller->params[i].driver_attributes & ACO_NIR_PARAM_ATTRIB_DISCARDABLE)))
+         bool has_preserved_regs = (caller->driver_attributes & ACO_NIR_FUNCTION_ATTRIB_ABI_MASK) ==
+                                   ACO_NIR_CALL_ABI_AHIT_ISEC;
+         if (has_preserved_regs &&
+             ((call->callee->params[i].driver_attributes & ACO_NIR_PARAM_ATTRIB_DISCARDABLE) !=
+              (caller->params[i].driver_attributes & ACO_NIR_PARAM_ATTRIB_DISCARDABLE)))
             return;
          if (call->callee->params[i].is_uniform != caller->params[i].is_uniform)
             return;
@@ -133,8 +143,8 @@ gather_tail_call_instrs_block(nir_function *caller, const struct nir_block *bloc
             return;
       }
 
-      /* The call instruction itself has not been lowered to the new signature yet, so do this in a separate loop and
-       * adjust parameter indices for the caller.
+      /* The call instruction itself has not been lowered to the new signature yet, so do this in a
+       * separate loop and adjust parameter indices for the caller.
        */
       if (!(caller->driver_attributes & ACO_NIR_FUNCTION_ATTRIB_NORETURN)) {
          for (unsigned i = 0; i < call->num_params; ++i) {
@@ -153,10 +163,11 @@ gather_tail_call_instrs_block(nir_function *caller, const struct nir_block *bloc
                   return;
                if (nir_intrinsic_param_idx(intrin) != caller_param_idx)
                   return;
-            } else if (!(caller->params[caller_param_idx].driver_attributes & ACO_NIR_PARAM_ATTRIB_DISCARDABLE)) {
-               /* If the parameter is not marked as discardable, then we have to preserve the caller's value. Passing
-                * a modified value to a tail call leaves us unable to restore the original value, so bail out if we have
-                * modified parameters.
+            } else if (!(caller->params[caller_param_idx].driver_attributes &
+                         ACO_NIR_PARAM_ATTRIB_DISCARDABLE)) {
+               /* If the parameter is not marked as discardable, then we have to preserve the
+                * caller's value. Passing a modified value to a tail call leaves us unable to
+                * restore the original value, so bail out if we have modified parameters.
                 */
                nir_intrinsic_instr *intrin = nir_def_as_intrinsic_or_null(call->params[i].ssa);
                if (!intrin || intrin->intrinsic != nir_intrinsic_load_param ||
@@ -204,7 +215,8 @@ lower_call_abi_for_callee(nir_function *function, unsigned wave_size)
    nir_variable *tail_call_pc =
       nir_variable_create(b.shader, nir_var_shader_temp, glsl_uint64_t_type(), "_tail_call_pc");
 
-   struct set *tail_call_instrs = _mesa_set_create(b.shader, _mesa_hash_pointer, _mesa_key_pointer_equal);
+   struct set *tail_call_instrs =
+      _mesa_set_create(b.shader, _mesa_hash_pointer, _mesa_key_pointer_equal);
    gather_tail_call_instrs_block(function, nir_impl_last_block(impl), tail_call_instrs);
 
    /* guard the shader, so that only the correct invocations execute it */
@@ -234,13 +246,16 @@ lower_call_abi_for_callee(nir_function *function, unsigned wave_size)
    }
 
    b.cursor = nir_before_impl(impl);
-   struct lower_param_info *param_infos = ralloc_size(b.shader, function->num_params * sizeof(struct lower_param_info));
+   struct lower_param_info *param_infos =
+      ralloc_size(b.shader, function->num_params * sizeof(struct lower_param_info));
 
    for (unsigned i = ACO_NIR_CALL_SYSTEM_ARG_COUNT; i < function->num_params; ++i) {
-      param_infos[i].param_var = nir_local_variable_create(impl, function->params[i].type, "_param");
+      param_infos[i].param_var =
+         nir_local_variable_create(impl, function->params[i].type, "_param");
 
       if (function->params[i].is_return) {
-         assert(!glsl_type_is_array(function->params[i].type) && !glsl_type_is_struct(function->params[i].type));
+         assert(!glsl_type_is_array(function->params[i].type) &&
+                !glsl_type_is_struct(function->params[i].type));
 
          param_infos[i].return_deref = &nir_build_deref_var(&b, param_infos[i].param_var)->def;
       } else {
@@ -248,12 +263,13 @@ lower_call_abi_for_callee(nir_function *function, unsigned wave_size)
       }
    }
 
-   /* Lower everything related to call parameters and dispatch, particularly return parameters and tail calls.
+   /* Lower everything related to call parameters and dispatch, particularly return parameters and
+    * tail calls.
     *
-    * Return parameters in NIR are represented by having the parameter value actually be a deref. Callers pass
-    * a deref value to the call, and the callee can cast the parameter value back to a deref. Replace these deref_casts
-    * with a deref of a variable we declared further above, so the shader can be lowered to SSA.
-    * One simple example:
+    * Return parameters in NIR are represented by having the parameter value actually be a deref.
+    * Callers pass a deref value to the call, and the callee can cast the parameter value back to a
+    * deref. Replace these deref_casts with a deref of a variable we declared further above, so the
+    * shader can be lowered to SSA. One simple example:
     *
     * %1 = load_param 0
     * %2 = deref_cast %1
@@ -273,14 +289,16 @@ lower_call_abi_for_callee(nir_function *function, unsigned wave_size)
     * %5 = load_var _param
     * store_param_amd %5
     *
-    * If tail calls are detected, the call instruction is replaced with a sequence of writing the parameters to the new
-    * values they should have at callee entry, and updating the tail_call_pc value so that the callee is jumped to next.
+    * If tail calls are detected, the call instruction is replaced with a sequence of writing the
+    * parameters to the new values they should have at callee entry, and updating the tail_call_pc
+    * value so that the callee is jumped to next.
     */
    bool has_tail_call = false;
    nir_foreach_block (block, impl) {
       bool progress;
-      /* rewrite_return_param_uses may remove multiple instructions (not just the current one), which not even
-       * nir_foreach_instr_safe can safely iterate over. Therefore, if we made progress, we need to restart iteration.
+      /* rewrite_return_param_uses may remove multiple instructions (not just the current one),
+       * which not even nir_foreach_instr_safe can safely iterate over. Therefore, if we made
+       * progress, we need to restart iteration.
        */
       do {
          progress = false;
@@ -291,13 +309,15 @@ lower_call_abi_for_callee(nir_function *function, unsigned wave_size)
 
                for (unsigned i = 0; i < call->num_params; ++i) {
                   if (call->callee->params[i + ACO_NIR_CALL_SYSTEM_ARG_COUNT].is_return)
-                     nir_store_var(&b, param_infos[i + ACO_NIR_CALL_SYSTEM_ARG_COUNT].param_var,
-                                   nir_load_deref(&b, nir_def_as_deref(call->params[i].ssa)),
-                                   (0x1 << glsl_get_vector_elements(
-                                       call->callee->params[i + ACO_NIR_CALL_SYSTEM_ARG_COUNT].type)) -
-                                      1);
+                     nir_store_var(
+                        &b, param_infos[i + ACO_NIR_CALL_SYSTEM_ARG_COUNT].param_var,
+                        nir_load_deref(&b, nir_def_as_deref(call->params[i].ssa)),
+                        (0x1 << glsl_get_vector_elements(
+                            call->callee->params[i + ACO_NIR_CALL_SYSTEM_ARG_COUNT].type)) -
+                           1);
                   else
-                     nir_store_var(&b, param_infos[i + ACO_NIR_CALL_SYSTEM_ARG_COUNT].param_var, call->params[i].ssa,
+                     nir_store_var(&b, param_infos[i + ACO_NIR_CALL_SYSTEM_ARG_COUNT].param_var,
+                                   call->params[i].ssa,
                                    (0x1 << call->params[i].ssa->num_components) - 1);
                }
 
@@ -316,7 +336,8 @@ lower_call_abi_for_callee(nir_function *function, unsigned wave_size)
             if (nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_load_param) {
                unsigned param_idx = nir_intrinsic_param_idx(intr);
 
-               if (param_idx >= ACO_NIR_CALL_SYSTEM_ARG_COUNT && function->params[param_idx].is_return) {
+               if (param_idx >= ACO_NIR_CALL_SYSTEM_ARG_COUNT &&
+                   function->params[param_idx].is_return) {
                   rewrite_return_param_uses(&intr->def, param_idx, param_infos);
                   nir_instr_remove(instr);
                   progress = true;
@@ -336,7 +357,8 @@ lower_call_abi_for_callee(nir_function *function, unsigned wave_size)
 
    for (unsigned i = ACO_NIR_CALL_SYSTEM_ARG_COUNT; i < function->num_params; ++i) {
       unsigned num_components = glsl_get_vector_elements(function->params[i].type);
-      nir_store_var(&b, param_infos[i].param_var, nir_load_param(&b, i), (0x1 << num_components) - 1);
+      nir_store_var(&b, param_infos[i].param_var, nir_load_param(&b, i),
+                    (0x1 << num_components) - 1);
    }
 
    /* Setup a jump to a different shader in the cases where there is a next shader to be called. */
@@ -399,7 +421,8 @@ lower_call_abi_for_call(nir_builder *b, nir_call_instr *call, unsigned *cur_call
 
       nir_store_deref(
          b, param_deref,
-         nir_load_return_param_amd(b, num_components, glsl_base_type_get_bit_size(param_deref->type->base_type),
+         nir_load_return_param_amd(b, num_components,
+                                   glsl_base_type_get_bit_size(param_deref->type->base_type),
                                    .call_idx = call_idx, .param_idx = callee_param_idx),
          (1u << num_components) - 1);
    }
@@ -408,7 +431,8 @@ lower_call_abi_for_call(nir_builder *b, nir_call_instr *call, unsigned *cur_call
 
    nir_call_instr *new_call = nir_call_instr_create(b->shader, call->callee);
    new_call->indirect_callee = nir_src_for_ssa(call->indirect_callee.ssa);
-   new_call->params[ACO_NIR_CALL_SYSTEM_ARG_DIVERGENT_PC] = nir_src_for_ssa(call->indirect_callee.ssa);
+   new_call->params[ACO_NIR_CALL_SYSTEM_ARG_DIVERGENT_PC] =
+      nir_src_for_ssa(call->indirect_callee.ssa);
    new_call->params[ACO_NIR_CALL_SYSTEM_ARG_UNIFORM_PC] =
       nir_src_for_ssa(nir_read_first_invocation(b, call->indirect_callee.ssa));
    for (unsigned i = ACO_NIR_CALL_SYSTEM_ARG_COUNT; i < new_call->num_params; ++i)

@@ -35,14 +35,10 @@ replace_with_formatted_load_buffer_amd(nir_builder *b, nir_def *old_def, nir_der
    nir_def *zero = nir_imm_int(b, 0);
    nir_def *soffset = zero;
 
-   nir_def *desc = nir_build_tex(b, nir_texop_descriptor_amd,
-                                 .texture_deref = deref,
-                                 .texture_handle = handle,
-                                 .texture_heap_offset = heap_offset,
-                                 .dim = GLSL_SAMPLER_DIM_BUF,
-                                 .dest_type = nir_type_uint32,
-                                 .can_speculate = access & ACCESS_CAN_SPECULATE,
-                                 .backend_flags = backend_flags);
+   nir_def *desc = nir_build_tex(
+      b, nir_texop_descriptor_amd, .texture_deref = deref, .texture_handle = handle,
+      .texture_heap_offset = heap_offset, .dim = GLSL_SAMPLER_DIM_BUF, .dest_type = nir_type_uint32,
+      .can_speculate = access & ACCESS_CAN_SPECULATE, .backend_flags = backend_flags);
    desc->num_components = gfx_level >= GFX13 ? 8 : 4; /* size of buffer descriptors */
    nir_instr_as_tex(nir_def_instr(desc))->texture_non_uniform = access & ACCESS_NON_UNIFORM;
 
@@ -84,8 +80,9 @@ replace_with_formatted_load_buffer_amd(nir_builder *b, nir_def *old_def, nir_der
    /* Get the 32-bit representation of the 64-bit def type. The 64-bit sparse flag is removed and
     * replaced by a 32-bit sparse flag.
     *
-    * Only R64_UINT and R64_SINT is supported. X is in XY of the result, W in ZW. (TODO: is W always 1?)
-    * So we need 2 32-bit data components if X is needed, and 4 32-bit data components if W is needed.
+    * Only R64_UINT and R64_SINT is supported. X is in XY of the result, W in ZW. (TODO: is W always
+    * 1?) So we need 2 32-bit data components if X is needed, and 4 32-bit data components if W is
+    * needed.
     */
    if (old_def->bit_size == 64) {
       num_total_components = (num_data_components < 4 ? 2 : 4) + (is_sparse && sparse_used);
@@ -101,14 +98,12 @@ replace_with_formatted_load_buffer_amd(nir_builder *b, nir_def *old_def, nir_der
       bit_size = old_def->bit_size;
    }
 
-   nir_def *result = nir_load_buffer_amd(b, num_total_components, bit_size, desc, zero, soffset,
-                                         vindex,
-                                         .memory_modes = mode,
-                                         .access = access,
-                                         .dest_type = dest_type);
+   nir_def *result =
+      nir_load_buffer_amd(b, num_total_components, bit_size, desc, zero, soffset, vindex,
+                          .memory_modes = mode, .access = access, .dest_type = dest_type);
 
    if (old_def->bit_size == 64) {
-      nir_def **vec = alloca(sizeof(nir_def*) * old_def->num_components);
+      nir_def **vec = alloca(sizeof(nir_def *) * old_def->num_components);
       nir_def *undef64 = nir_undef(b, 1, 64);
 
       /* The 64-bit result is: (xy, 0, 0, zw, sparse). */
@@ -117,7 +112,6 @@ replace_with_formatted_load_buffer_amd(nir_builder *b, nir_def *old_def, nir_der
           * so result->num_components >= 2 always be true.
           */
          vec[0] = nir_pack_64_2x32(b, nir_channels(b, result, BITFIELD_MASK(2)));
-
       }
       if (1 < old_def->num_components - is_sparse)
          vec[1] = nir_imm_int64(b, 0);
@@ -131,7 +125,8 @@ replace_with_formatted_load_buffer_amd(nir_builder *b, nir_def *old_def, nir_der
       }
       if (is_sparse) {
          if (sparse_used)
-            vec[old_def->num_components - 1] = nir_u2u64(b, nir_channel(b, result, num_total_components - 1));
+            vec[old_def->num_components - 1] =
+               nir_u2u64(b, nir_channel(b, result, num_total_components - 1));
          else
             vec[old_def->num_components - 1] = undef64;
       }
@@ -143,7 +138,7 @@ replace_with_formatted_load_buffer_amd(nir_builder *b, nir_def *old_def, nir_der
       /* We removed unused components between the last used data component and the sparse flag.
        * Add the unused components back as undef.
        */
-      nir_def **vec = alloca(sizeof(nir_def*) * old_def->num_components);
+      nir_def **vec = alloca(sizeof(nir_def *) * old_def->num_components);
       nir_def *undef = nir_undef(b, 1, old_def->bit_size);
       unsigned i = 0;
 
@@ -199,15 +194,13 @@ lower_tex(nir_builder *b, nir_tex_instr *tex, const ac_nir_lower_image_tex_optio
          }
       }
 
-      replace_with_formatted_load_buffer_amd(b, &tex->def, deref, handle, heap_offset, vindex,
-                                             ACCESS_RESTRICT | ACCESS_NON_WRITEABLE |
-                                             ACCESS_CAN_REORDER |
-                                             (tex->can_speculate ? ACCESS_CAN_SPECULATE : 0) |
-                                             (tex->texture_non_uniform ? ACCESS_NON_UNIFORM : 0) |
-                                             (tex->skip_helpers ? ACCESS_SKIP_HELPERS : 0) |
-                                             (tex->is_sparse ? ACCESS_SPARSE : 0),
-                                             nir_var_uniform /* nir_var_texture? */, 0,
-                                             tex->dest_type, options->gfx_level);
+      replace_with_formatted_load_buffer_amd(
+         b, &tex->def, deref, handle, heap_offset, vindex,
+         ACCESS_RESTRICT | ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER |
+            (tex->can_speculate ? ACCESS_CAN_SPECULATE : 0) |
+            (tex->texture_non_uniform ? ACCESS_NON_UNIFORM : 0) |
+            (tex->skip_helpers ? ACCESS_SKIP_HELPERS : 0) | (tex->is_sparse ? ACCESS_SPARSE : 0),
+         nir_var_uniform /* nir_var_texture? */, 0, tex->dest_type, options->gfx_level);
       return true;
    }
 
@@ -215,14 +208,14 @@ lower_tex(nir_builder *b, nir_tex_instr *tex, const ac_nir_lower_image_tex_optio
 }
 
 static bool
-lower_image(nir_builder *b, nir_intrinsic_instr *intr, const ac_nir_lower_image_tex_options *options)
+lower_image(nir_builder *b, nir_intrinsic_instr *intr,
+            const ac_nir_lower_image_tex_options *options)
 {
    /* unexpected intrinsics */
    assert(intr->intrinsic != nir_intrinsic_image_load &&
           intr->intrinsic != nir_intrinsic_image_sparse_load);
 
-   if (nir_intrinsic_has_image_dim(intr) &&
-       nir_intrinsic_image_dim(intr) == GLSL_SAMPLER_DIM_BUF &&
+   if (nir_intrinsic_has_image_dim(intr) && nir_intrinsic_image_dim(intr) == GLSL_SAMPLER_DIM_BUF &&
        (intr->intrinsic == nir_intrinsic_image_deref_load ||
         intr->intrinsic == nir_intrinsic_image_deref_sparse_load ||
         intr->intrinsic == nir_intrinsic_bindless_image_load ||
@@ -256,9 +249,9 @@ lower_image(nir_builder *b, nir_intrinsic_instr *intr, const ac_nir_lower_image_
          access |= var->data.access;
       }
 
-      replace_with_formatted_load_buffer_amd(b, &intr->def, deref, handle, heap_offset, vindex, access,
-                                             nir_var_image, AC_NIR_TEX_BACKEND_FLAG_IS_IMAGE,
-                                             nir_intrinsic_dest_type(intr), options->gfx_level);
+      replace_with_formatted_load_buffer_amd(
+         b, &intr->def, deref, handle, heap_offset, vindex, access, nir_var_image,
+         AC_NIR_TEX_BACKEND_FLAG_IS_IMAGE, nir_intrinsic_dest_type(intr), options->gfx_level);
       return true;
    }
 
@@ -284,8 +277,8 @@ ac_nir_lower_image_tex(nir_shader *nir, const ac_nir_lower_image_tex_options *op
 {
    bool progress = false;
 
-   progress |= nir_shader_instructions_pass(
-      nir, lower_image_tex, nir_metadata_control_flow, (void *)options);
+   progress |= nir_shader_instructions_pass(nir, lower_image_tex, nir_metadata_control_flow,
+                                            (void *)options);
 
    return progress;
 }

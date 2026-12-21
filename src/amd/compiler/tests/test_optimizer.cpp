@@ -2371,17 +2371,17 @@ BEGIN_TEST(optimize.vinterp_inreg_pkrtz)
    //! v2b: %res0 = p_v_fma_mixlo_f16_rtz %a, %b, %c quad_perm:[2,2,2,2] fi
    //! p_unit_test 0, %res0
    Temp tmp = bld.vinterp_inreg(aco_opcode::v_interp_p2_f32_inreg, bld.def(v1), inputs[0],
-                              inputs[1], inputs[2]);
+                                inputs[1], inputs[2]);
    writeout(0, cvt_pk_rtz(bld.def(v2b), tmp, tmp));
 
    //! v2b: %lo = p_v_fma_mixlo_f16_rtz %a, %b, %c quad_perm:[2,2,2,2] fi
    //! v2b: %hi = p_v_fma_mixlo_f16_rtz %b, %c, %a quad_perm:[2,2,2,2] fi
    //! v1: %res1 = p_create_vector %lo, %hi
    //! p_unit_test 1, %res1
-   Temp lo = bld.vinterp_inreg(aco_opcode::v_interp_p2_f32_inreg, bld.def(v1), inputs[0],
-                             inputs[1], inputs[2]);
-   Temp hi = bld.vinterp_inreg(aco_opcode::v_interp_p2_f32_inreg, bld.def(v1), inputs[1],
-                             inputs[2], inputs[0]);
+   Temp lo = bld.vinterp_inreg(aco_opcode::v_interp_p2_f32_inreg, bld.def(v1), inputs[0], inputs[1],
+                               inputs[2]);
+   Temp hi = bld.vinterp_inreg(aco_opcode::v_interp_p2_f32_inreg, bld.def(v1), inputs[1], inputs[2],
+                               inputs[0]);
    writeout(1, cvt_pk_rtz(bld.def(v1), lo, hi));
 
    finish_opt_test();

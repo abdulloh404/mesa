@@ -28,11 +28,13 @@
 #include "util/u_memory.h"
 
 static void radv_amdgpu_winsys_bo_destroy(struct radeon_winsys *_ws, struct radeon_winsys_bo *_bo);
-static bool radv_amdgpu_winsys_bo_unmap(struct radeon_winsys *_ws, struct radeon_winsys_bo *_bo, bool replace);
+static bool radv_amdgpu_winsys_bo_unmap(struct radeon_winsys *_ws, struct radeon_winsys_bo *_bo,
+                                        bool replace);
 
 static int
-radv_amdgpu_bo_va_op(struct radv_amdgpu_winsys *ws, uint32_t bo_handle, uint64_t offset, uint64_t size, uint64_t addr,
-                     uint32_t bo_flags, uint64_t internal_flags, uint32_t ops)
+radv_amdgpu_bo_va_op(struct radv_amdgpu_winsys *ws, uint32_t bo_handle, uint64_t offset,
+                     uint64_t size, uint64_t addr, uint32_t bo_flags, uint64_t internal_flags,
+                     uint32_t ops)
 {
    uint64_t flags = internal_flags;
    int r;
@@ -62,17 +64,17 @@ radv_amdgpu_bo_va_op(struct radv_amdgpu_winsys *ws, uint32_t bo_handle, uint64_t
 
       uint64_t vm_timeline_point = ++ws->vm_timeline_seq_num;
 
-      r = ac_drm_bo_va_op_raw2(ws->dev, bo_handle, offset, size, addr, flags, ops, ws->vm_timeline_syncobj,
-                               vm_timeline_point, 0, 0);
+      r = ac_drm_bo_va_op_raw2(ws->dev, bo_handle, offset, size, addr, flags, ops,
+                               ws->vm_timeline_syncobj, vm_timeline_point, 0, 0);
 
       simple_mtx_unlock(&ws->vm_ioctl_lock);
 
       if (r)
          return r;
 
-      r = ac_drm_cs_syncobj_timeline_wait(ws->dev, &ws->vm_timeline_syncobj, &vm_timeline_point, 1, INT64_MAX,
-                                          DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL | DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT,
-                                          NULL);
+      r = ac_drm_cs_syncobj_timeline_wait(
+         ws->dev, &ws->vm_timeline_syncobj, &vm_timeline_point, 1, INT64_MAX,
+         DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL | DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT, NULL);
    } else {
       r = ac_drm_bo_va_op_raw(ws->dev, bo_handle, offset, size, addr, flags, ops);
    }
@@ -101,8 +103,8 @@ radv_amdgpu_bo_va_size(const struct radv_amdgpu_winsys *ws, uint64_t bo_size, ui
 }
 
 static void
-radv_amdgpu_log_va_op(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *bo, uint64_t offset, uint64_t size,
-                      uint64_t virtual_va)
+radv_amdgpu_log_va_op(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *bo,
+                      uint64_t offset, uint64_t size, uint64_t virtual_va)
 {
    const uint64_t timestamp = os_time_get_nano();
    uint64_t mapped_va = bo ? (bo->base.va + offset) : 0;
@@ -126,8 +128,8 @@ radv_amdgpu_log_va_op(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_b
    }
 
    if (ws->bo_history_logfile) {
-      fprintf(ws->bo_history_logfile, "timestamp=%llu, VA=%.16llx-%.16llx, mapped_to=%.16llx\n", (long long)timestamp,
-              (long long)radv_amdgpu_canonicalize_va(virtual_va),
+      fprintf(ws->bo_history_logfile, "timestamp=%llu, VA=%.16llx-%.16llx, mapped_to=%.16llx\n",
+              (long long)timestamp, (long long)radv_amdgpu_canonicalize_va(virtual_va),
               (long long)radv_amdgpu_canonicalize_va(virtual_va + size),
               (long long)radv_amdgpu_canonicalize_va(mapped_va));
       fflush(ws->bo_history_logfile);
@@ -141,8 +143,9 @@ radv_amdgpu_virtual_bo_get_low_addr(struct radv_amdgpu_winsys *ws, struct radv_a
 }
 
 static int
-radv_amdgpu_virtual_bo_bind_low_null_prt(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *bo,
-                                         uint64_t bo_offset, uint64_t bo_size, uint32_t ops)
+radv_amdgpu_virtual_bo_bind_low_null_prt(struct radv_amdgpu_winsys *ws,
+                                         struct radv_amdgpu_winsys_bo *bo, uint64_t bo_offset,
+                                         uint64_t bo_size, uint32_t ops)
 {
    const uint64_t low_va = radv_amdgpu_virtual_bo_get_low_addr(ws, bo);
    struct radv_amdgpu_winsys_bo *wa_bo = (bo->flags & RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)
@@ -156,7 +159,8 @@ radv_amdgpu_virtual_bo_bind_low_null_prt(struct radv_amdgpu_winsys *ws, struct r
       const uint64_t chunk_size = MIN2(bo_size, wa_bo->base.size);
       int r;
 
-      r = radv_amdgpu_bo_va_op(ws, wa_bo->bo_handle, 0, chunk_size, low_va + bo_offset + offset, 0, 0, ops);
+      r = radv_amdgpu_bo_va_op(ws, wa_bo->bo_handle, 0, chunk_size, low_va + bo_offset + offset, 0,
+                               0, ops);
       if (r)
          return r;
 
@@ -168,7 +172,8 @@ radv_amdgpu_virtual_bo_bind_low_null_prt(struct radv_amdgpu_winsys *ws, struct r
 }
 
 static int
-radv_amdgpu_virtual_bo_init_mapping(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *bo, uint64_t size)
+radv_amdgpu_virtual_bo_init_mapping(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *bo,
+                                    uint64_t size)
 {
    int r;
 
@@ -176,7 +181,8 @@ radv_amdgpu_virtual_bo_init_mapping(struct radv_amdgpu_winsys *ws, struct radv_a
    if (r)
       return r;
 
-   if (bo->flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
+   if (bo->flags &
+       (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
       /* Bind the "LOW" address space to the zero-initialized BO when it's allocated to emulate
        * residency.
        */
@@ -187,7 +193,8 @@ radv_amdgpu_virtual_bo_init_mapping(struct radv_amdgpu_winsys *ws, struct radv_a
 }
 
 static int
-radv_amdgpu_virtual_bo_clear_mapping(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *bo)
+radv_amdgpu_virtual_bo_clear_mapping(struct radv_amdgpu_winsys *ws,
+                                     struct radv_amdgpu_winsys_bo *bo)
 {
    int r;
 
@@ -195,7 +202,8 @@ radv_amdgpu_virtual_bo_clear_mapping(struct radv_amdgpu_winsys *ws, struct radv_
    if (r)
       return r;
 
-   if (bo->flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
+   if (bo->flags &
+       (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
       /* Clear the "LOW" address space mapping when it's released. */
       const uint64_t low_va = radv_amdgpu_virtual_bo_get_low_addr(ws, bo);
 
@@ -206,8 +214,9 @@ radv_amdgpu_virtual_bo_clear_mapping(struct radv_amdgpu_winsys *ws, struct radv_
 }
 
 static int
-radv_amdgpu_virtual_bo_map(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *parent, uint64_t offset,
-                           uint64_t size, struct radv_amdgpu_winsys_bo *bo, uint64_t bo_offset)
+radv_amdgpu_virtual_bo_map(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *parent,
+                           uint64_t offset, uint64_t size, struct radv_amdgpu_winsys_bo *bo,
+                           uint64_t bo_offset)
 {
    int r;
 
@@ -216,12 +225,13 @@ radv_amdgpu_virtual_bo_map(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_win
    if (r)
       return r;
 
-   if (parent->flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
+   if (parent->flags &
+       (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
       /* Bind the "LOW" address space to the same BO. */
       const uint64_t low_va = radv_amdgpu_virtual_bo_get_low_addr(ws, parent);
 
-      r = radv_amdgpu_bo_va_op(ws, bo->bo_handle, bo_offset, size, low_va + offset, bo->flags & RADEON_FLAG_GL2_BYPASS,
-                               0, AMDGPU_VA_OP_REPLACE);
+      r = radv_amdgpu_bo_va_op(ws, bo->bo_handle, bo_offset, size, low_va + offset,
+                               bo->flags & RADEON_FLAG_GL2_BYPASS, 0, AMDGPU_VA_OP_REPLACE);
       if (r)
          return r;
    }
@@ -231,16 +241,18 @@ radv_amdgpu_virtual_bo_map(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_win
 }
 
 static int
-radv_amdgpu_virtual_bo_unmap(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *parent, uint64_t offset,
-                             uint64_t size)
+radv_amdgpu_virtual_bo_unmap(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *parent,
+                             uint64_t offset, uint64_t size)
 {
    int r;
 
-   r = radv_amdgpu_bo_va_op(ws, 0, 0, size, parent->base.va + offset, 0, AMDGPU_VM_PAGE_PRT, AMDGPU_VA_OP_REPLACE);
+   r = radv_amdgpu_bo_va_op(ws, 0, 0, size, parent->base.va + offset, 0, AMDGPU_VM_PAGE_PRT,
+                            AMDGPU_VA_OP_REPLACE);
    if (r)
       return r;
 
-   if (parent->flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
+   if (parent->flags &
+       (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE)) {
       /* Re-bind the "LOW" address space to the zero-initialized BO when it's unmapped to emulate
        * residency.
        */
@@ -254,8 +266,9 @@ radv_amdgpu_virtual_bo_unmap(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_w
 }
 
 static VkResult
-radv_amdgpu_winsys_bo_virtual_bind(struct radeon_winsys *_ws, struct radeon_winsys_bo *_parent, uint64_t offset,
-                                   uint64_t size, struct radeon_winsys_bo *_bo, uint64_t bo_offset)
+radv_amdgpu_winsys_bo_virtual_bind(struct radeon_winsys *_ws, struct radeon_winsys_bo *_parent,
+                                   uint64_t offset, uint64_t size, struct radeon_winsys_bo *_bo,
+                                   uint64_t bo_offset)
 {
    struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
    struct radv_amdgpu_winsys_bo *parent = (struct radv_amdgpu_winsys_bo *)_parent;
@@ -306,9 +319,11 @@ radv_amdgpu_log_bo(struct radv_amdgpu_winsys *ws, struct radv_amdgpu_winsys_bo *
    }
 
    if (ws->bo_history_logfile) {
-      fprintf(ws->bo_history_logfile, "timestamp=%llu, VA=%.16llx-%.16llx, destroyed=%d, is_virtual=%d\n",
+      fprintf(ws->bo_history_logfile,
+              "timestamp=%llu, VA=%.16llx-%.16llx, destroyed=%d, is_virtual=%d\n",
               (long long)timestamp, (long long)radv_amdgpu_canonicalize_va(bo->base.va),
-              (long long)radv_amdgpu_canonicalize_va(bo->base.va + bo->base.size), destroyed, bo->base.is_virtual);
+              (long long)radv_amdgpu_canonicalize_va(bo->base.va + bo->base.size), destroyed,
+              bo->base.is_virtual);
       fflush(ws->bo_history_logfile);
    }
 }
@@ -319,7 +334,8 @@ radv_amdgpu_global_bo_list_add(struct radv_amdgpu_winsys *ws, struct radv_amdgpu
    u_rwlock_wrlock(&ws->global_bo_list.lock);
    if (ws->global_bo_list.count == ws->global_bo_list.capacity) {
       unsigned capacity = MAX2(4, ws->global_bo_list.capacity * 2);
-      void *data = realloc(ws->global_bo_list.bos, capacity * sizeof(struct radv_amdgpu_winsys_bo *));
+      void *data =
+         realloc(ws->global_bo_list.bos, capacity * sizeof(struct radv_amdgpu_winsys_bo *));
       if (!data) {
          u_rwlock_wrunlock(&ws->global_bo_list.lock);
          return VK_ERROR_OUT_OF_HOST_MEMORY;
@@ -390,7 +406,8 @@ radv_amdgpu_winsys_bo_destroy(struct radeon_winsys *_ws, struct radeon_winsys_bo
       const uint64_t va_padding = ws->info.virtual_address_alignment;
 
       /* Unmap the VM padding separately because the ioctl can only unmap one mapping at a time. */
-      radv_amdgpu_bo_va_op(ws, bo->bo_handle, 0, va_padding, bo->base.va + align64(bo->base.size, va_padding), 0, 0,
+      radv_amdgpu_bo_va_op(ws, bo->bo_handle, 0, va_padding,
+                           bo->base.va + align64(bo->base.size, va_padding), 0, 0,
                            AMDGPU_VA_OP_UNMAP);
    }
 
@@ -399,14 +416,17 @@ radv_amdgpu_winsys_bo_destroy(struct radeon_winsys *_ws, struct radeon_winsys_bo
 
    if (bo->base.initial_domain & RADEON_DOMAIN_VRAM) {
       if (bo->base.vram_no_cpu_access) {
-         p_atomic_add(&ws->alloc_tracker->allocated_vram, -align64(bo->base.size, ws->info.gart_page_size));
+         p_atomic_add(&ws->alloc_tracker->allocated_vram,
+                      -align64(bo->base.size, ws->info.gart_page_size));
       } else {
-         p_atomic_add(&ws->alloc_tracker->allocated_vram_vis, -align64(bo->base.size, ws->info.gart_page_size));
+         p_atomic_add(&ws->alloc_tracker->allocated_vram_vis,
+                      -align64(bo->base.size, ws->info.gart_page_size));
       }
    }
 
    if (bo->base.initial_domain & RADEON_DOMAIN_GTT)
-      p_atomic_add(&ws->alloc_tracker->allocated_gtt, -align64(bo->base.size, ws->info.gart_page_size));
+      p_atomic_add(&ws->alloc_tracker->allocated_gtt,
+                   -align64(bo->base.size, ws->info.gart_page_size));
 
    ac_drm_va_range_free(bo->va_handle);
    FREE(bo);
@@ -427,10 +447,11 @@ radv_amdgpu_init_null_prt_bo(struct radv_amdgpu_winsys *ws)
       /* Create a zero-allocated 8MiB BO that will be used to map partially resident sparse buffers
        * at creation or when explicitly unmapped.
        */
-      result = ws->base.buffer_create(&ws->base, 8 * 1024 * 1024 /* 8MiB */, 4096, RADEON_DOMAIN_VRAM,
-                                      RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_READ_ONLY |
-                                         RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_PREFER_LOCAL_BO,
-                                      RADV_BO_PRIORITY_VIRTUAL, 0, &bo);
+      result = ws->base.buffer_create(
+         &ws->base, 8 * 1024 * 1024 /* 8MiB */, 4096, RADEON_DOMAIN_VRAM,
+         RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_READ_ONLY | RADEON_FLAG_NO_INTERPROCESS_SHARING |
+            RADEON_FLAG_PREFER_LOCAL_BO,
+         RADV_BO_PRIORITY_VIRTUAL, 0, &bo);
       if (result != VK_SUCCESS) {
          simple_mtx_unlock(&ws->null_prt_bug.lock);
          return result;
@@ -458,10 +479,11 @@ radv_amdgpu_init_null_prt_wr_bo(struct radv_amdgpu_winsys *ws)
       /* Create a 8MiB writeable BO that will be used to map partially resident sparse buffers
        * at creation or when explicitly unmapped.
        */
-      result = ws->base.buffer_create(
-         &ws->base, 8 * 1024 * 1024 /* 8MiB */, 4096, RADEON_DOMAIN_VRAM,
-         RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_PREFER_LOCAL_BO,
-         RADV_BO_PRIORITY_VIRTUAL, 0, &bo);
+      result =
+         ws->base.buffer_create(&ws->base, 8 * 1024 * 1024 /* 8MiB */, 4096, RADEON_DOMAIN_VRAM,
+                                RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING |
+                                   RADEON_FLAG_PREFER_LOCAL_BO,
+                                RADV_BO_PRIORITY_VIRTUAL, 0, &bo);
       if (result != VK_SUCCESS) {
          simple_mtx_unlock(&ws->null_prt_bug.lock);
          return result;
@@ -504,14 +526,16 @@ radv_amdgpu_winsys_virtual_bo_create(struct radeon_winsys *_ws, uint64_t size, u
    if (flags & (RADEON_FLAG_EMULATE_SPARSE_RESIDENCY | RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE))
       replay_address &= ~(1ull << ws->info.address_prt_wa_control_bit);
 
-   const uint64_t va_flags = AMDGPU_VA_RANGE_HIGH | (flags & RADEON_FLAG_32BIT ? AMDGPU_VA_RANGE_32_BIT : 0) |
+   const uint64_t va_flags = AMDGPU_VA_RANGE_HIGH |
+                             (flags & RADEON_FLAG_32BIT ? AMDGPU_VA_RANGE_32_BIT : 0) |
                              (flags & RADEON_FLAG_REPLAYABLE ? AMDGPU_VA_RANGE_REPLAYABLE : 0);
    const uint64_t va_gap_size = ws->debug_vm ? MAX2(4 * virt_alignment, 64 * 1024) : 0;
 
-   r = ac_drm_va_range_alloc(ws->dev, amdgpu_gpu_va_range_general, size + va_gap_size, virt_alignment, replay_address,
-                             &va, &va_handle, va_flags);
+   r = ac_drm_va_range_alloc(ws->dev, amdgpu_gpu_va_range_general, size + va_gap_size,
+                             virt_alignment, replay_address, &va, &va_handle, va_flags);
    if (r) {
-      result = replay_address ? VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS : VK_ERROR_OUT_OF_DEVICE_MEMORY;
+      result =
+         replay_address ? VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS : VK_ERROR_OUT_OF_DEVICE_MEMORY;
       goto error_va_alloc;
    }
 
@@ -532,7 +556,8 @@ radv_amdgpu_winsys_virtual_bo_create(struct radeon_winsys *_ws, uint64_t size, u
    } else if (flags & RADEON_FLAG_EMULATE_SPARSE_RESIDENCY_WRITE) {
       result = radv_amdgpu_init_null_prt_wr_bo(ws);
       if (result != VK_SUCCESS) {
-         fprintf(stderr, "radv/amdgpu: Failed to allocate the write BO for the NULL PRT workaround.\n");
+         fprintf(stderr,
+                 "radv/amdgpu: Failed to allocate the write BO for the NULL PRT workaround.\n");
          goto error_ranges_alloc;
       }
 
@@ -565,8 +590,9 @@ error_va_alloc:
 
 static VkResult
 radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned alignment,
-                             enum radeon_bo_domain initial_domain, enum radeon_bo_flag flags, unsigned priority,
-                             uint64_t replay_address, struct radeon_winsys_bo **out_bo)
+                             enum radeon_bo_domain initial_domain, enum radeon_bo_flag flags,
+                             unsigned priority, uint64_t replay_address,
+                             struct radeon_winsys_bo **out_bo)
 {
    struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
    struct radv_amdgpu_winsys_bo *bo;
@@ -578,7 +604,8 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
    VkResult result = VK_SUCCESS;
 
    if (flags & RADEON_FLAG_VIRTUAL)
-      return radv_amdgpu_winsys_virtual_bo_create(_ws, size, alignment, flags, replay_address, out_bo);
+      return radv_amdgpu_winsys_virtual_bo_create(_ws, size, alignment, flags, replay_address,
+                                                  out_bo);
 
    /* Just be robust for callers that might use NULL-ness for determining if things should be freed.
     */
@@ -596,14 +623,16 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
    assert(!replay_address || (flags & RADEON_FLAG_REPLAYABLE));
 
    const uint64_t va_size = radv_amdgpu_bo_va_size(ws, size, flags);
-   const uint64_t va_flags = AMDGPU_VA_RANGE_HIGH | (flags & RADEON_FLAG_32BIT ? AMDGPU_VA_RANGE_32_BIT : 0) |
+   const uint64_t va_flags = AMDGPU_VA_RANGE_HIGH |
+                             (flags & RADEON_FLAG_32BIT ? AMDGPU_VA_RANGE_32_BIT : 0) |
                              (flags & RADEON_FLAG_REPLAYABLE ? AMDGPU_VA_RANGE_REPLAYABLE : 0);
    uint64_t va_gap_size = ws->debug_vm ? MAX2(4 * virt_alignment, 64 * 1024) : 0;
 
-   r = ac_drm_va_range_alloc(ws->dev, amdgpu_gpu_va_range_general, va_size + va_gap_size, virt_alignment,
-                             replay_address, &va, &va_handle, va_flags);
+   r = ac_drm_va_range_alloc(ws->dev, amdgpu_gpu_va_range_general, va_size + va_gap_size,
+                             virt_alignment, replay_address, &va, &va_handle, va_flags);
    if (r) {
-      result = replay_address ? VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS : VK_ERROR_OUT_OF_DEVICE_MEMORY;
+      result =
+         replay_address ? VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS : VK_ERROR_OUT_OF_DEVICE_MEMORY;
       goto error_va_alloc;
    }
 
@@ -736,14 +765,17 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
        * visible counter because they can be mapped.
        */
       if (bo->base.vram_no_cpu_access) {
-         p_atomic_add(&ws->alloc_tracker->allocated_vram, align64(bo->base.size, ws->info.gart_page_size));
+         p_atomic_add(&ws->alloc_tracker->allocated_vram,
+                      align64(bo->base.size, ws->info.gart_page_size));
       } else {
-         p_atomic_add(&ws->alloc_tracker->allocated_vram_vis, align64(bo->base.size, ws->info.gart_page_size));
+         p_atomic_add(&ws->alloc_tracker->allocated_vram_vis,
+                      align64(bo->base.size, ws->info.gart_page_size));
       }
    }
 
    if (initial_domain & RADEON_DOMAIN_GTT)
-      p_atomic_add(&ws->alloc_tracker->allocated_gtt, align64(bo->base.size, ws->info.gart_page_size));
+      p_atomic_add(&ws->alloc_tracker->allocated_gtt,
+                   align64(bo->base.size, ws->info.gart_page_size));
 
    radv_amdgpu_log_bo(ws, bo, false);
 
@@ -773,8 +805,8 @@ error_va_alloc:
 }
 
 static void *
-radv_amdgpu_winsys_bo_map(struct radeon_winsys *_ws, struct radeon_winsys_bo *_bo, bool use_fixed_addr,
-                          void *fixed_addr)
+radv_amdgpu_winsys_bo_map(struct radeon_winsys *_ws, struct radeon_winsys_bo *_bo,
+                          bool use_fixed_addr, void *fixed_addr)
 {
    struct radv_amdgpu_winsys_bo *bo = radv_amdgpu_winsys_bo(_bo);
 
@@ -806,12 +838,14 @@ radv_amdgpu_winsys_bo_map(struct radeon_winsys *_ws, struct radeon_winsys_bo *_b
    memset(&args, 0, sizeof(args));
    args.in.handle = bo->bo_handle;
 
-   int ret = drm_ioctl_write_read(radv_amdgpu_winsys(_ws)->fd, DRM_AMDGPU_GEM_MMAP, &args, sizeof(args));
+   int ret =
+      drm_ioctl_write_read(radv_amdgpu_winsys(_ws)->fd, DRM_AMDGPU_GEM_MMAP, &args, sizeof(args));
    if (ret)
       return NULL;
 
-   void *data = mmap(fixed_addr, bo->base.size, PROT_READ | PROT_WRITE, MAP_SHARED | (use_fixed_addr ? MAP_FIXED : 0),
-                     radv_amdgpu_winsys(_ws)->fd, args.out.addr_ptr);
+   void *data = mmap(fixed_addr, bo->base.size, PROT_READ | PROT_WRITE,
+                     MAP_SHARED | (use_fixed_addr ? MAP_FIXED : 0), radv_amdgpu_winsys(_ws)->fd,
+                     args.out.addr_ptr);
    if (data == MAP_FAILED)
       return NULL;
 
@@ -830,7 +864,8 @@ radv_amdgpu_winsys_bo_unmap(struct radeon_winsys *_ws, struct radeon_winsys_bo *
 
    assert(bo->cpu_map);
    if (replace) {
-      void *data = mmap(bo->cpu_map, bo->base.size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+      void *data = mmap(bo->cpu_map, bo->base.size, PROT_NONE,
+                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
       if (data == MAP_FAILED)
          return false;
    } else {
@@ -848,7 +883,8 @@ radv_amdgpu_winsys_bo_unmap(struct radeon_winsys *_ws, struct radeon_winsys_bo *
 }
 
 static uint64_t
-radv_amdgpu_get_optimal_vm_alignment(struct radv_amdgpu_winsys *ws, uint64_t size, unsigned alignment)
+radv_amdgpu_get_optimal_vm_alignment(struct radv_amdgpu_winsys *ws, uint64_t size,
+                                     unsigned alignment)
 {
    uint64_t vm_alignment = alignment;
 
@@ -869,8 +905,8 @@ radv_amdgpu_get_optimal_vm_alignment(struct radv_amdgpu_winsys *ws, uint64_t siz
 }
 
 static VkResult
-radv_amdgpu_winsys_bo_from_ptr(struct radeon_winsys *_ws, void *pointer, uint64_t size, unsigned priority,
-                               struct radeon_winsys_bo **out_bo)
+radv_amdgpu_winsys_bo_from_ptr(struct radeon_winsys *_ws, void *pointer, uint64_t size,
+                               unsigned priority, struct radeon_winsys_bo **out_bo)
 {
    struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
    ac_drm_bo buf_handle;
@@ -906,8 +942,8 @@ radv_amdgpu_winsys_bo_from_ptr(struct radeon_winsys *_ws, void *pointer, uint64_
     */
    vm_alignment = radv_amdgpu_get_optimal_vm_alignment(ws, size, ws->info.gart_page_size);
 
-   if (ac_drm_va_range_alloc(ws->dev, amdgpu_gpu_va_range_general, va_size, vm_alignment, 0, &va, &va_handle,
-                             AMDGPU_VA_RANGE_HIGH)) {
+   if (ac_drm_va_range_alloc(ws->dev, amdgpu_gpu_va_range_general, va_size, vm_alignment, 0, &va,
+                             &va_handle, AMDGPU_VA_RANGE_HIGH)) {
       result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
       goto error_va_alloc;
    }
@@ -925,8 +961,8 @@ radv_amdgpu_winsys_bo_from_ptr(struct radeon_winsys *_ws, void *pointer, uint64_
       const uint64_t va_padding = ws->info.virtual_address_alignment;
 
       /* Map the first page of the same BO as read-only after the BO itself. */
-      r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, va_padding, va + align64(size, va_padding), RADEON_FLAG_READ_ONLY, 0,
-                               AMDGPU_VA_OP_MAP);
+      r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, va_padding, va + align64(size, va_padding),
+                               RADEON_FLAG_READ_ONLY, 0, AMDGPU_VA_OP_MAP);
       if (r) {
          result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
          goto error_pad_map;
@@ -982,8 +1018,9 @@ error:
 }
 
 static VkResult
-radv_amdgpu_winsys_bo_from_fd(struct radeon_winsys *_ws, int fd, enum radeon_bo_flag flags, unsigned priority,
-                              struct radeon_winsys_bo **out_bo, uint64_t *alloc_size)
+radv_amdgpu_winsys_bo_from_fd(struct radeon_winsys *_ws, int fd, enum radeon_bo_flag flags,
+                              unsigned priority, struct radeon_winsys_bo **out_bo,
+                              uint64_t *alloc_size)
 {
    struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
    struct radv_amdgpu_winsys_bo *bo;
@@ -1028,9 +1065,11 @@ radv_amdgpu_winsys_bo_from_fd(struct radeon_winsys *_ws, int fd, enum radeon_bo_
       flags |= RADEON_FLAG_VM_PAD_1PAGE;
 
    const uint64_t va_size = radv_amdgpu_bo_va_size(ws, result.alloc_size, flags);
-   const uint64_t va_flags = AMDGPU_VA_RANGE_HIGH | (flags & RADEON_FLAG_32BIT ? AMDGPU_VA_RANGE_32_BIT : 0);
+   const uint64_t va_flags =
+      AMDGPU_VA_RANGE_HIGH | (flags & RADEON_FLAG_32BIT ? AMDGPU_VA_RANGE_32_BIT : 0);
 
-   r = ac_drm_va_range_alloc(ws->dev, amdgpu_gpu_va_range_general, va_size, 1 << 20, 0, &va, &va_handle, va_flags);
+   r = ac_drm_va_range_alloc(ws->dev, amdgpu_gpu_va_range_general, va_size, 1 << 20, 0, &va,
+                             &va_handle, va_flags);
    if (r) {
       vk_result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
       goto error_query;
@@ -1046,8 +1085,9 @@ radv_amdgpu_winsys_bo_from_fd(struct radeon_winsys *_ws, int fd, enum radeon_bo_
       const uint64_t va_padding = ws->info.virtual_address_alignment;
 
       /* Map the first page of the same BO as read-only after the BO itself. */
-      r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, va_padding, va + align64(result.alloc_size, va_padding),
-                               RADEON_FLAG_READ_ONLY, 0, AMDGPU_VA_OP_MAP);
+      r = radv_amdgpu_bo_va_op(ws, kms_handle, 0, va_padding,
+                               va + align64(result.alloc_size, va_padding), RADEON_FLAG_READ_ONLY,
+                               0, AMDGPU_VA_OP_MAP);
       if (r) {
          vk_result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
          goto error_pad_map;
@@ -1085,14 +1125,17 @@ radv_amdgpu_winsys_bo_from_fd(struct radeon_winsys *_ws, int fd, enum radeon_bo_
 
    if (bo->base.initial_domain & RADEON_DOMAIN_VRAM) {
       if (bo->base.vram_no_cpu_access) {
-         p_atomic_add(&ws->alloc_tracker->allocated_vram, align64(bo->base.size, ws->info.gart_page_size));
+         p_atomic_add(&ws->alloc_tracker->allocated_vram,
+                      align64(bo->base.size, ws->info.gart_page_size));
       } else {
-         p_atomic_add(&ws->alloc_tracker->allocated_vram_vis, align64(bo->base.size, ws->info.gart_page_size));
+         p_atomic_add(&ws->alloc_tracker->allocated_vram_vis,
+                      align64(bo->base.size, ws->info.gart_page_size));
       }
    }
 
    if (bo->base.initial_domain & RADEON_DOMAIN_GTT)
-      p_atomic_add(&ws->alloc_tracker->allocated_gtt, align64(bo->base.size, ws->info.gart_page_size));
+      p_atomic_add(&ws->alloc_tracker->allocated_gtt,
+                   align64(bo->base.size, ws->info.gart_page_size));
 
    radv_amdgpu_log_bo(ws, bo, false);
 
@@ -1103,8 +1146,8 @@ error_global_list:
    if (flags & RADEON_FLAG_VM_PAD_1PAGE) {
       const uint64_t va_padding = ws->info.virtual_address_alignment;
 
-      radv_amdgpu_bo_va_op(ws, kms_handle, 0, va_padding, va + align64(result.alloc_size, va_padding), 0, 0,
-                           AMDGPU_VA_OP_UNMAP);
+      radv_amdgpu_bo_va_op(ws, kms_handle, 0, va_padding,
+                           va + align64(result.alloc_size, va_padding), 0, 0, AMDGPU_VA_OP_UNMAP);
    }
 
 error_pad_map:
@@ -1256,18 +1299,22 @@ radv_amdgpu_winsys_bo_set_metadata(struct radeon_winsys *_ws, struct radeon_wins
 
    if (ws->info.gfx_level >= GFX12) {
       tiling_flags |= AMDGPU_TILING_SET(GFX12_SWIZZLE_MODE, md->u.gfx12.swizzle_mode);
-      tiling_flags |= AMDGPU_TILING_SET(GFX12_DCC_MAX_COMPRESSED_BLOCK, md->u.gfx12.dcc_max_compressed_block);
+      tiling_flags |=
+         AMDGPU_TILING_SET(GFX12_DCC_MAX_COMPRESSED_BLOCK, md->u.gfx12.dcc_max_compressed_block);
       tiling_flags |= AMDGPU_TILING_SET(GFX12_DCC_NUMBER_TYPE, md->u.gfx12.dcc_number_type);
       tiling_flags |= AMDGPU_TILING_SET(GFX12_DCC_DATA_FORMAT, md->u.gfx12.dcc_data_format);
-      tiling_flags |= AMDGPU_TILING_SET(GFX12_DCC_WRITE_COMPRESS_DISABLE, md->u.gfx12.dcc_write_compress_disable);
+      tiling_flags |= AMDGPU_TILING_SET(GFX12_DCC_WRITE_COMPRESS_DISABLE,
+                                        md->u.gfx12.dcc_write_compress_disable);
       tiling_flags |= AMDGPU_TILING_SET(GFX12_SCANOUT, md->u.gfx12.scanout);
    } else if (ws->info.gfx_level >= GFX9) {
       tiling_flags |= AMDGPU_TILING_SET(SWIZZLE_MODE, md->u.gfx9.swizzle_mode);
       tiling_flags |= AMDGPU_TILING_SET(DCC_OFFSET_256B, md->u.gfx9.dcc_offset_256b);
       tiling_flags |= AMDGPU_TILING_SET(DCC_PITCH_MAX, md->u.gfx9.dcc_pitch_max);
       tiling_flags |= AMDGPU_TILING_SET(DCC_INDEPENDENT_64B, md->u.gfx9.dcc_independent_64b_blocks);
-      tiling_flags |= AMDGPU_TILING_SET(DCC_INDEPENDENT_128B, md->u.gfx9.dcc_independent_128b_blocks);
-      tiling_flags |= AMDGPU_TILING_SET(DCC_MAX_COMPRESSED_BLOCK_SIZE, md->u.gfx9.dcc_max_compressed_block_size);
+      tiling_flags |=
+         AMDGPU_TILING_SET(DCC_INDEPENDENT_128B, md->u.gfx9.dcc_independent_128b_blocks);
+      tiling_flags |=
+         AMDGPU_TILING_SET(DCC_MAX_COMPRESSED_BLOCK_SIZE, md->u.gfx9.dcc_max_compressed_block_size);
       tiling_flags |= AMDGPU_TILING_SET(SCANOUT, md->u.gfx9.scanout);
    } else {
       if (md->u.legacy.macrotile == RADEON_LAYOUT_TILED)
@@ -1281,7 +1328,8 @@ radv_amdgpu_winsys_bo_set_metadata(struct radeon_winsys *_ws, struct radeon_wins
       tiling_flags |= AMDGPU_TILING_SET(BANK_WIDTH, util_logbase2(md->u.legacy.bankw));
       tiling_flags |= AMDGPU_TILING_SET(BANK_HEIGHT, util_logbase2(md->u.legacy.bankh));
       if (md->u.legacy.tile_split)
-         tiling_flags |= AMDGPU_TILING_SET(TILE_SPLIT, radv_eg_tile_split_rev(md->u.legacy.tile_split));
+         tiling_flags |=
+            AMDGPU_TILING_SET(TILE_SPLIT, radv_eg_tile_split_rev(md->u.legacy.tile_split));
       tiling_flags |= AMDGPU_TILING_SET(MACRO_TILE_ASPECT, util_logbase2(md->u.legacy.mtilea));
       tiling_flags |= AMDGPU_TILING_SET(NUM_BANKS, util_logbase2(md->u.legacy.num_banks) - 1);
 
@@ -1314,10 +1362,12 @@ radv_amdgpu_winsys_bo_get_metadata(struct radeon_winsys *_ws, struct radeon_wins
 
    if (ws->info.gfx_level >= GFX12) {
       md->u.gfx12.swizzle_mode = AMDGPU_TILING_GET(tiling_flags, GFX12_SWIZZLE_MODE);
-      md->u.gfx12.dcc_max_compressed_block = AMDGPU_TILING_GET(tiling_flags, GFX12_DCC_MAX_COMPRESSED_BLOCK);
+      md->u.gfx12.dcc_max_compressed_block =
+         AMDGPU_TILING_GET(tiling_flags, GFX12_DCC_MAX_COMPRESSED_BLOCK);
       md->u.gfx12.dcc_data_format = AMDGPU_TILING_GET(tiling_flags, GFX12_DCC_DATA_FORMAT);
       md->u.gfx12.dcc_number_type = AMDGPU_TILING_GET(tiling_flags, GFX12_DCC_NUMBER_TYPE);
-      md->u.gfx12.dcc_write_compress_disable = AMDGPU_TILING_GET(tiling_flags, GFX12_DCC_WRITE_COMPRESS_DISABLE);
+      md->u.gfx12.dcc_write_compress_disable =
+         AMDGPU_TILING_GET(tiling_flags, GFX12_DCC_WRITE_COMPRESS_DISABLE);
       md->u.gfx12.scanout = AMDGPU_TILING_GET(tiling_flags, GFX12_SCANOUT);
    } else if (ws->info.gfx_level >= GFX9) {
       md->u.gfx9.swizzle_mode = AMDGPU_TILING_GET(tiling_flags, SWIZZLE_MODE);
@@ -1347,7 +1397,8 @@ radv_amdgpu_winsys_bo_get_metadata(struct radeon_winsys *_ws, struct radeon_wins
 }
 
 static VkResult
-radv_amdgpu_winsys_bo_make_resident(struct radeon_winsys *_ws, struct radeon_winsys_bo *_bo, bool resident)
+radv_amdgpu_winsys_bo_make_resident(struct radeon_winsys *_ws, struct radeon_winsys_bo *_bo,
+                                    bool resident)
 {
    struct radv_amdgpu_winsys *ws = radv_amdgpu_winsys(_ws);
    struct radv_amdgpu_winsys_bo *bo = radv_amdgpu_winsys_bo(_bo);
@@ -1394,15 +1445,15 @@ radv_amdgpu_dump_bo_log(struct radeon_winsys *_ws, FILE *file)
    u_rwlock_rdlock(&ws->log_bo_list_lock);
    LIST_FOR_EACH_ENTRY (bo_log, &ws->log_bo_list, list) {
       if (bo_log->virtual_mapping) {
-         fprintf(file, "timestamp=%llu, VA=%.16llx-%.16llx, mapped_to=%.16llx\n", (long long)bo_log->timestamp,
-                 (long long)radv_amdgpu_canonicalize_va(bo_log->va),
+         fprintf(file, "timestamp=%llu, VA=%.16llx-%.16llx, mapped_to=%.16llx\n",
+                 (long long)bo_log->timestamp, (long long)radv_amdgpu_canonicalize_va(bo_log->va),
                  (long long)radv_amdgpu_canonicalize_va(bo_log->va + bo_log->size),
                  (long long)radv_amdgpu_canonicalize_va(bo_log->mapped_va));
       } else {
          fprintf(file, "timestamp=%llu, VA=%.16llx-%.16llx, destroyed=%d, is_virtual=%d\n",
                  (long long)bo_log->timestamp, (long long)radv_amdgpu_canonicalize_va(bo_log->va),
-                 (long long)radv_amdgpu_canonicalize_va(bo_log->va + bo_log->size), bo_log->destroyed,
-                 bo_log->is_virtual);
+                 (long long)radv_amdgpu_canonicalize_va(bo_log->va + bo_log->size),
+                 bo_log->destroyed, bo_log->is_virtual);
       }
    }
    u_rwlock_rdunlock(&ws->log_bo_list_lock);
@@ -1430,8 +1481,10 @@ radv_amdgpu_dump_bo_ranges(struct radeon_winsys *_ws, FILE *file)
       qsort(bos, ws->global_bo_list.count, sizeof(bos[0]), radv_amdgpu_bo_va_compare);
 
       for (i = 0; i < ws->global_bo_list.count; ++i) {
-         fprintf(file, "  VA=%.16llx-%.16llx, handle=%d\n", (long long)radv_amdgpu_canonicalize_va(bos[i]->base.va),
-                 (long long)radv_amdgpu_canonicalize_va(bos[i]->base.va + bos[i]->base.size), bos[i]->bo_handle);
+         fprintf(file, "  VA=%.16llx-%.16llx, handle=%d\n",
+                 (long long)radv_amdgpu_canonicalize_va(bos[i]->base.va),
+                 (long long)radv_amdgpu_canonicalize_va(bos[i]->base.va + bos[i]->base.size),
+                 bos[i]->bo_handle);
       }
       free(bos);
       u_rwlock_rdunlock(&ws->global_bo_list.lock);

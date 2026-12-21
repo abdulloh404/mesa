@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "drm-shim/amdgpu_noop_drm_shim.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include "common/amdgpu_devices.h"
-#include "drm-shim/amdgpu_noop_drm_shim.h"
 #include "drm-shim/drm_shim.h"
 #include "drm-uapi/amdgpu_drm.h"
 #include "util/log.h"
@@ -100,8 +100,8 @@ amdgpu_info_fw_version(uint32_t type, void *out, uint32_t return_size)
 }
 
 static void
-amdgpu_info_read_mmr_reg(uint32_t reg, uint32_t count, uint32_t instance,
-                        void *out, uint32_t return_size)
+amdgpu_info_read_mmr_reg(uint32_t reg, uint32_t count, uint32_t instance, void *out,
+                         uint32_t return_size)
 {
    uint8_t *dst = out;
 
@@ -178,7 +178,7 @@ amdgpu_ioctl_info(int fd, unsigned long request, void *arg)
       break;
    case AMDGPU_INFO_READ_MMR_REG:
       amdgpu_info_read_mmr_reg(info->read_mmr_reg.dword_offset, info->read_mmr_reg.count,
-                              info->read_mmr_reg.instance, out, info->return_size);
+                               info->read_mmr_reg.instance, out, info->return_size);
       break;
    case AMDGPU_INFO_DEV_INFO:
       amdgpu_info_dev_info(out, info->return_size);

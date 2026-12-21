@@ -33,14 +33,9 @@ gather_outputs(nir_builder *b, nir_function_impl *impl, ac_nir_prerast_out *out)
 }
 
 bool
-ac_nir_lower_legacy_vs(nir_shader *nir,
-                       enum amd_gfx_level gfx_level,
-                       uint32_t export_clipdist_mask,
-                       bool write_pos_to_clipvertex,
-                       const uint8_t *param_offsets,
-                       bool has_param_exports,
-                       bool export_primitive_id,
-                       bool disable_streamout,
+ac_nir_lower_legacy_vs(nir_shader *nir, enum amd_gfx_level gfx_level, uint32_t export_clipdist_mask,
+                       bool write_pos_to_clipvertex, const uint8_t *param_offsets,
+                       bool has_param_exports, bool export_primitive_id, bool disable_streamout,
                        bool force_vrs)
 {
    nir_function_impl *impl = nir_shader_get_entrypoint(nir);
@@ -70,14 +65,12 @@ ac_nir_lower_legacy_vs(nir_shader *nir,
    ac_nir_clamp_vertex_color_outputs(&b, &out);
 
    ac_nir_export_position(&b, gfx_level, export_clipdist_mask, false, write_pos_to_clipvertex,
-                          !has_param_exports, force_vrs, nir->info.outputs_written | VARYING_BIT_POS,
-                          &out, NULL);
+                          !has_param_exports, force_vrs,
+                          nir->info.outputs_written | VARYING_BIT_POS, &out, NULL);
 
    if (has_param_exports) {
-      ac_nir_export_parameters(&b, param_offsets,
-                               nir->info.outputs_written,
-                               nir->info.outputs_written_16bit,
-                               &out);
+      ac_nir_export_parameters(&b, param_offsets, nir->info.outputs_written,
+                               nir->info.outputs_written_16bit, &out);
    }
 
    return nir_progress(true, impl, nir_metadata_none);

@@ -62,24 +62,24 @@ emit_split_buffer_load(nir_builder *b, unsigned num_components, unsigned bit_siz
    nir_def *zero = nir_imm_int(b, 0);
 
    for (unsigned i = 0; i < full_dwords; ++i)
-      comps[i] = nir_load_buffer_amd(b, 1, 32, desc, v_off, s_off, zero,
-                                     .base = component_stride * i, .memory_modes = nir_var_shader_in,
-                                     .access = ACCESS_COHERENT | ACCESS_CAN_REORDER |
-                                               ACCESS_CAN_SPECULATE);
+      comps[i] =
+         nir_load_buffer_amd(b, 1, 32, desc, v_off, s_off, zero, .base = component_stride * i,
+                             .memory_modes = nir_var_shader_in,
+                             .access = ACCESS_COHERENT | ACCESS_CAN_REORDER | ACCESS_CAN_SPECULATE);
 
    if (remaining_bytes)
-      comps[full_dwords] = nir_load_buffer_amd(b, 1, remaining_bytes * 8, desc, v_off, s_off, zero,
-                                               .base = component_stride * full_dwords,
-                                               .memory_modes = nir_var_shader_in,
-                                               .access = ACCESS_COHERENT | ACCESS_CAN_REORDER |
-                                                         ACCESS_CAN_SPECULATE);
+      comps[full_dwords] = nir_load_buffer_amd(
+         b, 1, remaining_bytes * 8, desc, v_off, s_off, zero,
+         .base = component_stride * full_dwords, .memory_modes = nir_var_shader_in,
+         .access = ACCESS_COHERENT | ACCESS_CAN_REORDER | ACCESS_CAN_SPECULATE);
 
    return nir_extract_bits(b, comps, full_dwords + !!remaining_bytes, 0, num_components, bit_size);
 }
 
 static void
 emit_split_buffer_store(nir_builder *b, nir_def *d, nir_def *desc, nir_def *v_off, nir_def *s_off,
-                        unsigned bit_size, unsigned const_offset, unsigned writemask, bool swizzled, bool slc)
+                        unsigned bit_size, unsigned const_offset, unsigned writemask, bool swizzled,
+                        bool slc)
 {
    nir_def *zero = nir_imm_int(b, 0);
 
@@ -101,8 +101,7 @@ emit_split_buffer_store(nir_builder *b, nir_def *d, nir_def *desc, nir_def *v_of
          nir_def *store_val = nir_extract_bits(b, &d, 1, start_byte * 8u, 1, store_bytes * 8u);
          nir_store_buffer_amd(b, store_val, desc, v_off, s_off, zero,
                               .base = start_byte + const_offset, .memory_modes = nir_var_shader_out,
-                              .access = ACCESS_COHERENT |
-                                        (slc ? ACCESS_NON_TEMPORAL : 0) |
+                              .access = ACCESS_COHERENT | (slc ? ACCESS_NON_TEMPORAL : 0) |
                                         (swizzled ? ACCESS_IS_SWIZZLED_AMD : 0));
 
          start_byte += store_bytes;
@@ -112,9 +111,7 @@ emit_split_buffer_store(nir_builder *b, nir_def *d, nir_def *desc, nir_def *v_of
 }
 
 static bool
-lower_es_output_store(nir_builder *b,
-                      nir_intrinsic_instr *intrin,
-                      void *state)
+lower_es_output_store(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
 {
    if (intrin->intrinsic != nir_intrinsic_store_output)
       return false;
@@ -146,14 +143,13 @@ lower_es_output_store(nir_builder *b,
     * So writes to those outputs in ES are simply ignored.
     */
    const nir_io_semantics io_sem = nir_intrinsic_io_semantics(intrin);
-   if (io_sem.location == VARYING_SLOT_LAYER ||
-       io_sem.location == VARYING_SLOT_VIEWPORT ||
+   if (io_sem.location == VARYING_SLOT_LAYER || io_sem.location == VARYING_SLOT_VIEWPORT ||
        io_sem.location == VARYING_SLOT_PRIMITIVE_SHADING_RATE) {
       nir_instr_remove(&intrin->instr);
       return true;
    }
 
-   lower_esgs_io_state *st = (lower_esgs_io_state *) state;
+   lower_esgs_io_state *st = (lower_esgs_io_state *)state;
 
    /* When an ES output isn't read by GS, don't emit anything. */
    if ((io_sem.no_varying || !(st->gs_inputs_read & BITFIELD64_BIT(io_sem.location)))) {
@@ -165,9 +161,9 @@ lower_es_output_store(nir_builder *b,
 
    b->cursor = nir_before_instr(&intrin->instr);
    unsigned mapped = ac_nir_map_io_location(io_sem.location, st->gs_inputs_read, st->map_io);
-   nir_def *io_off = ac_nir_calc_io_off(b, nir_intrinsic_component(intrin),
-                                        nir_get_io_offset_src(intrin)->ssa,
-                                        nir_imm_int(b, 16u), 4u, mapped);
+   nir_def *io_off =
+      ac_nir_calc_io_off(b, nir_intrinsic_component(intrin), nir_get_io_offset_src(intrin)->ssa,
+                         nir_imm_int(b, 16u), 4u, mapped);
    nir_def *store_val = intrin->src[0].ssa;
 
    if (st->gfx_level <= GFX8) {
@@ -215,8 +211,7 @@ gs_get_vertex_offset(nir_builder *b, lower_esgs_io_state *st, unsigned vertex_in
 }
 
 static nir_def *
-gs_per_vertex_input_vertex_offset_gfx6(nir_builder *b, lower_esgs_io_state *st,
-                                       nir_src *vertex_src)
+gs_per_vertex_input_vertex_offset_gfx6(nir_builder *b, lower_esgs_io_state *st, nir_src *vertex_src)
 {
    if (nir_src_is_const(*vertex_src))
       return gs_get_vertex_offset(b, st, nir_src_as_uint(*vertex_src));
@@ -233,13 +228,11 @@ gs_per_vertex_input_vertex_offset_gfx6(nir_builder *b, lower_esgs_io_state *st,
 }
 
 static nir_def *
-gs_per_vertex_input_vertex_offset_gfx9(nir_builder *b, lower_esgs_io_state *st,
-                                       nir_src *vertex_src)
+gs_per_vertex_input_vertex_offset_gfx9(nir_builder *b, lower_esgs_io_state *st, nir_src *vertex_src)
 {
    if (nir_src_is_const(*vertex_src)) {
       unsigned vertex = nir_src_as_uint(*vertex_src);
-      return nir_ubfe_imm(b, gs_get_vertex_offset(b, st, vertex / 2u),
-                          (vertex & 1u) * 16u, 16u);
+      return nir_ubfe_imm(b, gs_get_vertex_offset(b, st, vertex / 2u), (vertex & 1u) * 16u, 16u);
    }
 
    nir_def *vertex_offset = gs_get_vertex_offset(b, st, 0);
@@ -262,8 +255,7 @@ gs_per_vertex_input_vertex_offset_gfx12(nir_builder *b, lower_esgs_io_state *st,
 {
    if (nir_src_is_const(*vertex_src)) {
       unsigned vertex = nir_src_as_uint(*vertex_src);
-      return nir_ubfe_imm(b, gs_get_vertex_offset(b, st, vertex / 3),
-                          (vertex % 3) * 9, 8);
+      return nir_ubfe_imm(b, gs_get_vertex_offset(b, st, vertex / 3), (vertex % 3) * 9, 8);
    }
 
    nir_def *bitoffset = nir_imul_imm(b, nir_umod_imm(b, vertex_src->ssa, 3), 9);
@@ -275,9 +267,7 @@ gs_per_vertex_input_vertex_offset_gfx12(nir_builder *b, lower_esgs_io_state *st,
 }
 
 static nir_def *
-gs_per_vertex_input_offset(nir_builder *b,
-                           lower_esgs_io_state *st,
-                           nir_intrinsic_instr *instr)
+gs_per_vertex_input_offset(nir_builder *b, lower_esgs_io_state *st, nir_intrinsic_instr *instr)
 {
    nir_src *vertex_src = nir_get_io_arrayed_index_src(instr);
    nir_def *vertex_offset;
@@ -298,19 +288,17 @@ gs_per_vertex_input_offset(nir_builder *b,
    unsigned base_stride = st->gfx_level >= GFX9 ? 1 : 64 /* Wave size on GFX6-8 */;
    const nir_io_semantics io_sem = nir_intrinsic_io_semantics(instr);
    unsigned mapped = ac_nir_map_io_location(io_sem.location, st->gs_inputs_read, st->map_io);
-   nir_def *io_off = ac_nir_calc_io_off(b, nir_intrinsic_component(instr),
-                                        nir_get_io_offset_src(instr)->ssa,
-                                        nir_imm_int(b, base_stride * 4u), base_stride, mapped);
+   nir_def *io_off =
+      ac_nir_calc_io_off(b, nir_intrinsic_component(instr), nir_get_io_offset_src(instr)->ssa,
+                         nir_imm_int(b, base_stride * 4u), base_stride, mapped);
    nir_def *off = nir_iadd(b, io_off, vertex_offset);
    return nir_imul_imm(b, off, 4u);
 }
 
 static nir_def *
-lower_gs_per_vertex_input_load(nir_builder *b,
-                               nir_instr *instr,
-                               void *state)
+lower_gs_per_vertex_input_load(nir_builder *b, nir_instr *instr, void *state)
 {
-   lower_esgs_io_state *st = (lower_esgs_io_state *) state;
+   lower_esgs_io_state *st = (lower_esgs_io_state *)state;
    nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
    const nir_io_semantics io_sem = nir_intrinsic_io_semantics(intrin);
    nir_def *off = gs_per_vertex_input_offset(b, st, intrin);
@@ -321,7 +309,8 @@ lower_gs_per_vertex_input_load(nir_builder *b,
                      nir_load_shared, off);
    } else {
       AC_NIR_LOAD_IO(load, b, intrin->num_components, intrin->def.bit_size, io_sem.high_16bits,
-                     emit_split_buffer_load, 4 * 64, nir_load_ring_esgs_amd(b), off, nir_imm_int(b, 0));
+                     emit_split_buffer_load, 4 * 64, nir_load_ring_esgs_amd(b), off,
+                     nir_imm_int(b, 0));
    }
 
    return load;
@@ -330,14 +319,13 @@ lower_gs_per_vertex_input_load(nir_builder *b,
 static bool
 filter_load_per_vertex_input(const nir_instr *instr, UNUSED const void *state)
 {
-   return instr->type == nir_instr_type_intrinsic && nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_load_per_vertex_input;
+   return instr->type == nir_instr_type_intrinsic &&
+          nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_load_per_vertex_input;
 }
 
 bool
-ac_nir_lower_es_outputs_to_mem(nir_shader *shader,
-                               ac_nir_map_io_driver_location map,
-                               enum amd_gfx_level gfx_level,
-                               unsigned esgs_itemsize,
+ac_nir_lower_es_outputs_to_mem(nir_shader *shader, ac_nir_map_io_driver_location map,
+                               enum amd_gfx_level gfx_level, unsigned esgs_itemsize,
                                uint64_t gs_inputs_read)
 {
    lower_esgs_io_state state = {
@@ -347,16 +335,13 @@ ac_nir_lower_es_outputs_to_mem(nir_shader *shader,
       .gs_inputs_read = gs_inputs_read,
    };
 
-   return nir_shader_intrinsics_pass(shader, lower_es_output_store,
-                                     nir_metadata_control_flow,
+   return nir_shader_intrinsics_pass(shader, lower_es_output_store, nir_metadata_control_flow,
                                      &state);
 }
 
 bool
-ac_nir_lower_gs_inputs_to_mem(nir_shader *shader,
-                              ac_nir_map_io_driver_location map,
-                              enum amd_gfx_level gfx_level,
-                              bool triangle_strip_adjacency_fix)
+ac_nir_lower_gs_inputs_to_mem(nir_shader *shader, ac_nir_map_io_driver_location map,
+                              enum amd_gfx_level gfx_level, bool triangle_strip_adjacency_fix)
 {
    lower_esgs_io_state state = {
       .gfx_level = gfx_level,
@@ -365,8 +350,6 @@ ac_nir_lower_gs_inputs_to_mem(nir_shader *shader,
       .gs_inputs_read = shader->info.inputs_read,
    };
 
-   return nir_shader_lower_instructions(shader,
-                                        filter_load_per_vertex_input,
-                                        lower_gs_per_vertex_input_load,
-                                        &state);
+   return nir_shader_lower_instructions(shader, filter_load_per_vertex_input,
+                                        lower_gs_per_vertex_input_load, &state);
 }

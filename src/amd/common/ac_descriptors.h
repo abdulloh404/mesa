@@ -16,24 +16,24 @@ extern "C" {
 #endif
 
 #define DUPL_16BITS_IN_DWORD(x) (((uint32_t)(x) << 16) | (x))
-#define DUPL_8BITS_IN_DWORD(x) (((uint32_t)(x) << 24) | ((x) << 16) | ((x) << 8) | (x))
-#define DUPL_4BITS_IN_DWORD(x) DUPL_8BITS_IN_DWORD((x) | ((x) << 4))
+#define DUPL_8BITS_IN_DWORD(x)  (((uint32_t)(x) << 24) | ((x) << 16) | ((x) << 8) | (x))
+#define DUPL_4BITS_IN_DWORD(x)  DUPL_8BITS_IN_DWORD((x) | ((x) << 4))
 
-#define DCC_CODE                       DUPL_8BITS_IN_DWORD
-#define CMASK_NOAA_CODE                DUPL_4BITS_IN_DWORD
-#define CMASK_MSAA_CODE(fmask, color)  DUPL_4BITS_IN_DWORD((fmask) | ((color) << 2))
+#define DCC_CODE                      DUPL_8BITS_IN_DWORD
+#define CMASK_NOAA_CODE               DUPL_4BITS_IN_DWORD
+#define CMASK_MSAA_CODE(fmask, color) DUPL_4BITS_IN_DWORD((fmask) | ((color) << 2))
 
 /* DCC clear codes for all generations. */
-#define DCC_CLEAR_0000    DCC_CODE(0x00) /* all bits are 0 */
-#define DCC_UNCOMPRESSED  DCC_CODE(0xFF)
+#define DCC_CLEAR_0000   DCC_CODE(0x00) /* all bits are 0 */
+#define DCC_UNCOMPRESSED DCC_CODE(0xFF)
 
 /* DCC clear codes for GFX8-10. */
-#define GFX8_DCC_CLEAR_0000     DCC_CLEAR_0000
-#define GFX8_DCC_CLEAR_0001     DCC_CODE(0x40)
-#define GFX8_DCC_CLEAR_1110     DCC_CODE(0x80)
-#define GFX8_DCC_CLEAR_1111     DCC_CODE(0xC0)
-#define GFX8_DCC_CLEAR_REG      DCC_CODE(0x20)
-#define GFX9_DCC_CLEAR_SINGLE   DCC_CODE(0x10)
+#define GFX8_DCC_CLEAR_0000   DCC_CLEAR_0000
+#define GFX8_DCC_CLEAR_0001   DCC_CODE(0x40)
+#define GFX8_DCC_CLEAR_1110   DCC_CODE(0x80)
+#define GFX8_DCC_CLEAR_1111   DCC_CODE(0xC0)
+#define GFX8_DCC_CLEAR_REG    DCC_CODE(0x20)
+#define GFX9_DCC_CLEAR_SINGLE DCC_CODE(0x10)
 
 /* DCC clear codes for GFX11. */
 #define GFX11_DCC_CLEAR_SINGLE     DCC_CODE(0x01)
@@ -51,15 +51,15 @@ extern "C" {
  * CMASK with MSAA also handles FMASK clears and compression.
  */
 #define CMASK_NOAA_COLOR_CLEAR_REG CMASK_NOAA_CODE(0x0) /* only valid on gfx6-9, illegal with DCC */
-#define CMASK_NOAA_COLOR_EXPANDED  CMASK_NOAA_CODE(0xF) /* only valid on gfx6-9 */
+#define CMASK_NOAA_COLOR_EXPANDED CMASK_NOAA_CODE(0xF)  /* only valid on gfx6-9 */
 
 /* The first value is FMASK compression code, the second value is fast clear. */
-#define CMASK_MSAA_FMASK_CLEAR_0_COLOR_CLEAR_REG        CMASK_MSAA_CODE(0, 0) /* illegal with DCC */
-#define CMASK_MSAA_FMASK_CLEAR_0_COLOR_EXPANDED         CMASK_MSAA_CODE(0, 3)
+#define CMASK_MSAA_FMASK_CLEAR_0_COLOR_CLEAR_REG CMASK_MSAA_CODE(0, 0) /* illegal with DCC */
+#define CMASK_MSAA_FMASK_CLEAR_0_COLOR_EXPANDED  CMASK_MSAA_CODE(0, 3)
 /* Different MSAA modes require different CMASK codes for "FMASK uncompressed". */
-#define CMASK_2xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED  CMASK_MSAA_CODE(1, 3)
-#define CMASK_4xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED  CMASK_MSAA_CODE(2, 3)
-#define CMASK_8xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED  CMASK_MSAA_CODE(3, 3)
+#define CMASK_2xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED CMASK_MSAA_CODE(1, 3)
+#define CMASK_4xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED CMASK_MSAA_CODE(2, 3)
+#define CMASK_8xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED CMASK_MSAA_CODE(3, 3)
 
 /* FMASK is bandwidth compression of MSAA color images taking advantage of the fact that some
  * samples in MSAA images have equal values. FMASK is essentially a mapping of logical samples to
@@ -84,9 +84,9 @@ extern "C" {
  *   unique physical samples, and finally store FMASK manually to get the same bandwidth usage
  *   reduction.
  * - MSAA image stores are unaware of FMASK and always store to physical samples directly. For image
- *   stores, the driver can either "expand" FMASK to an identity mapping and store to physical samples
- *   as if they were logical samples, or store only unique physical samples and then store the FMASK
- *   value manually to set the mapping from logical samples to physical samples.
+ *   stores, the driver can either "expand" FMASK to an identity mapping and store to physical
+ * samples as if they were logical samples, or store only unique physical samples and then store the
+ * FMASK value manually to set the mapping from logical samples to physical samples.
  * - MSAA image loads must first load the FMASK value, use that to remap the logical sample to
  *   a physical sample, and then load the physical sample. This indirection adds latency and can be
  *   skipped if we know in advance that FMASK is identity.
@@ -190,16 +190,16 @@ extern "C" {
 #define FMASK_4xMSAA_EXPANDED DUPL_8BITS_IN_DWORD(0xE4)
 #define FMASK_8xMSAA_EXPANDED 0x76543210
 
-#define FMASK_EQAA_2S_1F_EXPANDED FMASK_2xMSAA_EXPANDED
-#define FMASK_EQAA_4S_1F_EXPANDED DUPL_8BITS_IN_DWORD(0x0E)
-#define FMASK_EQAA_8S_1F_EXPANDED DUPL_8BITS_IN_DWORD(0xFE)
+#define FMASK_EQAA_2S_1F_EXPANDED  FMASK_2xMSAA_EXPANDED
+#define FMASK_EQAA_4S_1F_EXPANDED  DUPL_8BITS_IN_DWORD(0x0E)
+#define FMASK_EQAA_8S_1F_EXPANDED  DUPL_8BITS_IN_DWORD(0xFE)
 #define FMASK_EQAA_16S_1F_EXPANDED DUPL_16BITS_IN_DWORD(0xFFFE)
 
-#define FMASK_EQAA_4S_2F_EXPANDED DUPL_8BITS_IN_DWORD(0xA4)
-#define FMASK_EQAA_8S_2F_EXPANDED DUPL_16BITS_IN_DWORD(0xAAA4)
+#define FMASK_EQAA_4S_2F_EXPANDED  DUPL_8BITS_IN_DWORD(0xA4)
+#define FMASK_EQAA_8S_2F_EXPANDED  DUPL_16BITS_IN_DWORD(0xAAA4)
 #define FMASK_EQAA_16S_2F_EXPANDED 0xAAAAAAA4
 
-#define FMASK_EQAA_8S_4F_EXPANDED 0x44443210
+#define FMASK_EQAA_8S_4F_EXPANDED  0x44443210
 #define FMASK_EQAA_16S_4F_EXPANDED 0x4444444444443210ull /* 8-byte clear value */
 #define FMASK_EQAA_16S_8F_EXPANDED 0x8888888876543210ull /* 8-byte clear value */
 
@@ -212,8 +212,8 @@ extern "C" {
  *
  * HTILE transitions:
  * - Z/S decompression: Read compressed tiles and write them uncompressed. zmask (for Z) and smem
- *   (for stencil) are cleared to ~0 in HTILE, meaning "uncompressed". This is what Z/S decompression
- *   via DB seems to do. It doesn't seem to change any other HTILE fields.
+ *   (for stencil) are cleared to ~0 in HTILE, meaning "uncompressed". This is what Z/S
+ * decompression via DB seems to do. It doesn't seem to change any other HTILE fields.
  * - Z expansion (for HiZ): Set the Z bounds to [0, 1], which represent the minimum and maximum Z
  *   present in each tile of the Z image and are encoded in minz/maxz or zbase/zdelta HTILE fields.
  *   No change to image data. It only affects subsequent Z tests. Setting FORCE_FULL_Z_RANGE during
@@ -282,69 +282,46 @@ typedef union {
    uint32_t dword;
 } ac_htile_dword;
 
-#define HTILE_Z_CODE(...)        ((ac_htile_dword){.z = {__VA_ARGS__}}).dword
-#define HTILE_ZS_CODE(...)       ((ac_htile_dword){.zs = {__VA_ARGS__}}).dword
-#define HTILE_ZS_VRS_CODE(...)   ((ac_htile_dword){.zs_vrs = {__VA_ARGS__}}).dword
+#define HTILE_Z_CODE(...)      ((ac_htile_dword){.z = {__VA_ARGS__}}).dword
+#define HTILE_ZS_CODE(...)     ((ac_htile_dword){.zs = {__VA_ARGS__}}).dword
+#define HTILE_ZS_VRS_CODE(...) ((ac_htile_dword){.zs_vrs = {__VA_ARGS__}}).dword
 
 /* depth must be in [0, 1]. This only clears HiZ and sets the Z/S state to "cleared".
  * The DB register contain the full clear values.
  */
-#define HTILE_Z_CLEAR_REG(depth)  HTILE_Z_CODE( \
-   .zmask = 0, \
-   .minz = lroundf((depth) * 0x3FFF), \
-   .maxz = lroundf((depth) * 0x3FFF))
+#define HTILE_Z_CLEAR_REG(depth)                                                                   \
+   HTILE_Z_CODE(.zmask = 0, .minz = lroundf((depth) * 0x3FFF), .maxz = lroundf((depth) * 0x3FFF))
 
-#define HTILE_ZS_CLEAR_REG(depth)  HTILE_ZS_CODE( \
-   .zmask = 0, \
-   .sr0 = 0x3, \
-   .sr1 = 0x3, \
-   .smem = 0, \
-   .zdelta = 0, \
-   .zbase = lroundf((depth) * 0x3FFF))
+#define HTILE_ZS_CLEAR_REG(depth)                                                                  \
+   HTILE_ZS_CODE(.zmask = 0, .sr0 = 0x3, .sr1 = 0x3, .smem = 0, .zdelta = 0,                       \
+                 .zbase = lroundf((depth) * 0x3FFF))
 
-#define HTILE_ZS_VRS_CLEAR_REG(depth)  HTILE_ZS_VRS_CODE( \
-   .zmask = 0, \
-   .sr0 = 0x3, \
-   .smem = 0, \
-   .zdelta = 0, \
-   .zbase = lroundf((depth) * 0x3FFF), \
-   .vrs_x = 0, /* VRS = 1x1 (0-based) */ \
-   .vrs_y = 0)
+#define HTILE_ZS_VRS_CLEAR_REG(depth)                                                              \
+   HTILE_ZS_VRS_CODE(.zmask = 0, .sr0 = 0x3, .smem = 0, .zdelta = 0,                               \
+                     .zbase = lroundf((depth) * 0x3FFF), .vrs_x = 0, /* VRS = 1x1 (0-based) */     \
+                     .vrs_y = 0)
 
 /* Zmask = Z uncompressed, minZ = 0, maxZ = 1. */
-#define HTILE_Z_UNCOMPRESSED  HTILE_Z_CODE( \
-   .zmask = 0xF, \
-   .minz = 0, \
-   .maxz = 0x3FFF)
+#define HTILE_Z_UNCOMPRESSED HTILE_Z_CODE(.zmask = 0xF, .minz = 0, .maxz = 0x3FFF)
 
 /* Zmask = Z uncompressed, SR0/SR1 = Stencil pretest is unknown, Smem = Stencil uncompressed,
  * ZRange = [0, 1].
  */
-#define HTILE_ZS_UNCOMPRESSED  HTILE_ZS_CODE( \
-   .zmask = 0xF, \
-   .sr0 = 0x3, \
-   .sr1 = 0x3, \
-   .smem = 0x3, \
-   .zdelta = 0x3F, \
-   .zbase = 0x3FFF)
+#define HTILE_ZS_UNCOMPRESSED                                                                      \
+   HTILE_ZS_CODE(.zmask = 0xF, .sr0 = 0x3, .sr1 = 0x3, .smem = 0x3, .zdelta = 0x3F, .zbase = 0x3FFF)
 
 /* Zmask = Z uncompressed, SR0 = Stencil pretest is unknown, Smem = Stencil uncompressed,
  * ZRange = [0, 1], VRS = 1x1 (0-based).
  */
-#define HTILE_ZS_VRS_UNCOMPRESSED  HTILE_ZS_VRS_CODE( \
-   .zmask = 0xF, \
-   .sr0 = 0x3, \
-   .smem = 0x3, \
-   .zdelta = 0x3F, \
-   .zbase = 0x3FFF, \
-   .vrs_x = 0, /* VRS = 1x1 (0-based) */ \
-   .vrs_y = 0)
+#define HTILE_ZS_VRS_UNCOMPRESSED                                                                  \
+   HTILE_ZS_VRS_CODE(.zmask = 0xF, .sr0 = 0x3, .smem = 0x3, .zdelta = 0x3F, .zbase = 0x3FFF,       \
+                     .vrs_x = 0, /* VRS = 1x1 (0-based) */                                         \
+                     .vrs_y = 0)
 
-void
-ac_print_htile_dword(uint32_t htile_code, bool has_stencil, bool vrs, bool zrange_precision, FILE *f);
+void ac_print_htile_dword(uint32_t htile_code, bool has_stencil, bool vrs, bool zrange_precision,
+                          FILE *f);
 
-unsigned
-ac_map_swizzle(unsigned swizzle);
+unsigned ac_map_swizzle(unsigned swizzle);
 
 struct ac_sampler_state {
    unsigned address_mode_u : 3;
@@ -367,10 +344,8 @@ struct ac_sampler_state {
    float lod_bias;
 };
 
-void
-ac_build_sampler_descriptor(const enum amd_gfx_level gfx_level,
-                            const struct ac_sampler_state *state,
-                            uint32_t desc[4]);
+void ac_build_sampler_descriptor(const enum amd_gfx_level gfx_level,
+                                 const struct ac_sampler_state *state, uint32_t desc[4]);
 
 struct ac_fmask_state {
    const struct radeon_surf *surf;
@@ -389,10 +364,8 @@ struct ac_fmask_state {
    uint32_t gfx103_mall_non_temporal : 1;
 };
 
-void
-ac_build_fmask_descriptor(const enum amd_gfx_level gfx_level,
-                          const struct ac_fmask_state *state,
-                          uint32_t desc[8]);
+void ac_build_fmask_descriptor(const enum amd_gfx_level gfx_level,
+                               const struct ac_fmask_state *state, uint32_t desc[8]);
 
 struct ac_texture_state {
    const struct radeon_surf *surf;
@@ -424,10 +397,8 @@ struct ac_texture_state {
    uint32_t aniso_single_level : 1;
 };
 
-void
-ac_build_texture_descriptor(const struct radeon_info *info,
-                            const struct ac_texture_state *state,
-                            uint32_t desc[8]);
+void ac_build_texture_descriptor(const struct radeon_info *info,
+                                 const struct ac_texture_state *state, uint32_t desc[8]);
 
 struct ac_mutable_tex_state {
    const struct radeon_surf *surf;
@@ -450,10 +421,8 @@ struct ac_mutable_tex_state {
    uint32_t tc_compat_htile_enabled : 1;
 };
 
-void
-ac_set_mutable_tex_desc_fields(const struct radeon_info *info,
-                               const struct ac_mutable_tex_state *state,
-                               uint32_t desc[8]);
+void ac_set_mutable_tex_desc_fields(const struct radeon_info *info,
+                                    const struct ac_mutable_tex_state *state, uint32_t desc[8]);
 
 struct ac_buffer_state {
    uint64_t va;
@@ -474,38 +443,23 @@ struct ac_buffer_state {
    } gfx12;
 };
 
-void
-ac_set_buf_desc_word3(const enum amd_gfx_level gfx_level,
-                      const struct ac_buffer_state *state,
-                      uint32_t *rsrc_word3);
+void ac_set_buf_desc_word3(const enum amd_gfx_level gfx_level, const struct ac_buffer_state *state,
+                           uint32_t *rsrc_word3);
 
-void
-ac_set_buf_desc_word4(const enum amd_gfx_level gfx_level,
-                      const struct ac_buffer_state *state,
-                      uint32_t *rsrc_word4);
+void ac_set_buf_desc_word4(const enum amd_gfx_level gfx_level, const struct ac_buffer_state *state,
+                           uint32_t *rsrc_word4);
 
-void
-ac_build_buffer_descriptor(const enum amd_gfx_level gfx_level,
-                           const struct ac_buffer_state *state,
-                           uint32_t desc[4]);
+void ac_build_buffer_descriptor(const enum amd_gfx_level gfx_level,
+                                const struct ac_buffer_state *state, uint32_t desc[4]);
 
-void
-ac_build_raw_buffer_descriptor(const enum amd_gfx_level gfx_level,
-                               bool has_desc_resource_level,
-                               uint64_t va,
-                               uint64_t size,
-                               uint32_t desc[4]);
+void ac_build_raw_buffer_descriptor(const enum amd_gfx_level gfx_level,
+                                    bool has_desc_resource_level, uint64_t va, uint64_t size,
+                                    uint32_t desc[4]);
 
-void
-ac_build_attr_ring_descriptor(const enum amd_gfx_level gfx_level,
-                              bool has_desc_resource_level,
-                              uint64_t va,
-                              uint64_t size,
-                              uint32_t stride,
-                              uint32_t desc[4]);
+void ac_build_attr_ring_descriptor(const enum amd_gfx_level gfx_level, bool has_desc_resource_level,
+                                   uint64_t va, uint64_t size, uint32_t stride, uint32_t desc[4]);
 
-uint64_t
-ac_get_buffer_num_records(const enum amd_gfx_level gfx_level, const uint32_t desc[4]);
+uint64_t ac_get_buffer_num_records(const enum amd_gfx_level gfx_level, const uint32_t desc[4]);
 
 struct ac_ds_state {
    const struct radeon_surf *surf;
@@ -561,8 +515,8 @@ struct ac_ds_surface {
    } u;
 };
 
-void
-ac_init_ds_surface(const struct radeon_info *info, const struct ac_ds_state *state, struct ac_ds_surface *ds);
+void ac_init_ds_surface(const struct radeon_info *info, const struct ac_ds_state *state,
+                        struct ac_ds_surface *ds);
 
 struct ac_mutable_ds_state {
    const struct ac_ds_surface *ds; /* original DS surface */
@@ -572,9 +526,9 @@ struct ac_mutable_ds_state {
    uint32_t no_d16_compression : 1;
 };
 
-void
-ac_set_mutable_ds_surface_fields(const struct radeon_info *info, const struct ac_mutable_ds_state *state,
-                                 struct ac_ds_surface *ds);
+void ac_set_mutable_ds_surface_fields(const struct radeon_info *info,
+                                      const struct ac_mutable_ds_state *state,
+                                      struct ac_ds_surface *ds);
 
 struct ac_cb_state {
    const struct radeon_surf *surf;
@@ -615,8 +569,8 @@ struct ac_cb_surface {
    };
 };
 
-void
-ac_init_cb_surface(const struct radeon_info *info, const struct ac_cb_state *state, struct ac_cb_surface *cb);
+void ac_init_cb_surface(const struct radeon_info *info, const struct ac_cb_state *state,
+                        struct ac_cb_surface *cb);
 
 struct ac_mutable_cb_state {
    const struct radeon_surf *surf;
@@ -637,9 +591,9 @@ struct ac_mutable_cb_state {
    } gfx10;
 };
 
-void
-ac_set_mutable_cb_surface_fields(const struct radeon_info *info, const struct ac_mutable_cb_state *state,
-                                 struct ac_cb_surface *cb);
+void ac_set_mutable_cb_surface_fields(const struct radeon_info *info,
+                                      const struct ac_mutable_cb_state *state,
+                                      struct ac_cb_surface *cb);
 
 struct ac_gfx12_hiz_state {
    const struct radeon_surf *surf;
@@ -653,8 +607,7 @@ struct ac_gfx12_hiz_state {
    uint32_t last_layer : 13;
 };
 
-void
-ac_build_gfx12_hiz_descriptor(const struct ac_gfx12_hiz_state *state, uint32_t desc[8]);
+void ac_build_gfx12_hiz_descriptor(const struct ac_gfx12_hiz_state *state, uint32_t desc[8]);
 
 #ifdef __cplusplus
 }

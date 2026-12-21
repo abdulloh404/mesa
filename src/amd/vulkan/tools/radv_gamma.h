@@ -113,7 +113,8 @@ struct radv_ray_history_parser {
 };
 
 static inline void
-radv_ray_history_parser_init(struct radv_ray_history_parser *parser, const struct radv_ray_history_header *header)
+radv_ray_history_parser_init(struct radv_ray_history_parser *parser,
+                             const struct radv_ray_history_header *header)
 {
    parser->wave_id_map = (const struct radv_packed_token_header **)calloc(
       header->wave_id, sizeof(const struct radv_packed_token_header *));
@@ -137,9 +138,11 @@ radv_ray_history_token_get_exec_mask(const struct radv_packed_token_header *head
 
 static inline uint32_t
 radv_ray_history_token_get_launch_index(const struct radv_ray_history_parser *parser,
-                                        const struct radv_packed_token_header *header, uint32_t invocation)
+                                        const struct radv_packed_token_header *header,
+                                        uint32_t invocation)
 {
-   const struct radv_packed_token_header *trace_ray_header = parser->wave_id_map[header->wave_identifier];
+   const struct radv_packed_token_header *trace_ray_header =
+      parser->wave_id_map[header->wave_identifier];
    static_assert(offsetof(struct radv_packed_trace_ray_token, launch_index) == 0, "");
    const uint32_t *data = (const uint32_t *)(trace_ray_header + 1);
    uint64_t exec_mask = data[0];
@@ -151,9 +154,11 @@ radv_ray_history_token_get_launch_index(const struct radv_ray_history_parser *pa
 
 static inline uint32_t
 radv_ray_history_token_get_invocation(const struct radv_ray_history_parser *parser,
-                                      const struct radv_packed_token_header *header, uint32_t launch_index)
+                                      const struct radv_packed_token_header *header,
+                                      uint32_t launch_index)
 {
-   const struct radv_packed_token_header *trace_ray_header = parser->wave_id_map[header->wave_identifier];
+   const struct radv_packed_token_header *trace_ray_header =
+      parser->wave_id_map[header->wave_identifier];
    const uint32_t *data = (const uint32_t *)(trace_ray_header + 1);
    uint64_t exec_mask = data[0];
    if (trace_ray_header->wave64)
@@ -199,14 +204,16 @@ radv_ray_history_token_get_stride(const struct radv_packed_token_header *header,
    uint32_t divergent_dword_count = util_bitcount(header->divergent_mask);
    stride += divergent_dword_count * util_bitcount64(exec_mask) * sizeof(uint32_t);
 
-   uint32_t dword_count = radv_ray_history_token_get_data_dword_count((enum radv_packed_token_type)header->token_type);
+   uint32_t dword_count =
+      radv_ray_history_token_get_data_dword_count((enum radv_packed_token_type)header->token_type);
    stride += (dword_count - divergent_dword_count) * sizeof(uint32_t);
 
    return stride;
 }
 
 static inline void
-radv_ray_history_token_get_data(const struct radv_packed_token_header *header, uint32_t invocation, void *data)
+radv_ray_history_token_get_data(const struct radv_packed_token_header *header, uint32_t invocation,
+                                void *data)
 {
    const uint32_t *src_dwords = (const uint32_t *)(header + 1);
 
@@ -220,7 +227,8 @@ radv_ray_history_token_get_data(const struct radv_packed_token_header *header, u
 
    uint32_t *out_dwords = (uint32_t *)data;
 
-   uint32_t dword_count = radv_ray_history_token_get_data_dword_count((enum radv_packed_token_type)header->token_type);
+   uint32_t dword_count =
+      radv_ray_history_token_get_data_dword_count((enum radv_packed_token_type)header->token_type);
    for (uint32_t i = 0; i < dword_count; i++) {
       if (header->divergent_mask & BITFIELD_BIT(i)) {
          out_dwords[i] = src_dwords[packed_index];

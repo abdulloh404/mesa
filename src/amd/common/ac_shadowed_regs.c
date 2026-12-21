@@ -10,11 +10,11 @@
 
 #include "ac_shadowed_regs.h"
 
+#include "util/macros.h"
+#include "util/u_debug.h"
 #include "ac_debug.h"
 #include "ac_pm4.h"
 #include "sid.h"
-#include "util/macros.h"
-#include "util/u_debug.h"
 
 #include <stdio.h>
 
@@ -602,125 +602,122 @@ static const struct ac_reg_range Gfx103UserConfigShadowRange[] = {
    },
 };
 
-static const struct ac_reg_range Gfx11ShShadowRange[] =
-{
+static const struct ac_reg_range Gfx11ShShadowRange[] = {
    /* First register                            Count * 4      Last register */
-   { R_00B004_SPI_SHADER_PGM_RSRC4_PS,             1  * 4}, // SPI_SHADER_PGM_RSRC4_PS
-   { R_00B018_SPI_SHADER_PGM_CHKSUM_PS,            38 * 4}, // SPI_SHADER_USER_DATA_PS_31
-   { R_00B0C0_SPI_SHADER_REQ_CTRL_PS,              1  * 4}, // SPI_SHADER_REQ_CTRL_PS
-   { R_00B0C8_SPI_SHADER_USER_ACCUM_PS_0,          4  * 4}, // SPI_SHADER_USER_ACCUM_PS_3
-   { R_00B200_SPI_SHADER_PGM_CHKSUM_GS,            2  * 4}, // SPI_SHADER_PGM_RSRC4_GS
-   { R_00B21C_SPI_SHADER_PGM_RSRC3_GS,             39 * 4}, // SPI_SHADER_GS_MESHLET_EXP_ALLOC
-   { R_00B2C8_SPI_SHADER_USER_ACCUM_ESGS_0,        4  * 4}, // SPI_SHADER_USER_ACCUM_ESGS_3
-   { R_00B320_SPI_SHADER_PGM_LO_ES,                2  * 4}, // SPI_SHADER_PGM_HI_ES
-   { R_00B400_SPI_SHADER_PGM_CHKSUM_HS,            2  * 4}, // SPI_SHADER_PGM_RSRC4_HS
-   { R_00B41C_SPI_SHADER_PGM_RSRC3_HS,             37 * 4}, // SPI_SHADER_USER_DATA_HS_31
-   { R_00B4C8_SPI_SHADER_USER_ACCUM_LSHS_0,        4  * 4}, // SPI_SHADER_USER_ACCUM_LSHS_3
-   { R_00B520_SPI_SHADER_PGM_LO_LS,                2  * 4}  // SPI_SHADER_PGM_HI_LS
+   {R_00B004_SPI_SHADER_PGM_RSRC4_PS, 1 * 4},      // SPI_SHADER_PGM_RSRC4_PS
+   {R_00B018_SPI_SHADER_PGM_CHKSUM_PS, 38 * 4},    // SPI_SHADER_USER_DATA_PS_31
+   {R_00B0C0_SPI_SHADER_REQ_CTRL_PS, 1 * 4},       // SPI_SHADER_REQ_CTRL_PS
+   {R_00B0C8_SPI_SHADER_USER_ACCUM_PS_0, 4 * 4},   // SPI_SHADER_USER_ACCUM_PS_3
+   {R_00B200_SPI_SHADER_PGM_CHKSUM_GS, 2 * 4},     // SPI_SHADER_PGM_RSRC4_GS
+   {R_00B21C_SPI_SHADER_PGM_RSRC3_GS, 39 * 4},     // SPI_SHADER_GS_MESHLET_EXP_ALLOC
+   {R_00B2C8_SPI_SHADER_USER_ACCUM_ESGS_0, 4 * 4}, // SPI_SHADER_USER_ACCUM_ESGS_3
+   {R_00B320_SPI_SHADER_PGM_LO_ES, 2 * 4},         // SPI_SHADER_PGM_HI_ES
+   {R_00B400_SPI_SHADER_PGM_CHKSUM_HS, 2 * 4},     // SPI_SHADER_PGM_RSRC4_HS
+   {R_00B41C_SPI_SHADER_PGM_RSRC3_HS, 37 * 4},     // SPI_SHADER_USER_DATA_HS_31
+   {R_00B4C8_SPI_SHADER_USER_ACCUM_LSHS_0, 4 * 4}, // SPI_SHADER_USER_ACCUM_LSHS_3
+   {R_00B520_SPI_SHADER_PGM_LO_LS, 2 * 4}          // SPI_SHADER_PGM_HI_LS
 };
 
-static const struct ac_reg_range Gfx11CsShShadowRange[] =
-{
+static const struct ac_reg_range Gfx11CsShShadowRange[] = {
    /* First register                            Count * 4      Last register */
-   { R_00B810_COMPUTE_START_X,                     6  * 4}, // COMPUTE_NUM_THREAD_Z
-   { R_00B82C_COMPUTE_PERFCOUNT_ENABLE,            5  * 4}, // COMPUTE_DISPATCH_PKT_ADDR_HI
-   { R_00B840_COMPUTE_DISPATCH_SCRATCH_BASE_LO,    4  * 4}, // COMPUTE_PGM_RSRC2
-   { R_00B854_COMPUTE_RESOURCE_LIMITS,             6  * 4}, // COMPUTE_STATIC_THREAD_MGMT_SE3
-   { R_00B878_COMPUTE_THREAD_TRACE_ENABLE,         1  * 4}, // COMPUTE_THREAD_TRACE_ENABLE
-   { R_00B890_COMPUTE_USER_ACCUM_0,                5  * 4}, // COMPUTE_PGM_RSRC3
-   { R_00B8A8_COMPUTE_SHADER_CHKSUM,               6  * 4}, // COMPUTE_DISPATCH_INTERLEAVE
-   { R_00B900_COMPUTE_USER_DATA_0,                 16 * 4}, // COMPUTE_USER_DATA_15
-   { R_00B9F4_COMPUTE_DISPATCH_TUNNEL,             1  * 4}  // COMPUTE_DISPATCH_TUNNEL
+   {R_00B810_COMPUTE_START_X, 6 * 4},                  // COMPUTE_NUM_THREAD_Z
+   {R_00B82C_COMPUTE_PERFCOUNT_ENABLE, 5 * 4},         // COMPUTE_DISPATCH_PKT_ADDR_HI
+   {R_00B840_COMPUTE_DISPATCH_SCRATCH_BASE_LO, 4 * 4}, // COMPUTE_PGM_RSRC2
+   {R_00B854_COMPUTE_RESOURCE_LIMITS, 6 * 4},          // COMPUTE_STATIC_THREAD_MGMT_SE3
+   {R_00B878_COMPUTE_THREAD_TRACE_ENABLE, 1 * 4},      // COMPUTE_THREAD_TRACE_ENABLE
+   {R_00B890_COMPUTE_USER_ACCUM_0, 5 * 4},             // COMPUTE_PGM_RSRC3
+   {R_00B8A8_COMPUTE_SHADER_CHKSUM, 6 * 4},            // COMPUTE_DISPATCH_INTERLEAVE
+   {R_00B900_COMPUTE_USER_DATA_0, 16 * 4},             // COMPUTE_USER_DATA_15
+   {R_00B9F4_COMPUTE_DISPATCH_TUNNEL, 1 * 4}           // COMPUTE_DISPATCH_TUNNEL
 };
 
 /* Defines the set of ranges of context registers we shadow when mid command buffer preemption
  * is enabled.
  */
-static const struct ac_reg_range Gfx11ContextShadowRange[] =
-{
+static const struct ac_reg_range Gfx11ContextShadowRange[] = {
    /* First register                            Count * 4      Last register */
-   { R_028000_DB_RENDER_CONTROL,                  6   * 4}, // DB_HTILE_DATA_BASE
-   { R_02801C_DB_DEPTH_SIZE_XY,                   7   * 4}, // PA_SC_SCREEN_SCISSOR_BR
-   { R_02803C_DB_RESERVED_REG_2,                  10  * 4}, // DB_SPI_VRS_CENTER_LOCATION
-   { R_028068_DB_Z_READ_BASE_HI,                  8   * 4}, // TA_BC_BASE_ADDR_HI
-   { R_0281E8_COHER_DEST_BASE_HI_0,               94  * 4}, // PA_SC_TILE_STEERING_OVERRIDE
-   { R_0283D0_PA_SC_VRS_OVERRIDE_CNTL,            4   * 4}, // PA_SC_VRS_RATE_FEEDBACK_SIZE_XY
-   { R_0283E4_PA_SC_VRS_RATE_CACHE_CNTL,          1   * 4}, // PA_SC_VRS_RATE_CACHE_CNTL
-   { R_0283F0_PA_SC_VRS_RATE_BASE,                3   * 4}, // PA_SC_VRS_RATE_SIZE_XY
-   { R_02840C_VGT_MULTI_PRIM_IB_RESET_INDX,       11  * 4}, // DB_STENCILREFMASK_BF
-   { R_02843C_PA_CL_VPORT_XSCALE,                 120 * 4}, // PA_CL_UCP_5_W
-   { R_02861C_PA_CL_PROG_NEAR_CLIP_Z,             2   * 4}, // PA_RATE_CNTL - not shadowed by RS64 !!!
-   { R_028644_SPI_PS_INPUT_CNTL_0,                33  * 4}, // SPI_VS_OUT_CONFIG
-   { R_0286CC_SPI_PS_INPUT_ENA,                   6   * 4}, // SPI_BARYC_CNTL
-   { R_0286E8_SPI_TMPRING_SIZE,                   3   * 4}, // SPI_GFX_SCRATCH_BASE_HI
-   { R_028708_SPI_SHADER_IDX_FORMAT,              4   * 4}, // SPI_SHADER_COL_FORMAT
-   { R_028750_SX_PS_DOWNCONVERT_CONTROL,          20  * 4}, // CB_BLEND7_CONTROL
-   { R_0287D4_PA_CL_POINT_X_RAD,                  4   * 4}, // PA_CL_POINT_CULL_RAD
-   { R_0287FC_GE_MAX_OUTPUT_PER_SUBGROUP,         14  * 4}, // PA_SU_SMALL_PRIM_FILTER_CNTL
-   { R_028838_PA_CL_NGG_CNTL,                     5   * 4}, // PA_CL_VRS_CNTL
-   { R_028A00_PA_SU_POINT_SIZE,                   4   * 4}, // PA_SC_LINE_STIPPLE
-   { R_028A18_VGT_HOS_MAX_TESS_LEVEL,             2   * 4}, // VGT_HOS_MIN_TESS_LEVEL
-   { R_028A48_PA_SC_MODE_CNTL_0,                  3   * 4}, // VGT_ENHANCE
-   { R_028A84_VGT_PRIMITIVEID_EN,                 1   * 4}, // VGT_PRIMITIVEID_EN
-   { R_028A8C_VGT_PRIMITIVEID_RESET,              1   * 4}, // VGT_PRIMITIVEID_RESET
-   { R_028A98_VGT_DRAW_PAYLOAD_CNTL,              1   * 4}, // VGT_DRAW_PAYLOAD_CNTL
-   { R_028AAC_VGT_ESGS_RING_ITEMSIZE,             1   * 4}, // VGT_ESGS_RING_ITEMSIZE
-   { R_028AB4_VGT_REUSE_OFF,                      1   * 4}, // VGT_REUSE_OFF
-   { R_028ABC_DB_HTILE_SURFACE,                   4   * 4}, // DB_PRELOAD_CONTROL
-   { R_028B28_VGT_STRMOUT_DRAW_OPAQUE_OFFSET,     3   * 4}, // VGT_STRMOUT_DRAW_OPAQUE_VERTEX_STRIDE
-   { R_028B38_VGT_GS_MAX_VERT_OUT,                1   * 4}, // VGT_GS_MAX_VERT_OUT
-   { R_028B4C_GE_NGG_SUBGRP_CNTL,                 4   * 4}, // VGT_LS_HS_CONFIG
-   { R_028B6C_VGT_TF_PARAM,                       2   * 4}, // DB_ALPHA_TO_MASK
-   { R_028B78_PA_SU_POLY_OFFSET_DB_FMT_CNTL,      7   * 4}, // VGT_GS_INSTANCE_CNT
-   { R_028BD4_PA_SC_CENTROID_PRIORITY_0,          33  * 4}, // PA_SC_BINNER_CNTL_2
-   { R_028C60_CB_COLOR0_BASE,                     1   * 4}, // CB_COLOR0_BASE
-   { R_028C6C_CB_COLOR0_VIEW,                     4   * 4}, // CB_COLOR0_FDCC_CONTROL
-   { R_028C94_CB_COLOR0_DCC_BASE,                 1   * 4}, // CB_COLOR0_DCC_BASE
-   { R_028C9C_CB_COLOR1_BASE,                     1   * 4}, // CB_COLOR1_BASE
-   { R_028CA8_CB_COLOR1_VIEW,                     4   * 4}, // CB_COLOR1_FDCC_CONTROL
-   { R_028CD0_CB_COLOR1_DCC_BASE,                 1   * 4}, // CB_COLOR1_DCC_BASE
-   { R_028CD8_CB_COLOR2_BASE,                     1   * 4}, // CB_COLOR2_BASE
-   { R_028CE4_CB_COLOR2_VIEW,                     4   * 4}, // CB_COLOR2_FDCC_CONTROL
-   { R_028D0C_CB_COLOR2_DCC_BASE,                 1   * 4}, // CB_COLOR2_DCC_BASE
-   { R_028D14_CB_COLOR3_BASE,                     1   * 4}, // CB_COLOR3_BASE
-   { R_028D20_CB_COLOR3_VIEW,                     4   * 4}, // CB_COLOR3_FDCC_CONTROL
-   { R_028D48_CB_COLOR3_DCC_BASE,                 1   * 4}, // CB_COLOR3_DCC_BASE
-   { R_028D50_CB_COLOR4_BASE,                     1   * 4}, // CB_COLOR4_BASE
-   { R_028D5C_CB_COLOR4_VIEW,                     4   * 4}, // CB_COLOR4_FDCC_CONTROL
-   { R_028D84_CB_COLOR4_DCC_BASE,                 1   * 4}, // CB_COLOR4_DCC_BASE
-   { R_028D8C_CB_COLOR5_BASE,                     1   * 4}, // CB_COLOR5_BASE
-   { R_028D98_CB_COLOR5_VIEW,                     4   * 4}, // CB_COLOR5_FDCC_CONTROL
-   { R_028DC0_CB_COLOR5_DCC_BASE,                 1   * 4}, // CB_COLOR5_DCC_BASE
-   { R_028DC8_CB_COLOR6_BASE,                     1   * 4}, // CB_COLOR6_BASE
-   { R_028DD4_CB_COLOR6_VIEW,                     4   * 4}, // CB_COLOR6_FDCC_CONTROL
-   { R_028DFC_CB_COLOR6_DCC_BASE,                 1   * 4}, // CB_COLOR6_DCC_BASE
-   { R_028E04_CB_COLOR7_BASE,                     1   * 4}, // CB_COLOR7_BASE
-   { R_028E10_CB_COLOR7_VIEW,                     4   * 4}, // CB_COLOR7_FDCC_CONTROL
-   { R_028E38_CB_COLOR7_DCC_BASE,                 1   * 4}, // CB_COLOR7_DCC_BASE
-   { R_028E40_CB_COLOR0_BASE_EXT,                 8   * 4}, // CB_COLOR7_BASE_EXT
-   { R_028EA0_CB_COLOR0_DCC_BASE_EXT,             24  * 4}  // CB_COLOR7_ATTRIB3
+   {R_028000_DB_RENDER_CONTROL, 6 * 4},              // DB_HTILE_DATA_BASE
+   {R_02801C_DB_DEPTH_SIZE_XY, 7 * 4},               // PA_SC_SCREEN_SCISSOR_BR
+   {R_02803C_DB_RESERVED_REG_2, 10 * 4},             // DB_SPI_VRS_CENTER_LOCATION
+   {R_028068_DB_Z_READ_BASE_HI, 8 * 4},              // TA_BC_BASE_ADDR_HI
+   {R_0281E8_COHER_DEST_BASE_HI_0, 94 * 4},          // PA_SC_TILE_STEERING_OVERRIDE
+   {R_0283D0_PA_SC_VRS_OVERRIDE_CNTL, 4 * 4},        // PA_SC_VRS_RATE_FEEDBACK_SIZE_XY
+   {R_0283E4_PA_SC_VRS_RATE_CACHE_CNTL, 1 * 4},      // PA_SC_VRS_RATE_CACHE_CNTL
+   {R_0283F0_PA_SC_VRS_RATE_BASE, 3 * 4},            // PA_SC_VRS_RATE_SIZE_XY
+   {R_02840C_VGT_MULTI_PRIM_IB_RESET_INDX, 11 * 4},  // DB_STENCILREFMASK_BF
+   {R_02843C_PA_CL_VPORT_XSCALE, 120 * 4},           // PA_CL_UCP_5_W
+   {R_02861C_PA_CL_PROG_NEAR_CLIP_Z, 2 * 4},         // PA_RATE_CNTL - not shadowed by RS64 !!!
+   {R_028644_SPI_PS_INPUT_CNTL_0, 33 * 4},           // SPI_VS_OUT_CONFIG
+   {R_0286CC_SPI_PS_INPUT_ENA, 6 * 4},               // SPI_BARYC_CNTL
+   {R_0286E8_SPI_TMPRING_SIZE, 3 * 4},               // SPI_GFX_SCRATCH_BASE_HI
+   {R_028708_SPI_SHADER_IDX_FORMAT, 4 * 4},          // SPI_SHADER_COL_FORMAT
+   {R_028750_SX_PS_DOWNCONVERT_CONTROL, 20 * 4},     // CB_BLEND7_CONTROL
+   {R_0287D4_PA_CL_POINT_X_RAD, 4 * 4},              // PA_CL_POINT_CULL_RAD
+   {R_0287FC_GE_MAX_OUTPUT_PER_SUBGROUP, 14 * 4},    // PA_SU_SMALL_PRIM_FILTER_CNTL
+   {R_028838_PA_CL_NGG_CNTL, 5 * 4},                 // PA_CL_VRS_CNTL
+   {R_028A00_PA_SU_POINT_SIZE, 4 * 4},               // PA_SC_LINE_STIPPLE
+   {R_028A18_VGT_HOS_MAX_TESS_LEVEL, 2 * 4},         // VGT_HOS_MIN_TESS_LEVEL
+   {R_028A48_PA_SC_MODE_CNTL_0, 3 * 4},              // VGT_ENHANCE
+   {R_028A84_VGT_PRIMITIVEID_EN, 1 * 4},             // VGT_PRIMITIVEID_EN
+   {R_028A8C_VGT_PRIMITIVEID_RESET, 1 * 4},          // VGT_PRIMITIVEID_RESET
+   {R_028A98_VGT_DRAW_PAYLOAD_CNTL, 1 * 4},          // VGT_DRAW_PAYLOAD_CNTL
+   {R_028AAC_VGT_ESGS_RING_ITEMSIZE, 1 * 4},         // VGT_ESGS_RING_ITEMSIZE
+   {R_028AB4_VGT_REUSE_OFF, 1 * 4},                  // VGT_REUSE_OFF
+   {R_028ABC_DB_HTILE_SURFACE, 4 * 4},               // DB_PRELOAD_CONTROL
+   {R_028B28_VGT_STRMOUT_DRAW_OPAQUE_OFFSET, 3 * 4}, // VGT_STRMOUT_DRAW_OPAQUE_VERTEX_STRIDE
+   {R_028B38_VGT_GS_MAX_VERT_OUT, 1 * 4},            // VGT_GS_MAX_VERT_OUT
+   {R_028B4C_GE_NGG_SUBGRP_CNTL, 4 * 4},             // VGT_LS_HS_CONFIG
+   {R_028B6C_VGT_TF_PARAM, 2 * 4},                   // DB_ALPHA_TO_MASK
+   {R_028B78_PA_SU_POLY_OFFSET_DB_FMT_CNTL, 7 * 4},  // VGT_GS_INSTANCE_CNT
+   {R_028BD4_PA_SC_CENTROID_PRIORITY_0, 33 * 4},     // PA_SC_BINNER_CNTL_2
+   {R_028C60_CB_COLOR0_BASE, 1 * 4},                 // CB_COLOR0_BASE
+   {R_028C6C_CB_COLOR0_VIEW, 4 * 4},                 // CB_COLOR0_FDCC_CONTROL
+   {R_028C94_CB_COLOR0_DCC_BASE, 1 * 4},             // CB_COLOR0_DCC_BASE
+   {R_028C9C_CB_COLOR1_BASE, 1 * 4},                 // CB_COLOR1_BASE
+   {R_028CA8_CB_COLOR1_VIEW, 4 * 4},                 // CB_COLOR1_FDCC_CONTROL
+   {R_028CD0_CB_COLOR1_DCC_BASE, 1 * 4},             // CB_COLOR1_DCC_BASE
+   {R_028CD8_CB_COLOR2_BASE, 1 * 4},                 // CB_COLOR2_BASE
+   {R_028CE4_CB_COLOR2_VIEW, 4 * 4},                 // CB_COLOR2_FDCC_CONTROL
+   {R_028D0C_CB_COLOR2_DCC_BASE, 1 * 4},             // CB_COLOR2_DCC_BASE
+   {R_028D14_CB_COLOR3_BASE, 1 * 4},                 // CB_COLOR3_BASE
+   {R_028D20_CB_COLOR3_VIEW, 4 * 4},                 // CB_COLOR3_FDCC_CONTROL
+   {R_028D48_CB_COLOR3_DCC_BASE, 1 * 4},             // CB_COLOR3_DCC_BASE
+   {R_028D50_CB_COLOR4_BASE, 1 * 4},                 // CB_COLOR4_BASE
+   {R_028D5C_CB_COLOR4_VIEW, 4 * 4},                 // CB_COLOR4_FDCC_CONTROL
+   {R_028D84_CB_COLOR4_DCC_BASE, 1 * 4},             // CB_COLOR4_DCC_BASE
+   {R_028D8C_CB_COLOR5_BASE, 1 * 4},                 // CB_COLOR5_BASE
+   {R_028D98_CB_COLOR5_VIEW, 4 * 4},                 // CB_COLOR5_FDCC_CONTROL
+   {R_028DC0_CB_COLOR5_DCC_BASE, 1 * 4},             // CB_COLOR5_DCC_BASE
+   {R_028DC8_CB_COLOR6_BASE, 1 * 4},                 // CB_COLOR6_BASE
+   {R_028DD4_CB_COLOR6_VIEW, 4 * 4},                 // CB_COLOR6_FDCC_CONTROL
+   {R_028DFC_CB_COLOR6_DCC_BASE, 1 * 4},             // CB_COLOR6_DCC_BASE
+   {R_028E04_CB_COLOR7_BASE, 1 * 4},                 // CB_COLOR7_BASE
+   {R_028E10_CB_COLOR7_VIEW, 4 * 4},                 // CB_COLOR7_FDCC_CONTROL
+   {R_028E38_CB_COLOR7_DCC_BASE, 1 * 4},             // CB_COLOR7_DCC_BASE
+   {R_028E40_CB_COLOR0_BASE_EXT, 8 * 4},             // CB_COLOR7_BASE_EXT
+   {R_028EA0_CB_COLOR0_DCC_BASE_EXT, 24 * 4}         // CB_COLOR7_ATTRIB3
 };
 
-static const struct ac_reg_range Gfx11UserConfigShadowRange[] =
-{
+static const struct ac_reg_range Gfx11UserConfigShadowRange[] = {
    /* First register                            Count * 4      Last register */
-   { R_030908_VGT_PRIMITIVE_TYPE,                   1 * 4}, // VGT_PRIMITIVE_TYPE
-   { R_030924_GE_MIN_VTX_INDX,                      3 * 4}, // GE_MULTI_PRIM_IB_RESET_EN
-   { R_030934_VGT_NUM_INSTANCES,                    4 * 4}, // VGT_TF_MEMORY_BASE
-   { R_030964_GE_MAX_VTX_INDX,                      3 * 4}, // GE_CNTL
-   { R_03097C_GE_STEREO_CNTL,                       5 * 4}, // GE_VRS_RATE
-   { R_030998_VGT_GS_OUT_PRIM_TYPE,                 1 * 4}, // VGT_GS_OUT_PRIM_TYPE
-   { R_030A00_PA_SU_LINE_STIPPLE_VALUE,             2 * 4}, // PA_SC_LINE_STIPPLE_STATE - not shadowed by RS64
-   { R_030E00_TA_CS_BC_BASE_ADDR,                   2 * 4}, // TA_CS_BC_BASE_ADDR_HI
-   { R_031110_SPI_GS_THROTTLE_CNTL1,                4 * 4}, // SPI_ATTRIBUTE_RING_SIZE
+   {R_030908_VGT_PRIMITIVE_TYPE, 1 * 4},       // VGT_PRIMITIVE_TYPE
+   {R_030924_GE_MIN_VTX_INDX, 3 * 4},          // GE_MULTI_PRIM_IB_RESET_EN
+   {R_030934_VGT_NUM_INSTANCES, 4 * 4},        // VGT_TF_MEMORY_BASE
+   {R_030964_GE_MAX_VTX_INDX, 3 * 4},          // GE_CNTL
+   {R_03097C_GE_STEREO_CNTL, 5 * 4},           // GE_VRS_RATE
+   {R_030998_VGT_GS_OUT_PRIM_TYPE, 1 * 4},     // VGT_GS_OUT_PRIM_TYPE
+   {R_030A00_PA_SU_LINE_STIPPLE_VALUE, 2 * 4}, // PA_SC_LINE_STIPPLE_STATE - not shadowed by RS64
+   {R_030E00_TA_CS_BC_BASE_ADDR, 2 * 4},       // TA_CS_BC_BASE_ADDR_HI
+   {R_031110_SPI_GS_THROTTLE_CNTL1, 4 * 4},    // SPI_ATTRIBUTE_RING_SIZE
    /* GDS_STRMOUT_* registers are not listed because they are modified outside of the command buffer,
     * so they have to be shadowed differently by firmware.
   . */
 };
 
-void ac_get_reg_ranges(enum amd_gfx_level gfx_level, enum radeon_family family,
-                       enum ac_reg_range_type type, unsigned *num_ranges,
-                       const struct ac_reg_range **ranges)
+void
+ac_get_reg_ranges(enum amd_gfx_level gfx_level, enum radeon_family family,
+                  enum ac_reg_range_type type, unsigned *num_ranges,
+                  const struct ac_reg_range **ranges)
 {
    assert(gfx_level < GFX12);
 
@@ -780,8 +777,8 @@ void ac_get_reg_ranges(enum amd_gfx_level gfx_level, enum radeon_family family,
 }
 
 static void
-set_context_reg_seq_array(struct ac_pm4_state *pm4, unsigned reg,
-                          unsigned num, const uint32_t *values)
+set_context_reg_seq_array(struct ac_pm4_state *pm4, unsigned reg, unsigned num,
+                          const uint32_t *values)
 {
    ac_pm4_cmd_add(pm4, PKT3(PKT3_SET_CONTEXT_REG, num, 0));
    ac_pm4_cmd_add(pm4, (reg - SI_CONTEXT_REG_OFFSET) >> 2);
@@ -793,7 +790,8 @@ set_context_reg_seq_array(struct ac_pm4_state *pm4, unsigned reg,
 /**
  * Emulate CLEAR_STATE.
  */
-static void gfx9_emulate_clear_state(struct ac_pm4_state *pm4)
+static void
+gfx9_emulate_clear_state(struct ac_pm4_state *pm4)
 {
    static const uint32_t DbRenderControlGfx9[] = {
       0x0,        // DB_RENDER_CONTROL
@@ -1450,8 +1448,9 @@ static void gfx9_emulate_clear_state(struct ac_pm4_state *pm4)
  * Emulate CLEAR_STATE. Additionally, initialize num_reg_pairs registers specified
  * via reg_offsets and reg_values.
  */
-static void gfx10_emulate_clear_state(struct ac_pm4_state *pm4, unsigned num_reg_pairs,
-                                      unsigned *reg_offsets, uint32_t *reg_values)
+static void
+gfx10_emulate_clear_state(struct ac_pm4_state *pm4, unsigned num_reg_pairs, unsigned *reg_offsets,
+                          uint32_t *reg_values)
 {
    static const uint32_t DbRenderControlNv10[] = {
       0x0,        // DB_RENDER_CONTROL
@@ -2151,8 +2150,9 @@ static void gfx10_emulate_clear_state(struct ac_pm4_state *pm4, unsigned num_reg
  * Emulate CLEAR_STATE. Additionally, initialize num_reg_pairs registers specified
  * via reg_offsets and reg_values.
  */
-static void gfx103_emulate_clear_state(struct ac_pm4_state *pm4, unsigned num_reg_pairs,
-                                       unsigned *reg_offsets, uint32_t *reg_values)
+static void
+gfx103_emulate_clear_state(struct ac_pm4_state *pm4, unsigned num_reg_pairs, unsigned *reg_offsets,
+                           uint32_t *reg_values)
 {
    static const uint32_t DbRenderControlGfx103[] = {
       0x0,        // DB_RENDER_CONTROL
@@ -2851,7 +2851,8 @@ static void gfx103_emulate_clear_state(struct ac_pm4_state *pm4, unsigned num_re
       set_context_reg_seq_array(pm4, reg_offsets[i], 1, &reg_values[i]);
 }
 
-struct ac_pm4_state *ac_emulate_clear_state(const struct radeon_info *info)
+struct ac_pm4_state *
+ac_emulate_clear_state(const struct radeon_info *info)
 {
    struct ac_pm4_state *pm4;
 
@@ -2879,8 +2880,9 @@ struct ac_pm4_state *ac_emulate_clear_state(const struct radeon_info *info)
    return pm4;
 }
 
-static void ac_print_nonshadowed_reg(enum amd_gfx_level gfx_level, enum radeon_family family,
-                                     unsigned reg_offset)
+static void
+ac_print_nonshadowed_reg(enum amd_gfx_level gfx_level, enum radeon_family family,
+                         unsigned reg_offset)
 {
    bool found = false;
 
@@ -2894,8 +2896,8 @@ static void ac_print_nonshadowed_reg(enum amd_gfx_level gfx_level, enum radeon_f
          if (reg_offset >= ranges[i].offset && reg_offset < ranges[i].offset + ranges[i].size) {
             /* Assertion: A register can be listed only once in the shadowed tables. */
             if (found) {
-               printf("warning: register R_%06X_%s found multiple times in tables\n",
-                      reg_offset, ac_get_register_name(gfx_level, family, reg_offset));
+               printf("warning: register R_%06X_%s found multiple times in tables\n", reg_offset,
+                      ac_get_register_name(gfx_level, family, reg_offset));
             }
             found = true;
          }
@@ -2908,7 +2910,8 @@ static void ac_print_nonshadowed_reg(enum amd_gfx_level gfx_level, enum radeon_f
    }
 }
 
-void ac_print_nonshadowed_regs(enum amd_gfx_level gfx_level, enum radeon_family family)
+void
+ac_print_nonshadowed_regs(enum amd_gfx_level gfx_level, enum radeon_family family)
 {
    if (!debug_get_bool_option("AMD_PRINT_SHADOW_REGS", false))
       return;
@@ -2929,14 +2932,14 @@ void ac_print_nonshadowed_regs(enum amd_gfx_level gfx_level, enum radeon_family 
    }
 }
 
-void ac_build_load_reg(const struct radeon_info *info, struct ac_pm4_state *pm4,
-                       enum ac_reg_range_type type, uint64_t gpu_address)
+void
+ac_build_load_reg(const struct radeon_info *info, struct ac_pm4_state *pm4,
+                  enum ac_reg_range_type type, uint64_t gpu_address)
 {
    unsigned packet, num_ranges, offset;
    const struct ac_reg_range *ranges;
 
-   ac_get_reg_ranges(info->gfx_level, info->family,
-                     type, &num_ranges, &ranges);
+   ac_get_reg_ranges(info->gfx_level, info->family, type, &num_ranges, &ranges);
 
    switch (type) {
    case SI_REG_RANGE_UCONFIG:
@@ -2965,9 +2968,9 @@ void ac_build_load_reg(const struct radeon_info *info, struct ac_pm4_state *pm4,
    }
 }
 
-struct ac_pm4_state *ac_create_shadowing_ib_preamble(const struct radeon_info *info,
-                                                     uint64_t gpu_address,
-                                                     bool dpbb_allowed)
+struct ac_pm4_state *
+ac_create_shadowing_ib_preamble(const struct radeon_info *info, uint64_t gpu_address,
+                                bool dpbb_allowed)
 {
    struct ac_pm4_state *pm4;
 
@@ -2993,18 +2996,16 @@ struct ac_pm4_state *ac_create_shadowing_ib_preamble(const struct radeon_info *i
 
       ac_pm4_cmd_add(pm4, PKT3(PKT3_EVENT_WRITE, 2, 0));
       ac_pm4_cmd_add(pm4, EVENT_TYPE(V_028A90_PIXEL_PIPE_STAT_CONTROL) | EVENT_INDEX(1));
-      ac_pm4_cmd_add(pm4, PIXEL_PIPE_STATE_CNTL_COUNTER_ID(0) |
-                              PIXEL_PIPE_STATE_CNTL_STRIDE(2) |
-                              PIXEL_PIPE_STATE_CNTL_INSTANCE_EN_LO(rb_mask));
+      ac_pm4_cmd_add(pm4, PIXEL_PIPE_STATE_CNTL_COUNTER_ID(0) | PIXEL_PIPE_STATE_CNTL_STRIDE(2) |
+                             PIXEL_PIPE_STATE_CNTL_INSTANCE_EN_LO(rb_mask));
       ac_pm4_cmd_add(pm4, PIXEL_PIPE_STATE_CNTL_INSTANCE_EN_HI(rb_mask));
 
       /* We must wait for idle using an EOP event before changing the attribute ring registers.
        * Use the bottom-of-pipe EOP event, but increment the PWS counter instead of writing memory.
        */
       ac_pm4_cmd_add(pm4, PKT3(PKT3_RELEASE_MEM, 6, 0));
-      ac_pm4_cmd_add(pm4, S_491_EVENT_TYPE(V_028A90_BOTTOM_OF_PIPE_TS) |
-                              S_491_EVENT_INDEX(5) |
-                              S_491_PWS_ENABLE(1));
+      ac_pm4_cmd_add(pm4, S_491_EVENT_TYPE(V_028A90_BOTTOM_OF_PIPE_TS) | S_491_EVENT_INDEX(5) |
+                             S_491_PWS_ENABLE(1));
       ac_pm4_cmd_add(pm4, 0); /* DST_SEL, INT_SEL, DATA_SEL */
       ac_pm4_cmd_add(pm4, 0); /* ADDRESS_LO */
       ac_pm4_cmd_add(pm4, 0); /* ADDRESS_HI */
@@ -3012,45 +3013,41 @@ struct ac_pm4_state *ac_create_shadowing_ib_preamble(const struct radeon_info *i
       ac_pm4_cmd_add(pm4, 0); /* DATA_HI */
       ac_pm4_cmd_add(pm4, 0); /* INT_CTXID */
 
-      unsigned gcr_cntl = S_587_GL2_INV(1) | S_587_GL2_WB(1) |
-                          (info->gfx_level >= GFX12 ? 0 : S_587_GLM_INV(1) | S_587_GLM_WB(1) | S_587_GL1_INV(1)) |
-                          S_587_GLV_INV(1) |
-                          S_587_GLK_INV(1) | S_587_GLI_INV(V_587_GLI_ALL);
+      unsigned gcr_cntl =
+         S_587_GL2_INV(1) | S_587_GL2_WB(1) |
+         (info->gfx_level >= GFX12 ? 0 : S_587_GLM_INV(1) | S_587_GLM_WB(1) | S_587_GL1_INV(1)) |
+         S_587_GLV_INV(1) | S_587_GLK_INV(1) | S_587_GLI_INV(V_587_GLI_ALL);
 
       /* Wait for the PWS counter. */
       ac_pm4_cmd_add(pm4, PKT3(PKT3_ACQUIRE_MEM, 6, 0));
       ac_pm4_cmd_add(pm4, S_581B_PWS_STAGE_SEL(V_581B_CP_PFP) |
-                          S_581B_PWS_COUNTER_SEL(V_581B_TS_SELECT) |
-                          S_581B_PWS_ENA2(1) |
-                          S_581B_PWS_COUNT(0));
+                             S_581B_PWS_COUNTER_SEL(V_581B_TS_SELECT) | S_581B_PWS_ENA2(1) |
+                             S_581B_PWS_COUNT(0));
       ac_pm4_cmd_add(pm4, 0xffffffff); /* GCR_SIZE */
       ac_pm4_cmd_add(pm4, 0x01ffffff); /* GCR_SIZE_HI */
-      ac_pm4_cmd_add(pm4, 0); /* GCR_BASE_LO */
-      ac_pm4_cmd_add(pm4, 0); /* GCR_BASE_HI */
+      ac_pm4_cmd_add(pm4, 0);          /* GCR_BASE_LO */
+      ac_pm4_cmd_add(pm4, 0);          /* GCR_BASE_HI */
       ac_pm4_cmd_add(pm4, S_586B_PWS_ENA(1));
       ac_pm4_cmd_add(pm4, gcr_cntl); /* GCR_CNTL */
    } else if (info->gfx_level >= GFX10) {
-      unsigned gcr_cntl = S_587_GL2_INV(1) | S_587_GL2_WB(1) |
-                          S_587_GLM_INV(1) | S_587_GLM_WB(1) |
-                          S_587_GL1_INV(1) | S_587_GLV_INV(1) |
-                          S_587_GLK_INV(1) | S_587_GLI_INV(V_587_GLI_ALL);
+      unsigned gcr_cntl = S_587_GL2_INV(1) | S_587_GL2_WB(1) | S_587_GLM_INV(1) | S_587_GLM_WB(1) |
+                          S_587_GL1_INV(1) | S_587_GLV_INV(1) | S_587_GLK_INV(1) |
+                          S_587_GLI_INV(V_587_GLI_ALL);
 
       ac_pm4_cmd_add(pm4, PKT3(PKT3_ACQUIRE_MEM, 6, 0));
-      ac_pm4_cmd_add(pm4, 0);           /* CP_COHER_CNTL */
-      ac_pm4_cmd_add(pm4, 0xffffffff);  /* CP_COHER_SIZE */
-      ac_pm4_cmd_add(pm4, 0xffffff);    /* CP_COHER_SIZE_HI */
-      ac_pm4_cmd_add(pm4, 0);           /* CP_COHER_BASE */
-      ac_pm4_cmd_add(pm4, 0);           /* CP_COHER_BASE_HI */
-      ac_pm4_cmd_add(pm4, 0x0000000A);  /* POLL_INTERVAL */
-      ac_pm4_cmd_add(pm4, gcr_cntl);    /* GCR_CNTL */
+      ac_pm4_cmd_add(pm4, 0);          /* CP_COHER_CNTL */
+      ac_pm4_cmd_add(pm4, 0xffffffff); /* CP_COHER_SIZE */
+      ac_pm4_cmd_add(pm4, 0xffffff);   /* CP_COHER_SIZE_HI */
+      ac_pm4_cmd_add(pm4, 0);          /* CP_COHER_BASE */
+      ac_pm4_cmd_add(pm4, 0);          /* CP_COHER_BASE_HI */
+      ac_pm4_cmd_add(pm4, 0x0000000A); /* POLL_INTERVAL */
+      ac_pm4_cmd_add(pm4, gcr_cntl);   /* GCR_CNTL */
 
       ac_pm4_cmd_add(pm4, PKT3(PKT3_PFP_SYNC_ME, 0, 0));
       ac_pm4_cmd_add(pm4, 0);
    } else if (info->gfx_level == GFX9) {
-      unsigned cp_coher_cntl = S_0301F0_SH_ICACHE_ACTION_ENA(1) |
-                               S_0301F0_SH_KCACHE_ACTION_ENA(1) |
-                               S_0301F0_TC_ACTION_ENA(1) |
-                               S_0301F0_TCL1_ACTION_ENA(1) |
+      unsigned cp_coher_cntl = S_0301F0_SH_ICACHE_ACTION_ENA(1) | S_0301F0_SH_KCACHE_ACTION_ENA(1) |
+                               S_0301F0_TC_ACTION_ENA(1) | S_0301F0_TCL1_ACTION_ENA(1) |
                                S_0301F0_TC_WB_ACTION_ENA(1);
 
       ac_pm4_cmd_add(pm4, PKT3(PKT3_ACQUIRE_MEM, 5, 0));
@@ -3068,19 +3065,12 @@ struct ac_pm4_state *ac_create_shadowing_ib_preamble(const struct radeon_info *i
    }
 
    ac_pm4_cmd_add(pm4, PKT3(PKT3_CONTEXT_CONTROL, 1, 0));
-   ac_pm4_cmd_add(pm4,
-                  S_281_UPDATE_LOAD_ENABLES(1) |
-                  S_281_LOAD_PER_CONTEXT_STATE(1) |
-                  S_281_LOAD_CS_SH_REGS(1) |
-                  S_281_LOAD_GFX_SH_REGS(1) |
-                  S_281_LOAD_GLOBAL_UCONFIG(1));
-   ac_pm4_cmd_add(pm4,
-                  S_282_UPDATE_SHADOW_ENABLES(1) |
-                  S_282_SHADOW_PER_CONTEXT_STATE(1) |
-                  S_282_SHADOW_CS_SH_REGS(1) |
-                  S_282_SHADOW_GFX_SH_REGS(1) |
-                  S_282_SHADOW_GLOBAL_UCONFIG(1) |
-                  S_282_SHADOW_GLOBAL_CONFIG(1));
+   ac_pm4_cmd_add(pm4, S_281_UPDATE_LOAD_ENABLES(1) | S_281_LOAD_PER_CONTEXT_STATE(1) |
+                          S_281_LOAD_CS_SH_REGS(1) | S_281_LOAD_GFX_SH_REGS(1) |
+                          S_281_LOAD_GLOBAL_UCONFIG(1));
+   ac_pm4_cmd_add(pm4, S_282_UPDATE_SHADOW_ENABLES(1) | S_282_SHADOW_PER_CONTEXT_STATE(1) |
+                          S_282_SHADOW_CS_SH_REGS(1) | S_282_SHADOW_GFX_SH_REGS(1) |
+                          S_282_SHADOW_GLOBAL_UCONFIG(1) | S_282_SHADOW_GLOBAL_CONFIG(1));
 
    for (unsigned i = 0; i < SI_NUM_REG_RANGES; i++)
       ac_build_load_reg(info, pm4, i, gpu_address);

@@ -19,14 +19,12 @@ extern "C" {
 /* Maximum dwords of inline push constants when the indirect path is not used */
 #define AC_MAX_INLINE_PUSH_CONSTS 32
 
-enum ac_arg_regfile
-{
+enum ac_arg_regfile {
    AC_ARG_SGPR,
    AC_ARG_VGPR,
 };
 
-enum ac_arg_type
-{
+enum ac_arg_type {
    AC_ARG_VALUE,
    AC_ARG_CONST_ADDR,
 };
@@ -118,10 +116,10 @@ struct ac_shader_args {
    struct ac_arg tes_patch_id;
 
    /* GS */
-   struct ac_arg es2gs_offset;      /* separate legacy ES */
-   struct ac_arg gs2vs_offset;      /* legacy GS */
-   struct ac_arg gs_wave_id;        /* legacy GS */
-   struct ac_arg gs_attr_offset;    /* gfx11+: attribute ring offset in 512B increments */
+   struct ac_arg es2gs_offset;   /* separate legacy ES */
+   struct ac_arg gs2vs_offset;   /* legacy GS */
+   struct ac_arg gs_wave_id;     /* legacy GS */
+   struct ac_arg gs_attr_offset; /* gfx11+: attribute ring offset in 512B increments */
 
    /* GS vertex indices/offsets:
     *

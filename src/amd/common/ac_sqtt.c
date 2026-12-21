@@ -5,13 +5,13 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "ac_pm4.h"
 #include "ac_sqtt.h"
+#include "ac_pm4.h"
 
-#include "sid.h"
-#include "ac_gpu_info.h"
-#include "util/u_math.h"
 #include "util/os_time.h"
+#include "util/u_math.h"
+#include "ac_gpu_info.h"
+#include "sid.h"
 
 #include "sid.h"
 
@@ -27,7 +27,8 @@ ac_sqtt_get_data_offset(const struct radeon_info *rad_info, const struct ac_sqtt
    unsigned max_se = rad_info->max_se;
    uint64_t data_offset;
 
-   data_offset = align64(sizeof(struct ac_sqtt_data_info) * max_se, 1ull << SQTT_BUFFER_ALIGN_SHIFT);
+   data_offset =
+      align64(sizeof(struct ac_sqtt_data_info) * max_se, 1ull << SQTT_BUFFER_ALIGN_SHIFT);
    data_offset += (size_t)data->buffer_size * se;
 
    return data_offset;
@@ -40,8 +41,7 @@ ac_sqtt_get_info_va(uint64_t va, unsigned se)
 }
 
 static uint64_t
-ac_sqtt_get_data_va(const struct radeon_info *rad_info, const struct ac_sqtt *data,
-                    unsigned se)
+ac_sqtt_get_data_va(const struct radeon_info *rad_info, const struct ac_sqtt *data, unsigned se)
 {
    return data->buffer_va + ac_sqtt_get_data_offset(rad_info, data, se);
 }
@@ -190,8 +190,7 @@ ac_sqtt_add_clock_calibration(struct ac_sqtt *sqtt, uint64_t cpu_timestamp, uint
 }
 
 void
-ac_sqtt_set_gpu_trace_clocks(struct ac_sqtt *sqtt,
-                             uint32_t trace_shader_core_clock,
+ac_sqtt_set_gpu_trace_clocks(struct ac_sqtt *sqtt, uint32_t trace_shader_core_clock,
                              uint32_t trace_memory_clock)
 {
    sqtt->trace_shader_core_clock = trace_shader_core_clock;
@@ -228,8 +227,7 @@ ac_sqtt_get_next_cmdbuf_id(struct ac_sqtt *data, enum amd_ip_type ip_type)
 {
    union rgp_sqtt_marker_cb_id cb_id = {0};
 
-   cb_id.global_cb_id.cb_index =
-      p_atomic_inc_return(&data->cmdbuf_ids_per_queue[ip_type]);
+   cb_id.global_cb_id.cb_index = p_atomic_inc_return(&data->cmdbuf_ids_per_queue[ip_type]);
 
    return cb_id;
 }
@@ -241,7 +239,7 @@ ac_sqtt_get_active_cu(const struct radeon_info *info, unsigned se)
 
    if (info->gfx_level >= GFX12) {
       cu_index = 0;
-   }else if (info->gfx_level >= GFX11) {
+   } else if (info->gfx_level >= GFX11) {
       /* GFX11 seems to operate on the last active CU. */
       cu_index = util_last_bit(info->cu_mask[se][0]) - 1;
    } else {
@@ -320,16 +318,15 @@ ac_sqtt_get_ctrl(const struct radeon_info *info, bool enable)
          ctrl = S_0367B0_UTIL_TIMER_GFX11(1) | S_0367B0_RT_FREQ(2); /* 4096 clk */
       }
 
-      ctrl |= S_0367B0_MODE(enable) | S_0367B0_HIWATER(5) |
-              S_0367B0_DRAW_EVENT_EN(1) | S_0367B0_SPI_STALL_EN(1) |
-              S_0367B0_SQ_STALL_EN(1) | S_0367B0_REG_AT_HWM(2);
+      ctrl |= S_0367B0_MODE(enable) | S_0367B0_HIWATER(5) | S_0367B0_DRAW_EVENT_EN(1) |
+              S_0367B0_SPI_STALL_EN(1) | S_0367B0_SQ_STALL_EN(1) | S_0367B0_REG_AT_HWM(2);
    } else {
       assert(info->gfx_level >= GFX10);
 
       ctrl = S_008D1C_MODE(enable) | S_008D1C_HIWATER(5) | S_008D1C_UTIL_TIMER(1) |
              S_008D1C_RT_FREQ(2) | /* 4096 clk */ S_008D1C_DRAW_EVENT_EN(1) |
-             S_008D1C_REG_STALL_EN(1) | S_008D1C_SPI_STALL_EN(1) |
-             S_008D1C_SQ_STALL_EN(1) | S_008D1C_REG_DROP_ON_STALL(0);
+             S_008D1C_REG_STALL_EN(1) | S_008D1C_SPI_STALL_EN(1) | S_008D1C_SQ_STALL_EN(1) |
+             S_008D1C_REG_DROP_ON_STALL(0);
 
       if (info->gfx_level == GFX10_3)
          ctrl |= S_008D1C_LOWATER_OFFSET(4);
@@ -374,17 +371,18 @@ ac_sqtt_emit_start(const struct radeon_info *info, struct ac_pm4_state *pm4,
          sqtt->instruction_timing_enabled && (sqtt->instruction_timing_se_mask & (1u << se));
 
       /* Target SEx and SH0. */
-      ac_pm4_set_reg(pm4, R_030800_GRBM_GFX_INDEX, S_030800_SE_INDEX(se) |
-                     S_030800_SH_INDEX(0) | S_030800_INSTANCE_BROADCAST_WRITES(1));
+      ac_pm4_set_reg(
+         pm4, R_030800_GRBM_GFX_INDEX,
+         S_030800_SE_INDEX(se) | S_030800_SH_INDEX(0) | S_030800_INSTANCE_BROADCAST_WRITES(1));
 
       if (info->gfx_level >= GFX11) {
          /* Order seems important for the following 2 registers. */
          if (info->gfx_level >= GFX12) {
-            ac_pm4_set_reg(pm4, R_036798_SQ_THREAD_TRACE_BUF0_SIZE,
-                           S_036798_SIZE(shifted_size));
+            ac_pm4_set_reg(pm4, R_036798_SQ_THREAD_TRACE_BUF0_SIZE, S_036798_SIZE(shifted_size));
 
             ac_pm4_set_reg(pm4, R_03679C_SQ_THREAD_TRACE_BUF0_BASE_LO, shifted_va);
-            ac_pm4_set_reg(pm4, R_0367A0_SQ_THREAD_TRACE_BUF0_BASE_HI, S_0367A0_BASE_HI(shifted_va >> 32));
+            ac_pm4_set_reg(pm4, R_0367A0_SQ_THREAD_TRACE_BUF0_BASE_HI,
+                           S_0367A0_BASE_HI(shifted_va >> 32));
 
             ac_pm4_set_reg(pm4, R_0367BC_SQ_THREAD_TRACE_WPTR, 0);
          } else {
@@ -396,15 +394,14 @@ ac_sqtt_emit_start(const struct radeon_info *info, struct ac_pm4_state *pm4,
 
          ac_pm4_set_reg(pm4, R_0367B4_SQ_THREAD_TRACE_MASK,
                         S_0367B4_WTYPE_INCLUDE(shader_mask) | S_0367B4_SA_SEL(0) |
-                        S_0367B4_WGP_SEL(active_cu / 2) | S_0367B4_SIMD_SEL(0));
+                           S_0367B4_WGP_SEL(active_cu / 2) | S_0367B4_SIMD_SEL(0));
 
-         uint32_t sqtt_token_mask = S_0367B8_REG_INCLUDE(V_0367B8_REG_INCLUDE_SQDEC | V_0367B8_REG_INCLUDE_SHDEC |
-                                                         V_0367B8_REG_INCLUDE_GFXUDEC | V_0367B8_REG_INCLUDE_COMP |
-                                                         V_0367B8_REG_INCLUDE_CONTEXT | V_0367B8_REG_INCLUDE_CONFIG);
+         uint32_t sqtt_token_mask = S_0367B8_REG_INCLUDE(
+            V_0367B8_REG_INCLUDE_SQDEC | V_0367B8_REG_INCLUDE_SHDEC | V_0367B8_REG_INCLUDE_GFXUDEC |
+            V_0367B8_REG_INCLUDE_COMP | V_0367B8_REG_INCLUDE_CONTEXT | V_0367B8_REG_INCLUDE_CONFIG);
 
          /* These two tokens aren't used by any tooling. */
-         uint32_t token_exclude = V_0367B8_TOKEN_EXCLUDE_VMEMEXEC |
-                                  V_0367B8_TOKEN_EXCLUDE_ALUEXEC;
+         uint32_t token_exclude = V_0367B8_TOKEN_EXCLUDE_VMEMEXEC | V_0367B8_TOKEN_EXCLUDE_ALUEXEC;
 
          if (!instruction_timing_enabled) {
             /* Reduce SQTT traffic when instruction timing isn't enabled. */
@@ -421,7 +418,8 @@ ac_sqtt_emit_start(const struct radeon_info *info, struct ac_pm4_state *pm4,
             /* Performance counters with SQTT are considered deprecated. */
             token_exclude |= V_0367B8_TOKEN_EXCLUDE_PERF;
 
-            sqtt_token_mask |= S_0367B8_TOKEN_EXCLUDE_GFX11(token_exclude) | S_0367B8_BOP_EVENTS_TOKEN_INCLUDE_GFX11(1);
+            sqtt_token_mask |= S_0367B8_TOKEN_EXCLUDE_GFX11(token_exclude) |
+                               S_0367B8_BOP_EVENTS_TOKEN_INCLUDE_GFX11(1);
          }
 
          ac_pm4_set_reg(pm4, R_0367B8_SQ_THREAD_TRACE_TOKEN_MASK, sqtt_token_mask);
@@ -437,17 +435,16 @@ ac_sqtt_emit_start(const struct radeon_info *info, struct ac_pm4_state *pm4,
 
          ac_pm4_set_reg(pm4, R_008D14_SQ_THREAD_TRACE_MASK,
                         S_008D14_WTYPE_INCLUDE(shader_mask) | S_008D14_SA_SEL(0) |
-                        S_008D14_WGP_SEL(active_cu / 2) | S_008D14_SIMD_SEL(0));
+                           S_008D14_WGP_SEL(active_cu / 2) | S_008D14_SIMD_SEL(0));
 
-         uint32_t sqtt_token_mask = S_008D18_REG_INCLUDE(V_008D18_REG_INCLUDE_SQDEC | V_008D18_REG_INCLUDE_SHDEC |
-                                                         V_008D18_REG_INCLUDE_GFXUDEC | V_008D18_REG_INCLUDE_COMP |
-                                                         V_008D18_REG_INCLUDE_CONTEXT | V_008D18_REG_INCLUDE_CONFIG);
+         uint32_t sqtt_token_mask = S_008D18_REG_INCLUDE(
+            V_008D18_REG_INCLUDE_SQDEC | V_008D18_REG_INCLUDE_SHDEC | V_008D18_REG_INCLUDE_GFXUDEC |
+            V_008D18_REG_INCLUDE_COMP | V_008D18_REG_INCLUDE_CONTEXT | V_008D18_REG_INCLUDE_CONFIG);
 
          /* Performance counters with SQTT are considered deprecated and the
           * two other tokens aren't used by any tooling.
           */
-         uint32_t token_exclude = V_008D18_TOKEN_EXCLUDE_PERF |
-                                  V_008D18_TOKEN_EXCLUDE_VMEMEXEC |
+         uint32_t token_exclude = V_008D18_TOKEN_EXCLUDE_PERF | V_008D18_TOKEN_EXCLUDE_VMEMEXEC |
                                   V_008D18_TOKEN_EXCLUDE_ALUEXEC;
 
          if (!instruction_timing_enabled) {
@@ -455,8 +452,8 @@ ac_sqtt_emit_start(const struct radeon_info *info, struct ac_pm4_state *pm4,
             token_exclude |= V_008D18_TOKEN_EXCLUDE_VALUINST | V_008D18_TOKEN_EXCLUDE_IMMEDIATE |
                              V_008D18_TOKEN_EXCLUDE_INST;
          }
-         sqtt_token_mask |=
-            S_008D18_TOKEN_EXCLUDE(token_exclude) | S_008D18_BOP_EVENTS_TOKEN_INCLUDE(info->gfx_level == GFX10_3);
+         sqtt_token_mask |= S_008D18_TOKEN_EXCLUDE(token_exclude) |
+                            S_008D18_BOP_EVENTS_TOKEN_INCLUDE(info->gfx_level == GFX10_3);
 
          ac_pm4_set_reg(pm4, R_008D18_SQ_THREAD_TRACE_TOKEN_MASK, sqtt_token_mask);
 
@@ -472,8 +469,9 @@ ac_sqtt_emit_start(const struct radeon_info *info, struct ac_pm4_state *pm4,
 
          ac_pm4_set_reg(pm4, R_030CD4_SQ_THREAD_TRACE_CTRL, S_030CD4_RESET_BUFFER(1));
 
-         uint32_t sqtt_mask = S_030CC8_CU_SEL(active_cu) | S_030CC8_SH_SEL(0) | S_030CC8_SIMD_EN(0xf) |
-                              S_030CC8_VM_ID_MASK(0) | S_030CC8_REG_STALL_EN(1) | S_030CC8_SPI_STALL_EN(1) |
+         uint32_t sqtt_mask = S_030CC8_CU_SEL(active_cu) | S_030CC8_SH_SEL(0) |
+                              S_030CC8_SIMD_EN(0xf) | S_030CC8_VM_ID_MASK(0) |
+                              S_030CC8_REG_STALL_EN(1) | S_030CC8_SPI_STALL_EN(1) |
                               S_030CC8_SQ_STALL_EN(1);
 
          if (info->gfx_level < GFX9) {
@@ -483,8 +481,9 @@ ac_sqtt_emit_start(const struct radeon_info *info, struct ac_pm4_state *pm4,
          ac_pm4_set_reg(pm4, R_030CC8_SQ_THREAD_TRACE_MASK, sqtt_mask);
 
          /* Trace all tokens and registers. */
-         ac_pm4_set_reg(pm4, R_030CCC_SQ_THREAD_TRACE_TOKEN_MASK,
-                        S_030CCC_TOKEN_MASK(0xbfff) | S_030CCC_REG_MASK(0xff) | S_030CCC_REG_DROP_ON_STALL(0));
+         ac_pm4_set_reg(
+            pm4, R_030CCC_SQ_THREAD_TRACE_TOKEN_MASK,
+            S_030CCC_TOKEN_MASK(0xbfff) | S_030CCC_REG_MASK(0xff) | S_030CCC_REG_DROP_ON_STALL(0));
 
          /* Enable SQTT perf counters for all CUs. */
          ac_pm4_set_reg(pm4, R_030CD0_SQ_THREAD_TRACE_PERF_MASK,
@@ -500,10 +499,11 @@ ac_sqtt_emit_start(const struct radeon_info *info, struct ac_pm4_state *pm4,
          }
 
          /* Enable the thread trace mode. */
-         uint32_t sqtt_mode = S_030CD8_MASK_PS(1) | S_030CD8_MASK_VS(1) | S_030CD8_MASK_GS(1) | S_030CD8_MASK_ES(1) |
-                              S_030CD8_MASK_HS(1) | S_030CD8_MASK_LS(1) | S_030CD8_MASK_CS(1) |
-                              S_030CD8_AUTOFLUSH_EN(1) | /* periodically flush SQTT data to memory */
-                              S_030CD8_MODE(1);
+         uint32_t sqtt_mode =
+            S_030CD8_MASK_PS(1) | S_030CD8_MASK_VS(1) | S_030CD8_MASK_GS(1) | S_030CD8_MASK_ES(1) |
+            S_030CD8_MASK_HS(1) | S_030CD8_MASK_LS(1) | S_030CD8_MASK_CS(1) |
+            S_030CD8_AUTOFLUSH_EN(1) | /* periodically flush SQTT data to memory */
+            S_030CD8_MODE(1);
 
          if (info->gfx_level == GFX9) {
             /* Count SQTT traffic in TCC perf counters. */
@@ -515,8 +515,9 @@ ac_sqtt_emit_start(const struct radeon_info *info, struct ac_pm4_state *pm4,
    }
 
    /* Restore global broadcasting. */
-   ac_pm4_set_reg(pm4, R_030800_GRBM_GFX_INDEX,  S_030800_SE_BROADCAST_WRITES(1) |
-                  S_030800_SH_BROADCAST_WRITES(1) | S_030800_INSTANCE_BROADCAST_WRITES(1));
+   ac_pm4_set_reg(pm4, R_030800_GRBM_GFX_INDEX,
+                  S_030800_SE_BROADCAST_WRITES(1) | S_030800_SH_BROADCAST_WRITES(1) |
+                     S_030800_INSTANCE_BROADCAST_WRITES(1));
 
    /* Start the thread trace with a different event based on the queue. */
    if (is_compute_queue) {
@@ -528,7 +529,6 @@ ac_sqtt_emit_start(const struct radeon_info *info, struct ac_pm4_state *pm4,
       ac_pm4_cmd_add(pm4, PKT3(PKT3_EVENT_WRITE, 0, 0));
       ac_pm4_cmd_add(pm4, EVENT_TYPE(V_028A90_THREAD_TRACE_START) | EVENT_INDEX(0));
    }
-
 }
 
 static const uint32_t gfx8_sqtt_info_regs[] = {
@@ -578,7 +578,8 @@ ac_sqtt_copy_info_regs(const struct radeon_info *info, struct ac_pm4_state *pm4,
    /* Copy back the info struct one DWORD at a time. */
    for (unsigned i = 0; i < 3; i++) {
       ac_pm4_cmd_add(pm4, PKT3(PKT3_COPY_DATA, 4, 0));
-      ac_pm4_cmd_add(pm4, COPY_DATA_SRC_SEL(COPY_DATA_PERF) | COPY_DATA_DST_SEL(COPY_DATA_TC_L2) | COPY_DATA_WR_CONFIRM);
+      ac_pm4_cmd_add(pm4, COPY_DATA_SRC_SEL(COPY_DATA_PERF) | COPY_DATA_DST_SEL(COPY_DATA_TC_L2) |
+                             COPY_DATA_WR_CONFIRM);
       ac_pm4_cmd_add(pm4, sqtt_info_regs[i] >> 2);
       ac_pm4_cmd_add(pm4, 0); /* unused */
       ac_pm4_cmd_add(pm4, (info_va + i * 4));
@@ -611,8 +612,7 @@ ac_sqtt_copy_info_regs(const struct radeon_info *info, struct ac_pm4_state *pm4,
 }
 
 void
-ac_sqtt_emit_stop(const struct radeon_info *info, struct ac_pm4_state *pm4,
-                  bool is_compute_queue)
+ac_sqtt_emit_stop(const struct radeon_info *info, struct ac_pm4_state *pm4, bool is_compute_queue)
 {
    /* Stop the thread trace with a different event based on the queue. */
    if (is_compute_queue) {
@@ -640,13 +640,16 @@ ac_sqtt_emit_wait(const struct radeon_info *info, struct ac_pm4_state *pm4,
          continue;
 
       /* Target SEi and SH0. */
-      ac_pm4_set_reg(pm4, R_030800_GRBM_GFX_INDEX, S_030800_SE_INDEX(se) |
-                     S_030800_SH_INDEX(0) | S_030800_INSTANCE_BROADCAST_WRITES(1));
+      ac_pm4_set_reg(
+         pm4, R_030800_GRBM_GFX_INDEX,
+         S_030800_SE_INDEX(se) | S_030800_SH_INDEX(0) | S_030800_INSTANCE_BROADCAST_WRITES(1));
 
       if (info->gfx_level >= GFX11) {
          /* Make sure to wait for the trace buffer. */
          ac_pm4_cmd_add(pm4, PKT3(PKT3_WAIT_REG_MEM, 5, 0));
-         ac_pm4_cmd_add(pm4, WAIT_REG_MEM_NOT_EQUAL); /* wait until the register is equal to the reference value */
+         ac_pm4_cmd_add(
+            pm4,
+            WAIT_REG_MEM_NOT_EQUAL); /* wait until the register is equal to the reference value */
          ac_pm4_cmd_add(pm4, R_0367D0_SQ_THREAD_TRACE_STATUS >> 2); /* register */
          ac_pm4_cmd_add(pm4, 0);
          ac_pm4_cmd_add(pm4, 0); /* reference value */
@@ -658,7 +661,8 @@ ac_sqtt_emit_wait(const struct radeon_info *info, struct ac_pm4_state *pm4,
 
          /* Wait for thread trace completion. */
          ac_pm4_cmd_add(pm4, PKT3(PKT3_WAIT_REG_MEM, 5, 0));
-         ac_pm4_cmd_add(pm4, WAIT_REG_MEM_EQUAL); /* wait until the register is equal to the reference value */
+         ac_pm4_cmd_add(
+            pm4, WAIT_REG_MEM_EQUAL); /* wait until the register is equal to the reference value */
          ac_pm4_cmd_add(pm4, R_0367D0_SQ_THREAD_TRACE_STATUS >> 2); /* register */
          ac_pm4_cmd_add(pm4, 0);
          ac_pm4_cmd_add(pm4, 0);              /* reference value */
@@ -668,7 +672,8 @@ ac_sqtt_emit_wait(const struct radeon_info *info, struct ac_pm4_state *pm4,
          if (!info->has_sqtt_rb_harvest_bug) {
             /* Make sure to wait for the trace buffer. */
             ac_pm4_cmd_add(pm4, PKT3(PKT3_WAIT_REG_MEM, 5, 0));
-            ac_pm4_cmd_add(pm4, WAIT_REG_MEM_NOT_EQUAL); /* wait until the register is equal to the reference value */
+            ac_pm4_cmd_add(pm4, WAIT_REG_MEM_NOT_EQUAL); /* wait until the register is equal to the
+                                                            reference value */
             ac_pm4_cmd_add(pm4, R_008D20_SQ_THREAD_TRACE_STATUS >> 2); /* register */
             ac_pm4_cmd_add(pm4, 0);
             ac_pm4_cmd_add(pm4, 0); /* reference value */
@@ -681,7 +686,8 @@ ac_sqtt_emit_wait(const struct radeon_info *info, struct ac_pm4_state *pm4,
 
          /* Wait for thread trace completion. */
          ac_pm4_cmd_add(pm4, PKT3(PKT3_WAIT_REG_MEM, 5, 0));
-         ac_pm4_cmd_add(pm4, WAIT_REG_MEM_EQUAL); /* wait until the register is equal to the reference value */
+         ac_pm4_cmd_add(
+            pm4, WAIT_REG_MEM_EQUAL); /* wait until the register is equal to the reference value */
          ac_pm4_cmd_add(pm4, R_008D20_SQ_THREAD_TRACE_STATUS >> 2); /* register */
          ac_pm4_cmd_add(pm4, 0);
          ac_pm4_cmd_add(pm4, 0);              /* reference value */
@@ -693,7 +699,8 @@ ac_sqtt_emit_wait(const struct radeon_info *info, struct ac_pm4_state *pm4,
 
          /* Wait for thread trace completion. */
          ac_pm4_cmd_add(pm4, PKT3(PKT3_WAIT_REG_MEM, 5, 0));
-         ac_pm4_cmd_add(pm4, WAIT_REG_MEM_EQUAL); /* wait until the register is equal to the reference value */
+         ac_pm4_cmd_add(
+            pm4, WAIT_REG_MEM_EQUAL); /* wait until the register is equal to the reference value */
          ac_pm4_cmd_add(pm4, R_030CE8_SQ_THREAD_TRACE_STATUS >> 2); /* register */
          ac_pm4_cmd_add(pm4, 0);
          ac_pm4_cmd_add(pm4, 0);              /* reference value */
@@ -705,11 +712,13 @@ ac_sqtt_emit_wait(const struct radeon_info *info, struct ac_pm4_state *pm4,
    }
 
    /* Restore global broadcasting. */
-   ac_pm4_set_reg(pm4, R_030800_GRBM_GFX_INDEX, S_030800_SE_BROADCAST_WRITES(1) |
-                  S_030800_SH_BROADCAST_WRITES(1) | S_030800_INSTANCE_BROADCAST_WRITES(1));
+   ac_pm4_set_reg(pm4, R_030800_GRBM_GFX_INDEX,
+                  S_030800_SE_BROADCAST_WRITES(1) | S_030800_SH_BROADCAST_WRITES(1) |
+                     S_030800_INSTANCE_BROADCAST_WRITES(1));
 }
 
-bool ac_sqtt_update_bo_size(struct ac_sqtt *sqtt, const char *env_var_prefix)
+bool
+ac_sqtt_update_bo_size(struct ac_sqtt *sqtt, const char *env_var_prefix)
 {
    if (strlen(env_var_prefix) > 4)
       return false;
@@ -725,9 +734,7 @@ bool ac_sqtt_update_bo_size(struct ac_sqtt *sqtt, const char *env_var_prefix)
 
       /* Validate before aligning (0-sized buffer hangs the GPU). */
       if (s == 0 || s > max_size) {
-         fprintf(stderr,
-                 "Invalid %s value (must be > 0 and <= %u).\n",
-                 envvar, max_size);
+         fprintf(stderr, "Invalid %s value (must be > 0 and <= %u).\n", envvar, max_size);
          return false;
       }
 
@@ -750,7 +757,7 @@ bool ac_sqtt_update_bo_size(struct ac_sqtt *sqtt, const char *env_var_prefix)
       fprintf(stderr,
               "Failed to get the thread trace because the buffer "
               "was too small (%u kB per se). Cancelling trace capture.\n",
-               sqtt->buffer_size / 1024);
+              sqtt->buffer_size / 1024);
       if (sqtt->instruction_timing_enabled)
          fprintf(stderr,
                  "Try again with %s_THREAD_TRACE_INSTRUCTION_TIMING=false"

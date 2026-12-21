@@ -18,7 +18,8 @@
 #include "radv_event.h"
 
 static void
-radv_destroy_event(struct radv_device *device, const VkAllocationCallbacks *pAllocator, struct radv_event *event)
+radv_destroy_event(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
+                   struct radv_event *event)
 {
    if (event->bo)
       radv_bo_destroy(device, &event->base, event->bo);
@@ -37,7 +38,8 @@ radv_create_event(struct radv_device *device, const VkEventCreateInfo *pCreateIn
    struct radv_event *event;
    VkResult result;
 
-   event = vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*event), 8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+   event = vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*event), 8,
+                      VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
    if (!event)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
@@ -73,8 +75,8 @@ radv_create_event(struct radv_device *device, const VkEventCreateInfo *pCreateIn
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_CreateEvent(VkDevice _device, const VkEventCreateInfo *pCreateInfo, const VkAllocationCallbacks *pAllocator,
-                 VkEvent *pEvent)
+radv_CreateEvent(VkDevice _device, const VkEventCreateInfo *pCreateInfo,
+                 const VkAllocationCallbacks *pAllocator, VkEvent *pEvent)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VkResult result = radv_create_event(device, pCreateInfo, pAllocator, pEvent, false);

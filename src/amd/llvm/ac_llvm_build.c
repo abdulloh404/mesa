@@ -5,18 +5,18 @@
  */
 /* based on pieces from si_pipe.c and radeon_llvm_emit.c */
 #include "ac_llvm_build.h"
-#include "ac_gpu_info.h"
-#include "ac_nir.h"
-#include "ac_llvm_util.h"
-#include "ac_shader_util.h"
-#include "shader_enums.h"
-#include "sid.h"
 #include "util/bitscan.h"
 #include "util/format/u_format.h"
 #include "util/macros.h"
 #include "util/u_atomic.h"
 #include <llvm-c/Core.h>
 #include <llvm/Config/llvm-config.h>
+#include "ac_gpu_info.h"
+#include "ac_llvm_util.h"
+#include "ac_nir.h"
+#include "ac_shader_util.h"
+#include "shader_enums.h"
+#include "sid.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -35,9 +35,10 @@ struct ac_llvm_flow {
  *
  * The caller is responsible for initializing ctx::module and ctx::builder.
  */
-void ac_llvm_context_init(struct ac_llvm_context *ctx, struct ac_llvm_compiler *compiler,
-                          const struct ac_compiler_info *info, enum ac_float_mode float_mode,
-                          unsigned wave_size, bool exports_color_null, bool exports_mrtz)
+void
+ac_llvm_context_init(struct ac_llvm_context *ctx, struct ac_llvm_compiler *compiler,
+                     const struct ac_compiler_info *info, enum ac_float_mode float_mode,
+                     unsigned wave_size, bool exports_color_null, bool exports_mrtz)
 {
    ctx->context = LLVMContextCreate();
 
@@ -119,7 +120,8 @@ void ac_llvm_context_init(struct ac_llvm_context *ctx, struct ac_llvm_compiler *
    ctx->ring_offsets_index = INT32_MAX;
 }
 
-void ac_llvm_context_dispose(struct ac_llvm_context *ctx)
+void
+ac_llvm_context_dispose(struct ac_llvm_context *ctx)
 {
    free(ctx->flow->stack);
    free(ctx->flow);
@@ -128,7 +130,8 @@ void ac_llvm_context_dispose(struct ac_llvm_context *ctx)
    LLVMDisposeBuilder(ctx->builder);
 }
 
-int ac_get_llvm_num_components(LLVMValueRef value)
+int
+ac_get_llvm_num_components(LLVMValueRef value)
 {
    LLVMTypeRef type = LLVMTypeOf(value);
    unsigned num_components =
@@ -136,7 +139,8 @@ int ac_get_llvm_num_components(LLVMValueRef value)
    return num_components;
 }
 
-LLVMValueRef ac_llvm_extract_elem(struct ac_llvm_context *ac, LLVMValueRef value, int index)
+LLVMValueRef
+ac_llvm_extract_elem(struct ac_llvm_context *ac, LLVMValueRef value, int index)
 {
    if (LLVMGetTypeKind(LLVMTypeOf(value)) != LLVMVectorTypeKind) {
       assert(index == 0);
@@ -146,7 +150,8 @@ LLVMValueRef ac_llvm_extract_elem(struct ac_llvm_context *ac, LLVMValueRef value
    return LLVMBuildExtractElement(ac->builder, value, LLVMConstInt(ac->i32, index, false), "");
 }
 
-int ac_get_elem_bits(struct ac_llvm_context *ctx, LLVMTypeRef type)
+int
+ac_get_elem_bits(struct ac_llvm_context *ctx, LLVMTypeRef type)
 {
    if (LLVMGetTypeKind(type) == LLVMVectorTypeKind)
       type = LLVMGetElementType(type);
@@ -169,7 +174,8 @@ int ac_get_elem_bits(struct ac_llvm_context *ctx, LLVMTypeRef type)
    UNREACHABLE("Unhandled type kind in get_elem_bits");
 }
 
-unsigned ac_get_type_size(LLVMTypeRef type)
+unsigned
+ac_get_type_size(LLVMTypeRef type)
 {
    LLVMTypeKind kind = LLVMGetTypeKind(type);
 
@@ -197,7 +203,8 @@ unsigned ac_get_type_size(LLVMTypeRef type)
    }
 }
 
-static LLVMTypeRef to_integer_type_scalar(struct ac_llvm_context *ctx, LLVMTypeRef t)
+static LLVMTypeRef
+to_integer_type_scalar(struct ac_llvm_context *ctx, LLVMTypeRef t)
 {
    if (t == ctx->i1)
       return ctx->i1;
@@ -213,7 +220,8 @@ static LLVMTypeRef to_integer_type_scalar(struct ac_llvm_context *ctx, LLVMTypeR
       UNREACHABLE("Unhandled integer size");
 }
 
-LLVMTypeRef ac_to_integer_type(struct ac_llvm_context *ctx, LLVMTypeRef t)
+LLVMTypeRef
+ac_to_integer_type(struct ac_llvm_context *ctx, LLVMTypeRef t)
 {
    if (LLVMGetTypeKind(t) == LLVMVectorTypeKind) {
       LLVMTypeRef elem_type = LLVMGetElementType(t);
@@ -234,7 +242,8 @@ LLVMTypeRef ac_to_integer_type(struct ac_llvm_context *ctx, LLVMTypeRef t)
    return to_integer_type_scalar(ctx, t);
 }
 
-LLVMValueRef ac_to_integer(struct ac_llvm_context *ctx, LLVMValueRef v)
+LLVMValueRef
+ac_to_integer(struct ac_llvm_context *ctx, LLVMValueRef v)
 {
    LLVMTypeRef type = LLVMTypeOf(v);
    if (LLVMGetTypeKind(type) == LLVMPointerTypeKind) {
@@ -243,7 +252,8 @@ LLVMValueRef ac_to_integer(struct ac_llvm_context *ctx, LLVMValueRef v)
    return LLVMBuildBitCast(ctx->builder, v, ac_to_integer_type(ctx, type), "");
 }
 
-LLVMValueRef ac_to_integer_or_pointer(struct ac_llvm_context *ctx, LLVMValueRef v)
+LLVMValueRef
+ac_to_integer_or_pointer(struct ac_llvm_context *ctx, LLVMValueRef v)
 {
    LLVMTypeRef type = LLVMTypeOf(v);
    if (LLVMGetTypeKind(type) == LLVMPointerTypeKind)
@@ -251,7 +261,8 @@ LLVMValueRef ac_to_integer_or_pointer(struct ac_llvm_context *ctx, LLVMValueRef 
    return ac_to_integer(ctx, v);
 }
 
-static LLVMTypeRef to_float_type_scalar(struct ac_llvm_context *ctx, LLVMTypeRef t)
+static LLVMTypeRef
+to_float_type_scalar(struct ac_llvm_context *ctx, LLVMTypeRef t)
 {
    if (t == ctx->i8)
       return ctx->i8;
@@ -265,7 +276,8 @@ static LLVMTypeRef to_float_type_scalar(struct ac_llvm_context *ctx, LLVMTypeRef
       UNREACHABLE("Unhandled float size");
 }
 
-LLVMTypeRef ac_to_float_type(struct ac_llvm_context *ctx, LLVMTypeRef t)
+LLVMTypeRef
+ac_to_float_type(struct ac_llvm_context *ctx, LLVMTypeRef t)
 {
    if (LLVMGetTypeKind(t) == LLVMVectorTypeKind) {
       LLVMTypeRef elem_type = LLVMGetElementType(t);
@@ -274,15 +286,16 @@ LLVMTypeRef ac_to_float_type(struct ac_llvm_context *ctx, LLVMTypeRef t)
    return to_float_type_scalar(ctx, t);
 }
 
-LLVMValueRef ac_to_float(struct ac_llvm_context *ctx, LLVMValueRef v)
+LLVMValueRef
+ac_to_float(struct ac_llvm_context *ctx, LLVMValueRef v)
 {
    LLVMTypeRef type = LLVMTypeOf(v);
    return LLVMBuildBitCast(ctx->builder, v, ac_to_float_type(ctx, type), "");
 }
 
-LLVMValueRef ac_build_intrinsic(struct ac_llvm_context *ctx, const char *name,
-                                LLVMTypeRef return_type, LLVMValueRef *params, unsigned param_count,
-                                unsigned attrib_mask)
+LLVMValueRef
+ac_build_intrinsic(struct ac_llvm_context *ctx, const char *name, LLVMTypeRef return_type,
+                   LLVMValueRef *params, unsigned param_count, unsigned attrib_mask)
 {
    LLVMValueRef call;
 
@@ -319,7 +332,8 @@ LLVMValueRef ac_build_intrinsic(struct ac_llvm_context *ctx, const char *name,
  * Given the i32 or vNi32 \p type, generate the textual name (e.g. for use with
  * intrinsic names).
  */
-void ac_build_type_name_for_intr(LLVMTypeRef type, char *buf, unsigned bufsize)
+void
+ac_build_type_name_for_intr(LLVMTypeRef type, char *buf, unsigned bufsize)
 {
    LLVMTypeRef elem_type = type;
 
@@ -381,15 +395,17 @@ void ac_build_type_name_for_intr(LLVMTypeRef type, char *buf, unsigned bufsize)
  * Helper function that builds an LLVM IR PHI node and immediately adds
  * incoming edges.
  */
-LLVMValueRef ac_build_phi(struct ac_llvm_context *ctx, LLVMTypeRef type, unsigned count_incoming,
-                          LLVMValueRef *values, LLVMBasicBlockRef *blocks)
+LLVMValueRef
+ac_build_phi(struct ac_llvm_context *ctx, LLVMTypeRef type, unsigned count_incoming,
+             LLVMValueRef *values, LLVMBasicBlockRef *blocks)
 {
    LLVMValueRef phi = LLVMBuildPhi(ctx->builder, type, "");
    LLVMAddIncoming(phi, values, blocks, count_incoming);
    return phi;
 }
 
-void ac_build_s_barrier(struct ac_llvm_context *ctx, mesa_shader_stage stage)
+void
+ac_build_s_barrier(struct ac_llvm_context *ctx, mesa_shader_stage stage)
 {
    /* GFX6 only: s_barrier isn’t needed in TCS because an entire patch always fits into
     * a single wave due to a bug workaround disallowing multi-wave HS workgroups.
@@ -407,7 +423,8 @@ void ac_build_s_barrier(struct ac_llvm_context *ctx, mesa_shader_stage stage)
  * Optionally, a value can be passed through the inline assembly to prevent
  * LLVM from hoisting calls to ReadNone functions.
  */
-void ac_build_optimization_barrier(struct ac_llvm_context *ctx, LLVMValueRef *pgpr, bool sgpr)
+void
+ac_build_optimization_barrier(struct ac_llvm_context *ctx, LLVMValueRef *pgpr, bool sgpr)
 {
    static int counter = 0;
 
@@ -444,7 +461,8 @@ void ac_build_optimization_barrier(struct ac_llvm_context *ctx, LLVMValueRef *pg
    }
 }
 
-LLVMValueRef ac_build_shader_clock(struct ac_llvm_context *ctx, mesa_scope scope)
+LLVMValueRef
+ac_build_shader_clock(struct ac_llvm_context *ctx, mesa_scope scope)
 {
    if (ctx->gfx_level >= GFX11 && scope == SCOPE_DEVICE) {
       const char *name = "llvm.amdgcn.s.sendmsg.rtn.i64";
@@ -460,7 +478,8 @@ LLVMValueRef ac_build_shader_clock(struct ac_llvm_context *ctx, mesa_scope scope
    return LLVMBuildBitCast(ctx->builder, tmp, ctx->v2i32, "");
 }
 
-LLVMValueRef ac_build_ballot(struct ac_llvm_context *ctx, LLVMValueRef value)
+LLVMValueRef
+ac_build_ballot(struct ac_llvm_context *ctx, LLVMValueRef value)
 {
    const char *name = ctx->wave_size == 64 ? "llvm.amdgcn.ballot.i64" : "llvm.amdgcn.ballot.i32";
 
@@ -468,22 +487,24 @@ LLVMValueRef ac_build_ballot(struct ac_llvm_context *ctx, LLVMValueRef value)
    return ac_build_intrinsic(ctx, name, ctx->iN_wavemask, &value, 1, 0);
 }
 
-LLVMValueRef ac_build_vote_all(struct ac_llvm_context *ctx, LLVMValueRef value)
+LLVMValueRef
+ac_build_vote_all(struct ac_llvm_context *ctx, LLVMValueRef value)
 {
    LLVMValueRef active_set = ac_build_ballot(ctx, ctx->i1true);
    LLVMValueRef vote_set = ac_build_ballot(ctx, value);
    return LLVMBuildICmp(ctx->builder, LLVMIntEQ, vote_set, active_set, "");
 }
 
-LLVMValueRef ac_build_vote_any(struct ac_llvm_context *ctx, LLVMValueRef value)
+LLVMValueRef
+ac_build_vote_any(struct ac_llvm_context *ctx, LLVMValueRef value)
 {
    LLVMValueRef vote_set = ac_build_ballot(ctx, value);
    return LLVMBuildICmp(ctx->builder, LLVMIntNE, vote_set, LLVMConstInt(ctx->iN_wavemask, 0, 0),
                         "");
 }
 
-LLVMValueRef ac_build_gather_values(struct ac_llvm_context *ctx, LLVMValueRef *values,
-                                    unsigned value_count)
+LLVMValueRef
+ac_build_gather_values(struct ac_llvm_context *ctx, LLVMValueRef *values, unsigned value_count)
 {
    LLVMBuilderRef builder = ctx->builder;
    LLVMValueRef vec = NULL;
@@ -505,7 +526,8 @@ LLVMValueRef ac_build_gather_values(struct ac_llvm_context *ctx, LLVMValueRef *v
    return vec;
 }
 
-LLVMValueRef ac_build_concat(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
+LLVMValueRef
+ac_build_concat(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
 {
    if (!a)
       return b;
@@ -525,8 +547,9 @@ LLVMValueRef ac_build_concat(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMVa
 /* Expand a scalar or vector to <dst_channels x type> by filling the remaining
  * channels with undef. Extract at most src_channels components from the input.
  */
-LLVMValueRef ac_build_expand(struct ac_llvm_context *ctx, LLVMValueRef value,
-                             unsigned src_channels, unsigned dst_channels)
+LLVMValueRef
+ac_build_expand(struct ac_llvm_context *ctx, LLVMValueRef value, unsigned src_channels,
+                unsigned dst_channels)
 {
    LLVMTypeRef elemtype;
    LLVMValueRef *const chan = alloca(dst_channels * sizeof(LLVMValueRef));
@@ -559,8 +582,9 @@ LLVMValueRef ac_build_expand(struct ac_llvm_context *ctx, LLVMValueRef value,
 
 /* Extract components [start, start + channels) from a vector.
  */
-LLVMValueRef ac_extract_components(struct ac_llvm_context *ctx, LLVMValueRef value, unsigned start,
-                                   unsigned channels)
+LLVMValueRef
+ac_extract_components(struct ac_llvm_context *ctx, LLVMValueRef value, unsigned start,
+                      unsigned channels)
 {
    LLVMValueRef *const chan = alloca(channels * sizeof(LLVMValueRef));
 
@@ -573,13 +597,14 @@ LLVMValueRef ac_extract_components(struct ac_llvm_context *ctx, LLVMValueRef val
 /* Expand a scalar or vector to <4 x type> by filling the remaining channels
  * with undef. Extract at most num_channels components from the input.
  */
-LLVMValueRef ac_build_expand_to_vec4(struct ac_llvm_context *ctx, LLVMValueRef value,
-                                     unsigned num_channels)
+LLVMValueRef
+ac_build_expand_to_vec4(struct ac_llvm_context *ctx, LLVMValueRef value, unsigned num_channels)
 {
    return ac_build_expand(ctx, value, num_channels, 4);
 }
 
-LLVMValueRef ac_build_fdiv(struct ac_llvm_context *ctx, LLVMValueRef num, LLVMValueRef den)
+LLVMValueRef
+ac_build_fdiv(struct ac_llvm_context *ctx, LLVMValueRef num, LLVMValueRef den)
 {
    unsigned type_size = ac_get_type_size(LLVMTypeOf(den));
    const char *name;
@@ -591,15 +616,14 @@ LLVMValueRef ac_build_fdiv(struct ac_llvm_context *ctx, LLVMValueRef num, LLVMVa
    else
       name = "llvm.amdgcn.rcp.f64";
 
-   LLVMValueRef rcp =
-      ac_build_intrinsic(ctx, name, LLVMTypeOf(den), &den, 1, 0);
+   LLVMValueRef rcp = ac_build_intrinsic(ctx, name, LLVMTypeOf(den), &den, 1, 0);
 
    return LLVMBuildFMul(ctx->builder, num, rcp, "");
 }
 
-LLVMValueRef ac_build_fs_interp(struct ac_llvm_context *ctx, LLVMValueRef llvm_chan,
-                                LLVMValueRef attr_number, LLVMValueRef params, LLVMValueRef i,
-                                LLVMValueRef j)
+LLVMValueRef
+ac_build_fs_interp(struct ac_llvm_context *ctx, LLVMValueRef llvm_chan, LLVMValueRef attr_number,
+                   LLVMValueRef params, LLVMValueRef i, LLVMValueRef j)
 {
    LLVMValueRef args[5];
 
@@ -611,22 +635,19 @@ LLVMValueRef ac_build_fs_interp(struct ac_llvm_context *ctx, LLVMValueRef llvm_c
       args[1] = attr_number;
       args[2] = params;
 
-      p = ac_build_intrinsic(ctx, "llvm.amdgcn.lds.param.load",
-                             ctx->f32, args, 3, 0);
+      p = ac_build_intrinsic(ctx, "llvm.amdgcn.lds.param.load", ctx->f32, args, 3, 0);
 
       args[0] = p;
       args[1] = i;
       args[2] = p;
 
-      p10 = ac_build_intrinsic(ctx, "llvm.amdgcn.interp.inreg.p10",
-                               ctx->f32, args, 3, 0);
+      p10 = ac_build_intrinsic(ctx, "llvm.amdgcn.interp.inreg.p10", ctx->f32, args, 3, 0);
 
       args[0] = p;
       args[1] = j;
       args[2] = p10;
 
-      return ac_build_intrinsic(ctx, "llvm.amdgcn.interp.inreg.p2",
-                                ctx->f32, args, 3, 0);
+      return ac_build_intrinsic(ctx, "llvm.amdgcn.interp.inreg.p2", ctx->f32, args, 3, 0);
 
    } else {
       LLVMValueRef p1;
@@ -636,8 +657,7 @@ LLVMValueRef ac_build_fs_interp(struct ac_llvm_context *ctx, LLVMValueRef llvm_c
       args[2] = attr_number;
       args[3] = params;
 
-      p1 = ac_build_intrinsic(ctx, "llvm.amdgcn.interp.p1",
-                              ctx->f32, args, 4, 0);
+      p1 = ac_build_intrinsic(ctx, "llvm.amdgcn.interp.p1", ctx->f32, args, 4, 0);
 
       args[0] = p1;
       args[1] = j;
@@ -645,14 +665,14 @@ LLVMValueRef ac_build_fs_interp(struct ac_llvm_context *ctx, LLVMValueRef llvm_c
       args[3] = attr_number;
       args[4] = params;
 
-      return ac_build_intrinsic(ctx, "llvm.amdgcn.interp.p2",
-                                ctx->f32, args, 5, 0);
+      return ac_build_intrinsic(ctx, "llvm.amdgcn.interp.p2", ctx->f32, args, 5, 0);
    }
 }
 
-LLVMValueRef ac_build_fs_interp_f16(struct ac_llvm_context *ctx, LLVMValueRef llvm_chan,
-                                    LLVMValueRef attr_number, LLVMValueRef params, LLVMValueRef i,
-                                    LLVMValueRef j, bool high_16bits)
+LLVMValueRef
+ac_build_fs_interp_f16(struct ac_llvm_context *ctx, LLVMValueRef llvm_chan,
+                       LLVMValueRef attr_number, LLVMValueRef params, LLVMValueRef i,
+                       LLVMValueRef j, bool high_16bits)
 {
    LLVMValueRef args[6];
 
@@ -664,24 +684,21 @@ LLVMValueRef ac_build_fs_interp_f16(struct ac_llvm_context *ctx, LLVMValueRef ll
       args[1] = attr_number;
       args[2] = params;
 
-      p = ac_build_intrinsic(ctx, "llvm.amdgcn.lds.param.load",
-                             ctx->f32, args, 3, 0);
+      p = ac_build_intrinsic(ctx, "llvm.amdgcn.lds.param.load", ctx->f32, args, 3, 0);
 
       args[0] = p;
       args[1] = i;
       args[2] = p;
       args[3] = high_16bits ? ctx->i1true : ctx->i1false;
 
-      p10 = ac_build_intrinsic(ctx, "llvm.amdgcn.interp.inreg.p10.f16",
-                               ctx->f32, args, 4, 0);
+      p10 = ac_build_intrinsic(ctx, "llvm.amdgcn.interp.inreg.p10.f16", ctx->f32, args, 4, 0);
 
       args[0] = p;
       args[1] = j;
       args[2] = p10;
       args[3] = high_16bits ? ctx->i1true : ctx->i1false;
 
-      return ac_build_intrinsic(ctx, "llvm.amdgcn.interp.inreg.p2.f16",
-                                ctx->f16, args, 4, 0);
+      return ac_build_intrinsic(ctx, "llvm.amdgcn.interp.inreg.p2.f16", ctx->f16, args, 4, 0);
 
    } else {
       LLVMValueRef p1;
@@ -692,8 +709,7 @@ LLVMValueRef ac_build_fs_interp_f16(struct ac_llvm_context *ctx, LLVMValueRef ll
       args[3] = high_16bits ? ctx->i1true : ctx->i1false;
       args[4] = params;
 
-      p1 = ac_build_intrinsic(ctx, "llvm.amdgcn.interp.p1.f16", ctx->f32, args, 5,
-                              0);
+      p1 = ac_build_intrinsic(ctx, "llvm.amdgcn.interp.p1.f16", ctx->f32, args, 5, 0);
 
       args[0] = p1;
       args[1] = j;
@@ -702,14 +718,13 @@ LLVMValueRef ac_build_fs_interp_f16(struct ac_llvm_context *ctx, LLVMValueRef ll
       args[4] = high_16bits ? ctx->i1true : ctx->i1false;
       args[5] = params;
 
-      return ac_build_intrinsic(ctx, "llvm.amdgcn.interp.p2.f16", ctx->f16, args, 6,
-                                0);
+      return ac_build_intrinsic(ctx, "llvm.amdgcn.interp.p2.f16", ctx->f16, args, 6, 0);
    }
 }
 
-LLVMValueRef ac_build_fs_interp_mov(struct ac_llvm_context *ctx, unsigned parameter,
-                                    LLVMValueRef llvm_chan, LLVMValueRef attr_number,
-                                    LLVMValueRef params)
+LLVMValueRef
+ac_build_fs_interp_mov(struct ac_llvm_context *ctx, unsigned parameter, LLVMValueRef llvm_chan,
+                       LLVMValueRef attr_number, LLVMValueRef params)
 {
    LLVMValueRef args[4];
 
@@ -720,8 +735,7 @@ LLVMValueRef ac_build_fs_interp_mov(struct ac_llvm_context *ctx, unsigned parame
       args[1] = attr_number;
       args[2] = params;
 
-      p = ac_build_intrinsic(ctx, "llvm.amdgcn.lds.param.load",
-                             ctx->f32, args, 3, 0);
+      p = ac_build_intrinsic(ctx, "llvm.amdgcn.lds.param.load", ctx->f32, args, 3, 0);
       p = ac_build_intrinsic(ctx, "llvm.amdgcn.wqm.f32", ctx->f32, &p, 1, 0);
       p = ac_build_quad_swizzle(ctx, p, parameter, parameter, parameter, parameter, false);
       return ac_build_intrinsic(ctx, "llvm.amdgcn.wqm.f32", ctx->f32, &p, 1, 0);
@@ -735,7 +749,8 @@ LLVMValueRef ac_build_fs_interp_mov(struct ac_llvm_context *ctx, unsigned parame
    }
 }
 
-LLVMValueRef ac_build_gep0(struct ac_llvm_context *ctx, struct ac_llvm_pointer ptr, LLVMValueRef index)
+LLVMValueRef
+ac_build_gep0(struct ac_llvm_context *ctx, struct ac_llvm_pointer ptr, LLVMValueRef index)
 {
    LLVMValueRef indices[2] = {
       ctx->i32_0,
@@ -773,9 +788,9 @@ LLVMValueRef ac_build_gep0(struct ac_llvm_context *ctx, struct ac_llvm_pointer p
  *      ptr2 = LLVMBuildInBoundsGEP(ptr1, 32 / elemsize);
  *      sampler = load(ptr2); // becomes "s_load ptr1, 32" thanks to InBounds
  */
-static LLVMValueRef ac_build_load_custom(struct ac_llvm_context *ctx, LLVMTypeRef type,
-                                         LLVMValueRef base_ptr, LLVMValueRef index,
-                                         bool uniform, bool invariant, bool no_unsigned_wraparound)
+static LLVMValueRef
+ac_build_load_custom(struct ac_llvm_context *ctx, LLVMTypeRef type, LLVMValueRef base_ptr,
+                     LLVMValueRef index, bool uniform, bool invariant, bool no_unsigned_wraparound)
 {
    LLVMValueRef pointer, result;
 
@@ -796,25 +811,24 @@ static LLVMValueRef ac_build_load_custom(struct ac_llvm_context *ctx, LLVMTypeRe
 
 /* This assumes that there is no unsigned integer wraparound during the address
  * computation, excluding all GEPs within base_ptr. */
-LLVMValueRef ac_build_load_to_sgpr(struct ac_llvm_context *ctx, struct ac_llvm_pointer ptr,
-                                   LLVMValueRef index)
+LLVMValueRef
+ac_build_load_to_sgpr(struct ac_llvm_context *ctx, struct ac_llvm_pointer ptr, LLVMValueRef index)
 {
    return ac_build_load_custom(ctx, ptr.t, ptr.v, index, true, true, true);
 }
 
-unsigned ac_get_llvm_cache_flags(struct ac_llvm_context *ctx, enum gl_access_qualifier access,
-                                 enum ac_access_type type)
+unsigned
+ac_get_llvm_cache_flags(struct ac_llvm_context *ctx, enum gl_access_qualifier access,
+                        enum ac_access_type type)
 {
    union ac_hw_cache_flags flags = ac_get_hw_cache_flags(ctx->gfx_level, access, type);
    unsigned llvm_flags;
 
    if (ctx->gfx_level >= GFX12) {
-      llvm_flags = (uint32_t)flags.gfx12.temporal_hint |
-                   ((uint32_t)flags.gfx12.scope << 3) |
+      llvm_flags = (uint32_t)flags.gfx12.temporal_hint | ((uint32_t)flags.gfx12.scope << 3) |
                    ((uint32_t)flags.gfx12.swizzled << 6);
    } else {
-      llvm_flags = (uint32_t)!!(flags.value & ac_glc) |
-                   ((uint32_t)!!(flags.value & ac_slc) << 1) |
+      llvm_flags = (uint32_t)!!(flags.value & ac_glc) | ((uint32_t)!!(flags.value & ac_slc) << 1) |
                    ((uint32_t)!!(flags.value & ac_dlc) << 2) |
                    ((uint32_t)!!(flags.value & ac_swizzled) << 3);
    }
@@ -822,10 +836,10 @@ unsigned ac_get_llvm_cache_flags(struct ac_llvm_context *ctx, enum gl_access_qua
    return llvm_flags;
 }
 
-static void ac_build_buffer_store_common(struct ac_llvm_context *ctx, LLVMValueRef rsrc,
-                                         LLVMValueRef data, LLVMValueRef vindex,
-                                         LLVMValueRef voffset, LLVMValueRef soffset,
-                                         enum gl_access_qualifier access, bool may_subdword, bool use_format)
+static void
+ac_build_buffer_store_common(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef data,
+                             LLVMValueRef vindex, LLVMValueRef voffset, LLVMValueRef soffset,
+                             enum gl_access_qualifier access, bool may_subdword, bool use_format)
 {
    enum ac_access_type type = may_subdword ? ac_access_type_store_subdword : ac_access_type_store;
    LLVMValueRef args[6];
@@ -852,17 +866,20 @@ static void ac_build_buffer_store_common(struct ac_llvm_context *ctx, LLVMValueR
    ac_build_intrinsic(ctx, name, ctx->voidt, args, idx, 0);
 }
 
-void ac_build_buffer_store_format(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef data,
-                                  LLVMValueRef vindex, LLVMValueRef voffset, LLVMValueRef soffset,
-                                  enum gl_access_qualifier access, bool may_subdword)
+void
+ac_build_buffer_store_format(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef data,
+                             LLVMValueRef vindex, LLVMValueRef voffset, LLVMValueRef soffset,
+                             enum gl_access_qualifier access, bool may_subdword)
 {
-   ac_build_buffer_store_common(ctx, rsrc, data, vindex, voffset, soffset, access, may_subdword, true);
+   ac_build_buffer_store_common(ctx, rsrc, data, vindex, voffset, soffset, access, may_subdword,
+                                true);
 }
 
 /* buffer_store_dword(,x2,x3,x4) <- the suffix is selected by the type of vdata. */
-void ac_build_buffer_store_dword(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef vdata,
-                                 LLVMValueRef vindex, LLVMValueRef voffset, LLVMValueRef soffset,
-                                 enum gl_access_qualifier access, bool may_subdword)
+void
+ac_build_buffer_store_dword(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef vdata,
+                            LLVMValueRef vindex, LLVMValueRef voffset, LLVMValueRef soffset,
+                            enum gl_access_qualifier access, bool may_subdword)
 {
    unsigned num_channels = ac_get_llvm_num_components(vdata);
 
@@ -887,11 +904,11 @@ void ac_build_buffer_store_dword(struct ac_llvm_context *ctx, LLVMValueRef rsrc,
                                 access, may_subdword, false);
 }
 
-static LLVMValueRef ac_build_buffer_load_common(struct ac_llvm_context *ctx, LLVMValueRef rsrc,
-                                                LLVMValueRef vindex, LLVMValueRef voffset,
-                                                LLVMValueRef soffset, unsigned num_channels,
-                                                LLVMTypeRef channel_type, enum gl_access_qualifier access,
-                                                bool can_speculate, bool use_format, bool tfe)
+static LLVMValueRef
+ac_build_buffer_load_common(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef vindex,
+                            LLVMValueRef voffset, LLVMValueRef soffset, unsigned num_channels,
+                            LLVMTypeRef channel_type, enum gl_access_qualifier access,
+                            bool can_speculate, bool use_format, bool tfe)
 {
    LLVMValueRef args[5];
    int idx = 0;
@@ -900,7 +917,8 @@ static LLVMValueRef ac_build_buffer_load_common(struct ac_llvm_context *ctx, LLV
       args[idx++] = vindex;
    args[idx++] = voffset ? voffset : ctx->i32_0;
    args[idx++] = soffset ? soffset : ctx->i32_0;
-   args[idx++] = LLVMConstInt(ctx->i32, ac_get_llvm_cache_flags(ctx, access, ac_access_type_load), 0);
+   args[idx++] =
+      LLVMConstInt(ctx->i32, ac_get_llvm_cache_flags(ctx, access, ac_access_type_load), 0);
    unsigned return_channels =
       !ac_has_vec3_support(ctx->gfx_level, use_format) && num_channels == 3 ? 4 : num_channels;
    const char *indexing_kind = vindex ? "struct" : "raw";
@@ -910,15 +928,15 @@ static LLVMValueRef ac_build_buffer_load_common(struct ac_llvm_context *ctx, LLV
    assert(!use_format || (channel_type != ctx->f16 && channel_type != ctx->i16) ||
           ctx->gfx_level >= GFX8);
 
-   LLVMTypeRef return_type = return_channels > 1 ? LLVMVectorType(channel_type, return_channels) :
-                                                   channel_type;
+   LLVMTypeRef return_type =
+      return_channels > 1 ? LLVMVectorType(channel_type, return_channels) : channel_type;
    if (tfe) {
       assert(LLVM_VERSION_MAJOR >= 19); /* not supported by older LLVM */
       assert(ac_get_type_size(channel_type) == 2 || ac_get_type_size(channel_type) == 4);
 
       /* If the return type is a structure, the returned data is first, and TFE is second as i32. */
-      return_type = LLVMStructTypeInContext(ctx->context, (LLVMTypeRef[]){return_type, ctx->i32},
-                                            2, false);
+      return_type =
+         LLVMStructTypeInContext(ctx->context, (LLVMTypeRef[]){return_type, ctx->i32}, 2, false);
    }
 
    ac_build_type_name_for_intr(return_type, type_name, sizeof(type_name));
@@ -959,10 +977,11 @@ static LLVMValueRef ac_build_buffer_load_common(struct ac_llvm_context *ctx, LLV
    return result;
 }
 
-LLVMValueRef ac_build_buffer_load(struct ac_llvm_context *ctx, LLVMValueRef rsrc, int num_channels,
-                                  LLVMValueRef vindex, LLVMValueRef voffset, LLVMValueRef soffset,
-                                  LLVMTypeRef channel_type, enum gl_access_qualifier access,
-                                  bool can_speculate, bool allow_smem)
+LLVMValueRef
+ac_build_buffer_load(struct ac_llvm_context *ctx, LLVMValueRef rsrc, int num_channels,
+                     LLVMValueRef vindex, LLVMValueRef voffset, LLVMValueRef soffset,
+                     LLVMTypeRef channel_type, enum gl_access_qualifier access, bool can_speculate,
+                     bool allow_smem)
 {
    if (allow_smem && (!(access & ACCESS_COHERENT) || ctx->gfx_level >= GFX8)) {
       assert(vindex == NULL);
@@ -986,8 +1005,9 @@ LLVMValueRef ac_build_buffer_load(struct ac_llvm_context *ctx, LLVMValueRef rsrc
          LLVMValueRef args[3] = {
             rsrc,
             offset,
-            LLVMConstInt(ctx->i32, ac_get_llvm_cache_flags(ctx, access | ACCESS_SMEM_AMD,
-                                                           ac_access_type_load), 0),
+            LLVMConstInt(
+               ctx->i32,
+               ac_get_llvm_cache_flags(ctx, access | ACCESS_SMEM_AMD, ac_access_type_load), 0),
          };
          result[i] = ac_build_intrinsic(ctx, name, channel_type, args, 3, AC_ATTR_INVARIANT_LOAD);
       }
@@ -1003,9 +1023,8 @@ LLVMValueRef ac_build_buffer_load(struct ac_llvm_context *ctx, LLVMValueRef rsrc
    LLVMValueRef result = NULL;
    for (unsigned i = 0, fetch_num_channels; i < num_channels; i += fetch_num_channels) {
       fetch_num_channels = MIN2(4, num_channels - i);
-      LLVMValueRef fetch_voffset =
-            LLVMBuildAdd(ctx->builder, voffset,
-                         LLVMConstInt(ctx->i32, i * ac_get_type_size(channel_type), 0), "");
+      LLVMValueRef fetch_voffset = LLVMBuildAdd(
+         ctx->builder, voffset, LLVMConstInt(ctx->i32, i * ac_get_type_size(channel_type), 0), "");
       LLVMValueRef item =
          ac_build_buffer_load_common(ctx, rsrc, vindex, fetch_voffset, soffset, fetch_num_channels,
                                      channel_type, access, can_speculate, false, false);
@@ -1015,23 +1034,20 @@ LLVMValueRef ac_build_buffer_load(struct ac_llvm_context *ctx, LLVMValueRef rsrc
    return result;
 }
 
-LLVMValueRef ac_build_buffer_load_format(struct ac_llvm_context *ctx, LLVMValueRef rsrc,
-                                         LLVMValueRef vindex, LLVMValueRef voffset,
-                                         LLVMValueRef soffset, unsigned num_channels,
-                                         enum gl_access_qualifier access,
-                                         bool can_speculate, bool d16, bool tfe)
+LLVMValueRef
+ac_build_buffer_load_format(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef vindex,
+                            LLVMValueRef voffset, LLVMValueRef soffset, unsigned num_channels,
+                            enum gl_access_qualifier access, bool can_speculate, bool d16, bool tfe)
 {
-   return ac_build_buffer_load_common(ctx, rsrc, vindex, voffset, soffset,
-                                      num_channels, d16 ? ctx->f16 : ctx->f32, access,
-                                      can_speculate, true, tfe);
+   return ac_build_buffer_load_common(ctx, rsrc, vindex, voffset, soffset, num_channels,
+                                      d16 ? ctx->f16 : ctx->f32, access, can_speculate, true, tfe);
 }
 
-static LLVMValueRef ac_build_tbuffer_load(struct ac_llvm_context *ctx, LLVMValueRef rsrc,
-                                          LLVMValueRef vindex, LLVMValueRef voffset,
-                                          LLVMValueRef soffset, unsigned num_channels,
-                                          unsigned tbuffer_format, LLVMTypeRef channel_type,
-                                          enum gl_access_qualifier access, bool can_speculate,
-                                          bool is_volatile)
+static LLVMValueRef
+ac_build_tbuffer_load(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef vindex,
+                      LLVMValueRef voffset, LLVMValueRef soffset, unsigned num_channels,
+                      unsigned tbuffer_format, LLVMTypeRef channel_type,
+                      enum gl_access_qualifier access, bool can_speculate, bool is_volatile)
 {
    unsigned cache_flags = ac_get_llvm_cache_flags(ctx, access, ac_access_type_load);
    if (is_volatile)
@@ -1058,17 +1074,13 @@ static LLVMValueRef ac_build_tbuffer_load(struct ac_llvm_context *ctx, LLVMValue
                              can_speculate ? AC_ATTR_INVARIANT_LOAD : 0);
 }
 
-LLVMValueRef ac_build_safe_tbuffer_load(struct ac_llvm_context *ctx, LLVMValueRef rsrc,
-                                        LLVMValueRef vidx, LLVMValueRef base_voffset,
-                                        LLVMValueRef soffset,
-                                        const enum pipe_format format,
-                                        unsigned channel_bit_size,
-                                        unsigned const_offset,
-                                        unsigned align_offset,
-                                        unsigned align_mul,
-                                        unsigned num_channels,
-                                        enum gl_access_qualifier access,
-                                        bool can_speculate)
+LLVMValueRef
+ac_build_safe_tbuffer_load(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef vidx,
+                           LLVMValueRef base_voffset, LLVMValueRef soffset,
+                           const enum pipe_format format, unsigned channel_bit_size,
+                           unsigned const_offset, unsigned align_offset, unsigned align_mul,
+                           unsigned num_channels, enum gl_access_qualifier access,
+                           bool can_speculate)
 {
    const struct ac_vtx_format_info *vtx_info =
       ac_get_vtx_format_info(ctx->gfx_level, ctx->info->has_vtx_format_alpha_adjust_bug, format);
@@ -1102,19 +1114,19 @@ LLVMValueRef ac_build_safe_tbuffer_load(struct ac_llvm_context *ctx, LLVMValueRe
 
       const unsigned fetch_const_offset = const_offset + i * vtx_info->chan_byte_size;
       const unsigned fetch_align_offset = (align_offset + i * vtx_info->chan_byte_size) % align_mul;
-      const unsigned fetch_alignment = fetch_align_offset ? 1 << (ffs(fetch_align_offset) - 1) : align_mul;
+      const unsigned fetch_alignment =
+         fetch_align_offset ? 1 << (ffs(fetch_align_offset) - 1) : align_mul;
 
       fetch_num_channels =
-         ac_get_safe_fetch_size(ctx->gfx_level, vtx_info, fetch_const_offset,
-                                max_channels - i, fetch_alignment, num_channels - i);
+         ac_get_safe_fetch_size(ctx->gfx_level, vtx_info, fetch_const_offset, max_channels - i,
+                                fetch_alignment, num_channels - i);
       const unsigned fetch_format = vtx_info->hw_format[fetch_num_channels - 1];
       LLVMValueRef fetch_voffset =
-            LLVMBuildAdd(ctx->builder, voffset_plus_const,
-                         LLVMConstInt(ctx->i32, i * vtx_info->chan_byte_size, 0), "");
-      LLVMValueRef item =
-         ac_build_tbuffer_load(ctx, rsrc, vidx, fetch_voffset, soffset,
-                               fetch_num_channels, fetch_format, use_d16 ? ctx->i16 : ctx->i32,
-                               access, can_speculate, no_merge);
+         LLVMBuildAdd(ctx->builder, voffset_plus_const,
+                      LLVMConstInt(ctx->i32, i * vtx_info->chan_byte_size, 0), "");
+      LLVMValueRef item = ac_build_tbuffer_load(
+         ctx, rsrc, vidx, fetch_voffset, soffset, fetch_num_channels, fetch_format,
+         use_d16 ? ctx->i16 : ctx->i32, access, can_speculate, no_merge);
       result = ac_build_concat(ctx, result, item);
    }
 
@@ -1127,7 +1139,8 @@ LLVMValueRef ac_build_safe_tbuffer_load(struct ac_llvm_context *ctx, LLVMValueRe
       for (unsigned i = 0; i < num_channels; i++) {
          LLVMValueRef channel = result;
          if (num_channels > 1)
-            channel = LLVMBuildExtractElement(ctx->builder, result, LLVMConstInt(ctx->i32, i, false), "");
+            channel =
+               LLVMBuildExtractElement(ctx->builder, result, LLVMConstInt(ctx->i32, i, false), "");
 
          if (is_float) {
             channel = LLVMBuildBitCast(ctx->builder, channel, ctx->f32, "");
@@ -1144,34 +1157,36 @@ LLVMValueRef ac_build_safe_tbuffer_load(struct ac_llvm_context *ctx, LLVMValueRe
    return result;
 }
 
-
-LLVMValueRef ac_build_buffer_load_short(struct ac_llvm_context *ctx, LLVMValueRef rsrc,
-                                        LLVMValueRef voffset, LLVMValueRef soffset,
-                                        enum gl_access_qualifier access)
+LLVMValueRef
+ac_build_buffer_load_short(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef voffset,
+                           LLVMValueRef soffset, enum gl_access_qualifier access)
 {
-   return ac_build_buffer_load_common(ctx, rsrc, NULL, voffset, soffset, 1, ctx->i16,
-                                      access, false, false, false);
+   return ac_build_buffer_load_common(ctx, rsrc, NULL, voffset, soffset, 1, ctx->i16, access, false,
+                                      false, false);
 }
 
-LLVMValueRef ac_build_buffer_load_byte(struct ac_llvm_context *ctx, LLVMValueRef rsrc,
-                                       LLVMValueRef voffset, LLVMValueRef soffset,
-                                       enum gl_access_qualifier access)
+LLVMValueRef
+ac_build_buffer_load_byte(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef voffset,
+                          LLVMValueRef soffset, enum gl_access_qualifier access)
 {
-   return ac_build_buffer_load_common(ctx, rsrc, NULL, voffset, soffset, 1, ctx->i8, access,
-                                      false, false, false);
+   return ac_build_buffer_load_common(ctx, rsrc, NULL, voffset, soffset, 1, ctx->i8, access, false,
+                                      false, false);
 }
 
-void ac_build_buffer_store_short(struct ac_llvm_context *ctx, LLVMValueRef rsrc,
-                                 LLVMValueRef vdata, LLVMValueRef voffset, LLVMValueRef soffset,
-                                 enum gl_access_qualifier access)
+void
+ac_build_buffer_store_short(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef vdata,
+                            LLVMValueRef voffset, LLVMValueRef soffset,
+                            enum gl_access_qualifier access)
 {
    vdata = LLVMBuildBitCast(ctx->builder, vdata, ctx->i16, "");
 
    ac_build_buffer_store_common(ctx, rsrc, vdata, NULL, voffset, soffset, access, true, false);
 }
 
-void ac_build_buffer_store_byte(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef vdata,
-                                LLVMValueRef voffset, LLVMValueRef soffset, enum gl_access_qualifier access)
+void
+ac_build_buffer_store_byte(struct ac_llvm_context *ctx, LLVMValueRef rsrc, LLVMValueRef vdata,
+                           LLVMValueRef voffset, LLVMValueRef soffset,
+                           enum gl_access_qualifier access)
 {
    vdata = LLVMBuildBitCast(ctx->builder, vdata, ctx->i8, "");
 
@@ -1185,8 +1200,8 @@ void ac_build_buffer_store_byte(struct ac_llvm_context *ctx, LLVMValueRef rsrc, 
  * \p lo is the minimum value inclusive.
  * \p hi is the maximum value exclusive.
  */
-void ac_set_range_metadata(struct ac_llvm_context *ctx, LLVMValueRef value, unsigned lo,
-                           unsigned hi)
+void
+ac_set_range_metadata(struct ac_llvm_context *ctx, LLVMValueRef value, unsigned lo, unsigned hi)
 {
    LLVMValueRef range_md, md_args[2];
    LLVMTypeRef type = LLVMTypeOf(value);
@@ -1198,7 +1213,8 @@ void ac_set_range_metadata(struct ac_llvm_context *ctx, LLVMValueRef value, unsi
    LLVMSetMetadata(value, ctx->range_md_kind, range_md);
 }
 
-LLVMValueRef ac_get_thread_id(struct ac_llvm_context *ctx)
+LLVMValueRef
+ac_get_thread_id(struct ac_llvm_context *ctx)
 {
    return ac_build_mbcnt(ctx, LLVMConstAllOnes(ctx->iN_wavemask));
 }
@@ -1227,7 +1243,8 @@ LLVMValueRef ac_get_thread_id(struct ac_llvm_context *ctx)
  * Adding 1 yields the TID of the pixel to the right of the left pixel, and
  * adding 2 yields the TID of the pixel below the top pixel.
  */
-LLVMValueRef ac_build_ddxy(struct ac_llvm_context *ctx, uint32_t mask, int idx, LLVMValueRef val)
+LLVMValueRef
+ac_build_ddxy(struct ac_llvm_context *ctx, uint32_t mask, int idx, LLVMValueRef val)
 {
    unsigned tl_lanes[4], trbl_lanes[4];
    char name[32], type[8];
@@ -1248,8 +1265,8 @@ LLVMValueRef ac_build_ddxy(struct ac_llvm_context *ctx, uint32_t mask, int idx, 
    }
 
    tl = ac_build_quad_swizzle(ctx, val, tl_lanes[0], tl_lanes[1], tl_lanes[2], tl_lanes[3], false);
-   trbl =
-      ac_build_quad_swizzle(ctx, val, trbl_lanes[0], trbl_lanes[1], trbl_lanes[2], trbl_lanes[3], false);
+   trbl = ac_build_quad_swizzle(ctx, val, trbl_lanes[0], trbl_lanes[1], trbl_lanes[2],
+                                trbl_lanes[3], false);
 
    if (result_type == ctx->f16) {
       tl = LLVMBuildTrunc(ctx->builder, tl, ctx->i16, "");
@@ -1266,7 +1283,8 @@ LLVMValueRef ac_build_ddxy(struct ac_llvm_context *ctx, uint32_t mask, int idx, 
    return ac_build_intrinsic(ctx, name, result_type, &result, 1, 0);
 }
 
-void ac_build_sendmsg(struct ac_llvm_context *ctx, uint32_t imm, LLVMValueRef m0_content)
+void
+ac_build_sendmsg(struct ac_llvm_context *ctx, uint32_t imm, LLVMValueRef m0_content)
 {
    LLVMValueRef args[2];
    args[0] = LLVMConstInt(ctx->i32, imm, false);
@@ -1274,10 +1292,10 @@ void ac_build_sendmsg(struct ac_llvm_context *ctx, uint32_t imm, LLVMValueRef m0
    ac_build_intrinsic(ctx, "llvm.amdgcn.s.sendmsg", ctx->voidt, args, 2, 0);
 }
 
-LLVMValueRef ac_build_imsb(struct ac_llvm_context *ctx, LLVMValueRef arg, LLVMTypeRef dst_type)
+LLVMValueRef
+ac_build_imsb(struct ac_llvm_context *ctx, LLVMValueRef arg, LLVMTypeRef dst_type)
 {
-   LLVMValueRef msb =
-      ac_build_intrinsic(ctx, "llvm.amdgcn.sffbh.i32", dst_type, &arg, 1, 0);
+   LLVMValueRef msb = ac_build_intrinsic(ctx, "llvm.amdgcn.sffbh.i32", dst_type, &arg, 1, 0);
 
    /* The HW returns the last bit index from MSB, but NIR/TGSI wants
     * the index from LSB. Invert it by doing "31 - msb". */
@@ -1291,8 +1309,8 @@ LLVMValueRef ac_build_imsb(struct ac_llvm_context *ctx, LLVMValueRef arg, LLVMTy
    return LLVMBuildSelect(ctx->builder, cond, all_ones, msb, "");
 }
 
-LLVMValueRef ac_build_umsb(struct ac_llvm_context *ctx, LLVMValueRef arg, LLVMTypeRef dst_type,
-                           bool rev)
+LLVMValueRef
+ac_build_umsb(struct ac_llvm_context *ctx, LLVMValueRef arg, LLVMTypeRef dst_type, bool rev)
 {
    const char *intrin_name;
    LLVMTypeRef type;
@@ -1355,7 +1373,8 @@ LLVMValueRef ac_build_umsb(struct ac_llvm_context *ctx, LLVMValueRef arg, LLVMTy
                           LLVMConstInt(ctx->i32, -1, true), msb, "");
 }
 
-LLVMValueRef ac_build_fmin(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
+LLVMValueRef
+ac_build_fmin(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
 {
    char name[64], type[64];
 
@@ -1365,7 +1384,8 @@ LLVMValueRef ac_build_fmin(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValu
    return ac_build_intrinsic(ctx, name, LLVMTypeOf(a), args, 2, 0);
 }
 
-LLVMValueRef ac_build_fmax(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
+LLVMValueRef
+ac_build_fmax(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
 {
    char name[64], type[64];
 
@@ -1375,38 +1395,44 @@ LLVMValueRef ac_build_fmax(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValu
    return ac_build_intrinsic(ctx, name, LLVMTypeOf(a), args, 2, 0);
 }
 
-LLVMValueRef ac_build_imin(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
+LLVMValueRef
+ac_build_imin(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
 {
    LLVMValueRef cmp = LLVMBuildICmp(ctx->builder, LLVMIntSLE, a, b, "");
    return LLVMBuildSelect(ctx->builder, cmp, a, b, "");
 }
 
-LLVMValueRef ac_build_imax(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
+LLVMValueRef
+ac_build_imax(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
 {
    LLVMValueRef cmp = LLVMBuildICmp(ctx->builder, LLVMIntSGT, a, b, "");
    return LLVMBuildSelect(ctx->builder, cmp, a, b, "");
 }
 
-LLVMValueRef ac_build_umin(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
+LLVMValueRef
+ac_build_umin(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
 {
    LLVMValueRef cmp = LLVMBuildICmp(ctx->builder, LLVMIntULE, a, b, "");
    return LLVMBuildSelect(ctx->builder, cmp, a, b, "");
 }
 
-LLVMValueRef ac_build_umax(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
+LLVMValueRef
+ac_build_umax(struct ac_llvm_context *ctx, LLVMValueRef a, LLVMValueRef b)
 {
    LLVMValueRef cmp = LLVMBuildICmp(ctx->builder, LLVMIntUGE, a, b, "");
    return LLVMBuildSelect(ctx->builder, cmp, a, b, "");
 }
 
-LLVMValueRef ac_build_clamp(struct ac_llvm_context *ctx, LLVMValueRef value)
+LLVMValueRef
+ac_build_clamp(struct ac_llvm_context *ctx, LLVMValueRef value)
 {
    LLVMTypeRef t = LLVMTypeOf(value);
    return ac_build_fmin(ctx, ac_build_fmax(ctx, value, LLVMConstReal(t, 0.0)),
                         LLVMConstReal(t, 1.0));
 }
 
-void ac_build_export(struct ac_llvm_context *ctx, struct ac_export_args *a)
+void
+ac_build_export(struct ac_llvm_context *ctx, struct ac_export_args *a)
 {
    LLVMValueRef args[9];
 
@@ -1443,7 +1469,8 @@ void ac_build_export(struct ac_llvm_context *ctx, struct ac_export_args *a)
    }
 }
 
-void ac_build_export_null(struct ac_llvm_context *ctx, bool uses_discard)
+void
+ac_build_export_null(struct ac_llvm_context *ctx, bool uses_discard)
 {
    struct ac_export_args args;
 
@@ -1467,7 +1494,8 @@ void ac_build_export_null(struct ac_llvm_context *ctx, bool uses_discard)
    ac_build_export(ctx, &args);
 }
 
-static unsigned ac_num_coords(enum ac_image_dim dim)
+static unsigned
+ac_num_coords(enum ac_image_dim dim)
 {
    switch (dim) {
    case ac_image_1d:
@@ -1487,7 +1515,8 @@ static unsigned ac_num_coords(enum ac_image_dim dim)
    }
 }
 
-static unsigned ac_num_derivs(enum ac_image_dim dim)
+static unsigned
+ac_num_derivs(enum ac_image_dim dim)
 {
    switch (dim) {
    case ac_image_1d:
@@ -1506,7 +1535,8 @@ static unsigned ac_num_derivs(enum ac_image_dim dim)
    }
 }
 
-static const char *get_atomic_name(enum ac_atomic_op op)
+static const char *
+get_atomic_name(enum ac_atomic_op op)
 {
    switch (op) {
    case ac_atomic_swap:
@@ -1541,7 +1571,8 @@ static const char *get_atomic_name(enum ac_atomic_op op)
    UNREACHABLE("bad atomic op");
 }
 
-LLVMValueRef ac_build_image_opcode(struct ac_llvm_context *ctx, struct ac_image_args *a)
+LLVMValueRef
+ac_build_image_opcode(struct ac_llvm_context *ctx, struct ac_image_args *a)
 {
    const char *overload[5] = {"", "", "", "", ""};
    unsigned num_overloads = 0;
@@ -1567,26 +1598,20 @@ LLVMValueRef ac_build_image_opcode(struct ac_llvm_context *ctx, struct ac_image_
    assert(!a->a16 || ctx->gfx_level >= GFX9);
    assert(!a->derivs[0] || a->g16 == a->a16 || ctx->gfx_level >= GFX10);
 
-   assert(!a->offset ||
-          ac_get_elem_bits(ctx, LLVMTypeOf(a->offset)) == 32);
-   assert(!a->bias ||
-          ac_get_elem_bits(ctx, LLVMTypeOf(a->coords[0])) == (a->a16 ? 16 : 32));
-   assert(!a->compare ||
-          ac_get_elem_bits(ctx, LLVMTypeOf(a->compare)) == 32);
-   assert(!a->derivs[0] ||
-          ((!a->g16 || ac_get_elem_bits(ctx, LLVMTypeOf(a->derivs[0])) == 16) &&
-           (a->g16 || ac_get_elem_bits(ctx, LLVMTypeOf(a->derivs[0])) == 32)));
-   assert(!a->coords[0] ||
-          ((!a->a16 || ac_get_elem_bits(ctx, LLVMTypeOf(a->coords[0])) == 16) &&
-           (a->a16 || ac_get_elem_bits(ctx, LLVMTypeOf(a->coords[0])) == 32)));
-   assert(!a->lod ||
-          ((a->opcode != ac_image_get_resinfo || ac_get_elem_bits(ctx, LLVMTypeOf(a->lod))) &&
-           (a->opcode == ac_image_get_resinfo ||
-            ac_get_elem_bits(ctx, LLVMTypeOf(a->lod)) ==
-            ac_get_elem_bits(ctx, LLVMTypeOf(a->coords[0])))));
-   assert(!a->min_lod ||
-          ac_get_elem_bits(ctx, LLVMTypeOf(a->min_lod)) ==
-          ac_get_elem_bits(ctx, LLVMTypeOf(a->coords[0])));
+   assert(!a->offset || ac_get_elem_bits(ctx, LLVMTypeOf(a->offset)) == 32);
+   assert(!a->bias || ac_get_elem_bits(ctx, LLVMTypeOf(a->coords[0])) == (a->a16 ? 16 : 32));
+   assert(!a->compare || ac_get_elem_bits(ctx, LLVMTypeOf(a->compare)) == 32);
+   assert(!a->derivs[0] || ((!a->g16 || ac_get_elem_bits(ctx, LLVMTypeOf(a->derivs[0])) == 16) &&
+                            (a->g16 || ac_get_elem_bits(ctx, LLVMTypeOf(a->derivs[0])) == 32)));
+   assert(!a->coords[0] || ((!a->a16 || ac_get_elem_bits(ctx, LLVMTypeOf(a->coords[0])) == 16) &&
+                            (a->a16 || ac_get_elem_bits(ctx, LLVMTypeOf(a->coords[0])) == 32)));
+   assert(
+      !a->lod ||
+      ((a->opcode != ac_image_get_resinfo || ac_get_elem_bits(ctx, LLVMTypeOf(a->lod))) &&
+       (a->opcode == ac_image_get_resinfo || ac_get_elem_bits(ctx, LLVMTypeOf(a->lod)) ==
+                                                ac_get_elem_bits(ctx, LLVMTypeOf(a->coords[0])))));
+   assert(!a->min_lod || ac_get_elem_bits(ctx, LLVMTypeOf(a->min_lod)) ==
+                            ac_get_elem_bits(ctx, LLVMTypeOf(a->coords[0])));
 
    if (a->opcode == ac_image_get_lod) {
       switch (dim) {
@@ -1607,7 +1632,8 @@ LLVMValueRef ac_build_image_opcode(struct ac_llvm_context *ctx, struct ac_image_
    bool atomic = a->opcode == ac_image_atomic || a->opcode == ac_image_atomic_cmpswap;
    bool load = a->opcode == ac_image_sample || a->opcode == ac_image_gather4 ||
                a->opcode == ac_image_load || a->opcode == ac_image_load_mip;
-   LLVMTypeRef coord_type = sample ? (a->a16 ? ctx->f16 : ctx->f32) : (a->a16 ? ctx->i16 : ctx->i32);
+   LLVMTypeRef coord_type =
+      sample ? (a->a16 ? ctx->f16 : ctx->f32) : (a->a16 ? ctx->i16 : ctx->i32);
    uint8_t dmask = a->dmask;
    LLVMTypeRef data_type;
    char data_type_str[32];
@@ -1623,8 +1649,8 @@ LLVMValueRef ac_build_image_opcode(struct ac_llvm_context *ctx, struct ac_image_
    }
 
    if (a->tfe) {
-      data_type = LLVMStructTypeInContext(
-         ctx->context, (LLVMTypeRef[]){data_type, ctx->i32}, 2, false);
+      data_type =
+         LLVMStructTypeInContext(ctx->context, (LLVMTypeRef[]){data_type, ctx->i32}, 2, false);
    }
 
    if (atomic || a->opcode == ac_image_store || a->opcode == ac_image_store_mip) {
@@ -1661,23 +1687,25 @@ LLVMValueRef ac_build_image_opcode(struct ac_llvm_context *ctx, struct ac_image_
    overload[num_overloads++] = sample ? (a->a16 ? ".f16" : ".f32") : (a->a16 ? ".i16" : ".i32");
 
    args[num_args++] = a->resource;
-   #if LLVM_VERSION_MAJOR >= 20
+#if LLVM_VERSION_MAJOR >= 20
    overload[num_overloads++] = ".v8i32";
-   #endif
+#endif
    if (sample) {
       args[num_args++] = a->sampler;
       args[num_args++] = LLVMConstInt(ctx->i1, a->unorm, false);
-      #if LLVM_VERSION_MAJOR >= 20
+#if LLVM_VERSION_MAJOR >= 20
       overload[num_overloads++] = ".v4i32";
-      #endif
+#endif
    }
 
    args[num_args++] = a->tfe ? ctx->i32_1 : ctx->i32_0; /* texfailctrl */
-   args[num_args++] = LLVMConstInt(
-      ctx->i32, ac_get_llvm_cache_flags(ctx, a->access,
-                                        (atomic ? ac_access_type_atomic :
-                                                  load ? ac_access_type_load : ac_access_type_store_subdword)),
-      false);
+   args[num_args++] =
+      LLVMConstInt(ctx->i32,
+                   ac_get_llvm_cache_flags(ctx, a->access,
+                                           (atomic ? ac_access_type_atomic
+                                            : load ? ac_access_type_load
+                                                   : ac_access_type_store_subdword)),
+                   false);
 
    const char *name;
    const char *atomic_subop = "";
@@ -1757,9 +1785,13 @@ LLVMValueRef ac_build_image_opcode(struct ac_llvm_context *ctx, struct ac_image_
             "%s%s%s%s"               /* sample/gather modifiers */
             ".%s.%s%s%s%s%s%s",      /* dimension and type overloads */
             name, atomic_subop, a->compare ? ".c" : "",
-            a->bias ? ".b" : lod_suffix ? ".l" : a->derivs[0] ? ".d" : a->level_zero ? ".lz" : "",
-            a->min_lod ? ".cl" : "", a->offset ? ".o" : "", dimname,
-            data_type_str, overload[0], overload[1], overload[2], overload[3], overload[4]);
+            a->bias         ? ".b"
+            : lod_suffix    ? ".l"
+            : a->derivs[0]  ? ".d"
+            : a->level_zero ? ".lz"
+                            : "",
+            a->min_lod ? ".cl" : "", a->offset ? ".o" : "", dimname, data_type_str, overload[0],
+            overload[1], overload[2], overload[3], overload[4]);
 
    LLVMTypeRef retty;
    if (a->opcode == ac_image_store || a->opcode == ac_image_store_mip)
@@ -1780,52 +1812,55 @@ LLVMValueRef ac_build_image_opcode(struct ac_llvm_context *ctx, struct ac_image_
    return result;
 }
 
-LLVMValueRef ac_build_cvt_pkrtz_f16(struct ac_llvm_context *ctx, LLVMValueRef args[2])
+LLVMValueRef
+ac_build_cvt_pkrtz_f16(struct ac_llvm_context *ctx, LLVMValueRef args[2])
 {
    return ac_build_intrinsic(ctx, "llvm.amdgcn.cvt.pkrtz", ctx->v2f16, args, 2, 0);
 }
 
-LLVMValueRef ac_build_cvt_pknorm_i16(struct ac_llvm_context *ctx, LLVMValueRef args[2])
+LLVMValueRef
+ac_build_cvt_pknorm_i16(struct ac_llvm_context *ctx, LLVMValueRef args[2])
 {
    LLVMValueRef res = ac_build_intrinsic(ctx, "llvm.amdgcn.cvt.pknorm.i16", ctx->v2i16, args, 2, 0);
    return LLVMBuildBitCast(ctx->builder, res, ctx->i32, "");
 }
 
-LLVMValueRef ac_build_cvt_pknorm_u16(struct ac_llvm_context *ctx, LLVMValueRef args[2])
+LLVMValueRef
+ac_build_cvt_pknorm_u16(struct ac_llvm_context *ctx, LLVMValueRef args[2])
 {
    LLVMValueRef res = ac_build_intrinsic(ctx, "llvm.amdgcn.cvt.pknorm.u16", ctx->v2i16, args, 2, 0);
    return LLVMBuildBitCast(ctx->builder, res, ctx->i32, "");
 }
 
-LLVMValueRef ac_build_cvt_pknorm_i16_f16(struct ac_llvm_context *ctx,
-                                         LLVMValueRef args[2])
+LLVMValueRef
+ac_build_cvt_pknorm_i16_f16(struct ac_llvm_context *ctx, LLVMValueRef args[2])
 {
    LLVMTypeRef param_types[] = {ctx->f16, ctx->f16};
    LLVMTypeRef calltype = LLVMFunctionType(ctx->i32, param_types, 2, false);
-   LLVMValueRef code = LLVMConstInlineAsm(calltype,
-                                          ctx->gfx_level >= GFX11 ?
-                                             "v_cvt_pk_norm_i16_f16 $0, $1, $2" :
-                                             "v_cvt_pknorm_i16_f16 $0, $1, $2",
-                                          "=v,v,v", false, false);
+   LLVMValueRef code =
+      LLVMConstInlineAsm(calltype,
+                         ctx->gfx_level >= GFX11 ? "v_cvt_pk_norm_i16_f16 $0, $1, $2"
+                                                 : "v_cvt_pknorm_i16_f16 $0, $1, $2",
+                         "=v,v,v", false, false);
    return LLVMBuildCall2(ctx->builder, calltype, code, args, 2, "");
 }
 
-LLVMValueRef ac_build_cvt_pknorm_u16_f16(struct ac_llvm_context *ctx,
-                                         LLVMValueRef args[2])
+LLVMValueRef
+ac_build_cvt_pknorm_u16_f16(struct ac_llvm_context *ctx, LLVMValueRef args[2])
 {
    LLVMTypeRef param_types[] = {ctx->f16, ctx->f16};
    LLVMTypeRef calltype = LLVMFunctionType(ctx->i32, param_types, 2, false);
-   LLVMValueRef code = LLVMConstInlineAsm(calltype,
-                                          ctx->gfx_level >= GFX11 ?
-                                             "v_cvt_pk_norm_u16_f16 $0, $1, $2" :
-                                             "v_cvt_pknorm_u16_f16 $0, $1, $2",
-                                          "=v,v,v", false, false);
+   LLVMValueRef code =
+      LLVMConstInlineAsm(calltype,
+                         ctx->gfx_level >= GFX11 ? "v_cvt_pk_norm_u16_f16 $0, $1, $2"
+                                                 : "v_cvt_pknorm_u16_f16 $0, $1, $2",
+                         "=v,v,v", false, false);
    return LLVMBuildCall2(ctx->builder, calltype, code, args, 2, "");
 }
 
 /* The 8-bit and 10-bit clamping is for HW workarounds. */
-LLVMValueRef ac_build_cvt_pk_i16(struct ac_llvm_context *ctx, LLVMValueRef args[2], unsigned bits,
-                                 bool hi)
+LLVMValueRef
+ac_build_cvt_pk_i16(struct ac_llvm_context *ctx, LLVMValueRef args[2], unsigned bits, bool hi)
 {
    assert(bits == 8 || bits == 10 || bits == 16);
 
@@ -1843,14 +1878,13 @@ LLVMValueRef ac_build_cvt_pk_i16(struct ac_llvm_context *ctx, LLVMValueRef args[
       }
    }
 
-   LLVMValueRef res =
-      ac_build_intrinsic(ctx, "llvm.amdgcn.cvt.pk.i16", ctx->v2i16, args, 2, 0);
+   LLVMValueRef res = ac_build_intrinsic(ctx, "llvm.amdgcn.cvt.pk.i16", ctx->v2i16, args, 2, 0);
    return LLVMBuildBitCast(ctx->builder, res, ctx->i32, "");
 }
 
 /* The 8-bit and 10-bit clamping is for HW workarounds. */
-LLVMValueRef ac_build_cvt_pk_u16(struct ac_llvm_context *ctx, LLVMValueRef args[2], unsigned bits,
-                                 bool hi)
+LLVMValueRef
+ac_build_cvt_pk_u16(struct ac_llvm_context *ctx, LLVMValueRef args[2], unsigned bits, bool hi)
 {
    assert(bits == 8 || bits == 10 || bits == 16);
 
@@ -1865,23 +1899,25 @@ LLVMValueRef ac_build_cvt_pk_u16(struct ac_llvm_context *ctx, LLVMValueRef args[
       }
    }
 
-   LLVMValueRef res =
-      ac_build_intrinsic(ctx, "llvm.amdgcn.cvt.pk.u16", ctx->v2i16, args, 2, 0);
+   LLVMValueRef res = ac_build_intrinsic(ctx, "llvm.amdgcn.cvt.pk.u16", ctx->v2i16, args, 2, 0);
    return LLVMBuildBitCast(ctx->builder, res, ctx->i32, "");
 }
 
-LLVMValueRef ac_build_wqm_vote(struct ac_llvm_context *ctx, LLVMValueRef i1)
+LLVMValueRef
+ac_build_wqm_vote(struct ac_llvm_context *ctx, LLVMValueRef i1)
 {
    return ac_build_intrinsic(ctx, "llvm.amdgcn.wqm.vote", ctx->i1, &i1, 1, 0);
 }
 
-void ac_build_kill_if_false(struct ac_llvm_context *ctx, LLVMValueRef i1)
+void
+ac_build_kill_if_false(struct ac_llvm_context *ctx, LLVMValueRef i1)
 {
    ac_build_intrinsic(ctx, "llvm.amdgcn.kill", ctx->voidt, &i1, 1, 0);
 }
 
-LLVMValueRef ac_build_bfe(struct ac_llvm_context *ctx, LLVMValueRef input, LLVMValueRef offset,
-                          LLVMValueRef width, bool is_signed)
+LLVMValueRef
+ac_build_bfe(struct ac_llvm_context *ctx, LLVMValueRef input, LLVMValueRef offset,
+             LLVMValueRef width, bool is_signed)
 {
    LLVMValueRef args[] = {
       input,
@@ -1893,13 +1929,14 @@ LLVMValueRef ac_build_bfe(struct ac_llvm_context *ctx, LLVMValueRef input, LLVMV
                              ctx->i32, args, 3, 0);
 }
 
-LLVMValueRef ac_build_imad(struct ac_llvm_context *ctx, LLVMValueRef s0, LLVMValueRef s1,
-                           LLVMValueRef s2)
+LLVMValueRef
+ac_build_imad(struct ac_llvm_context *ctx, LLVMValueRef s0, LLVMValueRef s1, LLVMValueRef s2)
 {
    return LLVMBuildAdd(ctx->builder, LLVMBuildMul(ctx->builder, s0, s1, ""), s2, "");
 }
 
-void ac_build_waitcnt(struct ac_llvm_context *ctx, unsigned wait_flags)
+void
+ac_build_waitcnt(struct ac_llvm_context *ctx, unsigned wait_flags)
 {
    if (!wait_flags)
       return;
@@ -1960,8 +1997,8 @@ void ac_build_waitcnt(struct ac_llvm_context *ctx, unsigned wait_flags)
    }
 }
 
-LLVMValueRef ac_build_fsat(struct ac_llvm_context *ctx, LLVMValueRef src,
-                           LLVMTypeRef type)
+LLVMValueRef
+ac_build_fsat(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMTypeRef type)
 {
    unsigned bitsize = ac_get_elem_bits(ctx, type);
    LLVMValueRef zero = LLVMConstReal(type, 0.0);
@@ -2003,7 +2040,8 @@ LLVMValueRef ac_build_fsat(struct ac_llvm_context *ctx, LLVMValueRef src,
    return result;
 }
 
-static uint64_t ac_mask_const_uint(LLVMTypeRef type, uint64_t value)
+static uint64_t
+ac_mask_const_uint(LLVMTypeRef type, uint64_t value)
 {
    /* If value is sign-extended to uint64_t, mask out the upper bits
     * for types smaller than 64-bits. Otherwise, LLVM complains that the value can't fit.
@@ -2015,7 +2053,8 @@ static uint64_t ac_mask_const_uint(LLVMTypeRef type, uint64_t value)
    return value;
 }
 
-LLVMValueRef ac_const_uint_vec(struct ac_llvm_context *ctx, LLVMTypeRef type, uint64_t value)
+LLVMValueRef
+ac_const_uint_vec(struct ac_llvm_context *ctx, LLVMTypeRef type, uint64_t value)
 {
    bool isVector = LLVMGetTypeKind(type) == LLVMVectorTypeKind;
    LLVMTypeRef ty = isVector ? LLVMGetElementType(type) : type;
@@ -2034,7 +2073,8 @@ LLVMValueRef ac_const_uint_vec(struct ac_llvm_context *ctx, LLVMTypeRef type, ui
    return LLVMConstInt(type, value, 0);
 }
 
-LLVMValueRef ac_build_isign(struct ac_llvm_context *ctx, LLVMValueRef src0)
+LLVMValueRef
+ac_build_isign(struct ac_llvm_context *ctx, LLVMValueRef src0)
 {
    LLVMTypeRef type = LLVMTypeOf(src0);
    LLVMValueRef val;
@@ -2044,7 +2084,8 @@ LLVMValueRef ac_build_isign(struct ac_llvm_context *ctx, LLVMValueRef src0)
    return ac_build_imin(ctx, val, ac_const_uint_vec(ctx, type, 1));
 }
 
-static LLVMValueRef ac_eliminate_negative_zero(struct ac_llvm_context *ctx, LLVMValueRef val)
+static LLVMValueRef
+ac_eliminate_negative_zero(struct ac_llvm_context *ctx, LLVMValueRef val)
 {
    ac_enable_signed_zeros(ctx);
    /* (val + 0) converts negative zero to positive zero. */
@@ -2053,7 +2094,8 @@ static LLVMValueRef ac_eliminate_negative_zero(struct ac_llvm_context *ctx, LLVM
    return val;
 }
 
-LLVMValueRef ac_build_fsign(struct ac_llvm_context *ctx, LLVMValueRef src)
+LLVMValueRef
+ac_build_fsign(struct ac_llvm_context *ctx, LLVMValueRef src)
 {
    LLVMTypeRef type = LLVMTypeOf(src);
    LLVMValueRef pos, neg, dw[2], val;
@@ -2093,7 +2135,8 @@ LLVMValueRef ac_build_fsign(struct ac_llvm_context *ctx, LLVMValueRef src)
    return LLVMBuildBitCast(ctx->builder, ac_build_gather_values(ctx, dw, 2), ctx->f64, "");
 }
 
-LLVMValueRef ac_build_bit_count(struct ac_llvm_context *ctx, LLVMValueRef src0)
+LLVMValueRef
+ac_build_bit_count(struct ac_llvm_context *ctx, LLVMValueRef src0)
 {
    LLVMValueRef result;
    unsigned bitsize;
@@ -2128,7 +2171,8 @@ LLVMValueRef ac_build_bit_count(struct ac_llvm_context *ctx, LLVMValueRef src0)
    return result;
 }
 
-LLVMValueRef ac_build_bitfield_reverse(struct ac_llvm_context *ctx, LLVMValueRef src0)
+LLVMValueRef
+ac_build_bitfield_reverse(struct ac_llvm_context *ctx, LLVMValueRef src0)
 {
    LLVMValueRef result;
    unsigned bitsize;
@@ -2137,13 +2181,16 @@ LLVMValueRef ac_build_bitfield_reverse(struct ac_llvm_context *ctx, LLVMValueRef
 
    switch (bitsize) {
    case 64:
-      result = ac_build_intrinsic(ctx, "llvm.bitreverse.i64", ctx->i64, (LLVMValueRef[]){src0}, 1, 0);
+      result =
+         ac_build_intrinsic(ctx, "llvm.bitreverse.i64", ctx->i64, (LLVMValueRef[]){src0}, 1, 0);
       break;
    case 32:
-      result = ac_build_intrinsic(ctx, "llvm.bitreverse.i32", ctx->i32, (LLVMValueRef[]){src0}, 1, 0);
+      result =
+         ac_build_intrinsic(ctx, "llvm.bitreverse.i32", ctx->i32, (LLVMValueRef[]){src0}, 1, 0);
       break;
    case 16:
-      result = ac_build_intrinsic(ctx, "llvm.bitreverse.i16", ctx->i16, (LLVMValueRef[]){src0}, 1, 0);
+      result =
+         ac_build_intrinsic(ctx, "llvm.bitreverse.i16", ctx->i16, (LLVMValueRef[]){src0}, 1, 0);
       break;
    case 8:
       result = ac_build_intrinsic(ctx, "llvm.bitreverse.i8", ctx->i8, (LLVMValueRef[]){src0}, 1, 0);
@@ -2156,8 +2203,9 @@ LLVMValueRef ac_build_bitfield_reverse(struct ac_llvm_context *ctx, LLVMValueRef
    return result;
 }
 
-LLVMValueRef ac_build_sudot_4x8(struct ac_llvm_context *ctx, LLVMValueRef s0, LLVMValueRef s1,
-                                LLVMValueRef s2, bool clamp, unsigned neg_lo)
+LLVMValueRef
+ac_build_sudot_4x8(struct ac_llvm_context *ctx, LLVMValueRef s0, LLVMValueRef s1, LLVMValueRef s2,
+                   bool clamp, unsigned neg_lo)
 {
    const char *name = "llvm.amdgcn.sudot4";
    LLVMValueRef src[6];
@@ -2172,13 +2220,15 @@ LLVMValueRef ac_build_sudot_4x8(struct ac_llvm_context *ctx, LLVMValueRef s0, LL
    return ac_build_intrinsic(ctx, name, ctx->i32, src, 6, 0);
 }
 
-void ac_init_exec_full_mask(struct ac_llvm_context *ctx)
+void
+ac_init_exec_full_mask(struct ac_llvm_context *ctx)
 {
    LLVMValueRef full_mask = LLVMConstInt(ctx->i64, ~0ull, 0);
    ac_build_intrinsic(ctx, "llvm.amdgcn.init.exec", ctx->voidt, &full_mask, 1, 0);
 }
 
-LLVMValueRef ac_find_lsb(struct ac_llvm_context *ctx, LLVMTypeRef dst_type, LLVMValueRef src0)
+LLVMValueRef
+ac_find_lsb(struct ac_llvm_context *ctx, LLVMTypeRef dst_type, LLVMValueRef src0)
 {
    unsigned src0_bitsize = ac_get_elem_bits(ctx, LLVMTypeOf(src0));
    const char *intrin_name;
@@ -2239,14 +2289,16 @@ LLVMValueRef ac_find_lsb(struct ac_llvm_context *ctx, LLVMTypeRef dst_type, LLVM
                           LLVMConstInt(ctx->i32, -1, 1), lsb, "");
 }
 
-static struct ac_llvm_flow *get_current_flow(struct ac_llvm_context *ctx)
+static struct ac_llvm_flow *
+get_current_flow(struct ac_llvm_context *ctx)
 {
    if (ctx->flow->depth > 0)
       return &ctx->flow->stack[ctx->flow->depth - 1];
    return NULL;
 }
 
-static struct ac_llvm_flow *get_innermost_loop(struct ac_llvm_context *ctx)
+static struct ac_llvm_flow *
+get_innermost_loop(struct ac_llvm_context *ctx)
 {
    for (unsigned i = ctx->flow->depth; i > 0; --i) {
       if (ctx->flow->stack[i - 1].loop_entry_block)
@@ -2255,7 +2307,8 @@ static struct ac_llvm_flow *get_innermost_loop(struct ac_llvm_context *ctx)
    return NULL;
 }
 
-static struct ac_llvm_flow *push_flow(struct ac_llvm_context *ctx)
+static struct ac_llvm_flow *
+push_flow(struct ac_llvm_context *ctx)
 {
    struct ac_llvm_flow *flow;
 
@@ -2274,7 +2327,8 @@ static struct ac_llvm_flow *push_flow(struct ac_llvm_context *ctx)
    return flow;
 }
 
-static void set_basicblock_name(LLVMBasicBlockRef bb, const char *base, int label_id)
+static void
+set_basicblock_name(LLVMBasicBlockRef bb, const char *base, int label_id)
 {
    char buf[32];
    snprintf(buf, sizeof(buf), "%s%d", base, label_id);
@@ -2283,7 +2337,8 @@ static void set_basicblock_name(LLVMBasicBlockRef bb, const char *base, int labe
 
 /* Append a basic block at the level of the parent flow.
  */
-static LLVMBasicBlockRef append_basic_block(struct ac_llvm_context *ctx, const char *name)
+static LLVMBasicBlockRef
+append_basic_block(struct ac_llvm_context *ctx, const char *name)
 {
    assert(ctx->flow->depth >= 1);
 
@@ -2301,13 +2356,15 @@ static LLVMBasicBlockRef append_basic_block(struct ac_llvm_context *ctx, const c
  * applicable -- that is, if the current block does not already contain a
  * branch from a break or continue.
  */
-static void emit_default_branch(LLVMBuilderRef builder, LLVMBasicBlockRef target)
+static void
+emit_default_branch(LLVMBuilderRef builder, LLVMBasicBlockRef target)
 {
    if (!LLVMGetBasicBlockTerminator(LLVMGetInsertBlock(builder)))
       LLVMBuildBr(builder, target);
 }
 
-void ac_build_bgnloop(struct ac_llvm_context *ctx, int label_id)
+void
+ac_build_bgnloop(struct ac_llvm_context *ctx, int label_id)
 {
    struct ac_llvm_flow *flow = push_flow(ctx);
    flow->loop_entry_block = append_basic_block(ctx, "LOOP");
@@ -2317,19 +2374,22 @@ void ac_build_bgnloop(struct ac_llvm_context *ctx, int label_id)
    LLVMPositionBuilderAtEnd(ctx->builder, flow->loop_entry_block);
 }
 
-void ac_build_break(struct ac_llvm_context *ctx)
+void
+ac_build_break(struct ac_llvm_context *ctx)
 {
    struct ac_llvm_flow *flow = get_innermost_loop(ctx);
    LLVMBuildBr(ctx->builder, flow->next_block);
 }
 
-void ac_build_continue(struct ac_llvm_context *ctx)
+void
+ac_build_continue(struct ac_llvm_context *ctx)
 {
    struct ac_llvm_flow *flow = get_innermost_loop(ctx);
    LLVMBuildBr(ctx->builder, flow->loop_entry_block);
 }
 
-void ac_build_else(struct ac_llvm_context *ctx, int label_id)
+void
+ac_build_else(struct ac_llvm_context *ctx, int label_id)
 {
    struct ac_llvm_flow *current_branch = get_current_flow(ctx);
    LLVMBasicBlockRef endif_block;
@@ -2345,7 +2405,8 @@ void ac_build_else(struct ac_llvm_context *ctx, int label_id)
    current_branch->next_block = endif_block;
 }
 
-void ac_build_endif(struct ac_llvm_context *ctx, int label_id)
+void
+ac_build_endif(struct ac_llvm_context *ctx, int label_id)
 {
    struct ac_llvm_flow *current_branch = get_current_flow(ctx);
 
@@ -2358,7 +2419,8 @@ void ac_build_endif(struct ac_llvm_context *ctx, int label_id)
    ctx->flow->depth--;
 }
 
-void ac_build_endloop(struct ac_llvm_context *ctx, int label_id)
+void
+ac_build_endloop(struct ac_llvm_context *ctx, int label_id)
 {
    struct ac_llvm_flow *current_loop = get_current_flow(ctx);
 
@@ -2371,7 +2433,8 @@ void ac_build_endloop(struct ac_llvm_context *ctx, int label_id)
    ctx->flow->depth--;
 }
 
-void ac_build_ifcc(struct ac_llvm_context *ctx, LLVMValueRef cond, int label_id)
+void
+ac_build_ifcc(struct ac_llvm_context *ctx, LLVMValueRef cond, int label_id)
 {
    struct ac_llvm_flow *flow = push_flow(ctx);
    LLVMBasicBlockRef if_block;
@@ -2383,7 +2446,8 @@ void ac_build_ifcc(struct ac_llvm_context *ctx, LLVMValueRef cond, int label_id)
    LLVMPositionBuilderAtEnd(ctx->builder, if_block);
 }
 
-LLVMValueRef ac_build_alloca_undef(struct ac_llvm_context *ac, LLVMTypeRef type, const char *name)
+LLVMValueRef
+ac_build_alloca_undef(struct ac_llvm_context *ac, LLVMTypeRef type, const char *name)
 {
    LLVMBuilderRef builder = ac->builder;
    LLVMBasicBlockRef current_block = LLVMGetInsertBlock(builder);
@@ -2408,7 +2472,8 @@ LLVMValueRef ac_build_alloca_undef(struct ac_llvm_context *ac, LLVMTypeRef type,
    return res;
 }
 
-LLVMValueRef ac_trim_vector(struct ac_llvm_context *ctx, LLVMValueRef value, unsigned count)
+LLVMValueRef
+ac_trim_vector(struct ac_llvm_context *ctx, LLVMValueRef value, unsigned count)
 {
    unsigned num_components = ac_get_llvm_num_components(value);
    if (count == num_components)
@@ -2428,12 +2493,13 @@ LLVMValueRef ac_trim_vector(struct ac_llvm_context *ctx, LLVMValueRef value, uns
 }
 
 /* If param is i64 and bitwidth <= 32, the return value will be i32. */
-LLVMValueRef ac_unpack_param(struct ac_llvm_context *ctx, LLVMValueRef param, unsigned rshift,
-                             unsigned bitwidth)
+LLVMValueRef
+ac_unpack_param(struct ac_llvm_context *ctx, LLVMValueRef param, unsigned rshift, unsigned bitwidth)
 {
    LLVMValueRef value = param;
    if (rshift)
-      value = LLVMBuildLShr(ctx->builder, value, LLVMConstInt(LLVMTypeOf(param), rshift, false), "");
+      value =
+         LLVMBuildLShr(ctx->builder, value, LLVMConstInt(LLVMTypeOf(param), rshift, false), "");
 
    if (rshift + bitwidth < 32) {
       uint64_t mask = (1ull << bitwidth) - 1;
@@ -2445,8 +2511,9 @@ LLVMValueRef ac_unpack_param(struct ac_llvm_context *ctx, LLVMValueRef param, un
    return value;
 }
 
-static LLVMValueRef _ac_build_readlane(struct ac_llvm_context *ctx, LLVMValueRef src,
-                                       LLVMValueRef lane, bool with_opt_barrier)
+static LLVMValueRef
+_ac_build_readlane(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef lane,
+                   bool with_opt_barrier)
 {
    LLVMTypeRef type = LLVMTypeOf(src);
    LLVMValueRef result;
@@ -2458,20 +2525,21 @@ static LLVMValueRef _ac_build_readlane(struct ac_llvm_context *ctx, LLVMValueRef
    if (lane)
       lane = LLVMBuildZExt(ctx->builder, lane, ctx->i32, "");
 
-   #if LLVM_VERSION_MAJOR >= 19
-   const char *intr_name = lane == NULL ? "llvm.amdgcn.readfirstlane.i32" : "llvm.amdgcn.readlane.i32";
-   #else
+#if LLVM_VERSION_MAJOR >= 19
+   const char *intr_name =
+      lane == NULL ? "llvm.amdgcn.readfirstlane.i32" : "llvm.amdgcn.readlane.i32";
+#else
    const char *intr_name = lane == NULL ? "llvm.amdgcn.readfirstlane" : "llvm.amdgcn.readlane";
-   #endif
-   result =
-      ac_build_intrinsic(ctx, intr_name,
-                         ctx->i32, (LLVMValueRef[]){src, lane}, lane == NULL ? 1 : 2, 0);
+#endif
+   result = ac_build_intrinsic(ctx, intr_name, ctx->i32, (LLVMValueRef[]){src, lane},
+                               lane == NULL ? 1 : 2, 0);
 
    return LLVMBuildTrunc(ctx->builder, result, type, "");
 }
 
-static LLVMValueRef ac_build_readlane_common(struct ac_llvm_context *ctx, LLVMValueRef src,
-                                             LLVMValueRef lane, bool with_opt_barrier)
+static LLVMValueRef
+ac_build_readlane_common(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef lane,
+                         bool with_opt_barrier)
 {
    LLVMTypeRef src_type = LLVMTypeOf(src);
    src = ac_to_integer(ctx, src);
@@ -2502,26 +2570,29 @@ static LLVMValueRef ac_build_readlane_common(struct ac_llvm_context *ctx, LLVMVa
    return LLVMBuildBitCast(ctx->builder, ret, src_type, "");
 }
 
-LLVMValueRef ac_build_readlane_no_opt_barrier(struct ac_llvm_context *ctx, LLVMValueRef src,
-                                              LLVMValueRef lane)
+LLVMValueRef
+ac_build_readlane_no_opt_barrier(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef lane)
 {
    return ac_build_readlane_common(ctx, src, lane, false);
 }
 
-LLVMValueRef ac_build_readlane(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef lane)
+LLVMValueRef
+ac_build_readlane(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef lane)
 {
    return ac_build_readlane_common(ctx, src, lane, true);
 }
 
-LLVMValueRef ac_build_writelane(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef value,
-                                LLVMValueRef lane)
+LLVMValueRef
+ac_build_writelane(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef value,
+                   LLVMValueRef lane)
 {
-   const char *intr_name = LLVM_VERSION_MAJOR >= 19 ? "llvm.amdgcn.writelane.i32" : "llvm.amdgcn.writelane";
-   return ac_build_intrinsic(ctx, intr_name, ctx->i32,
-                             (LLVMValueRef[]){value, lane, src}, 3, 0);
+   const char *intr_name =
+      LLVM_VERSION_MAJOR >= 19 ? "llvm.amdgcn.writelane.i32" : "llvm.amdgcn.writelane";
+   return ac_build_intrinsic(ctx, intr_name, ctx->i32, (LLVMValueRef[]){value, lane, src}, 3, 0);
 }
 
-LLVMValueRef ac_build_mbcnt_add(struct ac_llvm_context *ctx, LLVMValueRef mask, LLVMValueRef add)
+LLVMValueRef
+ac_build_mbcnt_add(struct ac_llvm_context *ctx, LLVMValueRef mask, LLVMValueRef add)
 {
    LLVMValueRef val;
 
@@ -2529,16 +2600,16 @@ LLVMValueRef ac_build_mbcnt_add(struct ac_llvm_context *ctx, LLVMValueRef mask, 
       if (LLVMTypeOf(mask) == ctx->i64)
          mask = LLVMBuildTrunc(ctx->builder, mask, ctx->i32, "");
 
-      val = ac_build_intrinsic(ctx, "llvm.amdgcn.mbcnt.lo", ctx->i32,
-                               (LLVMValueRef[]){mask, add}, 2, 0);
+      val = ac_build_intrinsic(ctx, "llvm.amdgcn.mbcnt.lo", ctx->i32, (LLVMValueRef[]){mask, add},
+                               2, 0);
    } else {
       LLVMValueRef mask_vec = LLVMBuildBitCast(ctx->builder, mask, ctx->v2i32, "");
       LLVMValueRef mask_lo = LLVMBuildExtractElement(ctx->builder, mask_vec, ctx->i32_0, "");
       LLVMValueRef mask_hi = LLVMBuildExtractElement(ctx->builder, mask_vec, ctx->i32_1, "");
       val = ac_build_intrinsic(ctx, "llvm.amdgcn.mbcnt.lo", ctx->i32,
                                (LLVMValueRef[]){mask_lo, add}, 2, 0);
-      val = ac_build_intrinsic(ctx, "llvm.amdgcn.mbcnt.hi", ctx->i32, (LLVMValueRef[]){mask_hi, val},
-                               2, 0);
+      val = ac_build_intrinsic(ctx, "llvm.amdgcn.mbcnt.hi", ctx->i32,
+                               (LLVMValueRef[]){mask_hi, val}, 2, 0);
    }
 
    if (add == ctx->i32_0)
@@ -2547,13 +2618,13 @@ LLVMValueRef ac_build_mbcnt_add(struct ac_llvm_context *ctx, LLVMValueRef mask, 
    return val;
 }
 
-LLVMValueRef ac_build_mbcnt(struct ac_llvm_context *ctx, LLVMValueRef mask)
+LLVMValueRef
+ac_build_mbcnt(struct ac_llvm_context *ctx, LLVMValueRef mask)
 {
    return ac_build_mbcnt_add(ctx, mask, ctx->i32_0);
 }
 
-enum dpp_ctrl
-{
+enum dpp_ctrl {
    _dpp_quad_perm = 0x000,
    _dpp_row_sl = 0x100,
    _dpp_row_sr = 0x110,
@@ -2568,22 +2639,24 @@ enum dpp_ctrl
    dpp_row_bcast31 = 0x143
 };
 
-static inline enum dpp_ctrl dpp_quad_perm(unsigned lane0, unsigned lane1, unsigned lane2,
-                                          unsigned lane3)
+static inline enum dpp_ctrl
+dpp_quad_perm(unsigned lane0, unsigned lane1, unsigned lane2, unsigned lane3)
 {
    assert(lane0 < 4 && lane1 < 4 && lane2 < 4 && lane3 < 4);
    return _dpp_quad_perm | lane0 | (lane1 << 2) | (lane2 << 4) | (lane3 << 6);
 }
 
-static inline enum dpp_ctrl dpp_row_sr(unsigned amount)
+static inline enum dpp_ctrl
+dpp_row_sr(unsigned amount)
 {
    assert(amount > 0 && amount < 16);
    return _dpp_row_sr | amount;
 }
 
-static LLVMValueRef _ac_build_dpp(struct ac_llvm_context *ctx, LLVMValueRef old, LLVMValueRef src,
-                                  enum dpp_ctrl dpp_ctrl, unsigned row_mask, unsigned bank_mask,
-                                  bool bound_ctrl, bool use_wqm)
+static LLVMValueRef
+_ac_build_dpp(struct ac_llvm_context *ctx, LLVMValueRef old, LLVMValueRef src,
+              enum dpp_ctrl dpp_ctrl, unsigned row_mask, unsigned bank_mask, bool bound_ctrl,
+              bool use_wqm)
 {
    LLVMTypeRef type = LLVMTypeOf(src);
    LLVMValueRef res;
@@ -2608,9 +2681,10 @@ static LLVMValueRef _ac_build_dpp(struct ac_llvm_context *ctx, LLVMValueRef old,
    return LLVMBuildTrunc(ctx->builder, res, type, "");
 }
 
-static LLVMValueRef ac_build_dpp(struct ac_llvm_context *ctx, LLVMValueRef old, LLVMValueRef src,
-                                 enum dpp_ctrl dpp_ctrl, unsigned row_mask, unsigned bank_mask,
-                                 bool bound_ctrl, bool use_wqm)
+static LLVMValueRef
+ac_build_dpp(struct ac_llvm_context *ctx, LLVMValueRef old, LLVMValueRef src,
+             enum dpp_ctrl dpp_ctrl, unsigned row_mask, unsigned bank_mask, bool bound_ctrl,
+             bool use_wqm)
 {
    LLVMTypeRef src_type = LLVMTypeOf(src);
    src = ac_to_integer(ctx, src);
@@ -2641,8 +2715,9 @@ static LLVMValueRef ac_build_dpp(struct ac_llvm_context *ctx, LLVMValueRef old, 
    return LLVMBuildBitCast(ctx->builder, ret, src_type, "");
 }
 
-static LLVMValueRef _ac_build_permlane16(struct ac_llvm_context *ctx, LLVMValueRef src,
-                                         uint64_t sel, bool exchange_rows, bool bound_ctrl)
+static LLVMValueRef
+_ac_build_permlane16(struct ac_llvm_context *ctx, LLVMValueRef src, uint64_t sel,
+                     bool exchange_rows, bool bound_ctrl)
 {
    LLVMTypeRef type = LLVMTypeOf(src);
    LLVMValueRef result;
@@ -2658,20 +2733,20 @@ static LLVMValueRef _ac_build_permlane16(struct ac_llvm_context *ctx, LLVMValueR
       bound_ctrl ? ctx->i1true : ctx->i1false,
    };
 
-   #if LLVM_VERSION_MAJOR >= 19
-   const char *intr_name = exchange_rows ? "llvm.amdgcn.permlanex16.i32" : "llvm.amdgcn.permlane16.i32";
-   #else
+#if LLVM_VERSION_MAJOR >= 19
+   const char *intr_name =
+      exchange_rows ? "llvm.amdgcn.permlanex16.i32" : "llvm.amdgcn.permlane16.i32";
+#else
    const char *intr_name = exchange_rows ? "llvm.amdgcn.permlanex16" : "llvm.amdgcn.permlane16";
-   #endif
-   result =
-      ac_build_intrinsic(ctx, intr_name,
-                         ctx->i32, args, 6, 0);
+#endif
+   result = ac_build_intrinsic(ctx, intr_name, ctx->i32, args, 6, 0);
 
    return LLVMBuildTrunc(ctx->builder, result, type, "");
 }
 
-static LLVMValueRef ac_build_permlane16(struct ac_llvm_context *ctx, LLVMValueRef src, uint64_t sel,
-                                        bool exchange_rows, bool bound_ctrl)
+static LLVMValueRef
+ac_build_permlane16(struct ac_llvm_context *ctx, LLVMValueRef src, uint64_t sel, bool exchange_rows,
+                    bool bound_ctrl)
 {
    LLVMTypeRef src_type = LLVMTypeOf(src);
    src = ac_to_integer(ctx, src);
@@ -2694,14 +2769,15 @@ static LLVMValueRef ac_build_permlane16(struct ac_llvm_context *ctx, LLVMValueRe
    return LLVMBuildBitCast(ctx->builder, ret, src_type, "");
 }
 
-static inline unsigned ds_pattern_bitmode(unsigned and_mask, unsigned or_mask, unsigned xor_mask)
+static inline unsigned
+ds_pattern_bitmode(unsigned and_mask, unsigned or_mask, unsigned xor_mask)
 {
    assert(and_mask < 32 && or_mask < 32 && xor_mask < 32);
    return and_mask | (or_mask << 5) | (xor_mask << 10);
 }
 
-static LLVMValueRef _ac_build_ds_swizzle(struct ac_llvm_context *ctx, LLVMValueRef src,
-                                         unsigned mask)
+static LLVMValueRef
+_ac_build_ds_swizzle(struct ac_llvm_context *ctx, LLVMValueRef src, unsigned mask)
 {
    LLVMTypeRef src_type = LLVMTypeOf(src);
    LLVMValueRef ret;
@@ -2709,13 +2785,13 @@ static LLVMValueRef _ac_build_ds_swizzle(struct ac_llvm_context *ctx, LLVMValueR
    src = LLVMBuildZExt(ctx->builder, src, ctx->i32, "");
 
    ret = ac_build_intrinsic(ctx, "llvm.amdgcn.ds.swizzle", ctx->i32,
-                            (LLVMValueRef[]){src, LLVMConstInt(ctx->i32, mask, 0)}, 2,
-                            0);
+                            (LLVMValueRef[]){src, LLVMConstInt(ctx->i32, mask, 0)}, 2, 0);
 
    return LLVMBuildTrunc(ctx->builder, ret, src_type, "");
 }
 
-LLVMValueRef ac_build_ds_swizzle(struct ac_llvm_context *ctx, LLVMValueRef src, unsigned mask)
+LLVMValueRef
+ac_build_ds_swizzle(struct ac_llvm_context *ctx, LLVMValueRef src, unsigned mask)
 {
    LLVMTypeRef src_type = LLVMTypeOf(src);
    src = ac_to_integer(ctx, src);
@@ -2738,7 +2814,8 @@ LLVMValueRef ac_build_ds_swizzle(struct ac_llvm_context *ctx, LLVMValueRef src, 
    return LLVMBuildBitCast(ctx->builder, ret, src_type, "");
 }
 
-static LLVMValueRef ac_build_mode(struct ac_llvm_context *ctx, LLVMValueRef src, const char *mode)
+static LLVMValueRef
+ac_build_mode(struct ac_llvm_context *ctx, LLVMValueRef src, const char *mode)
 {
    LLVMTypeRef src_type = LLVMTypeOf(src);
    unsigned bitsize = ac_get_elem_bits(ctx, src_type);
@@ -2760,18 +2837,20 @@ static LLVMValueRef ac_build_mode(struct ac_llvm_context *ctx, LLVMValueRef src,
    return LLVMBuildBitCast(ctx->builder, ret, src_type, "");
 }
 
-static LLVMValueRef ac_build_wwm(struct ac_llvm_context *ctx, LLVMValueRef src)
+static LLVMValueRef
+ac_build_wwm(struct ac_llvm_context *ctx, LLVMValueRef src)
 {
    return ac_build_mode(ctx, src, "wwm");
 }
 
-LLVMValueRef ac_build_wqm(struct ac_llvm_context *ctx, LLVMValueRef src)
+LLVMValueRef
+ac_build_wqm(struct ac_llvm_context *ctx, LLVMValueRef src)
 {
    return ac_build_mode(ctx, src, "wqm");
 }
 
-static LLVMValueRef ac_build_set_inactive(struct ac_llvm_context *ctx, LLVMValueRef src,
-                                          LLVMValueRef inactive)
+static LLVMValueRef
+ac_build_set_inactive(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef inactive)
 {
    char name[33], type[8];
    LLVMTypeRef src_type = LLVMTypeOf(src);
@@ -2794,8 +2873,8 @@ static LLVMValueRef ac_build_set_inactive(struct ac_llvm_context *ctx, LLVMValue
    return ret;
 }
 
-static LLVMValueRef get_reduction_identity(struct ac_llvm_context *ctx, nir_op op,
-                                           unsigned type_size)
+static LLVMValueRef
+get_reduction_identity(struct ac_llvm_context *ctx, nir_op op, unsigned type_size)
 {
 
    if (type_size == 0) {
@@ -2927,8 +3006,8 @@ static LLVMValueRef get_reduction_identity(struct ac_llvm_context *ctx, nir_op o
    }
 }
 
-static LLVMValueRef ac_build_alu_op(struct ac_llvm_context *ctx, LLVMValueRef lhs, LLVMValueRef rhs,
-                                    nir_op op)
+static LLVMValueRef
+ac_build_alu_op(struct ac_llvm_context *ctx, LLVMValueRef lhs, LLVMValueRef rhs, nir_op op)
 {
    bool _64bit = ac_get_type_size(LLVMTypeOf(lhs)) == 8;
    bool _32bit = ac_get_type_size(LLVMTypeOf(lhs)) == 4;
@@ -2948,9 +3027,14 @@ static LLVMValueRef ac_build_alu_op(struct ac_llvm_context *ctx, LLVMValueRef lh
       return LLVMBuildSelect(ctx->builder, LLVMBuildICmp(ctx->builder, LLVMIntULT, lhs, rhs, ""),
                              lhs, rhs, "");
    case nir_op_fmin:
-      return ac_build_intrinsic(
-         ctx, _64bit ? "llvm.minnum.f64" : _32bit ? "llvm.minnum.f32" : "llvm.minnum.f16",
-         _64bit ? ctx->f64 : _32bit ? ctx->f32 : ctx->f16, (LLVMValueRef[]){lhs, rhs}, 2, 0);
+      return ac_build_intrinsic(ctx,
+                                _64bit   ? "llvm.minnum.f64"
+                                : _32bit ? "llvm.minnum.f32"
+                                         : "llvm.minnum.f16",
+                                _64bit   ? ctx->f64
+                                : _32bit ? ctx->f32
+                                         : ctx->f16,
+                                (LLVMValueRef[]){lhs, rhs}, 2, 0);
    case nir_op_imax:
       return LLVMBuildSelect(ctx->builder, LLVMBuildICmp(ctx->builder, LLVMIntSGT, lhs, rhs, ""),
                              lhs, rhs, "");
@@ -2958,9 +3042,14 @@ static LLVMValueRef ac_build_alu_op(struct ac_llvm_context *ctx, LLVMValueRef lh
       return LLVMBuildSelect(ctx->builder, LLVMBuildICmp(ctx->builder, LLVMIntUGT, lhs, rhs, ""),
                              lhs, rhs, "");
    case nir_op_fmax:
-      return ac_build_intrinsic(
-         ctx, _64bit ? "llvm.maxnum.f64" : _32bit ? "llvm.maxnum.f32" : "llvm.maxnum.f16",
-         _64bit ? ctx->f64 : _32bit ? ctx->f32 : ctx->f16, (LLVMValueRef[]){lhs, rhs}, 2, 0);
+      return ac_build_intrinsic(ctx,
+                                _64bit   ? "llvm.maxnum.f64"
+                                : _32bit ? "llvm.maxnum.f32"
+                                         : "llvm.maxnum.f16",
+                                _64bit   ? ctx->f64
+                                : _32bit ? ctx->f32
+                                         : ctx->f16,
+                                (LLVMValueRef[]){lhs, rhs}, 2, 0);
    case nir_op_iand:
       return LLVMBuildAnd(ctx->builder, lhs, rhs, "");
    case nir_op_ior:
@@ -2979,8 +3068,9 @@ static LLVMValueRef ac_build_alu_op(struct ac_llvm_context *ctx, LLVMValueRef lh
  *     prefix of this many threads
  * \return src, shifted 1 lane up, and identity shifted into lane 0.
  */
-static LLVMValueRef ac_wavefront_shift_right_1(struct ac_llvm_context *ctx, LLVMValueRef src,
-                                               LLVMValueRef identity, unsigned maxprefix)
+static LLVMValueRef
+ac_wavefront_shift_right_1(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef identity,
+                           unsigned maxprefix)
 {
    if (ctx->gfx_level >= GFX10) {
       /* wavefront shift_right by 1 on GFX10 (emulate dpp_wf_sr1) */
@@ -3046,8 +3136,9 @@ static LLVMValueRef ac_wavefront_shift_right_1(struct ac_llvm_context *ctx, LLVM
  * \param maxprefix specifies that the result only needs to be correct for a
  *     prefix of this many threads
  */
-static LLVMValueRef ac_build_scan(struct ac_llvm_context *ctx, nir_op op, LLVMValueRef src,
-                                  LLVMValueRef identity, unsigned maxprefix, bool inclusive)
+static LLVMValueRef
+ac_build_scan(struct ac_llvm_context *ctx, nir_op op, LLVMValueRef src, LLVMValueRef identity,
+              unsigned maxprefix, bool inclusive)
 {
    LLVMValueRef result, tmp;
 
@@ -3157,7 +3248,8 @@ static LLVMValueRef ac_build_scan(struct ac_llvm_context *ctx, nir_op op, LLVMVa
    return result;
 }
 
-LLVMValueRef ac_build_inclusive_scan(struct ac_llvm_context *ctx, LLVMValueRef src, nir_op op)
+LLVMValueRef
+ac_build_inclusive_scan(struct ac_llvm_context *ctx, LLVMValueRef src, nir_op op)
 {
    LLVMValueRef result;
 
@@ -3179,7 +3271,8 @@ LLVMValueRef ac_build_inclusive_scan(struct ac_llvm_context *ctx, LLVMValueRef s
    return ac_build_wwm(ctx, result);
 }
 
-LLVMValueRef ac_build_exclusive_scan(struct ac_llvm_context *ctx, LLVMValueRef src, nir_op op)
+LLVMValueRef
+ac_build_exclusive_scan(struct ac_llvm_context *ctx, LLVMValueRef src, nir_op op)
 {
    LLVMValueRef result;
 
@@ -3198,8 +3291,8 @@ LLVMValueRef ac_build_exclusive_scan(struct ac_llvm_context *ctx, LLVMValueRef s
    return ac_build_wwm(ctx, result);
 }
 
-LLVMValueRef ac_build_reduce(struct ac_llvm_context *ctx, LLVMValueRef src, nir_op op,
-                             unsigned cluster_size)
+LLVMValueRef
+ac_build_reduce(struct ac_llvm_context *ctx, LLVMValueRef src, nir_op op, unsigned cluster_size)
 {
    if (cluster_size == 1)
       return src;
@@ -3263,8 +3356,9 @@ LLVMValueRef ac_build_reduce(struct ac_llvm_context *ctx, LLVMValueRef src, nir_
    }
 }
 
-static void _ac_build_dual_src_blend_swizzle(struct ac_llvm_context *ctx,
-                                             LLVMValueRef *arg0, LLVMValueRef *arg1)
+static void
+_ac_build_dual_src_blend_swizzle(struct ac_llvm_context *ctx, LLVMValueRef *arg0,
+                                 LLVMValueRef *arg1)
 {
    LLVMValueRef tid;
    LLVMValueRef src0, src1;
@@ -3278,13 +3372,11 @@ static void _ac_build_dual_src_blend_swizzle(struct ac_llvm_context *ctx,
    /* swap odd,even lanes of arg_0*/
    params[0] = src0;
    params[1] = LLVMConstInt(ctx->i32, 0xde54c1, 0);
-   src0 = ac_build_intrinsic(ctx, "llvm.amdgcn.mov.dpp8.i32",
-                             ctx->i32, params, 2, 0);
+   src0 = ac_build_intrinsic(ctx, "llvm.amdgcn.mov.dpp8.i32", ctx->i32, params, 2, 0);
 
    /* swap even lanes between arg_0 and arg_1 */
    tid = ac_get_thread_id(ctx);
-   is_even = LLVMBuildICmp(ctx->builder, LLVMIntEQ,
-                           LLVMBuildAnd(ctx->builder, tid, ctx->i32_1, ""),
+   is_even = LLVMBuildICmp(ctx->builder, LLVMIntEQ, LLVMBuildAnd(ctx->builder, tid, ctx->i32_1, ""),
                            ctx->i32_0, "");
    tmp0 = src0;
    src0 = LLVMBuildSelect(ctx->builder, is_even, src1, src0, "");
@@ -3293,16 +3385,15 @@ static void _ac_build_dual_src_blend_swizzle(struct ac_llvm_context *ctx,
    /* swap odd,even lanes again for arg_0*/
    params[0] = src0;
    params[1] = LLVMConstInt(ctx->i32, 0xde54c1, 0);
-   src0 = ac_build_intrinsic(ctx, "llvm.amdgcn.mov.dpp8.i32",
-                             ctx->i32, params, 2, 0);
+   src0 = ac_build_intrinsic(ctx, "llvm.amdgcn.mov.dpp8.i32", ctx->i32, params, 2, 0);
 
    *arg0 = src0;
    *arg1 = src1;
 }
 
-void ac_build_dual_src_blend_swizzle(struct ac_llvm_context *ctx,
-                                     struct ac_export_args *mrt0,
-                                     struct ac_export_args *mrt1)
+void
+ac_build_dual_src_blend_swizzle(struct ac_llvm_context *ctx, struct ac_export_args *mrt0,
+                                struct ac_export_args *mrt1)
 {
    assert(ctx->gfx_level >= GFX11);
    assert(mrt0->enabled_channels == mrt1->enabled_channels);
@@ -3313,9 +3404,9 @@ void ac_build_dual_src_blend_swizzle(struct ac_llvm_context *ctx,
    }
 }
 
-LLVMValueRef ac_build_quad_swizzle(struct ac_llvm_context *ctx, LLVMValueRef src, unsigned lane0,
-                                   unsigned lane1, unsigned lane2, unsigned lane3,
-                                   bool use_wqm)
+LLVMValueRef
+ac_build_quad_swizzle(struct ac_llvm_context *ctx, LLVMValueRef src, unsigned lane0, unsigned lane1,
+                      unsigned lane2, unsigned lane3, bool use_wqm)
 {
    unsigned mask = dpp_quad_perm(lane0, lane1, lane2, lane3);
    if (ctx->gfx_level >= GFX8) {
@@ -3325,7 +3416,8 @@ LLVMValueRef ac_build_quad_swizzle(struct ac_llvm_context *ctx, LLVMValueRef src
    }
 }
 
-LLVMValueRef ac_build_shuffle(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef index)
+LLVMValueRef
+ac_build_shuffle(struct ac_llvm_context *ctx, LLVMValueRef src, LLVMValueRef index)
 {
    LLVMTypeRef type = LLVMTypeOf(src);
    LLVMValueRef result;
@@ -3333,12 +3425,13 @@ LLVMValueRef ac_build_shuffle(struct ac_llvm_context *ctx, LLVMValueRef src, LLV
    index = LLVMBuildMul(ctx->builder, index, LLVMConstInt(ctx->i32, 4, 0), "");
    src = LLVMBuildZExt(ctx->builder, src, ctx->i32, "");
 
-   result =
-      ac_build_intrinsic(ctx, "llvm.amdgcn.ds.bpermute", ctx->i32, (LLVMValueRef[]){index, src}, 2, 0);
+   result = ac_build_intrinsic(ctx, "llvm.amdgcn.ds.bpermute", ctx->i32,
+                               (LLVMValueRef[]){index, src}, 2, 0);
    return LLVMBuildTrunc(ctx->builder, result, type, "");
 }
 
-LLVMValueRef ac_build_frexp_exp(struct ac_llvm_context *ctx, LLVMValueRef src0, unsigned bitsize)
+LLVMValueRef
+ac_build_frexp_exp(struct ac_llvm_context *ctx, LLVMValueRef src0, unsigned bitsize)
 {
    LLVMTypeRef type;
    char *intr;
@@ -3359,7 +3452,8 @@ LLVMValueRef ac_build_frexp_exp(struct ac_llvm_context *ctx, LLVMValueRef src0, 
    };
    return ac_build_intrinsic(ctx, intr, type, params, 1, 0);
 }
-LLVMValueRef ac_build_frexp_mant(struct ac_llvm_context *ctx, LLVMValueRef src0, unsigned bitsize)
+LLVMValueRef
+ac_build_frexp_mant(struct ac_llvm_context *ctx, LLVMValueRef src0, unsigned bitsize)
 {
    LLVMTypeRef type;
    char *intr;
@@ -3381,7 +3475,8 @@ LLVMValueRef ac_build_frexp_mant(struct ac_llvm_context *ctx, LLVMValueRef src0,
    return ac_build_intrinsic(ctx, intr, type, params, 1, 0);
 }
 
-LLVMValueRef ac_build_canonicalize(struct ac_llvm_context *ctx, LLVMValueRef src0, unsigned bitsize)
+LLVMValueRef
+ac_build_canonicalize(struct ac_llvm_context *ctx, LLVMValueRef src0, unsigned bitsize)
 {
    LLVMTypeRef type;
    char *intr;
@@ -3403,24 +3498,27 @@ LLVMValueRef ac_build_canonicalize(struct ac_llvm_context *ctx, LLVMValueRef src
    return ac_build_intrinsic(ctx, intr, type, params, 1, 0);
 }
 
-LLVMValueRef ac_build_load_helper_invocation(struct ac_llvm_context *ctx)
+LLVMValueRef
+ac_build_load_helper_invocation(struct ac_llvm_context *ctx)
 {
    LLVMValueRef result = ac_build_intrinsic(ctx, "llvm.amdgcn.live.mask", ctx->i1, NULL, 0, 0);
 
    return LLVMBuildNot(ctx->builder, result, "");
 }
 
-LLVMValueRef ac_build_call(struct ac_llvm_context *ctx, LLVMTypeRef fn_type, LLVMValueRef func, LLVMValueRef *args,
-                           unsigned num_args)
+LLVMValueRef
+ac_build_call(struct ac_llvm_context *ctx, LLVMTypeRef fn_type, LLVMValueRef func,
+              LLVMValueRef *args, unsigned num_args)
 {
    LLVMValueRef ret = LLVMBuildCall2(ctx->builder, fn_type, func, args, num_args, "");
    LLVMSetInstructionCallConv(ret, LLVMGetFunctionCallConv(func));
    return ret;
 }
 
-void ac_export_mrt_z(struct ac_llvm_context *ctx, LLVMValueRef depth, LLVMValueRef stencil,
-                     LLVMValueRef samplemask, LLVMValueRef mrt0_alpha, bool is_last,
-                     struct ac_export_args *args)
+void
+ac_export_mrt_z(struct ac_llvm_context *ctx, LLVMValueRef depth, LLVMValueRef stencil,
+                LLVMValueRef samplemask, LLVMValueRef mrt0_alpha, bool is_last,
+                struct ac_export_args *args)
 {
    unsigned mask = 0;
    unsigned format = ac_get_spi_shader_z_format(depth != NULL, stencil != NULL, samplemask != NULL,
@@ -3466,8 +3564,7 @@ void ac_export_mrt_z(struct ac_llvm_context *ctx, LLVMValueRef depth, LLVMValueR
          mask |= 0x1;
       }
       if (stencil) {
-         assert(format == V_028710_SPI_SHADER_32_GR ||
-                format == V_028710_SPI_SHADER_32_ABGR);
+         assert(format == V_028710_SPI_SHADER_32_GR || format == V_028710_SPI_SHADER_32_ABGR);
          args->out[1] = stencil;
          mask |= 0x2;
       }
@@ -3477,8 +3574,7 @@ void ac_export_mrt_z(struct ac_llvm_context *ctx, LLVMValueRef depth, LLVMValueR
          mask |= 0x4;
       }
       if (mrt0_alpha) {
-         assert(format == V_028710_SPI_SHADER_32_AR ||
-                format == V_028710_SPI_SHADER_32_ABGR);
+         assert(format == V_028710_SPI_SHADER_32_AR || format == V_028710_SPI_SHADER_32_ABGR);
          if (format == V_028710_SPI_SHADER_32_AR && ctx->gfx_level >= GFX10) {
             args->out[1] = mrt0_alpha;
             mask |= 0x2;
@@ -3493,16 +3589,17 @@ void ac_export_mrt_z(struct ac_llvm_context *ctx, LLVMValueRef depth, LLVMValueR
    args->enabled_channels = mask;
 }
 
-static LLVMTypeRef arg_llvm_type(enum ac_arg_type type, unsigned size, struct ac_llvm_context *ctx)
+static LLVMTypeRef
+arg_llvm_type(enum ac_arg_type type, unsigned size, struct ac_llvm_context *ctx)
 {
    switch (type) {
-      case AC_ARG_VALUE:
-         return size == 1 ? ctx->i32 : LLVMVectorType(ctx->i32, size);
-      case AC_ARG_CONST_ADDR:
-         break;
-      default:
-         assert(false);
-         return NULL;
+   case AC_ARG_VALUE:
+      return size == 1 ? ctx->i32 : LLVMVectorType(ctx->i32, size);
+   case AC_ARG_CONST_ADDR:
+      break;
+   default:
+      assert(false);
+      return NULL;
    }
 
    if (size == 1) {
@@ -3513,9 +3610,10 @@ static LLVMTypeRef arg_llvm_type(enum ac_arg_type type, unsigned size, struct ac
    }
 }
 
-struct ac_llvm_pointer ac_build_main(const struct ac_shader_args *args, struct ac_llvm_context *ctx,
-                           enum ac_llvm_calling_convention convention, const char *name,
-                           LLVMTypeRef ret_type, LLVMModuleRef module)
+struct ac_llvm_pointer
+ac_build_main(const struct ac_shader_args *args, struct ac_llvm_context *ctx,
+              enum ac_llvm_calling_convention convention, const char *name, LLVMTypeRef ret_type,
+              LLVMModuleRef module)
 {
    LLVMTypeRef arg_types[AC_MAX_ARGS];
    enum ac_arg_regfile arg_regfiles[AC_MAX_ARGS];
@@ -3558,29 +3656,23 @@ struct ac_llvm_pointer ac_build_main(const struct ac_shader_args *args, struct a
    }
 
    if (implicit_ring_offsets) {
-      ctx->ring_offsets =
-         ac_build_intrinsic(ctx, "llvm.amdgcn.implicit.buffer.ptr",
-                            LLVMPointerTypeInContext(ctx->context, AC_ADDR_SPACE_CONST), NULL, 0, 0);
+      ctx->ring_offsets = ac_build_intrinsic(
+         ctx, "llvm.amdgcn.implicit.buffer.ptr",
+         LLVMPointerTypeInContext(ctx->context, AC_ADDR_SPACE_CONST), NULL, 0, 0);
    }
 
-   ctx->main_function = (struct ac_llvm_pointer) {
-      .value = main_function,
-      .pointee_type = main_function_type
-   };
+   ctx->main_function =
+      (struct ac_llvm_pointer){.value = main_function, .pointee_type = main_function_type};
 
    /* Enable denormals for FP16 and FP64, disable denormals for FP32 */
 #if LLVM_VERSION_MAJOR >= 23
-   LLVMAttributeRef fpenv_attr = LLVMCreateDenormalFPEnvAttribute(ctx->context,
-                                    LLVMDenormalModeKindIEEE,
-                                    LLVMDenormalModeKindIEEE,
-                                    LLVMDenormalModeKindPreserveSign,
-                                    LLVMDenormalModeKindPreserveSign);
+   LLVMAttributeRef fpenv_attr = LLVMCreateDenormalFPEnvAttribute(
+      ctx->context, LLVMDenormalModeKindIEEE, LLVMDenormalModeKindIEEE,
+      LLVMDenormalModeKindPreserveSign, LLVMDenormalModeKindPreserveSign);
 
-   LLVMAddAttributeAtIndex(main_function, LLVMAttributeFunctionIndex,
-                           fpenv_attr);
+   LLVMAddAttributeAtIndex(main_function, LLVMAttributeFunctionIndex, fpenv_attr);
 #else
-   LLVMAddTargetDependentFunctionAttr(main_function, "denormal-fp-math",
-                                      "ieee,ieee");
+   LLVMAddTargetDependentFunctionAttr(main_function, "denormal-fp-math", "ieee,ieee");
    LLVMAddTargetDependentFunctionAttr(main_function, "denormal-fp-math-f32",
                                       "preserve-sign,preserve-sign");
 #endif
@@ -3595,7 +3687,8 @@ struct ac_llvm_pointer ac_build_main(const struct ac_shader_args *args, struct a
    return ctx->main_function;
 }
 
-LLVMValueRef ac_build_is_inf_or_nan(struct ac_llvm_context *ctx, LLVMValueRef a)
+LLVMValueRef
+ac_build_is_inf_or_nan(struct ac_llvm_context *ctx, LLVMValueRef a)
 {
    LLVMValueRef args[2] = {
       a,
@@ -3604,7 +3697,8 @@ LLVMValueRef ac_build_is_inf_or_nan(struct ac_llvm_context *ctx, LLVMValueRef a)
    return ac_build_intrinsic(ctx, "llvm.amdgcn.class.f32", ctx->i1, args, 2, 0);
 }
 
-LLVMValueRef ac_get_arg(struct ac_llvm_context *ctx, struct ac_arg arg)
+LLVMValueRef
+ac_get_arg(struct ac_llvm_context *ctx, struct ac_arg arg)
 {
    assert(arg.used);
    if (arg.arg_index == ctx->ring_offsets_index)

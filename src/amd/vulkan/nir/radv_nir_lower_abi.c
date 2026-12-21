@@ -13,7 +13,7 @@
 #include "radv_shader_args.h"
 #include "radv_shader_graphics.h"
 
-#define GET_SGPR_FIELD_NIR(arg, field)                                                                                 \
+#define GET_SGPR_FIELD_NIR(arg, field)                                                             \
    ac_nir_unpack_arg(b, &s->args->ac, arg, field##__SHIFT, util_bitcount(field##__MASK))
 
 typedef struct {
@@ -28,11 +28,12 @@ typedef struct {
 static nir_def *
 load_ring(nir_builder *b, unsigned ring, lower_abi_state *s)
 {
-   struct ac_arg arg =
-      b->shader->info.stage == MESA_SHADER_TASK ? s->args->task_ring_offsets : s->args->ac.ring_offsets;
+   struct ac_arg arg = b->shader->info.stage == MESA_SHADER_TASK ? s->args->task_ring_offsets
+                                                                 : s->args->ac.ring_offsets;
 
    nir_def *ring_offsets = ac_nir_load_arg(b, &s->args->ac, arg);
-   ring_offsets = nir_pack_64_2x32_split(b, nir_channel(b, ring_offsets, 0), nir_channel(b, ring_offsets, 1));
+   ring_offsets =
+      nir_pack_64_2x32_split(b, nir_channel(b, ring_offsets, 0), nir_channel(b, ring_offsets, 1));
    return ac_nir_load_smem(b, 4, ring_offsets, nir_imm_int(b, ring * 16u), 4, ACCESS_CAN_SPECULATE);
 }
 
@@ -79,22 +80,25 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       if (s->info->num_tess_patches) {
          replacement = nir_imm_int(b, s->info->num_tess_patches);
       } else {
-         replacement = GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout, TCS_OFFCHIP_LAYOUT_NUM_PATCHES);
+         replacement =
+            GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout, TCS_OFFCHIP_LAYOUT_NUM_PATCHES);
       }
       break;
    case nir_intrinsic_load_tcs_tess_levels_to_tes_amd:
       if (s->info->outputs_linked) {
          replacement = nir_imm_bool(b, s->info->tcs.tes_reads_tess_factors);
       } else {
-         replacement =
-            nir_ine_imm(b, GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout, TCS_OFFCHIP_LAYOUT_TES_READS_TF), 0);
+         replacement = nir_ine_imm(
+            b, GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout, TCS_OFFCHIP_LAYOUT_TES_READS_TF),
+            0);
       }
       break;
    case nir_intrinsic_load_tcs_primitive_mode_amd:
       if (s->info->outputs_linked) {
          replacement = nir_imm_int(b, s->info->tes._primitive_mode);
       } else {
-         replacement = GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout, TCS_OFFCHIP_LAYOUT_PRIMITIVE_MODE);
+         replacement =
+            GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout, TCS_OFFCHIP_LAYOUT_PRIMITIVE_MODE);
       }
       break;
    case nir_intrinsic_load_ring_esgs_amd:
@@ -110,7 +114,8 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       replacement = load_ring(b, RING_PS_ATTR, s);
 
       /* Note, the HW always assumes there is at least 1 per-vertex param. */
-      const unsigned total_num_params = MAX2(1, s->info->outinfo.param_exports) + s->info->outinfo.prim_param_exports;
+      const unsigned total_num_params =
+         MAX2(1, s->info->outinfo.param_exports) + s->info->outinfo.prim_param_exports;
 
       if (s->gfx_level >= GFX13) {
          nir_def *dword3 = nir_channel(b, replacement, 3);
@@ -128,14 +133,16 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
          if (s->gfx_state->ts.patch_control_points) {
             replacement = nir_imm_int(b, s->gfx_state->ts.patch_control_points);
          } else {
-            nir_def *n = GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout, TCS_OFFCHIP_LAYOUT_PATCH_VERTICES_IN);
+            nir_def *n = GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout,
+                                            TCS_OFFCHIP_LAYOUT_PATCH_VERTICES_IN);
             replacement = nir_iadd_imm_nuw(b, n, 1);
          }
       } else if (stage == MESA_SHADER_TESS_EVAL) {
          if (s->info->tes.tcs_vertices_out) {
             replacement = nir_imm_int(b, s->info->tes.tcs_vertices_out);
          } else {
-            nir_def *n = GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout, TCS_OFFCHIP_LAYOUT_PATCH_VERTICES_IN);
+            nir_def *n = GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout,
+                                            TCS_OFFCHIP_LAYOUT_PATCH_VERTICES_IN);
             replacement = nir_iadd_imm_nuw(b, n, 1);
          }
       } else
@@ -159,26 +166,28 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
        * so the below is equivalent to: "ult(ubfe(gs_tg_info, 22, 9), 16)", but
        * ACO can optimize out the comparison to zero (see try_optimize_scc_nocompare).
        */
-      nir_def *small_workgroup = nir_ieq_imm(b, nir_iand_imm(b, gs_tg_info, BITFIELD_RANGE(22 + 4, 9 - 4)), 0);
+      nir_def *small_workgroup =
+         nir_ieq_imm(b, nir_iand_imm(b, gs_tg_info, BITFIELD_RANGE(22 + 4, 9 - 4)), 0);
 
       if (b->shader->info.cull_distance_array_size) {
-         /* If cull distances are present, always cull in the shader. We don't export them in order to increase
-          * primitive throughput.
+         /* If cull distances are present, always cull in the shader. We don't export them in order
+          * to increase primitive throughput.
           */
          replacement = nir_imm_true(b);
          break;
       }
 
       if (b->shader->info.clip_distance_array_size) {
-         /* If clip distances are present, cull in the shader only when the workgroup is large enough. */
+         /* If clip distances are present, cull in the shader only when the workgroup is large
+          * enough. */
          replacement = nir_inot(b, small_workgroup);
          break;
       }
 
-      nir_def *mask =
-         nir_bcsel(b, small_workgroup, nir_imm_int(b, radv_nggc_none),
-                   nir_imm_int(b, radv_nggc_cull_face_negative_determinant | radv_nggc_cull_face_positive_determinant |
-                                     radv_nggc_small_primitives));
+      nir_def *mask = nir_bcsel(
+         b, small_workgroup, nir_imm_int(b, radv_nggc_none),
+         nir_imm_int(b, radv_nggc_cull_face_negative_determinant |
+                           radv_nggc_cull_face_positive_determinant | radv_nggc_small_primitives));
       nir_def *settings = ac_nir_load_arg(b, &s->args->ac, s->args->nggc_settings);
       replacement = nir_ine_imm(b, nir_iand(b, settings, mask), 0);
       break;
@@ -230,10 +239,13 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       } else {
          assert(stage == MESA_SHADER_TESS_CTRL);
          if (s->info->inputs_linked) {
-            replacement = nir_imm_int(b, get_tcs_input_vertex_stride(s->info->tcs.num_linked_inputs));
+            replacement =
+               nir_imm_int(b, get_tcs_input_vertex_stride(s->info->tcs.num_linked_inputs));
          } else {
-            nir_def *num_ls_out = GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout, TCS_OFFCHIP_LAYOUT_NUM_LS_OUTPUTS);
-            nir_def *extra_dw = nir_bcsel(b, nir_ieq_imm(b, num_ls_out, 0), nir_imm_int(b, 0), nir_imm_int(b, 4));
+            nir_def *num_ls_out = GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout,
+                                                     TCS_OFFCHIP_LAYOUT_NUM_LS_OUTPUTS);
+            nir_def *extra_dw =
+               nir_bcsel(b, nir_ieq_imm(b, num_ls_out, 0), nir_imm_int(b, 0), nir_imm_int(b, 4));
             replacement = nir_iadd_nuw(b, nir_ishl_imm(b, num_ls_out, 4), extra_dw);
          }
       }
@@ -245,8 +257,8 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       if (s->info->merged_shader_compiled_separately) {
          replacement = ac_nir_load_arg(b, &s->args->ac, s->args->vgt_esgs_ring_itemsize);
       } else {
-         const unsigned stride =
-            s->info->is_ngg ? s->info->ngg_info.vgt_esgs_ring_itemsize : s->info->legacy_gs_info.esgs_itemsize / 4;
+         const unsigned stride = s->info->is_ngg ? s->info->ngg_info.vgt_esgs_ring_itemsize
+                                                 : s->info->legacy_gs_info.esgs_itemsize / 4;
          replacement = nir_imm_int(b, stride);
       }
       break;
@@ -255,14 +267,18 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
    case nir_intrinsic_load_hs_out_patch_data_offset_amd:
       if (s->info->num_tess_patches) {
          /* The stride is a compile-time constant. */
-         unsigned tcs_vertices_out =
-            stage == MESA_SHADER_TESS_CTRL ? b->shader->info.tess.tcs_vertices_out : s->info->tes.tcs_vertices_out;
+         unsigned tcs_vertices_out = stage == MESA_SHADER_TESS_CTRL
+                                        ? b->shader->info.tess.tcs_vertices_out
+                                        : s->info->tes.tcs_vertices_out;
          assert(tcs_vertices_out);
          /* Align the stride to 256B. */
-         replacement = nir_imm_int(b, align(s->info->num_tess_patches * tcs_vertices_out * 16, 256));
+         replacement =
+            nir_imm_int(b, align(s->info->num_tess_patches * tcs_vertices_out * 16, 256));
       } else {
-         replacement = nir_imul_imm(
-            b, GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout, TCS_OFFCHIP_LAYOUT_TCS_MEM_ATTRIB_STRIDE), 256);
+         replacement = nir_imul_imm(b,
+                                    GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout,
+                                                       TCS_OFFCHIP_LAYOUT_TCS_MEM_ATTRIB_STRIDE),
+                                    256);
       }
 
       if (intrin->intrinsic == nir_intrinsic_load_hs_out_patch_data_offset_amd) {
@@ -274,7 +290,8 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
             num_tcs_mem_outputs = nir_imm_int(b, s->info->tes.num_linked_inputs);
          } else {
             assert(stage == MESA_SHADER_TESS_EVAL);
-            num_tcs_mem_outputs = GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout, TCS_OFFCHIP_LAYOUT_NUM_HS_OUTPUTS);
+            num_tcs_mem_outputs = GET_SGPR_FIELD_NIR(s->args->ac.tcs_offchip_layout,
+                                                     TCS_OFFCHIP_LAYOUT_NUM_HS_OUTPUTS);
          }
 
          replacement = nir_imul(b, replacement, num_tcs_mem_outputs);
@@ -297,8 +314,9 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
 
       offset = nir_iadd_imm_nuw(b, offset, sample_pos_offset);
       addr = nir_iadd(b, addr, nir_u2u64(b, offset));
-      replacement =
-         nir_load_global(b, 2, 32, addr, .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_SPECULATE | ACCESS_CAN_REORDER);
+      replacement = nir_load_global(
+         b, 2, 32, addr,
+         .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_SPECULATE | ACCESS_CAN_REORDER);
       break;
    }
    case nir_intrinsic_load_rasterization_samples_amd:
@@ -309,7 +327,8 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       }
       break;
    case nir_intrinsic_load_layer_id:
-      replacement = ac_nir_unpack_arg(b, &s->args->ac, s->args->ac.ancillary, 16, s->gfx_level >= GFX12 ? 14 : 13);
+      replacement = ac_nir_unpack_arg(b, &s->args->ac, s->args->ac.ancillary, 16,
+                                      s->gfx_level >= GFX12 ? 14 : 13);
       break;
    case nir_intrinsic_load_provoking_vtx_in_prim_amd: {
       if (s->gfx_state->dynamic_provoking_vtx_mode) {
@@ -342,8 +361,9 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       if (intrin->intrinsic == nir_intrinsic_atomic_add_gs_emit_prim_count_amd) {
          offset = RADV_SHADER_QUERY_GS_PRIM_EMIT_OFFSET;
       } else if (intrin->intrinsic == nir_intrinsic_atomic_add_gen_prim_count_amd) {
-         offset = stage == MESA_SHADER_MESH ? RADV_SHADER_QUERY_MS_PRIM_GEN_OFFSET
-                                            : RADV_SHADER_QUERY_PRIM_GEN_OFFSET(nir_intrinsic_stream_id(intrin));
+         offset = stage == MESA_SHADER_MESH
+                     ? RADV_SHADER_QUERY_MS_PRIM_GEN_OFFSET
+                     : RADV_SHADER_QUERY_PRIM_GEN_OFFSET(nir_intrinsic_stream_id(intrin));
       } else if (intrin->intrinsic == nir_intrinsic_atomic_add_xfb_prim_count_amd) {
          offset = RADV_SHADER_QUERY_PRIM_XFB_OFFSET(nir_intrinsic_stream_id(intrin));
       } else {
@@ -359,25 +379,30 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       }
 
       if (s->gfx_level >= GFX11) {
-         nir_def *va = nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->ngg_query_buf_va),
-                                              nir_imm_int(b, s->address32_hi));
+         nir_def *va =
+            nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->ngg_query_buf_va),
+                                   nir_imm_int(b, s->address32_hi));
 
-         nir_global_atomic_amd(b, 32, va, intrin->src[0].ssa, nir_imm_int(b, offset), .atomic_op = nir_atomic_op_iadd);
+         nir_global_atomic_amd(b, 32, va, intrin->src[0].ssa, nir_imm_int(b, offset),
+                               .atomic_op = nir_atomic_op_iadd);
       } else {
-         nir_gds_atomic_add_amd(b, 32, intrin->src[0].ssa, nir_imm_int(b, offset), nir_imm_int(b, 0x100));
+         nir_gds_atomic_add_amd(b, 32, intrin->src[0].ssa, nir_imm_int(b, offset),
+                                nir_imm_int(b, 0x100));
       }
       break;
    }
    case nir_intrinsic_load_streamout_buffer_amd: {
-      nir_def *ptr = nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->streamout_buffers),
-                                            nir_imm_int(b, s->address32_hi));
-      replacement =
-         ac_nir_load_smem(b, 4, ptr, nir_imm_int(b, nir_intrinsic_base(intrin) * 16), 4, ACCESS_CAN_SPECULATE);
+      nir_def *ptr =
+         nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->streamout_buffers),
+                                nir_imm_int(b, s->address32_hi));
+      replacement = ac_nir_load_smem(b, 4, ptr, nir_imm_int(b, nir_intrinsic_base(intrin) * 16), 4,
+                                     ACCESS_CAN_SPECULATE);
       break;
    }
    case nir_intrinsic_load_xfb_state_address_gfx12_amd:
-      replacement = nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->streamout_state),
-                                           nir_imm_int(b, s->address32_hi));
+      replacement =
+         nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->streamout_state),
+                                nir_imm_int(b, s->address32_hi));
       break;
    case nir_intrinsic_load_lds_ngg_gs_out_vertex_base_amd:
       replacement = GET_SGPR_FIELD_NIR(s->args->ngg_lds_layout, NGG_LDS_LAYOUT_GS_OUT_VERTEX_BASE);
@@ -390,7 +415,8 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
          if (s->info->vs.dynamic_num_verts_per_prim) {
             replacement = GET_SGPR_FIELD_NIR(s->args->ngg_state, NGG_STATE_NUM_VERTS_PER_PRIM);
          } else {
-            replacement = nir_imm_int(b, radv_get_num_vertices_per_prim(s->gfx_level, s->gfx_state));
+            replacement =
+               nir_imm_int(b, radv_get_num_vertices_per_prim(s->gfx_level, s->gfx_state));
          }
       } else if (stage == MESA_SHADER_TESS_EVAL) {
          if (s->info->tes.point_mode) {
@@ -468,7 +494,8 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       replacement = GET_SGPR_FIELD_NIR(s->args->ps_state, PS_STATE_RAST_PRIM);
       break;
    case nir_intrinsic_load_use_float_frag_coord_xy_amd:
-      replacement = nir_ine_imm(b, GET_SGPR_FIELD_NIR(s->args->ps_state, PS_STATE_USE_FLOAT_FRAG_COORD_XY), 0);
+      replacement =
+         nir_ine_imm(b, GET_SGPR_FIELD_NIR(s->args->ps_state, PS_STATE_USE_FLOAT_FRAG_COORD_XY), 0);
       break;
    case nir_intrinsic_load_use_quad_pos_amd:
       replacement = nir_ine_imm(b, GET_SGPR_FIELD_NIR(s->args->ps_state, PS_STATE_USE_QUAD_POS), 0);
@@ -477,12 +504,13 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       replacement = GET_SGPR_FIELD_NIR(s->args->ps_state, PS_STATE_PS_ITER_MASK);
       break;
    case nir_intrinsic_load_use_sample_mask_in_amd:
-      replacement = nir_ine_imm(b, GET_SGPR_FIELD_NIR(s->args->ps_state, PS_STATE_USE_SAMPLE_MASK_IN), 0);
+      replacement =
+         nir_ine_imm(b, GET_SGPR_FIELD_NIR(s->args->ps_state, PS_STATE_USE_SAMPLE_MASK_IN), 0);
       break;
    case nir_intrinsic_load_front_face_select_amd:
       /* Extract it manually because GET_SGPR_FIELD_NIR doesn't sign-extend. */
-      replacement =
-         nir_ishr_imm(b, ac_nir_load_arg(b, &s->args->ac, s->args->ps_state), PS_STATE_FRONT_FACE_SELECT__SHIFT);
+      replacement = nir_ishr_imm(b, ac_nir_load_arg(b, &s->args->ac, s->args->ps_state),
+                                 PS_STATE_FRONT_FACE_SELECT__SHIFT);
       break;
    default:
       progress = false;
@@ -523,12 +551,14 @@ load_gsvs_ring(nir_builder *b, lower_abi_state *s, unsigned stream_id)
       ring = nir_vector_insert_imm(b, ring, nir_unpack_64_2x32_split_y(b, addr), 1);
    }
 
-   ring = nir_vector_insert_imm(b, ring, nir_ior_imm(b, nir_channel(b, ring, 1), S_008F04_STRIDE(stride)), 1);
+   ring = nir_vector_insert_imm(
+      b, ring, nir_ior_imm(b, nir_channel(b, ring, 1), S_008F04_STRIDE(stride)), 1);
    return nir_vector_insert_imm(b, ring, nir_imm_int(b, s->info->wave_size), 2);
 }
 
 bool
-radv_nir_lower_abi(nir_shader *shader, enum amd_gfx_level gfx_level, const struct radv_shader_stage *stage,
+radv_nir_lower_abi(nir_shader *shader, enum amd_gfx_level gfx_level,
+                   const struct radv_shader_stage *stage,
                    const struct radv_graphics_state_key *gfx_state, uint32_t address32_hi)
 {
    bool progress = false;
@@ -553,6 +583,7 @@ radv_nir_lower_abi(nir_shader *shader, enum amd_gfx_level gfx_level, const struc
       nir_progress(true, impl, nir_metadata_control_flow);
    }
 
-   progress |= nir_shader_intrinsics_pass(shader, lower_abi_instr, nir_metadata_control_flow, &state);
+   progress |=
+      nir_shader_intrinsics_pass(shader, lower_abi_instr, nir_metadata_control_flow, &state);
    return progress;
 }

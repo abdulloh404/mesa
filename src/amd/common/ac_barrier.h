@@ -12,8 +12,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "amd_family.h"
 #include "ac_rgp.h"
+#include "amd_family.h"
 
 struct ac_cmdbuf;
 
@@ -81,10 +81,10 @@ enum ac_barrier_flags {
    AC_BARRIER_PIPELINESTAT_STOP = 1u << 19,
 };
 
-#define AC_BARRIER_ALL_COMPUTE \
-   (AC_BARRIER_INV_ICACHE | AC_BARRIER_INV_SMEM | AC_BARRIER_INV_VMEM | AC_BARRIER_INV_L2 | \
-    AC_BARRIER_WB_L2 | AC_BARRIER_INV_L2_METADATA | AC_BARRIER_SYNC_CS | AC_BARRIER_SYNC_BOTTOM_OF_PIPE | \
-    AC_BARRIER_PIPELINESTAT_START | AC_BARRIER_PIPELINESTAT_STOP)
+#define AC_BARRIER_ALL_COMPUTE                                                                     \
+   (AC_BARRIER_INV_ICACHE | AC_BARRIER_INV_SMEM | AC_BARRIER_INV_VMEM | AC_BARRIER_INV_L2 |        \
+    AC_BARRIER_WB_L2 | AC_BARRIER_INV_L2_METADATA | AC_BARRIER_SYNC_CS |                           \
+    AC_BARRIER_SYNC_BOTTOM_OF_PIPE | AC_BARRIER_PIPELINESTAT_START | AC_BARRIER_PIPELINESTAT_STOP)
 
 /* PWS (Pixel Wait Sync) acquire point, i.e. the pipeline stage at which a
  * GFX11+ PWS ACQUIRE waits for a preceding RELEASE. The acquire point is
@@ -107,10 +107,9 @@ struct ac_barrier_state {
    uint64_t eop_bug_va;
 };
 
-void
-ac_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                enum amd_ip_type ip_type, const struct ac_barrier_state *state,
-                bool *context_roll, enum ac_rgp_flush_bits *rgp_flush_bits);
+void ac_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, enum amd_ip_type ip_type,
+                     const struct ac_barrier_state *state, bool *context_roll,
+                     enum ac_rgp_flush_bits *rgp_flush_bits);
 
 #ifdef __cplusplus
 }

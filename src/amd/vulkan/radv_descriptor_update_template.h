@@ -49,9 +49,8 @@ struct radv_descriptor_update_template {
 VK_DEFINE_NONDISP_HANDLE_CASTS(radv_descriptor_update_template, base, VkDescriptorUpdateTemplate,
                                VK_OBJECT_TYPE_DESCRIPTOR_UPDATE_TEMPLATE)
 
-void radv_cmd_update_descriptor_set_with_template(struct radv_device *device, struct radv_cmd_buffer *cmd_buffer,
-                                                  struct radv_descriptor_set *set,
-                                                  VkDescriptorUpdateTemplate descriptorUpdateTemplate,
-                                                  const void *pData);
+void radv_cmd_update_descriptor_set_with_template(
+   struct radv_device *device, struct radv_cmd_buffer *cmd_buffer, struct radv_descriptor_set *set,
+   VkDescriptorUpdateTemplate descriptorUpdateTemplate, const void *pData);
 
 #endif /* RADV_DESCRIPTOR_UPDATE_TEMPLATE_H */

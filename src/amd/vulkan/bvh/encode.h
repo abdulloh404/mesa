@@ -32,7 +32,8 @@ radv_encode_instance_gfx10_3(VOID_REF dst_addr, vk_ir_instance_node src)
 
    uint64_t ptr = addr_to_node(src.base_ptr + blas_header.bvh_offset);
    if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
-      ptr |= radv_encode_blas_pointer_flags(src.sbt_offset_and_flags >> 24, blas_header.geometry_type);
+      ptr |=
+         radv_encode_blas_pointer_flags(src.sbt_offset_and_flags >> 24, blas_header.geometry_type);
 
    DEREF(dst).bvh_ptr = ptr;
    DEREF(dst).bvh_offset = blas_header.bvh_offset;
@@ -154,7 +155,8 @@ radv_gfx12_box_node_encoder_init(inout radv_gfx12_box_node_encoder encoder, vk_a
    encoder.total_bounds = total_bounds;
 
    vec3 extent = total_bounds.max - total_bounds.min;
-   encoder.aligned_extent = uintBitsToFloat((floatBitsToUint(extent) + uvec3(0x7fffff)) & 0x7f800000);
+   encoder.aligned_extent =
+      uintBitsToFloat((floatBitsToUint(extent) + uvec3(0x7fffff)) & 0x7f800000);
 }
 
 uint32_t
@@ -170,26 +172,32 @@ radv_gfx12_box_node_encoder_get_exponents_count(radv_gfx12_box_node_encoder enco
 }
 
 void
-radv_gfx12_box_node_encoder_set_child_bounds(radv_gfx12_box_node_encoder encoder, inout radv_gfx12_box_child child,
-                                             vk_aabb aabb)
+radv_gfx12_box_node_encoder_set_child_bounds(radv_gfx12_box_node_encoder encoder,
+                                             inout radv_gfx12_box_child child, vk_aabb aabb)
 {
    vec3 origin = encoder.total_bounds.min;
    vec3 aligned_extent = encoder.aligned_extent;
 
-   child.dword0 = (child.dword0 & 0xFF000000) |
-                  min(uint32_t(floor((aabb.min.x - origin.x) / aligned_extent.x * float(0x1000))), 0xfff) |
-                  (min(uint32_t(floor((aabb.min.y - origin.y) / aligned_extent.y * float(0x1000))), 0xfff) << 12);
-   child.dword1 = (child.dword1 & 0xFF000000) |
-                  min(uint32_t(floor((aabb.min.z - origin.z) / aligned_extent.z * float(0x1000))), 0xfff) |
-                  (min(uint32_t(ceil((aabb.max.x - origin.x) / aligned_extent.x * float(0x1000))) - 1, 0xfff) << 12);
-   child.dword2 = (child.dword2 & 0xFF000000) |
-                  min(uint32_t(ceil((aabb.max.y - origin.y) / aligned_extent.y * float(0x1000))) - 1, 0xfff) |
-                  (min(uint32_t(ceil((aabb.max.z - origin.z) / aligned_extent.z * float(0x1000))) - 1, 0xfff) << 12);
+   child.dword0 =
+      (child.dword0 & 0xFF000000) |
+      min(uint32_t(floor((aabb.min.x - origin.x) / aligned_extent.x * float(0x1000))), 0xfff) |
+      (min(uint32_t(floor((aabb.min.y - origin.y) / aligned_extent.y * float(0x1000))), 0xfff)
+       << 12);
+   child.dword1 =
+      (child.dword1 & 0xFF000000) |
+      min(uint32_t(floor((aabb.min.z - origin.z) / aligned_extent.z * float(0x1000))), 0xfff) |
+      (min(uint32_t(ceil((aabb.max.x - origin.x) / aligned_extent.x * float(0x1000))) - 1, 0xfff)
+       << 12);
+   child.dword2 =
+      (child.dword2 & 0xFF000000) |
+      min(uint32_t(ceil((aabb.max.y - origin.y) / aligned_extent.y * float(0x1000))) - 1, 0xfff) |
+      (min(uint32_t(ceil((aabb.max.z - origin.z) / aligned_extent.z * float(0x1000))) - 1, 0xfff)
+       << 12);
 }
 
 radv_gfx12_box_child
-radv_gfx12_box_node_encoder_get_child(radv_gfx12_box_node_encoder encoder, vk_aabb child_aabb, uint32_t type,
-                                      uint32_t size, uint32_t flags, uint32_t mask)
+radv_gfx12_box_node_encoder_get_child(radv_gfx12_box_node_encoder encoder, vk_aabb child_aabb,
+                                      uint32_t type, uint32_t size, uint32_t flags, uint32_t mask)
 {
    radv_gfx12_box_child box_child;
    box_child.dword0 = flags << 24;
@@ -201,7 +209,7 @@ radv_gfx12_box_node_encoder_get_child(radv_gfx12_box_node_encoder encoder, vk_aa
    return box_child;
 }
 
-#define RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET                                                    \
+#define RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET                                \
    (align(RADV_GFX12_PRIMITIVE_NODE_HEADER_SIZE, 32) / 8 + 9 * 2 * 4 + 2 * 4)
 
 void
@@ -220,7 +228,8 @@ radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src)
    bit_writer_write(child_writer, 0, 1);  /* vertex_type */
    bit_writer_write(child_writer, 28, 5); /* primitive_index_base_bits */
    bit_writer_write(child_writer, 28, 5); /* primitive_index_bits */
-   bit_writer_write(child_writer, RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8, 10);
+   bit_writer_write(child_writer, RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8,
+                    10);
 
    bit_writer_write(child_writer, floatBitsToUint(src.coords[0][0]), 32);
    bit_writer_write(child_writer, floatBitsToUint(src.coords[0][1]), 32);
@@ -232,7 +241,8 @@ radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src)
    bit_writer_write(child_writer, floatBitsToUint(src.coords[2][1]), 32);
    bit_writer_write(child_writer, floatBitsToUint(src.coords[2][2]), 32);
 
-   bit_writer_skip_to(child_writer, RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8 - 28);
+   bit_writer_skip_to(child_writer,
+                      RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8 - 28);
 
    bit_writer_write(child_writer, src.geometry_id_and_flags & 0xfffffff, 28);
    bit_writer_write(child_writer, src.triangle_id, 28);
@@ -273,7 +283,8 @@ radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src0, vk_ir_triangl
    bit_writer_write(child_writer, 28, 5); /* primitive_index_base_bits */
    bit_writer_write(child_writer, 28, 5); /* primitive_index_bits */
    /* header + (9 floats + geometry_id) * 2 triangles */
-   bit_writer_write(child_writer, RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8, 10);
+   bit_writer_write(child_writer, RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8,
+                    10);
 
    bit_writer_write(child_writer, floatBitsToUint(src0.coords[0][0]), 32);
    bit_writer_write(child_writer, floatBitsToUint(src0.coords[0][1]), 32);
@@ -295,7 +306,8 @@ radv_encode_triangle_gfx12(VOID_REF dst, vk_ir_triangle_node src0, vk_ir_triangl
    bit_writer_write(child_writer, floatBitsToUint(src1.coords[2][1]), 32);
    bit_writer_write(child_writer, floatBitsToUint(src1.coords[2][2]), 32);
 
-   bit_writer_skip_to(child_writer, RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8 - 2 * 28);
+   bit_writer_skip_to(child_writer,
+                      RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8 - 2 * 28);
 
    bit_writer_write(child_writer, src1.geometry_id_and_flags & 0xfffffff, 28);
    bit_writer_write(child_writer, src0.geometry_id_and_flags & 0xfffffff, 28);
@@ -338,7 +350,8 @@ radv_encode_aabb_gfx12(VOID_REF dst, vk_ir_aabb_node src)
    bit_writer_write(child_writer, 0, 1);  /* vertex_type */
    bit_writer_write(child_writer, 28, 5); /* primitive_index_base_bits */
    bit_writer_write(child_writer, 28, 5); /* primitive_index_bits */
-   bit_writer_write(child_writer, RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8, 10);
+   bit_writer_write(child_writer, RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8,
+                    10);
 
    bit_writer_write(child_writer, floatBitsToUint(src.base.aabb.min.x), 32);
    bit_writer_write(child_writer, floatBitsToUint(src.base.aabb.min.y), 32);
@@ -347,7 +360,8 @@ radv_encode_aabb_gfx12(VOID_REF dst, vk_ir_aabb_node src)
    bit_writer_write(child_writer, floatBitsToUint(src.base.aabb.max.y), 32);
    bit_writer_write(child_writer, floatBitsToUint(src.base.aabb.max.z), 32);
 
-   bit_writer_skip_to(child_writer, RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8 - 28);
+   bit_writer_skip_to(child_writer,
+                      RADV_GFX12_UPDATABLE_PRIMITIVE_NODE_INDICES_MIDPOINT_OFFSET * 8 - 28);
 
    bit_writer_write(child_writer, src.geometry_id_and_flags & 0xfffffff, 28);
    bit_writer_write(child_writer, src.primitive_id, 28);
@@ -372,8 +386,9 @@ radv_encode_aabb_gfx12(VOID_REF dst, vk_ir_aabb_node src)
 }
 
 void
-radv_write_instance_filter_gfx12(REF(radv_accel_struct_header_gfx12) dst, radv_invocation_cluster cluster,
-                                 vk_aabb total_bounds, vk_aabb bounds, uint32_t valid_child_count_minus_one)
+radv_write_instance_filter_gfx12(REF(radv_accel_struct_header_gfx12) dst,
+                                 radv_invocation_cluster cluster, vk_aabb total_bounds,
+                                 vk_aabb bounds, uint32_t valid_child_count_minus_one)
 {
    radv_gfx12_box_node_encoder encoder;
    radv_gfx12_box_node_encoder_init(encoder, total_bounds);
@@ -384,7 +399,8 @@ radv_write_instance_filter_gfx12(REF(radv_accel_struct_header_gfx12) dst, radv_i
    child.dword2 = 0;
 
    if (cluster.invocation_index == 0) {
-      DEREF(dst).instance_child_count_exponents = radv_gfx12_box_node_encoder_get_exponents_count(encoder, 0);
+      DEREF(dst).instance_child_count_exponents =
+         radv_gfx12_box_node_encoder_get_exponents_count(encoder, 0);
       child = radv_gfx12_box_node_encoder_get_child(encoder, total_bounds, 5, 0, 0, 0xff);
    }
 
@@ -397,7 +413,8 @@ radv_write_instance_filter_gfx12(REF(radv_accel_struct_header_gfx12) dst, radv_i
 void
 radv_encode_instance_gfx12(VOID_REF dst_addr, vk_ir_instance_node src, uint32_t parent_id)
 {
-   radv_accel_struct_header_gfx12 blas_header = DEREF(REF(radv_accel_struct_header_gfx12)(src.base_ptr));
+   radv_accel_struct_header_gfx12 blas_header =
+      DEREF(REF(radv_accel_struct_header_gfx12)(src.base_ptr));
 
    mat4 transform = mat4(src.otw_matrix);
    mat4 wto_matrix = transpose(inverse(transpose(transform)));
@@ -413,7 +430,8 @@ radv_encode_instance_gfx12(VOID_REF dst_addr, vk_ir_instance_node src, uint32_t 
    DEREF(dst).pointer_flags_bvh_addr = bvh_addr;
 
    DEREF(dst).parent_id = parent_id;
-   DEREF(dst).cull_mask_user_data = (src.sbt_offset_and_flags & 0xffffff) | (src.custom_instance_and_mask & 0xff000000);
+   DEREF(dst).cull_mask_user_data =
+      (src.sbt_offset_and_flags & 0xffffff) | (src.custom_instance_and_mask & 0xff000000);
 
    DEREF(dst).origin = blas_header.base.aabb.min;
    DEREF(dst).child_count_exponents = blas_header.instance_child_count_exponents;

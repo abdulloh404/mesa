@@ -13,66 +13,66 @@
 #include "drm-uapi/amdgpu_drm.h"
 #include "amdgpu.h"
 #else
-#define DRM_CAP_ADDFB2_MODIFIERS 0x10
-#define DRM_CAP_SYNCOBJ 0x13
-#define DRM_CAP_SYNCOBJ_TIMELINE 0x14
-#define AMDGPU_GEM_DOMAIN_GTT 0x2
-#define AMDGPU_GEM_DOMAIN_VRAM 0x4
-#define AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED (1 << 0)
-#define AMDGPU_GEM_CREATE_ENCRYPTED (1 << 10)
-#define AMDGPU_HW_IP_GFX 0
-#define AMDGPU_HW_IP_COMPUTE 1
-#define AMDGPU_HW_IP_DMA 2
-#define AMDGPU_HW_IP_UVD 3
-#define AMDGPU_HW_IP_VCE 4
-#define AMDGPU_HW_IP_UVD_ENC 5
-#define AMDGPU_HW_IP_VCN_DEC 6
-#define AMDGPU_HW_IP_VCN_ENC 7
-#define AMDGPU_HW_IP_VCN_JPEG 8
-#define AMDGPU_HW_IP_VPE 9
-#define AMDGPU_IDS_FLAGS_FUSION 0x1
-#define AMDGPU_IDS_FLAGS_PREEMPTION 0x2
-#define AMDGPU_IDS_FLAGS_TMZ 0x4
+#define DRM_CAP_ADDFB2_MODIFIERS                0x10
+#define DRM_CAP_SYNCOBJ                         0x13
+#define DRM_CAP_SYNCOBJ_TIMELINE                0x14
+#define AMDGPU_GEM_DOMAIN_GTT                   0x2
+#define AMDGPU_GEM_DOMAIN_VRAM                  0x4
+#define AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED   (1 << 0)
+#define AMDGPU_GEM_CREATE_ENCRYPTED             (1 << 10)
+#define AMDGPU_HW_IP_GFX                        0
+#define AMDGPU_HW_IP_COMPUTE                    1
+#define AMDGPU_HW_IP_DMA                        2
+#define AMDGPU_HW_IP_UVD                        3
+#define AMDGPU_HW_IP_VCE                        4
+#define AMDGPU_HW_IP_UVD_ENC                    5
+#define AMDGPU_HW_IP_VCN_DEC                    6
+#define AMDGPU_HW_IP_VCN_ENC                    7
+#define AMDGPU_HW_IP_VCN_JPEG                   8
+#define AMDGPU_HW_IP_VPE                        9
+#define AMDGPU_IDS_FLAGS_FUSION                 0x1
+#define AMDGPU_IDS_FLAGS_PREEMPTION             0x2
+#define AMDGPU_IDS_FLAGS_TMZ                    0x4
 #define AMDGPU_IDS_FLAGS_CONFORMANT_TRUNC_COORD 0x8
-#define AMDGPU_INFO_FW_VCE 0x1
-#define AMDGPU_INFO_FW_UVD 0x2
-#define AMDGPU_INFO_FW_GFX_ME 0x04
-#define AMDGPU_INFO_FW_GFX_PFP 0x05
-#define AMDGPU_INFO_FW_GFX_CE 0x06
-#define AMDGPU_INFO_FW_SDMA 0x0b
-#define AMDGPU_INFO_FW_VCN 0x0e
-#define AMDGPU_INFO_DEV_INFO 0x16
-#define AMDGPU_INFO_MEMORY 0x19
-#define AMDGPU_INFO_VIDEO_CAPS_DECODE 0
-#define AMDGPU_INFO_VIDEO_CAPS_ENCODE 1
-#define AMDGPU_INFO_FW_GFX_MEC 0x08
-#define AMDGPU_INFO_MAX_IBS 0x22
+#define AMDGPU_INFO_FW_VCE                      0x1
+#define AMDGPU_INFO_FW_UVD                      0x2
+#define AMDGPU_INFO_FW_GFX_ME                   0x04
+#define AMDGPU_INFO_FW_GFX_PFP                  0x05
+#define AMDGPU_INFO_FW_GFX_CE                   0x06
+#define AMDGPU_INFO_FW_SDMA                     0x0b
+#define AMDGPU_INFO_FW_VCN                      0x0e
+#define AMDGPU_INFO_DEV_INFO                    0x16
+#define AMDGPU_INFO_MEMORY                      0x19
+#define AMDGPU_INFO_VIDEO_CAPS_DECODE           0
+#define AMDGPU_INFO_VIDEO_CAPS_ENCODE           1
+#define AMDGPU_INFO_FW_GFX_MEC                  0x08
+#define AMDGPU_INFO_MAX_IBS                     0x22
 
 #define AMDGPU_VRAM_TYPE_UNKNOWN 0
-#define AMDGPU_VRAM_TYPE_GDDR1 1
-#define AMDGPU_VRAM_TYPE_DDR2  2
-#define AMDGPU_VRAM_TYPE_GDDR3 3
-#define AMDGPU_VRAM_TYPE_GDDR4 4
-#define AMDGPU_VRAM_TYPE_GDDR5 5
-#define AMDGPU_VRAM_TYPE_HBM   6
-#define AMDGPU_VRAM_TYPE_DDR3  7
-#define AMDGPU_VRAM_TYPE_DDR4  8
-#define AMDGPU_VRAM_TYPE_GDDR6 9
-#define AMDGPU_VRAM_TYPE_DDR5  10
-#define AMDGPU_VRAM_TYPE_LPDDR4 11
-#define AMDGPU_VRAM_TYPE_LPDDR5 12
-#define AMDGPU_VRAM_TYPE_HBM3E 13
-#define AMDGPU_VRAM_TYPE_HBM4 14
+#define AMDGPU_VRAM_TYPE_GDDR1   1
+#define AMDGPU_VRAM_TYPE_DDR2    2
+#define AMDGPU_VRAM_TYPE_GDDR3   3
+#define AMDGPU_VRAM_TYPE_GDDR4   4
+#define AMDGPU_VRAM_TYPE_GDDR5   5
+#define AMDGPU_VRAM_TYPE_HBM     6
+#define AMDGPU_VRAM_TYPE_DDR3    7
+#define AMDGPU_VRAM_TYPE_DDR4    8
+#define AMDGPU_VRAM_TYPE_GDDR6   9
+#define AMDGPU_VRAM_TYPE_DDR5    10
+#define AMDGPU_VRAM_TYPE_LPDDR4  11
+#define AMDGPU_VRAM_TYPE_LPDDR5  12
+#define AMDGPU_VRAM_TYPE_HBM3E   13
+#define AMDGPU_VRAM_TYPE_HBM4    14
 
-#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_MPEG2 0
-#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_MPEG4 1
-#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_VC1 2
+#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_MPEG2     0
+#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_MPEG4     1
+#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_VC1       2
 #define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_MPEG4_AVC 3
-#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_HEVC 4
-#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_JPEG 5
-#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_VP9 6
-#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_AV1 7
-#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_COUNT 8
+#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_HEVC      4
+#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_JPEG      5
+#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_VP9       6
+#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_AV1       7
+#define AMDGPU_INFO_VIDEO_CAPS_CODEC_IDX_COUNT     8
 
 struct drm_amdgpu_heap_info {
    uint64_t total_heap_size;
@@ -169,13 +169,13 @@ struct drm_amdgpu_info_device {
    uint64_t min_engine_clock;
    uint64_t min_memory_clock;
    /* The following fields are only set on gfx11+, older chips set 0. */
-   uint32_t tcp_cache_size;       /* AKA GL0, VMEM cache */
+   uint32_t tcp_cache_size; /* AKA GL0, VMEM cache */
    uint32_t num_sqc_per_wgp;
-   uint32_t sqc_data_cache_size;  /* AKA SMEM cache */
+   uint32_t sqc_data_cache_size; /* AKA SMEM cache */
    uint32_t sqc_inst_cache_size;
    uint32_t gl1c_cache_size;
    uint32_t gl2c_cache_size;
-   uint64_t mall_size;            /* AKA infinity cache */
+   uint64_t mall_size; /* AKA infinity cache */
    /* high 32 bits of the rb pipes mask */
    uint32_t enabled_rb_pipes_mask_hi;
    /* shadow area size for gfx11 */
@@ -249,7 +249,7 @@ typedef struct _drmDevice {
  *
  * \sa amdgpu_bo_import, amdgpu_bo_export
  *
-*/
+ */
 enum amdgpu_bo_handle_type {
    /** GEM flink name (needs DRM authentication, used by DRI2) */
    amdgpu_bo_handle_type_gem_flink_name = 0,
@@ -261,14 +261,13 @@ enum amdgpu_bo_handle_type {
    amdgpu_bo_handle_type_dma_buf_fd = 2,
 
    /** Deprecated in favour of and same behaviour as
-   * amdgpu_bo_handle_type_kms, use that instead of this
-   */
+    * amdgpu_bo_handle_type_kms, use that instead of this
+    */
    amdgpu_bo_handle_type_kms_noimport = 3,
 };
 
 /** Define known types of GPU VM VA ranges */
-enum amdgpu_gpu_va_range
-{
+enum amdgpu_gpu_va_range {
    /** Allocate from "normal"/general range */
    amdgpu_gpu_va_range_general = 0
 };
@@ -352,106 +351,113 @@ struct ac_drm_bo_import_result {
    uint64_t alloc_size;
 };
 
-
-MESAPROC int ac_drm_device_initialize(int fd, bool is_virtio,
-                                  uint32_t *major_version, uint32_t *minor_version,
-                                  ac_drm_device **device_handle) TAIL;
+MESAPROC int ac_drm_device_initialize(int fd, bool is_virtio, uint32_t *major_version,
+                                      uint32_t *minor_version, ac_drm_device **device_handle) TAIL;
 MESAPROC struct util_sync_provider *ac_drm_device_get_sync_provider(ac_drm_device *dev) TAILPTR;
 MESAPROC uintptr_t ac_drm_device_get_cookie(ac_drm_device *dev) TAIL;
 MESAPROC void ac_drm_device_deinitialize(ac_drm_device *dev) TAILV;
 MESAPROC int ac_drm_device_get_fd(ac_drm_device *dev) TAIL;
 MESAPROC int ac_drm_bo_set_metadata(ac_drm_device *dev, uint32_t bo_handle,
-                                struct amdgpu_bo_metadata *info) TAIL;
-MESAPROC int ac_drm_bo_query_info(ac_drm_device *dev, uint32_t bo_handle, struct amdgpu_bo_info *info) TAIL;
+                                    struct amdgpu_bo_metadata *info) TAIL;
+MESAPROC int ac_drm_bo_query_info(ac_drm_device *dev, uint32_t bo_handle,
+                                  struct amdgpu_bo_info *info) TAIL;
 MESAPROC int ac_drm_bo_wait_for_idle(ac_drm_device *dev, ac_drm_bo bo, uint64_t timeout_ns,
-                                 bool *busy) TAIL;
+                                     bool *busy) TAIL;
 MESAPROC int ac_drm_bo_va_op(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, uint64_t size,
-                         uint64_t addr, uint64_t flags, uint32_t ops) TAIL;
-MESAPROC int ac_drm_bo_va_op_raw(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, uint64_t size,
                              uint64_t addr, uint64_t flags, uint32_t ops) TAIL;
-MESAPROC int ac_drm_bo_va_op_raw2(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, uint64_t size,
-                              uint64_t addr, uint64_t flags, uint32_t ops,
-                              uint32_t vm_timeline_syncobj_out, uint64_t vm_timeline_point,
-                              uint64_t input_fence_syncobj_handles,
-                              uint32_t num_syncobj_handles) TAIL;
+MESAPROC int ac_drm_bo_va_op_raw(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset,
+                                 uint64_t size, uint64_t addr, uint64_t flags, uint32_t ops) TAIL;
+MESAPROC int ac_drm_bo_va_op_raw2(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset,
+                                  uint64_t size, uint64_t addr, uint64_t flags, uint32_t ops,
+                                  uint32_t vm_timeline_syncobj_out, uint64_t vm_timeline_point,
+                                  uint64_t input_fence_syncobj_handles,
+                                  uint32_t num_syncobj_handles) TAIL;
 MESAPROC int ac_drm_cs_ctx_create2(ac_drm_device *dev, uint32_t priority, uint32_t *ctx_id) TAIL;
 MESAPROC int ac_drm_cs_ctx_free(ac_drm_device *dev, uint32_t ctx_id) TAIL;
 MESAPROC int ac_drm_cs_ctx_stable_pstate(ac_drm_device *dev, uint32_t ctx_id, uint32_t op,
-                                     uint32_t flags, uint32_t *out_flags) TAIL;
-MESAPROC int ac_drm_cs_query_reset_state2(ac_drm_device *dev, uint32_t ctx_id, uint64_t *flags) TAIL;
+                                         uint32_t flags, uint32_t *out_flags) TAIL;
+MESAPROC int ac_drm_cs_query_reset_state2(ac_drm_device *dev, uint32_t ctx_id,
+                                          uint64_t *flags) TAIL;
 MESAPROC int ac_drm_cs_query_fence_status(ac_drm_device *dev, uint32_t ctx_id, uint32_t ip_type,
-                                      uint32_t ip_instance, uint32_t ring, uint64_t fence_seq_no,
-                                      uint64_t timeout_ns, uint64_t flags, uint32_t *expired) TAIL;
+                                          uint32_t ip_instance, uint32_t ring,
+                                          uint64_t fence_seq_no, uint64_t timeout_ns,
+                                          uint64_t flags, uint32_t *expired) TAIL;
 MESAPROC int ac_drm_cs_create_syncobj2(ac_drm_device *dev, uint32_t flags, uint32_t *handle) TAIL;
 MESAPROC int ac_drm_cs_destroy_syncobj(ac_drm_device *dev, uint32_t handle) TAIL;
 MESAPROC int ac_drm_cs_syncobj_wait(ac_drm_device *dev, uint32_t *handles, unsigned num_handles,
-                                int64_t timeout_nsec, unsigned flags,
-                                uint32_t *first_signaled) TAIL;
+                                    int64_t timeout_nsec, unsigned flags,
+                                    uint32_t *first_signaled) TAIL;
 MESAPROC int ac_drm_cs_syncobj_query2(ac_drm_device *dev, uint32_t *handles, uint64_t *points,
-                                  unsigned num_handles, uint32_t flags) TAIL;
+                                      unsigned num_handles, uint32_t flags) TAIL;
 MESAPROC int ac_drm_cs_import_syncobj(ac_drm_device *dev, int shared_fd, uint32_t *handle) TAIL;
 MESAPROC int ac_drm_cs_syncobj_export_sync_file(ac_drm_device *dev, uint32_t syncobj,
-                                            int *sync_file_fd) TAIL;
-MESAPROC int ac_drm_cs_syncobj_import_sync_file(ac_drm_device *dev, uint32_t syncobj, int sync_file_fd) TAIL;
-MESAPROC int ac_drm_cs_syncobj_export_sync_file2(ac_drm_device *dev, uint32_t syncobj, uint64_t point,
-                                             uint32_t flags, int *sync_file_fd) TAIL;
+                                                int *sync_file_fd) TAIL;
+MESAPROC int ac_drm_cs_syncobj_import_sync_file(ac_drm_device *dev, uint32_t syncobj,
+                                                int sync_file_fd) TAIL;
+MESAPROC int ac_drm_cs_syncobj_export_sync_file2(ac_drm_device *dev, uint32_t syncobj,
+                                                 uint64_t point, uint32_t flags,
+                                                 int *sync_file_fd) TAIL;
 MESAPROC int ac_drm_cs_syncobj_transfer(ac_drm_device *dev, uint32_t dst_handle, uint64_t dst_point,
-                                    uint32_t src_handle, uint64_t src_point, uint32_t flags) TAIL;
+                                        uint32_t src_handle, uint64_t src_point,
+                                        uint32_t flags) TAIL;
 MESAPROC int ac_drm_cs_submit_raw2(ac_drm_device *dev, uint32_t ctx_id, uint32_t bo_list_handle,
-                               int num_chunks, struct drm_amdgpu_cs_chunk *chunks,
-                               uint64_t *seq_no) TAIL;
+                                   int num_chunks, struct drm_amdgpu_cs_chunk *chunks,
+                                   uint64_t *seq_no) TAIL;
 MESAPROC void ac_drm_cs_chunk_fence_info_to_data(uint32_t bo_handle, uint64_t offset,
-                                             struct drm_amdgpu_cs_chunk_data *data) TAILV;
-MESAPROC int ac_drm_cs_syncobj_timeline_wait(ac_drm_device *dev, uint32_t *handles, uint64_t *points,
-                                         unsigned num_handles, int64_t timeout_nsec, unsigned flags,
-                                         uint32_t *first_signaled) TAIL;
-MESAPROC int ac_drm_query_info(ac_drm_device *dev, unsigned info_id, unsigned size, void *value) TAIL;
+                                                 struct drm_amdgpu_cs_chunk_data *data) TAILV;
+MESAPROC int ac_drm_cs_syncobj_timeline_wait(ac_drm_device *dev, uint32_t *handles,
+                                             uint64_t *points, unsigned num_handles,
+                                             int64_t timeout_nsec, unsigned flags,
+                                             uint32_t *first_signaled) TAIL;
+MESAPROC int ac_drm_query_info(ac_drm_device *dev, unsigned info_id, unsigned size,
+                               void *value) TAIL;
 MESAPROC int ac_drm_read_mm_registers(ac_drm_device *dev, unsigned dword_offset, unsigned count,
-                                  uint32_t instance, uint32_t flags, uint32_t *values) TAIL;
+                                      uint32_t instance, uint32_t flags, uint32_t *values) TAIL;
 MESAPROC int ac_drm_query_hw_ip_count(ac_drm_device *dev, unsigned type, uint32_t *count) TAIL;
 MESAPROC int ac_drm_query_hw_ip_info(ac_drm_device *dev, unsigned type, unsigned ip_instance,
-                                 struct drm_amdgpu_info_hw_ip *info) TAIL;
-MESAPROC int ac_drm_query_firmware_version(ac_drm_device *dev, unsigned fw_type, unsigned ip_instance,
-                                       unsigned index, uint32_t *version, uint32_t *feature) TAIL;
+                                     struct drm_amdgpu_info_hw_ip *info) TAIL;
+MESAPROC int ac_drm_query_firmware_version(ac_drm_device *dev, unsigned fw_type,
+                                           unsigned ip_instance, unsigned index, uint32_t *version,
+                                           uint32_t *feature) TAIL;
 MESAPROC int ac_drm_query_uq_fw_area_info(ac_drm_device *dev, unsigned type, unsigned ip_instance,
-                                      struct drm_amdgpu_info_uq_metadata *info) TAIL;
+                                          struct drm_amdgpu_info_uq_metadata *info) TAIL;
 MESAPROC int ac_drm_query_gpu_info(ac_drm_device *dev, struct amdgpu_gpu_info *info) TAIL;
 MESAPROC int ac_drm_query_heap_info(ac_drm_device *dev, uint32_t heap, uint32_t flags,
-                                struct amdgpu_heap_info *info) TAIL;
+                                    struct amdgpu_heap_info *info) TAIL;
 MESAPROC int ac_drm_query_sensor_info(ac_drm_device *dev, unsigned sensor_type, unsigned size,
-                                  void *value) TAIL;
-MESAPROC int ac_drm_query_video_caps_info(ac_drm_device *dev, unsigned cap_type, unsigned size,
                                       void *value) TAIL;
+MESAPROC int ac_drm_query_video_caps_info(ac_drm_device *dev, unsigned cap_type, unsigned size,
+                                          void *value) TAIL;
 MESAPROC int ac_drm_query_gpuvm_fault_info(ac_drm_device *dev, unsigned size, void *value) TAIL;
 MESAPROC int ac_drm_vm_reserve_vmid(ac_drm_device *dev, uint32_t flags) TAIL;
 MESAPROC int ac_drm_vm_unreserve_vmid(ac_drm_device *dev, uint32_t flags) TAIL;
 MESAPROC const char *ac_drm_get_marketing_name(ac_drm_device *device) TAILPTR;
-MESAPROC int ac_drm_query_sw_info(ac_drm_device *dev,
-                              enum amdgpu_sw_info info, void *value) TAIL;
+MESAPROC int ac_drm_query_sw_info(ac_drm_device *dev, enum amdgpu_sw_info info, void *value) TAIL;
 MESAPROC int ac_drm_bo_alloc(ac_drm_device *dev, struct amdgpu_bo_alloc_request *alloc_buffer,
-                         ac_drm_bo *bo) TAIL;
-MESAPROC int ac_drm_bo_export(ac_drm_device *dev, ac_drm_bo bo,
-                          enum amdgpu_bo_handle_type type, uint32_t *shared_handle) TAIL;
+                             ac_drm_bo *bo) TAIL;
+MESAPROC int ac_drm_bo_export(ac_drm_device *dev, ac_drm_bo bo, enum amdgpu_bo_handle_type type,
+                              uint32_t *shared_handle) TAIL;
 MESAPROC int ac_drm_bo_import(ac_drm_device *dev, enum amdgpu_bo_handle_type type,
-                          uint32_t shared_handle, struct ac_drm_bo_import_result *output) TAIL;
-MESAPROC int ac_drm_create_bo_from_user_mem(ac_drm_device *dev, void *cpu,
-                                        uint64_t size, ac_drm_bo *bo) TAIL;
+                              uint32_t shared_handle, struct ac_drm_bo_import_result *output) TAIL;
+MESAPROC int ac_drm_create_bo_from_user_mem(ac_drm_device *dev, void *cpu, uint64_t size,
+                                            ac_drm_bo *bo) TAIL;
 MESAPROC int ac_drm_bo_free(ac_drm_device *dev, ac_drm_bo bo) TAIL;
 MESAPROC int ac_drm_bo_cpu_map(ac_drm_device *dev, ac_drm_bo bo, void **cpu) TAIL;
 MESAPROC int ac_drm_bo_cpu_unmap(ac_drm_device *dev, ac_drm_bo bo) TAIL;
 MESAPROC int ac_drm_va_range_alloc(ac_drm_device *dev, enum amdgpu_gpu_va_range va_range_type,
-                               uint64_t size, uint64_t va_base_alignment, uint64_t va_base_required,
-                               uint64_t *va_base_allocated, amdgpu_va_handle *va_range_handle,
-                               uint64_t flags) TAIL;
+                                   uint64_t size, uint64_t va_base_alignment,
+                                   uint64_t va_base_required, uint64_t *va_base_allocated,
+                                   amdgpu_va_handle *va_range_handle, uint64_t flags) TAIL;
 MESAPROC int ac_drm_va_range_free(amdgpu_va_handle va_range_handle) TAIL;
-MESAPROC int ac_drm_va_range_query(ac_drm_device *dev, enum amdgpu_gpu_va_range type, uint64_t *start,
-                               uint64_t *end) TAIL;
+MESAPROC int ac_drm_va_range_query(ac_drm_device *dev, enum amdgpu_gpu_va_range type,
+                                   uint64_t *start, uint64_t *end) TAIL;
 MESAPROC int ac_drm_create_userqueue(ac_drm_device *dev, uint32_t ip_type, uint32_t doorbell_handle,
-                                 uint32_t doorbell_offset, uint64_t queue_va, uint64_t queue_size,
-                                 uint64_t wptr_va, uint64_t rptr_va, void *mqd_in, uint32_t flags,
-                                 uint32_t *queue_id) TAIL;
+                                     uint32_t doorbell_offset, uint64_t queue_va,
+                                     uint64_t queue_size, uint64_t wptr_va, uint64_t rptr_va,
+                                     void *mqd_in, uint32_t flags, uint32_t *queue_id) TAIL;
 MESAPROC int ac_drm_free_userqueue(ac_drm_device *dev, uint32_t queue_id) TAIL;
-MESAPROC int ac_drm_userq_signal(ac_drm_device *dev, struct drm_amdgpu_userq_signal *signal_data) TAIL;
+MESAPROC int ac_drm_userq_signal(ac_drm_device *dev,
+                                 struct drm_amdgpu_userq_signal *signal_data) TAIL;
 MESAPROC int ac_drm_userq_wait(ac_drm_device *dev, struct drm_amdgpu_userq_wait *wait_data) TAIL;
 
 MESAPROC int ac_drm_query_pci_bus_info(ac_drm_device *dev, struct radeon_info *info) TAIL;

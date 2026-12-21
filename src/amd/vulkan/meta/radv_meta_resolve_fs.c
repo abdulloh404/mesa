@@ -37,8 +37,8 @@ get_gfx_resolve_pipeline_layout(struct radv_device *device, VkPipelineLayout *la
       .size = 8,
    };
 
-   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info, &pc_range, &key, sizeof(key),
-                                      layout_out);
+   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info,
+                                      &pc_range, &key, sizeof(key), layout_out);
 }
 
 struct radv_gfx_resolve_key {
@@ -50,8 +50,9 @@ struct radv_gfx_resolve_key {
 };
 
 static VkResult
-get_gfx_resolve_pipeline(struct radv_device *device, VkFormat format, uint32_t samples, VkImageAspectFlags aspects,
-                         VkResolveModeFlagBits resolve_mode, VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
+get_gfx_resolve_pipeline(struct radv_device *device, VkFormat format, uint32_t samples,
+                         VkImageAspectFlags aspects, VkResolveModeFlagBits resolve_mode,
+                         VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_gfx_resolve_key key;
@@ -70,15 +71,16 @@ get_gfx_resolve_pipeline(struct radv_device *device, VkFormat format, uint32_t s
    if (aspects == VK_IMAGE_ASPECT_COLOR_BIT)
       key.format = format;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
    }
 
    nir_shader *vs_module = radv_meta_nir_build_vs_generate_vertices(true);
-   nir_shader *fs_module = radv_meta_nir_build_resolve_fs(pdev->use_fmask, key.samples, vk_format_is_int(key.format),
-                                                          key.aspects, key.resolve_mode);
+   nir_shader *fs_module = radv_meta_nir_build_resolve_fs(
+      pdev->use_fmask, key.samples, vk_format_is_int(key.format), key.aspects, key.resolve_mode);
 
    VkGraphicsPipelineCreateInfo pipeline_create_info = {
       .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
@@ -152,8 +154,8 @@ get_gfx_resolve_pipeline(struct radv_device *device, VkFormat format, uint32_t s
       .attachmentCount = 1,
       .pAttachments =
          (VkPipelineColorBlendAttachmentState[]){
-            {.colorWriteMask = VK_COLOR_COMPONENT_A_BIT | VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                               VK_COLOR_COMPONENT_B_BIT},
+            {.colorWriteMask = VK_COLOR_COMPONENT_A_BIT | VK_COLOR_COMPONENT_R_BIT |
+                               VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT},
          },
       .blendConstants = {0.0f, 0.0f, 0.0f, 0.0f}};
 
@@ -206,8 +208,9 @@ get_gfx_resolve_pipeline(struct radv_device *device, VkFormat format, uint32_t s
       UNREACHABLE("Unhandled aspect");
    }
 
-   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device, &pipeline_create_info, &render,
-                                             &key, sizeof(key), pipeline_out);
+   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device,
+                                             &pipeline_create_info, &render, &key, sizeof(key),
+                                             pipeline_out);
 
    ralloc_free(vs_module);
    ralloc_free(fs_module);
@@ -215,8 +218,9 @@ get_gfx_resolve_pipeline(struct radv_device *device, VkFormat format, uint32_t s
 }
 
 void
-radv_gfx_resolve_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *src_image, VkFormat src_format,
-                       VkImageLayout src_image_layout, struct radv_image *dst_image, VkFormat dst_format,
+radv_gfx_resolve_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *src_image,
+                       VkFormat src_format, VkImageLayout src_image_layout,
+                       struct radv_image *dst_image, VkFormat dst_format,
                        VkImageLayout dst_image_layout, VkResolveModeFlagBits resolve_mode,
                        const VkImageResolve2 *region)
 {
@@ -225,14 +229,16 @@ radv_gfx_resolve_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *sr
    VkPipeline pipeline;
    VkResult result;
 
-   result = get_gfx_resolve_pipeline(device, dst_format, src_image->vk.samples, region->srcSubresource.aspectMask,
-                                     resolve_mode, &pipeline, &layout);
+   result =
+      get_gfx_resolve_pipeline(device, dst_format, src_image->vk.samples,
+                               region->srcSubresource.aspectMask, resolve_mode, &pipeline, &layout);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd_buffer->vk, result);
       return;
    }
 
-   const uint32_t num_layers = vk_image_subresource_layer_count(&src_image->vk, &region->srcSubresource);
+   const uint32_t num_layers =
+      vk_image_subresource_layer_count(&src_image->vk, &region->srcSubresource);
    assert(num_layers == vk_image_subresource_layer_count(&dst_image->vk, &region->dstSubresource));
 
    const struct VkExtent3D extent = vk_image_sanitize_extent(&src_image->vk, region->extent);
@@ -248,8 +254,9 @@ radv_gfx_resolve_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *sr
                                       resolve_area.extent.width, resolve_area.extent.height);
 
    const uint32_t src_base_layer = region->srcSubresource.baseArrayLayer;
-   const uint32_t dst_base_layer =
-      dst_image->vk.image_type == VK_IMAGE_TYPE_3D ? region->dstOffset.z : region->dstSubresource.baseArrayLayer;
+   const uint32_t dst_base_layer = dst_image->vk.image_type == VK_IMAGE_TYPE_3D
+                                      ? region->dstOffset.z
+                                      : region->dstSubresource.baseArrayLayer;
 
    const VkImageViewUsage2CreateInfoKHR src_iview_usage_info = {
       .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_2_CREATE_INFO_KHR,

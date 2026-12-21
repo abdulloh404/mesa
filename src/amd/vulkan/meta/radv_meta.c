@@ -46,14 +46,16 @@ radv_suspend_queries(struct radv_meta_saved_state *state, struct radv_cmd_buffer
 
    /* Primitives generated queries (NGG). */
    if (cmd_buffer->state.active_emulated_prims_gen_queries) {
-      state->active_emulated_prims_gen_queries = cmd_buffer->state.active_emulated_prims_gen_queries;
+      state->active_emulated_prims_gen_queries =
+         cmd_buffer->state.active_emulated_prims_gen_queries;
       cmd_buffer->state.active_emulated_prims_gen_queries = 0;
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_SHADER_QUERY;
    }
 
    /* Transform feedback queries (NGG). */
    if (cmd_buffer->state.active_emulated_prims_xfb_queries) {
-      state->active_emulated_prims_xfb_queries = cmd_buffer->state.active_emulated_prims_xfb_queries;
+      state->active_emulated_prims_xfb_queries =
+         cmd_buffer->state.active_emulated_prims_xfb_queries;
       cmd_buffer->state.active_emulated_prims_xfb_queries = 0;
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_SHADER_QUERY;
    }
@@ -89,13 +91,15 @@ radv_resume_queries(const struct radv_meta_saved_state *state, struct radv_cmd_b
 
    /* Primitives generated queries (NGG). */
    if (state->active_emulated_prims_gen_queries) {
-      cmd_buffer->state.active_emulated_prims_gen_queries = state->active_emulated_prims_gen_queries;
+      cmd_buffer->state.active_emulated_prims_gen_queries =
+         state->active_emulated_prims_gen_queries;
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_SHADER_QUERY;
    }
 
    /* Transform feedback queries (NGG). */
    if (state->active_emulated_prims_xfb_queries) {
-      cmd_buffer->state.active_emulated_prims_xfb_queries = state->active_emulated_prims_xfb_queries;
+      cmd_buffer->state.active_emulated_prims_xfb_queries =
+         state->active_emulated_prims_xfb_queries;
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_SHADER_QUERY;
    }
 }
@@ -177,7 +181,8 @@ radv_meta_end(struct radv_cmd_buffer *cmd_buffer)
 
    if (state->flags & RADV_META_SAVE_GRAPHICS_PIPELINE) {
       if (state->old_graphics_pipeline) {
-         radv_CmdBindPipeline(radv_cmd_buffer_to_handle(cmd_buffer), VK_PIPELINE_BIND_POINT_GRAPHICS,
+         radv_CmdBindPipeline(radv_cmd_buffer_to_handle(cmd_buffer),
+                              VK_PIPELINE_BIND_POINT_GRAPHICS,
                               radv_pipeline_to_handle(&state->old_graphics_pipeline->base));
       }
 
@@ -307,7 +312,8 @@ meta_alloc(void *_device, size_t size, size_t alignment, VkSystemAllocationScope
 }
 
 static VKAPI_ATTR void *VKAPI_CALL
-meta_realloc(void *_device, void *original, size_t size, size_t alignment, VkSystemAllocationScope allocationScope)
+meta_realloc(void *_device, void *original, size_t size, size_t alignment,
+             VkSystemAllocationScope allocationScope)
 {
    struct radv_device *device = _device;
    return device->vk.alloc.pfnReallocation(device->vk.alloc.pUserData, original, size, alignment,
@@ -368,16 +374,17 @@ radv_device_init_meta(struct radv_device *device)
 
    if (pdev->emulate_etc2) {
       device->meta_state.etc_decode.allocator = &device->meta_state.alloc;
-      device->meta_state.etc_decode.nir_options = &device->compiler_info.nir_options[MESA_SHADER_COMPUTE];
+      device->meta_state.etc_decode.nir_options =
+         &device->compiler_info.nir_options[MESA_SHADER_COMPUTE];
       device->meta_state.etc_decode.pipeline_cache = device->meta_state.cache;
 
       vk_texcompress_etc2_init(&device->vk, &device->meta_state.etc_decode);
    }
 
    if (pdev->emulate_astc) {
-      result =
-         vk_texcompress_astc_init(&device->vk, &device->meta_state.alloc, device->meta_state.cache,
-                                  &device->meta_state.astc_decode, vk_texcompress_astc_default_params(&device->vk));
+      result = vk_texcompress_astc_init(&device->vk, &device->meta_state.alloc,
+                                        device->meta_state.cache, &device->meta_state.astc_decode,
+                                        vk_texcompress_astc_default_params(&device->vk));
       if (result != VK_SUCCESS)
          return result;
    }
@@ -395,7 +402,8 @@ radv_device_finish_meta(struct radv_device *device)
 
    if (pdev->emulate_astc) {
       if (device->meta_state.astc_decode)
-         vk_texcompress_astc_finish(&device->vk, &device->meta_state.alloc, device->meta_state.astc_decode);
+         vk_texcompress_astc_finish(&device->vk, &device->meta_state.alloc,
+                                    device->meta_state.astc_decode);
    }
 
    vk_common_DestroyPipelineCache(radv_device_to_handle(device), device->meta_state.cache, NULL);
@@ -410,13 +418,14 @@ radv_meta_get_noop_pipeline_layout(struct radv_device *device, VkPipelineLayout 
 {
    enum radv_meta_object_key_type key = RADV_META_OBJECT_KEY_NOOP;
 
-   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, NULL, &key, sizeof(key),
-                                      layout_out);
+   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, NULL, &key,
+                                      sizeof(key), layout_out);
 }
 
 void
-radv_meta_bind_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bind_point, VkPipelineLayout _layout,
-                           uint32_t num_descriptors, const VkDescriptorGetInfoEXT *descriptors)
+radv_meta_bind_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bind_point,
+                           VkPipelineLayout _layout, uint32_t num_descriptors,
+                           const VkDescriptorGetInfoEXT *descriptors)
 {
    VK_FROM_HANDLE(radv_pipeline_layout, layout, _layout);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -430,8 +439,9 @@ radv_meta_bind_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoi
    if (!radv_cmd_buffer_upload_alloc(cmd_buffer, set_layout->size, 4, &va, (void *)&ptr))
       return;
 
-   radv_meta_save(cmd_buffer, (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS ? RADV_META_SAVE_GRAPHICS_DESCRIPTORS
-                                                                             : RADV_META_SAVE_COMPUTE_DESCRIPTORS) |
+   radv_meta_save(cmd_buffer, (bind_point == VK_PIPELINE_BIND_POINT_GRAPHICS
+                                  ? RADV_META_SAVE_GRAPHICS_DESCRIPTORS
+                                  : RADV_META_SAVE_COMPUTE_DESCRIPTORS) |
                                  RADV_META_SAVE_DESCRIPTOR_BUFFER_ADDR0);
 
    for (uint32_t i = 0; i < num_descriptors; i++) {
@@ -465,7 +475,8 @@ radv_meta_bind_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoi
       .usage = VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT,
    };
 
-   radv_CmdBindDescriptorBuffersEXT(radv_cmd_buffer_to_handle(cmd_buffer), 1, &descriptor_buffer_binding);
+   radv_CmdBindDescriptorBuffersEXT(radv_cmd_buffer_to_handle(cmd_buffer), 1,
+                                    &descriptor_buffer_binding);
 
    const VkSetDescriptorBufferOffsetsInfoEXT descriptor_buffer_offsets = {
       .sType = VK_STRUCTURE_TYPE_SET_DESCRIPTOR_BUFFER_OFFSETS_INFO_EXT,
@@ -477,7 +488,8 @@ radv_meta_bind_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoi
       .pOffsets = (uint64_t[]){0},
    };
 
-   radv_CmdSetDescriptorBufferOffsets2EXT(radv_cmd_buffer_to_handle(cmd_buffer), &descriptor_buffer_offsets);
+   radv_CmdSetDescriptorBufferOffsets2EXT(radv_cmd_buffer_to_handle(cmd_buffer),
+                                          &descriptor_buffer_offsets);
 }
 
 VkAddressCopyFlagsKHR

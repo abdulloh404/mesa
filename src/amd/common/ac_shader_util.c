@@ -7,13 +7,14 @@
 #include "ac_shader_util.h"
 #include "ac_gpu_info.h"
 
-#include "amdgfxregs.h"
 #include "util/u_math.h"
+#include "amdgfxregs.h"
 
 #include <assert.h>
 
-unsigned ac_get_spi_shader_z_format(bool writes_z, bool writes_stencil, bool writes_samplemask,
-                                    bool writes_mrt0_alpha)
+unsigned
+ac_get_spi_shader_z_format(bool writes_z, bool writes_stencil, bool writes_samplemask,
+                           bool writes_mrt0_alpha)
 {
    /* RGBA = (Z, stencil, samplemask, mrt0_alpha).
     * Both stencil and sample mask need only 16 bits.
@@ -40,7 +41,8 @@ unsigned ac_get_spi_shader_z_format(bool writes_z, bool writes_stencil, bool wri
       return V_028710_SPI_SHADER_ZERO;
 }
 
-unsigned ac_get_cb_shader_mask(unsigned spi_shader_col_format)
+unsigned
+ac_get_cb_shader_mask(unsigned spi_shader_col_format)
 {
    unsigned i, cb_shader_mask = 0;
 
@@ -80,11 +82,12 @@ unsigned ac_get_cb_shader_mask(unsigned spi_shader_col_format)
  * Calculate the appropriate setting of VGT_GS_MODE when \p shader is a
  * geometry shader.
  */
-uint32_t ac_vgt_gs_mode(unsigned gs_max_vert_out, enum amd_gfx_level gfx_level)
+uint32_t
+ac_vgt_gs_mode(unsigned gs_max_vert_out, enum amd_gfx_level gfx_level)
 {
    unsigned cut_mode;
 
-   assert (gfx_level < GFX11);
+   assert(gfx_level < GFX11);
 
    if (gs_max_vert_out <= 128) {
       cut_mode = V_028A40_GS_CUT_128;
@@ -104,7 +107,8 @@ uint32_t ac_vgt_gs_mode(unsigned gs_max_vert_out, enum amd_gfx_level gfx_level)
 
 /// Translate a (dfmt, nfmt) pair into a chip-appropriate combined format
 /// value for LLVM8+ tbuffer intrinsics.
-unsigned ac_get_tbuffer_format(enum amd_gfx_level gfx_level, unsigned dfmt, unsigned nfmt)
+unsigned
+ac_get_tbuffer_format(enum amd_gfx_level gfx_level, unsigned dfmt, unsigned nfmt)
 {
    // Some games try to access vertex buffers without a valid format.
    // This is a game bug, but we should still handle it gracefully.
@@ -587,75 +591,102 @@ unsigned ac_get_tbuffer_format(enum amd_gfx_level gfx_level, unsigned dfmt, unsi
 #define DUP3(v) v, v, v
 #define DUP4(v) v, v, v, v
 
-#define FMT(dfmt, nfmt) 0xb, {HW_FMT(dfmt, nfmt), HW_FMT(dfmt##_##dfmt, nfmt), HW_FMT_INVALID, HW_FMT(dfmt##_##dfmt##_##dfmt##_##dfmt, nfmt)}
-#define FMT_32(nfmt) 0xf, {HW_FMT(32, nfmt), HW_FMT(32_32, nfmt), HW_FMT(32_32_32, nfmt), HW_FMT(32_32_32_32, nfmt)}
-#define FMT_64(nfmt) 0x3, {HW_FMT(32_32, nfmt), HW_FMT(32_32_32_32, nfmt), DUP2(HW_FMT_INVALID)}
-#define FMTP(dfmt, nfmt) 0xf, {DUP4(HW_FMT(dfmt, nfmt))}
+#define FMT(dfmt, nfmt)                                                                            \
+   0xb,                                                                                            \
+   {                                                                                               \
+      HW_FMT(dfmt, nfmt), HW_FMT(dfmt##_##dfmt, nfmt), HW_FMT_INVALID,                             \
+         HW_FMT(dfmt##_##dfmt##_##dfmt##_##dfmt, nfmt)                                             \
+   }
+#define FMT_32(nfmt)                                                                               \
+   0xf,                                                                                            \
+   {                                                                                               \
+      HW_FMT(32, nfmt), HW_FMT(32_32, nfmt), HW_FMT(32_32_32, nfmt), HW_FMT(32_32_32_32, nfmt)     \
+   }
+#define FMT_64(nfmt)                                                                               \
+   0x3,                                                                                            \
+   {                                                                                               \
+      HW_FMT(32_32, nfmt), HW_FMT(32_32_32_32, nfmt), DUP2(HW_FMT_INVALID)                         \
+   }
+#define FMTP(dfmt, nfmt)                                                                           \
+   0xf,                                                                                            \
+   {                                                                                               \
+      DUP4(HW_FMT(dfmt, nfmt))                                                                     \
+   }
 
-#define DST_SEL(x, y, z, w) \
-   (S_008F0C_DST_SEL_X(V_008F0C_SQ_SEL_##x) | S_008F0C_DST_SEL_Y(V_008F0C_SQ_SEL_##y) | \
+#define DST_SEL(x, y, z, w)                                                                        \
+   (S_008F0C_DST_SEL_X(V_008F0C_SQ_SEL_##x) | S_008F0C_DST_SEL_Y(V_008F0C_SQ_SEL_##y) |            \
     S_008F0C_DST_SEL_Z(V_008F0C_SQ_SEL_##z) | S_008F0C_DST_SEL_W(V_008F0C_SQ_SEL_##w))
 
-#define LIST_NFMT_8_16(nfmt) \
-   [(int)PIPE_FORMAT_R8_##nfmt] = {DST_SEL(X,0,0,1), 1, 1, 1, FMT(8, nfmt)}, \
-   [(int)PIPE_FORMAT_R8G8_##nfmt] = {DST_SEL(X,Y,0,1), 2, 2, 1, FMT(8, nfmt)}, \
-   [(int)PIPE_FORMAT_R8G8B8_##nfmt] = {DST_SEL(X,Y,Z,1), 3, 3, 1, FMT(8, nfmt)}, \
-   [(int)PIPE_FORMAT_B8G8R8_##nfmt] = {DST_SEL(Z,Y,X,1), 3, 3, 1, FMT(8, nfmt)}, \
-   [(int)PIPE_FORMAT_R8G8B8A8_##nfmt] = {DST_SEL(X,Y,Z,W), 4, 4, 1, FMT(8, nfmt)}, \
-   [(int)PIPE_FORMAT_B8G8R8A8_##nfmt] = {DST_SEL(Z,Y,X,W), 4, 4, 1, FMT(8, nfmt)}, \
-   [(int)PIPE_FORMAT_R16_##nfmt] = {DST_SEL(X,0,0,1), 2, 1, 2, FMT(16, nfmt)}, \
-   [(int)PIPE_FORMAT_R16G16_##nfmt] = {DST_SEL(X,Y,0,1), 4, 2, 2, FMT(16, nfmt)}, \
-   [(int)PIPE_FORMAT_R16G16B16_##nfmt] = {DST_SEL(X,Y,Z,1), 6, 3, 2, FMT(16, nfmt)}, \
-   [(int)PIPE_FORMAT_R16G16B16A16_##nfmt] = {DST_SEL(X,Y,Z,W), 8, 4, 2, FMT(16, nfmt)},
+#define LIST_NFMT_8_16(nfmt)                                                                       \
+   [(int)PIPE_FORMAT_R8_##nfmt] = {DST_SEL(X, 0, 0, 1), 1, 1, 1, FMT(8, nfmt)},                    \
+   [(int)PIPE_FORMAT_R8G8_##nfmt] = {DST_SEL(X, Y, 0, 1), 2, 2, 1, FMT(8, nfmt)},                  \
+   [(int)PIPE_FORMAT_R8G8B8_##nfmt] = {DST_SEL(X, Y, Z, 1), 3, 3, 1, FMT(8, nfmt)},                \
+   [(int)PIPE_FORMAT_B8G8R8_##nfmt] = {DST_SEL(Z, Y, X, 1), 3, 3, 1, FMT(8, nfmt)},                \
+   [(int)PIPE_FORMAT_R8G8B8A8_##nfmt] = {DST_SEL(X, Y, Z, W), 4, 4, 1, FMT(8, nfmt)},              \
+   [(int)PIPE_FORMAT_B8G8R8A8_##nfmt] = {DST_SEL(Z, Y, X, W), 4, 4, 1, FMT(8, nfmt)},              \
+   [(int)PIPE_FORMAT_R16_##nfmt] = {DST_SEL(X, 0, 0, 1), 2, 1, 2, FMT(16, nfmt)},                  \
+   [(int)PIPE_FORMAT_R16G16_##nfmt] = {DST_SEL(X, Y, 0, 1), 4, 2, 2, FMT(16, nfmt)},               \
+   [(int)PIPE_FORMAT_R16G16B16_##nfmt] = {DST_SEL(X, Y, Z, 1), 6, 3, 2, FMT(16, nfmt)},            \
+   [(int)PIPE_FORMAT_R16G16B16A16_##nfmt] = {DST_SEL(X, Y, Z, W), 8, 4, 2, FMT(16, nfmt)},
 
-#define LIST_NFMT_32_64(nfmt) \
-   [(int)PIPE_FORMAT_R32_##nfmt] = {DST_SEL(X,0,0,1), 4, 1, 4, FMT_32(nfmt)}, \
-   [(int)PIPE_FORMAT_R32G32_##nfmt] = {DST_SEL(X,Y,0,1), 8, 2, 4, FMT_32(nfmt)}, \
-   [(int)PIPE_FORMAT_R32G32B32_##nfmt] = {DST_SEL(X,Y,Z,1), 12, 3, 4, FMT_32(nfmt)}, \
-   [(int)PIPE_FORMAT_R32G32B32A32_##nfmt] = {DST_SEL(X,Y,Z,W), 16, 4, 4, FMT_32(nfmt)}, \
-   [(int)PIPE_FORMAT_R64_##nfmt] = {DST_SEL(X,Y,0,0), 8, 1, 8, FMT_64(nfmt)}, \
-   [(int)PIPE_FORMAT_R64G64_##nfmt] = {DST_SEL(X,Y,Z,W), 16, 2, 8, FMT_64(nfmt)}, \
-   [(int)PIPE_FORMAT_R64G64B64_##nfmt] = {DST_SEL(X,Y,Z,W), 24, 3, 8, FMT_64(nfmt)}, \
-   [(int)PIPE_FORMAT_R64G64B64A64_##nfmt] = {DST_SEL(X,Y,Z,W), 32, 4, 8, FMT_64(nfmt)}, \
+#define LIST_NFMT_32_64(nfmt)                                                                      \
+   [(int)PIPE_FORMAT_R32_##nfmt] = {DST_SEL(X, 0, 0, 1), 4, 1, 4, FMT_32(nfmt)},                   \
+   [(int)PIPE_FORMAT_R32G32_##nfmt] = {DST_SEL(X, Y, 0, 1), 8, 2, 4, FMT_32(nfmt)},                \
+   [(int)PIPE_FORMAT_R32G32B32_##nfmt] = {DST_SEL(X, Y, Z, 1), 12, 3, 4, FMT_32(nfmt)},            \
+   [(int)PIPE_FORMAT_R32G32B32A32_##nfmt] = {DST_SEL(X, Y, Z, W), 16, 4, 4, FMT_32(nfmt)},         \
+   [(int)PIPE_FORMAT_R64_##nfmt] = {DST_SEL(X, Y, 0, 0), 8, 1, 8, FMT_64(nfmt)},                   \
+   [(int)PIPE_FORMAT_R64G64_##nfmt] = {DST_SEL(X, Y, Z, W), 16, 2, 8, FMT_64(nfmt)},               \
+   [(int)PIPE_FORMAT_R64G64B64_##nfmt] = {DST_SEL(X, Y, Z, W), 24, 3, 8, FMT_64(nfmt)},            \
+   [(int)PIPE_FORMAT_R64G64B64A64_##nfmt] = {DST_SEL(X, Y, Z, W), 32, 4, 8, FMT_64(nfmt)},
 
-#define VB_FORMATS \
-   [(int)PIPE_FORMAT_NONE] = {DST_SEL(0,0,0,1), 0, 4, 0, 0xf, {DUP4(HW_FMT_INVALID)}}, \
-   LIST_NFMT_8_16(UNORM) \
-   LIST_NFMT_8_16(SNORM) \
-   LIST_NFMT_8_16(USCALED) \
-   LIST_NFMT_8_16(SSCALED) \
-   LIST_NFMT_8_16(UINT) \
-   LIST_NFMT_8_16(SINT) \
-   LIST_NFMT_32_64(UINT) \
-   LIST_NFMT_32_64(SINT) \
-   LIST_NFMT_32_64(FLOAT) \
-   [(int)PIPE_FORMAT_R16_FLOAT] = {DST_SEL(X,0,0,1), 2, 1, 2, FMT(16, FLOAT)}, \
-   [(int)PIPE_FORMAT_R16G16_FLOAT] = {DST_SEL(X,Y,0,1), 4, 2, 2, FMT(16, FLOAT)}, \
-   [(int)PIPE_FORMAT_R16G16B16_FLOAT] = {DST_SEL(X,Y,Z,1), 6, 3, 2, FMT(16, FLOAT)}, \
-   [(int)PIPE_FORMAT_R16G16B16A16_FLOAT] = {DST_SEL(X,Y,Z,W), 8, 4, 2, FMT(16, FLOAT)}, \
-   [(int)PIPE_FORMAT_B10G10R10A2_UNORM] = {DST_SEL(Z,Y,X,W), 4, 4, 0, FMTP(2_10_10_10, UNORM)}, \
-   [(int)PIPE_FORMAT_B10G10R10A2_SNORM] = {DST_SEL(Z,Y,X,W), 4, 4, 0, FMTP(2_10_10_10, SNORM), \
-                                           AA(AC_ALPHA_ADJUST_SNORM)}, \
-   [(int)PIPE_FORMAT_B10G10R10A2_USCALED] = {DST_SEL(Z,Y,X,W), 4, 4, 0, FMTP(2_10_10_10, USCALED)}, \
-   [(int)PIPE_FORMAT_B10G10R10A2_SSCALED] = {DST_SEL(Z,Y,X,W), 4, 4, 0, FMTP(2_10_10_10, SSCALED), \
-                                             AA(AC_ALPHA_ADJUST_SSCALED)}, \
-   [(int)PIPE_FORMAT_B10G10R10A2_UINT] = {DST_SEL(Z,Y,X,W), 4, 4, 0, FMTP(2_10_10_10, UINT)}, \
-   [(int)PIPE_FORMAT_B10G10R10A2_SINT] = {DST_SEL(Z,Y,X,W), 4, 4, 0, FMTP(2_10_10_10, SINT), \
-                                          AA(AC_ALPHA_ADJUST_SINT)}, \
-   [(int)PIPE_FORMAT_R10G10B10A2_UNORM] = {DST_SEL(X,Y,Z,W), 4, 4, 0, FMTP(2_10_10_10, UNORM)}, \
-   [(int)PIPE_FORMAT_R10G10B10A2_SNORM] = {DST_SEL(X,Y,Z,W), 4, 4, 0, FMTP(2_10_10_10, SNORM), \
-                                           AA(AC_ALPHA_ADJUST_SNORM)}, \
-   [(int)PIPE_FORMAT_R10G10B10A2_USCALED] = {DST_SEL(X,Y,Z,W), 4, 4, 0, FMTP(2_10_10_10, USCALED)}, \
-   [(int)PIPE_FORMAT_R10G10B10A2_SSCALED] = {DST_SEL(X,Y,Z,W), 4, 4, 0, FMTP(2_10_10_10, SSCALED), \
-                                             AA(AC_ALPHA_ADJUST_SSCALED)}, \
-   [(int)PIPE_FORMAT_R10G10B10A2_UINT] = {DST_SEL(X,Y,Z,W), 4, 4, 0, FMTP(2_10_10_10, UINT)}, \
-   [(int)PIPE_FORMAT_R10G10B10A2_SINT] = {DST_SEL(X,Y,Z,W), 4, 4, 0, FMTP(2_10_10_10, SINT), \
-                                          AA(AC_ALPHA_ADJUST_SINT)}, \
-   [(int)PIPE_FORMAT_R11G11B10_FLOAT] = {DST_SEL(X,Y,Z,1), 4, 3, 0, FMTP(10_11_11, FLOAT)}, \
+#define VB_FORMATS                                                                                 \
+   [(int) PIPE_FORMAT_NONE] = {DST_SEL(0, 0, 0, 1), 0, 4, 0, 0xf, {DUP4(HW_FMT_INVALID)}},         \
+          LIST_NFMT_8_16(UNORM) LIST_NFMT_8_16(SNORM) LIST_NFMT_8_16(USCALED)                      \
+             LIST_NFMT_8_16(SSCALED) LIST_NFMT_8_16(UINT) LIST_NFMT_8_16(SINT)                     \
+                LIST_NFMT_32_64(UINT) LIST_NFMT_32_64(SINT)                                        \
+                   LIST_NFMT_32_64(FLOAT)[(int)PIPE_FORMAT_R16_FLOAT] = {DST_SEL(X, 0, 0, 1), 2,   \
+                                                                         1, 2, FMT(16, FLOAT)},    \
+          [(int) PIPE_FORMAT_R16G16_FLOAT] = {DST_SEL(X, Y, 0, 1), 4, 2, 2, FMT(16, FLOAT)},       \
+          [(int) PIPE_FORMAT_R16G16B16_FLOAT] = {DST_SEL(X, Y, Z, 1), 6, 3, 2, FMT(16, FLOAT)},    \
+          [(int) PIPE_FORMAT_R16G16B16A16_FLOAT] = {DST_SEL(X, Y, Z, W), 8, 4, 2, FMT(16, FLOAT)}, \
+          [(int) PIPE_FORMAT_B10G10R10A2_UNORM] = {DST_SEL(Z, Y, X, W), 4, 4, 0,                   \
+                                                   FMTP(2_10_10_10, UNORM)},                       \
+          [(int) PIPE_FORMAT_B10G10R10A2_SNORM] =                                                  \
+             {DST_SEL(Z, Y, X, W), 4, 4, 0, FMTP(2_10_10_10, SNORM), AA(AC_ALPHA_ADJUST_SNORM)},   \
+          [(int) PIPE_FORMAT_B10G10R10A2_USCALED] = {DST_SEL(Z, Y, X, W), 4, 4, 0,                 \
+                                                     FMTP(2_10_10_10, USCALED)},                   \
+          [(int) PIPE_FORMAT_B10G10R10A2_SSCALED] = {DST_SEL(Z, Y, X, W),                          \
+                                                     4,                                            \
+                                                     4,                                            \
+                                                     0,                                            \
+                                                     FMTP(2_10_10_10, SSCALED),                    \
+                                                     AA(AC_ALPHA_ADJUST_SSCALED)},                 \
+          [(int) PIPE_FORMAT_B10G10R10A2_UINT] = {DST_SEL(Z, Y, X, W), 4, 4, 0,                    \
+                                                  FMTP(2_10_10_10, UINT)},                         \
+          [(int) PIPE_FORMAT_B10G10R10A2_SINT] =                                                   \
+             {DST_SEL(Z, Y, X, W), 4, 4, 0, FMTP(2_10_10_10, SINT), AA(AC_ALPHA_ADJUST_SINT)},     \
+          [(int) PIPE_FORMAT_R10G10B10A2_UNORM] = {DST_SEL(X, Y, Z, W), 4, 4, 0,                   \
+                                                   FMTP(2_10_10_10, UNORM)},                       \
+          [(int) PIPE_FORMAT_R10G10B10A2_SNORM] =                                                  \
+             {DST_SEL(X, Y, Z, W), 4, 4, 0, FMTP(2_10_10_10, SNORM), AA(AC_ALPHA_ADJUST_SNORM)},   \
+          [(int) PIPE_FORMAT_R10G10B10A2_USCALED] = {DST_SEL(X, Y, Z, W), 4, 4, 0,                 \
+                                                     FMTP(2_10_10_10, USCALED)},                   \
+          [(int) PIPE_FORMAT_R10G10B10A2_SSCALED] = {DST_SEL(X, Y, Z, W),                          \
+                                                     4,                                            \
+                                                     4,                                            \
+                                                     0,                                            \
+                                                     FMTP(2_10_10_10, SSCALED),                    \
+                                                     AA(AC_ALPHA_ADJUST_SSCALED)},                 \
+          [(int) PIPE_FORMAT_R10G10B10A2_UINT] = {DST_SEL(X, Y, Z, W), 4, 4, 0,                    \
+                                                  FMTP(2_10_10_10, UINT)},                         \
+          [(int) PIPE_FORMAT_R10G10B10A2_SINT] =                                                   \
+             {DST_SEL(X, Y, Z, W), 4, 4, 0, FMTP(2_10_10_10, SINT), AA(AC_ALPHA_ADJUST_SINT)},     \
+          [(int) PIPE_FORMAT_R11G11B10_FLOAT] = {DST_SEL(X, Y, Z, 1), 4, 3, 0,                     \
+                                                 FMTP(10_11_11, FLOAT)},
 
 #define HW_FMT(dfmt, nfmt) (V_008F0C_BUF_DATA_FORMAT_##dfmt | (V_008F0C_BUF_NUM_FORMAT_##nfmt << 4))
-#define HW_FMT_INVALID (V_008F0C_BUF_DATA_FORMAT_INVALID | (V_008F0C_BUF_NUM_FORMAT_UNORM << 4))
-#define AA(v) v
+#define HW_FMT_INVALID     (V_008F0C_BUF_DATA_FORMAT_INVALID | (V_008F0C_BUF_NUM_FORMAT_UNORM << 4))
+#define AA(v)              v
 static const struct ac_vtx_format_info vb_formats_gfx6_alpha_adjust[] = {VB_FORMATS};
 #undef AA
 
@@ -665,19 +696,19 @@ static const struct ac_vtx_format_info vb_formats_gfx6[] = {VB_FORMATS};
 #undef HW_FMT
 
 #define HW_FMT(dfmt, nfmt) V_008F0C_GFX10_FORMAT_##dfmt##_##nfmt
-#define HW_FMT_INVALID V_008F0C_GFX10_FORMAT_INVALID
+#define HW_FMT_INVALID     V_008F0C_GFX10_FORMAT_INVALID
 static const struct ac_vtx_format_info vb_formats_gfx10[] = {VB_FORMATS};
 #undef HW_FMT_INVALID
 #undef HW_FMT
 
 #define HW_FMT(dfmt, nfmt) V_008F0C_GFX11_FORMAT_##dfmt##_##nfmt
-#define HW_FMT_INVALID V_008F0C_GFX11_FORMAT_INVALID
+#define HW_FMT_INVALID     V_008F0C_GFX11_FORMAT_INVALID
 static const struct ac_vtx_format_info vb_formats_gfx11[] = {VB_FORMATS};
 #undef HW_FMT_INVALID
 #undef HW_FMT
 
 #define HW_FMT(dfmt, nfmt) V_008F10_GFX13_FORMAT_##dfmt##_##nfmt
-#define HW_FMT_INVALID V_008F10_GFX13_FORMAT_INVALID
+#define HW_FMT_INVALID     V_008F10_GFX13_FORMAT_INVALID
 static const struct ac_vtx_format_info vb_formats_gfx13[] = {VB_FORMATS};
 
 const struct ac_vtx_format_info *
@@ -708,7 +739,7 @@ ac_get_vtx_format_info(enum amd_gfx_level level, bool has_alpha_adjust_bug, enum
  * offset is 2 for R16G16B16A16_SNORM).
  */
 static bool
-is_fetch_size_safe(const enum amd_gfx_level gfx_level, const struct ac_vtx_format_info* vtx_info,
+is_fetch_size_safe(const enum amd_gfx_level gfx_level, const struct ac_vtx_format_info *vtx_info,
                    const unsigned offset, const unsigned alignment, const unsigned channels)
 {
    if (!(vtx_info->has_hw_format & BITFIELD_BIT(channels - 1)))
@@ -724,8 +755,9 @@ is_fetch_size_safe(const enum amd_gfx_level gfx_level, const struct ac_vtx_forma
  * instructions without triggering alignment-related issues.
  */
 unsigned
-ac_get_safe_fetch_size(const enum amd_gfx_level gfx_level, const struct ac_vtx_format_info* vtx_info,
-                       const unsigned offset, const unsigned max_channels, const unsigned alignment,
+ac_get_safe_fetch_size(const enum amd_gfx_level gfx_level,
+                       const struct ac_vtx_format_info *vtx_info, const unsigned offset,
+                       const unsigned max_channels, const unsigned alignment,
                        const unsigned num_channels)
 {
    /* Packed formats can't be split. */
@@ -757,8 +789,8 @@ ac_get_safe_fetch_size(const enum amd_gfx_level gfx_level, const struct ac_vtx_f
    return new_channels;
 }
 
-enum ac_image_dim ac_get_sampler_dim(enum amd_gfx_level gfx_level, enum glsl_sampler_dim dim,
-                                     bool is_array)
+enum ac_image_dim
+ac_get_sampler_dim(enum amd_gfx_level gfx_level, enum glsl_sampler_dim dim, bool is_array)
 {
    switch (dim) {
    case GLSL_SAMPLER_DIM_1D:
@@ -784,8 +816,8 @@ enum ac_image_dim ac_get_sampler_dim(enum amd_gfx_level gfx_level, enum glsl_sam
    }
 }
 
-enum ac_image_dim ac_get_image_dim(enum amd_gfx_level gfx_level, enum glsl_sampler_dim sdim,
-                                   bool is_array)
+enum ac_image_dim
+ac_get_image_dim(enum amd_gfx_level gfx_level, enum glsl_sampler_dim sdim, bool is_array)
 {
    enum ac_image_dim dim = ac_get_sampler_dim(gfx_level, sdim, is_array);
 
@@ -805,7 +837,8 @@ enum ac_image_dim ac_get_image_dim(enum amd_gfx_level gfx_level, enum glsl_sampl
    return dim;
 }
 
-unsigned ac_get_fs_input_vgpr_cnt(const struct ac_shader_config *config)
+unsigned
+ac_get_fs_input_vgpr_cnt(const struct ac_shader_config *config)
 {
    unsigned num_input_vgprs = 0;
 
@@ -845,24 +878,29 @@ unsigned ac_get_fs_input_vgpr_cnt(const struct ac_shader_config *config)
    return num_input_vgprs;
 }
 
-uint16_t ac_get_ps_iter_mask(unsigned ps_iter_samples)
+uint16_t
+ac_get_ps_iter_mask(unsigned ps_iter_samples)
 {
    /* The bit pattern matches that used by fixed function fragment
     * processing.
     */
    switch (ps_iter_samples) {
-   case 1: return 0xff;
-   case 2: return 0x55;
-   case 4: return 0x11;
-   case 8: return 0x01;
+   case 1:
+      return 0xff;
+   case 2:
+      return 0x55;
+   case 4:
+      return 0x11;
+   case 8:
+      return 0x01;
    default:
       UNREACHABLE("invalid sample count");
    }
 }
 
-void ac_choose_spi_color_formats(unsigned format, unsigned swap, unsigned ntype,
-                                 bool is_depth, bool use_rbplus,
-                                 struct ac_spi_color_formats *formats)
+void
+ac_choose_spi_color_formats(unsigned format, unsigned swap, unsigned ntype, bool is_depth,
+                            bool use_rbplus, struct ac_spi_color_formats *formats)
 {
    /* Alpha is needed for alpha-to-coverage.
     * Blending may be with or without alpha.
@@ -895,8 +933,8 @@ void ac_choose_spi_color_formats(unsigned format, unsigned swap, unsigned ntype,
       else
          alpha = blend = blend_alpha = normal = V_028714_SPI_SHADER_FP16_ABGR;
 
-      if (!use_rbplus && format == V_028C70_COLOR_8 &&
-          ntype != V_028C70_NUMBER_SRGB && swap == V_028C70_SWAP_STD) /* R */ {
+      if (!use_rbplus && format == V_028C70_COLOR_8 && ntype != V_028C70_NUMBER_SRGB &&
+          swap == V_028C70_SWAP_STD) /* R */ {
          /* When RB+ is enabled, R8_UNORM should use FP16_ABGR for 2x
           * exporting performance. Otherwise, use 32_R to remove useless
           * instructions needed for 16-bit compressed exports.
@@ -986,8 +1024,9 @@ void ac_choose_spi_color_formats(unsigned format, unsigned swap, unsigned ntype,
    formats->blend_alpha = blend_alpha;
 }
 
-void ac_compute_late_alloc(const struct radeon_info *info, bool ngg, bool ngg_culling,
-                           bool uses_scratch, unsigned *late_alloc_wave64, unsigned *cu_mask)
+void
+ac_compute_late_alloc(const struct radeon_info *info, bool ngg, bool ngg_culling, bool uses_scratch,
+                      unsigned *late_alloc_wave64, unsigned *cu_mask)
 {
    *late_alloc_wave64 = 0; /* The limit is per SA. */
    *cu_mask = 0xffff;
@@ -1029,8 +1068,7 @@ void ac_compute_late_alloc(const struct radeon_info *info, bool ngg, bool ngg_cu
        *
        * The deadlock is caused by late alloc, which usually increases performance.
        */
-      *cu_mask &= info->gfx_level == GFX10 ? ~BITFIELD_RANGE(2, 2) :
-                                              ~BITFIELD_RANGE(1, 1);
+      *cu_mask &= info->gfx_level == GFX10 ? ~BITFIELD_RANGE(2, 2) : ~BITFIELD_RANGE(1, 1);
    } else {
       if (info->min_good_cu_per_sa <= 4) {
          /* Too few available compute units per SA. Disallowing VS to run on one CU could hurt us
@@ -1057,7 +1095,8 @@ void ac_compute_late_alloc(const struct radeon_info *info, bool ngg, bool ngg_cu
       *late_alloc_wave64 = MIN2(*late_alloc_wave64, G_00B11C_LIMIT(~0u));
 }
 
-unsigned ac_compute_cs_workgroup_size(const uint16_t sizes[3], bool variable, unsigned max)
+unsigned
+ac_compute_cs_workgroup_size(const uint16_t sizes[3], bool variable, unsigned max)
 {
    if (variable)
       return max;
@@ -1065,10 +1104,10 @@ unsigned ac_compute_cs_workgroup_size(const uint16_t sizes[3], bool variable, un
    return sizes[0] * sizes[1] * sizes[2];
 }
 
-unsigned ac_compute_lshs_workgroup_size(enum amd_gfx_level gfx_level, mesa_shader_stage stage,
-                                        unsigned tess_num_patches,
-                                        unsigned tess_patch_in_vtx,
-                                        unsigned tess_patch_out_vtx)
+unsigned
+ac_compute_lshs_workgroup_size(enum amd_gfx_level gfx_level, mesa_shader_stage stage,
+                               unsigned tess_num_patches, unsigned tess_patch_in_vtx,
+                               unsigned tess_patch_out_vtx)
 {
    /* When tessellation is used, API VS runs on HW LS, API TCS runs on HW HS.
     * These two HW stages are merged on GFX9+.
@@ -1088,8 +1127,9 @@ unsigned ac_compute_lshs_workgroup_size(enum amd_gfx_level gfx_level, mesa_shade
       UNREACHABLE("invalid LSHS shader stage");
 }
 
-unsigned ac_compute_ngg_workgroup_size(unsigned es_verts, unsigned gs_inst_prims,
-                                       unsigned max_vtx_out, unsigned prim_amp_factor)
+unsigned
+ac_compute_ngg_workgroup_size(unsigned es_verts, unsigned gs_inst_prims, unsigned max_vtx_out,
+                              unsigned prim_amp_factor)
 {
    /* NGG always operates in workgroups.
     *
@@ -1109,8 +1149,9 @@ unsigned ac_compute_ngg_workgroup_size(unsigned es_verts, unsigned gs_inst_prims
    return CLAMP(workgroup_size, 1, 256);
 }
 
-static unsigned get_tcs_wg_output_mem_size(uint32_t num_tcs_output_cp, uint32_t num_mem_tcs_outputs,
-                                           uint32_t num_mem_tcs_patch_outputs, uint32_t num_patches)
+static unsigned
+get_tcs_wg_output_mem_size(uint32_t num_tcs_output_cp, uint32_t num_mem_tcs_outputs,
+                           uint32_t num_mem_tcs_patch_outputs, uint32_t num_patches)
 {
    /* Align each per-vertex and per-patch output to 16 vec4 elements = 256B. It's most optimal when
     * the 16 vec4 elements are written by 16 consecutive lanes.
@@ -1119,18 +1160,19 @@ static unsigned get_tcs_wg_output_mem_size(uint32_t num_tcs_output_cp, uint32_t 
     * in wave64 will cover 4 channels (1024B). If an output was only aligned to 128B, wave64 could
     * cover 5 channels (128B .. 1.125K) instead of 4, which could increase VMEM latency.
     */
-   unsigned mem_one_pervertex_output = align(16 * num_tcs_output_cp * num_patches,
-                                             AMD_MEMCHANNEL_INTERLEAVE_BYTES);
+   unsigned mem_one_pervertex_output =
+      align(16 * num_tcs_output_cp * num_patches, AMD_MEMCHANNEL_INTERLEAVE_BYTES);
    unsigned mem_one_perpatch_output = align(16 * num_patches, AMD_MEMCHANNEL_INTERLEAVE_BYTES);
 
    return mem_one_pervertex_output * num_mem_tcs_outputs +
           mem_one_perpatch_output * num_mem_tcs_patch_outputs;
 }
 
-uint32_t ac_compute_num_tess_patches(const struct ac_compiler_info *info, uint32_t num_tcs_input_cp,
-                                     uint32_t num_tcs_output_cp, uint32_t num_mem_tcs_outputs,
-                                     uint32_t num_mem_tcs_patch_outputs, uint32_t lds_per_patch,
-                                     uint32_t wave_size, bool tess_uses_primid)
+uint32_t
+ac_compute_num_tess_patches(const struct ac_compiler_info *info, uint32_t num_tcs_input_cp,
+                            uint32_t num_tcs_output_cp, uint32_t num_mem_tcs_outputs,
+                            uint32_t num_mem_tcs_patch_outputs, uint32_t lds_per_patch,
+                            uint32_t wave_size, bool tess_uses_primid)
 {
    /* The VGT HS block increments the patch ID unconditionally within a single threadgroup.
     * This results in incorrect patch IDs when instanced draws are used.
@@ -1168,12 +1210,12 @@ uint32_t ac_compute_num_tess_patches(const struct ac_compiler_info *info, uint32
                     get_tcs_wg_output_mem_size(num_tcs_output_cp, num_mem_tcs_outputs,
                                                num_mem_tcs_patch_outputs, 1);
       assert(get_tcs_wg_output_mem_size(num_tcs_output_cp, num_mem_tcs_outputs,
-                                        num_mem_tcs_patch_outputs, num_patches) <=
-             info->hs_offchip_workgroup_dw_size * 4);
+                                        num_mem_tcs_patch_outputs,
+                                        num_patches) <= info->hs_offchip_workgroup_dw_size * 4);
 
       while (get_tcs_wg_output_mem_size(num_tcs_output_cp, num_mem_tcs_outputs,
-                                        num_mem_tcs_patch_outputs, num_patches + 1) <=
-             info->hs_offchip_workgroup_dw_size * 4)
+                                        num_mem_tcs_patch_outputs,
+                                        num_patches + 1) <= info->hs_offchip_workgroup_dw_size * 4)
          num_patches++;
    }
 
@@ -1214,8 +1256,9 @@ uint32_t ac_compute_num_tess_patches(const struct ac_compiler_info *info, uint32
    return num_patches;
 }
 
-uint32_t ac_apply_cu_en(uint32_t value, uint32_t clear_mask, unsigned value_shift,
-                        const struct radeon_info *info)
+uint32_t
+ac_apply_cu_en(uint32_t value, uint32_t clear_mask, unsigned value_shift,
+               const struct radeon_info *info)
 {
    /* Do nothing for GFX13+ since the AMD_CU_MASK env var is not needed. */
    if (info->gfx_level >= GFX13)
@@ -1239,8 +1282,7 @@ uint32_t ac_apply_cu_en(uint32_t value, uint32_t clear_mask, unsigned value_shif
 
    /* AND the field by spi_cu_en. */
    uint32_t spi_cu_en = info->spi_cu_en >> value_shift;
-   return (value & ~cu_en_mask) |
-          (((cu_en & spi_cu_en) << cu_en_shift) & cu_en_mask);
+   return (value & ~cu_en_mask) | (((cu_en & spi_cu_en) << cu_en_shift) & cu_en_mask);
 }
 
 /* Compute the optimal scratch wavesize. */
@@ -1260,8 +1302,9 @@ ac_compute_scratch_wavesize(const struct radeon_info *info, uint32_t bytes_per_w
 }
 
 /* Return the scratch register value. */
-void ac_get_scratch_tmpring_size(const struct radeon_info *info, unsigned num_scratch_waves,
-                                 unsigned bytes_per_wave, uint32_t *tmpring_size)
+void
+ac_get_scratch_tmpring_size(const struct radeon_info *info, unsigned num_scratch_waves,
+                            unsigned bytes_per_wave, uint32_t *tmpring_size)
 {
    /* SPI_TMPRING_SIZE and COMPUTE_TMPRING_SIZE are essentially scratch buffer descriptors.
     * WAVES means NUM_RECORDS. WAVESIZE is the size of each element, meaning STRIDE.
@@ -1289,9 +1332,9 @@ void ac_get_scratch_tmpring_size(const struct radeon_info *info, unsigned num_sc
 }
 
 /* Convert chip-agnostic memory access flags into hw-specific cache flags. */
-union ac_hw_cache_flags ac_get_hw_cache_flags(enum amd_gfx_level gfx_level,
-                                              enum gl_access_qualifier access,
-                                              enum ac_access_type type)
+union ac_hw_cache_flags
+ac_get_hw_cache_flags(enum amd_gfx_level gfx_level, enum gl_access_qualifier access,
+                      enum ac_access_type type)
 {
    union ac_hw_cache_flags result;
    result.value = 0;
@@ -1306,8 +1349,8 @@ union ac_hw_cache_flags ac_get_hw_cache_flags(enum amd_gfx_level gfx_level,
    if (gfx_level >= GFX12) {
       if (access & ACCESS_CP_GE_COHERENT_AMD) {
          bool cp_sdma_ge_use_system_memory_scope = gfx_level == GFX12;
-         result.gfx12.scope = cp_sdma_ge_use_system_memory_scope ?
-                                 gfx12_scope_memory : gfx12_scope_device;
+         result.gfx12.scope =
+            cp_sdma_ge_use_system_memory_scope ? gfx12_scope_memory : gfx12_scope_device;
       } else if (scope_is_device) {
          result.gfx12.scope = gfx12_scope_device;
       } else {
@@ -1316,11 +1359,11 @@ union ac_hw_cache_flags ac_get_hw_cache_flags(enum amd_gfx_level gfx_level,
 
       if (access & ACCESS_NON_TEMPORAL) {
          if (type == ac_access_type_load) {
-            result.gfx12.temporal_hint = gfx_level >= GFX13 ? gfx12_load_regular_temporal
-                                                            : gfx12_load_non_temporal;
+            result.gfx12.temporal_hint =
+               gfx_level >= GFX13 ? gfx12_load_regular_temporal : gfx12_load_non_temporal;
          } else if (is_store) {
-            result.gfx12.temporal_hint = gfx_level >= GFX13 ? gfx12_store_regular_temporal
-                                                            : gfx12_store_non_temporal;
+            result.gfx12.temporal_hint =
+               gfx_level >= GFX13 ? gfx12_store_regular_temporal : gfx12_store_non_temporal;
          } else {
             result.gfx12.temporal_hint = gfx12_atomic_non_temporal;
          }
@@ -1329,8 +1372,8 @@ union ac_hw_cache_flags ac_get_hw_cache_flags(enum amd_gfx_level gfx_level,
       /* GFX11 simplified it and exposes what is actually useful.
        *
        * GLC means device scope for loads only. (stores and atomics are always device scope)
-       * SLC means non-temporal for GL1 and GL2 caches. (GL1 = hit-evict, GL2 = stream, unavailable in SMEM)
-       * DLC means non-temporal for MALL. (noalloc, i.e. coherent bypass)
+       * SLC means non-temporal for GL1 and GL2 caches. (GL1 = hit-evict, GL2 = stream, unavailable
+       * in SMEM) DLC means non-temporal for MALL. (noalloc, i.e. coherent bypass)
        *
        * GL0 doesn't have a non-temporal flag, so you always get LRU caching in CU scope.
        */
@@ -1351,10 +1394,12 @@ union ac_hw_cache_flags ac_get_hw_cache_flags(enum amd_gfx_level gfx_level,
        *  GLC && !DLC && !SLC means SA scope
        * !GLC &&  DLC && !SLC means CU scope, GL1 bypass
        *  GLC &&  DLC && !SLC means device scope      <== use for normal loads with device scope
-       * !GLC && !DLC &&  SLC means CU scope, non-temporal (GL0 = GL1 = hit-evict, GL2 = stream)  <== use for non-temporal loads with CU scope
-       *  GLC && !DLC &&  SLC means SA scope, non-temporal (GL1 = hit-evict, GL2 = stream)
-       * !GLC &&  DLC &&  SLC means CU scope, GL0 non-temporal, GL1-GL2 coherent bypass (GL0 = hit-evict, GL1 = bypass, GL2 = noalloc)
-       *  GLC &&  DLC &&  SLC means device scope, GL2 coherent bypass (noalloc)  <== use for non-temporal loads with device scope
+       * !GLC && !DLC &&  SLC means CU scope, non-temporal (GL0 = GL1 = hit-evict, GL2 = stream) <==
+       * use for non-temporal loads with CU scope GLC && !DLC &&  SLC means SA scope, non-temporal
+       * (GL1 = hit-evict, GL2 = stream) !GLC &&  DLC &&  SLC means CU scope, GL0 non-temporal,
+       * GL1-GL2 coherent bypass (GL0 = hit-evict, GL1 = bypass, GL2 = noalloc) GLC &&  DLC &&  SLC
+       * means device scope, GL2 coherent bypass (noalloc)  <== use for non-temporal loads with
+       * device scope
        *
        * VMEM stores/atomics (stores are CU scope only if they overwrite the whole cache line,
        * atomics are always device scope, GL1 is always bypassed):
@@ -1362,10 +1407,11 @@ union ac_hw_cache_flags ac_get_hw_cache_flags(enum amd_gfx_level gfx_level,
        *  GLC && !DLC && !SLC means device scope      <== use for normal stores with device scope
        * !GLC &&  DLC && !SLC means CU scope, GL2 non-coherent bypass
        *  GLC &&  DLC && !SLC means device scope, GL2 non-coherent bypass
-       * !GLC && !DLC &&  SLC means CU scope, GL2 non-temporal (stream)  <== use for non-temporal stores with CU scope
-       *  GLC && !DLC &&  SLC means device scope, GL2 non-temporal (stream)  <== use for non-temporal stores with device scope
-       * !GLC &&  DLC &&  SLC means CU scope, GL2 coherent bypass (noalloc)
-       *  GLC &&  DLC &&  SLC means device scope, GL2 coherent bypass (noalloc)
+       * !GLC && !DLC &&  SLC means CU scope, GL2 non-temporal (stream)  <== use for non-temporal
+       * stores with CU scope GLC && !DLC &&  SLC means device scope, GL2 non-temporal (stream)  <==
+       * use for non-temporal stores with device scope !GLC &&  DLC &&  SLC means CU scope, GL2
+       * coherent bypass (noalloc) GLC &&  DLC &&  SLC means device scope, GL2 coherent bypass
+       * (noalloc)
        *
        * "stream" allows write combining in GL2. "coherent bypass" doesn't.
        * "non-coherent bypass" doesn't guarantee ordering with any coherent stores.
@@ -1381,8 +1427,8 @@ union ac_hw_cache_flags ac_get_hw_cache_flags(enum amd_gfx_level gfx_level,
        * VMEM loads:
        * !GLC && !SLC means CU scope
        *  GLC && !SLC means (GFX6: device scope, GFX7-9: device scope [*])
-       * !GLC &&  SLC means (GFX6: CU scope, GFX7: device scope, GFX8-9: CU scope), GL2 non-temporal (stream)
-       *  GLC &&  SLC means device scope, GL2 non-temporal (stream)
+       * !GLC &&  SLC means (GFX6: CU scope, GFX7: device scope, GFX8-9: CU scope), GL2 non-temporal
+       * (stream) GLC &&  SLC means device scope, GL2 non-temporal (stream)
        *
        * VMEM stores (atomics don't have [*]):
        * !GLC && !SLC means (GFX6: CU scope, GFX7-9: device scope [*])
@@ -1421,11 +1467,11 @@ union ac_hw_cache_flags ac_get_hw_cache_flags(enum amd_gfx_level gfx_level,
    return result;
 }
 
-unsigned ac_get_all_edge_flag_bits(enum amd_gfx_level gfx_level)
+unsigned
+ac_get_all_edge_flag_bits(enum amd_gfx_level gfx_level)
 {
-   return gfx_level >= GFX12 ?
-            ((1u << 8) | (1u << 17) | (1u << 26)) :
-            ((1u << 9) | (1u << 19) | (1u << 29));
+   return gfx_level >= GFX12 ? ((1u << 8) | (1u << 17) | (1u << 26))
+                             : ((1u << 9) | (1u << 19) | (1u << 29));
 }
 
 /**
@@ -1461,8 +1507,9 @@ clamp_gsprims_to_esverts(unsigned *max_gsprims, unsigned max_esverts, unsigned m
 }
 
 void
-ac_legacy_gs_compute_subgroup_info(enum mesa_prim input_prim, unsigned gs_vertices_out, unsigned gs_invocations,
-                                   unsigned esgs_vertex_stride, ac_legacy_gs_subgroup_info *out)
+ac_legacy_gs_compute_subgroup_info(enum mesa_prim input_prim, unsigned gs_vertices_out,
+                                   unsigned gs_invocations, unsigned esgs_vertex_stride,
+                                   ac_legacy_gs_subgroup_info *out)
 {
    unsigned gs_num_invocations = MAX2(gs_invocations, 1);
    bool uses_adjacency = mesa_prim_has_adjacency((enum mesa_prim)input_prim);
@@ -1491,8 +1538,7 @@ ac_legacy_gs_compute_subgroup_info(enum mesa_prim input_prim, unsigned gs_vertic
     * Make sure we don't go over the maximum value.
     */
    if (gs_vertices_out > 0) {
-      max_gs_prims =
-         MIN2(max_gs_prims, max_out_prims / (gs_vertices_out * gs_num_invocations));
+      max_gs_prims = MIN2(max_gs_prims, max_out_prims / (gs_vertices_out * gs_num_invocations));
    }
    assert(max_gs_prims > 0);
 
@@ -1583,7 +1629,8 @@ ac_ngg_compute_subgroup_info(enum amd_gfx_level gfx_level, mesa_shader_stage es_
    /* All these are per subgroup: */
    const unsigned min_esverts =
       gfx_level >= GFX11 ? max_verts_per_prim : /* gfx11 requires at least 1 primitive per TG */
-      gfx_level >= GFX10_3 ? 29 : (24 - 1 + max_verts_per_prim);
+         gfx_level >= GFX10_3 ? 29
+                              : (24 - 1 + max_verts_per_prim);
    bool max_vert_out_per_gs_instance = false;
    unsigned max_gsprims_base, max_esverts_base;
 
@@ -1596,10 +1643,11 @@ ac_ngg_compute_subgroup_info(enum amd_gfx_level gfx_level, mesa_shader_stage es_
       bool force_multi_cycling = false;
       unsigned max_out_verts_per_gsprim = gs_vertices_out * gs_num_invocations;
 
-retry_select_mode:
+   retry_select_mode:
       if (max_out_verts_per_gsprim <= max_workgroup_size && !force_multi_cycling) {
          if (max_out_verts_per_gsprim) {
-            max_gsprims_base = MIN2(max_gsprims_base, max_workgroup_size / max_out_verts_per_gsprim);
+            max_gsprims_base =
+               MIN2(max_gsprims_base, max_workgroup_size / max_out_verts_per_gsprim);
          }
       } else {
          /* Use special multi-cycling mode in which each GS
@@ -1681,8 +1729,8 @@ retry_select_mode:
              * which is e.g. max_gsprims * 3 for triangles.
              */
             unsigned usable_esverts = MIN2(max_esverts, max_gsprims * max_verts_per_prim);
-            max_gsprims =
-               MIN2(max_gsprims, (max_lds_size - usable_esverts * esvert_lds_size) / gsprim_lds_size);
+            max_gsprims = MIN2(max_gsprims,
+                               (max_lds_size - usable_esverts * esvert_lds_size) / gsprim_lds_size);
          }
          clamp_gsprims_to_esverts(&max_gsprims, max_esverts, min_verts_per_prim, use_adjacency);
          assert(max_esverts >= max_verts_per_prim && max_gsprims >= 1);
@@ -1694,12 +1742,9 @@ retry_select_mode:
       max_esverts = MAX2(max_esverts, min_esverts);
    }
 
-   unsigned max_out_vertices =
-      max_vert_out_per_gs_instance
-         ? gs_vertices_out
-         : is_gs
-              ? max_gsprims * gs_num_invocations * gs_vertices_out
-              : max_esverts;
+   unsigned max_out_vertices = max_vert_out_per_gs_instance ? gs_vertices_out
+                               : is_gs ? max_gsprims * gs_num_invocations * gs_vertices_out
+                                       : max_esverts;
    assert(max_out_vertices <= max_workgroup_size);
 
    out->hw_max_esverts = max_esverts;
@@ -1708,8 +1753,7 @@ retry_select_mode:
    out->max_vert_out_per_gs_instance = max_vert_out_per_gs_instance;
 
    /* Don't count unusable vertices. */
-   out->esgs_lds_size = MIN2(max_esverts, max_gsprims * max_verts_per_prim) *
-                         esvert_lds_size;
+   out->esgs_lds_size = MIN2(max_esverts, max_gsprims * max_verts_per_prim) * esvert_lds_size;
    out->ngg_out_lds_size = max_gsprims * gsprim_lds_size;
 
    if (is_gs)
@@ -1721,8 +1765,7 @@ retry_select_mode:
 
    /* If asserts are disabled, we use the same conditions to return false */
    return max_esverts >= max_verts_per_prim && max_gsprims >= 1 &&
-          max_out_vertices <= max_workgroup_size &&
-          out->hw_max_esverts >= min_esverts;
+          max_out_vertices <= max_workgroup_size && out->hw_max_esverts >= min_esverts;
 }
 
 /* Print SPI_PS_INPUT_ADDR as follows:
@@ -1741,19 +1784,20 @@ ac_print_spi_ps_input_vgpr_list(uint32_t spi_ps_input_ena, uint32_t spi_ps_input
 {
    unsigned vgpr = 0;
 
-#define PRINT_PS_INPUT_VGPR(count, name) do { \
-   if (G_0286CC_##name##_ENA(spi_ps_input_addr)) { \
-      bool enabled = G_0286CC_##name##_ENA(spi_ps_input_ena); \
-      if (count > 1) { \
-         fprintf(f, "  v[%2u:%2u] = %16s%s\n", vgpr, vgpr + count - 1, #name, \
-                 enabled ? "  === initialized ===" : ""); \
-      } else { \
-         fprintf(f, "  v%2u      = %16s%s\n", vgpr, #name, \
-                 enabled ? "  === initialized ===" : ""); \
-      } \
-      vgpr += count; \
-   } \
-} while (0)
+#define PRINT_PS_INPUT_VGPR(count, name)                                                           \
+   do {                                                                                            \
+      if (G_0286CC_##name##_ENA(spi_ps_input_addr)) {                                              \
+         bool enabled = G_0286CC_##name##_ENA(spi_ps_input_ena);                                   \
+         if (count > 1) {                                                                          \
+            fprintf(f, "  v[%2u:%2u] = %16s%s\n", vgpr, vgpr + count - 1, #name,                   \
+                    enabled ? "  === initialized ===" : "");                                       \
+         } else {                                                                                  \
+            fprintf(f, "  v%2u      = %16s%s\n", vgpr, #name,                                      \
+                    enabled ? "  === initialized ===" : "");                                       \
+         }                                                                                         \
+         vgpr += count;                                                                            \
+      }                                                                                            \
+   } while (0)
 
    PRINT_PS_INPUT_VGPR(2, PERSP_SAMPLE);
    PRINT_PS_INPUT_VGPR(2, PERSP_CENTER);
@@ -1778,17 +1822,19 @@ static const char *
 get_spi_shader_format(unsigned format)
 {
    switch (format) {
-#define PS_FORMAT(name) case V_028714_SPI_SHADER_##name: return #name;
-   PS_FORMAT(ZERO)
-   PS_FORMAT(32_R)
-   PS_FORMAT(32_GR)
-   PS_FORMAT(32_AR)
-   PS_FORMAT(FP16_ABGR)
-   PS_FORMAT(UNORM16_ABGR)
-   PS_FORMAT(SNORM16_ABGR)
-   PS_FORMAT(UINT16_ABGR)
-   PS_FORMAT(SINT16_ABGR)
-   PS_FORMAT(32_ABGR)
+#define PS_FORMAT(name)                                                                            \
+   case V_028714_SPI_SHADER_##name:                                                                \
+      return #name;
+      PS_FORMAT(ZERO)
+      PS_FORMAT(32_R)
+      PS_FORMAT(32_GR)
+      PS_FORMAT(32_AR)
+      PS_FORMAT(FP16_ABGR)
+      PS_FORMAT(UNORM16_ABGR)
+      PS_FORMAT(SNORM16_ABGR)
+      PS_FORMAT(UINT16_ABGR)
+      PS_FORMAT(SINT16_ABGR)
+      PS_FORMAT(32_ABGR)
 #undef PS_FORMAT
    default:
       UNREACHABLE("invalid export format");

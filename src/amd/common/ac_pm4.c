@@ -4,29 +4,27 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "ac_debug.h"
-#include "ac_cmdbuf.h"
-#include "ac_gpu_info.h"
 #include "ac_pm4.h"
+#include "ac_cmdbuf.h"
+#include "ac_debug.h"
+#include "ac_gpu_info.h"
 
 #include "sid.h"
 
-#include <string.h>
 #include <stdlib.h>
+#include <string.h>
 
 static bool
 opcode_is_pairs(unsigned opcode)
 {
-   return opcode == PKT3_SET_CONTEXT_REG_PAIRS ||
-          opcode == PKT3_SET_SH_REG_PAIRS ||
+   return opcode == PKT3_SET_CONTEXT_REG_PAIRS || opcode == PKT3_SET_SH_REG_PAIRS ||
           opcode == PKT3_SET_UCONFIG_REG_PAIRS;
 }
 
 static bool
 opcode_is_pairs_packed(unsigned opcode)
 {
-   return opcode == PKT3_SET_CONTEXT_REG_PAIRS_PACKED ||
-          opcode == PKT3_SET_SH_REG_PAIRS_PACKED ||
+   return opcode == PKT3_SET_CONTEXT_REG_PAIRS_PACKED || opcode == PKT3_SET_SH_REG_PAIRS_PACKED ||
           opcode == PKT3_SET_SH_REG_PAIRS_PACKED_N;
 }
 
@@ -37,10 +35,8 @@ is_privileged_reg(const struct ac_pm4_state *state, unsigned reg)
 
    if (info->gfx_level >= GFX10 && info->gfx_level <= GFX10_3)
       return reg == R_008D04_SQ_THREAD_TRACE_BUF0_SIZE ||
-             reg == R_008D00_SQ_THREAD_TRACE_BUF0_BASE ||
-             reg == R_008D14_SQ_THREAD_TRACE_MASK ||
-             reg == R_008D18_SQ_THREAD_TRACE_TOKEN_MASK ||
-             reg == R_008D1C_SQ_THREAD_TRACE_CTRL;
+             reg == R_008D00_SQ_THREAD_TRACE_BUF0_BASE || reg == R_008D14_SQ_THREAD_TRACE_MASK ||
+             reg == R_008D18_SQ_THREAD_TRACE_TOKEN_MASK || reg == R_008D1C_SQ_THREAD_TRACE_CTRL;
 
    if (info->gfx_level >= GFX6 && info->gfx_level <= GFX8)
       return reg == R_009100_SPI_CONFIG_CNTL;
@@ -68,11 +64,13 @@ regular_opcode_to_pairs(struct ac_pm4_state *state, unsigned opcode)
 
    switch (opcode) {
    case PKT3_SET_CONTEXT_REG:
-      return info->has_set_context_pairs_packed ? PKT3_SET_CONTEXT_REG_PAIRS_PACKED :
-             info->has_set_context_pairs ? PKT3_SET_CONTEXT_REG_PAIRS : opcode;
+      return info->has_set_context_pairs_packed ? PKT3_SET_CONTEXT_REG_PAIRS_PACKED
+             : info->has_set_context_pairs      ? PKT3_SET_CONTEXT_REG_PAIRS
+                                                : opcode;
    case PKT3_SET_SH_REG:
-      return info->has_set_sh_pairs_packed ? PKT3_SET_SH_REG_PAIRS_PACKED :
-             info->has_set_sh_pairs ? PKT3_SET_SH_REG_PAIRS : opcode;
+      return info->has_set_sh_pairs_packed ? PKT3_SET_SH_REG_PAIRS_PACKED
+             : info->has_set_sh_pairs      ? PKT3_SET_SH_REG_PAIRS
+                                           : opcode;
    case PKT3_SET_UCONFIG_REG:
       return info->has_set_uconfig_pairs ? PKT3_SET_UCONFIG_REG_PAIRS : opcode;
    }
@@ -155,8 +153,8 @@ ac_pm4_finalize(struct ac_pm4_state *state)
 
       if (all_consecutive) {
          assert(state->ndw - state->last_pm4 == 2 + 3 * (reg_count + state->packed_is_padded) / 2);
-         state->pm4[state->last_pm4] = PKT3(pairs_packed_opcode_to_regular(state->last_opcode),
-                                            reg_count, 0);
+         state->pm4[state->last_pm4] =
+            PKT3(pairs_packed_opcode_to_regular(state->last_opcode), reg_count, 0);
          state->pm4[state->last_pm4 + 1] = reg_dw_offset0;
          for (unsigned i = 0; i < reg_count; i++)
             state->pm4[state->last_pm4 + 2 + i] = get_packed_reg_valueN(state, i);
@@ -164,18 +162,17 @@ ac_pm4_finalize(struct ac_pm4_state *state)
          state->last_opcode = PKT3_SET_SH_REG;
       } else {
          /* Set reg_va_low_idx to where the shader address is stored in the pm4 state. */
-         if (state->debug_sqtt &&
-             (state->last_opcode == PKT3_SET_SH_REG_PAIRS_PACKED ||
-              state->last_opcode == PKT3_SET_SH_REG_PAIRS_PACKED_N)) {
+         if (state->debug_sqtt && (state->last_opcode == PKT3_SET_SH_REG_PAIRS_PACKED ||
+                                   state->last_opcode == PKT3_SET_SH_REG_PAIRS_PACKED_N)) {
             if (state->packed_is_padded)
                reg_count++; /* Add this back because we only need to record the last write. */
 
             for (int i = reg_count - 1; i >= 0; i--) {
                unsigned reg_offset = SI_SH_REG_OFFSET + get_packed_reg_dw_offsetN(state, i) * 4;
 
-               if (strstr(ac_get_register_name(state->info->gfx_level,
-                                               state->info->family, reg_offset),
-                          "SPI_SHADER_PGM_LO_")) {
+               if (strstr(
+                      ac_get_register_name(state->info->gfx_level, state->info->family, reg_offset),
+                      "SPI_SHADER_PGM_LO_")) {
                   state->spi_shader_pgm_lo_reg = reg_offset;
                   break;
                }
@@ -196,8 +193,8 @@ ac_pm4_finalize(struct ac_pm4_state *state)
       unsigned reg_base_offset = SI_SH_REG_OFFSET + state->pm4[state->last_pm4 + 1] * 4;
 
       for (unsigned i = 0; i < reg_count; i++) {
-         if (strstr(ac_get_register_name(state->info->gfx_level,
-                                         state->info->family, reg_base_offset + i * 4),
+         if (strstr(ac_get_register_name(state->info->gfx_level, state->info->family,
+                                         reg_base_offset + i * 4),
                     "SPI_SHADER_PGM_LO_")) {
             state->spi_shader_pgm_lo_reg = reg_base_offset + i * 4;
 
@@ -212,9 +209,9 @@ ac_pm4_finalize(struct ac_pm4_state *state)
 
       for (unsigned i = 0; i < reg_count; i++) {
          unsigned reg_base_offset = SI_SH_REG_OFFSET + state->pm4[state->last_pm4 + 1 + 2 * i] * 4;
-         if (strstr(ac_get_register_name(state->info->gfx_level,
-                                         state->info->family, reg_base_offset),
-                    "SPI_SHADER_PGM_LO_")) {
+         if (strstr(
+                ac_get_register_name(state->info->gfx_level, state->info->family, reg_base_offset),
+                "SPI_SHADER_PGM_LO_")) {
             state->spi_shader_pgm_lo_reg = reg_base_offset;
 
             break;
@@ -252,8 +249,7 @@ need_reset_filter_cam(const struct ac_pm4_state *state)
 
    /* All SET_*_PAIRS* packets on the gfx queue must set RESET_FILTER_CAM. */
    if (!state->is_compute_queue &&
-       (opcode_is_pairs(state->last_opcode) ||
-        opcode_is_pairs_packed(state->last_opcode)))
+       (opcode_is_pairs(state->last_opcode) || opcode_is_pairs_packed(state->last_opcode)))
       return true;
 
    const uint32_t last_reg = state->last_reg << 2;
@@ -277,15 +273,14 @@ ac_pm4_cmd_end(struct ac_pm4_state *state, bool predicate)
    /* All SET_*_PAIRS* packets on the gfx queue must set RESET_FILTER_CAM. */
    bool reset_filter_cam = need_reset_filter_cam(state);
 
-   state->pm4[state->last_pm4] = PKT3(state->last_opcode, count, predicate) |
-                                 PKT3_RESET_FILTER_CAM_S(reset_filter_cam);
+   state->pm4[state->last_pm4] =
+      PKT3(state->last_opcode, count, predicate) | PKT3_RESET_FILTER_CAM_S(reset_filter_cam);
 
    if (opcode_is_pairs_packed(state->last_opcode)) {
       if (packed_prev_is_reg_value0(state)) {
          /* Duplicate the first register at the end to make the number of registers aligned to 2. */
          ac_pm4_set_reg_custom(state, get_packed_reg_dw_offsetN(state, 0) * 4,
-                               get_packed_reg_valueN(state, 0),
-                               state->last_opcode, 0);
+                               get_packed_reg_valueN(state, 0), state->last_opcode, 0);
          state->packed_is_padded = true;
       }
 
@@ -294,8 +289,8 @@ ac_pm4_cmd_end(struct ac_pm4_state *state, bool predicate)
 }
 
 void
-ac_pm4_set_reg_custom(struct ac_pm4_state *state, unsigned reg, uint32_t val,
-                      unsigned opcode, unsigned idx)
+ac_pm4_set_reg_custom(struct ac_pm4_state *state, unsigned reg, uint32_t val, unsigned opcode,
+                      unsigned idx)
 {
    bool is_packed = opcode_is_pairs_packed(opcode);
    reg >>= 2;
@@ -362,7 +357,8 @@ ac_pm4_set_privileged_reg(struct ac_pm4_state *state, unsigned reg, uint32_t val
    ac_pm4_cmd_add(state, 0); /* unused */
 }
 
-void ac_pm4_set_reg(struct ac_pm4_state *state, unsigned reg, uint32_t val)
+void
+ac_pm4_set_reg(struct ac_pm4_state *state, unsigned reg, uint32_t val)
 {
    const unsigned original_reg = reg;
    unsigned opcode;
@@ -398,8 +394,8 @@ void ac_pm4_set_reg(struct ac_pm4_state *state, unsigned reg, uint32_t val)
 }
 
 void
-ac_pm4_clear_state(struct ac_pm4_state *state, const struct radeon_info *info,
-                   bool debug_sqtt, bool is_compute_queue)
+ac_pm4_clear_state(struct ac_pm4_state *state, const struct radeon_info *info, bool debug_sqtt,
+                   bool is_compute_queue)
 {
    state->info = info;
    state->debug_sqtt = debug_sqtt;
@@ -411,8 +407,8 @@ ac_pm4_clear_state(struct ac_pm4_state *state, const struct radeon_info *info,
 }
 
 struct ac_pm4_state *
-ac_pm4_create_sized(const struct radeon_info *info, bool debug_sqtt,
-                    unsigned max_dw, bool is_compute_queue)
+ac_pm4_create_sized(const struct radeon_info *info, bool debug_sqtt, unsigned max_dw,
+                    bool is_compute_queue)
 {
    struct ac_pm4_state *pm4;
    unsigned size;

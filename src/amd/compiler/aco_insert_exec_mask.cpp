@@ -455,8 +455,8 @@ process_instructions(exec_ctx& ctx, Block* block, std::vector<aco_ptr<Instructio
          }
 
          /* Remove invocations from global exact mask. */
-         Operand src = instr->operands[0] == Operand::c32(-1u) ? Operand(exec, bld.lm)
-                                                               : instr->operands[0];
+         Operand src =
+            instr->operands[0] == Operand::c32(-1u) ? Operand(exec, bld.lm) : instr->operands[0];
          Operand exit_cond = Operand(exec, bld.lm);
 
          if (state == Exact) {

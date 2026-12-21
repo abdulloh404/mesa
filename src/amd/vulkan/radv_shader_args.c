@@ -26,7 +26,8 @@ struct user_sgpr_info {
 };
 
 static void
-allocate_inline_push_consts(const struct radv_shader_info *info, struct user_sgpr_info *user_sgpr_info)
+allocate_inline_push_consts(const struct radv_shader_info *info,
+                            struct user_sgpr_info *user_sgpr_info)
 {
    uint8_t remaining_sgprs = user_sgpr_info->remaining_sgprs;
 
@@ -37,7 +38,8 @@ allocate_inline_push_consts(const struct radv_shader_info *info, struct user_sgp
    uint8_t num_push_consts = util_bitcount64(mask);
 
    /* Disable the default push constants path if all constants can be inlined. */
-   if (num_push_consts <= MIN2(remaining_sgprs + 1, AC_MAX_INLINE_PUSH_CONSTS) && info->can_inline_all_push_constants) {
+   if (num_push_consts <= MIN2(remaining_sgprs + 1, AC_MAX_INLINE_PUSH_CONSTS) &&
+       info->can_inline_all_push_constants) {
       user_sgpr_info->inlined_all_push_consts = true;
       remaining_sgprs++;
    } else {
@@ -61,8 +63,8 @@ struct radv_shader_args_state {
 };
 
 static void
-add_ud_arg(struct radv_shader_args_state *state, unsigned size, enum ac_arg_type type, struct ac_arg *arg,
-           enum radv_ud_index ud)
+add_ud_arg(struct radv_shader_args_state *state, unsigned size, enum ac_arg_type type,
+           struct ac_arg *arg, enum radv_ud_index ud)
 {
    ac_add_arg(&state->args->ac, AC_ARG_SGPR, size, type, arg);
 
@@ -79,41 +81,42 @@ add_ud_arg(struct radv_shader_args_state *state, unsigned size, enum ac_arg_type
       BITSET_SET(state->user_data, arg->arg_index);
 }
 
-#define RADV_ADD_UD_ARG(state, size, type, arg, ud_index)                                                              \
-   do {                                                                                                                \
-      add_ud_arg(state, size, type, &(state)->args->arg, ud_index);                                                    \
-      if ((state)->gather_debug_info) {                                                                                \
-         (state)->arg_names[(state)->args->arg.arg_index] = #arg;                                                      \
-      }                                                                                                                \
+#define RADV_ADD_UD_ARG(state, size, type, arg, ud_index)                                          \
+   do {                                                                                            \
+      add_ud_arg(state, size, type, &(state)->args->arg, ud_index);                                \
+      if ((state)->gather_debug_info) {                                                            \
+         (state)->arg_names[(state)->args->arg.arg_index] = #arg;                                  \
+      }                                                                                            \
    } while (false)
 
-#define RADV_ADD_UD_ARRAY_ARG(state, size, type, arg, array_index, ud_index)                                           \
-   do {                                                                                                                \
-      add_ud_arg(state, size, type, &(state)->args->arg[array_index], ud_index);                                       \
-      if ((state)->gather_debug_info) {                                                                                \
-         (state)->arg_names[(state)->args->arg[array_index].arg_index] =                                               \
-            ralloc_asprintf((state)->ctx, "%s[%u]", #arg, array_index);                                                \
-      }                                                                                                                \
+#define RADV_ADD_UD_ARRAY_ARG(state, size, type, arg, array_index, ud_index)                       \
+   do {                                                                                            \
+      add_ud_arg(state, size, type, &(state)->args->arg[array_index], ud_index);                   \
+      if ((state)->gather_debug_info) {                                                            \
+         (state)->arg_names[(state)->args->arg[array_index].arg_index] =                           \
+            ralloc_asprintf((state)->ctx, "%s[%u]", #arg, array_index);                            \
+      }                                                                                            \
    } while (false)
 
-#define RADV_ADD_ARG(state, regfile, size, type, arg)                                                                  \
-   do {                                                                                                                \
-      ac_add_arg(&(state)->args->ac, regfile, size, type, &(state)->args->arg);                                        \
-      if ((state)->gather_debug_info) {                                                                                \
-         (state)->arg_names[(state)->args->arg.arg_index] = #arg;                                                      \
-      }                                                                                                                \
+#define RADV_ADD_ARG(state, regfile, size, type, arg)                                              \
+   do {                                                                                            \
+      ac_add_arg(&(state)->args->ac, regfile, size, type, &(state)->args->arg);                    \
+      if ((state)->gather_debug_info) {                                                            \
+         (state)->arg_names[(state)->args->arg.arg_index] = #arg;                                  \
+      }                                                                                            \
    } while (false)
 
-#define RADV_ADD_ARRAY_ARG(state, regfile, size, type, arg, array_index)                                               \
-   do {                                                                                                                \
-      ac_add_arg(&(state)->args->ac, regfile, size, type, &(state)->args->arg[array_index]);                           \
-      if ((state)->gather_debug_info) {                                                                                \
-         (state)->arg_names[(state)->args->arg[array_index].arg_index] =                                               \
-            ralloc_asprintf((state)->ctx, "%s[%u]", #arg, array_index);                                                \
-      }                                                                                                                \
+#define RADV_ADD_ARRAY_ARG(state, regfile, size, type, arg, array_index)                           \
+   do {                                                                                            \
+      ac_add_arg(&(state)->args->ac, regfile, size, type, &(state)->args->arg[array_index]);       \
+      if ((state)->gather_debug_info) {                                                            \
+         (state)->arg_names[(state)->args->arg[array_index].arg_index] =                           \
+            ralloc_asprintf((state)->ctx, "%s[%u]", #arg, array_index);                            \
+      }                                                                                            \
    } while (false)
 
-#define RADV_ADD_NULL_ARG(state, regfile, size, type) ac_add_arg(&(state)->args->ac, regfile, size, type, NULL)
+#define RADV_ADD_NULL_ARG(state, regfile, size, type)                                              \
+   ac_add_arg(&(state)->args->ac, regfile, size, type, NULL)
 
 static void
 add_descriptor_set(struct radv_shader_args_state *state, uint32_t set)
@@ -143,7 +146,8 @@ add_descriptor_heap(struct radv_shader_args_state *state, uint32_t heap)
 
 static void
 declare_global_input_sgprs(struct radv_shader_args_state *state, const enum amd_gfx_level gfx_level,
-                           const struct radv_shader_info *info, const struct user_sgpr_info *user_sgpr_info)
+                           const struct radv_shader_info *info,
+                           const struct user_sgpr_info *user_sgpr_info)
 {
    if (user_sgpr_info) {
       if (info->descriptor_heap) {
@@ -160,7 +164,8 @@ declare_global_input_sgprs(struct radv_shader_args_state *state, const enum amd_
                add_descriptor_set(state, i);
             }
          } else {
-            RADV_ADD_UD_ARRAY_ARG(state, 1, AC_ARG_CONST_ADDR, descriptors, 0, AC_UD_INDIRECT_DESCRIPTORS);
+            RADV_ADD_UD_ARRAY_ARG(state, 1, AC_ARG_CONST_ADDR, descriptors, 0,
+                                  AC_UD_INDIRECT_DESCRIPTORS);
          }
       }
 
@@ -170,16 +175,19 @@ declare_global_input_sgprs(struct radv_shader_args_state *state, const enum amd_
       }
 
       if (info->merged_shader_compiled_separately || info->loads_dynamic_offsets) {
-         RADV_ADD_UD_ARG(state, 1, AC_ARG_CONST_ADDR, ac.dynamic_descriptors, AC_UD_DYNAMIC_DESCRIPTORS);
+         RADV_ADD_UD_ARG(state, 1, AC_ARG_CONST_ADDR, ac.dynamic_descriptors,
+                         AC_UD_DYNAMIC_DESCRIPTORS);
 
-         if (info->merged_shader_compiled_separately || info->loads_dynamic_descriptors_offset_addr) {
+         if (info->merged_shader_compiled_separately ||
+             info->loads_dynamic_descriptors_offset_addr) {
             RADV_ADD_UD_ARG(state, 1, AC_ARG_CONST_ADDR, ac.dynamic_descriptors_offset_addr,
                             AC_UD_DYNAMIC_DESCRIPTORS_OFFSET_ADDR);
          }
       }
 
       for (unsigned i = 0; i < util_bitcount64(user_sgpr_info->inline_push_constant_mask); i++) {
-         RADV_ADD_UD_ARRAY_ARG(state, 1, AC_ARG_VALUE, ac.inline_push_consts, i, AC_UD_INLINE_PUSH_CONSTANTS);
+         RADV_ADD_UD_ARRAY_ARG(state, 1, AC_ARG_VALUE, ac.inline_push_consts, i,
+                               AC_UD_INLINE_PUSH_CONSTANTS);
       }
       state->args->ac.inline_push_const_mask = user_sgpr_info->inline_push_constant_mask;
    }
@@ -188,7 +196,8 @@ declare_global_input_sgprs(struct radv_shader_args_state *state, const enum amd_
       info->so.enabled_stream_buffers_mask ||
       (info->merged_shader_compiled_separately &&
        ((info->stage == MESA_SHADER_VERTEX && info->vs.as_es) ||
-        (info->stage == MESA_SHADER_TESS_EVAL && info->tes.as_es) || info->stage == MESA_SHADER_GEOMETRY));
+        (info->stage == MESA_SHADER_TESS_EVAL && info->tes.as_es) ||
+        info->stage == MESA_SHADER_GEOMETRY));
 
    if (needs_streamout_buffers) {
       RADV_ADD_UD_ARG(state, 1, AC_ARG_CONST_ADDR, streamout_buffers, AC_UD_STREAMOUT_BUFFERS);
@@ -199,7 +208,8 @@ declare_global_input_sgprs(struct radv_shader_args_state *state, const enum amd_
 }
 
 static void
-declare_vs_specific_input_sgprs(struct radv_shader_args_state *state, const struct radv_shader_info *info)
+declare_vs_specific_input_sgprs(struct radv_shader_args_state *state,
+                                const struct radv_shader_info *info)
 {
    if (info->vs.has_prolog)
       RADV_ADD_UD_ARG(state, 2, AC_ARG_VALUE, prolog_inputs, AC_UD_VS_PROLOG_INPUTS);
@@ -211,7 +221,8 @@ declare_vs_specific_input_sgprs(struct radv_shader_args_state *state, const stru
 
       RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.base_vertex, AC_UD_VS_BASE_VERTEX_START_INSTANCE);
       if (info->vs.needs_base_instance) {
-         RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.start_instance, AC_UD_VS_BASE_VERTEX_START_INSTANCE);
+         RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.start_instance,
+                         AC_UD_VS_BASE_VERTEX_START_INSTANCE);
       }
       if (info->needs_draw_id) {
          RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.draw_id, AC_UD_VS_BASE_VERTEX_START_INSTANCE);
@@ -313,7 +324,8 @@ static void
 declare_ms_input_sgprs(struct radv_shader_args_state *state, const struct radv_shader_info *info)
 {
    if (info->cs.uses_grid_size) {
-      RADV_ADD_UD_ARG(state, 3, AC_ARG_VALUE, ac.num_work_groups, AC_UD_VS_BASE_VERTEX_START_INSTANCE);
+      RADV_ADD_UD_ARG(state, 3, AC_ARG_VALUE, ac.num_work_groups,
+                      AC_UD_VS_BASE_VERTEX_START_INSTANCE);
    }
    if (info->needs_draw_id) {
       RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.draw_id, AC_UD_VS_BASE_VERTEX_START_INSTANCE);
@@ -324,7 +336,8 @@ declare_ms_input_sgprs(struct radv_shader_args_state *state, const struct radv_s
 }
 
 static void
-declare_ms_input_vgprs(const struct radv_compiler_info *compiler_info, struct radv_shader_args_state *state)
+declare_ms_input_vgprs(const struct radv_compiler_info *compiler_info,
+                       struct radv_shader_args_state *state)
 {
    if (compiler_info->ac->gfx_level >= GFX11) {
       RADV_ADD_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.local_invocation_ids_packed);
@@ -361,7 +374,8 @@ declare_ps_input_vgprs(struct radv_shader_args_state *state, const struct radv_s
 }
 
 static void
-declare_ngg_sgprs(struct radv_shader_args_state *state, const struct radv_shader_info *info, bool ngg_needs_state_sgpr)
+declare_ngg_sgprs(struct radv_shader_args_state *state, const struct radv_shader_info *info,
+                  bool ngg_needs_state_sgpr)
 {
    RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ngg_lds_layout, AC_UD_NGG_LDS_LAYOUT);
 
@@ -372,14 +386,16 @@ declare_ngg_sgprs(struct radv_shader_args_state *state, const struct radv_shader
       RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, nggc_settings, AC_UD_NGGC_SETTINGS);
       RADV_ADD_UD_ARRAY_ARG(state, 1, AC_ARG_VALUE, nggc_viewport_scale, 0, AC_UD_NGGC_VIEWPORT);
       RADV_ADD_UD_ARRAY_ARG(state, 1, AC_ARG_VALUE, nggc_viewport_scale, 1, AC_UD_NGGC_VIEWPORT);
-      RADV_ADD_UD_ARRAY_ARG(state, 1, AC_ARG_VALUE, nggc_viewport_translate, 0, AC_UD_NGGC_VIEWPORT);
-      RADV_ADD_UD_ARRAY_ARG(state, 1, AC_ARG_VALUE, nggc_viewport_translate, 1, AC_UD_NGGC_VIEWPORT);
+      RADV_ADD_UD_ARRAY_ARG(state, 1, AC_ARG_VALUE, nggc_viewport_translate, 0,
+                            AC_UD_NGGC_VIEWPORT);
+      RADV_ADD_UD_ARRAY_ARG(state, 1, AC_ARG_VALUE, nggc_viewport_translate, 1,
+                            AC_UD_NGGC_VIEWPORT);
    }
 }
 
 static void
-radv_init_shader_args(const struct radv_compiler_info *compiler_info, struct radv_shader_args_state *state,
-                      mesa_shader_stage stage)
+radv_init_shader_args(const struct radv_compiler_info *compiler_info,
+                      struct radv_shader_args_state *state, mesa_shader_stage stage)
 {
    memset(state->args, 0, sizeof(*state->args));
 
@@ -395,21 +411,25 @@ radv_init_shader_args(const struct radv_compiler_info *compiler_info, struct rad
 }
 
 static bool
-radv_tcs_needs_state_sgpr(const struct radv_shader_info *info, const struct radv_graphics_state_key *gfx_state)
+radv_tcs_needs_state_sgpr(const struct radv_shader_info *info,
+                          const struct radv_graphics_state_key *gfx_state)
 {
-   /* Some values are loaded from a SGPR when dynamic states are used or when the shader is unlinked. */
+   /* Some values are loaded from a SGPR when dynamic states are used or when the shader is
+    * unlinked. */
    return !gfx_state->ts.patch_control_points || !info->num_tess_patches || !info->inputs_linked;
 }
 
 static bool
 radv_tes_needs_state_sgpr(const struct radv_shader_info *info)
 {
-   /* Some values are loaded from a SGPR when dynamic states are used or when the shader is unlinked. */
+   /* Some values are loaded from a SGPR when dynamic states are used or when the shader is
+    * unlinked. */
    return !info->num_tess_patches || !info->tes.tcs_vertices_out || !info->inputs_linked;
 }
 
 static bool
-radv_ps_needs_state_sgpr(const struct radv_compiler_info *compiler_info, const struct radv_shader_info *info,
+radv_ps_needs_state_sgpr(const struct radv_compiler_info *compiler_info,
+                         const struct radv_shader_info *info,
                          const struct radv_graphics_state_key *gfx_state)
 {
    if (info->ps.needs_sample_positions && gfx_state->dynamic_rasterization_samples)
@@ -422,7 +442,8 @@ radv_ps_needs_state_sgpr(const struct radv_compiler_info *compiler_info, const s
    if (info->ps.needs_poly_line_smooth)
       return true;
 
-   if (info->ps.reads_sample_mask_in && (info->ps.uses_sample_shading || gfx_state->ms.sample_shading_enable))
+   if (info->ps.reads_sample_mask_in &&
+       (info->ps.uses_sample_shading || gfx_state->ms.sample_shading_enable))
       return true;
 
    /* For computing barycentrics when the primitive topology is unknown at compile time (GPL). */
@@ -437,7 +458,8 @@ radv_ps_needs_state_sgpr(const struct radv_compiler_info *compiler_info, const s
 }
 
 static bool
-radv_cs_needs_state_sgpr(const struct radv_shader_info *info, const struct radv_compiler_info *compiler_info)
+radv_cs_needs_state_sgpr(const struct radv_shader_info *info,
+                         const struct radv_compiler_info *compiler_info)
 {
    /* To clear the border color pointer to prevent GPU hangs on compute queue. */
    if (!compiler_info->key.enable_custom_border_on_compute_queue && info->uses_sampler)
@@ -447,8 +469,10 @@ radv_cs_needs_state_sgpr(const struct radv_shader_info *info, const struct radv_
 }
 
 static void
-declare_unmerged_vs_tcs_args(struct radv_shader_args_state *state, const enum amd_gfx_level gfx_level,
-                             const struct radv_shader_info *info, const struct user_sgpr_info *user_sgpr_info)
+declare_unmerged_vs_tcs_args(struct radv_shader_args_state *state,
+                             const enum amd_gfx_level gfx_level,
+                             const struct radv_shader_info *info,
+                             const struct user_sgpr_info *user_sgpr_info)
 {
    /* SGPRs */
    RADV_ADD_UD_ARG(state, 2, AC_ARG_VALUE, prolog_inputs, AC_UD_VS_PROLOG_INPUTS);
@@ -496,8 +520,10 @@ declare_unmerged_vs_tcs_args(struct radv_shader_args_state *state, const enum am
 }
 
 static void
-declare_unmerged_vs_tes_gs_args(struct radv_shader_args_state *state, const enum amd_gfx_level gfx_level,
-                                const struct radv_shader_info *info, const struct user_sgpr_info *user_sgpr_info)
+declare_unmerged_vs_tes_gs_args(struct radv_shader_args_state *state,
+                                const enum amd_gfx_level gfx_level,
+                                const struct radv_shader_info *info,
+                                const struct user_sgpr_info *user_sgpr_info)
 {
    /* SGPRs */
    RADV_ADD_UD_ARG(state, 2, AC_ARG_VALUE, prolog_inputs, AC_UD_VS_PROLOG_INPUTS);
@@ -578,17 +604,19 @@ declare_unmerged_vs_tes_gs_args(struct radv_shader_args_state *state, const enum
 }
 
 static void
-declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_shader_args_state *state,
-                    const struct radv_graphics_state_key *gfx_state, const struct radv_shader_info *info,
-                    mesa_shader_stage stage, mesa_shader_stage previous_stage, struct user_sgpr_info *user_sgpr_info)
+declare_shader_args(const struct radv_compiler_info *compiler_info,
+                    struct radv_shader_args_state *state,
+                    const struct radv_graphics_state_key *gfx_state,
+                    const struct radv_shader_info *info, mesa_shader_stage stage,
+                    mesa_shader_stage previous_stage, struct user_sgpr_info *user_sgpr_info)
 {
    const enum amd_gfx_level gfx_level = compiler_info->ac->gfx_level;
    bool has_shader_query = info->has_prim_query || info->has_xfb_query ||
                            (stage == MESA_SHADER_GEOMETRY && info->gs.has_pipeline_stat_query) ||
                            (stage == MESA_SHADER_MESH && info->ms.has_query) ||
                            (stage == MESA_SHADER_TASK && info->cs.has_query);
-   bool has_ngg_provoking_vtx =
-      (stage == MESA_SHADER_VERTEX || stage == MESA_SHADER_GEOMETRY) && gfx_state->dynamic_provoking_vtx_mode;
+   bool has_ngg_provoking_vtx = (stage == MESA_SHADER_VERTEX || stage == MESA_SHADER_GEOMETRY) &&
+                                gfx_state->dynamic_provoking_vtx_mode;
 
    if (gfx_level >= GFX10 && info->is_ngg && stage != MESA_SHADER_GEOMETRY) {
       /* Handle all NGG shaders as GS to simplify the code here. */
@@ -619,10 +647,12 @@ declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_
    /* LLVM may reserve s[0:1] for the ring offsets, even if they are unused. */
    bool llvm_reserves_ring_offsets = false;
 #if AMD_LLVM_AVAILABLE
-   llvm_reserves_ring_offsets = compiler_info->key.use_llvm && ac_llvm_reserves_ring_offsets(gfx_level);
+   llvm_reserves_ring_offsets =
+      compiler_info->key.use_llvm && ac_llvm_reserves_ring_offsets(gfx_level);
 #endif
 
-   if (gfx_level < GFX11 || llvm_reserves_ring_offsets || (stage != MESA_SHADER_COMPUTE && stage != MESA_SHADER_TASK)) {
+   if (gfx_level < GFX11 || llvm_reserves_ring_offsets ||
+       (stage != MESA_SHADER_COMPUTE && stage != MESA_SHADER_TASK)) {
       RADV_ADD_UD_ARG(state, 2, AC_ARG_CONST_ADDR, ac.ring_offsets, AC_UD_SCRATCH_RING_OFFSETS);
    }
    if (stage == MESA_SHADER_TASK) {
@@ -645,9 +675,12 @@ declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_
       declare_global_input_sgprs(state, gfx_level, info, user_sgpr_info);
 
       if (info->type == RADV_SHADER_TYPE_RT_PROLOG) {
-         RADV_ADD_UD_ARG(state, 1, AC_ARG_CONST_ADDR, ac.rt.traversal_shader_addr, AC_UD_CS_TRAVERSAL_SHADER_ADDR);
-         RADV_ADD_UD_ARG(state, 2, AC_ARG_CONST_ADDR, ac.rt.sbt_descriptors, AC_UD_CS_SBT_DESCRIPTORS);
-         RADV_ADD_UD_ARG(state, 2, AC_ARG_CONST_ADDR, ac.rt.launch_size_addr, AC_UD_CS_RAY_LAUNCH_SIZE_ADDR);
+         RADV_ADD_UD_ARG(state, 1, AC_ARG_CONST_ADDR, ac.rt.traversal_shader_addr,
+                         AC_UD_CS_TRAVERSAL_SHADER_ADDR);
+         RADV_ADD_UD_ARG(state, 2, AC_ARG_CONST_ADDR, ac.rt.sbt_descriptors,
+                         AC_UD_CS_SBT_DESCRIPTORS);
+         RADV_ADD_UD_ARG(state, 2, AC_ARG_CONST_ADDR, ac.rt.launch_size_addr,
+                         AC_UD_CS_RAY_LAUNCH_SIZE_ADDR);
          RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.rt.dynamic_callable_stack_base,
                          AC_UD_CS_RAY_DYNAMIC_CALLABLE_STACK_BASE);
          RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, cs_state, AC_UD_CS_STATE);
@@ -759,7 +792,8 @@ declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_
             }
 
             if (radv_tcs_needs_state_sgpr(info, gfx_state)) {
-               RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.tcs_offchip_layout, AC_UD_TCS_OFFCHIP_LAYOUT);
+               RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.tcs_offchip_layout,
+                               AC_UD_TCS_OFFCHIP_LAYOUT);
             }
 
             RADV_ADD_ARG(state, AC_ARG_VGPR, 1, AC_ARG_VALUE, ac.tcs_patch_id);
@@ -775,7 +809,8 @@ declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_
          }
 
          if (radv_tcs_needs_state_sgpr(info, gfx_state)) {
-            RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.tcs_offchip_layout, AC_UD_TCS_OFFCHIP_LAYOUT);
+            RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.tcs_offchip_layout,
+                            AC_UD_TCS_OFFCHIP_LAYOUT);
          }
 
          RADV_ADD_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE, ac.tess_offchip_offset);
@@ -849,7 +884,8 @@ declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_
             }
 
             if (previous_stage == MESA_SHADER_TESS_EVAL && radv_tes_needs_state_sgpr(info))
-               RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.tcs_offchip_layout, AC_UD_TCS_OFFCHIP_LAYOUT);
+               RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ac.tcs_offchip_layout,
+                               AC_UD_TCS_OFFCHIP_LAYOUT);
 
             /* Legacy GS force vrs is handled by GS copy shader. */
             if (info->force_vrs_per_vertex && info->is_ngg) {
@@ -953,7 +989,8 @@ declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_
 }
 
 static void
-radv_gather_shader_args_debug_info(struct radv_shader_args_state *state, struct radv_shader_debug_info *debug)
+radv_gather_shader_args_debug_info(struct radv_shader_args_state *state,
+                                   struct radv_shader_debug_info *debug)
 {
    char *data = NULL;
    size_t size = 0;
@@ -987,7 +1024,8 @@ radv_gather_shader_args_debug_info(struct radv_shader_args_state *state, struct 
             fprintf(memf, " preserved");
          if (BITSET_TEST(state->user_data, i))
             fprintf(memf, " user_data");
-         fprintf(memf, " offset=%u size=%u name=%s\n", state->args->ac.args[i].offset, state->args->ac.args[i].size,
+         fprintf(memf, " offset=%u size=%u name=%s\n", state->args->ac.args[i].offset,
+                 state->args->ac.args[i].size,
                  state->arg_names[i] ? state->arg_names[i] : "(null)");
       }
 
@@ -1004,8 +1042,9 @@ radv_gather_shader_args_debug_info(struct radv_shader_args_state *state, struct 
 
 void
 radv_declare_shader_args(const struct radv_compiler_info *compiler_info,
-                         const struct radv_graphics_state_key *gfx_state, struct radv_shader_stage *stage,
-                         mesa_shader_stage previous_stage, struct radv_shader_debug_info *debug)
+                         const struct radv_graphics_state_key *gfx_state,
+                         struct radv_shader_stage *stage, mesa_shader_stage previous_stage,
+                         struct radv_shader_debug_info *debug)
 {
    const struct radv_shader_info *info = &stage->info;
    struct radv_shader_args *args = &stage->args;
@@ -1017,7 +1056,8 @@ radv_declare_shader_args(const struct radv_compiler_info *compiler_info,
    struct user_sgpr_info user_sgpr_info = {0};
 
    if (!mesa_shader_stage_is_rt(stage->stage)) {
-      declare_shader_args(compiler_info, &state, gfx_state, info, stage->stage, previous_stage, NULL);
+      declare_shader_args(compiler_info, &state, gfx_state, info, stage->stage, previous_stage,
+                          NULL);
 
       uint32_t num_user_sgprs = args->num_user_sgprs;
       if (info->loads_push_constants)
@@ -1028,7 +1068,8 @@ radv_declare_shader_args(const struct radv_compiler_info *compiler_info,
             num_user_sgprs++;
       }
 
-      const bool is_compute = stage->stage == MESA_SHADER_COMPUTE || stage->stage == MESA_SHADER_TASK;
+      const bool is_compute =
+         stage->stage == MESA_SHADER_COMPUTE || stage->stage == MESA_SHADER_TASK;
       uint32_t available_sgprs = ac_get_max_user_sgprs(compiler_info->ac->gfx_level, is_compute);
       uint32_t remaining_sgprs = available_sgprs - num_user_sgprs;
 
@@ -1058,7 +1099,8 @@ radv_declare_shader_args(const struct radv_compiler_info *compiler_info,
       state.gather_debug_info &= !!state.ctx;
    }
 
-   declare_shader_args(compiler_info, &state, gfx_state, info, stage->stage, previous_stage, &user_sgpr_info);
+   declare_shader_args(compiler_info, &state, gfx_state, info, stage->stage, previous_stage,
+                       &user_sgpr_info);
 
    if (state.gather_debug_info)
       radv_gather_shader_args_debug_info(&state, debug);
@@ -1067,8 +1109,8 @@ radv_declare_shader_args(const struct radv_compiler_info *compiler_info,
 }
 
 void
-radv_declare_ps_epilog_args(const struct radv_compiler_info *compiler_info, const struct radv_ps_epilog_key *key,
-                            struct radv_shader_args *args)
+radv_declare_ps_epilog_args(const struct radv_compiler_info *compiler_info,
+                            const struct radv_ps_epilog_key *key, struct radv_shader_args *args)
 {
    struct radv_shader_args_state state = {
       .args = args,

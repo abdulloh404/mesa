@@ -21,8 +21,8 @@
 #include "vk_format.h"
 #include "vk_image.h"
 
-#define RADV_IMAGE_USAGE_WRITE_BITS                                                                                    \
-   (VK_IMAGE_USAGE_2_TRANSFER_DST_BIT_KHR | VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR |                                \
+#define RADV_IMAGE_USAGE_WRITE_BITS                                                                \
+   (VK_IMAGE_USAGE_2_TRANSFER_DST_BIT_KHR | VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR |            \
     VK_IMAGE_USAGE_2_DEPTH_STENCIL_ATTACHMENT_BIT_KHR | VK_IMAGE_USAGE_2_STORAGE_BIT_KHR)
 
 struct radv_image_plane {
@@ -103,9 +103,10 @@ radv_image_has_cmask(const struct radv_image *image)
 static inline uint32_t
 radv_get_cmask_initial_value(const struct radv_image *image)
 {
-   static const uint32_t cmask_clear_values[4] = {
-      CMASK_NOAA_COLOR_EXPANDED, CMASK_2xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED,
-      CMASK_4xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED, CMASK_8xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED};
+   static const uint32_t cmask_clear_values[4] = {CMASK_NOAA_COLOR_EXPANDED,
+                                                  CMASK_2xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED,
+                                                  CMASK_4xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED,
+                                                  CMASK_8xMSAA_FMASK_UNCOMPRESSED_COLOR_EXPANDED};
    const uint32_t log2_samples = util_logbase2(image->vk.samples);
 
    return cmask_clear_values[log2_samples];
@@ -140,7 +141,8 @@ radv_get_fmask_initial_value(const struct radv_image *image)
 static inline bool
 radv_image_has_dcc(const struct radv_image *image)
 {
-   return !(image->planes[0].surface.flags & RADEON_SURF_Z_OR_SBUFFER) && image->planes[0].surface.meta_offset;
+   return !(image->planes[0].surface.flags & RADEON_SURF_Z_OR_SBUFFER) &&
+          image->planes[0].surface.meta_offset;
 }
 
 /**
@@ -180,7 +182,8 @@ radv_dcc_enabled(const struct radv_image *image, unsigned level)
  * This function assumes the image uses DCC compression.
  */
 static inline bool
-radv_image_compress_dcc_on_image_stores(const struct radv_device *device, const struct radv_image *image)
+radv_image_compress_dcc_on_image_stores(const struct radv_device *device,
+                                        const struct radv_image *image)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
@@ -202,7 +205,8 @@ radv_image_has_CB_metadata(const struct radv_image *image)
 static inline bool
 radv_image_has_htile(const struct radv_image *image)
 {
-   return image->planes[0].surface.flags & RADEON_SURF_Z_OR_SBUFFER && image->planes[0].surface.meta_size;
+   return image->planes[0].surface.flags & RADEON_SURF_Z_OR_SBUFFER &&
+          image->planes[0].surface.meta_size;
 }
 
 /**
@@ -216,7 +220,8 @@ radv_image_has_vrs_htile(const struct radv_device *device, const struct radv_ima
 
    /* Any depth buffer can potentially use VRS on GFX10.3. */
    return gfx_level == GFX10_3 && device->vk.enabled_features.attachmentFragmentShadingRate &&
-          radv_image_has_htile(image) && (image->vk.usage & VK_IMAGE_USAGE_2_DEPTH_STENCIL_ATTACHMENT_BIT_KHR);
+          radv_image_has_htile(image) &&
+          (image->vk.usage & VK_IMAGE_USAGE_2_DEPTH_STENCIL_ATTACHMENT_BIT_KHR);
 }
 
 /**
@@ -234,7 +239,8 @@ radv_htile_enabled(const struct radv_image *image, unsigned level)
 static inline bool
 radv_image_is_tc_compat_htile(const struct radv_image *image)
 {
-   return radv_image_has_htile(image) && (image->planes[0].surface.flags & RADEON_SURF_TC_COMPATIBLE_HTILE);
+   return radv_image_has_htile(image) &&
+          (image->planes[0].surface.flags & RADEON_SURF_TC_COMPATIBLE_HTILE);
 }
 
 /**
@@ -243,7 +249,8 @@ radv_image_is_tc_compat_htile(const struct radv_image *image)
 static inline bool
 radv_tc_compat_htile_enabled(const struct radv_image *image, unsigned level)
 {
-   return radv_htile_enabled(image, level) && (image->planes[0].surface.flags & RADEON_SURF_TC_COMPATIBLE_HTILE);
+   return radv_htile_enabled(image, level) &&
+          (image->planes[0].surface.flags & RADEON_SURF_TC_COMPATIBLE_HTILE);
 }
 
 /**
@@ -266,19 +273,22 @@ radv_image_tile_stencil_disabled(const struct radv_device *device, const struct 
 }
 
 /**
- * Return whether the image requires setting ZRANGE_PRECISION based on the last depth clear value to work around the
- * hardware bug that may cause the HTILE depth clear value used by the TC to be changed.
+ * Return whether the image requires setting ZRANGE_PRECISION based on the last depth clear value to
+ * work around the hardware bug that may cause the HTILE depth clear value used by the TC to be
+ * changed.
  */
 static inline bool
-radv_image_has_tc_compat_zrange_metadata(const struct radv_device *device, const struct radv_image *image)
+radv_image_has_tc_compat_zrange_metadata(const struct radv_device *device,
+                                         const struct radv_image *image)
 {
    if (!radv_image_is_tc_compat_htile(image))
       return false;
 
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
-   return radv_image_tile_stencil_disabled(device, image) ? pdev->info.has_htile_tc_z_clear_bug_without_stencil
-                                                          : pdev->info.has_htile_tc_z_clear_bug_with_stencil;
+   return radv_image_tile_stencil_disabled(device, image)
+             ? pdev->info.has_htile_tc_z_clear_bug_without_stencil
+             : pdev->info.has_htile_tc_z_clear_bug_with_stencil;
 }
 
 /**
@@ -286,7 +296,8 @@ radv_image_has_tc_compat_zrange_metadata(const struct radv_device *device, const
  * to HTILE) when the descriptor sets COMPRESSION_EN=1.
  */
 static inline bool
-radv_image_decompress_htile_on_image_stores(const struct radv_device *device, const struct radv_image *image)
+radv_image_decompress_htile_on_image_stores(const struct radv_device *device,
+                                            const struct radv_image *image)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
@@ -314,7 +325,8 @@ radv_image_decompress_htile_on_image_stores(const struct radv_device *device, co
 static inline bool
 radv_image_has_hiz(const struct radv_image *image)
 {
-   return image->planes[0].surface.flags & RADEON_SURF_Z_OR_SBUFFER && image->planes[0].surface.u.gfx9.zs.hiz.offset;
+   return image->planes[0].surface.flags & RADEON_SURF_Z_OR_SBUFFER &&
+          image->planes[0].surface.u.gfx9.zs.hiz.offset;
 }
 
 /**
@@ -424,20 +436,25 @@ radv_image_get_iterate256(const struct radv_device *device, struct radv_image *i
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    /* ITERATE_256 is required for depth or stencil MSAA images that are TC-compatible HTILE. */
-   return pdev->info.gfx_level >= GFX10 && radv_image_is_tc_compat_htile(image) && image->vk.samples > 1;
+   return pdev->info.gfx_level >= GFX10 && radv_image_is_tc_compat_htile(image) &&
+          image->vk.samples > 1;
 }
 
-bool radv_are_formats_dcc_compatible(const struct radv_physical_device *pdev, const void *pNext, VkFormat format,
-                                     VkImageCreateFlags2KHR flags, bool *sign_reinterpret);
+bool radv_are_formats_dcc_compatible(const struct radv_physical_device *pdev, const void *pNext,
+                                     VkFormat format, VkImageCreateFlags2KHR flags,
+                                     bool *sign_reinterpret);
 
-bool radv_image_use_dcc_predication(const struct radv_device *device, const struct radv_image *image);
+bool radv_image_use_dcc_predication(const struct radv_device *device,
+                                    const struct radv_image *image);
 
-void radv_compose_swizzle(const struct util_format_description *desc, const VkComponentMapping *mapping,
-                          enum pipe_swizzle swizzle[4]);
+void radv_compose_swizzle(const struct util_format_description *desc,
+                          const VkComponentMapping *mapping, enum pipe_swizzle swizzle[4]);
 
-bool radv_image_bo_set_metadata(struct radv_device *device, struct radv_image *image, struct radeon_winsys_bo *bo);
+bool radv_image_bo_set_metadata(struct radv_device *device, struct radv_image *image,
+                                struct radeon_winsys_bo *bo);
 
-struct ac_surf_info radv_get_ac_surf_info(struct radv_device *device, const struct radv_image *image);
+struct ac_surf_info radv_get_ac_surf_info(struct radv_device *device,
+                                          const struct radv_image *image);
 
 struct radv_image_create_info {
    const VkImageCreateInfo *vk_info;
@@ -447,13 +464,16 @@ struct radv_image_create_info {
    const struct radeon_bo_metadata *bo_metadata;
 };
 
-VkResult radv_image_init_layout(struct radv_device *device, struct radv_image_create_info create_info,
-                                uint64_t modifier, const struct VkImageDrmFormatModifierExplicitCreateInfoEXT *mod_info,
-                                const struct VkVideoProfileListInfoKHR *profile_list, struct radv_image *image);
+VkResult radv_image_init_layout(
+   struct radv_device *device, struct radv_image_create_info create_info, uint64_t modifier,
+   const struct VkImageDrmFormatModifierExplicitCreateInfoEXT *mod_info,
+   const struct VkVideoProfileListInfoKHR *profile_list, struct radv_image *image);
 
-VkResult radv_image_create_layout(struct radv_device *device, struct radv_image_create_info create_info,
-                                  const struct VkImageDrmFormatModifierExplicitCreateInfoEXT *mod_info,
-                                  const struct VkVideoProfileListInfoKHR *profile_list, struct radv_image *image);
+VkResult
+radv_image_create_layout(struct radv_device *device, struct radv_image_create_info create_info,
+                         const struct VkImageDrmFormatModifierExplicitCreateInfoEXT *mod_info,
+                         const struct VkVideoProfileListInfoKHR *profile_list,
+                         struct radv_image *image);
 
 VkResult radv_image_create(VkDevice _device, const struct radv_image_create_info *info,
                            const VkAllocationCallbacks *alloc, VkImage *pImage, bool is_internal);
@@ -468,14 +488,15 @@ VkFormat radv_get_aspect_format(struct radv_image *image, VkImageAspectFlags mas
  * If this is false reads that don't use the htile should be able to return
  * correct results.
  */
-bool radv_layout_is_htile_compressed(const struct radv_device *device, const struct radv_image *image, unsigned level,
+bool radv_layout_is_htile_compressed(const struct radv_device *device,
+                                     const struct radv_image *image, unsigned level,
                                      VkImageLayout layout, unsigned queue_mask);
 
-bool radv_layout_can_fast_clear(const struct radv_device *device, const struct radv_image *image, unsigned level,
-                                VkImageLayout layout, unsigned queue_mask);
+bool radv_layout_can_fast_clear(const struct radv_device *device, const struct radv_image *image,
+                                unsigned level, VkImageLayout layout, unsigned queue_mask);
 
-bool radv_layout_dcc_compressed(const struct radv_device *device, const struct radv_image *image, unsigned level,
-                                VkImageLayout layout, unsigned queue_mask);
+bool radv_layout_dcc_compressed(const struct radv_device *device, const struct radv_image *image,
+                                unsigned level, VkImageLayout layout, unsigned queue_mask);
 
 enum radv_fmask_compression {
    RADV_FMASK_COMPRESSION_NONE,
@@ -484,7 +505,8 @@ enum radv_fmask_compression {
 };
 
 enum radv_fmask_compression radv_layout_fmask_compression(const struct radv_device *device,
-                                                          const struct radv_image *image, VkImageLayout layout,
+                                                          const struct radv_image *image,
+                                                          VkImageLayout layout,
                                                           unsigned queue_mask);
 
 unsigned radv_image_queue_family_mask(const struct radv_image *image, enum radv_queue_family qf);
@@ -494,18 +516,22 @@ bool radv_image_is_renderable(const struct radv_image *image);
 bool radv_image_is_l2_coherent(const struct radv_device *device, const struct radv_image *image,
                                const VkImageSubresourceRange *range);
 
-void radv_image_get_cmask_clear_copy_buffer_range(const struct radv_image *image, unsigned z, unsigned layer_count,
-                                                  uint64_t *offset, uint64_t *size);
+void radv_image_get_cmask_clear_copy_buffer_range(const struct radv_image *image, unsigned z,
+                                                  unsigned layer_count, uint64_t *offset,
+                                                  uint64_t *size);
 
-void radv_image_get_fmask_clear_range(const struct radv_image *image, unsigned z, unsigned layer_count,
+void radv_image_get_fmask_clear_range(const struct radv_image *image, unsigned z,
+                                      unsigned layer_count, uint64_t *offset, uint64_t *size);
+
+void radv_image_get_htile_clear_range(const struct radv_device *device,
+                                      const struct radv_image *image, bool all_levels,
+                                      uint32_t level, uint32_t base_layer, uint32_t layer_count,
                                       uint64_t *offset, uint64_t *size);
 
-void radv_image_get_htile_clear_range(const struct radv_device *device, const struct radv_image *image, bool all_levels,
-                                      uint32_t level, uint32_t base_layer, uint32_t layer_count, uint64_t *offset,
-                                      uint64_t *size);
-
-void radv_image_get_dcc_clear_range(const struct radv_device *device, const struct radv_image *image, uint32_t level,
-                                    uint32_t base_layer, uint32_t layer_count, uint64_t *offset, uint64_t *size);
+void radv_image_get_dcc_clear_range(const struct radv_device *device,
+                                    const struct radv_image *image, uint32_t level,
+                                    uint32_t base_layer, uint32_t layer_count, uint64_t *offset,
+                                    uint64_t *size);
 
 bool radv_image_need_dcc_fixup(const struct radv_device *device, const struct radv_image *image,
                                uint32_t *dcc_fixup_offset);
@@ -517,10 +543,9 @@ struct radv_color_metadata_init {
    uint32_t dcc_value;
 };
 
-struct radv_color_metadata_init radv_image_get_color_metadata_init(const struct radv_device *device,
-                                                                   const struct radv_image *image,
-                                                                   VkImageLayout src_layout, VkImageLayout dst_layout,
-                                                                   unsigned dst_queue_mask,
-                                                                   const VkImageSubresourceRange *range);
+struct radv_color_metadata_init
+radv_image_get_color_metadata_init(const struct radv_device *device, const struct radv_image *image,
+                                   VkImageLayout src_layout, VkImageLayout dst_layout,
+                                   unsigned dst_queue_mask, const VkImageSubresourceRange *range);
 
 #endif /* RADV_IMAGE_H */

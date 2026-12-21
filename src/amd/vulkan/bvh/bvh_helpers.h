@@ -98,8 +98,10 @@ radv_encode_blas_pointer_flags(uint32_t flags, uint32_t geometry_type)
    return ptr_flags;
 }
 
-spirv_instruction(set = "MesaInternal", id = SpvOpFConvertRUMesa) float16_t radv_f32_to_f16_pos_inf(float f);
-spirv_instruction(set = "MesaInternal", id = SpvOpFConvertRDMesa) float16_t radv_f32_to_f16_neg_inf(float f);
+spirv_instruction(set = "MesaInternal", id = SpvOpFConvertRUMesa) float16_t
+   radv_f32_to_f16_pos_inf(float f);
+spirv_instruction(set = "MesaInternal", id = SpvOpFConvertRDMesa) float16_t
+   radv_f32_to_f16_neg_inf(float f);
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_BVH8) != 0)
 #define RADV_TEST_BUILD_FLAG_BVH8 ((BUILD_FLAGS & RADV_BUILD_FLAG_BVH8) != 0)
@@ -114,23 +116,27 @@ spirv_instruction(set = "MesaInternal", id = SpvOpFConvertRDMesa) float16_t radv
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS) != 0)
-#define RADV_TEST_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS ((BUILD_FLAGS & RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS) != 0)
+#define RADV_TEST_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS                                               \
+   ((BUILD_FLAGS & RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY) != 0)
-#define RADV_TEST_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY ((BUILD_FLAGS & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY) != 0)
+#define RADV_TEST_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY                                                \
+   ((BUILD_FLAGS & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES) != 0)
-#define RADV_TEST_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES ((BUILD_FLAGS & RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES) != 0)
+#define RADV_TEST_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES                                               \
+   ((BUILD_FLAGS & RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES) != 0)
-#define RADV_TEST_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES ((BUILD_FLAGS & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES) != 0)
+#define RADV_TEST_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES                                              \
+   ((BUILD_FLAGS & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES) != 0)
 #endif
 
 #if ((VK_USED_BUILD_FLAGS & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY) != 0)
-#define RADV_TEST_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY                                                            \
+#define RADV_TEST_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY                                        \
    ((BUILD_FLAGS & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES_RETRY) != 0)
 #endif
 

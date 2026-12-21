@@ -2,11 +2,11 @@
 #define AMDGPU_VIRTIO_PROTO_H
 
 #include <stdint.h>
-#include "amdgpu.h"
 #include "drm-uapi/amdgpu_drm.h"
+#include "amdgpu.h"
 #ifdef __GNUC__
-# pragma GCC diagnostic push
-# pragma GCC diagnostic error "-Wpadded"
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wpadded"
 #endif
 
 enum amdgpu_ccmd {
@@ -28,8 +28,8 @@ struct amdgpu_ccmd_rsp {
 };
 static_assert(sizeof(struct amdgpu_ccmd_rsp) == 8, "bug");
 
-#define AMDGPU_STATIC_ASSERT_SIZE(t) \
-   static_assert(sizeof(struct t) % 8 == 0, "sizeof(struct " #t ") not multiple of 8"); \
+#define AMDGPU_STATIC_ASSERT_SIZE(t)                                                               \
+   static_assert(sizeof(struct t) % 8 == 0, "sizeof(struct " #t ") not multiple of 8");            \
    static_assert(alignof(struct t) <= 8, "alignof(struct " #t ") too large");
 
 /**
@@ -54,10 +54,10 @@ struct amdvgpu_shmem {
 AMDGPU_STATIC_ASSERT_SIZE(amdvgpu_shmem)
 DEFINE_CAST(vdrm_shmem, amdvgpu_shmem)
 
-
-#define AMDGPU_CCMD(_cmd, _len) (struct vdrm_ccmd_req){ \
-       .cmd = AMDGPU_CCMD_##_cmd,                         \
-       .len = (_len),                                     \
+#define AMDGPU_CCMD(_cmd, _len)                                                                    \
+   (struct vdrm_ccmd_req)                                                                          \
+   {                                                                                               \
+      .cmd = AMDGPU_CCMD_##_cmd, .len = (_len),                                                    \
    }
 
 /*
@@ -95,7 +95,6 @@ struct amdgpu_ccmd_gem_new_req {
 DEFINE_CAST(vdrm_ccmd_req, amdgpu_ccmd_gem_new_req)
 AMDGPU_STATIC_ASSERT_SIZE(amdgpu_ccmd_gem_new_req)
 
-
 /*
  * AMDGPU_CCMD_BO_VA_OP
  *
@@ -104,7 +103,7 @@ struct amdgpu_ccmd_bo_va_op_req {
    struct vdrm_ccmd_req hdr;
    uint64_t va;
    uint64_t vm_map_size;
-   uint64_t flags; /* Passed directly to kernel */
+   uint64_t flags;  /* Passed directly to kernel */
    uint64_t flags2; /* AMDGPU_CCMD_BO_VA_OP_* */
    uint64_t offset;
    uint32_t res_id;
@@ -149,7 +148,6 @@ struct amdgpu_ccmd_set_metadata_req {
 DEFINE_CAST(vdrm_ccmd_req, amdgpu_ccmd_set_metadata_req)
 AMDGPU_STATIC_ASSERT_SIZE(amdgpu_ccmd_set_metadata_req)
 
-
 /*
  * AMDGPU_CCMD_BO_QUERY_INFO
  */
@@ -167,20 +165,20 @@ struct amdgpu_ccmd_bo_query_info_rsp {
     * the same struct on 32 bit and 64 bit builds.
     */
    struct {
-      uint64_t                   alloc_size;           /*     0     8 */
-      uint64_t                   phys_alignment;       /*     8     8 */
-      uint32_t                   preferred_heap;       /*    16     4 */
-      uint32_t                   __pad;                /*    20     4 */
-      uint64_t                   alloc_flags;          /*    24     8 */
+      uint64_t alloc_size;     /*     0     8 */
+      uint64_t phys_alignment; /*     8     8 */
+      uint32_t preferred_heap; /*    16     4 */
+      uint32_t __pad;          /*    20     4 */
+      uint64_t alloc_flags;    /*    24     8 */
       /* This is almost struct amdgpu_bo_metadata, but padded to get
        * the same struct on 32 bit and 64 bit builds.
        */
       struct {
-         uint64_t                flags;                /*    32     8 */
-         uint64_t                tiling_info;          /*    40     8 */
-         uint32_t                size_metadata;        /*    48     4 */
-         uint32_t                umd_metadata[64];     /*    52   256 */
-         uint32_t                __pad;                /*    308    4 */
+         uint64_t flags;            /*    32     8 */
+         uint64_t tiling_info;      /*    40     8 */
+         uint32_t size_metadata;    /*    48     4 */
+         uint32_t umd_metadata[64]; /*    52   256 */
+         uint32_t __pad;            /*    308    4 */
       } metadata;
    } info;
 };
@@ -269,7 +267,7 @@ struct amdgpu_ccmd_cs_query_fence_status_rsp {
 AMDGPU_STATIC_ASSERT_SIZE(amdgpu_ccmd_cs_query_fence_status_rsp)
 
 #ifdef __GNUC__
-# pragma GCC diagnostic pop
+#pragma GCC diagnostic pop
 #endif
 
 #endif

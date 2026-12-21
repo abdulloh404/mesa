@@ -56,9 +56,9 @@ radv_trap_handler_enabled()
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_GetMemoryHostPointerPropertiesEXT(VkDevice _device, VkExternalMemoryHandleTypeFlagBits handleType,
-                                       const void *pHostPointer,
-                                       VkMemoryHostPointerPropertiesEXT *pMemoryHostPointerProperties)
+radv_GetMemoryHostPointerPropertiesEXT(
+   VkDevice _device, VkExternalMemoryHandleTypeFlagBits handleType, const void *pHostPointer,
+   VkMemoryHostPointerPropertiesEXT *pMemoryHostPointerProperties)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -69,7 +69,8 @@ radv_GetMemoryHostPointerPropertiesEXT(VkDevice _device, VkExternalMemoryHandleT
       for (int i = 0; i < pdev->memory_properties.memoryTypeCount; i++) {
          uint32_t memoryType = 1u << i;
 
-         if ((device->memory_types_allowed & memoryType) && pdev->memory_domains[i] == RADEON_DOMAIN_GTT &&
+         if ((device->memory_types_allowed & memoryType) &&
+             pdev->memory_domains[i] == RADEON_DOMAIN_GTT &&
              !(pdev->memory_flags[i] & RADEON_FLAG_GTT_WC)) {
             memoryTypeBits = memoryType;
             break;
@@ -88,9 +89,10 @@ radv_device_init_border_color(struct radv_device *device)
 {
    VkResult result;
 
-   result = radv_bo_create(device, NULL, RADV_BORDER_COLOR_BUFFER_SIZE, 4096, RADEON_DOMAIN_VRAM,
-                           RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_READ_ONLY | RADEON_FLAG_NO_INTERPROCESS_SHARING,
-                           RADV_BO_PRIORITY_SHADER, 0, true, &device->border_color_data.bo);
+   result = radv_bo_create(
+      device, NULL, RADV_BORDER_COLOR_BUFFER_SIZE, 4096, RADEON_DOMAIN_VRAM,
+      RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_READ_ONLY | RADEON_FLAG_NO_INTERPROCESS_SHARING,
+      RADV_BO_PRIORITY_SHADER, 0, true, &device->border_color_data.bo);
 
    if (result != VK_SUCCESS)
       return vk_error(device, result);
@@ -103,7 +105,8 @@ radv_device_init_border_color(struct radv_device *device)
    if (result != VK_SUCCESS)
       return vk_error(device, result);
 
-   device->border_color_data.colors_gpu_ptr = radv_buffer_map(device->ws, device->border_color_data.bo);
+   device->border_color_data.colors_gpu_ptr =
+      radv_buffer_map(device->ws, device->border_color_data.bo);
    if (!device->border_color_data.colors_gpu_ptr)
       return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
 
@@ -190,7 +193,8 @@ radv_device_init_vs_prologs(struct radv_device *device)
             if (!prolog)
                return vk_error(instance, VK_ERROR_OUT_OF_DEVICE_MEMORY);
 
-            assert(idx == radv_instance_rate_prolog_index(num_attributes, key.instance_rate_inputs));
+            assert(idx ==
+                   radv_instance_rate_prolog_index(num_attributes, key.instance_rate_inputs));
             device->instance_rate_vs_prologs[idx++] = prolog;
          }
       }
@@ -274,9 +278,9 @@ radv_device_init_vrs_state(struct radv_device *device)
       .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
    };
 
-   result =
-      radv_image_create(radv_device_to_handle(device), &(struct radv_image_create_info){.vk_info = &image_create_info},
-                        &device->meta_state.alloc, &image, true);
+   result = radv_image_create(radv_device_to_handle(device),
+                              &(struct radv_image_create_info){.vk_info = &image_create_info},
+                              &device->meta_state.alloc, &image, true);
    if (result != VK_SUCCESS)
       return result;
 
@@ -291,7 +295,8 @@ radv_device_init_vrs_state(struct radv_device *device)
       .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
    };
 
-   result = radv_create_buffer(device, &buffer_create_info, &device->meta_state.alloc, &buffer, true);
+   result =
+      radv_create_buffer(device, &buffer_create_info, &device->meta_state.alloc, &buffer, true);
    if (result != VK_SUCCESS)
       goto fail_create;
 
@@ -303,7 +308,8 @@ radv_device_init_vrs_state(struct radv_device *device)
       .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2,
    };
 
-   radv_GetDeviceBufferMemoryRequirements(radv_device_to_handle(device), &buffer_mem_req_info, &mem_req);
+   radv_GetDeviceBufferMemoryRequirements(radv_device_to_handle(device), &buffer_mem_req_info,
+                                          &mem_req);
 
    VkMemoryAllocateInfo alloc_info = {
       .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
@@ -349,7 +355,8 @@ radv_device_finish_vrs_image(struct radv_device *device)
                    &device->meta_state.alloc);
    radv_DestroyBuffer(radv_device_to_handle(device), radv_buffer_to_handle(device->vrs.buffer),
                       &device->meta_state.alloc);
-   radv_DestroyImage(radv_device_to_handle(device), radv_image_to_handle(device->vrs.image), &device->meta_state.alloc);
+   radv_DestroyImage(radv_device_to_handle(device), radv_image_to_handle(device->vrs.image),
+                     &device->meta_state.alloc);
 }
 
 static enum radv_force_vrs
@@ -497,8 +504,8 @@ radv_device_init_perf_counter(struct radv_device *device)
    VkResult result;
 
    result = radv_bo_create(device, NULL, bo_size, 4096, RADEON_DOMAIN_GTT,
-                           RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING, RADV_BO_PRIORITY_UPLOAD_BUFFER,
-                           0, true, &device->perf_counter_bo);
+                           RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING,
+                           RADV_BO_PRIORITY_UPLOAD_BUFFER, 0, true, &device->perf_counter_bo);
    if (result != VK_SUCCESS)
       return result;
 
@@ -570,7 +577,8 @@ radv_device_init_rgp(struct radv_device *device)
    fprintf(stderr,
            "radv: Thread trace support is enabled (initial buffer size: %u MiB, "
            "instruction timing: %s, cache counters: %s, queue events: %s).\n",
-           device->sqtt.buffer_size / (1024 * 1024), radv_is_instruction_timing_enabled() ? "enabled" : "disabled",
+           device->sqtt.buffer_size / (1024 * 1024),
+           radv_is_instruction_timing_enabled() ? "enabled" : "disabled",
            radv_spm_trace_enabled(pdev) ? "enabled" : "disabled",
            radv_sqtt_queue_events_enabled() ? "enabled" : "disabled");
 
@@ -628,7 +636,8 @@ radv_device_init_rdp(struct radv_device *device)
           * waiting for StepDriver request, then advance to LateDeviceInit state.
           * finalize() completes protocol server initialization.
           */
-         ac_devdriver_set_num_gpus(device->devdriver, list_length(&instance->vk.physical_devices.list));
+         ac_devdriver_set_num_gpus(device->devdriver,
+                                   list_length(&instance->vk.physical_devices.list));
          ac_devdriver_start_late_device_init(device->devdriver);
          ac_devdriver_finalize(device->devdriver);
 
@@ -675,9 +684,12 @@ radv_device_init_device_fault_detection(struct radv_device *device)
    if (!radv_init_trace(device))
       return VK_ERROR_INITIALIZATION_FAILED;
 
-   fprintf(stderr, "*****************************************************************************\n");
-   fprintf(stderr, "* WARNING: RADV_DEBUG=hang is costly and should only be used for debugging! *\n");
-   fprintf(stderr, "*****************************************************************************\n");
+   fprintf(stderr,
+           "*****************************************************************************\n");
+   fprintf(stderr,
+           "* WARNING: RADV_DEBUG=hang is costly and should only be used for debugging! *\n");
+   fprintf(stderr,
+           "*****************************************************************************\n");
 
    /* Wait for idle after every draw/dispatch to identify the
     * first bad call.
@@ -701,11 +713,12 @@ radv_shader_abort_data_init(struct radv_device *device)
 {
    struct radv_shader_abort_data *shader_abort = &device->shader_abort;
 
-   shader_abort->buffer_size = sizeof(uint32_t) + sizeof(uint64_t) + RADV_MAX_SHADER_ABORT_MESSAGE_SIZE;
+   shader_abort->buffer_size =
+      sizeof(uint32_t) + sizeof(uint64_t) + RADV_MAX_SHADER_ABORT_MESSAGE_SIZE;
 
-   VkResult result =
-      radv_backed_buffer_init(device, &shader_abort->buffer, shader_abort->buffer_size, radv_memory_type_visible_vram,
-                              VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT, true);
+   VkResult result = radv_backed_buffer_init(
+      device, &shader_abort->buffer, shader_abort->buffer_size, radv_memory_type_visible_vram,
+      VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT, true);
    if (result != VK_SUCCESS)
       return result;
 
@@ -792,7 +805,8 @@ struct dispatch_table_builder {
 };
 
 static void
-add_entrypoints(struct dispatch_table_builder *b, const struct vk_device_entrypoint_table *entrypoints,
+add_entrypoints(struct dispatch_table_builder *b,
+                const struct vk_device_entrypoint_table *entrypoints,
                 enum radv_dispatch_table table)
 {
    for (int32_t i = table - 1; i >= RADV_DEVICE_DISPATCH_TABLE; i--) {
@@ -903,7 +917,8 @@ capture_trace(VkQueue _queue)
    }
 
    /* Note: Additional RDP check to disable F1 hotkey in this mode. */
-   if ((instance->vk.trace_mode & RADV_TRACE_MODE_RGP) && !(instance->vk.trace_mode & RADV_TRACE_MODE_RDP))
+   if ((instance->vk.trace_mode & RADV_TRACE_MODE_RGP) &&
+       !(instance->vk.trace_mode & RADV_TRACE_MODE_RDP))
       device->sqtt_triggered = true;
 
    if (instance->vk.trace_mode & RADV_TRACE_MODE_CTX_ROLLS) {
@@ -911,8 +926,9 @@ capture_trace(VkQueue _queue)
       char filename[2048];
       time_t t = time(NULL);
       os_localtime(&t, &now);
-      snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d.ctxroll", util_get_process_name(),
-               1900 + now.tm_year, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
+      snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d.ctxroll",
+               util_get_process_name(), 1900 + now.tm_year, now.tm_mon + 1, now.tm_mday,
+               now.tm_hour, now.tm_min, now.tm_sec);
 
       simple_mtx_lock(&device->ctx_roll_mtx);
 
@@ -974,10 +990,11 @@ radv_create_gfx_preamble(struct radv_device *device)
    device->ws->cs_pad(cs->b, 0);
 
    const uint32_t gfx_init_bo_flags = RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING |
-                                      RADEON_FLAG_READ_ONLY | RADEON_FLAG_GTT_WC | RADEON_FLAG_GL2_BYPASS;
+                                      RADEON_FLAG_READ_ONLY | RADEON_FLAG_GTT_WC |
+                                      RADEON_FLAG_GL2_BYPASS;
 
-   result = radv_bo_create(device, NULL, cs->b->cdw * 4, 4096, device->ws->cs_domain(device->ws), gfx_init_bo_flags,
-                           RADV_BO_PRIORITY_CS, 0, true, &device->gfx_init);
+   result = radv_bo_create(device, NULL, cs->b->cdw * 4, 4096, device->ws->cs_domain(device->ws),
+                           gfx_init_bo_flags, RADV_BO_PRIORITY_CS, 0, true, &device->gfx_init);
    if (result != VK_SUCCESS)
       goto fail;
 
@@ -996,9 +1013,10 @@ fail:
 }
 
 /* For MSAA sample positions. */
-#define FILL_SREG(s0x, s0y, s1x, s1y, s2x, s2y, s3x, s3y)                                                              \
-   ((((unsigned)(s0x) & 0xf) << 0) | (((unsigned)(s0y) & 0xf) << 4) | (((unsigned)(s1x) & 0xf) << 8) |                 \
-    (((unsigned)(s1y) & 0xf) << 12) | (((unsigned)(s2x) & 0xf) << 16) | (((unsigned)(s2y) & 0xf) << 20) |              \
+#define FILL_SREG(s0x, s0y, s1x, s1y, s2x, s2y, s3x, s3y)                                          \
+   ((((unsigned)(s0x) & 0xf) << 0) | (((unsigned)(s0y) & 0xf) << 4) |                              \
+    (((unsigned)(s1x) & 0xf) << 8) | (((unsigned)(s1y) & 0xf) << 12) |                             \
+    (((unsigned)(s2x) & 0xf) << 16) | (((unsigned)(s2y) & 0xf) << 20) |                            \
     (((unsigned)(s3x) & 0xf) << 24) | (((unsigned)(s3y) & 0xf) << 28))
 
 /* For obtaining location coordinates from registers */
@@ -1047,7 +1065,8 @@ radv_get_default_max_sample_dist(int log_samples)
 }
 
 void
-radv_emit_default_sample_locations(const struct radv_physical_device *pdev, struct radv_cmd_stream *cs, int nr_samples)
+radv_emit_default_sample_locations(const struct radv_physical_device *pdev,
+                                   struct radv_cmd_stream *cs, int nr_samples)
 {
    uint64_t centroid_priority;
 
@@ -1095,8 +1114,9 @@ radv_emit_default_sample_locations(const struct radv_physical_device *pdev, stru
     * support 16 samples.
     */
    if (pdev->info.gfx_level >= GFX7 && pdev->info.gfx_level < GFX12) {
-      radeon_opt_set_context_reg(R_02882C_PA_SU_PRIM_FILTER_CNTL, AC_TRACKED_PA_SU_PRIM_FILTER_CNTL,
-                                 S_02882C_XMAX_RIGHT_EXCLUSION(1) | S_02882C_YMAX_BOTTOM_EXCLUSION(1));
+      radeon_opt_set_context_reg(
+         R_02882C_PA_SU_PRIM_FILTER_CNTL, AC_TRACKED_PA_SU_PRIM_FILTER_CNTL,
+         S_02882C_XMAX_RIGHT_EXCLUSION(1) | S_02882C_YMAX_BOTTOM_EXCLUSION(1));
    }
 
    if (pdev->info.gfx_level >= GFX12) {
@@ -1111,7 +1131,8 @@ radv_emit_default_sample_locations(const struct radv_physical_device *pdev, stru
 }
 
 static void
-radv_get_sample_position(struct radv_device *device, unsigned sample_count, unsigned sample_index, float *out_value)
+radv_get_sample_position(struct radv_device *device, unsigned sample_count, unsigned sample_index,
+                         float *out_value)
 {
    const uint32_t *sample_locs;
 
@@ -1222,9 +1243,12 @@ radv_device_init_compiler_info(struct radv_device *device)
       image_2d_view_of_3d = true;
       mesh_shader_queries = true;
       primitives_generated_query = true;
-      robustness_state.storage_buffers = VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2;
-      robustness_state.uniform_buffers = VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2;
-      robustness_state.vertex_inputs = VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2;
+      robustness_state.storage_buffers =
+         VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2;
+      robustness_state.uniform_buffers =
+         VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2;
+      robustness_state.vertex_inputs =
+         VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2;
       robustness_state.images = VK_PIPELINE_ROBUSTNESS_IMAGE_BEHAVIOR_ROBUST_IMAGE_ACCESS_2;
       robustness_state.null_uniform_buffer_descriptor = true;
       robustness_state.null_storage_buffer_descriptor = true;
@@ -1237,13 +1261,14 @@ radv_device_init_compiler_info(struct radv_device *device)
     * all other features.
     *
     * The features Fossilize tracks include robustBufferAccess, robustImageAccess, robustness2
-    * features, shaderObject, image2DViewOf3D, meshShaderQueries and PrimitivesGeneratedQuery features.
+    * features, shaderObject, image2DViewOf3D, meshShaderQueries and PrimitivesGeneratedQuery
+    * features.
     *
     * The situation is similar for extension enablement.
     *
-    * VkPhysicalDeviceLineRasterizationFeatures::smoothLines is used below, but it's part of the pipeline
-    * key instead of the cache key, so cache misses only happen with applications which don't enable the
-    * feature and have pipelines which may enable smooth lines.
+    * VkPhysicalDeviceLineRasterizationFeatures::smoothLines is used below, but it's part of the
+    * pipeline key instead of the cache key, so cache misses only happen with applications which
+    * don't enable the feature and have pipelines which may enable smooth lines.
     */
 
    struct radv_compiler_info info = {
@@ -1273,10 +1298,11 @@ radv_device_init_compiler_info(struct radv_device *device)
             .use_fmask = pdev->use_fmask,
             .msrtss = radv_msrtss_enabled(pdev),
             .force_64_byte_sampled_image = pdev->force_64_byte_sampled_image,
-            .robust_buffer_access = pdev->use_llvm && (device->vk.enabled_features.robustBufferAccess2 ||
-                                                       device->vk.enabled_features.robustBufferAccess),
-            .mitigate_smem_oob =
-               pdev->info.compiler_info.has_smem_oob_access_bug && !RADV_DEBUG(instance, NO_SMEM_MITIGATION),
+            .robust_buffer_access =
+               pdev->use_llvm && (device->vk.enabled_features.robustBufferAccess2 ||
+                                  device->vk.enabled_features.robustBufferAccess),
+            .mitigate_smem_oob = pdev->info.compiler_info.has_smem_oob_access_bug &&
+                                 !RADV_DEBUG(instance, NO_SMEM_MITIGATION),
             .mitigate_smem_with_null_prt =
                pdev->info.compiler_info.has_smem_with_null_prt_bug && radv_sparse_enabled(pdev),
             .bvh8 = radv_use_bvh8(pdev),
@@ -1293,14 +1319,17 @@ radv_device_init_compiler_info(struct radv_device *device)
             .ssbo_non_uniform = pdev->drirc.debug.ssbo_non_uniform,
             .tex_non_uniform = pdev->drirc.debug.tex_non_uniform,
             .lower_terminate_to_discard = pdev->drirc.debug.lower_terminate_to_discard,
-            .no_implicit_varying_subgroup_size = pdev->drirc.debug.no_implicit_varying_subgroup_size,
+            .no_implicit_varying_subgroup_size =
+               pdev->drirc.debug.no_implicit_varying_subgroup_size,
             .force_nan_preserve_min_max = pdev->drirc.debug.force_nan_preserve_min_max,
             .force_exact_glsl_fma = pdev->drirc.debug.force_exact_glsl_fma,
-            .enable_custom_border_on_compute_queue = pdev->drirc.features.enable_custom_border_on_compute_queue,
+            .enable_custom_border_on_compute_queue =
+               pdev->drirc.features.enable_custom_border_on_compute_queue,
             .gfx10_descriptor_alias_robust =
                pdev->drirc.debug.gfx10_descriptor_alias_robust && pdev->info.gfx_level == GFX10,
             .nir_debug_info = RADV_DEBUG(instance, NIR_DEBUG_INFO),
-            .use_elf = !!(instance->experimental_flags & RADV_EXPERIMENTAL_ELF) && AMD_LLVM_AVAILABLE,
+            .use_elf =
+               !!(instance->experimental_flags & RADV_EXPERIMENTAL_ELF) && AMD_LLVM_AVAILABLE,
             .force_aniso = device->force_aniso,
             /* Use CHIP_UNKNOWN for increased compatiblity between caches. */
             .family = pdev->use_llvm ? pdev->info.family : CHIP_UNKNOWN,
@@ -1331,9 +1360,11 @@ radv_device_init_compiler_info(struct radv_device *device)
             .shader_dump_mtx = &instance->shader_dump_mtx,
             .keep_shader_info = device->keep_shader_info,
             .capture_shaders = RADV_DEBUG_DUMP_SHADERS(instance) || device->keep_shader_info,
-            /* Capture shader statistics when RGP is enabled to correlate shader hashes with Fossilize. */
-            .capture_shader_stats = RADV_DEBUG(instance, DUMP_SHADER_STATS) || RADV_DEBUG(instance, PSO_HISTORY) ||
-                                    device->keep_shader_info || (instance->vk.trace_mode & RADV_TRACE_MODE_RGP),
+            /* Capture shader statistics when RGP is enabled to correlate shader hashes with
+               Fossilize. */
+            .capture_shader_stats = RADV_DEBUG(instance, DUMP_SHADER_STATS) ||
+                                    RADV_DEBUG(instance, PSO_HISTORY) || device->keep_shader_info ||
+                                    (instance->vk.trace_mode & RADV_TRACE_MODE_RGP),
             .family = pdev->info.family,
          },
       .rra_trace = &device->rra_trace,
@@ -1356,7 +1387,8 @@ radv_device_init_compiler_info(struct radv_device *device)
       .buffer_descriptor_alignment = pdev->vk.properties.bufferDescriptorAlignment,
       /* Shader features, included as part of the pipeline key */
       .device_robustness_state = robustness_state,
-      .smooth_lines = device->vk.enabled_features.smoothLines, /* This is only used for pipeline objects. */
+      .smooth_lines =
+         device->vk.enabled_features.smoothLines, /* This is only used for pipeline objects. */
       .force_vrs_enabled = device->force_vrs_enabled,
       /* Wave/subgroup sizes */
       .subgroup_size = device->vk.physical->properties.subgroupSize,
@@ -1400,13 +1432,14 @@ radv_get_cs_domain_mode(const struct radv_physical_device *pdev)
 }
 
 static void
-radv_get_winsys_options(const struct radv_physical_device *pdev, struct radv_amdgpu_winsys_options *options)
+radv_get_winsys_options(const struct radv_physical_device *pdev,
+                        struct radv_amdgpu_winsys_options *options)
 {
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
 
    *options = (struct radv_amdgpu_winsys_options){
-      .is_virtio =
-         pdev->drm_device_type == RADV_DRM_DEVICE_AMDGPU_VPIPE || pdev->drm_device_type == RADV_DRM_DEVICE_VIRTIO,
+      .is_virtio = pdev->drm_device_type == RADV_DRM_DEVICE_AMDGPU_VPIPE ||
+                   pdev->drm_device_type == RADV_DRM_DEVICE_VIRTIO,
       .vm_pad_1page = radv_use_vm_pad_1page(pdev),
       .debug_all_bos = RADV_DEBUG(instance, ALL_BOS),
       .debug_log_bos = RADV_DEBUG(instance, HANG),
@@ -1432,7 +1465,8 @@ radv_create_winsys(struct radv_device *device)
    int fd = -1;
    int r;
 
-   if (pdev->drm_device_type == RADV_DRM_DEVICE_AMDGPU || pdev->drm_device_type == RADV_DRM_DEVICE_VIRTIO) {
+   if (pdev->drm_device_type == RADV_DRM_DEVICE_AMDGPU ||
+       pdev->drm_device_type == RADV_DRM_DEVICE_VIRTIO) {
       r = drmGetDeviceFromDevId(pdev->render_devid, 0, &drm_device);
       if (r)
          return VK_ERROR_INITIALIZATION_FAILED;
@@ -1544,7 +1578,8 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
       switch (sType) {
       case VK_STRUCTURE_TYPE_DEVICE_MEMORY_OVERALLOCATION_CREATE_INFO_AMD: {
          const VkDeviceMemoryOverallocationCreateInfoAMD *overallocation = ext;
-         if (overallocation->overallocationBehavior == VK_MEMORY_OVERALLOCATION_BEHAVIOR_DISALLOWED_AMD)
+         if (overallocation->overallocationBehavior ==
+             VK_MEMORY_OVERALLOCATION_BEHAVIOR_DISALLOWED_AMD)
             overallocation_disallowed = true;
          break;
       }
@@ -1553,7 +1588,8 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
       }
    }
 
-   device = vk_zalloc2(&instance->vk.alloc, pAllocator, sizeof(*device), 8, VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+   device = vk_zalloc2(&instance->vk.alloc, pAllocator, sizeof(*device), 8,
+                       VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
    if (!device)
       return vk_error(instance, VK_ERROR_OUT_OF_HOST_MEMORY);
 
@@ -1622,7 +1658,8 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
          if (radv_device_init_notifier(device)) {
             device->force_vrs_enabled = true;
          } else {
-            fprintf(stderr, "radv: Failed to initialize the notifier for RADV_FORCE_VRS_CONFIG_FILE!\n");
+            fprintf(stderr,
+                    "radv: Failed to initialize the notifier for RADV_FORCE_VRS_CONFIG_FILE!\n");
          }
       } else if (os_get_option("RADV_FORCE_VRS")) {
          const char *vrs_rates = os_get_option("RADV_FORCE_VRS");
@@ -1634,7 +1671,8 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
 
    device->force_aniso = MIN2(16, (int)debug_get_num_option("RADV_TEX_ANISO", -1));
    if (device->force_aniso >= 0) {
-      fprintf(stderr, "radv: Forcing anisotropy filter to %ix\n", 1 << util_logbase2(device->force_aniso));
+      fprintf(stderr, "radv: Forcing anisotropy filter to %ix\n",
+              1 << util_logbase2(device->force_aniso));
    }
 
    device->vk.sync = device->ws->get_sync_provider(device->ws);
@@ -1642,9 +1680,10 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
    /* Disable unordered submits when SQTT queue events are enabled because queue present events
     * might be missing otherwise.
     */
-   device->vk.copy_sync_payloads = ((instance->vk.trace_mode & RADV_TRACE_MODE_RGP) && radv_sqtt_queue_events_enabled())
-                                      ? NULL
-                                      : device->ws->copy_sync_payloads;
+   device->vk.copy_sync_payloads =
+      ((instance->vk.trace_mode & RADV_TRACE_MODE_RGP) && radv_sqtt_queue_events_enabled())
+         ? NULL
+         : device->ws->copy_sync_payloads;
 
    /* VM_ALWAYS_VALID must be supported. */
    if (!pdev->info.has_vm_always_valid) {
@@ -1687,7 +1726,8 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
 
    /* Use extra context to allow use of both VCN instances for transcoding. */
    if (video_dec_queue && video_enc_queue && pdev->info.ip[AMD_IP_VCN_ENC].num_instances > 1) {
-      result = device->ws->ctx_create(device->ws, RADEON_CTX_PRIORITY_MEDIUM, &device->hw_vcn_enc_ctx);
+      result =
+         device->ws->ctx_create(device->ws, RADEON_CTX_PRIORITY_MEDIUM, &device->hw_vcn_enc_ctx);
       if (result != VK_SUCCESS)
          goto fail;
    }
@@ -1696,8 +1736,8 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
    for (unsigned i = 0; i < pCreateInfo->queueCreateInfoCount; i++)
       total_queue_count += pCreateInfo->pQueueCreateInfos[i].queueCount;
 
-   device->queues =
-      vk_zalloc(&device->vk.alloc, total_queue_count * sizeof(struct radv_queue), 8, VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+   device->queues = vk_zalloc(&device->vk.alloc, total_queue_count * sizeof(struct radv_queue), 8,
+                              VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
    if (!device->queues) {
       result = VK_ERROR_OUT_OF_HOST_MEMORY;
       goto fail;
@@ -1718,7 +1758,8 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
 
          /* The second graphics queue is an emulated alias of the first one. */
          if (emulate_second_gfx_queue && q > 0)
-            result = radv_queue_init_emulated(device, queue, q, queue_create, global_priority, first_queue);
+            result = radv_queue_init_emulated(device, queue, q, queue_create, global_priority,
+                                              first_queue);
          else
             result = radv_queue_init(device, queue, q, queue_create, global_priority);
          if (result != VK_SUCCESS)
@@ -1757,7 +1798,8 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
    /* If the KMD allows it (there is a KMD hw register for it), allow launching waves out-of-order. */
    if (pdev->info.gfx_level >= GFX13) {
       device->dispatch_initiator |= S_00B800_ORDER_MODE_GFX13(1);
-   } else if (pdev->info.gfx_level >= GFX7 && (pdev->info.family < CHIP_GFX940 || pdev->info.has_graphics)) {
+   } else if (pdev->info.gfx_level >= GFX7 &&
+              (pdev->info.family < CHIP_GFX940 || pdev->info.has_graphics)) {
       device->dispatch_initiator |= S_00B800_ORDER_MODE_GFX6(1);
    }
 
@@ -1773,12 +1815,15 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
     * The kernel may not support preemption, but PAL always sets this bit,
     * so let's also set it here for consistency.
     */
-   device->dispatch_initiator_task = device->dispatch_initiator | S_00B800_DISABLE_DISP_PREMPT_EN(1);
+   device->dispatch_initiator_task =
+      device->dispatch_initiator | S_00B800_DISABLE_DISP_PREMPT_EN(1);
 
    /* Keep shader info for GPU hangs debugging. */
-   device->keep_shader_info = radv_device_fault_detection_enabled(device) || radv_trap_handler_enabled();
+   device->keep_shader_info =
+      radv_device_fault_detection_enabled(device) || radv_trap_handler_enabled();
 
-   device->debug_after_draw = RADV_DEBUG(instance, SYNC_SHADERS) || RADV_DEBUG(instance, FULL_SYNC) ||
+   device->debug_after_draw = RADV_DEBUG(instance, SYNC_SHADERS) ||
+                              RADV_DEBUG(instance, FULL_SYNC) ||
                               radv_device_fault_detection_enabled(device);
 
    result = radv_device_init_tools(device);
@@ -1802,7 +1847,8 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
 
    radv_device_init_cache_key(device);
 
-   if (device->vk.enabled_features.vertexInputDynamicState || device->vk.enabled_features.graphicsPipelineLibrary ||
+   if (device->vk.enabled_features.vertexInputDynamicState ||
+       device->vk.enabled_features.graphicsPipelineLibrary ||
        device->vk.enabled_features.shaderObject) {
       result = radv_device_init_vs_prologs(device);
       if (result != VK_SUCCESS)
@@ -1812,10 +1858,10 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
    radv_shader_part_cache_init(&device->ps_epilogs, &ps_epilog_ops);
 
    if (pdev->info.has_zero_index_buffer_bug || device->compiler_info.key.mitigate_smem_oob) {
-      result = radv_bo_create(
-         device, NULL, 4096, 4096, RADEON_DOMAIN_VRAM,
-         RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_READ_ONLY | RADEON_FLAG_32BIT,
-         RADV_BO_PRIORITY_VIRTUAL, 0, true, &device->zero_bo);
+      result = radv_bo_create(device, NULL, 4096, 4096, RADEON_DOMAIN_VRAM,
+                              RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING |
+                                 RADEON_FLAG_READ_ONLY | RADEON_FLAG_32BIT,
+                              RADV_BO_PRIORITY_VIRTUAL, 0, true, &device->zero_bo);
       if (result != VK_SUCCESS)
          goto fail;
 
@@ -1893,7 +1939,8 @@ radv_GetImageMemoryRequirements2(VkDevice _device, const VkImageMemoryRequiremen
       alignment = image->alignment;
    }
 
-   pMemoryRequirements->memoryRequirements.memoryTypeBits = device->memory_types_allowed & ~pdev->memory_types_32bit;
+   pMemoryRequirements->memoryRequirements.memoryTypeBits =
+      device->memory_types_allowed & ~pdev->memory_types_32bit;
 
    if (image->vk.create_flags & VK_IMAGE_CREATE_2_PROTECTED_BIT_KHR)
       pMemoryRequirements->memoryRequirements.memoryTypeBits &= pdev->memory_types_protected;
@@ -1931,8 +1978,8 @@ radv_GetDeviceImageMemoryRequirements(VkDevice device, const VkDeviceImageMemory
    /* Determining the image size/alignment require to create a surface, which isn't really possible
     * without creating an image.
     */
-   result =
-      radv_image_create(device, &(struct radv_image_create_info){.vk_info = pInfo->pCreateInfo}, NULL, &image, true);
+   result = radv_image_create(
+      device, &(struct radv_image_create_info){.vk_info = pInfo->pCreateInfo}, NULL, &image, true);
    assert(result == VK_SUCCESS);
 
    VkImagePlaneMemoryRequirementsInfo plane_info = {
@@ -1951,7 +1998,8 @@ radv_GetDeviceImageMemoryRequirements(VkDevice device, const VkDeviceImageMemory
 }
 
 void
-radv_gfx11_set_db_render_control(const struct radv_device *device, unsigned num_samples, unsigned *db_render_control)
+radv_gfx11_set_db_render_control(const struct radv_device *device, unsigned num_samples,
+                                 unsigned *db_render_control)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    unsigned max_allowed_tiles_in_wave = 0;
@@ -2004,15 +2052,17 @@ radv_GetMemoryFdKHR(VkDevice _device, const VkMemoryGetFdInfoKHR *pGetFdInfo, in
 }
 
 static uint32_t
-radv_compute_valid_memory_types_attempt(struct radv_physical_device *pdev, enum radeon_bo_domain domains,
-                                        enum radeon_bo_flag flags, enum radeon_bo_flag ignore_flags)
+radv_compute_valid_memory_types_attempt(struct radv_physical_device *pdev,
+                                        enum radeon_bo_domain domains, enum radeon_bo_flag flags,
+                                        enum radeon_bo_flag ignore_flags)
 {
    /* Don't count GTT/CPU as relevant:
     *
     * - We're not fully consistent between the two.
     * - Sometimes VRAM gets VRAM|GTT.
     */
-   const enum radeon_bo_domain relevant_domains = RADEON_DOMAIN_VRAM | RADEON_DOMAIN_GDS | RADEON_DOMAIN_OA;
+   const enum radeon_bo_domain relevant_domains =
+      RADEON_DOMAIN_VRAM | RADEON_DOMAIN_GDS | RADEON_DOMAIN_OA;
    uint32_t bits = 0;
    for (unsigned i = 0; i < pdev->memory_properties.memoryTypeCount; ++i) {
       if ((domains & relevant_domains) != (pdev->memory_domains[i] & relevant_domains))
@@ -2028,7 +2078,8 @@ radv_compute_valid_memory_types_attempt(struct radv_physical_device *pdev, enum 
 }
 
 static uint32_t
-radv_compute_valid_memory_types(struct radv_device *device, enum radeon_bo_domain domains, enum radeon_bo_flag flags)
+radv_compute_valid_memory_types(struct radv_device *device, enum radeon_bo_domain domains,
+                                enum radeon_bo_flag flags)
 {
    struct radv_physical_device *pdev = radv_device_physical(device);
    enum radeon_bo_flag ignore_flags = ~(RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_GTT_WC);
@@ -2048,8 +2099,8 @@ radv_compute_valid_memory_types(struct radv_device *device, enum radeon_bo_domai
    return bits & device->memory_types_allowed & ~pdev->memory_types_32bit;
 }
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_GetMemoryFdPropertiesKHR(VkDevice _device, VkExternalMemoryHandleTypeFlagBits handleType, int fd,
-                              VkMemoryFdPropertiesKHR *pMemoryFdProperties)
+radv_GetMemoryFdPropertiesKHR(VkDevice _device, VkExternalMemoryHandleTypeFlagBits handleType,
+                              int fd, VkMemoryFdPropertiesKHR *pMemoryFdProperties)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
 
@@ -2170,8 +2221,8 @@ radv_GetDeviceImageSubresourceLayout(VkDevice device, const VkDeviceImageSubreso
    VkResult result;
    VkImage image;
 
-   result =
-      radv_image_create(device, &(struct radv_image_create_info){.vk_info = pInfo->pCreateInfo}, NULL, &image, true);
+   result = radv_image_create(
+      device, &(struct radv_image_create_info){.vk_info = pInfo->pCreateInfo}, NULL, &image, true);
    if (result != VK_SUCCESS) {
       pLayout->subresourceLayout = (VkSubresourceLayout){0};
       return;
@@ -2196,8 +2247,9 @@ radv_get_device_fault_addr_info(struct radv_device *device, bool *vm_fault_occur
       addr_fault_info.addressPrecision = 4096; /* 4K page granularity */
 
       if (pdev->info.gfx_level >= GFX10) {
-         addr_fault_info.addressType = G_00A130_RW(fault_info.status) ? VK_DEVICE_FAULT_ADDRESS_TYPE_WRITE_INVALID_KHR
-                                                                      : VK_DEVICE_FAULT_ADDRESS_TYPE_READ_INVALID_KHR;
+         addr_fault_info.addressType = G_00A130_RW(fault_info.status)
+                                          ? VK_DEVICE_FAULT_ADDRESS_TYPE_WRITE_INVALID_KHR
+                                          : VK_DEVICE_FAULT_ADDRESS_TYPE_READ_INVALID_KHR;
       } else {
          /* Not sure how to get the access status on GFX6-9. */
          addr_fault_info.addressType = VK_DEVICE_FAULT_ADDRESS_TYPE_NONE_KHR;
@@ -2231,9 +2283,11 @@ radv_get_device_fault_vendor_binary_header(struct radv_device *device)
 
 /* VK_EXT_device_fault */
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_GetDeviceFaultInfoEXT(VkDevice _device, VkDeviceFaultCountsEXT *pFaultCounts, VkDeviceFaultInfoEXT *pFaultInfo)
+radv_GetDeviceFaultInfoEXT(VkDevice _device, VkDeviceFaultCountsEXT *pFaultCounts,
+                           VkDeviceFaultInfoEXT *pFaultInfo)
 {
-   VK_OUTARRAY_MAKE_TYPED(VkDeviceFaultAddressInfoKHR, out, pFaultInfo ? pFaultInfo->pAddressInfos : NULL,
+   VK_OUTARRAY_MAKE_TYPED(VkDeviceFaultAddressInfoKHR, out,
+                          pFaultInfo ? pFaultInfo->pAddressInfos : NULL,
                           &pFaultCounts->addressInfoCount);
    VK_FROM_HANDLE(radv_device, device, _device);
    bool vm_fault_occurred = false;
@@ -2242,7 +2296,8 @@ radv_GetDeviceFaultInfoEXT(VkDevice _device, VkDeviceFaultCountsEXT *pFaultCount
    pFaultCounts->vendorBinarySize = 0;
 
    if (device->gpu_hang_report) {
-      VkDeviceFaultVendorBinaryHeaderVersionOneKHR hdr = radv_get_device_fault_vendor_binary_header(device);
+      VkDeviceFaultVendorBinaryHeaderVersionOneKHR hdr =
+         radv_get_device_fault_vendor_binary_header(device);
 
       pFaultCounts->vendorBinarySize = sizeof(hdr) + strlen(device->gpu_hang_report);
       if (pFaultInfo) {
@@ -2252,11 +2307,13 @@ radv_GetDeviceFaultInfoEXT(VkDevice _device, VkDeviceFaultCountsEXT *pFaultCount
       }
    }
 
-   VkDeviceFaultAddressInfoKHR addr_fault_info = radv_get_device_fault_addr_info(device, &vm_fault_occurred);
+   VkDeviceFaultAddressInfoKHR addr_fault_info =
+      radv_get_device_fault_addr_info(device, &vm_fault_occurred);
 
    if (vm_fault_occurred) {
       if (pFaultInfo)
-         strncpy(pFaultInfo->description, "A GPUVM fault has been detected", sizeof(pFaultInfo->description));
+         strncpy(pFaultInfo->description, "A GPUVM fault has been detected",
+                 sizeof(pFaultInfo->description));
       vk_outarray_append_typed(VkDeviceFaultAddressInfoKHR, &out, elem) *elem = addr_fault_info;
    }
 
@@ -2304,7 +2361,8 @@ radv_GetDeviceFaultDebugInfoKHR(VkDevice _device, VkDeviceFaultDebugInfoKHR *pDe
    }
 
    if (device->gpu_hang_report) {
-      VkDeviceFaultVendorBinaryHeaderVersionOneKHR hdr = radv_get_device_fault_vendor_binary_header(device);
+      VkDeviceFaultVendorBinaryHeaderVersionOneKHR hdr =
+         radv_get_device_fault_vendor_binary_header(device);
 
       pDebugInfo->vendorBinarySize = sizeof(hdr) + strlen(device->gpu_hang_report);
       if (pDebugInfo->pVendorBinaryData) {
@@ -2352,7 +2410,8 @@ radv_GetDeviceFaultReportsKHR(VkDevice _device, uint64_t timeout, uint32_t *pFau
    uint64_t abs_timeout = os_time_get_absolute_timeout(timeout);
    do {
       new_fault_occurred = radv_has_unreported_fault(device);
-   } while (timeout > 0 && !new_fault_occurred && !(timed_out = (abs_timeout < os_time_get_nano())));
+   } while (timeout > 0 && !new_fault_occurred &&
+            !(timed_out = (abs_timeout < os_time_get_nano())));
 
    if (!new_fault_occurred)
       return VK_TIMEOUT;
@@ -2361,7 +2420,8 @@ radv_GetDeviceFaultReportsKHR(VkDevice _device, uint64_t timeout, uint32_t *pFau
 
    /* Query again because faults are reported once and another thread might have reported them. */
    bool vm_fault_occurred = false;
-   VkDeviceFaultAddressInfoKHR addr_fault_info = radv_get_device_fault_addr_info(device, &vm_fault_occurred);
+   VkDeviceFaultAddressInfoKHR addr_fault_info =
+      radv_get_device_fault_addr_info(device, &vm_fault_occurred);
    const bool shader_abort_occurred = radv_shader_abort_occurred(device);
    const bool device_lost_occurred = !shader_abort_occurred && vk_device_is_lost(&device->vk);
 
@@ -2371,7 +2431,8 @@ radv_GetDeviceFaultReportsKHR(VkDevice _device, uint64_t timeout, uint32_t *pFau
          .flags = VK_DEVICE_FAULT_FLAG_MEMORY_ADDRESS_KHR,
          .faultAddressInfo = addr_fault_info,
       };
-      strncpy(fault_info.description, "A GPUVM fault has been detected", sizeof(fault_info.description));
+      strncpy(fault_info.description, "A GPUVM fault has been detected",
+              sizeof(fault_info.description));
 
       vk_outarray_append_typed(VkDeviceFaultInfoKHR, &out, elem)
       {
@@ -2399,7 +2460,8 @@ radv_GetDeviceFaultReportsKHR(VkDevice _device, uint64_t timeout, uint32_t *pFau
          .sType = VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_KHR,
          .flags = VK_DEVICE_FAULT_FLAG_DEVICE_LOST_KHR,
       };
-      strncpy(fault_info.description, "A device lost has been detected", sizeof(fault_info.description));
+      strncpy(fault_info.description, "A device lost has been detected",
+              sizeof(fault_info.description));
 
       vk_outarray_append_typed(VkDeviceFaultInfoKHR, &out, elem)
       {

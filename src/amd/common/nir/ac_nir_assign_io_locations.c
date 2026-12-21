@@ -51,10 +51,11 @@ ac_nir_get_io_driver_location(const nir_shader *nir, unsigned location, bool is_
 
       assert(!(mask & VARYING_BIT_LAYER)); /* This should have been lowered. */
       mask_maybe_per_prim = mask & (VARYING_BIT_PRIMITIVE_ID | VARYING_BIT_VIEWPORT);
-      mask_per_prim = mask & nir->info.per_primitive_inputs &
-                      ~(VARYING_BIT_PRIMITIVE_ID | VARYING_BIT_VIEWPORT);
+      mask_per_prim =
+         mask & nir->info.per_primitive_inputs & ~(VARYING_BIT_PRIMITIVE_ID | VARYING_BIT_VIEWPORT);
 
-      /* TODO: Add shader_info::per_primitive_inputs_16bit for separate GLES mesh shaders + mediump. */
+      /* TODO: Add shader_info::per_primitive_inputs_16bit for separate GLES mesh shaders + mediump.
+       */
       /*mask16_per_prim = mask & nir->info.per_primitive_inputs_16bit;*/
 
       /* Make the masks disjoint. */
@@ -80,7 +81,7 @@ ac_nir_get_io_driver_location(const nir_shader *nir, unsigned location, bool is_
       MASK_PER_PRIM,
       MASK16_PER_PRIM,
       BACK_COLOR_MASK, /* always after all other varyings */
-      PARAM_GEN_MASK, /* PARAM_GEN is loaded at location (NUM_INTERP + NUM_PRIM_INTERP). */
+      PARAM_GEN_MASK,  /* PARAM_GEN is loaded at location (NUM_INTERP + NUM_PRIM_INTERP). */
    };
 
    /* We'll compute a prefix bitcount from this bitset. */
@@ -95,8 +96,10 @@ ac_nir_get_io_driver_location(const nir_shader *nir, unsigned location, bool is_
    };
    unsigned location_mask_index;
 
-   /* Assign a mask index to the location, and make "location" relative to the beginning of its mask. */
-   if (nir->info.stage == MESA_SHADER_FRAGMENT && is_input && location == VARYING_SLOT_PARAM_GEN_AMD)
+   /* Assign a mask index to the location, and make "location" relative to the beginning of its
+    * mask. */
+   if (nir->info.stage == MESA_SHADER_FRAGMENT && is_input &&
+       location == VARYING_SLOT_PARAM_GEN_AMD)
       location_mask_index = PARAM_GEN_MASK;
    else if (nir->info.stage == MESA_SHADER_FRAGMENT && is_input &&
             (location == VARYING_SLOT_BFC0 || location == VARYING_SLOT_BFC1))
@@ -138,8 +141,7 @@ assign_fs_input_location(nir_builder *b, nir_intrinsic_instr *intr, void *_unuse
 {
    if (nir_is_input_load(intr)) {
       unsigned loc =
-         ac_nir_get_io_driver_location(b->shader,
-                                       nir_intrinsic_io_semantics(intr).location, true);
+         ac_nir_get_io_driver_location(b->shader, nir_intrinsic_io_semantics(intr).location, true);
       nir_intrinsic_set_base(intr, loc);
       return true;
    }
@@ -159,6 +161,5 @@ ac_nir_assign_fs_input_locations(nir_shader *nir)
 {
    assert(nir->info.stage == MESA_SHADER_FRAGMENT);
 
-   return nir_shader_intrinsics_pass(nir, assign_fs_input_location,
-                                     nir_metadata_all, NULL);
+   return nir_shader_intrinsics_pass(nir, assign_fs_input_location, nir_metadata_all, NULL);
 }

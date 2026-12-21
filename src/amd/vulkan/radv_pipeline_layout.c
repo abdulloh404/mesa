@@ -14,7 +14,8 @@
 #include "vk_log.h"
 
 void
-radv_pipeline_layout_init(struct radv_device *device, struct radv_pipeline_layout *layout, bool independent_sets)
+radv_pipeline_layout_init(struct radv_device *device, struct radv_pipeline_layout *layout,
+                          bool independent_sets)
 {
    memset(layout, 0, sizeof(*layout));
 
@@ -27,8 +28,8 @@ void
 radv_pipeline_layout_init_from_info(struct radv_device *device, struct radv_pipeline_layout *layout,
                                     const VkPipelineLayoutCreateInfo *pCreateInfo)
 {
-   radv_pipeline_layout_init(device, layout,
-                             !!(pCreateInfo->flags & VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT));
+   radv_pipeline_layout_init(
+      device, layout, !!(pCreateInfo->flags & VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT));
 
    layout->num_sets = pCreateInfo->setLayoutCount;
 
@@ -106,14 +107,16 @@ radv_pipeline_layout_finish(struct radv_device *device, struct radv_pipeline_lay
 
 VKAPI_ATTR VkResult VKAPI_CALL
 radv_CreatePipelineLayout(VkDevice _device, const VkPipelineLayoutCreateInfo *pCreateInfo,
-                          const VkAllocationCallbacks *pAllocator, VkPipelineLayout *pPipelineLayout)
+                          const VkAllocationCallbacks *pAllocator,
+                          VkPipelineLayout *pPipelineLayout)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    struct radv_pipeline_layout *layout;
 
    assert(pCreateInfo->sType == VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
 
-   layout = vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*layout), 8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+   layout = vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*layout), 8,
+                       VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
    if (layout == NULL)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
@@ -127,7 +130,8 @@ radv_CreatePipelineLayout(VkDevice _device, const VkPipelineLayoutCreateInfo *pC
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_DestroyPipelineLayout(VkDevice _device, VkPipelineLayout _pipelineLayout, const VkAllocationCallbacks *pAllocator)
+radv_DestroyPipelineLayout(VkDevice _device, VkPipelineLayout _pipelineLayout,
+                           const VkAllocationCallbacks *pAllocator)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VK_FROM_HANDLE(radv_pipeline_layout, pipeline_layout, _pipelineLayout);

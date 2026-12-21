@@ -4,15 +4,14 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "util/u_math.h"
+#include "ac_gpu_info.h"
 #include "ac_nir.h"
 #include "ac_nir_helpers.h"
-#include "ac_gpu_info.h"
 #include "nir_builder.h"
 #include "nir_xfb_info.h"
-#include "util/u_math.h"
 
-typedef struct
-{
+typedef struct {
    const ac_nir_lower_ngg_options *options;
    const struct ac_compiler_info *ac;
 
@@ -78,7 +77,8 @@ ngg_gs_out_vertex_addr(nir_builder *b, nir_def *out_vtx_idx, lower_ngg_gs_state 
    }
 
    nir_def *out_vtx_offs = nir_imul_imm(b, out_vtx_idx, s->lds_bytes_per_gs_out_vertex);
-   return nir_iadd_nuw(b, out_vtx_offs, nir_iadd_imm_nuw(b, s->lds_addr_gs_out_vtx, s->lds_scratch_size));
+   return nir_iadd_nuw(b, out_vtx_offs,
+                       nir_iadd_imm_nuw(b, s->lds_addr_gs_out_vtx, s->lds_scratch_size));
 }
 
 static nir_def *
@@ -92,11 +92,13 @@ ngg_gs_emit_vertex_addr(nir_builder *b, nir_def *gs_vtx_idx, lower_ngg_gs_state 
 }
 
 static void
-ngg_gs_clear_primflags(nir_builder *b, nir_def *num_vertices, unsigned stream, lower_ngg_gs_state *s)
+ngg_gs_clear_primflags(nir_builder *b, nir_def *num_vertices, unsigned stream,
+                       lower_ngg_gs_state *s)
 {
    char name[32];
    snprintf(name, sizeof(name), "clear_primflag_idx_%u", stream);
-   nir_variable *clear_primflag_idx_var = nir_local_variable_create(b->impl, glsl_uint_type(), name);
+   nir_variable *clear_primflag_idx_var =
+      nir_local_variable_create(b->impl, glsl_uint_type(), name);
 
    nir_def *zero_u8 = nir_imm_zero(b, 1, 8);
    nir_store_var(b, clear_primflag_idx_var, num_vertices, 0x1u);
@@ -104,7 +106,8 @@ ngg_gs_clear_primflags(nir_builder *b, nir_def *num_vertices, unsigned stream, l
    nir_loop *loop = nir_push_loop(b);
    {
       nir_def *clear_primflag_idx = nir_load_var(b, clear_primflag_idx_var);
-      nir_if *if_break = nir_push_if(b, nir_uge_imm(b, clear_primflag_idx, b->shader->info.gs.vertices_out));
+      nir_if *if_break =
+         nir_push_if(b, nir_uge_imm(b, clear_primflag_idx, b->shader->info.gs.vertices_out));
       {
          nir_jump(b, nir_jump_break);
       }
@@ -128,7 +131,8 @@ lower_ngg_gs_store_output(nir_builder *b, nir_intrinsic_instr *intrin, lower_ngg
 }
 
 static bool
-lower_ngg_gs_emit_vertex_with_counter(nir_builder *b, nir_intrinsic_instr *intrin, lower_ngg_gs_state *s)
+lower_ngg_gs_emit_vertex_with_counter(nir_builder *b, nir_intrinsic_instr *intrin,
+                                      lower_ngg_gs_state *s)
 {
    b->cursor = nir_before_instr(&intrin->instr);
 
@@ -145,12 +149,13 @@ lower_ngg_gs_emit_vertex_with_counter(nir_builder *b, nir_intrinsic_instr *intri
    /* Store generic 32-bit outputs to LDS.
     * In case of packed 16-bit, we assume that has been already packed into 32 bit slots by now.
     */
-   u_foreach_bit64_two_masks(slot, b->shader->info.outputs_written,
-                             VARYING_SLOT_VAR0_16BIT, b->shader->info.outputs_written_16bit) {
+   u_foreach_bit64_two_masks(slot, b->shader->info.outputs_written, VARYING_SLOT_VAR0_16BIT,
+                             b->shader->info.outputs_written_16bit)
+   {
       unsigned mask = ac_nir_gs_output_component_mask_with_stream(&s->out.infos[slot], stream);
       nir_def **output = s->out.outputs[slot];
 
-      u_foreach_bit(c, mask) {
+      u_foreach_bit (c, mask) {
          /* The shader hasn't written this output yet. */
          if (!output[c])
             continue;
@@ -164,8 +169,8 @@ lower_ngg_gs_emit_vertex_with_counter(nir_builder *b, nir_intrinsic_instr *intri
 
    /* Calculate and store per-vertex primitive flags based on vertex counts:
     * - bit 0: whether this vertex finishes a primitive (a real primitive, not the strip)
-    * - bit 1: whether the primitive index is odd (if we are emitting triangle strips, otherwise always 0)
-    *          only set when the vertex also finishes the primitive
+    * - bit 1: whether the primitive index is odd (if we are emitting triangle strips, otherwise
+    * always 0) only set when the vertex also finishes the primitive
     * - bit 2: whether vertex is live (if culling is enabled: set after culling, otherwise always 1)
     */
 
@@ -174,7 +179,8 @@ lower_ngg_gs_emit_vertex_with_counter(nir_builder *b, nir_intrinsic_instr *intri
          ? nir_ishl_imm(b, nir_b2i32(b, nir_inot(b, nir_load_cull_any_enabled_amd(b))), 2)
          : nir_imm_int(b, 0b100);
 
-   nir_def *completes_prim = nir_ige_imm(b, current_vtx_per_prim, s->num_vertices_per_primitive - 1);
+   nir_def *completes_prim =
+      nir_ige_imm(b, current_vtx_per_prim, s->num_vertices_per_primitive - 1);
    nir_def *complete_flag = nir_b2i32(b, completes_prim);
 
    nir_def *prim_flag = nir_ior(b, vertex_live_flag, complete_flag);
@@ -185,15 +191,15 @@ lower_ngg_gs_emit_vertex_with_counter(nir_builder *b, nir_intrinsic_instr *intri
    }
 
    nir_store_shared(b, nir_u2u8(b, prim_flag), gs_emit_vtx_addr,
-                    .base = s->lds_offs_primflags + stream,
-                    .align_mul = 4, .align_offset = stream);
+                    .base = s->lds_offs_primflags + stream, .align_mul = 4, .align_offset = stream);
 
    nir_instr_remove(&intrin->instr);
    return true;
 }
 
 static bool
-lower_ngg_gs_end_primitive_with_counter(nir_builder *b, nir_intrinsic_instr *intrin, UNUSED lower_ngg_gs_state *s)
+lower_ngg_gs_end_primitive_with_counter(nir_builder *b, nir_intrinsic_instr *intrin,
+                                        UNUSED lower_ngg_gs_state *s)
 {
    b->cursor = nir_before_instr(&intrin->instr);
 
@@ -203,7 +209,8 @@ lower_ngg_gs_end_primitive_with_counter(nir_builder *b, nir_intrinsic_instr *int
 }
 
 static bool
-lower_ngg_gs_set_vertex_and_primitive_count(nir_builder *b, nir_intrinsic_instr *intrin, lower_ngg_gs_state *s)
+lower_ngg_gs_set_vertex_and_primitive_count(nir_builder *b, nir_intrinsic_instr *intrin,
+                                            lower_ngg_gs_state *s)
 {
    b->cursor = nir_before_instr(&intrin->instr);
 
@@ -217,7 +224,8 @@ lower_ngg_gs_set_vertex_and_primitive_count(nir_builder *b, nir_intrinsic_instr 
    s->primitive_count[stream] = intrin->src[1].ssa;
 
    /* Clear the primitive flags of non-emitted vertices */
-   if (!nir_src_is_const(intrin->src[0]) || nir_src_as_uint(intrin->src[0]) < b->shader->info.gs.vertices_out)
+   if (!nir_src_is_const(intrin->src[0]) ||
+       nir_src_as_uint(intrin->src[0]) < b->shader->info.gs.vertices_out)
       ngg_gs_clear_primflags(b, intrin->src[0].ssa, stream, s);
 
    nir_instr_remove(&intrin->instr);
@@ -227,7 +235,7 @@ lower_ngg_gs_set_vertex_and_primitive_count(nir_builder *b, nir_intrinsic_instr 
 static bool
 gather_output_store_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
 {
-   lower_ngg_gs_state *s = (lower_ngg_gs_state *) state;
+   lower_ngg_gs_state *s = (lower_ngg_gs_state *)state;
 
    if (intrin->intrinsic == nir_intrinsic_store_output) {
       ac_nir_gather_prerast_store_output_info(b, intrin, &s->out, false);
@@ -240,7 +248,7 @@ gather_output_store_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void 
 static bool
 lower_ngg_gs_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
 {
-   lower_ngg_gs_state *s = (lower_ngg_gs_state *) state;
+   lower_ngg_gs_state *s = (lower_ngg_gs_state *)state;
 
    if (intrin->intrinsic == nir_intrinsic_store_output)
       return lower_ngg_gs_store_output(b, intrin, s);
@@ -267,8 +275,7 @@ lower_ngg_gs_intrinsics(nir_shader *shader, lower_ngg_gs_state *s)
 }
 
 static nir_def *
-ngg_gs_process_out_primitive(nir_builder *b,
-                             nir_def *exporter_tid_in_tg, nir_def *primflag_0,
+ngg_gs_process_out_primitive(nir_builder *b, nir_def *exporter_tid_in_tg, nir_def *primflag_0,
                              lower_ngg_gs_state *s)
 {
    /* Only bit 0 matters here - set it to 1 when the primitive should be null */
@@ -284,20 +291,20 @@ ngg_gs_process_out_primitive(nir_builder *b,
    if (s->num_vertices_per_primitive == 3) {
       /* API GS outputs triangle strips, but NGG HW understands triangles.
        * We already know the triangles due to how we set the primitive flags, but we need to
-       * make sure the vertex order is so that the front/back is correct, and the provoking vertex is kept.
+       * make sure the vertex order is so that the front/back is correct, and the provoking vertex
+       * is kept.
        */
 
       nir_def *is_odd = nir_ubfe_imm(b, primflag_0, 1, 1);
       nir_def *provoking_vertex_index = nir_load_provoking_vtx_in_prim_amd(b);
       nir_def *provoking_vertex_first = nir_ieq_imm(b, provoking_vertex_index, 0);
 
-      vtx_indices[0] = nir_bcsel(b, provoking_vertex_first, vtx_indices[0],
-                                 nir_iadd(b, vtx_indices[0], is_odd));
-      vtx_indices[1] = nir_bcsel(b, provoking_vertex_first,
-                                 nir_iadd(b, vtx_indices[1], is_odd),
+      vtx_indices[0] =
+         nir_bcsel(b, provoking_vertex_first, vtx_indices[0], nir_iadd(b, vtx_indices[0], is_odd));
+      vtx_indices[1] = nir_bcsel(b, provoking_vertex_first, nir_iadd(b, vtx_indices[1], is_odd),
                                  nir_isub(b, vtx_indices[1], is_odd));
-      vtx_indices[2] = nir_bcsel(b, provoking_vertex_first,
-                                 nir_isub(b, vtx_indices[2], is_odd), vtx_indices[2]);
+      vtx_indices[2] =
+         nir_bcsel(b, provoking_vertex_first, nir_isub(b, vtx_indices[2], is_odd), vtx_indices[2]);
    }
 
    return ac_nir_pack_ngg_prim_exp_arg(b, s->num_vertices_per_primitive, vtx_indices, is_null_prim,
@@ -314,17 +321,19 @@ ngg_gs_process_out_vertex(nir_builder *b, nir_def *out_vtx_lds_addr, lower_ngg_g
        * The current thread will export a vertex that was live in another invocation.
        * Load the index of the vertex that the current thread will have to export.
        */
-      nir_def *exported_vtx_idx = nir_load_shared(b, 1, 8, out_vtx_lds_addr, .base = s->lds_offs_primflags + 1);
+      nir_def *exported_vtx_idx =
+         nir_load_shared(b, 1, 8, out_vtx_lds_addr, .base = s->lds_offs_primflags + 1);
       exported_out_vtx_lds_addr = ngg_gs_out_vertex_addr(b, nir_u2u32(b, exported_vtx_idx), s);
    }
 
-   u_foreach_bit64_two_masks(slot, b->shader->info.outputs_written,
-                             VARYING_SLOT_VAR0_16BIT, b->shader->info.outputs_written_16bit) {
+   u_foreach_bit64_two_masks(slot, b->shader->info.outputs_written, VARYING_SLOT_VAR0_16BIT,
+                             b->shader->info.outputs_written_16bit)
+   {
       unsigned mask = ac_nir_gs_output_component_mask_with_stream(&s->out.infos[slot], 0);
 
-      u_foreach_bit(c, mask) {
-         s->out.outputs[slot][c] = ac_nir_load_shared_gs_out(b, exported_out_vtx_lds_addr,
-                                                             &s->out, slot, c);
+      u_foreach_bit (c, mask) {
+         s->out.outputs[slot][c] =
+            ac_nir_load_shared_gs_out(b, exported_out_vtx_lds_addr, &s->out, slot, c);
       }
    }
 
@@ -391,7 +400,8 @@ ngg_gs_emit_output(nir_builder *b, nir_def *max_num_out_vtx, nir_def *max_num_ou
       ngg_gs_process_out_vertex(b, out_vtx_lds_addr, s);
    }
    nir_pop_if(b, if_process_vertex);
-   ac_nir_create_output_phis(b, b->shader->info.outputs_written, b->shader->info.outputs_written_16bit, &s->out);
+   ac_nir_create_output_phis(b, b->shader->info.outputs_written,
+                             b->shader->info.outputs_written_16bit, &s->out);
 
    nir_if *if_export_primitive = nir_push_if(b, if_process_primitive->condition.ssa);
    {
@@ -409,8 +419,7 @@ ngg_gs_emit_output(nir_builder *b, nir_def *max_num_out_vtx, nir_def *max_num_ou
       if (s->options->has_param_exports && !s->ac->has_attr_ring)
          ac_nir_export_parameters(b, s->options->vs_output_param_offset,
                                   b->shader->info.outputs_written,
-                                  b->shader->info.outputs_written_16bit,
-                                  &s->out);
+                                  b->shader->info.outputs_written_16bit, &s->out);
    }
    nir_pop_if(b, if_export_vertex);
 
@@ -418,19 +427,19 @@ ngg_gs_emit_output(nir_builder *b, nir_def *max_num_out_vtx, nir_def *max_num_ou
       if (s->ac->has_attr_ring_wait_bug)
          b->cursor = nir_after_cf_node_and_phis(&if_export_primitive->cf_node);
 
-      nir_def *vertices_in_wave = nir_bit_count(b, nir_ballot(b, 1, s->options->wave_size, if_process_vertex->condition.ssa));
+      nir_def *vertices_in_wave = nir_bit_count(
+         b, nir_ballot(b, 1, s->options->wave_size, if_process_vertex->condition.ssa));
 
-      ac_nir_store_parameters_to_attr_ring(b, s->options->vs_output_param_offset,
-                                           b->shader->info.outputs_written,
-                                           b->shader->info.outputs_written_16bit,
-                                           &s->out, vertices_in_wave);
+      ac_nir_store_parameters_to_attr_ring(
+         b, s->options->vs_output_param_offset, b->shader->info.outputs_written,
+         b->shader->info.outputs_written_16bit, &s->out, vertices_in_wave);
 
       if (s->ac->has_attr_ring_wait_bug) {
          /* Wait for attribute ring stores to finish. */
-         nir_barrier(b, .execution_scope = SCOPE_SUBGROUP,
-                        .memory_scope = SCOPE_DEVICE,
-                        .memory_semantics = NIR_MEMORY_RELEASE,
-                        .memory_modes = nir_var_mem_ssbo | nir_var_shader_out | nir_var_mem_global | nir_var_image);
+         nir_barrier(b, .execution_scope = SCOPE_SUBGROUP, .memory_scope = SCOPE_DEVICE,
+                     .memory_semantics = NIR_MEMORY_RELEASE,
+                     .memory_modes =
+                        nir_var_mem_ssbo | nir_var_shader_out | nir_var_mem_global | nir_var_image);
       }
    }
 }
@@ -456,14 +465,13 @@ ngg_gs_setup_vertex_compaction(nir_builder *b, nir_def *vertex_live, nir_def *ti
 
 static nir_def *
 ngg_gs_load_out_vtx_primflag(nir_builder *b, unsigned stream, nir_def *tid_in_tg,
-                             nir_def *vtx_lds_addr, nir_def *max_num_out_vtx,
-                             lower_ngg_gs_state *s)
+                             nir_def *vtx_lds_addr, nir_def *max_num_out_vtx, lower_ngg_gs_state *s)
 {
    nir_def *zero = nir_imm_int(b, 0);
 
    nir_if *if_outvtx_thread = nir_push_if(b, nir_ilt(b, tid_in_tg, max_num_out_vtx));
-   nir_def *primflag = nir_load_shared(b, 1, 8, vtx_lds_addr,
-                                           .base = s->lds_offs_primflags + stream);
+   nir_def *primflag =
+      nir_load_shared(b, 1, 8, vtx_lds_addr, .base = s->lds_offs_primflags + stream);
    primflag = nir_u2u32(b, primflag);
    nir_pop_if(b, if_outvtx_thread);
 
@@ -472,15 +480,13 @@ ngg_gs_load_out_vtx_primflag(nir_builder *b, unsigned stream, nir_def *tid_in_tg
 
 static void
 ngg_gs_out_prim_all_vtxptr(nir_builder *b, nir_def *last_vtxidx, nir_def *last_vtxptr,
-                           nir_def *last_vtx_primflag, lower_ngg_gs_state *s,
-                           nir_def *vtxptr[3])
+                           nir_def *last_vtx_primflag, lower_ngg_gs_state *s, nir_def *vtxptr[3])
 {
    unsigned last_vtx = s->num_vertices_per_primitive - 1;
-   vtxptr[last_vtx]= last_vtxptr;
+   vtxptr[last_vtx] = last_vtxptr;
 
    bool primitive_is_triangle = s->num_vertices_per_primitive == 3;
-   nir_def *is_odd = primitive_is_triangle ?
-      nir_ubfe_imm(b, last_vtx_primflag, 1, 1) : NULL;
+   nir_def *is_odd = primitive_is_triangle ? nir_ubfe_imm(b, last_vtx_primflag, 1, 1) : NULL;
 
    for (unsigned i = 0; i < s->num_vertices_per_primitive - 1; i++) {
       nir_def *vtxidx = nir_iadd_imm(b, last_vtxidx, -(last_vtx - i));
@@ -497,8 +503,7 @@ ngg_gs_out_prim_all_vtxptr(nir_builder *b, nir_def *last_vtxidx, nir_def *last_v
 
 static nir_def *
 ngg_gs_cull_primitive(nir_builder *b, nir_def *tid_in_tg, nir_def *max_vtxcnt,
-                      nir_def *out_vtx_lds_addr, nir_def *out_vtx_primflag_0,
-                      lower_ngg_gs_state *s)
+                      nir_def *out_vtx_lds_addr, nir_def *out_vtx_primflag_0, lower_ngg_gs_state *s)
 {
    /* we haven't enabled point culling, if enabled this function could be further optimized */
    assert(s->num_vertices_per_primitive > 1);
@@ -519,14 +524,15 @@ ngg_gs_cull_primitive(nir_builder *b, nir_def *tid_in_tg, nir_def *max_vtxcnt,
       ngg_gs_out_prim_all_vtxptr(b, tid_in_tg, out_vtx_lds_addr, out_vtx_primflag_0, s, vtxptr);
 
       /* Load the positions from LDS. */
-      bool clip_against_pos = s->options->cull_clipdist_mask &&
-                              !(b->shader->info.outputs_written & BITFIELD64_RANGE(VARYING_SLOT_CLIP_DIST0, 2)) &&
-                              !(b->shader->info.outputs_written & BITFIELD64_BIT(VARYING_SLOT_CLIP_VERTEX));
+      bool clip_against_pos =
+         s->options->cull_clipdist_mask &&
+         !(b->shader->info.outputs_written & BITFIELD64_RANGE(VARYING_SLOT_CLIP_DIST0, 2)) &&
+         !(b->shader->info.outputs_written & BITFIELD64_BIT(VARYING_SLOT_CLIP_VERTEX));
       nir_def *pos[3][4];
 
       for (unsigned i = 0; i < s->num_vertices_per_primitive; i++) {
          /* Load X, Y, W position components. Z is loaded only if we clip against POS. */
-         for (unsigned c = 0; c < 4; c == 1 && !clip_against_pos ? c += 2 : c++)
+         for (unsigned c = 0; c < 4; c == 1 &&!clip_against_pos ? c += 2 : c++)
             pos[i][c] = ac_nir_load_shared_gs_out(b, vtxptr[i], &s->out, VARYING_SLOT_POS, c);
       }
 
@@ -550,7 +556,7 @@ ngg_gs_cull_primitive(nir_builder *b, nir_def *tid_in_tg, nir_def *max_vtxcnt,
             }
 
             /* Calculate clip distances. */
-            u_foreach_bit(c, s->options->cull_clipdist_mask) {
+            u_foreach_bit (c, s->options->cull_clipdist_mask) {
                nir_def *plane = nir_load_user_clip_plane(b, .ucp_id = c);
 
                for (unsigned i = 0; i < s->num_vertices_per_primitive; i++) {
@@ -560,16 +566,17 @@ ngg_gs_cull_primitive(nir_builder *b, nir_def *tid_in_tg, nir_def *max_vtxcnt,
             }
          } else {
             /* Load clip distances. */
-            u_foreach_bit(c, s->options->cull_clipdist_mask) {
+            u_foreach_bit (c, s->options->cull_clipdist_mask) {
                for (unsigned i = 0; i < s->num_vertices_per_primitive; i++) {
-                  clipdist[i][c] = ac_nir_load_shared_gs_out(b, vtxptr[i], &s->out,
-                                                             VARYING_SLOT_CLIP_DIST0 + c / 4, c % 4);
+                  clipdist[i][c] = ac_nir_load_shared_gs_out(
+                     b, vtxptr[i], &s->out, VARYING_SLOT_CLIP_DIST0 + c / 4, c % 4);
                }
             }
          }
 
-         /* Cull the primitive if all vertices have only negative clip distances in at least one slot. */
-         u_foreach_bit(c, s->options->cull_clipdist_mask) {
+         /* Cull the primitive if all vertices have only negative clip distances in at least one
+          * slot. */
+         u_foreach_bit (c, s->options->cull_clipdist_mask) {
             nir_def *clipdist_is_neg = nir_imm_true(b);
             for (unsigned i = 0; i < s->num_vertices_per_primitive; i++)
                clipdist_is_neg = nir_iand(b, clipdist_is_neg, nir_flt_imm(b, clipdist[i][c], 0));
@@ -584,11 +591,10 @@ ngg_gs_cull_primitive(nir_builder *b, nir_def *tid_in_tg, nir_def *max_vtxcnt,
          pos[i][1] = nir_fdiv(b, pos[i][1], pos[i][3]);
       }
 
-      nir_def *accepted = ac_nir_cull_primitive(b, s->options->skip_face_culling,
-                                                s->options->skip_viewport_state_culling,
-                                                s->options->use_point_tri_intersection,
-                                                accepted_by_clipdist, pos,
-                                                s->num_vertices_per_primitive, NULL, NULL);
+      nir_def *accepted = ac_nir_cull_primitive(
+         b, s->options->skip_face_culling, s->options->skip_viewport_state_culling,
+         s->options->use_point_tri_intersection, accepted_by_clipdist, pos,
+         s->num_vertices_per_primitive, NULL, NULL);
 
       nir_if *if_rejected = nir_push_if(b, nir_inot(b, accepted));
       {
@@ -603,10 +609,8 @@ ngg_gs_cull_primitive(nir_builder *b, nir_def *tid_in_tg, nir_def *max_vtxcnt,
    nir_pop_if(b, if_prim_enable);
 
    /* Wait for LDS primflag access done. */
-   nir_barrier(b, .execution_scope = SCOPE_WORKGROUP,
-                         .memory_scope = SCOPE_WORKGROUP,
-                         .memory_semantics = NIR_MEMORY_ACQ_REL,
-                         .memory_modes = nir_var_mem_shared);
+   nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+               .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared);
 
    /* only dead vertex need a chance to relive */
    nir_def *vtx_is_dead = nir_ieq_imm(b, nir_load_var(b, primflag_var), 0);
@@ -620,8 +624,7 @@ ngg_gs_cull_primitive(nir_builder *b, nir_def *tid_in_tg, nir_def *max_vtxcnt,
          nir_if *if_not_overflow = nir_push_if(b, not_overflow);
          {
             nir_def *vtxptr = ngg_gs_out_vertex_addr(b, vtxidx, s);
-            nir_def *vtx_primflag =
-               nir_load_shared(b, 1, 8, vtxptr, .base = s->lds_offs_primflags);
+            nir_def *vtx_primflag = nir_load_shared(b, 1, 8, vtxptr, .base = s->lds_offs_primflags);
             vtx_primflag = nir_u2u32(b, vtx_primflag);
 
             /* if succeeding vertex is alive end of primitive vertex, need to set current
@@ -661,7 +664,7 @@ ngg_gs_build_streamout(nir_builder *b, lower_ngg_gs_state *s)
    const unsigned scratch_base_off = scratch_stride;
    const unsigned num_streams = util_bitcount(info->streams_written);
 
-   u_foreach_bit(stream, info->streams_written) {
+   u_foreach_bit (stream, info->streams_written) {
       out_vtx_primflag[stream] =
          ngg_gs_load_out_vtx_primflag(b, stream, tid_in_tg, out_vtx_lds_addr, max_vtxcnt, s);
 
@@ -687,7 +690,7 @@ ngg_gs_build_streamout(nir_builder *b, lower_ngg_gs_state *s)
        */
       ac_nir_wg_repack_result rep = {0};
       ac_nir_repack_invocations_in_workgroup(b, &prim_live[stream], &rep, 1, scratch_base,
-                                      s->max_num_waves, s->options->wave_size);
+                                             s->max_num_waves, s->options->wave_size);
 
       /* nir_intrinsic_set_vertex_and_primitive_count can also get primitive count of
        * current wave, but still need LDS to sum all wave's count to get workgroup count.
@@ -708,7 +711,7 @@ ngg_gs_build_streamout(nir_builder *b, lower_ngg_gs_state *s)
                                           buffer_info_scratch_base, tid_in_tg, gen_prim, so_buffer,
                                           buffer_offsets, emit_prim);
 
-   u_foreach_bit(stream, info->streams_written) {
+   u_foreach_bit (stream, info->streams_written) {
       nir_def *can_emit = nir_ilt(b, export_seq[stream], emit_prim[stream]);
       nir_if *if_emit = nir_push_if(b, nir_iand(b, can_emit, prim_live[stream]));
       {
@@ -717,24 +720,21 @@ ngg_gs_build_streamout(nir_builder *b, lower_ngg_gs_state *s)
             nir_imul_imm(b, export_seq[stream], s->num_vertices_per_primitive);
          nir_def *stream_buffer_offsets[NIR_MAX_XFB_BUFFERS];
 
-         u_foreach_bit(buffer, info->buffers_written) {
-            stream_buffer_offsets[buffer] = nir_iadd(b, buffer_offsets[buffer],
-                                                     nir_imul_imm(b, first_vertex_idx,
-                                                                  info->buffers[buffer].stride));
+         u_foreach_bit (buffer, info->buffers_written) {
+            stream_buffer_offsets[buffer] =
+               nir_iadd(b, buffer_offsets[buffer],
+                        nir_imul_imm(b, first_vertex_idx, info->buffers[buffer].stride));
          }
 
          /* Get all vertices' lds address of this primitive. */
          nir_def *exported_vtx_lds_addr[3];
-         ngg_gs_out_prim_all_vtxptr(b, tid_in_tg, out_vtx_lds_addr,
-                                    out_vtx_primflag[stream], s,
+         ngg_gs_out_prim_all_vtxptr(b, tid_in_tg, out_vtx_lds_addr, out_vtx_primflag[stream], s,
                                     exported_vtx_lds_addr);
 
          /* Write all vertices of this primitive to streamout buffer. */
          for (unsigned i = 0; i < s->num_vertices_per_primitive; i++) {
-            ac_nir_ngg_build_streamout_vertex(b, info, stream, so_buffer,
-                                       stream_buffer_offsets, i,
-                                       exported_vtx_lds_addr[i],
-                                       &s->out);
+            ac_nir_ngg_build_streamout_vertex(b, info, stream, so_buffer, stream_buffer_offsets, i,
+                                              exported_vtx_lds_addr[i], &s->out);
          }
       }
       nir_pop_if(b, if_emit);
@@ -746,7 +746,8 @@ ngg_gs_finale(nir_builder *b, lower_ngg_gs_state *s)
 {
    nir_def *tid_in_tg = nir_load_local_invocation_index(b);
    nir_def *max_vtxcnt = nir_load_workgroup_num_input_vertices_amd(b);
-   nir_def *max_prmcnt = max_vtxcnt; /* They are currently practically the same; both RADV and RadeonSI do this. */
+   nir_def *max_prmcnt =
+      max_vtxcnt; /* They are currently practically the same; both RADV and RadeonSI do this. */
    nir_def *out_vtx_lds_addr = ngg_gs_out_vertex_addr(b, tid_in_tg, s);
 
    if (s->options->rasterizer_discard) {
@@ -763,8 +764,8 @@ ngg_gs_finale(nir_builder *b, lower_ngg_gs_state *s)
    }
 
    if (s->output_compile_time_known) {
-      /* When the output is compile-time known, the GS writes all possible vertices and primitives it can.
-       * The gs_alloc_req needs to happen on one wave only, otherwise the HW hangs.
+      /* When the output is compile-time known, the GS writes all possible vertices and primitives
+       * it can. The gs_alloc_req needs to happen on one wave only, otherwise the HW hangs.
        */
       nir_if *if_wave_0 = nir_push_if(b, nir_ieq_imm(b, nir_load_subgroup_id(b), 0));
       {
@@ -781,10 +782,12 @@ ngg_gs_finale(nir_builder *b, lower_ngg_gs_state *s)
 
    /* Workgroup barrier already emitted, we can assume all GS output stores are done by now. */
 
-   nir_def *out_vtx_primflag_0 = ngg_gs_load_out_vtx_primflag(b, 0, tid_in_tg, out_vtx_lds_addr, max_vtxcnt, s);
+   nir_def *out_vtx_primflag_0 =
+      ngg_gs_load_out_vtx_primflag(b, 0, tid_in_tg, out_vtx_lds_addr, max_vtxcnt, s);
 
    if (s->output_compile_time_known && b->shader->info.gs.vertices_out) {
-      ngg_gs_emit_output(b, max_vtxcnt, max_prmcnt, tid_in_tg, out_vtx_lds_addr, tid_in_tg, out_vtx_primflag_0, s);
+      ngg_gs_emit_output(b, max_vtxcnt, max_prmcnt, tid_in_tg, out_vtx_lds_addr, tid_in_tg,
+                         out_vtx_primflag_0, s);
       return;
    }
 
@@ -794,8 +797,7 @@ ngg_gs_finale(nir_builder *b, lower_ngg_gs_state *s)
 
       /* culling code will update the primflag */
       nir_def *updated_primflag =
-         ngg_gs_cull_primitive(b, tid_in_tg, max_vtxcnt, out_vtx_lds_addr,
-                               out_vtx_primflag_0, s);
+         ngg_gs_cull_primitive(b, tid_in_tg, max_vtxcnt, out_vtx_lds_addr, out_vtx_primflag_0, s);
 
       nir_pop_if(b, if_cull_en);
 
@@ -811,12 +813,13 @@ ngg_gs_finale(nir_builder *b, lower_ngg_gs_state *s)
    ac_nir_wg_repack_result rep = {0};
 
    ac_nir_repack_invocations_in_workgroup(b, &vertex_live, &rep, 1, s->lds_addr_gs_out_vtx,
-                                   s->max_num_waves, s->options->wave_size);
+                                          s->max_num_waves, s->options->wave_size);
 
    nir_def *workgroup_num_vertices = rep.num_repacked_invocations;
    nir_def *exporter_tid_in_tg = rep.repacked_invocation_index;
 
-   /* When the workgroup emits 0 total vertices, we also must export 0 primitives (otherwise the HW can hang). */
+   /* When the workgroup emits 0 total vertices, we also must export 0 primitives (otherwise the HW
+    * can hang). */
    nir_def *any_output = nir_ine_imm(b, workgroup_num_vertices, 0);
    max_prmcnt = nir_bcsel(b, any_output, max_prmcnt, nir_imm_int(b, 0));
 
@@ -832,10 +835,11 @@ ngg_gs_finale(nir_builder *b, lower_ngg_gs_state *s)
    ngg_gs_setup_vertex_compaction(b, vertex_live, tid_in_tg, exporter_tid_in_tg, s);
 
    /* Workgroup barrier: wait for all LDS stores to finish. */
-   nir_barrier(b, .execution_scope=SCOPE_WORKGROUP, .memory_scope=SCOPE_WORKGROUP,
-                        .memory_semantics=NIR_MEMORY_ACQ_REL, .memory_modes=nir_var_mem_shared);
+   nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+               .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared);
 
-   ngg_gs_emit_output(b, workgroup_num_vertices, max_prmcnt, tid_in_tg, out_vtx_lds_addr, exporter_tid_in_tg, out_vtx_primflag_0, s);
+   ngg_gs_emit_output(b, workgroup_num_vertices, max_prmcnt, tid_in_tg, out_vtx_lds_addr,
+                      exporter_tid_in_tg, out_vtx_primflag_0, s);
 }
 
 bool
@@ -858,12 +862,11 @@ ac_nir_lower_ngg_gs(nir_shader *shader, const ac_nir_lower_ngg_options *options,
    };
 
    if (!options->can_cull) {
-      nir_gs_count_vertices_and_primitives(shader, state.const_out_vtxcnt,
-                                           state.const_out_prmcnt, NULL, 4u);
-      state.output_compile_time_known =
-         state.const_out_vtxcnt[0] == shader->info.gs.vertices_out &&
-         state.const_out_prmcnt[0] != -1 &&
-         shader->info.gs.vertices_out > 0;
+      nir_gs_count_vertices_and_primitives(shader, state.const_out_vtxcnt, state.const_out_prmcnt,
+                                           NULL, 4u);
+      state.output_compile_time_known = state.const_out_vtxcnt[0] == shader->info.gs.vertices_out &&
+                                        state.const_out_prmcnt[0] != -1 &&
+                                        shader->info.gs.vertices_out > 0;
    }
 
    if (shader->info.gs.output_primitive == MESA_PRIM_POINTS)
@@ -877,28 +880,28 @@ ac_nir_lower_ngg_gs(nir_shader *shader, const ac_nir_lower_ngg_options *options,
 
    /* Extract the full control flow. It is going to be wrapped in an if statement. */
    nir_cf_list extracted;
-   nir_cf_extract(&extracted, nir_before_impl(impl),
-                  nir_after_impl(impl));
+   nir_cf_extract(&extracted, nir_before_impl(impl), nir_after_impl(impl));
 
    nir_builder builder = nir_builder_at(nir_before_impl(impl));
    nir_builder *b = &builder; /* This is to avoid the & */
 
    /* Workgroup barrier: wait for ES threads */
-   nir_barrier(b, .execution_scope=SCOPE_WORKGROUP, .memory_scope=SCOPE_WORKGROUP,
-                         .memory_semantics=NIR_MEMORY_ACQ_REL, .memory_modes=nir_var_mem_shared);
+   nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+               .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared);
 
    state.lds_addr_gs_out_vtx = nir_load_lds_ngg_gs_out_vertex_base_amd(b);
 
    /* Wrap the GS control flow. */
-   nir_if *if_gs_thread = nir_push_if(b, nir_is_subgroup_invocation_lt_amd(b, nir_load_merged_wave_info_amd(b), .base = 8));
+   nir_if *if_gs_thread = nir_push_if(
+      b, nir_is_subgroup_invocation_lt_amd(b, nir_load_merged_wave_info_amd(b), .base = 8));
 
    nir_cf_reinsert(&extracted, b->cursor);
    b->cursor = nir_after_cf_list(&if_gs_thread->then_list);
    nir_pop_if(b, if_gs_thread);
 
    /* Workgroup barrier: wait for all GS threads to finish */
-   nir_barrier(b, .execution_scope=SCOPE_WORKGROUP, .memory_scope=SCOPE_WORKGROUP,
-                         .memory_semantics=NIR_MEMORY_ACQ_REL, .memory_modes=nir_var_mem_shared);
+   nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+               .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared);
 
    /* Gather output info (but not output values) to determine the LDS vertex size, and then lower
     * GS intrinsics. Note that lower_ngg_gs_intrinsics re-gathers outputs again, but it also
@@ -916,20 +919,18 @@ ac_nir_lower_ngg_gs(nir_shader *shader, const ac_nir_lower_ngg_options *options,
       ngg_gs_build_streamout(b, &state);
 
    if (!state.vertex_count[0]) {
-      fprintf(stderr, "Could not find set_vertex_and_primitive_count for stream 0. This would hang your GPU.");
+      fprintf(
+         stderr,
+         "Could not find set_vertex_and_primitive_count for stream 0. This would hang your GPU.");
       abort();
    }
 
    /* Emit shader queries */
    b->cursor = nir_after_cf_list(&if_gs_thread->then_list);
-   ac_nir_gs_shader_query(b,
-                          state.options->has_gen_prim_query,
+   ac_nir_gs_shader_query(b, state.options->has_gen_prim_query,
                           state.options->has_ms_gs_invocations_query,
-                          state.options->has_gs_primitives_query,
-                          state.num_vertices_per_primitive,
-                          state.options->wave_size,
-                          state.vertex_count,
-                          state.primitive_count);
+                          state.options->has_gs_primitives_query, state.num_vertices_per_primitive,
+                          state.options->wave_size, state.vertex_count, state.primitive_count);
 
    b->cursor = nir_after_impl(impl);
 

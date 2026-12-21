@@ -25,17 +25,20 @@ struct radv_pipeline_binary {
    size_t size;
 };
 
-VK_DEFINE_NONDISP_HANDLE_CASTS(radv_pipeline_binary, base, VkPipelineBinaryKHR, VK_OBJECT_TYPE_PIPELINE_BINARY_KHR)
+VK_DEFINE_NONDISP_HANDLE_CASTS(radv_pipeline_binary, base, VkPipelineBinaryKHR,
+                               VK_OBJECT_TYPE_PIPELINE_BINARY_KHR)
 
-VkResult radv_create_pipeline_binary_from_shader(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
-                                                 struct radv_shader *shader, struct util_dynarray *pipeline_binaries,
+VkResult radv_create_pipeline_binary_from_shader(struct radv_device *device,
+                                                 const VkAllocationCallbacks *pAllocator,
+                                                 struct radv_shader *shader,
+                                                 struct util_dynarray *pipeline_binaries,
                                                  uint32_t *num_binaries);
 
-VkResult radv_create_pipeline_binary_from_rt_shader(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
-                                                    struct radv_shader *shader, bool is_traversal_shader,
-                                                    const uint8_t stage_blake3[BLAKE3_KEY_LEN],
-                                                    const struct radv_ray_tracing_stage_info *rt_stage_info,
-                                                    uint32_t stack_size, struct vk_pipeline_cache_object *nir,
-                                                    struct util_dynarray *pipeline_binaries, uint32_t *num_binaries);
+VkResult radv_create_pipeline_binary_from_rt_shader(
+   struct radv_device *device, const VkAllocationCallbacks *pAllocator, struct radv_shader *shader,
+   bool is_traversal_shader, const uint8_t stage_blake3[BLAKE3_KEY_LEN],
+   const struct radv_ray_tracing_stage_info *rt_stage_info, uint32_t stack_size,
+   struct vk_pipeline_cache_object *nir, struct util_dynarray *pipeline_binaries,
+   uint32_t *num_binaries);
 
 #endif /* RADV_PIPELINE_BINARY_H */

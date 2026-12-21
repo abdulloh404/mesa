@@ -26,9 +26,9 @@ radv_printf_data_init(struct radv_device *device)
    if (printf->buffer_size < sizeof(struct radv_printf_buffer_header))
       return VK_SUCCESS;
 
-   VkResult result =
-      radv_backed_buffer_init(device, &printf->buffer, printf->buffer_size, radv_memory_type_visible_vram,
-                              VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT, true);
+   VkResult result = radv_backed_buffer_init(
+      device, &printf->buffer, printf->buffer_size, radv_memory_type_visible_vram,
+      VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT, true);
    if (result != VK_SUCCESS)
       return result;
 
@@ -55,8 +55,8 @@ radv_printf_data_finish(struct radv_device *device)
 }
 
 void
-radv_build_printf_args(struct radv_debug_nir *debug_nir, nir_builder *b, const char *format_string, uint32_t argc,
-                       nir_def **in_args)
+radv_build_printf_args(struct radv_debug_nir *debug_nir, nir_builder *b, const char *format_string,
+                       uint32_t argc, nir_def **in_args)
 {
    struct radv_printf_data *printf = &debug_nir->printf;
 
@@ -109,8 +109,9 @@ radv_build_printf_args(struct radv_debug_nir *debug_nir, nir_builder *b, const c
    nir_push_if(b, nir_elect(b, 1));
    {
       offset = nir_global_atomic(
-         b, 32, nir_imm_int64(b, printf->buffer_addr + offsetof(struct radv_printf_buffer_header, offset)), size,
-         .atomic_op = nir_atomic_op_iadd);
+         b, 32,
+         nir_imm_int64(b, printf->buffer_addr + offsetof(struct radv_printf_buffer_header, offset)),
+         size, .atomic_op = nir_atomic_op_iadd);
    }
    nir_push_else(b, NULL);
    {
@@ -121,7 +122,8 @@ radv_build_printf_args(struct radv_debug_nir *debug_nir, nir_builder *b, const c
    offset = nir_read_first_invocation(b, nir_if_phi(b, offset, undef));
 
    nir_def *buffer_size = nir_load_global(
-      b, 1, 32, nir_imm_int64(b, printf->buffer_addr + offsetof(struct radv_printf_buffer_header, size)));
+      b, 1, 32,
+      nir_imm_int64(b, printf->buffer_addr + offsetof(struct radv_printf_buffer_header, size)));
 
    nir_push_if(b, nir_ige(b, buffer_size, nir_iadd(b, offset, size)));
    {
@@ -137,7 +139,9 @@ radv_build_printf_args(struct radv_debug_nir *debug_nir, nir_builder *b, const c
          if (arg->divergent) {
             nir_def *invocation_index = nir_mbcnt_amd(b, ballot, nir_imm_int(b, 0));
             nir_store_global(
-               b, arg, nir_iadd(b, addr, nir_u2u64(b, nir_imul_imm(b, invocation_index, format.element_sizes[i]))));
+               b, arg,
+               nir_iadd(b, addr,
+                        nir_u2u64(b, nir_imul_imm(b, invocation_index, format.element_sizes[i]))));
          } else {
             nir_store_global(b, arg, addr, );
          }
@@ -176,7 +180,8 @@ radv_build_printf(nir_builder *b, nir_def *cond, const char *format_string, ...)
 
    b->shader->info.uses_printf = true;
    b->shader->printf_info_count++;
-   b->shader->printf_info = reralloc(b->shader, b->shader->printf_info, u_printf_info, b->shader->printf_info_count);
+   b->shader->printf_info =
+      reralloc(b->shader, b->shader->printf_info, u_printf_info, b->shader->printf_info_count);
 
    u_printf_info *info = &b->shader->printf_info[b->shader->printf_info_count - 1];
 
@@ -204,8 +209,8 @@ radv_build_printf(nir_builder *b, nir_def *cond, const char *format_string, ...)
          info->arg_sizes[i] = arg->bit_size / 8;
       }
 
-      nir_variable *packed_args =
-         nir_local_variable_create(b->impl, glsl_struct_type(fields, num_args, "packed_args", false), "packed_args");
+      nir_variable *packed_args = nir_local_variable_create(
+         b->impl, glsl_struct_type(fields, num_args, "packed_args", false), "packed_args");
       nir_deref_instr *var_deref = nir_build_deref_var(b, packed_args);
 
       for (uint32_t i = 0; i < num_args; i++) {
@@ -284,7 +289,8 @@ radv_dump_printf_data(struct radv_device *device, FILE *out, bool wait_idle)
          size_t element_size = printf_format->element_sizes[i];
          bool is_float = strpbrk(print_str, "fFeEgGaA") != NULL;
 
-         uint32_t lane_count = (printf_format->divergence_mask & BITFIELD_BIT(i)) ? invocation_count : 1;
+         uint32_t lane_count =
+            (printf_format->divergence_mask & BITFIELD_BIT(i)) ? invocation_count : 1;
          for (uint32_t lane = 0; lane < lane_count; lane++) {
             switch (element_size) {
             case 1: {
@@ -355,9 +361,9 @@ radv_init_va_validation(struct radv_device *device)
 
    uint64_t size = RADV_VA_VALIDATION_BIT_COUNT / RADV_VA_VALIDATION_GRANULARITY_BYTES / 8;
 
-   VkResult result =
-      radv_backed_buffer_init(device, &valid_va->buffer, size, radv_memory_type_visible_vram,
-                              VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT, true);
+   VkResult result = radv_backed_buffer_init(
+      device, &valid_va->buffer, size, radv_memory_type_visible_vram,
+      VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT, true);
    if (result != VK_SUCCESS)
       return result;
 
@@ -388,9 +394,11 @@ radv_va_validation_update_page(struct radv_device *device, uint64_t va, uint64_t
       return;
 
    struct radv_physical_device *pdev = radv_device_physical(device);
-   assert(!(((va >> 32) & (uint64_t)(uint32_t)(~pdev->info.address32_hi)) >> (RADV_VA_VALIDATION_BITS - 32)));
+   assert(!(((va >> 32) & (uint64_t)(uint32_t)(~pdev->info.address32_hi)) >>
+            (RADV_VA_VALIDATION_BITS - 32)));
 
-   uint64_t start = (va & BITFIELD64_MASK(RADV_VA_VALIDATION_BITS)) / RADV_VA_VALIDATION_GRANULARITY_BYTES;
+   uint64_t start =
+      (va & BITFIELD64_MASK(RADV_VA_VALIDATION_BITS)) / RADV_VA_VALIDATION_GRANULARITY_BYTES;
    uint64_t end = start + size / RADV_VA_VALIDATION_GRANULARITY_BYTES;
    assert(end > 0);
    assert(end <= RADV_VA_VALIDATION_BIT_COUNT);
@@ -412,12 +420,14 @@ radv_build_is_valid_va(struct radv_debug_nir *debug_nir, nir_builder *b, nir_def
    nir_def *masked_addr = nir_iand_imm(b, addr, BITFIELD64_MASK(RADV_VA_VALIDATION_BITS));
    nir_def *then_valid;
    nir_def *else_valid;
-   nir_push_if(b, nir_ult_imm(b, masked_addr, RADV_VA_VALIDATION_BIT_COUNT * RADV_VA_VALIDATION_GRANULARITY_BYTES));
+   nir_push_if(b, nir_ult_imm(b, masked_addr,
+                              RADV_VA_VALIDATION_BIT_COUNT * RADV_VA_VALIDATION_GRANULARITY_BYTES));
    {
-      nir_def *index = nir_u2u32(b, nir_udiv_imm(b, masked_addr, RADV_VA_VALIDATION_GRANULARITY_BYTES));
+      nir_def *index =
+         nir_u2u32(b, nir_udiv_imm(b, masked_addr, RADV_VA_VALIDATION_GRANULARITY_BYTES));
       nir_def *offset = nir_imul_imm(b, nir_udiv_imm(b, index, 32), 4);
-      nir_def *dword =
-         nir_load_global(b, 1, 32, nir_iadd_imm(b, nir_u2u64(b, offset), valid_va->buffer_addr), .align_mul = 4);
+      nir_def *dword = nir_load_global(
+         b, 1, 32, nir_iadd_imm(b, nir_u2u64(b, offset), valid_va->buffer_addr), .align_mul = 4);
       index = nir_umod_imm(b, index, 32);
       then_valid = nir_bitnz(b, dword, index);
    }

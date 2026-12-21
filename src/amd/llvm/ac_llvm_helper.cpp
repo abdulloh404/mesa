@@ -5,32 +5,32 @@
  */
 
 #include <llvm-c/Core.h>
-#include <llvm/Config/llvm-config.h>
 #include <llvm/Analysis/TargetLibraryInfo.h>
+#include <llvm/Config/llvm-config.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/Verifier.h>
-#include <llvm/Target/TargetMachine.h>
 #include <llvm/MC/MCSubtargetInfo.h>
 #include <llvm/Support/CommandLine.h>
+#include <llvm/Target/TargetMachine.h>
 #if LLVM_VERSION_MAJOR >= 24
 #include <llvm/TargetParser/AMDGPUTargetParser.h>
 #include <llvm/TargetParser/Triple.h>
 #endif
-#include <llvm/Transforms/IPO.h>
-#include <llvm/Transforms/Scalar.h>
-#include <llvm/Transforms/Utils.h>
+#include "llvm/CodeGen/SelectionDAGNodes.h"
 #include <llvm/CodeGen/Passes.h>
 #include <llvm/Passes/PassBuilder.h>
-#include <llvm/Transforms/InstCombine/InstCombine.h>
+#include <llvm/Transforms/IPO.h>
 #include <llvm/Transforms/IPO/AlwaysInliner.h>
 #include <llvm/Transforms/IPO/SCCP.h>
+#include <llvm/Transforms/InstCombine/InstCombine.h>
+#include <llvm/Transforms/Scalar.h>
 #include <llvm/Transforms/Scalar/EarlyCSE.h>
 #include <llvm/Transforms/Scalar/LICM.h>
 #include <llvm/Transforms/Scalar/SROA.h>
 #include <llvm/Transforms/Scalar/SimplifyCFG.h>
-#include "llvm/CodeGen/SelectionDAGNodes.h"
+#include <llvm/Transforms/Utils.h>
 
 #include <cstring>
 
@@ -40,14 +40,13 @@
  * with our #define in include/c99_compat.h
  */
 
-#include "ac_llvm_util.h"
-#include "ac_llvm_build.h"
 #include "util/macros.h"
+#include "ac_llvm_build.h"
+#include "ac_llvm_util.h"
 
 using namespace llvm;
 
-class RunAtExitForStaticDestructors : public SDNode
-{
+class RunAtExitForStaticDestructors : public SDNode {
 public:
    /* getSDVTList (protected) calls getValueTypeList (private), which contains static variables. */
    RunAtExitForStaticDestructors(): SDNode(0, 0, DebugLoc(), getSDVTList(MVT::Other))
@@ -55,7 +54,8 @@ public:
    }
 };
 
-void ac_llvm_run_atexit_for_destructors(void)
+void
+ac_llvm_run_atexit_for_destructors(void)
 {
    /* LLVM >= 16 registers static variable destructors on the first compile, which gcc
     * implements by calling atexit there. Before that, u_queue registers its atexit
@@ -73,21 +73,23 @@ void ac_llvm_run_atexit_for_destructors(void)
    RunAtExitForStaticDestructors();
 }
 
-bool ac_is_llvm_processor_supported(LLVMTargetMachineRef tm, const char *processor)
+bool
+ac_is_llvm_processor_supported(LLVMTargetMachineRef tm, const char *processor)
 {
    TargetMachine *TM = reinterpret_cast<TargetMachine *>(tm);
-   #if LLVM_VERSION_MAJOR >= 23
-      return TM->getMCSubtargetInfo().isCPUStringValid(processor);
-   #else
-      return TM->getMCSubtargetInfo()->isCPUStringValid(processor);
-   #endif
+#if LLVM_VERSION_MAJOR >= 23
+   return TM->getMCSubtargetInfo().isCPUStringValid(processor);
+#else
+   return TM->getMCSubtargetInfo()->isCPUStringValid(processor);
+#endif
 }
 
 #if LLVM_VERSION_MAJOR >= 24
 /* The returned StringRef points into LLVM's static name table and is
  * NUL-terminated, so it's safe to return as a C string.
  */
-const char *ac_get_llvm_subarch_name(enum radeon_family family)
+const char *
+ac_get_llvm_subarch_name(enum radeon_family family)
 {
    AMDGPU::GPUKind kind = AMDGPU::parseArchAMDGCN(ac_get_llvm_processor_name(family));
    return AMDGPU::getSubArchName(AMDGPU::getSubArch(kind)).data();
@@ -96,30 +98,35 @@ const char *ac_get_llvm_subarch_name(enum radeon_family family)
 /* Validate the subarch before target machine creation, which would otherwise
  * fatal-error on an unrecognized one.
  */
-bool ac_is_llvm_subarch_supported(const char *subarch)
+bool
+ac_is_llvm_subarch_supported(const char *subarch)
 {
    return Triple::parseSubArch(subarch) != Triple::NoSubArch;
 }
 #endif
 
-void ac_reset_llvm_all_options_occurrences()
+void
+ac_reset_llvm_all_options_occurrences()
 {
    cl::ResetAllOptionOccurrences();
 }
 
-void ac_add_attr_dereferenceable(LLVMValueRef val, uint64_t bytes)
+void
+ac_add_attr_dereferenceable(LLVMValueRef val, uint64_t bytes)
 {
    Argument *A = unwrap<Argument>(val);
    A->addAttr(Attribute::getWithDereferenceableBytes(A->getContext(), bytes));
 }
 
-void ac_add_attr_alignment(LLVMValueRef val, uint64_t bytes)
+void
+ac_add_attr_alignment(LLVMValueRef val, uint64_t bytes)
 {
    Argument *A = unwrap<Argument>(val);
    A->addAttr(Attribute::getWithAlignment(A->getContext(), Align(bytes)));
 }
 
-LLVMModuleRef ac_create_module(LLVMTargetMachineRef tm, LLVMContextRef ctx)
+LLVMModuleRef
+ac_create_module(LLVMTargetMachineRef tm, LLVMContextRef ctx)
 {
    TargetMachine *TM = reinterpret_cast<TargetMachine *>(tm);
    LLVMModuleRef module = LLVMModuleCreateWithNameInContext("mesa-shader", ctx);
@@ -133,7 +140,8 @@ LLVMModuleRef ac_create_module(LLVMTargetMachineRef tm, LLVMContextRef ctx)
    return module;
 }
 
-LLVMBuilderRef ac_create_builder(LLVMModuleRef module, enum ac_float_mode float_mode)
+LLVMBuilderRef
+ac_create_builder(LLVMModuleRef module, enum ac_float_mode float_mode)
 {
 #if LLVM_VERSION_MAJOR >= 24
    LLVMBuilderRef builder = LLVMCreateBuilderForModule(module);
@@ -166,7 +174,8 @@ LLVMBuilderRef ac_create_builder(LLVMModuleRef module, enum ac_float_mode float_
    return builder;
 }
 
-void ac_enable_signed_zeros(struct ac_llvm_context *ctx)
+void
+ac_enable_signed_zeros(struct ac_llvm_context *ctx)
 {
    if (ctx->float_mode == AC_FLOAT_MODE_DEFAULT_OPENGL) {
       auto *b = unwrap(ctx->builder);
@@ -180,7 +189,8 @@ void ac_enable_signed_zeros(struct ac_llvm_context *ctx)
    }
 }
 
-void ac_disable_signed_zeros(struct ac_llvm_context *ctx)
+void
+ac_disable_signed_zeros(struct ac_llvm_context *ctx)
 {
    if (ctx->float_mode == AC_FLOAT_MODE_DEFAULT_OPENGL) {
       auto *b = unwrap(ctx->builder);
@@ -253,8 +263,7 @@ struct raw_memory_ostream : public raw_pwrite_stream {
 /* The middle-end optimization passes are run using
  * the LLVM's new pass manager infrastructure.
  */
-struct ac_midend_optimizer
-{
+struct ac_midend_optimizer {
    TargetMachine *target_machine;
 #if LLVM_VERSION_MAJOR >= 24
    /* PassBuilder reads its library options from this context. The pipeline
@@ -280,21 +289,19 @@ struct ac_midend_optimizer
    ModulePassManager module_pm;
 
    ac_midend_optimizer(TargetMachine *arg_target_machine, bool arg_check_ir)
-      : target_machine(arg_target_machine),
+       : target_machine(arg_target_machine),
 #if LLVM_VERSION_MAJOR >= 24
-        pass_builder(pass_builder_context, target_machine, PipelineTuningOptions(), {}),
+         pass_builder(pass_builder_context, target_machine, PipelineTuningOptions(), {}),
 #else
-        pass_builder(target_machine, PipelineTuningOptions(), {}),
+         pass_builder(target_machine, PipelineTuningOptions(), {}),
 #endif
-        target_library_info(Triple(target_machine->getTargetTriple()))
+         target_library_info(Triple(target_machine->getTargetTriple()))
    {
       /* Build the pipeline and optimize.
        * Any custom analyses should be registered
        * before LLVM's default analysis sets.
        */
-      function_am.registerPass(
-         [&] { return TargetLibraryAnalysis(target_library_info); }
-      );
+      function_am.registerPass([&] { return TargetLibraryAnalysis(target_library_info); });
 
       pass_builder.registerModuleAnalyses(module_am);
       pass_builder.registerCGSCCAnalyses(cgscc_am);
@@ -349,16 +356,15 @@ struct ac_midend_optimizer
  * legacy::PassManager. The use of the legacy PM will be
  * deprecated when the new PM can handle backend passes.
  */
-struct ac_backend_optimizer
-{
-   raw_memory_ostream ostream; /* ELF shader binary stream */
+struct ac_backend_optimizer {
+   raw_memory_ostream ostream;               /* ELF shader binary stream */
    legacy::PassManager backend_pass_manager; /* for codegen only */
 
    ac_backend_optimizer(TargetMachine *arg_target_machine)
    {
       /* add backend passes */
       if (arg_target_machine->addPassesToEmitFile(backend_pass_manager, ostream, nullptr,
-                                             CodeGenFileType::ObjectFile)) {
+                                                  CodeGenFileType::ObjectFile)) {
          fprintf(stderr, "amd: TargetMachine can't emit a file of this type!\n");
       }
    }
@@ -370,19 +376,21 @@ struct ac_backend_optimizer
    }
 };
 
-ac_midend_optimizer *ac_create_midend_optimizer(LLVMTargetMachineRef tm,
-                                                bool check_ir)
+ac_midend_optimizer *
+ac_create_midend_optimizer(LLVMTargetMachineRef tm, bool check_ir)
 {
    TargetMachine *TM = reinterpret_cast<TargetMachine *>(tm);
    return new ac_midend_optimizer(TM, check_ir);
 }
 
-void ac_destroy_midend_optimiser(ac_midend_optimizer *meo)
+void
+ac_destroy_midend_optimiser(ac_midend_optimizer *meo)
 {
    delete meo;
 }
 
-bool ac_llvm_optimize_module(ac_midend_optimizer *meo, LLVMModuleRef module)
+bool
+ac_llvm_optimize_module(ac_midend_optimizer *meo, LLVMModuleRef module)
 {
    if (!meo)
       return false;
@@ -392,19 +400,22 @@ bool ac_llvm_optimize_module(ac_midend_optimizer *meo, LLVMModuleRef module)
    return true;
 }
 
-ac_backend_optimizer *ac_create_backend_optimizer(LLVMTargetMachineRef tm)
+ac_backend_optimizer *
+ac_create_backend_optimizer(LLVMTargetMachineRef tm)
 {
    TargetMachine *TM = reinterpret_cast<TargetMachine *>(tm);
    return new ac_backend_optimizer(TM);
 }
 
-void ac_destroy_backend_optimizer(ac_backend_optimizer *beo)
+void
+ac_destroy_backend_optimizer(ac_backend_optimizer *beo)
 {
    delete beo;
 }
 
-bool ac_compile_module_to_elf(ac_backend_optimizer *beo, LLVMModuleRef module,
-                              char **pelf_buffer, size_t *pelf_size)
+bool
+ac_compile_module_to_elf(ac_backend_optimizer *beo, LLVMModuleRef module, char **pelf_buffer,
+                         size_t *pelf_size)
 {
    if (!beo)
       return false;
@@ -414,8 +425,9 @@ bool ac_compile_module_to_elf(ac_backend_optimizer *beo, LLVMModuleRef module,
    return true;
 }
 
-LLVMValueRef ac_build_atomic_rmw(struct ac_llvm_context *ctx, LLVMAtomicRMWBinOp op,
-                                 LLVMValueRef ptr, LLVMValueRef val, const char *sync_scope)
+LLVMValueRef
+ac_build_atomic_rmw(struct ac_llvm_context *ctx, LLVMAtomicRMWBinOp op, LLVMValueRef ptr,
+                    LLVMValueRef val, const char *sync_scope)
 {
    AtomicRMWInst::BinOp binop;
    switch (op) {
@@ -466,9 +478,9 @@ LLVMValueRef ac_build_atomic_rmw(struct ac_llvm_context *ctx, LLVMAtomicRMWBinOp
       break;
    }
    unsigned SSID = unwrap(ctx->context)->getOrInsertSyncScopeID(sync_scope);
-   AtomicRMWInst *rmw =
-      unwrap(ctx->builder)->CreateAtomicRMW(binop, unwrap(ptr), unwrap(val), MaybeAlign(0),
-                                            AtomicOrdering::SequentiallyConsistent, SSID);
+   AtomicRMWInst *rmw = unwrap(ctx->builder)
+                           ->CreateAtomicRMW(binop, unwrap(ptr), unwrap(val), MaybeAlign(0),
+                                             AtomicOrdering::SequentiallyConsistent, SSID);
 
    if (rmw->isFloatingPointOperation() &&
        LLVMGetPointerAddressSpace(LLVMTypeOf(ptr)) != AC_ADDR_SPACE_LDS) {
@@ -486,14 +498,13 @@ LLVMValueRef ac_build_atomic_rmw(struct ac_llvm_context *ctx, LLVMAtomicRMWBinOp
    return wrap(rmw);
 }
 
-LLVMValueRef ac_build_atomic_cmp_xchg(struct ac_llvm_context *ctx, LLVMValueRef ptr,
-                                      LLVMValueRef cmp, LLVMValueRef val, const char *sync_scope)
+LLVMValueRef
+ac_build_atomic_cmp_xchg(struct ac_llvm_context *ctx, LLVMValueRef ptr, LLVMValueRef cmp,
+                         LLVMValueRef val, const char *sync_scope)
 {
    unsigned SSID = unwrap(ctx->context)->getOrInsertSyncScopeID(sync_scope);
    return wrap(unwrap(ctx->builder)
-                        ->CreateAtomicCmpXchg(unwrap(ptr), unwrap(cmp),
-                                              unwrap(val),
-                                              MaybeAlign(0),
-                                              AtomicOrdering::SequentiallyConsistent,
-                                              AtomicOrdering::SequentiallyConsistent, SSID));
+                  ->CreateAtomicCmpXchg(unwrap(ptr), unwrap(cmp), unwrap(val), MaybeAlign(0),
+                                        AtomicOrdering::SequentiallyConsistent,
+                                        AtomicOrdering::SequentiallyConsistent, SSID));
 }

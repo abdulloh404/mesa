@@ -13,10 +13,11 @@
 #include <llvm-c/Target.h>
 
 #include "c11/threads.h"
-#include "ac_llvm_util.h"
 #include "ac_llvm_build.h"
+#include "ac_llvm_util.h"
 
-static void ac_init_llvm_target(void)
+static void
+ac_init_llvm_target(void)
 {
    LLVMInitializeAMDGPUTargetInfo();
    LLVMInitializeAMDGPUTarget();
@@ -46,7 +47,8 @@ static void ac_init_llvm_target(void)
    ac_llvm_run_atexit_for_destructors();
 }
 
-PUBLIC void ac_init_shared_llvm_once(void)
+PUBLIC void
+ac_init_shared_llvm_once(void)
 {
    static once_flag ac_init_llvm_target_once_flag = ONCE_FLAG_INIT;
    call_once(&ac_init_llvm_target_once_flag, ac_init_llvm_target);
@@ -54,13 +56,15 @@ PUBLIC void ac_init_shared_llvm_once(void)
 
 #if !LLVM_IS_SHARED
 static once_flag ac_init_static_llvm_target_once_flag = ONCE_FLAG_INIT;
-static void ac_init_static_llvm_once(void)
+static void
+ac_init_static_llvm_once(void)
 {
    call_once(&ac_init_static_llvm_target_once_flag, ac_init_llvm_target);
 }
 #endif
 
-void ac_init_llvm_once(void)
+void
+ac_init_llvm_once(void)
 {
 #if LLVM_IS_SHARED
    ac_init_shared_llvm_once();
@@ -69,7 +73,8 @@ void ac_init_llvm_once(void)
 #endif
 }
 
-LLVMTargetRef ac_get_llvm_target(const char *triple)
+LLVMTargetRef
+ac_get_llvm_target(const char *triple)
 {
    LLVMTargetRef target = NULL;
    char *err_message = NULL;
@@ -85,9 +90,9 @@ LLVMTargetRef ac_get_llvm_target(const char *triple)
    return target;
 }
 
-static LLVMTargetMachineRef ac_create_target_machine(enum radeon_family family,
-                                                     enum ac_target_machine_options tm_options,
-                                                     LLVMCodeGenOptLevel level)
+static LLVMTargetMachineRef
+ac_create_target_machine(enum radeon_family family, enum ac_target_machine_options tm_options,
+                         LLVMCodeGenOptLevel level)
 {
    assert(family >= CHIP_TAHITI);
 
@@ -121,9 +126,8 @@ static LLVMTargetMachineRef ac_create_target_machine(enum radeon_family family,
 
    LLVMTargetRef target = ac_get_llvm_target(triple);
 
-   LLVMTargetMachineRef tm =
-      LLVMCreateTargetMachine(target, triple, name, "", level,
-                              LLVMRelocDefault, LLVMCodeModelDefault);
+   LLVMTargetMachineRef tm = LLVMCreateTargetMachine(target, triple, name, "", level,
+                                                     LLVMRelocDefault, LLVMCodeModelDefault);
 
    if (name[0] && !ac_is_llvm_processor_supported(tm, name)) {
       LLVMDisposeTargetMachine(tm);
@@ -134,19 +138,21 @@ static LLVMTargetMachineRef ac_create_target_machine(enum radeon_family family,
    return tm;
 }
 
-LLVMAttributeRef ac_get_llvm_attribute(LLVMContextRef ctx, const char *str)
+LLVMAttributeRef
+ac_get_llvm_attribute(LLVMContextRef ctx, const char *str)
 {
    return LLVMCreateEnumAttribute(ctx, LLVMGetEnumAttributeKindForName(str, strlen(str)), 0);
 }
 
-void ac_add_function_attr(LLVMContextRef ctx, LLVMValueRef function, int attr_idx,
-                          const char *attr)
+void
+ac_add_function_attr(LLVMContextRef ctx, LLVMValueRef function, int attr_idx, const char *attr)
 {
    assert(LLVMIsAFunction(function));
    LLVMAddAttributeAtIndex(function, attr_idx, ac_get_llvm_attribute(ctx, attr));
 }
 
-void ac_add_module_flag(LLVMModuleRef module, const char *name, unsigned value)
+void
+ac_add_module_flag(LLVMModuleRef module, const char *name, unsigned value)
 {
    LLVMContextRef ctx = LLVMGetModuleContext(module);
    LLVMValueRef md = LLVMConstInt(LLVMInt32TypeInContext(ctx), value, false);
@@ -155,14 +161,16 @@ void ac_add_module_flag(LLVMModuleRef module, const char *name, unsigned value)
                      LLVMValueAsMetadata(md));
 }
 
-void ac_dump_module(LLVMModuleRef module)
+void
+ac_dump_module(LLVMModuleRef module)
 {
    char *str = LLVMPrintModuleToString(module);
    fprintf(stderr, "%s", str);
    LLVMDisposeMessage(str);
 }
 
-void ac_llvm_add_target_dep_function_attr(LLVMValueRef F, const char *name, unsigned value)
+void
+ac_llvm_add_target_dep_function_attr(LLVMValueRef F, const char *name, unsigned value)
 {
    char str[16];
 
@@ -170,7 +178,8 @@ void ac_llvm_add_target_dep_function_attr(LLVMValueRef F, const char *name, unsi
    LLVMAddTargetDependentFunctionAttr(F, name, str);
 }
 
-void ac_llvm_set_workgroup_size(LLVMValueRef F, unsigned size)
+void
+ac_llvm_set_workgroup_size(LLVMValueRef F, unsigned size)
 {
    if (!size)
       return;
@@ -180,25 +189,26 @@ void ac_llvm_set_workgroup_size(LLVMValueRef F, unsigned size)
    LLVMAddTargetDependentFunctionAttr(F, "amdgpu-flat-work-group-size", str);
 }
 
-void ac_llvm_set_target_features(LLVMValueRef F, struct ac_llvm_context *ctx, bool wgp_mode,
-                                 bool record_asm)
+void
+ac_llvm_set_target_features(LLVMValueRef F, struct ac_llvm_context *ctx, bool wgp_mode,
+                            bool record_asm)
 {
    char features[2048];
 
-   snprintf(features, sizeof(features), "%s%s%s",
-            record_asm ? ",+dumpcode" : "",
-            /* Wave32 is the default. */
-            ctx->gfx_level >= GFX10 && ctx->wave_size == 64 ?
-               ",+wavefrontsize64,-wavefrontsize32" : "",
-            ctx->gfx_level >= GFX10 && !wgp_mode ? ",+cumode" : "");
+   snprintf(
+      features, sizeof(features), "%s%s%s", record_asm ? ",+dumpcode" : "",
+      /* Wave32 is the default. */
+      ctx->gfx_level >= GFX10 && ctx->wave_size == 64 ? ",+wavefrontsize64,-wavefrontsize32" : "",
+      ctx->gfx_level >= GFX10 && !wgp_mode ? ",+cumode" : "");
 
    /* Skip the leading comma. */
    if (features[0])
       LLVMAddTargetDependentFunctionAttr(F, "target-features", features + 1);
 }
 
-bool ac_init_llvm_compiler(struct ac_llvm_compiler *compiler, enum radeon_family family,
-                           enum ac_target_machine_options tm_options)
+bool
+ac_init_llvm_compiler(struct ac_llvm_compiler *compiler, enum radeon_family family,
+                      enum ac_target_machine_options tm_options)
 {
    memset(compiler, 0, sizeof(*compiler));
 
@@ -206,8 +216,7 @@ bool ac_init_llvm_compiler(struct ac_llvm_compiler *compiler, enum radeon_family
    if (!compiler->tm)
       return false;
 
-   compiler->meo =
-      ac_create_midend_optimizer(compiler->tm, tm_options & AC_TM_CHECK_IR);
+   compiler->meo = ac_create_midend_optimizer(compiler->tm, tm_options & AC_TM_CHECK_IR);
    if (!compiler->meo)
       goto fail;
 
@@ -217,7 +226,8 @@ fail:
    return false;
 }
 
-void ac_destroy_llvm_compiler(struct ac_llvm_compiler *compiler)
+void
+ac_destroy_llvm_compiler(struct ac_llvm_compiler *compiler)
 {
    /* delete the codegen pass managers */
    ac_destroy_backend_optimizer(compiler->beo);

@@ -22,7 +22,7 @@ radv_invocation_cluster_init(out radv_invocation_cluster cluster, uint32_t clust
    cluster.cluster_size = cluster_size;
 }
 
-#define radv_read_invocation(cluster, index, value)                                                                    \
+#define radv_read_invocation(cluster, index, value)                                                \
    subgroupShuffle(value, (gl_SubgroupInvocationID & (~(cluster.cluster_size - 1))) + index)
 
 uint32_t

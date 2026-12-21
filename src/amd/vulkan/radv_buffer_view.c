@@ -19,8 +19,8 @@
 #include "vk_log.h"
 
 void
-radv_make_texel_buffer_descriptor(struct radv_device *device, uint64_t va, VkFormat vk_format, uint64_t range,
-                                  uint32_t *state)
+radv_make_texel_buffer_descriptor(struct radv_device *device, uint64_t va, VkFormat vk_format,
+                                  uint64_t range, uint32_t *state)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct util_format_description *desc;
@@ -86,7 +86,8 @@ radv_CreateBufferView(VkDevice _device, const VkBufferViewCreateInfo *pCreateInf
    VK_FROM_HANDLE(radv_device, device, _device);
    struct radv_buffer_view *view;
 
-   view = vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*view), 8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+   view = vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*view), 8,
+                     VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
    if (!view)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
@@ -94,8 +95,8 @@ radv_CreateBufferView(VkDevice _device, const VkBufferViewCreateInfo *pCreateInf
 
    view->bo = buffer->bo;
 
-   radv_make_texel_buffer_descriptor(device, buffer->vk.device_address + view->vk.offset, view->vk.format,
-                                     view->vk.range, view->state);
+   radv_make_texel_buffer_descriptor(device, buffer->vk.device_address + view->vk.offset,
+                                     view->vk.format, view->vk.range, view->state);
 
    *pView = radv_buffer_view_to_handle(view);
 
@@ -103,7 +104,8 @@ radv_CreateBufferView(VkDevice _device, const VkBufferViewCreateInfo *pCreateInf
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_DestroyBufferView(VkDevice _device, VkBufferView bufferView, const VkAllocationCallbacks *pAllocator)
+radv_DestroyBufferView(VkDevice _device, VkBufferView bufferView,
+                       const VkAllocationCallbacks *pAllocator)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VK_FROM_HANDLE(radv_buffer_view, view, bufferView);

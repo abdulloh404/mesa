@@ -6,10 +6,10 @@
 
 #include "ac_rtld.h"
 
-#include "ac_binary.h"
-#include "ac_gpu_info.h"
 #include "util/compiler.h"
 #include "util/u_math.h"
+#include "ac_binary.h"
+#include "ac_gpu_info.h"
 #include "sid.h"
 
 #include <gelf.h>
@@ -57,7 +57,8 @@ struct ac_rtld_part {
    unsigned num_sections;
 };
 
-static void report_errorvf(const char *fmt, va_list va)
+static void
+report_errorvf(const char *fmt, va_list va)
 {
    fprintf(stderr, "ac_rtld error: ");
 
@@ -68,7 +69,8 @@ static void report_errorvf(const char *fmt, va_list va)
 
 static void report_errorf(const char *fmt, ...) PRINTFLIKE(1, 2);
 
-static void report_errorf(const char *fmt, ...)
+static void
+report_errorf(const char *fmt, ...)
 {
    va_list va;
    va_start(va, fmt);
@@ -78,7 +80,8 @@ static void report_errorf(const char *fmt, ...)
 
 static void report_elf_errorf(const char *fmt, ...) PRINTFLIKE(1, 2);
 
-static void report_elf_errorf(const char *fmt, ...)
+static void
+report_elf_errorf(const char *fmt, ...)
 {
    va_list va;
    va_start(va, fmt);
@@ -94,7 +97,8 @@ static void report_elf_errorf(const char *fmt, ...)
  * \param binary the uninitialized struct
  * \param i binary opening parameters
  */
-bool ac_rtld_open(struct ac_rtld_binary *binary, struct ac_rtld_open_info i)
+bool
+ac_rtld_open(struct ac_rtld_binary *binary, struct ac_rtld_open_info i)
 {
    /* One of the libelf implementations
     * (http://www.mr511.de/software/english.htm) requires calling
@@ -236,7 +240,8 @@ fail:
    return false;
 }
 
-void ac_rtld_close(struct ac_rtld_binary *binary)
+void
+ac_rtld_close(struct ac_rtld_binary *binary)
 {
    for (unsigned i = 0; i < binary->num_parts; ++i) {
       struct ac_rtld_part *part = &binary->parts[i];
@@ -249,8 +254,8 @@ void ac_rtld_close(struct ac_rtld_binary *binary)
    binary->num_parts = 0;
 }
 
-static bool get_section_by_name(struct ac_rtld_part *part, const char *name, const char **data,
-                                size_t *nbytes)
+static bool
+get_section_by_name(struct ac_rtld_part *part, const char *name, const char **data, size_t *nbytes)
 {
    for (unsigned i = 0; i < part->num_sections; ++i) {
       struct ac_rtld_section *s = &part->sections[i];
@@ -270,16 +275,17 @@ static bool get_section_by_name(struct ac_rtld_part *part, const char *name, con
    return false;
 }
 
-bool ac_rtld_get_section_by_name(struct ac_rtld_binary *binary, const char *name, const char **data,
-                                 size_t *nbytes)
+bool
+ac_rtld_get_section_by_name(struct ac_rtld_binary *binary, const char *name, const char **data,
+                            size_t *nbytes)
 {
    assert(binary->num_parts == 1);
    return get_section_by_name(&binary->parts[0], name, data, nbytes);
 }
 
-bool ac_rtld_read_config(const struct ac_compiler_info *compiler_info,
-                         struct ac_rtld_binary *binary,
-                         struct ac_shader_config *config)
+bool
+ac_rtld_read_config(const struct ac_compiler_info *compiler_info, struct ac_rtld_binary *binary,
+                    struct ac_shader_config *config)
 {
    for (unsigned i = 0; i < binary->num_parts; ++i) {
       struct ac_rtld_part *part = &binary->parts[i];
@@ -336,8 +342,9 @@ bool ac_rtld_read_config(const struct ac_compiler_info *compiler_info,
    return true;
 }
 
-static bool resolve_symbol(const struct ac_rtld_upload_info *u, unsigned part_idx,
-                           const Elf64_Sym *sym, const char *name, uint64_t *value)
+static bool
+resolve_symbol(const struct ac_rtld_upload_info *u, unsigned part_idx, const Elf64_Sym *sym,
+               const char *name, uint64_t *value)
 {
    if (sym->st_shndx == SHN_UNDEF) {
       if (u->get_external_symbol(u->binary->gfx_level, u->cb_data, name, value))
@@ -365,8 +372,9 @@ static bool resolve_symbol(const struct ac_rtld_upload_info *u, unsigned part_id
    return true;
 }
 
-static bool apply_relocs(const struct ac_rtld_upload_info *u, unsigned part_idx,
-                         const Elf64_Shdr *reloc_shdr, const Elf_Data *reloc_data)
+static bool
+apply_relocs(const struct ac_rtld_upload_info *u, unsigned part_idx, const Elf64_Shdr *reloc_shdr,
+             const Elf_Data *reloc_data)
 {
 #define report_if(cond)                                                                            \
    do {                                                                                            \
@@ -501,20 +509,21 @@ static bool apply_relocs(const struct ac_rtld_upload_info *u, unsigned part_idx,
  * Upload the binary or binaries to the provided GPU buffers, including
  * relocations.
  */
-int ac_rtld_upload(struct ac_rtld_upload_info *u)
+int
+ac_rtld_upload(struct ac_rtld_upload_info *u)
 {
 #define report_if(cond)                                                                            \
    do {                                                                                            \
       if ((cond)) {                                                                                \
          report_errorf(#cond);                                                                     \
-         return -1;                                                                             \
+         return -1;                                                                                \
       }                                                                                            \
    } while (false)
 #define report_elf_if(cond)                                                                        \
    do {                                                                                            \
       if ((cond)) {                                                                                \
          report_errorf(#cond);                                                                     \
-         return -1;                                                                             \
+         return -1;                                                                                \
       }                                                                                            \
    } while (false)
 

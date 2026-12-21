@@ -61,7 +61,8 @@ radv_conv_tess_prim_to_gs_out(enum tess_primitive_mode prim)
 static inline uint32_t
 radv_conv_prim_to_gs_out(enum amd_gfx_level gfx_level, uint32_t topology, bool is_ngg)
 {
-   static_assert(V_028A6C_POINTLIST == V_030998_POINTLIST && V_028A6C_LINESTRIP == V_030998_LINESTRIP &&
+   static_assert(V_028A6C_POINTLIST == V_030998_POINTLIST &&
+                    V_028A6C_LINESTRIP == V_030998_LINESTRIP &&
                     V_028A6C_TRISTRIP == V_030998_TRISTRIP,
                  "Some VGT_GS_OUTPRIM_TYPE values don't match");
 
@@ -81,7 +82,8 @@ radv_conv_prim_to_gs_out(enum amd_gfx_level gfx_level, uint32_t topology, bool i
    case V_008958_DI_PT_TRISTRIP_ADJ:
       return V_028A6C_TRISTRIP;
    case V_008958_DI_PT_RECTLIST:
-      return is_ngg ? (gfx_level >= GFX11 ? V_030998_RECT_2D : V_028A6C_RECTLIST) : V_028A6C_TRISTRIP;
+      return is_ngg ? (gfx_level >= GFX11 ? V_030998_RECT_2D : V_028A6C_RECTLIST)
+                    : V_028A6C_TRISTRIP;
    default:
       assert(0);
       return 0;
@@ -89,7 +91,8 @@ radv_conv_prim_to_gs_out(enum amd_gfx_level gfx_level, uint32_t topology, bool i
 }
 
 static inline unsigned
-radv_get_num_vertices_per_prim(enum amd_gfx_level gfx_level, const struct radv_graphics_state_key *gfx_state)
+radv_get_num_vertices_per_prim(enum amd_gfx_level gfx_level,
+                               const struct radv_graphics_state_key *gfx_state)
 {
    if (gfx_state->ia.topology == V_008958_DI_PT_NONE) {
       /* When the topology is unknown, return the maximum number of vertices per primitives for VS.
@@ -98,13 +101,15 @@ radv_get_num_vertices_per_prim(enum amd_gfx_level gfx_level, const struct radv_g
        */
       return 3;
    } else {
-      /* Need to add 1, because: V_028A6C_POINTLIST=0, V_028A6C_LINESTRIP=1, V_028A6C_TRISTRIP=2, etc. */
+      /* Need to add 1, because: V_028A6C_POINTLIST=0, V_028A6C_LINESTRIP=1, V_028A6C_TRISTRIP=2,
+       * etc. */
       return radv_conv_prim_to_gs_out(gfx_level, gfx_state->ia.topology, false) + 1;
    }
 }
 
-struct radv_ia_multi_vgt_param_helpers radv_compute_ia_multi_vgt_param(const struct radv_device *device,
-                                                                       struct radv_shader *const *shaders);
+struct radv_ia_multi_vgt_param_helpers
+radv_compute_ia_multi_vgt_param(const struct radv_device *device,
+                                struct radv_shader *const *shaders);
 
 static inline struct radv_shader *
 radv_get_shader(struct radv_shader *const *shaders, mesa_shader_stage stage)
@@ -150,18 +155,20 @@ struct radv_ps_epilog_state {
 
 void radv_init_ps_epilog_format_infos(struct radv_compiler_info *compiler_info);
 
-struct radv_ps_epilog_key radv_generate_ps_epilog_key(const struct radv_compiler_info *compiler_info,
-                                                      const struct radv_ps_epilog_state *state);
+struct radv_ps_epilog_key
+radv_generate_ps_epilog_key(const struct radv_compiler_info *compiler_info,
+                            const struct radv_ps_epilog_state *state);
 
-void radv_graphics_state_key_init(const struct radv_compiler_info *compiler_info, struct radv_graphics_state_key *key);
+void radv_graphics_state_key_init(const struct radv_compiler_info *compiler_info,
+                                  struct radv_graphics_state_key *key);
 
 void radv_graphics_shaders_spirv_to_nir(const struct radv_compiler_info *compiler_info,
-                                        struct radv_shader_stage *stages,
-                                        bool is_internal);
+                                        struct radv_shader_stage *stages, bool is_internal);
 
 void radv_graphics_shaders_create(struct radv_device *device, struct vk_pipeline_cache *cache,
-                                  struct radv_shader_stage *stages, const struct radv_graphics_state_key *gfx_state,
-                                  bool skip_cache, bool noop_fs, struct radv_shader **shaders,
+                                  struct radv_shader_stage *stages,
+                                  const struct radv_graphics_state_key *gfx_state, bool skip_cache,
+                                  bool noop_fs, struct radv_shader **shaders,
                                   struct radv_shader **gs_copy_shader);
 
 struct radv_vgt_shader_key {
@@ -176,39 +183,47 @@ struct radv_vgt_shader_key {
    uint8_t vs_wave32 : 1;
 };
 
-struct radv_vgt_shader_key radv_get_vgt_shader_key(const struct radv_device *device, struct radv_shader **shaders,
+struct radv_vgt_shader_key radv_get_vgt_shader_key(const struct radv_device *device,
+                                                   struct radv_shader **shaders,
                                                    const struct radv_shader *gs_copy_shader);
 
-bool radv_needs_null_export_workaround(const struct radv_device *device, const struct radv_shader *ps,
-                                       const struct radv_shader_part *ps_epilog, unsigned custom_blend_mode);
+bool radv_needs_null_export_workaround(const struct radv_device *device,
+                                       const struct radv_shader *ps,
+                                       const struct radv_shader_part *ps_epilog,
+                                       unsigned custom_blend_mode);
 
 unsigned radv_compute_spi_ps_input(const struct radv_compiler_info *compiler_info,
                                    const struct radv_graphics_state_key *gfx_state,
                                    const struct radv_shader_info *info);
 
-void radv_get_tess_wg_info(const struct radv_compiler_info *compiler_info, const ac_nir_tess_io_info *io_info,
-                           unsigned tcs_vertices_out, unsigned tcs_num_input_vertices, unsigned tcs_num_lds_inputs,
+void radv_get_tess_wg_info(const struct radv_compiler_info *compiler_info,
+                           const ac_nir_tess_io_info *io_info, unsigned tcs_vertices_out,
+                           unsigned tcs_num_input_vertices, unsigned tcs_num_lds_inputs,
                            unsigned *num_patches_per_wg, unsigned *lds_size);
 
-void radv_lower_ngg(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *ngg_stage,
+void radv_lower_ngg(const struct radv_compiler_info *compiler_info,
+                    struct radv_shader_stage *ngg_stage,
                     const struct radv_graphics_state_key *gfx_state);
 
 bool radv_consider_culling(const struct radv_compiler_info *compiler_info, struct nir_shader *nir,
                            uint64_t ps_inputs_read, unsigned num_vertices_per_primitive,
-                           const struct radv_shader_info *info, const struct radv_graphics_state_key *gfx_state);
+                           const struct radv_shader_info *info,
+                           const struct radv_graphics_state_key *gfx_state);
 
 void radv_shader_combine_cfg_vs_tcs(const struct radv_device *device, const struct radv_shader *vs,
-                                    const struct radv_shader *tcs, uint32_t *rsrc1_out, uint32_t *rsrc2_out);
+                                    const struct radv_shader *tcs, uint32_t *rsrc1_out,
+                                    uint32_t *rsrc2_out);
 
 void radv_shader_combine_cfg_vs_gs(const struct radv_device *device, const struct radv_shader *vs,
-                                   const struct radv_shader *gs, uint32_t *rsrc1_out, uint32_t *rsrc2_out,
-                                   uint32_t *rsrc4_out);
+                                   const struct radv_shader *gs, uint32_t *rsrc1_out,
+                                   uint32_t *rsrc2_out, uint32_t *rsrc4_out);
 
 void radv_shader_combine_cfg_tes_gs(const struct radv_device *device, const struct radv_shader *tes,
-                                    const struct radv_shader *gs, uint32_t *rsrc1_out, uint32_t *rsrc2_out,
-                                    uint32_t *rsrc4_out);
+                                    const struct radv_shader *gs, uint32_t *rsrc1_out,
+                                    uint32_t *rsrc2_out, uint32_t *rsrc4_out);
 
-void radv_precompute_registers_hw_gs(struct radv_device *device, const struct radv_shader_info *es_info,
+void radv_precompute_registers_hw_gs(struct radv_device *device,
+                                     const struct radv_shader_info *es_info,
                                      struct radv_shader *shader);
 
 void radv_precompute_registers_hw_ngg(struct radv_device *device, struct radv_shader *shader);
@@ -221,11 +236,14 @@ void radv_precompute_registers_hw_ms(struct radv_device *device, struct radv_sha
 
 void radv_precompute_registers_hw_fs(struct radv_device *device, struct radv_shader *shader);
 
-void radv_precompute_vgt_ps_inputs(const struct radv_physical_device *pdev, struct radv_shader *shader);
+void radv_precompute_vgt_ps_inputs(const struct radv_physical_device *pdev,
+                                   struct radv_shader *shader);
 
-struct radv_shader_part *radv_create_vs_prolog(struct radv_device *device, const struct radv_vs_prolog_key *key);
+struct radv_shader_part *radv_create_vs_prolog(struct radv_device *device,
+                                               const struct radv_vs_prolog_key *key);
 
-struct radv_shader_part *radv_create_ps_epilog(struct radv_device *device, const struct radv_ps_epilog_key *key,
+struct radv_shader_part *radv_create_ps_epilog(struct radv_device *device,
+                                               const struct radv_ps_epilog_key *key,
                                                struct radv_shader_part_binary **binary_out);
 
 #endif /* RADV_SHADER_GRAPHICS_H */

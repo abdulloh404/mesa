@@ -4,13 +4,13 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "ac_gpu_info.h"
 #include "ac_perfcounter.h"
-#include "ac_spm.h"
 #include "ac_cmdbuf.h"
+#include "ac_gpu_info.h"
+#include "ac_spm.h"
 
-#include "util/u_memory.h"
 #include "util/macros.h"
+#include "util/u_memory.h"
 
 /* cik_CB */
 static unsigned cik_CB_select0[] = {
@@ -94,9 +94,7 @@ static unsigned cik_CPG_select0[] = {
    R_036008_CPG_PERFCOUNTER0_SELECT,
    R_036000_CPG_PERFCOUNTER1_SELECT,
 };
-static unsigned cik_CPG_select1[] = {
-   R_036004_CPG_PERFCOUNTER0_SELECT1
-};
+static unsigned cik_CPG_select1[] = {R_036004_CPG_PERFCOUNTER0_SELECT1};
 static unsigned cik_CPG_counters[] = {
    R_034008_CPG_PERFCOUNTER0_LO,
    R_034000_CPG_PERFCOUNTER1_LO,
@@ -223,14 +221,10 @@ static struct ac_pc_block_base cik_IA = {
 
 /* cik_PA_SC */
 static unsigned cik_PA_SC_select0[] = {
-   R_036500_PA_SC_PERFCOUNTER0_SELECT,
-   R_036508_PA_SC_PERFCOUNTER1_SELECT,
-   R_03650C_PA_SC_PERFCOUNTER2_SELECT,
-   R_036510_PA_SC_PERFCOUNTER3_SELECT,
-   R_036514_PA_SC_PERFCOUNTER4_SELECT,
-   R_036518_PA_SC_PERFCOUNTER5_SELECT,
-   R_03651C_PA_SC_PERFCOUNTER6_SELECT,
-   R_036520_PA_SC_PERFCOUNTER7_SELECT,
+   R_036500_PA_SC_PERFCOUNTER0_SELECT, R_036508_PA_SC_PERFCOUNTER1_SELECT,
+   R_03650C_PA_SC_PERFCOUNTER2_SELECT, R_036510_PA_SC_PERFCOUNTER3_SELECT,
+   R_036514_PA_SC_PERFCOUNTER4_SELECT, R_036518_PA_SC_PERFCOUNTER5_SELECT,
+   R_03651C_PA_SC_PERFCOUNTER6_SELECT, R_036520_PA_SC_PERFCOUNTER7_SELECT,
 };
 static unsigned cik_PA_SC_select1[] = {
    R_036504_PA_SC_PERFCOUNTER0_SELECT1,
@@ -278,19 +272,13 @@ static struct ac_pc_block_base cik_PA_SU = {
 
 /* cik_SPI */
 static unsigned cik_SPI_select0[] = {
-   R_036600_SPI_PERFCOUNTER0_SELECT,
-   R_036604_SPI_PERFCOUNTER1_SELECT,
-   R_036608_SPI_PERFCOUNTER2_SELECT,
-   R_03660C_SPI_PERFCOUNTER3_SELECT,
-   R_036620_SPI_PERFCOUNTER4_SELECT,
-   R_036624_SPI_PERFCOUNTER5_SELECT,
+   R_036600_SPI_PERFCOUNTER0_SELECT, R_036604_SPI_PERFCOUNTER1_SELECT,
+   R_036608_SPI_PERFCOUNTER2_SELECT, R_03660C_SPI_PERFCOUNTER3_SELECT,
+   R_036620_SPI_PERFCOUNTER4_SELECT, R_036624_SPI_PERFCOUNTER5_SELECT,
 };
 static unsigned cik_SPI_select1[] = {
-   R_036610_SPI_PERFCOUNTER0_SELECT1,
-   R_036614_SPI_PERFCOUNTER1_SELECT1,
-   R_036618_SPI_PERFCOUNTER2_SELECT1,
-   R_03661C_SPI_PERFCOUNTER3_SELECT1
-};
+   R_036610_SPI_PERFCOUNTER0_SELECT1, R_036614_SPI_PERFCOUNTER1_SELECT1,
+   R_036618_SPI_PERFCOUNTER2_SELECT1, R_03661C_SPI_PERFCOUNTER3_SELECT1};
 static struct ac_pc_block_base cik_SPI = {
    .gpu_block = SPI,
    .name = "SPI",
@@ -308,22 +296,14 @@ static struct ac_pc_block_base cik_SPI = {
 
 /* cik_SQ */
 static unsigned cik_SQ_select0[] = {
-   R_036700_SQ_PERFCOUNTER0_SELECT,
-   R_036704_SQ_PERFCOUNTER1_SELECT,
-   R_036708_SQ_PERFCOUNTER2_SELECT,
-   R_03670C_SQ_PERFCOUNTER3_SELECT,
-   R_036710_SQ_PERFCOUNTER4_SELECT,
-   R_036714_SQ_PERFCOUNTER5_SELECT,
-   R_036718_SQ_PERFCOUNTER6_SELECT,
-   R_03671C_SQ_PERFCOUNTER7_SELECT,
-   R_036720_SQ_PERFCOUNTER8_SELECT,
-   R_036724_SQ_PERFCOUNTER9_SELECT,
-   R_036728_SQ_PERFCOUNTER10_SELECT,
-   R_03672C_SQ_PERFCOUNTER11_SELECT,
-   R_036730_SQ_PERFCOUNTER12_SELECT,
-   R_036734_SQ_PERFCOUNTER13_SELECT,
-   R_036738_SQ_PERFCOUNTER14_SELECT,
-   R_03673C_SQ_PERFCOUNTER15_SELECT,
+   R_036700_SQ_PERFCOUNTER0_SELECT,  R_036704_SQ_PERFCOUNTER1_SELECT,
+   R_036708_SQ_PERFCOUNTER2_SELECT,  R_03670C_SQ_PERFCOUNTER3_SELECT,
+   R_036710_SQ_PERFCOUNTER4_SELECT,  R_036714_SQ_PERFCOUNTER5_SELECT,
+   R_036718_SQ_PERFCOUNTER6_SELECT,  R_03671C_SQ_PERFCOUNTER7_SELECT,
+   R_036720_SQ_PERFCOUNTER8_SELECT,  R_036724_SQ_PERFCOUNTER9_SELECT,
+   R_036728_SQ_PERFCOUNTER10_SELECT, R_03672C_SQ_PERFCOUNTER11_SELECT,
+   R_036730_SQ_PERFCOUNTER12_SELECT, R_036734_SQ_PERFCOUNTER13_SELECT,
+   R_036738_SQ_PERFCOUNTER14_SELECT, R_03673C_SQ_PERFCOUNTER15_SELECT,
 };
 static struct ac_pc_block_base cik_SQ = {
    .gpu_block = SQ,
@@ -552,36 +532,36 @@ static struct ac_pc_block_base cik_SRBM = {
  * blocks here matters.
  */
 static struct ac_pc_block_gfxdescr groups_CIK[] = {
-   {&cik_CB, 226},     {&cik_CPF, 17},    {&cik_DB, 257},  {&cik_GRBM, 34},   {&cik_GRBMSE, 15},
-   {&cik_PA_SU, 153},  {&cik_PA_SC, 395}, {&cik_SPI, 186}, {&cik_SQ, 252},    {&cik_SX, 32},
-   {&cik_TA, 111},     {&cik_TCA, 39, 2}, {&cik_TCC, 160}, {&cik_TD, 55},     {&cik_TCP, 154},
-   {&cik_GDS, 121},    {&cik_VGT, 140},   {&cik_IA, 22},   {&cik_MC, 22},     {&cik_SRBM, 19},
-   {&cik_WD, 22},      {&cik_CPG, 46},    {&cik_CPC, 22},
+   {&cik_CB, 226},    {&cik_CPF, 17},    {&cik_DB, 257},  {&cik_GRBM, 34}, {&cik_GRBMSE, 15},
+   {&cik_PA_SU, 153}, {&cik_PA_SC, 395}, {&cik_SPI, 186}, {&cik_SQ, 252},  {&cik_SX, 32},
+   {&cik_TA, 111},    {&cik_TCA, 39, 2}, {&cik_TCC, 160}, {&cik_TD, 55},   {&cik_TCP, 154},
+   {&cik_GDS, 121},   {&cik_VGT, 140},   {&cik_IA, 22},   {&cik_MC, 22},   {&cik_SRBM, 19},
+   {&cik_WD, 22},     {&cik_CPG, 46},    {&cik_CPC, 22},
 
 };
 
 static struct ac_pc_block_gfxdescr groups_VI[] = {
-   {&cik_CB, 405},     {&cik_CPF, 19},    {&cik_DB, 257},  {&cik_GRBM, 34},   {&cik_GRBMSE, 15},
-   {&cik_PA_SU, 154},  {&cik_PA_SC, 397}, {&cik_SPI, 197}, {&cik_SQ, 273},    {&cik_SX, 34},
-   {&cik_TA, 119},     {&cik_TCA, 35, 2}, {&cik_TCC, 192}, {&cik_TD, 55},     {&cik_TCP, 180},
-   {&cik_GDS, 121},    {&cik_VGT, 147},   {&cik_IA, 24},   {&cik_MC, 22},     {&cik_SRBM, 27},
-   {&cik_WD, 37},      {&cik_CPG, 48},    {&cik_CPC, 24},
+   {&cik_CB, 405},    {&cik_CPF, 19},    {&cik_DB, 257},  {&cik_GRBM, 34}, {&cik_GRBMSE, 15},
+   {&cik_PA_SU, 154}, {&cik_PA_SC, 397}, {&cik_SPI, 197}, {&cik_SQ, 273},  {&cik_SX, 34},
+   {&cik_TA, 119},    {&cik_TCA, 35, 2}, {&cik_TCC, 192}, {&cik_TD, 55},   {&cik_TCP, 180},
+   {&cik_GDS, 121},   {&cik_VGT, 147},   {&cik_IA, 24},   {&cik_MC, 22},   {&cik_SRBM, 27},
+   {&cik_WD, 37},     {&cik_CPG, 48},    {&cik_CPC, 24},
 
 };
 
 static struct ac_pc_block_gfxdescr groups_gfx9[] = {
-   {&cik_CB, 438},     {&cik_CPF, 32},    {&cik_DB, 328},  {&cik_GRBM, 38},   {&cik_GRBMSE, 16},
-   {&cik_PA_SU, 292},  {&cik_PA_SC, 491}, {&cik_SPI, 196}, {&cik_SQ, 374},    {&cik_SX, 208},
-   {&cik_TA, 119},     {&cik_TCA, 35, 2}, {&cik_TCC, 256}, {&cik_TD, 57},     {&cik_TCP, 85},
-   {&cik_GDS, 121},    {&cik_VGT, 148},   {&cik_IA, 32},   {&cik_WD, 58},     {&cik_CPG, 59},
+   {&cik_CB, 438},    {&cik_CPF, 32},    {&cik_DB, 328},  {&cik_GRBM, 38}, {&cik_GRBMSE, 16},
+   {&cik_PA_SU, 292}, {&cik_PA_SC, 491}, {&cik_SPI, 196}, {&cik_SQ, 374},  {&cik_SX, 208},
+   {&cik_TA, 119},    {&cik_TCA, 35, 2}, {&cik_TCC, 256}, {&cik_TD, 57},   {&cik_TCP, 85},
+   {&cik_GDS, 121},   {&cik_VGT, 148},   {&cik_IA, 32},   {&cik_WD, 58},   {&cik_CPG, 59},
    {&cik_CPC, 35},
 };
 
-#define G_REG_SEL(x)   ((x) & 0xFFFF)
+#define G_REG_SEL(x) ((x) & 0xFFFF)
 
-struct ac_pc_block *ac_lookup_counter(const struct ac_perfcounters *pc,
-                                      unsigned index, unsigned *base_gid,
-                                      unsigned *sub_index)
+struct ac_pc_block *
+ac_lookup_counter(const struct ac_perfcounters *pc, unsigned index, unsigned *base_gid,
+                  unsigned *sub_index)
 {
    struct ac_pc_block *block = pc->blocks;
    unsigned bid;
@@ -602,8 +582,8 @@ struct ac_pc_block *ac_lookup_counter(const struct ac_perfcounters *pc,
    return NULL;
 }
 
-struct ac_pc_block *ac_lookup_group(const struct ac_perfcounters *pc,
-                                    unsigned *index)
+struct ac_pc_block *
+ac_lookup_group(const struct ac_perfcounters *pc, unsigned *index)
 {
    unsigned bid;
    struct ac_pc_block *block = pc->blocks;
@@ -617,9 +597,9 @@ struct ac_pc_block *ac_lookup_group(const struct ac_perfcounters *pc,
    return NULL;
 }
 
-bool ac_init_block_names(const struct radeon_info *info,
-                         const struct ac_perfcounters *pc,
-                         struct ac_pc_block *block)
+bool
+ac_init_block_names(const struct radeon_info *info, const struct ac_perfcounters *pc,
+                    struct ac_pc_block *block)
 {
    bool per_instance_groups = ac_pc_block_has_per_instance_groups(pc, block);
    bool per_se_groups = ac_pc_block_has_per_se_groups(pc, block);
@@ -703,10 +683,9 @@ bool ac_init_block_names(const struct radeon_info *info,
    return true;
 }
 
-bool ac_init_perfcounters(const struct radeon_info *info,
-                          bool separate_se,
-                          bool separate_instance,
-                          struct ac_perfcounters *pc)
+bool
+ac_init_perfcounters(const struct radeon_info *info, bool separate_se, bool separate_instance,
+                     struct ac_perfcounters *pc)
 {
    const struct ac_pc_block_gfxdescr *blocks;
    unsigned num_blocks;
@@ -763,8 +742,7 @@ bool ac_init_perfcounters(const struct radeon_info *info,
          const uint32_t rb_per_sa = num_rb_per_se / info->max_sa_per_se;
 
          /* Determine the number of 16-bit/32-bit SPM counters. */
-         if (!block->b->b->num_16bit_spm_counters &&
-             !block->b->b->num_32bit_spm_counters) {
+         if (!block->b->b->num_16bit_spm_counters && !block->b->b->num_32bit_spm_counters) {
             block->b->b->num_16bit_spm_counters = block->b->b->num_spm_modules * 4;
             block->b->b->num_32bit_spm_counters = block->b->b->num_spm_modules * 2;
          }
@@ -780,11 +758,9 @@ bool ac_init_perfcounters(const struct radeon_info *info,
             block->num_scoped_instances = info->num_tcc_blocks;
             break;
          case GL2A:
-            if (info->family == CHIP_NAVI21 ||
-                info->family == CHIP_NAVI31) {
+            if (info->family == CHIP_NAVI21 || info->family == CHIP_NAVI31) {
                block->num_scoped_instances = 4;
-            } else if (info->family == CHIP_NAVI14 ||
-                       info->family == CHIP_NAVI32 ||
+            } else if (info->family == CHIP_NAVI14 || info->family == CHIP_NAVI32 ||
                        info->family == CHIP_NAVI33) {
                block->num_scoped_instances = 2;
             }
@@ -821,35 +797,32 @@ bool ac_init_perfcounters(const struct radeon_info *info,
             UNREACHABLE("Invalid perf block distribution mode.");
          }
       } else {
-         if (!strcmp(block->b->b->name, "CB") ||
-             !strcmp(block->b->b->name, "DB") ||
+         if (!strcmp(block->b->b->name, "CB") || !strcmp(block->b->b->name, "DB") ||
              !strcmp(block->b->b->name, "RMI"))
             block->num_scoped_instances = info->max_se;
          else if (!strcmp(block->b->b->name, "TCC"))
             block->num_scoped_instances = info->max_tcc_blocks;
          else if (!strcmp(block->b->b->name, "IA"))
             block->num_scoped_instances = MAX2(1, info->max_se / 2);
-         else if (!strcmp(block->b->b->name, "TA") ||
-                  !strcmp(block->b->b->name, "TCP") ||
+         else if (!strcmp(block->b->b->name, "TA") || !strcmp(block->b->b->name, "TCP") ||
                   !strcmp(block->b->b->name, "TD")) {
             block->num_scoped_instances = MAX2(1, info->max_good_cu_per_sa);
          }
 
          if (info->gfx_level >= GFX10) {
             if (!strcmp(block->b->b->name, "TCP")) {
-               block->num_instances = MAX2(1, info->num_cu_per_sh) * info->num_se * info->max_sa_per_se;
+               block->num_instances =
+                  MAX2(1, info->num_cu_per_sh) * info->num_se * info->max_sa_per_se;
             } else if (!strcmp(block->b->b->name, "SQ")) {
                block->num_instances = block->num_scoped_instances * info->num_se;
-            } else if (!strcmp(block->b->b->name, "GL1C") ||
-                       !strcmp(block->b->b->name, "SQ_WGP")) {
-               block->num_instances = block->num_scoped_instances * info->num_se * info->max_sa_per_se;
-            } else if (!strcmp(block->b->b->name, "GL2C") ||
-                       !strcmp(block->b->b->name, "GCEA")) {
+            } else if (!strcmp(block->b->b->name, "GL1C") || !strcmp(block->b->b->name, "SQ_WGP")) {
+               block->num_instances =
+                  block->num_scoped_instances * info->num_se * info->max_sa_per_se;
+            } else if (!strcmp(block->b->b->name, "GL2C") || !strcmp(block->b->b->name, "GCEA")) {
                block->num_scoped_instances = block->num_instances = info->num_tcc_blocks;
             } else if (!strcmp(block->b->b->name, "CPF")) {
                block->num_scoped_instances = block->num_instances = 1;
-            } else if (!strcmp(block->b->b->name, "TA") ||
-                       !strcmp(block->b->b->name, "TD")) {
+            } else if (!strcmp(block->b->b->name, "TA") || !strcmp(block->b->b->name, "TD")) {
                block->num_instances = block->num_scoped_instances;
             }
          }
@@ -872,7 +845,8 @@ bool ac_init_perfcounters(const struct radeon_info *info,
    return true;
 }
 
-void ac_destroy_perfcounters(struct ac_perfcounters *pc)
+void
+ac_destroy_perfcounters(struct ac_perfcounters *pc)
 {
    if (!pc)
       return;
@@ -884,8 +858,8 @@ void ac_destroy_perfcounters(struct ac_perfcounters *pc)
    FREE(pc->blocks);
 }
 
-struct ac_pc_block *ac_pc_get_block(const struct ac_perfcounters *pc,
-                                    enum ac_pc_gpu_block gpu_block)
+struct ac_pc_block *
+ac_pc_get_block(const struct ac_perfcounters *pc, enum ac_pc_gpu_block gpu_block)
 {
    for (unsigned i = 0; i < pc->num_blocks; i++) {
       struct ac_pc_block *block = &pc->blocks[i];
@@ -918,8 +892,7 @@ ac_pc_emit_shaders(enum amd_gfx_level gfx_level, struct ac_cmdbuf *cs, unsigned 
  * range [0, num_scoped_instances)) of a block.
  */
 unsigned
-ac_pc_get_instance_index(const struct radeon_info *info,
-                         const struct ac_pc_block *block,
+ac_pc_get_instance_index(const struct radeon_info *info, const struct ac_pc_block *block,
                          unsigned instance)
 {
    if (info->gfx_level < GFX11)
@@ -944,7 +917,8 @@ ac_pc_get_instance_index(const struct radeon_info *info,
    }
 }
 
-void ac_pc_emit_instance(struct ac_cmdbuf *cs, int se, int sa, int instance)
+void
+ac_pc_emit_instance(struct ac_cmdbuf *cs, int se, int sa, int instance)
 {
    unsigned value = 0;
 
@@ -972,8 +946,7 @@ void ac_pc_emit_instance(struct ac_cmdbuf *cs, int se, int sa, int instance)
 }
 
 void
-ac_pc_emit_select(enum amd_gfx_level gfx_level, enum amd_ip_type hw_ip,
-                  struct ac_cmdbuf *cs,
+ac_pc_emit_select(enum amd_gfx_level gfx_level, enum amd_ip_type hw_ip, struct ac_cmdbuf *cs,
                   struct ac_pc_block *block, unsigned count, unsigned *selectors)
 {
    struct ac_pc_block_base *regs = block->b->b;
@@ -1002,7 +975,8 @@ ac_pc_emit_select(enum amd_gfx_level gfx_level, enum amd_ip_type hw_ip,
    ac_cmdbuf_end();
 }
 
-void ac_pc_emit_sample(struct ac_cmdbuf *cs)
+void
+ac_pc_emit_sample(struct ac_cmdbuf *cs)
 {
    ac_cmdbuf_begin(cs);
    ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_SAMPLE);

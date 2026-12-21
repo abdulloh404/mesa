@@ -47,12 +47,13 @@ radv_emit_wait_for_idle(const struct radv_device *device, struct radv_cmd_stream
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    enum ac_rgp_flush_bits rgp_flush_bits = 0;
-   radv_cs_emit_cache_flush(
-      device->ws, cs, pdev->info.gfx_level, NULL, 0,
-      (cs->hw_ip == AMD_IP_COMPUTE ? AC_BARRIER_SYNC_CS
-                                   : (AC_BARRIER_SYNC_CS | AC_BARRIER_SYNC_VS | AC_BARRIER_SYNC_PS)) |
-         AC_BARRIER_INV_ICACHE | AC_BARRIER_INV_SMEM | AC_BARRIER_INV_VMEM | AC_BARRIER_INV_L2,
-      &rgp_flush_bits, AC_PWS_ACQUIRE_POINT_PFP, 0);
+   radv_cs_emit_cache_flush(device->ws, cs, pdev->info.gfx_level, NULL, 0,
+                            (cs->hw_ip == AMD_IP_COMPUTE
+                                ? AC_BARRIER_SYNC_CS
+                                : (AC_BARRIER_SYNC_CS | AC_BARRIER_SYNC_VS | AC_BARRIER_SYNC_PS)) |
+                               AC_BARRIER_INV_ICACHE | AC_BARRIER_INV_SMEM | AC_BARRIER_INV_VMEM |
+                               AC_BARRIER_INV_L2,
+                            &rgp_flush_bits, AC_PWS_ACQUIRE_POINT_PFP, 0);
 }
 
 static void
@@ -109,8 +110,8 @@ radv_emit_sqtt_stop(const struct radv_device *device, struct radv_cmd_stream *cs
 }
 
 static void
-radv_emit_sqtt_userdata_cs(const struct radv_device *device, struct radv_cmd_stream *cs, uint32_t count,
-                           const uint32_t *dwords)
+radv_emit_sqtt_userdata_cs(const struct radv_device *device, struct radv_cmd_stream *cs,
+                           uint32_t count, const uint32_t *dwords)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
@@ -120,7 +121,8 @@ radv_emit_sqtt_userdata_cs(const struct radv_device *device, struct radv_cmd_str
    /* Without the perfctr bit the CP might not always pass the
     * write on correctly. */
    if (pdev->info.gfx_level >= GFX10)
-      radeon_set_uconfig_perfctr_reg_seq(pdev->info.gfx_level, cs->hw_ip, R_030D08_SQ_THREAD_TRACE_USERDATA_2, count);
+      radeon_set_uconfig_perfctr_reg_seq(pdev->info.gfx_level, cs->hw_ip,
+                                         R_030D08_SQ_THREAD_TRACE_USERDATA_2, count);
    else
       radeon_set_uconfig_reg_seq(R_030D08_SQ_THREAD_TRACE_USERDATA_2, count);
    radeon_emit_array(dwords, count);
@@ -129,11 +131,12 @@ radv_emit_sqtt_userdata_cs(const struct radv_device *device, struct radv_cmd_str
 }
 
 void
-radv_emit_sqtt_userdata(const struct radv_cmd_buffer *cmd_buffer, const void *data, uint32_t num_dwords,
-                        enum radv_sqtt_userdata_flags flags)
+radv_emit_sqtt_userdata(const struct radv_cmd_buffer *cmd_buffer, const void *data,
+                        uint32_t num_dwords, enum radv_sqtt_userdata_flags flags)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   const bool is_gfx_or_ace = cmd_buffer->qf == RADV_QUEUE_GENERAL || cmd_buffer->qf == RADV_QUEUE_COMPUTE;
+   const bool is_gfx_or_ace =
+      cmd_buffer->qf == RADV_QUEUE_GENERAL || cmd_buffer->qf == RADV_QUEUE_COMPUTE;
    struct radv_cmd_stream *cs = cmd_buffer->cs;
    const uint32_t *dwords = (uint32_t *)data;
 
@@ -155,7 +158,8 @@ radv_emit_sqtt_userdata(const struct radv_cmd_buffer *cmd_buffer, const void *da
 }
 
 VkResult
-radv_sqtt_acquire_gpu_timestamp(struct radv_device *device, struct radv_sqtt_gpu_timestamp *timestamp)
+radv_sqtt_acquire_gpu_timestamp(struct radv_device *device,
+                                struct radv_sqtt_gpu_timestamp *timestamp)
 {
    simple_mtx_lock(&device->sqtt_timestamp_mtx);
 
@@ -168,8 +172,8 @@ radv_sqtt_acquire_gpu_timestamp(struct radv_device *device, struct radv_sqtt_gpu
       new_size = MAX2(4096, 2 * device->sqtt_timestamp.size);
 
       result = radv_bo_create(device, NULL, new_size, 8, RADEON_DOMAIN_GTT,
-                              RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING, RADV_BO_PRIORITY_SCRATCH, 0,
-                              true, &bo);
+                              RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING,
+                              RADV_BO_PRIORITY_SCRATCH, 0, true, &bo);
       if (result != VK_SUCCESS) {
          simple_mtx_unlock(&device->sqtt_timestamp_mtx);
          return result;
@@ -241,7 +245,8 @@ radv_sqtt_init_queue_event(struct radv_device *device)
       .queueFamilyIndex = RADV_QUEUE_GENERAL, /* Graphics queue is always the first queue. */
    };
 
-   result = vk_common_CreateCommandPool(radv_device_to_handle(device), &create_gfx_info, NULL, &cmd_pool);
+   result =
+      vk_common_CreateCommandPool(radv_device_to_handle(device), &create_gfx_info, NULL, &cmd_pool);
    if (result != VK_SUCCESS)
       return false;
 
@@ -253,7 +258,8 @@ radv_sqtt_init_queue_event(struct radv_device *device)
          .queueFamilyIndex = RADV_QUEUE_COMPUTE,
       };
 
-      result = vk_common_CreateCommandPool(radv_device_to_handle(device), &create_comp_info, NULL, &cmd_pool);
+      result = vk_common_CreateCommandPool(radv_device_to_handle(device), &create_comp_info, NULL,
+                                           &cmd_pool);
       if (result != VK_SUCCESS)
          return false;
 
@@ -302,15 +308,18 @@ radv_sqtt_init_bo(struct radv_device *device)
    /* Allocate the SQTT buffer (it must be in VRAM). */
    result = radv_backed_buffer_init(
       device, &device->sqtt_buffer, size,
-      device->rgp_use_staging_buffer ? radv_memory_type_invisible_vram : radv_memory_type_visible_vram,
-      VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_TRANSFER_DST_BIT, !device->rgp_use_staging_buffer);
+      device->rgp_use_staging_buffer ? radv_memory_type_invisible_vram
+                                     : radv_memory_type_visible_vram,
+      VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_TRANSFER_DST_BIT,
+      !device->rgp_use_staging_buffer);
    if (result != VK_SUCCESS)
       return false;
 
    /* Allocate a staging buffer in GTT. */
    if (device->rgp_use_staging_buffer) {
-      result = radv_backed_buffer_init(device, &device->sqtt_staging_buffer, size, radv_memory_type_gtt,
-                                       VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_TRANSFER_DST_BIT, true);
+      result = radv_backed_buffer_init(
+         device, &device->sqtt_staging_buffer, size, radv_memory_type_gtt,
+         VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_TRANSFER_DST_BIT, true);
       if (result != VK_SUCCESS)
          return false;
    }
@@ -318,7 +327,8 @@ radv_sqtt_init_bo(struct radv_device *device)
    device->sqtt_size = size;
    device->sqtt.buffer_va = radv_backed_buffer_get_va(device, &device->sqtt_buffer);
    device->sqtt.bo = &device->sqtt_buffer.buffer;
-   device->sqtt.ptr = device->rgp_use_staging_buffer ? device->sqtt_staging_buffer.map : device->sqtt_buffer.map;
+   device->sqtt.ptr =
+      device->rgp_use_staging_buffer ? device->sqtt_staging_buffer.map : device->sqtt_buffer.map;
 
    return true;
 }
@@ -475,7 +485,8 @@ radv_sqtt_resize_bo(struct radv_device *device)
 }
 
 static void
-radv_sqtt_copy_buffer(VkCommandBuffer cmdbuf, VkBuffer src_buffer, VkBuffer dst_buffer, uint64_t size)
+radv_sqtt_copy_buffer(VkCommandBuffer cmdbuf, VkBuffer src_buffer, VkBuffer dst_buffer,
+                      uint64_t size)
 {
    VkMemoryBarrier2 pre_barrier = {
       .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
@@ -599,7 +610,8 @@ radv_begin_sqtt(struct radv_queue *queue)
       .pCommandBufferInfos = &cmdbuf_info,
    };
 
-   result = device->layer_dispatch.rgp.QueueSubmit2(radv_queue_to_handle(queue), 1, &submit_info, VK_NULL_HANDLE);
+   result = device->layer_dispatch.rgp.QueueSubmit2(radv_queue_to_handle(queue), 1, &submit_info,
+                                                    VK_NULL_HANDLE);
    if (result != VK_SUCCESS)
       return false;
 
@@ -662,7 +674,8 @@ radv_end_sqtt(struct radv_queue *queue)
 
    /* Copy to the staging buffers for faster reads on dGPUs. */
    if (device->rgp_use_staging_buffer) {
-      radv_sqtt_copy_buffer(cmdbuf, device->sqtt_buffer.buffer, device->sqtt_staging_buffer.buffer, device->sqtt_size);
+      radv_sqtt_copy_buffer(cmdbuf, device->sqtt_buffer.buffer, device->sqtt_staging_buffer.buffer,
+                            device->sqtt_size);
       if (device->spm.bo) {
          radv_sqtt_copy_buffer(cmdbuf, device->spm_buffer.buffer, device->spm_staging_buffer.buffer,
                                device->spm.buffer_size);
@@ -684,7 +697,8 @@ radv_end_sqtt(struct radv_queue *queue)
       .pCommandBufferInfos = &cmdbuf_info,
    };
 
-   result = device->layer_dispatch.rgp.QueueSubmit2(radv_queue_to_handle(queue), 1, &submit_info, VK_NULL_HANDLE);
+   result = device->layer_dispatch.rgp.QueueSubmit2(radv_queue_to_handle(queue), 1, &submit_info,
+                                                    VK_NULL_HANDLE);
    if (result != VK_SUCCESS)
       return false;
 
@@ -702,7 +716,9 @@ radv_sqtt_apply_rdp_trace_config(struct radv_device *device)
       device->sqtt.instruction_timing_enabled =
          ac_devdriver_ubertrace_get_instruction_tokens_enabled(device->devdriver);
       device->sqtt.instruction_timing_se_mask =
-         device->sqtt.instruction_timing_enabled ? ac_devdriver_ubertrace_get_se_mask(device->devdriver) : 0;
+         device->sqtt.instruction_timing_enabled
+            ? ac_devdriver_ubertrace_get_se_mask(device->devdriver)
+            : 0;
    }
 #endif
 }
@@ -732,11 +748,11 @@ radv_sqtt_set_rdp_trace_data(struct radv_device *device, const struct ac_sqtt_tr
    size_t rdf_buffer_size = 0;
 
    /* Generate trace in RDF format expected by RDP. */
-   void *rdf_buffer =
-      ac_sqtt_to_rdf(&pdev->info, sqtt_trace, spm_trace, device->sqtt.instruction_timing_enabled,
-                     device->sqtt.buffer_size, ac_devdriver_ubertrace_get_trace_config_json(device->devdriver),
-                     ac_devdriver_ubertrace_get_rdf_chunk_mask(device->devdriver),
-                     ac_devdriver_ubertrace_get_compression_mask(device->devdriver), &rdf_buffer_size);
+   void *rdf_buffer = ac_sqtt_to_rdf(
+      &pdev->info, sqtt_trace, spm_trace, device->sqtt.instruction_timing_enabled,
+      device->sqtt.buffer_size, ac_devdriver_ubertrace_get_trace_config_json(device->devdriver),
+      ac_devdriver_ubertrace_get_rdf_chunk_mask(device->devdriver),
+      ac_devdriver_ubertrace_get_compression_mask(device->devdriver), &rdf_buffer_size);
 
    if (rdf_buffer && rdf_buffer_size > 0) {
       /* Pass data to UberTrace service for pull-based transfer. RDP will call CollectTrace RPC
@@ -812,7 +828,8 @@ radv_sqtt_stop_capturing(struct radv_queue *queue)
    if (sqtt_ok && spm_ok) {
       if (radv_sqtt_is_rdp_capture(device)) {
          /* If RDP triggered the capture, stream to the tool instead of dumping to .rgp file. */
-         if (!radv_sqtt_set_rdp_trace_data(device, &sqtt_trace, device->spm.bo ? &spm_trace : NULL)) {
+         if (!radv_sqtt_set_rdp_trace_data(device, &sqtt_trace,
+                                           device->spm.bo ? &spm_trace : NULL)) {
             /* Set 'capture_cancelled' to prevent buffer resizing and trying again next frame. */
             device->sqtt.capture_cancelled = true;
             captured = false;
@@ -820,7 +837,8 @@ radv_sqtt_stop_capturing(struct radv_queue *queue)
       } else {
          /* Dump to .rgp file. */
          struct ac_rgp_capture_info capture_info = {
-            .mode = instance->vk.trace_per_submit ? AC_RGP_CAPTURE_MODE_SUBMIT : AC_RGP_CAPTURE_MODE_FRAME,
+            .mode = instance->vk.trace_per_submit ? AC_RGP_CAPTURE_MODE_SUBMIT
+                                                  : AC_RGP_CAPTURE_MODE_FRAME,
          };
 
          if (instance->vk.trace_per_submit) {
@@ -829,7 +847,8 @@ radv_sqtt_stop_capturing(struct radv_queue *queue)
             capture_info.frame_idx = device->vk.current_frame;
          }
 
-         ac_dump_rgp_capture(&pdev->info, &sqtt_trace, device->spm.bo ? &spm_trace : NULL, &capture_info);
+         ac_dump_rgp_capture(&pdev->info, &sqtt_trace, device->spm.bo ? &spm_trace : NULL,
+                             &capture_info);
       }
    } else {
       /* Failed to capture because the buffer was too small. */
@@ -871,7 +890,8 @@ radv_reset_sqtt_trace(struct radv_device *device)
 
    /* Clear clock calibration records. */
    simple_mtx_lock(&clock_calibration->lock);
-   list_for_each_entry_safe (struct rgp_clock_calibration_record, record, &clock_calibration->record, list) {
+   list_for_each_entry_safe (struct rgp_clock_calibration_record, record,
+                             &clock_calibration->record, list) {
       clock_calibration->record_count--;
       list_del(&record->list);
       free(record);
@@ -901,23 +921,25 @@ radv_reset_sqtt_trace(struct radv_device *device)
 }
 
 static VkResult
-radv_get_calibrated_timestamps(struct radv_device *device, uint64_t *cpu_timestamp, uint64_t *gpu_timestamp)
+radv_get_calibrated_timestamps(struct radv_device *device, uint64_t *cpu_timestamp,
+                               uint64_t *gpu_timestamp)
 {
    uint64_t timestamps[2];
    uint64_t max_deviation;
    VkResult result;
 
-   const VkCalibratedTimestampInfoKHR timestamp_infos[2] = {{
-                                                               .sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR,
-                                                               .timeDomain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR,
-                                                            },
-                                                            {
-                                                               .sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR,
-                                                               .timeDomain = VK_TIME_DOMAIN_DEVICE_KHR,
-                                                            }};
+   const VkCalibratedTimestampInfoKHR timestamp_infos[2] = {
+      {
+         .sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR,
+         .timeDomain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR,
+      },
+      {
+         .sType = VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_KHR,
+         .timeDomain = VK_TIME_DOMAIN_DEVICE_KHR,
+      }};
 
-   result = device->vk.dispatch_table.GetCalibratedTimestampsKHR(radv_device_to_handle(device), 2, timestamp_infos,
-                                                                 timestamps, &max_deviation);
+   result = device->vk.dispatch_table.GetCalibratedTimestampsKHR(
+      radv_device_to_handle(device), 2, timestamp_infos, timestamps, &max_deviation);
    if (result != VK_SUCCESS)
       return result;
 
@@ -957,7 +979,8 @@ radv_sqtt_sample_clocks(struct radv_device *device)
 }
 
 VkResult
-radv_sqtt_allocate_cmdbuf(struct radv_device *device, enum radv_queue_family queue_family, VkCommandBuffer *pcmdbuf)
+radv_sqtt_allocate_cmdbuf(struct radv_device *device, enum radv_queue_family queue_family,
+                          VkCommandBuffer *pcmdbuf)
 {
    VkCommandPool command_pool = vk_command_pool_to_handle(device->sqtt_command_pool[queue_family]);
    VkResult result;
@@ -979,7 +1002,8 @@ radv_sqtt_allocate_cmdbuf(struct radv_device *device, enum radv_queue_family que
 }
 
 void
-radv_sqtt_free_cmdbuf(struct radv_device *device, enum radv_queue_family queue_family, VkCommandBuffer cmdbuf)
+radv_sqtt_free_cmdbuf(struct radv_device *device, enum radv_queue_family queue_family,
+                      VkCommandBuffer cmdbuf)
 {
    VkCommandPool command_pool = vk_command_pool_to_handle(device->sqtt_command_pool[queue_family]);
 
@@ -991,7 +1015,8 @@ radv_sqtt_free_cmdbuf(struct radv_device *device, enum radv_queue_family queue_f
 }
 
 void
-radv_sqtt_write_gpu_timestamp(struct radv_cmd_buffer *cmd_buffer, const struct radv_sqtt_gpu_timestamp *gpu_timestamp,
+radv_sqtt_write_gpu_timestamp(struct radv_cmd_buffer *cmd_buffer,
+                              const struct radv_sqtt_gpu_timestamp *gpu_timestamp,
                               VkPipelineStageFlags2 timestamp_stage)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);

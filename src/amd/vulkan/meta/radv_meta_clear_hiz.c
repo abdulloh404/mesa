@@ -35,15 +35,16 @@ radv_compute_clear_hiz(struct radv_cmd_buffer *cmd_buffer, struct radv_image *im
 }
 
 uint32_t
-radv_clear_hiz(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, const VkImageSubresourceRange *range,
-               uint32_t value)
+radv_clear_hiz(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
+               const VkImageSubresourceRange *range, uint32_t value)
 {
    assert(cmd_buffer->qf == RADV_QUEUE_GENERAL || cmd_buffer->qf == RADV_QUEUE_COMPUTE);
 
    radv_compute_clear_hiz(cmd_buffer, image, range, value);
 
-   return AC_BARRIER_SYNC_CS | radv_src_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                                                     VK_ACCESS_2_SHADER_WRITE_BIT, 0, image, range);
+   return AC_BARRIER_SYNC_CS |
+          radv_src_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                                VK_ACCESS_2_SHADER_WRITE_BIT, 0, image, range);
 }
 
 void

@@ -5,49 +5,53 @@
  */
 
 #include "ac_gpu_info.h"
-#include "ac_shader_util.h"
-#include "ac_debug.h"
-#include "ac_surface.h"
-#include "ac_linux_drm.h"
 #include "util/u_sync_provider.h"
+#include "ac_debug.h"
+#include "ac_linux_drm.h"
+#include "ac_shader_util.h"
+#include "ac_surface.h"
 
 #include "addrlib/src/amdgpu_asic_addr.h"
+#include "util/format/u_format.h"
+#include "util/macros.h"
+#include "util/os_misc.h"
+#include "util/u_math.h"
 #include "amd_family.h"
 #include "amdgfxregs.h"
-#include "util/macros.h"
-#include "util/u_math.h"
-#include "util/os_misc.h"
-#include "util/format/u_format.h"
 
-#include <stdio.h>
 #include <ctype.h>
 #include <inttypes.h>
+#include <stdio.h>
 
 #if AMD_LLVM_AVAILABLE
 #include <llvm/Config/llvm-config.h>
 #endif
 
-#define AMDGPU_MI100_RANGE       0x32, 0x3C
-#define AMDGPU_MI200_RANGE       0x3C, 0x46
-#define AMDGPU_GFX940_RANGE      0x46, 0xFF
+#define AMDGPU_MI100_RANGE  0x32, 0x3C
+#define AMDGPU_MI200_RANGE  0x3C, 0x46
+#define AMDGPU_GFX940_RANGE 0x46, 0xFF
 
-#define ASICREV_IS_MI100(r)      ASICREV_IS(r, MI100)
-#define ASICREV_IS_MI200(r)      ASICREV_IS(r, MI200)
-#define ASICREV_IS_GFX940(r)     ASICREV_IS(r, GFX940)
+#define ASICREV_IS_MI100(r)  ASICREV_IS(r, MI100)
+#define ASICREV_IS_MI200(r)  ASICREV_IS(r, MI200)
+#define ASICREV_IS_GFX940(r) ASICREV_IS(r, GFX940)
 
 #ifdef _WIN32
-static int drmGetCap(int fd, uint64_t capability, uint64_t *value)
+static int
+drmGetCap(int fd, uint64_t capability, uint64_t *value)
 {
    return -EINVAL;
 }
-static void drmFreeDevice(drmDevicePtr *device)
+static void
+drmFreeDevice(drmDevicePtr *device)
 {
 }
-static int drmGetDevice2(int fd, uint32_t flags, drmDevicePtr *device)
+static int
+drmGetDevice2(int fd, uint32_t flags, drmDevicePtr *device)
 {
    return -ENODEV;
 }
-static intptr_t readlink(const char *path, char *buf, size_t bufsiz)
+static intptr_t
+readlink(const char *path, char *buf, size_t bufsiz)
 {
    return -1;
 }
@@ -57,13 +61,14 @@ drmGetFormatModifierName(uint64_t modifier)
    return strdup("");
 }
 #else
-#include <xf86drm.h>
 #include <unistd.h>
+#include <xf86drm.h>
 #endif
 
 #define CIK_TILE_MODE_COLOR_2D 14
 
-static bool has_modifiers(int fd)
+static bool
+has_modifiers(int fd)
 {
    uint64_t value;
    if (drmGetCap(fd, DRM_CAP_ADDFB2_MODIFIERS, &value))
@@ -71,7 +76,8 @@ static bool has_modifiers(int fd)
    return value ? true : false;
 }
 
-static uint64_t fix_vram_size(uint64_t size)
+static uint64_t
+fix_vram_size(uint64_t size)
 {
    /* The VRAM size is underreported, so we need to fix it, because
     * it's used to compute the number of memory modules for harvesting.
@@ -79,7 +85,8 @@ static uint64_t fix_vram_size(uint64_t size)
    return align64(size, 256 * 1024 * 1024);
 }
 
-static void set_custom_cu_en_mask(struct radeon_info *info)
+static void
+set_custom_cu_en_mask(struct radeon_info *info)
 {
    info->spi_cu_en = ~0;
 
@@ -95,8 +102,8 @@ static void set_custom_cu_en_mask(struct radeon_info *info)
 
    /* Strip whitespace. */
    for (unsigned src = 0; cu_env_var[src]; src++) {
-      if (cu_env_var[src] != ' ' && cu_env_var[src] != '\t' &&
-          cu_env_var[src] != '\n' && cu_env_var[src] != '\r') {
+      if (cu_env_var[src] != ' ' && cu_env_var[src] != '\t' && cu_env_var[src] != '\n' &&
+          cu_env_var[src] != '\r') {
          str[size++] = cu_env_var[src];
       }
    }
@@ -162,7 +169,8 @@ static void set_custom_cu_en_mask(struct radeon_info *info)
 
             if (comma || !*str) {
                if (first > last) {
-                  fprintf(stderr, "amd: invalid AMD_CU_MASK: range not increasing (%li, %li)\n", first, last);
+                  fprintf(stderr, "amd: invalid AMD_CU_MASK: range not increasing (%li, %li)\n",
+                          first, last);
                   is_good_form = false;
                   break;
                }
@@ -196,8 +204,10 @@ static void set_custom_cu_en_mask(struct radeon_info *info)
 
          /* The hw ignores all non-compute CU masks if any of them is 0. Disallow that. */
          if ((spi_cu_en & min_full_cu_mask) == 0) {
-            fprintf(stderr, "amd: invalid AMD_CU_MASK: at least 1 CU from 0x%x per SA must be "
-                            "enabled (SPI limitation)\n", min_full_cu_mask);
+            fprintf(stderr,
+                    "amd: invalid AMD_CU_MASK: at least 1 CU from 0x%x per SA must be "
+                    "enabled (SPI limitation)\n",
+                    min_full_cu_mask);
             error = true;
          }
 
@@ -212,14 +222,17 @@ static void set_custom_cu_en_mask(struct radeon_info *info)
             cu_mask_ge &= min_full_cu_mask;
 
             if ((spi_cu_en & cu_mask_ge) == 0) {
-               fprintf(stderr, "amd: invalid AMD_CU_MASK: at least 1 CU from 0x%x per SA must be "
-                               "enabled (late alloc constraint for GE)\n", cu_mask_ge);
+               fprintf(stderr,
+                       "amd: invalid AMD_CU_MASK: at least 1 CU from 0x%x per SA must be "
+                       "enabled (late alloc constraint for GE)\n",
+                       cu_mask_ge);
                error = true;
             }
 
             if ((min_full_cu_mask & spi_cu_en & ~cu_mask_ge) == 0) {
-               fprintf(stderr, "amd: invalid AMD_CU_MASK: at least 1 CU from 0x%x per SA must be "
-                               "enabled (late alloc constraint for PS)\n",
+               fprintf(stderr,
+                       "amd: invalid AMD_CU_MASK: at least 1 CU from 0x%x per SA must be "
+                       "enabled (late alloc constraint for PS)\n",
                        min_full_cu_mask & ~cu_mask_ge);
                error = true;
             }
@@ -233,13 +246,15 @@ static void set_custom_cu_en_mask(struct radeon_info *info)
    }
 }
 
-static bool handle_env_var_force_family(struct radeon_info *info)
+static bool
+handle_env_var_force_family(struct radeon_info *info)
 {
    const char *family = debug_get_option("AMD_FORCE_FAMILY", NULL);
 
    if (family) {
       /* Report AMD_FORCE_FAMILY as deprecated for one or two release cycles. */
-      fprintf(stderr, "AMD_FORCE_FAMILY=<family> has been removed. Please use AMDGPU drm-shim now.\n");
+      fprintf(stderr,
+              "AMD_FORCE_FAMILY=<family> has been removed. Please use AMDGPU drm-shim now.\n");
       return false;
    }
 
@@ -358,8 +373,8 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
 
    out->has_3d_cube_border_color_mipmap = info->has_graphics || info->family == CHIP_MI100;
 
-   out->conformant_trunc_coord = device_info &&
-                                 device_info->ids_flags & AMDGPU_IDS_FLAGS_CONFORMANT_TRUNC_COORD;
+   out->conformant_trunc_coord =
+      device_info && device_info->ids_flags & AMDGPU_IDS_FLAGS_CONFORMANT_TRUNC_COORD;
 
    out->has_attr_ring = info->gfx_level >= GFX11;
 
@@ -437,16 +452,16 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
     * on all queues to avoid the bug.
     * Only GFX6 and certain GFX7 chips are affected.
     */
-   out->has_cs_regalloc_hang_bug = info->gfx_level == GFX6 ||
-                                   info->family == CHIP_BONAIRE ||
-                                   info->family == CHIP_KABINI;
+   out->has_cs_regalloc_hang_bug =
+      info->gfx_level == GFX6 || info->family == CHIP_BONAIRE || info->family == CHIP_KABINI;
 
    /* On GFX6-8, SMEM loads on a NULL PRT page return garbage instead of zero.
     * On GFX10-12, SMEM loads on a NULL PRT page throws a VM fault and hangs the GPU.
     *
     * Only GFX9 works as expected.
     */
-   out->has_smem_with_null_prt_bug = info->gfx_level <= GFX12 && info->gfx_level != GFX9 && info->family != CHIP_GFX1156;
+   out->has_smem_with_null_prt_bug =
+      info->gfx_level <= GFX12 && info->gfx_level != GFX9 && info->family != CHIP_GFX1156;
 
    if (compat_mode && info->family == CHIP_REMBRANDT) {
       out->has_ngg_passthru_no_msg = false;
@@ -454,8 +469,8 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
       out->has_vrs_ds_export_bug = true;
    }
 
-   out->has_desc_resource_level = (info->gfx_level >= GFX10 && info->gfx_level < GFX11) ||
-                                  info->family == CHIP_GFX1156;
+   out->has_desc_resource_level =
+      (info->gfx_level >= GFX10 && info->gfx_level < GFX11) || info->family == CHIP_GFX1156;
 }
 
 void
@@ -484,16 +499,10 @@ ac_fill_tiling_info(struct radeon_info *info, const struct amdgpu_gpu_info *amdi
 }
 
 static const uint32_t ac_ip_type_dw_padding_minus_1[AMD_NUM_IP_TYPES] = {
-    [AMD_IP_GFX]      = 0x7,
-    [AMD_IP_COMPUTE]  = 0x7,
-    [AMD_IP_SDMA]     = 0xf,
-    [AMD_IP_UVD]      = 0xf,
-    [AMD_IP_VCE]      = 0x3f,
-    [AMD_IP_UVD_ENC]  = 0x3f,
-    [AMD_IP_VCN_DEC]  = 0xf,
-    [AMD_IP_VCN_ENC]  = 0x3f,
-    [AMD_IP_VCN_JPEG] = 0xf,
-    [AMD_IP_VPE]      = 0xf,
+   [AMD_IP_GFX] = 0x7,     [AMD_IP_COMPUTE] = 0x7,  [AMD_IP_SDMA] = 0xf,
+   [AMD_IP_UVD] = 0xf,     [AMD_IP_VCE] = 0x3f,     [AMD_IP_UVD_ENC] = 0x3f,
+   [AMD_IP_VCN_DEC] = 0xf, [AMD_IP_VCN_ENC] = 0x3f, [AMD_IP_VCN_JPEG] = 0xf,
+   [AMD_IP_VPE] = 0xf,
 };
 
 bool
@@ -525,16 +534,13 @@ ac_fill_hw_ip_info(struct radeon_info *info, const struct drm_amdgpu_info_device
 
       if (ip_type == AMD_IP_GFX) {
          /* Fix incorrect IP versions reported by the kernel. */
-         if (device_info->family == FAMILY_NV &&
-               (ASICREV_IS(device_info->external_rev, NAVI10) ||
-               ASICREV_IS(device_info->external_rev, NAVI12) ||
-               ASICREV_IS(device_info->external_rev, NAVI14) ||
-               ASICREV_IS(device_info->external_rev, GFX1013)))
+         if (device_info->family == FAMILY_NV && (ASICREV_IS(device_info->external_rev, NAVI10) ||
+                                                  ASICREV_IS(device_info->external_rev, NAVI12) ||
+                                                  ASICREV_IS(device_info->external_rev, NAVI14) ||
+                                                  ASICREV_IS(device_info->external_rev, GFX1013)))
             info->ip[AMD_IP_GFX].ver_minor = info->ip[AMD_IP_COMPUTE].ver_minor = 1;
-         else if (device_info->family == FAMILY_NV ||
-                  device_info->family == FAMILY_VGH ||
-                  device_info->family == FAMILY_RMB ||
-                  device_info->family == FAMILY_RPL ||
+         else if (device_info->family == FAMILY_NV || device_info->family == FAMILY_VGH ||
+                  device_info->family == FAMILY_RMB || device_info->family == FAMILY_RPL ||
                   device_info->family == FAMILY_MDN)
             info->ip[AMD_IP_GFX].ver_minor = info->ip[AMD_IP_COMPUTE].ver_minor = 3;
       }
@@ -545,8 +551,8 @@ ac_fill_hw_ip_info(struct radeon_info *info, const struct drm_amdgpu_info_device
     * This is only space allocation alignment, so it's OK to keep it like this even
     * when it's greater than what the queues require.
     */
-   info->ip[ip_type].ib_alignment = MAX3(ip_info->ib_start_alignment,
-                                         ip_info->ib_size_alignment, 256);
+   info->ip[ip_type].ib_alignment =
+      MAX3(ip_info->ib_start_alignment, ip_info->ib_size_alignment, 256);
    info->ip[ip_type].ib_pad_dw_mask = ac_ip_type_dw_padding_minus_1[ip_type];
 
    if (ip_type == AMD_IP_GFX && info->ip[AMD_IP_GFX].num_queues > 0)
@@ -593,8 +599,8 @@ ac_fill_memory_info(struct radeon_info *info, const struct drm_amdgpu_info_devic
     */
    info->has_out_of_order_uncached_l2 = info->gfx_level == GFX12;
 
-   info->has_cp_dma_unaligned_copy_perf_issue = info->family <= CHIP_CARRIZO ||
-                                                info->family == CHIP_STONEY;
+   info->has_cp_dma_unaligned_copy_perf_issue =
+      info->family <= CHIP_CARRIZO || info->family == CHIP_STONEY;
 
    info->max_tcc_blocks = device_info->num_tcc_blocks;
    if (info->gfx_level >= GFX10) {
@@ -609,7 +615,8 @@ ac_fill_memory_info(struct radeon_info *info, const struct drm_amdgpu_info_devic
       info->num_tcc_blocks = info->max_tcc_blocks;
    }
 
-   /* TODO: Get this from the kernel, see gc_scalar_data_cache_line_size. (or measure it with gpu-ratemeter) */
+   /* TODO: Get this from the kernel, see gc_scalar_data_cache_line_size. (or measure it with
+    * gpu-ratemeter) */
    /* Measured SMEM cache info (line size, cache size) with gpu-ratemeter:
     * - GFX10.3: 128B, 16K
     */
@@ -632,9 +639,9 @@ ac_fill_memory_info(struct radeon_info *info, const struct drm_amdgpu_info_devic
       }
 
       if (info->gfx_level >= GFX10_3 && info->has_dedicated_vram) {
-         info->l3_cache_size_mb = info->num_tcc_blocks *
-                                  (info->family == CHIP_NAVI21 ||
-                                   info->family == CHIP_NAVI22 ? 8 : 4);
+         info->l3_cache_size_mb =
+            info->num_tcc_blocks *
+            (info->family == CHIP_NAVI21 || info->family == CHIP_NAVI22 ? 8 : 4);
       }
 
       switch (info->family) {
@@ -685,112 +692,112 @@ ac_identify_chip(struct radeon_info *info, const struct drm_amdgpu_info_device *
    info->family = CHIP_UNKNOWN;
 
 #define identify_chip2(asic, chipname)                                                             \
-   if (ASICREV_IS(device_info->external_rev, asic)) {                                             \
+   if (ASICREV_IS(device_info->external_rev, asic)) {                                              \
       info->family = CHIP_##chipname;                                                              \
    }
 #define identify_chip(chipname) identify_chip2(chipname, chipname)
 
    switch (device_info->family) {
-      case FAMILY_SI:
-         identify_chip(TAHITI);
-         identify_chip(PITCAIRN);
-         identify_chip2(CAPEVERDE, VERDE);
-         identify_chip(OLAND);
-         identify_chip(HAINAN);
-         break;
-      case FAMILY_CI:
-         identify_chip(BONAIRE);
-         identify_chip(HAWAII);
-         break;
-      case FAMILY_KV:
-         identify_chip2(SPECTRE, KAVERI);
-         identify_chip2(SPOOKY, KAVERI);
-         identify_chip2(KALINDI, KABINI);
-         identify_chip2(GODAVARI, KABINI);
-         break;
-      case FAMILY_VI:
-         identify_chip(ICELAND);
-         identify_chip(TONGA);
-         identify_chip(FIJI);
-         identify_chip(POLARIS10);
-         identify_chip(POLARIS11);
-         identify_chip(POLARIS12);
-         identify_chip(VEGAM);
-         break;
-      case FAMILY_CZ:
-         identify_chip(CARRIZO);
-         identify_chip(STONEY);
-         break;
-      case FAMILY_AI:
-         identify_chip(VEGA10);
-         identify_chip(VEGA12);
-         identify_chip(VEGA20);
-         identify_chip(MI100);
-         identify_chip(MI200);
-         identify_chip(GFX940);
-         break;
-      case FAMILY_RV:
-         identify_chip(RAVEN);
-         identify_chip(RAVEN2);
-         identify_chip(RENOIR);
-         break;
-      case FAMILY_NV:
-         identify_chip(NAVI10);
-         identify_chip(NAVI12);
-         identify_chip(NAVI14);
-         identify_chip(GFX1013);
-         identify_chip(NAVI21);
-         identify_chip(NAVI22);
-         identify_chip(NAVI23);
-         identify_chip(NAVI24);
-         break;
-      case FAMILY_VGH:
-         identify_chip(VANGOGH);
-         break;
-      case FAMILY_RMB:
-         identify_chip(REMBRANDT);
-         break;
-      case FAMILY_RPL:
-         identify_chip2(RAPHAEL, RAPHAEL_MENDOCINO);
-         break;
-      case FAMILY_MDN:
-         identify_chip2(MENDOCINO, RAPHAEL_MENDOCINO);
-         break;
-      case FAMILY_NV3:
-         identify_chip(NAVI31);
-         identify_chip(NAVI32);
-         identify_chip(NAVI33);
-         break;
-      case FAMILY_PHX:
-         identify_chip2(PHOENIX1, PHOENIX);
-         identify_chip(PHOENIX2);
-         identify_chip2(HAWK_POINT1, PHOENIX);
-         identify_chip2(HAWK_POINT2, PHOENIX2);
-         break;
-      case FAMILY_STX:
-         identify_chip(STRIX1);
-         identify_chip(STRIX_HALO);
-         identify_chip(GFX1156);
-         identify_chip(KRACKAN1);
-         identify_chip(GFX1153);
-         break;
-      case FAMILY_GFX1170:
-         identify_chip(GFX1170);
-         identify_chip(GFX1171);
-         break;
-      case FAMILY_NV4:
-         if (info->ip[AMD_IP_GFX].ver_minor == 0) {
-            identify_chip(GFX1200);
-            identify_chip(GFX1201);
-         } else if (info->ip[AMD_IP_GFX].ver_minor == 1) {
-            info->family = CHIP_GFX1210;
-         }
-         break;
+   case FAMILY_SI:
+      identify_chip(TAHITI);
+      identify_chip(PITCAIRN);
+      identify_chip2(CAPEVERDE, VERDE);
+      identify_chip(OLAND);
+      identify_chip(HAINAN);
+      break;
+   case FAMILY_CI:
+      identify_chip(BONAIRE);
+      identify_chip(HAWAII);
+      break;
+   case FAMILY_KV:
+      identify_chip2(SPECTRE, KAVERI);
+      identify_chip2(SPOOKY, KAVERI);
+      identify_chip2(KALINDI, KABINI);
+      identify_chip2(GODAVARI, KABINI);
+      break;
+   case FAMILY_VI:
+      identify_chip(ICELAND);
+      identify_chip(TONGA);
+      identify_chip(FIJI);
+      identify_chip(POLARIS10);
+      identify_chip(POLARIS11);
+      identify_chip(POLARIS12);
+      identify_chip(VEGAM);
+      break;
+   case FAMILY_CZ:
+      identify_chip(CARRIZO);
+      identify_chip(STONEY);
+      break;
+   case FAMILY_AI:
+      identify_chip(VEGA10);
+      identify_chip(VEGA12);
+      identify_chip(VEGA20);
+      identify_chip(MI100);
+      identify_chip(MI200);
+      identify_chip(GFX940);
+      break;
+   case FAMILY_RV:
+      identify_chip(RAVEN);
+      identify_chip(RAVEN2);
+      identify_chip(RENOIR);
+      break;
+   case FAMILY_NV:
+      identify_chip(NAVI10);
+      identify_chip(NAVI12);
+      identify_chip(NAVI14);
+      identify_chip(GFX1013);
+      identify_chip(NAVI21);
+      identify_chip(NAVI22);
+      identify_chip(NAVI23);
+      identify_chip(NAVI24);
+      break;
+   case FAMILY_VGH:
+      identify_chip(VANGOGH);
+      break;
+   case FAMILY_RMB:
+      identify_chip(REMBRANDT);
+      break;
+   case FAMILY_RPL:
+      identify_chip2(RAPHAEL, RAPHAEL_MENDOCINO);
+      break;
+   case FAMILY_MDN:
+      identify_chip2(MENDOCINO, RAPHAEL_MENDOCINO);
+      break;
+   case FAMILY_NV3:
+      identify_chip(NAVI31);
+      identify_chip(NAVI32);
+      identify_chip(NAVI33);
+      break;
+   case FAMILY_PHX:
+      identify_chip2(PHOENIX1, PHOENIX);
+      identify_chip(PHOENIX2);
+      identify_chip2(HAWK_POINT1, PHOENIX);
+      identify_chip2(HAWK_POINT2, PHOENIX2);
+      break;
+   case FAMILY_STX:
+      identify_chip(STRIX1);
+      identify_chip(STRIX_HALO);
+      identify_chip(GFX1156);
+      identify_chip(KRACKAN1);
+      identify_chip(GFX1153);
+      break;
+   case FAMILY_GFX1170:
+      identify_chip(GFX1170);
+      identify_chip(GFX1171);
+      break;
+   case FAMILY_NV4:
+      if (info->ip[AMD_IP_GFX].ver_minor == 0) {
+         identify_chip(GFX1200);
+         identify_chip(GFX1201);
+      } else if (info->ip[AMD_IP_GFX].ver_minor == 1) {
+         info->family = CHIP_GFX1210;
+      }
+      break;
    }
 
    if (info->family == CHIP_UNKNOWN) {
       fprintf(stderr, "amdgpu: unknown (family_id, chip_external_rev): (%u, %u)\n",
-            device_info->family, device_info->external_rev);
+              device_info->family, device_info->external_rev);
       return false;
    }
 
@@ -819,11 +826,10 @@ ac_identify_chip(struct radeon_info *info, const struct drm_amdgpu_info_device *
    else if (info->ip[AMD_IP_GFX].ver_major == 6)
       info->gfx_level = GFX6;
    else {
-      fprintf(stderr, "amdgpu: Unknown gfx version: %u.%u\n",
-               info->ip[AMD_IP_GFX].ver_major, info->ip[AMD_IP_GFX].ver_minor);
+      fprintf(stderr, "amdgpu: Unknown gfx version: %u.%u\n", info->ip[AMD_IP_GFX].ver_major,
+              info->ip[AMD_IP_GFX].ver_minor);
       return false;
    }
-
 
 #define VCN_IP_VERSION(mj, mn, rv) (((mj) << 16) | ((mn) << 8) | (rv))
 
@@ -831,9 +837,7 @@ ac_identify_chip(struct radeon_info *info, const struct drm_amdgpu_info_device *
       if (!info->ip[i].num_queues)
          continue;
 
-      switch(VCN_IP_VERSION(info->ip[i].ver_major,
-                            info->ip[i].ver_minor,
-                            info->ip[i].ver_rev)) {
+      switch (VCN_IP_VERSION(info->ip[i].ver_major, info->ip[i].ver_minor, info->ip[i].ver_rev)) {
       case VCN_IP_VERSION(1, 0, 0):
          info->vcn_ip_version = VCN_1_0_0;
          break;
@@ -860,8 +864,8 @@ ac_identify_chip(struct radeon_info *info, const struct drm_amdgpu_info_device *
          break;
       case VCN_IP_VERSION(3, 0, 0):
          /* Navi24 version need to be revised if it fallbacks to the older way
-	  * with default version as 3.0.0, since Navi24 has different feature
-	  * sets from other VCN3 family */
+          * with default version as 3.0.0, since Navi24 has different feature
+          * sets from other VCN3 family */
          info->vcn_ip_version = (info->family != CHIP_NAVI24) ? VCN_3_0_0 : VCN_3_0_33;
          break;
       case VCN_IP_VERSION(3, 0, 2):
@@ -915,9 +919,8 @@ ac_identify_chip(struct radeon_info *info, const struct drm_amdgpu_info_device *
       break;
    }
 
-   switch(VPE_VERSION_VALUE(info->ip[AMD_IP_VPE].ver_major,
-                            info->ip[AMD_IP_VPE].ver_minor,
-                            info->ip[AMD_IP_VPE].ver_rev)) {
+   switch (VPE_VERSION_VALUE(info->ip[AMD_IP_VPE].ver_major, info->ip[AMD_IP_VPE].ver_minor,
+                             info->ip[AMD_IP_VPE].ver_rev)) {
    case VPE_VERSION_VALUE(6, 1, 0):
    case VPE_VERSION_VALUE(6, 1, 3):
       info->vpe_ip_version = VPE_1_0;
@@ -938,9 +941,8 @@ ac_identify_chip(struct radeon_info *info, const struct drm_amdgpu_info_device *
    }
 
    /* Convert the SDMA version in the current GPU to an enum. */
-   info->sdma_ip_version =
-      (enum sdma_version)SDMA_VERSION_VALUE(info->ip[AMD_IP_SDMA].ver_major,
-                                            info->ip[AMD_IP_SDMA].ver_minor);
+   info->sdma_ip_version = (enum sdma_version)SDMA_VERSION_VALUE(info->ip[AMD_IP_SDMA].ver_major,
+                                                                 info->ip[AMD_IP_SDMA].ver_minor);
 
    if (info->gfx_level >= GFX12)
       info->rt_ip_version = RT_3_1;
@@ -956,14 +958,13 @@ ac_identify_chip(struct radeon_info *info, const struct drm_amdgpu_info_device *
    return true;
 }
 
-void ac_fill_bug_info(struct radeon_info *info)
+void
+ac_fill_bug_info(struct radeon_info *info)
 {
-   info->has_sqtt_rb_harvest_bug = (info->family == CHIP_NAVI23 ||
-                                    info->family == CHIP_NAVI24 ||
-                                    info->family == CHIP_REMBRANDT ||
-                                    info->family == CHIP_VANGOGH) &&
-                                   util_bitcount64(info->enabled_rb_mask) !=
-                                   info->max_render_backends;
+   info->has_sqtt_rb_harvest_bug =
+      (info->family == CHIP_NAVI23 || info->family == CHIP_NAVI24 ||
+       info->family == CHIP_REMBRANDT || info->family == CHIP_VANGOGH) &&
+      util_bitcount64(info->enabled_rb_mask) != info->max_render_backends;
 
    /* On GFX10.3, the polarity of AUTO_FLUSH_MODE is inverted. */
    info->has_sqtt_auto_flush_mode_bug = info->gfx_level == GFX10_3;
@@ -993,10 +994,10 @@ void ac_fill_bug_info(struct radeon_info *info)
     * image to 0, drawing geometry with Z = 1 to it discarding all fragments in the shader, then
     * reading it in vkCmdCopyImageToBuffer fetching 1 where 0 is supposed to be).
     */
-   info->has_htile_tc_z_clear_bug_without_stencil = info->gfx_level == GFX8 ||
-                                                    info->family == CHIP_GFX1013;
-   info->has_htile_tc_z_clear_bug_with_stencil = info->has_htile_tc_z_clear_bug_without_stencil ||
-                                                 info->gfx_level == GFX9;
+   info->has_htile_tc_z_clear_bug_without_stencil =
+      info->gfx_level == GFX8 || info->family == CHIP_GFX1013;
+   info->has_htile_tc_z_clear_bug_with_stencil =
+      info->has_htile_tc_z_clear_bug_without_stencil || info->gfx_level == GFX9;
 
    info->has_small_prim_filter_sample_loc_bug =
       (info->family >= CHIP_POLARIS10 && info->family <= CHIP_POLARIS12) ||
@@ -1026,8 +1027,7 @@ void ac_fill_bug_info(struct radeon_info *info)
    info->has_two_planes_iterate256_bug = info->gfx_level == GFX10;
 
    /* GFX10+Navi21: NGG->legacy transitions require VGT_FLUSH. */
-   info->has_vgt_flush_ngg_legacy_bug = info->gfx_level == GFX10 ||
-                                        info->family == CHIP_NAVI21;
+   info->has_vgt_flush_ngg_legacy_bug = info->gfx_level == GFX10 || info->family == CHIP_NAVI21;
 
    /* GFX10-GFX10.3 (tested on NAVI10, NAVI21 and NAVI24 but likely all) are
     * affected by a hw bug when primitive restart is updated and no context
@@ -1035,15 +1035,13 @@ void ac_fill_bug_info(struct radeon_info *info)
     * SQ_NON_EVENT(0) which is a NOP packet that adds a small delay and seems
     * to fix it reliably.
     */
-   info->has_prim_restart_sync_bug = info->gfx_level == GFX10 ||
-                                     info->gfx_level == GFX10_3;
+   info->has_prim_restart_sync_bug = info->gfx_level == GFX10 || info->gfx_level == GFX10_3;
 
    /* First Navi2x chips have a hw bug that doesn't allow to write
     * depth/stencil from a FS for multi-pixel fragments.
     */
-   info->has_vrs_ds_export_bug = info->family == CHIP_NAVI21 ||
-                                 info->family == CHIP_NAVI22 ||
-                                 info->family == CHIP_VANGOGH;
+   info->has_vrs_ds_export_bug =
+      info->family == CHIP_NAVI21 || info->family == CHIP_NAVI22 || info->family == CHIP_VANGOGH;
 
    /* GFX12 is affected by random GPU hangs when VRS rates are exported by the
     * last VGT stage under some conditions that are unclear. One possible
@@ -1056,8 +1054,8 @@ void ac_fill_bug_info(struct radeon_info *info)
     * The workaround is to change the "threadgroup" dimension mode to "thread"
     * dimension mode.
     */
-   info->has_async_compute_threadgroup_bug = info->family == CHIP_ICELAND ||
-                                             info->family == CHIP_TONGA;
+   info->has_async_compute_threadgroup_bug =
+      info->family == CHIP_ICELAND || info->family == CHIP_TONGA;
 
    /* GFX7 CP requires 32 bytes alignment for the indirect buffer arguments on
     * the compute queue.
@@ -1087,21 +1085,18 @@ void ac_fill_bug_info(struct radeon_info *info)
    info->needs_llvm_wait_wa = false;
 #endif
 
-   info->never_stop_sq_perf_counters = info->gfx_level == GFX10 ||
-                                       info->gfx_level == GFX10_3;
+   info->never_stop_sq_perf_counters = info->gfx_level == GFX10 || info->gfx_level == GFX10_3;
    info->never_send_perfcounter_stop = info->gfx_level == GFX11;
 
    /* A partially out-of-bounds SMEM load seems to hang if the out-of-bounds
     * part is unmapped. This was observed on vega10, but not renoir or raven2.
     * As far as I know, this bug isn't documented anywhere else.
     */
-   info->has_smem_partial_oob_access_bug = info->gfx_level == GFX9 &&
-                                           info->family != CHIP_RENOIR &&
-                                           info->family != CHIP_RAVEN2;
+   info->has_smem_partial_oob_access_bug =
+      info->gfx_level == GFX9 && info->family != CHIP_RENOIR && info->family != CHIP_RAVEN2;
 
-   info->has_streamout_vgt_hang_bug = info->family == CHIP_HAWAII ||
-                                      info->family == CHIP_TONGA ||
-                                      info->family == CHIP_FIJI;
+   info->has_streamout_vgt_hang_bug =
+      info->family == CHIP_HAWAII || info->family == CHIP_TONGA || info->family == CHIP_FIJI;
 
    /* The GE can compute an incorrect number of indices for back-to-back
     * opaque draws (DrawTransformFeedback) if the DRAW_OPAQUE registers are
@@ -1110,11 +1105,11 @@ void ac_fill_bug_info(struct radeon_info *info)
     *
     * See drawOpaqueSqNonEvents in PAL.
     */
-   info->has_draw_opaque_ge_bug = info->gfx_level >= GFX11_5 &&
-                                  info->gfx_level <= GFX12;
+   info->has_draw_opaque_ge_bug = info->gfx_level >= GFX11_5 && info->gfx_level <= GFX12;
 }
 
-void ac_fill_feature_info(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info)
+void
+ac_fill_feature_info(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info)
 {
    info->r600_has_virtual_memory = true;
 
@@ -1143,10 +1138,8 @@ void ac_fill_feature_info(struct radeon_info *info, const struct drm_amdgpu_info
     *
     * TODO: figure out VK CTS hangs on Stoney CI before enabling sparse on GFX7-8 APUs.
     */
-   info->has_sparse = info->family != CHIP_STONEY &&
-                      info->family != CHIP_CARRIZO &&
-                      info->family != CHIP_KABINI &&
-                      info->family != CHIP_KAVERI;
+   info->has_sparse = info->family != CHIP_STONEY && info->family != CHIP_CARRIZO &&
+                      info->family != CHIP_KABINI && info->family != CHIP_KAVERI;
    info->has_sparse_image_3d = info->gfx_level >= GFX7;
    info->has_sparse_image_standard_3d = info->gfx_level >= GFX9;
    info->has_sparse_unaligned_mip_size = info->gfx_level >= GFX7;
@@ -1210,16 +1203,15 @@ void ac_fill_feature_info(struct radeon_info *info, const struct drm_amdgpu_info
     * feature version wasn't bumped.
     */
    info->has_32bit_predication = info->gfx_level >= GFX11 ||
-                                 (info->gfx_level >= GFX10 &&
-                                  info->me_fw_feature >= 32) ||
-                                 (info->gfx_level == GFX9 &&
-                                  info->me_fw_feature >= 52);
+                                 (info->gfx_level >= GFX10 && info->me_fw_feature >= 32) ||
+                                 (info->gfx_level == GFX9 && info->me_fw_feature >= 52);
 
    /* SDMA v1.0-3.x (GFX6-8) can't ignore page faults on unmapped sparse resources. */
    info->sdma_supports_sparse = info->sdma_ip_version >= SDMA_4_0;
 
    /* SDMA v5.0+ (GFX10+) supports DCC and HTILE, but Navi 10 has issues with it according to PAL. */
-   info->sdma_supports_compression = info->sdma_ip_version >= SDMA_5_0 && info->family != CHIP_NAVI10 && info->family != CHIP_GFX1013;
+   info->sdma_supports_compression = info->sdma_ip_version >= SDMA_5_0 &&
+                                     info->family != CHIP_NAVI10 && info->family != CHIP_GFX1013;
 
    /* GFX6 supports IB2, but not chaining inside IB2. See waCpIb2ChainingUnsupported in PAL */
    info->can_chain_ib2 = info->gfx_level >= GFX7;
@@ -1230,10 +1222,11 @@ void ac_fill_feature_info(struct radeon_info *info, const struct drm_amdgpu_info
    /* AMDGPU always enables DCC compressed writes when a BO is moved back to
     * VRAM until .60.
     */
-   info->gfx12_supports_dcc_write_compress_disable = info->gfx_level >= GFX12 && info->drm_minor >= 60;
+   info->gfx12_supports_dcc_write_compress_disable =
+      info->gfx_level >= GFX12 && info->drm_minor >= 60;
 
-   info->has_image_opcodes = debug_get_bool_option("AMD_IMAGE_OPCODES",
-                                                   info->has_graphics || info->family < CHIP_GFX940);
+   info->has_image_opcodes =
+      debug_get_bool_option("AMD_IMAGE_OPCODES", info->has_graphics || info->family < CHIP_GFX940);
 
    /* WARNING: Register shadowing decreases performance by up to 50% on GFX11 with current FW. */
    info->has_kernelq_reg_shadowing = device_info->ids_flags & AMDGPU_IDS_FLAGS_PREEMPTION &&
@@ -1253,7 +1246,8 @@ void ac_fill_feature_info(struct radeon_info *info, const struct drm_amdgpu_info
    info->has_vm_timeline_syncobj_out = info->drm_minor >= 64;
 }
 
-void ac_fill_hw_info(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info)
+void
+ac_fill_hw_info(struct radeon_info *info, const struct drm_amdgpu_info_device *device_info)
 {
    /* convert the shader/memory clocks from KHz to MHz */
    info->max_gpu_freq_mhz = device_info->max_engine_clock / 1000;
@@ -1363,8 +1357,8 @@ void ac_fill_hw_info(struct radeon_info *info, const struct drm_amdgpu_info_devi
    }
 
    info->num_rb = util_bitcount64(info->enabled_rb_mask);
-   info->tcc_rb_non_coherent = info->gfx_level < GFX12 &&
-                               !util_is_power_of_two_or_zero(info->num_tcc_blocks);
+   info->tcc_rb_non_coherent =
+      info->gfx_level < GFX12 && !util_is_power_of_two_or_zero(info->num_tcc_blocks);
 
    info->gfx_ib_pad_with_type2 = info->gfx_level == GFX6;
 
@@ -1372,7 +1366,7 @@ void ac_fill_hw_info(struct radeon_info *info, const struct drm_amdgpu_info_devi
       /* With num_cu = 4 in gfx11 measured power for idle, video playback and observed
        * power savings, hence enable dcc with retile for gfx11 with num_cu >= 4.
        */
-       info->use_display_dcc_with_retile_blit = info->num_cu >= 4;
+      info->use_display_dcc_with_retile_blit = info->num_cu >= 4;
    } else if (info->gfx_level == GFX10_3) {
       /* Displayable DCC with retiling is known to increase power consumption on Raphael
        * and Mendocino, so disable it on the smallest APUs. We need a proof that
@@ -1436,7 +1430,8 @@ void ac_fill_hw_info(struct radeon_info *info, const struct drm_amdgpu_info_devi
    }
 }
 
-void ac_fill_tess_info(struct radeon_info *info)
+void
+ac_fill_tess_info(struct radeon_info *info)
 {
    /* This is the size of all TCS outputs in memory per workgroup.
     * Hawaii can't handle num_workgroups > 256 with 8K per workgroup, so use 4K.
@@ -1468,10 +1463,11 @@ void ac_fill_tess_info(struct radeon_info *info)
     */
    if (info->gfx_level >= GFX11) {
       max_workgroups_per_se = 256;
-   } else if (info->gfx_level >= GFX10 ||
-              info->family == CHIP_VEGA12 || info->family == CHIP_VEGA20) {
+   } else if (info->gfx_level >= GFX10 || info->family == CHIP_VEGA12 ||
+              info->family == CHIP_VEGA20) {
       max_workgroups_per_se = 128;
-   } else if (info->gfx_level >= GFX7 && info->family != CHIP_CARRIZO && info->family != CHIP_STONEY) {
+   } else if (info->gfx_level >= GFX7 && info->family != CHIP_CARRIZO &&
+              info->family != CHIP_STONEY) {
       max_workgroups_per_se = 127;
    } else {
       max_workgroups_per_se = 63;
@@ -1481,8 +1477,9 @@ void ac_fill_tess_info(struct radeon_info *info)
     * Note that the offchip allocation isn't deallocated until the corresponding TES waves finish.
     */
    unsigned num_offchip_wg_per_cu = 4;
-   unsigned num_workgroups_per_se = MIN2(num_offchip_wg_per_cu * info->max_good_cu_per_sa *
-                                         info->max_sa_per_se, max_workgroups_per_se);
+   unsigned num_workgroups_per_se =
+      MIN2(num_offchip_wg_per_cu * info->max_good_cu_per_sa * info->max_sa_per_se,
+           max_workgroups_per_se);
    unsigned num_workgroups = num_workgroups_per_se * info->max_se;
 
    if (info->gfx_level >= GFX11) {
@@ -1493,9 +1490,9 @@ void ac_fill_tess_info(struct radeon_info *info)
       info->hs_offchip_param = S_03093C_OFFCHIP_BUFFERING_GFX103(num_workgroups - 1) |
                                S_03093C_OFFCHIP_GRANULARITY_GFX103(max_hs_out_vram_dwords_enum);
    } else if (info->gfx_level >= GFX7) {
-      info->hs_offchip_param = S_03093C_OFFCHIP_BUFFERING_GFX7(num_workgroups -
-                                                               (info->gfx_level >= GFX8 ? 1 : 0)) |
-                               S_03093C_OFFCHIP_GRANULARITY_GFX7(max_hs_out_vram_dwords_enum);
+      info->hs_offchip_param =
+         S_03093C_OFFCHIP_BUFFERING_GFX7(num_workgroups - (info->gfx_level >= GFX8 ? 1 : 0)) |
+         S_03093C_OFFCHIP_GRANULARITY_GFX7(max_hs_out_vram_dwords_enum);
    } else {
       info->hs_offchip_param = S_0089B0_OFFCHIP_BUFFERING(num_workgroups) |
                                S_0089B0_OFFCHIP_GRANULARITY(max_hs_out_vram_dwords_enum);
@@ -1513,8 +1510,8 @@ void ac_fill_tess_info(struct radeon_info *info)
 }
 
 bool
-ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
-                  bool require_pci_bus_info, bool compiler_compat_mode)
+ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info, bool require_pci_bus_info,
+                  bool compiler_compat_mode)
 {
    struct amdgpu_gpu_info amdinfo;
    struct drm_amdgpu_info_device device_info = {0};
@@ -1547,10 +1544,11 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
    info->is_amdgpu = true;
 
    if (info->drm_minor < AC_AMDGPU_DRM_MINOR) {
-      fprintf(stderr, "amdgpu: DRM version is %u.%u.%u, but this driver is "
-                      "only compatible with %u.%u.0 (kernel 6.11.2+) or later.\n",
-              info->drm_major, info->drm_minor, info->drm_patchlevel,
-              AC_AMDGPU_DRM_MAJOR, AC_AMDGPU_DRM_MINOR);
+      fprintf(stderr,
+              "amdgpu: DRM version is %u.%u.%u, but this driver is "
+              "only compatible with %u.%u.0 (kernel 6.11.2+) or later.\n",
+              info->drm_major, info->drm_minor, info->drm_patchlevel, AC_AMDGPU_DRM_MAJOR,
+              AC_AMDGPU_DRM_MINOR);
       return false;
    }
 
@@ -1576,8 +1574,9 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
 
    /* Incomplete userq syncobj timeline support until .65 */
    if (info->userq_ip_mask && info->drm_minor < 65) {
-      fprintf(stderr, "amdgpu: DRM version is %u.%u.%u, but userq support "
-                      "requires 3.65.0 or later.\n",
+      fprintf(stderr,
+              "amdgpu: DRM version is %u.%u.%u, but userq support "
+              "requires 3.65.0 or later.\n",
               info->drm_major, info->drm_minor, info->drm_patchlevel);
       return false;
    }
@@ -1618,7 +1617,8 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
    }
 
    if (info->ip[AMD_IP_VCN_DEC].num_queues || info->ip[AMD_IP_VCN_UNIFIED].num_queues) {
-      r = ac_drm_query_firmware_version(dev, AMDGPU_INFO_FW_VCN, 0, 0, &vidip_fw_version, &vidip_fw_feature);
+      r = ac_drm_query_firmware_version(dev, AMDGPU_INFO_FW_VCN, 0, 0, &vidip_fw_version,
+                                        &vidip_fw_feature);
       if (r) {
          fprintf(stderr, "amdgpu: ac_drm_query_firmware_version(vcn) failed.\n");
          return false;
@@ -1630,7 +1630,8 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
       }
    } else {
       if (info->ip[AMD_IP_VCE].num_queues) {
-         r = ac_drm_query_firmware_version(dev, AMDGPU_INFO_FW_VCE, 0, 0, &vidip_fw_version, &vidip_fw_feature);
+         r = ac_drm_query_firmware_version(dev, AMDGPU_INFO_FW_VCE, 0, 0, &vidip_fw_version,
+                                           &vidip_fw_feature);
          if (r) {
             fprintf(stderr, "amdgpu: ac_drm_query_firmware_version(vce) failed.\n");
             return false;
@@ -1639,7 +1640,8 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
       }
 
       if (info->ip[AMD_IP_UVD].num_queues) {
-         r = ac_drm_query_firmware_version(dev, AMDGPU_INFO_FW_UVD, 0, 0, &vidip_fw_version, &vidip_fw_feature);
+         r = ac_drm_query_firmware_version(dev, AMDGPU_INFO_FW_UVD, 0, 0, &vidip_fw_version,
+                                           &vidip_fw_feature);
          if (r) {
             fprintf(stderr, "amdgpu: ac_drm_query_firmware_version(uvd) failed.\n");
             return false;
@@ -1675,7 +1677,8 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
       return false;
 
    const char *marketing_name = ac_drm_get_marketing_name(dev);
-   strncpy(info->marketing_name, marketing_name ? marketing_name : "AMD Unknown", sizeof(info->marketing_name));
+   strncpy(info->marketing_name, marketing_name ? marketing_name : "AMD Unknown",
+           sizeof(info->marketing_name));
 
    ac_fill_memory_info(info, &device_info, &meminfo);
 
@@ -1701,8 +1704,8 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
    /* BIG_PAGE is supported since gfx10.3 and requires VRAM. VRAM is only guaranteed
     * with AMDGPU_GEM_CREATE_DISCARDABLE.
     */
-   info->discardable_allows_big_page = info->gfx_level >= GFX10_3 && info->gfx_level < GFX12 &&
-                                       info->has_dedicated_vram;
+   info->discardable_allows_big_page =
+      info->gfx_level >= GFX10_3 && info->gfx_level < GFX12 && info->has_dedicated_vram;
 
    /* Compute the scratch WAVESIZE granularity in bytes. */
    info->scratch_wavesize_granularity_shift = info->gfx_level >= GFX11 ? 8 : 10;
@@ -1714,18 +1717,21 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
     * We can decrease the number to make it fit into the infinity cache.
     */
    const unsigned max_waves_per_tg = 32; /* 1024 threads in Wave32 */
-   info->max_scratch_waves = MAX2(32 * info->max_good_cu_per_sa * info->max_sa_per_se * info->num_se,
-                                  max_waves_per_tg);
-   info->has_scratch_base_registers = info->gfx_level >= GFX11 ||
-                                      (!info->has_graphics && info->family >= CHIP_GFX940);
-   info->max_gflops = (info->gfx_level >= GFX11 ? 256 : 128) * info->num_cu * info->max_gpu_freq_mhz / 1000;
-   info->memory_bandwidth_gbps = DIV_ROUND_UP(info->memory_freq_mhz_effective * info->memory_bus_width / 8, 1000);
+   info->max_scratch_waves =
+      MAX2(32 * info->max_good_cu_per_sa * info->max_sa_per_se * info->num_se, max_waves_per_tg);
+   info->has_scratch_base_registers =
+      info->gfx_level >= GFX11 || (!info->has_graphics && info->family >= CHIP_GFX940);
+   info->max_gflops =
+      (info->gfx_level >= GFX11 ? 256 : 128) * info->num_cu * info->max_gpu_freq_mhz / 1000;
+   info->memory_bandwidth_gbps =
+      DIV_ROUND_UP(info->memory_freq_mhz_effective * info->memory_bus_width / 8, 1000);
 
    info->pcie_gen = device_info.pcie_gen;
    info->pcie_num_lanes = device_info.pcie_num_lanes;
 
-   info->instr_prefetch_distance = !info->has_graphics && info->family >= CHIP_MI200 ? 16 :
-                                    info->gfx_level >= GFX10 ? 3 : 0;
+   info->instr_prefetch_distance = !info->has_graphics && info->family >= CHIP_MI200 ? 16
+                                   : info->gfx_level >= GFX10                        ? 3
+                                                                                     : 0;
 
    /* Source: https://en.wikipedia.org/wiki/PCI_Express#History_and_revisions */
    switch (info->pcie_gen) {
@@ -1757,8 +1763,8 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
     * It can be calculated according to the kernel source code as:
     * (ring->max_dw - emit_frame_size) / emit_ib_size
     */
-   r = ac_drm_query_info(dev, AMDGPU_INFO_MAX_IBS,
-                         sizeof(info->max_submitted_ibs), info->max_submitted_ibs);
+   r = ac_drm_query_info(dev, AMDGPU_INFO_MAX_IBS, sizeof(info->max_submitted_ibs),
+                         info->max_submitted_ibs);
    if (r) {
       /* When the number of IBs can't be queried from the kernel, we choose a
        * rough estimate that should work well (as of kernel 6.3).
@@ -1783,7 +1789,8 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
           * Without NGG culling:
           * - 1024 is the best for <=4 varyings, though longer GS waves may need more (see below).
           * - 1400 is in between (a tiny bit slower for <=4 varyings, faster for >=6 varyings).
-          * - 1900 is the best for >=6 varyings because smaller sizes are throttled by not enough space.
+          * - 1900 is the best for >=6 varyings because smaller sizes are throttled by not enough
+          * space.
           *
           * With NGG culling:
           * - 1024 is the worst because NGG culling has longer GS waves, so it needs more space to
@@ -1817,7 +1824,7 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
       } else if (info->gfx_level >= GFX12) {
          num_prim_exports = 2046; /* also includes gs_alloc_req */
          num_pos_exports = 8192;
-         assert(num_pos_exports % 2 == 0); /* must be even for 64B alignment on GFX12 */
+         assert(num_pos_exports % 2 == 0);  /* must be even for 64B alignment on GFX12 */
          assert(num_prim_exports % 2 == 0); /* must be even for 64B alignment on GFX12 */
          info->pos_prim_ring_unit_size = 32;
       }
@@ -1883,8 +1890,8 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
    if (info->gfx_level >= GFX9) {
       info->se_tile_repeat = 32 * info->max_se;
    } else {
-      ac_get_raster_config(info, &info->pa_sc_raster_config,
-                           &info->pa_sc_raster_config_1, &info->se_tile_repeat);
+      ac_get_raster_config(info, &info->pa_sc_raster_config, &info->pa_sc_raster_config_1,
+                           &info->se_tile_repeat);
    }
 
    if (info->compiler_info.has_smem_with_null_prt_bug) {
@@ -1892,9 +1899,12 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
        * "LOW" or "HIGH" address space. This is needed to implement the SMEM
        * with NULL PRT workaround.
        */
-      r = ac_drm_query_sw_info(dev, amdgpu_sw_info_address_prt_wa_control_bit, &info->address_prt_wa_control_bit);
+      r = ac_drm_query_sw_info(dev, amdgpu_sw_info_address_prt_wa_control_bit,
+                               &info->address_prt_wa_control_bit);
       if (r) {
-         fprintf(stderr, "amdgpu: amdgpu_query_sw_info(amdgpu_sw_info_address_prt_wa_control_bit) failed.\n");
+         fprintf(
+            stderr,
+            "amdgpu: amdgpu_query_sw_info(amdgpu_sw_info_address_prt_wa_control_bit) failed.\n");
          return false;
       }
 
@@ -1940,7 +1950,8 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
    return true;
 }
 
-void ac_compute_driver_uuid(char *uuid, size_t size)
+void
+ac_compute_driver_uuid(char *uuid, size_t size)
 {
    char amd_uuid[] = "AMD-MESA-DRV";
 
@@ -1950,7 +1961,8 @@ void ac_compute_driver_uuid(char *uuid, size_t size)
    strncpy(uuid, amd_uuid, size);
 }
 
-void ac_compute_device_uuid(const struct radeon_info *info, char *uuid, size_t size)
+void
+ac_compute_device_uuid(const struct radeon_info *info, char *uuid, size_t size)
 {
    uint32_t *uint_uuid = (uint32_t *)uuid;
 
@@ -1963,8 +1975,7 @@ void ac_compute_device_uuid(const struct radeon_info *info, char *uuid, size_t s
     * */
    memset(uuid, 0, size);
    if (!info->pci.valid) {
-      fprintf(stderr,
-              "ac_compute_device_uuid's output is based on invalid pci bus info.\n");
+      fprintf(stderr, "ac_compute_device_uuid's output is based on invalid pci bus info.\n");
    }
    uint_uuid[0] = info->pci.domain;
    uint_uuid[1] = info->pci.bus;
@@ -1972,8 +1983,8 @@ void ac_compute_device_uuid(const struct radeon_info *info, char *uuid, size_t s
    uint_uuid[3] = info->pci.func;
 }
 
-static void ac_print_gpu_modifiers(FILE *f, const struct radeon_info *const info,
-                                   const enum pipe_format format)
+static void
+ac_print_gpu_modifiers(FILE *f, const struct radeon_info *const info, const enum pipe_format format)
 {
    const uint32_t bpp = util_format_get_blocksizebits(format);
    struct ac_modifier_options modifier_options = {
@@ -1984,8 +1995,7 @@ static void ac_print_gpu_modifiers(FILE *f, const struct radeon_info *const info
    unsigned modifier_count = ARRAY_SIZE(modifiers);
 
    /* Get the number of modifiers. */
-   if (ac_get_supported_modifiers(info, &modifier_options, format,
-                                  &modifier_count, modifiers)) {
+   if (ac_get_supported_modifiers(info, &modifier_options, format, &modifier_count, modifiers)) {
       if (modifier_count)
          fprintf(f, "Modifiers (%u bpp):\n", bpp);
 
@@ -1998,7 +2008,8 @@ static void ac_print_gpu_modifiers(FILE *f, const struct radeon_info *const info
    }
 }
 
-void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
+void
+ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
 {
    fprintf(f, "Device info:\n");
    fprintf(f, "    name = %s\n", ac_get_family_name(info->family));
@@ -2036,8 +2047,7 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
       fprintf(f, "    l3_cache_size = %i MB\n", info->l3_cache_size_mb);
 
    fprintf(f, "    memory_channels = %u (TCC blocks)\n", info->num_tcc_blocks);
-   fprintf(f, "    memory_size = %u GB (%u MB)\n",
-           DIV_ROUND_UP(info->vram_size_kb, (1024 * 1024)),
+   fprintf(f, "    memory_size = %u GB (%u MB)\n", DIV_ROUND_UP(info->vram_size_kb, (1024 * 1024)),
            DIV_ROUND_UP(info->vram_size_kb, 1024));
    fprintf(f, "    memory_freq = %u GHz\n", DIV_ROUND_UP(info->memory_freq_mhz_effective, 1000));
    fprintf(f, "    memory_bus_width = %u bits\n", info->memory_bus_width);
@@ -2050,16 +2060,15 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
    for (unsigned i = 0; i < AMD_NUM_IP_TYPES; i++) {
       if (info->ip[i].num_queues) {
          fprintf(f, "    IP %-7s %2u.%u \tqueues:%u \talign:%u \tpad_dw:0x%x\n",
-                 ac_get_ip_type_string(info, i),
-                 info->ip[i].ver_major, info->ip[i].ver_minor, info->ip[i].num_queues,
-                 info->ip[i].ib_alignment, info->ip[i].ib_pad_dw_mask);
+                 ac_get_ip_type_string(info, i), info->ip[i].ver_major, info->ip[i].ver_minor,
+                 info->ip[i].num_queues, info->ip[i].ib_alignment, info->ip[i].ib_pad_dw_mask);
       }
    }
 
    fprintf(f, "Identification:\n");
    if (info->pci.valid)
-      fprintf(f, "    pci (domain:bus:dev.func): %04x:%02x:%02x.%x\n", info->pci.domain, info->pci.bus,
-              info->pci.dev, info->pci.func);
+      fprintf(f, "    pci (domain:bus:dev.func): %04x:%02x:%02x.%x\n", info->pci.domain,
+              info->pci.bus, info->pci.dev, info->pci.func);
    else
       fprintf(f, "    pci (domain:bus:dev.func): unknown\n");
    fprintf(f, "    pci_id = 0x%x\n", info->pci_id);
@@ -2082,9 +2091,12 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
    fprintf(f, "    cpdma_prefetch_writes_memory = %u\n", info->cpdma_prefetch_writes_memory);
    fprintf(f, "    has_gfx9_scissor_bug = %i\n", info->has_gfx9_scissor_bug);
    fprintf(f, "    has_htile_stencil_mipmap_bug = %i\n", info->has_htile_stencil_mipmap_bug);
-   fprintf(f, "    has_htile_tc_z_clear_bug_without_stencil = %i\n", info->has_htile_tc_z_clear_bug_without_stencil);
-   fprintf(f, "    has_htile_tc_z_clear_bug_with_stencil = %i\n", info->has_htile_tc_z_clear_bug_with_stencil);
-   fprintf(f, "    has_small_prim_filter_sample_loc_bug = %i\n", info->has_small_prim_filter_sample_loc_bug);
+   fprintf(f, "    has_htile_tc_z_clear_bug_without_stencil = %i\n",
+           info->has_htile_tc_z_clear_bug_without_stencil);
+   fprintf(f, "    has_htile_tc_z_clear_bug_with_stencil = %i\n",
+           info->has_htile_tc_z_clear_bug_with_stencil);
+   fprintf(f, "    has_small_prim_filter_sample_loc_bug = %i\n",
+           info->has_small_prim_filter_sample_loc_bug);
    fprintf(f, "    has_pops_missed_overlap_bug = %i\n", info->has_pops_missed_overlap_bug);
    fprintf(f, "    has_32bit_predication = %i\n", info->has_32bit_predication);
    fprintf(f, "    has_image_opcodes = %i\n", info->has_image_opcodes);
@@ -2101,12 +2113,14 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
    fprintf(f, "    has_set_uconfig_pairs = %i\n", info->has_set_uconfig_pairs);
    fprintf(f, "    has_smem_partial_oob_access_bug = %i\n", info->has_smem_partial_oob_access_bug);
    fprintf(f, "    has_out_of_order_uncached_l2 = %i\n", info->has_out_of_order_uncached_l2);
-   fprintf(f, "    has_cp_dma_unaligned_copy_perf_issue = %i\n", info->has_cp_dma_unaligned_copy_perf_issue);
+   fprintf(f, "    has_cp_dma_unaligned_copy_perf_issue = %i\n",
+           info->has_cp_dma_unaligned_copy_perf_issue);
 
    if (info->gfx_level < GFX12) {
       fprintf(f, "Display features:\n");
       fprintf(f, "    use_display_dcc_unaligned = %u\n", info->use_display_dcc_unaligned);
-      fprintf(f, "    use_display_dcc_with_retile_blit = %u\n", info->use_display_dcc_with_retile_blit);
+      fprintf(f, "    use_display_dcc_with_retile_blit = %u\n",
+              info->use_display_dcc_with_retile_blit);
    }
 
    fprintf(f, "Memory info:\n");
@@ -2129,9 +2143,11 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
    fprintf(f, "    max_tcc_blocks = %i\n", info->max_tcc_blocks);
    fprintf(f, "    tcc_cache_line_size = %u\n", info->tcc_cache_line_size);
    fprintf(f, "    tcc_rb_non_coherent = %u\n", info->tcc_rb_non_coherent);
-   fprintf(f, "    cp_sdma_ge_use_system_memory_scope = %u\n", info->cp_sdma_ge_use_system_memory_scope);
+   fprintf(f, "    cp_sdma_ge_use_system_memory_scope = %u\n",
+           info->cp_sdma_ge_use_system_memory_scope);
    fprintf(f, "    pc_lines = %u\n", info->pc_lines);
-   fprintf(f, "    lds_alloc_granularity = %i\n", ac_shader_get_lds_alloc_granularity(info->gfx_level));
+   fprintf(f, "    lds_alloc_granularity = %i\n",
+           ac_shader_get_lds_alloc_granularity(info->gfx_level));
    fprintf(f, "    max_memory_clock = %i MHz\n", info->memory_freq_mhz);
 
    fprintf(f, "CP info:\n");
@@ -2257,27 +2273,35 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
    fprintf(f, "    has_mad32 = %i\n", info->compiler_info.has_mad32);
    fprintf(f, "    has_packed_math_16bit = %i\n", info->compiler_info.has_packed_math_16bit);
    fprintf(f, "    has_unpacked_d16 = %i\n", info->compiler_info.has_unpacked_d16);
-   fprintf(f, "    has_accelerated_dot_product = %i\n", info->compiler_info.has_accelerated_dot_product);
-   fprintf(f, "    has_image_bvh_intersect_ray = %i\n", info->compiler_info.has_image_bvh_intersect_ray);
+   fprintf(f, "    has_accelerated_dot_product = %i\n",
+           info->compiler_info.has_accelerated_dot_product);
+   fprintf(f, "    has_image_bvh_intersect_ray = %i\n",
+           info->compiler_info.has_image_bvh_intersect_ray);
    fprintf(f, "    has_ngg_passthru_no_msg = %i\n", info->compiler_info.has_ngg_passthru_no_msg);
-   fprintf(f, "    local_invocation_ids_packed = %i\n", info->compiler_info.local_invocation_ids_packed);
-   fprintf(f, "    has_3d_cube_border_color_mipmap = %i\n", info->compiler_info.has_3d_cube_border_color_mipmap);
+   fprintf(f, "    local_invocation_ids_packed = %i\n",
+           info->compiler_info.local_invocation_ids_packed);
+   fprintf(f, "    has_3d_cube_border_color_mipmap = %i\n",
+           info->compiler_info.has_3d_cube_border_color_mipmap);
    fprintf(f, "    conformant_trunc_coord = %i\n", info->compiler_info.conformant_trunc_coord);
    fprintf(f, "    has_attr_ring = %i\n", info->compiler_info.has_attr_ring);
    fprintf(f, "    smaller_tcs_workgroups = %i\n", info->compiler_info.smaller_tcs_workgroups);
    fprintf(f, "    has_gfx6_mrt_export_bug = %i\n", info->compiler_info.has_gfx6_mrt_export_bug);
    fprintf(f, "    has_lbpw_tcs_wg_bug = %i\n", info->compiler_info.has_lbpw_tcs_wg_bug);
-   fprintf(f, "    has_vtx_format_alpha_adjust_bug = %i\n", info->compiler_info.has_vtx_format_alpha_adjust_bug);
+   fprintf(f, "    has_vtx_format_alpha_adjust_bug = %i\n",
+           info->compiler_info.has_vtx_format_alpha_adjust_bug);
    fprintf(f, "    has_smem_oob_access_bug = %i\n", info->compiler_info.has_smem_oob_access_bug);
    fprintf(f, "    has_image_load_dcc_bug = %i\n", info->compiler_info.has_image_load_dcc_bug);
    fprintf(f, "    has_ls_vgpr_init_bug = %i\n", info->compiler_info.has_ls_vgpr_init_bug);
-   fprintf(f, "    has_cb_lt16bit_int_clamp_bug = %i\n", info->compiler_info.has_cb_lt16bit_int_clamp_bug);
+   fprintf(f, "    has_cb_lt16bit_int_clamp_bug = %i\n",
+           info->compiler_info.has_cb_lt16bit_int_clamp_bug);
    fprintf(f, "    has_vrs_frag_pos_z_bug = %i\n", info->compiler_info.has_vrs_frag_pos_z_bug);
    fprintf(f, "    has_ngg_fully_culled_bug = %i\n", info->compiler_info.has_ngg_fully_culled_bug);
    fprintf(f, "    has_attr_ring_wait_bug = %i\n", info->compiler_info.has_attr_ring_wait_bug);
-   fprintf(f, "    has_primid_instancing_bug = %i\n", info->compiler_info.has_primid_instancing_bug);
+   fprintf(f, "    has_primid_instancing_bug = %i\n",
+           info->compiler_info.has_primid_instancing_bug);
    fprintf(f, "    has_cs_regalloc_hang_bug = %i\n", info->compiler_info.has_cs_regalloc_hang_bug);
-   fprintf(f, "    has_smem_with_null_prt_bug = %i\n", info->compiler_info.has_smem_with_null_prt_bug);
+   fprintf(f, "    has_smem_with_null_prt_bug = %i\n",
+           info->compiler_info.has_smem_with_null_prt_bug);
    fprintf(f, "    has_vrs_ds_export_bug = %i\n", info->compiler_info.has_vrs_ds_export_bug);
 
    fprintf(f, "Ring info:\n");
@@ -2285,15 +2309,19 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
       fprintf(f, "    attribute_ring_size_per_se = %u KB\n",
               DIV_ROUND_UP(info->attribute_ring_size_per_se, 1024));
       if (info->gfx_level >= GFX12) {
-         fprintf(f, "    pos_ring_size_per_se = %u KB\n", DIV_ROUND_UP(info->pos_ring_size_per_se, 1024));
-         fprintf(f, "    prim_ring_size_per_se = %u KB\n", DIV_ROUND_UP(info->prim_ring_size_per_se, 1024));
+         fprintf(f, "    pos_ring_size_per_se = %u KB\n",
+                 DIV_ROUND_UP(info->pos_ring_size_per_se, 1024));
+         fprintf(f, "    prim_ring_size_per_se = %u KB\n",
+                 DIV_ROUND_UP(info->prim_ring_size_per_se, 1024));
       }
       fprintf(f, "    total_attribute_pos_prim_ring_size = %u KB\n",
               DIV_ROUND_UP(info->total_attribute_pos_prim_ring_size, 1024));
    }
    fprintf(f, "    hs_offchip_workgroup_size = %u B\n", info->hs_offchip_workgroup_dw_size * 4);
-   fprintf(f, "    tess_factor_ring_size = %u KB\n", DIV_ROUND_UP(info->tess_factor_ring_size, 1024));
-   fprintf(f, "    tess_offchip_ring_size = %u KB\n", DIV_ROUND_UP(info->tess_offchip_ring_size, 1024));
+   fprintf(f, "    tess_factor_ring_size = %u KB\n",
+           DIV_ROUND_UP(info->tess_factor_ring_size, 1024));
+   fprintf(f, "    tess_offchip_ring_size = %u KB\n",
+           DIV_ROUND_UP(info->tess_offchip_ring_size, 1024));
    fprintf(f, "Render backend info:\n");
    fprintf(f, "    pa_sc_tile_steering_override = 0x%x\n", info->pa_sc_tile_steering_override);
    fprintf(f, "    max_render_backends = %i\n", info->max_render_backends);
@@ -2334,7 +2362,8 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
               G_0098F8_MULTI_GPU_TILE_SIZE(info->gb_addr_config));
       fprintf(f, "    num_rb_per_se = %u\n", 1 << G_0098F8_NUM_RB_PER_SE(info->gb_addr_config));
       fprintf(f, "    row_size = %u\n", 1024 << G_0098F8_ROW_SIZE(info->gb_addr_config));
-      fprintf(f, "    num_lower_pipes = %u (raw)\n", G_0098F8_NUM_LOWER_PIPES(info->gb_addr_config));
+      fprintf(f, "    num_lower_pipes = %u (raw)\n",
+              G_0098F8_NUM_LOWER_PIPES(info->gb_addr_config));
       fprintf(f, "    se_enable = %u (raw)\n", G_0098F8_SE_ENABLE(info->gb_addr_config));
    } else {
       fprintf(f, "    num_pipes = %u\n", 1 << G_0098F8_NUM_PIPES(info->gb_addr_config));
@@ -2350,7 +2379,8 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
       fprintf(f, "    multi_gpu_tile_size = %u (raw)\n",
               G_0098F8_MULTI_GPU_TILE_SIZE(info->gb_addr_config));
       fprintf(f, "    row_size = %u\n", 1024 << G_0098F8_ROW_SIZE(info->gb_addr_config));
-      fprintf(f, "    num_lower_pipes = %u (raw)\n", G_0098F8_NUM_LOWER_PIPES(info->gb_addr_config));
+      fprintf(f, "    num_lower_pipes = %u (raw)\n",
+              G_0098F8_NUM_LOWER_PIPES(info->gb_addr_config));
    }
 
    ac_print_gpu_modifiers(f, info, PIPE_FORMAT_R8G8_UNORM);
@@ -2358,7 +2388,8 @@ void ac_print_gpu_info(FILE *f, const struct radeon_info *info, int fd)
    ac_print_gpu_modifiers(f, info, PIPE_FORMAT_R16G16B16A16_UNORM);
 }
 
-int ac_get_gs_table_depth(enum amd_gfx_level gfx_level, enum radeon_family family)
+int
+ac_get_gs_table_depth(enum amd_gfx_level gfx_level, enum radeon_family family)
 {
    if (gfx_level >= GFX9)
       return -1;
@@ -2389,8 +2420,9 @@ int ac_get_gs_table_depth(enum amd_gfx_level gfx_level, enum radeon_family famil
    }
 }
 
-void ac_get_raster_config(const struct radeon_info *info, uint32_t *raster_config_p,
-                          uint32_t *raster_config_1_p, uint32_t *se_tile_repeat_p)
+void
+ac_get_raster_config(const struct radeon_info *info, uint32_t *raster_config_p,
+                     uint32_t *raster_config_1_p, uint32_t *se_tile_repeat_p)
 {
    unsigned raster_config, raster_config_1, se_tile_repeat;
 
@@ -2478,8 +2510,9 @@ void ac_get_raster_config(const struct radeon_info *info, uint32_t *raster_confi
       *se_tile_repeat_p = se_tile_repeat;
 }
 
-void ac_get_harvested_configs(const struct radeon_info *info, unsigned raster_config,
-                              unsigned *cik_raster_config_1_p, unsigned *raster_config_se)
+void
+ac_get_harvested_configs(const struct radeon_info *info, unsigned raster_config,
+                         unsigned *cik_raster_config_1_p, unsigned *raster_config_se)
 {
    unsigned sh_per_se = MAX2(info->max_sa_per_se, 1);
    unsigned num_se = MAX2(info->max_se, 1);
@@ -2611,7 +2644,8 @@ ac_get_compute_resource_limits(const struct radeon_info *info, unsigned waves_pe
    return compute_resource_limits;
 }
 
-static uint16_t get_task_num_entries(enum radeon_family fam)
+static uint16_t
+get_task_num_entries(enum radeon_family fam)
 {
    /* Number of task shader ring entries. Needs to be a power of two.
     * Use a low number on smaller chips so we don't waste space,
@@ -2694,7 +2728,8 @@ ac_get_task_info(const struct radeon_info *info, struct ac_task_info *task_info)
    ac_get_task_info_layout(num_entries, payload_entry_size, task_info);
 }
 
-uint32_t ac_memory_ops_per_clock(uint32_t vram_type)
+uint32_t
+ac_memory_ops_per_clock(uint32_t vram_type)
 {
    switch (vram_type) {
    case AMDGPU_VRAM_TYPE_UNKNOWN:
@@ -2707,7 +2742,7 @@ uint32_t ac_memory_ops_per_clock(uint32_t vram_type)
    case AMDGPU_VRAM_TYPE_GDDR1:
    case AMDGPU_VRAM_TYPE_GDDR3: /* last in low-end Evergreen */
    case AMDGPU_VRAM_TYPE_GDDR4: /* last in R7xx, not used much */
-   case AMDGPU_VRAM_TYPE_HBM: /* same for HBM2 and HBM3 */
+   case AMDGPU_VRAM_TYPE_HBM:   /* same for HBM2 and HBM3 */
    case AMDGPU_VRAM_TYPE_HBM3E:
    case AMDGPU_VRAM_TYPE_HBM4: /* higher throughput is due to a wider bus */
       return 2;
@@ -2720,7 +2755,8 @@ uint32_t ac_memory_ops_per_clock(uint32_t vram_type)
    }
 }
 
-uint32_t ac_gfx103_get_cu_mask_ps(const struct radeon_info *info)
+uint32_t
+ac_gfx103_get_cu_mask_ps(const struct radeon_info *info)
 {
    /* It's wasteful to enable all CUs for PS if shader arrays have a different
     * number of CUs. The reason is that the hardware sends the same number of PS
@@ -2732,7 +2768,8 @@ uint32_t ac_gfx103_get_cu_mask_ps(const struct radeon_info *info)
    return BITFIELD_MASK(info->min_good_cu_per_sa);
 }
 
-bool ac_se_is_disabled(const struct radeon_info *info, unsigned se)
+bool
+ac_se_is_disabled(const struct radeon_info *info, unsigned se)
 {
    /* No active CU on the SE means it is disabled. */
    return info->cu_mask[se][0] == 0;

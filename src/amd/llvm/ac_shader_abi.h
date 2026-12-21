@@ -7,9 +7,9 @@
 #ifndef AC_SHADER_ABI_H
 #define AC_SHADER_ABI_H
 
-#include "ac_shader_util.h"
 #include "compiler/shader_enums.h"
 #include <llvm-c/Core.h>
+#include "ac_shader_util.h"
 
 #include <assert.h>
 
@@ -38,7 +38,8 @@ struct ac_shader_abi {
     * \param write whether buffer contents will be written
     * \param non_uniform whether the buffer descriptor is not assumed to be uniform
     */
-   LLVMValueRef (*load_ssbo)(struct ac_shader_abi *abi, LLVMValueRef buffer, bool write, bool non_uniform);
+   LLVMValueRef (*load_ssbo)(struct ac_shader_abi *abi, LLVMValueRef buffer, bool write,
+                             bool non_uniform);
 
    /**
     * Load a descriptor associated to a sampler.

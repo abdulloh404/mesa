@@ -16,12 +16,11 @@
 #define SI_GS_PER_ES 128
 
 static void
-gfx6_init_compute_preamble_state(const struct ac_preamble_state *state,
-                                 struct ac_pm4_state *pm4)
+gfx6_init_compute_preamble_state(const struct ac_preamble_state *state, struct ac_pm4_state *pm4)
 {
    const struct radeon_info *info = pm4->info;
-   const uint32_t compute_cu_en = S_00B858_SH0_CU_EN(info->spi_cu_en) |
-                                  S_00B858_SH1_CU_EN(info->spi_cu_en);
+   const uint32_t compute_cu_en =
+      S_00B858_SH0_CU_EN(info->spi_cu_en) | S_00B858_SH1_CU_EN(info->spi_cu_en);
 
    ac_pm4_set_reg(pm4, R_00B834_COMPUTE_PGM_HI, S_00B834_DATA(info->address32_hi >> 8));
 
@@ -49,17 +48,17 @@ gfx6_init_compute_preamble_state(const struct ac_preamble_state *state,
 }
 
 static void
-gfx10_init_compute_preamble_state(const struct ac_preamble_state *state,
-                                  struct ac_pm4_state *pm4)
+gfx10_init_compute_preamble_state(const struct ac_preamble_state *state, struct ac_pm4_state *pm4)
 {
    const struct radeon_info *info = pm4->info;
-   const uint32_t compute_cu_en = S_00B858_SH0_CU_EN(info->spi_cu_en) |
-                                  S_00B858_SH1_CU_EN(info->spi_cu_en);
+   const uint32_t compute_cu_en =
+      S_00B858_SH0_CU_EN(info->spi_cu_en) | S_00B858_SH1_CU_EN(info->spi_cu_en);
 
    if (info->gfx_level < GFX11)
       ac_pm4_set_reg(pm4, R_0301EC_CP_COHER_START_DELAY, 0x20);
    ac_pm4_set_reg(pm4, R_030E00_TA_CS_BC_BASE_ADDR, state->border_color_va >> 8);
-   ac_pm4_set_reg(pm4, R_030E04_TA_CS_BC_BASE_ADDR_HI, S_030E04_ADDRESS(state->border_color_va >> 40));
+   ac_pm4_set_reg(pm4, R_030E04_TA_CS_BC_BASE_ADDR_HI,
+                  S_030E04_ADDRESS(state->border_color_va >> 40));
 
    ac_pm4_set_reg(pm4, R_00B834_COMPUTE_PGM_HI, S_00B834_DATA(info->address32_hi >> 8));
 
@@ -93,16 +92,16 @@ gfx10_init_compute_preamble_state(const struct ac_preamble_state *state,
 }
 
 static void
-gfx13_init_compute_preamble_state(const struct ac_preamble_state *state,
-                                  struct ac_pm4_state *pm4)
+gfx13_init_compute_preamble_state(const struct ac_preamble_state *state, struct ac_pm4_state *pm4)
 {
    const struct radeon_info *info = pm4->info;
-   const uint32_t compute_cu_en = S_00B858_SH0_CU_EN(info->spi_cu_en) |
-                                  S_00B858_SH1_CU_EN(info->spi_cu_en);
+   const uint32_t compute_cu_en =
+      S_00B858_SH0_CU_EN(info->spi_cu_en) | S_00B858_SH1_CU_EN(info->spi_cu_en);
    const uint32_t num_se = info->max_se;
 
    ac_pm4_set_reg(pm4, R_030E00_TA_CS_BC_BASE_ADDR, state->border_color_va >> 8);
-   ac_pm4_set_reg(pm4, R_030E04_TA_CS_BC_BASE_ADDR_HI, S_030E04_ADDRESS(state->border_color_va >> 40));
+   ac_pm4_set_reg(pm4, R_030E04_TA_CS_BC_BASE_ADDR_HI,
+                  S_030E04_ADDRESS(state->border_color_va >> 40));
 
    ac_pm4_set_reg(pm4, R_00B82C_COMPUTE_PERFCOUNT_ENABLE, 0);
    ac_pm4_set_reg(pm4, R_00B834_COMPUTE_PGM_HI, S_00B834_DATA(info->address32_hi >> 8));
@@ -128,16 +127,16 @@ gfx13_init_compute_preamble_state(const struct ac_preamble_state *state,
 }
 
 static void
-gfx12_init_compute_preamble_state(const struct ac_preamble_state *state,
-                                  struct ac_pm4_state *pm4)
+gfx12_init_compute_preamble_state(const struct ac_preamble_state *state, struct ac_pm4_state *pm4)
 {
    const struct radeon_info *info = pm4->info;
-   const uint32_t compute_cu_en = S_00B858_SH0_CU_EN(info->spi_cu_en) |
-                                  S_00B858_SH1_CU_EN(info->spi_cu_en);
+   const uint32_t compute_cu_en =
+      S_00B858_SH0_CU_EN(info->spi_cu_en) | S_00B858_SH1_CU_EN(info->spi_cu_en);
    const uint32_t num_se = info->max_se;
 
    ac_pm4_set_reg(pm4, R_030E00_TA_CS_BC_BASE_ADDR, state->border_color_va >> 8);
-   ac_pm4_set_reg(pm4, R_030E04_TA_CS_BC_BASE_ADDR_HI, S_030E04_ADDRESS(state->border_color_va >> 40));
+   ac_pm4_set_reg(pm4, R_030E04_TA_CS_BC_BASE_ADDR_HI,
+                  S_030E04_ADDRESS(state->border_color_va >> 40));
 
    ac_pm4_set_reg(pm4, R_00B82C_COMPUTE_PERFCOUNT_ENABLE, 0);
    ac_pm4_set_reg(pm4, R_00B834_COMPUTE_PGM_HI, S_00B834_DATA(info->address32_hi >> 8));
@@ -160,12 +159,11 @@ gfx12_init_compute_preamble_state(const struct ac_preamble_state *state,
 }
 
 static void
-cdna_init_compute_preamble_state(const struct ac_preamble_state *state,
-                                  struct ac_pm4_state *pm4)
+cdna_init_compute_preamble_state(const struct ac_preamble_state *state, struct ac_pm4_state *pm4)
 {
    const struct radeon_info *info = pm4->info;
-   const uint32_t compute_cu_en = S_00B858_SH0_CU_EN(info->spi_cu_en) |
-                                  S_00B858_SH1_CU_EN(info->spi_cu_en);
+   const uint32_t compute_cu_en =
+      S_00B858_SH0_CU_EN(info->spi_cu_en) | S_00B858_SH1_CU_EN(info->spi_cu_en);
 
    /* Compute registers. */
    /* Disable profiling on compute chips. */
@@ -198,8 +196,7 @@ cdna_init_compute_preamble_state(const struct ac_preamble_state *state,
 }
 
 void
-ac_init_compute_preamble_state(const struct ac_preamble_state *state,
-                               struct ac_pm4_state *pm4)
+ac_init_compute_preamble_state(const struct ac_preamble_state *state, struct ac_pm4_state *pm4)
 {
    const struct radeon_info *info = pm4->info;
 
@@ -274,8 +271,7 @@ ac_emit_raster_config(const struct radeon_info *info, struct ac_pm4_state *pm4)
 }
 
 static void
-gfx6_init_graphics_preamble_state(const struct ac_preamble_state *state,
-                                  struct ac_pm4_state *pm4)
+gfx6_init_graphics_preamble_state(const struct ac_preamble_state *state, struct ac_pm4_state *pm4)
 {
    const struct radeon_info *info = pm4->info;
 
@@ -302,7 +298,8 @@ gfx6_init_graphics_preamble_state(const struct ac_preamble_state *state,
 
    ac_pm4_set_reg(pm4, R_028080_TA_BC_BASE_ADDR, state->border_color_va >> 8);
    if (info->gfx_level >= GFX7)
-      ac_pm4_set_reg(pm4, R_028084_TA_BC_BASE_ADDR_HI, S_028084_ADDRESS(state->border_color_va >> 40));
+      ac_pm4_set_reg(pm4, R_028084_TA_BC_BASE_ADDR_HI,
+                     S_028084_ADDRESS(state->border_color_va >> 40));
 
    if (info->gfx_level == GFX6) {
       ac_pm4_set_reg(pm4, R_008A14_PA_CL_ENHANCE,
@@ -330,8 +327,7 @@ gfx6_init_graphics_preamble_state(const struct ac_preamble_state *state,
 
    if (info->gfx_level >= GFX7) {
       ac_pm4_set_reg(pm4, R_00B01C_SPI_SHADER_PGM_RSRC3_PS,
-                     ac_apply_cu_en(S_00B01C_CU_EN(0xffffffff) |
-                                    S_00B01C_WAVE_LIMIT_GFX7(0x3F),
+                     ac_apply_cu_en(S_00B01C_CU_EN(0xffffffff) | S_00B01C_WAVE_LIMIT_GFX7(0x3F),
                                     C_00B01C_CU_EN, 0, info));
    }
 
@@ -382,16 +378,12 @@ gfx6_init_graphics_preamble_state(const struct ac_preamble_state *state,
       unsigned vgt_tess_distribution;
 
       if (info->gfx_level == GFX9) {
-         vgt_tess_distribution = S_028B50_ACCUM_ISOLINE(12) |
-                                 S_028B50_ACCUM_TRI(30) |
-                                 S_028B50_ACCUM_QUAD(24) |
-                                 S_028B50_DONUT_SPLIT_GFX9(24) |
+         vgt_tess_distribution = S_028B50_ACCUM_ISOLINE(12) | S_028B50_ACCUM_TRI(30) |
+                                 S_028B50_ACCUM_QUAD(24) | S_028B50_DONUT_SPLIT_GFX9(24) |
                                  S_028B50_TRAP_SPLIT(6);
       } else {
-         vgt_tess_distribution = S_028B50_ACCUM_ISOLINE(32) |
-                                 S_028B50_ACCUM_TRI(11) |
-                                 S_028B50_ACCUM_QUAD(11) |
-                                 S_028B50_DONUT_SPLIT_GFX81(16);
+         vgt_tess_distribution = S_028B50_ACCUM_ISOLINE(32) | S_028B50_ACCUM_TRI(11) |
+                                 S_028B50_ACCUM_QUAD(11) | S_028B50_DONUT_SPLIT_GFX81(16);
 
          /* Testing with Unigine Heaven extreme tessellation yielded best results
           * with TRAP_SPLIT = 3.
@@ -418,7 +410,7 @@ gfx6_init_graphics_preamble_state(const struct ac_preamble_state *state,
 
       ac_pm4_set_reg(pm4, R_028C48_PA_SC_BINNER_CNTL_1,
                      S_028C48_MAX_ALLOC_COUNT(info->pbb_max_alloc_count - 1) |
-                     S_028C48_MAX_PRIM_PER_BATCH(1023));
+                        S_028C48_MAX_PRIM_PER_BATCH(1023));
 
       ac_pm4_set_reg(pm4, R_028AAC_VGT_ESGS_RING_ITEMSIZE, 1);
       ac_pm4_set_reg(pm4, R_030968_VGT_INSTANCE_BASE_ID, 0);
@@ -426,14 +418,13 @@ gfx6_init_graphics_preamble_state(const struct ac_preamble_state *state,
 }
 
 static void
-gfx10_init_graphics_preamble_state(const struct ac_preamble_state *state,
-                                  struct ac_pm4_state *pm4)
+gfx10_init_graphics_preamble_state(const struct ac_preamble_state *state, struct ac_pm4_state *pm4)
 {
    const struct radeon_info *info = pm4->info;
    unsigned dcc_write_policy, dcc_read_policy, color_write_policy, color_read_policy;
    unsigned htile_write_policy, htile_read_policy, zs_write_policy, zs_read_policy;
-   unsigned cache_no_alloc = info->gfx_level >= GFX11 ? V_02807C_CACHE_NOA_GFX11:
-                                                        V_02807C_CACHE_NOA_GFX10;
+   unsigned cache_no_alloc =
+      info->gfx_level >= GFX11 ? V_02807C_CACHE_NOA_GFX11 : V_02807C_CACHE_NOA_GFX10;
 
    if (state->gfx10.cache_cb_gl2) {
       color_write_policy = V_028410_CACHE_LRU_WR;
@@ -450,7 +441,7 @@ gfx10_init_graphics_preamble_state(const struct ac_preamble_state *state,
          dcc_read_policy = V_02807C_CACHE_LRU_RD;  /* cache reads */
       } else {
          dcc_write_policy = V_02807C_CACHE_STREAM; /* write combine */
-         dcc_read_policy = cache_no_alloc; /* don't cache reads that miss */
+         dcc_read_policy = cache_no_alloc;         /* don't cache reads that miss */
       }
    }
 
@@ -474,13 +465,11 @@ gfx10_init_graphics_preamble_state(const struct ac_preamble_state *state,
 
    const unsigned cu_mask_ps = info->gfx_level >= GFX10_3 ? ac_gfx103_get_cu_mask_ps(info) : ~0u;
    ac_pm4_set_reg(pm4, R_00B01C_SPI_SHADER_PGM_RSRC3_PS,
-                  ac_apply_cu_en(S_00B01C_CU_EN(cu_mask_ps) |
-                                 S_00B01C_WAVE_LIMIT_GFX7(0x3F) |
-                                 S_00B01C_LDS_GROUP_SIZE_GFX11(info->gfx_level >= GFX11),
+                  ac_apply_cu_en(S_00B01C_CU_EN(cu_mask_ps) | S_00B01C_WAVE_LIMIT_GFX7(0x3F) |
+                                    S_00B01C_LDS_GROUP_SIZE_GFX11(info->gfx_level >= GFX11),
                                  C_00B01C_CU_EN, 0, info));
    ac_pm4_set_reg(pm4, R_00B0C0_SPI_SHADER_REQ_CTRL_PS,
-                  S_00B0C0_SOFT_GROUPING_EN(1) |
-                  S_00B0C0_NUMBER_OF_REQUESTS_PER_CU(4 - 1));
+                  S_00B0C0_SOFT_GROUPING_EN(1) | S_00B0C0_NUMBER_OF_REQUESTS_PER_CU(4 - 1));
    ac_pm4_set_reg(pm4, R_00B0C8_SPI_SHADER_USER_ACCUM_PS_0, 0);
    ac_pm4_set_reg(pm4, R_00B0CC_SPI_SHADER_USER_ACCUM_PS_1, 0);
    ac_pm4_set_reg(pm4, R_00B0D0_SPI_SHADER_USER_ACCUM_PS_2, 0);
@@ -514,26 +503,26 @@ gfx10_init_graphics_preamble_state(const struct ac_preamble_state *state,
    ac_pm4_set_reg(pm4, R_00B2CC_SPI_SHADER_USER_ACCUM_ESGS_1, 0);
    ac_pm4_set_reg(pm4, R_00B2D0_SPI_SHADER_USER_ACCUM_ESGS_2, 0);
    ac_pm4_set_reg(pm4, R_00B2D4_SPI_SHADER_USER_ACCUM_ESGS_3, 0);
-   ac_pm4_set_reg(pm4, R_00B324_SPI_SHADER_PGM_HI_ES,
-                  S_00B324_MEM_BASE(info->address32_hi >> 8));
+   ac_pm4_set_reg(pm4, R_00B324_SPI_SHADER_PGM_HI_ES, S_00B324_MEM_BASE(info->address32_hi >> 8));
 
-   ac_pm4_set_reg(pm4, R_00B41C_SPI_SHADER_PGM_RSRC3_HS,
-                  ac_apply_cu_en(S_00B41C_CU_EN(0xffff) | S_00B41C_WAVE_LIMIT(0x3F),
-                                 C_00B41C_CU_EN, 0, info));
+   ac_pm4_set_reg(
+      pm4, R_00B41C_SPI_SHADER_PGM_RSRC3_HS,
+      ac_apply_cu_en(S_00B41C_CU_EN(0xffff) | S_00B41C_WAVE_LIMIT(0x3F), C_00B41C_CU_EN, 0, info));
    ac_pm4_set_reg(pm4, R_00B4C8_SPI_SHADER_USER_ACCUM_LSHS_0, 0);
    ac_pm4_set_reg(pm4, R_00B4CC_SPI_SHADER_USER_ACCUM_LSHS_1, 0);
    ac_pm4_set_reg(pm4, R_00B4D0_SPI_SHADER_USER_ACCUM_LSHS_2, 0);
    ac_pm4_set_reg(pm4, R_00B4D4_SPI_SHADER_USER_ACCUM_LSHS_3, 0);
-   ac_pm4_set_reg(pm4, R_00B524_SPI_SHADER_PGM_HI_LS,
-                  S_00B524_MEM_BASE(info->address32_hi >> 8));
+   ac_pm4_set_reg(pm4, R_00B524_SPI_SHADER_PGM_HI_LS, S_00B524_MEM_BASE(info->address32_hi >> 8));
 
    /* Context registers. */
    if (info->gfx_level >= GFX11) {
       /* These are set by CLEAR_STATE on gfx10. We don't use CLEAR_STATE on gfx11. */
       ac_pm4_set_reg(pm4, R_028030_PA_SC_SCREEN_SCISSOR_TL, 0);
       ac_pm4_set_reg(pm4, R_028240_PA_SC_GENERIC_SCISSOR_TL, S_028240_WINDOW_OFFSET_DISABLE(1));
-      ac_pm4_set_reg(pm4, R_028244_PA_SC_GENERIC_SCISSOR_BR, S_028244_BR_X(16384) | S_028244_BR_Y(16384));
-      ac_pm4_set_reg(pm4, R_02835C_PA_SC_TILE_STEERING_OVERRIDE, info->pa_sc_tile_steering_override);
+      ac_pm4_set_reg(pm4, R_028244_PA_SC_GENERIC_SCISSOR_BR,
+                     S_028244_BR_X(16384) | S_028244_BR_Y(16384));
+      ac_pm4_set_reg(pm4, R_02835C_PA_SC_TILE_STEERING_OVERRIDE,
+                     info->pa_sc_tile_steering_override);
       ac_pm4_set_reg(pm4, R_0283E4_PA_SC_VRS_RATE_CACHE_CNTL, 0);
       ac_pm4_set_reg(pm4, R_028428_CB_COVERAGE_OUT_CONTROL, 0);
       ac_pm4_set_reg(pm4, R_0286DC_SPI_BARYC_SSAA_CNTL, 0);
@@ -556,61 +545,49 @@ gfx10_init_graphics_preamble_state(const struct ac_preamble_state *state,
    }
 
    ac_pm4_set_reg(pm4, R_02807C_DB_RMI_L2_CACHE_CONTROL,
-                  S_02807C_Z_WR_POLICY(zs_write_policy) |
-                  S_02807C_S_WR_POLICY(zs_write_policy) |
-                  S_02807C_HTILE_WR_POLICY(htile_write_policy) |
-                  S_02807C_ZPCPSD_WR_POLICY(V_02807C_CACHE_STREAM) | /* occlusion query writes */
-                  S_02807C_Z_RD_POLICY(zs_read_policy) |
-                  S_02807C_S_RD_POLICY(zs_read_policy) |
-                  S_02807C_HTILE_RD_POLICY(htile_read_policy));
+                  S_02807C_Z_WR_POLICY(zs_write_policy) | S_02807C_S_WR_POLICY(zs_write_policy) |
+                     S_02807C_HTILE_WR_POLICY(htile_write_policy) |
+                     S_02807C_ZPCPSD_WR_POLICY(V_02807C_CACHE_STREAM) | /* occlusion query writes */
+                     S_02807C_Z_RD_POLICY(zs_read_policy) | S_02807C_S_RD_POLICY(zs_read_policy) |
+                     S_02807C_HTILE_RD_POLICY(htile_read_policy));
    ac_pm4_set_reg(pm4, R_028080_TA_BC_BASE_ADDR, state->border_color_va >> 8);
    ac_pm4_set_reg(pm4, R_028084_TA_BC_BASE_ADDR_HI, S_028084_ADDRESS(state->border_color_va >> 40));
 
-   ac_pm4_set_reg(pm4, R_028410_CB_RMI_GL2_CACHE_CONTROL,
-                  (info->gfx_level >= GFX11 ?
-                      S_028410_COLOR_WR_POLICY_GFX11(color_write_policy) |
-                      S_028410_COLOR_RD_POLICY(color_read_policy) |
-                      S_028410_DCC_WR_POLICY_GFX11(dcc_write_policy) |
-                      S_028410_DCC_RD_POLICY(dcc_read_policy)
-                    :
-                      S_028410_COLOR_WR_POLICY_GFX10(color_write_policy) |
-                      S_028410_COLOR_RD_POLICY(color_read_policy)) |
-                      S_028410_FMASK_WR_POLICY(color_write_policy) |
-                      S_028410_FMASK_RD_POLICY(color_read_policy) |
-                      S_028410_CMASK_WR_POLICY(dcc_write_policy) |
-                      S_028410_CMASK_RD_POLICY(dcc_read_policy) |
-                      S_028410_DCC_WR_POLICY_GFX10(dcc_write_policy) |
-                      S_028410_DCC_RD_POLICY(dcc_read_policy));
+   ac_pm4_set_reg(
+      pm4, R_028410_CB_RMI_GL2_CACHE_CONTROL,
+      (info->gfx_level >= GFX11 ? S_028410_COLOR_WR_POLICY_GFX11(color_write_policy) |
+                                     S_028410_COLOR_RD_POLICY(color_read_policy) |
+                                     S_028410_DCC_WR_POLICY_GFX11(dcc_write_policy) |
+                                     S_028410_DCC_RD_POLICY(dcc_read_policy)
+                                : S_028410_COLOR_WR_POLICY_GFX10(color_write_policy) |
+                                     S_028410_COLOR_RD_POLICY(color_read_policy)) |
+         S_028410_FMASK_WR_POLICY(color_write_policy) |
+         S_028410_FMASK_RD_POLICY(color_read_policy) | S_028410_CMASK_WR_POLICY(dcc_write_policy) |
+         S_028410_CMASK_RD_POLICY(dcc_read_policy) |
+         S_028410_DCC_WR_POLICY_GFX10(dcc_write_policy) | S_028410_DCC_RD_POLICY(dcc_read_policy));
 
    if (info->gfx_level >= GFX10_3)
       ac_pm4_set_reg(pm4, R_028750_SX_PS_DOWNCONVERT_CONTROL, 0xff);
 
-   ac_pm4_set_reg(pm4, R_028830_PA_SU_SMALL_PRIM_FILTER_CNTL,
-                  S_028830_SMALL_PRIM_FILTER_ENABLE(1));
+   ac_pm4_set_reg(pm4, R_028830_PA_SU_SMALL_PRIM_FILTER_CNTL, S_028830_SMALL_PRIM_FILTER_ENABLE(1));
 
    ac_pm4_set_reg(pm4, R_028A18_VGT_HOS_MAX_TESS_LEVEL, fui(64));
    if (info->gfx_level >= GFX11) /* cleared by CLEAR_STATE on gfx10 */
       ac_pm4_set_reg(pm4, R_028A1C_VGT_HOS_MIN_TESS_LEVEL, fui(0));
    ac_pm4_set_reg(pm4, R_028AAC_VGT_ESGS_RING_ITEMSIZE, 1);
-   ac_pm4_set_reg(pm4, R_028B50_VGT_TESS_DISTRIBUTION,
-                  info->gfx_level >= GFX11 ?
-                     S_028B50_ACCUM_ISOLINE(128) |
-                     S_028B50_ACCUM_TRI(128) |
-                     S_028B50_ACCUM_QUAD(128) |
-                     S_028B50_DONUT_SPLIT_GFX9(24) |
-                     S_028B50_TRAP_SPLIT(6)
-                   :
-                     S_028B50_ACCUM_ISOLINE(12) |
-                     S_028B50_ACCUM_TRI(30) |
-                     S_028B50_ACCUM_QUAD(24) |
-                     S_028B50_DONUT_SPLIT_GFX9(24) |
-                     S_028B50_TRAP_SPLIT(6));
+   ac_pm4_set_reg(
+      pm4, R_028B50_VGT_TESS_DISTRIBUTION,
+      info->gfx_level >= GFX11
+         ? S_028B50_ACCUM_ISOLINE(128) | S_028B50_ACCUM_TRI(128) | S_028B50_ACCUM_QUAD(128) |
+              S_028B50_DONUT_SPLIT_GFX9(24) | S_028B50_TRAP_SPLIT(6)
+         : S_028B50_ACCUM_ISOLINE(12) | S_028B50_ACCUM_TRI(30) | S_028B50_ACCUM_QUAD(24) |
+              S_028B50_DONUT_SPLIT_GFX9(24) | S_028B50_TRAP_SPLIT(6));
 
    /* GFX11+ shouldn't subtract 1 from pbb_max_alloc_count.  */
    unsigned gfx10_one = info->gfx_level < GFX11;
    ac_pm4_set_reg(pm4, R_028C48_PA_SC_BINNER_CNTL_1,
                   S_028C48_MAX_ALLOC_COUNT(info->pbb_max_alloc_count - gfx10_one) |
-                  S_028C48_MAX_PRIM_PER_BATCH(1023));
+                     S_028C48_MAX_PRIM_PER_BATCH(1023));
    if (info->gfx_level >= GFX11) {
       /* Ping pong binning order is supported on GFX11.5 but it seems to
        * cause rendering issues. Might be a hardware bug.
@@ -630,7 +607,8 @@ gfx10_init_graphics_preamble_state(const struct ac_preamble_state *state,
    ac_pm4_set_reg(pm4, R_028C50_PA_SC_NGG_MODE_CNTL,
                   S_028C50_MAX_DEALLOCS_IN_WAVE(info->gfx_level >= GFX11 ? 16 : 512));
    if (info->gfx_level < GFX11)
-      ac_pm4_set_reg(pm4, R_028C58_VGT_VERTEX_REUSE_BLOCK_CNTL, 14); /* Reuse for legacy (non-NGG) only. */
+      ac_pm4_set_reg(pm4, R_028C58_VGT_VERTEX_REUSE_BLOCK_CNTL,
+                     14); /* Reuse for legacy (non-NGG) only. */
 
    /* Uconfig registers. */
    ac_pm4_set_reg(pm4, R_030924_GE_MIN_VTX_INDX, 0);
@@ -655,16 +633,14 @@ gfx10_init_graphics_preamble_state(const struct ac_preamble_state *state,
 
       ac_pm4_cmd_add(pm4, PKT3(PKT3_EVENT_WRITE, 2, 0));
       ac_pm4_cmd_add(pm4, EVENT_TYPE(V_028A90_PIXEL_PIPE_STAT_CONTROL) | EVENT_INDEX(1));
-      ac_pm4_cmd_add(pm4, PIXEL_PIPE_STATE_CNTL_COUNTER_ID(0) |
-                          PIXEL_PIPE_STATE_CNTL_STRIDE(2) |
-                          PIXEL_PIPE_STATE_CNTL_INSTANCE_EN_LO(rb_mask));
+      ac_pm4_cmd_add(pm4, PIXEL_PIPE_STATE_CNTL_COUNTER_ID(0) | PIXEL_PIPE_STATE_CNTL_STRIDE(2) |
+                             PIXEL_PIPE_STATE_CNTL_INSTANCE_EN_LO(rb_mask));
       ac_pm4_cmd_add(pm4, PIXEL_PIPE_STATE_CNTL_INSTANCE_EN_HI(rb_mask));
    }
 }
 
 static void
-gfx12_init_graphics_preamble_state(const struct ac_preamble_state *state,
-                                  struct ac_pm4_state *pm4)
+gfx12_init_graphics_preamble_state(const struct ac_preamble_state *state, struct ac_pm4_state *pm4)
 {
    const struct radeon_info *info = pm4->info;
    unsigned color_write_policy, color_read_policy;
@@ -693,19 +669,16 @@ gfx12_init_graphics_preamble_state(const struct ac_preamble_state *state,
 
    /* Shader registers - PS */
    ac_pm4_set_reg(pm4, R_00B018_SPI_SHADER_PGM_RSRC3_PS,
-                  ac_apply_cu_en(S_00B018_CU_EN(0xffff),
-                                 C_00B018_CU_EN, 0, info));
+                  ac_apply_cu_en(S_00B018_CU_EN(0xffff), C_00B018_CU_EN, 0, info));
    ac_pm4_set_reg(pm4, R_00B0C0_SPI_SHADER_REQ_CTRL_PS,
-                  S_00B0C0_SOFT_GROUPING_EN(1) |
-                  S_00B0C0_NUMBER_OF_REQUESTS_PER_CU(4 - 1));
+                  S_00B0C0_SOFT_GROUPING_EN(1) | S_00B0C0_NUMBER_OF_REQUESTS_PER_CU(4 - 1));
    ac_pm4_set_reg(pm4, R_00B0C8_SPI_SHADER_USER_ACCUM_PS_0, 0);
    ac_pm4_set_reg(pm4, R_00B0CC_SPI_SHADER_USER_ACCUM_PS_1, 0);
    ac_pm4_set_reg(pm4, R_00B0D0_SPI_SHADER_USER_ACCUM_PS_2, 0);
    ac_pm4_set_reg(pm4, R_00B0D4_SPI_SHADER_USER_ACCUM_PS_3, 0);
 
    /* Shader registers - GS */
-   ac_pm4_set_reg(pm4, R_00B218_SPI_SHADER_PGM_HI_ES,
-                  S_00B324_MEM_BASE(info->address32_hi >> 8));
+   ac_pm4_set_reg(pm4, R_00B218_SPI_SHADER_PGM_HI_ES, S_00B324_MEM_BASE(info->address32_hi >> 8));
    ac_pm4_set_reg(pm4, R_00B21C_SPI_SHADER_PGM_RSRC3_GS,
                   ac_apply_cu_en((info->gfx_level >= GFX13 ? 0xfffdfffd : 0xfffffdfd), 0, 0, info));
    ac_pm4_set_reg(pm4, R_00B2C8_SPI_SHADER_USER_ACCUM_ESGS_0, 0);
@@ -714,18 +687,15 @@ gfx12_init_graphics_preamble_state(const struct ac_preamble_state *state,
    ac_pm4_set_reg(pm4, R_00B2D4_SPI_SHADER_USER_ACCUM_ESGS_3, 0);
 
    /* Shader registers - HS */
-   ac_pm4_set_reg(pm4, R_00B418_SPI_SHADER_PGM_HI_LS,
-                  S_00B524_MEM_BASE(info->address32_hi >> 8));
-   ac_pm4_set_reg(pm4, R_00B41C_SPI_SHADER_PGM_RSRC3_HS,
-                  ac_apply_cu_en(0xffffffff, 0, 0, info));
+   ac_pm4_set_reg(pm4, R_00B418_SPI_SHADER_PGM_HI_LS, S_00B524_MEM_BASE(info->address32_hi >> 8));
+   ac_pm4_set_reg(pm4, R_00B41C_SPI_SHADER_PGM_RSRC3_HS, ac_apply_cu_en(0xffffffff, 0, 0, info));
    ac_pm4_set_reg(pm4, R_00B4C8_SPI_SHADER_USER_ACCUM_LSHS_0, 0);
    ac_pm4_set_reg(pm4, R_00B4CC_SPI_SHADER_USER_ACCUM_LSHS_1, 0);
    ac_pm4_set_reg(pm4, R_00B4D0_SPI_SHADER_USER_ACCUM_LSHS_2, 0);
    ac_pm4_set_reg(pm4, R_00B4D4_SPI_SHADER_USER_ACCUM_LSHS_3, 0);
 
    /* Shader registers - PS */
-   ac_pm4_set_reg(pm4, R_00B024_SPI_SHADER_PGM_HI_PS,
-                  S_00B024_MEM_BASE(info->address32_hi >> 8));
+   ac_pm4_set_reg(pm4, R_00B024_SPI_SHADER_PGM_HI_PS, S_00B024_MEM_BASE(info->address32_hi >> 8));
 
    /* Context registers */
    if (info->gfx_level >= GFX13) {
@@ -738,36 +708,34 @@ gfx12_init_graphics_preamble_state(const struct ac_preamble_state *state,
        *         2 = write compression disabled
        *         3 = reserved
        */
-      ac_pm4_set_reg(pm4, R_028040_DB_GL1_INTERFACE_CONTROL,
-                     S_028040_Z_READ_COMPRESSION_MODE(1) |
-                     S_028040_Z_WRITE_COMPRESSION_MODE(1) |
-                     S_028040_STENCIL_READ_COMPRESSION_MODE(1) |
-                     S_028040_STENCIL_WRITE_COMPRESSION_MODE(1) |
-                     S_028040_OCCLUSION_WRITE_COMPRESSION_MODE(2) |
-                     S_028040_PSD_COMPRESSION_MODE(2));
+      ac_pm4_set_reg(
+         pm4, R_028040_DB_GL1_INTERFACE_CONTROL,
+         S_028040_Z_READ_COMPRESSION_MODE(1) | S_028040_Z_WRITE_COMPRESSION_MODE(1) |
+            S_028040_STENCIL_READ_COMPRESSION_MODE(1) | S_028040_STENCIL_WRITE_COMPRESSION_MODE(1) |
+            S_028040_OCCLUSION_WRITE_COMPRESSION_MODE(2) | S_028040_PSD_COMPRESSION_MODE(2));
       ac_pm4_set_reg(pm4, R_028044_DB_RENDER_OVERRIDE3, 0);
       ac_pm4_set_reg(pm4, R_028048_DB_MEM_TEMPORAL,
                      S_028048_Z_TEMPORAL_READ(zs_read_temporal_hint) |
-                     S_028048_Z_TEMPORAL_WRITE(zs_write_temporal_hint) |
-                     S_028048_STENCIL_TEMPORAL_READ(zs_read_temporal_hint) |
-                     S_028048_STENCIL_TEMPORAL_WRITE(zs_write_temporal_hint) |
-                     S_028048_OCCLUSION_TEMPORAL_WRITE(gfx12_store_regular_temporal) |
-                     S_028048_PSD_TEMPORAL_WRITE(gfx12_store_regular_temporal) |
-                     S_028048_Z_SPECULATIVE_READ(gfx12_spec_read_auto) |
-                     S_028048_STENCIL_SPECULATIVE_READ(gfx12_spec_read_auto) |
-                     S_028048_HTILE_SPECULATIVE_READ(gfx12_spec_read_force_on) |
-                     S_028048_Z_MAX_COMPRESSED_BLK_SIZE(2) |         /* 256B */
-                     S_028048_STENCIL_MAX_COMPRESSED_BLK_SIZE(2) |   /* 256B */
-                     S_028048_Z_MAX_UNCOMPRESSED_BLK_SIZE(1) |       /* 256B */
-                     S_028048_STENCIL_MAX_UNCOMPRESSED_BLK_SIZE(1)); /* 256B */
+                        S_028048_Z_TEMPORAL_WRITE(zs_write_temporal_hint) |
+                        S_028048_STENCIL_TEMPORAL_READ(zs_read_temporal_hint) |
+                        S_028048_STENCIL_TEMPORAL_WRITE(zs_write_temporal_hint) |
+                        S_028048_OCCLUSION_TEMPORAL_WRITE(gfx12_store_regular_temporal) |
+                        S_028048_PSD_TEMPORAL_WRITE(gfx12_store_regular_temporal) |
+                        S_028048_Z_SPECULATIVE_READ(gfx12_spec_read_auto) |
+                        S_028048_STENCIL_SPECULATIVE_READ(gfx12_spec_read_auto) |
+                        S_028048_HTILE_SPECULATIVE_READ(gfx12_spec_read_force_on) |
+                        S_028048_Z_MAX_COMPRESSED_BLK_SIZE(2) |         /* 256B */
+                        S_028048_STENCIL_MAX_COMPRESSED_BLK_SIZE(2) |   /* 256B */
+                        S_028048_Z_MAX_UNCOMPRESSED_BLK_SIZE(1) |       /* 256B */
+                        S_028048_STENCIL_MAX_UNCOMPRESSED_BLK_SIZE(1)); /* 256B */
    } else {
       ac_pm4_set_reg(pm4, R_028040_DB_GL1_INTERFACE_CONTROL, 0);
       ac_pm4_set_reg(pm4, R_028048_DB_MEM_TEMPORAL,
                      S_028048_Z_TEMPORAL_READ(zs_read_temporal_hint) |
-                     S_028048_Z_TEMPORAL_WRITE(zs_write_temporal_hint) |
-                     S_028048_STENCIL_TEMPORAL_READ(zs_read_temporal_hint) |
-                     S_028048_STENCIL_TEMPORAL_WRITE(zs_write_temporal_hint) |
-                     S_028048_OCCLUSION_TEMPORAL_WRITE(gfx12_store_regular_temporal));
+                        S_028048_Z_TEMPORAL_WRITE(zs_write_temporal_hint) |
+                        S_028048_STENCIL_TEMPORAL_READ(zs_read_temporal_hint) |
+                        S_028048_STENCIL_TEMPORAL_WRITE(zs_write_temporal_hint) |
+                        S_028048_OCCLUSION_TEMPORAL_WRITE(gfx12_store_regular_temporal));
    }
 
    ac_pm4_set_reg(pm4, R_028064_DB_VIEWPORT_CONTROL, 0);
@@ -779,15 +747,15 @@ gfx12_init_graphics_preamble_state(const struct ac_preamble_state *state,
    if (info->gfx_level < GFX13) {
       ac_pm4_set_reg(pm4, R_0280F8_SC_MEM_TEMPORAL,
                      S_0280F8_VRS_TEMPORAL_READ(gfx12_load_regular_temporal) |
-                     S_0280F8_VRS_TEMPORAL_WRITE(gfx12_store_regular_temporal) |
-                     S_0280F8_HIZ_TEMPORAL_READ(gfx12_load_regular_temporal) |
-                     S_0280F8_HIZ_TEMPORAL_WRITE(gfx12_store_regular_temporal) |
-                     S_0280F8_HIS_TEMPORAL_READ(gfx12_load_regular_temporal) |
-                     S_0280F8_HIS_TEMPORAL_WRITE(gfx12_store_regular_temporal));
+                        S_0280F8_VRS_TEMPORAL_WRITE(gfx12_store_regular_temporal) |
+                        S_0280F8_HIZ_TEMPORAL_READ(gfx12_load_regular_temporal) |
+                        S_0280F8_HIZ_TEMPORAL_WRITE(gfx12_store_regular_temporal) |
+                        S_0280F8_HIS_TEMPORAL_READ(gfx12_load_regular_temporal) |
+                        S_0280F8_HIS_TEMPORAL_WRITE(gfx12_store_regular_temporal));
       ac_pm4_set_reg(pm4, R_0280FC_SC_MEM_SPEC_READ,
                      S_0280FC_VRS_SPECULATIVE_READ(gfx12_spec_read_force_on) |
-                     S_0280FC_HIZ_SPECULATIVE_READ(gfx12_spec_read_force_on) |
-                     S_0280FC_HIS_SPECULATIVE_READ(gfx12_spec_read_force_on));
+                        S_0280FC_HIZ_SPECULATIVE_READ(gfx12_spec_read_force_on) |
+                        S_0280FC_HIS_SPECULATIVE_READ(gfx12_spec_read_force_on));
    }
    /* We don't need to initialize PA_SC_VPORT_* because we don't enable
     * IMPLICIT_VPORT_SCISSOR_ENABLE, but it might be useful for Vulkan.
@@ -813,7 +781,7 @@ gfx12_init_graphics_preamble_state(const struct ac_preamble_state *state,
       ac_pm4_set_reg(pm4, R_0283E0_PA_SC_VRS_INFO, 0);
       ac_pm4_set_reg(pm4, R_028410_CB_RMI_GL2_CACHE_CONTROL,
                      S_028410_COLOR_WR_POLICY_GFX11(color_write_policy) |
-                     S_028410_COLOR_RD_POLICY(color_read_policy));
+                        S_028410_COLOR_RD_POLICY(color_read_policy));
    }
    ac_pm4_set_reg(pm4, R_0286E4_SPI_BARYC_SSAA_CNTL, S_0286E4_COVERED_CENTROID_IS_CENTER(1));
    ac_pm4_set_reg(pm4, R_028750_SX_PS_DOWNCONVERT_CONTROL, 0xff);
@@ -824,9 +792,10 @@ gfx12_init_graphics_preamble_state(const struct ac_preamble_state *state,
    ac_pm4_set_reg(pm4, R_028820_PA_CL_NANINF_CNTL, 0);
    ac_pm4_set_reg(pm4, R_028824_PA_SU_LINE_STIPPLE_CNTL, 0);
    ac_pm4_set_reg(pm4, R_028828_PA_SU_LINE_STIPPLE_SCALE, 0);
-   ac_pm4_set_reg(pm4, R_028830_PA_SU_SMALL_PRIM_FILTER_CNTL,
-                  S_028830_SMALL_PRIM_FILTER_ENABLE(1) |
-                  S_028830_SC_1XMSAA_COMPATIBLE_DISABLE(1) /* use sample locations even for MSAA 1x */);
+   ac_pm4_set_reg(
+      pm4, R_028830_PA_SU_SMALL_PRIM_FILTER_CNTL,
+      S_028830_SMALL_PRIM_FILTER_ENABLE(1) |
+         S_028830_SC_1XMSAA_COMPATIBLE_DISABLE(1) /* use sample locations even for MSAA 1x */);
    ac_pm4_set_reg(pm4, R_02883C_PA_SU_OVER_RASTERIZATION_CNTL, 0);
    ac_pm4_set_reg(pm4, R_028840_PA_STEREO_CNTL, S_028840_STEREO_MODE(1));
 
@@ -846,39 +815,34 @@ gfx12_init_graphics_preamble_state(const struct ac_preamble_state *state,
    ac_pm4_set_reg(pm4, R_028ABC_DB_HTILE_SURFACE, 0);
 
    ac_pm4_set_reg(pm4, R_028B50_VGT_TESS_DISTRIBUTION,
-                  S_028B50_ACCUM_ISOLINE(128) |
-                  S_028B50_ACCUM_TRI(128) |
-                  S_028B50_ACCUM_QUAD(128) |
-                  S_028B50_DONUT_SPLIT_GFX9(24) |
-                  S_028B50_TRAP_SPLIT(6));
+                  S_028B50_ACCUM_ISOLINE(128) | S_028B50_ACCUM_TRI(128) | S_028B50_ACCUM_QUAD(128) |
+                     S_028B50_DONUT_SPLIT_GFX9(24) | S_028B50_TRAP_SPLIT(6));
 
    if (info->gfx_level < GFX13) {
       ac_pm4_set_reg(pm4, R_028B98_PA_SC_HIS_INFO, S_028B98_SURFACE_ENABLE(0));
       ac_pm4_set_reg(pm4, R_028C40_PA_SC_BINNER_OUTPUT_TIMEOUT_COUNTER, 0x800);
    }
    ac_pm4_set_reg(pm4, R_028C48_PA_SC_BINNER_CNTL_1,
-                  S_028C48_MAX_ALLOC_COUNT(254) |
-                  S_028C48_MAX_PRIM_PER_BATCH(511));
+                  S_028C48_MAX_ALLOC_COUNT(254) | S_028C48_MAX_PRIM_PER_BATCH(511));
    ac_pm4_set_reg(pm4, R_028C4C_PA_SC_BINNER_CNTL_2, S_028C4C_ENABLE_PING_PONG_BIN_ORDER(1));
    ac_pm4_set_reg(pm4, R_028C50_PA_SC_NGG_MODE_CNTL, S_028C50_MAX_DEALLOCS_IN_WAVE(64));
-   ac_pm4_set_reg(pm4, R_028C58_PA_SC_SHADER_CONTROL,
-                  S_028C58_REALIGN_DQUADS_AFTER_N_WAVES(1));
+   ac_pm4_set_reg(pm4, R_028C58_PA_SC_SHADER_CONTROL, S_028C58_REALIGN_DQUADS_AFTER_N_WAVES(1));
 
    if (info->gfx_level >= GFX13) {
       for (unsigned i = 0; i < 8; i++) {
          ac_pm4_set_reg(pm4, R_028F00_CB_MEM0_INFO + i * 4,
                         S_028F00_TEMPORAL_FMASK_READ(gfx12_load_regular_temporal) |
-                        S_028F00_TEMPORAL_FMASK_WRITE(gfx12_store_regular_temporal) |
-                        S_028F00_TEMPORAL_COLOR_READ(color_read_temporal_hint) |
-                        S_028F00_TEMPORAL_COLOR_WRITE(color_write_temporal_hint) |
-                        S_028F00_SPECULATIVE_FMASK_READ(gfx12_spec_read_auto) |
-                        S_028F00_SPECULATIVE_COLOR_READ(gfx12_spec_read_auto));
+                           S_028F00_TEMPORAL_FMASK_WRITE(gfx12_store_regular_temporal) |
+                           S_028F00_TEMPORAL_COLOR_READ(color_read_temporal_hint) |
+                           S_028F00_TEMPORAL_COLOR_WRITE(color_write_temporal_hint) |
+                           S_028F00_SPECULATIVE_FMASK_READ(gfx12_spec_read_auto) |
+                           S_028F00_SPECULATIVE_COLOR_READ(gfx12_spec_read_auto));
       }
    } else {
       for (unsigned i = 0; i < 8; i++) {
          ac_pm4_set_reg(pm4, R_028F00_CB_MEM0_INFO + i * 4,
                         S_028F00_TEMPORAL_READ(color_read_temporal_hint) |
-                        S_028F00_TEMPORAL_WRITE(color_write_temporal_hint));
+                           S_028F00_TEMPORAL_WRITE(color_write_temporal_hint));
       }
    }
 
@@ -891,14 +855,9 @@ gfx12_init_graphics_preamble_state(const struct ac_preamble_state *state,
     */
    ac_pm4_set_reg(pm4, R_03092C_GE_MULTI_PRIM_IB_RESET_EN, S_03092C_DISABLE_FOR_AUTO_INDEX(1));
    ac_pm4_set_reg(pm4, R_030950_GE_GS_THROTTLE,
-                  S_030950_T0(0x1) |
-                  S_030950_T1(0x4) |
-                  S_030950_T2(0x3) |
-                  S_030950_STALL_CYCLES(0x40) |
-                  S_030950_FACTOR1(0x2) |
-                  S_030950_FACTOR2(0x3) |
-                  S_030950_ENABLE_THROTTLE(0) |
-                  S_030950_NUM_INIT_GRPS(0xff));
+                  S_030950_T0(0x1) | S_030950_T1(0x4) | S_030950_T2(0x3) |
+                     S_030950_STALL_CYCLES(0x40) | S_030950_FACTOR1(0x2) | S_030950_FACTOR2(0x3) |
+                     S_030950_ENABLE_THROTTLE(0) | S_030950_NUM_INIT_GRPS(0xff));
    ac_pm4_set_reg(pm4, R_030964_GE_MAX_VTX_INDX, ~0);
    ac_pm4_set_reg(pm4, R_030968_VGT_INSTANCE_BASE_ID, 0);
    ac_pm4_set_reg(pm4, R_03097C_GE_STEREO_CNTL, 0);
@@ -917,33 +876,25 @@ gfx12_init_graphics_preamble_state(const struct ac_preamble_state *state,
    ac_pm4_set_reg(pm4, R_02882C_PA_SU_PRIM_FILTER_CNTL, 0);
 
    ac_pm4_set_reg(pm4, R_031128_SPI_GRP_LAUNCH_GUARANTEE_ENABLE,
-                  S_031128_ENABLE(1) |
-                  S_031128_GS_ASSIST_EN(1) |
-                  S_031128_MRT_ASSIST_EN(1) |
-                  S_031128_GFX_NUM_LOCK_WGP(2) |
-                  S_031128_CS_NUM_LOCK_WGP(2) |
-                  S_031128_LOCK_PERIOD(1) |
-                  S_031128_LOCK_MAINT_COUNT(1));
+                  S_031128_ENABLE(1) | S_031128_GS_ASSIST_EN(1) | S_031128_MRT_ASSIST_EN(1) |
+                     S_031128_GFX_NUM_LOCK_WGP(2) | S_031128_CS_NUM_LOCK_WGP(2) |
+                     S_031128_LOCK_PERIOD(1) | S_031128_LOCK_MAINT_COUNT(1));
    ac_pm4_set_reg(pm4, R_03112C_SPI_GRP_LAUNCH_GUARANTEE_CTRL,
-                  S_03112C_NUM_MRT_THRESHOLD(3) |
-                  S_03112C_GFX_PENDING_THRESHOLD(4) |
-                  S_03112C_PRIORITY_LOST_THRESHOLD(4) |
-                  S_03112C_ALLOC_SUCCESS_THRESHOLD(4) |
-                  S_03112C_CS_WAVE_THRESHOLD_HIGH(8));
+                  S_03112C_NUM_MRT_THRESHOLD(3) | S_03112C_GFX_PENDING_THRESHOLD(4) |
+                     S_03112C_PRIORITY_LOST_THRESHOLD(4) | S_03112C_ALLOC_SUCCESS_THRESHOLD(4) |
+                     S_03112C_CS_WAVE_THRESHOLD_HIGH(8));
 
    uint64_t rb_mask = BITFIELD64_MASK(info->max_render_backends);
 
    ac_pm4_cmd_add(pm4, PKT3(PKT3_EVENT_WRITE, 2, 0));
    ac_pm4_cmd_add(pm4, EVENT_TYPE(V_028A90_PIXEL_PIPE_STAT_CONTROL) | EVENT_INDEX(1));
-   ac_pm4_cmd_add(pm4, PIXEL_PIPE_STATE_CNTL_COUNTER_ID(0) |
-                       PIXEL_PIPE_STATE_CNTL_STRIDE(2) |
-                       PIXEL_PIPE_STATE_CNTL_INSTANCE_EN_LO(rb_mask));
+   ac_pm4_cmd_add(pm4, PIXEL_PIPE_STATE_CNTL_COUNTER_ID(0) | PIXEL_PIPE_STATE_CNTL_STRIDE(2) |
+                          PIXEL_PIPE_STATE_CNTL_INSTANCE_EN_LO(rb_mask));
    ac_pm4_cmd_add(pm4, PIXEL_PIPE_STATE_CNTL_INSTANCE_EN_HI(rb_mask));
 }
 
 void
-ac_init_graphics_preamble_state(const struct ac_preamble_state *state,
-                               struct ac_pm4_state *pm4)
+ac_init_graphics_preamble_state(const struct ac_preamble_state *state, struct ac_pm4_state *pm4)
 {
    const struct radeon_info *info = pm4->info;
 
@@ -1091,8 +1042,8 @@ ac_set_tracked_regs_to_clear_state(struct ac_tracked_regs *tracked_regs,
 }
 
 void
-ac_init_tracked_regs(struct ac_tracked_regs *tracked_regs,
-                     const struct radeon_info *info, bool init_to_clear_state)
+ac_init_tracked_regs(struct ac_tracked_regs *tracked_regs, const struct radeon_info *info,
+                     bool init_to_clear_state)
 {
    /* Set all register values to unknown. */
    memset(tracked_regs->reg_value, 0, AC_NUM_ALL_TRACKED_REGS * sizeof(uint32_t));
@@ -1137,8 +1088,8 @@ ac_cmdbuf_flush_vgt_streamout(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level
    ac_cmdbuf_event_write(V_028A90_SO_VGTSTREAMOUT_FLUSH);
 
    ac_cmdbuf_emit(PKT3(PKT3_WAIT_REG_MEM, 5, 0));
-   ac_cmdbuf_emit(WAIT_REG_MEM_EQUAL);             /* wait until the register is equal to the reference value */
-   ac_cmdbuf_emit(reg_strmout_cntl >> 2);          /* register */
+   ac_cmdbuf_emit(WAIT_REG_MEM_EQUAL); /* wait until the register is equal to the reference value */
+   ac_cmdbuf_emit(reg_strmout_cntl >> 2); /* register */
    ac_cmdbuf_emit(0);
    ac_cmdbuf_emit(S_0084FC_OFFSET_UPDATE_DONE(1)); /* reference value */
    ac_cmdbuf_emit(S_0084FC_OFFSET_UPDATE_DONE(1)); /* mask */

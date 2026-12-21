@@ -65,7 +65,8 @@ radv_gralloc_import_memory(VkDevice device_h, const VkNativeBufferANDROID *grall
    /* Find the first VRAM memory type, or GART for PRIME images. */
    int memory_type_index = -1;
    for (int i = 0; i < pdev->memory_properties.memoryTypeCount; ++i) {
-      bool is_local = !!(pdev->memory_properties.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+      bool is_local = !!(pdev->memory_properties.memoryTypes[i].propertyFlags &
+                         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
       bool is_32bit = !!(pdev->memory_types_32bit & (1u << i));
       if (is_local && !is_32bit) {
          memory_type_index = i;
@@ -98,8 +99,8 @@ radv_gralloc_import_memory(VkDevice device_h, const VkNativeBufferANDROID *grall
 
 VkResult
 radv_image_from_gralloc(VkDevice device_h, const VkImageCreateInfo *base_info,
-                        const VkNativeBufferANDROID *gralloc_info, const VkAllocationCallbacks *alloc,
-                        VkImage *out_image_h)
+                        const VkNativeBufferANDROID *gralloc_info,
+                        const VkAllocationCallbacks *alloc, VkImage *out_image_h)
 {
    VK_FROM_HANDLE(radv_device, device, device_h);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -114,7 +115,8 @@ radv_image_from_gralloc(VkDevice device_h, const VkImageCreateInfo *base_info,
 
    struct radeon_bo_metadata md;
 
-   if (!device->ws->buffer_get_metadata(device->ws, radv_device_memory_from_handle(memory_h)->bo, &md)) {
+   if (!device->ws->buffer_get_metadata(device->ws, radv_device_memory_from_handle(memory_h)->bo,
+                                        &md)) {
       result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
       goto fail_create_image;
    }
@@ -152,8 +154,9 @@ radv_image_from_gralloc(VkDevice device_h, const VkImageCreateInfo *base_info,
 
    image = radv_image_from_handle(image_h);
 
-   if (!ac_surface_override_offset_stride(&pdev->info, &image->planes[0].surface, image->vk.array_layers,
-                                          image->vk.mip_levels, 0, gralloc_info->stride)) {
+   if (!ac_surface_override_offset_stride(&pdev->info, &image->planes[0].surface,
+                                          image->vk.array_layers, image->vk.mip_levels, 0,
+                                          gralloc_info->stride)) {
       result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
       goto fail_override;
    }
@@ -181,7 +184,8 @@ fail_create_image:
 }
 
 VkResult
-radv_android_get_wsi_memory(VkDevice device_h, const VkBindImageMemoryInfo *bind_info, VkDeviceMemory *out_memory_h)
+radv_android_get_wsi_memory(VkDevice device_h, const VkBindImageMemoryInfo *bind_info,
+                            VkDeviceMemory *out_memory_h)
 {
    VK_FROM_HANDLE(radv_device, device, device_h);
    VK_FROM_HANDLE(radv_image, image, bind_info->image);
@@ -220,7 +224,8 @@ radv_android_get_wsi_memory(VkDevice device_h, const VkBindImageMemoryInfo *bind
 
    struct radeon_bo_metadata md;
 
-   if (!device->ws->buffer_get_metadata(device->ws, radv_device_memory_from_handle(memory_h)->bo, &md)) {
+   if (!device->ws->buffer_get_metadata(device->ws, radv_device_memory_from_handle(memory_h)->bo,
+                                        &md)) {
       radv_FreeMemory(device_h, memory_h, &device->vk.alloc);
       result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
       goto restore_create_info;
@@ -262,7 +267,8 @@ radv_ahb_format_for_vk_format(VkFormat vk_format)
 }
 
 VkResult
-radv_GetMemoryAndroidHardwareBufferANDROID(VkDevice device_h, const VkMemoryGetAndroidHardwareBufferInfoANDROID *pInfo,
+radv_GetMemoryAndroidHardwareBufferANDROID(VkDevice device_h,
+                                           const VkMemoryGetAndroidHardwareBufferInfoANDROID *pInfo,
                                            struct AHardwareBuffer **pBuffer)
 {
    VK_FROM_HANDLE(radv_device_memory, mem, pInfo->memory);
@@ -293,7 +299,8 @@ VkFormat
 radv_select_android_external_format(const void *next, VkFormat default_format)
 {
 #if RADV_SUPPORT_ANDROID_HARDWARE_BUFFER
-   const VkExternalFormatANDROID *android_format = vk_find_struct_const(next, EXTERNAL_FORMAT_ANDROID);
+   const VkExternalFormatANDROID *android_format =
+      vk_find_struct_const(next, EXTERNAL_FORMAT_ANDROID);
 
    if (android_format && android_format->externalFormat) {
       return (VkFormat)android_format->externalFormat;
@@ -304,7 +311,8 @@ radv_select_android_external_format(const void *next, VkFormat default_format)
 }
 
 VkResult
-radv_import_ahb_memory(struct radv_device *device, struct radv_device_memory *mem, unsigned priority)
+radv_import_ahb_memory(struct radv_device *device, struct radv_device_memory *mem,
+                       unsigned priority)
 {
 #if RADV_SUPPORT_ANDROID_HARDWARE_BUFFER
    /* vk_device_memory_create() already holds a reference in

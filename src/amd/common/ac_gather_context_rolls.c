@@ -26,14 +26,14 @@
 #include "util/u_dynarray.h"
 #include "util/u_memory.h"
 
-#define COLOR_RESET  "\033[0m"
-#define COLOR_RED    "\033[31m"
-#define COLOR_GREEN  "\033[1;32m"
+#define COLOR_RESET "\033[0m"
+#define COLOR_RED   "\033[31m"
+#define COLOR_GREEN "\033[1;32m"
 
 struct ac_context_reg_deltas {
-   uint32_t changed_masks[1024];    /* changes masks of context registers */
-   BITSET_DECLARE(changed, 1024);   /* which context register was set */
-   bool acquire_mem;                /* whether ACQUIRE_MEM rolled the context */
+   uint32_t changed_masks[1024];  /* changes masks of context registers */
+   BITSET_DECLARE(changed, 1024); /* which context register was set */
+   bool acquire_mem;              /* whether ACQUIRE_MEM rolled the context */
 };
 
 struct ac_context_reg_state {
@@ -52,7 +52,8 @@ struct ac_context_roll_ctx {
    const struct radeon_info *info;
 };
 
-static void ac_roll_context(struct ac_context_roll_ctx *ctx)
+static void
+ac_roll_context(struct ac_context_roll_ctx *ctx)
 {
    if (!ctx->context_busy)
       return;
@@ -71,15 +72,17 @@ static void ac_roll_context(struct ac_context_roll_ctx *ctx)
    }
 }
 
-static void ac_record_wait_idle(struct ac_context_roll_ctx *ctx)
+static void
+ac_record_wait_idle(struct ac_context_roll_ctx *ctx)
 {
    ctx->num_busy_contexts = 0;
    ctx->context_busy = false;
    memset(&ctx->cur->deltas, 0, sizeof(ctx->cur->deltas));
 }
 
-static void ac_record_set_context_reg(struct ac_context_roll_ctx *ctx,
-                                      unsigned reg_rel_dw_offset, unsigned value)
+static void
+ac_record_set_context_reg(struct ac_context_roll_ctx *ctx, unsigned reg_rel_dw_offset,
+                          unsigned value)
 {
    if (!ac_register_exists(ctx->info->gfx_level, ctx->info->family,
                            SI_CONTEXT_REG_OFFSET + reg_rel_dw_offset * 4)) {
@@ -94,13 +97,15 @@ static void ac_record_set_context_reg(struct ac_context_roll_ctx *ctx,
    ctx->cur->regs[reg_rel_dw_offset] = value;
 }
 
-static unsigned get_reg_index(unsigned reg)
+static unsigned
+get_reg_index(unsigned reg)
 {
    return (reg - SI_CONTEXT_REG_OFFSET) / 4;
 }
 
-static void ac_ib_gather_context_rolls(struct ac_context_roll_ctx *ctx, uint32_t *ib, int num_dw,
-                                       struct hash_table *annotations)
+static void
+ac_ib_gather_context_rolls(struct ac_context_roll_ctx *ctx, uint32_t *ib, int num_dw,
+                           struct hash_table *annotations)
 {
    for (unsigned cur_dw = 0; cur_dw < num_dw;) {
       if (annotations) {
@@ -223,12 +228,14 @@ static void ac_ib_gather_context_rolls(struct ac_context_roll_ctx *ctx, uint32_t
             ac_record_set_context_reg(ctx, get_reg_index(R_028AA8_IA_MULTI_VGT_PARAM), 0xff);
 
          if (ctx->info->gfx_level == GFX9)
-            ac_record_set_context_reg(ctx, get_reg_index(R_028A94_VGT_GS_MAX_PRIMS_PER_SUBGROUP), 0);
+            ac_record_set_context_reg(ctx, get_reg_index(R_028A94_VGT_GS_MAX_PRIMS_PER_SUBGROUP),
+                                      0);
          if (ctx->info->gfx_level <= GFX10_3) {
             ac_record_set_context_reg(ctx, get_reg_index(R_028A44_VGT_GS_ONCHIP_CNTL), 0);
             ac_record_set_context_reg(ctx, get_reg_index(R_028AB0_VGT_GSVS_RING_ITEMSIZE), 0);
             ac_record_set_context_reg(ctx, get_reg_index(R_028A40_VGT_GS_MODE), 0);
-            ac_record_set_context_reg(ctx, get_reg_index(R_028C58_VGT_VERTEX_REUSE_BLOCK_CNTL), 0x1e);
+            ac_record_set_context_reg(ctx, get_reg_index(R_028C58_VGT_VERTEX_REUSE_BLOCK_CNTL),
+                                      0x1e);
             ac_record_set_context_reg(ctx, get_reg_index(R_028A6C_VGT_GS_OUT_PRIM_TYPE), 0);
 
             ac_record_set_context_reg(ctx, get_reg_index(R_028A60_VGT_GSVS_RING_OFFSET_1), 0);
@@ -304,8 +311,9 @@ static void ac_ib_gather_context_rolls(struct ac_context_roll_ctx *ctx, uint32_t
    }
 }
 
-void ac_gather_context_rolls(FILE *f, uint32_t **ibs, uint32_t *ib_dw_sizes, unsigned num_ibs,
-                             struct hash_table *annotations, const struct radeon_info *info)
+void
+ac_gather_context_rolls(FILE *f, uint32_t **ibs, uint32_t *ib_dw_sizes, unsigned num_ibs,
+                        struct hash_table *annotations, const struct radeon_info *info)
 {
    struct ac_context_roll_ctx ctx;
 
@@ -325,17 +333,16 @@ void ac_gather_context_rolls(FILE *f, uint32_t **ibs, uint32_t *ib_dw_sizes, uns
    /* Print context rolls. */
    if (util_dynarray_num_elements(&ctx.rolls, struct ac_context_reg_state *)) {
       /* Print the context rolls starting with the most frequent one. */
-      util_dynarray_foreach(&ctx.rolls, struct ac_context_reg_state *, iter) {
+      util_dynarray_foreach (&ctx.rolls, struct ac_context_reg_state *, iter) {
          struct ac_context_reg_state *state = *iter;
 
          if (state->annotation)
             fprintf(f, "%s: ", state->annotation);
 
          unsigned i;
-         BITSET_FOREACH_SET(i, state->deltas.changed, 1024) {
+         BITSET_FOREACH_SET (i, state->deltas.changed, 1024) {
             unsigned reg_offset = SI_CONTEXT_REG_OFFSET + i * 4;
-            const struct si_reg *reg = ac_find_register(info->gfx_level, info->family,
-                                                        reg_offset);
+            const struct si_reg *reg = ac_find_register(info->gfx_level, info->family, reg_offset);
 
             if (!state->deltas.changed_masks[i])
                fprintf(f, COLOR_RED);
@@ -361,7 +368,7 @@ void ac_gather_context_rolls(FILE *f, uint32_t **ibs, uint32_t *ib_dw_sizes, uns
 
    /* Free. */
    FREE(ctx.cur);
-   util_dynarray_foreach(&ctx.rolls, struct ac_context_reg_state *, iter) {
+   util_dynarray_foreach (&ctx.rolls, struct ac_context_reg_state *, iter) {
       FREE(*iter);
    }
    util_dynarray_fini(&ctx.rolls);

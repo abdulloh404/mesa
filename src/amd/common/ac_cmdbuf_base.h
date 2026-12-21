@@ -5,8 +5,8 @@
 #ifndef AC_CMDBUF_BASE_H
 #define AC_CMDBUF_BASE_H
 
-#include <stdint.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 struct ac_cmdbuf {
    uint32_t cdw;         /* Number of used dwords. */

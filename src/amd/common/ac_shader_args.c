@@ -5,11 +5,12 @@
  */
 
 #include "ac_shader_args.h"
-#include "nir/nir_defines.h"
 #include <assert.h>
+#include "nir/nir_defines.h"
 
-void ac_add_arg(struct ac_shader_args *info, enum ac_arg_regfile regfile, unsigned size,
-                enum ac_arg_type type, struct ac_arg *arg)
+void
+ac_add_arg(struct ac_shader_args *info, enum ac_arg_regfile regfile, unsigned size,
+           enum ac_arg_type type, struct ac_arg *arg)
 {
    assert(info->arg_count < AC_MAX_ARGS);
    assert(nir_num_components_valid(size));
@@ -37,14 +38,16 @@ void ac_add_arg(struct ac_shader_args *info, enum ac_arg_regfile regfile, unsign
    info->arg_count++;
 }
 
-void ac_add_return(struct ac_shader_args *info, enum ac_arg_regfile regfile)
+void
+ac_add_return(struct ac_shader_args *info, enum ac_arg_regfile regfile)
 {
    assert(info->return_count < AC_MAX_ARGS);
 
    if (regfile == AC_ARG_SGPR) {
       /* SGPRs must be inserted before VGPRs. */
       assert(info->num_vgprs_returned == 0);
-      info->num_sgprs_returned++;;
+      info->num_sgprs_returned++;
+      ;
    } else {
       assert(regfile == AC_ARG_VGPR);
       info->num_vgprs_returned++;
@@ -53,12 +56,14 @@ void ac_add_return(struct ac_shader_args *info, enum ac_arg_regfile regfile)
    info->return_count++;
 }
 
-void ac_add_preserved(struct ac_shader_args *info, const struct ac_arg *arg)
+void
+ac_add_preserved(struct ac_shader_args *info, const struct ac_arg *arg)
 {
    info->args[arg->arg_index].preserved = true;
 }
 
-void ac_compact_ps_vgpr_args(struct ac_shader_args *info, uint32_t spi_ps_input)
+void
+ac_compact_ps_vgpr_args(struct ac_shader_args *info, uint32_t spi_ps_input)
 {
    /* LLVM optimizes away unused FS inputs and computes spi_ps_input_addr itself and then
     * communicates the results back via the ELF binary. Mirror what LLVM does by re-mapping the

@@ -147,7 +147,7 @@ struct float_mode {
    /* matches encoding of the MODE register */
    union {
       struct {
-         unsigned round32 : 2; /* fp_round */
+         unsigned round32 : 2;    /* fp_round */
          unsigned round16_64 : 2; /* fp_round */
          unsigned denorm32 : 2;
          unsigned denorm16_64 : 2;

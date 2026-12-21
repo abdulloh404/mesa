@@ -26,6 +26,7 @@ struct radv_event {
 VK_DEFINE_NONDISP_HANDLE_CASTS(radv_event, base, VkEvent, VK_OBJECT_TYPE_EVENT)
 
 VkResult radv_create_event(struct radv_device *device, const VkEventCreateInfo *pCreateInfo,
-                           const VkAllocationCallbacks *pAllocator, VkEvent *pEvent, bool is_internal);
+                           const VkAllocationCallbacks *pAllocator, VkEvent *pEvent,
+                           bool is_internal);
 
 #endif /* RADV_EVENT_H */

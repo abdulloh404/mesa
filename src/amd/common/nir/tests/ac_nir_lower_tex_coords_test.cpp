@@ -34,12 +34,10 @@ load_vec2_input(nir_builder *b, nir_def *bary, int base)
    nir_def *zero = nir_imm_int(b, 0);
 
    nir_def *x =
-      nir_load_interpolated_input(b, 1, 32, bary, zero,
-                                  base, 0, nir_type_float32, semantics);
+      nir_load_interpolated_input(b, 1, 32, bary, zero, base, 0, nir_type_float32, semantics);
 
    nir_def *y =
-      nir_load_interpolated_input(b, 1, 32, bary, zero,
-                                  base, 1, nir_type_float32, semantics);
+      nir_load_interpolated_input(b, 1, 32, bary, zero, base, 1, nir_type_float32, semantics);
 
    return nir_vec2(b, x, y);
 }
@@ -50,24 +48,20 @@ create_shader(nir_builder *b)
    nir_function_impl *impl = nir_shader_get_entrypoint(b->shader);
    b->cursor = nir_before_impl(impl);
 
-   nir_variable *tex0 =
-      nir_variable_create(b->shader, nir_var_uniform,
-                          glsl_sampler_type(GLSL_SAMPLER_DIM_2D, false, false, GLSL_TYPE_FLOAT),
-                          "u_tex0");
+   nir_variable *tex0 = nir_variable_create(
+      b->shader, nir_var_uniform,
+      glsl_sampler_type(GLSL_SAMPLER_DIM_2D, false, false, GLSL_TYPE_FLOAT), "u_tex0");
 
-   nir_variable *tex1 =
-      nir_variable_create(b->shader, nir_var_uniform,
-                          glsl_sampler_type(GLSL_SAMPLER_DIM_2D, false, false, GLSL_TYPE_FLOAT),
-                          "u_tex1");
+   nir_variable *tex1 = nir_variable_create(
+      b->shader, nir_var_uniform,
+      glsl_sampler_type(GLSL_SAMPLER_DIM_2D, false, false, GLSL_TYPE_FLOAT), "u_tex1");
 
    tex0->data.binding = 0;
    tex1->data.binding = 1;
 
    nir_def *zero = nir_imm_int(b, 0);
 
-   nir_def *bary =
-      nir_load_barycentric_pixel(b, 32,
-                                 INTERP_MODE_SMOOTH);
+   nir_def *bary = nir_load_barycentric_pixel(b, 32, INTERP_MODE_SMOOTH);
 
    /*
     * Create a condition which becomes divergent and feeds terminate_if.
@@ -77,8 +71,7 @@ create_shader(nir_builder *b)
    semantics.num_slots = 1;
 
    nir_def *clip0 =
-      nir_load_interpolated_input(b, 1, 32, bary, zero, 2,
-                                  0, nir_type_float32, semantics);
+      nir_load_interpolated_input(b, 1, 32, bary, zero, 2, 0, nir_type_float32, semantics);
 
    /*
     * Divergent terminate_if.
@@ -99,8 +92,7 @@ create_shader(nir_builder *b)
    /*
     * Texture sample using first coord.
     */
-   nir_tex_instr *tex_instr0 =
-      nir_tex_instr_create(b->shader, 2);
+   nir_tex_instr *tex_instr0 = nir_tex_instr_create(b->shader, 2);
 
    tex_instr0->sampler_dim = GLSL_SAMPLER_DIM_2D;
    tex_instr0->dest_type = nir_type_float32;
@@ -110,12 +102,9 @@ create_shader(nir_builder *b)
    tex_instr0->src[0].src_type = nir_tex_src_coord;
    tex_instr0->src[0].src = nir_src_for_ssa(coord0);
 
-
-   nir_deref_instr *tex0_deref =
-      nir_build_deref_var(b, tex0);
+   nir_deref_instr *tex0_deref = nir_build_deref_var(b, tex0);
    tex_instr0->src[1].src_type = nir_tex_src_texture_deref;
-   tex_instr0->src[1].src =
-      nir_src_for_ssa(&tex0_deref->def);
+   tex_instr0->src[1].src = nir_src_for_ssa(&tex0_deref->def);
 
    tex_instr0->texture_index = 0;
    tex_instr0->sampler_index = 0;
@@ -127,8 +116,7 @@ create_shader(nir_builder *b)
    /*
     * Texture sample using second coord.
     */
-   nir_tex_instr *tex_instr1 =
-      nir_tex_instr_create(b->shader, 2);
+   nir_tex_instr *tex_instr1 = nir_tex_instr_create(b->shader, 2);
 
    tex_instr1->sampler_dim = GLSL_SAMPLER_DIM_2D;
    tex_instr1->dest_type = nir_type_float32;
@@ -138,11 +126,9 @@ create_shader(nir_builder *b)
    tex_instr1->src[0].src_type = nir_tex_src_coord;
    tex_instr1->src[0].src = nir_src_for_ssa(coord1);
 
-   nir_deref_instr *tex1_deref =
-      nir_build_deref_var(b, tex1);
+   nir_deref_instr *tex1_deref = nir_build_deref_var(b, tex1);
    tex_instr1->src[1].src_type = nir_tex_src_texture_deref;
-   tex_instr1->src[1].src =
-      nir_src_for_ssa(&tex1_deref->def);
+   tex_instr1->src[1].src = nir_src_for_ssa(&tex1_deref->def);
 
    tex_instr1->texture_index = 1;
    tex_instr1->sampler_index = 1;
@@ -155,9 +141,7 @@ create_shader(nir_builder *b)
     * Simple output to keep both texture instructions alive.
     */
    nir_def *mul =
-      nir_fmul(b,
-               nir_channel(b, &tex_instr0->def, 0),
-               nir_channel(b, &tex_instr1->def, 0));
+      nir_fmul(b, nir_channel(b, &tex_instr0->def, 0), nir_channel(b, &tex_instr1->def, 0));
 
    nir_io_semantics fd_semantics = {};
    fd_semantics.location = FRAG_RESULT_DATA0;
@@ -170,9 +154,7 @@ TEST_F(lower_tex_coords_test, multiple_strict_wqm_coord_with_terminate_if)
 {
    static nir_shader_compiler_options options = {};
 
-   b = nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT,
-                                      &options,
-                                      "tex coords");
+   b = nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT, &options, "tex coords");
    create_shader(&b);
 
    ac_nir_lower_tex_coords_options opts = {};
@@ -188,21 +170,17 @@ TEST_F(lower_tex_coords_test, multiple_strict_wqm_coord_with_terminate_if)
    unsigned terminate_if_count = 0;
    unsigned tex_count = 0;
 
-   nir_function_impl *impl =
-      nir_shader_get_entrypoint(b.shader);
+   nir_function_impl *impl = nir_shader_get_entrypoint(b.shader);
 
-   nir_foreach_block(block, impl) {
-      nir_foreach_instr(instr, block) {
+   nir_foreach_block (block, impl) {
+      nir_foreach_instr (instr, block) {
          if (instr->type == nir_instr_type_intrinsic) {
-            nir_intrinsic_instr *intrin =
-               nir_instr_as_intrinsic(instr);
+            nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
 
-            if (intrin->intrinsic ==
-                nir_intrinsic_strict_wqm_coord_amd)
+            if (intrin->intrinsic == nir_intrinsic_strict_wqm_coord_amd)
                strict_wqm_coord_count++;
 
-            if (intrin->intrinsic ==
-                nir_intrinsic_terminate_if)
+            if (intrin->intrinsic == nir_intrinsic_terminate_if)
                terminate_if_count++;
          }
 

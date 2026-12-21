@@ -15,75 +15,75 @@
 
 struct ac_cmdbuf;
 
-#define AC_SPM_MAX_COUNTER_PER_BLOCK 16
-#define AC_SPM_GLOBAL_TIMESTAMP_COUNTERS 4 /* in unit of 16-bit counters*/
-#define AC_SPM_NUM_COUNTER_PER_MUXSEL 16 /* 16 16-bit counters per muxsel */
-#define AC_SPM_MUXSEL_LINE_SIZE ((AC_SPM_NUM_COUNTER_PER_MUXSEL * 2) / 4) /* in dwords */
-#define AC_SPM_NUM_PERF_SEL 4
+#define AC_SPM_MAX_COUNTER_PER_BLOCK     16
+#define AC_SPM_GLOBAL_TIMESTAMP_COUNTERS 4  /* in unit of 16-bit counters*/
+#define AC_SPM_NUM_COUNTER_PER_MUXSEL    16 /* 16 16-bit counters per muxsel */
+#define AC_SPM_MUXSEL_LINE_SIZE          ((AC_SPM_NUM_COUNTER_PER_MUXSEL * 2) / 4) /* in dwords */
+#define AC_SPM_NUM_PERF_SEL              4
 
 #define AC_SPM_RING_BASE_ALIGN 32
 
 /* GFX10+ */
 enum ac_spm_global_block {
-    AC_SPM_GLOBAL_BLOCK_CPG,
-    AC_SPM_GLOBAL_BLOCK_CPC,
-    AC_SPM_GLOBAL_BLOCK_CPF,
-    AC_SPM_GLOBAL_BLOCK_GDS,
-    AC_SPM_GLOBAL_BLOCK_GCR,
-    AC_SPM_GLOBAL_BLOCK_PH,
-    AC_SPM_GLOBAL_BLOCK_GE,
-    AC_SPM_GLOBAL_BLOCK_GE1 = AC_SPM_GLOBAL_BLOCK_GE,
-    AC_SPM_GLOBAL_BLOCK_GL2A,
-    AC_SPM_GLOBAL_BLOCK_GL2C,
-    AC_SPM_GLOBAL_BLOCK_SDMA,
-    AC_SPM_GLOBAL_BLOCK_GUS,
-    AC_SPM_GLOBAL_BLOCK_GCEA,
-    AC_SPM_GLOBAL_BLOCK_GCEA_CPWD = AC_SPM_GLOBAL_BLOCK_GCEA,
-    AC_SPM_GLOBAL_BLOCK_CHA,
-    AC_SPM_GLOBAL_BLOCK_CHC,
-    AC_SPM_GLOBAL_BLOCK_CHCG,
-    AC_SPM_GLOBAL_BLOCK_GPUVMATCL2,
-    AC_SPM_GLOBAL_BLOCK_GPUVMVML2,
-    AC_SPM_GLOBAL_BLOCK_GE2SE, /* Per-SE counters */
-    AC_SPM_GLOBAL_BLOCK_GE2DIST,
+   AC_SPM_GLOBAL_BLOCK_CPG,
+   AC_SPM_GLOBAL_BLOCK_CPC,
+   AC_SPM_GLOBAL_BLOCK_CPF,
+   AC_SPM_GLOBAL_BLOCK_GDS,
+   AC_SPM_GLOBAL_BLOCK_GCR,
+   AC_SPM_GLOBAL_BLOCK_PH,
+   AC_SPM_GLOBAL_BLOCK_GE,
+   AC_SPM_GLOBAL_BLOCK_GE1 = AC_SPM_GLOBAL_BLOCK_GE,
+   AC_SPM_GLOBAL_BLOCK_GL2A,
+   AC_SPM_GLOBAL_BLOCK_GL2C,
+   AC_SPM_GLOBAL_BLOCK_SDMA,
+   AC_SPM_GLOBAL_BLOCK_GUS,
+   AC_SPM_GLOBAL_BLOCK_GCEA,
+   AC_SPM_GLOBAL_BLOCK_GCEA_CPWD = AC_SPM_GLOBAL_BLOCK_GCEA,
+   AC_SPM_GLOBAL_BLOCK_CHA,
+   AC_SPM_GLOBAL_BLOCK_CHC,
+   AC_SPM_GLOBAL_BLOCK_CHCG,
+   AC_SPM_GLOBAL_BLOCK_GPUVMATCL2,
+   AC_SPM_GLOBAL_BLOCK_GPUVMVML2,
+   AC_SPM_GLOBAL_BLOCK_GE2SE, /* Per-SE counters */
+   AC_SPM_GLOBAL_BLOCK_GE2DIST,
 
-    /* GFX11+ */
-    /* gap */
-    AC_SPM_GLOBAL_BLOCK_RSPM = 31,
+   /* GFX11+ */
+   /* gap */
+   AC_SPM_GLOBAL_BLOCK_RSPM = 31,
 };
 
 enum ac_spm_se_block {
-    AC_SPM_SE_BLOCK_CB,
-    AC_SPM_SE_BLOCK_DB,
-    AC_SPM_SE_BLOCK_PA,
-    AC_SPM_SE_BLOCK_SX,
-    AC_SPM_SE_BLOCK_SC,
-    AC_SPM_SE_BLOCK_TA,
-    AC_SPM_SE_BLOCK_TD,
-    AC_SPM_SE_BLOCK_TCP,
-    AC_SPM_SE_BLOCK_SPI,
-    AC_SPM_SE_BLOCK_SQG,
-    AC_SPM_SE_BLOCK_GL1A,
-    AC_SPM_SE_BLOCK_RMI,
-    AC_SPM_SE_BLOCK_GL1C,
-    AC_SPM_SE_BLOCK_GL1CG,
+   AC_SPM_SE_BLOCK_CB,
+   AC_SPM_SE_BLOCK_DB,
+   AC_SPM_SE_BLOCK_PA,
+   AC_SPM_SE_BLOCK_SX,
+   AC_SPM_SE_BLOCK_SC,
+   AC_SPM_SE_BLOCK_TA,
+   AC_SPM_SE_BLOCK_TD,
+   AC_SPM_SE_BLOCK_TCP,
+   AC_SPM_SE_BLOCK_SPI,
+   AC_SPM_SE_BLOCK_SQG,
+   AC_SPM_SE_BLOCK_GL1A,
+   AC_SPM_SE_BLOCK_RMI,
+   AC_SPM_SE_BLOCK_GL1C,
+   AC_SPM_SE_BLOCK_GL1CG,
 
-    /* GFX11+ */
-    AC_SPM_SE_BLOCK_CBR,
-    AC_SPM_SE_BLOCK_DBR,
-    AC_SPM_SE_BLOCK_GL1H,
-    AC_SPM_SE_BLOCK_SQC,
-    AC_SPM_SE_BLOCK_PC,
-    AC_SPM_SE_BLOCK_EA,
-    AC_SPM_SE_BLOCK_GE,
-    AC_SPM_SE_BLOCK_GL2A,
-    AC_SPM_SE_BLOCK_GL2C,
-    AC_SPM_SE_BLOCK_WGS,
-    AC_SPM_SE_BLOCK_GL1XA,
-    AC_SPM_SE_BLOCK_GL1XC,
-    AC_SPM_SE_BLOCK_UTCL1,
-    /* gap */
-    AC_SPM_SE_BLOCK_SE_RPM = 31,
+   /* GFX11+ */
+   AC_SPM_SE_BLOCK_CBR,
+   AC_SPM_SE_BLOCK_DBR,
+   AC_SPM_SE_BLOCK_GL1H,
+   AC_SPM_SE_BLOCK_SQC,
+   AC_SPM_SE_BLOCK_PC,
+   AC_SPM_SE_BLOCK_EA,
+   AC_SPM_SE_BLOCK_GE,
+   AC_SPM_SE_BLOCK_GL2A,
+   AC_SPM_SE_BLOCK_GL2C,
+   AC_SPM_SE_BLOCK_WGS,
+   AC_SPM_SE_BLOCK_GL1XA,
+   AC_SPM_SE_BLOCK_GL1XC,
+   AC_SPM_SE_BLOCK_UTCL1,
+   /* gap */
+   AC_SPM_SE_BLOCK_SE_RPM = 31,
 };
 
 enum ac_spm_segment_type {
@@ -160,17 +160,17 @@ struct ac_spm_counter_create_info {
 
 union ac_spm_muxsel {
    struct {
-      uint16_t counter      : 6;
-      uint16_t block        : 4;
+      uint16_t counter : 6;
+      uint16_t block : 4;
       uint16_t shader_array : 1; /* 0: SA0, 1: SA1 */
-      uint16_t instance     : 5;
+      uint16_t instance : 5;
    } gfx10;
 
    struct {
-      uint16_t counter      : 5;
-      uint16_t instance     : 5;
+      uint16_t counter : 5;
+      uint16_t instance : 5;
       uint16_t shader_array : 1;
-      uint16_t block        : 5;
+      uint16_t block : 5;
    } gfx11;
    uint16_t value;
 };
@@ -305,9 +305,9 @@ enum ac_spm_component_id {
    AC_SPM_COMPONENT_L0_CACHE_REQUEST_COUNT,
    AC_SPM_COMPONENT_L0_CACHE_HIT_COUNT,
    AC_SPM_COMPONENT_L0_CACHE_MISS_COUNT,
-   AC_SPM_COMPONENT_L1_CACHE_REQUEST_COUNT,  /* < GFX12 */
-   AC_SPM_COMPONENT_L1_CACHE_HIT_COUNT,      /* < GFX12 */
-   AC_SPM_COMPONENT_L1_CACHE_MISS_COUNT,     /* < GFX12 */
+   AC_SPM_COMPONENT_L1_CACHE_REQUEST_COUNT, /* < GFX12 */
+   AC_SPM_COMPONENT_L1_CACHE_HIT_COUNT,     /* < GFX12 */
+   AC_SPM_COMPONENT_L1_CACHE_MISS_COUNT,    /* < GFX12 */
    AC_SPM_COMPONENT_L2_CACHE_REQUEST_COUNT,
    AC_SPM_COMPONENT_L2_CACHE_HIT_COUNT,
    AC_SPM_COMPONENT_L2_CACHE_MISS_COUNT,
@@ -405,34 +405,26 @@ struct ac_spm_derived_trace {
 
 struct ac_spm_user_config;
 
-bool ac_init_spm(const struct radeon_info *info,
-                 const struct ac_perfcounters *pc,
+bool ac_init_spm(const struct radeon_info *info, const struct ac_perfcounters *pc,
                  struct ac_spm *spm);
 void ac_destroy_spm(struct ac_spm *spm);
 
 bool ac_spm_get_trace(const struct ac_spm *spm, struct ac_spm_trace *trace);
 
-struct ac_spm_derived_trace *
-ac_spm_get_derived_trace(const struct radeon_info *info,
-                         const struct ac_spm_trace *spm_trace);
+struct ac_spm_derived_trace *ac_spm_get_derived_trace(const struct radeon_info *info,
+                                                      const struct ac_spm_trace *spm_trace);
 
-void
-ac_spm_destroy_derived_trace(struct ac_spm_derived_trace *spm_derived_trace);
+void ac_spm_destroy_derived_trace(struct ac_spm_derived_trace *spm_derived_trace);
 
-void
-ac_emit_spm_setup(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                  enum amd_ip_type ip_type, const struct ac_spm *spm,
-                  uint64_t va);
+void ac_emit_spm_setup(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, enum amd_ip_type ip_type,
+                       const struct ac_spm *spm, uint64_t va);
 
-void
-ac_emit_spm_start(struct ac_cmdbuf *cs, enum amd_ip_type ip_type,
-                  const struct radeon_info *info);
+void ac_emit_spm_start(struct ac_cmdbuf *cs, enum amd_ip_type ip_type,
+                       const struct radeon_info *info);
 
-void
-ac_emit_spm_stop(struct ac_cmdbuf *cs, enum amd_ip_type ip_type,
-                 const struct radeon_info *info);
+void ac_emit_spm_stop(struct ac_cmdbuf *cs, enum amd_ip_type ip_type,
+                      const struct radeon_info *info);
 
-void
-ac_emit_spm_reset(struct ac_cmdbuf *cs);
+void ac_emit_spm_reset(struct ac_cmdbuf *cs);
 
 #endif

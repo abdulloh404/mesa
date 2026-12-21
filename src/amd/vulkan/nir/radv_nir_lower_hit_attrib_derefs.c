@@ -27,7 +27,8 @@ lower_rt_var_deref(nir_builder *b, nir_instr *instr, void *data)
       return false;
 
    nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
-   if (intrin->intrinsic != nir_intrinsic_load_deref && intrin->intrinsic != nir_intrinsic_store_deref)
+   if (intrin->intrinsic != nir_intrinsic_load_deref &&
+       intrin->intrinsic != nir_intrinsic_store_deref)
       return false;
 
    struct lower_hit_attrib_deref_args *args = data;
@@ -55,13 +56,16 @@ lower_rt_var_deref(nir_builder *b, nir_instr *instr, void *data)
          uint32_t comp_offset = offset % 4;
 
          if (bit_size == 64) {
-            components[comp] = nir_pack_64_2x32_split(b, args->load_cb(b, base), args->load_cb(b, base + 1));
+            components[comp] =
+               nir_pack_64_2x32_split(b, args->load_cb(b, base), args->load_cb(b, base + 1));
          } else if (bit_size == 32) {
             components[comp] = args->load_cb(b, base);
          } else if (bit_size == 16) {
-            components[comp] = nir_channel(b, nir_unpack_32_2x16(b, args->load_cb(b, base)), comp_offset / 2);
+            components[comp] =
+               nir_channel(b, nir_unpack_32_2x16(b, args->load_cb(b, base)), comp_offset / 2);
          } else if (bit_size == 8) {
-            components[comp] = nir_channel(b, nir_unpack_bits(b, args->load_cb(b, base), 8), comp_offset);
+            components[comp] =
+               nir_channel(b, nir_unpack_bits(b, args->load_cb(b, base), 8), comp_offset);
          } else {
             assert(bit_size == 1);
             components[comp] = nir_i2b(b, args->load_cb(b, base));
@@ -93,13 +97,15 @@ lower_rt_var_deref(nir_builder *b, nir_instr *instr, void *data)
             nir_def *prev = nir_unpack_32_2x16(b, args->load_cb(b, base));
             nir_def *components[2];
             for (uint32_t word = 0; word < 2; word++)
-               components[word] = (word == comp_offset / 2) ? nir_channel(b, value, comp) : nir_channel(b, prev, word);
+               components[word] = (word == comp_offset / 2) ? nir_channel(b, value, comp)
+                                                            : nir_channel(b, prev, word);
             args->store_cb(b, nir_pack_32_2x16(b, nir_vec(b, components, 2)), base);
          } else if (bit_size == 8) {
             nir_def *prev = nir_unpack_bits(b, args->load_cb(b, base), 8);
             nir_def *components[4];
             for (uint32_t byte = 0; byte < 4; byte++)
-               components[byte] = (byte == comp_offset) ? nir_channel(b, value, comp) : nir_channel(b, prev, byte);
+               components[byte] =
+                  (byte == comp_offset) ? nir_channel(b, value, comp) : nir_channel(b, prev, byte);
             args->store_cb(b, nir_pack_32_4x8(b, nir_vec(b, components, 4)), base);
          } else {
             assert(bit_size == 1);
@@ -130,15 +136,16 @@ radv_lower_payload_arg_to_offset(nir_builder *b, nir_intrinsic_instr *instr, voi
 }
 
 static bool
-radv_nir_lower_rt_vars(nir_shader *shader, nir_variable_mode mode, load_intrin_cb load_cb, store_intrin_cb store_cb,
-                       uint32_t base_offset)
+radv_nir_lower_rt_vars(nir_shader *shader, nir_variable_mode mode, load_intrin_cb load_cb,
+                       store_intrin_cb store_cb, uint32_t base_offset)
 {
    bool progress = false;
 
    progress |= nir_lower_indirect_derefs_to_if_else_trees(shader, mode, UINT32_MAX);
 
    if (shader->info.stage == MESA_SHADER_RAYGEN && mode == nir_var_shader_call_data_out)
-      progress |= nir_shader_intrinsics_pass(shader, radv_lower_payload_arg_to_offset, nir_metadata_control_flow, NULL);
+      progress |= nir_shader_intrinsics_pass(shader, radv_lower_payload_arg_to_offset,
+                                             nir_metadata_control_flow, NULL);
 
    struct lower_hit_attrib_deref_args args = {
       .mode = mode,
@@ -147,7 +154,8 @@ radv_nir_lower_rt_vars(nir_shader *shader, nir_variable_mode mode, load_intrin_c
       .store_cb = store_cb,
    };
 
-   progress |= nir_shader_instructions_pass(shader, lower_rt_var_deref, nir_metadata_control_flow, &args);
+   progress |=
+      nir_shader_instructions_pass(shader, lower_rt_var_deref, nir_metadata_control_flow, &args);
 
    if (progress) {
       nir_remove_dead_derefs(shader);
@@ -173,8 +181,10 @@ bool
 radv_nir_lower_hit_attrib_derefs(nir_shader *shader)
 {
    bool progress = false;
-   progress |= nir_lower_vars_to_explicit_types(shader, nir_var_ray_hit_attrib, glsl_get_natural_size_align_bytes);
-   progress |= radv_nir_lower_rt_vars(shader, nir_var_ray_hit_attrib, load_hit_attrib_cb, store_hit_attrib_cb, 0);
+   progress |= nir_lower_vars_to_explicit_types(shader, nir_var_ray_hit_attrib,
+                                                glsl_get_natural_size_align_bytes);
+   progress |= radv_nir_lower_rt_vars(shader, nir_var_ray_hit_attrib, load_hit_attrib_cb,
+                                      store_hit_attrib_cb, 0);
    return progress;
 }
 
@@ -205,8 +215,9 @@ store_outgoing_payload_cb(nir_builder *b, nir_def *val, unsigned base)
 bool
 radv_nir_lower_ray_payload_derefs(nir_shader *shader, uint32_t offset)
 {
-   bool progress = radv_nir_lower_rt_vars(shader, nir_var_shader_call_data_out, load_outgoing_payload_cb,
-                                          store_outgoing_payload_cb, offset);
+   bool progress =
+      radv_nir_lower_rt_vars(shader, nir_var_shader_call_data_out, load_outgoing_payload_cb,
+                             store_outgoing_payload_cb, offset);
    progress |= radv_nir_lower_rt_vars(shader, nir_var_shader_call_data_in, load_incoming_payload_cb,
                                       store_incoming_payload_cb, offset);
    return progress;

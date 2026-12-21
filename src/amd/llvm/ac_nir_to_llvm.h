@@ -16,7 +16,8 @@ struct ac_llvm_context;
 struct ac_shader_abi;
 struct ac_shader_args;
 
-static inline unsigned ac_llvm_reg_index_soa(unsigned index, unsigned chan)
+static inline unsigned
+ac_llvm_reg_index_soa(unsigned index, unsigned chan)
 {
    return (index * 4) + chan;
 }

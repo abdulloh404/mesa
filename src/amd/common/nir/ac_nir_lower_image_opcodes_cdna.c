@@ -22,12 +22,14 @@
 #include "ac_nir.h"
 #include "nir_builder.h"
 
-static nir_def *get_field(nir_builder *b, nir_def *desc, unsigned index, unsigned mask)
+static nir_def *
+get_field(nir_builder *b, nir_def *desc, unsigned index, unsigned mask)
 {
    return nir_ubfe_imm(b, nir_channel(b, desc, index), ffs(mask) - 1, util_bitcount(mask));
 }
 
-static unsigned get_coord_components(enum glsl_sampler_dim dim, bool is_array)
+static unsigned
+get_coord_components(enum glsl_sampler_dim dim, bool is_array)
 {
    switch (dim) {
    case GLSL_SAMPLER_DIM_1D:
@@ -45,9 +47,9 @@ static unsigned get_coord_components(enum glsl_sampler_dim dim, bool is_array)
 /* Lower image coordinates to a buffer element index. Return UINT_MAX if the image coordinates
  * are out of bounds.
  */
-static nir_def *lower_image_coords(nir_builder *b, nir_def *desc, nir_def *coord,
-                                       enum glsl_sampler_dim dim, bool is_array,
-                                       bool handle_out_of_bounds)
+static nir_def *
+lower_image_coords(nir_builder *b, nir_def *desc, nir_def *coord, enum glsl_sampler_dim dim,
+                   bool is_array, bool handle_out_of_bounds)
 {
    unsigned num_coord_components = get_coord_components(dim, is_array);
    nir_def *zero = nir_imm_int(b, 0);
@@ -90,13 +92,13 @@ static nir_def *lower_image_coords(nir_builder *b, nir_def *desc, nir_def *coord
 
       if (y) {
          nir_def *height = get_field(b, desc, 4, 0xffff0000);
-         out_of_bounds = nir_ior(b, out_of_bounds,
-                                 nir_ior(b, nir_ilt(b, y, zero), nir_ige(b, y, height)));
+         out_of_bounds =
+            nir_ior(b, out_of_bounds, nir_ior(b, nir_ilt(b, y, zero), nir_ige(b, y, height)));
       }
       if (z) {
          nir_def *depth = get_field(b, desc, 5, 0xffff);
-         out_of_bounds = nir_ior(b, out_of_bounds,
-                                 nir_ior(b, nir_ilt(b, z, zero), nir_ige(b, z, depth)));
+         out_of_bounds =
+            nir_ior(b, out_of_bounds, nir_ior(b, nir_ilt(b, z, zero), nir_ige(b, z, depth)));
       }
 
       /* Make the buffer opcode out of bounds by setting UINT_MAX. */
@@ -106,38 +108,34 @@ static nir_def *lower_image_coords(nir_builder *b, nir_def *desc, nir_def *coord
    return index;
 }
 
-static nir_def *emulated_image_load(nir_builder *b, unsigned num_components, unsigned bit_size,
-                                    nir_def *desc, nir_def *coord,
-                                    enum gl_access_qualifier access, enum glsl_sampler_dim dim,
-                                    bool is_array, bool handle_out_of_bounds, nir_alu_type dest_type)
+static nir_def *
+emulated_image_load(nir_builder *b, unsigned num_components, unsigned bit_size, nir_def *desc,
+                    nir_def *coord, enum gl_access_qualifier access, enum glsl_sampler_dim dim,
+                    bool is_array, bool handle_out_of_bounds, nir_alu_type dest_type)
 {
    nir_def *zero = nir_imm_int(b, 0);
 
-   return nir_load_buffer_amd(b, num_components, bit_size, nir_channels(b, desc, 0xf),
-                              zero, zero,
-                              lower_image_coords(b, desc, coord, dim, is_array,
-                                                 handle_out_of_bounds),
-                              .base = 0,
-                              .memory_modes = nir_var_image,
-                              .access = access | ACCESS_USES_FORMAT_AMD,
-                              .dest_type = dest_type);
+   return nir_load_buffer_amd(
+      b, num_components, bit_size, nir_channels(b, desc, 0xf), zero, zero,
+      lower_image_coords(b, desc, coord, dim, is_array, handle_out_of_bounds), .base = 0,
+      .memory_modes = nir_var_image, .access = access | ACCESS_USES_FORMAT_AMD,
+      .dest_type = dest_type);
 }
 
-static void emulated_image_store(nir_builder *b, nir_def *desc, nir_def *coord,
-                                 nir_def *data, enum gl_access_qualifier access,
-                                 enum glsl_sampler_dim dim, bool is_array)
+static void
+emulated_image_store(nir_builder *b, nir_def *desc, nir_def *coord, nir_def *data,
+                     enum gl_access_qualifier access, enum glsl_sampler_dim dim, bool is_array)
 {
    nir_def *zero = nir_imm_int(b, 0);
 
    nir_store_buffer_amd(b, data, nir_channels(b, desc, 0xf), zero, zero,
-                        lower_image_coords(b, desc, coord, dim, is_array, true),
-                        .base = 0,
-                        .memory_modes = nir_var_image,
-                        .access = access | ACCESS_USES_FORMAT_AMD);
+                        lower_image_coords(b, desc, coord, dim, is_array, true), .base = 0,
+                        .memory_modes = nir_var_image, .access = access | ACCESS_USES_FORMAT_AMD);
 }
 
 /* Return the width, height, or depth for dim=0,1,2. */
-static nir_def *get_dim(nir_builder *b, nir_def *desc, unsigned dim)
+static nir_def *
+get_dim(nir_builder *b, nir_def *desc, unsigned dim)
 {
    return get_field(b, desc, 4 + dim / 2, 0xffff << (16 * (dim % 2)));
 }
@@ -145,11 +143,10 @@ static nir_def *get_dim(nir_builder *b, nir_def *desc, unsigned dim)
 /* Lower txl with lod=0 to typed buffer loads. This is based on the equations in the GL spec.
  * This basically converts the tex opcode into 1 or more image_load opcodes.
  */
-static nir_def *emulated_tex_level_zero(nir_builder *b, unsigned num_components,
-                                        unsigned bit_size, nir_def *desc,
-                                        nir_def *sampler_desc, nir_def *coord_vec,
-                                        enum glsl_sampler_dim sampler_dim, bool is_array,
-                                        nir_alu_type dest_type)
+static nir_def *
+emulated_tex_level_zero(nir_builder *b, unsigned num_components, unsigned bit_size, nir_def *desc,
+                        nir_def *sampler_desc, nir_def *coord_vec,
+                        enum glsl_sampler_dim sampler_dim, bool is_array, nir_alu_type dest_type)
 {
    const enum gl_access_qualifier access =
       ACCESS_RESTRICT | ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER;
@@ -177,8 +174,8 @@ static nir_def *emulated_tex_level_zero(nir_builder *b, unsigned num_components,
    /* The layer index is handled differently and ignores the filter and wrap mode. */
    if (is_array) {
       coord[array_comp] = nir_f2i32(b, nir_fround_even(b, coord[array_comp]));
-      coord[array_comp] = nir_iclamp(b, coord[array_comp], zero,
-                                     nir_iadd_imm(b, get_dim(b, desc, 2), -1));
+      coord[array_comp] =
+         nir_iclamp(b, coord[array_comp], zero, nir_iadd_imm(b, get_dim(b, desc, 2), -1));
    }
 
    /* Determine the filter by reading the first bit of the XY_MAG_FILTER field,
@@ -206,8 +203,8 @@ static nir_def *emulated_tex_level_zero(nir_builder *b, unsigned num_components,
 
       /* Load the texel. */
       result_nearest = emulated_image_load(b, num_components, bit_size, desc,
-                                           nir_vec(b, coord0, num_coord_components),
-                                           access, sampler_dim, is_array, false, dest_type);
+                                           nir_vec(b, coord0, num_coord_components), access,
+                                           sampler_dim, is_array, false, dest_type);
    }
    nir_push_else(b, if_nearest);
    {
@@ -271,15 +268,15 @@ static nir_def *emulated_tex_level_zero(nir_builder *b, unsigned num_components,
              * If we shift the texel index "i" by the dimension "dim", we'll get whether that
              * texel value should be multiplied by (1 - weight[dim]) or (weight[dim]).
              */
-            texel_weight = nir_fmul(b, texel_weight,
-                                     (i >> dim) & 0x1 ? weight[dim] :
-                                                      nir_fadd(b, fp_one, nir_fneg(b, weight[dim])));
+            texel_weight = nir_fmul(
+               b, texel_weight,
+               (i >> dim) & 0x1 ? weight[dim] : nir_fadd(b, fp_one, nir_fneg(b, weight[dim])));
          }
 
          /* Load the linear filter texel. */
          texel[i] = emulated_image_load(b, num_components, bit_size, desc,
-                                         nir_vec(b, texel_coord, num_coord_components),
-                                         access, sampler_dim, is_array, false, dest_type);
+                                        nir_vec(b, texel_coord, num_coord_components), access,
+                                        sampler_dim, is_array, false, dest_type);
 
          /* Multiply the texel by the weight. */
          texel[i] = nir_fmul(b, texel[i], texel_weight);
@@ -295,7 +292,8 @@ static nir_def *emulated_tex_level_zero(nir_builder *b, unsigned num_components,
    return nir_if_phi(b, result_nearest, result_linear);
 }
 
-static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
+static bool
+lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
 {
    if (instr->type == nir_instr_type_intrinsic) {
       nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
@@ -324,8 +322,7 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
              intr->src[0].ssa->num_components == num_desc_components)
             desc = intr->src[0].ssa;
          else
-            desc = nir_image_descriptor_amd(b, num_desc_components,
-                                            32, intr->src[0].ssa);
+            desc = nir_image_descriptor_amd(b, num_desc_components, 32, intr->src[0].ssa);
          break;
 
       case nir_intrinsic_image_deref_load:
@@ -342,8 +339,7 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
              intr->src[0].ssa->num_components == num_desc_components)
             desc = intr->src[0].ssa;
          else
-            desc = nir_image_deref_descriptor_amd(b, num_desc_components,
-                                                  32, intr->src[0].ssa);
+            desc = nir_image_deref_descriptor_amd(b, num_desc_components, 32, intr->src[0].ssa);
          break;
 
       case nir_intrinsic_bindless_image_load:
@@ -359,8 +355,7 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
              intr->src[0].ssa->num_components == num_desc_components)
             desc = intr->src[0].ssa;
          else
-            desc = nir_bindless_image_descriptor_amd(b, num_desc_components,
-                                                     32, intr->src[0].ssa);
+            desc = nir_bindless_image_descriptor_amd(b, num_desc_components, 32, intr->src[0].ssa);
          break;
 
       /* These don't need any lowering. */
@@ -389,8 +384,8 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
       case nir_intrinsic_image_load:
       case nir_intrinsic_image_deref_load:
       case nir_intrinsic_bindless_image_load:
-         result = emulated_image_load(b, intr->def.num_components, intr->def.bit_size,
-                                      desc, intr->src[1].ssa, access, dim, is_array, true,
+         result = emulated_image_load(b, intr->def.num_components, intr->def.bit_size, desc,
+                                      intr->src[1].ssa, access, dim, is_array, true,
                                       nir_intrinsic_dest_type(intr));
          nir_def_rewrite_uses_after_instr(dst, result, instr);
          nir_instr_remove(instr);
@@ -453,8 +448,7 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
                new_tex->dest_type = nir_type_int32;
                new_tex->src[0].src = nir_src_for_ssa(tex->src[i].src.ssa);
                new_tex->src[0].src_type = tex->src[i].src_type;
-               nir_def_init(&new_tex->instr, &new_tex->def,
-                            nir_tex_instr_dest_size(new_tex), 32);
+               nir_def_init(&new_tex->instr, &new_tex->def, nir_tex_instr_dest_size(new_tex), 32);
                nir_builder_instr_insert(b, &new_tex->instr);
                sampler_desc = &new_tex->def;
                break;
@@ -477,18 +471,18 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
 
          switch (tex->op) {
          case nir_texop_txf:
-            result = emulated_image_load(b, tex->def.num_components, tex->def.bit_size,
-                                         desc, coord,
-                                         ACCESS_RESTRICT | ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER,
-                                         tex->sampler_dim, tex->is_array, true, tex->dest_type);
+            result =
+               emulated_image_load(b, tex->def.num_components, tex->def.bit_size, desc, coord,
+                                   ACCESS_RESTRICT | ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER,
+                                   tex->sampler_dim, tex->is_array, true, tex->dest_type);
             nir_def_rewrite_uses_after_instr(dst, result, instr);
             nir_instr_remove(instr);
             return true;
 
          case nir_texop_tex:
          case nir_texop_txl:
-            result = emulated_tex_level_zero(b, tex->def.num_components, tex->def.bit_size,
-                                             desc, sampler_desc, coord, tex->sampler_dim, tex->is_array,
+            result = emulated_tex_level_zero(b, tex->def.num_components, tex->def.bit_size, desc,
+                                             sampler_desc, coord, tex->sampler_dim, tex->is_array,
                                              tex->dest_type);
             nir_def_rewrite_uses_after_instr(dst, result, instr);
             nir_instr_remove(instr);
@@ -514,9 +508,8 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
    return false;
 }
 
-bool ac_nir_lower_image_opcodes(nir_shader *nir)
+bool
+ac_nir_lower_image_opcodes(nir_shader *nir)
 {
-   return nir_shader_instructions_pass(nir, lower_image_opcodes,
-                                       nir_metadata_none,
-                                       NULL);
+   return nir_shader_instructions_pass(nir, lower_image_opcodes, nir_metadata_none, NULL);
 }

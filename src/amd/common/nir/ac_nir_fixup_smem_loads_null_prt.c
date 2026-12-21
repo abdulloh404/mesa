@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "ac_nir.h"
 #include "nir/nir_builder.h"
+#include "ac_nir.h"
 
 /* SMEM reads on a NULL PRT page fail or hang depending on the hw gen.
  *
@@ -27,7 +27,8 @@ typedef struct {
    uint8_t control_bit;
 } fixup_smem_loads_null_prt_state;
 
-static uint64_t bits_may_be_1(nir_scalar scalar, unsigned depth)
+static uint64_t
+bits_may_be_1(nir_scalar scalar, unsigned depth)
 {
    assert(scalar.def->bit_size == 64);
 
@@ -73,7 +74,8 @@ fixup_smem_loads_null_prt(nir_builder *b, nir_intrinsic_instr *intrin, void *dat
 {
    fixup_smem_loads_null_prt_state *state = (fixup_smem_loads_null_prt_state *)data;
 
-   if (intrin->intrinsic != nir_intrinsic_load_global_amd && intrin->intrinsic != nir_intrinsic_load_ssbo)
+   if (intrin->intrinsic != nir_intrinsic_load_global_amd &&
+       intrin->intrinsic != nir_intrinsic_load_ssbo)
       return false;
 
    const unsigned access = nir_intrinsic_access(intrin);
@@ -87,9 +89,9 @@ fixup_smem_loads_null_prt(nir_builder *b, nir_intrinsic_instr *intrin, void *dat
    nir_def *new_src;
 
    if (intrin->intrinsic == nir_intrinsic_load_global_amd) {
-      /* Check if the control bit is definitely zero. This can happen if the address is a 32-bit one,
-       * which are created using pack_64_2x32_split. The high 32-bits are a constant, and so in this
-       * case, we can usually omit masking out the control bit.
+      /* Check if the control bit is definitely zero. This can happen if the address is a 32-bit
+       * one, which are created using pack_64_2x32_split. The high 32-bits are a constant, and so in
+       * this case, we can usually omit masking out the control bit.
        *
        * Usually, this check is unnecessary and the mask is later optimized out, but that doesn't
        * happen if the pack is followed by an addition.
@@ -101,8 +103,10 @@ fixup_smem_loads_null_prt(nir_builder *b, nir_intrinsic_instr *intrin, void *dat
       new_src = nir_iand_imm(b, src, ~bit);
    } else {
       assert(state->control_bit >= 32);
-      nir_def *new_addr_hi = nir_iand_imm(b, nir_channel(b, src, 1), ~(1u << (state->control_bit - 32)));
-      new_src = nir_vec4(b, nir_channel(b, src, 0), new_addr_hi, nir_channel(b, src, 2), nir_channel(b, src, 3));
+      nir_def *new_addr_hi =
+         nir_iand_imm(b, nir_channel(b, src, 1), ~(1u << (state->control_bit - 32)));
+      new_src = nir_vec4(b, nir_channel(b, src, 0), new_addr_hi, nir_channel(b, src, 2),
+                         nir_channel(b, src, 3));
    }
 
    nir_src_rewrite(&intrin->src[0], new_src);

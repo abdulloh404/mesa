@@ -78,18 +78,21 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    uint32_t internal_node_max_child_count = radv_use_bvh8(pdev) ? 8 : 4;
-   /* There are no internal nodes with only one child node except the root node which does't matter here. */
+   /* There are no internal nodes with only one child node except the root node which does't matter
+    * here. */
    uint32_t last_internal_node_min_child_count = 2;
-   /* With pair compression on GFX12, internal nodes with two triangles are always collapsed so they don't exist. the
-    * minimum child count therefore has to be 3.
+   /* With pair compression on GFX12, internal nodes with two triangles are always collapsed so they
+    * don't exist. the minimum child count therefore has to be 3.
     */
-   if (state->config.build_flags & (RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES | RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES))
+   if (state->config.build_flags &
+       (RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES | RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES))
       last_internal_node_min_child_count = 3;
 
    /* See CalcAccelStructInternalNodeCount (gpurt). */
-   uint32_t internal_count = (state->leaf_node_count * internal_node_max_child_count) /
-                                (last_internal_node_min_child_count * (internal_node_max_child_count - 1)) +
-                             1;
+   uint32_t internal_count =
+      (state->leaf_node_count * internal_node_max_child_count) /
+         (last_internal_node_min_child_count * (internal_node_max_child_count - 1)) +
+      1;
 
    VkGeometryTypeKHR geometry_type = vk_get_as_geometry_type(state->build_info);
 
@@ -103,7 +106,8 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
          bvh_leaf_size = sizeof(struct radv_gfx12_primitive_node);
          break;
       case VK_GEOMETRY_TYPE_INSTANCES_KHR:
-         bvh_leaf_size = sizeof(struct radv_gfx12_instance_node) + sizeof(struct radv_gfx12_instance_node_user_data);
+         bvh_leaf_size = sizeof(struct radv_gfx12_instance_node) +
+                         sizeof(struct radv_gfx12_instance_node_user_data);
          break;
       default:
          UNREACHABLE("Unknown VkGeometryTypeKHR");
@@ -177,7 +181,8 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
 }
 
 static void
-radv_get_update_scratch_layout(struct radv_device *device, const struct vk_acceleration_structure_build_state *state,
+radv_get_update_scratch_layout(struct radv_device *device,
+                               const struct vk_acceleration_structure_build_state *state,
                                struct update_scratch_layout *scratch)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -200,10 +205,10 @@ radv_get_update_scratch_layout(struct radv_device *device, const struct vk_accel
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_GetAccelerationStructureBuildSizesKHR(VkDevice _device, VkAccelerationStructureBuildTypeKHR buildType,
-                                           const VkAccelerationStructureBuildGeometryInfoKHR *pBuildInfo,
-                                           const uint32_t *pMaxPrimitiveCounts,
-                                           VkAccelerationStructureBuildSizesInfoKHR *pSizeInfo)
+radv_GetAccelerationStructureBuildSizesKHR(
+   VkDevice _device, VkAccelerationStructureBuildTypeKHR buildType,
+   const VkAccelerationStructureBuildGeometryInfoKHR *pBuildInfo,
+   const uint32_t *pMaxPrimitiveCounts, VkAccelerationStructureBuildSizesInfoKHR *pSizeInfo)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
 
@@ -238,7 +243,8 @@ radv_get_triangle_batches_size(const struct vk_acceleration_structure_build_stat
 }
 
 static VkDeviceSize
-radv_get_encode_scratch_size(VkDevice _device, const struct vk_acceleration_structure_build_state *state)
+radv_get_encode_scratch_size(VkDevice _device,
+                             const struct vk_acceleration_structure_build_state *state)
 {
    if (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES) {
       uint32_t retry_batch_indices_size = state->leaf_node_count * sizeof(uint32_t);
@@ -249,7 +255,8 @@ radv_get_encode_scratch_size(VkDevice _device, const struct vk_acceleration_stru
 }
 
 static VkDeviceSize
-radv_get_update_scratch_size(VkDevice _device, const struct vk_acceleration_structure_build_state *state)
+radv_get_update_scratch_size(VkDevice _device,
+                             const struct vk_acceleration_structure_build_state *state)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
 
@@ -291,11 +298,11 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
    state->config.build_flags = radv_default_build_flags(pdev);
    if (radv_use_bvh8(pdev)) {
       /*
-       * Leaf nodes are not written in the order provided by the application when BVH8 encoding is used.
-       * The proper order leaf nodes is used...
+       * Leaf nodes are not written in the order provided by the application when BVH8 encoding is
+       * used. The proper order leaf nodes is used...
        *    1. When fetching vertex positions for triangles.
-       *    2. When applying/writing BLAS pointers during TLAS deserialization/serialization. The type
-       *       compared to VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR to handle the
+       *    2. When applying/writing BLAS pointers during TLAS deserialization/serialization. The
+       * type compared to VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR to handle the
        *       VK_ACCELERATION_STRUCTURE_TYPE_GENERIC_KHR case when the application queries the
        *       acceleration structure size.
        */
@@ -315,7 +322,8 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
          state->config.build_flags |= RADV_BUILD_FLAG_USE_BOX16;
    }
 
-   /* Build flags for updates. They can be set unconditionally because passes filter out unused build flags. */
+   /* Build flags for updates. They can be set unconditionally because passes filter out unused
+    * build flags. */
    if (state->build_info->srcAccelerationStructure == state->build_info->dstAccelerationStructure)
       state->config.build_flags |= RADV_BUILD_FLAG_UPDATE_IN_PLACE;
 
@@ -324,23 +332,26 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
 }
 
 static void
-radv_bvh_build_bind_pipeline(VkCommandBuffer commandBuffer, enum radv_meta_object_key_type type, const uint32_t *spirv,
-                             uint32_t spirv_size, uint32_t push_constants_size, uint32_t flags)
+radv_bvh_build_bind_pipeline(VkCommandBuffer commandBuffer, enum radv_meta_object_key_type type,
+                             const uint32_t *spirv, uint32_t spirv_size,
+                             uint32_t push_constants_size, uint32_t flags)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
    VkPipeline pipeline;
    VkResult result = vk_get_bvh_build_pipeline_spv(
-      &device->vk, &device->meta_state.device, (enum vk_meta_object_key_type)type, spirv, spirv_size,
-      push_constants_size, &device->meta_state.accel_struct_build.build_args, flags, &pipeline, false);
+      &device->vk, &device->meta_state.device, (enum vk_meta_object_key_type)type, spirv,
+      spirv_size, push_constants_size, &device->meta_state.accel_struct_build.build_args, flags,
+      &pipeline, false);
 
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd_buffer->vk, result);
       return;
    }
 
-   device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+   device->vk.dispatch_table.CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                             pipeline);
 }
 
 static void
@@ -373,8 +384,8 @@ struct radv_update_memory_batch {
 };
 
 static void
-radv_update_memory_batch_init(struct radv_update_memory_batch *batch, struct radv_cmd_buffer *cmd_buffer, uint32_t size,
-                              uint32_t count)
+radv_update_memory_batch_init(struct radv_update_memory_batch *batch,
+                              struct radv_cmd_buffer *cmd_buffer, uint32_t size, uint32_t count)
 {
    memset(batch, 0, sizeof(struct radv_update_memory_batch));
 
@@ -387,14 +398,16 @@ radv_update_memory_batch_init(struct radv_update_memory_batch *batch, struct rad
    if (batch->use_cpdma)
       return;
 
-   if (!radv_cmd_buffer_upload_alloc(cmd_buffer, (align(size, sizeof(uint64_t)) + sizeof(uint64_t)) * count,
+   if (!radv_cmd_buffer_upload_alloc(cmd_buffer,
+                                     (align(size, sizeof(uint64_t)) + sizeof(uint64_t)) * count,
                                      sizeof(uint64_t), &batch->src_addr, &batch->data))
       vk_command_buffer_set_error(&cmd_buffer->vk, VK_ERROR_OUT_OF_DEVICE_MEMORY);
 }
 
 static void
-radv_update_memory_batch_add(struct radv_update_memory_batch *batch, struct radv_cmd_buffer *cmd_buffer,
-                             uint64_t dst_addr, void *data, uint32_t count)
+radv_update_memory_batch_add(struct radv_update_memory_batch *batch,
+                             struct radv_cmd_buffer *cmd_buffer, uint64_t dst_addr, void *data,
+                             uint32_t count)
 {
    if (batch->use_cpdma) {
       radv_update_memory(cmd_buffer, dst_addr, count * batch->dword_count * sizeof(uint32_t), data,
@@ -427,8 +440,8 @@ struct radv_update_memory_key {
 };
 
 static VkResult
-radv_get_update_memory_pipeline(struct radv_device *device, uint32_t dword_count, VkPipeline *pipeline_out,
-                                VkPipelineLayout *layout_out)
+radv_get_update_memory_pipeline(struct radv_device *device, uint32_t dword_count,
+                                VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
    struct radv_update_memory_key key;
    VkResult result;
@@ -442,23 +455,26 @@ radv_get_update_memory_pipeline(struct radv_device *device, uint32_t dword_count
       .size = sizeof(uint64_t),
    };
 
-   result = vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range, &key.type,
-                                        sizeof(key.type), layout_out);
+   result = vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range,
+                                        &key.type, sizeof(key.type), layout_out);
    if (result != VK_SUCCESS)
       return result;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
    }
 
-   nir_builder _b = radv_meta_nir_init_shader(MESA_SHADER_COMPUTE, "update_memory_batch(dword_count=%u)", dword_count);
+   nir_builder _b = radv_meta_nir_init_shader(MESA_SHADER_COMPUTE,
+                                              "update_memory_batch(dword_count=%u)", dword_count);
    nir_builder *b = &_b;
    b->shader->info.workgroup_size[0] = 64;
 
    nir_def *invocation_index = radv_meta_nir_get_global_ids(b, 1);
-   nir_def *params_addr = nir_load_push_constant(b, 1, 64, nir_imm_int(b, 0), .range = sizeof(uint64_t));
+   nir_def *params_addr =
+      nir_load_push_constant(b, 1, 64, nir_imm_int(b, 0), .range = sizeof(uint64_t));
    uint32_t stride = align(dword_count * sizeof(uint32_t), sizeof(uint64_t)) + sizeof(uint64_t);
    params_addr = nir_iadd(b, params_addr, nir_u2u64(b, nir_imul_imm(b, invocation_index, stride)));
 
@@ -466,10 +482,11 @@ radv_get_update_memory_pipeline(struct radv_device *device, uint32_t dword_count
                                        .access = ACCESS_CAN_REORDER | ACCESS_NON_WRITEABLE);
 
    for (uint32_t i = 0; i < dword_count; i++) {
-      nir_def *data =
-         nir_load_global(b, 1, 32, nir_iadd_imm(b, params_addr, sizeof(uint64_t) + i * sizeof(uint32_t)),
-                         .align_mul = sizeof(uint32_t), .access = ACCESS_CAN_REORDER | ACCESS_NON_WRITEABLE);
-      nir_store_global(b, data, nir_iadd_imm(b, dst_addr, i * sizeof(uint32_t)), .align_mul = sizeof(uint32_t),
+      nir_def *data = nir_load_global(
+         b, 1, 32, nir_iadd_imm(b, params_addr, sizeof(uint64_t) + i * sizeof(uint32_t)),
+         .align_mul = sizeof(uint32_t), .access = ACCESS_CAN_REORDER | ACCESS_NON_WRITEABLE);
+      nir_store_global(b, data, nir_iadd_imm(b, dst_addr, i * sizeof(uint32_t)),
+                       .align_mul = sizeof(uint32_t),
                        .access = ACCESS_CAN_REORDER | ACCESS_NON_READABLE);
    }
 
@@ -488,15 +505,16 @@ radv_get_update_memory_pipeline(struct radv_device *device, uint32_t dword_count
       .layout = *layout_out,
    };
 
-   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info, &key, sizeof(key),
-                                            pipeline_out);
+   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info,
+                                            &key, sizeof(key), pipeline_out);
 
    ralloc_free(b->shader);
    return result;
 }
 
 static void
-radv_update_memory_batch_finish(struct radv_update_memory_batch *batch, struct radv_cmd_buffer *cmd_buffer)
+radv_update_memory_batch_finish(struct radv_update_memory_batch *batch,
+                                struct radv_cmd_buffer *cmd_buffer)
 {
    if (batch->use_cpdma)
       return;
@@ -505,7 +523,8 @@ radv_update_memory_batch_finish(struct radv_update_memory_batch *batch, struct r
 
    VkPipeline pipeline;
    VkPipelineLayout layout;
-   VkResult result = radv_get_update_memory_pipeline(device, batch->dword_count, &pipeline, &layout);
+   VkResult result =
+      radv_get_update_memory_pipeline(device, batch->dword_count, &pipeline, &layout);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd_buffer->vk, result);
       return;
@@ -513,14 +532,15 @@ radv_update_memory_batch_finish(struct radv_update_memory_batch *batch, struct r
 
    radv_meta_bind_compute_pipeline(cmd_buffer, pipeline);
 
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(uint64_t), &batch->src_addr);
+   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(uint64_t),
+                            &batch->src_addr);
 
    radv_unaligned_dispatch(cmd_buffer, batch->update_count, 1, 1);
 }
 
 static void
-radv_init_scratch(VkCommandBuffer commandBuffer, const struct vk_acceleration_structure_build_state *states,
-                  uint32_t build_count)
+radv_init_scratch(VkCommandBuffer commandBuffer,
+                  const struct vk_acceleration_structure_build_state *states, uint32_t build_count)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -538,8 +558,8 @@ radv_init_scratch(VkCommandBuffer commandBuffer, const struct vk_acceleration_st
 
       /* Prepare ready counts for internal nodes */
       radv_fill_memory(cmd_buffer, scratch + layout.internal_ready_count_offset,
-                       layout.size - layout.internal_ready_count_offset, 0x0, VK_ADDRESS_COPY_DEVICE_LOCAL_BIT_KHR,
-                       false);
+                       layout.size - layout.internal_ready_count_offset, 0x0,
+                       VK_ADDRESS_COPY_DEVICE_LOCAL_BIT_KHR, false);
    }
 
    uint32_t total_header_update_count = 0;
@@ -552,12 +572,14 @@ radv_init_scratch(VkCommandBuffer commandBuffer, const struct vk_acceleration_st
       }
 
       /* geometryCount == 1 passes the data as push constant. */
-      if (radv_use_bvh8(pdev) && !(state->config.build_flags & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY))
+      if (radv_use_bvh8(pdev) &&
+          !(state->config.build_flags & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY))
          total_geometry_update_count += state->build_info->geometryCount;
    }
 
    struct radv_update_memory_batch header_batch;
-   radv_update_memory_batch_init(&header_batch, cmd_buffer, sizeof(struct vk_ir_header), total_header_update_count);
+   radv_update_memory_batch_init(&header_batch, cmd_buffer, sizeof(struct vk_ir_header),
+                                 total_header_update_count);
 
    struct radv_update_memory_batch geometry_batch;
    radv_update_memory_batch_init(&geometry_batch, cmd_buffer, sizeof(struct vk_bvh_geometry_data),
@@ -569,13 +591,15 @@ radv_init_scratch(VkCommandBuffer commandBuffer, const struct vk_acceleration_st
          continue;
 
       /* geometryCount == 1 passes the data as push constant. */
-      if (radv_use_bvh8(pdev) && !(state->config.build_flags & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY)) {
+      if (radv_use_bvh8(pdev) &&
+          !(state->config.build_flags & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY)) {
          uint64_t scratch = state->build_info->scratchData.deviceAddress;
 
          struct update_scratch_layout layout;
          radv_get_update_scratch_layout(device, state, &layout);
 
-         uint32_t data_size = sizeof(struct vk_bvh_geometry_data) * state->build_info->geometryCount;
+         uint32_t data_size =
+            sizeof(struct vk_bvh_geometry_data) * state->build_info->geometryCount;
          struct vk_bvh_geometry_data *data = malloc(data_size);
          if (!data) {
             vk_command_buffer_set_error(&cmd_buffer->vk, VK_ERROR_OUT_OF_HOST_MEMORY);
@@ -585,16 +609,20 @@ radv_init_scratch(VkCommandBuffer commandBuffer, const struct vk_acceleration_st
          uint32_t first_id = 0;
          for (uint32_t j = 0; j < state->build_info->geometryCount; j++) {
             const VkAccelerationStructureGeometryKHR *geom =
-               state->build_info->pGeometries ? &state->build_info->pGeometries[j] : state->build_info->ppGeometries[j];
+               state->build_info->pGeometries ? &state->build_info->pGeometries[j]
+                                              : state->build_info->ppGeometries[j];
 
-            const VkAccelerationStructureBuildRangeInfoKHR *build_range_info = &state->build_range_infos[j];
+            const VkAccelerationStructureBuildRangeInfoKHR *build_range_info =
+               &state->build_range_infos[j];
 
-            data[j] = vk_fill_geometry_data(state->build_info->type, first_id, j, geom, build_range_info);
+            data[j] =
+               vk_fill_geometry_data(state->build_info->type, first_id, j, geom, build_range_info);
 
             first_id += build_range_info->primitiveCount;
          }
 
-         radv_update_memory_batch_add(&geometry_batch, cmd_buffer, scratch + layout.geometry_data_offset, data,
+         radv_update_memory_batch_add(&geometry_batch, cmd_buffer,
+                                      scratch + layout.geometry_data_offset, data,
                                       state->build_info->geometryCount);
          free(data);
       }
@@ -620,9 +648,10 @@ radv_init_scratch(VkCommandBuffer commandBuffer, const struct vk_acceleration_st
             header.driver_internal[RADV_IR_HEADER_ENCODE_TRIANGLES_RETRY_INVOCATIONS_Z] = 1;
          }
 
-         radv_update_memory_batch_add(&header_batch, cmd_buffer,
-                                      state->build_info->scratchData.deviceAddress + state->scratch.header_offset,
-                                      &header, 1);
+         radv_update_memory_batch_add(
+            &header_batch, cmd_buffer,
+            state->build_info->scratchData.deviceAddress + state->scratch.header_offset, &header,
+            1);
       }
    }
 
@@ -640,20 +669,22 @@ radv_init_scratch(VkCommandBuffer commandBuffer, const struct vk_acceleration_st
 }
 
 static VkResult
-radv_update_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct vk_meta_device *meta,
-               const struct vk_acceleration_structure_build_args *args,
-               struct vk_acceleration_structure_build_state *states, uint32_t build_count, uint32_t build_flags)
+radv_update_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
+               struct vk_meta_device *meta, const struct vk_acceleration_structure_build_args *args,
+               struct vk_acceleration_structure_build_state *states, uint32_t build_count,
+               uint32_t build_flags)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
    if (args->emit_markers) {
-      vk_accel_struct_cmd_begin_debug_marker_formatted(commandBuffer, "update_as(build_flags=0x%x)", build_flags);
+      vk_accel_struct_cmd_begin_debug_marker_formatted(commandBuffer, "update_as(build_flags=0x%x)",
+                                                       build_flags);
       radv_utrace_begin_update_as(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_UPDATE, update_spv, sizeof(update_spv),
-                                sizeof(struct update_args), build_flags);
+   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_UPDATE, update_spv,
+                                sizeof(update_spv), sizeof(struct update_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -671,18 +702,22 @@ radv_update_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
       struct update_args update_consts = {
          .src = vk_acceleration_structure_get_va(src),
          .dst = vk_acceleration_structure_get_va(dst),
-         .internal_ready_count = state->build_info->scratchData.deviceAddress + layout.internal_ready_count_offset,
+         .internal_ready_count =
+            state->build_info->scratchData.deviceAddress + layout.internal_ready_count_offset,
          .leaf_node_count = state->leaf_node_count,
       };
 
       uint32_t first_id = 0;
       for (uint32_t j = 0; j < state->build_info->geometryCount; j++) {
-         const VkAccelerationStructureGeometryKHR *geom =
-            state->build_info->pGeometries ? &state->build_info->pGeometries[j] : state->build_info->ppGeometries[j];
+         const VkAccelerationStructureGeometryKHR *geom = state->build_info->pGeometries
+                                                             ? &state->build_info->pGeometries[j]
+                                                             : state->build_info->ppGeometries[j];
 
-         const VkAccelerationStructureBuildRangeInfoKHR *build_range_info = &state->build_range_infos[j];
+         const VkAccelerationStructureBuildRangeInfoKHR *build_range_info =
+            &state->build_range_infos[j];
 
-         update_consts.geom_data = vk_fill_geometry_data(state->build_info->type, first_id, j, geom, build_range_info);
+         update_consts.geom_data =
+            vk_fill_geometry_data(state->build_info->type, first_id, j, geom, build_range_info);
 
          radv_bvh_build_set_args(commandBuffer, &update_consts, sizeof(update_consts));
 
@@ -701,20 +736,24 @@ radv_update_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
 }
 
 static VkResult
-radv_update_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct vk_meta_device *meta,
+radv_update_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
+                     struct vk_meta_device *meta,
                      const struct vk_acceleration_structure_build_args *args,
-                     struct vk_acceleration_structure_build_state *states, uint32_t build_count, uint32_t build_flags)
+                     struct vk_acceleration_structure_build_state *states, uint32_t build_count,
+                     uint32_t build_flags)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
    if (args->emit_markers) {
-      vk_accel_struct_cmd_begin_debug_marker_formatted(commandBuffer, "update_as(build_flags=0x%x)", build_flags);
+      vk_accel_struct_cmd_begin_debug_marker_formatted(commandBuffer, "update_as(build_flags=0x%x)",
+                                                       build_flags);
       radv_utrace_begin_update_as(cmd_buffer, build_flags);
    }
 
    radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_UPDATE, update_gfx12_spv,
-                                sizeof(update_gfx12_spv), sizeof(struct update_gfx12_args), build_flags);
+                                sizeof(update_gfx12_spv), sizeof(struct update_gfx12_args),
+                                build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -734,13 +773,15 @@ radv_update_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
          .dst = vk_acceleration_structure_get_va(dst),
          .geom_data = state->build_info->scratchData.deviceAddress + layout.geometry_data_offset,
          .bounds = state->build_info->scratchData.deviceAddress + layout.bounds_offsets,
-         .internal_ready_count = state->build_info->scratchData.deviceAddress + layout.internal_ready_count_offset,
+         .internal_ready_count =
+            state->build_info->scratchData.deviceAddress + layout.internal_ready_count_offset,
          .leaf_node_count = state->leaf_node_count,
       };
 
       if (build_flags & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY) {
-         const VkAccelerationStructureGeometryKHR *geom =
-            state->build_info->pGeometries ? &state->build_info->pGeometries[0] : state->build_info->ppGeometries[0];
+         const VkAccelerationStructureGeometryKHR *geom = state->build_info->pGeometries
+                                                             ? &state->build_info->pGeometries[0]
+                                                             : state->build_info->ppGeometries[0];
          update_consts.geom_data0 =
             vk_fill_geometry_data(state->build_info->type, 0, 0, geom, state->build_range_infos);
       }
@@ -766,20 +807,23 @@ radv_update_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
 }
 
 static VkResult
-radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct vk_meta_device *meta,
+radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
+               struct vk_meta_device *meta,
                const struct vk_acceleration_structure_build_args *vk_args,
-               struct vk_acceleration_structure_build_state *states, uint32_t build_count, uint32_t build_flags)
+               struct vk_acceleration_structure_build_state *states, uint32_t build_count,
+               uint32_t build_flags)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
    if (vk_args->emit_markers) {
-      vk_accel_struct_cmd_begin_debug_marker_formatted(commandBuffer, "encode_as(build_flags=0x%x)", build_flags);
+      vk_accel_struct_cmd_begin_debug_marker_formatted(commandBuffer, "encode_as(build_flags=0x%x)",
+                                                       build_flags);
       radv_utrace_begin_encode_as(cmd_buffer, build_flags);
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE, encode_spv, sizeof(encode_spv),
-                                sizeof(struct encode_args), build_flags);
+   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE, encode_spv,
+                                sizeof(encode_spv), sizeof(struct encode_args), build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -793,8 +837,10 @@ radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
       struct acceleration_structure_layout layout;
       radv_get_acceleration_structure_layout(device, state, &layout);
 
-      uint64_t intermediate_header_addr = state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
-      uint64_t intermediate_bvh_addr = state->build_info->scratchData.deviceAddress + state->scratch.ir_offset;
+      uint64_t intermediate_header_addr =
+         state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
+      uint64_t intermediate_bvh_addr =
+         state->build_info->scratchData.deviceAddress + state->scratch.ir_offset;
 
       const struct encode_args args = {
          .intermediate_bvh = intermediate_bvh_addr,
@@ -824,20 +870,24 @@ radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
 }
 
 static VkResult
-radv_encode_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct vk_meta_device *meta,
+radv_encode_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
+                     struct vk_meta_device *meta,
                      const struct vk_acceleration_structure_build_args *vk_args,
-                     struct vk_acceleration_structure_build_state *states, uint32_t build_count, uint32_t build_flags)
+                     struct vk_acceleration_structure_build_state *states, uint32_t build_count,
+                     uint32_t build_flags)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
    if (vk_args->emit_markers) {
-      vk_accel_struct_cmd_begin_debug_marker_formatted(commandBuffer, "encode_as(build_flags=0x%x)", build_flags);
+      vk_accel_struct_cmd_begin_debug_marker_formatted(commandBuffer, "encode_as(build_flags=0x%x)",
+                                                       build_flags);
       radv_utrace_begin_encode_as(cmd_buffer, build_flags);
    }
 
    radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_ENCODE, encode_gfx12_spv,
-                                sizeof(encode_gfx12_spv), sizeof(struct encode_gfx12_args), build_flags);
+                                sizeof(encode_gfx12_spv), sizeof(struct encode_gfx12_args),
+                                build_flags);
 
    for (uint32_t i = 0; i < build_count; i++) {
       struct vk_acceleration_structure_build_state *state = &states[i];
@@ -851,8 +901,10 @@ radv_encode_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
       struct acceleration_structure_layout layout;
       radv_get_acceleration_structure_layout(device, state, &layout);
 
-      uint64_t intermediate_header_addr = state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
-      uint64_t intermediate_bvh_addr = state->build_info->scratchData.deviceAddress + state->scratch.ir_offset;
+      uint64_t intermediate_header_addr =
+         state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
+      uint64_t intermediate_bvh_addr =
+         state->build_info->scratchData.deviceAddress + state->scratch.ir_offset;
 
       const struct encode_gfx12_args args = {
          .intermediate_bvh = intermediate_bvh_addr,
@@ -882,17 +934,18 @@ radv_encode_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
 }
 
 static VkResult
-radv_encode_triangles_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct vk_meta_device *meta,
+radv_encode_triangles_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
+                            struct vk_meta_device *meta,
                             const struct vk_acceleration_structure_build_args *vk_args,
-                            struct vk_acceleration_structure_build_state *states, uint32_t build_count,
-                            uint32_t build_flags)
+                            struct vk_acceleration_structure_build_state *states,
+                            uint32_t build_count, uint32_t build_flags)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
    if (vk_args->emit_markers) {
-      vk_accel_struct_cmd_begin_debug_marker_formatted(commandBuffer, "encode_triangles(build_flags=0x%x)",
-                                                       build_flags);
+      vk_accel_struct_cmd_begin_debug_marker_formatted(
+         commandBuffer, "encode_triangles(build_flags=0x%x)", build_flags);
       radv_utrace_begin_encode_triangles(cmd_buffer, build_flags);
    }
 
@@ -911,8 +964,10 @@ radv_encode_triangles_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_
 
       VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
 
-      uint64_t intermediate_header_addr = state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
-      uint64_t intermediate_bvh_addr = state->build_info->scratchData.deviceAddress + state->scratch.ir_offset;
+      uint64_t intermediate_header_addr =
+         state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
+      uint64_t intermediate_bvh_addr =
+         state->build_info->scratchData.deviceAddress + state->scratch.ir_offset;
 
       struct acceleration_structure_layout layout;
       radv_get_acceleration_structure_layout(device, state, &layout);
@@ -930,7 +985,8 @@ radv_encode_triangles_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_
       struct radv_dispatch_info dispatch = {
          .unaligned = true,
          .indirect_va = intermediate_header_addr +
-                        offsetof(struct vk_ir_header, driver_internal[RADV_IR_HEADER_ENCODE_TRIANGLES_INVOCATIONS_X]),
+                        offsetof(struct vk_ir_header,
+                                 driver_internal[RADV_IR_HEADER_ENCODE_TRIANGLES_INVOCATIONS_X]),
       };
 
       radv_compute_dispatch(cmd_buffer, &dispatch);
@@ -948,15 +1004,15 @@ static VkResult
 radv_encode_triangles_retry_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
                                   struct vk_meta_device *meta,
                                   const struct vk_acceleration_structure_build_args *vk_args,
-                                  struct vk_acceleration_structure_build_state *states, uint32_t build_count,
-                                  uint32_t build_flags)
+                                  struct vk_acceleration_structure_build_state *states,
+                                  uint32_t build_count, uint32_t build_flags)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
    if (vk_args->emit_markers) {
-      vk_accel_struct_cmd_begin_debug_marker_formatted(commandBuffer, "encode_triangles_retry(build_flags=0x%x)",
-                                                       build_flags);
+      vk_accel_struct_cmd_begin_debug_marker_formatted(
+         commandBuffer, "encode_triangles_retry(build_flags=0x%x)", build_flags);
       radv_utrace_begin_encode_triangles_retry(cmd_buffer, build_flags);
    }
 
@@ -976,8 +1032,10 @@ radv_encode_triangles_retry_gfx12(VkCommandBuffer commandBuffer, struct vk_devic
 
       VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
 
-      uint64_t intermediate_header_addr = state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
-      uint64_t intermediate_bvh_addr = state->build_info->scratchData.deviceAddress + state->scratch.ir_offset;
+      uint64_t intermediate_header_addr =
+         state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
+      uint64_t intermediate_bvh_addr =
+         state->build_info->scratchData.deviceAddress + state->scratch.ir_offset;
 
       struct acceleration_structure_layout layout;
       radv_get_acceleration_structure_layout(device, state, &layout);
@@ -996,7 +1054,8 @@ radv_encode_triangles_retry_gfx12(VkCommandBuffer commandBuffer, struct vk_devic
          .unaligned = true,
          .indirect_va =
             intermediate_header_addr +
-            offsetof(struct vk_ir_header, driver_internal[RADV_IR_HEADER_ENCODE_TRIANGLES_RETRY_INVOCATIONS_X]),
+            offsetof(struct vk_ir_header,
+                     driver_internal[RADV_IR_HEADER_ENCODE_TRIANGLES_RETRY_INVOCATIONS_X]),
       };
 
       radv_compute_dispatch(cmd_buffer, &dispatch);
@@ -1011,15 +1070,18 @@ radv_encode_triangles_retry_gfx12(VkCommandBuffer commandBuffer, struct vk_devic
 }
 
 static VkResult
-radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct vk_meta_device *meta,
+radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
+                 struct vk_meta_device *meta,
                  const struct vk_acceleration_structure_build_args *vk_args,
-                 struct vk_acceleration_structure_build_state *states, uint32_t build_count, uint32_t build_flags)
+                 struct vk_acceleration_structure_build_state *states, uint32_t build_count,
+                 uint32_t build_flags)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
    if (vk_args->emit_markers) {
-      vk_accel_struct_cmd_begin_debug_marker_formatted(commandBuffer, "init_header(build_flags=0x%x)", build_flags);
+      vk_accel_struct_cmd_begin_debug_marker_formatted(
+         commandBuffer, "init_header(build_flags=0x%x)", build_flags);
       radv_utrace_begin_init_header(cmd_buffer, build_flags);
    }
 
@@ -1051,7 +1113,8 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
 
       VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
 
-      uint64_t intermediate_header_addr = state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
+      uint64_t intermediate_header_addr =
+         state->build_info->scratchData.deviceAddress + state->scratch.header_offset;
 
       struct acceleration_structure_layout layout;
       radv_get_acceleration_structure_layout(device, state, &layout);
@@ -1071,8 +1134,8 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
       invocation_count++;
    }
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_HEADER, header_spv, sizeof(header_spv),
-                                sizeof(struct header_args), build_flags);
+   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_HEADER, header_spv,
+                                sizeof(header_spv), sizeof(struct header_args), build_flags);
 
    struct header_args args = {
       .headers = data_addr,
@@ -1089,7 +1152,8 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
 }
 
 static void
-radv_init_geometry_infos(VkCommandBuffer commandBuffer, const struct vk_acceleration_structure_build_state *state)
+radv_init_geometry_infos(VkCommandBuffer commandBuffer,
+                         const struct vk_acceleration_structure_build_state *state)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
@@ -1098,21 +1162,24 @@ radv_init_geometry_infos(VkCommandBuffer commandBuffer, const struct vk_accelera
    struct acceleration_structure_layout layout;
    radv_get_acceleration_structure_layout(device, state, &layout);
 
-   uint64_t geometry_infos_size = state->build_info->geometryCount * sizeof(struct radv_accel_struct_geometry_info);
+   uint64_t geometry_infos_size =
+      state->build_info->geometryCount * sizeof(struct radv_accel_struct_geometry_info);
 
    struct radv_accel_struct_geometry_info *geometry_infos = malloc(geometry_infos_size);
    if (!geometry_infos)
       return;
 
    for (uint32_t i = 0; i < state->build_info->geometryCount; i++) {
-      const VkAccelerationStructureGeometryKHR *geometry =
-         state->build_info->pGeometries ? &state->build_info->pGeometries[i] : state->build_info->ppGeometries[i];
+      const VkAccelerationStructureGeometryKHR *geometry = state->build_info->pGeometries
+                                                              ? &state->build_info->pGeometries[i]
+                                                              : state->build_info->ppGeometries[i];
       geometry_infos[i].type = geometry->geometryType;
       geometry_infos[i].flags = geometry->flags;
       geometry_infos[i].primitive_count = state->build_range_infos[i].primitiveCount;
    }
 
-   radv_update_memory(cmd_buffer, vk_acceleration_structure_get_va(dst) + layout.geometry_info_offset,
+   radv_update_memory(cmd_buffer,
+                      vk_acceleration_structure_get_va(dst) + layout.geometry_info_offset,
                       geometry_infos_size, geometry_infos, VK_ADDRESS_COPY_DEVICE_LOCAL_BIT_KHR);
 
    free(geometry_infos);
@@ -1155,8 +1222,10 @@ radv_encode(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct v
          if (state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE)
             continue;
 
-         VK_FROM_HANDLE(vk_acceleration_structure, src, state->build_info->srcAccelerationStructure);
-         VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
+         VK_FROM_HANDLE(vk_acceleration_structure, src,
+                        state->build_info->srcAccelerationStructure);
+         VK_FROM_HANDLE(vk_acceleration_structure, dst,
+                        state->build_info->dstAccelerationStructure);
 
          if (src != dst) {
             struct acceleration_structure_layout layout;
@@ -1166,14 +1235,15 @@ radv_encode(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct v
             const uint64_t src_va = vk_acceleration_structure_get_va(src);
             const uint64_t dst_va = vk_acceleration_structure_get_va(dst);
 
-            radv_copy_memory(cmd_buffer, src_va, dst_va, layout.bvh_offset, VK_ADDRESS_COPY_DEVICE_LOCAL_BIT_KHR,
+            radv_copy_memory(cmd_buffer, src_va, dst_va, layout.bvh_offset,
+                             VK_ADDRESS_COPY_DEVICE_LOCAL_BIT_KHR,
                              VK_ADDRESS_COPY_DEVICE_LOCAL_BIT_KHR);
          }
       }
 
       if (radv_use_bvh8(pdev)) {
-         vk_build_stage(radv_update_as_gfx12, commandBuffer, vk_device, meta, args, states, build_count,
-                        RADV_UPDATE_GFX12_BUILD_FLAGS, true);
+         vk_build_stage(radv_update_as_gfx12, commandBuffer, vk_device, meta, args, states,
+                        build_count, RADV_UPDATE_GFX12_BUILD_FLAGS, true);
       } else {
          vk_build_stage(radv_update_as, commandBuffer, vk_device, meta, args, states, build_count,
                         RADV_UPDATE_BUILD_FLAGS, true);
@@ -1187,32 +1257,32 @@ radv_encode(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct v
       vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 
    if (radv_use_bvh8(pdev)) {
-      vk_build_stage(radv_encode_as_gfx12, commandBuffer, vk_device, meta, args, states, build_count,
-                     RADV_ENCODE_GFX12_BUILD_FLAGS, false);
+      vk_build_stage(radv_encode_as_gfx12, commandBuffer, vk_device, meta, args, states,
+                     build_count, RADV_ENCODE_GFX12_BUILD_FLAGS, false);
    } else {
-      vk_build_stage(radv_encode_as, commandBuffer, vk_device, meta, args, states, build_count, RADV_ENCODE_BUILD_FLAGS,
-                     false);
+      vk_build_stage(radv_encode_as, commandBuffer, vk_device, meta, args, states, build_count,
+                     RADV_ENCODE_BUILD_FLAGS, false);
    }
 
    if (has_batch_compress) {
       /* Wait for internal encoding to finish. */
       vk_bvh_build_barrier_compute_to_compute(commandBuffer, true);
 
-      vk_build_stage(radv_encode_triangles_gfx12, commandBuffer, vk_device, meta, args, states, build_count,
-                     RADV_ENCODE_TRIANGLES_GFX12_BUILD_FLAGS, false);
+      vk_build_stage(radv_encode_triangles_gfx12, commandBuffer, vk_device, meta, args, states,
+                     build_count, RADV_ENCODE_TRIANGLES_GFX12_BUILD_FLAGS, false);
 
       /* Wait for the first triangle compression pass to finish. */
       vk_bvh_build_barrier_compute_to_compute(commandBuffer, true);
 
-      vk_build_stage(radv_encode_triangles_retry_gfx12, commandBuffer, vk_device, meta, args, states, build_count,
-                     RADV_ENCODE_TRIANGLES_GFX12_BUILD_FLAGS, false);
+      vk_build_stage(radv_encode_triangles_retry_gfx12, commandBuffer, vk_device, meta, args,
+                     states, build_count, RADV_ENCODE_TRIANGLES_GFX12_BUILD_FLAGS, false);
    }
 
    /* Wait for encoding to finish. */
    vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 
-   vk_build_stage(radv_init_header, commandBuffer, vk_device, meta, args, states, build_count, RADV_HEADER_BUILD_FLAGS,
-                  false);
+   vk_build_stage(radv_init_header, commandBuffer, vk_device, meta, args, states, build_count,
+                  RADV_HEADER_BUILD_FLAGS, false);
 
    if (device->rra_trace.accel_structs) {
       for (uint32_t i = 0; i < build_count; i++) {
@@ -1243,7 +1313,8 @@ radv_cmd_dispatch_unaligned(VkCommandBuffer commandBuffer, uint32_t x, uint32_t 
 }
 
 static void
-radv_cmd_fill_buffer_addr(VkCommandBuffer commandBuffer, VkDeviceAddress addr, VkDeviceSize size, uint32_t data)
+radv_cmd_fill_buffer_addr(VkCommandBuffer commandBuffer, VkDeviceAddress addr, VkDeviceSize size,
+                          uint32_t data)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    radv_fill_memory(cmd_buffer, addr, size, data, VK_ADDRESS_COPY_DEVICE_LOCAL_BIT_KHR, false);
@@ -1352,7 +1423,8 @@ radv_device_init_accel_struct_build_state(struct radv_device *device)
    device->vk.cmd_dispatch_unaligned = radv_cmd_dispatch_unaligned;
    device->vk.cmd_fill_buffer_addr = radv_cmd_fill_buffer_addr;
 
-   struct vk_acceleration_structure_build_args *build_args = &device->meta_state.accel_struct_build.build_args;
+   struct vk_acceleration_structure_build_args *build_args =
+      &device->meta_state.accel_struct_build.build_args;
    build_args->subgroup_size = 64;
    build_args->bvh_bounds_offset = offsetof(struct radv_accel_struct_header, aabb);
    build_args->root_flags_offset = offsetof(struct radv_accel_struct_header, root_flags);
@@ -1364,9 +1436,10 @@ radv_device_init_accel_struct_build_state(struct radv_device *device)
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t infoCount,
-                                       const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
-                                       const VkAccelerationStructureBuildRangeInfoKHR *const *ppBuildRangeInfos)
+radv_CmdBuildAccelerationStructuresKHR(
+   VkCommandBuffer commandBuffer, uint32_t infoCount,
+   const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+   const VkAccelerationStructureBuildRangeInfoKHR *const *ppBuildRangeInfos)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -1378,8 +1451,9 @@ radv_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t i
 
    cmd_buffer->state.current_event_type = EventInternalUnknown;
 
-   vk_cmd_build_acceleration_structures(commandBuffer, &device->vk, &device->meta_state.device, infoCount, pInfos,
-                                        ppBuildRangeInfos, &device->meta_state.accel_struct_build.build_args);
+   vk_cmd_build_acceleration_structures(commandBuffer, &device->vk, &device->meta_state.device,
+                                        infoCount, pInfos, ppBuildRangeInfos,
+                                        &device->meta_state.accel_struct_build.build_args);
 
    radv_meta_end(cmd_buffer);
 
@@ -1387,7 +1461,8 @@ radv_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t i
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopyAccelerationStructureInfoKHR *pInfo)
+radv_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer,
+                                     const VkCopyAccelerationStructureInfoKHR *pInfo)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    VK_FROM_HANDLE(vk_acceleration_structure, src, pInfo->src);
@@ -1401,8 +1476,9 @@ radv_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopy
    radv_meta_begin(cmd_buffer);
    radv_meta_save(cmd_buffer, RADV_META_SAVE_COMPUTE_PIPELINE | RADV_META_SAVE_CONSTANTS);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv, sizeof(copy_spv),
-                                sizeof(struct copy_args), radv_default_build_flags(pdev) & RADV_BUILD_FLAG_BVH8);
+   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv,
+                                sizeof(copy_spv), sizeof(struct copy_args),
+                                radv_default_build_flags(pdev) & RADV_BUILD_FLAG_BVH8);
 
    struct copy_args consts = {
       .src_addr = vk_acceleration_structure_get_va(src),
@@ -1411,8 +1487,9 @@ radv_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopy
    };
    radv_bvh_build_set_args(commandBuffer, &consts, sizeof(consts));
 
-   cmd_buffer->state.flush_bits |= radv_dst_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
-                                                         VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT, 0, NULL, NULL);
+   cmd_buffer->state.flush_bits |=
+      radv_dst_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+                            VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT, 0, NULL, NULL);
 
    const uint64_t offset = offsetof(struct radv_accel_struct_header, copy_dispatch_size);
 
@@ -1431,21 +1508,22 @@ radv_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopy
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_GetDeviceAccelerationStructureCompatibilityKHR(VkDevice _device,
-                                                    const VkAccelerationStructureVersionInfoKHR *pVersionInfo,
-                                                    VkAccelerationStructureCompatibilityKHR *pCompatibility)
+radv_GetDeviceAccelerationStructureCompatibilityKHR(
+   VkDevice _device, const VkAccelerationStructureVersionInfoKHR *pVersionInfo,
+   VkAccelerationStructureCompatibilityKHR *pCompatibility)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    const struct radv_physical_device *pdev = radv_device_physical(device);
-   bool compat = memcmp(pVersionInfo->pVersionData, pdev->driver_uuid, VK_UUID_SIZE) == 0 &&
-                 memcmp(pVersionInfo->pVersionData + VK_UUID_SIZE, pdev->cache_uuid, VK_UUID_SIZE) == 0;
+   bool compat =
+      memcmp(pVersionInfo->pVersionData, pdev->driver_uuid, VK_UUID_SIZE) == 0 &&
+      memcmp(pVersionInfo->pVersionData + VK_UUID_SIZE, pdev->cache_uuid, VK_UUID_SIZE) == 0;
    *pCompatibility = compat ? VK_ACCELERATION_STRUCTURE_COMPATIBILITY_COMPATIBLE_KHR
                             : VK_ACCELERATION_STRUCTURE_COMPATIBILITY_INCOMPATIBLE_KHR;
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_CmdCopyMemoryToAccelerationStructureKHR(VkCommandBuffer commandBuffer,
-                                             const VkCopyMemoryToAccelerationStructureInfoKHR *pInfo)
+radv_CmdCopyMemoryToAccelerationStructureKHR(
+   VkCommandBuffer commandBuffer, const VkCopyMemoryToAccelerationStructureInfoKHR *pInfo)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    VK_FROM_HANDLE(vk_acceleration_structure, dst, pInfo->dst);
@@ -1457,8 +1535,8 @@ radv_CmdCopyMemoryToAccelerationStructureKHR(VkCommandBuffer commandBuffer,
    radv_meta_begin(cmd_buffer);
    radv_meta_save(cmd_buffer, RADV_META_SAVE_COMPUTE_PIPELINE | RADV_META_SAVE_CONSTANTS);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv, sizeof(copy_spv),
-                                sizeof(struct copy_args), 0);
+   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv,
+                                sizeof(copy_spv), sizeof(struct copy_args), 0);
 
    const struct copy_args consts = {
       .src_addr = pInfo->src.deviceAddress,
@@ -1472,8 +1550,8 @@ radv_CmdCopyMemoryToAccelerationStructureKHR(VkCommandBuffer commandBuffer,
    /* Wait for the main copy dispatch to finish. */
    vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS, copy_addrs_spv,
-                                sizeof(copy_addrs_spv), sizeof(struct copy_args),
+   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS,
+                                copy_addrs_spv, sizeof(copy_addrs_spv), sizeof(struct copy_args),
                                 radv_default_build_flags(pdev) & RADV_COPY_ADDRS_BUILD_FLAGS);
 
    radv_CmdDispatchBase(commandBuffer, 0, 0, 0, 256, 1, 1);
@@ -1484,8 +1562,8 @@ radv_CmdCopyMemoryToAccelerationStructureKHR(VkCommandBuffer commandBuffer,
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
-                                             const VkCopyAccelerationStructureToMemoryInfoKHR *pInfo)
+radv_CmdCopyAccelerationStructureToMemoryKHR(
+   VkCommandBuffer commandBuffer, const VkCopyAccelerationStructureToMemoryInfoKHR *pInfo)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    VK_FROM_HANDLE(vk_acceleration_structure, src, pInfo->src);
@@ -1497,8 +1575,8 @@ radv_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
    radv_meta_begin(cmd_buffer);
    radv_meta_save(cmd_buffer, RADV_META_SAVE_COMPUTE_PIPELINE | RADV_META_SAVE_CONSTANTS);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv, sizeof(copy_spv),
-                                sizeof(struct copy_args), 0);
+   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv,
+                                sizeof(copy_spv), sizeof(struct copy_args), 0);
 
    const struct copy_args consts = {
       .src_addr = vk_acceleration_structure_get_va(src),
@@ -1507,8 +1585,9 @@ radv_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
    };
    radv_bvh_build_set_args(commandBuffer, &consts, sizeof(consts));
 
-   cmd_buffer->state.flush_bits |= radv_dst_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
-                                                         VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT, 0, NULL, NULL);
+   cmd_buffer->state.flush_bits |=
+      radv_dst_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+                            VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT, 0, NULL, NULL);
 
    const uint64_t offset = offsetof(struct radv_accel_struct_header, copy_dispatch_size);
 
@@ -1524,8 +1603,8 @@ radv_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
    /* Wait for the main copy dispatch to finish. */
    vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 
-   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS, copy_addrs_spv,
-                                sizeof(copy_addrs_spv), sizeof(struct copy_args),
+   radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS,
+                                copy_addrs_spv, sizeof(copy_addrs_spv), sizeof(struct copy_args),
                                 radv_default_build_flags(pdev) & RADV_COPY_ADDRS_BUILD_FLAGS);
 
    radv_CmdDispatchBase(commandBuffer, 0, 0, 0, 256, 1, 1);

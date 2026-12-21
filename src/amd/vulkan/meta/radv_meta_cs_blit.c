@@ -25,40 +25,45 @@
  * TODO - general:
  * - vkCmdCopyBufferToImage2 / vkCmdCopyMemoryToImageKHR
  * - vkCmdCopyImageToBuffer2 / vkCmdCopyImageToMemoryKHR
- * - many internal meta paths also use images and would benefit from a faster compute version (MSRTSS
- *   upsampling, FMASK clears, FMASK expansion, indirect copy memory->image, gfx-only decompression passes)
- * - compare clear perf with comp-to-single, see if comp-to-single could be made faster by doing full cache
- *   line/sector overwrites
+ * - many internal meta paths also use images and would benefit from a faster compute version
+ * (MSRTSS upsampling, FMASK clears, FMASK expansion, indirect copy memory->image, gfx-only
+ * decompression passes)
+ * - compare clear perf with comp-to-single, see if comp-to-single could be made faster by doing
+ * full cache line/sector overwrites
  * - use radv_describe_layout_transition?
  *
  * TODO - ac_nir_meta_cs_blit:
  * - investigate removing force_f2f16_rtz and disabling/removing dst_is_rgb5
- * - point-sampled copies with 1-channel formats (other formats should be reinterpreted to 1 channel when possible,
- *   though DCC might not compress well):
+ * - point-sampled copies with 1-channel formats (other formats should be reinterpreted to 1 channel
+ * when possible, though DCC might not compress well):
  *   - samples == 1 && lane_tile >= 2x2: use image_gather4_lz to load 2x2 pixels by a single VMEM
- *   - samples == 1 && lane_tile >= 4x1: use image_gather4h to load 4x1 pixels by a single VMEM (need ACO support)
+ *   - samples == 1 && lane_tile >= 4x1: use image_gather4h to load 4x1 pixels by a single VMEM
+ * (need ACO support)
  *   - samples >= 4 && gfx_level >= GFX10_3: use image_msaa_load to load 4 samples by a single VMEM
- * - NPOT images - whole subresource dst: if the physical tiles on the image boundary are only partially covered
- *   due to NPOT dimensions, write the whole tiles (ideally those would be 256B large) including the padding
- *   outside the image if aligning image dimensions to tiles doesn't mess up the mipmap tree layout. Writing whole
- *   256B blocks is more efficient on GFX10+, while GFX6-9 need only whole 64B blocks.
+ * - NPOT images - whole subresource dst: if the physical tiles on the image boundary are only
+ * partially covered due to NPOT dimensions, write the whole tiles (ideally those would be 256B
+ * large) including the padding outside the image if aligning image dimensions to tiles doesn't mess
+ * up the mipmap tree layout. Writing whole 256B blocks is more efficient on GFX10+, while GFX6-9
+ * need only whole 64B blocks.
  *
  * TODO - decompression:
- * - DCC/Z/S/FMASK decompression via compute may already be faster than fixed-func decompression even with
- *   the current decompression shaders. We should measure their perf and always use them if they are faster.
- * - dst decompression would ideally only be done for partially overwritten tiles, and src decompression would
- *   ideally only be done for read tiles.
- * - If multiple regions reference the same levels/layers, decompression and metadata fixups can execute more
- *   than once for the same level/layer - skip redundant decompression.
+ * - DCC/Z/S/FMASK decompression via compute may already be faster than fixed-func decompression
+ * even with the current decompression shaders. We should measure their perf and always use them if
+ * they are faster.
+ * - dst decompression would ideally only be done for partially overwritten tiles, and src
+ * decompression would ideally only be done for read tiles.
+ * - If multiple regions reference the same levels/layers, decompression and metadata fixups can
+ * execute more than once for the same level/layer - skip redundant decompression.
  * - Execute decompression and fixups for all regions in parallel when possible.
- * - Copies don't have to decompress if the src or dst format is DCC-incompatible. The views could use
- *   only compatible formats and the shader could do format conversion or data reinterpretation with ALU
- *   (both must be bit-exact).
+ * - Copies don't have to decompress if the src or dst format is DCC-incompatible. The views could
+ * use only compatible formats and the shader could do format conversion or data reinterpretation
+ * with ALU (both must be bit-exact).
  * - see whether some limitations in radv_image_decompress_htile_on_image_stores could be relaxed
  *
  * Vulkan Notes:
  * - Overlapping dst regions have defined ordering: vkCmdClearAttachments
- *   - Overlaps including HTILE/DCC/CMASK overlaps between regions must be detected and synchronized.
+ *   - Overlaps including HTILE/DCC/CMASK overlaps between regions must be detected and
+ * synchronized.
  * - Overlapping dst regions have no defined ordering: vkCmdBlitImage2, vkCmdResolveImage2
  * - Out-of-bounds end points are not permitted for both src and dst.
  *
@@ -76,12 +81,12 @@
  *   - Clears are supported by writing only sample 0 and clearing CMASK to mean FMASK=0. Only whole
  *     slices are cleared. Ideally, don't use this and use the fast clear instead.
  * - TODO for full support (copies only):
- *   - dst: FMASK_DECOMPRESS is needed when the raw copy path isn't possible, then use the FMASK-optimized
- *     MSAA copy with FMASK image stores.
+ *   - dst: FMASK_DECOMPRESS is needed when the raw copy path isn't possible, then use the
+ * FMASK-optimized MSAA copy with FMASK image stores.
  *   - Optionally do FMASK_DECOMPRESS only on the tiles intersecting the dst region when it's more
- *     efficient (consider the FCE predicate). If the whole subresource is overwritten, don't decompress
- *     FMASK and only clear CMASK to uncompressed. The FCE predicate can be cleared only if all layers
- *     are overwritten.
+ *     efficient (consider the FCE predicate). If the whole subresource is overwritten, don't
+ * decompress FMASK and only clear CMASK to uncompressed. The FCE predicate can be cleared only if
+ * all layers are overwritten.
  *
  * TC-compatible CMASK with unexpanded FMASK (GFX8-10.3):
  * - Supported with limitations:
@@ -89,11 +94,12 @@
  *   - Raw CMASK data is copied from src to dst, which has a lot of limitations.
  * - TODO for full support:
  *   - dst: The FMASK-cleared-to-0 state in CMASK needs to be eliminated for the tiles that are only
- *     partially overwritten, and the corresponding CMASK nibble should be set to uncompressed for all
- *     tiles that intersect the dst region. Then just use FMASK image stores.
- *     - PAL indicates that FMASK image stores may eliminate the cleared state (gfx9Device.cpp:4999).
- *       This is unconfirmed and might not even be implemented in HW. Try image_atomic_add(0) with
- *       an FMASK descriptor (FMASK format, not integer) on GFX10.x and see what happens.
+ *     partially overwritten, and the corresponding CMASK nibble should be set to uncompressed for
+ * all tiles that intersect the dst region. Then just use FMASK image stores.
+ *     - PAL indicates that FMASK image stores may eliminate the cleared state
+ * (gfx9Device.cpp:4999). This is unconfirmed and might not even be implemented in HW. Try
+ * image_atomic_add(0) with an FMASK descriptor (FMASK format, not integer) on GFX10.x and see what
+ * happens.
  *
  * Unexpanded FMASK (when CMASK is in a favorable state, GFX6-10.3):
  * - all CMASK limitations apply
@@ -113,40 +119,42 @@
  *
  * HTILE:
  * - Clears - suboptimal support with limitations:
- *   - Rejected on gfx queues since draw-based clears support Z compression and update the Z range in HTILE
- *     optimally.
- *   - On other queues when HW limitations don't prevent decompression, the image is decompressed (if needed)
- *     and then cleared without Z compression.
- *   - TODO: Compute clears to 1 Z plane are possible as an alternative to draw-based clears. (it would work
- *     like comp-to-single)
+ *   - Rejected on gfx queues since draw-based clears support Z compression and update the Z range
+ * in HTILE optimally.
+ *   - On other queues when HW limitations don't prevent decompression, the image is decompressed
+ * (if needed) and then cleared without Z compression.
+ *   - TODO: Compute clears to 1 Z plane are possible as an alternative to draw-based clears. (it
+ * would work like comp-to-single)
  * - Copies - supported with limitations:
- *   - src doesn't need decompression because it's always either TC-compatible or decompressed in advance
- *     by layout transitions.
+ *   - src doesn't need decompression because it's always either TC-compatible or decompressed in
+ * advance by layout transitions.
  *   - MSAA Z/S copies are only supported on GFX11+ (GFX6-10.3 HW can't do MSAA Z/S image stores).
  *   - TC-incompatible HTILE (GFX6-11.7):
- *     - Fully supported. dst is decompressed for partially-covered regions, and the Z range is expanded to
- *       [0, 1] for the whole subresource.
+ *     - Fully supported. dst is decompressed for partially-covered regions, and the Z range is
+ * expanded to [0, 1] for the whole subresource.
  *   - TC-compatible HTILE (GFX8-11.7):
- *     - Only whole subresource copies are allowed on gfx queues because the Z range expansion would cause
- *       TC-compatible clear values to be inverted because the dst Z range for the whole subresource is
- *       expanded to [0, 1]. (if this was fixed, dst would be decompressed for partial regions only if image
- *       stores don't decompress HTILE, and the dst Z range would only be expanded for covered tiles).
+ *     - Only whole subresource copies are allowed on gfx queues because the Z range expansion would
+ * cause TC-compatible clear values to be inverted because the dst Z range for the whole subresource
+ * is expanded to [0, 1]. (if this was fixed, dst would be decompressed for partial regions only if
+ * image stores don't decompress HTILE, and the dst Z range would only be expanded for covered
+ * tiles).
  *
  * HiZ (GFX12):
- * - Z clears are supported only for whole subresources. The HiZ image is cleared to [round_down_to_unorm16(x),
- *   round_up_to_unorm16(x)] where x is the depth clear value.
- * - Z copies are fully supported. The dst HiZ range is expanded to [0, 1] for the whole subresource.
+ * - Z clears are supported only for whole subresources. The HiZ image is cleared to
+ * [round_down_to_unorm16(x), round_up_to_unorm16(x)] where x is the depth clear value.
+ * - Z copies are fully supported. The dst HiZ range is expanded to [0, 1] for the whole
+ * subresource.
  *   - TODO: The HiZ range could be resummarized by the cs_blit shader to keep it tight.
  *
  * Non-physical DCC (GFX8-11.7)
  * ============================
  *
  * - If image stores can't handle DCC (always on GFX8-9, though GFX10-11.7 also have constraints but
- *   those should be easy to meet), the dst subresource is decompressed if the dst region is partial.
- *   If the dst region is full, only dst DCC is cleared.
- * - If the src view format is incompatible with the original image format (GFX8-10.3), src is always
- *   decompressed. Same for dst except that decompression is skipped and only DCC is cleared if the dst
- *   region is full.
+ *   those should be easy to meet), the dst subresource is decompressed if the dst region is
+ * partial. If the dst region is full, only dst DCC is cleared.
+ * - If the src view format is incompatible with the original image format (GFX8-10.3), src is
+ * always decompressed. Same for dst except that decompression is skipped and only DCC is cleared if
+ * the dst region is full.
  */
 
 #include "ac_nir_meta.h"
@@ -179,12 +187,14 @@ print_info(const struct radv_device *device, const struct radv_meta_cs_blit_info
    FILE *f = stdout;
 
    fprintf(f, "radv_meta_cs_blit:\n");
-   fprintf(
-      f,
-      "  dst_image = {obj = 0x%" PRIxPTR ", type = %u, extent = %ux%ux%u, layers = %u, mips = %u, samples = %u}, %s}\n",
-      (uintptr_t)info->dst_image, info->dst_image->vk.image_type, info->dst_image->vk.extent.width,
-      info->dst_image->vk.extent.height, info->dst_image->vk.extent.depth, info->dst_image->vk.array_layers,
-      info->dst_image->vk.mip_levels, info->dst_image->vk.samples, vk_Format_to_str(info->dst_image->vk.format) + 10);
+   fprintf(f,
+           "  dst_image = {obj = 0x%" PRIxPTR
+           ", type = %u, extent = %ux%ux%u, layers = %u, mips = %u, samples = %u}, %s}\n",
+           (uintptr_t)info->dst_image, info->dst_image->vk.image_type,
+           info->dst_image->vk.extent.width, info->dst_image->vk.extent.height,
+           info->dst_image->vk.extent.depth, info->dst_image->vk.array_layers,
+           info->dst_image->vk.mip_levels, info->dst_image->vk.samples,
+           vk_Format_to_str(info->dst_image->vk.format) + 10);
    fprintf(f, "  dst_layout = %s\n", vk_ImageLayout_to_str(info->dst_layout) + 16);
    fprintf(f, "  dst_stencil_layout = %s\n", vk_ImageLayout_to_str(info->dst_stencil_layout) + 16);
 
@@ -192,18 +202,21 @@ print_info(const struct radv_device *device, const struct radv_meta_cs_blit_info
       fprintf(f,
               "  src_image = {obj = 0x%" PRIxPTR
               ", type = %u, extent = %ux%ux%u, layers = %u, mips = %u, samples = %u}, %s}\n",
-              (uintptr_t)info->src_image, info->src_image->vk.image_type, info->src_image->vk.extent.width,
-              info->src_image->vk.extent.height, info->src_image->vk.extent.depth, info->src_image->vk.array_layers,
+              (uintptr_t)info->src_image, info->src_image->vk.image_type,
+              info->src_image->vk.extent.width, info->src_image->vk.extent.height,
+              info->src_image->vk.extent.depth, info->src_image->vk.array_layers,
               info->src_image->vk.mip_levels, info->src_image->vk.samples,
               vk_Format_to_str(info->src_image->vk.format) + 10);
       fprintf(f, "  src_layout = %s\n", vk_ImageLayout_to_str(info->src_layout) + 16);
-      fprintf(f, "  src_stencil_layout = %s\n", vk_ImageLayout_to_str(info->src_stencil_layout) + 16);
+      fprintf(f, "  src_stencil_layout = %s\n",
+              vk_ImageLayout_to_str(info->src_stencil_layout) + 16);
    }
 
    if (info->resolve_mode)
       fprintf(f, "  resolve_mode = %s\n", vk_ResolveModeFlagBits_to_str(info->resolve_mode));
    if (info->stencil_resolve_mode)
-      fprintf(f, "  stencil_resolve_mode = %s\n", vk_ResolveModeFlagBits_to_str(info->stencil_resolve_mode));
+      fprintf(f, "  stencil_resolve_mode = %s\n",
+              vk_ResolveModeFlagBits_to_str(info->stencil_resolve_mode));
 
    if (info->linear_filter)
       fprintf(f, "  linear_filter = %u\n", info->linear_filter);
@@ -226,8 +239,10 @@ print_info(const struct radv_device *device, const struct radv_meta_cs_blit_info
          fprintf(f, "      src_level = %u\n", region->src_level);
       }
 
-      fprintf(f, "      dst_offset = (%i, %i, %i)\n", region->dst_offset.x, region->dst_offset.y, region->dst_offset.z);
-      fprintf(f, "      dst_extent = (%i, %i, %i)\n", region->dst_extent.x, region->dst_extent.y, region->dst_extent.z);
+      fprintf(f, "      dst_offset = (%i, %i, %i)\n", region->dst_offset.x, region->dst_offset.y,
+              region->dst_offset.z);
+      fprintf(f, "      dst_extent = (%i, %i, %i)\n", region->dst_extent.x, region->dst_extent.y,
+              region->dst_extent.z);
 
       if (info->src_image) {
          fprintf(f, "      src_offset = (%i, %i, %i)\n", region->src_offset.x, region->src_offset.y,
@@ -238,17 +253,18 @@ print_info(const struct radv_device *device, const struct radv_meta_cs_blit_info
    }
 
    if (!info->src_image) {
-      fprintf(f, "  clear_value.color.float32 = (%f, %f, %f, %f)\n", info->clear_value->color.float32[0],
-              info->clear_value->color.float32[1], info->clear_value->color.float32[2],
-              info->clear_value->color.float32[3]);
-      fprintf(f, "  clear_value.color.raw = (0x%08x, 0x%08x, 0x%08x, 0x%08x)\n", info->clear_value->color.uint32[0],
-              info->clear_value->color.uint32[1], info->clear_value->color.uint32[2],
-              info->clear_value->color.uint32[3]);
+      fprintf(f, "  clear_value.color.float32 = (%f, %f, %f, %f)\n",
+              info->clear_value->color.float32[0], info->clear_value->color.float32[1],
+              info->clear_value->color.float32[2], info->clear_value->color.float32[3]);
+      fprintf(f, "  clear_value.color.raw = (0x%08x, 0x%08x, 0x%08x, 0x%08x)\n",
+              info->clear_value->color.uint32[0], info->clear_value->color.uint32[1],
+              info->clear_value->color.uint32[2], info->clear_value->color.uint32[3]);
    }
 }
 
 static void
-print_view_info(const struct radv_device *device, const char *name, const struct radv_meta_cs_blit_info *info,
+print_view_info(const struct radv_device *device, const char *name,
+                const struct radv_meta_cs_blit_info *info,
                 const struct radv_meta_cs_blit_region *region, const struct radv_image_view *iview,
                 bool is_storage_image)
 {
@@ -261,15 +277,16 @@ print_view_info(const struct radv_device *device, const char *name, const struct
    FILE *f = stdout;
    const unsigned r = region - info->regions;
 
-   fprintf(f, "  region[%u].%s_view = {plane_id = %u, format = %s, levels = %u..%u, layers = %u..%u}\n", r, name,
-           iview->plane_id, vk_Format_to_str(iview->vk.format) + 10, iview->vk.base_mip_level,
-           iview->vk.base_mip_level + iview->vk.level_count - 1, iview->vk.base_array_layer,
-           iview->vk.base_array_layer + iview->vk.layer_count - 1);
+   fprintf(
+      f, "  region[%u].%s_view = {plane_id = %u, format = %s, levels = %u..%u, layers = %u..%u}\n",
+      r, name, iview->plane_id, vk_Format_to_str(iview->vk.format) + 10, iview->vk.base_mip_level,
+      iview->vk.base_mip_level + iview->vk.level_count - 1, iview->vk.base_array_layer,
+      iview->vk.base_array_layer + iview->vk.layer_count - 1);
 
    fprintf(f, "    descriptor = {");
    for (unsigned i = 0; i < 8; i++) {
-      const uint32_t *desc =
-         is_storage_image ? iview->storage_descriptor.plane_descriptors[0] : iview->descriptor.plane_descriptors[0];
+      const uint32_t *desc = is_storage_image ? iview->storage_descriptor.plane_descriptors[0]
+                                              : iview->descriptor.plane_descriptors[0];
 
       fprintf(f, "%s0x%08x", i ? ", " : "", desc[i]);
    }
@@ -280,8 +297,9 @@ print_view_info(const struct radv_device *device, const char *name, const struct
    ac_surface_print_info(f, &pdev->info, surf);
 
    if (pdev->info.gfx_level <= GFX8) {
-      const struct legacy_surf_level *level =
-         iview->vk.aspects & VK_IMAGE_ASPECT_STENCIL_BIT ? surf->u.legacy.zs.stencil_level : surf->u.legacy.level;
+      const struct legacy_surf_level *level = iview->vk.aspects & VK_IMAGE_ASPECT_STENCIL_BIT
+                                                 ? surf->u.legacy.zs.stencil_level
+                                                 : surf->u.legacy.level;
 
       fprintf(f, "    level pitch = {");
       for (unsigned l = 0; l < image->vk.mip_levels; l++)
@@ -299,13 +317,14 @@ region_flips(const struct radv_meta_cs_blit_region *region)
 static bool
 region_is_scaled(const struct radv_meta_cs_blit_region *region)
 {
-   return region->dst_extent.x != abs(region->src_extent.x) || region->dst_extent.y != abs(region->src_extent.y) ||
+   return region->dst_extent.x != abs(region->src_extent.x) ||
+          region->dst_extent.y != abs(region->src_extent.y) ||
           region->dst_extent.z != abs(region->src_extent.z);
 }
 
 static bool
-is_region_partial_subresource(const struct radv_image *image, unsigned level, const VkOffset3D *offset,
-                              const VkOffset3D *extent)
+is_region_partial_subresource(const struct radv_image *image, unsigned level,
+                              const VkOffset3D *offset, const VkOffset3D *extent)
 {
    const bool is_3d = image->vk.image_type == VK_IMAGE_TYPE_3D;
    const VkOffset3D mip_extent = {
@@ -314,17 +333,19 @@ is_region_partial_subresource(const struct radv_image *image, unsigned level, co
       is_3d ? u_minify(image->vk.extent.depth, level) : 1,
    };
 
-   return offset->x || offset->y || (is_3d && offset->z) || extent->x != mip_extent.x || extent->y != mip_extent.y ||
-          (is_3d && extent->z != mip_extent.z);
+   return offset->x || offset->y || (is_3d && offset->z) || extent->x != mip_extent.x ||
+          extent->y != mip_extent.y || (is_3d && extent->z != mip_extent.z);
 }
 
 static bool
-dst_fmask_is_noop(const struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info)
+dst_fmask_is_noop(const struct radv_cmd_buffer *cmd_buffer,
+                  const struct radv_meta_cs_blit_info *info)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
-   return radv_layout_fmask_compression(device, info->dst_image, info->dst_layout,
-                                        radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf)) ==
+   return radv_layout_fmask_compression(
+             device, info->dst_image, info->dst_layout,
+             radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf)) ==
           RADV_FMASK_COMPRESSION_NONE;
 }
 
@@ -336,11 +357,12 @@ can_clear_cmask(const struct radv_image *image, const VkOffset3D *offset, const 
 
    const unsigned cmask_slices_per_group = image->planes[0].surface.cmask_slices_per_group;
 
-   /* Some images have a CMASK layout where CMASK is divided into groups of slices where CMASK elements from
-    * different slices within the group are interleaved. We can only clear/copy whole groups of such slices.
+   /* Some images have a CMASK layout where CMASK is divided into groups of slices where CMASK
+    * elements from different slices within the group are interleaved. We can only clear/copy whole
+    * groups of such slices.
     */
-   if (offset->z % cmask_slices_per_group ||
-       (offset->z + extent->z != image->vk.array_layers && (offset->z + extent->z) % cmask_slices_per_group))
+   if (offset->z % cmask_slices_per_group || (offset->z + extent->z != image->vk.array_layers &&
+                                              (offset->z + extent->z) % cmask_slices_per_group))
       return false;
 
    /* The region must be a whole subresource copy. */
@@ -351,7 +373,8 @@ can_clear_cmask(const struct radv_image *image, const VkOffset3D *offset, const 
 }
 
 static bool
-dst_use_fmask_stores(const struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info)
+dst_use_fmask_stores(const struct radv_cmd_buffer *cmd_buffer,
+                     const struct radv_meta_cs_blit_info *info)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
@@ -360,19 +383,21 @@ dst_use_fmask_stores(const struct radv_cmd_buffer *cmd_buffer, const struct radv
       return false;
 
    /* Only SRC layouts can have decompressed FMASK. */
-   assert(radv_layout_fmask_compression(device, info->dst_image, info->dst_layout,
-                                        radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf)) !=
+   assert(radv_layout_fmask_compression(
+             device, info->dst_image, info->dst_layout,
+             radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf)) !=
           RADV_FMASK_COMPRESSION_PARTIAL);
 
    /* If FMASK is uncompressed and expanded, FMASK is identity and no stores should execute.
-    * The shader can write FMASK directly only if it's TC-compatible (which means it can be only cleared or
-    * decompressed) or it's decompressed (which it never is for DST layouts).
+    * The shader can write FMASK directly only if it's TC-compatible (which means it can be only
+    * cleared or decompressed) or it's decompressed (which it never is for DST layouts).
     */
    return !dst_fmask_is_noop(cmd_buffer, info) && radv_image_is_tc_compat_cmask(info->dst_image);
 }
 
 static bool
-can_use_fmask_copy(const struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info)
+can_use_fmask_copy(const struct radv_cmd_buffer *cmd_buffer,
+                   const struct radv_meta_cs_blit_info *info)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -382,7 +407,8 @@ can_use_fmask_copy(const struct radv_cmd_buffer *cmd_buffer, const struct radv_m
       return false;
 
    /* Source/destination images must have identical TC-compat mode. */
-   if (radv_image_is_tc_compat_cmask(info->src_image) != radv_image_is_tc_compat_cmask(info->dst_image))
+   if (radv_image_is_tc_compat_cmask(info->src_image) !=
+       radv_image_is_tc_compat_cmask(info->dst_image))
       return false;
 
    /* Source/destination images must have identical sizes. */
@@ -396,7 +422,8 @@ can_use_fmask_copy(const struct radv_cmd_buffer *cmd_buffer, const struct radv_m
    if ((pdev->info.gfx_level >= GFX9 ||
         (pdev->info.gfx_level == GFX8 && radv_image_is_tc_compat_cmask(info->dst_image)) ||
         !dst_use_fmask_stores(cmd_buffer, info)) &&
-       info->src_image->planes[0].surface.fmask_tile_swizzle != info->dst_image->planes[0].surface.fmask_tile_swizzle)
+       info->src_image->planes[0].surface.fmask_tile_swizzle !=
+          info->dst_image->planes[0].surface.fmask_tile_swizzle)
       return false;
 
    if (pdev->info.gfx_level >= GFX9) {
@@ -428,8 +455,9 @@ can_use_fmask_copy(const struct radv_cmd_buffer *cmd_buffer, const struct radv_m
           !can_clear_cmask(info->dst_image, &region->dst_offset, &region->dst_extent))
          return false;
 
-      /* The tile order is different between layers (CMASK and FMASK element addresses are affected by
-       * Z coordinate bits), so we can only copy CMASK between images if the layer index doesn't change.
+      /* The tile order is different between layers (CMASK and FMASK element addresses are affected
+       * by Z coordinate bits), so we can only copy CMASK between images if the layer index doesn't
+       * change.
        */
       if (region->src_offset.z != region->dst_offset.z)
          return false;
@@ -439,7 +467,8 @@ can_use_fmask_copy(const struct radv_cmd_buffer *cmd_buffer, const struct radv_m
 }
 
 static bool
-can_copy_msaa_color(const struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info)
+can_copy_msaa_color(const struct radv_cmd_buffer *cmd_buffer,
+                    const struct radv_meta_cs_blit_info *info)
 {
    assert(info->src_image && info->src_image->vk.samples > 1 &&
           info->src_image->vk.samples == info->dst_image->vk.samples);
@@ -455,16 +484,19 @@ can_copy_msaa_color(const struct radv_cmd_buffer *cmd_buffer, const struct radv_
  * The shader or the metadata fixup must copy FMASK.
  */
 static bool
-copy_physical_samples(const struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info)
+copy_physical_samples(const struct radv_cmd_buffer *cmd_buffer,
+                      const struct radv_meta_cs_blit_info *info)
 {
-   return info->src_image && radv_image_has_fmask(info->dst_image) && !dst_fmask_is_noop(cmd_buffer, info);
+   return info->src_image && radv_image_has_fmask(info->dst_image) &&
+          !dst_fmask_is_noop(cmd_buffer, info);
 }
 
 /* When FMASK is present, we clear only sample 0 of the image and then clear CMASK to indicate
  * that FMASK is 0, which effectively clears all samples to the same value.
  */
 static bool
-msaa_color_clear_sample0_only(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info)
+msaa_color_clear_sample0_only(struct radv_cmd_buffer *cmd_buffer,
+                              const struct radv_meta_cs_blit_info *info)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
@@ -472,8 +504,9 @@ msaa_color_clear_sample0_only(struct radv_cmd_buffer *cmd_buffer, const struct r
    if (info->src_image)
       return false;
 
-   const enum radv_fmask_compression fmask_comp = radv_layout_fmask_compression(
-      device, info->dst_image, info->dst_layout, radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf));
+   const enum radv_fmask_compression fmask_comp =
+      radv_layout_fmask_compression(device, info->dst_image, info->dst_layout,
+                                    radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf));
    /* Assume that FMASK compression is never partial. If it was, we would have to clear FMASK
     * instead of CMASK.
     */
@@ -487,7 +520,8 @@ msaa_color_clear_sample0_only(struct radv_cmd_buffer *cmd_buffer, const struct r
 
    /* See if CMASK can be cleared. */
    for (unsigned r = 0; r < info->num_regions; r++) {
-      if (!can_clear_cmask(info->dst_image, &info->regions[r].dst_offset, &info->regions[r].dst_extent))
+      if (!can_clear_cmask(info->dst_image, &info->regions[r].dst_offset,
+                           &info->regions[r].dst_extent))
          return false;
    }
 
@@ -505,7 +539,8 @@ struct radv_cs_blit_layout_key {
 };
 
 static bool
-use_linear_filter(const struct radv_meta_cs_blit_info *info, const struct radv_meta_cs_blit_region *region)
+use_linear_filter(const struct radv_meta_cs_blit_info *info,
+                  const struct radv_meta_cs_blit_region *region)
 {
    return info->linear_filter && region_is_scaled(region);
 }
@@ -519,12 +554,14 @@ get_cs_blit_pipeline_layout(struct radv_device *device, const ac_cs_blit_dispatc
    for (unsigned i = 1; i < dispatches->num_dispatches; i++) {
       assert(dispatches->dispatches[0].shader_key.format_is_96bit ==
              dispatches->dispatches[i].shader_key.format_is_96bit);
-      assert(dispatches->dispatches[0].shader_key.is_clear == dispatches->dispatches[i].shader_key.is_clear);
+      assert(dispatches->dispatches[0].shader_key.is_clear ==
+             dispatches->dispatches[i].shader_key.is_clear);
       assert(dispatches->dispatches[0].shader_key.dst_store_fmask ==
              dispatches->dispatches[i].shader_key.dst_store_fmask);
       assert(dispatches->dispatches[0].shader_key.src_is_sampler ==
              dispatches->dispatches[i].shader_key.src_is_sampler);
-      assert(dispatches->dispatches[0].num_user_data_terms == dispatches->dispatches[i].num_user_data_terms);
+      assert(dispatches->dispatches[0].num_user_data_terms ==
+             dispatches->dispatches[i].num_user_data_terms);
    }
 
    memset(&key, 0, sizeof(key));
@@ -576,8 +613,8 @@ get_cs_blit_pipeline_layout(struct radv_device *device, const ac_cs_blit_dispatc
       .size = key.num_user_data * 4,
    };
 
-   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info, &pc_range, &key, sizeof(key),
-                                      layout_out);
+   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info,
+                                      &pc_range, &key, sizeof(key), layout_out);
 }
 
 struct radv_cs_blit_pipeline_key {
@@ -586,8 +623,9 @@ struct radv_cs_blit_pipeline_key {
 };
 
 static VkResult
-get_cs_blit_pipeline(struct radv_device *device, const ac_cs_blit_key *shader_key, const ac_cs_blit_options *options,
-                     VkPipelineLayout layout, VkPipeline *pipeline_out)
+get_cs_blit_pipeline(struct radv_device *device, const ac_cs_blit_key *shader_key,
+                     const ac_cs_blit_options *options, VkPipelineLayout layout,
+                     VkPipeline *pipeline_out)
 {
    struct radv_cs_blit_pipeline_key key;
    VkResult result;
@@ -596,7 +634,8 @@ get_cs_blit_pipeline(struct radv_device *device, const ac_cs_blit_key *shader_ke
    key.type = RADV_META_OBJECT_KEY_COMMON_CS_BLIT;
    key.shader_key = *shader_key;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -619,8 +658,8 @@ get_cs_blit_pipeline(struct radv_device *device, const ac_cs_blit_key *shader_ke
       .layout = layout,
    };
 
-   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info, &key, sizeof(key),
-                                            pipeline_out);
+   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info,
+                                            &key, sizeof(key), pipeline_out);
 #if 0
    if (result == VK_SUCCESS)
       account_variant_mem_usage(device, *pipeline_out);
@@ -633,16 +672,17 @@ get_cs_blit_pipeline(struct radv_device *device, const ac_cs_blit_key *shader_ke
 #define RADV_IMAGE_ASPECT_GFX12_HIZ 0x40000000
 
 static void
-create_iview(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, VkFormat format, unsigned level,
-             VkImageAspectFlagBits aspect_mask, VkImageLayout layout, VkImageUsageFlags2KHR usage, bool is_src,
-             bool disable_compression, bool fmask_as_storage_image, bool nbc_workaround, unsigned base_layer,
+create_iview(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, VkFormat format,
+             unsigned level, VkImageAspectFlagBits aspect_mask, VkImageLayout layout,
+             VkImageUsageFlags2KHR usage, bool is_src, bool disable_compression,
+             bool fmask_as_storage_image, bool nbc_workaround, unsigned base_layer,
              bool gfx103_mall_non_temporal, struct radv_image_view *iview)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const unsigned queue_mask = radv_image_queue_family_mask(image, cmd_buffer->qf);
-   const bool dcc_compressed =
-      pdev->info.gfx_level >= GFX12 || radv_layout_dcc_compressed(device, image, level, layout, queue_mask);
+   const bool dcc_compressed = pdev->info.gfx_level >= GFX12 ||
+                               radv_layout_dcc_compressed(device, image, level, layout, queue_mask);
    bool enable_compression = false;
 
    if (is_src && usage == VK_IMAGE_USAGE_2_STORAGE_BIT_KHR) {
@@ -676,7 +716,8 @@ create_iview(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, VkFor
                   .baseMipLevel = level,
                   .levelCount = 1,
                   .baseArrayLayer = 0,
-                  .layerCount = image->vk.image_type == VK_IMAGE_TYPE_3D ? 1 : VK_REMAINING_ARRAY_LAYERS,
+                  .layerCount =
+                     image->vk.image_type == VK_IMAGE_TYPE_3D ? 1 : VK_REMAINING_ARRAY_LAYERS,
                },
          });
       return;
@@ -706,7 +747,8 @@ create_iview(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, VkFor
          .disable_compression = disable_compression,
          .enable_compression = enable_compression,
          .fmask_as_storage_image = fmask_as_storage_image,
-         .gfx6_bc_1d_workaround = !is_src && pdev->info.gfx_level == GFX6 && image->vk.image_type == VK_IMAGE_TYPE_1D &&
+         .gfx6_bc_1d_workaround = !is_src && pdev->info.gfx_level == GFX6 &&
+                                  image->vk.image_type == VK_IMAGE_TYPE_1D &&
                                   vk_format_is_block_compressed(image->vk.format),
          .gfx103_mall_non_temporal = gfx103_mall_non_temporal,
       });
@@ -718,7 +760,8 @@ struct radv_cs_blit_region_flags {
 };
 
 static void
-meta_fixup_dst_metadata(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info,
+meta_fixup_dst_metadata(struct radv_cmd_buffer *cmd_buffer,
+                        const struct radv_meta_cs_blit_info *info,
                         const struct radv_meta_cs_blit_region *region, bool before)
 {
    /* Execute common decompression and metadata fixups for all regions. */
@@ -741,44 +784,51 @@ meta_fixup_dst_metadata(struct radv_cmd_buffer *cmd_buffer, const struct radv_me
    };
 
    radv_meta_fixup_dst_metadata(
-      cmd_buffer, info->dst_image, info->dst_layout, info->dst_stencil_layout, &dst_subresource, &dst_offset,
-      &dst_extent, info->check_dcc_format_compatibility ? region->dst_format : info->dst_image->vk.format, before);
+      cmd_buffer, info->dst_image, info->dst_layout, info->dst_stencil_layout, &dst_subresource,
+      &dst_offset, &dst_extent,
+      info->check_dcc_format_compatibility ? region->dst_format : info->dst_image->vk.format,
+      before);
 }
 
 static bool
-dst_zs_needs_render_decompression(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info)
+dst_zs_needs_render_decompression(struct radv_cmd_buffer *cmd_buffer,
+                                  const struct radv_meta_cs_blit_info *info)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
-   /* Only TC-incompatible Z/S may need draw-based decompression. TC-compatible HTILE and DCC can always decompress
-    * via compute.
+   /* Only TC-incompatible Z/S may need draw-based decompression. TC-compatible HTILE and DCC can
+    * always decompress via compute.
     */
    if (!radv_image_has_htile(info->dst_image) || radv_image_is_tc_compat_htile(info->dst_image))
       return false;
 
-   /* Since this function affects whether compute or draws should be used, we must always return the same answer
-    * for each piece of memory if the caller requires it.
+   /* Since this function affects whether compute or draws should be used, we must always return the
+    * same answer for each piece of memory if the caller requires it.
     */
    if (info->dst_needs_metadata_consistent_codepath &&
-       radv_layout_is_htile_compressed(device, info->dst_image, 0, info->dst_layout,
-                                       radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf)))
+       radv_layout_is_htile_compressed(
+          device, info->dst_image, 0, info->dst_layout,
+          radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf)))
       return true;
 
    for (unsigned r = 0; r < info->num_regions; r++) {
       const struct radv_meta_cs_blit_region *region = &info->regions[r];
 
-      /* Full regions don't need decompression since the subresource is fully overwritten and HTILE is just
-       * cleared to uncompressed if needed.
+      /* Full regions don't need decompression since the subresource is fully overwritten and HTILE
+       * is just cleared to uncompressed if needed.
        */
-      if (!is_region_partial_subresource(info->dst_image, region->dst_level, &region->dst_offset, &region->dst_extent))
+      if (!is_region_partial_subresource(info->dst_image, region->dst_level, &region->dst_offset,
+                                         &region->dst_extent))
          continue;
 
       if ((region->dst_aspect & VK_IMAGE_ASPECT_DEPTH_BIT &&
-           radv_layout_is_htile_compressed(device, info->dst_image, region->dst_level, info->dst_layout,
-                                           radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf))) ||
+           radv_layout_is_htile_compressed(
+              device, info->dst_image, region->dst_level, info->dst_layout,
+              radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf))) ||
           (region->dst_aspect & VK_IMAGE_ASPECT_STENCIL_BIT &&
-           radv_layout_is_htile_compressed(device, info->dst_image, region->dst_level, info->dst_stencil_layout,
-                                           radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf))))
+           radv_layout_is_htile_compressed(
+              device, info->dst_image, region->dst_level, info->dst_stencil_layout,
+              radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf))))
          return true;
    }
 
@@ -799,21 +849,25 @@ get_format_for_aspect(struct radv_image *image, VkFormat format, VkImageAspectFl
       UNREACHABLE("invalid aspect");
    }
 
-   if (format == VK_FORMAT_R64_UINT || format == VK_FORMAT_R64_SINT || format == VK_FORMAT_R64_SFLOAT)
+   if (format == VK_FORMAT_R64_UINT || format == VK_FORMAT_R64_SINT ||
+       format == VK_FORMAT_R64_SFLOAT)
       return VK_FORMAT_R32G32_UINT;
 
    return format;
 }
 
 static void
-get_formats_aspects_surfaces(const struct radv_meta_cs_blit_info *info, const struct radv_meta_cs_blit_region *region,
+get_formats_aspects_surfaces(const struct radv_meta_cs_blit_info *info,
+                             const struct radv_meta_cs_blit_region *region,
                              VkImageAspectFlags dst_aspect, VkImageAspectFlags *out_src_aspect,
-                             VkFormat *out_dst_format, VkFormat *out_src_format, ac_cs_blit_description *blit)
+                             VkFormat *out_dst_format, VkFormat *out_src_format,
+                             ac_cs_blit_description *blit)
 {
    /* Handle resolving. */
    if (info->src_image && blit->src.num_samples > 1 && blit->dst.num_samples == 1) {
-      VkResolveModeFlagBits resolve_mode =
-         dst_aspect == VK_IMAGE_ASPECT_STENCIL_BIT ? info->stencil_resolve_mode : info->resolve_mode;
+      VkResolveModeFlagBits resolve_mode = dst_aspect == VK_IMAGE_ASPECT_STENCIL_BIT
+                                              ? info->stencil_resolve_mode
+                                              : info->resolve_mode;
 
       blit->sample0_only = false;
       blit->resolve_min_mode = false;
@@ -842,7 +896,8 @@ get_formats_aspects_surfaces(const struct radv_meta_cs_blit_info *info, const st
       blit->src_is_sampler = blit->src_has_non_identity_fmask || use_linear_filter(info, region);
 
    /* Determine formats and src aspect. */
-   const VkFormat dst_format = get_format_for_aspect(info->dst_image, region->dst_format, dst_aspect);
+   const VkFormat dst_format =
+      get_format_for_aspect(info->dst_image, region->dst_format, dst_aspect);
    VkFormat src_format = VK_FORMAT_UNDEFINED;
    VkImageAspectFlagBits src_aspect = 0;
 
@@ -856,8 +911,8 @@ get_formats_aspects_surfaces(const struct radv_meta_cs_blit_info *info, const st
    if (info->src_image) {
       src_aspect = region->src_aspect;
 
-      /* Z/S-to-Z/S operations select the source aspect corresponding to the destination aspect being processed.
-       * Color<->Z/S copies retain the explicitly specified source aspect.
+      /* Z/S-to-Z/S operations select the source aspect corresponding to the destination aspect
+       * being processed. Color<->Z/S copies retain the explicitly specified source aspect.
        */
       if (vk_format_is_depth_or_stencil(info->src_image->vk.format) && dst_aspect & ZS_ASPECT_BITS)
          src_aspect = dst_aspect;
@@ -880,8 +935,9 @@ get_formats_aspects_surfaces(const struct radv_meta_cs_blit_info *info, const st
 static void
 execute_cs_blit(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info,
                 const ac_cs_blit_options *options, ac_cs_blit_description *blit,
-                const struct radv_meta_cs_blit_region *region, const struct radv_cs_blit_region_flags *flags,
-                VkFormat src_format, VkFormat dst_format, VkImageAspectFlagBits src_aspect,
+                const struct radv_meta_cs_blit_region *region,
+                const struct radv_cs_blit_region_flags *flags, VkFormat src_format,
+                VkFormat dst_format, VkImageAspectFlagBits src_aspect,
                 VkImageAspectFlagBits dst_aspect, bool src_nbc_workaround, bool dst_nbc_workaround)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -918,7 +974,8 @@ execute_cs_blit(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_bl
 
    ac_prepare_compute_blit(options, blit, &dispatches);
 
-   result = get_cs_blit_pipeline_layout(device, &dispatches, &layout, use_linear_filter(info, region));
+   result =
+      get_cs_blit_pipeline_layout(device, &dispatches, &layout, use_linear_filter(info, region));
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd_buffer->vk, result);
       return;
@@ -929,7 +986,8 @@ execute_cs_blit(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_bl
    const bool format_is_96bit = dispatches.dispatches[0].shader_key.format_is_96bit;
    const int src_binding = info->src_image ? 0 : -1;
    const int dst_binding = info->src_image ? 1 : 0;
-   const int dst_fmask_binding = dispatches.dispatches[0].shader_key.dst_store_fmask ? dst_binding + 1 : -1;
+   const int dst_fmask_binding =
+      dispatches.dispatches[0].shader_key.dst_store_fmask ? dst_binding + 1 : -1;
    const int num_desc = MAX2(dst_binding, dst_fmask_binding) + 1;
    struct radv_image *images[MAX_BINDINGS] = {0};
    struct radv_image_view iviews[MAX_BINDINGS];
@@ -971,35 +1029,41 @@ execute_cs_blit(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_bl
          assert(!is_combined_image_sampler || is_sampler);
 
          if (is_src) {
-            create_iview(cmd_buffer, info->src_image, src_format, region->src_level, src_aspect,
-                         src_aspect & VK_IMAGE_ASPECT_STENCIL_BIT ? info->src_stencil_layout : info->src_layout,
-                         is_sampler ? VK_IMAGE_USAGE_2_SAMPLED_BIT_KHR : VK_IMAGE_USAGE_2_STORAGE_BIT_KHR, is_src,
-                         flags->disable_src_dcc, false, src_nbc_workaround, region->src_offset.z, false, &iviews[i]);
+            create_iview(
+               cmd_buffer, info->src_image, src_format, region->src_level, src_aspect,
+               src_aspect & VK_IMAGE_ASPECT_STENCIL_BIT ? info->src_stencil_layout
+                                                        : info->src_layout,
+               is_sampler ? VK_IMAGE_USAGE_2_SAMPLED_BIT_KHR : VK_IMAGE_USAGE_2_STORAGE_BIT_KHR,
+               is_src, flags->disable_src_dcc, false, src_nbc_workaround, region->src_offset.z,
+               false, &iviews[i]);
 
             if (is_combined_image_sampler) {
-               radv_sampler_init(device, &sampler,
-                                 &(VkSamplerCreateInfo){
-                                    .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
-                                    .magFilter = info->linear_filter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
-                                    .minFilter = info->linear_filter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
-                                    .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-                                    .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-                                    .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-                                    .unnormalizedCoordinates = true,
-                                 });
+               radv_sampler_init(
+                  device, &sampler,
+                  &(VkSamplerCreateInfo){
+                     .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+                     .magFilter = info->linear_filter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
+                     .minFilter = info->linear_filter ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
+                     .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                     .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                     .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                     .unnormalizedCoordinates = true,
+                  });
             }
          } else {
             create_iview(cmd_buffer, info->dst_image, dst_format, region->dst_level, dst_aspect,
-                         dst_aspect & VK_IMAGE_ASPECT_STENCIL_BIT ? info->dst_stencil_layout : info->dst_layout,
-                         VK_IMAGE_USAGE_2_STORAGE_BIT_KHR, is_src, flags->disable_dst_dcc, i == dst_fmask_binding,
-                         dst_nbc_workaround, region->dst_offset.z, dispatches.dispatches[0].shader_key.dst_non_temporal,
-                         &iviews[i]);
+                         dst_aspect & VK_IMAGE_ASPECT_STENCIL_BIT ? info->dst_stencil_layout
+                                                                  : info->dst_layout,
+                         VK_IMAGE_USAGE_2_STORAGE_BIT_KHR, is_src, flags->disable_dst_dcc,
+                         i == dst_fmask_binding, dst_nbc_workaround, region->dst_offset.z,
+                         dispatches.dispatches[0].shader_key.dst_non_temporal, &iviews[i]);
          }
 
          print_view_info(device, is_src ? "src" : "dst", info, region, &iviews[i], !is_sampler);
 
          desc_img_info[i] = (VkDescriptorImageInfo){
-            .sampler = is_combined_image_sampler ? radv_sampler_to_handle(&sampler) : VK_NULL_HANDLE,
+            .sampler =
+               is_combined_image_sampler ? radv_sampler_to_handle(&sampler) : VK_NULL_HANDLE,
             .imageView = radv_image_view_to_handle(&iviews[i]),
             .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
          };
@@ -1014,13 +1078,15 @@ execute_cs_blit(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_bl
       }
    }
 
-   radv_meta_bind_descriptors(cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout, num_desc, desc_info);
+   radv_meta_bind_descriptors(cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout, num_desc,
+                              desc_info);
 
    for (unsigned i = 0; i < dispatches.num_dispatches; i++) {
       ac_cs_blit_dispatch *dispatch = &dispatches.dispatches[i];
 
       /* If 2 consecutive dispatches use the same shader, reuse the pipeline. */
-      if (i == 0 || memcmp(&dispatches.dispatches[i - 1].shader_key, &dispatch->shader_key, sizeof(ac_cs_blit_key))) {
+      if (i == 0 || memcmp(&dispatches.dispatches[i - 1].shader_key, &dispatch->shader_key,
+                           sizeof(ac_cs_blit_key))) {
          result = get_cs_blit_pipeline(device, &dispatch->shader_key, options, layout, &pipeline);
          if (result != VK_SUCCESS) {
             vk_command_buffer_set_error(&cmd_buffer->vk, result);
@@ -1030,8 +1096,8 @@ execute_cs_blit(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_bl
          radv_meta_bind_compute_pipeline(cmd_buffer, pipeline);
       }
 
-      radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, dispatch->num_user_data_terms * 4,
-                               dispatch->user_data);
+      radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                               dispatch->num_user_data_terms * 4, dispatch->user_data);
 
       struct radv_dispatch_info disp = {
          .unaligned = 1,
@@ -1055,7 +1121,8 @@ execute_cs_blit(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_bl
 }
 
 static bool
-dst_has_gfx12_hiz_image(const struct radv_physical_device *pdev, const struct radv_meta_cs_blit_info *info,
+dst_has_gfx12_hiz_image(const struct radv_physical_device *pdev,
+                        const struct radv_meta_cs_blit_info *info,
                         const struct radv_meta_cs_blit_region *region)
 {
    return pdev->info.gfx_level == GFX12 && region->dst_aspect & VK_IMAGE_ASPECT_DEPTH_BIT &&
@@ -1080,11 +1147,14 @@ get_ac_options(const struct radv_cmd_buffer *cmd_buffer)
 
 /* If "explicit_clear_value" is NULL, the Z clear value is float and comes from info->clear_value. */
 void
-radv_meta_cs_clear_gfx12_hiz(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info,
-                             const struct radv_meta_cs_blit_region *region, const uint32_t *explicit_clear_value)
+radv_meta_cs_clear_gfx12_hiz(struct radv_cmd_buffer *cmd_buffer,
+                             const struct radv_meta_cs_blit_info *info,
+                             const struct radv_meta_cs_blit_region *region,
+                             const uint32_t *explicit_clear_value)
 {
    /* Only attachment clears can set partial regions and those always fall back to draws. */
-   assert(!is_region_partial_subresource(info->dst_image, region->dst_level, &region->dst_offset, &region->dst_extent));
+   assert(!is_region_partial_subresource(info->dst_image, region->dst_level, &region->dst_offset,
+                                         &region->dst_extent));
 
    const struct radeon_surf *surf = &info->dst_image->planes[0].surface;
    const unsigned base_width = surf->u.gfx9.zs.hiz.width_in_tiles;
@@ -1095,7 +1165,8 @@ radv_meta_cs_clear_gfx12_hiz(struct radv_cmd_buffer *cmd_buffer, const struct ra
    if (explicit_clear_value) {
       clear_value = *explicit_clear_value;
    } else {
-      const uint32_t value = lroundf(CLAMP(info->clear_value->depthStencil.depth * 0xffff, 0, 0xffff));
+      const uint32_t value =
+         lroundf(CLAMP(info->clear_value->depthStencil.depth * 0xffff, 0, 0xffff));
       clear_value = value | (value << 16);
    }
 
@@ -1137,16 +1208,18 @@ radv_meta_cs_clear_gfx12_hiz(struct radv_cmd_buffer *cmd_buffer, const struct ra
    };
    const struct radv_cs_blit_region_flags flags = {0};
 
-   execute_cs_blit(cmd_buffer, info, &options, &blit, &hiz_region, &flags, VK_FORMAT_UNDEFINED, VK_FORMAT_UNDEFINED, 0,
-                   RADV_IMAGE_ASPECT_GFX12_HIZ, false, false);
+   execute_cs_blit(cmd_buffer, info, &options, &blit, &hiz_region, &flags, VK_FORMAT_UNDEFINED,
+                   VK_FORMAT_UNDEFINED, 0, RADV_IMAGE_ASPECT_GFX12_HIZ, false, false);
 }
 
 static void
-transition_images_before(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info,
-                         const struct radv_meta_cs_blit_region *region, struct radv_cs_blit_region_flags *flags)
+transition_images_before(struct radv_cmd_buffer *cmd_buffer,
+                         const struct radv_meta_cs_blit_info *info,
+                         const struct radv_meta_cs_blit_region *region,
+                         struct radv_cs_blit_region_flags *flags)
 {
-   /* All srcs are always TC-compatible or decompressed during layout transitions (with the exception of
-    * incompatible DCC formats for src), so most of this function is for dst.
+   /* All srcs are always TC-compatible or decompressed during layout transitions (with the
+    * exception of incompatible DCC formats for src), so most of this function is for dst.
     */
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -1159,11 +1232,13 @@ transition_images_before(struct radv_cmd_buffer *cmd_buffer, const struct radv_m
    bool src_sign_reinterpret = false;
    bool dst_sign_reinterpret = false;
 
-   /* DCC decompression of dst due to incompatible formats is already done by radv_meta_fixup_dst_metadata. */
+   /* DCC decompression of dst due to incompatible formats is already done by
+    * radv_meta_fixup_dst_metadata. */
    if (info->check_dcc_format_compatibility &&
        radv_layout_dcc_compressed(device, info->dst_image, region->dst_level, info->dst_layout,
                                   radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf)) &&
-       (!radv_dcc_formats_compatible(pdev->info.gfx_level, radv_get_aspect_format(info->dst_image, region->dst_aspect),
+       (!radv_dcc_formats_compatible(pdev->info.gfx_level,
+                                     radv_get_aspect_format(info->dst_image, region->dst_aspect),
                                      region->dst_format, &dst_sign_reinterpret) ||
         dst_sign_reinterpret))
       flags->disable_dst_dcc = true;
@@ -1174,7 +1249,8 @@ transition_images_before(struct radv_cmd_buffer *cmd_buffer, const struct radv_m
    if (info->src_image && info->check_dcc_format_compatibility &&
        radv_layout_dcc_compressed(device, info->src_image, region->src_level, info->src_layout,
                                   radv_image_queue_family_mask(info->src_image, cmd_buffer->qf)) &&
-       (!radv_dcc_formats_compatible(pdev->info.gfx_level, radv_get_aspect_format(info->src_image, region->src_aspect),
+       (!radv_dcc_formats_compatible(pdev->info.gfx_level,
+                                     radv_get_aspect_format(info->src_image, region->src_aspect),
                                      region->src_format, &src_sign_reinterpret) ||
         src_sign_reinterpret)) {
       const bool src_is_3d = info->src_image->vk.image_type == VK_IMAGE_TYPE_3D;
@@ -1204,7 +1280,8 @@ transition_images_before(struct radv_cmd_buffer *cmd_buffer, const struct radv_m
 }
 
 static void
-finalize_and_fixup_metadata(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info,
+finalize_and_fixup_metadata(struct radv_cmd_buffer *cmd_buffer,
+                            const struct radv_meta_cs_blit_info *info,
                             const struct radv_meta_cs_blit_region *region)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -1220,8 +1297,8 @@ finalize_and_fixup_metadata(struct radv_cmd_buffer *cmd_buffer, const struct rad
          .layerCount = region->dst_extent.z,
       };
 
-      enum ac_barrier_flags cmask_flush_bits =
-         radv_clear_cmask(cmd_buffer, info->dst_image, &range, CMASK_MSAA_FMASK_CLEAR_0_COLOR_EXPANDED);
+      enum ac_barrier_flags cmask_flush_bits = radv_clear_cmask(
+         cmd_buffer, info->dst_image, &range, CMASK_MSAA_FMASK_CLEAR_0_COLOR_EXPANDED);
 
       if (info->extra_post_flush_flags)
          *info->extra_post_flush_flags |= cmask_flush_bits;
@@ -1229,7 +1306,8 @@ finalize_and_fixup_metadata(struct radv_cmd_buffer *cmd_buffer, const struct rad
 
    meta_fixup_dst_metadata(cmd_buffer, info, region, false);
 
-   if (info->src_image && radv_image_has_fmask(info->dst_image) && !dst_fmask_is_noop(cmd_buffer, info)) {
+   if (info->src_image && radv_image_has_fmask(info->dst_image) &&
+       !dst_fmask_is_noop(cmd_buffer, info)) {
       /* If FMASK stores are not used, we must copy both CMASK and FMASK after the shader.
        *
        * Note: src CMASK can never be CMASK_MSAA_FMASK_CLEAR_0_COLOR_CLEAR_REG because SRC layouts
@@ -1239,8 +1317,9 @@ finalize_and_fixup_metadata(struct radv_cmd_buffer *cmd_buffer, const struct rad
       VkAddressCopyFlagsKHR src_copy_flags = 0, dst_copy_flags = 0;
 
       /* dst_fmask_is_noop excludes NONE, and PARTIAL is only possible with SRC layouts. */
-      assert(radv_layout_fmask_compression(device, info->dst_image, info->dst_layout,
-                                           radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf)) ==
+      assert(radv_layout_fmask_compression(
+                device, info->dst_image, info->dst_layout,
+                radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf)) ==
              RADV_FMASK_COMPRESSION_FULL);
 
       if (info->src_image->bindings[0].bo)
@@ -1254,10 +1333,12 @@ finalize_and_fixup_metadata(struct radv_cmd_buffer *cmd_buffer, const struct rad
                 info->dst_image->planes[0].surface.fmask_slice_size);
 
          uint64_t size = info->src_image->planes[0].surface.fmask_slice_size * region->dst_extent.z;
-         uint64_t src_va = info->src_image->bindings[0].addr + info->src_image->planes[0].surface.fmask_offset +
-                           info->src_image->planes[0].surface.fmask_slice_size * region->src_offset.z;
-         uint64_t dst_va = info->dst_image->bindings[0].addr + info->dst_image->planes[0].surface.fmask_offset +
-                           info->dst_image->planes[0].surface.fmask_slice_size * region->dst_offset.z;
+         uint64_t src_va =
+            info->src_image->bindings[0].addr + info->src_image->planes[0].surface.fmask_offset +
+            info->src_image->planes[0].surface.fmask_slice_size * region->src_offset.z;
+         uint64_t dst_va =
+            info->dst_image->bindings[0].addr + info->dst_image->planes[0].surface.fmask_offset +
+            info->dst_image->planes[0].surface.fmask_slice_size * region->dst_offset.z;
 
          radv_copy_memory(cmd_buffer, src_va, dst_va, size, src_copy_flags, dst_copy_flags);
       }
@@ -1277,12 +1358,15 @@ finalize_and_fixup_metadata(struct radv_cmd_buffer *cmd_buffer, const struct rad
              info->dst_image->planes[0].surface.cmask_slices_per_group);
 
       uint64_t src_cmask_offset, src_cmask_size, dst_cmask_offset, dst_cmask_size;
-      radv_image_get_cmask_clear_copy_buffer_range(info->src_image, region->src_offset.z, region->dst_extent.z,
-                                                   &src_cmask_offset, &src_cmask_size);
-      radv_image_get_cmask_clear_copy_buffer_range(info->dst_image, region->dst_offset.z, region->dst_extent.z,
-                                                   &dst_cmask_offset, &dst_cmask_size);
+      radv_image_get_cmask_clear_copy_buffer_range(info->src_image, region->src_offset.z,
+                                                   region->dst_extent.z, &src_cmask_offset,
+                                                   &src_cmask_size);
+      radv_image_get_cmask_clear_copy_buffer_range(info->dst_image, region->dst_offset.z,
+                                                   region->dst_extent.z, &dst_cmask_offset,
+                                                   &dst_cmask_size);
 
-      /* If one size is padded (which can be overestimated), while the other isn't, use the smaller size. */
+      /* If one size is padded (which can be overestimated), while the other isn't, use the smaller
+       * size. */
       uint64_t size = MIN2(src_cmask_size, dst_cmask_size);
       uint64_t src_va = info->src_image->bindings[0].addr + src_cmask_offset;
       uint64_t dst_va = info->dst_image->bindings[0].addr + dst_cmask_offset;
@@ -1341,26 +1425,31 @@ get_blit_perf_info(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs
       const struct radv_meta_cs_blit_region *region = &info->regions[r];
 
       /* This is only needed to get radeon_surf. */
-      get_formats_aspects_surfaces(info, region, BITFIELD_BIT(ffs(region->dst_aspect) - 1), NULL, NULL, NULL, blit);
+      get_formats_aspects_surfaces(info, region, BITFIELD_BIT(ffs(region->dst_aspect) - 1), NULL,
+                                   NULL, NULL, blit);
 
-      const unsigned dst_bpe_main = region->dst_aspect & ~VK_IMAGE_ASPECT_STENCIL_BIT ? blit->dst.surf->bpe : 0;
+      const unsigned dst_bpe_main =
+         region->dst_aspect & ~VK_IMAGE_ASPECT_STENCIL_BIT ? blit->dst.surf->bpe : 0;
       const unsigned dst_bpe_stencil = region->dst_aspect & VK_IMAGE_ASPECT_STENCIL_BIT ? 1 : 0;
-      const unsigned src_bpe_sum = is_clear
-                                      ? 0
-                                      : (region->src_aspect & ~VK_IMAGE_ASPECT_STENCIL_BIT ? blit->src.surf->bpe : 0) +
-                                           (region->src_aspect & VK_IMAGE_ASPECT_STENCIL_BIT ? 1 : 0);
+      const unsigned src_bpe_sum =
+         is_clear ? 0
+                  : (region->src_aspect & ~VK_IMAGE_ASPECT_STENCIL_BIT ? blit->src.surf->bpe : 0) +
+                       (region->src_aspect & VK_IMAGE_ASPECT_STENCIL_BIT ? 1 : 0);
 
-      out->real_mem_footprint += (uint64_t)region->dst_extent.x * region->dst_extent.y * region->dst_extent.z *
-                                 (dst_bpe_main + dst_bpe_stencil) * dst_image->vk.samples;
+      out->real_mem_footprint += (uint64_t)region->dst_extent.x * region->dst_extent.y *
+                                 region->dst_extent.z * (dst_bpe_main + dst_bpe_stencil) *
+                                 dst_image->vk.samples;
 
       if (!is_clear) {
-         out->real_mem_footprint += (uint64_t)abs(region->src_extent.x) * abs(region->src_extent.y) *
-                                    abs(region->src_extent.z) * src_bpe_sum * info->src_image->vk.samples;
+         out->real_mem_footprint += (uint64_t)abs(region->src_extent.x) *
+                                    abs(region->src_extent.y) * abs(region->src_extent.z) *
+                                    src_bpe_sum * info->src_image->vk.samples;
       }
 
       out->dst_bpe_mask |= dst_bpe_main | dst_bpe_stencil;
       out->max_layers = MAX2(out->max_layers, region->dst_extent.z);
-      out->dst_has_linear_or_3d_tiling |= blit->dst.surf->is_linear || blit->dst.surf->block256B_extent.depth > 1;
+      out->dst_has_linear_or_3d_tiling |=
+         blit->dst.surf->is_linear || blit->dst.surf->block256B_extent.depth > 1;
    }
 
    out->conservative_mem_footprint = out->real_mem_footprint;
@@ -1369,11 +1458,12 @@ get_blit_perf_info(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs
    if (dst_needs_metadata_consistent_codepath) {
       /* Codepath selection must be the same for all commands touching the same subresource.
        *
-       * This only considers plane 0 because we can't make different decisions for different planes because
-       * callers process either all regions (aspects) with compute or all regions with draws.
+       * This only considers plane 0 because we can't make different decisions for different planes
+       * because callers process either all regions (aspects) with compute or all regions with draws.
        */
-      const unsigned main_bpe =
-         dst_image->vk.aspects & ~VK_IMAGE_ASPECT_STENCIL_BIT ? dst_image->planes[0].surface.bpe : 0;
+      const unsigned main_bpe = dst_image->vk.aspects & ~VK_IMAGE_ASPECT_STENCIL_BIT
+                                   ? dst_image->planes[0].surface.bpe
+                                   : 0;
       const unsigned stencil_bpe = dst_image->vk.aspects & VK_IMAGE_ASPECT_STENCIL_BIT ? 1 : 0;
 
       out->conservative_mem_footprint = 0;
@@ -1383,47 +1473,51 @@ get_blit_perf_info(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs
        */
       const uint64_t num_samples =
          (uint64_t)dst_image->vk.extent.width * dst_image->vk.extent.height *
-         (dst_image->vk.image_type == VK_IMAGE_TYPE_3D ? dst_image->vk.extent.depth : dst_image->vk.array_layers) *
+         (dst_image->vk.image_type == VK_IMAGE_TYPE_3D ? dst_image->vk.extent.depth
+                                                       : dst_image->vk.array_layers) *
          dst_image->vk.samples;
 
-      /* We can't add the source image because it can be different for each command, so double the size
-       * as if the source image was the same size as the destination. This only impacts transfer ops.
+      /* We can't add the source image because it can be different for each command, so double the
+       * size as if the source image was the same size as the destination. This only impacts
+       * transfer ops.
        */
       out->conservative_mem_footprint += num_samples * (main_bpe + stencil_bpe) * 2;
 
       out->dst_bpe_mask |= main_bpe | stencil_bpe;
       out->max_layers = MAX2(dst_image->vk.array_layers, dst_image->vk.extent.depth);
       out->num_regions = 1;
-      out->dst_has_linear_or_3d_tiling |=
-         dst_image->planes[0].surface.is_linear || dst_image->planes[0].surface.block256B_extent.depth > 1;
+      out->dst_has_linear_or_3d_tiling |= dst_image->planes[0].surface.is_linear ||
+                                          dst_image->planes[0].surface.block256B_extent.depth > 1;
    }
 
-   out->last_level_cache_size =
-      pdev->info.l3_cache_size_mb ? (uint64_t)pdev->info.l3_cache_size_mb << 20 : pdev->info.l2_cache_size;
+   out->last_level_cache_size = pdev->info.l3_cache_size_mb
+                                   ? (uint64_t)pdev->info.l3_cache_size_mb << 20
+                                   : pdev->info.l2_cache_size;
 
    assert(out->last_level_cache_size);
 }
 
 static bool
 is_compute_faster(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info,
-                  const struct blit_perf_info *perf_info, bool dst_needs_metadata_consistent_codepath)
+                  const struct blit_perf_info *perf_info,
+                  bool dst_needs_metadata_consistent_codepath)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radv_image *dst_image = info->dst_image;
    const unsigned dst_queue_mask = radv_image_queue_family_mask(dst_image, cmd_buffer->qf);
-   /* We can't select different codepaths for clears, copies, and resolves if the caller always expects the same
-    * codepath. Assume everything is a copy in that case, which seems to work best.
+   /* We can't select different codepaths for clears, copies, and resolves if the caller always
+    * expects the same codepath. Assume everything is a copy in that case, which seems to work best.
     */
    const bool is_clear = !dst_needs_metadata_consistent_codepath && !info->src_image;
-   const bool is_resolve = !dst_needs_metadata_consistent_codepath && !is_clear && info->src_image->vk.samples > 1 &&
-                           dst_image->vk.samples == 1;
+   const bool is_resolve = !dst_needs_metadata_consistent_codepath && !is_clear &&
+                           info->src_image->vk.samples > 1 && dst_image->vk.samples == 1;
    const uint64_t mem_footprint = perf_info->conservative_mem_footprint;
    const uint64_t cache_size = perf_info->last_level_cache_size;
    const unsigned dst_bpe_mask = perf_info->dst_bpe_mask;
 
-   /* HTILE has many cases where it can be faster with compute, but it can also be slower if some region-specific
-    * factors are ignored. Compute is faster in more cases than not, so let's use it.
+   /* HTILE has many cases where it can be faster with compute, but it can also be slower if some
+    * region-specific factors are ignored. Compute is faster in more cases than not, so let's use it.
     */
    if (dst_needs_metadata_consistent_codepath) {
       assert(info->dst_layout == info->dst_stencil_layout);
@@ -1436,7 +1530,8 @@ is_compute_faster(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_
    if (perf_info->dst_has_linear_or_3d_tiling)
       return true;
 
-   if (perf_info->num_regions * (is_resolve ? 1 : perf_info->max_layers) >= 16 && mem_footprint < cache_size / 4)
+   if (perf_info->num_regions * (is_resolve ? 1 : perf_info->max_layers) >= 16 &&
+       mem_footprint < cache_size / 4)
       return true;
 
    /* Z/S decompression is slow for dst, but it only hurts resolves. */
@@ -1448,19 +1543,21 @@ is_compute_faster(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_
     * How the get the XLSX file:
     * - Open "umr --gui" and set the profile_peak power profile in the Power tab.
     * - Run gpu-ratemeter/radv_run_imgbw_codepaths.py --output-dir $dir -- \
-    *          -llc-size=$(max(last level cache size, 1M)) -exec-size=$(if slow chip, set 64-128M, else remove)
+    *          -llc-size=$(max(last level cache size, 1M)) -exec-size=$(if slow chip, set 64-128M,
+    * else remove)
     * - Run gpu-ratemeter/radv_merge_imgbw_csv.py $dir file.xlsx
     * - Open the file e.g. in Google Sheets. (it doesn't display correctly in LibreOffice)
     *
-    * Interpreting the results is very nuanced. There are several runtime variables that affect performance that
-    * we can't predict in the driver:
+    * Interpreting the results is very nuanced. There are several runtime variables that affect
+    * performance that we can't predict in the driver:
     * - cache state (i.e. do we get cache hits or cache misses)
     * - compression level (MSAA, DCC, Z/S)
-    * - whether clears are followed by draws (attachment clear performance is always measured with draws after clears)
+    * - whether clears are followed by draws (attachment clear performance is always measured with
+    * draws after clears)
     *
-    * Different cache state, compression levels, and presence of draws can produce completely different results and
-    * it may look like it's impossible to select the codepath optimally because both draws and compute can be faster
-    * in different combinations of those runtime variables.
+    * Different cache state, compression levels, and presence of draws can produce completely
+    * different results and it may look like it's impossible to select the codepath optimally because
+    * both draws and compute can be faster in different combinations of those runtime variables.
     */
    if (pdev->info.gfx_level >= GFX12) {
       /* Verified: Navi48
@@ -1476,16 +1573,19 @@ is_compute_faster(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_
           * This only applies to attachment clears, not image clears.
           */
          if (info->is_attachment_clear) {
-            if ((dst_bpe_mask & 1 && mem_footprint < 512 * 1024) || (dst_bpe_mask & 2 && mem_footprint < 1024 * 1024) ||
+            if ((dst_bpe_mask & 1 && mem_footprint < 512 * 1024) ||
+                (dst_bpe_mask & 2 && mem_footprint < 1024 * 1024) ||
                 (dst_bpe_mask & 4 && mem_footprint < 8 * 1024 * 1024) ||
                 (dst_bpe_mask & 8 &&
-                 (mem_footprint < 8 * 1024 * 1024 || (mem_footprint < cache_size && dst_image->vk.samples == 8))) ||
-                (dst_bpe_mask & 16 &&
-                 (mem_footprint < 8 * 1024 * 1024 || (mem_footprint < cache_size && dst_image->vk.samples >= 4))))
+                 (mem_footprint < 8 * 1024 * 1024 ||
+                  (mem_footprint < cache_size && dst_image->vk.samples == 8))) ||
+                (dst_bpe_mask & 16 && (mem_footprint < 8 * 1024 * 1024 ||
+                                       (mem_footprint < cache_size && dst_image->vk.samples >= 4))))
                return false;
          } else {
-            if (mem_footprint > cache_size && (dst_bpe_mask == 4 || (dst_bpe_mask == 8 && dst_image->vk.samples >= 2) ||
-                                               (dst_bpe_mask == 16 && dst_image->vk.samples >= 4)))
+            if (mem_footprint > cache_size &&
+                (dst_bpe_mask == 4 || (dst_bpe_mask == 8 && dst_image->vk.samples >= 2) ||
+                 (dst_bpe_mask == 16 && dst_image->vk.samples >= 4)))
                return false;
          }
       }
@@ -1523,16 +1623,18 @@ is_compute_faster(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_
 }
 
 static bool
-use_dst_non_temporal(const struct radv_physical_device *pdev, const struct radv_meta_cs_blit_info *info,
+use_dst_non_temporal(const struct radv_physical_device *pdev,
+                     const struct radv_meta_cs_blit_info *info,
                      const struct blit_perf_info *perf_info)
 {
-   const bool is_resolve = info->src_image && info->src_image->vk.samples > 1 && info->dst_image->vk.samples == 1;
+   const bool is_resolve =
+      info->src_image && info->src_image->vk.samples > 1 && info->dst_image->vk.samples == 1;
    const bool is_copy = info->src_image && !is_resolve;
 
    /* Determine whether the destination should use non-temporal access. */
    if (pdev->info.gfx_level >= GFX10) {
-      /* dst_non_temporal=true can be 2x faster if dst is uncached. We can't predict that, so this is only
-       * a heuristic.
+      /* dst_non_temporal=true can be 2x faster if dst is uncached. We can't predict that, so this
+       * is only a heuristic.
        *
        * Verified: Navi23, Raphael, Navi33, Navi48
        */
@@ -1550,14 +1652,16 @@ use_dst_non_temporal(const struct radv_physical_device *pdev, const struct radv_
 
 /* False is returned if a rendering-based operation should be used instead. */
 bool
-radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info)
+radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer,
+                          const struct radv_meta_cs_blit_info *info)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
-   const bool fail_if_slow = cmd_buffer->qf == RADV_QUEUE_GENERAL &&
-                             pdev->drirc.performance.image_meta_path != RADV_IMAGE_META_PATH_COMPUTE &&
-                             pdev->drirc.performance.image_meta_path != RADV_IMAGE_META_PATH_FAST_CLEAR_ELSE_COMPUTE &&
-                             radv_image_is_renderable(info->dst_image);
+   const bool fail_if_slow =
+      cmd_buffer->qf == RADV_QUEUE_GENERAL &&
+      pdev->drirc.performance.image_meta_path != RADV_IMAGE_META_PATH_COMPUTE &&
+      pdev->drirc.performance.image_meta_path != RADV_IMAGE_META_PATH_FAST_CLEAR_ELSE_COMPUTE &&
+      radv_image_is_renderable(info->dst_image);
    const bool dst_needs_metadata_consistent_codepath =
       get_reduced_dst_needs_metadata_consistent_codepath(cmd_buffer, info);
 
@@ -1568,16 +1672,17 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
       return false;
 
    /* Z/S: Clears should use draw-based fast or slow clears on GFX6-11.7 to get Z/S compression and
-    * update Z range metadata. Copies via the shader Z export don't compress, so those can use compute.
+    * update Z range metadata. Copies via the shader Z export don't compress, so those can use
+    * compute.
     *
     * Unfortunately, transfer ops can't take the optimal path for Z/S clears because of
     * dst_needs_metadata_consistent_codepath.
     *
-    * GFX12 is the only exception because its image stores can both compress Z and we write the HiZ image
-    * directly through a separate storage image.
+    * GFX12 is the only exception because its image stores can both compress Z and we write the HiZ
+    * image directly through a separate storage image.
     */
-   if (fail_if_slow && pdev->info.gfx_level <= GFX11_7 && !dst_needs_metadata_consistent_codepath && !info->src_image &&
-       vk_format_is_depth_or_stencil(info->dst_image->vk.format))
+   if (fail_if_slow && pdev->info.gfx_level <= GFX11_7 && !dst_needs_metadata_consistent_codepath &&
+       !info->src_image && vk_format_is_depth_or_stencil(info->dst_image->vk.format))
       return false;
 
    /* MSAA Z/S: Image stores are not supported by the HW on GFX6-10.3. (according to PAL)
@@ -1600,15 +1705,16 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
       assert(region->dst_extent.x > 0 && region->dst_extent.y > 0 && region->dst_extent.z > 0);
 
       /* This is a VK requirement. */
-      assert(!info->src_image || (region->src_offset.x >= 0 && region->src_offset.y >= 0 && region->src_offset.z >= 0));
+      assert(!info->src_image ||
+             (region->src_offset.x >= 0 && region->src_offset.y >= 0 && region->src_offset.z >= 0));
 
       const bool has_cmask_fast_clear =
          radv_image_has_cmask(info->dst_image) && info->dst_image->vk.samples == 1 &&
          radv_layout_can_fast_clear(device, info->dst_image, region->dst_level, info->dst_layout,
                                     radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf));
 
-      /* If the dst can be fast-cleared using CMASK, fall back to a draw-based clear because executing the fast
-       * clear elimination pass would be slower.
+      /* If the dst can be fast-cleared using CMASK, fall back to a draw-based clear because
+       * executing the fast clear elimination pass would be slower.
        */
       if (cmd_buffer->qf == RADV_QUEUE_GENERAL && has_cmask_fast_clear)
          return false;
@@ -1616,9 +1722,10 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
          assert(!has_cmask_fast_clear);
 
       if (cmd_buffer->qf == RADV_QUEUE_GENERAL &&
-          is_region_partial_subresource(info->dst_image, region->dst_level, &region->dst_offset, &region->dst_extent)) {
-         /* GFX12: The HiZ image is cleared by the cs_blit shader for full subresource clears. For partial
-          * clears, we use draws, which update HiZ optimally.
+          is_region_partial_subresource(info->dst_image, region->dst_level, &region->dst_offset,
+                                        &region->dst_extent)) {
+         /* GFX12: The HiZ image is cleared by the cs_blit shader for full subresource clears. For
+          * partial clears, we use draws, which update HiZ optimally.
           * TODO: use compute for partial clears too
           */
          if (dst_has_gfx12_hiz_image(pdev, info, region) && !info->src_image)
@@ -1633,17 +1740,17 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
       return false;
 
    if (!dst_fmask_is_noop(cmd_buffer, info)) {
-      /* Unfortunately, dst_needs_metadata_consistent_codepath completely rejects all FMASK-optimized compute clears
-       * and copies. If we can't use compute in one case, we can't use compute in all cases. That's not too bad
-       * because:
+      /* Unfortunately, dst_needs_metadata_consistent_codepath completely rejects all
+       * FMASK-optimized compute clears and copies. If we can't use compute in one case, we can't
+       * use compute in all cases. That's not too bad because:
        * - FMASK-optimized compute copies are often rejected by can_use_fmask_copy
        * - MSAA clears are better done as fast clears.
        */
       if (dst_needs_metadata_consistent_codepath)
          return false;
 
-      /* MSAA color copy: This succeeds only when dst FMASK is already expanded or when the FMASK/CMASK copy
-       * is possible.
+      /* MSAA color copy: This succeeds only when dst FMASK is already expanded or when the
+       * FMASK/CMASK copy is possible.
        */
       if (info->src_image && info->src_image->vk.samples > 1 && info->dst_image->vk.samples > 1 &&
           !can_copy_msaa_color(cmd_buffer, info))
@@ -1652,7 +1759,8 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
       /* MSAA color clear: Not possible if FMASK/CMASK are enabled and CMASK can't be cleared. */
       if (!info->src_image) {
          for (unsigned r = 0; r < info->num_regions; r++) {
-            if (!can_clear_cmask(info->dst_image, &info->regions[r].dst_offset, &info->regions[r].dst_extent))
+            if (!can_clear_cmask(info->dst_image, &info->regions[r].dst_offset,
+                                 &info->regions[r].dst_extent))
                return false;
          }
       }
@@ -1660,13 +1768,15 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
 
    /* Prepare ac_cs_blit_* structures. */
    const bool src_uses_fmask =
-      info->src_image && radv_layout_fmask_compression(device, info->src_image, info->src_layout,
-                                                       radv_image_queue_family_mask(info->src_image, cmd_buffer->qf)) !=
+      info->src_image && radv_layout_fmask_compression(
+                            device, info->src_image, info->src_layout,
+                            radv_image_queue_family_mask(info->src_image, cmd_buffer->qf)) !=
                             RADV_FMASK_COMPRESSION_NONE;
    VkImageType dst_image_type = info->dst_image->vk.image_type;
 
    /* GFX6: Image stores into integer views of BC 1D images don't work.
-    * Changing the view type to 2D for the descriptor and passing Y=0 into image stores makes it work.
+    * Changing the view type to 2D for the descriptor and passing Y=0 into image stores makes it
+    * work.
     */
    if (pdev->info.gfx_level == GFX6 && dst_image_type == VK_IMAGE_TYPE_1D &&
        vk_format_is_block_compressed(info->dst_image->vk.format))
@@ -1698,8 +1808,9 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
       .dst_store_fmask = dst_use_fmask_stores(cmd_buffer, info),
       .sample0_only = msaa_color_clear_sample0_only(cmd_buffer, info),
       .format_is_96bit = vk_format_is_96bit(info->dst_image->vk.format),
-      /* force_f2f16_rtz decreases perf by up to 13% for MSAA resolves due to forcing FP32 loads and ALU.
-       * This FP16 RTZ quantization is actually a reduction in precision and Vulkan doesn't require it.
+      /* force_f2f16_rtz decreases perf by up to 13% for MSAA resolves due to forcing FP32 loads and
+       * ALU. This FP16 RTZ quantization is actually a reduction in precision and Vulkan doesn't
+       * require it.
        */
    };
 
@@ -1713,7 +1824,8 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
    struct blit_perf_info perf_info;
    get_blit_perf_info(cmd_buffer, info, &blit, dst_needs_metadata_consistent_codepath, &perf_info);
 
-   if (fail_if_slow && !is_compute_faster(cmd_buffer, info, &perf_info, dst_needs_metadata_consistent_codepath)) {
+   if (fail_if_slow &&
+       !is_compute_faster(cmd_buffer, info, &perf_info, dst_needs_metadata_consistent_codepath)) {
       assert(cmd_buffer->qf == RADV_QUEUE_GENERAL);
       return false;
    }
@@ -1745,8 +1857,8 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
          VkFormat dst_format, src_format;
          VkImageAspectFlags src_aspect;
 
-         get_formats_aspects_surfaces(info, region, 1 << dst_aspect_index, &src_aspect, &dst_format, &src_format,
-                                      &blit);
+         get_formats_aspects_surfaces(info, region, 1 << dst_aspect_index, &src_aspect, &dst_format,
+                                      &src_format, &blit);
 
          /* Set the clear value for the aspect. */
          if (info->clear_value) {
@@ -1758,17 +1870,19 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
             }
          }
 
-         /* Non-block-compressed "level >= 1" views of block-compressed formats must use single-layer copies
-          * on GFX10+. See ac_surf_nbc_view.
+         /* Non-block-compressed "level >= 1" views of block-compressed formats must use
+          * single-layer copies on GFX10+. See ac_surf_nbc_view.
           */
-         const bool src_nbc_workaround = pdev->info.gfx_level >= GFX10 && info->src_image && region->src_level > 0 &&
-                                         info->src_image->vk.image_type != VK_IMAGE_TYPE_3D &&
-                                         vk_format_is_block_compressed(info->src_image->vk.format) &&
-                                         !vk_format_is_block_compressed(src_format);
-         const bool dst_nbc_workaround = pdev->info.gfx_level >= GFX10 && region->dst_level > 0 &&
-                                         info->dst_image->vk.image_type != VK_IMAGE_TYPE_3D &&
-                                         vk_format_is_block_compressed(info->dst_image->vk.format) &&
-                                         !vk_format_is_block_compressed(dst_format);
+         const bool src_nbc_workaround =
+            pdev->info.gfx_level >= GFX10 && info->src_image && region->src_level > 0 &&
+            info->src_image->vk.image_type != VK_IMAGE_TYPE_3D &&
+            vk_format_is_block_compressed(info->src_image->vk.format) &&
+            !vk_format_is_block_compressed(src_format);
+         const bool dst_nbc_workaround =
+            pdev->info.gfx_level >= GFX10 && region->dst_level > 0 &&
+            info->dst_image->vk.image_type != VK_IMAGE_TYPE_3D &&
+            vk_format_is_block_compressed(info->dst_image->vk.format) &&
+            !vk_format_is_block_compressed(dst_format);
 
          if (src_nbc_workaround || dst_nbc_workaround) {
             const unsigned num_layers = region->dst_extent.z;
@@ -1782,13 +1896,14 @@ radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_
                layer_region.dst_offset.z += layer;
                layer_region.src_extent.z = layer_region.dst_extent.z = 1;
 
-               execute_cs_blit(cmd_buffer, info, &options, &blit, &layer_region, &flags[r], src_format, dst_format,
-                               src_aspect, 1 << dst_aspect_index, src_nbc_workaround, dst_nbc_workaround);
+               execute_cs_blit(cmd_buffer, info, &options, &blit, &layer_region, &flags[r],
+                               src_format, dst_format, src_aspect, 1 << dst_aspect_index,
+                               src_nbc_workaround, dst_nbc_workaround);
             }
          } else {
             /* Regular operation. */
-            execute_cs_blit(cmd_buffer, info, &options, &blit, region, &flags[r], src_format, dst_format, src_aspect,
-                            1 << dst_aspect_index, false, false);
+            execute_cs_blit(cmd_buffer, info, &options, &blit, region, &flags[r], src_format,
+                            dst_format, src_aspect, 1 << dst_aspect_index, false, false);
          }
       }
    }

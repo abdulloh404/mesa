@@ -10,17 +10,17 @@
 #include "util/u_math.h"
 #include "util/u_memory.h"
 
-#include "ac_vcn.h"
-#include "ac_vcn_dec.h"
-#include "ac_vcn_av1_default.h"
-#include "ac_vcn_vp9_default.h"
-#include "ac_uvd_dec.h"
-#include "ac_cmdbuf.h"
 #include "amd/addrlib/inc/addrtypes.h"
+#include "ac_cmdbuf.h"
+#include "ac_uvd_dec.h"
+#include "ac_vcn.h"
+#include "ac_vcn_av1_default.h"
+#include "ac_vcn_dec.h"
+#include "ac_vcn_vp9_default.h"
 
 #define AES_BLOCK_SIZE 16
-#define KEY_SIZE_128 16
-#define CMAC_SIZE AES_BLOCK_SIZE
+#define KEY_SIZE_128   16
+#define CMAC_SIZE      AES_BLOCK_SIZE
 #define MAX_SUBSAMPLES 288 /* Maximum subsamples in a sample */
 
 #define RDECODE_VCN1_GPCOM_VCPU_CMD   0x2070c
@@ -28,81 +28,74 @@
 #define RDECODE_VCN1_GPCOM_VCPU_DATA1 0x20714
 #define RDECODE_VCN1_ENGINE_CNTL      0x20718
 
-#define RDECODE_VCN2_GPCOM_VCPU_CMD       (0x503 << 2)
-#define RDECODE_VCN2_GPCOM_VCPU_DATA0     (0x504 << 2)
-#define RDECODE_VCN2_GPCOM_VCPU_DATA1     (0x505 << 2)
-#define RDECODE_VCN2_GPCOM_VCPU_DATA2     (0x54C << 2)
-#define RDECODE_VCN2_ENGINE_CNTL          (0x506 << 2)
+#define RDECODE_VCN2_GPCOM_VCPU_CMD   (0x503 << 2)
+#define RDECODE_VCN2_GPCOM_VCPU_DATA0 (0x504 << 2)
+#define RDECODE_VCN2_GPCOM_VCPU_DATA1 (0x505 << 2)
+#define RDECODE_VCN2_GPCOM_VCPU_DATA2 (0x54C << 2)
+#define RDECODE_VCN2_ENGINE_CNTL      (0x506 << 2)
 
-#define RDECODE_VCN2_5_GPCOM_VCPU_CMD       0x3c
-#define RDECODE_VCN2_5_GPCOM_VCPU_DATA0     0x40
-#define RDECODE_VCN2_5_GPCOM_VCPU_DATA1     0x44
-#define RDECODE_VCN2_5_GPCOM_VCPU_DATA2     0x1A0
-#define RDECODE_VCN2_5_ENGINE_CNTL          0x9b4
+#define RDECODE_VCN2_5_GPCOM_VCPU_CMD   0x3c
+#define RDECODE_VCN2_5_GPCOM_VCPU_DATA0 0x40
+#define RDECODE_VCN2_5_GPCOM_VCPU_DATA1 0x44
+#define RDECODE_VCN2_5_GPCOM_VCPU_DATA2 0x1A0
+#define RDECODE_VCN2_5_ENGINE_CNTL      0x9b4
 
-#define RDECODE_DITHERING_DISABLED          0x0
-#define RDECODE_DITHERING_TRUNCATE          0x1
-#define RDECODE_DITHERING_ROUND_A           0x2
-#define RDECODE_DITHERING_ROUND_B           0x3
-#define RDECODE_DITHERING_FIXED             0x4
-#define RDECODE_DITHERING_RANDOM            0x5
+#define RDECODE_DITHERING_DISABLED 0x0
+#define RDECODE_DITHERING_TRUNCATE 0x1
+#define RDECODE_DITHERING_ROUND_A  0x2
+#define RDECODE_DITHERING_ROUND_B  0x3
+#define RDECODE_DITHERING_FIXED    0x4
+#define RDECODE_DITHERING_RANDOM   0x5
 
-#define RDECODE_SESSION_CONTEXT_SIZE (128 * 1024)
-#define RDECODE_MAX_SUBSAMPLE_SIZE   (2048 * 2 * 4)
-#define RDECODE_IT_SCALING_TABLE_SIZE       992
+#define RDECODE_SESSION_CONTEXT_SIZE  (128 * 1024)
+#define RDECODE_MAX_SUBSAMPLE_SIZE    (2048 * 2 * 4)
+#define RDECODE_IT_SCALING_TABLE_SIZE 992
 
-typedef struct PACKED _secure_buffer_header
-{
-   uint8_t cookie[8];     /* 8-byte cookie with value 'wvcencsb' */
-   uint8_t version;       /* Set to 1 */
-   uint8_t reserved[55];  /* Reserved for future use */
+typedef struct PACKED _secure_buffer_header {
+   uint8_t cookie[8];    /* 8-byte cookie with value 'wvcencsb' */
+   uint8_t version;      /* Set to 1 */
+   uint8_t reserved[55]; /* Reserved for future use */
 } secure_buffer_header;
 
-typedef struct PACKED _subsample_description
-{
+typedef struct PACKED _subsample_description {
    uint32_t num_bytes_clear;
    uint32_t num_bytes_encrypted;
-   uint8_t subsample_flags;       /* Is this the first/last subsample in a sample? */
-   uint8_t block_offset;          /* Used only for CTR "cenc" mode */
+   uint8_t subsample_flags; /* Is this the first/last subsample in a sample? */
+   uint8_t block_offset;    /* Used only for CTR "cenc" mode */
 } subsample_description;
 
-typedef struct PACKED _cenc_encrypt_pattern_desc
-{
-   uint32_t encrypt;  /* Number of 16 byte blocks to decrypt */
-   uint32_t skip;     /* Number of 16 byte blocks to leave in clear */
+typedef struct PACKED _cenc_encrypt_pattern_desc {
+   uint32_t encrypt; /* Number of 16 byte blocks to decrypt */
+   uint32_t skip;    /* Number of 16 byte blocks to leave in clear */
 } cenc_encrypt_pattern_desc;
 
-typedef struct PACKED _sample_description
-{
+typedef struct PACKED _sample_description {
    subsample_description subsamples[MAX_SUBSAMPLES];
-   uint8_t iv[AES_BLOCK_SIZE];  /* The IV for the initial subsample */
+   uint8_t iv[AES_BLOCK_SIZE]; /* The IV for the initial subsample */
    cenc_encrypt_pattern_desc pattern;
-   uint32_t subsamples_length;  /* The number of subsamples in the sample */
+   uint32_t subsamples_length; /* The number of subsamples in the sample */
 } sample_description;
 
-typedef struct PACKED _native_enforce_policy_info
-{
+typedef struct PACKED _native_enforce_policy_info {
    uint8_t enabled_policy_index[4];
    uint32_t policy_array[32];
 } native_enforce_policy_info;
 
-typedef struct PACKED _signed_native_enforce_policy
-{
+typedef struct PACKED _signed_native_enforce_policy {
    uint8_t wrapped_key[KEY_SIZE_128];
    native_enforce_policy_info native_policy;
    uint8_t signature[CMAC_SIZE];
 } signed_native_enforce_policy;
 
-typedef struct PACKED hw_drm_key_blob_info
-{
-   uint8_t wrapped_key[KEY_SIZE_128];       /* Content key encrypted with session key */
-   uint8_t wrapped_key_iv[AES_BLOCK_SIZE];  /* IV used to encrypt content key */
+typedef struct PACKED hw_drm_key_blob_info {
+   uint8_t wrapped_key[KEY_SIZE_128];      /* Content key encrypted with session key */
+   uint8_t wrapped_key_iv[AES_BLOCK_SIZE]; /* IV used to encrypt content key */
    union {
       struct {
-         uint32_t drm_session_id : 4;       /* DRM Session ID */
-         uint32_t use_hw_drm_aes_ctr : 1;   /* Invoke HW-DRM with AES-CTR for content decryption */
-         uint32_t use_hw_drm_aes_cbc : 1;   /* Invoke HW-DRM with AES-CBC for content decryption */
-         uint32_t reserved_bits : 26;       /* Reserved fields */
+         uint32_t drm_session_id : 4;     /* DRM Session ID */
+         uint32_t use_hw_drm_aes_ctr : 1; /* Invoke HW-DRM with AES-CTR for content decryption */
+         uint32_t use_hw_drm_aes_cbc : 1; /* Invoke HW-DRM with AES-CBC for content decryption */
+         uint32_t reserved_bits : 26;     /* Reserved fields */
       } s;
       uint32_t value;
    } u;
@@ -110,23 +103,21 @@ typedef struct PACKED hw_drm_key_blob_info
    uint8_t reserved[128];
 } hw_drm_key_blob_info;
 
-typedef struct PACKED amd_secure_buffer_format
-{
+typedef struct PACKED amd_secure_buffer_format {
    secure_buffer_header sb_header;
    sample_description desc;
    hw_drm_key_blob_info key_blob;
 } amd_secure_buffer_format;
 
-typedef struct _DECRYPT_PARAMETERS_
-{
-   uint32_t frame_size;        /* Size of encrypted frame */
-   uint8_t encrypted_iv[16];   /* IV of the encrypted frame (clear) */
-   uint8_t encrypted_key[16];  /* key to decrypt encrypted frame (encrypted with session key) */
-   uint8_t session_iv[16];     /* IV to be used to decrypt encrypted_key */
+typedef struct _DECRYPT_PARAMETERS_ {
+   uint32_t frame_size;       /* Size of encrypted frame */
+   uint8_t encrypted_iv[16];  /* IV of the encrypted frame (clear) */
+   uint8_t encrypted_key[16]; /* key to decrypt encrypted frame (encrypted with session key) */
+   uint8_t session_iv[16];    /* IV to be used to decrypt encrypted_key */
 
    union {
       struct {
-         uint32_t drm_id : 4;  /* DRM session ID */
+         uint32_t drm_id : 4; /* DRM session ID */
          uint32_t ctr : 1;
          uint32_t cbc : 1;
          uint32_t reserved : 26;
@@ -191,9 +182,8 @@ ac_vcn_vp9_fill_probs_table(void *ptr)
 static unsigned
 ac_vcn_dec_frame_ctx_size_av1(unsigned av1_version)
 {
-   return av1_version == RDECODE_AV1_VER_0
-      ? align(sizeof(rvcn_av1_frame_context_t), 2048)
-      : align(sizeof(rvcn_av1_vcn4_frame_context_t), 2048);
+   return av1_version == RDECODE_AV1_VER_0 ? align(sizeof(rvcn_av1_frame_context_t), 2048)
+                                           : align(sizeof(rvcn_av1_vcn4_frame_context_t), 2048);
 }
 
 static unsigned
@@ -213,9 +203,9 @@ ac_vcn_dec_calc_ctx_size_av1(unsigned av1_version)
       int aligned_height_in_64x64_blk = align(4352, 64) / 64;
       int aligned_superres_total_pixels = align((78 + 2) * 3 * 32, 256);
       int sdb_superres_size_ctb = aligned_height_in_64x64_blk * aligned_superres_total_pixels;
-      ctx_size += (MAX2(sdb_lf_size_ctb_64x64, sdb_lf_size_ctb_128x128) + sdb_superres_size_ctb) *
-                  2 +
-                  68 * 512;
+      ctx_size +=
+         (MAX2(sdb_lf_size_ctb_64x64, sdb_lf_size_ctb_128x128) + sdb_superres_size_ctb) * 2 +
+         68 * 512;
    } else {
       int sdb_superres_size_ctb_64x64 = sdb_pitch_64x64 * (align(3232, 64) / 64);
       int sdb_superres_size_ctb_128x128 = sdb_pitch_128x128 * (align(6208, 64) / 64);
@@ -225,11 +215,11 @@ ac_vcn_dec_calc_ctx_size_av1(unsigned av1_version)
       int sdb_fg_avg_luma_size_ctb_128x128 = sdb_pitch_128x128 * (align(640, 64) / 64);
 
       ctx_size += (MAX2(sdb_lf_size_ctb_64x64, sdb_lf_size_ctb_128x128) +
-         MAX2(sdb_superres_size_ctb_64x64, sdb_superres_size_ctb_128x128) +
-         MAX2(sdb_output_size_ctb_64x64, sdb_output_size_ctb_128x128) +
-         MAX2(sdb_fg_avg_luma_size_ctb_64x64, sdb_fg_avg_luma_size_ctb_128x128)) *
-         2 +
-         68 * 512;
+                   MAX2(sdb_superres_size_ctb_64x64, sdb_superres_size_ctb_128x128) +
+                   MAX2(sdb_output_size_ctb_64x64, sdb_output_size_ctb_128x128) +
+                   MAX2(sdb_fg_avg_luma_size_ctb_64x64, sdb_fg_avg_luma_size_ctb_128x128)) *
+                     2 +
+                  68 * 512;
    }
 
    return ctx_size;
@@ -242,8 +232,10 @@ ac_vcn_av1_init_mode_probs(void *prob)
    int i;
 
    memcpy(fc->palette_y_size_cdf, default_palette_y_size_cdf, sizeof(default_palette_y_size_cdf));
-   memcpy(fc->palette_uv_size_cdf, default_palette_uv_size_cdf, sizeof(default_palette_uv_size_cdf));
-   memcpy(fc->palette_y_color_index_cdf, default_palette_y_color_index_cdf, sizeof(default_palette_y_color_index_cdf));
+   memcpy(fc->palette_uv_size_cdf, default_palette_uv_size_cdf,
+          sizeof(default_palette_uv_size_cdf));
+   memcpy(fc->palette_y_color_index_cdf, default_palette_y_color_index_cdf,
+          sizeof(default_palette_y_color_index_cdf));
    memcpy(fc->palette_uv_color_index_cdf, default_palette_uv_color_index_cdf,
           sizeof(default_palette_uv_color_index_cdf));
    memcpy(fc->kf_y_cdf, default_kf_y_mode_cdf, sizeof(default_kf_y_mode_cdf));
@@ -252,7 +244,8 @@ ac_vcn_av1_init_mode_probs(void *prob)
    memcpy(fc->comp_ref_type_cdf, default_comp_ref_type_cdf, sizeof(default_comp_ref_type_cdf));
    memcpy(fc->uni_comp_ref_cdf, default_uni_comp_ref_cdf, sizeof(default_uni_comp_ref_cdf));
    memcpy(fc->palette_y_mode_cdf, default_palette_y_mode_cdf, sizeof(default_palette_y_mode_cdf));
-   memcpy(fc->palette_uv_mode_cdf, default_palette_uv_mode_cdf, sizeof(default_palette_uv_mode_cdf));
+   memcpy(fc->palette_uv_mode_cdf, default_palette_uv_mode_cdf,
+          sizeof(default_palette_uv_mode_cdf));
    memcpy(fc->comp_ref_cdf, default_comp_ref_cdf, sizeof(default_comp_ref_cdf));
    memcpy(fc->comp_bwdref_cdf, default_comp_bwdref_cdf, sizeof(default_comp_bwdref_cdf));
    memcpy(fc->single_ref_cdf, default_single_ref_cdf, sizeof(default_single_ref_cdf));
@@ -265,19 +258,25 @@ ac_vcn_av1_init_mode_probs(void *prob)
    memcpy(fc->drl_cdf, default_drl_cdf, sizeof(default_drl_cdf));
    memcpy(fc->motion_mode_cdf, default_motion_mode_cdf, sizeof(default_motion_mode_cdf));
    memcpy(fc->obmc_cdf, default_obmc_cdf, sizeof(default_obmc_cdf));
-   memcpy(fc->inter_compound_mode_cdf, default_inter_compound_mode_cdf, sizeof(default_inter_compound_mode_cdf));
+   memcpy(fc->inter_compound_mode_cdf, default_inter_compound_mode_cdf,
+          sizeof(default_inter_compound_mode_cdf));
    memcpy(fc->compound_type_cdf, default_compound_type_cdf, sizeof(default_compound_type_cdf));
    memcpy(fc->wedge_idx_cdf, default_wedge_idx_cdf, sizeof(default_wedge_idx_cdf));
    memcpy(fc->interintra_cdf, default_interintra_cdf, sizeof(default_interintra_cdf));
-   memcpy(fc->wedge_interintra_cdf, default_wedge_interintra_cdf, sizeof(default_wedge_interintra_cdf));
-   memcpy(fc->interintra_mode_cdf, default_interintra_mode_cdf, sizeof(default_interintra_mode_cdf));
+   memcpy(fc->wedge_interintra_cdf, default_wedge_interintra_cdf,
+          sizeof(default_wedge_interintra_cdf));
+   memcpy(fc->interintra_mode_cdf, default_interintra_mode_cdf,
+          sizeof(default_interintra_mode_cdf));
    memcpy(fc->pred_cdf, default_segment_pred_cdf, sizeof(default_segment_pred_cdf));
-   memcpy(fc->switchable_restore_cdf, default_switchable_restore_cdf, sizeof(default_switchable_restore_cdf));
+   memcpy(fc->switchable_restore_cdf, default_switchable_restore_cdf,
+          sizeof(default_switchable_restore_cdf));
    memcpy(fc->wiener_restore_cdf, default_wiener_restore_cdf, sizeof(default_wiener_restore_cdf));
-   memcpy(fc->sgrproj_restore_cdf, default_sgrproj_restore_cdf, sizeof(default_sgrproj_restore_cdf));
+   memcpy(fc->sgrproj_restore_cdf, default_sgrproj_restore_cdf,
+          sizeof(default_sgrproj_restore_cdf));
    memcpy(fc->y_mode_cdf, default_if_y_mode_cdf, sizeof(default_if_y_mode_cdf));
    memcpy(fc->uv_mode_cdf, default_uv_mode_cdf, sizeof(default_uv_mode_cdf));
-   memcpy(fc->switchable_interp_cdf, default_switchable_interp_cdf, sizeof(default_switchable_interp_cdf));
+   memcpy(fc->switchable_interp_cdf, default_switchable_interp_cdf,
+          sizeof(default_switchable_interp_cdf));
    memcpy(fc->partition_cdf, default_partition_cdf, sizeof(default_partition_cdf));
    memcpy(fc->intra_ext_tx_cdf, default_intra_ext_tx_cdf, sizeof(default_intra_ext_tx_cdf));
    memcpy(fc->inter_ext_tx_cdf, default_inter_ext_tx_cdf, sizeof(default_inter_ext_tx_cdf));
@@ -295,7 +294,8 @@ ac_vcn_av1_init_mode_probs(void *prob)
    memcpy(fc->cfl_sign_cdf, default_cfl_sign_cdf, sizeof(default_cfl_sign_cdf));
    memcpy(fc->cfl_alpha_cdf, default_cfl_alpha_cdf, sizeof(default_cfl_alpha_cdf));
    memcpy(fc->filter_intra_cdfs, default_filter_intra_cdfs, sizeof(default_filter_intra_cdfs));
-   memcpy(fc->filter_intra_mode_cdf, default_filter_intra_mode_cdf, sizeof(default_filter_intra_mode_cdf));
+   memcpy(fc->filter_intra_mode_cdf, default_filter_intra_mode_cdf,
+          sizeof(default_filter_intra_mode_cdf));
    memcpy(fc->intrabc_cdf, default_intrabc_cdf, sizeof(default_intrabc_cdf));
 }
 
@@ -304,8 +304,10 @@ ac_vcn_av1_init_mv_probs(void *prob)
 {
    rvcn_av1_frame_context_t *fc = (rvcn_av1_frame_context_t *)prob;
 
-   memcpy(fc->nmvc_joints_cdf, default_nmv_context.joints_cdf, sizeof(default_nmv_context.joints_cdf));
-   memcpy(fc->nmvc_0_bits_cdf, default_nmv_context.comps[0].bits_cdf, sizeof(default_nmv_context.comps[0].bits_cdf));
+   memcpy(fc->nmvc_joints_cdf, default_nmv_context.joints_cdf,
+          sizeof(default_nmv_context.joints_cdf));
+   memcpy(fc->nmvc_0_bits_cdf, default_nmv_context.comps[0].bits_cdf,
+          sizeof(default_nmv_context.comps[0].bits_cdf));
    memcpy(fc->nmvc_0_class0_cdf, default_nmv_context.comps[0].class0_cdf,
           sizeof(default_nmv_context.comps[0].class0_cdf));
    memcpy(fc->nmvc_0_class0_fp_cdf, default_nmv_context.comps[0].class0_fp_cdf,
@@ -314,10 +316,14 @@ ac_vcn_av1_init_mv_probs(void *prob)
           sizeof(default_nmv_context.comps[0].class0_hp_cdf));
    memcpy(fc->nmvc_0_classes_cdf, default_nmv_context.comps[0].classes_cdf,
           sizeof(default_nmv_context.comps[0].classes_cdf));
-   memcpy(fc->nmvc_0_fp_cdf, default_nmv_context.comps[0].fp_cdf, sizeof(default_nmv_context.comps[0].fp_cdf));
-   memcpy(fc->nmvc_0_hp_cdf, default_nmv_context.comps[0].hp_cdf, sizeof(default_nmv_context.comps[0].hp_cdf));
-   memcpy(fc->nmvc_0_sign_cdf, default_nmv_context.comps[0].sign_cdf, sizeof(default_nmv_context.comps[0].sign_cdf));
-   memcpy(fc->nmvc_1_bits_cdf, default_nmv_context.comps[1].bits_cdf, sizeof(default_nmv_context.comps[1].bits_cdf));
+   memcpy(fc->nmvc_0_fp_cdf, default_nmv_context.comps[0].fp_cdf,
+          sizeof(default_nmv_context.comps[0].fp_cdf));
+   memcpy(fc->nmvc_0_hp_cdf, default_nmv_context.comps[0].hp_cdf,
+          sizeof(default_nmv_context.comps[0].hp_cdf));
+   memcpy(fc->nmvc_0_sign_cdf, default_nmv_context.comps[0].sign_cdf,
+          sizeof(default_nmv_context.comps[0].sign_cdf));
+   memcpy(fc->nmvc_1_bits_cdf, default_nmv_context.comps[1].bits_cdf,
+          sizeof(default_nmv_context.comps[1].bits_cdf));
    memcpy(fc->nmvc_1_class0_cdf, default_nmv_context.comps[1].class0_cdf,
           sizeof(default_nmv_context.comps[1].class0_cdf));
    memcpy(fc->nmvc_1_class0_fp_cdf, default_nmv_context.comps[1].class0_fp_cdf,
@@ -326,11 +332,16 @@ ac_vcn_av1_init_mv_probs(void *prob)
           sizeof(default_nmv_context.comps[1].class0_hp_cdf));
    memcpy(fc->nmvc_1_classes_cdf, default_nmv_context.comps[1].classes_cdf,
           sizeof(default_nmv_context.comps[1].classes_cdf));
-   memcpy(fc->nmvc_1_fp_cdf, default_nmv_context.comps[1].fp_cdf, sizeof(default_nmv_context.comps[1].fp_cdf));
-   memcpy(fc->nmvc_1_hp_cdf, default_nmv_context.comps[1].hp_cdf, sizeof(default_nmv_context.comps[1].hp_cdf));
-   memcpy(fc->nmvc_1_sign_cdf, default_nmv_context.comps[1].sign_cdf, sizeof(default_nmv_context.comps[1].sign_cdf));
-   memcpy(fc->ndvc_joints_cdf, default_nmv_context.joints_cdf, sizeof(default_nmv_context.joints_cdf));
-   memcpy(fc->ndvc_0_bits_cdf, default_nmv_context.comps[0].bits_cdf, sizeof(default_nmv_context.comps[0].bits_cdf));
+   memcpy(fc->nmvc_1_fp_cdf, default_nmv_context.comps[1].fp_cdf,
+          sizeof(default_nmv_context.comps[1].fp_cdf));
+   memcpy(fc->nmvc_1_hp_cdf, default_nmv_context.comps[1].hp_cdf,
+          sizeof(default_nmv_context.comps[1].hp_cdf));
+   memcpy(fc->nmvc_1_sign_cdf, default_nmv_context.comps[1].sign_cdf,
+          sizeof(default_nmv_context.comps[1].sign_cdf));
+   memcpy(fc->ndvc_joints_cdf, default_nmv_context.joints_cdf,
+          sizeof(default_nmv_context.joints_cdf));
+   memcpy(fc->ndvc_0_bits_cdf, default_nmv_context.comps[0].bits_cdf,
+          sizeof(default_nmv_context.comps[0].bits_cdf));
    memcpy(fc->ndvc_0_class0_cdf, default_nmv_context.comps[0].class0_cdf,
           sizeof(default_nmv_context.comps[0].class0_cdf));
    memcpy(fc->ndvc_0_class0_fp_cdf, default_nmv_context.comps[0].class0_fp_cdf,
@@ -339,10 +350,14 @@ ac_vcn_av1_init_mv_probs(void *prob)
           sizeof(default_nmv_context.comps[0].class0_hp_cdf));
    memcpy(fc->ndvc_0_classes_cdf, default_nmv_context.comps[0].classes_cdf,
           sizeof(default_nmv_context.comps[0].classes_cdf));
-   memcpy(fc->ndvc_0_fp_cdf, default_nmv_context.comps[0].fp_cdf, sizeof(default_nmv_context.comps[0].fp_cdf));
-   memcpy(fc->ndvc_0_hp_cdf, default_nmv_context.comps[0].hp_cdf, sizeof(default_nmv_context.comps[0].hp_cdf));
-   memcpy(fc->ndvc_0_sign_cdf, default_nmv_context.comps[0].sign_cdf, sizeof(default_nmv_context.comps[0].sign_cdf));
-   memcpy(fc->ndvc_1_bits_cdf, default_nmv_context.comps[1].bits_cdf, sizeof(default_nmv_context.comps[1].bits_cdf));
+   memcpy(fc->ndvc_0_fp_cdf, default_nmv_context.comps[0].fp_cdf,
+          sizeof(default_nmv_context.comps[0].fp_cdf));
+   memcpy(fc->ndvc_0_hp_cdf, default_nmv_context.comps[0].hp_cdf,
+          sizeof(default_nmv_context.comps[0].hp_cdf));
+   memcpy(fc->ndvc_0_sign_cdf, default_nmv_context.comps[0].sign_cdf,
+          sizeof(default_nmv_context.comps[0].sign_cdf));
+   memcpy(fc->ndvc_1_bits_cdf, default_nmv_context.comps[1].bits_cdf,
+          sizeof(default_nmv_context.comps[1].bits_cdf));
    memcpy(fc->ndvc_1_class0_cdf, default_nmv_context.comps[1].class0_cdf,
           sizeof(default_nmv_context.comps[1].class0_cdf));
    memcpy(fc->ndvc_1_class0_fp_cdf, default_nmv_context.comps[1].class0_fp_cdf,
@@ -351,9 +366,12 @@ ac_vcn_av1_init_mv_probs(void *prob)
           sizeof(default_nmv_context.comps[1].class0_hp_cdf));
    memcpy(fc->ndvc_1_classes_cdf, default_nmv_context.comps[1].classes_cdf,
           sizeof(default_nmv_context.comps[1].classes_cdf));
-   memcpy(fc->ndvc_1_fp_cdf, default_nmv_context.comps[1].fp_cdf, sizeof(default_nmv_context.comps[1].fp_cdf));
-   memcpy(fc->ndvc_1_hp_cdf, default_nmv_context.comps[1].hp_cdf, sizeof(default_nmv_context.comps[1].hp_cdf));
-   memcpy(fc->ndvc_1_sign_cdf, default_nmv_context.comps[1].sign_cdf, sizeof(default_nmv_context.comps[1].sign_cdf));
+   memcpy(fc->ndvc_1_fp_cdf, default_nmv_context.comps[1].fp_cdf,
+          sizeof(default_nmv_context.comps[1].fp_cdf));
+   memcpy(fc->ndvc_1_hp_cdf, default_nmv_context.comps[1].hp_cdf,
+          sizeof(default_nmv_context.comps[1].hp_cdf));
+   memcpy(fc->ndvc_1_sign_cdf, default_nmv_context.comps[1].sign_cdf,
+          sizeof(default_nmv_context.comps[1].sign_cdf));
 }
 
 static void
@@ -361,21 +379,32 @@ ac_vcn_av1_default_coef_probs(void *prob, int index)
 {
    rvcn_av1_frame_context_t *fc = (rvcn_av1_frame_context_t *)prob;
 
-   memcpy(fc->txb_skip_cdf, av1_default_txb_skip_cdfs[index], sizeof(av1_default_txb_skip_cdfs[index]));
-   memcpy(fc->eob_extra_cdf, av1_default_eob_extra_cdfs[index], sizeof(av1_default_eob_extra_cdfs[index]));
-   memcpy(fc->dc_sign_cdf, av1_default_dc_sign_cdfs[index], sizeof(av1_default_dc_sign_cdfs[index]));
-   memcpy(fc->coeff_br_cdf, av1_default_coeff_lps_multi_cdfs[index], sizeof(av1_default_coeff_lps_multi_cdfs[index]));
+   memcpy(fc->txb_skip_cdf, av1_default_txb_skip_cdfs[index],
+          sizeof(av1_default_txb_skip_cdfs[index]));
+   memcpy(fc->eob_extra_cdf, av1_default_eob_extra_cdfs[index],
+          sizeof(av1_default_eob_extra_cdfs[index]));
+   memcpy(fc->dc_sign_cdf, av1_default_dc_sign_cdfs[index],
+          sizeof(av1_default_dc_sign_cdfs[index]));
+   memcpy(fc->coeff_br_cdf, av1_default_coeff_lps_multi_cdfs[index],
+          sizeof(av1_default_coeff_lps_multi_cdfs[index]));
    memcpy(fc->coeff_base_cdf, av1_default_coeff_base_multi_cdfs[index],
           sizeof(av1_default_coeff_base_multi_cdfs[index]));
    memcpy(fc->coeff_base_eob_cdf, av1_default_coeff_base_eob_multi_cdfs[index],
           sizeof(av1_default_coeff_base_eob_multi_cdfs[index]));
-   memcpy(fc->eob_flag_cdf16, av1_default_eob_multi16_cdfs[index], sizeof(av1_default_eob_multi16_cdfs[index]));
-   memcpy(fc->eob_flag_cdf32, av1_default_eob_multi32_cdfs[index], sizeof(av1_default_eob_multi32_cdfs[index]));
-   memcpy(fc->eob_flag_cdf64, av1_default_eob_multi64_cdfs[index], sizeof(av1_default_eob_multi64_cdfs[index]));
-   memcpy(fc->eob_flag_cdf128, av1_default_eob_multi128_cdfs[index], sizeof(av1_default_eob_multi128_cdfs[index]));
-   memcpy(fc->eob_flag_cdf256, av1_default_eob_multi256_cdfs[index], sizeof(av1_default_eob_multi256_cdfs[index]));
-   memcpy(fc->eob_flag_cdf512, av1_default_eob_multi512_cdfs[index], sizeof(av1_default_eob_multi512_cdfs[index]));
-   memcpy(fc->eob_flag_cdf1024, av1_default_eob_multi1024_cdfs[index], sizeof(av1_default_eob_multi1024_cdfs[index]));
+   memcpy(fc->eob_flag_cdf16, av1_default_eob_multi16_cdfs[index],
+          sizeof(av1_default_eob_multi16_cdfs[index]));
+   memcpy(fc->eob_flag_cdf32, av1_default_eob_multi32_cdfs[index],
+          sizeof(av1_default_eob_multi32_cdfs[index]));
+   memcpy(fc->eob_flag_cdf64, av1_default_eob_multi64_cdfs[index],
+          sizeof(av1_default_eob_multi64_cdfs[index]));
+   memcpy(fc->eob_flag_cdf128, av1_default_eob_multi128_cdfs[index],
+          sizeof(av1_default_eob_multi128_cdfs[index]));
+   memcpy(fc->eob_flag_cdf256, av1_default_eob_multi256_cdfs[index],
+          sizeof(av1_default_eob_multi256_cdfs[index]));
+   memcpy(fc->eob_flag_cdf512, av1_default_eob_multi512_cdfs[index],
+          sizeof(av1_default_eob_multi512_cdfs[index]));
+   memcpy(fc->eob_flag_cdf1024, av1_default_eob_multi1024_cdfs[index],
+          sizeof(av1_default_eob_multi1024_cdfs[index]));
 }
 
 static void
@@ -385,8 +414,10 @@ ac_vcn_vcn4_av1_init_mode_probs(void *prob)
    int i;
 
    memcpy(fc->palette_y_size_cdf, default_palette_y_size_cdf, sizeof(default_palette_y_size_cdf));
-   memcpy(fc->palette_uv_size_cdf, default_palette_uv_size_cdf, sizeof(default_palette_uv_size_cdf));
-   memcpy(fc->palette_y_color_index_cdf, default_palette_y_color_index_cdf, sizeof(default_palette_y_color_index_cdf));
+   memcpy(fc->palette_uv_size_cdf, default_palette_uv_size_cdf,
+          sizeof(default_palette_uv_size_cdf));
+   memcpy(fc->palette_y_color_index_cdf, default_palette_y_color_index_cdf,
+          sizeof(default_palette_y_color_index_cdf));
    memcpy(fc->palette_uv_color_index_cdf, default_palette_uv_color_index_cdf,
           sizeof(default_palette_uv_color_index_cdf));
    memcpy(fc->kf_y_cdf, default_kf_y_mode_cdf, sizeof(default_kf_y_mode_cdf));
@@ -395,7 +426,8 @@ ac_vcn_vcn4_av1_init_mode_probs(void *prob)
    memcpy(fc->comp_ref_type_cdf, default_comp_ref_type_cdf, sizeof(default_comp_ref_type_cdf));
    memcpy(fc->uni_comp_ref_cdf, default_uni_comp_ref_cdf, sizeof(default_uni_comp_ref_cdf));
    memcpy(fc->palette_y_mode_cdf, default_palette_y_mode_cdf, sizeof(default_palette_y_mode_cdf));
-   memcpy(fc->palette_uv_mode_cdf, default_palette_uv_mode_cdf, sizeof(default_palette_uv_mode_cdf));
+   memcpy(fc->palette_uv_mode_cdf, default_palette_uv_mode_cdf,
+          sizeof(default_palette_uv_mode_cdf));
    memcpy(fc->comp_ref_cdf, default_comp_ref_cdf, sizeof(default_comp_ref_cdf));
    memcpy(fc->comp_bwdref_cdf, default_comp_bwdref_cdf, sizeof(default_comp_bwdref_cdf));
    memcpy(fc->single_ref_cdf, default_single_ref_cdf, sizeof(default_single_ref_cdf));
@@ -408,22 +440,30 @@ ac_vcn_vcn4_av1_init_mode_probs(void *prob)
    memcpy(fc->drl_cdf, default_drl_cdf, sizeof(default_drl_cdf));
    memcpy(fc->motion_mode_cdf, default_motion_mode_cdf, sizeof(default_motion_mode_cdf));
    memcpy(fc->obmc_cdf, default_obmc_cdf, sizeof(default_obmc_cdf));
-   memcpy(fc->inter_compound_mode_cdf, default_inter_compound_mode_cdf, sizeof(default_inter_compound_mode_cdf));
+   memcpy(fc->inter_compound_mode_cdf, default_inter_compound_mode_cdf,
+          sizeof(default_inter_compound_mode_cdf));
    memcpy(fc->compound_type_cdf, default_compound_type_cdf, sizeof(default_compound_type_cdf));
    memcpy(fc->wedge_idx_cdf, default_wedge_idx_cdf, sizeof(default_wedge_idx_cdf));
    memcpy(fc->interintra_cdf, default_interintra_cdf, sizeof(default_interintra_cdf));
-   memcpy(fc->wedge_interintra_cdf, default_wedge_interintra_cdf, sizeof(default_wedge_interintra_cdf));
-   memcpy(fc->interintra_mode_cdf, default_interintra_mode_cdf, sizeof(default_interintra_mode_cdf));
+   memcpy(fc->wedge_interintra_cdf, default_wedge_interintra_cdf,
+          sizeof(default_wedge_interintra_cdf));
+   memcpy(fc->interintra_mode_cdf, default_interintra_mode_cdf,
+          sizeof(default_interintra_mode_cdf));
    memcpy(fc->pred_cdf, default_segment_pred_cdf, sizeof(default_segment_pred_cdf));
-   memcpy(fc->switchable_restore_cdf, default_switchable_restore_cdf, sizeof(default_switchable_restore_cdf));
+   memcpy(fc->switchable_restore_cdf, default_switchable_restore_cdf,
+          sizeof(default_switchable_restore_cdf));
    memcpy(fc->wiener_restore_cdf, default_wiener_restore_cdf, sizeof(default_wiener_restore_cdf));
-   memcpy(fc->sgrproj_restore_cdf, default_sgrproj_restore_cdf, sizeof(default_sgrproj_restore_cdf));
+   memcpy(fc->sgrproj_restore_cdf, default_sgrproj_restore_cdf,
+          sizeof(default_sgrproj_restore_cdf));
    memcpy(fc->y_mode_cdf, default_if_y_mode_cdf, sizeof(default_if_y_mode_cdf));
    memcpy(fc->uv_mode_cdf, default_uv_mode_cdf, sizeof(default_uv_mode_cdf));
-   memcpy(fc->switchable_interp_cdf, default_switchable_interp_cdf, sizeof(default_switchable_interp_cdf));
+   memcpy(fc->switchable_interp_cdf, default_switchable_interp_cdf,
+          sizeof(default_switchable_interp_cdf));
    memcpy(fc->partition_cdf, default_partition_cdf, sizeof(default_partition_cdf));
-   memcpy(fc->intra_ext_tx_cdf, &default_intra_ext_tx_cdf[1], sizeof(default_intra_ext_tx_cdf[1]) * 2);
-   memcpy(fc->inter_ext_tx_cdf, &default_inter_ext_tx_cdf[1], sizeof(default_inter_ext_tx_cdf[1]) * 3);
+   memcpy(fc->intra_ext_tx_cdf, &default_intra_ext_tx_cdf[1],
+          sizeof(default_intra_ext_tx_cdf[1]) * 2);
+   memcpy(fc->inter_ext_tx_cdf, &default_inter_ext_tx_cdf[1],
+          sizeof(default_inter_ext_tx_cdf[1]) * 3);
    memcpy(fc->skip_cdfs, default_skip_cdfs, sizeof(default_skip_cdfs));
    memcpy(fc->intra_inter_cdf, default_intra_inter_cdf, sizeof(default_intra_inter_cdf));
    memcpy(fc->tree_cdf, default_seg_tree_cdf, sizeof(default_seg_tree_cdf));
@@ -438,7 +478,8 @@ ac_vcn_vcn4_av1_init_mode_probs(void *prob)
    memcpy(fc->cfl_sign_cdf, default_cfl_sign_cdf, sizeof(default_cfl_sign_cdf));
    memcpy(fc->cfl_alpha_cdf, default_cfl_alpha_cdf, sizeof(default_cfl_alpha_cdf));
    memcpy(fc->filter_intra_cdfs, default_filter_intra_cdfs, sizeof(default_filter_intra_cdfs));
-   memcpy(fc->filter_intra_mode_cdf, default_filter_intra_mode_cdf, sizeof(default_filter_intra_mode_cdf));
+   memcpy(fc->filter_intra_mode_cdf, default_filter_intra_mode_cdf,
+          sizeof(default_filter_intra_mode_cdf));
    memcpy(fc->intrabc_cdf, default_intrabc_cdf, sizeof(default_intrabc_cdf));
 }
 
@@ -447,8 +488,10 @@ ac_vcn_vcn4_av1_init_mv_probs(void *prob)
 {
    rvcn_av1_vcn4_frame_context_t *fc = (rvcn_av1_vcn4_frame_context_t *)prob;
 
-   memcpy(fc->nmvc_joints_cdf, default_nmv_context.joints_cdf, sizeof(default_nmv_context.joints_cdf));
-   memcpy(fc->nmvc_0_bits_cdf, default_nmv_context.comps[0].bits_cdf, sizeof(default_nmv_context.comps[0].bits_cdf));
+   memcpy(fc->nmvc_joints_cdf, default_nmv_context.joints_cdf,
+          sizeof(default_nmv_context.joints_cdf));
+   memcpy(fc->nmvc_0_bits_cdf, default_nmv_context.comps[0].bits_cdf,
+          sizeof(default_nmv_context.comps[0].bits_cdf));
    memcpy(fc->nmvc_0_class0_cdf, default_nmv_context.comps[0].class0_cdf,
           sizeof(default_nmv_context.comps[0].class0_cdf));
    memcpy(fc->nmvc_0_class0_fp_cdf, default_nmv_context.comps[0].class0_fp_cdf,
@@ -457,10 +500,14 @@ ac_vcn_vcn4_av1_init_mv_probs(void *prob)
           sizeof(default_nmv_context.comps[0].class0_hp_cdf));
    memcpy(fc->nmvc_0_classes_cdf, default_nmv_context.comps[0].classes_cdf,
           sizeof(default_nmv_context.comps[0].classes_cdf));
-   memcpy(fc->nmvc_0_fp_cdf, default_nmv_context.comps[0].fp_cdf, sizeof(default_nmv_context.comps[0].fp_cdf));
-   memcpy(fc->nmvc_0_hp_cdf, default_nmv_context.comps[0].hp_cdf, sizeof(default_nmv_context.comps[0].hp_cdf));
-   memcpy(fc->nmvc_0_sign_cdf, default_nmv_context.comps[0].sign_cdf, sizeof(default_nmv_context.comps[0].sign_cdf));
-   memcpy(fc->nmvc_1_bits_cdf, default_nmv_context.comps[1].bits_cdf, sizeof(default_nmv_context.comps[1].bits_cdf));
+   memcpy(fc->nmvc_0_fp_cdf, default_nmv_context.comps[0].fp_cdf,
+          sizeof(default_nmv_context.comps[0].fp_cdf));
+   memcpy(fc->nmvc_0_hp_cdf, default_nmv_context.comps[0].hp_cdf,
+          sizeof(default_nmv_context.comps[0].hp_cdf));
+   memcpy(fc->nmvc_0_sign_cdf, default_nmv_context.comps[0].sign_cdf,
+          sizeof(default_nmv_context.comps[0].sign_cdf));
+   memcpy(fc->nmvc_1_bits_cdf, default_nmv_context.comps[1].bits_cdf,
+          sizeof(default_nmv_context.comps[1].bits_cdf));
    memcpy(fc->nmvc_1_class0_cdf, default_nmv_context.comps[1].class0_cdf,
           sizeof(default_nmv_context.comps[1].class0_cdf));
    memcpy(fc->nmvc_1_class0_fp_cdf, default_nmv_context.comps[1].class0_fp_cdf,
@@ -469,11 +516,16 @@ ac_vcn_vcn4_av1_init_mv_probs(void *prob)
           sizeof(default_nmv_context.comps[1].class0_hp_cdf));
    memcpy(fc->nmvc_1_classes_cdf, default_nmv_context.comps[1].classes_cdf,
           sizeof(default_nmv_context.comps[1].classes_cdf));
-   memcpy(fc->nmvc_1_fp_cdf, default_nmv_context.comps[1].fp_cdf, sizeof(default_nmv_context.comps[1].fp_cdf));
-   memcpy(fc->nmvc_1_hp_cdf, default_nmv_context.comps[1].hp_cdf, sizeof(default_nmv_context.comps[1].hp_cdf));
-   memcpy(fc->nmvc_1_sign_cdf, default_nmv_context.comps[1].sign_cdf, sizeof(default_nmv_context.comps[1].sign_cdf));
-   memcpy(fc->ndvc_joints_cdf, default_nmv_context.joints_cdf, sizeof(default_nmv_context.joints_cdf));
-   memcpy(fc->ndvc_0_bits_cdf, default_nmv_context.comps[0].bits_cdf, sizeof(default_nmv_context.comps[0].bits_cdf));
+   memcpy(fc->nmvc_1_fp_cdf, default_nmv_context.comps[1].fp_cdf,
+          sizeof(default_nmv_context.comps[1].fp_cdf));
+   memcpy(fc->nmvc_1_hp_cdf, default_nmv_context.comps[1].hp_cdf,
+          sizeof(default_nmv_context.comps[1].hp_cdf));
+   memcpy(fc->nmvc_1_sign_cdf, default_nmv_context.comps[1].sign_cdf,
+          sizeof(default_nmv_context.comps[1].sign_cdf));
+   memcpy(fc->ndvc_joints_cdf, default_nmv_context.joints_cdf,
+          sizeof(default_nmv_context.joints_cdf));
+   memcpy(fc->ndvc_0_bits_cdf, default_nmv_context.comps[0].bits_cdf,
+          sizeof(default_nmv_context.comps[0].bits_cdf));
    memcpy(fc->ndvc_0_class0_cdf, default_nmv_context.comps[0].class0_cdf,
           sizeof(default_nmv_context.comps[0].class0_cdf));
    memcpy(fc->ndvc_0_class0_fp_cdf, default_nmv_context.comps[0].class0_fp_cdf,
@@ -482,10 +534,14 @@ ac_vcn_vcn4_av1_init_mv_probs(void *prob)
           sizeof(default_nmv_context.comps[0].class0_hp_cdf));
    memcpy(fc->ndvc_0_classes_cdf, default_nmv_context.comps[0].classes_cdf,
           sizeof(default_nmv_context.comps[0].classes_cdf));
-   memcpy(fc->ndvc_0_fp_cdf, default_nmv_context.comps[0].fp_cdf, sizeof(default_nmv_context.comps[0].fp_cdf));
-   memcpy(fc->ndvc_0_hp_cdf, default_nmv_context.comps[0].hp_cdf, sizeof(default_nmv_context.comps[0].hp_cdf));
-   memcpy(fc->ndvc_0_sign_cdf, default_nmv_context.comps[0].sign_cdf, sizeof(default_nmv_context.comps[0].sign_cdf));
-   memcpy(fc->ndvc_1_bits_cdf, default_nmv_context.comps[1].bits_cdf, sizeof(default_nmv_context.comps[1].bits_cdf));
+   memcpy(fc->ndvc_0_fp_cdf, default_nmv_context.comps[0].fp_cdf,
+          sizeof(default_nmv_context.comps[0].fp_cdf));
+   memcpy(fc->ndvc_0_hp_cdf, default_nmv_context.comps[0].hp_cdf,
+          sizeof(default_nmv_context.comps[0].hp_cdf));
+   memcpy(fc->ndvc_0_sign_cdf, default_nmv_context.comps[0].sign_cdf,
+          sizeof(default_nmv_context.comps[0].sign_cdf));
+   memcpy(fc->ndvc_1_bits_cdf, default_nmv_context.comps[1].bits_cdf,
+          sizeof(default_nmv_context.comps[1].bits_cdf));
    memcpy(fc->ndvc_1_class0_cdf, default_nmv_context.comps[1].class0_cdf,
           sizeof(default_nmv_context.comps[1].class0_cdf));
    memcpy(fc->ndvc_1_class0_fp_cdf, default_nmv_context.comps[1].class0_fp_cdf,
@@ -494,9 +550,12 @@ ac_vcn_vcn4_av1_init_mv_probs(void *prob)
           sizeof(default_nmv_context.comps[1].class0_hp_cdf));
    memcpy(fc->ndvc_1_classes_cdf, default_nmv_context.comps[1].classes_cdf,
           sizeof(default_nmv_context.comps[1].classes_cdf));
-   memcpy(fc->ndvc_1_fp_cdf, default_nmv_context.comps[1].fp_cdf, sizeof(default_nmv_context.comps[1].fp_cdf));
-   memcpy(fc->ndvc_1_hp_cdf, default_nmv_context.comps[1].hp_cdf, sizeof(default_nmv_context.comps[1].hp_cdf));
-   memcpy(fc->ndvc_1_sign_cdf, default_nmv_context.comps[1].sign_cdf, sizeof(default_nmv_context.comps[1].sign_cdf));
+   memcpy(fc->ndvc_1_fp_cdf, default_nmv_context.comps[1].fp_cdf,
+          sizeof(default_nmv_context.comps[1].fp_cdf));
+   memcpy(fc->ndvc_1_hp_cdf, default_nmv_context.comps[1].hp_cdf,
+          sizeof(default_nmv_context.comps[1].hp_cdf));
+   memcpy(fc->ndvc_1_sign_cdf, default_nmv_context.comps[1].sign_cdf,
+          sizeof(default_nmv_context.comps[1].sign_cdf));
 }
 
 static void
@@ -507,7 +566,8 @@ ac_vcn_vcn4_av1_default_coef_probs(void *prob, int index)
    int i, j;
    unsigned size;
 
-   memcpy(fc->txb_skip_cdf, av1_default_txb_skip_cdfs[index], sizeof(av1_default_txb_skip_cdfs[index]));
+   memcpy(fc->txb_skip_cdf, av1_default_txb_skip_cdfs[index],
+          sizeof(av1_default_txb_skip_cdfs[index]));
 
    p = (char *)fc->eob_extra_cdf;
    size = sizeof(av1_default_eob_extra_cdfs[0][0][0][0]) * EOB_COEF_CONTEXTS_VCN4;
@@ -518,19 +578,28 @@ ac_vcn_vcn4_av1_default_coef_probs(void *prob, int index)
       }
    }
 
-   memcpy(fc->dc_sign_cdf, av1_default_dc_sign_cdfs[index], sizeof(av1_default_dc_sign_cdfs[index]));
-   memcpy(fc->coeff_br_cdf, av1_default_coeff_lps_multi_cdfs[index], sizeof(av1_default_coeff_lps_multi_cdfs[index]));
+   memcpy(fc->dc_sign_cdf, av1_default_dc_sign_cdfs[index],
+          sizeof(av1_default_dc_sign_cdfs[index]));
+   memcpy(fc->coeff_br_cdf, av1_default_coeff_lps_multi_cdfs[index],
+          sizeof(av1_default_coeff_lps_multi_cdfs[index]));
    memcpy(fc->coeff_base_cdf, av1_default_coeff_base_multi_cdfs[index],
           sizeof(av1_default_coeff_base_multi_cdfs[index]));
    memcpy(fc->coeff_base_eob_cdf, av1_default_coeff_base_eob_multi_cdfs[index],
           sizeof(av1_default_coeff_base_eob_multi_cdfs[index]));
-   memcpy(fc->eob_flag_cdf16, av1_default_eob_multi16_cdfs[index], sizeof(av1_default_eob_multi16_cdfs[index]));
-   memcpy(fc->eob_flag_cdf32, av1_default_eob_multi32_cdfs[index], sizeof(av1_default_eob_multi32_cdfs[index]));
-   memcpy(fc->eob_flag_cdf64, av1_default_eob_multi64_cdfs[index], sizeof(av1_default_eob_multi64_cdfs[index]));
-   memcpy(fc->eob_flag_cdf128, av1_default_eob_multi128_cdfs[index], sizeof(av1_default_eob_multi128_cdfs[index]));
-   memcpy(fc->eob_flag_cdf256, av1_default_eob_multi256_cdfs[index], sizeof(av1_default_eob_multi256_cdfs[index]));
-   memcpy(fc->eob_flag_cdf512, av1_default_eob_multi512_cdfs[index], sizeof(av1_default_eob_multi512_cdfs[index]));
-   memcpy(fc->eob_flag_cdf1024, av1_default_eob_multi1024_cdfs[index], sizeof(av1_default_eob_multi1024_cdfs[index]));
+   memcpy(fc->eob_flag_cdf16, av1_default_eob_multi16_cdfs[index],
+          sizeof(av1_default_eob_multi16_cdfs[index]));
+   memcpy(fc->eob_flag_cdf32, av1_default_eob_multi32_cdfs[index],
+          sizeof(av1_default_eob_multi32_cdfs[index]));
+   memcpy(fc->eob_flag_cdf64, av1_default_eob_multi64_cdfs[index],
+          sizeof(av1_default_eob_multi64_cdfs[index]));
+   memcpy(fc->eob_flag_cdf128, av1_default_eob_multi128_cdfs[index],
+          sizeof(av1_default_eob_multi128_cdfs[index]));
+   memcpy(fc->eob_flag_cdf256, av1_default_eob_multi256_cdfs[index],
+          sizeof(av1_default_eob_multi256_cdfs[index]));
+   memcpy(fc->eob_flag_cdf512, av1_default_eob_multi512_cdfs[index],
+          sizeof(av1_default_eob_multi512_cdfs[index]));
+   memcpy(fc->eob_flag_cdf1024, av1_default_eob_multi1024_cdfs[index],
+          sizeof(av1_default_eob_multi1024_cdfs[index]));
 }
 
 static void
@@ -550,7 +619,6 @@ ac_vcn_av1_init_probs(unsigned av1_version, uint8_t *prob)
          ac_vcn_vcn4_av1_default_coef_probs((void *)(prob + i * frame_ctxt_size), i);
       }
    }
-
 }
 
 #define LUMA_BLOCK_SIZE_Y   73
@@ -593,7 +661,8 @@ ac_vcn_av1_film_grain_init_scaling(uint8_t scaling_points[][2], uint8_t num, sho
       delta = delta_y * (int64_t)((65536 + (delta_x >> 1)) / delta_x);
 
       for (x = 0; x < delta_x; x++)
-         scaling_lut[scaling_points[i][0] + x] = (short)(scaling_points[i][1] + (int32_t)((x * delta + 32768) >> 16));
+         scaling_lut[scaling_points[i][0] + x] =
+            (short)(scaling_points[i][1] + (int32_t)((x * delta + 32768) >> 16));
    }
 
    for (i = scaling_points[num - 1][0]; i < 256; i++)
@@ -601,7 +670,8 @@ ac_vcn_av1_film_grain_init_scaling(uint8_t scaling_points[][2], uint8_t num, sho
 }
 
 static void
-ac_vcn_av1_init_film_grain_buffer(unsigned av1_version, rvcn_dec_film_grain_params_t *fg_params, rvcn_dec_av1_fg_init_buf_t *fg_buf)
+ac_vcn_av1_init_film_grain_buffer(unsigned av1_version, rvcn_dec_film_grain_params_t *fg_params,
+                                  rvcn_dec_av1_fg_init_buf_t *fg_buf)
 {
    const int32_t luma_block_size_y = LUMA_BLOCK_SIZE_Y;
    const int32_t luma_block_size_x = LUMA_BLOCK_SIZE_X;
@@ -654,7 +724,8 @@ ac_vcn_av1_init_film_grain_buffer(unsigned av1_version, rvcn_dec_film_grain_para
             }
          }
          filt_luma_grain_block[y][x] = AV1_CLAMP(
-            filt_luma_grain_block[y][x] + ROUND_POWER_OF_TWO(s, fg_params->ar_coeff_shift), grain_min, grain_max);
+            filt_luma_grain_block[y][x] + ROUND_POWER_OF_TWO(s, fg_params->ar_coeff_shift),
+            grain_min, grain_max);
       }
    }
 
@@ -713,10 +784,12 @@ ac_vcn_av1_init_film_grain_buffer(unsigned av1_version, rvcn_dec_film_grain_para
                pos++;
             }
          }
-         filt_cb_grain_block[y][x] = AV1_CLAMP(
-            filt_cb_grain_block[y][x] + ROUND_POWER_OF_TWO(s0, fg_params->ar_coeff_shift), grain_min, grain_max);
-         filt_cr_grain_block[y][x] = AV1_CLAMP(
-            filt_cr_grain_block[y][x] + ROUND_POWER_OF_TWO(s1, fg_params->ar_coeff_shift), grain_min, grain_max);
+         filt_cb_grain_block[y][x] =
+            AV1_CLAMP(filt_cb_grain_block[y][x] + ROUND_POWER_OF_TWO(s0, fg_params->ar_coeff_shift),
+                      grain_min, grain_max);
+         filt_cr_grain_block[y][x] =
+            AV1_CLAMP(filt_cr_grain_block[y][x] + ROUND_POWER_OF_TWO(s1, fg_params->ar_coeff_shift),
+                      grain_min, grain_max);
       }
    }
 
@@ -767,7 +840,8 @@ ac_vcn_av1_init_film_grain_buffer(unsigned av1_version, rvcn_dec_film_grain_para
    }
 
    memset(fg_buf->scaling_lut_y, 0, sizeof(fg_buf->scaling_lut_y));
-   ac_vcn_av1_film_grain_init_scaling(fg_params->scaling_points_y, fg_params->num_y_points, fg_buf->scaling_lut_y);
+   ac_vcn_av1_film_grain_init_scaling(fg_params->scaling_points_y, fg_params->num_y_points,
+                                      fg_buf->scaling_lut_y);
    if (fg_params->chroma_scaling_from_luma) {
       memcpy(fg_buf->scaling_lut_cb, fg_buf->scaling_lut_y, sizeof(fg_buf->scaling_lut_y));
       memcpy(fg_buf->scaling_lut_cr, fg_buf->scaling_lut_y, sizeof(fg_buf->scaling_lut_y));
@@ -800,7 +874,8 @@ calc_ctx_size_hevc(struct ac_vcn_decoder *dec)
 
    if (dec->base.param.max_bit_depth == 10) {
       unsigned log2_ctb_size, width_in_ctb, height_in_ctb, num_16x16_block_per_ctb;
-      unsigned context_buffer_size_per_ctb_row, cm_buffer_size, max_mb_address, db_left_tile_pxl_size;
+      unsigned context_buffer_size_per_ctb_row, cm_buffer_size, max_mb_address,
+         db_left_tile_pxl_size;
       unsigned db_left_tile_ctx_size = 4096 / 16 * (32 + 16 * 4);
       const unsigned coeff_10bit = 2;
       /* 64x64 is the maximum ctb size. */
@@ -813,13 +888,15 @@ calc_ctx_size_hevc(struct ac_vcn_decoder *dec)
       context_buffer_size_per_ctb_row = align(width_in_ctb * num_16x16_block_per_ctb * 16, 256);
       max_mb_address = (unsigned)ceil(height * 8 / 2048.0);
 
-      cm_buffer_size = dec->base.param.max_num_ref * context_buffer_size_per_ctb_row * height_in_ctb;
+      cm_buffer_size =
+         dec->base.param.max_num_ref * context_buffer_size_per_ctb_row * height_in_ctb;
       db_left_tile_pxl_size = coeff_10bit * (max_mb_address * 2 * 2048 + 1024);
 
       return cm_buffer_size + db_left_tile_ctx_size + db_left_tile_pxl_size;
    }
 
-   return ((width + 255) / 16) * ((height + 255) / 16) * 16 * dec->base.param.max_num_ref + 52 * 1024;
+   return ((width + 255) / 16) * ((height + 255) / 16) * 16 * dec->base.param.max_num_ref +
+          52 * 1024;
 }
 
 static uint32_t
@@ -1085,13 +1162,11 @@ vcn_build_create_cmd(struct ac_video_dec *decoder, struct ac_video_dec_create_cm
    create->width_in_samples = decoder->param.max_width;
    create->height_in_samples = decoder->param.max_height;
 
-   struct cmd_buffer cmd_buf = {
-      .dec = dec,
-      .cs = {
-         .buf = cmd->cmd_buffer,
-         .max_dw = decoder->max_create_cmd_dw,
-      }
-   };
+   struct cmd_buffer cmd_buf = {.dec = dec,
+                                .cs = {
+                                   .buf = cmd->cmd_buffer,
+                                   .max_dw = decoder->max_create_cmd_dw,
+                                }};
 
    if (decoder->ip_type == AMD_IP_VCN_UNIFIED) {
       ac_vcn_sq_header(&cmd_buf.cs, &cmd_buf.sq, RADEON_VCN_ENGINE_TYPE_DECODE);
@@ -1111,7 +1186,8 @@ vcn_build_create_cmd(struct ac_video_dec *decoder, struct ac_video_dec_create_cm
 }
 
 static uint32_t
-build_avc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, rvcn_dec_message_avc_t *codec)
+build_avc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
+              rvcn_dec_message_avc_t *codec)
 {
    struct ac_video_dec_avc *avc = &cmd->codec_param.avc;
    rvcn_dec_avc_its_t *its = cmd_buf->it_probs_ptr;
@@ -1199,7 +1275,8 @@ build_avc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
 }
 
 static uint32_t
-build_hevc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, rvcn_dec_message_hevc_t *codec)
+build_hevc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
+               rvcn_dec_message_hevc_t *codec)
 {
    struct ac_video_dec_hevc *hevc = &cmd->codec_param.hevc;
    rvcn_dec_hevc_its_t *its = cmd_buf->it_probs_ptr;
@@ -1254,8 +1331,10 @@ build_hevc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, 
    msg.max_transform_hierarchy_depth_intra = hevc->max_transform_hierarchy_depth_intra;
    msg.pcm_sample_bit_depth_luma_minus1 = hevc->pcm_sample_bit_depth_luma_minus1;
    msg.pcm_sample_bit_depth_chroma_minus1 = hevc->pcm_sample_bit_depth_chroma_minus1;
-   msg.log2_min_pcm_luma_coding_block_size_minus3 = hevc->log2_min_pcm_luma_coding_block_size_minus3;
-   msg.log2_diff_max_min_pcm_luma_coding_block_size = hevc->log2_diff_max_min_pcm_luma_coding_block_size;
+   msg.log2_min_pcm_luma_coding_block_size_minus3 =
+      hevc->log2_min_pcm_luma_coding_block_size_minus3;
+   msg.log2_diff_max_min_pcm_luma_coding_block_size =
+      hevc->log2_diff_max_min_pcm_luma_coding_block_size;
    msg.num_extra_slice_header_bits = hevc->num_extra_slice_header_bits;
    msg.num_short_term_ref_pic_sets = hevc->num_short_term_ref_pic_sets;
    msg.num_long_term_ref_pic_sps = hevc->num_long_term_ref_pics_sps;
@@ -1320,7 +1399,8 @@ build_hevc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, 
 }
 
 static uint32_t
-build_vp9_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, rvcn_dec_message_vp9_t *codec)
+build_vp9_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
+              rvcn_dec_message_vp9_t *codec)
 {
    struct ac_video_dec_vp9 *vp9 = &cmd->codec_param.vp9;
    rvcn_dec_vp9_probs_segment_t *probs = cmd_buf->it_probs_ptr;
@@ -1334,15 +1414,14 @@ build_vp9_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
    if (bit_depth > cmd_buf->dec->base.param.max_bit_depth)
       return 0;
 
-   msg.frame_header_flags |= (vp9->frame_type
-                              << RDECODE_FRAME_HDR_INFO_VP9_FRAME_TYPE_SHIFT) &
+   msg.frame_header_flags |= (vp9->frame_type << RDECODE_FRAME_HDR_INFO_VP9_FRAME_TYPE_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_VP9_FRAME_TYPE_MASK;
    msg.frame_header_flags |= (vp9->pic_flags.error_resilient_mode
                               << RDECODE_FRAME_HDR_INFO_VP9_ERROR_RESILIENT_MODE_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_VP9_ERROR_RESILIENT_MODE_MASK;
-   msg.frame_header_flags |= (vp9->pic_flags.intra_only
-                              << RDECODE_FRAME_HDR_INFO_VP9_INTRA_ONLY_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_VP9_INTRA_ONLY_MASK;
+   msg.frame_header_flags |=
+      (vp9->pic_flags.intra_only << RDECODE_FRAME_HDR_INFO_VP9_INTRA_ONLY_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_VP9_INTRA_ONLY_MASK;
    msg.frame_header_flags |= (vp9->pic_flags.allow_high_precision_mv
                               << RDECODE_FRAME_HDR_INFO_VP9_ALLOW_HIGH_PRECISION_MV_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_VP9_ALLOW_HIGH_PRECISION_MV_MASK;
@@ -1415,7 +1494,8 @@ build_vp9_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
       int32_t base_level = vp9->loop_filter.loop_filter_level;
 
       if (vp9->segmentation.feature_mask[seg_id] & (1 << AC_VIDEO_DEC_VP9_SEG_LEVEL_ALT_LF)) {
-         int32_t seg_data = vp9->segmentation.feature_data[seg_id][AC_VIDEO_DEC_VP9_SEG_LEVEL_ALT_LF];
+         int32_t seg_data =
+            vp9->segmentation.feature_data[seg_id][AC_VIDEO_DEC_VP9_SEG_LEVEL_ALT_LF];
          if (vp9->segmentation.flags.segmentation_abs_delta != VP9_SEG_ABS_DELTA)
             seg_data += base_level;
          base_level = CLAMP(seg_data, 0, VP9_MAX_LOOP_FILTER);
@@ -1424,7 +1504,8 @@ build_vp9_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
       if (!vp9->loop_filter.loop_filter_flags.mode_ref_delta_enabled) {
          msg.lf_adj_level[seg_id][0][0] = base_level;
       } else {
-         const int32_t intra_level = base_level + vp9->loop_filter.loop_filter_ref_deltas[0] * scale;
+         const int32_t intra_level =
+            base_level + vp9->loop_filter.loop_filter_ref_deltas[0] * scale;
          msg.lf_adj_level[seg_id][0][0] = CLAMP(intra_level, 0, VP9_MAX_LOOP_FILTER);
       }
 
@@ -1433,10 +1514,12 @@ build_vp9_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
             if (!vp9->loop_filter.loop_filter_flags.mode_ref_delta_enabled) {
                msg.lf_adj_level[seg_id][ref_type][mode_type] = base_level;
             } else {
-               const int32_t interLevel = base_level +
-                  (vp9->loop_filter.loop_filter_ref_deltas[ref_type] +
-                   vp9->loop_filter.loop_filter_mode_deltas[mode_type]) * scale;
-               msg.lf_adj_level[seg_id][ref_type][mode_type] = CLAMP(interLevel, 0, VP9_MAX_LOOP_FILTER);
+               const int32_t interLevel =
+                  base_level + (vp9->loop_filter.loop_filter_ref_deltas[ref_type] +
+                                vp9->loop_filter.loop_filter_mode_deltas[mode_type]) *
+                                  scale;
+               msg.lf_adj_level[seg_id][ref_type][mode_type] =
+                  CLAMP(interLevel, 0, VP9_MAX_LOOP_FILTER);
             }
          }
       }
@@ -1452,11 +1535,10 @@ build_vp9_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
 
    if (vp9->segmentation.flags.segmentation_enabled) {
       for (uint32_t i = 0; i < VP9_MAX_SEGMENTS; i++) {
-         probs->seg.feature_data[i] =
-            (vp9->segmentation.feature_data[i][0] & 0xFFFF) |
-            ((vp9->segmentation.feature_data[i][1] & 0xFF) << 16) |
-            ((vp9->segmentation.feature_data[i][2] & 0xF) << 24) |
-            ((vp9->segmentation.feature_data[i][3] & 0xF) << 28);
+         probs->seg.feature_data[i] = (vp9->segmentation.feature_data[i][0] & 0xFFFF) |
+                                      ((vp9->segmentation.feature_data[i][1] & 0xFF) << 16) |
+                                      ((vp9->segmentation.feature_data[i][2] & 0xF) << 24) |
+                                      ((vp9->segmentation.feature_data[i][3] & 0xF) << 28);
          probs->seg.feature_mask[i] = vp9->segmentation.feature_mask[i];
       }
 
@@ -1474,7 +1556,8 @@ build_vp9_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
 }
 
 static uint32_t
-build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, rvcn_dec_message_av1_t *codec)
+build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
+              rvcn_dec_message_av1_t *codec)
 {
    struct ac_video_dec_av1 *av1 = &cmd->codec_param.av1;
    rvcn_dec_av1_segment_fg_t *seg_fg = cmd_buf->it_probs_ptr;
@@ -1487,65 +1570,65 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
    if (!av1->color_config_flags.subsampling_x || !av1->color_config_flags.subsampling_y)
       return 0;
 
-   msg.frame_header_flags |= (av1->pic_flags.show_frame <<
-                              RDECODE_FRAME_HDR_INFO_AV1_SHOW_FRAME_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_SHOW_FRAME_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.disable_cdf_update <<
-                              RDECODE_FRAME_HDR_INFO_AV1_DISABLE_CDF_UPDATE_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_DISABLE_CDF_UPDATE_MASK;
+   msg.frame_header_flags |=
+      (av1->pic_flags.show_frame << RDECODE_FRAME_HDR_INFO_AV1_SHOW_FRAME_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_SHOW_FRAME_MASK;
+   msg.frame_header_flags |=
+      (av1->pic_flags.disable_cdf_update << RDECODE_FRAME_HDR_INFO_AV1_DISABLE_CDF_UPDATE_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_DISABLE_CDF_UPDATE_MASK;
    msg.frame_header_flags |= (!av1->pic_flags.disable_frame_end_update_cdf
                               << RDECODE_FRAME_HDR_INFO_AV1_REFRESH_FRAME_CONTEXT_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_AV1_REFRESH_FRAME_CONTEXT_MASK;
-   msg.frame_header_flags |= ((av1->frame_type == 2) <<
-                              RDECODE_FRAME_HDR_INFO_AV1_INTRA_ONLY_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_INTRA_ONLY_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.allow_intrabc <<
-                              RDECODE_FRAME_HDR_INFO_AV1_ALLOW_INTRABC_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_ALLOW_INTRABC_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.allow_high_precision_mv <<
-                              RDECODE_FRAME_HDR_INFO_AV1_ALLOW_HIGH_PRECISION_MV_SHIFT) &
+   msg.frame_header_flags |=
+      ((av1->frame_type == 2) << RDECODE_FRAME_HDR_INFO_AV1_INTRA_ONLY_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_INTRA_ONLY_MASK;
+   msg.frame_header_flags |=
+      (av1->pic_flags.allow_intrabc << RDECODE_FRAME_HDR_INFO_AV1_ALLOW_INTRABC_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_ALLOW_INTRABC_MASK;
+   msg.frame_header_flags |= (av1->pic_flags.allow_high_precision_mv
+                              << RDECODE_FRAME_HDR_INFO_AV1_ALLOW_HIGH_PRECISION_MV_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_AV1_ALLOW_HIGH_PRECISION_MV_MASK;
-   msg.frame_header_flags |= (av1->color_config_flags.mono_chrome <<
-                              RDECODE_FRAME_HDR_INFO_AV1_MONOCHROME_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_MONOCHROME_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.skip_mode_present <<
-                              RDECODE_FRAME_HDR_INFO_AV1_SKIP_MODE_FLAG_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_SKIP_MODE_FLAG_MASK;
-   msg.frame_header_flags |= ((av1->quantization.qm_y != 0xff)
-                              << RDECODE_FRAME_HDR_INFO_AV1_USING_QMATRIX_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_USING_QMATRIX_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.enable_filter_intra <<
-                              RDECODE_FRAME_HDR_INFO_AV1_ENABLE_FILTER_INTRA_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_ENABLE_FILTER_INTRA_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.enable_intra_edge_filter <<
-                              RDECODE_FRAME_HDR_INFO_AV1_ENABLE_INTRA_EDGE_FILTER_SHIFT) &
+   msg.frame_header_flags |=
+      (av1->color_config_flags.mono_chrome << RDECODE_FRAME_HDR_INFO_AV1_MONOCHROME_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_MONOCHROME_MASK;
+   msg.frame_header_flags |=
+      (av1->pic_flags.skip_mode_present << RDECODE_FRAME_HDR_INFO_AV1_SKIP_MODE_FLAG_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_SKIP_MODE_FLAG_MASK;
+   msg.frame_header_flags |=
+      ((av1->quantization.qm_y != 0xff) << RDECODE_FRAME_HDR_INFO_AV1_USING_QMATRIX_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_USING_QMATRIX_MASK;
+   msg.frame_header_flags |=
+      (av1->pic_flags.enable_filter_intra << RDECODE_FRAME_HDR_INFO_AV1_ENABLE_FILTER_INTRA_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_ENABLE_FILTER_INTRA_MASK;
+   msg.frame_header_flags |= (av1->pic_flags.enable_intra_edge_filter
+                              << RDECODE_FRAME_HDR_INFO_AV1_ENABLE_INTRA_EDGE_FILTER_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_AV1_ENABLE_INTRA_EDGE_FILTER_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.enable_interintra_compound <<
-                              RDECODE_FRAME_HDR_INFO_AV1_ENABLE_INTERINTRA_COMPOUND_SHIFT) &
+   msg.frame_header_flags |= (av1->pic_flags.enable_interintra_compound
+                              << RDECODE_FRAME_HDR_INFO_AV1_ENABLE_INTERINTRA_COMPOUND_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_AV1_ENABLE_INTERINTRA_COMPOUND_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.enable_masked_compound <<
-                              RDECODE_FRAME_HDR_INFO_AV1_ENABLE_MASKED_COMPOUND_SHIFT) &
+   msg.frame_header_flags |= (av1->pic_flags.enable_masked_compound
+                              << RDECODE_FRAME_HDR_INFO_AV1_ENABLE_MASKED_COMPOUND_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_AV1_ENABLE_MASKED_COMPOUND_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.allow_warped_motion <<
-                              RDECODE_FRAME_HDR_INFO_AV1_ALLOW_WARPED_MOTION_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_ALLOW_WARPED_MOTION_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.enable_dual_filter <<
-                              RDECODE_FRAME_HDR_INFO_AV1_ENABLE_DUAL_FILTER_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_ENABLE_DUAL_FILTER_MASK;
-   msg.frame_header_flags |= (!!av1->order_hint_bits
-                              << RDECODE_FRAME_HDR_INFO_AV1_ENABLE_ORDER_HINT_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_ENABLE_ORDER_HINT_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.enable_jnt_comp <<
-                              RDECODE_FRAME_HDR_INFO_AV1_ENABLE_JNT_COMP_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_ENABLE_JNT_COMP_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.use_ref_frame_mvs <<
-                              RDECODE_FRAME_HDR_INFO_AV1_ALLOW_REF_FRAME_MVS_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_ALLOW_REF_FRAME_MVS_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.allow_screen_content_tools <<
-                              RDECODE_FRAME_HDR_INFO_AV1_ALLOW_SCREEN_CONTENT_TOOLS_SHIFT) &
+   msg.frame_header_flags |=
+      (av1->pic_flags.allow_warped_motion << RDECODE_FRAME_HDR_INFO_AV1_ALLOW_WARPED_MOTION_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_ALLOW_WARPED_MOTION_MASK;
+   msg.frame_header_flags |=
+      (av1->pic_flags.enable_dual_filter << RDECODE_FRAME_HDR_INFO_AV1_ENABLE_DUAL_FILTER_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_ENABLE_DUAL_FILTER_MASK;
+   msg.frame_header_flags |=
+      (!!av1->order_hint_bits << RDECODE_FRAME_HDR_INFO_AV1_ENABLE_ORDER_HINT_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_ENABLE_ORDER_HINT_MASK;
+   msg.frame_header_flags |=
+      (av1->pic_flags.enable_jnt_comp << RDECODE_FRAME_HDR_INFO_AV1_ENABLE_JNT_COMP_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_ENABLE_JNT_COMP_MASK;
+   msg.frame_header_flags |=
+      (av1->pic_flags.use_ref_frame_mvs << RDECODE_FRAME_HDR_INFO_AV1_ALLOW_REF_FRAME_MVS_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_ALLOW_REF_FRAME_MVS_MASK;
+   msg.frame_header_flags |= (av1->pic_flags.allow_screen_content_tools
+                              << RDECODE_FRAME_HDR_INFO_AV1_ALLOW_SCREEN_CONTENT_TOOLS_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_AV1_ALLOW_SCREEN_CONTENT_TOOLS_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.force_integer_mv <<
-                              RDECODE_FRAME_HDR_INFO_AV1_CUR_FRAME_FORCE_INTEGER_MV_SHIFT) &
+   msg.frame_header_flags |= (av1->pic_flags.force_integer_mv
+                              << RDECODE_FRAME_HDR_INFO_AV1_CUR_FRAME_FORCE_INTEGER_MV_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_AV1_CUR_FRAME_FORCE_INTEGER_MV_MASK;
    msg.frame_header_flags |= (av1->loop_filter.loop_filter_flags.mode_ref_delta_enabled
                               << RDECODE_FRAME_HDR_INFO_AV1_MODE_REF_DELTA_ENABLED_SHIFT) &
@@ -1559,9 +1642,9 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
    msg.frame_header_flags |= (av1->loop_filter.loop_filter_flags.delta_lf_present
                               << RDECODE_FRAME_HDR_INFO_AV1_DELTA_LF_PRESENT_FLAG_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_AV1_DELTA_LF_PRESENT_FLAG_MASK;
-   msg.frame_header_flags |= (av1->pic_flags.reduced_tx_set
-                              << RDECODE_FRAME_HDR_INFO_AV1_REDUCED_TX_SET_USED_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_REDUCED_TX_SET_USED_MASK;
+   msg.frame_header_flags |=
+      (av1->pic_flags.reduced_tx_set << RDECODE_FRAME_HDR_INFO_AV1_REDUCED_TX_SET_USED_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_REDUCED_TX_SET_USED_MASK;
    msg.frame_header_flags |= (av1->segmentation.flags.segmentation_enabled
                               << RDECODE_FRAME_HDR_INFO_AV1_SEGMENTATION_ENABLED_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_AV1_SEGMENTATION_ENABLED_MASK;
@@ -1577,9 +1660,9 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
    msg.frame_header_flags |= (av1->pic_flags.is_motion_mode_switchable
                               << RDECODE_FRAME_HDR_INFO_AV1_SWITCHABLE_SKIP_MODE_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_AV1_SWITCHABLE_SKIP_MODE_MASK;
-   msg.frame_header_flags |= (!av1->pic_flags.ref_frame_update
-                              << RDECODE_FRAME_HDR_INFO_AV1_SKIP_REFERENCE_UPDATE_SHIFT) &
-                             RDECODE_FRAME_HDR_INFO_AV1_SKIP_REFERENCE_UPDATE_MASK;
+   msg.frame_header_flags |=
+      (!av1->pic_flags.ref_frame_update << RDECODE_FRAME_HDR_INFO_AV1_SKIP_REFERENCE_UPDATE_SHIFT) &
+      RDECODE_FRAME_HDR_INFO_AV1_SKIP_REFERENCE_UPDATE_MASK;
    msg.frame_header_flags |= (!av1->pic_flags.enable_ref_frame_mvs
                               << RDECODE_FRAME_HDR_INFO_AV1_DISABLE_REF_FRAME_MVS_SHIFT) &
                              RDECODE_FRAME_HDR_INFO_AV1_DISABLE_REF_FRAME_MVS_MASK;
@@ -1665,10 +1748,13 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
          get_qindex = seg_qindex < 0 ? 0 : (seg_qindex > 255 ? 255 : seg_qindex);
       }
 
-      int32_t qindex = av1->segmentation.flags.segmentation_enabled ? get_qindex : av1->quantization.base_q_idx;
-      msg.seg_lossless_flag |= (((qindex == 0) && (av1->quantization.delta_q_y_dc == 0) &&
-         (av1->quantization.delta_q_u_dc == 0) && (av1->quantization.delta_q_v_dc == 0) &&
-         (av1->quantization.delta_q_u_ac == 0) && (av1->quantization.delta_q_v_ac == 0)) << i);
+      int32_t qindex =
+         av1->segmentation.flags.segmentation_enabled ? get_qindex : av1->quantization.base_q_idx;
+      msg.seg_lossless_flag |=
+         (((qindex == 0) && (av1->quantization.delta_q_y_dc == 0) &&
+           (av1->quantization.delta_q_u_dc == 0) && (av1->quantization.delta_q_v_dc == 0) &&
+           (av1->quantization.delta_q_u_ac == 0) && (av1->quantization.delta_q_v_ac == 0))
+          << i);
 
       msg.feature_mask[i] = av1->segmentation.feature_mask[i];
       for (uint32_t j = 0; j < AV1_SEG_LVL_MAX; j++) {
@@ -1685,13 +1771,16 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
    msg.cdef_damping = av1->cdef.cdef_damping_minus3 + 3;
    msg.cdef_bits = av1->cdef.cdef_bits;
    for (uint32_t i = 0; i < AV1_MAX_CDEF_FILTER_STRENGTHS; i++) {
-      msg.cdef_strengths[i] = (av1->cdef.cdef_y_pri_strength[i] << 2) | (av1->cdef.cdef_y_sec_strength[i] & 0x3);
-      msg.cdef_uv_strengths[i] = (av1->cdef.cdef_uv_pri_strength[i] << 2) | (av1->cdef.cdef_uv_sec_strength[i] & 0x3);
+      msg.cdef_strengths[i] =
+         (av1->cdef.cdef_y_pri_strength[i] << 2) | (av1->cdef.cdef_y_sec_strength[i] & 0x3);
+      msg.cdef_uv_strengths[i] =
+         (av1->cdef.cdef_uv_pri_strength[i] << 2) | (av1->cdef.cdef_uv_sec_strength[i] & 0x3);
    }
 
    for (uint32_t i = 0; i < AV1_MAX_NUM_PLANES; i++) {
       msg.frame_restoration_type[i] = av1->loop_restoration.frame_restoration_type[i];
-      msg.log2_restoration_unit_size_minus5[i] = av1->loop_restoration.log2_restoration_size_minus5[i];
+      msg.log2_restoration_unit_size_minus5[i] =
+         av1->loop_restoration.log2_restoration_size_minus5[i];
    }
 
    for (uint32_t i = 0; i < AV1_MAX_NUM_TILES; i++) {
@@ -1749,23 +1838,28 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
       ac_vcn_av1_init_film_grain_buffer(cmd_buf->dec->av1_version, fg, &seg_fg->fg_buf);
    }
 
-   memcpy(seg_fg->seg.feature_data, av1->segmentation.feature_data, sizeof(av1->segmentation.feature_data));
-   memcpy(seg_fg->seg.feature_mask, av1->segmentation.feature_mask, sizeof(av1->segmentation.feature_mask));
+   memcpy(seg_fg->seg.feature_data, av1->segmentation.feature_data,
+          sizeof(av1->segmentation.feature_data));
+   memcpy(seg_fg->seg.feature_mask, av1->segmentation.feature_mask,
+          sizeof(av1->segmentation.feature_mask));
 
    memcpy(codec, &msg, sizeof(msg));
    return sizeof(msg);
 }
 
 static uint32_t
-build_mpeg2_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, rvcn_dec_message_mpeg2_vld_t *codec)
+build_mpeg2_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
+                rvcn_dec_message_mpeg2_vld_t *codec)
 {
    struct ac_video_dec_mpeg2 *mpeg2 = &cmd->codec_param.mpeg2;
    rvcn_dec_message_mpeg2_vld_t msg = {0};
 
    msg.load_intra_quantiser_matrix = mpeg2->load_intra_quantiser_matrix;
    msg.load_nonintra_quantiser_matrix = mpeg2->load_nonintra_quantiser_matrix;
-   memcpy(msg.intra_quantiser_matrix, mpeg2->intra_quantiser_matrix, sizeof(msg.intra_quantiser_matrix));
-   memcpy(msg.nonintra_quantiser_matrix, mpeg2->nonintra_quantiser_matrix, sizeof(msg.nonintra_quantiser_matrix));
+   memcpy(msg.intra_quantiser_matrix, mpeg2->intra_quantiser_matrix,
+          sizeof(msg.intra_quantiser_matrix));
+   memcpy(msg.nonintra_quantiser_matrix, mpeg2->nonintra_quantiser_matrix,
+          sizeof(msg.nonintra_quantiser_matrix));
    msg.chroma_format = 1;
    msg.picture_coding_type = mpeg2->picture_coding_type;
    memcpy(msg.f_code, mpeg2->f_code, sizeof(msg.f_code));
@@ -1783,7 +1877,8 @@ build_mpeg2_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
 }
 
 static uint32_t
-build_vc1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, rvcn_dec_message_vc1_t *codec)
+build_vc1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd,
+              rvcn_dec_message_vc1_t *codec)
 {
    struct ac_video_dec_vc1 *vc1 = &cmd->codec_param.vc1;
    rvcn_dec_message_vc1_t msg = {0};
@@ -1948,7 +2043,8 @@ vcn_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
    }
 
    decode->bsd_size = cmd->bitstream_size;
-   decode->dt_size = cmd->decode_surface.planes[0].surf->total_size + cmd->decode_surface.planes[1].surf->total_size;
+   decode->dt_size = cmd->decode_surface.planes[0].surf->total_size +
+                     cmd->decode_surface.planes[1].surf->total_size;
    decode->hw_ctxt_size = dec->hw_ctx_size;
    decode->sw_ctxt_size = RDECODE_SESSION_CONTEXT_SIZE;
 
@@ -1975,16 +2071,18 @@ vcn_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
    decode->dt_swizzle_mode = cmd->decode_surface.planes[0].surf->u.gfx9.swizzle_mode;
    decode->dt_array_mode = dec->addr_mode;
    decode->dt_luma_top_offset = cmd->decode_surface.planes[0].surf->tile_swizzle << 8;
-   decode->dt_chroma_top_offset = (cmd->decode_surface.planes[1].va - cmd->decode_surface.planes[0].va) |
-                                  (cmd->decode_surface.planes[1].surf->tile_swizzle << 8);
+   decode->dt_chroma_top_offset =
+      (cmd->decode_surface.planes[1].va - cmd->decode_surface.planes[0].va) |
+      (cmd->decode_surface.planes[1].surf->tile_swizzle << 8);
    decode->mif_wrc_en = dec->vcn_version >= VCN_3_0_0;
 
    struct cmd_buffer cmd_buf = {
       .dec = dec,
-      .cs = {
-         .buf = cmd->cmd_buffer,
-         .max_dw = decoder->max_decode_cmd_dw,
-      },
+      .cs =
+         {
+            .buf = cmd->cmd_buffer,
+            .max_dw = decoder->max_decode_cmd_dw,
+         },
       .it_probs_ptr = emb + dec->it_probs_offset,
    };
 
@@ -2006,7 +2104,8 @@ vcn_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
       index_codec->message_id = RDECODE_MESSAGE_HEVC;
       codec_size = build_hevc_msg(&cmd_buf, cmd, codec);
       ref_id_list = cmd->codec_param.hevc.ref_pic_id_list;
-      ref_id_size = MIN2(cmd->codec_param.hevc.sps_max_dec_pic_buffering_minus1 + 1, H265_MAX_NUM_REF_PICS);
+      ref_id_size =
+         MIN2(cmd->codec_param.hevc.sps_max_dec_pic_buffering_minus1 + 1, H265_MAX_NUM_REF_PICS);
       break;
    case AC_VIDEO_CODEC_VP9:
       index_codec->message_id = RDECODE_MESSAGE_VP9;
@@ -2056,7 +2155,8 @@ vcn_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
       dynamic_dpb->dpbLumaAlignedSize = cmd->ref_surfaces[0].planes[0].surf->u.gfx9.surf_slice_size;
       dynamic_dpb->dpbChromaPitch = cmd->ref_surfaces[0].planes[1].surf->u.gfx9.surf_pitch;
       dynamic_dpb->dpbChromaAlignedHeight = cmd->ref_surfaces[0].planes[1].surf->u.gfx9.surf_height;
-      dynamic_dpb->dpbChromaAlignedSize = cmd->ref_surfaces[0].planes[1].surf->u.gfx9.surf_slice_size;
+      dynamic_dpb->dpbChromaAlignedSize =
+         cmd->ref_surfaces[0].planes[1].surf->u.gfx9.surf_slice_size;
       dynamic_dpb->dpbReserved0[0] = dec->dpb_alignment;
    } else if (cmd->tier == AC_VIDEO_DEC_TIER2) {
       struct ac_video_surface *cur = NULL;
@@ -2180,8 +2280,10 @@ vcn_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
 
       memcpy(drm_keyblob->contentKey, secure_buf->key_blob.local_policy.wrapped_key, 16);
       memcpy(drm_keyblob->signature, secure_buf->key_blob.local_policy.signature, 16);
-      memcpy(&drm_keyblob->policyIndex, secure_buf->key_blob.local_policy.native_policy.enabled_policy_index, 4);
-      memcpy(drm_keyblob->policyArray, secure_buf->key_blob.local_policy.native_policy.policy_array, 32);
+      memcpy(&drm_keyblob->policyIndex,
+             secure_buf->key_blob.local_policy.native_policy.enabled_policy_index, 4);
+      memcpy(drm_keyblob->policyArray, secure_buf->key_blob.local_policy.native_policy.policy_array,
+             32);
 
       int ss_length = MIN2(secure_buf->desc.subsamples_length, MAX_SUBSAMPLES);
       int total_ss_size = 0;
@@ -2206,7 +2308,8 @@ vcn_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
       send_cmd(&cmd_buf, RDECODE_CMD_CONTEXT_BUFFER, session_va + RDECODE_SESSION_CONTEXT_SIZE);
    }
    if (decoder->param.codec == AC_VIDEO_CODEC_AVC || decoder->param.codec == AC_VIDEO_CODEC_HEVC)
-      send_cmd(&cmd_buf, RDECODE_CMD_IT_SCALING_TABLE_BUFFER, cmd->embedded_va + dec->it_probs_offset);
+      send_cmd(&cmd_buf, RDECODE_CMD_IT_SCALING_TABLE_BUFFER,
+               cmd->embedded_va + dec->it_probs_offset);
    if (decoder->param.codec == AC_VIDEO_CODEC_VP9 || decoder->param.codec == AC_VIDEO_CODEC_AV1)
       send_cmd(&cmd_buf, RDECODE_CMD_PROB_TBL_BUFFER, cmd->embedded_va + dec->it_probs_offset);
    if (cmd->protected_content.mode == AC_VIDEO_DEC_PROTECTED_CONTENT_CENC)
@@ -2217,7 +2320,8 @@ vcn_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
    send_cmd(&cmd_buf, RDECODE_CMD_DECODING_TARGET_BUFFER, cmd->decode_surface.planes[0].va);
 
    decode->decode_flags = decode_flags;
-   decode->decode_buffer_flags = cmd_buf.decode_buffer_flags & ~RDECODE_CMDBUF_FLAGS_SESSION_CONTEXT_BUFFER;
+   decode->decode_buffer_flags =
+      cmd_buf.decode_buffer_flags & ~RDECODE_CMDBUF_FLAGS_SESSION_CONTEXT_BUFFER;
 
    if (decoder->ip_type == AMD_IP_VCN_UNIFIED) {
       cmd_buf.decode_buffer->valid_buf_flag = cmd_buf.decode_buffer_flags;
@@ -2289,11 +2393,11 @@ ac_vcn_dec_dpb_size(const struct radeon_info *info, struct ac_video_dec_session_
 
    case AC_VIDEO_CODEC_HEVC:
       if (param->max_bit_depth == 10) {
-         return align((align(width, dpb_alignment) *
-                align(height, dpb_alignment) * 9) / 4, 256) * max_references;
+         return align((align(width, dpb_alignment) * align(height, dpb_alignment) * 9) / 4, 256) *
+                max_references;
       }
-      return align((align(width, dpb_alignment) *
-             align(height, dpb_alignment) * 3) / 2, 256) * max_references;
+      return align((align(width, dpb_alignment) * align(height, dpb_alignment) * 3) / 2, 256) *
+             max_references;
 
    case AC_VIDEO_CODEC_VP9:
       dpb_size = info->vcn_ip_version >= VCN_2_0_0 ? 8192 * 4320 : 4096 * 3000;
@@ -2345,7 +2449,8 @@ ac_vcn_dec_dpb_alignment(const struct radeon_info *info, struct ac_video_dec_ses
 }
 
 struct ac_video_dec *
-ac_vcn_create_video_decoder(const struct radeon_info *info, struct ac_video_dec_session_param *param)
+ac_vcn_create_video_decoder(const struct radeon_info *info,
+                            struct ac_video_dec_session_param *param)
 {
    struct ac_vcn_decoder *dec = CALLOC_STRUCT(ac_vcn_decoder);
    if (!dec)
@@ -2440,10 +2545,11 @@ ac_vcn_create_video_decoder(const struct radeon_info *info, struct ac_video_dec_
 #define RDECODE_JPEG_VER_2 1
 #define RDECODE_JPEG_VER_3 2
 
-#define set_reg(reg, cond, type, val) do { \
-   ac_cmdbuf_emit(RDECODE_PKTJ((reg), (cond), (type))); \
-   ac_cmdbuf_emit(val); \
-} while (0);
+#define set_reg(reg, cond, type, val)                                                              \
+   do {                                                                                            \
+      ac_cmdbuf_emit(RDECODE_PKTJ((reg), (cond), (type)));                                         \
+      ac_cmdbuf_emit(val);                                                                         \
+   } while (0);
 
 struct ac_vcn_jpeg_decoder {
    struct ac_video_dec base;
@@ -2621,7 +2727,8 @@ vcn_jpeg_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_deco
    }
 
    if (dec->jpeg_version == RDECODE_JPEG_VER_1) {
-      uint32_t tiling = dt_addr_mode | (cmd->decode_surface.planes[0].surf->u.gfx9.swizzle_mode << 3);
+      uint32_t tiling =
+         dt_addr_mode | (cmd->decode_surface.planes[0].surf->u.gfx9.swizzle_mode << 3);
       set_reg(dec->reg.dec_y_tiling_surface, COND0, TYPE0, tiling);
       set_reg(dec->reg.dec_uv_tiling_surface, COND0, TYPE0, tiling);
    } else {
@@ -2632,7 +2739,8 @@ vcn_jpeg_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_deco
    }
 
    /* set UVD_LMI_JPEG_WRITE_64BIT_BAR_LOW/HIGH based on target buffer address */
-   set_reg(dec->reg.lmi_jpeg_write_64bit_bar_high, COND0, TYPE0, cmd->decode_surface.planes[0].va >> 32);
+   set_reg(dec->reg.lmi_jpeg_write_64bit_bar_high, COND0, TYPE0,
+           cmd->decode_surface.planes[0].va >> 32);
    set_reg(dec->reg.lmi_jpeg_write_64bit_bar_low, COND0, TYPE0, cmd->decode_surface.planes[0].va);
 
    /* set output buffer data address */
@@ -2685,7 +2793,8 @@ vcn_jpeg_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_deco
    /* set output buffer read pointer */
    set_reg(dec->reg.jpeg_outbuf_rptr, COND0, TYPE0, 0);
    if (dec->jpeg_version > RDECODE_JPEG_VER_1)
-      set_reg(dec->reg.jpeg_outbuf_cntl, COND0, TYPE0, (0x00001587 & ~0x00000180) | (0x1 << 0x7) | (0x1 << 0x6));
+      set_reg(dec->reg.jpeg_outbuf_cntl, COND0, TYPE0,
+              (0x00001587 & ~0x00000180) | (0x1 << 0x7) | (0x1 << 0x6));
 
    /* enable error interrupts */
    set_reg(dec->reg.jpeg_int_en, COND0, TYPE0, 0xfffffffe);

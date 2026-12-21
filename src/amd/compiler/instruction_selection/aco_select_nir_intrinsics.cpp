@@ -1567,8 +1567,8 @@ visit_load_constant(isel_context* ctx, nir_intrinsic_instr* instr)
       Temp addr_lo = emit_extract_vector(ctx, addr, 0, s1);
       Temp addr_hi = emit_extract_vector(ctx, addr, 1, s1);
 
-      Temp dword1 = bld.sop2(aco_opcode::s_pack_lh_b32_b16, bld.def(s1), addr_hi,
-                             Operand::c32(desc[1]));
+      Temp dword1 =
+         bld.sop2(aco_opcode::s_pack_lh_b32_b16, bld.def(s1), addr_hi, Operand::c32(desc[1]));
 
       rsrc = bld.pseudo(aco_opcode::p_create_vector, bld.def(s4), addr_lo, dword1,
                         Operand::c32(desc[2]), Operand::c32(desc[3]));
@@ -1986,11 +1986,10 @@ visit_image_store(isel_context* ctx, nir_intrinsic_instr* instr)
       Operand soffset = Operand::c32(0);
       if (ctx->program->gfx_level >= GFX13) {
          soffset = Operand(emit_extract_vector(ctx, rsrc, 4, s1));
-         rsrc = bld.pseudo(aco_opcode::p_create_vector, bld.def(s4),
-                           emit_extract_vector(ctx, rsrc, 0, s1),
-                           emit_extract_vector(ctx, rsrc, 1, s1),
-                           emit_extract_vector(ctx, rsrc, 2, s1),
-                           emit_extract_vector(ctx, rsrc, 3, s1));
+         rsrc = bld.pseudo(
+            aco_opcode::p_create_vector, bld.def(s4), emit_extract_vector(ctx, rsrc, 0, s1),
+            emit_extract_vector(ctx, rsrc, 1, s1), emit_extract_vector(ctx, rsrc, 2, s1),
+            emit_extract_vector(ctx, rsrc, 3, s1));
       }
 
       aco_opcode opcode;
@@ -2167,11 +2166,10 @@ visit_image_atomic(isel_context* ctx, nir_intrinsic_instr* instr)
        * format dword at index 4. Buffer atomics use a regular 4-dword buffer descriptor.
        */
       if (ctx->program->gfx_level >= GFX13 && resource.size() > 4) {
-         resource = bld.pseudo(aco_opcode::p_create_vector, bld.def(s4),
-                               emit_extract_vector(ctx, resource, 0, s1),
-                               emit_extract_vector(ctx, resource, 1, s1),
-                               emit_extract_vector(ctx, resource, 2, s1),
-                               emit_extract_vector(ctx, resource, 3, s1));
+         resource = bld.pseudo(
+            aco_opcode::p_create_vector, bld.def(s4), emit_extract_vector(ctx, resource, 0, s1),
+            emit_extract_vector(ctx, resource, 1, s1), emit_extract_vector(ctx, resource, 2, s1),
+            emit_extract_vector(ctx, resource, 3, s1));
       }
 
       // assert(ctx->options->gfx_level < GFX9 && "GFX9 stride size workaround not yet
@@ -5207,9 +5205,7 @@ visit_intrinsic(isel_context* ctx, nir_intrinsic_instr* instr)
                Operand::c32(aco_symbol_abort_buffer_size));
       break;
    }
-   default:
-      isel_err(&instr->instr, "Unimplemented intrinsic instr");
-      break;
+   default: isel_err(&instr->instr, "Unimplemented intrinsic instr"); break;
    }
 }
 

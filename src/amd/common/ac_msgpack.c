@@ -12,42 +12,42 @@
  * github.com/msgpack/msgpack/blob/master/spec.md
  */
 
+#include "ac_msgpack.h"
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <stdbool.h>
 #include <string.h>
 #include "util/u_math.h"
-#include "ac_msgpack.h"
 
 #define MSGPACK_MEM_START_SIZE 0x1000
 
 #define MSGPACK_FIXMAP_OP 0x80
-#define MSGPACK_MAP16_OP 0xde
-#define MSGPACK_MAP32_OP 0xdf
+#define MSGPACK_MAP16_OP  0xde
+#define MSGPACK_MAP32_OP  0xdf
 
 #define MSGPACK_FIXARRAY_OP 0x90
-#define MSGPACK_ARRAY16_OP 0xdc
-#define MSGPACK_ARRAY32_OP 0xdd
+#define MSGPACK_ARRAY16_OP  0xdc
+#define MSGPACK_ARRAY32_OP  0xdd
 
 #define MSGPACK_FIXSTR_OP 0xa0
-#define MSGPACK_STR8_OP 0xd9
-#define MSGPACK_STR16_OP 0xda
-#define MSGPACK_STR32_OP 0xdb
+#define MSGPACK_STR8_OP   0xd9
+#define MSGPACK_STR16_OP  0xda
+#define MSGPACK_STR32_OP  0xdb
 
-#define MSGPACK_UINT8_OP 0xcc
+#define MSGPACK_UINT8_OP  0xcc
 #define MSGPACK_UINT16_OP 0xcd
 #define MSGPACK_UINT32_OP 0xce
 #define MSGPACK_UINT64_OP 0xcf
 
 #define MSGPACK_NIL_OP 0xc0
 
-#define MSGPACK_INT8_OP 0xd0
+#define MSGPACK_INT8_OP  0xd0
 #define MSGPACK_INT16_OP 0xd1
 #define MSGPACK_INT32_OP 0xd2
 #define MSGPACK_INT64_OP 0xd3
 
-
-void ac_msgpack_init(struct ac_msgpack *msgpack)
+void
+ac_msgpack_init(struct ac_msgpack *msgpack)
 {
    msgpack->mem = UTIL_DYNARRAY_INIT;
    msgpack->offset = 0;
@@ -55,20 +55,22 @@ void ac_msgpack_init(struct ac_msgpack *msgpack)
    UNUSED void *_ = util_dynarray_ensure_cap(&msgpack->mem, MSGPACK_MEM_START_SIZE);
 }
 
-void ac_msgpack_destroy(struct ac_msgpack *msgpack)
+void
+ac_msgpack_destroy(struct ac_msgpack *msgpack)
 {
    assert(msgpack->stack_idx == -1);
    util_dynarray_fini(&msgpack->mem);
 }
 
-bool ac_msgpack_resize_if_required(struct ac_msgpack *msgpack,
-                                   uint32_t data_size)
+bool
+ac_msgpack_resize_if_required(struct ac_msgpack *msgpack, uint32_t data_size)
 {
    return util_dynarray_grow_bytes(&msgpack->mem, data_size, 1);
 }
 
-static uint8_t *grow(struct ac_msgpack *msgpack, size_t extra, uint64_t val,
-                     uint64_t limit0, uint64_t limit1, uint64_t limit2, uint64_t limit4)
+static uint8_t *
+grow(struct ac_msgpack *msgpack, size_t extra, uint64_t val, uint64_t limit0, uint64_t limit1,
+     uint64_t limit2, uint64_t limit4)
 {
    size_t data_size = 8 + extra;
    if (limit0 && val <= limit0)
@@ -81,7 +83,7 @@ static uint8_t *grow(struct ac_msgpack *msgpack, size_t extra, uint64_t val,
       data_size = 4 + extra;
 
    if (ac_msgpack_resize_if_required(msgpack, data_size)) {
-      uint8_t *dst = (uint8_t*)msgpack->mem.data + msgpack->offset;
+      uint8_t *dst = (uint8_t *)msgpack->mem.data + msgpack->offset;
       msgpack->offset += data_size;
       return dst;
    } else {
@@ -102,7 +104,8 @@ add_value(struct ac_msgpack *msgpack)
    }
 }
 
-void ac_msgpack_add_fixstr(struct ac_msgpack *msgpack, const char *str)
+void
+ac_msgpack_add_fixstr(struct ac_msgpack *msgpack, const char *str)
 {
    uint32_t n = strlen(str);
    uint8_t *dst = grow(msgpack, 1 + n, n, 0x1f, 0xff, 0xffff, -1);
@@ -130,7 +133,8 @@ void ac_msgpack_add_fixstr(struct ac_msgpack *msgpack, const char *str)
    }
 }
 
-void ac_msgpack_add_uint(struct ac_msgpack *msgpack, uint64_t val)
+void
+ac_msgpack_add_uint(struct ac_msgpack *msgpack, uint64_t val)
 {
    uint8_t *dst = grow(msgpack, 1, val, 0x7f, 0xff, 0xffff, 0xffffffff);
    if (!dst)
@@ -157,7 +161,8 @@ void ac_msgpack_add_uint(struct ac_msgpack *msgpack, uint64_t val)
    }
 }
 
-bool _ac_msgpack_map_push(struct ac_msgpack *msgpack)
+bool
+_ac_msgpack_map_push(struct ac_msgpack *msgpack)
 {
    uint8_t *dst = grow(msgpack, 1, 0, 0, 0, 0, -1);
    if (!dst)
@@ -175,7 +180,8 @@ bool _ac_msgpack_map_push(struct ac_msgpack *msgpack)
    return true;
 }
 
-void ac_msgpack_key(struct ac_msgpack *msgpack, const char *key)
+void
+ac_msgpack_key(struct ac_msgpack *msgpack, const char *key)
 {
    assert(msgpack->stack_idx >= 0);
    struct ac_msgpack_stack_entry *entry = &msgpack->stack[msgpack->stack_idx];
@@ -184,7 +190,8 @@ void ac_msgpack_key(struct ac_msgpack *msgpack, const char *key)
    ac_msgpack_add_fixstr(msgpack, key);
 }
 
-bool _ac_msgpack_array_push(struct ac_msgpack *msgpack)
+bool
+_ac_msgpack_array_push(struct ac_msgpack *msgpack)
 {
    uint8_t *dst = grow(msgpack, 1, 0, 0, 0, 0, -1);
    if (!dst)
@@ -202,7 +209,8 @@ bool _ac_msgpack_array_push(struct ac_msgpack *msgpack)
    return true;
 }
 
-bool _ac_msgpack_pop(struct ac_msgpack *msgpack)
+bool
+_ac_msgpack_pop(struct ac_msgpack *msgpack)
 {
    assert(msgpack->stack_idx >= 0);
    struct ac_msgpack_stack_entry *entry = &msgpack->stack[msgpack->stack_idx];

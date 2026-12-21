@@ -4,28 +4,21 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "ac_gpu_info.h"
 #include "ac_nir.h"
 #include "ac_nir_helpers.h"
-#include "ac_gpu_info.h"
 
 #include "nir_builder.h"
 
-#define SPECIAL_MS_OUT_MASK \
-   (VARYING_BIT_PRIMITIVE_COUNT | \
-    VARYING_BIT_PRIMITIVE_INDICES | \
-    VARYING_BIT_CULL_PRIMITIVE)
+#define SPECIAL_MS_OUT_MASK                                                                        \
+   (VARYING_BIT_PRIMITIVE_COUNT | VARYING_BIT_PRIMITIVE_INDICES | VARYING_BIT_CULL_PRIMITIVE)
 
-#define MS_PRIM_ARG_EXP_MASK \
-   (VARYING_BIT_LAYER | \
-    VARYING_BIT_VIEWPORT | \
-    VARYING_BIT_PRIMITIVE_SHADING_RATE)
+#define MS_PRIM_ARG_EXP_MASK                                                                       \
+   (VARYING_BIT_LAYER | VARYING_BIT_VIEWPORT | VARYING_BIT_PRIMITIVE_SHADING_RATE)
 
-#define MS_VERT_ARG_EXP_MASK \
-   (VARYING_BIT_CULL_DIST0 | \
-    VARYING_BIT_CULL_DIST1 | \
-    VARYING_BIT_CLIP_DIST0 | \
-    VARYING_BIT_CLIP_DIST1 | \
-    VARYING_BIT_PSIZ)
+#define MS_VERT_ARG_EXP_MASK                                                                       \
+   (VARYING_BIT_CULL_DIST0 | VARYING_BIT_CULL_DIST1 | VARYING_BIT_CLIP_DIST0 |                     \
+    VARYING_BIT_CLIP_DIST1 | VARYING_BIT_PSIZ)
 
 /* LDS layout of Mesh Shader workgroup info. */
 enum {
@@ -47,14 +40,12 @@ typedef enum {
    ms_out_mode_var,
 } ms_out_mode;
 
-typedef struct
-{
+typedef struct {
    uint64_t mask; /* Mask of output locations */
    uint32_t addr; /* Base address */
 } ms_out_part;
 
-typedef struct
-{
+typedef struct {
    /* Mesh shader LDS layout. For details, see ms_calculate_output_layout. */
    struct {
       uint32_t workgroup_info_addr;
@@ -88,8 +79,7 @@ typedef struct
    } var;
 } ms_out_mem_layout;
 
-typedef struct
-{
+typedef struct {
    const ac_nir_lower_ngg_options *options;
    const struct ac_compiler_info *ac;
    bool vert_multirow_export;
@@ -125,9 +115,7 @@ typedef struct
 } lower_ngg_ms_state;
 
 static void
-ms_store_prim_indices(nir_builder *b,
-                      nir_intrinsic_instr *intrin,
-                      lower_ngg_ms_state *s)
+ms_store_prim_indices(nir_builder *b, nir_intrinsic_instr *intrin, lower_ngg_ms_state *s)
 {
    /* EXT_mesh_shader primitive indices: array of vectors.
     * They don't count as per-primitive outputs, but the array is indexed
@@ -168,9 +156,7 @@ ms_store_prim_indices(nir_builder *b,
 }
 
 static void
-ms_store_cull_flag(nir_builder *b,
-                   nir_intrinsic_instr *intrin,
-                   lower_ngg_ms_state *s)
+ms_store_cull_flag(nir_builder *b, nir_intrinsic_instr *intrin, lower_ngg_ms_state *s)
 {
    /* EXT_mesh_shader cull primitive: per-primitive bool. */
    assert(nir_src_is_const(*nir_get_io_offset_src(intrin)));
@@ -183,7 +169,8 @@ ms_store_cull_flag(nir_builder *b,
    assert(store_val->num_components == 1);
 
    if (s->layout.var.prm_attr.mask & VARYING_BIT_CULL_PRIMITIVE) {
-      nir_store_var(b, s->out_variables[VARYING_SLOT_CULL_PRIMITIVE * 4], nir_b2i32(b, store_val), 0x1);
+      nir_store_var(b, s->out_variables[VARYING_SLOT_CULL_PRIMITIVE * 4], nir_b2i32(b, store_val),
+                    0x1);
       return;
    }
 
@@ -195,9 +182,7 @@ ms_store_cull_flag(nir_builder *b,
 }
 
 static nir_def *
-ms_arrayed_output_base_addr(nir_builder *b,
-                            nir_def *arr_index,
-                            unsigned mapped_location,
+ms_arrayed_output_base_addr(nir_builder *b, nir_def *arr_index, unsigned mapped_location,
                             unsigned num_arrayed_outputs)
 {
    /* Address offset of the array item (vertex or primitive). */
@@ -212,13 +197,9 @@ ms_arrayed_output_base_addr(nir_builder *b,
 }
 
 static void
-update_ms_output_info(const nir_io_semantics io_sem,
-                      const nir_src *base_offset_src,
-                      const uint32_t write_mask,
-                      const unsigned component_offset,
-                      const unsigned bit_size,
-                      const ms_out_part *out,
-                      lower_ngg_ms_state *s)
+update_ms_output_info(const nir_io_semantics io_sem, const nir_src *base_offset_src,
+                      const uint32_t write_mask, const unsigned component_offset,
+                      const unsigned bit_size, const ms_out_part *out, lower_ngg_ms_state *s)
 {
    const uint32_t components_mask = write_mask << component_offset;
 
@@ -229,7 +210,8 @@ update_ms_output_info(const nir_io_semantics io_sem,
    /* When the base offset is constant, only mark the components of the current slot as used.
     * Otherwise, mark the components of all possibly affected slots as used.
     */
-   const unsigned base_off_start = nir_src_is_const(*base_offset_src) ? nir_src_as_uint(*base_offset_src) : 0;
+   const unsigned base_off_start =
+      nir_src_is_const(*base_offset_src) ? nir_src_as_uint(*base_offset_src) : 0;
    const unsigned num_slots = nir_src_is_const(*base_offset_src) ? 1 : io_sem.num_slots;
 
    for (unsigned base_off = base_off_start; base_off < num_slots; ++base_off) {
@@ -244,9 +226,7 @@ update_ms_output_info(const nir_io_semantics io_sem,
 }
 
 static const ms_out_part *
-ms_get_out_layout_part(unsigned location,
-                       shader_info *info,
-                       ms_out_mode *out_mode,
+ms_get_out_layout_part(unsigned location, shader_info *info, ms_out_mode *out_mode,
                        lower_ngg_ms_state *s)
 {
    uint64_t mask = BITFIELD64_BIT(location);
@@ -285,18 +265,15 @@ ms_get_out_layout_part(unsigned location,
 }
 
 static void
-ms_store_arrayed_output(nir_builder *b,
-                        nir_src *base_off_src,
-                        nir_def *store_val,
-                        nir_def *arr_index,
-                        const nir_io_semantics io_sem,
-                        const unsigned component_offset,
-                        const unsigned write_mask,
+ms_store_arrayed_output(nir_builder *b, nir_src *base_off_src, nir_def *store_val,
+                        nir_def *arr_index, const nir_io_semantics io_sem,
+                        const unsigned component_offset, const unsigned write_mask,
                         lower_ngg_ms_state *s)
 {
    ms_out_mode out_mode;
    const ms_out_part *out = ms_get_out_layout_part(io_sem.location, &b->shader->info, &out_mode, s);
-   update_ms_output_info(io_sem, base_off_src, write_mask, component_offset, store_val->bit_size, out, s);
+   update_ms_output_info(io_sem, base_off_src, write_mask, component_offset, store_val->bit_size,
+                         out, s);
 
    bool hi_16b = io_sem.high_16bits;
    bool lo_16b = !hi_16b && store_val->bit_size == 16;
@@ -311,17 +288,14 @@ ms_store_arrayed_output(nir_builder *b,
    nir_def *addr = nir_iadd_nuw(b, base_addr, base_addr_off);
 
    if (out_mode == ms_out_mode_lds) {
-      nir_store_shared(b, store_val, addr, .base = const_off,
-                     .write_mask = write_mask, .align_mul = 16,
-                     .align_offset = const_off % 16);
+      nir_store_shared(b, store_val, addr, .base = const_off, .write_mask = write_mask,
+                       .align_mul = 16, .align_offset = const_off % 16);
    } else if (out_mode == ms_out_mode_scratch_ring) {
       nir_def *ring = nir_load_ring_mesh_scratch_amd(b);
       nir_def *off = nir_load_ring_mesh_scratch_offset_amd(b);
       nir_def *zero = nir_imm_int(b, 0);
-      nir_store_buffer_amd(b, store_val, ring, addr, off, zero,
-                           .base = const_off,
-                           .write_mask = write_mask,
-                           .memory_modes = nir_var_shader_out,
+      nir_store_buffer_amd(b, store_val, ring, addr, off, zero, .base = const_off,
+                           .write_mask = write_mask, .memory_modes = nir_var_shader_out,
                            .access = ACCESS_COHERENT);
    } else if (out_mode == ms_out_mode_attr_ring) {
       /* Store params straight to the attribute ring.
@@ -333,13 +307,12 @@ ms_store_arrayed_output(nir_builder *b,
       nir_def *ring = nir_load_ring_attr_amd(b);
       nir_def *soffset = nir_load_ring_attr_offset_amd(b);
       nir_store_buffer_amd(b, store_val, ring, base_addr_off, soffset, arr_index,
-                           .base = const_off + param_offset * 16,
-                           .write_mask = write_mask,
+                           .base = const_off + param_offset * 16, .write_mask = write_mask,
                            .memory_modes = nir_var_shader_out,
-                           .access = ACCESS_COHERENT | ACCESS_IS_SWIZZLED_AMD,
-                           .align_mul = 16, .align_offset = const_off % 16u);
+                           .access = ACCESS_COHERENT | ACCESS_IS_SWIZZLED_AMD, .align_mul = 16,
+                           .align_offset = const_off % 16u);
    } else if (out_mode == ms_out_mode_var) {
-      u_foreach_bit(comp, write_mask) {
+      u_foreach_bit (comp, write_mask) {
          unsigned idx = io_sem.location * 4 + comp + component_offset;
          nir_def *val = nir_channel(b, store_val, comp);
          nir_def *v = nir_load_var(b, s->out_variables[idx]);
@@ -360,9 +333,7 @@ ms_store_arrayed_output(nir_builder *b,
 }
 
 static void
-ms_store_arrayed_output_intrin(nir_builder *b,
-                               nir_intrinsic_instr *intrin,
-                               lower_ngg_ms_state *s)
+ms_store_arrayed_output_intrin(nir_builder *b, nir_intrinsic_instr *intrin, lower_ngg_ms_state *s)
 {
    const nir_io_semantics io_sem = nir_intrinsic_io_semantics(intrin);
 
@@ -385,23 +356,20 @@ ms_store_arrayed_output_intrin(nir_builder *b,
       /* Split 16-bit output stores to ensure each 16-bit component is stored
        * in the correct location, without overwriting the other 16 bits there.
        */
-      u_foreach_bit(c, write_mask) {
+      u_foreach_bit (c, write_mask) {
          nir_def *store_component = nir_channel(b, store_val, c);
-         ms_store_arrayed_output(b, base_off_src, store_component, arr_index, io_sem, c + component_offset, 1, s);
+         ms_store_arrayed_output(b, base_off_src, store_component, arr_index, io_sem,
+                                 c + component_offset, 1, s);
       }
    } else {
-      ms_store_arrayed_output(b, base_off_src, store_val, arr_index, io_sem, component_offset, write_mask, s);
+      ms_store_arrayed_output(b, base_off_src, store_val, arr_index, io_sem, component_offset,
+                              write_mask, s);
    }
 }
 
 static nir_def *
-ms_load_arrayed_output(nir_builder *b,
-                       nir_def *arr_index,
-                       nir_def *base_offset,
-                       unsigned location,
-                       unsigned component_offset,
-                       unsigned num_components,
-                       unsigned load_bit_size,
+ms_load_arrayed_output(nir_builder *b, nir_def *arr_index, nir_def *base_offset, unsigned location,
+                       unsigned component_offset, unsigned num_components, unsigned load_bit_size,
                        lower_ngg_ms_state *s)
 {
    ms_out_mode out_mode;
@@ -419,15 +387,13 @@ ms_load_arrayed_output(nir_builder *b,
 
    if (out_mode == ms_out_mode_lds) {
       return nir_load_shared(b, num_components, load_bit_size, addr, .align_mul = 16,
-                             .align_offset = (component_offset * 4) % 16,
-                             .base = const_off);
+                             .align_offset = (component_offset * 4) % 16, .base = const_off);
    } else if (out_mode == ms_out_mode_scratch_ring) {
       nir_def *ring = nir_load_ring_mesh_scratch_amd(b);
       nir_def *off = nir_load_ring_mesh_scratch_offset_amd(b);
       nir_def *zero = nir_imm_int(b, 0);
       return nir_load_buffer_amd(b, num_components, load_bit_size, ring, addr, off, zero,
-                                 .base = const_off,
-                                 .memory_modes = nir_var_shader_out,
+                                 .base = const_off, .memory_modes = nir_var_shader_out,
                                  .access = ACCESS_COHERENT);
    } else if (out_mode == ms_out_mode_var) {
       assert(load_bit_size == 32);
@@ -443,16 +409,14 @@ ms_load_arrayed_output(nir_builder *b,
 }
 
 static nir_def *
-lower_ms_load_workgroup_index(nir_builder *b,
-                              UNUSED nir_intrinsic_instr *intrin,
+lower_ms_load_workgroup_index(nir_builder *b, UNUSED nir_intrinsic_instr *intrin,
                               lower_ngg_ms_state *s)
 {
    return s->workgroup_index;
 }
 
 static nir_def *
-lower_ms_set_vertex_and_primitive_count(nir_builder *b,
-                                        nir_intrinsic_instr *intrin,
+lower_ms_set_vertex_and_primitive_count(nir_builder *b, nir_intrinsic_instr *intrin,
                                         lower_ngg_ms_state *s)
 {
    /* Remember if the output vertex and primitive counts are both workgroup-uniform.
@@ -476,9 +440,7 @@ lower_ms_set_vertex_and_primitive_count(nir_builder *b,
 }
 
 static nir_def *
-update_ms_barrier(nir_builder *b,
-                         nir_intrinsic_instr *intrin,
-                         lower_ngg_ms_state *s)
+update_ms_barrier(nir_builder *b, nir_intrinsic_instr *intrin, lower_ngg_ms_state *s)
 {
    /* Output loads and stores are lowered to shared memory access,
     * so we have to update the barriers to also reflect this.
@@ -497,7 +459,7 @@ update_ms_barrier(nir_builder *b,
 static nir_def *
 lower_ms_intrinsic(nir_builder *b, nir_instr *instr, void *state)
 {
-   lower_ngg_ms_state *s = (lower_ngg_ms_state *) state;
+   lower_ngg_ms_state *s = (lower_ngg_ms_state *)state;
 
    if (instr->type != nir_instr_type_intrinsic)
       return NULL;
@@ -523,8 +485,7 @@ lower_ms_intrinsic(nir_builder *b, nir_instr *instr, void *state)
 }
 
 static bool
-filter_ms_intrinsic(const nir_instr *instr,
-                    UNUSED const void *s)
+filter_ms_intrinsic(const nir_instr *instr, UNUSED const void *s)
 {
    if (instr->type != nir_instr_type_intrinsic)
       return false;
@@ -547,14 +508,12 @@ lower_ms_intrinsics(nir_shader *shader, lower_ngg_ms_state *s)
 }
 
 static void
-ms_emit_arrayed_outputs(nir_builder *b,
-                        nir_def *invocation_index,
-                        uint64_t mask,
+ms_emit_arrayed_outputs(nir_builder *b, nir_def *invocation_index, uint64_t mask,
                         lower_ngg_ms_state *s)
 {
    nir_def *zero = nir_imm_int(b, 0);
 
-   u_foreach_bit64(slot, mask) {
+   u_foreach_bit64 (slot, mask) {
       /* Should not occur here, handled separately. */
       assert(slot != VARYING_SLOT_PRIMITIVE_COUNT && slot != VARYING_SLOT_PRIMITIVE_INDICES);
 
@@ -564,9 +523,8 @@ ms_emit_arrayed_outputs(nir_builder *b,
          int start_comp = 0, num_components = 1;
          u_bit_scan_consecutive_range(&component_mask, &start_comp, &num_components);
 
-         nir_def *load =
-            ms_load_arrayed_output(b, invocation_index, zero, slot, start_comp,
-                                   num_components, 32, s);
+         nir_def *load = ms_load_arrayed_output(b, invocation_index, zero, slot, start_comp,
+                                                num_components, 32, s);
 
          for (int i = 0; i < num_components; i++)
             s->out.outputs[slot][start_comp + i] = nir_channel(b, load, i);
@@ -580,10 +538,11 @@ ms_create_same_invocation_vars(nir_builder *b, lower_ngg_ms_state *s)
    /* Initialize NIR variables for same-invocation outputs. */
    uint64_t same_invocation_output_mask = s->layout.var.prm_attr.mask | s->layout.var.vtx_attr.mask;
 
-   u_foreach_bit64(slot, same_invocation_output_mask) {
+   u_foreach_bit64 (slot, same_invocation_output_mask) {
       for (unsigned comp = 0; comp < 4; ++comp) {
          unsigned idx = slot * 4 + comp;
-         s->out_variables[idx] = nir_local_variable_create(b->impl, glsl_uint_type(), "ms_var_output");
+         s->out_variables[idx] =
+            nir_local_variable_create(b->impl, glsl_uint_type(), "ms_var_output");
       }
    }
 }
@@ -630,17 +589,13 @@ ms_emit_legacy_workgroup_index(nir_builder *b, lower_ngg_ms_state *s)
       nir_if *if_wave_0 = nir_push_if(b, nir_ieq_imm(b, wave_id, 0));
       {
          nir_store_shared(b, workgroup_index, zero, .base = workgroup_index_lds_addr);
-         nir_barrier(b, .execution_scope = SCOPE_WORKGROUP,
-                               .memory_scope = SCOPE_WORKGROUP,
-                               .memory_semantics = NIR_MEMORY_ACQ_REL,
-                               .memory_modes = nir_var_mem_shared);
+         nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+                     .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared);
       }
       nir_push_else(b, if_wave_0);
       {
-         nir_barrier(b, .execution_scope = SCOPE_WORKGROUP,
-                               .memory_scope = SCOPE_WORKGROUP,
-                               .memory_semantics = NIR_MEMORY_ACQ_REL,
-                               .memory_modes = nir_var_mem_shared);
+         nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+                     .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared);
          loaded_workgroup_index = nir_load_shared(b, 1, 32, zero, .base = workgroup_index_lds_addr);
       }
       nir_pop_if(b, if_wave_0);
@@ -654,9 +609,7 @@ ms_emit_legacy_workgroup_index(nir_builder *b, lower_ngg_ms_state *s)
 }
 
 static void
-set_ms_final_output_counts(nir_builder *b,
-                           lower_ngg_ms_state *s,
-                           nir_def **out_num_prm,
+set_ms_final_output_counts(nir_builder *b, lower_ngg_ms_state *s, nir_def **out_num_prm,
                            nir_def **out_num_vtx)
 {
    if (s->options->rasterizer_discard) {
@@ -719,19 +672,15 @@ set_ms_final_output_counts(nir_builder *b,
       }
       nir_pop_if(b, if_elected);
 
-      nir_barrier(b, .execution_scope = SCOPE_WORKGROUP,
-                            .memory_scope = SCOPE_WORKGROUP,
-                            .memory_semantics = NIR_MEMORY_ACQ_REL,
-                            .memory_modes = nir_var_mem_shared);
+      nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+                  .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared);
 
       ac_nir_ngg_alloc_vertices_and_primitives(b, num_vtx, num_prm, false);
    }
    nir_push_else(b, if_wave_0);
    {
-      nir_barrier(b, .execution_scope = SCOPE_WORKGROUP,
-                            .memory_scope = SCOPE_WORKGROUP,
-                            .memory_semantics = NIR_MEMORY_ACQ_REL,
-                            .memory_modes = nir_var_mem_shared);
+      nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+                  .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared);
 
       nir_def *prm_vtx = NULL;
       nir_def *dont_care_2x32 = nir_undef(b, 2, 32);
@@ -756,8 +705,8 @@ set_ms_final_output_counts(nir_builder *b,
 }
 
 static void
-ms_emit_attribute_ring_output_stores(nir_builder *b, const uint64_t outputs_mask,
-                                     nir_def *idx, lower_ngg_ms_state *s)
+ms_emit_attribute_ring_output_stores(nir_builder *b, const uint64_t outputs_mask, nir_def *idx,
+                                     lower_ngg_ms_state *s)
 {
    if (!outputs_mask)
       return;
@@ -785,15 +734,15 @@ ms_emit_attribute_ring_output_stores(nir_builder *b, const uint64_t outputs_mask
       }
 
       store_val = nir_trim_vector(b, store_val, store_val_components);
-      nir_store_buffer_amd(b, store_val, ring, zero, soffset, idx,
-                           .memory_modes = nir_var_shader_out,
-                           .access = ACCESS_COHERENT | ACCESS_IS_SWIZZLED_AMD,
-                           .align_mul = 16, .align_offset = 0);
+      nir_store_buffer_amd(
+         b, store_val, ring, zero, soffset, idx, .memory_modes = nir_var_shader_out,
+         .access = ACCESS_COHERENT | ACCESS_IS_SWIZZLED_AMD, .align_mul = 16, .align_offset = 0);
    }
 }
 
 static nir_def *
-ms_prim_exp_arg_ch1(nir_builder *b, nir_def *invocation_index, nir_def *num_vtx, lower_ngg_ms_state *s)
+ms_prim_exp_arg_ch1(nir_builder *b, nir_def *invocation_index, nir_def *num_vtx,
+                    lower_ngg_ms_state *s)
 {
    /* Primitive connectivity data: describes which vertices the primitive uses. */
    nir_def *prim_idx_addr = nir_imul_imm(b, invocation_index, s->vertices_per_prim);
@@ -806,7 +755,8 @@ ms_prim_exp_arg_ch1(nir_builder *b, nir_def *invocation_index, nir_def *num_vtx,
          indices[c] = nir_load_var(b, s->out_variables[VARYING_SLOT_PRIMITIVE_INDICES * 4 + c]);
       indices_loaded = nir_vec(b, indices, s->vertices_per_prim);
    } else {
-      indices_loaded = nir_load_shared(b, s->vertices_per_prim, 8, prim_idx_addr, .base = s->layout.lds.indices_addr);
+      indices_loaded = nir_load_shared(b, s->vertices_per_prim, 8, prim_idx_addr,
+                                       .base = s->layout.lds.indices_addr);
       indices_loaded = nir_u2u32(b, indices_loaded);
    }
 
@@ -815,7 +765,8 @@ ms_prim_exp_arg_ch1(nir_builder *b, nir_def *invocation_index, nir_def *num_vtx,
       if (s->layout.var.prm_attr.mask & VARYING_BIT_CULL_PRIMITIVE)
          loaded_cull_flag = nir_load_var(b, s->out_variables[VARYING_SLOT_CULL_PRIMITIVE * 4]);
       else
-         loaded_cull_flag = nir_u2u32(b, nir_load_shared(b, 1, 8, prim_idx_addr, .base = s->layout.lds.cull_flags_addr));
+         loaded_cull_flag = nir_u2u32(
+            b, nir_load_shared(b, 1, 8, prim_idx_addr, .base = s->layout.lds.cull_flags_addr));
 
       cull_flag = nir_i2b(b, loaded_cull_flag);
    }
@@ -875,9 +826,7 @@ ms_prim_exp_arg_ch2(nir_builder *b, uint64_t outputs_mask, lower_ngg_ms_state *s
 }
 
 static void
-ms_prim_gen_query(nir_builder *b,
-                  nir_def *invocation_index,
-                  nir_def *num_prm,
+ms_prim_gen_query(nir_builder *b, nir_def *invocation_index, nir_def *num_prm,
                   lower_ngg_ms_state *s)
 {
    if (!s->options->has_gen_prim_query)
@@ -895,9 +844,7 @@ ms_prim_gen_query(nir_builder *b,
 }
 
 static void
-ms_invocation_query(nir_builder *b,
-                    nir_def *invocation_index,
-                    lower_ngg_ms_state *s)
+ms_invocation_query(nir_builder *b, nir_def *invocation_index, lower_ngg_ms_state *s)
 {
    if (!s->options->has_ms_gs_invocations_query)
       return;
@@ -933,7 +880,8 @@ emit_ms_vertex(nir_builder *b, nir_def *index, nir_def *row, bool exports, bool 
 
       /* Also store special outputs to the attribute ring so PS can load them. */
       if (s->ac->has_attr_ring && (per_vertex_outputs & MS_VERT_ARG_EXP_MASK))
-         ms_emit_attribute_ring_output_stores(b, per_vertex_outputs & MS_VERT_ARG_EXP_MASK, index, s);
+         ms_emit_attribute_ring_output_stores(b, per_vertex_outputs & MS_VERT_ARG_EXP_MASK, index,
+                                              s);
    }
 }
 
@@ -955,8 +903,8 @@ emit_ms_primitive(nir_builder *b, nir_def *index, nir_def *row, bool exports, bo
       nir_def *prim_exp_arg_ch1 = ms_prim_exp_arg_ch1(b, index, num_vtx, s);
       nir_def *prim_exp_arg_ch2 = ms_prim_exp_arg_ch2(b, outputs_mask, s);
 
-      nir_def *prim_exp_arg = prim_exp_arg_ch2 ?
-         nir_vec2(b, prim_exp_arg_ch1, prim_exp_arg_ch2) : prim_exp_arg_ch1;
+      nir_def *prim_exp_arg =
+         prim_exp_arg_ch2 ? nir_vec2(b, prim_exp_arg_ch1, prim_exp_arg_ch2) : prim_exp_arg_ch1;
 
       ac_nir_export_primitive(b, prim_exp_arg, row);
    }
@@ -969,15 +917,16 @@ emit_ms_primitive(nir_builder *b, nir_def *index, nir_def *row, bool exports, bo
 
       /* Also store special outputs to the attribute ring so PS can load them. */
       if (s->ac->has_attr_ring)
-         ms_emit_attribute_ring_output_stores(b, per_primitive_outputs & MS_PRIM_ARG_EXP_MASK, index, s);
+         ms_emit_attribute_ring_output_stores(b, per_primitive_outputs & MS_PRIM_ARG_EXP_MASK,
+                                              index, s);
    }
 }
 
 static void
-emit_ms_outputs(nir_builder *b, nir_def *invocation_index, nir_def *row_start,
-                nir_def *count, bool exports, bool parameters, uint64_t mask,
-                void (*cb)(nir_builder *, nir_def *, nir_def *, bool, bool,
-                           uint64_t, lower_ngg_ms_state *),
+emit_ms_outputs(nir_builder *b, nir_def *invocation_index, nir_def *row_start, nir_def *count,
+                bool exports, bool parameters, uint64_t mask,
+                void (*cb)(nir_builder *, nir_def *, nir_def *, bool, bool, uint64_t,
+                           lower_ngg_ms_state *),
                 lower_ngg_ms_state *s)
 {
    if (s->options->rasterizer_discard)
@@ -1004,10 +953,8 @@ emit_ms_outputs(nir_builder *b, nir_def *invocation_index, nir_def *row_start,
          cb(b, &index->def, &row->def, exports, parameters, mask, s);
 
          nir_block *body = nir_cursor_current_block(b->cursor);
-         nir_phi_instr_add_src(index, body,
-                               nir_iadd_imm(b, &index->def, s->hw_workgroup_size));
-         nir_phi_instr_add_src(row, body,
-                               nir_iadd_imm(b, &row->def, num_waves));
+         nir_phi_instr_add_src(index, body, nir_iadd_imm(b, &index->def, s->hw_workgroup_size));
+         nir_phi_instr_add_src(row, body, nir_iadd_imm(b, &row->def, num_waves));
 
          nir_instr_insert_before_cf_list(&row_loop->body, &row->instr);
          nir_instr_insert_before_cf_list(&row_loop->body, &index->instr);
@@ -1031,8 +978,9 @@ emit_ms_finale(nir_builder *b, lower_ngg_ms_state *s)
    b->cursor = nir_after_block(last_block);
 
    if (!s->options->rasterizer_discard) {
-      nir_barrier(b, .execution_scope=SCOPE_WORKGROUP, .memory_scope=SCOPE_WORKGROUP,
-                     .memory_semantics=NIR_MEMORY_ACQ_REL, .memory_modes=nir_var_shader_out | nir_var_mem_shared);
+      nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+                  .memory_semantics = NIR_MEMORY_ACQ_REL,
+                  .memory_modes = nir_var_shader_out | nir_var_mem_shared);
    }
 
    nir_def *num_prm;
@@ -1046,7 +994,8 @@ emit_ms_finale(nir_builder *b, lower_ngg_ms_state *s)
 
    nir_def *row_start = NULL;
    if (s->ac->gfx_level >= GFX11)
-      row_start = s->hw_workgroup_size <= s->wave_size ? nir_imm_int(b, 0) : nir_load_subgroup_id(b);
+      row_start =
+         s->hw_workgroup_size <= s->wave_size ? nir_imm_int(b, 0) : nir_load_subgroup_id(b);
 
    /* Load vertex/primitive attributes from shared memory and
     * emit store_output intrinsics for them.
@@ -1056,8 +1005,7 @@ emit_ms_finale(nir_builder *b, lower_ngg_ms_state *s)
     * current thread's vertex attributes in a way the HW can export.
     */
 
-   uint64_t per_vertex_outputs =
-      s->per_vertex_outputs & ~s->layout.attr_ring.vtx_attr.mask;
+   uint64_t per_vertex_outputs = s->per_vertex_outputs & ~s->layout.attr_ring.vtx_attr.mask;
    uint64_t per_primitive_outputs =
       s->per_primitive_outputs & ~s->layout.attr_ring.prm_attr.mask & ~SPECIAL_MS_OUT_MASK;
 
@@ -1069,8 +1017,7 @@ emit_ms_finale(nir_builder *b, lower_ngg_ms_state *s)
    }
 
    const bool has_special_param_exports =
-      (per_vertex_outputs & MS_VERT_ARG_EXP_MASK) ||
-      (per_primitive_outputs & MS_PRIM_ARG_EXP_MASK);
+      (per_vertex_outputs & MS_VERT_ARG_EXP_MASK) || (per_primitive_outputs & MS_PRIM_ARG_EXP_MASK);
    const bool wait_attr_ring = has_special_param_exports && s->ac->has_attr_ring_wait_bug;
 
    /* Export vertices. */
@@ -1091,22 +1038,19 @@ emit_ms_finale(nir_builder *b, lower_ngg_ms_state *s)
     */
    if (wait_attr_ring) {
       /* Wait for attribute stores to finish. */
-      nir_barrier(b, .execution_scope = SCOPE_SUBGROUP,
-                     .memory_scope = SCOPE_DEVICE,
-                     .memory_semantics = NIR_MEMORY_RELEASE,
-                     .memory_modes = nir_var_shader_out);
+      nir_barrier(b, .execution_scope = SCOPE_SUBGROUP, .memory_scope = SCOPE_DEVICE,
+                  .memory_semantics = NIR_MEMORY_RELEASE, .memory_modes = nir_var_shader_out);
 
       /* Position/primitive export only */
-      emit_ms_outputs(b, invocation_index, row_start, num_vtx, true, false,
-                      per_vertex_outputs, &emit_ms_vertex, s);
-      emit_ms_outputs(b, invocation_index, row_start, num_prm, true, false,
-                      per_primitive_outputs, &emit_ms_primitive, s);
+      emit_ms_outputs(b, invocation_index, row_start, num_vtx, true, false, per_vertex_outputs,
+                      &emit_ms_vertex, s);
+      emit_ms_outputs(b, invocation_index, row_start, num_prm, true, false, per_primitive_outputs,
+                      &emit_ms_primitive, s);
    }
 }
 
 static void
-handle_smaller_ms_api_workgroup(nir_builder *b,
-                                lower_ngg_ms_state *s)
+handle_smaller_ms_api_workgroup(nir_builder *b, lower_ngg_ms_state *s)
 {
    if (s->api_workgroup_size >= s->hw_workgroup_size)
       return;
@@ -1142,8 +1086,8 @@ handle_smaller_ms_api_workgroup(nir_builder *b,
    if (scan_barriers) {
       bool has_any_workgroup_barriers = false;
 
-      nir_foreach_block(block, b->impl) {
-         nir_foreach_instr_safe(instr, block) {
+      nir_foreach_block (block, b->impl) {
+         nir_foreach_instr_safe (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -1155,12 +1099,10 @@ handle_smaller_ms_api_workgroup(nir_builder *b,
              * In this case, we can change the barriers to subgroup scope
              * and avoid adding additional barriers.
              */
-            if (can_shrink_barriers &&
-                nir_intrinsic_execution_scope(intrin) == SCOPE_WORKGROUP) {
+            if (can_shrink_barriers && nir_intrinsic_execution_scope(intrin) == SCOPE_WORKGROUP) {
                nir_intrinsic_set_execution_scope(intrin, SCOPE_SUBGROUP);
             }
-            if (can_shrink_barriers &&
-                nir_intrinsic_memory_scope(intrin) == SCOPE_WORKGROUP) {
+            if (can_shrink_barriers && nir_intrinsic_memory_scope(intrin) == SCOPE_WORKGROUP) {
                nir_intrinsic_set_memory_scope(intrin, SCOPE_SUBGROUP);
             }
 
@@ -1174,8 +1116,7 @@ handle_smaller_ms_api_workgroup(nir_builder *b,
 
    /* Extract the full control flow of the shader. */
    nir_cf_list extracted;
-   nir_cf_extract(&extracted, nir_before_impl(b->impl),
-                  nir_after_cf_list(&b->impl->body));
+   nir_cf_extract(&extracted, nir_before_impl(b->impl), nir_after_cf_list(&b->impl->body));
    b->cursor = nir_before_impl(b->impl);
 
    /* Wrap the shader in an if to ensure that only the necessary amount of lanes run it. */
@@ -1190,10 +1131,9 @@ handle_smaller_ms_api_workgroup(nir_builder *b,
       }
       nir_pop_if(b, if_first_in_workgroup);
 
-      nir_barrier(b, .execution_scope = SCOPE_WORKGROUP,
-                            .memory_scope = SCOPE_WORKGROUP,
-                            .memory_semantics = NIR_MEMORY_ACQ_REL,
-                            .memory_modes = nir_var_shader_out | nir_var_mem_shared);
+      nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+                  .memory_semantics = NIR_MEMORY_ACQ_REL,
+                  .memory_modes = nir_var_shader_out | nir_var_mem_shared);
    }
 
    nir_def *has_api_ms_invocation = nir_ult_imm(b, invocation_index, s->api_workgroup_size);
@@ -1206,16 +1146,14 @@ handle_smaller_ms_api_workgroup(nir_builder *b,
          /* One invocation in each API wave decrements the number of API waves in flight. */
          nir_if *if_elected_again = nir_push_if(b, nir_elect(b, 1));
          {
-            nir_shared_atomic(b, 32, zero, nir_imm_int(b, -1u),
-                              .base = api_waves_in_flight_addr,
+            nir_shared_atomic(b, 32, zero, nir_imm_int(b, -1u), .base = api_waves_in_flight_addr,
                               .atomic_op = nir_atomic_op_iadd);
          }
          nir_pop_if(b, if_elected_again);
 
-         nir_barrier(b, .execution_scope = SCOPE_WORKGROUP,
-                               .memory_scope = SCOPE_WORKGROUP,
-                               .memory_semantics = NIR_MEMORY_ACQ_REL,
-                               .memory_modes = nir_var_shader_out | nir_var_mem_shared);
+         nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+                     .memory_semantics = NIR_MEMORY_ACQ_REL,
+                     .memory_modes = nir_var_shader_out | nir_var_mem_shared);
       }
 
       ms_invocation_query(b, invocation_index, s);
@@ -1237,10 +1175,9 @@ handle_smaller_ms_api_workgroup(nir_builder *b,
          {
             nir_loop *loop = nir_push_loop(b);
             {
-               nir_barrier(b, .execution_scope = SCOPE_WORKGROUP,
-                                     .memory_scope = SCOPE_WORKGROUP,
-                                     .memory_semantics = NIR_MEMORY_ACQ_REL,
-                                     .memory_modes = nir_var_shader_out | nir_var_mem_shared);
+               nir_barrier(b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+                           .memory_semantics = NIR_MEMORY_ACQ_REL,
+                           .memory_modes = nir_var_shader_out | nir_var_mem_shared);
 
                nir_def *loaded = nir_load_shared(b, 1, 32, zero, .base = api_waves_in_flight_addr);
                nir_break_if(b, nir_ieq_imm(b, loaded, 0));
@@ -1263,8 +1200,7 @@ ms_move_output(ms_out_part *from, ms_out_part *to)
 }
 
 static void
-ms_calculate_arrayed_output_layout(ms_out_mem_layout *l,
-                                   unsigned max_vertices,
+ms_calculate_arrayed_output_layout(ms_out_mem_layout *l, unsigned max_vertices,
                                    unsigned max_primitives)
 {
    uint32_t lds_vtx_attr_size = util_bitcount64(l->lds.vtx_attr.mask) * max_vertices * 16;
@@ -1288,8 +1224,7 @@ ms_calculate_output_layout(const struct ac_compiler_info *info, unsigned api_sha
    const uint64_t always_export_mask =
       VARYING_BIT_POS | VARYING_BIT_CULL_DIST0 | VARYING_BIT_CULL_DIST1 | VARYING_BIT_CLIP_DIST0 |
       VARYING_BIT_CLIP_DIST1 | VARYING_BIT_PSIZ | VARYING_BIT_VIEWPORT |
-      VARYING_BIT_PRIMITIVE_SHADING_RATE | VARYING_BIT_LAYER |
-      VARYING_BIT_PRIMITIVE_COUNT |
+      VARYING_BIT_PRIMITIVE_SHADING_RATE | VARYING_BIT_LAYER | VARYING_BIT_PRIMITIVE_COUNT |
       VARYING_BIT_PRIMITIVE_INDICES | VARYING_BIT_CULL_PRIMITIVE;
 
    const bool use_attr_ring = info->has_attr_ring;
@@ -1311,7 +1246,7 @@ ms_calculate_output_layout(const struct ac_compiler_info *info, unsigned api_sha
       cross_invocation_output_access & VARYING_BIT_CULL_PRIMITIVE;
 
    /* Shared memory used by the API shader. */
-   ms_out_mem_layout l = { .lds = { .total_size = api_shared_size } };
+   ms_out_mem_layout l = {.lds = {.total_size = api_shared_size}};
 
    /* Use attribute ring for all generic attributes (on GPUs with an attribute ring). */
    l.attr_ring.vtx_attr.mask = attr_ring_per_vertex_output_mask;
@@ -1379,8 +1314,7 @@ bool
 ac_nir_lower_ngg_mesh(nir_shader *shader, const ac_nir_lower_ngg_options *options,
                       bool *out_needs_scratch_ring)
 {
-   unsigned vertices_per_prim =
-      mesa_vertices_per_prim(shader->info.mesh.primitive_type);
+   unsigned vertices_per_prim = mesa_vertices_per_prim(shader->info.mesh.primitive_type);
 
    uint64_t per_vertex_outputs =
       shader->info.outputs_written & ~shader->info.per_primitive_outputs & ~SPECIAL_MS_OUT_MASK;
@@ -1390,9 +1324,9 @@ ac_nir_lower_ngg_mesh(nir_shader *shader, const ac_nir_lower_ngg_options *option
    /* Whether the shader uses CullPrimitiveEXT */
    bool uses_cull = shader->info.outputs_written & VARYING_BIT_CULL_PRIMITIVE;
    /* Can't handle indirect register addressing, pretend as if they were cross-invocation. */
-   uint64_t cross_invocation_access = shader->info.mesh.ms_cross_invocation_output_access |
-                                      (shader->info.outputs_read_indirectly |
-                                       shader->info.outputs_written_indirectly);
+   uint64_t cross_invocation_access =
+      shader->info.mesh.ms_cross_invocation_output_access |
+      (shader->info.outputs_read_indirectly | shader->info.outputs_written_indirectly);
 
    unsigned max_vertices = shader->info.mesh.max_vertices_out;
    unsigned max_primitives = shader->info.mesh.max_primitives_out;
@@ -1411,12 +1345,11 @@ ac_nir_lower_ngg_mesh(nir_shader *shader, const ac_nir_lower_ngg_options *option
     * Therefore, we must make sure that when the API workgroup size is smaller,
     * we don't run the API shader on more HW invocations than is necessary.
     */
-   unsigned api_workgroup_size = shader->info.workgroup_size[0] *
-                                 shader->info.workgroup_size[1] *
+   unsigned api_workgroup_size = shader->info.workgroup_size[0] * shader->info.workgroup_size[1] *
                                  shader->info.workgroup_size[2];
 
-   nir_custom_divergence_analysis(shader,
-      api_workgroup_size <= options->wave_size ? 0 : nir_divergence_across_subgroups);
+   nir_custom_divergence_analysis(
+      shader, api_workgroup_size <= options->wave_size ? 0 : nir_divergence_across_subgroups);
 
    bool fast_launch_2 = options->compiler_info->gfx_level >= GFX11;
 
@@ -1444,8 +1377,7 @@ ac_nir_lower_ngg_mesh(nir_shader *shader, const ac_nir_lower_ngg_options *option
    nir_function_impl *impl = nir_shader_get_entrypoint(shader);
    assert(impl);
 
-   state.vertex_count_var =
-      nir_local_variable_create(impl, glsl_uint_type(), "vertex_count_var");
+   state.vertex_count_var = nir_local_variable_create(impl, glsl_uint_type(), "vertex_count_var");
    state.primitive_count_var =
       nir_local_variable_create(impl, glsl_uint_type(), "primitive_count_var");
 
@@ -1483,7 +1415,6 @@ ac_nir_lower_ngg_mesh(nir_shader *shader, const ac_nir_lower_ngg_options *option
       };
       nir_lower_compute_system_values(shader, &csv_options);
    }
-
 
    return true;
 }

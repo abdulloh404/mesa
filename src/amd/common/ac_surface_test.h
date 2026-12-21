@@ -11,8 +11,8 @@
 #include "ac_gpu_info.h"
 #include "amdgfxregs.h"
 
-#include "amdgpu_devices.h"
 #include "ac_linux_drm.h"
+#include "amdgpu_devices.h"
 
 struct ac_surface_fake_device {
    const char *name;
@@ -53,9 +53,10 @@ static struct ac_surface_fake_device ac_surface_fake_devices[] = {
    {"gfx12", "gfx1201", 4, 4},
 };
 
-static const struct amdgpu_device *find_amdgpu_device(const char *name)
+static const struct amdgpu_device *
+find_amdgpu_device(const char *name)
 {
-   for (int i = 0;i < num_amdgpu_devices; i++) {
+   for (int i = 0; i < num_amdgpu_devices; i++) {
       if (strcmp(amdgpu_devices[i].name, name) == 0)
          return &amdgpu_devices[i];
    }
@@ -63,10 +64,11 @@ static const struct amdgpu_device *find_amdgpu_device(const char *name)
    return NULL;
 }
 
-static void get_radeon_info(struct radeon_info *info, const struct ac_surface_fake_device *hw)
+static void
+get_radeon_info(struct radeon_info *info, const struct ac_surface_fake_device *hw)
 {
    const struct amdgpu_device *dev = find_amdgpu_device(hw->device_name);
-   struct amdgpu_gpu_info gpu_info = { 0 };
+   struct amdgpu_gpu_info gpu_info = {0};
 
    /* Emulate ac_drm_read_mm_registers to read relevant fields. */
    gpu_info.gb_addr_cfg = dev->mmr_regs[2];
@@ -96,15 +98,11 @@ static void get_radeon_info(struct radeon_info *info, const struct ac_surface_fa
    ac_fill_tess_info(info);
    ac_fill_compiler_info(info, &dev->dev, false);
 
-   switch(info->gfx_level) {
+   switch (info->gfx_level) {
    case GFX9:
-      info->gb_addr_config = (info->gb_addr_config &
-                             C_0098F8_NUM_PIPES &
-                             C_0098F8_NUM_BANKS &
-                             C_0098F8_NUM_SHADER_ENGINES_GFX9 &
-                             C_0098F8_NUM_RB_PER_SE) |
-                             S_0098F8_NUM_PIPES(hw->pipes) |
-                             S_0098F8_NUM_BANKS(hw->banks_or_pkrs) |
+      info->gb_addr_config = (info->gb_addr_config & C_0098F8_NUM_PIPES & C_0098F8_NUM_BANKS &
+                              C_0098F8_NUM_SHADER_ENGINES_GFX9 & C_0098F8_NUM_RB_PER_SE) |
+                             S_0098F8_NUM_PIPES(hw->pipes) | S_0098F8_NUM_BANKS(hw->banks_or_pkrs) |
                              S_0098F8_NUM_SHADER_ENGINES_GFX9(hw->se) |
                              S_0098F8_NUM_RB_PER_SE(hw->rb_per_se);
       break;
@@ -112,11 +110,8 @@ static void get_radeon_info(struct radeon_info *info, const struct ac_surface_fa
    case GFX10_3:
    case GFX11:
    case GFX12:
-      info->gb_addr_config = (info->gb_addr_config &
-                             C_0098F8_NUM_PIPES &
-                             C_0098F8_NUM_PKRS) |
-                             S_0098F8_NUM_PIPES(hw->pipes) |
-                             S_0098F8_NUM_PKRS(hw->banks_or_pkrs);
+      info->gb_addr_config = (info->gb_addr_config & C_0098F8_NUM_PIPES & C_0098F8_NUM_PKRS) |
+                             S_0098F8_NUM_PIPES(hw->pipes) | S_0098F8_NUM_PKRS(hw->banks_or_pkrs);
       /* 1 packer implies 1 RB except gfx10 where the field is ignored. */
       info->max_render_backends = info->gfx_level == GFX10 || hw->banks_or_pkrs ? 2 : 1;
       break;

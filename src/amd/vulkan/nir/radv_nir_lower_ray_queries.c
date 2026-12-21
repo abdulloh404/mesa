@@ -40,10 +40,10 @@ radv_get_intersection_type()
 {
    glsl_struct_field fields[radv_ray_intersection_field_count];
 
-#define FIELD(field_name, field_type)                                                                                  \
-   fields[radv_ray_intersection_##field_name] = (glsl_struct_field){                                                   \
-      .type = field_type,                                                                                              \
-      .name = #field_name,                                                                                             \
+#define FIELD(field_name, field_type)                                                              \
+   fields[radv_ray_intersection_##field_name] = (glsl_struct_field){                               \
+      .type = field_type,                                                                          \
+      .name = #field_name,                                                                         \
    }
 
    FIELD(primitive_addr, glsl_uint64_t_type());
@@ -97,10 +97,10 @@ radv_get_ray_query_type()
 
    const glsl_type *intersection_type = radv_get_intersection_type();
 
-#define FIELD(field_name, field_type)                                                                                  \
-   fields[radv_ray_query_##field_name] = (glsl_struct_field){                                                          \
-      .type = field_type,                                                                                              \
-      .name = #field_name,                                                                                             \
+#define FIELD(field_name, field_type)                                                              \
+   fields[radv_ray_query_##field_name] = (glsl_struct_field){                                      \
+      .type = field_type,                                                                          \
+      .name = #field_name,                                                                         \
    }
 
    FIELD(root_bvh_base, glsl_uint64_t_type());
@@ -135,13 +135,14 @@ radv_get_ray_query_type()
 
 #define isec_deref(b, deref, field) nir_build_deref_struct(b, deref, radv_ray_intersection_##field)
 #define isec_load(b, deref, field)  nir_load_deref(b, isec_deref(b, deref, field))
-#define isec_store(b, deref, field, value)                                                                             \
+#define isec_store(b, deref, field, value)                                                         \
    nir_store_deref(b, isec_deref(b, deref, field), value, BITFIELD_MASK(value->num_components))
-#define isec_copy(b, dst, src, field) nir_copy_deref(b, isec_deref(b, dst, field), isec_deref(b, src, field))
+#define isec_copy(b, dst, src, field)                                                              \
+   nir_copy_deref(b, isec_deref(b, dst, field), isec_deref(b, src, field))
 
 #define rq_deref(b, deref, field) nir_build_deref_struct(b, deref, radv_ray_query_##field)
 #define rq_load(b, deref, field)  nir_load_deref(b, rq_deref(b, deref, field))
-#define rq_store(b, deref, field, value)                                                                               \
+#define rq_store(b, deref, field, value)                                                           \
    nir_store_deref(b, rq_deref(b, deref, field), value, BITFIELD_MASK(value->num_components))
 
 struct ray_query_vars {
@@ -156,28 +157,29 @@ struct ray_query_vars {
 };
 
 static void
-init_ray_query_vars(nir_shader *shader, const glsl_type *opaque_type, struct ray_query_vars *dst, const char *base_name,
-                    const struct radv_compiler_info *compiler_info)
+init_ray_query_vars(nir_shader *shader, const glsl_type *opaque_type, struct ray_query_vars *dst,
+                    const char *base_name, const struct radv_compiler_info *compiler_info)
 {
    memset(dst, 0, sizeof(*dst));
 
-   uint32_t workgroup_size =
-      shader->info.workgroup_size[0] * shader->info.workgroup_size[1] * shader->info.workgroup_size[2];
+   uint32_t workgroup_size = shader->info.workgroup_size[0] * shader->info.workgroup_size[1] *
+                             shader->info.workgroup_size[2];
    uint32_t shared_stack_entries = shader->info.ray_queries == 1 ? 16 : 8;
    /* ds_bvh_stack* instructions use a fixed stride of 32 dwords. */
    if (radv_use_bvh_stack_rtn(compiler_info))
       workgroup_size = align(workgroup_size, 32);
    uint32_t shared_stack_size = workgroup_size * shared_stack_entries * 4;
    uint32_t shared_offset = align(shader->info.shared_size, 4);
-   unsigned max_lds_size = ac_get_max_lds_size_per_wg(compiler_info->ac->gfx_level, shader->info.stage, false);
+   unsigned max_lds_size =
+      ac_get_max_lds_size_per_wg(compiler_info->ac->gfx_level, shader->info.stage, false);
 
    if (shader->info.stage != MESA_SHADER_COMPUTE || glsl_type_is_array(opaque_type) ||
        shared_offset + shared_stack_size > max_lds_size) {
       dst->stack_entries = MAX_SCRATCH_STACK_ENTRY_COUNT;
    } else {
       if (radv_use_bvh_stack_rtn(compiler_info)) {
-         /* The hardware ds_bvh_stack_rtn address can only encode a stack base up to 8191 dwords, or 16383 dwords on
-          * gfx12+.
+         /* The hardware ds_bvh_stack_rtn address can only encode a stack base up to 8191 dwords, or
+          * 16383 dwords on gfx12+.
           */
          uint32_t num_wave32_groups = workgroup_size / 32;
          uint32_t max_group_stack_base = (num_wave32_groups - 1) * 32 * shared_stack_entries;
@@ -202,7 +204,8 @@ lower_ray_query(nir_shader *shader, nir_variable *ray_query, struct hash_table *
 {
    struct ray_query_vars *vars = ralloc(ht, struct ray_query_vars);
 
-   init_ray_query_vars(shader, ray_query->type, vars, ray_query->name == NULL ? "" : ray_query->name, compiler_info);
+   init_ray_query_vars(shader, ray_query->type, vars,
+                       ray_query->name == NULL ? "" : ray_query->name, compiler_info);
 
    _mesa_hash_table_insert(ht, ray_query, vars);
 }
@@ -226,14 +229,15 @@ copy_candidate_to_closest(nir_builder *b, nir_deref_instr *rq)
 }
 
 static void
-insert_terminate_on_first_hit(nir_builder *b, nir_deref_instr *rq, const struct radv_ray_flags *ray_flags,
-                              bool break_on_terminate)
+insert_terminate_on_first_hit(nir_builder *b, nir_deref_instr *rq,
+                              const struct radv_ray_flags *ray_flags, bool break_on_terminate)
 {
    nir_def *terminate_on_first_hit;
    if (ray_flags)
       terminate_on_first_hit = ray_flags->terminate_on_first_hit;
    else
-      terminate_on_first_hit = nir_test_mask(b, rq_load(b, rq, flags), SpvRayFlagsTerminateOnFirstHitKHRMask);
+      terminate_on_first_hit =
+         nir_test_mask(b, rq_load(b, rq, flags), SpvRayFlagsTerminateOnFirstHitKHRMask);
 
    nir_push_if(b, terminate_on_first_hit);
    {
@@ -266,11 +270,15 @@ lower_rq_generate_intersection(nir_builder *b, nir_intrinsic_instr *instr, nir_d
    nir_pop_if(b, NULL);
 }
 
-enum rq_intersection_type { intersection_type_none, intersection_type_triangle, intersection_type_aabb };
+enum rq_intersection_type {
+   intersection_type_none,
+   intersection_type_triangle,
+   intersection_type_aabb
+};
 
 static void
-lower_rq_initialize(nir_builder *b, nir_intrinsic_instr *instr, struct ray_query_vars *vars, nir_deref_instr *rq,
-                    const struct radv_compiler_info *compiler_info)
+lower_rq_initialize(nir_builder *b, nir_intrinsic_instr *instr, struct ray_query_vars *vars,
+                    nir_deref_instr *rq, const struct radv_compiler_info *compiler_info)
 {
    nir_deref_instr *closest = rq_deref(b, rq, closest);
    nir_deref_instr *candidate = rq_deref(b, rq, candidate);
@@ -292,7 +300,8 @@ lower_rq_initialize(nir_builder *b, nir_intrinsic_instr *instr, struct ray_query
 
    nir_def *accel_struct = instr->src[1].ssa;
 
-   /* Make sure that instance data loads don't hang in case of a miss by setting a valid initial address. */
+   /* Make sure that instance data loads don't hang in case of a miss by setting a valid initial
+    * address. */
    isec_store(b, closest, instance_addr, accel_struct);
    isec_store(b, candidate, instance_addr, accel_struct);
 
@@ -302,9 +311,10 @@ lower_rq_initialize(nir_builder *b, nir_intrinsic_instr *instr, struct ray_query
    nir_def *bvh_offset = NULL;
    nir_push_if(b, accel_struct_non_null);
    {
-      bvh_offset =
-         nir_load_global(b, 1, 32, nir_iadd_imm(b, accel_struct, offsetof(struct radv_accel_struct_header, bvh_offset)),
-                         .access = ACCESS_NON_WRITEABLE);
+      bvh_offset = nir_load_global(
+         b, 1, 32,
+         nir_iadd_imm(b, accel_struct, offsetof(struct radv_accel_struct_header, bvh_offset)),
+         .access = ACCESS_NON_WRITEABLE);
    }
    nir_pop_if(b, NULL);
    bvh_offset = nir_if_phi(b, bvh_offset, zero);
@@ -318,10 +328,11 @@ lower_rq_initialize(nir_builder *b, nir_intrinsic_instr *instr, struct ray_query
    if (vars->shared_stack) {
       nir_def *stack_idx = nir_load_local_invocation_index(b);
       if (vars->use_bvh_stack_rtn) {
-         uint32_t workgroup_size =
-            b->shader->info.workgroup_size[0] * b->shader->info.workgroup_size[1] * b->shader->info.workgroup_size[2];
-         nir_def *addr = radv_build_bvh_stack_rtn_addr(b, stack_idx, compiler_info, workgroup_size, vars->shared_base,
-                                                       vars->stack_entries);
+         uint32_t workgroup_size = b->shader->info.workgroup_size[0] *
+                                   b->shader->info.workgroup_size[1] *
+                                   b->shader->info.workgroup_size[2];
+         nir_def *addr = radv_build_bvh_stack_rtn_addr(b, stack_idx, compiler_info, workgroup_size,
+                                                       vars->shared_base, vars->stack_entries);
          rq_store(b, rq, trav_stack, addr);
          rq_store(b, rq, trav_stack_low_watermark, addr);
       } else {
@@ -349,8 +360,8 @@ lower_rq_initialize(nir_builder *b, nir_intrinsic_instr *instr, struct ray_query
 }
 
 static nir_def *
-lower_rq_load(const struct radv_compiler_info *compiler_info, nir_builder *b, nir_intrinsic_instr *instr,
-              nir_deref_instr *rq)
+lower_rq_load(const struct radv_compiler_info *compiler_info, nir_builder *b,
+              nir_intrinsic_instr *instr, nir_deref_instr *rq)
 {
    bool committed = nir_intrinsic_committed(instr);
 
@@ -366,8 +377,9 @@ lower_rq_load(const struct radv_compiler_info *compiler_info, nir_builder *b, ni
    case nir_ray_query_value_intersection_barycentrics:
       return isec_load(b, intersection, barycentrics);
    case nir_ray_query_value_intersection_candidate_aabb_opaque:
-      return nir_iand(b, isec_load(b, candidate, opaque),
-                      nir_ieq_imm(b, isec_load(b, candidate, intersection_type), intersection_type_aabb));
+      return nir_iand(
+         b, isec_load(b, candidate, opaque),
+         nir_ieq_imm(b, isec_load(b, candidate, intersection_type), intersection_type_aabb));
    case nir_ray_query_value_intersection_front_face:
       return isec_load(b, intersection, frontface);
    case nir_ray_query_value_intersection_geometry_index:
@@ -391,8 +403,8 @@ lower_rq_load(const struct radv_compiler_info *compiler_info, nir_builder *b, ni
    case nir_ray_query_value_intersection_object_to_world: {
       nir_def *otw_matrix[3];
       radv_load_otw_matrix(compiler_info, b, isec_load(b, intersection, instance_addr), otw_matrix);
-      return nir_vec3(b, nir_channel(b, otw_matrix[0], column), nir_channel(b, otw_matrix[1], column),
-                      nir_channel(b, otw_matrix[2], column));
+      return nir_vec3(b, nir_channel(b, otw_matrix[0], column),
+                      nir_channel(b, otw_matrix[1], column), nir_channel(b, otw_matrix[2], column));
    }
    case nir_ray_query_value_intersection_primitive_index:
       return isec_load(b, intersection, primitive_id);
@@ -423,7 +435,8 @@ lower_rq_load(const struct radv_compiler_info *compiler_info, nir_builder *b, ni
       return rq_load(b, rq, origin);
    case nir_ray_query_value_intersection_triangle_vertex_positions: {
       nir_def *primitive_addr = isec_load(b, intersection, primitive_addr);
-      return radv_load_vertex_position(compiler_info, b, primitive_addr, nir_intrinsic_column(instr));
+      return radv_load_vertex_position(compiler_info, b, primitive_addr,
+                                       nir_intrinsic_column(instr));
    }
    default:
       UNREACHABLE("Invalid nir_ray_query_value!");
@@ -459,7 +472,8 @@ handle_candidate_aabb(nir_builder *b, struct radv_leaf_intersection *intersectio
 
 static void
 handle_candidate_triangle(nir_builder *b, struct radv_triangle_intersection *intersection,
-                          const struct radv_ray_traversal_args *args, const struct radv_ray_flags *ray_flags)
+                          const struct radv_ray_traversal_args *args,
+                          const struct radv_ray_flags *ray_flags)
 {
    struct traversal_data *data = args->data;
 
@@ -490,7 +504,8 @@ handle_candidate_triangle(nir_builder *b, struct radv_triangle_intersection *int
 }
 
 static void
-store_stack_entry(nir_builder *b, nir_def *index, nir_def *value, const struct radv_ray_traversal_args *args)
+store_stack_entry(nir_builder *b, nir_def *index, nir_def *value,
+                  const struct radv_ray_traversal_args *args)
 {
    struct traversal_data *data = args->data;
 
@@ -512,8 +527,8 @@ load_stack_entry(nir_builder *b, nir_def *index, const struct radv_ray_traversal
 }
 
 static nir_def *
-lower_rq_proceed(nir_builder *b, nir_intrinsic_instr *instr, struct ray_query_vars *vars, nir_deref_instr *rq,
-                 const struct radv_compiler_info *compiler_info)
+lower_rq_proceed(nir_builder *b, nir_intrinsic_instr *instr, struct ray_query_vars *vars,
+                 nir_deref_instr *rq, const struct radv_compiler_info *compiler_info)
 {
    nir_deref_instr *closest = rq_deref(b, rq, closest);
    nir_deref_instr *candidate = rq_deref(b, rq, candidate);
@@ -531,7 +546,8 @@ lower_rq_proceed(nir_builder *b, nir_intrinsic_instr *instr, struct ray_query_va
       tmin_zero = nir_src_is_const(tmin) && nir_src_as_float(tmin) == 0.0;
    }
 
-   nir_variable *inv_dir = nir_local_variable_create(b->impl, glsl_vector_type(GLSL_TYPE_FLOAT, 3), "inv_dir");
+   nir_variable *inv_dir =
+      nir_local_variable_create(b->impl, glsl_vector_type(GLSL_TYPE_FLOAT, 3), "inv_dir");
    nir_store_var(b, inv_dir, nir_frcp(b, rq_load(b, rq, trav_direction)), 0x7);
 
    struct radv_ray_traversal_vars trav_vars = {
@@ -583,8 +599,9 @@ lower_rq_proceed(nir_builder *b, nir_intrinsic_instr *instr, struct ray_query_va
       if (args.use_bvh_stack_rtn) {
          args.stack_stride = 1;
       } else {
-         uint32_t workgroup_size =
-            b->shader->info.workgroup_size[0] * b->shader->info.workgroup_size[1] * b->shader->info.workgroup_size[2];
+         uint32_t workgroup_size = b->shader->info.workgroup_size[0] *
+                                   b->shader->info.workgroup_size[1] *
+                                   b->shader->info.workgroup_size[2];
          args.stack_stride = workgroup_size * 4;
       }
    } else {
@@ -619,12 +636,14 @@ radv_lower_opaque_ray_query_deref(nir_builder *b, nir_deref_instr *opaque_deref,
    if (opaque_deref->deref_type != nir_deref_type_array)
       return nir_build_deref_var(b, var);
 
-   nir_deref_instr *outer_deref = radv_lower_opaque_ray_query_deref(b, nir_deref_instr_parent(opaque_deref), var);
+   nir_deref_instr *outer_deref =
+      radv_lower_opaque_ray_query_deref(b, nir_deref_instr_parent(opaque_deref), var);
    return nir_build_deref_array(b, outer_deref, opaque_deref->arr.index.ssa);
 }
 
 bool
-radv_nir_lower_ray_queries(struct nir_shader *shader, const struct radv_compiler_info *compiler_info)
+radv_nir_lower_ray_queries(struct nir_shader *shader,
+                           const struct radv_compiler_info *compiler_info)
 {
    bool progress = false;
    struct hash_table *query_ht = _mesa_pointer_hash_table_create(NULL);
@@ -663,12 +682,14 @@ radv_nir_lower_ray_queries(struct nir_shader *shader, const struct radv_compiler
             nir_deref_instr *ray_query_deref = nir_def_as_deref(intrinsic->src[0].ssa);
 
             struct ray_query_vars *vars =
-               (struct ray_query_vars *)_mesa_hash_table_search(query_ht, nir_deref_instr_get_variable(ray_query_deref))
+               (struct ray_query_vars *)_mesa_hash_table_search(
+                  query_ht, nir_deref_instr_get_variable(ray_query_deref))
                   ->data;
 
             builder.cursor = nir_before_instr(instr);
 
-            nir_deref_instr *rq = radv_lower_opaque_ray_query_deref(&builder, ray_query_deref, vars->var);
+            nir_deref_instr *rq =
+               radv_lower_opaque_ray_query_deref(&builder, ray_query_deref, vars->var);
 
             nir_def *new_dest = NULL;
 

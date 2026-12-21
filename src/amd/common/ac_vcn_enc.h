@@ -31,219 +31,219 @@
 #include <stdint.h>
 #include "amd_family.h"
 
-#define RENCODE_IB_OP_INITIALIZE                                                    0x01000001
-#define RENCODE_IB_OP_CLOSE_SESSION                                                 0x01000002
-#define RENCODE_IB_OP_ENCODE                                                        0x01000003
-#define RENCODE_IB_OP_INIT_RC                                                       0x01000004
-#define RENCODE_IB_OP_INIT_RC_VBV_BUFFER_LEVEL                                      0x01000005
-#define RENCODE_IB_OP_SET_SPEED_ENCODING_MODE                                       0x01000006
-#define RENCODE_IB_OP_SET_BALANCE_ENCODING_MODE                                     0x01000007
-#define RENCODE_IB_OP_SET_QUALITY_ENCODING_MODE                                     0x01000008
-#define RENCODE_IB_OP_SET_HIGH_QUALITY_ENCODING_MODE                                0x01000009
+#define RENCODE_IB_OP_INITIALIZE                     0x01000001
+#define RENCODE_IB_OP_CLOSE_SESSION                  0x01000002
+#define RENCODE_IB_OP_ENCODE                         0x01000003
+#define RENCODE_IB_OP_INIT_RC                        0x01000004
+#define RENCODE_IB_OP_INIT_RC_VBV_BUFFER_LEVEL       0x01000005
+#define RENCODE_IB_OP_SET_SPEED_ENCODING_MODE        0x01000006
+#define RENCODE_IB_OP_SET_BALANCE_ENCODING_MODE      0x01000007
+#define RENCODE_IB_OP_SET_QUALITY_ENCODING_MODE      0x01000008
+#define RENCODE_IB_OP_SET_HIGH_QUALITY_ENCODING_MODE 0x01000009
 
-#define RENCODE_IF_MAJOR_VERSION_MASK                                               0xFFFF0000
-#define RENCODE_IF_MAJOR_VERSION_SHIFT                                              16
-#define RENCODE_IF_MINOR_VERSION_MASK                                               0x0000FFFF
-#define RENCODE_IF_MINOR_VERSION_SHIFT                                              0
+#define RENCODE_IF_MAJOR_VERSION_MASK  0xFFFF0000
+#define RENCODE_IF_MAJOR_VERSION_SHIFT 16
+#define RENCODE_IF_MINOR_VERSION_MASK  0x0000FFFF
+#define RENCODE_IF_MINOR_VERSION_SHIFT 0
 
-#define RENCODE_ENGINE_TYPE_ENCODE                                                  1
+#define RENCODE_ENGINE_TYPE_ENCODE 1
 
-#define RENCODE_ENCODE_STANDARD_HEVC                                                0
-#define RENCODE_ENCODE_STANDARD_H264                                                1
-#define RENCODE_ENCODE_STANDARD_AV1                                                 2
+#define RENCODE_ENCODE_STANDARD_HEVC 0
+#define RENCODE_ENCODE_STANDARD_H264 1
+#define RENCODE_ENCODE_STANDARD_AV1  2
 
-#define RENCODE_PREENCODE_MODE_NONE                                                 0x00000000
-#define RENCODE_PREENCODE_MODE_1X                                                   0x00000001
-#define RENCODE_PREENCODE_MODE_2X                                                   0x00000002
-#define RENCODE_PREENCODE_MODE_4X                                                   0x00000004
+#define RENCODE_PREENCODE_MODE_NONE 0x00000000
+#define RENCODE_PREENCODE_MODE_1X   0x00000001
+#define RENCODE_PREENCODE_MODE_2X   0x00000002
+#define RENCODE_PREENCODE_MODE_4X   0x00000004
 
-#define RENCODE_VBAQ_NONE                                                           0x00000000
-#define RENCODE_VBAQ_AUTO                                                           0x00000001
+#define RENCODE_VBAQ_NONE 0x00000000
+#define RENCODE_VBAQ_AUTO 0x00000001
 
-#define RENCODE_PRESET_MODE_SPEED                                                   0x00000000
-#define RENCODE_PRESET_MODE_BALANCE                                                 0x00000001
-#define RENCODE_PRESET_MODE_QUALITY                                                 0x00000002
-#define RENCODE_PRESET_MODE_HIGH_QUALITY                                            0x00000003
+#define RENCODE_PRESET_MODE_SPEED        0x00000000
+#define RENCODE_PRESET_MODE_BALANCE      0x00000001
+#define RENCODE_PRESET_MODE_QUALITY      0x00000002
+#define RENCODE_PRESET_MODE_HIGH_QUALITY 0x00000003
 
-#define RENCODE_H264_SLICE_CONTROL_MODE_FIXED_MBS                                   0x00000000
-#define RENCODE_H264_SLICE_CONTROL_MODE_FIXED_BITS                                  0x00000001
-#define RENCODE_H264_SLICE_CONTROL_MODE_VARIABLE_MBS                                0x00000002
+#define RENCODE_H264_SLICE_CONTROL_MODE_FIXED_MBS    0x00000000
+#define RENCODE_H264_SLICE_CONTROL_MODE_FIXED_BITS   0x00000001
+#define RENCODE_H264_SLICE_CONTROL_MODE_VARIABLE_MBS 0x00000002
 
-#define RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_CTBS                                  0x00000000
-#define RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_BITS                                  0x00000001
-#define RENCODE_HEVC_SLICE_CONTROL_MODE_VARIABLE_CTBS                               0x00000002
+#define RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_CTBS    0x00000000
+#define RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_BITS    0x00000001
+#define RENCODE_HEVC_SLICE_CONTROL_MODE_VARIABLE_CTBS 0x00000002
 
-#define RENCODE_RATE_CONTROL_METHOD_NONE                                            0x00000000
-#define RENCODE_RATE_CONTROL_METHOD_LATENCY_CONSTRAINED_VBR                         0x00000001
-#define RENCODE_RATE_CONTROL_METHOD_PEAK_CONSTRAINED_VBR                            0x00000002
-#define RENCODE_RATE_CONTROL_METHOD_CBR                                             0x00000003
-#define RENCODE_RATE_CONTROL_METHOD_QUALITY_VBR                                     0x00000004
+#define RENCODE_RATE_CONTROL_METHOD_NONE                    0x00000000
+#define RENCODE_RATE_CONTROL_METHOD_LATENCY_CONSTRAINED_VBR 0x00000001
+#define RENCODE_RATE_CONTROL_METHOD_PEAK_CONSTRAINED_VBR    0x00000002
+#define RENCODE_RATE_CONTROL_METHOD_CBR                     0x00000003
+#define RENCODE_RATE_CONTROL_METHOD_QUALITY_VBR             0x00000004
 
-#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_AUD                                         0x00000000
-#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_VPS                                         0x00000001
-#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_SPS                                         0x00000002
-#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_PPS                                         0x00000003
-#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_PREFIX                                      0x00000004
-#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_END_OF_SEQUENCE                             0x00000005
-#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_SEI                                         0x00000006
+#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_AUD             0x00000000
+#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_VPS             0x00000001
+#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_SPS             0x00000002
+#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_PPS             0x00000003
+#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_PREFIX          0x00000004
+#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_END_OF_SEQUENCE 0x00000005
+#define RENCODE_DIRECT_OUTPUT_NALU_TYPE_SEI             0x00000006
 
-#define RENCODE_SLICE_HEADER_TEMPLATE_MAX_TEMPLATE_SIZE_IN_DWORDS                   16
-#define RENCODE_SLICE_HEADER_TEMPLATE_MAX_NUM_INSTRUCTIONS                          16
+#define RENCODE_SLICE_HEADER_TEMPLATE_MAX_TEMPLATE_SIZE_IN_DWORDS 16
+#define RENCODE_SLICE_HEADER_TEMPLATE_MAX_NUM_INSTRUCTIONS        16
 
-#define RENCODE_HEADER_INSTRUCTION_END                                              0x00000000
-#define RENCODE_HEADER_INSTRUCTION_COPY                                             0x00000001
+#define RENCODE_HEADER_INSTRUCTION_END  0x00000000
+#define RENCODE_HEADER_INSTRUCTION_COPY 0x00000001
 
-#define RENCODE_HEVC_HEADER_INSTRUCTION_DEPENDENT_SLICE_END                         0x00010000
-#define RENCODE_HEVC_HEADER_INSTRUCTION_FIRST_SLICE                                 0x00010001
-#define RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_SEGMENT                               0x00010002
-#define RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_QP_DELTA                              0x00010003
-#define RENCODE_HEVC_HEADER_INSTRUCTION_SAO_ENABLE                                  0x00010004
-#define RENCODE_HEVC_HEADER_INSTRUCTION_LOOP_FILTER_ACROSS_SLICES_ENABLE            0x00010005
-#define RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_SEGMENT_ADDRESS                       0x00010006
-#define RENCODE_HEVC_HEADER_INSTRUCTION_DEPENDENT_SLICE_SEGMENT_FLAG                0x00010007
+#define RENCODE_HEVC_HEADER_INSTRUCTION_DEPENDENT_SLICE_END              0x00010000
+#define RENCODE_HEVC_HEADER_INSTRUCTION_FIRST_SLICE                      0x00010001
+#define RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_SEGMENT                    0x00010002
+#define RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_QP_DELTA                   0x00010003
+#define RENCODE_HEVC_HEADER_INSTRUCTION_SAO_ENABLE                       0x00010004
+#define RENCODE_HEVC_HEADER_INSTRUCTION_LOOP_FILTER_ACROSS_SLICES_ENABLE 0x00010005
+#define RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_SEGMENT_ADDRESS            0x00010006
+#define RENCODE_HEVC_HEADER_INSTRUCTION_DEPENDENT_SLICE_SEGMENT_FLAG     0x00010007
 
-#define RENCODE_H264_HEADER_INSTRUCTION_FIRST_MB                                    0x00020000
-#define RENCODE_H264_HEADER_INSTRUCTION_SLICE_QP_DELTA                              0x00020001
+#define RENCODE_H264_HEADER_INSTRUCTION_FIRST_MB       0x00020000
+#define RENCODE_H264_HEADER_INSTRUCTION_SLICE_QP_DELTA 0x00020001
 
-#define RENCODE_HEVC_SEI_TYPE_MDCV                                                  137
-#define RENCODE_HEVC_SEI_TYPE_CLL                                                   144
+#define RENCODE_HEVC_SEI_TYPE_MDCV 137
+#define RENCODE_HEVC_SEI_TYPE_CLL  144
 
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_START                                 0x00000002
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_SIZE                                  0x00000003
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_END                                   0x00000004
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_END                                       RENCODE_HEADER_INSTRUCTION_END
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_COPY                                      RENCODE_HEADER_INSTRUCTION_COPY
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_ALLOW_HIGH_PRECISION_MV                   0x00000005
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_LF_PARAMS                           0x00000006
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_READ_INTERPOLATION_FILTER                 0x00000007
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_LOOP_FILTER_PARAMS                        0x00000008
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_Q_PARAMS                            0x0000000b
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_CDEF_PARAMS                               0x0000000c
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_READ_TX_MODE                              0x0000000d
-#define RENCODE_AV1_BITSTREAM_INSTRUCTION_TILE_GROUP_OBU                            0x0000000e
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_START                 0x00000002
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_SIZE                  0x00000003
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_END                   0x00000004
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_END                       RENCODE_HEADER_INSTRUCTION_END
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_COPY                      RENCODE_HEADER_INSTRUCTION_COPY
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_ALLOW_HIGH_PRECISION_MV   0x00000005
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_LF_PARAMS           0x00000006
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_READ_INTERPOLATION_FILTER 0x00000007
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_LOOP_FILTER_PARAMS        0x00000008
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_Q_PARAMS            0x0000000b
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_CDEF_PARAMS               0x0000000c
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_READ_TX_MODE              0x0000000d
+#define RENCODE_AV1_BITSTREAM_INSTRUCTION_TILE_GROUP_OBU            0x0000000e
 
-#define RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_TILE_INFO                              0x00000009
-#define RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_QUANTIZATION_PARAMS                    0x0000000a
+#define RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_TILE_INFO           0x00000009
+#define RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_QUANTIZATION_PARAMS 0x0000000a
 
-#define RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_CONTEXT_UPDATE_TILE_ID                 0x00000009
-#define RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_BASE_Q_IDX                             0x0000000a
+#define RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_CONTEXT_UPDATE_TILE_ID 0x00000009
+#define RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_BASE_Q_IDX             0x0000000a
 
-#define RENCODE_OBU_START_TYPE_FRAME                                                1
-#define RENCODE_OBU_START_TYPE_FRAME_HEADER                                         2
-#define RENCODE_OBU_START_TYPE_TILE_GROUP                                           3
+#define RENCODE_OBU_START_TYPE_FRAME        1
+#define RENCODE_OBU_START_TYPE_FRAME_HEADER 2
+#define RENCODE_OBU_START_TYPE_TILE_GROUP   3
 
-#define RENCODE_OBU_TYPE_SEQUENCE_HEADER                                            1
-#define RENCODE_OBU_TYPE_TEMPORAL_DELIMITER                                         2
-#define RENCODE_OBU_TYPE_FRAME_HEADER                                               3
-#define RENCODE_OBU_TYPE_TILE_GROUP                                                 4
-#define RENCODE_OBU_TYPE_METADATA                                                   5
-#define RENCODE_OBU_TYPE_FRAME                                                      6
-#define RENCODE_OBU_TYPE_REDUNDANT_FRAME_HEADER                                     7
-#define RENCODE_OBU_TYPE_TILE_LIST                                                  8
-#define RENCODE_OBU_TYPE_PADDING                                                    15
+#define RENCODE_OBU_TYPE_SEQUENCE_HEADER        1
+#define RENCODE_OBU_TYPE_TEMPORAL_DELIMITER     2
+#define RENCODE_OBU_TYPE_FRAME_HEADER           3
+#define RENCODE_OBU_TYPE_TILE_GROUP             4
+#define RENCODE_OBU_TYPE_METADATA               5
+#define RENCODE_OBU_TYPE_FRAME                  6
+#define RENCODE_OBU_TYPE_REDUNDANT_FRAME_HEADER 7
+#define RENCODE_OBU_TYPE_TILE_LIST              8
+#define RENCODE_OBU_TYPE_PADDING                15
 
-#define RENCODE_METADATA_TYPE_HDR_CLL                                               1
-#define RENCODE_METADATA_TYPE_HDR_MDCV                                              2
-#define RENCODE_METADATA_TYPE_ITUT_T35                                              4
-#define RENCODE_METADATA_TYPE_TIMECODE                                              5
+#define RENCODE_METADATA_TYPE_HDR_CLL  1
+#define RENCODE_METADATA_TYPE_HDR_MDCV 2
+#define RENCODE_METADATA_TYPE_ITUT_T35 4
+#define RENCODE_METADATA_TYPE_TIMECODE 5
 
-#define RENCODE_AV1_MV_PRECISION_ALLOW_HIGH_PRECISION                               0x00
-#define RENCODE_AV1_MV_PRECISION_DISALLOW_HIGH_PRECISION                            0x10
-#define RENCODE_AV1_MV_PRECISION_FORCE_INTEGER_MV                                   0x30
+#define RENCODE_AV1_MV_PRECISION_ALLOW_HIGH_PRECISION    0x00
+#define RENCODE_AV1_MV_PRECISION_DISALLOW_HIGH_PRECISION 0x10
+#define RENCODE_AV1_MV_PRECISION_FORCE_INTEGER_MV        0x30
 
-#define RENCODE_AV1_CDEF_MODE_DISABLE                                               0
-#define RENCODE_AV1_CDEF_MODE_ENABLE                                                1
+#define RENCODE_AV1_CDEF_MODE_DISABLE 0
+#define RENCODE_AV1_CDEF_MODE_ENABLE  1
 
-#define RENCODE_AV1_NUM_REF_FRAMES                                                  8
-#define RENCODE_AV1_REFS_PER_FRAME                                                  7
-#define RENCODE_AV1_SDB_FRAME_CONTEXT_SIZE                                          947200
-#define RENCODE_AV1_FRAME_CONTEXT_CDF_TABLE_SIZE                                    22528
-#define RENCODE_AV1_CDEF_ALGORITHM_FRAME_CONTEXT_SIZE                               (64 * 8 * 3)
-#define RENCODE_AV1_CDEF_MAX_NUM                                                    8
-#define RENCODE_MAX_METADATA_BUFFER_SIZE_PER_FRAME                                  1024
-#define RENCODE_AV1_MAX_TILE_COLS                                                   64
-#define RENCODE_AV1_MAX_TILE_ROWS                                                   64
-#define RENCODE_AV1_MAX_TILE_AREA                                                   (4096 * 2304)
-#define RENCODE_AV1_MAX_TILE_WIDTH                                                  4096
-#define RENCODE_AV1_MAX_TILE_HEIGHT                                                 4096
-#define RENCODE_INVALID_COLOC_OFFSET                                                0XFFFFFFFF
+#define RENCODE_AV1_NUM_REF_FRAMES                    8
+#define RENCODE_AV1_REFS_PER_FRAME                    7
+#define RENCODE_AV1_SDB_FRAME_CONTEXT_SIZE            947200
+#define RENCODE_AV1_FRAME_CONTEXT_CDF_TABLE_SIZE      22528
+#define RENCODE_AV1_CDEF_ALGORITHM_FRAME_CONTEXT_SIZE (64 * 8 * 3)
+#define RENCODE_AV1_CDEF_MAX_NUM                      8
+#define RENCODE_MAX_METADATA_BUFFER_SIZE_PER_FRAME    1024
+#define RENCODE_AV1_MAX_TILE_COLS                     64
+#define RENCODE_AV1_MAX_TILE_ROWS                     64
+#define RENCODE_AV1_MAX_TILE_AREA                     (4096 * 2304)
+#define RENCODE_AV1_MAX_TILE_WIDTH                    4096
+#define RENCODE_AV1_MAX_TILE_HEIGHT                   4096
+#define RENCODE_INVALID_COLOC_OFFSET                  0XFFFFFFFF
 
-#define RENCODE_PICTURE_TYPE_B                                                      0
-#define RENCODE_PICTURE_TYPE_P                                                      1
-#define RENCODE_PICTURE_TYPE_I                                                      2
-#define RENCODE_PICTURE_TYPE_P_SKIP                                                 3
+#define RENCODE_PICTURE_TYPE_B      0
+#define RENCODE_PICTURE_TYPE_P      1
+#define RENCODE_PICTURE_TYPE_I      2
+#define RENCODE_PICTURE_TYPE_P_SKIP 3
 
-#define RENCODE_INPUT_SWIZZLE_MODE_LINEAR                                           0
-#define RENCODE_INPUT_SWIZZLE_MODE_256B_S                                           1
-#define RENCODE_INPUT_SWIZZLE_MODE_4kB_S                                            5
-#define RENCODE_INPUT_SWIZZLE_MODE_64kB_S                                           9
+#define RENCODE_INPUT_SWIZZLE_MODE_LINEAR 0
+#define RENCODE_INPUT_SWIZZLE_MODE_256B_S 1
+#define RENCODE_INPUT_SWIZZLE_MODE_4kB_S  5
+#define RENCODE_INPUT_SWIZZLE_MODE_64kB_S 9
 
-#define RENCODE_H264_PICTURE_STRUCTURE_FRAME                                        0
-#define RENCODE_H264_PICTURE_STRUCTURE_TOP_FIELD                                    1
-#define RENCODE_H264_PICTURE_STRUCTURE_BOTTOM_FIELD                                 2
+#define RENCODE_H264_PICTURE_STRUCTURE_FRAME        0
+#define RENCODE_H264_PICTURE_STRUCTURE_TOP_FIELD    1
+#define RENCODE_H264_PICTURE_STRUCTURE_BOTTOM_FIELD 2
 
-#define RENCODE_H264_INTERLACING_MODE_PROGRESSIVE                                   0
-#define RENCODE_H264_INTERLACING_MODE_INTERLACED_STACKED                            1
-#define RENCODE_H264_INTERLACING_MODE_INTERLACED_INTERLEAVED                        2
+#define RENCODE_H264_INTERLACING_MODE_PROGRESSIVE            0
+#define RENCODE_H264_INTERLACING_MODE_INTERLACED_STACKED     1
+#define RENCODE_H264_INTERLACING_MODE_INTERLACED_INTERLEAVED 2
 
-#define RENCODE_H264_DISABLE_DEBLOCKING_FILTER_IDC_ENABLE                           0
-#define RENCODE_H264_DISABLE_DEBLOCKING_FILTER_IDC_DISABLE                          1
-#define RENCODE_H264_DISABLE_DEBLOCKING_FILTER_IDC_DISABLE_ACROSS_SLICE_BOUNDARY    2
+#define RENCODE_H264_DISABLE_DEBLOCKING_FILTER_IDC_ENABLE                        0
+#define RENCODE_H264_DISABLE_DEBLOCKING_FILTER_IDC_DISABLE                       1
+#define RENCODE_H264_DISABLE_DEBLOCKING_FILTER_IDC_DISABLE_ACROSS_SLICE_BOUNDARY 2
 
-#define RENCODE_INTRA_REFRESH_MODE_NONE                                             0
-#define RENCODE_INTRA_REFRESH_MODE_CTB_MB_ROWS                                      1
-#define RENCODE_INTRA_REFRESH_MODE_CTB_MB_COLUMNS                                   2
+#define RENCODE_INTRA_REFRESH_MODE_NONE           0
+#define RENCODE_INTRA_REFRESH_MODE_CTB_MB_ROWS    1
+#define RENCODE_INTRA_REFRESH_MODE_CTB_MB_COLUMNS 2
 
-#define RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES                                      34
+#define RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES 34
 
-#define RENCODE_REC_SWIZZLE_MODE_LINEAR                                             0
-#define RENCODE_REC_SWIZZLE_MODE_256B_S                                             1
-#define RENCODE_REC_SWIZZLE_MODE_256B_D                                             2
-#define RENCODE_REC_SWIZZLE_MODE_8x8_1D_THIN_12_24BPP                               0x10000001
-#define RENCODE_REC_SWIZZLE_MODE_8x8_1D_THIN_12_24BPP_VCN4                          0x10000000
-#define RENCODE_REC_SWIZZLE_MODE_256B_D_GFX12                                       1
+#define RENCODE_REC_SWIZZLE_MODE_LINEAR                    0
+#define RENCODE_REC_SWIZZLE_MODE_256B_S                    1
+#define RENCODE_REC_SWIZZLE_MODE_256B_D                    2
+#define RENCODE_REC_SWIZZLE_MODE_8x8_1D_THIN_12_24BPP      0x10000001
+#define RENCODE_REC_SWIZZLE_MODE_8x8_1D_THIN_12_24BPP_VCN4 0x10000000
+#define RENCODE_REC_SWIZZLE_MODE_256B_D_GFX12              1
 
-#define RENCODE_VIDEO_BITSTREAM_BUFFER_MODE_LINEAR                                  0
-#define RENCODE_VIDEO_BITSTREAM_BUFFER_MODE_CIRCULAR                                1
+#define RENCODE_VIDEO_BITSTREAM_BUFFER_MODE_LINEAR   0
+#define RENCODE_VIDEO_BITSTREAM_BUFFER_MODE_CIRCULAR 1
 
-#define RENCODE_FEEDBACK_BUFFER_MODE_LINEAR                                         0
-#define RENCODE_FEEDBACK_BUFFER_MODE_CIRCULAR                                       1
+#define RENCODE_FEEDBACK_BUFFER_MODE_LINEAR   0
+#define RENCODE_FEEDBACK_BUFFER_MODE_CIRCULAR 1
 
-#define RENCODE_STATISTICS_TYPE_NONE                                                0
-#define RENCODE_STATISTICS_TYPE_0                                                   1
+#define RENCODE_STATISTICS_TYPE_NONE 0
+#define RENCODE_STATISTICS_TYPE_0    1
 
-#define RENCODE_MAX_NUM_TEMPORAL_LAYERS                                             4
+#define RENCODE_MAX_NUM_TEMPORAL_LAYERS 4
 
-#define PIPE_AV1_ENC_SB_SIZE                                                        64
-#define PIPE_H265_ENC_CTB_SIZE                                                      64
-#define PIPE_H264_MB_SIZE                                                           16
+#define PIPE_AV1_ENC_SB_SIZE   64
+#define PIPE_H265_ENC_CTB_SIZE 64
+#define PIPE_H264_MB_SIZE      16
 
-#define RENCODE_COLOR_VOLUME_G22_BT709                                              0
-#define RENCODE_COLOR_VOLUME_G2084_BT2020                                           514
+#define RENCODE_COLOR_VOLUME_G22_BT709    0
+#define RENCODE_COLOR_VOLUME_G2084_BT2020 514
 
-#define RENCODE_COLOR_RANGE_FULL                                                    0
-#define RENCODE_COLOR_RANGE_STUDIO                                                  1
-#define RENCODE_CHROMA_LOCATION_INTERSTITIAL                                        0
-#define RENCODE_CHROMA_LOCATION_CO_SITE                                             1
+#define RENCODE_COLOR_RANGE_FULL             0
+#define RENCODE_COLOR_RANGE_STUDIO           1
+#define RENCODE_CHROMA_LOCATION_INTERSTITIAL 0
+#define RENCODE_CHROMA_LOCATION_CO_SITE      1
 
-#define RENCODE_COLOR_BIT_DEPTH_8_BIT                                               0
-#define RENCODE_COLOR_BIT_DEPTH_10_BIT                                              1
+#define RENCODE_COLOR_BIT_DEPTH_8_BIT  0
+#define RENCODE_COLOR_BIT_DEPTH_10_BIT 1
 
-#define RENCODE_CHROMA_SUBSAMPLING_4_2_0                                            0
-#define RENCODE_CHROMA_SUBSAMPLING_4_4_4                                            1
+#define RENCODE_CHROMA_SUBSAMPLING_4_2_0 0
+#define RENCODE_CHROMA_SUBSAMPLING_4_4_4 1
 
-#define RENCODE_COLOR_PACKING_FORMAT_NV12                                           0
-#define RENCODE_COLOR_PACKING_FORMAT_P010                                           1
-#define RENCODE_COLOR_PACKING_FORMAT_A8R8G8B8                                       4
-#define RENCODE_COLOR_PACKING_FORMAT_A2R10G10B10                                    5
-#define RENCODE_COLOR_PACKING_FORMAT_A8B8G8R8                                       7
-#define RENCODE_COLOR_PACKING_FORMAT_A2B10G10R10                                    8
+#define RENCODE_COLOR_PACKING_FORMAT_NV12        0
+#define RENCODE_COLOR_PACKING_FORMAT_P010        1
+#define RENCODE_COLOR_PACKING_FORMAT_A8R8G8B8    4
+#define RENCODE_COLOR_PACKING_FORMAT_A2R10G10B10 5
+#define RENCODE_COLOR_PACKING_FORMAT_A8B8G8R8    7
+#define RENCODE_COLOR_PACKING_FORMAT_A2B10G10R10 8
 
-#define RENCODE_COLOR_SPACE_YUV                                                     0
-#define RENCODE_COLOR_SPACE_RGB                                                     1
+#define RENCODE_COLOR_SPACE_YUV 0
+#define RENCODE_COLOR_SPACE_RGB 1
 
-#define RENCODE_AV1_CDEF_MODE_DEFAULT                                               1
-#define RENCODE_AV1_CDEF_MODE_EXPLICIT                                              2
+#define RENCODE_AV1_CDEF_MODE_DEFAULT  1
+#define RENCODE_AV1_CDEF_MODE_EXPLICIT 2
 
 typedef struct rvcn_enc_session_info_s {
    uint32_t interface_version;
@@ -314,8 +314,8 @@ typedef struct rvcn_enc_h264_spec_misc_s {
    uint32_t b_picture_enabled;
    uint32_t weighted_bipred_idc;
    struct {
-      uint32_t deblocking_filter_control_present_flag:1;
-      uint32_t redundant_pic_cnt_present_flag:1;
+      uint32_t deblocking_filter_control_present_flag : 1;
+      uint32_t redundant_pic_cnt_present_flag : 1;
    };
 } rvcn_enc_h264_spec_misc_t;
 
@@ -347,11 +347,11 @@ typedef struct rvcn_enc_av1_spec_misc_s {
    uint32_t cdef_uv_pri_strength[RENCODE_AV1_CDEF_MAX_NUM];
    uint32_t cdef_uv_sec_strength[RENCODE_AV1_CDEF_MAX_NUM];
    uint32_t disallow_skip_mode;
-    int32_t delta_q_y_dc;
-    int32_t delta_q_u_dc;
-    int32_t delta_q_u_ac;
-    int32_t delta_q_v_dc;
-    int32_t delta_q_v_ac;
+   int32_t delta_q_y_dc;
+   int32_t delta_q_u_dc;
+   int32_t delta_q_u_ac;
+   int32_t delta_q_v_dc;
+   int32_t delta_q_v_ac;
 } rvcn_enc_av1_spec_misc_t;
 
 /* vcn5 */
@@ -369,15 +369,15 @@ typedef struct rvcn_enc_av1_tile_config_s {
    /* check if app settings can be applied or not, due to some
     * constraints, the settings only meet the limitations can
     * be used, then all the app settings can be applied.*/
-   bool     apply_app_setting;
-   bool     uniform_tile_spacing;
+   bool apply_app_setting;
+   bool uniform_tile_spacing;
    uint32_t num_tile_cols;
    uint32_t num_tile_rows;
    uint32_t tile_widths[RENCODE_AV1_TILE_CONFIG_MAX_NUM_COLS];
    uint32_t tile_height[RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS];
    uint32_t num_tile_groups;
-   rvcn_enc_av1_tile_group_t tile_groups[RENCODE_AV1_TILE_CONFIG_MAX_NUM_COLS
-                                       * RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS];
+   rvcn_enc_av1_tile_group_t
+      tile_groups[RENCODE_AV1_TILE_CONFIG_MAX_NUM_COLS * RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS];
    uint32_t context_update_tile_id_mode;
    uint32_t context_update_tile_id;
    uint32_t tile_size_bytes_minus_1;
@@ -465,7 +465,7 @@ typedef struct rvcn_enc_encode_params_s {
    uint32_t reconstructed_picture_index;
 } rvcn_enc_encode_params_t;
 
-#define RENCODE_H264_MAX_REFERENCE_LIST_SIZE   32
+#define RENCODE_H264_MAX_REFERENCE_LIST_SIZE 32
 typedef struct rvcn_enc_h264_encode_params_s {
    uint32_t input_picture_structure;
    uint32_t input_pic_order_cnt;
@@ -491,7 +491,7 @@ typedef struct rvcn_enc_h264_encode_params_s {
    } lsm_reference_pictures[2];
 } rvcn_enc_h264_encode_params_t;
 
-#define RENCODE_HEVC_MAX_REFERENCE_LIST_SIZE   15
+#define RENCODE_HEVC_MAX_REFERENCE_LIST_SIZE 15
 typedef struct rvcn_enc_hevc_encode_params_s {
    uint32_t ref_list0[RENCODE_HEVC_MAX_REFERENCE_LIST_SIZE];
    uint32_t num_active_references_l0;
@@ -546,14 +546,12 @@ typedef struct rvcn_enc_reconstructed_picture_s {
    uint32_t frame_context_buffer_addr_lo;
    uint32_t frame_context_buffer_offset;
    union {
-      struct
-      {
+      struct {
          uint32_t av1_cdf_frame_context_offset;
          uint32_t av1_cdef_algorithm_context_offset;
       } av1;
       /* vcn5 only */
-      struct
-      {
+      struct {
          uint32_t colloc_buffer_offset;
       } h264;
    };
@@ -585,7 +583,7 @@ typedef struct rvcn_enc_encode_context_buffer_s {
    uint32_t pre_encode_picture_luma_pitch;
    uint32_t pre_encode_picture_chroma_pitch;
    rvcn_enc_reconstructed_picture_t
-   pre_encode_reconstructed_pictures[RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES];
+      pre_encode_reconstructed_pictures[RENCODE_MAX_NUM_RECONSTRUCTED_PICTURES];
    rvcn_enc_pre_encode_input_picture_t pre_encode_input_picture;
    uint32_t two_pass_search_center_map_offset;
    union {
@@ -624,29 +622,27 @@ typedef struct rvcn_enc_av1_cdf_default_table_s {
    uint32_t cdf_default_buffer_address_hi;
 } rvcn_enc_av1_cdf_default_table_t;
 
-typedef struct rvcn_encode_stats_type_0_s
-{
-    uint32_t qp_frame;
-    uint32_t qp_avg_ctb;
-    uint32_t qp_max_ctb;
-    uint32_t qp_min_ctb;
-    uint32_t pix_intra;
-    uint32_t pix_inter;
-    uint32_t pix_skip;
-    uint32_t bitcount_residual;
-    uint32_t bitcount_all_minus_header;
-    uint32_t bitcount_motion;
-    uint32_t bitcount_inter;
-    uint32_t bitcount_intra;
-    uint32_t mv_x_frame;
-    uint32_t mv_y_frame;
+typedef struct rvcn_encode_stats_type_0_s {
+   uint32_t qp_frame;
+   uint32_t qp_avg_ctb;
+   uint32_t qp_max_ctb;
+   uint32_t qp_min_ctb;
+   uint32_t pix_intra;
+   uint32_t pix_inter;
+   uint32_t pix_skip;
+   uint32_t bitcount_residual;
+   uint32_t bitcount_all_minus_header;
+   uint32_t bitcount_motion;
+   uint32_t bitcount_inter;
+   uint32_t bitcount_intra;
+   uint32_t mv_x_frame;
+   uint32_t mv_y_frame;
 } rvcn_encode_stats_type_0_t;
 
-typedef struct rvcn_encode_stats_s
-{
-    uint32_t encode_stats_type;
-    uint32_t encode_stats_buffer_address_hi;
-    uint32_t encode_stats_buffer_address_lo;
+typedef struct rvcn_encode_stats_s {
+   uint32_t encode_stats_type;
+   uint32_t encode_stats_buffer_address_hi;
+   uint32_t encode_stats_buffer_address_lo;
 } rvcn_enc_stats_t;
 
 typedef struct rvcn_enc_cmd_s {
@@ -691,15 +687,13 @@ typedef struct rvcn_enc_cmd_s {
    uint32_t slice_info_h264;
 } rvcn_enc_cmd_t;
 
-typedef struct rvcn_enc_quality_modes_s
-{
+typedef struct rvcn_enc_quality_modes_s {
    unsigned pre_encode_mode;
    unsigned vbaq_mode;
    unsigned preset_mode;
 } rvcn_enc_quality_modes_t;
 
-typedef struct rvcn_enc_input_format_s
-{
+typedef struct rvcn_enc_input_format_s {
    uint32_t input_color_volume;
    uint32_t input_color_space;
    uint32_t input_color_range;
@@ -709,33 +703,30 @@ typedef struct rvcn_enc_input_format_s
    uint32_t input_color_packing_format;
 } rvcn_enc_input_format_t;
 
-typedef struct rvcn_enc_output_format_s
-{
+typedef struct rvcn_enc_output_format_s {
    uint32_t output_color_volume;
    uint32_t output_color_range;
    uint32_t output_chroma_subsampling;
-   uint32_t output_chroma_location;  /* chroma location to luma */
+   uint32_t output_chroma_location; /* chroma location to luma */
    uint32_t output_color_bit_depth;
 } rvcn_enc_output_format_t;
 
-#define RENCODE_QP_MAP_TYPE_NONE               0
-#define RENCODE_QP_MAP_TYPE_DELTA              1
-#define RENCODE_QP_MAP_TYPE_MAP_PA             4
-#define RENCODE_QP_MAP_MAX_REGIONS             32
-#define RENCODE_QP_MAP_UNIFIED_QP_BITS_SHIFT   7
+#define RENCODE_QP_MAP_TYPE_NONE             0
+#define RENCODE_QP_MAP_TYPE_DELTA            1
+#define RENCODE_QP_MAP_TYPE_MAP_PA           4
+#define RENCODE_QP_MAP_MAX_REGIONS           32
+#define RENCODE_QP_MAP_UNIFIED_QP_BITS_SHIFT 7
 
-struct rvcn_enc_qp_map_region
-{
-   bool     is_valid;
-   int32_t  qp_delta;
+struct rvcn_enc_qp_map_region {
+   bool is_valid;
+   int32_t qp_delta;
    uint32_t x_in_unit;
    uint32_t y_in_unit;
    uint32_t width_in_unit;
    uint32_t height_in_unit;
 };
 
-typedef struct rvcn_enc_qp_map_s
-{
+typedef struct rvcn_enc_qp_map_s {
    uint32_t qp_map_type;
    uint32_t qp_map_buffer_address_hi;
    uint32_t qp_map_buffer_address_lo;
@@ -744,36 +735,28 @@ typedef struct rvcn_enc_qp_map_s
     * legacy is using a 32 bit for 1 unit
     * vcn5 is using a 32 bit for 2 units, and use 2 units as the alignment
     */
-   enum {
-      RENCODE_QP_MAP_LEGACY = 0,
-      RENCODE_QP_MAP_VCN5
-   } version;
+   enum { RENCODE_QP_MAP_LEGACY = 0, RENCODE_QP_MAP_VCN5 } version;
    uint32_t width_in_block;
    uint32_t height_in_block;
    struct rvcn_enc_qp_map_region map[RENCODE_QP_MAP_MAX_REGIONS];
-}rvcn_enc_qp_map_t;
+} rvcn_enc_qp_map_t;
 
-typedef struct rvcn_enc_latency_s
-{
+typedef struct rvcn_enc_latency_s {
    uint32_t encode_latency;
 } rvcn_enc_latency_t;
 
 #define RENCODE_MAX_NUM_SLICES 32
 
-typedef struct rvcn_enc_h264_slice_info_var_s
-{
+typedef struct rvcn_enc_h264_slice_info_var_s {
    uint32_t num_slices;
-   struct slice_info
-   {
+   struct slice_info {
       uint32_t num_mbs_per_slice;
    } slice_info[RENCODE_MAX_NUM_SLICES];
 } rvcn_enc_h264_slice_info_var_t;
 
-typedef struct rvcn_enc_hevc_slice_info_var_s
-{
+typedef struct rvcn_enc_hevc_slice_info_var_s {
    uint32_t num_slice_segments;
-   struct slice_segment_info
-   {
+   struct slice_segment_info {
       uint32_t num_ctbs_per_segment;
       uint32_t is_independent;
    } slice_segment_info[RENCODE_MAX_NUM_SLICES];

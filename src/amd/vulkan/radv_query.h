@@ -46,6 +46,7 @@ radv_get_tdr_timeout_for_ip(enum amd_ip_type ip_type)
    return ip_type == AMD_IP_COMPUTE ? compute_tdr_duration_ns : other_tdr_duration_ns;
 }
 
-void radv_write_timestamp(struct radv_cmd_buffer *cmd_buffer, uint64_t va, VkPipelineStageFlags2 stage);
+void radv_write_timestamp(struct radv_cmd_buffer *cmd_buffer, uint64_t va,
+                          VkPipelineStageFlags2 stage);
 
 #endif /* RADV_QUERY_H */

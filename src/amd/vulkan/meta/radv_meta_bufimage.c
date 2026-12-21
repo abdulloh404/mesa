@@ -50,8 +50,8 @@ get_itob_pipeline_layout(struct radv_device *device, VkPipelineLayout *layout_ou
       .size = 16,
    };
 
-   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info, &pc_range, &key, sizeof(key),
-                                      layout_out);
+   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info,
+                                      &pc_range, &key, sizeof(key), layout_out);
 }
 
 struct radv_copy_buffer_image_key {
@@ -60,8 +60,8 @@ struct radv_copy_buffer_image_key {
 };
 
 static VkResult
-get_itob_pipeline(struct radv_device *device, const struct radv_image *image, VkPipeline *pipeline_out,
-                  VkPipelineLayout *layout_out)
+get_itob_pipeline(struct radv_device *device, const struct radv_image *image,
+                  VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
    const bool is_3d = image->vk.image_type == VK_IMAGE_TYPE_3D;
    struct radv_copy_buffer_image_key key;
@@ -75,7 +75,8 @@ get_itob_pipeline(struct radv_device *device, const struct radv_image *image, Vk
    key.type = RADV_META_OBJECT_KEY_COPY_IMAGE_TO_BUFFER;
    key.is_3d = is_3d;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -98,8 +99,8 @@ get_itob_pipeline(struct radv_device *device, const struct radv_image *image, Vk
       .layout = *layout_out,
    };
 
-   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info, &key, sizeof(key),
-                                            pipeline_out);
+   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info,
+                                            &key, sizeof(key), pipeline_out);
 
    ralloc_free(cs);
    return result;
@@ -137,13 +138,13 @@ get_btoi_pipeline_layout(struct radv_device *device, VkPipelineLayout *layout_ou
       .size = 16,
    };
 
-   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info, &pc_range, &key, sizeof(key),
-                                      layout_out);
+   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info,
+                                      &pc_range, &key, sizeof(key), layout_out);
 }
 
 static VkResult
-get_btoi_pipeline(struct radv_device *device, const struct radv_image *image, VkPipeline *pipeline_out,
-                  VkPipelineLayout *layout_out)
+get_btoi_pipeline(struct radv_device *device, const struct radv_image *image,
+                  VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
    const bool is_3d = image->vk.image_type == VK_IMAGE_TYPE_3D;
    struct radv_copy_buffer_image_key key;
@@ -157,7 +158,8 @@ get_btoi_pipeline(struct radv_device *device, const struct radv_image *image, Vk
    key.type = RADV_META_OBJECT_KEY_COPY_BUFFER_TO_IMAGE;
    key.is_3d = is_3d;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -180,16 +182,17 @@ get_btoi_pipeline(struct radv_device *device, const struct radv_image *image, Vk
       .layout = *layout_out,
    };
 
-   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info, &key, sizeof(key),
-                                            pipeline_out);
+   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info,
+                                            &key, sizeof(key), pipeline_out);
 
    ralloc_free(cs);
    return result;
 }
 
 static void
-create_iview(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_surf *surf, struct radv_image_view *iview,
-             VkFormat format, VkImageAspectFlagBits aspects, VkImageUsageFlags2KHR usage)
+create_iview(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_surf *surf,
+             struct radv_image_view *iview, VkFormat format, VkImageAspectFlagBits aspects,
+             VkImageUsageFlags2KHR usage)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
@@ -232,9 +235,10 @@ create_iview(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_surf *s
  * GFX12+ is not affected (see NO_EDGE_CLAMP).
  */
 static void
-fixup_gfx9_cs_copy(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_blit2d_buffer *buf_bsurf,
-                   const struct radv_meta_blit2d_surf *img_bsurf, const VkOffset3D *offset, const VkExtent3D *extent,
-                   bool to_image)
+fixup_gfx9_cs_copy(struct radv_cmd_buffer *cmd_buffer,
+                   const struct radv_meta_blit2d_buffer *buf_bsurf,
+                   const struct radv_meta_blit2d_surf *img_bsurf, const VkOffset3D *offset,
+                   const VkExtent3D *extent, bool to_image)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -261,7 +265,8 @@ fixup_gfx9_cs_copy(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_bl
    /* The hardware-calculated extent of the selected mip
     * (naive divide-by-two integer math)
     */
-   VkExtent2D hw_mip_extent = {u_minify(hw_base_extent.width, mip_level), u_minify(hw_base_extent.height, mip_level)};
+   VkExtent2D hw_mip_extent = {u_minify(hw_base_extent.width, mip_level),
+                               u_minify(hw_base_extent.height, mip_level)};
 
    /* The actual extent we want to copy */
    VkExtent2D mip_extent = {extent->width, extent->height};
@@ -280,8 +285,8 @@ fixup_gfx9_cs_copy(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_bl
          .layerCount = 1,
       };
 
-      assert(
-         !radv_sdma_supports_image(cmd_buffer, img_bsurf->image, img_bsurf->current_layout, &subresource, to_image));
+      assert(!radv_sdma_supports_image(cmd_buffer, img_bsurf->image, img_bsurf->current_layout,
+                                       &subresource, to_image));
 
       /* Wait on SDMA for the ACE copy to finish. */
       cmd_buffer->gang.sem.follower_value++;
@@ -309,21 +314,24 @@ fixup_gfx9_cs_copy(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_bl
       uint32_t x = (coordY < hw_mip_extent.height) ? hw_mip_extent.width : 0;
       for (; x < mip_extent.width; x++) {
          uint32_t coordX = x + mip_offset.x;
-         uint64_t img_offset =
-            ac_surface_addr_from_coord(pdev->addrlib, gpu_info, surf, &surf_info, mip_level, coordX, coordY,
-                                       img_bsurf->layer, image->vk.image_type == VK_IMAGE_TYPE_3D);
+         uint64_t img_offset = ac_surface_addr_from_coord(
+            pdev->addrlib, gpu_info, surf, &surf_info, mip_level, coordX, coordY, img_bsurf->layer,
+            image->vk.image_type == VK_IMAGE_TYPE_3D);
          const uint64_t img_va = image->bindings[0].addr + img_offset;
          /* buf_bsurf->offset already includes the layer offset */
-         const uint64_t mem_va = buf_bsurf->addr + buf_bsurf->offset + y * buf_bsurf->pitch * surf->bpe + x * surf->bpe;
+         const uint64_t mem_va =
+            buf_bsurf->addr + buf_bsurf->offset + y * buf_bsurf->pitch * surf->bpe + x * surf->bpe;
 
          if (cmd_buffer->qf == RADV_QUEUE_TRANSFER) {
-            radv_sdma_copy_memory(device, cmd_buffer->cs, to_image ? mem_va : img_va, to_image ? img_va : mem_va,
-                                  surf->bpe);
+            radv_sdma_copy_memory(device, cmd_buffer->cs, to_image ? mem_va : img_va,
+                                  to_image ? img_va : mem_va, surf->bpe);
          } else {
             if (to_image) {
-               radv_copy_memory(cmd_buffer, mem_va, img_va, surf->bpe, mem_copy_flags, img_copy_flags);
+               radv_copy_memory(cmd_buffer, mem_va, img_va, surf->bpe, mem_copy_flags,
+                                img_copy_flags);
             } else {
-               radv_copy_memory(cmd_buffer, img_va, mem_va, surf->bpe, img_copy_flags, mem_copy_flags);
+               radv_copy_memory(cmd_buffer, img_va, mem_va, surf->bpe, img_copy_flags,
+                                mem_copy_flags);
             }
          }
       }
@@ -332,7 +340,8 @@ fixup_gfx9_cs_copy(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_bl
 
 void
 radv_meta_image_to_buffer(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_surf *src,
-                          struct radv_meta_blit2d_buffer *dst, const VkOffset3D *offset, const VkExtent3D *extent)
+                          struct radv_meta_blit2d_buffer *dst, const VkOffset3D *offset,
+                          const VkExtent3D *extent)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    struct radv_image_view src_view;
@@ -346,7 +355,8 @@ radv_meta_image_to_buffer(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_b
       return;
    }
 
-   create_iview(cmd_buffer, src, &src_view, VK_FORMAT_UNDEFINED, src->aspect_mask, VK_IMAGE_USAGE_2_SAMPLED_BIT_KHR);
+   create_iview(cmd_buffer, src, &src_view, VK_FORMAT_UNDEFINED, src->aspect_mask,
+                VK_IMAGE_USAGE_2_SAMPLED_BIT_KHR);
 
    radv_meta_bind_descriptors(
       cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 2,
@@ -376,7 +386,8 @@ radv_meta_image_to_buffer(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_b
 
    unsigned push_constants[4] = {offset->x, offset->y, src->layer, dst->pitch};
 
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push_constants), push_constants);
+   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                            sizeof(push_constants), push_constants);
 
    radv_unaligned_dispatch(cmd_buffer, extent->width, extent->height, 1);
    fixup_gfx9_cs_copy(cmd_buffer, dst, src, offset, extent, false);
@@ -385,8 +396,9 @@ radv_meta_image_to_buffer(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_b
 }
 
 void
-radv_meta_buffer_to_image_cs(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_buffer *src,
-                             struct radv_meta_blit2d_surf *dst, const VkOffset3D *offset, const VkExtent3D *extent)
+radv_meta_buffer_to_image_cs(struct radv_cmd_buffer *cmd_buffer,
+                             struct radv_meta_blit2d_buffer *src, struct radv_meta_blit2d_surf *dst,
+                             const VkOffset3D *offset, const VkExtent3D *extent)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    struct radv_image_view dst_view;
@@ -407,7 +419,8 @@ radv_meta_buffer_to_image_cs(struct radv_cmd_buffer *cmd_buffer, struct radv_met
       return;
    }
 
-   create_iview(cmd_buffer, dst, &dst_view, VK_FORMAT_UNDEFINED, dst->aspect_mask, VK_IMAGE_USAGE_2_STORAGE_BIT_KHR);
+   create_iview(cmd_buffer, dst, &dst_view, VK_FORMAT_UNDEFINED, dst->aspect_mask,
+                VK_IMAGE_USAGE_2_STORAGE_BIT_KHR);
 
    radv_meta_bind_descriptors(
       cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 2,
@@ -441,7 +454,8 @@ radv_meta_buffer_to_image_cs(struct radv_cmd_buffer *cmd_buffer, struct radv_met
       src->pitch * texel_scale,
    };
 
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push_constants), push_constants);
+   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                            sizeof(push_constants), push_constants);
 
    radv_unaligned_dispatch(cmd_buffer, extent->width * texel_scale, extent->height, 1);
    fixup_gfx9_cs_copy(cmd_buffer, src, dst, offset, extent, true);

@@ -43,8 +43,8 @@ get_pipeline_layout(struct radv_device *device, VkPipelineLayout *layout_out)
       .size = 16,
    };
 
-   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info, &pc_range, &key, sizeof(key),
-                                      layout_out);
+   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info,
+                                      &pc_range, &key, sizeof(key), layout_out);
 }
 
 struct radv_compute_dcc_retile_key {
@@ -77,14 +77,15 @@ get_pipeline(struct radv_device *device, struct radv_image *image, VkPipeline *p
    key.type = RADV_META_OBJECT_KEY_DCC_RETILE_CS;
    key.swizzle = swizzle_mode;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
    }
 
-   nir_shader *cs = radv_meta_nir_build_dcc_retile_compute_shader(pdev->info.gfx_level, pdev->info.gb_addr_config,
-                                                                  &image->planes[0].surface);
+   nir_shader *cs = radv_meta_nir_build_dcc_retile_compute_shader(
+      pdev->info.gfx_level, pdev->info.gb_addr_config, &image->planes[0].surface);
 
    const VkPipelineShaderStageCreateInfo stage_info = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -101,8 +102,8 @@ get_pipeline(struct radv_device *device, struct radv_image *image, VkPipeline *p
       .layout = *layout_out,
    };
 
-   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info, &key, sizeof(key),
-                                            pipeline_out);
+   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info,
+                                            &key, sizeof(key), pipeline_out);
 
    ralloc_free(cs);
    return result;
@@ -132,37 +133,41 @@ radv_compute_retile_dcc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *i
 
    radv_cs_add_buffer(device->ws, cs->b, image->bindings[0].bo);
 
-   radv_meta_bind_descriptors(cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 2,
-                              (VkDescriptorGetInfoEXT[]){
-                                 {
-                                    .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
-                                    .type = VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER,
-                                    .data.pStorageTexelBuffer =
-                                       &(VkDescriptorAddressInfoEXT){
-                                          .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT,
-                                          .address = va + image->planes[0].surface.meta_offset,
-                                          .range = image->planes[0].surface.meta_size,
-                                          .format = VK_FORMAT_R8_UINT,
-                                       },
-                                 },
-                                 {
-                                    .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
-                                    .type = VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER,
-                                    .data.pStorageTexelBuffer =
-                                       &(VkDescriptorAddressInfoEXT){
-                                          .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT,
-                                          .address = va + image->planes[0].surface.display_dcc_offset,
-                                          .range = image->planes[0].surface.u.gfx9.color.display_dcc_size,
-                                          .format = VK_FORMAT_R8_UINT,
-                                       },
-                                 },
-                              });
+   radv_meta_bind_descriptors(
+      cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 2,
+      (VkDescriptorGetInfoEXT[]){
+         {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
+            .type = VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER,
+            .data.pStorageTexelBuffer =
+               &(VkDescriptorAddressInfoEXT){
+                  .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT,
+                  .address = va + image->planes[0].surface.meta_offset,
+                  .range = image->planes[0].surface.meta_size,
+                  .format = VK_FORMAT_R8_UINT,
+               },
+         },
+         {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
+            .type = VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER,
+            .data.pStorageTexelBuffer =
+               &(VkDescriptorAddressInfoEXT){
+                  .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT,
+                  .address = va + image->planes[0].surface.display_dcc_offset,
+                  .range = image->planes[0].surface.u.gfx9.color.display_dcc_size,
+                  .format = VK_FORMAT_R8_UINT,
+               },
+         },
+      });
 
-   unsigned width = DIV_ROUND_UP(image->vk.extent.width, vk_format_get_blockwidth(image->vk.format));
-   unsigned height = DIV_ROUND_UP(image->vk.extent.height, vk_format_get_blockheight(image->vk.format));
+   unsigned width =
+      DIV_ROUND_UP(image->vk.extent.width, vk_format_get_blockwidth(image->vk.format));
+   unsigned height =
+      DIV_ROUND_UP(image->vk.extent.height, vk_format_get_blockheight(image->vk.format));
 
    unsigned dcc_width = DIV_ROUND_UP(width, image->planes[0].surface.u.gfx9.color.dcc_block_width);
-   unsigned dcc_height = DIV_ROUND_UP(height, image->planes[0].surface.u.gfx9.color.dcc_block_height);
+   unsigned dcc_height =
+      DIV_ROUND_UP(height, image->planes[0].surface.u.gfx9.color.dcc_block_height);
 
    uint32_t constants[] = {
       image->planes[0].surface.u.gfx9.color.dcc_pitch_max + 1,
@@ -171,7 +176,8 @@ radv_compute_retile_dcc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *i
       image->planes[0].surface.u.gfx9.color.display_dcc_height,
    };
 
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants);
+   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
+                            constants);
 
    radv_unaligned_dispatch(cmd_buffer, dcc_width, dcc_height, 1);
 }
@@ -185,8 +191,9 @@ radv_retile_dcc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image)
 
    assert(cmd_buffer->qf != RADV_QUEUE_TRANSFER || cmd_buffer->gang.compute_active);
 
-   cmd_buffer->state.flush_bits |= radv_dst_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                                                         VK_ACCESS_2_SHADER_READ_BIT, 0, image, NULL);
+   cmd_buffer->state.flush_bits |=
+      radv_dst_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                            VK_ACCESS_2_SHADER_READ_BIT, 0, image, NULL);
 
    radv_compute_retile_dcc(cmd_buffer, image);
 

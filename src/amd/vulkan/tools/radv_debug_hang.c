@@ -45,8 +45,11 @@
 static void
 radv_dump_address_binding_report(const struct radv_address_binding_report *report, FILE *f)
 {
-   fprintf(f, "timestamp=%llu, VA=%.16llx-%.16llx, binding_type=%s, object_type=%s, object_handle=0x%llx (%s)\n",
-           (long long)report->timestamp, (long long)report->va, (long long)(report->va + report->size),
+   fprintf(f,
+           "timestamp=%llu, VA=%.16llx-%.16llx, binding_type=%s, object_type=%s, "
+           "object_handle=0x%llx (%s)\n",
+           (long long)report->timestamp, (long long)report->va,
+           (long long)(report->va + report->size),
            (report->binding_type == VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT) ? "bind" : "unbind",
            vk_ObjectType_to_str(report->object_type), (long long)report->object_handle,
            report->object_name ? report->object_name : "<unnamed>");
@@ -97,7 +100,8 @@ radv_dump_address_binding_report_check(struct radv_device *device, uint64_t va, 
 
    if (va_found) {
       if (!va_valid)
-         fprintf(f, "\nPotential use-after-free detected! See addr_binding_report.log for more info.\n");
+         fprintf(
+            f, "\nPotential use-after-free detected! See addr_binding_report.log for more info.\n");
    } else {
       fprintf(f, "VA not found!\n");
    }
@@ -106,7 +110,8 @@ radv_dump_address_binding_report_check(struct radv_device *device, uint64_t va, 
 static VkBool32 VKAPI_PTR
 radv_address_binding_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_severity,
                               VkDebugUtilsMessageTypeFlagsEXT message_types,
-                              const VkDebugUtilsMessengerCallbackDataEXT *callback_data, void *userdata)
+                              const VkDebugUtilsMessengerCallbackDataEXT *callback_data,
+                              void *userdata)
 {
    struct radv_address_binding_tracker *tracker = userdata;
    const VkDeviceAddressBindingCallbackDataEXT *data;
@@ -121,11 +126,12 @@ radv_address_binding_callback(VkDebugUtilsMessageSeverityFlagBitsEXT message_sev
    simple_mtx_lock(&tracker->mtx);
 
    for (uint32_t i = 0; i < callback_data->objectCount; i++) {
-      struct vk_object_base *pObject =
-         vk_object_base_from_u64_handle(callback_data->pObjects[i].objectHandle, callback_data->pObjects[i].objectType);
-      char *name = pObject->object_name ? vk_strdup(&tracker->instance->vk.alloc, pObject->object_name,
-                                                    VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE)
-                                        : NULL;
+      struct vk_object_base *pObject = vk_object_base_from_u64_handle(
+         callback_data->pObjects[i].objectHandle, callback_data->pObjects[i].objectType);
+      char *name = pObject->object_name
+                      ? vk_strdup(&tracker->instance->vk.alloc, pObject->object_name,
+                                  VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE)
+                      : NULL;
       struct radv_address_binding_report report = {
          .timestamp = os_time_get_nano(),
          .va = data->baseAddress & ((1ull << 48) - 1),
@@ -167,8 +173,8 @@ radv_init_adress_binding_report(struct radv_device *device)
       .messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT,
    };
 
-   result = vk_common_CreateDebugUtilsMessengerEXT(radv_instance_to_handle(instance), &create_info, NULL,
-                                                   &device->addr_binding_tracker->messenger);
+   result = vk_common_CreateDebugUtilsMessengerEXT(radv_instance_to_handle(instance), &create_info,
+                                                   NULL, &device->addr_binding_tracker->messenger);
    if (result != VK_SUCCESS)
       return false;
 
@@ -188,7 +194,8 @@ radv_finish_address_binding_report(struct radv_device *device)
    util_dynarray_fini(&tracker->reports);
    simple_mtx_destroy(&tracker->mtx);
 
-   vk_common_DestroyDebugUtilsMessengerEXT(radv_instance_to_handle(instance), tracker->messenger, NULL);
+   vk_common_DestroyDebugUtilsMessengerEXT(radv_instance_to_handle(instance), tracker->messenger,
+                                           NULL);
    free(device->addr_binding_tracker);
 }
 
@@ -198,9 +205,10 @@ radv_init_trace(struct radv_device *device)
    struct radeon_winsys *ws = device->ws;
    VkResult result;
 
-   result = radv_bo_create(device, NULL, sizeof(struct radv_trace_data), 8, RADEON_DOMAIN_VRAM,
-                           RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_GL2_BYPASS,
-                           RADV_BO_PRIORITY_UPLOAD_BUFFER, 0, true, &device->trace_bo);
+   result = radv_bo_create(
+      device, NULL, sizeof(struct radv_trace_data), 8, RADEON_DOMAIN_VRAM,
+      RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_GL2_BYPASS,
+      RADV_BO_PRIORITY_UPLOAD_BUFFER, 0, true, &device->trace_bo);
    if (result != VK_SUCCESS)
       return false;
 
@@ -233,14 +241,15 @@ radv_finish_trace(struct radv_device *device)
 }
 
 static void
-radv_dump_trace(const struct radv_device *device, const struct radv_winsys_submit_info *submit_info, FILE *f)
+radv_dump_trace(const struct radv_device *device, const struct radv_winsys_submit_info *submit_info,
+                FILE *f)
 {
    fprintf(f, "Trace ID: %x\n", device->trace_data->primary_id);
 
    assert(submit_info->cs_count <= 2);
    for (uint32_t i = 0; i < submit_info->cs_count; i++) {
-      device->ws->cs_dump(submit_info->cs_array[i], f, (const int *)&device->trace_data->primary_id, 2,
-                          RADV_CS_DUMP_TYPE_MAIN_IBS);
+      device->ws->cs_dump(submit_info->cs_array[i], f, (const int *)&device->trace_data->primary_id,
+                          2, RADV_CS_DUMP_TYPE_MAIN_IBS);
    }
 }
 
@@ -290,8 +299,8 @@ radv_dump_debug_registers(const struct radv_device *device, FILE *f)
 }
 
 static void
-radv_dump_buffer_descriptor(enum amd_gfx_level gfx_level, enum radeon_family family, const uint32_t *desc,
-                            bool is_texel_buffer, FILE *f)
+radv_dump_buffer_descriptor(enum amd_gfx_level gfx_level, enum radeon_family family,
+                            const uint32_t *desc, bool is_texel_buffer, FILE *f)
 {
    unsigned num_dwords = 4 + (gfx_level >= GFX13 && is_texel_buffer);
 
@@ -301,9 +310,11 @@ radv_dump_buffer_descriptor(enum amd_gfx_level gfx_level, enum radeon_family fam
 }
 
 static void
-radv_dump_image_descriptor(enum amd_gfx_level gfx_level, enum radeon_family family, const uint32_t *desc, FILE *f)
+radv_dump_image_descriptor(enum amd_gfx_level gfx_level, enum radeon_family family,
+                           const uint32_t *desc, FILE *f)
 {
-   unsigned sq_img_rsrc_word0 = gfx_level >= GFX10 ? R_00A000_SQ_IMG_RSRC_WORD0 : R_008F10_SQ_IMG_RSRC_WORD0;
+   unsigned sq_img_rsrc_word0 =
+      gfx_level >= GFX10 ? R_00A000_SQ_IMG_RSRC_WORD0 : R_008F10_SQ_IMG_RSRC_WORD0;
 
    fprintf(f, COLOR_CYAN "Image:" COLOR_RESET "\n");
    for (unsigned j = 0; j < 8; j++)
@@ -315,7 +326,8 @@ radv_dump_image_descriptor(enum amd_gfx_level gfx_level, enum radeon_family fami
 }
 
 static void
-radv_dump_sampler_descriptor(enum amd_gfx_level gfx_level, enum radeon_family family, const uint32_t *desc, FILE *f)
+radv_dump_sampler_descriptor(enum amd_gfx_level gfx_level, enum radeon_family family,
+                             const uint32_t *desc, FILE *f)
 {
    fprintf(f, COLOR_CYAN "Sampler state:" COLOR_RESET "\n");
    for (unsigned j = 0; j < 4; j++) {
@@ -332,7 +344,8 @@ radv_dump_combined_image_sampler_descriptor(enum amd_gfx_level gfx_level, enum r
 }
 
 static void
-radv_dump_descriptor_set(const struct radv_device *device, const struct radv_descriptor_set *set, unsigned id, FILE *f)
+radv_dump_descriptor_set(const struct radv_device *device, const struct radv_descriptor_set *set,
+                         unsigned id, FILE *f)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    enum amd_gfx_level gfx_level = pdev->info.gfx_level;
@@ -391,15 +404,17 @@ radv_dump_descriptors(struct radv_device *device, FILE *f)
 
    fprintf(f, "Descriptors:\n");
    for (i = 0; i < MAX_SETS; i++) {
-      struct radv_descriptor_set *set = (struct radv_descriptor_set *)(uintptr_t)device->trace_data->descriptor_sets[i];
+      struct radv_descriptor_set *set =
+         (struct radv_descriptor_set *)(uintptr_t)device->trace_data->descriptor_sets[i];
 
       radv_dump_descriptor_set(device, set, i, f);
    }
 }
 
 static void
-radv_dump_annotated_shader(const struct radv_device *device, const struct radv_shader *shader, mesa_shader_stage stage,
-                           struct ac_wave_info *waves, unsigned num_waves, FILE *f)
+radv_dump_annotated_shader(const struct radv_device *device, const struct radv_shader *shader,
+                           mesa_shader_stage stage, struct ac_wave_info *waves, unsigned num_waves,
+                           FILE *f)
 {
    uint64_t start_addr, end_addr;
    unsigned i;
@@ -423,9 +438,11 @@ radv_dump_annotated_shader(const struct radv_device *device, const struct radv_s
    waves = &waves[i];
    num_waves -= i;
 
-   fprintf(f, COLOR_YELLOW "%s - annotated disassembly:" COLOR_RESET "\n", radv_get_shader_name(&shader->info, stage));
+   fprintf(f, COLOR_YELLOW "%s - annotated disassembly:" COLOR_RESET "\n",
+           radv_get_shader_name(&shader->info, stage));
 
-   struct radv_shader_binary_debug_info dbg = radv_parse_binary_debug_info(&device->compiler_info, shader->binary);
+   struct radv_shader_binary_debug_info dbg =
+      radv_parse_binary_debug_info(&device->compiler_info, shader->binary);
    radv_print_shader_disasm(&dbg, shader->code_size, waves, num_waves, start_addr, f);
 
    fprintf(f, "\n\n");
@@ -448,8 +465,8 @@ radv_dump_spirv(const struct radv_shader *shader, const char *blake3, const char
 }
 
 static void
-radv_dump_shader(struct radv_device *device, struct radv_pipeline *pipeline, struct radv_shader *shader,
-                 mesa_shader_stage stage, const char *dump_dir, FILE *f)
+radv_dump_shader(struct radv_device *device, struct radv_pipeline *pipeline,
+                 struct radv_shader *shader, mesa_shader_stage stage, const char *dump_dir, FILE *f)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
@@ -482,7 +499,8 @@ radv_dump_shader(struct radv_device *device, struct radv_pipeline *pipeline, str
       fprintf(f, "ARGS:\n%s\n", shader->dbg.args_string);
    }
 
-   struct radv_shader_binary_debug_info dbg = radv_parse_binary_debug_info(&device->compiler_info, shader->binary);
+   struct radv_shader_binary_debug_info dbg =
+      radv_parse_binary_debug_info(&device->compiler_info, shader->binary);
    fprintf(f, "%s IR:\n%s\n", pdev->use_llvm ? "LLVM" : "ACO", dbg.ir_string);
    fprintf(f, "DISASM:\n");
    radv_print_shader_disasm(&dbg, shader->code_size, NULL, 0, 0x00000000, f);
@@ -494,7 +512,8 @@ radv_dump_shader(struct radv_device *device, struct radv_pipeline *pipeline, str
 }
 
 static void
-radv_dump_vertex_descriptors(const struct radv_device *device, const struct radv_graphics_pipeline *pipeline, FILE *f)
+radv_dump_vertex_descriptors(const struct radv_device *device,
+                             const struct radv_graphics_pipeline *pipeline, FILE *f)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_shader *vs = radv_get_shader(pipeline->base.shaders, MESA_SHADER_VERTEX);
@@ -508,7 +527,8 @@ radv_dump_vertex_descriptors(const struct radv_device *device, const struct radv
    if (!count)
       return;
 
-   fprintf(f, "Num vertex %s: %d\n", vs->info.vs.use_per_attribute_vb_descs ? "attributes" : "bindings", count);
+   fprintf(f, "Num vertex %s: %d\n",
+           vs->info.vs.use_per_attribute_vb_descs ? "attributes" : "bindings", count);
    for (uint32_t i = 0; i < count; i++) {
       uint32_t *desc;
       uint64_t va, num_records;
@@ -534,9 +554,11 @@ radv_dump_vertex_descriptors(const struct radv_device *device, const struct radv
 }
 
 static void
-radv_dump_vs_prolog(const struct radv_device *device, const struct radv_graphics_pipeline *pipeline, FILE *f)
+radv_dump_vs_prolog(const struct radv_device *device, const struct radv_graphics_pipeline *pipeline,
+                    FILE *f)
 {
-   struct radv_shader_part *vs_prolog = (struct radv_shader_part *)(uintptr_t)device->trace_data->vertex_prolog;
+   struct radv_shader_part *vs_prolog =
+      (struct radv_shader_part *)(uintptr_t)device->trace_data->vertex_prolog;
    struct radv_shader *vs_shader = radv_get_shader(pipeline->base.shaders, MESA_SHADER_VERTEX);
 
    if (!vs_prolog || !vs_shader || !vs_shader->info.vs.has_prolog)
@@ -547,9 +569,11 @@ radv_dump_vs_prolog(const struct radv_device *device, const struct radv_graphics
 }
 
 static void
-radv_dump_ps_epilog(const struct radv_device *device, const struct radv_graphics_pipeline *pipeline, FILE *f)
+radv_dump_ps_epilog(const struct radv_device *device, const struct radv_graphics_pipeline *pipeline,
+                    FILE *f)
 {
-   struct radv_shader_part *ps_epilog = (struct radv_shader_part *)(uintptr_t)device->trace_data->ps_epilog;
+   struct radv_shader_part *ps_epilog =
+      (struct radv_shader_part *)(uintptr_t)device->trace_data->ps_epilog;
    struct radv_shader *ps = radv_get_shader(pipeline->base.shaders, MESA_SHADER_FRAGMENT);
 
    if (!ps_epilog || !ps || !ps->info.ps.has_epilog)
@@ -569,7 +593,8 @@ radv_get_saved_pipeline(struct radv_device *device, enum amd_ip_type ring)
 }
 
 static void
-radv_dump_queue_state(struct radv_queue *queue, const char *dump_dir, const char *wave_dump, FILE *f)
+radv_dump_queue_state(struct radv_queue *queue, const char *dump_dir, const char *wave_dump,
+                      FILE *f)
 {
    struct radv_device *device = radv_queue_device(queue);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -593,8 +618,8 @@ radv_dump_queue_state(struct radv_queue *queue, const char *dump_dir, const char
          while (stages) {
             int stage = u_bit_scan(&stages);
 
-            radv_dump_shader(device, &graphics_pipeline->base, graphics_pipeline->base.shaders[stage], stage, dump_dir,
-                             f);
+            radv_dump_shader(device, &graphics_pipeline->base,
+                             graphics_pipeline->base.shaders[stage], stage, dump_dir, f);
          }
       } else if (pipeline->type == RADV_PIPELINE_RAY_TRACING) {
          struct radv_ray_tracing_pipeline *rt_pipeline = radv_pipeline_to_ray_tracing(pipeline);
@@ -603,14 +628,15 @@ radv_dump_queue_state(struct radv_queue *queue, const char *dump_dir, const char
             if (shader)
                radv_dump_shader(device, pipeline, shader, shader->info.stage, dump_dir, f);
          }
-         radv_dump_shader(device, pipeline, pipeline->shaders[MESA_SHADER_INTERSECTION], MESA_SHADER_INTERSECTION,
-                          dump_dir, f);
+         radv_dump_shader(device, pipeline, pipeline->shaders[MESA_SHADER_INTERSECTION],
+                          MESA_SHADER_INTERSECTION, dump_dir, f);
          radv_dump_shader(device, pipeline, rt_pipeline->prolog, MESA_SHADER_COMPUTE, dump_dir, f);
       } else {
          struct radv_compute_pipeline *compute_pipeline = radv_pipeline_to_compute(pipeline);
 
-         radv_dump_shader(device, &compute_pipeline->base, compute_pipeline->base.shaders[MESA_SHADER_COMPUTE],
-                          MESA_SHADER_COMPUTE, dump_dir, f);
+         radv_dump_shader(device, &compute_pipeline->base,
+                          compute_pipeline->base.shaders[MESA_SHADER_COMPUTE], MESA_SHADER_COMPUTE,
+                          dump_dir, f);
       }
 
       if (wave_dump) {
@@ -628,22 +654,24 @@ radv_dump_queue_state(struct radv_queue *queue, const char *dump_dir, const char
             while (stages) {
                int stage = u_bit_scan(&stages);
 
-               radv_dump_annotated_shader(device, graphics_pipeline->base.shaders[stage], stage, waves, num_waves, f);
+               radv_dump_annotated_shader(device, graphics_pipeline->base.shaders[stage], stage,
+                                          waves, num_waves, f);
             }
          } else if (pipeline->type == RADV_PIPELINE_RAY_TRACING) {
             struct radv_ray_tracing_pipeline *rt_pipeline = radv_pipeline_to_ray_tracing(pipeline);
             for (unsigned i = 0; i < rt_pipeline->stage_count; i++) {
                struct radv_shader *shader = rt_pipeline->stages[i].shader;
                if (shader)
-                  radv_dump_annotated_shader(device, shader, shader->info.stage, waves, num_waves, f);
+                  radv_dump_annotated_shader(device, shader, shader->info.stage, waves, num_waves,
+                                             f);
             }
-            radv_dump_annotated_shader(device, pipeline->shaders[MESA_SHADER_INTERSECTION], MESA_SHADER_INTERSECTION,
-                                       waves, num_waves, f);
+            radv_dump_annotated_shader(device, pipeline->shaders[MESA_SHADER_INTERSECTION],
+                                       MESA_SHADER_INTERSECTION, waves, num_waves, f);
          } else {
             struct radv_compute_pipeline *compute_pipeline = radv_pipeline_to_compute(pipeline);
 
-            radv_dump_annotated_shader(device, compute_pipeline->base.shaders[MESA_SHADER_COMPUTE], MESA_SHADER_COMPUTE,
-                                       waves, num_waves, f);
+            radv_dump_annotated_shader(device, compute_pipeline->base.shaders[MESA_SHADER_COMPUTE],
+                                       MESA_SHADER_COMPUTE, waves, num_waves, f);
          }
 
          /* Print waves executing shaders that are not currently bound. */
@@ -654,7 +682,8 @@ radv_dump_queue_state(struct radv_queue *queue, const char *dump_dir, const char
                continue;
 
             if (!found) {
-               fprintf(f, COLOR_CYAN "Waves not executing currently-bound shaders:" COLOR_RESET "\n");
+               fprintf(f,
+                       COLOR_CYAN "Waves not executing currently-bound shaders:" COLOR_RESET "\n");
                found = true;
             }
 
@@ -665,9 +694,11 @@ radv_dump_queue_state(struct radv_queue *queue, const char *dump_dir, const char
                   continue;
             }
 
-            fprintf(f, "    SE%u SH%u CU%u SIMD%u WAVE%u  EXEC=%016" PRIx64 "  INST=%08X %08X  PC=%" PRIx64 "\n",
-                    waves[i].se, waves[i].sh, waves[i].cu, waves[i].simd, waves[i].wave, waves[i].exec,
-                    waves[i].inst_dw0, waves[i].inst_dw1, waves[i].pc);
+            fprintf(f,
+                    "    SE%u SH%u CU%u SIMD%u WAVE%u  EXEC=%016" PRIx64
+                    "  INST=%08X %08X  PC=%" PRIx64 "\n",
+                    waves[i].se, waves[i].sh, waves[i].cu, waves[i].simd, waves[i].wave,
+                    waves[i].exec, waves[i].inst_dw0, waves[i].inst_dw1, waves[i].pc);
          }
          if (found)
             fprintf(f, "\n\n");
@@ -675,8 +706,8 @@ radv_dump_queue_state(struct radv_queue *queue, const char *dump_dir, const char
 
       VkDispatchIndirectCommand dispatch_indirect = device->trace_data->indirect_dispatch;
       if (dispatch_indirect.x || dispatch_indirect.y || dispatch_indirect.z)
-         fprintf(f, "VkDispatchIndirectCommand: x=%u y=%u z=%u\n\n\n", dispatch_indirect.x, dispatch_indirect.y,
-                 dispatch_indirect.z);
+         fprintf(f, "VkDispatchIndirectCommand: x=%u y=%u z=%u\n\n\n", dispatch_indirect.x,
+                 dispatch_indirect.y, dispatch_indirect.z);
 
       if (pipeline->type == RADV_PIPELINE_GRAPHICS) {
          struct radv_graphics_pipeline *graphics_pipeline = radv_pipeline_to_graphics(pipeline);
@@ -750,7 +781,8 @@ radv_dump_app_info(const struct radv_device *device, FILE *f)
    fprintf(f, "Engine name: %s\n", instance->vk.app_info.engine_name);
    fprintf(f, "Engine version: %d\n", instance->vk.app_info.engine_version);
    fprintf(f, "API version: %d.%d.%d\n", VK_VERSION_MAJOR(instance->vk.app_info.api_version),
-           VK_VERSION_MINOR(instance->vk.app_info.api_version), VK_VERSION_PATCH(instance->vk.app_info.api_version));
+           VK_VERSION_MINOR(instance->vk.app_info.api_version),
+           VK_VERSION_PATCH(instance->vk.app_info.api_version));
 
    radv_dump_enabled_options(device, f);
 }
@@ -768,8 +800,8 @@ radv_dump_device_name(const struct radv_device *device, FILE *f)
       snprintf(kernel_version, sizeof(kernel_version), " / %s", uname_data.release);
 
    fprintf(f, "Mesa version: " PACKAGE_VERSION MESA_GIT_SHA1 "\n");
-   fprintf(f, "Device name: %s (DRM %i.%i.%i%s)\n\n", pdev->marketing_name, gpu_info->drm_major, gpu_info->drm_minor,
-           gpu_info->drm_patchlevel, kernel_version);
+   fprintf(f, "Device name: %s (DRM %i.%i.%i%s)\n\n", pdev->marketing_name, gpu_info->drm_major,
+           gpu_info->drm_minor, gpu_info->drm_patchlevel, kernel_version);
 #endif
 }
 
@@ -786,8 +818,9 @@ radv_dump_umr_ring(const struct radv_queue *queue, FILE *f)
    if (ring != AMD_IP_GFX)
       return;
 
-   sprintf(cmd, "umr --by-pci %04x:%02x:%02x.%01x -RS %s 2>&1", pdev->bus_info.domain, pdev->bus_info.bus,
-           pdev->bus_info.dev, pdev->bus_info.func, pdev->info.gfx_level >= GFX10 ? "gfx_0.0.0" : "gfx");
+   sprintf(cmd, "umr --by-pci %04x:%02x:%02x.%01x -RS %s 2>&1", pdev->bus_info.domain,
+           pdev->bus_info.bus, pdev->bus_info.dev, pdev->bus_info.func,
+           pdev->info.gfx_level >= GFX10 ? "gfx_0.0.0" : "gfx");
    fprintf(f, "\nUMR GFX ring:\n\n");
    radv_dump_cmd(cmd, f);
 #endif
@@ -800,7 +833,8 @@ radv_dump_umr_waves(struct radv_queue *queue, const char *wave_dump, FILE *f)
 }
 
 static void
-radv_dump_vm_fault(struct radv_device *device, const struct radv_winsys_gpuvm_fault_info *fault_info, FILE *f)
+radv_dump_vm_fault(struct radv_device *device,
+                   const struct radv_winsys_gpuvm_fault_info *fault_info, FILE *f)
 {
    struct radv_physical_device *pdev = radv_device_physical(device);
 
@@ -865,8 +899,8 @@ radv_create_dump_dir()
    timep = os_localtime(&raw_time, &result);
    strftime(buf_time, sizeof(buf_time), "%Y.%m.%d_%H.%M.%S", timep);
 
-   snprintf(dump_dir, sizeof(dump_dir), "%s/" RADV_DUMP_DIR "_%d_%s", debug_get_option("HOME", "."), getpid(),
-            buf_time);
+   snprintf(dump_dir, sizeof(dump_dir), "%s/" RADV_DUMP_DIR "_%d_%s", debug_get_option("HOME", "."),
+            getpid(), buf_time);
    if (mkdir(dump_dir, 0774) && errno != EEXIST) {
       fprintf(stderr, "radv: can't create directory '%s' (%i).\n", dump_dir, errno);
       abort();
@@ -898,8 +932,8 @@ radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_i
 #ifndef _WIN32
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
-   const bool save_hang_report =
-      !(device->vk.enabled_features.deviceFaultVendorBinaryEXT || device->vk.enabled_features.deviceFaultVendorBinary);
+   const bool save_hang_report = !(device->vk.enabled_features.deviceFaultVendorBinaryEXT ||
+                                   device->vk.enabled_features.deviceFaultVendorBinary);
    struct radv_winsys_gpuvm_fault_info fault_info = {0};
 
    /* Query if a VM fault happened for this GPU hang. */
@@ -1042,9 +1076,10 @@ radv_trap_handler_init(struct radv_device *device)
    /* Compute the TMA BO size. */
    size = sizeof(desc) + sizeof(struct aco_trap_handler_layout);
 
-   result = radv_bo_create(device, NULL, size, 256, RADEON_DOMAIN_VRAM,
-                           RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_32BIT,
-                           RADV_BO_PRIORITY_SCRATCH, 0, true, &device->tma_bo);
+   result = radv_bo_create(
+      device, NULL, size, 256, RADEON_DOMAIN_VRAM,
+      RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_32BIT,
+      RADV_BO_PRIORITY_SCRATCH, 0, true, &device->tma_bo);
    if (result != VK_SUCCESS)
       return false;
 
@@ -1099,7 +1134,8 @@ radv_trap_handler_finish(struct radv_device *device)
 }
 
 static void
-radv_dump_faulty_shader(const struct radv_device *device, const struct radv_shader *shader, uint64_t faulty_pc, FILE *f)
+radv_dump_faulty_shader(const struct radv_device *device, const struct radv_shader *shader,
+                        uint64_t faulty_pc, FILE *f)
 {
    uint64_t start_addr, end_addr;
    uint32_t instr_offset;
@@ -1118,10 +1154,12 @@ radv_dump_faulty_shader(const struct radv_device *device, const struct radv_shad
     * Buffer size / 4 is the upper bound of the instruction count.
     */
    unsigned num_inst = 0;
-   struct radv_shader_inst *instructions = calloc(shader->code_size / 4, sizeof(struct radv_shader_inst));
+   struct radv_shader_inst *instructions =
+      calloc(shader->code_size / 4, sizeof(struct radv_shader_inst));
 
    /* Split the disassembly string into instructions. */
-   struct radv_shader_binary_debug_info dbg = radv_parse_binary_debug_info(&device->compiler_info, shader->binary);
+   struct radv_shader_binary_debug_info dbg =
+      radv_parse_binary_debug_info(&device->compiler_info, shader->binary);
    radv_add_split_disasm(dbg.disasm_string, start_addr, &num_inst, instructions);
    radv_free_binary_debug_info(&dbg);
 
@@ -1142,7 +1180,8 @@ radv_dump_faulty_shader(const struct radv_device *device, const struct radv_shad
 }
 
 static void
-radv_dump_sq_hw_regs(struct radv_device *device, const struct aco_trap_handler_layout *layout, FILE *f)
+radv_dump_sq_hw_regs(struct radv_device *device, const struct aco_trap_handler_layout *layout,
+                     FILE *f)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    enum amd_gfx_level gfx_level = pdev->info.gfx_level;
@@ -1150,32 +1189,53 @@ radv_dump_sq_hw_regs(struct radv_device *device, const struct aco_trap_handler_l
 
    fprintf(f, "\nHardware registers:\n");
    if (pdev->info.gfx_level >= GFX12) {
-      ac_dump_reg(f, gfx_level, family, R_000410_SQ_WAVE_STATE_PRIV, layout->sq_wave_regs.gfx12.state_priv, ~0);
+      ac_dump_reg(f, gfx_level, family, R_000410_SQ_WAVE_STATE_PRIV,
+                  layout->sq_wave_regs.gfx12.state_priv, ~0);
       ac_dump_reg(f, gfx_level, family, R_000404_SQ_WAVE_MODE, layout->sq_wave_regs.gfx12.mode, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000408_SQ_WAVE_STATUS, layout->sq_wave_regs.gfx12.status, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000414_SQ_WAVE_GPR_ALLOC, layout->sq_wave_regs.gfx12.gpr_alloc, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000418_SQ_WAVE_LDS_ALLOC, layout->sq_wave_regs.gfx12.lds_alloc, ~0);
-      ac_dump_reg(f, gfx_level, family, R_00041C_SQ_WAVE_IB_STS, layout->sq_wave_regs.gfx12.ib_sts, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000444_SQ_WAVE_EXCP_FLAG_PRIV, layout->sq_wave_regs.gfx12.excp_flag_priv, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000448_SQ_WAVE_EXCP_FLAG_USER, layout->sq_wave_regs.gfx12.excp_flag_user, ~0);
-      ac_dump_reg(f, gfx_level, family, R_00044C_SQ_WAVE_TRAP_CTRL, layout->sq_wave_regs.gfx12.trap_ctrl, ~0);
-      ac_dump_reg(f, gfx_level, family, R_00045C_SQ_WAVE_HW_ID1, layout->sq_wave_regs.gfx12.hw_id1, ~0);
+      ac_dump_reg(f, gfx_level, family, R_000408_SQ_WAVE_STATUS, layout->sq_wave_regs.gfx12.status,
+                  ~0);
+      ac_dump_reg(f, gfx_level, family, R_000414_SQ_WAVE_GPR_ALLOC,
+                  layout->sq_wave_regs.gfx12.gpr_alloc, ~0);
+      ac_dump_reg(f, gfx_level, family, R_000418_SQ_WAVE_LDS_ALLOC,
+                  layout->sq_wave_regs.gfx12.lds_alloc, ~0);
+      ac_dump_reg(f, gfx_level, family, R_00041C_SQ_WAVE_IB_STS, layout->sq_wave_regs.gfx12.ib_sts,
+                  ~0);
+      ac_dump_reg(f, gfx_level, family, R_000444_SQ_WAVE_EXCP_FLAG_PRIV,
+                  layout->sq_wave_regs.gfx12.excp_flag_priv, ~0);
+      ac_dump_reg(f, gfx_level, family, R_000448_SQ_WAVE_EXCP_FLAG_USER,
+                  layout->sq_wave_regs.gfx12.excp_flag_user, ~0);
+      ac_dump_reg(f, gfx_level, family, R_00044C_SQ_WAVE_TRAP_CTRL,
+                  layout->sq_wave_regs.gfx12.trap_ctrl, ~0);
+      ac_dump_reg(f, gfx_level, family, R_00045C_SQ_WAVE_HW_ID1, layout->sq_wave_regs.gfx12.hw_id1,
+                  ~0);
    } else if (pdev->info.gfx_level >= GFX10) {
       ac_dump_reg(f, gfx_level, family, R_000404_SQ_WAVE_MODE, layout->sq_wave_regs.gfx8.mode, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000408_SQ_WAVE_STATUS, layout->sq_wave_regs.gfx8.status, ~0);
-      ac_dump_reg(f, gfx_level, family, R_00040C_SQ_WAVE_TRAPSTS, layout->sq_wave_regs.gfx8.trap_sts, ~0);
-      ac_dump_reg(f, gfx_level, family, R_00045C_SQ_WAVE_HW_ID1, layout->sq_wave_regs.gfx8.hw_id1, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000414_SQ_WAVE_GPR_ALLOC, layout->sq_wave_regs.gfx8.gpr_alloc, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000418_SQ_WAVE_LDS_ALLOC, layout->sq_wave_regs.gfx8.lds_alloc, ~0);
-      ac_dump_reg(f, gfx_level, family, R_00041C_SQ_WAVE_IB_STS, layout->sq_wave_regs.gfx8.ib_sts, ~0);
+      ac_dump_reg(f, gfx_level, family, R_000408_SQ_WAVE_STATUS, layout->sq_wave_regs.gfx8.status,
+                  ~0);
+      ac_dump_reg(f, gfx_level, family, R_00040C_SQ_WAVE_TRAPSTS,
+                  layout->sq_wave_regs.gfx8.trap_sts, ~0);
+      ac_dump_reg(f, gfx_level, family, R_00045C_SQ_WAVE_HW_ID1, layout->sq_wave_regs.gfx8.hw_id1,
+                  ~0);
+      ac_dump_reg(f, gfx_level, family, R_000414_SQ_WAVE_GPR_ALLOC,
+                  layout->sq_wave_regs.gfx8.gpr_alloc, ~0);
+      ac_dump_reg(f, gfx_level, family, R_000418_SQ_WAVE_LDS_ALLOC,
+                  layout->sq_wave_regs.gfx8.lds_alloc, ~0);
+      ac_dump_reg(f, gfx_level, family, R_00041C_SQ_WAVE_IB_STS, layout->sq_wave_regs.gfx8.ib_sts,
+                  ~0);
    } else {
       ac_dump_reg(f, gfx_level, family, R_000044_SQ_WAVE_MODE, layout->sq_wave_regs.gfx8.mode, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000048_SQ_WAVE_STATUS, layout->sq_wave_regs.gfx8.status, ~0);
-      ac_dump_reg(f, gfx_level, family, R_00004C_SQ_WAVE_TRAPSTS, layout->sq_wave_regs.gfx8.trap_sts, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000050_SQ_WAVE_HW_ID, layout->sq_wave_regs.gfx8.hw_id1, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000054_SQ_WAVE_GPR_ALLOC, layout->sq_wave_regs.gfx8.gpr_alloc, ~0);
-      ac_dump_reg(f, gfx_level, family, R_000058_SQ_WAVE_LDS_ALLOC, layout->sq_wave_regs.gfx8.lds_alloc, ~0);
-      ac_dump_reg(f, gfx_level, family, R_00005C_SQ_WAVE_IB_STS, layout->sq_wave_regs.gfx8.ib_sts, ~0);
+      ac_dump_reg(f, gfx_level, family, R_000048_SQ_WAVE_STATUS, layout->sq_wave_regs.gfx8.status,
+                  ~0);
+      ac_dump_reg(f, gfx_level, family, R_00004C_SQ_WAVE_TRAPSTS,
+                  layout->sq_wave_regs.gfx8.trap_sts, ~0);
+      ac_dump_reg(f, gfx_level, family, R_000050_SQ_WAVE_HW_ID, layout->sq_wave_regs.gfx8.hw_id1,
+                  ~0);
+      ac_dump_reg(f, gfx_level, family, R_000054_SQ_WAVE_GPR_ALLOC,
+                  layout->sq_wave_regs.gfx8.gpr_alloc, ~0);
+      ac_dump_reg(f, gfx_level, family, R_000058_SQ_WAVE_LDS_ALLOC,
+                  layout->sq_wave_regs.gfx8.lds_alloc, ~0);
+      ac_dump_reg(f, gfx_level, family, R_00005C_SQ_WAVE_IB_STS, layout->sq_wave_regs.gfx8.ib_sts,
+                  ~0);
    }
    fprintf(f, "\n\n");
 }
@@ -1184,8 +1244,8 @@ static uint32_t
 radv_get_vgpr_size(const struct radv_device *device, const struct aco_trap_handler_layout *layout)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
-   const uint32_t gpr_alloc =
-      pdev->info.gfx_level >= GFX12 ? layout->sq_wave_regs.gfx12.gpr_alloc : layout->sq_wave_regs.gfx8.gpr_alloc;
+   const uint32_t gpr_alloc = pdev->info.gfx_level >= GFX12 ? layout->sq_wave_regs.gfx12.gpr_alloc
+                                                            : layout->sq_wave_regs.gfx8.gpr_alloc;
    uint32_t vgpr_size;
 
    if (pdev->info.gfx_level >= GFX11) {
@@ -1200,7 +1260,8 @@ radv_get_vgpr_size(const struct radv_device *device, const struct aco_trap_handl
 }
 
 static void
-radv_dump_shader_regs(const struct radv_device *device, const struct aco_trap_handler_layout *layout, FILE *f)
+radv_dump_shader_regs(const struct radv_device *device,
+                      const struct aco_trap_handler_layout *layout, FILE *f)
 {
    fprintf(f, "\nShader registers:\n");
 
@@ -1210,8 +1271,8 @@ radv_dump_shader_regs(const struct radv_device *device, const struct aco_trap_ha
 
    fprintf(f, "\nSGPRS:\n");
    for (uint32_t i = 0; i < MAX_SGPRS; i += 4) {
-      fprintf(f, "s[%d-%d] = { %08x, %08x, %08x, %08x }\n", i, i + 3, layout->sgprs[i], layout->sgprs[i + 1],
-              layout->sgprs[i + 2], layout->sgprs[i + 3]);
+      fprintf(f, "s[%d-%d] = { %08x, %08x, %08x, %08x }\n", i, i + 3, layout->sgprs[i],
+              layout->sgprs[i + 1], layout->sgprs[i + 2], layout->sgprs[i + 3]);
    }
    fprintf(f, "\n\n");
 
@@ -1242,11 +1303,12 @@ radv_dump_shader_regs(const struct radv_device *device, const struct aco_trap_ha
 }
 
 static void
-radv_dump_lds(const struct radv_device *device, const struct aco_trap_handler_layout *layout, FILE *f)
+radv_dump_lds(const struct radv_device *device, const struct aco_trap_handler_layout *layout,
+              FILE *f)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
-   const uint32_t lds_alloc =
-      pdev->info.gfx_level >= GFX12 ? layout->sq_wave_regs.gfx12.lds_alloc : layout->sq_wave_regs.gfx8.lds_alloc;
+   const uint32_t lds_alloc = pdev->info.gfx_level >= GFX12 ? layout->sq_wave_regs.gfx12.lds_alloc
+                                                            : layout->sq_wave_regs.gfx8.lds_alloc;
    uint32_t lds_size = G_000058_LDS_SIZE(lds_alloc);
 
    if (!lds_size)
@@ -1258,9 +1320,9 @@ radv_dump_lds(const struct radv_device *device, const struct aco_trap_handler_la
    fprintf(f, "LDS:\n");
 
    for (uint32_t i = 0; i < lds_size; i += 8) {
-      fprintf(f, "lds[%d-%d] = { %08x, %08x, %08x, %08x, %08x, %08x, %08x, %08x }\n", i, i + 7, layout->lds[i],
-              layout->lds[i + 1], layout->lds[i + 2], layout->lds[i + 3], layout->lds[i + 4], layout->lds[i + 5],
-              layout->lds[i + 6], layout->lds[i + 7]);
+      fprintf(f, "lds[%d-%d] = { %08x, %08x, %08x, %08x, %08x, %08x, %08x, %08x }\n", i, i + 7,
+              layout->lds[i], layout->lds[i + 1], layout->lds[i + 2], layout->lds[i + 3],
+              layout->lds[i + 4], layout->lds[i + 5], layout->lds[i + 6], layout->lds[i + 7]);
    }
 
    fprintf(f, "\n\n");
@@ -1272,7 +1334,8 @@ radv_check_trap_handler(struct radv_queue *queue)
    enum amd_ip_type ring = radv_queue_ring(queue);
    struct radv_device *device = radv_queue_device(queue);
    struct radeon_winsys *ws = device->ws;
-   const struct aco_trap_handler_layout *layout = (struct aco_trap_handler_layout *)&device->tma_ptr[4];
+   const struct aco_trap_handler_layout *layout =
+      (struct aco_trap_handler_layout *)&device->tma_ptr[4];
 
    /* Wait for the context to be idle in a finite time. */
    ws->ctx_wait_idle(queue->hw_ctx, ring, queue->vk.index_in_family);

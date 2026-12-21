@@ -28,7 +28,8 @@
 #include "vk_shader_module.h"
 
 bool
-radv_pipeline_skip_shaders_cache(const struct radv_device *device, const struct radv_pipeline *pipeline)
+radv_pipeline_skip_shaders_cache(const struct radv_device *device,
+                                 const struct radv_pipeline *pipeline)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
@@ -37,11 +38,13 @@ radv_pipeline_skip_shaders_cache(const struct radv_device *device, const struct 
     * - shaders are dumped for debugging (RADV_DEBUG=shaders)
     * - binaries are captured (driver shouldn't store data to an internal cache)
     */
-   return RADV_DEBUG_DUMP_SHADERS(instance) || (pipeline->create_flags & VK_PIPELINE_CREATE_2_CAPTURE_DATA_BIT_KHR);
+   return RADV_DEBUG_DUMP_SHADERS(instance) ||
+          (pipeline->create_flags & VK_PIPELINE_CREATE_2_CAPTURE_DATA_BIT_KHR);
 }
 
 void
-radv_pipeline_init(struct radv_device *device, struct radv_pipeline *pipeline, enum radv_pipeline_type type)
+radv_pipeline_init(struct radv_device *device, struct radv_pipeline *pipeline,
+                   enum radv_pipeline_type type)
 {
    vk_object_base_init(&device->vk, &pipeline->base, VK_OBJECT_TYPE_PIPELINE);
 
@@ -78,7 +81,8 @@ radv_pipeline_destroy(struct radv_device *device, struct radv_pipeline *pipeline
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_DestroyPipeline(VkDevice _device, VkPipeline _pipeline, const VkAllocationCallbacks *pAllocator)
+radv_DestroyPipeline(VkDevice _device, VkPipeline _pipeline,
+                     const VkAllocationCallbacks *pAllocator)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VK_FROM_HANDLE(radv_pipeline, pipeline, _pipeline);
@@ -90,8 +94,8 @@ radv_DestroyPipeline(VkDevice _device, VkPipeline _pipeline, const VkAllocationC
 }
 
 static void
-radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs, mesa_shader_stage stage,
-                              struct radv_shader_stage_key *key)
+radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs,
+                              mesa_shader_stage stage, struct radv_shader_stage_key *key)
 {
    if (rs->storage_buffers == VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2)
       key->storage_robustness2 = 1;
@@ -105,8 +109,8 @@ radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs, mes
 
 struct radv_shader_stage_key
 radv_pipeline_get_shader_key(const struct radv_compiler_info *compiler_info,
-                             const VkPipelineShaderStageCreateInfo *stage, VkPipelineCreateFlags2 flags,
-                             const void *pNext)
+                             const VkPipelineShaderStageCreateInfo *stage,
+                             VkPipelineCreateFlags2 flags, const void *pNext)
 {
    mesa_shader_stage s = vk_to_mesa_shader_stage(stage->stage);
    struct vk_pipeline_robustness_state rs;
@@ -115,7 +119,8 @@ radv_pipeline_get_shader_key(const struct radv_compiler_info *compiler_info,
    const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *const subgroup_size =
       vk_find_struct_const(stage->pNext, PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO);
 
-   radv_shader_stage_key_init(compiler_info, subgroup_size ? subgroup_size->requiredSubgroupSize : 0, &key);
+   radv_shader_stage_key_init(compiler_info,
+                              subgroup_size ? subgroup_size->requiredSubgroupSize : 0, &key);
 
    if (flags & VK_PIPELINE_CREATE_2_CAPTURE_STATISTICS_BIT_KHR)
       key.keep_statistic_info = 1;
@@ -144,7 +149,8 @@ radv_pipeline_get_shader_key(const struct radv_compiler_info *compiler_info,
       key.version = compiler_info->override_compute_shader_version;
    }
 
-   vk_pipeline_robustness_state_fill(&compiler_info->device_robustness_state, &rs, pNext, stage->pNext);
+   vk_pipeline_robustness_state_fill(&compiler_info->device_robustness_state, &rs, pNext,
+                                     stage->pNext);
 
    radv_set_stage_key_robustness(&rs, s, &key);
 
@@ -160,7 +166,8 @@ radv_pipeline_get_shader_key(const struct radv_compiler_info *compiler_info,
 }
 
 void
-radv_merge_shader_stage_key(struct radv_shader_stage_key *dst, const struct radv_shader_stage_key *src)
+radv_merge_shader_stage_key(struct radv_shader_stage_key *dst,
+                            const struct radv_shader_stage_key *src)
 {
    assert(dst->subgroup_required_size == src->subgroup_required_size);
    assert(dst->view_index_from_device_index == src->view_index_from_device_index);
@@ -183,18 +190,22 @@ radv_merge_shader_stage_key(struct radv_shader_stage_key *dst, const struct radv
 }
 
 void
-radv_pipeline_stage_init(VkPipelineCreateFlags2 pipeline_flags, const VkPipelineShaderStageCreateInfo *sinfo,
+radv_pipeline_stage_init(VkPipelineCreateFlags2 pipeline_flags,
+                         const VkPipelineShaderStageCreateInfo *sinfo,
                          const struct radv_pipeline_layout *pipeline_layout,
-                         const struct radv_shader_stage_key *stage_key, struct radv_shader_stage *out_stage)
+                         const struct radv_shader_stage_key *stage_key,
+                         struct radv_shader_stage *out_stage)
 {
-   const VkShaderModuleCreateInfo *minfo = vk_find_struct_const(sinfo->pNext, SHADER_MODULE_CREATE_INFO);
+   const VkShaderModuleCreateInfo *minfo =
+      vk_find_struct_const(sinfo->pNext, SHADER_MODULE_CREATE_INFO);
    const VkPipelineShaderStageModuleIdentifierCreateInfoEXT *iinfo =
       vk_find_struct_const(sinfo->pNext, PIPELINE_SHADER_STAGE_MODULE_IDENTIFIER_CREATE_INFO_EXT);
 
    if (sinfo->module == VK_NULL_HANDLE && !minfo && !iinfo)
       return;
 
-   radv_shader_stage_init(sinfo->stage, sinfo->pName, sinfo->pSpecializationInfo, sinfo->pNext, stage_key, out_stage);
+   radv_shader_stage_init(sinfo->stage, sinfo->pName, sinfo->pSpecializationInfo, sinfo->pNext,
+                          stage_key, out_stage);
 
    if (sinfo->module != VK_NULL_HANDLE) {
       struct vk_shader_module *module = vk_shader_module_from_handle(sinfo->module);
@@ -235,8 +246,9 @@ radv_shader_layout_init(const struct radv_pipeline_layout *pipeline_layout, mesa
       layout->set[i].dynamic_offset_start = pipeline_layout->set[i].dynamic_offset_start;
    }
 
-   layout->use_dynamic_descriptors = pipeline_layout->dynamic_offset_count &&
-                                     (pipeline_layout->dynamic_shader_stages & mesa_to_vk_shader_stage(stage));
+   layout->use_dynamic_descriptors =
+      pipeline_layout->dynamic_offset_count &&
+      (pipeline_layout->dynamic_shader_stages & mesa_to_vk_shader_stage(stage));
    layout->independent_sets = pipeline_layout->independent_sets;
 }
 
@@ -267,7 +279,8 @@ radv_get_executable_count(struct radv_pipeline *pipeline)
 }
 
 struct radv_shader *
-radv_get_shader_from_executable_index(struct radv_pipeline *pipeline, int index, mesa_shader_stage *stage)
+radv_get_shader_from_executable_index(struct radv_pipeline *pipeline, int index,
+                                      mesa_shader_stage *stage)
 {
    if (pipeline->type == RADV_PIPELINE_RAY_TRACING) {
       struct radv_ray_tracing_pipeline *rt_pipeline = radv_pipeline_to_ray_tracing(pipeline);
@@ -289,8 +302,9 @@ radv_get_shader_from_executable_index(struct radv_pipeline *pipeline, int index,
             continue;
 
          if (!index) {
-            *stage =
-               rt_group->intersection_shader != VK_SHADER_UNUSED_KHR ? MESA_SHADER_INTERSECTION : MESA_SHADER_ANY_HIT;
+            *stage = rt_group->intersection_shader != VK_SHADER_UNUSED_KHR
+                        ? MESA_SHADER_INTERSECTION
+                        : MESA_SHADER_ANY_HIT;
             return rt_group->ahit_isec_shader;
          }
 
@@ -322,8 +336,8 @@ radv_get_shader_from_executable_index(struct radv_pipeline *pipeline, int index,
 }
 
 VkResult
-radv_dump_shader_stats(struct radv_device *device, struct radv_pipeline *pipeline, struct radv_shader *shader,
-                       FILE *output)
+radv_dump_shader_stats(struct radv_device *device, struct radv_pipeline *pipeline,
+                       struct radv_shader *shader, FILE *output)
 {
    VkPipelineExecutablePropertiesKHR *props = NULL;
    uint32_t prop_count = 0;
@@ -333,7 +347,8 @@ radv_dump_shader_stats(struct radv_device *device, struct radv_pipeline *pipelin
    pipeline_info.sType = VK_STRUCTURE_TYPE_PIPELINE_INFO_KHR;
    pipeline_info.pipeline = radv_pipeline_to_handle(pipeline);
 
-   result = radv_GetPipelineExecutablePropertiesKHR(radv_device_to_handle(device), &pipeline_info, &prop_count, NULL);
+   result = radv_GetPipelineExecutablePropertiesKHR(radv_device_to_handle(device), &pipeline_info,
+                                                    &prop_count, NULL);
    if (result != VK_SUCCESS)
       return result;
 
@@ -341,7 +356,8 @@ radv_dump_shader_stats(struct radv_device *device, struct radv_pipeline *pipelin
    if (!props)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
-   result = radv_GetPipelineExecutablePropertiesKHR(radv_device_to_handle(device), &pipeline_info, &prop_count, props);
+   result = radv_GetPipelineExecutablePropertiesKHR(radv_device_to_handle(device), &pipeline_info,
+                                                    &prop_count, props);
    if (result != VK_SUCCESS)
       goto fail;
 
@@ -357,7 +373,8 @@ radv_dump_shader_stats(struct radv_device *device, struct radv_pipeline *pipelin
       exec_info.pipeline = radv_pipeline_to_handle(pipeline);
       exec_info.executableIndex = exec_idx;
 
-      result = radv_GetPipelineExecutableStatisticsKHR(radv_device_to_handle(device), &exec_info, &stat_count, NULL);
+      result = radv_GetPipelineExecutableStatisticsKHR(radv_device_to_handle(device), &exec_info,
+                                                       &stat_count, NULL);
       if (result != VK_SUCCESS)
          goto fail;
 
@@ -367,7 +384,8 @@ radv_dump_shader_stats(struct radv_device *device, struct radv_pipeline *pipelin
          goto fail;
       }
 
-      result = radv_GetPipelineExecutableStatisticsKHR(radv_device_to_handle(device), &exec_info, &stat_count, stats);
+      result = radv_GetPipelineExecutableStatisticsKHR(radv_device_to_handle(device), &exec_info,
+                                                       &stat_count, stats);
       if (result != VK_SUCCESS) {
          free(stats);
          goto fail;
@@ -409,19 +427,22 @@ fail:
 
 VKAPI_ATTR VkResult VKAPI_CALL
 radv_GetPipelineExecutablePropertiesKHR(VkDevice _device, const VkPipelineInfoKHR *pPipelineInfo,
-                                        uint32_t *pExecutableCount, VkPipelineExecutablePropertiesKHR *pProperties)
+                                        uint32_t *pExecutableCount,
+                                        VkPipelineExecutablePropertiesKHR *pProperties)
 {
    VK_FROM_HANDLE(radv_pipeline, pipeline, pPipelineInfo->pipeline);
    VK_OUTARRAY_MAKE_TYPED(VkPipelineExecutablePropertiesKHR, out, pProperties, pExecutableCount);
 
    const uint32_t count = radv_get_executable_count(pipeline);
    for (uint32_t executable_idx = 0; executable_idx < count; executable_idx++) {
-      VkPipelineExecutablePropertiesKHR *props = vk_outarray_next_typed(VkPipelineExecutablePropertiesKHR, &out);
+      VkPipelineExecutablePropertiesKHR *props =
+         vk_outarray_next_typed(VkPipelineExecutablePropertiesKHR, &out);
       if (!props)
          continue;
 
       mesa_shader_stage stage;
-      struct radv_shader *shader = radv_get_shader_from_executable_index(pipeline, executable_idx, &stage);
+      struct radv_shader *shader =
+         radv_get_shader_from_executable_index(pipeline, executable_idx, &stage);
 
       props->stages = mesa_to_vk_shader_stage(stage);
 
@@ -446,15 +467,18 @@ radv_GetPipelineExecutablePropertiesKHR(VkDevice _device, const VkPipelineInfoKH
       case MESA_SHADER_GEOMETRY:
          if (shader->info.type == RADV_SHADER_TYPE_GS_COPY) {
             name = "geometry copy";
-            description = "Extra shader stage that loads the GS output ringbuffer into the rasterizer";
+            description =
+               "Extra shader stage that loads the GS output ringbuffer into the rasterizer";
             break;
          }
 
-         if (pipeline->shaders[MESA_SHADER_TESS_CTRL] && !pipeline->shaders[MESA_SHADER_TESS_EVAL]) {
+         if (pipeline->shaders[MESA_SHADER_TESS_CTRL] &&
+             !pipeline->shaders[MESA_SHADER_TESS_EVAL]) {
             props->stages |= VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT;
             name = "tessellation evaluation + geometry";
             description = "Combined Vulkan Tessellation Evaluation and Geometry Shaders";
-         } else if (!pipeline->shaders[MESA_SHADER_TESS_CTRL] && !pipeline->shaders[MESA_SHADER_VERTEX]) {
+         } else if (!pipeline->shaders[MESA_SHADER_TESS_CTRL] &&
+                    !pipeline->shaders[MESA_SHADER_VERTEX]) {
             props->stages |= VK_SHADER_STAGE_VERTEX_BIT;
             name = "vertex + geometry";
             description = "Combined Vulkan Vertex and Geometry Shaders";
@@ -508,8 +532,10 @@ radv_GetPipelineExecutablePropertiesKHR(VkDevice _device, const VkPipelineInfoKH
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_GetPipelineExecutableStatisticsKHR(VkDevice _device, const VkPipelineExecutableInfoKHR *pExecutableInfo,
-                                        uint32_t *pStatisticCount, VkPipelineExecutableStatisticKHR *pStatistics)
+radv_GetPipelineExecutableStatisticsKHR(VkDevice _device,
+                                        const VkPipelineExecutableInfoKHR *pExecutableInfo,
+                                        uint32_t *pStatisticCount,
+                                        VkPipelineExecutableStatisticKHR *pStatistics)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VK_FROM_HANDLE(radv_pipeline, pipeline, pExecutableInfo->pipeline);
@@ -562,7 +588,8 @@ radv_GetPipelineExecutableStatisticsKHR(VkDevice _device, const VkPipelineExecut
    case MESA_SHADER_TESS_EVAL:
       if (gfx_level <= GFX8 || !shader->info.tes.as_es) {
          /* TCS -> TES inputs when TES is a separate stage */
-         stats.inputs += shader->info.tes.num_linked_inputs + shader->info.tes.num_linked_patch_inputs;
+         stats.inputs +=
+            shader->info.tes.num_linked_inputs + shader->info.tes.num_linked_patch_inputs;
       }
       break;
 
@@ -577,7 +604,8 @@ radv_GetPipelineExecutableStatisticsKHR(VkDevice _device, const VkPipelineExecut
             stats.inputs += util_bitcount(shader->info.vs.input_slot_usage_mask);
          } else if (shader->info.gs.es_type == MESA_SHADER_TESS_EVAL) {
             /* TCS -> TES inputs when pipeline has GS */
-            stats.inputs += shader->info.tes.num_linked_inputs + shader->info.tes.num_linked_patch_inputs;
+            stats.inputs +=
+               shader->info.tes.num_linked_inputs + shader->info.tes.num_linked_patch_inputs;
          }
       }
 
@@ -598,7 +626,8 @@ radv_GetPipelineExecutableStatisticsKHR(VkDevice _device, const VkPipelineExecut
    case MESA_SHADER_VERTEX:
       if (!shader->info.vs.as_ls && !shader->info.vs.as_es) {
          /* VS -> FS outputs. */
-         stats.outputs += shader->info.outinfo.param_exports + shader->info.outinfo.prim_param_exports;
+         stats.outputs +=
+            shader->info.outinfo.param_exports + shader->info.outinfo.prim_param_exports;
       } else if (gfx_level <= GFX8) {
          /* VS -> TCS, VS -> GS outputs on GFX6-8 */
          stats.outputs += shader->info.vs.num_linked_outputs;
@@ -619,7 +648,8 @@ radv_GetPipelineExecutableStatisticsKHR(VkDevice _device, const VkPipelineExecut
    case MESA_SHADER_TESS_EVAL:
       if (!shader->info.tes.as_es) {
          /* TES -> FS outputs */
-         stats.outputs += shader->info.outinfo.param_exports + shader->info.outinfo.prim_param_exports;
+         stats.outputs +=
+            shader->info.outinfo.param_exports + shader->info.outinfo.prim_param_exports;
       } else if (gfx_level <= GFX8) {
          /* TES -> GS outputs on GFX6-8 */
          stats.outputs += shader->info.tes.num_linked_outputs;
@@ -643,7 +673,8 @@ radv_GetPipelineExecutableStatisticsKHR(VkDevice _device, const VkPipelineExecut
 
       if (shader->info.is_ngg) {
          /* GS -> FS outputs (GFX10+ NGG) */
-         stats.outputs += shader->info.outinfo.param_exports + shader->info.outinfo.prim_param_exports;
+         stats.outputs +=
+            shader->info.outinfo.param_exports + shader->info.outinfo.prim_param_exports;
       } else {
          /* GS -> FS outputs (GFX6-10.3 legacy) */
          stats.outputs += DIV_ROUND_UP(((uint32_t)shader->info.gs.num_components_per_stream[0] +
@@ -661,8 +692,9 @@ radv_GetPipelineExecutableStatisticsKHR(VkDevice _device, const VkPipelineExecut
       break;
 
    case MESA_SHADER_FRAGMENT:
-      stats.outputs += DIV_ROUND_UP(util_bitcount(shader->info.ps.colors_written), 4) + !!shader->info.ps.writes_z +
-                       !!shader->info.ps.writes_stencil + !!shader->info.ps.writes_sample_mask +
+      stats.outputs += DIV_ROUND_UP(util_bitcount(shader->info.ps.colors_written), 4) +
+                       !!shader->info.ps.writes_z + !!shader->info.ps.writes_stencil +
+                       !!shader->info.ps.writes_sample_mask +
                        !!shader->info.ps.writes_mrt0_alpha_to_mrtz;
       break;
 
@@ -719,7 +751,8 @@ radv_copy_assembly(void *data, size_t *data_size, const struct radv_shader *shad
 
 VKAPI_ATTR VkResult VKAPI_CALL
 radv_GetPipelineExecutableInternalRepresentationsKHR(
-   VkDevice _device, const VkPipelineExecutableInfoKHR *pExecutableInfo, uint32_t *pInternalRepresentationCount,
+   VkDevice _device, const VkPipelineExecutableInfoKHR *pExecutableInfo,
+   uint32_t *pInternalRepresentationCount,
    VkPipelineExecutableInternalRepresentationKHR *pInternalRepresentations)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
@@ -729,7 +762,8 @@ radv_GetPipelineExecutableInternalRepresentationsKHR(
    struct radv_shader *shader =
       radv_get_shader_from_executable_index(pipeline, pExecutableInfo->executableIndex, &stage);
 
-   struct radv_shader_binary_debug_info dbg = radv_parse_binary_debug_info(&device->compiler_info, shader->binary);
+   struct radv_shader_binary_debug_info dbg =
+      radv_parse_binary_debug_info(&device->compiler_info, shader->binary);
 
    VkPipelineExecutableInternalRepresentationKHR *p = pInternalRepresentations;
    VkPipelineExecutableInternalRepresentationKHR *end =
@@ -842,7 +876,8 @@ radv_copy_sampler_create_info(const VkSamplerCreateInfo *sampler, void *mem_ctx)
 }
 
 VkShaderDescriptorSetAndBindingMappingInfoEXT *
-radv_copy_descriptor_heap_mapping_info(const VkShaderDescriptorSetAndBindingMappingInfoEXT *mapping, void *mem_ctx)
+radv_copy_descriptor_heap_mapping_info(const VkShaderDescriptorSetAndBindingMappingInfoEXT *mapping,
+                                       void *mem_ctx)
 {
    VkShaderDescriptorSetAndBindingMappingInfoEXT *new_mapping =
       ralloc(mem_ctx, VkShaderDescriptorSetAndBindingMappingInfoEXT);
@@ -853,7 +888,8 @@ radv_copy_descriptor_heap_mapping_info(const VkShaderDescriptorSetAndBindingMapp
    new_mapping->pNext = NULL;
    new_mapping->mappingCount = mapping->mappingCount;
 
-   const uint32_t mappings_size = sizeof(VkDescriptorSetAndBindingMappingEXT) * mapping->mappingCount;
+   const uint32_t mappings_size =
+      sizeof(VkDescriptorSetAndBindingMappingEXT) * mapping->mappingCount;
    new_mapping->pMappings = ralloc_size(mem_ctx, mappings_size);
    if (!new_mapping->pMappings)
       return NULL;
@@ -863,12 +899,12 @@ radv_copy_descriptor_heap_mapping_info(const VkShaderDescriptorSetAndBindingMapp
    memcpy(new_mappings, mapping->pMappings, mappings_size);
 
    for (uint32_t i = 0; i < mapping->mappingCount; i++) {
-#define COPY_EMBEDDED_SAMPLER(field)                                                                                   \
-   if (new_mappings[i].sourceData.field.pEmbeddedSampler) {                                                            \
-      new_mappings[i].sourceData.field.pEmbeddedSampler =                                                              \
-         radv_copy_sampler_create_info(new_mappings[i].sourceData.field.pEmbeddedSampler, mem_ctx);                    \
-      if (!new_mappings[i].sourceData.field.pEmbeddedSampler)                                                          \
-         return NULL;                                                                                                  \
+#define COPY_EMBEDDED_SAMPLER(field)                                                               \
+   if (new_mappings[i].sourceData.field.pEmbeddedSampler) {                                        \
+      new_mappings[i].sourceData.field.pEmbeddedSampler = radv_copy_sampler_create_info(           \
+         new_mappings[i].sourceData.field.pEmbeddedSampler, mem_ctx);                              \
+      if (!new_mappings[i].sourceData.field.pEmbeddedSampler)                                      \
+         return NULL;                                                                              \
    }
 
       switch (new_mappings[i].source) {
@@ -914,10 +950,12 @@ radv_copy_shader_stage_create_info(struct radv_device *device, uint32_t stageCou
    for (uint32_t i = 0; i < stageCount; i++) {
       VK_FROM_HANDLE(vk_shader_module, module, new_stages[i].module);
 
-      const VkShaderModuleCreateInfo *minfo = vk_find_struct_const(pStages[i].pNext, SHADER_MODULE_CREATE_INFO);
+      const VkShaderModuleCreateInfo *minfo =
+         vk_find_struct_const(pStages[i].pNext, SHADER_MODULE_CREATE_INFO);
 
       if (module) {
-         struct vk_shader_module *new_module = ralloc_size(mem_ctx, sizeof(struct vk_shader_module) + module->size);
+         struct vk_shader_module *new_module =
+            ralloc_size(mem_ctx, sizeof(struct vk_shader_module) + module->size);
          if (!new_module)
             return NULL;
 
@@ -984,8 +1022,8 @@ radv_copy_shader_stage_create_info(struct radv_device *device, uint32_t stageCou
 }
 
 void
-radv_pipeline_hash(const struct radv_device *device, const struct radv_pipeline_layout *pipeline_layout,
-                   blake3_hasher *ctx)
+radv_pipeline_hash(const struct radv_device *device,
+                   const struct radv_pipeline_layout *pipeline_layout, blake3_hasher *ctx)
 {
    _mesa_blake3_update(ctx, device->cache_hash, sizeof(device->cache_hash));
    if (pipeline_layout)
@@ -993,7 +1031,8 @@ radv_pipeline_hash(const struct radv_device *device, const struct radv_pipeline_
 }
 
 void
-radv_pipeline_hash_shader_stage(VkPipelineCreateFlags2 pipeline_flags, const VkPipelineShaderStageCreateInfo *sinfo,
+radv_pipeline_hash_shader_stage(VkPipelineCreateFlags2 pipeline_flags,
+                                const VkPipelineShaderStageCreateInfo *sinfo,
                                 const struct radv_shader_stage_key *stage_key, blake3_hasher *ctx)
 {
    unsigned char shader_blake3[BLAKE3_KEY_LEN];
@@ -1005,13 +1044,15 @@ radv_pipeline_hash_shader_stage(VkPipelineCreateFlags2 pipeline_flags, const VkP
 }
 
 static void
-radv_print_pso_history(const struct radv_pipeline *pipeline, const struct radv_shader *shader, FILE *output)
+radv_print_pso_history(const struct radv_pipeline *pipeline, const struct radv_shader *shader,
+                       FILE *output)
 {
    const uint64_t start_addr = radv_shader_get_va(shader) & ((1ull << 48) - 1);
    const uint64_t end_addr = start_addr + shader->code_size;
 
-   fprintf(output, "pipeline_hash=%.16llx, VA=%.16llx-%.16llx, stage=%s\n", (long long)pipeline->pipeline_hash,
-           (long long)start_addr, (long long)end_addr, _mesa_shader_stage_to_string(shader->info.stage));
+   fprintf(output, "pipeline_hash=%.16llx, VA=%.16llx-%.16llx, stage=%s\n",
+           (long long)pipeline->pipeline_hash, (long long)start_addr, (long long)end_addr,
+           _mesa_shader_stage_to_string(shader->info.stage));
    fflush(output);
 }
 

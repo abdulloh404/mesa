@@ -41,11 +41,9 @@ void ac_parse_llvm_binary_config(const char *data, size_t nbytes, unsigned wave_
                                  struct ac_shader_config *conf);
 
 unsigned ac_align_shader_binary_for_prefetch(enum amd_gfx_level gfx_level,
-                                             unsigned prefetch_distance,
-                                             unsigned size);
+                                             unsigned prefetch_distance, unsigned size);
 
-unsigned ac_get_instr_prefetch_size(enum amd_gfx_level gfx_level,
-                                    unsigned prefetch_distance,
+unsigned ac_get_instr_prefetch_size(enum amd_gfx_level gfx_level, unsigned prefetch_distance,
                                     unsigned size);
 
 #ifdef __cplusplus

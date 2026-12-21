@@ -41,7 +41,8 @@ struct rra_instance_node {
    float otw_matrix[12];
 };
 
-static_assert(sizeof(struct rra_instance_node) == 128, "rra_instance_node does not match RRA spec!");
+static_assert(sizeof(struct rra_instance_node) == 128,
+              "rra_instance_node does not match RRA spec!");
 
 /*
  * Format RRA uses for aabb nodes
@@ -94,8 +95,9 @@ static const char *node_type_names[8] = {
 };
 
 bool
-rra_validate_node_gfx10_3(struct hash_table_u64 *accel_struct_vas, uint8_t *data, void *node, uint32_t geometry_count,
-                          uint32_t size, bool is_bottom_level, uint32_t depth)
+rra_validate_node_gfx10_3(struct hash_table_u64 *accel_struct_vas, uint8_t *data, void *node,
+                          uint32_t geometry_count, uint32_t size, bool is_bottom_level,
+                          uint32_t depth)
 {
    struct rra_validation_context ctx = {0};
 
@@ -118,7 +120,8 @@ rra_validate_node_gfx10_3(struct hash_table_u64 *accel_struct_vas, uint8_t *data
 
       if (!is_internal_node(type) && is_bottom_level == (type == radv_bvh_node_instance))
          rra_validation_fail(&ctx,
-                             is_bottom_level ? "%s node in BLAS (child index %u)" : "%s node in TLAS (child index %u)",
+                             is_bottom_level ? "%s node in BLAS (child index %u)"
+                                             : "%s node in TLAS (child index %u)",
                              node_type_names[type], i);
 
       if (offset > size) {
@@ -127,11 +130,12 @@ rra_validate_node_gfx10_3(struct hash_table_u64 *accel_struct_vas, uint8_t *data
       }
 
       struct rra_validation_context child_ctx = {0};
-      snprintf(child_ctx.location, sizeof(child_ctx.location), "%s node (offset=%u)", node_type_names[type], offset);
+      snprintf(child_ctx.location, sizeof(child_ctx.location), "%s node (offset=%u)",
+               node_type_names[type], offset);
 
       if (is_internal_node(type)) {
-         ctx.failed |= rra_validate_node_gfx10_3(accel_struct_vas, data, data + offset, geometry_count, size,
-                                                 is_bottom_level, depth + 1);
+         ctx.failed |= rra_validate_node_gfx10_3(accel_struct_vas, data, data + offset,
+                                                 geometry_count, size, is_bottom_level, depth + 1);
       } else if (type == radv_bvh_node_instance) {
          struct radv_bvh_instance_node *src = (struct radv_bvh_instance_node *)(data + offset);
          uint64_t blas_va = radv_node_to_addr(src->bvh_ptr) - src->bvh_offset;
@@ -209,7 +213,8 @@ rra_gather_bvh_info_gfx10_3(const uint8_t *bvh, uint32_t node_id, struct rra_bvh
 }
 
 static void
-rra_transcode_triangle_node(struct rra_transcoding_context *ctx, const struct radv_bvh_triangle_node *src)
+rra_transcode_triangle_node(struct rra_transcoding_context *ctx,
+                            const struct radv_bvh_triangle_node *src)
 {
    struct rra_triangle_node *dst = (struct rra_triangle_node *)(ctx->dst + ctx->dst_leaf_offset);
    ctx->dst_leaf_offset += sizeof(struct rra_triangle_node);
@@ -224,7 +229,8 @@ rra_transcode_triangle_node(struct rra_transcoding_context *ctx, const struct ra
 }
 
 static void
-rra_transcode_aabb_node(struct rra_transcoding_context *ctx, const struct radv_bvh_aabb_node *src, vk_aabb bounds)
+rra_transcode_aabb_node(struct rra_transcoding_context *ctx, const struct radv_bvh_aabb_node *src,
+                        vk_aabb bounds)
 {
    struct rra_aabb_node *dst = (struct rra_aabb_node *)(ctx->dst + ctx->dst_leaf_offset);
    ctx->dst_leaf_offset += sizeof(struct rra_aabb_node);
@@ -242,7 +248,8 @@ rra_transcode_aabb_node(struct rra_transcoding_context *ctx, const struct radv_b
 }
 
 static void
-rra_transcode_instance_node(struct rra_transcoding_context *ctx, const struct radv_bvh_instance_node *src)
+rra_transcode_instance_node(struct rra_transcoding_context *ctx,
+                            const struct radv_bvh_instance_node *src)
 {
    uint64_t blas_va = radv_node_to_addr(src->bvh_ptr) - src->bvh_offset;
 
@@ -297,8 +304,8 @@ rra_transcode_box16_node(struct rra_transcoding_context *ctx, const struct radv_
             },
       };
 
-      dst->children[i] =
-         rra_transcode_node_gfx10_3(ctx, radv_bvh_node_box16 | (dst_offset >> 3), src->children[i], bounds);
+      dst->children[i] = rra_transcode_node_gfx10_3(ctx, radv_bvh_node_box16 | (dst_offset >> 3),
+                                                    src->children[i], bounds);
    }
 }
 
@@ -317,13 +324,14 @@ rra_transcode_box32_node(struct rra_transcoding_context *ctx, const struct radv_
          continue;
       }
 
-      dst->children[i] =
-         rra_transcode_node_gfx10_3(ctx, radv_bvh_node_box32 | (dst_offset >> 3), src->children[i], src->coords[i]);
+      dst->children[i] = rra_transcode_node_gfx10_3(ctx, radv_bvh_node_box32 | (dst_offset >> 3),
+                                                    src->children[i], src->coords[i]);
    }
 }
 
 uint32_t
-rra_transcode_node_gfx10_3(struct rra_transcoding_context *ctx, uint32_t parent_id, uint32_t src_id, vk_aabb bounds)
+rra_transcode_node_gfx10_3(struct rra_transcoding_context *ctx, uint32_t parent_id, uint32_t src_id,
+                           vk_aabb bounds)
 {
    uint32_t node_type = src_id & 7;
    uint32_t src_offset = (src_id & (~7u)) << 3;
@@ -348,7 +356,8 @@ rra_transcode_node_gfx10_3(struct rra_transcoding_context *ctx, uint32_t parent_
          rra_transcode_instance_node(ctx, src_child_node);
    }
 
-   uint32_t parent_id_index = rra_parent_table_index_from_offset(dst_offset, ctx->parent_id_table_size);
+   uint32_t parent_id_index =
+      rra_parent_table_index_from_offset(dst_offset, ctx->parent_id_table_size);
    ctx->parent_id_table[parent_id_index] = parent_id;
 
    uint32_t dst_id = node_type | (dst_offset >> 3);
@@ -376,12 +385,17 @@ radv_gather_bvh_stats_gfx10_3(const uint8_t *bvh, uint32_t node_id, uint32_t dep
       for (uint32_t i = 0; i < 4; i++) {
          if (box16->children[i] != 0xffffffff) {
             float extent[3] = {
-               _mesa_half_to_float(box16->coords[i].max_x) - _mesa_half_to_float(box16->coords[i].min_x),
-               _mesa_half_to_float(box16->coords[i].max_y) - _mesa_half_to_float(box16->coords[i].min_y),
-               _mesa_half_to_float(box16->coords[i].max_z) - _mesa_half_to_float(box16->coords[i].min_z),
+               _mesa_half_to_float(box16->coords[i].max_x) -
+                  _mesa_half_to_float(box16->coords[i].min_x),
+               _mesa_half_to_float(box16->coords[i].max_y) -
+                  _mesa_half_to_float(box16->coords[i].min_y),
+               _mesa_half_to_float(box16->coords[i].max_z) -
+                  _mesa_half_to_float(box16->coords[i].min_z),
             };
-            float surface_area = 2 * (extent[0] * extent[1] + extent[0] * extent[2] + extent[1] * extent[2]);
-            radv_gather_bvh_stats_gfx10_3(bvh, box16->children[i], depth + 1, surface_area, blas_sah, stats);
+            float surface_area =
+               2 * (extent[0] * extent[1] + extent[0] * extent[2] + extent[1] * extent[2]);
+            radv_gather_bvh_stats_gfx10_3(bvh, box16->children[i], depth + 1, surface_area,
+                                          blas_sah, stats);
          }
       }
 
@@ -399,8 +413,10 @@ radv_gather_bvh_stats_gfx10_3(const uint8_t *bvh, uint32_t node_id, uint32_t dep
                box32->coords[i].max.y - box32->coords[i].min.y,
                box32->coords[i].max.z - box32->coords[i].min.z,
             };
-            float surface_area = 2 * (extent[0] * extent[1] + extent[0] * extent[2] + extent[1] * extent[2]);
-            radv_gather_bvh_stats_gfx10_3(bvh, box32->children[i], depth + 1, surface_area, blas_sah, stats);
+            float surface_area =
+               2 * (extent[0] * extent[1] + extent[0] * extent[2] + extent[1] * extent[2]);
+            radv_gather_bvh_stats_gfx10_3(bvh, box32->children[i], depth + 1, surface_area,
+                                          blas_sah, stats);
          }
       }
 

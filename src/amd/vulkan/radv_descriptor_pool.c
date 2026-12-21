@@ -51,8 +51,10 @@ radv_destroy_descriptor_pool(struct radv_device *device, const VkAllocationCallb
 }
 
 static VkResult
-radv_create_descriptor_pool(struct radv_device *device, const VkDescriptorPoolCreateInfo *pCreateInfo,
-                            const VkAllocationCallbacks *pAllocator, VkDescriptorPool *pDescriptorPool)
+radv_create_descriptor_pool(struct radv_device *device,
+                            const VkDescriptorPoolCreateInfo *pCreateInfo,
+                            const VkAllocationCallbacks *pAllocator,
+                            VkDescriptorPool *pDescriptorPool)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_descriptor_pool *pool;
@@ -95,7 +97,8 @@ radv_create_descriptor_pool(struct radv_device *device, const VkDescriptorPoolCr
          break;
       case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
       case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
-         bo_size += radv_get_texel_buffer_desc_size(pdev) * pCreateInfo->pPoolSizes[i].descriptorCount;
+         bo_size +=
+            radv_get_texel_buffer_desc_size(pdev) * pCreateInfo->pPoolSizes[i].descriptorCount;
          if (pdev->info.gfx_level < GFX13)
             num_16byte_descriptors += pCreateInfo->pPoolSizes[i].descriptorCount;
          break;
@@ -104,7 +107,8 @@ radv_create_descriptor_pool(struct radv_device *device, const VkDescriptorPoolCr
          break;
       case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
       case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
-         bo_size += radv_get_sampled_image_desc_size(pdev) * pCreateInfo->pPoolSizes[i].descriptorCount;
+         bo_size +=
+            radv_get_sampled_image_desc_size(pdev) * pCreateInfo->pPoolSizes[i].descriptorCount;
          break;
       case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
          /* Per spec, if a mutable descriptor type list is provided for the pool entry, we
@@ -115,8 +119,9 @@ radv_create_descriptor_pool(struct radv_device *device, const VkDescriptorPoolCr
           */
          if (mutable_info && i < mutable_info->mutableDescriptorTypeListCount) {
             uint64_t mutable_size, mutable_alignment;
-            if (radv_mutable_descriptor_type_size_alignment(device, &mutable_info->pMutableDescriptorTypeLists[i],
-                                                            &mutable_size, &mutable_alignment)) {
+            if (radv_mutable_descriptor_type_size_alignment(
+                   device, &mutable_info->pMutableDescriptorTypeLists[i], &mutable_size,
+                   &mutable_alignment)) {
                /* 32 as we may need to align for images */
                mutable_size = align(mutable_size, 32);
                bo_size += mutable_size * pCreateInfo->pPoolSizes[i].descriptorCount;
@@ -129,7 +134,8 @@ radv_create_descriptor_pool(struct radv_device *device, const VkDescriptorPoolCr
          }
          break;
       case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-         bo_size += pCreateInfo->pPoolSizes[i].descriptorCount * radv_get_combined_image_sampler_desc_size(pdev);
+         bo_size += pCreateInfo->pPoolSizes[i].descriptorCount *
+                    radv_get_combined_image_sampler_desc_size(pdev);
          break;
       case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK:
          bo_size += pCreateInfo->pPoolSizes[i].descriptorCount;
@@ -171,7 +177,8 @@ radv_create_descriptor_pool(struct radv_device *device, const VkDescriptorPoolCr
 
    if (bo_size) {
       if (!(pCreateInfo->flags & VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_EXT)) {
-         enum radeon_bo_flag flags = RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_READ_ONLY | RADEON_FLAG_32BIT;
+         enum radeon_bo_flag flags =
+            RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_READ_ONLY | RADEON_FLAG_32BIT;
 
          result = radv_bo_create(device, &pool->base, bo_size, 32, RADEON_DOMAIN_VRAM, flags,
                                  RADV_BO_PRIORITY_DESCRIPTOR, 0, false, &pool->bo);
@@ -184,7 +191,8 @@ radv_create_descriptor_pool(struct radv_device *device, const VkDescriptorPoolCr
             goto fail;
          }
       } else {
-         pool->host_bo = vk_zalloc2(&device->vk.alloc, pAllocator, bo_size, 8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+         pool->host_bo = vk_zalloc2(&device->vk.alloc, pAllocator, bo_size, 8,
+                                    VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
          if (!pool->host_bo) {
             result = VK_ERROR_OUT_OF_HOST_MEMORY;
             goto fail;
@@ -207,14 +215,16 @@ fail:
 
 VKAPI_ATTR VkResult VKAPI_CALL
 radv_CreateDescriptorPool(VkDevice _device, const VkDescriptorPoolCreateInfo *pCreateInfo,
-                          const VkAllocationCallbacks *pAllocator, VkDescriptorPool *pDescriptorPool)
+                          const VkAllocationCallbacks *pAllocator,
+                          VkDescriptorPool *pDescriptorPool)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    return radv_create_descriptor_pool(device, pCreateInfo, pAllocator, pDescriptorPool);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_DestroyDescriptorPool(VkDevice _device, VkDescriptorPool _pool, const VkAllocationCallbacks *pAllocator)
+radv_DestroyDescriptorPool(VkDevice _device, VkDescriptorPool _pool,
+                           const VkAllocationCallbacks *pAllocator)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VK_FROM_HANDLE(radv_descriptor_pool, pool, _pool);
@@ -226,7 +236,8 @@ radv_DestroyDescriptorPool(VkDevice _device, VkDescriptorPool _pool, const VkAll
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_ResetDescriptorPool(VkDevice _device, VkDescriptorPool descriptorPool, VkDescriptorPoolResetFlags flags)
+radv_ResetDescriptorPool(VkDevice _device, VkDescriptorPool descriptorPool,
+                         VkDescriptorPoolResetFlags flags)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VK_FROM_HANDLE(radv_descriptor_pool, pool, descriptorPool);

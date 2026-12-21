@@ -10,7 +10,8 @@
 
 /* Copy memory->memory. */
 static VkResult
-get_compute_copy_memory_indirect_preprocess_pipeline(struct radv_device *device, VkPipeline *pipeline_out,
+get_compute_copy_memory_indirect_preprocess_pipeline(struct radv_device *device,
+                                                     VkPipeline *pipeline_out,
                                                      VkPipelineLayout *layout_out)
 {
    enum radv_meta_object_key_type key = RADV_META_OBJECT_KEY_COPY_MEMORY_INDIRECT_PREPROCESS_CS;
@@ -21,12 +22,13 @@ get_compute_copy_memory_indirect_preprocess_pipeline(struct radv_device *device,
       .size = 24,
    };
 
-   result = vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range, &key, sizeof(key),
-                                        layout_out);
+   result = vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range,
+                                        &key, sizeof(key), layout_out);
    if (result != VK_SUCCESS)
       return result;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -49,17 +51,17 @@ get_compute_copy_memory_indirect_preprocess_pipeline(struct radv_device *device,
       .layout = *layout_out,
    };
 
-   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info, &key, sizeof(key),
-                                            pipeline_out);
+   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info,
+                                            &key, sizeof(key), pipeline_out);
 
    ralloc_free(cs);
    return result;
 }
 
 static VkResult
-radv_compute_copy_memory_indirect_preprocess(struct radv_cmd_buffer *cmd_buffer,
-                                             const VkCopyMemoryIndirectInfoKHR *pCopyMemoryIndirectInfo,
-                                             uint64_t upload_addr)
+radv_compute_copy_memory_indirect_preprocess(
+   struct radv_cmd_buffer *cmd_buffer, const VkCopyMemoryIndirectInfoKHR *pCopyMemoryIndirectInfo,
+   uint64_t upload_addr)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const uint32_t copy_count = pCopyMemoryIndirectInfo->copyCount;
@@ -82,7 +84,8 @@ radv_compute_copy_memory_indirect_preprocess(struct radv_cmd_buffer *cmd_buffer,
       upload_addr >> 32,
    };
 
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants);
+   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
+                            constants);
 
    radv_unaligned_dispatch(cmd_buffer, copy_count, 1, 1);
 
@@ -101,12 +104,13 @@ get_compute_copy_memory_indirect_pipeline(struct radv_device *device, VkPipeline
       .size = 8,
    };
 
-   result = vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range, &key, sizeof(key),
-                                        layout_out);
+   result = vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range,
+                                        &key, sizeof(key), layout_out);
    if (result != VK_SUCCESS)
       return result;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -129,8 +133,8 @@ get_compute_copy_memory_indirect_pipeline(struct radv_device *device, VkPipeline
       .layout = *layout_out,
    };
 
-   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info, &key, sizeof(key),
-                                            pipeline_out);
+   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info,
+                                            &key, sizeof(key), pipeline_out);
 
    ralloc_free(cs);
    return result;
@@ -147,7 +151,8 @@ radv_compute_copy_memory_indirect(struct radv_cmd_buffer *cmd_buffer,
    VkPipeline pipeline;
    VkResult result;
 
-   if (!radv_cmd_buffer_vram_suballoc(cmd_buffer, copy_count * sizeof(VkDispatchIndirectCommand), 4, &va)) {
+   if (!radv_cmd_buffer_vram_suballoc(cmd_buffer, copy_count * sizeof(VkDispatchIndirectCommand), 4,
+                                      &va)) {
       vk_command_buffer_set_error(&cmd_buffer->vk, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       return;
    }
@@ -159,9 +164,10 @@ radv_compute_copy_memory_indirect(struct radv_cmd_buffer *cmd_buffer,
    }
 
    /* Synchronize the preprocess dispatch. */
-   cmd_buffer->state.flush_bits |= AC_BARRIER_SYNC_CS | AC_BARRIER_INV_VMEM | AC_BARRIER_PFP_SYNC_ME |
-                                   radv_src_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                                                         VK_ACCESS_2_SHADER_WRITE_BIT, 0, NULL, NULL);
+   cmd_buffer->state.flush_bits |=
+      AC_BARRIER_SYNC_CS | AC_BARRIER_INV_VMEM | AC_BARRIER_PFP_SYNC_ME |
+      radv_src_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                            VK_ACCESS_2_SHADER_WRITE_BIT, 0, NULL, NULL);
 
    result = get_compute_copy_memory_indirect_pipeline(device, &pipeline, &layout);
    if (result != VK_SUCCESS) {
@@ -172,10 +178,11 @@ radv_compute_copy_memory_indirect(struct radv_cmd_buffer *cmd_buffer,
    radv_meta_bind_compute_pipeline(cmd_buffer, pipeline);
 
    for (uint32_t i = 0; i < copy_count; i++) {
-      const uint64_t copy_addr =
-         pCopyMemoryIndirectInfo->copyAddressRange.address + i * pCopyMemoryIndirectInfo->copyAddressRange.stride;
+      const uint64_t copy_addr = pCopyMemoryIndirectInfo->copyAddressRange.address +
+                                 i * pCopyMemoryIndirectInfo->copyAddressRange.stride;
 
-      radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(copy_addr), &copy_addr);
+      radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                               sizeof(copy_addr), &copy_addr);
 
       const struct radv_dispatch_info info = {
          .indirect_va = va + i * sizeof(VkDispatchIndirectCommand),
@@ -188,10 +195,12 @@ radv_compute_copy_memory_indirect(struct radv_cmd_buffer *cmd_buffer,
 
 /* Copy memory->image. */
 static VkResult
-get_compute_copy_memory_to_image_indirect_preprocess_pipeline(struct radv_device *device, VkPipeline *pipeline_out,
+get_compute_copy_memory_to_image_indirect_preprocess_pipeline(struct radv_device *device,
+                                                              VkPipeline *pipeline_out,
                                                               VkPipelineLayout *layout_out)
 {
-   enum radv_meta_object_key_type key = RADV_META_OBJECT_KEY_COPY_MEMORY_TO_IMAGE_INDIRECT_PREPROCESS_CS;
+   enum radv_meta_object_key_type key =
+      RADV_META_OBJECT_KEY_COPY_MEMORY_TO_IMAGE_INDIRECT_PREPROCESS_CS;
    VkResult result;
 
    const VkPushConstantRange pc_range = {
@@ -199,12 +208,13 @@ get_compute_copy_memory_to_image_indirect_preprocess_pipeline(struct radv_device
       .size = 36,
    };
 
-   result = vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range, &key, sizeof(key),
-                                        layout_out);
+   result = vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range,
+                                        &key, sizeof(key), layout_out);
    if (result != VK_SUCCESS)
       return result;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -227,8 +237,8 @@ get_compute_copy_memory_to_image_indirect_preprocess_pipeline(struct radv_device
       .layout = *layout_out,
    };
 
-   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info, &key, sizeof(key),
-                                            pipeline_out);
+   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info,
+                                            &key, sizeof(key), pipeline_out);
 
    ralloc_free(cs);
    return result;
@@ -236,8 +246,8 @@ get_compute_copy_memory_to_image_indirect_preprocess_pipeline(struct radv_device
 
 static VkResult
 radv_compute_copy_memory_to_image_indirect_preprocess(
-   struct radv_cmd_buffer *cmd_buffer, const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo,
-   uint64_t upload_addr)
+   struct radv_cmd_buffer *cmd_buffer,
+   const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo, uint64_t upload_addr)
 {
    VK_FROM_HANDLE(radv_image, dst_image, pCopyMemoryToImageIndirectInfo->dstImage);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -246,7 +256,8 @@ radv_compute_copy_memory_to_image_indirect_preprocess(
    VkPipeline pipeline;
    VkResult result;
 
-   result = get_compute_copy_memory_to_image_indirect_preprocess_pipeline(device, &pipeline, &layout);
+   result =
+      get_compute_copy_memory_to_image_indirect_preprocess_pipeline(device, &pipeline, &layout);
    if (result != VK_SUCCESS)
       return result;
 
@@ -267,7 +278,8 @@ radv_compute_copy_memory_to_image_indirect_preprocess(
       texel_scale,
    };
 
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants);
+   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
+                            constants);
 
    radv_unaligned_dispatch(cmd_buffer, copy_count, 1, 1);
 
@@ -275,7 +287,8 @@ radv_compute_copy_memory_to_image_indirect_preprocess(
 }
 
 static VkResult
-get_compute_copy_memory_to_image_indirect_pipeline_layout(struct radv_device *device, VkPipelineLayout *layout_out)
+get_compute_copy_memory_to_image_indirect_pipeline_layout(struct radv_device *device,
+                                                          VkPipelineLayout *layout_out)
 {
    enum radv_meta_object_key_type key = RADV_META_OBJECT_KEY_COPY_MEMORY_TO_IMAGE_INDIRECT_CS;
 
@@ -298,8 +311,8 @@ get_compute_copy_memory_to_image_indirect_pipeline_layout(struct radv_device *de
       .size = 40,
    };
 
-   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info, &pc_range, &key, sizeof(key),
-                                      layout_out);
+   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info,
+                                      &pc_range, &key, sizeof(key), layout_out);
 }
 
 struct radv_copy_memory_to_image_indirect_key {
@@ -312,8 +325,10 @@ struct radv_copy_memory_to_image_indirect_key {
 };
 
 static VkResult
-get_compute_copy_memory_to_image_indirect_pipeline(struct radv_device *device, const struct radv_image *image,
-                                                   VkImageAspectFlags aspect_mask, VkPipeline *pipeline_out,
+get_compute_copy_memory_to_image_indirect_pipeline(struct radv_device *device,
+                                                   const struct radv_image *image,
+                                                   VkImageAspectFlags aspect_mask,
+                                                   VkPipeline *pipeline_out,
                                                    VkPipelineLayout *layout_out)
 {
    VkFormat aspect_format = vk_format_get_aspect_format(image->vk.format, aspect_mask);
@@ -334,14 +349,16 @@ get_compute_copy_memory_to_image_indirect_pipeline(struct radv_device *device, c
    key.fmt_element_size_B = fmt->block.bits / 8;
    key.is_3d = is_3d;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
    }
 
    nir_shader *cs = radv_meta_nir_build_copy_memory_to_image_indirect_cs(
-      key.fmt_block_width, key.fmt_block_height, key.fmt_block_depth, key.fmt_element_size_B, key.is_3d);
+      key.fmt_block_width, key.fmt_block_height, key.fmt_block_depth, key.fmt_element_size_B,
+      key.is_3d);
 
    const VkPipelineShaderStageCreateInfo stage_info = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -358,16 +375,17 @@ get_compute_copy_memory_to_image_indirect_pipeline(struct radv_device *device, c
       .layout = *layout_out,
    };
 
-   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info, &key, sizeof(key),
-                                            pipeline_out);
+   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info,
+                                            &key, sizeof(key), pipeline_out);
 
    ralloc_free(cs);
    return result;
 }
 
 void
-radv_compute_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
-                                           const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo)
+radv_compute_copy_memory_to_image_indirect(
+   struct radv_cmd_buffer *cmd_buffer,
+   const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo)
 {
    VK_FROM_HANDLE(radv_image, dst_image, pCopyMemoryToImageIndirectInfo->dstImage);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -381,24 +399,28 @@ radv_compute_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
    VkPipeline pipeline;
    VkResult result;
 
-   if (!radv_cmd_buffer_vram_suballoc(cmd_buffer, copy_count * sizeof(VkDispatchIndirectCommand), 4, &va)) {
+   if (!radv_cmd_buffer_vram_suballoc(cmd_buffer, copy_count * sizeof(VkDispatchIndirectCommand), 4,
+                                      &va)) {
       vk_command_buffer_set_error(&cmd_buffer->vk, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       return;
    }
 
-   result = radv_compute_copy_memory_to_image_indirect_preprocess(cmd_buffer, pCopyMemoryToImageIndirectInfo, va);
+   result = radv_compute_copy_memory_to_image_indirect_preprocess(
+      cmd_buffer, pCopyMemoryToImageIndirectInfo, va);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd_buffer->vk, result);
       return;
    }
 
    /* Synchronize the preprocess dispatch. */
-   cmd_buffer->state.flush_bits |= AC_BARRIER_SYNC_CS | AC_BARRIER_INV_VMEM | AC_BARRIER_PFP_SYNC_ME |
-                                   radv_src_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                                                         VK_ACCESS_2_SHADER_WRITE_BIT, 0, NULL, NULL);
+   cmd_buffer->state.flush_bits |=
+      AC_BARRIER_SYNC_CS | AC_BARRIER_INV_VMEM | AC_BARRIER_PFP_SYNC_ME |
+      radv_src_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                            VK_ACCESS_2_SHADER_WRITE_BIT, 0, NULL, NULL);
 
    for (uint32_t i = 0; i < copy_count; i++) {
-      const VkImageSubresourceLayers *imageSubresource = &pCopyMemoryToImageIndirectInfo->pImageSubresources[i];
+      const VkImageSubresourceLayers *imageSubresource =
+         &pCopyMemoryToImageIndirectInfo->pImageSubresources[i];
       const VkImageAspectFlags aspect_mask = imageSubresource->aspectMask;
       const unsigned bind_idx = dst_image->disjoint ? radv_plane_from_aspect(aspect_mask) : 0;
       struct radv_image_view dst_iview;
@@ -417,8 +439,8 @@ radv_compute_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
       assert(!(aspect_mask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) ||
              (dst_image->planes[0].surface.flags & RADEON_SURF_NO_RENDER_TARGET));
 
-      result = get_compute_copy_memory_to_image_indirect_pipeline(device, dst_image, imageSubresource->aspectMask,
-                                                                  &pipeline, &layout);
+      result = get_compute_copy_memory_to_image_indirect_pipeline(
+         device, dst_image, imageSubresource->aspectMask, &pipeline, &layout);
       if (result != VK_SUCCESS) {
          vk_command_buffer_set_error(&cmd_buffer->vk, result);
          return;
@@ -437,7 +459,8 @@ radv_compute_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
          const VkFormat raw_format = vk_format_for_size(vk_format_get_blocksize(img_bsurf.format));
 
          /* If raw_format is incompatible with DCC, we must decompress. */
-         if (radv_layout_dcc_compressed(device, dst_image, imageSubresource->mipLevel, dst_image_layout, queue_mask) &&
+         if (radv_layout_dcc_compressed(device, dst_image, imageSubresource->mipLevel,
+                                        dst_image_layout, queue_mask) &&
              !radv_dcc_formats_compatible(pdev->info.gfx_level, img_bsurf.format, raw_format, NULL))
             decompress = true;
 
@@ -445,21 +468,23 @@ radv_compute_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
       }
 
       /* If image stores don't support DCC, we must decompress. */
-      if (radv_layout_dcc_compressed(device, dst_image, imageSubresource->mipLevel, dst_image_layout, queue_mask) &&
+      if (radv_layout_dcc_compressed(device, dst_image, imageSubresource->mipLevel,
+                                     dst_image_layout, queue_mask) &&
           !radv_image_compress_dcc_on_image_stores(device, dst_image))
          decompress = true;
 
       if (decompress) {
          radv_describe_barrier_start(cmd_buffer, RGP_BARRIER_UNKNOWN_REASON);
 
-         radv_decompress_dcc(cmd_buffer, dst_image,
-                             &(VkImageSubresourceRange){
-                                .aspectMask = imageSubresource->aspectMask,
-                                .baseMipLevel = imageSubresource->mipLevel,
-                                .levelCount = 1,
-                                .baseArrayLayer = imageSubresource->baseArrayLayer,
-                                .layerCount = vk_image_subresource_layer_count(&dst_image->vk, imageSubresource),
-                             });
+         radv_decompress_dcc(
+            cmd_buffer, dst_image,
+            &(VkImageSubresourceRange){
+               .aspectMask = imageSubresource->aspectMask,
+               .baseMipLevel = imageSubresource->mipLevel,
+               .levelCount = 1,
+               .baseArrayLayer = imageSubresource->baseArrayLayer,
+               .layerCount = vk_image_subresource_layer_count(&dst_image->vk, imageSubresource),
+            });
          img_bsurf.disable_compression = true;
 
          radv_describe_barrier_end(cmd_buffer);
@@ -472,7 +497,8 @@ radv_compute_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
          texel_scale = 3;
       }
 
-      const uint32_t slice_count = vk_image_subresource_layer_count(&dst_image->vk, imageSubresource);
+      const uint32_t slice_count =
+         vk_image_subresource_layer_count(&dst_image->vk, imageSubresource);
 
       for (uint32_t slice = 0; slice < slice_count; slice++) {
          const VkImageViewUsage2CreateInfoKHR iview_usage_info = {
@@ -526,7 +552,8 @@ radv_compute_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
             texel_scale,
          };
 
-         radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), constants);
+         radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                                  sizeof(constants), constants);
 
          const struct radv_dispatch_info info = {
             .indirect_va = va + i * sizeof(VkDispatchIndirectCommand),

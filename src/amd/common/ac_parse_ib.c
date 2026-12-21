@@ -10,16 +10,16 @@
 #include "amd_cp_print_packet_gfx13.h"
 #include "sid.h"
 #define SID_TABLE_IMPLEMENTATION
-#include "sid_tables.h"
 #include "ac_vcn.h"
 #include "ac_vcn_dec.h"
 #include "ac_vcn_enc.h"
+#include "sid_tables.h"
 
 #include "util/compiler.h"
 #include "util/hash_table.h"
+#include "util/memstream.h"
 #include "util/u_debug.h"
 #include "util/u_math.h"
-#include "util/memstream.h"
 #include "util/u_string.h"
 
 #include <stdlib.h>
@@ -52,12 +52,14 @@ DEBUG_GET_ONCE_BOOL_OPTION(color, "AMD_COLOR", true);
 
 static void parse_gfx_compute_ib(FILE *f, struct ac_ib_parser *ib);
 
-static void print_spaces(FILE *f, unsigned num)
+static void
+print_spaces(FILE *f, unsigned num)
 {
    fprintf(f, "%*s", num, "");
 }
 
-static void print_value(FILE *file, uint32_t value, int bits)
+static void
+print_value(FILE *file, uint32_t value, int bits)
 {
    /* Guess if it's int or float */
    if (value <= (1 << 15)) {
@@ -76,47 +78,50 @@ static void print_value(FILE *file, uint32_t value, int bits)
    }
 }
 
-static void print_data_dword(FILE *file, uint32_t value, const char *comment)
+static void
+print_data_dword(FILE *file, uint32_t value, const char *comment)
 {
    print_spaces(file, INDENT_PKT);
    fprintf(file, "(%s)\n", comment);
 }
 
-static void print_named_value(FILE *file, const char *name, uint32_t value, int bits)
+static void
+print_named_value(FILE *file, const char *name, uint32_t value, int bits)
 {
    print_spaces(file, INDENT_PKT);
-   fprintf(file, "%s%s%s <- ",
-           O_COLOR_YELLOW, name,
-           O_COLOR_RESET);
+   fprintf(file, "%s%s%s <- ", O_COLOR_YELLOW, name, O_COLOR_RESET);
    print_value(file, value, bits);
 }
 
-static void print_string_value(FILE *file, const char *name, const char *value)
+static void
+print_string_value(FILE *file, const char *name, const char *value)
 {
    print_spaces(file, INDENT_PKT);
-   fprintf(file, "%s%s%s <- ",
-           O_COLOR_YELLOW, name,
-           O_COLOR_RESET);
+   fprintf(file, "%s%s%s <- ", O_COLOR_YELLOW, name, O_COLOR_RESET);
    fprintf(file, "%s\n", value);
 }
 
-void ac_print_data_dword(FILE *file, uint32_t value, const char *comment)
+void
+ac_print_data_dword(FILE *file, uint32_t value, const char *comment)
 {
    print_data_dword(file, value, comment);
 }
 
-void ac_print_named_value(FILE *file, const char *name, uint32_t value, int bits)
+void
+ac_print_named_value(FILE *file, const char *name, uint32_t value, int bits)
 {
    print_named_value(file, name, value, bits);
 }
 
-void ac_print_string_value(FILE *file, const char *name, const char *value)
+void
+ac_print_string_value(FILE *file, const char *name, const char *value)
 {
    print_string_value(file, name, value);
 }
 
-void ac_dump_reg(FILE *file, enum amd_gfx_level gfx_level, enum radeon_family family,
-                 unsigned offset, uint32_t value, uint32_t field_mask)
+void
+ac_dump_reg(FILE *file, enum amd_gfx_level gfx_level, enum radeon_family family, unsigned offset,
+            uint32_t value, uint32_t field_mask)
 {
    const struct si_reg *reg = ac_find_register(gfx_level, family, offset);
 
@@ -124,9 +129,7 @@ void ac_dump_reg(FILE *file, enum amd_gfx_level gfx_level, enum radeon_family fa
       const char *reg_name = sid_strings + reg->name_offset;
 
       print_spaces(file, INDENT_PKT);
-      fprintf(file, "%s%s%s <- ",
-              O_COLOR_YELLOW, reg_name,
-              O_COLOR_RESET);
+      fprintf(file, "%s%s%s <- ", O_COLOR_YELLOW, reg_name, O_COLOR_RESET);
 
       print_value(file, value, 32);
 
@@ -153,12 +156,11 @@ void ac_dump_reg(FILE *file, enum amd_gfx_level gfx_level, enum radeon_family fa
    }
 
    print_spaces(file, INDENT_PKT);
-   fprintf(file, "%s0x%05x%s <- 0x%08x\n",
-           O_COLOR_YELLOW, offset,
-           O_COLOR_RESET, value);
+   fprintf(file, "%s0x%05x%s <- 0x%08x\n", O_COLOR_YELLOW, offset, O_COLOR_RESET, value);
 }
 
-uint32_t ac_ib_get(struct ac_ib_parser *ib)
+uint32_t
+ac_ib_get(struct ac_ib_parser *ib)
 {
    uint32_t v = 0;
 
@@ -185,14 +187,16 @@ uint32_t ac_ib_get(struct ac_ib_parser *ib)
    return v;
 }
 
-static uint64_t ac_ib_get64(struct ac_ib_parser *ib)
+static uint64_t
+ac_ib_get64(struct ac_ib_parser *ib)
 {
    uint32_t lo = ac_ib_get(ib);
    uint32_t hi = ac_ib_get(ib);
    return ((uint64_t)hi << 32) | lo;
 }
 
-static uint64_t ac_sext_addr48(uint64_t addr)
+static uint64_t
+ac_sext_addr48(uint64_t addr)
 {
    if (addr & (1llu << 47))
       return addr | (0xFFFFllu << 48);
@@ -200,8 +204,8 @@ static uint64_t ac_sext_addr48(uint64_t addr)
       return addr & (~(0xFFFFllu << 48));
 }
 
-static void ac_parse_set_reg_packet(FILE *f, unsigned count, unsigned reg_offset,
-                                    struct ac_ib_parser *ib)
+static void
+ac_parse_set_reg_packet(FILE *f, unsigned count, unsigned reg_offset, struct ac_ib_parser *ib)
 {
    unsigned reg_dw = ac_ib_get(ib);
    unsigned reg = ((reg_dw & 0xFFFF) << 2) + reg_offset;
@@ -215,8 +219,8 @@ static void ac_parse_set_reg_packet(FILE *f, unsigned count, unsigned reg_offset
       ac_dump_reg(f, ib->gfx_level, ib->family, reg + i * 4, ac_ib_get(ib), ~0);
 }
 
-static void ac_parse_set_reg_pairs_packet(FILE *f, unsigned count, unsigned reg_base,
-                                          struct ac_ib_parser *ib)
+static void
+ac_parse_set_reg_pairs_packet(FILE *f, unsigned count, unsigned reg_base, struct ac_ib_parser *ib)
 {
    for (unsigned i = 0; i < (count + 1) / 2; i++) {
       unsigned reg_offset = (ac_ib_get(ib) << 2) + reg_base;
@@ -224,8 +228,9 @@ static void ac_parse_set_reg_pairs_packet(FILE *f, unsigned count, unsigned reg_
    }
 }
 
-static void ac_parse_set_reg_pairs_packed_packet(FILE *f, unsigned count, unsigned reg_base,
-                                                 struct ac_ib_parser *ib)
+static void
+ac_parse_set_reg_pairs_packed_packet(FILE *f, unsigned count, unsigned reg_base,
+                                     struct ac_ib_parser *ib)
 {
    unsigned reg_offset0 = 0, reg_offset1 = 0;
 
@@ -246,7 +251,8 @@ static void ac_parse_set_reg_pairs_packed_packet(FILE *f, unsigned count, unsign
 
 #define AC_ADDR_SIZE_NOT_MEMORY 0xFFFFFFFF
 
-static const char *check_address(struct ac_ib_parser *ib, uint64_t addr, uint32_t size)
+static const char *
+check_address(struct ac_ib_parser *ib, uint64_t addr, uint32_t size)
 {
    if (ib->addr_callback && size != AC_ADDR_SIZE_NOT_MEMORY) {
       struct ac_addr_info addr_info;
@@ -269,13 +275,14 @@ static const char *check_address(struct ac_ib_parser *ib, uint64_t addr, uint32_
    return NULL;
 }
 
-void ac_ib_handle_address(struct ac_ib_parser *ib, uint32_t addr_lo, uint32_t addr_hi, uint32_t size)
+void
+ac_ib_handle_address(struct ac_ib_parser *ib, uint32_t addr_lo, uint32_t addr_hi, uint32_t size)
 {
    uint64_t addr = addr_lo | ((uint64_t)addr_hi << 32);
    const char *addr_message = check_address(ib, addr, size);
 
    print_spaces(ib->f, INDENT_PKT);
-   fprintf(ib->f, "%s(FULL ADDRESS)%s <- 0x%"PRIx64, O_COLOR_YELLOW, O_COLOR_RESET, addr);
+   fprintf(ib->f, "%s(FULL ADDRESS)%s <- 0x%" PRIx64, O_COLOR_YELLOW, O_COLOR_RESET, addr);
 
    if (addr_message)
       fprintf(ib->f, "%s", addr_message);
@@ -283,14 +290,13 @@ void ac_ib_handle_address(struct ac_ib_parser *ib, uint32_t addr_lo, uint32_t ad
    fprintf(ib->f, "\n");
 }
 
-static void print_addr(struct ac_ib_parser *ib, const char *name, uint64_t addr, uint32_t size)
+static void
+print_addr(struct ac_ib_parser *ib, const char *name, uint64_t addr, uint32_t size)
 {
    FILE *f = ib->f;
 
    print_spaces(f, INDENT_PKT);
-   fprintf(f, "%s%s%s <- ",
-           O_COLOR_YELLOW, name,
-           O_COLOR_RESET);
+   fprintf(f, "%s%s%s <- ", O_COLOR_YELLOW, name, O_COLOR_RESET);
 
    fprintf(f, "0x%llx", (unsigned long long)addr);
 
@@ -301,7 +307,8 @@ static void print_addr(struct ac_ib_parser *ib, const char *name, uint64_t addr,
    fprintf(f, "\n");
 }
 
-static void ac_cp_print_packet_generated(struct ac_ib_parser *ib, unsigned opcode, unsigned count)
+static void
+ac_cp_print_packet_generated(struct ac_ib_parser *ib, unsigned opcode, unsigned count)
 {
    if (ib->gfx_level >= GFX13)
       amd_cp_print_packet_gfx13(ib, opcode, count);
@@ -311,8 +318,8 @@ static void ac_cp_print_packet_generated(struct ac_ib_parser *ib, unsigned opcod
       amd_cp_print_packet_gfx11(ib, opcode, count);
 }
 
-static void ac_parse_packet3(FILE *f, uint32_t header, struct ac_ib_parser *ib,
-                             int *current_trace_id)
+static void
+ac_parse_packet3(FILE *f, uint32_t header, struct ac_ib_parser *ib, int *current_trace_id)
 {
    unsigned first_dw = ib->cur_dw;
    int count = PKT_COUNT_G(header);
@@ -347,8 +354,8 @@ static void ac_parse_packet3(FILE *f, uint32_t header, struct ac_ib_parser *ib,
    else
       color = O_COLOR_GREEN;
 
-   fprintf(f, "%s%s%s%s%s%s:\n", color, pkt_name, O_COLOR_RESET,
-           shader_type, predicated, reset_filter_cam);
+   fprintf(f, "%s%s%s%s%s%s:\n", color, pkt_name, O_COLOR_RESET, shader_type, predicated,
+           reset_filter_cam);
 
    /* Print the contents. */
    switch (op) {
@@ -522,11 +529,11 @@ static void ac_parse_packet3(FILE *f, uint32_t header, struct ac_ib_parser *ib,
 
       uint32_t src_sel = G_501_SRC_SEL(header);
       bool src_mem = (src_sel == V_501_SRC_ADDR && G_415_SAS(command) == V_415_MEMORY) ||
-                      src_sel == V_501_SRC_ADDR_USING_L2;
+                     src_sel == V_501_SRC_ADDR_USING_L2;
 
       uint32_t dst_sel = G_501_DST_SEL(header);
       bool dst_mem = (dst_sel == V_501_DST_ADDR && G_415_DAS(command) == V_415_MEMORY) ||
-                      dst_sel == V_501_DST_ADDR_USING_L2;
+                     dst_sel == V_501_DST_ADDR_USING_L2;
 
       print_addr(ib, "SRC_ADDR", src_addr, src_mem ? size : AC_ADDR_SIZE_NOT_MEMORY);
       print_addr(ib, "DST_ADDR", dst_addr, dst_mem ? size : AC_ADDR_SIZE_NOT_MEMORY);
@@ -594,24 +601,26 @@ static void ac_parse_packet3(FILE *f, uint32_t header, struct ac_ib_parser *ib,
 
          print_spaces(f, INDENT_PKT);
          if (packet_id < *ib->trace_ids) {
-            fprintf(f, "%sThis trace point was reached by the CP.%s\n",
-                    O_COLOR_RED, O_COLOR_RESET);
+            fprintf(f, "%sThis trace point was reached by the CP.%s\n", O_COLOR_RED, O_COLOR_RESET);
          } else if (packet_id == *ib->trace_ids) {
-            fprintf(f, "%s!!!!! This is the last trace point that "
-                                 "was reached by the CP !!!!!%s\n",
+            fprintf(f,
+                    "%s!!!!! This is the last trace point that "
+                    "was reached by the CP !!!!!%s\n",
                     O_COLOR_RED, O_COLOR_RESET);
          } else if (packet_id + 1 == *ib->trace_ids) {
-            fprintf(f, "%s!!!!! This is the first trace point that "
-                                 "was NOT been reached by the CP !!!!!%s\n",
+            fprintf(f,
+                    "%s!!!!! This is the first trace point that "
+                    "was NOT been reached by the CP !!!!!%s\n",
                     O_COLOR_RED, O_COLOR_RESET);
          } else {
-            fprintf(f, "%s!!!!! This trace point was NOT reached "
-                                 "by the CP !!!!!%s\n",
+            fprintf(f,
+                    "%s!!!!! This trace point was NOT reached "
+                    "by the CP !!!!!%s\n",
                     O_COLOR_RED, O_COLOR_RESET);
          }
       } else {
          while (ib->cur_dw <= first_dw + count)
-             print_data_dword(f, ac_ib_get(ib), "unused");
+            print_data_dword(f, ac_ib_get(ib), "unused");
       }
       break;
    case PKT3_COND_EXEC:
@@ -631,14 +640,14 @@ static void ac_parse_packet3(FILE *f, uint32_t header, struct ac_ib_parser *ib,
       ac_ib_get(ib);
 
    if (ib->cur_dw > first_dw + count + 1)
-      fprintf(f, "%s !!!!! count in header too low !!!!!%s\n",
-              O_COLOR_RED, O_COLOR_RESET);
+      fprintf(f, "%s !!!!! count in header too low !!!!!%s\n", O_COLOR_RED, O_COLOR_RESET);
 }
 
 /**
  * Parse and print an IB into a file.
  */
-static void parse_gfx_compute_ib(FILE *f, struct ac_ib_parser *ib)
+static void
+parse_gfx_compute_ib(FILE *f, struct ac_ib_parser *ib)
 {
    int current_trace_id = -1;
 
@@ -659,8 +668,7 @@ static void parse_gfx_compute_ib(FILE *f, struct ac_ib_parser *ib)
       case 2:
          /* type-2 nop */
          if (header == 0x80000000) {
-            fprintf(f, "%sNOP (type 2)%s\n",
-                    O_COLOR_GREEN, O_COLOR_RESET);
+            fprintf(f, "%sNOP (type 2)%s\n", O_COLOR_GREEN, O_COLOR_RESET);
             break;
          }
          FALLTHROUGH;
@@ -671,7 +679,8 @@ static void parse_gfx_compute_ib(FILE *f, struct ac_ib_parser *ib)
    }
 }
 
-static void format_ib_output(FILE *f, char *out)
+static void
+format_ib_output(FILE *f, char *out)
 {
    unsigned depth = 0;
 
@@ -708,7 +717,8 @@ static void format_ib_output(FILE *f, char *out)
    }
 }
 
-static void parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
+static void
+parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
 {
    while (ib->cur_dw < ib->num_dw) {
       const uint32_t header = ac_ib_get(ib);
@@ -775,7 +785,7 @@ static void parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
 
          break;
       }
-      case SDMA_OPCODE_POLL_REGMEM:{
+      case SDMA_OPCODE_POLL_REGMEM: {
          fprintf(f, "POLL_REGMEM\n");
 
          /* VA */
@@ -790,8 +800,8 @@ static void parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
          fprintf(f, "    mask = %08x\n", mask);
 
          uint32_t flags = ac_ib_get(ib);
-         fprintf(f, "    interval = %08x, retry_count = %08x\n",
-                 (flags & 0xffff), (flags >> 16) & 0xfff);
+         fprintf(f, "    interval = %08x, retry_count = %08x\n", (flags & 0xffff),
+                 (flags >> 16) & 0xfff);
          break;
       }
       case SDMA_OPCODE_COPY: {
@@ -816,7 +826,8 @@ static void parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
          }
          case SDMA_COPY_SUB_OPCODE_LINEAR_SUB_WINDOW: {
             fprintf(f, "COPY LINEAR_SUB_WINDOW element_size=%u\n", 1 << (header >> 29));
-            uint32_t pitch_shift = (ib->sdma_version >= SDMA_7_0 || ib->sdma_version < SDMA_4_0) ? 16 : 13;
+            uint32_t pitch_shift =
+               (ib->sdma_version >= SDMA_7_0 || ib->sdma_version < SDMA_4_0) ? 16 : 13;
 
             ac_ib_get(ib);
             fprintf(f, "    src VA low\n");
@@ -826,7 +837,8 @@ static void parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
             uint32_t dw3 = ac_ib_get(ib);
             fprintf(f, "    src offset x = %u, y = %u\n", dw3 & 0xffff, dw3 >> 16);
             uint32_t dw4 = ac_ib_get(ib);
-            fprintf(f, "    src offset z = %u, pitch = %u\n", dw4 & BITFIELD_MASK(pitch_shift), (dw4 >> pitch_shift) + 1);
+            fprintf(f, "    src offset z = %u, pitch = %u\n", dw4 & BITFIELD_MASK(pitch_shift),
+                    (dw4 >> pitch_shift) + 1);
             uint32_t dw5 = ac_ib_get(ib);
             fprintf(f, "    src slice pitch = %u\n", dw5 + 1);
 
@@ -838,7 +850,8 @@ static void parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
             uint32_t dw8 = ac_ib_get(ib);
             fprintf(f, "    dst offset x = %u, y = %u\n", dw8 & 0xffff, dw8 >> 16);
             uint32_t dw9 = ac_ib_get(ib);
-            fprintf(f, "    dst offset z = %u, pitch = %u\n", dw9& BITFIELD_MASK(pitch_shift), (dw9 >> pitch_shift) + 1);
+            fprintf(f, "    dst offset z = %u, pitch = %u\n", dw9 & BITFIELD_MASK(pitch_shift),
+                    (dw9 >> pitch_shift) + 1);
             uint32_t dw10 = ac_ib_get(ib);
             fprintf(f, "    dst slice pitch = %u\n", dw10 + 1);
 
@@ -869,12 +882,15 @@ static void parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
             fprintf(f, "    tiled offset x = %u, y=%u\n", dw3 & 0xffff, dw3 >> 16);
             uint32_t dw4 = ac_ib_get(ib);
             if (ib->sdma_version >= SDMA_4_0)
-               fprintf(f, "    tiled offset z = %u, tiled width = %u\n", dw4 & 0xffff, (dw4 >> 16) + 1);
+               fprintf(f, "    tiled offset z = %u, tiled width = %u\n", dw4 & 0xffff,
+                       (dw4 >> 16) + 1);
             else
-               fprintf(f, "    tiled offset z = %u, max pitch in tile = %u\n", dw4 & 0xffff, ((dw4 >> 16) & 0xfff) + 1);
+               fprintf(f, "    tiled offset z = %u, max pitch in tile = %u\n", dw4 & 0xffff,
+                       ((dw4 >> 16) & 0xfff) + 1);
             uint32_t dw5 = ac_ib_get(ib);
             if (ib->sdma_version >= SDMA_4_0)
-               fprintf(f, "    tiled height = %u, tiled depth = %u\n", (dw5 & 0xffff) + 1, (dw5 >> 16) + 1);
+               fprintf(f, "    tiled height = %u, tiled depth = %u\n", (dw5 & 0xffff) + 1,
+                       (dw5 >> 16) + 1);
             else
                fprintf(f, "    max slice pitch in tile = %u\n", (dw5 & 0x3fffff) + 1);
 
@@ -911,12 +927,14 @@ static void parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
             uint32_t dw9 = ac_ib_get(ib);
             fprintf(f, "    linear offset x = %u, y=%u\n", dw9 & 0xffff, dw9 >> 16);
             uint32_t dw10 = ac_ib_get(ib);
-            fprintf(f, "    linear offset z = %u, linear pitch = %u\n", dw10 & 0xffff, (dw10 >> 16) + 1);
+            fprintf(f, "    linear offset z = %u, linear pitch = %u\n", dw10 & 0xffff,
+                    (dw10 >> 16) + 1);
             uint32_t dw11 = ac_ib_get(ib);
             fprintf(f, "    linear slice pitch = %u\n", dw11 + 1);
             uint32_t dw12 = ac_ib_get(ib);
             if (ib->sdma_version >= SDMA_2_4)
-               fprintf(f, "    copy width = %u, copy height = %u\n", (dw12 & 0xffff) + 1, (dw12 >> 16) + 1);
+               fprintf(f, "    copy width = %u, copy height = %u\n", (dw12 & 0xffff) + 1,
+                       (dw12 >> 16) + 1);
             else
                fprintf(f, "    copy width = %u, copy height = %u\n", (dw12 & 0xffff), (dw12 >> 16));
             uint32_t dw13 = ac_ib_get(ib);
@@ -961,7 +979,8 @@ static void parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
                fprintf(f, "    src offset z = %u, extent w = %u\n", src_offset_z, src_extent_w);
             } else {
                uint32_t pitch_in_tile_max = ((dw4 >> 16) & 0xffff) + 1;
-               fprintf(f, "    src offset z = %u, pitch in tile max = %u\n", src_offset_z, pitch_in_tile_max);
+               fprintf(f, "    src offset z = %u, pitch in tile max = %u\n", src_offset_z,
+                       pitch_in_tile_max);
             }
 
             uint32_t dw5 = ac_ib_get(ib);
@@ -994,7 +1013,8 @@ static void parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
                fprintf(f, "    dst offset z = %u, extent w = %u\n", dst_offset_z, dst_extent_w);
             } else {
                uint32_t pitch_in_tile_max = ((dw10 >> 16) & 0xffff) + 1;
-               fprintf(f, "    dst offset z = %u, pitch in tile max = %u\n", src_offset_z, pitch_in_tile_max);
+               fprintf(f, "    dst offset z = %u, pitch in tile max = %u\n", src_offset_z,
+                       pitch_in_tile_max);
             }
 
             uint32_t dw11 = ac_ib_get(ib);
@@ -1058,12 +1078,12 @@ static void parse_sdma_ib(FILE *f, struct ac_ib_parser *ib)
    }
 }
 
-static void print_vcn_unrecognized_params(FILE *f, struct ac_ib_parser *ib, uint32_t start_dw, uint32_t size)
+static void
+print_vcn_unrecognized_params(FILE *f, struct ac_ib_parser *ib, uint32_t start_dw, uint32_t size)
 {
    int32_t remaining = size / 4 - (ib->cur_dw - start_dw);
    if (remaining < 0) {
-      fprintf(f, "%s%d incorrectly parsed DWORDs%s\n",
-              O_COLOR_RED, remaining * -1, O_COLOR_RESET);
+      fprintf(f, "%s%d incorrectly parsed DWORDs%s\n", O_COLOR_RED, remaining * -1, O_COLOR_RESET);
       ib->cur_dw += remaining;
    } else {
       while (remaining--) {
@@ -1073,7 +1093,8 @@ static void print_vcn_unrecognized_params(FILE *f, struct ac_ib_parser *ib, uint
    }
 }
 
-static const char *vcn_picture_type(uint32_t type)
+static const char *
+vcn_picture_type(uint32_t type)
 {
    switch (type) {
    case RENCODE_PICTURE_TYPE_B:
@@ -1089,7 +1110,8 @@ static const char *vcn_picture_type(uint32_t type)
    }
 }
 
-static const char *vcn_picture_structure(uint32_t structure)
+static const char *
+vcn_picture_structure(uint32_t structure)
 {
    switch (structure) {
    case RENCODE_H264_PICTURE_STRUCTURE_FRAME:
@@ -1103,7 +1125,8 @@ static const char *vcn_picture_structure(uint32_t structure)
    }
 }
 
-static const char *vcn_color_volume(uint32_t color_volume)
+static const char *
+vcn_color_volume(uint32_t color_volume)
 {
    switch (color_volume) {
    case RENCODE_COLOR_VOLUME_G22_BT709:
@@ -1113,7 +1136,8 @@ static const char *vcn_color_volume(uint32_t color_volume)
    }
 }
 
-static const char *vcn_color_range(uint32_t color_range)
+static const char *
+vcn_color_range(uint32_t color_range)
 {
    switch (color_range) {
    case RENCODE_COLOR_RANGE_FULL:
@@ -1125,7 +1149,8 @@ static const char *vcn_color_range(uint32_t color_range)
    }
 }
 
-static const char *vcn_chroma_subsampling(uint32_t chroma_subsampling)
+static const char *
+vcn_chroma_subsampling(uint32_t chroma_subsampling)
 {
    switch (chroma_subsampling) {
    case RENCODE_CHROMA_SUBSAMPLING_4_2_0:
@@ -1137,7 +1162,8 @@ static const char *vcn_chroma_subsampling(uint32_t chroma_subsampling)
    }
 }
 
-static const char *vcn_chroma_location(uint32_t chroma_location)
+static const char *
+vcn_chroma_location(uint32_t chroma_location)
 {
    switch (chroma_location) {
    case RENCODE_CHROMA_LOCATION_INTERSTITIAL:
@@ -1147,7 +1173,8 @@ static const char *vcn_chroma_location(uint32_t chroma_location)
    }
 }
 
-static const char *vcn_color_bit_depth(uint32_t bit_depth)
+static const char *
+vcn_color_bit_depth(uint32_t bit_depth)
 {
    switch (bit_depth) {
    case RENCODE_COLOR_BIT_DEPTH_8_BIT:
@@ -1159,7 +1186,8 @@ static const char *vcn_color_bit_depth(uint32_t bit_depth)
    }
 }
 
-static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint64_t msg_buffer_va)
+static void
+print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint64_t msg_buffer_va)
 {
    if (!ib->addr_callback)
       return;
@@ -1168,7 +1196,8 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
    ib->addr_callback(ib->addr_callback_data, msg_buffer_va, &addr_info);
 
    if (!addr_info.cpu_addr || !addr_info.valid) {
-      fprintf(f, "        %s(unable to read message buffer contents)%s\n", O_COLOR_RED, O_COLOR_RESET);
+      fprintf(f, "        %s(unable to read message buffer contents)%s\n", O_COLOR_RED,
+              O_COLOR_RESET);
       return;
    }
 
@@ -1179,26 +1208,27 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
    fprintf(f, "        total_size = %u\n", header->total_size);
    fprintf(f, "        num_buffers = %u\n", header->num_buffers);
    fprintf(f, "        msg_type = %s (0x%x)\n",
-           header->msg_type == RDECODE_MSG_CREATE ? "CREATE" :
-           header->msg_type == RDECODE_MSG_DECODE ? "DECODE" :
-           header->msg_type == RDECODE_MSG_DESTROY ? "DESTROY" :
-           "UNKNOWN",
+           header->msg_type == RDECODE_MSG_CREATE    ? "CREATE"
+           : header->msg_type == RDECODE_MSG_DECODE  ? "DECODE"
+           : header->msg_type == RDECODE_MSG_DESTROY ? "DESTROY"
+                                                     : "UNKNOWN",
            header->msg_type);
    fprintf(f, "        stream_handle = 0x%x\n", header->stream_handle);
-   fprintf(f, "        status_report_feedback_number = %u\n", header->status_report_feedback_number);
+   fprintf(f, "        status_report_feedback_number = %u\n",
+           header->status_report_feedback_number);
 
    for (unsigned i = 0; i < header->num_buffers && i < 16; i++) {
       rvcn_dec_message_index_t *index = &header->index[i];
       fprintf(f, "        index[%u]:\n", i);
       fprintf(f, "            message_id = %s (0x%x)\n",
-              index->message_id == RDECODE_MESSAGE_CREATE ? "CREATE" :
-              index->message_id == RDECODE_MESSAGE_DECODE ? "DECODE" :
-              index->message_id == RDECODE_MESSAGE_AVC ? "AVC" :
-              index->message_id == RDECODE_MESSAGE_HEVC ? "HEVC" :
-              index->message_id == RDECODE_MESSAGE_VP9 ? "VP9" :
-              index->message_id == RDECODE_MESSAGE_AV1 ? "AV1" :
-              index->message_id == RDECODE_MESSAGE_DYNAMIC_DPB ? "DYNAMIC_DPB" :
-              "UNKNOWN",
+              index->message_id == RDECODE_MESSAGE_CREATE        ? "CREATE"
+              : index->message_id == RDECODE_MESSAGE_DECODE      ? "DECODE"
+              : index->message_id == RDECODE_MESSAGE_AVC         ? "AVC"
+              : index->message_id == RDECODE_MESSAGE_HEVC        ? "HEVC"
+              : index->message_id == RDECODE_MESSAGE_VP9         ? "VP9"
+              : index->message_id == RDECODE_MESSAGE_AV1         ? "AV1"
+              : index->message_id == RDECODE_MESSAGE_DYNAMIC_DPB ? "DYNAMIC_DPB"
+                                                                 : "UNKNOWN",
               index->message_id);
       fprintf(f, "            offset = %u\n", index->offset);
       fprintf(f, "            size = %u\n", index->size);
@@ -1206,7 +1236,8 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
 
       if (index->message_id == RDECODE_MESSAGE_CREATE &&
           index->size >= sizeof(rvcn_dec_message_create_t)) {
-         rvcn_dec_message_create_t *create = (rvcn_dec_message_create_t *)((char *)header + index->offset);
+         rvcn_dec_message_create_t *create =
+            (rvcn_dec_message_create_t *)((char *)header + index->offset);
          fprintf(f, "            %sCREATE message contents:%s\n", O_COLOR_YELLOW, O_COLOR_RESET);
          fprintf(f, "                stream_type = 0x%x\n", create->stream_type);
          fprintf(f, "                session_flags = 0x%x\n", create->session_flags);
@@ -1214,7 +1245,8 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          fprintf(f, "                height_in_samples = %u\n", create->height_in_samples);
       } else if (index->message_id == RDECODE_MESSAGE_DECODE &&
                  index->size >= sizeof(rvcn_dec_message_decode_t)) {
-         rvcn_dec_message_decode_t *decode = (rvcn_dec_message_decode_t *)((char *)header + index->offset);
+         rvcn_dec_message_decode_t *decode =
+            (rvcn_dec_message_decode_t *)((char *)header + index->offset);
          fprintf(f, "            %sDECODE message contents:%s\n", O_COLOR_YELLOW, O_COLOR_RESET);
          fprintf(f, "                stream_type = 0x%x\n", decode->stream_type);
          fprintf(f, "                decode_flags = 0x%x\n", decode->decode_flags);
@@ -1245,13 +1277,16 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          fprintf(f, "                dt_field_mode = %u\n", decode->dt_field_mode);
          fprintf(f, "                dt_out_format = %u\n", decode->dt_out_format);
          fprintf(f, "                dt_surf_tile_config = 0x%x\n", decode->dt_surf_tile_config);
-         fprintf(f, "                dt_uv_surf_tile_config = 0x%x\n", decode->dt_uv_surf_tile_config);
+         fprintf(f, "                dt_uv_surf_tile_config = 0x%x\n",
+                 decode->dt_uv_surf_tile_config);
          fprintf(f, "                dt_luma_top_offset = %u\n", decode->dt_luma_top_offset);
          fprintf(f, "                dt_luma_bottom_offset = %u\n", decode->dt_luma_bottom_offset);
          fprintf(f, "                dt_chroma_top_offset = %u\n", decode->dt_chroma_top_offset);
-         fprintf(f, "                dt_chroma_bottom_offset = %u\n", decode->dt_chroma_bottom_offset);
+         fprintf(f, "                dt_chroma_bottom_offset = %u\n",
+                 decode->dt_chroma_bottom_offset);
          fprintf(f, "                dt_chromaV_top_offset = %u\n", decode->dt_chromaV_top_offset);
-         fprintf(f, "                dt_chromaV_bottom_offset = %u\n", decode->dt_chromaV_bottom_offset);
+         fprintf(f, "                dt_chromaV_bottom_offset = %u\n",
+                 decode->dt_chromaV_bottom_offset);
          fprintf(f, "                mif_wrc_en = %u\n", decode->mif_wrc_en);
          fprintf(f, "                db_pitch_uv = %u\n", decode->db_pitch_uv);
       } else if (index->message_id == RDECODE_MESSAGE_AVC &&
@@ -1265,19 +1300,25 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          fprintf(f, "                chroma_format = %u\n", avc->chroma_format);
          fprintf(f, "                bit_depth_luma_minus8 = %u\n", avc->bit_depth_luma_minus8);
          fprintf(f, "                bit_depth_chroma_minus8 = %u\n", avc->bit_depth_chroma_minus8);
-         fprintf(f, "                log2_max_frame_num_minus4 = %u\n", avc->log2_max_frame_num_minus4);
+         fprintf(f, "                log2_max_frame_num_minus4 = %u\n",
+                 avc->log2_max_frame_num_minus4);
          fprintf(f, "                pic_order_cnt_type = %u\n", avc->pic_order_cnt_type);
-         fprintf(f, "                log2_max_pic_order_cnt_lsb_minus4 = %u\n", avc->log2_max_pic_order_cnt_lsb_minus4);
+         fprintf(f, "                log2_max_pic_order_cnt_lsb_minus4 = %u\n",
+                 avc->log2_max_pic_order_cnt_lsb_minus4);
          fprintf(f, "                num_ref_frames = %u\n", avc->num_ref_frames);
          fprintf(f, "                pic_init_qp_minus26 = %d\n", avc->pic_init_qp_minus26);
          fprintf(f, "                pic_init_qs_minus26 = %d\n", avc->pic_init_qs_minus26);
          fprintf(f, "                chroma_qp_index_offset = %d\n", avc->chroma_qp_index_offset);
-         fprintf(f, "                second_chroma_qp_index_offset = %d\n", avc->second_chroma_qp_index_offset);
+         fprintf(f, "                second_chroma_qp_index_offset = %d\n",
+                 avc->second_chroma_qp_index_offset);
          fprintf(f, "                num_slice_groups_minus1 = %u\n", avc->num_slice_groups_minus1);
          fprintf(f, "                slice_group_map_type = %u\n", avc->slice_group_map_type);
-         fprintf(f, "                num_ref_idx_l0_active_minus1 = %u\n", avc->num_ref_idx_l0_active_minus1);
-         fprintf(f, "                num_ref_idx_l1_active_minus1 = %u\n", avc->num_ref_idx_l1_active_minus1);
-         fprintf(f, "                slice_group_change_rate_minus1 = %u\n", avc->slice_group_change_rate_minus1);
+         fprintf(f, "                num_ref_idx_l0_active_minus1 = %u\n",
+                 avc->num_ref_idx_l0_active_minus1);
+         fprintf(f, "                num_ref_idx_l1_active_minus1 = %u\n",
+                 avc->num_ref_idx_l1_active_minus1);
+         fprintf(f, "                slice_group_change_rate_minus1 = %u\n",
+                 avc->slice_group_change_rate_minus1);
          fprintf(f, "                frame_num = %u\n", avc->frame_num);
          fprintf(f, "                frame_num_list = [");
          for (unsigned j = 0; j < 16; j++) {
@@ -1287,7 +1328,8 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
                  avc->curr_field_order_cnt_list[0], avc->curr_field_order_cnt_list[1]);
          fprintf(f, "                field_order_cnt_list = [");
          for (unsigned j = 0; j < 16; j++) {
-            fprintf(f, "[%d, %d]%s", avc->field_order_cnt_list[j][0], avc->field_order_cnt_list[j][1], j < 15 ? ", " : "]\n");
+            fprintf(f, "[%d, %d]%s", avc->field_order_cnt_list[j][0],
+                    avc->field_order_cnt_list[j][1], j < 15 ? ", " : "]\n");
          }
          fprintf(f, "                decoded_pic_idx = %u\n", avc->decoded_pic_idx);
          fprintf(f, "                curr_pic_ref_frame_num = %u\n", avc->curr_pic_ref_frame_num);
@@ -1295,42 +1337,65 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          for (unsigned j = 0; j < 16; j++) {
             fprintf(f, "0x%02x%s", avc->ref_frame_list[j], j < 15 ? ", " : "]\n");
          }
-         fprintf(f, "                non_existing_frame_flags = 0x%x\n", avc->non_existing_frame_flags);
-         fprintf(f, "                used_for_reference_flags = 0x%x\n", avc->used_for_reference_flags);
+         fprintf(f, "                non_existing_frame_flags = 0x%x\n",
+                 avc->non_existing_frame_flags);
+         fprintf(f, "                used_for_reference_flags = 0x%x\n",
+                 avc->used_for_reference_flags);
       } else if (index->message_id == RDECODE_MESSAGE_HEVC &&
                  index->size >= sizeof(rvcn_dec_message_hevc_t)) {
-         rvcn_dec_message_hevc_t *hevc = (rvcn_dec_message_hevc_t *)((char *)header + index->offset);
+         rvcn_dec_message_hevc_t *hevc =
+            (rvcn_dec_message_hevc_t *)((char *)header + index->offset);
          fprintf(f, "            %sHEVC message contents:%s\n", O_COLOR_YELLOW, O_COLOR_RESET);
          fprintf(f, "                sps_info_flags = 0x%x\n", hevc->sps_info_flags);
          fprintf(f, "                pps_info_flags = 0x%x\n", hevc->pps_info_flags);
          fprintf(f, "                chroma_format = %u\n", hevc->chroma_format);
          fprintf(f, "                bit_depth_luma_minus8 = %u\n", hevc->bit_depth_luma_minus8);
-         fprintf(f, "                bit_depth_chroma_minus8 = %u\n", hevc->bit_depth_chroma_minus8);
-         fprintf(f, "                log2_max_pic_order_cnt_lsb_minus4 = %u\n", hevc->log2_max_pic_order_cnt_lsb_minus4);
-         fprintf(f, "                sps_max_dec_pic_buffering_minus1 = %u\n", hevc->sps_max_dec_pic_buffering_minus1);
-         fprintf(f, "                log2_min_luma_coding_block_size_minus3 = %u\n", hevc->log2_min_luma_coding_block_size_minus3);
-         fprintf(f, "                log2_diff_max_min_luma_coding_block_size = %u\n", hevc->log2_diff_max_min_luma_coding_block_size);
-         fprintf(f, "                log2_min_transform_block_size_minus2 = %u\n", hevc->log2_min_transform_block_size_minus2);
-         fprintf(f, "                log2_diff_max_min_transform_block_size = %u\n", hevc->log2_diff_max_min_transform_block_size);
-         fprintf(f, "                max_transform_hierarchy_depth_inter = %u\n", hevc->max_transform_hierarchy_depth_inter);
-         fprintf(f, "                max_transform_hierarchy_depth_intra = %u\n", hevc->max_transform_hierarchy_depth_intra);
-         fprintf(f, "                pcm_sample_bit_depth_luma_minus1 = %u\n", hevc->pcm_sample_bit_depth_luma_minus1);
-         fprintf(f, "                pcm_sample_bit_depth_chroma_minus1 = %u\n", hevc->pcm_sample_bit_depth_chroma_minus1);
-         fprintf(f, "                log2_min_pcm_luma_coding_block_size_minus3 = %u\n", hevc->log2_min_pcm_luma_coding_block_size_minus3);
-         fprintf(f, "                log2_diff_max_min_pcm_luma_coding_block_size = %u\n", hevc->log2_diff_max_min_pcm_luma_coding_block_size);
-         fprintf(f, "                num_extra_slice_header_bits = %u\n", hevc->num_extra_slice_header_bits);
-         fprintf(f, "                num_short_term_ref_pic_sets = %u\n", hevc->num_short_term_ref_pic_sets);
-         fprintf(f, "                num_long_term_ref_pic_sps = %u\n", hevc->num_long_term_ref_pic_sps);
-         fprintf(f, "                num_ref_idx_l0_default_active_minus1 = %u\n", hevc->num_ref_idx_l0_default_active_minus1);
-         fprintf(f, "                num_ref_idx_l1_default_active_minus1 = %u\n", hevc->num_ref_idx_l1_default_active_minus1);
+         fprintf(f, "                bit_depth_chroma_minus8 = %u\n",
+                 hevc->bit_depth_chroma_minus8);
+         fprintf(f, "                log2_max_pic_order_cnt_lsb_minus4 = %u\n",
+                 hevc->log2_max_pic_order_cnt_lsb_minus4);
+         fprintf(f, "                sps_max_dec_pic_buffering_minus1 = %u\n",
+                 hevc->sps_max_dec_pic_buffering_minus1);
+         fprintf(f, "                log2_min_luma_coding_block_size_minus3 = %u\n",
+                 hevc->log2_min_luma_coding_block_size_minus3);
+         fprintf(f, "                log2_diff_max_min_luma_coding_block_size = %u\n",
+                 hevc->log2_diff_max_min_luma_coding_block_size);
+         fprintf(f, "                log2_min_transform_block_size_minus2 = %u\n",
+                 hevc->log2_min_transform_block_size_minus2);
+         fprintf(f, "                log2_diff_max_min_transform_block_size = %u\n",
+                 hevc->log2_diff_max_min_transform_block_size);
+         fprintf(f, "                max_transform_hierarchy_depth_inter = %u\n",
+                 hevc->max_transform_hierarchy_depth_inter);
+         fprintf(f, "                max_transform_hierarchy_depth_intra = %u\n",
+                 hevc->max_transform_hierarchy_depth_intra);
+         fprintf(f, "                pcm_sample_bit_depth_luma_minus1 = %u\n",
+                 hevc->pcm_sample_bit_depth_luma_minus1);
+         fprintf(f, "                pcm_sample_bit_depth_chroma_minus1 = %u\n",
+                 hevc->pcm_sample_bit_depth_chroma_minus1);
+         fprintf(f, "                log2_min_pcm_luma_coding_block_size_minus3 = %u\n",
+                 hevc->log2_min_pcm_luma_coding_block_size_minus3);
+         fprintf(f, "                log2_diff_max_min_pcm_luma_coding_block_size = %u\n",
+                 hevc->log2_diff_max_min_pcm_luma_coding_block_size);
+         fprintf(f, "                num_extra_slice_header_bits = %u\n",
+                 hevc->num_extra_slice_header_bits);
+         fprintf(f, "                num_short_term_ref_pic_sets = %u\n",
+                 hevc->num_short_term_ref_pic_sets);
+         fprintf(f, "                num_long_term_ref_pic_sps = %u\n",
+                 hevc->num_long_term_ref_pic_sps);
+         fprintf(f, "                num_ref_idx_l0_default_active_minus1 = %u\n",
+                 hevc->num_ref_idx_l0_default_active_minus1);
+         fprintf(f, "                num_ref_idx_l1_default_active_minus1 = %u\n",
+                 hevc->num_ref_idx_l1_default_active_minus1);
          fprintf(f, "                pps_cb_qp_offset = %d\n", hevc->pps_cb_qp_offset);
          fprintf(f, "                pps_cr_qp_offset = %d\n", hevc->pps_cr_qp_offset);
          fprintf(f, "                pps_beta_offset_div2 = %d\n", hevc->pps_beta_offset_div2);
          fprintf(f, "                pps_tc_offset_div2 = %d\n", hevc->pps_tc_offset_div2);
          fprintf(f, "                diff_cu_qp_delta_depth = %u\n", hevc->diff_cu_qp_delta_depth);
-         fprintf(f, "                num_tile_columns_minus1 = %u\n", hevc->num_tile_columns_minus1);
+         fprintf(f, "                num_tile_columns_minus1 = %u\n",
+                 hevc->num_tile_columns_minus1);
          fprintf(f, "                num_tile_rows_minus1 = %u\n", hevc->num_tile_rows_minus1);
-         fprintf(f, "                log2_parallel_merge_level_minus2 = %u\n", hevc->log2_parallel_merge_level_minus2);
+         fprintf(f, "                log2_parallel_merge_level_minus2 = %u\n",
+                 hevc->log2_parallel_merge_level_minus2);
          fprintf(f, "                column_width_minus1 = [");
          for (unsigned j = 0; j < 19; j++) {
             fprintf(f, "%u%s", hevc->column_width_minus1[j], j < 18 ? ", " : "]\n");
@@ -1340,7 +1405,8 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
             fprintf(f, "%u%s", hevc->row_height_minus1[j], j < 20 ? ", " : "]\n");
          }
          fprintf(f, "                init_qp_minus26 = %d\n", hevc->init_qp_minus26);
-         fprintf(f, "                num_delta_pocs_ref_rps_idx = %u\n", hevc->num_delta_pocs_ref_rps_idx);
+         fprintf(f, "                num_delta_pocs_ref_rps_idx = %u\n",
+                 hevc->num_delta_pocs_ref_rps_idx);
          fprintf(f, "                curr_idx = %u\n", hevc->curr_idx);
          fprintf(f, "                curr_poc = %d\n", hevc->curr_poc);
          fprintf(f, "                ref_pic_list = [");
@@ -1398,7 +1464,8 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          fprintf(f, "                curr_pic_idx = %u\n", av1->curr_pic_idx);
          fprintf(f, "                sb_size = %u\n", av1->sb_size);
          fprintf(f, "                interp_filter = %u\n", av1->interp_filter);
-         fprintf(f, "                filter_level = [%u, %u]\n", av1->filter_level[0], av1->filter_level[1]);
+         fprintf(f, "                filter_level = [%u, %u]\n", av1->filter_level[0],
+                 av1->filter_level[1]);
          fprintf(f, "                filter_level_u = %u\n", av1->filter_level_u);
          fprintf(f, "                filter_level_v = %u\n", av1->filter_level_v);
          fprintf(f, "                sharpness_level = %u\n", av1->sharpness_level);
@@ -1406,7 +1473,8 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          for (unsigned j = 0; j < 8; j++) {
             fprintf(f, "%d%s", av1->ref_deltas[j], j < 7 ? ", " : "]\n");
          }
-         fprintf(f, "                mode_deltas = [%d, %d]\n", av1->mode_deltas[0], av1->mode_deltas[1]);
+         fprintf(f, "                mode_deltas = [%d, %d]\n", av1->mode_deltas[0],
+                 av1->mode_deltas[1]);
          fprintf(f, "                base_qindex = %u\n", av1->base_qindex);
          fprintf(f, "                y_dc_delta_q = %d\n", av1->y_dc_delta_q);
          fprintf(f, "                u_dc_delta_q = %d\n", av1->u_dc_delta_q);
@@ -1430,7 +1498,8 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          fprintf(f, "                width = %u\n", av1->width);
          fprintf(f, "                height = %u\n", av1->height);
          fprintf(f, "                superres_upscaled_width = %u\n", av1->superres_upscaled_width);
-         fprintf(f, "                superres_scale_denominator = %u\n", av1->superres_scale_denominator);
+         fprintf(f, "                superres_scale_denominator = %u\n",
+                 av1->superres_scale_denominator);
          fprintf(f, "                order_hint_bits = %u\n", av1->order_hint_bits);
          fprintf(f, "                ref_frame_map = [");
          for (unsigned j = 0; j < 8; j++) {
@@ -1445,9 +1514,11 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          fprintf(f, "                cdef_damping = %u\n", av1->cdef_damping);
          fprintf(f, "                cdef_bits = %u\n", av1->cdef_bits);
          fprintf(f, "                frame_restoration_type = [%u, %u, %u]\n",
-                 av1->frame_restoration_type[0], av1->frame_restoration_type[1], av1->frame_restoration_type[2]);
+                 av1->frame_restoration_type[0], av1->frame_restoration_type[1],
+                 av1->frame_restoration_type[2]);
          fprintf(f, "                log2_restoration_unit_size_minus5 = [%u, %u, %u]\n",
-                 av1->log2_restoration_unit_size_minus5[0], av1->log2_restoration_unit_size_minus5[1],
+                 av1->log2_restoration_unit_size_minus5[0],
+                 av1->log2_restoration_unit_size_minus5[1],
                  av1->log2_restoration_unit_size_minus5[2]);
          fprintf(f, "                p010_mode = %u\n", av1->p010_mode);
          fprintf(f, "                msb_mode = %u\n", av1->msb_mode);
@@ -1457,7 +1528,8 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          fprintf(f, "                last_active_segid = %u\n", av1->last_active_segid);
          fprintf(f, "                seg_lossless_flag = %u\n", av1->seg_lossless_flag);
          fprintf(f, "                coded_lossless = %u\n", av1->coded_lossless);
-         fprintf(f, "                uncompressed_header_size = %u\n", av1->uncompressed_header_size);
+         fprintf(f, "                uncompressed_header_size = %u\n",
+                 av1->uncompressed_header_size);
          fprintf(f, "                av1_intrabc_workaround = %u\n", av1->av1_intrabc_workaround);
       } else if (index->message_id == RDECODE_MESSAGE_VP9 &&
                  index->size >= sizeof(rvcn_dec_message_vp9_t)) {
@@ -1470,10 +1542,14 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          fprintf(f, "                interp_filter = %u\n", vp9->interp_filter);
          fprintf(f, "                filter_level = %u\n", vp9->filter_level);
          fprintf(f, "                sharpness_level = %u\n", vp9->sharpness_level);
-         fprintf(f, "                lf_adj_level[0][0] = [%u, %u]\n", vp9->lf_adj_level[0][0][0], vp9->lf_adj_level[0][0][1]);
-         fprintf(f, "                lf_adj_level[0][1] = [%u, %u]\n", vp9->lf_adj_level[0][1][0], vp9->lf_adj_level[0][1][1]);
-         fprintf(f, "                lf_adj_level[0][2] = [%u, %u]\n", vp9->lf_adj_level[0][2][0], vp9->lf_adj_level[0][2][1]);
-         fprintf(f, "                lf_adj_level[0][3] = [%u, %u]\n", vp9->lf_adj_level[0][3][0], vp9->lf_adj_level[0][3][1]);
+         fprintf(f, "                lf_adj_level[0][0] = [%u, %u]\n", vp9->lf_adj_level[0][0][0],
+                 vp9->lf_adj_level[0][0][1]);
+         fprintf(f, "                lf_adj_level[0][1] = [%u, %u]\n", vp9->lf_adj_level[0][1][0],
+                 vp9->lf_adj_level[0][1][1]);
+         fprintf(f, "                lf_adj_level[0][2] = [%u, %u]\n", vp9->lf_adj_level[0][2][0],
+                 vp9->lf_adj_level[0][2][1]);
+         fprintf(f, "                lf_adj_level[0][3] = [%u, %u]\n", vp9->lf_adj_level[0][3][0],
+                 vp9->lf_adj_level[0][3][1]);
          fprintf(f, "                base_qindex = %u\n", vp9->base_qindex);
          fprintf(f, "                y_dc_delta_q = %d\n", vp9->y_dc_delta_q);
          fprintf(f, "                uv_ac_delta_q = %d\n", vp9->uv_ac_delta_q);
@@ -1487,10 +1563,11 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          for (unsigned j = 0; j < 8; j++) {
             fprintf(f, "%u%s", vp9->ref_frame_map[j], j < 7 ? ", " : "]\n");
          }
-         fprintf(f, "                frame_refs = [%u, %u, %u]\n",
-                 vp9->frame_refs[0], vp9->frame_refs[1], vp9->frame_refs[2]);
+         fprintf(f, "                frame_refs = [%u, %u, %u]\n", vp9->frame_refs[0],
+                 vp9->frame_refs[1], vp9->frame_refs[2]);
          fprintf(f, "                ref_frame_sign_bias = [%u, %u, %u]\n",
-                 vp9->ref_frame_sign_bias[0], vp9->ref_frame_sign_bias[1], vp9->ref_frame_sign_bias[2]);
+                 vp9->ref_frame_sign_bias[0], vp9->ref_frame_sign_bias[1],
+                 vp9->ref_frame_sign_bias[2]);
          fprintf(f, "                frame_to_show = %u\n", vp9->frame_to_show);
          fprintf(f, "                bit_depth_luma_minus8 = %u\n", vp9->bit_depth_luma_minus8);
          fprintf(f, "                bit_depth_chroma_minus8 = %u\n", vp9->bit_depth_chroma_minus8);
@@ -1500,11 +1577,14 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          fprintf(f, "                chroma_10to8 = %u\n", vp9->chroma_10to8);
          fprintf(f, "                vp9_frame_size = %u\n", vp9->vp9_frame_size);
          fprintf(f, "                compressed_header_size = %u\n", vp9->compressed_header_size);
-         fprintf(f, "                uncompressed_header_size = %u\n", vp9->uncompressed_header_size);
+         fprintf(f, "                uncompressed_header_size = %u\n",
+                 vp9->uncompressed_header_size);
       } else if (index->message_id == RDECODE_MESSAGE_DYNAMIC_DPB &&
                  index->size == sizeof(rvcn_dec_message_dynamic_dpb_t)) {
-         rvcn_dec_message_dynamic_dpb_t *dpb = (rvcn_dec_message_dynamic_dpb_t *)((char *)header + index->offset);
-         fprintf(f, "            %sDYNAMIC_DPB (tier1) message contents:%s\n", O_COLOR_YELLOW, O_COLOR_RESET);
+         rvcn_dec_message_dynamic_dpb_t *dpb =
+            (rvcn_dec_message_dynamic_dpb_t *)((char *)header + index->offset);
+         fprintf(f, "            %sDYNAMIC_DPB (tier1) message contents:%s\n", O_COLOR_YELLOW,
+                 O_COLOR_RESET);
          fprintf(f, "                dpbConfigFlags = 0x%x\n", dpb->dpbConfigFlags);
          fprintf(f, "                dpbLumaPitch = %u\n", dpb->dpbLumaPitch);
          fprintf(f, "                dpbLumaAlignedHeight = %u\n", dpb->dpbLumaAlignedHeight);
@@ -1525,8 +1605,10 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          }
       } else if (index->message_id == RDECODE_MESSAGE_DYNAMIC_DPB &&
                  index->size == sizeof(rvcn_dec_message_dynamic_dpb_t2_t)) {
-         rvcn_dec_message_dynamic_dpb_t2_t *dpb = (rvcn_dec_message_dynamic_dpb_t2_t *)((char *)header + index->offset);
-         fprintf(f, "            %sDYNAMIC_DPB (tier2) message contents:%s\n", O_COLOR_YELLOW, O_COLOR_RESET);
+         rvcn_dec_message_dynamic_dpb_t2_t *dpb =
+            (rvcn_dec_message_dynamic_dpb_t2_t *)((char *)header + index->offset);
+         fprintf(f, "            %sDYNAMIC_DPB (tier2) message contents:%s\n", O_COLOR_YELLOW,
+                 O_COLOR_RESET);
          fprintf(f, "                dpbConfigFlags = 0x%x\n", dpb->dpbConfigFlags);
          fprintf(f, "                dpbLumaPitch = %u\n", dpb->dpbLumaPitch);
          fprintf(f, "                dpbLumaAlignedHeight = %u\n", dpb->dpbLumaAlignedHeight);
@@ -1537,13 +1619,15 @@ static void print_vcn_msg_buffer_contents(FILE *f, struct ac_ib_parser *ib, uint
          fprintf(f, "                dpbArraySize = %u\n", dpb->dpbArraySize);
          fprintf(f, "                dpbCurr VA = 0x%x%08x\n", dpb->dpbCurrHi, dpb->dpbCurrLo);
          for (unsigned j = 0; j < dpb->dpbArraySize && j < 16; j++) {
-            fprintf(f, "                dpbAddr[%u] VA = 0x%x%08x\n", j, dpb->dpbAddrHi[j], dpb->dpbAddrLo[j]);
+            fprintf(f, "                dpbAddr[%u] VA = 0x%x%08x\n", j, dpb->dpbAddrHi[j],
+                    dpb->dpbAddrLo[j]);
          }
       }
    }
 }
 
-static void parse_vcn_dec_ib(FILE *f, struct ac_ib_parser *ib)
+static void
+parse_vcn_dec_ib(FILE *f, struct ac_ib_parser *ib)
 {
    uint32_t data0 = 0;
    uint32_t data1 = 0;
@@ -1611,7 +1695,7 @@ static void parse_vcn_dec_ib(FILE *f, struct ac_ib_parser *ib)
             break;
          }
          uint64_t va = ((uint64_t)data1 << 32) | data0;
-         fprintf(f, "%s%s%s VA=0x%"PRIx64, O_COLOR_GREEN, name, O_COLOR_RESET, va);
+         fprintf(f, "%s%s%s VA=0x%" PRIx64, O_COLOR_GREEN, name, O_COLOR_RESET, va);
          if (cmd == RDECODE_CMD_WRITE_MEMORY)
             fprintf(f, " val=%u", data2);
          fprintf(f, "\n");
@@ -1631,7 +1715,8 @@ static void parse_vcn_dec_ib(FILE *f, struct ac_ib_parser *ib)
    }
 }
 
-static uint64_t print_vcn_addr(FILE *f, struct ac_ib_parser *ib, bool high_first, const char *prefix_format, ...)
+static uint64_t
+print_vcn_addr(FILE *f, struct ac_ib_parser *ib, bool high_first, const char *prefix_format, ...)
 {
    uint32_t high = ac_ib_get(ib);
    fprintf(f, "\n");
@@ -1646,12 +1731,13 @@ static uint64_t print_vcn_addr(FILE *f, struct ac_ib_parser *ib, bool high_first
    va_end(args);
 
    uint64_t va = ((uint64_t)high << 32) | low;
-   fprintf(f, " VA = 0x%"PRIx64"\n", va);
+   fprintf(f, " VA = 0x%" PRIx64 "\n", va);
 
    return va;
 }
 
-static void print_vcn_ref_pic_info(FILE *f, struct ac_ib_parser *ib, const char *prefix)
+static void
+print_vcn_ref_pic_info(FILE *f, struct ac_ib_parser *ib, const char *prefix)
 {
    uint32_t pic_type = ac_ib_get(ib);
    fprintf(f, "%s picture type = %s\n", prefix, vcn_picture_type(pic_type));
@@ -1663,7 +1749,9 @@ static void print_vcn_ref_pic_info(FILE *f, struct ac_ib_parser *ib, const char 
    fprintf(f, "%s pic order cnt = %u\n", prefix, pic_order_cnt);
 }
 
-static void print_vcn_reconstructed_picture(FILE *f, struct ac_ib_parser *ib, bool valid, const char *prefix_format, ...)
+static void
+print_vcn_reconstructed_picture(FILE *f, struct ac_ib_parser *ib, bool valid,
+                                const char *prefix_format, ...)
 {
    char prefix[128];
    va_list args;
@@ -1686,7 +1774,8 @@ static void print_vcn_reconstructed_picture(FILE *f, struct ac_ib_parser *ib, bo
          fprintf(f, "%s swizzle mode = %u\n", prefix, swizzle);
          print_vcn_addr(f, ib, true, "%s frame context buffer", prefix);
          uint32_t frame_context_offset = ac_ib_get(ib);
-         fprintf(f, "%s AV1 cdf frame context offset / colloc buffer offset = %u\n", prefix, frame_context_offset);
+         fprintf(f, "%s AV1 cdf frame context offset / colloc buffer offset = %u\n", prefix,
+                 frame_context_offset);
          uint32_t cdef_offset = ac_ib_get(ib);
          fprintf(f, "%s AV1 cdef algorithm context offset = %u\n", prefix, cdef_offset);
          uint32_t metadata_offset = ac_ib_get(ib);
@@ -1716,7 +1805,8 @@ static void print_vcn_reconstructed_picture(FILE *f, struct ac_ib_parser *ib, bo
    }
 }
 
-static void print_vcn_preencode_input_picture(FILE *f, struct ac_ib_parser *ib, const char *prefix)
+static void
+print_vcn_preencode_input_picture(FILE *f, struct ac_ib_parser *ib, const char *prefix)
 {
    uint32_t r_offset = ac_ib_get(ib);
    fprintf(f, "%s luma offset / red offset = %u\n", prefix, r_offset);
@@ -1726,9 +1816,10 @@ static void print_vcn_preencode_input_picture(FILE *f, struct ac_ib_parser *ib, 
    fprintf(f, "%s blue offset = %u\n", prefix, b_offset);
 }
 
-static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
+static void
+parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
 {
-   rvcn_enc_cmd_t cmd = { 0 };
+   rvcn_enc_cmd_t cmd = {0};
    ac_vcn_enc_init_cmds(&cmd, ib->vcn_version);
 
    uint32_t last_dw = num_dw ? ib->cur_dw + num_dw : ib->num_dw;
@@ -1766,8 +1857,7 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          if (ib->vcn_version < VCN_3_0_0) {
             uint32_t engine = ac_ib_get(ib);
             fprintf(f, "    engine type = %s\n",
-                    engine == RENCODE_ENGINE_TYPE_ENCODE ? "ENCODE" :
-                    "???");
+                    engine == RENCODE_ENGINE_TYPE_ENCODE ? "ENCODE" : "???");
          }
       } else if (op == cmd.task_info) {
          fprintf(f, "%sTASK_INFO%s\n", O_COLOR_GREEN, O_COLOR_RESET);
@@ -1781,10 +1871,10 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "%sSESSION_INIT%s\n", O_COLOR_GREEN, O_COLOR_RESET);
          uint32_t standard = ac_ib_get(ib);
          fprintf(f, "    encode standard = %s\n",
-                 standard == RENCODE_ENCODE_STANDARD_H264 ? "H264" :
-                 standard == RENCODE_ENCODE_STANDARD_HEVC ? "HEVC" :
-                 standard == RENCODE_ENCODE_STANDARD_AV1 ? "AV1" :
-                 "???");
+                 standard == RENCODE_ENCODE_STANDARD_H264   ? "H264"
+                 : standard == RENCODE_ENCODE_STANDARD_HEVC ? "HEVC"
+                 : standard == RENCODE_ENCODE_STANDARD_AV1  ? "AV1"
+                                                            : "???");
          uint32_t pic_width = ac_ib_get(ib);
          fprintf(f, "    aligned picture width = %u\n", pic_width);
          uint32_t pic_height = ac_ib_get(ib);
@@ -1795,11 +1885,11 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "    padding height = %u\n", padding_height);
          uint32_t preenc = ac_ib_get(ib);
          fprintf(f, "    preencode mode = %s\n",
-                 preenc == RENCODE_PREENCODE_MODE_NONE ? "NONE" :
-                 preenc == RENCODE_PREENCODE_MODE_1X ? "1X" :
-                 preenc == RENCODE_PREENCODE_MODE_2X ? "2X" :
-                 preenc == RENCODE_PREENCODE_MODE_4X ? "4X" :
-                 "???");
+                 preenc == RENCODE_PREENCODE_MODE_NONE ? "NONE"
+                 : preenc == RENCODE_PREENCODE_MODE_1X ? "1X"
+                 : preenc == RENCODE_PREENCODE_MODE_2X ? "2X"
+                 : preenc == RENCODE_PREENCODE_MODE_4X ? "4X"
+                                                       : "???");
          uint32_t preenc_chroma = ac_ib_get(ib);
          fprintf(f, "    preencode chroma enabled = %u\n", preenc_chroma);
          if (ib->vcn_version >= VCN_3_0_0) {
@@ -1826,12 +1916,14 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "%sRATE_CONTROL_SESSION_INIT%s\n", O_COLOR_GREEN, O_COLOR_RESET);
          uint32_t method = ac_ib_get(ib);
          fprintf(f, "    rate control method = %s\n",
-                 method == RENCODE_RATE_CONTROL_METHOD_NONE ? "NONE" :
-                 method == RENCODE_RATE_CONTROL_METHOD_LATENCY_CONSTRAINED_VBR ? "LATENCY CONSTRAINED VBR" :
-                 method == RENCODE_RATE_CONTROL_METHOD_PEAK_CONSTRAINED_VBR ? "PEAK CONSTRAINED VBR" :
-                 method == RENCODE_RATE_CONTROL_METHOD_CBR ? "CBR" :
-                 method == RENCODE_RATE_CONTROL_METHOD_QUALITY_VBR ? "QUALITY VBR" :
-                 "???");
+                 method == RENCODE_RATE_CONTROL_METHOD_NONE ? "NONE"
+                 : method == RENCODE_RATE_CONTROL_METHOD_LATENCY_CONSTRAINED_VBR
+                    ? "LATENCY CONSTRAINED VBR"
+                 : method == RENCODE_RATE_CONTROL_METHOD_PEAK_CONSTRAINED_VBR
+                    ? "PEAK CONSTRAINED VBR"
+                 : method == RENCODE_RATE_CONTROL_METHOD_CBR         ? "CBR"
+                 : method == RENCODE_RATE_CONTROL_METHOD_QUALITY_VBR ? "QUALITY VBR"
+                                                                     : "???");
          uint32_t buf_lvl = ac_ib_get(ib);
          fprintf(f, "    vbv buffer level = %u\n", buf_lvl);
       } else if (op == cmd.rc_layer_init) {
@@ -1856,9 +1948,9 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "%sQUALITY_PARAMS%s\n", O_COLOR_GREEN, O_COLOR_RESET);
          uint32_t vbaq_mode = ac_ib_get(ib);
          fprintf(f, "    VBAQ mode = %s\n",
-                 vbaq_mode == RENCODE_VBAQ_NONE ? "NONE" :
-                 vbaq_mode == RENCODE_VBAQ_AUTO ? "AUTO" :
-                 "???");
+                 vbaq_mode == RENCODE_VBAQ_NONE   ? "NONE"
+                 : vbaq_mode == RENCODE_VBAQ_AUTO ? "AUTO"
+                                                  : "???");
          uint32_t scene_change_sens = ac_ib_get(ib);
          fprintf(f, "    scene change sensitivity = %u\n", scene_change_sens);
          uint32_t scene_change_interval = ac_ib_get(ib);
@@ -1873,20 +1965,22 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "%sHEVC_SLICE_CONTROL%s\n", O_COLOR_GREEN, O_COLOR_RESET);
          uint32_t mode = ac_ib_get(ib);
          fprintf(f, "    slice control mode = %s\n",
-                 mode == RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_CTBS ? "FIXED CTBS" :
-                 mode == RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_BITS ? "FIXED BITS" :
-                 mode == RENCODE_HEVC_SLICE_CONTROL_MODE_VARIABLE_CTBS ? "VARIABLE CTBS" :
-                 "???");
+                 mode == RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_CTBS      ? "FIXED CTBS"
+                 : mode == RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_BITS    ? "FIXED BITS"
+                 : mode == RENCODE_HEVC_SLICE_CONTROL_MODE_VARIABLE_CTBS ? "VARIABLE CTBS"
+                                                                         : "???");
          uint32_t per_slice = ac_ib_get(ib);
          if (mode != RENCODE_HEVC_SLICE_CONTROL_MODE_VARIABLE_CTBS)
             fprintf(f, "    num %s per slice = %u\n",
-                    mode == RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_CTBS ? "ctbs" : "bits", per_slice);
+                    mode == RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_CTBS ? "ctbs" : "bits",
+                    per_slice);
          else
             fprintf(f, "    num ctbs/bits per slice (ignored)\n");
          uint32_t per_slice_segment = ac_ib_get(ib);
          if (mode != RENCODE_HEVC_SLICE_CONTROL_MODE_VARIABLE_CTBS)
             fprintf(f, "    num %s per slice segment = %u\n",
-                    mode == RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_CTBS ? "ctbs" : "bits", per_slice_segment);
+                    mode == RENCODE_HEVC_SLICE_CONTROL_MODE_FIXED_CTBS ? "ctbs" : "bits",
+                    per_slice_segment);
          else
             fprintf(f, "    num ctbs/bits per slice segment (ignored)\n");
       } else if (op == cmd.slice_info_hevc) {
@@ -1957,10 +2051,10 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "%sH264_SLICE_CONTROL%s\n", O_COLOR_GREEN, O_COLOR_RESET);
          uint32_t mode = ac_ib_get(ib);
          fprintf(f, "    slice control mode = %s\n",
-                 mode == RENCODE_H264_SLICE_CONTROL_MODE_FIXED_MBS ? "FIXED MBS" :
-                 mode == RENCODE_H264_SLICE_CONTROL_MODE_FIXED_BITS ? "FIXED BITS" :
-                 mode == RENCODE_H264_SLICE_CONTROL_MODE_VARIABLE_MBS ? "VARIABLE MBS" :
-                 "???");
+                 mode == RENCODE_H264_SLICE_CONTROL_MODE_FIXED_MBS      ? "FIXED MBS"
+                 : mode == RENCODE_H264_SLICE_CONTROL_MODE_FIXED_BITS   ? "FIXED BITS"
+                 : mode == RENCODE_H264_SLICE_CONTROL_MODE_VARIABLE_MBS ? "VARIABLE MBS"
+                                                                        : "???");
          uint32_t per_slice = ac_ib_get(ib);
          if (mode != RENCODE_H264_SLICE_CONTROL_MODE_VARIABLE_MBS)
             fprintf(f, "    num %s per slice = %u\n",
@@ -2023,13 +2117,16 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          }
          uint32_t interlaced_mode = ac_ib_get(ib);
          fprintf(f, "    interlaced mode = %s\n",
-                 interlaced_mode == RENCODE_H264_INTERLACING_MODE_PROGRESSIVE ? "PROGRESSIVE" :
-                 interlaced_mode == RENCODE_H264_INTERLACING_MODE_INTERLACED_STACKED ? "INTERLACED STACKED" :
-                 interlaced_mode == RENCODE_H264_INTERLACING_MODE_INTERLACED_INTERLEAVED ? "INTERLACED INTERLEAVED" :
-                 "???");
+                 interlaced_mode == RENCODE_H264_INTERLACING_MODE_PROGRESSIVE ? "PROGRESSIVE"
+                 : interlaced_mode == RENCODE_H264_INTERLACING_MODE_INTERLACED_STACKED
+                    ? "INTERLACED STACKED"
+                 : interlaced_mode == RENCODE_H264_INTERLACING_MODE_INTERLACED_INTERLEAVED
+                    ? "INTERLACED INTERLEAVED"
+                    : "???");
          if (ib->vcn_version < VCN_3_0_0) {
             uint32_t ref_pic_structure = ac_ib_get(ib);
-            fprintf(f, "    reference picture structure = %s\n", vcn_picture_structure(ref_pic_structure));
+            fprintf(f, "    reference picture structure = %s\n",
+                    vcn_picture_structure(ref_pic_structure));
             uint32_t ref_pic1_index = ac_ib_get(ib);
             fprintf(f, "    reference picture1 index = %u\n", ref_pic1_index);
          } else if (ib->vcn_version < VCN_5_0_0) {
@@ -2092,7 +2189,8 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "    enforce HRD = %u\n", enforce_hrd);
       } else if ((ib->vcn_version >= VCN_5_0_0 && op == cmd.rc_per_pic) ||
                  (ib->vcn_version < VCN_5_0_0 && op == cmd.rc_per_pic_ex)) {
-         fprintf(f, "%sRATE_CONTROL_PER_PICTURE%s%s\n", O_COLOR_GREEN, ib->vcn_version < VCN_5_0_0 ? "_EX" : "", O_COLOR_RESET);
+         fprintf(f, "%sRATE_CONTROL_PER_PICTURE%s%s\n", O_COLOR_GREEN,
+                 ib->vcn_version < VCN_5_0_0 ? "_EX" : "", O_COLOR_RESET);
          uint32_t qp_i = ac_ib_get(ib);
          fprintf(f, "    QP I = %u\n", qp_i);
          uint32_t qp_p = ac_ib_get(ib);
@@ -2140,20 +2238,25 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
                continue;
             }
             uint32_t instruction = ac_ib_get(ib);
-            fprintf(f, "    instruction = %s\n",
-                    instruction == RENCODE_HEADER_INSTRUCTION_END ? "END" :
-                    instruction == RENCODE_HEADER_INSTRUCTION_COPY ? "COPY" :
-                    instruction == RENCODE_HEVC_HEADER_INSTRUCTION_DEPENDENT_SLICE_END ? "DEPENDENT SLICE END" :
-                    instruction == RENCODE_HEVC_HEADER_INSTRUCTION_FIRST_SLICE ? "FIRST SLICE" :
-                    instruction == RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_SEGMENT ? "SLICE SEGMENT" :
-                    instruction == RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_QP_DELTA ? "SLICE QP DELTA" :
-                    instruction == RENCODE_HEVC_HEADER_INSTRUCTION_SAO_ENABLE ? "SAO ENABLE" :
-                    instruction == RENCODE_HEVC_HEADER_INSTRUCTION_LOOP_FILTER_ACROSS_SLICES_ENABLE ? "LOOP FILTER ACROSS SLICES ENABLE" :
-                    instruction == RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_SEGMENT_ADDRESS ? "SLICE SEGMENT ADDRESS" :
-                    instruction == RENCODE_HEVC_HEADER_INSTRUCTION_DEPENDENT_SLICE_SEGMENT_FLAG ? "DEPENDENT SLICE SEGMENT FLAG" :
-                    instruction == RENCODE_H264_HEADER_INSTRUCTION_FIRST_MB ? "FIRST MB" :
-                    instruction == RENCODE_H264_HEADER_INSTRUCTION_SLICE_QP_DELTA ? "SLICE QP DELTA" :
-                    "???");
+            fprintf(
+               f, "    instruction = %s\n",
+               instruction == RENCODE_HEADER_INSTRUCTION_END    ? "END"
+               : instruction == RENCODE_HEADER_INSTRUCTION_COPY ? "COPY"
+               : instruction == RENCODE_HEVC_HEADER_INSTRUCTION_DEPENDENT_SLICE_END
+                  ? "DEPENDENT SLICE END"
+               : instruction == RENCODE_HEVC_HEADER_INSTRUCTION_FIRST_SLICE    ? "FIRST SLICE"
+               : instruction == RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_SEGMENT  ? "SLICE SEGMENT"
+               : instruction == RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_QP_DELTA ? "SLICE QP DELTA"
+               : instruction == RENCODE_HEVC_HEADER_INSTRUCTION_SAO_ENABLE     ? "SAO ENABLE"
+               : instruction == RENCODE_HEVC_HEADER_INSTRUCTION_LOOP_FILTER_ACROSS_SLICES_ENABLE
+                  ? "LOOP FILTER ACROSS SLICES ENABLE"
+               : instruction == RENCODE_HEVC_HEADER_INSTRUCTION_SLICE_SEGMENT_ADDRESS
+                  ? "SLICE SEGMENT ADDRESS"
+               : instruction == RENCODE_HEVC_HEADER_INSTRUCTION_DEPENDENT_SLICE_SEGMENT_FLAG
+                  ? "DEPENDENT SLICE SEGMENT FLAG"
+               : instruction == RENCODE_H264_HEADER_INSTRUCTION_FIRST_MB       ? "FIRST MB"
+               : instruction == RENCODE_H264_HEADER_INSTRUCTION_SLICE_QP_DELTA ? "SLICE QP DELTA"
+                                                                               : "???");
             uint32_t bits = ac_ib_get(ib);
             if (instruction == RENCODE_HEADER_INSTRUCTION_COPY)
                fprintf(f, "    num bits = %u\n", bits);
@@ -2175,11 +2278,11 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "    input picture chroma pitch = %u\n", chroma_pitch);
          uint32_t swizzle = ac_ib_get(ib);
          fprintf(f, "    input picture swizzle mode = %s\n",
-                 swizzle == RENCODE_INPUT_SWIZZLE_MODE_LINEAR ? "LINEAR" :
-                 swizzle == RENCODE_INPUT_SWIZZLE_MODE_256B_S ? "256B S" :
-                 swizzle == RENCODE_INPUT_SWIZZLE_MODE_4kB_S ? "4kB S" :
-                 swizzle == RENCODE_INPUT_SWIZZLE_MODE_64kB_S ? "64kB S" :
-                 "???");
+                 swizzle == RENCODE_INPUT_SWIZZLE_MODE_LINEAR   ? "LINEAR"
+                 : swizzle == RENCODE_INPUT_SWIZZLE_MODE_256B_S ? "256B S"
+                 : swizzle == RENCODE_INPUT_SWIZZLE_MODE_4kB_S  ? "4kB S"
+                 : swizzle == RENCODE_INPUT_SWIZZLE_MODE_64kB_S ? "64kB S"
+                                                                : "???");
          if (ib->vcn_version < VCN_5_0_0) {
             uint32_t ref_pic_idx = ac_ib_get(ib);
             fprintf(f, "    reference picture index = %u\n", ref_pic_idx);
@@ -2190,10 +2293,10 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "%sINTRA_REFRESH%s\n", O_COLOR_GREEN, O_COLOR_RESET);
          uint32_t mode = ac_ib_get(ib);
          fprintf(f, "    intra refresh mode = %s\n",
-                 mode == RENCODE_INTRA_REFRESH_MODE_NONE ? "NONE" :
-                 mode == RENCODE_INTRA_REFRESH_MODE_CTB_MB_ROWS ? "CTB MB ROWS" :
-                 mode == RENCODE_INTRA_REFRESH_MODE_CTB_MB_COLUMNS ? "CTB MB COLUMNS" :
-                 "???");
+                 mode == RENCODE_INTRA_REFRESH_MODE_NONE             ? "NONE"
+                 : mode == RENCODE_INTRA_REFRESH_MODE_CTB_MB_ROWS    ? "CTB MB ROWS"
+                 : mode == RENCODE_INTRA_REFRESH_MODE_CTB_MB_COLUMNS ? "CTB MB COLUMNS"
+                                                                     : "???");
          uint32_t offset = ac_ib_get(ib);
          fprintf(f, "    offset = %u\n", offset);
          uint32_t region_size = ac_ib_get(ib);
@@ -2203,13 +2306,15 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          print_vcn_addr(f, ib, true, "    encode context buffer");
          if (ib->vcn_version < VCN_5_0_0) {
             uint32_t swizzle = ac_ib_get(ib);
-            fprintf(f, "    swizzle mode = %s\n",
-                    swizzle == RENCODE_REC_SWIZZLE_MODE_LINEAR ? "LINEAR" :
-                    (ib->gfx_level < GFX12 && swizzle == RENCODE_REC_SWIZZLE_MODE_256B_D) ||
-                    (ib->gfx_level >= GFX12 && swizzle == RENCODE_REC_SWIZZLE_MODE_256B_D_GFX12) ? "256B D" :
-                    swizzle == RENCODE_REC_SWIZZLE_MODE_256B_S ? "256B S" :
-                    swizzle == RENCODE_REC_SWIZZLE_MODE_8x8_1D_THIN_12_24BPP ? "8x8 1D THIN 12 24BPP" :
-                    "???");
+            fprintf(
+               f, "    swizzle mode = %s\n",
+               swizzle == RENCODE_REC_SWIZZLE_MODE_LINEAR ? "LINEAR"
+               : (ib->gfx_level < GFX12 && swizzle == RENCODE_REC_SWIZZLE_MODE_256B_D) ||
+                     (ib->gfx_level >= GFX12 && swizzle == RENCODE_REC_SWIZZLE_MODE_256B_D_GFX12)
+                  ? "256B D"
+               : swizzle == RENCODE_REC_SWIZZLE_MODE_256B_S               ? "256B S"
+               : swizzle == RENCODE_REC_SWIZZLE_MODE_8x8_1D_THIN_12_24BPP ? "8x8 1D THIN 12 24BPP"
+                                                                          : "???");
             uint32_t luma_pitch = ac_ib_get(ib);
             fprintf(f, "    reconstructed surface luma pitch = %u\n", luma_pitch);
             uint32_t chroma_pitch = ac_ib_get(ib);
@@ -2251,7 +2356,8 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
             print_vcn_preencode_input_picture(f, ib, "    preencode input");
          if (ib->vcn_version >= VCN_4_0_0 && ib->vcn_version < VCN_5_0_0) {
             uint32_t colloc_offset = ac_ib_get(ib);
-            fprintf(f, "    colloc buffer offset / AV1 sdb intermediate context offset = %u\n", colloc_offset);
+            fprintf(f, "    colloc buffer offset / AV1 sdb intermediate context offset = %u\n",
+                    colloc_offset);
          } else if (ib->vcn_version >= VCN_5_0_0) {
             uint32_t sdb_offset = ac_ib_get(ib);
             fprintf(f, "    AV1 sdb intermediate context offset = %u\n", sdb_offset);
@@ -2260,9 +2366,9 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "%sVIDEO_BITSTREAM_BUFFER%s\n", O_COLOR_GREEN, O_COLOR_RESET);
          uint32_t mode = ac_ib_get(ib);
          fprintf(f, "    mode = %s\n",
-                 mode == RENCODE_VIDEO_BITSTREAM_BUFFER_MODE_LINEAR ? "LINEAR" :
-                 mode == RENCODE_VIDEO_BITSTREAM_BUFFER_MODE_CIRCULAR ? "CIRCULAR" :
-                 "???");
+                 mode == RENCODE_VIDEO_BITSTREAM_BUFFER_MODE_LINEAR     ? "LINEAR"
+                 : mode == RENCODE_VIDEO_BITSTREAM_BUFFER_MODE_CIRCULAR ? "CIRCULAR"
+                                                                        : "???");
          print_vcn_addr(f, ib, true, "    video bitstream buffer");
          uint32_t size = ac_ib_get(ib);
          fprintf(f, "    video bitstream buffer size = %u\n", size);
@@ -2272,9 +2378,9 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "%sFEEDBACK_BUFFER%s\n", O_COLOR_GREEN, O_COLOR_RESET);
          uint32_t mode = ac_ib_get(ib);
          fprintf(f, "    mode = %s\n",
-                 mode == RENCODE_FEEDBACK_BUFFER_MODE_LINEAR ? "LINEAR" :
-                 mode == RENCODE_FEEDBACK_BUFFER_MODE_CIRCULAR ? "CIRCULAR" :
-                 "???");
+                 mode == RENCODE_FEEDBACK_BUFFER_MODE_LINEAR     ? "LINEAR"
+                 : mode == RENCODE_FEEDBACK_BUFFER_MODE_CIRCULAR ? "CIRCULAR"
+                                                                 : "???");
          print_vcn_addr(f, ib, true, "    feedback buffer");
          uint32_t size = ac_ib_get(ib);
          fprintf(f, "    feedback buffer size = %u\n", size);
@@ -2284,10 +2390,10 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "%sQP_MAP%s\n", O_COLOR_GREEN, O_COLOR_RESET);
          uint32_t type = ac_ib_get(ib);
          fprintf(f, "    QP map type = %s\n",
-                 type == RENCODE_QP_MAP_TYPE_NONE ? "NONE" :
-                 type == RENCODE_QP_MAP_TYPE_DELTA ? "DELTA" :
-                 type == RENCODE_QP_MAP_TYPE_MAP_PA ? "PA" :
-                 "???");
+                 type == RENCODE_QP_MAP_TYPE_NONE     ? "NONE"
+                 : type == RENCODE_QP_MAP_TYPE_DELTA  ? "DELTA"
+                 : type == RENCODE_QP_MAP_TYPE_MAP_PA ? "PA"
+                                                      : "???");
          print_vcn_addr(f, ib, true, "    QP map buffer");
          uint32_t pitch = ac_ib_get(ib);
          fprintf(f, "    QP map buffer pitch = %u\n", pitch);
@@ -2306,9 +2412,9 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "    color volume = %s\n", vcn_color_volume(color_volume));
          uint32_t color_space = ac_ib_get(ib);
          fprintf(f, "    color space = %s\n",
-                 color_space == RENCODE_COLOR_SPACE_RGB ? "RGB" :
-                 color_space == RENCODE_COLOR_SPACE_YUV ? "YUV" :
-                 "???");
+                 color_space == RENCODE_COLOR_SPACE_RGB   ? "RGB"
+                 : color_space == RENCODE_COLOR_SPACE_YUV ? "YUV"
+                                                          : "???");
          uint32_t color_range = ac_ib_get(ib);
          fprintf(f, "    color range = %s\n", vcn_color_range(color_range));
          uint32_t chroma_subsampling = ac_ib_get(ib);
@@ -2319,13 +2425,13 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "    color bit depth = %s\n", vcn_color_bit_depth(bit_depth));
          uint32_t packing_format = ac_ib_get(ib);
          fprintf(f, "    packing format = %s\n",
-                 packing_format == RENCODE_COLOR_PACKING_FORMAT_NV12 ? "NV12" :
-                 packing_format == RENCODE_COLOR_PACKING_FORMAT_P010 ? "P010" :
-                 packing_format == RENCODE_COLOR_PACKING_FORMAT_A8R8G8B8 ? "A8R8G8B8" :
-                 packing_format == RENCODE_COLOR_PACKING_FORMAT_A2R10G10B10 ? "A2R10G10B10" :
-                 packing_format == RENCODE_COLOR_PACKING_FORMAT_A8B8G8R8 ? "A8B8G8R8" :
-                 packing_format == RENCODE_COLOR_PACKING_FORMAT_A2B10G10R10 ? "A2B10G10R10" :
-                 "???");
+                 packing_format == RENCODE_COLOR_PACKING_FORMAT_NV12          ? "NV12"
+                 : packing_format == RENCODE_COLOR_PACKING_FORMAT_P010        ? "P010"
+                 : packing_format == RENCODE_COLOR_PACKING_FORMAT_A8R8G8B8    ? "A8R8G8B8"
+                 : packing_format == RENCODE_COLOR_PACKING_FORMAT_A2R10G10B10 ? "A2R10G10B10"
+                 : packing_format == RENCODE_COLOR_PACKING_FORMAT_A8B8G8R8    ? "A8B8G8R8"
+                 : packing_format == RENCODE_COLOR_PACKING_FORMAT_A2B10G10R10 ? "A2B10G10R10"
+                                                                              : "???");
       } else if (op == cmd.output_format) {
          fprintf(f, "%sOUTPUT_FORMAT%s\n", O_COLOR_GREEN, O_COLOR_RESET);
          uint32_t color_volume = ac_ib_get(ib);
@@ -2351,16 +2457,18 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          fprintf(f, "    palette mode enable = %u\n", palette);
          uint32_t mv_precision = ac_ib_get(ib);
          fprintf(f, "    motion vector precision = %s\n",
-                 mv_precision == RENCODE_AV1_MV_PRECISION_ALLOW_HIGH_PRECISION ? "ALLOW HIGH PRECISION" :
-                 mv_precision == RENCODE_AV1_MV_PRECISION_DISALLOW_HIGH_PRECISION ? "DISALLOW HIGH PRECISION" :
-                 mv_precision == RENCODE_AV1_MV_PRECISION_FORCE_INTEGER_MV ? "FORCE INTEGER MV" :
-                 "???");
+                 mv_precision == RENCODE_AV1_MV_PRECISION_ALLOW_HIGH_PRECISION
+                    ? "ALLOW HIGH PRECISION"
+                 : mv_precision == RENCODE_AV1_MV_PRECISION_DISALLOW_HIGH_PRECISION
+                    ? "DISALLOW HIGH PRECISION"
+                 : mv_precision == RENCODE_AV1_MV_PRECISION_FORCE_INTEGER_MV ? "FORCE INTEGER MV"
+                                                                             : "???");
          uint32_t cdef_mode = ac_ib_get(ib);
          fprintf(f, "    cdef mode = %s\n",
-                 cdef_mode == RENCODE_AV1_CDEF_MODE_DISABLE ? "DISABLE" :
-                 cdef_mode == RENCODE_AV1_CDEF_MODE_DEFAULT ? "DEFAULT" :
-                 cdef_mode == RENCODE_AV1_CDEF_MODE_EXPLICIT ? "EXPLICIT" :
-                 "???");
+                 cdef_mode == RENCODE_AV1_CDEF_MODE_DISABLE    ? "DISABLE"
+                 : cdef_mode == RENCODE_AV1_CDEF_MODE_DEFAULT  ? "DEFAULT"
+                 : cdef_mode == RENCODE_AV1_CDEF_MODE_EXPLICIT ? "EXPLICIT"
+                                                               : "???");
          if (ib->vcn_version >= VCN_5_0_0) {
             uint32_t cdef_bits = ac_ib_get(ib);
             fprintf(f, "    cdef_bits = %u\n", cdef_bits);
@@ -2409,7 +2517,8 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          uint32_t screen_content_detect = ac_ib_get(ib);
          fprintf(f, "    enable screen content auto detection = %u\n", screen_content_detect);
          uint32_t screen_content_threshold = ac_ib_get(ib);
-         fprintf(f, "    screen content frame percentage threshold = %u\n", screen_content_threshold);
+         fprintf(f, "    screen content frame percentage threshold = %u\n",
+                 screen_content_threshold);
       } else if (op == cmd.bitstream_instruction_av1) {
          fprintf(f, "%sAV1_BITSTREAM_INSTRUCTION%s\n", O_COLOR_GREEN, O_COLOR_RESET);
          while (true) {
@@ -2417,26 +2526,32 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
             fprintf(f, "\n");
             uint32_t type = ac_ib_get(ib);
             fprintf(f, "    type = %s\n",
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_END ? "END" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_COPY ? "COPY" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_START ? "OBU START" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_SIZE ? "OBU SIZE" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_END ? "OBU END" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_ALLOW_HIGH_PRECISION_MV ? "ALLOW HIGH PRECISION MV" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_LF_PARAMS ? "DELTA LF PARAMS" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_READ_INTERPOLATION_FILTER ? "READ INTERPOLATION FILTER" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_LOOP_FILTER_PARAMS ? "LOOP FILTER PARAMS" :
-                    (ib->vcn_version >= VCN_5_0_0 &&
-                     type == RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_CONTEXT_UPDATE_TILE_ID) ? "CONTEXT UPDATE TILE ID" :
-                    (ib->vcn_version >= VCN_5_0_0 &&
-                     type == RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_BASE_Q_IDX) ? "BASE Q IDX" :
-                    type == RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_TILE_INFO ? "TILE INFO" :
-                    type == RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_QUANTIZATION_PARAMS ? "QUANTIZATION PARAMS" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_Q_PARAMS ? "DELTA Q PARAMS" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_CDEF_PARAMS ? "CDEF PARAMS" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_READ_TX_MODE ? "READ TX MODE" :
-                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_TILE_GROUP_OBU ? "TILE GROUP OBU" :
-                    "???");
+                    type == RENCODE_AV1_BITSTREAM_INSTRUCTION_END         ? "END"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_COPY      ? "COPY"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_START ? "OBU START"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_SIZE  ? "OBU SIZE"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_END   ? "OBU END"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_ALLOW_HIGH_PRECISION_MV
+                       ? "ALLOW HIGH PRECISION MV"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_LF_PARAMS ? "DELTA LF PARAMS"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_READ_INTERPOLATION_FILTER
+                       ? "READ INTERPOLATION FILTER"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_LOOP_FILTER_PARAMS
+                       ? "LOOP FILTER PARAMS"
+                    : (ib->vcn_version >= VCN_5_0_0 &&
+                       type == RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_CONTEXT_UPDATE_TILE_ID)
+                       ? "CONTEXT UPDATE TILE ID"
+                    : (ib->vcn_version >= VCN_5_0_0 &&
+                       type == RENCODE_V5_AV1_BITSTREAM_INSTRUCTION_BASE_Q_IDX)
+                       ? "BASE Q IDX"
+                    : type == RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_TILE_INFO ? "TILE INFO"
+                    : type == RENCODE_V4_AV1_BITSTREAM_INSTRUCTION_QUANTIZATION_PARAMS
+                       ? "QUANTIZATION PARAMS"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_DELTA_Q_PARAMS ? "DELTA Q PARAMS"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_CDEF_PARAMS    ? "CDEF PARAMS"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_READ_TX_MODE   ? "READ TX MODE"
+                    : type == RENCODE_AV1_BITSTREAM_INSTRUCTION_TILE_GROUP_OBU ? "TILE GROUP OBU"
+                                                                               : "???");
             if (type == RENCODE_AV1_BITSTREAM_INSTRUCTION_COPY) {
                uint32_t num_bits = ac_ib_get(ib);
                fprintf(f, "    num bits = %u\n", num_bits);
@@ -2447,10 +2562,10 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
             } else if (type == RENCODE_AV1_BITSTREAM_INSTRUCTION_OBU_START) {
                uint32_t type = ac_ib_get(ib);
                fprintf(f, "    OBU type = %s\n",
-                       type == RENCODE_OBU_START_TYPE_FRAME ? "FRAME" :
-                       type == RENCODE_OBU_START_TYPE_FRAME_HEADER ? "FRAME HEADER" :
-                       type == RENCODE_OBU_START_TYPE_TILE_GROUP ? "TILE GROUP" :
-                       "???");
+                       type == RENCODE_OBU_START_TYPE_FRAME          ? "FRAME"
+                       : type == RENCODE_OBU_START_TYPE_FRAME_HEADER ? "FRAME HEADER"
+                       : type == RENCODE_OBU_START_TYPE_TILE_GROUP   ? "TILE GROUP"
+                                                                     : "???");
             } else if (type == RENCODE_AV1_BITSTREAM_INSTRUCTION_END) {
                break;
             }
@@ -2486,7 +2601,9 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          }
          uint32_t num_groups = ac_ib_get(ib);
          fprintf(f, "    num tile groups = %u\n", num_groups);
-         for (uint32_t i = 0; i < RENCODE_AV1_TILE_CONFIG_MAX_NUM_COLS * RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS; i++) {
+         for (uint32_t i = 0;
+              i < RENCODE_AV1_TILE_CONFIG_MAX_NUM_COLS * RENCODE_AV1_TILE_CONFIG_MAX_NUM_ROWS;
+              i++) {
             uint32_t start = ac_ib_get(ib);
             fprintf(f, "    tile group[%u] start = %u\n", i, start);
             uint32_t end = ac_ib_get(ib);
@@ -2494,9 +2611,9 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
          }
          uint32_t tile_id_mode = ac_ib_get(ib);
          fprintf(f, "    context update tile id mode = %s\n",
-                 tile_id_mode == RENCODE_AV1_CONTEXT_UPDATE_TILE_ID_MODE_CUSTOMIZED ? "CUSTOMIZED" :
-                 tile_id_mode == RENCODE_AV1_CONTEXT_UPDATE_TILE_ID_MODE_DEFAULT ? "DEFAULT" :
-                 "???");
+                 tile_id_mode == RENCODE_AV1_CONTEXT_UPDATE_TILE_ID_MODE_CUSTOMIZED ? "CUSTOMIZED"
+                 : tile_id_mode == RENCODE_AV1_CONTEXT_UPDATE_TILE_ID_MODE_DEFAULT  ? "DEFAULT"
+                                                                                    : "???");
          uint32_t tile_id = ac_ib_get(ib);
          fprintf(f, "    context_update_tile_id = %u\n", tile_id);
          uint32_t tile_size_bytes = ac_ib_get(ib);
@@ -2518,7 +2635,8 @@ static void parse_vcn_enc_ib(FILE *f, struct ac_ib_parser *ib, uint32_t num_dw)
    }
 }
 
-static void parse_vcn_ib(FILE *f, struct ac_ib_parser *ib)
+static void
+parse_vcn_ib(FILE *f, struct ac_ib_parser *ib)
 {
    uint32_t engine = 0;
    uint32_t total_size = 0;
@@ -2534,10 +2652,10 @@ static void parse_vcn_ib(FILE *f, struct ac_ib_parser *ib)
             fprintf(f, "%sENGINE_INFO%s\n", O_COLOR_CYAN, O_COLOR_RESET);
             engine = ac_ib_get(ib);
             fprintf(f, "    engine = %s\n",
-                    engine == RADEON_VCN_ENGINE_TYPE_COMMON ? "COMMON" :
-                    engine == RADEON_VCN_ENGINE_TYPE_ENCODE ? "ENCODE" :
-                    engine == RADEON_VCN_ENGINE_TYPE_DECODE ? "DECODE" :
-                    "???");
+                    engine == RADEON_VCN_ENGINE_TYPE_COMMON   ? "COMMON"
+                    : engine == RADEON_VCN_ENGINE_TYPE_ENCODE ? "ENCODE"
+                    : engine == RADEON_VCN_ENGINE_TYPE_DECODE ? "DECODE"
+                                                              : "???");
             total_size = ac_ib_get(ib);
             fprintf(f, "    size of all packages = %u\n", total_size);
             break;
@@ -2747,7 +2865,8 @@ static void parse_vcn_ib(FILE *f, struct ac_ib_parser *ib)
  *                      be NULL.
  * \param addr_callback_data user data for addr_callback
  */
-void ac_parse_ib_chunk(struct ac_ib_parser *ib)
+void
+ac_parse_ib_chunk(struct ac_ib_parser *ib)
 {
    struct ac_ib_parser tmp_ib = *ib;
 
@@ -2796,7 +2915,8 @@ void ac_parse_ib_chunk(struct ac_ib_parser *ib)
  *                      be NULL.
  * \param addr_callback_data user data for addr_callback
  */
-void ac_parse_ib(struct ac_ib_parser *ib, const char *name)
+void
+ac_parse_ib(struct ac_ib_parser *ib, const char *name)
 {
    fprintf(ib->f, "------------------ %s begin - %s ------------------\n", name,
            ac_get_ip_type_string(NULL, ib->ip_type));

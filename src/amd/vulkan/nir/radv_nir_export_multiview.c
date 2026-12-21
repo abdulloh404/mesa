@@ -19,8 +19,8 @@ export_multiview(nir_builder *b)
       .no_varying = true,
    };
 
-   nir_store_output(b, nir_load_view_index(b), nir_imm_int(b, 0), .component = 0, .src_type = nir_type_int32,
-                    .io_semantics = io_sem);
+   nir_store_output(b, nir_load_view_index(b), nir_imm_int(b, 0), .component = 0,
+                    .src_type = nir_type_int32, .io_semantics = io_sem);
 
    b->shader->info.outputs_written |= VARYING_BIT_LAYER;
 }
@@ -50,7 +50,8 @@ radv_nir_export_multiview(nir_shader *nir)
 
    if (nir->info.stage == MESA_SHADER_GEOMETRY) {
       /* For geometry shaders, the layer is injected right before every emit_vertex_with_counter. */
-      return nir_shader_intrinsics_pass(nir, export_multiview_per_emit, nir_metadata_control_flow, NULL);
+      return nir_shader_intrinsics_pass(nir, export_multiview_per_emit, nir_metadata_control_flow,
+                                        NULL);
    } else {
       nir_function_impl *impl = nir_shader_get_entrypoint(nir);
 

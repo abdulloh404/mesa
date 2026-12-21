@@ -52,19 +52,23 @@ init_chit_miss_inlining_vars(nir_shader *shader, struct chit_miss_inlining_vars 
    vars->direction = nir_variable_create(shader, nir_var_shader_temp, vec3_type, "direction");
    vars->tmin = nir_variable_create(shader, nir_var_shader_temp, glsl_float_type(), "tmin");
    vars->tmax = nir_variable_create(shader, nir_var_shader_temp, glsl_float_type(), "tmax");
-   vars->primitive_addr = nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(), "primitive_addr");
-   vars->primitive_id = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "primitive_id");
+   vars->primitive_addr =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(), "primitive_addr");
+   vars->primitive_id =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "primitive_id");
    vars->geometry_id_and_flags =
       nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "geometry_id_and_flags");
    vars->cull_mask_and_flags =
       nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "cull_mask_and_flags");
-   vars->instance_addr = nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(), "instance_addr");
+   vars->instance_addr =
+      nir_variable_create(shader, nir_var_shader_temp, glsl_uint64_t_type(), "instance_addr");
    vars->hit_kind = nir_variable_create(shader, nir_var_shader_temp, glsl_uint_type(), "hit_kind");
 }
 
 static void
-setup_chit_miss_inlining(struct chit_miss_inlining_vars *vars, const struct chit_miss_inlining_params *params,
-                         nir_builder *b, nir_shader *chit, struct hash_table *var_remap)
+setup_chit_miss_inlining(struct chit_miss_inlining_vars *vars,
+                         const struct chit_miss_inlining_params *params, nir_builder *b,
+                         nir_shader *chit, struct hash_table *var_remap)
 {
    nir_shader *inline_target = b->shader;
 
@@ -194,8 +198,8 @@ lower_rt_instruction_chit_miss(nir_builder *b, nir_intrinsic_instr *intr, void *
 }
 
 static void
-radv_ray_tracing_group_chit_info(struct radv_ray_tracing_group *group, uint32_t *shader_index, uint32_t *handle_index,
-                                 struct radv_rt_case_data *data)
+radv_ray_tracing_group_chit_info(struct radv_ray_tracing_group *group, uint32_t *shader_index,
+                                 uint32_t *handle_index, struct radv_rt_case_data *data)
 {
    if (group->type != VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR) {
       *shader_index = group->recursive_shader;
@@ -204,8 +208,8 @@ radv_ray_tracing_group_chit_info(struct radv_ray_tracing_group *group, uint32_t 
 }
 
 static void
-radv_ray_tracing_group_miss_info(struct radv_ray_tracing_group *group, uint32_t *shader_index, uint32_t *handle_index,
-                                 struct radv_rt_case_data *data)
+radv_ray_tracing_group_miss_info(struct radv_ray_tracing_group *group, uint32_t *shader_index,
+                                 uint32_t *handle_index, struct radv_rt_case_data *data)
 {
    if (group->type == VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR) {
       if (data->pipeline->stages[group->recursive_shader].stage != MESA_SHADER_MISS)
@@ -221,12 +225,15 @@ preprocess_shader_cb_monolithic(nir_shader *nir, void *_data)
 {
    uint32_t *payload_offset = _data;
 
-   /* When compiling in monolithic mode, ray payloads are lowered to registers. Each ray payload gets a separate
-    * space in the register storage. Call nir_lower_vars_to_explicit_types to assign separate locations to payload
-    * variables, then lower to load/store instructions which will later be lowered to variable loads/stores.
+   /* When compiling in monolithic mode, ray payloads are lowered to registers. Each ray payload
+    * gets a separate space in the register storage. Call nir_lower_vars_to_explicit_types to assign
+    * separate locations to payload variables, then lower to load/store instructions which will
+    * later be lowered to variable loads/stores.
     */
-   nir_lower_vars_to_explicit_types(nir, nir_var_shader_call_data_in, glsl_get_natural_size_align_bytes);
-   nir_lower_vars_to_explicit_types(nir, nir_var_shader_call_data_out, glsl_get_natural_size_align_bytes);
+   nir_lower_vars_to_explicit_types(nir, nir_var_shader_call_data_in,
+                                    glsl_get_natural_size_align_bytes);
+   nir_lower_vars_to_explicit_types(nir, nir_var_shader_call_data_out,
+                                    glsl_get_natural_size_align_bytes);
    radv_nir_lower_ray_payload_derefs(nir, *payload_offset);
 }
 
@@ -250,8 +257,8 @@ static void
 radv_build_recursive_case(nir_builder *b, nir_def *idx, struct radv_ray_tracing_group *group,
                           struct radv_rt_case_data *data)
 {
-   nir_shader *shader =
-      radv_pipeline_cache_handle_to_nir(data->compiler_info, data->pipeline->stages[group->recursive_shader].nir);
+   nir_shader *shader = radv_pipeline_cache_handle_to_nir(
+      data->compiler_info, data->pipeline->stages[group->recursive_shader].nir);
    assert(shader);
 
    struct chit_miss_inlining_params *params = data->param_data;
@@ -267,13 +274,15 @@ radv_build_recursive_case(nir_builder *b, nir_def *idx, struct radv_ray_tracing_
    struct hash_table *var_remap = _mesa_pointer_hash_table_create(NULL);
    setup_chit_miss_inlining(&vars, params, b, shader, var_remap);
 
-   nir_shader_intrinsics_pass(shader, lower_rt_instruction_chit_miss, nir_metadata_control_flow, &vars);
+   nir_shader_intrinsics_pass(shader, lower_rt_instruction_chit_miss, nir_metadata_control_flow,
+                              &vars);
 
    nir_lower_returns(shader);
    nir_opt_dce(shader);
 
    radv_nir_inline_constants(b->shader, shader);
-   b->shader->scratch_size = MAX2(b->shader->scratch_size, shader->scratch_size + params->stack_base);
+   b->shader->scratch_size =
+      MAX2(b->shader->scratch_size, shader->scratch_size + params->stack_base);
 
    nir_push_if(b, nir_ieq_imm(b, idx, group->handle.general_index));
    nir_inline_function_impl(b, nir_shader_get_entrypoint(shader), NULL, var_remap);
@@ -302,9 +311,9 @@ lower_rt_call_monolithic(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 
    switch (intr->intrinsic) {
    case nir_intrinsic_execute_callable:
-      /* It's allowed to place OpExecuteCallableKHR in a SPIR-V, even if the RT pipeline doesn't contain
-       * any callable shaders. However, it's impossible to execute the instruction in a valid way, so just remove any
-       * nir_intrinsic_execute_callable we encounter.
+      /* It's allowed to place OpExecuteCallableKHR in a SPIR-V, even if the RT pipeline doesn't
+       * contain any callable shaders. However, it's impossible to execute the instruction in a
+       * valid way, so just remove any nir_intrinsic_execute_callable we encounter.
        */
       nir_instr_remove(&intr->instr);
       return true;
@@ -312,7 +321,8 @@ lower_rt_call_monolithic(nir_builder *b, nir_intrinsic_instr *intr, void *data)
       vars->payload_offset = nir_src_as_uint(intr->src[10]);
 
       nir_src cull_mask = intr->src[2];
-      bool ignore_cull_mask = nir_src_is_const(cull_mask) && (nir_src_as_uint(cull_mask) & 0xFF) == 0xFF;
+      bool ignore_cull_mask =
+         nir_src_is_const(cull_mask) && (nir_src_as_uint(cull_mask) & 0xFF) == 0xFF;
 
       nir_src tmin = intr->src[7];
       bool tmin_zero = nir_src_is_const(tmin) && nir_src_as_float(tmin) == 0.0;
@@ -357,38 +367,43 @@ lower_rt_call_monolithic(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 
       nir_push_if(b, nir_load_var(b, result.hit));
       {
-         struct radv_nir_sbt_data hit_sbt =
-            radv_nir_load_sbt_entry(b, nir_load_param(b, RT_ARG_SBT_DESCRIPTORS), nir_load_var(b, result.sbt_index),
-                                    SBT_HIT, SBT_CLOSEST_HIT_IDX);
+         struct radv_nir_sbt_data hit_sbt = radv_nir_load_sbt_entry(
+            b, nir_load_param(b, RT_ARG_SBT_DESCRIPTORS), nir_load_var(b, result.sbt_index),
+            SBT_HIT, SBT_CLOSEST_HIT_IDX);
          inline_params.sbt = &hit_sbt;
 
-         nir_def *should_return = nir_test_mask(b, params.cull_mask_and_flags, SpvRayFlagsSkipClosestHitShaderKHRMask);
+         nir_def *should_return =
+            nir_test_mask(b, params.cull_mask_and_flags, SpvRayFlagsSkipClosestHitShaderKHRMask);
 
          /* should_return is set if we had a hit but we won't be calling the closest hit
           * shader and hence need to return immediately to the calling shader. */
          nir_push_if(b, nir_inot(b, should_return));
 
-         radv_visit_inlined_shaders(b, hit_sbt.shader_addr,
-                                    !(state->pipeline->base.base.create_flags &
-                                      VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_CLOSEST_HIT_SHADERS_BIT_KHR),
-                                    &case_data, radv_ray_tracing_group_chit_info, radv_build_recursive_case);
+         radv_visit_inlined_shaders(
+            b, hit_sbt.shader_addr,
+            !(state->pipeline->base.base.create_flags &
+              VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_CLOSEST_HIT_SHADERS_BIT_KHR),
+            &case_data, radv_ray_tracing_group_chit_info, radv_build_recursive_case);
 
          nir_pop_if(b, NULL);
       }
       nir_push_else(b, NULL);
       {
-         struct radv_nir_sbt_data miss_sbt = radv_nir_load_sbt_entry(b, nir_load_param(b, RT_ARG_SBT_DESCRIPTORS),
-                                                                     params.miss_index, SBT_MISS, SBT_GENERAL_IDX);
+         struct radv_nir_sbt_data miss_sbt =
+            radv_nir_load_sbt_entry(b, nir_load_param(b, RT_ARG_SBT_DESCRIPTORS), params.miss_index,
+                                    SBT_MISS, SBT_GENERAL_IDX);
          inline_params.sbt = &miss_sbt;
 
-         radv_visit_inlined_shaders(b, miss_sbt.shader_addr,
-                                    !(vars->flags & VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_MISS_SHADERS_BIT_KHR),
-                                    &case_data, radv_ray_tracing_group_miss_info, radv_build_recursive_case);
+         radv_visit_inlined_shaders(
+            b, miss_sbt.shader_addr,
+            !(vars->flags & VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_MISS_SHADERS_BIT_KHR),
+            &case_data, radv_ray_tracing_group_miss_info, radv_build_recursive_case);
       }
       nir_pop_if(b, NULL);
 
       b->shader->info.shared_size =
-         MAX2(b->shader->info.shared_size, compiler_info->key.rt_wave_size * MAX_STACK_ENTRY_COUNT * sizeof(uint32_t));
+         MAX2(b->shader->info.shared_size,
+              compiler_info->key.rt_wave_size * MAX_STACK_ENTRY_COUNT * sizeof(uint32_t));
 
       nir_instr_remove(&intr->instr);
       return true;
@@ -428,11 +443,13 @@ lower_rt_instruction_monolithic(nir_builder *b, nir_intrinsic_instr *intr, void 
       return true;
    }
    case nir_intrinsic_load_scratch: {
-      nir_src_rewrite(&intr->src[0], nir_iadd_nuw(b, nir_load_var(b, vars->stack_ptr), intr->src[0].ssa));
+      nir_src_rewrite(&intr->src[0],
+                      nir_iadd_nuw(b, nir_load_var(b, vars->stack_ptr), intr->src[0].ssa));
       return true;
    }
    case nir_intrinsic_store_scratch: {
-      nir_src_rewrite(&intr->src[1], nir_iadd_nuw(b, nir_load_var(b, vars->stack_ptr), intr->src[1].ssa));
+      nir_src_rewrite(&intr->src[1],
+                      nir_iadd_nuw(b, nir_load_var(b, vars->stack_ptr), intr->src[1].ssa));
       return true;
    }
    default:
@@ -444,7 +461,8 @@ static bool
 radv_count_hit_attrib_slots(nir_builder *b, nir_intrinsic_instr *instr, void *data)
 {
    uint32_t *count = data;
-   if (instr->intrinsic == nir_intrinsic_load_hit_attrib_amd || instr->intrinsic == nir_intrinsic_store_hit_attrib_amd)
+   if (instr->intrinsic == nir_intrinsic_load_hit_attrib_amd ||
+       instr->intrinsic == nir_intrinsic_store_hit_attrib_amd)
       *count = MAX2(*count, nir_intrinsic_base(instr) + 1);
 
    return false;
@@ -467,13 +485,15 @@ void
 radv_nir_lower_rt_abi_monolithic(nir_shader *shader, const struct radv_compiler_info *compiler_info,
                                  struct radv_ray_tracing_pipeline *pipeline)
 {
-   const bool uses_descriptor_heap = pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
+   const bool uses_descriptor_heap =
+      pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
    nir_function_impl *impl = nir_shader_get_entrypoint(shader);
    if (compiler_info->key.rt_cps) {
       radv_nir_init_cps_function(impl->function, uses_descriptor_heap);
       impl->function->driver_attributes &= ~ACO_NIR_FUNCTION_ATTRIB_DIVERGENT_CALL;
    } else {
-      radv_nir_init_rt_function_params(impl->function, MESA_SHADER_RAYGEN, 0, 0, uses_descriptor_heap);
+      radv_nir_init_rt_function_params(impl->function, MESA_SHADER_RAYGEN, 0, 0,
+                                       uses_descriptor_heap);
    }
 
    nir_builder b = nir_builder_at(nir_before_impl(impl));
@@ -498,7 +518,8 @@ radv_nir_lower_rt_abi_monolithic(nir_shader *shader, const struct radv_compiler_
 
    uint32_t hit_attrib_count = 0;
    uint32_t payload_size = 0;
-   nir_shader_intrinsics_pass(shader, radv_count_hit_attrib_slots, nir_metadata_all, &hit_attrib_count);
+   nir_shader_intrinsics_pass(shader, radv_count_hit_attrib_slots, nir_metadata_all,
+                              &hit_attrib_count);
    nir_shader_intrinsics_pass(shader, radv_count_ray_payload_size, nir_metadata_all, &payload_size);
 
    b.cursor = nir_before_impl(impl);
@@ -507,7 +528,8 @@ radv_nir_lower_rt_abi_monolithic(nir_shader *shader, const struct radv_compiler_
    STACK_ARRAY(nir_variable *, payload_vars, DIV_ROUND_UP(payload_size, 4));
    STACK_ARRAY(nir_deref_instr *, payload_derefs, DIV_ROUND_UP(payload_size, 4));
    for (uint32_t i = 0; i < hit_attrib_count; i++) {
-      hit_attrib_derefs[i] = nir_build_deref_var(&b, nir_local_variable_create(impl, glsl_uint_type(), "ahit_attrib"));
+      hit_attrib_derefs[i] =
+         nir_build_deref_var(&b, nir_local_variable_create(impl, glsl_uint_type(), "ahit_attrib"));
    }
 
    for (uint32_t i = 0; i < DIV_ROUND_UP(payload_size, 4); i++) {

@@ -266,8 +266,9 @@ void radv_get_viewport_xform(const VkViewport *viewport, float scale[3], float t
 
 uint32_t radv_translate_blend_factor(enum amd_gfx_level gfx_level, VkBlendFactor factor);
 
-void radv_translate_blend_equation(const struct radv_physical_device *pdev, VkBlendOp eqRGB, VkBlendFactor srcRGB,
-                                   VkBlendFactor dstRGB, VkBlendOp eqA, VkBlendFactor srcA, VkBlendFactor dstA,
+void radv_translate_blend_equation(const struct radv_physical_device *pdev, VkBlendOp eqRGB,
+                                   VkBlendFactor srcRGB, VkBlendFactor dstRGB, VkBlendOp eqA,
+                                   VkBlendFactor srcA, VkBlendFactor dstA,
                                    uint32_t *cb_blend_control_out, uint32_t *sx_mrt_blend_opt_out);
 
 #endif /* RADV_GRAPHICS_STATE_H */

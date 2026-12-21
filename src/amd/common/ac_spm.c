@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "ac_spm.h"
 #include "ac_cmdbuf.h"
 #include "ac_cmdbuf_cp.h"
-#include "ac_spm.h"
 #include "ac_spm_config.h"
 
 #include "util/bitscan.h"
@@ -16,54 +16,51 @@
 
 /* SPM counters definition. */
 /* GFX10+ */
-static struct ac_spm_counter_descr gfx10_tcp_perf_sel_req =
-   {AC_SPM_TCP_PERF_SEL_REQ, TCP, 0x9};
-static struct ac_spm_counter_descr gfx10_tcp_perf_sel_req_miss =
-   {AC_SPM_TCP_PERF_SEL_REQ_MISS, TCP, 0x12};
-static struct ac_spm_counter_descr gfx10_sqc_perf_sel_dcache_hits =
-   {AC_SPM_SQC_PERF_SEL_DCACHE_HITS, SQ, 0x14f};
-static struct ac_spm_counter_descr gfx10_sqc_perf_sel_dcache_misses =
-   {AC_SPM_SQC_PERF_SEL_DCACHE_MISSES, SQ, 0x150};
-static struct ac_spm_counter_descr gfx10_sqc_perf_sel_dcache_misses_duplicate =
-   {AC_SPM_SQC_PERF_SEL_DCACHE_MISSES_DUPLICATE, SQ, 0x151};
-static struct ac_spm_counter_descr gfx10_sqc_perf_sel_icache_hits =
-   {AC_SPM_SQC_PERF_SEL_ICACHE_HITS, SQ, 0x12c};
-static struct ac_spm_counter_descr gfx10_sqc_perf_sel_icache_misses =
-   {AC_SPM_SQC_PERF_SEL_ICACHE_MISSES, SQ, 0x12d};
-static struct ac_spm_counter_descr gfx10_sqc_perf_sel_icache_misses_duplicate =
-   {AC_SPM_SQC_PERF_SEL_ICACHE_MISSES_DUPLICATE, SQ, 0x12e};
-static struct ac_spm_counter_descr gfx10_gl1c_perf_sel_req =
-   {AC_SPM_GL1C_PERF_SEL_REQ, GL1C, 0xe};
-static struct ac_spm_counter_descr gfx10_gl1c_perf_sel_req_miss =
-   {AC_SPM_GL1C_PERF_SEL_REQ_MISS, GL1C, 0x12};
-static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_req =
-   {AC_SPM_GL2C_PERF_SEL_REQ, GL2C, 0x3};
-static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_miss =
-   {AC_SPM_GL2C_PERF_SEL_MISS, GL2C, 0x23};
-static struct ac_spm_counter_descr gfx10_cpf_perf_sel_stat_busy =
-   {AC_SPM_CPF_PERF_SEL_STAT_BUSY, CPF, 0x18};
-static struct ac_spm_counter_descr gfx10_sqc_perf_sel_lds_bank_conflict =
-   {AC_SPM_SQC_PERF_SEL_LDS_BANK_CONFLICT, SQ, 0x11d};
-static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_rdreq_32b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_32B, GL2C, 0x59};
-static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_rdreq_64b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_64B, GL2C, 0x5a};
-static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_rdreq_96b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_96B, GL2C, 0x5b};
-static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_rdreq_128b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_128B, GL2C, 0x5c};
-static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_wrreq =
-   {AC_SPM_GL2C_PERF_SEL_EA_WRREQ, GL2C, 0x4b};
-static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_wrreq_64b =
-   {AC_SPM_GL2C_PERF_SEL_EA_WRREQ_64B, GL2C, 0x4c};
-static struct ac_spm_counter_descr gfx10_gcea_perf_sel_sarb_dram_sized_requests =
-   {AC_SPM_GCEA_PERF_SEL_SARB_DRAM_SIZED_REQUESTS, GCEA, 0x37};
-static struct ac_spm_counter_descr gfx10_gcea_perf_sel_sarb_io_sized_requests =
-   {AC_SPM_GCEA_PERF_SEL_SARB_IO_SIZED_REQUESTS, GCEA, 0x39};
-static struct ac_spm_counter_descr gfx10_ta_perf_sel_ta_busy =
-   {AC_SPM_TA_PERF_SEL_TA_BUSY, TA, 0xf};
-static struct ac_spm_counter_descr gfx10_tcp_perf_sel_tcp_ta_req_stall =
-   {AC_SPM_TCP_PERF_SEL_TCP_TA_REQ_STALL, TCP, 0x24};
+static struct ac_spm_counter_descr gfx10_tcp_perf_sel_req = {AC_SPM_TCP_PERF_SEL_REQ, TCP, 0x9};
+static struct ac_spm_counter_descr gfx10_tcp_perf_sel_req_miss = {AC_SPM_TCP_PERF_SEL_REQ_MISS, TCP,
+                                                                  0x12};
+static struct ac_spm_counter_descr gfx10_sqc_perf_sel_dcache_hits = {
+   AC_SPM_SQC_PERF_SEL_DCACHE_HITS, SQ, 0x14f};
+static struct ac_spm_counter_descr gfx10_sqc_perf_sel_dcache_misses = {
+   AC_SPM_SQC_PERF_SEL_DCACHE_MISSES, SQ, 0x150};
+static struct ac_spm_counter_descr gfx10_sqc_perf_sel_dcache_misses_duplicate = {
+   AC_SPM_SQC_PERF_SEL_DCACHE_MISSES_DUPLICATE, SQ, 0x151};
+static struct ac_spm_counter_descr gfx10_sqc_perf_sel_icache_hits = {
+   AC_SPM_SQC_PERF_SEL_ICACHE_HITS, SQ, 0x12c};
+static struct ac_spm_counter_descr gfx10_sqc_perf_sel_icache_misses = {
+   AC_SPM_SQC_PERF_SEL_ICACHE_MISSES, SQ, 0x12d};
+static struct ac_spm_counter_descr gfx10_sqc_perf_sel_icache_misses_duplicate = {
+   AC_SPM_SQC_PERF_SEL_ICACHE_MISSES_DUPLICATE, SQ, 0x12e};
+static struct ac_spm_counter_descr gfx10_gl1c_perf_sel_req = {AC_SPM_GL1C_PERF_SEL_REQ, GL1C, 0xe};
+static struct ac_spm_counter_descr gfx10_gl1c_perf_sel_req_miss = {AC_SPM_GL1C_PERF_SEL_REQ_MISS,
+                                                                   GL1C, 0x12};
+static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_req = {AC_SPM_GL2C_PERF_SEL_REQ, GL2C, 0x3};
+static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_miss = {AC_SPM_GL2C_PERF_SEL_MISS, GL2C,
+                                                               0x23};
+static struct ac_spm_counter_descr gfx10_cpf_perf_sel_stat_busy = {AC_SPM_CPF_PERF_SEL_STAT_BUSY,
+                                                                   CPF, 0x18};
+static struct ac_spm_counter_descr gfx10_sqc_perf_sel_lds_bank_conflict = {
+   AC_SPM_SQC_PERF_SEL_LDS_BANK_CONFLICT, SQ, 0x11d};
+static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_rdreq_32b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_32B, GL2C, 0x59};
+static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_rdreq_64b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_64B, GL2C, 0x5a};
+static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_rdreq_96b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_96B, GL2C, 0x5b};
+static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_rdreq_128b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_128B, GL2C, 0x5c};
+static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_wrreq = {AC_SPM_GL2C_PERF_SEL_EA_WRREQ,
+                                                                   GL2C, 0x4b};
+static struct ac_spm_counter_descr gfx10_gl2c_perf_sel_ea_wrreq_64b = {
+   AC_SPM_GL2C_PERF_SEL_EA_WRREQ_64B, GL2C, 0x4c};
+static struct ac_spm_counter_descr gfx10_gcea_perf_sel_sarb_dram_sized_requests = {
+   AC_SPM_GCEA_PERF_SEL_SARB_DRAM_SIZED_REQUESTS, GCEA, 0x37};
+static struct ac_spm_counter_descr gfx10_gcea_perf_sel_sarb_io_sized_requests = {
+   AC_SPM_GCEA_PERF_SEL_SARB_IO_SIZED_REQUESTS, GCEA, 0x39};
+static struct ac_spm_counter_descr gfx10_ta_perf_sel_ta_busy = {AC_SPM_TA_PERF_SEL_TA_BUSY, TA,
+                                                                0xf};
+static struct ac_spm_counter_descr gfx10_tcp_perf_sel_tcp_ta_req_stall = {
+   AC_SPM_TCP_PERF_SEL_TCP_TA_REQ_STALL, TCP, 0x24};
 
 static struct ac_spm_counter_create_info gfx10_spm_counters[] = {
    {&gfx10_tcp_perf_sel_req},
@@ -93,26 +90,26 @@ static struct ac_spm_counter_create_info gfx10_spm_counters[] = {
 };
 
 /* GFX10.3+ */
-static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_miss =
-   {AC_SPM_GL2C_PERF_SEL_MISS, GL2C, 0x2b};
-static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_rdreq_32b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_32B, GL2C, 0x63};
-static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_rdreq_64b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_64B, GL2C, 0x64};
-static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_rdreq_96b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_96B, GL2C, 0x65};
-static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_rdreq_128b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_128B, GL2C, 0x66};
-static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_wrreq =
-   {AC_SPM_GL2C_PERF_SEL_EA_WRREQ, GL2C, 0x53};
-static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_wrreq_64b =
-   {AC_SPM_GL2C_PERF_SEL_EA_WRREQ_64B, GL2C, 0x55};
-static struct ac_spm_counter_descr gfx103_td_perf_sel_ray_tracing_bvh4_tri_node =
-   {AC_SPM_TD_PERF_SEL_RAY_TRACING_BVH4_TRI_NODE, TD, 0x76};
-static struct ac_spm_counter_descr gfx103_td_perf_sel_ray_tracing_bvh4_fp16_box_node =
-   {AC_SPM_TD_PERF_SEL_RAY_TRACING_BVH4_FP16_BOX_NODE, TD, 0x74};
-static struct ac_spm_counter_descr gfx103_td_perf_sel_ray_tracing_bvh4_fp32_box_node =
-   {AC_SPM_TD_PERF_SEL_RAY_TRACING_BVH4_FP32_BOX_NODE, TD, 0x75};
+static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_miss = {AC_SPM_GL2C_PERF_SEL_MISS, GL2C,
+                                                                0x2b};
+static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_rdreq_32b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_32B, GL2C, 0x63};
+static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_rdreq_64b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_64B, GL2C, 0x64};
+static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_rdreq_96b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_96B, GL2C, 0x65};
+static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_rdreq_128b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_128B, GL2C, 0x66};
+static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_wrreq = {AC_SPM_GL2C_PERF_SEL_EA_WRREQ,
+                                                                    GL2C, 0x53};
+static struct ac_spm_counter_descr gfx103_gl2c_perf_sel_ea_wrreq_64b = {
+   AC_SPM_GL2C_PERF_SEL_EA_WRREQ_64B, GL2C, 0x55};
+static struct ac_spm_counter_descr gfx103_td_perf_sel_ray_tracing_bvh4_tri_node = {
+   AC_SPM_TD_PERF_SEL_RAY_TRACING_BVH4_TRI_NODE, TD, 0x76};
+static struct ac_spm_counter_descr gfx103_td_perf_sel_ray_tracing_bvh4_fp16_box_node = {
+   AC_SPM_TD_PERF_SEL_RAY_TRACING_BVH4_FP16_BOX_NODE, TD, 0x74};
+static struct ac_spm_counter_descr gfx103_td_perf_sel_ray_tracing_bvh4_fp32_box_node = {
+   AC_SPM_TD_PERF_SEL_RAY_TRACING_BVH4_FP32_BOX_NODE, TD, 0x75};
 
 static struct ac_spm_counter_create_info gfx103_spm_counters[] = {
    {&gfx10_tcp_perf_sel_req},
@@ -145,24 +142,24 @@ static struct ac_spm_counter_create_info gfx103_spm_counters[] = {
 };
 
 /* GFX11+ */
-static struct ac_spm_counter_descr gfx11_tcp_perf_sel_req_miss =
-   {AC_SPM_TCP_PERF_SEL_REQ_MISS, TCP, 0x11};
-static struct ac_spm_counter_descr gfx11_sqc_perf_sel_dcache_hits =
-   {AC_SPM_SQC_PERF_SEL_DCACHE_HITS, SQ_WGP, 0x126};
-static struct ac_spm_counter_descr gfx11_sqc_perf_sel_dcache_misses =
-   {AC_SPM_SQC_PERF_SEL_DCACHE_MISSES, SQ_WGP, 0x127};
-static struct ac_spm_counter_descr gfx11_sqc_perf_sel_dcache_misses_duplicate =
-   {AC_SPM_SQC_PERF_SEL_DCACHE_MISSES_DUPLICATE, SQ_WGP, 0x128};
-static struct ac_spm_counter_descr gfx11_sqc_perf_sel_icache_hits =
-   {AC_SPM_SQC_PERF_SEL_ICACHE_HITS, SQ_WGP, 0x10e};
-static struct ac_spm_counter_descr gfx11_sqc_perf_sel_icache_misses =
-   {AC_SPM_SQC_PERF_SEL_ICACHE_MISSES, SQ_WGP, 0x10f};
-static struct ac_spm_counter_descr gfx11_sqc_perf_sel_icache_misses_duplicate =
-   {AC_SPM_SQC_PERF_SEL_ICACHE_MISSES_DUPLICATE, SQ_WGP, 0x110};
-static struct ac_spm_counter_descr gfx11_sqc_perf_sel_lds_bank_conflict =
-   {AC_SPM_SQC_PERF_SEL_LDS_BANK_CONFLICT, SQ_WGP, 0x100};
-static struct ac_spm_counter_descr gfx11_tcp_perf_sel_tcp_ta_req_stall =
-   {AC_SPM_TCP_PERF_SEL_TCP_TA_REQ_STALL, TCP, 0x27};
+static struct ac_spm_counter_descr gfx11_tcp_perf_sel_req_miss = {AC_SPM_TCP_PERF_SEL_REQ_MISS, TCP,
+                                                                  0x11};
+static struct ac_spm_counter_descr gfx11_sqc_perf_sel_dcache_hits = {
+   AC_SPM_SQC_PERF_SEL_DCACHE_HITS, SQ_WGP, 0x126};
+static struct ac_spm_counter_descr gfx11_sqc_perf_sel_dcache_misses = {
+   AC_SPM_SQC_PERF_SEL_DCACHE_MISSES, SQ_WGP, 0x127};
+static struct ac_spm_counter_descr gfx11_sqc_perf_sel_dcache_misses_duplicate = {
+   AC_SPM_SQC_PERF_SEL_DCACHE_MISSES_DUPLICATE, SQ_WGP, 0x128};
+static struct ac_spm_counter_descr gfx11_sqc_perf_sel_icache_hits = {
+   AC_SPM_SQC_PERF_SEL_ICACHE_HITS, SQ_WGP, 0x10e};
+static struct ac_spm_counter_descr gfx11_sqc_perf_sel_icache_misses = {
+   AC_SPM_SQC_PERF_SEL_ICACHE_MISSES, SQ_WGP, 0x10f};
+static struct ac_spm_counter_descr gfx11_sqc_perf_sel_icache_misses_duplicate = {
+   AC_SPM_SQC_PERF_SEL_ICACHE_MISSES_DUPLICATE, SQ_WGP, 0x110};
+static struct ac_spm_counter_descr gfx11_sqc_perf_sel_lds_bank_conflict = {
+   AC_SPM_SQC_PERF_SEL_LDS_BANK_CONFLICT, SQ_WGP, 0x100};
+static struct ac_spm_counter_descr gfx11_tcp_perf_sel_tcp_ta_req_stall = {
+   AC_SPM_TCP_PERF_SEL_TCP_TA_REQ_STALL, TCP, 0x27};
 
 static struct ac_spm_counter_create_info gfx11_spm_counters[] = {
    {&gfx10_tcp_perf_sel_req},
@@ -195,44 +192,44 @@ static struct ac_spm_counter_create_info gfx11_spm_counters[] = {
 };
 
 /* GFX12+ */
-static struct ac_spm_counter_descr gfx12_sqc_perf_sel_dcache_hits =
-   {AC_SPM_SQC_PERF_SEL_DCACHE_HITS, SQ_WGP, 0x146};
-static struct ac_spm_counter_descr gfx12_sqc_perf_sel_dcache_misses =
-   {AC_SPM_SQC_PERF_SEL_DCACHE_MISSES, SQ_WGP, 0x147};
-static struct ac_spm_counter_descr gfx12_sqc_perf_sel_dcache_misses_duplicate =
-   {AC_SPM_SQC_PERF_SEL_DCACHE_MISSES_DUPLICATE, SQ_WGP, 0x148};
-static struct ac_spm_counter_descr gfx12_sqc_perf_sel_icache_hits =
-   {AC_SPM_SQC_PERF_SEL_ICACHE_HITS, SQ_WGP, 0x12e};
-static struct ac_spm_counter_descr gfx12_sqc_perf_sel_icache_misses =
-   {AC_SPM_SQC_PERF_SEL_ICACHE_MISSES, SQ_WGP, 0x12f};
-static struct ac_spm_counter_descr gfx12_sqc_perf_sel_icache_misses_duplicate =
-   {AC_SPM_SQC_PERF_SEL_ICACHE_MISSES_DUPLICATE, SQ_WGP, 0x130};
-static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_miss =
-   {AC_SPM_GL2C_PERF_SEL_MISS, GL2C, 0x2a};
-static struct ac_spm_counter_descr gfx12_sqc_perf_sel_lds_bank_conflict =
-   {AC_SPM_SQC_PERF_SEL_LDS_BANK_CONFLICT, SQ_WGP, 0x120};
-static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_rdreq_32b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_32B, GL2C, 0x92};
-static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_rdreq_64b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_64B, GL2C, 0x93};
-static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_rdreq_128b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_128B, GL2C, 0x94};
-static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_rdreq_256b =
-   {AC_SPM_GL2C_PERF_SEL_EA_RDREQ_256B, GL2C, 0x95};
-static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_wrreq =
-   {AC_SPM_GL2C_PERF_SEL_EA_WRREQ, GL2C, 0x6c};
-static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_wrreq_64b =
-   {AC_SPM_GL2C_PERF_SEL_EA_WRREQ_64B, GL2C, 0x72};
-static struct ac_spm_counter_descr gfx12_gcea_cpwd_perf_sel_sarb_dram_rd_size_req =
-   {AC_SPM_GCEA_CPWD_PERF_SEL_SARB_DRAM_RD_SIZE_REQ, GCEA_CPWD, 0x3};
-static struct ac_spm_counter_descr gfx12_gcea_cpwd_perf_sel_sarb_dram_wr_size_req =
-   {AC_SPM_GCEA_CPWD_PERF_SEL_SARB_DRAM_WR_SIZE_REQ, GCEA_CPWD, 0x4};
-static struct ac_spm_counter_descr gfx12_gcea_se_perf_sel_sarb_io_rd_size_req =
-   {AC_SPM_GCEA_SE_PERF_SEL_SARB_IO_RD_SIZE_REQ, GCEA_SE, 0x1};
-static struct ac_spm_counter_descr gfx12_gcea_se_perf_sel_sarb_io_wr_size_req =
-   {AC_SPM_GCEA_SE_PERF_SEL_SARB_IO_WR_SIZE_REQ, GCEA_SE, 0x2};
-static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_wrreq_stall =
-   {AC_SPM_GL2C_PERF_SEL_EA_WRREQ_STALL, GL2C, 0x7a};
+static struct ac_spm_counter_descr gfx12_sqc_perf_sel_dcache_hits = {
+   AC_SPM_SQC_PERF_SEL_DCACHE_HITS, SQ_WGP, 0x146};
+static struct ac_spm_counter_descr gfx12_sqc_perf_sel_dcache_misses = {
+   AC_SPM_SQC_PERF_SEL_DCACHE_MISSES, SQ_WGP, 0x147};
+static struct ac_spm_counter_descr gfx12_sqc_perf_sel_dcache_misses_duplicate = {
+   AC_SPM_SQC_PERF_SEL_DCACHE_MISSES_DUPLICATE, SQ_WGP, 0x148};
+static struct ac_spm_counter_descr gfx12_sqc_perf_sel_icache_hits = {
+   AC_SPM_SQC_PERF_SEL_ICACHE_HITS, SQ_WGP, 0x12e};
+static struct ac_spm_counter_descr gfx12_sqc_perf_sel_icache_misses = {
+   AC_SPM_SQC_PERF_SEL_ICACHE_MISSES, SQ_WGP, 0x12f};
+static struct ac_spm_counter_descr gfx12_sqc_perf_sel_icache_misses_duplicate = {
+   AC_SPM_SQC_PERF_SEL_ICACHE_MISSES_DUPLICATE, SQ_WGP, 0x130};
+static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_miss = {AC_SPM_GL2C_PERF_SEL_MISS, GL2C,
+                                                               0x2a};
+static struct ac_spm_counter_descr gfx12_sqc_perf_sel_lds_bank_conflict = {
+   AC_SPM_SQC_PERF_SEL_LDS_BANK_CONFLICT, SQ_WGP, 0x120};
+static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_rdreq_32b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_32B, GL2C, 0x92};
+static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_rdreq_64b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_64B, GL2C, 0x93};
+static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_rdreq_128b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_128B, GL2C, 0x94};
+static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_rdreq_256b = {
+   AC_SPM_GL2C_PERF_SEL_EA_RDREQ_256B, GL2C, 0x95};
+static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_wrreq = {AC_SPM_GL2C_PERF_SEL_EA_WRREQ,
+                                                                   GL2C, 0x6c};
+static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_wrreq_64b = {
+   AC_SPM_GL2C_PERF_SEL_EA_WRREQ_64B, GL2C, 0x72};
+static struct ac_spm_counter_descr gfx12_gcea_cpwd_perf_sel_sarb_dram_rd_size_req = {
+   AC_SPM_GCEA_CPWD_PERF_SEL_SARB_DRAM_RD_SIZE_REQ, GCEA_CPWD, 0x3};
+static struct ac_spm_counter_descr gfx12_gcea_cpwd_perf_sel_sarb_dram_wr_size_req = {
+   AC_SPM_GCEA_CPWD_PERF_SEL_SARB_DRAM_WR_SIZE_REQ, GCEA_CPWD, 0x4};
+static struct ac_spm_counter_descr gfx12_gcea_se_perf_sel_sarb_io_rd_size_req = {
+   AC_SPM_GCEA_SE_PERF_SEL_SARB_IO_RD_SIZE_REQ, GCEA_SE, 0x1};
+static struct ac_spm_counter_descr gfx12_gcea_se_perf_sel_sarb_io_wr_size_req = {
+   AC_SPM_GCEA_SE_PERF_SEL_SARB_IO_WR_SIZE_REQ, GCEA_SE, 0x2};
+static struct ac_spm_counter_descr gfx12_gl2c_perf_sel_ea_wrreq_stall = {
+   AC_SPM_GL2C_PERF_SEL_EA_WRREQ_STALL, GL2C, 0x7a};
 
 static struct ac_spm_counter_create_info gfx12_spm_counters[] = {
    {&gfx10_tcp_perf_sel_req},
@@ -290,8 +287,7 @@ ac_spm_get_block_select(struct ac_spm *spm, const struct ac_pc_block *block)
    memset(new_block_sel, 0, sizeof(*new_block_sel));
 
    new_block_sel->b = block;
-   new_block_sel->instances =
-      calloc(block->num_instances, sizeof(*new_block_sel->instances));
+   new_block_sel->instances = calloc(block->num_instances, sizeof(*new_block_sel->instances));
    if (!new_block_sel->instances)
       return NULL;
    new_block_sel->num_instances = block->num_instances;
@@ -303,14 +299,13 @@ ac_spm_get_block_select(struct ac_spm *spm, const struct ac_pc_block *block)
 }
 
 struct ac_spm_instance_mapping {
-   uint32_t se_index;         /* SE index or 0 if global */
-   uint32_t sa_index;         /* SA index or 0 if global or per-SE */
+   uint32_t se_index; /* SE index or 0 if global */
+   uint32_t sa_index; /* SA index or 0 if global or per-SE */
    uint32_t instance_index;
 };
 
 static bool
-ac_spm_init_instance_mapping(const struct radeon_info *info,
-                             const struct ac_pc_block *block,
+ac_spm_init_instance_mapping(const struct radeon_info *info, const struct ac_pc_block *block,
                              const struct ac_spm_counter_info *counter,
                              struct ac_spm_instance_mapping *mapping)
 {
@@ -340,8 +335,7 @@ ac_spm_init_instance_mapping(const struct radeon_info *info,
       UNREACHABLE("Invalid perf block distribution mode.");
    }
 
-   if (se_index >= info->num_se ||
-       sa_index >= info->max_sa_per_se ||
+   if (se_index >= info->num_se || sa_index >= info->max_sa_per_se ||
        instance_index >= block->num_scoped_instances)
       return false;
 
@@ -353,11 +347,9 @@ ac_spm_init_instance_mapping(const struct radeon_info *info,
 }
 
 static void
-ac_spm_init_muxsel(const struct radeon_info *info,
-                   const struct ac_pc_block *block,
+ac_spm_init_muxsel(const struct radeon_info *info, const struct ac_pc_block *block,
                    const struct ac_spm_instance_mapping *mapping,
-                   struct ac_spm_counter_info *counter,
-                   uint32_t spm_wire)
+                   struct ac_spm_counter_info *counter, uint32_t spm_wire)
 {
    const uint16_t counter_idx = 2 * spm_wire + (counter->is_even ? 0 : 1);
    union ac_spm_muxsel *muxsel = &counter->muxsel;
@@ -394,15 +386,13 @@ ac_spm_init_muxsel(const struct radeon_info *info,
 }
 
 static uint32_t
-ac_spm_init_grbm_gfx_index(const struct radeon_info *info,
-                           const struct ac_pc_block *block,
+ac_spm_init_grbm_gfx_index(const struct radeon_info *info, const struct ac_pc_block *block,
                            const struct ac_spm_instance_mapping *mapping)
 {
    uint32_t instance = ac_pc_get_instance_index(info, block, mapping->instance_index);
    uint32_t grbm_gfx_index = 0;
 
-   grbm_gfx_index |= S_030800_SE_INDEX(mapping->se_index) |
-                     S_030800_SH_INDEX(mapping->sa_index);
+   grbm_gfx_index |= S_030800_SE_INDEX(mapping->se_index) | S_030800_SH_INDEX(mapping->sa_index);
 
    switch (block->b->b->distribution) {
    case AC_PC_GLOBAL_BLOCK:
@@ -427,10 +417,8 @@ ac_spm_init_grbm_gfx_index(const struct radeon_info *info,
 
 static bool
 ac_spm_map_counter(const struct radeon_info *info, struct ac_spm *spm,
-                   struct ac_spm_block_select *block_sel,
-                   struct ac_spm_counter_info *counter,
-                   const struct ac_spm_instance_mapping *mapping,
-                   uint32_t *spm_wire)
+                   struct ac_spm_block_select *block_sel, struct ac_spm_counter_info *counter,
+                   const struct ac_spm_instance_mapping *mapping, uint32_t *spm_wire)
 {
    uint32_t instance = counter->instance;
 
@@ -486,12 +474,10 @@ ac_spm_map_counter(const struct radeon_info *info, struct ac_spm *spm,
       }
    } else {
       /* Generic blocks. */
-      struct ac_spm_block_instance *block_instance =
-         &block_sel->instances[instance];
+      struct ac_spm_block_instance *block_instance = &block_sel->instances[instance];
 
       if (!block_instance->grbm_gfx_index) {
-         block_instance->grbm_gfx_index =
-            ac_spm_init_grbm_gfx_index(info, block_sel->b, mapping);
+         block_instance->grbm_gfx_index = ac_spm_init_grbm_gfx_index(info, block_sel->b, mapping);
       }
 
       const struct ac_pc_block_base *base = block_sel->b->b->b;
@@ -509,19 +495,16 @@ ac_spm_map_counter(const struct radeon_info *info, struct ac_spm *spm,
          case 0: /* use S_037004_PERF_SEL */
             cntr_sel->sel0 |= S_037004_PERF_SEL(counter->event_id) |
                               S_037004_CNTR_MODE(1) | /* 16-bit clamp */
-                              S_037004_PERF_MODE(0); /* accum */
+                              S_037004_PERF_MODE(0);  /* accum */
             break;
          case 1: /* use S_037004_PERF_SEL1 */
-            cntr_sel->sel0 |= S_037004_PERF_SEL1(counter->event_id) |
-                              S_037004_PERF_MODE1(0);
+            cntr_sel->sel0 |= S_037004_PERF_SEL1(counter->event_id) | S_037004_PERF_MODE1(0);
             break;
          case 2: /* use S_037004_PERF_SEL2 */
-            cntr_sel->sel1 |= S_037008_PERF_SEL2(counter->event_id) |
-                              S_037008_PERF_MODE2(0);
+            cntr_sel->sel1 |= S_037008_PERF_SEL2(counter->event_id) | S_037008_PERF_MODE2(0);
             break;
          case 3: /* use S_037004_PERF_SEL3 */
-            cntr_sel->sel1 |= S_037008_PERF_SEL3(counter->event_id) |
-                              S_037008_PERF_MODE3(0);
+            cntr_sel->sel1 |= S_037008_PERF_SEL3(counter->event_id) | S_037008_PERF_MODE3(0);
             break;
          default:
             /*  Try to program the new counter slot. */
@@ -544,10 +527,8 @@ ac_spm_map_counter(const struct radeon_info *info, struct ac_spm *spm,
 }
 
 static bool
-ac_spm_add_counter(const struct radeon_info *info,
-                   const struct ac_perfcounters *pc,
-                   struct ac_spm *spm,
-                   const struct ac_spm_counter_create_info *counter_info)
+ac_spm_add_counter(const struct radeon_info *info, const struct ac_perfcounters *pc,
+                   struct ac_spm *spm, const struct ac_spm_counter_create_info *counter_info)
 {
    struct ac_spm_instance_mapping instance_mapping = {0};
    struct ac_spm_counter_info *counter;
@@ -567,8 +548,7 @@ ac_spm_add_counter(const struct radeon_info *info,
       fprintf(stderr,
               "ac/spm: Invalid instance ID %u for block %s "
               "(num_instances=%u).\n",
-              counter_info->instance, block->b->b->name,
-              block->num_instances);
+              counter_info->instance, block->b->b->name, block->num_instances);
       return false;
    }
 
@@ -623,10 +603,8 @@ ac_spm_add_counter(const struct radeon_info *info,
 }
 
 static void
-ac_spm_fill_muxsel_ram(const struct radeon_info *info,
-                       struct ac_spm *spm,
-                       enum ac_spm_segment_type segment_type,
-                       uint32_t offset)
+ac_spm_fill_muxsel_ram(const struct radeon_info *info, struct ac_spm *spm,
+                       enum ac_spm_segment_type segment_type, uint32_t offset)
 {
    struct ac_spm_muxsel_line *mappings = spm->muxsel_lines[segment_type];
    uint32_t even_counter_idx = 0, even_line_idx = 0;
@@ -674,9 +652,8 @@ ac_spm_fill_muxsel_ram(const struct radeon_info *info,
    }
 }
 
-bool ac_init_spm(const struct radeon_info *info,
-                 const struct ac_perfcounters *pc,
-                 struct ac_spm *spm)
+bool
+ac_init_spm(const struct radeon_info *info, const struct ac_perfcounters *pc, struct ac_spm *spm)
 {
    const struct ac_spm_counter_create_info *create_info;
    unsigned create_info_count;
@@ -694,8 +671,7 @@ bool ac_init_spm(const struct radeon_info *info,
        * that are valid on the target chip.
        */
       if (info->gfx_level < GFX10) {
-         fprintf(stderr,
-                 "ac/spm: RADV_SPM_COUNTERS_CONFIG requires GFX10 or newer.\n");
+         fprintf(stderr, "ac/spm: RADV_SPM_COUNTERS_CONFIG requires GFX10 or newer.\n");
          return false;
       }
       create_info = user_config->create_infos;
@@ -721,7 +697,8 @@ bool ac_init_spm(const struct radeon_info *info,
          create_info = gfx12_spm_counters;
          break;
       default:
-         fprintf(stderr, "radv: Failed to initialize SPM because SPM counters aren't implemented.\n");
+         fprintf(stderr,
+                 "radv: Failed to initialize SPM because SPM counters aren't implemented.\n");
          return false; /* not implemented */
       }
    }
@@ -755,17 +732,16 @@ bool ac_init_spm(const struct radeon_info *info,
              */
             const char *src_name = "?";
             for (uint32_t u = 0; u < user_config->num_counters; u++) {
-               const struct ac_spm_user_counter *uc =
-                  &user_config->counters[u];
-               if (i >= uc->first_create_info &&
-                   i < uc->first_create_info + uc->num_create_infos) {
+               const struct ac_spm_user_counter *uc = &user_config->counters[u];
+               if (i >= uc->first_create_info && i < uc->first_create_info + uc->num_create_infos) {
                   src_name = uc->name;
                   break;
                }
             }
             fprintf(stderr,
-                   "ac/spm: Failed to add user SPM counter '%s' "
-                    "(create_info #%d).\n", src_name, i);
+                    "ac/spm: Failed to add user SPM counter '%s' "
+                    "(create_info #%d).\n",
+                    src_name, i);
             return false;
          }
       } else {
@@ -804,10 +780,8 @@ bool ac_init_spm(const struct radeon_info *info,
       }
 
       /* Compute the number of lines. */
-      unsigned even_lines =
-         DIV_ROUND_UP(num_even_counters, AC_SPM_NUM_COUNTER_PER_MUXSEL);
-      unsigned odd_lines =
-         DIV_ROUND_UP(num_odd_counters, AC_SPM_NUM_COUNTER_PER_MUXSEL);
+      unsigned even_lines = DIV_ROUND_UP(num_even_counters, AC_SPM_NUM_COUNTER_PER_MUXSEL);
+      unsigned odd_lines = DIV_ROUND_UP(num_odd_counters, AC_SPM_NUM_COUNTER_PER_MUXSEL);
       unsigned num_lines = (even_lines > odd_lines) ? (2 * even_lines - 1) : (2 * odd_lines);
 
       spm->num_muxsel_lines[s] = num_lines;
@@ -815,8 +789,7 @@ bool ac_init_spm(const struct radeon_info *info,
 
    /* Compute the maximum number of muxsel lines among all SEs. */
    for (unsigned s = 0; s < AC_SPM_SEGMENT_TYPE_GLOBAL; s++) {
-      spm->max_se_muxsel_lines =
-         MAX2(spm->num_muxsel_lines[s], spm->max_se_muxsel_lines);
+      spm->max_se_muxsel_lines = MAX2(spm->num_muxsel_lines[s], spm->max_se_muxsel_lines);
    }
 
    for (unsigned s = 0; s < AC_SPM_SEGMENT_TYPE_COUNT; s++) {
@@ -858,13 +831,13 @@ bool ac_init_spm(const struct radeon_info *info,
    spm->sample_interval = 4096;
 
    /* On GFX11-11.7, the data size written by the hw is in units of segment. */
-   spm->ptr_granularity =
-      (info->gfx_level >= GFX11 && info->gfx_level < GFX12) ? 32 : 1;
+   spm->ptr_granularity = (info->gfx_level >= GFX11 && info->gfx_level < GFX12) ? 32 : 1;
 
    return true;
 }
 
-void ac_destroy_spm(struct ac_spm *spm)
+void
+ac_destroy_spm(struct ac_spm *spm)
 {
    for (unsigned s = 0; s < AC_SPM_SEGMENT_TYPE_COUNT; s++) {
       FREE(spm->muxsel_lines[s]);
@@ -878,7 +851,8 @@ void ac_destroy_spm(struct ac_spm *spm)
    FREE(spm->counters);
 }
 
-static uint32_t ac_spm_get_sample_size(const struct ac_spm *spm)
+static uint32_t
+ac_spm_get_sample_size(const struct ac_spm *spm)
 {
    uint32_t sample_size = 0; /* in bytes */
 
@@ -889,7 +863,8 @@ static uint32_t ac_spm_get_sample_size(const struct ac_spm *spm)
    return sample_size;
 }
 
-static bool ac_spm_get_num_samples(const struct ac_spm *spm, uint32_t *num_samples)
+static bool
+ac_spm_get_num_samples(const struct ac_spm *spm, uint32_t *num_samples)
 {
    uint32_t sample_size = ac_spm_get_sample_size(spm);
    uint32_t *ptr = (uint32_t *)spm->ptr;
@@ -911,7 +886,8 @@ static bool ac_spm_get_num_samples(const struct ac_spm *spm, uint32_t *num_sampl
    return true;
 }
 
-bool ac_spm_get_trace(const struct ac_spm *spm, struct ac_spm_trace *trace)
+bool
+ac_spm_get_trace(const struct ac_spm *spm, struct ac_spm_trace *trace)
 {
    memset(trace, 0, sizeof(*trace));
 
@@ -1082,11 +1058,12 @@ static struct ac_spm_derived_counter_descr gfx10_inst_cache_hit_counter = {
            "(no hit) to 100% (optimal).",
    .usage = AC_SPM_USAGE_PERCENTAGE,
    .num_components = 3,
-   .components = {
-      &gfx10_inst_cache_request_count_comp,
-      &gfx10_inst_cache_hit_count_comp,
-      &gfx10_inst_cache_miss_count_comp,
-   },
+   .components =
+      {
+         &gfx10_inst_cache_request_count_comp,
+         &gfx10_inst_cache_hit_count_comp,
+         &gfx10_inst_cache_miss_count_comp,
+      },
 };
 
 static struct ac_spm_derived_counter_descr gfx10_scalar_cache_hit_counter = {
@@ -1099,11 +1076,12 @@ static struct ac_spm_derived_counter_descr gfx10_scalar_cache_hit_counter = {
            "64 bytes in size. Value range: 0% (no hit) to 100% (optimal).",
    .usage = AC_SPM_USAGE_PERCENTAGE,
    .num_components = 3,
-   .components = {
-      &gfx10_scalar_cache_request_count_comp,
-      &gfx10_scalar_cache_hit_count_comp,
-      &gfx10_scalar_cache_miss_count_comp,
-   },
+   .components =
+      {
+         &gfx10_scalar_cache_request_count_comp,
+         &gfx10_scalar_cache_hit_count_comp,
+         &gfx10_scalar_cache_miss_count_comp,
+      },
 };
 
 static struct ac_spm_derived_counter_descr gfx10_l0_cache_hit_counter = {
@@ -1116,11 +1094,12 @@ static struct ac_spm_derived_counter_descr gfx10_l0_cache_hit_counter = {
            "range: 0% (no hit) to 100% (optimal).",
    .usage = AC_SPM_USAGE_PERCENTAGE,
    .num_components = 3,
-   .components = {
-      &gfx10_l0_cache_request_count_comp,
-      &gfx10_l0_cache_hit_count_comp,
-      &gfx10_l0_cache_miss_count_comp,
-   },
+   .components =
+      {
+         &gfx10_l0_cache_request_count_comp,
+         &gfx10_l0_cache_hit_count_comp,
+         &gfx10_l0_cache_miss_count_comp,
+      },
 };
 
 static struct ac_spm_derived_counter_descr gfx10_l1_cache_hit_counter = {
@@ -1133,11 +1112,12 @@ static struct ac_spm_derived_counter_descr gfx10_l1_cache_hit_counter = {
            "100% (optimal).",
    .usage = AC_SPM_USAGE_PERCENTAGE,
    .num_components = 3,
-   .components = {
-      &gfx10_l1_cache_request_count_comp,
-      &gfx10_l1_cache_hit_count_comp,
-      &gfx10_l1_cache_miss_count_comp,
-   },
+   .components =
+      {
+         &gfx10_l1_cache_request_count_comp,
+         &gfx10_l1_cache_hit_count_comp,
+         &gfx10_l1_cache_miss_count_comp,
+      },
 };
 
 static struct ac_spm_derived_counter_descr gfx10_l2_cache_hit_counter = {
@@ -1151,11 +1131,12 @@ static struct ac_spm_derived_counter_descr gfx10_l2_cache_hit_counter = {
            "(no hit) to 100% (optimal).",
    .usage = AC_SPM_USAGE_PERCENTAGE,
    .num_components = 3,
-   .components = {
-      &gfx10_l2_cache_request_count_comp,
-      &gfx10_l2_cache_hit_count_comp,
-      &gfx10_l2_cache_miss_count_comp,
-   },
+   .components =
+      {
+         &gfx10_l2_cache_request_count_comp,
+         &gfx10_l2_cache_hit_count_comp,
+         &gfx10_l2_cache_miss_count_comp,
+      },
 };
 
 static struct ac_spm_derived_counter_descr gfx10_cs_lds_bank_conflict_counter = {
@@ -1166,10 +1147,11 @@ static struct ac_spm_derived_counter_descr gfx10_cs_lds_bank_conflict_counter = 
            "range: 0% (optimal) to 100% (bad).",
    .usage = AC_SPM_USAGE_PERCENTAGE,
    .num_components = 2,
-   .components = {
-      &gfx10_gpu_busy_cycles_comp,
-      &gfx10_cs_lds_bank_conflict_cycles_comp,
-   },
+   .components =
+      {
+         &gfx10_gpu_busy_cycles_comp,
+         &gfx10_cs_lds_bank_conflict_cycles_comp,
+      },
 };
 
 static struct ac_spm_derived_counter_descr gfx10_fetch_size_counter = {
@@ -1222,10 +1204,11 @@ static struct ac_spm_derived_counter_descr gfx10_mem_unit_busy_counter = {
            "account. Value range: 0% to 100% (fetch-bound).",
    .usage = AC_SPM_USAGE_PERCENTAGE,
    .num_components = 2,
-   .components = {
-      &gfx10_gpu_busy_cycles_comp,
-      &gfx10_mem_unit_busy_cycles_comp,
-   },
+   .components =
+      {
+         &gfx10_gpu_busy_cycles_comp,
+         &gfx10_mem_unit_busy_cycles_comp,
+      },
 };
 
 static struct ac_spm_derived_counter_descr gfx10_mem_unit_stalled_counter = {
@@ -1237,10 +1220,11 @@ static struct ac_spm_derived_counter_descr gfx10_mem_unit_stalled_counter = {
            "(optimal) to 100% (bad).",
    .usage = AC_SPM_USAGE_PERCENTAGE,
    .num_components = 2,
-   .components = {
-      &gfx10_gpu_busy_cycles_comp,
-      &gfx10_mem_unit_stalled_cycles_comp,
-   },
+   .components =
+      {
+         &gfx10_gpu_busy_cycles_comp,
+         &gfx10_mem_unit_stalled_cycles_comp,
+      },
 };
 
 static struct ac_spm_derived_counter_descr gfx12_write_unit_stalled_counter = {
@@ -1251,10 +1235,11 @@ static struct ac_spm_derived_counter_descr gfx12_write_unit_stalled_counter = {
            "0% to 100% (bad).",
    .usage = AC_SPM_USAGE_PERCENTAGE,
    .num_components = 2,
-   .components = {
-      &gfx10_gpu_busy_cycles_comp,
-      &gfx12_write_unit_stalled_cycles_comp,
-   },
+   .components =
+      {
+         &gfx10_gpu_busy_cycles_comp,
+         &gfx12_write_unit_stalled_cycles_comp,
+      },
 };
 
 static struct ac_spm_derived_counter_descr gfx103_ray_box_tests_counter = {
@@ -1281,54 +1266,59 @@ static struct ac_spm_derived_group_descr gfx10_cache_group = {
    .id = AC_SPM_GROUP_CACHE,
    .name = "Cache",
    .num_counters = 5,
-   .counters = {
-      &gfx10_inst_cache_hit_counter,
-      &gfx10_scalar_cache_hit_counter,
-      &gfx10_l0_cache_hit_counter,
-      &gfx10_l1_cache_hit_counter,
-      &gfx10_l2_cache_hit_counter,
-   },
+   .counters =
+      {
+         &gfx10_inst_cache_hit_counter,
+         &gfx10_scalar_cache_hit_counter,
+         &gfx10_l0_cache_hit_counter,
+         &gfx10_l1_cache_hit_counter,
+         &gfx10_l2_cache_hit_counter,
+      },
 };
 
 static struct ac_spm_derived_group_descr gfx10_lds_group = {
    .id = AC_SPM_GROUP_LDS,
    .name = "LDS",
    .num_counters = 1,
-   .counters = {
-      &gfx10_cs_lds_bank_conflict_counter,
-   },
+   .counters =
+      {
+         &gfx10_cs_lds_bank_conflict_counter,
+      },
 };
 
 static struct ac_spm_derived_group_descr gfx10_memory_bytes_group = {
    .id = AC_SPM_GROUP_MEMORY_BYTES,
    .name = "Memory (bytes)",
    .num_counters = 4,
-   .counters = {
-      &gfx10_fetch_size_counter,
-      &gfx10_write_size_counter,
-      &gfx10_local_vid_mem_bytes_counter,
-      &gfx10_pcie_bytes_counter,
-   },
+   .counters =
+      {
+         &gfx10_fetch_size_counter,
+         &gfx10_write_size_counter,
+         &gfx10_local_vid_mem_bytes_counter,
+         &gfx10_pcie_bytes_counter,
+      },
 };
 
 static struct ac_spm_derived_group_descr gfx10_memory_percentage_group = {
    .id = AC_SPM_GROUP_MEMORY_PERCENTAGE,
    .name = "Memory (%)",
    .num_counters = 2,
-   .counters = {
-      &gfx10_mem_unit_busy_counter,
-      &gfx10_mem_unit_stalled_counter,
-   },
+   .counters =
+      {
+         &gfx10_mem_unit_busy_counter,
+         &gfx10_mem_unit_stalled_counter,
+      },
 };
 
 static struct ac_spm_derived_group_descr gfx103_rt_group = {
    .id = AC_SPM_GROUP_RT,
    .name = "Ray tracing",
    .num_counters = 2,
-   .counters = {
-      &gfx103_ray_box_tests_counter,
-      &gfx103_ray_tri_tests_counter,
-   },
+   .counters =
+      {
+         &gfx103_ray_box_tests_counter,
+         &gfx103_ray_tri_tests_counter,
+      },
 };
 
 /* GFX12+ */
@@ -1336,23 +1326,25 @@ static struct ac_spm_derived_group_descr gfx12_cache_group = {
    .id = AC_SPM_GROUP_CACHE,
    .name = "Cache",
    .num_counters = 4,
-   .counters = {
-      &gfx10_inst_cache_hit_counter,
-      &gfx10_scalar_cache_hit_counter,
-      &gfx10_l0_cache_hit_counter,
-      &gfx10_l2_cache_hit_counter,
-   },
+   .counters =
+      {
+         &gfx10_inst_cache_hit_counter,
+         &gfx10_scalar_cache_hit_counter,
+         &gfx10_l0_cache_hit_counter,
+         &gfx10_l2_cache_hit_counter,
+      },
 };
 
 static struct ac_spm_derived_group_descr gfx12_memory_percentage_group = {
    .id = AC_SPM_GROUP_MEMORY_PERCENTAGE,
    .name = "Memory (%)",
    .num_counters = 3,
-   .counters = {
-      &gfx10_mem_unit_busy_counter,
-      &gfx10_mem_unit_stalled_counter,
-      &gfx12_write_unit_stalled_counter,
-   },
+   .counters =
+      {
+         &gfx10_mem_unit_busy_counter,
+         &gfx10_mem_unit_stalled_counter,
+         &gfx12_write_unit_stalled_counter,
+      },
 };
 
 static struct ac_spm_derived_counter *
@@ -1401,15 +1393,13 @@ static void
 ac_spm_add_group(struct ac_spm_derived_trace *spm_derived_trace,
                  const struct ac_spm_derived_group_descr *group_descr)
 {
-   struct ac_spm_derived_group *group =
-      &spm_derived_trace->groups[spm_derived_trace->num_groups];
+   struct ac_spm_derived_group *group = &spm_derived_trace->groups[spm_derived_trace->num_groups];
 
    assert(spm_derived_trace->num_groups < AC_SPM_GROUP_COUNT);
    group->descr = group_descr;
 
    for (uint32_t i = 0; i < group_descr->num_counters; i++) {
-      const struct ac_spm_derived_counter_descr *counter_descr =
-         group_descr->counters[i];
+      const struct ac_spm_derived_counter_descr *counter_descr = group_descr->counters[i];
       struct ac_spm_derived_counter *counter =
          &spm_derived_trace->counters[spm_derived_trace->num_counters];
 
@@ -1419,8 +1409,7 @@ ac_spm_add_group(struct ac_spm_derived_trace *spm_derived_trace,
       for (uint32_t j = 0; j < counter_descr->num_components; j++) {
          /* A component can be used by different counters, re-use the same ID. */
          const int component_id =
-            ac_spm_get_global_component_id(spm_derived_trace,
-                                           counter_descr->components[j]->id);
+            ac_spm_get_global_component_id(spm_derived_trace, counter_descr->components[j]->id);
 
          if (component_id != -1) {
             counter->component_ids[j] = component_id;
@@ -1550,10 +1539,8 @@ ac_spm_build_user_derived_trace(const struct ac_spm_trace *spm_trace)
       for (uint32_t s = 0; s < ns; s++) {
          uint64_t acc = 0;
          for (uint32_t k = 0; k < uc->num_create_infos; k++) {
-            const struct ac_spm_counter_info *ci =
-               &spm_trace->counters[uc->first_create_info + k];
-            const uint64_t index =
-               ci->offset + (uint64_t)s * sample_size_in_hwords;
+            const struct ac_spm_counter_info *ci = &spm_trace->counters[uc->first_create_info + k];
+            const uint64_t index = ci->offset + (uint64_t)s * sample_size_in_hwords;
             const uint16_t v = counter_values_ptr[index];
 
             if (uc->op == AC_SPM_RAW_COUNTER_OP_MAX)
@@ -1562,8 +1549,7 @@ ac_spm_build_user_derived_trace(const struct ac_spm_trace *spm_trace)
                acc += v;
          }
          double out = (double)acc;
-         if (uc->op == AC_SPM_RAW_COUNTER_OP_AVG &&
-             uc->num_create_infos > 1)
+         if (uc->op == AC_SPM_RAW_COUNTER_OP_AVG && uc->num_create_infos > 1)
             out /= (double)uc->num_create_infos;
          util_dynarray_append(&dc->values, out);
       }
@@ -1579,8 +1565,7 @@ fail:
 }
 
 struct ac_spm_derived_trace *
-ac_spm_get_derived_trace(const struct radeon_info *info,
-                         const struct ac_spm_trace *spm_trace)
+ac_spm_get_derived_trace(const struct radeon_info *info, const struct ac_spm_trace *spm_trace)
 {
    if (spm_trace->user_config)
       return ac_spm_build_user_derived_trace(spm_trace);
@@ -1660,11 +1645,11 @@ ac_spm_get_derived_trace(const struct radeon_info *info,
       }
    }
 
-#define GET_COMPONENT(n) \
-   struct ac_spm_derived_component *_##n = \
+#define GET_COMPONENT(n)                                                                           \
+   struct ac_spm_derived_component *_##n =                                                         \
       ac_spm_get_component_by_id(spm_derived_trace, AC_SPM_COMPONENT_##n);
-#define GET_COUNTER(n) \
-   struct ac_spm_derived_counter *_##n = \
+#define GET_COUNTER(n)                                                                             \
+   struct ac_spm_derived_counter *_##n =                                                           \
       ac_spm_get_counter_by_id(spm_derived_trace, AC_SPM_COUNTER_##n);
 
    GET_COUNTER(INST_CACHE_HIT);
@@ -1707,18 +1692,13 @@ ac_spm_get_derived_trace(const struct radeon_info *info,
 #undef GET_COMPONENT
 #undef GET_COUNTER
 
-#define ADD(id, value) \
-   util_dynarray_append(&_##id->values, (double)(value));
+#define ADD(id, value) util_dynarray_append(&_##id->values, (double)(value));
 
-#define OP_RAW(n) \
-   raw_counter_values[AC_SPM_##n][s]
-#define OP_SUM2(a, b) \
-   raw_counter_values[AC_SPM_##a][s] + \
-   raw_counter_values[AC_SPM_##b][s]
-#define OP_SUM3(a, b, c) \
-   raw_counter_values[AC_SPM_##a][s] + \
-   raw_counter_values[AC_SPM_##b][s] + \
-   raw_counter_values[AC_SPM_##c][s]
+#define OP_RAW(n)     raw_counter_values[AC_SPM_##n][s]
+#define OP_SUM2(a, b) raw_counter_values[AC_SPM_##a][s] + raw_counter_values[AC_SPM_##b][s]
+#define OP_SUM3(a, b, c)                                                                           \
+   raw_counter_values[AC_SPM_##a][s] + raw_counter_values[AC_SPM_##b][s] +                         \
+      raw_counter_values[AC_SPM_##c][s]
 
    const uint32_t num_simds = info->num_cu * info->compiler_info.num_simd_per_compute_unit;
 
@@ -1726,13 +1706,14 @@ ac_spm_get_derived_trace(const struct radeon_info *info,
       /* Cache group. */
       /* Instruction cache. */
       const double inst_cache_request_count =
-         OP_SUM3(SQC_PERF_SEL_ICACHE_HITS, SQC_PERF_SEL_ICACHE_MISSES, SQC_PERF_SEL_ICACHE_MISSES_DUPLICATE);
-      const double inst_cache_hit_count =
-         OP_RAW(SQC_PERF_SEL_ICACHE_HITS);
+         OP_SUM3(SQC_PERF_SEL_ICACHE_HITS, SQC_PERF_SEL_ICACHE_MISSES,
+                 SQC_PERF_SEL_ICACHE_MISSES_DUPLICATE);
+      const double inst_cache_hit_count = OP_RAW(SQC_PERF_SEL_ICACHE_HITS);
       const double inst_cache_miss_count =
          OP_SUM2(SQC_PERF_SEL_ICACHE_MISSES, SQC_PERF_SEL_ICACHE_MISSES_DUPLICATE);
-      const double inst_cache_hit =
-         inst_cache_request_count ? (inst_cache_hit_count / inst_cache_request_count) * 100.0f : 0.0f;
+      const double inst_cache_hit = inst_cache_request_count
+                                       ? (inst_cache_hit_count / inst_cache_request_count) * 100.0f
+                                       : 0.0f;
 
       ADD(INST_CACHE_REQUEST_COUNT, inst_cache_request_count);
       ADD(INST_CACHE_HIT_COUNT, inst_cache_hit_count);
@@ -1741,13 +1722,14 @@ ac_spm_get_derived_trace(const struct radeon_info *info,
 
       /* Scalar cache. */
       const double scalar_cache_request_count =
-         OP_SUM3(SQC_PERF_SEL_DCACHE_HITS, SQC_PERF_SEL_DCACHE_MISSES, SQC_PERF_SEL_DCACHE_MISSES_DUPLICATE);
-      const double scalar_cache_hit_count =
-         OP_RAW(SQC_PERF_SEL_DCACHE_HITS);
+         OP_SUM3(SQC_PERF_SEL_DCACHE_HITS, SQC_PERF_SEL_DCACHE_MISSES,
+                 SQC_PERF_SEL_DCACHE_MISSES_DUPLICATE);
+      const double scalar_cache_hit_count = OP_RAW(SQC_PERF_SEL_DCACHE_HITS);
       const double scalar_cache_miss_count =
          OP_SUM2(SQC_PERF_SEL_DCACHE_MISSES, SQC_PERF_SEL_DCACHE_MISSES_DUPLICATE);
       const double scalar_cache_hit =
-         scalar_cache_request_count ? (scalar_cache_hit_count / scalar_cache_request_count) * 100.0f : 0.0f;
+         scalar_cache_request_count ? (scalar_cache_hit_count / scalar_cache_request_count) * 100.0f
+                                    : 0.0f;
 
       ADD(SCALAR_CACHE_REQUEST_COUNT, scalar_cache_request_count);
       ADD(SCALAR_CACHE_HIT_COUNT, scalar_cache_hit_count);
@@ -1756,7 +1738,8 @@ ac_spm_get_derived_trace(const struct radeon_info *info,
 
       /* L0 cache. */
       const double l0_cache_request_count = OP_RAW(TCP_PERF_SEL_REQ);
-      const double l0_cache_miss_count = MIN2((double)OP_RAW(TCP_PERF_SEL_REQ_MISS), l0_cache_request_count);
+      const double l0_cache_miss_count =
+         MIN2((double)OP_RAW(TCP_PERF_SEL_REQ_MISS), l0_cache_request_count);
       const double l0_cache_hit_count = l0_cache_request_count - l0_cache_miss_count;
       const double l0_cache_hit =
          l0_cache_request_count ? (l0_cache_hit_count / l0_cache_request_count) * 100.0f : 0.0f;
@@ -1769,7 +1752,8 @@ ac_spm_get_derived_trace(const struct radeon_info *info,
       if (info->gfx_level < GFX12) {
          /* L1 cache. */
          const double l1_cache_request_count = OP_RAW(GL1C_PERF_SEL_REQ);
-         const double l1_cache_miss_count = MIN2((double)OP_RAW(GL1C_PERF_SEL_REQ_MISS), l1_cache_request_count);
+         const double l1_cache_miss_count =
+            MIN2((double)OP_RAW(GL1C_PERF_SEL_REQ_MISS), l1_cache_request_count);
          const double l1_cache_hit_count = l1_cache_request_count - l1_cache_miss_count;
          const double l1_cache_hit =
             l1_cache_request_count ? (l1_cache_hit_count / l1_cache_request_count) * 100.0f : 0.0f;
@@ -1782,7 +1766,8 @@ ac_spm_get_derived_trace(const struct radeon_info *info,
 
       /* L2 cache. */
       const double l2_cache_request_count = OP_RAW(GL2C_PERF_SEL_REQ);
-      const double l2_cache_miss_count = MIN2((double)OP_RAW(GL2C_PERF_SEL_MISS), l2_cache_request_count);
+      const double l2_cache_miss_count =
+         MIN2((double)OP_RAW(GL2C_PERF_SEL_MISS), l2_cache_request_count);
       const double l2_cache_hit_count = l2_cache_request_count - l2_cache_miss_count;
       const double l2_cache_hit =
          l2_cache_request_count ? (l2_cache_hit_count / l2_cache_request_count) * 100.0f : 0.0f;
@@ -1795,7 +1780,8 @@ ac_spm_get_derived_trace(const struct radeon_info *info,
       /* LDS group */
       /* CS LDS Bank Conflict. */
       const double gpu_busy_cycles = OP_RAW(CPF_PERF_SEL_STAT_BUSY);
-      const double cs_lds_bank_conflict_cycles = OP_RAW(SQC_PERF_SEL_LDS_BANK_CONFLICT) / (double)num_simds;
+      const double cs_lds_bank_conflict_cycles =
+         OP_RAW(SQC_PERF_SEL_LDS_BANK_CONFLICT) / (double)num_simds;
       const double cs_lds_bank_conflict =
          gpu_busy_cycles ? (cs_lds_bank_conflict_cycles / gpu_busy_cycles) * 100.0f : 0.0f;
 
@@ -1808,23 +1794,21 @@ ac_spm_get_derived_trace(const struct radeon_info *info,
       double fetch_size;
 
       if (info->gfx_level >= GFX12) {
-         fetch_size = OP_RAW(GL2C_PERF_SEL_EA_RDREQ_32B) * 32 +
-                      OP_RAW(GL2C_PERF_SEL_EA_RDREQ_64B) * 64 +
-                      OP_RAW(GL2C_PERF_SEL_EA_RDREQ_128B) * 128 +
-                      OP_RAW(GL2C_PERF_SEL_EA_RDREQ_256B) * 256;
+         fetch_size =
+            OP_RAW(GL2C_PERF_SEL_EA_RDREQ_32B) * 32 + OP_RAW(GL2C_PERF_SEL_EA_RDREQ_64B) * 64 +
+            OP_RAW(GL2C_PERF_SEL_EA_RDREQ_128B) * 128 + OP_RAW(GL2C_PERF_SEL_EA_RDREQ_256B) * 256;
       } else {
-         fetch_size = OP_RAW(GL2C_PERF_SEL_EA_RDREQ_32B) * 32 +
-                      OP_RAW(GL2C_PERF_SEL_EA_RDREQ_64B) * 64 +
-                      OP_RAW(GL2C_PERF_SEL_EA_RDREQ_96B) * 96 +
-                      OP_RAW(GL2C_PERF_SEL_EA_RDREQ_128B) * 128;
+         fetch_size =
+            OP_RAW(GL2C_PERF_SEL_EA_RDREQ_32B) * 32 + OP_RAW(GL2C_PERF_SEL_EA_RDREQ_64B) * 64 +
+            OP_RAW(GL2C_PERF_SEL_EA_RDREQ_96B) * 96 + OP_RAW(GL2C_PERF_SEL_EA_RDREQ_128B) * 128;
       }
 
       ADD(FETCH_SIZE, fetch_size);
 
       /* Write size. */
-      const double write_size = (OP_RAW(GL2C_PERF_SEL_EA_WRREQ) * 32 +
-                                 OP_RAW(GL2C_PERF_SEL_EA_WRREQ_64B) * 64) -
-                                (OP_RAW(GL2C_PERF_SEL_EA_WRREQ_64B) * 32);
+      const double write_size =
+         (OP_RAW(GL2C_PERF_SEL_EA_WRREQ) * 32 + OP_RAW(GL2C_PERF_SEL_EA_WRREQ_64B) * 64) -
+         (OP_RAW(GL2C_PERF_SEL_EA_WRREQ_64B) * 32);
 
       ADD(WRITE_SIZE, write_size);
 
@@ -1833,7 +1817,8 @@ ac_spm_get_derived_trace(const struct radeon_info *info,
 
       if (info->gfx_level >= GFX12) {
          local_vid_mem_bytes = (OP_RAW(GCEA_CPWD_PERF_SEL_SARB_DRAM_RD_SIZE_REQ) +
-                                OP_RAW(GCEA_CPWD_PERF_SEL_SARB_DRAM_WR_SIZE_REQ)) * 32;
+                                OP_RAW(GCEA_CPWD_PERF_SEL_SARB_DRAM_WR_SIZE_REQ)) *
+                               32;
       } else {
          local_vid_mem_bytes = OP_RAW(GCEA_PERF_SEL_SARB_DRAM_SIZED_REQUESTS) * 32;
       }
@@ -1845,7 +1830,8 @@ ac_spm_get_derived_trace(const struct radeon_info *info,
 
       if (info->gfx_level >= GFX12) {
          pcie_bytes = (OP_RAW(GCEA_SE_PERF_SEL_SARB_IO_RD_SIZE_REQ) +
-                       OP_RAW(GCEA_SE_PERF_SEL_SARB_IO_WR_SIZE_REQ)) * 32;
+                       OP_RAW(GCEA_SE_PERF_SEL_SARB_IO_WR_SIZE_REQ)) *
+                      32;
       } else {
          pcie_bytes = OP_RAW(GCEA_PERF_SEL_SARB_IO_SIZED_REQUESTS) * 32;
       }
@@ -1925,14 +1911,14 @@ ac_spm_destroy_derived_trace(struct ac_spm_derived_trace *spm_derived_trace)
 }
 
 static void
-ac_emit_spm_muxsel(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                   enum amd_ip_type ip_type, const struct ac_spm *spm)
+ac_emit_spm_muxsel(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, enum amd_ip_type ip_type,
+                   const struct ac_spm *spm)
 {
    /* Upload each muxsel ram to the RLC. */
    for (unsigned s = 0; s < AC_SPM_SEGMENT_TYPE_COUNT; s++) {
       unsigned rlc_muxsel_addr, rlc_muxsel_data;
-      unsigned grbm_gfx_index = S_030800_SH_BROADCAST_WRITES(1) |
-                                S_030800_INSTANCE_BROADCAST_WRITES(1);
+      unsigned grbm_gfx_index =
+         S_030800_SH_BROADCAST_WRITES(1) | S_030800_INSTANCE_BROADCAST_WRITES(1);
 
       if (!spm->num_muxsel_lines[s])
          continue;
@@ -1947,10 +1933,10 @@ ac_emit_spm_muxsel(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
       } else {
          grbm_gfx_index |= S_030800_SE_INDEX(s);
 
-         rlc_muxsel_addr = gfx_level >= GFX11 ? R_037228_RLC_SPM_SE_MUXSEL_ADDR
-                                              : R_03721C_RLC_SPM_SE_MUXSEL_ADDR;
-         rlc_muxsel_data = gfx_level >= GFX11 ? R_03722C_RLC_SPM_SE_MUXSEL_DATA
-                                              : R_037220_RLC_SPM_SE_MUXSEL_DATA;
+         rlc_muxsel_addr =
+            gfx_level >= GFX11 ? R_037228_RLC_SPM_SE_MUXSEL_ADDR : R_03721C_RLC_SPM_SE_MUXSEL_ADDR;
+         rlc_muxsel_data =
+            gfx_level >= GFX11 ? R_03722C_RLC_SPM_SE_MUXSEL_DATA : R_037220_RLC_SPM_SE_MUXSEL_DATA;
       }
 
       ac_cmdbuf_begin(cs);
@@ -1980,8 +1966,7 @@ ac_emit_spm_muxsel(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 }
 
 static void
-ac_emit_spm_counters(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                     enum amd_ip_type ip_type,
+ac_emit_spm_counters(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, enum amd_ip_type ip_type,
                      const struct ac_spm *spm)
 {
    if (gfx_level >= GFX11) {
@@ -2000,15 +1985,14 @@ ac_emit_spm_counters(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
           */
          for (uint32_t quarter = 0; quarter < 4; quarter++) {
             ac_cmdbuf_begin(cs);
-            ac_cmdbuf_set_ucfg_reg(R_030800_GRBM_GFX_INDEX,
-                                   spm->sq_wgp[instance].grbm_gfx_index | S_030800_INSTANCE_INDEX(quarter));
+            ac_cmdbuf_set_ucfg_reg(R_030800_GRBM_GFX_INDEX, spm->sq_wgp[instance].grbm_gfx_index |
+                                                               S_030800_INSTANCE_INDEX(quarter));
 
             for (uint32_t b = 0; b < num_counters; b++) {
                const struct ac_spm_counter_select *cntr_sel = &spm->sq_wgp[instance].counters[b];
                uint32_t reg_base = R_036700_SQ_PERFCOUNTER0_SELECT;
 
-               ac_cmdbuf_set_ucfg_perfctr_reg_seq(gfx_level, ip_type,
-                                                  reg_base + b * 4, 1);
+               ac_cmdbuf_set_ucfg_perfctr_reg_seq(gfx_level, ip_type, reg_base + b * 4, 1);
                ac_cmdbuf_emit(cntr_sel->sel0);
             }
 
@@ -2025,16 +2009,16 @@ ac_emit_spm_counters(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 
       ac_cmdbuf_begin(cs);
       ac_cmdbuf_set_ucfg_reg(R_030800_GRBM_GFX_INDEX, S_030800_SH_BROADCAST_WRITES(1) |
-                                                      S_030800_INSTANCE_BROADCAST_WRITES(1) |
-                                                      S_030800_SE_INDEX(instance));
+                                                         S_030800_INSTANCE_BROADCAST_WRITES(1) |
+                                                         S_030800_SE_INDEX(instance));
 
       for (uint32_t b = 0; b < num_counters; b++) {
          const struct ac_spm_counter_select *cntr_sel = &spm->sqg[instance].counters[b];
          uint32_t reg_base = R_036700_SQ_PERFCOUNTER0_SELECT;
 
-         ac_cmdbuf_set_ucfg_perfctr_reg_seq(gfx_level, ip_type,
-                                            reg_base + b * 4, 1);
-         ac_cmdbuf_emit(cntr_sel->sel0 | S_036700_SQC_BANK_MASK(0xf)); /* SQC_BANK_MASK only gfx10 */
+         ac_cmdbuf_set_ucfg_perfctr_reg_seq(gfx_level, ip_type, reg_base + b * 4, 1);
+         ac_cmdbuf_emit(cntr_sel->sel0 |
+                        S_036700_SQC_BANK_MASK(0xf)); /* SQC_BANK_MASK only gfx10 */
       }
 
       ac_cmdbuf_end();
@@ -2070,15 +2054,14 @@ ac_emit_spm_counters(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
    /* Restore global broadcasting. */
    ac_cmdbuf_begin(cs);
    ac_cmdbuf_set_ucfg_reg(R_030800_GRBM_GFX_INDEX, S_030800_SE_BROADCAST_WRITES(1) |
-                                                   S_030800_SH_BROADCAST_WRITES(1) |
-                                                   S_030800_INSTANCE_BROADCAST_WRITES(1));
+                                                      S_030800_SH_BROADCAST_WRITES(1) |
+                                                      S_030800_INSTANCE_BROADCAST_WRITES(1));
    ac_cmdbuf_end();
 }
 
 void
-ac_emit_spm_setup(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                  enum amd_ip_type ip_type, const struct ac_spm *spm,
-                  uint64_t va)
+ac_emit_spm_setup(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, enum amd_ip_type ip_type,
+                  const struct ac_spm *spm, uint64_t va)
 {
    /* It's required that the ring VA and the size are correctly aligned. */
    assert(!(va & (AC_SPM_RING_BASE_ALIGN - 1)));
@@ -2088,12 +2071,12 @@ ac_emit_spm_setup(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
    ac_cmdbuf_begin(cs);
 
    /* Configure the SPM ring buffer. */
-   ac_cmdbuf_set_ucfg_reg(R_037200_RLC_SPM_PERFMON_CNTL,
-                          S_037200_PERFMON_RING_MODE(0) | /* no stall and no interrupt on overflow */
-                          S_037200_PERFMON_SAMPLE_INTERVAL(spm->sample_interval)); /* in sclk */
+   ac_cmdbuf_set_ucfg_reg(
+      R_037200_RLC_SPM_PERFMON_CNTL,
+      S_037200_PERFMON_RING_MODE(0) | /* no stall and no interrupt on overflow */
+         S_037200_PERFMON_SAMPLE_INTERVAL(spm->sample_interval)); /* in sclk */
    ac_cmdbuf_set_ucfg_reg(R_037204_RLC_SPM_PERFMON_RING_BASE_LO, va);
-   ac_cmdbuf_set_ucfg_reg(R_037208_RLC_SPM_PERFMON_RING_BASE_HI,
-                          S_037208_RING_BASE_HI(va >> 32));
+   ac_cmdbuf_set_ucfg_reg(R_037208_RLC_SPM_PERFMON_RING_BASE_HI, S_037208_RING_BASE_HI(va >> 32));
    ac_cmdbuf_set_ucfg_reg(R_03720C_RLC_SPM_PERFMON_RING_SIZE, spm->buffer_size);
 
    /* Configure the muxsel. */
@@ -2105,22 +2088,25 @@ ac_emit_spm_setup(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
    ac_cmdbuf_set_ucfg_reg(R_03726C_RLC_SPM_ACCUM_MODE, 0);
 
    if (gfx_level >= GFX11) {
-      ac_cmdbuf_set_ucfg_reg(R_03721C_RLC_SPM_PERFMON_SEGMENT_SIZE,
-                             S_03721C_TOTAL_NUM_SEGMENT(total_muxsel_lines) |
-                             S_03721C_GLOBAL_NUM_SEGMENT(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_GLOBAL]) |
-                             S_03721C_SE_NUM_SEGMENT(spm->max_se_muxsel_lines));
+      ac_cmdbuf_set_ucfg_reg(
+         R_03721C_RLC_SPM_PERFMON_SEGMENT_SIZE,
+         S_03721C_TOTAL_NUM_SEGMENT(total_muxsel_lines) |
+            S_03721C_GLOBAL_NUM_SEGMENT(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_GLOBAL]) |
+            S_03721C_SE_NUM_SEGMENT(spm->max_se_muxsel_lines));
 
       ac_cmdbuf_set_ucfg_reg(R_037210_RLC_SPM_RING_WRPTR, 0);
    } else {
       ac_cmdbuf_set_ucfg_reg(R_037210_RLC_SPM_PERFMON_SEGMENT_SIZE, 0);
-      ac_cmdbuf_set_ucfg_reg(R_03727C_RLC_SPM_PERFMON_SE3TO0_SEGMENT_SIZE,
-                             S_03727C_SE0_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE0]) |
-                             S_03727C_SE1_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE1]) |
-                             S_03727C_SE2_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE2]) |
-                             S_03727C_SE3_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE3]));
-      ac_cmdbuf_set_ucfg_reg(R_037280_RLC_SPM_PERFMON_GLB_SEGMENT_SIZE,
-                             S_037280_PERFMON_SEGMENT_SIZE(total_muxsel_lines) |
-                             S_037280_GLOBAL_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_GLOBAL]));
+      ac_cmdbuf_set_ucfg_reg(
+         R_03727C_RLC_SPM_PERFMON_SE3TO0_SEGMENT_SIZE,
+         S_03727C_SE0_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE0]) |
+            S_03727C_SE1_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE1]) |
+            S_03727C_SE2_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE2]) |
+            S_03727C_SE3_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE3]));
+      ac_cmdbuf_set_ucfg_reg(
+         R_037280_RLC_SPM_PERFMON_GLB_SEGMENT_SIZE,
+         S_037280_PERFMON_SEGMENT_SIZE(total_muxsel_lines) |
+            S_037280_GLOBAL_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_GLOBAL]));
    }
 
    ac_cmdbuf_end();
@@ -2133,14 +2119,14 @@ ac_emit_spm_setup(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 }
 
 void
-ac_emit_spm_start(struct ac_cmdbuf *cs, enum amd_ip_type ip_type,
-                  const struct radeon_info *info)
+ac_emit_spm_start(struct ac_cmdbuf *cs, enum amd_ip_type ip_type, const struct radeon_info *info)
 {
    /* Start SPM counters. */
    ac_cmdbuf_begin(cs);
-   ac_cmdbuf_set_ucfg_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
-                          S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_START_COUNTING));
+   ac_cmdbuf_set_ucfg_reg(
+      R_036020_CP_PERFMON_CNTL,
+      S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
+         S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_START_COUNTING));
    ac_cmdbuf_end();
 
    /* Start windowed performance counters. */
@@ -2148,19 +2134,19 @@ ac_emit_spm_start(struct ac_cmdbuf *cs, enum amd_ip_type ip_type,
 }
 
 void
-ac_emit_spm_stop(struct ac_cmdbuf *cs, enum amd_ip_type ip_type,
-                 const struct radeon_info *info)
+ac_emit_spm_stop(struct ac_cmdbuf *cs, enum amd_ip_type ip_type, const struct radeon_info *info)
 {
    /* Stop windowed performance counters. */
    ac_emit_cp_update_windowed_counters(cs, info, ip_type, false);
 
    /* Stop SPM counters. */
    ac_cmdbuf_begin(cs);
-   ac_cmdbuf_set_ucfg_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
-                          S_036020_SPM_PERFMON_STATE(info->never_stop_sq_perf_counters ?
-                             V_036020_STRM_PERFMON_STATE_START_COUNTING :
-                             V_036020_STRM_PERFMON_STATE_STOP_COUNTING));
+   ac_cmdbuf_set_ucfg_reg(
+      R_036020_CP_PERFMON_CNTL,
+      S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
+         S_036020_SPM_PERFMON_STATE(info->never_stop_sq_perf_counters
+                                       ? V_036020_STRM_PERFMON_STATE_START_COUNTING
+                                       : V_036020_STRM_PERFMON_STATE_STOP_COUNTING));
    ac_cmdbuf_end();
 }
 
@@ -2168,8 +2154,9 @@ void
 ac_emit_spm_reset(struct ac_cmdbuf *cs)
 {
    ac_cmdbuf_begin(cs);
-   ac_cmdbuf_set_ucfg_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
-                          S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_DISABLE_AND_RESET));
+   ac_cmdbuf_set_ucfg_reg(
+      R_036020_CP_PERFMON_CNTL,
+      S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
+         S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_DISABLE_AND_RESET));
    ac_cmdbuf_end();
 }

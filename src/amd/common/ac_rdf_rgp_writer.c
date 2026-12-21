@@ -103,8 +103,8 @@ rdf_fill_asic_info(const struct radeon_info *info, uint32_t trace_shader_core_cl
    rdf_asic_info->hardware_contexts = 8;
 
    /* GPU type */
-   rdf_asic_info->gpu_type = info->has_dedicated_vram ? RDF_GPU_TYPE_DISCRETE
-                                                      : RDF_GPU_TYPE_INTEGRATED;
+   rdf_asic_info->gpu_type =
+      info->has_dedicated_vram ? RDF_GPU_TYPE_DISCRETE : RDF_GPU_TYPE_INTEGRATED;
 
    /* GFX IP level, as reported by the kernel */
    rdf_asic_info->gfx_ip_level.major = info->ip[AMD_IP_GFX].ver_major;
@@ -239,7 +239,8 @@ write_clock_calibration_chunks(struct ac_rdf_writer *rdf_writer, const struct ra
    if (!clock_calibration || clock_calibration->record_count == 0)
       return true;
 
-   list_for_each_entry (struct rgp_clock_calibration_record, record, &clock_calibration->record, list) {
+   list_for_each_entry (struct rgp_clock_calibration_record, record, &clock_calibration->record,
+                        list) {
       struct rdf_clock_calibration rdf_clock_calibration = {
          .pci_id = info->pci_id,
          .cpu_timestamp = record->cpu_timestamp,
@@ -786,8 +787,8 @@ ac_sqtt_to_rdf(const struct radeon_info *info, const struct ac_sqtt_trace *sqtt_
 
    /* Write SPM chunks if SPM data is available */
    if (result && (chunk_mask & RDF_CHUNK_MASK_SPM_DATA) && spm_trace) {
-      result = write_spm_chunks(rdf_writer, info, spm_trace,
-                                compression_mask & RDF_CHUNK_MASK_SPM_DATA);
+      result =
+         write_spm_chunks(rdf_writer, info, spm_trace, compression_mask & RDF_CHUNK_MASK_SPM_DATA);
       if (!result)
          fprintf(stderr, "ac/rdf: Failed to write SPM chunks\n");
    }

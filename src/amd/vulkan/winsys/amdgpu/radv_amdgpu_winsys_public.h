@@ -41,7 +41,8 @@ struct radv_amdgpu_winsys_options {
 };
 
 VkResult radv_amdgpu_winsys_create(int fd, const struct radeon_info *info,
-                                   const struct radv_amdgpu_winsys_options *options, struct radeon_winsys **winsys);
+                                   const struct radv_amdgpu_winsys_options *options,
+                                   struct radeon_winsys **winsys);
 
 struct radeon_winsys_info {
    struct radeon_info base;
@@ -49,7 +50,8 @@ struct radeon_winsys_info {
    uint32_t global_priority_mask;
 };
 
-VkResult radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat, struct radeon_winsys_info *info);
+VkResult radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat,
+                                       struct radeon_winsys_info *info);
 
 struct radeon_winsys_heap_info {
    uint64_t allocated_vram;
@@ -60,6 +62,7 @@ struct radeon_winsys_heap_info {
    uint64_t gtt_usage;
 };
 
-int radv_amdgpu_winsys_query_heap_info(ac_drm_device *dev, struct radeon_winsys_heap_info *heap_info);
+int radv_amdgpu_winsys_query_heap_info(ac_drm_device *dev,
+                                       struct radeon_winsys_heap_info *heap_info);
 
 #endif /* RADV_AMDGPU_WINSYS_PUBLIC_H */

@@ -24,7 +24,8 @@
 #endif
 
 static void
-radv_write_begin_general_api_marker(struct radv_cmd_buffer *cmd_buffer, enum rgp_sqtt_marker_general_api_type api_type)
+radv_write_begin_general_api_marker(struct radv_cmd_buffer *cmd_buffer,
+                                    enum rgp_sqtt_marker_general_api_type api_type)
 {
    struct rgp_sqtt_marker_general_api marker = {0};
 
@@ -40,7 +41,8 @@ radv_write_begin_general_api_marker(struct radv_cmd_buffer *cmd_buffer, enum rgp
 }
 
 static void
-radv_write_end_general_api_marker(struct radv_cmd_buffer *cmd_buffer, enum rgp_sqtt_marker_general_api_type api_type)
+radv_write_end_general_api_marker(struct radv_cmd_buffer *cmd_buffer,
+                                  enum rgp_sqtt_marker_general_api_type api_type)
 {
    struct rgp_sqtt_marker_general_api marker = {0};
 
@@ -52,9 +54,10 @@ radv_write_end_general_api_marker(struct radv_cmd_buffer *cmd_buffer, enum rgp_s
 }
 
 static void
-radv_write_event_marker(struct radv_cmd_buffer *cmd_buffer, enum rgp_sqtt_marker_event_type api_type,
-                        uint32_t vertex_offset_user_data, uint32_t instance_offset_user_data,
-                        uint32_t draw_index_user_data, enum radv_sqtt_userdata_flags flags)
+radv_write_event_marker(struct radv_cmd_buffer *cmd_buffer,
+                        enum rgp_sqtt_marker_event_type api_type, uint32_t vertex_offset_user_data,
+                        uint32_t instance_offset_user_data, uint32_t draw_index_user_data,
+                        enum radv_sqtt_userdata_flags flags)
 {
    struct rgp_sqtt_marker_event marker = {0};
 
@@ -79,8 +82,9 @@ radv_write_event_marker(struct radv_cmd_buffer *cmd_buffer, enum rgp_sqtt_marker
 }
 
 static void
-radv_write_event_with_dims_marker(struct radv_cmd_buffer *cmd_buffer, enum rgp_sqtt_marker_event_type api_type,
-                                  uint32_t x, uint32_t y, uint32_t z)
+radv_write_event_with_dims_marker(struct radv_cmd_buffer *cmd_buffer,
+                                  enum rgp_sqtt_marker_event_type api_type, uint32_t x, uint32_t y,
+                                  uint32_t z)
 {
    struct rgp_sqtt_marker_event_with_dims marker = {0};
 
@@ -98,8 +102,8 @@ radv_write_event_with_dims_marker(struct radv_cmd_buffer *cmd_buffer, enum rgp_s
 }
 
 void
-radv_write_user_event_marker(struct radv_cmd_buffer *cmd_buffer, enum rgp_sqtt_marker_user_event_type type,
-                             const char *str)
+radv_write_user_event_marker(struct radv_cmd_buffer *cmd_buffer,
+                             enum rgp_sqtt_marker_user_event_type type, const char *str)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
@@ -126,7 +130,8 @@ radv_write_user_event_marker(struct radv_cmd_buffer *cmd_buffer, enum rgp_sqtt_m
       memcpy(buffer, &marker, sizeof(marker));
       memcpy(buffer + sizeof(marker), str, len);
 
-      radv_emit_sqtt_userdata(cmd_buffer, buffer, sizeof(marker) / 4 + marker.length / 4, RADV_SQTT_USERDATA_MAIN_CS);
+      radv_emit_sqtt_userdata(cmd_buffer, buffer, sizeof(marker) / 4 + marker.length / 4,
+                              RADV_SQTT_USERDATA_MAIN_CS);
    }
 }
 
@@ -183,7 +188,8 @@ radv_describe_end_cmd_buffer(struct radv_cmd_buffer *cmd_buffer)
 }
 
 static void
-radv_gfx12_write_draw_marker(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info *draw_info)
+radv_gfx12_write_draw_marker(struct radv_cmd_buffer *cmd_buffer,
+                             const struct radv_draw_info *draw_info)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -195,7 +201,8 @@ radv_gfx12_write_draw_marker(struct radv_cmd_buffer *cmd_buffer, const struct ra
    if (draw_info->indirect_va)
       return;
 
-   const uint32_t dw0 = 0xf /* Used by RGP to identify this marker */ | (draw_info->instance_count << 4);
+   const uint32_t dw0 =
+      0xf /* Used by RGP to identify this marker */ | (draw_info->instance_count << 4);
    const uint32_t dw1 = draw_info->count;
 
    /* This must be emitted with two separate SQ_THREAD_TRACE_USERDATA_7 packets, otherwise RGP
@@ -208,15 +215,17 @@ radv_gfx12_write_draw_marker(struct radv_cmd_buffer *cmd_buffer, const struct ra
 }
 
 void
-radv_describe_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info draw_info, bool use_gang_cs)
+radv_describe_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info draw_info,
+                   bool use_gang_cs)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    assert(device->sqtt.bo);
 
-   radv_write_event_marker(cmd_buffer, cmd_buffer->state.current_event_type, UINT_MAX, UINT_MAX, UINT_MAX,
-                           RADV_SQTT_USERDATA_MAIN_CS | (use_gang_cs ? RADV_SQTT_USERDATA_GANG_CS : 0));
+   radv_write_event_marker(
+      cmd_buffer, cmd_buffer->state.current_event_type, UINT_MAX, UINT_MAX, UINT_MAX,
+      RADV_SQTT_USERDATA_MAIN_CS | (use_gang_cs ? RADV_SQTT_USERDATA_GANG_CS : 0));
 
    if (pdev->info.gfx_level >= GFX12)
       radv_gfx12_write_draw_marker(cmd_buffer, &draw_info);
@@ -231,19 +240,21 @@ radv_describe_dispatch(struct radv_cmd_buffer *cmd_buffer, const struct radv_dis
       return;
 
    if (info->indirect_va) {
-      radv_write_event_marker(cmd_buffer, cmd_buffer->state.current_event_type, UINT_MAX, UINT_MAX, UINT_MAX,
-                              RADV_SQTT_USERDATA_MAIN_CS);
+      radv_write_event_marker(cmd_buffer, cmd_buffer->state.current_event_type, UINT_MAX, UINT_MAX,
+                              UINT_MAX, RADV_SQTT_USERDATA_MAIN_CS);
    } else {
-      radv_write_event_with_dims_marker(cmd_buffer, cmd_buffer->state.current_event_type, info->blocks[0],
-                                        info->blocks[1], info->blocks[2]);
+      radv_write_event_with_dims_marker(cmd_buffer, cmd_buffer->state.current_event_type,
+                                        info->blocks[0], info->blocks[1], info->blocks[2]);
    }
 }
 
 void
-radv_describe_begin_render_pass_clear(struct radv_cmd_buffer *cmd_buffer, VkImageAspectFlagBits aspects)
+radv_describe_begin_render_pass_clear(struct radv_cmd_buffer *cmd_buffer,
+                                      VkImageAspectFlagBits aspects)
 {
-   cmd_buffer->state.current_event_type =
-      (aspects & VK_IMAGE_ASPECT_COLOR_BIT) ? EventRenderPassColorClear : EventRenderPassDepthStencilClear;
+   cmd_buffer->state.current_event_type = (aspects & VK_IMAGE_ASPECT_COLOR_BIT)
+                                             ? EventRenderPassColorClear
+                                             : EventRenderPassDepthStencilClear;
 }
 
 void
@@ -320,7 +331,8 @@ radv_describe_barrier_end(struct radv_cmd_buffer *cmd_buffer)
 }
 
 void
-radv_describe_layout_transition(struct radv_cmd_buffer *cmd_buffer, const struct radv_barrier_data *barrier)
+radv_describe_layout_transition(struct radv_cmd_buffer *cmd_buffer,
+                                const struct radv_barrier_data *barrier)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    struct rgp_sqtt_marker_layout_transition marker = {0};
@@ -387,17 +399,18 @@ radv_write_bind_pipeline_marker(struct radv_cmd_buffer *cmd_buffer, VkPipelineBi
 }
 
 static void
-radv_describe_pipeline_bind(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint pipelineBindPoint,
-                            struct radv_pipeline *pipeline)
+radv_describe_pipeline_bind(struct radv_cmd_buffer *cmd_buffer,
+                            VkPipelineBindPoint pipelineBindPoint, struct radv_pipeline *pipeline)
 {
-   radv_write_bind_pipeline_marker(cmd_buffer, pipelineBindPoint, pipeline->pipeline_hash, RADV_SQTT_USERDATA_MAIN_CS);
+   radv_write_bind_pipeline_marker(cmd_buffer, pipelineBindPoint, pipeline->pipeline_hash,
+                                   RADV_SQTT_USERDATA_MAIN_CS);
 
    if (pipeline->type == RADV_PIPELINE_GRAPHICS) {
       const struct radv_graphics_pipeline *graphics_pipeline = radv_pipeline_to_graphics(pipeline);
 
       if (radv_pipeline_has_stage(graphics_pipeline, MESA_SHADER_TASK)) {
-         radv_write_bind_pipeline_marker(cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline->pipeline_hash,
-                                         RADV_SQTT_USERDATA_GANG_CS);
+         radv_write_bind_pipeline_marker(cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                         pipeline->pipeline_hash, RADV_SQTT_USERDATA_GANG_CS);
       }
    }
 }
@@ -417,7 +430,8 @@ radv_describe_queue_event(struct radv_queue *queue, struct rgp_queue_event_recor
 }
 
 static VkResult
-radv_describe_queue_present(struct radv_queue *queue, uint64_t cpu_timestamp, void *gpu_timestamp_ptr)
+radv_describe_queue_present(struct radv_queue *queue, uint64_t cpu_timestamp,
+                            void *gpu_timestamp_ptr)
 {
    struct rgp_queue_event_record *record;
 
@@ -436,8 +450,9 @@ radv_describe_queue_present(struct radv_queue *queue, uint64_t cpu_timestamp, vo
 }
 
 static VkResult
-radv_describe_queue_submit(struct radv_queue *queue, struct radv_cmd_buffer *cmd_buffer, uint32_t cmdbuf_idx,
-                           uint64_t cpu_timestamp, void *pre_gpu_timestamp_ptr, void *post_gpu_timestamp_ptr)
+radv_describe_queue_submit(struct radv_queue *queue, struct radv_cmd_buffer *cmd_buffer,
+                           uint32_t cmdbuf_idx, uint64_t cpu_timestamp, void *pre_gpu_timestamp_ptr,
+                           void *post_gpu_timestamp_ptr)
 {
    struct radv_device *device = radv_queue_device(queue);
    struct rgp_queue_event_record *record;
@@ -563,7 +578,8 @@ sqtt_QueuePresentKHR(VkQueue _queue, const VkPresentInfoKHR *pPresentInfo)
 }
 
 static VkResult
-radv_sqtt_wsi_submit(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSubmits, VkFence _fence)
+radv_sqtt_wsi_submit(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSubmits,
+                     VkFence _fence)
 {
    VK_FROM_HANDLE(radv_queue, queue, _queue);
    struct radv_device *device = radv_queue_device(queue);
@@ -628,8 +644,8 @@ radv_sqtt_wsi_submit(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *
 
       radv_describe_queue_present(queue, cpu_timestamp, gpu_timestamp.ptr);
 
-      result = device->layer_dispatch.rgp.QueueSubmit2(_queue, 1, &sqtt_submit,
-                                                       i + 1 == submitCount ? _fence : VK_NULL_HANDLE);
+      result = device->layer_dispatch.rgp.QueueSubmit2(
+         _queue, 1, &sqtt_submit, i + 1 == submitCount ? _fence : VK_NULL_HANDLE);
 
       if (result != VK_SUCCESS)
          goto fail;
@@ -645,13 +661,15 @@ fail:
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-sqtt_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSubmits, VkFence _fence)
+sqtt_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSubmits,
+                  VkFence _fence)
 {
    VK_FROM_HANDLE(radv_queue, queue, _queue);
    struct radv_device *device = radv_queue_device(queue);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
-   const bool is_gfx_or_ace = queue->state.qf == RADV_QUEUE_GENERAL || queue->state.qf == RADV_QUEUE_COMPUTE;
+   const bool is_gfx_or_ace =
+      queue->state.qf == RADV_QUEUE_GENERAL || queue->state.qf == RADV_QUEUE_COMPUTE;
    struct util_dynarray gpu_timestamps, timed_cmdbufs;
    VkCommandBufferSubmitInfo *new_cmdbufs = NULL;
    VkResult result = VK_SUCCESS;
@@ -665,7 +683,8 @@ sqtt_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSu
       return device->layer_dispatch.rgp.QueueSubmit2(_queue, 0, NULL, _fence);
 
    /* Only consider queue events on graphics/compute when enabled. */
-   if (((!device->sqtt_enabled || !radv_sqtt_queue_events_enabled()) && !instance->vk.trace_per_submit) ||
+   if (((!device->sqtt_enabled || !radv_sqtt_queue_events_enabled()) &&
+        !instance->vk.trace_per_submit) ||
        !is_gfx_or_ace)
       return device->layer_dispatch.rgp.QueueSubmit2(_queue, submitCount, pSubmits, _fence);
 
@@ -746,8 +765,10 @@ sqtt_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSu
             util_dynarray_element(&gpu_timestamps, struct radv_sqtt_gpu_timestamp, j * 2);
          struct radv_sqtt_gpu_timestamp *post_gpu_timestamp =
             util_dynarray_element(&gpu_timestamps, struct radv_sqtt_gpu_timestamp, j * 2 + 1);
-         VkCommandBuffer pre_timed_cmdbuf = *util_dynarray_element(&timed_cmdbufs, VkCommandBuffer, j);
-         VkCommandBuffer post_timed_cmdbuf = *util_dynarray_element(&timed_cmdbufs, VkCommandBuffer, j + 1);
+         VkCommandBuffer pre_timed_cmdbuf =
+            *util_dynarray_element(&timed_cmdbufs, VkCommandBuffer, j);
+         VkCommandBuffer post_timed_cmdbuf =
+            *util_dynarray_element(&timed_cmdbufs, VkCommandBuffer, j + 1);
 
          const VkCommandBufferBeginInfo begin_info = {
             .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -761,8 +782,8 @@ sqtt_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSu
                goto fail;
          }
 
-         radv_sqtt_write_gpu_timestamp(radv_cmd_buffer_from_handle(pre_timed_cmdbuf), pre_gpu_timestamp,
-                                       VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
+         radv_sqtt_write_gpu_timestamp(radv_cmd_buffer_from_handle(pre_timed_cmdbuf),
+                                       pre_gpu_timestamp, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
 
          result = radv_EndCommandBuffer(pre_timed_cmdbuf);
          if (result != VK_SUCCESS)
@@ -782,8 +803,8 @@ sqtt_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSu
          if (result != VK_SUCCESS)
             goto fail;
 
-         radv_sqtt_write_gpu_timestamp(radv_cmd_buffer_from_handle(post_timed_cmdbuf), post_gpu_timestamp,
-                                       VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
+         radv_sqtt_write_gpu_timestamp(radv_cmd_buffer_from_handle(post_timed_cmdbuf),
+                                       post_gpu_timestamp, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);
 
          if (j == sqtt_submit.commandBufferInfoCount - 1) {
             result = radv_EndCommandBuffer(post_timed_cmdbuf);
@@ -806,8 +827,8 @@ sqtt_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSu
       sqtt_submit.commandBufferInfoCount = new_cmdbuf_count;
       sqtt_submit.pCommandBufferInfos = new_cmdbufs;
 
-      result = device->layer_dispatch.rgp.QueueSubmit2(_queue, 1, &sqtt_submit,
-                                                       i + 1 == submitCount ? _fence : VK_NULL_HANDLE);
+      result = device->layer_dispatch.rgp.QueueSubmit2(
+         _queue, 1, &sqtt_submit, i + 1 == submitCount ? _fence : VK_NULL_HANDLE);
       if (result != VK_SUCCESS)
          goto fail;
 
@@ -826,8 +847,10 @@ sqtt_QueueSubmit2(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSu
    if (instance->vk.trace_per_submit) {
       if (!radv_sqtt_stop_capturing(queue)) {
          fprintf(stderr,
-                 "radv: Failed to capture RGP for this submit because the buffer is too small and auto-resizing "
-                 "is disabled. See RADV_THREAD_TRACE_BUFFER_SIZE/RADV_CACHE_COUNTERS_BUFFER_SIZE for increasing the "
+                 "radv: Failed to capture RGP for this submit because the buffer is too small and "
+                 "auto-resizing "
+                 "is disabled. See RADV_THREAD_TRACE_BUFFER_SIZE/RADV_CACHE_COUNTERS_BUFFER_SIZE "
+                 "for increasing the "
                  "size.\n");
       }
       device->rgp_num_submits++;
@@ -850,36 +873,38 @@ fail:
    return result;
 }
 
-#define EVENT_MARKER_BASE(cmd_name, api_name, event_name, ...)                                                         \
-   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);                                                         \
-   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);                                                    \
-   radv_write_begin_general_api_marker(cmd_buffer, ApiCmd##api_name);                                                  \
-   cmd_buffer->state.current_event_type = EventCmd##event_name;                                                        \
-   device->layer_dispatch.rgp.Cmd##cmd_name(__VA_ARGS__);                                                              \
-   cmd_buffer->state.current_event_type = EventInternalUnknown;                                                        \
+#define EVENT_MARKER_BASE(cmd_name, api_name, event_name, ...)                                     \
+   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);                                     \
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);                                \
+   radv_write_begin_general_api_marker(cmd_buffer, ApiCmd##api_name);                              \
+   cmd_buffer->state.current_event_type = EventCmd##event_name;                                    \
+   device->layer_dispatch.rgp.Cmd##cmd_name(__VA_ARGS__);                                          \
+   cmd_buffer->state.current_event_type = EventInternalUnknown;                                    \
    radv_write_end_general_api_marker(cmd_buffer, ApiCmd##api_name);
 
-#define EVENT_MARKER_ALIAS(cmd_name, api_name, ...) EVENT_MARKER_BASE(cmd_name, api_name, api_name, __VA_ARGS__);
+#define EVENT_MARKER_ALIAS(cmd_name, api_name, ...)                                                \
+   EVENT_MARKER_BASE(cmd_name, api_name, api_name, __VA_ARGS__);
 
 #define EVENT_MARKER(cmd_name, ...) EVENT_MARKER_ALIAS(cmd_name, cmd_name, __VA_ARGS__);
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDraw(VkCommandBuffer commandBuffer, uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex,
-             uint32_t firstInstance)
+sqtt_CmdDraw(VkCommandBuffer commandBuffer, uint32_t vertexCount, uint32_t instanceCount,
+             uint32_t firstVertex, uint32_t firstInstance)
 {
    EVENT_MARKER(Draw, commandBuffer, vertexCount, instanceCount, firstVertex, firstInstance);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawIndexed(VkCommandBuffer commandBuffer, uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex,
-                    int32_t vertexOffset, uint32_t firstInstance)
+sqtt_CmdDrawIndexed(VkCommandBuffer commandBuffer, uint32_t indexCount, uint32_t instanceCount,
+                    uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance)
 {
-   EVENT_MARKER(DrawIndexed, commandBuffer, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
+   EVENT_MARKER(DrawIndexed, commandBuffer, indexCount, instanceCount, firstIndex, vertexOffset,
+                firstInstance);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset, uint32_t drawCount,
-                     uint32_t stride)
+sqtt_CmdDrawIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset,
+                     uint32_t drawCount, uint32_t stride)
 {
    EVENT_MARKER(DrawIndirect, commandBuffer, buffer, offset, drawCount, stride);
 }
@@ -891,8 +916,8 @@ sqtt_CmdDrawIndirect2KHR(VkCommandBuffer commandBuffer, const VkDrawIndirect2Inf
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawIndexedIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset, uint32_t drawCount,
-                            uint32_t stride)
+sqtt_CmdDrawIndexedIndirect(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset,
+                            uint32_t drawCount, uint32_t stride)
 {
    EVENT_MARKER(DrawIndexedIndirect, commandBuffer, buffer, offset, drawCount, stride);
 }
@@ -904,54 +929,62 @@ sqtt_CmdDrawIndexedIndirect2KHR(VkCommandBuffer commandBuffer, const VkDrawIndir
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawIndirectCount(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset, VkBuffer countBuffer,
-                          VkDeviceSize countBufferOffset, uint32_t maxDrawCount, uint32_t stride)
+sqtt_CmdDrawIndirectCount(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset,
+                          VkBuffer countBuffer, VkDeviceSize countBufferOffset,
+                          uint32_t maxDrawCount, uint32_t stride)
 {
-   EVENT_MARKER(DrawIndirectCount, commandBuffer, buffer, offset, countBuffer, countBufferOffset, maxDrawCount, stride);
+   EVENT_MARKER(DrawIndirectCount, commandBuffer, buffer, offset, countBuffer, countBufferOffset,
+                maxDrawCount, stride);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawIndirectCount2KHR(VkCommandBuffer commandBuffer, const VkDrawIndirectCount2InfoKHR *pInfo)
+sqtt_CmdDrawIndirectCount2KHR(VkCommandBuffer commandBuffer,
+                              const VkDrawIndirectCount2InfoKHR *pInfo)
 {
    EVENT_MARKER_ALIAS(DrawIndirectCount2KHR, DrawIndirectCount, commandBuffer, pInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawIndexedIndirectCount(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset,
-                                 VkBuffer countBuffer, VkDeviceSize countBufferOffset, uint32_t maxDrawCount,
+sqtt_CmdDrawIndexedIndirectCount(VkCommandBuffer commandBuffer, VkBuffer buffer,
+                                 VkDeviceSize offset, VkBuffer countBuffer,
+                                 VkDeviceSize countBufferOffset, uint32_t maxDrawCount,
                                  uint32_t stride)
 {
-   EVENT_MARKER(DrawIndexedIndirectCount, commandBuffer, buffer, offset, countBuffer, countBufferOffset, maxDrawCount,
-                stride);
+   EVENT_MARKER(DrawIndexedIndirectCount, commandBuffer, buffer, offset, countBuffer,
+                countBufferOffset, maxDrawCount, stride);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawIndexedIndirectCount2KHR(VkCommandBuffer commandBuffer, const VkDrawIndirectCount2InfoKHR *pInfo)
+sqtt_CmdDrawIndexedIndirectCount2KHR(VkCommandBuffer commandBuffer,
+                                     const VkDrawIndirectCount2InfoKHR *pInfo)
 {
    EVENT_MARKER_ALIAS(DrawIndexedIndirectCount2KHR, DrawIndexedIndirectCount, commandBuffer, pInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawIndirectByteCountEXT(VkCommandBuffer commandBuffer, uint32_t instanceCount, uint32_t firstInstance,
-                                 VkBuffer counterBuffer, VkDeviceSize counterBufferOffset, uint32_t counterOffset,
+sqtt_CmdDrawIndirectByteCountEXT(VkCommandBuffer commandBuffer, uint32_t instanceCount,
+                                 uint32_t firstInstance, VkBuffer counterBuffer,
+                                 VkDeviceSize counterBufferOffset, uint32_t counterOffset,
                                  uint32_t vertexStride)
 {
-   EVENT_MARKER_ALIAS(DrawIndirectByteCountEXT, DrawIndirect, commandBuffer, instanceCount, firstInstance,
-                      counterBuffer, counterBufferOffset, counterOffset, vertexStride);
+   EVENT_MARKER_ALIAS(DrawIndirectByteCountEXT, DrawIndirect, commandBuffer, instanceCount,
+                      firstInstance, counterBuffer, counterBufferOffset, counterOffset,
+                      vertexStride);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawIndirectByteCount2EXT(VkCommandBuffer commandBuffer, uint32_t instanceCount, uint32_t firstInstance,
-                                  const VkBindTransformFeedbackBuffer2InfoEXT *pCounterInfo, uint32_t counterOffset,
-                                  uint32_t vertexStride)
+sqtt_CmdDrawIndirectByteCount2EXT(VkCommandBuffer commandBuffer, uint32_t instanceCount,
+                                  uint32_t firstInstance,
+                                  const VkBindTransformFeedbackBuffer2InfoEXT *pCounterInfo,
+                                  uint32_t counterOffset, uint32_t vertexStride)
 {
-   EVENT_MARKER_ALIAS(DrawIndirectByteCount2EXT, DrawIndirect, commandBuffer, instanceCount, firstInstance,
-                      pCounterInfo, counterOffset, vertexStride);
+   EVENT_MARKER_ALIAS(DrawIndirectByteCount2EXT, DrawIndirect, commandBuffer, instanceCount,
+                      firstInstance, pCounterInfo, counterOffset, vertexStride);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDispatchBase(VkCommandBuffer commandBuffer, uint32_t base_x, uint32_t base_y, uint32_t base_z, uint32_t x,
-                     uint32_t y, uint32_t z)
+sqtt_CmdDispatchBase(VkCommandBuffer commandBuffer, uint32_t base_x, uint32_t base_y,
+                     uint32_t base_z, uint32_t x, uint32_t y, uint32_t z)
 {
    EVENT_MARKER_ALIAS(DispatchBase, Dispatch, commandBuffer, base_x, base_y, base_z, x, y, z);
 }
@@ -975,14 +1008,15 @@ sqtt_CmdCopyBuffer2(VkCommandBuffer commandBuffer, const VkCopyBufferInfo2 *pCop
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdCopyMemoryKHR(VkCommandBuffer commandBuffer, const VkCopyDeviceMemoryInfoKHR *pCopyMemoryInfo)
+sqtt_CmdCopyMemoryKHR(VkCommandBuffer commandBuffer,
+                      const VkCopyDeviceMemoryInfoKHR *pCopyMemoryInfo)
 {
    EVENT_MARKER_ALIAS(CopyMemoryKHR, CopyBuffer, commandBuffer, pCopyMemoryInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdFillBuffer(VkCommandBuffer commandBuffer, VkBuffer dstBuffer, VkDeviceSize dstOffset, VkDeviceSize fillSize,
-                   uint32_t data)
+sqtt_CmdFillBuffer(VkCommandBuffer commandBuffer, VkBuffer dstBuffer, VkDeviceSize dstOffset,
+                   VkDeviceSize fillSize, uint32_t data)
 {
    EVENT_MARKER(FillBuffer, commandBuffer, dstBuffer, dstOffset, fillSize, data);
 }
@@ -995,8 +1029,8 @@ sqtt_CmdFillMemoryKHR(VkCommandBuffer commandBuffer, const VkDeviceAddressRangeK
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdUpdateBuffer(VkCommandBuffer commandBuffer, VkBuffer dstBuffer, VkDeviceSize dstOffset, VkDeviceSize dataSize,
-                     const void *pData)
+sqtt_CmdUpdateBuffer(VkCommandBuffer commandBuffer, VkBuffer dstBuffer, VkDeviceSize dstOffset,
+                     VkDeviceSize dataSize, const void *pData)
 {
    EVENT_MARKER(UpdateBuffer, commandBuffer, dstBuffer, dstOffset, dataSize, pData);
 }
@@ -1005,7 +1039,8 @@ VKAPI_ATTR void VKAPI_CALL
 sqtt_CmdUpdateMemoryKHR(VkCommandBuffer commandBuffer, const VkDeviceAddressRangeKHR *pDstRange,
                         VkAddressCommandFlagsKHR dstFlags, VkDeviceSize dataSize, const void *pData)
 {
-   EVENT_MARKER_ALIAS(UpdateMemoryKHR, UpdateBuffer, commandBuffer, pDstRange, dstFlags, dataSize, pData);
+   EVENT_MARKER_ALIAS(UpdateMemoryKHR, UpdateBuffer, commandBuffer, pDstRange, dstFlags, dataSize,
+                      pData);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -1015,25 +1050,29 @@ sqtt_CmdCopyImage2(VkCommandBuffer commandBuffer, const VkCopyImageInfo2 *pCopyI
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer, const VkCopyBufferToImageInfo2 *pCopyBufferToImageInfo)
+sqtt_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer,
+                           const VkCopyBufferToImageInfo2 *pCopyBufferToImageInfo)
 {
    EVENT_MARKER_ALIAS(CopyBufferToImage2, CopyBufferToImage, commandBuffer, pCopyBufferToImageInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdCopyMemoryToImageKHR(VkCommandBuffer commandBuffer, const VkCopyDeviceMemoryImageInfoKHR *pCopyMemoryInfo)
+sqtt_CmdCopyMemoryToImageKHR(VkCommandBuffer commandBuffer,
+                             const VkCopyDeviceMemoryImageInfoKHR *pCopyMemoryInfo)
 {
    EVENT_MARKER_ALIAS(CopyMemoryToImageKHR, CopyBufferToImage, commandBuffer, pCopyMemoryInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdCopyImageToBuffer2(VkCommandBuffer commandBuffer, const VkCopyImageToBufferInfo2 *pCopyImageToBufferInfo)
+sqtt_CmdCopyImageToBuffer2(VkCommandBuffer commandBuffer,
+                           const VkCopyImageToBufferInfo2 *pCopyImageToBufferInfo)
 {
    EVENT_MARKER_ALIAS(CopyImageToBuffer2, CopyImageToBuffer, commandBuffer, pCopyImageToBufferInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdCopyImageToMemoryKHR(VkCommandBuffer commandBuffer, const VkCopyDeviceMemoryImageInfoKHR *pCopyMemoryInfo)
+sqtt_CmdCopyImageToMemoryKHR(VkCommandBuffer commandBuffer,
+                             const VkCopyDeviceMemoryImageInfoKHR *pCopyMemoryInfo)
 {
    EVENT_MARKER_ALIAS(CopyImageToMemoryKHR, CopyImageToBuffer, commandBuffer, pCopyMemoryInfo);
 }
@@ -1046,22 +1085,26 @@ sqtt_CmdBlitImage2(VkCommandBuffer commandBuffer, const VkBlitImageInfo2 *pBlitI
 
 VKAPI_ATTR void VKAPI_CALL
 sqtt_CmdClearColorImage(VkCommandBuffer commandBuffer, VkImage image_h, VkImageLayout imageLayout,
-                        const VkClearColorValue *pColor, uint32_t rangeCount, const VkImageSubresourceRange *pRanges)
+                        const VkClearColorValue *pColor, uint32_t rangeCount,
+                        const VkImageSubresourceRange *pRanges)
 {
    EVENT_MARKER(ClearColorImage, commandBuffer, image_h, imageLayout, pColor, rangeCount, pRanges);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdClearDepthStencilImage(VkCommandBuffer commandBuffer, VkImage image_h, VkImageLayout imageLayout,
+sqtt_CmdClearDepthStencilImage(VkCommandBuffer commandBuffer, VkImage image_h,
+                               VkImageLayout imageLayout,
                                const VkClearDepthStencilValue *pDepthStencil, uint32_t rangeCount,
                                const VkImageSubresourceRange *pRanges)
 {
-   EVENT_MARKER(ClearDepthStencilImage, commandBuffer, image_h, imageLayout, pDepthStencil, rangeCount, pRanges);
+   EVENT_MARKER(ClearDepthStencilImage, commandBuffer, image_h, imageLayout, pDepthStencil,
+                rangeCount, pRanges);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdClearAttachments(VkCommandBuffer commandBuffer, uint32_t attachmentCount, const VkClearAttachment *pAttachments,
-                         uint32_t rectCount, const VkClearRect *pRects)
+sqtt_CmdClearAttachments(VkCommandBuffer commandBuffer, uint32_t attachmentCount,
+                         const VkClearAttachment *pAttachments, uint32_t rectCount,
+                         const VkClearRect *pRects)
 {
    EVENT_MARKER(ClearAttachments, commandBuffer, attachmentCount, pAttachments, rectCount, pRects);
 }
@@ -1076,7 +1119,8 @@ VKAPI_ATTR void VKAPI_CALL
 sqtt_CmdWaitEvents2(VkCommandBuffer commandBuffer, uint32_t eventCount, const VkEvent *pEvents,
                     const VkDependencyInfo *pDependencyInfos)
 {
-   EVENT_MARKER_ALIAS(WaitEvents2, WaitEvents, commandBuffer, eventCount, pEvents, pDependencyInfos);
+   EVENT_MARKER_ALIAS(WaitEvents2, WaitEvents, commandBuffer, eventCount, pEvents,
+                      pDependencyInfos);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -1086,43 +1130,49 @@ sqtt_CmdPipelineBarrier2(VkCommandBuffer commandBuffer, const VkDependencyInfo *
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdResetQueryPool(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t firstQuery, uint32_t queryCount)
+sqtt_CmdResetQueryPool(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t firstQuery,
+                       uint32_t queryCount)
 {
    EVENT_MARKER(ResetQueryPool, commandBuffer, queryPool, firstQuery, queryCount);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdCopyQueryPoolResults(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t firstQuery,
-                             uint32_t queryCount, VkBuffer dstBuffer, VkDeviceSize dstOffset, VkDeviceSize stride,
-                             VkQueryResultFlags flags)
+sqtt_CmdCopyQueryPoolResults(VkCommandBuffer commandBuffer, VkQueryPool queryPool,
+                             uint32_t firstQuery, uint32_t queryCount, VkBuffer dstBuffer,
+                             VkDeviceSize dstOffset, VkDeviceSize stride, VkQueryResultFlags flags)
 {
-   EVENT_MARKER(CopyQueryPoolResults, commandBuffer, queryPool, firstQuery, queryCount, dstBuffer, dstOffset, stride,
-                flags);
+   EVENT_MARKER(CopyQueryPoolResults, commandBuffer, queryPool, firstQuery, queryCount, dstBuffer,
+                dstOffset, stride, flags);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdCopyQueryPoolResultsToMemoryKHR(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t firstQuery,
-                                        uint32_t queryCount, const VkStridedDeviceAddressRangeKHR *pDstRange,
-                                        VkAddressCommandFlagsKHR dstFlags, VkQueryResultFlags queryResultFlags)
+sqtt_CmdCopyQueryPoolResultsToMemoryKHR(VkCommandBuffer commandBuffer, VkQueryPool queryPool,
+                                        uint32_t firstQuery, uint32_t queryCount,
+                                        const VkStridedDeviceAddressRangeKHR *pDstRange,
+                                        VkAddressCommandFlagsKHR dstFlags,
+                                        VkQueryResultFlags queryResultFlags)
 {
-   EVENT_MARKER_ALIAS(CopyQueryPoolResultsToMemoryKHR, CopyQueryPoolResults, commandBuffer, queryPool, firstQuery,
-                      queryCount, pDstRange, dstFlags, queryResultFlags);
+   EVENT_MARKER_ALIAS(CopyQueryPoolResultsToMemoryKHR, CopyQueryPoolResults, commandBuffer,
+                      queryPool, firstQuery, queryCount, pDstRange, dstFlags, queryResultFlags);
 }
 
-#define EVENT_RT_MARKER(cmd_name, flags, ...) EVENT_MARKER_BASE(cmd_name, Dispatch, cmd_name | flags, __VA_ARGS__);
+#define EVENT_RT_MARKER(cmd_name, flags, ...)                                                      \
+   EVENT_MARKER_BASE(cmd_name, Dispatch, cmd_name | flags, __VA_ARGS__);
 
-#define EVENT_RT_MARKER_ALIAS(cmd_name, event_name, flags, ...)                                                        \
+#define EVENT_RT_MARKER_ALIAS(cmd_name, event_name, flags, ...)                                    \
    EVENT_MARKER_BASE(cmd_name, Dispatch, event_name | flags, __VA_ARGS__);
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdTraceRaysKHR(VkCommandBuffer commandBuffer, const VkStridedDeviceAddressRegionKHR *pRaygenShaderBindingTable,
+sqtt_CmdTraceRaysKHR(VkCommandBuffer commandBuffer,
+                     const VkStridedDeviceAddressRegionKHR *pRaygenShaderBindingTable,
                      const VkStridedDeviceAddressRegionKHR *pMissShaderBindingTable,
                      const VkStridedDeviceAddressRegionKHR *pHitShaderBindingTable,
-                     const VkStridedDeviceAddressRegionKHR *pCallableShaderBindingTable, uint32_t width,
-                     uint32_t height, uint32_t depth)
+                     const VkStridedDeviceAddressRegionKHR *pCallableShaderBindingTable,
+                     uint32_t width, uint32_t height, uint32_t depth)
 {
-   EVENT_RT_MARKER(TraceRaysKHR, EventRayTracingSeparateCompiled, commandBuffer, pRaygenShaderBindingTable,
-                   pMissShaderBindingTable, pHitShaderBindingTable, pCallableShaderBindingTable, width, height, depth);
+   EVENT_RT_MARKER(TraceRaysKHR, EventRayTracingSeparateCompiled, commandBuffer,
+                   pRaygenShaderBindingTable, pMissShaderBindingTable, pHitShaderBindingTable,
+                   pCallableShaderBindingTable, width, height, depth);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -1133,33 +1183,35 @@ sqtt_CmdTraceRaysIndirectKHR(VkCommandBuffer commandBuffer,
                              const VkStridedDeviceAddressRegionKHR *pCallableShaderBindingTable,
                              VkDeviceAddress indirectDeviceAddress)
 {
-   EVENT_RT_MARKER(TraceRaysIndirectKHR, EventRayTracingSeparateCompiled, commandBuffer, pRaygenShaderBindingTable,
-                   pMissShaderBindingTable, pHitShaderBindingTable, pCallableShaderBindingTable, indirectDeviceAddress);
+   EVENT_RT_MARKER(TraceRaysIndirectKHR, EventRayTracingSeparateCompiled, commandBuffer,
+                   pRaygenShaderBindingTable, pMissShaderBindingTable, pHitShaderBindingTable,
+                   pCallableShaderBindingTable, indirectDeviceAddress);
 }
 
 VKAPI_ATTR void VKAPI_CALL
 sqtt_CmdTraceRaysIndirect2KHR(VkCommandBuffer commandBuffer, VkDeviceAddress indirectDeviceAddress)
 {
-   EVENT_RT_MARKER_ALIAS(TraceRaysIndirect2KHR, TraceRaysIndirectKHR, EventRayTracingSeparateCompiled, commandBuffer,
-                         indirectDeviceAddress);
+   EVENT_RT_MARKER_ALIAS(TraceRaysIndirect2KHR, TraceRaysIndirectKHR,
+                         EventRayTracingSeparateCompiled, commandBuffer, indirectDeviceAddress);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopyAccelerationStructureInfoKHR *pInfo)
+sqtt_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer,
+                                     const VkCopyAccelerationStructureInfoKHR *pInfo)
 {
    EVENT_RT_MARKER(CopyAccelerationStructureKHR, 0, commandBuffer, pInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdCopyAccelerationStructureToMemoryKHR(VkCommandBuffer commandBuffer,
-                                             const VkCopyAccelerationStructureToMemoryInfoKHR *pInfo)
+sqtt_CmdCopyAccelerationStructureToMemoryKHR(
+   VkCommandBuffer commandBuffer, const VkCopyAccelerationStructureToMemoryInfoKHR *pInfo)
 {
    EVENT_RT_MARKER(CopyAccelerationStructureToMemoryKHR, 0, commandBuffer, pInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdCopyMemoryToAccelerationStructureKHR(VkCommandBuffer commandBuffer,
-                                             const VkCopyMemoryToAccelerationStructureInfoKHR *pInfo)
+sqtt_CmdCopyMemoryToAccelerationStructureKHR(
+   VkCommandBuffer commandBuffer, const VkCopyMemoryToAccelerationStructureInfoKHR *pInfo)
 {
    EVENT_RT_MARKER(CopyMemoryToAccelerationStructureKHR, 0, commandBuffer, pInfo);
 }
@@ -1171,31 +1223,35 @@ sqtt_CmdDrawMeshTasksEXT(VkCommandBuffer commandBuffer, uint32_t x, uint32_t y, 
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawMeshTasksIndirectEXT(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset,
-                                 uint32_t drawCount, uint32_t stride)
+sqtt_CmdDrawMeshTasksIndirectEXT(VkCommandBuffer commandBuffer, VkBuffer buffer,
+                                 VkDeviceSize offset, uint32_t drawCount, uint32_t stride)
 {
    EVENT_MARKER(DrawMeshTasksIndirectEXT, commandBuffer, buffer, offset, drawCount, stride);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawMeshTasksIndirect2EXT(VkCommandBuffer commandBuffer, const VkDrawIndirect2InfoKHR *pInfo)
+sqtt_CmdDrawMeshTasksIndirect2EXT(VkCommandBuffer commandBuffer,
+                                  const VkDrawIndirect2InfoKHR *pInfo)
 {
    EVENT_MARKER_ALIAS(DrawMeshTasksIndirect2EXT, DrawMeshTasksIndirectEXT, commandBuffer, pInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawMeshTasksIndirectCountEXT(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset,
-                                      VkBuffer countBuffer, VkDeviceSize countBufferOffset, uint32_t maxDrawCount,
+sqtt_CmdDrawMeshTasksIndirectCountEXT(VkCommandBuffer commandBuffer, VkBuffer buffer,
+                                      VkDeviceSize offset, VkBuffer countBuffer,
+                                      VkDeviceSize countBufferOffset, uint32_t maxDrawCount,
                                       uint32_t stride)
 {
-   EVENT_MARKER(DrawMeshTasksIndirectCountEXT, commandBuffer, buffer, offset, countBuffer, countBufferOffset,
-                maxDrawCount, stride);
+   EVENT_MARKER(DrawMeshTasksIndirectCountEXT, commandBuffer, buffer, offset, countBuffer,
+                countBufferOffset, maxDrawCount, stride);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDrawMeshTasksIndirectCount2EXT(VkCommandBuffer commandBuffer, const VkDrawIndirectCount2InfoKHR *pInfo)
+sqtt_CmdDrawMeshTasksIndirectCount2EXT(VkCommandBuffer commandBuffer,
+                                       const VkDrawIndirectCount2InfoKHR *pInfo)
 {
-   EVENT_MARKER_ALIAS(DrawMeshTasksIndirectCount2EXT, DrawMeshTasksIndirectCountEXT, commandBuffer, pInfo);
+   EVENT_MARKER_ALIAS(DrawMeshTasksIndirectCount2EXT, DrawMeshTasksIndirectCountEXT, commandBuffer,
+                      pInfo);
 }
 
 #undef EVENT_RT_MARKER_ALIAS
@@ -1205,17 +1261,18 @@ sqtt_CmdDrawMeshTasksIndirectCount2EXT(VkCommandBuffer commandBuffer, const VkDr
 #undef EVENT_MARKER_ALIAS
 #undef EVENT_MARKER_BASE
 
-#define API_MARKER_ALIAS(cmd_name, api_name, ...)                                                                      \
-   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);                                                         \
-   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);                                                    \
-   radv_write_begin_general_api_marker(cmd_buffer, ApiCmd##api_name);                                                  \
-   device->layer_dispatch.rgp.Cmd##cmd_name(__VA_ARGS__);                                                              \
+#define API_MARKER_ALIAS(cmd_name, api_name, ...)                                                  \
+   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);                                     \
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);                                \
+   radv_write_begin_general_api_marker(cmd_buffer, ApiCmd##api_name);                              \
+   device->layer_dispatch.rgp.Cmd##cmd_name(__VA_ARGS__);                                          \
    radv_write_end_general_api_marker(cmd_buffer, ApiCmd##api_name);
 
 #define API_MARKER(cmd_name, ...) API_MARKER_ALIAS(cmd_name, cmd_name, __VA_ARGS__);
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdBindPipeline(VkCommandBuffer commandBuffer, VkPipelineBindPoint pipelineBindPoint, VkPipeline _pipeline)
+sqtt_CmdBindPipeline(VkCommandBuffer commandBuffer, VkPipelineBindPoint pipelineBindPoint,
+                     VkPipeline _pipeline)
 {
    VK_FROM_HANDLE(radv_pipeline, pipeline, _pipeline);
 
@@ -1235,16 +1292,19 @@ sqtt_CmdBindPipeline(VkCommandBuffer commandBuffer, VkPipelineBindPoint pipeline
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdBindDescriptorSets2(VkCommandBuffer commandBuffer, const VkBindDescriptorSetsInfo *pBindDescriptorSetsInfo)
+sqtt_CmdBindDescriptorSets2(VkCommandBuffer commandBuffer,
+                            const VkBindDescriptorSetsInfo *pBindDescriptorSetsInfo)
 {
-   API_MARKER_ALIAS(BindDescriptorSets2, BindDescriptorSets, commandBuffer, pBindDescriptorSetsInfo);
+   API_MARKER_ALIAS(BindDescriptorSets2, BindDescriptorSets, commandBuffer,
+                    pBindDescriptorSetsInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdBindIndexBuffer2(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset, VkDeviceSize size,
-                         VkIndexType indexType)
+sqtt_CmdBindIndexBuffer2(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset,
+                         VkDeviceSize size, VkIndexType indexType)
 {
-   API_MARKER_ALIAS(BindIndexBuffer2, BindIndexBuffer, commandBuffer, buffer, offset, size, indexType);
+   API_MARKER_ALIAS(BindIndexBuffer2, BindIndexBuffer, commandBuffer, buffer, offset, size,
+                    indexType);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -1254,37 +1314,42 @@ sqtt_CmdBindIndexBuffer3KHR(VkCommandBuffer commandBuffer, const VkBindIndexBuff
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdBindVertexBuffers2(VkCommandBuffer commandBuffer, uint32_t firstBinding, uint32_t bindingCount,
-                           const VkBuffer *pBuffers, const VkDeviceSize *pOffsets, const VkDeviceSize *pSizes,
+sqtt_CmdBindVertexBuffers2(VkCommandBuffer commandBuffer, uint32_t firstBinding,
+                           uint32_t bindingCount, const VkBuffer *pBuffers,
+                           const VkDeviceSize *pOffsets, const VkDeviceSize *pSizes,
                            const VkDeviceSize *pStrides)
 {
-   API_MARKER_ALIAS(BindVertexBuffers2, BindVertexBuffers, commandBuffer, firstBinding, bindingCount, pBuffers,
-                    pOffsets, pSizes, pStrides);
+   API_MARKER_ALIAS(BindVertexBuffers2, BindVertexBuffers, commandBuffer, firstBinding,
+                    bindingCount, pBuffers, pOffsets, pSizes, pStrides);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdBindVertexBuffers3KHR(VkCommandBuffer commandBuffer, uint32_t firstBinding, uint32_t bindingCount,
+sqtt_CmdBindVertexBuffers3KHR(VkCommandBuffer commandBuffer, uint32_t firstBinding,
+                              uint32_t bindingCount,
                               const VkBindVertexBuffer3InfoKHR *pBindingInfos)
 {
-   API_MARKER_ALIAS(BindVertexBuffers3KHR, BindVertexBuffers, commandBuffer, firstBinding, bindingCount, pBindingInfos);
+   API_MARKER_ALIAS(BindVertexBuffers3KHR, BindVertexBuffers, commandBuffer, firstBinding,
+                    bindingCount, pBindingInfos);
 }
 
 VKAPI_ATTR void VKAPI_CALL
 sqtt_CmdBeginQueryIndexedEXT(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t query,
                              VkQueryControlFlags flags, uint32_t index)
 {
-   API_MARKER_ALIAS(BeginQueryIndexedEXT, BeginQuery, commandBuffer, queryPool, query, flags, index);
+   API_MARKER_ALIAS(BeginQueryIndexedEXT, BeginQuery, commandBuffer, queryPool, query, flags,
+                    index);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdEndQueryIndexedEXT(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t query, uint32_t index)
+sqtt_CmdEndQueryIndexedEXT(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t query,
+                           uint32_t index)
 {
    API_MARKER_ALIAS(EndQueryIndexedEXT, EndQuery, commandBuffer, queryPool, query, index);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdWriteTimestamp2(VkCommandBuffer commandBuffer, VkPipelineStageFlags2 stage, VkQueryPool queryPool,
-                        uint32_t query)
+sqtt_CmdWriteTimestamp2(VkCommandBuffer commandBuffer, VkPipelineStageFlags2 stage,
+                        VkQueryPool queryPool, uint32_t query)
 {
    API_MARKER_ALIAS(WriteTimestamp2, WriteTimestamp, commandBuffer, stage, queryPool, query);
 }
@@ -1302,13 +1367,15 @@ sqtt_CmdBeginRendering(VkCommandBuffer commandBuffer, const VkRenderingInfo *pRe
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdEndRendering2KHR(VkCommandBuffer commandBuffer, const VkRenderingEndInfoKHR *pRenderingEndInfo)
+sqtt_CmdEndRendering2KHR(VkCommandBuffer commandBuffer,
+                         const VkRenderingEndInfoKHR *pRenderingEndInfo)
 {
    API_MARKER_ALIAS(EndRendering2KHR, EndRenderPass, commandBuffer, pRenderingEndInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdExecuteCommands(VkCommandBuffer commandBuffer, uint32_t commandBufferCount, const VkCommandBuffer *pCmdBuffers)
+sqtt_CmdExecuteCommands(VkCommandBuffer commandBuffer, uint32_t commandBufferCount,
+                        const VkCommandBuffer *pCmdBuffers)
 {
    API_MARKER(ExecuteCommands, commandBuffer, commandBufferCount, pCmdBuffers);
 }
@@ -1361,26 +1428,30 @@ sqtt_CmdSetDepthBounds(VkCommandBuffer commandBuffer, float minDepthBounds, floa
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdSetStencilCompareMask(VkCommandBuffer commandBuffer, VkStencilFaceFlags faceMask, uint32_t compareMask)
+sqtt_CmdSetStencilCompareMask(VkCommandBuffer commandBuffer, VkStencilFaceFlags faceMask,
+                              uint32_t compareMask)
 {
    API_MARKER(SetStencilCompareMask, commandBuffer, faceMask, compareMask);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdSetStencilWriteMask(VkCommandBuffer commandBuffer, VkStencilFaceFlags faceMask, uint32_t writeMask)
+sqtt_CmdSetStencilWriteMask(VkCommandBuffer commandBuffer, VkStencilFaceFlags faceMask,
+                            uint32_t writeMask)
 {
    API_MARKER(SetStencilWriteMask, commandBuffer, faceMask, writeMask);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdSetStencilReference(VkCommandBuffer commandBuffer, VkStencilFaceFlags faceMask, uint32_t reference)
+sqtt_CmdSetStencilReference(VkCommandBuffer commandBuffer, VkStencilFaceFlags faceMask,
+                            uint32_t reference)
 {
    API_MARKER(SetStencilReference, commandBuffer, faceMask, reference);
 }
 
 /* VK_EXT_debug_marker */
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDebugMarkerBeginEXT(VkCommandBuffer commandBuffer, const VkDebugMarkerMarkerInfoEXT *pMarkerInfo)
+sqtt_CmdDebugMarkerBeginEXT(VkCommandBuffer commandBuffer,
+                            const VkDebugMarkerMarkerInfoEXT *pMarkerInfo)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    radv_write_user_event_marker(cmd_buffer, UserEventPush, pMarkerInfo->pMarkerName);
@@ -1394,7 +1465,8 @@ sqtt_CmdDebugMarkerEndEXT(VkCommandBuffer commandBuffer)
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdDebugMarkerInsertEXT(VkCommandBuffer commandBuffer, const VkDebugMarkerMarkerInfoEXT *pMarkerInfo)
+sqtt_CmdDebugMarkerInsertEXT(VkCommandBuffer commandBuffer,
+                             const VkDebugMarkerMarkerInfoEXT *pMarkerInfo)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    radv_write_user_event_marker(cmd_buffer, UserEventTrigger, pMarkerInfo->pMarkerName);
@@ -1408,7 +1480,8 @@ sqtt_DebugMarkerSetObjectTagEXT(VkDevice device, const VkDebugMarkerObjectTagInf
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdBeginDebugUtilsLabelEXT(VkCommandBuffer commandBuffer, const VkDebugUtilsLabelEXT *pLabelInfo)
+sqtt_CmdBeginDebugUtilsLabelEXT(VkCommandBuffer commandBuffer,
+                                const VkDebugUtilsLabelEXT *pLabelInfo)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -1430,7 +1503,8 @@ sqtt_CmdEndDebugUtilsLabelEXT(VkCommandBuffer commandBuffer)
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdInsertDebugUtilsLabelEXT(VkCommandBuffer commandBuffer, const VkDebugUtilsLabelEXT *pLabelInfo)
+sqtt_CmdInsertDebugUtilsLabelEXT(VkCommandBuffer commandBuffer,
+                                 const VkDebugUtilsLabelEXT *pLabelInfo)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -1492,8 +1566,8 @@ radv_fill_code_object_record(struct radv_device *device, struct rgp_shader_data 
    memset(shader_data->rt_shader_name, 0, sizeof(shader_data->rt_shader_name));
    shader_data->hash[0] = (uint64_t)(uintptr_t)shader;
    shader_data->hash[1] = (uint64_t)(uintptr_t)shader >> 32;
-   shader_data->code_size =
-      shader->exec_size; /* Only include executable size so RGP doesn't try to disassemble constant data. */
+   shader_data->code_size = shader->exec_size; /* Only include executable size so RGP doesn't try to
+                                                  disassemble constant data. */
 
    shader_data->code = malloc(shader->code_size);
    if (!shader_data->code)
@@ -1525,7 +1599,8 @@ radv_register_shader(struct radv_device *device, struct radv_shader *shader)
    if (!record)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
-   result = radv_fill_code_object_record(device, &record->shader_data[shader->info.stage], shader, shader->va);
+   result = radv_fill_code_object_record(device, &record->shader_data[shader->info.stage], shader,
+                                         shader->va);
    if (result != VK_SUCCESS) {
       free(record);
       return result;
@@ -1582,7 +1657,8 @@ radv_remove_correlations_locked(struct radv_device *device, uint64_t api_hash)
    }
 
    simple_mtx_lock(&pso_correlation->lock);
-   list_for_each_entry_safe (struct rgp_pso_correlation_record, record, &pso_correlation->record, list) {
+   list_for_each_entry_safe (struct rgp_pso_correlation_record, record, &pso_correlation->record,
+                             list) {
       if (record->api_pso_hash == api_hash) {
          pso_correlation->record_count--;
          list_del(&record->list);
@@ -1594,8 +1670,8 @@ radv_remove_correlations_locked(struct radv_device *device, uint64_t api_hash)
 
 static VkResult
 radv_add_rt_record(struct radv_device *device, struct rgp_code_object *code_object,
-                   struct radv_ray_tracing_pipeline *pipeline, struct radv_shader *shader, uint32_t stack_size,
-                   uint32_t index, uint64_t hash)
+                   struct radv_ray_tracing_pipeline *pipeline, struct radv_shader *shader,
+                   uint32_t stack_size, uint32_t index, uint64_t hash)
 {
    VkResult result;
 
@@ -1636,7 +1712,8 @@ radv_add_rt_record(struct radv_device *device, struct rgp_code_object *code_obje
          snprintf(shader_data->rt_shader_name, sizeof(shader_data->rt_shader_name), "traversal");
          shader_data->is_rt_traversal = true;
       } else {
-         snprintf(shader_data->rt_shader_name, sizeof(shader_data->rt_shader_name), "intersection_%d", index);
+         snprintf(shader_data->rt_shader_name, sizeof(shader_data->rt_shader_name),
+                  "intersection_%d", index);
       }
       break;
    case MESA_SHADER_ANY_HIT:
@@ -1672,22 +1749,23 @@ compute_unique_rt_sha(uint64_t pipeline_hash, unsigned index, unsigned char blak
 }
 
 static VkResult
-radv_register_rt_stage(struct radv_device *device, struct radv_ray_tracing_pipeline *pipeline, uint32_t index,
-                       uint32_t stack_size, struct radv_shader *shader)
+radv_register_rt_stage(struct radv_device *device, struct radv_ray_tracing_pipeline *pipeline,
+                       uint32_t index, uint32_t stack_size, struct radv_shader *shader)
 {
    unsigned char blake3[BLAKE3_KEY_LEN];
    VkResult result;
 
    compute_unique_rt_sha(pipeline->base.base.pipeline_hash, index, blake3);
 
-   result = ac_sqtt_add_pso_correlation(&device->sqtt, *(uint64_t *)blake3, pipeline->base.base.pipeline_hash);
+   result = ac_sqtt_add_pso_correlation(&device->sqtt, *(uint64_t *)blake3,
+                                        pipeline->base.base.pipeline_hash);
    if (!result)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
    result = ac_sqtt_add_code_object_loader_event(&device->sqtt, *(uint64_t *)blake3, shader->va);
    if (!result)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
-   result = radv_add_rt_record(device, &device->sqtt.rgp_code_object, pipeline, shader, stack_size, index,
-                               *(uint64_t *)blake3);
+   result = radv_add_rt_record(device, &device->sqtt.rgp_code_object, pipeline, shader, stack_size,
+                               index, *(uint64_t *)blake3);
    return result;
 }
 
@@ -1768,7 +1846,8 @@ radv_unregister_records(struct radv_device *device, uint64_t hash)
 
    /* Destroy the code object loader record. */
    simple_mtx_lock(&loader_events->lock);
-   list_for_each_entry_safe (struct rgp_loader_events_record, record, &loader_events->record, list) {
+   list_for_each_entry_safe (struct rgp_loader_events_record, record, &loader_events->record,
+                             list) {
       if (record->code_object_hash[0] == hash) {
          loader_events->record_count--;
          list_del(&record->list);
@@ -1795,14 +1874,14 @@ radv_unregister_records(struct radv_device *device, uint64_t hash)
 
 VKAPI_ATTR VkResult VKAPI_CALL
 sqtt_CreateGraphicsPipelines(VkDevice _device, VkPipelineCache pipelineCache, uint32_t count,
-                             const VkGraphicsPipelineCreateInfo *pCreateInfos, const VkAllocationCallbacks *pAllocator,
-                             VkPipeline *pPipelines)
+                             const VkGraphicsPipelineCreateInfo *pCreateInfos,
+                             const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VkResult result;
 
-   result = device->layer_dispatch.rgp.CreateGraphicsPipelines(_device, pipelineCache, count, pCreateInfos, pAllocator,
-                                                               pPipelines);
+   result = device->layer_dispatch.rgp.CreateGraphicsPipelines(
+      _device, pipelineCache, count, pCreateInfos, pAllocator, pPipelines);
    if (result != VK_SUCCESS)
       return result;
 
@@ -1812,7 +1891,8 @@ sqtt_CreateGraphicsPipelines(VkDevice _device, VkPipelineCache pipelineCache, ui
       if (!pipeline)
          continue;
 
-      const VkPipelineCreateFlagBits2 create_flags = vk_graphics_pipeline_create_flags(&pCreateInfos[i]);
+      const VkPipelineCreateFlagBits2 create_flags =
+         vk_graphics_pipeline_create_flags(&pCreateInfos[i]);
       if (create_flags & VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR)
          continue;
 
@@ -1833,14 +1913,14 @@ fail:
 
 VKAPI_ATTR VkResult VKAPI_CALL
 sqtt_CreateComputePipelines(VkDevice _device, VkPipelineCache pipelineCache, uint32_t count,
-                            const VkComputePipelineCreateInfo *pCreateInfos, const VkAllocationCallbacks *pAllocator,
-                            VkPipeline *pPipelines)
+                            const VkComputePipelineCreateInfo *pCreateInfos,
+                            const VkAllocationCallbacks *pAllocator, VkPipeline *pPipelines)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VkResult result;
 
-   result = device->layer_dispatch.rgp.CreateComputePipelines(_device, pipelineCache, count, pCreateInfos, pAllocator,
-                                                              pPipelines);
+   result = device->layer_dispatch.rgp.CreateComputePipelines(_device, pipelineCache, count,
+                                                              pCreateInfos, pAllocator, pPipelines);
    if (result != VK_SUCCESS)
       return result;
 
@@ -1874,8 +1954,8 @@ sqtt_CreateRayTracingPipelinesKHR(VkDevice _device, VkDeferredOperationKHR defer
    VK_FROM_HANDLE(radv_device, device, _device);
    VkResult result;
 
-   result = device->layer_dispatch.rgp.CreateRayTracingPipelinesKHR(_device, deferredOperation, pipelineCache, count,
-                                                                    pCreateInfos, pAllocator, pPipelines);
+   result = device->layer_dispatch.rgp.CreateRayTracingPipelinesKHR(
+      _device, deferredOperation, pipelineCache, count, pCreateInfos, pAllocator, pPipelines);
    if (result != VK_SUCCESS && result != VK_OPERATION_DEFERRED_KHR)
       return result;
 
@@ -1913,7 +1993,8 @@ radv_remove_correlations(struct radv_device *device, uint64_t api_hash)
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_DestroyPipeline(VkDevice _device, VkPipeline _pipeline, const VkAllocationCallbacks *pAllocator)
+sqtt_DestroyPipeline(VkDevice _device, VkPipeline _pipeline,
+                     const VkAllocationCallbacks *pAllocator)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VK_FROM_HANDLE(radv_pipeline, pipeline, _pipeline);
@@ -1923,7 +2004,8 @@ sqtt_DestroyPipeline(VkDevice _device, VkPipeline _pipeline, const VkAllocationC
 
    /* Ray tracing pipelines have multiple records, each with their own hash */
    if (pipeline->type == RADV_PIPELINE_RAY_TRACING) {
-      /* We have one record for each stage, plus one for the traversal shader and one for the prolog */
+      /* We have one record for each stage, plus one for the traversal shader and one for the prolog
+       */
       uint32_t record_count = radv_pipeline_to_ray_tracing(pipeline)->stage_count + 2;
       unsigned char blake3[BLAKE3_KEY_LEN];
       for (uint32_t i = 0; i < record_count; ++i) {
@@ -2014,11 +2096,13 @@ radv_sqtt_unregister_shader_part(struct radv_device *device, struct radv_shader_
 }
 
 void
-radv_describe_bind_shader_part(struct radv_cmd_buffer *cmd_buffer, const struct radv_shader_part *shader_part)
+radv_describe_bind_shader_part(struct radv_cmd_buffer *cmd_buffer,
+                               const struct radv_shader_part *shader_part)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_graphics_pipeline *pipeline = cmd_buffer->state.graphics_pipeline;
-   const uint64_t api_hash = pipeline ? pipeline->base.pipeline_hash : cmd_buffer->sqtt_gfx_api_hash;
+   const uint64_t api_hash =
+      pipeline ? pipeline->base.pipeline_hash : cmd_buffer->sqtt_gfx_api_hash;
 
    if (!api_hash)
       return;
@@ -2090,13 +2174,15 @@ radv_unregister_shader_object(struct radv_device *device, struct radv_shader_obj
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-sqtt_CreateShadersEXT(VkDevice _device, uint32_t createInfoCount, const VkShaderCreateInfoEXT *pCreateInfos,
+sqtt_CreateShadersEXT(VkDevice _device, uint32_t createInfoCount,
+                      const VkShaderCreateInfoEXT *pCreateInfos,
                       const VkAllocationCallbacks *pAllocator, VkShaderEXT *pShaders)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VkResult result;
 
-   result = device->layer_dispatch.rgp.CreateShadersEXT(_device, createInfoCount, pCreateInfos, pAllocator, pShaders);
+   result = device->layer_dispatch.rgp.CreateShadersEXT(_device, createInfoCount, pCreateInfos,
+                                                        pAllocator, pShaders);
    if (result != VK_SUCCESS)
       return result;
 
@@ -2175,8 +2261,8 @@ radv_describe_shaders_bind(struct radv_cmd_buffer *cmd_buffer, uint32_t stageCou
       }
       _mesa_blake3_final(&ctx, blake3);
 
-      radv_write_bind_pipeline_marker(cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, *(uint64_t *)blake3,
-                                      RADV_SQTT_USERDATA_MAIN_CS);
+      radv_write_bind_pipeline_marker(cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                      *(uint64_t *)blake3, RADV_SQTT_USERDATA_MAIN_CS);
 
       if (shader_obj)
          radv_add_shader_obj_correlations(device, *(uint64_t *)blake3, shader_obj);
@@ -2195,25 +2281,26 @@ radv_describe_shaders_bind(struct radv_cmd_buffer *cmd_buffer, uint32_t stageCou
       /* Store the hash of the bound graphics shader objects. */
       cmd_buffer->sqtt_gfx_api_hash = *(uint64_t *)blake3;
 
-      radv_write_bind_pipeline_marker(cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, *(uint64_t *)blake3,
-                                      RADV_SQTT_USERDATA_MAIN_CS);
+      radv_write_bind_pipeline_marker(cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                      *(uint64_t *)blake3, RADV_SQTT_USERDATA_MAIN_CS);
 
       /* VS prologs and PS epilogs are correlated when they are emitted. */
       radv_foreach_stage (s, RADV_GRAPHICS_STAGE_BITS) {
          if (cmd_buffer->state.shader_objs[s])
-            radv_add_shader_obj_correlations(device, *(uint64_t *)blake3, cmd_buffer->state.shader_objs[s]);
+            radv_add_shader_obj_correlations(device, *(uint64_t *)blake3,
+                                             cmd_buffer->state.shader_objs[s]);
       }
 
       if (cmd_buffer->state.shader_objs[MESA_SHADER_TASK]) {
-         radv_write_bind_pipeline_marker(cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, *(uint64_t *)blake3,
-                                         RADV_SQTT_USERDATA_GANG_CS);
+         radv_write_bind_pipeline_marker(cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE,
+                                         *(uint64_t *)blake3, RADV_SQTT_USERDATA_GANG_CS);
       }
    }
 }
 
 VKAPI_ATTR void VKAPI_CALL
-sqtt_CmdBindShadersEXT(VkCommandBuffer commandBuffer, uint32_t stageCount, const VkShaderStageFlagBits *pStages,
-                       const VkShaderEXT *pShaders)
+sqtt_CmdBindShadersEXT(VkCommandBuffer commandBuffer, uint32_t stageCount,
+                       const VkShaderStageFlagBits *pStages, const VkShaderEXT *pShaders)
 {
    API_MARKER_ALIAS(BindShadersEXT, BindPipeline, commandBuffer, stageCount, pStages, pShaders);
 

@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "ac_gpu_info.h"
 #include "ac_nir.h"
 #include "ac_nir_helpers.h"
-#include "ac_gpu_info.h"
 
 #include "nir_builder.h"
 
@@ -72,7 +72,8 @@ load_subgroup_id_lowered(lower_intrinsics_to_args_state *s, nir_builder *b)
           *    subgroup_id = (rel_patch_id * tcs_out_vertices + invocation_id) / wave_size;
           * Use the values from any invocation because the result should be the same for all.
           */
-         nir_def *sgpr_rel_ids = nir_read_first_invocation(b, ac_nir_load_arg(b, s->args, s->args->tcs_rel_ids));
+         nir_def *sgpr_rel_ids =
+            nir_read_first_invocation(b, ac_nir_load_arg(b, s->args, s->args->tcs_rel_ids));
          nir_def *sgpr_rel_patch_id = nir_ubfe_imm(b, sgpr_rel_ids, 0, 8);
          nir_def *sgpr_local_invocation_index = sgpr_rel_patch_id;
 
@@ -80,7 +81,8 @@ load_subgroup_id_lowered(lower_intrinsics_to_args_state *s, nir_builder *b)
           * always in the same subgroup.
           */
          if (b->shader->info.tess.tcs_vertices_out > 1) {
-            nir_def *sgpr_patch_start = nir_imul_imm(b, sgpr_rel_patch_id, b->shader->info.tess.tcs_vertices_out);
+            nir_def *sgpr_patch_start =
+               nir_imul_imm(b, sgpr_rel_patch_id, b->shader->info.tess.tcs_vertices_out);
 
             if (util_is_power_of_two_nonzero(b->shader->info.tess.tcs_vertices_out)) {
                sgpr_local_invocation_index = sgpr_patch_start;
@@ -112,7 +114,8 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
    switch (intrin->intrinsic) {
    case nir_intrinsic_load_subgroup_id:
       /* LLVM uses an intrinsic to get this on gfx12. */
-      if (s->options->gfx_level >= GFX12 && s->options->hw_stage == AC_HW_COMPUTE_SHADER && s->options->use_llvm)
+      if (s->options->gfx_level >= GFX12 && s->options->hw_stage == AC_HW_COMPUTE_SHADER &&
+          s->options->use_llvm)
          return false;
 
       replacement = load_subgroup_id_lowered(s, b);
@@ -156,9 +159,8 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
 
             if (s->args->workgroup_ids[1].used || s->args->workgroup_ids[2].used) {
                unsigned ttmp7_upper_bound = s->args->workgroup_ids[2].used ? 0 : 0xffff;
-               nir_def *ttmp7 =
-                  nir_load_ttmp_register_amd(b, .base = 7,
-                                             .arg_upper_bound_u32_amd = ttmp7_upper_bound);
+               nir_def *ttmp7 = nir_load_ttmp_register_amd(
+                  b, .base = 7, .arg_upper_bound_u32_amd = ttmp7_upper_bound);
 
                if (s->args->workgroup_ids[1].used) {
                   if (s->args->workgroup_ids[2].used)
@@ -213,14 +215,15 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       nir_def *vec[3];
 
       for (unsigned i = 0; i < 3; i++) {
-         bool has_chan = b->shader->info.workgroup_size_variable ||
-                         b->shader->info.workgroup_size[i] > 1;
+         bool has_chan =
+            b->shader->info.workgroup_size_variable || b->shader->info.workgroup_size[i] > 1;
          /* Extract as few bits possible - we want the constant to be an inline constant
           * instead of a literal.
           */
-         num_bits[i] = !has_chan ? 0 :
-                       b->shader->info.workgroup_size_variable ?
-                                   10 : util_logbase2_ceil(b->shader->info.workgroup_size[i]);
+         num_bits[i] = !has_chan ? 0
+                       : b->shader->info.workgroup_size_variable
+                          ? 10
+                          : util_logbase2_ceil(b->shader->info.workgroup_size[i]);
       }
 
       if (s->args->local_invocation_ids_packed.used) {
@@ -240,14 +243,15 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
 
          nir_def *ids_packed =
             ac_nir_load_arg_upper_bound(b, s->args, s->args->local_invocation_ids_packed,
-                                        b->shader->info.workgroup_size_variable ?
-                                           0 : ((b->shader->info.workgroup_size[0] - 1) |
-                                                ((b->shader->info.workgroup_size[1] - 1) << 10) |
-                                                ((b->shader->info.workgroup_size[2] - 1) << 20)));
+                                        b->shader->info.workgroup_size_variable
+                                           ? 0
+                                           : ((b->shader->info.workgroup_size[0] - 1) |
+                                              ((b->shader->info.workgroup_size[1] - 1) << 10) |
+                                              ((b->shader->info.workgroup_size[2] - 1) << 20)));
 
          for (unsigned i = 0; i < 3; i++) {
-            vec[i] = !num_bits[i] ? nir_imm_int(b, 0) :
-                                    ac_nir_unpack_value(b,  ids_packed, i * 10, extract_bits[i]);
+            vec[i] = !num_bits[i] ? nir_imm_int(b, 0)
+                                  : ac_nir_unpack_value(b, ids_packed, i * 10, extract_bits[i]);
          }
       } else {
          const struct ac_arg ids[] = {
@@ -257,10 +261,11 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
          };
 
          for (unsigned i = 0; i < 3; i++) {
-            unsigned max = b->shader->info.workgroup_size_variable ?
-                              1023 : (b->shader->info.workgroup_size[i] - 1);
-            vec[i] = !num_bits[i] ? nir_imm_int(b, 0) :
-                                    ac_nir_load_arg_upper_bound(b, s->args, ids[i], max);
+            unsigned max = b->shader->info.workgroup_size_variable
+                              ? 1023
+                              : (b->shader->info.workgroup_size[i] - 1);
+            vec[i] = !num_bits[i] ? nir_imm_int(b, 0)
+                                  : ac_nir_load_arg_upper_bound(b, s->args, ids[i], max);
          }
       }
       replacement = nir_vec(b, vec, 3);
@@ -308,7 +313,8 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       replacement = ac_nir_load_arg(b, s->args, s->args->streamout_write_index);
       break;
    case nir_intrinsic_load_streamout_offset_amd:
-      replacement = ac_nir_load_arg(b, s->args, s->args->streamout_offset[nir_intrinsic_base(intrin)]);
+      replacement =
+         ac_nir_load_arg(b, s->args, s->args->streamout_offset[nir_intrinsic_base(intrin)]);
       break;
    case nir_intrinsic_load_ring_attr_offset_amd: {
       nir_def *ring_attr_offset = ac_nir_load_arg(b, s->args, s->args->gs_attr_offset);
@@ -332,7 +338,8 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       replacement = ac_nir_load_arg(b, s->args, s->args->draw_id);
       break;
    case nir_intrinsic_load_view_index:
-      replacement = ac_nir_load_arg_upper_bound(b, s->args, s->args->view_index, AC_MULTIVIEW_MAX_VIEWS - 1);
+      replacement =
+         ac_nir_load_arg_upper_bound(b, s->args, s->args->view_index, AC_MULTIVIEW_MAX_VIEWS - 1);
       break;
    case nir_intrinsic_load_invocation_id:
       if (b->shader->info.stage == MESA_SHADER_TESS_CTRL) {
@@ -374,8 +381,8 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       replacement = ac_nir_load_arg(b, s->args, s->args->front_face);
       break;
    case nir_intrinsic_load_layer_id:
-      replacement = ac_nir_unpack_arg(b, s->args, s->args->ancillary,
-                                      16, s->options->gfx_level >= GFX12 ? 14 : 13);
+      replacement = ac_nir_unpack_arg(b, s->args, s->args->ancillary, 16,
+                                      s->options->gfx_level >= GFX12 ? 14 : 13);
       break;
    case nir_intrinsic_load_barycentric_optimize_amd: {
       nir_def *prim_mask = ac_nir_load_arg(b, s->args, s->args->prim_mask);
@@ -447,8 +454,8 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
                 * to optimize some multiplications (in address calculations) so that
                 * constant additions can be added to the const offset in memory load instructions.
                 */
-               nir_intrinsic_set_arg_upper_bound_u32_amd(nir_def_as_intrinsic(replacement),
-                                                         2048 / b->shader->info.tess.tcs_vertices_out);
+               nir_intrinsic_set_arg_upper_bound_u32_amd(
+                  nir_def_as_intrinsic(replacement), 2048 / b->shader->info.tess.tcs_vertices_out);
             }
          }
       } else {
@@ -461,8 +468,8 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       } else if (b->shader->info.stage == MESA_SHADER_TESS_CTRL) {
          replacement = ac_nir_load_arg(b, s->args, s->args->tcs_patch_id);
       } else if (b->shader->info.stage == MESA_SHADER_TESS_EVAL) {
-         replacement = s->tes_patch_id ? s->tes_patch_id :
-                                         ac_nir_load_arg(b, s->args, s->args->tes_patch_id);
+         replacement =
+            s->tes_patch_id ? s->tes_patch_id : ac_nir_load_arg(b, s->args, s->args->tes_patch_id);
       } else if (b->shader->info.stage == MESA_SHADER_VERTEX) {
          if (s->options->hw_stage == AC_HW_VERTEX_SHADER)
             replacement = ac_nir_load_arg(b, s->args, s->args->vs_prim_id); /* legacy */
@@ -488,26 +495,32 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
    case nir_intrinsic_load_local_invocation_index:
       /* GFX11 HS has subgroup_id, so use it instead of vs_rel_patch_id. */
       if (s->options->gfx_level < GFX11 && b->shader->info.stage == MESA_SHADER_VERTEX &&
-          (s->options->hw_stage == AC_HW_LOCAL_SHADER || s->options->hw_stage == AC_HW_HULL_SHADER)) {
+          (s->options->hw_stage == AC_HW_LOCAL_SHADER ||
+           s->options->hw_stage == AC_HW_HULL_SHADER)) {
          if (!s->vs_rel_patch_id) {
-            s->vs_rel_patch_id = preload_arg(s, b->impl, s->args->vs_rel_patch_id,
-                                             s->args->tcs_rel_ids, 255);
+            s->vs_rel_patch_id =
+               preload_arg(s, b->impl, s->args->vs_rel_patch_id, s->args->tcs_rel_ids, 255);
          }
          replacement = s->vs_rel_patch_id;
       } else if (s->options->workgroup_size <= s->options->wave_size) {
          /* Just a subgroup invocation ID. */
-         replacement = nir_mbcnt_amd(b, nir_imm_intN_t(b, ~0ull, s->options->wave_size), nir_imm_int(b, 0));
-      } else if (s->options->gfx_level < GFX12 && s->options->hw_stage == AC_HW_COMPUTE_SHADER && s->options->wave_size == 64) {
+         replacement =
+            nir_mbcnt_amd(b, nir_imm_intN_t(b, ~0ull, s->options->wave_size), nir_imm_int(b, 0));
+      } else if (s->options->gfx_level < GFX12 && s->options->hw_stage == AC_HW_COMPUTE_SHADER &&
+                 s->options->wave_size == 64) {
          /* After the AND the bits are already multiplied by 64 (left shifted by 6) so we can just
           * feed that to mbcnt. (GFX12 doesn't have tg_size)
           */
-         nir_def *wave_id_mul_64 = nir_iand_imm(b, ac_nir_load_arg_at_offset(b, s->args, s->args->tg_size, 0, true), 0xfc0);
-         replacement = nir_mbcnt_amd(b, nir_imm_intN_t(b, ~0ull, s->options->wave_size), wave_id_mul_64);
+         nir_def *wave_id_mul_64 = nir_iand_imm(
+            b, ac_nir_load_arg_at_offset(b, s->args, s->args->tg_size, 0, true), 0xfc0);
+         replacement =
+            nir_mbcnt_amd(b, nir_imm_intN_t(b, ~0ull, s->options->wave_size), wave_id_mul_64);
       } else {
          nir_def *subgroup_id;
 
          /* LLVM uses an intrinsic to get this on gfx12. */
-         if (s->options->gfx_level >= GFX12 && s->options->hw_stage == AC_HW_COMPUTE_SHADER && s->options->use_llvm) {
+         if (s->options->gfx_level >= GFX12 && s->options->hw_stage == AC_HW_COMPUTE_SHADER &&
+             s->options->use_llvm) {
             subgroup_id = nir_load_subgroup_id(b);
          } else {
             subgroup_id = load_subgroup_id_lowered(s, b);
@@ -518,7 +531,8 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       }
       break;
    case nir_intrinsic_load_subgroup_invocation:
-      replacement = nir_mbcnt_amd(b, nir_imm_intN_t(b, ~0ull, s->options->wave_size), nir_imm_int(b, 0));
+      replacement =
+         nir_mbcnt_amd(b, nir_imm_intN_t(b, ~0ull, s->options->wave_size), nir_imm_int(b, 0));
       break;
    case nir_intrinsic_load_task_ring_entry_amd:
       replacement = ac_nir_load_arg(b, s->args, s->args->task_ring_entry);
@@ -548,6 +562,6 @@ ac_nir_lower_intrinsics_to_args(nir_shader *shader, const struct ac_shader_args 
       .options = options,
    };
 
-   return nir_shader_intrinsics_pass(shader, lower_intrinsic_to_arg,
-                                     nir_metadata_control_flow, &state);
+   return nir_shader_intrinsics_pass(shader, lower_intrinsic_to_arg, nir_metadata_control_flow,
+                                     &state);
 }

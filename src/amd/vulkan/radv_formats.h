@@ -53,7 +53,8 @@ vk_format_get_first_non_void_channel(VkFormat format)
 }
 
 static inline enum pipe_swizzle
-radv_swizzle_conv(VkComponentSwizzle component, const unsigned char chan[4], VkComponentSwizzle vk_swiz)
+radv_swizzle_conv(VkComponentSwizzle component, const unsigned char chan[4],
+                  VkComponentSwizzle vk_swiz)
 {
    if (vk_swiz == VK_COMPONENT_SWIZZLE_IDENTITY)
       vk_swiz = component;
@@ -73,7 +74,8 @@ radv_swizzle_conv(VkComponentSwizzle component, const unsigned char chan[4], VkC
 }
 
 static inline void
-vk_format_compose_swizzles(const VkComponentMapping *mapping, const unsigned char swz[4], enum pipe_swizzle dst[4])
+vk_format_compose_swizzles(const VkComponentMapping *mapping, const unsigned char swz[4],
+                           enum pipe_swizzle dst[4])
 {
    dst[0] = radv_swizzle_conv(VK_COMPONENT_SWIZZLE_R, swz, mapping->r);
    dst[1] = radv_swizzle_conv(VK_COMPONENT_SWIZZLE_G, swz, mapping->g);
@@ -136,16 +138,20 @@ vk_format_no_srgb(VkFormat format)
 
 struct radv_physical_device;
 
-uint32_t radv_translate_buffer_numformat(const struct util_format_description *desc, int first_non_void);
+uint32_t radv_translate_buffer_numformat(const struct util_format_description *desc,
+                                         int first_non_void);
 
 uint32_t radv_translate_tex_dataformat(const struct radv_physical_device *pdev,
-                                       const struct util_format_description *desc, int first_non_void);
+                                       const struct util_format_description *desc,
+                                       int first_non_void);
 
-uint32_t radv_translate_tex_numformat(const struct util_format_description *desc, int first_non_void);
+uint32_t radv_translate_tex_numformat(const struct util_format_description *desc,
+                                      int first_non_void);
 
 bool radv_is_atomic_format_supported(VkFormat format);
 
-bool radv_is_storage_image_format_supported(const struct radv_physical_device *dev, VkFormat format);
+bool radv_is_storage_image_format_supported(const struct radv_physical_device *dev,
+                                            VkFormat format);
 
 bool radv_is_buffer_format_supported(VkFormat format, bool *scaled);
 
@@ -153,11 +159,13 @@ bool radv_is_colorbuffer_format_supported(const struct radv_physical_device *pde
 
 bool radv_is_format_emulated(const struct radv_physical_device *pdev, VkFormat format);
 
-bool radv_format_pack_clear_color(VkFormat format, uint32_t clear_vals[2], VkClearColorValue *value);
+bool radv_format_pack_clear_color(VkFormat format, uint32_t clear_vals[2],
+                                  VkClearColorValue *value);
 
 bool radv_dcc_formats_compatible(enum amd_gfx_level gfx_level, VkFormat format1, VkFormat format2,
                                  bool *sign_reinterpret);
 
-bool radv_dcc_formats_sign_compatible(enum amd_gfx_level gfx_level, VkFormat format1, VkFormat format2);
+bool radv_dcc_formats_sign_compatible(enum amd_gfx_level gfx_level, VkFormat format1,
+                                      VkFormat format2);
 
 #endif /* RADV_FORMATS_H */

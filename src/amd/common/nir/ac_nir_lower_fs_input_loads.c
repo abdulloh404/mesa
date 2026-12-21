@@ -9,8 +9,8 @@
  * to M0.lds_offset as follows: M0.lds_offset += io_offset * attr_stride;
  */
 
-#include "nir_builder.h"
 #include "ac_nir.h"
+#include "nir_builder.h"
 
 static bool
 lower_intr(nir_builder *b, nir_intrinsic_instr *intr, void *data)
@@ -52,8 +52,8 @@ lower_intr(nir_builder *b, nir_intrinsic_instr *intr, void *data)
       nir_def *rel_lds_offset = nir_imul(b, attr_stride, nir_mov_scalar(b, s));
       nir_def *lds_offset = nir_iadd(b, nir_iand_imm(b, prim_mask, 0xffff), rel_lds_offset);
 
-      prim_mask = nir_ior(b, nir_iand_imm(b, prim_mask, 0xffff0000),
-                          nir_iand_imm(b, lds_offset, 0xffff));
+      prim_mask =
+         nir_ior(b, nir_iand_imm(b, prim_mask, 0xffff0000), nir_iand_imm(b, lds_offset, 0xffff));
    } else {
       /* Fold the offset manually instead of requiring nir_opt_constant_folding. */
       slot += nir_scalar_as_uint(s);
@@ -63,20 +63,18 @@ lower_intr(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 
    /* Change the intrinsics to AMD. */
    if (intr->intrinsic == nir_intrinsic_load_interpolated_input) {
-      nir_def *value =
-         nir_load_interpolated_input_amd(b, intr->def.bit_size, intr->src[0].ssa, prim_mask,
-                                         .ps_input_info_amd.slot = slot,
-                                         .ps_input_info_amd.component = nir_intrinsic_component(intr),
-                                         .ps_input_info_amd.high_16bits =
-                                            nir_intrinsic_io_semantics(intr).high_16bits);
+      nir_def *value = nir_load_interpolated_input_amd(
+         b, intr->def.bit_size, intr->src[0].ssa, prim_mask, .ps_input_info_amd.slot = slot,
+         .ps_input_info_amd.component = nir_intrinsic_component(intr),
+         .ps_input_info_amd.high_16bits = nir_intrinsic_io_semantics(intr).high_16bits);
       nir_def_replace(&intr->def, value);
    } else {
-      unsigned vertex_index = intr->intrinsic == nir_intrinsic_load_input_vertex ?
-                                 nir_src_as_uint(intr->src[0]) : 0;
-      nir_def *value = nir_load_input_vertex_amd(b, prim_mask,
-                                                 .ps_input_info_amd.slot = slot,
-                                                 .ps_input_info_amd.component = nir_intrinsic_component(intr),
-                                                 .ps_input_info_amd.vertex_index = vertex_index);
+      unsigned vertex_index =
+         intr->intrinsic == nir_intrinsic_load_input_vertex ? nir_src_as_uint(intr->src[0]) : 0;
+      nir_def *value =
+         nir_load_input_vertex_amd(b, prim_mask, .ps_input_info_amd.slot = slot,
+                                   .ps_input_info_amd.component = nir_intrinsic_component(intr),
+                                   .ps_input_info_amd.vertex_index = vertex_index);
       if (intr->def.bit_size == 16) {
          value = nir_channel(b, nir_unpack_32_2x16(b, value),
                              nir_intrinsic_io_semantics(intr).high_16bits);
@@ -91,5 +89,5 @@ lower_intr(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 bool
 ac_nir_lower_fs_input_loads(nir_shader *nir, const struct ac_shader_args *args)
 {
-   return nir_shader_intrinsics_pass(nir, lower_intr, nir_metadata_control_flow, (void*)args);
+   return nir_shader_intrinsics_pass(nir, lower_intr, nir_metadata_control_flow, (void *)args);
 }

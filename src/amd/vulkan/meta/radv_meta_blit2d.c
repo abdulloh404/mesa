@@ -21,25 +21,28 @@ enum blit2d_src_type {
    BLIT2D_NUM_SRC_TYPES,
 };
 
-static VkResult get_color_pipeline(struct radv_device *device, enum blit2d_src_type src_type, VkFormat format,
-                                   uint32_t src_log2_samples, uint32_t dst_log2_samples, VkPipeline *pipeline_out,
+static VkResult get_color_pipeline(struct radv_device *device, enum blit2d_src_type src_type,
+                                   VkFormat format, uint32_t src_log2_samples,
+                                   uint32_t dst_log2_samples, VkPipeline *pipeline_out,
                                    VkPipelineLayout *layout_out);
 
 static VkResult get_depth_only_pipeline(struct radv_device *device, enum blit2d_src_type src_type,
-                                        uint32_t src_log2_samples, uint32_t dst_log2_samples, VkPipeline *pipeline_out,
-                                        VkPipelineLayout *layout_out);
+                                        uint32_t src_log2_samples, uint32_t dst_log2_samples,
+                                        VkPipeline *pipeline_out, VkPipelineLayout *layout_out);
 
 static VkResult get_stencil_only_pipeline(struct radv_device *device, enum blit2d_src_type src_type,
                                           uint32_t src_log2_samples, uint32_t dst_log2_samples,
                                           VkPipeline *pipeline_out, VkPipelineLayout *layout_out);
 
-static VkResult get_depth_stencil_pipeline(struct radv_device *device, enum blit2d_src_type src_type,
-                                           uint32_t src_log2_samples, uint32_t dst_log2_samples,
-                                           VkPipeline *pipeline_out, VkPipelineLayout *layout_out);
+static VkResult get_depth_stencil_pipeline(struct radv_device *device,
+                                           enum blit2d_src_type src_type, uint32_t src_log2_samples,
+                                           uint32_t dst_log2_samples, VkPipeline *pipeline_out,
+                                           VkPipelineLayout *layout_out);
 
 static void
-create_iview(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_surf *surf, struct radv_image_view *iview,
-             VkFormat depth_format, VkImageAspectFlagBits aspects, bool is_dst)
+create_iview(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_surf *surf,
+             struct radv_image_view *iview, VkFormat depth_format, VkImageAspectFlagBits aspects,
+             bool is_dst)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    VkImageUsageFlags2KHR usage;
@@ -62,26 +65,29 @@ create_iview(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_surf *s
       .usage = usage,
    };
 
-   radv_image_view_init(iview, device,
-                        &(VkImageViewCreateInfo){
-                           .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-                           .pNext = &iview_usage_info,
-                           .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
-                           .image = radv_image_to_handle(surf->image),
-                           .viewType = radv_meta_get_view_type(surf->image, is_dst),
-                           .format = format,
-                           .subresourceRange = {.aspectMask = aspects,
-                                                .baseMipLevel = surf->level,
-                                                .levelCount = 1,
-                                                .baseArrayLayer = surf->layer,
-                                                .layerCount = 1},
-                        },
-                        &(struct radv_image_view_extra_create_info){.disable_dcc_mrt = surf->disable_compression});
+   radv_image_view_init(
+      iview, device,
+      &(VkImageViewCreateInfo){
+         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+         .pNext = &iview_usage_info,
+         .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
+         .image = radv_image_to_handle(surf->image),
+         .viewType = radv_meta_get_view_type(surf->image, is_dst),
+         .format = format,
+         .subresourceRange = {.aspectMask = aspects,
+                              .baseMipLevel = surf->level,
+                              .levelCount = 1,
+                              .baseArrayLayer = surf->layer,
+                              .layerCount = 1},
+      },
+      &(struct radv_image_view_extra_create_info){.disable_dcc_mrt = surf->disable_compression});
 }
 
 void
-radv_gfx_copy_memory_to_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_buffer *src,
-                              struct radv_meta_blit2d_surf *dst, const VkOffset3D *offset, const VkExtent3D *extent)
+radv_gfx_copy_memory_to_image(struct radv_cmd_buffer *cmd_buffer,
+                              struct radv_meta_blit2d_buffer *src,
+                              struct radv_meta_blit2d_surf *dst, const VkOffset3D *offset,
+                              const VkExtent3D *extent)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const enum blit2d_src_type src_type = BLIT2D_SRC_TYPE_BUFFER;
@@ -89,7 +95,8 @@ radv_gfx_copy_memory_to_image(struct radv_cmd_buffer *cmd_buffer, struct radv_me
    VkPipeline pipeline;
    VkResult result;
 
-   radv_meta_set_viewport_and_scissor(cmd_buffer, offset->x, offset->y, extent->width, extent->height);
+   radv_meta_set_viewport_and_scissor(cmd_buffer, offset->x, offset->y, extent->width,
+                                      extent->height);
 
    assert(src->format == dst->format);
    VkFormat format = src->format;
@@ -122,8 +129,10 @@ radv_gfx_copy_memory_to_image(struct radv_cmd_buffer *cmd_buffer, struct radv_me
       .layerCount = 1,
    };
 
-   if (dst->aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT || dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_0_BIT ||
-       dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_1_BIT || dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_2_BIT) {
+   if (dst->aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT ||
+       dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_0_BIT ||
+       dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_1_BIT ||
+       dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_2_BIT) {
       result = get_color_pipeline(device, src_type, format, 0, 0, &pipeline, &layout);
       if (result != VK_SUCCESS) {
          vk_command_buffer_set_error(&cmd_buffer->vk, result);
@@ -165,8 +174,8 @@ radv_gfx_copy_memory_to_image(struct radv_cmd_buffer *cmd_buffer, struct radv_me
       extent->height,
    };
 
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(vertex_push_constants),
-                            vertex_push_constants);
+   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
+                            sizeof(vertex_push_constants), vertex_push_constants);
 
    radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 16, 4, &src->pitch);
 
@@ -200,8 +209,8 @@ fail:
 
 void
 radv_gfx_copy_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_surf *src,
-                    struct radv_meta_blit2d_surf *dst, const VkOffset3D *src_offset, const VkOffset3D *dst_offset,
-                    const VkExtent3D *extent)
+                    struct radv_meta_blit2d_surf *dst, const VkOffset3D *src_offset,
+                    const VkOffset3D *dst_offset, const VkExtent3D *extent)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const bool use_3d = src->image->vk.image_type == VK_IMAGE_TYPE_3D;
@@ -212,7 +221,8 @@ radv_gfx_copy_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_
    VkPipeline pipeline;
    VkResult result;
 
-   radv_meta_set_viewport_and_scissor(cmd_buffer, dst_offset->x, dst_offset->y, extent->width, extent->height);
+   radv_meta_set_viewport_and_scissor(cmd_buffer, dst_offset->x, dst_offset->y, extent->width,
+                                      extent->height);
 
    VkFormat src_format = src->format;
    VkFormat dst_format = dst->format;
@@ -228,10 +238,12 @@ radv_gfx_copy_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_
    }
 
    /* Adjust the formats for color to depth/stencil image copies. */
-   if (vk_format_is_color(src->image->vk.format) && vk_format_is_depth_or_stencil(dst->image->vk.format)) {
+   if (vk_format_is_color(src->image->vk.format) &&
+       vk_format_is_depth_or_stencil(dst->image->vk.format)) {
       assert(src->aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT);
       src_format = src->format;
-   } else if (vk_format_is_depth_or_stencil(src->image->vk.format) && vk_format_is_color(dst->image->vk.format)) {
+   } else if (vk_format_is_depth_or_stencil(src->image->vk.format) &&
+              vk_format_is_color(dst->image->vk.format)) {
       if (src->aspect_mask == VK_IMAGE_ASPECT_STENCIL_BIT) {
          src_format = vk_format_stencil_only(src->image->vk.format);
       } else {
@@ -262,9 +274,12 @@ radv_gfx_copy_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_
       .layerCount = 1,
    };
 
-   if (dst->aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT || dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_0_BIT ||
-       dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_1_BIT || dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_2_BIT) {
-      result = get_color_pipeline(device, src_type, dst_format, src_log2_samples, dst_log2_samples, &pipeline, &layout);
+   if (dst->aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT ||
+       dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_0_BIT ||
+       dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_1_BIT ||
+       dst->aspect_mask == VK_IMAGE_ASPECT_PLANE_2_BIT) {
+      result = get_color_pipeline(device, src_type, dst_format, src_log2_samples, dst_log2_samples,
+                                  &pipeline, &layout);
       if (result != VK_SUCCESS) {
          vk_command_buffer_set_error(&cmd_buffer->vk, result);
          goto fail_pipeline;
@@ -275,7 +290,8 @@ radv_gfx_copy_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_
 
       radv_meta_bind_graphics_pipeline(cmd_buffer, pipeline);
    } else if (dst->aspect_mask == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
-      result = get_depth_stencil_pipeline(device, src_type, src_log2_samples, dst_log2_samples, &pipeline, &layout);
+      result = get_depth_stencil_pipeline(device, src_type, src_log2_samples, dst_log2_samples,
+                                          &pipeline, &layout);
       if (result != VK_SUCCESS) {
          vk_command_buffer_set_error(&cmd_buffer->vk, result);
          goto fail_pipeline;
@@ -286,7 +302,8 @@ radv_gfx_copy_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_
 
       radv_meta_bind_graphics_pipeline(cmd_buffer, pipeline);
    } else if (dst->aspect_mask == VK_IMAGE_ASPECT_DEPTH_BIT) {
-      result = get_depth_only_pipeline(device, src_type, src_log2_samples, dst_log2_samples, &pipeline, &layout);
+      result = get_depth_only_pipeline(device, src_type, src_log2_samples, dst_log2_samples,
+                                       &pipeline, &layout);
       if (result != VK_SUCCESS) {
          vk_command_buffer_set_error(&cmd_buffer->vk, result);
          goto fail_pipeline;
@@ -296,7 +313,8 @@ radv_gfx_copy_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_
 
       radv_meta_bind_graphics_pipeline(cmd_buffer, pipeline);
    } else if (dst->aspect_mask == VK_IMAGE_ASPECT_STENCIL_BIT) {
-      result = get_stencil_only_pipeline(device, src_type, src_log2_samples, dst_log2_samples, &pipeline, &layout);
+      result = get_stencil_only_pipeline(device, src_type, src_log2_samples, dst_log2_samples,
+                                         &pipeline, &layout);
       if (result != VK_SUCCESS) {
          vk_command_buffer_set_error(&cmd_buffer->vk, result);
          goto fail_pipeline;
@@ -315,11 +333,12 @@ radv_gfx_copy_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_
       src_offset->y + extent->height,
    };
 
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(vertex_push_constants),
-                            vertex_push_constants);
+   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0,
+                            sizeof(vertex_push_constants), vertex_push_constants);
 
    if (src_type == BLIT2D_SRC_TYPE_IMAGE_3D)
-      radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 16, 4, &src->layer);
+      radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 16, 4,
+                               &src->layer);
 
    struct radv_image_view src_iview, src_iview_depth, src_iview_stencil;
 
@@ -327,39 +346,43 @@ radv_gfx_copy_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_
       VkFormat depth_format = vk_format_depth_only(dst->image->vk.format);
       VkFormat stencil_format = vk_format_stencil_only(dst->image->vk.format);
 
-      create_iview(cmd_buffer, src, &src_iview_depth, depth_format, VK_IMAGE_ASPECT_DEPTH_BIT, false);
-      create_iview(cmd_buffer, src, &src_iview_stencil, stencil_format, VK_IMAGE_ASPECT_STENCIL_BIT, false);
+      create_iview(cmd_buffer, src, &src_iview_depth, depth_format, VK_IMAGE_ASPECT_DEPTH_BIT,
+                   false);
+      create_iview(cmd_buffer, src, &src_iview_stencil, stencil_format, VK_IMAGE_ASPECT_STENCIL_BIT,
+                   false);
 
       radv_meta_bind_descriptors(
          cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 2,
-         (VkDescriptorGetInfoEXT[]){{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
-                                     .type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                                     .data.pSampledImage =
-                                        (VkDescriptorImageInfo[]){
-                                           {.sampler = VK_NULL_HANDLE,
-                                            .imageView = radv_image_view_to_handle(&src_iview_depth),
-                                            .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
-                                        }},
-                                    {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
-                                     .type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                                     .data.pSampledImage = (VkDescriptorImageInfo[]){
-                                        {.sampler = VK_NULL_HANDLE,
-                                         .imageView = radv_image_view_to_handle(&src_iview_stencil),
-                                         .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
-                                     }}});
+         (VkDescriptorGetInfoEXT[]){
+            {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
+             .type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+             .data.pSampledImage =
+                (VkDescriptorImageInfo[]){
+                   {.sampler = VK_NULL_HANDLE,
+                    .imageView = radv_image_view_to_handle(&src_iview_depth),
+                    .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
+                }},
+            {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
+             .type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+             .data.pSampledImage = (VkDescriptorImageInfo[]){
+                {.sampler = VK_NULL_HANDLE,
+                 .imageView = radv_image_view_to_handle(&src_iview_stencil),
+                 .imageLayout = VK_IMAGE_LAYOUT_GENERAL},
+             }}});
    } else {
       create_iview(cmd_buffer, src, &src_iview, src_format, src->aspect_mask, false);
 
-      radv_meta_bind_descriptors(cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1,
-                                 (VkDescriptorGetInfoEXT[]){{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
-                                                             .type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
-                                                             .data.pSampledImage = (VkDescriptorImageInfo[]){
-                                                                {
-                                                                   .sampler = VK_NULL_HANDLE,
-                                                                   .imageView = radv_image_view_to_handle(&src_iview),
-                                                                   .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
-                                                                },
-                                                             }}});
+      radv_meta_bind_descriptors(
+         cmd_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 1,
+         (VkDescriptorGetInfoEXT[]){{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
+                                     .type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+                                     .data.pSampledImage = (VkDescriptorImageInfo[]){
+                                        {
+                                           .sampler = VK_NULL_HANDLE,
+                                           .imageView = radv_image_view_to_handle(&src_iview),
+                                           .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                        },
+                                     }}});
    }
 
    radv_CmdBeginRendering(radv_cmd_buffer_to_handle(cmd_buffer), &rendering_info);
@@ -383,8 +406,8 @@ fail_pipeline:
 }
 
 static struct radv_meta_blit2d_surf
-radv_msrtss_blit2d_surf_for_layer(struct radv_image_view *iview, VkImageAspectFlags aspect_mask, VkImageLayout layout,
-                                  uint32_t layer)
+radv_msrtss_blit2d_surf_for_layer(struct radv_image_view *iview, VkImageAspectFlags aspect_mask,
+                                  VkImageLayout layout, uint32_t layer)
 {
    VkFormat format = vk_format_no_srgb(radv_get_aspect_format(iview->image, aspect_mask));
 
@@ -400,9 +423,10 @@ radv_msrtss_blit2d_surf_for_layer(struct radv_image_view *iview, VkImageAspectFl
 }
 
 void
-radv_meta_msrtss_replicate_attachment(struct radv_cmd_buffer *cmd_buffer, struct radv_image_view *src_iview,
-                                      VkImageLayout src_layout, struct radv_image_view *dst_iview,
-                                      VkImageLayout dst_layout, VkImageAspectFlags aspect_mask, const VkRect2D *area,
+radv_meta_msrtss_replicate_attachment(struct radv_cmd_buffer *cmd_buffer,
+                                      struct radv_image_view *src_iview, VkImageLayout src_layout,
+                                      struct radv_image_view *dst_iview, VkImageLayout dst_layout,
+                                      VkImageAspectFlags aspect_mask, const VkRect2D *area,
                                       uint32_t layer_count)
 {
    const VkOffset3D offset = {area->offset.x, area->offset.y, 0};
@@ -415,8 +439,10 @@ radv_meta_msrtss_replicate_attachment(struct radv_cmd_buffer *cmd_buffer, struct
    assert(src_iview->image->vk.samples == VK_SAMPLE_COUNT_1_BIT);
 
    for (uint32_t layer = 0; layer < layer_count; ++layer) {
-      struct radv_meta_blit2d_surf src = radv_msrtss_blit2d_surf_for_layer(src_iview, aspect_mask, src_layout, layer);
-      struct radv_meta_blit2d_surf dst = radv_msrtss_blit2d_surf_for_layer(dst_iview, aspect_mask, dst_layout, layer);
+      struct radv_meta_blit2d_surf src =
+         radv_msrtss_blit2d_surf_for_layer(src_iview, aspect_mask, src_layout, layer);
+      struct radv_meta_blit2d_surf dst =
+         radv_msrtss_blit2d_surf_for_layer(dst_iview, aspect_mask, dst_layout, layer);
 
       radv_gfx_copy_image(cmd_buffer, &src, &dst, &offset, &offset, &extent);
    }
@@ -430,8 +456,9 @@ struct radv_blit2d_key {
 static VkResult
 create_layout(struct radv_device *device, int idx, VkPipelineLayout *layout_out)
 {
-   const VkDescriptorType desc_type =
-      (idx == BLIT2D_SRC_TYPE_BUFFER) ? VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+   const VkDescriptorType desc_type = (idx == BLIT2D_SRC_TYPE_BUFFER)
+                                         ? VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER
+                                         : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 
    struct radv_blit2d_key key;
 
@@ -467,8 +494,8 @@ create_layout(struct radv_device *device, int idx, VkPipelineLayout *layout_out)
       .size = 20,
    };
 
-   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info, &pc_range, &key, sizeof(key),
-                                      layout_out);
+   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info,
+                                      &pc_range, &key, sizeof(key), layout_out);
 }
 
 struct radv_blit2d_color_key {
@@ -499,7 +526,8 @@ get_color_pipeline(struct radv_device *device, enum blit2d_src_type src_type, Vk
    key.src_log2_samples = src_log2_samples;
    key.dst_log2_samples = dst_log2_samples;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -563,15 +591,16 @@ get_color_pipeline(struct radv_device *device, enum blit2d_src_type src_type, Vk
             .scissorCount = 1,
          },
       .pRasterizationState =
-         &(VkPipelineRasterizationStateCreateInfo){.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-                                                   .rasterizerDiscardEnable = false,
-                                                   .polygonMode = VK_POLYGON_MODE_FILL,
-                                                   .cullMode = VK_CULL_MODE_NONE,
-                                                   .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-                                                   .depthBiasConstantFactor = 0.0f,
-                                                   .depthBiasClamp = 0.0f,
-                                                   .depthBiasSlopeFactor = 0.0f,
-                                                   .lineWidth = 1.0f},
+         &(VkPipelineRasterizationStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+            .rasterizerDiscardEnable = false,
+            .polygonMode = VK_POLYGON_MODE_FILL,
+            .cullMode = VK_CULL_MODE_NONE,
+            .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+            .depthBiasConstantFactor = 0.0f,
+            .depthBiasClamp = 0.0f,
+            .depthBiasSlopeFactor = 0.0f,
+            .lineWidth = 1.0f},
       .pMultisampleState =
          &(VkPipelineMultisampleStateCreateInfo){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
@@ -586,8 +615,8 @@ get_color_pipeline(struct radv_device *device, enum blit2d_src_type src_type, Vk
             .attachmentCount = 1,
             .pAttachments =
                (VkPipelineColorBlendAttachmentState[]){
-                  {.colorWriteMask = VK_COLOR_COMPONENT_A_BIT | VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                                     VK_COLOR_COMPONENT_B_BIT},
+                  {.colorWriteMask = VK_COLOR_COMPONENT_A_BIT | VK_COLOR_COMPONENT_R_BIT |
+                                     VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT},
                },
             .blendConstants = {0.0f, 0.0f, 0.0f, 0.0f}},
       .pDynamicState =
@@ -608,8 +637,9 @@ get_color_pipeline(struct radv_device *device, enum blit2d_src_type src_type, Vk
       .color_attachment_formats = {format},
    };
 
-   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device, &pipeline_create_info, &render,
-                                             &key, sizeof(key), pipeline_out);
+   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device,
+                                             &pipeline_create_info, &render, &key, sizeof(key),
+                                             pipeline_out);
 
    ralloc_free(vs_module);
    ralloc_free(fs_module);
@@ -624,8 +654,9 @@ struct radv_blit2d_ds_key {
 };
 
 static VkResult
-get_depth_only_pipeline(struct radv_device *device, enum blit2d_src_type src_type, uint32_t src_log2_samples,
-                        uint32_t dst_log2_samples, VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
+get_depth_only_pipeline(struct radv_device *device, enum blit2d_src_type src_type,
+                        uint32_t src_log2_samples, uint32_t dst_log2_samples,
+                        VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
    struct radv_blit2d_ds_key key;
    const char *name;
@@ -641,7 +672,8 @@ get_depth_only_pipeline(struct radv_device *device, enum blit2d_src_type src_typ
    key.src_log2_samples = src_log2_samples;
    key.dst_log2_samples = dst_log2_samples;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -705,15 +737,16 @@ get_depth_only_pipeline(struct radv_device *device, enum blit2d_src_type src_typ
             .scissorCount = 1,
          },
       .pRasterizationState =
-         &(VkPipelineRasterizationStateCreateInfo){.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-                                                   .rasterizerDiscardEnable = false,
-                                                   .polygonMode = VK_POLYGON_MODE_FILL,
-                                                   .cullMode = VK_CULL_MODE_NONE,
-                                                   .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-                                                   .depthBiasConstantFactor = 0.0f,
-                                                   .depthBiasClamp = 0.0f,
-                                                   .depthBiasSlopeFactor = 0.0f,
-                                                   .lineWidth = 1.0f},
+         &(VkPipelineRasterizationStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+            .rasterizerDiscardEnable = false,
+            .polygonMode = VK_POLYGON_MODE_FILL,
+            .cullMode = VK_CULL_MODE_NONE,
+            .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+            .depthBiasConstantFactor = 0.0f,
+            .depthBiasClamp = 0.0f,
+            .depthBiasSlopeFactor = 0.0f,
+            .lineWidth = 1.0f},
       .pMultisampleState =
          &(VkPipelineMultisampleStateCreateInfo){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
@@ -774,8 +807,9 @@ get_depth_only_pipeline(struct radv_device *device, enum blit2d_src_type src_typ
       .depth_attachment_format = VK_FORMAT_D32_SFLOAT,
    };
 
-   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device, &pipeline_create_info, &render,
-                                             &key, sizeof(key), pipeline_out);
+   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device,
+                                             &pipeline_create_info, &render, &key, sizeof(key),
+                                             pipeline_out);
 
    ralloc_free(vs_module);
    ralloc_free(fs_module);
@@ -783,8 +817,9 @@ get_depth_only_pipeline(struct radv_device *device, enum blit2d_src_type src_typ
 }
 
 static VkResult
-get_stencil_only_pipeline(struct radv_device *device, enum blit2d_src_type src_type, uint32_t src_log2_samples,
-                          uint32_t dst_log2_samples, VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
+get_stencil_only_pipeline(struct radv_device *device, enum blit2d_src_type src_type,
+                          uint32_t src_log2_samples, uint32_t dst_log2_samples,
+                          VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
    struct radv_blit2d_ds_key key;
    const char *name;
@@ -800,7 +835,8 @@ get_stencil_only_pipeline(struct radv_device *device, enum blit2d_src_type src_t
    key.src_log2_samples = src_log2_samples;
    key.dst_log2_samples = dst_log2_samples;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -864,15 +900,16 @@ get_stencil_only_pipeline(struct radv_device *device, enum blit2d_src_type src_t
             .scissorCount = 1,
          },
       .pRasterizationState =
-         &(VkPipelineRasterizationStateCreateInfo){.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-                                                   .rasterizerDiscardEnable = false,
-                                                   .polygonMode = VK_POLYGON_MODE_FILL,
-                                                   .cullMode = VK_CULL_MODE_NONE,
-                                                   .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-                                                   .depthBiasConstantFactor = 0.0f,
-                                                   .depthBiasClamp = 0.0f,
-                                                   .depthBiasSlopeFactor = 0.0f,
-                                                   .lineWidth = 1.0f},
+         &(VkPipelineRasterizationStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+            .rasterizerDiscardEnable = false,
+            .polygonMode = VK_POLYGON_MODE_FILL,
+            .cullMode = VK_CULL_MODE_NONE,
+            .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+            .depthBiasConstantFactor = 0.0f,
+            .depthBiasClamp = 0.0f,
+            .depthBiasSlopeFactor = 0.0f,
+            .lineWidth = 1.0f},
       .pMultisampleState =
          &(VkPipelineMultisampleStateCreateInfo){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
@@ -928,8 +965,9 @@ get_stencil_only_pipeline(struct radv_device *device, enum blit2d_src_type src_t
       .stencil_attachment_format = VK_FORMAT_S8_UINT,
    };
 
-   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device, &pipeline_create_info, &render,
-                                             &key, sizeof(key), pipeline_out);
+   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device,
+                                             &pipeline_create_info, &render, &key, sizeof(key),
+                                             pipeline_out);
 
    ralloc_free(vs_module);
    ralloc_free(fs_module);
@@ -937,8 +975,9 @@ get_stencil_only_pipeline(struct radv_device *device, enum blit2d_src_type src_t
 }
 
 static VkResult
-get_depth_stencil_pipeline(struct radv_device *device, enum blit2d_src_type src_type, uint32_t src_log2_samples,
-                           uint32_t dst_log2_samples, VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
+get_depth_stencil_pipeline(struct radv_device *device, enum blit2d_src_type src_type,
+                           uint32_t src_log2_samples, uint32_t dst_log2_samples,
+                           VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
    struct radv_blit2d_ds_key key;
    const char *name;
@@ -954,7 +993,8 @@ get_depth_stencil_pipeline(struct radv_device *device, enum blit2d_src_type src_
    key.src_log2_samples = src_log2_samples;
    key.dst_log2_samples = dst_log2_samples;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -1014,15 +1054,16 @@ get_depth_stencil_pipeline(struct radv_device *device, enum blit2d_src_type src_
             .scissorCount = 1,
          },
       .pRasterizationState =
-         &(VkPipelineRasterizationStateCreateInfo){.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-                                                   .rasterizerDiscardEnable = false,
-                                                   .polygonMode = VK_POLYGON_MODE_FILL,
-                                                   .cullMode = VK_CULL_MODE_NONE,
-                                                   .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-                                                   .depthBiasConstantFactor = 0.0f,
-                                                   .depthBiasClamp = 0.0f,
-                                                   .depthBiasSlopeFactor = 0.0f,
-                                                   .lineWidth = 1.0f},
+         &(VkPipelineRasterizationStateCreateInfo){
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+            .rasterizerDiscardEnable = false,
+            .polygonMode = VK_POLYGON_MODE_FILL,
+            .cullMode = VK_CULL_MODE_NONE,
+            .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+            .depthBiasConstantFactor = 0.0f,
+            .depthBiasClamp = 0.0f,
+            .depthBiasSlopeFactor = 0.0f,
+            .lineWidth = 1.0f},
       .pMultisampleState =
          &(VkPipelineMultisampleStateCreateInfo){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
@@ -1079,8 +1120,9 @@ get_depth_stencil_pipeline(struct radv_device *device, enum blit2d_src_type src_
       .stencil_attachment_format = VK_FORMAT_S8_UINT,
    };
 
-   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device, &pipeline_create_info, &render,
-                                             &key, sizeof(key), pipeline_out);
+   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device,
+                                             &pipeline_create_info, &render, &key, sizeof(key),
+                                             pipeline_out);
 
    ralloc_free(vs_module);
    ralloc_free(fs_module);

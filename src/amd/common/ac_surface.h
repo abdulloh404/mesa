@@ -7,8 +7,8 @@
 #ifndef AC_SURFACE_H
 #define AC_SURFACE_H
 
-#include "amd_family.h"
 #include "util/format/u_formats.h"
+#include "amd_family.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -26,8 +26,7 @@ struct radeon_info;
 
 #define RADEON_SURF_MAX_LEVELS 17
 
-enum radeon_surf_mode
-{
+enum radeon_surf_mode {
    RADEON_SURF_MODE_LINEAR_ALIGNED = 1,
    RADEON_SURF_MODE_1D = 2,
    RADEON_SURF_MODE_2D = 3,
@@ -36,8 +35,7 @@ enum radeon_surf_mode
 /* This describes D/S/Z/R swizzle modes.
  * Defined in the GB_TILE_MODEn.MICRO_TILE_MODE_NEW order.
  */
-enum radeon_micro_mode
-{
+enum radeon_micro_mode {
    RADEON_MICRO_MODE_DISPLAY = 0,
    RADEON_MICRO_MODE_STANDARD = 1,
    RADEON_MICRO_MODE_DEPTH = 2,
@@ -65,8 +63,8 @@ enum radeon_tiling_opt_mode {
 #define RADEON_SURF_NO_RENDER_TARGET      (1ull << 27)
 /* Force a swizzle mode (gfx9+) or tile mode (gfx6-8).
  * If this is not set, optimize for space. */
-#define RADEON_SURF_FORCE_SWIZZLE_MODE    (1ull << 28)
-#define RADEON_SURF_NO_FMASK              (1ull << 29)
+#define RADEON_SURF_FORCE_SWIZZLE_MODE (1ull << 28)
+#define RADEON_SURF_NO_FMASK           (1ull << 29)
 /* This disables HTILE on gfx6-11, and HiZ/HiS on gfx12, */
 #define RADEON_SURF_NO_HTILE              (1ull << 30)
 #define RADEON_SURF_FORCE_MICRO_TILE_MODE (1ull << 31)
@@ -75,19 +73,19 @@ enum radeon_tiling_opt_mode {
 /* Block compressed + linear format is not supported in addrlib. These surface can be
  * used as transfer resource. This flag indicates not to set flags.texture flag for
  * color surface in gfx9_compute_surface(). */
-#define RADEON_SURF_NO_TEXTURE            (1ull << 34)
-#define RADEON_SURF_NO_STENCIL_ADJUST     (1ull << 35)
-#define RADEON_SURF_PREFER_4K_ALIGNMENT   (1ull << 36)
-#define RADEON_SURF_PREFER_64K_ALIGNMENT  (1ull << 37)
-#define RADEON_SURF_VIDEO_REFERENCE       (1ull << 38)
-#define RADEON_SURF_HOST_TRANSFER         (1ull << 39)
-#define RADEON_SURF_DECODE_DST            (1ull << 40)
-#define RADEON_SURF_ENCODE_SRC            (1ull << 41)
-#define RADEON_SURF_ALIASED               (1ull << 42)
-#define RADEON_SURF_REPLAYABLE            (1ull << 43)
-#define RADEON_SURF_VIEW_3D_AS_2D_ARRAY   (1ull << 44)
+#define RADEON_SURF_NO_TEXTURE           (1ull << 34)
+#define RADEON_SURF_NO_STENCIL_ADJUST    (1ull << 35)
+#define RADEON_SURF_PREFER_4K_ALIGNMENT  (1ull << 36)
+#define RADEON_SURF_PREFER_64K_ALIGNMENT (1ull << 37)
+#define RADEON_SURF_VIDEO_REFERENCE      (1ull << 38)
+#define RADEON_SURF_HOST_TRANSFER        (1ull << 39)
+#define RADEON_SURF_DECODE_DST           (1ull << 40)
+#define RADEON_SURF_ENCODE_SRC           (1ull << 41)
+#define RADEON_SURF_ALIASED              (1ull << 42)
+#define RADEON_SURF_REPLAYABLE           (1ull << 43)
+#define RADEON_SURF_VIEW_3D_AS_2D_ARRAY  (1ull << 44)
 /* This must be set when CMASK_ADDR_TYPE=2, not whether TC-compatible CMASK is actually enabled. */
-#define RADEON_SURF_TC_COMPATIBLE_CMASK   (1ull << 45)
+#define RADEON_SURF_TC_COMPATIBLE_CMASK             (1ull << 45)
 #define RADEON_SURF_REQUIRE_CONTIGUOUS_CMASK_SLICES (1ull << 46)
 
 struct legacy_surf_level {
@@ -99,7 +97,7 @@ struct legacy_surf_level {
 };
 
 struct legacy_surf_dcc_level {
-   uint32_t dcc_offset;    /* relative offset within DCC mip tree */
+   uint32_t dcc_offset; /* relative offset within DCC mip tree */
    uint32_t dcc_fast_clear_size;
    uint32_t dcc_slice_fast_clear_size;
 };
@@ -150,8 +148,7 @@ struct legacy_surf_layout {
 };
 
 /* Same as addrlib - AddrResourceType. */
-enum gfx9_resource_type
-{
+enum gfx9_resource_type {
    RADEON_RESOURCE_1D = 0,
    RADEON_RESOURCE_2D,
    RADEON_RESOURCE_3D,
@@ -210,10 +207,10 @@ struct gfx9_meta_equation {
 
          struct {
             struct {
-               uint8_t dim:3; /* 0..4 */
-               uint8_t ord:5; /* 0..31 */
-            } coord[5]; /* 0..num_coords-1 */
-         } bit[20]; /* 0..num_bits-1 */
+               uint8_t dim : 3; /* 0..4 */
+               uint8_t ord : 5; /* 0..31 */
+            } coord[5];         /* 0..num_coords-1 */
+         } bit[20];             /* 0..num_bits-1 */
       } gfx9;
 
       /* The gfx10 DCC equation is chip-specific, it requires 64KB_R_X, and it varies with:
@@ -253,41 +250,40 @@ struct gfx12_hiz_layout {
 /* On GFX13, addrlib swizzle modes are different from hardware swizzle modes and
  * they need to be converted to hardware swizzle modes for registers and packets.
  */
-static const uint8_t gfx13_hw_swizzle_mode[] =
-{
-   0x0,   /* SW_LINEAR */
-   0x3,   /* SW_256B_R_2D */
-   0x7,   /* SW_4KB_R_2D */
-   0xb,   /* SW_64KB_R_2D */
-   0xf,   /* SW_256KB_R_2D */
-   0x4,   /* SW_4KB_3D */
-   0x8,   /* SW_64KB_3D */
-   0xc,   /* SW_256KB_3D */
+static const uint8_t gfx13_hw_swizzle_mode[] = {
+   0x0, /* SW_LINEAR */
+   0x3, /* SW_256B_R_2D */
+   0x7, /* SW_4KB_R_2D */
+   0xb, /* SW_64KB_R_2D */
+   0xf, /* SW_256KB_R_2D */
+   0x4, /* SW_4KB_3D */
+   0x8, /* SW_64KB_3D */
+   0xc, /* SW_256KB_3D */
 };
 
 struct gfx9_surf_layout {
-   uint16_t epitch;           /* gfx9 only, not on gfx10 */
-   uint8_t swizzle_mode;      /* color or depth */
-   bool uses_custom_pitch;    /* only used by gfx10.3+ */
-   bool gfx12_enable_dcc;     /* set AMDGPU_GEM_CREATE_GFX12_DCC if the placement is VRAM */
+   uint16_t epitch;        /* gfx9 only, not on gfx10 */
+   uint8_t swizzle_mode;   /* color or depth */
+   bool uses_custom_pitch; /* only used by gfx10.3+ */
+   bool gfx12_enable_dcc;  /* set AMDGPU_GEM_CREATE_GFX12_DCC if the placement is VRAM */
 
-   enum gfx9_resource_type resource_type:8; /* 1D, 2D or 3D */
-   uint32_t surf_pitch;       /* up to 64K (in blocks) */
-   uint32_t surf_height;      /* up to 64K */
+   enum gfx9_resource_type resource_type : 8; /* 1D, 2D or 3D */
+   uint32_t surf_pitch;                       /* up to 64K (in blocks) */
+   uint32_t surf_height;                      /* up to 64K */
 
    uint64_t surf_offset; /* 0 unless imported with an offset */
    /* The size of the 2D plane containing all mipmap levels. */
    uint64_t surf_slice_size;
    /* Mipmap level offset within the slice in bytes. Only valid for LINEAR. */
-   uint64_t offset[RADEON_SURF_MAX_LEVELS];  /* up to 64K * 64K * 16 * ~1.33 */
+   uint64_t offset[RADEON_SURF_MAX_LEVELS]; /* up to 64K * 64K * 16 * ~1.33 */
    /* Mipmap level pitch in elements. Only valid for LINEAR. */
-   uint32_t pitch[RADEON_SURF_MAX_LEVELS];   /* up to 64K */
+   uint32_t pitch[RADEON_SURF_MAX_LEVELS]; /* up to 64K */
 
-   uint32_t base_mip_width;   /* up to 64K */
-   uint32_t base_mip_height;  /* up to 64K */
+   uint32_t base_mip_width;  /* up to 64K */
+   uint32_t base_mip_height; /* up to 64K */
 
    /* Pitch of level in blocks, only valid for prt images. */
-   uint32_t prt_level_pitch[RADEON_SURF_MAX_LEVELS];  /* up to 64K */
+   uint32_t prt_level_pitch[RADEON_SURF_MAX_LEVELS]; /* up to 64K */
    /* Offset within slice in bytes, only valid for prt images. */
    uint64_t prt_level_offset[RADEON_SURF_MAX_LEVELS]; /* up to 64K * 64K * 16 * ~1.33 */
 
@@ -306,7 +302,7 @@ struct gfx9_surf_layout {
       struct {
          struct gfx9_surf_meta_flags dcc; /* metadata of color */
          uint8_t fmask_swizzle_mode;
-         uint16_t fmask_epitch;     /* gfx9 only, not on gfx10 */
+         uint16_t fmask_epitch; /* gfx9 only, not on gfx10 */
 
          uint16_t dcc_pitch_max;
          uint16_t dcc_height;
@@ -323,7 +319,7 @@ struct gfx9_surf_layout {
          uint32_t display_dcc_size;
          uint16_t display_dcc_pitch_max; /* (mip chain pitch - 1) */
          uint16_t display_dcc_height;
-         bool dcc_retile_use_uint16;     /* if all values fit into uint16_t */
+         bool dcc_retile_use_uint16; /* if all values fit into uint16_t */
          uint32_t dcc_retile_num_elements;
          void *dcc_retile_map;
 
@@ -341,7 +337,7 @@ struct gfx9_surf_layout {
       /* Z/S */
       struct {
          uint64_t stencil_offset; /* separate stencil */
-         uint16_t stencil_epitch;   /* gfx9 only, not on gfx10 */
+         uint16_t stencil_epitch; /* gfx9 only, not on gfx10 */
          uint8_t stencil_swizzle_mode;
 
          struct gfx12_hiz_layout hiz;
@@ -376,9 +372,9 @@ struct radeon_surf {
     */
 
    /* Not supported yet for depth + stencil. */
-   uint16_t prt_tile_width;   /* up to 256 roughly (for 64KB tiles) */
-   uint16_t prt_tile_height;  /* up to 256 roughly (for 64KB tiles) */
-   uint16_t prt_tile_depth;   /* up to 32 roughly (for 64KB thick tiles) */
+   uint16_t prt_tile_width;  /* up to 256 roughly (for 64KB tiles) */
+   uint16_t prt_tile_height; /* up to 256 roughly (for 64KB tiles) */
+   uint16_t prt_tile_depth;  /* up to 32 roughly (for 64KB thick tiles) */
 
    /* Tile swizzle can be OR'd with low bits of the BASE_256B address.
     * The value is the same for all mipmap levels. Supported tile modes:
@@ -437,14 +433,14 @@ struct radeon_surf {
     * (UINT16_MAX means that all slices are non-contiguous)
     */
    uint16_t cmask_slices_per_group;
-   uint16_t cmask_pitch; /* GFX9+ */
+   uint16_t cmask_pitch;  /* GFX9+ */
    uint16_t cmask_height; /* GFX9+ */
 
    /* All buffers combined. */
-   uint64_t meta_offset;         /* DCC (Gfx8-Gfx11) or HTILE (Gfx6-Gfx11) */
-   uint64_t fmask_offset;        /* Gfx6-Gfx10 */
-   uint64_t cmask_offset;        /* Gfx6-Gfx10 */
-   uint64_t display_dcc_offset;  /* Gfx9-Gfx11 */
+   uint64_t meta_offset;        /* DCC (Gfx8-Gfx11) or HTILE (Gfx6-Gfx11) */
+   uint64_t fmask_offset;       /* Gfx6-Gfx10 */
+   uint64_t cmask_offset;       /* Gfx6-Gfx10 */
+   uint64_t display_dcc_offset; /* Gfx9-Gfx11 */
    uint64_t total_size;
 
    union {
@@ -461,9 +457,9 @@ struct radeon_surf {
 };
 
 struct ac_surf_info {
-   uint32_t width;      /* up to 64K */
-   uint32_t height;     /* up to 64K */
-   uint32_t depth;      /* up to 16K */
+   uint32_t width;          /* up to 64K */
+   uint32_t height;         /* up to 64K */
+   uint32_t depth;          /* up to 16K */
    uint8_t samples;         /* For Z/S: samples; For color: FMASK coverage samples */
    uint8_t storage_samples; /* For color: allocated samples */
    uint8_t levels;
@@ -477,9 +473,9 @@ struct ac_surf_config {
    bool is_3d : 1;
    bool is_cube : 1;
    bool is_array : 1;
-   uint8_t blk_w : 4;   /* block width for block-compressed formats */
-   uint8_t blk_h : 4;   /* block height for block-compressed formats */
-   uint8_t bpe : 5;     /* bytes per element, max 16 */
+   uint8_t blk_w : 4; /* block width for block-compressed formats */
+   uint8_t blk_h : 4; /* block height for block-compressed formats */
+   uint8_t bpe : 5;   /* bytes per element, max 16 */
    uint8_t tiling_opt_mode : 2;
    uint64_t surf_flags; /* bitmask of RADEON_SURF_* */
    uint64_t modifier;   /* DRM format modifier */
@@ -487,23 +483,23 @@ struct ac_surf_config {
    /* For imported images (ac_surface_apply_bo_metadata) and RADEON_SURF_FORCE_SWIZZLE_MODE. */
    union {
       struct {
-         unsigned pipe_config : 5;         /* max 17 */
-         unsigned bankw : 4;               /* max 8 */
-         unsigned bankh : 4;               /* max 8 */
-         unsigned tile_split : 13;         /* max 4K */
-         unsigned mtilea : 4;              /* max 8 */
-         unsigned num_banks : 5;           /* max 16 */
+         unsigned pipe_config : 5; /* max 17 */
+         unsigned bankw : 4;       /* max 8 */
+         unsigned bankh : 4;       /* max 8 */
+         unsigned tile_split : 13; /* max 4K */
+         unsigned mtilea : 4;      /* max 8 */
+         unsigned num_banks : 5;   /* max 16 */
       } gfx6;
 
       struct {
          uint8_t swizzle_mode;
-         uint8_t dcc_number_type;                  /* GFX12+: CB_COLOR0_INFO.NUMBER_TYPE */
-         uint8_t dcc_data_format;                  /* GFX12+: [0:4]:CB_COLOR0_INFO.FORMAT, [5]:MM */
+         uint8_t dcc_number_type; /* GFX12+: CB_COLOR0_INFO.NUMBER_TYPE */
+         uint8_t dcc_data_format; /* GFX12+: [0:4]:CB_COLOR0_INFO.FORMAT, [5]:MM */
          uint8_t dcc_max_compressed_block_size : 2; /* GFX9+ */
-         bool dcc_independent_64B_blocks : 1;      /* GFX9-11 */
-         bool dcc_independent_128B_blocks : 1;     /* GFX9-11 */
-         bool dcc_write_compress_disable : 1;      /* GFX12+ */
-         uint16_t display_dcc_pitch_max;           /* GFX9-11 */
+         bool dcc_independent_64B_blocks : 1;       /* GFX9-11 */
+         bool dcc_independent_128B_blocks : 1;      /* GFX9-11 */
+         bool dcc_write_compress_disable : 1;       /* GFX12+ */
+         uint16_t display_dcc_pitch_max;            /* GFX9-11 */
       } gfx9;
    };
 };
@@ -511,8 +507,8 @@ struct ac_surf_config {
 /* Output parameters for ac_surface_compute_nbc_view */
 struct ac_surf_nbc_view {
    bool valid;
-   uint32_t width;      /* up to 64K */
-   uint32_t height;     /* up to 64K */
+   uint32_t width;  /* up to 64K */
+   uint32_t height; /* up to 64K */
    uint32_t level;
    uint32_t num_levels; /* Used for max_mip in the resource descriptor */
    uint8_t tile_swizzle;
@@ -549,29 +545,25 @@ bool ac_surface_override_offset_stride(const struct radeon_info *info, struct ra
                                        uint64_t offset, unsigned pitch);
 
 struct ac_modifier_options {
-	bool dcc; /* Whether to allow DCC. */
-	bool dcc_retile; /* Whether to allow use of a DCC retile map. */
+   bool dcc;        /* Whether to allow DCC. */
+   bool dcc_retile; /* Whether to allow use of a DCC retile map. */
 };
 
 bool ac_is_modifier_supported(const struct radeon_info *info,
-                              const struct ac_modifier_options *options,
-                              enum pipe_format format,
+                              const struct ac_modifier_options *options, enum pipe_format format,
                               uint64_t modifier);
 bool ac_get_supported_modifiers(const struct radeon_info *info,
-                                const struct ac_modifier_options *options,
-                                enum pipe_format format,
-                                unsigned *mod_count,
-                                uint64_t *mods);
+                                const struct ac_modifier_options *options, enum pipe_format format,
+                                unsigned *mod_count, uint64_t *mods);
 bool ac_modifier_has_dcc(uint64_t modifier);
 bool ac_modifier_has_dcc_retile(uint64_t modifier);
 bool ac_modifier_supports_dcc_image_stores(enum amd_gfx_level gfx_level, uint64_t modifier);
 bool ac_modifier_supports_video(const struct radeon_info *info, uint64_t modifier);
-void ac_modifier_max_extent(const struct radeon_info *info,
-                            uint64_t modifier, uint32_t *width, uint32_t *height);
+void ac_modifier_max_extent(const struct radeon_info *info, uint64_t modifier, uint32_t *width,
+                            uint32_t *height);
 
 static inline uint32_t
-ac_surface_get_legacy_tiling_index(const struct radeon_surf *const surf,
-                                   const unsigned level,
+ac_surface_get_legacy_tiling_index(const struct radeon_surf *const surf, const unsigned level,
                                    const bool stencil)
 {
    if (stencil)
@@ -581,8 +573,7 @@ ac_surface_get_legacy_tiling_index(const struct radeon_surf *const surf,
 }
 
 static inline const struct legacy_surf_level *
-ac_surface_get_legacy_level(const struct radeon_surf *const surf,
-                            const unsigned level,
+ac_surface_get_legacy_level(const struct radeon_surf *const surf, const unsigned level,
                             const bool stencil)
 {
    if (stencil)
@@ -592,15 +583,12 @@ ac_surface_get_legacy_level(const struct radeon_surf *const surf,
 }
 
 unsigned ac_surface_get_nplanes(const struct radeon_surf *surf);
-uint64_t ac_surface_get_plane_offset(enum amd_gfx_level gfx_level,
-                                     const struct radeon_surf *surf,
+uint64_t ac_surface_get_plane_offset(enum amd_gfx_level gfx_level, const struct radeon_surf *surf,
                                      unsigned plane, unsigned layer);
-uint64_t ac_surface_get_plane_stride(enum amd_gfx_level gfx_level,
-                                     const struct radeon_surf *surf,
+uint64_t ac_surface_get_plane_stride(enum amd_gfx_level gfx_level, const struct radeon_surf *surf,
                                      unsigned plane, unsigned level);
 /* Of the whole miplevel, not an individual layer */
-uint64_t ac_surface_get_plane_size(const struct radeon_surf *surf,
-                                   unsigned plane);
+uint64_t ac_surface_get_plane_size(const struct radeon_surf *surf, unsigned plane);
 
 uint64_t ac_surface_addr_from_coord(struct ac_addrlib *addrlib, const struct radeon_info *info,
                                     const struct radeon_surf *surf,
@@ -639,11 +627,13 @@ struct ac_surface_copy_region {
 };
 
 bool ac_surface_copy_mem_to_surface(struct ac_addrlib *addrlib, const struct radeon_info *info,
-                                    const struct radeon_surf *surf, const struct ac_surf_info *surf_info,
+                                    const struct radeon_surf *surf,
+                                    const struct ac_surf_info *surf_info,
                                     const struct ac_surface_copy_region *surf_copy_region);
 
 bool ac_surface_copy_surface_to_mem(struct ac_addrlib *addrlib, const struct radeon_info *info,
-                                    const struct radeon_surf *surf, const struct ac_surf_info *surf_info,
+                                    const struct radeon_surf *surf,
+                                    const struct ac_surf_info *surf_info,
                                     const struct ac_surface_copy_region *surf_copy_region);
 
 void ac_surface_print_info(FILE *out, const struct radeon_info *info,

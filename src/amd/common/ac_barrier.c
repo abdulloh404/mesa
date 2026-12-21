@@ -43,13 +43,15 @@ ac_emit_common_barrier_flags(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
       if (!is_mec) {
          ac_cmdbuf_event_write(V_028A90_PIPELINESTAT_START);
       } else {
-         ac_cmdbuf_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE, S_00B828_PIPELINESTAT_ENABLE(1));
+         ac_cmdbuf_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE,
+                              S_00B828_PIPELINESTAT_ENABLE(1));
       }
    } else if (flags & AC_BARRIER_PIPELINESTAT_STOP) {
       if (!is_mec) {
          ac_cmdbuf_event_write(V_028A90_PIPELINESTAT_STOP);
       } else {
-         ac_cmdbuf_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE, S_00B828_PIPELINESTAT_ENABLE(0));
+         ac_cmdbuf_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE,
+                              S_00B828_PIPELINESTAT_ENABLE(0));
       }
    }
 
@@ -60,13 +62,11 @@ ac_emit_common_barrier_flags(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 }
 
 static void
-ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                      enum amd_ip_type ip_type,
-                      const struct ac_barrier_state *state,
-                      bool *context_roll, enum ac_rgp_flush_bits *rgp_flush_bits)
+ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, enum amd_ip_type ip_type,
+                      const struct ac_barrier_state *state, bool *context_roll,
+                      enum ac_rgp_flush_bits *rgp_flush_bits)
 {
-   enum ac_barrier_flags flags =
-      ac_get_reduced_barrier_flags(gfx_level, ip_type, state->flags);
+   enum ac_barrier_flags flags = ac_get_reduced_barrier_flags(gfx_level, ip_type, state->flags);
    uint32_t gcr_cntl = 0;
 
    if (!flags)
@@ -74,8 +74,7 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 
    ac_emit_common_barrier_flags(cs, gfx_level, ip_type, flags);
 
-   assert(!(flags & (AC_BARRIER_SYNC_AND_INV_DB_META |
-                     AC_BARRIER_VGT_STREAMOUT_SYNC)));
+   assert(!(flags & (AC_BARRIER_SYNC_AND_INV_DB_META | AC_BARRIER_VGT_STREAMOUT_SYNC)));
    assert(gfx_level < GFX12 || !(flags & AC_BARRIER_INV_L2_METADATA));
 
    if (flags & AC_BARRIER_INV_ICACHE) {
@@ -109,7 +108,8 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
     * GLM doesn't support WB alone. If WB is set, INV must be set too.
     */
    if (flags & AC_BARRIER_INV_L2) {
-      gcr_cntl |= S_587_GL2_INV(1) | S_587_GL2_WB(1); /* Writeback and invalidate everything in L2. */
+      gcr_cntl |=
+         S_587_GL2_INV(1) | S_587_GL2_WB(1); /* Writeback and invalidate everything in L2. */
       *rgp_flush_bits |= AC_RGP_FLUSH_INVAL_L2;
    } else if (flags & AC_BARRIER_WB_L2) {
       gcr_cntl |= S_587_GL2_WB(1);
@@ -122,8 +122,8 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
       gcr_cntl |= S_587_GLM_INV(1) | S_587_GLM_WB(1);
 
    /* Flush CB/DB. Note that this also idles all shaders, including compute shaders. */
-   if (flags & (AC_BARRIER_SYNC_AND_INV_CB | AC_BARRIER_SYNC_AND_INV_DB |
-                AC_BARRIER_SYNC_BOTTOM_OF_PIPE)) {
+   if (flags &
+       (AC_BARRIER_SYNC_AND_INV_CB | AC_BARRIER_SYNC_AND_INV_DB | AC_BARRIER_SYNC_BOTTOM_OF_PIPE)) {
       unsigned eop_event = 0;
 
       /* Determine the TS event that we'll use to flush CB/DB. */
@@ -131,8 +131,8 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
           /* GFX11 can't use the DB_META event and must use a full flush to flush DB_META. */
           (gfx_level == GFX11 && flags & AC_BARRIER_SYNC_AND_INV_DB)) {
          eop_event = V_028A90_CACHE_FLUSH_AND_INV_TS_EVENT;
-         *rgp_flush_bits |= AC_RGP_FLUSH_FLUSH_CB | AC_RGP_FLUSH_INVAL_CB |
-                            AC_RGP_FLUSH_FLUSH_DB | AC_RGP_FLUSH_INVAL_DB;
+         *rgp_flush_bits |= AC_RGP_FLUSH_FLUSH_CB | AC_RGP_FLUSH_INVAL_CB | AC_RGP_FLUSH_FLUSH_DB |
+                            AC_RGP_FLUSH_INVAL_DB;
       } else if (flags & AC_BARRIER_SYNC_AND_INV_CB) {
          eop_event = V_028A90_FLUSH_AND_INV_CB_DATA_TS;
          *rgp_flush_bits |= AC_RGP_FLUSH_FLUSH_CB | AC_RGP_FLUSH_INVAL_CB;
@@ -163,8 +163,7 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 
       if (gfx_level >= GFX11 && ip_type == AMD_IP_GFX) {
          /* Send an event that flushes caches. */
-         ac_emit_cp_release_mem_pws(cs, gfx_level, ip_type, eop_event,
-                                    gcr_cntl & C_587_GLI_INV);
+         ac_emit_cp_release_mem_pws(cs, gfx_level, ip_type, eop_event, gcr_cntl & C_587_GLI_INV);
 
          /* The RELEASE_MEM above already flushed the data caches, so the
           * ACQUIRE only has to invalidate the I$ (GLI_INV, which RELEASE_MEM
@@ -205,8 +204,7 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
          }
 
          /* Wait for the event and invalidate remaining caches if needed. */
-         ac_emit_cp_acquire_mem_pws(cs, gfx_level, ip_type, eop_event,
-                                    pws_stage, 0,
+         ac_emit_cp_acquire_mem_pws(cs, gfx_level, ip_type, eop_event, pws_stage, 0,
                                     gcr_cntl & ~C_587_GLI_INV /* keep only GLI_INV */);
 
          gcr_cntl = 0; /* all done */
@@ -247,20 +245,18 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 
          (*state->wait_mem_number)++;
 
-         ac_emit_cp_release_mem(cs, gfx_level, ip_type, eop_event,
-                                (gfx_level >= GFX12 ? 0 : S_491_GLM_WB(glm_wb) | S_491_GLM_INV(glm_inv) |
-                                                          S_491_GL1_INV(gl1_inv)) |
-                                S_491_GLV_INV(glv_inv) |
-                                S_491_GL2_INV(gl2_inv) |
-                                S_491_GL2_WB(gl2_wb) |
-                                S_491_SEQ(gcr_seq),
-                                EOP_DST_SEL_MEM,
-                                EOP_INT_SEL_SEND_DATA_AFTER_WR_CONFIRM,
-                                EOP_DATA_SEL_VALUE_32BIT,
-                                state->wait_mem_va, *state->wait_mem_number,
-                                state->eop_bug_va);
+         ac_emit_cp_release_mem(
+            cs, gfx_level, ip_type, eop_event,
+            (gfx_level >= GFX12
+                ? 0
+                : S_491_GLM_WB(glm_wb) | S_491_GLM_INV(glm_inv) | S_491_GL1_INV(gl1_inv)) |
+               S_491_GLV_INV(glv_inv) | S_491_GL2_INV(gl2_inv) | S_491_GL2_WB(gl2_wb) |
+               S_491_SEQ(gcr_seq),
+            EOP_DST_SEL_MEM, EOP_INT_SEL_SEND_DATA_AFTER_WR_CONFIRM, EOP_DATA_SEL_VALUE_32BIT,
+            state->wait_mem_va, *state->wait_mem_number, state->eop_bug_va);
 
-         ac_emit_cp_wait_mem(cs, state->wait_mem_va, *(state->wait_mem_number), 0xffffffff, WAIT_REG_MEM_EQUAL);
+         ac_emit_cp_wait_mem(cs, state->wait_mem_va, *(state->wait_mem_number), 0xffffffff,
+                             WAIT_REG_MEM_EQUAL);
       }
    } else {
       /* The TS event above also makes sure that PS and CS are idle, so we
@@ -275,8 +271,7 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
        */
       ac_cmdbuf_begin(cs);
 
-      if (flags & AC_BARRIER_SYNC_VS &&
-          (gfx_level < GFX12 || !(flags & AC_BARRIER_SYNC_PS))) {
+      if (flags & AC_BARRIER_SYNC_VS && (gfx_level < GFX12 || !(flags & AC_BARRIER_SYNC_PS))) {
          ac_cmdbuf_event_write(V_028A90_VS_PARTIAL_FLUSH);
          *rgp_flush_bits |= AC_RGP_FLUSH_VS_PARTIAL_FLUSH;
       }
@@ -296,9 +291,10 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 
    /* Ignore fields that only modify the behavior of other fields. */
    if (gcr_cntl & C_587_GL2_RANGE & C_587_SEQ & (gfx_level >= GFX12 ? ~0 : C_587_GL1_RANGE)) {
-      ac_emit_cp_acquire_mem(cs, gfx_level, ip_type,
-                             flags & AC_BARRIER_PFP_SYNC_ME ? V_581A_PREFETCH_PARSER : V_581A_MICRO_ENGINE,
-                             gcr_cntl, context_roll, rgp_flush_bits);
+      ac_emit_cp_acquire_mem(
+         cs, gfx_level, ip_type,
+         flags & AC_BARRIER_PFP_SYNC_ME ? V_581A_PREFETCH_PARSER : V_581A_MICRO_ENGINE, gcr_cntl,
+         context_roll, rgp_flush_bits);
    } else if (flags & AC_BARRIER_PFP_SYNC_ME && ip_type == AMD_IP_GFX) {
       /* We need to ensure that PFP waits as well. */
       ac_emit_cp_pfp_sync_me(cs, false);
@@ -307,15 +303,14 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 }
 
 static void
-ac_gfx6_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                     enum amd_ip_type ip_type,
-                     const struct ac_barrier_state *state,
-                     bool *context_roll, enum ac_rgp_flush_bits *rgp_flush_bits)
+ac_gfx6_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, enum amd_ip_type ip_type,
+                     const struct ac_barrier_state *state, bool *context_roll,
+                     enum ac_rgp_flush_bits *rgp_flush_bits)
 {
-   enum ac_barrier_flags flags =
-      ac_get_reduced_barrier_flags(gfx_level, ip_type, state->flags);
-   const uint32_t eop_flush_flags = flags & (AC_BARRIER_SYNC_AND_INV_CB | AC_BARRIER_SYNC_AND_INV_DB |
-                                             AC_BARRIER_SYNC_BOTTOM_OF_PIPE);
+   enum ac_barrier_flags flags = ac_get_reduced_barrier_flags(gfx_level, ip_type, state->flags);
+   const uint32_t eop_flush_flags =
+      flags &
+      (AC_BARRIER_SYNC_AND_INV_CB | AC_BARRIER_SYNC_AND_INV_DB | AC_BARRIER_SYNC_BOTTOM_OF_PIPE);
    const bool is_mec = ip_type == AMD_IP_COMPUTE && gfx_level >= GFX7;
    uint32_t cp_coher_cntl = 0;
 
@@ -343,22 +338,16 @@ ac_gfx6_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 
    if (gfx_level <= GFX8) {
       if (flags & AC_BARRIER_SYNC_AND_INV_CB) {
-         cp_coher_cntl |= S_0085F0_CB_ACTION_ENA(1) |
-                          S_0085F0_CB0_DEST_BASE_ENA(1) |
-                          S_0085F0_CB1_DEST_BASE_ENA(1) |
-                          S_0085F0_CB2_DEST_BASE_ENA(1) |
-                          S_0085F0_CB3_DEST_BASE_ENA(1) |
-                          S_0085F0_CB4_DEST_BASE_ENA(1) |
-                          S_0085F0_CB5_DEST_BASE_ENA(1) |
-                          S_0085F0_CB6_DEST_BASE_ENA(1) |
+         cp_coher_cntl |= S_0085F0_CB_ACTION_ENA(1) | S_0085F0_CB0_DEST_BASE_ENA(1) |
+                          S_0085F0_CB1_DEST_BASE_ENA(1) | S_0085F0_CB2_DEST_BASE_ENA(1) |
+                          S_0085F0_CB3_DEST_BASE_ENA(1) | S_0085F0_CB4_DEST_BASE_ENA(1) |
+                          S_0085F0_CB5_DEST_BASE_ENA(1) | S_0085F0_CB6_DEST_BASE_ENA(1) |
                           S_0085F0_CB7_DEST_BASE_ENA(1);
 
          /* Necessary for DCC */
          if (gfx_level == GFX8) {
-            ac_emit_cp_release_mem(cs, gfx_level, ip_type,
-                                   V_028A90_FLUSH_AND_INV_CB_DATA_TS, 0,
-                                   EOP_DST_SEL_MEM, EOP_INT_SEL_NONE,
-                                   EOP_DATA_SEL_DISCARD, 0, 0,
+            ac_emit_cp_release_mem(cs, gfx_level, ip_type, V_028A90_FLUSH_AND_INV_CB_DATA_TS, 0,
+                                   EOP_DST_SEL_MEM, EOP_INT_SEL_NONE, EOP_DATA_SEL_DISCARD, 0, 0,
                                    state->eop_bug_va);
          }
 
@@ -460,7 +449,8 @@ ac_gfx6_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
             if (gfx_level == GFX9)
                tc_flags |= EVENT_TC_MD_ACTION_ENA; /* Only the metadata cache in L2. */
             else
-               tc_flags |= EVENT_TC_WB_ACTION_ENA; /* Everything in L2. (GFX8 only, which doesn't have the MD flag) */
+               tc_flags |= EVENT_TC_WB_ACTION_ENA; /* Everything in L2. (GFX8 only, which doesn't
+                                                      have the MD flag) */
 
             flags &= ~AC_BARRIER_INV_L2_METADATA;
          }
@@ -484,11 +474,9 @@ ac_gfx6_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 
       uint64_t va = state->wait_mem_va;
 
-      ac_emit_cp_release_mem(cs, gfx_level, ip_type, eop_event, tc_flags,
-                             EOP_DST_SEL_MEM, EOP_INT_SEL_SEND_DATA_AFTER_WR_CONFIRM,
-                             EOP_DATA_SEL_VALUE_32BIT, va,
-                             *(state->wait_mem_number),
-                             state->eop_bug_va);
+      ac_emit_cp_release_mem(cs, gfx_level, ip_type, eop_event, tc_flags, EOP_DST_SEL_MEM,
+                             EOP_INT_SEL_SEND_DATA_AFTER_WR_CONFIRM, EOP_DATA_SEL_VALUE_32BIT, va,
+                             *(state->wait_mem_number), state->eop_bug_va);
 
       ac_emit_cp_wait_mem(cs, va, *(state->wait_mem_number), 0xffffffff, WAIT_REG_MEM_EQUAL);
    }
@@ -512,8 +500,9 @@ ac_gfx6_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
    if (flags & AC_BARRIER_INV_L2 || (gfx_level <= GFX7 && flags & AC_BARRIER_WB_L2)) {
       /* Invalidate L1 & L2. WB must be set on GFX8+ when TC_ACTION is set. */
       ac_emit_cp_acquire_mem(cs, gfx_level, ip_type, engine,
-                             cp_coher_cntl | S_0085F0_TC_ACTION_ENA(1) | S_0085F0_TCL1_ACTION_ENA(1) |
-                             S_0301F0_TC_WB_ACTION_ENA(gfx_level >= GFX8),
+                             cp_coher_cntl | S_0085F0_TC_ACTION_ENA(1) |
+                                S_0085F0_TCL1_ACTION_ENA(1) |
+                                S_0301F0_TC_WB_ACTION_ENA(gfx_level >= GFX8),
                              context_roll, rgp_flush_bits);
 
       *rgp_flush_bits |= AC_RGP_FLUSH_INVAL_L2 | AC_RGP_FLUSH_INVAL_VMEM_L0;
@@ -533,13 +522,13 @@ ac_gfx6_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
           */
          const bool last_acquire_mem = !(flags & AC_BARRIER_INV_VMEM);
 
-         ac_emit_cp_acquire_mem(cs, gfx_level, ip_type,
-                                /* If this is not the last ACQUIRE_MEM, flush in ME.
-                                 * We only want to synchronize with PFP in the last ACQUIRE_MEM. */
-                                last_acquire_mem ? engine : V_581A_MICRO_ENGINE,
-                                cp_coher_cntl | S_0301F0_TC_WB_ACTION_ENA(1) |
-                                S_0301F0_TC_NC_ACTION_ENA(1),
-                                context_roll, rgp_flush_bits);
+         ac_emit_cp_acquire_mem(
+            cs, gfx_level, ip_type,
+            /* If this is not the last ACQUIRE_MEM, flush in ME.
+             * We only want to synchronize with PFP in the last ACQUIRE_MEM. */
+            last_acquire_mem ? engine : V_581A_MICRO_ENGINE,
+            cp_coher_cntl | S_0301F0_TC_WB_ACTION_ENA(1) | S_0301F0_TC_NC_ACTION_ENA(1),
+            context_roll, rgp_flush_bits);
 
          if (last_acquire_mem)
             flags &= ~AC_BARRIER_PFP_SYNC_ME;
@@ -555,8 +544,8 @@ ac_gfx6_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 
       /* If there are still some cache flags left. */
       if (cp_coher_cntl) {
-         ac_emit_cp_acquire_mem(cs, gfx_level, ip_type, engine, cp_coher_cntl,
-                                context_roll, rgp_flush_bits);
+         ac_emit_cp_acquire_mem(cs, gfx_level, ip_type, engine, cp_coher_cntl, context_roll,
+                                rgp_flush_bits);
          flags &= ~AC_BARRIER_PFP_SYNC_ME;
       }
 
@@ -571,9 +560,9 @@ ac_gfx6_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
 }
 
 void
-ac_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
-                enum amd_ip_type ip_type, const struct ac_barrier_state *state,
-                bool *context_roll, enum ac_rgp_flush_bits *rgp_flush_bits)
+ac_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level, enum amd_ip_type ip_type,
+                const struct ac_barrier_state *state, bool *context_roll,
+                enum ac_rgp_flush_bits *rgp_flush_bits)
 {
    if (gfx_level >= GFX10) {
       ac_gfx10_emit_barrier(cs, gfx_level, ip_type, state, context_roll, rgp_flush_bits);

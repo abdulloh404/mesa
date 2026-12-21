@@ -8,68 +8,69 @@
 
 #include <stdbool.h>
 
-#include "ac_vcn_enc.h"
 #include "ac_gpu_info.h"
+#include "ac_vcn_enc.h"
 
-#define RENCODE_IB_PARAM_SESSION_INFO                                               0x00000001
-#define RENCODE_IB_PARAM_TASK_INFO                                                  0x00000002
-#define RENCODE_IB_PARAM_SESSION_INIT                                               0x00000003
-#define RENCODE_IB_PARAM_LAYER_CONTROL                                              0x00000004
-#define RENCODE_IB_PARAM_LAYER_SELECT                                               0x00000005
-#define RENCODE_IB_PARAM_RATE_CONTROL_SESSION_INIT                                  0x00000006
-#define RENCODE_IB_PARAM_RATE_CONTROL_LAYER_INIT                                    0x00000007
-#define RENCODE_IB_PARAM_RATE_CONTROL_PER_PICTURE                                   0x00000008
-#define RENCODE_IB_PARAM_QUALITY_PARAMS                                             0x00000009
-#define RENCODE_IB_PARAM_SLICE_HEADER                                               0x0000000a
-#define RENCODE_IB_PARAM_ENCODE_PARAMS                                              0x0000000b
-#define RENCODE_IB_PARAM_INTRA_REFRESH                                              0x0000000c
-#define RENCODE_IB_PARAM_ENCODE_CONTEXT_BUFFER                                      0x0000000d
-#define RENCODE_IB_PARAM_VIDEO_BITSTREAM_BUFFER                                     0x0000000e
-#define RENCODE_IB_PARAM_FEEDBACK_BUFFER                                            0x00000010
-#define RENCODE_IB_PARAM_RATE_CONTROL_PER_PICTURE_EX                                0x0000001d
-#define RENCODE_IB_PARAM_DIRECT_OUTPUT_NALU                                         0x00000020
-#define RENCODE_IB_PARAM_QP_MAP                                                     0x00000021
-#define RENCODE_IB_PARAM_ENCODE_LATENCY                                             0x00000022
-#define RENCODE_IB_PARAM_ENCODE_STATISTICS                                          0x00000024
+#define RENCODE_IB_PARAM_SESSION_INFO                0x00000001
+#define RENCODE_IB_PARAM_TASK_INFO                   0x00000002
+#define RENCODE_IB_PARAM_SESSION_INIT                0x00000003
+#define RENCODE_IB_PARAM_LAYER_CONTROL               0x00000004
+#define RENCODE_IB_PARAM_LAYER_SELECT                0x00000005
+#define RENCODE_IB_PARAM_RATE_CONTROL_SESSION_INIT   0x00000006
+#define RENCODE_IB_PARAM_RATE_CONTROL_LAYER_INIT     0x00000007
+#define RENCODE_IB_PARAM_RATE_CONTROL_PER_PICTURE    0x00000008
+#define RENCODE_IB_PARAM_QUALITY_PARAMS              0x00000009
+#define RENCODE_IB_PARAM_SLICE_HEADER                0x0000000a
+#define RENCODE_IB_PARAM_ENCODE_PARAMS               0x0000000b
+#define RENCODE_IB_PARAM_INTRA_REFRESH               0x0000000c
+#define RENCODE_IB_PARAM_ENCODE_CONTEXT_BUFFER       0x0000000d
+#define RENCODE_IB_PARAM_VIDEO_BITSTREAM_BUFFER      0x0000000e
+#define RENCODE_IB_PARAM_FEEDBACK_BUFFER             0x00000010
+#define RENCODE_IB_PARAM_RATE_CONTROL_PER_PICTURE_EX 0x0000001d
+#define RENCODE_IB_PARAM_DIRECT_OUTPUT_NALU          0x00000020
+#define RENCODE_IB_PARAM_QP_MAP                      0x00000021
+#define RENCODE_IB_PARAM_ENCODE_LATENCY              0x00000022
+#define RENCODE_IB_PARAM_ENCODE_STATISTICS           0x00000024
 
-#define RENCODE_HEVC_IB_PARAM_SLICE_CONTROL                                         0x00100001
-#define RENCODE_HEVC_IB_PARAM_SPEC_MISC                                             0x00100002
-#define RENCODE_HEVC_IB_PARAM_DEBLOCKING_FILTER                                     0x00100003
-#define RENCODE_HEVC_IB_PARAM_SLICE_INFO_VAR                                        0x00100004
+#define RENCODE_HEVC_IB_PARAM_SLICE_CONTROL     0x00100001
+#define RENCODE_HEVC_IB_PARAM_SPEC_MISC         0x00100002
+#define RENCODE_HEVC_IB_PARAM_DEBLOCKING_FILTER 0x00100003
+#define RENCODE_HEVC_IB_PARAM_SLICE_INFO_VAR    0x00100004
 
-#define RENCODE_H264_IB_PARAM_SLICE_CONTROL                                         0x00200001
-#define RENCODE_H264_IB_PARAM_SPEC_MISC                                             0x00200002
-#define RENCODE_H264_IB_PARAM_ENCODE_PARAMS                                         0x00200003
-#define RENCODE_H264_IB_PARAM_DEBLOCKING_FILTER                                     0x00200004
-#define RENCODE_H264_IB_PARAM_SLICE_INFO_VAR                                        0x00200005
+#define RENCODE_H264_IB_PARAM_SLICE_CONTROL     0x00200001
+#define RENCODE_H264_IB_PARAM_SPEC_MISC         0x00200002
+#define RENCODE_H264_IB_PARAM_ENCODE_PARAMS     0x00200003
+#define RENCODE_H264_IB_PARAM_DEBLOCKING_FILTER 0x00200004
+#define RENCODE_H264_IB_PARAM_SLICE_INFO_VAR    0x00200005
 
-#define RENCODE_V2_IB_PARAM_DIRECT_OUTPUT_NALU                                      0x0000000a
-#define RENCODE_V2_IB_PARAM_SLICE_HEADER                                            0x0000000b
-#define RENCODE_V2_IB_PARAM_INPUT_FORMAT                                            0x0000000c
-#define RENCODE_V2_IB_PARAM_OUTPUT_FORMAT                                           0x0000000d
-#define RENCODE_V2_IB_PARAM_ENCODE_PARAMS                                           0x0000000f
-#define RENCODE_V2_IB_PARAM_INTRA_REFRESH                                           0x00000010
-#define RENCODE_V2_IB_PARAM_ENCODE_CONTEXT_BUFFER                                   0x00000011
-#define RENCODE_V2_IB_PARAM_VIDEO_BITSTREAM_BUFFER                                  0x00000012
-#define RENCODE_V2_IB_PARAM_QP_MAP                                                  0x00000014
-#define RENCODE_V2_IB_PARAM_FEEDBACK_BUFFER                                         0x00000015
-#define RENCODE_V2_IB_PARAM_ENCODE_LATENCY                                          0x00000018
-#define RENCODE_V2_IB_PARAM_ENCODE_STATISTICS                                       0x00000019
+#define RENCODE_V2_IB_PARAM_DIRECT_OUTPUT_NALU     0x0000000a
+#define RENCODE_V2_IB_PARAM_SLICE_HEADER           0x0000000b
+#define RENCODE_V2_IB_PARAM_INPUT_FORMAT           0x0000000c
+#define RENCODE_V2_IB_PARAM_OUTPUT_FORMAT          0x0000000d
+#define RENCODE_V2_IB_PARAM_ENCODE_PARAMS          0x0000000f
+#define RENCODE_V2_IB_PARAM_INTRA_REFRESH          0x00000010
+#define RENCODE_V2_IB_PARAM_ENCODE_CONTEXT_BUFFER  0x00000011
+#define RENCODE_V2_IB_PARAM_VIDEO_BITSTREAM_BUFFER 0x00000012
+#define RENCODE_V2_IB_PARAM_QP_MAP                 0x00000014
+#define RENCODE_V2_IB_PARAM_FEEDBACK_BUFFER        0x00000015
+#define RENCODE_V2_IB_PARAM_ENCODE_LATENCY         0x00000018
+#define RENCODE_V2_IB_PARAM_ENCODE_STATISTICS      0x00000019
 
-#define RENCODE_V4_IB_PARAM_CDF_DEFAULT_TABLE_BUFFER                                0x00000019
-#define RENCODE_V4_IB_PARAM_ENCODE_STATISTICS                                       0x0000001a
-#define RENCODE_V4_AV1_IB_PARAM_SPEC_MISC                                           0x00300001
-#define RENCODE_V4_AV1_IB_PARAM_BITSTREAM_INSTRUCTION                               0x00300002
+#define RENCODE_V4_IB_PARAM_CDF_DEFAULT_TABLE_BUFFER  0x00000019
+#define RENCODE_V4_IB_PARAM_ENCODE_STATISTICS         0x0000001a
+#define RENCODE_V4_AV1_IB_PARAM_SPEC_MISC             0x00300001
+#define RENCODE_V4_AV1_IB_PARAM_BITSTREAM_INSTRUCTION 0x00300002
 
-#define RENCODE_V5_IB_PARAM_METADATA_BUFFER                                         0x0000001c
-#define RENCODE_V5_IB_PARAM_ENCODE_CONTEXT_BUFFER_OVERRIDE                          0x0000001d
-#define RENCODE_V5_HEVC_IB_PARAM_ENCODE_PARAMS                                      0x00100004
-#define RENCODE_V5_HEVC_IB_PARAM_SLICE_INFO_VAR                                     0x00100005
-#define RENCODE_V5_AV1_IB_PARAM_TILE_CONFIG                                         0x00300002
-#define RENCODE_V5_AV1_IB_PARAM_BITSTREAM_INSTRUCTION                               0x00300003
-#define RENCODE_V5_AV1_IB_PARAM_ENCODE_PARAMS                                       0x00300004
+#define RENCODE_V5_IB_PARAM_METADATA_BUFFER                0x0000001c
+#define RENCODE_V5_IB_PARAM_ENCODE_CONTEXT_BUFFER_OVERRIDE 0x0000001d
+#define RENCODE_V5_HEVC_IB_PARAM_ENCODE_PARAMS             0x00100004
+#define RENCODE_V5_HEVC_IB_PARAM_SLICE_INFO_VAR            0x00100005
+#define RENCODE_V5_AV1_IB_PARAM_TILE_CONFIG                0x00300002
+#define RENCODE_V5_AV1_IB_PARAM_BITSTREAM_INSTRUCTION      0x00300003
+#define RENCODE_V5_AV1_IB_PARAM_ENCODE_PARAMS              0x00300004
 
-void ac_vcn_enc_init_cmds(rvcn_enc_cmd_t *cmd, enum vcn_version version)
+void
+ac_vcn_enc_init_cmds(rvcn_enc_cmd_t *cmd, enum vcn_version version)
 {
    cmd->session_info = RENCODE_IB_PARAM_SESSION_INFO;
    cmd->task_info = RENCODE_IB_PARAM_TASK_INFO;

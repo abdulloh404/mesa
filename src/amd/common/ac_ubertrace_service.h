@@ -40,7 +40,7 @@ enum ac_ubertrace_capture_mode {
 struct ac_ubertrace_trace_config {
    /* --- SQTT config (from sources[gpuperfexp].config.sqtt) --- */
    /* TODO: Apply sqtt_enabled - currently SQTT is always on during a trace. */
-   bool sqtt_enabled;               /* Whether SQTT source is enabled (default: true) */
+   bool sqtt_enabled; /* Whether SQTT source is enabled (default: true) */
    /* TODO: Apply sqtt_memory_limit_mb before capture. */
    uint32_t sqtt_memory_limit_mb;   /* SQTT buffer size in MB (default: 32) */
    bool instruction_tokens_enabled; /* Enable instruction-level tokens */
@@ -51,9 +51,9 @@ struct ac_ubertrace_trace_config {
    /* For now, it gates the RDF_CHUNK_MASK_SPM_DATA bit so SPM samples are only written when
     * the client requests them. The SPM BO is still allocated at device init.
     * TODO: Apply spm_enabled to conditionally init and allocate SPM */
-   bool spm_enabled;              /* Whether SPM is enabled (default: true) */
+   bool spm_enabled; /* Whether SPM is enabled (default: true) */
    /* TODO: Apply spm_memory_limit_mb before capture */
-   uint32_t spm_memory_limit_mb;  /* SPM buffer size in MB (default: 32) */
+   uint32_t spm_memory_limit_mb; /* SPM buffer size in MB (default: 32) */
    /* TODO: Apply spm_sample_frequency before capture */
    uint32_t spm_sample_frequency; /* SPM sample interval in sclk (default: 4096) */
 

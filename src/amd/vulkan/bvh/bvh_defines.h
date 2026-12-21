@@ -125,8 +125,8 @@ struct radv_bvh_box32_node {
 #define RADV_BVH_ROOT_NODE    radv_bvh_node_box32
 #define RADV_BVH_INVALID_NODE 0xffffffffu
 /* used by gfx11's ds_bvh_stack* only
- * Indicator to ignore everything in the intrinsic result (i.e. push nothing to the stack) and only pop the next node
- * from the stack.
+ * Indicator to ignore everything in the intrinsic result (i.e. push nothing to the stack) and only
+ * pop the next node from the stack.
  */
 #define RADV_BVH_STACK_TERMINAL_NODE 0xfffffffeu
 /* used by gfx12's ds_bvh_stack* only */
@@ -219,8 +219,8 @@ struct radv_accel_struct_header {
    uint32_t leaf_node_offsets_offset;
    uint32_t build_flags;
    uint32_t type;
-   /* Padd the struct to a multiple of 8 bytes so member offsets match between C and GLSL if radv_accel_struct_header is
-    * nested.
+   /* Padd the struct to a multiple of 8 bytes so member offsets match between C and GLSL if
+    * radv_accel_struct_header is nested.
     */
    uint32_t padding2;
 };
@@ -278,8 +278,9 @@ struct copy_args {
    uint32_t mode;
 };
 
-#define RADV_ENCODE_BUILD_FLAGS                                                                                        \
-   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_USE_BOX16 | RADV_BUILD_FLAG_NO_INFS)
+#define RADV_ENCODE_BUILD_FLAGS                                                                    \
+   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_USE_BOX16 |     \
+    RADV_BUILD_FLAG_NO_INFS)
 
 struct encode_args {
    VOID_REF intermediate_bvh;
@@ -290,9 +291,9 @@ struct encode_args {
    uint32_t geometry_type;
 };
 
-#define RADV_ENCODE_GFX12_BUILD_FLAGS                                                                                  \
-   (VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES | RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES |     \
-    RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS)
+#define RADV_ENCODE_GFX12_BUILD_FLAGS                                                              \
+   (VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES |                            \
+    RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES | RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS)
 
 struct encode_gfx12_args {
    VOID_REF intermediate_bvh;
@@ -321,7 +322,8 @@ struct header_args {
    REF(radv_header_init_data) headers;
 };
 
-#define RADV_UPDATE_BUILD_FLAGS (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | RADV_BUILD_FLAG_UPDATE_IN_PLACE)
+#define RADV_UPDATE_BUILD_FLAGS                                                                    \
+   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | RADV_BUILD_FLAG_UPDATE_IN_PLACE)
 
 struct update_args {
    REF(radv_accel_struct_header) src;
@@ -332,8 +334,9 @@ struct update_args {
    vk_bvh_geometry_data geom_data;
 };
 
-#define RADV_UPDATE_GFX12_BUILD_FLAGS                                                                                  \
-   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY | RADV_BUILD_FLAG_UPDATE_IN_PLACE)
+#define RADV_UPDATE_GFX12_BUILD_FLAGS                                                              \
+   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY |                  \
+    RADV_BUILD_FLAG_UPDATE_IN_PLACE)
 
 struct update_gfx12_args {
    REF(radv_accel_struct_header_gfx12) src;

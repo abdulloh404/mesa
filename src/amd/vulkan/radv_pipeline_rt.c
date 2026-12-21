@@ -35,7 +35,8 @@ struct rt_handle_hash_entry {
 };
 
 static uint32_t
-handle_from_stages(struct radv_device *device, const unsigned char *shader_blake3, bool replay_namespace)
+handle_from_stages(struct radv_device *device, const unsigned char *shader_blake3,
+                   bool replay_namespace)
 {
    uint32_t ret;
 
@@ -77,15 +78,16 @@ handle_from_stages(struct radv_device *device, const unsigned char *shader_blake
 static struct radv_shader_stage_key
 radv_generate_traversal_shader_key(const struct radv_device *device,
                                    const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
-                                   const struct radv_ray_tracing_pipeline *pipeline, bool inline_any_hit_shaders)
+                                   const struct radv_ray_tracing_pipeline *pipeline,
+                                   bool inline_any_hit_shaders)
 {
    VkPipelineCreateFlags2 create_flags = vk_rt_pipeline_create_flags(pCreateInfo);
    VkPipelineShaderStageCreateInfo stage = {0};
    stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
    stage.pNext = NULL;
    stage.stage = VK_SHADER_STAGE_RAYGEN_BIT_KHR;
-   struct radv_shader_stage_key key =
-      radv_pipeline_get_shader_key(&device->compiler_info, &stage, create_flags, pCreateInfo->pNext);
+   struct radv_shader_stage_key key = radv_pipeline_get_shader_key(
+      &device->compiler_info, &stage, create_flags, pCreateInfo->pNext);
 
    if (inline_any_hit_shaders) {
       for (uint32_t idx = 0; idx < pipeline->group_count; idx++) {
@@ -105,24 +107,29 @@ radv_generate_traversal_shader_key(const struct radv_device *device,
 }
 
 static VkResult
-radv_create_group_handles(struct radv_device *device, const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
-                          const struct radv_ray_tracing_stage *stages, struct radv_ray_tracing_group *groups)
+radv_create_group_handles(struct radv_device *device,
+                          const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+                          const struct radv_ray_tracing_stage *stages,
+                          struct radv_ray_tracing_group *groups)
 {
    VkPipelineCreateFlags2 create_flags = vk_rt_pipeline_create_flags(pCreateInfo);
-   bool capture_replay = create_flags & VK_PIPELINE_CREATE_2_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR;
+   bool capture_replay =
+      create_flags & VK_PIPELINE_CREATE_2_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR;
    for (unsigned i = 0; i < pCreateInfo->groupCount; ++i) {
       const VkRayTracingShaderGroupCreateInfoKHR *group_info = &pCreateInfo->pGroups[i];
       switch (group_info->type) {
       case VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR:
          if (group_info->generalShader != VK_SHADER_UNUSED_KHR) {
             const struct radv_ray_tracing_stage *stage = &stages[group_info->generalShader];
-            groups[i].handle.general_index = handle_from_stages(device, stage->blake3, capture_replay);
+            groups[i].handle.general_index =
+               handle_from_stages(device, stage->blake3, capture_replay);
          }
          break;
       case VK_RAY_TRACING_SHADER_GROUP_TYPE_PROCEDURAL_HIT_GROUP_KHR:
          if (group_info->closestHitShader != VK_SHADER_UNUSED_KHR) {
             const struct radv_ray_tracing_stage *stage = &stages[group_info->closestHitShader];
-            groups[i].handle.closest_hit_index = handle_from_stages(device, stage->blake3, capture_replay);
+            groups[i].handle.closest_hit_index =
+               handle_from_stages(device, stage->blake3, capture_replay);
          }
 
          if (group_info->intersectionShader != VK_SHADER_UNUSED_KHR) {
@@ -130,23 +137,27 @@ radv_create_group_handles(struct radv_device *device, const VkRayTracingPipeline
             blake3_hasher ctx;
 
             _mesa_blake3_init(&ctx);
-            _mesa_blake3_update(&ctx, stages[group_info->intersectionShader].blake3, BLAKE3_KEY_LEN);
+            _mesa_blake3_update(&ctx, stages[group_info->intersectionShader].blake3,
+                                BLAKE3_KEY_LEN);
             if (group_info->anyHitShader != VK_SHADER_UNUSED_KHR)
                _mesa_blake3_update(&ctx, stages[group_info->anyHitShader].blake3, BLAKE3_KEY_LEN);
             _mesa_blake3_final(&ctx, blake3);
 
-            groups[i].handle.intersection_index = handle_from_stages(device, blake3, capture_replay);
+            groups[i].handle.intersection_index =
+               handle_from_stages(device, blake3, capture_replay);
          }
          break;
       case VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR:
          if (group_info->closestHitShader != VK_SHADER_UNUSED_KHR) {
             const struct radv_ray_tracing_stage *stage = &stages[group_info->closestHitShader];
-            groups[i].handle.closest_hit_index = handle_from_stages(device, stage->blake3, capture_replay);
+            groups[i].handle.closest_hit_index =
+               handle_from_stages(device, stage->blake3, capture_replay);
          }
 
          if (group_info->anyHitShader != VK_SHADER_UNUSED_KHR) {
             const struct radv_ray_tracing_stage *stage = &stages[group_info->anyHitShader];
-            groups[i].handle.any_hit_index = handle_from_stages(device, stage->blake3, capture_replay);
+            groups[i].handle.any_hit_index =
+               handle_from_stages(device, stage->blake3, capture_replay);
          }
          break;
       default:
@@ -154,8 +165,10 @@ radv_create_group_handles(struct radv_device *device, const VkRayTracingPipeline
       }
 
       if (group_info->pShaderGroupCaptureReplayHandle) {
-         const struct radv_rt_capture_replay_handle *handle = group_info->pShaderGroupCaptureReplayHandle;
-         if (memcmp(&handle->non_recursive_idx, &groups[i].handle.any_hit_index, sizeof(uint32_t)) != 0) {
+         const struct radv_rt_capture_replay_handle *handle =
+            group_info->pShaderGroupCaptureReplayHandle;
+         if (memcmp(&handle->non_recursive_idx, &groups[i].handle.any_hit_index,
+                    sizeof(uint32_t)) != 0) {
             return VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS;
          }
       }
@@ -165,8 +178,10 @@ radv_create_group_handles(struct radv_device *device, const VkRayTracingPipeline
 }
 
 static VkResult
-radv_rt_init_capture_replay(struct radv_device *device, const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
-                            const struct radv_ray_tracing_stage *stages, const struct radv_ray_tracing_group *groups,
+radv_rt_init_capture_replay(struct radv_device *device,
+                            const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+                            const struct radv_ray_tracing_stage *stages,
+                            const struct radv_ray_tracing_group *groups,
                             struct radv_serialized_shader_arena_block *capture_replay_blocks)
 {
    VkResult result = VK_SUCCESS;
@@ -177,19 +192,21 @@ radv_rt_init_capture_replay(struct radv_device *device, const VkRayTracingPipeli
          continue;
 
       const struct radv_rt_capture_replay_handle *handle =
-         (const struct radv_rt_capture_replay_handle *)pCreateInfo->pGroups[idx].pShaderGroupCaptureReplayHandle;
+         (const struct radv_rt_capture_replay_handle *)pCreateInfo->pGroups[idx]
+            .pShaderGroupCaptureReplayHandle;
 
       capture_replay_blocks[idx] = handle->ahit_isec_alloc;
 
       if (groups[idx].recursive_shader < pCreateInfo->stageCount) {
-         capture_replay_blocks[pCreateInfo->groupCount + groups[idx].recursive_shader] = handle->recursive_shader_alloc;
+         capture_replay_blocks[pCreateInfo->groupCount + groups[idx].recursive_shader] =
+            handle->recursive_shader_alloc;
       } else if (groups[idx].recursive_shader != VK_SHADER_UNUSED_KHR) {
          struct radv_shader *library_shader = stages[groups[idx].recursive_shader].shader;
          simple_mtx_lock(&library_shader->replay_mtx);
          /* If arena_va is 0, the pipeline is monolithic and the shader was inlined into raygen */
          if (!library_shader->has_replay_alloc && handle->recursive_shader_alloc.arena_va) {
-            union radv_shader_arena_block *new_block =
-               radv_replay_shader_arena_block(device, &handle->recursive_shader_alloc, library_shader);
+            union radv_shader_arena_block *new_block = radv_replay_shader_arena_block(
+               device, &handle->recursive_shader_alloc, library_shader);
             if (!new_block) {
                result = VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS;
                goto reloc_out;
@@ -202,7 +219,8 @@ radv_rt_init_capture_replay(struct radv_device *device, const VkRayTracingPipeli
             library_shader->has_replay_alloc = true;
 
             library_shader->bo = library_shader->alloc->arena->bo;
-            library_shader->va = radv_buffer_get_va(library_shader->bo) + library_shader->alloc->offset;
+            library_shader->va =
+               radv_buffer_get_va(library_shader->bo) + library_shader->alloc->offset;
 
             if (!radv_shader_upload(device, library_shader)) {
                result = VK_ERROR_UNKNOWN;
@@ -221,8 +239,10 @@ radv_rt_init_capture_replay(struct radv_device *device, const VkRayTracingPipeli
 }
 
 static VkResult
-radv_rt_fill_group_info(struct radv_device *device, const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
-                        const struct radv_ray_tracing_stage *stages, struct radv_ray_tracing_group *groups)
+radv_rt_fill_group_info(struct radv_device *device,
+                        const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+                        const struct radv_ray_tracing_stage *stages,
+                        struct radv_ray_tracing_group *groups)
 {
    VkResult result = radv_create_group_handles(device, pCreateInfo, stages, groups);
 
@@ -242,13 +262,15 @@ radv_rt_fill_group_info(struct radv_device *device, const VkRayTracingPipelineCr
       unsigned stage_count = pCreateInfo->stageCount;
       for (unsigned i = 0; i < pCreateInfo->pLibraryInfo->libraryCount; ++i) {
          VK_FROM_HANDLE(radv_pipeline, pipeline_lib, pCreateInfo->pLibraryInfo->pLibraries[i]);
-         struct radv_ray_tracing_pipeline *library_pipeline = radv_pipeline_to_ray_tracing(pipeline_lib);
+         struct radv_ray_tracing_pipeline *library_pipeline =
+            radv_pipeline_to_ray_tracing(pipeline_lib);
 
          for (unsigned j = 0; j < library_pipeline->group_count; ++j) {
             struct radv_ray_tracing_group *dst = &groups[idx + j];
             *dst = library_pipeline->groups[j];
             if (library_pipeline->groups[j].ahit_isec_shader)
-               dst->ahit_isec_shader = radv_shader_ref(library_pipeline->groups[j].ahit_isec_shader);
+               dst->ahit_isec_shader =
+                  radv_shader_ref(library_pipeline->groups[j].ahit_isec_shader);
             if (dst->recursive_shader != VK_SHADER_UNUSED_KHR)
                dst->recursive_shader += stage_count;
             if (dst->any_hit_shader != VK_SHADER_UNUSED_KHR)
@@ -268,7 +290,8 @@ radv_rt_fill_group_info(struct radv_device *device, const VkRayTracingPipelineCr
 }
 
 static void
-radv_rt_fill_stage_info(const struct radv_device *device, const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+radv_rt_fill_stage_info(const struct radv_device *device,
+                        const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
                         struct radv_ray_tracing_stage *stages)
 {
    VkPipelineCreateFlags2 create_flags = vk_rt_pipeline_create_flags(pCreateInfo);
@@ -276,7 +299,8 @@ radv_rt_fill_stage_info(const struct radv_device *device, const VkRayTracingPipe
    uint32_t idx;
    for (idx = 0; idx < pCreateInfo->stageCount; idx++) {
       const VkPipelineShaderStageCreateInfo *stage = &pCreateInfo->pStages[idx];
-      stages[idx].key = radv_pipeline_get_shader_key(&device->compiler_info, stage, create_flags, pCreateInfo->pNext);
+      stages[idx].key = radv_pipeline_get_shader_key(&device->compiler_info, stage, create_flags,
+                                                     pCreateInfo->pNext);
       stages[idx].stage = vk_to_mesa_shader_stage(stage->stage);
       stages[idx].needs_nir = true;
    }
@@ -284,7 +308,8 @@ radv_rt_fill_stage_info(const struct radv_device *device, const VkRayTracingPipe
    if (pCreateInfo->pLibraryInfo) {
       for (unsigned i = 0; i < pCreateInfo->pLibraryInfo->libraryCount; ++i) {
          VK_FROM_HANDLE(radv_pipeline, pipeline, pCreateInfo->pLibraryInfo->pLibraries[i]);
-         struct radv_ray_tracing_pipeline *library_pipeline = radv_pipeline_to_ray_tracing(pipeline);
+         struct radv_ray_tracing_pipeline *library_pipeline =
+            radv_pipeline_to_ray_tracing(pipeline);
          for (unsigned j = 0; j < library_pipeline->stage_count; ++j) {
             if (library_pipeline->stages[j].nir)
                stages[idx].nir = vk_pipeline_cache_object_ref(library_pipeline->stages[j].nir);
@@ -304,9 +329,11 @@ radv_rt_fill_stage_info(const struct radv_device *device, const VkRayTracingPipe
 
 static VkResult
 radv_init_rt_stage_hashes(const struct radv_device *device, VkPipelineCreateFlags2 pipeline_flags,
-                          const VkRayTracingPipelineCreateInfoKHR *pCreateInfo, struct radv_ray_tracing_stage *stages)
+                          const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+                          struct radv_ray_tracing_stage *stages)
 {
-   const VkPipelineBinaryInfoKHR *binary_info = vk_find_struct_const(pCreateInfo->pNext, PIPELINE_BINARY_INFO_KHR);
+   const VkPipelineBinaryInfoKHR *binary_info =
+      vk_find_struct_const(pCreateInfo->pNext, PIPELINE_BINARY_INFO_KHR);
    if (binary_info && binary_info->binaryCount > 0) {
       for (uint32_t i = 0; i < binary_info->binaryCount; i++) {
          VK_FROM_HANDLE(radv_pipeline_binary, pipeline_binary, binary_info->pPipelineBinaries[i]);
@@ -382,11 +409,13 @@ move_rt_instructions(nir_shader *shader)
 }
 
 static void
-radv_rt_nir_to_asm(const struct radv_compiler_info *compiler_info, struct radv_ray_tracing_pipeline *pipeline,
-                   enum radv_rt_lowering_mode mode, struct radv_shader_stage *stage, uint32_t *payload_size,
+radv_rt_nir_to_asm(const struct radv_compiler_info *compiler_info,
+                   struct radv_ray_tracing_pipeline *pipeline, enum radv_rt_lowering_mode mode,
+                   struct radv_shader_stage *stage, uint32_t *payload_size,
                    uint32_t *hit_attrib_size, struct radv_ray_tracing_stage_info *stage_info,
-                   const struct radv_ray_tracing_stage_info *traversal_stage_info, bool has_position_fetch,
-                   struct radv_shader_binary **binary, struct radv_shader_debug_info *debug)
+                   const struct radv_ray_tracing_stage_info *traversal_stage_info,
+                   bool has_position_fetch, struct radv_shader_binary **binary,
+                   struct radv_shader_debug_info *debug)
 {
    switch (mode) {
    case RADV_RT_LOWERING_MODE_MONOLITHIC:
@@ -403,14 +432,16 @@ radv_rt_nir_to_asm(const struct radv_compiler_info *compiler_info, struct radv_r
    /* Gather shader info. */
    nir_shader_gather_info(stage->nir, nir_shader_get_entrypoint(stage->nir));
    radv_nir_shader_info_init(stage->stage, MESA_SHADER_NONE, &stage->info);
-   radv_nir_shader_info_pass(compiler_info, stage->nir, &stage->layout, &stage->key, NULL, false, &stage->info);
+   radv_nir_shader_info_pass(compiler_info, stage->nir, &stage->layout, &stage->key, NULL, false,
+                             &stage->info);
 
    /* Declare shader arguments. */
    radv_declare_shader_args(compiler_info, NULL, stage, MESA_SHADER_NONE, debug);
 
    stage->info.user_sgprs_locs = stage->args.user_sgprs_locs;
    stage->info.inline_push_constant_mask = stage->args.ac.inline_push_const_mask;
-   stage->info.type = radv_is_traversal_shader(stage->nir) ? RADV_SHADER_TYPE_RT_TRAVERSAL : RADV_SHADER_TYPE_DEFAULT;
+   stage->info.type = radv_is_traversal_shader(stage->nir) ? RADV_SHADER_TYPE_RT_TRAVERSAL
+                                                           : RADV_SHADER_TYPE_DEFAULT;
 
    uint32_t num_resume_shaders = 0;
    nir_shader **resume_shaders = NULL;
@@ -430,7 +461,8 @@ radv_rt_nir_to_asm(const struct radv_compiler_info *compiler_info, struct radv_r
          .stack_alignment = 16,
          .localized_loads = true,
          .vectorizer_callback = ac_nir_mem_vectorize_callback,
-         .vectorizer_data = &(struct ac_nir_config){compiler_info->ac->gfx_level, !compiler_info->key.use_llvm},
+         .vectorizer_data =
+            &(struct ac_nir_config){compiler_info->ac->gfx_level, !compiler_info->key.use_llvm},
       };
       nir_lower_shader_calls(stage->nir, &opts, &resume_shaders, &num_resume_shaders, mem_ctx);
    }
@@ -455,20 +487,21 @@ radv_rt_nir_to_asm(const struct radv_compiler_info *compiler_info, struct radv_r
          radv_nir_lower_rt_abi_monolithic(temp_stage.nir, compiler_info, pipeline);
          break;
       case RADV_RT_LOWERING_MODE_CPS:
-         radv_nir_lower_rt_abi_cps(temp_stage.nir, &stage->info, i > 0, compiler_info, pipeline, has_position_fetch,
-                                   traversal_stage_info);
+         radv_nir_lower_rt_abi_cps(temp_stage.nir, &stage->info, i > 0, compiler_info, pipeline,
+                                   has_position_fetch, traversal_stage_info);
          break;
       case RADV_RT_LOWERING_MODE_FUNCTION_CALLS:
          assert(num_shaders == 1);
-         radv_nir_lower_rt_abi_functions(temp_stage.nir, &temp_stage.info, *payload_size, *hit_attrib_size,
-                                         compiler_info, pipeline);
+         radv_nir_lower_rt_abi_functions(temp_stage.nir, &temp_stage.info, *payload_size,
+                                         *hit_attrib_size, compiler_info, pipeline);
          break;
       }
 
       /* Info might be out-of-date after inlining in radv_nir_lower_rt_abi(). */
       nir_shader_gather_info(temp_stage.nir, radv_get_rt_shader_entrypoint(temp_stage.nir));
 
-      radv_nir_shader_info_pass(compiler_info, temp_stage.nir, &stage->layout, &stage->key, NULL, false, &stage->info);
+      radv_nir_shader_info_pass(compiler_info, temp_stage.nir, &stage->layout, &stage->key, NULL,
+                                false, &stage->info);
 
       radv_optimize_nir(temp_stage.nir, temp_stage.key.optimisations_disabled);
       radv_postprocess_nir(compiler_info, NULL, &temp_stage);
@@ -481,7 +514,8 @@ radv_rt_nir_to_asm(const struct radv_compiler_info *compiler_info, struct radv_r
       if (!stage->key.optimisations_disabled && !radv_is_traversal_shader(temp_stage.nir))
          NIR_PASS(_, temp_stage.nir, nir_minimize_call_live_states);
 
-      stage->info.nir_shared_size = MAX2(stage->info.nir_shared_size, temp_stage.info.nir_shared_size);
+      stage->info.nir_shared_size =
+         MAX2(stage->info.nir_shared_size, temp_stage.info.nir_shared_size);
       if (stage_info && mode == RADV_RT_LOWERING_MODE_CPS)
          radv_gather_unused_args(stage_info, temp_stage.nir);
    }
@@ -524,25 +558,29 @@ radv_rt_nir_to_asm(const struct radv_compiler_info *compiler_info, struct radv_r
 static VkResult
 radv_rt_compile_nir(struct radv_device *device, struct vk_pipeline_cache *cache,
                     struct radv_ray_tracing_pipeline *pipeline, enum radv_rt_lowering_mode mode,
-                    struct radv_shader_stage *stage, uint32_t *payload_size, uint32_t *hit_attrib_size,
-                    uint32_t *stack_size, struct radv_ray_tracing_stage_info *stage_info,
+                    struct radv_shader_stage *stage, uint32_t *payload_size,
+                    uint32_t *hit_attrib_size, uint32_t *stack_size,
+                    struct radv_ray_tracing_stage_info *stage_info,
                     const struct radv_ray_tracing_stage_info *traversal_stage_info,
-                    struct radv_serialized_shader_arena_block *replay_block, bool skip_shaders_cache,
-                    bool has_position_fetch, struct radv_shader **out_shader)
+                    struct radv_serialized_shader_arena_block *replay_block,
+                    bool skip_shaders_cache, bool has_position_fetch,
+                    struct radv_shader **out_shader)
 {
    const struct radv_compiler_info *compiler_info = &device->compiler_info;
-   bool replayable = (pipeline->base.base.create_flags &
-                      VK_PIPELINE_CREATE_2_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR) &&
-                     !radv_is_traversal_shader(stage->nir);
+   bool replayable =
+      (pipeline->base.base.create_flags &
+       VK_PIPELINE_CREATE_2_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR) &&
+      !radv_is_traversal_shader(stage->nir);
 
    struct radv_shader_binary *binary;
    struct radv_shader_debug_info debug = {0};
-   radv_rt_nir_to_asm(compiler_info, pipeline, mode, stage, payload_size, hit_attrib_size, stage_info,
-                      traversal_stage_info, has_position_fetch, &binary, &debug);
+   radv_rt_nir_to_asm(compiler_info, pipeline, mode, stage, payload_size, hit_attrib_size,
+                      stage_info, traversal_stage_info, has_position_fetch, &binary, &debug);
 
    struct radv_shader *shader;
    if (replay_block || replayable) {
-      VkResult result = radv_shader_create_uncached(device, binary, replayable, replay_block, &debug, &shader);
+      VkResult result =
+         radv_shader_create_uncached(device, binary, replayable, replay_block, &debug, &shader);
       if (result != VK_SUCCESS) {
          free(binary);
          return result;
@@ -585,7 +623,8 @@ radv_gather_trace_ray_src(struct radv_rt_const_arg_info *info, nir_src src)
 }
 
 static void
-radv_rt_const_arg_info_combine(struct radv_rt_const_arg_info *dst, const struct radv_rt_const_arg_info *src)
+radv_rt_const_arg_info_combine(struct radv_rt_const_arg_info *dst,
+                               const struct radv_rt_const_arg_info *src)
 {
    if (src->state != RADV_RT_CONST_ARG_STATE_UNINITIALIZED) {
       radv_update_const_info(&dst->state, dst->value == src->value);
@@ -652,8 +691,9 @@ radv_ray_tracing_stage_nir_always_needed(struct radv_ray_tracing_stage *stage)
 }
 
 static void
-radv_rt_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage,
-                     uint32_t *payload_size, uint32_t *hit_attrib_size, struct radv_ray_tracing_stage_info *info)
+radv_rt_spirv_to_nir(const struct radv_compiler_info *compiler_info,
+                     struct radv_shader_stage *stage, uint32_t *payload_size,
+                     uint32_t *hit_attrib_size, struct radv_ray_tracing_stage_info *info)
 {
    stage->nir = radv_shader_spirv_to_nir(compiler_info, stage, NULL, false);
 
@@ -669,7 +709,8 @@ radv_rt_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct radv
 
    NIR_PASS(_, stage->nir, radv_nir_lower_hit_attrib_derefs);
 
-   nir_foreach_variable_with_modes (var, stage->nir, nir_var_shader_call_data_in | nir_var_shader_call_data_out) {
+   nir_foreach_variable_with_modes (var, stage->nir,
+                                    nir_var_shader_call_data_in | nir_var_shader_call_data_out) {
       unsigned size, alignment;
       glsl_get_natural_size_align_bytes(var->type, &size, &alignment);
       *payload_size = MAX2(*payload_size, size);
@@ -683,11 +724,13 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
                         const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
                         const VkPipelineCreationFeedbackCreateInfo *creation_feedback,
                         struct radv_ray_tracing_pipeline *pipeline,
-                        struct radv_serialized_shader_arena_block *capture_replay_handles, bool skip_shaders_cache)
+                        struct radv_serialized_shader_arena_block *capture_replay_handles,
+                        bool skip_shaders_cache)
 {
    VK_FROM_HANDLE(radv_pipeline_layout, pipeline_layout, pCreateInfo->layout);
 
-   if (pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT)
+   if (pipeline->base.base.create_flags &
+       VK_PIPELINE_CREATE_2_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT)
       return VK_PIPELINE_COMPILE_REQUIRED;
    VkResult result = VK_SUCCESS;
 
@@ -704,14 +747,15 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
    uint32_t hit_attrib_size = 8;
    if (pCreateInfo->pLibraryInterface) {
       payload_size = pCreateInfo->pLibraryInterface->maxPipelineRayPayloadSize;
-      hit_attrib_size = MAX2(hit_attrib_size, pCreateInfo->pLibraryInterface->maxPipelineRayHitAttributeSize);
+      hit_attrib_size =
+         MAX2(hit_attrib_size, pCreateInfo->pLibraryInterface->maxPipelineRayHitAttributeSize);
    }
 
    bool library = pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR;
 
-   /* Beyond 50 shader stages, inlining everything bloats the shader a ton, increasing compile times and
-    * potentially even reducing runtime performance because of instruction cache coherency issues in the
-    * traversal loop.
+   /* Beyond 50 shader stages, inlining everything bloats the shader a ton, increasing compile times
+    * and potentially even reducing runtime performance because of instruction cache coherency
+    * issues in the traversal loop.
     */
    bool can_use_monolithic = !library && pipeline->stage_count < 50;
 
@@ -722,11 +766,12 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
       int64_t stage_start = os_time_get_nano();
 
       struct radv_shader_stage *stage = &stages[i].stage;
-      radv_pipeline_stage_init(pipeline->base.base.create_flags, &pCreateInfo->pStages[i], pipeline_layout,
-                               &rt_stages[i].key, stage);
+      radv_pipeline_stage_init(pipeline->base.base.create_flags, &pCreateInfo->pStages[i],
+                               pipeline_layout, &rt_stages[i].key, stage);
 
       /* precompile the shader */
-      radv_rt_spirv_to_nir(&device->compiler_info, stage, &payload_size, &hit_attrib_size, &rt_stages[i].info);
+      radv_rt_spirv_to_nir(&device->compiler_info, stage, &payload_size, &hit_attrib_size,
+                           &rt_stages[i].info);
 
       /* Retain compact, uncached NIR until this stage is needed for compilation. */
       /* On partial cache hits (when binaries are found but not NIR), the stack size is already
@@ -734,7 +779,8 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
        * with the NIR scratch size which might be zero.
        */
       rt_stages[i].stack_size = MAX2(rt_stages[i].stack_size, stage->nir->scratch_size);
-      stages[i].nir_handle = radv_pipeline_cache_nir_to_handle(device, stage->nir, rt_stages[i].blake3);
+      stages[i].nir_handle =
+         radv_pipeline_cache_nir_to_handle(device, stage->nir, rt_stages[i].blake3);
       if (!stages[i].nir_handle) {
          result = VK_ERROR_OUT_OF_HOST_MEMORY;
          goto cleanup;
@@ -763,8 +809,9 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
          raygen_imported |= rt_stages[i].stage == MESA_SHADER_RAYGEN;
    }
 
-   enum radv_rt_lowering_mode recursive_lowering_mode =
-      device->compiler_info.key.rt_cps ? RADV_RT_LOWERING_MODE_CPS : RADV_RT_LOWERING_MODE_FUNCTION_CALLS;
+   enum radv_rt_lowering_mode recursive_lowering_mode = device->compiler_info.key.rt_cps
+                                                           ? RADV_RT_LOWERING_MODE_CPS
+                                                           : RADV_RT_LOWERING_MODE_FUNCTION_CALLS;
 
    enum radv_rt_lowering_mode raygen_lowering_mode;
    if (can_use_monolithic)
@@ -781,12 +828,13 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
          ++ahit_isec_stage_count;
    }
    inline_any_hit_shaders &= ahit_isec_stage_count < 20;
-   /* TODO: CPS mode could compile any-hit/isec shaders separately, but doing so would require moving the payload
-    * from scratch to registers and back.
+   /* TODO: CPS mode could compile any-hit/isec shaders separately, but doing so would require
+    * moving the payload from scratch to registers and back.
     */
    inline_any_hit_shaders |= recursive_lowering_mode == RADV_RT_LOWERING_MODE_CPS;
    /* Monolithic pipelines always inline any-hit/isec shaders. */
-   inline_any_hit_shaders |= raygen_lowering_mode == RADV_RT_LOWERING_MODE_MONOLITHIC && !raygen_imported;
+   inline_any_hit_shaders |=
+      raygen_lowering_mode == RADV_RT_LOWERING_MODE_MONOLITHIC && !raygen_imported;
 
    for (uint32_t idx = 0; idx < pCreateInfo->stageCount; idx++) {
       if (rt_stages[idx].nir || !rt_stages[idx].needs_nir)
@@ -797,22 +845,25 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
       struct radv_shader_stage *stage = &stages[idx].stage;
 
       /* Cases in which we need to keep around the NIR:
-       *    - pipeline library: The final pipeline might be monolithic in which case it will need every NIR shader.
-       *                        If there is a callable shader, we can be sure that the final pipeline won't be
-       *                        monolithic.
-       *    - non-recursive:    Non-recursive (Any-Hit/Intersection) shaders may be inlined into the traversal shader.
+       *    - pipeline library: The final pipeline might be monolithic in which case it will need
+       * every NIR shader. If there is a callable shader, we can be sure that the final pipeline
+       * won't be monolithic.
+       *    - non-recursive:    Non-recursive (Any-Hit/Intersection) shaders may be inlined into the
+       * traversal shader.
        *    - monolithic:       Callable shaders (chit/miss) are inlined into the raygen shader.
        */
       bool monolithic = raygen_lowering_mode == RADV_RT_LOWERING_MODE_MONOLITHIC;
       bool nir_always_needed = radv_ray_tracing_stage_nir_always_needed(&rt_stages[idx]);
-      bool nir_needed =
-         (library && !has_callable) || nir_always_needed || (monolithic && rt_stages[idx].stage != MESA_SHADER_RAYGEN);
+      bool nir_needed = (library && !has_callable) || nir_always_needed ||
+                        (monolithic && rt_stages[idx].stage != MESA_SHADER_RAYGEN);
       if (nir_needed) {
-         const bool cached = !stage->key.optimisations_disabled &&
-                             !(pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_CAPTURE_DATA_BIT_KHR);
+         const bool cached =
+            !stage->key.optimisations_disabled &&
+            !(pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_CAPTURE_DATA_BIT_KHR);
          rt_stages[idx].nir = vk_pipeline_cache_object_ref(stages[idx].nir_handle);
          if (cached)
-            rt_stages[idx].nir = radv_pipeline_cache_insert_nir_handle(device, cache, rt_stages[idx].nir);
+            rt_stages[idx].nir =
+               radv_pipeline_cache_insert_nir_handle(device, cache, rt_stages[idx].nir);
       }
 
       stage->feedback.duration += os_time_get_nano() - stage_start;
@@ -823,18 +874,21 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
       struct radv_shader_stage *stage = &stages[idx].stage;
 
       /* Cases in which we need to compile the shader (raygen/callable/chit/miss):
-       *    TODO: - monolithic: Extend the loop to cover imported stages and force compilation of imported raygen
-       *                        shaders since pipeline library shaders use separate compilation.
-       *    - separate:   Compile any recursive stage if wasn't compiled yet. Non-recursive shaders are either inlined
-       *                  into the traversal shader, or compiled separately per shader group.
+       *    TODO: - monolithic: Extend the loop to cover imported stages and force compilation of
+       * imported raygen shaders since pipeline library shaders use separate compilation.
+       *    - separate:   Compile any recursive stage if wasn't compiled yet. Non-recursive shaders
+       * are either inlined into the traversal shader, or compiled separately per shader group.
        */
-      bool shader_needed = !radv_ray_tracing_stage_nir_always_needed(&rt_stages[idx]) && !rt_stages[idx].shader;
+      bool shader_needed =
+         !radv_ray_tracing_stage_nir_always_needed(&rt_stages[idx]) && !rt_stages[idx].shader;
       if (rt_stages[idx].stage != MESA_SHADER_RAYGEN)
-         shader_needed &= raygen_lowering_mode != RADV_RT_LOWERING_MODE_MONOLITHIC || raygen_imported;
+         shader_needed &=
+            raygen_lowering_mode != RADV_RT_LOWERING_MODE_MONOLITHIC || raygen_imported;
 
       if (shader_needed && !stage->nir) {
          /* De-serialize NIR from handle. */
-         stage->nir = radv_pipeline_cache_handle_to_nir(&device->compiler_info, stages[idx].nir_handle);
+         stage->nir =
+            radv_pipeline_cache_handle_to_nir(&device->compiler_info, stages[idx].nir_handle);
          if (!stage->nir) {
             result = VK_ERROR_OUT_OF_HOST_MEMORY;
             goto cleanup;
@@ -851,9 +905,10 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
          enum radv_rt_lowering_mode mode =
             stage->stage == MESA_SHADER_RAYGEN ? raygen_lowering_mode : recursive_lowering_mode;
 
-         result = radv_rt_compile_nir(device, cache, pipeline, mode, stage, &payload_size, &hit_attrib_size,
-                                      &stack_size, &rt_stages[idx].info, NULL, replay_block, skip_shaders_cache,
-                                      has_position_fetch, &rt_stages[idx].shader);
+         result = radv_rt_compile_nir(device, cache, pipeline, mode, stage, &payload_size,
+                                      &hit_attrib_size, &stack_size, &rt_stages[idx].info, NULL,
+                                      replay_block, skip_shaders_cache, has_position_fetch,
+                                      &rt_stages[idx].shader);
          if (result != VK_SUCCESS)
             goto cleanup;
 
@@ -914,9 +969,10 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
          struct radv_serialized_shader_arena_block *replay_block =
             capture_replay_handles[idx].arena_va ? &capture_replay_handles[idx] : NULL;
 
-         result = radv_rt_compile_nir(device, cache, pipeline, RADV_RT_LOWERING_MODE_FUNCTION_CALLS, &combined_stage,
-                                      &payload_size, &hit_attrib_size, &stack_size, NULL, NULL, replay_block,
-                                      skip_shaders_cache, has_position_fetch, &pipeline->groups[idx].ahit_isec_shader);
+         result = radv_rt_compile_nir(device, cache, pipeline, RADV_RT_LOWERING_MODE_FUNCTION_CALLS,
+                                      &combined_stage, &payload_size, &hit_attrib_size, &stack_size,
+                                      NULL, NULL, replay_block, skip_shaders_cache,
+                                      has_position_fetch, &pipeline->groups[idx].ahit_isec_shader);
          radv_shader_stage_finish(&combined_stage);
          if (isec && ahit)
             ralloc_free(ahit);
@@ -931,10 +987,11 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
       }
    }
 
-   /* Monolithic raygen shaders do not need a traversal shader. Skip compiling one if there are only monolithic raygen
-    * shaders.
+   /* Monolithic raygen shaders do not need a traversal shader. Skip compiling one if there are only
+    * monolithic raygen shaders.
     */
-   bool traversal_needed = !library && (raygen_lowering_mode != RADV_RT_LOWERING_MODE_MONOLITHIC || raygen_imported);
+   bool traversal_needed =
+      !library && (raygen_lowering_mode != RADV_RT_LOWERING_MODE_MONOLITHIC || raygen_imported);
    if (!traversal_needed) {
       result = VK_SUCCESS;
       goto cleanup;
@@ -967,23 +1024,25 @@ radv_rt_compile_shaders(struct radv_device *device, struct vk_pipeline_cache *ca
    }
 
    radv_nir_traversal_preprocess_cb preprocess =
-      recursive_lowering_mode == RADV_RT_LOWERING_MODE_CPS ? radv_nir_lower_rt_io_cps : radv_nir_lower_rt_io_functions;
+      recursive_lowering_mode == RADV_RT_LOWERING_MODE_CPS ? radv_nir_lower_rt_io_cps
+                                                           : radv_nir_lower_rt_io_functions;
 
    if (!inline_any_hit_shaders)
       preprocess = NULL;
 
    /* create traversal shader */
-   nir_shader *traversal_nir = radv_build_traversal_shader(&device->compiler_info, pipeline, &traversal_info,
-                                                           preprocess, payload_size, hit_attrib_size);
+   nir_shader *traversal_nir = radv_build_traversal_shader(
+      &device->compiler_info, pipeline, &traversal_info, preprocess, payload_size, hit_attrib_size);
    struct radv_shader_stage traversal_stage = {
       .stage = MESA_SHADER_INTERSECTION,
       .nir = traversal_nir,
-      .key = radv_generate_traversal_shader_key(device, pCreateInfo, pipeline, inline_any_hit_shaders),
+      .key =
+         radv_generate_traversal_shader_key(device, pCreateInfo, pipeline, inline_any_hit_shaders),
    };
    radv_shader_layout_init(pipeline_layout, MESA_SHADER_INTERSECTION, &traversal_stage.layout);
-   result = radv_rt_compile_nir(device, cache, pipeline, recursive_lowering_mode, &traversal_stage, &payload_size,
-                                &hit_attrib_size, &pipeline->traversal_stack_size, NULL, &traversal_info, NULL,
-                                skip_shaders_cache, has_position_fetch,
+   result = radv_rt_compile_nir(device, cache, pipeline, recursive_lowering_mode, &traversal_stage,
+                                &payload_size, &hit_attrib_size, &pipeline->traversal_stack_size,
+                                NULL, &traversal_info, NULL, skip_shaders_cache, has_position_fetch,
                                 &pipeline->base.base.shaders[MESA_SHADER_INTERSECTION]);
    radv_shader_stage_finish(&traversal_stage);
 
@@ -1004,7 +1063,8 @@ radv_rt_pipeline_has_dynamic_stack_size(const VkRayTracingPipelineCreateInfoKHR 
       return false;
 
    for (unsigned i = 0; i < pCreateInfo->pDynamicState->dynamicStateCount; ++i) {
-      if (pCreateInfo->pDynamicState->pDynamicStates[i] == VK_DYNAMIC_STATE_RAY_TRACING_PIPELINE_STACK_SIZE_KHR)
+      if (pCreateInfo->pDynamicState->pDynamicStates[i] ==
+          VK_DYNAMIC_STATE_RAY_TRACING_PIPELINE_STACK_SIZE_KHR)
          return true;
    }
 
@@ -1012,7 +1072,8 @@ radv_rt_pipeline_has_dynamic_stack_size(const VkRayTracingPipelineCreateInfoKHR 
 }
 
 static void
-compute_rt_stack_size(const VkRayTracingPipelineCreateInfoKHR *pCreateInfo, struct radv_ray_tracing_pipeline *pipeline)
+compute_rt_stack_size(const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+                      struct radv_ray_tracing_pipeline *pipeline)
 {
    if (radv_rt_pipeline_has_dynamic_stack_size(pCreateInfo)) {
       pipeline->stack_size = -1u;
@@ -1048,11 +1109,12 @@ compute_rt_stack_size(const VkRayTracingPipelineCreateInfoKHR *pCreateInfo, stru
          UNREACHABLE("Invalid stage type in RT shader");
       }
    }
-   pipeline->stack_size = raygen_size +
-                          MIN2(pCreateInfo->maxPipelineRayRecursionDepth, 1) *
-                             (chit_miss_size + intersection_size + any_hit_size + pipeline->traversal_stack_size) +
-                          MAX2(0, (int)(pCreateInfo->maxPipelineRayRecursionDepth) - 1) * chit_miss_size +
-                          2 * callable_size;
+   pipeline->stack_size =
+      raygen_size +
+      MIN2(pCreateInfo->maxPipelineRayRecursionDepth, 1) *
+         (chit_miss_size + intersection_size + any_hit_size + pipeline->traversal_stack_size) +
+      MAX2(0, (int)(pCreateInfo->maxPipelineRayRecursionDepth) - 1) * chit_miss_size +
+      2 * callable_size;
 }
 
 static void
@@ -1064,39 +1126,46 @@ combine_config(struct ac_shader_config *config, const struct ac_shader_config *o
    config->spilled_sgprs = MAX2(config->spilled_sgprs, other->spilled_sgprs);
    config->spilled_vgprs = MAX2(config->spilled_vgprs, other->spilled_vgprs);
    config->lds_size = MAX2(config->lds_size, other->lds_size);
-   config->scratch_bytes_per_wave = MAX2(config->scratch_bytes_per_wave, other->scratch_bytes_per_wave);
+   config->scratch_bytes_per_wave =
+      MAX2(config->scratch_bytes_per_wave, other->scratch_bytes_per_wave);
    config->mem_ordered |= other->mem_ordered;
 
    assert(config->float_mode == other->float_mode);
 }
 
 static void
-postprocess_rt_config(struct ac_shader_config *config, const struct radeon_info *info, unsigned wave_size)
+postprocess_rt_config(struct ac_shader_config *config, const struct radeon_info *info,
+                      unsigned wave_size)
 {
-   const unsigned vgprs = radv_shader_encode_vgprs(&info->compiler_info, config->num_vgprs, wave_size);
+   const unsigned vgprs =
+      radv_shader_encode_vgprs(&info->compiler_info, config->num_vgprs, wave_size);
    if (info->gfx_level >= GFX13)
       config->rsrc1 = (config->rsrc1 & C_00B848_VGPRS_GFX13) | S_00B848_VGPRS_GFX13(vgprs);
    else
       config->rsrc1 = (config->rsrc1 & C_00B848_VGPRS_GFX6) | S_00B848_VGPRS_GFX6(vgprs);
 
    if (info->gfx_level < GFX10)
-      config->rsrc1 = (config->rsrc1 & C_00B848_SGPRS) | S_00B848_SGPRS((config->num_sgprs - 1) / 8);
+      config->rsrc1 =
+         (config->rsrc1 & C_00B848_SGPRS) | S_00B848_SGPRS((config->num_sgprs - 1) / 8);
 
    if (info->gfx_level >= GFX10 && info->gfx_level < GFX12)
-      config->rsrc1 = (config->rsrc1 & C_00B848_MEM_ORDERED) | S_00B848_MEM_ORDERED(config->mem_ordered);
+      config->rsrc1 =
+         (config->rsrc1 & C_00B848_MEM_ORDERED) | S_00B848_MEM_ORDERED(config->mem_ordered);
 
-   unsigned lds_alloc = ac_shader_encode_lds_size(config->lds_size, info->gfx_level, MESA_SHADER_COMPUTE);
+   unsigned lds_alloc =
+      ac_shader_encode_lds_size(config->lds_size, info->gfx_level, MESA_SHADER_COMPUTE);
    config->rsrc2 = (config->rsrc2 & C_00B84C_LDS_SIZE) | S_00B84C_LDS_SIZE(lds_alloc);
 
    if (info->gfx_level < GFX13)
-      config->rsrc3 =
-         (config->rsrc3 & C_00B8A0_SHARED_VGPR_CNT) | S_00B8A0_SHARED_VGPR_CNT(config->num_shared_vgprs / 8);
+      config->rsrc3 = (config->rsrc3 & C_00B8A0_SHARED_VGPR_CNT) |
+                      S_00B8A0_SHARED_VGPR_CNT(config->num_shared_vgprs / 8);
 }
 
 static void
 compile_rt_prolog(struct radv_device *device, struct radv_ray_tracing_pipeline *pipeline)
 {
-   const bool uses_descriptor_heap = pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
+   const bool uses_descriptor_heap =
+      pipeline->base.base.create_flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT;
    const struct radv_physical_device *pdev = radv_device_physical(device);
    uint32_t push_constant_size = 0;
 
@@ -1125,8 +1194,8 @@ compile_rt_prolog(struct radv_device *device, struct radv_ray_tracing_pipeline *
 
       /* !has_traversal means the pipeline is completely monolithic and will never call any
        * shaders (except for the raygen shader, which contains the entire RT pipeline).
-       * Ignore all shaders except for the raygen shader - they may appear in the stages array due to pipeline library
-       * imports, but they will never be called.
+       * Ignore all shaders except for the raygen shader - they may appear in the stages array due
+       * to pipeline library imports, but they will never be called.
        */
       if (!has_traversal) {
          if (pipeline->stages[i].stage != MESA_SHADER_RAYGEN)
@@ -1153,7 +1222,8 @@ compile_rt_prolog(struct radv_device *device, struct radv_ray_tracing_pipeline *
    }
 
    if (has_traversal) {
-      const struct radv_shader *traversal_shader = pipeline->base.base.shaders[MESA_SHADER_INTERSECTION];
+      const struct radv_shader *traversal_shader =
+         pipeline->base.base.shaders[MESA_SHADER_INTERSECTION];
 
       combine_config(config, &traversal_shader->config);
 
@@ -1167,8 +1237,10 @@ compile_rt_prolog(struct radv_device *device, struct radv_ray_tracing_pipeline *
 }
 
 void
-radv_ray_tracing_pipeline_hash(const struct radv_device *device, const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
-                               const struct radv_ray_tracing_state_key *rt_state, unsigned char *hash)
+radv_ray_tracing_pipeline_hash(const struct radv_device *device,
+                               const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+                               const struct radv_ray_tracing_state_key *rt_state,
+                               unsigned char *hash)
 {
    VK_FROM_HANDLE(radv_pipeline_layout, layout, pCreateInfo->layout);
    blake3_hasher ctx;
@@ -1181,14 +1253,18 @@ radv_ray_tracing_pipeline_hash(const struct radv_device *device, const VkRayTrac
    }
 
    for (uint32_t i = 0; i < pCreateInfo->groupCount; i++) {
-      _mesa_blake3_update(&ctx, &pCreateInfo->pGroups[i].type, sizeof(pCreateInfo->pGroups[i].type));
-      _mesa_blake3_update(&ctx, &pCreateInfo->pGroups[i].generalShader, sizeof(pCreateInfo->pGroups[i].generalShader));
-      _mesa_blake3_update(&ctx, &pCreateInfo->pGroups[i].anyHitShader, sizeof(pCreateInfo->pGroups[i].anyHitShader));
+      _mesa_blake3_update(&ctx, &pCreateInfo->pGroups[i].type,
+                          sizeof(pCreateInfo->pGroups[i].type));
+      _mesa_blake3_update(&ctx, &pCreateInfo->pGroups[i].generalShader,
+                          sizeof(pCreateInfo->pGroups[i].generalShader));
+      _mesa_blake3_update(&ctx, &pCreateInfo->pGroups[i].anyHitShader,
+                          sizeof(pCreateInfo->pGroups[i].anyHitShader));
       _mesa_blake3_update(&ctx, &pCreateInfo->pGroups[i].closestHitShader,
                           sizeof(pCreateInfo->pGroups[i].closestHitShader));
       _mesa_blake3_update(&ctx, &pCreateInfo->pGroups[i].intersectionShader,
                           sizeof(pCreateInfo->pGroups[i].intersectionShader));
-      _mesa_blake3_update(&ctx, &rt_state->groups[i].handle, sizeof(struct radv_pipeline_group_handle));
+      _mesa_blake3_update(&ctx, &rt_state->groups[i].handle,
+                          sizeof(struct radv_pipeline_group_handle));
    }
 
    if (pCreateInfo->pLibraryInfo) {
@@ -1201,19 +1277,23 @@ radv_ray_tracing_pipeline_hash(const struct radv_device *device, const VkRayTrac
 
    const uint64_t pipeline_flags =
       vk_rt_pipeline_create_flags(pCreateInfo) &
-      (VK_PIPELINE_CREATE_2_RAY_TRACING_SKIP_TRIANGLES_BIT_KHR | VK_PIPELINE_CREATE_2_RAY_TRACING_SKIP_AABBS_BIT_KHR |
+      (VK_PIPELINE_CREATE_2_RAY_TRACING_SKIP_TRIANGLES_BIT_KHR |
+       VK_PIPELINE_CREATE_2_RAY_TRACING_SKIP_AABBS_BIT_KHR |
        VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_ANY_HIT_SHADERS_BIT_KHR |
        VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_CLOSEST_HIT_SHADERS_BIT_KHR |
        VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_MISS_SHADERS_BIT_KHR |
-       VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_INTERSECTION_SHADERS_BIT_KHR | VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR);
+       VK_PIPELINE_CREATE_2_RAY_TRACING_NO_NULL_INTERSECTION_SHADERS_BIT_KHR |
+       VK_PIPELINE_CREATE_2_LIBRARY_BIT_KHR);
    _mesa_blake3_update(&ctx, &pipeline_flags, sizeof(pipeline_flags));
 
    _mesa_blake3_final(&ctx, hash);
 }
 
 static VkResult
-radv_rt_pipeline_compile(struct radv_device *device, const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
-                         struct radv_ray_tracing_pipeline *pipeline, struct vk_pipeline_cache *cache,
+radv_rt_pipeline_compile(struct radv_device *device,
+                         const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+                         struct radv_ray_tracing_pipeline *pipeline,
+                         struct vk_pipeline_cache *cache,
                          const struct radv_ray_tracing_state_key *rt_state,
                          struct radv_serialized_shader_arena_block *capture_replay_blocks,
                          const VkPipelineCreationFeedbackCreateInfo *creation_feedback)
@@ -1234,28 +1314,31 @@ radv_rt_pipeline_compile(struct radv_device *device, const VkRayTracingPipelineC
     * - ray history is enabled
     * - group handles are saved and reused on a subsequent run (ie. capture/replay)
     */
-   if (emit_ray_history || (pipeline->base.base.create_flags &
-                            VK_PIPELINE_CREATE_2_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR)) {
+   if (emit_ray_history ||
+       (pipeline->base.base.create_flags &
+        VK_PIPELINE_CREATE_2_RAY_TRACING_SHADER_GROUP_HANDLE_CAPTURE_REPLAY_BIT_KHR)) {
       skip_shaders_cache = true;
    }
 
    bool found_in_application_cache = true;
-   if (!skip_shaders_cache &&
-       radv_ray_tracing_pipeline_cache_search(device, cache, pipeline, &found_in_application_cache)) {
+   if (!skip_shaders_cache && radv_ray_tracing_pipeline_cache_search(device, cache, pipeline,
+                                                                     &found_in_application_cache)) {
       if (found_in_application_cache)
-         pipeline_feedback.flags |= VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
+         pipeline_feedback.flags |=
+            VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
       result = VK_SUCCESS;
       goto done;
    }
 
-   result = radv_rt_compile_shaders(device, cache, pCreateInfo, creation_feedback, pipeline, capture_replay_blocks,
-                                    skip_shaders_cache);
+   result = radv_rt_compile_shaders(device, cache, pCreateInfo, creation_feedback, pipeline,
+                                    capture_replay_blocks, skip_shaders_cache);
 
    if (result != VK_SUCCESS)
       return result;
 
    if (!skip_shaders_cache)
-      radv_ray_tracing_pipeline_cache_insert(device, cache, pipeline, pCreateInfo->stageCount, pCreateInfo->groupCount);
+      radv_ray_tracing_pipeline_cache_insert(device, cache, pipeline, pCreateInfo->stageCount,
+                                             pCreateInfo->groupCount);
 
 done:
    pipeline_feedback.duration = os_time_get_nano() - pipeline_start;
@@ -1274,7 +1357,8 @@ radv_ray_tracing_state_key_finish(struct radv_ray_tracing_state_key *rt_state)
 }
 
 VkResult
-radv_generate_ray_tracing_state_key(struct radv_device *device, const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+radv_generate_ray_tracing_state_key(struct radv_device *device,
+                                    const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
                                     struct radv_ray_tracing_state_key *rt_state)
 {
    VkResult result;
@@ -1288,7 +1372,8 @@ radv_generate_ray_tracing_state_key(struct radv_device *device, const VkRayTraci
    if (pCreateInfo->pLibraryInfo) {
       for (unsigned i = 0; i < pCreateInfo->pLibraryInfo->libraryCount; ++i) {
          VK_FROM_HANDLE(radv_pipeline, pipeline, pCreateInfo->pLibraryInfo->pLibraries[i]);
-         struct radv_ray_tracing_pipeline *library_pipeline = radv_pipeline_to_ray_tracing(pipeline);
+         struct radv_ray_tracing_pipeline *library_pipeline =
+            radv_pipeline_to_ray_tracing(pipeline);
 
          rt_state->stage_count += library_pipeline->stage_count;
          rt_state->group_count += library_pipeline->group_count;
@@ -1325,7 +1410,8 @@ fail:
 }
 
 static VkResult
-radv_ray_tracing_pipeline_import_binary(struct radv_device *device, struct radv_ray_tracing_pipeline *pipeline,
+radv_ray_tracing_pipeline_import_binary(struct radv_device *device,
+                                        struct radv_ray_tracing_pipeline *pipeline,
                                         const VkPipelineBinaryInfoKHR *binary_info)
 {
    blake3_hash pipeline_hash;
@@ -1349,7 +1435,8 @@ radv_ray_tracing_pipeline_import_binary(struct radv_device *device, struct radv_
          const void *shader_data = blob_read_bytes(&blob, shader_size);
          struct blob_reader shader_blob;
          blob_reader_init(&shader_blob, shader_data, shader_size);
-         shader = radv_shader_deserialize(device, pipeline_binary->key, sizeof(pipeline_binary->key), &shader_blob);
+         shader = radv_shader_deserialize(device, pipeline_binary->key,
+                                          sizeof(pipeline_binary->key), &shader_blob);
          if (!shader)
             return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
@@ -1385,7 +1472,8 @@ radv_ray_tracing_pipeline_import_binary(struct radv_device *device, struct radv_
 }
 
 static VkResult
-radv_rt_pipeline_create(VkDevice _device, VkPipelineCache _cache, const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+radv_rt_pipeline_create(VkDevice _device, VkPipelineCache _cache,
+                        const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
                         const VkAllocationCallbacks *pAllocator, VkPipeline *pPipeline)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
@@ -1405,7 +1493,8 @@ radv_rt_pipeline_create(VkDevice _device, VkPipelineCache _cache, const VkRayTra
    VK_MULTIALLOC_DECL(&ma, struct radv_ray_tracing_group, groups, rt_state.group_count);
    VK_MULTIALLOC_DECL(&ma, struct radv_serialized_shader_arena_block, capture_replay_blocks,
                       pCreateInfo->stageCount + pCreateInfo->groupCount);
-   if (!vk_multialloc_zalloc2(&ma, &device->vk.alloc, pAllocator, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT)) {
+   if (!vk_multialloc_zalloc2(&ma, &device->vk.alloc, pAllocator,
+                              VK_SYSTEM_ALLOCATION_SCOPE_OBJECT)) {
       radv_ray_tracing_state_key_finish(&rt_state);
       return VK_ERROR_OUT_OF_HOST_MEMORY;
    }
@@ -1418,20 +1507,24 @@ radv_rt_pipeline_create(VkDevice _device, VkPipelineCache _cache, const VkRayTra
    pipeline->stages = stages;
    pipeline->groups = groups;
 
-   memcpy(pipeline->stages, rt_state.stages, rt_state.stage_count * sizeof(struct radv_ray_tracing_stage));
-   memcpy(pipeline->groups, rt_state.groups, rt_state.group_count * sizeof(struct radv_ray_tracing_group));
+   memcpy(pipeline->stages, rt_state.stages,
+          rt_state.stage_count * sizeof(struct radv_ray_tracing_stage));
+   memcpy(pipeline->groups, rt_state.groups,
+          rt_state.group_count * sizeof(struct radv_ray_tracing_group));
 
-   result = radv_rt_init_capture_replay(device, pCreateInfo, stages, pipeline->groups, capture_replay_blocks);
+   result = radv_rt_init_capture_replay(device, pCreateInfo, stages, pipeline->groups,
+                                        capture_replay_blocks);
    if (result != VK_SUCCESS)
       goto fail;
 
-   const VkPipelineBinaryInfoKHR *binary_info = vk_find_struct_const(pCreateInfo->pNext, PIPELINE_BINARY_INFO_KHR);
+   const VkPipelineBinaryInfoKHR *binary_info =
+      vk_find_struct_const(pCreateInfo->pNext, PIPELINE_BINARY_INFO_KHR);
 
    if (binary_info && binary_info->binaryCount > 0) {
       result = radv_ray_tracing_pipeline_import_binary(device, pipeline, binary_info);
    } else {
-      result = radv_rt_pipeline_compile(device, pCreateInfo, pipeline, cache, &rt_state, capture_replay_blocks,
-                                        creation_feedback);
+      result = radv_rt_pipeline_compile(device, pCreateInfo, pipeline, cache, &rt_state,
+                                        capture_replay_blocks, creation_feedback);
    }
 
    if (result != VK_SUCCESS)
@@ -1469,7 +1562,8 @@ fail:
 }
 
 void
-radv_destroy_ray_tracing_pipeline(struct radv_device *device, struct radv_ray_tracing_pipeline *pipeline)
+radv_destroy_ray_tracing_pipeline(struct radv_device *device,
+                                  struct radv_ray_tracing_pipeline *pipeline)
 {
    for (unsigned i = 0; i < pipeline->stage_count; i++) {
       if (pipeline->stages[i].nir)
@@ -1499,12 +1593,14 @@ radv_CreateRayTracingPipelinesKHR(VkDevice _device, VkDeferredOperationKHR defer
    unsigned i = 0;
    for (; i < count; i++) {
       VkResult r;
-      r = radv_rt_pipeline_create(_device, pipelineCache, &pCreateInfos[i], pAllocator, &pPipelines[i]);
+      r = radv_rt_pipeline_create(_device, pipelineCache, &pCreateInfos[i], pAllocator,
+                                  &pPipelines[i]);
       if (r != VK_SUCCESS) {
          result = r;
          pPipelines[i] = VK_NULL_HANDLE;
 
-         const VkPipelineCreateFlagBits2 create_flags = vk_rt_pipeline_create_flags(&pCreateInfos[i]);
+         const VkPipelineCreateFlagBits2 create_flags =
+            vk_rt_pipeline_create_flags(&pCreateInfos[i]);
          if (create_flags & VK_PIPELINE_CREATE_2_EARLY_RETURN_ON_FAILURE_BIT)
             break;
       }
@@ -1524,8 +1620,8 @@ radv_CreateRayTracingPipelinesKHR(VkDevice _device, VkDeferredOperationKHR defer
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_GetRayTracingShaderGroupHandlesKHR(VkDevice device, VkPipeline _pipeline, uint32_t firstGroup, uint32_t groupCount,
-                                        size_t dataSize, void *pData)
+radv_GetRayTracingShaderGroupHandlesKHR(VkDevice device, VkPipeline _pipeline, uint32_t firstGroup,
+                                        uint32_t groupCount, size_t dataSize, void *pData)
 {
    VK_FROM_HANDLE(radv_pipeline, pipeline, _pipeline);
    struct radv_ray_tracing_group *groups = radv_pipeline_to_ray_tracing(pipeline)->groups;
@@ -1536,7 +1632,8 @@ radv_GetRayTracingShaderGroupHandlesKHR(VkDevice device, VkPipeline _pipeline, u
    memset(data, 0, groupCount * RADV_RT_HANDLE_SIZE);
 
    for (uint32_t i = 0; i < groupCount; ++i) {
-      memcpy(data + i * RADV_RT_HANDLE_SIZE, &groups[firstGroup + i].handle, sizeof(struct radv_pipeline_group_handle));
+      memcpy(data + i * RADV_RT_HANDLE_SIZE, &groups[firstGroup + i].handle,
+             sizeof(struct radv_pipeline_group_handle));
    }
 
    return VK_SUCCESS;
@@ -1558,8 +1655,8 @@ radv_GetRayTracingShaderGroupStackSizeKHR(VkDevice device, VkPipeline _pipeline,
       shader_stage = &rt_pipeline->stages[rt_group->recursive_shader];
       break;
    case VK_SHADER_GROUP_SHADER_ANY_HIT_KHR:
-      /* If the any-hit shader is inlined into an intersection shader, there is no stack specific to the any-hit shader
-       * and all stack will be allocated for the intersection shader instead.
+      /* If the any-hit shader is inlined into an intersection shader, there is no stack specific to
+       * the any-hit shader and all stack will be allocated for the intersection shader instead.
        */
       if (rt_group->intersection_shader != VK_SHADER_UNUSED_KHR)
          return 0;
@@ -1573,20 +1670,22 @@ radv_GetRayTracingShaderGroupStackSizeKHR(VkDevice device, VkPipeline _pipeline,
    }
 
    uint32_t stack_size = shader_stage->stack_size;
-   /* Applications need to allocate stack for the traversal shader, too. The API doesn't intend for a constant
-    * traversal stack size, so add the stack size to every shader potentially called by the traversal shader.
-    * Applications are expected to max() shader stages together, so this shouldn't result in any unnecessary stack
-    * usage.
+   /* Applications need to allocate stack for the traversal shader, too. The API doesn't intend for
+    * a constant traversal stack size, so add the stack size to every shader potentially called by
+    * the traversal shader. Applications are expected to max() shader stages together, so this
+    * shouldn't result in any unnecessary stack usage.
     */
-   if (shader_stage->stage == MESA_SHADER_CLOSEST_HIT || shader_stage->stage == MESA_SHADER_ANY_HIT ||
+   if (shader_stage->stage == MESA_SHADER_CLOSEST_HIT ||
+       shader_stage->stage == MESA_SHADER_ANY_HIT ||
        shader_stage->stage == MESA_SHADER_INTERSECTION || shader_stage->stage == MESA_SHADER_MISS)
       stack_size += rt_pipeline->traversal_stack_size;
    return stack_size;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_GetRayTracingCaptureReplayShaderGroupHandlesKHR(VkDevice device, VkPipeline _pipeline, uint32_t firstGroup,
-                                                     uint32_t groupCount, size_t dataSize, void *pData)
+radv_GetRayTracingCaptureReplayShaderGroupHandlesKHR(VkDevice device, VkPipeline _pipeline,
+                                                     uint32_t firstGroup, uint32_t groupCount,
+                                                     size_t dataSize, void *pData)
 {
    VK_FROM_HANDLE(radv_pipeline, pipeline, _pipeline);
    struct radv_ray_tracing_pipeline *rt_pipeline = radv_pipeline_to_ray_tracing(pipeline);

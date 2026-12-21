@@ -79,8 +79,7 @@ init_interp_param(nir_builder *b, lower_ps_state *s)
       nir_def *bc_optimize = nir_load_barycentric_optimize_amd(b);
 
       if (s->options->bc_optimize_for_persp) {
-         nir_def *center =
-            nir_load_barycentric_pixel(b, 32, .interp_mode = INTERP_MODE_SMOOTH);
+         nir_def *center = nir_load_barycentric_pixel(b, 32, .interp_mode = INTERP_MODE_SMOOTH);
          nir_def *centroid =
             nir_load_barycentric_centroid(b, 32, .interp_mode = INTERP_MODE_SMOOTH);
 
@@ -165,7 +164,8 @@ gather_ps_store_output(nir_builder *b, nir_intrinsic_instr *intrin, lower_ps_sta
       if (slot >= FRAG_RESULT_DATA0 && !s->options->no_color_export) {
          nir_instr_remove(&intrin->instr);
       } else if ((slot == FRAG_RESULT_DEPTH || slot == FRAG_RESULT_STENCIL ||
-                  slot == FRAG_RESULT_SAMPLE_MASK) && !s->options->no_depth_export) {
+                  slot == FRAG_RESULT_SAMPLE_MASK) &&
+                 !s->options->no_depth_export) {
          nir_instr_remove(&intrin->instr);
       }
    }
@@ -197,9 +197,8 @@ emit_ps_mrtz_export(nir_builder *b, lower_ps_state *s, nir_def *mrtz_alpha)
    if (!s->depth && !s->stencil && !s->sample_mask && !mrtz_alpha)
       return false;
 
-   unsigned format =
-      ac_get_spi_shader_z_format(s->depth, s->stencil, s->sample_mask,
-                                 s->options->alpha_to_coverage_via_mrtz);
+   unsigned format = ac_get_spi_shader_z_format(s->depth, s->stencil, s->sample_mask,
+                                                s->options->alpha_to_coverage_via_mrtz);
 
    nir_def *undef = nir_undef(b, 1, 32);
    nir_def *outputs[4] = {undef, undef, undef, undef};
@@ -228,8 +227,7 @@ emit_ps_mrtz_export(nir_builder *b, lower_ps_state *s, nir_def *mrtz_alpha)
       }
 
       if (s->stencil) {
-         assert(format == V_028710_SPI_SHADER_32_GR ||
-                format == V_028710_SPI_SHADER_32_ABGR);
+         assert(format == V_028710_SPI_SHADER_32_GR || format == V_028710_SPI_SHADER_32_ABGR);
          outputs[1] = s->stencil;
          enabled_channels |= 0x2;
       }
@@ -241,8 +239,7 @@ emit_ps_mrtz_export(nir_builder *b, lower_ps_state *s, nir_def *mrtz_alpha)
       }
 
       if (mrtz_alpha) {
-         assert(format == V_028710_SPI_SHADER_32_AR ||
-                format == V_028710_SPI_SHADER_32_ABGR);
+         assert(format == V_028710_SPI_SHADER_32_AR || format == V_028710_SPI_SHADER_32_ABGR);
          if (format == V_028710_SPI_SHADER_32_AR && s->options->gfx_level >= GFX10) {
             outputs[1] = mrtz_alpha;
             enabled_channels |= 0x2;
@@ -253,10 +250,8 @@ emit_ps_mrtz_export(nir_builder *b, lower_ps_state *s, nir_def *mrtz_alpha)
       }
    }
 
-   s->exp[s->exp_num++] = nir_export_amd(b, nir_vec(b, outputs, 4),
-                                         .target = V_008DFC_SQ_EXP_MRTZ,
-                                         .enabled_channels = enabled_channels,
-                                         .flags = flags);
+   s->exp[s->exp_num++] = nir_export_amd(b, nir_vec(b, outputs, 4), .target = V_008DFC_SQ_EXP_MRTZ,
+                                         .enabled_channels = enabled_channels, .flags = flags);
    return true;
 }
 
@@ -276,18 +271,18 @@ get_ps_color_export_target(lower_ps_state *s)
 static void
 cse_packed_outputs(lower_ps_state *s)
 {
-   u_foreach_bit(mrt_index, s->colors_written) {
+   u_foreach_bit (mrt_index, s->colors_written) {
       unsigned spi_shader_col_format = (s->spi_shader_col_format >> (mrt_index * 4)) & 0xf;
 
       switch (spi_shader_col_format) {
-         case V_028714_SPI_SHADER_FP16_ABGR:
-         case V_028714_SPI_SHADER_UINT16_ABGR:
-         case V_028714_SPI_SHADER_SINT16_ABGR:
-         case V_028714_SPI_SHADER_UNORM16_ABGR:
-         case V_028714_SPI_SHADER_SNORM16_ABGR:
-            break;
-         default:
-            continue;
+      case V_028714_SPI_SHADER_FP16_ABGR:
+      case V_028714_SPI_SHADER_UINT16_ABGR:
+      case V_028714_SPI_SHADER_SINT16_ABGR:
+      case V_028714_SPI_SHADER_UNORM16_ABGR:
+      case V_028714_SPI_SHADER_SNORM16_ABGR:
+         break;
+      default:
+         continue;
       }
 
       for (unsigned pck_idx = 0; pck_idx < 2; pck_idx++) {
@@ -303,7 +298,7 @@ cse_packed_outputs(lower_ps_state *s)
           * If the other component there is not undefined, use it instead
           * of undef for the current MRT, to allow nir_opt_cse to unify both packs.
           */
-         u_foreach_bit(other_mrt, s->colors_written) {
+         u_foreach_bit (other_mrt, s->colors_written) {
             unsigned other_col_format = (s->spi_shader_col_format >> (other_mrt * 4)) & 0xf;
             if (other_col_format != spi_shader_col_format)
                continue;
@@ -509,10 +504,8 @@ emit_ps_color_export(nir_builder *b, lower_ps_state *s, unsigned output_index, u
    }
    }
 
-   s->exp[s->exp_num++] = nir_export_amd(b, nir_vec(b, outputs, 4),
-                                         .target = target,
-                                         .enabled_channels = enabled_channels,
-                                         .flags = flags);
+   s->exp[s->exp_num++] = nir_export_amd(b, nir_vec(b, outputs, 4), .target = target,
+                                         .enabled_channels = enabled_channels, .flags = flags);
    return true;
 }
 
@@ -625,18 +618,14 @@ emit_ps_null_export(nir_builder *b, lower_ps_state *s)
     * GFX11 DCC decompression also needs an export.
     * An export also seems necessary when dual source blending is used unless CB_TARGET_MASK=0.
     */
-   if (s->options->gfx_level >= GFX10 && !pops && !fbfetch &&
-       !s->options->uses_discard &&
-       !s->options->dcc_decompress_gfx11 &&
-       !s->has_dual_src_blending)
+   if (s->options->gfx_level >= GFX10 && !pops && !fbfetch && !s->options->uses_discard &&
+       !s->options->dcc_decompress_gfx11 && !s->has_dual_src_blending)
       return;
 
    /* Gfx11 doesn't support null exports, and mrt0 should be exported instead. */
-   unsigned target = s->options->gfx_level >= GFX11 ?
-      V_008DFC_SQ_EXP_MRT : V_008DFC_SQ_EXP_NULL;
+   unsigned target = s->options->gfx_level >= GFX11 ? V_008DFC_SQ_EXP_MRT : V_008DFC_SQ_EXP_NULL;
 
-   nir_export_amd(b, nir_undef(b, 4, 32),
-                  .target = target,
+   nir_export_amd(b, nir_undef(b, 4, 32), .target = target,
                   .flags = AC_EXP_FLAG_VALID_MASK | AC_EXP_FLAG_DONE);
 }
 
@@ -663,7 +652,8 @@ export_ps_outputs(nir_builder *b, lower_ps_state *s)
 
    u_foreach_bit (slot, s->colors_written) {
       if (s->options->alpha_to_one)
-         s->color[slot][3] = nir_imm_floatN_t(b, 1, nir_alu_type_get_type_size(s->color_type[slot]));
+         s->color[slot][3] =
+            nir_imm_floatN_t(b, 1, nir_alu_type_get_type_size(s->color_type[slot]));
    }
 
    unsigned first_color_export = s->exp_num;
@@ -748,8 +738,8 @@ ac_nir_lower_ps_late(nir_shader *nir, const ac_nir_lower_ps_late_options *option
       .spi_shader_col_format = options->spi_shader_col_format,
    };
 
-   bool progress = nir_shader_intrinsics_pass(nir, lower_ps_intrinsic,
-                                              nir_metadata_control_flow, &state);
+   bool progress =
+      nir_shader_intrinsics_pass(nir, lower_ps_intrinsic, nir_metadata_control_flow, &state);
    progress |= export_ps_outputs(b, &state);
 
    if (state.persp_centroid || state.linear_centroid) {

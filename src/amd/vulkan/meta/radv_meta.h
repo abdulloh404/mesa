@@ -159,11 +159,13 @@ enum radv_meta_htile_preserve_flags {
 };
 
 static inline bool
-radv_meta_decompress_needs_htile_clear(const struct radv_device *device, const struct radv_image *image,
-                                       VkImageAspectFlags aspects, bool use_draw_based_decompression)
+radv_meta_decompress_needs_htile_clear(const struct radv_device *device,
+                                       const struct radv_image *image, VkImageAspectFlags aspects,
+                                       bool use_draw_based_decompression)
 {
    return (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) ||
-          (!use_draw_based_decompression && !radv_image_decompress_htile_on_image_stores(device, image));
+          (!use_draw_based_decompression &&
+           !radv_image_decompress_htile_on_image_stores(device, image));
 }
 
 VkResult radv_device_init_meta(struct radv_device *device);
@@ -177,7 +179,8 @@ void radv_meta_save(struct radv_cmd_buffer *cmd_buffer, uint32_t flags);
 
 void radv_meta_end(struct radv_cmd_buffer *cmd_buffer);
 
-/* Simlar to radv_meta_begin/radv_meta_end, but for meta ops which use an application renderpass instance. */
+/* Simlar to radv_meta_begin/radv_meta_end, but for meta ops which use an application renderpass
+ * instance. */
 void radv_meta_begin_rendering(struct radv_cmd_buffer *cmd_buffer);
 void radv_meta_end_rendering(struct radv_cmd_buffer *cmd_buffer);
 
@@ -186,11 +189,13 @@ static inline void
 radv_meta_bind_graphics_pipeline(struct radv_cmd_buffer *cmd_buffer, VkPipeline pipeline)
 {
    radv_meta_save(cmd_buffer, RADV_META_SAVE_GRAPHICS_PIPELINE);
-   radv_CmdBindPipeline(radv_cmd_buffer_to_handle(cmd_buffer), VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+   radv_CmdBindPipeline(radv_cmd_buffer_to_handle(cmd_buffer), VK_PIPELINE_BIND_POINT_GRAPHICS,
+                        pipeline);
 }
 
 static inline void
-radv_meta_set_viewport(struct radv_cmd_buffer *cmd_buffer, float x, float y, float width, float height)
+radv_meta_set_viewport(struct radv_cmd_buffer *cmd_buffer, float x, float y, float width,
+                       float height)
 {
    radv_meta_save(cmd_buffer, RADV_META_SAVE_GRAPHICS_PIPELINE);
 
@@ -207,7 +212,8 @@ radv_meta_set_viewport(struct radv_cmd_buffer *cmd_buffer, float x, float y, flo
 }
 
 static inline void
-radv_meta_set_scissor(struct radv_cmd_buffer *cmd_buffer, int32_t x, int32_t y, int32_t width, int32_t height)
+radv_meta_set_scissor(struct radv_cmd_buffer *cmd_buffer, int32_t x, int32_t y, int32_t width,
+                      int32_t height)
 {
    radv_meta_save(cmd_buffer, RADV_META_SAVE_GRAPHICS_PIPELINE);
 
@@ -222,15 +228,16 @@ radv_meta_set_scissor(struct radv_cmd_buffer *cmd_buffer, int32_t x, int32_t y, 
 }
 
 static inline void
-radv_meta_set_viewport_and_scissor(struct radv_cmd_buffer *cmd_buffer, int32_t x, int32_t y, int32_t width,
-                                   int32_t height)
+radv_meta_set_viewport_and_scissor(struct radv_cmd_buffer *cmd_buffer, int32_t x, int32_t y,
+                                   int32_t width, int32_t height)
 {
    radv_meta_set_viewport(cmd_buffer, x, y, width, height);
    radv_meta_set_scissor(cmd_buffer, x, y, width, height);
 }
 
 static inline void
-radv_meta_set_sample_locations(struct radv_cmd_buffer *cmd_buffer, const VkSampleLocationsInfoEXT *sample_locs)
+radv_meta_set_sample_locations(struct radv_cmd_buffer *cmd_buffer,
+                               const VkSampleLocationsInfoEXT *sample_locs)
 {
    radv_meta_save(cmd_buffer, RADV_META_SAVE_GRAPHICS_PIPELINE);
 
@@ -238,7 +245,8 @@ radv_meta_set_sample_locations(struct radv_cmd_buffer *cmd_buffer, const VkSampl
 }
 
 static inline void
-radv_meta_set_stencil_reference(struct radv_cmd_buffer *cmd_buffer, VkStencilFaceFlags face_mask, uint32_t reference)
+radv_meta_set_stencil_reference(struct radv_cmd_buffer *cmd_buffer, VkStencilFaceFlags face_mask,
+                                uint32_t reference)
 {
    radv_meta_save(cmd_buffer, RADV_META_SAVE_GRAPHICS_PIPELINE);
 
@@ -249,12 +257,13 @@ static inline void
 radv_meta_bind_compute_pipeline(struct radv_cmd_buffer *cmd_buffer, VkPipeline pipeline)
 {
    radv_meta_save(cmd_buffer, RADV_META_SAVE_COMPUTE_PIPELINE);
-   radv_CmdBindPipeline(radv_cmd_buffer_to_handle(cmd_buffer), VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+   radv_CmdBindPipeline(radv_cmd_buffer_to_handle(cmd_buffer), VK_PIPELINE_BIND_POINT_COMPUTE,
+                        pipeline);
 }
 
 static inline void
-radv_meta_push_constants(struct radv_cmd_buffer *cmd_buffer, VkPipelineLayout layout, VkShaderStageFlags stage,
-                         uint32_t offset, uint32_t size, const void *data)
+radv_meta_push_constants(struct radv_cmd_buffer *cmd_buffer, VkPipelineLayout layout,
+                         VkShaderStageFlags stage, uint32_t offset, uint32_t size, const void *data)
 {
    radv_meta_save(cmd_buffer, RADV_META_SAVE_CONSTANTS);
 
@@ -334,8 +343,8 @@ struct radv_meta_cs_blit_region {
 struct radv_meta_cs_blit_info {
    struct radv_image *src_image;
    struct radv_image *dst_image;
-   /* Depth and stencil attachments can have different layouts with attachment clears and MSAA resolves.
-    * Set them identically for transfer ops.
+   /* Depth and stencil attachments can have different layouts with attachment clears and MSAA
+    * resolves. Set them identically for transfer ops.
     */
    VkImageLayout src_layout;
    VkImageLayout dst_layout;
@@ -350,12 +359,12 @@ struct radv_meta_cs_blit_info {
    /* If false, DCC decompression and disablement won't be done if DCC formats are incompatible. */
    bool check_dcc_format_compatibility;
 
-   /* If the destination has DCC, HTILE, or CMASK planes, this indicates whether multiple invocations of
-    * radv_meta_cs_blit_execute should always choose the same codepath (compute or draws) for the same
-    * combination of image attributes, level, and image layout of the destination image. This is required
-    * to prevent mutually non-coherent metadata access and corruption that would happen if both draws and
-    * compute executed in parallel and wrote the same metadata. If both depth and stencil are present, both
-    * must take the same codepath.
+   /* If the destination has DCC, HTILE, or CMASK planes, this indicates whether multiple
+    * invocations of radv_meta_cs_blit_execute should always choose the same codepath (compute or
+    * draws) for the same combination of image attributes, level, and image layout of the
+    * destination image. This is required to prevent mutually non-coherent metadata access and
+    * corruption that would happen if both draws and compute executed in parallel and wrote the same
+    * metadata. If both depth and stencil are present, both must take the same codepath.
     */
    bool dst_needs_metadata_consistent_codepath;
 
@@ -377,31 +386,39 @@ struct radv_meta_cs_blit_info {
 
 VkFormat vk_format_for_size(int bs);
 
-struct radv_meta_blit2d_surf radv_blit_surf_for_image_level_layer(struct radv_image *image, VkImageLayout layout,
-                                                                  const VkImageSubresourceLayers *subres);
+struct radv_meta_blit2d_surf
+radv_blit_surf_for_image_level_layer(struct radv_image *image, VkImageLayout layout,
+                                     const VkImageSubresourceLayers *subres);
 
-void radv_meta_fixup_dst_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, VkImageLayout layout,
-                                  VkImageLayout stencil_layout, const VkImageSubresourceLayers *subresource,
-                                  const VkOffset3D *offset, const VkExtent3D *extent, VkFormat view_format,
-                                  bool before);
+void radv_meta_fixup_dst_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
+                                  VkImageLayout layout, VkImageLayout stencil_layout,
+                                  const VkImageSubresourceLayers *subresource,
+                                  const VkOffset3D *offset, const VkExtent3D *extent,
+                                  VkFormat view_format, bool before);
 
 void radv_gfx_copy_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_surf *src,
-                         struct radv_meta_blit2d_surf *dst, const VkOffset3D *src_offset, const VkOffset3D *dst_offset,
-                         const VkExtent3D *extent);
+                         struct radv_meta_blit2d_surf *dst, const VkOffset3D *src_offset,
+                         const VkOffset3D *dst_offset, const VkExtent3D *extent);
 
-void radv_meta_msrtss_replicate_attachment(struct radv_cmd_buffer *cmd_buffer, struct radv_image_view *src_iview,
-                                           VkImageLayout src_layout, struct radv_image_view *dst_iview,
+void radv_meta_msrtss_replicate_attachment(struct radv_cmd_buffer *cmd_buffer,
+                                           struct radv_image_view *src_iview,
+                                           VkImageLayout src_layout,
+                                           struct radv_image_view *dst_iview,
                                            VkImageLayout dst_layout, VkImageAspectFlags aspect_mask,
                                            const VkRect2D *area, uint32_t layer_count);
 
-void radv_gfx_copy_memory_to_image(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_buffer *src,
+void radv_gfx_copy_memory_to_image(struct radv_cmd_buffer *cmd_buffer,
+                                   struct radv_meta_blit2d_buffer *src,
                                    struct radv_meta_blit2d_surf *dst, const VkOffset3D *offset,
                                    const VkExtent3D *extent);
 
-void radv_meta_image_to_buffer(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_surf *src,
-                               struct radv_meta_blit2d_buffer *dst, const VkOffset3D *offset, const VkExtent3D *extent);
+void radv_meta_image_to_buffer(struct radv_cmd_buffer *cmd_buffer,
+                               struct radv_meta_blit2d_surf *src,
+                               struct radv_meta_blit2d_buffer *dst, const VkOffset3D *offset,
+                               const VkExtent3D *extent);
 
-void radv_meta_buffer_to_image_cs(struct radv_cmd_buffer *cmd_buffer, struct radv_meta_blit2d_buffer *src,
+void radv_meta_buffer_to_image_cs(struct radv_cmd_buffer *cmd_buffer,
+                                  struct radv_meta_blit2d_buffer *src,
                                   struct radv_meta_blit2d_surf *dst, const VkOffset3D *offset,
                                   const VkExtent3D *extent);
 
@@ -416,15 +433,18 @@ void radv_fast_clear_eliminate(struct radv_cmd_buffer *cmd_buffer, struct radv_i
                                const VkImageSubresourceRange *subresourceRange);
 void radv_fmask_decompress(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
                            const VkImageSubresourceRange *subresourceRange);
-void radv_fmask_color_expand(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, VkImageLayout layout,
-                             const VkImageSubresourceRange *subresourceRange, unsigned queue_mask);
+void radv_fmask_color_expand(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
+                             VkImageLayout layout, const VkImageSubresourceRange *subresourceRange,
+                             unsigned queue_mask);
 
-void radv_copy_vrs_htile(struct radv_cmd_buffer *cmd_buffer, struct radv_image_view *vrs_iview, const VkRect2D *rect,
-                         struct radv_image *dst_image, uint32_t base_array_layer, uint32_t layer_count,
-                         uint64_t htile_va, bool read_htile_value);
+void radv_copy_vrs_htile(struct radv_cmd_buffer *cmd_buffer, struct radv_image_view *vrs_iview,
+                         const VkRect2D *rect, struct radv_image *dst_image,
+                         uint32_t base_array_layer, uint32_t layer_count, uint64_t htile_va,
+                         bool read_htile_value);
 
-void radv_gfx_resolve_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *src_image, VkFormat src_format,
-                            VkImageLayout src_image_layout, struct radv_image *dst_image, VkFormat dst_format,
+void radv_gfx_resolve_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *src_image,
+                            VkFormat src_format, VkImageLayout src_image_layout,
+                            struct radv_image *dst_image, VkFormat dst_format,
                             VkImageLayout dst_image_layout, VkResolveModeFlagBits resolve_mode,
                             const VkImageResolve2 *region);
 
@@ -438,8 +458,10 @@ uint32_t radv_clear_htile_rmw(struct radv_cmd_buffer *cmd_buffer, const struct r
                               const VkImageSubresourceRange *range, uint32_t value,
                               enum radv_meta_htile_preserve_flags flags);
 bool radv_htile_clear_needs_rmw(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image,
-                                const VkImageSubresourceRange *range, enum radv_meta_htile_preserve_flags flags);
-uint32_t radv_clear_htile_rmw_to_uncompressed(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image,
+                                const VkImageSubresourceRange *range,
+                                enum radv_meta_htile_preserve_flags flags);
+uint32_t radv_clear_htile_rmw_to_uncompressed(struct radv_cmd_buffer *cmd_buffer,
+                                              const struct radv_image *image,
                                               const VkImageSubresourceRange *range,
                                               enum radv_meta_htile_preserve_flags preserve);
 
@@ -448,54 +470,68 @@ uint32_t radv_clear_hiz(struct radv_cmd_buffer *cmd_buffer, struct radv_image *i
 void radv_expand_hiz_range(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
                            const VkImageSubresourceRange *subresourceRange);
 
-void radv_update_memory_cp(struct radv_cmd_buffer *cmd_buffer, uint64_t va, const void *data, uint64_t size);
+void radv_update_memory_cp(struct radv_cmd_buffer *cmd_buffer, uint64_t va, const void *data,
+                           uint64_t size);
 
-void radv_update_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t va, uint64_t size, const void *data,
-                        VkAddressCopyFlagsKHR dst_copy_flags);
+void radv_update_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t va, uint64_t size,
+                        const void *data, VkAddressCopyFlagsKHR dst_copy_flags);
 
-void radv_meta_decode_etc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, VkImageLayout layout,
-                          const VkImageSubresourceLayers *subresource, VkOffset3D offset, VkExtent3D extent);
-void radv_meta_decode_etc_indirect(struct radv_cmd_buffer *cmd_buffer,
-                                   const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo);
+void radv_meta_decode_etc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
+                          VkImageLayout layout, const VkImageSubresourceLayers *subresource,
+                          VkOffset3D offset, VkExtent3D extent);
+void radv_meta_decode_etc_indirect(
+   struct radv_cmd_buffer *cmd_buffer,
+   const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo);
 
-void radv_meta_decode_astc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, VkImageLayout layout,
-                           const VkImageSubresourceLayers *subresource, VkOffset3D offset, VkExtent3D extent);
+void radv_meta_decode_astc(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
+                           VkImageLayout layout, const VkImageSubresourceLayers *subresource,
+                           VkOffset3D offset, VkExtent3D extent);
 
-uint32_t radv_fill_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t va, uint64_t size, uint32_t value,
-                          VkAddressCopyFlagsKHR copy_flags, bool cp_coherent);
+uint32_t radv_fill_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t va, uint64_t size,
+                          uint32_t value, VkAddressCopyFlagsKHR copy_flags, bool cp_coherent);
 
-uint32_t radv_fill_image(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image, uint64_t offset,
-                         uint64_t size, uint32_t value);
+uint32_t radv_fill_image(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image,
+                         uint64_t offset, uint64_t size, uint32_t value);
 
-void radv_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dst_va, uint64_t size,
-                      VkAddressCopyFlagsKHR src_copy_flags, VkAddressCopyFlagsKHR dst_copy_flags);
+void radv_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dst_va,
+                      uint64_t size, VkAddressCopyFlagsKHR src_copy_flags,
+                      VkAddressCopyFlagsKHR dst_copy_flags);
 
-void radv_cmd_buffer_clear_attachment(struct radv_cmd_buffer *cmd_buffer, const VkClearAttachment *attachment);
+void radv_cmd_buffer_clear_attachment(struct radv_cmd_buffer *cmd_buffer,
+                                      const VkClearAttachment *attachment);
 
-void radv_cmd_buffer_clear_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRenderingInfo *render_info);
+void radv_cmd_buffer_clear_rendering(struct radv_cmd_buffer *cmd_buffer,
+                                     const VkRenderingInfo *render_info);
 
-void radv_cmd_buffer_resolve_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRenderingInfo *pRenderingInfo);
+void radv_cmd_buffer_resolve_rendering(struct radv_cmd_buffer *cmd_buffer,
+                                       const VkRenderingInfo *pRenderingInfo);
 
-VkResult radv_meta_get_noop_pipeline_layout(struct radv_device *device, VkPipelineLayout *layout_out);
+VkResult radv_meta_get_noop_pipeline_layout(struct radv_device *device,
+                                            VkPipelineLayout *layout_out);
 
 VkAddressCopyFlagsKHR radv_get_copy_flags_from_bo(const struct radeon_winsys_bo *bo);
 
-VkAddressCopyFlagsKHR radv_get_copy_flags_from_command_flags(VkAddressCommandFlagsKHR command_flags);
+VkAddressCopyFlagsKHR
+radv_get_copy_flags_from_command_flags(VkAddressCommandFlagsKHR command_flags);
 
 void radv_compute_copy_memory_indirect(struct radv_cmd_buffer *cmd_buffer,
                                        const VkCopyMemoryIndirectInfoKHR *pCopyMemoryIndirectInfo);
 
-void
-radv_compute_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
-                                           const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo);
+void radv_compute_copy_memory_to_image_indirect(
+   struct radv_cmd_buffer *cmd_buffer,
+   const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo);
 
-void radv_gfx_copy_memory_to_image_indirect(struct radv_cmd_buffer *cmd_buffer,
-                                            const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo);
+void radv_gfx_copy_memory_to_image_indirect(
+   struct radv_cmd_buffer *cmd_buffer,
+   const VkCopyMemoryToImageIndirectInfoKHR *pCopyMemoryToImageIndirectInfo);
 
-void radv_meta_cs_clear_gfx12_hiz(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info,
-                                  const struct radv_meta_cs_blit_region *region, const uint32_t *explicit_clear_value);
+void radv_meta_cs_clear_gfx12_hiz(struct radv_cmd_buffer *cmd_buffer,
+                                  const struct radv_meta_cs_blit_info *info,
+                                  const struct radv_meta_cs_blit_region *region,
+                                  const uint32_t *explicit_clear_value);
 
-bool radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info);
+bool radv_meta_cs_blit_execute(struct radv_cmd_buffer *cmd_buffer,
+                               const struct radv_meta_cs_blit_info *info);
 
 bool radv_meta_gang_compute_begin(struct radv_cmd_buffer *cmd_buffer);
 

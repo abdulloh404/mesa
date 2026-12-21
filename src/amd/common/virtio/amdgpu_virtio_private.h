@@ -16,8 +16,8 @@
 
 #include "virtio/vdrm/vdrm.h"
 #include "virtio/virtio-gpu/drm_hw.h"
-#include "amdgpu_virtio_proto.h"
 #include "amdgpu_virtio.h"
+#include "amdgpu_virtio_proto.h"
 
 struct amdvgpu_host_blob;
 struct amdvgpu_host_blob_allocator;
@@ -36,7 +36,7 @@ struct amdvgpu_context {
 };
 
 struct amdvgpu_device {
-   struct vdrm_device * vdev;
+   struct vdrm_device *vdev;
 
    /* List of existing devices */
    int refcount;
@@ -90,7 +90,8 @@ struct amdvgpu_device {
 };
 
 /* Refcounting helpers. Returns true when dst reaches 0. */
-static inline bool update_references(int *dst, int *src)
+static inline bool
+update_references(int *dst, int *src)
 {
    if (dst != src) {
       /* bump src first */
@@ -105,10 +106,11 @@ static inline bool update_references(int *dst, int *src)
    return false;
 }
 
-#define virtio_ioctl(fd, name, args) ({                              \
-      int ret = drmIoctl((fd), DRM_IOCTL_ ## name, (args));          \
-      ret;                                                           \
-      })
+#define virtio_ioctl(fd, name, args)                                                               \
+   ({                                                                                              \
+      int ret = drmIoctl((fd), DRM_IOCTL_##name, (args));                                          \
+      ret;                                                                                         \
+   })
 
 struct amdvgpu_host_blob_creation_params {
    struct drm_virtgpu_resource_create_blob args;
@@ -132,7 +134,6 @@ struct amdvgpu_bo {
    struct amdvgpu_host_blob *host_blob;
 };
 
-
 uint32_t amdvgpu_get_resource_id(amdvgpu_bo_handle bo);
 
 /* There are 2 return-code:
@@ -140,11 +141,10 @@ uint32_t amdvgpu_get_resource_id(amdvgpu_bo_handle bo);
  *    - the host one, which only makes sense for sync
  *      requests.
  */
-static inline
-int vdrm_send_req_wrapper(amdvgpu_device_handle dev,
-                          struct vdrm_ccmd_req *req,
-                          struct amdgpu_ccmd_rsp *rsp,
-                          bool sync) {
+static inline int
+vdrm_send_req_wrapper(amdvgpu_device_handle dev, struct vdrm_ccmd_req *req,
+                      struct amdgpu_ccmd_rsp *rsp, bool sync)
+{
    if (dev->sync_cmd & (1u << req->cmd))
       sync = true;
 

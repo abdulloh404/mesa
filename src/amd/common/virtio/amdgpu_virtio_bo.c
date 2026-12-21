@@ -6,17 +6,17 @@
 
 #include "drm-uapi/amdgpu_drm.h"
 
-#include "amdgpu_virtio_private.h"
 #include "util/detect_os.h"
 #include "util/log.h"
+#include "amdgpu_virtio_private.h"
 #include "sid.h"
 
 #if !DETECT_OS_WINDOWS
 #include <xf86drm.h>
 #include "util/os_mman.h"
 #endif
-#include <string.h>
 #include <fcntl.h>
+#include <string.h>
 
 struct amdvgpu_host_blob {
    /* virtgpu properties */
@@ -37,14 +37,11 @@ struct amdvgpu_host_blob {
    uint64_t flags;
 };
 
-static
-void destroy_host_blob(amdvgpu_device_handle dev, struct amdvgpu_host_blob *hb);
+static void destroy_host_blob(amdvgpu_device_handle dev, struct amdvgpu_host_blob *hb);
 
-static
-struct amdvgpu_host_blob *create_host_blob(uint32_t kms_handle,
-                                           uint32_t res_id,
-                                           uint64_t size,
-                                           struct amdgpu_ccmd_gem_new_req *req)
+static struct amdvgpu_host_blob *
+create_host_blob(uint32_t kms_handle, uint32_t res_id, uint64_t size,
+                 struct amdgpu_ccmd_gem_new_req *req)
 {
    struct amdvgpu_host_blob *hb = calloc(1, sizeof(*hb));
    if (!hb)
@@ -63,11 +60,11 @@ struct amdvgpu_host_blob *create_host_blob(uint32_t kms_handle,
    return hb;
 }
 
-static
-void destroy_host_blob(amdvgpu_device_handle dev, struct amdvgpu_host_blob *hb) {
+static void
+destroy_host_blob(amdvgpu_device_handle dev, struct amdvgpu_host_blob *hb)
+{
    if (hb->cpu_addr) {
-      int r =
-         vdrm_bo_unmap(dev->vdev, hb->handle, hb->cpu_addr, hb->alloc_size);
+      int r = vdrm_bo_unmap(dev->vdev, hb->handle, hb->cpu_addr, hb->alloc_size);
       assert(r == 0);
    }
    simple_mtx_destroy(&hb->cpu_access_mutex);
@@ -77,40 +74,38 @@ void destroy_host_blob(amdvgpu_device_handle dev, struct amdvgpu_host_blob *hb) 
 }
 
 static int
-alloc_host_blob(amdvgpu_bo_handle bo,
-                struct amdgpu_ccmd_gem_new_req *req,
-                uint32_t blob_flags)
+alloc_host_blob(amdvgpu_bo_handle bo, struct amdgpu_ccmd_gem_new_req *req, uint32_t blob_flags)
 {
-      uint32_t kms_handle, res_id;
-      uint32_t blob_hints = DRM_VIRTGPU_BLOB_FLAG_HINT_DEFER_MAPPING;
+   uint32_t kms_handle, res_id;
+   uint32_t blob_hints = DRM_VIRTGPU_BLOB_FLAG_HINT_DEFER_MAPPING;
 
-      /* Create the host blob requires 2 steps. First create the host blob... */
-      kms_handle = vdrm_bo_create(bo->dev->vdev, req->r.alloc_size, blob_flags,
-                                  req->blob_id, blob_hints, &req->hdr);
+   /* Create the host blob requires 2 steps. First create the host blob... */
+   kms_handle = vdrm_bo_create(bo->dev->vdev, req->r.alloc_size, blob_flags, req->blob_id,
+                               blob_hints, &req->hdr);
 
-      /* 0 is an invalid handle and is used by vdrm_bo_create to signal an error. */
-      if (kms_handle == 0)
-         return -1;
+   /* 0 is an invalid handle and is used by vdrm_bo_create to signal an error. */
+   if (kms_handle == 0)
+      return -1;
 
-      /* ... and then retrieve its resource id (global id). */
-      res_id = vdrm_handle_to_res_id(bo->dev->vdev, kms_handle);
+   /* ... and then retrieve its resource id (global id). */
+   res_id = vdrm_handle_to_res_id(bo->dev->vdev, kms_handle);
 
-      bo->host_blob = create_host_blob(kms_handle, res_id, req->r.alloc_size, req);
-      if (!bo->host_blob) {
-         vdrm_bo_close(bo->dev->vdev, kms_handle);
-         return -1;
-      }
+   bo->host_blob = create_host_blob(kms_handle, res_id, req->r.alloc_size, req);
+   if (!bo->host_blob) {
+      vdrm_bo_close(bo->dev->vdev, kms_handle);
+      return -1;
+   }
 
-      simple_mtx_lock(&bo->dev->handle_to_vbo_mutex);
-      _mesa_hash_table_u64_insert(bo->dev->handle_to_vbo, bo->host_blob->handle, bo);
-      simple_mtx_unlock(&bo->dev->handle_to_vbo_mutex);
+   simple_mtx_lock(&bo->dev->handle_to_vbo_mutex);
+   _mesa_hash_table_u64_insert(bo->dev->handle_to_vbo, bo->host_blob->handle, bo);
+   simple_mtx_unlock(&bo->dev->handle_to_vbo_mutex);
 
-      return 0;
+   return 0;
 }
 
-int amdvgpu_bo_export(amdvgpu_device_handle dev, amdvgpu_bo_handle bo,
-                      enum amdgpu_bo_handle_type type,
-                      uint32_t *shared_handle)
+int
+amdvgpu_bo_export(amdvgpu_device_handle dev, amdvgpu_bo_handle bo, enum amdgpu_bo_handle_type type,
+                  uint32_t *shared_handle)
 {
    switch (type) {
    case amdgpu_bo_handle_type_kms:
@@ -139,7 +134,9 @@ int amdvgpu_bo_export(amdvgpu_device_handle dev, amdvgpu_bo_handle bo,
    return -EINVAL;
 }
 
-int amdvgpu_bo_free(amdvgpu_device_handle dev, struct amdvgpu_bo *bo) {
+int
+amdvgpu_bo_free(amdvgpu_device_handle dev, struct amdvgpu_bo *bo)
+{
    simple_mtx_lock(&dev->handle_to_vbo_mutex);
    int refcnt = p_atomic_dec_return(&bo->refcount);
 
@@ -169,16 +166,16 @@ int amdvgpu_bo_free(amdvgpu_device_handle dev, struct amdvgpu_bo *bo) {
    return 0;
 }
 
-int amdvgpu_bo_alloc(amdvgpu_device_handle dev,
-                     struct amdgpu_bo_alloc_request *request,
-                     amdvgpu_bo_handle *bo)
+int
+amdvgpu_bo_alloc(amdvgpu_device_handle dev, struct amdgpu_bo_alloc_request *request,
+                 amdvgpu_bo_handle *bo)
 {
    int r;
    uint32_t blob_flags = 0;
 
    struct amdgpu_ccmd_gem_new_req req = {
-         .hdr = AMDGPU_CCMD(GEM_NEW, sizeof(req)),
-         .blob_id = p_atomic_inc_return(&dev->next_blob_id),
+      .hdr = AMDGPU_CCMD(GEM_NEW, sizeof(req)),
+      .blob_id = p_atomic_inc_return(&dev->next_blob_id),
    };
    req.r.alloc_size = request->alloc_size;
    req.r.phys_alignment = request->phys_alignment;
@@ -216,13 +213,9 @@ int amdvgpu_bo_alloc(amdvgpu_device_handle dev,
    return 0;
 }
 
-int amdvgpu_bo_va_op_raw(amdvgpu_device_handle dev,
-                         uint32_t res_id,
-                         uint64_t offset,
-                         uint64_t size,
-                         uint64_t addr,
-                         uint64_t flags,
-                         uint32_t ops)
+int
+amdvgpu_bo_va_op_raw(amdvgpu_device_handle dev, uint32_t res_id, uint64_t offset, uint64_t size,
+                     uint64_t addr, uint64_t flags, uint32_t ops)
 {
    int r;
 
@@ -237,16 +230,16 @@ int amdvgpu_bo_va_op_raw(amdvgpu_device_handle dev,
       .op = ops,
       .flags2 = res_id == 0 ? AMDGPU_CCMD_BO_VA_OP_SPARSE_BO : 0,
    };
-   struct amdgpu_ccmd_rsp *rsp =
-      vdrm_alloc_rsp(dev->vdev, &req.hdr, sizeof(*rsp));
+   struct amdgpu_ccmd_rsp *rsp = vdrm_alloc_rsp(dev->vdev, &req.hdr, sizeof(*rsp));
 
    r = vdrm_send_req_wrapper(dev, &req.hdr, rsp, false);
 
    return r;
 }
 
-int amdvgpu_bo_import(amdvgpu_device_handle dev, enum amdgpu_bo_handle_type type,
-                      uint32_t handle, struct amdvgpu_bo_import_result *result)
+int
+amdvgpu_bo_import(amdvgpu_device_handle dev, enum amdgpu_bo_handle_type type, uint32_t handle,
+                  struct amdvgpu_bo_import_result *result)
 {
    if (type != amdgpu_bo_handle_type_dma_buf_fd)
       return -1;
@@ -267,7 +260,7 @@ int amdvgpu_bo_import(amdvgpu_device_handle dev, enum amdgpu_bo_handle_type type
    if (bo) {
       p_atomic_inc(&bo->refcount);
       simple_mtx_unlock(&dev->handle_to_vbo_mutex);
-      result->buf_handle = (void*)bo;
+      result->buf_handle = (void *)bo;
       result->alloc_size = bo->size;
       assert(bo->host_blob);
       return 0;
@@ -280,7 +273,7 @@ int amdvgpu_bo_import(amdvgpu_device_handle dev, enum amdgpu_bo_handle_type type
    }
 
    off_t size = lseek(handle, 0, SEEK_END);
-   if (size == (off_t) -1) {
+   if (size == (off_t)-1) {
       vdrm_bo_close(dev->vdev, kms_handle);
       simple_mtx_unlock(&dev->handle_to_vbo_mutex);
       mesa_loge("lseek failed (%s)\n", strerror(errno));
@@ -315,8 +308,9 @@ int amdvgpu_bo_import(amdvgpu_device_handle dev, enum amdgpu_bo_handle_type type
    return 0;
 }
 
-int amdvgpu_bo_cpu_map(amdvgpu_device_handle dev, amdvgpu_bo_handle bo_handle,
-                       void **cpu) {
+int
+amdvgpu_bo_cpu_map(amdvgpu_device_handle dev, amdvgpu_bo_handle bo_handle, void **cpu)
+{
    simple_mtx_lock(&bo_handle->host_blob->cpu_access_mutex);
 
    if (bo_handle->host_blob->cpu_addr == NULL) {
@@ -344,7 +338,9 @@ int amdvgpu_bo_cpu_map(amdvgpu_device_handle dev, amdvgpu_bo_handle bo_handle,
    return 0;
 }
 
-int amdvgpu_bo_cpu_unmap(amdvgpu_device_handle dev, amdvgpu_bo_handle bo) {
+int
+amdvgpu_bo_cpu_unmap(amdvgpu_device_handle dev, amdvgpu_bo_handle bo)
+{
    int r = 0;
 
    simple_mtx_lock(&bo->host_blob->cpu_access_mutex);
@@ -354,8 +350,8 @@ int amdvgpu_bo_cpu_unmap(amdvgpu_device_handle dev, amdvgpu_bo_handle bo) {
    }
    assert(bo->host_blob->cpu_addr);
    if (p_atomic_dec_zero(&bo->host_blob->map_count)) {
-      r = vdrm_bo_unmap(dev->vdev, bo->host_blob->handle,
-                        bo->host_blob->cpu_addr, bo->host_blob->alloc_size);
+      r = vdrm_bo_unmap(dev->vdev, bo->host_blob->handle, bo->host_blob->cpu_addr,
+                        bo->host_blob->alloc_size);
       bo->host_blob->cpu_addr = NULL;
    }
    simple_mtx_unlock(&bo->host_blob->cpu_access_mutex);
@@ -363,13 +359,15 @@ int amdvgpu_bo_cpu_unmap(amdvgpu_device_handle dev, amdvgpu_bo_handle bo) {
    return r;
 }
 
-uint32_t amdvgpu_get_resource_id(amdvgpu_bo_handle bo) {
+uint32_t
+amdvgpu_get_resource_id(amdvgpu_bo_handle bo)
+{
    return bo->host_blob->res_id;
 }
 
-int amdvgpu_bo_wait_for_idle(amdvgpu_device_handle dev,
-                             amdvgpu_bo_handle bo,
-                             uint64_t abs_timeout_ns) {
+int
+amdvgpu_bo_wait_for_idle(amdvgpu_device_handle dev, amdvgpu_bo_handle bo, uint64_t abs_timeout_ns)
+{
    /* TODO: add a wait for idle command? */
    return vdrm_bo_wait(dev->vdev, bo->host_blob->handle);
 }

@@ -53,13 +53,14 @@ radv_is_vertex_buffer_format_supported(VkFormat format)
 }
 
 uint32_t
-radv_translate_tex_dataformat(const struct radv_physical_device *pdev, const struct util_format_description *desc,
-                              int first_non_void)
+radv_translate_tex_dataformat(const struct radv_physical_device *pdev,
+                              const struct util_format_description *desc, int first_non_void)
 {
    assert(util_format_get_num_planes(desc->format) == 1);
 
    if (desc->layout == UTIL_FORMAT_LAYOUT_SUBSAMPLED &&
-       (desc->format == PIPE_FORMAT_R8G8_B8G8_UNORM || desc->format == PIPE_FORMAT_G8R8_B8R8_UNORM ||
+       (desc->format == PIPE_FORMAT_R8G8_B8G8_UNORM ||
+        desc->format == PIPE_FORMAT_G8R8_B8R8_UNORM ||
         desc->format == PIPE_FORMAT_G8R8_G8B8_UNORM || desc->format == PIPE_FORMAT_R8G8_R8B8_UNORM))
       return ~0U;
 
@@ -79,15 +80,18 @@ radv_translate_tex_numformat(const struct util_format_description *desc, int fir
 }
 
 static bool
-radv_is_sampler_format_supported(const struct radv_physical_device *pdev, VkFormat format, bool *linear_sampling)
+radv_is_sampler_format_supported(const struct radv_physical_device *pdev, VkFormat format,
+                                 bool *linear_sampling)
 {
    const struct util_format_description *desc = radv_format_description(format);
    uint32_t num_format;
-   if (format == VK_FORMAT_UNDEFINED || format == VK_FORMAT_R64_UINT || format == VK_FORMAT_R64_SINT)
+   if (format == VK_FORMAT_UNDEFINED || format == VK_FORMAT_R64_UINT ||
+       format == VK_FORMAT_R64_SINT)
       return false;
    num_format = radv_translate_tex_numformat(desc, vk_format_get_first_non_void_channel(format));
 
-   if (num_format == V_008F14_IMG_NUM_FORMAT_USCALED || num_format == V_008F14_IMG_NUM_FORMAT_SSCALED)
+   if (num_format == V_008F14_IMG_NUM_FORMAT_USCALED ||
+       num_format == V_008F14_IMG_NUM_FORMAT_SSCALED)
       return false;
 
    if (num_format == V_008F14_IMG_NUM_FORMAT_UNORM || num_format == V_008F14_IMG_NUM_FORMAT_SNORM ||
@@ -103,8 +107,9 @@ radv_is_sampler_format_supported(const struct radv_physical_device *pdev, VkForm
 bool
 radv_is_atomic_format_supported(VkFormat format)
 {
-   return format == VK_FORMAT_R32_UINT || format == VK_FORMAT_R32_SINT || format == VK_FORMAT_R32_SFLOAT ||
-          format == VK_FORMAT_R64_UINT || format == VK_FORMAT_R64_SINT;
+   return format == VK_FORMAT_R32_UINT || format == VK_FORMAT_R32_SINT ||
+          format == VK_FORMAT_R32_SFLOAT || format == VK_FORMAT_R64_UINT ||
+          format == VK_FORMAT_R64_SINT;
 }
 
 bool
@@ -118,7 +123,8 @@ radv_is_storage_image_format_supported(const struct radv_physical_device *pdev, 
    if (vk_format_is_depth_or_stencil(format))
       return false;
 
-   data_format = radv_translate_tex_dataformat(pdev, desc, vk_format_get_first_non_void_channel(format));
+   data_format =
+      radv_translate_tex_dataformat(pdev, desc, vk_format_get_first_non_void_channel(format));
    num_format = radv_translate_tex_numformat(desc, vk_format_get_first_non_void_channel(format));
 
    if (data_format == ~0)
@@ -188,7 +194,8 @@ radv_is_buffer_dataformat_supported(const struct util_format_description *desc, 
        !desc->channel[first_non_void].pure_integer)
       return false;
 
-   if (desc->channel[first_non_void].size == 64 && (type == UTIL_FORMAT_TYPE_FLOAT || desc->nr_channels != 1))
+   if (desc->channel[first_non_void].size == 64 &&
+       (type == UTIL_FORMAT_TYPE_FLOAT || desc->nr_channels != 1))
       return false;
 
    return true;
@@ -212,7 +219,8 @@ radv_is_buffer_format_supported(VkFormat format, bool *scaled)
 
    num_format = radv_translate_buffer_numformat(desc, first_non_void);
    if (scaled)
-      *scaled = (num_format == V_008F0C_BUF_NUM_FORMAT_SSCALED) || (num_format == V_008F0C_BUF_NUM_FORMAT_USCALED);
+      *scaled = (num_format == V_008F0C_BUF_NUM_FORMAT_SSCALED) ||
+                (num_format == V_008F0C_BUF_NUM_FORMAT_USCALED);
 
    return true;
 }
@@ -246,7 +254,8 @@ radv_is_zs_format_supported(VkFormat format)
    if (format == VK_FORMAT_D24_UNORM_S8_UINT || format == VK_FORMAT_X8_D24_UNORM_PACK32)
       return false;
 
-   return ac_is_zs_format_supported(radv_format_to_pipe_format(format)) || format == VK_FORMAT_S8_UINT;
+   return ac_is_zs_format_supported(radv_format_to_pipe_format(format)) ||
+          format == VK_FORMAT_S8_UINT;
 }
 
 static bool
@@ -256,14 +265,16 @@ radv_is_filter_minmax_format_supported(const struct radv_physical_device *pdev, 
 }
 
 static bool
-radv_is_copy_image_indirect_format_supported(const struct radv_physical_device *pdev, VkFormat format)
+radv_is_copy_image_indirect_format_supported(const struct radv_physical_device *pdev,
+                                             VkFormat format)
 {
    const struct util_format_description *desc = radv_format_description(format);
 
    /* GFX9-GFX11.5 have issues with BCn formats and mipmaps which isn't really possible to support
     * with indirect image copies.
     */
-   if (vk_format_is_block_compressed(format) && (pdev->info.gfx_level >= GFX9 && pdev->info.gfx_level < GFX12))
+   if (vk_format_is_block_compressed(format) &&
+       (pdev->info.gfx_level >= GFX9 && pdev->info.gfx_level < GFX12))
       return false;
 
    /* No ASTC emulation with indirect image copies yet. */
@@ -304,7 +315,8 @@ radv_physical_device_get_format_properties(struct radv_physical_device *pdev, Vk
        desc->layout == UTIL_FORMAT_LAYOUT_ASTC) {
       if (radv_is_format_emulated(pdev, format)) {
          /* required features for compressed formats */
-         tiled = VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+         tiled = VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT |
+                 VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
                  VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT |
                  VK_FORMAT_FEATURE_2_BLIT_SRC_BIT;
 
@@ -329,11 +341,14 @@ radv_physical_device_get_format_properties(struct radv_physical_device *pdev, Vk
 
    const bool multiplanar = vk_format_get_plane_count(format) > 1;
    if (multiplanar || desc->layout == UTIL_FORMAT_LAYOUT_SUBSAMPLED) {
-      uint64_t tiling = VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT |
-                        VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+      uint64_t tiling = VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT |
+                        VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT |
+                        VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT |
+                        VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
 
       if (vk_format_get_ycbcr_info(format)) {
-         tiling |= VK_FORMAT_FEATURE_2_COSITED_CHROMA_SAMPLES_BIT | VK_FORMAT_FEATURE_2_MIDPOINT_CHROMA_SAMPLES_BIT;
+         tiling |= VK_FORMAT_FEATURE_2_COSITED_CHROMA_SAMPLES_BIT |
+                   VK_FORMAT_FEATURE_2_MIDPOINT_CHROMA_SAMPLES_BIT;
 
          /* The subsampled formats have no support for linear filters. */
          if (desc->layout != UTIL_FORMAT_LAYOUT_SUBSAMPLED)
@@ -352,7 +367,8 @@ radv_physical_device_get_format_properties(struct radv_physical_device *pdev, Vk
              format == VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16 ||
              format == VK_FORMAT_G12X4_B12X4R12X4_2PLANE_420_UNORM_3PACK16) {
             linear |= VK_FORMAT_FEATURE_2_VIDEO_DECODE_OUTPUT_BIT_KHR;
-            tiling |= VK_FORMAT_FEATURE_2_VIDEO_DECODE_OUTPUT_BIT_KHR | VK_FORMAT_FEATURE_2_VIDEO_DECODE_DPB_BIT_KHR;
+            tiling |= VK_FORMAT_FEATURE_2_VIDEO_DECODE_OUTPUT_BIT_KHR |
+                      VK_FORMAT_FEATURE_2_VIDEO_DECODE_DPB_BIT_KHR;
          }
       }
 
@@ -361,7 +377,8 @@ radv_physical_device_get_format_properties(struct radv_physical_device *pdev, Vk
              format == VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16 ||
              format == VK_FORMAT_G12X4_B12X4R12X4_2PLANE_420_UNORM_3PACK16) {
             linear |= VK_FORMAT_FEATURE_2_VIDEO_ENCODE_INPUT_BIT_KHR;
-            tiling |= VK_FORMAT_FEATURE_2_VIDEO_ENCODE_INPUT_BIT_KHR | VK_FORMAT_FEATURE_2_VIDEO_ENCODE_DPB_BIT_KHR;
+            tiling |= VK_FORMAT_FEATURE_2_VIDEO_ENCODE_INPUT_BIT_KHR |
+                      VK_FORMAT_FEATURE_2_VIDEO_ENCODE_DPB_BIT_KHR;
          }
       }
 
@@ -372,9 +389,11 @@ radv_physical_device_get_format_properties(struct radv_physical_device *pdev, Vk
    }
 
    if (radv_is_storage_image_format_supported(pdev, format)) {
-      tiled |= VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
+      tiled |= VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT |
+               VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
                VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
-      linear |= VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
+      linear |= VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT |
+                VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
                 VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
    }
 
@@ -382,9 +401,11 @@ radv_physical_device_get_format_properties(struct radv_physical_device *pdev, Vk
       buffer |= VK_FORMAT_FEATURE_2_VERTEX_BUFFER_BIT;
 
    if (radv_is_buffer_format_supported(format, &scaled)) {
-      if (format != VK_FORMAT_R64_UINT && format != VK_FORMAT_R64_SINT && !scaled && !vk_format_is_srgb(format))
+      if (format != VK_FORMAT_R64_UINT && format != VK_FORMAT_R64_SINT && !scaled &&
+          !vk_format_is_srgb(format))
          buffer |= VK_FORMAT_FEATURE_2_UNIFORM_TEXEL_BUFFER_BIT;
-      buffer |= VK_FORMAT_FEATURE_2_STORAGE_TEXEL_BUFFER_BIT | VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
+      buffer |= VK_FORMAT_FEATURE_2_STORAGE_TEXEL_BUFFER_BIT |
+                VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
                 VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT;
    }
 
@@ -476,7 +497,8 @@ radv_physical_device_get_format_properties(struct radv_physical_device *pdev, Vk
    case VK_FORMAT_A2B10G10R10_SSCALED_PACK32:
    case VK_FORMAT_A2R10G10B10_SINT_PACK32:
    case VK_FORMAT_A2B10G10R10_SINT_PACK32:
-      buffer &= ~(VK_FORMAT_FEATURE_2_UNIFORM_TEXEL_BUFFER_BIT | VK_FORMAT_FEATURE_2_STORAGE_TEXEL_BUFFER_BIT);
+      buffer &= ~(VK_FORMAT_FEATURE_2_UNIFORM_TEXEL_BUFFER_BIT |
+                  VK_FORMAT_FEATURE_2_STORAGE_TEXEL_BUFFER_BIT);
       linear = 0;
       tiled = 0;
       break;
@@ -522,7 +544,8 @@ radv_physical_device_get_format_properties(struct radv_physical_device *pdev, Vk
    }
 
    if (pdev->video_encode_enabled) {
-      const VkFormat map_format = pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_5 ? VK_FORMAT_R16_SINT : VK_FORMAT_R32_SINT;
+      const VkFormat map_format =
+         pdev->enc_hw_ver >= RADV_VIDEO_ENC_HW_5 ? VK_FORMAT_R16_SINT : VK_FORMAT_R32_SINT;
       if (format == map_format) {
          linear |= VK_FORMAT_FEATURE_2_VIDEO_ENCODE_QUANTIZATION_DELTA_MAP_BIT_KHR;
          tiled |= VK_FORMAT_FEATURE_2_VIDEO_ENCODE_QUANTIZATION_DELTA_MAP_BIT_KHR;
@@ -627,7 +650,8 @@ radv_format_pack_clear_color(VkFormat format, uint32_t clear_vals[2], VkClearCol
             return false;
          }
       } else {
-         fprintf(stderr, "failed to fast clear for unhandled component type in format %d\n", format);
+         fprintf(stderr, "failed to fast clear for unhandled component type in format %d\n",
+                 format);
          return false;
       }
       clear_val |= (v & ((1ULL << channel->size) - 1)) << channel->shift;
@@ -669,8 +693,10 @@ radv_get_modifier_flags(struct radv_physical_device *pdev, VkFormat format, uint
    features &= ~VK_FORMAT_FEATURE_2_COPY_IMAGE_INDIRECT_DST_BIT_KHR;
 
    if (!ac_modifier_supports_video(&pdev->info, modifier))
-      features &= ~(VK_FORMAT_FEATURE_2_VIDEO_DECODE_OUTPUT_BIT_KHR | VK_FORMAT_FEATURE_2_VIDEO_DECODE_DPB_BIT_KHR |
-                    VK_FORMAT_FEATURE_2_VIDEO_ENCODE_INPUT_BIT_KHR | VK_FORMAT_FEATURE_2_VIDEO_ENCODE_DPB_BIT_KHR |
+      features &= ~(VK_FORMAT_FEATURE_2_VIDEO_DECODE_OUTPUT_BIT_KHR |
+                    VK_FORMAT_FEATURE_2_VIDEO_DECODE_DPB_BIT_KHR |
+                    VK_FORMAT_FEATURE_2_VIDEO_ENCODE_INPUT_BIT_KHR |
+                    VK_FORMAT_FEATURE_2_VIDEO_ENCODE_DPB_BIT_KHR |
                     VK_FORMAT_FEATURE_2_VIDEO_ENCODE_QUANTIZATION_DELTA_MAP_BIT_KHR);
 
    if (ac_modifier_has_dcc(modifier)) {
@@ -694,7 +720,8 @@ radv_get_modifier_flags(struct radv_physical_device *pdev, VkFormat format, uint
 
 static void
 radv_list_drm_format_modifiers(struct radv_physical_device *pdev, VkFormat format,
-                               const VkFormatProperties3 *format_props, VkDrmFormatModifierPropertiesListEXT *mod_list)
+                               const VkFormatProperties3 *format_props,
+                               VkDrmFormatModifierPropertiesListEXT *mod_list)
 {
    unsigned mod_count;
 
@@ -706,11 +733,12 @@ radv_list_drm_format_modifiers(struct radv_physical_device *pdev, VkFormat forma
       return;
    }
 
-   VK_OUTARRAY_MAKE_TYPED(VkDrmFormatModifierPropertiesEXT, out, mod_list->pDrmFormatModifierProperties,
+   VK_OUTARRAY_MAKE_TYPED(VkDrmFormatModifierPropertiesEXT, out,
+                          mod_list->pDrmFormatModifierProperties,
                           &mod_list->drmFormatModifierCount);
 
-   ac_get_supported_modifiers(&pdev->info, &radv_modifier_options, radv_format_to_pipe_format(format), &mod_count,
-                              NULL);
+   ac_get_supported_modifiers(&pdev->info, &radv_modifier_options,
+                              radv_format_to_pipe_format(format), &mod_count, NULL);
 
    uint64_t *mods = malloc(mod_count * sizeof(uint64_t));
    if (!mods) {
@@ -718,8 +746,8 @@ radv_list_drm_format_modifiers(struct radv_physical_device *pdev, VkFormat forma
       mod_list->drmFormatModifierCount = 0;
       return;
    }
-   ac_get_supported_modifiers(&pdev->info, &radv_modifier_options, radv_format_to_pipe_format(format), &mod_count,
-                              mods);
+   ac_get_supported_modifiers(&pdev->info, &radv_modifier_options,
+                              radv_format_to_pipe_format(format), &mod_count, mods);
 
    for (unsigned i = 0; i < mod_count; ++i) {
       VkFormatFeatureFlags2 features = radv_get_modifier_flags(pdev, format, mods[i], format_props);
@@ -763,11 +791,12 @@ radv_list_drm_format_modifiers_2(struct radv_physical_device *pdev, VkFormat for
       return;
    }
 
-   VK_OUTARRAY_MAKE_TYPED(VkDrmFormatModifierProperties2EXT, out, mod_list->pDrmFormatModifierProperties,
+   VK_OUTARRAY_MAKE_TYPED(VkDrmFormatModifierProperties2EXT, out,
+                          mod_list->pDrmFormatModifierProperties,
                           &mod_list->drmFormatModifierCount);
 
-   ac_get_supported_modifiers(&pdev->info, &radv_modifier_options, radv_format_to_pipe_format(format), &mod_count,
-                              NULL);
+   ac_get_supported_modifiers(&pdev->info, &radv_modifier_options,
+                              radv_format_to_pipe_format(format), &mod_count, NULL);
 
    uint64_t *mods = malloc(mod_count * sizeof(uint64_t));
    if (!mods) {
@@ -775,8 +804,8 @@ radv_list_drm_format_modifiers_2(struct radv_physical_device *pdev, VkFormat for
       mod_list->drmFormatModifierCount = 0;
       return;
    }
-   ac_get_supported_modifiers(&pdev->info, &radv_modifier_options, radv_format_to_pipe_format(format), &mod_count,
-                              mods);
+   ac_get_supported_modifiers(&pdev->info, &radv_modifier_options,
+                              radv_format_to_pipe_format(format), &mod_count, mods);
 
    for (unsigned i = 0; i < mod_count; ++i) {
       VkFormatFeatureFlags2 features = radv_get_modifier_flags(pdev, format, mods[i], format_props);
@@ -806,7 +835,8 @@ radv_list_drm_format_modifiers_2(struct radv_physical_device *pdev, VkFormat for
 }
 
 static VkResult
-radv_check_modifier_support(struct radv_physical_device *pdev, const VkPhysicalDeviceImageFormatInfo2 *info,
+radv_check_modifier_support(struct radv_physical_device *pdev,
+                            const VkPhysicalDeviceImageFormatInfo2 *info,
                             VkImageFormatProperties *props, VkFormat format, uint64_t modifier)
 {
    uint32_t max_width, max_height;
@@ -818,8 +848,9 @@ radv_check_modifier_support(struct radv_physical_device *pdev, const VkPhysicalD
    const VkImageUsageFlags2KHR image_usage = vk_image_format_info_2_usage(info);
 
    /* We did not add modifiers for sparse textures. */
-   if (image_flags & (VK_IMAGE_CREATE_2_SPARSE_BINDING_BIT_KHR | VK_IMAGE_CREATE_2_SPARSE_RESIDENCY_BIT_KHR |
-                      VK_IMAGE_CREATE_2_SPARSE_ALIASED_BIT_KHR))
+   if (image_flags &
+       (VK_IMAGE_CREATE_2_SPARSE_BINDING_BIT_KHR | VK_IMAGE_CREATE_2_SPARSE_RESIDENCY_BIT_KHR |
+        VK_IMAGE_CREATE_2_SPARSE_ALIASED_BIT_KHR))
       return VK_ERROR_FORMAT_NOT_SUPPORTED;
 
    /*
@@ -834,9 +865,11 @@ radv_check_modifier_support(struct radv_physical_device *pdev, const VkPhysicalD
       .sType = VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT,
    };
 
-   VkFormatProperties2 format_props2 = {.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2, .pNext = &mod_list};
+   VkFormatProperties2 format_props2 = {.sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2,
+                                        .pNext = &mod_list};
 
-   radv_GetPhysicalDeviceFormatProperties2(radv_physical_device_to_handle(pdev), format, &format_props2);
+   radv_GetPhysicalDeviceFormatProperties2(radv_physical_device_to_handle(pdev), format,
+                                           &format_props2);
 
    if (!mod_list.drmFormatModifierCount)
       return VK_ERROR_FORMAT_NOT_SUPPORTED;
@@ -846,7 +879,8 @@ radv_check_modifier_support(struct radv_physical_device *pdev, const VkPhysicalD
    if (!mod_list.pDrmFormatModifierProperties)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
-   radv_GetPhysicalDeviceFormatProperties2(radv_physical_device_to_handle(pdev), format, &format_props2);
+   radv_GetPhysicalDeviceFormatProperties2(radv_physical_device_to_handle(pdev), format,
+                                           &format_props2);
 
    bool found = false;
    for (uint32_t i = 0; i < mod_list.drmFormatModifierCount && !found; ++i)
@@ -865,18 +899,20 @@ radv_check_modifier_support(struct radv_physical_device *pdev, const VkPhysicalD
          return VK_ERROR_FORMAT_NOT_SUPPORTED;
 
       bool need_dcc_sign_reinterpret = false;
-      bool ret = radv_are_formats_dcc_compatible(pdev, info->pNext, format, info->flags, &need_dcc_sign_reinterpret);
+      bool ret = radv_are_formats_dcc_compatible(pdev, info->pNext, format, info->flags,
+                                                 &need_dcc_sign_reinterpret);
       if (!ret && !need_dcc_sign_reinterpret)
          return VK_ERROR_FORMAT_NOT_SUPPORTED;
    }
 
-   const bool video =
-      image_usage & (VK_IMAGE_USAGE_2_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_2_VIDEO_ENCODE_SRC_BIT_KHR);
+   const bool video = image_usage & (VK_IMAGE_USAGE_2_VIDEO_DECODE_DST_BIT_KHR |
+                                     VK_IMAGE_USAGE_2_VIDEO_ENCODE_SRC_BIT_KHR);
    if (video && !ac_modifier_supports_video(&pdev->info, modifier))
       return VK_ERROR_FORMAT_NOT_SUPPORTED;
 
    /* QP map needs linear. */
-   if (image_usage & VK_IMAGE_USAGE_2_VIDEO_ENCODE_QUANTIZATION_DELTA_MAP_BIT_KHR && modifier != DRM_FORMAT_MOD_LINEAR)
+   if (image_usage & VK_IMAGE_USAGE_2_VIDEO_ENCODE_QUANTIZATION_DELTA_MAP_BIT_KHR &&
+       modifier != DRM_FORMAT_MOD_LINEAR)
       return VK_ERROR_FORMAT_NOT_SUPPORTED;
 
    /* We can expand this as needed and implemented but there is not much demand
@@ -910,19 +946,23 @@ radv_GetPhysicalDeviceFormatProperties2(VkPhysicalDevice physicalDevice, VkForma
       vk_format_features2_to_features(format_props.linearTilingFeatures);
    pFormatProperties->formatProperties.optimalTilingFeatures =
       vk_format_features2_to_features(format_props.optimalTilingFeatures);
-   pFormatProperties->formatProperties.bufferFeatures = vk_format_features2_to_features(format_props.bufferFeatures);
+   pFormatProperties->formatProperties.bufferFeatures =
+      vk_format_features2_to_features(format_props.bufferFeatures);
 
-   VkFormatProperties3 *format_props_extended = vk_find_struct(pFormatProperties, FORMAT_PROPERTIES_3);
+   VkFormatProperties3 *format_props_extended =
+      vk_find_struct(pFormatProperties, FORMAT_PROPERTIES_3);
    if (format_props_extended) {
       format_props_extended->linearTilingFeatures = format_props.linearTilingFeatures;
       format_props_extended->optimalTilingFeatures = format_props.optimalTilingFeatures;
       format_props_extended->bufferFeatures = format_props.bufferFeatures;
    }
 
-   radv_list_drm_format_modifiers(pdev, format, &format_props,
-                                  vk_find_struct(pFormatProperties, DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT));
-   radv_list_drm_format_modifiers_2(pdev, format, &format_props,
-                                    vk_find_struct(pFormatProperties, DRM_FORMAT_MODIFIER_PROPERTIES_LIST_2_EXT));
+   radv_list_drm_format_modifiers(
+      pdev, format, &format_props,
+      vk_find_struct(pFormatProperties, DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT));
+   radv_list_drm_format_modifiers_2(
+      pdev, format, &format_props,
+      vk_find_struct(pFormatProperties, DRM_FORMAT_MODIFIER_PROPERTIES_LIST_2_EXT));
 
    VkSubpassResolvePerformanceQueryEXT *perf =
       vk_find_struct(pFormatProperties->pNext, SUBPASS_RESOLVE_PERFORMANCE_QUERY_EXT);
@@ -931,8 +971,9 @@ radv_GetPhysicalDeviceFormatProperties2(VkPhysicalDevice physicalDevice, VkForma
 }
 
 static VkResult
-radv_get_image_format_properties(struct radv_physical_device *pdev, const VkPhysicalDeviceImageFormatInfo2 *info,
-                                 VkFormat format, VkImageFormatProperties *pImageFormatProperties)
+radv_get_image_format_properties(struct radv_physical_device *pdev,
+                                 const VkPhysicalDeviceImageFormatInfo2 *info, VkFormat format,
+                                 VkImageFormatProperties *pImageFormatProperties)
 
 {
    VkFormatProperties3 format_props;
@@ -956,7 +997,8 @@ radv_get_image_format_properties(struct radv_physical_device *pdev, const VkPhys
    } else if (tiling == VK_IMAGE_TILING_OPTIMAL) {
       format_feature_flags = format_props.optimalTilingFeatures;
    } else if (tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
-      format_feature_flags = radv_get_modifier_flags(pdev, format, mod_info->drmFormatModifier, &format_props);
+      format_feature_flags =
+         radv_get_modifier_flags(pdev, format, mod_info->drmFormatModifier, &format_props);
    } else {
       UNREACHABLE("bad VkImageTiling");
    }
@@ -1003,8 +1045,8 @@ radv_get_image_format_properties(struct radv_physical_device *pdev, const VkPhys
    }
 
    if (tiling == VK_IMAGE_TILING_OPTIMAL && info->type == VK_IMAGE_TYPE_2D &&
-       (format_feature_flags &
-        (VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT)) &&
+       (format_feature_flags & (VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT |
+                                VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT)) &&
        (!(image_flags & VK_IMAGE_CREATE_2_CUBE_COMPATIBLE_BIT_KHR) ||
         (image_flags & VK_IMAGE_CREATE_2_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT)) &&
        !(image_usage & VK_IMAGE_USAGE_2_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR)) {
@@ -1023,15 +1065,17 @@ radv_get_image_format_properties(struct radv_physical_device *pdev, const VkPhys
    }
 
    /* We can't create 3d compressed 128bpp images that can be rendered to on GFX9 */
-   if (pdev->info.gfx_level >= GFX9 && info->type == VK_IMAGE_TYPE_3D && vk_format_get_blocksizebits(format) == 128 &&
-       vk_format_is_compressed(format) && (image_flags & VK_IMAGE_CREATE_2_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT_KHR) &&
+   if (pdev->info.gfx_level >= GFX9 && info->type == VK_IMAGE_TYPE_3D &&
+       vk_format_get_blocksizebits(format) == 128 && vk_format_is_compressed(format) &&
+       (image_flags & VK_IMAGE_CREATE_2_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT_KHR) &&
        ((image_flags & VK_IMAGE_CREATE_2_EXTENDED_USAGE_BIT_KHR) ||
         (image_usage & VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR))) {
       goto unsupported;
    }
 
    /* GFX6 has issues with 1D block-compressed formats. */
-   if (pdev->info.gfx_level == GFX6 && info->type == VK_IMAGE_TYPE_1D && vk_format_is_block_compressed(format)) {
+   if (pdev->info.gfx_level == GFX6 && info->type == VK_IMAGE_TYPE_1D &&
+       vk_format_is_block_compressed(format)) {
       maxMipLevels = 1;
 
       if ((image_flags & VK_IMAGE_CREATE_2_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT_KHR) &&
@@ -1087,8 +1131,8 @@ radv_get_image_format_properties(struct radv_physical_device *pdev, const VkPhys
    }
 
    if (image_usage & VK_IMAGE_USAGE_2_INPUT_ATTACHMENT_BIT_KHR) {
-      if (!(format_feature_flags &
-            (VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT))) {
+      if (!(format_feature_flags & (VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT |
+                                    VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT))) {
          goto unsupported;
       }
    }
@@ -1128,8 +1172,8 @@ radv_get_image_format_properties(struct radv_physical_device *pdev, const VkPhys
          goto unsupported;
    }
 
-   if ((image_flags &
-        (VK_IMAGE_CREATE_2_SPARSE_RESIDENCY_BIT_KHR | VK_IMAGE_CREATE_2_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT_KHR)) &&
+   if ((image_flags & (VK_IMAGE_CREATE_2_SPARSE_RESIDENCY_BIT_KHR |
+                       VK_IMAGE_CREATE_2_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT_KHR)) &&
        radv_is_format_emulated(pdev, format)) {
       goto unsupported;
    }
@@ -1147,7 +1191,8 @@ radv_get_image_format_properties(struct radv_physical_device *pdev, const VkPhys
    };
 
    if (mod_info) {
-      result = radv_check_modifier_support(pdev, info, pImageFormatProperties, format, mod_info->drmFormatModifier);
+      result = radv_check_modifier_support(pdev, info, pImageFormatProperties, format,
+                                           mod_info->drmFormatModifier);
       if (result != VK_SUCCESS)
          goto unsupported;
    }
@@ -1213,7 +1258,8 @@ get_external_image_format_properties(struct radv_physical_device *pdev,
       format_properties->maxArrayLayers = MIN2(1, format_properties->maxArrayLayers);
       format_properties->sampleCounts &= VK_SAMPLE_COUNT_1_BIT;
 
-      flags = VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT | VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT;
+      flags =
+         VK_EXTERNAL_MEMORY_FEATURE_DEDICATED_ONLY_BIT | VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT;
 
       /* advertise EXPORTABLE only when radv supports the format */
       if (radv_android_gralloc_supports_format(pImageFormatInfo->format, image_usage))
@@ -1252,7 +1298,8 @@ radv_GetPhysicalDeviceImageFormatProperties2(VkPhysicalDevice physicalDevice,
    VkResult result;
    VkFormat format = radv_select_android_external_format(base_info->pNext, base_info->format);
 
-   result = radv_get_image_format_properties(pdev, base_info, format, &base_props->imageFormatProperties);
+   result =
+      radv_get_image_format_properties(pdev, base_info, format, &base_props->imageFormatProperties);
    if (result != VK_SUCCESS)
       return result;
 
@@ -1296,9 +1343,11 @@ radv_GetPhysicalDeviceImageFormatProperties2(VkPhysicalDevice physicalDevice,
       }
    }
 
-   bool ahb_supported = pdev->vk.supported_extensions.ANDROID_external_memory_android_hardware_buffer;
+   bool ahb_supported =
+      pdev->vk.supported_extensions.ANDROID_external_memory_android_hardware_buffer;
    if (android_usage && ahb_supported) {
-      android_usage->androidHardwareBufferUsage = vk_image_usage_to_ahb_usage(image_flags, image_usage);
+      android_usage->androidHardwareBufferUsage =
+         vk_image_usage_to_ahb_usage(image_flags, image_usage);
    }
 
    /* From the Vulkan 1.0.97 spec:
@@ -1326,7 +1375,8 @@ radv_GetPhysicalDeviceImageFormatProperties2(VkPhysicalDevice physicalDevice,
           *    vkGetPhysicalDeviceImageFormatProperties2 returns
           *    VK_ERROR_FORMAT_NOT_SUPPORTED.
           */
-         result = vk_errorf(pdev, VK_ERROR_FORMAT_NOT_SUPPORTED, "unsupported VkExternalMemoryHandleTypeFlagBits %s",
+         result = vk_errorf(pdev, VK_ERROR_FORMAT_NOT_SUPPORTED,
+                            "unsupported VkExternalMemoryHandleTypeFlagBits %s",
                             vk_ExternalMemoryHandleTypeFlagBits_to_str(external_info->handleType));
          goto fail;
       }
@@ -1345,15 +1395,17 @@ radv_GetPhysicalDeviceImageFormatProperties2(VkPhysicalDevice physicalDevice,
    }
 
    if (image_compression_props) {
-      image_compression_props->imageCompressionFixedRateFlags = VK_IMAGE_COMPRESSION_FIXED_RATE_NONE_EXT;
+      image_compression_props->imageCompressionFixedRateFlags =
+         VK_IMAGE_COMPRESSION_FIXED_RATE_NONE_EXT;
 
       if (vk_format_is_depth_or_stencil(format)) {
          image_compression_props->imageCompressionFlags =
             pdev->use_hiz ? VK_IMAGE_COMPRESSION_DEFAULT_EXT : VK_IMAGE_COMPRESSION_DISABLED_EXT;
       } else {
-         image_compression_props->imageCompressionFlags = (radv_is_dcc_disabled(pdev) || pdev->info.gfx_level < GFX8)
-                                                             ? VK_IMAGE_COMPRESSION_DISABLED_EXT
-                                                             : VK_IMAGE_COMPRESSION_DEFAULT_EXT;
+         image_compression_props->imageCompressionFlags =
+            (radv_is_dcc_disabled(pdev) || pdev->info.gfx_level < GFX8)
+               ? VK_IMAGE_COMPRESSION_DISABLED_EXT
+               : VK_IMAGE_COMPRESSION_DEFAULT_EXT;
       }
    }
 
@@ -1361,10 +1413,11 @@ radv_GetPhysicalDeviceImageFormatProperties2(VkPhysicalDevice physicalDevice,
       bool might_enable_compression = false;
 
       if (vk_format_is_depth_or_stencil(format)) {
-         might_enable_compression |= pdev->use_hiz && (image_usage & VK_IMAGE_USAGE_2_DEPTH_STENCIL_ATTACHMENT_BIT_KHR);
-      } else {
          might_enable_compression |=
-            !radv_is_dcc_disabled(pdev) && (image_usage & VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR);
+            pdev->use_hiz && (image_usage & VK_IMAGE_USAGE_2_DEPTH_STENCIL_ATTACHMENT_BIT_KHR);
+      } else {
+         might_enable_compression |= !radv_is_dcc_disabled(pdev) &&
+                                     (image_usage & VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR);
       }
 
       /**
@@ -1374,8 +1427,9 @@ radv_GetPhysicalDeviceImageFormatProperties2(VkPhysicalDevice physicalDevice,
        *   vkGetPhysicalDeviceImageFormatProperties2 returns VK_SUCCESS, the implementation must
        *   return VK_TRUE in optimalDeviceAccess."
        */
-      host_perf_props->optimalDeviceAccess =
-         vk_format_is_block_compressed(format) || pdev->info.gfx_level >= GFX12 || !might_enable_compression;
+      host_perf_props->optimalDeviceAccess = vk_format_is_block_compressed(format) ||
+                                             pdev->info.gfx_level >= GFX12 ||
+                                             !might_enable_compression;
       host_perf_props->identicalMemoryLayout = base_info->tiling == VK_IMAGE_TILING_LINEAR;
    }
 
@@ -1397,8 +1451,8 @@ fail:
 }
 
 static void
-fill_sparse_image_format_properties(struct radv_physical_device *pdev, VkImageType type, VkFormat format,
-                                    VkSparseImageFormatProperties *prop)
+fill_sparse_image_format_properties(struct radv_physical_device *pdev, VkImageType type,
+                                    VkFormat format, VkSparseImageFormatProperties *prop)
 {
    prop->aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
    prop->flags = 0;
@@ -1439,10 +1493,9 @@ fill_sparse_image_format_properties(struct radv_physical_device *pdev, VkImageTy
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_GetPhysicalDeviceSparseImageFormatProperties2(VkPhysicalDevice physicalDevice,
-                                                   const VkPhysicalDeviceSparseImageFormatInfo2 *pFormatInfo,
-                                                   uint32_t *pPropertyCount,
-                                                   VkSparseImageFormatProperties2 *pProperties)
+radv_GetPhysicalDeviceSparseImageFormatProperties2(
+   VkPhysicalDevice physicalDevice, const VkPhysicalDeviceSparseImageFormatInfo2 *pFormatInfo,
+   uint32_t *pPropertyCount, VkSparseImageFormatProperties2 *pProperties)
 {
    VK_FROM_HANDLE(radv_physical_device, pdev, physicalDevice);
    VkResult result;
@@ -1454,7 +1507,8 @@ radv_GetPhysicalDeviceSparseImageFormatProperties2(VkPhysicalDevice physicalDevi
 
    VkImageCreateFlags2CreateInfoKHR create2_info = {
       .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_FLAGS_2_CREATE_INFO_KHR,
-      .flags = VK_IMAGE_CREATE_2_SPARSE_BINDING_BIT_KHR | VK_IMAGE_CREATE_2_SPARSE_RESIDENCY_BIT_KHR,
+      .flags =
+         VK_IMAGE_CREATE_2_SPARSE_BINDING_BIT_KHR | VK_IMAGE_CREATE_2_SPARSE_RESIDENCY_BIT_KHR,
    };
 
    VkImageUsageFlags2CreateInfoKHR usage2_info = {
@@ -1482,12 +1536,14 @@ radv_GetPhysicalDeviceSparseImageFormatProperties2(VkPhysicalDevice physicalDevi
 
    vk_outarray_append_typed(VkSparseImageFormatProperties2, &out, prop)
    {
-      fill_sparse_image_format_properties(pdev, pFormatInfo->type, pFormatInfo->format, &prop->properties);
+      fill_sparse_image_format_properties(pdev, pFormatInfo->type, pFormatInfo->format,
+                                          &prop->properties);
    };
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_GetImageSparseMemoryRequirements2(VkDevice _device, const VkImageSparseMemoryRequirementsInfo2 *pInfo,
+radv_GetImageSparseMemoryRequirements2(VkDevice _device,
+                                       const VkImageSparseMemoryRequirementsInfo2 *pInfo,
                                        uint32_t *pSparseMemoryRequirementCount,
                                        VkSparseImageMemoryRequirements2 *pSparseMemoryRequirements)
 {
@@ -1514,15 +1570,19 @@ radv_GetImageSparseMemoryRequirements2(VkDevice _device, const VkImageSparseMemo
             /* The tail is always a single tile per layer. */
             req->memoryRequirements.imageMipTailSize = 65536;
             req->memoryRequirements.imageMipTailOffset =
-               image->planes[0].surface.u.gfx9.prt_level_offset[req->memoryRequirements.imageMipTailFirstLod] & ~65535;
-            req->memoryRequirements.imageMipTailStride = image->planes[0].surface.u.gfx9.surf_slice_size;
+               image->planes[0]
+                  .surface.u.gfx9.prt_level_offset[req->memoryRequirements.imageMipTailFirstLod] &
+               ~65535;
+            req->memoryRequirements.imageMipTailStride =
+               image->planes[0].surface.u.gfx9.surf_slice_size;
          } else {
             req->memoryRequirements.imageMipTailOffset =
                (uint64_t)image->planes[0]
                   .surface.u.legacy.level[req->memoryRequirements.imageMipTailFirstLod]
                   .offset_256B *
                256;
-            req->memoryRequirements.imageMipTailSize = image->size - req->memoryRequirements.imageMipTailOffset;
+            req->memoryRequirements.imageMipTailSize =
+               image->size - req->memoryRequirements.imageMipTailOffset;
             req->memoryRequirements.imageMipTailStride = 0;
          }
       } else {
@@ -1534,9 +1594,10 @@ radv_GetImageSparseMemoryRequirements2(VkDevice _device, const VkImageSparseMemo
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_GetDeviceImageSparseMemoryRequirements(VkDevice device, const VkDeviceImageMemoryRequirements *pInfo,
-                                            uint32_t *pSparseMemoryRequirementCount,
-                                            VkSparseImageMemoryRequirements2 *pSparseMemoryRequirements)
+radv_GetDeviceImageSparseMemoryRequirements(
+   VkDevice device, const VkDeviceImageMemoryRequirements *pInfo,
+   uint32_t *pSparseMemoryRequirementCount,
+   VkSparseImageMemoryRequirements2 *pSparseMemoryRequirements)
 {
    VkResult result;
    VkImage image;
@@ -1544,8 +1605,8 @@ radv_GetDeviceImageSparseMemoryRequirements(VkDevice device, const VkDeviceImage
    /* Determining the image size/alignment require to create a surface, which isn't really possible
     * without creating an image.
     */
-   result =
-      radv_image_create(device, &(struct radv_image_create_info){.vk_info = pInfo->pCreateInfo}, NULL, &image, true);
+   result = radv_image_create(
+      device, &(struct radv_image_create_info){.vk_info = pInfo->pCreateInfo}, NULL, &image, true);
    if (result != VK_SUCCESS) {
       *pSparseMemoryRequirementCount = 0;
       return;
@@ -1556,15 +1617,16 @@ radv_GetDeviceImageSparseMemoryRequirements(VkDevice device, const VkDeviceImage
       .image = image,
    };
 
-   radv_GetImageSparseMemoryRequirements2(device, &info2, pSparseMemoryRequirementCount, pSparseMemoryRequirements);
+   radv_GetImageSparseMemoryRequirements2(device, &info2, pSparseMemoryRequirementCount,
+                                          pSparseMemoryRequirements);
 
    radv_DestroyImage(device, image, NULL);
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_GetPhysicalDeviceExternalBufferProperties(VkPhysicalDevice physicalDevice,
-                                               const VkPhysicalDeviceExternalBufferInfo *pExternalBufferInfo,
-                                               VkExternalBufferProperties *pExternalBufferProperties)
+radv_GetPhysicalDeviceExternalBufferProperties(
+   VkPhysicalDevice physicalDevice, const VkPhysicalDeviceExternalBufferInfo *pExternalBufferInfo,
+   VkExternalBufferProperties *pExternalBufferProperties)
 {
    VkExternalMemoryFeatureFlagBits flags = 0;
    VkExternalMemoryHandleTypeFlags export_flags = 0;
@@ -1573,8 +1635,8 @@ radv_GetPhysicalDeviceExternalBufferProperties(VkPhysicalDevice physicalDevice,
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT:
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT:
       flags = VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT | VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT;
-      compat_flags = export_flags =
-         VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT | VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+      compat_flags = export_flags = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT |
+                                    VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
       break;
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT:
       flags = VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT;
@@ -1601,7 +1663,8 @@ enum dcc_channel_type {
 
 /* Return the type of DCC encoding. */
 static void
-radv_get_dcc_channel_type(const struct util_format_description *desc, enum dcc_channel_type *type, unsigned *size)
+radv_get_dcc_channel_type(const struct util_format_description *desc, enum dcc_channel_type *type,
+                          unsigned *size)
 {
    int i = util_format_get_first_non_void_channel(desc->format);
    if (i == -1) {
@@ -1630,7 +1693,8 @@ radv_get_dcc_channel_type(const struct util_format_description *desc, enum dcc_c
 
 /* Return if it's allowed to reinterpret one format as another with DCC enabled. */
 bool
-radv_dcc_formats_compatible(enum amd_gfx_level gfx_level, VkFormat format1, VkFormat format2, bool *sign_reinterpret)
+radv_dcc_formats_compatible(enum amd_gfx_level gfx_level, VkFormat format1, VkFormat format2,
+                            bool *sign_reinterpret)
 {
    const struct util_format_description *desc1, *desc2;
    enum dcc_channel_type type1, type2;
@@ -1674,5 +1738,6 @@ radv_dcc_formats_sign_compatible(enum amd_gfx_level gfx_level, VkFormat format1,
 {
    bool sign_reinterpret = false;
 
-   return radv_dcc_formats_compatible(gfx_level, format1, format2, &sign_reinterpret) && !sign_reinterpret;
+   return radv_dcc_formats_compatible(gfx_level, format1, format2, &sign_reinterpret) &&
+          !sign_reinterpret;
 }

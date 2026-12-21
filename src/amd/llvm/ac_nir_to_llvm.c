@@ -5,18 +5,18 @@
  */
 
 #include "ac_nir_to_llvm.h"
-#include "ac_gpu_info.h"
-#include "ac_binary.h"
-#include "ac_llvm_build.h"
-#include "ac_llvm_util.h"
-#include "ac_shader_abi.h"
-#include "ac_shader_util.h"
-#include "ac_nir.h"
 #include "nir/nir.h"
-#include "sid.h"
 #include "util/bitscan.h"
 #include "util/u_math.h"
 #include <llvm/Config/llvm-config.h>
+#include "ac_binary.h"
+#include "ac_gpu_info.h"
+#include "ac_llvm_build.h"
+#include "ac_llvm_util.h"
+#include "ac_nir.h"
+#include "ac_shader_abi.h"
+#include "ac_shader_util.h"
+#include "sid.h"
 
 struct ac_nir_context {
    struct ac_llvm_context ac;
@@ -41,7 +41,8 @@ struct ac_nir_context {
    LLVMBasicBlockRef break_block;
 };
 
-static LLVMTypeRef get_def_type(struct ac_nir_context *ctx, const nir_def *def)
+static LLVMTypeRef
+get_def_type(struct ac_nir_context *ctx, const nir_def *def)
 {
    LLVMTypeRef type = LLVMIntTypeInContext(ctx->ac.context, def->bit_size);
    if (def->num_components > 1) {
@@ -50,19 +51,22 @@ static LLVMTypeRef get_def_type(struct ac_nir_context *ctx, const nir_def *def)
    return type;
 }
 
-static LLVMValueRef get_src(struct ac_nir_context *nir, nir_src src)
+static LLVMValueRef
+get_src(struct ac_nir_context *nir, nir_src src)
 {
    return nir->ssa_defs[src.ssa->index];
 }
 
-static LLVMValueRef get_shared_mem_ptr(struct ac_nir_context *ctx, nir_src src, unsigned c_off)
+static LLVMValueRef
+get_shared_mem_ptr(struct ac_nir_context *ctx, nir_src src, unsigned c_off)
 {
    if (!ctx->lds.value) {
       unsigned lds_size = ctx->ac.gfx_level >= GFX7 ? 65536 : 32768;
       LLVMTypeRef type = LLVMArrayType(ctx->ac.i32, lds_size / 4);
-      ctx->lds = (struct ac_llvm_pointer) {
-         .value = LLVMBuildIntToPtr(ctx->ac.builder, ctx->ac.i32_0,
-                     LLVMPointerTypeInContext(ctx->ac.context, AC_ADDR_SPACE_LDS), "lds"),
+      ctx->lds = (struct ac_llvm_pointer){
+         .value =
+            LLVMBuildIntToPtr(ctx->ac.builder, ctx->ac.i32_0,
+                              LLVMPointerTypeInContext(ctx->ac.context, AC_ADDR_SPACE_LDS), "lds"),
          .pointee_type = type,
       };
    }
@@ -73,14 +77,15 @@ static LLVMValueRef get_shared_mem_ptr(struct ac_nir_context *ctx, nir_src src, 
    return LLVMBuildGEP2(ctx->ac.builder, ctx->ac.i8, ctx->lds.value, &ptr, 1, "");
 }
 
-static LLVMBasicBlockRef get_block(struct ac_nir_context *nir, const struct nir_block *b)
+static LLVMBasicBlockRef
+get_block(struct ac_nir_context *nir, const struct nir_block *b)
 {
    struct hash_entry *entry = _mesa_hash_table_search(nir->defs, b);
    return (LLVMBasicBlockRef)entry->data;
 }
 
-static LLVMValueRef get_alu_src(struct ac_nir_context *ctx, nir_alu_src src,
-                                unsigned num_components)
+static LLVMValueRef
+get_alu_src(struct ac_nir_context *ctx, nir_alu_src src, unsigned num_components)
 {
    LLVMValueRef value = get_src(ctx, src.src);
    bool need_swizzle = false;
@@ -112,25 +117,27 @@ static LLVMValueRef get_alu_src(struct ac_nir_context *ctx, nir_alu_src src,
    return value;
 }
 
-static LLVMValueRef emit_int_cmp(struct ac_llvm_context *ctx, LLVMIntPredicate pred,
-                                 LLVMValueRef src0, LLVMValueRef src1)
+static LLVMValueRef
+emit_int_cmp(struct ac_llvm_context *ctx, LLVMIntPredicate pred, LLVMValueRef src0,
+             LLVMValueRef src1)
 {
    src0 = ac_to_integer(ctx, src0);
    src1 = ac_to_integer(ctx, src1);
    return LLVMBuildICmp(ctx->builder, pred, src0, src1, "");
 }
 
-static LLVMValueRef emit_float_cmp(struct ac_llvm_context *ctx, LLVMRealPredicate pred,
-                                   LLVMValueRef src0, LLVMValueRef src1)
+static LLVMValueRef
+emit_float_cmp(struct ac_llvm_context *ctx, LLVMRealPredicate pred, LLVMValueRef src0,
+               LLVMValueRef src1)
 {
    src0 = ac_to_float(ctx, src0);
    src1 = ac_to_float(ctx, src1);
    return LLVMBuildFCmp(ctx->builder, pred, src0, src1, "");
 }
 
-static LLVMValueRef emit_fp_intrinsic(struct ac_llvm_context *ctx, const char *intrin,
-                                      LLVMTypeRef result_type, LLVMValueRef src0,
-                                      LLVMValueRef src1, LLVMValueRef src2)
+static LLVMValueRef
+emit_fp_intrinsic(struct ac_llvm_context *ctx, const char *intrin, LLVMTypeRef result_type,
+                  LLVMValueRef src0, LLVMValueRef src1, LLVMValueRef src2)
 {
    char name[64], type[64];
    LLVMValueRef params[] = {
@@ -143,11 +150,14 @@ static LLVMValueRef emit_fp_intrinsic(struct ac_llvm_context *ctx, const char *i
    ASSERTED const int length = snprintf(name, sizeof(name), "%s.%s", intrin, type);
    assert(length < sizeof(name));
    return ac_build_intrinsic(ctx, name, ac_to_float_type(ctx, result_type), params,
-                             src2 ? 3 : src1 ? 2 : 1, 0);
+                             src2   ? 3
+                             : src1 ? 2
+                                    : 1,
+                             0);
 }
 
-static LLVMValueRef emit_bcsel(struct ac_llvm_context *ctx, LLVMValueRef src0, LLVMValueRef src1,
-                               LLVMValueRef src2)
+static LLVMValueRef
+emit_bcsel(struct ac_llvm_context *ctx, LLVMValueRef src0, LLVMValueRef src1, LLVMValueRef src2)
 {
    LLVMTypeRef src1_type = LLVMTypeOf(src1);
    LLVMTypeRef src2_type = LLVMTypeOf(src2);
@@ -164,13 +174,15 @@ static LLVMValueRef emit_bcsel(struct ac_llvm_context *ctx, LLVMValueRef src0, L
                           ac_to_integer_or_pointer(ctx, src2), "");
 }
 
-static LLVMValueRef emit_iabs(struct ac_llvm_context *ctx, LLVMValueRef src0)
+static LLVMValueRef
+emit_iabs(struct ac_llvm_context *ctx, LLVMValueRef src0)
 {
    return ac_build_imax(ctx, src0, LLVMBuildNeg(ctx->builder, src0, ""));
 }
 
-static LLVMValueRef emit_uint_carry(struct ac_llvm_context *ctx, const char *intrin,
-                                    LLVMValueRef src0, LLVMValueRef src1)
+static LLVMValueRef
+emit_uint_carry(struct ac_llvm_context *ctx, const char *intrin, LLVMValueRef src0,
+                LLVMValueRef src1)
 {
    char name[64], type[8];
    ac_build_type_name_for_intr(LLVMTypeOf(src0), type, sizeof(type));
@@ -192,7 +204,8 @@ static LLVMValueRef emit_uint_carry(struct ac_llvm_context *ctx, const char *int
    return ac_build_gather_values(ctx, res, 2);
 }
 
-static LLVMValueRef emit_b2f(struct ac_llvm_context *ctx, LLVMValueRef src0, unsigned bitsize)
+static LLVMValueRef
+emit_b2f(struct ac_llvm_context *ctx, LLVMValueRef src0, unsigned bitsize)
 {
    assert(ac_get_elem_bits(ctx, LLVMTypeOf(src0)) == 1);
 
@@ -201,10 +214,10 @@ static LLVMValueRef emit_b2f(struct ac_llvm_context *ctx, LLVMValueRef src0, uns
       if (LLVMGetTypeKind(LLVMTypeOf(src0)) == LLVMVectorTypeKind) {
          assert(LLVMGetVectorSize(LLVMTypeOf(src0)) == 2);
          LLVMValueRef f[] = {
-            LLVMBuildSelect(ctx->builder, ac_llvm_extract_elem(ctx, src0, 0),
-                            ctx->f16_1, ctx->f16_0, ""),
-            LLVMBuildSelect(ctx->builder, ac_llvm_extract_elem(ctx, src0, 1),
-                            ctx->f16_1, ctx->f16_0, ""),
+            LLVMBuildSelect(ctx->builder, ac_llvm_extract_elem(ctx, src0, 0), ctx->f16_1,
+                            ctx->f16_0, ""),
+            LLVMBuildSelect(ctx->builder, ac_llvm_extract_elem(ctx, src0, 1), ctx->f16_1,
+                            ctx->f16_0, ""),
          };
          return ac_build_gather_values(ctx, f, 2);
       }
@@ -218,7 +231,8 @@ static LLVMValueRef emit_b2f(struct ac_llvm_context *ctx, LLVMValueRef src0, uns
    }
 }
 
-static LLVMValueRef emit_b2i(struct ac_llvm_context *ctx, LLVMValueRef src0, unsigned bitsize)
+static LLVMValueRef
+emit_b2i(struct ac_llvm_context *ctx, LLVMValueRef src0, unsigned bitsize)
 {
    switch (bitsize) {
    case 8:
@@ -227,10 +241,10 @@ static LLVMValueRef emit_b2i(struct ac_llvm_context *ctx, LLVMValueRef src0, uns
       if (LLVMGetTypeKind(LLVMTypeOf(src0)) == LLVMVectorTypeKind) {
          assert(LLVMGetVectorSize(LLVMTypeOf(src0)) == 2);
          LLVMValueRef i[] = {
-            LLVMBuildSelect(ctx->builder, ac_llvm_extract_elem(ctx, src0, 0),
-                            ctx->i16_1, ctx->i16_0, ""),
-            LLVMBuildSelect(ctx->builder, ac_llvm_extract_elem(ctx, src0, 1),
-                            ctx->i16_1, ctx->i16_0, ""),
+            LLVMBuildSelect(ctx->builder, ac_llvm_extract_elem(ctx, src0, 0), ctx->i16_1,
+                            ctx->i16_0, ""),
+            LLVMBuildSelect(ctx->builder, ac_llvm_extract_elem(ctx, src0, 1), ctx->i16_1,
+                            ctx->i16_0, ""),
          };
          return ac_build_gather_values(ctx, i, 2);
       }
@@ -244,13 +258,15 @@ static LLVMValueRef emit_b2i(struct ac_llvm_context *ctx, LLVMValueRef src0, uns
    }
 }
 
-static LLVMValueRef emit_i2b(struct ac_llvm_context *ctx, LLVMValueRef src0)
+static LLVMValueRef
+emit_i2b(struct ac_llvm_context *ctx, LLVMValueRef src0)
 {
    LLVMValueRef zero = LLVMConstNull(LLVMTypeOf(src0));
    return LLVMBuildICmp(ctx->builder, LLVMIntNE, src0, zero, "");
 }
 
-static LLVMValueRef emit_f2f16(struct ac_llvm_context *ctx, LLVMValueRef src0)
+static LLVMValueRef
+emit_f2f16(struct ac_llvm_context *ctx, LLVMValueRef src0)
 {
    LLVMValueRef result;
    LLVMValueRef cond = NULL;
@@ -263,8 +279,7 @@ static LLVMValueRef emit_f2f16(struct ac_llvm_context *ctx, LLVMValueRef src0)
       /* Check if the result is a denormal - and flush to 0 if so. */
       args[0] = result;
       args[1] = LLVMConstInt(ctx->i32, N_SUBNORMAL | P_SUBNORMAL, false);
-      cond =
-         ac_build_intrinsic(ctx, "llvm.amdgcn.class.f16", ctx->i1, args, 2, 0);
+      cond = ac_build_intrinsic(ctx, "llvm.amdgcn.class.f16", ctx->i1, args, 2, 0);
    }
 
    /* need to convert back up to f32 */
@@ -290,8 +305,8 @@ static LLVMValueRef emit_f2f16(struct ac_llvm_context *ctx, LLVMValueRef src0)
    return result;
 }
 
-static LLVMValueRef emit_umul_high(struct ac_llvm_context *ctx, LLVMValueRef src0,
-                                   LLVMValueRef src1)
+static LLVMValueRef
+emit_umul_high(struct ac_llvm_context *ctx, LLVMValueRef src0, LLVMValueRef src1)
 {
    LLVMValueRef dst64, result;
 
@@ -312,8 +327,8 @@ static LLVMValueRef emit_umul_high(struct ac_llvm_context *ctx, LLVMValueRef src
    return result;
 }
 
-static LLVMValueRef emit_imul_high(struct ac_llvm_context *ctx, LLVMValueRef src0,
-                                   LLVMValueRef src1)
+static LLVMValueRef
+emit_imul_high(struct ac_llvm_context *ctx, LLVMValueRef src0, LLVMValueRef src1)
 {
    LLVMValueRef dst64, result;
    src0 = LLVMBuildSExt(ctx->builder, src0, ctx->i64, "");
@@ -325,7 +340,8 @@ static LLVMValueRef emit_imul_high(struct ac_llvm_context *ctx, LLVMValueRef src
    return result;
 }
 
-static LLVMValueRef emit_bfm(struct ac_llvm_context *ctx, LLVMValueRef bits, LLVMValueRef offset)
+static LLVMValueRef
+emit_bfm(struct ac_llvm_context *ctx, LLVMValueRef bits, LLVMValueRef offset)
 {
    /* mask = ((1 << bits) - 1) << offset */
    return LLVMBuildShl(
@@ -334,8 +350,9 @@ static LLVMValueRef emit_bfm(struct ac_llvm_context *ctx, LLVMValueRef bits, LLV
       offset, "");
 }
 
-static LLVMValueRef emit_bitfield_select(struct ac_llvm_context *ctx, LLVMValueRef mask,
-                                         LLVMValueRef insert, LLVMValueRef base)
+static LLVMValueRef
+emit_bitfield_select(struct ac_llvm_context *ctx, LLVMValueRef mask, LLVMValueRef insert,
+                     LLVMValueRef base)
 {
    /* Calculate:
     *   (mask & insert) | (~mask & base) = base ^ (mask & (insert ^ base))
@@ -346,9 +363,9 @@ static LLVMValueRef emit_bitfield_select(struct ac_llvm_context *ctx, LLVMValueR
       LLVMBuildAnd(ctx->builder, mask, LLVMBuildXor(ctx->builder, insert, base, ""), ""), "");
 }
 
-static LLVMValueRef emit_pack_2x16(struct ac_llvm_context *ctx, LLVMValueRef src0,
-                                   LLVMValueRef (*pack)(struct ac_llvm_context *ctx,
-                                                        LLVMValueRef args[2]))
+static LLVMValueRef
+emit_pack_2x16(struct ac_llvm_context *ctx, LLVMValueRef src0,
+               LLVMValueRef (*pack)(struct ac_llvm_context *ctx, LLVMValueRef args[2]))
 {
    LLVMValueRef comp[2];
 
@@ -359,7 +376,8 @@ static LLVMValueRef emit_pack_2x16(struct ac_llvm_context *ctx, LLVMValueRef src
    return LLVMBuildBitCast(ctx->builder, pack(ctx, comp), ctx->i32, "");
 }
 
-static LLVMValueRef emit_ddxy(struct ac_nir_context *ctx, nir_intrinsic_op op, LLVMValueRef src0)
+static LLVMValueRef
+emit_ddxy(struct ac_nir_context *ctx, nir_intrinsic_op op, LLVMValueRef src0)
 {
    unsigned mask;
    int idx;
@@ -401,8 +419,9 @@ struct waterfall_context {
  *  - divergent is whether value is actually divergent. If false we just pass
  *     things through.
  */
-static LLVMValueRef enter_waterfall(struct ac_nir_context *ctx, struct waterfall_context *wctx,
-                                    LLVMValueRef value, bool divergent)
+static LLVMValueRef
+enter_waterfall(struct ac_nir_context *ctx, struct waterfall_context *wctx, LLVMValueRef value,
+                bool divergent)
 {
    /* If the app claims the value is divergent but it is constant we can
     * end up with a dynamic index of NULL. */
@@ -421,8 +440,9 @@ static LLVMValueRef enter_waterfall(struct ac_nir_context *ctx, struct waterfall
    for (unsigned i = 0; i < ac_get_llvm_num_components(value); i++) {
       LLVMValueRef comp = ac_llvm_extract_elem(&ctx->ac, value, i);
       scalar_value[i] = ac_build_readlane(&ctx->ac, comp, NULL);
-      active = LLVMBuildAnd(ctx->ac.builder, active,
-                            LLVMBuildICmp(ctx->ac.builder, LLVMIntEQ, comp, scalar_value[i], ""), "");
+      active =
+         LLVMBuildAnd(ctx->ac.builder, active,
+                      LLVMBuildICmp(ctx->ac.builder, LLVMIntEQ, comp, scalar_value[i], ""), "");
    }
 
    wctx->phi_bb[0] = LLVMGetInsertBlock(ctx->ac.builder);
@@ -431,8 +451,8 @@ static LLVMValueRef enter_waterfall(struct ac_nir_context *ctx, struct waterfall
    return ac_build_gather_values(&ctx->ac, scalar_value, ac_get_llvm_num_components(value));
 }
 
-static LLVMValueRef exit_waterfall(struct ac_nir_context *ctx, struct waterfall_context *wctx,
-                                   LLVMValueRef value)
+static LLVMValueRef
+exit_waterfall(struct ac_nir_context *ctx, struct waterfall_context *wctx, LLVMValueRef value)
 {
    LLVMValueRef ret = NULL;
    LLVMValueRef phi_src[2];
@@ -474,9 +494,11 @@ static LLVMValueRef exit_waterfall(struct ac_nir_context *ctx, struct waterfall_
 }
 
 static LLVMValueRef
-ac_build_const_int_vec(struct ac_llvm_context *ctx, LLVMTypeRef type, long long val, bool sign_extend)
+ac_build_const_int_vec(struct ac_llvm_context *ctx, LLVMTypeRef type, long long val,
+                       bool sign_extend)
 {
-   unsigned num_components = LLVMGetTypeKind(type) == LLVMVectorTypeKind ? LLVMGetVectorSize(type) : 1;
+   unsigned num_components =
+      LLVMGetTypeKind(type) == LLVMVectorTypeKind ? LLVMGetVectorSize(type) : 1;
 
    if (num_components == 1)
       return LLVMConstInt(type, val, sign_extend);
@@ -493,7 +515,8 @@ ac_build_const_int_vec(struct ac_llvm_context *ctx, LLVMTypeRef type, long long 
    return LLVMConstVector(elems, 2);
 }
 
-static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
+static bool
+visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
 {
    LLVMValueRef src[16], result = NULL;
    unsigned num_components = instr->def.num_components;
@@ -526,8 +549,8 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    case nir_op_iadd_sat: {
       char name[64], type[64];
       ac_build_type_name_for_intr(def_type, type, sizeof(type));
-      snprintf(name, sizeof(name), "llvm.%cadd.sat.%s",
-               instr->op == nir_op_uadd_sat ? 'u' : 's', type);
+      snprintf(name, sizeof(name), "llvm.%cadd.sat.%s", instr->op == nir_op_uadd_sat ? 'u' : 's',
+               type);
       result = ac_build_intrinsic(&ctx->ac, name, def_type, src, 2, 0);
       break;
    }
@@ -535,8 +558,8 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    case nir_op_isub_sat: {
       char name[64], type[64];
       ac_build_type_name_for_intr(def_type, type, sizeof(type));
-      snprintf(name, sizeof(name), "llvm.%csub.sat.%s",
-               instr->op == nir_op_usub_sat ? 'u' : 's', type);
+      snprintf(name, sizeof(name), "llvm.%csub.sat.%s", instr->op == nir_op_usub_sat ? 'u' : 's',
+               type);
       result = ac_build_intrinsic(&ctx->ac, name, def_type, src, 2, 0);
       break;
    }
@@ -580,8 +603,7 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    case nir_op_fmulz:
       src[0] = ac_to_float(&ctx->ac, src[0]);
       src[1] = ac_to_float(&ctx->ac, src[1]);
-      result = ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.fmul.legacy", ctx->ac.f32,
-                                  src, 2, 0);
+      result = ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.fmul.legacy", ctx->ac.f32, src, 2, 0);
       break;
    case nir_op_frcp:
       result = emit_fp_intrinsic(&ctx->ac, "llvm.amdgcn.rcp", def_type, src[0], NULL, NULL);
@@ -608,8 +630,9 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
                ac_get_elem_bits(&ctx->ac, LLVMTypeOf(src[0])))
          src[1] = LLVMBuildTrunc(ctx->ac.builder, src[1], LLVMTypeOf(src[0]), "");
       LLVMTypeRef type = LLVMTypeOf(src[1]);
-      src[1] = LLVMBuildAnd(ctx->ac.builder, src[1],
-                            ac_build_const_int_vec(&ctx->ac, type, ac_get_elem_bits(&ctx->ac, type) - 1, false), "");
+      src[1] = LLVMBuildAnd(
+         ctx->ac.builder, src[1],
+         ac_build_const_int_vec(&ctx->ac, type, ac_get_elem_bits(&ctx->ac, type) - 1, false), "");
       switch (instr->op) {
       case nir_op_ishl:
          result = LLVMBuildShl(ctx->ac.builder, src[0], src[1], "");
@@ -678,8 +701,7 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
       break;
    case nir_op_fsat:
       src[0] = ac_to_float(&ctx->ac, src[0]);
-      result = ac_build_fsat(&ctx->ac, src[0],
-                             ac_to_float_type(&ctx->ac, def_type));
+      result = ac_build_fsat(&ctx->ac, src[0], ac_to_float_type(&ctx->ac, def_type));
       break;
    case nir_op_iabs:
       result = emit_iabs(&ctx->ac, src[0]);
@@ -723,8 +745,9 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
       /* before GFX9, v_sin_f32 and v_cos_f32 had a valid input domain of [-256, +256] */
       if (ctx->ac.gfx_level < GFX9)
          src[0] = emit_fp_intrinsic(&ctx->ac, "llvm.amdgcn.fract", def_type, src[0], NULL, NULL);
-      result = emit_fp_intrinsic(&ctx->ac, instr->op == nir_op_fsin_normalized_2_pi ? "llvm.amdgcn.sin" : "llvm.amdgcn.cos",
-                                 def_type, src[0], NULL, NULL);
+      result = emit_fp_intrinsic(
+         &ctx->ac, instr->op == nir_op_fsin_normalized_2_pi ? "llvm.amdgcn.sin" : "llvm.amdgcn.cos",
+         def_type, src[0], NULL, NULL);
       break;
    case nir_op_fsqrt:
       result = emit_fp_intrinsic(&ctx->ac, "llvm.sqrt", def_type, src[0], NULL, NULL);
@@ -774,8 +797,7 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
       src[0] = ac_to_float(&ctx->ac, src[0]);
       src[1] = ac_to_float(&ctx->ac, src[1]);
       src[2] = ac_to_float(&ctx->ac, src[2]);
-      result = ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.fma.legacy", ctx->ac.f32,
-                                  src, 3, 0);
+      result = ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.fma.legacy", ctx->ac.f32, src, 3, 0);
       break;
    case nir_op_ldexp:
       src[0] = ac_to_float(&ctx->ac, src[0]);
@@ -907,8 +929,7 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
       result = ac_build_umsb(&ctx->ac, src[0], ctx->ac.i32, true);
       break;
    case nir_op_ifind_msb_rev:
-      result = ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.sffbh.i32", ctx->ac.i32, &src[0], 1,
-                                  0);
+      result = ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.sffbh.i32", ctx->ac.i32, &src[0], 1, 0);
       break;
    case nir_op_uclz: {
       LLVMValueRef params[2] = {
@@ -954,9 +975,8 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    case nir_op_pack_half_2x16_split:
       src[0] = ac_to_float(&ctx->ac, src[0]);
       src[1] = ac_to_float(&ctx->ac, src[1]);
-      result = LLVMBuildBitCast(ctx->ac.builder,
-                                ac_build_cvt_pkrtz_f16(&ctx->ac, src),
-                                ctx->ac.i32, "");
+      result =
+         LLVMBuildBitCast(ctx->ac.builder, ac_build_cvt_pkrtz_f16(&ctx->ac, src), ctx->ac.i32, "");
       break;
    case nir_op_pack_snorm_2x16:
    case nir_op_pack_unorm_2x16: {
@@ -973,11 +993,11 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
 
       LLVMValueRef (*pack)(struct ac_llvm_context *ctx, LLVMValueRef args[2]);
       if (bit_size == 32) {
-         pack = instr->op == nir_op_pack_snorm_2x16 ?
-            ac_build_cvt_pknorm_i16 : ac_build_cvt_pknorm_u16;
+         pack =
+            instr->op == nir_op_pack_snorm_2x16 ? ac_build_cvt_pknorm_i16 : ac_build_cvt_pknorm_u16;
       } else {
-         pack = instr->op == nir_op_pack_snorm_2x16 ?
-            ac_build_cvt_pknorm_i16_f16 : ac_build_cvt_pknorm_u16_f16;
+         pack = instr->op == nir_op_pack_snorm_2x16 ? ac_build_cvt_pknorm_i16_f16
+                                                    : ac_build_cvt_pknorm_u16_f16;
       }
       result = emit_pack_2x16(&ctx->ac, data, pack);
       break;
@@ -1006,8 +1026,7 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    }
 
    case nir_op_unpack_64_2x32: {
-      result = LLVMBuildBitCast(ctx->ac.builder, src[0],
-            ctx->ac.v2i32, "");
+      result = LLVMBuildBitCast(ctx->ac.builder, src[0], ctx->ac.v2i32, "");
       break;
    }
    case nir_op_unpack_64_2x32_split_x: {
@@ -1030,8 +1049,7 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    }
 
    case nir_op_pack_32_4x8: {
-      result = LLVMBuildBitCast(ctx->ac.builder, src[0],
-            ctx->ac.i32, "");
+      result = LLVMBuildBitCast(ctx->ac.builder, src[0], ctx->ac.i32, "");
       break;
    }
    case nir_op_pack_32_2x16_split: {
@@ -1044,8 +1062,7 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
       result = LLVMBuildBitCast(ctx->ac.builder, src[0], ctx->ac.v4i8, "");
       break;
    case nir_op_unpack_32_2x16: {
-      result = LLVMBuildBitCast(ctx->ac.builder, src[0],
-            ctx->ac.v2i16, "");
+      result = LLVMBuildBitCast(ctx->ac.builder, src[0], ctx->ac.v2i16, "");
       break;
    }
    case nir_op_unpack_32_2x16_split_x: {
@@ -1079,7 +1096,8 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    case nir_op_extract_i16: {
       bool is_signed = instr->op == nir_op_extract_i16 || instr->op == nir_op_extract_i8;
       unsigned size = instr->op == nir_op_extract_u8 || instr->op == nir_op_extract_i8 ? 8 : 16;
-      LLVMValueRef offset = LLVMBuildMul(ctx->ac.builder, src[1], ac_const_uint_vec(&ctx->ac, LLVMTypeOf(src[1]), size), "");
+      LLVMValueRef offset = LLVMBuildMul(ctx->ac.builder, src[1],
+                                         ac_const_uint_vec(&ctx->ac, LLVMTypeOf(src[1]), size), "");
 
       if (ac_get_elem_bits(&ctx->ac, LLVMTypeOf(offset)) <
           ac_get_elem_bits(&ctx->ac, LLVMTypeOf(src[0])))
@@ -1105,9 +1123,11 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    case nir_op_insert_u8:
    case nir_op_insert_u16: {
       unsigned size = instr->op == nir_op_insert_u8 ? 8 : 16;
-      LLVMValueRef offset = LLVMConstInt(LLVMTypeOf(src[0]), nir_src_as_uint(instr->src[1].src) * size, false);
+      LLVMValueRef offset =
+         LLVMConstInt(LLVMTypeOf(src[0]), nir_src_as_uint(instr->src[1].src) * size, false);
       LLVMValueRef mask = LLVMConstInt(LLVMTypeOf(src[0]), BITFIELD_MASK(size), false);
-      result = LLVMBuildShl(ctx->ac.builder, LLVMBuildAnd(ctx->ac.builder, src[0], mask, ""), offset, "");
+      result =
+         LLVMBuildShl(ctx->ac.builder, LLVMBuildAnd(ctx->ac.builder, src[0], mask, ""), offset, "");
       break;
    }
 
@@ -1141,18 +1161,20 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    case nir_op_udot_2x16_uadd:
    case nir_op_sdot_2x16_iadd_sat:
    case nir_op_udot_2x16_uadd_sat: {
-      const char *name = instr->op == nir_op_sdot_2x16_iadd ||
-                         instr->op == nir_op_sdot_2x16_iadd_sat
-                         ? "llvm.amdgcn.sdot2" : "llvm.amdgcn.udot2";
+      const char *name =
+         instr->op == nir_op_sdot_2x16_iadd || instr->op == nir_op_sdot_2x16_iadd_sat
+            ? "llvm.amdgcn.sdot2"
+            : "llvm.amdgcn.udot2";
       src[0] = LLVMBuildBitCast(ctx->ac.builder, src[0], ctx->ac.v2i16, "");
       src[1] = LLVMBuildBitCast(ctx->ac.builder, src[1], ctx->ac.v2i16, "");
-      src[3] = LLVMConstInt(ctx->ac.i1, instr->op == nir_op_sdot_2x16_iadd_sat ||
-                                        instr->op == nir_op_udot_2x16_uadd_sat, false);
+      src[3] = LLVMConstInt(
+         ctx->ac.i1,
+         instr->op == nir_op_sdot_2x16_iadd_sat || instr->op == nir_op_udot_2x16_uadd_sat, false);
       result = ac_build_intrinsic(&ctx->ac, name, def_type, src, 4, 0);
       break;
    }
 
-  case nir_op_bfdot2_fadd: {
+   case nir_op_bfdot2_fadd: {
       const char *name = "llvm.amdgcn.fdot2.f32.bf16";
       LLVMTypeRef vec2_type = ctx->ac.v2bf16;
 #if LLVM_VERSION_MAJOR < 19 || (LLVM_VERSION_MAJOR == 19 && LLVM_VERSION_MINOR == 0)
@@ -1251,7 +1273,8 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
 
    if (result) {
       LLVMTypeKind type_kind = LLVMGetTypeKind(LLVMTypeOf(result));
-      bool is_float = type_kind == LLVMHalfTypeKind || type_kind == LLVMFloatTypeKind || type_kind == LLVMDoubleTypeKind;
+      bool is_float = type_kind == LLVMHalfTypeKind || type_kind == LLVMFloatTypeKind ||
+                      type_kind == LLVMDoubleTypeKind;
       if (ctx->ac.float_mode == AC_FLOAT_MODE_DENORM_FLUSH_TO_ZERO && is_float)
          result = ac_build_canonicalize(&ctx->ac, result, instr->def.bit_size);
 
@@ -1261,7 +1284,8 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    return true;
 }
 
-static void visit_load_const(struct ac_nir_context *ctx, const nir_load_const_instr *instr)
+static void
+visit_load_const(struct ac_nir_context *ctx, const nir_load_const_instr *instr)
 {
    assert(instr->def.num_components == 1);
 
@@ -1285,8 +1309,9 @@ static void visit_load_const(struct ac_nir_context *ctx, const nir_load_const_in
  * runtime. In this case, return an i1 value that indicates whether the
  * descriptor was overridden (and hence a fixup of the sampler result is needed).
  */
-static LLVMValueRef lower_gather4_integer(struct ac_llvm_context *ctx, struct ac_image_args *args,
-                                          const nir_tex_instr *instr)
+static LLVMValueRef
+lower_gather4_integer(struct ac_llvm_context *ctx, struct ac_image_args *args,
+                      const nir_tex_instr *instr)
 {
    nir_alu_type stype = nir_alu_type_get_base_type(instr->dest_type);
    LLVMValueRef wa_8888 = NULL;
@@ -1414,8 +1439,9 @@ static LLVMValueRef lower_gather4_integer(struct ac_llvm_context *ctx, struct ac
    return result;
 }
 
-static LLVMValueRef build_tex_intrinsic(struct ac_nir_context *ctx, const nir_tex_instr *instr,
-                                        struct ac_image_args *args)
+static LLVMValueRef
+build_tex_intrinsic(struct ac_nir_context *ctx, const nir_tex_instr *instr,
+                    struct ac_image_args *args)
 {
    assert((!args->tfe || !args->d16) && "unsupported");
    assert(instr->sampler_dim != GLSL_SAMPLER_DIM_BUF);
@@ -1472,8 +1498,8 @@ static LLVMValueRef build_tex_intrinsic(struct ac_nir_context *ctx, const nir_te
    }
 
    args->attributes = AC_ATTR_INVARIANT_LOAD;
-   bool cs_derivs =
-      mesa_shader_stage_is_compute(ctx->stage) && ctx->info->derivative_group != DERIVATIVE_GROUP_NONE;
+   bool cs_derivs = mesa_shader_stage_is_compute(ctx->stage) &&
+                    ctx->info->derivative_group != DERIVATIVE_GROUP_NONE;
    if (ctx->stage == MESA_SHADER_FRAGMENT || cs_derivs) {
       /* Prevent texture instructions with implicit derivatives from being
        * sinked into branches. */
@@ -1491,8 +1517,8 @@ static LLVMValueRef build_tex_intrinsic(struct ac_nir_context *ctx, const nir_te
    return ac_build_image_opcode(&ctx->ac, args);
 }
 
-static LLVMValueRef extract_vector_range(struct ac_llvm_context *ctx, LLVMValueRef src,
-                                         unsigned start, unsigned count)
+static LLVMValueRef
+extract_vector_range(struct ac_llvm_context *ctx, LLVMValueRef src, unsigned start, unsigned count)
 {
    LLVMValueRef mask[] = {ctx->i32_0, ctx->i32_1, LLVMConstInt(ctx->i32, 2, false),
                           LLVMConstInt(ctx->i32, 3, false)};
@@ -1513,14 +1539,16 @@ static LLVMValueRef extract_vector_range(struct ac_llvm_context *ctx, LLVMValueR
    }
 }
 
-static LLVMValueRef enter_waterfall_ssbo(struct ac_nir_context *ctx, struct waterfall_context *wctx,
-                                         const nir_intrinsic_instr *instr, nir_src src)
+static LLVMValueRef
+enter_waterfall_ssbo(struct ac_nir_context *ctx, struct waterfall_context *wctx,
+                     const nir_intrinsic_instr *instr, nir_src src)
 {
    return enter_waterfall(ctx, wctx, get_src(ctx, src),
                           nir_intrinsic_access(instr) & ACCESS_NON_UNIFORM);
 }
 
-static void visit_store_ssbo(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
+static void
+visit_store_ssbo(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
 {
    LLVMValueRef src_data = get_src(ctx, instr->src[0]);
    int elem_size_bytes = ac_get_elem_bits(&ctx->ac, LLVMTypeOf(src_data)) / 8;
@@ -1531,8 +1559,8 @@ static void visit_store_ssbo(struct ac_nir_context *ctx, nir_intrinsic_instr *in
    struct waterfall_context wctx;
    LLVMValueRef rsrc_base = enter_waterfall_ssbo(ctx, &wctx, instr, instr->src[1]);
 
-   LLVMValueRef rsrc = ctx->abi->load_ssbo ?
-      ctx->abi->load_ssbo(ctx->abi, rsrc_base, true, false) : rsrc_base;
+   LLVMValueRef rsrc =
+      ctx->abi->load_ssbo ? ctx->abi->load_ssbo(ctx->abi, rsrc_base, true, false) : rsrc_base;
 
    LLVMValueRef base_data = src_data;
    base_data = ac_trim_vector(&ctx->ac, base_data, instr->num_components);
@@ -1606,17 +1634,17 @@ static void visit_store_ssbo(struct ac_nir_context *ctx, nir_intrinsic_instr *in
          }
          data = LLVMBuildBitCast(ctx->ac.builder, data, data_type, "");
 
-         ac_build_buffer_store_dword(&ctx->ac, rsrc, data, NULL, offset,
-                                     ctx->ac.i32_0, access, may_subdword);
+         ac_build_buffer_store_dword(&ctx->ac, rsrc, data, NULL, offset, ctx->ac.i32_0, access,
+                                     may_subdword);
       }
    }
 
    exit_waterfall(ctx, &wctx, NULL);
 }
 
-static LLVMValueRef emit_ssbo_comp_swap_64(struct ac_nir_context *ctx, LLVMValueRef descriptor,
-                                           LLVMValueRef offset, LLVMValueRef compare,
-                                           LLVMValueRef exchange, bool image)
+static LLVMValueRef
+emit_ssbo_comp_swap_64(struct ac_nir_context *ctx, LLVMValueRef descriptor, LLVMValueRef offset,
+                       LLVMValueRef compare, LLVMValueRef exchange, bool image)
 {
    LLVMBasicBlockRef start_block = NULL, then_block = NULL;
    if (ctx->abi->robust_buffer_access || image) {
@@ -1677,24 +1705,42 @@ static const char *
 translate_atomic_op_str(nir_atomic_op op)
 {
    switch (op) {
-   case nir_atomic_op_iadd:     return "add";
-   case nir_atomic_op_isub:     return "sub";
-   case nir_atomic_op_imin:     return "smin";
-   case nir_atomic_op_umin:     return "umin";
-   case nir_atomic_op_imax:     return "smax";
-   case nir_atomic_op_umax:     return "umax";
-   case nir_atomic_op_iand:     return "and";
-   case nir_atomic_op_ior:      return "or";
-   case nir_atomic_op_ixor:     return "xor";
-   case nir_atomic_op_fadd:     return "fadd";
-   case nir_atomic_op_fmin:     return "fmin";
-   case nir_atomic_op_fmax:     return "fmax";
-   case nir_atomic_op_xchg:     return "swap";
-   case nir_atomic_op_cmpxchg:  return "cmpswap";
-   case nir_atomic_op_inc_wrap: return "inc";
-   case nir_atomic_op_dec_wrap: return "dec";
-   case nir_atomic_op_ordered_add_gfx12_amd: return "ordered.add";
-   default: abort();
+   case nir_atomic_op_iadd:
+      return "add";
+   case nir_atomic_op_isub:
+      return "sub";
+   case nir_atomic_op_imin:
+      return "smin";
+   case nir_atomic_op_umin:
+      return "umin";
+   case nir_atomic_op_imax:
+      return "smax";
+   case nir_atomic_op_umax:
+      return "umax";
+   case nir_atomic_op_iand:
+      return "and";
+   case nir_atomic_op_ior:
+      return "or";
+   case nir_atomic_op_ixor:
+      return "xor";
+   case nir_atomic_op_fadd:
+      return "fadd";
+   case nir_atomic_op_fmin:
+      return "fmin";
+   case nir_atomic_op_fmax:
+      return "fmax";
+   case nir_atomic_op_xchg:
+      return "swap";
+   case nir_atomic_op_cmpxchg:
+      return "cmpswap";
+   case nir_atomic_op_inc_wrap:
+      return "inc";
+   case nir_atomic_op_dec_wrap:
+      return "dec";
+   case nir_atomic_op_ordered_add_gfx12_amd:
+      return "ordered.add";
+   default:
+      abort();
    }
 }
 
@@ -1702,24 +1748,39 @@ static LLVMAtomicRMWBinOp
 translate_atomic_op(nir_atomic_op op)
 {
    switch (op) {
-   case nir_atomic_op_iadd: return LLVMAtomicRMWBinOpAdd;
-   case nir_atomic_op_isub: return LLVMAtomicRMWBinOpSub;
-   case nir_atomic_op_xchg: return LLVMAtomicRMWBinOpXchg;
-   case nir_atomic_op_iand: return LLVMAtomicRMWBinOpAnd;
-   case nir_atomic_op_ior:  return LLVMAtomicRMWBinOpOr;
-   case nir_atomic_op_ixor: return LLVMAtomicRMWBinOpXor;
-   case nir_atomic_op_umin: return LLVMAtomicRMWBinOpUMin;
-   case nir_atomic_op_umax: return LLVMAtomicRMWBinOpUMax;
-   case nir_atomic_op_imin: return LLVMAtomicRMWBinOpMin;
-   case nir_atomic_op_imax: return LLVMAtomicRMWBinOpMax;
-   case nir_atomic_op_fadd: return LLVMAtomicRMWBinOpFAdd;
-   case nir_atomic_op_fmin: return LLVMAtomicRMWBinOpFMin;
-   case nir_atomic_op_fmax: return LLVMAtomicRMWBinOpFMax;
-   default: UNREACHABLE("Unexpected atomic");
+   case nir_atomic_op_iadd:
+      return LLVMAtomicRMWBinOpAdd;
+   case nir_atomic_op_isub:
+      return LLVMAtomicRMWBinOpSub;
+   case nir_atomic_op_xchg:
+      return LLVMAtomicRMWBinOpXchg;
+   case nir_atomic_op_iand:
+      return LLVMAtomicRMWBinOpAnd;
+   case nir_atomic_op_ior:
+      return LLVMAtomicRMWBinOpOr;
+   case nir_atomic_op_ixor:
+      return LLVMAtomicRMWBinOpXor;
+   case nir_atomic_op_umin:
+      return LLVMAtomicRMWBinOpUMin;
+   case nir_atomic_op_umax:
+      return LLVMAtomicRMWBinOpUMax;
+   case nir_atomic_op_imin:
+      return LLVMAtomicRMWBinOpMin;
+   case nir_atomic_op_imax:
+      return LLVMAtomicRMWBinOpMax;
+   case nir_atomic_op_fadd:
+      return LLVMAtomicRMWBinOpFAdd;
+   case nir_atomic_op_fmin:
+      return LLVMAtomicRMWBinOpFMin;
+   case nir_atomic_op_fmax:
+      return LLVMAtomicRMWBinOpFMax;
+   default:
+      UNREACHABLE("Unexpected atomic");
    }
 }
 
-static LLVMValueRef visit_atomic_ssbo(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
+static LLVMValueRef
+visit_atomic_ssbo(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
 {
    nir_atomic_op nir_op = nir_intrinsic_atomic_op(instr);
    const char *op = translate_atomic_op_str(nir_op);
@@ -1734,12 +1795,13 @@ static LLVMValueRef visit_atomic_ssbo(struct ac_nir_context *ctx, nir_intrinsic_
    struct waterfall_context wctx;
    LLVMValueRef rsrc_base = enter_waterfall_ssbo(ctx, &wctx, instr, instr->src[0]);
 
-   descriptor = ctx->abi->load_ssbo ?
-      ctx->abi->load_ssbo(ctx->abi, rsrc_base, true, false) : rsrc_base;
+   descriptor =
+      ctx->abi->load_ssbo ? ctx->abi->load_ssbo(ctx->abi, rsrc_base, true, false) : rsrc_base;
 
    if (instr->intrinsic == nir_intrinsic_ssbo_atomic_swap && return_type == ctx->ac.i64) {
-      result = emit_ssbo_comp_swap_64(ctx, descriptor, get_src(ctx, instr->src[1]),
-                                      get_src(ctx, instr->src[2]), get_src(ctx, instr->src[3]), false);
+      result =
+         emit_ssbo_comp_swap_64(ctx, descriptor, get_src(ctx, instr->src[1]),
+                                get_src(ctx, instr->src[2]), get_src(ctx, instr->src[3]), false);
    } else {
       LLVMValueRef data = ac_llvm_extract_elem(&ctx->ac, get_src(ctx, instr->src[2]), 0);
 
@@ -1773,7 +1835,8 @@ static LLVMValueRef visit_atomic_ssbo(struct ac_nir_context *ctx, nir_intrinsic_
    return exit_waterfall(ctx, &wctx, result);
 }
 
-static LLVMValueRef visit_load_buffer(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
+static LLVMValueRef
+visit_load_buffer(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
 {
    struct waterfall_context wctx;
    LLVMValueRef rsrc_base = enter_waterfall_ssbo(ctx, &wctx, instr, instr->src[0]);
@@ -1783,8 +1846,8 @@ static LLVMValueRef visit_load_buffer(struct ac_nir_context *ctx, nir_intrinsic_
    enum gl_access_qualifier access = nir_intrinsic_access(instr);
 
    LLVMValueRef offset = get_src(ctx, instr->src[1]);
-   LLVMValueRef rsrc = ctx->abi->load_ssbo ?
-      ctx->abi->load_ssbo(ctx->abi, rsrc_base, false, false) : rsrc_base;
+   LLVMValueRef rsrc =
+      ctx->abi->load_ssbo ? ctx->abi->load_ssbo(ctx->abi, rsrc_base, false, false) : rsrc_base;
 
    LLVMTypeRef def_type = get_def_type(ctx, &instr->def);
    LLVMTypeRef def_elem_type = num_components > 1 ? LLVMGetElementType(def_type) : def_type;
@@ -1805,11 +1868,9 @@ static LLVMValueRef visit_load_buffer(struct ac_nir_context *ctx, nir_intrinsic_
       LLVMValueRef ret;
 
       if (load_bytes == 1) {
-         ret = ac_build_buffer_load_byte(&ctx->ac, rsrc, voffset, ctx->ac.i32_0,
-                                          access);
+         ret = ac_build_buffer_load_byte(&ctx->ac, rsrc, voffset, ctx->ac.i32_0, access);
       } else if (load_bytes == 2) {
-         ret = ac_build_buffer_load_short(&ctx->ac, rsrc, voffset, ctx->ac.i32_0,
-                                           access);
+         ret = ac_build_buffer_load_short(&ctx->ac, rsrc, voffset, ctx->ac.i32_0, access);
       } else {
          assert(elem_size_bytes >= 4);
          int num_channels = load_bytes / 4;
@@ -1833,15 +1894,16 @@ static LLVMValueRef visit_load_buffer(struct ac_nir_context *ctx, nir_intrinsic_
    return exit_waterfall(ctx, &wctx, ret);
 }
 
-static LLVMValueRef enter_waterfall_ubo(struct ac_nir_context *ctx, struct waterfall_context *wctx,
-                                        const nir_intrinsic_instr *instr)
+static LLVMValueRef
+enter_waterfall_ubo(struct ac_nir_context *ctx, struct waterfall_context *wctx,
+                    const nir_intrinsic_instr *instr)
 {
    return enter_waterfall(ctx, wctx, get_src(ctx, instr->src[0]),
                           nir_intrinsic_access(instr) & ACCESS_NON_UNIFORM);
 }
 
-static LLVMValueRef get_global_address(struct ac_nir_context *ctx,
-                                       nir_intrinsic_instr *instr)
+static LLVMValueRef
+get_global_address(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
 {
    bool is_store = instr->intrinsic == nir_intrinsic_store_global_amd;
    nir_src addr_src = instr->src[is_store ? 1 : 0];
@@ -1881,7 +1943,8 @@ static LLVMValueRef get_global_address(struct ac_nir_context *ctx,
    return addr;
 }
 
-static LLVMValueRef get_memory_addr(struct ac_nir_context *ctx, nir_intrinsic_instr *intr)
+static LLVMValueRef
+get_memory_addr(struct ac_nir_context *ctx, nir_intrinsic_instr *intr)
 {
    switch (intr->intrinsic) {
    case nir_intrinsic_load_global_amd:
@@ -1897,7 +1960,8 @@ static LLVMValueRef get_memory_addr(struct ac_nir_context *ctx, nir_intrinsic_in
    }
 }
 
-static void set_mem_op_alignment(LLVMValueRef instr, nir_intrinsic_instr *intr, nir_def *type)
+static void
+set_mem_op_alignment(LLVMValueRef instr, nir_intrinsic_instr *intr, nir_def *type)
 {
    unsigned align = nir_intrinsic_align(intr);
    bool has_dest = nir_intrinsic_infos[intr->intrinsic].has_dest;
@@ -1907,8 +1971,8 @@ static void set_mem_op_alignment(LLVMValueRef instr, nir_intrinsic_instr *intr, 
    LLVMSetAlignment(instr, MIN2(align, pot_size));
 }
 
-static void set_access_flags(struct ac_nir_context *ctx, LLVMValueRef instr,
-                             nir_intrinsic_instr *intr)
+static void
+set_access_flags(struct ac_nir_context *ctx, LLVMValueRef instr, nir_intrinsic_instr *intr)
 {
    if ((intr->intrinsic == nir_intrinsic_load_global_amd ||
         intr->intrinsic == nir_intrinsic_store_global_amd) &&
@@ -1920,7 +1984,8 @@ static void set_access_flags(struct ac_nir_context *ctx, LLVMValueRef instr,
       LLVMSetMetadata(instr, ctx->ac.invariant_load_md_kind, ctx->ac.empty_md);
 }
 
-static void visit_store(struct ac_nir_context *ctx, nir_intrinsic_instr *intr)
+static void
+visit_store(struct ac_nir_context *ctx, nir_intrinsic_instr *intr)
 {
    LLVMBuilderRef builder = ctx->ac.builder;
    LLVMValueRef data = get_src(ctx, intr->src[0]);
@@ -1934,7 +1999,8 @@ static void visit_store(struct ac_nir_context *ctx, nir_intrinsic_instr *intr)
    set_access_flags(ctx, store, intr);
 }
 
-static LLVMValueRef visit_load(struct ac_nir_context *ctx, nir_intrinsic_instr *intr)
+static LLVMValueRef
+visit_load(struct ac_nir_context *ctx, nir_intrinsic_instr *intr)
 {
    LLVMTypeRef result_type = get_def_type(ctx, &intr->def);
    LLVMValueRef ptr = get_memory_addr(ctx, intr);
@@ -1945,8 +2011,8 @@ static LLVMValueRef visit_load(struct ac_nir_context *ctx, nir_intrinsic_instr *
    return value;
 }
 
-static LLVMValueRef visit_global_atomic(struct ac_nir_context *ctx,
-					nir_intrinsic_instr *instr)
+static LLVMValueRef
+visit_global_atomic(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
 {
    LLVMValueRef data = get_src(ctx, instr->src[1]);
    LLVMAtomicRMWBinOp op;
@@ -1983,8 +2049,8 @@ static LLVMValueRef visit_global_atomic(struct ac_nir_context *ctx,
       result = ac_build_atomic_cmp_xchg(&ctx->ac, addr, data, data1, sync_scope);
       result = LLVMBuildExtractValue(ctx->ac.builder, result, 0, "");
    } else if (nir_op == nir_atomic_op_ordered_add_gfx12_amd) {
-      result = ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.global.atomic.ordered.add.b64", ctx->ac.i64,
-                                  (LLVMValueRef[]){addr, data}, 2, 0);
+      result = ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.global.atomic.ordered.add.b64",
+                                  ctx->ac.i64, (LLVMValueRef[]){addr, data}, 2, 0);
    } else if (is_float && LLVM_VERSION_MAJOR < 20) {
       /* These intrinsics were replaced by atomicrmw in LLVM 20. */
       const char *op = translate_atomic_op_str(nir_op);
@@ -2011,7 +2077,8 @@ static LLVMValueRef visit_global_atomic(struct ac_nir_context *ctx,
    return result;
 }
 
-static LLVMValueRef visit_load_ubo_buffer(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
+static LLVMValueRef
+visit_load_ubo_buffer(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
 {
    struct waterfall_context wctx;
    LLVMValueRef rsrc_base = enter_waterfall_ubo(ctx, &wctx, instr);
@@ -2030,17 +2097,19 @@ static LLVMValueRef visit_load_ubo_buffer(struct ac_nir_context *ctx, nir_intrin
    if (instr->def.bit_size == 64)
       num_components *= 2;
 
-   ret = ac_build_buffer_load(&ctx->ac, rsrc, num_components, NULL, offset, NULL,
-                              ctx->ac.f32, 0, true, true);
+   ret = ac_build_buffer_load(&ctx->ac, rsrc, num_components, NULL, offset, NULL, ctx->ac.f32, 0,
+                              true, true);
    ret = LLVMBuildBitCast(ctx->ac.builder, ret, get_def_type(ctx, &instr->def), "");
 
    return exit_waterfall(ctx, &wctx, ret);
 }
 
-static void visit_store_output(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
+static void
+visit_store_output(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
 {
    nir_shader *nir = instr->instr.block->impl->function->shader;
-   unsigned base = ac_nir_get_io_driver_location(nir, nir_intrinsic_io_semantics(instr).location, false);
+   unsigned base =
+      ac_nir_get_io_driver_location(nir, nir_intrinsic_io_semantics(instr).location, false);
    unsigned writemask = nir_intrinsic_write_mask(instr);
    unsigned component = nir_intrinsic_component(instr);
    LLVMValueRef src = ac_to_float(&ctx->ac, get_src(ctx, instr->src[0]));
@@ -2088,7 +2157,8 @@ static void visit_store_output(struct ac_nir_context *ctx, nir_intrinsic_instr *
    }
 }
 
-static int image_type_to_components_count(enum glsl_sampler_dim dim, bool array)
+static int
+image_type_to_components_count(enum glsl_sampler_dim dim, bool array)
 {
    switch (dim) {
    case GLSL_SAMPLER_DIM_BUF:
@@ -2113,9 +2183,10 @@ static int image_type_to_components_count(enum glsl_sampler_dim dim, bool array)
    return 0;
 }
 
-static void get_image_coords(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr,
-                             LLVMValueRef dynamic_desc_index, struct ac_image_args *args,
-                             enum glsl_sampler_dim dim, bool is_array)
+static void
+get_image_coords(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr,
+                 LLVMValueRef dynamic_desc_index, struct ac_image_args *args,
+                 enum glsl_sampler_dim dim, bool is_array)
 {
    LLVMValueRef src0 = get_src(ctx, instr->src[1]);
    int count;
@@ -2182,8 +2253,8 @@ static void get_image_coords(struct ac_nir_context *ctx, const nir_intrinsic_ins
             }
          }
 
-         args->coords[count] = LLVMBuildTrunc(ctx->ac.builder, first_layer,
-                                              LLVMTypeOf(args->coords[0]), "");
+         args->coords[count] =
+            LLVMBuildTrunc(ctx->ac.builder, first_layer, LLVMTypeOf(args->coords[0]), "");
          count++;
       }
 
@@ -2195,9 +2266,9 @@ static void get_image_coords(struct ac_nir_context *ctx, const nir_intrinsic_ins
    }
 }
 
-static LLVMValueRef enter_waterfall_image(struct ac_nir_context *ctx,
-                                          struct waterfall_context *wctx,
-                                          const nir_intrinsic_instr *instr)
+static LLVMValueRef
+enter_waterfall_image(struct ac_nir_context *ctx, struct waterfall_context *wctx,
+                      const nir_intrinsic_instr *instr)
 {
    /* src0 is desc when uniform, desc index when non uniform */
    LLVMValueRef value = get_src(ctx, instr->src[0]);
@@ -2205,7 +2276,8 @@ static LLVMValueRef enter_waterfall_image(struct ac_nir_context *ctx,
    return enter_waterfall(ctx, wctx, value, nir_intrinsic_access(instr) & ACCESS_NON_UNIFORM);
 }
 
-static LLVMValueRef visit_image_load(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
+static LLVMValueRef
+visit_image_load(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
 {
    LLVMValueRef res;
 
@@ -2278,7 +2350,8 @@ static LLVMValueRef visit_image_load(struct ac_nir_context *ctx, const nir_intri
    return exit_waterfall(ctx, &wctx, res);
 }
 
-static void visit_image_store(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
+static void
+visit_image_store(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
 {
    enum glsl_sampler_dim dim = nir_intrinsic_image_dim(instr);
    bool is_array = nir_intrinsic_image_array(instr);
@@ -2312,12 +2385,13 @@ static void visit_image_store(struct ac_nir_context *ctx, const nir_intrinsic_in
       LLVMValueRef soffset = ctx->ac.i32_0;
       if (ctx->ac.gfx_level >= GFX13) {
          /* load additional dword via soffset */
-         soffset = LLVMBuildExtractElement(ctx->ac.builder, rsrc, LLVMConstInt(ctx->ac.i32, 4, 0), "");
+         soffset =
+            LLVMBuildExtractElement(ctx->ac.builder, rsrc, LLVMConstInt(ctx->ac.i32, 4, 0), "");
          rsrc = ac_extract_components(&ctx->ac, rsrc, 0, 4);
       }
 
-      ac_build_buffer_store_format(&ctx->ac, rsrc, src, vindex, ctx->ac.i32_0, soffset,
-                                   args.access, true);
+      ac_build_buffer_store_format(&ctx->ac, rsrc, src, vindex, ctx->ac.i32_0, soffset, args.access,
+                                   true);
    } else {
       bool level_zero = nir_src_is_const(instr->src[4]) && nir_src_as_uint(instr->src[4]) == 0;
 
@@ -2338,7 +2412,8 @@ static void visit_image_store(struct ac_nir_context *ctx, const nir_intrinsic_in
    exit_waterfall(ctx, &wctx, NULL);
 }
 
-static LLVMValueRef visit_image_atomic(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
+static LLVMValueRef
+visit_image_atomic(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
 {
    LLVMValueRef params[7];
    int param_count = 0;
@@ -2443,11 +2518,11 @@ static LLVMValueRef visit_image_atomic(struct ac_nir_context *ctx, const nir_int
 
          ac_build_type_name_for_intr(data_type, type, sizeof(type));
          length = snprintf(intrinsic_name, sizeof(intrinsic_name),
-                           "llvm.amdgcn.struct.buffer.atomic.%s.%s",
-                           atomic_name, type);
+                           "llvm.amdgcn.struct.buffer.atomic.%s.%s", atomic_name, type);
 
          assert(length < sizeof(intrinsic_name));
-         result = ac_build_intrinsic(&ctx->ac, intrinsic_name, LLVMTypeOf(params[0]), params, param_count, 0);
+         result = ac_build_intrinsic(&ctx->ac, intrinsic_name, LLVMTypeOf(params[0]), params,
+                                     param_count, 0);
       }
    } else {
       struct ac_image_args args = {0};
@@ -2468,7 +2543,8 @@ static LLVMValueRef visit_image_atomic(struct ac_nir_context *ctx, const nir_int
    return exit_waterfall(ctx, &wctx, result);
 }
 
-static void emit_discard(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
+static void
+emit_discard(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
 {
    LLVMValueRef cond;
 
@@ -2482,7 +2558,8 @@ static void emit_discard(struct ac_nir_context *ctx, const nir_intrinsic_instr *
    ac_build_kill_if_false(&ctx->ac, cond);
 }
 
-static void emit_demote(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
+static void
+emit_demote(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
 {
    LLVMValueRef cond;
 
@@ -2497,7 +2574,8 @@ static void emit_demote(struct ac_nir_context *ctx, const nir_intrinsic_instr *i
    ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.wqm.demote", ctx->ac.voidt, &cond, 1, 0);
 }
 
-static LLVMValueRef visit_first_last_invocation(struct ac_nir_context *ctx, bool last)
+static LLVMValueRef
+visit_first_last_invocation(struct ac_nir_context *ctx, bool last)
 {
    LLVMValueRef active_set = ac_build_ballot(&ctx->ac, ctx->ac.i1true);
    const char *intr = ctx->ac.wave_size == 32 ? "llvm.cttz.i32" : "llvm.cttz.i64";
@@ -2510,12 +2588,13 @@ static LLVMValueRef visit_first_last_invocation(struct ac_nir_context *ctx, bool
    result = LLVMBuildTrunc(ctx->ac.builder, result, ctx->ac.i32, "");
 
    if (last)
-      result = LLVMBuildSub(ctx->ac.builder, LLVMConstInt(ctx->ac.i32, ctx->ac.wave_size - 1, 0), result, "");
+      result = LLVMBuildSub(ctx->ac.builder, LLVMConstInt(ctx->ac.i32, ctx->ac.wave_size - 1, 0),
+                            result, "");
    return result;
 }
 
-static LLVMValueRef visit_load_shared2_amd(struct ac_nir_context *ctx,
-                                           const nir_intrinsic_instr *instr)
+static LLVMValueRef
+visit_load_shared2_amd(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
 {
    LLVMTypeRef pointee_type = LLVMIntTypeInContext(ctx->ac.context, instr->def.bit_size);
    LLVMValueRef ptr = get_shared_mem_ptr(ctx, instr->src[0], 0);
@@ -2533,7 +2612,8 @@ static LLVMValueRef visit_load_shared2_amd(struct ac_nir_context *ctx,
    return LLVMBuildBitCast(ctx->ac.builder, ret, get_def_type(ctx, &instr->def), "");
 }
 
-static void visit_store_shared2_amd(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
+static void
+visit_store_shared2_amd(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr)
 {
    LLVMTypeRef pointee_type = LLVMIntTypeInContext(ctx->ac.context, instr->src[0].ssa->bit_size);
    LLVMValueRef ptr = get_shared_mem_ptr(ctx, instr->src[1], 0);
@@ -2548,8 +2628,9 @@ static void visit_store_shared2_amd(struct ac_nir_context *ctx, const nir_intrin
    }
 }
 
-static LLVMValueRef visit_var_atomic(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr,
-                                     LLVMValueRef ptr, int src_idx)
+static LLVMValueRef
+visit_var_atomic(struct ac_nir_context *ctx, const nir_intrinsic_instr *instr, LLVMValueRef ptr,
+                 int src_idx)
 {
    LLVMValueRef result;
    LLVMValueRef src = get_src(ctx, instr->src[src_idx]);
@@ -2605,9 +2686,9 @@ static LLVMValueRef visit_var_atomic(struct ac_nir_context *ctx, const nir_intri
    return result;
 }
 
-static LLVMValueRef load_interpolated_input(struct ac_nir_context *ctx, LLVMValueRef interp_param,
-                                            LLVMValueRef prim_mask, nir_ps_input_info_amd info,
-                                            unsigned bitsize)
+static LLVMValueRef
+load_interpolated_input(struct ac_nir_context *ctx, LLVMValueRef interp_param,
+                        LLVMValueRef prim_mask, nir_ps_input_info_amd info, unsigned bitsize)
 {
    LLVMValueRef attr_number = LLVMConstInt(ctx->ac.i32, info.slot, false);
    LLVMValueRef interp_param_f;
@@ -2629,7 +2710,7 @@ static LLVMValueRef load_interpolated_input(struct ac_nir_context *ctx, LLVMValu
 
    if (bitsize == 16) {
       value = ac_build_fs_interp_f16(&ctx->ac, llvm_chan, attr_number, prim_mask, i, j,
-                                         info.high_16bits);
+                                     info.high_16bits);
    } else {
       value = ac_build_fs_interp(&ctx->ac, llvm_chan, attr_number, prim_mask, i, j);
    }
@@ -2637,7 +2718,8 @@ static LLVMValueRef load_interpolated_input(struct ac_nir_context *ctx, LLVMValu
    return ac_to_integer(&ctx->ac, value);
 }
 
-static LLVMValueRef visit_load_input(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
+static LLVMValueRef
+visit_load_input(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
 {
    assert(instr->def.bit_size == 16 || instr->def.bit_size == 32);
 
@@ -2650,10 +2732,8 @@ static LLVMValueRef visit_load_input(struct ac_nir_context *ctx, nir_intrinsic_i
       /* No indirect indexing allowed. */
       assert(nir_src_is_const(offset) && nir_src_as_uint(offset) == 0);
 
-
-      return ctx->abi->load_tess_varyings(ctx->abi, instr->def.num_components,
-                                          instr->def.bit_size, sem.location,
-                                          component, sem.high_16bits);
+      return ctx->abi->load_tess_varyings(ctx->abi, instr->def.num_components, instr->def.bit_size,
+                                          sem.location, component, sem.high_16bits);
    }
 
    assert(ctx->stage == MESA_SHADER_FRAGMENT);
@@ -2666,7 +2746,8 @@ static LLVMValueRef visit_load_input(struct ac_nir_context *ctx, nir_intrinsic_i
    return LLVMBuildBitCast(ctx->ac.builder, value, get_def_type(ctx, &instr->def), "");
 }
 
-static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
+static bool
+visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *instr)
 {
    LLVMValueRef result = NULL;
 
@@ -2694,7 +2775,8 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
          LLVMTypeRef src_type = LLVMIntTypeInContext(ctx->ac.context, ctx->ac.wave_size);
          src = LLVMBuildTrunc(ctx->ac.builder, src, src_type, "");
       }
-      const char *intr_name = ctx->ac.wave_size == 64 ? "llvm.amdgcn.inverse.ballot.i64" : "llvm.amdgcn.inverse.ballot.i32";
+      const char *intr_name = ctx->ac.wave_size == 64 ? "llvm.amdgcn.inverse.ballot.i64"
+                                                      : "llvm.amdgcn.inverse.ballot.i32";
       result = ac_build_intrinsic(&ctx->ac, intr_name, ctx->ac.i1, &src, 1, 0);
       break;
    }
@@ -2875,11 +2957,13 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
 
          LLVMBasicBlockRef preheader = LLVMGetInsertBlock(ctx->ac.builder);
          ac_build_bgnloop(&ctx->ac, 7000);
-         LLVMValueRef active_phi = ac_build_phi(&ctx->ac, LLVMTypeOf(active), 1, &active, &preheader);
+         LLVMValueRef active_phi =
+            ac_build_phi(&ctx->ac, LLVMTypeOf(active), 1, &active, &preheader);
          LLVMValueRef result_phi = ac_build_phi(&ctx->ac, LLVMTypeOf(src), 1, &undef, &preheader);
 
          LLVMValueRef args[] = {active_phi, ctx->ac.i1true};
-         LLVMValueRef first = ac_build_intrinsic(&ctx->ac, "llvm.cttz.i64", ctx->ac.i64, args, 2, 0);
+         LLVMValueRef first =
+            ac_build_intrinsic(&ctx->ac, "llvm.cttz.i64", ctx->ac.i64, args, 2, 0);
          first = LLVMBuildTrunc(ctx->ac.builder, first, ctx->ac.i32, "");
 
          LLVMValueRef scalar_index = ac_build_readlane_no_opt_barrier(&ctx->ac, index, first);
@@ -2887,10 +2971,12 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
          LLVMValueRef equal = LLVMBuildICmp(ctx->ac.builder, LLVMIntEQ, index, scalar_index, "");
 
          result = LLVMBuildSelect(ctx->ac.builder, equal, scalar_result, result_phi, "");
-         LLVMValueRef remove = ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.ballot.i64", ctx->ac.i64, &equal, 1, 0);
+         LLVMValueRef remove =
+            ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.ballot.i64", ctx->ac.i64, &equal, 1, 0);
          active = LLVMBuildXor(ctx->ac.builder, active_phi, remove, "");
 
-         ac_build_ifcc(&ctx->ac, LLVMBuildICmp(ctx->ac.builder, LLVMIntEQ, active, ctx->ac.i64_0, ""), 7001);
+         ac_build_ifcc(&ctx->ac,
+                       LLVMBuildICmp(ctx->ac.builder, LLVMIntEQ, active, ctx->ac.i64_0, ""), 7001);
          ac_build_break(&ctx->ac);
          ac_build_endif(&ctx->ac, 7001);
 
@@ -2917,7 +3003,8 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
       break;
    case nir_intrinsic_quad_broadcast: {
       unsigned lane = nir_src_as_uint(instr->src[1]);
-      result = ac_build_quad_swizzle(&ctx->ac, get_src(ctx, instr->src[0]), lane, lane, lane, lane, false);
+      result = ac_build_quad_swizzle(&ctx->ac, get_src(ctx, instr->src[0]), lane, lane, lane, lane,
+                                     false);
       if (ctx->info->stage == MESA_SHADER_FRAGMENT)
          result = ac_build_wqm(&ctx->ac, result);
       break;
@@ -2939,8 +3026,9 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
       break;
    case nir_intrinsic_quad_swizzle_amd: {
       uint32_t mask = nir_intrinsic_swizzle_mask(instr);
-      result = ac_build_quad_swizzle(&ctx->ac, get_src(ctx, instr->src[0]), mask & 0x3,
-                                     (mask >> 2) & 0x3, (mask >> 4) & 0x3, (mask >> 6) & 0x3, false);
+      result =
+         ac_build_quad_swizzle(&ctx->ac, get_src(ctx, instr->src[0]), mask & 0x3, (mask >> 2) & 0x3,
+                               (mask >> 4) & 0x3, (mask >> 6) & 0x3, false);
       if (ctx->info->stage == MESA_SHADER_FRAGMENT)
          result = ac_build_wqm(&ctx->ac, result);
       break;
@@ -2955,7 +3043,8 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
                                   get_src(ctx, instr->src[1]), get_src(ctx, instr->src[2]));
       break;
    case nir_intrinsic_mbcnt_amd:
-      result = ac_build_mbcnt_add(&ctx->ac, get_src(ctx, instr->src[0]), get_src(ctx, instr->src[1]));
+      result =
+         ac_build_mbcnt_add(&ctx->ac, get_src(ctx, instr->src[0]), get_src(ctx, instr->src[1]));
       break;
    case nir_intrinsic_load_scratch: {
       LLVMValueRef offset = get_src(ctx, instr->src[0]);
@@ -3024,11 +3113,10 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
    case nir_intrinsic_load_buffer_amd:
    case nir_intrinsic_store_buffer_amd: {
       unsigned src_base = instr->intrinsic == nir_intrinsic_store_buffer_amd ? 1 : 0;
-      bool idxen = !nir_src_is_const(instr->src[src_base + 3]) ||
-                   nir_src_as_uint(instr->src[src_base + 3]) ||
-                   /* GFX9 uses IDXEN to select bounds checking behavior */
-                   (ctx->ac.gfx_level == GFX9 &&
-                    nir_intrinsic_access(instr) & ACCESS_USES_FORMAT_AMD);
+      bool idxen =
+         !nir_src_is_const(instr->src[src_base + 3]) || nir_src_as_uint(instr->src[src_base + 3]) ||
+         /* GFX9 uses IDXEN to select bounds checking behavior */
+         (ctx->ac.gfx_level == GFX9 && nir_intrinsic_access(instr) & ACCESS_USES_FORMAT_AMD);
 
       LLVMValueRef store_data = get_src(ctx, instr->src[0]);
       LLVMValueRef descriptor = get_src(ctx, instr->src[src_base + 0]);
@@ -3056,15 +3144,14 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
          result = ac_to_integer(&ctx->ac, result);
       } else if (instr->intrinsic == nir_intrinsic_store_buffer_amd && uses_format) {
          assert(instr->src[0].ssa->bit_size == 16 || instr->src[0].ssa->bit_size == 32);
-         ac_build_buffer_store_format(&ctx->ac, descriptor, store_data, vidx, voffset,
-                                      addr_soffset, access, true);
+         ac_build_buffer_store_format(&ctx->ac, descriptor, store_data, vidx, voffset, addr_soffset,
+                                      access, true);
       } else if (instr->intrinsic == nir_intrinsic_load_buffer_amd ||
                  instr->intrinsic == nir_intrinsic_load_typed_buffer_amd) {
          /* LLVM is unable to select instructions for larger than 32-bit channel types.
           * Workaround by using i32 and casting to the correct type later.
           */
-         const unsigned fetch_num_components =
-            num_components * MAX2(32, instr->def.bit_size) / 32;
+         const unsigned fetch_num_components = num_components * MAX2(32, instr->def.bit_size) / 32;
 
          LLVMTypeRef channel_type =
             LLVMIntTypeInContext(ctx->ac.context, MIN2(32, instr->def.bit_size));
@@ -3077,10 +3164,10 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
             const unsigned align_mul = nir_intrinsic_align_mul(instr);
             const enum pipe_format format = nir_intrinsic_format(instr);
 
-            result =
-               ac_build_safe_tbuffer_load(&ctx->ac, descriptor, vidx, addr_voffset, addr_soffset,
-                                          format, MIN2(32, instr->def.bit_size), const_offset, align_offset,
-                                          align_mul, fetch_num_components, access, reorder);
+            result = ac_build_safe_tbuffer_load(&ctx->ac, descriptor, vidx, addr_voffset,
+                                                addr_soffset, format, MIN2(32, instr->def.bit_size),
+                                                const_offset, align_offset, align_mul,
+                                                fetch_num_components, access, reorder);
          }
 
          /* Trim to needed vector components. */
@@ -3090,9 +3177,9 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
          if (instr->def.bit_size > 32) {
             LLVMTypeRef cast_channel_type =
                LLVMIntTypeInContext(ctx->ac.context, instr->def.bit_size);
-            LLVMTypeRef cast_type =
-               num_components == 1 ? cast_channel_type :
-               LLVMVectorType(cast_channel_type, num_components);
+            LLVMTypeRef cast_type = num_components == 1
+                                       ? cast_channel_type
+                                       : LLVMVectorType(cast_channel_type, num_components);
             result = LLVMBuildBitCast(ctx->ac.builder, result, cast_type, "");
          }
 
@@ -3104,9 +3191,9 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
             int start, count;
             u_bit_scan_consecutive_range(&writemask, &start, &count);
 
-            LLVMValueRef voffset = LLVMBuildAdd(
-               ctx->ac.builder, addr_voffset,
-               LLVMConstInt(ctx->ac.i32, const_offset + start * 4, 0), "");
+            LLVMValueRef voffset =
+               LLVMBuildAdd(ctx->ac.builder, addr_voffset,
+                            LLVMConstInt(ctx->ac.i32, const_offset + start * 4, 0), "");
 
             LLVMValueRef data = extract_vector_range(&ctx->ac, store_data, start, count);
             ac_build_buffer_store_dword(&ctx->ac, descriptor, data, vidx, voffset, addr_soffset,
@@ -3137,14 +3224,14 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
                              ac_get_thread_id(&ctx->ac), "");
       break;
    case nir_intrinsic_lane_permute_16_amd: {
-      const char *intr_name = LLVM_VERSION_MAJOR >= 19 ? "llvm.amdgcn.permlane16.i32" : "llvm.amdgcn.permlane16";
-      result = ac_build_intrinsic(&ctx->ac, intr_name, ctx->ac.i32,
-                                  (LLVMValueRef[]){get_src(ctx, instr->src[0]),
-                                                   get_src(ctx, instr->src[0]),
-                                                   get_src(ctx, instr->src[1]),
-                                                   get_src(ctx, instr->src[2]),
-                                                   ctx->ac.i1false,
-                                                   ctx->ac.i1false}, 6, 0);
+      const char *intr_name =
+         LLVM_VERSION_MAJOR >= 19 ? "llvm.amdgcn.permlane16.i32" : "llvm.amdgcn.permlane16";
+      result = ac_build_intrinsic(
+         &ctx->ac, intr_name, ctx->ac.i32,
+         (LLVMValueRef[]){get_src(ctx, instr->src[0]), get_src(ctx, instr->src[0]),
+                          get_src(ctx, instr->src[1]), get_src(ctx, instr->src[2]), ctx->ac.i1false,
+                          ctx->ac.i1false},
+         6, 0);
       break;
    }
    case nir_intrinsic_load_scalar_arg_amd:
@@ -3189,23 +3276,21 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
       };
 
       /* Set release=0 to start a GDS mutex. Set done=0 because it's not the last one. */
-      ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.ds.ordered.add", ctx->ac.i32,
-                         args, ARRAY_SIZE(args), 0);
+      ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.ds.ordered.add", ctx->ac.i32, args,
+                         ARRAY_SIZE(args), 0);
       ac_build_waitcnt(&ctx->ac, AC_WAIT_DS);
 
       LLVMValueRef global_count[4];
       LLVMValueRef count_vec = get_src(ctx, instr->src[1]);
       unsigned write_mask = nir_intrinsic_write_mask(instr);
       for (unsigned i = 0; i < instr->num_components; i++) {
-         LLVMValueRef value =
-            LLVMBuildExtractElement(ctx->ac.builder, count_vec,
-                                    LLVMConstInt(ctx->ac.i32, i, false), "");
+         LLVMValueRef value = LLVMBuildExtractElement(ctx->ac.builder, count_vec,
+                                                      LLVMConstInt(ctx->ac.i32, i, false), "");
          if (write_mask & (1 << i)) {
             /* The offset is a relative offset from GDS_STRMOUT_DWORDS_WRITTEN_0. */
-            global_count[i] =
-               ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.ds.add.gs.reg.rtn.i32", ctx->ac.i32,
-                                  (LLVMValueRef[]){value, LLVMConstInt(ctx->ac.i32, i * 4, 0)},
-                                  2, 0);
+            global_count[i] = ac_build_intrinsic(
+               &ctx->ac, "llvm.amdgcn.ds.add.gs.reg.rtn.i32", ctx->ac.i32,
+               (LLVMValueRef[]){value, LLVMConstInt(ctx->ac.i32, i * 4, 0)}, 2, 0);
          } else {
             global_count[i] = LLVMGetUndef(ctx->ac.i32);
          }
@@ -3215,8 +3300,8 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
 
       /* Set release=1 to end a GDS mutex. Set done=1 because it's the last one. */
       args[6] = args[7] = ctx->ac.i1true;
-      ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.ds.ordered.add", ctx->ac.i32,
-                         args, ARRAY_SIZE(args), 0);
+      ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.ds.ordered.add", ctx->ac.i32, args,
+                         ARRAY_SIZE(args), 0);
       result = ac_build_gather_values(&ctx->ac, global_count, instr->num_components);
       break;
    }
@@ -3227,13 +3312,11 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
 
       for (unsigned i = 0; i < instr->num_components; i++) {
          if (write_mask & (1 << i)) {
-            LLVMValueRef value =
-               LLVMBuildExtractElement(ctx->ac.builder, sub_vec,
-                                       LLVMConstInt(ctx->ac.i32, i, false), "");
+            LLVMValueRef value = LLVMBuildExtractElement(ctx->ac.builder, sub_vec,
+                                                         LLVMConstInt(ctx->ac.i32, i, false), "");
             /* The offset is a relative offset from GDS_STRMOUT_DWORDS_WRITTEN_0. */
             ac_build_intrinsic(&ctx->ac, "llvm.amdgcn.ds.sub.gs.reg.rtn.i32", ctx->ac.i32,
-                               (LLVMValueRef[]){value, LLVMConstInt(ctx->ac.i32, i * 4, 0)},
-                               2, 0);
+                               (LLVMValueRef[]){value, LLVMConstInt(ctx->ac.i32, i * 4, 0)}, 2, 0);
          }
       }
       break;
@@ -3263,8 +3346,7 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
                         "global_atomic_ordered_add_b64 v[%u:%u], $2, $4, $1 th:TH_ATOMIC_RETURN\n"
                         "s_nop 15\n"
                         "s_nop 7\n",
-                        3 + i * 2,
-                        3 + i * 2 + 1);
+                        3 + i * 2, 3 + i * 2 + 1);
       }
 
       /* This is an infinite while loop with breaks. The loop body executes "num_atomics"
@@ -3279,25 +3361,23 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
          unsigned issue_index = (num_atomics - 1 + i) % num_atomics;
          unsigned read_index = i;
 
-         ptr += sprintf(ptr,
-                        /* Issue (or repeat) the attempt. */
-                        "global_atomic_ordered_add_b64 v[%u:%u], $2, $4, $1 th:TH_ATOMIC_RETURN\n"
-                        "s_wait_loadcnt 0x%x\n"
-                        /* if (result[check_index].ordered_id == ordered_id) {
-                         *    return_value = result[check_index].value;
-                         *    break;
-                         * }
-                         */
-                        "v_cmp_eq_u32 %s, $3, v%u\n"
-                        "v_mov_b32 $0, v%u\n"
-                        "s_cbranch_vccnz 0x%x\n",
-                        3 + issue_index * 2,
-                        3 + issue_index * 2 + 1,
-                        num_atomics - 1, /* wait count */
-                        ctx->ac.wave_size == 32 ? "vcc_lo" : "vcc",
-                        3 + read_index * 2, /* v_cmp_eq: src1 */
-                        3 + read_index * 2 + 1, /* output */
-                        inst_block_size * (num_atomics - i - 1) + 1); /* forward s_cbranch as loop break */
+         ptr += sprintf(
+            ptr,
+            /* Issue (or repeat) the attempt. */
+            "global_atomic_ordered_add_b64 v[%u:%u], $2, $4, $1 th:TH_ATOMIC_RETURN\n"
+            "s_wait_loadcnt 0x%x\n"
+            /* if (result[check_index].ordered_id == ordered_id) {
+             *    return_value = result[check_index].value;
+             *    break;
+             * }
+             */
+            "v_cmp_eq_u32 %s, $3, v%u\n"
+            "v_mov_b32 $0, v%u\n"
+            "s_cbranch_vccnz 0x%x\n",
+            3 + issue_index * 2, 3 + issue_index * 2 + 1, num_atomics - 1,  /* wait count */
+            ctx->ac.wave_size == 32 ? "vcc_lo" : "vcc", 3 + read_index * 2, /* v_cmp_eq: src1 */
+            3 + read_index * 2 + 1,                                         /* output */
+            inst_block_size * (num_atomics - i - 1) + 1); /* forward s_cbranch as loop break */
       }
 
       /* Jump to the beginning of the loop. */
@@ -3322,10 +3402,9 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
        * that one is included in the register usage computation.
        */
       char constraint[128];
-      snprintf(constraint, sizeof(constraint), "=&{v0},{s[8:9]},{v%u},{s12},{v[1:2]},~{%s},~{v[3:%u]}",
-               3 + num_atomics * 2,
-               ctx->ac.wave_size == 32 ? "vcc_lo" : "vcc",
-               3 + num_atomics * 2 - 1);
+      snprintf(constraint, sizeof(constraint),
+               "=&{v0},{s[8:9]},{v%u},{s12},{v[1:2]},~{%s},~{v[3:%u]}", 3 + num_atomics * 2,
+               ctx->ac.wave_size == 32 ? "vcc_lo" : "vcc", 3 + num_atomics * 2 - 1);
 
       LLVMValueRef inlineasm = LLVMConstInlineAsm(calltype, code, constraint, true, false);
 
@@ -3415,8 +3494,8 @@ static bool visit_intrinsic(struct ac_nir_context *ctx, nir_intrinsic_instr *ins
  * GFX8:
  *   The ANISO_OVERRIDE sampler field enables this fix in TA.
  */
-static LLVMValueRef sici_fix_sampler_aniso(struct ac_nir_context *ctx, LLVMValueRef res,
-                                           LLVMValueRef samp)
+static LLVMValueRef
+sici_fix_sampler_aniso(struct ac_nir_context *ctx, LLVMValueRef res, LLVMValueRef samp)
 {
    LLVMBuilderRef builder = ctx->ac.builder;
    LLVMValueRef img7, samp0;
@@ -3430,9 +3509,9 @@ static LLVMValueRef sici_fix_sampler_aniso(struct ac_nir_context *ctx, LLVMValue
    return LLVMBuildInsertElement(builder, samp, samp0, ctx->ac.i32_0, "");
 }
 
-static void tex_fetch_ptrs(struct ac_nir_context *ctx, nir_tex_instr *instr,
-                           struct waterfall_context *wctx, LLVMValueRef *res_ptr,
-                           LLVMValueRef *samp_ptr)
+static void
+tex_fetch_ptrs(struct ac_nir_context *ctx, nir_tex_instr *instr, struct waterfall_context *wctx,
+               LLVMValueRef *res_ptr, LLVMValueRef *samp_ptr)
 {
    LLVMValueRef texture_dynamic_handle = NULL;
    LLVMValueRef sampler_dynamic_handle = NULL;
@@ -3501,7 +3580,8 @@ static void tex_fetch_ptrs(struct ac_nir_context *ctx, nir_tex_instr *instr,
    }
 }
 
-static void visit_tex(struct ac_nir_context *ctx, nir_tex_instr *instr)
+static void
+visit_tex(struct ac_nir_context *ctx, nir_tex_instr *instr)
 {
    LLVMValueRef result = NULL;
    struct ac_image_args args = {0};
@@ -3679,9 +3759,12 @@ static void visit_tex(struct ac_nir_context *ctx, nir_tex_instr *instr)
 
    /* Set TRUNC_COORD=0 for textureGather(). */
    if (instr->op == nir_texop_tg4 && !ctx->ac.info->conformant_trunc_coord) {
-      LLVMValueRef dword0 = LLVMBuildExtractElement(ctx->ac.builder, args.sampler, ctx->ac.i32_0, "");
-      dword0 = LLVMBuildAnd(ctx->ac.builder, dword0, LLVMConstInt(ctx->ac.i32, C_008F30_TRUNC_COORD, 0), "");
-      args.sampler = LLVMBuildInsertElement(ctx->ac.builder, args.sampler, dword0, ctx->ac.i32_0, "");
+      LLVMValueRef dword0 =
+         LLVMBuildExtractElement(ctx->ac.builder, args.sampler, ctx->ac.i32_0, "");
+      dword0 = LLVMBuildAnd(ctx->ac.builder, dword0,
+                            LLVMConstInt(ctx->ac.i32, C_008F30_TRUNC_COORD, 0), "");
+      args.sampler =
+         LLVMBuildInsertElement(ctx->ac.builder, args.sampler, dword0, ctx->ac.i32_0, "");
    }
 
    args.d16 = instr->def.bit_size == 16;
@@ -3723,7 +3806,8 @@ static void visit_tex(struct ac_nir_context *ctx, nir_tex_instr *instr)
    }
 }
 
-static void visit_phi(struct ac_nir_context *ctx, nir_phi_instr *instr)
+static void
+visit_phi(struct ac_nir_context *ctx, nir_phi_instr *instr)
 {
    LLVMTypeRef type = get_def_type(ctx, &instr->def);
    LLVMValueRef result = LLVMBuildPhi(ctx->ac.builder, type, "");
@@ -3732,7 +3816,8 @@ static void visit_phi(struct ac_nir_context *ctx, nir_phi_instr *instr)
    _mesa_hash_table_insert(ctx->phis, instr, result);
 }
 
-static void visit_post_phi(struct ac_nir_context *ctx, nir_phi_instr *instr, LLVMValueRef llvm_phi)
+static void
+visit_post_phi(struct ac_nir_context *ctx, nir_phi_instr *instr, LLVMValueRef llvm_phi)
 {
    nir_foreach_phi_src (src, instr) {
       LLVMBasicBlockRef block = get_block(ctx, src->pred);
@@ -3742,15 +3827,16 @@ static void visit_post_phi(struct ac_nir_context *ctx, nir_phi_instr *instr, LLV
    }
 }
 
-static void phi_post_pass(struct ac_nir_context *ctx)
+static void
+phi_post_pass(struct ac_nir_context *ctx)
 {
-   hash_table_foreach(ctx->phis, entry)
-   {
+   hash_table_foreach (ctx->phis, entry) {
       visit_post_phi(ctx, (nir_phi_instr *)entry->key, (LLVMValueRef)entry->data);
    }
 }
 
-static void visit_ssa_undef(struct ac_nir_context *ctx, const nir_undef_instr *instr)
+static void
+visit_ssa_undef(struct ac_nir_context *ctx, const nir_undef_instr *instr)
 {
    unsigned num_components = instr->def.num_components;
    LLVMTypeRef type = LLVMIntTypeInContext(ctx->ac.context, instr->def.bit_size);
@@ -3765,7 +3851,8 @@ static void visit_ssa_undef(struct ac_nir_context *ctx, const nir_undef_instr *i
    ctx->ssa_defs[instr->def.index] = undef;
 }
 
-static bool visit_jump(struct ac_llvm_context *ctx, const nir_jump_instr *instr)
+static bool
+visit_jump(struct ac_llvm_context *ctx, const nir_jump_instr *instr)
 {
    switch (instr->type) {
    case nir_jump_break:
@@ -3785,7 +3872,8 @@ static bool visit_jump(struct ac_llvm_context *ctx, const nir_jump_instr *instr)
 
 static bool visit_cf_list(struct ac_nir_context *ctx, struct exec_list *list);
 
-static bool visit_block(struct ac_nir_context *ctx, nir_block *block)
+static bool
+visit_block(struct ac_nir_context *ctx, nir_block *block)
 {
    LLVMBasicBlockRef blockref = LLVMGetInsertBlock(ctx->ac.builder);
    LLVMValueRef first = LLVMGetFirstInstruction(blockref);
@@ -3794,7 +3882,7 @@ static bool visit_block(struct ac_nir_context *ctx, nir_block *block)
       LLVMPositionBuilderBefore(ctx->ac.builder, LLVMGetFirstInstruction(blockref));
    }
 
-   nir_foreach_phi(phi, block) {
+   nir_foreach_phi (phi, block) {
       visit_phi(ctx, phi);
    }
 
@@ -3826,8 +3914,8 @@ static bool visit_block(struct ac_nir_context *ctx, nir_block *block)
             return false;
          break;
       case nir_instr_type_deref:
-         assert (!nir_deref_mode_is_one_of(nir_instr_as_deref(instr),
-                                           nir_var_mem_shared | nir_var_mem_global));
+         assert(!nir_deref_mode_is_one_of(nir_instr_as_deref(instr),
+                                          nir_var_mem_shared | nir_var_mem_global));
          break;
       default:
          fprintf(stderr, "Unknown NIR instr type: ");
@@ -3842,7 +3930,8 @@ static bool visit_block(struct ac_nir_context *ctx, nir_block *block)
    return true;
 }
 
-static bool visit_if(struct ac_nir_context *ctx, nir_if *if_stmt)
+static bool
+visit_if(struct ac_nir_context *ctx, nir_if *if_stmt)
 {
    LLVMValueRef value = get_src(ctx, if_stmt->condition);
 
@@ -3865,7 +3954,8 @@ static bool visit_if(struct ac_nir_context *ctx, nir_if *if_stmt)
    return true;
 }
 
-static bool visit_loop(struct ac_nir_context *ctx, nir_loop *loop)
+static bool
+visit_loop(struct ac_nir_context *ctx, nir_loop *loop)
 {
    assert(!nir_loop_has_continue_construct(loop));
    nir_block *first_loop_block = (nir_block *)exec_list_get_head(&loop->body);
@@ -3879,10 +3969,10 @@ static bool visit_loop(struct ac_nir_context *ctx, nir_loop *loop)
    return true;
 }
 
-static bool visit_cf_list(struct ac_nir_context *ctx, struct exec_list *list)
+static bool
+visit_cf_list(struct ac_nir_context *ctx, struct exec_list *list)
 {
-   foreach_list_typed(nir_cf_node, node, node, list)
-   {
+   foreach_list_typed (nir_cf_node, node, node, list) {
       switch (node->type) {
       case nir_cf_node_block:
          if (!visit_block(ctx, nir_cf_node_as_block(node)))
@@ -3906,19 +3996,20 @@ static bool visit_cf_list(struct ac_nir_context *ctx, struct exec_list *list)
    return true;
 }
 
-static void setup_scratch(struct ac_nir_context *ctx, struct nir_shader *shader)
+static void
+setup_scratch(struct ac_nir_context *ctx, struct nir_shader *shader)
 {
    if (shader->scratch_size == 0)
       return;
 
    LLVMTypeRef type = LLVMArrayType(ctx->ac.i8, shader->scratch_size);
-   ctx->scratch = (struct ac_llvm_pointer) {
-      .value = ac_build_alloca_undef(&ctx->ac, type, "scratch"),
-      .pointee_type = type
-   };
+   ctx->scratch =
+      (struct ac_llvm_pointer){.value = ac_build_alloca_undef(&ctx->ac, type, "scratch"),
+                               .pointee_type = type};
 }
 
-static void setup_constant_data(struct ac_nir_context *ctx, struct nir_shader *shader)
+static void
+setup_constant_data(struct ac_nir_context *ctx, struct nir_shader *shader)
 {
    if (!shader->constant_data)
       return;
@@ -3932,23 +4023,20 @@ static void setup_constant_data(struct ac_nir_context *ctx, struct nir_shader *s
    LLVMSetInitializer(global, data);
    LLVMSetGlobalConstant(global, true);
    LLVMSetVisibility(global, LLVMHiddenVisibility);
-   ctx->constant_data = (struct ac_llvm_pointer) {
-      .value = global,
-      .pointee_type = type
-   };
+   ctx->constant_data = (struct ac_llvm_pointer){.value = global, .pointee_type = type};
 }
 
-static void setup_gds(struct ac_nir_context *ctx, nir_function_impl *impl)
+static void
+setup_gds(struct ac_nir_context *ctx, nir_function_impl *impl)
 {
    bool has_gds_atomic = false;
 
    if (ctx->ac.gfx_level >= GFX10 &&
-       (ctx->stage == MESA_SHADER_VERTEX ||
-        ctx->stage == MESA_SHADER_TESS_EVAL ||
+       (ctx->stage == MESA_SHADER_VERTEX || ctx->stage == MESA_SHADER_TESS_EVAL ||
         ctx->stage == MESA_SHADER_GEOMETRY)) {
 
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -3964,8 +4052,9 @@ static void setup_gds(struct ac_nir_context *ctx, nir_function_impl *impl)
       ac_llvm_add_target_dep_function_attr(ctx->main_function, "amdgpu-gds-size", gds_size);
 }
 
-bool ac_nir_translate(struct ac_llvm_context *ac, struct ac_shader_abi *abi,
-                      const struct ac_shader_args *args, struct nir_shader *nir)
+bool
+ac_nir_translate(struct ac_llvm_context *ac, struct ac_shader_abi *abi,
+                 const struct ac_shader_args *args, struct nir_shader *nir)
 {
    struct ac_nir_context ctx = {0};
    struct nir_function *func;

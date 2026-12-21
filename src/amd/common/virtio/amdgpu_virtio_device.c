@@ -28,7 +28,8 @@ static simple_mtx_t dev_mutex = SIMPLE_MTX_INITIALIZER;
 static amdvgpu_device_handle dev_list;
 
 #if !DETECT_OS_WINDOWS
-static int fd_compare(int fd1, int fd2)
+static int
+fd_compare(int fd1, int fd2)
 {
    char *name1 = drmGetPrimaryDeviceNameFromFd(fd1);
    char *name2 = drmGetPrimaryDeviceNameFromFd(fd2);
@@ -48,11 +49,10 @@ static int fd_compare(int fd1, int fd2)
 }
 #endif
 
-static void amdvgpu_device_reference(struct amdvgpu_device **dst,
-                                     struct amdvgpu_device *src)
+static void
+amdvgpu_device_reference(struct amdvgpu_device **dst, struct amdvgpu_device *src)
 {
-   if (update_references(*dst ? &(*dst)->refcount : NULL,
-                         src ? &src->refcount : NULL)) {
+   if (update_references(*dst ? &(*dst)->refcount : NULL, src ? &src->refcount : NULL)) {
       struct amdvgpu_device *dev, *prev = NULL;
       for (dev = dev_list; dev; dev = dev->next) {
          if (dev == (*dst)) {
@@ -68,13 +68,13 @@ static void amdvgpu_device_reference(struct amdvgpu_device **dst,
       dev = *dst;
 
       /* Destroy BOs before closing vdrm */
-      hash_table_u64_foreach(dev->handle_to_vbo, entry) {
+      hash_table_u64_foreach (dev->handle_to_vbo, entry) {
          struct amdvgpu_bo *bo = entry.data;
          amdvgpu_bo_free(dev, bo);
       }
       _mesa_hash_table_u64_destroy(dev->handle_to_vbo);
       /* Destroy contextx. */
-      hash_table_foreach(&dev->contexts, entry)
+      hash_table_foreach (&dev->contexts, entry)
          amdvgpu_cs_ctx_free(dev, (uint32_t)(uintptr_t)entry->key);
       _mesa_hash_table_clear(&dev->contexts, NULL);
 
@@ -92,16 +92,19 @@ static void amdvgpu_device_reference(struct amdvgpu_device **dst,
    *dst = src;
 }
 
-int amdvgpu_device_deinitialize(amdvgpu_device_handle dev) {
+int
+amdvgpu_device_deinitialize(amdvgpu_device_handle dev)
+{
    simple_mtx_lock(&dev_mutex);
    amdvgpu_device_reference(&dev, NULL);
    simple_mtx_unlock(&dev_mutex);
    return 0;
 }
 
-int amdvgpu_device_initialize(int fd, uint32_t *drm_major, uint32_t *drm_minor,
-                              amdvgpu_device_handle* dev_out,
-                              struct util_sync_provider **p) {
+int
+amdvgpu_device_initialize(int fd, uint32_t *drm_major, uint32_t *drm_minor,
+                          amdvgpu_device_handle *dev_out, struct util_sync_provider **p)
+{
 #if DETECT_OS_WINDOWS
    UNREACHABLE("stub: amdvgpu_device_initialize");
 #else
@@ -188,8 +191,7 @@ int amdvgpu_device_initialize(int fd, uint32_t *drm_major, uint32_t *drm_minor,
             if (ip_info.ip_discovery_version)
                gfx_version = ip_info.ip_discovery_version;
             else
-               gfx_version = ip_info.hw_ip_version_major << 16 |
-                             ip_info.hw_ip_version_minor << 8;
+               gfx_version = ip_info.hw_ip_version_major << 16 | ip_info.hw_ip_version_minor << 8;
          }
       }
    }
@@ -206,14 +208,12 @@ int amdvgpu_device_initialize(int fd, uint32_t *drm_major, uint32_t *drm_minor,
       va_mgr_flags |= AMDGPU_VA_MGR_RESERVE_HALF_VA_FOR_PRT;
 
    dev->va_mgr = amdgpu_va_manager_alloc();
-   amdgpu_va_manager_init2(dev->va_mgr,
-      dev->dev_info.virtual_address_offset, dev->dev_info.virtual_address_max,
-      dev->dev_info.high_va_offset, dev->dev_info.high_va_max,
-      dev->dev_info.virtual_address_alignment,
-      va_mgr_flags);
+   amdgpu_va_manager_init2(dev->va_mgr, dev->dev_info.virtual_address_offset,
+                           dev->dev_info.virtual_address_max, dev->dev_info.high_va_offset,
+                           dev->dev_info.high_va_max, dev->dev_info.virtual_address_alignment,
+                           va_mgr_flags);
 
-   _mesa_hash_table_init(&dev->contexts, NULL,
-                         _mesa_hash_pointer, _mesa_key_pointer_equal);
+   _mesa_hash_table_init(&dev->contexts, NULL, _mesa_hash_pointer, _mesa_key_pointer_equal);
    dev->allow_multiple_amdgpu_ctx = debug_get_bool_option("MULTIPLE_AMDGPU_CTX", false);
    dev->sync_cmd = debug_get_num_option("VIRTIO_SYNC_CMD", 0);
 

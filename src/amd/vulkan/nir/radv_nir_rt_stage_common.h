@@ -5,7 +5,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-/* This file contains internal helpers for RT lowering shared between different lowering implementations. */
+/* This file contains internal helpers for RT lowering shared between different lowering
+ * implementations. */
 
 #ifndef MESA_RADV_NIR_RT_STAGE_COMMON_H
 #define MESA_RADV_NIR_RT_STAGE_COMMON_H
@@ -88,7 +89,8 @@ enum radv_nir_sbt_entry {
 };
 
 struct radv_nir_sbt_data radv_nir_load_sbt_entry(nir_builder *b, nir_def *base, nir_def *idx,
-                                                 enum radv_nir_sbt_type binding, enum radv_nir_sbt_entry offset);
+                                                 enum radv_nir_sbt_type binding,
+                                                 enum radv_nir_sbt_entry offset);
 
 /*
  *
@@ -96,10 +98,12 @@ struct radv_nir_sbt_data radv_nir_load_sbt_entry(nir_builder *b, nir_def *base, 
  *
  */
 
-bool radv_nir_lower_rt_storage(nir_shader *shader, nir_deref_instr **hit_attribs, nir_deref_instr **payload_in,
-                               nir_variable **payload_out, uint32_t workgroup_size);
+bool radv_nir_lower_rt_storage(nir_shader *shader, nir_deref_instr **hit_attribs,
+                               nir_deref_instr **payload_in, nir_variable **payload_out,
+                               uint32_t workgroup_size);
 
-void radv_nir_param_from_type(nir_parameter *param, const glsl_type *type, bool uniform, unsigned driver_attribs);
+void radv_nir_param_from_type(nir_parameter *param, const glsl_type *type, bool uniform,
+                              unsigned driver_attribs);
 void radv_nir_return_param_from_type(nir_parameter *param, const glsl_type *type, bool uniform,
                                      unsigned driver_attribs);
 
@@ -146,20 +150,22 @@ struct radv_nir_rt_traversal_result {
    nir_variable *instance_addr;
    nir_variable *hit_kind;
 
-   /* barycentrics are a bit special, because they're hit attributes (specifically, the first two hit attributes in
-    * attribute storage) under the hood.
-    * They're not considered in the init_traversal_result/copy_traversal_result helpers and need manual initialization
-    * wherever used.
+   /* barycentrics are a bit special, because they're hit attributes (specifically, the first two
+    * hit attributes in attribute storage) under the hood. They're not considered in the
+    * init_traversal_result/copy_traversal_result helpers and need manual initialization wherever
+    * used.
     */
    nir_variable *barycentrics;
 };
 
-struct radv_nir_rt_traversal_result radv_build_traversal(const struct radv_compiler_info *compiler_info,
-                                                         struct radv_ray_tracing_pipeline *pipeline, nir_builder *b,
-                                                         struct radv_nir_rt_traversal_params *params,
-                                                         struct radv_ray_tracing_stage_info *info);
+struct radv_nir_rt_traversal_result
+radv_build_traversal(const struct radv_compiler_info *compiler_info,
+                     struct radv_ray_tracing_pipeline *pipeline, nir_builder *b,
+                     struct radv_nir_rt_traversal_params *params,
+                     struct radv_ray_tracing_stage_info *info);
 
-void radv_build_rt_prolog(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage,
-                          bool uses_descriptor_heap, struct radv_shader_debug_info *debug);
+void radv_build_rt_prolog(const struct radv_compiler_info *compiler_info,
+                          struct radv_shader_stage *stage, bool uses_descriptor_heap,
+                          struct radv_shader_debug_info *debug);
 
 #endif // MESA_RADV_NIR_RT_STAGE_COMMON_H

@@ -9,17 +9,20 @@
 
 #include <vulkan/vulkan.h>
 
-VKAPI_ATTR VkResult VKAPI_CALL no_mans_sky_CreateImageView(VkDevice _device, const VkImageViewCreateInfo *pCreateInfo,
-                                                           const VkAllocationCallbacks *pAllocator, VkImageView *pView);
+VKAPI_ATTR VkResult VKAPI_CALL no_mans_sky_CreateImageView(VkDevice _device,
+                                                           const VkImageViewCreateInfo *pCreateInfo,
+                                                           const VkAllocationCallbacks *pAllocator,
+                                                           VkImageView *pView);
 
-VKAPI_ATTR VkResult VKAPI_CALL quantic_dream_UnmapMemory2(VkDevice _device, const VkMemoryUnmapInfo *pMemoryUnmapInfo);
+VKAPI_ATTR VkResult VKAPI_CALL
+quantic_dream_UnmapMemory2(VkDevice _device, const VkMemoryUnmapInfo *pMemoryUnmapInfo);
 
 VKAPI_ATTR void VKAPI_CALL rage2_CmdBeginRenderPass(VkCommandBuffer commandBuffer,
                                                     const VkRenderPassBeginInfo *pRenderPassBegin,
                                                     VkSubpassContents contents);
 
-VKAPI_ATTR void VKAPI_CALL strange_brigade_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
-                                                               const VkDependencyInfo *pDependencyInfo);
+VKAPI_ATTR void VKAPI_CALL strange_brigade_CmdPipelineBarrier2(
+   VkCommandBuffer commandBuffer, const VkDependencyInfo *pDependencyInfo);
 
 VKAPI_ATTR void VKAPI_CALL gfxbench5_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
                                                          const VkDependencyInfo *pDependencyInfo);

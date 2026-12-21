@@ -12,7 +12,8 @@ static bool
 check_vcn_fw_version(struct radeon_info *info, uint32_t dec, uint32_t enc, uint32_t rev)
 {
    return info->vcn_dec_version > dec || info->vcn_enc_minor_version > enc ||
-          (info->vcn_dec_version == dec && info->vcn_enc_minor_version == enc && info->vcn_fw_revision >= rev);
+          (info->vcn_dec_version == dec && info->vcn_enc_minor_version == enc &&
+           info->vcn_fw_revision >= rev);
 }
 
 static bool
@@ -526,10 +527,12 @@ vcn_enc_caps(struct radeon_info *info)
    cap->bitstream_address_alignment = 256;
    cap->separate_refs = info->vcn_ip_version >= VCN_5_0_0;
    cap->max_bitrate = 1000000000;
-   cap->width_alignment = info->vcn_ip_version >= VCN_5_3_0 ? 1 :
-                          info->vcn_ip_version >= VCN_5_0_0 ? 8 : 64;
-   cap->height_alignment = info->vcn_ip_version >= VCN_5_3_0 ? 1 :
-                           info->vcn_ip_version >= VCN_5_0_0 ? 2 : 16;
+   cap->width_alignment = info->vcn_ip_version >= VCN_5_3_0   ? 1
+                          : info->vcn_ip_version >= VCN_5_0_0 ? 8
+                                                              : 64;
+   cap->height_alignment = info->vcn_ip_version >= VCN_5_3_0   ? 1
+                           : info->vcn_ip_version >= VCN_5_0_0 ? 2
+                                                               : 16;
    cap->max_slices = 128;
    cap->max_temporal_layers = 4;
    cap->quality_levels = info->vcn_ip_version >= VCN_4_0_0 ? 4 : 3;
@@ -558,9 +561,10 @@ vcn_enc_caps(struct radeon_info *info)
    cap->av1.skip_mode_present = info->vcn_ip_version >= VCN_5_0_0;
    cap->formats.nv12 = 1;
    cap->formats.p010 = 1;
-   cap->min_qp = info->vcn_ip_version == VCN_4_0_2 ||
-                 info->vcn_ip_version == VCN_4_0_5 ||
-                 info->vcn_ip_version == VCN_4_0_6 ? 8 : 1;
+   cap->min_qp = info->vcn_ip_version == VCN_4_0_2 || info->vcn_ip_version == VCN_4_0_5 ||
+                       info->vcn_ip_version == VCN_4_0_6
+                    ? 8
+                    : 1;
    cap->max_qp = 255;
    cap->feedback.avg_qp = true;
    cap->feedback.minmax_qp = true;
@@ -710,8 +714,10 @@ ac_fill_video_info(struct radeon_info *info, struct ac_drm_device *dev)
       uint32_t pad;
    } dec_cap[8], enc_cap[8];
 
-   int ret = ac_drm_query_video_caps_info(dev, AMDGPU_INFO_VIDEO_CAPS_DECODE, sizeof(dec_cap), dec_cap);
-   ret |= ac_drm_query_video_caps_info(dev, AMDGPU_INFO_VIDEO_CAPS_ENCODE, sizeof(enc_cap), enc_cap);
+   int ret =
+      ac_drm_query_video_caps_info(dev, AMDGPU_INFO_VIDEO_CAPS_DECODE, sizeof(dec_cap), dec_cap);
+   ret |=
+      ac_drm_query_video_caps_info(dev, AMDGPU_INFO_VIDEO_CAPS_ENCODE, sizeof(enc_cap), enc_cap);
 
    if (ret != 0)
       return;
@@ -757,8 +763,8 @@ ac_fill_video_info(struct radeon_info *info, struct ac_drm_device *dev)
 void
 ac_print_video_info(FILE *f, const struct radeon_info *info)
 {
-   fprintf(f, "    %-8s %-4s %-16s %-4s %-16s\n",
-           "codec", "dec", "max_resolution", "enc", "max_resolution");
+   fprintf(f, "    %-8s %-4s %-16s %-4s %-16s\n", "codec", "dec", "max_resolution", "enc",
+           "max_resolution");
 
    for (enum ac_video_codec codec = 0; codec < AC_VIDEO_CODEC_MAX; codec++) {
       const struct ac_video_dec_codec_caps *dec =
@@ -807,7 +813,7 @@ ac_print_video_info(FILE *f, const struct radeon_info *info)
       else
          supported_enc = "-";
 
-      fprintf(f, "    %-8s %-4s %-16s %-4s %-16s\n", codec_name,
-              supported_dec, max_res_dec, supported_enc, max_res_enc);
+      fprintf(f, "    %-8s %-4s %-16s %-4s %-16s\n", codec_name, supported_dec, max_res_dec,
+              supported_enc, max_res_enc);
    }
 }

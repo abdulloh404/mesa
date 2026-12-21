@@ -71,7 +71,8 @@ convert_pointer_to_64_bit(nir_builder *b, lower_descriptors_state *state, nir_de
 }
 
 static nir_def *
-get_dynamic_descriptors_offset(nir_builder *b, lower_descriptors_state *state, uint32_t desc_set, uint32_t binding)
+get_dynamic_descriptors_offset(nir_builder *b, lower_descriptors_state *state, uint32_t desc_set,
+                               uint32_t binding)
 {
    struct radv_descriptor_set_layout *layout = state->layout->set[desc_set].layout;
    nir_def *dynamic_offset_start;
@@ -84,7 +85,8 @@ get_dynamic_descriptors_offset(nir_builder *b, lower_descriptors_state *state, u
       dynamic_offset_start = nir_imm_int(b, state->layout->set[desc_set].dynamic_offset_start);
    }
 
-   nir_def *offset = nir_iadd_imm(b, dynamic_offset_start, layout->binding[binding].dynamic_offset_offset);
+   nir_def *offset =
+      nir_iadd_imm(b, dynamic_offset_start, layout->binding[binding].dynamic_offset_offset);
 
    return nir_imul_imm(b, offset, 16);
 }
@@ -111,7 +113,8 @@ load_heap_ptr(nir_builder *b, lower_descriptors_state *state, unsigned heap_idx)
 {
    nir_def *res;
    if (mesa_shader_stage_is_rt(b->shader->info.stage)) {
-      res = nir_load_param(b, heap_idx == RADV_HEAP_RESOURCE ? RT_ARG_HEAP_RESOURCE : RT_ARG_HEAP_SAMPLER);
+      res = nir_load_param(
+         b, heap_idx == RADV_HEAP_RESOURCE ? RT_ARG_HEAP_RESOURCE : RT_ARG_HEAP_SAMPLER);
    } else {
       assert(state->args->descriptors[heap_idx].used);
       res = get_scalar_arg(b, 1, state->args->descriptors[heap_idx]);
@@ -122,7 +125,8 @@ load_heap_ptr(nir_builder *b, lower_descriptors_state *state, unsigned heap_idx)
 }
 
 static void
-visit_vulkan_resource_index(nir_builder *b, lower_descriptors_state *state, nir_intrinsic_instr *intrin)
+visit_vulkan_resource_index(nir_builder *b, lower_descriptors_state *state,
+                            nir_intrinsic_instr *intrin)
 {
    unsigned desc_set = nir_intrinsic_desc_set(intrin);
    unsigned binding = nir_intrinsic_binding(intrin);
@@ -147,10 +151,12 @@ visit_vulkan_resource_index(nir_builder *b, lower_descriptors_state *state, nir_
 }
 
 static void
-visit_vulkan_resource_reindex(nir_builder *b, lower_descriptors_state *state, nir_intrinsic_instr *intrin)
+visit_vulkan_resource_reindex(nir_builder *b, lower_descriptors_state *state,
+                              nir_intrinsic_instr *intrin)
 {
    nir_descriptor_type desc_type = nir_intrinsic_desc_type(intrin);
-   assert(desc_type == nir_descriptor_type_uniform_buffer || desc_type == nir_descriptor_type_storage_buffer ||
+   assert(desc_type == nir_descriptor_type_uniform_buffer ||
+          desc_type == nir_descriptor_type_storage_buffer ||
           desc_type == nir_descriptor_type_acceleration_structure);
 
    nir_def *binding_ptr = nir_channel(b, intrin->src[0].ssa, 1);
@@ -163,16 +169,19 @@ visit_vulkan_resource_reindex(nir_builder *b, lower_descriptors_state *state, ni
 }
 
 static void
-visit_load_vulkan_descriptor(nir_builder *b, lower_descriptors_state *state, nir_intrinsic_instr *intrin)
+visit_load_vulkan_descriptor(nir_builder *b, lower_descriptors_state *state,
+                             nir_intrinsic_instr *intrin)
 {
    if (nir_intrinsic_desc_type(intrin) == nir_descriptor_type_acceleration_structure) {
       nir_def *addr = convert_pointer_to_64_bit(
-         b, state, nir_iadd(b, nir_channel(b, intrin->src[0].ssa, 0), nir_channel(b, intrin->src[0].ssa, 1)));
+         b, state,
+         nir_iadd(b, nir_channel(b, intrin->src[0].ssa, 0), nir_channel(b, intrin->src[0].ssa, 1)));
       nir_def *desc = nir_load_global(b, 1, 64, addr, .access = ACCESS_NON_WRITEABLE);
 
       nir_def_rewrite_uses(&intrin->def, desc);
    } else {
-      nir_def_rewrite_uses(&intrin->def, nir_vector_insert_imm(b, intrin->src[0].ssa, nir_imm_int(b, 0), 2));
+      nir_def_rewrite_uses(&intrin->def,
+                           nir_vector_insert_imm(b, intrin->src[0].ssa, nir_imm_int(b, 0), 2));
    }
    nir_instr_remove(&intrin->instr);
 }
@@ -182,14 +191,16 @@ load_inline_buffer_descriptor(nir_builder *b, lower_descriptors_state *state, ni
 {
    uint32_t desc[4];
 
-   ac_build_raw_buffer_descriptor(state->gfx_level, state->has_desc_resource_level, (uint64_t)state->address32_hi << 32,
-                                  0xffffffff, desc);
+   ac_build_raw_buffer_descriptor(state->gfx_level, state->has_desc_resource_level,
+                                  (uint64_t)state->address32_hi << 32, 0xffffffff, desc);
 
-   return nir_vec4(b, rsrc, nir_imm_int(b, desc[1]), nir_imm_int(b, desc[2]), nir_imm_int(b, desc[3]));
+   return nir_vec4(b, rsrc, nir_imm_int(b, desc[1]), nir_imm_int(b, desc[2]),
+                   nir_imm_int(b, desc[3]));
 }
 
 static nir_def *
-load_buffer_descriptor(nir_builder *b, lower_descriptors_state *state, nir_def *rsrc, unsigned access)
+load_buffer_descriptor(nir_builder *b, lower_descriptors_state *state, nir_def *rsrc,
+                       unsigned access)
 {
    if (access & ACCESS_NON_UNIFORM)
       return nir_iadd(b, nir_channel(b, rsrc, 0), nir_channel(b, rsrc, 1));
@@ -218,7 +229,8 @@ load_ubo_descriptor(nir_builder *b, lower_descriptors_state *state, nir_def *rsr
 }
 
 static void
-visit_ssbo_descriptor_amd(nir_builder *b, lower_descriptors_state *state, nir_intrinsic_instr *intrin)
+visit_ssbo_descriptor_amd(nir_builder *b, lower_descriptors_state *state,
+                          nir_intrinsic_instr *intrin)
 {
    nir_def *rsrc = intrin->src[0].ssa;
    nir_def *desc;
@@ -226,7 +238,8 @@ visit_ssbo_descriptor_amd(nir_builder *b, lower_descriptors_state *state, nir_in
    if (nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM) {
       nir_def *ptr = nir_iadd(b, nir_channel(b, rsrc, 0), nir_channel(b, rsrc, 1));
       ptr = convert_pointer_to_64_bit(b, state, ptr);
-      desc = nir_load_global(b, 4, 32, ptr, .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER, .align_mul = 16);
+      desc = nir_load_global(b, 4, 32, ptr, .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER,
+                             .align_mul = 16);
    } else {
       /* load the entire descriptor so it can be CSE'd */
       nir_def *ptr = convert_pointer_to_64_bit(b, state, nir_channel(b, rsrc, 0));
@@ -237,7 +250,8 @@ visit_ssbo_descriptor_amd(nir_builder *b, lower_descriptors_state *state, nir_in
 }
 
 static nir_def *
-radv_fixup_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_tex_instr *tex, nir_def *sampler_desc)
+radv_fixup_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_tex_instr *tex,
+                        nir_def *sampler_desc)
 {
    if (tex->op == nir_texop_tg4 && state->disable_tg4_trunc_coord) {
       nir_def *rsrc0 = nir_channel(b, sampler_desc, 0);
@@ -260,24 +274,27 @@ radv_fixup_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_tex_
        * can't support multiple color palettes.
        */
       nir_def *border_color_type = nir_iand_imm(b, rsrc3, ~C_008F3C_BORDER_COLOR_TYPE);
-      nir_def *is_custom_border_color =
-         nir_ieq_imm(b, border_color_type, S_008F3C_BORDER_COLOR_TYPE(V_008F3C_SQ_TEX_BORDER_COLOR_REGISTER));
+      nir_def *is_custom_border_color = nir_ieq_imm(
+         b, border_color_type, S_008F3C_BORDER_COLOR_TYPE(V_008F3C_SQ_TEX_BORDER_COLOR_REGISTER));
 
-      if (b->shader->info.stage == MESA_SHADER_COMPUTE || mesa_shader_stage_is_rt(b->shader->info.stage)) {
+      if (b->shader->info.stage == MESA_SHADER_COMPUTE ||
+          mesa_shader_stage_is_rt(b->shader->info.stage)) {
          nir_def *is_compute_queue;
          if (b->shader->info.stage == MESA_SHADER_COMPUTE) {
-            is_compute_queue =
-               ac_nir_unpack_arg(b, &state->args->ac, state->args->cs_state, CS_STATE_IS_COMPUTE_QUEUE__SHIFT,
-                                 util_bitcount(CS_STATE_IS_COMPUTE_QUEUE__MASK));
+            is_compute_queue = ac_nir_unpack_arg(b, &state->args->ac, state->args->cs_state,
+                                                 CS_STATE_IS_COMPUTE_QUEUE__SHIFT,
+                                                 util_bitcount(CS_STATE_IS_COMPUTE_QUEUE__MASK));
          } else {
             is_compute_queue = nir_load_param(b, RT_ARG_IS_COMPUTE_QUEUE);
          }
 
-         rsrc3 = nir_bcsel(b, nir_iand(b, nir_ieq_imm(b, is_compute_queue, 1), is_custom_border_color),
-                           nir_iand_imm(b, rsrc3, C_008F3C_BORDER_COLOR_TYPE), rsrc3);
+         rsrc3 =
+            nir_bcsel(b, nir_iand(b, nir_ieq_imm(b, is_compute_queue, 1), is_custom_border_color),
+                      nir_iand_imm(b, rsrc3, C_008F3C_BORDER_COLOR_TYPE), rsrc3);
       } else {
          assert(b->shader->info.stage == MESA_SHADER_TASK);
-         rsrc3 = nir_bcsel(b, is_custom_border_color, nir_iand_imm(b, rsrc3, C_008F3C_BORDER_COLOR_TYPE), rsrc3);
+         rsrc3 = nir_bcsel(b, is_custom_border_color,
+                           nir_iand_imm(b, rsrc3, C_008F3C_BORDER_COLOR_TYPE), rsrc3);
       }
 
       sampler_desc = nir_vector_insert_imm(b, sampler_desc, rsrc3, 3);
@@ -287,8 +304,9 @@ radv_fixup_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_tex_
 }
 
 static nir_def *
-get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr *deref, nir_def *index,
-                 enum ac_descriptor_type desc_type, bool non_uniform, nir_tex_instr *tex, bool write)
+get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr *deref,
+                 nir_def *index, enum ac_descriptor_type desc_type, bool non_uniform,
+                 nir_tex_instr *tex, bool write)
 {
    nir_def *desc_ptr = NULL;
    uint32_t offset = 0;
@@ -320,13 +338,15 @@ get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr
       }
 
       offset = binding->offset;
-      if (desc_type == AC_DESC_SAMPLER && binding->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+      if (desc_type == AC_DESC_SAMPLER &&
+          binding->type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
          offset += state->combined_image_sampler_offset;
 
       desc_ptr = load_desc_ptr(b, state, desc_set);
       plane_offset = state->combined_image_sampler_desc_size;
    } else {
-      desc_ptr = load_heap_ptr(b, state, desc_type == AC_DESC_SAMPLER ? RADV_HEAP_SAMPLER : RADV_HEAP_RESOURCE);
+      desc_ptr = load_heap_ptr(
+         b, state, desc_type == AC_DESC_SAMPLER ? RADV_HEAP_SAMPLER : RADV_HEAP_RESOURCE);
       plane_offset = state->sampled_image_desc_size;
    }
 
@@ -345,7 +365,9 @@ get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr
       size = RADV_SAMPLER_DESC_SIZE / 4;
       break;
    case AC_DESC_BUFFER:
-      size = (state->gfx_level >= GFX13 ? RADV_TEXEL_BUFFER_DESC_SIZE_GFX13 : RADV_BUFFER_DESC_SIZE) / 4;
+      size =
+         (state->gfx_level >= GFX13 ? RADV_TEXEL_BUFFER_DESC_SIZE_GFX13 : RADV_BUFFER_DESC_SIZE) /
+         4;
       break;
    case AC_DESC_PLANE_2:
       offset += 2 * plane_offset;
@@ -371,7 +393,8 @@ get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr
       desc = nir_vector_insert_imm(b, desc, rsrc6, 6);
    }
 
-   if ((desc_type == AC_DESC_IMAGE || desc_type == AC_DESC_FMASK) && state->gfx10_descriptor_alias_robust) {
+   if ((desc_type == AC_DESC_IMAGE || desc_type == AC_DESC_FMASK) &&
+       state->gfx10_descriptor_alias_robust) {
       nir_def *rsrc3 = nir_channel(b, desc, 3);
 
       /* GFX10 has a broken descriptor type check for images.
@@ -392,11 +415,13 @@ get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr
 
 /* descriptor_amd needs the descriptor itself rather than its address, which may be non-uniform. */
 static nir_def *
-load_non_uniform_desc(nir_builder *b, lower_descriptors_state *state, nir_def *ptr, unsigned num_components)
+load_non_uniform_desc(nir_builder *b, lower_descriptors_state *state, nir_def *ptr,
+                      unsigned num_components)
 {
    assert(state->use_llvm);
    return nir_load_global(b, num_components, 32, convert_pointer_to_64_bit(b, state, ptr),
-                          .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER, .align_mul = num_components * 4u);
+                          .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER,
+                          .align_mul = num_components * 4u);
 }
 
 static void
@@ -404,11 +429,12 @@ update_image_intrinsic(nir_builder *b, lower_descriptors_state *state, nir_intri
 {
    nir_deref_instr *deref = nir_src_as_deref(intrin->src[0]);
    const enum glsl_sampler_dim dim = glsl_get_sampler_dim(deref->type);
-   bool is_load =
-      intrin->intrinsic == nir_intrinsic_image_deref_load || intrin->intrinsic == nir_intrinsic_image_deref_sparse_load;
+   bool is_load = intrin->intrinsic == nir_intrinsic_image_deref_load ||
+                  intrin->intrinsic == nir_intrinsic_image_deref_sparse_load;
 
-   nir_def *desc = get_sampler_desc(b, state, deref, NULL, dim == GLSL_SAMPLER_DIM_BUF ? AC_DESC_BUFFER : AC_DESC_IMAGE,
-                                    nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM, NULL, !is_load);
+   nir_def *desc = get_sampler_desc(
+      b, state, deref, NULL, dim == GLSL_SAMPLER_DIM_BUF ? AC_DESC_BUFFER : AC_DESC_IMAGE,
+      nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM, NULL, !is_load);
 
    if (intrin->intrinsic == nir_intrinsic_image_deref_descriptor_amd) {
       if (nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM)
@@ -420,7 +446,8 @@ update_image_intrinsic(nir_builder *b, lower_descriptors_state *state, nir_intri
 }
 
 static void
-lower_load_heap_descriptor(nir_builder *b, lower_descriptors_state *state, nir_intrinsic_instr *intrin)
+lower_load_heap_descriptor(nir_builder *b, lower_descriptors_state *state,
+                           nir_intrinsic_instr *intrin)
 {
    nir_resource_type resource_type = nir_intrinsic_resource_type(intrin);
    assert(resource_type != nir_resource_type_sampler);
@@ -429,7 +456,8 @@ lower_load_heap_descriptor(nir_builder *b, lower_descriptors_state *state, nir_i
    nir_def *desc;
 
    if (resource_type == nir_resource_type_acceleration_structure) {
-      nir_def *addr = convert_pointer_to_64_bit(b, state, nir_iadd(b, heap_ptr, intrin->src[0].ssa));
+      nir_def *addr =
+         convert_pointer_to_64_bit(b, state, nir_iadd(b, heap_ptr, intrin->src[0].ssa));
       desc = nir_build_load_global(b, 1, 64, addr, .access = ACCESS_NON_WRITEABLE);
    } else {
       desc = nir_vec3(b, heap_ptr, intrin->src[0].ssa, nir_imm_int(b, 0));
@@ -439,27 +467,31 @@ lower_load_heap_descriptor(nir_builder *b, lower_descriptors_state *state, nir_i
 }
 
 static void
-lower_load_resource_heap_data(nir_builder *b, lower_descriptors_state *state, nir_intrinsic_instr *intrin)
+lower_load_resource_heap_data(nir_builder *b, lower_descriptors_state *state,
+                              nir_intrinsic_instr *intrin)
 {
    nir_def *heap_ptr = load_heap_ptr(b, state, RADV_HEAP_RESOURCE);
    nir_def *addr = convert_pointer_to_64_bit(b, state, nir_iadd(b, heap_ptr, intrin->src[0].ssa));
 
    nir_def *data = nir_build_load_global(b, intrin->def.num_components, intrin->def.bit_size, addr,
-                                         .access = ACCESS_NON_WRITEABLE, .align_mul = nir_intrinsic_align_mul(intrin),
+                                         .access = ACCESS_NON_WRITEABLE,
+                                         .align_mul = nir_intrinsic_align_mul(intrin),
                                          .align_offset = nir_intrinsic_align_offset(intrin));
 
    nir_def_replace(&intrin->def, data);
 }
 
 static void
-lower_image_heap_intrinsic(nir_builder *b, lower_descriptors_state *state, nir_intrinsic_instr *intrin)
+lower_image_heap_intrinsic(nir_builder *b, lower_descriptors_state *state,
+                           nir_intrinsic_instr *intrin)
 {
-   const bool is_load =
-      intrin->intrinsic == nir_intrinsic_image_heap_load || intrin->intrinsic == nir_intrinsic_image_heap_sparse_load;
+   const bool is_load = intrin->intrinsic == nir_intrinsic_image_heap_load ||
+                        intrin->intrinsic == nir_intrinsic_image_heap_sparse_load;
    enum glsl_sampler_dim dim = nir_intrinsic_image_dim(intrin);
 
    nir_def *desc =
-      get_sampler_desc(b, state, NULL, intrin->src[0].ssa, dim == GLSL_SAMPLER_DIM_BUF ? AC_DESC_BUFFER : AC_DESC_IMAGE,
+      get_sampler_desc(b, state, NULL, intrin->src[0].ssa,
+                       dim == GLSL_SAMPLER_DIM_BUF ? AC_DESC_BUFFER : AC_DESC_IMAGE,
                        nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM, NULL, !is_load);
 
    if (intrin->intrinsic == nir_intrinsic_image_heap_descriptor_amd) {
@@ -528,15 +560,17 @@ load_push_constant(nir_builder *b, lower_descriptors_state *state, nir_intrinsic
       unsigned inline_idx = const_offset + start;
       if (const_offset != -1 && inline_idx < max_push_constant &&
           (state->args->ac.inline_push_const_mask & BITFIELD64_BIT(inline_idx))) {
-         inline_idx = util_bitcount64(state->args->ac.inline_push_const_mask & BITFIELD64_MASK(inline_idx));
+         inline_idx =
+            util_bitcount64(state->args->ac.inline_push_const_mask & BITFIELD64_MASK(inline_idx));
          data[num_loads++] = get_scalar_arg(b, 1, state->args->ac.inline_push_consts[inline_idx]);
          start += 1;
          continue;
       }
 
       if (!state->args->ac.push_constants.used && !mesa_shader_stage_is_rt(b->shader->info.stage)) {
-         /* Assume this is an inlined push constant load which was expanded to include dwords which are not inlined.
-          * RT stages use neither shader args nor inlined push constants, so skip this for RT shaders.
+         /* Assume this is an inlined push constant load which was expanded to include dwords which
+          * are not inlined. RT stages use neither shader args nor inlined push constants, so skip
+          * this for RT shaders.
           */
          assert(const_offset != -1);
          data[num_loads++] = nir_undef(b, 1, 32);
@@ -564,9 +598,9 @@ load_push_constant(nir_builder *b, lower_descriptors_state *state, nir_intrinsic
       nir_def *load_offset = nir_iadd_imm_nuw(b, offset, start * 4);
       nir_def *load_addr = nir_iadd(b, addr, nir_u2u64(b, load_offset));
 
-      data[num_loads++] =
-         nir_load_global(b, size, 32, load_addr, .align_mul = 4,
-                         .access = nir_intrinsic_access(intrin) | ACCESS_CAN_REORDER | ACCESS_NON_WRITEABLE);
+      data[num_loads++] = nir_load_global(
+         b, size, 32, load_addr, .align_mul = 4,
+         .access = nir_intrinsic_access(intrin) | ACCESS_CAN_REORDER | ACCESS_NON_WRITEABLE);
       start += size;
    }
    return nir_extract_bits(b, data, num_loads, 0, intrin->def.num_components, bit_size);
@@ -591,7 +625,8 @@ lower_descriptors_early_intrin(nir_builder *b, nir_intrinsic_instr *intrin, void
 }
 
 static bool
-lower_descriptors_intrin(nir_builder *b, lower_descriptors_state *state, nir_intrinsic_instr *intrin)
+lower_descriptors_intrin(nir_builder *b, lower_descriptors_state *state,
+                         nir_intrinsic_instr *intrin)
 {
    b->cursor = nir_before_instr(&intrin->instr);
 
@@ -699,8 +734,8 @@ lower_descriptors_tex(nir_builder *b, lower_descriptors_state *state, nir_tex_in
    if (plane >= 0) {
       assert(tex->op != nir_texop_txf_ms && tex->op != nir_texop_samples_identical);
       assert(tex->sampler_dim != GLSL_SAMPLER_DIM_BUF);
-      image = get_sampler_desc(b, state, texture_deref_instr, texture_heap_offset, AC_DESC_PLANE_0 + plane,
-                               tex->texture_non_uniform, tex, false);
+      image = get_sampler_desc(b, state, texture_deref_instr, texture_heap_offset,
+                               AC_DESC_PLANE_0 + plane, tex->texture_non_uniform, tex, false);
    } else if (tex->sampler_dim == GLSL_SAMPLER_DIM_BUF) {
       image = get_sampler_desc(b, state, texture_deref_instr, texture_heap_offset, AC_DESC_BUFFER,
                                tex->texture_non_uniform, tex, false);
@@ -714,8 +749,8 @@ lower_descriptors_tex(nir_builder *b, lower_descriptors_state *state, nir_tex_in
 
    if (sampler_deref_instr || sampler_heap_offset) {
       assert(!sampler);
-      sampler = get_sampler_desc(b, state, sampler_deref_instr, sampler_heap_offset, AC_DESC_SAMPLER,
-                                 tex->sampler_non_uniform, tex, false);
+      sampler = get_sampler_desc(b, state, sampler_deref_instr, sampler_heap_offset,
+                                 AC_DESC_SAMPLER, tex->sampler_non_uniform, tex, false);
    }
 
    if (sampler && !tex->sampler_non_uniform)
@@ -796,11 +831,13 @@ lower_descriptors_instr(nir_builder *b, nir_instr *instr, void *_state)
 bool
 radv_nir_tex_is_msaa_fbfetch(const nir_tex_instr *tex)
 {
-   return (tex->input_attachment_index || tex->input_attachment_depth || tex->input_attachment_stencil) &&
+   return (tex->input_attachment_index || tex->input_attachment_depth ||
+           tex->input_attachment_stencil) &&
           tex->sampler_dim == GLSL_SAMPLER_DIM_SUBPASS_MS && !tex->texture_non_uniform;
 }
 
-/* Replace the single-sampled image descriptor with the descriptor of the MSRTSS transient image if needed. */
+/* Replace the single-sampled image descriptor with the descriptor of the MSRTSS transient image if
+ * needed. */
 static bool
 lower_msrtss_input_attachment(nir_builder *b, nir_tex_instr *tex, void *_state)
 {
@@ -822,7 +859,8 @@ lower_msrtss_input_attachment(nir_builder *b, nir_tex_instr *tex, void *_state)
          index = nir_iadd(b, index, tex->src[offset_idx].src.ssa);
       in_range = nir_ult_imm(b, index, RADV_MSRTSS_MAX_INPUTS);
    } else {
-      index = nir_imm_int(b, tex->input_attachment_depth ? RADV_MSRTSS_DEPTH_INPUT : RADV_MSRTSS_STENCIL_INPUT);
+      index = nir_imm_int(
+         b, tex->input_attachment_depth ? RADV_MSRTSS_DEPTH_INPUT : RADV_MSRTSS_STENCIL_INPUT);
       in_range = nir_imm_true(b);
    }
 
@@ -843,11 +881,12 @@ lower_msrtss_input_attachment(nir_builder *b, nir_tex_instr *tex, void *_state)
        * Keep in sync with radv_emit_msrtss_input_attachments().
        */
       nir_def *below = nir_iadd_imm(b, bit, -1);
-      nir_def *slot =
-         nir_iadd(b, nir_bit_count(b, nir_iand(b, mask, below)), nir_bit_count(b, nir_iand(b, ds_shared_mask, below)));
+      nir_def *slot = nir_iadd(b, nir_bit_count(b, nir_iand(b, mask, below)),
+                               nir_bit_count(b, nir_iand(b, ds_shared_mask, below)));
 
       /* Stencil is the only non-float input attachment that can share an index with depth. */
-      if (tex->op != nir_texop_fragment_mask_fetch_amd && nir_alu_type_get_base_type(tex->dest_type) != nir_type_float)
+      if (tex->op != nir_texop_fragment_mask_fetch_amd &&
+          nir_alu_type_get_base_type(tex->dest_type) != nir_type_float)
          slot = nir_iadd(b, slot, nir_bit_count(b, nir_iand(b, ds_shared_mask, bit)));
 
       /* The descriptor is loaded unconditionally, so clamp the slot to stay within the table. */
@@ -862,7 +901,8 @@ lower_msrtss_input_attachment(nir_builder *b, nir_tex_instr *tex, void *_state)
    }
    nir_pop_if(b, NULL);
 
-   /* Fall back to the application's descriptor if there is no table or the attachment isn't MSRTSS. */
+   /* Fall back to the application's descriptor if there is no table or the attachment isn't MSRTSS.
+    */
    nir_src_rewrite(&tex->src[handle_idx].src, nir_if_phi(b, msrtss_desc, desc));
    return true;
 }
@@ -882,9 +922,11 @@ radv_nir_lower_descriptors(nir_shader *shader, const struct radv_compiler_info *
       .disable_aniso_single_level =
          compiler_info->key.disable_aniso_single_level && compiler_info->ac->gfx_level < GFX8,
       .has_image_load_dcc_bug = compiler_info->ac->has_image_load_dcc_bug,
-      .disable_tg4_trunc_coord = !compiler_info->ac->conformant_trunc_coord && !compiler_info->key.disable_trunc_coord,
+      .disable_tg4_trunc_coord =
+         !compiler_info->ac->conformant_trunc_coord && !compiler_info->key.disable_trunc_coord,
       .has_desc_resource_level = compiler_info->ac->has_desc_resource_level,
-      .enable_custom_border_on_compute_queue = compiler_info->key.enable_custom_border_on_compute_queue,
+      .enable_custom_border_on_compute_queue =
+         compiler_info->key.enable_custom_border_on_compute_queue,
       .gfx10_descriptor_alias_robust = compiler_info->key.gfx10_descriptor_alias_robust,
       .use_llvm = compiler_info->key.use_llvm,
       .args = &stage->args,
@@ -896,11 +938,14 @@ radv_nir_lower_descriptors(nir_shader *shader, const struct radv_compiler_info *
     * can look at the vulkan_resource_index to tell if it's
     * an inline ubo.
     */
-   progress |= nir_shader_intrinsics_pass(shader, lower_descriptors_early_intrin, nir_metadata_control_flow, &state);
-   progress |= nir_shader_instructions_pass(shader, lower_descriptors_instr, nir_metadata_control_flow, &state);
+   progress |= nir_shader_intrinsics_pass(shader, lower_descriptors_early_intrin,
+                                          nir_metadata_control_flow, &state);
+   progress |= nir_shader_instructions_pass(shader, lower_descriptors_instr,
+                                            nir_metadata_control_flow, &state);
 
    if (stage->info.ps.reads_msrtss_inputs)
-      progress |= nir_shader_tex_pass(shader, lower_msrtss_input_attachment, nir_metadata_none, &state);
+      progress |=
+         nir_shader_tex_pass(shader, lower_msrtss_input_attachment, nir_metadata_none, &state);
 
    return progress;
 }

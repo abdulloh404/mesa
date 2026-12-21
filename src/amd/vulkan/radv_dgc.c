@@ -136,7 +136,8 @@ radv_dgc_use_preamble(const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo)
 
    /* Heuristic on when the overhead for the preamble (i.e. double jump) is worth it. Obviously
     * a bit of a guess as it depends on the actual count which we don't know. */
-   return pGeneratedCommandsInfo->sequenceCountAddress != 0 && pGeneratedCommandsInfo->maxSequenceCount >= 64;
+   return pGeneratedCommandsInfo->sequenceCountAddress != 0 &&
+          pGeneratedCommandsInfo->maxSequenceCount >= 64;
 }
 
 struct radv_shader *
@@ -190,7 +191,8 @@ static void
 radv_dgc_get_pc_layout_info(const struct radv_indirect_command_layout *layout,
                             const struct radv_indirect_execution_set *ies,
                             const VkGeneratedCommandsPipelineInfoEXT *pipeline_info,
-                            const VkGeneratedCommandsShaderInfoEXT *eso_info, struct radv_dgc_pc_layout_info *pc_info)
+                            const VkGeneratedCommandsShaderInfoEXT *eso_info,
+                            struct radv_dgc_pc_layout_info *pc_info)
 {
    struct radv_shader *shaders[MESA_VULKAN_SHADER_STAGES] = {0};
 
@@ -204,7 +206,8 @@ radv_dgc_get_pc_layout_info(const struct radv_indirect_command_layout *layout,
          VK_FROM_HANDLE(radv_pipeline, pipeline, pipeline_info->pipeline);
 
          if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_RT)) {
-            const struct radv_ray_tracing_pipeline *rt_pipeline = radv_pipeline_to_ray_tracing(pipeline);
+            const struct radv_ray_tracing_pipeline *rt_pipeline =
+               radv_pipeline_to_ray_tracing(pipeline);
             struct radv_shader *rt_prolog = rt_pipeline->prolog;
 
             for (unsigned i = 0; i < rt_pipeline->stage_count; ++i) {
@@ -243,15 +246,16 @@ radv_dgc_get_pc_layout_info(const struct radv_indirect_command_layout *layout,
 
          if (locs->shader_data[AC_UD_PUSH_CONSTANTS].sgpr_idx >= 0) {
             pc_info->shaders[i].upload_sgpr =
-               (shader->info.user_data_0 + 4 * locs->shader_data[AC_UD_PUSH_CONSTANTS].sgpr_idx - SI_SH_REG_OFFSET) >>
+               (shader->info.user_data_0 + 4 * locs->shader_data[AC_UD_PUSH_CONSTANTS].sgpr_idx -
+                SI_SH_REG_OFFSET) >>
                2;
             pc_info->need_upload = true;
          }
 
          if (locs->shader_data[AC_UD_INLINE_PUSH_CONSTANTS].sgpr_idx >= 0) {
             pc_info->shaders[i].inline_sgpr =
-               (shader->info.user_data_0 + 4 * locs->shader_data[AC_UD_INLINE_PUSH_CONSTANTS].sgpr_idx -
-                SI_SH_REG_OFFSET) >>
+               (shader->info.user_data_0 +
+                4 * locs->shader_data[AC_UD_INLINE_PUSH_CONSTANTS].sgpr_idx - SI_SH_REG_OFFSET) >>
                2;
             pc_info->shaders[i].inline_push_const_mask = shader->info.inline_push_constant_mask;
          }
@@ -264,15 +268,16 @@ radv_dgc_get_pc_layout_info(const struct radv_indirect_command_layout *layout,
 
 static void
 radv_get_sequence_size_compute(const struct radv_indirect_command_layout *layout,
-                               const struct radv_indirect_execution_set *ies, const void *pNext, uint32_t *cmd_size,
-                               uint32_t *upload_size)
+                               const struct radv_indirect_execution_set *ies, const void *pNext,
+                               uint32_t *cmd_size, uint32_t *upload_size)
 {
    const struct radv_device *device = container_of(layout->vk.base.device, struct radv_device, vk);
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    const VkGeneratedCommandsPipelineInfoEXT *pipeline_info =
       vk_find_struct_const(pNext, GENERATED_COMMANDS_PIPELINE_INFO_EXT);
-   const VkGeneratedCommandsShaderInfoEXT *eso_info = vk_find_struct_const(pNext, GENERATED_COMMANDS_SHADER_INFO_EXT);
+   const VkGeneratedCommandsShaderInfoEXT *eso_info =
+      vk_find_struct_const(pNext, GENERATED_COMMANDS_SHADER_INFO_EXT);
 
    struct radv_shader *cs = radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_COMPUTE);
    bool uses_grid_base_sgpr;
@@ -321,15 +326,17 @@ radv_get_sequence_size_compute(const struct radv_indirect_command_layout *layout
 }
 
 static void
-radv_get_sequence_size_graphics(const struct radv_indirect_command_layout *layout, const void *pNext,
-                                uint32_t *cmd_size, uint32_t *ace_cmd_size, uint32_t *upload_size)
+radv_get_sequence_size_graphics(const struct radv_indirect_command_layout *layout,
+                                const void *pNext, uint32_t *cmd_size, uint32_t *ace_cmd_size,
+                                uint32_t *upload_size)
 {
    const struct radv_device *device = container_of(layout->vk.base.device, struct radv_device, vk);
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    const VkGeneratedCommandsPipelineInfoEXT *pipeline_info =
       vk_find_struct_const(pNext, GENERATED_COMMANDS_PIPELINE_INFO_EXT);
-   const VkGeneratedCommandsShaderInfoEXT *eso_info = vk_find_struct_const(pNext, GENERATED_COMMANDS_SHADER_INFO_EXT);
+   const VkGeneratedCommandsShaderInfoEXT *eso_info =
+      vk_find_struct_const(pNext, GENERATED_COMMANDS_SHADER_INFO_EXT);
 
    struct radv_shader *vs = radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_VERTEX);
 
@@ -354,7 +361,8 @@ radv_get_sequence_size_graphics(const struct radv_indirect_command_layout *layou
 
    if (layout->vk.draw_count) {
       if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_DRAW_MESH)) {
-         const struct radv_shader *task_shader = radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_TASK);
+         const struct radv_shader *task_shader =
+            radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_TASK);
 
          if (task_shader) {
             /* PKT3_DISPATCH_TASKMESH_GFX */
@@ -383,10 +391,12 @@ radv_get_sequence_size_graphics(const struct radv_indirect_command_layout *layou
          }
       } else {
          if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_DRAW_MESH)) {
-            const struct radv_shader *task_shader = radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_TASK);
+            const struct radv_shader *task_shader =
+               radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_TASK);
 
             if (task_shader) {
-               const struct radv_userdata_info *xyz_loc = radv_get_user_sgpr_info(task_shader, AC_UD_CS_GRID_SIZE);
+               const struct radv_userdata_info *xyz_loc =
+                  radv_get_user_sgpr_info(task_shader, AC_UD_CS_GRID_SIZE);
                const struct radv_userdata_info *draw_id_loc =
                   radv_get_user_sgpr_info(task_shader, AC_UD_CS_TASK_DRAW_ID);
 
@@ -423,8 +433,8 @@ radv_get_sequence_size_graphics(const struct radv_indirect_command_layout *layou
 }
 
 static void
-radv_get_sequence_size_rt(const struct radv_indirect_command_layout *layout, const void *pNext, uint32_t *cmd_size,
-                          uint32_t *upload_size)
+radv_get_sequence_size_rt(const struct radv_indirect_command_layout *layout, const void *pNext,
+                          uint32_t *cmd_size, uint32_t *upload_size)
 {
    const struct radv_device *device = container_of(layout->vk.base.device, struct radv_device, vk);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -438,7 +448,8 @@ radv_get_sequence_size_rt(const struct radv_indirect_command_layout *layout, con
    /* dispatch */
    *cmd_size += 5 * 4;
 
-   const struct radv_userdata_info *cs_grid_size_loc = radv_get_user_sgpr_info(rt_prolog, AC_UD_CS_GRID_SIZE);
+   const struct radv_userdata_info *cs_grid_size_loc =
+      radv_get_user_sgpr_info(rt_prolog, AC_UD_CS_GRID_SIZE);
    if (cs_grid_size_loc->sgpr_idx != -1) {
       if (pdev->load_grid_size_from_user_sgpr) {
          /* PKT3_LOAD_SH_REG_INDEX */
@@ -470,13 +481,15 @@ radv_get_sequence_size_rt(const struct radv_indirect_command_layout *layout, con
 }
 
 static void
-radv_get_sequence_size(const struct radv_indirect_command_layout *layout, const struct radv_indirect_execution_set *ies,
-                       const void *pNext, uint32_t *cmd_size, uint32_t *ace_cmd_size, uint32_t *upload_size)
+radv_get_sequence_size(const struct radv_indirect_command_layout *layout,
+                       const struct radv_indirect_execution_set *ies, const void *pNext,
+                       uint32_t *cmd_size, uint32_t *ace_cmd_size, uint32_t *upload_size)
 {
    const struct radv_device *device = container_of(layout->vk.base.device, struct radv_device, vk);
    const VkGeneratedCommandsPipelineInfoEXT *pipeline_info =
       vk_find_struct_const(pNext, GENERATED_COMMANDS_PIPELINE_INFO_EXT);
-   const VkGeneratedCommandsShaderInfoEXT *eso_info = vk_find_struct_const(pNext, GENERATED_COMMANDS_SHADER_INFO_EXT);
+   const VkGeneratedCommandsShaderInfoEXT *eso_info =
+      vk_find_struct_const(pNext, GENERATED_COMMANDS_SHADER_INFO_EXT);
 
    *cmd_size = 0;
    *ace_cmd_size = 0;
@@ -509,7 +522,8 @@ radv_get_sequence_size(const struct radv_indirect_command_layout *layout, const 
 
             if (inline_sgpr) {
                /* One PKT3_SET_SH_REG writing all inline push constants. */
-               const uint32_t inline_pc_size = (3 * util_bitcount64(layout->push_constant_mask)) * 4;
+               const uint32_t inline_pc_size =
+                  (3 * util_bitcount64(layout->push_constant_mask)) * 4;
 
                if (s == MESA_SHADER_TASK) {
                   *ace_cmd_size += inline_pc_size;
@@ -565,9 +579,10 @@ struct dgc_cmdbuf_layout {
 };
 
 static void
-get_dgc_cmdbuf_layout(const struct radv_device *device, const struct radv_indirect_command_layout *dgc_layout,
-                      const struct radv_indirect_execution_set *ies, const void *pNext, uint32_t sequences_count,
-                      bool use_preamble, struct dgc_cmdbuf_layout *layout)
+get_dgc_cmdbuf_layout(const struct radv_device *device,
+                      const struct radv_indirect_command_layout *dgc_layout,
+                      const struct radv_indirect_execution_set *ies, const void *pNext,
+                      uint32_t sequences_count, bool use_preamble, struct dgc_cmdbuf_layout *layout)
 {
    uint32_t offset = 0;
 
@@ -579,10 +594,14 @@ get_dgc_cmdbuf_layout(const struct radv_device *device, const struct radv_indire
    layout->use_ib_chaining = radv_dgc_use_ib_chaining(sequences_count);
    if (layout->use_ib_chaining) {
       layout->main_cmd_stride = radv_align_cmdbuf(
-         device, radv_pad_cmdbuf(device, layout->main_cmd_stride + PKT3_INDIRECT_BUFFER_BYTES, AMD_IP_GFX), AMD_IP_GFX);
+         device,
+         radv_pad_cmdbuf(device, layout->main_cmd_stride + PKT3_INDIRECT_BUFFER_BYTES, AMD_IP_GFX),
+         AMD_IP_GFX);
 
       layout->ace_cmd_stride = radv_align_cmdbuf(
-         device, radv_pad_cmdbuf(device, layout->ace_cmd_stride + PKT3_INDIRECT_BUFFER_BYTES, AMD_IP_COMPUTE),
+         device,
+         radv_pad_cmdbuf(device, layout->ace_cmd_stride + PKT3_INDIRECT_BUFFER_BYTES,
+                         AMD_IP_COMPUTE),
          AMD_IP_COMPUTE);
    }
 
@@ -592,10 +611,11 @@ get_dgc_cmdbuf_layout(const struct radv_device *device, const struct radv_indire
       layout->ace_preamble_size = radv_dgc_preamble_cmdbuf_size(device, AMD_IP_COMPUTE);
    }
 
-   layout->main_size =
-      radv_pad_cmdbuf(device, (layout->main_cmd_stride * sequences_count) + PKT3_INDIRECT_BUFFER_BYTES, AMD_IP_GFX);
-   layout->ace_size =
-      radv_pad_cmdbuf(device, (layout->ace_cmd_stride * sequences_count) + PKT3_INDIRECT_BUFFER_BYTES, AMD_IP_COMPUTE);
+   layout->main_size = radv_pad_cmdbuf(
+      device, (layout->main_cmd_stride * sequences_count) + PKT3_INDIRECT_BUFFER_BYTES, AMD_IP_GFX);
+   layout->ace_size = radv_pad_cmdbuf(
+      device, (layout->ace_cmd_stride * sequences_count) + PKT3_INDIRECT_BUFFER_BYTES,
+      AMD_IP_COMPUTE);
    layout->upload_size = layout->upload_stride * sequences_count;
 
    /* Main */
@@ -639,54 +659,63 @@ get_dgc_cmdbuf_layout(const struct radv_device *device, const struct radv_indire
 }
 
 static uint32_t
-radv_get_indirect_cmdbuf_size(const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo, enum amd_ip_type ip_type)
+radv_get_indirect_cmdbuf_size(const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo,
+                              enum amd_ip_type ip_type)
 {
-   VK_FROM_HANDLE(radv_indirect_command_layout, layout, pGeneratedCommandsInfo->indirectCommandsLayout);
+   VK_FROM_HANDLE(radv_indirect_command_layout, layout,
+                  pGeneratedCommandsInfo->indirectCommandsLayout);
    VK_FROM_HANDLE(radv_indirect_execution_set, ies, pGeneratedCommandsInfo->indirectExecutionSet);
    const struct radv_device *device = container_of(layout->vk.base.device, struct radv_device, vk);
    const bool use_preamble = radv_dgc_use_preamble(pGeneratedCommandsInfo);
    const uint32_t sequences_count = pGeneratedCommandsInfo->maxSequenceCount;
    struct dgc_cmdbuf_layout cmdbuf_layout;
 
-   get_dgc_cmdbuf_layout(device, layout, ies, pGeneratedCommandsInfo->pNext, sequences_count, use_preamble,
-                         &cmdbuf_layout);
+   get_dgc_cmdbuf_layout(device, layout, ies, pGeneratedCommandsInfo->pNext, sequences_count,
+                         use_preamble, &cmdbuf_layout);
 
    if (use_preamble)
-      return ip_type == AMD_IP_GFX ? cmdbuf_layout.main_preamble_size : cmdbuf_layout.ace_preamble_size;
+      return ip_type == AMD_IP_GFX ? cmdbuf_layout.main_preamble_size
+                                   : cmdbuf_layout.ace_preamble_size;
 
    return ip_type == AMD_IP_GFX ? cmdbuf_layout.main_size : cmdbuf_layout.ace_size;
 }
 
 static uint32_t
-radv_get_indirect_cmdbuf_offset(const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo, enum amd_ip_type ip_type)
+radv_get_indirect_cmdbuf_offset(const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo,
+                                enum amd_ip_type ip_type)
 {
-   VK_FROM_HANDLE(radv_indirect_command_layout, layout, pGeneratedCommandsInfo->indirectCommandsLayout);
+   VK_FROM_HANDLE(radv_indirect_command_layout, layout,
+                  pGeneratedCommandsInfo->indirectCommandsLayout);
    VK_FROM_HANDLE(radv_indirect_execution_set, ies, pGeneratedCommandsInfo->indirectExecutionSet);
    const struct radv_device *device = container_of(layout->vk.base.device, struct radv_device, vk);
    const bool use_preamble = radv_dgc_use_preamble(pGeneratedCommandsInfo);
    const uint32_t sequences_count = pGeneratedCommandsInfo->maxSequenceCount;
    struct dgc_cmdbuf_layout cmdbuf_layout;
 
-   get_dgc_cmdbuf_layout(device, layout, ies, pGeneratedCommandsInfo->pNext, sequences_count, use_preamble,
-                         &cmdbuf_layout);
+   get_dgc_cmdbuf_layout(device, layout, ies, pGeneratedCommandsInfo->pNext, sequences_count,
+                         use_preamble, &cmdbuf_layout);
 
-   return ip_type == AMD_IP_GFX ? cmdbuf_layout.main_preamble_offset : cmdbuf_layout.ace_preamble_offset;
+   return ip_type == AMD_IP_GFX ? cmdbuf_layout.main_preamble_offset
+                                : cmdbuf_layout.ace_preamble_offset;
 }
 
 static uint32_t
-radv_get_indirect_trailer_offset(const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo, enum amd_ip_type ip_type)
+radv_get_indirect_trailer_offset(const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo,
+                                 enum amd_ip_type ip_type)
 {
-   VK_FROM_HANDLE(radv_indirect_command_layout, layout, pGeneratedCommandsInfo->indirectCommandsLayout);
+   VK_FROM_HANDLE(radv_indirect_command_layout, layout,
+                  pGeneratedCommandsInfo->indirectCommandsLayout);
    VK_FROM_HANDLE(radv_indirect_execution_set, ies, pGeneratedCommandsInfo->indirectExecutionSet);
    const struct radv_device *device = container_of(layout->vk.base.device, struct radv_device, vk);
    const bool use_preamble = radv_dgc_use_preamble(pGeneratedCommandsInfo);
    const uint32_t sequences_count = pGeneratedCommandsInfo->maxSequenceCount;
    struct dgc_cmdbuf_layout cmdbuf_layout;
 
-   get_dgc_cmdbuf_layout(device, layout, ies, pGeneratedCommandsInfo->pNext, sequences_count, use_preamble,
-                         &cmdbuf_layout);
+   get_dgc_cmdbuf_layout(device, layout, ies, pGeneratedCommandsInfo->pNext, sequences_count,
+                         use_preamble, &cmdbuf_layout);
 
-   const uint32_t offset = ip_type == AMD_IP_GFX ? cmdbuf_layout.main_trailer_offset : cmdbuf_layout.ace_trailer_offset;
+   const uint32_t offset =
+      ip_type == AMD_IP_GFX ? cmdbuf_layout.main_trailer_offset : cmdbuf_layout.ace_trailer_offset;
 
    return offset + radv_dgc_trailer_cmdbuf_size(device, ip_type) - PKT3_INDIRECT_BUFFER_BYTES;
 }
@@ -822,8 +851,11 @@ dgc_emit(struct dgc_cmdbuf *cs, unsigned count, nir_def **values)
       nir_def *offset = nir_load_var(b, cs->offset);
       nir_def *store_val = nir_vec(b, values + i, MIN2(count - i, 4));
       assert(store_val->bit_size >= 32);
-      nir_store_global(b, store_val, nir_iadd(b, cs->va, nir_u2u64(b, offset)), .access = ACCESS_NON_READABLE);
-      nir_store_var(b, cs->offset, nir_iadd_imm(b, offset, store_val->num_components * store_val->bit_size / 8), 0x1);
+      nir_store_global(b, store_val, nir_iadd(b, cs->va, nir_u2u64(b, offset)),
+                       .access = ACCESS_NON_READABLE);
+      nir_store_var(b, cs->offset,
+                    nir_iadd_imm(b, offset, store_val->num_components * store_val->bit_size / 8),
+                    0x1);
    }
 }
 
@@ -833,28 +865,34 @@ dgc_upload(struct dgc_cmdbuf *cs, nir_def *data)
    nir_builder *b = cs->b;
 
    nir_def *upload_offset = nir_load_var(b, cs->upload_offset);
-   nir_store_global(b, data, nir_iadd(b, cs->va, nir_u2u64(b, upload_offset)), .access = ACCESS_NON_READABLE);
-   nir_store_var(b, cs->upload_offset, nir_iadd_imm(b, upload_offset, data->num_components * data->bit_size / 8), 0x1);
+   nir_store_global(b, data, nir_iadd(b, cs->va, nir_u2u64(b, upload_offset)),
+                    .access = ACCESS_NON_READABLE);
+   nir_store_var(b, cs->upload_offset,
+                 nir_iadd_imm(b, upload_offset, data->num_components * data->bit_size / 8), 0x1);
 }
 
-#define load_param32(b, field)                                                                                         \
-   nir_load_push_constant((b), 1, 32, nir_imm_int((b), 0), .base = offsetof(struct radv_dgc_params, field), .range = 4)
+#define load_param32(b, field)                                                                     \
+   nir_load_push_constant((b), 1, 32, nir_imm_int((b), 0),                                         \
+                          .base = offsetof(struct radv_dgc_params, field), .range = 4)
 
-#define load_param16(b, field)                                                                                         \
-   nir_ubfe_imm((b),                                                                                                   \
-                nir_load_push_constant((b), 1, 32, nir_imm_int((b), 0),                                                \
-                                       .base = (offsetof(struct radv_dgc_params, field) & ~3), .range = 4),            \
-                (offsetof(struct radv_dgc_params, field) & 2) * 8, 16)
+#define load_param16(b, field)                                                                     \
+   nir_ubfe_imm(                                                                                   \
+      (b),                                                                                         \
+      nir_load_push_constant((b), 1, 32, nir_imm_int((b), 0),                                      \
+                             .base = (offsetof(struct radv_dgc_params, field) & ~3), .range = 4),  \
+      (offsetof(struct radv_dgc_params, field) & 2) * 8, 16)
 
-#define load_param8(b, field)                                                                                          \
-   nir_ubfe_imm((b),                                                                                                   \
-                nir_load_push_constant((b), 1, 32, nir_imm_int((b), 0),                                                \
-                                       .base = (offsetof(struct radv_dgc_params, field) & ~3), .range = 4),            \
-                (offsetof(struct radv_dgc_params, field) & 3) * 8, 8)
+#define load_param8(b, field)                                                                      \
+   nir_ubfe_imm(                                                                                   \
+      (b),                                                                                         \
+      nir_load_push_constant((b), 1, 32, nir_imm_int((b), 0),                                      \
+                             .base = (offsetof(struct radv_dgc_params, field) & ~3), .range = 4),  \
+      (offsetof(struct radv_dgc_params, field) & 3) * 8, 8)
 
-#define load_param64(b, field)                                                                                         \
-   nir_pack_64_2x32((b), nir_load_push_constant((b), 2, 32, nir_imm_int((b), 0),                                       \
-                                                .base = offsetof(struct radv_dgc_params, field), .range = 8))
+#define load_param64(b, field)                                                                     \
+   nir_pack_64_2x32(                                                                               \
+      (b), nir_load_push_constant((b), 2, 32, nir_imm_int((b), 0),                                 \
+                                  .base = offsetof(struct radv_dgc_params, field), .range = 8))
 
 static nir_def *
 dgc_load_ies_va(struct dgc_cmdbuf *cs, nir_def *stream_addr)
@@ -863,8 +901,8 @@ dgc_load_ies_va(struct dgc_cmdbuf *cs, nir_def *stream_addr)
    nir_builder *b = cs->b;
 
    nir_def *offset = nir_imm_int(b, layout->vk.ies_src_offset_B);
-   nir_def *ies_index =
-      nir_load_global(b, 1, 32, nir_iadd(b, stream_addr, nir_u2u64(b, offset)), .access = ACCESS_NON_WRITEABLE);
+   nir_def *ies_index = nir_load_global(b, 1, 32, nir_iadd(b, stream_addr, nir_u2u64(b, offset)),
+                                        .access = ACCESS_NON_WRITEABLE);
    nir_def *ies_stride = load_param32(b, ies_stride);
    nir_def *ies_offset = nir_imul(b, ies_index, ies_stride);
 
@@ -887,9 +925,9 @@ dgc_load_shader_metadata(struct dgc_cmdbuf *cs, uint32_t bitsize, uint32_t field
    return nir_load_global(b, 1, bitsize, nir_iadd_imm(b, va, field_offset), .align_mul = 4);
 }
 
-#define load_shader_metadata32(cs, field)                                                                              \
+#define load_shader_metadata32(cs, field)                                                          \
    dgc_load_shader_metadata(cs, 32, offsetof(struct radv_compute_shader_metadata, field))
-#define load_shader_metadata64(cs, field)                                                                              \
+#define load_shader_metadata64(cs, field)                                                          \
    dgc_load_shader_metadata(cs, 64, offsetof(struct radv_compute_shader_metadata, field))
 
 static nir_def *
@@ -903,24 +941,26 @@ dgc_load_vbo_metadata(struct dgc_cmdbuf *cs, uint32_t bitsize, nir_def *idx, uin
    return nir_load_global(b, 1, bitsize, nir_iadd(b, va, nir_u2u64(b, offset)), .align_mul = 4);
 }
 
-#define load_vbo_metadata32(cs, idx, field) dgc_load_vbo_metadata(cs, 32, idx, offsetof(struct radv_vbo_info, field))
-#define load_vbo_metadata64(cs, idx, field) dgc_load_vbo_metadata(cs, 64, idx, offsetof(struct radv_vbo_info, field))
-#define load_vbo_offset(cs, idx)            dgc_load_vbo_metadata(cs, 32, idx, sizeof(struct radv_vbo_info))
+#define load_vbo_metadata32(cs, idx, field)                                                        \
+   dgc_load_vbo_metadata(cs, 32, idx, offsetof(struct radv_vbo_info, field))
+#define load_vbo_metadata64(cs, idx, field)                                                        \
+   dgc_load_vbo_metadata(cs, 64, idx, offsetof(struct radv_vbo_info, field))
+#define load_vbo_offset(cs, idx) dgc_load_vbo_metadata(cs, 32, idx, sizeof(struct radv_vbo_info))
 
 /* DGC cs emit macros */
-#define dgc_cs_begin(cs)                                                                                               \
-   struct dgc_cmdbuf *__cs = (cs);                                                                                     \
-   nir_def *__dwords[32];                                                                                              \
+#define dgc_cs_begin(cs)                                                                           \
+   struct dgc_cmdbuf *__cs = (cs);                                                                 \
+   nir_def *__dwords[32];                                                                          \
    unsigned __num_dw = 0;
 
-#define dgc_cs_emit(value)                                                                                             \
-   assert(__num_dw < ARRAY_SIZE(__dwords));                                                                            \
+#define dgc_cs_emit(value)                                                                         \
+   assert(__num_dw < ARRAY_SIZE(__dwords));                                                        \
    __dwords[__num_dw++] = value;
 
 #define dgc_cs_emit_imm(value) dgc_cs_emit(nir_imm_int(__cs->b, value));
 
-#define dgc_cs_set_sh_reg_seq(reg, num)                                                                                \
-   dgc_cs_emit_imm(PKT3(PKT3_SET_SH_REG, num, 0));                                                                     \
+#define dgc_cs_set_sh_reg_seq(reg, num)                                                            \
+   dgc_cs_emit_imm(PKT3(PKT3_SET_SH_REG, num, 0));                                                 \
    dgc_cs_emit_imm((reg - SI_SH_REG_OFFSET) >> 2);
 
 #define dgc_cs_end() dgc_emit(__cs, __num_dw, __dwords);
@@ -929,7 +969,8 @@ static nir_def *
 nir_pkt3_base(nir_builder *b, unsigned op, nir_def *len, bool predicate)
 {
    len = nir_iand_imm(b, len, 0x3fff);
-   return nir_ior_imm(b, nir_ishl_imm(b, len, 16), PKT_TYPE_S(3) | PKT3_IT_OPCODE_S(op) | PKT3_PREDICATE(predicate));
+   return nir_ior_imm(b, nir_ishl_imm(b, len, 16),
+                      PKT_TYPE_S(3) | PKT3_IT_OPCODE_S(op) | PKT3_PREDICATE(predicate));
 }
 
 static nir_def *
@@ -952,7 +993,8 @@ dgc_emit_sqtt_userdata(struct dgc_cmdbuf *cs, nir_def *data)
       return;
 
    dgc_cs_begin(cs);
-   dgc_cs_emit(nir_pkt3_base(b, PKT3_SET_UCONFIG_REG, nir_imm_int(b, 1), pdev->info.gfx_level >= GFX10));
+   dgc_cs_emit(
+      nir_pkt3_base(b, PKT3_SET_UCONFIG_REG, nir_imm_int(b, 1), pdev->info.gfx_level >= GFX10));
    dgc_cs_emit_imm((R_030D08_SQ_THREAD_TRACE_USERDATA_2 - CIK_UCONFIG_REG_OFFSET) >> 2);
    dgc_cs_emit(data);
    dgc_cs_end();
@@ -971,7 +1013,8 @@ dgc_emit_sqtt_thread_trace_marker(struct dgc_cmdbuf *cs)
 }
 
 static void
-dgc_emit_sqtt_marker_event(struct dgc_cmdbuf *cs, nir_def *sequence_id, enum rgp_sqtt_marker_event_type event)
+dgc_emit_sqtt_marker_event(struct dgc_cmdbuf *cs, nir_def *sequence_id,
+                           enum rgp_sqtt_marker_event_type event)
 {
    struct rgp_sqtt_marker_event marker = {0};
    nir_builder *b = cs->b;
@@ -985,8 +1028,8 @@ dgc_emit_sqtt_marker_event(struct dgc_cmdbuf *cs, nir_def *sequence_id, enum rgp
 }
 
 static void
-dgc_emit_sqtt_marker_event_with_dims(struct dgc_cmdbuf *cs, nir_def *sequence_id, nir_def *x, nir_def *y, nir_def *z,
-                                     enum rgp_sqtt_marker_event_type event)
+dgc_emit_sqtt_marker_event_with_dims(struct dgc_cmdbuf *cs, nir_def *sequence_id, nir_def *x,
+                                     nir_def *y, nir_def *z, enum rgp_sqtt_marker_event_type event)
 {
    struct rgp_sqtt_marker_event_with_dims marker = {0};
    nir_builder *b = cs->b;
@@ -1004,7 +1047,8 @@ dgc_emit_sqtt_marker_event_with_dims(struct dgc_cmdbuf *cs, nir_def *sequence_id
 }
 
 static void
-dgc_emit_sqtt_begin_api_marker(struct dgc_cmdbuf *cs, enum rgp_sqtt_marker_general_api_type api_type)
+dgc_emit_sqtt_begin_api_marker(struct dgc_cmdbuf *cs,
+                               enum rgp_sqtt_marker_general_api_type api_type)
 {
    struct rgp_sqtt_marker_general_api marker = {0};
    nir_builder *b = cs->b;
@@ -1055,7 +1099,8 @@ dgc_emit_padding(struct dgc_cmdbuf *cs, nir_def *cmd_buf_offset, nir_def *size)
 
    nir_def *va = nir_iadd(b, cs->va, nir_u2u64(b, cmd_buf_offset));
 
-   nir_variable *offset = nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "offset");
+   nir_variable *offset =
+      nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "offset");
    nir_store_var(b, offset, nir_imm_int(b, 0), 0x1);
 
    nir_push_loop(b);
@@ -1071,7 +1116,8 @@ dgc_emit_padding(struct dgc_cmdbuf *cs, nir_def *cmd_buf_offset, nir_def *size)
       len = nir_iadd_imm(b, len, -2);
       nir_def *packet = nir_pkt3(b, PKT3_NOP, len);
 
-      nir_store_global(b, packet, nir_iadd(b, va, nir_u2u64(b, curr_offset)), .access = ACCESS_NON_READABLE);
+      nir_store_global(b, packet, nir_iadd(b, va, nir_u2u64(b, curr_offset)),
+                       .access = ACCESS_NON_READABLE);
 
       nir_store_var(b, offset, nir_iadd(b, curr_offset, packet_size), 0x1);
    }
@@ -1079,14 +1125,18 @@ dgc_emit_padding(struct dgc_cmdbuf *cs, nir_def *cmd_buf_offset, nir_def *size)
 }
 
 static nir_def *
-dgc_cmd_buf_size(nir_builder *b, nir_def *sequence_count, bool is_ace, const struct radv_device *device)
+dgc_cmd_buf_size(nir_builder *b, nir_def *sequence_count, bool is_ace,
+                 const struct radv_device *device)
 {
-   nir_def *cmd_buf_size = is_ace ? load_param32(b, ace_cmd_buf_size) : load_param32(b, cmd_buf_size);
-   nir_def *cmd_buf_stride = is_ace ? load_param32(b, ace_cmd_buf_stride) : load_param32(b, cmd_buf_stride);
+   nir_def *cmd_buf_size =
+      is_ace ? load_param32(b, ace_cmd_buf_size) : load_param32(b, cmd_buf_size);
+   nir_def *cmd_buf_stride =
+      is_ace ? load_param32(b, ace_cmd_buf_stride) : load_param32(b, cmd_buf_stride);
    const enum amd_ip_type ip_type = is_ace ? AMD_IP_COMPUTE : AMD_IP_GFX;
 
    nir_def *use_preamble = nir_ine_imm(b, load_param8(b, use_preamble), 0);
-   nir_def *size = nir_iadd_imm(b, nir_imul(b, cmd_buf_stride, sequence_count), PKT3_INDIRECT_BUFFER_BYTES);
+   nir_def *size =
+      nir_iadd_imm(b, nir_imul(b, cmd_buf_stride, sequence_count), PKT3_INDIRECT_BUFFER_BYTES);
    unsigned align_mask = radv_pad_cmdbuf(device, 1, ip_type) - 1;
 
    size = nir_iand_imm(b, nir_iadd_imm(b, size, align_mask), ~align_mask);
@@ -1098,12 +1148,14 @@ dgc_cmd_buf_size(nir_builder *b, nir_def *sequence_count, bool is_ace, const str
 }
 
 static void
-build_dgc_buffer_tail(struct dgc_cmdbuf *cs, nir_def *cmd_buf_offset, nir_def *cmd_buf_size, nir_def *cmd_buf_stride,
-                      nir_def *cmd_buf_trailer_offset, nir_def *sequence_count, unsigned trailer_size, bool is_ace)
+build_dgc_buffer_tail(struct dgc_cmdbuf *cs, nir_def *cmd_buf_offset, nir_def *cmd_buf_size,
+                      nir_def *cmd_buf_stride, nir_def *cmd_buf_trailer_offset,
+                      nir_def *sequence_count, unsigned trailer_size, bool is_ace)
 {
    nir_builder *b = cs->b;
 
-   nir_def *is_compute_queue = nir_ior_imm(b, nir_ieq_imm(b, load_param8(b, queue_family), RADV_QUEUE_COMPUTE), is_ace);
+   nir_def *is_compute_queue =
+      nir_ior_imm(b, nir_ieq_imm(b, load_param8(b, queue_family), RADV_QUEUE_COMPUTE), is_ace);
 
    nir_def *global_id = radv_meta_nir_get_global_ids(b, 1);
 
@@ -1115,15 +1167,17 @@ build_dgc_buffer_tail(struct dgc_cmdbuf *cs, nir_def *cmd_buf_offset, nir_def *c
        * trailer but this isn't needed on graphics because it's using IB2.
        */
       cmd_buf_size =
-         nir_bcsel(b, is_compute_queue, nir_iadd_imm(b, cmd_buf_size, -PKT3_INDIRECT_BUFFER_BYTES), cmd_buf_size);
+         nir_bcsel(b, is_compute_queue, nir_iadd_imm(b, cmd_buf_size, -PKT3_INDIRECT_BUFFER_BYTES),
+                   cmd_buf_size);
 
       dgc_emit_padding(cs, nir_iadd(b, cmd_buf_offset, cmd_buf_tail_start),
                        nir_isub(b, cmd_buf_size, cmd_buf_tail_start));
 
       nir_push_if(b, is_compute_queue);
       {
-         dgc_emit_indirect_buffer(cs, nir_iadd(b, cs->va, nir_u2u64(b, nir_iadd(b, cmd_buf_size, cmd_buf_offset))),
-                                  cmd_buf_trailer_offset, nir_imm_int(b, trailer_size));
+         dgc_emit_indirect_buffer(
+            cs, nir_iadd(b, cs->va, nir_u2u64(b, nir_iadd(b, cmd_buf_size, cmd_buf_offset))),
+            cmd_buf_trailer_offset, nir_imm_int(b, trailer_size));
       }
       nir_pop_if(b, NULL);
    }
@@ -1142,8 +1196,8 @@ build_dgc_buffer_tail_main(struct dgc_cmdbuf *cs, nir_def *sequence_count)
    nir_def *cmd_buf_trailer_offset = nir_imm_int(b, 0);
    unsigned trailer_size = radv_dgc_trailer_cmdbuf_size(device, AMD_IP_GFX) / 4;
 
-   build_dgc_buffer_tail(cs, cmd_buf_offset, cmd_buf_size, cmd_buf_stride, cmd_buf_trailer_offset, sequence_count,
-                         trailer_size, false);
+   build_dgc_buffer_tail(cs, cmd_buf_offset, cmd_buf_size, cmd_buf_stride, cmd_buf_trailer_offset,
+                         sequence_count, trailer_size, false);
 }
 
 static void
@@ -1158,8 +1212,8 @@ build_dgc_buffer_tail_ace(struct dgc_cmdbuf *cs, nir_def *sequence_count)
    nir_def *cmd_buf_trailer_offset = load_param32(b, ace_cmd_buf_trailer_offset);
    unsigned trailer_size = radv_dgc_trailer_cmdbuf_size(device, AMD_IP_COMPUTE) / 4;
 
-   build_dgc_buffer_tail(cs, cmd_buf_offset, cmd_buf_size, cmd_buf_stride, cmd_buf_trailer_offset, sequence_count,
-                         trailer_size, true);
+   build_dgc_buffer_tail(cs, cmd_buf_offset, cmd_buf_size, cmd_buf_stride, cmd_buf_trailer_offset,
+                         sequence_count, trailer_size, true);
 }
 
 static void
@@ -1184,7 +1238,8 @@ build_dgc_buffer_trailer(struct dgc_cmdbuf *cs, nir_def *cmd_buf_offset, unsigne
          nir_imm_int(b, PKT3_NOP_PAD),
       };
 
-      nir_store_global(b, nir_vec(b, nop_packets, 4), nir_iadd_imm(b, va, pad_size), .access = ACCESS_NON_READABLE);
+      nir_store_global(b, nir_vec(b, nop_packets, 4), nir_iadd_imm(b, va, pad_size),
+                       .access = ACCESS_NON_READABLE);
    }
    nir_pop_if(b, NULL);
 }
@@ -1214,8 +1269,9 @@ build_dgc_buffer_trailer_ace(struct dgc_cmdbuf *cs)
 }
 
 static void
-build_dgc_buffer_preamble(struct dgc_cmdbuf *cs, nir_def *cmd_buf_preamble_offset, nir_def *cmd_buf_exec_size,
-                          nir_def *cmd_buf_main_offset, unsigned preamble_size)
+build_dgc_buffer_preamble(struct dgc_cmdbuf *cs, nir_def *cmd_buf_preamble_offset,
+                          nir_def *cmd_buf_exec_size, nir_def *cmd_buf_main_offset,
+                          unsigned preamble_size)
 {
    nir_builder *b = cs->b;
 
@@ -1247,7 +1303,8 @@ dgc_cmd_buf_exec_size(struct dgc_cmdbuf *cs, nir_def *sequence_count, bool is_ac
    nir_def *use_ib_chaining = nir_ine_imm(b, load_param8(b, use_ib_chaining), 0);
    unsigned tail_size = radv_pad_cmdbuf(device, PKT3_INDIRECT_BUFFER_BYTES, ip_type);
 
-   nir_def *cmd_buf_stride = is_ace ? load_param32(b, ace_cmd_buf_stride) : load_param32(b, cmd_buf_stride);
+   nir_def *cmd_buf_stride =
+      is_ace ? load_param32(b, ace_cmd_buf_stride) : load_param32(b, cmd_buf_stride);
 
    /* When IB chaining is used, the cmdbuf execution size is either:
     * - the size of the tail (ie. padding + "jump to trailer" IB on compute queue) when the number
@@ -1256,9 +1313,10 @@ dgc_cmd_buf_exec_size(struct dgc_cmdbuf *cs, nir_def *sequence_count, bool is_ac
     *
     * Otherwise, it's the whole cmdbuf size.
     */
-   return nir_bcsel(b, use_ib_chaining,
-                    nir_bcsel(b, nir_ieq_imm(b, sequence_count, 0), nir_imm_int(b, tail_size), cmd_buf_stride),
-                    dgc_cmd_buf_size(b, sequence_count, is_ace, device));
+   return nir_bcsel(
+      b, use_ib_chaining,
+      nir_bcsel(b, nir_ieq_imm(b, sequence_count, 0), nir_imm_int(b, tail_size), cmd_buf_stride),
+      dgc_cmd_buf_size(b, sequence_count, is_ace, device));
 }
 
 static void
@@ -1272,7 +1330,8 @@ build_dgc_buffer_preamble_main(struct dgc_cmdbuf *cs, nir_def *sequence_count)
    nir_def *cmd_buf_exec_size = dgc_cmd_buf_exec_size(cs, sequence_count, false);
    unsigned preamble_size = radv_dgc_preamble_cmdbuf_size(device, AMD_IP_GFX);
 
-   build_dgc_buffer_preamble(cs, cmd_buf_preamble_offset, cmd_buf_exec_size, cmd_buf_main_offset, preamble_size);
+   build_dgc_buffer_preamble(cs, cmd_buf_preamble_offset, cmd_buf_exec_size, cmd_buf_main_offset,
+                             preamble_size);
 }
 
 static void
@@ -1286,7 +1345,8 @@ build_dgc_buffer_preamble_ace(struct dgc_cmdbuf *cs, nir_def *sequence_count)
    nir_def *cmd_buf_exec_size = dgc_cmd_buf_exec_size(cs, sequence_count, true);
    unsigned preamble_size = radv_dgc_preamble_cmdbuf_size(device, AMD_IP_COMPUTE);
 
-   build_dgc_buffer_preamble(cs, cmd_buf_preamble_offset, cmd_buf_exec_size, cmd_buf_main_offset, preamble_size);
+   build_dgc_buffer_preamble(cs, cmd_buf_preamble_offset, cmd_buf_exec_size, cmd_buf_main_offset,
+                             preamble_size);
 }
 
 /**
@@ -1313,7 +1373,8 @@ dgc_gfx12_emit_hiz_wa(struct dgc_cmdbuf *cs)
 }
 
 static void
-dgc_emit_before_draw(struct dgc_cmdbuf *cs, nir_def *sequence_id, enum rgp_sqtt_marker_general_api_type api_type,
+dgc_emit_before_draw(struct dgc_cmdbuf *cs, nir_def *sequence_id,
+                     enum rgp_sqtt_marker_general_api_type api_type,
                      enum rgp_sqtt_marker_event_type event)
 {
    dgc_emit_sqtt_begin_api_marker(cs, api_type);
@@ -1329,7 +1390,8 @@ dgc_emit_after_draw(struct dgc_cmdbuf *cs, enum rgp_sqtt_marker_general_api_type
 }
 
 static void
-dgc_emit_userdata_vertex(struct dgc_cmdbuf *cs, nir_def *first_vertex, nir_def *first_instance, nir_def *drawid)
+dgc_emit_userdata_vertex(struct dgc_cmdbuf *cs, nir_def *first_vertex, nir_def *first_instance,
+                         nir_def *drawid)
 {
    nir_builder *b = cs->b;
 
@@ -1348,8 +1410,10 @@ dgc_emit_userdata_vertex(struct dgc_cmdbuf *cs, nir_def *first_vertex, nir_def *
    dgc_cs_emit(nir_iand_imm(b, vtx_base_sgpr, 0x3FFF));
    dgc_cs_emit(first_vertex);
    dgc_cs_emit(nir_bcsel(b, nir_ior(b, has_drawid, has_baseinstance),
-                         nir_bcsel(b, has_baseinstance, first_instance, drawid), nir_imm_int(b, PKT3_NOP_PAD)));
-   dgc_cs_emit(nir_bcsel(b, nir_iand(b, has_drawid, has_baseinstance), drawid, nir_imm_int(b, PKT3_NOP_PAD)));
+                         nir_bcsel(b, has_baseinstance, first_instance, drawid),
+                         nir_imm_int(b, PKT3_NOP_PAD)));
+   dgc_cs_emit(nir_bcsel(b, nir_iand(b, has_drawid, has_baseinstance), drawid,
+                         nir_imm_int(b, PKT3_NOP_PAD)));
    dgc_cs_end();
 }
 
@@ -1434,7 +1498,8 @@ dgc_emit_pkt3_draw_indirect(struct dgc_cmdbuf *cs, nir_def *has_drawid, bool ind
       dgc_cs_emit_imm(0);
       dgc_cs_emit(vertex_offset_reg);
       dgc_cs_emit(nir_bcsel(b, has_baseinstance, start_instance_reg, nir_imm_int(b, 0)));
-      dgc_cs_emit(nir_ior_imm(b, nir_ior(b, draw_id_reg, nir_imm_int(b, S_2C4_DRAW_INDEX_ENABLE(1))),
+      dgc_cs_emit(nir_ior_imm(b,
+                              nir_ior(b, draw_id_reg, nir_imm_int(b, S_2C4_DRAW_INDEX_ENABLE(1))),
                               S_2C4_THREAD_TRACE_MARKER_ENABLE(sqtt_en)));
       dgc_cs_emit_imm(1); /* draw count */
       dgc_cs_emit_imm(0); /* count va low */
@@ -1459,7 +1524,8 @@ dgc_emit_pkt3_draw_indirect(struct dgc_cmdbuf *cs, nir_def *has_drawid, bool ind
 }
 
 static void
-dgc_emit_draw_indirect(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id, bool indexed)
+dgc_emit_draw_indirect(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id,
+                       bool indexed)
 {
    const struct radv_indirect_command_layout *layout = cs->layout;
    nir_builder *b = cs->b;
@@ -1491,8 +1557,9 @@ dgc_emit_draw(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id)
    const struct radv_indirect_command_layout *layout = cs->layout;
    nir_builder *b = cs->b;
 
-   nir_def *draw_data0 = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                         .access = ACCESS_NON_WRITEABLE);
+   nir_def *draw_data0 =
+      nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
+                      .access = ACCESS_NON_WRITEABLE);
    nir_def *vertex_count = nir_channel(b, draw_data0, 0);
    nir_def *instance_count = nir_channel(b, draw_data0, 1);
    nir_def *vertex_offset = nir_channel(b, draw_data0, 2);
@@ -1512,16 +1579,18 @@ dgc_emit_draw(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id)
 }
 
 static void
-dgc_emit_draw_indexed(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id, nir_def *max_index_count)
+dgc_emit_draw_indexed(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id,
+                      nir_def *max_index_count)
 {
    const struct radv_indirect_command_layout *layout = cs->layout;
    nir_builder *b = cs->b;
 
-   nir_def *draw_data0 = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                         .access = ACCESS_NON_WRITEABLE);
-   nir_def *draw_data1 =
-      nir_load_global(b, 1, 32, nir_iadd_imm(b, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B), 16),
+   nir_def *draw_data0 =
+      nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
                       .access = ACCESS_NON_WRITEABLE);
+   nir_def *draw_data1 = nir_load_global(
+      b, 1, 32, nir_iadd_imm(b, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B), 16),
+      .access = ACCESS_NON_WRITEABLE);
    nir_def *index_count = nir_channel(b, draw_data0, 0);
    nir_def *instance_count = nir_channel(b, draw_data0, 1);
    nir_def *first_index = nir_channel(b, draw_data0, 2);
@@ -1542,7 +1611,8 @@ dgc_emit_draw_indexed(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequ
 }
 
 static void
-dgc_emit_draw_with_count(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id, bool indexed)
+dgc_emit_draw_with_count(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id,
+                         bool indexed)
 {
    const struct radv_device *device = cs->dev;
    const struct radv_indirect_command_layout *layout = cs->layout;
@@ -1553,8 +1623,9 @@ dgc_emit_draw_with_count(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *s
    nir_def *has_drawid = nir_test_mask(b, vtx_base_sgpr, DGC_USES_DRAWID);
    nir_def *has_baseinstance = nir_test_mask(b, vtx_base_sgpr, DGC_USES_BASEINSTANCE);
 
-   nir_def *draw_data = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                        .access = ACCESS_NON_WRITEABLE);
+   nir_def *draw_data =
+      nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
+                      .access = ACCESS_NON_WRITEABLE);
    nir_def *va = nir_pack_64_2x32(b, nir_channels(b, draw_data, 0x3));
    nir_def *stride = nir_channel(b, draw_data, 2);
    nir_def *draw_count = nir_umin(b, load_param32(b, max_draw_count), nir_channel(b, draw_data, 3));
@@ -1566,16 +1637,20 @@ dgc_emit_draw_with_count(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *s
       nir_bcsel(b, has_baseinstance, nir_iadd_imm(b, vertex_offset_reg, 1), nir_imm_int(b, 0));
    nir_def *draw_id_offset = nir_bcsel(b, has_baseinstance, nir_imm_int(b, 2), nir_imm_int(b, 1));
    nir_def *draw_id_reg = nir_bcsel(
-      b, has_drawid, nir_ior_imm(b, nir_iadd(b, vertex_offset_reg, draw_id_offset), S_2C4_DRAW_INDEX_ENABLE(1)),
+      b, has_drawid,
+      nir_ior_imm(b, nir_iadd(b, vertex_offset_reg, draw_id_offset), S_2C4_DRAW_INDEX_ENABLE(1)),
       nir_imm_int(b, 0));
 
-   nir_def *di_src_sel = nir_imm_int(b, indexed ? V_0287F0_DI_SRC_SEL_DMA : V_0287F0_DI_SRC_SEL_AUTO_INDEX);
+   nir_def *di_src_sel =
+      nir_imm_int(b, indexed ? V_0287F0_DI_SRC_SEL_DMA : V_0287F0_DI_SRC_SEL_AUTO_INDEX);
 
-   dgc_emit_before_draw(cs, sequence_id, indexed ? ApiCmdDrawIndexedIndirectCount : ApiCmdDrawIndirectCount,
+   dgc_emit_before_draw(cs, sequence_id,
+                        indexed ? ApiCmdDrawIndexedIndirectCount : ApiCmdDrawIndirectCount,
                         indexed ? EventCmdDrawIndexedIndirectCount : EventCmdDrawIndirectCount);
 
    dgc_cs_begin(cs);
-   dgc_cs_emit_imm(PKT3(indexed ? PKT3_DRAW_INDEX_INDIRECT_MULTI : PKT3_DRAW_INDIRECT_MULTI, 8, false));
+   dgc_cs_emit_imm(
+      PKT3(indexed ? PKT3_DRAW_INDEX_INDIRECT_MULTI : PKT3_DRAW_INDIRECT_MULTI, 8, false));
    dgc_cs_emit_imm(0);
    dgc_cs_emit(vertex_offset_reg);
    dgc_cs_emit(start_instance_reg);
@@ -1588,7 +1663,8 @@ dgc_emit_draw_with_count(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *s
    dgc_cs_end();
 
    dgc_gfx12_emit_hiz_wa(cs);
-   dgc_emit_sqtt_end_api_marker(cs, indexed ? ApiCmdDrawIndexedIndirectCount : ApiCmdDrawIndirectCount);
+   dgc_emit_sqtt_end_api_marker(cs,
+                                indexed ? ApiCmdDrawIndexedIndirectCount : ApiCmdDrawIndirectCount);
 }
 
 /**
@@ -1601,31 +1677,36 @@ dgc_get_index_type(struct dgc_cmdbuf *cs, nir_def *user_index_type)
    nir_builder *b = cs->b;
 
    if (layout->vk.index_mode_is_dx) {
-      nir_def *index_type = nir_bcsel(b, nir_ieq_imm(b, user_index_type, 0x2a /* DXGI_FORMAT_R32_UINT */),
-                                      nir_imm_int(b, V_028A7C_VGT_INDEX_32), nir_imm_int(b, V_028A7C_VGT_INDEX_16));
+      nir_def *index_type =
+         nir_bcsel(b, nir_ieq_imm(b, user_index_type, 0x2a /* DXGI_FORMAT_R32_UINT */),
+                   nir_imm_int(b, V_028A7C_VGT_INDEX_32), nir_imm_int(b, V_028A7C_VGT_INDEX_16));
       return nir_bcsel(b, nir_ieq_imm(b, user_index_type, 0x3e /* DXGI_FORMAT_R8_UINT */),
                        nir_imm_int(b, V_028A7C_VGT_INDEX_8), index_type);
    } else {
-      nir_def *index_type = nir_bcsel(b, nir_ieq_imm(b, user_index_type, VK_INDEX_TYPE_UINT32),
-                                      nir_imm_int(b, V_028A7C_VGT_INDEX_32), nir_imm_int(b, V_028A7C_VGT_INDEX_16));
-      return nir_bcsel(b, nir_ieq_imm(b, user_index_type, VK_INDEX_TYPE_UINT8), nir_imm_int(b, V_028A7C_VGT_INDEX_8),
-                       index_type);
+      nir_def *index_type =
+         nir_bcsel(b, nir_ieq_imm(b, user_index_type, VK_INDEX_TYPE_UINT32),
+                   nir_imm_int(b, V_028A7C_VGT_INDEX_32), nir_imm_int(b, V_028A7C_VGT_INDEX_16));
+      return nir_bcsel(b, nir_ieq_imm(b, user_index_type, VK_INDEX_TYPE_UINT8),
+                       nir_imm_int(b, V_028A7C_VGT_INDEX_8), index_type);
    }
 }
 
 static void
-dgc_emit_index_buffer(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_variable *max_index_count_var)
+dgc_emit_index_buffer(struct dgc_cmdbuf *cs, nir_def *stream_addr,
+                      nir_variable *max_index_count_var)
 {
    const struct radv_indirect_command_layout *layout = cs->layout;
    const struct radv_device *device = cs->dev;
    const struct radv_physical_device *pdev = radv_device_physical(device);
    nir_builder *b = cs->b;
 
-   nir_def *data = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.index_src_offset_B),
-                                   .access = ACCESS_NON_WRITEABLE);
+   nir_def *data =
+      nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.index_src_offset_B),
+                      .access = ACCESS_NON_WRITEABLE);
 
    nir_def *index_type = dgc_get_index_type(cs, nir_channel(b, data, 3));
-   nir_def *index_size = nir_iand_imm(b, nir_ushr(b, nir_imm_int(b, 0x142), nir_imul_imm(b, index_type, 4)), 0xf);
+   nir_def *index_size =
+      nir_iand_imm(b, nir_ushr(b, nir_imm_int(b, 0x142), nir_imul_imm(b, index_type, 4)), 0xf);
 
    nir_def *max_index_count = nir_udiv(b, nir_channel(b, data, 2), index_size);
    nir_store_var(b, max_index_count_var, max_index_count, 0x1);
@@ -1637,7 +1718,8 @@ dgc_emit_index_buffer(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_variable 
 
    if (pdev->info.gfx_level >= GFX9) {
       unsigned opcode = PKT3_SET_UCONFIG_REG_INDEX;
-      if (pdev->info.gfx_level < GFX9 || (pdev->info.gfx_level == GFX9 && pdev->info.me_fw_version < 26))
+      if (pdev->info.gfx_level < GFX9 ||
+          (pdev->info.gfx_level == GFX9 && pdev->info.me_fw_version < 26))
          opcode = PKT3_SET_UCONFIG_REG;
       dgc_cs_emit_imm(PKT3(opcode, 1, 0));
       dgc_cs_emit_imm((R_03090C_VGT_INDEX_TYPE - CIK_UCONFIG_REG_OFFSET) >> 2 | (2u << 28));
@@ -1669,7 +1751,8 @@ dgc_get_push_constant_stages(struct dgc_cmdbuf *cs)
 
    if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_DISPATCH)) {
       nir_def *has_push_constant = nir_ine_imm(b, load_shader_metadata32(cs, push_const_sgpr), 0);
-      return nir_bcsel(b, has_push_constant, nir_imm_int(b, VK_SHADER_STAGE_COMPUTE_BIT), nir_imm_int(b, 0));
+      return nir_bcsel(b, has_push_constant, nir_imm_int(b, VK_SHADER_STAGE_COMPUTE_BIT),
+                       nir_imm_int(b, 0));
    } else {
       return load_param16(b, push_constant_stages);
    }
@@ -1686,7 +1769,8 @@ dgc_get_upload_sgpr(struct dgc_cmdbuf *cs, nir_def *param_offset, mesa_shader_st
       res = load_shader_metadata32(cs, push_const_sgpr);
    } else {
       nir_def *va = load_param64(b, params_addr);
-      res = nir_load_global(b, 1, 32, nir_iadd(b, va, nir_u2u64(b, nir_iadd_imm(b, param_offset, stage * 12))));
+      res = nir_load_global(
+         b, 1, 32, nir_iadd(b, va, nir_u2u64(b, nir_iadd_imm(b, param_offset, stage * 12))));
    }
 
    return nir_ubfe_imm(b, res, 0, 16);
@@ -1703,7 +1787,8 @@ dgc_get_inline_sgpr(struct dgc_cmdbuf *cs, nir_def *param_offset, mesa_shader_st
       res = load_shader_metadata32(cs, push_const_sgpr);
    } else {
       nir_def *va = load_param64(b, params_addr);
-      res = nir_load_global(b, 1, 32, nir_iadd(b, va, nir_u2u64(b, nir_iadd_imm(b, param_offset, stage * 12))));
+      res = nir_load_global(
+         b, 1, 32, nir_iadd(b, va, nir_u2u64(b, nir_iadd_imm(b, param_offset, stage * 12))));
    }
 
    return nir_ubfe_imm(b, res, 16, 16);
@@ -1719,8 +1804,8 @@ dgc_get_inline_mask(struct dgc_cmdbuf *cs, nir_def *param_offset, mesa_shader_st
       return load_shader_metadata64(cs, inline_push_const_mask);
    } else {
       nir_def *va = load_param64(b, params_addr);
-      nir_def *reg_info =
-         nir_load_global(b, 2, 32, nir_iadd(b, va, nir_u2u64(b, nir_iadd_imm(b, param_offset, stage * 12 + 4))));
+      nir_def *reg_info = nir_load_global(
+         b, 2, 32, nir_iadd(b, va, nir_u2u64(b, nir_iadd_imm(b, param_offset, stage * 12 + 4))));
       return nir_pack_64_2x32(b, nir_channels(b, reg_info, 0x3));
    }
 }
@@ -1752,7 +1837,9 @@ dgc_get_pc_params(struct dgc_cmdbuf *cs)
 
    uint32_t offset = 0;
    if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_DISPATCH)) {
-      offset = (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES)) ? 0 : sizeof(struct radv_compute_shader_metadata);
+      offset = (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES))
+                  ? 0
+                  : sizeof(struct radv_compute_shader_metadata);
    } else {
       if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_VB))
          offset = MAX_VBS * DGC_VBO_INFO_SIZE;
@@ -1798,7 +1885,8 @@ dgc_alloc_push_constant(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *se
       nir_def *data = nir_load_global(b, 1, 32, nir_iadd(b, va, nir_u2u64(b, pc_offset)));
 
       nir_def *offset = nir_iadd(b, upload_offset_pc, nir_imul_imm(b, cur_idx, 4));
-      nir_store_global(b, data, nir_iadd(b, cs->va, nir_u2u64(b, offset)), .access = ACCESS_NON_READABLE);
+      nir_store_global(b, data, nir_iadd(b, cs->va, nir_u2u64(b, offset)),
+                       .access = ACCESS_NON_READABLE);
 
       nir_store_var(b, idx, nir_iadd_imm(b, cur_idx, 1), 0x1);
    }
@@ -1811,16 +1899,19 @@ dgc_alloc_push_constant(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *se
       if (layout->sequence_index_mask & (1ull << i)) {
          data = sequence_id;
       } else {
-         data = nir_load_global(b, 1, 32, nir_iadd_imm(b, stream_addr, layout->push_constant_offsets[i]),
+         data = nir_load_global(b, 1, 32,
+                                nir_iadd_imm(b, stream_addr, layout->push_constant_offsets[i]),
                                 .access = ACCESS_NON_WRITEABLE);
       }
 
       nir_def *offset = nir_iadd_imm(b, upload_offset_pc, i * 4);
-      nir_store_global(b, data, nir_iadd(b, cs->va, nir_u2u64(b, offset)), .access = ACCESS_NON_READABLE);
+      nir_store_global(b, data, nir_iadd(b, cs->va, nir_u2u64(b, offset)),
+                       .access = ACCESS_NON_READABLE);
    }
 
    nir_def *pc_size = nir_imul_imm(b, load_param8(b, push_constant_size), 4);
-   nir_store_var(b, cs->upload_offset, nir_iadd(b, nir_load_var(b, cs->upload_offset), pc_size), 0x1);
+   nir_store_var(b, cs->upload_offset, nir_iadd(b, nir_load_var(b, cs->upload_offset), pc_size),
+                 0x1);
 }
 
 static void
@@ -1854,8 +1945,9 @@ dgc_emit_push_constant_for_stage(struct dgc_cmdbuf *cs, nir_def *stream_addr, ni
             if (layout->sequence_index_mask & (1ull << i)) {
                data = sequence_id;
             } else {
-               data = nir_load_global(b, 1, 32, nir_iadd_imm(b, stream_addr, layout->push_constant_offsets[i]),
-                                      .access = ACCESS_NON_WRITEABLE);
+               data = nir_load_global(
+                  b, 1, 32, nir_iadd_imm(b, stream_addr, layout->push_constant_offsets[i]),
+                  .access = ACCESS_NON_WRITEABLE);
             }
 
             /* Determine the inline push constant index by counting the number of bits prior to the
@@ -1876,7 +1968,8 @@ dgc_emit_push_constant_for_stage(struct dgc_cmdbuf *cs, nir_def *stream_addr, ni
 }
 
 static void
-dgc_emit_push_constant(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id, VkShaderStageFlags stages)
+dgc_emit_push_constant(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id,
+                       VkShaderStageFlags stages)
 {
    const struct dgc_pc_params params = dgc_get_pc_params(cs);
    nir_builder *b = cs->b;
@@ -1918,25 +2011,29 @@ dgc_get_rsrc3_vbo_desc(struct dgc_cmdbuf *cs, const struct dgc_vbo_info *vbo_inf
    const struct radv_physical_device *pdev = radv_device_physical(device);
    nir_builder *b = cs->b;
 
-   uint32_t rsrc_word3 = S_008F0C_DST_SEL_X(V_008F0C_SQ_SEL_X) | S_008F0C_DST_SEL_Y(V_008F0C_SQ_SEL_Y) |
-                         S_008F0C_DST_SEL_Z(V_008F0C_SQ_SEL_Z) | S_008F0C_DST_SEL_W(V_008F0C_SQ_SEL_W);
+   uint32_t rsrc_word3 =
+      S_008F0C_DST_SEL_X(V_008F0C_SQ_SEL_X) | S_008F0C_DST_SEL_Y(V_008F0C_SQ_SEL_Y) |
+      S_008F0C_DST_SEL_Z(V_008F0C_SQ_SEL_Z) | S_008F0C_DST_SEL_W(V_008F0C_SQ_SEL_W);
 
    if (pdev->info.gfx_level >= GFX10) {
       rsrc_word3 |= S_008F0C_FORMAT_GFX10(V_008F0C_GFX10_FORMAT_32_UINT) |
                     S_008F0C_RESOURCE_LEVEL(pdev->info.compiler_info.has_desc_resource_level);
    } else {
-      rsrc_word3 |=
-         S_008F0C_NUM_FORMAT(V_008F0C_BUF_NUM_FORMAT_UINT) | S_008F0C_DATA_FORMAT(V_008F0C_BUF_DATA_FORMAT_32);
+      rsrc_word3 |= S_008F0C_NUM_FORMAT(V_008F0C_BUF_NUM_FORMAT_UINT) |
+                    S_008F0C_DATA_FORMAT(V_008F0C_BUF_DATA_FORMAT_32);
    }
 
    nir_def *uses_dynamic_inputs = nir_ieq_imm(b, load_param8(b, dynamic_vs_input), 1);
-   nir_def *uses_non_trivial_format = nir_iand(b, uses_dynamic_inputs, nir_ine_imm(b, vbo_info->non_trivial_format, 0));
+   nir_def *uses_non_trivial_format =
+      nir_iand(b, uses_dynamic_inputs, nir_ine_imm(b, vbo_info->non_trivial_format, 0));
 
-   return nir_bcsel(b, uses_non_trivial_format, vbo_info->non_trivial_format, nir_imm_int(b, rsrc_word3));
+   return nir_bcsel(b, uses_non_trivial_format, vbo_info->non_trivial_format,
+                    nir_imm_int(b, rsrc_word3));
 }
 
 static void
-dgc_write_vertex_descriptor(struct dgc_cmdbuf *cs, const struct dgc_vbo_info *vbo_info, nir_variable *desc)
+dgc_write_vertex_descriptor(struct dgc_cmdbuf *cs, const struct dgc_vbo_info *vbo_info,
+                            nir_variable *desc)
 {
    const struct radv_device *device = cs->dev;
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -1945,10 +2042,12 @@ dgc_write_vertex_descriptor(struct dgc_cmdbuf *cs, const struct dgc_vbo_info *vb
    nir_def *stride = nir_u2u64(b, vbo_info->stride);
    nir_def *attrib_end = nir_u2u64(b, vbo_info->attrib_end);
 
-   nir_variable *num_records = nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint64_t_type(), "num_records");
+   nir_variable *num_records =
+      nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint64_t_type(), "num_records");
    nir_store_var(b, num_records, vbo_info->size, 0x1);
 
-   nir_def *use_per_attribute_vb_descs = nir_ieq_imm(b, load_param8(b, use_per_attribute_vb_descs), 1);
+   nir_def *use_per_attribute_vb_descs =
+      nir_ieq_imm(b, load_param8(b, use_per_attribute_vb_descs), 1);
    nir_push_if(b, use_per_attribute_vb_descs);
    {
       nir_push_if(b, nir_ult(b, nir_load_var(b, num_records), attrib_end));
@@ -1962,7 +2061,8 @@ dgc_write_vertex_descriptor(struct dgc_cmdbuf *cs, const struct dgc_vbo_info *vb
       }
       nir_push_else(b, NULL);
       {
-         nir_def *r = nir_iadd_imm(b, nir_udiv(b, nir_isub(b, nir_load_var(b, num_records), attrib_end), stride), 1);
+         nir_def *r = nir_iadd_imm(
+            b, nir_udiv(b, nir_isub(b, nir_load_var(b, num_records), attrib_end), stride), 1);
          nir_store_var(b, num_records, r, 0x1);
       }
       nir_pop_if(b, NULL);
@@ -1974,8 +2074,8 @@ dgc_write_vertex_descriptor(struct dgc_cmdbuf *cs, const struct dgc_vbo_info *vb
       else if (pdev->info.gfx_level != GFX8 && pdev->info.gfx_level < GFX13)
          convert_cond = nir_iand(b, convert_cond, nir_ieq_imm(b, vbo_info->stride, 0));
 
-      nir_def *new_records =
-         nir_iadd(b, nir_imul(b, nir_iadd_imm(b, nir_load_var(b, num_records), -1), stride), attrib_end);
+      nir_def *new_records = nir_iadd(
+         b, nir_imul(b, nir_iadd_imm(b, nir_load_var(b, num_records), -1), stride), attrib_end);
       new_records = nir_bcsel(b, convert_cond, new_records, nir_load_var(b, num_records));
       nir_store_var(b, num_records, new_records, 0x1);
    }
@@ -1994,8 +2094,9 @@ dgc_write_vertex_descriptor(struct dgc_cmdbuf *cs, const struct dgc_vbo_info *vb
 
    nir_def *rsrc_word3 = dgc_get_rsrc3_vbo_desc(cs, vbo_info);
    if (pdev->info.gfx_level >= GFX10 && pdev->info.gfx_level < GFX13) {
-      nir_def *oob_select = nir_bcsel(b, nir_ieq_imm(b, vbo_info->stride, 0), nir_imm_int(b, V_008F0C_OOB_SELECT_RAW),
-                                      nir_imm_int(b, V_008F0C_OOB_SELECT_STRUCTURED));
+      nir_def *oob_select =
+         nir_bcsel(b, nir_ieq_imm(b, vbo_info->stride, 0), nir_imm_int(b, V_008F0C_OOB_SELECT_RAW),
+                   nir_imm_int(b, V_008F0C_OOB_SELECT_STRUCTURED));
       rsrc_word3 = nir_iand_imm(b, rsrc_word3, C_008F0C_OOB_SELECT_GFX10);
       rsrc_word3 = nir_ior(b, rsrc_word3, nir_ishl_imm(b, oob_select, 28));
    }
@@ -2009,7 +2110,8 @@ dgc_write_vertex_descriptor(struct dgc_cmdbuf *cs, const struct dgc_vbo_info *vb
    if (pdev->info.gfx_level >= GFX13) {
       nir_def *num_records0 = nir_u2u32(b, nir_iand_imm(b, num_records_val, BITFIELD_MASK(7)));
       nir_def *num_records7 = nir_u2u32(b, nir_ushr_imm(b, num_records_val, 7));
-      nir_def *num_records39 = nir_u2u32(b, nir_iand_imm(b, nir_ushr_imm(b, num_records_val, 39), BITFIELD_MASK(6)));
+      nir_def *num_records39 =
+         nir_u2u32(b, nir_iand_imm(b, nir_ushr_imm(b, num_records_val, 39), BITFIELD_MASK(6)));
 
       new_vbo_data[1] = nir_ior(b, va_hi, nir_ishl_imm(b, num_records0, 25));
       new_vbo_data[2] = num_records7;
@@ -2026,18 +2128,21 @@ dgc_write_vertex_descriptor(struct dgc_cmdbuf *cs, const struct dgc_vbo_info *vb
     * num_records and stride are zero. This doesn't seem necessary on GFX8, GFX10 and
     * GFX10.3 but it doesn't hurt.
     */
-   nir_def *buf_va =
-      nir_iand_imm(b, nir_pack_64_2x32(b, nir_trim_vector(b, nir_load_var(b, desc), 2)), (1ull << 48) - 1ull);
-   nir_push_if(b, nir_ior(b, nir_ieq_imm(b, nir_load_var(b, num_records), 0), nir_ieq_imm(b, buf_va, 0)));
+   nir_def *buf_va = nir_iand_imm(
+      b, nir_pack_64_2x32(b, nir_trim_vector(b, nir_load_var(b, desc), 2)), (1ull << 48) - 1ull);
+   nir_push_if(
+      b, nir_ior(b, nir_ieq_imm(b, nir_load_var(b, num_records), 0), nir_ieq_imm(b, buf_va, 0)));
    {
       nir_def *has_dynamic_vs_input = nir_ieq_imm(b, load_param8(b, dynamic_vs_input), 1);
-      nir_def *use_nonzero_null_desc = nir_iand(b, has_dynamic_vs_input, nir_imm_bool(b, pdev->info.gfx_level < GFX13));
+      nir_def *use_nonzero_null_desc =
+         nir_iand(b, has_dynamic_vs_input, nir_imm_bool(b, pdev->info.gfx_level < GFX13));
 
       new_vbo_data[0] = nir_imm_int(b, 0);
-      new_vbo_data[1] = nir_bcsel(b, use_nonzero_null_desc, nir_imm_int(b, S_008F04_STRIDE(16)), nir_imm_int(b, 0));
+      new_vbo_data[1] = nir_bcsel(b, use_nonzero_null_desc, nir_imm_int(b, S_008F04_STRIDE(16)),
+                                  nir_imm_int(b, 0));
       new_vbo_data[2] = nir_imm_int(b, 0);
-      new_vbo_data[3] =
-         nir_bcsel(b, use_nonzero_null_desc, nir_channel(b, nir_load_var(b, desc), 3), nir_imm_int(b, 0));
+      new_vbo_data[3] = nir_bcsel(b, use_nonzero_null_desc,
+                                  nir_channel(b, nir_load_var(b, desc), 3), nir_imm_int(b, 0));
 
       nir_store_var(b, desc, nir_vec(b, new_vbo_data, 4), 0xf);
    }
@@ -2066,7 +2171,8 @@ dgc_emit_vertex_buffer(struct dgc_cmdbuf *cs, nir_def *stream_addr)
    }
    nir_pop_if(b, NULL);
 
-   nir_variable *vbo_idx = nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "vbo_idx");
+   nir_variable *vbo_idx =
+      nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "vbo_idx");
    nir_store_var(b, vbo_idx, nir_imm_int(b, 0), 0x1);
 
    nir_loop *loop = nir_push_loop(b);
@@ -2086,30 +2192,39 @@ dgc_emit_vertex_buffer(struct dgc_cmdbuf *cs, nir_def *stream_addr)
       nir_pop_if(b, NULL);
 
       if (pdev->info.gfx_level >= GFX13) {
-         /* Upload 4 format dwords before each group of 4 descriptors for GFX13 dynamic vertex input. */
-         nir_push_if(b, nir_iand(b, has_dynamic_vs_input, nir_ieq_imm(b, nir_iand_imm(b, cur_idx, 3), 0)));
+         /* Upload 4 format dwords before each group of 4 descriptors for GFX13 dynamic vertex
+          * input. */
+         nir_push_if(
+            b, nir_iand(b, has_dynamic_vs_input, nir_ieq_imm(b, nir_iand_imm(b, cur_idx, 3), 0)));
          {
             nir_def *format_data[4];
             for (unsigned i = 0; i < 4; i++)
-               format_data[i] = load_vbo_metadata32(cs, nir_iadd_imm(b, cur_idx, i), non_trivial_format);
+               format_data[i] =
+                  load_vbo_metadata32(cs, nir_iadd_imm(b, cur_idx, i), non_trivial_format);
             dgc_upload(cs, nir_vec(b, format_data, 4));
          }
          nir_pop_if(b, NULL);
       }
 
-      nir_variable *va_var = nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint64_t_type(), "va_var");
-      nir_variable *size_var = nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint64_t_type(), "size_var");
-      nir_variable *stride_var = nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "stride_var");
+      nir_variable *va_var =
+         nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint64_t_type(), "va_var");
+      nir_variable *size_var =
+         nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint64_t_type(), "size_var");
+      nir_variable *stride_var =
+         nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "stride_var");
 
       nir_def *binding = load_vbo_metadata32(cs, cur_idx, binding);
 
-      nir_def *vbo_override = nir_ine_imm(
-         b, nir_iand(b, nir_imm_int(b, layout->vk.vertex_bindings), nir_ishl(b, nir_imm_int(b, 1), binding)), 0);
+      nir_def *vbo_override = nir_ine_imm(b,
+                                          nir_iand(b, nir_imm_int(b, layout->vk.vertex_bindings),
+                                                   nir_ishl(b, nir_imm_int(b, 1), binding)),
+                                          0);
       nir_push_if(b, vbo_override);
       {
          nir_def *stream_offset = load_vbo_offset(cs, cur_idx);
-         nir_def *stream_data = nir_load_global(b, 4, 32, nir_iadd(b, stream_addr, nir_u2u64(b, stream_offset)),
-                                                .access = ACCESS_NON_WRITEABLE);
+         nir_def *stream_data =
+            nir_load_global(b, 4, 32, nir_iadd(b, stream_addr, nir_u2u64(b, stream_offset)),
+                            .access = ACCESS_NON_WRITEABLE);
 
          nir_def *va = nir_pack_64_2x32(b, nir_trim_vector(b, stream_data, 2));
          nir_def *size = nir_u2u64(b, nir_channel(b, stream_data, 2));
@@ -2133,8 +2248,9 @@ dgc_emit_vertex_buffer(struct dgc_cmdbuf *cs, nir_def *stream_addr)
       nir_def *attrib_format_size = load_vbo_metadata32(cs, cur_idx, attrib_format_size);
       nir_def *attrib_end = nir_iadd(b, attrib_offset, attrib_format_size);
 
-      nir_def *va = nir_iadd(b, nir_load_var(b, va_var),
-                             nir_bcsel(b, has_dynamic_vs_input, nir_u2u64(b, attrib_offset), nir_imm_int64(b, 0)));
+      nir_def *va = nir_iadd(
+         b, nir_load_var(b, va_var),
+         nir_bcsel(b, has_dynamic_vs_input, nir_u2u64(b, attrib_offset), nir_imm_int64(b, 0)));
 
       struct dgc_vbo_info vbo_info = {
          .va = va,
@@ -2144,7 +2260,8 @@ dgc_emit_vertex_buffer(struct dgc_cmdbuf *cs, nir_def *stream_addr)
          .non_trivial_format = non_trivial_format,
       };
 
-      nir_variable *vbo_data = nir_variable_create(b->shader, nir_var_shader_temp, glsl_uvec4_type(), "vbo_data");
+      nir_variable *vbo_data =
+         nir_variable_create(b->shader, nir_var_shader_temp, glsl_uvec4_type(), "vbo_data");
 
       dgc_write_vertex_descriptor(cs, &vbo_info, vbo_data);
 
@@ -2171,8 +2288,8 @@ dgc_get_dispatch_initiator(struct dgc_cmdbuf *cs)
 }
 
 static void
-dgc_emit_grid_size_user_sgpr(struct dgc_cmdbuf *cs, nir_def *grid_base_sgpr, nir_def *wg_x, nir_def *wg_y,
-                             nir_def *wg_z)
+dgc_emit_grid_size_user_sgpr(struct dgc_cmdbuf *cs, nir_def *grid_base_sgpr, nir_def *wg_x,
+                             nir_def *wg_y, nir_def *wg_z)
 {
    dgc_cs_begin(cs);
    dgc_cs_emit_imm(PKT3(PKT3_SET_SH_REG, 3, 0));
@@ -2201,14 +2318,15 @@ dgc_emit_grid_size_pointer(struct dgc_cmdbuf *cs, nir_def *grid_base_sgpr, nir_d
 
 static void
 dgc_emit_dispatch_direct(struct dgc_cmdbuf *cs, nir_def *wg_x, nir_def *wg_y, nir_def *wg_z,
-                         nir_def *dispatch_initiator, nir_def *grid_sgpr, nir_def *size_va, nir_def *sequence_id,
-                         bool is_rt)
+                         nir_def *dispatch_initiator, nir_def *grid_sgpr, nir_def *size_va,
+                         nir_def *sequence_id, bool is_rt)
 {
    const struct radv_device *device = cs->dev;
    const struct radv_physical_device *pdev = radv_device_physical(device);
    nir_builder *b = cs->b;
 
-   nir_push_if(b, nir_iand(b, nir_ine_imm(b, wg_x, 0), nir_iand(b, nir_ine_imm(b, wg_y, 0), nir_ine_imm(b, wg_z, 0))));
+   nir_push_if(b, nir_iand(b, nir_ine_imm(b, wg_x, 0),
+                           nir_iand(b, nir_ine_imm(b, wg_y, 0), nir_ine_imm(b, wg_z, 0))));
    {
       nir_push_if(b, nir_ine_imm(b, grid_sgpr, 0));
       {
@@ -2245,8 +2363,9 @@ dgc_emit_dispatch(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence
    const struct radv_indirect_command_layout *layout = cs->layout;
    nir_builder *b = cs->b;
 
-   nir_def *dispatch_data = nir_load_global(b, 3, 32, nir_iadd_imm(b, stream_addr, layout->vk.dispatch_src_offset_B),
-                                            .access = ACCESS_NON_WRITEABLE);
+   nir_def *dispatch_data =
+      nir_load_global(b, 3, 32, nir_iadd_imm(b, stream_addr, layout->vk.dispatch_src_offset_B),
+                      .access = ACCESS_NON_WRITEABLE);
    nir_def *wg_x = nir_channel(b, dispatch_data, 0);
    nir_def *wg_y = nir_channel(b, dispatch_data, 1);
    nir_def *wg_z = nir_channel(b, dispatch_data, 2);
@@ -2255,7 +2374,8 @@ dgc_emit_dispatch(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence
    nir_def *dispatch_initiator = dgc_get_dispatch_initiator(cs);
    nir_def *size_va = nir_iadd_imm(b, stream_addr, layout->vk.dispatch_src_offset_B);
 
-   dgc_emit_dispatch_direct(cs, wg_x, wg_y, wg_z, dispatch_initiator, grid_sgpr, size_va, sequence_id, false);
+   dgc_emit_dispatch_direct(cs, wg_x, wg_y, wg_z, dispatch_initiator, grid_sgpr, size_va,
+                            sequence_id, false);
 }
 
 /**
@@ -2318,10 +2438,12 @@ dgc_emit_dispatch_taskmesh_gfx(struct dgc_cmdbuf *cs, nir_def *sequence_id)
    nir_def *xyz_dim_reg = nir_bcsel(b, has_grid_size, base_reg, nir_imm_int(b, 0));
    nir_def *ring_entry_reg = load_param16(b, mesh_ring_entry_sgpr);
 
-   nir_def *xyz_dim_enable = nir_bcsel(b, has_grid_size, nir_imm_int(b, S_4D1_XYZ_DIM_ENABLE(1)), nir_imm_int(b, 0));
+   nir_def *xyz_dim_enable =
+      nir_bcsel(b, has_grid_size, nir_imm_int(b, S_4D1_XYZ_DIM_ENABLE(1)), nir_imm_int(b, 0));
    nir_def *mode1_enable = nir_imm_int(b, S_4D1_MODE1_ENABLE((pdev->info.gfx_level < GFX11)));
    nir_def *linear_dispatch_en =
-      nir_bcsel(b, has_linear_dispatch_en, nir_imm_int(b, S_4D1_LINEAR_DISPATCH_ENABLE(1)), nir_imm_int(b, 0));
+      nir_bcsel(b, has_linear_dispatch_en, nir_imm_int(b, S_4D1_LINEAR_DISPATCH_ENABLE(1)),
+                nir_imm_int(b, 0));
    nir_def *sqtt_enable = nir_imm_int(b, device->sqtt.bo ? S_4D1_THREAD_TRACE_MARKER_ENABLE(1) : 0);
 
    dgc_emit_before_draw(cs, sequence_id, ApiCmdDrawMeshTasksEXT, EventCmdDrawMeshTasksEXT);
@@ -2331,7 +2453,8 @@ dgc_emit_dispatch_taskmesh_gfx(struct dgc_cmdbuf *cs, nir_def *sequence_id)
    /* S_4D0_RING_ENTRY_REG(ring_entry_reg) | S_4D0_XYZ_DIM_REG(xyz_dim_reg) */
    dgc_cs_emit(nir_ior(b, xyz_dim_reg, nir_ishl_imm(b, ring_entry_reg, 16)));
    if (pdev->info.gfx_level >= GFX11) {
-      dgc_cs_emit(nir_ior(b, xyz_dim_enable, nir_ior(b, mode1_enable, nir_ior(b, linear_dispatch_en, sqtt_enable))));
+      dgc_cs_emit(nir_ior(b, xyz_dim_enable,
+                          nir_ior(b, mode1_enable, nir_ior(b, linear_dispatch_en, sqtt_enable))));
    } else {
       dgc_cs_emit(sqtt_enable);
    }
@@ -2351,13 +2474,15 @@ dgc_emit_draw_mesh_tasks_gfx(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_de
    const struct radv_physical_device *pdev = radv_device_physical(device);
    nir_builder *b = cs->b;
 
-   nir_def *draw_data = nir_load_global(b, 3, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                        .access = ACCESS_NON_WRITEABLE);
+   nir_def *draw_data =
+      nir_load_global(b, 3, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
+                      .access = ACCESS_NON_WRITEABLE);
    nir_def *x = nir_channel(b, draw_data, 0);
    nir_def *y = nir_channel(b, draw_data, 1);
    nir_def *z = nir_channel(b, draw_data, 2);
 
-   nir_push_if(b, nir_iand(b, nir_ine_imm(b, x, 0), nir_iand(b, nir_ine_imm(b, y, 0), nir_ine_imm(b, z, 0))));
+   nir_push_if(b, nir_iand(b, nir_ine_imm(b, x, 0),
+                           nir_iand(b, nir_ine_imm(b, y, 0), nir_ine_imm(b, z, 0))));
    {
       nir_push_if(b, nir_ieq_imm(b, load_param8(b, has_task_shader), 1));
       {
@@ -2385,7 +2510,8 @@ dgc_emit_draw_mesh_tasks_gfx(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_de
 }
 
 static void
-dgc_emit_draw_mesh_tasks_with_count_gfx(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id)
+dgc_emit_draw_mesh_tasks_with_count_gfx(struct dgc_cmdbuf *cs, nir_def *stream_addr,
+                                        nir_def *sequence_id)
 {
    const struct radv_indirect_command_layout *layout = cs->layout;
    const struct radv_device *device = cs->dev;
@@ -2403,42 +2529,49 @@ dgc_emit_draw_mesh_tasks_with_count_gfx(struct dgc_cmdbuf *cs, nir_def *stream_a
       nir_def *has_grid_size = nir_test_mask(b, vtx_base_sgpr, DGC_USES_GRID_SIZE);
       nir_def *has_drawid = nir_test_mask(b, vtx_base_sgpr, DGC_USES_DRAWID);
 
-      nir_def *draw_data = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                           .access = ACCESS_NON_WRITEABLE);
+      nir_def *draw_data =
+         nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
+                         .access = ACCESS_NON_WRITEABLE);
       nir_def *va = nir_pack_64_2x32(b, nir_channels(b, draw_data, 0x3));
       nir_def *stride = nir_channel(b, draw_data, 2);
       /* GFX13 requires a non-zero stride for DISPATCH_MESH_INDIRECT_MULTI. */
       if (pdev->info.gfx_level >= GFX13)
-         stride =
-            nir_bcsel(b, nir_ieq_imm(b, stride, 0), nir_imm_int(b, sizeof(VkDrawMeshTasksIndirectCommandEXT)), stride);
-      nir_def *draw_count = nir_umin(b, load_param32(b, max_draw_count), nir_channel(b, draw_data, 3));
+         stride = nir_bcsel(b, nir_ieq_imm(b, stride, 0),
+                            nir_imm_int(b, sizeof(VkDrawMeshTasksIndirectCommandEXT)), stride);
+      nir_def *draw_count =
+         nir_umin(b, load_param32(b, max_draw_count), nir_channel(b, draw_data, 3));
 
       dgc_emit_pkt3_set_base(cs, va);
 
       nir_def *base_reg = nir_iand_imm(b, vtx_base_sgpr, 0x3FFF);
       nir_def *xyz_dim_reg = nir_bcsel(b, has_grid_size, base_reg, nir_imm_int(b, 0));
       nir_def *draw_id_offset = nir_bcsel(b, has_grid_size, nir_imm_int(b, 3), nir_imm_int(b, 0));
-      nir_def *draw_id_reg = nir_bcsel(b, has_drawid, nir_iadd(b, base_reg, draw_id_offset), nir_imm_int(b, 0));
+      nir_def *draw_id_reg =
+         nir_bcsel(b, has_drawid, nir_iadd(b, base_reg, draw_id_offset), nir_imm_int(b, 0));
 
       nir_push_if(b, has_drawid);
       {
-         nir_def *packet[3] = {nir_imm_int(b, PKT3(PKT3_SET_SH_REG, 1, 0)), draw_id_reg, nir_imm_int(b, 0)};
+         nir_def *packet[3] = {nir_imm_int(b, PKT3(PKT3_SET_SH_REG, 1, 0)), draw_id_reg,
+                               nir_imm_int(b, 0)};
          dgc_emit(cs, 3, packet);
       }
       nir_pop_if(b, NULL);
 
       nir_def *draw_index_enable =
          nir_bcsel(b, has_drawid, nir_imm_int(b, S_4C2_DRAW_INDEX_ENABLE(1)), nir_imm_int(b, 0));
-      nir_def *xyz_dim_enable = nir_bcsel(b, has_grid_size, nir_imm_int(b, S_4C2_XYZ_DIM_ENABLE(1)), nir_imm_int(b, 0));
+      nir_def *xyz_dim_enable =
+         nir_bcsel(b, has_grid_size, nir_imm_int(b, S_4C2_XYZ_DIM_ENABLE(1)), nir_imm_int(b, 0));
 
-      dgc_emit_before_draw(cs, sequence_id, ApiCmdDrawMeshTasksIndirectCountEXT, EventCmdDrawMeshTasksIndirectCountEXT);
+      dgc_emit_before_draw(cs, sequence_id, ApiCmdDrawMeshTasksIndirectCountEXT,
+                           EventCmdDrawMeshTasksIndirectCountEXT);
 
       dgc_cs_begin(cs);
-      dgc_cs_emit(nir_imm_int(b, PKT3(PKT3_DISPATCH_MESH_INDIRECT_MULTI, 7, false) | PKT3_RESET_FILTER_CAM_S(1)));
+      dgc_cs_emit(nir_imm_int(
+         b, PKT3(PKT3_DISPATCH_MESH_INDIRECT_MULTI, 7, false) | PKT3_RESET_FILTER_CAM_S(1)));
       dgc_cs_emit_imm(0); /* data offset */
       /* S_4C1_XYZ_DIM_REG(xyz_dim_reg) | S_4C1_DRAW_INDEX_REG(draw_id_reg) */
-      dgc_cs_emit(
-         nir_ior(b, nir_iand_imm(b, xyz_dim_reg, 0xFFFF), nir_ishl_imm(b, nir_iand_imm(b, draw_id_reg, 0xFFFF), 16)));
+      dgc_cs_emit(nir_ior(b, nir_iand_imm(b, xyz_dim_reg, 0xFFFF),
+                          nir_ishl_imm(b, nir_iand_imm(b, draw_id_reg, 0xFFFF), 16)));
       if (pdev->info.gfx_level >= GFX11) {
          dgc_cs_emit(nir_ior_imm(b,
                                  nir_ior_imm(b, nir_ior(b, draw_index_enable, xyz_dim_enable),
@@ -2524,13 +2657,15 @@ dgc_emit_draw_mesh_tasks_ace(struct dgc_cmdbuf *ace_cs, nir_def *stream_addr)
    const struct radv_indirect_command_layout *layout = ace_cs->layout;
    nir_builder *b = ace_cs->b;
 
-   nir_def *draw_data = nir_load_global(b, 3, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                        .access = ACCESS_NON_WRITEABLE);
+   nir_def *draw_data =
+      nir_load_global(b, 3, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
+                      .access = ACCESS_NON_WRITEABLE);
    nir_def *x = nir_channel(b, draw_data, 0);
    nir_def *y = nir_channel(b, draw_data, 1);
    nir_def *z = nir_channel(b, draw_data, 2);
 
-   nir_push_if(b, nir_iand(b, nir_ine_imm(b, x, 0), nir_iand(b, nir_ine_imm(b, y, 0), nir_ine_imm(b, z, 0))));
+   nir_push_if(b, nir_iand(b, nir_ine_imm(b, x, 0),
+                           nir_iand(b, nir_ine_imm(b, y, 0), nir_ine_imm(b, z, 0))));
    {
       dgc_emit_userdata_task(ace_cs, x, y, z);
       dgc_emit_dispatch_taskmesh_direct_ace(ace_cs, x, y, z);
@@ -2541,15 +2676,17 @@ dgc_emit_draw_mesh_tasks_ace(struct dgc_cmdbuf *ace_cs, nir_def *stream_addr)
 }
 
 static void
-dgc_emit_draw_mesh_tasks_with_count_ace(struct dgc_cmdbuf *ace_cs, nir_def *stream_addr, nir_def *sequence_id)
+dgc_emit_draw_mesh_tasks_with_count_ace(struct dgc_cmdbuf *ace_cs, nir_def *stream_addr,
+                                        nir_def *sequence_id)
 {
    const struct radv_device *device = ace_cs->dev;
    const struct radv_indirect_command_layout *layout = ace_cs->layout;
    const bool sqtt_en = !!device->sqtt.bo;
    nir_builder *b = ace_cs->b;
 
-   nir_def *draw_data = nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
-                                        .access = ACCESS_NON_WRITEABLE);
+   nir_def *draw_data =
+      nir_load_global(b, 4, 32, nir_iadd_imm(b, stream_addr, layout->vk.draw_src_offset_B),
+                      .access = ACCESS_NON_WRITEABLE);
    nir_def *va_lo = nir_channel(b, draw_data, 0);
    nir_def *va_hi = nir_channel(b, draw_data, 1);
    nir_def *stride = nir_channel(b, draw_data, 2);
@@ -2560,9 +2697,10 @@ dgc_emit_draw_mesh_tasks_with_count_ace(struct dgc_cmdbuf *ace_cs, nir_def *stre
    nir_def *draw_id_reg = load_param16(b, task_draw_id_sgpr);
 
    nir_def *draw_index_enable =
-      nir_bcsel(b, nir_ine_imm(b, draw_id_reg, 0), nir_imm_int(b, S_AD3_DRAW_INDEX_ENABLE(1)), nir_imm_int(b, 0));
-   nir_def *xyz_dim_enable =
-      nir_bcsel(b, nir_ine_imm(b, xyz_dim_reg, 0), nir_imm_int(b, S_AD3_XYZ_DIM_ENABLE(1)), nir_imm_int(b, 0));
+      nir_bcsel(b, nir_ine_imm(b, draw_id_reg, 0), nir_imm_int(b, S_AD3_DRAW_INDEX_ENABLE(1)),
+                nir_imm_int(b, 0));
+   nir_def *xyz_dim_enable = nir_bcsel(b, nir_ine_imm(b, xyz_dim_reg, 0),
+                                       nir_imm_int(b, S_AD3_XYZ_DIM_ENABLE(1)), nir_imm_int(b, 0));
 
    nir_def *dispatch_initiator = dgc_get_dispatch_initiator_task(ace_cs);
 
@@ -2571,9 +2709,10 @@ dgc_emit_draw_mesh_tasks_with_count_ace(struct dgc_cmdbuf *ace_cs, nir_def *stre
    dgc_cs_emit(va_lo);
    dgc_cs_emit(va_hi);
    dgc_cs_emit(ring_entry_reg);
-   dgc_cs_emit(nir_ior_imm(b,
-                           nir_ior(b, draw_index_enable, nir_ior(b, xyz_dim_enable, nir_ishl_imm(b, draw_id_reg, 16))),
-                           S_AD3_THREAD_TRACE_MARKER_ENABLE(sqtt_en)));
+   dgc_cs_emit(nir_ior_imm(
+      b,
+      nir_ior(b, draw_index_enable, nir_ior(b, xyz_dim_enable, nir_ishl_imm(b, draw_id_reg, 16))),
+      S_AD3_THREAD_TRACE_MARKER_ENABLE(sqtt_en)));
    dgc_cs_emit(xyz_dim_reg);
    dgc_cs_emit(draw_count);
    dgc_cs_emit_imm(0);
@@ -2649,7 +2788,8 @@ dgc_emit_ies(struct dgc_cmdbuf *cs)
    nir_def *num_dw = nir_load_global(b, 1, 32, va, .access = ACCESS_NON_WRITEABLE);
    nir_def *cs_va = nir_iadd_imm(b, va, 4);
 
-   nir_variable *offset = nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "offset");
+   nir_variable *offset =
+      nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "offset");
    nir_store_var(b, offset, nir_imm_int(b, 0), 0x1);
 
    nir_push_loop(b);
@@ -2658,8 +2798,9 @@ dgc_emit_ies(struct dgc_cmdbuf *cs)
 
       nir_break_if(b, nir_uge(b, cur_offset, num_dw));
 
-      nir_def *data = nir_load_global(b, 1, 32, nir_iadd(b, cs_va, nir_u2u64(b, nir_imul_imm(b, cur_offset, 4))),
-                                      .access = ACCESS_NON_WRITEABLE);
+      nir_def *data =
+         nir_load_global(b, 1, 32, nir_iadd(b, cs_va, nir_u2u64(b, nir_imul_imm(b, cur_offset, 4))),
+                         .access = ACCESS_NON_WRITEABLE);
 
       dgc_cs_begin(cs);
       dgc_cs_emit(data);
@@ -2707,7 +2848,8 @@ dgc_emit_rt(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id)
    }
    nir_pop_if(b, NULL);
 
-   nir_def *launch_size_va = nir_iadd_imm(b, indirect_va, offsetof(VkTraceRaysIndirectCommand2KHR, width));
+   nir_def *launch_size_va =
+      nir_iadd_imm(b, indirect_va, offsetof(VkTraceRaysIndirectCommand2KHR, width));
 
    nir_def *cs_ray_launch_size_addr = load_param16(b, cs_ray_launch_size_addr);
    nir_push_if(b, nir_ine_imm(b, cs_ray_launch_size_addr, 0));
@@ -2716,20 +2858,23 @@ dgc_emit_rt(struct dgc_cmdbuf *cs, nir_def *stream_addr, nir_def *sequence_id)
    }
    nir_pop_if(b, NULL);
 
-   const uint32_t dispatch_initiator = device->dispatch_initiator | S_00B800_USE_THREAD_DIMENSIONS(1);
+   const uint32_t dispatch_initiator =
+      device->dispatch_initiator | S_00B800_USE_THREAD_DIMENSIONS(1);
    nir_def *is_wave32 = nir_ieq_imm(b, load_param8(b, wave32), 1);
-   nir_def *dispatch_initiator_rt = nir_bcsel(b, is_wave32, nir_imm_int(b, dispatch_initiator | S_00B800_CS_W32_EN(1)),
-                                              nir_imm_int(b, dispatch_initiator));
+   nir_def *dispatch_initiator_rt =
+      nir_bcsel(b, is_wave32, nir_imm_int(b, dispatch_initiator | S_00B800_CS_W32_EN(1)),
+                nir_imm_int(b, dispatch_initiator));
 
-   nir_def *dispatch_data = nir_load_global(b, 3, 32, launch_size_va, .access = ACCESS_NON_WRITEABLE);
+   nir_def *dispatch_data =
+      nir_load_global(b, 3, 32, launch_size_va, .access = ACCESS_NON_WRITEABLE);
    nir_def *width = nir_channel(b, dispatch_data, 0);
    nir_def *height = nir_channel(b, dispatch_data, 1);
    nir_def *depth = nir_channel(b, dispatch_data, 2);
 
    nir_def *grid_sgpr = load_param16(b, grid_base_sgpr);
 
-   dgc_emit_dispatch_direct(cs, width, height, depth, dispatch_initiator_rt, grid_sgpr, launch_size_va, sequence_id,
-                            true);
+   dgc_emit_dispatch_direct(cs, width, height, depth, dispatch_initiator_rt, grid_sgpr,
+                            launch_size_va, sequence_id, true);
 }
 
 static nir_def *
@@ -2774,16 +2919,18 @@ dgc_pad_cmdbuf(struct dgc_cmdbuf *cs, nir_def *cmd_buf_end)
 }
 
 static void
-dgc_emit_ib_chaining(struct dgc_cmdbuf *cs, nir_def *sequence_id, nir_def *sequence_count, nir_def *cmd_buf_stride,
-                     nir_def *cmd_buf_end, bool is_ace)
+dgc_emit_ib_chaining(struct dgc_cmdbuf *cs, nir_def *sequence_id, nir_def *sequence_count,
+                     nir_def *cmd_buf_stride, nir_def *cmd_buf_end, bool is_ace)
 {
    nir_builder *b = cs->b;
-   nir_def *cmd_buf_offset = is_ace ? load_param32(b, ace_cmd_buf_main_offset) : load_param32(b, cmd_buf_main_offset);
+   nir_def *cmd_buf_offset =
+      is_ace ? load_param32(b, ace_cmd_buf_main_offset) : load_param32(b, cmd_buf_main_offset);
 
    nir_def *is_last_sequence = nir_ieq(b, nir_iadd_imm(b, sequence_id, 1), sequence_count);
 
    /* Determine if the "jump to trailer" IB needs to be emitted. */
-   nir_def *is_compute_queue = nir_ior_imm(b, nir_ieq_imm(b, load_param8(b, queue_family), RADV_QUEUE_COMPUTE), is_ace);
+   nir_def *is_compute_queue =
+      nir_ior_imm(b, nir_ieq_imm(b, load_param8(b, queue_family), RADV_QUEUE_COMPUTE), is_ace);
 
    /* Leave space for emitting an indirect packet if necessary. */
    cmd_buf_end = nir_bcsel(b, nir_ior(b, nir_inot(b, is_last_sequence), is_compute_queue),
@@ -2817,7 +2964,8 @@ dgc_emit_ib_chaining(struct dgc_cmdbuf *cs, nir_def *sequence_id, nir_def *seque
    {
       nir_def *va = nir_iadd(b, cs->va, nir_u2u64(b, cmd_buf_end));
 
-      nir_def *ib_offset = nir_iadd(b, cmd_buf_offset, nir_imul(b, nir_iadd_imm(b, sequence_id, 1), cmd_buf_stride));
+      nir_def *ib_offset =
+         nir_iadd(b, cmd_buf_offset, nir_imul(b, nir_iadd_imm(b, sequence_id, 1), cmd_buf_stride));
       nir_def *ib_cdw = nir_udiv_imm(b, cmd_buf_stride, 4);
 
       dgc_emit_indirect_buffer(cs, va, ib_offset, ib_cdw);
@@ -2834,14 +2982,16 @@ dgc_emit_one_sequence_main(struct dgc_cmdbuf *cs, nir_def *sequence_id, nir_def 
    nir_def *cmd_buf_stride = load_param32(b, cmd_buf_stride);
    nir_def *cmd_buf_base_offset = load_param32(b, cmd_buf_main_offset);
 
-   nir_store_var(b, cs->offset, nir_iadd(b, nir_imul(b, sequence_id, cmd_buf_stride), cmd_buf_base_offset), 1);
+   nir_store_var(b, cs->offset,
+                 nir_iadd(b, nir_imul(b, sequence_id, cmd_buf_stride), cmd_buf_base_offset), 1);
    nir_def *cmd_buf_end = nir_iadd(b, nir_load_var(b, cs->offset), cmd_buf_stride);
 
    nir_def *stream_addr = load_param64(b, stream_addr);
-   stream_addr = nir_iadd(b, stream_addr, nir_u2u64(b, nir_imul_imm(b, sequence_id, layout->vk.stride)));
+   stream_addr =
+      nir_iadd(b, stream_addr, nir_u2u64(b, nir_imul_imm(b, sequence_id, layout->vk.stride)));
 
-   nir_def *upload_offset_init =
-      nir_iadd(b, load_param32(b, upload_main_offset), nir_imul(b, load_param32(b, upload_stride), sequence_id));
+   nir_def *upload_offset_init = nir_iadd(b, load_param32(b, upload_main_offset),
+                                          nir_imul(b, load_param32(b, upload_stride), sequence_id));
    nir_store_var(b, cs->upload_offset, upload_offset_init, 0x1);
 
    if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES))
@@ -2874,8 +3024,8 @@ dgc_emit_one_sequence_main(struct dgc_cmdbuf *cs, nir_def *sequence_id, nir_def 
 
       if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_DRAW_INDEXED)) {
          if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_IB)) {
-            nir_variable *max_index_count_var =
-               nir_variable_create(b->shader, nir_var_shader_temp, glsl_uint_type(), "max_index_count");
+            nir_variable *max_index_count_var = nir_variable_create(
+               b->shader, nir_var_shader_temp, glsl_uint_type(), "max_index_count");
 
             dgc_emit_index_buffer(cs, stream_addr, max_index_count_var);
 
@@ -2933,14 +3083,17 @@ dgc_emit_one_sequence_ace(struct dgc_cmdbuf *cs, nir_def *sequence_id, nir_def *
    nir_def *ace_cmd_buf_stride = load_param32(b, ace_cmd_buf_stride);
    nir_def *ace_cmd_buf_base_offset = load_param32(b, ace_cmd_buf_main_offset);
 
-   nir_store_var(b, cs->offset, nir_iadd(b, nir_imul(b, sequence_id, ace_cmd_buf_stride), ace_cmd_buf_base_offset), 1);
+   nir_store_var(b, cs->offset,
+                 nir_iadd(b, nir_imul(b, sequence_id, ace_cmd_buf_stride), ace_cmd_buf_base_offset),
+                 1);
    nir_def *cmd_buf_end = nir_iadd(b, nir_load_var(b, cs->offset), ace_cmd_buf_stride);
 
    nir_def *stream_addr = load_param64(b, stream_addr);
-   stream_addr = nir_iadd(b, stream_addr, nir_u2u64(b, nir_imul_imm(b, sequence_id, layout->vk.stride)));
+   stream_addr =
+      nir_iadd(b, stream_addr, nir_u2u64(b, nir_imul_imm(b, sequence_id, layout->vk.stride)));
 
-   nir_def *upload_offset_init =
-      nir_iadd(b, load_param32(b, upload_main_offset), nir_imul(b, load_param32(b, upload_stride), sequence_id));
+   nir_def *upload_offset_init = nir_iadd(b, load_param32(b, upload_main_offset),
+                                          nir_imul(b, load_param32(b, upload_stride), sequence_id));
    nir_store_var(b, cs->upload_offset, upload_offset_init, 0x1);
 
    if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_IES))
@@ -2987,9 +3140,12 @@ build_dgc_prepare_shader(struct radv_device *dev, struct radv_indirect_command_l
    struct dgc_cmdbuf cmd_buf = {
       .b = &b,
       .dev = dev,
-      .va = nir_pack_64_2x32_split(&b, load_param32(&b, upload_addr), nir_imm_int(&b, pdev->info.address32_hi)),
-      .offset = nir_variable_create(b.shader, nir_var_shader_temp, glsl_uint_type(), "cmd_buf_offset"),
-      .upload_offset = nir_variable_create(b.shader, nir_var_shader_temp, glsl_uint_type(), "upload_offset"),
+      .va = nir_pack_64_2x32_split(&b, load_param32(&b, upload_addr),
+                                   nir_imm_int(&b, pdev->info.address32_hi)),
+      .offset =
+         nir_variable_create(b.shader, nir_var_shader_temp, glsl_uint_type(), "cmd_buf_offset"),
+      .upload_offset =
+         nir_variable_create(b.shader, nir_var_shader_temp, glsl_uint_type(), "upload_offset"),
       .layout = layout,
    };
 
@@ -3003,12 +3159,14 @@ build_dgc_prepare_shader(struct radv_device *dev, struct radv_indirect_command_l
    /* The effective number of draws is
     * min(sequencesCount, sequencesCountBuffer[sequencesCountOffset]) when
     * using sequencesCountBuffer. Otherwise it is sequencesCount. */
-   nir_variable *count_var = nir_variable_create(b.shader, nir_var_shader_temp, glsl_uint_type(), "sequence_count");
+   nir_variable *count_var =
+      nir_variable_create(b.shader, nir_var_shader_temp, glsl_uint_type(), "sequence_count");
    nir_store_var(&b, count_var, sequence_count, 0x1);
 
    nir_push_if(&b, nir_ine_imm(&b, sequence_count_addr, 0));
    {
-      nir_def *cnt = nir_load_global(&b, 1, 32, load_param64(&b, sequence_count_addr), .access = ACCESS_NON_WRITEABLE);
+      nir_def *cnt = nir_load_global(&b, 1, 32, load_param64(&b, sequence_count_addr),
+                                     .access = ACCESS_NON_WRITEABLE);
 
       /* Must clamp count against the API count explicitly.
        * The workgroup potentially contains more threads than maxSequencesCount from API,
@@ -3072,8 +3230,8 @@ radv_create_dgc_pipeline(struct radv_device *device, struct radv_indirect_comman
       .size = sizeof(struct radv_dgc_params),
    };
 
-   result = vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range, &key, sizeof(key),
-                                        &layout->pipeline_layout);
+   result = vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range,
+                                        &key, sizeof(key), &layout->pipeline_layout);
    if (result != VK_SUCCESS)
       return result;
 
@@ -3097,17 +3255,18 @@ radv_create_dgc_pipeline(struct radv_device *device, struct radv_indirect_comman
    /* DGC pipelines don't go through the vk_meta cache because that would require to compute a
     * separate key but they are cached on-disk when possible.
     */
-   result = radv_CreateComputePipelines(vk_device_to_handle(&device->vk), device->meta_state.device.pipeline_cache, 1,
-                                        &pipeline_info, NULL, &layout->pipeline);
+   result = radv_CreateComputePipelines(vk_device_to_handle(&device->vk),
+                                        device->meta_state.device.pipeline_cache, 1, &pipeline_info,
+                                        NULL, &layout->pipeline);
 
    ralloc_free(cs);
    return result;
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_GetGeneratedCommandsMemoryRequirementsEXT(VkDevice _device,
-                                               const VkGeneratedCommandsMemoryRequirementsInfoEXT *pInfo,
-                                               VkMemoryRequirements2 *pMemoryRequirements)
+radv_GetGeneratedCommandsMemoryRequirementsEXT(
+   VkDevice _device, const VkGeneratedCommandsMemoryRequirementsInfoEXT *pInfo,
+   VkMemoryRequirements2 *pMemoryRequirements)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -3115,16 +3274,19 @@ radv_GetGeneratedCommandsMemoryRequirementsEXT(VkDevice _device,
    VK_FROM_HANDLE(radv_indirect_execution_set, ies, pInfo->indirectExecutionSet);
    struct dgc_cmdbuf_layout cmdbuf_layout;
 
-   get_dgc_cmdbuf_layout(device, layout, ies, pInfo->pNext, pInfo->maxSequenceCount, true, &cmdbuf_layout);
+   get_dgc_cmdbuf_layout(device, layout, ies, pInfo->pNext, pInfo->maxSequenceCount, true,
+                         &cmdbuf_layout);
 
-   pMemoryRequirements->memoryRequirements.memoryTypeBits = device->memory_types_allowed & pdev->memory_types_32bit;
+   pMemoryRequirements->memoryRequirements.memoryTypeBits =
+      device->memory_types_allowed & pdev->memory_types_32bit;
    pMemoryRequirements->memoryRequirements.alignment = radv_dgc_get_buffer_alignment(device);
    pMemoryRequirements->memoryRequirements.size =
       align(cmdbuf_layout.alloc_size, pMemoryRequirements->memoryRequirements.alignment);
 }
 
 bool
-radv_use_dgc_predication(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo)
+radv_use_dgc_predication(struct radv_cmd_buffer *cmd_buffer,
+                         const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo)
 {
    const VkGeneratedCommandsPipelineInfoEXT *pipeline_info =
       vk_find_struct_const(pGeneratedCommandsInfo->pNext, GENERATED_COMMANDS_PIPELINE_INFO_EXT);
@@ -3137,8 +3299,10 @@ radv_use_dgc_predication(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCo
     * when the graphics pipelines has a task shader for the same reason (otherwise the DGC ACE IB
     * would be uninitialized).
     */
-   return cmd_buffer->qf == RADV_QUEUE_GENERAL && !radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_TASK) &&
-          pGeneratedCommandsInfo->sequenceCountAddress != 0 && !cmd_buffer->state.cond_render.enabled;
+   return cmd_buffer->qf == RADV_QUEUE_GENERAL &&
+          !radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_TASK) &&
+          pGeneratedCommandsInfo->sequenceCountAddress != 0 &&
+          !cmd_buffer->state.cond_render.enabled;
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -3148,7 +3312,8 @@ radv_CmdPreprocessGeneratedCommandsEXT(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(radv_cmd_buffer, state_cmd_buffer, stateCommandBuffer);
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
-   VK_FROM_HANDLE(radv_indirect_command_layout, layout, pGeneratedCommandsInfo->indirectCommandsLayout);
+   VK_FROM_HANDLE(radv_indirect_command_layout, layout,
+                  pGeneratedCommandsInfo->indirectCommandsLayout);
    const bool execution_is_predicating = state_cmd_buffer->state.cond_render.enabled;
 
    assert(layout->vk.usage & VK_INDIRECT_COMMANDS_LAYOUT_USAGE_EXPLICIT_PREPROCESS_BIT_EXT);
@@ -3161,9 +3326,10 @@ radv_CmdPreprocessGeneratedCommandsEXT(VkCommandBuffer commandBuffer,
 }
 
 static void
-radv_prepare_dgc_compute(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo,
-                         struct radv_cmd_buffer *state_cmd_buffer, unsigned *upload_size, uint64_t *out_va,
-                         void **upload_data, struct radv_dgc_params *params)
+radv_prepare_dgc_compute(struct radv_cmd_buffer *cmd_buffer,
+                         const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo,
+                         struct radv_cmd_buffer *state_cmd_buffer, unsigned *upload_size,
+                         uint64_t *out_va, void **upload_data, struct radv_dgc_params *params)
 
 {
    VK_FROM_HANDLE(radv_indirect_execution_set, ies, pGeneratedCommandsInfo->indirectExecutionSet);
@@ -3196,8 +3362,10 @@ radv_prepare_dgc_compute(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCo
          vk_find_struct_const(pGeneratedCommandsInfo->pNext, GENERATED_COMMANDS_PIPELINE_INFO_EXT);
       const VkGeneratedCommandsShaderInfoEXT *eso_info =
          vk_find_struct_const(pGeneratedCommandsInfo->pNext, GENERATED_COMMANDS_SHADER_INFO_EXT);
-      const struct radv_shader *cs = radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_COMPUTE);
-      struct radv_compute_shader_metadata *metadata = (struct radv_compute_shader_metadata *)(*upload_data);
+      const struct radv_shader *cs =
+         radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_COMPUTE);
+      struct radv_compute_shader_metadata *metadata =
+         (struct radv_compute_shader_metadata *)(*upload_data);
 
       radv_get_compute_shader_metadata(device, cs, metadata);
 
@@ -3206,8 +3374,9 @@ radv_prepare_dgc_compute(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCo
 }
 
 static void
-radv_prepare_dgc_rt(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo,
-                    unsigned *upload_size, uint64_t *out_va, void **upload_data, struct radv_dgc_params *params)
+radv_prepare_dgc_rt(struct radv_cmd_buffer *cmd_buffer,
+                    const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo, unsigned *upload_size,
+                    uint64_t *out_va, void **upload_data, struct radv_dgc_params *params)
 {
    if (!radv_cmd_buffer_upload_alloc(cmd_buffer, *upload_size, 4, out_va, upload_data)) {
       vk_command_buffer_set_error(&cmd_buffer->vk, VK_ERROR_OUT_OF_HOST_MEMORY);
@@ -3238,22 +3407,26 @@ get_dgc_vertex_binding_offset(const struct radv_indirect_command_layout *layout,
 }
 
 static void
-radv_prepare_dgc_graphics(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo,
-                          struct radv_cmd_buffer *state_cmd_buffer, unsigned *upload_size, uint64_t *out_va,
-                          void **upload_data, struct radv_dgc_params *params)
+radv_prepare_dgc_graphics(struct radv_cmd_buffer *cmd_buffer,
+                          const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo,
+                          struct radv_cmd_buffer *state_cmd_buffer, unsigned *upload_size,
+                          uint64_t *out_va, void **upload_data, struct radv_dgc_params *params)
 {
-   VK_FROM_HANDLE(radv_indirect_command_layout, layout, pGeneratedCommandsInfo->indirectCommandsLayout);
+   VK_FROM_HANDLE(radv_indirect_command_layout, layout,
+                  pGeneratedCommandsInfo->indirectCommandsLayout);
 
    const VkGeneratedCommandsPipelineInfoEXT *pipeline_info =
       vk_find_struct_const(pGeneratedCommandsInfo->pNext, GENERATED_COMMANDS_PIPELINE_INFO_EXT);
    const VkGeneratedCommandsShaderInfoEXT *eso_info =
       vk_find_struct_const(pGeneratedCommandsInfo->pNext, GENERATED_COMMANDS_SHADER_INFO_EXT);
 
-   const mesa_shader_stage first_stage =
-      (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_DRAW_MESH)) ? MESA_SHADER_MESH : MESA_SHADER_VERTEX;
+   const mesa_shader_stage first_stage = (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_DRAW_MESH))
+                                            ? MESA_SHADER_MESH
+                                            : MESA_SHADER_VERTEX;
    struct radv_shader *first_shader = radv_dgc_get_shader(pipeline_info, eso_info, first_stage);
 
-   unsigned vb_size = (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_VB)) ? MAX_VBS * DGC_VBO_INFO_SIZE : 0;
+   unsigned vb_size =
+      (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_VB)) ? MAX_VBS * DGC_VBO_INFO_SIZE : 0;
 
    *upload_size = MAX2(*upload_size + vb_size, 16);
 
@@ -3272,7 +3445,8 @@ radv_prepare_dgc_graphics(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedC
       if (first_shader->info.cs.uses_grid_size)
          vtx_base_sgpr |= DGC_USES_GRID_SIZE;
 
-      const struct radv_shader *task_shader = radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_TASK);
+      const struct radv_shader *task_shader =
+         radv_dgc_get_shader(pipeline_info, eso_info, MESA_SHADER_TASK);
       if (task_shader) {
          params->has_task_shader = 1;
          params->mesh_ring_entry_sgpr = radv_get_user_sgpr(first_shader, AC_UD_TASK_RING_ENTRY);
@@ -3294,8 +3468,8 @@ radv_prepare_dgc_graphics(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedC
    params->max_draw_count = pGeneratedCommandsInfo->maxDrawCount;
    params->dynamic_vs_input =
       (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_VB)) && first_shader->info.vs.dynamic_inputs;
-   params->use_per_attribute_vb_descs =
-      (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_VB)) && first_shader->info.vs.use_per_attribute_vb_descs;
+   params->use_per_attribute_vb_descs = (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_VB)) &&
+                                        first_shader->info.vs.use_per_attribute_vb_descs;
 
    if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_VB)) {
       uint8_t *ptr = (uint8_t *)((char *)*upload_data);
@@ -3318,10 +3492,12 @@ radv_prepare_dgc_graphics(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedC
 }
 
 void
-radv_prepare_dgc(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo,
+radv_prepare_dgc(struct radv_cmd_buffer *cmd_buffer,
+                 const VkGeneratedCommandsInfoEXT *pGeneratedCommandsInfo,
                  struct radv_cmd_buffer *state_cmd_buffer, bool cond_render_enabled)
 {
-   VK_FROM_HANDLE(radv_indirect_command_layout, layout, pGeneratedCommandsInfo->indirectCommandsLayout);
+   VK_FROM_HANDLE(radv_indirect_command_layout, layout,
+                  pGeneratedCommandsInfo->indirectCommandsLayout);
    VK_FROM_HANDLE(radv_indirect_execution_set, ies, pGeneratedCommandsInfo->indirectExecutionSet);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -3338,8 +3514,8 @@ radv_prepare_dgc(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCommandsIn
    const uint32_t sequences_count = pGeneratedCommandsInfo->maxSequenceCount;
 
    struct dgc_cmdbuf_layout cmdbuf_layout;
-   get_dgc_cmdbuf_layout(device, layout, ies, pGeneratedCommandsInfo->pNext, sequences_count, use_preamble,
-                         &cmdbuf_layout);
+   get_dgc_cmdbuf_layout(device, layout, ies, pGeneratedCommandsInfo->pNext, sequences_count,
+                         use_preamble, &cmdbuf_layout);
 
    if (radv_graphics_queue_enabled(pdev)) {
       assert((cmdbuf_layout.main_offset + pGeneratedCommandsInfo->preprocessAddress) %
@@ -3388,13 +3564,14 @@ radv_prepare_dgc(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCommandsIn
    }
 
    if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_DISPATCH)) {
-      radv_prepare_dgc_compute(cmd_buffer, pGeneratedCommandsInfo, state_cmd_buffer, &upload_size, &params.params_addr,
-                               &upload_data, &params);
+      radv_prepare_dgc_compute(cmd_buffer, pGeneratedCommandsInfo, state_cmd_buffer, &upload_size,
+                               &params.params_addr, &upload_data, &params);
    } else if (layout->vk.dgc_info & BITFIELD_BIT(MESA_VK_DGC_RT)) {
-      radv_prepare_dgc_rt(cmd_buffer, pGeneratedCommandsInfo, &upload_size, &params.params_addr, &upload_data, &params);
+      radv_prepare_dgc_rt(cmd_buffer, pGeneratedCommandsInfo, &upload_size, &params.params_addr,
+                          &upload_data, &params);
    } else {
-      radv_prepare_dgc_graphics(cmd_buffer, pGeneratedCommandsInfo, state_cmd_buffer, &upload_size, &params.params_addr,
-                                &upload_data, &params);
+      radv_prepare_dgc_graphics(cmd_buffer, pGeneratedCommandsInfo, state_cmd_buffer, &upload_size,
+                                &params.params_addr, &upload_data, &params);
    }
 
    if (layout->push_constant_mask) {
@@ -3423,8 +3600,8 @@ radv_prepare_dgc(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCommandsIn
 
    radv_meta_bind_compute_pipeline(cmd_buffer, layout->pipeline);
 
-   radv_meta_push_constants(cmd_buffer, layout->pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params),
-                            &params);
+   radv_meta_push_constants(cmd_buffer, layout->pipeline_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                            sizeof(params), &params);
 
    unsigned block_count = MAX2(1, DIV_ROUND_UP(pGeneratedCommandsInfo->maxSequenceCount, 64));
    radv_CmdDispatchBase(radv_cmd_buffer_to_handle(cmd_buffer), 0, 0, 0, block_count, 1, 1);
@@ -3433,7 +3610,8 @@ radv_prepare_dgc(struct radv_cmd_buffer *cmd_buffer, const VkGeneratedCommandsIn
 }
 
 static void
-radv_destroy_indirect_commands_layout(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
+radv_destroy_indirect_commands_layout(struct radv_device *device,
+                                      const VkAllocationCallbacks *pAllocator,
                                       struct radv_indirect_command_layout *layout)
 {
    radv_DestroyPipeline(radv_device_to_handle(device), layout->pipeline, &device->meta_state.alloc);
@@ -3442,7 +3620,8 @@ radv_destroy_indirect_commands_layout(struct radv_device *device, const VkAlloca
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_CreateIndirectCommandsLayoutEXT(VkDevice _device, const VkIndirectCommandsLayoutCreateInfoEXT *pCreateInfo,
+radv_CreateIndirectCommandsLayoutEXT(VkDevice _device,
+                                     const VkIndirectCommandsLayoutCreateInfoEXT *pCreateInfo,
                                      const VkAllocationCallbacks *pAllocator,
                                      VkIndirectCommandsLayoutEXT *pIndirectCommandsLayout)
 {
@@ -3450,13 +3629,14 @@ radv_CreateIndirectCommandsLayoutEXT(VkDevice _device, const VkIndirectCommandsL
    struct radv_indirect_command_layout *layout;
    VkResult result;
 
-   layout = vk_indirect_command_layout_create(&device->vk, pCreateInfo, pAllocator, sizeof(*layout));
+   layout =
+      vk_indirect_command_layout_create(&device->vk, pCreateInfo, pAllocator, sizeof(*layout));
    if (!layout)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
    for (uint32_t i = 0; i < layout->vk.n_pc_layouts; i++) {
-      for (uint32_t j = layout->vk.pc_layouts[i].dst_offset_B / 4, k = 0; k < layout->vk.pc_layouts[i].size_B / 4;
-           j++, k++) {
+      for (uint32_t j = layout->vk.pc_layouts[i].dst_offset_B / 4, k = 0;
+           k < layout->vk.pc_layouts[i].size_B / 4; j++, k++) {
          layout->push_constant_mask |= 1ull << j;
          layout->push_constant_offsets[j] = layout->vk.pc_layouts[i].src_offset_B + k * 4;
       }
@@ -3478,7 +3658,8 @@ radv_CreateIndirectCommandsLayoutEXT(VkDevice _device, const VkIndirectCommandsL
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_DestroyIndirectCommandsLayoutEXT(VkDevice _device, VkIndirectCommandsLayoutEXT indirectCommandsLayout,
+radv_DestroyIndirectCommandsLayoutEXT(VkDevice _device,
+                                      VkIndirectCommandsLayoutEXT indirectCommandsLayout,
                                       const VkAllocationCallbacks *pAllocator)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
@@ -3491,8 +3672,8 @@ radv_DestroyIndirectCommandsLayoutEXT(VkDevice _device, VkIndirectCommandsLayout
 }
 
 static void
-radv_update_ies_shader(struct radv_device *device, struct radv_indirect_execution_set *set, uint32_t index,
-                       struct radv_shader *shader)
+radv_update_ies_shader(struct radv_device *device, struct radv_indirect_execution_set *set,
+                       uint32_t index, struct radv_shader *shader)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    uint8_t *ptr = set->mapped_ptr + set->stride * index;
@@ -3538,8 +3719,10 @@ radv_update_ies_shader(struct radv_device *device, struct radv_indirect_executio
    set->uses_indirect_descriptors_sgpr |= md.indirect_descriptors_sgpr;
    set->uses_cs_state_sgpr |= !!md.cs_state_sgpr;
    set->push_constant_size = MAX2(set->push_constant_size, shader->info.push_constant_size);
-   set->compute_scratch_size_per_wave = MAX2(set->compute_scratch_size_per_wave, shader->config.scratch_bytes_per_wave);
-   set->compute_scratch_waves = MAX2(set->compute_scratch_waves, radv_get_max_scratch_waves(device, shader));
+   set->compute_scratch_size_per_wave =
+      MAX2(set->compute_scratch_size_per_wave, shader->config.scratch_bytes_per_wave);
+   set->compute_scratch_waves =
+      MAX2(set->compute_scratch_waves, radv_get_max_scratch_waves(device, shader));
    set->descriptor_heap = shader->info.descriptor_heap;
 
    free(cs.b->buf);
@@ -3547,15 +3730,16 @@ radv_update_ies_shader(struct radv_device *device, struct radv_indirect_executio
 }
 
 static void
-radv_update_ies_pipeline(struct radv_device *device, struct radv_indirect_execution_set *set, uint32_t index,
-                         const struct radv_pipeline *pipeline)
+radv_update_ies_pipeline(struct radv_device *device, struct radv_indirect_execution_set *set,
+                         uint32_t index, const struct radv_pipeline *pipeline)
 {
    assert(pipeline->type == RADV_PIPELINE_COMPUTE);
    radv_update_ies_shader(device, set, index, pipeline->shaders[MESA_SHADER_COMPUTE]);
 }
 
 static void
-radv_destroy_indirect_execution_set(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
+radv_destroy_indirect_execution_set(struct radv_device *device,
+                                    const VkAllocationCallbacks *pAllocator,
                                     struct radv_indirect_execution_set *set)
 {
    if (set->bo)
@@ -3566,7 +3750,8 @@ radv_destroy_indirect_execution_set(struct radv_device *device, const VkAllocati
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_CreateIndirectExecutionSetEXT(VkDevice _device, const VkIndirectExecutionSetCreateInfoEXT *pCreateInfo,
+radv_CreateIndirectExecutionSetEXT(VkDevice _device,
+                                   const VkIndirectExecutionSetCreateInfoEXT *pCreateInfo,
                                    const VkAllocationCallbacks *pAllocator,
                                    VkIndirectExecutionSetEXT *pIndirectExecutionSet)
 {
@@ -3577,7 +3762,8 @@ radv_CreateIndirectExecutionSetEXT(VkDevice _device, const VkIndirectExecutionSe
    uint32_t stride;
    VkResult result;
 
-   set = vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*set), 8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+   set =
+      vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*set), 8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
    if (!set)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
@@ -3609,8 +3795,8 @@ radv_CreateIndirectExecutionSetEXT(VkDevice _device, const VkIndirectExecutionSe
    stride += (pdev->info.gfx_level >= GFX10 ? 19 : 16) * 4;
 
    result = radv_bo_create(device, &set->base, num_entries * stride, 8, RADEON_DOMAIN_VRAM,
-                           RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_READ_ONLY, RADV_BO_PRIORITY_DESCRIPTOR, 0,
-                           false, &set->bo);
+                           RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_READ_ONLY,
+                           RADV_BO_PRIORITY_DESCRIPTOR, 0, false, &set->bo);
    if (result != VK_SUCCESS) {
       radv_destroy_indirect_execution_set(device, pAllocator, set);
       return vk_error(device, result);
@@ -3650,7 +3836,8 @@ radv_CreateIndirectExecutionSetEXT(VkDevice _device, const VkIndirectExecutionSe
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_DestroyIndirectExecutionSetEXT(VkDevice _device, VkIndirectExecutionSetEXT indirectExecutionSet,
+radv_DestroyIndirectExecutionSetEXT(VkDevice _device,
+                                    VkIndirectExecutionSetEXT indirectExecutionSet,
                                     const VkAllocationCallbacks *pAllocator)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
@@ -3663,9 +3850,10 @@ radv_DestroyIndirectExecutionSetEXT(VkDevice _device, VkIndirectExecutionSetEXT 
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_UpdateIndirectExecutionSetPipelineEXT(VkDevice _device, VkIndirectExecutionSetEXT indirectExecutionSet,
-                                           uint32_t executionSetWriteCount,
-                                           const VkWriteIndirectExecutionSetPipelineEXT *pExecutionSetWrites)
+radv_UpdateIndirectExecutionSetPipelineEXT(
+   VkDevice _device, VkIndirectExecutionSetEXT indirectExecutionSet,
+   uint32_t executionSetWriteCount,
+   const VkWriteIndirectExecutionSetPipelineEXT *pExecutionSetWrites)
 {
    VK_FROM_HANDLE(radv_indirect_execution_set, set, indirectExecutionSet);
    VK_FROM_HANDLE(radv_device, device, _device);
@@ -3679,9 +3867,9 @@ radv_UpdateIndirectExecutionSetPipelineEXT(VkDevice _device, VkIndirectExecution
 }
 
 VKAPI_ATTR void VKAPI_CALL
-radv_UpdateIndirectExecutionSetShaderEXT(VkDevice _device, VkIndirectExecutionSetEXT indirectExecutionSet,
-                                         uint32_t executionSetWriteCount,
-                                         const VkWriteIndirectExecutionSetShaderEXT *pExecutionSetWrites)
+radv_UpdateIndirectExecutionSetShaderEXT(
+   VkDevice _device, VkIndirectExecutionSetEXT indirectExecutionSet,
+   uint32_t executionSetWriteCount, const VkWriteIndirectExecutionSetShaderEXT *pExecutionSetWrites)
 {
    VK_FROM_HANDLE(radv_indirect_execution_set, set, indirectExecutionSet);
    VK_FROM_HANDLE(radv_device, device, _device);

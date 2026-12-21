@@ -36,8 +36,9 @@
 #endif
 
 bool
-radv_consider_culling(const struct radv_compiler_info *compiler_info, struct nir_shader *nir, uint64_t ps_inputs_read,
-                      unsigned num_vertices_per_primitive, const struct radv_shader_info *info,
+radv_consider_culling(const struct radv_compiler_info *compiler_info, struct nir_shader *nir,
+                      uint64_t ps_inputs_read, unsigned num_vertices_per_primitive,
+                      const struct radv_shader_info *info,
                       const struct radv_graphics_state_key *gfx_state)
 {
    /* Culling doesn't make sense for meta shaders. */
@@ -67,7 +68,8 @@ radv_consider_culling(const struct radv_compiler_info *compiler_info, struct nir
     * Future work:
     * - if only write-only SSBOs are used
     * - if we can prove that non-position outputs don't rely on memory stores
-    * then may be okay to keep the memory stores in the 1st shader part, and delete them from the 2nd.
+    * then may be okay to keep the memory stores in the 1st shader part, and delete them from the
+    * 2nd.
     */
    if (nir->info.writes_memory)
       return false;
@@ -78,8 +80,9 @@ radv_consider_culling(const struct radv_compiler_info *compiler_info, struct nir
    if (gfx_state->rs.rasterizer_discard)
       return false;
 
-   /* When the shader relies on the subgroup invocation ID, we'd break it, because the ID changes after the culling.
-    * Future work: try to save this to LDS and reload, but it can still be broken in subtle ways.
+   /* When the shader relies on the subgroup invocation ID, we'd break it, because the ID changes
+    * after the culling. Future work: try to save this to LDS and reload, but it can still be broken
+    * in subtle ways.
     */
    if (BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SUBGROUP_INVOCATION))
       return false;
@@ -118,7 +121,8 @@ radv_lower_ngg(const struct radv_compiler_info *compiler_info, struct radv_shade
          BITSET_SET(nir->info.system_values_read, SYSTEM_VALUE_PRIMITIVE_ID);
 
    } else if (nir->info.stage == MESA_SHADER_VERTEX) {
-      num_vertices_per_prim = radv_get_num_vertices_per_prim(compiler_info->ac->gfx_level, gfx_state);
+      num_vertices_per_prim =
+         radv_get_num_vertices_per_prim(compiler_info->ac->gfx_level, gfx_state);
 
       /* Manually mark the instance ID used, so the shader can repack it. */
       if (gfx_state->vi.instance_rate_inputs)
@@ -195,18 +199,20 @@ radv_lower_ngg(const struct radv_compiler_info *compiler_info, struct radv_shade
 }
 
 static unsigned
-radv_get_num_pos_exports(const struct radv_shader_info *info, unsigned *clip_dist_mask, unsigned *cull_dist_mask)
+radv_get_num_pos_exports(const struct radv_shader_info *info, unsigned *clip_dist_mask,
+                         unsigned *cull_dist_mask)
 {
    unsigned num = 1;
 
-   if (info->outinfo.writes_pointsize || info->outinfo.writes_viewport_index || info->outinfo.writes_layer ||
-       info->outinfo.writes_primitive_shading_rate)
+   if (info->outinfo.writes_pointsize || info->outinfo.writes_viewport_index ||
+       info->outinfo.writes_layer || info->outinfo.writes_primitive_shading_rate)
       num++;
 
    /* Clip and cull distances are packed by ac_nir_export_position. */
    unsigned num_clip_dist_comps = util_bitcount(info->outinfo.clip_dist_mask);
    /* Cull distances are not exported if the shader culls against them. */
-   unsigned num_cull_dist_comps = info->has_ngg_culling ? 0 : util_bitcount(info->outinfo.cull_dist_mask);
+   unsigned num_cull_dist_comps =
+      info->has_ngg_culling ? 0 : util_bitcount(info->outinfo.cull_dist_mask);
    unsigned clip_cull_mask = BITFIELD_MASK(num_clip_dist_comps + num_cull_dist_comps);
 
    if (clip_cull_mask & 0x0f)
@@ -237,12 +243,16 @@ radv_precompute_registers_hw_vs(struct radv_device *device, struct radv_shader *
 
    regs->spi_shader_pos_format =
       S_02870C_POS0_EXPORT_FORMAT(V_02870C_SPI_SHADER_4COMP) |
-      S_02870C_POS1_EXPORT_FORMAT(num_pos_exports > 1 ? V_02870C_SPI_SHADER_4COMP : V_02870C_SPI_SHADER_NONE) |
-      S_02870C_POS2_EXPORT_FORMAT(num_pos_exports > 2 ? V_02870C_SPI_SHADER_4COMP : V_02870C_SPI_SHADER_NONE) |
-      S_02870C_POS3_EXPORT_FORMAT(num_pos_exports > 3 ? V_02870C_SPI_SHADER_4COMP : V_02870C_SPI_SHADER_NONE);
+      S_02870C_POS1_EXPORT_FORMAT(num_pos_exports > 1 ? V_02870C_SPI_SHADER_4COMP
+                                                      : V_02870C_SPI_SHADER_NONE) |
+      S_02870C_POS2_EXPORT_FORMAT(num_pos_exports > 2 ? V_02870C_SPI_SHADER_4COMP
+                                                      : V_02870C_SPI_SHADER_NONE) |
+      S_02870C_POS3_EXPORT_FORMAT(num_pos_exports > 3 ? V_02870C_SPI_SHADER_4COMP
+                                                      : V_02870C_SPI_SHADER_NONE);
 
    const bool misc_vec_ena = info->outinfo.writes_pointsize || info->outinfo.writes_layer ||
-                             info->outinfo.writes_viewport_index || info->outinfo.writes_primitive_shading_rate;
+                             info->outinfo.writes_viewport_index ||
+                             info->outinfo.writes_primitive_shading_rate;
    const unsigned total_mask = clip_dist_mask | cull_dist_mask;
 
    regs->pa_cl_vs_out_cntl =
@@ -251,7 +261,8 @@ radv_precompute_registers_hw_vs(struct radv_device *device, struct radv_shader *
       S_02881C_USE_VTX_VIEWPORT_INDX(info->outinfo.writes_viewport_index) |
       S_02881C_USE_VTX_VRS_RATE(info->outinfo.writes_primitive_shading_rate) |
       S_02881C_VS_OUT_MISC_VEC_ENA(misc_vec_ena) |
-      S_02881C_VS_OUT_MISC_SIDE_BUS_ENA(misc_vec_ena || (pdev->info.gfx_level >= GFX10_3 && num_pos_exports > 1)) |
+      S_02881C_VS_OUT_MISC_SIDE_BUS_ENA(misc_vec_ena ||
+                                        (pdev->info.gfx_level >= GFX10_3 && num_pos_exports > 1)) |
       S_02881C_VS_OUT_CCDIST0_VEC_ENA((total_mask & 0x0f) != 0) |
       S_02881C_VS_OUT_CCDIST1_VEC_ENA((total_mask & 0xf0) != 0) | total_mask << 8 | clip_dist_mask;
 
@@ -259,22 +270,24 @@ radv_precompute_registers_hw_vs(struct radv_device *device, struct radv_shader *
       regs->vs.vgt_reuse_off = info->outinfo.writes_viewport_index;
 
    unsigned late_alloc_wave64, cu_mask;
-   ac_compute_late_alloc(&pdev->info, false, false, shader->config.scratch_bytes_per_wave > 0, &late_alloc_wave64,
-                         &cu_mask);
+   ac_compute_late_alloc(&pdev->info, false, false, shader->config.scratch_bytes_per_wave > 0,
+                         &late_alloc_wave64, &cu_mask);
 
    if (pdev->info.gfx_level >= GFX7) {
-      regs->vs.spi_shader_pgm_rsrc3_vs =
-         ac_apply_cu_en(S_00B118_CU_EN(cu_mask) | S_00B118_WAVE_LIMIT(0x3F), C_00B118_CU_EN, 0, &pdev->info);
+      regs->vs.spi_shader_pgm_rsrc3_vs = ac_apply_cu_en(
+         S_00B118_CU_EN(cu_mask) | S_00B118_WAVE_LIMIT(0x3F), C_00B118_CU_EN, 0, &pdev->info);
       regs->vs.spi_shader_late_alloc_vs = S_00B11C_LIMIT(late_alloc_wave64);
 
       if (pdev->info.gfx_level >= GFX10) {
          const uint32_t oversub_pc_lines = late_alloc_wave64 ? pdev->info.pc_lines / 4 : 0;
 
-         regs->ge_pc_alloc = S_030980_OVERSUB_EN(oversub_pc_lines > 0) | S_030980_NUM_PC_LINES(oversub_pc_lines - 1);
+         regs->ge_pc_alloc =
+            S_030980_OVERSUB_EN(oversub_pc_lines > 0) | S_030980_NUM_PC_LINES(oversub_pc_lines - 1);
 
          /* Required programming for tessellation (legacy GS only). */
          if (shader->info.stage == MESA_SHADER_TESS_EVAL) {
-            regs->vgt_gs_onchip_cntl = S_028A44_ES_VERTS_PER_SUBGRP(250) | S_028A44_GS_PRIMS_PER_SUBGRP(126) |
+            regs->vgt_gs_onchip_cntl = S_028A44_ES_VERTS_PER_SUBGRP(250) |
+                                       S_028A44_GS_PRIMS_PER_SUBGRP(126) |
                                        S_028A44_GS_INST_PRIMS_IN_SUBGRP(126);
          }
       }
@@ -293,11 +306,13 @@ radv_precompute_registers_hw_hs(struct radv_device *device, struct radv_shader *
    unsigned inst_pref_size = radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
 
    if (pdev->info.gfx_level >= GFX12) {
-      regs->spi_shader_pgm_rsrc4_gs_hs =
-         S_00B420_WAVE_LIMIT(0x3ff) | S_00B420_GLG_FORCE_DISABLE(1) | S_00B420_INST_PREF_SIZE(inst_pref_size);
+      regs->spi_shader_pgm_rsrc4_gs_hs = S_00B420_WAVE_LIMIT(0x3ff) |
+                                         S_00B420_GLG_FORCE_DISABLE(1) |
+                                         S_00B420_INST_PREF_SIZE(inst_pref_size);
    } else {
-      regs->spi_shader_pgm_rsrc4_gs_hs = ac_apply_cu_en(
-         S_00B404_INST_PREF_SIZE(inst_pref_size) | S_00B404_CU_EN(0xffff), C_00B404_CU_EN, 16, &pdev->info);
+      regs->spi_shader_pgm_rsrc4_gs_hs =
+         ac_apply_cu_en(S_00B404_INST_PREF_SIZE(inst_pref_size) | S_00B404_CU_EN(0xffff),
+                        C_00B404_CU_EN, 16, &pdev->info);
    }
 }
 
@@ -309,14 +324,16 @@ radv_precompute_registers_hw_gs(struct radv_device *device, const struct radv_sh
    const struct radv_shader_info *gs_info = &shader->info;
    struct radv_shader_regs *regs = &shader->regs;
 
-   regs->gs.vgt_esgs_ring_itemsize = es_info ? es_info->esgs_itemsize / 4 : gs_info->legacy_gs_info.esgs_itemsize / 4;
+   regs->gs.vgt_esgs_ring_itemsize =
+      es_info ? es_info->esgs_itemsize / 4 : gs_info->legacy_gs_info.esgs_itemsize / 4;
 
    regs->gs.vgt_gs_max_prims_per_subgroup =
       S_028A94_MAX_PRIMS_PER_SUBGROUP(gs_info->legacy_gs_info.gs_inst_prims_in_subgroup);
 
-   regs->vgt_gs_onchip_cntl = S_028A44_ES_VERTS_PER_SUBGRP(gs_info->legacy_gs_info.es_verts_per_subgroup) |
-                              S_028A44_GS_PRIMS_PER_SUBGRP(gs_info->legacy_gs_info.gs_prims_per_subgroup) |
-                              S_028A44_GS_INST_PRIMS_IN_SUBGRP(gs_info->legacy_gs_info.gs_inst_prims_in_subgroup);
+   regs->vgt_gs_onchip_cntl =
+      S_028A44_ES_VERTS_PER_SUBGRP(gs_info->legacy_gs_info.es_verts_per_subgroup) |
+      S_028A44_GS_PRIMS_PER_SUBGRP(gs_info->legacy_gs_info.gs_prims_per_subgroup) |
+      S_028A44_GS_INST_PRIMS_IN_SUBGRP(gs_info->legacy_gs_info.gs_inst_prims_in_subgroup);
 
    const uint32_t gs_max_out_vertices = gs_info->gs.vertices_out;
    const uint8_t max_stream = gs_info->gs.num_components_per_stream[3]   ? 3
@@ -344,15 +361,16 @@ radv_precompute_registers_hw_gs(struct radv_device *device, const struct radv_sh
       regs->gs.vgt_gs_vert_itemsize[i] = (max_stream >= i) ? num_components[i] : 0;
 
    const uint32_t gs_num_invocations = gs_info->gs.invocations;
-   regs->gs.vgt_gs_instance_cnt = S_028B90_CNT(MIN2(gs_num_invocations, 127)) | S_028B90_ENABLE(gs_num_invocations > 0);
+   regs->gs.vgt_gs_instance_cnt =
+      S_028B90_CNT(MIN2(gs_num_invocations, 127)) | S_028B90_ENABLE(gs_num_invocations > 0);
 
-   regs->spi_shader_pgm_rsrc3_gs =
-      ac_apply_cu_en(S_00B21C_CU_EN(0xffff) | S_00B21C_WAVE_LIMIT(0x3F), C_00B21C_CU_EN, 0, &pdev->info);
+   regs->spi_shader_pgm_rsrc3_gs = ac_apply_cu_en(
+      S_00B21C_CU_EN(0xffff) | S_00B21C_WAVE_LIMIT(0x3F), C_00B21C_CU_EN, 0, &pdev->info);
 
    if (pdev->info.gfx_level >= GFX10) {
       regs->spi_shader_pgm_rsrc4_gs_hs =
-         ac_apply_cu_en(S_00B204_CU_EN_GFX10(0xffff) | S_00B204_SPI_SHADER_LATE_ALLOC_GS_GFX10(0), C_00B204_CU_EN_GFX10,
-                        16, &pdev->info);
+         ac_apply_cu_en(S_00B204_CU_EN_GFX10(0xffff) | S_00B204_SPI_SHADER_LATE_ALLOC_GS_GFX10(0),
+                        C_00B204_CU_EN_GFX10, 16, &pdev->info);
    }
 
    regs->vgt_gs_max_vert_out = gs_info->gs.vertices_out;
@@ -368,41 +386,47 @@ radv_precompute_registers_hw_ngg(struct radv_device *device, struct radv_shader 
    const struct ac_shader_config *config = &shader->config;
    struct radv_shader_regs *regs = &shader->regs;
 
-   const bool no_pc_export = info->outinfo.param_exports == 0 && info->outinfo.prim_param_exports == 0;
+   const bool no_pc_export =
+      info->outinfo.param_exports == 0 && info->outinfo.prim_param_exports == 0;
    const unsigned num_prim_params = info->outinfo.prim_param_exports;
 
    if (pdev->info.gfx_level >= GFX12) {
       const unsigned num_params = MAX2(info->outinfo.param_exports, 1);
       unsigned inst_pref_size = radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
 
-      regs->spi_vs_out_config = S_00B0C4_VS_EXPORT_COUNT(num_params - 1) | S_00B0C4_PRIM_EXPORT_COUNT(num_prim_params) |
+      regs->spi_vs_out_config = S_00B0C4_VS_EXPORT_COUNT(num_params - 1) |
+                                S_00B0C4_PRIM_EXPORT_COUNT(num_prim_params) |
                                 S_00B0C4_NO_PC_EXPORT(no_pc_export);
 
-      regs->spi_shader_pgm_rsrc4_gs_hs = S_00B220_SPI_SHADER_LATE_ALLOC_GS(127) | S_00B220_GLG_FORCE_DISABLE(1) |
-                                         S_00B220_WAVE_LIMIT(0x3ff) | S_00B220_INST_PREF_SIZE(inst_pref_size);
+      regs->spi_shader_pgm_rsrc4_gs_hs =
+         S_00B220_SPI_SHADER_LATE_ALLOC_GS(127) | S_00B220_GLG_FORCE_DISABLE(1) |
+         S_00B220_WAVE_LIMIT(0x3ff) | S_00B220_INST_PREF_SIZE(inst_pref_size);
    } else {
       const unsigned num_params = MAX2(info->outinfo.param_exports, 1);
 
-      regs->spi_vs_out_config = S_0286C4_VS_EXPORT_COUNT(num_params - 1) | S_0286C4_PRIM_EXPORT_COUNT(num_prim_params) |
+      regs->spi_vs_out_config = S_0286C4_VS_EXPORT_COUNT(num_params - 1) |
+                                S_0286C4_PRIM_EXPORT_COUNT(num_prim_params) |
                                 S_0286C4_NO_PC_EXPORT(no_pc_export);
 
       unsigned late_alloc_wave64, cu_mask;
-      ac_compute_late_alloc(&pdev->info, true, info->has_ngg_culling, config->scratch_bytes_per_wave > 0,
-                            &late_alloc_wave64, &cu_mask);
+      ac_compute_late_alloc(&pdev->info, true, info->has_ngg_culling,
+                            config->scratch_bytes_per_wave > 0, &late_alloc_wave64, &cu_mask);
 
-      regs->spi_shader_pgm_rsrc3_gs =
-         ac_apply_cu_en(S_00B21C_CU_EN(cu_mask) | S_00B21C_WAVE_LIMIT(0x3F), C_00B21C_CU_EN, 0, &pdev->info);
+      regs->spi_shader_pgm_rsrc3_gs = ac_apply_cu_en(
+         S_00B21C_CU_EN(cu_mask) | S_00B21C_WAVE_LIMIT(0x3F), C_00B21C_CU_EN, 0, &pdev->info);
 
       if (pdev->info.gfx_level >= GFX11) {
-         unsigned inst_pref_size = radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
+         unsigned inst_pref_size =
+            radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
 
-         regs->spi_shader_pgm_rsrc4_gs_hs =
-            ac_apply_cu_en(S_00B204_CU_EN_GFX11(0x1) | S_00B204_SPI_SHADER_LATE_ALLOC_GS_GFX10(late_alloc_wave64) |
-                              S_00B204_INST_PREF_SIZE(inst_pref_size),
-                           C_00B204_CU_EN_GFX11, 16, &pdev->info);
+         regs->spi_shader_pgm_rsrc4_gs_hs = ac_apply_cu_en(
+            S_00B204_CU_EN_GFX11(0x1) | S_00B204_SPI_SHADER_LATE_ALLOC_GS_GFX10(late_alloc_wave64) |
+               S_00B204_INST_PREF_SIZE(inst_pref_size),
+            C_00B204_CU_EN_GFX11, 16, &pdev->info);
       } else {
          regs->spi_shader_pgm_rsrc4_gs_hs =
-            ac_apply_cu_en(S_00B204_CU_EN_GFX10(0xffff) | S_00B204_SPI_SHADER_LATE_ALLOC_GS_GFX10(late_alloc_wave64),
+            ac_apply_cu_en(S_00B204_CU_EN_GFX10(0xffff) |
+                              S_00B204_SPI_SHADER_LATE_ALLOC_GS_GFX10(late_alloc_wave64),
                            C_00B204_CU_EN_GFX10, 16, &pdev->info);
       }
 
@@ -418,11 +442,13 @@ radv_precompute_registers_hw_ngg(struct radv_device *device, struct radv_shader 
          oversub_pc_lines *= oversub_factor;
       }
 
-      regs->ge_pc_alloc = S_030980_OVERSUB_EN(oversub_pc_lines > 0) | S_030980_NUM_PC_LINES(oversub_pc_lines - 1);
+      regs->ge_pc_alloc =
+         S_030980_OVERSUB_EN(oversub_pc_lines > 0) | S_030980_NUM_PC_LINES(oversub_pc_lines - 1);
    }
 
    unsigned idx_format = V_028708_SPI_SHADER_1COMP;
-   if (info->outinfo.writes_layer_per_primitive || info->outinfo.writes_viewport_index_per_primitive ||
+   if (info->outinfo.writes_layer_per_primitive ||
+       info->outinfo.writes_viewport_index_per_primitive ||
        info->outinfo.writes_primitive_shading_rate_per_primitive)
       idx_format = V_028708_SPI_SHADER_2COMP;
    unsigned clip_dist_mask, cull_dist_mask;
@@ -432,12 +458,16 @@ radv_precompute_registers_hw_ngg(struct radv_device *device, struct radv_shader 
 
    regs->spi_shader_pos_format =
       S_02870C_POS0_EXPORT_FORMAT(V_02870C_SPI_SHADER_4COMP) |
-      S_02870C_POS1_EXPORT_FORMAT(num_pos_exports > 1 ? V_02870C_SPI_SHADER_4COMP : V_02870C_SPI_SHADER_NONE) |
-      S_02870C_POS2_EXPORT_FORMAT(num_pos_exports > 2 ? V_02870C_SPI_SHADER_4COMP : V_02870C_SPI_SHADER_NONE) |
-      S_02870C_POS3_EXPORT_FORMAT(num_pos_exports > 3 ? V_02870C_SPI_SHADER_4COMP : V_02870C_SPI_SHADER_NONE);
+      S_02870C_POS1_EXPORT_FORMAT(num_pos_exports > 1 ? V_02870C_SPI_SHADER_4COMP
+                                                      : V_02870C_SPI_SHADER_NONE) |
+      S_02870C_POS2_EXPORT_FORMAT(num_pos_exports > 2 ? V_02870C_SPI_SHADER_4COMP
+                                                      : V_02870C_SPI_SHADER_NONE) |
+      S_02870C_POS3_EXPORT_FORMAT(num_pos_exports > 3 ? V_02870C_SPI_SHADER_4COMP
+                                                      : V_02870C_SPI_SHADER_NONE);
 
    const bool misc_vec_ena = info->outinfo.writes_pointsize || info->outinfo.writes_layer ||
-                             info->outinfo.writes_viewport_index || info->outinfo.writes_primitive_shading_rate;
+                             info->outinfo.writes_viewport_index ||
+                             info->outinfo.writes_primitive_shading_rate;
    const unsigned total_mask = clip_dist_mask | cull_dist_mask;
 
    regs->pa_cl_vs_out_cntl =
@@ -446,22 +476,26 @@ radv_precompute_registers_hw_ngg(struct radv_device *device, struct radv_shader 
       S_02881C_USE_VTX_VIEWPORT_INDX(info->outinfo.writes_viewport_index) |
       S_02881C_USE_VTX_VRS_RATE(info->outinfo.writes_primitive_shading_rate) |
       S_02881C_VS_OUT_MISC_VEC_ENA(misc_vec_ena) |
-      S_02881C_VS_OUT_MISC_SIDE_BUS_ENA(misc_vec_ena || (pdev->info.gfx_level >= GFX10_3 && num_pos_exports > 1)) |
+      S_02881C_VS_OUT_MISC_SIDE_BUS_ENA(misc_vec_ena ||
+                                        (pdev->info.gfx_level >= GFX10_3 && num_pos_exports > 1)) |
       S_02881C_VS_OUT_CCDIST0_VEC_ENA((total_mask & 0x0f) != 0) |
       S_02881C_VS_OUT_CCDIST1_VEC_ENA((total_mask & 0xf0) != 0) | total_mask << 8 | clip_dist_mask;
 
-   regs->ngg.vgt_primitiveid_en =
-      S_028A84_NGG_DISABLE_PROVOK_REUSE(info->stage == MESA_SHADER_VERTEX && info->outinfo.export_prim_id);
+   regs->ngg.vgt_primitiveid_en = S_028A84_NGG_DISABLE_PROVOK_REUSE(
+      info->stage == MESA_SHADER_VERTEX && info->outinfo.export_prim_id);
 
-   const uint32_t gs_num_invocations = info->stage == MESA_SHADER_GEOMETRY ? info->gs.invocations : 1;
+   const uint32_t gs_num_invocations =
+      info->stage == MESA_SHADER_GEOMETRY ? info->gs.invocations : 1;
 
-   regs->ngg.ge_max_output_per_subgroup = S_0287FC_MAX_VERTS_PER_SUBGROUP(info->ngg_info.max_out_verts);
+   regs->ngg.ge_max_output_per_subgroup =
+      S_0287FC_MAX_VERTS_PER_SUBGROUP(info->ngg_info.max_out_verts);
 
-   regs->ngg.ge_ngg_subgrp_cntl =
-      S_028B4C_PRIM_AMP_FACTOR(info->ngg_info.prim_amp_factor) | S_028B4C_THDS_PER_SUBGRP(0); /* for fast launch */
+   regs->ngg.ge_ngg_subgrp_cntl = S_028B4C_PRIM_AMP_FACTOR(info->ngg_info.prim_amp_factor) |
+                                  S_028B4C_THDS_PER_SUBGRP(0); /* for fast launch */
 
-   regs->vgt_gs_instance_cnt = S_028B90_CNT(gs_num_invocations) | S_028B90_ENABLE(gs_num_invocations > 1) |
-                               S_028B90_EN_MAX_VERT_OUT_PER_GS_INSTANCE(info->ngg_info.max_vert_out_per_gs_instance);
+   regs->vgt_gs_instance_cnt =
+      S_028B90_CNT(gs_num_invocations) | S_028B90_ENABLE(gs_num_invocations > 1) |
+      S_028B90_EN_MAX_VERT_OUT_PER_GS_INSTANCE(info->ngg_info.max_vert_out_per_gs_instance);
 
    if (pdev->info.gfx_level >= GFX11) {
       /* This should be <= 252 for performance on Gfx11. 256 works too but is slower. */
@@ -475,9 +509,10 @@ radv_precompute_registers_hw_ngg(struct radv_device *device, struct radv_shader 
       regs->ngg.ge_cntl = S_03096C_PRIM_GRP_SIZE_GFX10(info->ngg_info.max_gsprims) |
                           S_03096C_VERT_GRP_SIZE(info->ngg_info.hw_max_esverts);
 
-      regs->vgt_gs_onchip_cntl = S_028A44_ES_VERTS_PER_SUBGRP(info->ngg_info.hw_max_esverts) |
-                                 S_028A44_GS_PRIMS_PER_SUBGRP(info->ngg_info.max_gsprims) |
-                                 S_028A44_GS_INST_PRIMS_IN_SUBGRP(info->ngg_info.max_gsprims * gs_num_invocations);
+      regs->vgt_gs_onchip_cntl =
+         S_028A44_ES_VERTS_PER_SUBGRP(info->ngg_info.hw_max_esverts) |
+         S_028A44_GS_PRIMS_PER_SUBGRP(info->ngg_info.max_gsprims) |
+         S_028A44_GS_INST_PRIMS_IN_SUBGRP(info->ngg_info.max_gsprims * gs_num_invocations);
    }
 
    regs->vgt_gs_max_vert_out = info->gs.vertices_out;
@@ -492,21 +527,24 @@ radv_precompute_registers_hw_ms(struct radv_device *device, struct radv_shader *
 
    radv_precompute_registers_hw_ngg(device, shader);
 
-   regs->vgt_gs_max_vert_out = pdev->info.gfx_level >= GFX11 ? info->ngg_info.max_out_verts : info->workgroup_size;
+   regs->vgt_gs_max_vert_out =
+      pdev->info.gfx_level >= GFX11 ? info->ngg_info.max_out_verts : info->workgroup_size;
 
-   regs->ngg.ms.spi_shader_gs_meshlet_dim = S_00B2B0_MESHLET_NUM_THREAD_X(info->cs.block_size[0] - 1) |
-                                            S_00B2B0_MESHLET_NUM_THREAD_Y(info->cs.block_size[1] - 1) |
-                                            S_00B2B0_MESHLET_NUM_THREAD_Z(info->cs.block_size[2] - 1) |
-                                            S_00B2B0_MESHLET_THREADGROUP_SIZE(info->workgroup_size - 1);
+   regs->ngg.ms.spi_shader_gs_meshlet_dim =
+      S_00B2B0_MESHLET_NUM_THREAD_X(info->cs.block_size[0] - 1) |
+      S_00B2B0_MESHLET_NUM_THREAD_Y(info->cs.block_size[1] - 1) |
+      S_00B2B0_MESHLET_NUM_THREAD_Z(info->cs.block_size[2] - 1) |
+      S_00B2B0_MESHLET_THREADGROUP_SIZE(info->workgroup_size - 1);
 
    regs->ngg.ms.spi_shader_gs_meshlet_exp_alloc =
-      S_00B2B4_MAX_EXP_VERTS(info->ngg_info.max_out_verts) | S_00B2B4_MAX_EXP_PRIMS(info->ngg_info.prim_amp_factor);
+      S_00B2B4_MAX_EXP_VERTS(info->ngg_info.max_out_verts) |
+      S_00B2B4_MAX_EXP_PRIMS(info->ngg_info.prim_amp_factor);
 
    if (pdev->info.gfx_level >= GFX12) {
       const bool derivative_group_quads = info->cs.derivative_group == DERIVATIVE_GROUP_QUADS;
 
-      regs->ngg.ms.spi_shader_gs_meshlet_ctrl =
-         S_00B2B8_INTERLEAVE_BITS_X(derivative_group_quads) | S_00B2B8_INTERLEAVE_BITS_Y(derivative_group_quads);
+      regs->ngg.ms.spi_shader_gs_meshlet_ctrl = S_00B2B8_INTERLEAVE_BITS_X(derivative_group_quads) |
+                                                S_00B2B8_INTERLEAVE_BITS_Y(derivative_group_quads);
    }
 }
 
@@ -562,7 +600,8 @@ radv_precompute_ps_inputs(const struct radv_physical_device *pdev, struct radv_s
       radv_ps_add_input(in, VARYING_SLOT_CLIP_DIST1, 0);
 
    u_foreach_bit (i, info->ps.input_mask)
-      radv_ps_add_input(in, VARYING_SLOT_VAR0 + i, radv_ps_input_type_bits(info, in->num, flat_bits));
+      radv_ps_add_input(in, VARYING_SLOT_VAR0 + i,
+                        radv_ps_input_type_bits(info, in->num, flat_bits));
 
    /* Potentially per-primitive PS inputs, decided at emit time. */
    if (info->ps.viewport_index_input) {
@@ -578,7 +617,8 @@ radv_precompute_ps_inputs(const struct radv_physical_device *pdev, struct radv_s
    /* Per-primitive PS inputs: the HW needs these to be last. */
    in->num_per_primitive = util_bitcount(info->ps.input_per_primitive_mask);
    u_foreach_bit (i, info->ps.input_per_primitive_mask)
-      radv_ps_add_input(in, VARYING_SLOT_VAR0 + i, radv_ps_input_type_bits(info, in->num, per_prim_bits));
+      radv_ps_add_input(in, VARYING_SLOT_VAR0 + i,
+                        radv_ps_input_type_bits(info, in->num, per_prim_bits));
 }
 
 void
@@ -594,26 +634,30 @@ radv_precompute_registers_hw_fs(struct radv_device *device, struct radv_shader *
    else if (info->ps.depth_layout == FRAG_DEPTH_LAYOUT_LESS)
       conservative_z_export = V_02880C_EXPORT_LESS_THAN_Z;
 
-   const unsigned z_order =
-      info->ps.early_fragment_test || !info->ps.writes_memory ? V_02880C_EARLY_Z_THEN_LATE_Z : V_02880C_LATE_Z;
+   const unsigned z_order = info->ps.early_fragment_test || !info->ps.writes_memory
+                               ? V_02880C_EARLY_Z_THEN_LATE_Z
+                               : V_02880C_LATE_Z;
 
-   /* It shouldn't be needed to export gl_SampleMask when MSAA is disabled, but this appears to break Project Cars
-    * (DXVK). See https://bugs.freedesktop.org/show_bug.cgi?id=109401
+   /* It shouldn't be needed to export gl_SampleMask when MSAA is disabled, but this appears to
+    * break Project Cars (DXVK). See https://bugs.freedesktop.org/show_bug.cgi?id=109401
     */
    const bool mask_export_enable = info->ps.writes_sample_mask;
    const bool disable_rbplus = pdev->info.has_rbplus && !pdev->info.rbplus_allowed;
 
    regs->ps.db_shader_control =
-      S_02880C_KILL_ENABLE(info->ps.can_discard) | S_02880C_CONSERVATIVE_Z_EXPORT(conservative_z_export) |
-      S_02880C_Z_ORDER(z_order) | S_02880C_DEPTH_BEFORE_SHADER(info->ps.early_fragment_test) |
+      S_02880C_KILL_ENABLE(info->ps.can_discard) |
+      S_02880C_CONSERVATIVE_Z_EXPORT(conservative_z_export) | S_02880C_Z_ORDER(z_order) |
+      S_02880C_DEPTH_BEFORE_SHADER(info->ps.early_fragment_test) |
       S_02880C_PRE_SHADER_DEPTH_COVERAGE_ENABLE(info->ps.post_depth_coverage) |
-      S_02880C_EXEC_ON_HIER_FAIL(info->ps.writes_memory) | S_02880C_EXEC_ON_NOOP(info->ps.writes_memory) |
-      S_02880C_DUAL_QUAD_DISABLE(disable_rbplus) | S_02880C_PRIMITIVE_ORDERED_PIXEL_SHADER(info->ps.pops);
+      S_02880C_EXEC_ON_HIER_FAIL(info->ps.writes_memory) |
+      S_02880C_EXEC_ON_NOOP(info->ps.writes_memory) | S_02880C_DUAL_QUAD_DISABLE(disable_rbplus) |
+      S_02880C_PRIMITIVE_ORDERED_PIXEL_SHADER(info->ps.pops);
 
    if (!info->ps.has_epilog) {
-      regs->ps.db_shader_control |= S_02880C_Z_EXPORT_ENABLE(info->ps.writes_z) |
-                                    S_02880C_STENCIL_TEST_VAL_EXPORT_ENABLE(info->ps.writes_stencil) |
-                                    S_02880C_MASK_EXPORT_ENABLE(mask_export_enable);
+      regs->ps.db_shader_control |=
+         S_02880C_Z_EXPORT_ENABLE(info->ps.writes_z) |
+         S_02880C_STENCIL_TEST_VAL_EXPORT_ENABLE(info->ps.writes_stencil) |
+         S_02880C_MASK_EXPORT_ENABLE(mask_export_enable);
    }
 
    if (pdev->info.gfx_level >= GFX12) {
@@ -621,18 +665,22 @@ radv_precompute_registers_hw_fs(struct radv_device *device, struct radv_shader *
       regs->ps.spi_gs_out_config_ps = S_00B0C4_NUM_INTERP(info->ps.num_inputs);
 
       unsigned inst_pref_size = radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
-      regs->ps.spi_shader_pgm_rsrc4_ps =
-         S_00B01C_WAVE_LIMIT_GFX12(0x3FF) | S_00B01C_LDS_GROUP_SIZE_GFX12(1) | S_00B01C_INST_PREF_SIZE(inst_pref_size);
+      regs->ps.spi_shader_pgm_rsrc4_ps = S_00B01C_WAVE_LIMIT_GFX12(0x3FF) |
+                                         S_00B01C_LDS_GROUP_SIZE_GFX12(1) |
+                                         S_00B01C_INST_PREF_SIZE(inst_pref_size);
 
       if (info->ps.depth_layout == FRAG_DEPTH_LAYOUT_GREATER)
-         regs->ps.pa_sc_hisz_control |= S_028BBC_CONSERVATIVE_Z_EXPORT(V_028BBC_EXPORT_GREATER_THAN_Z);
+         regs->ps.pa_sc_hisz_control |=
+            S_028BBC_CONSERVATIVE_Z_EXPORT(V_028BBC_EXPORT_GREATER_THAN_Z);
       else if (info->ps.depth_layout == FRAG_DEPTH_LAYOUT_LESS)
          regs->ps.pa_sc_hisz_control |= S_028BBC_CONSERVATIVE_Z_EXPORT(V_028BBC_EXPORT_LESS_THAN_Z);
    } else {
       /* GFX11 workaround when there are no PS inputs but LDS is used. */
-      const bool param_gen = pdev->info.gfx_level == GFX11 && !info->ps.num_inputs && shader->config.lds_size;
+      const bool param_gen =
+         pdev->info.gfx_level == GFX11 && !info->ps.num_inputs && shader->config.lds_size;
 
-      regs->ps.spi_ps_in_control = S_0286D8_PS_W32_EN(info->wave_size == 32) | S_0286D8_PARAM_GEN(param_gen);
+      regs->ps.spi_ps_in_control =
+         S_0286D8_PS_W32_EN(info->wave_size == 32) | S_0286D8_PARAM_GEN(param_gen);
 
       /* Can't precompute NUM_INTERP on GFX10.3 because per-primititve attributes
        * are tracked separately in NUM_PRIM_INTERP.
@@ -642,21 +690,23 @@ radv_precompute_registers_hw_fs(struct radv_device *device, struct radv_shader *
       }
 
       if (pdev->info.gfx_level >= GFX11) {
-         unsigned inst_pref_size = radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
+         unsigned inst_pref_size =
+            radv_get_inst_pref_size(&device->compiler_info, shader->exec_size);
 
          unsigned cu_mask_ps = ac_gfx103_get_cu_mask_ps(&pdev->info);
 
-         regs->ps.spi_shader_pgm_rsrc4_ps =
-            ac_apply_cu_en(S_00B004_CU_EN(cu_mask_ps >> 16) | S_00B004_INST_PREF_SIZE(inst_pref_size), C_00B004_CU_EN,
-                           16, &pdev->info);
+         regs->ps.spi_shader_pgm_rsrc4_ps = ac_apply_cu_en(
+            S_00B004_CU_EN(cu_mask_ps >> 16) | S_00B004_INST_PREF_SIZE(inst_pref_size),
+            C_00B004_CU_EN, 16, &pdev->info);
       }
 
       if (pdev->info.gfx_level >= GFX9 && pdev->info.gfx_level < GFX11)
          regs->ps.pa_sc_shader_control = S_028C40_LOAD_COLLISION_WAVEID(info->ps.pops);
    }
 
-   regs->ps.spi_shader_z_format = ac_get_spi_shader_z_format(
-      info->ps.writes_z, info->ps.writes_stencil, info->ps.writes_sample_mask, info->ps.writes_mrt0_alpha_to_mrtz);
+   regs->ps.spi_shader_z_format =
+      ac_get_spi_shader_z_format(info->ps.writes_z, info->ps.writes_stencil,
+                                 info->ps.writes_sample_mask, info->ps.writes_mrt0_alpha_to_mrtz);
 
    radv_precompute_ps_inputs(pdev, shader);
 }
@@ -676,9 +726,11 @@ radv_precompute_vgt_ps_inputs(const struct radv_physical_device *pdev, struct ra
       if (offset == AC_EXP_PARAM_UNDEFINED) {
          /* The input is UNDEFINED, use zero. */
          r->offset[slot] = S_028644_OFFSET(0x20) | S_028644_DEFAULT_VAL(0);
-      } else if (offset >= AC_EXP_PARAM_DEFAULT_VAL_0000 && offset <= AC_EXP_PARAM_DEFAULT_VAL_1111) {
+      } else if (offset >= AC_EXP_PARAM_DEFAULT_VAL_0000 &&
+                 offset <= AC_EXP_PARAM_DEFAULT_VAL_1111) {
          /* The input is a DEFAULT_VAL constant. */
-         r->offset[slot] = S_028644_OFFSET(0x20) | S_028644_DEFAULT_VAL(offset - AC_EXP_PARAM_DEFAULT_VAL_0000);
+         r->offset[slot] =
+            S_028644_OFFSET(0x20) | S_028644_DEFAULT_VAL(offset - AC_EXP_PARAM_DEFAULT_VAL_0000);
       } else {
          r->offset[slot] = S_028644_OFFSET(offset);
          r->exported_mask |= BITFIELD64_BIT(slot);
@@ -706,7 +758,8 @@ radv_precompute_vgt_ps_inputs(const struct radv_physical_device *pdev, struct ra
 
 void
 radv_shader_combine_cfg_vs_tcs(const struct radv_device *device, const struct radv_shader *vs,
-                               const struct radv_shader *tcs, uint32_t *rsrc1_out, uint32_t *rsrc2_out)
+                               const struct radv_shader *tcs, uint32_t *rsrc1_out,
+                               uint32_t *rsrc2_out)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
@@ -723,7 +776,8 @@ radv_shader_combine_cfg_vs_tcs(const struct radv_device *device, const struct ra
             rsrc1 = (rsrc1 & C_00B228_SGPRS) | (tcs->config.rsrc1 & ~C_00B228_SGPRS);
       }
       if (G_00B428_LS_VGPR_COMP_CNT(tcs->config.rsrc1) > G_00B428_LS_VGPR_COMP_CNT(rsrc1))
-         rsrc1 = (rsrc1 & C_00B428_LS_VGPR_COMP_CNT) | (tcs->config.rsrc1 & ~C_00B428_LS_VGPR_COMP_CNT);
+         rsrc1 =
+            (rsrc1 & C_00B428_LS_VGPR_COMP_CNT) | (tcs->config.rsrc1 & ~C_00B428_LS_VGPR_COMP_CNT);
 
       if (pdev->info.gfx_level >= GFX10 && pdev->info.gfx_level < GFX12)
          rsrc1 |= tcs->config.rsrc1 & ~C_00B428_MEM_ORDERED;
@@ -742,8 +796,8 @@ radv_shader_combine_cfg_vs_tcs(const struct radv_device *device, const struct ra
 
 void
 radv_shader_combine_cfg_vs_gs(const struct radv_device *device, const struct radv_shader *vs,
-                              const struct radv_shader *gs, uint32_t *rsrc1_out, uint32_t *rsrc2_out,
-                              uint32_t *rsrc4_out)
+                              const struct radv_shader *gs, uint32_t *rsrc1_out,
+                              uint32_t *rsrc2_out, uint32_t *rsrc4_out)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
@@ -762,7 +816,8 @@ radv_shader_combine_cfg_vs_gs(const struct radv_device *device, const struct rad
             rsrc1 = (rsrc1 & C_00B228_SGPRS) | (gs->config.rsrc1 & ~C_00B228_SGPRS);
       }
       if (G_00B228_GS_VGPR_COMP_CNT(gs->config.rsrc1) > G_00B228_GS_VGPR_COMP_CNT(rsrc1))
-         rsrc1 = (rsrc1 & C_00B228_GS_VGPR_COMP_CNT) | (gs->config.rsrc1 & ~C_00B228_GS_VGPR_COMP_CNT);
+         rsrc1 =
+            (rsrc1 & C_00B228_GS_VGPR_COMP_CNT) | (gs->config.rsrc1 & ~C_00B228_GS_VGPR_COMP_CNT);
 
       if (pdev->info.gfx_level >= GFX10 && pdev->info.gfx_level < GFX12)
          rsrc1 |= gs->config.rsrc1 & ~C_00B228_MEM_ORDERED;
@@ -775,23 +830,27 @@ radv_shader_combine_cfg_vs_gs(const struct radv_device *device, const struct rad
       uint32_t lds_size;
 
       if (G_00B22C_ES_VGPR_COMP_CNT(gs->config.rsrc2) > G_00B22C_ES_VGPR_COMP_CNT(rsrc2))
-         rsrc2 = (rsrc2 & C_00B22C_ES_VGPR_COMP_CNT) | (gs->config.rsrc2 & ~C_00B22C_ES_VGPR_COMP_CNT);
+         rsrc2 =
+            (rsrc2 & C_00B22C_ES_VGPR_COMP_CNT) | (gs->config.rsrc2 & ~C_00B22C_ES_VGPR_COMP_CNT);
 
-      rsrc2 |= gs->config.rsrc2 & ~(C_00B12C_SCRATCH_EN & C_00B12C_SO_EN & C_00B12C_SO_BASE0_EN & C_00B12C_SO_BASE1_EN &
-                                    C_00B12C_SO_BASE2_EN & C_00B12C_SO_BASE3_EN);
+      rsrc2 |=
+         gs->config.rsrc2 & ~(C_00B12C_SCRATCH_EN & C_00B12C_SO_EN & C_00B12C_SO_BASE0_EN &
+                              C_00B12C_SO_BASE1_EN & C_00B12C_SO_BASE2_EN & C_00B12C_SO_BASE3_EN);
       if (gs->info.is_ngg) {
          lds_size = gs->info.ngg_info.lds_size;
       } else {
          lds_size = gs->info.legacy_gs_info.lds_size;
       }
 
-      rsrc2 |= S_00B22C_LDS_SIZE(ac_shader_encode_lds_size(lds_size, pdev->info.gfx_level, MESA_SHADER_VERTEX));
+      rsrc2 |= S_00B22C_LDS_SIZE(
+         ac_shader_encode_lds_size(lds_size, pdev->info.gfx_level, MESA_SHADER_VERTEX));
 
       *rsrc2_out = rsrc2;
    }
 
    if (rsrc4_out && pdev->info.gfx_level >= GFX11) {
-      uint32_t inst_pref_mask = pdev->info.gfx_level >= GFX12 ? C_00B220_INST_PREF_SIZE : C_00B204_INST_PREF_SIZE;
+      uint32_t inst_pref_mask =
+         pdev->info.gfx_level >= GFX12 ? C_00B220_INST_PREF_SIZE : C_00B204_INST_PREF_SIZE;
 
       *rsrc4_out = (vs->regs.spi_shader_pgm_rsrc4_gs_hs & ~inst_pref_mask) |
                    (gs->regs.spi_shader_pgm_rsrc4_gs_hs & inst_pref_mask);
@@ -800,8 +859,8 @@ radv_shader_combine_cfg_vs_gs(const struct radv_device *device, const struct rad
 
 void
 radv_shader_combine_cfg_tes_gs(const struct radv_device *device, const struct radv_shader *tes,
-                               const struct radv_shader *gs, uint32_t *rsrc1_out, uint32_t *rsrc2_out,
-                               uint32_t *rsrc4_out)
+                               const struct radv_shader *gs, uint32_t *rsrc1_out,
+                               uint32_t *rsrc2_out, uint32_t *rsrc4_out)
 {
    radv_shader_combine_cfg_vs_gs(device, tes, gs, rsrc1_out, rsrc2_out, rsrc4_out);
 
@@ -812,7 +871,8 @@ radv_shader_combine_cfg_tes_gs(const struct radv_device *device, const struct ra
 
 unsigned
 radv_compute_spi_ps_input(const struct radv_compiler_info *compiler_info,
-                          const struct radv_graphics_state_key *gfx_state, const struct radv_shader_info *info)
+                          const struct radv_graphics_state_key *gfx_state,
+                          const struct radv_shader_info *info)
 {
    enum amd_gfx_level gfx_level = compiler_info->ac->gfx_level;
    unsigned spi_ps_input;
@@ -845,9 +905,11 @@ radv_compute_spi_ps_input(const struct radv_compiler_info *compiler_info,
       spi_ps_input |= S_0286CC_ANCILLARY_ENA(1);
    }
 
-   if (info->ps.reads_sample_mask_in || info->ps.reads_fully_covered || info->ps.needs_poly_line_smooth_coverage) {
-      spi_ps_input |= S_0286CC_SAMPLE_COVERAGE_ENA(1) |
-                      S_02865C_COVERAGE_TO_SHADER_SELECT(gfx_level >= GFX12 && info->ps.reads_fully_covered);
+   if (info->ps.reads_sample_mask_in || info->ps.reads_fully_covered ||
+       info->ps.needs_poly_line_smooth_coverage) {
+      spi_ps_input |=
+         S_0286CC_SAMPLE_COVERAGE_ENA(1) |
+         S_02865C_COVERAGE_TO_SHADER_SELECT(gfx_level >= GFX12 && info->ps.reads_fully_covered);
    }
 
    /* POW_W_FLOAT requires that one set of perspective barycentric coordinates is enabled. */
@@ -859,7 +921,8 @@ radv_compute_spi_ps_input(const struct radv_compiler_info *compiler_info,
    if (!G_0286CC_PERSP_SAMPLE_ENA(spi_ps_input) && !G_0286CC_PERSP_CENTER_ENA(spi_ps_input) &&
        !G_0286CC_PERSP_CENTROID_ENA(spi_ps_input) && !G_0286CC_PERSP_PULL_MODEL_ENA(spi_ps_input) &&
        !G_0286CC_LINEAR_SAMPLE_ENA(spi_ps_input) && !G_0286CC_LINEAR_CENTER_ENA(spi_ps_input) &&
-       !G_0286CC_LINEAR_CENTROID_ENA(spi_ps_input) && !G_0286CC_LINE_STIPPLE_TEX_ENA(spi_ps_input)) {
+       !G_0286CC_LINEAR_CENTROID_ENA(spi_ps_input) &&
+       !G_0286CC_LINE_STIPPLE_TEX_ENA(spi_ps_input)) {
       /* At least one of PERSP_*, LINEAR_*, or LINE_STIPPLE_TEX must be enabled.
        * LINE_STIPPLE_TEX uses the least number of initialized VGPRs, so let's use it because
        * pixel throughput is limited by the number of initialized VGPRs.
@@ -878,14 +941,16 @@ radv_compute_spi_ps_input(const struct radv_compiler_info *compiler_info,
 }
 
 void
-radv_get_tess_wg_info(const struct radv_compiler_info *compiler_info, const ac_nir_tess_io_info *io_info,
-                      unsigned tcs_vertices_out, unsigned tcs_num_input_vertices, unsigned tcs_num_lds_inputs,
+radv_get_tess_wg_info(const struct radv_compiler_info *compiler_info,
+                      const ac_nir_tess_io_info *io_info, unsigned tcs_vertices_out,
+                      unsigned tcs_num_input_vertices, unsigned tcs_num_lds_inputs,
                       unsigned *num_patches_per_wg, unsigned *lds_size)
 {
    const uint32_t lds_input_vertex_size = get_tcs_input_vertex_stride(tcs_num_lds_inputs);
 
-   ac_nir_compute_tess_wg_info(compiler_info->ac, io_info, tcs_vertices_out, compiler_info->key.ge_wave_size, false,
-                               tcs_num_input_vertices, lds_input_vertex_size, 0, num_patches_per_wg, lds_size);
+   ac_nir_compute_tess_wg_info(compiler_info->ac, io_info, tcs_vertices_out,
+                               compiler_info->key.ge_wave_size, false, tcs_num_input_vertices,
+                               lds_input_vertex_size, 0, num_patches_per_wg, lds_size);
 }
 
 static const mesa_shader_stage graphics_shader_order[] = {
@@ -921,7 +986,8 @@ format_is_float32(const struct util_format_description *desc)
 {
    int channel = util_format_get_first_non_void_channel(desc->format);
 
-   return channel >= 0 && desc->channel[channel].type == UTIL_FORMAT_TYPE_FLOAT && desc->channel[channel].size == 32;
+   return channel >= 0 && desc->channel[channel].type == UTIL_FORMAT_TYPE_FLOAT &&
+          desc->channel[channel].size == 32;
 }
 
 static bool
@@ -940,7 +1006,8 @@ format_ignores_signed_zero(const struct util_format_description *desc)
 }
 
 struct radv_ia_multi_vgt_param_helpers
-radv_compute_ia_multi_vgt_param(const struct radv_device *device, struct radv_shader *const *shaders)
+radv_compute_ia_multi_vgt_param(const struct radv_device *device,
+                                struct radv_shader *const *shaders)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_ia_multi_vgt_param_helpers ia_multi_vgt_param = {0};
@@ -950,7 +1017,8 @@ radv_compute_ia_multi_vgt_param(const struct radv_device *device, struct radv_sh
 
       /* SWITCH_ON_EOI must be set if PrimID is used. */
       if (shaders[MESA_SHADER_TESS_CTRL]->info.uses_prim_id || tes->info.uses_prim_id ||
-          (tes->info.merged_shader_compiled_separately && shaders[MESA_SHADER_GEOMETRY]->info.uses_prim_id))
+          (tes->info.merged_shader_compiled_separately &&
+           shaders[MESA_SHADER_GEOMETRY]->info.uses_prim_id))
          ia_multi_vgt_param.ia_switch_on_eoi = true;
       if (shaders[MESA_SHADER_FRAGMENT] && shaders[MESA_SHADER_FRAGMENT]->info.ps.prim_id_input)
          ia_multi_vgt_param.ia_switch_on_eoi = true;
@@ -984,9 +1052,9 @@ radv_compute_ia_multi_vgt_param(const struct radv_device *device, struct radv_sh
        *
        * Reproducer: https://bugs.freedesktop.org/show_bug.cgi?id=109242
        */
-      if (pdev->info.family == CHIP_TONGA || pdev->info.family == CHIP_FIJI || pdev->info.family == CHIP_POLARIS10 ||
-          pdev->info.family == CHIP_POLARIS11 || pdev->info.family == CHIP_POLARIS12 ||
-          pdev->info.family == CHIP_VEGAM) {
+      if (pdev->info.family == CHIP_TONGA || pdev->info.family == CHIP_FIJI ||
+          pdev->info.family == CHIP_POLARIS10 || pdev->info.family == CHIP_POLARIS11 ||
+          pdev->info.family == CHIP_POLARIS12 || pdev->info.family == CHIP_VEGAM) {
          ia_multi_vgt_param.partial_vs_wave = true;
       }
    }
@@ -994,7 +1062,8 @@ radv_compute_ia_multi_vgt_param(const struct radv_device *device, struct radv_sh
    ia_multi_vgt_param.base =
       /* The following field was moved to VGT_SHADER_STAGES_EN in GFX9. */
       S_028AA8_MAX_PRIMGRP_IN_WAVE(pdev->info.gfx_level == GFX8 ? 2 : 0) |
-      S_030960_EN_INST_OPT_BASIC(pdev->info.gfx_level >= GFX9) | S_030960_EN_INST_OPT_ADV(pdev->info.gfx_level >= GFX9);
+      S_030960_EN_INST_OPT_BASIC(pdev->info.gfx_level >= GFX9) |
+      S_030960_EN_INST_OPT_ADV(pdev->info.gfx_level >= GFX9);
 
    return ia_multi_vgt_param;
 }
@@ -1034,7 +1103,8 @@ merge_tess_info(struct shader_info *tes_info, struct shader_info *tcs_info)
           tcs_info->tess.tcs_vertices_out == tes_info->tess.tcs_vertices_out);
    tes_info->tess.tcs_vertices_out |= tcs_info->tess.tcs_vertices_out;
 
-   assert(tcs_info->tess.spacing == TESS_SPACING_UNSPECIFIED || tes_info->tess.spacing == TESS_SPACING_UNSPECIFIED ||
+   assert(tcs_info->tess.spacing == TESS_SPACING_UNSPECIFIED ||
+          tes_info->tess.spacing == TESS_SPACING_UNSPECIFIED ||
           tcs_info->tess.spacing == tes_info->tess.spacing);
    tes_info->tess.spacing |= tcs_info->tess.spacing;
 
@@ -1081,15 +1151,15 @@ radv_graphics_shaders_fill_linked_tcs_tes_io_info(struct radv_shader_stage *tcs_
    assume(tes_stage->stage == MESA_SHADER_TESS_EVAL);
 
    /* Count the number of per-vertex output slots we need to reserve for the TCS and TES. */
-   const uint64_t per_vertex_mask =
-      tes_stage->nir->info.inputs_read & ~(VARYING_BIT_TESS_LEVEL_OUTER | VARYING_BIT_TESS_LEVEL_INNER);
+   const uint64_t per_vertex_mask = tes_stage->nir->info.inputs_read &
+                                    ~(VARYING_BIT_TESS_LEVEL_OUTER | VARYING_BIT_TESS_LEVEL_INNER);
    const unsigned num_reserved_slots = util_bitcount64(per_vertex_mask);
 
    /* Count the number of per-patch output slots we need to reserve for the TCS and TES.
     * This is necessary because we need it to determine the patch size in VRAM.
     */
-   const uint64_t tess_lvl_mask =
-      tes_stage->nir->info.inputs_read & (VARYING_BIT_TESS_LEVEL_OUTER | VARYING_BIT_TESS_LEVEL_INNER);
+   const uint64_t tess_lvl_mask = tes_stage->nir->info.inputs_read &
+                                  (VARYING_BIT_TESS_LEVEL_OUTER | VARYING_BIT_TESS_LEVEL_INNER);
    const unsigned num_reserved_patch_slots =
       util_bitcount64(tess_lvl_mask) + util_bitcount64(tes_stage->nir->info.patch_inputs_read);
 
@@ -1164,7 +1234,8 @@ radv_graphics_shaders_link_varyings(struct radv_shader_stage *stages, enum amd_g
       /* It is expected by nir_opt_varyings that no undefined stores are present in the shader. */
       NIR_PASS(_, shader, nir_opt_undef);
 
-      /* Update load/store alignments because inter-stage code motion may move instructions used to deduce this info. */
+      /* Update load/store alignments because inter-stage code motion may move instructions used to
+       * deduce this info. */
       NIR_PASS(_, shader, nir_opt_load_store_update_alignments);
 
       if (s == MESA_SHADER_FRAGMENT) {
@@ -1313,9 +1384,10 @@ radv_init_ps_epilog_format_infos(struct radv_compiler_info *compiler_info)
       if (!ac_is_colorbuffer_format_supported(gfx_level, format))
          continue;
 
-      ac_choose_spi_color_formats(ac_get_cb_format(gfx_level, format), ac_translate_colorswap(gfx_level, format, false),
-                                  ac_get_cb_number_type(format), false, compiler_info->hw.rbplus_allowed,
-                                  &info->spi_color_formats);
+      ac_choose_spi_color_formats(ac_get_cb_format(gfx_level, format),
+                                  ac_translate_colorswap(gfx_level, format, false),
+                                  ac_get_cb_number_type(format), false,
+                                  compiler_info->hw.rbplus_allowed, &info->spi_color_formats);
 
       info->colormask = util_format_colormask(desc);
       info->ignores_signed_zero = format_ignores_signed_zero(desc);
@@ -1326,9 +1398,11 @@ radv_init_ps_epilog_format_infos(struct radv_compiler_info *compiler_info)
 }
 
 struct radv_ps_epilog_key
-radv_generate_ps_epilog_key(const struct radv_compiler_info *compiler_info, const struct radv_ps_epilog_state *state)
+radv_generate_ps_epilog_key(const struct radv_compiler_info *compiler_info,
+                            const struct radv_ps_epilog_state *state)
 {
-   unsigned col_format = 0, is_int8 = 0, is_int10 = 0, is_float32 = 0, z_format = 0, no_signed_zero = 0;
+   unsigned col_format = 0, is_int8 = 0, is_int10 = 0, is_float32 = 0, z_format = 0,
+            no_signed_zero = 0;
    struct radv_ps_epilog_key key;
 
    memset(&key, 0, sizeof(key));
@@ -1397,15 +1471,17 @@ radv_generate_ps_epilog_key(const struct radv_compiler_info *compiler_info, cons
       no_signed_zero |= 0x2;
    }
 
-   z_format = ac_get_spi_shader_z_format(state->has_depth_output && !state->ignore_depth_output,
-                                         state->has_stencil_output && !state->ignore_stencil_output,
-                                         state->has_sample_mask_output && !state->lower_1bit_sample_mask_to_discard,
-                                         state->alpha_to_coverage_via_mrtz);
+   z_format = ac_get_spi_shader_z_format(
+      state->has_depth_output && !state->ignore_depth_output,
+      state->has_stencil_output && !state->ignore_stencil_output,
+      state->has_sample_mask_output && !state->lower_1bit_sample_mask_to_discard,
+      state->alpha_to_coverage_via_mrtz);
 
    key.spi_shader_col_format = col_format;
    key.color_is_int8 = compiler_info->ac->has_cb_lt16bit_int_clamp_bug ? is_int8 : 0;
    key.color_is_int10 = compiler_info->ac->has_cb_lt16bit_int_clamp_bug ? is_int10 : 0;
-   key.enable_mrt_output_nan_fixup = compiler_info->key.enable_mrt_output_nan_fixup ? is_float32 : 0;
+   key.enable_mrt_output_nan_fixup =
+      compiler_info->key.enable_mrt_output_nan_fixup ? is_float32 : 0;
    key.no_signed_zero = no_signed_zero;
    key.colors_written = state->colors_written;
    key.mrt0_is_dual_src = state->mrt0_is_dual_src && key.colors_needed & 0xf;
@@ -1423,13 +1499,14 @@ radv_generate_ps_epilog_key(const struct radv_compiler_info *compiler_info, cons
 }
 
 static void
-radv_fill_shader_info_ngg(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stages,
-                          VkShaderStageFlagBits active_nir_stages)
+radv_fill_shader_info_ngg(const struct radv_compiler_info *compiler_info,
+                          struct radv_shader_stage *stages, VkShaderStageFlagBits active_nir_stages)
 {
    if (!compiler_info->key.use_ngg)
       return;
 
-   if (stages[MESA_SHADER_VERTEX].nir && stages[MESA_SHADER_VERTEX].info.next_stage != MESA_SHADER_TESS_CTRL) {
+   if (stages[MESA_SHADER_VERTEX].nir &&
+       stages[MESA_SHADER_VERTEX].info.next_stage != MESA_SHADER_TESS_CTRL) {
       stages[MESA_SHADER_VERTEX].info.is_ngg = true;
    } else if (stages[MESA_SHADER_TESS_EVAL].nir) {
       stages[MESA_SHADER_TESS_EVAL].info.is_ngg = true;
@@ -1484,7 +1561,8 @@ radv_fill_shader_info_ngg(const struct radv_compiler_info *compiler_info, struct
        * be disabled because if the next stage of VS/TES is GS and GS is unknown, it might use
        * streamout but it's not possible to know that when compiling VS or TES only.
        */
-      if (stages[MESA_SHADER_VERTEX].nir && stages[MESA_SHADER_VERTEX].info.next_stage == MESA_SHADER_GEOMETRY &&
+      if (stages[MESA_SHADER_VERTEX].nir &&
+          stages[MESA_SHADER_VERTEX].info.next_stage == MESA_SHADER_GEOMETRY &&
           !stages[MESA_SHADER_GEOMETRY].nir) {
          stages[MESA_SHADER_VERTEX].info.is_ngg = false;
       } else if (stages[MESA_SHADER_TESS_EVAL].nir &&
@@ -1508,7 +1586,8 @@ radv_fill_shader_info_ngg(const struct radv_compiler_info *compiler_info, struct
 }
 
 static bool
-radv_consider_force_vrs(const struct radv_graphics_state_key *gfx_state, const struct radv_shader_stage *last_vgt_stage,
+radv_consider_force_vrs(const struct radv_graphics_state_key *gfx_state,
+                        const struct radv_shader_stage *last_vgt_stage,
                         const struct radv_shader_stage *fs_stage)
 {
    if (!gfx_state->ps.force_vrs_enabled)
@@ -1569,41 +1648,47 @@ radv_get_next_stage(mesa_shader_stage stage, VkShaderStageFlagBits active_nir_st
 }
 
 static void
-radv_fill_shader_info(const struct radv_compiler_info *compiler_info, const struct radv_graphics_state_key *gfx_state,
+radv_fill_shader_info(const struct radv_compiler_info *compiler_info,
+                      const struct radv_graphics_state_key *gfx_state,
                       struct radv_shader_stage *stages, VkShaderStageFlagBits active_nir_stages)
 {
    radv_foreach_stage (i, active_nir_stages) {
       bool consider_force_vrs = false;
 
       if (radv_is_last_vgt_stage(&stages[i])) {
-         consider_force_vrs = radv_consider_force_vrs(gfx_state, &stages[i], &stages[MESA_SHADER_FRAGMENT]);
+         consider_force_vrs =
+            radv_consider_force_vrs(gfx_state, &stages[i], &stages[MESA_SHADER_FRAGMENT]);
       }
 
       if (i == MESA_SHADER_FRAGMENT)
          NIR_PASS(_, stages[i].nir, ac_nir_assign_fs_input_locations);
 
-      radv_nir_shader_info_pass(compiler_info, stages[i].nir, &stages[i].layout, &stages[i].key, gfx_state,
-                                consider_force_vrs, &stages[i].info);
+      radv_nir_shader_info_pass(compiler_info, stages[i].nir, &stages[i].layout, &stages[i].key,
+                                gfx_state, consider_force_vrs, &stages[i].info);
    }
 
    radv_nir_shader_info_link(compiler_info, gfx_state, stages);
 }
 
 static void
-radv_declare_graphics_shaders_args(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stages,
+radv_declare_graphics_shaders_args(const struct radv_compiler_info *compiler_info,
+                                   struct radv_shader_stage *stages,
                                    const struct radv_graphics_state_key *gfx_state,
-                                   VkShaderStageFlagBits active_nir_stages, struct radv_shader_debug_info *debug)
+                                   VkShaderStageFlagBits active_nir_stages,
+                                   struct radv_shader_debug_info *debug)
 {
    enum amd_gfx_level gfx_level = compiler_info->ac->gfx_level;
 
    if (gfx_level >= GFX9 && stages[MESA_SHADER_TESS_CTRL].nir) {
-      radv_declare_shader_args(compiler_info, gfx_state, &stages[MESA_SHADER_TESS_CTRL], MESA_SHADER_VERTEX,
-                               &debug[MESA_SHADER_TESS_CTRL]);
-      stages[MESA_SHADER_TESS_CTRL].info.user_sgprs_locs = stages[MESA_SHADER_TESS_CTRL].args.user_sgprs_locs;
+      radv_declare_shader_args(compiler_info, gfx_state, &stages[MESA_SHADER_TESS_CTRL],
+                               MESA_SHADER_VERTEX, &debug[MESA_SHADER_TESS_CTRL]);
+      stages[MESA_SHADER_TESS_CTRL].info.user_sgprs_locs =
+         stages[MESA_SHADER_TESS_CTRL].args.user_sgprs_locs;
       stages[MESA_SHADER_TESS_CTRL].info.inline_push_constant_mask =
          stages[MESA_SHADER_TESS_CTRL].args.ac.inline_push_const_mask;
 
-      stages[MESA_SHADER_VERTEX].info.user_sgprs_locs = stages[MESA_SHADER_TESS_CTRL].info.user_sgprs_locs;
+      stages[MESA_SHADER_VERTEX].info.user_sgprs_locs =
+         stages[MESA_SHADER_TESS_CTRL].info.user_sgprs_locs;
       stages[MESA_SHADER_VERTEX].info.inline_push_constant_mask =
          stages[MESA_SHADER_TESS_CTRL].info.inline_push_constant_mask;
       stages[MESA_SHADER_VERTEX].args = stages[MESA_SHADER_TESS_CTRL].args;
@@ -1613,15 +1698,18 @@ radv_declare_graphics_shaders_args(const struct radv_compiler_info *compiler_inf
    }
 
    if (gfx_level >= GFX9 && stages[MESA_SHADER_GEOMETRY].nir) {
-      mesa_shader_stage pre_stage = stages[MESA_SHADER_TESS_EVAL].nir ? MESA_SHADER_TESS_EVAL : MESA_SHADER_VERTEX;
+      mesa_shader_stage pre_stage =
+         stages[MESA_SHADER_TESS_EVAL].nir ? MESA_SHADER_TESS_EVAL : MESA_SHADER_VERTEX;
       radv_declare_shader_args(compiler_info, gfx_state, &stages[MESA_SHADER_GEOMETRY], pre_stage,
                                &debug[MESA_SHADER_GEOMETRY]);
-      stages[MESA_SHADER_GEOMETRY].info.user_sgprs_locs = stages[MESA_SHADER_GEOMETRY].args.user_sgprs_locs;
+      stages[MESA_SHADER_GEOMETRY].info.user_sgprs_locs =
+         stages[MESA_SHADER_GEOMETRY].args.user_sgprs_locs;
       stages[MESA_SHADER_GEOMETRY].info.inline_push_constant_mask =
          stages[MESA_SHADER_GEOMETRY].args.ac.inline_push_const_mask;
 
       stages[pre_stage].info.user_sgprs_locs = stages[MESA_SHADER_GEOMETRY].info.user_sgprs_locs;
-      stages[pre_stage].info.inline_push_constant_mask = stages[MESA_SHADER_GEOMETRY].info.inline_push_constant_mask;
+      stages[pre_stage].info.inline_push_constant_mask =
+         stages[MESA_SHADER_GEOMETRY].info.inline_push_constant_mask;
       stages[pre_stage].args = stages[MESA_SHADER_GEOMETRY].args;
       active_nir_stages &= ~(1 << pre_stage);
       active_nir_stages &= ~(1 << MESA_SHADER_GEOMETRY);
@@ -1635,7 +1723,8 @@ radv_declare_graphics_shaders_args(const struct radv_compiler_info *compiler_inf
 }
 
 static struct radv_shader_binary *
-radv_create_gs_copy_shader(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *gs_stage,
+radv_create_gs_copy_shader(const struct radv_compiler_info *compiler_info,
+                           struct radv_shader_stage *gs_stage,
                            const struct radv_graphics_state_key *gfx_state,
                            struct radv_shader_debug_info *gs_copy_debug)
 {
@@ -1657,8 +1746,8 @@ radv_create_gs_copy_shader(const struct radv_compiler_info *compiler_info, struc
          },
    };
    radv_nir_shader_info_init(gs_copy_stage.stage, MESA_SHADER_FRAGMENT, &gs_copy_stage.info);
-   radv_nir_shader_info_pass(compiler_info, nir, &gs_stage->layout, &gs_stage->key, gfx_state, false,
-                             &gs_copy_stage.info);
+   radv_nir_shader_info_pass(compiler_info, nir, &gs_stage->layout, &gs_stage->key, gfx_state,
+                             false, &gs_copy_stage.info);
    gs_copy_stage.info.wave_size = 64;      /* Wave32 not supported. */
    gs_copy_stage.info.workgroup_size = 64; /* HW VS: separate waves, no workgroups */
    gs_copy_stage.info.so = gs_info->so;
@@ -1666,17 +1755,19 @@ radv_create_gs_copy_shader(const struct radv_compiler_info *compiler_info, struc
    gs_copy_stage.info.force_vrs_per_vertex = gs_info->force_vrs_per_vertex;
    gs_copy_stage.info.type = RADV_SHADER_TYPE_GS_COPY;
 
-   radv_declare_shader_args(compiler_info, gfx_state, &gs_copy_stage, MESA_SHADER_NONE, gs_copy_debug);
+   radv_declare_shader_args(compiler_info, gfx_state, &gs_copy_stage, MESA_SHADER_NONE,
+                            gs_copy_debug);
    gs_copy_stage.info.user_sgprs_locs = gs_copy_stage.args.user_sgprs_locs;
    gs_copy_stage.info.inline_push_constant_mask = gs_copy_stage.args.ac.inline_push_const_mask;
 
    NIR_PASS(_, nir, ac_nir_lower_intrinsics_to_args, &gs_copy_stage.args.ac,
-            &(ac_nir_lower_intrinsics_to_args_options){.gfx_level = compiler_info->ac->gfx_level,
-                                                       .has_ls_vgpr_init_bug = compiler_info->ac->has_ls_vgpr_init_bug,
-                                                       .hw_stage = AC_HW_VERTEX_SHADER,
-                                                       .wave_size = 64,
-                                                       .workgroup_size = 64,
-                                                       .use_llvm = compiler_info->key.use_llvm});
+            &(ac_nir_lower_intrinsics_to_args_options){
+               .gfx_level = compiler_info->ac->gfx_level,
+               .has_ls_vgpr_init_bug = compiler_info->ac->has_ls_vgpr_init_bug,
+               .hw_stage = AC_HW_VERTEX_SHADER,
+               .wave_size = 64,
+               .workgroup_size = 64,
+               .use_llvm = compiler_info->key.use_llvm});
    NIR_PASS(_, nir, radv_nir_lower_abi, compiler_info->ac->gfx_level, &gs_copy_stage, gfx_state,
             compiler_info->hw.address32_hi);
 
@@ -1707,11 +1798,11 @@ radv_create_gs_copy_shader(const struct radv_compiler_info *compiler_info, struc
 }
 
 static void
-radv_graphics_shaders_nir_to_asm(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stages,
-                                 const struct radv_graphics_state_key *gfx_state,
-                                 VkShaderStageFlagBits active_nir_stages, struct radv_shader_debug_info *debug,
-                                 struct radv_shader_binary **binaries, struct radv_shader_debug_info *gs_copy_debug,
-                                 struct radv_shader_binary **gs_copy_binary)
+radv_graphics_shaders_nir_to_asm(
+   const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stages,
+   const struct radv_graphics_state_key *gfx_state, VkShaderStageFlagBits active_nir_stages,
+   struct radv_shader_debug_info *debug, struct radv_shader_binary **binaries,
+   struct radv_shader_debug_info *gs_copy_debug, struct radv_shader_binary **gs_copy_binary)
 {
    for (int s = MESA_VULKAN_SHADER_STAGES - 1; s >= 0; s--) {
       if (!(active_nir_stages & (1 << s)))
@@ -1723,11 +1814,13 @@ radv_graphics_shaders_nir_to_asm(const struct radv_compiler_info *compiler_info,
       /* On GFX9+, TES is merged with GS and VS is merged with TCS or GS. */
       if (compiler_info->ac->gfx_level >= GFX9 &&
           ((s == MESA_SHADER_GEOMETRY &&
-            (active_nir_stages & (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT))) ||
+            (active_nir_stages &
+             (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT))) ||
            (s == MESA_SHADER_TESS_CTRL && (active_nir_stages & VK_SHADER_STAGE_VERTEX_BIT)))) {
          mesa_shader_stage pre_stage;
 
-         if (s == MESA_SHADER_GEOMETRY && (active_nir_stages & VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT)) {
+         if (s == MESA_SHADER_GEOMETRY &&
+             (active_nir_stages & VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT)) {
             pre_stage = MESA_SHADER_TESS_EVAL;
          } else {
             pre_stage = MESA_SHADER_VERTEX;
@@ -1754,7 +1847,8 @@ radv_graphics_shaders_nir_to_asm(const struct radv_compiler_info *compiler_info,
          }
       }
 
-      binaries[s] = radv_shader_nir_to_asm(compiler_info, &stages[s], nir_shaders, shader_count, gfx_state);
+      binaries[s] =
+         radv_shader_nir_to_asm(compiler_info, &stages[s], nir_shaders, shader_count, gfx_state);
 
       /* Dump NIR after nir_to_asm, because ACO modifies it. */
       char *nir_string = NULL;
@@ -1777,8 +1871,8 @@ radv_graphics_shaders_nir_to_asm(const struct radv_compiler_info *compiler_info,
       }
 
       if (s == MESA_SHADER_GEOMETRY && !stages[s].info.is_ngg) {
-         *gs_copy_binary =
-            radv_create_gs_copy_shader(compiler_info, &stages[MESA_SHADER_GEOMETRY], gfx_state, gs_copy_debug);
+         *gs_copy_binary = radv_create_gs_copy_shader(compiler_info, &stages[MESA_SHADER_GEOMETRY],
+                                                      gfx_state, gs_copy_debug);
       }
 
       stages[s].feedback.duration += os_time_get_nano() - stage_start;
@@ -1790,7 +1884,8 @@ radv_graphics_shaders_nir_to_asm(const struct radv_compiler_info *compiler_info,
 }
 
 static unsigned
-radv_get_num_raster_vertices_per_prim(enum amd_gfx_level gfx_level, const struct radv_shader_stage *stages,
+radv_get_num_raster_vertices_per_prim(enum amd_gfx_level gfx_level,
+                                      const struct radv_shader_stage *stages,
                                       const struct radv_graphics_state_key *gfx_state)
 {
    unsigned vgt_outprim_type;
@@ -1803,15 +1898,18 @@ radv_get_num_raster_vertices_per_prim(enum amd_gfx_level gfx_level, const struct
 
    /* The pre-raster primitive type is determined from enabled shaders and the input topology. */
    if (stages[MESA_SHADER_GEOMETRY].nir) {
-      vgt_outprim_type = radv_conv_gl_prim_to_gs_out(stages[MESA_SHADER_GEOMETRY].nir->info.gs.output_primitive);
+      vgt_outprim_type =
+         radv_conv_gl_prim_to_gs_out(stages[MESA_SHADER_GEOMETRY].nir->info.gs.output_primitive);
    } else if (stages[MESA_SHADER_TESS_EVAL].nir) {
       if (stages[MESA_SHADER_TESS_EVAL].nir->info.tess.point_mode) {
          vgt_outprim_type = V_028A6C_POINTLIST;
       } else {
-         vgt_outprim_type = radv_conv_tess_prim_to_gs_out(stages[MESA_SHADER_TESS_EVAL].nir->info.tess._primitive_mode);
+         vgt_outprim_type = radv_conv_tess_prim_to_gs_out(
+            stages[MESA_SHADER_TESS_EVAL].nir->info.tess._primitive_mode);
       }
    } else if (stages[MESA_SHADER_MESH].nir) {
-      vgt_outprim_type = radv_conv_gl_prim_to_gs_out(stages[MESA_SHADER_MESH].nir->info.mesh.primitive_type);
+      vgt_outprim_type =
+         radv_conv_gl_prim_to_gs_out(stages[MESA_SHADER_MESH].nir->info.mesh.primitive_type);
    } else {
       if (gfx_state->ia.topology == V_008958_DI_PT_NONE)
          return 0; /* unknown */
@@ -1819,7 +1917,8 @@ radv_get_num_raster_vertices_per_prim(enum amd_gfx_level gfx_level, const struct
       vgt_outprim_type = radv_conv_prim_to_gs_out(gfx_level, gfx_state->ia.topology, false);
    }
 
-   /* The rasterized primitive type is determined from the pre-raster primitive type and the polygon mode. */
+   /* The rasterized primitive type is determined from the pre-raster primitive type and the polygon
+    * mode. */
    switch (vgt_outprim_type) {
    case V_028A6C_POINTLIST:
       return 1;
@@ -1848,7 +1947,8 @@ radv_get_num_raster_vertices_per_prim(enum amd_gfx_level gfx_level, const struct
 }
 
 void
-radv_graphics_state_key_init(const struct radv_compiler_info *compiler_info, struct radv_graphics_state_key *key)
+radv_graphics_state_key_init(const struct radv_compiler_info *compiler_info,
+                             struct radv_graphics_state_key *key)
 {
    memset(key, 0, sizeof(*key));
 
@@ -1871,8 +1971,8 @@ radv_graphics_state_key_init(const struct radv_compiler_info *compiler_info, str
 }
 
 void
-radv_graphics_shaders_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stages,
-                                   bool is_internal)
+radv_graphics_shaders_spirv_to_nir(const struct radv_compiler_info *compiler_info,
+                                   struct radv_shader_stage *stages, bool is_internal)
 {
    for (unsigned s = 0; s < MESA_VULKAN_SHADER_STAGES; s++) {
       /* NIR might already have been imported from a library or found in the cache. */
@@ -1881,7 +1981,8 @@ radv_graphics_shaders_spirv_to_nir(const struct radv_compiler_info *compiler_inf
 
       int64_t stage_start = os_time_get_nano();
 
-      const struct radv_spirv_to_nir_options options = radv_get_graphics_spirv_to_nir_options(&stages[s]);
+      const struct radv_spirv_to_nir_options options =
+         radv_get_graphics_spirv_to_nir_options(&stages[s]);
       stages[s].nir = radv_shader_spirv_to_nir(compiler_info, &stages[s], &options, is_internal);
 
       stages[s].feedback.duration += os_time_get_nano() - stage_start;
@@ -1889,10 +1990,13 @@ radv_graphics_shaders_spirv_to_nir(const struct radv_compiler_info *compiler_inf
 }
 
 static void
-radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stages,
+radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info,
+                              struct radv_shader_stage *stages,
                               const struct radv_graphics_state_key *gfx_state, bool noop_fs,
-                              struct radv_shader_debug_info *debug, struct radv_shader_binary **binaries,
-                              struct radv_shader_debug_info *gs_copy_debug, struct radv_shader_binary **gs_copy_binary)
+                              struct radv_shader_debug_info *debug,
+                              struct radv_shader_binary **binaries,
+                              struct radv_shader_debug_info *gs_copy_debug,
+                              struct radv_shader_binary **gs_copy_binary)
 {
    VkShaderStageFlagBits active_nir_stages = 0;
    for (int i = 0; i < MESA_VULKAN_SHADER_STAGES; i++) {
@@ -1901,7 +2005,8 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
    }
 
    if (compiler_info->ac->gfx_level < GFX11 && stages[MESA_SHADER_MESH].nir &&
-       BITSET_TEST(stages[MESA_SHADER_MESH].nir->info.system_values_read, SYSTEM_VALUE_WORKGROUP_ID)) {
+       BITSET_TEST(stages[MESA_SHADER_MESH].nir->info.system_values_read,
+                   SYSTEM_VALUE_WORKGROUP_ID)) {
       nir_shader *mesh = stages[MESA_SHADER_MESH].nir;
       nir_shader *task = stages[MESA_SHADER_TASK].nir;
 
@@ -1949,7 +2054,8 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
 
    if (stages[MESA_SHADER_TESS_CTRL].nir && stages[MESA_SHADER_TESS_EVAL].nir) {
       /* Copy TCS info into the TES info */
-      merge_tess_info(&stages[MESA_SHADER_TESS_EVAL].nir->info, &stages[MESA_SHADER_TESS_CTRL].nir->info);
+      merge_tess_info(&stages[MESA_SHADER_TESS_EVAL].nir->info,
+                      &stages[MESA_SHADER_TESS_CTRL].nir->info);
    }
 
    unsigned num_raster_vertices_per_prim =
@@ -1981,7 +2087,8 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
              * and this can't be determined with only the FS.
              * nir_opt_varyings relies on inputs and outputs agreeing on per-primitive.
              */
-            if (var->data.location == VARYING_SLOT_PRIMITIVE_ID || var->data.location == VARYING_SLOT_VIEWPORT ||
+            if (var->data.location == VARYING_SLOT_PRIMITIVE_ID ||
+                var->data.location == VARYING_SLOT_VIEWPORT ||
                 var->data.location == VARYING_SLOT_LAYER) {
                var->data.per_primitive = true;
             }
@@ -1990,11 +2097,12 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
 
       radv_nir_lower_io(stages[i].nir);
 
-      /* Scalarize all I/O, because nir_opt_varyings and nir_opt_vectorize_io expect all I/O to be scalarized.
-       * Scalar IO is also required by ac_nir_lower_fs_input_loads.
+      /* Scalarize all I/O, because nir_opt_varyings and nir_opt_vectorize_io expect all I/O to be
+       * scalarized. Scalar IO is also required by ac_nir_lower_fs_input_loads.
        */
       if (i == MESA_SHADER_FRAGMENT || !stages[i].key.optimisations_disabled) {
-         NIR_PASS(_, stages[i].nir, nir_lower_io_to_scalar, nir_var_shader_in | nir_var_shader_out, NULL, NULL);
+         NIR_PASS(_, stages[i].nir, nir_lower_io_to_scalar, nir_var_shader_in | nir_var_shader_out,
+                  NULL, NULL);
 
          /* Eliminate useless vec->mov copies resulting from scalarization. */
          NIR_PASS(_, stages[i].nir, nir_opt_copy_prop);
@@ -2005,9 +2113,9 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
    }
 
    if (stages[MESA_SHADER_FRAGMENT].nir) {
-      /* Inter-shader code motion in nir_opt_varyings only works with FS inputs that are loaded only once,
-       * so move all input loads to the entry block, so that CSE can deduplicate them, which increases
-       * the likelihood of there being only one load per FS input component.
+      /* Inter-shader code motion in nir_opt_varyings only works with FS inputs that are loaded only
+       * once, so move all input loads to the entry block, so that CSE can deduplicate them, which
+       * increases the likelihood of there being only one load per FS input component.
        *
        * This only moves FS input loads to the end of the entry block.
        */
@@ -2016,7 +2124,8 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
 
       if ((!num_raster_vertices_per_prim || num_raster_vertices_per_prim == 2) &&
           gfx_state->smooth_lines_may_be_enabled)
-         NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, nir_lower_poly_line_smooth, false, RADV_NUM_SMOOTH_AA_SAMPLES);
+         NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, nir_lower_poly_line_smooth, false,
+                  RADV_NUM_SMOOTH_AA_SAMPLES);
 
       if (!gfx_state->ps.color_outputs_need_epilog)
          NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, radv_nir_remap_color_attachment, gfx_state);
@@ -2024,11 +2133,12 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
       const bool vrs_may_be_enabled =
          gfx_state->vrs_may_be_enabled &&
          !radv_force_disable_vrs(compiler_info, stages[MESA_SHADER_FRAGMENT].nir, gfx_state);
-      const bool max_sample_shading =
-         gfx_state->ms.max_sample_shading_enable || stages[MESA_SHADER_FRAGMENT].nir->info.fs.uses_sample_shading;
+      const bool max_sample_shading = gfx_state->ms.max_sample_shading_enable ||
+                                      stages[MESA_SHADER_FRAGMENT].nir->info.fs.uses_sample_shading;
 
       ac_nir_lower_ps_early_options opts = {0};
-      opts.msaa_disabled = !gfx_state->dynamic_rasterization_samples && !gfx_state->ms.rasterization_samples;
+      opts.msaa_disabled =
+         !gfx_state->dynamic_rasterization_samples && !gfx_state->ms.rasterization_samples;
       opts.vrs_disabled = !vrs_may_be_enabled;
       opts.custom_sample_locations_disabled = !gfx_state->custom_sample_locs_may_be_enabled;
       opts.dynamic_rasterization_samples = gfx_state->dynamic_rasterization_samples;
@@ -2043,7 +2153,8 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
          opts.color_no_signed_zero = gfx_state->ps.epilog.no_signed_zero;
          opts.kill_z = gfx_state->ps.epilog.ignore_depth_output;
          opts.kill_stencil = gfx_state->ps.epilog.ignore_stencil_output;
-         opts.lower_1bit_sample_mask_to_discard = gfx_state->ps.epilog.lower_1bit_sample_mask_to_discard;
+         opts.lower_1bit_sample_mask_to_discard =
+            gfx_state->ps.epilog.lower_1bit_sample_mask_to_discard;
       }
 
       switch (num_raster_vertices_per_prim) {
@@ -2076,8 +2187,10 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
       NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, nir_opt_cse);
 
       /* nir_opt_dce must be run before this pass. */
-      NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, radv_nir_lower_opt_fs_frag_pos, vrs_may_be_enabled,
-               gfx_state->ms.sample_shading_enable || stages[MESA_SHADER_FRAGMENT].nir->info.fs.uses_sample_shading);
+      NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, radv_nir_lower_opt_fs_frag_pos,
+               vrs_may_be_enabled,
+               gfx_state->ms.sample_shading_enable ||
+                  stages[MESA_SHADER_FRAGMENT].nir->info.fs.uses_sample_shading);
 
       ac_nir_lower_sample_mask_in_options lower_sample_mask_in_options = {0};
 
@@ -2090,10 +2203,12 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
                  gfx_state->ms.rasterization_samples == 0) {
          lower_sample_mask_in_options.behavior = ac_nir_lower_samplemask_1sample_no_vrs;
       } else {
-         lower_sample_mask_in_options.behavior = ac_nir_lower_samplemask_unknown_states_no_sample_shading;
+         lower_sample_mask_in_options.behavior =
+            ac_nir_lower_samplemask_unknown_states_no_sample_shading;
       }
 
-      NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, ac_nir_lower_sample_mask_in, &lower_sample_mask_in_options);
+      NIR_PASS(_, stages[MESA_SHADER_FRAGMENT].nir, ac_nir_lower_sample_mask_in,
+               &lower_sample_mask_in_options);
    }
 
    radv_foreach_stage (i, active_nir_stages) {
@@ -2126,7 +2241,8 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
          remove_as_varying |= ~0ull;
       }
 
-      NIR_PASS(_, stages[i].nir, nir_remove_outputs, MESA_SHADER_FRAGMENT, remove_as_varying, remove_as_sysval);
+      NIR_PASS(_, stages[i].nir, nir_remove_outputs, MESA_SHADER_FRAGMENT, remove_as_varying,
+               remove_as_sysval);
       break;
    }
 
@@ -2147,9 +2263,9 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
    /* Optimize constant clip/cull distance after linking to operate on scalar io in the last
     * pre raster stage.
     */
-   radv_foreach_stage (
-      i, active_nir_stages &
-            (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT | VK_SHADER_STAGE_GEOMETRY_BIT)) {
+   radv_foreach_stage (i, active_nir_stages & (VK_SHADER_STAGE_VERTEX_BIT |
+                                               VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT |
+                                               VK_SHADER_STAGE_GEOMETRY_BIT)) {
       if (stages[i].key.optimisations_disabled)
          continue;
 
@@ -2191,12 +2307,14 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
 
       struct radv_shader_stage *fs_stage = &stages[MESA_SHADER_FRAGMENT];
 
-      if (fs_stage->nir && (fs_stage->info.ps.allow_flat_shading || fs_stage->info.ps.force_disable_vrs)) {
+      if (fs_stage->nir &&
+          (fs_stage->info.ps.allow_flat_shading || fs_stage->info.ps.force_disable_vrs)) {
          stages[i].info.force_vrs_per_vertex = false;
 
          if (stages[i].info.outinfo.writes_primitive_shading_rate ||
              stages[i].info.outinfo.writes_primitive_shading_rate_per_primitive) {
-            NIR_PASS(_, stages[i].nir, nir_remove_outputs, MESA_SHADER_FRAGMENT, 0, VARYING_BIT_PRIMITIVE_SHADING_RATE);
+            NIR_PASS(_, stages[i].nir, nir_remove_outputs, MESA_SHADER_FRAGMENT, 0,
+                     VARYING_BIT_PRIMITIVE_SHADING_RATE);
 
             stages[i].info.outinfo.writes_primitive_shading_rate = false;
             stages[i].info.outinfo.writes_primitive_shading_rate_per_primitive = false;
@@ -2225,13 +2343,16 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
    }
 
    if (stages[MESA_SHADER_VERTEX].nir || stages[MESA_SHADER_TESS_EVAL].nir) {
-      struct radv_shader_stage *es_stage =
-         stages[MESA_SHADER_TESS_EVAL].nir ? &stages[MESA_SHADER_TESS_EVAL] : &stages[MESA_SHADER_VERTEX];
-      struct radv_shader_stage *gs_stage = stages[MESA_SHADER_GEOMETRY].nir ? &stages[MESA_SHADER_GEOMETRY] : NULL;
+      struct radv_shader_stage *es_stage = stages[MESA_SHADER_TESS_EVAL].nir
+                                              ? &stages[MESA_SHADER_TESS_EVAL]
+                                              : &stages[MESA_SHADER_VERTEX];
+      struct radv_shader_stage *gs_stage =
+         stages[MESA_SHADER_GEOMETRY].nir ? &stages[MESA_SHADER_GEOMETRY] : NULL;
       struct radv_shader_stage *stage = gs_stage ? gs_stage : es_stage;
 
       if ((gs_stage ? gs_stage : es_stage)->info.is_ngg) {
-         gfx10_get_ngg_info(compiler_info, &es_stage->info, gs_stage ? &gs_stage->info : NULL, &stage->info.ngg_info);
+         gfx10_get_ngg_info(compiler_info, &es_stage->info, gs_stage ? &gs_stage->info : NULL,
+                            &stage->info.ngg_info);
          stage->info.nir_shared_size = stage->info.ngg_info.lds_size;
       }
    }
@@ -2240,14 +2361,15 @@ radv_graphics_shaders_compile(const struct radv_compiler_info *compiler_info, st
       radv_get_legacy_gs_info(compiler_info, NULL, &stages[MESA_SHADER_GEOMETRY].info);
 
    /* Compile NIR shaders to AMD assembly. */
-   radv_graphics_shaders_nir_to_asm(compiler_info, stages, gfx_state, active_nir_stages, debug, binaries, gs_copy_debug,
-                                    gs_copy_binary);
+   radv_graphics_shaders_nir_to_asm(compiler_info, stages, gfx_state, active_nir_stages, debug,
+                                    binaries, gs_copy_debug, gs_copy_binary);
 }
 
 void
 radv_graphics_shaders_create(struct radv_device *device, struct vk_pipeline_cache *cache,
-                             struct radv_shader_stage *stages, const struct radv_graphics_state_key *gfx_state,
-                             bool skip_cache, bool noop_fs, struct radv_shader **shaders,
+                             struct radv_shader_stage *stages,
+                             const struct radv_graphics_state_key *gfx_state, bool skip_cache,
+                             bool noop_fs, struct radv_shader **shaders,
                              struct radv_shader **gs_copy_shader)
 {
    struct radv_shader_binary *binaries[MESA_VULKAN_SHADER_STAGES] = {NULL};
@@ -2255,8 +2377,8 @@ radv_graphics_shaders_create(struct radv_device *device, struct vk_pipeline_cach
    struct radv_shader_binary *gs_copy_binary = NULL;
    struct radv_shader_debug_info gs_copy_debug = {0};
 
-   radv_graphics_shaders_compile(&device->compiler_info, stages, gfx_state, noop_fs, debug, binaries, &gs_copy_debug,
-                                 &gs_copy_binary);
+   radv_graphics_shaders_compile(&device->compiler_info, stages, gfx_state, noop_fs, debug,
+                                 binaries, &gs_copy_debug, &gs_copy_binary);
 
    for (uint32_t i = 0; i < MESA_VULKAN_SHADER_STAGES; i++) {
       if (!binaries[i])
@@ -2267,7 +2389,8 @@ radv_graphics_shaders_create(struct radv_device *device, struct vk_pipeline_cach
    }
 
    if (gs_copy_binary) {
-      *gs_copy_shader = radv_shader_create(device, cache, gs_copy_binary, skip_cache, &gs_copy_debug);
+      *gs_copy_shader =
+         radv_shader_create(device, cache, gs_copy_binary, skip_cache, &gs_copy_debug);
       free(gs_copy_binary);
    }
 }
@@ -2318,7 +2441,8 @@ radv_get_vgt_shader_key(const struct radv_device *device, struct radv_shader **s
 
 bool
 radv_needs_null_export_workaround(const struct radv_device *device, const struct radv_shader *ps,
-                                  const struct radv_shader_part *ps_epilog, unsigned custom_blend_mode)
+                                  const struct radv_shader_part *ps_epilog,
+                                  unsigned custom_blend_mode)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const enum amd_gfx_level gfx_level = pdev->info.gfx_level;
@@ -2349,11 +2473,13 @@ radv_needs_null_export_workaround(const struct radv_device *device, const struct
     * fbfetch Z/S reads via input attachments expect pre-depth values (late-Z) to be returned but
     * Z_ORDER has no effect without any exports.
     */
-   const uint32_t z_format = ps_epilog ? ps_epilog->spi_shader_z_format : ps->regs.ps.spi_shader_z_format;
+   const uint32_t z_format =
+      ps_epilog ? ps_epilog->spi_shader_z_format : ps->regs.ps.spi_shader_z_format;
    const bool can_discard =
       ps->info.ps.can_discard || (ps_epilog && ps_epilog->key.ps.lower_1bit_sample_mask_to_discard);
 
-   return (gfx_level <= GFX9 || can_discard || ps->info.ps.pops || ps->info.ps.uses_fbfetch_output ||
+   return (gfx_level <= GFX9 || can_discard || ps->info.ps.pops ||
+           ps->info.ps.uses_fbfetch_output ||
            (custom_blend_mode == V_028808_CB_DCC_DECOMPRESS_GFX11 && gfx_level >= GFX11)) &&
           !z_format;
 }
@@ -2383,8 +2509,9 @@ radv_create_vs_prolog(struct radv_device *device, const struct radv_vs_prolog_ke
 
    struct radv_graphics_state_key gfx_state = {0};
 
-   radv_declare_shader_args(compiler_info, &gfx_state, &stage,
-                            key->next_stage != MESA_SHADER_VERTEX ? MESA_SHADER_VERTEX : MESA_SHADER_NONE, NULL);
+   radv_declare_shader_args(
+      compiler_info, &gfx_state, &stage,
+      key->next_stage != MESA_SHADER_VERTEX ? MESA_SHADER_VERTEX : MESA_SHADER_NONE, NULL);
 
    stage.info.user_sgprs_locs = stage.args.user_sgprs_locs;
    stage.info.inline_push_constant_mask = stage.args.ac.inline_push_const_mask;
@@ -2401,10 +2528,11 @@ radv_create_vs_prolog(struct radv_device *device, const struct radv_vs_prolog_ke
    struct aco_compiler_options ac_opts;
    stage_key.keep_executable_info = keep_shader_info;
    radv_aco_convert_shader_info(&ac_info, &stage.info, &stage.args, compiler_info);
-   radv_aco_fill_compiler_options(&ac_opts, compiler_info, &stage_key, &gfx_state, false, dump_shader);
+   radv_aco_fill_compiler_options(&ac_opts, compiler_info, &stage_key, &gfx_state, false,
+                                  dump_shader);
    radv_aco_convert_vs_prolog_key(&ac_prolog_info, key, &stage.args);
-   aco_compile_vs_prolog(&ac_opts, &ac_info, &ac_prolog_info, &stage.args.ac, &radv_aco_build_shader_part,
-                         (void **)&binary);
+   aco_compile_vs_prolog(&ac_opts, &ac_info, &ac_prolog_info, &stage.args.ac,
+                         &radv_aco_build_shader_part, (void **)&binary);
 
    prolog = radv_shader_part_create(device, binary, stage.info.wave_size);
    if (!prolog)
@@ -2414,7 +2542,8 @@ radv_create_vs_prolog(struct radv_device *device, const struct radv_vs_prolog_ke
    prolog->nontrivial_divisors = key->nontrivial_divisors;
 
    if (device->sqtt.bo)
-      radv_sqtt_register_shader_part(device, prolog, binary, stage.info.wave_size, MESA_SHADER_VERTEX);
+      radv_sqtt_register_shader_part(device, prolog, binary, stage.info.wave_size,
+                                     MESA_SHADER_VERTEX);
 
    if (dump_shader) {
       fprintf(stderr, "Vertex prolog");
@@ -2464,14 +2593,17 @@ radv_create_ps_epilog(struct radv_device *device, const struct radv_ps_epilog_ke
    radv_aco_convert_shader_info(&ac_info, &info, &args, compiler_info);
    radv_aco_fill_compiler_options(&ac_opts, compiler_info, &stage_key, NULL, false, dump_shader);
    radv_aco_convert_ps_epilog_key(&ac_epilog_info, key, &args);
-   aco_compile_ps_epilog(&ac_opts, &ac_info, &ac_epilog_info, &args.ac, &radv_aco_build_shader_part, (void **)&binary);
+   aco_compile_ps_epilog(&ac_opts, &ac_info, &ac_epilog_info, &args.ac, &radv_aco_build_shader_part,
+                         (void **)&binary);
 
    binary->info.spi_shader_col_format = key->spi_shader_col_format;
    binary->info.cb_shader_mask = ac_get_cb_shader_mask(key->spi_shader_col_format);
    binary->info.db_shader_control =
       S_02880C_Z_EXPORT_ENABLE(key->has_depth_output && !key->ignore_depth_output) |
-      S_02880C_STENCIL_TEST_VAL_EXPORT_ENABLE(key->has_stencil_output && !key->ignore_stencil_output) |
-      S_02880C_MASK_EXPORT_ENABLE(key->has_sample_mask_output && !key->lower_1bit_sample_mask_to_discard) |
+      S_02880C_STENCIL_TEST_VAL_EXPORT_ENABLE(key->has_stencil_output &&
+                                              !key->ignore_stencil_output) |
+      S_02880C_MASK_EXPORT_ENABLE(key->has_sample_mask_output &&
+                                  !key->lower_1bit_sample_mask_to_discard) |
       S_02880C_KILL_ENABLE(key->lower_1bit_sample_mask_to_discard);
    binary->info.spi_shader_z_format = key->spi_shader_z_format;
 

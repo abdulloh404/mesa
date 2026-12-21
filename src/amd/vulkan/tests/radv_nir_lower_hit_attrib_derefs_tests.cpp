@@ -14,12 +14,13 @@ protected:
       b->shader->info.stage = MESA_SHADER_INTERSECTION;
    }
 
-   void validate(uint32_t used_bits[RADV_MAX_HIT_ATTRIB_DWORDS], uint32_t used_dwords, bool constant_fold);
+   void validate(uint32_t used_bits[RADV_MAX_HIT_ATTRIB_DWORDS], uint32_t used_dwords,
+                 bool constant_fold);
 };
 
 void
-radv_nir_lower_hit_attrib_derefs_test::validate(uint32_t used_bits[RADV_MAX_HIT_ATTRIB_DWORDS], uint32_t used_dwords,
-                                                bool constant_fold)
+radv_nir_lower_hit_attrib_derefs_test::validate(uint32_t used_bits[RADV_MAX_HIT_ATTRIB_DWORDS],
+                                                uint32_t used_dwords, bool constant_fold)
 {
    EXPECT_TRUE(radv_nir_lower_hit_attrib_derefs(b->shader));
    nir_validate_shader(b->shader, "After radv_nir_lower_hit_attrib_derefs");
@@ -86,11 +87,16 @@ radv_nir_lower_hit_attrib_derefs_test::validate(uint32_t used_bits[RADV_MAX_HIT_
 
 TEST_F(radv_nir_lower_hit_attrib_derefs_test, types)
 {
-   nir_variable *vec3_var = nir_variable_create(b->shader, nir_var_ray_hit_attrib, glsl_vec_type(3), "vec3");
-   nir_variable *uint64_var = nir_variable_create(b->shader, nir_var_ray_hit_attrib, glsl_uint64_t_type(), "uint64_t");
-   nir_variable *uint16_var = nir_variable_create(b->shader, nir_var_ray_hit_attrib, glsl_uint16_t_type(), "uint16_t");
-   nir_variable *uint8_var = nir_variable_create(b->shader, nir_var_ray_hit_attrib, glsl_uint8_t_type(), "uint8_t");
-   nir_variable *bool_var = nir_variable_create(b->shader, nir_var_ray_hit_attrib, glsl_bool_type(), "bool");
+   nir_variable *vec3_var =
+      nir_variable_create(b->shader, nir_var_ray_hit_attrib, glsl_vec_type(3), "vec3");
+   nir_variable *uint64_var =
+      nir_variable_create(b->shader, nir_var_ray_hit_attrib, glsl_uint64_t_type(), "uint64_t");
+   nir_variable *uint16_var =
+      nir_variable_create(b->shader, nir_var_ray_hit_attrib, glsl_uint16_t_type(), "uint16_t");
+   nir_variable *uint8_var =
+      nir_variable_create(b->shader, nir_var_ray_hit_attrib, glsl_uint8_t_type(), "uint8_t");
+   nir_variable *bool_var =
+      nir_variable_create(b->shader, nir_var_ray_hit_attrib, glsl_bool_type(), "bool");
 
    nir_variable *vars[5] = {
       vec3_var, uint64_var, uint16_var, uint8_var, bool_var,
@@ -121,9 +127,9 @@ TEST_F(radv_nir_lower_hit_attrib_derefs_test, types)
 
 TEST_F(radv_nir_lower_hit_attrib_derefs_test, array)
 {
-   nir_variable *array_var =
-      nir_variable_create(b->shader, nir_var_ray_hit_attrib,
-                          glsl_array_type(glsl_uint_type(), RADV_MAX_HIT_ATTRIB_DWORDS, 0), "uint32_t[]");
+   nir_variable *array_var = nir_variable_create(
+      b->shader, nir_var_ray_hit_attrib,
+      glsl_array_type(glsl_uint_type(), RADV_MAX_HIT_ATTRIB_DWORDS, 0), "uint32_t[]");
 
    for (uint32_t i = 0; i < RADV_MAX_HIT_ATTRIB_DWORDS; i++) {
       nir_def *load = nir_load_array_var_imm(b, array_var, i);
@@ -131,23 +137,25 @@ TEST_F(radv_nir_lower_hit_attrib_derefs_test, array)
    }
 
    uint32_t masks[RADV_MAX_HIT_ATTRIB_DWORDS] = {
-      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
    };
    validate(masks, 0xFF, true);
 }
 
 TEST_F(radv_nir_lower_hit_attrib_derefs_test, dynamic_array)
 {
-   nir_variable *array_var =
-      nir_variable_create(b->shader, nir_var_ray_hit_attrib,
-                          glsl_array_type(glsl_uint_type(), RADV_MAX_HIT_ATTRIB_DWORDS, 0), "uint32_t[]");
+   nir_variable *array_var = nir_variable_create(
+      b->shader, nir_var_ray_hit_attrib,
+      glsl_array_type(glsl_uint_type(), RADV_MAX_HIT_ATTRIB_DWORDS, 0), "uint32_t[]");
 
    nir_def *index = nir_load_local_invocation_index(b);
    nir_def *load = nir_load_array_var(b, array_var, index);
    nir_store_array_var(b, array_var, index, load, 0x1);
 
    uint32_t masks[RADV_MAX_HIT_ATTRIB_DWORDS] = {
-      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
    };
    validate(masks, 0xFF, false);
 }
@@ -155,13 +163,17 @@ TEST_F(radv_nir_lower_hit_attrib_derefs_test, dynamic_array)
 TEST_F(radv_nir_lower_hit_attrib_derefs_test, struct)
 {
    glsl_struct_field fields[5] = {
-      glsl_struct_field(glsl_vec_type(3), "vec3"),         glsl_struct_field(glsl_uint64_t_type(), "uint64_t"),
-      glsl_struct_field(glsl_uint16_t_type(), "uint16_t"), glsl_struct_field(glsl_uint8_t_type(), "uint8_t"),
+      glsl_struct_field(glsl_vec_type(3), "vec3"),
+      glsl_struct_field(glsl_uint64_t_type(), "uint64_t"),
+      glsl_struct_field(glsl_uint16_t_type(), "uint16_t"),
+      glsl_struct_field(glsl_uint8_t_type(), "uint8_t"),
       glsl_struct_field(glsl_bool_type(), "bool"),
    };
 
-   const glsl_type *var_type = glsl_struct_type(fields, ARRAY_SIZE(fields), "hit_attrib_struct", false);
-   nir_variable *struct_var = nir_variable_create(b->shader, nir_var_ray_hit_attrib, var_type, "hit_attrib_struct");
+   const glsl_type *var_type =
+      glsl_struct_type(fields, ARRAY_SIZE(fields), "hit_attrib_struct", false);
+   nir_variable *struct_var =
+      nir_variable_create(b->shader, nir_var_ray_hit_attrib, var_type, "hit_attrib_struct");
 
    nir_deref_instr *var_deref = nir_build_deref_var(b, struct_var);
 
@@ -195,7 +207,8 @@ TEST_F(radv_nir_lower_hit_attrib_derefs_test, array_inside_struct)
       glsl_struct_field(glsl_array_type(glsl_uint_type(), RADV_MAX_HIT_ATTRIB_DWORDS, 0), "array");
 
    const glsl_type *var_type = glsl_struct_type(&field, 1, "hit_attrib_struct", false);
-   nir_variable *struct_var = nir_variable_create(b->shader, nir_var_ray_hit_attrib, var_type, "hit_attrib_struct");
+   nir_variable *struct_var =
+      nir_variable_create(b->shader, nir_var_ray_hit_attrib, var_type, "hit_attrib_struct");
 
    nir_deref_instr *var_deref = nir_build_deref_var(b, struct_var);
    nir_deref_instr *member_deref = nir_build_deref_struct(b, var_deref, 0);
@@ -207,7 +220,8 @@ TEST_F(radv_nir_lower_hit_attrib_derefs_test, array_inside_struct)
    }
 
    uint32_t masks[RADV_MAX_HIT_ATTRIB_DWORDS] = {
-      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
    };
    validate(masks, 0xFF, true);
 }
@@ -216,9 +230,9 @@ TEST_F(radv_nir_lower_hit_attrib_derefs_test, struct_inside_array)
 {
    glsl_struct_field field = glsl_struct_field(glsl_uint_type(), "array");
    const glsl_type *struct_type = glsl_struct_type(&field, 1, "hit_attrib_struct", false);
-   nir_variable *array_var =
-      nir_variable_create(b->shader, nir_var_ray_hit_attrib,
-                          glsl_array_type(struct_type, RADV_MAX_HIT_ATTRIB_DWORDS, 0), "hit_attrib_struct[]");
+   nir_variable *array_var = nir_variable_create(
+      b->shader, nir_var_ray_hit_attrib,
+      glsl_array_type(struct_type, RADV_MAX_HIT_ATTRIB_DWORDS, 0), "hit_attrib_struct[]");
 
    nir_deref_instr *var_deref = nir_build_deref_var(b, array_var);
    for (uint32_t i = 0; i < RADV_MAX_HIT_ATTRIB_DWORDS; i++) {
@@ -230,7 +244,8 @@ TEST_F(radv_nir_lower_hit_attrib_derefs_test, struct_inside_array)
    }
 
    uint32_t masks[RADV_MAX_HIT_ATTRIB_DWORDS] = {
-      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
+      0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF,
    };
    validate(masks, 0xFF, true);
 }

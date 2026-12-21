@@ -14,7 +14,8 @@
 bool radv_init_trace(struct radv_device *device);
 void radv_finish_trace(struct radv_device *device);
 
-VkResult radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_info *submit_info);
+VkResult radv_check_gpu_hangs(struct radv_queue *queue,
+                              const struct radv_winsys_submit_info *submit_info);
 
 void radv_dump_enabled_options(const struct radv_device *device, FILE *f);
 
@@ -22,7 +23,8 @@ bool radv_trap_handler_init(struct radv_device *device);
 void radv_trap_handler_finish(struct radv_device *device);
 void radv_check_trap_handler(struct radv_queue *queue);
 
-bool radv_vm_fault_occurred(struct radv_device *device, struct radv_winsys_gpuvm_fault_info *fault_info);
+bool radv_vm_fault_occurred(struct radv_device *device,
+                            struct radv_winsys_gpuvm_fault_info *fault_info);
 bool radv_shader_abort_occurred(struct radv_device *device);
 
 ALWAYS_INLINE static bool

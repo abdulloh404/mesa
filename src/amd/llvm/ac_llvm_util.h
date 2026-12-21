@@ -7,10 +7,10 @@
 #ifndef AC_LLVM_UTIL_H
 #define AC_LLVM_UTIL_H
 
-#include "amd_family.h"
 #include "util/macros.h"
 #include <llvm-c/TargetMachine.h>
 #include <llvm/Config/llvm-config.h>
+#include "amd_family.h"
 
 #include <stdbool.h>
 
@@ -27,14 +27,12 @@ enum ac_call_site_attr {
    AC_ATTR_CONVERGENT = 1 << 1,
 };
 
-enum ac_target_machine_options
-{
-   AC_TM_SUPPORTS_SPILL       = 1 << 0,
-   AC_TM_CHECK_IR             = 1 << 1,
+enum ac_target_machine_options {
+   AC_TM_SUPPORTS_SPILL = 1 << 0,
+   AC_TM_CHECK_IR = 1 << 1,
 };
 
-enum ac_float_mode
-{
+enum ac_float_mode {
    AC_FLOAT_MODE_DEFAULT,
    AC_FLOAT_MODE_DEFAULT_OPENGL,
    AC_FLOAT_MODE_DENORM_FLUSH_TO_ZERO,
@@ -82,8 +80,7 @@ bool ac_init_llvm_compiler(struct ac_llvm_compiler *compiler, enum radeon_family
                            enum ac_target_machine_options tm_options);
 void ac_destroy_llvm_compiler(struct ac_llvm_compiler *compiler);
 
-struct ac_midend_optimizer *ac_create_midend_optimizer(LLVMTargetMachineRef tm,
-                                                       bool check_ir);
+struct ac_midend_optimizer *ac_create_midend_optimizer(LLVMTargetMachineRef tm, bool check_ir);
 void ac_destroy_midend_optimiser(struct ac_midend_optimizer *meo);
 bool ac_llvm_optimize_module(struct ac_midend_optimizer *meo, LLVMModuleRef module);
 
@@ -93,12 +90,14 @@ bool ac_compile_module_to_elf(struct ac_backend_optimizer *beo, LLVMModuleRef mo
                               char **pelf_buffer, size_t *pelf_size);
 
 /* LLVM 24+ no longer reserves s[0:1] for ring offsets with architected flat scratch. */
-static inline bool ac_llvm_reserves_ring_offsets(enum amd_gfx_level gfx_level)
+static inline bool
+ac_llvm_reserves_ring_offsets(enum amd_gfx_level gfx_level)
 {
    return LLVM_VERSION_MAJOR < 24 || gfx_level < GFX11;
 }
 
-static inline bool ac_has_vec3_support(enum amd_gfx_level chip, bool use_format)
+static inline bool
+ac_has_vec3_support(enum amd_gfx_level chip, bool use_format)
 {
    /* GFX6 only supports vec3 with load/store format. */
    return chip != GFX6 || use_format;

@@ -112,11 +112,13 @@ struct radv_ray_tracing_state_key {
    struct radv_ray_tracing_group *groups;
 };
 
-void radv_destroy_ray_tracing_pipeline(struct radv_device *device, struct radv_ray_tracing_pipeline *pipeline);
+void radv_destroy_ray_tracing_pipeline(struct radv_device *device,
+                                       struct radv_ray_tracing_pipeline *pipeline);
 
 void radv_ray_tracing_pipeline_hash(const struct radv_device *device,
                                     const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
-                                    const struct radv_ray_tracing_state_key *rt_state, unsigned char *hash);
+                                    const struct radv_ray_tracing_state_key *rt_state,
+                                    unsigned char *hash);
 
 VkResult radv_generate_ray_tracing_state_key(struct radv_device *device,
                                              const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,

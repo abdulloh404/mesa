@@ -33,7 +33,8 @@ get_pipeline_gfx(struct radv_device *device, struct radv_image *image, VkPipelin
    key.type = RADV_META_OBJECT_KEY_HTILE_EXPAND_GFX;
    key.samples = samples;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -128,8 +129,9 @@ get_pipeline_gfx(struct radv_device *device, struct radv_image *image, VkPipelin
       .stencil_attachment_format = VK_FORMAT_D32_SFLOAT_S8_UINT,
    };
 
-   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device, &pipeline_create_info, &render,
-                                             &key, sizeof(key), pipeline_out);
+   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device,
+                                             &pipeline_create_info, &render, &key, sizeof(key),
+                                             pipeline_out);
 
    ralloc_free(vs_module);
    ralloc_free(fs_module);
@@ -153,27 +155,28 @@ radv_process_depth_image_layer(struct radv_cmd_buffer *cmd_buffer, struct radv_i
       .usage = VK_IMAGE_USAGE_2_DEPTH_STENCIL_ATTACHMENT_BIT_KHR,
    };
 
-   radv_image_view_init(&iview, device,
-                        &(VkImageViewCreateInfo){
-                           .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-                           .pNext = &iview_usage_info,
-                           .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
-                           .image = radv_image_to_handle(image),
-                           .viewType = radv_meta_get_view_type(image, true),
-                           .format = image->vk.format,
-                           .subresourceRange =
-                              {
-                                 .aspectMask = range->aspectMask,
-                                 .baseMipLevel = range->baseMipLevel + level,
-                                 .levelCount = 1,
-                                 .baseArrayLayer = range->baseArrayLayer + layer,
-                                 .layerCount = 1,
-                              },
-                        },
-                        &(struct radv_image_view_extra_create_info){
-                           .depth_compress_disable = !!(range->aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT),
-                           .stencil_compress_disable = !!(range->aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT),
-                        });
+   radv_image_view_init(
+      &iview, device,
+      &(VkImageViewCreateInfo){
+         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+         .pNext = &iview_usage_info,
+         .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
+         .image = radv_image_to_handle(image),
+         .viewType = radv_meta_get_view_type(image, true),
+         .format = image->vk.format,
+         .subresourceRange =
+            {
+               .aspectMask = range->aspectMask,
+               .baseMipLevel = range->baseMipLevel + level,
+               .levelCount = 1,
+               .baseArrayLayer = range->baseArrayLayer + layer,
+               .layerCount = 1,
+            },
+      },
+      &(struct radv_image_view_extra_create_info){
+         .depth_compress_disable = !!(range->aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT),
+         .stencil_compress_disable = !!(range->aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT),
+      });
 
    const VkRenderingAttachmentInfo att = {
       .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
@@ -210,7 +213,8 @@ radv_process_depth_image_layer(struct radv_cmd_buffer *cmd_buffer, struct radv_i
 
 static void
 radv_process_depth_stencil(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
-                           const VkImageSubresourceRange *subresourceRange, const VkSampleLocationsInfoEXT *sample_locs)
+                           const VkImageSubresourceRange *subresourceRange,
+                           const VkSampleLocationsInfoEXT *sample_locs)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    VkPipelineLayout layout;
@@ -246,7 +250,8 @@ radv_process_depth_stencil(struct radv_cmd_buffer *cmd_buffer, struct radv_image
 
       radv_meta_set_viewport_and_scissor(cmd_buffer, 0, 0, width, height);
 
-      for (uint32_t s = 0; s < vk_image_subresource_layer_count(&image->vk, subresourceRange); s++) {
+      for (uint32_t s = 0; s < vk_image_subresource_layer_count(&image->vk, subresourceRange);
+           s++) {
          radv_process_depth_image_layer(cmd_buffer, image, subresourceRange, l, s);
       }
    }
@@ -280,8 +285,8 @@ get_pipeline_layout(struct radv_device *device, VkPipelineLayout *layout_out)
       .pBindings = bindings,
    };
 
-   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info, NULL, &key, sizeof(key),
-                                      layout_out);
+   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, &desc_info, NULL,
+                                      &key, sizeof(key), layout_out);
 }
 
 struct radv_htile_expand_cs_key {
@@ -290,8 +295,8 @@ struct radv_htile_expand_cs_key {
 };
 
 static VkResult
-get_pipeline_cs(struct radv_device *device, const struct radv_image *image, VkPipeline *pipeline_out,
-                VkPipelineLayout *layout_out)
+get_pipeline_cs(struct radv_device *device, const struct radv_image *image,
+                VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
    const uint32_t samples = image->vk.samples;
    struct radv_htile_expand_cs_key key;
@@ -305,7 +310,8 @@ get_pipeline_cs(struct radv_device *device, const struct radv_image *image, VkPi
    key.type = RADV_META_OBJECT_KEY_HTILE_EXPAND_CS;
    key.samples = samples;
 
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
+   VkPipeline pipeline_from_cache =
+      vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
       *pipeline_out = pipeline_from_cache;
       return VK_SUCCESS;
@@ -328,8 +334,8 @@ get_pipeline_cs(struct radv_device *device, const struct radv_image *image, VkPi
       .layout = *layout_out,
    };
 
-   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info, &key, sizeof(key),
-                                            pipeline_out);
+   result = vk_meta_create_compute_pipeline(&device->vk, &device->meta_state.device, &pipeline_info,
+                                            &key, sizeof(key), pipeline_out);
 
    ralloc_free(cs);
    return result;
@@ -366,70 +372,74 @@ radv_expand_depth_stencil_compute(struct radv_cmd_buffer *cmd_buffer, struct rad
       width = u_minify(image->vk.extent.width, subresourceRange->baseMipLevel + l);
       height = u_minify(image->vk.extent.height, subresourceRange->baseMipLevel + l);
 
-      for (uint32_t s = 0; s < vk_image_subresource_layer_count(&image->vk, subresourceRange); s++) {
+      for (uint32_t s = 0; s < vk_image_subresource_layer_count(&image->vk, subresourceRange);
+           s++) {
          const VkImageViewUsage2CreateInfoKHR src_iview_usage_info = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_2_CREATE_INFO_KHR,
             .usage = VK_IMAGE_USAGE_2_STORAGE_BIT_KHR,
          };
 
-         radv_image_view_init(&load_iview, device,
-                              &(VkImageViewCreateInfo){
-                                 .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-                                 .pNext = &src_iview_usage_info,
-                                 .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
-                                 .image = radv_image_to_handle(image),
-                                 .viewType = VK_IMAGE_VIEW_TYPE_2D,
-                                 .format = image->vk.format,
-                                 .subresourceRange = {.aspectMask = subresourceRange->aspectMask,
-                                                      .baseMipLevel = subresourceRange->baseMipLevel + l,
-                                                      .levelCount = 1,
-                                                      .baseArrayLayer = subresourceRange->baseArrayLayer + s,
-                                                      .layerCount = 1},
-                              },
-                              &(struct radv_image_view_extra_create_info){.enable_compression = true});
+         radv_image_view_init(
+            &load_iview, device,
+            &(VkImageViewCreateInfo){
+               .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+               .pNext = &src_iview_usage_info,
+               .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
+               .image = radv_image_to_handle(image),
+               .viewType = VK_IMAGE_VIEW_TYPE_2D,
+               .format = image->vk.format,
+               .subresourceRange = {.aspectMask = subresourceRange->aspectMask,
+                                    .baseMipLevel = subresourceRange->baseMipLevel + l,
+                                    .levelCount = 1,
+                                    .baseArrayLayer = subresourceRange->baseArrayLayer + s,
+                                    .layerCount = 1},
+            },
+            &(struct radv_image_view_extra_create_info){.enable_compression = true});
 
          const VkImageViewUsage2CreateInfoKHR dst_iview_usage_info = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_2_CREATE_INFO_KHR,
             .usage = VK_IMAGE_USAGE_2_STORAGE_BIT_KHR,
          };
 
-         radv_image_view_init(&store_iview, device,
-                              &(VkImageViewCreateInfo){
-                                 .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-                                 .pNext = &dst_iview_usage_info,
-                                 .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
-                                 .image = radv_image_to_handle(image),
-                                 .viewType = VK_IMAGE_VIEW_TYPE_2D,
-                                 .format = image->vk.format,
-                                 .subresourceRange = {.aspectMask = subresourceRange->aspectMask,
-                                                      .baseMipLevel = subresourceRange->baseMipLevel + l,
-                                                      .levelCount = 1,
-                                                      .baseArrayLayer = subresourceRange->baseArrayLayer + s,
-                                                      .layerCount = 1},
-                              },
-                              NULL);
+         radv_image_view_init(
+            &store_iview, device,
+            &(VkImageViewCreateInfo){
+               .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+               .pNext = &dst_iview_usage_info,
+               .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
+               .image = radv_image_to_handle(image),
+               .viewType = VK_IMAGE_VIEW_TYPE_2D,
+               .format = image->vk.format,
+               .subresourceRange = {.aspectMask = subresourceRange->aspectMask,
+                                    .baseMipLevel = subresourceRange->baseMipLevel + l,
+                                    .levelCount = 1,
+                                    .baseArrayLayer = subresourceRange->baseArrayLayer + s,
+                                    .layerCount = 1},
+            },
+            NULL);
 
          radv_meta_bind_descriptors(
             cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 2,
-            (VkDescriptorGetInfoEXT[]){{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
-                                        .type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-                                        .data.pStorageImage =
-                                           (VkDescriptorImageInfo[]){
-                                              {
-                                                 .sampler = VK_NULL_HANDLE,
-                                                 .imageView = radv_image_view_to_handle(&load_iview),
-                                                 .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
-                                              },
-                                           }},
-                                       {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
-                                        .type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-                                        .data.pStorageImage = (VkDescriptorImageInfo[]){
-                                           {
-                                              .sampler = VK_NULL_HANDLE,
-                                              .imageView = radv_image_view_to_handle(&store_iview),
-                                              .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
-                                           },
-                                        }}});
+            (VkDescriptorGetInfoEXT[]){
+               {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
+                .type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                .data.pStorageImage =
+                   (VkDescriptorImageInfo[]){
+                      {
+                         .sampler = VK_NULL_HANDLE,
+                         .imageView = radv_image_view_to_handle(&load_iview),
+                         .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+                      },
+                   }},
+               {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT,
+                .type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                .data.pStorageImage = (VkDescriptorImageInfo[]){
+                   {
+                      .sampler = VK_NULL_HANDLE,
+                      .imageView = radv_image_view_to_handle(&store_iview),
+                      .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+                   },
+                }}});
 
          radv_unaligned_dispatch(cmd_buffer, width, height, 1);
 
@@ -458,13 +468,15 @@ radv_decompress_depth_stencil(struct radv_cmd_buffer *cmd_buffer, struct radv_im
    radv_describe_layout_transition(cmd_buffer, &barrier);
 
    /* We can only do draw-based decompression outside render passes. */
-   const bool use_draw_based_decompression = cmd_buffer->qf == RADV_QUEUE_GENERAL && !cmd_buffer->state.render.active;
+   const bool use_draw_based_decompression =
+      cmd_buffer->qf == RADV_QUEUE_GENERAL && !cmd_buffer->state.render.active;
 
    if (use_draw_based_decompression) {
       radv_process_depth_stencil(cmd_buffer, image, subresourceRange, sample_locs);
 
       cmd_buffer->state.flush_bits |=
-         AC_BARRIER_SYNC_AND_INV_DB | (pdev->info.gfx_level < GFX10 ? AC_BARRIER_SYNC_AND_INV_DB_META : 0);
+         AC_BARRIER_SYNC_AND_INV_DB |
+         (pdev->info.gfx_level < GFX10 ? AC_BARRIER_SYNC_AND_INV_DB_META : 0);
    } else {
       u_foreach_bit (i, subresourceRange->aspectMask) {
          VkImageSubresourceRange range = *subresourceRange;
@@ -473,9 +485,10 @@ radv_decompress_depth_stencil(struct radv_cmd_buffer *cmd_buffer, struct radv_im
          radv_expand_depth_stencil_compute(cmd_buffer, image, &range);
       }
 
-      cmd_buffer->state.flush_bits |= AC_BARRIER_SYNC_CS | AC_BARRIER_INV_VMEM |
-                                      radv_src_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                                                            VK_ACCESS_2_SHADER_WRITE_BIT, 0, image, subresourceRange);
+      cmd_buffer->state.flush_bits |=
+         AC_BARRIER_SYNC_CS | AC_BARRIER_INV_VMEM |
+         radv_src_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                               VK_ACCESS_2_SHADER_WRITE_BIT, 0, image, subresourceRange);
    }
 
    if (cmd_buffer->qf == RADV_QUEUE_TRANSFER)
@@ -483,19 +496,20 @@ radv_decompress_depth_stencil(struct radv_cmd_buffer *cmd_buffer, struct radv_im
 
    /* Reset the HiZ range in HTILE to [0, 1] because the decompress pass doesn't do it.
     *
-    * For compute-based decompression without image stores updating HTILE, we also need to clear the compression
-    * bits to uncompressed.
+    * For compute-based decompression without image stores updating HTILE, we also need to clear the
+    * compression bits to uncompressed.
     */
    if (radv_meta_decompress_needs_htile_clear(device, image, subresourceRange->aspectMask,
                                               use_draw_based_decompression)) {
-      if (!use_draw_based_decompression && radv_image_decompress_htile_on_image_stores(device, image)) {
+      if (!use_draw_based_decompression &&
+          radv_image_decompress_htile_on_image_stores(device, image)) {
          /* If image stores update HTILE, we must invalidate L2 metadata before clearing. */
          cmd_buffer->state.flush_bits |=
             radv_dst_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                                   VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, 0, image, subresourceRange);
       }
 
-      cmd_buffer->state.flush_bits |=
-         radv_clear_htile_rmw_to_uncompressed(cmd_buffer, image, subresourceRange, RADV_HTILE_DYNAMIC_ZRANGE_PRECISION);
+      cmd_buffer->state.flush_bits |= radv_clear_htile_rmw_to_uncompressed(
+         cmd_buffer, image, subresourceRange, RADV_HTILE_DYNAMIC_ZRANGE_PRECISION);
    }
 }

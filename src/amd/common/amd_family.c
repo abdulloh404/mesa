@@ -8,71 +8,75 @@
 #include "util/macros.h"
 #include "ac_gpu_info.h"
 
-const char *ac_get_family_name(enum radeon_family family)
+const char *
+ac_get_family_name(enum radeon_family family)
 {
    switch (family) {
-#define CASE(name) case CHIP_##name: return #name
-   CASE(TAHITI);
-   CASE(PITCAIRN);
-   CASE(VERDE);
-   CASE(OLAND);
-   CASE(HAINAN);
-   CASE(BONAIRE);
-   CASE(KABINI);
-   CASE(KAVERI);
-   CASE(HAWAII);
-   CASE(TONGA);
-   CASE(ICELAND);
-   CASE(CARRIZO);
-   CASE(FIJI);
-   CASE(STONEY);
-   CASE(POLARIS10);
-   CASE(POLARIS11);
-   CASE(POLARIS12);
-   CASE(VEGAM);
-   CASE(VEGA10);
-   CASE(RAVEN);
-   CASE(VEGA12);
-   CASE(VEGA20);
-   CASE(RAVEN2);
-   CASE(RENOIR);
-   CASE(MI100);
-   CASE(MI200);
-   CASE(GFX940);
-   CASE(NAVI10);
-   CASE(NAVI12);
-   CASE(NAVI14);
-   CASE(GFX1013);
-   CASE(NAVI21);
-   CASE(NAVI22);
-   CASE(NAVI23);
-   CASE(VANGOGH);
-   CASE(NAVI24);
-   CASE(REMBRANDT);
-   CASE(RAPHAEL_MENDOCINO);
-   CASE(NAVI31);
-   CASE(NAVI32);
-   CASE(NAVI33);
-   CASE(PHOENIX);
-   CASE(PHOENIX2);
-   CASE(STRIX1);
-   CASE(STRIX_HALO);
-   CASE(GFX1156);
-   CASE(KRACKAN1);
-   CASE(GFX1153);
-   CASE(GFX1170);
-   CASE(GFX1171);
-   CASE(GFX1200);
-   CASE(GFX1201);
-   CASE(GFX1210);
-   CASE(GFX1310);
+#define CASE(name)                                                                                 \
+   case CHIP_##name:                                                                               \
+      return #name
+      CASE(TAHITI);
+      CASE(PITCAIRN);
+      CASE(VERDE);
+      CASE(OLAND);
+      CASE(HAINAN);
+      CASE(BONAIRE);
+      CASE(KABINI);
+      CASE(KAVERI);
+      CASE(HAWAII);
+      CASE(TONGA);
+      CASE(ICELAND);
+      CASE(CARRIZO);
+      CASE(FIJI);
+      CASE(STONEY);
+      CASE(POLARIS10);
+      CASE(POLARIS11);
+      CASE(POLARIS12);
+      CASE(VEGAM);
+      CASE(VEGA10);
+      CASE(RAVEN);
+      CASE(VEGA12);
+      CASE(VEGA20);
+      CASE(RAVEN2);
+      CASE(RENOIR);
+      CASE(MI100);
+      CASE(MI200);
+      CASE(GFX940);
+      CASE(NAVI10);
+      CASE(NAVI12);
+      CASE(NAVI14);
+      CASE(GFX1013);
+      CASE(NAVI21);
+      CASE(NAVI22);
+      CASE(NAVI23);
+      CASE(VANGOGH);
+      CASE(NAVI24);
+      CASE(REMBRANDT);
+      CASE(RAPHAEL_MENDOCINO);
+      CASE(NAVI31);
+      CASE(NAVI32);
+      CASE(NAVI33);
+      CASE(PHOENIX);
+      CASE(PHOENIX2);
+      CASE(STRIX1);
+      CASE(STRIX_HALO);
+      CASE(GFX1156);
+      CASE(KRACKAN1);
+      CASE(GFX1153);
+      CASE(GFX1170);
+      CASE(GFX1171);
+      CASE(GFX1200);
+      CASE(GFX1201);
+      CASE(GFX1210);
+      CASE(GFX1310);
 #undef CASE
    default:
       UNREACHABLE("Unknown GPU family");
    }
 }
 
-enum amd_gfx_level ac_get_gfx_level(enum radeon_family family)
+enum amd_gfx_level
+ac_get_gfx_level(enum radeon_family family)
 {
    if (family >= CHIP_GFX1310)
       return GFX13;
@@ -100,7 +104,8 @@ enum amd_gfx_level ac_get_gfx_level(enum radeon_family family)
    return GFX6;
 }
 
-const char *ac_get_llvm_processor_name(enum radeon_family family)
+const char *
+ac_get_llvm_processor_name(enum radeon_family family)
 {
    switch (family) {
    case CHIP_TAHITI:
@@ -209,7 +214,8 @@ const char *ac_get_llvm_processor_name(enum radeon_family family)
    }
 }
 
-const char *ac_get_ip_type_string(const struct radeon_info *info, enum amd_ip_type ip_type)
+const char *
+ac_get_ip_type_string(const struct radeon_info *info, enum amd_ip_type ip_type)
 {
    switch (ip_type) {
    case AMD_IP_GFX:

@@ -32,8 +32,9 @@ rra_QueuePresentKHR(VkQueue _queue, const VkPresentInfoKHR *pPresentInfo)
          time_t t = time(NULL);
          os_localtime(&t, &now);
          if (instance->vk.trace_mode & RADV_TRACE_MODE_GAMMA) {
-            snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d.gamma", util_get_process_name(),
-                     1900 + now.tm_year, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
+            snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d.gamma",
+                     util_get_process_name(), 1900 + now.tm_year, now.tm_mon + 1, now.tm_mday,
+                     now.tm_hour, now.tm_min, now.tm_sec);
 
             VkResult result = radv_gamma_dump_trace(_queue, filename);
             if (result == VK_SUCCESS)
@@ -42,8 +43,9 @@ rra_QueuePresentKHR(VkQueue _queue, const VkPresentInfoKHR *pPresentInfo)
                fprintf(stderr, "radv: Failed to save gamma capture!\n");
          }
          if (instance->vk.trace_mode & RADV_TRACE_MODE_RRA) {
-            snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d.rra", util_get_process_name(),
-                     1900 + now.tm_year, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
+            snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d.rra",
+                     util_get_process_name(), 1900 + now.tm_year, now.tm_mon + 1, now.tm_mday,
+                     now.tm_hour, now.tm_min, now.tm_sec);
 
             VkResult result = radv_rra_dump_trace(_queue, filename);
             if (result == VK_SUCCESS)
@@ -89,7 +91,8 @@ rra_QueuePresentKHR(VkQueue _queue, const VkPresentInfoKHR *pPresentInfo)
 }
 
 static VkResult
-rra_init_accel_struct_data_buffer(VkDevice vk_device, struct radv_rra_accel_struct_buffer *buffer, uint32_t size)
+rra_init_accel_struct_data_buffer(VkDevice vk_device, struct radv_rra_accel_struct_buffer *buffer,
+                                  uint32_t size)
 {
    VK_FROM_HANDLE(radv_device, device, vk_device);
 
@@ -100,7 +103,8 @@ rra_init_accel_struct_data_buffer(VkDevice vk_device, struct radv_rra_accel_stru
 }
 
 static VkResult
-radv_rra_insert_accel_struct(struct radv_device *device, struct vk_acceleration_structure *accel_struct,
+radv_rra_insert_accel_struct(struct radv_device *device,
+                             struct vk_acceleration_structure *accel_struct,
                              VkAccelerationStructureTypeKHR type, VkDeviceAddress va)
 {
    struct radv_rra_accel_struct_data *data = calloc(1, sizeof(struct radv_rra_accel_struct_data));
@@ -136,15 +140,16 @@ exit:
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-rra_CreateAccelerationStructureKHR(VkDevice _device, const VkAccelerationStructureCreateInfoKHR *pCreateInfo,
+rra_CreateAccelerationStructureKHR(VkDevice _device,
+                                   const VkAccelerationStructureCreateInfoKHR *pCreateInfo,
                                    const VkAllocationCallbacks *pAllocator,
                                    VkAccelerationStructureKHR *pAccelerationStructure)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    VK_FROM_HANDLE(radv_buffer, buffer, pCreateInfo->buffer);
 
-   VkResult result = device->layer_dispatch.rra.CreateAccelerationStructureKHR(_device, pCreateInfo, pAllocator,
-                                                                               pAccelerationStructure);
+   VkResult result = device->layer_dispatch.rra.CreateAccelerationStructureKHR(
+      _device, pCreateInfo, pAllocator, pAccelerationStructure);
    if (result != VK_SUCCESS)
       return result;
 
@@ -153,37 +158,42 @@ rra_CreateAccelerationStructureKHR(VkDevice _device, const VkAccelerationStructu
    result = radv_rra_insert_accel_struct(device, structure, pCreateInfo->type, va);
 
    if (result != VK_SUCCESS) {
-      device->layer_dispatch.rra.DestroyAccelerationStructureKHR(_device, *pAccelerationStructure, pAllocator);
+      device->layer_dispatch.rra.DestroyAccelerationStructureKHR(_device, *pAccelerationStructure,
+                                                                 pAllocator);
       *pAccelerationStructure = VK_NULL_HANDLE;
    }
    return result;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-rra_CreateAccelerationStructure2KHR(VkDevice _device, const VkAccelerationStructureCreateInfo2KHR *pCreateInfo,
+rra_CreateAccelerationStructure2KHR(VkDevice _device,
+                                    const VkAccelerationStructureCreateInfo2KHR *pCreateInfo,
                                     const VkAllocationCallbacks *pAllocator,
                                     VkAccelerationStructureKHR *pAccelerationStructure)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
 
-   VkResult result = device->layer_dispatch.rra.CreateAccelerationStructure2KHR(_device, pCreateInfo, pAllocator,
-                                                                                pAccelerationStructure);
+   VkResult result = device->layer_dispatch.rra.CreateAccelerationStructure2KHR(
+      _device, pCreateInfo, pAllocator, pAccelerationStructure);
    if (result != VK_SUCCESS)
       return result;
 
    VK_FROM_HANDLE(vk_acceleration_structure, structure, *pAccelerationStructure);
-   result = radv_rra_insert_accel_struct(device, structure, pCreateInfo->type, pCreateInfo->addressRange.address);
+   result = radv_rra_insert_accel_struct(device, structure, pCreateInfo->type,
+                                         pCreateInfo->addressRange.address);
 
    if (result != VK_SUCCESS) {
-      device->layer_dispatch.rra.DestroyAccelerationStructureKHR(_device, *pAccelerationStructure, pAllocator);
+      device->layer_dispatch.rra.DestroyAccelerationStructureKHR(_device, *pAccelerationStructure,
+                                                                 pAllocator);
       *pAccelerationStructure = VK_NULL_HANDLE;
    }
    return result;
 }
 
 static void
-handle_accel_struct_write(VkCommandBuffer commandBuffer, VkAccelerationStructureKHR accelerationStructure,
-                          uint64_t size, bool can_be_tlas)
+handle_accel_struct_write(VkCommandBuffer commandBuffer,
+                          VkAccelerationStructureKHR accelerationStructure, uint64_t size,
+                          bool can_be_tlas)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    VK_FROM_HANDLE(vk_acceleration_structure, accel_struct, accelerationStructure);
@@ -193,7 +203,8 @@ handle_accel_struct_write(VkCommandBuffer commandBuffer, VkAccelerationStructure
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    VkDevice _device = radv_device_to_handle(device);
 
-   struct hash_entry *entry = _mesa_hash_table_search(device->rra_trace.accel_structs, accel_struct);
+   struct hash_entry *entry =
+      _mesa_hash_table_search(device->rra_trace.accel_structs, accel_struct);
    struct radv_rra_accel_struct_data *data = entry->data;
 
    VkMemoryBarrier2 barrier = {
@@ -280,14 +291,16 @@ handle_accel_struct_write(VkCommandBuffer commandBuffer, VkAccelerationStructure
 }
 
 VKAPI_ATTR void VKAPI_CALL
-rra_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t infoCount,
-                                      const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
-                                      const VkAccelerationStructureBuildRangeInfoKHR *const *ppBuildRangeInfos)
+rra_CmdBuildAccelerationStructuresKHR(
+   VkCommandBuffer commandBuffer, uint32_t infoCount,
+   const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+   const VkAccelerationStructureBuildRangeInfoKHR *const *ppBuildRangeInfos)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
-   device->layer_dispatch.rra.CmdBuildAccelerationStructuresKHR(commandBuffer, infoCount, pInfos, ppBuildRangeInfos);
+   device->layer_dispatch.rra.CmdBuildAccelerationStructuresKHR(commandBuffer, infoCount, pInfos,
+                                                                ppBuildRangeInfos);
 
    simple_mtx_lock(&device->rra_trace.data_mtx);
 
@@ -296,15 +309,16 @@ rra_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t in
       for (uint32_t geometry_index = 0; geometry_index < pInfos[i].geometryCount; geometry_index++)
          primitive_counts[geometry_index] = ppBuildRangeInfos[i][geometry_index].primitiveCount;
 
-      /* vkd3d-proton specifies the size of the backing buffer. This can cause false positives when removing aliasing
-       * acceleration structures, because a buffer can be used by multiple acceleration structures. Therefore we need to
-       * compute the actual size. */
+      /* vkd3d-proton specifies the size of the backing buffer. This can cause false positives when
+       * removing aliasing acceleration structures, because a buffer can be used by multiple
+       * acceleration structures. Therefore we need to compute the actual size. */
       VkAccelerationStructureBuildSizesInfoKHR size_info;
-      device->layer_dispatch.rra.GetAccelerationStructureBuildSizesKHR(radv_device_to_handle(device),
-                                                                       VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-                                                                       pInfos + i, primitive_counts, &size_info);
+      device->layer_dispatch.rra.GetAccelerationStructureBuildSizesKHR(
+         radv_device_to_handle(device), VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, pInfos + i,
+         primitive_counts, &size_info);
 
-      handle_accel_struct_write(commandBuffer, pInfos[i].dstAccelerationStructure, size_info.accelerationStructureSize,
+      handle_accel_struct_write(commandBuffer, pInfos[i].dstAccelerationStructure,
+                                size_info.accelerationStructureSize,
                                 pInfos[i].type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR);
    }
 
@@ -312,7 +326,8 @@ rra_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t in
 }
 
 VKAPI_ATTR void VKAPI_CALL
-rra_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer, const VkCopyAccelerationStructureInfoKHR *pInfo)
+rra_CmdCopyAccelerationStructureKHR(VkCommandBuffer commandBuffer,
+                                    const VkCopyAccelerationStructureInfoKHR *pInfo)
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -376,12 +391,14 @@ rra_DestroyAccelerationStructureKHR(VkDevice _device, VkAccelerationStructureKHR
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-rra_QueueSubmit2KHR(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSubmits, VkFence _fence)
+rra_QueueSubmit2KHR(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *pSubmits,
+                    VkFence _fence)
 {
    VK_FROM_HANDLE(radv_queue, queue, _queue);
    struct radv_device *device = radv_queue_device(queue);
 
-   VkResult result = device->layer_dispatch.rra.QueueSubmit2KHR(_queue, submitCount, pSubmits, _fence);
+   VkResult result =
+      device->layer_dispatch.rra.QueueSubmit2KHR(_queue, submitCount, pSubmits, _fence);
    if (result != VK_SUCCESS)
       return result;
 
@@ -400,9 +417,10 @@ rra_QueueSubmit2KHR(VkQueue _queue, uint32_t submitCount, const VkSubmitInfo2 *p
 
    for (uint32_t submit_index = 0; submit_index < submitCount; submit_index++) {
       for (uint32_t i = 0; i < pSubmits[submit_index].commandBufferInfoCount; i++) {
-         VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, pSubmits[submit_index].pCommandBufferInfos[i].commandBuffer);
-         uint32_t trace_count =
-            util_dynarray_num_elements(&cmd_buffer->ray_history, struct radv_rra_ray_history_data *);
+         VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer,
+                        pSubmits[submit_index].pCommandBufferInfos[i].commandBuffer);
+         uint32_t trace_count = util_dynarray_num_elements(&cmd_buffer->ray_history,
+                                                           struct radv_rra_ray_history_data *);
          if (!trace_count)
             continue;
 

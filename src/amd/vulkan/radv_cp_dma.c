@@ -32,8 +32,8 @@ static inline unsigned
 cp_dma_max_byte_count(const struct radv_physical_device *pdev)
 {
    unsigned max = pdev->info.gfx_level >= GFX11 && !pdev->drirc.debug.gfx11_full_size_cp_dma ? 32767
-                  : pdev->info.gfx_level >= GFX9                                             ? S_506_BYTE_COUNT(~0u)
-                                                                                             : S_415_BYTE_COUNT(~0u);
+                  : pdev->info.gfx_level >= GFX9 ? S_506_BYTE_COUNT(~0u)
+                                                 : S_415_BYTE_COUNT(~0u);
 
    /* make it aligned for optimal performance */
    return max & ~(SI_CPDMA_ALIGNMENT - 1);
@@ -44,7 +44,8 @@ cp_dma_max_byte_count(const struct radv_physical_device *pdev)
  * clear value.
  */
 static void
-radv_emit_cp_dma(struct radv_cmd_buffer *cmd_buffer, uint64_t dst_va, uint64_t src_va, unsigned size, unsigned flags)
+radv_emit_cp_dma(struct radv_cmd_buffer *cmd_buffer, uint64_t dst_va, uint64_t src_va,
+                 unsigned size, unsigned flags)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -124,7 +125,8 @@ radv_emit_cp_dma(struct radv_cmd_buffer *cmd_buffer, uint64_t dst_va, uint64_t s
  *
  */
 void
-radv_cs_cp_dma_prefetch(const struct radv_device *device, struct radv_cmd_stream *cs, uint64_t va, unsigned size)
+radv_cs_cp_dma_prefetch(const struct radv_device *device, struct radv_cmd_stream *cs, uint64_t va,
+                        unsigned size)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radeon_winsys *ws = device->ws;
@@ -139,7 +141,8 @@ radv_cs_cp_dma_prefetch(const struct radv_device *device, struct radv_cmd_stream
    radeon_check_space(ws, cs->b, 9);
 
    uint64_t aligned_va = va & ~(SI_CPDMA_ALIGNMENT - 1);
-   uint64_t aligned_size = ((va + size + SI_CPDMA_ALIGNMENT - 1) & ~(SI_CPDMA_ALIGNMENT - 1)) - aligned_va;
+   uint64_t aligned_size =
+      ((va + size + SI_CPDMA_ALIGNMENT - 1) & ~(SI_CPDMA_ALIGNMENT - 1)) - aligned_va;
 
    if (gfx_level >= GFX9) {
       command |= S_506_BYTE_COUNT(aligned_size) | S_506_DISABLE_WR_CONFIRM(1);
@@ -175,7 +178,8 @@ radv_cp_dma_realign_engine(struct radv_cmd_buffer *cmd_buffer, unsigned size)
 }
 
 void
-radv_cp_dma_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dest_va, uint64_t size)
+radv_cp_dma_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dest_va,
+                        uint64_t size)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -227,7 +231,8 @@ radv_cp_dma_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uin
    }
 
    if (skipped_size)
-      radv_emit_cp_dma(cmd_buffer, dest_va, src_va, skipped_size, CP_DMA_USE_L2 | CP_DMA_SAVE_HEADER_PTR_FOR_SYNC);
+      radv_emit_cp_dma(cmd_buffer, dest_va, src_va, skipped_size,
+                       CP_DMA_USE_L2 | CP_DMA_SAVE_HEADER_PTR_FOR_SYNC);
 
    if (realign_size) {
       radv_cp_dma_realign_engine(cmd_buffer, realign_size);
@@ -239,8 +244,8 @@ radv_cp_dma_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uin
 }
 
 void
-radv_cp_dma_fill_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t va, uint64_t size, unsigned value,
-                        bool cb_db_cp_coherent)
+radv_cp_dma_fill_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t va, uint64_t size,
+                        unsigned value, bool cb_db_cp_coherent)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -264,8 +269,9 @@ radv_cp_dma_fill_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t va, uint64_
    while (size) {
       unsigned byte_count = MIN2(size, cp_dma_max_byte_count(pdev));
 
-      radv_emit_cp_dma(cmd_buffer, va, value, byte_count,
-                       CP_DMA_CLEAR | (use_L2 ? CP_DMA_USE_L2 : 0) | CP_DMA_SAVE_HEADER_PTR_FOR_SYNC);
+      radv_emit_cp_dma(
+         cmd_buffer, va, value, byte_count,
+         CP_DMA_CLEAR | (use_L2 ? CP_DMA_USE_L2 : 0) | CP_DMA_SAVE_HEADER_PTR_FOR_SYNC);
 
       size -= byte_count;
       va += byte_count;

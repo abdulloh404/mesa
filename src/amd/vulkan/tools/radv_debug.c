@@ -28,8 +28,9 @@ radv_find_memory_index(const struct radv_physical_device *pdev, VkMemoryProperty
 }
 
 VkResult
-radv_backed_buffer_init(struct radv_device *device, struct radv_backed_buffer *buffer, uint64_t size,
-                        enum radv_memory_type memory_type, VkBufferUsageFlags2 usage, bool map)
+radv_backed_buffer_init(struct radv_device *device, struct radv_backed_buffer *buffer,
+                        uint64_t size, enum radv_memory_type memory_type, VkBufferUsageFlags2 usage,
+                        bool map)
 {
    VkMemoryPropertyFlags memory_property_flags = 0;
    switch (memory_type) {
@@ -37,15 +38,18 @@ radv_backed_buffer_init(struct radv_device *device, struct radv_backed_buffer *b
       memory_property_flags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
       break;
    case radv_memory_type_visible_vram:
-      memory_property_flags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+      memory_property_flags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                               VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
       break;
    case radv_memory_type_gtt:
-      memory_property_flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+      memory_property_flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
                               VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
       break;
    }
-   uint32_t memory_type_index = radv_find_memory_index(radv_device_physical(device), memory_property_flags);
+   uint32_t memory_type_index =
+      radv_find_memory_index(radv_device_physical(device), memory_property_flags);
 
    memset(buffer, 0, sizeof(*buffer));
 
@@ -60,7 +64,8 @@ radv_backed_buffer_init(struct radv_device *device, struct radv_backed_buffer *b
          },
       .size = size,
    };
-   result = radv_CreateBuffer(radv_device_to_handle(device), &buffer_create_info, NULL, &buffer->buffer);
+   result =
+      radv_CreateBuffer(radv_device_to_handle(device), &buffer_create_info, NULL, &buffer->buffer);
    if (result != VK_SUCCESS)
       return result;
 
@@ -71,7 +76,8 @@ radv_backed_buffer_init(struct radv_device *device, struct radv_backed_buffer *b
    VkMemoryRequirements2 mem_reqs = {
       .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2,
    };
-   radv_GetDeviceBufferMemoryRequirements(radv_device_to_handle(device), &buffer_mem_req_info, &mem_reqs);
+   radv_GetDeviceBufferMemoryRequirements(radv_device_to_handle(device), &buffer_mem_req_info,
+                                          &mem_reqs);
 
    VkMemoryAllocateInfo alloc_info = {
       .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
@@ -141,7 +147,8 @@ radv_backed_buffer_get_va(struct radv_device *device, struct radv_backed_buffer 
 }
 
 void
-radv_add_split_disasm(const char *disasm, uint64_t start_addr, unsigned *num, struct radv_shader_inst *instructions)
+radv_add_split_disasm(const char *disasm, uint64_t start_addr, unsigned *num,
+                      struct radv_shader_inst *instructions)
 {
    struct radv_shader_inst *last_inst = *num ? &instructions[*num - 1] : NULL;
    const char *next;
@@ -185,8 +192,9 @@ radv_add_split_disasm(const char *disasm, uint64_t start_addr, unsigned *num, st
       /* 9 = 8 hex digits + a leading space */
       inst->size = (next - semicolon) / 9 * 4;
 
-      snprintf(inst->text + len, ARRAY_SIZE(inst->text) - len, " [PC=0x%" PRIx64 ", off=%u, size=%u]",
-               start_addr + inst->offset, inst->offset, inst->size);
+      snprintf(inst->text + len, ARRAY_SIZE(inst->text) - len,
+               " [PC=0x%" PRIx64 ", off=%u, size=%u]", start_addr + inst->offset, inst->offset,
+               inst->size);
 
       last_inst = inst;
       (*num)++;
@@ -196,7 +204,8 @@ radv_add_split_disasm(const char *disasm, uint64_t start_addr, unsigned *num, st
 
 void
 radv_print_shader_disasm(const struct radv_shader_binary_debug_info *dbg, uint32_t code_size,
-                         struct ac_wave_info *waves, unsigned num_waves, uint64_t start_addr, FILE *f)
+                         struct ac_wave_info *waves, unsigned num_waves, uint64_t start_addr,
+                         FILE *f)
 {
    /* Nothing to do, output disassembly directly */
    if (dbg->debug_info_count == 0 && !waves) {
@@ -228,7 +237,8 @@ radv_print_shader_disasm(const struct radv_shader_binary_debug_info *dbg, uint32
          uint32_t range_start = debug_info->offset;
          uint32_t range_end = code_size; /* Last debug_info spans until the end of the shader */
 
-         if (debug_index + 1 < dbg->debug_info_count) { /* Only if there is another debug_info after the current one */
+         if (debug_index + 1 <
+             dbg->debug_info_count) { /* Only if there is another debug_info after the current one */
             struct ac_shader_debug_info *next_debug_info = &dbg->debug_info[debug_index + 1];
             range_end = next_debug_info->offset;
          }
@@ -248,8 +258,8 @@ radv_print_shader_disasm(const struct radv_shader_binary_debug_info *dbg, uint32
          struct ac_shader_debug_info *debug_info = debug_info_mapping[inst->offset];
          if (debug_info) {
             /* Found the source location, print it */
-            fprintf(f, "// 0x%x %s:%u:%u\n", debug_info->offset, debug_info->src_loc.file, debug_info->src_loc.line,
-                    debug_info->src_loc.column);
+            fprintf(f, "// 0x%x %s:%u:%u\n", debug_info->offset, debug_info->src_loc.file,
+                    debug_info->src_loc.line, debug_info->src_loc.column);
          }
       }
 

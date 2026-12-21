@@ -17,23 +17,23 @@
 
 #include "common/amd_family.h"
 
-#define FUNCTION_LIST                                                                                                  \
-   ITEM(CreateInstance)                                                                                                \
-   ITEM(DestroyInstance)                                                                                               \
-   ITEM(EnumeratePhysicalDevices)                                                                                      \
-   ITEM(GetPhysicalDeviceProperties2)                                                                                  \
-   ITEM(GetPhysicalDeviceQueueFamilyProperties2)                                                                       \
-   ITEM(GetPhysicalDeviceFormatProperties2)                                                                            \
-   ITEM(CreateDevice)                                                                                                  \
-   ITEM(DestroyDevice)                                                                                                 \
-   ITEM(CreateShaderModule)                                                                                            \
-   ITEM(DestroyShaderModule)                                                                                           \
-   ITEM(CreateComputePipelines)                                                                                        \
-   ITEM(DestroyPipeline)                                                                                               \
-   ITEM(CreatePipelineLayout)                                                                                          \
-   ITEM(DestroyPipelineLayout)                                                                                         \
-   ITEM(GetPipelineExecutableStatisticsKHR)                                                                            \
-   ITEM(GetPipelineExecutablePropertiesKHR)                                                                            \
+#define FUNCTION_LIST                                                                              \
+   ITEM(CreateInstance)                                                                            \
+   ITEM(DestroyInstance)                                                                           \
+   ITEM(EnumeratePhysicalDevices)                                                                  \
+   ITEM(GetPhysicalDeviceProperties2)                                                              \
+   ITEM(GetPhysicalDeviceQueueFamilyProperties2)                                                   \
+   ITEM(GetPhysicalDeviceFormatProperties2)                                                        \
+   ITEM(CreateDevice)                                                                              \
+   ITEM(DestroyDevice)                                                                             \
+   ITEM(CreateShaderModule)                                                                        \
+   ITEM(DestroyShaderModule)                                                                       \
+   ITEM(CreateComputePipelines)                                                                    \
+   ITEM(DestroyPipeline)                                                                           \
+   ITEM(CreatePipelineLayout)                                                                      \
+   ITEM(DestroyPipelineLayout)                                                                     \
+   ITEM(GetPipelineExecutableStatisticsKHR)                                                        \
+   ITEM(GetPipelineExecutablePropertiesKHR)                                                        \
    ITEM(GetPipelineKeyKHR)
 
 class radv_test : public testing::Test {
@@ -49,11 +49,12 @@ public:
 
    bool is_dedicated_sparse_queue_enabled();
 
-   void create_compute_pipeline(uint32_t code_size, const uint32_t *code, VkPipelineCreateFlags flags = 0);
+   void create_compute_pipeline(uint32_t code_size, const uint32_t *code,
+                                VkPipelineCreateFlags flags = 0);
    void destroy_pipeline();
 
-   void get_pipeline_key(uint32_t code_size, const uint32_t *code, VkPipelineBinaryKeyKHR *pipeline_key,
-                         VkPipelineCreateFlags flags = 0);
+   void get_pipeline_key(uint32_t code_size, const uint32_t *code,
+                         VkPipelineBinaryKeyKHR *pipeline_key, VkPipelineCreateFlags flags = 0);
 
    void get_global_pipeline_key(enum radeon_family family, VkPipelineBinaryKeyKHR *pipeline_key);
 

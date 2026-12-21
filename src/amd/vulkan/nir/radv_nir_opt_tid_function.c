@@ -14,9 +14,10 @@
  * The pass first computes the function of tid (fotid) mask, and then uses constant
  * folding to compute the source for each invocation.
  *
- * This pass assumes that local_invocation_index = subgroup_id * subgroup_size + subgroup_invocation_id.
- * That is not guaranteed by the VK spec, but it's how amd hardware works, if the GFX12 INTERLEAVE_BITS_X/Y
- * fields are not used. This is also the main reason why this pass is currently radv specific.
+ * This pass assumes that local_invocation_index = subgroup_id * subgroup_size +
+ * subgroup_invocation_id. That is not guaranteed by the VK spec, but it's how amd hardware works,
+ * if the GFX12 INTERLEAVE_BITS_X/Y fields are not used. This is also the main reason why this pass
+ * is currently radv specific.
  */
 
 #define NIR_MAX_SUBGROUP_SIZE         128
@@ -42,7 +43,8 @@ alu_src_get_fotid_mask(nir_alu_instr *instr, unsigned idx)
 }
 
 static void
-update_fotid_alu(nir_builder *b, nir_alu_instr *instr, const radv_nir_opt_tid_function_options *options)
+update_fotid_alu(nir_builder *b, nir_alu_instr *instr,
+                 const radv_nir_opt_tid_function_options *options)
 {
    const nir_op_info *info = &nir_op_infos[instr->op];
 
@@ -68,7 +70,8 @@ update_fotid_alu(nir_builder *b, nir_alu_instr *instr, const radv_nir_opt_tid_fu
       };
 
       for (unsigned i = 0; i < 2; i++) {
-         if (!nir_scalar_is_const(src[i]) || nir_scalar_as_uint(src[i]) >= b->shader->info.max_subgroup_size)
+         if (!nir_scalar_is_const(src[i]) ||
+             nir_scalar_as_uint(src[i]) >= b->shader->info.max_subgroup_size)
             continue;
 
          if (!nir_scalar_is_intrinsic(src[!i]))
@@ -97,7 +100,8 @@ update_fotid_alu(nir_builder *b, nir_alu_instr *instr, const radv_nir_opt_tid_fu
 }
 
 static void
-update_fotid_intrinsic(nir_builder *b, nir_intrinsic_instr *instr, const radv_nir_opt_tid_function_options *options)
+update_fotid_intrinsic(nir_builder *b, nir_intrinsic_instr *instr,
+                       const radv_nir_opt_tid_function_options *options)
 {
    switch (instr->intrinsic) {
    case nir_intrinsic_load_subgroup_invocation: {
@@ -130,8 +134,9 @@ update_fotid_intrinsic(nir_builder *b, nir_intrinsic_instr *instr, const radv_ni
       assert(b->shader->info.derivative_group != DERIVATIVE_GROUP_QUADS);
       if (b->shader->info.workgroup_size_variable)
          break;
-      unsigned workgroup_size =
-         b->shader->info.workgroup_size[0] * b->shader->info.workgroup_size[1] * b->shader->info.workgroup_size[2];
+      unsigned workgroup_size = b->shader->info.workgroup_size[0] *
+                                b->shader->info.workgroup_size[1] *
+                                b->shader->info.workgroup_size[2];
       if (workgroup_size <= b->shader->info.max_subgroup_size)
          instr->instr.pass_flags = 0x1;
       break;
@@ -155,7 +160,8 @@ update_fotid_load_const(nir_load_const_instr *instr)
 }
 
 static bool
-update_fotid_instr(nir_builder *b, nir_instr *instr, const radv_nir_opt_tid_function_options *options)
+update_fotid_instr(nir_builder *b, nir_instr *instr,
+                   const radv_nir_opt_tid_function_options *options)
 {
    /* Gather a mask of components that are functions of tid. */
    instr->pass_flags = 0;
@@ -178,7 +184,8 @@ update_fotid_instr(nir_builder *b, nir_instr *instr, const radv_nir_opt_tid_func
 }
 
 static bool
-constant_fold_scalar(nir_scalar s, unsigned invocation_id, nir_shader *shader, nir_const_value *dest, unsigned depth)
+constant_fold_scalar(nir_scalar s, unsigned invocation_id, nir_shader *shader,
+                     nir_const_value *dest, unsigned depth)
 {
    if (depth > FOTID_MAX_RECURSION_DEPTH)
       return false;
@@ -206,7 +213,8 @@ constant_fold_scalar(nir_scalar s, unsigned invocation_id, nir_shader *shader, n
          }
 
          for (unsigned j = 0; j < num_comp; j++) {
-            nir_scalar src_scalar = nir_get_scalar(alu->src[i].src.ssa, alu->src[i].swizzle[offset + j]);
+            nir_scalar src_scalar =
+               nir_get_scalar(alu->src[i].src.ssa, alu->src[i].swizzle[offset + j]);
             if (!constant_fold_scalar(src_scalar, invocation_id, shader, &sources[i][j], depth + 1))
                return false;
          }
@@ -225,7 +233,8 @@ constant_fold_scalar(nir_scalar s, unsigned invocation_id, nir_shader *shader, n
          nir_eval_const_opcode(alu->op, dests, NULL, 1, bit_size, srcs, exec_mode);
          *dest = dests[0];
       } else {
-         nir_eval_const_opcode(alu->op, dests, NULL, s.def->num_components, bit_size, srcs, exec_mode);
+         nir_eval_const_opcode(alu->op, dests, NULL, s.def->num_components, bit_size, srcs,
+                               exec_mode);
          *dest = dests[s.comp];
       }
       return true;
@@ -265,7 +274,8 @@ constant_fold_scalar(nir_scalar s, unsigned invocation_id, nir_shader *shader, n
          nir_def *src = nir_def_as_intrinsic(s.def)->src[0].ssa;
          unsigned comp = invocation_id / src->bit_size;
          unsigned bit = invocation_id % src->bit_size;
-         if (!constant_fold_scalar(nir_get_scalar(src, comp), invocation_id, shader, dest, depth + 1))
+         if (!constant_fold_scalar(nir_get_scalar(src, comp), invocation_id, shader, dest,
+                                   depth + 1))
             return false;
          uint64_t ballot = nir_const_value_as_uint(*dest, src->bit_size);
          *dest = nir_const_value_for_bool(ballot & (1ull << bit), 1);
@@ -313,7 +323,8 @@ struct fotid_context {
 };
 
 static void
-init_fotid_context(struct fotid_context *ctx, nir_function_impl *impl, const radv_nir_opt_tid_function_options *options)
+init_fotid_context(struct fotid_context *ctx, nir_function_impl *impl,
+                   const radv_nir_opt_tid_function_options *options)
 {
    ctx->options = options;
    ctx->b = nir_builder_create(impl);
@@ -349,7 +360,8 @@ struct shuffle_info {
 };
 
 static bool
-gather_read_invocation_shuffle(nir_intrinsic_instr *intrin, struct shuffle_info *shuffle, BITSET_WORD *def_used)
+gather_read_invocation_shuffle(nir_intrinsic_instr *intrin, struct shuffle_info *shuffle,
+                               BITSET_WORD *def_used)
 {
    nir_scalar s = nir_get_scalar(intrin->src[1].ssa, 0);
 
@@ -438,8 +450,10 @@ shuffle_from_bitmask(struct fotid_context *ctx, nir_def *def, unsigned and_mask,
       return nir_quad_broadcast(b, def, nir_imm_int(b, xor_mask));
    } else if (ctx->options->use_shuffle_xor && and_mask == 0x7f) {
       return nir_shuffle_xor(b, def, nir_imm_int(b, xor_mask));
-   } else if (ctx->options->use_masked_swizzle_amd && (and_mask & 0x60) == 0x60 && xor_mask <= 0x1f) {
-      return nir_masked_swizzle_amd(b, def, (xor_mask << 10) | (and_mask & 0x1f), .fetch_inactive = true);
+   } else if (ctx->options->use_masked_swizzle_amd && (and_mask & 0x60) == 0x60 &&
+              xor_mask <= 0x1f) {
+      return nir_masked_swizzle_amd(b, def, (xor_mask << 10) | (and_mask & 0x1f),
+                                    .fetch_inactive = true);
    }
 
    return NULL;
@@ -716,7 +730,8 @@ opt_fotid_shuffle(nir_intrinsic_instr *instr, struct shuffle_info *shuffle)
 }
 
 static nir_def *
-inverse_ballot_bitset(nir_builder *b, const BITSET_WORD *ballot_set, const radv_nir_opt_tid_function_options *options)
+inverse_ballot_bitset(nir_builder *b, const BITSET_WORD *ballot_set,
+                      const radv_nir_opt_tid_function_options *options)
 {
    nir_const_value ballot_comp[NIR_MAX_VEC_COMPONENTS];
 
@@ -728,12 +743,14 @@ inverse_ballot_bitset(nir_builder *b, const BITSET_WORD *ballot_set, const radv_
       ballot_comp[i] = nir_const_value_for_uint(imm, options->hw_ballot_bit_size);
    }
 
-   nir_def *ballot = nir_build_imm(b, options->hw_ballot_num_comp, options->hw_ballot_bit_size, ballot_comp);
+   nir_def *ballot =
+      nir_build_imm(b, options->hw_ballot_num_comp, options->hw_ballot_bit_size, ballot_comp);
    return nir_inverse_ballot(b, ballot);
 }
 
 static bool
-opt_fotid_bool(nir_builder *b, nir_alu_instr *instr, const radv_nir_opt_tid_function_options *options)
+opt_fotid_bool(nir_builder *b, nir_alu_instr *instr,
+               const radv_nir_opt_tid_function_options *options)
 {
    nir_scalar s = nir_get_scalar(&instr->def, 0);
 
@@ -836,7 +853,8 @@ same_invocations_active(nir_instr *first, nir_instr *second)
  * For bcsel, modify the condition to select the correct source.
  */
 static bool
-opt_alu_of_shuffle_lohi_to_xor(struct fotid_context *ctx, nir_alu_instr *alu, const BITSET_WORD *maybe_active)
+opt_alu_of_shuffle_lohi_to_xor(struct fotid_context *ctx, nir_alu_instr *alu,
+                               const BITSET_WORD *maybe_active)
 {
    unsigned num_srcs = nir_op_infos[alu->op].num_inputs;
    bool is_commutative = nir_op_infos[alu->op].algebraic_properties & NIR_OP_IS_2SRC_COMMUTATIVE;
@@ -963,7 +981,8 @@ static uint8_t
 get_restriction(nir_scalar *cond)
 {
    /* Look through one level of iand/ior for one source that restricts maybe active invocations. */
-   if ((nir_def_instr(cond->def)->pass_flags & BITFIELD_BIT(cond->comp)) == 0 && nir_scalar_is_alu(*cond)) {
+   if ((nir_def_instr(cond->def)->pass_flags & BITFIELD_BIT(cond->comp)) == 0 &&
+       nir_scalar_is_alu(*cond)) {
       nir_op op = nir_scalar_alu_op(*cond);
       if (op == nir_op_iand || op == nir_op_ior) {
          for (unsigned i = 0; i < 2; i++) {
@@ -1127,14 +1146,15 @@ opt_fotid_instr(nir_instr *instr, struct fotid_context *ctx, const BITSET_WORD *
          __bitset_and(ballot, ballot, def_used, ctx->words_per_def);
 
          bool is_false = __bitset_is_empty(ballot, ctx->words_per_def);
-         bool is_true = !is_false && memcmp(ballot, def_used, ctx->words_per_def * sizeof(BITSET_WORD)) == 0;
+         bool is_true =
+            !is_false && memcmp(ballot, def_used, ctx->words_per_def * sizeof(BITSET_WORD)) == 0;
          if (!is_false && !is_true)
             break;
 
          ctx->b.cursor = nir_after_instr(&intrin->instr);
 
-         /* Replace inverse_ballot with a constant boolean if it's always true/false in the invocations
-          * where it's used.
+         /* Replace inverse_ballot with a constant boolean if it's always true/false in the
+          * invocations where it's used.
           */
          nir_def_replace(&intrin->def, nir_imm_bool(&ctx->b, is_true));
          return true;
@@ -1192,13 +1212,16 @@ opt_fotid_list(struct exec_list *list, struct fotid_context *ctx, const BITSET_W
             const BITSET_WORD *branch_active = maybe_active;
             if (cond_restriction & (visit_then ? THEN_RESTRICTED : ELSE_RESTRICTED)) {
                if (visit_then)
-                  __bitset_and(branch_active_storage, maybe_active, cond_ballot, ctx->words_per_def);
+                  __bitset_and(branch_active_storage, maybe_active, cond_ballot,
+                               ctx->words_per_def);
                else
-                  __bitset_andnot(branch_active_storage, maybe_active, cond_ballot, ctx->words_per_def);
+                  __bitset_andnot(branch_active_storage, maybe_active, cond_ballot,
+                                  ctx->words_per_def);
                branch_active = branch_active_storage;
             }
 
-            nir_block *last_block = visit_then ? nir_if_last_then_block(nif) : nir_if_last_else_block(nif);
+            nir_block *last_block =
+               visit_then ? nir_if_last_then_block(nif) : nir_if_last_else_block(nif);
 
             if (nir_block_has_pred(merge, last_block)) {
                nir_foreach_phi (phi, merge) {
@@ -1214,7 +1237,8 @@ opt_fotid_list(struct exec_list *list, struct fotid_context *ctx, const BITSET_W
                }
             }
 
-            progress |= opt_fotid_list(visit_then ? &nif->then_list : &nif->else_list, ctx, branch_active);
+            progress |=
+               opt_fotid_list(visit_then ? &nif->then_list : &nif->else_list, ctx, branch_active);
          }
          break;
       }
@@ -1279,10 +1303,11 @@ radv_nir_opt_tid_function(nir_shader *shader, const radv_nir_opt_tid_function_op
    };
 
    /* The pass is split in two steps because the shuffle optimization needs the function of tid mask
-    * on instruction that come after the shuffle. The first set also optimizes booleans to inverse_ballot
-    * to reduce work during the second step.
+    * on instruction that come after the shuffle. The first set also optimizes booleans to
+    * inverse_ballot to reduce work during the second step.
     */
-   progress |= nir_shader_instructions_pass(shader, init_fotid_mask, nir_metadata_control_flow, &state);
+   progress |=
+      nir_shader_instructions_pass(shader, init_fotid_mask, nir_metadata_control_flow, &state);
 
    if (!state.needs_second_pass)
       return progress;

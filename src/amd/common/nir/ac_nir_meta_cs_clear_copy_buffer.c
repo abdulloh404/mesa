@@ -4,42 +4,36 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "ac_descriptors.h"
-#include "ac_nir_meta.h"
-#include "ac_nir_helpers.h"
-#include "nir_builder.h"
 #include "util/helpers.h"
+#include "ac_descriptors.h"
+#include "ac_nir_helpers.h"
+#include "ac_nir_meta.h"
+#include "nir_builder.h"
 
 static void
-store_buffer(nir_builder *b, const ac_cs_clear_copy_buffer_key *const key,
-             nir_def *store_val, nir_def *buf, nir_def *offset,
-             const enum gl_access_qualifier access)
+store_buffer(nir_builder *b, const ac_cs_clear_copy_buffer_key *const key, nir_def *store_val,
+             nir_def *buf, nir_def *offset, const enum gl_access_qualifier access)
 {
    if (key->addr_user_data) {
-      nir_store_global_amd(b, store_val, buf, offset,
-                           .access = access);
+      nir_store_global_amd(b, store_val, buf, offset, .access = access);
       return;
    }
 
-   nir_store_ssbo(b, store_val, buf, offset,
-                  .access = access);
+   nir_store_ssbo(b, store_val, buf, offset, .access = access);
 }
 
 static nir_def *
 load_buffer(nir_builder *b, const ac_cs_clear_copy_buffer_key *const key,
-            const unsigned num_components, const unsigned bit_size, nir_def *buf,
-            nir_def *offset, const enum gl_access_qualifier access, const unsigned align_mul,
+            const unsigned num_components, const unsigned bit_size, nir_def *buf, nir_def *offset,
+            const enum gl_access_qualifier access, const unsigned align_mul,
             const unsigned align_offset)
 {
    if (key->addr_user_data) {
-      return nir_load_global_amd(b, num_components, bit_size, buf, offset,
-                                 .access = access);
+      return nir_load_global_amd(b, num_components, bit_size, buf, offset, .access = access);
    }
 
-   return nir_load_ssbo(b, num_components, bit_size, buf, offset,
-                        .access = access,
-                        .align_mul = align_mul,
-                        .align_offset = align_offset);
+   return nir_load_ssbo(b, num_components, bit_size, buf, offset, .access = access,
+                        .align_mul = align_mul, .align_offset = align_offset);
 }
 
 /* Same as load_buffer with special handling for sparse buffers. Normally, sparse buffer
@@ -64,21 +58,23 @@ load_buffer_sparse(nir_builder *b, const ac_cs_clear_copy_buffer_key *const key,
          const enum gl_access_qualifier split_access = access | ACCESS_KEEP_SCALAR;
          nir_def *const split_offset = nir_iadd_imm(b, offset, elem_offset);
 
-         vec[i] = load_buffer(b, key, 1, bit_size, buf, split_offset, split_access, align_mul, split_align_offset);
+         vec[i] = load_buffer(b, key, 1, bit_size, buf, split_offset, split_access, align_mul,
+                              split_align_offset);
       }
 
       return nir_vec(b, vec, num_components);
    }
 
-   return load_buffer(b, key, num_components, bit_size, buf, offset, access, align_mul, align_offset);
+   return load_buffer(b, key, num_components, bit_size, buf, offset, access, align_mul,
+                      align_offset);
 }
 
 static nir_def *
 load_buffer_sparse_split(nir_builder *b, const ac_cs_clear_copy_buffer_key *const key,
                          const unsigned num_vec_components, const unsigned num_removed_components,
                          const unsigned num_load_components, const unsigned bit_size, nir_def *buf,
-                         nir_def *offset, const enum gl_access_qualifier access, const unsigned align_mul,
-                         const unsigned align_offset, const bool sparse)
+                         nir_def *offset, const enum gl_access_qualifier access,
+                         const unsigned align_mul, const unsigned align_offset, const bool sparse)
 {
    nir_def *values[16] = {0};
    unsigned num_values = 0;
@@ -88,8 +84,9 @@ load_buffer_sparse_split(nir_builder *b, const ac_cs_clear_copy_buffer_key *cons
    assert(num_load_components <= num_vec_components);
 
    const unsigned num_pad_components =
-      (num_removed_components + num_load_components) > num_vec_components ? 0 :
-      (num_vec_components - num_removed_components - num_load_components);
+      (num_removed_components + num_load_components) > num_vec_components
+         ? 0
+         : (num_vec_components - num_removed_components - num_load_components);
    assert(num_pad_components < num_vec_components);
 
    /* Fill the "removed" components at the beginning with undef. */
@@ -99,15 +96,16 @@ load_buffer_sparse_split(nir_builder *b, const ac_cs_clear_copy_buffer_key *cons
    }
 
    /* Split the load into multiple instructions because NIR doesn't support arbitrary vector sizes. */
-   for (unsigned remaining = num_load_components; remaining; ) {
-      const unsigned comps = MIN2(16, util_is_power_of_two_nonzero(remaining) ? remaining : (util_next_power_of_two(remaining) / 2));
+   for (unsigned remaining = num_load_components; remaining;) {
+      const unsigned comps = MIN2(16, util_is_power_of_two_nonzero(remaining)
+                                         ? remaining
+                                         : (util_next_power_of_two(remaining) / 2));
       const unsigned byte_offset = (num_load_components - remaining) * bit_size / 8;
       assert(nir_num_components_valid(comps));
       remaining -= comps;
-      values[num_values++] = load_buffer_sparse(b, key, comps, bit_size, buf,
-                                                nir_iadd_imm(b, offset, byte_offset),
-                                                ACCESS_RESTRICT, 4, (align_offset + byte_offset) % 4,
-                                                key->src_scalarize_for_sparse);
+      values[num_values++] = load_buffer_sparse(
+         b, key, comps, bit_size, buf, nir_iadd_imm(b, offset, byte_offset), ACCESS_RESTRICT, 4,
+         (align_offset + byte_offset) % 4, key->src_scalarize_for_sparse);
    }
 
    /* Fill the "padding" components at the end with undef. */
@@ -122,8 +120,7 @@ load_buffer_sparse_split(nir_builder *b, const ac_cs_clear_copy_buffer_key *cons
 }
 
 static nir_def *
-load_buffer_addr_from_user_data(nir_builder *b,
-                nir_def *user_data, const unsigned user_data_index)
+load_buffer_addr_from_user_data(nir_builder *b, nir_def *user_data, const unsigned user_data_index)
 {
    nir_def *addr_lo = nir_channel(b, user_data, user_data_index);
    nir_def *addr_hi = nir_channel(b, user_data, user_data_index + 1);
@@ -146,26 +143,23 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
       fprintf(stderr, "   key.src_align_offset = %u\n", key->src_align_offset);
       fprintf(stderr, "   key.dst_align_offset = %u\n", key->dst_align_offset);
       fprintf(stderr, "   key.dst_last_thread_bytes = %u\n", key->dst_last_thread_bytes);
-      fprintf(stderr, "   key.dst_single_thread_unaligned = %u\n", key->dst_single_thread_unaligned);
+      fprintf(stderr, "   key.dst_single_thread_unaligned = %u\n",
+              key->dst_single_thread_unaligned);
       fprintf(stderr, "\n");
    }
 
    assert(key->dwords_per_thread && key->dwords_per_thread <= 4);
 
-   nir_builder b =
-      nir_builder_init_simple_shader(
-         MESA_SHADER_COMPUTE,
-         options->nir_options,
-         "%s%s%s_buffer_cs_dw%u_srcao_%u_dstao_%u_dstltb_%u_dststua_%u_hst_%u",
-         key->is_clear ? "clear" : "copy",
-         key->clear_value_size_is_12 ? "12" : key->clear_value_size_is_4 ? "4" : "",
-         key->src_scalarize_for_sparse ? "_sparse" : "",
-         key->dwords_per_thread,
-         key->src_align_offset,
-         key->dst_align_offset,
-         key->dst_last_thread_bytes,
-         key->dst_single_thread_unaligned,
-         key->has_start_thread);
+   nir_builder b = nir_builder_init_simple_shader(
+      MESA_SHADER_COMPUTE, options->nir_options,
+      "%s%s%s_buffer_cs_dw%u_srcao_%u_dstao_%u_dstltb_%u_dststua_%u_hst_%u",
+      key->is_clear ? "clear" : "copy",
+      key->clear_value_size_is_12  ? "12"
+      : key->clear_value_size_is_4 ? "4"
+                                   : "",
+      key->src_scalarize_for_sparse ? "_sparse" : "", key->dwords_per_thread, key->src_align_offset,
+      key->dst_align_offset, key->dst_last_thread_bytes, key->dst_single_thread_unaligned,
+      key->has_start_thread);
 
    b.shader->info.workgroup_size[0] = 64;
    b.shader->info.workgroup_size[1] = 1;
@@ -184,10 +178,10 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
 
    unsigned clear_value_user_data_index = b.shader->info.cs.user_data_components_amd;
    if (key->is_clear) {
-      b.shader->info.cs.user_data_components_amd +=
-         key->clear_value_size_is_12 ? 3 :
-         key->clear_value_size_is_4 ? 1 :
-         key->dwords_per_thread;
+      b.shader->info.cs.user_data_components_amd += key->clear_value_size_is_12 ? 3
+                                                    : key->clear_value_size_is_4
+                                                       ? 1
+                                                       : key->dwords_per_thread;
    }
 
    /* Add the last thread ID value. */
@@ -207,8 +201,7 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
     */
    nir_if *if_positive = NULL;
    if (key->has_start_thread) {
-      nir_def *start_thread =
-         nir_channel(&b, user_data, start_thread_user_data_index);
+      nir_def *start_thread = nir_channel(&b, user_data, start_thread_user_data_index);
       thread_id = nir_isub(&b, thread_id, start_thread);
       if_positive = nir_push_if(&b, nir_ige_imm(&b, thread_id, 0));
       if_positive->control = nir_selection_control_divergent_always_taken;
@@ -220,7 +213,8 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
 
    if (key->is_clear) {
       const unsigned userdata_dwords = key->clear_value_size_is_4 ? 1 : key->dwords_per_thread;
-      value = nir_extract_bits(&b, &user_data, 1, clear_value_user_data_index * 32, userdata_dwords, 32);
+      value =
+         nir_extract_bits(&b, &user_data, 1, clear_value_user_data_index * 32, userdata_dwords, 32);
 
       /* We store 4 dwords per thread, but the clear value has 3 dwords. Swizzle it to 4 dwords.
        * Storing 4 dwords per thread is faster even when the ALU cost is worse.
@@ -236,8 +230,8 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
           * 0 1 2 0 | 1 2 0 1 | 2 0 1 2    // clear value component indices
           */
          for (unsigned i = 0; i < 3; i++) {
-            vec[i] = nir_vector_extract(&b, value,
-                                        nir_umod_imm(&b, nir_iadd_imm(&b, dw_offset, i), 3));
+            vec[i] =
+               nir_vector_extract(&b, value, nir_umod_imm(&b, nir_iadd_imm(&b, dw_offset, i), 3));
          }
          value = nir_vec4(&b, vec[0], vec[1], vec[2], vec[0]);
       } else if (key->clear_value_size_is_4 && key->dwords_per_thread > 1) {
@@ -260,8 +254,9 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
        */
       assert(util_is_power_of_two_nonzero(key->dwords_per_thread));
       int realign_offset = key->src_align_offset - key->dst_align_offset;
-      unsigned alignment = (unsigned)realign_offset % 4 == 0 ? 4 :
-                           (unsigned)realign_offset % 2 == 0 ? 2 : 1;
+      unsigned alignment = (unsigned)realign_offset % 4 == 0   ? 4
+                           : (unsigned)realign_offset % 2 == 0 ? 2
+                                                               : 1;
       unsigned bit_size = alignment * 8;
       unsigned num_comps = key->dwords_per_thread * 4 / alignment;
       const unsigned last_thread_num_comps = DIV_ROUND_UP(key->dst_last_thread_bytes, alignment);
@@ -290,8 +285,10 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
             nir_if *if_first_last_thread = NULL;
             nir_def *value0_last = NULL;
 
-            if (key->dst_last_thread_bytes && key->addr_user_data && last_thread_num_comps != num_comps) {
-               /* Emit a separate load when the first thread is the last to prevent out of bounds reads. */
+            if (key->dst_last_thread_bytes && key->addr_user_data &&
+                last_thread_num_comps != num_comps) {
+               /* Emit a separate load when the first thread is the last to prevent out of bounds
+                * reads. */
                nir_def *last_thread_id = nir_channel(&b, user_data, last_thread_user_data_index);
                if_first_last_thread = nir_push_if(&b, nir_ieq(&b, thread_id, last_thread_id));
                {
@@ -299,16 +296,17 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
                   if (last_thread_num_comps <= num_removed_comps)
                      value0_last = nir_undef(&b, num_comps, bit_size);
                   else
-                     value0_last = load_buffer_sparse_split(&b, key, num_comps, num_removed_comps, last_thread_num_comps - num_removed_comps,
-                                                            bit_size, src_buf, offset, ACCESS_RESTRICT, 4, 0,
-                                                            key->src_scalarize_for_sparse);
+                     value0_last = load_buffer_sparse_split(
+                        &b, key, num_comps, num_removed_comps,
+                        last_thread_num_comps - num_removed_comps, bit_size, src_buf, offset,
+                        ACCESS_RESTRICT, 4, 0, key->src_scalarize_for_sparse);
                }
                nir_push_else(&b, if_first_last_thread);
             }
 
-            value0 = load_buffer_sparse_split(&b, key, num_comps, num_removed_comps, num_comps - num_removed_comps,
-                                              bit_size, src_buf, offset, ACCESS_RESTRICT, 4, 0,
-                                              key->src_scalarize_for_sparse);
+            value0 = load_buffer_sparse_split(
+               &b, key, num_comps, num_removed_comps, num_comps - num_removed_comps, bit_size,
+               src_buf, offset, ACCESS_RESTRICT, 4, 0, key->src_scalarize_for_sparse);
 
             if (if_first_last_thread) {
                nir_pop_if(&b, if_first_last_thread);
@@ -323,16 +321,17 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
          if_last_thread = nir_push_if(&b, nir_ieq(&b, thread_id, last_thread_id));
          {
             /* Emit a separate load for the last thread to make sure it doesn't load out of bounds. */
-            value_last = load_buffer_sparse_split(&b, key, num_comps, 0, last_thread_num_comps, bit_size,
-                                                  src_buf, nir_iadd_imm(&b, offset, realign_offset),
-                                                  ACCESS_RESTRICT, 4, (unsigned)(realign_offset) % 4,
-                                                  key->src_scalarize_for_sparse);
+            value_last = load_buffer_sparse_split(
+               &b, key, num_comps, 0, last_thread_num_comps, bit_size, src_buf,
+               nir_iadd_imm(&b, offset, realign_offset), ACCESS_RESTRICT, 4,
+               (unsigned)(realign_offset) % 4, key->src_scalarize_for_sparse);
          }
          nir_push_else(&b, if_last_thread);
       }
 
-      value = load_buffer_sparse(&b, key, num_comps, bit_size, src_buf, nir_iadd_imm(&b, offset, realign_offset),
-                                 ACCESS_RESTRICT, 4, (unsigned)realign_offset % 4, key->src_scalarize_for_sparse);
+      value = load_buffer_sparse(&b, key, num_comps, bit_size, src_buf,
+                                 nir_iadd_imm(&b, offset, realign_offset), ACCESS_RESTRICT, 4,
+                                 (unsigned)realign_offset % 4, key->src_scalarize_for_sparse);
 
       if (if_last_thread) {
          nir_pop_if(&b, if_last_thread);
@@ -375,16 +374,15 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
             nir_def *first_dword = nir_channel(&b, value, local_offset / 4);
 
             if (local_offset % 2 == 1) {
-               store_buffer(&b, key, nir_channel(&b, nir_unpack_32_4x8(&b, first_dword), local_offset % 4),
-                            dst_buf, nir_iadd_imm_nuw(&b, offset, local_offset),
-                            ACCESS_RESTRICT);
+               store_buffer(&b, key,
+                            nir_channel(&b, nir_unpack_32_4x8(&b, first_dword), local_offset % 4),
+                            dst_buf, nir_iadd_imm_nuw(&b, offset, local_offset), ACCESS_RESTRICT);
                local_offset++;
             }
 
             if (local_offset % 4 == 2) {
                store_buffer(&b, key, nir_unpack_32_2x16_split_y(&b, first_dword), dst_buf,
-                            nir_iadd_imm_nuw(&b, offset, local_offset),
-                            ACCESS_RESTRICT);
+                            nir_iadd_imm_nuw(&b, offset, local_offset), ACCESS_RESTRICT);
                local_offset += 2;
             }
 
@@ -403,8 +401,7 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
       }
 
       if (key->dst_last_thread_bytes) {
-         nir_def *last_thread_id =
-            nir_channel(&b, user_data, last_thread_user_data_index);
+         nir_def *last_thread_id = nir_channel(&b, user_data, last_thread_user_data_index);
 
          if_last_thread = nir_push_if(&b, nir_ieq(&b, thread_id, last_thread_id));
          {
@@ -420,12 +417,12 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
 
             if (write_short) {
                store_buffer(&b, key, nir_u2u16(&b, last_dword), dst_buf,
-                            nir_iadd_imm_nuw(&b, offset, num_dwords * 4),
-                            ACCESS_RESTRICT);
+                            nir_iadd_imm_nuw(&b, offset, num_dwords * 4), ACCESS_RESTRICT);
             }
 
             if (write_byte) {
-               store_buffer(&b, key, nir_channel(&b, nir_unpack_32_4x8(&b, last_dword), write_short * 2),
+               store_buffer(&b, key,
+                            nir_channel(&b, nir_unpack_32_4x8(&b, last_dword), write_short * 2),
                             dst_buf, nir_iadd_imm_nuw(&b, offset, num_dwords * 4 + write_short * 2),
                             ACCESS_RESTRICT);
             }
@@ -467,9 +464,9 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
             assert(dw_size);
             assert(local_offset % 4 == 0);
 
-            store_buffer(&b, key, nir_channels(&b, value, BITFIELD_RANGE(local_offset / 4, dw_size)),
-                         dst_buf, nir_iadd_imm_nuw(&b, offset, local_offset),
-                         ACCESS_RESTRICT);
+            store_buffer(&b, key,
+                         nir_channels(&b, value, BITFIELD_RANGE(local_offset / 4, dw_size)),
+                         dst_buf, nir_iadd_imm_nuw(&b, offset, local_offset), ACCESS_RESTRICT);
             local_offset += dw_size * 4;
          }
       }
@@ -493,7 +490,8 @@ ac_clear_copy_can_use_cp_dma(const ac_cs_clear_copy_buffer_options *const option
 
    /* CP DMA only supports dword-aligned clears and small clear values. */
    if (info->clear_value_size)
-      can_use_cp_dma &= info->clear_value_size <= 4 && info->dst_offset % 4 == 0 && info->size % 4 == 0;
+      can_use_cp_dma &=
+         info->clear_value_size <= 4 && info->dst_offset % 4 == 0 && info->size % 4 == 0;
 
    /* CP DMA doesn't support the render condition (conditional rendering in Vulkan) */
    if (info->render_condition_enabled)
@@ -529,8 +527,9 @@ ac_clear_copy_should_use_compute(const ac_cs_clear_copy_buffer_options *options,
       /* Optimal for Tahiti. */
       if (is_copy) {
          if (!info->dst_is_vram || !info->src_is_vram ||
-               info->size <= (info->dst_offset % 4 ||
-                              (info->dst_offset == 4 && info->src_offset % 4) ? 32 * 1024 : 16 * 1024))
+             info->size <= (info->dst_offset % 4 || (info->dst_offset == 4 && info->src_offset % 4)
+                               ? 32 * 1024
+                               : 16 * 1024))
             return false;
       } else {
          if (info->dst_is_vram && info->size <= 1024)
@@ -577,7 +576,8 @@ ac_clear_copy_should_use_compute(const ac_cs_clear_copy_buffer_options *options,
    case GFX11:
    default:
       /* Optimal for Navi31. */
-      if (is_copy && info->size < 1024 && info->dst_offset % 256 && info->dst_is_vram && info->src_is_vram)
+      if (is_copy && info->size < 1024 && info->dst_offset % 256 && info->dst_is_vram &&
+          info->src_is_vram)
          return false;
       break;
 
@@ -624,7 +624,7 @@ ac_clear_copy_calc_dwords_per_thread(const ac_cs_clear_copy_buffer_options *opti
       /* Optimal for Hawaii. */
       if (is_copy) {
          if (info->dst_is_vram && info->src_is_vram && info->dst_offset % 4 == 0 &&
-               info->size >= 8 << 20 /* 8MB */)
+             info->size >= 8 << 20 /* 8MB */)
             dwords_per_thread = 2;
       } else {
          if (info->dst_is_vram && clear_value_size != 12)
@@ -717,10 +717,8 @@ ac_clear_copy_calc_dwords_per_thread(const ac_cs_clear_copy_buffer_options *opti
 }
 
 static unsigned
-ac_prepare_clear_value_user_data(const int clear_value_size,
-                                 const unsigned dwords_per_thread,
-                                 const uint64_t dst_align_offset,
-                                 const uint32_t *const clear_value,
+ac_prepare_clear_value_user_data(const int clear_value_size, const unsigned dwords_per_thread,
+                                 const uint64_t dst_align_offset, const uint32_t *const clear_value,
                                  uint32_t *user_data_clear_value)
 {
    if (clear_value_size == 4) {
@@ -740,17 +738,17 @@ ac_prepare_clear_value_user_data(const int clear_value_size,
    const unsigned clear_user_data_size = num_clear_user_data_terms * 4;
 
    memcpy((uint8_t *)user_data_clear_value,
-            (uint8_t*)clear_value + clear_value_size - dst_align_offset % clear_value_size,
-            dst_align_offset % clear_value_size);
+          (uint8_t *)clear_value + clear_value_size - dst_align_offset % clear_value_size,
+          dst_align_offset % clear_value_size);
    unsigned offset = dst_align_offset % clear_value_size;
 
    while (offset + clear_value_size <= clear_user_data_size) {
-      memcpy((uint8_t*)user_data_clear_value + offset, clear_value, clear_value_size);
+      memcpy((uint8_t *)user_data_clear_value + offset, clear_value, clear_value_size);
       offset += clear_value_size;
    }
 
    if (offset < clear_user_data_size)
-      memcpy((uint8_t*)user_data_clear_value + offset, clear_value, clear_user_data_size - offset);
+      memcpy((uint8_t *)user_data_clear_value + offset, clear_value, clear_user_data_size - offset);
 
    return num_clear_user_data_terms;
 }
@@ -781,7 +779,8 @@ ac_prepare_cs_clear_copy_buffer(const ac_cs_clear_copy_buffer_options *options,
    if (!ac_clear_copy_should_use_compute(options, info))
       return false;
 
-   const unsigned dwords_per_thread = ac_clear_copy_calc_dwords_per_thread(options, info, clear_value_size);
+   const unsigned dwords_per_thread =
+      ac_clear_copy_calc_dwords_per_thread(options, info, clear_value_size);
    if (!dwords_per_thread)
       return false;
 
@@ -811,8 +810,8 @@ ac_prepare_cs_clear_copy_buffer(const ac_cs_clear_copy_buffer_options *options,
    out->shader_key.clear_value_size_is_4 = !is_copy && clear_value_size == 4;
    /* If the src load size is aligned to 2^n and the src load address in every invocation is aligned
     * to the load size, loads are guaranteed to never be partially non-resident, so we don't have to
-    * scalarize them. Every sparse buffer is aligned to a page, so we don't need to check whether the
-    * buffer base address is aligned.
+    * scalarize them. Every sparse buffer is aligned to a page, so we don't need to check whether
+    * the buffer base address is aligned.
     */
    out->shader_key.src_scalarize_for_sparse =
       is_copy && info->src_is_sparse &&
@@ -825,23 +824,24 @@ ac_prepare_cs_clear_copy_buffer(const ac_cs_clear_copy_buffer_options *options,
    out->shader_key.dst_align_offset = dst_align_offset;
 
    if ((dst_align_offset + info->size) % (dwords_per_thread * 4))
-      out->shader_key.dst_last_thread_bytes = (dst_align_offset + info->size) % (dwords_per_thread * 4);
+      out->shader_key.dst_last_thread_bytes =
+         (dst_align_offset + info->size) % (dwords_per_thread * 4);
 
    unsigned num_threads = DIV_ROUND_UP(dst_align_offset + info->size, dwords_per_thread * 4);
-   out->shader_key.dst_single_thread_unaligned = num_threads == 1 && dst_align_offset &&
-                                                 out->shader_key.dst_last_thread_bytes;
+   out->shader_key.dst_single_thread_unaligned =
+      num_threads == 1 && dst_align_offset && out->shader_key.dst_last_thread_bytes;
 
    /* start_thread offsets threads to make sure all non-zero waves start clearing/copying from
     * the beginning a 256B block and clear/copy whole 256B blocks. Clearing/copying a 256B block
     * partially for each wave is inefficient, which happens when dst_offset isn't aligned to 256.
     * Clearing/copying whole 256B blocks per wave isn't possible if dwords_per_thread isn't 2^n.
     */
-   unsigned start_thread =
-      dst_offset_bound % AMD_MEMCHANNEL_INTERLEAVE_BYTES &&
-      util_is_power_of_two_nonzero(dwords_per_thread) ?
-            DIV_ROUND_UP(AMD_MEMCHANNEL_INTERLEAVE_BYTES -
-                         dst_offset_bound % AMD_MEMCHANNEL_INTERLEAVE_BYTES,
-                         dwords_per_thread * 4) : 0;
+   unsigned start_thread = dst_offset_bound % AMD_MEMCHANNEL_INTERLEAVE_BYTES &&
+                                 util_is_power_of_two_nonzero(dwords_per_thread)
+                              ? DIV_ROUND_UP(AMD_MEMCHANNEL_INTERLEAVE_BYTES -
+                                                dst_offset_bound % AMD_MEMCHANNEL_INTERLEAVE_BYTES,
+                                             dwords_per_thread * 4)
+                              : 0;
    out->shader_key.has_start_thread = start_thread != 0;
 
    /* Set the value of the last thread ID, so that the shader knows which thread is the last one. */

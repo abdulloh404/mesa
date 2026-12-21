@@ -69,10 +69,11 @@ bool radv_is_instruction_timing_enabled(void);
 
 bool radv_sqtt_queue_events_enabled(void);
 
-void radv_emit_sqtt_userdata(const struct radv_cmd_buffer *cmd_buffer, const void *data, uint32_t num_dwords,
-                             enum radv_sqtt_userdata_flags flags);
+void radv_emit_sqtt_userdata(const struct radv_cmd_buffer *cmd_buffer, const void *data,
+                             uint32_t num_dwords, enum radv_sqtt_userdata_flags flags);
 
-VkResult radv_sqtt_acquire_gpu_timestamp(struct radv_device *device, struct radv_sqtt_gpu_timestamp *timestamp);
+VkResult radv_sqtt_acquire_gpu_timestamp(struct radv_device *device,
+                                         struct radv_sqtt_gpu_timestamp *timestamp);
 
 void radv_sqtt_write_gpu_timestamp(struct radv_cmd_buffer *cmd_buffer,
                                    const struct radv_sqtt_gpu_timestamp *gpu_timestamp,
@@ -95,28 +96,35 @@ bool radv_sqtt_sample_clocks(struct radv_device *device);
 VkResult radv_sqtt_allocate_cmdbuf(struct radv_device *device, enum radv_queue_family queue_family,
                                    VkCommandBuffer *pcmdbuf);
 
-void radv_sqtt_free_cmdbuf(struct radv_device *device, enum radv_queue_family queue_family, VkCommandBuffer cmdbuf);
+void radv_sqtt_free_cmdbuf(struct radv_device *device, enum radv_queue_family queue_family,
+                           VkCommandBuffer cmdbuf);
 
-void radv_write_user_event_marker(struct radv_cmd_buffer *cmd_buffer, enum rgp_sqtt_marker_user_event_type type,
-                                  const char *str);
+void radv_write_user_event_marker(struct radv_cmd_buffer *cmd_buffer,
+                                  enum rgp_sqtt_marker_user_event_type type, const char *str);
 
-VkResult radv_sqtt_register_shader_part(struct radv_device *device, struct radv_shader_part *shader_part,
-                                        const struct radv_shader_part_binary *binary, unsigned wave_size,
-                                        mesa_shader_stage stage);
+VkResult radv_sqtt_register_shader_part(struct radv_device *device,
+                                        struct radv_shader_part *shader_part,
+                                        const struct radv_shader_part_binary *binary,
+                                        unsigned wave_size, mesa_shader_stage stage);
 
-void radv_sqtt_unregister_shader_part(struct radv_device *device, struct radv_shader_part *shader_part);
+void radv_sqtt_unregister_shader_part(struct radv_device *device,
+                                      struct radv_shader_part *shader_part);
 
 void radv_describe_begin_cmd_buffer(struct radv_cmd_buffer *cmd_buffer);
 
 void radv_describe_end_cmd_buffer(struct radv_cmd_buffer *cmd_buffer);
 
-void radv_describe_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info draw_info, bool use_gang_cs);
+void radv_describe_draw(struct radv_cmd_buffer *cmd_buffer, const struct radv_draw_info draw_info,
+                        bool use_gang_cs);
 
-void radv_describe_bind_shader_part(struct radv_cmd_buffer *cmd_buffer, const struct radv_shader_part *shader_part);
+void radv_describe_bind_shader_part(struct radv_cmd_buffer *cmd_buffer,
+                                    const struct radv_shader_part *shader_part);
 
-void radv_describe_dispatch(struct radv_cmd_buffer *cmd_buffer, const struct radv_dispatch_info *info);
+void radv_describe_dispatch(struct radv_cmd_buffer *cmd_buffer,
+                            const struct radv_dispatch_info *info);
 
-void radv_describe_begin_render_pass_clear(struct radv_cmd_buffer *cmd_buffer, VkImageAspectFlagBits aspects);
+void radv_describe_begin_render_pass_clear(struct radv_cmd_buffer *cmd_buffer,
+                                           VkImageAspectFlagBits aspects);
 
 void radv_describe_end_render_pass_clear(struct radv_cmd_buffer *cmd_buffer);
 
@@ -126,11 +134,13 @@ void radv_describe_end_render_pass_resolve(struct radv_cmd_buffer *cmd_buffer);
 
 void radv_describe_barrier_end_delayed(struct radv_cmd_buffer *cmd_buffer);
 
-void radv_describe_barrier_start(struct radv_cmd_buffer *cmd_buffer, enum rgp_barrier_reason reason);
+void radv_describe_barrier_start(struct radv_cmd_buffer *cmd_buffer,
+                                 enum rgp_barrier_reason reason);
 
 void radv_describe_barrier_end(struct radv_cmd_buffer *cmd_buffer);
 
-void radv_describe_layout_transition(struct radv_cmd_buffer *cmd_buffer, const struct radv_barrier_data *barrier);
+void radv_describe_layout_transition(struct radv_cmd_buffer *cmd_buffer,
+                                     const struct radv_barrier_data *barrier);
 
 void radv_describe_begin_accel_struct_build(struct radv_cmd_buffer *cmd_buffer, uint32_t count);
 

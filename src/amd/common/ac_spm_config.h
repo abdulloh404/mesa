@@ -107,8 +107,7 @@ struct ac_spm_user_config {
  * Returns false on any error (prints a message to stderr) and leaves
  * *out unchanged.
  */
-bool ac_spm_user_config_load(const char *path,
-                             const struct ac_perfcounters *pc,
+bool ac_spm_user_config_load(const char *path, const struct ac_perfcounters *pc,
                              struct ac_spm_user_config **out);
 
 void ac_spm_user_config_destroy(struct ac_spm_user_config *config);

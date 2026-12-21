@@ -26,21 +26,21 @@
 #ifndef AC_VCN_H
 #define AC_VCN_H
 
-#define RADEON_VCN_ENGINE_INFO                                        (0x30000001)
-#define RADEON_VCN_SIGNATURE                                          (0x30000002)
-#define RADEON_VCN_ENGINE_TYPE_COMMON                                 (0x00000001)
-#define RADEON_VCN_ENGINE_TYPE_ENCODE                                 (0x00000002)
-#define RADEON_VCN_ENGINE_TYPE_DECODE                                 (0x00000003)
+#define RADEON_VCN_ENGINE_INFO        (0x30000001)
+#define RADEON_VCN_SIGNATURE          (0x30000002)
+#define RADEON_VCN_ENGINE_TYPE_COMMON (0x00000001)
+#define RADEON_VCN_ENGINE_TYPE_ENCODE (0x00000002)
+#define RADEON_VCN_ENGINE_TYPE_DECODE (0x00000003)
 
-#define RADEON_VCN_ENGINE_INFO_SIZE                                   (0x00000010)
-#define RADEON_VCN_SIGNATURE_SIZE                                     (0x00000010)
+#define RADEON_VCN_ENGINE_INFO_SIZE (0x00000010)
+#define RADEON_VCN_SIGNATURE_SIZE   (0x00000010)
 
-#define RADEON_VCN_IB_COMMON_OP_WRITEMEMORY                           (0x33000001)
-#define RADEON_VCN_IB_COMMON_OP_TIMESTAMP                             (0x31000001)
-#define RADEON_VCN_IB_COMMON_OP_RESOLVEINPUTPARAMLAYOUT               (0x31000007)
+#define RADEON_VCN_IB_COMMON_OP_WRITEMEMORY             (0x33000001)
+#define RADEON_VCN_IB_COMMON_OP_TIMESTAMP               (0x31000001)
+#define RADEON_VCN_IB_COMMON_OP_RESOLVEINPUTPARAMLAYOUT (0x31000007)
 
-#define RADEON_VCN_RESOLVE_INPUT_PARAM_LAYOUT_TYPE_QPMAP_INT8         1
-#define RADEON_VCN_RESOLVE_INPUT_PARAM_LAYOUT_TYPE_QPMAP_INT16        2
+#define RADEON_VCN_RESOLVE_INPUT_PARAM_LAYOUT_TYPE_QPMAP_INT8  1
+#define RADEON_VCN_RESOLVE_INPUT_PARAM_LAYOUT_TYPE_QPMAP_INT16 2
 
 struct ac_cmdbuf;
 
@@ -54,14 +54,14 @@ struct rvcn_cmn_engine_ib_package {
 };
 
 struct rvcn_cmn_engine_op_timestamp {
-   unsigned int timestamp_addr_lo;       /* Low address of Timestamp */
-   unsigned int timestamp_addr_hi;       /* High address of Timestamp */
+   unsigned int timestamp_addr_lo; /* Low address of Timestamp */
+   unsigned int timestamp_addr_hi; /* High address of Timestamp */
 };
 
 struct rvcn_cmn_engine_op_writememory {
-    unsigned int dest_addr_lo;           // Low address of memory
-    unsigned int dest_addr_hi;           // High address of memory
-    unsigned int data;                   // data to be written
+   unsigned int dest_addr_lo; // Low address of memory
+   unsigned int dest_addr_hi; // High address of memory
+   unsigned int data;         // data to be written
 };
 
 struct rvcn_cmn_engine_op_resolveinputparamlayout {

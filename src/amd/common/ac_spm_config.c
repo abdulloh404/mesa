@@ -12,11 +12,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "ac_perfcounter.h"
-#include "util/u_string.h"
 #include "util/os_file.h"
 #include "util/u_dynarray.h"
 #include "util/u_memory.h"
+#include "util/u_string.h"
+#include "ac_perfcounter.h"
 
 /* AC_SPM_RAW_COUNTER_ID_USER_BASE is defined in ac_spm.h. */
 
@@ -27,7 +27,7 @@ strip_block_comments(char *s)
 {
    bool in_comment = false;
 
-   for (char *p = s; *p; ) {
+   for (char *p = s; *p;) {
       if (!in_comment) {
          if (p[0] == '/' && p[1] == '*') {
             *p++ = ' ';
@@ -69,8 +69,7 @@ find_block_by_name(const struct ac_perfcounters *pc, const char *name)
 {
    for (unsigned i = 0; i < pc->num_blocks; i++) {
       struct ac_pc_block *block = &pc->blocks[i];
-      if (block->b && block->b->b && block->b->b->name &&
-          !strcmp(block->b->b->name, name))
+      if (block->b && block->b->b && block->b->b->name && !strcmp(block->b->b->name, name))
          return block;
    }
    return NULL;
@@ -99,10 +98,10 @@ struct parse_state {
    int current_group;
 
    /* Growable arrays. */
-   struct util_dynarray groups;        /* struct ac_spm_user_group */
-   struct util_dynarray counters;      /* struct ac_spm_user_counter */
-   struct util_dynarray descrs;        /* struct ac_spm_counter_descr */
-   struct util_dynarray create_infos;  /* struct ac_spm_counter_create_info */
+   struct util_dynarray groups;       /* struct ac_spm_user_group */
+   struct util_dynarray counters;     /* struct ac_spm_user_counter */
+   struct util_dynarray descrs;       /* struct ac_spm_counter_descr */
+   struct util_dynarray create_infos; /* struct ac_spm_counter_create_info */
 };
 
 /* The name strings below are allocated with strdup() and must be released
@@ -111,9 +110,9 @@ struct parse_state {
 static void
 free_parse_state(struct parse_state *ps)
 {
-   util_dynarray_foreach(&ps->groups, struct ac_spm_user_group, g)
+   util_dynarray_foreach (&ps->groups, struct ac_spm_user_group, g)
       free(g->name);
-   util_dynarray_foreach(&ps->counters, struct ac_spm_user_counter, c)
+   util_dynarray_foreach (&ps->counters, struct ac_spm_user_counter, c)
       free(c->name);
    util_dynarray_fini(&ps->groups);
    util_dynarray_fini(&ps->counters);
@@ -150,16 +149,13 @@ parse_group_line(struct parse_state *ps, char *line, unsigned lineno)
    /* line was trimmed and known to start with '['. */
    char *end = strrchr(line, ']');
    if (!end || end == line + 1) {
-      fprintf(stderr,
-              "ac/spm-config: line %u: malformed section header '%s'\n",
-              lineno, line);
+      fprintf(stderr, "ac/spm-config: line %u: malformed section header '%s'\n", lineno, line);
       return false;
    }
    *end = '\0';
    char *inner = trim(line + 1);
    if (!*inner) {
-      fprintf(stderr,
-              "ac/spm-config: line %u: empty section header\n", lineno);
+      fprintf(stderr, "ac/spm-config: line %u: empty section header\n", lineno);
       return false;
    }
 
@@ -180,55 +176,44 @@ parse_group_line(struct parse_state *ps, char *line, unsigned lineno)
       name = inner;
    }
    if (!*name) {
-      fprintf(stderr,
-              "ac/spm-config: line %u: empty group name\n", lineno);
+      fprintf(stderr, "ac/spm-config: line %u: empty group name\n", lineno);
       return false;
    }
 
-   struct ac_spm_user_group *g =
-      util_dynarray_grow(&ps->groups, struct ac_spm_user_group, 1);
+   struct ac_spm_user_group *g = util_dynarray_grow(&ps->groups, struct ac_spm_user_group, 1);
    if (!g)
       return false;
    *g = (struct ac_spm_user_group){
       .name = strdup(name),
-      .first_counter = util_dynarray_num_elements(
-         &ps->counters, struct ac_spm_user_counter),
+      .first_counter = util_dynarray_num_elements(&ps->counters, struct ac_spm_user_counter),
    };
    if (!g->name)
       return false;
 
-   ps->current_group =
-      (int)util_dynarray_num_elements(&ps->groups,
-                                      struct ac_spm_user_group) - 1;
+   ps->current_group = (int)util_dynarray_num_elements(&ps->groups, struct ac_spm_user_group) - 1;
    return true;
 }
 
 static bool
-parse_counter_line(struct parse_state *ps,
-                   const struct ac_perfcounters *pc,
-                   char *line, unsigned lineno)
+parse_counter_line(struct parse_state *ps, const struct ac_perfcounters *pc, char *line,
+                   unsigned lineno)
 {
    if (ps->current_group < 0) {
-      fprintf(stderr,
-              "ac/spm-config: line %u: counter outside of any [group]\n",
-              lineno);
+      fprintf(stderr, "ac/spm-config: line %u: counter outside of any [group]\n", lineno);
       return false;
    }
 
    /* Split NAME=REST. */
    char *eq = strchr(line, '=');
    if (!eq) {
-      fprintf(stderr,
-              "ac/spm-config: line %u: missing '=' in '%s'\n",
-              lineno, line);
+      fprintf(stderr, "ac/spm-config: line %u: missing '=' in '%s'\n", lineno, line);
       return false;
    }
    *eq = '\0';
    char *name = trim(line);
    char *rest = trim(eq + 1);
    if (!*name) {
-      fprintf(stderr,
-              "ac/spm-config: line %u: empty counter name\n", lineno);
+      fprintf(stderr, "ac/spm-config: line %u: empty counter name\n", lineno);
       return false;
    }
 
@@ -245,15 +230,14 @@ parse_counter_line(struct parse_state *ps,
    if (n != 4) {
       fprintf(stderr,
               "ac/spm-config: line %u: expected NAME=BLOCK,EVENT_ID,"
-              "INSTANCE,OP\n", lineno);
+              "INSTANCE,OP\n",
+              lineno);
       return false;
    }
 
    struct ac_pc_block *block = find_block_by_name(pc, tokens[0]);
    if (!block) {
-      fprintf(stderr,
-              "ac/spm-config: line %u: unknown block '%s'\n",
-              lineno, tokens[0]);
+      fprintf(stderr, "ac/spm-config: line %u: unknown block '%s'\n", lineno, tokens[0]);
       return false;
    }
 
@@ -261,9 +245,7 @@ parse_counter_line(struct parse_state *ps,
    char *endp = NULL;
    unsigned long event_id = strtoul(tokens[1], &endp, 0);
    if (errno || !endp || *endp) {
-      fprintf(stderr,
-              "ac/spm-config: line %u: invalid event id '%s'\n",
-              lineno, tokens[1]);
+      fprintf(stderr, "ac/spm-config: line %u: invalid event id '%s'\n", lineno, tokens[1]);
       return false;
    }
 
@@ -276,7 +258,8 @@ parse_counter_line(struct parse_state *ps,
       if (errno || !endp || *endp) {
          fprintf(stderr,
                  "ac/spm-config: line %u: invalid instance '%s' "
-                 "(use a number or ALL)\n", lineno, tokens[2]);
+                 "(use a number or ALL)\n",
+                 lineno, tokens[2]);
          return false;
       }
       if (instance >= block->num_instances) {
@@ -298,8 +281,8 @@ parse_counter_line(struct parse_state *ps,
    }
 
    /* Reserve a slot for this user counter. */
-   const uint32_t counter_index = util_dynarray_num_elements(
-      &ps->counters, struct ac_spm_user_counter);
+   const uint32_t counter_index =
+      util_dynarray_num_elements(&ps->counters, struct ac_spm_user_counter);
    struct ac_spm_user_counter *uc =
       util_dynarray_grow(&ps->counters, struct ac_spm_user_counter, 1);
    if (!uc)
@@ -308,8 +291,8 @@ parse_counter_line(struct parse_state *ps,
       .name = strdup(name),
       .op = op,
       .group_index = (uint32_t)ps->current_group,
-      .first_create_info = util_dynarray_num_elements(
-         &ps->create_infos, struct ac_spm_counter_create_info),
+      .first_create_info =
+         util_dynarray_num_elements(&ps->create_infos, struct ac_spm_counter_create_info),
    };
    if (!uc->name)
       return false;
@@ -318,14 +301,13 @@ parse_counter_line(struct parse_state *ps,
    const uint32_t raw_id = AC_SPM_RAW_COUNTER_ID_USER_BASE + counter_index;
 
    const unsigned first = all_instances ? 0 : (unsigned)instance;
-   const unsigned last = all_instances ? block->num_instances
-                                       : (unsigned)instance + 1;
+   const unsigned last = all_instances ? block->num_instances : (unsigned)instance + 1;
 
    for (unsigned i = first; i < last; i++) {
-      struct ac_spm_counter_descr *d = util_dynarray_grow(
-         &ps->descrs, struct ac_spm_counter_descr, 1);
-      struct ac_spm_counter_create_info *ci = util_dynarray_grow(
-         &ps->create_infos, struct ac_spm_counter_create_info, 1);
+      struct ac_spm_counter_descr *d =
+         util_dynarray_grow(&ps->descrs, struct ac_spm_counter_descr, 1);
+      struct ac_spm_counter_create_info *ci =
+         util_dynarray_grow(&ps->create_infos, struct ac_spm_counter_create_info, 1);
       if (!d || !ci)
          return false;
 
@@ -344,12 +326,11 @@ parse_counter_line(struct parse_state *ps,
    }
 
    uc->num_create_infos =
-      util_dynarray_num_elements(&ps->create_infos,
-                                 struct ac_spm_counter_create_info)
-      - uc->first_create_info;
+      util_dynarray_num_elements(&ps->create_infos, struct ac_spm_counter_create_info) -
+      uc->first_create_info;
 
-   struct ac_spm_user_group *cur_group = util_dynarray_element(
-      &ps->groups, struct ac_spm_user_group, ps->current_group);
+   struct ac_spm_user_group *cur_group =
+      util_dynarray_element(&ps->groups, struct ac_spm_user_group, ps->current_group);
    cur_group->num_counters++;
    return true;
 }
@@ -386,15 +367,12 @@ finalize_descriptors(struct ac_spm_user_config *cfg)
       struct ac_spm_derived_group_descr *d = &g->derived_descr;
 
       if (g->num_counters > AC_SPM_MAX_COUNTERS_PER_GROUP) {
-         fprintf(stderr,
-                 "ac/spm-config: group '%s' has %u counters; max is %u\n",
-                 g->name, g->num_counters,
-                 AC_SPM_MAX_COUNTERS_PER_GROUP);
+         fprintf(stderr, "ac/spm-config: group '%s' has %u counters; max is %u\n", g->name,
+                 g->num_counters, AC_SPM_MAX_COUNTERS_PER_GROUP);
          return false;
       }
       for (uint32_t j = 0; j < g->num_counters; j++) {
-         struct ac_spm_user_counter *uc =
-            &cfg->counters[g->first_counter + j];
+         struct ac_spm_user_counter *uc = &cfg->counters[g->first_counter + j];
          uc->derived_descr.group_id = (enum ac_spm_group_id)i;
          d->counters[j] = &uc->derived_descr;
       }
@@ -407,15 +385,13 @@ finalize_descriptors(struct ac_spm_user_config *cfg)
     * ac_spm_derived_trace.
     */
    if (cfg->num_groups > AC_SPM_DERIVED_GROUP_MAX) {
-      fprintf(stderr,
-              "ac/spm-config: too many groups (%u, max %u)\n",
-              cfg->num_groups, AC_SPM_DERIVED_GROUP_MAX);
+      fprintf(stderr, "ac/spm-config: too many groups (%u, max %u)\n", cfg->num_groups,
+              AC_SPM_DERIVED_GROUP_MAX);
       return false;
    }
    if (cfg->num_counters > AC_SPM_DERIVED_COUNTER_MAX) {
-      fprintf(stderr,
-              "ac/spm-config: too many counters (%u, max %u)\n",
-              cfg->num_counters, AC_SPM_DERIVED_COUNTER_MAX);
+      fprintf(stderr, "ac/spm-config: too many counters (%u, max %u)\n", cfg->num_counters,
+              AC_SPM_DERIVED_COUNTER_MAX);
       return false;
    }
 
@@ -423,20 +399,18 @@ finalize_descriptors(struct ac_spm_user_config *cfg)
 }
 
 bool
-ac_spm_user_config_load(const char *path,
-                        const struct ac_perfcounters *pc,
+ac_spm_user_config_load(const char *path, const struct ac_perfcounters *pc,
                         struct ac_spm_user_config **out)
 {
    char *buf = os_read_file(path, NULL);
    if (!buf) {
-      fprintf(stderr, "ac/spm-config: Failed to open '%s': %s\n",
-              path, strerror(errno));
+      fprintf(stderr, "ac/spm-config: Failed to open '%s': %s\n", path, strerror(errno));
       return false;
    }
 
    strip_block_comments(buf);
 
-   struct parse_state ps = { .current_group = -1 };
+   struct parse_state ps = {.current_group = -1};
 
    unsigned lineno = 0;
    bool ok = true;
@@ -468,7 +442,8 @@ ac_spm_user_config_load(const char *path,
       } else if (t[0] == '@') {
          fprintf(stderr,
                  "ac/spm-config: line %u: '@' directives are not "
-                 "supported\n", lineno);
+                 "supported\n",
+                 lineno);
          ok = false;
          break;
       } else {
@@ -486,10 +461,8 @@ ac_spm_user_config_load(const char *path,
       return false;
    }
 
-   if (util_dynarray_num_elements(&ps.create_infos,
-                                  struct ac_spm_counter_create_info) == 0) {
-      fprintf(stderr,
-              "ac/spm-config: '%s' contains no counters\n", path);
+   if (util_dynarray_num_elements(&ps.create_infos, struct ac_spm_counter_create_info) == 0) {
+      fprintf(stderr, "ac/spm-config: '%s' contains no counters\n", path);
       free_parse_state(&ps);
       return false;
    }
@@ -512,14 +485,12 @@ ac_spm_user_config_load(const char *path,
 
    cfg->descrs = ps.descrs.data;
    cfg->create_infos = ps.create_infos.data;
-   cfg->num_create_infos = util_dynarray_num_elements(
-      &ps.create_infos, struct ac_spm_counter_create_info);
+   cfg->num_create_infos =
+      util_dynarray_num_elements(&ps.create_infos, struct ac_spm_counter_create_info);
    cfg->counters = ps.counters.data;
-   cfg->num_counters = util_dynarray_num_elements(
-      &ps.counters, struct ac_spm_user_counter);
+   cfg->num_counters = util_dynarray_num_elements(&ps.counters, struct ac_spm_user_counter);
    cfg->groups = ps.groups.data;
-   cfg->num_groups = util_dynarray_num_elements(
-      &ps.groups, struct ac_spm_user_group);
+   cfg->num_groups = util_dynarray_num_elements(&ps.groups, struct ac_spm_user_group);
    memset(&ps, 0, sizeof(ps));
 
    if (!finalize_descriptors(cfg)) {

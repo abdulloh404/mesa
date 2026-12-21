@@ -8,9 +8,7 @@
 #include "nir_builder.h"
 
 static bool
-opt_shared_append(nir_builder *b,
-                  nir_intrinsic_instr *intrin,
-                  void *unused)
+opt_shared_append(nir_builder *b, nir_intrinsic_instr *intrin, void *unused)
 {
    if (intrin->intrinsic != nir_intrinsic_shared_atomic)
       return false;
@@ -47,7 +45,6 @@ opt_shared_append(nir_builder *b,
    nir_def_replace(&intrin->def, res);
    return true;
 }
-
 
 bool
 ac_nir_opt_shared_append(nir_shader *shader)

@@ -54,8 +54,7 @@ is_vmem_or_lds_load(nir_def *def, unsigned depth, unsigned begin, unsigned end)
    if (depth == 0 && nir_def_is_const(def))
       return is_other;
 
-   if (nir_def_instr(def)->block->index < begin ||
-       nir_def_instr(def)->block->index > end ||
+   if (nir_def_instr(def)->block->index < begin || nir_def_instr(def)->block->index > end ||
        depth > 4)
       return 0;
 
@@ -132,14 +131,14 @@ is_vmem_or_lds_load(nir_def *def, unsigned depth, unsigned begin, unsigned end)
 }
 
 static bool
-opt_flip_if_for_mem_loads_impl(nir_function_impl*impl)
+opt_flip_if_for_mem_loads_impl(nir_function_impl *impl)
 {
    nir_metadata_require(impl, nir_metadata_block_index | nir_metadata_divergence);
 
    nir_builder b = nir_builder_create(impl);
 
    bool progress = false;
-   nir_foreach_block(block, impl) {
+   nir_foreach_block (block, impl) {
       nir_if *nif = nir_block_get_following_if(block);
       if (!nif || !nir_src_is_divergent(&nif->condition))
          continue;
@@ -157,7 +156,7 @@ opt_flip_if_for_mem_loads_impl(nir_function_impl*impl)
 
       bool then_loads = false;
       bool else_loads = false;
-      nir_foreach_phi(phi, merge) {
+      nir_foreach_phi (phi, merge) {
          nir_phi_src *s_then = nir_phi_get_src_from_block(phi, then_block);
          nir_phi_src *s_else = nir_phi_get_src_from_block(phi, else_block);
          unsigned then_src = is_vmem_or_lds_load(s_then->src.ssa, 0, then_first, then_last);
@@ -173,8 +172,8 @@ opt_flip_if_for_mem_loads_impl(nir_function_impl*impl)
       nir_src_rewrite(&nif->condition, nir_inot(&b, nif->condition.ssa));
 
       /* rewrite phi predecessors */
-      nir_foreach_phi(phi, merge) {
-         nir_foreach_phi_src(src, phi)
+      nir_foreach_phi (phi, merge) {
+         nir_foreach_phi_src (src, phi)
             src->pred = src->pred == then_block ? else_block : then_block;
       }
 
@@ -198,7 +197,7 @@ bool
 ac_nir_opt_flip_if_for_mem_loads(nir_shader *shader)
 {
    bool progress = false;
-   nir_foreach_function_impl(impl, shader)
+   nir_foreach_function_impl (impl, shader)
       progress |= opt_flip_if_for_mem_loads_impl(impl);
    return progress;
 }

@@ -366,8 +366,8 @@ VkResult radv_device_init_vrs_state(struct radv_device *device);
 
 unsigned radv_get_default_max_sample_dist(int log_samples);
 
-void radv_emit_default_sample_locations(const struct radv_physical_device *pdev, struct radv_cmd_stream *cs,
-                                        int nr_samples);
+void radv_emit_default_sample_locations(const struct radv_physical_device *pdev,
+                                        struct radv_cmd_stream *cs, int nr_samples);
 
 void radv_gfx11_set_db_render_control(const struct radv_device *device, unsigned num_samples,
                                       unsigned *db_render_control);

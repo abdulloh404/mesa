@@ -4,9 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 
-/* This is a universal image clear/copy/blit/resolve compute shader generator optimized for AMD GPUs.
- * ac_prepare_compute_blit generates the shader key, computes dispatch parameters, and encodes user
- * data SGPRs. The caller should then call ac_create_blit_cs to generate the NIR shader from the key.
+/* This is a universal image clear/copy/blit/resolve compute shader generator optimized for AMD
+ * GPUs. ac_prepare_compute_blit generates the shader key, computes dispatch parameters, and encodes
+ * user data SGPRs. The caller should then call ac_create_blit_cs to generate the NIR shader from
+ * the key.
  *
  * This shader and dispatch logic performs significantly better across many bpp and tiling mode
  * combinations than trivial image copy shaders that execute only 1 image load and store per
@@ -46,21 +47,21 @@
  *   blocks that don't intersect the unaligned boundary of the destination area stay on the fast
  *   path throughout the memory system.
  * - Workgroup layout determination:
- *   1. The dispatch logic first selects the number of bytes each lane should store ("bytes_per_lane").
- *      If that's more than 1 pixel per lane, the dimensions of the lane tile are determined, which
- *      can be 2x1, 1x2, or even 1x2x2, which is the footprint of one lane in the destination area.
- *      On GPUs that don't support FMASK, it can even be less than 1 pixel if there are multiple
- *      samples, in which case the samples are divided among multiple lanes.
- *   2. The next level of pixel grouping is "tile_size", which is one 256B block or the closest block
- *      size that exists, and the block can be further reshaped for linear<->tiled copies. If one
- *      block doesn't cover enough invocations to fill a whole wave, the wave is filled with multiple
- *      spatially-adjacent 256B blocks.
+ *   1. The dispatch logic first selects the number of bytes each lane should store
+ * ("bytes_per_lane"). If that's more than 1 pixel per lane, the dimensions of the lane tile are
+ * determined, which can be 2x1, 1x2, or even 1x2x2, which is the footprint of one lane in the
+ * destination area. On GPUs that don't support FMASK, it can even be less than 1 pixel if there are
+ * multiple samples, in which case the samples are divided among multiple lanes.
+ *   2. The next level of pixel grouping is "tile_size", which is one 256B block or the closest
+ * block size that exists, and the block can be further reshaped for linear<->tiled copies. If one
+ *      block doesn't cover enough invocations to fill a whole wave, the wave is filled with
+ * multiple spatially-adjacent 256B blocks.
  *   3. Finally, determine the workgroup size, which is between 1 and 4 waves. However, setting
  *      the workgroup size larger than a wave shouldn't change the determined wave dimensions, which
  *      imposes limitations on what the workgroup size can be. For example, if a wave is 8x8, we
  *      can't launch the workgroup as 16x8 because invocation IDs are assigned linearly, which would
- *      cause us to get two 16x4 waves. Therefore, we can only place 8x8 waves next to each in either
- *      the Y or Z direction, i.e. we can do 8x16 or 8x8x2 to preserve the 8x8 shape of each wave.
+ *      cause us to get two 16x4 waves. Therefore, we can only place 8x8 waves next to each in
+ * either the Y or Z direction, i.e. we can do 8x16 or 8x8x2 to preserve the 8x8 shape of each wave.
  *      If the wave is 4x4x4, we can make the workgroup only 4x4x8, which would be two 4x4x4 waves.
  *      If there is no useful work in the optimal directions, the workgroup shape is enlarged in
  *      the directions that have work, which results in suboptimal wave shapes. Similar compromises
@@ -82,9 +83,9 @@
  * only the color samples referenced by FMASK.
  *
  * Scaled blits are also supported. The caller is expected to bind the source image as a combined
- * image+sampler with unnormalized coordinates and clamp-to-edge only if linear filtering is enabled.
- * Nearest filtering uses image loads from a storage image. Scaled MSAA copies and resolves are
- * unsupported.
+ * image+sampler with unnormalized coordinates and clamp-to-edge only if linear filtering is
+ * enabled. Nearest filtering uses image loads from a storage image. Scaled MSAA copies and resolves
+ * are unsupported.
  *
  * This also supports 96-bit (RGB32) formats as follows:
  * - Only 96-bit -> 96-bit clears and copies are supported.
@@ -145,7 +146,8 @@
  *   - force_f2f16_rtz:             34%
  *   - log_samples:                 0: 78%; 1: 9.3%; 2: 7.8%; 3: 4.4%
  *   - clear_sample0_only:          always zero
- *   - resolve_mode:                0: 94%; 1: 2.6%; 2: 0.62%; 3: 0.93%; 4: 0%; 5: 0%; 6: 0.53%; 7: 0.89%
+ *   - resolve_mode:                0: 94%; 1: 2.6%; 2: 0.62%; 3: 0.93%; 4: 0%; 5: 0%; 6: 0.53%; 7:
+ * 0.89%
  *   - num_scaled_coords:           0: 57%; 1: 1.9%; 2: 35%; 3: 6.4%
  *   - x_clamp_to_edge:             always zero
  *   - y_clamp_to_edge:             always zero
@@ -161,12 +163,12 @@
  *   - last_dst_channel:            0: 26%; 1: 24%; 2: 11%; 3: 39%
  */
 
-#include "ac_nir_meta.h"
-#include "ac_nir_helpers.h"
-#include "ac_surface.h"
-#include "nir_format_convert.h"
 #include "util/format_srgb.h"
 #include "util/u_pack_color.h"
+#include "ac_nir_helpers.h"
+#include "ac_nir_meta.h"
+#include "ac_surface.h"
+#include "nir_format_convert.h"
 
 static nir_def *
 convert_linear_to_srgb(nir_builder *b, nir_def *input)
@@ -175,8 +177,8 @@ convert_linear_to_srgb(nir_builder *b, nir_def *input)
     * different results.
     */
    for (unsigned i = 0; i < MIN2(3, input->num_components); i++) {
-      input = nir_vector_insert_imm(b, input,
-                                    nir_format_linear_to_srgb(b, nir_channel(b, input, i)), i);
+      input =
+         nir_vector_insert_imm(b, input, nir_format_linear_to_srgb(b, nir_channel(b, input, i)), i);
    }
 
    return input;
@@ -190,9 +192,9 @@ apply_blit_output_modifiers(nir_builder *b, nir_def *color, const ac_cs_blit_key
       color = nir_imax(b, color, nir_imm_intN_t(b, 0, color->bit_size));
 
    if (key->uint_to_sint) {
-      color = nir_umin(b, color,
-                       nir_imm_intN_t(b, color->bit_size == 16 ? INT16_MAX : INT32_MAX,
-                                      color->bit_size));
+      color = nir_umin(
+         b, color,
+         nir_imm_intN_t(b, color->bit_size == 16 ? INT16_MAX : INT32_MAX, color->bit_size));
    }
 
    /* This should be done before the conversion to sRGB. */
@@ -221,8 +223,8 @@ apply_blit_output_modifiers(nir_builder *b, nir_def *color, const ac_cs_blit_key
 
          for (unsigned chan = key->last_src_channel + 1; chan <= key->last_dst_channel; chan++) {
             nir_def *zero = nir_imm_intN_t(b, 0, color->bit_size);
-            nir_def *one = key->use_integer_one ? nir_imm_intN_t(b, 1, color->bit_size) :
-                                                  nir_imm_floatN_t(b, 1, color->bit_size);
+            nir_def *one = key->use_integer_one ? nir_imm_intN_t(b, 1, color->bit_size)
+                                                : nir_imm_floatN_t(b, 1, color->bit_size);
             color = nir_vector_insert_imm(b, color, chan == 3 ? one : zero, chan);
          }
       }
@@ -235,7 +237,7 @@ apply_blit_output_modifiers(nir_builder *b, nir_def *color, const ac_cs_blit_key
        * Determined by trial and error.
        */
       if (key->dst_is_rgb5)
-         color = nir_fadd(b, color, nir_imm_floatN_t(b, -1.0/4096, color->bit_size));
+         color = nir_fadd(b, color, nir_imm_floatN_t(b, -1.0 / 4096, color->bit_size));
    }
 
    /* Discard channels not present in dst. The hardware fills unstored channels with 0. */
@@ -257,8 +259,8 @@ get_global_image2d_addr(nir_builder *b, const ac_cs_blit_key *key, nir_def *glob
       dword_stride = nir_u2u64(b, dword_stride);
    }
 
-   nir_def *offset =
-      nir_iadd(b, nir_imul(b, nir_channel(b, coord2d, 1), dword_stride), nir_channel(b, coord2d, 0));
+   nir_def *offset = nir_iadd(b, nir_imul(b, nir_channel(b, coord2d, 1), dword_stride),
+                              nir_channel(b, coord2d, 0));
    offset = nir_ishl_imm(b, offset, 2);
 
    if (!key->addr_math_64bit)
@@ -299,22 +301,18 @@ get_num_user_data_terms(const ac_cs_blit_key *key)
 }
 
 static nir_def *
-tex(nir_builder *b, const ac_cs_blit_key *key, nir_deref_instr *deref, nir_texop op,
-    nir_def *coord, unsigned num_coords)
+tex(nir_builder *b, const ac_cs_blit_key *key, nir_deref_instr *deref, nir_texop op, nir_def *coord,
+    unsigned num_coords)
 {
    bool fmask = op == nir_texop_fragment_mask_fetch_amd || op == nir_texop_samples_identical;
    bool txl = op == nir_texop_txl;
 
-   nir_def *result =
-      nir_build_tex(b, op,
-                    .coord = nir_trim_vector(b, coord, num_coords - key->src_is_msaa),
-                    .ms_index = key->src_is_msaa && !fmask ?
-                                   nir_channel(b, coord, num_coords - 1) : NULL,
-                    .lod = txl ? nir_imm_int(b, 0) : NULL,
-                    .texture_deref = deref,
-                    .sampler_deref = txl ? deref : NULL,
-                    .dim = deref->type->sampler_dimensionality,
-                    .is_array = deref->type->sampler_array);
+   nir_def *result = nir_build_tex(
+      b, op, .coord = nir_trim_vector(b, coord, num_coords - key->src_is_msaa),
+      .ms_index = key->src_is_msaa && !fmask ? nir_channel(b, coord, num_coords - 1) : NULL,
+      .lod = txl ? nir_imm_int(b, 0) : NULL, .texture_deref = deref,
+      .sampler_deref = txl ? deref : NULL, .dim = deref->type->sampler_dimensionality,
+      .is_array = deref->type->sampler_array);
    return fmask ? result : nir_trim_vector(b, result, key->last_src_channel + 1);
 }
 
@@ -334,15 +332,12 @@ load_src(nir_builder *b, const ac_cs_blit_key *key, nir_deref_instr *deref, nir_
    unsigned bit_size = glsl_base_type_get_bit_size(deref->type->sampled_type);
    assert(op != nir_texop_samples_identical);
 
-   return nir_image_deref_load(b, key->last_src_channel + 1, bit_size,
-                               &deref->def, coord,
-                               nir_channel(b, coord, num_coords - 1),
-                               nir_imm_intN_t(b, 0, coord->bit_size),
-                               .image_dim = deref->type->sampler_dimensionality,
-                               .image_array = deref->type->sampler_array,
-                               .dest_type = nir_type_uint | bit_size,
-                               .access = op == nir_texop_fragment_fetch_amd ?
-                                            ACCESS_FMASK_LOWERED_AMD : 0);
+   return nir_image_deref_load(
+      b, key->last_src_channel + 1, bit_size, &deref->def, coord,
+      nir_channel(b, coord, num_coords - 1), nir_imm_intN_t(b, 0, coord->bit_size),
+      .image_dim = deref->type->sampler_dimensionality, .image_array = deref->type->sampler_array,
+      .dest_type = nir_type_uint | bit_size,
+      .access = op == nir_texop_fragment_fetch_amd ? ACCESS_FMASK_LOWERED_AMD : 0);
 }
 
 static void
@@ -361,11 +356,8 @@ static nir_def *
 flip_coords(nir_builder *b, nir_def *src_xyz, const ac_cs_blit_key *key)
 {
    const bool flip[3] = {key->flip_x, key->flip_y, key->flip_z};
-   const unsigned lane_dim[3] = {
-      1 << key->log_lane_width,
-      1 << key->log_lane_height,
-      1 << key->log_lane_depth
-   };
+   const unsigned lane_dim[3] = {1 << key->log_lane_width, 1 << key->log_lane_height,
+                                 1 << key->log_lane_depth};
 
    for (unsigned i = 0; i < 3; i++) {
       if (flip[i]) {
@@ -402,11 +394,11 @@ clamp_to_edge(nir_builder *b, nir_def **coord_src, nir_def **src_resinfo,
              */
             if (key->src_is_sampler) {
                *src_resinfo = nir_txs(b, .texture_deref = img_src_deref,
-                                     .dim = img_src_deref->type->sampler_dimensionality,
-                                     .is_array = img_src_deref->type->sampler_array);
+                                      .dim = img_src_deref->type->sampler_dimensionality,
+                                      .is_array = img_src_deref->type->sampler_array);
             } else {
-               *src_resinfo = nir_image_deref_size(b, 4, 32, &img_src_deref->def,
-                                                  nir_imm_int(b, 0));
+               *src_resinfo =
+                  nir_image_deref_size(b, 4, 32, &img_src_deref->def, nir_imm_int(b, 0));
             }
 
             if (key->a16) {
@@ -539,10 +531,9 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
 
    /* The workgroup size varies depending on the tiling layout and blit dimensions. */
    b.shader->info.workgroup_size_variable = true;
-   b.shader->info.cs.num_invocations_per_variable_workgroup =
-      b.shader->info.api_subgroup_size << key->log_num_waves;
+   b.shader->info.cs.num_invocations_per_variable_workgroup = b.shader->info.api_subgroup_size
+                                                              << key->log_num_waves;
    b.shader->info.cs.user_data_components_amd = get_num_user_data_terms(key);
-
 
    nir_variable *img_src = NULL, *img_dst = NULL, *fmask_dst = NULL;
    nir_deref_instr *img_src_deref = NULL, *img_dst_deref = NULL, *fmask_dst_deref = NULL;
@@ -552,14 +543,12 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
    /* Declare resource variables. */
    if (key->format_is_96bit) {
       if (has_src_image) {
-         nir_def *src_buf = nir_vulkan_resource_index(&b, 3, 32, zero,
-                                                      .binding = 0,
-                                                      .desc_type = nir_descriptor_type_storage_buffer);
+         nir_def *src_buf = nir_vulkan_resource_index(
+            &b, 3, 32, zero, .binding = 0, .desc_type = nir_descriptor_type_storage_buffer);
          img_src_global_addr = nir_load_ssbo_address(&b, 1, 64, src_buf, zero);
       }
 
-      nir_def *dst_buf = nir_vulkan_resource_index(&b, 3, 32, zero,
-                                                   .binding = has_src_image,
+      nir_def *dst_buf = nir_vulkan_resource_index(&b, 3, 32, zero, .binding = has_src_image,
                                                    .desc_type = nir_descriptor_type_storage_buffer);
       img_dst_global_addr = nir_load_ssbo_address(&b, 1, 64, dst_buf, zero);
    } else {
@@ -580,33 +569,37 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
       const enum glsl_base_type dst_img_data_type = key->d16 ? GLSL_TYPE_UINT16 : GLSL_TYPE_UINT;
 
       if (has_src_sampler) {
-         const struct glsl_type *src_sampler_type =
-            glsl_sampler_type(key->num_scaled_coords == 3 ? GLSL_SAMPLER_DIM_3D :
-                              key->src_is_1d ? GLSL_SAMPLER_DIM_1D :
-                              key->src_is_msaa ? GLSL_SAMPLER_DIM_MS : GLSL_SAMPLER_DIM_2D,
-                              false, key->src_has_z && key->num_scaled_coords <= 2, src_img_data_type);
+         const struct glsl_type *src_sampler_type = glsl_sampler_type(
+            key->num_scaled_coords == 3 ? GLSL_SAMPLER_DIM_3D
+            : key->src_is_1d            ? GLSL_SAMPLER_DIM_1D
+            : key->src_is_msaa          ? GLSL_SAMPLER_DIM_MS
+                                        : GLSL_SAMPLER_DIM_2D,
+            false, key->src_has_z && key->num_scaled_coords <= 2, src_img_data_type);
 
          img_src = nir_variable_create(b.shader, nir_var_uniform, src_sampler_type, "src_sampler");
       }
 
       if (has_src_image) {
          const struct glsl_type *src_image_type =
-            glsl_image_type(key->src_is_1d ? GLSL_SAMPLER_DIM_1D :
-                            key->src_is_msaa ? GLSL_SAMPLER_DIM_MS : GLSL_SAMPLER_DIM_2D,
+            glsl_image_type(key->src_is_1d     ? GLSL_SAMPLER_DIM_1D
+                            : key->src_is_msaa ? GLSL_SAMPLER_DIM_MS
+                                               : GLSL_SAMPLER_DIM_2D,
                             key->src_has_z, src_img_data_type);
 
          img_src = nir_variable_create(b.shader, nir_var_image, src_image_type, "src_image");
       }
 
       const struct glsl_type *dst_image_type =
-         glsl_image_type(key->dst_is_1d ? GLSL_SAMPLER_DIM_1D :
-                         key->dst_is_msaa ? GLSL_SAMPLER_DIM_MS : GLSL_SAMPLER_DIM_2D,
+         glsl_image_type(key->dst_is_1d     ? GLSL_SAMPLER_DIM_1D
+                         : key->dst_is_msaa ? GLSL_SAMPLER_DIM_MS
+                                            : GLSL_SAMPLER_DIM_2D,
                          key->dst_has_z, dst_img_data_type);
 
       img_dst = nir_variable_create(b.shader, nir_var_image, dst_image_type, "dst_image");
       /* NOTE: This is only correct for RADV where sampler and image bindings are in the same
-       * descriptor list. radeonsi puts sampler bindings in a separate descriptor list, so this should
-       * be 0 for has_src_sampler && !has_src_image when radeonsi starts using the sampler src.
+       * descriptor list. radeonsi puts sampler bindings in a separate descriptor list, so this
+       * should be 0 for has_src_sampler && !has_src_image when radeonsi starts using the sampler
+       * src.
        */
       img_dst->data.binding = has_src_sampler || has_src_image;
 
@@ -718,7 +711,8 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
 
             num += num_clear_dwords;
          } else {
-            clear_value = nir_channels(&b, user_data, BITFIELD_RANGE(num, key->last_dst_channel + 1));
+            clear_value =
+               nir_channels(&b, user_data, BITFIELD_RANGE(num, key->last_dst_channel + 1));
             num += key->last_dst_channel + 1;
          }
       }
@@ -764,14 +758,15 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
 
       dispatch_xyz = nir_isub(&b, dispatch_xyz, start_xyz);
       nir_def *is_positive_xyz = nir_ige_imm(&b, dispatch_xyz, 0);
-      nir_def *is_positive = nir_iand(&b, nir_channel(&b, is_positive_xyz, 0),
-                                      nir_iand(&b, nir_channel(&b, is_positive_xyz, 1),
-                                               nir_channel(&b, is_positive_xyz, 2)));
+      nir_def *is_positive = nir_iand(
+         &b, nir_channel(&b, is_positive_xyz, 0),
+         nir_iand(&b, nir_channel(&b, is_positive_xyz, 1), nir_channel(&b, is_positive_xyz, 2)));
       if_positive = nir_push_if(&b, is_positive);
    }
 
-   dispatch_xyz = nir_imul(&b, dispatch_xyz,
-                           nir_imm_ivec3_intN(&b, lane_width, lane_height, lane_depth, coord_bit_size));
+   dispatch_xyz =
+      nir_imul(&b, dispatch_xyz,
+               nir_imm_ivec3_intN(&b, lane_width, lane_height, lane_depth, coord_bit_size));
    nir_def *dst_xyz = dispatch_xyz;
    nir_def *src_xyz = dispatch_xyz;
 
@@ -795,12 +790,13 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
  * (sample, x, y, z) are generated coordinates, while "i" is the coordinates converted to
  * an absolute index.
  */
-#define foreach_pixel_in_lane(num_samples, sample, x, y, z, i) \
-   for (unsigned z = 0; z < lane_depth; z++) \
-      for (unsigned y = 0; y < lane_height; y++) \
-         for (unsigned x = 0; x < lane_width; x++) \
-            for (unsigned i = ((z * lane_height + y) * lane_width + x) * (num_samples), sample = 0; \
-                 sample < (num_samples); sample++, i++) \
+#define foreach_pixel_in_lane(num_samples, sample, x, y, z, i)                                     \
+   for (unsigned z = 0; z < lane_depth; z++)                                                       \
+      for (unsigned y = 0; y < lane_height; y++)                                                   \
+         for (unsigned x = 0; x < lane_width; x++)                                                 \
+            for (unsigned i = ((z * lane_height + y) * lane_width + x) * (num_samples),            \
+                          sample = 0;                                                              \
+                 sample < (num_samples); sample++, i++)
 
    /* Swizzle coordinates for 1D_ARRAY. */
    static const unsigned swizzle_xz[] = {0, 2, 0, 0};
@@ -808,9 +804,12 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
    /* Execute image loads and stores. */
    unsigned num_src_coords = (key->src_is_1d ? 1 : 2) + key->src_has_z + key->src_is_msaa;
    unsigned num_dst_coords = (key->dst_is_1d ? 1 : 2) + key->dst_has_z + key->dst_is_msaa;
-   unsigned src_samples_per_lane = key->src_is_msaa && !key->is_clear &&
-                                   key->resolve_mode != AC_NIR_RESOLVE_SAMPLE_ZERO ? samples_per_lane : 1;
-   unsigned dst_samples_per_lane = key->dst_is_msaa && !key->clear_sample0_only ? samples_per_lane : 1;
+   unsigned src_samples_per_lane =
+      key->src_is_msaa && !key->is_clear && key->resolve_mode != AC_NIR_RESOLVE_SAMPLE_ZERO
+         ? samples_per_lane
+         : 1;
+   unsigned dst_samples_per_lane =
+      key->dst_is_msaa && !key->clear_sample0_only ? samples_per_lane : 1;
    nir_def *color[SI_MAX_COMPUTE_BLIT_LANE_SIZE * SI_MAX_COMPUTE_BLIT_SAMPLES] = {0};
    nir_def *coord_dst[SI_MAX_COMPUTE_BLIT_LANE_SIZE * SI_MAX_COMPUTE_BLIT_SAMPLES] = {0};
    nir_def *global_addr_dst[SI_MAX_COMPUTE_BLIT_LANE_SIZE] = {0};
@@ -822,7 +821,8 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
       if (!key->format_is_96bit) {
          color[0] = clear_value;
 
-         foreach_pixel_in_lane(1, sample, x, y, z, i) {
+         foreach_pixel_in_lane(1, sample, x, y, z, i)
+         {
             color[i] = color[0];
          }
       }
@@ -831,7 +831,8 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
       nir_def *global_addr_src[SI_MAX_COMPUTE_BLIT_LANE_SIZE] = {0};
 
       /* Initialize src coordinates, one vector per pixel. */
-      foreach_pixel_in_lane(src_samples_per_lane, sample, x, y, z, i) {
+      foreach_pixel_in_lane(src_samples_per_lane, sample, x, y, z, i)
+      {
          if (key->num_scaled_coords) {
             /* Calculate FP32 scaled src coordinates. */
             assert(!key->src_is_msaa);
@@ -846,9 +847,10 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
 
             for (c = 0; c < key->num_scaled_coords; c++) {
                /* comp = src_offset + scale * (dispatch_coord + 0.5); */
-               nir_def *comp = nir_ffma(&b, scale[c],
-                                        nir_fadd_imm(&b, nir_i2f32(&b, nir_channel(&b, dispatch_coord, c)), 0.5),
-                                        nir_i2f32(&b, src_offset[c]));
+               nir_def *comp =
+                  nir_ffma(&b, scale[c],
+                           nir_fadd_imm(&b, nir_i2f32(&b, nir_channel(&b, dispatch_coord, c)), 0.5),
+                           nir_i2f32(&b, src_offset[c]));
                coord_src[i] = nir_vector_insert_imm(&b, coord_src[i], comp, c);
             }
 
@@ -886,14 +888,14 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
             if (key->flip_z)
                lane_z = lane_depth - 1 - z;
 
-            coord_src[i] = nir_iadd(&b, base_coord_src,
-                                        nir_imm_ivec4_intN(&b, lane_x, lane_y, lane_z, 0, coord_bit_size));
+            coord_src[i] =
+               nir_iadd(&b, base_coord_src,
+                        nir_imm_ivec4_intN(&b, lane_x, lane_y, lane_z, 0, coord_bit_size));
             if (key->src_is_1d)
                coord_src[i] = nir_swizzle(&b, coord_src[i], swizzle_xz, 4);
             if (key->src_is_msaa) {
-               coord_src[i] = nir_vector_insert_imm(&b, coord_src[i],
-                                                    nir_iadd_imm_nuw(&b, sample_base, sample),
-                                                    num_src_coords - 1);
+               coord_src[i] = nir_vector_insert_imm(
+                  &b, coord_src[i], nir_iadd_imm_nuw(&b, sample_base, sample), num_src_coords - 1);
             }
 
             /* Clamp to edge for src. */
@@ -903,8 +905,8 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
             if (key->format_is_96bit) {
                assert(src_samples_per_lane == 1);
 
-               global_addr_src[i] = get_global_image2d_addr(&b, key, img_src_global_addr, coord_src[i],
-                                                            src_dword_stride);
+               global_addr_src[i] = get_global_image2d_addr(&b, key, img_src_global_addr,
+                                                            coord_src[i], src_dword_stride);
             }
          }
       }
@@ -919,24 +921,25 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
          samples_identical = nir_imm_true(&b);
 
          /* If we are resolving multiple pixels per lane, AND all results of "samples_identical". */
-         foreach_pixel_in_lane(1, sample, x, y, z, i) {
+         foreach_pixel_in_lane(1, sample, x, y, z, i)
+         {
             nir_def *iden;
 
             if (has_src_sampler) {
                iden = tex(&b, key, img_src_deref, nir_texop_samples_identical,
                           coord_src[i * src_samples_per_lane], num_src_coords);
             } else {
-               iden = nir_image_deref_samples_identical(&b, 1, &img_src_deref->def,
-                                                        coord_src[i * src_samples_per_lane],
-                                                        .image_dim = GLSL_SAMPLER_DIM_MS,
-                                                        .image_array = img_src->type->sampler_array);
+               iden = nir_image_deref_samples_identical(
+                  &b, 1, &img_src_deref->def, coord_src[i * src_samples_per_lane],
+                  .image_dim = GLSL_SAMPLER_DIM_MS, .image_array = img_src->type->sampler_array);
             }
             samples_identical = nir_iand(&b, samples_identical, iden);
          }
 
          /* If all samples are identical, load only sample 0. */
          if_identical = nir_push_if(&b, samples_identical);
-         foreach_pixel_in_lane(1, sample, x, y, z, i) {
+         foreach_pixel_in_lane(1, sample, x, y, z, i)
+         {
             sample0[i] = load_src(&b, key, img_src_deref, nir_texop_fragment_fetch_amd,
                                   coord_src[i * src_samples_per_lane], num_src_coords);
          }
@@ -948,14 +951,16 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
          assert(!key->is_clear);
 
          if (key->src_has_non_identity_fmask) {
-            foreach_pixel_in_lane(1, sample, x, y, z, i) {
+            foreach_pixel_in_lane(1, sample, x, y, z, i)
+            {
                fmask[i] = load_src(&b, key, img_src_deref, nir_texop_fragment_mask_fetch_amd,
                                    coord_src[i * src_samples_per_lane], num_src_coords);
             }
          } else {
             nir_def *identity = nir_imm_int(&b, 0x76543210);
 
-            foreach_pixel_in_lane(1, sample, x, y, z, i) {
+            foreach_pixel_in_lane(1, sample, x, y, z, i)
+            {
                fmask[i] = identity;
             }
          }
@@ -963,20 +968,22 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
          /* Compute the maximum sample index in FMASK for all pixels in the lane group. */
          max_sample_in_fmask = zero;
 
-         foreach_pixel_in_lane(1, sample, x, y, z, i) {
+         foreach_pixel_in_lane(1, sample, x, y, z, i)
+         {
             for (unsigned s = 0; s < src_samples_per_lane; s++) {
-               max_sample_in_fmask = nir_umax(&b, max_sample_in_fmask,
-                                              nir_ubfe_imm(&b, fmask[i], s * 4, 4));
+               max_sample_in_fmask =
+                  nir_umax(&b, max_sample_in_fmask, nir_ubfe_imm(&b, fmask[i], s * 4, 4));
             }
          }
       }
 
       /* Load src pixels, one per sample. */
       if (key->format_is_96bit) {
-         foreach_pixel_in_lane(1, sample, x, y, z, i) {
-            color[i] = nir_load_global(&b, 1, 32, global_addr_src[i],
-                                       .access = ACCESS_CAN_REORDER | ACCESS_NON_WRITEABLE,
-                                       .align_mul = 4);
+         foreach_pixel_in_lane(1, sample, x, y, z, i)
+         {
+            color[i] =
+               nir_load_global(&b, 1, 32, global_addr_src[i],
+                               .access = ACCESS_CAN_REORDER | ACCESS_NON_WRITEABLE, .align_mul = 4);
          }
       } else if (key->copy_physical_samples) {
          /* Only the samples referenced by FMASK are loaded. */
@@ -987,7 +994,8 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
             if (sample)
                nir_push_if(&b, nir_uge_imm(&b, max_sample_in_fmask, sample));
 
-            foreach_pixel_in_lane(1, _, x, y, z, i) {
+            foreach_pixel_in_lane(1, _, x, y, z, i)
+            {
                unsigned index = i * src_samples_per_lane + sample;
 
                color[index] = load_src(&b, key, img_src_deref, nir_texop_fragment_fetch_amd,
@@ -1003,22 +1011,25 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
              * those loads are in nested conditional blocks.
              */
             for (unsigned phi_sample = sample; phi_sample < src_samples_per_lane; phi_sample++) {
-               foreach_pixel_in_lane(1, _, x, y, z, i) {
+               foreach_pixel_in_lane(1, _, x, y, z, i)
+               {
                   nir_def **value = &color[i * src_samples_per_lane + phi_sample];
 
-                  *value = nir_if_phi(&b, *value, nir_undef(&b, (*value)->num_components,
-                                                            (*value)->bit_size));
+                  *value = nir_if_phi(&b, *value,
+                                      nir_undef(&b, (*value)->num_components, (*value)->bit_size));
                }
             }
          }
       } else {
-         foreach_pixel_in_lane(src_samples_per_lane, sample, x, y, z, i) {
-            color[i] = load_src(&b, key, img_src_deref,
-                                key->src_is_msaa ?
-                                   (key->src_has_non_identity_fmask ? nir_texop_txf_ms :
-                                                                      nir_texop_fragment_fetch_amd) :
-                                   key->num_scaled_coords ? nir_texop_txl : nir_texop_txf,
-                                coord_src[i], num_src_coords);
+         foreach_pixel_in_lane(src_samples_per_lane, sample, x, y, z, i)
+         {
+            color[i] = load_src(
+               &b, key, img_src_deref,
+               key->src_is_msaa ? (key->src_has_non_identity_fmask ? nir_texop_txf_ms
+                                                                   : nir_texop_fragment_fetch_amd)
+               : key->num_scaled_coords ? nir_texop_txl
+                                        : nir_texop_txf,
+               coord_src[i], num_src_coords);
          }
       }
 
@@ -1027,15 +1038,18 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
          /* This reduces the "color" array from "src_samples * lane_size" elements to only
           * "lane_size" elements.
           */
-         foreach_pixel_in_lane(1, sample, x, y, z, i) {
-            color[i] = ac_resolve_samples(&b, &color[i * src_samples_per_lane], src_samples_per_lane, key->resolve_mode);
+         foreach_pixel_in_lane(1, sample, x, y, z, i)
+         {
+            color[i] = ac_resolve_samples(&b, &color[i * src_samples_per_lane],
+                                          src_samples_per_lane, key->resolve_mode);
          }
          src_samples_per_lane = 1;
       }
 
       if (uses_samples_identical) {
          nir_pop_if(&b, if_identical);
-         foreach_pixel_in_lane(1, sample, x, y, z, i) {
+         foreach_pixel_in_lane(1, sample, x, y, z, i)
+         {
             color[i] = nir_if_phi(&b, sample0[i], color[i]);
          }
       }
@@ -1047,45 +1061,45 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
    nir_def *img_dst_desc = NULL, *fmask_dst_desc = NULL;
 
    if (!key->format_is_96bit) {
-      img_dst_desc =
-         nir_image_deref_descriptor_amd(&b, 8, 32, &img_dst_deref->def,
-                                        .image_dim = img_dst->type->sampler_dimensionality,
-                                        .image_array = img_dst->type->sampler_array);
+      img_dst_desc = nir_image_deref_descriptor_amd(
+         &b, 8, 32, &img_dst_deref->def, .image_dim = img_dst->type->sampler_dimensionality,
+         .image_array = img_dst->type->sampler_array);
 
       if (key->dst_store_fmask) {
-         fmask_dst_desc =
-            nir_image_deref_descriptor_amd(&b, 8, 32, &fmask_dst_deref->def,
-                                           .image_dim = fmask_dst->type->sampler_dimensionality,
-                                           .image_array = fmask_dst->type->sampler_array);
+         fmask_dst_desc = nir_image_deref_descriptor_amd(
+            &b, 8, 32, &fmask_dst_deref->def, .image_dim = fmask_dst->type->sampler_dimensionality,
+            .image_array = fmask_dst->type->sampler_array);
       }
 
       /* Apply the blit output modifiers, once per sample.  */
-      foreach_pixel_in_lane(src_samples_per_lane, sample, x, y, z, i) {
+      foreach_pixel_in_lane(src_samples_per_lane, sample, x, y, z, i)
+      {
          color[i] = apply_blit_output_modifiers(&b, color[i], key, options->info);
       }
    }
 
    /* Initialize dst coordinates, one vector per pixel. */
-   foreach_pixel_in_lane(dst_samples_per_lane, sample, x, y, z, i) {
-      coord_dst[i] = nir_iadd(&b, base_coord_dst,
-                              nir_imm_ivec4_intN(&b, x, y, z, 0, coord_bit_size));
+   foreach_pixel_in_lane(dst_samples_per_lane, sample, x, y, z, i)
+   {
+      coord_dst[i] =
+         nir_iadd(&b, base_coord_dst, nir_imm_ivec4_intN(&b, x, y, z, 0, coord_bit_size));
       if (key->dst_is_1d)
          coord_dst[i] = nir_swizzle(&b, coord_dst[i], swizzle_xz, 4);
       if (key->dst_is_msaa) {
-         coord_dst[i] = nir_vector_insert_imm(&b, coord_dst[i],
-                                              nir_iadd_imm_nuw(&b, sample_base, sample),
-                                              num_dst_coords - 1);
+         coord_dst[i] = nir_vector_insert_imm(
+            &b, coord_dst[i], nir_iadd_imm_nuw(&b, sample_base, sample), num_dst_coords - 1);
       }
 
       if (key->format_is_96bit) {
-         global_addr_dst[i] = get_global_image2d_addr(&b, key, img_dst_global_addr, coord_dst[i],
-                                                      dst_dword_stride);
+         global_addr_dst[i] =
+            get_global_image2d_addr(&b, key, img_dst_global_addr, coord_dst[i], dst_dword_stride);
       }
    }
 
    /* Prepare the clear value for 96-bit formats. */
    if (key->is_clear && key->format_is_96bit) {
-      foreach_pixel_in_lane(1, sample, x, y, z, i) {
+      foreach_pixel_in_lane(1, sample, x, y, z, i)
+      {
          /* Select the clear value dword that belongs to this dword address. */
          nir_def *coord_x = nir_channel(&b, coord_dst[i], 0);
          color[i] = nir_vector_extract(&b, clear_value, nir_umod_imm(&b, coord_x, 3));
@@ -1106,7 +1120,8 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
          if (sample)
             nir_push_if(&b, nir_uge_imm(&b, max_sample_in_fmask, sample));
 
-         foreach_pixel_in_lane(1, _, x, y, z, i) {
+         foreach_pixel_in_lane(1, _, x, y, z, i)
+         {
             unsigned index = i * dst_samples_per_lane + sample;
 
             nir_bindless_image_store(&b, img_dst_desc, coord_dst[index],
@@ -1122,19 +1137,20 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
       for (int sample = dst_samples_per_lane - 1; sample >= 1; sample--)
          nir_pop_if(&b, NULL);
    } else {
-      foreach_pixel_in_lane(dst_samples_per_lane, sample, x, y, z, i) {
+      foreach_pixel_in_lane(dst_samples_per_lane, sample, x, y, z, i)
+      {
          if (key->format_is_96bit) {
             nir_store_global(&b, color[i], global_addr_dst[i],
                              .access = ACCESS_CAN_REORDER | ACCESS_NON_READABLE |
                                        (key->dst_non_temporal ? ACCESS_NON_TEMPORAL : 0),
                              .align_mul = 4);
          } else {
-            nir_bindless_image_store(&b, img_dst_desc, coord_dst[i],
-                                     nir_channel(&b, coord_dst[i], num_dst_coords - 1),
-                                     src_samples_per_lane > 1 ? color[i] : color[i / dst_samples_per_lane], zero_coord,
-                                     .image_dim = img_dst->type->sampler_dimensionality,
-                                     .image_array = img_dst->type->sampler_array,
-                                     .access = key->dst_non_temporal ? ACCESS_NON_TEMPORAL : 0);
+            nir_bindless_image_store(
+               &b, img_dst_desc, coord_dst[i], nir_channel(&b, coord_dst[i], num_dst_coords - 1),
+               src_samples_per_lane > 1 ? color[i] : color[i / dst_samples_per_lane], zero_coord,
+               .image_dim = img_dst->type->sampler_dimensionality,
+               .image_array = img_dst->type->sampler_array,
+               .access = key->dst_non_temporal ? ACCESS_NON_TEMPORAL : 0);
          }
       }
    }
@@ -1147,7 +1163,8 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
          assert(key->clear_sample0_only);
 
          /* Clear FMASK to 0. */
-         foreach_pixel_in_lane(1, sample, x, y, z, i) {
+         foreach_pixel_in_lane(1, sample, x, y, z, i)
+         {
             nir_bindless_image_store(&b, fmask_dst_desc, coord_dst[i], zero_coord, zero, zero_coord,
                                      .image_dim = fmask_dst->type->sampler_dimensionality,
                                      .image_array = fmask_dst->type->sampler_array,
@@ -1155,7 +1172,8 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
          }
       } else {
          /* Store FMASK that was loaded from src or identity. */
-         foreach_pixel_in_lane(1, sample, x, y, z, i) {
+         foreach_pixel_in_lane(1, sample, x, y, z, i)
+         {
             nir_def *value;
 
             /* Pack the sample indices in FMASK to get the physical encoding. */
@@ -1163,8 +1181,9 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
                value = fmask[i];
             } else if (key->log_samples == 2) {
                /* Pack from 4-bit indices to 2-bit indices. */
-               value = nir_ior(&b, nir_ior(&b, nir_ubfe_imm(&b, fmask[i], 0, 2),
-                                           nir_ishl_imm(&b, nir_ubfe_imm(&b, fmask[i], 4, 2), 2)),
+               value = nir_ior(&b,
+                               nir_ior(&b, nir_ubfe_imm(&b, fmask[i], 0, 2),
+                                       nir_ishl_imm(&b, nir_ubfe_imm(&b, fmask[i], 4, 2), 2)),
                                nir_ior(&b, nir_ishl_imm(&b, nir_ubfe_imm(&b, fmask[i], 8, 2), 4),
                                        nir_ishl_imm(&b, nir_ubfe_imm(&b, fmask[i], 12, 2), 6)));
             } else if (key->log_samples == 1) {
@@ -1191,8 +1210,7 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
 }
 
 static unsigned
-set_work_size(ac_cs_blit_dispatch *dispatch,
-              unsigned block_x, unsigned block_y, unsigned block_z,
+set_work_size(ac_cs_blit_dispatch *dispatch, unsigned block_x, unsigned block_y, unsigned block_z,
               unsigned num_invoc_x, unsigned num_invoc_y, unsigned num_invoc_z)
 {
    const unsigned block[3] = {block_x, block_y, block_z};
@@ -1211,8 +1229,8 @@ set_work_size(ac_cs_blit_dispatch *dispatch,
 static bool
 should_blit_clamp_to_edge(const ac_cs_blit_description *blit, unsigned coord_mask)
 {
-   return util_is_box_out_of_bounds(&blit->src.box, coord_mask, blit->src.width0,
-                                    blit->src.height0, blit->src.depth0, blit->src.level);
+   return util_is_box_out_of_bounds(&blit->src.box, coord_mask, blit->src.width0, blit->src.height0,
+                                    blit->src.depth0, blit->src.level);
 }
 
 /* Return a power-of-two alignment of a number. */
@@ -1224,8 +1242,8 @@ compute_alignment(unsigned x)
 
 /* Set the blit info, but change the dst box and trim the src box according to the new dst box. */
 static void
-set_trimmed_blit(const ac_cs_blit_description *old, const struct pipe_box *box,
-                 bool is_clear, ac_cs_blit_description *out)
+set_trimmed_blit(const ac_cs_blit_description *old, const struct pipe_box *box, bool is_clear,
+                 ac_cs_blit_description *out)
 {
    assert(old->dst.box.x <= box->x);
    assert(old->dst.box.y <= box->y);
@@ -1295,15 +1313,18 @@ get_derived_info(const ac_cs_blit_description *blit, ac_cs_blit_derived_info *ou
    out->is_clear = !blit->src.surf;
    out->dst_is_stencil = util_format_is_stencil_only(blit->dst.format);
    out->src_is_stencil = util_format_is_stencil_only(blit->src.format);
-   out->dst_block256B_extent =
-      out->dst_is_stencil ? blit->dst.surf->stencil_block256B_extent : blit->dst.surf->block256B_extent;
-   out->src_block256B_extent =
-      out->is_clear ? (ac_block_extent){}
-                    : out->src_is_stencil ? blit->src.surf->stencil_block256B_extent
-                                          : blit->src.surf->block256B_extent;
-   out->dst_tiling_dim = blit->dst.surf->is_linear ? 1 : out->dst_block256B_extent.depth == 1 ? 2 : 3;
-   out->src_tiling_dim =
-      out->is_clear ? 0 : blit->src.surf->is_linear ? 1 : out->src_block256B_extent.depth == 1 ? 2 : 3;
+   out->dst_block256B_extent = out->dst_is_stencil ? blit->dst.surf->stencil_block256B_extent
+                                                   : blit->dst.surf->block256B_extent;
+   out->src_block256B_extent = out->is_clear         ? (ac_block_extent){}
+                               : out->src_is_stencil ? blit->src.surf->stencil_block256B_extent
+                                                     : blit->src.surf->block256B_extent;
+   out->dst_tiling_dim = blit->dst.surf->is_linear              ? 1
+                         : out->dst_block256B_extent.depth == 1 ? 2
+                                                                : 3;
+   out->src_tiling_dim = out->is_clear                          ? 0
+                         : blit->src.surf->is_linear            ? 1
+                         : out->src_block256B_extent.depth == 1 ? 2
+                                                                : 3;
    out->dst_samples = MAX2(1, blit->dst.num_samples);
    out->src_samples = out->is_clear ? 1 : MAX2(1, blit->src.num_samples);
    out->is_resolve = !out->is_clear && out->dst_samples == 1 && out->src_samples >= 2;
@@ -1413,7 +1434,8 @@ ac_should_use_compute_blit(const ac_cs_blit_options *options, const ac_cs_blit_d
       return false;
 
    if (blit->dst.format == PIPE_FORMAT_A8R8_UNORM || /* This format fails AMD_TEST=imagecopy. */
-       /* GFX8 doesn't seem to support R4G4B4A4_UINT and R5G5B5A1_UINT. VK doesn't have these formats. */
+       /* GFX8 doesn't seem to support R4G4B4A4_UINT and R5G5B5A1_UINT. VK doesn't have these
+          formats. */
        (info->gfx_level <= GFX8 && d.max_dst_chan_size <= 6 &&
         util_format_is_pure_integer(blit->dst.format)) ||
        d.dst_samples > SI_MAX_COMPUTE_BLIT_SAMPLES ||
@@ -1433,8 +1455,7 @@ ac_should_use_compute_blit(const ac_cs_blit_options *options, const ac_cs_blit_d
             if (!(info->gfx_level == GFX6 && d.dst_bpe <= 4 && d.effective_dst_samples == 1) &&
                 !(info->gfx_level == GFX7 && d.dst_bpe == 1 && d.effective_dst_samples == 1) &&
                 !(info->gfx_level == GFX12 &&
-                  (d.dst_bpe <= 2 ||
-                   (d.dst_bpe == 4 && d.effective_dst_samples == 8) ||
+                  (d.dst_bpe <= 2 || (d.dst_bpe == 4 && d.effective_dst_samples == 8) ||
                    (d.dst_bpe == 16 && d.effective_dst_samples <= 2))))
                return false;
          }
@@ -1459,8 +1480,7 @@ ac_should_use_compute_blit(const ac_cs_blit_options *options, const ac_cs_blit_d
 
                if (d.dst_tiling_dim == 2) {
                   if (d.effective_dst_samples == 1) {
-                     if (d.dst_bpe <= 8 &&
-                         !(info->gfx_level <= GFX7 && d.dst_bpe == 1) &&
+                     if (d.dst_bpe <= 8 && !(info->gfx_level <= GFX7 && d.dst_bpe == 1) &&
                          !(info->gfx_level == GFX6 && d.dst_bpe == 2 && d.src_tiling_dim == 1) &&
                          !(info->gfx_level == GFX7 && d.dst_bpe >= 2 && d.src_tiling_dim == 1) &&
                          !((info->gfx_level == GFX8 || info->gfx_level == GFX9) && d.dst_bpe >= 2 &&
@@ -1529,22 +1549,22 @@ typedef struct {
 
 static void
 select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description *blit,
-                   const ac_cs_blit_derived_info *d, unsigned *out_bytes_per_lane, unsigned *out_wave_size,
-                   uvec3 *out_tile_size)
+                   const ac_cs_blit_derived_info *d, unsigned *out_bytes_per_lane,
+                   unsigned *out_wave_size, uvec3 *out_tile_size)
 {
    /* Determine the number of bytes that each lane stores and wave size. */
    unsigned bytes_per_lane = d->dst_bpe;
    unsigned wave_size = 64;
 
    /* This code is automatically generated by gpu-ratemeter scripts. A brute-force approach is used
-    * to find the optimal values. Finding the optimal values is important because sometimes the second
-    * best option is 10% slower.
+    * to find the optimal values. Finding the optimal values is important because sometimes the
+    * second best option is 10% slower.
     *
     * Steps for generating this code:
     * - Open "umr --gui" and set the profile_peak power profile in the Power tab.
-    * - Run gpu-ratemeter/radv_run_imgbw_sweep.py -fmask $(yes|no) $dir -llc-size=$(last level cache size).
-    *   It creates separate CSV tables for each valid bytes_per_lane and wave_size combination for
-    *   all bit depths and sample counts in a new directory.
+    * - Run gpu-ratemeter/radv_run_imgbw_sweep.py -fmask $(yes|no) $dir -llc-size=$(last level cache
+    * size). It creates separate CSV tables for each valid bytes_per_lane and wave_size combination
+    * for all bit depths and sample counts in a new directory.
     * - Run gpu-ratemeter/radv_generate_imgbw_tuning.py on that directory, which generates the 3
     *   code blocks with tables.
     */
@@ -1553,10 +1573,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
       if (d->is_resolve) {
          static const unsigned bpl[][3] = {
             /* 2, 4, 8 samples */
-            {4, 2, 1}, /* 1 bpe */
-            {4, 2, 2}, /* 2 bpe */
-            {8, 4, 4}, /* 4 bpe */
-            {8, 16, 8}, /* 8 bpe */
+            {4, 2, 1},    /* 1 bpe */
+            {4, 2, 2},    /* 2 bpe */
+            {8, 4, 4},    /* 4 bpe */
+            {8, 16, 8},   /* 8 bpe */
             {32, 16, 16}, /* 16 bpe */
          };
          static const unsigned wave_sizes[][3] = {
@@ -1573,7 +1593,7 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
       } else if (d->is_clear) {
          static const unsigned bpl[][4] = {
             /* 1, 2, 4, 8 samples */
-            {8, 8, 8, 8}, /* 1 bpe */
+            {8, 8, 8, 8},     /* 1 bpe */
             {16, 16, 16, 16}, /* 2 bpe */
             {16, 16, 32, 16}, /* 4 bpe */
             {64, 32, 32, 32}, /* 8 bpe */
@@ -1593,9 +1613,9 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
       } else {
          static const unsigned bpl[][4] = {
             /* 1, 2, 4, 8 samples */
-            {8, 8, 8, 8}, /* 1 bpe */
-            {8, 8, 8, 16}, /* 2 bpe */
-            {8, 16, 16, 32}, /* 4 bpe */
+            {8, 8, 8, 8},     /* 1 bpe */
+            {8, 8, 8, 16},    /* 2 bpe */
+            {8, 16, 16, 32},  /* 4 bpe */
             {16, 16, 32, 32}, /* 8 bpe */
             {16, 16, 32, 16}, /* 16 bpe */
          };
@@ -1616,10 +1636,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
       if (d->is_resolve) {
          static const unsigned bpl[][3] = {
             /* 2, 4, 8 samples */
-            {4, 2, 1}, /* 1 bpe */
-            {4, 4, 2}, /* 2 bpe */
-            {8, 4, 4}, /* 4 bpe */
-            {8, 8, 8}, /* 8 bpe */
+            {4, 2, 1},    /* 1 bpe */
+            {4, 4, 2},    /* 2 bpe */
+            {8, 4, 4},    /* 4 bpe */
+            {8, 8, 8},    /* 8 bpe */
             {16, 16, 16}, /* 16 bpe */
          };
          static const unsigned wave_sizes[][3] = {
@@ -1636,10 +1656,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
       } else if (d->is_clear) {
          static const unsigned bpl[][4] = {
             /* 1, 2, 4, 8 samples */
-            {8, 8, 8, 8}, /* 1 bpe */
-            {16, 16, 8, 16}, /* 2 bpe */
-            {8, 8, 32, 16}, /* 4 bpe */
-            {8, 32, 8, 64}, /* 8 bpe */
+            {8, 8, 8, 8},     /* 1 bpe */
+            {16, 16, 8, 16},  /* 2 bpe */
+            {8, 8, 32, 16},   /* 4 bpe */
+            {8, 32, 8, 64},   /* 8 bpe */
             {16, 16, 64, 32}, /* 16 bpe */
          };
          static const unsigned wave_sizes[][4] = {
@@ -1656,10 +1676,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
       } else {
          static const unsigned bpl[][4] = {
             /* 1, 2, 4, 8 samples */
-            {8, 8, 4, 8}, /* 1 bpe */
-            {8, 4, 8, 16}, /* 2 bpe */
-            {4, 8, 16, 16}, /* 4 bpe */
-            {8, 16, 16, 16}, /* 8 bpe */
+            {8, 8, 4, 8},     /* 1 bpe */
+            {8, 4, 8, 16},    /* 2 bpe */
+            {4, 8, 16, 16},   /* 4 bpe */
+            {8, 16, 16, 16},  /* 8 bpe */
             {16, 16, 16, 16}, /* 16 bpe */
          };
          static const unsigned wave_sizes[][4] = {
@@ -1687,10 +1707,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
             if (blit->src_has_non_identity_fmask) {
                static const unsigned bpl[][3] = {
                   /* 2, 4, 8 samples */
-                  {4, 4, 4}, /* 1 bpe */
-                  {4, 8, 4}, /* 2 bpe */
-                  {8, 8, 4}, /* 4 bpe */
-                  {8, 8, 8}, /* 8 bpe */
+                  {4, 4, 4},    /* 1 bpe */
+                  {4, 8, 4},    /* 2 bpe */
+                  {8, 8, 4},    /* 4 bpe */
+                  {8, 8, 8},    /* 8 bpe */
                   {16, 16, 16}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][3] = {
@@ -1707,10 +1727,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
             } else {
                static const unsigned bpl[][3] = {
                   /* 2, 4, 8 samples */
-                  {2, 4, 4}, /* 1 bpe */
-                  {4, 8, 8}, /* 2 bpe */
-                  {8, 4, 4}, /* 4 bpe */
-                  {8, 8, 8}, /* 8 bpe */
+                  {2, 4, 4},    /* 1 bpe */
+                  {4, 8, 8},    /* 2 bpe */
+                  {8, 4, 4},    /* 4 bpe */
+                  {8, 8, 8},    /* 8 bpe */
                   {16, 16, 16}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][3] = {
@@ -1729,10 +1749,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
             if (d->clear_sample0_only) {
                static const unsigned bpl[][3] = {
                   /* 2, 4, 8 samples */
-                  {2, 2, 2}, /* 1 bpe */
-                  {4, 4, 4}, /* 2 bpe */
-                  {4, 4, 4}, /* 4 bpe */
-                  {8, 8, 8}, /* 8 bpe */
+                  {2, 2, 2},    /* 1 bpe */
+                  {4, 4, 4},    /* 2 bpe */
+                  {4, 4, 4},    /* 4 bpe */
+                  {8, 8, 8},    /* 8 bpe */
                   {16, 16, 16}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][3] = {
@@ -1749,10 +1769,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
             } else {
                static const unsigned bpl[][4] = {
                   /* 1, 2, 4, 8 samples */
-                  {2, 2, 4, 8}, /* 1 bpe */
-                  {4, 8, 16, 32}, /* 2 bpe */
-                  {4, 8, 16, 32}, /* 4 bpe */
-                  {8, 16, 32, 64}, /* 8 bpe */
+                  {2, 2, 4, 8},      /* 1 bpe */
+                  {4, 8, 16, 32},    /* 2 bpe */
+                  {4, 8, 16, 32},    /* 4 bpe */
+                  {8, 16, 32, 64},   /* 8 bpe */
                   {16, 32, 64, 128}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][4] = {
@@ -1764,17 +1784,19 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
                   {64, 32, 32, 32}, /* 16 bpe */
                };
 
-               bytes_per_lane = bpl[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
-               wave_size = wave_sizes[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
+               bytes_per_lane =
+                  bpl[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
+               wave_size =
+                  wave_sizes[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
             }
          } else {
             if (blit->copy_physical_samples) {
                static const unsigned bpl[][3] = {
                   /* 2, 4, 8 samples */
-                  {8, 8, 8}, /* 1 bpe */
-                  {4, 32, 32}, /* 2 bpe */
-                  {8, 64, 64}, /* 4 bpe */
-                  {64, 128, 128}, /* 8 bpe */
+                  {8, 8, 8},       /* 1 bpe */
+                  {4, 32, 32},     /* 2 bpe */
+                  {8, 64, 64},     /* 4 bpe */
+                  {64, 128, 128},  /* 8 bpe */
                   {256, 256, 128}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][3] = {
@@ -1791,10 +1813,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
             } else {
                static const unsigned bpl[][4] = {
                   /* 1, 2, 4, 8 samples */
-                  {4, 4, 8, 16}, /* 1 bpe */
-                  {4, 8, 16, 16}, /* 2 bpe */
-                  {4, 8, 16, 32}, /* 4 bpe */
-                  {8, 16, 32, 64}, /* 8 bpe */
+                  {4, 4, 8, 16},     /* 1 bpe */
+                  {4, 8, 16, 16},    /* 2 bpe */
+                  {4, 8, 16, 32},    /* 4 bpe */
+                  {8, 16, 32, 64},   /* 8 bpe */
                   {16, 32, 64, 128}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][4] = {
@@ -1806,8 +1828,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
                   {64, 32, 64, 64}, /* 16 bpe */
                };
 
-               bytes_per_lane = bpl[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
-               wave_size = wave_sizes[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
+               bytes_per_lane =
+                  bpl[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
+               wave_size =
+                  wave_sizes[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
             }
          }
          break;
@@ -1818,10 +1842,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
             if (blit->src_has_non_identity_fmask) {
                static const unsigned bpl[][3] = {
                   /* 2, 4, 8 samples */
-                  {2, 2, 2}, /* 1 bpe */
-                  {4, 4, 4}, /* 2 bpe */
-                  {4, 4, 4}, /* 4 bpe */
-                  {8, 8, 8}, /* 8 bpe */
+                  {2, 2, 2},    /* 1 bpe */
+                  {4, 4, 4},    /* 2 bpe */
+                  {4, 4, 4},    /* 4 bpe */
+                  {8, 8, 8},    /* 8 bpe */
                   {16, 16, 16}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][3] = {
@@ -1838,10 +1862,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
             } else {
                static const unsigned bpl[][3] = {
                   /* 2, 4, 8 samples */
-                  {2, 2, 2}, /* 1 bpe */
-                  {4, 4, 2}, /* 2 bpe */
-                  {4, 4, 4}, /* 4 bpe */
-                  {8, 8, 16}, /* 8 bpe */
+                  {2, 2, 2},    /* 1 bpe */
+                  {4, 4, 2},    /* 2 bpe */
+                  {4, 4, 4},    /* 4 bpe */
+                  {8, 8, 16},   /* 8 bpe */
                   {16, 16, 16}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][3] = {
@@ -1860,10 +1884,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
             if (d->clear_sample0_only) {
                static const unsigned bpl[][3] = {
                   /* 2, 4, 8 samples */
-                  {2, 2, 2}, /* 1 bpe */
-                  {2, 2, 4}, /* 2 bpe */
-                  {4, 4, 4}, /* 4 bpe */
-                  {8, 8, 8}, /* 8 bpe */
+                  {2, 2, 2},    /* 1 bpe */
+                  {2, 2, 4},    /* 2 bpe */
+                  {4, 4, 4},    /* 4 bpe */
+                  {8, 8, 8},    /* 8 bpe */
                   {16, 16, 16}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][3] = {
@@ -1880,10 +1904,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
             } else {
                static const unsigned bpl[][4] = {
                   /* 1, 2, 4, 8 samples */
-                  {2, 4, 4, 8}, /* 1 bpe */
-                  {2, 4, 8, 32}, /* 2 bpe */
-                  {4, 8, 16, 32}, /* 4 bpe */
-                  {8, 16, 32, 64}, /* 8 bpe */
+                  {2, 4, 4, 8},      /* 1 bpe */
+                  {2, 4, 8, 32},     /* 2 bpe */
+                  {4, 8, 16, 32},    /* 4 bpe */
+                  {8, 16, 32, 64},   /* 8 bpe */
                   {16, 32, 64, 128}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][4] = {
@@ -1895,17 +1919,19 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
                   {32, 32, 32, 32}, /* 16 bpe */
                };
 
-               bytes_per_lane = bpl[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
-               wave_size = wave_sizes[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
+               bytes_per_lane =
+                  bpl[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
+               wave_size =
+                  wave_sizes[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
             }
          } else {
             if (blit->copy_physical_samples) {
                static const unsigned bpl[][3] = {
                   /* 2, 4, 8 samples */
-                  {8, 4, 8}, /* 1 bpe */
-                  {4, 16, 16}, /* 2 bpe */
-                  {32, 64, 64}, /* 4 bpe */
-                  {16, 64, 64}, /* 8 bpe */
+                  {8, 4, 8},       /* 1 bpe */
+                  {4, 16, 16},     /* 2 bpe */
+                  {32, 64, 64},    /* 4 bpe */
+                  {16, 64, 64},    /* 8 bpe */
                   {128, 128, 128}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][3] = {
@@ -1922,10 +1948,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
             } else {
                static const unsigned bpl[][4] = {
                   /* 1, 2, 4, 8 samples */
-                  {2, 4, 4, 8}, /* 1 bpe */
-                  {2, 4, 8, 16}, /* 2 bpe */
-                  {4, 8, 16, 32}, /* 4 bpe */
-                  {8, 16, 32, 64}, /* 8 bpe */
+                  {2, 4, 4, 8},      /* 1 bpe */
+                  {2, 4, 8, 16},     /* 2 bpe */
+                  {4, 8, 16, 32},    /* 4 bpe */
+                  {8, 16, 32, 64},   /* 8 bpe */
                   {16, 32, 64, 128}, /* 16 bpe */
                };
                static const unsigned wave_sizes[][4] = {
@@ -1937,8 +1963,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
                   {32, 32, 32, 32}, /* 16 bpe */
                };
 
-               bytes_per_lane = bpl[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
-               wave_size = wave_sizes[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
+               bytes_per_lane =
+                  bpl[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
+               wave_size =
+                  wave_sizes[util_logbase2(d->dst_bpe)][util_logbase2(d->effective_dst_samples)];
             }
          }
       }
@@ -1952,10 +1980,10 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
       if (info->gfx_level <= GFX7 && d->is_resolve) {
          static const unsigned resolve_bpl[][3] = {
             /* 2, 4, 8 samples */
-            {4, 4, 2}, /* 1 bpe */
-            {8, 8, 4}, /* 2 bpe */
-            {8, 8, 8}, /* 4 bpe */
-            {8, 8, 8}, /* 8 bpe */
+            {4, 4, 2},    /* 1 bpe */
+            {8, 8, 4},    /* 2 bpe */
+            {8, 8, 8},    /* 4 bpe */
+            {8, 8, 8},    /* 8 bpe */
             {16, 16, 16}, /* 16 bpe */
          };
 
@@ -2076,8 +2104,7 @@ select_blit_tuning(const struct radeon_info *info, const ac_cs_blit_description 
  * compute dispatches.
  */
 void
-ac_prepare_compute_blit(const ac_cs_blit_options *options,
-                        const ac_cs_blit_description *blit,
+ac_prepare_compute_blit(const ac_cs_blit_options *options, const ac_cs_blit_description *blit,
                         ac_cs_blit_dispatches *out)
 {
    const struct radeon_info *info = options->info;
@@ -2106,9 +2133,11 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
    /* Get env var overrides. */
    const unsigned bytes_per_lane_override = debug_get_num_option("AC_CS_BLIT_BPL", 0);
 
-   if (bytes_per_lane_override && debug_get_num_option("AC_CS_BLIT_BPL_BPE", d.dst_bpe) == d.dst_bpe) {
-      bytes_per_lane = MAX2(bytes_per_lane_override,
-                            d.dst_bpe * (info->compiler_info.has_fmask ? d.effective_dst_samples : 1));
+   if (bytes_per_lane_override &&
+       debug_get_num_option("AC_CS_BLIT_BPL_BPE", d.dst_bpe) == d.dst_bpe) {
+      bytes_per_lane =
+         MAX2(bytes_per_lane_override,
+              d.dst_bpe * (info->compiler_info.has_fmask ? d.effective_dst_samples : 1));
    }
 
    wave_size = debug_get_num_option("AC_CS_BLIT_WAVE_SIZE", wave_size);
@@ -2135,8 +2164,7 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
    assert(bytes_per_lane * num_lanes_divide_samples >= dst_pixel_size);
 
    /* Determine the tile shape of each lane. */
-   unsigned num_pixels =
-      num_lanes_divide_samples > 1 ? 1 : bytes_per_lane / dst_pixel_size;
+   unsigned num_pixels = num_lanes_divide_samples > 1 ? 1 : bytes_per_lane / dst_pixel_size;
    uvec3 lane_tile = (uvec3){1, 1, 1};
    uvec3 remaining = tile_size;
 
@@ -2216,13 +2244,9 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
     * then blit the unaligned sides separately. This splits the blit into up to 7 blits for 3D,
     * and 5 blits for 2D.
     */
-   if (!d.is_scaled &&
-       (blit->dst.box.x % lane_tile.x ||
-        blit->dst.box.y % lane_tile.y ||
-        blit->dst.box.z % lane_tile.z ||
-        width % lane_tile.x ||
-        height % lane_tile.y ||
-        depth % lane_tile.z)) {
+   if (!d.is_scaled && (blit->dst.box.x % lane_tile.x || blit->dst.box.y % lane_tile.y ||
+                        blit->dst.box.z % lane_tile.z || width % lane_tile.x ||
+                        height % lane_tile.y || depth % lane_tile.z)) {
       struct pipe_box middle;
 
       /* Cut off unaligned regions on the sides of the box. */
@@ -2244,21 +2268,21 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
        * This was fine-tuned for Navi31, and might be suboptimal on different generations.
        */
       /* TODO: Retune this with RADV to improve perf of partial/unaligned ops. */
-      bool slow = (d.dst_tiling_dim == 1 && d.src_tiling_dim == 1 &&
-                   blit->dst.box.depth > 1) ||
-                  (d.dst_tiling_dim == 3 &&
-                   ((d.dst_bpe == 8 && d.is_clear) ||
-                    (d.dst_bpe == 4 && d.src_tiling_dim == 1))) ||
-                  (d.dst_tiling_dim != 3 &&
-                   ((d.dst_bpe == 4 && d.dst_tiling_dim == 1 && d.src_tiling_dim == 1) ||
-                    (d.dst_bpe == 8 && !d.is_clear && (d.dst_tiling_dim == 1) != (d.src_tiling_dim == 1)) ||
-                    (d.is_resolve && d.dst_bpe == 4 && d.src_samples == 4) ||
-                    (d.is_resolve && d.dst_bpe == 8 && d.src_samples == 2)));
+      bool slow =
+         (d.dst_tiling_dim == 1 && d.src_tiling_dim == 1 && blit->dst.box.depth > 1) ||
+         (d.dst_tiling_dim == 3 &&
+          ((d.dst_bpe == 8 && d.is_clear) || (d.dst_bpe == 4 && d.src_tiling_dim == 1))) ||
+         (d.dst_tiling_dim != 3 &&
+          ((d.dst_bpe == 4 && d.dst_tiling_dim == 1 && d.src_tiling_dim == 1) ||
+           (d.dst_bpe == 8 && !d.is_clear && (d.dst_tiling_dim == 1) != (d.src_tiling_dim == 1)) ||
+           (d.is_resolve && d.dst_bpe == 4 && d.src_samples == 4) ||
+           (d.is_resolve && d.dst_bpe == 8 && d.src_samples == 2)));
 
       /* Only use this if the middle blit is large enough. */
       if (!slow && middle.width > 0 && middle.height > 0 && middle.depth > 0 &&
-          (uint64_t)middle.width * middle.height * middle.depth * d.dst_bpe * d.effective_dst_samples >
-          128 * 1024) {
+          (uint64_t)middle.width * middle.height * middle.depth * d.dst_bpe *
+                d.effective_dst_samples >
+             128 * 1024) {
          /* Compute the size of unaligned regions on all sides of the box. */
          struct pipe_box top, left, right, bottom, front, back;
 
@@ -2306,14 +2330,10 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
                    boxes[j].width > 0 && boxes[j].height > 0 && boxes[j].depth > 0) {
                   if (u_box_test_intersection_3d(&boxes[i], &boxes[j])) {
                      printf("\b   (%u, %u, %u) -> (%u, %u, %u) | (%u, %u, %u) -> (%u, %u, %u)\n",
-                            boxes[i].x, boxes[i].y, boxes[i].z,
-                            boxes[i].x + boxes[i].width - 1,
-                            boxes[i].y + boxes[i].height - 1,
-                            boxes[i].z + boxes[i].depth - 1,
-                            boxes[j].x, boxes[j].y, boxes[j].z,
-                            boxes[j].x + boxes[j].width,
-                            boxes[j].y + boxes[j].height,
-                            boxes[j].z + boxes[j].depth);
+                            boxes[i].x, boxes[i].y, boxes[i].z, boxes[i].x + boxes[i].width - 1,
+                            boxes[i].y + boxes[i].height - 1, boxes[i].z + boxes[i].depth - 1,
+                            boxes[j].x, boxes[j].y, boxes[j].z, boxes[j].x + boxes[j].width,
+                            boxes[j].y + boxes[j].height, boxes[j].z + boxes[j].depth);
                      assert(0);
                   }
                }
@@ -2503,12 +2523,14 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
    unsigned index = out->num_dispatches++;
    assert(index < ARRAY_SIZE(out->dispatches));
    ac_cs_blit_dispatch *dispatch = &out->dispatches[index];
-   unsigned num_wg_dim = set_work_size(dispatch, wg_dim.x, wg_dim.y, wg_dim.z, width, height, depth);
+   unsigned num_wg_dim =
+      set_work_size(dispatch, wg_dim.x, wg_dim.y, wg_dim.z, width, height, depth);
 
    const unsigned dst_dword_stride =
       ac_surface_get_plane_stride(options->info->gfx_level, blit->dst.surf, 0, 0) / 4;
    const unsigned src_dword_stride =
-      d.is_clear ? 0 : ac_surface_get_plane_stride(options->info->gfx_level, blit->src.surf, 0, 0) / 4;
+      d.is_clear ? 0
+                 : ac_surface_get_plane_stride(options->info->gfx_level, blit->src.surf, 0, 0) / 4;
 
    /* Get the shader key. */
    ac_cs_blit_key key;
@@ -2521,9 +2543,9 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
    key.wg_dim = num_wg_dim;
    key.has_start_xyz = start_x || start_y || start_z;
    key.format_is_96bit = blit->format_is_96bit;
-   key.addr_math_64bit = key.format_is_96bit &&
-                         ((uint64_t)blit->dst.box.y + blit->dst.box.height) *
-                         dst_dword_stride * 4 > UINT32_MAX;
+   key.addr_math_64bit =
+      key.format_is_96bit &&
+      ((uint64_t)blit->dst.box.y + blit->dst.box.height) * dst_dword_stride * 4 > UINT32_MAX;
    key.log_num_lanes_divide_samples = util_logbase2(num_lanes_divide_samples);
    key.log_lane_width = util_logbase2(lane_tile.x);
    key.log_lane_height = util_logbase2(lane_tile.y);
@@ -2533,28 +2555,33 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
    key.dst_has_z = blit->dst.dim == 3 || blit->dst.is_array;
    key.dst_store_fmask = blit->dst_store_fmask;
    key.copy_physical_samples = blit->copy_physical_samples;
-   key.dst_is_rgb5 = d.max_dst_chan_size <= 6 &&
-                     !util_format_is_pure_integer(blit->dst.format);
-   key.dst_non_temporal = debug_get_bool_option("AC_CS_BLIT_DST_NON_TEMPORAL", blit->dst_non_temporal);
-   key.last_dst_channel = key.format_is_96bit ? 0 : util_format_get_last_component(blit->dst.format);
+   key.dst_is_rgb5 = d.max_dst_chan_size <= 6 && !util_format_is_pure_integer(blit->dst.format);
+   key.dst_non_temporal =
+      debug_get_bool_option("AC_CS_BLIT_DST_NON_TEMPORAL", blit->dst_non_temporal);
+   key.last_dst_channel =
+      key.format_is_96bit ? 0 : util_format_get_last_component(blit->dst.format);
 
    bool has_d16 = info->gfx_level >= GFX8 && !key.dst_is_rgb5;
 
    if (d.is_clear) {
       assert(d.effective_dst_samples <= 8);
       key.log_samples = util_logbase2(d.effective_dst_samples);
-      key.a16 = !key.format_is_96bit && info->gfx_level >= GFX9 && util_is_box_sint16(&blit->dst.box);
-      key.d16 = has_d16 &&
-                d.max_dst_chan_size <= (util_format_is_float(blit->dst.format) ||
-                                      util_format_is_pure_integer(blit->dst.format) ? 16 : 11);
+      key.a16 =
+         !key.format_is_96bit && info->gfx_level >= GFX9 && util_is_box_sint16(&blit->dst.box);
+      key.d16 =
+         has_d16 && d.max_dst_chan_size <= (util_format_is_float(blit->dst.format) ||
+                                                  util_format_is_pure_integer(blit->dst.format)
+                                               ? 16
+                                               : 11);
       key.clear_sample0_only = d.clear_sample0_only;
    } else {
       /* src.box.height is clamped to 0 because it's negative and src.box.y contains the upper
        * bound when the Y axis is flipped.
        */
-      key.addr_math_64bit |= key.format_is_96bit &&
-                             ((uint64_t)blit->src.box.y + MAX2(blit->src.box.height, 0)) *
-                             src_dword_stride * 4 > UINT32_MAX;
+      key.addr_math_64bit |=
+         key.format_is_96bit &&
+         ((uint64_t)blit->src.box.y + MAX2(blit->src.box.height, 0)) * src_dword_stride * 4 >
+            UINT32_MAX;
       key.src_is_sampler = blit->src_is_sampler;
       key.src_is_1d = blit->src.dim == 1;
       key.src_is_msaa = d.src_samples > 1;
@@ -2563,7 +2590,8 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
       key.resolve_mode = d.resolve_mode;
       unsigned num_samples = MAX2(d.src_samples, d.dst_samples);
       assert(num_samples <= 8);
-      key.log_samples = d.resolve_mode == AC_NIR_RESOLVE_SAMPLE_ZERO ? 0 : util_logbase2(num_samples);
+      key.log_samples =
+         d.resolve_mode == AC_NIR_RESOLVE_SAMPLE_ZERO ? 0 : util_logbase2(num_samples);
       key.num_scaled_coords = d.is_scaled ? blit->src.dim : 0;
       key.x_clamp_to_edge = should_blit_clamp_to_edge(blit, BITFIELD_BIT(0));
       key.y_clamp_to_edge = should_blit_clamp_to_edge(blit, BITFIELD_BIT(1));
@@ -2572,14 +2600,15 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
       key.flip_y = !d.is_scaled && blit->src.box.height < 0;
       key.flip_z = !d.is_scaled && blit->src.box.depth < 0;
       assert(blit->src.box.depth > 0 || key.flip_z || key.num_scaled_coords == 3);
-      key.sint_to_uint = util_format_is_pure_sint(blit->src.format) &&
-                         util_format_is_pure_uint(blit->dst.format);
-      key.uint_to_sint = util_format_is_pure_uint(blit->src.format) &&
-                         util_format_is_pure_sint(blit->dst.format);
+      key.sint_to_uint =
+         util_format_is_pure_sint(blit->src.format) && util_format_is_pure_uint(blit->dst.format);
+      key.uint_to_sint =
+         util_format_is_pure_uint(blit->src.format) && util_format_is_pure_sint(blit->dst.format);
       key.dst_is_srgb = util_format_is_srgb(blit->dst.format);
-      key.last_src_channel = key.format_is_96bit ? 0 :
-                                 MIN2(util_format_get_last_component(blit->src.format),
-                                      key.last_dst_channel);
+      key.last_src_channel =
+         key.format_is_96bit
+            ? 0
+            : MIN2(util_format_get_last_component(blit->src.format), key.last_dst_channel);
       key.use_integer_one = util_format_is_pure_integer(blit->dst.format) &&
                             key.last_src_channel < key.last_dst_channel &&
                             key.last_dst_channel == 3;
@@ -2593,13 +2622,14 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
                 /* Blitting FP16 using D16 has precision issues. Resolving has precision
                  * issues all the way down to R11G11B10_FLOAT. */
                 MIN2(d.max_dst_chan_size, d.max_src_chan_size) <=
-                (util_format_is_pure_integer(blit->dst.format) ?
-                    (key.sint_to_uint || key.uint_to_sint ? 10 : 16) :
-                    (d.is_resolve ? 10 : 11));
-      key.force_f2f16_rtz = blit->force_f2f16_rtz && !key.dst_is_rgb5 &&
-                            ((d.max_dst_chan_size <= 10 && (util_format_is_unorm(blit->dst.format) ||
-                                                            util_format_is_snorm(blit->dst.format))) ||
-                             (d.max_dst_chan_size <= 16 && util_format_is_float(blit->dst.format)));
+                   (util_format_is_pure_integer(blit->dst.format)
+                       ? (key.sint_to_uint || key.uint_to_sint ? 10 : 16)
+                       : (d.is_resolve ? 10 : 11));
+      key.force_f2f16_rtz =
+         blit->force_f2f16_rtz && !key.dst_is_rgb5 &&
+         ((d.max_dst_chan_size <= 10 &&
+           (util_format_is_unorm(blit->dst.format) || util_format_is_snorm(blit->dst.format))) ||
+          (d.max_dst_chan_size <= 16 && util_format_is_float(blit->dst.format)));
    }
 
    dispatch->shader_key = key;
@@ -2632,11 +2662,12 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
       assert(blit->dst.box.z == 0);
       assert(blit->src.box.z == 0);
 
-      dispatch->user_data[num++] = (dst_dword_stride & 0x3ffff) |
-                                   ((start_x & 0x3f) << 18) | ((start_y & 0x3f) << 24);
-      dispatch->user_data[num++] = (blit->dst.box.x & 0x3ffff) |
-                                   ((log_wg_dim_x & 0xf) << 18) | ((log_wg_dim_y & 0xf) << 22);
-      dispatch->user_data[num++] = (blit->src.box.y & 0xffff) | (((uint32_t)blit->dst.box.y & 0xffff) << 16);
+      dispatch->user_data[num++] =
+         (dst_dword_stride & 0x3ffff) | ((start_x & 0x3f) << 18) | ((start_y & 0x3f) << 24);
+      dispatch->user_data[num++] =
+         (blit->dst.box.x & 0x3ffff) | ((log_wg_dim_x & 0xf) << 18) | ((log_wg_dim_y & 0xf) << 22);
+      dispatch->user_data[num++] =
+         (blit->src.box.y & 0xffff) | (((uint32_t)blit->dst.box.y & 0xffff) << 16);
 
       if (!d.is_clear) {
          dispatch->user_data[num++] = blit->src.box.x;
@@ -2646,20 +2677,25 @@ ac_prepare_compute_blit(const ac_cs_blit_options *options,
          num += 3;
       }
    } else {
-      dispatch->user_data[num++] = (start_x & 0x3f) | ((start_y & 0x3f) << 6) | ((start_z & 0x3f) << 12) |
-                                   ((log_wg_dim_x & 0xf) << 18) | ((log_wg_dim_y & 0xf) << 22) |
-                                   ((log_wg_dim_z & 0xf) << 26);
-      dispatch->user_data[num++] = (blit->dst.box.x & 0xffff) | ((uint32_t)(blit->dst.box.y & 0xffff) << 16);
+      dispatch->user_data[num++] = (start_x & 0x3f) | ((start_y & 0x3f) << 6) |
+                                   ((start_z & 0x3f) << 12) | ((log_wg_dim_x & 0xf) << 18) |
+                                   ((log_wg_dim_y & 0xf) << 22) | ((log_wg_dim_z & 0xf) << 26);
+      dispatch->user_data[num++] =
+         (blit->dst.box.x & 0xffff) | ((uint32_t)(blit->dst.box.y & 0xffff) << 16);
 
       if (key.dst_has_z || key.src_has_z)
-         dispatch->user_data[num++] = (blit->dst.box.z & 0xffff) | ((uint32_t)(blit->src.box.z & 0xffff) << 16);
+         dispatch->user_data[num++] =
+            (blit->dst.box.z & 0xffff) | ((uint32_t)(blit->src.box.z & 0xffff) << 16);
 
       if (!d.is_clear) {
-         dispatch->user_data[num++] = (blit->src.box.x & 0xffff) | ((uint32_t)(blit->src.box.y & 0xffff) << 16);
+         dispatch->user_data[num++] =
+            (blit->src.box.x & 0xffff) | ((uint32_t)(blit->src.box.y & 0xffff) << 16);
 
          if (key.num_scaled_coords) {
-            const float src_dim[3] = {blit->src.box.width, blit->src.box.height, blit->src.box.depth};
-            const float dst_dim[3] = {blit->dst.box.width, blit->dst.box.height, blit->dst.box.depth};
+            const float src_dim[3] = {blit->src.box.width, blit->src.box.height,
+                                      blit->src.box.depth};
+            const float dst_dim[3] = {blit->dst.box.width, blit->dst.box.height,
+                                      blit->dst.box.depth};
 
             /* Set src coordinate scaling factors. */
             for (unsigned i = 0; i < key.num_scaled_coords; i++)

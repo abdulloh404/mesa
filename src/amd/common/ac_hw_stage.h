@@ -46,8 +46,7 @@
  * -------------------------------|---------------|----
  *
  */
-enum ac_hw_stage
-{
+enum ac_hw_stage {
    /* GFX6-8 only, merged into HS on GFX9+:
     *    - vertex shader (when tess is used)
     */

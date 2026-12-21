@@ -19,9 +19,10 @@
 #include "ac_barrier.h"
 
 void
-radv_cs_emit_write_event_eop(struct radv_cmd_stream *cs, enum amd_gfx_level gfx_level, unsigned event,
-                             unsigned event_flags, unsigned dst_sel, unsigned int_sel, unsigned data_sel, uint64_t va,
-                             uint32_t new_fence, uint64_t eop_bug_va)
+radv_cs_emit_write_event_eop(struct radv_cmd_stream *cs, enum amd_gfx_level gfx_level,
+                             unsigned event, unsigned event_flags, unsigned dst_sel,
+                             unsigned int_sel, unsigned data_sel, uint64_t va, uint32_t new_fence,
+                             uint64_t eop_bug_va)
 {
    assert(cs->hw_ip == AMD_IP_GFX || cs->hw_ip == AMD_IP_COMPUTE);
 
@@ -31,15 +32,15 @@ radv_cs_emit_write_event_eop(struct radv_cmd_stream *cs, enum amd_gfx_level gfx_
     */
    const uint64_t tmp_eop_bug_va = gfx_level >= GFX9 ? eop_bug_va : va;
 
-   ac_emit_cp_release_mem(cs->b, gfx_level, cs->hw_ip, event, event_flags, dst_sel, int_sel, data_sel, va, new_fence,
-                          tmp_eop_bug_va);
+   ac_emit_cp_release_mem(cs->b, gfx_level, cs->hw_ip, event, event_flags, dst_sel, int_sel,
+                          data_sel, va, new_fence, tmp_eop_bug_va);
 }
 
 void
-radv_cs_emit_cache_flush(struct radeon_winsys *ws, struct radv_cmd_stream *cs, enum amd_gfx_level gfx_level,
-                         uint32_t *flush_cnt, uint64_t flush_va, enum ac_barrier_flags flush_bits,
-                         enum ac_rgp_flush_bits *rgp_flush_bits, enum ac_pws_acquire_point pws_acquire_point,
-                         uint64_t eop_bug_va)
+radv_cs_emit_cache_flush(struct radeon_winsys *ws, struct radv_cmd_stream *cs,
+                         enum amd_gfx_level gfx_level, uint32_t *flush_cnt, uint64_t flush_va,
+                         enum ac_barrier_flags flush_bits, enum ac_rgp_flush_bits *rgp_flush_bits,
+                         enum ac_pws_acquire_point pws_acquire_point, uint64_t eop_bug_va)
 {
    struct ac_barrier_state barrier = {
       .flags = flush_bits,
@@ -55,7 +56,8 @@ radv_cs_emit_cache_flush(struct radeon_winsys *ws, struct radv_cmd_stream *cs, e
 }
 
 void
-radv_init_cmd_stream(const struct radv_device *device, struct radv_cmd_stream *cs, const enum amd_ip_type ip_type)
+radv_init_cmd_stream(const struct radv_device *device, struct radv_cmd_stream *cs,
+                     const enum amd_ip_type ip_type)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
@@ -66,8 +68,8 @@ radv_init_cmd_stream(const struct radv_device *device, struct radv_cmd_stream *c
 }
 
 VkResult
-radv_create_cmd_stream(const struct radv_device *device, const enum amd_ip_type ip_type, const bool is_secondary,
-                       struct radv_cmd_stream **cs_out)
+radv_create_cmd_stream(const struct radv_device *device, const enum amd_ip_type ip_type,
+                       const bool is_secondary, struct radv_cmd_stream **cs_out)
 {
    struct radeon_winsys *ws = device->ws;
    struct radv_cmd_stream *cs;

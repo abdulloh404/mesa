@@ -19,9 +19,11 @@ struct radv_compute_pipeline {
 
 RADV_DECL_PIPELINE_DOWNCAST(compute, RADV_PIPELINE_COMPUTE)
 
-void radv_destroy_compute_pipeline(struct radv_device *device, struct radv_compute_pipeline *pipeline);
+void radv_destroy_compute_pipeline(struct radv_device *device,
+                                   struct radv_compute_pipeline *pipeline);
 
-void radv_compute_pipeline_hash(const struct radv_device *device, const VkComputePipelineCreateInfo *pCreateInfo,
+void radv_compute_pipeline_hash(const struct radv_device *device,
+                                const VkComputePipelineCreateInfo *pCreateInfo,
                                 unsigned char *hash);
 
 #endif /* RADV_PIPELINE_COMPUTE_H */

@@ -39,8 +39,8 @@ radv_test::create_device()
       .pApplicationInfo = &app_info,
    };
 
-   result = ((PFN_vkCreateInstance)vk_icdGetInstanceProcAddr(NULL, "vkCreateInstance"))(&instance_create_info, NULL,
-                                                                                        &instance);
+   result = ((PFN_vkCreateInstance)vk_icdGetInstanceProcAddr(NULL, "vkCreateInstance"))(
+      &instance_create_info, NULL, &instance);
    assert(result == VK_SUCCESS);
 
 #define ITEM(n) n = (PFN_vk##n)vk_icdGetInstanceProcAddr(instance, "vk" #n);
@@ -82,7 +82,8 @@ radv_test::get_physical_device_properties2(VkPhysicalDeviceProperties2 *pdev_pro
 }
 
 void
-radv_test::get_physical_device_format_properties2(VkFormat format, VkFormatProperties2 *format_props)
+radv_test::get_physical_device_format_properties2(VkFormat format,
+                                                  VkFormatProperties2 *format_props)
 {
    GetPhysicalDeviceFormatProperties2(physical_device, format, format_props);
 }
@@ -97,10 +98,12 @@ radv_test::is_dedicated_sparse_queue_enabled()
    if (num_queue_family_props > 0) {
       VkQueueFamilyProperties2 *queue_family_props = NULL;
 
-      queue_family_props = (VkQueueFamilyProperties2 *)calloc(num_queue_family_props, sizeof(*queue_family_props));
+      queue_family_props =
+         (VkQueueFamilyProperties2 *)calloc(num_queue_family_props, sizeof(*queue_family_props));
       assert(queue_family_props);
 
-      GetPhysicalDeviceQueueFamilyProperties2(physical_device, &num_queue_family_props, queue_family_props);
+      GetPhysicalDeviceQueueFamilyProperties2(physical_device, &num_queue_family_props,
+                                              queue_family_props);
 
       for (uint32_t i = 0; i < num_queue_family_props; i++) {
          VkQueueFamilyProperties2 *queue_family_prop = &queue_family_props[i];
@@ -115,7 +118,8 @@ radv_test::is_dedicated_sparse_queue_enabled()
 }
 
 void
-radv_test::create_compute_pipeline(uint32_t code_size, const uint32_t *code, VkPipelineCreateFlags flags)
+radv_test::create_compute_pipeline(uint32_t code_size, const uint32_t *code,
+                                   VkPipelineCreateFlags flags)
 {
    VkResult result;
 
@@ -150,7 +154,8 @@ radv_test::create_compute_pipeline(uint32_t code_size, const uint32_t *code, VkP
       .layout = pipeline_layout,
    };
 
-   result = CreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeline_create_info, NULL, &pipeline);
+   result =
+      CreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeline_create_info, NULL, &pipeline);
    assert(result == VK_SUCCESS);
 
    DestroyShaderModule(device, shader_module, NULL);
@@ -175,7 +180,8 @@ radv_test::get_pipeline_hash(VkShaderStageFlags stage)
       .pipeline = pipeline,
    };
 
-   result = GetPipelineExecutablePropertiesKHR(device, &pipeline_info, &executable_count, executables);
+   result =
+      GetPipelineExecutablePropertiesKHR(device, &pipeline_info, &executable_count, executables);
    assert(result == VK_SUCCESS);
 
    uint32_t executable = 0;
@@ -205,8 +211,8 @@ radv_test::get_pipeline_hash(VkShaderStageFlags stage)
 }
 
 void
-radv_test::get_pipeline_key(uint32_t code_size, const uint32_t *code, VkPipelineBinaryKeyKHR *pipeline_key,
-                            VkPipelineCreateFlags flags)
+radv_test::get_pipeline_key(uint32_t code_size, const uint32_t *code,
+                            VkPipelineBinaryKeyKHR *pipeline_key, VkPipelineCreateFlags flags)
 {
    VkResult result;
 

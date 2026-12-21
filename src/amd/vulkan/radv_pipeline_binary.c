@@ -21,8 +21,8 @@
 #include "vk_pipeline.h"
 
 static VkResult
-radv_get_pipeline_key(struct radv_device *device, const VkPipelineCreateInfoKHR *pPipelineCreateInfo,
-                      unsigned char *key)
+radv_get_pipeline_key(struct radv_device *device,
+                      const VkPipelineCreateInfoKHR *pPipelineCreateInfo, unsigned char *key)
 {
    VkResult result = VK_SUCCESS;
 
@@ -81,7 +81,8 @@ radv_GetPipelineKeyKHR(VkDevice _device, const VkPipelineCreateInfoKHR *pPipelin
    if (!pPipelineCreateInfo) {
       struct mesa_blake3 ctx;
 
-      static_assert(sizeof(blake3_hash) <= sizeof(pPipelineKey->key), "mismatch pipeline binary key size");
+      static_assert(sizeof(blake3_hash) <= sizeof(pPipelineKey->key),
+                    "mismatch pipeline binary key size");
 
       _mesa_blake3_init(&ctx);
       _mesa_blake3_update(&ctx, pdev->cache_uuid, sizeof(pdev->cache_uuid));
@@ -103,13 +104,14 @@ radv_GetPipelineKeyKHR(VkDevice _device, const VkPipelineCreateInfoKHR *pPipelin
 }
 
 static VkResult
-radv_create_pipeline_binary(struct radv_device *device, const VkAllocationCallbacks *pAllocator, const blake3_hash key,
-                            const void *data, size_t data_size, struct radv_pipeline_binary **pipeline_binary_out)
+radv_create_pipeline_binary(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
+                            const blake3_hash key, const void *data, size_t data_size,
+                            struct radv_pipeline_binary **pipeline_binary_out)
 {
    struct radv_pipeline_binary *pipeline_binary;
 
-   pipeline_binary =
-      vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*pipeline_binary), 8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+   pipeline_binary = vk_zalloc2(&device->vk.alloc, pAllocator, sizeof(*pipeline_binary), 8,
+                                VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
    if (pipeline_binary == NULL)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
@@ -125,9 +127,12 @@ radv_create_pipeline_binary(struct radv_device *device, const VkAllocationCallba
 }
 
 static VkResult
-radv_create_pipeline_binary_from_data(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
-                                      const VkPipelineBinaryDataKHR *pData, const VkPipelineBinaryKeyKHR *pKey,
-                                      struct util_dynarray *pipeline_binaries, uint32_t *num_binaries)
+radv_create_pipeline_binary_from_data(struct radv_device *device,
+                                      const VkAllocationCallbacks *pAllocator,
+                                      const VkPipelineBinaryDataKHR *pData,
+                                      const VkPipelineBinaryKeyKHR *pKey,
+                                      struct util_dynarray *pipeline_binaries,
+                                      uint32_t *num_binaries)
 {
    struct radv_pipeline_binary *pipeline_binary;
    VkResult result;
@@ -144,7 +149,8 @@ radv_create_pipeline_binary_from_data(struct radv_device *device, const VkAlloca
 
    memcpy(data, pData->pData, pData->dataSize);
 
-   result = radv_create_pipeline_binary(device, pAllocator, pKey->key, data, pData->dataSize, &pipeline_binary);
+   result = radv_create_pipeline_binary(device, pAllocator, pKey->key, data, pData->dataSize,
+                                        &pipeline_binary);
    if (result != VK_SUCCESS) {
       free(data);
       return result;
@@ -155,8 +161,10 @@ radv_create_pipeline_binary_from_data(struct radv_device *device, const VkAlloca
 }
 
 VkResult
-radv_create_pipeline_binary_from_shader(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
-                                        struct radv_shader *shader, struct util_dynarray *pipeline_binaries,
+radv_create_pipeline_binary_from_shader(struct radv_device *device,
+                                        const VkAllocationCallbacks *pAllocator,
+                                        struct radv_shader *shader,
+                                        struct util_dynarray *pipeline_binaries,
                                         uint32_t *num_binaries)
 {
    struct radv_pipeline_binary *pipeline_binary;
@@ -174,7 +182,8 @@ radv_create_pipeline_binary_from_shader(struct radv_device *device, const VkAllo
    radv_shader_serialize(shader, &blob);
    blob_finish_get_buffer(&blob, &data, &data_size);
 
-   result = radv_create_pipeline_binary(device, pAllocator, shader->hash, data, data_size, &pipeline_binary);
+   result = radv_create_pipeline_binary(device, pAllocator, shader->hash, data, data_size,
+                                        &pipeline_binary);
    if (result != VK_SUCCESS) {
       free(data);
       return result;
@@ -185,12 +194,12 @@ radv_create_pipeline_binary_from_shader(struct radv_device *device, const VkAllo
 }
 
 VkResult
-radv_create_pipeline_binary_from_rt_shader(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
-                                           struct radv_shader *shader, bool is_traversal_shader,
-                                           const uint8_t stage_blake3[BLAKE3_KEY_LEN],
-                                           const struct radv_ray_tracing_stage_info *rt_stage_info, uint32_t stack_size,
-                                           struct vk_pipeline_cache_object *nir,
-                                           struct util_dynarray *pipeline_binaries, uint32_t *num_binaries)
+radv_create_pipeline_binary_from_rt_shader(
+   struct radv_device *device, const VkAllocationCallbacks *pAllocator, struct radv_shader *shader,
+   bool is_traversal_shader, const uint8_t stage_blake3[BLAKE3_KEY_LEN],
+   const struct radv_ray_tracing_stage_info *rt_stage_info, uint32_t stack_size,
+   struct vk_pipeline_cache_object *nir, struct util_dynarray *pipeline_binaries,
+   uint32_t *num_binaries)
 {
    struct radv_pipeline_binary *pipeline_binary;
    struct mesa_blake3 ctx;
@@ -228,7 +237,8 @@ radv_create_pipeline_binary_from_rt_shader(struct radv_device *device, const VkA
       blob_overwrite_uint32(&blob, shader_size_offset, blob.size - shader_size_offset - 4);
    }
    if (header.has_nir) {
-      struct vk_raw_data_cache_object *nir_object = container_of(nir, struct vk_raw_data_cache_object, base);
+      struct vk_raw_data_cache_object *nir_object =
+         container_of(nir, struct vk_raw_data_cache_object, base);
       blob_write_uint32(&blob, nir_object->data_size);
       blob_write_bytes(&blob, nir_object->data, nir_object->data_size);
    }
@@ -245,8 +255,10 @@ radv_create_pipeline_binary_from_rt_shader(struct radv_device *device, const VkA
 }
 
 static VkResult
-radv_create_pipeline_binary_from_pipeline(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
-                                          struct radv_pipeline *pipeline, struct util_dynarray *pipeline_binaries,
+radv_create_pipeline_binary_from_pipeline(struct radv_device *device,
+                                          const VkAllocationCallbacks *pAllocator,
+                                          struct radv_pipeline *pipeline,
+                                          struct util_dynarray *pipeline_binaries,
                                           uint32_t *num_binaries)
 {
    VkResult result = VK_SUCCESS;
@@ -257,18 +269,19 @@ radv_create_pipeline_binary_from_pipeline(struct radv_device *device, const VkAl
       for (uint32_t i = 0; i < rt_pipeline->non_imported_stage_count; i++) {
          struct radv_ray_tracing_stage *rt_stage = &rt_pipeline->stages[i];
 
-         result = radv_create_pipeline_binary_from_rt_shader(device, pAllocator, rt_stage->shader, false,
-                                                             rt_stage->blake3, &rt_stage->info, rt_stage->stack_size,
-                                                             rt_stage->nir, pipeline_binaries, num_binaries);
+         result = radv_create_pipeline_binary_from_rt_shader(
+            device, pAllocator, rt_stage->shader, false, rt_stage->blake3, &rt_stage->info,
+            rt_stage->stack_size, rt_stage->nir, pipeline_binaries, num_binaries);
          if (result != VK_SUCCESS)
             return result;
       }
 
-      struct radv_shader *traversal_shader = rt_pipeline->base.base.shaders[MESA_SHADER_INTERSECTION];
+      struct radv_shader *traversal_shader =
+         rt_pipeline->base.base.shaders[MESA_SHADER_INTERSECTION];
       if (traversal_shader) {
-         result = radv_create_pipeline_binary_from_rt_shader(device, pAllocator, traversal_shader, true,
-                                                             traversal_shader->hash, NULL, 0, NULL, pipeline_binaries,
-                                                             num_binaries);
+         result = radv_create_pipeline_binary_from_rt_shader(device, pAllocator, traversal_shader,
+                                                             true, traversal_shader->hash, NULL, 0,
+                                                             NULL, pipeline_binaries, num_binaries);
          if (result != VK_SUCCESS)
             return result;
       }
@@ -277,15 +290,15 @@ radv_create_pipeline_binary_from_pipeline(struct radv_device *device, const VkAl
          if (!pipeline->shaders[i])
             continue;
 
-         result = radv_create_pipeline_binary_from_shader(device, pAllocator, pipeline->shaders[i], pipeline_binaries,
-                                                          num_binaries);
+         result = radv_create_pipeline_binary_from_shader(device, pAllocator, pipeline->shaders[i],
+                                                          pipeline_binaries, num_binaries);
          if (result != VK_SUCCESS)
             return result;
       }
 
       if (pipeline->gs_copy_shader) {
-         result = radv_create_pipeline_binary_from_shader(device, pAllocator, pipeline->gs_copy_shader,
-                                                          pipeline_binaries, num_binaries);
+         result = radv_create_pipeline_binary_from_shader(
+            device, pAllocator, pipeline->gs_copy_shader, pipeline_binaries, num_binaries);
          if (result != VK_SUCCESS)
             return result;
       }
@@ -295,9 +308,11 @@ radv_create_pipeline_binary_from_pipeline(struct radv_device *device, const VkAl
 }
 
 static VkResult
-radv_create_pipeline_binary_from_cache(struct radv_device *device, const VkAllocationCallbacks *pAllocator,
+radv_create_pipeline_binary_from_cache(struct radv_device *device,
+                                       const VkAllocationCallbacks *pAllocator,
                                        const VkPipelineCreateInfoKHR *pPipelineCreateInfo,
-                                       struct util_dynarray *pipeline_binaries, uint32_t *num_binaries)
+                                       struct util_dynarray *pipeline_binaries,
+                                       uint32_t *num_binaries)
 {
    unsigned char key[BLAKE3_KEY_LEN];
    bool found_in_internal_cache;
@@ -309,8 +324,8 @@ radv_create_pipeline_binary_from_cache(struct radv_device *device, const VkAlloc
    if (result != VK_SUCCESS)
       return result;
 
-   result = radv_pipeline_cache_get_binaries(device, pAllocator, key, pipeline_binaries, num_binaries,
-                                             &found_in_internal_cache);
+   result = radv_pipeline_cache_get_binaries(device, pAllocator, key, pipeline_binaries,
+                                             num_binaries, &found_in_internal_cache);
    if (result != VK_SUCCESS)
       return result;
 
@@ -318,9 +333,10 @@ radv_create_pipeline_binary_from_cache(struct radv_device *device, const VkAlloc
 }
 
 static VkResult
-radv_create_pipeline_binaries(struct radv_device *device, const VkPipelineBinaryCreateInfoKHR *pCreateInfo,
-                              const VkAllocationCallbacks *pAllocator, struct util_dynarray *pipeline_binaries,
-                              uint32_t *num_binaries)
+radv_create_pipeline_binaries(struct radv_device *device,
+                              const VkPipelineBinaryCreateInfoKHR *pCreateInfo,
+                              const VkAllocationCallbacks *pAllocator,
+                              struct util_dynarray *pipeline_binaries, uint32_t *num_binaries)
 {
    VkResult result = VK_SUCCESS;
 
@@ -331,18 +347,19 @@ radv_create_pipeline_binaries(struct radv_device *device, const VkPipelineBinary
          const VkPipelineBinaryDataKHR *pData = &pKeysAndDataInfo->pPipelineBinaryData[i];
          const VkPipelineBinaryKeyKHR *pKey = &pKeysAndDataInfo->pPipelineBinaryKeys[i];
 
-         result =
-            radv_create_pipeline_binary_from_data(device, pAllocator, pData, pKey, pipeline_binaries, num_binaries);
+         result = radv_create_pipeline_binary_from_data(device, pAllocator, pData, pKey,
+                                                        pipeline_binaries, num_binaries);
          if (result != VK_SUCCESS)
             return result;
       }
    } else if (pCreateInfo->pipeline) {
       VK_FROM_HANDLE(radv_pipeline, pipeline, pCreateInfo->pipeline);
 
-      result = radv_create_pipeline_binary_from_pipeline(device, pAllocator, pipeline, pipeline_binaries, num_binaries);
+      result = radv_create_pipeline_binary_from_pipeline(device, pAllocator, pipeline,
+                                                         pipeline_binaries, num_binaries);
    } else {
-      result = radv_create_pipeline_binary_from_cache(device, pAllocator, pCreateInfo->pPipelineCreateInfo,
-                                                      pipeline_binaries, num_binaries);
+      result = radv_create_pipeline_binary_from_cache(
+         device, pAllocator, pCreateInfo->pPipelineCreateInfo, pipeline_binaries, num_binaries);
    }
 
    return result;
@@ -363,14 +380,16 @@ radv_destroy_pipeline_binary(struct radv_device *device, const VkAllocationCallb
 
 VKAPI_ATTR VkResult VKAPI_CALL
 radv_CreatePipelineBinariesKHR(VkDevice _device, const VkPipelineBinaryCreateInfoKHR *pCreateInfo,
-                               const VkAllocationCallbacks *pAllocator, VkPipelineBinaryHandlesInfoKHR *pBinaries)
+                               const VkAllocationCallbacks *pAllocator,
+                               VkPipelineBinaryHandlesInfoKHR *pBinaries)
 {
    VK_FROM_HANDLE(radv_device, device, _device);
    struct util_dynarray pipeline_binaries;
    VkResult result;
 
    if (!pBinaries->pPipelineBinaries) {
-      result = radv_create_pipeline_binaries(device, pCreateInfo, pAllocator, NULL, &pBinaries->pipelineBinaryCount);
+      result = radv_create_pipeline_binaries(device, pCreateInfo, pAllocator, NULL,
+                                             &pBinaries->pipelineBinaryCount);
       return result;
    }
 
@@ -380,7 +399,8 @@ radv_CreatePipelineBinariesKHR(VkDevice _device, const VkPipelineBinaryCreateInf
    pipeline_binaries = UTIL_DYNARRAY_INIT;
 
    /* Get all pipeline binaries from the pCreateInfo first to simplify the creation. */
-   result = radv_create_pipeline_binaries(device, pCreateInfo, pAllocator, &pipeline_binaries, NULL);
+   result =
+      radv_create_pipeline_binaries(device, pCreateInfo, pAllocator, &pipeline_binaries, NULL);
    if (result != VK_SUCCESS) {
       util_dynarray_foreach (&pipeline_binaries, struct radv_pipeline_binary *, pipeline_binary)
          radv_destroy_pipeline_binary(device, pAllocator, *pipeline_binary);
@@ -388,7 +408,8 @@ radv_CreatePipelineBinariesKHR(VkDevice _device, const VkPipelineBinaryCreateInf
       return result;
    }
 
-   const uint32_t num_binaries = util_dynarray_num_elements(&pipeline_binaries, struct radv_pipeline_binary *);
+   const uint32_t num_binaries =
+      util_dynarray_num_elements(&pipeline_binaries, struct radv_pipeline_binary *);
 
    for (uint32_t i = 0; i < num_binaries; i++) {
       struct radv_pipeline_binary **pipeline_binary =
@@ -421,8 +442,8 @@ radv_DestroyPipelineBinaryKHR(VkDevice _device, VkPipelineBinaryKHR pipelineBina
 
 VKAPI_ATTR VkResult VKAPI_CALL
 radv_GetPipelineBinaryDataKHR(VkDevice _device, const VkPipelineBinaryDataInfoKHR *pInfo,
-                              VkPipelineBinaryKeyKHR *pPipelineBinaryKey, size_t *pPipelineBinaryDataSize,
-                              void *pPipelineBinaryData)
+                              VkPipelineBinaryKeyKHR *pPipelineBinaryKey,
+                              size_t *pPipelineBinaryDataSize, void *pPipelineBinaryData)
 {
    VK_FROM_HANDLE(radv_pipeline_binary, pipeline_binary, pInfo->pipelineBinary);
    const size_t size = pipeline_binary->size;
@@ -447,7 +468,8 @@ radv_GetPipelineBinaryDataKHR(VkDevice _device, const VkPipelineBinaryDataInfoKH
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
-radv_ReleaseCapturedPipelineDataKHR(VkDevice _device, const VkReleaseCapturedPipelineDataInfoKHR *pInfo,
+radv_ReleaseCapturedPipelineDataKHR(VkDevice _device,
+                                    const VkReleaseCapturedPipelineDataInfoKHR *pInfo,
                                     const VkAllocationCallbacks *pAllocator)
 {
    /* no-op */

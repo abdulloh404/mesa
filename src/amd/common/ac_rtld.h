@@ -85,8 +85,7 @@ bool ac_rtld_get_section_by_name(struct ac_rtld_binary *binary, const char *name
                                  size_t *nbytes);
 
 bool ac_rtld_read_config(const struct ac_compiler_info *compiler_info,
-                         struct ac_rtld_binary *binary,
-                         struct ac_shader_config *config);
+                         struct ac_rtld_binary *binary, struct ac_shader_config *config);
 
 struct ac_rtld_upload_info {
    struct ac_rtld_binary *binary;

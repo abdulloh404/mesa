@@ -14,8 +14,7 @@ struct ac_reg_range {
    unsigned size;
 };
 
-enum ac_reg_range_type
-{
+enum ac_reg_range_type {
    SI_REG_RANGE_UCONFIG,
    SI_REG_RANGE_CONTEXT,
    SI_REG_RANGE_SH,
@@ -36,11 +35,9 @@ void ac_build_load_reg(const struct radeon_info *info, struct ac_pm4_state *pm4,
                        enum ac_reg_range_type type, uint64_t gpu_address);
 
 struct ac_pm4_state *ac_create_shadowing_ib_preamble(const struct radeon_info *info,
-                                                     uint64_t gpu_address,
-                                                     bool dpbb_allowed);
+                                                     uint64_t gpu_address, bool dpbb_allowed);
 #ifdef __cplusplus
 }
 #endif
-
 
 #endif

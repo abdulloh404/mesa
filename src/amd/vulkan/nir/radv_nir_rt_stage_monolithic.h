@@ -11,7 +11,8 @@
 
 #include "radv_pipeline_rt.h"
 
-void radv_nir_lower_rt_abi_monolithic(nir_shader *shader, const struct radv_compiler_info *compiler_info,
+void radv_nir_lower_rt_abi_monolithic(nir_shader *shader,
+                                      const struct radv_compiler_info *compiler_info,
                                       struct radv_ray_tracing_pipeline *pipeline);
 void radv_nir_lower_rt_io_monolithic(nir_shader *shader);
 

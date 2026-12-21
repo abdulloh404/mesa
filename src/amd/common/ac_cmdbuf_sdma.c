@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "ac_cmdbuf.h"
 #include "ac_cmdbuf_sdma.h"
+#include "ac_cmdbuf.h"
 #include "ac_formats.h"
 #include "ac_surface.h"
 #include "sid.h"
@@ -93,7 +93,8 @@ ac_sdma_max_img_extent(const enum sdma_version ver)
 void
 ac_emit_sdma_nop(struct ac_cmdbuf *cs)
 {
-   /* SDMA NOP acts as a fence command and causes the SDMA engine to wait for pending copy operations. */
+   /* SDMA NOP acts as a fence command and causes the SDMA engine to wait for pending copy
+    * operations. */
    ac_cmdbuf_begin(cs);
    ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_NOP, 0, 0));
    ac_cmdbuf_end();
@@ -108,15 +109,15 @@ ac_emit_sdma_write_timestamp(struct ac_cmdbuf *cs, enum sdma_version sdma_ip_ver
 
    ac_cmdbuf_begin(cs);
    ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_TIMESTAMP, SDMA_TS_SUB_OPCODE_GET_GLOBAL_TIMESTAMP, 0) |
-                  SDMA_5_2_TIMESTAMP_CPV(cpv) | SDMA_5_2_TIMESTAMP_CP(cp) | SDMA_7_0_TIMESTAMP_MALL_POLICY(mp));
+                  SDMA_5_2_TIMESTAMP_CPV(cpv) | SDMA_5_2_TIMESTAMP_CP(cp) |
+                  SDMA_7_0_TIMESTAMP_MALL_POLICY(mp));
    ac_cmdbuf_emit(va);
    ac_cmdbuf_emit(va >> 32);
    ac_cmdbuf_end();
 }
 
 void
-ac_emit_sdma_fence(struct ac_cmdbuf *const cs,
-                   const enum sdma_version sdma_ip_version,
+ac_emit_sdma_fence(struct ac_cmdbuf *const cs, const enum sdma_version sdma_ip_version,
                    const uint64_t va, const uint32_t fence)
 {
    const bool cpv = ac_sdma_5_2_uses_cpv(sdma_ip_version);
@@ -132,8 +133,8 @@ ac_emit_sdma_fence(struct ac_cmdbuf *const cs,
    if (sdma_ip_version >= SDMA_2_4 && sdma_ip_version <= SDMA_3_1)
       ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_NOP, 0, 0));
 
-   ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_FENCE, 0, SDMA_FENCE_MTYPE_UC) |
-                  SDMA_5_2_FENCE_CPV(cpv) | SDMA_5_2_FENCE_CP(cp) | SDMA_7_0_FENCE_MALL_POLICY(mp));
+   ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_FENCE, 0, SDMA_FENCE_MTYPE_UC) | SDMA_5_2_FENCE_CPV(cpv) |
+                  SDMA_5_2_FENCE_CP(cp) | SDMA_7_0_FENCE_MALL_POLICY(mp));
    ac_cmdbuf_emit(va);
    ac_cmdbuf_emit(va >> 32);
    ac_cmdbuf_emit(fence);
@@ -142,10 +143,8 @@ ac_emit_sdma_fence(struct ac_cmdbuf *const cs,
 }
 
 void
-ac_emit_sdma_wait_mem(struct ac_cmdbuf *const cs,
-                      const enum sdma_version sdma_ip_version,
-                      const uint32_t op, const uint64_t va,
-                      const uint32_t ref, const uint32_t mask)
+ac_emit_sdma_wait_mem(struct ac_cmdbuf *const cs, const enum sdma_version sdma_ip_version,
+                      const uint32_t op, const uint64_t va, const uint32_t ref, const uint32_t mask)
 {
    const bool cpv = ac_sdma_5_2_uses_cpv(sdma_ip_version);
    const uint32_t cp = ac_sdma_5_2_get_cache_policy_rd(sdma_ip_version);
@@ -161,7 +160,8 @@ ac_emit_sdma_wait_mem(struct ac_cmdbuf *const cs,
       ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_NOP, 0, 0));
 
    ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_POLL_REGMEM, 0, 0) | op << 28 | SDMA_POLL_MEM |
-                  SDMA_5_2_POLL_REGMEM_CPV(cpv) | SDMA_5_2_POLL_REGMEM_CP(cp) | SDMA_7_0_POLL_REGMEM_MALL_POLICY(mp));
+                  SDMA_5_2_POLL_REGMEM_CPV(cpv) | SDMA_5_2_POLL_REGMEM_CP(cp) |
+                  SDMA_7_0_POLL_REGMEM_MALL_POLICY(mp));
    ac_cmdbuf_emit(va);
    ac_cmdbuf_emit(va >> 32);
    ac_cmdbuf_emit(ref);
@@ -172,7 +172,8 @@ ac_emit_sdma_wait_mem(struct ac_cmdbuf *const cs,
 }
 
 void
-ac_emit_sdma_write_data_head(struct ac_cmdbuf *cs, enum sdma_version ver, uint64_t va, uint32_t count)
+ac_emit_sdma_write_data_head(struct ac_cmdbuf *cs, enum sdma_version ver, uint64_t va,
+                             uint32_t count)
 {
    const bool cpv = ac_sdma_5_2_uses_cpv(ver);
    const uint32_t cp = ac_sdma_5_2_get_cache_policy_wr(ver);
@@ -184,15 +185,16 @@ ac_emit_sdma_write_data_head(struct ac_cmdbuf *cs, enum sdma_version ver, uint64
    ac_cmdbuf_emit(va);
    ac_cmdbuf_emit(va >> 32);
    if (ver >= SDMA_4_0)
-      ac_cmdbuf_emit((count - 1) | SDMA_5_2_WRITE_LINEAR_CP(cp) | SDMA_7_0_WRITE_LINEAR_MALL_POLICY(mp));
+      ac_cmdbuf_emit((count - 1) | SDMA_5_2_WRITE_LINEAR_CP(cp) |
+                     SDMA_7_0_WRITE_LINEAR_MALL_POLICY(mp));
    else
       ac_cmdbuf_emit(count);
    ac_cmdbuf_end();
 }
 
 uint64_t
-ac_emit_sdma_constant_fill(struct ac_cmdbuf *cs, enum sdma_version sdma_ip_version,
-                           uint64_t va, uint64_t size, uint32_t value)
+ac_emit_sdma_constant_fill(struct ac_cmdbuf *cs, enum sdma_version sdma_ip_version, uint64_t va,
+                           uint64_t size, uint32_t value)
 {
    const uint32_t fill_size = 2; /* This means that count is in DWORDS. */
 
@@ -210,7 +212,8 @@ ac_emit_sdma_constant_fill(struct ac_cmdbuf *cs, enum sdma_version sdma_ip_versi
    ac_cmdbuf_emit(va >> 32);
    ac_cmdbuf_emit(value);
    if (sdma_ip_version >= SDMA_4_0)
-      ac_cmdbuf_emit(bytes_written - 1); /* Must be programmed in bytes, even if the fill is done in dwords. */
+      ac_cmdbuf_emit(bytes_written -
+                     1); /* Must be programmed in bytes, even if the fill is done in dwords. */
    else
       ac_cmdbuf_emit(bytes_written);
    ac_cmdbuf_end();
@@ -219,9 +222,8 @@ ac_emit_sdma_constant_fill(struct ac_cmdbuf *cs, enum sdma_version sdma_ip_versi
 }
 
 uint64_t
-ac_emit_sdma_copy_linear(struct ac_cmdbuf *cs, enum sdma_version sdma_ip_version,
-                         uint64_t src_va, uint64_t dst_va, uint64_t size,
-                         bool tmz)
+ac_emit_sdma_copy_linear(struct ac_cmdbuf *cs, enum sdma_version sdma_ip_version, uint64_t src_va,
+                         uint64_t dst_va, uint64_t size, bool tmz)
 {
    const unsigned max_size_per_packet =
       sdma_ip_version >= SDMA_5_2 ? SDMA_5_2_COPY_MAX_BYTES : SDMA_2_0_COPY_MAX_BYTES;
@@ -278,8 +280,8 @@ ac_emit_sdma_copy_linear(struct ac_cmdbuf *cs, enum sdma_version sdma_ip_version
 }
 
 static void
-ac_sdma_check_pitches(enum sdma_version sdma_ip_version, uint32_t pitch,
-                      uint32_t slice_pitch, uint32_t bpp, bool uses_depth)
+ac_sdma_check_pitches(enum sdma_version sdma_ip_version, uint32_t pitch, uint32_t slice_pitch,
+                      uint32_t bpp, bool uses_depth)
 {
    ASSERTED const uint32_t pitch_alignment = MAX2(1, 4 / bpp);
    assert(pitch);
@@ -297,8 +299,7 @@ ac_sdma_check_pitches(enum sdma_version sdma_ip_version, uint32_t pitch,
 
 void
 ac_emit_sdma_copy_linear_sub_window(struct ac_cmdbuf *cs, enum sdma_version sdma_ip_version,
-                                    const struct ac_sdma_surf *src,
-                                    const struct ac_sdma_surf *dst,
+                                    const struct ac_sdma_surf *src, const struct ac_sdma_surf *dst,
                                     uint32_t width, uint32_t height, uint32_t depth)
 {
    assert(width <= ac_sdma_max_img_extent(sdma_ip_version));
@@ -350,8 +351,7 @@ ac_emit_sdma_copy_linear_sub_window(struct ac_cmdbuf *cs, enum sdma_version sdma
 }
 
 static uint32_t
-ac_sdma_get_tiled_header_dword(enum sdma_version sdma_ip_version,
-                               const struct ac_sdma_surf *tiled)
+ac_sdma_get_tiled_header_dword(enum sdma_version sdma_ip_version, const struct ac_sdma_surf *tiled)
 {
    if (sdma_ip_version >= SDMA_5_0) {
       return 0;
@@ -382,8 +382,7 @@ ac_sdma_get_tiled_resource_dim_gfx9(enum sdma_version sdma_ip_version,
 }
 
 static uint32_t
-ac_sdma_get_tiled_info_dword(const struct radeon_info *info,
-                             const struct ac_sdma_surf *tiled)
+ac_sdma_get_tiled_info_dword(const struct radeon_info *info, const struct ac_sdma_surf *tiled)
 {
    const uint32_t mip_max = MAX2(tiled->num_levels, 1);
    const uint32_t mip_id = tiled->first_level;
@@ -391,12 +390,10 @@ ac_sdma_get_tiled_info_dword(const struct radeon_info *info,
    uint32_t info_dword = 0;
 
    if (info->sdma_ip_version >= SDMA_4_0) {
-      const uint32_t swizzle_mode =
-         tiled->is_stencil ? tiled->surf->u.gfx9.zs.stencil_swizzle_mode
-                           : tiled->surf->u.gfx9.swizzle_mode;
+      const uint32_t swizzle_mode = tiled->is_stencil ? tiled->surf->u.gfx9.zs.stencil_swizzle_mode
+                                                      : tiled->surf->u.gfx9.swizzle_mode;
       const uint16_t epitch =
-         tiled->is_stencil ? tiled->surf->u.gfx9.zs.stencil_epitch
-                           : tiled->surf->u.gfx9.epitch;
+         tiled->is_stencil ? tiled->surf->u.gfx9.zs.stencil_epitch : tiled->surf->u.gfx9.epitch;
       const unsigned hw_swizzle_mode =
          info->gfx_level >= GFX13 ? gfx13_hw_swizzle_mode[swizzle_mode] : swizzle_mode;
       const enum gfx9_resource_type dimension =
@@ -413,19 +410,18 @@ ac_sdma_get_tiled_info_dword(const struct radeon_info *info,
          return info_dword | dimension << 9 | epitch << 16;
       }
    } else {
-      const uint32_t tile_index = ac_surface_get_legacy_tiling_index(tiled->surf, tiled->first_level, tiled->is_stencil);
+      const uint32_t tile_index =
+         ac_surface_get_legacy_tiling_index(tiled->surf, tiled->first_level, tiled->is_stencil);
       const uint32_t macro_tile_index = tiled->surf->u.legacy.macro_tile_index;
       const uint32_t tile_mode = info->si_tile_mode_array[tile_index];
       const uint32_t macro_tile_mode =
          G_009910_ARRAY_MODE(tile_mode) >= V_009910_ARRAY_2D_TILED_THIN1
             ? info->cik_macrotile_mode_array[macro_tile_index]
             : 0;
-      const uint32_t tile_split_bytes =
-         tiled->is_stencil ? tiled->surf->u.legacy.stencil_tile_split
-                           : tiled->surf->u.legacy.tile_split;
+      const uint32_t tile_split_bytes = tiled->is_stencil ? tiled->surf->u.legacy.stencil_tile_split
+                                                          : tiled->surf->u.legacy.tile_split;
 
-      return element_size |
-             (G_009910_ARRAY_MODE(tile_mode) << 3) |
+      return element_size | (G_009910_ARRAY_MODE(tile_mode) << 3) |
              (G_009910_MICRO_TILE_MODE_NEW(tile_mode) << 8) |
              (util_logbase2(tile_split_bytes / 64) << 11) |
              (G_009990_BANK_WIDTH(macro_tile_mode) << 15) |
@@ -437,8 +433,7 @@ ac_sdma_get_tiled_info_dword(const struct radeon_info *info,
 }
 
 static uint32_t
-ac_sdma7_get_metadata_config(const struct radeon_info *info,
-                             const struct ac_sdma_surf *src,
+ac_sdma7_get_metadata_config(const struct radeon_info *info, const struct ac_sdma_surf *src,
                              const struct ac_sdma_surf *dst)
 {
    uint32_t meta_config = 0;
@@ -453,19 +448,16 @@ ac_sdma7_get_metadata_config(const struct radeon_info *info,
       const uint32_t dcc_max_compressed_block_size =
          dst->surf->u.gfx9.color.dcc.max_compressed_block_size;
 
-      meta_config |= SDMA_7_0_DCC_DATA_FORMAT(data_format) |
-                     SDMA_7_0_DCC_NUM_TYPE(number_type) |
+      meta_config |= SDMA_7_0_DCC_DATA_FORMAT(data_format) | SDMA_7_0_DCC_NUM_TYPE(number_type) |
                      SDMA_7_0_DCC_MAX_COM(dcc_max_compressed_block_size) |
-                     SDMA_7_0_DCC_MAX_UCOM(1) |
-                     SDMA_7_0_DCC_WRITE_CM(1);
+                     SDMA_7_0_DCC_MAX_UCOM(1) | SDMA_7_0_DCC_WRITE_CM(1);
    }
 
    return meta_config;
 }
 
 static uint32_t
-ac_sdma5_get_metadata_config(const struct radeon_info *info,
-                             const struct ac_sdma_surf *tiled,
+ac_sdma5_get_metadata_config(const struct radeon_info *info, const struct ac_sdma_surf *tiled,
                              bool detile, bool tmz)
 {
    const uint32_t data_format = ac_get_cb_format(info->gfx_level, tiled->format);
@@ -473,19 +465,15 @@ ac_sdma5_get_metadata_config(const struct radeon_info *info,
    const bool alpha_is_on_msb = ac_alpha_is_on_msb(info, tiled->format);
    const uint32_t dcc_max_compressed_block_size =
       tiled->surf->u.gfx9.color.dcc.max_compressed_block_size;
-   const bool dcc_pipe_aligned = tiled->htile_enabled ||
-                                 tiled->surf->u.gfx9.color.dcc.pipe_aligned;
+   const bool dcc_pipe_aligned = tiled->htile_enabled || tiled->surf->u.gfx9.color.dcc.pipe_aligned;
    const bool dcc_write_compress = !detile && !tiled->htile_enabled;
 
-   return SDMA_5_0_DCC_DATA_FORMAT(data_format) |
-          SDMA_5_0_DCC_ALPHA_IS_ON_MSB(alpha_is_on_msb) |
-          SDMA_5_0_DCC_NUM_TYPE(number_type) |
-          SDMA_5_0_DCC_SURF_TYPE(tiled->surf_type) |
+   return SDMA_5_0_DCC_DATA_FORMAT(data_format) | SDMA_5_0_DCC_ALPHA_IS_ON_MSB(alpha_is_on_msb) |
+          SDMA_5_0_DCC_NUM_TYPE(number_type) | SDMA_5_0_DCC_SURF_TYPE(tiled->surf_type) |
           SDMA_5_0_DCC_MAX_COM(dcc_max_compressed_block_size) |
           SDMA_5_0_DCC_PIPE_ALIGNED(dcc_pipe_aligned) |
           SDMA_5_0_DCC_MAX_UCOM(V_028C78_MAX_BLOCK_SIZE_256B) |
-          SDMA_5_0_DCC_WRITE_COMPRESS(dcc_write_compress) |
-          SDMA_5_0_DCC_TMZ(tmz);
+          SDMA_5_0_DCC_WRITE_COMPRESS(dcc_write_compress) | SDMA_5_0_DCC_TMZ(tmz);
 }
 
 /**
@@ -519,22 +507,18 @@ ac_sdma2_get_slice_pitch_in_tile_max(const struct ac_sdma_surf *tiled)
 void
 ac_emit_sdma_copy_tiled_sub_window(struct ac_cmdbuf *cs, const struct radeon_info *info,
                                    const struct ac_sdma_surf *linear,
-                                   const struct ac_sdma_surf *tiled,
-                                   bool detile, uint32_t width, uint32_t height,
-                                   uint32_t depth, bool tmz)
+                                   const struct ac_sdma_surf *tiled, bool detile, uint32_t width,
+                                   uint32_t height, uint32_t depth, bool tmz)
 {
    const enum sdma_version sdma_ip_version = info->sdma_ip_version;
 
    assert(width <= ac_sdma_max_img_extent(sdma_ip_version));
    assert(height <= ac_sdma_max_img_extent(sdma_ip_version));
 
-   const uint32_t header_dword =
-      ac_sdma_get_tiled_header_dword(sdma_ip_version, tiled);
-   const uint32_t info_dword =
-      ac_sdma_get_tiled_info_dword(info, tiled);
-   const bool dcc =
-      sdma_ip_version >= SDMA_7_0 ? (linear->is_compressed || tiled->is_compressed)
-                                        : tiled->is_compressed;
+   const uint32_t header_dword = ac_sdma_get_tiled_header_dword(sdma_ip_version, tiled);
+   const uint32_t info_dword = ac_sdma_get_tiled_info_dword(info, tiled);
+   const bool dcc = sdma_ip_version >= SDMA_7_0 ? (linear->is_compressed || tiled->is_compressed)
+                                                : tiled->is_compressed;
    const bool cpv = ac_sdma_5_2_uses_cpv(info->sdma_ip_version);
    uint32_t rd_cp = ac_sdma_5_2_get_cache_policy_rd(info->sdma_ip_version);
    uint32_t wr_cp = ac_sdma_5_2_get_cache_policy_wr(info->sdma_ip_version);
@@ -560,15 +544,15 @@ ac_emit_sdma_copy_tiled_sub_window(struct ac_cmdbuf *cs, const struct radeon_inf
    /* Sanity checks. */
    const bool uses_depth = linear->offset.z != 0 || tiled->offset.z != 0 || depth != 1;
    assert(util_is_power_of_two_nonzero(tiled->bpp));
-   ac_sdma_check_pitches(sdma_ip_version, linear->pitch, linear->slice_pitch,
-                         tiled->bpp, uses_depth);
+   ac_sdma_check_pitches(sdma_ip_version, linear->pitch, linear->slice_pitch, tiled->bpp,
+                         uses_depth);
    if (!info->sdma_supports_compression)
       assert(!tiled->is_compressed);
 
    ac_cmdbuf_begin(cs);
-   ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_COPY, SDMA_COPY_SUB_OPCODE_TILED_SUB_WINDOW, (tmz ? 4 : 0)) |
-                  dcc << 19 | detile << 31 | header_dword |
-                  SDMA_5_2_COPY_TILED_SUB_WINDOW_CPV(cpv));
+   ac_cmdbuf_emit(
+      SDMA_PACKET(SDMA_OPCODE_COPY, SDMA_COPY_SUB_OPCODE_TILED_SUB_WINDOW, (tmz ? 4 : 0)) |
+      dcc << 19 | detile << 31 | header_dword | SDMA_5_2_COPY_TILED_SUB_WINDOW_CPV(cpv));
    ac_cmdbuf_emit(tiled->va);
    ac_cmdbuf_emit(tiled->va >> 32);
    ac_cmdbuf_emit(tiled->offset.x | tiled->offset.y << 16);
@@ -587,8 +571,7 @@ ac_emit_sdma_copy_tiled_sub_window(struct ac_cmdbuf *cs, const struct radeon_inf
    ac_cmdbuf_emit(linear->slice_pitch - 1);
    if (sdma_ip_version >= SDMA_2_4) {
       ac_cmdbuf_emit((width - 1) | (height - 1) << 16);
-      ac_cmdbuf_emit((depth - 1) |
-                     SDMA_5_2_COPY_TILED_SUB_WINDOW_TILED_CP(tiled_cp) |
+      ac_cmdbuf_emit((depth - 1) | SDMA_5_2_COPY_TILED_SUB_WINDOW_TILED_CP(tiled_cp) |
                      SDMA_5_2_COPY_TILED_SUB_WINDOW_LINEAR_CP(linear_cp) |
                      SDMA_7_0_COPY_TILED_SUB_WINDOW_TILED_MALL_POLICY(mall_policy) |
                      SDMA_7_0_COPY_TILED_SUB_WINDOW_LINEAR_MALL_POLICY(mall_policy));
@@ -618,8 +601,7 @@ ac_emit_sdma_copy_tiled_sub_window(struct ac_cmdbuf *cs, const struct radeon_inf
 
 void
 ac_emit_sdma_copy_t2t_sub_window(struct ac_cmdbuf *cs, const struct radeon_info *info,
-                                 const struct ac_sdma_surf *src,
-                                 const struct ac_sdma_surf *dst,
+                                 const struct ac_sdma_surf *src, const struct ac_sdma_surf *dst,
                                  uint32_t width, uint32_t height, uint32_t depth)
 {
    const enum sdma_version sdma_ip_version = info->sdma_ip_version;
@@ -627,8 +609,7 @@ ac_emit_sdma_copy_t2t_sub_window(struct ac_cmdbuf *cs, const struct radeon_info 
    assert(width <= ac_sdma_max_img_extent(sdma_ip_version));
    assert(height <= ac_sdma_max_img_extent(sdma_ip_version));
 
-   const uint32_t src_header_dword =
-      ac_sdma_get_tiled_header_dword(sdma_ip_version, src);
+   const uint32_t src_header_dword = ac_sdma_get_tiled_header_dword(sdma_ip_version, src);
    const uint32_t src_info_dword = ac_sdma_get_tiled_info_dword(info, src);
    const uint32_t dst_info_dword = ac_sdma_get_tiled_info_dword(info, dst);
 
@@ -706,8 +687,7 @@ ac_emit_sdma_copy_t2t_sub_window(struct ac_cmdbuf *cs, const struct radeon_info 
       ac_cmdbuf_emit(width | height << 16);
 
    if (sdma_ip_version >= SDMA_2_4)
-      ac_cmdbuf_emit((depth - 1) |
-                     SDMA_5_2_COPY_T2T_SUB_WINDOW_SRC_CP(src_cp) |
+      ac_cmdbuf_emit((depth - 1) | SDMA_5_2_COPY_T2T_SUB_WINDOW_SRC_CP(src_cp) |
                      SDMA_5_2_COPY_T2T_SUB_WINDOW_DST_CP(dst_cp) |
                      SDMA_7_0_COPY_T2T_SUB_WINDOW_SRC_MALL_POLICY(mp) |
                      SDMA_7_0_COPY_T2T_SUB_WINDOW_DST_MALL_POLICY(mp));
@@ -721,16 +701,14 @@ ac_emit_sdma_copy_t2t_sub_window(struct ac_cmdbuf *cs, const struct radeon_info 
          ac_cmdbuf_emit(meta_config);
       } else {
          if (dst->is_compressed) {
-            const uint32_t dst_meta_config =
-               ac_sdma5_get_metadata_config(info, dst, false, false);
+            const uint32_t dst_meta_config = ac_sdma5_get_metadata_config(info, dst, false, false);
 
             ac_cmdbuf_emit(dst->meta_va);
             ac_cmdbuf_emit(dst->meta_va >> 32);
             ac_cmdbuf_emit(dst_meta_config);
          } else {
             assert(src->is_compressed);
-            const uint32_t src_meta_config =
-               ac_sdma5_get_metadata_config(info, src, true, false);
+            const uint32_t src_meta_config = ac_sdma5_get_metadata_config(info, src, true, false);
 
             ac_cmdbuf_emit(src->meta_va);
             ac_cmdbuf_emit(src->meta_va >> 32);
@@ -745,10 +723,8 @@ ac_emit_sdma_copy_t2t_sub_window(struct ac_cmdbuf *cs, const struct radeon_info 
 static bool
 ac_sdma_check_t2t_alignment(const struct radeon_info *const info,
                             const struct ac_sdma_surf *const src,
-                            const struct ac_sdma_surf *const dst,
-                            const uint32_t width,
-                            const uint32_t height,
-                            const uint32_t depth)
+                            const struct ac_sdma_surf *const dst, const uint32_t width,
+                            const uint32_t height, const uint32_t depth)
 {
    const enum sdma_version ver = info->sdma_ip_version;
    const unsigned log2bpp = util_logbase2(src->bpp);
@@ -757,8 +733,8 @@ ac_sdma_check_t2t_alignment(const struct radeon_info *const info,
    uint32_t z_alignment = 1;
 
    if (ver >= SDMA_4_0) {
-      const ac_block_extent *blk = src->is_stencil ? &src->surf->stencil_block256B_extent
-                                                   : &src->surf->block256B_extent;
+      const ac_block_extent *blk =
+         src->is_stencil ? &src->surf->stencil_block256B_extent : &src->surf->block256B_extent;
 
       if (ver < SDMA_5_0 && blk->depth > 1) {
          const uint32_t *alignment = ac_sdma4_t2t_alignment_3d[log2bpp];
@@ -779,7 +755,8 @@ ac_sdma_check_t2t_alignment(const struct radeon_info *const info,
          z_alignment = blk->depth;
       }
    } else {
-      const uint32_t src_tile_index = ac_surface_get_legacy_tiling_index(src->surf, src->first_level, src->is_stencil);
+      const uint32_t src_tile_index =
+         ac_surface_get_legacy_tiling_index(src->surf, src->first_level, src->is_stencil);
       const uint32_t src_tile_mode = info->si_tile_mode_array[src_tile_index];
       const uint32_t src_array_mode = G_009910_ARRAY_MODE(src_tile_mode);
 
@@ -790,10 +767,8 @@ ac_sdma_check_t2t_alignment(const struct radeon_info *const info,
          z_alignment = ac_sdma_t2t_thick_z_alignment_sdma2[src_array_mode];
    }
 
-   return util_is_aligned(width, x_alignment) &&
-          util_is_aligned(height, y_alignment) &&
-          util_is_aligned(depth, z_alignment) &&
-          util_is_aligned(src->offset.x, x_alignment) &&
+   return util_is_aligned(width, x_alignment) && util_is_aligned(height, y_alignment) &&
+          util_is_aligned(depth, z_alignment) && util_is_aligned(src->offset.x, x_alignment) &&
           util_is_aligned(src->offset.y, y_alignment) &&
           util_is_aligned(src->offset.z, z_alignment) &&
           util_is_aligned(dst->offset.x, x_alignment) &&
@@ -822,10 +797,8 @@ ac_sdma_check_t2t_alignment(const struct radeon_info *const info,
 bool
 ac_sdma_use_t2t_scanline_copy(const struct radeon_info *const info,
                               const struct ac_sdma_surf *const src,
-                              const struct ac_sdma_surf *const dst,
-                              const uint32_t width,
-                              const uint32_t height,
-                              const uint32_t depth)
+                              const struct ac_sdma_surf *const dst, const uint32_t width,
+                              const uint32_t height, const uint32_t depth)
 {
    /* These need a linear-to-linear / linear-to-tiled copy. */
    if (src->surf->is_linear || dst->surf->is_linear)
@@ -861,9 +834,8 @@ ac_sdma_use_t2t_scanline_copy(const struct radeon_info *const info,
    if (!ac_sdma_check_t2t_alignment(info, src, dst, width, height, depth))
       return true;
 
-   if (ver < SDMA_6_0 &&
-       ((src->img_format == PIPE_FORMAT_S8_UINT && dst->is_color) ||
-        (src->is_color && dst->img_format == PIPE_FORMAT_S8_UINT))) {
+   if (ver < SDMA_6_0 && ((src->img_format == PIPE_FORMAT_S8_UINT && dst->is_color) ||
+                          (src->is_color && dst->img_format == PIPE_FORMAT_S8_UINT))) {
       /* Color<->stencil only T2T subwindow copies don't work on SDMA5 and older.
        * Fallback to scanline copies as a workaround.
        */
@@ -892,10 +864,8 @@ ac_sdma_use_t2t_scanline_copy(const struct radeon_info *const info,
 bool
 ac_sdma_use_unaligned_buffer_image_copy(const struct radeon_info *const info,
                                         const struct ac_sdma_surf *const buf,
-                                        const struct ac_sdma_surf *const img,
-                                        const uint32_t width,
-                                        const uint32_t height,
-                                        const uint32_t depth)
+                                        const struct ac_sdma_surf *const img, const uint32_t width,
+                                        const uint32_t height, const uint32_t depth)
 {
    const enum sdma_version ver = info->sdma_ip_version;
 
@@ -906,8 +876,7 @@ ac_sdma_use_unaligned_buffer_image_copy(const struct radeon_info *const info,
        * This issue isn't documented or acknowledged by AMD.
        */
       if (!img->surf->is_linear &&
-          !(util_is_aligned(img->offset.x, 8) ||
-            util_is_aligned(img->offset.x * img->bpp, 16)))
+          !(util_is_aligned(img->offset.x, 8) || util_is_aligned(img->offset.x * img->bpp, 16)))
          return true;
 
       /* SDMA2-3 HW requirements for L2L/L2T/T2L copies:
@@ -917,10 +886,8 @@ ac_sdma_use_unaligned_buffer_image_copy(const struct radeon_info *const info,
        * Linear and tiled offset X need to be dword-aligned
        * (multiple of 4 for 8 bits per pixel, multiple of 2 for 16 bits per pixel).
        */
-      return !util_is_aligned(img->offset.x * img->bpp, 4) ||
-             !util_is_aligned(buf->va, 4) ||
-             !util_is_aligned(buf->pitch, 4) ||
-             !util_is_aligned(buf->slice_pitch, 4) ||
+      return !util_is_aligned(img->offset.x * img->bpp, 4) || !util_is_aligned(buf->va, 4) ||
+             !util_is_aligned(buf->pitch, 4) || !util_is_aligned(buf->slice_pitch, 4) ||
              !util_is_aligned(width * img->bpp, 4);
    }
 

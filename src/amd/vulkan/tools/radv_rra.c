@@ -147,7 +147,8 @@ rra_dump_asic_info(const struct radeon_info *gpu_info, struct ac_rdf_writer *rdf
 }
 
 static struct rra_accel_struct_header
-rra_fill_accel_struct_header_common(const struct radv_physical_device *pdev, struct radv_accel_struct_header *header,
+rra_fill_accel_struct_header_common(const struct radv_physical_device *pdev,
+                                    struct radv_accel_struct_header *header,
                                     size_t parent_id_table_size, struct rra_bvh_info *bvh_info,
                                     uint32_t primitive_count)
 {
@@ -173,8 +174,8 @@ rra_fill_accel_struct_header_common(const struct radv_physical_device *pdev, str
       result.rt_ip_version = MIN2(result.rt_ip_version, RT_1_1);
 
    result.metadata_size = sizeof(struct rra_accel_struct_metadata) + parent_id_table_size;
-   result.file_size = result.metadata_size + sizeof(struct rra_accel_struct_header) + bvh_info->internal_nodes_size +
-                      bvh_info->leaf_nodes_size;
+   result.file_size = result.metadata_size + sizeof(struct rra_accel_struct_header) +
+                      bvh_info->internal_nodes_size + bvh_info->leaf_nodes_size;
 
    result.internal_nodes_offset = sizeof(struct rra_accel_struct_metadata);
    result.leaf_nodes_offset = result.internal_nodes_offset + bvh_info->internal_nodes_size;
@@ -191,12 +192,13 @@ rra_fill_accel_struct_header_common(const struct radv_physical_device *pdev, str
 }
 
 static void
-rra_dump_tlas_header(const struct radv_physical_device *pdev, struct radv_accel_struct_header *header,
-                     size_t parent_id_table_size, struct rra_bvh_info *bvh_info, uint32_t primitive_count,
+rra_dump_tlas_header(const struct radv_physical_device *pdev,
+                     struct radv_accel_struct_header *header, size_t parent_id_table_size,
+                     struct rra_bvh_info *bvh_info, uint32_t primitive_count,
                      struct ac_rdf_writer *rdf_writer)
 {
-   struct rra_accel_struct_header file_header =
-      rra_fill_accel_struct_header_common(pdev, header, parent_id_table_size, bvh_info, primitive_count);
+   struct rra_accel_struct_header file_header = rra_fill_accel_struct_header_common(
+      pdev, header, parent_id_table_size, bvh_info, primitive_count);
    file_header.post_build_info.bvh_type = RRA_BVH_TYPE_TLAS;
    file_header.geometry_type = VK_GEOMETRY_TYPE_INSTANCES_KHR;
 
@@ -204,19 +206,23 @@ rra_dump_tlas_header(const struct radv_physical_device *pdev, struct radv_accel_
 }
 
 static void
-rra_dump_blas_header(const struct radv_physical_device *pdev, struct radv_accel_struct_header *header,
-                     size_t parent_id_table_size, struct radv_accel_struct_geometry_info *geometry_infos,
-                     struct rra_bvh_info *bvh_info, uint32_t primitive_count, struct ac_rdf_writer *rdf_writer)
+rra_dump_blas_header(const struct radv_physical_device *pdev,
+                     struct radv_accel_struct_header *header, size_t parent_id_table_size,
+                     struct radv_accel_struct_geometry_info *geometry_infos,
+                     struct rra_bvh_info *bvh_info, uint32_t primitive_count,
+                     struct ac_rdf_writer *rdf_writer)
 {
-   struct rra_accel_struct_header file_header =
-      rra_fill_accel_struct_header_common(pdev, header, parent_id_table_size, bvh_info, primitive_count);
+   struct rra_accel_struct_header file_header = rra_fill_accel_struct_header_common(
+      pdev, header, parent_id_table_size, bvh_info, primitive_count);
    file_header.post_build_info.bvh_type = RRA_BVH_TYPE_BLAS;
-   file_header.geometry_type = header->geometry_count ? geometry_infos->type : VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+   file_header.geometry_type =
+      header->geometry_count ? geometry_infos->type : VK_GEOMETRY_TYPE_TRIANGLES_KHR;
 
    ac_rdf_chunk_append(rdf_writer, &file_header, sizeof(struct rra_accel_struct_header));
 }
 
-void PRINTFLIKE(2, 3) rra_validation_fail(struct rra_validation_context *ctx, const char *message, ...)
+void PRINTFLIKE(2, 3)
+   rra_validation_fail(struct rra_validation_context *ctx, const char *message, ...)
 {
    if (!ctx->failed) {
       fprintf(stderr, "radv: rra: Validation failed at %s:\n", ctx->location);
@@ -234,7 +240,8 @@ void PRINTFLIKE(2, 3) rra_validation_fail(struct rra_validation_context *ctx, co
 }
 
 static bool
-rra_validate_header(struct radv_rra_accel_struct_data *accel_struct, const struct radv_accel_struct_header *header)
+rra_validate_header(struct radv_rra_accel_struct_data *accel_struct,
+                    const struct radv_accel_struct_header *header)
 {
    struct rra_validation_context ctx = {
       .location = "header",
@@ -253,8 +260,8 @@ rra_validate_header(struct radv_rra_accel_struct_data *accel_struct, const struc
 static VkResult
 rra_dump_acceleration_structure(const struct radv_physical_device *pdev,
                                 struct radv_rra_accel_struct_data *accel_struct, uint8_t *data,
-                                struct hash_table_u64 *accel_struct_vas, struct set *used_blas, bool should_validate,
-                                struct ac_rdf_writer *rdf_writer)
+                                struct hash_table_u64 *accel_struct_vas, struct set *used_blas,
+                                bool should_validate, struct ac_rdf_writer *rdf_writer)
 {
    struct radv_accel_struct_header *header = (struct radv_accel_struct_header *)data;
 
@@ -271,14 +278,14 @@ rra_dump_acceleration_structure(const struct radv_physical_device *pdev,
       }
       if (radv_use_bvh8(pdev)) {
          if (rra_validate_node_gfx12(accel_struct_vas, data + header->bvh_offset,
-                                     data + header->bvh_offset + src_root_offset, header->geometry_count,
-                                     accel_struct->size, !is_tlas, 0)) {
+                                     data + header->bvh_offset + src_root_offset,
+                                     header->geometry_count, accel_struct->size, !is_tlas, 0)) {
             return VK_ERROR_VALIDATION_FAILED;
          }
       } else {
          if (rra_validate_node_gfx10_3(accel_struct_vas, data + header->bvh_offset,
-                                       data + header->bvh_offset + src_root_offset, header->geometry_count,
-                                       accel_struct->size, !is_tlas, 0)) {
+                                       data + header->bvh_offset + src_root_offset,
+                                       header->geometry_count, accel_struct->size, !is_tlas, 0)) {
             return VK_ERROR_VALIDATION_FAILED;
          }
       }
@@ -340,8 +347,8 @@ rra_dump_acceleration_structure(const struct radv_physical_device *pdev,
       result = VK_ERROR_OUT_OF_HOST_MEMORY;
       goto exit;
    }
-   dst_structure_data = calloc(RRA_ROOT_NODE_OFFSET + bvh_info.internal_nodes_size + bvh_info.leaf_nodes_size +
-                                  bvh_info.instance_sideband_data_size,
+   dst_structure_data = calloc(RRA_ROOT_NODE_OFFSET + bvh_info.internal_nodes_size +
+                                  bvh_info.leaf_nodes_size + bvh_info.instance_sideband_data_size,
                                1);
    if (!dst_structure_data) {
       result = VK_ERROR_OUT_OF_HOST_MEMORY;
@@ -400,11 +407,12 @@ rra_dump_acceleration_structure(const struct radv_physical_device *pdev,
 
    struct rra_accel_struct_metadata rra_metadata = {
       .virtual_address = va,
-      .byte_size = bvh_info.leaf_nodes_size + bvh_info.internal_nodes_size + sizeof(struct rra_accel_struct_header),
+      .byte_size = bvh_info.leaf_nodes_size + bvh_info.internal_nodes_size +
+                   sizeof(struct rra_accel_struct_header),
    };
 
-   /* The chunk header is the chunk's header region; everything else (tlas, blas, etc.) is chunk data,
-    * appended in order. */
+   /* The chunk header is the chunk's header region; everything else (tlas, blas, etc.) is chunk
+    * data, appended in order. */
    struct ac_rdf_chunk_info chunk_info = {
       .identifier = "RawAccelStruct",
       .version = RADV_RRA_ACCEL_STRUCT_CHUNK_VERSION,
@@ -422,17 +430,20 @@ rra_dump_acceleration_structure(const struct radv_physical_device *pdev,
    ac_rdf_chunk_append(rdf_writer, node_parent_table, node_parent_table_size);
 
    if (is_tlas)
-      rra_dump_tlas_header(pdev, header, node_parent_table_size, &bvh_info, primitive_count, rdf_writer);
-   else
-      rra_dump_blas_header(pdev, header, node_parent_table_size, geometry_infos, &bvh_info, primitive_count,
+      rra_dump_tlas_header(pdev, header, node_parent_table_size, &bvh_info, primitive_count,
                            rdf_writer);
+   else
+      rra_dump_blas_header(pdev, header, node_parent_table_size, geometry_infos, &bvh_info,
+                           primitive_count, rdf_writer);
 
    /* Write acceleration structure data  */
    ac_rdf_chunk_append(rdf_writer, dst_structure_data + RRA_ROOT_NODE_OFFSET,
-                       bvh_info.internal_nodes_size + bvh_info.leaf_nodes_size + bvh_info.instance_sideband_data_size);
+                       bvh_info.internal_nodes_size + bvh_info.leaf_nodes_size +
+                          bvh_info.instance_sideband_data_size);
 
    if (!is_tlas)
-      ac_rdf_chunk_append(rdf_writer, rra_geometry_infos, sizeof(struct rra_geometry_info) * header->geometry_count);
+      ac_rdf_chunk_append(rdf_writer, rra_geometry_infos,
+                          sizeof(struct rra_geometry_info) * header->geometry_count);
 
    /* Write leaf node ids */
    uint32_t leaf_node_list_size = primitive_count * sizeof(uint32_t);
@@ -457,7 +468,8 @@ radv_rra_trace_init(struct radv_device *device)
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    device->rra_trace.validate_as = debug_get_bool_option("RADV_RRA_TRACE_VALIDATE", false);
-   device->rra_trace.copy_after_build = debug_get_bool_option("RADV_RRA_TRACE_COPY_AFTER_BUILD", true);
+   device->rra_trace.copy_after_build =
+      debug_get_bool_option("RADV_RRA_TRACE_COPY_AFTER_BUILD", true);
    device->rra_trace.accel_structs = _mesa_pointer_hash_table_create(NULL);
    device->rra_trace.accel_struct_vas = _mesa_hash_table_u64_create(NULL);
    simple_mtx_init(&device->rra_trace.data_mtx, mtx_plain);
@@ -465,29 +477,35 @@ radv_rra_trace_init(struct radv_device *device)
    device->rra_trace.ray_history = UTIL_DYNARRAY_INIT;
 
    /* BVH stats dumping does not need ray history. */
-   if (!(radv_physical_device_instance(pdev)->vk.trace_mode & (RADV_TRACE_MODE_RRA | RADV_TRACE_MODE_GAMMA)))
+   if (!(radv_physical_device_instance(pdev)->vk.trace_mode &
+         (RADV_TRACE_MODE_RRA | RADV_TRACE_MODE_GAMMA)))
       return VK_SUCCESS;
 
-   device->rra_trace.ray_history_buffer_size = debug_get_num_option("RADV_RRA_TRACE_HISTORY_SIZE", 100 * 1024 * 1024);
+   device->rra_trace.ray_history_buffer_size =
+      debug_get_num_option("RADV_RRA_TRACE_HISTORY_SIZE", 100 * 1024 * 1024);
    if (device->rra_trace.ray_history_buffer_size <
        sizeof(struct radv_ray_history_header) + sizeof(struct radv_packed_trace_ray_token))
       return VK_SUCCESS;
 
-   device->rra_trace.ray_history_resolution_scale = debug_get_num_option("RADV_RRA_TRACE_RESOLUTION_SCALE", 1);
-   device->rra_trace.ray_history_resolution_scale = MAX2(device->rra_trace.ray_history_resolution_scale, 1);
+   device->rra_trace.ray_history_resolution_scale =
+      debug_get_num_option("RADV_RRA_TRACE_RESOLUTION_SCALE", 1);
+   device->rra_trace.ray_history_resolution_scale =
+      MAX2(device->rra_trace.ray_history_resolution_scale, 1);
 
-   VkResult result =
-      radv_backed_buffer_init(device, &device->rra_trace.ray_history_buffer, device->rra_trace.ray_history_buffer_size,
-                              radv_memory_type_visible_vram,
-                              VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT, true);
+   VkResult result = radv_backed_buffer_init(
+      device, &device->rra_trace.ray_history_buffer, device->rra_trace.ray_history_buffer_size,
+      radv_memory_type_visible_vram,
+      VK_BUFFER_USAGE_2_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_2_SHADER_DEVICE_ADDRESS_BIT, true);
    if (result != VK_SUCCESS)
       return result;
 
-   device->rra_trace.ray_history_addr = radv_backed_buffer_get_va(device, &device->rra_trace.ray_history_buffer);
+   device->rra_trace.ray_history_addr =
+      radv_backed_buffer_get_va(device, &device->rra_trace.ray_history_buffer);
 
    struct radv_ray_history_header *ray_history_header = device->rra_trace.ray_history_buffer.map;
    memset(ray_history_header, 0, sizeof(struct radv_ray_history_header));
-   /* All tokens are at 4 bytes aligned so bit 0 can be used to disable writing tokens on the shader side. */
+   /* All tokens are at 4 bytes aligned so bit 0 can be used to disable writing tokens on the shader
+    * side. */
    ray_history_header->offset = 1;
 
    if (radv_physical_device_instance(pdev)->vk.trace_mode & RADV_TRACE_MODE_RRA) {
@@ -522,7 +540,8 @@ radv_rra_accel_struct_buffer_ref(struct radv_rra_accel_struct_buffer *buffer)
 }
 
 void
-radv_rra_accel_struct_buffer_unref(struct radv_device *device, struct radv_rra_accel_struct_buffer *buffer)
+radv_rra_accel_struct_buffer_unref(struct radv_device *device,
+                                   struct radv_rra_accel_struct_buffer *buffer)
 {
    if (p_atomic_dec_zero(&buffer->ref_cnt))
       radv_backed_buffer_finish(device, &buffer->buffer);
@@ -759,7 +778,8 @@ struct rra_ray_history_id_token {
    uint32_t reserved : 1;
    uint32_t has_control : 1;
 };
-static_assert(sizeof(struct rra_ray_history_id_token) == 4, "rra_ray_history_id_token does not match RRA expectations");
+static_assert(sizeof(struct rra_ray_history_id_token) == 4,
+              "rra_ray_history_id_token does not match RRA expectations");
 
 struct rra_ray_history_control_token {
    uint32_t type : 16;
@@ -871,8 +891,8 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
 
    uint32_t struct_count = _mesa_hash_table_num_entries(device->rra_trace.accel_structs);
 
-   uint32_t dispatch_count =
-      util_dynarray_num_elements(&device->rra_trace.ray_history, struct radv_rra_ray_history_data *);
+   uint32_t dispatch_count = util_dynarray_num_elements(&device->rra_trace.ray_history,
+                                                        struct radv_rra_ray_history_data *);
    if (dispatch_count) {
       ray_history_emitted = calloc(dispatch_count, sizeof(bool));
       if (!ray_history_emitted)
@@ -905,7 +925,9 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
    rra_dump_asic_info(&pdev->info, rdf_writer);
 
    struct hash_entry *last_entry = NULL;
-   for (unsigned i = 0; (last_entry = _mesa_hash_table_next_entry(device->rra_trace.accel_structs, last_entry)); ++i)
+   for (unsigned i = 0;
+        (last_entry = _mesa_hash_table_next_entry(device->rra_trace.accel_structs, last_entry));
+        ++i)
       hash_entries[i] = last_entry;
 
    qsort(hash_entries, struct_count, sizeof(*hash_entries), accel_struct_entry_cmp);
@@ -935,8 +957,8 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
       if (!mapped_data)
          continue;
 
-      rra_dump_acceleration_structure(pdev, data, mapped_data, device->rra_trace.accel_struct_vas, used_blas,
-                                      device->rra_trace.validate_as, rdf_writer);
+      rra_dump_acceleration_structure(pdev, data, mapped_data, device->rra_trace.accel_struct_vas,
+                                      used_blas, device->rra_trace.validate_as, rdf_writer);
 
       rra_unmap_accel_struct_data(&copy_ctx, i);
    }
@@ -953,8 +975,8 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
       if (!mapped_data)
          continue;
 
-      rra_dump_acceleration_structure(pdev, data, mapped_data, device->rra_trace.accel_struct_vas, used_blas,
-                                      device->rra_trace.validate_as, rdf_writer);
+      rra_dump_acceleration_structure(pdev, data, mapped_data, device->rra_trace.accel_struct_vas,
+                                      used_blas, device->rra_trace.validate_as, rdf_writer);
 
       rra_unmap_accel_struct_data(&copy_ctx, i);
    }
@@ -981,14 +1003,16 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
       uint32_t history_buffer_size_mb = device->rra_trace.ray_history_buffer_size / 1024 / 1024;
       uint32_t history_size_mb = history_header->offset / 1024 / 1024;
       if (history_header->offset > device->rra_trace.ray_history_buffer_size) {
-         fprintf(stderr, "radv: rra: The ray history buffer size (%u MB) is to small. %u MB is required.\n",
+         fprintf(stderr,
+                 "radv: rra: The ray history buffer size (%u MB) is to small. %u MB is required.\n",
                  history_buffer_size_mb, history_size_mb);
       } else {
          fprintf(stderr, "radv: rra: Ray history buffer size = %u MB, ray history size = %u MB.\n",
                  history_buffer_size_mb, history_size_mb);
       }
 
-      uint32_t history_size = MIN2(history_header->offset, device->rra_trace.ray_history_buffer_size);
+      uint32_t history_size =
+         MIN2(history_header->offset, device->rra_trace.ray_history_buffer_size);
 
       struct radv_ray_history_parser parser;
       radv_ray_history_parser_init(&parser, history_header);
@@ -1002,7 +1026,8 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
             break;
 
          u_foreach_bit64 (invocation, exec_mask) {
-            uint32_t launch_index = radv_ray_history_token_get_launch_index(&parser, token_header, invocation);
+            uint32_t launch_index =
+               radv_ray_history_token_get_launch_index(&parser, token_header, invocation);
 
             if (token_header->token_type == radv_packed_token_trace_ray) {
                parser.wave_id_map[token_header->wave_identifier] = token_header;
@@ -1018,8 +1043,9 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
 
                   ray_history_index = token_header->dispatch_index;
                   assert(ray_history_index < dispatch_count);
-                  ray_history = *util_dynarray_element(&device->rra_trace.ray_history,
-                                                       struct radv_rra_ray_history_data *, ray_history_index);
+                  ray_history =
+                     *util_dynarray_element(&device->rra_trace.ray_history,
+                                            struct radv_rra_ray_history_data *, ray_history_index);
 
                   assert(!ray_history_emitted[ray_history_index]);
                   ray_history_emitted[ray_history_index] = true;
@@ -1083,7 +1109,8 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
                      .data = i == src.ahit_count - 1 ? 2 : 0,
                   };
                   ac_rdf_chunk_append(rdf_writer, &ahit_status_id, sizeof(ahit_status_id));
-                  ac_rdf_chunk_append(rdf_writer, &ahit_status_control, sizeof(ahit_status_control));
+                  ac_rdf_chunk_append(rdf_writer, &ahit_status_control,
+                                      sizeof(ahit_status_control));
                }
 
                for (uint32_t i = 0; i < src.isec_count; i++) {
@@ -1096,7 +1123,8 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
                      .data = i == src.isec_count - 1 ? 2 : 0,
                   };
                   ac_rdf_chunk_append(rdf_writer, &isec_status_id, sizeof(isec_status_id));
-                  ac_rdf_chunk_append(rdf_writer, &isec_status_control, sizeof(isec_status_control));
+                  ac_rdf_chunk_append(rdf_writer, &isec_status_control,
+                                      sizeof(isec_status_control));
                }
 
                struct rra_ray_history_id_token end_id = {
@@ -1142,13 +1170,15 @@ radv_rra_dump_trace(VkQueue vk_queue, char *filename)
          if (ray_history_emitted[i])
             continue;
 
-         ray_history = *util_dynarray_element(&device->rra_trace.ray_history, struct radv_rra_ray_history_data *, i);
+         ray_history = *util_dynarray_element(&device->rra_trace.ray_history,
+                                              struct radv_rra_ray_history_data *, i);
          metadata_chunk.data = &ray_history->metadata;
          ac_rdf_chunk_write(rdf_writer, &metadata_chunk);
          ac_rdf_chunk_write(rdf_writer, &tokens_chunk); /* It has no data */
       }
 
-      /* All tokens are at 4 bytes aligned so bit 0 can be used to disable writing tokens on the shader side. */
+      /* All tokens are at 4 bytes aligned so bit 0 can be used to disable writing tokens on the
+       * shader side. */
       history_header->offset = 1;
       history_header->wave_id = 0;
    }
@@ -1176,9 +1206,9 @@ cleanup:
 static void
 gamma_dump_acceleration_structure(const struct radv_physical_device *pdev,
                                   struct vk_acceleration_structure *accel_struct,
-                                  struct radv_rra_accel_struct_data *accel_struct_data, uint8_t *data,
-                                  struct hash_table_u64 *accel_struct_vas, struct set *used_blas, bool should_validate,
-                                  FILE *output)
+                                  struct radv_rra_accel_struct_data *accel_struct_data,
+                                  uint8_t *data, struct hash_table_u64 *accel_struct_vas,
+                                  struct set *used_blas, bool should_validate, FILE *output)
 {
    struct radv_accel_struct_header *radv_header = (struct radv_accel_struct_header *)data;
 
@@ -1190,7 +1220,8 @@ gamma_dump_acceleration_structure(const struct radv_physical_device *pdev,
 
    struct gamma_chunk_header chunk_header = {
       .type = gamma_chunk_type_acceleration_structure,
-      .size = sizeof(struct gamma_acceleration_structure_header) + geometry_info_size + strlen(name) + bvh_size,
+      .size = sizeof(struct gamma_acceleration_structure_header) + geometry_info_size +
+              strlen(name) + bvh_size,
    };
    fwrite(&chunk_header, sizeof(chunk_header), 1, output);
 
@@ -1244,8 +1275,8 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
 
    uint32_t struct_count = _mesa_hash_table_num_entries(device->rra_trace.accel_structs);
 
-   uint32_t dispatch_count =
-      util_dynarray_num_elements(&device->rra_trace.ray_history, struct radv_rra_ray_history_data *);
+   uint32_t dispatch_count = util_dynarray_num_elements(&device->rra_trace.ray_history,
+                                                        struct radv_rra_ray_history_data *);
 
    hash_entries = malloc(sizeof(*hash_entries) * struct_count);
    if (!hash_entries) {
@@ -1260,7 +1291,9 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
    }
 
    struct hash_entry *last_entry = NULL;
-   for (unsigned i = 0; (last_entry = _mesa_hash_table_next_entry(device->rra_trace.accel_structs, last_entry)); ++i)
+   for (unsigned i = 0;
+        (last_entry = _mesa_hash_table_next_entry(device->rra_trace.accel_structs, last_entry));
+        ++i)
       hash_entries[i] = last_entry;
 
    qsort(hash_entries, struct_count, sizeof(*hash_entries), accel_struct_entry_cmp);
@@ -1306,8 +1339,8 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
          continue;
 
       gamma_dump_acceleration_structure(pdev, (void *)hash_entries[i]->key, data, mapped_data,
-                                        device->rra_trace.accel_struct_vas, used_blas, device->rra_trace.validate_as,
-                                        file);
+                                        device->rra_trace.accel_struct_vas, used_blas,
+                                        device->rra_trace.validate_as, file);
 
       rra_unmap_accel_struct_data(&copy_ctx, i);
    }
@@ -1321,14 +1354,16 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
       uint32_t history_buffer_size_mb = device->rra_trace.ray_history_buffer_size / 1024 / 1024;
       uint32_t history_size_mb = history_header->offset / 1024 / 1024;
       if (history_header->offset > device->rra_trace.ray_history_buffer_size) {
-         fprintf(stderr, "radv: rra: The ray history buffer size (%u MB) is to small. %u MB is required.\n",
+         fprintf(stderr,
+                 "radv: rra: The ray history buffer size (%u MB) is to small. %u MB is required.\n",
                  history_buffer_size_mb, history_size_mb);
       } else {
          fprintf(stderr, "radv: rra: Ray history buffer size = %u MB, ray history size = %u MB.\n",
                  history_buffer_size_mb, history_size_mb);
       }
 
-      uint32_t history_size = MIN2(history_header->offset, device->rra_trace.ray_history_buffer_size);
+      uint32_t history_size =
+         MIN2(history_header->offset, device->rra_trace.ray_history_buffer_size);
 
       struct gamma_chunk_header history_chunk_header = {
          .type = RADV_GAMMA_CHUNK_TYPE(ray_history),
@@ -1343,8 +1378,8 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
       fwrite(&gamma_history_header, sizeof(gamma_history_header), 1, file);
 
       for (uint32_t i = 0; i < dispatch_count; i++) {
-         struct radv_rra_ray_history_data *data =
-            *util_dynarray_element(&device->rra_trace.ray_history, struct radv_rra_ray_history_data *, i);
+         struct radv_rra_ray_history_data *data = *util_dynarray_element(
+            &device->rra_trace.ray_history, struct radv_rra_ray_history_data *, i);
          struct radv_gamma_dispatch_info dispatch_info = {
             .type = radv_gamma_dispatch_type_trace_rays,
             .dimensions =
@@ -1359,7 +1394,8 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
 
       fwrite(history_header, history_size, 1, file);
 
-      /* All tokens are at 4 bytes aligned so bit 0 can be used to disable writing tokens on the shader side. */
+      /* All tokens are at 4 bytes aligned so bit 0 can be used to disable writing tokens on the
+       * shader side. */
       history_header->offset = 1;
       history_header->wave_id = 0;
    }
@@ -1376,8 +1412,8 @@ cleanup:
 
 static void
 dump_bvh_stats(struct radv_device *device, struct vk_acceleration_structure *accel_struct,
-               struct radv_rra_accel_struct_data *accel_struct_data, uint8_t *data, struct hash_table_u64 *blas_sah,
-               bool tlas_pass)
+               struct radv_rra_accel_struct_data *accel_struct_data, uint8_t *data,
+               struct hash_table_u64 *blas_sah, bool tlas_pass)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
@@ -1396,14 +1432,14 @@ dump_bvh_stats(struct radv_device *device, struct vk_acceleration_structure *acc
    }
    if (radv_use_bvh8(pdev)) {
       if (rra_validate_node_gfx12(device->rra_trace.accel_struct_vas, data + header->bvh_offset,
-                                  data + header->bvh_offset + src_root_offset, header->geometry_count,
-                                  accel_struct_data->size, !is_tlas, 0)) {
+                                  data + header->bvh_offset + src_root_offset,
+                                  header->geometry_count, accel_struct_data->size, !is_tlas, 0)) {
          return;
       }
    } else {
       if (rra_validate_node_gfx10_3(device->rra_trace.accel_struct_vas, data + header->bvh_offset,
-                                    data + header->bvh_offset + src_root_offset, header->geometry_count,
-                                    accel_struct_data->size, !is_tlas, 0)) {
+                                    data + header->bvh_offset + src_root_offset,
+                                    header->geometry_count, accel_struct_data->size, !is_tlas, 0)) {
          return;
       }
    }
@@ -1412,17 +1448,19 @@ dump_bvh_stats(struct radv_device *device, struct vk_acceleration_structure *acc
       device->rra_trace.stats_file = fopen(radv_bvh_stats_file(), "w");
       fprintf(device->rra_trace.stats_file, "app,name,type,allocated_size,compacted_size");
       if (radv_use_bvh8(pdev)) {
-         fprintf(device->rra_trace.stats_file, ",max_depth,box_node_count,primitive_node_count,instance_node_count");
+         fprintf(device->rra_trace.stats_file,
+                 ",max_depth,box_node_count,primitive_node_count,instance_node_count");
       } else {
-         fprintf(device->rra_trace.stats_file, ",max_depth,box16_node_count,box32_node_count,triangle_node_count,"
-                                               "instance_node_count,procedural_node_count");
+         fprintf(device->rra_trace.stats_file,
+                 ",max_depth,box16_node_count,box32_node_count,triangle_node_count,"
+                 "instance_node_count,procedural_node_count");
       }
       fprintf(device->rra_trace.stats_file, ",sah,scene_sah\n");
    }
 
-   fprintf(device->rra_trace.stats_file, "\"%s\",%s,%s,%" PRIu64 ",%" PRIu64, instance->vk.app_info.app_name,
-           vk_object_base_name(&accel_struct->base), is_tlas ? "tlas" : "blas", accel_struct_data->size,
-           header->compacted_size);
+   fprintf(device->rra_trace.stats_file, "\"%s\",%s,%s,%" PRIu64 ",%" PRIu64,
+           instance->vk.app_info.app_name, vk_object_base_name(&accel_struct->base),
+           is_tlas ? "tlas" : "blas", accel_struct_data->size, header->compacted_size);
 
    float extent[3] = {
       header->aabb.max.x - header->aabb.min.x,
@@ -1435,31 +1473,35 @@ dump_bvh_stats(struct radv_device *device, struct vk_acceleration_structure *acc
    float instance_sah;
    if (radv_use_bvh8(pdev)) {
       struct radv_bvh_stats_gfx12 stats = {0};
-      radv_gather_bvh_stats_gfx12(data + header->bvh_offset, RADV_BVH_ROOT_NODE, 1, surface_area, blas_sah, &stats);
+      radv_gather_bvh_stats_gfx12(data + header->bvh_offset, RADV_BVH_ROOT_NODE, 1, surface_area,
+                                  blas_sah, &stats);
       sah = stats.sah;
       instance_sah = stats.instance_sah;
       fprintf(device->rra_trace.stats_file, ",%u,%u,%u,%u", stats.max_depth, stats.box_node_count,
               stats.primitive_node_count, stats.instance_node_count);
    } else {
       struct radv_bvh_stats_gfx10_3 stats = {0};
-      radv_gather_bvh_stats_gfx10_3(data + header->bvh_offset, RADV_BVH_ROOT_NODE, 1, surface_area, blas_sah, &stats);
+      radv_gather_bvh_stats_gfx10_3(data + header->bvh_offset, RADV_BVH_ROOT_NODE, 1, surface_area,
+                                    blas_sah, &stats);
       sah = stats.sah;
       instance_sah = stats.instance_sah;
-      fprintf(device->rra_trace.stats_file, ",%u,%u,%u,%u,%u,%u", stats.max_depth, stats.box16_node_count,
-              stats.box32_node_count, stats.triangle_node_count, stats.instance_node_count,
-              stats.procedural_node_count);
+      fprintf(device->rra_trace.stats_file, ",%u,%u,%u,%u,%u,%u", stats.max_depth,
+              stats.box16_node_count, stats.box32_node_count, stats.triangle_node_count,
+              stats.instance_node_count, stats.procedural_node_count);
    }
 
    fprintf(device->rra_trace.stats_file, ",%u", (uint32_t)(sah / surface_area * 1000000));
 
    if (is_tlas) {
-      fprintf(device->rra_trace.stats_file, ",%u\n", (uint32_t)((sah + instance_sah) / surface_area * 1000000));
+      fprintf(device->rra_trace.stats_file, ",%u\n",
+              (uint32_t)((sah + instance_sah) / surface_area * 1000000));
    } else {
       fprintf(device->rra_trace.stats_file, ",0\n");
 
       float *sah_ptr = ralloc(blas_sah, float);
       *sah_ptr = sah / surface_area;
-      _mesa_hash_table_u64_insert(blas_sah, vk_acceleration_structure_get_va(accel_struct), sah_ptr);
+      _mesa_hash_table_u64_insert(blas_sah, vk_acceleration_structure_get_va(accel_struct),
+                                  sah_ptr);
    }
 
    fflush(device->rra_trace.stats_file);
@@ -1488,7 +1530,9 @@ radv_dump_bvh_stats(VkQueue vk_queue)
    }
 
    struct hash_entry *last_entry = NULL;
-   for (unsigned i = 0; (last_entry = _mesa_hash_table_next_entry(device->rra_trace.accel_structs, last_entry)); ++i)
+   for (unsigned i = 0;
+        (last_entry = _mesa_hash_table_next_entry(device->rra_trace.accel_structs, last_entry));
+        ++i)
       hash_entries[i] = last_entry;
 
    qsort(hash_entries, struct_count, sizeof(*hash_entries), accel_struct_entry_cmp);
@@ -1512,20 +1556,23 @@ radv_dump_bvh_stats(VkQueue vk_queue)
       if (!mapped_data)
          continue;
 
-      dump_bvh_stats(device, (void *)hash_entries[i]->key, hash_entries[i]->data, mapped_data, blas_sah, false);
+      dump_bvh_stats(device, (void *)hash_entries[i]->key, hash_entries[i]->data, mapped_data,
+                     blas_sah, false);
 
       rra_unmap_accel_struct_data(&copy_ctx, i);
    }
 
    for (unsigned i = 0; i < struct_count; i++) {
-      if (_mesa_hash_table_u64_search(blas_sah, vk_acceleration_structure_get_va(hash_entries[i]->key)))
+      if (_mesa_hash_table_u64_search(blas_sah,
+                                      vk_acceleration_structure_get_va(hash_entries[i]->key)))
          continue;
 
       void *mapped_data = rra_map_accel_struct_data(&copy_ctx, i);
       if (!mapped_data)
          continue;
 
-      dump_bvh_stats(device, (void *)hash_entries[i]->key, hash_entries[i]->data, mapped_data, blas_sah, true);
+      dump_bvh_stats(device, (void *)hash_entries[i]->key, hash_entries[i]->data, mapped_data,
+                     blas_sah, true);
 
       rra_unmap_accel_struct_data(&copy_ctx, i);
    }

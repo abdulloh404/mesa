@@ -41,6 +41,7 @@ struct radv_descriptor_pool {
    uint32_t max_entry_count;
 };
 
-VK_DEFINE_NONDISP_HANDLE_CASTS(radv_descriptor_pool, base, VkDescriptorPool, VK_OBJECT_TYPE_DESCRIPTOR_POOL)
+VK_DEFINE_NONDISP_HANDLE_CASTS(radv_descriptor_pool, base, VkDescriptorPool,
+                               VK_OBJECT_TYPE_DESCRIPTOR_POOL)
 
 #endif /* RADV_DESCRIPTOR_POOL_H */

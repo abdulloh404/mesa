@@ -58,14 +58,16 @@ radv_translate_blend_factor(enum amd_gfx_level gfx_level, VkBlendFactor factor)
       return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_CONSTANT_COLOR_GFX11
                                                        : V_028780_BLEND_CONSTANT_COLOR_GFX6;
    case VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR:
-      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_ONE_MINUS_CONSTANT_COLOR_GFX11
-                                                       : V_028780_BLEND_ONE_MINUS_CONSTANT_COLOR_GFX6;
+      return (gfx_level >= GFX11 && gfx_level < GFX13)
+                ? V_028780_BLEND_ONE_MINUS_CONSTANT_COLOR_GFX11
+                : V_028780_BLEND_ONE_MINUS_CONSTANT_COLOR_GFX6;
    case VK_BLEND_FACTOR_CONSTANT_ALPHA:
       return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_CONSTANT_ALPHA_GFX11
                                                        : V_028780_BLEND_CONSTANT_ALPHA_GFX6;
    case VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA:
-      return (gfx_level >= GFX11 && gfx_level < GFX13) ? V_028780_BLEND_ONE_MINUS_CONSTANT_ALPHA_GFX11
-                                                       : V_028780_BLEND_ONE_MINUS_CONSTANT_ALPHA_GFX6;
+      return (gfx_level >= GFX11 && gfx_level < GFX13)
+                ? V_028780_BLEND_ONE_MINUS_CONSTANT_ALPHA_GFX11
+                : V_028780_BLEND_ONE_MINUS_CONSTANT_ALPHA_GFX6;
    case VK_BLEND_FACTOR_SRC_ALPHA_SATURATE:
       return V_028780_BLEND_SRC_ALPHA_SATURATE;
    case VK_BLEND_FACTOR_SRC1_COLOR:
@@ -94,15 +96,18 @@ radv_translate_blend_opt_factor(VkBlendFactor factor, bool is_alpha)
    case VK_BLEND_FACTOR_ONE:
       return V_028760_BLEND_OPT_PRESERVE_ALL_IGNORE_NONE;
    case VK_BLEND_FACTOR_SRC_COLOR:
-      return is_alpha ? V_028760_BLEND_OPT_PRESERVE_A1_IGNORE_A0 : V_028760_BLEND_OPT_PRESERVE_C1_IGNORE_C0;
+      return is_alpha ? V_028760_BLEND_OPT_PRESERVE_A1_IGNORE_A0
+                      : V_028760_BLEND_OPT_PRESERVE_C1_IGNORE_C0;
    case VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR:
-      return is_alpha ? V_028760_BLEND_OPT_PRESERVE_A0_IGNORE_A1 : V_028760_BLEND_OPT_PRESERVE_C0_IGNORE_C1;
+      return is_alpha ? V_028760_BLEND_OPT_PRESERVE_A0_IGNORE_A1
+                      : V_028760_BLEND_OPT_PRESERVE_C0_IGNORE_C1;
    case VK_BLEND_FACTOR_SRC_ALPHA:
       return V_028760_BLEND_OPT_PRESERVE_A1_IGNORE_A0;
    case VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA:
       return V_028760_BLEND_OPT_PRESERVE_A0_IGNORE_A1;
    case VK_BLEND_FACTOR_SRC_ALPHA_SATURATE:
-      return is_alpha ? V_028760_BLEND_OPT_PRESERVE_ALL_IGNORE_NONE : V_028760_BLEND_OPT_PRESERVE_NONE_IGNORE_A0;
+      return is_alpha ? V_028760_BLEND_OPT_PRESERVE_ALL_IGNORE_NONE
+                      : V_028760_BLEND_OPT_PRESERVE_NONE_IGNORE_A0;
    default:
       return V_028760_BLEND_OPT_PRESERVE_NONE_IGNORE_NONE;
    }
@@ -131,7 +136,8 @@ static bool
 radv_blend_factor_uses_dst(VkBlendFactor factor)
 {
    return factor == VK_BLEND_FACTOR_DST_COLOR || factor == VK_BLEND_FACTOR_DST_ALPHA ||
-          factor == VK_BLEND_FACTOR_SRC_ALPHA_SATURATE || factor == VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA ||
+          factor == VK_BLEND_FACTOR_SRC_ALPHA_SATURATE ||
+          factor == VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA ||
           factor == VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
 }
 
@@ -140,8 +146,8 @@ radv_blend_factor_uses_dst(VkBlendFactor factor)
  *    func(src * DST, dst * 0) ---> func(src * 0, dst * SRC)
  */
 static void
-radv_blend_remove_dst(VkBlendOp *func, VkBlendFactor *src_factor, VkBlendFactor *dst_factor, VkBlendFactor expected_dst,
-                      VkBlendFactor replacement_src)
+radv_blend_remove_dst(VkBlendOp *func, VkBlendFactor *src_factor, VkBlendFactor *dst_factor,
+                      VkBlendFactor expected_dst, VkBlendFactor replacement_src)
 {
    if (*src_factor == expected_dst && *dst_factor == VK_BLEND_FACTOR_ZERO) {
       *src_factor = VK_BLEND_FACTOR_ZERO;
@@ -175,8 +181,9 @@ radv_get_viewport_xform(const VkViewport *viewport, float scale[3], float transl
 }
 
 void
-radv_translate_blend_equation(const struct radv_physical_device *pdev, VkBlendOp eqRGB, VkBlendFactor srcRGB,
-                              VkBlendFactor dstRGB, VkBlendOp eqA, VkBlendFactor srcA, VkBlendFactor dstA,
+radv_translate_blend_equation(const struct radv_physical_device *pdev, VkBlendOp eqRGB,
+                              VkBlendFactor srcRGB, VkBlendFactor dstRGB, VkBlendOp eqA,
+                              VkBlendFactor srcA, VkBlendFactor dstA,
                               uint32_t *cb_blend_control_out, uint32_t *sx_mrt_blend_opt_out)
 {
    unsigned srcRGB_opt, dstRGB_opt, srcA_opt, dstA_opt;
@@ -191,7 +198,8 @@ radv_translate_blend_equation(const struct radv_physical_device *pdev, VkBlendOp
     * First, get rid of DST in the blend factors:
     *    func(src * DST, dst * 0) ---> func(src * 0, dst * SRC)
     */
-   radv_blend_remove_dst(&eqRGB, &srcRGB, &dstRGB, VK_BLEND_FACTOR_DST_COLOR, VK_BLEND_FACTOR_SRC_COLOR);
+   radv_blend_remove_dst(&eqRGB, &srcRGB, &dstRGB, VK_BLEND_FACTOR_DST_COLOR,
+                         VK_BLEND_FACTOR_SRC_COLOR);
 
    radv_blend_remove_dst(&eqA, &srcA, &dstA, VK_BLEND_FACTOR_DST_COLOR, VK_BLEND_FACTOR_SRC_COLOR);
 
@@ -222,13 +230,17 @@ radv_translate_blend_equation(const struct radv_physical_device *pdev, VkBlendOp
 
    cb_blend_control |= S_028780_ENABLE(1);
    cb_blend_control |= S_028780_COLOR_COMB_FCN(radv_translate_blend_function(eqRGB));
-   cb_blend_control |= S_028780_COLOR_SRCBLEND(radv_translate_blend_factor(pdev->info.gfx_level, srcRGB));
-   cb_blend_control |= S_028780_COLOR_DESTBLEND(radv_translate_blend_factor(pdev->info.gfx_level, dstRGB));
+   cb_blend_control |=
+      S_028780_COLOR_SRCBLEND(radv_translate_blend_factor(pdev->info.gfx_level, srcRGB));
+   cb_blend_control |=
+      S_028780_COLOR_DESTBLEND(radv_translate_blend_factor(pdev->info.gfx_level, dstRGB));
    if (srcA != srcRGB || dstA != dstRGB || eqA != eqRGB) {
       cb_blend_control |= S_028780_SEPARATE_ALPHA_BLEND(1);
       cb_blend_control |= S_028780_ALPHA_COMB_FCN(radv_translate_blend_function(eqA));
-      cb_blend_control |= S_028780_ALPHA_SRCBLEND(radv_translate_blend_factor(pdev->info.gfx_level, srcA));
-      cb_blend_control |= S_028780_ALPHA_DESTBLEND(radv_translate_blend_factor(pdev->info.gfx_level, dstA));
+      cb_blend_control |=
+         S_028780_ALPHA_SRCBLEND(radv_translate_blend_factor(pdev->info.gfx_level, srcA));
+      cb_blend_control |=
+         S_028780_ALPHA_DESTBLEND(radv_translate_blend_factor(pdev->info.gfx_level, dstA));
    }
 
    *cb_blend_control_out = cb_blend_control;

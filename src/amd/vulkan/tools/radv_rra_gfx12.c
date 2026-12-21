@@ -53,13 +53,16 @@ get_geometry_id(const void *node, uint32_t triangle_index)
       return geometry_id_base;
 
    return (geometry_id_base & ~BITFIELD64_MASK(geometry_index_bits)) |
-          BITSET_EXTRACT(node, indices_midpoint - geometry_index_base_bits - geometry_index_bits * triangle_index,
-                         geometry_index_bits);
+          BITSET_EXTRACT(
+             node,
+             indices_midpoint - geometry_index_base_bits - geometry_index_bits * triangle_index,
+             geometry_index_bits);
 }
 
 bool
-rra_validate_node_gfx12(struct hash_table_u64 *accel_struct_vas, uint8_t *data, void *node, uint32_t geometry_count,
-                        uint32_t size, bool is_bottom_level, uint32_t depth)
+rra_validate_node_gfx12(struct hash_table_u64 *accel_struct_vas, uint8_t *data, void *node,
+                        uint32_t geometry_count, uint32_t size, bool is_bottom_level,
+                        uint32_t depth)
 {
    struct rra_validation_context ctx = {0};
 
@@ -99,22 +102,24 @@ rra_validate_node_gfx12(struct hash_table_u64 *accel_struct_vas, uint8_t *data, 
       }
 
       struct rra_validation_context child_ctx = {0};
-      snprintf(child_ctx.location, sizeof(child_ctx.location), "%s node (offset=%u)", node_type_names[child_type],
-               child_offset);
+      snprintf(child_ctx.location, sizeof(child_ctx.location), "%s node (offset=%u)",
+               node_type_names[child_type], child_offset);
 
       void *child_node = data + child_offset;
 
       if (child_type == radv_bvh_node_box32) {
-         ctx.failed |= rra_validate_node_gfx12(accel_struct_vas, data, child_node, geometry_count, size,
-                                               is_bottom_level, depth + 1);
+         ctx.failed |= rra_validate_node_gfx12(accel_struct_vas, data, child_node, geometry_count,
+                                               size, is_bottom_level, depth + 1);
       } else if (child_type == radv_bvh_node_instance) {
          struct radv_gfx12_instance_node *child = (struct radv_gfx12_instance_node *)(child_node);
          const struct radv_gfx12_instance_node_user_data *user_data =
             (const void *)((const uint8_t *)child + sizeof(struct radv_gfx12_instance_node));
 
-         uint64_t blas_va = radv_node_to_addr(child->pointer_flags_bvh_addr) - user_data->bvh_offset;
+         uint64_t blas_va =
+            radv_node_to_addr(child->pointer_flags_bvh_addr) - user_data->bvh_offset;
          if (!_mesa_hash_table_u64_search(accel_struct_vas, blas_va))
-            rra_validation_fail(&child_ctx, "Invalid blas_addr(0x%llx)", (unsigned long long)blas_va);
+            rra_validation_fail(&child_ctx, "Invalid blas_addr(0x%llx)",
+                                (unsigned long long)blas_va);
       } else {
          uint32_t indices_midpoint = BITSET_EXTRACT(child_node, 42, 10);
          if (indices_midpoint < 54) {
@@ -125,16 +130,16 @@ rra_validate_node_gfx12(struct hash_table_u64 *accel_struct_vas, uint8_t *data, 
             if (BITSET_EXTRACT(child_node, 1024 - 29 * (pair_index + 1) + 17, 12)) {
                uint32_t geometry_id = get_geometry_id(child_node, pair_index * 2 + 0);
                if (geometry_id >= geometry_count) {
-                  rra_validation_fail(&child_ctx, "Invalid geometry_id(%u) >= geometry_count(%u)", geometry_id,
-                                      geometry_count);
+                  rra_validation_fail(&child_ctx, "Invalid geometry_id(%u) >= geometry_count(%u)",
+                                      geometry_id, geometry_count);
                }
             }
 
             if (BITSET_EXTRACT(child_node, 1024 - 29 * (pair_index + 1) + 3, 12)) {
                uint32_t geometry_id = get_geometry_id(child_node, pair_index * 2 + 1);
                if (geometry_id >= geometry_count) {
-                  rra_validation_fail(&child_ctx, "Invalid geometry_id(%u) >= geometry_count(%u)", geometry_id,
-                                      geometry_count);
+                  rra_validation_fail(&child_ctx, "Invalid geometry_id(%u) >= geometry_count(%u)",
+                                      geometry_id, geometry_count);
                }
             }
          }
@@ -208,8 +213,8 @@ rra_gather_bvh_info_gfx12(const uint8_t *bvh, uint32_t node_id, struct rra_bvh_i
 }
 
 static void
-rra_transcode_box8_node(struct rra_transcoding_context *ctx, const struct radv_gfx12_box_node *src, uint32_t parent_id,
-                        uint32_t dst_offset)
+rra_transcode_box8_node(struct rra_transcoding_context *ctx, const struct radv_gfx12_box_node *src,
+                        uint32_t parent_id, uint32_t dst_offset)
 {
    struct radv_gfx12_box_node *dst = (struct radv_gfx12_box_node *)(ctx->dst + dst_offset);
 
@@ -261,7 +266,8 @@ rra_transcode_box8_node(struct rra_transcoding_context *ctx, const struct radv_g
 
       if (child_type == radv_bvh_node_triangle || child_type == radv_bvh_node_instance ||
           child_type == radv_bvh_node_box32)
-         rra_transcode_node_gfx12(ctx, radv_bvh_node_box32 | (dst_offset >> 3), child_id, child_dst_offset);
+         rra_transcode_node_gfx12(ctx, radv_bvh_node_box32 | (dst_offset >> 3), child_id,
+                                  child_dst_offset);
 
       if (child_type == radv_bvh_node_instance)
          dst->children[i].dword2 = (dst->children[i].dword2 & 0x0fffffff) | (1 << 28);
@@ -269,7 +275,8 @@ rra_transcode_box8_node(struct rra_transcoding_context *ctx, const struct radv_g
 }
 
 void
-rra_transcode_node_gfx12(struct rra_transcoding_context *ctx, uint32_t parent_id, uint32_t src_id, uint32_t dst_offset)
+rra_transcode_node_gfx12(struct rra_transcoding_context *ctx, uint32_t parent_id, uint32_t src_id,
+                         uint32_t dst_offset)
 {
    uint32_t node_type = src_id & 0xf;
    uint32_t src_offset = (src_id & (~0xfu)) << 3;
@@ -283,13 +290,16 @@ rra_transcode_node_gfx12(struct rra_transcoding_context *ctx, uint32_t parent_id
       if (node_type == radv_bvh_node_instance) {
          struct radv_gfx12_instance_node *dst = (void *)(ctx->dst + dst_offset);
 
-         struct rra_instance_sideband_data *sideband_data = (void *)(ctx->dst + ctx->dst_instance_sideband_data_offset);
+         struct rra_instance_sideband_data *sideband_data =
+            (void *)(ctx->dst + ctx->dst_instance_sideband_data_offset);
          ctx->dst_instance_sideband_data_offset += sizeof(struct rra_instance_sideband_data);
 
          const struct radv_gfx12_instance_node_user_data *user_data =
-            (const void *)((const uint8_t *)src_child_node + sizeof(struct radv_gfx12_instance_node));
+            (const void *)((const uint8_t *)src_child_node +
+                           sizeof(struct radv_gfx12_instance_node));
 
-         uint64_t blas_addr = radv_node_to_addr(dst->pointer_flags_bvh_addr) - user_data->bvh_offset;
+         uint64_t blas_addr =
+            radv_node_to_addr(dst->pointer_flags_bvh_addr) - user_data->bvh_offset;
 
          dst->pointer_flags_bvh_addr = dst->pointer_flags_bvh_addr - (user_data->bvh_offset >> 3) +
                                        (sizeof(struct rra_accel_struct_metadata) >> 3);
@@ -310,8 +320,9 @@ rra_transcode_node_gfx12(struct rra_transcoding_context *ctx, uint32_t parent_id
 }
 
 void
-radv_gather_bvh_stats_gfx12(const uint8_t *bvh, uint32_t node_id, uint32_t depth, float surface_area,
-                            struct hash_table_u64 *blas_sah, struct radv_bvh_stats_gfx12 *stats)
+radv_gather_bvh_stats_gfx12(const uint8_t *bvh, uint32_t node_id, uint32_t depth,
+                            float surface_area, struct hash_table_u64 *blas_sah,
+                            struct radv_bvh_stats_gfx12 *stats)
 {
    uint32_t node_type = node_id & 0xf;
    const void *node = bvh + ((node_id & (~0xf)) << 3);
@@ -370,10 +381,12 @@ radv_gather_bvh_stats_gfx12(const uint8_t *bvh, uint32_t node_id, uint32_t depth
                max[1] - min[1],
                max[2] - min[2],
             };
-            float child_surface_area = 2 * (child_extent[0] * child_extent[1] + child_extent[0] * child_extent[2] +
-                                            child_extent[1] * child_extent[2]);
+            float child_surface_area =
+               2 * (child_extent[0] * child_extent[1] + child_extent[0] * child_extent[2] +
+                    child_extent[1] * child_extent[2]);
 
-            radv_gather_bvh_stats_gfx12(bvh, child_id, depth + 1, child_surface_area, blas_sah, stats);
+            radv_gather_bvh_stats_gfx12(bvh, child_id, depth + 1, child_surface_area, blas_sah,
+                                        stats);
          }
       }
 
@@ -386,7 +399,8 @@ radv_gather_bvh_stats_gfx12(const uint8_t *bvh, uint32_t node_id, uint32_t depth
       struct radv_gfx12_instance_node *instance = (struct radv_gfx12_instance_node *)(node);
       const struct radv_gfx12_instance_node_user_data *user_data =
          (const void *)((const uint8_t *)node + sizeof(struct radv_gfx12_instance_node));
-      uint64_t blas_va = radv_node_to_addr(instance->pointer_flags_bvh_addr) - user_data->bvh_offset;
+      uint64_t blas_va =
+         radv_node_to_addr(instance->pointer_flags_bvh_addr) - user_data->bvh_offset;
       float *sah = _mesa_hash_table_u64_search(blas_sah, blas_va);
       if (sah)
          stats->instance_sah += *sah * surface_area;
