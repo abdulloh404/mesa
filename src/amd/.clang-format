@@ -1,0 +1,9 @@
+BasedOnStyle: InheritParentConfig
+
+# Shared AMD style. Formatting stays disabled by default (some subdirectories
+# like addrlib must not be formatted). Subdirectories opt in with
+# DisableFormat: false in their own .clang-format.
+
+AccessModifierOffset: -3
+
+ColumnLimit: 100

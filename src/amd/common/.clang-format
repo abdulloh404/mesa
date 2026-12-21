@@ -7,5 +7,4 @@ BasedOnStyle: InheritParentConfig
 AlignOperands: Align
 AlignTrailingComments: true
 AlwaysBreakAfterReturnType: None
-ColumnLimit: 100
 SpaceAfterTemplateKeyword: false

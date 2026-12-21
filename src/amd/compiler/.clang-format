@@ -2,8 +2,6 @@
 BasedOnStyle: InheritParentConfig
 DisableFormat: false
 
-ColumnLimit: 100
-
 # ACO clang-format rules:
 Language: Cpp
 Standard: c++14
@@ -11,9 +9,6 @@ Standard: c++14
 # Force pointers to the type for C++
 DerivePointerAlignment: false
 PointerAlignment: Left
-
-# Same effect as IndentAccessModifiers: False
-AccessModifierOffset: -3
 
 # Compact some cumbersome C++ code
 SpaceBeforeCtorInitializerColon: True
