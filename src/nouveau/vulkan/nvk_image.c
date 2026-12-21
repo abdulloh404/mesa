@@ -1215,7 +1215,8 @@ nvk_image_init(struct nvk_device *dev,
 static VkResult
 nvk_image_plane_alloc_va(struct nvk_device *dev,
                          const struct nvk_image *image,
-                         struct nvk_image_plane *plane)
+                         struct nvk_image_plane *plane,
+                         uint64_t capture_va_addr)
 {
    assert(plane->va == NULL);
    VkResult result;
@@ -1224,12 +1225,18 @@ nvk_image_plane_alloc_va(struct nvk_device *dev,
       image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT;
    const bool sparse_resident =
       image->vk.create_flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT;
+   const bool capture_reaplay =
+      image->vk.create_flags & VK_IMAGE_CREATE_DESCRIPTOR_HEAP_CAPTURE_REPLAY_BIT_EXT;
    assert(sparse_bound || !sparse_resident);
 
    if (sparse_bound || plane->nil.pte_kind) {
       enum nvkmd_va_flags va_flags = 0;
       if (sparse_resident)
          va_flags |= NVKMD_VA_SPARSE;
+      if (capture_reaplay)
+         va_flags |= NVKMD_VA_REPLAY;
+      if (capture_va_addr != 0)
+         va_flags |= NVKMD_VA_ALLOC_FIXED;
 
       const uint64_t va_align_B = plane->plane_align_B;
       const uint64_t va_size_B = align64(plane->nil.size_B, va_align_B);
@@ -1237,11 +1244,13 @@ nvk_image_plane_alloc_va(struct nvk_device *dev,
       result = nvkmd_dev_alloc_va(dev->nvkmd, &dev->vk.base,
                                   va_flags, plane->nil.pte_kind,
                                   va_size_B, va_align_B,
-                                  0 /* fixed_addr */, &plane->va);
+                                  capture_va_addr, &plane->va);
       if (result != VK_SUCCESS)
          return result;
 
       plane->addr = plane->va->addr;
+   } else {
+      assert(capture_va_addr == 0);
    }
 
    return VK_SUCCESS;
@@ -1310,16 +1319,27 @@ nvk_CreateImage(VkDevice _device,
       return result;
    }
 
+   const VkOpaqueCaptureDataCreateInfoEXT *cap_info =
+      vk_find_struct_const(pCreateInfo->pNext,
+                           OPAQUE_CAPTURE_DATA_CREATE_INFO_EXT);
+   if (cap_info != NULL) {
+      if (cap_info->pData->size < sizeof(image->input_cap))
+         return vk_error(dev, VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS);
+      memcpy(&image->input_cap, cap_info->pData->address, sizeof(image->input_cap));
+   }
+
    if (image->vk.create_flags & (VK_IMAGE_CREATE_SPARSE_BINDING_BIT |
                                  VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT)) {
       for (uint8_t plane = 0; plane < image->plane_count; plane++) {
-         result = nvk_image_plane_alloc_va(dev, image, &image->planes[plane]);
+         result = nvk_image_plane_alloc_va(dev, image, &image->planes[plane],
+                                           image->input_cap.planes[plane].va_addr);
          if (result != VK_SUCCESS)
             goto fail;
       }
 
       if (image->stencil_copy_temp.nil.size_B > 0) {
-         result = nvk_image_plane_alloc_va(dev, image, &image->stencil_copy_temp);
+         result = nvk_image_plane_alloc_va(dev, image, &image->stencil_copy_temp,
+                                           0 /* capture_va_addr */);
          if (result != VK_SUCCESS)
             goto fail;
       }
@@ -1648,7 +1668,8 @@ nvk_image_plane_bind(struct nvk_device *dev,
                      struct nvk_image *image,
                      struct nvk_image_plane *plane,
                      struct nvk_device_memory *mem,
-                     uint64_t offset_B)
+                     uint64_t offset_B,
+                     uint64_t capture_va_addr)
 {
    offset_B += plane->plane_offset_B;
    assert(offset_B % plane->plane_align_B == 0);
@@ -1660,7 +1681,7 @@ nvk_image_plane_bind(struct nvk_device *dev,
          image->is_compressed = true;
          plane->addr = mem->mem->va->addr + offset_B;
       } else {
-         VkResult result = nvk_image_plane_alloc_va(dev, image, plane);
+         VkResult result = nvk_image_plane_alloc_va(dev, image, plane, capture_va_addr);
          if (result != VK_SUCCESS)
             return result;
 
@@ -1731,13 +1752,15 @@ nvk_bind_image_memory(struct nvk_device *dev,
       const uint8_t plane =
          nvk_image_memory_aspects_to_plane(image, plane_info->planeAspect);
       result = nvk_image_plane_bind(dev, image, &image->planes[plane],
-                                    mem, offset_B);
+                                    mem, offset_B,
+                                    image->input_cap.planes[plane].va_addr);
       if (result != VK_SUCCESS)
          return result;
    } else {
       for (unsigned plane = 0; plane < image->plane_count; plane++) {
          result = nvk_image_plane_bind(dev, image, &image->planes[plane],
-                                       mem, offset_B);
+                                       mem, offset_B,
+                                       image->input_cap.planes[plane].va_addr);
          if (result != VK_SUCCESS)
             return result;
       }
@@ -1751,7 +1774,8 @@ nvk_bind_image_memory(struct nvk_device *dev,
 
    if (image->stencil_copy_temp.nil.size_B > 0) {
       result = nvk_image_plane_bind(dev, image, &image->stencil_copy_temp,
-                                    mem, offset_B);
+                                    mem, offset_B,
+                                    0 /* capture_va_addr */);
       if (result != VK_SUCCESS)
          return result;
    }
@@ -2101,5 +2125,27 @@ nvk_GetImageOpaqueCaptureDescriptorDataEXT(
     const VkImageCaptureDescriptorDataInfoEXT *pInfo,
     void *pData)
 {
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+nvk_GetImageOpaqueCaptureDataEXT(VkDevice device,
+                                 uint32_t imageCount,
+                                 const VkImage *pImages,
+                                 VkHostAddressRangeEXT *pDatas)
+{
+   for (uint32_t i = 0; i < imageCount; i++) {
+      VK_FROM_HANDLE(nvk_image, image, pImages[i]);
+
+      struct nvk_image_capture cap = {};
+      for (uint8_t p = 0; p < image->plane_count; p++) {
+         if (image->planes[p].va != NULL)
+            cap.planes[p].va_addr = image->planes[p].va->addr;
+      }
+
+      assert(pDatas[i].size >= sizeof(cap));
+      memcpy(pDatas[i].address, &cap, sizeof(cap));
+   }
+
    return VK_SUCCESS;
 }

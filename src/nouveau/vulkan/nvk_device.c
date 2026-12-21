@@ -4,8 +4,10 @@
  */
 #include "nvk_device.h"
 
+#include "nvk_buffer_view.h"
 #include "nvk_cmd_buffer.h"
 #include "nvk_entrypoints.h"
+#include "nvk_image_view.h"
 #include "nvk_instance.h"
 #include "nvk_physical_device.h"
 #include "nvk_sampler.h"
@@ -24,6 +26,7 @@
 #include "clb097.h"
 #include "clb197.h"
 #include "clc397.h"
+#include "clcb97.h"
 
 static void
 nvk_slm_area_init(struct nvk_slm_area *area)
@@ -286,14 +289,42 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
       if (result != VK_SUCCESS)
          goto fail_images;
 
+      if (dev->vk.enabled_features.descriptorHeap) {
+         result = nvk_descriptor_table_init(dev, &dev->internal_images,
+                                            sizeof(struct nil_descriptor),
+                                            1024, NVK_MAX_INTERNAL_RESOURCES);
+         if (result != VK_SUCCESS)
+            goto fail_samplers;
+
+         /* We don't actually need a null in the internal images table but
+          * this lets us keep the invariant that image index 0 is invalid
+          * which is still useful elsewhere in NVK.
+          */
+         result = nvk_descriptor_table_add(dev, &dev->internal_images,
+                                           &null_desc, sizeof(null_desc),
+                                           &null_image_index);
+         assert(result == VK_SUCCESS);
+         assert(null_image_index == 0);
+
+         result = nvk_descriptor_table_init(dev, &dev->internal_samplers,
+                                            NVK_SAMPLER_HEADER_SIZE, 32,
+                                            NVK_MAX_INTERNAL_SAMPLERS + NVK_MAX_EMBEDDED_SAMPLERS);
+         if (result != VK_SUCCESS)
+            goto fail_internal_images;
+
+         result = nvk_embedded_sampler_heap_init(dev, &dev->embedded_samplers);
+         if (result != VK_SUCCESS)
+            goto fail_internal_samplers;
+      }
+
       /* On Kepler and earlier, TXF takes a sampler but SPIR-V defines it as
        * not taking one so we need to reserve one at device create time.  If
        * we do so now then it will always have sampler index 0 so we can rely
        * on that in the compiler lowering code (similar to null descriptors).
        */
       if (pdev->info.cls_eng3d < MAXWELL_A) {
-         const struct nvk_sampler_header txf_sampler =
-            nvk_txf_sampler_header(pdev);
+         const struct nvk_sampler_descriptor txf_sampler =
+            nvk_txf_sampler_descriptor(pdev);
 
          ASSERTED uint32_t txf_sampler_index;
          result = nvk_descriptor_table_add(dev, &dev->samplers,
@@ -301,13 +332,21 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
                                            &txf_sampler_index);
          assert(result == VK_SUCCESS);
          assert(txf_sampler_index == 0);
+
+         if (dev->vk.enabled_features.descriptorHeap) {
+            struct nvk_embedded_sampler *txf_samp;
+            result = nvk_embedded_sampler_heap_get(dev, &dev->embedded_samplers,
+                                                   txf_sampler, true, &txf_samp);
+            assert(result == VK_SUCCESS);
+            assert(txf_samp->index == 0);
+         }
       }
 
       if (dev->vk.enabled_features.descriptorBuffer ||
           nvk_use_edb_buffer_views(pdev)) {
          result = nvk_edb_bview_cache_init(dev, &dev->edb_bview_cache);
          if (result != VK_SUCCESS)
-            goto fail_samplers;
+            goto fail_embedded_samplers;
       }
 
       /* If we have a full BAR, go ahead and do shader uploads on the CPU.
@@ -406,6 +445,15 @@ fail_shader_heap:
    nvk_heap_finish(dev, &dev->shader_heap);
 fail_edb_bview_cache:
    nvk_edb_bview_cache_finish(dev, &dev->edb_bview_cache);
+fail_embedded_samplers:
+   if (dev->vk.enabled_features.descriptorHeap)
+      nvk_embedded_sampler_heap_finish(dev, &dev->embedded_samplers);
+fail_internal_samplers:
+   if (dev->vk.enabled_features.descriptorHeap)
+      nvk_descriptor_table_finish(dev, &dev->internal_samplers);
+fail_internal_images:
+   if (dev->vk.enabled_features.descriptorHeap)
+      nvk_descriptor_table_finish(dev, &dev->internal_images);
 fail_samplers:
    nvk_descriptor_table_finish(dev, &dev->samplers);
 fail_images:
@@ -468,6 +516,11 @@ nvk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
       nvk_heap_finish(dev, &dev->event_heap);
       nvk_heap_finish(dev, &dev->shader_heap);
       nvk_edb_bview_cache_finish(dev, &dev->edb_bview_cache);
+      if (dev->vk.enabled_features.descriptorHeap) {
+         nvk_embedded_sampler_heap_finish(dev, &dev->embedded_samplers);
+         nvk_descriptor_table_finish(dev, &dev->internal_samplers);
+         nvk_descriptor_table_finish(dev, &dev->internal_images);
+      }
       nvk_descriptor_table_finish(dev, &dev->samplers);
       nvk_descriptor_table_finish(dev, &dev->images);
       nvkmd_mem_unref(dev->zero_page);
@@ -487,4 +540,111 @@ nvk_device_ensure_slm(struct nvk_device *dev,
    return nvk_slm_area_ensure(dev, &dev->slm,
                               slm_bytes_per_lane,
                               crs_bytes_per_warp);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+nvk_WriteResourceDescriptorsEXT(VkDevice device,
+                                uint32_t resourceCount,
+                                const VkResourceDescriptorInfoEXT *pResources,
+                                const VkHostAddressRangeEXT *pDescriptors)
+{
+   VK_FROM_HANDLE(nvk_device, dev, device);
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   for (uint32_t i = 0; i < resourceCount; i++) {
+      switch (pResources[i].type) {
+      case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+      case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+      case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+         nvk_write_image_descriptor(dev, pResources[i].data.pImage,
+                                    pResources[i].type, pDescriptors[i]);
+         break;
+
+      case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+      case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+         nvk_write_texel_buffer_descriptor(dev, pResources[i].data.pTexelBuffer,
+                                           pResources[i].type, pDescriptors[i]);
+         break;
+
+      case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER: {
+         VkDeviceAddressRangeEXT addr_range = {};
+         if (pResources[i].data.pAddressRange != NULL)
+            addr_range = *pResources[i].data.pAddressRange;
+         const uint64_t desc_size = nvk_ubo_descriptor_size(pdev);
+         union nvk_buffer_descriptor desc = nvk_ubo_descriptor(pdev, addr_range);
+         assert(pDescriptors[i].size >= desc_size);
+         memcpy(pDescriptors[i].address, &desc, desc_size);
+         break;
+      }
+
+      case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: {
+         VkDeviceAddressRangeEXT addr_range = {};
+         if (pResources[i].data.pAddressRange != NULL)
+            addr_range = *pResources[i].data.pAddressRange;
+
+         if (nvk_use_heap_ssbo_desc_as_texel(pdev)) {
+            /* We are entirely in UB territory but we follows the proprietary
+             * driver behavior of only using R32_UINT with descriptor heap in
+             * case of aliasing.
+             *
+             * For details, see the following functions in vkd3d-proton:
+             * - vkd3d_structured_srv_to_texel_buffer_dxgi_format
+             * - test_undefined_structured_raw_read_typed
+             * - test_undefined_typed_read_structured_raw
+             * - test_buffers_oob_behavior_vectorized_structured_16bit
+             *
+             * XXX: If we wanted to properly replicate what is expected by
+             *      vkd3d-proton, we would need a new extension.
+             */
+            VkTexelBufferDescriptorInfoEXT info = {
+               .sType = VK_STRUCTURE_TYPE_TEXEL_BUFFER_DESCRIPTOR_INFO_EXT,
+               .pNext = NULL,
+               .format = VK_FORMAT_R32_UINT,
+               .addressRange = addr_range,
+            };
+
+            nvk_write_texel_buffer_descriptor(dev, &info, pResources[i].type,
+                                              pDescriptors[i]);
+         } else {
+            union nvk_buffer_descriptor desc = nvk_ssbo_descriptor(pdev, addr_range);
+            assert(pDescriptors[i].size >= sizeof(desc));
+            memcpy(pDescriptors[i].address, &desc, sizeof(desc));
+         }
+         break;
+      }
+
+      default:
+         return vk_errorf(dev, VK_ERROR_UNKNOWN, "Unknown descriptor type");
+      }
+   }
+
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR uint64_t VKAPI_CALL
+nvk_GetDeviceCombinedImageSamplerIndexNVX(VkDevice _device,
+                                          uint64_t imageViewIndex,
+                                          uint64_t samplerIndex)
+{
+   VK_FROM_HANDLE(nvk_device, dev, _device);
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   /* By ABI, on Hopper+ the expected format of bindless GPR */
+   if (pdev->info.cls_eng3d >= HOPPER_A) {
+      struct nvk_sampled_image_descriptor_2 desc;
+
+      uint64_t handle = 0;
+      desc.image_index = imageViewIndex;
+      desc.sampler_index = samplerIndex;
+      memcpy(&handle, &desc, sizeof(desc));
+      return handle;
+   } else {
+      uint32_t handle = 0;
+      struct nvk_sampled_image_descriptor desc;
+
+      desc.image_index = imageViewIndex;
+      desc.sampler_index = samplerIndex;
+      memcpy(&handle, &desc, sizeof(desc));
+      return handle;
+   }
 }

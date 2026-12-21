@@ -318,7 +318,7 @@ nvk_CmdCuLaunchKernelNVX(VkCommandBuffer commandBuffer,
    shader.upload_size = function->upload_size;
    shader.upload_addr = function->upload_addr;
    shader.hdr_addr = function->upload_addr;
-   shader.data_addr = function->upload_addr + function_info->func_offset;
+   shader.cbuf.address = function->upload_addr + function_info->func_offset;
    shader.info.stage = MESA_SHADER_COMPUTE;
    shader.info.sm = function->module->info->sm;
    shader.info.num_gprs = function_info->gpr_count;

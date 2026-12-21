@@ -17,6 +17,7 @@
 
 struct nak_shader_bin;
 struct nvk_device;
+struct nvk_embedded_sampler;
 struct nvk_physical_device;
 struct nvk_pipeline_compilation_ctx;
 struct vk_descriptor_set_layout;
@@ -69,6 +70,7 @@ enum ENUM_PACKED nvk_cbuf_type {
    NVK_CBUF_TYPE_DESC_SET,
    NVK_CBUF_TYPE_DYNAMIC_UBO,
    NVK_CBUF_TYPE_UBO_DESC,
+   NVK_CBUF_TYPE_RESOURCE_HEAP_DESC,
 };
 
 PRAGMA_DIAGNOSTIC_PUSH
@@ -92,6 +94,11 @@ uint16_t
 nvk_max_shader_push_dw(const struct nvk_physical_device *pdev,
                        mesa_shader_stage stage, bool last_vtgm);
 
+struct nvk_shader_embedded_sampler {
+   struct nvk_embedded_sampler *color;
+   struct nvk_embedded_sampler *chroma;
+};
+
 struct nvk_shader {
    struct vk_shader vk;
 
@@ -101,6 +108,9 @@ struct nvk_shader {
    /* Only relevant for fragment shaders */
    bool sample_shading_enable;
    float min_sample_shading;
+
+   uint32_t sampler_count;
+   struct nvk_shader_embedded_sampler *samplers;
 
    struct nak_shader_bin *nak;
    const char *asm_str;
@@ -127,8 +137,8 @@ struct nvk_shader {
     */
    uint64_t gs_hdr_addr;
 
-   /* Address of the start of the shader data section */
-   uint64_t data_addr;
+   /* Address of the start of the shader data cbuf */
+   VkDeviceAddressRangeEXT cbuf;
 
    uint16_t push_dw_count;
    uint16_t vtgm_push_dw_count;
@@ -152,7 +162,7 @@ nvk_ssbo_addr_format(const struct nvk_physical_device *pdev,
 
 bool
 nvk_nir_lower_descriptors(nir_shader *nir,
-                          const struct nvk_physical_device *pdev,
+                          const struct nvk_device *dev,
                           VkShaderCreateFlagsEXT shader_flags,
                           const struct vk_pipeline_robustness_state *rs,
                           uint32_t set_layout_count,

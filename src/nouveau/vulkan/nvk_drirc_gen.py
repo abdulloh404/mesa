@@ -41,6 +41,12 @@ def declare_options():
           c_name="override_compute_shader_version"),
 
         B("nvk_ssbo_align_4b", False, c_name="ssbo_align_4b"),
+        B("nvk_heap_ssbo_desc_as_texel", False,
+          description="Uses a texture header for SSBOs when using heap to allow for texel buffer aliasing as required by vkd3d-proton.",
+          c_name="heap_ssbo_desc_as_texel"),
+        B("nvk_heap_shrink_resource_desc_size", False,
+          description="Shrink texel descriptors when using heap to allow space for vkd3d-proton's UAV counter.",
+          c_name="heap_shrink_resource_desc_size"),
     ]
 
     drirc_gen.add_common_vk_options(debug_options, features_options, misc_options,

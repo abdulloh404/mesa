@@ -12,6 +12,7 @@
 #include "nil.h"
 
 struct nvk_device;
+struct nvk_physical_device;
 
 struct nvk_image_view_descriptor {
    /* The actual descriptor data which gets copied into the heap */
@@ -61,5 +62,13 @@ VkResult nvk_image_view_init(struct nvk_device *dev,
 
 void nvk_image_view_finish(struct nvk_device *dev,
                            struct nvk_image_view *view);
+
+union nvk_image_descriptor
+nvk_null_image_descriptor(struct nvk_device *dev, bool is_storage);
+
+void nvk_write_image_descriptor(struct nvk_device *dev,
+                                const VkImageDescriptorInfoEXT *pImage,
+                                VkDescriptorType desc_type,
+                                VkHostAddressRangeEXT desc_out);
 
 #endif

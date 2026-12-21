@@ -13,9 +13,8 @@
 
 #include "vk_format.h"
 
-struct nvk_sampler_header {
-   uint32_t bits[8];
-};
+struct nvk_device;
+struct nvk_embedded_sampler;
 
 struct nvk_sampler {
    struct vk_sampler vk;
@@ -36,7 +35,14 @@ struct nvk_sampler_capture {
    } planes[NVK_MAX_SAMPLER_PLANES];
 };
 
-struct nvk_sampler_header
-nvk_txf_sampler_header(const struct nvk_physical_device *pdev);
+struct nvk_sampler_descriptor
+nvk_txf_sampler_descriptor(const struct nvk_physical_device *pdev);
+
+VkResult
+nvk_get_embedded_samplers(struct nvk_device *dev,
+                          const struct vk_sampler_state *state,
+                          bool internal,
+                          struct nvk_embedded_sampler **samp_out,
+                          struct nvk_embedded_sampler **chroma_samp_out);
 
 #endif

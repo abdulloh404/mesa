@@ -379,6 +379,24 @@ nvk_BeginCommandBuffer(VkCommandBuffer commandBuffer,
 
    assert(!(queue_flags & VK_QUEUE_VIDEO_ENCODE_BIT_KHR));
 
+   if (cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY) {
+      const VkCommandBufferInheritanceDescriptorHeapInfoEXT *heap_info =
+         vk_find_struct_const(pBeginInfo->pInheritanceInfo->pNext,
+                              COMMAND_BUFFER_INHERITANCE_DESCRIPTOR_HEAP_INFO_EXT);
+      if (heap_info) {
+         if (heap_info->pSamplerHeapBindInfo) {
+            nvk_CmdBindSamplerHeapEXT(commandBuffer,
+                                      heap_info->pSamplerHeapBindInfo);
+            cmd->inherit_sampler_heap = true;
+         }
+         if (heap_info->pResourceHeapBindInfo) {
+            nvk_CmdBindResourceHeapEXT(commandBuffer,
+                                       heap_info->pResourceHeapBindInfo);
+            cmd->inherit_resource_heap = true;
+         }
+      }
+   }
+
    return VK_SUCCESS;
 }
 
@@ -439,26 +457,37 @@ nvk_CmdExecuteCommands(VkCommandBuffer commandBuffer,
       cmd->prev_subc = nvk_cmd_buffer_last_subchannel(other);
    }
 
-   /* From the Vulkan 1.3.275 spec:
+   /* From the Vulkan spec 1.4.349:
     *
-    *    "When secondary command buffer(s) are recorded to execute on a
-    *    primary command buffer, the secondary command buffer inherits no
-    *    state from the primary command buffer, and all state of the primary
-    *    command buffer is undefined after an execute secondary command buffer
-    *    command is recorded. There is one exception to this rule - if the
-    *    primary command buffer is inside a render pass instance, then the
-    *    render pass and subpass state is not disturbed by executing secondary
-    *    command buffers. For state dependent commands (such as draws and
-    *    dispatches), any state consumed by those commands must not be
-    *    undefined."
+    * "When a command buffer begins recording, all state in that command buffer is undefined. When
+    *  secondary command buffer(s) are recorded to execute on a primary command buffer, the secondary
+    *  command buffer inherits no state from the primary command buffer, and all state of the primary
+    *  command buffer is undefined after an execute secondary command buffer command is recorded,
+    *  with the following exception(s):
+    *
+    *    - If the primary command buffer is inside a render pass instance, then the render pass and
+    *    subpass state is not disturbed by executing secondary command buffers.
+    *
+    *    - If the primary command buffer has a descriptor heap bound, and the address of that
+    *    descriptor heap is specified in VkCommandBufferInheritanceDescriptorHeapInfoEXT for every
+    *    secondary command buffer, that heap binding is not disturbed by executing secondary command
+    *    buffers."
     *
     * Therefore, it's the client's job to reset all the state in the primary
     * after the secondary executes.  However, if we're doing any internal
     * dirty tracking, we may miss the fact that a secondary has messed with
-    * GPU state if we don't invalidate all our internal tracking.
+    * GPU state if we don't invalidate all our internal tracking. We also
+    * need to invalidate the previous heaps if inheritance is inactive.
     */
    nvk_cmd_invalidate_graphics_state(cmd);
    nvk_cmd_invalidate_compute_state(cmd);
+
+   VK_FROM_HANDLE(nvk_cmd_buffer, last_secondary_cmdbuf,
+                  pCommandBuffers[commandBufferCount - 1]);
+   if (!last_secondary_cmdbuf->inherit_sampler_heap)
+      cmd->state.bound_sampler_heap = NVK_CMD_BOUND_HEAP_NONE;
+   if (!last_secondary_cmdbuf->inherit_resource_heap)
+      cmd->state.bound_image_heap = NVK_CMD_BOUND_HEAP_NONE;
 }
 
 enum nvk_barrier {
@@ -472,6 +501,8 @@ enum nvk_barrier {
    NVK_BARRIER_INVALIDATE_RASTER_CACHE    = 1 << 7,
    NVK_BARRIER_HOST_WFI_INVALIDATE_SYSMEM = 1 << 8,
    NVK_BARRIER_HOST_WFI_FLUSH_SYSMEM      = 1 << 9,
+   NVK_BARRIER_INVALIDATE_TEX_HEADER      = 1 << 10,
+   NVK_BARRIER_INVALIDATE_SAMPLER_HEADER  = 1 << 11,
 };
 
 static enum nvk_barrier
@@ -523,9 +554,16 @@ nvk_barrier_invalidates(VkPipelineStageFlags2 stages,
                   NVK_BARRIER_INVALIDATE_QMD_DATA;
 
    if (access & (VK_ACCESS_2_UNIFORM_READ_BIT |
-                 VK_ACCESS_2_DESCRIPTOR_BUFFER_READ_BIT_EXT))
+                 VK_ACCESS_2_DESCRIPTOR_BUFFER_READ_BIT_EXT |
+                 VK_ACCESS_2_RESOURCE_HEAP_READ_BIT_EXT))
       barriers |= NVK_BARRIER_INVALIDATE_SHADER_DATA |
                   NVK_BARRIER_INVALIDATE_CONSTANT;
+
+   if (access & VK_ACCESS_2_RESOURCE_HEAP_READ_BIT_EXT)
+      barriers |= NVK_BARRIER_INVALIDATE_TEX_HEADER;
+
+   if (access & VK_ACCESS_2_SAMPLER_HEAP_READ_BIT_EXT)
+      barriers |= NVK_BARRIER_INVALIDATE_SAMPLER_HEADER;
 
    if (access & (VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT |
                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT))
@@ -770,7 +808,9 @@ nvk_cmd_invalidate_deps(struct nvk_cmd_buffer *cmd,
                     NVK_BARRIER_INVALIDATE_RASTER_CACHE |
                     NVK_BARRIER_INVALIDATE_SHADER_DATA |
                     NVK_BARRIER_INVALIDATE_CONSTANT |
-                    NVK_BARRIER_INVALIDATE_MME_DATA);
+                    NVK_BARRIER_INVALIDATE_MME_DATA |
+                    NVK_BARRIER_INVALIDATE_TEX_HEADER |
+                    NVK_BARRIER_INVALIDATE_SAMPLER_HEADER);
 
    if (!(engines & NVKMD_ENGINE_COMPUTE))
       barriers &= ~NVK_BARRIER_INVALIDATE_QMD_DATA;
@@ -778,7 +818,31 @@ nvk_cmd_invalidate_deps(struct nvk_cmd_buffer *cmd,
    if (!barriers)
       return;
 
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 24);
+   struct nv_push *p = nvk_cmd_buffer_push(cmd, 28);
+
+   if (barriers & NVK_BARRIER_INVALIDATE_TEX_HEADER) {
+      if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
+         P_IMMD(p, NVA097, INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI, {
+            .lines = LINES_ALL,
+         });
+      } else {
+         P_IMMD(p, NVA0C0, INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI, {
+            .lines = LINES_ALL,
+         });
+      }
+   }
+
+   if (barriers & NVK_BARRIER_INVALIDATE_SAMPLER_HEADER) {
+      if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
+         P_IMMD(p, NVA097, INVALIDATE_SAMPLER_CACHE_NO_WFI, {
+            .lines = LINES_ALL,
+         });
+      } else {
+         P_IMMD(p, NVA0C0, INVALIDATE_SAMPLER_CACHE_NO_WFI, {
+            .lines = LINES_ALL,
+         });
+      }
+   }
 
    if (barriers & NVK_BARRIER_INVALIDATE_TEX_DATA) {
       if (pdev->info.cls_eng3d >= MAXWELL_A) {
@@ -936,6 +1000,8 @@ nvk_cmd_bind_device_heaps(struct nvk_cmd_buffer *cmd)
    cmd->state.resource_heap = (struct nvk_cmd_heap_state) {
       .addr = 0,
       .size = 0,
+      .reserved_offset = 0,
+      .reserved_size = 0,
       .dirty = NVK_CMD_HEAP_DIRTY_GRAPHICS | NVK_CMD_HEAP_DIRTY_COMPUTE,
    };
 
@@ -943,8 +1009,93 @@ nvk_cmd_bind_device_heaps(struct nvk_cmd_buffer *cmd)
    cmd->state.sampler_heap = (struct nvk_cmd_heap_state) {
       .addr = 0,
       .size = 0,
+      .reserved_offset = 0,
+      .reserved_size = 0,
       .dirty = NVK_CMD_HEAP_DIRTY_GRAPHICS | NVK_CMD_HEAP_DIRTY_COMPUTE,
    };
+}
+
+static void
+nvk_cmd_copy_memory_i2m(struct nvk_cmd_buffer *cmd, uint64_t dst_addr,
+                        uint64_t src_addr, uint32_t size)
+{
+   uint8_t subc = nvk_cmd_buffer_last_subchannel(cmd);
+
+   /* Do not use I2M if the copy is too big (2016 bytes is our limit) */
+   const uint32_t dw_count = DIV_ROUND_UP(size, 4);
+   const uint32_t i2m_push_dw_count = cmd->state.in_meta ? 7 : 8;
+   if (i2m_push_dw_count + dw_count > NVK_CMD_BUFFER_MAX_PUSH)
+      subc = SUBC_NV90B5;
+
+   /* I2M transfers are affected by conditional rendering but this shouldn't */
+   if (subc == SUBC_NV9097) {
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, i2m_push_dw_count);
+
+      if (!cmd->state.in_meta)
+         P_IMMD_WORD(p, NVA097, SET_RENDER_ENABLE_OVERRIDE, MODE_ALWAYS_RENDER);
+
+      P_MTHD(p, NVA097, LINE_LENGTH_IN);
+      P_NVA097_LINE_LENGTH_IN(p, size);
+      P_NVA097_LINE_COUNT(p, 1);
+      P_NVA097_OFFSET_OUT_UPPER(p, dst_addr >> 32);
+      P_NVA097_OFFSET_OUT(p, dst_addr);
+      P_1INC(p, NVA097, LAUNCH_DMA);
+      P_NVA097_LAUNCH_DMA(p, {
+         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
+         .completion_type = COMPLETION_TYPE_FLUSH_ONLY,
+      });
+      nv_push_update_count(p, DIV_ROUND_UP(size, 4));
+      nvk_cmd_buffer_push_indirect(cmd, src_addr, ALIGN_POT(size, 4));
+
+      /* Restore conditional rendering state */
+      if (!cmd->state.in_meta) {
+         p = nvk_cmd_buffer_push(cmd, 1);
+         P_IMMD_WORD(p, NVA097, SET_RENDER_ENABLE_OVERRIDE, MODE_USE_RENDER_ENABLE);
+      }
+   } else if (subc == SUBC_NV90C0) {
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, i2m_push_dw_count);
+
+      if (!cmd->state.in_meta)
+         P_IMMD_WORD(p, NVA0C0, SET_RENDER_ENABLE_OVERRIDE, MODE_ALWAYS_RENDER);
+
+      P_MTHD(p, NVA0C0, LINE_LENGTH_IN);
+      P_NVA0C0_LINE_LENGTH_IN(p, size);
+      P_NVA0C0_LINE_COUNT(p, 1);
+      P_NVA0C0_OFFSET_OUT_UPPER(p, dst_addr >> 32);
+      P_NVA0C0_OFFSET_OUT(p, dst_addr);
+      P_1INC(p, NVA0C0, LAUNCH_DMA);
+      P_NVA0C0_LAUNCH_DMA(p, {
+         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
+         .completion_type = COMPLETION_TYPE_FLUSH_ONLY,
+      });
+      nv_push_update_count(p, DIV_ROUND_UP(size, 4));
+      nvk_cmd_buffer_push_indirect(cmd, src_addr, ALIGN_POT(size, 4));
+
+      /* Restore conditional rendering state */
+      if (!cmd->state.in_meta) {
+         p = nvk_cmd_buffer_push(cmd, 1);
+         P_IMMD_WORD(p, NVA0C0, SET_RENDER_ENABLE_OVERRIDE, MODE_USE_RENDER_ENABLE);
+      }
+   } else {
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 11);
+      P_MTHD(p, NV90B5, OFFSET_IN_UPPER);
+      P_NV90B5_OFFSET_IN_UPPER(p, src_addr >> 32);
+      P_NV90B5_OFFSET_IN_LOWER(p, src_addr & 0xffffffff);
+      P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
+      P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
+      P_NV90B5_PITCH_IN(p, size);
+      P_NV90B5_PITCH_OUT(p, size);
+      P_NV90B5_LINE_LENGTH_IN(p, size);
+      P_NV90B5_LINE_COUNT(p, 1);
+
+      P_IMMD(p, NV90B5, LAUNCH_DMA, {
+         .data_transfer_type = DATA_TRANSFER_TYPE_NON_PIPELINED,
+         .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
+         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
+         .flush_enable = FLUSH_ENABLE_TRUE,
+         .remap_enable = REMAP_ENABLE_FALSE,
+      });
+   }
 }
 
 void
@@ -963,6 +1114,18 @@ nvk_cmd_flush_image_heap(struct nvk_cmd_buffer *cmd,
 
    if (!dirty_state)
       return;
+
+   assert(heap_state->reserved_offset % NVK_TEXTURE_HEADER_SIZE == 0);
+
+   struct nvk_descriptor_state *desc =
+      nvk_get_descriptors_state(cmd, bind_point);
+   nvk_descriptor_state_set_root(cmd, desc, resource_heap_addr,
+                                 heap_state->addr);
+   nvk_descriptor_state_set_root(cmd, desc, resource_heap_size,
+                                 heap_state->size);
+   nvk_descriptor_state_set_root(
+      cmd, desc, reserved_resource_start,
+      heap_state->reserved_offset / NVK_TEXTURE_HEADER_SIZE);
 
    /* Now we are about to bind, force split pushbuf */
    nvk_cmd_buffer_flush_push(cmd, false);
@@ -999,6 +1162,7 @@ void
 nvk_cmd_flush_sampler_heap(struct nvk_cmd_buffer *cmd,
                            VkPipelineBindPoint bind_point)
 {
+   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
    struct nvk_cmd_heap_state *heap_state = &cmd->state.sampler_heap;
 
    assert(bind_point == VK_PIPELINE_BIND_POINT_COMPUTE ||
@@ -1011,6 +1175,27 @@ nvk_cmd_flush_sampler_heap(struct nvk_cmd_buffer *cmd,
 
    if (!dirty_state)
       return;
+
+   assert(heap_state->reserved_offset % NVK_SAMPLER_HEADER_SIZE == 0);
+
+   if (heap_state->reserved_size != 0) {
+      const uint64_t embedded_heap_addr =
+         nvk_embedded_sampler_heap_base_address(&dev->embedded_samplers);
+      const uint64_t embedded_heap_size = dev->embedded_samplers.mem->size_B;
+      const uint64_t reserved_range_addr =
+         heap_state->addr + heap_state->reserved_offset;
+      const uint64_t reserved_range_size_B =
+         MIN2(heap_state->reserved_size, embedded_heap_size);
+
+      nvk_cmd_copy_memory_i2m(cmd, reserved_range_addr, embedded_heap_addr,
+                              reserved_range_size_B);
+   }
+
+   struct nvk_descriptor_state *desc =
+      nvk_get_descriptors_state(cmd, bind_point);
+   nvk_descriptor_state_set_root(
+      cmd, desc, reserved_sampler_start,
+      heap_state->reserved_offset / NVK_SAMPLER_HEADER_SIZE);
 
    /* Now we are about to bind, force split pushbuf */
    nvk_cmd_buffer_flush_push(cmd, false);
@@ -1043,7 +1228,88 @@ nvk_cmd_flush_sampler_heap(struct nvk_cmd_buffer *cmd,
    heap_state->dirty &= ~dirty_state;
 }
 
+static void
+nvk_cmd_bind_internal_heaps(struct nvk_cmd_buffer *cmd)
+{
+   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+
+   const bool needs_internal_heap =
+      (cmd->state.bound_image_heap == NVK_CMD_BOUND_HEAP_CLIENT &&
+       cmd->state.bound_sampler_heap != NVK_CMD_BOUND_HEAP_CLIENT) ||
+      (cmd->state.bound_sampler_heap == NVK_CMD_BOUND_HEAP_CLIENT &&
+       cmd->state.bound_image_heap != NVK_CMD_BOUND_HEAP_CLIENT);
+
+   const uint32_t image_count =
+      nvk_descriptor_table_alloc_count(&dev->internal_images);
+   const uint32_t image_heap_size = image_count * NVK_TEXTURE_HEADER_SIZE;
+   const uint32_t sampler_count =
+      nvk_descriptor_table_alloc_count(&dev->internal_samplers);
+   const uint32_t sampler_heap_size = sampler_count * NVK_SAMPLER_HEADER_SIZE;
+
+   if (!needs_internal_heap &&
+       cmd->state.resource_heap.size == image_heap_size &&
+       cmd->state.sampler_heap.size == sampler_heap_size)
+      return;
+
+   if (cmd->state.bound_sampler_heap != NVK_CMD_BOUND_HEAP_CLIENT) {
+      const uint64_t sampler_heap_addr =
+         nvk_descriptor_table_base_address(&dev->internal_samplers);
+
+      cmd->state.bound_sampler_heap = NVK_CMD_BOUND_HEAP_INTERNAL;
+      cmd->state.sampler_heap = (struct nvk_cmd_heap_state) {
+         .addr = sampler_heap_addr,
+         .size = sampler_heap_size,
+         .reserved_offset = 0,
+         .reserved_size = sampler_heap_size,
+         .dirty = NVK_CMD_HEAP_DIRTY_GRAPHICS | NVK_CMD_HEAP_DIRTY_COMPUTE,
+      };
+   }
+
+   if (cmd->state.bound_image_heap != NVK_CMD_BOUND_HEAP_CLIENT) {
+      const uint64_t image_heap_addr =
+         nvk_descriptor_table_base_address(&dev->internal_images);
+
+      cmd->state.bound_image_heap = NVK_CMD_BOUND_HEAP_INTERNAL;
+      cmd->state.resource_heap = (struct nvk_cmd_heap_state) {
+         .addr = image_heap_addr,
+         .size = image_heap_size,
+         .reserved_offset = 0,
+         .reserved_size = image_heap_size,
+         .dirty = NVK_CMD_HEAP_DIRTY_GRAPHICS | NVK_CMD_HEAP_DIRTY_COMPUTE,
+      };
+   }
+}
+
 #define NVK_VK_GRAPHICS_STAGE_BITS (VK_SHADER_STAGE_ALL_GRAPHICS | VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT)
+
+static void
+nvk_cmd_dirty_gfx_cbuf_by_type(struct nvk_cmd_buffer *cmd, enum nvk_cbuf_type cbuf_type)
+{
+   const struct nvk_shader *mesh_shader =
+      cmd->state.gfx.shaders[MESA_SHADER_MESH];
+   const bool has_task_shader =
+      mesh_shader != NULL && mesh_shader->info.mesh.has_task_shader;
+
+   uint32_t groups = 0;
+   u_foreach_bit(i, NVK_VK_GRAPHICS_STAGE_BITS) {
+      mesa_shader_stage stage = vk_to_mesa_shader_stage(1 << i);
+      uint32_t g = nvk_cbuf_binding_for_stage(stage, has_task_shader);
+      groups |= BITFIELD_BIT(g);
+   }
+
+   u_foreach_bit(g, groups) {
+      struct nvk_cbuf_group *group = &cmd->state.gfx.cbuf_groups[g];
+
+      for (uint32_t i = 0; i < ARRAY_SIZE(group->cbufs); i++) {
+         const struct nvk_cbuf *cbuf = &group->cbufs[i];
+
+         if (cbuf->type != cbuf_type)
+            continue;
+
+         group->dirty |= BITFIELD_BIT(i);
+      }
+   }
+}
 
 void
 nvk_cmd_dirty_cbufs_for_descriptors(struct nvk_cmd_buffer *cmd,
@@ -1074,6 +1340,7 @@ nvk_cmd_dirty_cbufs_for_descriptors(struct nvk_cmd_buffer *cmd,
          case NVK_CBUF_TYPE_INVALID:
          case NVK_CBUF_TYPE_ROOT_DESC:
          case NVK_CBUF_TYPE_SHADER_DATA:
+         case NVK_CBUF_TYPE_RESOURCE_HEAP_DESC:
             break;
 
          case NVK_CBUF_TYPE_DESC_SET:
@@ -1348,6 +1615,25 @@ nvk_CmdPushConstants2KHR(VkCommandBuffer commandBuffer,
       nvk_push_constants(cmd, &cmd->state.cs.descriptors, pPushConstantsInfo);
 }
 
+VKAPI_ATTR void VKAPI_CALL
+nvk_CmdPushDataEXT(VkCommandBuffer commandBuffer,
+                   const VkPushDataInfoEXT *pPushDataInfo)
+{
+   VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+
+   memcpy(cmd->state.push_data + pPushDataInfo->offset,
+          pPushDataInfo->data.address, pPushDataInfo->data.size);
+
+   nvk_descriptor_state_set_root_array(cmd, &cmd->state.gfx.descriptors, push,
+                                       pPushDataInfo->offset,
+                                       pPushDataInfo->data.size,
+                                       (char *)pPushDataInfo->data.address);
+   nvk_descriptor_state_set_root_array(cmd, &cmd->state.cs.descriptors, push,
+                                       pPushDataInfo->offset,
+                                       pPushDataInfo->data.size,
+                                       (char *)pPushDataInfo->data.address);
+}
+
 static struct nvk_push_descriptor_set *
 nvk_cmd_push_descriptors(struct nvk_cmd_buffer *cmd,
                          struct nvk_descriptor_state *desc,
@@ -1483,8 +1769,8 @@ nvk_cmd_buffer_get_cbuf_addr(struct nvk_cmd_buffer *cmd,
 
    case NVK_CBUF_TYPE_SHADER_DATA:
       *addr_out = (struct nvk_buffer_address) {
-         .base_addr = shader->data_addr,
-         .size = shader->data_size,
+         .base_addr = shader->cbuf.address,
+         .size = shader->cbuf.size,
       };
       return true;
 
@@ -1518,6 +1804,13 @@ nvk_cmd_buffer_get_cbuf_addr(struct nvk_cmd_buffer *cmd,
       *addr_out = nvk_ubo_descriptor_addr(pdev, desc);
       return true;
    }
+
+   case NVK_CBUF_TYPE_RESOURCE_HEAP_DESC:
+      *addr_out = (struct nvk_buffer_address) {
+         .base_addr = cmd->state.resource_heap.addr,
+         .size = cmd->state.resource_heap.size,
+      };
+      return true;
 
    default:
       UNREACHABLE("Invalid cbuf type");
@@ -1577,4 +1870,43 @@ nvk_CmdPushDescriptorSetWithTemplate2KHR(
    nvk_cmd_dirty_cbufs_for_descriptors(cmd, NVK_VK_GRAPHICS_STAGE_BITS |
                                             VK_SHADER_STAGE_COMPUTE_BIT,
                                        set, set + 1);
+}
+
+static void
+nvk_bind_client_heap(struct nvk_cmd_buffer *cmd,
+                     struct nvk_cmd_heap_state *state,
+                     const VkBindHeapInfoEXT *pBindInfo)
+{
+   *state = (struct nvk_cmd_heap_state) {
+      .addr = pBindInfo->heapRange.address,
+      .size = pBindInfo->heapRange.size,
+      .reserved_offset = pBindInfo->reservedRangeOffset,
+      .reserved_size = pBindInfo->reservedRangeSize,
+      .dirty = NVK_CMD_HEAP_DIRTY_GRAPHICS | NVK_CMD_HEAP_DIRTY_COMPUTE,
+   };
+
+   /* Ensure that the internal resource/sampler heap is bound if no client
+    * resource/sampler heap is bound. */
+   nvk_cmd_bind_internal_heaps(cmd);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+nvk_CmdBindSamplerHeapEXT(VkCommandBuffer commandBuffer,
+                          const VkBindHeapInfoEXT *pBindInfo)
+{
+   VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+
+   cmd->state.bound_sampler_heap = NVK_CMD_BOUND_HEAP_CLIENT;
+   nvk_bind_client_heap(cmd, &cmd->state.sampler_heap, pBindInfo);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+nvk_CmdBindResourceHeapEXT(VkCommandBuffer commandBuffer,
+                           const VkBindHeapInfoEXT *pBindInfo)
+{
+   VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+
+   cmd->state.bound_image_heap = NVK_CMD_BOUND_HEAP_CLIENT;
+   nvk_bind_client_heap(cmd, &cmd->state.resource_heap, pBindInfo);
+   nvk_cmd_dirty_gfx_cbuf_by_type(cmd, NVK_CBUF_TYPE_RESOURCE_HEAP_DESC);
 }

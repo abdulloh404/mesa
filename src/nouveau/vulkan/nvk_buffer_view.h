@@ -11,6 +11,7 @@
 
 #include "vk_buffer_view.h"
 
+struct nvk_device;
 struct nvk_physical_device;
 
 VkFormatFeatureFlags2
@@ -31,5 +32,10 @@ struct nvk_buffer_view {
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(nvk_buffer_view, vk.base, VkBufferView,
                                VK_OBJECT_TYPE_BUFFER_VIEW)
+
+void nvk_write_texel_buffer_descriptor(struct nvk_device *dev,
+                                       const VkTexelBufferDescriptorInfoEXT *pTexelBuffer,
+                                       VkDescriptorType desc_type,
+                                       VkHostAddressRangeEXT desc_out);
 
 #endif

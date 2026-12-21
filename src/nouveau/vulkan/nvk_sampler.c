@@ -5,6 +5,7 @@
 #include "nvk_sampler.h"
 
 #include "nvk_device.h"
+#include "nvk_embedded_sampler_heap.h"
 #include "nvk_entrypoints.h"
 #include "nvk_physical_device.h"
 
@@ -144,11 +145,11 @@ vk_to_9097_trilin_opt(float max_anisotropy)
 }
 
 
-static struct nvk_sampler_header
-nvk_sampler_get_header(const struct nvk_physical_device *pdev,
-                       const struct vk_sampler_state *state)
+static struct nvk_sampler_descriptor
+nvk_sampler_get_descriptor(const struct nvk_physical_device *pdev,
+                           const struct vk_sampler_state *state)
 {
-   struct nvk_sampler_header samp = {};
+   struct nvk_sampler_descriptor samp = {};
 
    SAMP_SET_U(samp, NV9097, 0, ADDRESS_U,
               vk_to_9097_address_mode(state->address_mode_u));
@@ -287,8 +288,8 @@ nvk_sampler_get_header(const struct nvk_physical_device *pdev,
    return samp;
 }
 
-struct nvk_sampler_header
-nvk_txf_sampler_header(const struct nvk_physical_device *pdev)
+struct nvk_sampler_descriptor
+nvk_txf_sampler_descriptor(const struct nvk_physical_device *pdev)
 {
    const struct vk_sampler_state sampler_state = {
       .mag_filter = VK_FILTER_NEAREST,
@@ -303,7 +304,7 @@ nvk_txf_sampler_header(const struct nvk_physical_device *pdev)
       .unnormalized_coordinates = true,
    };
 
-   return nvk_sampler_get_header(pdev, &sampler_state);
+   return nvk_sampler_get_descriptor(pdev, &sampler_state);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -335,17 +336,17 @@ nvk_CreateSampler(VkDevice device,
    {
       sampler->plane_count = 1;
       if (dev->nvkmd) {
-         const struct nvk_sampler_header samp =
-            nvk_sampler_get_header(pdev, &state);
+         const struct nvk_sampler_descriptor desc =
+            nvk_sampler_get_descriptor(pdev, &state);
 
          uint32_t desc_index = 0;
          if (cap_info != NULL) {
             desc_index = cap.planes[0].desc_index;
             result = nvk_descriptor_table_insert(dev, &dev->samplers,
-                                                 desc_index, &samp, sizeof(samp));
+                                                 desc_index, &desc, sizeof(desc));
          } else {
             result = nvk_descriptor_table_add(dev, &dev->samplers,
-                                              &samp, sizeof(samp), &desc_index);
+                                              &desc, sizeof(desc), &desc_index);
          }
          if (result != VK_SUCCESS) {
             vk_sampler_destroy(&dev->vk, pAllocator, &sampler->vk);
@@ -377,18 +378,18 @@ nvk_CreateSampler(VkDevice device,
 
          sampler->plane_count = 2;
          if (dev->nvkmd) {
-            const struct nvk_sampler_header samp =
-               nvk_sampler_get_header(pdev, &chroma_state);
+            const struct nvk_sampler_descriptor desc =
+               nvk_sampler_get_descriptor(pdev, &chroma_state);
 
             uint32_t desc_index = 0;
             if (cap_info != NULL) {
                desc_index = cap.planes[1].desc_index;
                result = nvk_descriptor_table_insert(dev, &dev->samplers,
                                                     desc_index,
-                                                    &samp, sizeof(samp));
+                                                    &desc, sizeof(desc));
             } else {
                result = nvk_descriptor_table_add(dev, &dev->samplers,
-                                                 &samp, sizeof(samp),
+                                                 &desc, sizeof(desc),
                                                  &desc_index);
             }
             if (result != VK_SUCCESS) {
@@ -442,6 +443,86 @@ nvk_GetSamplerOpaqueCaptureDescriptorDataEXT(
       cap.planes[p].desc_index = sampler->planes[p].desc_index;
 
    memcpy(pData, &cap, sizeof(cap));
+
+   return VK_SUCCESS;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+nvk_WriteSamplerDescriptorsEXT(VkDevice device,
+                               uint32_t samplerCount,
+                               const VkSamplerCreateInfo *pSamplers,
+                               const VkHostAddressRangeEXT *pDescriptors)
+{
+   VK_FROM_HANDLE(nvk_device, dev, device);
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   for (uint32_t i = 0; i < samplerCount; i++) {
+      struct vk_sampler_state state;
+      vk_sampler_state_init(&state, &pSamplers[i]);
+
+      /* From the Vulkan 1.4.XXX spec:
+       *
+       *    VUID-vkWriteSamplerDescriptorsEXT-pSamplers-11204
+       *
+       *    "Elements of pSamplers must not include
+       *    VkSamplerYcbcrConversionInfo structures in their pNext chains"
+       */
+      assert(!state.has_ycbcr_conversion);
+
+      const struct nvk_sampler_descriptor desc =
+         nvk_sampler_get_descriptor(pdev, &state);
+
+      assert(pDescriptors[i].size >= sizeof(desc));
+      memcpy(pDescriptors[i].address, &desc, sizeof(desc));
+   }
+
+   return VK_SUCCESS;
+}
+
+VkResult
+nvk_get_embedded_samplers(struct nvk_device *dev,
+                          const struct vk_sampler_state *state,
+                          bool internal,
+                          struct nvk_embedded_sampler **samp_out,
+                          struct nvk_embedded_sampler **chroma_samp_out)
+{
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+   struct nvk_embedded_sampler *samp = NULL, *chroma_samp = NULL;
+   VkResult result;
+
+   const struct nvk_sampler_descriptor desc =
+      nvk_sampler_get_descriptor(pdev, state);
+   result = nvk_embedded_sampler_heap_get(dev, &dev->embedded_samplers,
+                                          desc, internal, &samp);
+   if (result != VK_SUCCESS)
+      return result;
+
+   if (state->has_ycbcr_conversion) {
+      if (state->mag_filter != state->ycbcr_conversion.chroma_filter ||
+          state->min_filter != state->ycbcr_conversion.chroma_filter) {
+         struct vk_sampler_state chroma_state = *state;
+         chroma_state.mag_filter = state->ycbcr_conversion.chroma_filter;
+         chroma_state.min_filter = state->ycbcr_conversion.chroma_filter;
+
+         const struct nvk_sampler_descriptor chroma_desc =
+            nvk_sampler_get_descriptor(pdev, &chroma_state);
+         result = nvk_embedded_sampler_heap_get(dev, &dev->embedded_samplers,
+                                                chroma_desc, internal,
+                                                &chroma_samp);
+         if (result != VK_SUCCESS) {
+            nvk_embedded_sampler_heap_put(dev, &dev->embedded_samplers, samp);
+            return result;
+         }
+      } else {
+         /* If we don't need a separate sampler for chroma, just take another
+          * reference to the first sampler.
+          */
+         chroma_samp = nvk_embedded_sampler_ref(samp);
+      }
+   }
+
+   *samp_out = samp;
+   *chroma_samp_out = chroma_samp;
 
    return VK_SUCCESS;
 }

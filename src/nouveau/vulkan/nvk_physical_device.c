@@ -246,6 +246,8 @@ nvk_get_device_extensions(const struct nvk_instance *instance,
       .EXT_depth_clip_enable = true,
       .EXT_depth_range_unrestricted = info->cls_eng3d >= VOLTA_A,
       .EXT_descriptor_buffer = info->cls_eng3d >= MAXWELL_A,
+      .EXT_descriptor_heap = info->cls_eng3d >= PASCAL_A &&
+                             instance->experimental_flags & NVK_EXPERIMENTAL_HEAP,
       .EXT_descriptor_indexing = true,
       .EXT_device_generated_commands = info->cls_eng3d >= MAXWELL_B,
       .EXT_discard_rectangles = true,
@@ -655,6 +657,11 @@ nvk_get_device_features(const struct nv_device_info *info,
       .descriptorBufferImageLayoutIgnored = info->cls_eng3d >= MAXWELL_A,
       .descriptorBufferPushDescriptors = info->cls_eng3d >= MAXWELL_A,
 
+      /* VK_EXT_descriptor_heap */
+      /* TODO: Technically we could support Maxwell but we currently fails some robustness tests. */
+      .descriptorHeap = info->cls_eng3d >= PASCAL_A,
+      .descriptorHeapCaptureReplay = true,
+
       /* VK_EXT_device_generated_commands
        *
        * We don't enable VK_EXT_device_generated_commands or the corresponding
@@ -907,7 +914,7 @@ nvk_get_device_properties(const struct nvk_instance *instance,
       .maxImageDimensionCube = 0x8000,
       .maxImageArrayLayers = 2048,
       .maxTexelBufferElements = 128 * 1024 * 1024,
-      .maxUniformBufferRange = 65536,
+      .maxUniformBufferRange = NVK_MAX_UBO_SIZE,
       .maxStorageBufferRange = UINT32_MAX,
       .maxPushConstantsSize = NVK_MAX_PUSH_SIZE,
       .maxMemoryAllocationCount = 4096,
@@ -1219,6 +1226,31 @@ nvk_get_device_properties(const struct nvk_instance *instance,
       .samplerDescriptorBufferAddressSpaceSize = UINT32_MAX,
       .resourceDescriptorBufferAddressSpaceSize = UINT32_MAX,
       .descriptorBufferAddressSpaceSize = UINT32_MAX,
+
+      /* VK_EXT_descriptor_heap */
+      .samplerHeapAlignment = NVK_SAMPLER_HEADER_SIZE,
+      /* The resource heap is bound as cbuf */
+      .resourceHeapAlignment = nvk_min_cbuf_alignment(info),
+      .maxSamplerHeapSize = NVK_MAX_HEAP_SAMPLERS * NVK_SAMPLER_HEADER_SIZE,
+      .maxResourceHeapSize = NVK_MAX_HEAP_RESOURCES * NVK_TEXTURE_HEADER_SIZE,
+      .minSamplerHeapReservedRange = NVK_INTERNAL_SAMPLER_HEAP_SIZE,
+      .minSamplerHeapReservedRangeWithEmbedded = NVK_EMBEDDED_SAMPLER_HEAP_SIZE,
+      .minResourceHeapReservedRange =
+         NVK_MAX_INTERNAL_RESOURCES * NVK_TEXTURE_HEADER_SIZE,
+      .samplerDescriptorSize = NVK_SAMPLER_HEADER_SIZE,
+      .imageDescriptorSize = NVK_TEXTURE_HEADER_SIZE,
+      .bufferDescriptorSize = nvk_ssbo_descriptor_size(instance, info),
+      .samplerDescriptorAlignment = NVK_SAMPLER_HEADER_SIZE,
+      .imageDescriptorAlignment = NVK_TEXTURE_HEADER_SIZE,
+      .bufferDescriptorAlignment = instance->drirc.misc.heap_ssbo_desc_as_texel
+                                      ? NVK_TEXTURE_HEADER_SIZE
+                                      : 8,
+      .maxPushDataSize = NVK_MAX_PUSH_SIZE,
+      .imageCaptureReplayOpaqueDataSize = NVK_TEXTURE_HEADER_SIZE,
+      .maxDescriptorHeapEmbeddedSamplers = NVK_MAX_EMBEDDED_SAMPLERS,
+      .samplerYcbcrConversionCount = NVK_MAX_SAMPLER_PLANES,
+      .sparseDescriptorHeaps = true,
+      .protectedDescriptorHeaps = false,
 
       /* VK_EXT_device_generated_commands */
       .maxIndirectPipelineCount = UINT32_MAX,
@@ -2184,4 +2216,35 @@ nvk_GetPhysicalDeviceCooperativeMatrixPropertiesKHR(VkPhysicalDevice physicalDev
    }
 
    return vk_outarray_status(&out);
+}
+
+VKAPI_ATTR VkDeviceSize VKAPI_CALL
+nvk_GetPhysicalDeviceDescriptorSizeEXT(VkPhysicalDevice physicalDevice,
+                                       VkDescriptorType descriptorType)
+{
+   VK_FROM_HANDLE(nvk_physical_device, pdev, physicalDevice);
+   const struct nvk_instance *instance = nvk_physical_device_instance(pdev);
+
+   switch (descriptorType) {
+   case VK_DESCRIPTOR_TYPE_SAMPLER:
+      return pdev->vk.properties.samplerDescriptorSize;
+
+   case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+   case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+   case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+      return pdev->vk.properties.imageDescriptorSize;
+
+   case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+   case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+      return nvk_texel_descriptor_size(instance, &pdev->info);
+
+   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+      return nvk_ubo_descriptor_size(pdev);
+
+   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+      return nvk_ssbo_descriptor_size(instance, &pdev->info);
+
+   default:
+      return 0;
+   }
 }

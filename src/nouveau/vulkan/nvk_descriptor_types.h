@@ -37,6 +37,17 @@ static_assert(sizeof(struct nil_su_info) == NVK_TEXTURE_HEADER_SIZE,
 static_assert(sizeof(union nvk_image_descriptor) == NVK_TEXTURE_HEADER_SIZE,
               "All image descriptors are 32 bytes");
 
+/** Hardware descriptor type samplers.
+ *
+ * For all samplers, this is the hardware descriptor placed in the sampler
+ * header pool.
+ */
+struct nvk_sampler_descriptor {
+   uint32_t bits[8];
+};
+static_assert(sizeof(struct nvk_sampler_descriptor) == NVK_SAMPLER_HEADER_SIZE,
+              "All sampler descriptors are 32 bytes");
+
 PRAGMA_DIAGNOSTIC_PUSH
 PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
 struct nvk_sampled_image_descriptor {
@@ -46,6 +57,19 @@ struct nvk_sampled_image_descriptor {
 PRAGMA_DIAGNOSTIC_POP
 static_assert(sizeof(struct nvk_sampled_image_descriptor) == 4,
               "nvk_sampled_image_descriptor has no holes");
+
+/** Bindless GPR form required for VK_NVX_image_view_handle with descriptor heap.
+ */
+PRAGMA_DIAGNOSTIC_PUSH
+PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
+struct nvk_sampled_image_descriptor_2 {
+   unsigned image_index:20;
+   unsigned _pad:12;
+   unsigned sampler_index:32;
+};
+PRAGMA_DIAGNOSTIC_POP
+static_assert(sizeof(struct nvk_sampled_image_descriptor_2) == 8,
+              "nvk_sampled_image_descriptor_2 has no holes");
 
 PRAGMA_DIAGNOSTIC_PUSH
 PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
@@ -152,6 +176,12 @@ nvk_use_bindless_cbuf_2(const struct nv_device_info *info)
    return info->cls_eng3d >= 0xCB97 /* HOPPER_A */;
 }
 
+static inline bool
+nvk_use_heap_ssbo_desc_as_texel(const struct nvk_physical_device *pdev)
+{
+   return nvk_physical_device_instance(pdev)->drirc.misc.heap_ssbo_desc_as_texel;
+}
+
 static inline union nvk_buffer_descriptor
 nvk_ubo_descriptor(const struct nvk_physical_device *pdev,
                    VkDeviceAddressRangeEXT addr_range)
@@ -180,6 +210,15 @@ nvk_ubo_descriptor(const struct nvk_physical_device *pdev,
          .size = addr_range.size,
       }};
    }
+}
+
+static inline uint32_t
+nvk_ubo_descriptor_size(const struct nvk_physical_device *pdev)
+{
+   if (nvk_use_bindless_cbuf(&pdev->info))
+      return 8;
+
+   return sizeof(union nvk_buffer_descriptor);
 }
 
 static inline struct nvk_buffer_address
@@ -217,6 +256,37 @@ nvk_ssbo_descriptor(const struct nvk_physical_device *pdev,
       .base_addr = addr_range.address,
       .size = addr_range.size,
    }};
+}
+
+static inline uint32_t
+nvk_texel_descriptor_size(const struct nvk_instance *instance,
+                          const struct nv_device_info *info)
+{
+   uint32_t desc_size = sizeof(union nvk_image_descriptor);
+
+   if (instance->drirc.misc.heap_shrink_resource_desc_size) {
+      /* On Hopper+, 16-bytes at the end are reserved */
+      if (info->cls_eng3d >= 0xcb97)
+         desc_size -= 16;
+      /* On Maxwell+, 12-bytes at the end are reserved */
+      else if (info->cls_eng3d >= 0xb097)
+         desc_size -= 12;
+   } else {
+      /* We don't support this without shrinking */
+      assert(!instance->drirc.misc.heap_ssbo_desc_as_texel);
+   }
+
+   return desc_size;
+}
+
+static inline uint32_t
+nvk_ssbo_descriptor_size(const struct nvk_instance *instance,
+                         const struct nv_device_info *info)
+{
+   if (instance->drirc.misc.heap_ssbo_desc_as_texel)
+      return nvk_texel_descriptor_size(instance, info);
+
+   return sizeof(union nvk_buffer_descriptor);
 }
 
 #endif /* NVK_DESCRIPTOR_TYPES */

@@ -60,6 +60,9 @@ enum nvk_experimental {
 
    /* Enable video support */
    NVK_EXPERIMENTAL_VIDEO = 1ull << 2,
+
+   /* Enable heap support */
+   NVK_EXPERIMENTAL_HEAP = 1ull << 3,
 };
 
 #endif /* NVK_DEBUG_H */
