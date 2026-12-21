@@ -1590,7 +1590,9 @@ format_is_red_alpha(enum pipe_format format)
 static bool
 format_is_swizzled_rgba(enum pipe_format format)
 {
-    const struct util_format_description *desc = util_format_description(format);
+    struct util_format_description tmp;
+    const struct util_format_description *desc =
+       util_format_description_le(format, &tmp);
 
     if ((desc->swizzle[0] == PIPE_SWIZZLE_X || desc->swizzle[0] == PIPE_SWIZZLE_0) &&
         (desc->swizzle[1] == PIPE_SWIZZLE_Y || desc->swizzle[1] == PIPE_SWIZZLE_0) &&
@@ -1719,8 +1721,11 @@ reinterpret_formats(enum pipe_format *src_format, enum pipe_format *dst_format)
       } else if (!format_is_red(dst))
          return false;
    } else if (format_is_swizzled_rgba(src)) {
-      const struct util_format_description *src_desc = util_format_description(src);
-      const struct util_format_description *dst_desc = util_format_description(dst);
+      struct util_format_description src_tmp, dst_tmp;
+      const struct util_format_description *src_desc =
+         util_format_description_le(src, &src_tmp);
+      const struct util_format_description *dst_desc =
+         util_format_description_le(dst, &dst_tmp);
       int swizzle[4];
       unsigned i;
 
