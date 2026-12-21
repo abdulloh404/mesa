@@ -9,6 +9,7 @@
 #define KK_PRIVATE_H 1
 
 #include "kosmickrisp/bridge/mtl_types.h"
+#include "kosmickrisp/libkk/kk_polygon.h"
 
 #include "vk_log.h"
 #include "vk_util.h"
@@ -23,7 +24,6 @@
 #define KK_MIN_SSBO_ALIGNMENT            16
 #define KK_MIN_TEXEL_BUFFER_ALIGNMENT    16
 #define KK_MIN_UBO_ALIGNMENT             64
-#define KK_MAX_VIEWPORTS                 16
 #define KK_MAX_DESCRIPTOR_SIZE           64
 #define KK_MAX_PUSH_DESCRIPTORS          32
 #define KK_MAX_DESCRIPTOR_SET_SIZE       (1u << 30)
