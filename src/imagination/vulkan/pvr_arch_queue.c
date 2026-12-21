@@ -808,7 +808,7 @@ static VkResult pvr_process_cmd_buffer(struct pvr_device *device,
 
          if (sub_cmd->gfx.wait_on_previous_transfer) {
             struct pvr_sub_cmd_event_barrier barrier = {
-               .wait_for_stage_mask = PVR_PIPELINE_STAGE_TRANSFER_BIT,
+               .wait_for_stage_mask = PVR_PIPELINE_STAGE_ALL_TRANSFER_BITS,
                .wait_at_stage_mask = PVR_PIPELINE_STAGE_FRAG_BIT,
             };
 
@@ -865,7 +865,7 @@ static VkResult pvr_process_cmd_buffer(struct pvr_device *device,
          if (serialize_with_frag) {
             struct pvr_sub_cmd_event_barrier barrier = {
                .wait_for_stage_mask = PVR_PIPELINE_STAGE_FRAG_BIT,
-               .wait_at_stage_mask = PVR_PIPELINE_STAGE_TRANSFER_BIT,
+               .wait_at_stage_mask = PVR_PIPELINE_STAGE_ALL_TRANSFER_BITS,
             };
 
             result = pvr_process_event_cmd_barrier(device, queue, &barrier);
@@ -877,7 +877,7 @@ static VkResult pvr_process_cmd_buffer(struct pvr_device *device,
 
          if (serialize_with_frag) {
             struct pvr_sub_cmd_event_barrier barrier = {
-               .wait_for_stage_mask = PVR_PIPELINE_STAGE_TRANSFER_BIT,
+               .wait_for_stage_mask = PVR_PIPELINE_STAGE_ALL_TRANSFER_BITS,
                .wait_at_stage_mask = PVR_PIPELINE_STAGE_FRAG_BIT,
             };
 

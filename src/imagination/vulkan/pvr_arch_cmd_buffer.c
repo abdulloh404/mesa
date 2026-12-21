@@ -364,7 +364,7 @@ static void pvr_cmd_buffer_update_barriers(struct pvr_cmd_buffer *cmd_buffer,
        * have to sync with transfer jobs because vkCmdCopyQueryPoolResults() is
        * deemed as a transfer operation by the spec.
        */
-      barriers = PVR_PIPELINE_STAGE_TRANSFER_BIT;
+      barriers = PVR_PIPELINE_STAGE_ALL_TRANSFER_BITS;
       break;
 
    case PVR_SUB_CMD_TYPE_EVENT:
@@ -7123,7 +7123,7 @@ pvr_setup_isp_faces_and_control(struct pvr_cmd_buffer *const cmd_buffer,
          ispctl.visreg = cmd_buffer->state.vis_reg;
       }
 
-      ispctl.scenable = !rasterizer_discard;
+      ispctl.scenable = !rasterizer_discard && !cmd_buffer->in_meta;
 
       ppp_state->isp.control_struct = ispctl;
    }
@@ -8832,6 +8832,12 @@ static VkResult pvr_validate_draw_state(struct pvr_cmd_buffer *cmd_buffer)
 
 static uint32_t pvr_get_hw_primitive_topology(VkPrimitiveTopology topology)
 {
+   /* VK_PRIMITIVE_TOPOLOGY_META_RECT_LIST_MESA is not part of the enum, so
+    * handle it here outside of the switch
+    */
+   if (topology == VK_PRIMITIVE_TOPOLOGY_META_RECT_LIST_MESA)
+      return ROGUE_VDMCTRL_PRIMITIVE_TOPOLOGY_TRI_LIST;
+
    switch (topology) {
    case VK_PRIMITIVE_TOPOLOGY_POINT_LIST:
       return ROGUE_VDMCTRL_PRIMITIVE_TOPOLOGY_POINT_LIST;

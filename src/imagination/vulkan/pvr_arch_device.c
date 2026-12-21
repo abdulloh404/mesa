@@ -11,9 +11,12 @@
  */
 
 #include "pvr_device.h"
-
 #include "pvr_iface.h"
+
+#include "util/u_debug.h"
+
 #include "vk_log.h"
+#include "vk_meta.h"
 
 #include "hwdef/pvr_hw_utils.h"
 
@@ -26,7 +29,9 @@
 #include "pdsc/programs/pdsc_vertex.h"
 
 #include "pvr_border.h"
+#include "pvr_buffer.h"
 #include "pvr_clear.h"
+#include "pvr_cmd_buffer.h"
 #include "pvr_entrypoints.h"
 #include "pvr_framebuffer.h"
 #include "pvr_free_list.h"
@@ -678,6 +683,59 @@ err_pvr_finish_pdsc_precomp_programs:
    return result;
 }
 
+static VkResult pvr_meta_cmd_bind_map_buffer(struct vk_command_buffer *cmd,
+                                             struct vk_meta_device *meta,
+                                             VkBuffer buf,
+                                             void **map_out)
+{
+   VK_FROM_HANDLE(pvr_buffer, buffer, buf);
+   struct pvr_cmd_buffer *cmd_buffer =
+      container_of(cmd, struct pvr_cmd_buffer, vk);
+
+   struct pvr_suballoc_bo *bo = NULL;
+   VkResult result = pvr_arch_cmd_buffer_upload_general(cmd_buffer,
+                                                        NULL,
+                                                        buffer->vk.size,
+                                                        &bo);
+   if (result != VK_SUCCESS)
+      return result;
+
+   assert(bo != NULL);
+
+   assert(buffer->vk.device_address == 0);
+   buffer->vk.device_address = buffer->dev_addr.addr = bo->dev_addr.addr;
+
+   *map_out = pvr_bo_suballoc_get_map_addr(bo);
+   return VK_SUCCESS;
+}
+
+static VkResult pvr_meta_init(struct pvr_device *device)
+{
+   VkResult result = vk_meta_device_init(&device->vk, &device->meta);
+   if (result != VK_SUCCESS)
+      return result;
+
+   /* TODO: no idea if these are correct */
+   device->meta.use_gs_for_layer = false;
+   device->meta.use_stencil_export = true;
+   device->meta.use_rect_list_pipeline = true;
+   device->meta.max_bind_map_buffer_size_B = 64 * 1024;
+   device->meta.cmd_bind_map_buffer = pvr_meta_cmd_bind_map_buffer;
+   device->meta.sw_clamp_int_blits = true;
+
+   for (unsigned i = 0; i < VK_META_BUFFER_CHUNK_SIZE_COUNT; ++i) {
+      /* TODO: no idea if this is correct */
+      device->meta.buffer_access.optimal_wg_size[i] = 64;
+   }
+
+   return VK_SUCCESS;
+}
+
+static void pvr_meta_cleanup(struct pvr_device *device)
+{
+   vk_meta_device_finish(&device->vk, &device->meta);
+}
+
 VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
                                      const VkDeviceCreateInfo *pCreateInfo,
                                      const VkAllocationCallbacks *pAllocator,
@@ -709,9 +767,25 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
       goto err_pvr_winsys_destroy;
    }
 
+   bool first_table_init = true;
+
+#if PVR_BUILD_ARCH_ROGUE
+   bool use_meta = debug_get_bool_option("PVR_USE_META", false);
+   if (!use_meta) {
+      vk_device_dispatch_table_from_entrypoints(&dispatch_table,
+                                                &pvr_rogue_nometa_device_entrypoints,
+                                                true);
+      first_table_init = false;
+   }
+#endif
+
    vk_device_dispatch_table_from_entrypoints(&dispatch_table,
                                              &PVR_PER_ARCH(device_entrypoints),
-                                             true);
+                                             first_table_init);
+#if PVR_BUILD_ARCH_ROGUE
+   if (use_meta)
+      pvr_meta_init(device);
+#endif
    vk_device_dispatch_table_from_entrypoints(&dispatch_table,
                                              &pvr_device_entrypoints,
                                              false);
@@ -940,7 +1014,14 @@ void PVR_PER_ARCH(destroy_device)(struct pvr_device *device,
    simple_mtx_unlock(&device->rs_mtx);
    simple_mtx_destroy(&device->rs_mtx);
 
+
    pvr_device_dummy_rt_finish(device);
+
+#if PVR_BUILD_ARCH_ROGUE
+   if (debug_get_bool_option("PVR_USE_META", false))
+      pvr_meta_cleanup(device);
+#endif
+
    pvr_arch_border_color_table_finish(device);
    pvr_robustness_buffer_finish(device);
    pvr_spm_finish_scratch_buffer_store(device);
@@ -964,6 +1045,7 @@ void PVR_PER_ARCH(destroy_device)(struct pvr_device *device,
    pvr_bo_store_destroy(device);
    pvr_winsys_destroy(device->ws);
    p_atomic_dec(&device->instance->active_device_count);
+
    vk_device_finish(&device->vk);
    vk_free(&device->vk.alloc, device);
 }

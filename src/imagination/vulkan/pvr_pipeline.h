@@ -240,7 +240,7 @@ pvr_stage_mask(VkPipelineStageFlags2 stage_mask)
                      VK_PIPELINE_STAGE_2_BLIT_BIT |
                      VK_PIPELINE_STAGE_2_RESOLVE_BIT |
                      VK_PIPELINE_STAGE_2_CLEAR_BIT))
-      stages |= PVR_PIPELINE_STAGE_TRANSFER_BIT;
+      stages |= PVR_PIPELINE_STAGE_ALL_TRANSFER_BITS;
 
    if (stage_mask & (VK_PIPELINE_STAGE_2_TRANSFORM_FEEDBACK_BIT_EXT))
       stages |= PVR_PIPELINE_STAGE_QUERY_BIT;

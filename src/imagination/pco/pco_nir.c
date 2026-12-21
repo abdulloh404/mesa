@@ -511,6 +511,7 @@ static void pco_nir_opt(pco_ctx *ctx, nir_shader *nir, pco_data *data, bool alge
    bool progress;
 
    unsigned count = 0;
+   bool done64 = false;
    do {
       progress = false;
 
@@ -542,7 +543,10 @@ static void pco_nir_opt(pco_ctx *ctx, nir_shader *nir, pco_data *data, bool alge
       };
       NIR_PASS(progress, nir, nir_opt_peephole_select, &peep_opts);
 
-      NIR_PASS(progress, nir, nir_lower_int64);
+      if (!done64) {
+         NIR_PASS(progress, nir, nir_lower_int64);
+         done64 = true;
+      }
 
       NIR_PASS(progress, nir, nir_opt_phi_precision);
       NIR_PASS(progress, nir, nir_lower_alu);
@@ -595,6 +599,7 @@ static bool check_mem_writes(nir_builder *b,
 void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
 {
    bool internal = nir->info.internal;
+   bool pco_internal = internal && nir->info.name[0] != 'v';
 
    if (nir->info.stage == MESA_SHADER_FRAGMENT)
       nir_shader_intrinsics_pass(nir, check_mem_writes, nir_metadata_all, NULL);
@@ -602,7 +607,7 @@ void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
    if (nir->info.stage == MESA_SHADER_COMPUTE && !internal)
       NIR_PASS(_, nir, pco_nir_compute_instance_check);
 
-   if (internal)
+   if (pco_internal)
       NIR_PASS(_, nir, nir_lower_returns);
 
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
@@ -691,7 +696,7 @@ void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
 
    pco_nir_opt(ctx, nir, data, true);
 
-   if (!internal) {
+   if (!pco_internal) {
       /* TODO: test with different size_threshold values. */
       NIR_PASS(_,
                nir,
@@ -920,6 +925,108 @@ static inline bool should_spill_shmem(const pco_ctx *ctx, unsigned shared_size)
    return ((float)shared_size / (float)max_shmem) > PCO_SHMEM_THRESHOLD;
 }
 
+static bool pco_nir_lower_2x32addr(nir_builder *b, nir_intrinsic_instr *intr, UNUSED void *cb_data)
+{
+   b->cursor = nir_before_instr(&intr->instr);
+
+   switch (intr->intrinsic) {
+   case nir_intrinsic_load_global: {
+      nir_def *repl =
+         nir_load_global_2x32(b,
+                              intr->def.num_components,
+                              intr->def.bit_size,
+                              nir_unpack_64_2x32(b, intr->src[0].ssa),
+                              .access = nir_intrinsic_access(intr),
+                              .align_mul = nir_intrinsic_align_mul(intr),
+                              .align_offset = nir_intrinsic_align_offset(intr));
+
+      nir_def_rewrite_uses(&intr->def, repl);
+      nir_instr_remove(&intr->instr);
+      break;
+   }
+
+   case nir_intrinsic_load_push_constant: {
+      if (intr->def.bit_size == 64) {
+         assert(intr->def.num_components == 1);
+         nir_def *repvec =
+            nir_load_push_constant(b,
+                                   2,
+                                   32,
+                                   intr->src[0].ssa,
+                                   .access = nir_intrinsic_access(intr),
+                                   .align_mul = nir_intrinsic_align_mul(intr),
+                                   .align_offset = nir_intrinsic_align_offset(intr));
+         nir_def *repl =
+            nir_pack_64_2x32(b, repvec);
+         nir_def_rewrite_uses(&intr->def, repl);
+         nir_instr_remove(&intr->instr);
+      }
+      break;
+   }
+
+   case nir_intrinsic_store_global: {
+         nir_store_global_2x32(b,
+                               intr->src[0].ssa,
+                               nir_unpack_64_2x32(b, intr->src[1].ssa),
+                               .write_mask = nir_intrinsic_write_mask(intr),
+                               .access = nir_intrinsic_access(intr),
+                               .align_mul = nir_intrinsic_align_mul(intr),
+                               .align_offset = nir_intrinsic_align_offset(intr));
+
+      nir_instr_remove(&intr->instr);
+      break;
+   }
+
+   case nir_intrinsic_global_atomic: {
+      nir_def *repl =
+         nir_global_atomic_2x32(b,
+                                intr->def.bit_size,
+                                nir_unpack_64_2x32(b, intr->src[0].ssa),
+                                intr->src[1].ssa,
+                                .access = nir_intrinsic_access(intr),
+                                .atomic_op = nir_intrinsic_atomic_op(intr));
+
+      nir_def_rewrite_uses(&intr->def, repl);
+      nir_instr_remove(&intr->instr);
+      break;
+   }
+
+   case nir_intrinsic_global_atomic_swap: {
+      nir_def *repl =
+         nir_global_atomic_swap_2x32(b,
+                                     intr->def.bit_size,
+                                     nir_unpack_64_2x32(b, intr->src[0].ssa),
+                                     intr->src[1].ssa,
+                                     intr->src[2].ssa,
+                                     .access = nir_intrinsic_access(intr),
+                                     .atomic_op = nir_intrinsic_atomic_op(intr));
+
+      nir_def_rewrite_uses(&intr->def, repl);
+      nir_instr_remove(&intr->instr);
+      break;
+   }
+
+   default:
+      break;
+   }
+
+   return false;
+}
+
+static nir_mem_access_size_align
+mem_access_size_align_cb(UNUSED nir_intrinsic_op intr, uint8_t bytes,
+                         UNUSED uint8_t input_bit_size, UNUSED uint32_t align,
+                         UNUSED uint32_t align_offset, UNUSED bool offset_is_const,
+                         UNUSED enum gl_access_qualifier access, UNUSED const void *cb_data)
+{
+   return (nir_mem_access_size_align){
+      .num_components = MAX2(1, bytes / sizeof(uint32_t)),
+      .bit_size = 32,
+      .align = sizeof(uint32_t),
+      .shift = nir_mem_access_shift_method_scalar,
+   };
+}
+
 static void
 nir_remove_non_entrypoints_or_preamble(nir_shader *nir)
 {
@@ -939,6 +1046,7 @@ nir_remove_non_entrypoints_or_preamble(nir_shader *nir)
 void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
 {
    bool internal = nir->info.internal;
+   bool pco_internal = internal && nir->info.name[0] != 'v';
 
    if (nir->info.stage == MESA_SHADER_VERTEX && nir->xfb_info)
       pco_nir_link_clip_cull_vars(nir, NULL);
@@ -977,7 +1085,17 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
             nir,
             nir_lower_explicit_io,
             nir_var_mem_global,
-            nir_address_format_2x32bit_global);
+            nir_address_format_64bit_global);
+
+   nir_lower_mem_access_bit_sizes_options lower_mem_access_options = {
+      .callback = mem_access_size_align_cb,
+      .modes = nir_var_mem_ubo | nir_var_mem_ssbo | nir_var_mem_global,
+      .may_lower_unaligned_stores_to_atomics = true,
+      .cb_data = NULL,
+   };
+   NIR_PASS(_, nir, nir_lower_mem_access_bit_sizes, &lower_mem_access_options);
+
+   nir_shader_intrinsics_pass(nir, pco_nir_lower_2x32addr, nir_metadata_control_flow, NULL);
 
    nir_move_options move_options = nir_move_load_global | nir_move_load_ubo |
                                    nir_move_load_ssbo | nir_move_load_input |
@@ -1053,14 +1171,14 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
    NIR_PASS(_, nir, nir_opt_dce);
    NIR_PASS(_, nir, nir_opt_constant_folding);
 
-   if (nir->info.stage == MESA_SHADER_FRAGMENT && !internal)
+   if (nir->info.stage == MESA_SHADER_FRAGMENT && !pco_internal)
       NIR_PASS(_, nir, nir_lower_helper_writes, true);
 
    /* Internal shaders will be using invalid32 types at this stage. */
-   if (!internal)
+   if (!pco_internal)
       NIR_PASS(_, nir, nir_unlower_io_to_vars, true);
 
-   if (nir->info.stage == MESA_SHADER_VERTEX && !internal)
+   if (nir->info.stage == MESA_SHADER_VERTEX && !pco_internal)
       pco_nir_lower_clip_cull_vars(nir);
 
    NIR_PASS(_, nir, pco_nir_lower_images, data, ctx);
@@ -1075,7 +1193,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
    NIR_PASS(_, nir, pco_nir_lower_tex, data, ctx);
 
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
-      if (!internal)
+      if (!pco_internal)
          NIR_PASS(_, nir, pco_nir_lower_alpha_to_coverage);
 
       NIR_PASS(_, nir, nir_lower_blend, &data->fs.blend_opts);
@@ -1086,7 +1204,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
       };
       NIR_PASS(_, nir, nir_opt_peephole_select, &peep_opts);
       NIR_PASS(_, nir, pco_nir_lower_interpolation, &data->fs);
-      if (!internal)
+      if (!pco_internal)
          NIR_PASS(_, nir, pco_nir_lower_sample_mask_out);
       NIR_PASS(_, nir, pco_nir_pfo, &data->fs);
       NIR_PASS(_, nir, nir_lower_is_helper_invocation);
@@ -1236,7 +1354,7 @@ remat_load_const(nir_builder *b, nir_instr *instr, UNUSED void *cb_data)
  */
 void pco_postprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
 {
-   bool internal = nir->info.internal;
+   bool pco_internal = nir->info.internal && nir->info.name[0] != 'v';
 
    nir_move_options move_options = nir_move_const_undef | nir_move_copies |
                                    nir_move_comparisons | nir_move_alu;
@@ -1283,7 +1401,7 @@ void pco_postprocess_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
 
    NIR_PASS(_, nir, nir_trivialize_registers);
 
-   if (!internal) {
+   if (!pco_internal) {
       nir_shader_instructions_pass(nir,
                                    remat_load_const,
                                    nir_metadata_none,
