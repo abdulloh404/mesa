@@ -162,6 +162,12 @@ get_reg_valuep(struct schedule_state *s, rc_register_file file, unsigned int ind
 }
 
 static unsigned
+get_read_count(struct schedule_instruction *sinst)
+{
+   return sinst->NumReadValues + (sinst->PairedInst ? sinst->PairedInst->NumReadValues : 0);
+}
+
+static unsigned
 get_tex_read_count(struct schedule_instruction *sinst)
 {
    unsigned tex_read_count = sinst->TexReadCount;
@@ -314,16 +320,19 @@ score_no_output(struct schedule_instruction *sinst)
 #define PAIRED_SCORE (1 << 16)
 
 static void
-calc_score_r300(struct schedule_instruction *sinst)
+calc_score_r300(struct schedule_instruction *sinst, bool full_alu)
 {
    unsigned src_idx;
 
-   if (sinst->Instruction->Type == RC_INSTRUCTION_NORMAL) {
-      sinst->Score = 0;
+   /* Start longer chains early to expose more pairing opportunities.
+    * Favor full ALUs, especially those consuming more temporaries.
+    */
+   if (sinst->DependencyDepth) {
+      sinst->Score = sinst->DependencyDepth;
+      if (full_alu)
+         sinst->Score += PAIRED_SCORE + get_read_count(sinst);
       return;
    }
-
-   score_no_output(sinst);
 
    if (sinst->PairedInst) {
       sinst->Score |= PAIRED_SCORE;
@@ -353,14 +362,13 @@ calc_score_r500(struct schedule_instruction *sinst, bool prefer_pairs)
    if (prefer_pairs) {
       sinst->Score = sinst->PairedInst ? PRESUB_NOP_SCORE_R500 : 0;
    } else {
-      sinst->Score = sinst->NumReadValues;
-      if (sinst->PairedInst)
-         sinst->Score += sinst->PairedInst->NumReadValues + !waits_for_tex;
+      sinst->Score = get_read_count(sinst);
+      if (sinst->PairedInst && !waits_for_tex)
+         sinst->Score++;
    }
 
    if (!waits_for_tex)
       sinst->Score |= NO_READ_TEX_SCORE;
-   score_no_output(sinst);
 }
 
 static unsigned
@@ -1102,8 +1110,9 @@ update_max_score(struct schedule_state *s, struct schedule_instruction **list, i
       if (s->C->is_r500)
          calc_score_r500(list_ptr, s->PreferPairs);
       else
-         calc_score_r300(list_ptr);
+         calc_score_r300(list_ptr, list == &s->ReadyFullALU);
 
+      score_no_output(list_ptr);
       score = list_ptr->Score;
 
       /* Ready-list candidates are not inserted yet, so test them against
@@ -1355,7 +1364,14 @@ schedule_block(struct schedule_state *s, struct rc_instruction *begin, struct rc
        * consuming temporaries before too many pairs become live.
        */
       s->PreferPairs = ip <= 2 * s->C->max_temp_regs;
+   }
 
+   /* On R300/R400 reserve an ALU NOP for each possible texture-only
+    * node. Keep the old scores if the block needs pairing to fit.
+    */
+   unsigned tex_count = s->TEXCount + s->KILCount;
+   unsigned alu_count = ip - tex_count + MIN2(tex_count, 4);
+   if (s->C->is_r500 || alu_count <= (unsigned)s->C->max_alu_insts) {
       for (struct schedule_instruction *inst = last; inst; inst = inst->Previous) {
          inst->DependencyDepth++;
          for (unsigned i = 0; i < inst->NumReadValues; i++) {
