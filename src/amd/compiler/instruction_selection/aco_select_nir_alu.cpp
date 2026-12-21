@@ -594,6 +594,21 @@ emit_vec2_f2f16(isel_context* ctx, nir_alu_instr* instr, Temp dst)
    Temp src0 = emit_extract_vector(ctx, src, instr->src[0].swizzle[0], rc);
    Temp src1 = emit_extract_vector(ctx, src, instr->src[0].swizzle[1], rc);
 
+   bool want_rtz = instr->op == nir_op_f2f16_rtz ||
+                   (instr->op == nir_op_f2f16 &&
+                    ctx->block->fp_mode.round16_64 == fp_round_tz);
+   if (!want_rtz && ctx->program->gfx_level >= GFX13) {
+      src1 = as_vgpr(ctx, src1);
+      Temp tmp = dst.regClass() == s1 ? bld.tmp(v1) : dst;
+      bld.vop3(aco_opcode::v_cvt_pk_f16_f32, Definition(tmp), src0, src1);
+      if (dst.regClass() == s1) {
+         bld.pseudo(aco_opcode::p_as_uniform, Definition(dst), tmp);
+      } else {
+         emit_split_vector(ctx, dst, 2);
+      }
+      return;
+   }
+
    if (dst.regClass() == s1) {
       bld.sop2(aco_opcode::s_cvt_pk_rtz_f16_f32, Definition(dst), src0, src1);
    } else {
@@ -2414,6 +2429,16 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
       }
       break;
    }
+   case nir_op_ftanh: {
+      if (instr->def.bit_size == 16) {
+         emit_vop1_instruction(ctx, instr, aco_opcode::v_tanh_f16, dst);
+      } else if (instr->def.bit_size == 32) {
+         emit_vop1_instruction(ctx, instr, aco_opcode::v_tanh_f32, dst);
+      } else {
+         isel_err(&instr->instr, "Unimplemented NIR instr bit size");
+      }
+      break;
+   }
    case nir_op_fsqrt: {
       if (instr->def.bit_size == 16) {
          if (dst.regClass() == s1 && ctx->program->gfx_level >= GFX12)
@@ -2710,10 +2735,13 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
    case nir_op_f2f16_rtne: {
       assert(instr->src[0].src.ssa->bit_size == 32);
       if (instr->def.num_components == 2) {
-         /* Vectorizing f2f16 is only possible with rtz. */
-         assert(instr->op != nir_op_f2f16_rtne);
-         assert(ctx->block->fp_mode.round16_64 == fp_round_tz ||
-                !ctx->block->fp_mode.care_about_round16_64);
+         /* Pre-gfx13 can only vectorize f2f16 with rtz; gfx13 has a native
+          * round-to-nearest pack (v_cvt_pk_f16_f32).
+          */
+         assert(ctx->program->gfx_level >= GFX13 ||
+                (instr->op != nir_op_f2f16_rtne &&
+                 (ctx->block->fp_mode.round16_64 == fp_round_tz ||
+                  !ctx->block->fp_mode.care_about_round16_64)));
          emit_vec2_f2f16(ctx, instr, dst);
          break;
       }

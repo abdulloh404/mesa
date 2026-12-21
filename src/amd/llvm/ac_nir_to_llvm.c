@@ -733,6 +733,9 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    case nir_op_fexp2:
       result = emit_fp_intrinsic(&ctx->ac, "llvm.exp2", def_type, src[0], NULL, NULL);
       break;
+   case nir_op_ftanh:
+      result = emit_fp_intrinsic(&ctx->ac, "llvm.amdgcn.tanh", def_type, src[0], NULL, NULL);
+      break;
    case nir_op_flog2:
       result = emit_fp_intrinsic(&ctx->ac, "llvm.log2", def_type, src[0], NULL, NULL);
       break;

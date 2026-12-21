@@ -70,7 +70,7 @@ gl_nir_opts(nir_shader *nir)
 
       if (nir->options->lower_to_scalar) {
          NIR_PASS(_, nir, nir_lower_alu_to_scalar,
-                    nir->options->lower_to_scalar_filter, NULL);
+                    nir->options->lower_to_scalar_filter, nir->options->cb_data);
          NIR_PASS(_, nir, nir_lower_phis_to_scalar, NULL, NULL);
       }
 
@@ -1449,7 +1449,7 @@ preprocess_shader(const struct pipe_screen *screen,
                  nir_var_mem_shared, NULL);
       NIR_PASS(_, nir, nir_opt_copy_prop_vars);
       NIR_PASS(_, nir, nir_lower_alu_to_scalar,
-                 options->lower_to_scalar_filter, NULL);
+                 options->lower_to_scalar_filter, options->cb_data);
    }
 
    NIR_PASS(_, nir, nir_opt_barrier_modes);

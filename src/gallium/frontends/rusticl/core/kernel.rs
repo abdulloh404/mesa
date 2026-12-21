@@ -632,7 +632,7 @@ fn opt_nir(nir: &mut NirShader, dev: &Device, has_explicit_types: bool) {
                 nir,
                 nir_lower_alu_to_scalar,
                 nir_options.lower_to_scalar_filter,
-                ptr::null(),
+                nir_options.cb_data,
             );
             nir_pass!(nir, nir_lower_phis_to_scalar, None, ptr::null());
         }

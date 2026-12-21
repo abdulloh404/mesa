@@ -295,9 +295,15 @@ alu_default_needs(aco_opcode opcode)
       res |= BITFIELD_BIT(mode_denorm16_64);
    }
 
-   if (opcode_ignores_round_mode(opcode))
+   if (opcode_ignores_round_mode(opcode)) {
       res &= ~(BITFIELD_BIT(mode_fp16_ovfl) | BITFIELD_BIT(mode_round32) |
                BITFIELD_BIT(mode_round16_64));
+   } else if (opcode == aco_opcode::v_cvt_pk_f16_f32) {
+      /* Always rounds to nearest even, but FP16_OVFL still clamps its overflow
+       * to MAX_FP16.
+       */
+      res &= ~BITFIELD_BIT(mode_round16_64);
+   }
 
    return res;
 }

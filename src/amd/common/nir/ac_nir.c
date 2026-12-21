@@ -97,6 +97,7 @@ void ac_nir_set_options(const struct ac_compiler_info *info, bool use_llvm,
    options->has_udot_4x8_sat = info->has_accelerated_dot_product;
    options->has_dot_2x16 = info->has_accelerated_dot_product && info->gfx_level < GFX11;
    options->has_bfdot2_bfadd = info->gfx_level >= GFX12;
+   options->has_tanh = info->gfx_level >= GFX13;
    options->has_find_msb_rev = true;
    options->has_pack_32_4x8 = true;
    options->has_pack_half_2x16_rtz = true;
@@ -1110,15 +1111,22 @@ ac_nir_allow_offset_wrap_cb(nir_intrinsic_instr *instr, const void *data)
  * code that doesn't always link with ACO like tests.
  */
 bool
-ac_nir_op_supports_packed_math_16bit(const nir_alu_instr* alu)
+ac_nir_op_supports_packed_math_16bit(const nir_alu_instr* alu, enum amd_gfx_level gfx_level)
 {
    switch (alu->op) {
    case nir_op_f2f16: {
+      /* gfx13 has a native round-to-nearest pack (v_cvt_pk_f16_f32); older
+       * levels can only pack the round-toward-zero form (v_cvt_pkrtz).
+       */
+      if (gfx_level >= GFX13)
+         return true;
       nir_shader* shader = alu->instr.block->impl->function->shader;
       unsigned execution_mode = shader->info.float_controls_execution_mode;
       return (shader->options->force_f2f16_rtz && !nir_is_rounding_mode_rtne(execution_mode, 16)) ||
              nir_is_rounding_mode_rtz(execution_mode, 16);
    }
+   case nir_op_f2f16_rtne:
+      return gfx_level >= GFX13;
    case nir_op_fadd:
    case nir_op_fsub:
    case nir_op_fmul:
@@ -1207,7 +1215,7 @@ ac_nir_opt_vectorize_cb(const nir_instr *instr, const void *data)
    }
 
    const unsigned bit_size = alu->def.bit_size;
-   if (bit_size == 16 && ac_nir_op_supports_packed_math_16bit(alu))
+   if (bit_size == 16 && ac_nir_op_supports_packed_math_16bit(alu, gfx_level))
       return 2;
 
    if (bit_size != 8 && bit_size != 16)

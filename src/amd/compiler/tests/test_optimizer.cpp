@@ -2432,6 +2432,126 @@ BEGIN_TEST(optimizer.pk_mul_pk_cvt)
    }
 END_TEST
 
+BEGIN_TEST(optimizer.pk_mul_pk_cvt_rtne)
+   //>> v1: %a:v[0],  v1: %b:v[1] = p_startpgm
+   if (!setup_cs("v1 v1", GFX13))
+      return;
+
+   Temp a = inputs[0];
+   Temp b = inputs[1];
+
+   //! v1: %res0 = v_cvt_pk_f16_f32 %a, %b
+   //! p_unit_test 0, %res0
+   Builder::Result cvt = bld.vop3(aco_opcode::v_cvt_pk_f16_f32, bld.def(v1), a, b);
+   Builder::Result mul =
+      bld.vop3p(aco_opcode::v_pk_mul_f16, bld.def(v1), cvt, Operand::c16(0x3c00), 0x0, 0x1);
+   writeout(0, mul);
+
+   //! v1: %res1 = v_cvt_pk_f16_f32 -%b, %b
+   //! p_unit_test 1, %res1
+   cvt = bld.vop3(aco_opcode::v_cvt_pk_f16_f32, bld.def(v1), a, b);
+   mul = bld.vop3p(aco_opcode::v_pk_mul_f16, bld.def(v1), cvt, Operand::c16(0x3c00), 0x1, 0x1);
+   mul->valu().neg_lo[1] = true;
+   writeout(1, mul);
+
+   //! v1: %res2 = v_cvt_pk_f16_f32 %a, %b clamp
+   //! p_unit_test 2, %res2
+   cvt = bld.vop3(aco_opcode::v_cvt_pk_f16_f32, bld.def(v1), a, b);
+   mul = bld.vop3p(aco_opcode::v_pk_mul_f16, bld.def(v1), cvt, Operand::c16(0x3c00), 0x0, 0x1);
+   mul->valu().clamp = true;
+   writeout(2, mul);
+
+   //! v1: %res3 = v_cvt_pk_f16_f32 %b, %a
+   //! p_unit_test 3, %res3
+   cvt = bld.vop3(aco_opcode::v_cvt_pk_f16_f32, bld.def(v1), a, b);
+   mul = bld.vop3p(aco_opcode::v_pk_mul_f16, bld.def(v1), cvt, Operand::c16(0x3c00), 0x1, 0x0);
+   writeout(3, mul);
+
+   finish_opt_test();
+END_TEST
+
+BEGIN_TEST(optimizer.split_cvt_pk_f16_f32)
+   for (bool rtz_mode : {false, true}) {
+      //>> v1: %a:v[0],  v1: %b:v[1] = p_startpgm
+      if (!setup_cs("v1 v1", GFX13, CHIP_UNKNOWN, rtz_mode ? "_rtz" : "_rtne"))
+         continue;
+
+      program->blocks[0].fp_mode.round16_64 = rtz_mode ? fp_round_tz : fp_round_ne;
+
+      Temp a = inputs[0];
+      Temp b = inputs[1];
+
+      /* v_cvt_pk_f16_f32 always rounds to nearest even, so it can only be split if MODE does too. */
+      //~gfx13_rtne! v2b: %lo0 = v_fma_mixlo_f16 1.0, %a, %b
+      //~gfx13_rtne! v2b: %hi0 = v_fma_mixlo_f16 %a, %b, neg(lo(0))
+      //~gfx13_rtne! v1: %res0 = p_create_vector %lo0, %hi0
+      //~gfx13_rtz! v1: %add0 = v_add_f32 %a, %b
+      //~gfx13_rtz! v1: %mul0 = v_mul_f32 %a, %b
+      //~gfx13_rtz! v1: %res0 = v_cvt_pk_f16_f32 %add0, %mul0
+      //! p_unit_test 0, %res0
+      Temp add = bld.vop2(aco_opcode::v_add_f32, bld.def(v1), a, b);
+      Temp mul = bld.vop2(aco_opcode::v_mul_f32, bld.def(v1), a, b);
+      writeout(0, bld.vop3(aco_opcode::v_cvt_pk_f16_f32, bld.def(v1), add, mul));
+
+      //~gfx13_rtne! v2b: %lo1 = p_v_fma_mixlo_f16_rtz 1.0, %a, %b
+      //~gfx13_rtne! v2b: %hi1 = p_v_fma_mixlo_f16_rtz %a, %b, neg(lo(0))
+      //~gfx13_rtz! v2b: %lo1 = v_fma_mixlo_f16 1.0, %a, %b
+      //~gfx13_rtz! v2b: %hi1 = v_fma_mixlo_f16 %a, %b, neg(lo(0))
+      //! v1: %res1 = p_create_vector %lo1, %hi1
+      //! p_unit_test 1, %res1
+      add = bld.vop2(aco_opcode::v_add_f32, bld.def(v1), a, b);
+      mul = bld.vop2(aco_opcode::v_mul_f32, bld.def(v1), a, b);
+      writeout(1, bld.vop2(aco_opcode::v_cvt_pkrtz_f16_f32, bld.def(v1), add, mul));
+
+      /* The convert's clamp moves to the split conversions. */
+      //~gfx13_rtne! v2b: %lo2 = v_fma_mixlo_f16 1.0, %a, %b clamp
+      //~gfx13_rtne! v2b: %hi2 = v_fma_mixlo_f16 %a, %b, neg(lo(0)) clamp
+      //~gfx13_rtne! v1: %res2 = p_create_vector %lo2, %hi2
+      //~gfx13_rtz! v1: %add2 = v_add_f32 %a, %b
+      //~gfx13_rtz! v1: %mul2 = v_mul_f32 %a, %b
+      //~gfx13_rtz! v1: %res2 = v_cvt_pk_f16_f32 %add2, %mul2 clamp
+      //! p_unit_test 2, %res2
+      add = bld.vop2(aco_opcode::v_add_f32, bld.def(v1), a, b);
+      mul = bld.vop2(aco_opcode::v_mul_f32, bld.def(v1), a, b);
+      Builder::Result cvt = bld.vop3(aco_opcode::v_cvt_pk_f16_f32, bld.def(v1), add, mul);
+      cvt->valu().clamp = true;
+      writeout(2, cvt);
+
+      finish_opt_test();
+   }
+END_TEST
+
+BEGIN_TEST(optimizer.tanh_input_mods)
+   //>> v1: %a:v[0],  v2b: %b:v[1][0:16] = p_startpgm
+   if (!setup_cs("v1 v2b", GFX13))
+      return;
+
+   Temp a = inputs[0];
+   Temp b = inputs[1];
+
+   //! v1: %res0 = v_tanh_f32 -%a
+   //! p_unit_test 0, %res0
+   Temp tanh = bld.vop1(aco_opcode::v_tanh_f32, bld.def(v1), a);
+   writeout(0, fneg(tanh));
+
+   //! v1: %res1 = v_tanh_f32 |%a|
+   //! p_unit_test 1, %res1
+   tanh = bld.vop1(aco_opcode::v_tanh_f32, bld.def(v1), a);
+   writeout(1, fabs(tanh));
+
+   //! v1: %res2 = v_tanh_f32 -|%a|
+   //! p_unit_test 2, %res2
+   tanh = bld.vop1(aco_opcode::v_tanh_f32, bld.def(v1), a);
+   writeout(2, fneg(fabs(tanh)));
+
+   //! v2b: %res3 = v_tanh_f16 -%b
+   //! p_unit_test 3, %res3
+   tanh = bld.vop1(aco_opcode::v_tanh_f16, bld.def(v2b), b);
+   writeout(3, fneg(tanh));
+
+   finish_opt_test();
+END_TEST
+
 BEGIN_TEST(optimizer.dotc_dpp)
    //>>  v1: %a:v[0],  v1: %b:v[1],  v1: %c:v[2],  v1: %d:v[3] = p_startpgm
    if (!setup_cs("v1 v1 v1 v1", GFX10_3))
