@@ -29,20 +29,15 @@
 int
 amdvgpu_query_info(amdvgpu_device_handle dev, struct drm_amdgpu_info *info)
 {
-   unsigned req_len = sizeof(struct amdgpu_ccmd_query_info_req);
+   struct amdgpu_ccmd_query_info_req req = {
+      .hdr = AMDGPU_CCMD(QUERY_INFO, sizeof(req)),
+      .info = *info,
+   };
    unsigned rsp_len = sizeof(struct amdgpu_ccmd_query_info_rsp) + info->return_size;
+   struct amdgpu_ccmd_query_info_rsp *rsp = vdrm_alloc_rsp(dev->vdev, &req.hdr, rsp_len);
+   assert(offsetof(struct amdgpu_ccmd_query_info_rsp, payload) % 8 == 0);
 
-   uint8_t buf[req_len];
-   struct amdgpu_ccmd_query_info_req *req = (void *)buf;
-   struct amdgpu_ccmd_query_info_rsp *rsp;
-   assert(0 == (offsetof(struct amdgpu_ccmd_query_info_rsp, payload) % 8));
-
-   req->hdr = AMDGPU_CCMD(QUERY_INFO, req_len);
-   memcpy(&req->info, info, sizeof(struct drm_amdgpu_info));
-
-   rsp = vdrm_alloc_rsp(dev->vdev, &req->hdr, rsp_len);
-
-   int r = vdrm_send_req_wrapper(dev, &req->hdr, &rsp->hdr, true);
+   int r = vdrm_send_req_wrapper(dev, &req.hdr, &rsp->hdr, true);
    if (r)
       return r;
 
