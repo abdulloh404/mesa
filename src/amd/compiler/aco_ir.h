@@ -2095,7 +2095,7 @@ bool should_form_clause(const Instruction* a, const Instruction* b);
 bool instr_is_vmem_fp_atomic(Instruction* instr);
 
 enum vmem_type : uint8_t {
-   vmem_nosampler = 1 << 0,
+   vmem_plain = 1 << 0,
    vmem_sampler = 1 << 1,
    vmem_bvh = 1 << 2,
 };

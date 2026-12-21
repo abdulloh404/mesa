@@ -55,7 +55,7 @@ get_type(Program* program, aco_ptr<Instruction>& instr)
          switch (vmem_type) {
          case vmem_bvh: return clause_bvh;
          case vmem_sampler: return clause_mimg_sample;
-         case vmem_nosampler:
+         case vmem_plain:
             if (instr_info.is_atomic[(unsigned)instr->opcode])
                return clause_mimg_atomic;
             else if (instr->definitions.empty())

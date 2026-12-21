@@ -313,7 +313,7 @@ get_vmem_event(wait_ctx& ctx, Instruction* instr, uint8_t type)
    if (instr->definitions.empty() && ctx.gfx_level >= GFX10)
       return event_vmem_store;
    wait_event ev = event_vmem;
-   if (ctx.gfx_level >= GFX12 && type != vmem_nosampler)
+   if (ctx.gfx_level >= GFX12 && type != vmem_plain)
       ev = type == vmem_bvh ? event_vmem_bvh : event_vmem_sample;
    return ev;
 }
@@ -842,7 +842,7 @@ gen(Instruction* instr, wait_ctx& ctx)
    }
    case Format::FLAT: {
       FLAT_instruction& flat = instr->flat();
-      wait_event vmem_ev = get_vmem_event(ctx, instr, vmem_nosampler);
+      wait_event vmem_ev = get_vmem_event(ctx, instr, vmem_plain);
       update_counters(ctx, vmem_ev, instr, flat.sync);
       update_counters(ctx, event_lds, instr, flat.sync);
 
@@ -1116,8 +1116,8 @@ insert_waitcnt(Program* program)
    }
 
    for (Definition def : program->args_pending_vmem) {
-      update_counters(in_ctx[0], event_vmem, NULL, memory_sync_info(), vmem_nosampler);
-      insert_wait_entry(in_ctx[0], def, event_vmem, vmem_nosampler, 0xffffffff);
+      update_counters(in_ctx[0], event_vmem, NULL, memory_sync_info(), vmem_plain);
+      insert_wait_entry(in_ctx[0], def, event_vmem, vmem_plain, 0xffffffff);
    }
 
    program->config->mem_ordered = false;

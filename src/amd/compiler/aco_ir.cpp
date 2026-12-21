@@ -1744,9 +1744,9 @@ get_vmem_type(Instruction* instr, bool has_point_sample_accel)
          has_point_sample_accel && (instr->opcode == aco_opcode::image_sample ||
                                     instr->opcode == aco_opcode::image_sample_l ||
                                     instr->opcode == aco_opcode::image_sample_lz);
-      return vmem_sampler | (point_sample_accel ? vmem_nosampler : 0);
+      return vmem_sampler | (point_sample_accel ? vmem_plain : 0);
    } else if (instr->isVMEM() || instr->isScratch() || instr->isGlobal()) {
-      return vmem_nosampler;
+      return vmem_plain;
    }
    return 0;
 }
