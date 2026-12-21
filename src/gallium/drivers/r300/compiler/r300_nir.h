@@ -63,6 +63,15 @@ is_only_used_by_intrinsic(const nir_alu_instr *instr, nir_intrinsic_op op)
       is_used = true;
 
       nir_instr *user_instr = nir_src_use_instr(src);
+      /* Vectorized array indices have a MOV to extract each component
+       * for the scalar UBO offset.
+       */
+      if (op == nir_intrinsic_load_ubo_vec4 && user_instr->type == nir_instr_type_alu) {
+         nir_alu_instr *alu = nir_instr_as_alu(user_instr);
+         if (alu->op == nir_op_mov && is_only_used_by_intrinsic(alu, op))
+            continue;
+      }
+
       if (user_instr->type != nir_instr_type_intrinsic)
          return false;
 
