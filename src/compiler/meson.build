@@ -64,6 +64,7 @@ idep_compiler = declare_dependency(
 subdir('nir')
 
 subdir('spirv')
+subdir('ptx')
 
 if with_clc
   subdir('clc')
