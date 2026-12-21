@@ -11,6 +11,7 @@
 #include "util/gamma_format.h"
 #include "util/macros.h"
 #include "util/u_dynarray.h"
+#include "util/os_file.h"
 #include "vulkan/vulkan_core.h"
 #include "ac_rdf.h"
 #include "amd_family.h"
@@ -1253,7 +1254,7 @@ radv_gamma_dump_trace(VkQueue vk_queue, char *filename)
       goto cleanup;
    }
 
-   file = fopen(filename, "w");
+   file = os_fopen(filename, "wb");
    if (!file) {
       result = VK_ERROR_OUT_OF_HOST_MEMORY;
       goto cleanup;
@@ -1409,7 +1410,7 @@ dump_bvh_stats(struct radv_device *device, struct vk_acceleration_structure *acc
    }
 
    if (!device->rra_trace.stats_file) {
-      device->rra_trace.stats_file = fopen(radv_bvh_stats_file(), "w");
+      device->rra_trace.stats_file = os_fopen(radv_bvh_stats_file(), "wb");
       fprintf(device->rra_trace.stats_file, "app,name,type,allocated_size,compacted_size");
       if (radv_use_bvh8(pdev)) {
          fprintf(device->rra_trace.stats_file, ",max_depth,box_node_count,primitive_node_count,instance_node_count");

@@ -17,6 +17,7 @@
 #include "util/macros.h"
 #include "util/u_math.h"
 #include "util/os_misc.h"
+#include "util/os_file.h"
 #include "util/format/u_format.h"
 
 #include <stdio.h>
@@ -1912,7 +1913,7 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
 
    const char *ib_filename = debug_get_option("AMD_PARSE_IB", NULL);
    if (ib_filename) {
-      FILE *f = fopen(ib_filename, "r");
+      FILE *f = os_fopen(ib_filename, "rb");
       if (f) {
          fseek(f, 0, SEEK_END);
          size_t size = ftell(f);

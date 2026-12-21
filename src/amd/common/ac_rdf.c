@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "util/os_file.h"
 #include "util/u_dynarray.h"
 
 #ifdef HAVE_ZSTD
@@ -168,7 +169,7 @@ ac_rdf_writer_init_file(const char *filename)
 {
    assert(filename);
 
-   FILE *file = fopen(filename, "wb");
+   FILE *file = os_fopen(filename, "wb");
    return file ? rdf_writer_init(file) : NULL;
 }
 

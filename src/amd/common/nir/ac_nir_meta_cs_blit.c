@@ -166,6 +166,7 @@
 #include "ac_surface.h"
 #include "nir_format_convert.h"
 #include "util/format_srgb.h"
+#include "util/os_file.h"
 #include "util/u_pack_color.h"
 
 static nir_def *
@@ -444,7 +445,7 @@ ac_create_blit_cs(const ac_cs_blit_options *options, const ac_cs_blit_key *key)
       if (debug_get_option_log_keys()) {
          /* The mutex prevents races during logging when shader variants are compiled in parallel. */
          simple_mtx_lock(&mtx);
-         FILE *log = fopen(debug_get_option_log_keys(), "a");
+         FILE *log = os_fopen(debug_get_option_log_keys(), "ab");
 
          if (log) {
             f = log;

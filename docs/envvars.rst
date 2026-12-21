@@ -1545,7 +1545,7 @@ RADV driver environment variables
    ``blitinfo``
       print information about compute shader based meta blits
    ``bo_history``
-      dump the BO history to /tmp/radv_bo_history.log after each BO operations
+      dump the BO history to ${TMPDIR:-/tmp}/radv_bo_history.log after each BO operations
    ``checkir``
       validate the LLVM IR before LLVM compiles the shader
    ``dumpibs``
@@ -1622,7 +1622,7 @@ RADV driver environment variables
    ``psocachestats``
      dump PSO cache stats (hits/misses) to verify precompilation of shaders
    ``pso_history``
-     dump PSO history (pipeline hash + shader VA) to /tmp/radv_pso_history.log.
+     dump PSO history (pipeline hash + shader VA) to ${TMPDIR:-/tmp}/radv_pso_history.log.
      Useful for debugging GPU hangs with UMR and Fossilize.
    ``shaders``
       dump shaders
