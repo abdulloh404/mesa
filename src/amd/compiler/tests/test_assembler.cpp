@@ -1462,6 +1462,36 @@ BEGIN_TEST(assembler.pseudo_scalar_trans)
    finish_assembler_test();
 END_TEST
 
+BEGIN_TEST(assembler.bitop3)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      //~gfx13>> v_bitop3_b32 v0, v1, v2, v3 bitop3:0x88                 ; d6340100 140e0501
+      Builder::Result b32 =
+         bld.vop3(aco_opcode::v_bitop3_b32, Definition(PhysReg(256), v1), Operand(PhysReg(257), v1),
+                  Operand(PhysReg(258), v1), Operand(PhysReg(259), v1));
+      b32->valu().bitop3 = 0x88;
+
+      //~gfx13! v_bitop3_b16 v0.l, v1.l, v2.l, v3.l bitop3:0x88             ; d6330100 140e0501
+      Definition dst(PhysReg(256), v2b);
+      Operand src0(PhysReg(257), v2b);
+      Operand src1(PhysReg(258), v2b);
+      Operand src2(PhysReg(259), v2b);
+      Builder::Result b16 = bld.vop3(aco_opcode::v_bitop3_b16, dst, src0, src1, src2);
+      b16->valu().bitop3 = 0x88;
+
+      /* opsel: src0 and dst read/write the high 16-bit half. */
+      //~gfx13! v_bitop3_b16 v0.h, v1.h, v2.l, v3.l bitop3:0x88 op_sel:[1,0,0,1] ; d6334900 140e0501
+      Builder::Result b16_hi = bld.vop3(aco_opcode::v_bitop3_b16, dst, src0, src1, src2);
+      b16_hi->valu().bitop3 = 0x88;
+      b16_hi->valu().opsel[0] = true;
+      b16_hi->valu().opsel[3] = true;
+
+      finish_assembler_test();
+   }
+END_TEST
+
 BEGIN_TEST(assembler.vintrp_high_16bits)
    for (unsigned i = GFX8; i <= GFX10; i++) {
       if (!setup_cs(NULL, (amd_gfx_level)i))

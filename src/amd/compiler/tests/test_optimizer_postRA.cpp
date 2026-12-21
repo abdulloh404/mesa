@@ -456,6 +456,39 @@ BEGIN_TEST(optimizer_postRA.dpp)
    finish_optimizer_postRA_test();
 END_TEST
 
+BEGIN_TEST(optimizer_postRA.dpp_bitop3)
+   //>> v1: %a:v[0], v1: %b:v[1], v1: %c:v[2] = p_startpgm
+   if (!setup_cs("v1 v1 v1", GFX13))
+      return;
+
+   PhysReg reg_v3(259);
+   Operand a(inputs[0], PhysReg(256));
+   Operand b(inputs[1], PhysReg(257));
+   Operand c(inputs[2], PhysReg(258));
+
+   /* DPP source in operand 0: the truth table is preserved as-is. */
+   //! v1: %res0:v[3] = v_bitop3_b32 %a:v[0], %b:v[1], %c:v[2] bitop3:0x6a row_mirror bound_ctrl:1 fi
+   //! p_unit_test 0, %res0:v[3]
+   Temp tmp0 = bld.vop1_dpp(aco_opcode::v_mov_b32, bld.def(v1, reg_v3), a, dpp_row_mirror);
+   Builder::Result res0 =
+      bld.vop3(aco_opcode::v_bitop3_b32, bld.def(v1, reg_v3), Operand(tmp0, reg_v3), b, c);
+   res0->valu().bitop3 = 0x6a;
+   writeout(0, Operand(res0, reg_v3));
+
+   /* DPP source in operand 2: swapped into operand 0, so the truth table is
+    * permuted from 0x6a to 0x78 to keep the same result.
+    */
+   //! v1: %res1:v[3] = v_bitop3_b32 %c:v[2], %b:v[1], %a:v[0] bitop3:0x78 row_mirror bound_ctrl:1 fi
+   //! p_unit_test 1, %res1:v[3]
+   Temp tmp1 = bld.vop1_dpp(aco_opcode::v_mov_b32, bld.def(v1, reg_v3), c, dpp_row_mirror);
+   Builder::Result res1 =
+      bld.vop3(aco_opcode::v_bitop3_b32, bld.def(v1, reg_v3), a, b, Operand(tmp1, reg_v3));
+   res1->valu().bitop3 = 0x6a;
+   writeout(1, Operand(res1, reg_v3));
+
+   finish_optimizer_postRA_test();
+END_TEST
+
 BEGIN_TEST(optimizer_postRA.dpp_across_exec)
    for (amd_gfx_level gfx : {GFX9, GFX10}) {
       //>> v1: %a:v[0], v1: %b:v[1] = p_startpgm

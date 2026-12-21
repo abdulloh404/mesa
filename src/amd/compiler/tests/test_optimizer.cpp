@@ -2534,3 +2534,189 @@ BEGIN_TEST(optimizer.cndmask_invert_cond)
 
    finish_opt_test();
 END_TEST
+
+BEGIN_TEST(optimize.bitop3)
+   //>> v1: %a:v[0], v1: %b:v[1], v1: %c:v[2], v1: %d:v[3], s1: %e:s[0], s1: %f:s[1], s1: %g:s[2], v2b: %x:v[4][0:16], v2b: %y:v[5][0:16], v2b: %z:v[6][0:16] = p_startpgm
+   if (!setup_cs("v1 v1 v1 v1 s1 s1 s1 v2b v2b v2b", GFX13))
+      return;
+
+   Temp a = inputs[0];
+   Temp b = inputs[1];
+   Temp c = inputs[2];
+   Temp d = inputs[3];
+   Temp e = inputs[4]; /* SGPR */
+   Temp f = inputs[5]; /* SGPR */
+   Temp g = inputs[6]; /* SGPR */
+   Temp x = inputs[7]; /* 16-bit */
+   Temp y = inputs[8]; /* 16-bit */
+   Temp z = inputs[9]; /* 16-bit */
+
+   /* (a & b) ^ c folds to a single bitop3 over {a,b,c}. */
+   //! v1: %res0 = v_bitop3_b32 %a, %b, %c bitop3:0x6a
+   //! p_unit_test 0, %res0
+   Temp t0 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), a, b);
+   writeout(0, bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), t0, c));
+
+   /* ((a & b) | c) ^ a: the repeated 'a' dedups to one leaf, so a depth-3 tree
+    * still fits in three sources. */
+   //! v1: %res1 = v_bitop3_b32 %a, %b, %c bitop3:0x1a
+   //! p_unit_test 1, %res1
+   Temp t1 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), a, b);
+   Temp t2 = bld.vop2(aco_opcode::v_or_b32, bld.def(v1), t1, c);
+   writeout(1, bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), t2, a));
+
+   /* ~(a ^ b ^ c): v_not is absorbed as an inverter. */
+   //! v1: %res2 = v_bitop3_b32 %a, %b, %c bitop3:0x69
+   //! p_unit_test 2, %res2
+   Temp t3 = bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), a, b);
+   Temp t4 = bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), t3, c);
+   writeout(2, bld.vop1(aco_opcode::v_not_b32, bld.def(v1), t4));
+
+   /* (a & b) ^ (c & d): four distinct leaves overflow the three source slots,
+    * but rather than bailing, the (c & d) sub-expression is demoted to a single
+    * (free VGPR) leaf, so the rest still fuses into one bitop3. */
+   //! v1: %res3_t = v_and_b32 %c, %d
+   //! v1: %res3 = v_bitop3_b32 %a, %b, %res3_t bitop3:0x6a
+   //! p_unit_test 3, %res3
+   Temp t5 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), a, b);
+   Temp t6 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), c, d);
+   writeout(3, bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), t5, t6));
+
+   /* Multi-use intermediate: the v_and result feeds two separate roots, so it
+    * cannot be absorbed into either. With no absorbable child, neither root
+    * fuses (and the lone v_and is not a tree by itself). */
+   //! v1: %res4_t = v_and_b32 %a, %b
+   //! v1: %res4 = v_xor_b32 %res4_t, %c
+   //! p_unit_test 4, %res4
+   //! v1: %res5 = v_or_b32 %res4_t, %d
+   //! p_unit_test 5, %res5
+   Temp t7 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), a, b);
+   writeout(4, bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), t7, c));
+   writeout(5, bld.vop2(aco_opcode::v_or_b32, bld.def(v1), t7, d));
+
+   /* ((a & b) ^ c) ^ 0xffffffff: the uniform 0xffffffff folds into the truth
+    * table instead of taking a leaf slot, so the three leaves {a,b,c} still fit
+    * and the tree fuses rather than bailing on a fourth operand. */
+   //! v1: %res6 = v_bitop3_b32 %a, %b, %c bitop3:0x95
+   //! p_unit_test 6, %res6
+   Temp t8 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), a, b);
+   Temp t9 = bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), t8, c);
+   writeout(6, bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), Operand::c32(0xffffffffu), t9));
+
+   /* (a ^ b ^ c) ^ 0: likewise the zero constant folds away, leaving the
+    * 3-leaf fusion. */
+   //! v1: %res7 = v_bitop3_b32 %a, %b, %c bitop3:0x96
+   //! p_unit_test 7, %res7
+   Temp t10 = bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), a, b);
+   Temp t11 = bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), t10, c);
+   writeout(7, bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), Operand::c32(0u), t11));
+
+   /* A non-uniform literal can't fold into the table, but it may occupy one
+    * source slot: 0x12345678 ^ (a & b) fuses over {0x12345678, a, b}. */
+   //! v1: %res8 = v_bitop3_b32 0x12345678, %a, %b bitop3:0x78
+   //! p_unit_test 8, %res8
+   Temp t12 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), a, b);
+   writeout(8, bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), Operand::c32(0x12345678u), t12));
+
+   /* Two distinct literals can't be encoded in one instruction, so the tree
+    * does not fuse. */
+   //! v1: %res9_t = v_xor_b32 0x111, %a
+   //! v1: %res9 = v_xor_b32 0x222, %res9_t
+   //! p_unit_test 9, %res9
+   Temp t13 = bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), Operand::c32(0x111u), a);
+   writeout(9, bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), Operand::c32(0x222u), t13));
+
+   /* g & (f & (e & a)): each VOP2 reads only one SGPR (legal at src0), but the
+    * whole cone has three distinct SGPR leaves {e,f,g} -- one too many for the
+    * const bus (limit 2), even though it stays within three source slots. The
+    * innermost (e & a) is demoted to a single (free VGPR) leaf, dropping the
+    * SGPR count to two so the outer two ANDs still fuse into one bitop3 (VOP3
+    * can place all three remaining sources, two of them SGPR, on the bus). */
+   //! v1: %res10_t = v_and_b32 %e, %a
+   //! v1: %res10 = v_bitop3_b32 %g, %f, %res10_t bitop3:0x80
+   //! p_unit_test 10, %res10
+   Temp t14 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), e, a);
+   Temp t15 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), f, t14);
+   writeout(10, bld.vop2(aco_opcode::v_and_b32, bld.def(v1), g, t15));
+
+   /* 16-bit tree: pre-RA the bitwise ops are still v_and_b32/v_xor_b32 on v2b
+    * temps (the _b16 opcode + opsel are assigned later, during RA), so the pass
+    * output is width-agnostic and (h & i) ^ j fuses to v_bitop3_b32. */
+   //! v2b: %res11 = v_bitop3_b32 %x, %y, %z bitop3:0x6a
+   //! p_unit_test 11, %res11
+   Temp t16 = bld.vop2(aco_opcode::v_and_b32, bld.def(v2b), x, y);
+   writeout(11, bld.vop2(aco_opcode::v_xor_b32, bld.def(v2b), t16, z));
+
+   /* 16-bit uniform const: 0xffff is all-ones for a 16-bit result, so it folds
+    * into the truth table (like 0xffffffff does for 32-bit) instead of taking a
+    * leaf slot, leaving {h,i,j} to fuse. */
+   //! v2b: %res12 = v_bitop3_b32 %x, %y, %z bitop3:0x95
+   //! p_unit_test 12, %res12
+   Temp t17 = bld.vop2(aco_opcode::v_and_b32, bld.def(v2b), x, y);
+   Temp t18 = bld.vop2(aco_opcode::v_xor_b32, bld.def(v2b), t17, z);
+   writeout(12, bld.vop2(aco_opcode::v_xor_b32, bld.def(v2b), Operand::c32(0xffffu), t18));
+
+   finish_opt_bitop3_test();
+END_TEST
+
+BEGIN_TEST(optimize.bitop3_three_src)
+   //>> v1: %a:v[0], v1: %b:v[1], v1: %c:v[2] = p_startpgm
+   if (!setup_cs("v1 v1 v1", GFX13))
+      return;
+
+   Temp a = inputs[0];
+   Temp b = inputs[1];
+   Temp c = inputs[2];
+
+   //! v1: %res0 = v_bitop3_b32 %a, %b, %c bitop3:0x1a
+   //! p_unit_test 0, %res0
+   Temp t0 = bld.vop3(aco_opcode::v_and_or_b32, bld.def(v1), a, b, c);
+   writeout(0, bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), t0, a));
+
+   //! v1: %res1 = v_bitop3_b32 %a, %b, %c bitop3:0x1
+   //! p_unit_test 1, %res1
+   Temp t1 = bld.vop3(aco_opcode::v_or3_b32, bld.def(v1), a, b, c);
+   writeout(1, bld.vop1(aco_opcode::v_not_b32, bld.def(v1), t1));
+
+   //! v1: %res2 = v_bitop3_b32 %a, %b, %c bitop3:0x69
+   //! p_unit_test 2, %res2
+   Temp t2 = bld.vop1(aco_opcode::v_not_b32, bld.def(v1), a);
+   writeout(2, bld.vop3(aco_opcode::v_xor3_b32, bld.def(v1), t2, b, c));
+
+   //! v1: %res3 = v_bitop3_b32 %a, %b, %c bitop3:0x6a
+   //! p_unit_test 3, %res3
+   Temp t3 = bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), b, c);
+   writeout(3, bld.vop3(aco_opcode::v_bfi_b32, bld.def(v1), a, t3, c));
+
+   //! v1: %res4 = v_bitop3_b32 %a, %b, %c bitop3:0x95
+   //! p_unit_test 4, %res4
+   Temp t4 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), a, b);
+   writeout(4, bld.vop2(aco_opcode::v_xnor_b32, bld.def(v1), t4, c));
+
+   finish_opt_bitop3_test();
+END_TEST
+
+BEGIN_TEST(optimize.bitop3_backtrack)
+   //>> v1: %a:v[0], v1: %b:v[1], v1: %c:v[2], v1: %d:v[3], v1: %e:v[4] = p_startpgm
+   if (!setup_cs("v1 v1 v1 v1 v1", GFX13))
+      return;
+
+   Temp a = inputs[0];
+   Temp b = inputs[1];
+   Temp c = inputs[2];
+   Temp d = inputs[3];
+   Temp e = inputs[4];
+
+   /* ((a & b) | c) ^ (d & e): expanding the v_and_or takes all three sources
+    * and leaves none for d, so the v_and_or is kept as a source instead and the
+    * v_and is absorbed.
+    */
+   //! v1: %res0_t = v_and_or_b32 %a, %b, %c
+   //! v1: %res0 = v_bitop3_b32 %res0_t, %d, %e bitop3:0x78
+   //! p_unit_test 0, %res0
+   Temp t0 = bld.vop3(aco_opcode::v_and_or_b32, bld.def(v1), a, b, c);
+   Temp t1 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), d, e);
+   writeout(0, bld.vop2(aco_opcode::v_xor_b32, bld.def(v1), t0, t1));
+
+   finish_opt_bitop3_test();
+END_TEST

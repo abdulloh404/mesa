@@ -14,6 +14,7 @@
 #include "util/aco_util.h"
 #include "util/bitset.h"
 #include "util/compiler.h"
+#include "util/lut.h"
 #include "util/shader_stats.h"
 
 #include "ac_binary.h"
@@ -47,6 +48,7 @@ enum {
    DEBUG_NO_SCHED_ILP = 0x800,
    DEBUG_NO_SCHED_VOPD = 0x1000,
    DEBUG_VALIDATE_OPT = 0x2000,
+   DEBUG_NO_BITOP3 = 0x4000,
 };
 
 enum storage_class : uint8_t {
@@ -1594,6 +1596,7 @@ struct VALU_instruction : public Instruction {
       bitfield_array8<uint32_t, 12, 3> opsel_lo; /* VOP3P */
       bitfield_array8<uint32_t, 15, 3> opsel_hi; /* VOP3P */
       bitfield_bool<uint32_t, 18> clamp;         /* VOP3, VOP3P, SDWA, VINTERP_inreg */
+      bitfield_uint8<uint32_t, 19, 8> bitop3;    /* VOP3 v_bitop3_b32 truth table (gfx13+) */
    };
 
    void swapOperands(unsigned idx0, unsigned idx1);
@@ -1974,6 +1977,14 @@ VALU_instruction::swapOperands(unsigned idx0, unsigned idx1)
    this->opsel[idx0].swap(this->opsel[idx1]);
    this->opsel_lo[idx0].swap(this->opsel_lo[idx1]);
    this->opsel_hi[idx0].swap(this->opsel_hi[idx1]);
+
+   /* The v_bitop3 truth table is indexed by (src0 << 2) | (src1 << 1) | src2,
+    * so util_lut3 source a/b/c is our src2/src1/src0.
+    */
+   if ((opcode == aco_opcode::v_bitop3_b32 || opcode == aco_opcode::v_bitop3_b16) && idx0 != idx1) {
+      this->bitop3 =
+         util_lut3_swap_sources(this->bitop3, 2 - MAX2(idx0, idx1), 2 - MIN2(idx0, idx1));
+   }
 }
 
 struct instr_deleter_functor {
@@ -2479,6 +2490,7 @@ void insert_exec_mask(Program* program);
 void disable_wqm(Program* program);
 void value_numbering(Program* program);
 void optimize(Program* program);
+void opt_bitop3(Program* program);
 void optimize_postRA(Program* program);
 void lower_branches(Program* program);
 void setup_reduce_temp(Program* program);

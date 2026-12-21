@@ -72,6 +72,7 @@ libaco_files = files(
   'aco_lower_subdword.cpp',
   'aco_lower_to_cssa.cpp',
   'aco_lower_to_hw_instr.cpp',
+  'aco_opt_bitop3.cpp',
   'aco_optimizer.cpp',
   'aco_optimizer_postRA.cpp',
   'aco_opt_value_numbering.cpp',

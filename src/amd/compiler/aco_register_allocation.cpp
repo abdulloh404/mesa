@@ -693,6 +693,9 @@ convert_bitwise_to_16bit(Instruction* instr)
    } else if (instr->opcode == aco_opcode::v_xor_b32) {
       instr->opcode = aco_opcode::v_xor_b16;
       instr->format = withoutVOP2(asVOP3(instr->format));
+   } else if (instr->opcode == aco_opcode::v_bitop3_b32) {
+      /* Already VOP3; the per-bit truth table carries over unchanged. */
+      instr->opcode = aco_opcode::v_bitop3_b16;
    } else {
       return false;
    }

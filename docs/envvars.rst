@@ -1897,6 +1897,8 @@ RADV driver environment variables
       disable value numbering
    ``noopt``
       disable various optimizations
+   ``nobitop3``
+      disable fusing bitwise logic trees into v_bitop3 on GFX13+
    ``nosched``
       disable pre-RA, ILP and VOPD instruction scheduling
    ``nosched-ilp``

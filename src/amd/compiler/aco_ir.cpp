@@ -32,6 +32,7 @@ static const struct debug_control aco_debug_options[] = {
    {"force-waitdeps", DEBUG_FORCE_WAITDEPS},
    {"novn", DEBUG_NO_VN},
    {"noopt", DEBUG_NO_OPT},
+   {"nobitop3", DEBUG_NO_BITOP3},
    {"nosched", DEBUG_NO_SCHED | DEBUG_NO_SCHED_ILP | DEBUG_NO_SCHED_VOPD},
    {"nosched-ilp", DEBUG_NO_SCHED_ILP},
    {"nosched-vopd", DEBUG_NO_SCHED_VOPD},
@@ -565,6 +566,7 @@ convert_to_DPP(amd_gfx_level gfx_level, aco_ptr<Instruction>& instr, bool dpp8)
    instr->valu().opsel = tmp->valu().opsel;
    instr->valu().opsel_lo = tmp->valu().opsel_lo;
    instr->valu().opsel_hi = tmp->valu().opsel_hi;
+   instr->valu().bitop3 = tmp->valu().bitop3;
 
    if ((instr->isVOPC() || instr->definitions.size() > 1) && gfx_level < GFX11)
       instr->definitions.back().setPrecolored(vcc);
@@ -644,6 +646,7 @@ can_use_opsel(amd_gfx_level gfx_level, aco_opcode op, int idx)
    case aco_opcode::v_and_b16:
    case aco_opcode::v_or_b16:
    case aco_opcode::v_xor_b16:
+   case aco_opcode::v_bitop3_b16:
    case aco_opcode::v_mul_lo_u16_e64: return true;
    case aco_opcode::v_pack_b32_f16:
    case aco_opcode::v_cvt_pknorm_i16_f16:
@@ -916,6 +919,7 @@ get_subdword_operand_stride(Program* program, const Instruction* instr, unsigned
    case aco_opcode::v_or_b32:
    case aco_opcode::v_xor_b32:
    case aco_opcode::v_cndmask_b32:
+   case aco_opcode::v_bitop3_b32:
       return program->gfx_level >= GFX11 && instr->definitions[0].bytes() <= 2 ? 2 : 4;
    case aco_opcode::v_cvt_f32_ubyte0: return 1;
    case aco_opcode::ds_write_b8:
@@ -973,7 +977,8 @@ get_subdword_definition_caps(Program* program, const Instruction* instr, unsigne
 
       if ((instr->opcode == aco_opcode::v_cndmask_b32 || instr->opcode == aco_opcode::v_mov_b32 ||
            instr->opcode == aco_opcode::v_not_b32 || instr->opcode == aco_opcode::v_and_b32 ||
-           instr->opcode == aco_opcode::v_or_b32 || instr->opcode == aco_opcode::v_xor_b32) &&
+           instr->opcode == aco_opcode::v_or_b32 || instr->opcode == aco_opcode::v_xor_b32 ||
+           instr->opcode == aco_opcode::v_bitop3_b32) &&
           program->gfx_level >= GFX11) {
          /* Convert to 16bit opcode on demand. */
          caps.overwrite_bytes = 2;
@@ -1334,7 +1339,9 @@ get_swapped_opcode(aco_opcode opcode, unsigned idx0, unsigned idx1)
    case aco_opcode::v_max_i16_e64:
    case aco_opcode::v_min_i16_e64:
    case aco_opcode::v_max_u16_e64:
-   case aco_opcode::v_min_u16_e64: return opcode;
+   case aco_opcode::v_min_u16_e64:
+   case aco_opcode::v_bitop3_b32:
+   case aco_opcode::v_bitop3_b16: return opcode;
    case aco_opcode::v_sub_f16: return aco_opcode::v_subrev_f16;
    case aco_opcode::v_sub_f32: return aco_opcode::v_subrev_f32;
    case aco_opcode::v_sub_co_u32: return aco_opcode::v_subrev_co_u32;
