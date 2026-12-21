@@ -194,8 +194,14 @@ vs_exec_run_linear(struct draw_context *draw,
 
 
 static void
-vs_exec_delete(UNUSED struct draw_context *draw, struct draw_vertex_shader *dvs)
+vs_exec_delete(struct draw_context *draw, struct draw_vertex_shader *dvs)
 {
+   /* A later shader's tokens can be allocated at this address, and
+    * vs_exec_prepare() would then skip binding it.
+    */
+   if (draw->vs.tgsi.machine->Tokens == dvs->state.tokens)
+      draw->vs.tgsi.machine->Tokens = NULL;
+
    FREE((void*) dvs->state.tokens);
    FREE(dvs);
 }
