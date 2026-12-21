@@ -3527,6 +3527,13 @@ fn enqueue_acquire_external_mem_objects(
     let evs = event_list_from_cl(&q, num_events_in_wait_list, event_wait_list)?;
     let mem_objects = MemBase::refs_from_arr(mem_objects, num_mem_objects)?;
 
+    if mem_objects
+        .iter()
+        .any(|mem| !mem.is_associated_device(q.device))
+    {
+        return Err(CL_INVALID_COMMAND_QUEUE);
+    }
+
     // CL_INVALID_MEM_OBJECT if any of the memory objects in mem_objects is not a valid OpenCL
     // memory object created using an external memory handle.
     if mem_objects.into_iter().any(|mem| !mem.imported) {
@@ -3555,6 +3562,13 @@ fn enqueue_release_external_mem_objects(
     let q = Queue::arc_from_raw(command_queue)?;
     let evs = event_list_from_cl(&q, num_events_in_wait_list, event_wait_list)?;
     let mem_objects = MemBase::refs_from_arr(mem_objects, num_mem_objects)?;
+
+    if mem_objects
+        .iter()
+        .any(|mem| !mem.is_associated_device(q.device))
+    {
+        return Err(CL_INVALID_COMMAND_QUEUE);
+    }
 
     // CL_INVALID_MEM_OBJECT if any of the memory objects in mem_objects is not a valid OpenCL
     // memory object created using an external memory handle.
