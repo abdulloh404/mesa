@@ -3027,57 +3027,6 @@ genX(cmd_buffer_flush_indirect_cs_descriptor_sets)(struct anv_cmd_buffer *cmd_bu
    }
 }
 
-/* This function generates the surface state used to read the content of the
- * descriptor buffer.
- */
-void
-genX(cmd_buffer_emit_push_descriptor_buffer_surface)(struct anv_cmd_buffer *cmd_buffer,
-                                                     struct anv_descriptor_set *set)
-{
-   assert(set->desc_surface_state.map == NULL);
-
-   struct anv_descriptor_set_layout *layout = set->layout;
-   enum isl_format format =
-      anv_isl_format_for_descriptor_type(cmd_buffer->device,
-                                         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-
-   set->desc_surface_state =
-      anv_cmd_buffer_alloc_surface_states(cmd_buffer, 1);
-   if (set->desc_surface_state.map == NULL)
-      return;
-   anv_fill_buffer_surface_state(cmd_buffer->device,
-                                 set->desc_surface_state.map,
-                                 format, ISL_SWIZZLE_IDENTITY,
-                                 ISL_SURF_USAGE_CONSTANT_BUFFER_BIT,
-                                 set->surfaces.addr,
-                                 layout->descriptor_buffer_surface_size, 1);
-}
-
-/* This functions generates surface states used by a pipeline for push
- * descriptors. This is delayed to the draw/dispatch time to avoid allocation
- * and surface state generation when a pipeline is not going to use the
- * binding table to access any push descriptor data.
- */
-void
-genX(cmd_buffer_emit_push_descriptor_surfaces)(struct anv_cmd_buffer *cmd_buffer,
-                                               struct anv_descriptor_set *set)
-{
-   while (set->generate_surface_states) {
-      int desc_idx = u_bit_scan(&set->generate_surface_states);
-      struct anv_descriptor *desc = &set->descriptors[desc_idx];
-      struct anv_buffer_view *bview = desc->set_buffer_view;
-
-      if (bview != NULL && bview->general.state.map == NULL) {
-         bview->general.state =
-            anv_cmd_buffer_alloc_surface_states(cmd_buffer, 1);
-         if (bview->general.state.map == NULL)
-            return;
-         anv_descriptor_write_surface_state(cmd_buffer->device, desc,
-                                            bview->general.state);
-      }
-   }
-}
-
 static void
 emit_pipe_control(struct anv_batch *batch,
                   const struct intel_device_info *devinfo,

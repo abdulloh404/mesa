@@ -5286,6 +5286,53 @@ anv_cmd_buffer_descriptor_buffer_address(struct anv_cmd_buffer *cmd_buffer,
    return cmd_buffer->state.descriptor_buffers.address[buffer_index];
 }
 
+void
+anv_cmd_buffer_emit_push_descriptor_buffer_surface(struct anv_cmd_buffer *cmd_buffer,
+                                                   struct anv_descriptor_set *set);
+
+void
+anv_cmd_buffer_emit_push_descriptor_surfaces(struct anv_cmd_buffer *cmd_buffer,
+                                             struct anv_descriptor_set *set);
+
+static inline VkShaderStageFlags
+anv_cmd_buffer_flush_push_descriptors(struct anv_cmd_buffer *cmd_buffer,
+                                      struct anv_bind_point_state *bind_state)
+{
+   if (bind_state->push_buffer_stages == 0 && bind_state->push_descriptor_stages == 0)
+      return 0;
+
+   assert(bind_state->push_descriptor_index != UINT8_MAX);
+   struct anv_descriptor_set *set =
+      bind_state->descriptors[bind_state->push_descriptor_index];
+   assert(set->is_push);
+
+   anv_push_descriptor_set_flush(container_of(set, struct anv_push_descriptor_set, set));
+
+   const VkShaderStageFlags push_buffer_dirty =
+      cmd_buffer->state.push_descriptors_dirty & bind_state->push_buffer_stages;
+   if (push_buffer_dirty) {
+      if (set->desc_surface_state.map == NULL)
+         anv_cmd_buffer_emit_push_descriptor_buffer_surface(cmd_buffer, set);
+   }
+
+   const VkShaderStageFlags push_descriptor_dirty =
+      cmd_buffer->state.push_descriptors_dirty & bind_state->push_descriptor_stages;
+   if (push_descriptor_dirty)
+      anv_cmd_buffer_emit_push_descriptor_surfaces(cmd_buffer, set);
+
+   /* Clear the dirty stages now that we've generated the surface states for
+    * them.
+    */
+   cmd_buffer->state.push_descriptors_dirty &=
+      ~(push_descriptor_dirty | push_buffer_dirty);
+
+   /* Force the next push descriptor update to allocate a new descriptor set. */
+   bind_state->push_descriptor.set_used_on_gpu = true;
+
+   /* Return the binding table stages that need to be updated */
+   return push_buffer_dirty | push_descriptor_dirty;
+}
+
 static inline bool
 anv_cmd_buffer_has_gfx_stage(struct anv_cmd_buffer *cmd_buffer,
                              mesa_shader_stage stage)

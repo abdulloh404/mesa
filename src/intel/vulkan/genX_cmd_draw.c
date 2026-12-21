@@ -1076,9 +1076,8 @@ cmd_buffer_flush_gfx_pointers(struct anv_cmd_buffer *cmd_buffer)
 
    assert(gfx->base != NULL);
 
-   cmd_buffer->state.descriptors_dirty |=
-      genX(cmd_buffer_flush_push_descriptors)(cmd_buffer,
-                                              cmd_buffer->state.gfx.base);
+   cmd_buffer->state.descriptors_dirty |= anv_cmd_buffer_flush_push_descriptors(
+      cmd_buffer, cmd_buffer->state.gfx.base);
 
    uint32_t descriptors_dirty =
       cmd_buffer->state.descriptors_dirty & gfx->active_stages;
