@@ -140,10 +140,9 @@ struct schedule_state {
    int64_t max_tex_group;
    unsigned PrevBlockHasTex : 1;
    unsigned PrevBlockHasKil : 1;
-   /* Number of TEX in the current block */
+   /* Texture lookups and discards in the current block. */
    unsigned TEXCount;
-   /* Total number of TEX in the whole program.*/
-   unsigned totalTEXCount;
+   unsigned KILCount;
    unsigned Opt : 1;
 };
 
@@ -1126,6 +1125,7 @@ emit_instruction(struct schedule_state *s, struct rc_instruction *before)
    struct schedule_instruction *max_inst = NULL;
    struct schedule_instruction **max_list = NULL;
    unsigned tex_count = 0;
+   unsigned kil_count = 0;
    struct schedule_instruction *tex_ptr;
 
    pair_instructions(s);
@@ -1141,25 +1141,28 @@ emit_instruction(struct schedule_state *s, struct rc_instruction *before)
 #endif
 
    for (tex_ptr = s->ReadyTEX; tex_ptr; tex_ptr = tex_ptr->NextReady) {
-      /* In general we want to emit KIL ASAP, however KIL does count into
-       * the indirection limit, so for R300/R400 we only do this if we
-       * are sure we can fit in there.
+      if (tex_ptr->Instruction->U.I.Opcode != RC_OPCODE_KIL) {
+         tex_count++;
+         continue;
+      }
+
+      /* An initial ALU-only node leaves at most three texture nodes
+       * on R300/R400. Only issue KIL early if it can have its own node.
        */
-      if (tex_ptr->Instruction->U.I.Opcode == RC_OPCODE_KIL &&
-          (s->C->is_r500 || s->totalTEXCount <= 3)) {
+      if (s->C->is_r500 || s->TEXCount + s->KILCount <= 3) {
          emit_all_tex(s, before);
          s->PrevBlockHasKil = 1;
          return;
       }
-      tex_count++;
+      kil_count++;
    }
    update_max_score(s, &s->ReadyFullALU, &max_score, &max_inst, &max_list, before->Prev);
    update_max_score(s, &s->ReadyRGB, &max_score, &max_inst, &max_list, before->Prev);
    update_max_score(s, &s->ReadyAlpha, &max_score, &max_inst, &max_list, before->Prev);
 
-   if (tex_count >= s->max_tex_group || max_score == -1 ||
+   if (tex_count + kil_count >= s->max_tex_group || max_score == -1 ||
        (s->TEXCount > 0 && tex_count == s->TEXCount) ||
-       (tex_count > 0 && max_score < NO_OUTPUT_SCORE)) {
+       (s->ReadyTEX && max_score < NO_OUTPUT_SCORE)) {
       emit_all_tex(s, before);
    } else {
 
@@ -1306,10 +1309,10 @@ schedule_block(struct schedule_state *s, struct rc_instruction *begin, struct rc
       util_dynarray_init(&s->Current->TexReaders, s->C->Pool);
 
       if (inst->Type == RC_INSTRUCTION_NORMAL) {
-         const struct rc_opcode_info *info = rc_get_opcode_info(inst->U.I.Opcode);
-         if (info->HasTexture) {
+         if (inst->U.I.Opcode == RC_OPCODE_KIL)
+            s->KILCount++;
+         else
             s->TEXCount++;
-         }
       }
 
       /* XXX: This causes SemWait to be set for all instructions in
@@ -1397,18 +1400,6 @@ rc_pair_schedule(struct radeon_compiler *cc)
     */
    s.max_tex_group = debug_get_num_option("RADEON_TEX_GROUP", cc->is_r500 ? 8 : UINT_MAX);
 
-   /* First go over and count all TEX. */
-   while (inst != &c->Base.Program.Instructions) {
-      if (inst->Type == RC_INSTRUCTION_NORMAL) {
-         const struct rc_opcode_info *info = rc_get_opcode_info(inst->U.I.Opcode);
-         if (info->HasTexture) {
-            s.totalTEXCount++;
-         }
-      }
-      inst = inst->Next;
-   }
-
-   inst = c->Base.Program.Instructions.Next;
    while (inst != &c->Base.Program.Instructions) {
       struct rc_instruction *first;
 
@@ -1435,6 +1426,7 @@ rc_pair_schedule(struct radeon_compiler *cc)
       DBG("Schedule one block\n");
       memset(s.Temporary, 0, sizeof(s.Temporary));
       s.TEXCount = 0;
+      s.KILCount = 0;
       schedule_block(&s, first, inst);
       if (s.PendingTEX.size != 0) {
          s.PrevBlockHasTex = 1;
