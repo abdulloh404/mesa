@@ -130,6 +130,234 @@ draw_create_no_llvm(struct pipe_context *pipe)
 }
 
 
+static void
+draw_tgsi_get_samples(struct tgsi_sampler *sampler,
+                      const unsigned sview_index,
+                      const unsigned sampler_index,
+                      const float s[TGSI_QUAD_SIZE],
+                      const float t[TGSI_QUAD_SIZE],
+                      const float r[TGSI_QUAD_SIZE],
+                      const float c0[TGSI_QUAD_SIZE],
+                      const float c1[TGSI_QUAD_SIZE],
+                      float derivs[3][2][TGSI_QUAD_SIZE],
+                      const int8_t offset[3],
+                      enum tgsi_sampler_control control,
+                      float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+{
+   memset(rgba, 0, sizeof(float) * TGSI_NUM_CHANNELS * TGSI_QUAD_SIZE);
+}
+
+
+static const struct pipe_sampler_view *
+draw_tgsi_sampler_view(const struct draw_tgsi_sampler *samp,
+                       unsigned sview_index)
+{
+   const struct draw_context *draw = samp->draw;
+
+   if (sview_index >= draw->num_sampler_views[MESA_SHADER_VERTEX])
+      return NULL;
+
+   return draw->sampler_views[MESA_SHADER_VERTEX][sview_index];
+}
+
+
+static void
+draw_tgsi_get_dims(struct tgsi_sampler *sampler,
+                   const unsigned sview_index,
+                   int level, int dims[4])
+{
+   const struct draw_tgsi_sampler *samp = (struct draw_tgsi_sampler *)sampler;
+   const struct pipe_sampler_view *view =
+      draw_tgsi_sampler_view(samp, sview_index);
+
+   memset(dims, 0, sizeof(int) * 4);
+
+   if (!view)
+      return;
+
+   const struct pipe_resource *res = view->texture;
+
+   if (view->target == PIPE_BUFFER) {
+      dims[0] = view->u.buf.size / util_format_get_blocksize(view->format);
+      return;
+   }
+
+   level += view->u.tex.first_level;
+   if (level < (int)view->u.tex.first_level ||
+       level > (int)view->u.tex.last_level)
+      return;
+
+   unsigned layers = view->u.tex.last_layer - view->u.tex.first_layer + 1;
+
+   dims[3] = view->u.tex.last_level - view->u.tex.first_level + 1;
+   dims[0] = u_minify(res->width0, level);
+
+   switch (view->target) {
+   case PIPE_TEXTURE_1D_ARRAY:
+      dims[1] = layers;
+      break;
+   case PIPE_TEXTURE_2D_ARRAY:
+      dims[1] = u_minify(res->height0, level);
+      dims[2] = layers;
+      break;
+   case PIPE_TEXTURE_CUBE_ARRAY:
+      dims[1] = u_minify(res->height0, level);
+      dims[2] = layers / 6;
+      break;
+   case PIPE_TEXTURE_2D:
+   case PIPE_TEXTURE_CUBE:
+   case PIPE_TEXTURE_RECT:
+      dims[1] = u_minify(res->height0, level);
+      break;
+   case PIPE_TEXTURE_3D:
+      dims[1] = u_minify(res->height0, level);
+      dims[2] = u_minify(res->depth0, level);
+      break;
+   default:
+      break;
+   }
+}
+
+
+static void
+draw_tgsi_get_texel(struct tgsi_sampler *sampler,
+                    const unsigned sview_index,
+                    const int i[TGSI_QUAD_SIZE],
+                    const int j[TGSI_QUAD_SIZE], const int k[TGSI_QUAD_SIZE],
+                    const int lod[TGSI_QUAD_SIZE], const int8_t offset[3],
+                    float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+{
+   const struct draw_tgsi_sampler *samp = (struct draw_tgsi_sampler *)sampler;
+   const struct pipe_sampler_view *view =
+      draw_tgsi_sampler_view(samp, sview_index);
+
+   memset(rgba, 0, sizeof(float) * TGSI_NUM_CHANNELS * TGSI_QUAD_SIZE);
+
+   if (!view || sview_index >= ARRAY_SIZE(samp->textures))
+      return;
+
+   const struct draw_mapped_texture *tex = &samp->textures[sview_index];
+   const struct pipe_resource *res = view->texture;
+   const enum pipe_format format = view->format;
+   const bool is_buffer = view->target == PIPE_BUFFER;
+   const struct util_format_description *desc = util_format_description(format);
+   const bool has_depth = util_format_has_depth(desc);
+   const bool has_stencil = util_format_has_stencil(desc);
+   const util_format_fetch_rgba_func_ptr fetch =
+      util_format_fetch_rgba_func(format);
+
+   if (!tex->base || res->nr_samples > 1 || (!fetch && !has_depth && !has_stencil))
+      return;
+
+   const unsigned bs = util_format_get_blocksize(format);
+   const unsigned bw = util_format_get_blockwidth(format);
+   const unsigned bh = util_format_get_blockheight(format);
+   const unsigned char swizzle[4] = {
+      view->swizzle_r, view->swizzle_g, view->swizzle_b, view->swizzle_a,
+   };
+
+   for (unsigned q = 0; q < TGSI_QUAD_SIZE; q++) {
+      int x = i[q] + offset[0], y = 0, z = 0;
+      int level = 0, w, h = 1, d = 1;
+
+      if (is_buffer) {
+         w = view->u.buf.size / bs;
+      } else {
+         level = lod[q] + (int)view->u.tex.first_level;
+         if (level < (int)view->u.tex.first_level ||
+             level > (int)view->u.tex.last_level)
+            continue;
+         w = u_minify(res->width0, level);
+         h = u_minify(res->height0, level);
+         d = view->target == PIPE_TEXTURE_3D ?
+             u_minify(res->depth0, level) :
+             view->u.tex.last_layer - view->u.tex.first_layer + 1;
+      }
+
+      switch (view->target) {
+      case PIPE_TEXTURE_1D_ARRAY:
+         z = j[q];
+         break;
+      case PIPE_TEXTURE_3D:
+         z = k[q] + offset[2];
+         y = j[q] + offset[1];
+         break;
+      case PIPE_TEXTURE_2D_ARRAY:
+         z = k[q];
+         FALLTHROUGH;
+      case PIPE_TEXTURE_2D:
+      case PIPE_TEXTURE_RECT:
+         y = j[q] + offset[1];
+         break;
+      default:
+         break;
+      }
+
+      if (x < 0 || x >= w || y < 0 || y >= h || z < 0 || z >= d)
+         continue;
+
+      const uint8_t *src = tex->base + (x / bw) * bs;
+      if (!is_buffer)
+         src += tex->mip_offsets[level] + z * tex->img_stride[level] +
+                (y / bh) * tex->row_stride[level];
+
+      union pipe_color_union texel = {0}, color;
+      if (has_depth) {
+         util_format_unpack_z_float(format, texel.f, src, 1);
+         texel.f[3] = 1.0f;
+      } else if (has_stencil) {
+         uint8_t stencil;
+         util_format_unpack_s_8uint(format, &stencil, src, 1);
+         texel.ui[0] = stencil;
+         texel.ui[3] = 1;
+      } else {
+         fetch(&texel, src, x % bw, y % bh);
+      }
+      util_format_apply_color_swizzle(&color, &texel, swizzle,
+                                      util_format_is_pure_integer(format));
+
+      for (unsigned c = 0; c < TGSI_NUM_CHANNELS; c++)
+         rgba[c][q] = color.f[c];
+   }
+}
+
+
+static void
+draw_tgsi_query_lod(const struct tgsi_sampler *tgsi_sampler,
+                    const unsigned sview_index,
+                    const unsigned sampler_index,
+                    const float s[TGSI_QUAD_SIZE],
+                    const float t[TGSI_QUAD_SIZE],
+                    const float p[TGSI_QUAD_SIZE],
+                    const float c0[TGSI_QUAD_SIZE],
+                    const enum tgsi_sampler_control control,
+                    float mipmap[TGSI_QUAD_SIZE],
+                    float lod[TGSI_QUAD_SIZE])
+{
+   memset(mipmap, 0, sizeof(float) * TGSI_QUAD_SIZE);
+   memset(lod, 0, sizeof(float) * TGSI_QUAD_SIZE);
+}
+
+
+/* tgsi_exec's sampler for the vertex shader if the driver sets none.
+ * TXF and TXQ read the textures given to draw_set_mapped_texture();
+ * multisample fetches and filtered sampling return zeros.
+ */
+static struct tgsi_sampler *
+draw_tgsi_sampler_init(struct draw_context *draw)
+{
+   struct draw_tgsi_sampler *samp = &draw->vs.tgsi.default_sampler;
+
+   samp->base.get_samples = draw_tgsi_get_samples;
+   samp->base.get_dims = draw_tgsi_get_dims;
+   samp->base.get_texel = draw_tgsi_get_texel;
+   samp->base.query_lod = draw_tgsi_query_lod;
+   samp->draw = draw;
+
+   return &samp->base;
+}
+
+
 bool
 draw_init(struct draw_context *draw)
 {
@@ -150,6 +378,8 @@ draw_init(struct draw_context *draw)
 
    draw->pt.user.planes = (float (*) [DRAW_TOTAL_CLIP_PLANES][4]) &(draw->plane[0]);
    draw->pt.user.eltMax = ~0;
+
+   draw->vs.tgsi.sampler = draw_tgsi_sampler_init(draw);
 
    if (!draw_pipeline_init(draw))
       return false;
@@ -1131,6 +1361,18 @@ draw_set_mapped_texture(struct draw_context *draw,
                         uint32_t img_stride[PIPE_MAX_TEXTURE_LEVELS],
                         uint32_t mip_offsets[PIPE_MAX_TEXTURE_LEVELS])
 {
+   struct draw_tgsi_sampler *samp = &draw->vs.tgsi.default_sampler;
+
+   if (!draw->llvm && shader_stage == MESA_SHADER_VERTEX &&
+       sview_idx < ARRAY_SIZE(samp->textures)) {
+      struct draw_mapped_texture *tex = &samp->textures[sview_idx];
+
+      tex->base = base_ptr;
+      memcpy(tex->row_stride, row_stride, sizeof(tex->row_stride));
+      memcpy(tex->img_stride, img_stride, sizeof(tex->img_stride));
+      memcpy(tex->mip_offsets, mip_offsets, sizeof(tex->mip_offsets));
+   }
+
 #if DRAW_LLVM_AVAILABLE
    if (draw->llvm)
       draw_llvm_set_mapped_texture(draw,

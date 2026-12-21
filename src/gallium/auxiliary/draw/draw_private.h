@@ -44,6 +44,7 @@
 #include "pipe/p_state.h"
 #include "pipe/p_defines.h"
 #include "pipe/p_shader_tokens.h"
+#include "tgsi/tgsi_exec.h"
 #include "util/mesa-blake3.h"
 
 #include "draw_vertex_header.h"
@@ -128,6 +129,23 @@ struct draw_vertex_buffer {
 struct draw_buffer_info {
    const void *ptr;
    unsigned size;
+};
+
+/**
+ * A texture mapped for the CPU, as given to draw_set_mapped_texture().
+ */
+struct draw_mapped_texture {
+   const uint8_t *base;
+   uint32_t row_stride[PIPE_MAX_TEXTURE_LEVELS];
+   uint32_t img_stride[PIPE_MAX_TEXTURE_LEVELS];
+   uint32_t mip_offsets[PIPE_MAX_TEXTURE_LEVELS];
+};
+
+struct draw_tgsi_sampler {
+   struct tgsi_sampler base;
+   struct draw_context *draw;
+   /* Indexed by sampler view; st/mesa binds at most PIPE_MAX_SAMPLERS. */
+   struct draw_mapped_texture textures[PIPE_MAX_SAMPLERS];
 };
 
 /**
@@ -301,6 +319,9 @@ struct draw_context
          struct tgsi_sampler *sampler;
          struct tgsi_image *image;
          struct tgsi_buffer *buffer;
+
+         /* Used when the driver sets no sampler. */
+         struct draw_tgsi_sampler default_sampler;
       } tgsi;
 
       struct translate *fetch;
