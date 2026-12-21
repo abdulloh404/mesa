@@ -242,8 +242,10 @@ impl ProgramBuild {
         &self.kernels
     }
 
-    pub fn has_successful_build(&self) -> bool {
-        self.builds_by_device.values().any(|b| b.is_success())
+    pub fn is_built_executable(&self) -> bool {
+        self.builds_by_device
+            .values()
+            .any(|b| b.is_success() && b.bin_type == CL_PROGRAM_BINARY_TYPE_EXECUTABLE)
     }
 
     pub fn options(&self, dev: &Device) -> &CStr {

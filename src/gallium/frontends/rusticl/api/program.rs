@@ -40,7 +40,7 @@ unsafe impl CLInfo<cl_program_info> for cl_program {
                 | CL_PROGRAM_KERNEL_NAMES
                 | CL_PROGRAM_SCOPE_GLOBAL_CTORS_PRESENT
                 | CL_PROGRAM_SCOPE_GLOBAL_DTORS_PRESENT
-        ) && !prog.build_info().has_successful_build()
+        ) && !prog.build_info().is_built_executable()
         {
             return Err(CL_INVALID_PROGRAM_EXECUTABLE);
         }
