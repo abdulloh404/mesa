@@ -183,7 +183,10 @@ sched_check_src_cond(struct ir3_instruction *instr,
                                   struct ir3_sched_ctx *),
                      struct ir3_sched_ctx *ctx)
 {
-   foreach_ssa_src (src, instr) {
+   foreach_ssa_src_n (src, i, instr) {
+      if (__is_false_dep(instr, i))
+         continue;
+
       /* meta:split/collect aren't real instructions, the thing that
        * we actually care about is *their* srcs
        */
