@@ -288,17 +288,6 @@ VkResult pvr_AllocateMemory(VkDevice _device,
                                            aligned_alloc_size);
       if (result != VK_SUCCESS)
          goto err_vk_device_memory_destroy;
-
-      /* From the Vulkan spec:
-       *
-       *    "Importing memory from a file descriptor transfers ownership of
-       *    the file descriptor from the application to the Vulkan
-       *    implementation. The application must not perform any operations on
-       *    the file descriptor after a successful import."
-       *
-       * If the import fails, we leave the file descriptor open.
-       */
-      close(fd_info->fd);
    } else {
       /* Align physical allocations to the page size of the heap that will be
        * used when binding device memory (see pvr_bind_memory()) to ensure the
@@ -329,6 +318,10 @@ VkResult pvr_AllocateMemory(VkDevice _device,
       result = vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       goto err_winsys_buffer_destroy;
    }
+
+   /* The caller retains ownership of the fd if allocation fails. */
+   if (fd_info && fd_info->handleType)
+      close(fd_info->fd);
 
    *pMem = pvr_device_memory_to_handle(mem);
 
