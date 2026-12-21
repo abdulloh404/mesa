@@ -1271,6 +1271,12 @@ radv_accel_struct_cmd_begin_debug_marker(VkCommandBuffer commandBuffer,
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_MORTON_SORT:
       radv_utrace_begin_morton_sort(cmd_buffer);
       break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_PAIR_TRIANGLES:
+      radv_utrace_begin_pair_triangles(cmd_buffer);
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_ID_PREFIX_SUM:
+      radv_utrace_begin_id_prefix_sum(cmd_buffer);
+      break;
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_LBVH_MAIN:
       radv_utrace_begin_lbvh_main(cmd_buffer);
       break;
@@ -1306,6 +1312,12 @@ radv_accel_struct_cmd_end_debug_marker(VkCommandBuffer commandBuffer,
       break;
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_MORTON_SORT:
       radv_utrace_end_morton_sort(cmd_buffer);
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_PAIR_TRIANGLES:
+      radv_utrace_end_pair_triangles(cmd_buffer);
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_ID_PREFIX_SUM:
+      radv_utrace_end_id_prefix_sum(cmd_buffer);
       break;
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_LBVH_MAIN:
       radv_utrace_end_lbvh_main(cmd_buffer);

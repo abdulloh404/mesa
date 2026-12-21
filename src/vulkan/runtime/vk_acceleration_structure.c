@@ -590,6 +590,12 @@ vk_accel_struct_cmd_begin_debug_marker(VkCommandBuffer commandBuffer,
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_MORTON_SORT:
       snprintf(name, sizeof(name), "morton_sort");
       break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_PAIR_TRIANGLES:
+      snprintf(name, sizeof(name), "pair_triangles");
+      break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_ID_PREFIX_SUM:
+      snprintf(name, sizeof(name), "id_prefix_sum");
+      break;
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_LBVH_MAIN:
       snprintf(name, sizeof(name), "lbvh_main");
       break;
