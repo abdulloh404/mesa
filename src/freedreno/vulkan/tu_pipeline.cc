@@ -2807,10 +2807,17 @@ fdm_apply_viewports(struct tu_cmd_buffer *cmd, struct tu_cs *cs, void *data,
        */
       VkViewport viewport =
          state->fake_single_viewport ? state->vp.viewports[0] : state->vp.viewports[i];
-      if (hw_transform ||
-          (frag_area.width == 1 && frag_area.height == 1 &&
-           common_bin_offset.x == bin.offset.x &&
-           common_bin_offset.y == bin.offset.y)) {
+
+      if (hw_transform) {
+         vp.viewports[i] = viewport;
+         vp.viewports[i].x += common_bin_offset.x - bin.offset.x;
+         vp.viewports[i].y += common_bin_offset.y - bin.offset.y;
+         continue;
+      }
+
+      if (frag_area.width == 1 && frag_area.height == 1 &&
+          common_bin_offset.x == bin.offset.x &&
+          common_bin_offset.y == bin.offset.y) {
          vp.viewports[i] = viewport;
          continue;
       }
@@ -2976,7 +2983,10 @@ fdm_apply_scissors(struct tu_cmd_buffer *cmd, struct tu_cs *cs, void *data,
          int32_t max_y =
             MIN2(scissor.offset.y + (int32_t)scissor.extent.height,
                  bin.offset.y + (int32_t)bin.extent.height);
-         vp.scissors[i].offset = (VkOffset2D) { min_x, min_y };
+         vp.scissors[i].offset = (VkOffset2D) {
+            min_x + common_bin_offset.x - bin.offset.x,
+            min_y + common_bin_offset.y - bin.offset.y,
+         };
          vp.scissors[i].extent = (VkExtent2D) {
             (uint32_t)MAX2(max_x - min_x, 0),
             (uint32_t)MAX2(max_y - min_y, 0),
