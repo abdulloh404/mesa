@@ -80,6 +80,7 @@ static void amdvgpu_device_reference(struct amdvgpu_device **dst,
 
       simple_mtx_destroy(&dev->handle_to_vbo_mutex);
       simple_mtx_destroy(&dev->contexts_mutex);
+      simple_mtx_destroy(&dev->heap_mutex);
 
       amdgpu_va_manager_deinit(dev->va_mgr);
 
@@ -152,6 +153,7 @@ int amdvgpu_device_initialize(int fd, uint32_t *drm_major, uint32_t *drm_minor,
 
    simple_mtx_init(&dev->handle_to_vbo_mutex, mtx_plain);
    simple_mtx_init(&dev->contexts_mutex, mtx_plain);
+   simple_mtx_init(&dev->heap_mutex, mtx_plain);
 
    dev->handle_to_vbo = _mesa_hash_table_u64_create(NULL);
 

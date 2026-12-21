@@ -166,6 +166,7 @@ int amdvgpu_bo_free(amdvgpu_device_handle dev, struct amdvgpu_bo *bo) {
       simple_mtx_unlock(&dev->handle_to_vbo_mutex);
    }
 
+   p_atomic_set(&dev->heap_expires_ns, 0);
    return 0;
 }
 
@@ -213,6 +214,7 @@ int amdvgpu_bo_alloc(amdvgpu_device_handle dev,
    p_atomic_set(&out->refcount, 1);
    *bo = out;
 
+   p_atomic_set(&dev->heap_expires_ns, 0);
    return 0;
 }
 
@@ -270,6 +272,7 @@ int amdvgpu_bo_import(amdvgpu_device_handle dev, enum amdgpu_bo_handle_type type
       result->buf_handle = (void*)bo;
       result->alloc_size = bo->size;
       assert(bo->host_blob);
+      p_atomic_set(&dev->heap_expires_ns, 0);
       return 0;
    }
    uint32_t res_id = vdrm_handle_to_res_id(dev->vdev, kms_handle);
@@ -312,6 +315,7 @@ int amdvgpu_bo_import(amdvgpu_device_handle dev, enum amdgpu_bo_handle_type type
 
    simple_mtx_unlock(&dev->handle_to_vbo_mutex);
 
+   p_atomic_set(&dev->heap_expires_ns, 0);
    return 0;
 }
 

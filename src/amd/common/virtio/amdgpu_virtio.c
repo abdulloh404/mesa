@@ -16,6 +16,7 @@
 #include "drm-uapi/amdgpu_drm.h"
 
 #include "util/log.h"
+#include "util/os_time.h"
 #include "util/u_math.h"
 #include "util/detect_os.h"
 
@@ -26,8 +27,8 @@
 #include <dlfcn.h>
 #endif
 
-int
-amdvgpu_query_info(amdvgpu_device_handle dev, struct drm_amdgpu_info *info)
+static int
+query_info_uncached(amdvgpu_device_handle dev, const struct drm_amdgpu_info *info, void *out)
 {
    struct amdgpu_ccmd_query_info_req req = {
       .hdr = AMDGPU_CCMD(QUERY_INFO, sizeof(req)),
@@ -41,9 +42,45 @@ amdvgpu_query_info(amdvgpu_device_handle dev, struct drm_amdgpu_info *info)
    if (r)
       return r;
 
-   memcpy((void*)(uintptr_t)info->return_pointer, rsp->payload, info->return_size);
+   memcpy(out, rsp->payload, info->return_size);
 
    return 0;
+}
+
+/* Each uncached heap query requires a synchronous host round trip, which is
+ * expensive compared to querying the kernel directly, and applications may
+ * query heap usage many times per frame. Cache heap queries up to 10 ms to
+ * reduce overhead.
+ */
+#define HEAP_REFRESH_NS (10 * 1000 * 1000)
+
+static int
+query_memory_cached(amdvgpu_device_handle dev, const struct drm_amdgpu_info *info, void *out)
+{
+   simple_mtx_lock(&dev->heap_mutex);
+   int r = 0;
+   int64_t now = os_time_get_nano();
+   if (now >= p_atomic_read(&dev->heap_expires_ns)) {
+      /* Set the deadline before submission so a concurrent BO change can clear it. */
+      p_atomic_set(&dev->heap_expires_ns, now + HEAP_REFRESH_NS);
+      r = query_info_uncached(dev, info, &dev->heap_info);
+      if (r)
+         p_atomic_set(&dev->heap_expires_ns, 0);
+   }
+   if (!r)
+      memcpy(out, &dev->heap_info, sizeof(dev->heap_info));
+   simple_mtx_unlock(&dev->heap_mutex);
+   return r;
+}
+
+int
+amdvgpu_query_info(amdvgpu_device_handle dev, struct drm_amdgpu_info *info)
+{
+   void *out = (void *)(uintptr_t)info->return_pointer;
+   if (info->query == AMDGPU_INFO_MEMORY && info->return_size == sizeof(dev->heap_info))
+      return query_memory_cached(dev, info, out);
+
+   return query_info_uncached(dev, info, out);
 }
 
 int
