@@ -29,6 +29,7 @@
 #include <string.h>
 
 #include "drm-uapi/drm_fourcc.h"
+#include "pvr_android.h"
 #include "pvr_buffer.h"
 #include "pvr_device.h"
 #include "pvr_device_info.h"
@@ -275,7 +276,17 @@ VkResult pvr_CreateImage(VkDevice _device,
    if (!image)
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
-   pvr_image_init(device, pCreateInfo, image);
+   if (vk_image_is_android_native_buffer(&image->vk) ||
+       vk_image_is_android_native_buffer_alias(&image->vk)) {
+      VkResult result =
+         pvr_android_image_init(device, image, pCreateInfo, pAllocator);
+      if (result != VK_SUCCESS) {
+         vk_image_destroy(&device->vk, pAllocator, &image->vk);
+         return result;
+      }
+   } else {
+      pvr_image_init(device, pCreateInfo, image);
+   }
 
    *pImage = pvr_image_to_handle(image);
 
@@ -371,29 +382,39 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
                               const VkBindImageMemoryInfo *pBindInfos)
 {
    VK_FROM_HANDLE(pvr_device, device, _device);
+   VkResult result;
    uint32_t i;
 
    for (i = 0; i < bindInfoCount; i++) {
       VK_FROM_HANDLE(pvr_device_memory, mem, pBindInfos[i].memory);
       VK_FROM_HANDLE(pvr_image, image, pBindInfos[i].image);
       VkDeviceSize offset = pBindInfos[i].memoryOffset;
-      VkResult result;
 
-#if defined(PVR_USE_WSI_PLATFORM)
-      const VkBindImageMemorySwapchainInfoKHR *swapchain_info =
-         vk_find_struct_const(pBindInfos[i].pNext,
-                              BIND_IMAGE_MEMORY_SWAPCHAIN_INFO_KHR);
+      if (vk_image_is_android_native_buffer_alias(&image->vk)) {
+         result = pvr_android_bind_image_memory(device,
+                                                image,
+                                                &pBindInfos[i],
+                                                &mem,
+                                                &offset);
+         if (result != VK_SUCCESS)
+            goto err_unbind;
+      } else if (PVR_USE_WSI_PLATFORM) {
+         const VkBindImageMemorySwapchainInfoKHR *swapchain_info =
+            vk_find_struct_const(pBindInfos[i].pNext,
+                                 BIND_IMAGE_MEMORY_SWAPCHAIN_INFO_KHR);
 
-      if (swapchain_info && swapchain_info->swapchain != VK_NULL_HANDLE) {
-         VkDeviceMemory _swapchain_memory =
-            wsi_common_get_memory(swapchain_info->swapchain,
-                                  swapchain_info->imageIndex);
-         VK_FROM_HANDLE(pvr_device_memory, swapchain_memory, _swapchain_memory);
+         if (swapchain_info && swapchain_info->swapchain != VK_NULL_HANDLE) {
+            VkDeviceMemory _swapchain_memory =
+               wsi_common_get_memory(swapchain_info->swapchain,
+                                     swapchain_info->imageIndex);
+            VK_FROM_HANDLE(pvr_device_memory,
+                           swapchain_memory,
+                           _swapchain_memory);
 
-         mem = swapchain_memory;
-         offset = 0;
+            mem = swapchain_memory;
+            offset = 0;
+         }
       }
-#endif
 
       result = pvr_bind_memory(device,
                                mem,
@@ -402,23 +423,9 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
                                image->alignment,
                                &image->vma,
                                &image->dev_addr);
-      if (result != VK_SUCCESS) {
-         while (i--) {
-            VK_FROM_HANDLE(pvr_image, image, pBindInfos[i].image);
+      if (result != VK_SUCCESS)
+         goto err_unbind;
 
-            pvr_address_binding_report(
-               device,
-               &image->vk.base,
-               image->vma->dev_addr.addr,
-               image->vma->size,
-               VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT);
-
-            pvr_unbind_memory(device, image->vma);
-            image->vma = NULL;
-         }
-
-         return result;
-      }
       pvr_address_binding_report(device,
                                  &image->vk.base,
                                  image->vma->dev_addr.addr,
@@ -427,6 +434,22 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
    }
 
    return VK_SUCCESS;
+
+err_unbind:
+   while (i--) {
+      VK_FROM_HANDLE(pvr_image, image, pBindInfos[i].image);
+
+      pvr_address_binding_report(device,
+                                 &image->vk.base,
+                                 image->vma->dev_addr.addr,
+                                 image->vma->size,
+                                 VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT);
+
+      pvr_unbind_memory(device, image->vma);
+      image->vma = NULL;
+   }
+
+   return result;
 }
 
 void pvr_get_image_subresource_layout(const struct pvr_image *image,

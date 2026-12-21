@@ -54,6 +54,11 @@ struct pvr_image_plane {
 struct pvr_image {
    struct vk_image vk;
 
+#ifdef VK_USE_PLATFORM_ANDROID_KHR
+   /* Deferred imports must use the allocator passed to vkCreateImage. */
+   VkAllocationCallbacks anb_alloc;
+#endif
+
    /* vma this image is bound to */
    struct pvr_winsys_vma *vma;
 
