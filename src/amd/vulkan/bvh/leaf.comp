@@ -65,18 +65,40 @@ calculate_fine_instance_node_bounds(VOID_REF bvh, mat3x4 transform)
     for (uint32_t child_idx = 0; child_idx < 4; ++child_idx) {
         if (children[child_idx] == 0xFFFFFFFF)
             break;
-        if (id_to_type(children[child_idx]) != radv_bvh_node_box32) {
-            update_instance_aabb(aabb, DEREF(root).coords[child_idx], transform);
-            continue;
-        }
+        uint32_t child_type = id_to_type(children[child_idx]);
+        if (child_type == radv_bvh_node_box32) {
+            radv_bvh_box32_node node = DEREF(REF(radv_bvh_box32_node)OFFSET(bvh, id_to_offset(children[child_idx])));
 
-        radv_bvh_box32_node node = DEREF(REF(radv_bvh_box32_node)OFFSET(bvh, id_to_offset(children[child_idx])));
+            for (uint32_t grandchild_idx = 0; grandchild_idx < 4; ++grandchild_idx) {
+                if (node.children[grandchild_idx] == 0xFFFFFFFF)
+                    break;
+                vk_aabb bounds = node.coords[grandchild_idx];
+                if (all(lessThanEqual(bounds.min, bounds.max)))
+                    update_instance_aabb(aabb, bounds, transform);
+            }
+        } else if (child_type == radv_bvh_node_box16) {
+            radv_bvh_box16_node node = DEREF(REF(radv_bvh_box16_node)OFFSET(bvh, id_to_offset(children[child_idx])));
 
-        for (uint32_t grandchild_idx = 0; grandchild_idx < 4; ++grandchild_idx) {
-            if (node.children[grandchild_idx] == 0xFFFFFFFF)
-                break;
-            update_instance_aabb(aabb, node.coords[grandchild_idx], transform);
+            for (uint32_t grandchild_idx = 0; grandchild_idx < 4; ++grandchild_idx) {
+                if (node.children[grandchild_idx] == 0xFFFFFFFF)
+                    break;
+                radv_aabb16 bounds16 = node.coords[grandchild_idx];
+                vk_aabb bounds = vk_aabb(
+                    vec3(float(bounds16.min_x), float(bounds16.min_y), float(bounds16.min_z)),
+                    vec3(float(bounds16.max_x), float(bounds16.max_y), float(bounds16.max_z)));
+                if (all(lessThanEqual(bounds.min, bounds.max)))
+                    update_instance_aabb(aabb, bounds, transform);
+            }
+        } else {
+            vk_aabb bounds = DEREF(root).coords[child_idx];
+            if (all(lessThanEqual(bounds.min, bounds.max)))
+                update_instance_aabb(aabb, bounds, transform);
         }
+    }
+
+    if (any(greaterThan(aabb.min, aabb.max))) {
+        aabb.min = vec3(NAN);
+        aabb.max = vec3(NAN);
     }
 
     return aabb;

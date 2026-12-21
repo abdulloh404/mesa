@@ -49,20 +49,98 @@ radv_aabb_f16_to_f32(radv_aabb16 aabb16)
    return aabb;
 }
 
+bool
+radv_aabb_is_valid(vk_aabb aabb)
+{
+   return !any(isnan(aabb.min)) && !any(isnan(aabb.max)) && all(lessThanEqual(aabb.min, aabb.max));
+}
+
+bool
+radv_aabb_fits_f16(vk_aabb aabb)
+{
+   return radv_aabb_is_valid(aabb) && all(lessThanEqual(abs(aabb.min), vec3(65504.0))) &&
+          all(lessThanEqual(abs(aabb.max), vec3(65504.0)));
+}
+
+bool
+radv_child_aabb_f16_ok(vk_aabb aabb, float parent_area_f32)
+{
+   if (!radv_aabb_fits_f16(aabb))
+      return false;
+
+   float area_f32 = aabb_half_surface_area(aabb);
+   float area_f16 = aabb_half_surface_area(radv_aabb_f16_to_f32(radv_aabb_f32_to_f16(aabb)));
+
+   if (area_f32 > 0.0)
+      return area_f16 <= area_f32 * 1.25;
+
+   if (parent_area_f32 > 0.0)
+      return area_f16 <= parent_area_f32 * 0.01;
+
+   return area_f16 <= 0.0;
+}
+
+bool
+radv_should_use_box16(REF(vk_ir_box_node) child_node, vk_aabb child_aabb)
+{
+   if (!RADV_TEST_BUILD_FLAG_USE_BOX16)
+      return false;
+
+   if (!radv_aabb_fits_f16(child_aabb))
+      return false;
+
+   float surface_area_f32 = aabb_half_surface_area(child_aabb);
+   float surface_area_f16 = aabb_half_surface_area(radv_aabb_f16_to_f32(radv_aabb_f32_to_f16(child_aabb)));
+
+   if (!(surface_area_f16 <= surface_area_f32 * 1.25))
+      return false;
+
+   uint32_t grandchildren[2] = DEREF(child_node).children;
+   for (uint32_t j = 0; j < 2; ++j) {
+      if (grandchildren[j] == RADV_BVH_INVALID_NODE)
+         continue;
+      vk_aabb g_aabb = DEREF(REF(vk_ir_node)OFFSET(args.intermediate_bvh, ir_id_to_offset(grandchildren[j]))).aabb;
+      if (!radv_aabb_is_valid(g_aabb))
+         continue;
+      if (!radv_child_aabb_f16_ok(g_aabb, surface_area_f32))
+         return false;
+   }
+
+   return true;
+}
+
+uint32_t
+ir_child_hw_slots(uint32_t ir_id)
+{
+   return ir_id == RADV_BVH_INVALID_NODE ? 0 : 1;
+}
+
 void
 main()
 {
-   /* Encode leaf nodes. */
    uint32_t dst_leaf_offset =
       id_to_offset(RADV_BVH_ROOT_NODE) + SIZEOF(radv_bvh_box32_node);
 
+   const bool inline_quad_leaves = false;
+
    uint32_t ir_leaf_node_size = vk_ir_node_size(args.geometry_type);
    uint32_t output_leaf_node_size;
-   if (gl_GlobalInvocationID.x < args.leaf_node_count) {
+   switch (args.geometry_type) {
+   case VK_GEOMETRY_TYPE_TRIANGLES_KHR:
+      output_leaf_node_size = SIZEOF(radv_bvh_triangle_node);
+      break;
+   case VK_GEOMETRY_TYPE_AABBS_KHR:
+      output_leaf_node_size = SIZEOF(radv_bvh_aabb_node);
+      break;
+   default:
+      output_leaf_node_size = SIZEOF(radv_bvh_instance_node);
+      break;
+   }
+
+   /* Encode leaf nodes up front when not inlining them per parent box node. */
+   if (!inline_quad_leaves && gl_GlobalInvocationID.x < args.leaf_node_count) {
       switch (args.geometry_type) {
       case VK_GEOMETRY_TYPE_TRIANGLES_KHR: {
-         output_leaf_node_size = SIZEOF(radv_bvh_triangle_node);
-
          vk_ir_triangle_node src_node = DEREF(
             REF(vk_ir_triangle_node)(OFFSET(args.intermediate_bvh, uint64_t(gl_GlobalInvocationID.x) * ir_leaf_node_size)));
          VOID_REF dst_node =
@@ -73,8 +151,6 @@ main()
          break;
       }
       case VK_GEOMETRY_TYPE_AABBS_KHR: {
-         output_leaf_node_size = SIZEOF(radv_bvh_aabb_node);
-
          vk_ir_aabb_node src_node = DEREF(
             REF(vk_ir_aabb_node)(OFFSET(args.intermediate_bvh, uint64_t(gl_GlobalInvocationID.x) * ir_leaf_node_size)));
          VOID_REF dst_node =
@@ -85,10 +161,8 @@ main()
          break;
       }
       default:
-         /* instances */
-         output_leaf_node_size = SIZEOF(radv_bvh_instance_node);
-         /* Instance nodes have to be emitted inside the loop since encoding them
-          * loads an address from the IR node which is uninitialized for inactive nodes.
+         /* Instance nodes are emitted inside the loop since encoding them loads
+          * an address from the IR node which is uninitialized for inactive nodes.
           */
          break;
       }
@@ -101,7 +175,6 @@ main()
    uint32_t global_id = DEREF(args.header).ir_internal_node_count - 1 - gl_GlobalInvocationID.x;
 
    uint64_t intermediate_leaf_nodes_size = uint64_t(args.leaf_node_count) * ir_leaf_node_size;
-   uint32_t dst_internal_offset = dst_leaf_offset + args.leaf_node_count * output_leaf_node_size;
 
    REF(vk_ir_box_node) intermediate_internal_nodes =
       REF(vk_ir_box_node)OFFSET(args.intermediate_bvh, intermediate_leaf_nodes_size);
@@ -109,6 +182,7 @@ main()
    vk_ir_box_node src = DEREF(src_node);
 
    bool is_root_node = global_id == DEREF(args.header).ir_internal_node_count - 1;
+   uint32_t root_flags = 0;
 
    for (;;) {
       /* Make changes to the current node's BVH offset value visible. */
@@ -125,86 +199,143 @@ main()
       uint32_t flags = 0;
 
       uint32_t found_child_count = 0;
+      uint32_t total_hw_slots = 0;
       uint32_t children[4] = {RADV_BVH_INVALID_NODE, RADV_BVH_INVALID_NODE,
                               RADV_BVH_INVALID_NODE, RADV_BVH_INVALID_NODE};
 
-      for (uint32_t i = 0; i < 2; ++i)
-         if (src.children[i] != RADV_BVH_INVALID_NODE)
-            children[found_child_count++] = src.children[i];
+      for (uint32_t i = 0; i < 2; ++i) {
+         if (src.children[i] != RADV_BVH_INVALID_NODE) {
+            uint32_t slots = ir_child_hw_slots(src.children[i]);
+            children[found_child_count] = src.children[i];
+            total_hw_slots += slots;
+            found_child_count++;
+         }
+      }
 
-      while (found_child_count < 4) {
+      while (total_hw_slots < 4) {
          int32_t collapsed_child_index = -1;
-         float largest_surface_area = -INFINITY;
+         float best_surface_area = -1.0;
+         uint32_t best_g0 = RADV_BVH_INVALID_NODE;
+         uint32_t best_g1 = RADV_BVH_INVALID_NODE;
+         uint32_t best_s0 = 0;
+         uint32_t best_s1 = 0;
 
          for (int32_t i = 0; i < found_child_count; ++i) {
             if (ir_id_to_type(children[i]) != vk_ir_node_internal)
                continue;
 
-            vk_aabb bounds =
-               DEREF(REF(vk_ir_node)OFFSET(args.intermediate_bvh,
-                                             ir_id_to_offset(children[i]))).aabb;
+            REF(vk_ir_box_node) child_node =
+               REF(vk_ir_box_node)OFFSET(args.intermediate_bvh, ir_id_to_offset(children[i]));
+            uint32_t grandchildren[2] = DEREF(child_node).children;
 
-            float surface_area = aabb_half_surface_area(bounds);
-            if (surface_area > largest_surface_area || collapsed_child_index == -1) {
-               largest_surface_area = surface_area;
+            uint32_t s0 = ir_child_hw_slots(grandchildren[0]);
+            uint32_t s1 = ir_child_hw_slots(grandchildren[1]);
+            int32_t added_slots = int32_t(s0 + s1) - 1;
+
+            if (int32_t(total_hw_slots) + added_slots > 4)
+               continue;
+
+            vk_aabb bounds = DEREF(child_node).base.aabb;
+            float surface_area = -1.0;
+            if (radv_aabb_is_valid(bounds)) {
+               surface_area = aabb_half_surface_area(bounds);
+               if (isnan(surface_area) || surface_area < 0.0)
+                  surface_area = -1.0;
+            }
+
+            if (collapsed_child_index == -1 || surface_area > best_surface_area) {
+               best_surface_area = surface_area;
                collapsed_child_index = i;
+               best_g0 = grandchildren[0];
+               best_g1 = grandchildren[1];
+               best_s0 = s0;
+               best_s1 = s1;
             }
          }
 
-         if (collapsed_child_index != -1) {
-            REF(vk_ir_box_node) child_node =
-               REF(vk_ir_box_node)OFFSET(args.intermediate_bvh,
-                                        ir_id_to_offset(children[collapsed_child_index]));
-            uint32_t grandchildren[2] = DEREF(child_node).children;
-            uint32_t valid_grandchild_count = 0;
-
-            if (grandchildren[1] != RADV_BVH_INVALID_NODE)
-               ++valid_grandchild_count;
-
-            if (grandchildren[0] != RADV_BVH_INVALID_NODE)
-               ++valid_grandchild_count;
-            else
-               grandchildren[0] = grandchildren[1];
-
-            if (valid_grandchild_count > 1)
-               children[found_child_count++] = grandchildren[1];
-
-            if (valid_grandchild_count > 0)
-               children[collapsed_child_index] = grandchildren[0];
-            else {
-               found_child_count--;
-               children[collapsed_child_index] = children[found_child_count];
-            }
-
-            DEREF(child_node).bvh_offset = VK_NULL_BVH_OFFSET;
-         } else
+         if (collapsed_child_index == -1)
             break;
+
+         REF(vk_ir_box_node) child_node =
+            REF(vk_ir_box_node)OFFSET(args.intermediate_bvh,
+                                     ir_id_to_offset(children[collapsed_child_index]));
+         if (best_g0 == RADV_BVH_INVALID_NODE) {
+            best_g0 = best_g1;
+            best_s0 = best_s1;
+            best_g1 = RADV_BVH_INVALID_NODE;
+            best_s1 = 0;
+         }
+
+         if (best_g0 != RADV_BVH_INVALID_NODE) {
+            children[collapsed_child_index] = best_g0;
+            total_hw_slots = total_hw_slots - 1 + best_s0;
+
+            if (best_g1 != RADV_BVH_INVALID_NODE) {
+               children[found_child_count] = best_g1;
+               found_child_count++;
+               total_hw_slots += best_s1;
+            }
+         } else {
+            found_child_count--;
+            children[collapsed_child_index] = children[found_child_count];
+            children[found_child_count] = RADV_BVH_INVALID_NODE;
+            total_hw_slots--;
+         }
+
+         DEREF(child_node).bvh_offset = VK_NULL_BVH_OFFSET;
       }
 
-      REF(radv_bvh_box16_node) dst_node_f16 = REF(radv_bvh_box16_node)(OFFSET(args.output_bvh, id_to_offset(node_id)));
-      REF(radv_bvh_box32_node) dst_node_f32 = REF(radv_bvh_box32_node)(OFFSET(args.output_bvh, id_to_offset(node_id)));
-      bool is_box16 = RADV_TEST_BUILD_FLAG_USE_BOX16 && id_to_type(node_id) == radv_bvh_node_box16;
+      bool child_use_f16[4] = {false, false, false, false};
+      uint32_t child_bytes[4] = {0, 0, 0, 0};
+      uint32_t total_children_bytes = 0;
 
       for (uint32_t i = 0; i < found_child_count; ++i) {
          uint32_t type = ir_id_to_type(children[i]);
          uint32_t offset = ir_id_to_offset(children[i]);
-         uint32_t child_node_id;
-
-         vk_aabb child_aabb = DEREF(REF(vk_ir_node)OFFSET(args.intermediate_bvh, offset)).aabb;
 
          if (type == vk_ir_node_internal) {
-            radv_aabb16 child_aabb16 = radv_aabb_f32_to_f16(child_aabb);
-            float surface_area_f16 = aabb_half_surface_area(radv_aabb_f16_to_f32(child_aabb16));
-            float surface_area_f32 = aabb_half_surface_area(child_aabb);
-            bool child_use_f16 = RADV_TEST_BUILD_FLAG_USE_BOX16 && surface_area_f16 < surface_area_f32 * 1.5;
+            REF(vk_ir_box_node) child_node = REF(vk_ir_box_node)OFFSET(args.intermediate_bvh, offset);
+            vk_aabb child_aabb = DEREF(child_node).base.aabb;
+            child_use_f16[i] = radv_should_use_box16(child_node, child_aabb);
+            child_bytes[i] = child_use_f16[i] ? SIZEOF(radv_bvh_box16_node) : SIZEOF(radv_bvh_box32_node);
+         } else if (inline_quad_leaves) {
+            child_bytes[i] = SIZEOF(radv_bvh_triangle_node);
+         }
 
-            uint32_t dst_offset = atomicAdd(DEREF(args.header).dst_node_offset,
-                                            child_use_f16 ? SIZEOF(radv_bvh_box16_node) : SIZEOF(radv_bvh_box32_node));
-            child_node_id = pack_node_id(dst_offset, child_use_f16 ? radv_bvh_node_box16 : radv_bvh_node_box32);
+         total_children_bytes += child_bytes[i];
+      }
 
-            REF(vk_ir_box_node) child_node = REF(vk_ir_box_node) OFFSET(args.intermediate_bvh, offset);
+      uint32_t batch_dst_offset = 0;
+      if (total_children_bytes > 0)
+         batch_dst_offset = atomicAdd(DEREF(args.header).dst_node_offset, total_children_bytes);
+
+      uint32_t hw_children[4] = {RADV_BVH_INVALID_NODE, RADV_BVH_INVALID_NODE,
+                                 RADV_BVH_INVALID_NODE, RADV_BVH_INVALID_NODE};
+      vk_aabb hw_aabbs[4];
+      uint32_t hw_slot = 0;
+      uint32_t cur_offset = batch_dst_offset;
+
+      for (uint32_t i = 0; i < found_child_count; ++i) {
+         uint32_t type = ir_id_to_type(children[i]);
+         uint32_t offset = ir_id_to_offset(children[i]);
+
+         if (type == vk_ir_node_internal) {
+            uint32_t dst_offset = cur_offset;
+            cur_offset += child_bytes[i];
+
+            uint32_t child_node_id =
+               pack_node_id(dst_offset, child_use_f16[i] ? radv_bvh_node_box16 : radv_bvh_node_box32);
+
+            REF(vk_ir_box_node) child_node = REF(vk_ir_box_node)OFFSET(args.intermediate_bvh, offset);
             DEREF(child_node).bvh_offset = child_node_id;
-            flags |= (DEREF(child_node).flags & 0x3) << i * 8;
+            if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
+               flags |= (DEREF(child_node).flags & 0x3) << (hw_slot * 8);
+
+            hw_children[hw_slot] = child_node_id;
+            hw_aabbs[hw_slot] = DEREF(child_node).base.aabb;
+            set_parent(child_node_id, node_id);
+            hw_slot++;
+
          } else {
             uint32_t child_index = offset / ir_leaf_node_size;
             uint32_t dst_offset = dst_leaf_offset + child_index * output_leaf_node_size;
@@ -213,17 +344,39 @@ main()
                vk_ir_instance_node src_node =
                   DEREF(REF(vk_ir_instance_node)(OFFSET(args.intermediate_bvh, offset)));
                radv_encode_instance_gfx10_3(OFFSET(args.output_bvh, dst_offset), src_node);
-               flags |= (src_node.root_flags & 0x3) << i * 8;
-            } else {
+               if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
+                  flags |= (src_node.root_flags & 0x3) << (hw_slot * 8);
+            } else if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS) {
                uint32_t child_flags = fetch_child_flags(args.intermediate_bvh, children[i]);
-               flags |= (child_flags & 0x3) << i * 8;
+               flags |= (child_flags & 0x3) << (hw_slot * 8);
             }
 
-            child_node_id = pack_node_id(dst_offset, ir_type_to_bvh_type(type));
+            uint32_t child_node_id = pack_node_id(dst_offset, ir_type_to_bvh_type(type));
+            hw_children[hw_slot] = child_node_id;
+            hw_aabbs[hw_slot] = DEREF(REF(vk_ir_node)OFFSET(args.intermediate_bvh, offset)).aabb;
+            set_parent(child_node_id, node_id);
+            hw_slot++;
          }
+      }
+
+      REF(radv_bvh_box16_node) dst_node_f16 = REF(radv_bvh_box16_node)(OFFSET(args.output_bvh, id_to_offset(node_id)));
+      REF(radv_bvh_box32_node) dst_node_f32 = REF(radv_bvh_box32_node)(OFFSET(args.output_bvh, id_to_offset(node_id)));
+      bool is_box16 = RADV_TEST_BUILD_FLAG_USE_BOX16 && id_to_type(node_id) == radv_bvh_node_box16;
+
+      radv_aabb16 null_aabb;
+      null_aabb.min_x = NAN_F16;
+      null_aabb.min_y = NAN_F16;
+      null_aabb.min_z = NAN_F16;
+      null_aabb.max_x = NAN_F16;
+      null_aabb.max_y = NAN_F16;
+      null_aabb.max_z = NAN_F16;
+
+      for (uint32_t i = 0; i < hw_slot; ++i) {
+         vk_aabb child_aabb = hw_aabbs[i];
 
          if (is_box16) {
-            DEREF(dst_node_f16).coords[i] = radv_aabb_f32_to_f16(child_aabb);
+            DEREF(dst_node_f16).coords[i] =
+               radv_aabb_fits_f16(child_aabb) ? radv_aabb_f32_to_f16(child_aabb) : null_aabb;
          } else {
             /* On gfx11, infinities in AABB coords can cause garbage child nodes to be
              * returned by box intersection tests with non-default box sorting modes.
@@ -231,33 +384,23 @@ main()
              * the maximum/minimum representable floating-point value as a workaround.
              */
             if (RADV_TEST_BUILD_FLAG_NO_INFS) {
-               for (uint32_t i = 0; i < 3; ++i) {
-                  if (isinf(child_aabb.min[i]))
-                     child_aabb.min[i] = uintBitsToFloat(floatBitsToUint(child_aabb.min[i]) - 1);
-                  if (isinf(child_aabb.max[i]))
-                     child_aabb.max[i] = uintBitsToFloat(floatBitsToUint(child_aabb.max[i]) - 1);
+               for (uint32_t comp = 0; comp < 3; ++comp) {
+                  if (isinf(child_aabb.min[comp]))
+                     child_aabb.min[comp] = uintBitsToFloat(floatBitsToUint(child_aabb.min[comp]) - 1);
+                  if (isinf(child_aabb.max[comp]))
+                     child_aabb.max[comp] = uintBitsToFloat(floatBitsToUint(child_aabb.max[comp]) - 1);
                }
             }
 
             DEREF(dst_node_f32).coords[i] = child_aabb;
          }
-
-         children[i] = child_node_id;
-         set_parent(child_node_id, node_id);
       }
 
       if (is_box16) {
-         radv_aabb16 null_aabb;
-         null_aabb.min_x = NAN_F16;
-         null_aabb.min_y = NAN_F16;
-         null_aabb.min_z = NAN_F16;
-         null_aabb.max_x = NAN_F16;
-         null_aabb.max_y = NAN_F16;
-         null_aabb.max_z = NAN_F16;
-         for (uint i = found_child_count; i < 4; ++i)
+         for (uint i = hw_slot; i < 4; ++i)
             DEREF(dst_node_f16).coords[i] = null_aabb;
       } else {
-         for (uint i = found_child_count; i < 4; ++i) {
+         for (uint i = hw_slot; i < 4; ++i) {
             for (uint comp = 0; comp < 3; ++comp) {
                DEREF(dst_node_f32).coords[i].min[comp] = NAN;
                DEREF(dst_node_f32).coords[i].max[comp] = NAN;
@@ -270,12 +413,19 @@ main()
                     gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable | gl_SemanticsMakeVisible);
 
       if (is_box16) {
-         DEREF(dst_node_f16).children = children;
+         DEREF(dst_node_f16).children = hw_children;
       } else {
-         DEREF(dst_node_f32).children = children;
+         DEREF(dst_node_f32).children = hw_children;
 
          if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
             DEREF(dst_node_f32).flags = flags;
+      }
+
+      if (is_root_node && VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS &&
+          DEREF(args.header).active_leaf_count > 0 && hw_slot > 0) {
+         root_flags = 0x3u;
+         for (uint32_t i = 0; i < hw_slot; ++i)
+            root_flags &= (flags >> (i * 8)) & 0x3u;
       }
 
       break;
@@ -288,7 +438,7 @@ main()
 
       REF(radv_accel_struct_header) header = REF(radv_accel_struct_header)(args.output_bvh - args.output_bvh_offset);
       DEREF(header).bvh_offset = args.output_bvh_offset;
-      DEREF(header).root_flags = src.flags;
+      DEREF(header).root_flags = root_flags;
       DEREF(header).aabb = aabb;
 
       set_parent(RADV_BVH_ROOT_NODE, RADV_BVH_INVALID_NODE);
