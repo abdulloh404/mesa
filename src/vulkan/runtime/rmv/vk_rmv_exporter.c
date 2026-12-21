@@ -623,7 +623,7 @@ rmt_fill_chunk_rmt_data(size_t token_stream_size, struct rmt_file_chunk_rmt_data
    chunk->header.minor_version = 6;
    chunk->header.size_in_bytes = sizeof(*chunk) + token_stream_size;
 
-   chunk->process_id = (uint64_t)getpid();
+   chunk->process_id = (uint64_t) util_get_process_id();
 }
 
 /*

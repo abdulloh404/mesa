@@ -32,6 +32,7 @@
 #include "util/u_call_once.h"
 #include "util/u_debug.h"
 #include "util/u_vector.h"
+#include "util/u_process.h"
 
 #if DETECT_OS_WINDOWS
 #include <windows.h>
@@ -439,16 +440,6 @@ path_wants_compression(const char *path)
    return len >= 3 && !strcmp(path + len - 3, ".gz");
 }
 
-static unsigned
-trace_process_id(void)
-{
-#if DETECT_OS_WINDOWS
-   return (unsigned) GetCurrentProcessId();
-#else
-   return (unsigned) getpid();
-#endif
-}
-
 /* Returns a newly allocated copy of path with the first occurrence of token,
  * if any, replaced by value.
  */
@@ -484,7 +475,7 @@ u_trace_state_init_once(void)
        * at zero, so without this they would name the same file and truncate
        * each other's output.
        */
-      expanded = expand_path_token(tracefile_name, "%p", trace_process_id());
+      expanded = expand_path_token(tracefile_name, "%p", util_get_process_id());
       if (expanded)
          tracefile_name = expanded;
 

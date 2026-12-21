@@ -18,6 +18,7 @@
 #include "spirv/nir_spirv.h"
 #include "util/mesa-blake3.h"
 #include "util/os_time.h"
+#include "util/u_process.h"
 #include "ac_debug.h"
 #include "ac_descriptors.h"
 #include "git_sha1.h"
@@ -866,7 +867,7 @@ radv_create_dump_dir()
    timep = os_localtime(&raw_time, &result);
    strftime(buf_time, sizeof(buf_time), "%Y.%m.%d_%H.%M.%S", timep);
 
-   snprintf(dump_dir, sizeof(dump_dir), "%s/" RADV_DUMP_DIR "_%d_%s", home ? home : ".", getpid(),
+   snprintf(dump_dir, sizeof(dump_dir), "%s/" RADV_DUMP_DIR "_%d_%s", home ? home : ".", util_get_process_id(),
             buf_time);
    if (mkdir(dump_dir, 0774) && errno != EEXIST) {
       fprintf(stderr, "radv: can't create directory '%s' (%i).\n", dump_dir, errno);

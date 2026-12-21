@@ -7,6 +7,8 @@
 #include <inttypes.h>
 #include <stdlib.h>
 
+#include "util/os_misc.h"
+
 #include "ac_spm_config.h"
 #include "radv_buffer.h"
 #include "radv_cs.h"

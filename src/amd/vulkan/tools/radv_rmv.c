@@ -12,6 +12,7 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "util/u_process.h"
 #include "ac_gpu_info.h"
 #include "radv_buffer.h"
 #include "radv_descriptor_pool.h"
@@ -167,7 +168,7 @@ evaluate_trace_event(struct radv_device *device, uint64_t timestamp, struct util
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
-   if (event->common.pid != getpid() && event->pid != getpid()) {
+   if (event->common.pid != util_get_process_id() && event->pid != util_get_process_id()) {
       return;
    }
 
