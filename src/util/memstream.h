@@ -49,7 +49,7 @@ struct u_memstream
 #ifdef _WIN32
    char **bufp;
    size_t *sizep;
-   char temp[PATH_MAX];
+   wchar_t temp_wide[PATH_MAX];
 #endif
 };
 

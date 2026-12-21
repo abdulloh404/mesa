@@ -28,6 +28,7 @@
 #include "util/detect_os.h"
 #include "util/list.h"
 #include "util/log.h"
+#include "util/os_file.h"
 #include "util/u_call_once.h"
 #include "util/u_debug.h"
 #include "util/u_vector.h"
@@ -505,7 +506,7 @@ u_trace_state_init_once(void)
             atexit(trace_file_fini);
 #endif
       } else {
-         u_trace_state.trace_file = fopen(tracefile_name, "w");
+         u_trace_state.trace_file = os_fopen(tracefile_name, "wb");
          if (u_trace_state.trace_file != NULL) {
             atexit(trace_file_fini);
          }
@@ -545,7 +546,7 @@ open_tracefile_for_context(struct u_trace_context *utctx)
    }
 #endif
 
-   FILE *file = fopen(name, "w");
+   FILE *file = os_fopen(name, "wb");
    free(name);
    utctx->out = file;
    return file != NULL;

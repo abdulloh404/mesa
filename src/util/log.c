@@ -30,6 +30,8 @@
 #include "util/log.h"
 #include "util/ralloc.h"
 #include "util/u_debug.h"
+#include "util/u_string.h"
+#include "util/u_memory.h"
 
 #if DETECT_OS_POSIX
 #include <syslog.h>
@@ -412,7 +414,9 @@ logger_windbg(enum mesa_log_level level,
          LOGGER_VASNPRINTF_AFFIX_NEWLINE,
          level, tag, format, va);
 
-   OutputDebugStringA(msg);
+   wchar_t *msg_wide = strdup_utf8_wstr(msg);
+   OutputDebugStringW(msg_wide);
+   FREE(msg_wide);
 
    if (msg != local_msg)
       free(msg);

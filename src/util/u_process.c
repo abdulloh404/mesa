@@ -27,6 +27,8 @@
 
 #include "util/os_misc.h"
 #include "u_process.h"
+#include "u_string.h"
+#include "u_memory.h"
 #include "detect_os.h"
 #include "macros.h"
 #include <string.h>
@@ -143,15 +145,16 @@ __getProgramName()
 static char *
 __getProgramName()
 {
-   char *progname;
-   static char buf[MAX_PATH];
-   GetModuleFileNameA(NULL, buf, sizeof(buf));
-   progname = strrchr(buf, '\\');
-   if (progname)
-      progname++;
+   wchar_t exe_path_wide[MAX_PATH];
+   GetModuleFileNameW(NULL, exe_path_wide, MAX_PATH);
+
+   wchar_t *exe_filename_wide = wcsrchr(exe_path_wide, L'\\');
+   if (exe_filename_wide)
+      exe_filename_wide++;
    else
-      progname = buf;
-   return strdup(progname);
+      exe_filename_wide = exe_path_wide;
+
+   return strdup_wstr_utf8(exe_filename_wide);
 }
 #elif DETECT_OS_HAIKU
 #  include <kernel/OS.h>
@@ -233,7 +236,16 @@ size_t
 util_get_process_exec_path(char* process_path, size_t len)
 {
 #if DETECT_OS_WINDOWS
-   return GetModuleFileNameA(NULL, process_path, len);
+   wchar_t exe_path_wide[MAX_PATH];
+   GetModuleFileNameW(NULL, exe_path_wide, MAX_PATH);
+
+   char *exe_path = strdup_wstr_utf8(exe_path_wide);
+   strncpy(process_path, exe_path, len);
+   FREE(exe_path);
+
+   process_path[len - 1] = 0;
+
+   return len;
 #elif DETECT_OS_APPLE
    uint32_t bufSize = len;
    int result = _NSGetExecutablePath(process_path, &bufSize);
@@ -272,9 +284,11 @@ bool
 util_get_command_line(char *cmdline, size_t size)
 {
 #if DETECT_OS_WINDOWS
-   const char *args = GetCommandLineA();
-   if (args) {
-      strncpy(cmdline, args, size);
+   const wchar_t *args_wide = GetCommandLineW();
+   if (args_wide) {
+      char *args_utf8 = strdup_wstr_utf8(args_wide);
+      strncpy(cmdline, args_utf8, size);
+      FREE(args_utf8);
       // make sure we terminate the string
       cmdline[size - 1] = 0;
       return true;

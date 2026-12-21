@@ -21,7 +21,6 @@
 #include <windows.h>
 #include <direct.h>
 #include <io.h>
-#define open _open
 #define fdopen _fdopen
 #define close _close
 #define dup _dup
@@ -29,7 +28,6 @@
 #define O_CREAT _O_CREAT
 #define O_EXCL _O_EXCL
 #define O_WRONLY _O_WRONLY
-#define mkdir(dir, mode) _mkdir(dir)
 #else
 #include <unistd.h>
 #ifndef F_DUPFD_CLOEXEC
@@ -202,7 +200,7 @@ os_read_file(const char *filename, size_t *size)
     */
    size_t len = 64;
 
-   int fd = open(filename, O_RDONLY | O_BINARY);
+   int fd = os_open(filename, O_RDONLY | O_BINARY, 0);
    if (fd == -1) {
       /* errno set by open() */
       return NULL;
@@ -393,7 +391,16 @@ int
 os_mkdir(const char *pathname, int mode)
 {
 #if DETECT_OS_WINDOWS
-   return _mkdir(pathname);
+   wchar_t *pathname_wide = strdup_utf8_wstr(pathname);
+   if (!pathname_wide) {
+      errno = EILSEQ;
+      return -1;
+   }
+
+   int ret = _wmkdir(pathname_wide);
+   FREE(pathname_wide);
+
+   return ret;
 #else
    return mkdir(pathname, mode);
 #endif
@@ -408,13 +415,19 @@ os_realpath(const char *path)
       return NULL;
    }
 
-   char *resolved = _fullpath(NULL, path, 0);
-   /* _fullpath doesn't actually check the path exists on disk. */
-   if (resolved && _access(resolved, 0) != 0) {
-      free(resolved);
+   wchar_t *path_wide = strdup_utf8_wstr(path);
+   if (!path_wide)
       return NULL;
-   }
 
+   wchar_t *resolved_wide = _wfullpath(NULL, path_wide, 0);
+   FREE(path_wide);
+
+   /* _wfullpath doesn't actually check if path exists on disk. */
+   char *resolved = NULL;
+   if (resolved_wide && !_waccess(resolved_wide, 0))
+      resolved = strdup_wstr_utf8(resolved_wide);
+
+   FREE(resolved_wide);
    return resolved;
 #else
    return realpath(path, NULL);

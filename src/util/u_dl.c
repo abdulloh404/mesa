@@ -39,6 +39,7 @@
 #include "u_dl.h"
 #include "u_pointer.h"
 #include "u_string.h"
+#include "u_memory.h"
 
 
 struct util_dl_library *
@@ -47,7 +48,11 @@ util_dl_open(const char *filename)
 #if DETECT_OS_POSIX_LITE
    return (struct util_dl_library *)dlopen(filename, RTLD_NOW | RTLD_LOCAL);
 #elif DETECT_OS_WINDOWS
-   return (struct util_dl_library *)LoadLibraryA(filename);
+   wchar_t *filename_wide = strdup_utf8_wstr(filename);
+   void *library = LoadLibraryW(filename_wide);
+   FREE(filename_wide);
+
+   return (struct util_dl_library *)library;
 #else
    return NULL;
 #endif

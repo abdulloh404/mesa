@@ -47,23 +47,21 @@ u_memstream_open(struct u_memstream *mem, char **bufp, size_t *sizep)
 #elif defined(_WIN32)
    bool success = false;
 
-   char path[MAX_PATH];
-   DWORD dwResult = GetTempPath(MAX_PATH, path);
+   wchar_t path_wide[MAX_PATH];
+   DWORD dwResult = GetTempPathW(MAX_PATH, path_wide);
    if ((dwResult > 0) && (dwResult < MAX_PATH)) {
-      char *temp = mem->temp;
-      UINT uResult = GetTempFileName(path, "MEMSTREAM", 0, temp);
+      UINT uResult = GetTempFileNameW(path_wide, L"MEMSTREAM", 0, mem->temp_wide);
       if (uResult != 0) {
-         FILE *f = fopen(temp, "w+b");
+         FILE *f = _wfopen(mem->temp_wide, L"w+b");
          success = f != NULL;
-         if (success)
-         {
+         if (success) {
             *bufp = NULL;
             *sizep = 0;
             mem->f = f;
             mem->bufp = bufp;
             mem->sizep = sizep;
          } else {
-            remove(temp);
+            _wremove(mem->temp_wide);
          }
       }
    }
@@ -107,7 +105,7 @@ u_memstream_close(struct u_memstream *mem)
    fclose(f);
 
 #if defined(_WIN32) && !defined(_GAMING_XBOX)
-   remove(mem->temp);
+   _wremove(mem->temp_wide);
 #endif
 }
 
