@@ -66,12 +66,11 @@ struct radv_accel_struct_geometry_info {
 };
 
 struct radv_bvh_triangle_node {
-   float coords[3][3];
-   uint32_t reserved[3];
+   float coords[4][3];
    uint32_t triangle_id;
    /* flags in upper 4 bits */
    uint32_t geometry_id_and_flags;
-   uint32_t reserved2;
+   uint32_t triangle_id1;
    uint32_t id;
 };
 

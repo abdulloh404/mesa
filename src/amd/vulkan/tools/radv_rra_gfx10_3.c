@@ -58,12 +58,11 @@ struct rra_aabb_node {
 static_assert(sizeof(struct rra_aabb_node) == 64, "rra_aabb_node does not match RRA spec!");
 
 struct rra_triangle_node {
-   float coords[3][3];
-   uint32_t reserved[3];
+   float coords[4][3];
    uint32_t geometry_id : 28;
    uint32_t flags : 4;
    uint32_t triangle_id;
-   uint32_t reserved2;
+   uint32_t triangle_id1;
    uint32_t id;
 };
 
@@ -104,7 +103,18 @@ rra_validate_node_gfx10_3(struct hash_table_u64 *accel_struct_vas, uint8_t *data
       return true;
    }
 
+   if ((uint8_t *)node < data || (uintptr_t)((uint8_t *)node - data) > size) {
+      rra_validation_fail(&ctx, "internal node offset out of bounds");
+      return true;
+   }
+
    uint32_t cur_offset = (uint8_t *)node - data;
+   uint32_t min_node_size = depth == 0 ? sizeof(struct radv_bvh_box32_node) : sizeof(struct radv_bvh_box16_node);
+   if ((cur_offset & 63u) != 0 || size - cur_offset < min_node_size) {
+      rra_validation_fail(&ctx, "Invalid internal node offset %u (size=%u)", cur_offset, size);
+      return true;
+   }
+
    snprintf(ctx.location, sizeof(ctx.location), "internal node (offset=%u)", cur_offset);
 
    /* The child ids are located at offset=0 for both box16 and box32 nodes. */
@@ -114,20 +124,50 @@ rra_validate_node_gfx10_3(struct hash_table_u64 *accel_struct_vas, uint8_t *data
          continue;
 
       uint32_t type = children[i] & 7;
-      uint32_t offset = (children[i] & (~7u)) << 3;
+      uint64_t offset = (uint64_t)(children[i] & (~7u)) << 3;
+
+      if (type == radv_bvh_node_triangle + 2 || type == radv_bvh_node_triangle + 3) {
+         rra_validation_fail(&ctx, "Invalid child node type %u (%s) (child index %u)", type, node_type_names[type], i);
+         continue;
+      }
+
+      if (type == radv_bvh_node_triangle + 1 && (i == 0 || children[i - 1] != children[i] - 1)) {
+         rra_validation_fail(&ctx, "triangle1 node without matching preceding triangle0 (child index %u)", i);
+         continue;
+      }
 
       if (!is_internal_node(type) && is_bottom_level == (type == radv_bvh_node_instance))
          rra_validation_fail(&ctx,
                              is_bottom_level ? "%s node in BLAS (child index %u)" : "%s node in TLAS (child index %u)",
                              node_type_names[type], i);
 
-      if (offset > size) {
+      uint32_t node_size;
+      switch (type) {
+      case radv_bvh_node_box16:
+         node_size = sizeof(struct radv_bvh_box16_node);
+         break;
+      case radv_bvh_node_box32:
+         node_size = sizeof(struct radv_bvh_box32_node);
+         break;
+      case radv_bvh_node_instance:
+         node_size = sizeof(struct radv_bvh_instance_node);
+         break;
+      case radv_bvh_node_aabb:
+         node_size = sizeof(struct radv_bvh_aabb_node);
+         break;
+      default:
+         node_size = sizeof(struct radv_bvh_triangle_node);
+         break;
+      }
+
+      if ((offset & 63u) != 0 || offset > size || size - offset < node_size) {
          rra_validation_fail(&ctx, "Invalid child offset (child index %u)", i);
          continue;
       }
 
       struct rra_validation_context child_ctx = {0};
-      snprintf(child_ctx.location, sizeof(child_ctx.location), "%s node (offset=%u)", node_type_names[type], offset);
+      snprintf(child_ctx.location, sizeof(child_ctx.location), "%s node (offset=%" PRIu64 ")", node_type_names[type],
+               offset);
 
       if (is_internal_node(type)) {
          ctx.failed |= rra_validate_node_gfx10_3(accel_struct_vas, data, data + offset, geometry_count, size,
@@ -135,17 +175,17 @@ rra_validate_node_gfx10_3(struct hash_table_u64 *accel_struct_vas, uint8_t *data
       } else if (type == radv_bvh_node_instance) {
          struct radv_bvh_instance_node *src = (struct radv_bvh_instance_node *)(data + offset);
          uint64_t blas_va = radv_node_to_addr(src->bvh_ptr) - src->bvh_offset;
-         if (!_mesa_hash_table_u64_search(accel_struct_vas, blas_va))
+         if (!accel_struct_vas || !_mesa_hash_table_u64_search(accel_struct_vas, blas_va))
             rra_validation_fail(&child_ctx, "Invalid instance node pointer 0x%llx (offset: 0x%x)",
                                 (unsigned long long)src->bvh_ptr, src->bvh_offset);
       } else if (type == radv_bvh_node_aabb) {
          struct radv_bvh_aabb_node *src = (struct radv_bvh_aabb_node *)(data + offset);
-         if ((src->geometry_id_and_flags & 0xFFFFFFF) >= geometry_count)
-            rra_validation_fail(&ctx, "geometry_id >= geometry_count");
+         if (geometry_count == 0 || (src->geometry_id_and_flags & 0xFFFFFFF) >= geometry_count)
+            rra_validation_fail(&child_ctx, "geometry_id >= geometry_count");
       } else {
          struct radv_bvh_triangle_node *src = (struct radv_bvh_triangle_node *)(data + offset);
-         if ((src->geometry_id_and_flags & 0xFFFFFFF) >= geometry_count)
-            rra_validation_fail(&ctx, "geometry_id >= geometry_count");
+         if (geometry_count == 0 || (src->geometry_id_and_flags & 0xFFFFFFF) >= geometry_count)
+            rra_validation_fail(&child_ctx, "geometry_id >= geometry_count");
       }
 
       ctx.failed |= child_ctx.failed;
@@ -156,7 +196,7 @@ rra_validate_node_gfx10_3(struct hash_table_u64 *accel_struct_vas, uint8_t *data
 static uint32_t
 get_geometry_id(const void *node, uint32_t node_type)
 {
-   if (node_type == radv_bvh_node_triangle) {
+   if (node_type == radv_bvh_node_triangle || node_type == radv_bvh_node_triangle + 1) {
       const struct radv_bvh_triangle_node *triangle = node;
       return triangle->geometry_id_and_flags & 0xFFFFFFF;
    }
@@ -189,6 +229,9 @@ rra_gather_bvh_info_gfx10_3(const uint8_t *bvh, uint32_t node_id, struct rra_bvh
    case radv_bvh_node_triangle:
       dst->leaf_nodes_size += sizeof(struct rra_triangle_node);
       break;
+   case radv_bvh_node_triangle + 1:
+      /* Shares the 64-byte triangle node with radv_bvh_node_triangle. */
+      break;
    case radv_bvh_node_aabb:
       dst->leaf_nodes_size += sizeof(struct rra_aabb_node);
       break;
@@ -203,7 +246,8 @@ rra_gather_bvh_info_gfx10_3(const uint8_t *bvh, uint32_t node_id, struct rra_bvh
       for (uint32_t i = 0; i < 4; i++)
          if (children[i] != 0xffffffff)
             rra_gather_bvh_info_gfx10_3(bvh, children[i], dst);
-   } else {
+   } else if (node_type == radv_bvh_node_triangle || node_type == radv_bvh_node_triangle + 1 ||
+              node_type == radv_bvh_node_aabb || node_type == radv_bvh_node_instance) {
       dst->geometry_infos[get_geometry_id(node, node_type)].primitive_count++;
    }
 }
@@ -214,10 +258,11 @@ rra_transcode_triangle_node(struct rra_transcoding_context *ctx, const struct ra
    struct rra_triangle_node *dst = (struct rra_triangle_node *)(ctx->dst + ctx->dst_leaf_offset);
    ctx->dst_leaf_offset += sizeof(struct rra_triangle_node);
 
-   for (int i = 0; i < 3; ++i)
+   for (int i = 0; i < 4; ++i)
       for (int j = 0; j < 3; ++j)
          dst->coords[i][j] = src->coords[i][j];
    dst->triangle_id = src->triangle_id;
+   dst->triangle_id1 = src->triangle_id1;
    dst->geometry_id = src->geometry_id_and_flags & 0xfffffff;
    dst->flags = src->geometry_id_and_flags >> 28;
    dst->id = src->id;
@@ -275,10 +320,12 @@ rra_transcode_box16_node(struct rra_transcoding_context *ctx, const struct radv_
    struct rra_box16_node *dst = (struct rra_box16_node *)(ctx->dst + dst_offset);
 
    memcpy(dst->coords, src->coords, sizeof(dst->coords));
+   ctx->has_last_triangle = false;
 
    for (uint32_t i = 0; i < 4; ++i) {
       if (src->children[i] == 0xffffffff) {
          dst->children[i] = 0xffffffff;
+         ctx->has_last_triangle = false;
          continue;
       }
 
@@ -297,9 +344,17 @@ rra_transcode_box16_node(struct rra_transcoding_context *ctx, const struct radv_
             },
       };
 
+      if (isnan(bounds.min.x)) {
+         dst->children[i] = 0xffffffff;
+         ctx->has_last_triangle = false;
+         continue;
+      }
+
       dst->children[i] =
          rra_transcode_node_gfx10_3(ctx, radv_bvh_node_box16 | (dst_offset >> 3), src->children[i], bounds);
    }
+
+   ctx->has_last_triangle = false;
 }
 
 static void
@@ -310,16 +365,20 @@ rra_transcode_box32_node(struct rra_transcoding_context *ctx, const struct radv_
    struct rra_box32_node *dst = (struct rra_box32_node *)(ctx->dst + dst_offset);
 
    memcpy(dst->coords, src->coords, sizeof(dst->coords));
+   ctx->has_last_triangle = false;
 
    for (uint32_t i = 0; i < 4; ++i) {
-      if (isnan(src->coords[i].min.x)) {
+      if (src->children[i] == 0xffffffff || isnan(src->coords[i].min.x)) {
          dst->children[i] = 0xffffffff;
+         ctx->has_last_triangle = false;
          continue;
       }
 
       dst->children[i] =
          rra_transcode_node_gfx10_3(ctx, radv_bvh_node_box32 | (dst_offset >> 3), src->children[i], src->coords[i]);
    }
+
+   ctx->has_last_triangle = false;
 }
 
 uint32_t
@@ -332,24 +391,41 @@ rra_transcode_node_gfx10_3(struct rra_transcoding_context *ctx, uint32_t parent_
 
    const void *src_child_node = ctx->src + src_offset;
    if (is_internal_node(node_type)) {
+      ctx->has_last_triangle = false;
       dst_offset = ctx->dst_internal_offset;
       if (node_type == radv_bvh_node_box32)
          rra_transcode_box32_node(ctx, src_child_node);
       else
          rra_transcode_box16_node(ctx, src_child_node);
    } else {
-      dst_offset = ctx->dst_leaf_offset;
-
-      if (node_type == radv_bvh_node_triangle)
+      if (node_type == radv_bvh_node_triangle) {
+         dst_offset = ctx->dst_leaf_offset;
          rra_transcode_triangle_node(ctx, src_child_node);
-      else if (node_type == radv_bvh_node_aabb)
-         rra_transcode_aabb_node(ctx, src_child_node, bounds);
-      else if (node_type == radv_bvh_node_instance)
-         rra_transcode_instance_node(ctx, src_child_node);
+         ctx->last_triangle_src_offset = src_offset;
+         ctx->last_triangle_dst_offset = dst_offset;
+         ctx->has_last_triangle = true;
+      } else if (node_type == radv_bvh_node_triangle + 1) {
+         if (!ctx->has_last_triangle || src_offset != ctx->last_triangle_src_offset) {
+            ctx->has_last_triangle = false;
+            return 0xffffffff;
+         }
+         dst_offset = ctx->last_triangle_dst_offset;
+         ctx->has_last_triangle = false;
+      } else {
+         ctx->has_last_triangle = false;
+         dst_offset = ctx->dst_leaf_offset;
+         if (node_type == radv_bvh_node_aabb)
+            rra_transcode_aabb_node(ctx, src_child_node, bounds);
+         else if (node_type == radv_bvh_node_instance)
+            rra_transcode_instance_node(ctx, src_child_node);
+         else
+            return 0xffffffff;
+      }
    }
 
    uint32_t parent_id_index = rra_parent_table_index_from_offset(dst_offset, ctx->parent_id_table_size);
-   ctx->parent_id_table[parent_id_index] = parent_id;
+   if (parent_id_index < ctx->parent_id_table_size / sizeof(uint32_t))
+      ctx->parent_id_table[parent_id_index] = parent_id;
 
    uint32_t dst_id = node_type | (dst_offset >> 3);
    if (!is_internal_node(node_type))
@@ -421,8 +497,10 @@ radv_gather_bvh_stats_gfx10_3(const uint8_t *bvh, uint32_t node_id, uint32_t dep
       break;
    }
    case radv_bvh_node_triangle:
-      stats->sah += 2.0 * p;
       stats->triangle_node_count++;
+      FALLTHROUGH;
+   case radv_bvh_node_triangle + 1:
+      stats->sah += 2.0 * p;
       break;
    case radv_bvh_node_aabb:
       stats->sah += 4.0 * p;

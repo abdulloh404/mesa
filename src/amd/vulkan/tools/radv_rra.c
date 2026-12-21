@@ -278,7 +278,7 @@ rra_dump_acceleration_structure(const struct radv_physical_device *pdev,
       } else {
          if (rra_validate_node_gfx10_3(accel_struct_vas, data + header->bvh_offset,
                                        data + header->bvh_offset + src_root_offset, header->geometry_count,
-                                       accel_struct->size, !is_tlas, 0)) {
+                                       accel_struct->size - header->bvh_offset, !is_tlas, 0)) {
             return VK_ERROR_VALIDATION_FAILED;
          }
       }
@@ -1403,7 +1403,7 @@ dump_bvh_stats(struct radv_device *device, struct vk_acceleration_structure *acc
    } else {
       if (rra_validate_node_gfx10_3(device->rra_trace.accel_struct_vas, data + header->bvh_offset,
                                     data + header->bvh_offset + src_root_offset, header->geometry_count,
-                                    accel_struct_data->size, !is_tlas, 0)) {
+                                    accel_struct_data->size - header->bvh_offset, !is_tlas, 0)) {
          return;
       }
    }

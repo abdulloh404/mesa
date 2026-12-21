@@ -28,6 +28,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 struct radv_device;
 
 struct radv_rra_accel_struct_data {
@@ -257,6 +261,9 @@ struct rra_transcoding_context {
    uint32_t parent_id_table_size;
    uint32_t *leaf_node_ids;
    uint32_t *leaf_indices;
+   uint32_t last_triangle_src_offset;
+   uint32_t last_triangle_dst_offset;
+   bool has_last_triangle;
 };
 
 bool rra_validate_node_gfx10_3(struct hash_table_u64 *accel_struct_vas, uint8_t *data, void *node,
@@ -302,5 +309,9 @@ void radv_gather_bvh_stats_gfx12(const uint8_t *bvh, uint32_t node_id, uint32_t 
                                  struct hash_table_u64 *blas_sah, struct radv_bvh_stats_gfx12 *stats);
 
 VkResult radv_dump_bvh_stats(VkQueue vk_queue);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* RADV_RRA_H */

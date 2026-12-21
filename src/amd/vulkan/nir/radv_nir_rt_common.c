@@ -660,10 +660,16 @@ insert_traversal_triangle_case(const struct radv_compiler_info *compiler_info, n
       nir_push_if(b, not_cull);
       {
          intersection.base.node_addr = build_node_to_addr(compiler_info, b, bvh_node, false);
+         static_assert(offsetof(struct radv_bvh_triangle_node, geometry_id_and_flags) ==
+                       offsetof(struct radv_bvh_triangle_node, triangle_id) + 4);
+         static_assert(offsetof(struct radv_bvh_triangle_node, triangle_id1) ==
+                       offsetof(struct radv_bvh_triangle_node, triangle_id) + 8);
          nir_def *triangle_info = nir_load_global(
-            b, 2, 32,
-            nir_iadd_imm(b, intersection.base.node_addr, offsetof(struct radv_bvh_triangle_node, triangle_id)));
-         intersection.base.primitive_id = nir_channel(b, triangle_info, 0);
+            b, 3, 32,
+            nir_iadd_imm(b, intersection.base.node_addr, offsetof(struct radv_bvh_triangle_node, triangle_id)),
+            .align_mul = 64, .align_offset = offsetof(struct radv_bvh_triangle_node, triangle_id) % 64);
+         intersection.base.primitive_id = nir_bcsel(b, nir_test_mask(b, bvh_node, 1), nir_channel(b, triangle_info, 2),
+                                                    nir_channel(b, triangle_info, 0));
          intersection.base.geometry_id_and_flags = nir_channel(b, triangle_info, 1);
          intersection.base.opaque = hit_is_opaque(b, nir_load_deref(b, args->vars.sbt_offset_and_flags), ray_flags,
                                                   intersection.base.geometry_id_and_flags);
