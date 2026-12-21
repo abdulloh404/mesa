@@ -415,6 +415,7 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
                VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT);
 
             pvr_unbind_memory(device, image->vma);
+            image->vma = NULL;
          }
 
          return result;
