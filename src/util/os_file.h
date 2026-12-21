@@ -16,6 +16,23 @@ extern "C" {
 #endif
 
 /*
+ * Use these two functions in place of open() and fopen() if you need Windows
+ * compatibility as they handle non-ASCII UTF-8 paths properly.  Files are
+ * always opened in binary mode, even that's not specified in 'flags' or
+ * the 'mode' string.
+ *
+ * Close the descriptor with os_close().
+ */
+int
+os_open(const char *filename, int flags, int mode);
+
+int
+os_close(int fd);
+
+FILE *
+os_fopen(const char *filename, const char *mode);
+
+/*
  * Create a new file and opens it for writing-only.
  * If the given filename already exists, nothing is done and NULL is returned.
  * `errno` gets set to the failure reason; if that is not EEXIST, the caller
@@ -73,6 +90,11 @@ os_realpath(const char *path);
 long
 os_name_max(const char *path);
 
+/*
+ * Return the directory where temporary files are stored.
+ */
+const char *
+os_get_temp_dir(void);
 
 #ifdef __cplusplus
 }

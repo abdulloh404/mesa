@@ -3,16 +3,22 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include "os_file.h"
-#include "detect_os.h"
+#include "util/os_file.h"
+#include "util/detect_os.h"
 #include "util/detect.h"
+#include "util/u_call_once.h"
+#include "util/u_string.h"
+#include "util/u_memory.h"
 
 #include <errno.h>
-#include <fcntl.h>
 #include <stdlib.h>
+#include <string.h>
+
+#include <fcntl.h>
 #include <sys/stat.h>
 
 #if DETECT_OS_WINDOWS
+#include <windows.h>
 #include <direct.h>
 #include <io.h>
 #define open _open
@@ -32,8 +38,36 @@
 #ifndef F_DUPFD_QUERY
 #define F_DUPFD_QUERY 1027
 #endif
+#ifndef O_BINARY
+/* POSIX doesn't differentiate between text and binary files. */
+#define O_BINARY 0
+#endif
 #endif
 
+int
+os_open(const char *filename, int flags, int mode)
+{
+#if DETECT_OS_WINDOWS
+   wchar_t *filename_wide = strdup_utf8_wstr(filename);
+   if (!filename_wide) {
+      errno = EILSEQ;
+      return -1;
+   }
+
+   int fd = _wopen(filename_wide, flags | O_BINARY, mode);
+   FREE(filename_wide);
+
+   return fd;
+#else
+   return open(filename, flags, mode);
+#endif
+}
+
+int
+os_close(int fd)
+{
+   return close(fd);
+}
 
 FILE *
 os_file_create_unique(const char *filename, int filemode)
@@ -44,6 +78,39 @@ os_file_create_unique(const char *filename, int filemode)
    return fdopen(fd, "w");
 }
 
+FILE *
+os_fopen(const char *filename, const char *mode)
+{
+#if DETECT_OS_WINDOWS
+   wchar_t *filename_wide = strdup_utf8_wstr(filename);
+   wchar_t *mode_wide;
+   if (strchr(mode, 'b')) {
+      mode_wide = strdup_utf8_wstr(mode);
+   } else {
+      char mode_binary[32] = {};
+      size_t mode_length = strlen(mode);
+      if (mode_length > sizeof(mode_binary) - 1)
+         return NULL;
+
+      /* Appending 'b' at the end is always valid. */
+      strncpy(mode_binary, mode, sizeof(mode_binary));
+      mode_binary[mode_length] = 'b';
+
+      mode_wide = strdup_utf8_wstr(mode_binary);
+   }
+
+   FILE *file = NULL;
+   if (filename_wide && mode_wide)
+      file = _wfopen(filename_wide, mode_wide);
+
+   FREE(filename_wide);
+   FREE(mode_wide);
+
+   return file;
+#else
+   return fopen(filename, mode);
+#endif
+}
 
 #if DETECT_OS_WINDOWS
 int
@@ -124,11 +191,6 @@ readN(int fd, char *buf, size_t len)
 
    return total ? (ssize_t)total : err;
 }
-
-#ifndef O_BINARY
-/* Unix makes no distinction between text and binary files. */
-#define O_BINARY 0
-#endif
 
 char *
 os_read_file(const char *filename, size_t *size)
@@ -368,3 +430,42 @@ os_name_max(const char *path)
    return pathconf(path, _PC_NAME_MAX);
 #endif
 }
+
+static char *tmp_dir_path;
+
+static void
+init_tmp_dir_path(void)
+{
+#if DETECT_OS_WINDOWS
+   wchar_t tmp_dir_path_wide[MAX_PATH + 1]; /* +1 for trailing backslash. */
+   GetTempPathW(MAX_PATH + 1, tmp_dir_path_wide);
+
+   tmp_dir_path = strdup_wstr_utf8(tmp_dir_path_wide);
+
+   size_t length = strlen(tmp_dir_path);
+   for (size_t i = 0; i < length; i++)
+      if (tmp_dir_path[i] == '\\')
+         tmp_dir_path[i] = '/';
+#else
+   const char *env_tmpdir = os_get_option_secure("TMPDIR");
+   if (env_tmpdir && env_tmpdir[0])
+      tmp_dir_path = strdup(env_tmpdir);
+   else
+      tmp_dir_path = strdup("/tmp");
+
+   size_t length = strlen(tmp_dir_path);
+#endif
+
+   /* Remove trailing slashes. */
+   while (length > 0 && tmp_dir_path[--length] == '/')
+      tmp_dir_path[length] = 0;
+}
+
+const char *
+os_get_temp_dir(void)
+{
+   static util_once_flag once = UTIL_ONCE_FLAG_INIT;
+   util_call_once(&once, init_tmp_dir_path);
+   return tmp_dir_path;
+}
+

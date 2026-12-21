@@ -219,6 +219,16 @@ util_get_process_name(void)
    return program_name;
 }
 
+uint32_t
+util_get_process_id(void)
+{
+#if DETECT_OS_WINDOWS
+    return GetCurrentProcessId();
+#else
+    return getpid();
+#endif
+}
+
 size_t
 util_get_process_exec_path(char* process_path, size_t len)
 {
