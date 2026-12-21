@@ -205,22 +205,20 @@ nvk_nir_build_p_1inc(nir_builder *b, struct nvk_nir_push *p,
    nvk_nir_build_p_1inc((b), (p), SUBC_##class, class##_##mthd, (size_dw))
 
 static void
-nvk_nir_build_pad_NOP(nir_builder *b, struct nvk_nir_push *p, uint32_t nop)
+nvk_nir_pad_NOP(nir_builder *b, struct nvk_nir_push *p)
 {
    nir_push_loop(b);
    {
       nir_break_if(b, nir_uge_imm(b, nir_load_var(b, p->dw_count),
                                   p->max_dw_count));
 
-      store_global_dw(b, nir_load_var(b, p->addr), 0, nir_imm_int(b, nop));
+      store_global_dw(b, nir_load_var(b, p->addr), 0,
+                      nir_imm_int(b, NV906F_DMA_NOP));
       nir_iadd_to_var_imm(b, p->addr, 4);
       nir_iadd_to_var_imm(b, p->dw_count, 1);
    }
    nir_pop_loop(b, NULL);
 }
-#define nvk_nir_pad_NOP(b, p, class) \
-   nvk_nir_build_pad_NOP((b), (p), \
-      NVC0_FIFO_PKHDR_IL(SUBC_##class, class##_NO_OPERATION, 0))
 
 static void
 copy_repl_global_dw(nir_builder *b, nir_def *dst_addr, nir_def *src_addr,
@@ -901,13 +899,7 @@ build_process_shader(struct nvk_device *dev,
    /* Always pad the command buffer.  In the case where seq_idx >= count, the
     * entire sequence will be NO_OPERATION.
     */
-   if (info->shaderStages & VK_SHADER_STAGE_COMPUTE_BIT) {
-      nvk_nir_pad_NOP(b, &push, NVA0C0);
-   } else if (info->shaderStages & NVK_SHADER_STAGE_GRAPHICS_BITS) {
-      nvk_nir_pad_NOP(b, &push, NV9097);
-   } else {
-      UNREACHABLE("Unknown shader stage");
-   }
+   nvk_nir_pad_NOP(b, &push);
 
    /* Replace the out stride with the actual size of a command stream */
    nir_load_const_instr *out_stride_const =
