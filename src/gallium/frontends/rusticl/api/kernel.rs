@@ -301,7 +301,7 @@ fn create_kernel(
     // CL_INVALID_KERNEL_DEFINITION if the function definition for __kernel function given by
     // kernel_name such as the number of arguments, the argument types are not the same for all
     // devices for which the program executable has been built.
-    if !p.has_unique_kernel_signatures(&name) {
+    if !build.has_unique_kernel_signatures(&name) {
         return Err(CL_INVALID_KERNEL_DEFINITION);
     }
 
@@ -334,35 +334,35 @@ fn create_kernels_in_program(
         return Err(CL_INVALID_PROGRAM_EXECUTABLE);
     }
 
+    // Kernel objects are not created for any __kernel functions in program that do not have the
+    // same function definition across all devices for which a program executable has been
+    // successfully built.
+    let names: Vec<_> = build
+        .kernels()
+        .iter()
+        .filter(|name| build.has_unique_kernel_signatures(name))
+        .collect();
+
     // CL_INVALID_VALUE if kernels is not NULL and num_kernels is less than the number of kernels
     // in program.
-    if !kernels.is_null() && build.kernels().len() > num_kernels as usize {
+    if !kernels.is_null() && names.len() > num_kernels as usize {
         return Err(CL_INVALID_VALUE);
     }
 
-    let mut num_kernels = 0;
-    for name in build.kernels() {
-        // Kernel objects are not created for any __kernel functions in program that do not have the
-        // same function definition across all devices for which a program executable has been
-        // successfully built.
-        if !p.has_unique_kernel_signatures(name) {
-            continue;
-        }
-
-        if !kernels.is_null() {
+    if !kernels.is_null() {
+        for (i, name) in names.iter().enumerate() {
             // we just assume the client isn't stupid
             unsafe {
                 kernels
-                    .add(num_kernels as usize)
-                    .write(Kernel::new(name.clone(), Arc::clone(&p), &build).into_cl());
+                    .add(i)
+                    .write(Kernel::new((*name).clone(), Arc::clone(&p), &build).into_cl());
             }
         }
-        num_kernels += 1;
     }
 
     // SAFETY: Caller is responsible for providing a pointer valid for a write
     // of `size_of::<cl_uint>()`.
-    unsafe { num_kernels_ret.write_checked(num_kernels) };
+    unsafe { num_kernels_ret.write_checked(names.len() as cl_uint) };
 
     Ok(())
 }
