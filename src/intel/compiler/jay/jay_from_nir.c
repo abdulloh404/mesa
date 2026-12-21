@@ -714,17 +714,6 @@ jay_emit_alu(struct nir_to_jay_state *nj, nir_alu_instr *alu)
       jay_ADD(b, type, dst, src[0], jay_negate(src[1]))->saturate = true;
       break;
 
-   case nir_op_ihadd:
-   case nir_op_uhadd: {
-      /* AVG(x, y) - ((x ^ y) & 1) */
-      jay_def avg = jay_alloc_def(b, dst.file, 32, 1);
-      jay_def bfn = jay_alloc_def(b, dst.file, 32, 1);
-      jay_AVG(b, type, avg, src[0], src[1]);
-      jay_BFN(b, JAY_TYPE_U32, bfn, 1, src[0], src[1], UTIL_LUT3(a & (b ^ c)));
-      jay_ADD(b, type, dst, avg, jay_negate(bfn));
-      break;
-   }
-
    case nir_op_unpack_64_2x32_split_x:
       jay_MOV(b, dst, jay_extract(src[0], 0));
       break;
@@ -3052,6 +3041,16 @@ jay_emit_intrinsic(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       break;
    }
 
+   case nir_intrinsic_shuffle_up:
+      jay_SHUFFLE_UP(b, jay_type(JAY_TYPE_U, intr->def.bit_size), dst,
+                     nj_src(b, intr->src[0]), nir_src_as_uint(intr->src[1]));
+      break;
+
+   case nir_intrinsic_shuffle_down:
+      jay_SHUFFLE_DOWN(b, jay_type(JAY_TYPE_U, intr->def.bit_size), dst,
+                       nj_src(b, intr->src[0]), nir_src_as_uint(intr->src[1]));
+      break;
+
    case nir_intrinsic_select_active_intel: {
       uint64_t inactive_val = nir_intrinsic_inactive_value(intr);
       unsigned nr = jay_num_values(dst) * jay_ugpr_per_gpr(b->shader);
@@ -3082,6 +3081,41 @@ jay_emit_intrinsic(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
          jay_MOV(b, dst, jay_extract_range(x, 0, width))->type =
             jay_type(JAY_TYPE_U, MAX2(intr->def.bit_size, 16));
       }
+      break;
+   }
+
+   case nir_intrinsic_replicate_intel:
+      jay_REPLICATE(b, jay_type(JAY_TYPE_U, intr->def.bit_size), dst,
+                    nj_src(b, intr->src[0]));
+      break;
+
+   case nir_intrinsic_interleave_intel: {
+      /* The NIR intrinsic is generic over real NIR vectors and long (vec32)
+       * handles. Expand the def to the full vector length here.
+       */
+      enum jay_type type = jay_type(JAY_TYPE_U, intr->def.bit_size);
+      if (jay_num_values(dst) == jay_type_vector_length(type)) {
+         dst.num_values_m1 =
+            (jay_num_values(dst) * jay_ugpr_per_gpr(b->shader)) - 1;
+      }
+
+      jay_INTERLEAVE(b, dst, nj_src(b, intr->src[0]), nj_src(b, intr->src[1]));
+      break;
+   }
+
+   case nir_intrinsic_deinterleave_intel: {
+      jay_def x = nj_src(b, intr->src[0]);
+      enum jay_type type = jay_type(JAY_TYPE_U, intr->def.bit_size);
+
+      /* The NIR intrinsic is generic over real NIR vectors and long (vec32)
+       * handles. Expand the def to the full vector length here.
+       */
+      if (jay_num_values(x) == jay_type_vector_length(type)) {
+         x.num_values_m1 =
+            (jay_num_values(x) * jay_ugpr_per_gpr(b->shader)) - 1;
+      }
+
+      jay_DEINTERLEAVE(b, type, dst, x, nir_intrinsic_base(intr));
       break;
    }
 
