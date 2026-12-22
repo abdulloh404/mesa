@@ -325,7 +325,10 @@ get_nop_packet(struct radv_amdgpu_cs *cs)
    case AMDGPU_HW_IP_VCN_DEC:
       return 0x81FF;
    case AMDGPU_HW_IP_VCN_ENC:
-      return 0; /* NOPs are illegal in encode, so don't pad */
+   case AMDGPU_HW_IP_NVE_DEC:
+   case AMDGPU_HW_IP_NVE_JPEG:
+   case AMDGPU_HW_IP_NVE_ENC:
+      return 0; /* NOPs are illegal for these IPs, so don't pad */
    default:
       UNREACHABLE("Unknown IP type");
    }
@@ -500,8 +503,8 @@ radv_amdgpu_winsys_cs_pad(struct ac_cmdbuf *_cs, unsigned leave_dw_space)
    struct radv_amdgpu_cs *cs = radv_amdgpu_cs(_cs);
    const enum amd_ip_type ip_type = cs->hw_ip;
 
-   /* Don't pad on VCN encode/unified as no NOPs */
-   if (ip_type == AMDGPU_HW_IP_VCN_ENC)
+   /* Don't pad if no NOPs */
+   if (!get_nop_packet(cs))
       return;
 
    /* Don't add padding to 0 length UVD due to kernel. */
@@ -1631,7 +1634,6 @@ radv_amdgpu_ctx_create(struct radeon_winsys *_ws, enum radeon_ctx_priority prior
    }
    ctx->ws = ws;
 
-   assert(AMDGPU_HW_IP_NUM * MAX_RINGS_PER_TYPE * 4 * sizeof(uint64_t) <= 4096);
    result = ws->base.buffer_create(&ws->base, 4096, 8, RADEON_DOMAIN_GTT,
                                    RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING, RADV_BO_PRIORITY_CS, 0,
                                    &ctx->fence_bo);
@@ -1807,7 +1809,9 @@ radv_amdgpu_cs_has_user_fence(struct radv_amdgpu_cs_request *request)
 {
    return request->ip_type != AMDGPU_HW_IP_UVD && request->ip_type != AMDGPU_HW_IP_VCE &&
           request->ip_type != AMDGPU_HW_IP_UVD_ENC && request->ip_type != AMDGPU_HW_IP_VCN_DEC &&
-          request->ip_type != AMDGPU_HW_IP_VCN_ENC && request->ip_type != AMDGPU_HW_IP_VCN_JPEG;
+          request->ip_type != AMDGPU_HW_IP_VCN_ENC && request->ip_type != AMDGPU_HW_IP_VCN_JPEG &&
+          request->ip_type != AMDGPU_HW_IP_NVE_DEC && request->ip_type != AMDGPU_HW_IP_NVE_JPEG &&
+          request->ip_type != AMDGPU_HW_IP_NVE_ENC;
 }
 
 static VkResult
@@ -1853,7 +1857,8 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
 
       ib = &request->ibs[i];
       assert(ib->ib_mc_address && ib->ib_mc_address % ctx->ws->info.ip[ib->ip_type].ib_alignment == 0);
-      assert(ib->size);
+      /* NVE doesn't support padding but can take a zero length IB */
+      assert(ib->size || (ib->ip_type >= AMD_IP_NVE && ib->ip_type <= AMD_IP_NVE_VPP_ML));
 
       chunk_data[i].ib_data._pad = 0;
       chunk_data[i].ib_data.va_start = ib->ib_mc_address;
@@ -1879,6 +1884,7 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
        *   QWORD[3]: preempted then reset
        */
       uint32_t offset = (request->ip_type * MAX_RINGS_PER_TYPE + request->ring) * 4;
+      assert((offset + 4) * sizeof(uint64_t) <= ctx->fence_bo->size);
       ac_drm_cs_chunk_fence_info_to_data(radv_amdgpu_winsys_bo(ctx->fence_bo)->bo_handle, offset, &chunk_data[i]);
    }
 
