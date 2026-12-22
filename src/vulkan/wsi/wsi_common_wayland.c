@@ -3499,6 +3499,9 @@ wsi_wl_swapchain_queue_present(struct wsi_swapchain *wsi_chain,
       struct wsi_wl_present_id *id =
          vk_zalloc(chain->wsi_wl_surface->display->wsi_wl->alloc, sizeof(*id), sizeof(uintptr_t),
                    VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+      if (!id)
+         return VK_ERROR_OUT_OF_HOST_MEMORY;
+
       id->chain = chain;
       id->present_id = present_id;
       id->alloc = chain->wsi_wl_surface->display->wsi_wl->alloc;
@@ -3692,8 +3695,9 @@ wsi_wl_image_init(struct wsi_wl_swapchain *chain,
    case WSI_WL_BUFFER_GPU_SHM:
    case WSI_WL_BUFFER_SHM_MEMCPY: {
       if (chain->buffer_type == WSI_WL_BUFFER_SHM_MEMCPY) {
-         wsi_wl_alloc_image_shm(&image->base, image->base.row_pitches[0] *
-                                              chain->extent.height);
+         if (!wsi_wl_alloc_image_shm(&image->base, image->base.row_pitches[0] *
+                                                     chain->extent.height))
+            goto fail_image;
       }
       assert(image->shm_ptr != NULL);
 
