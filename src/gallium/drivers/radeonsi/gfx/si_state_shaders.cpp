@@ -1808,8 +1808,8 @@ static void si_shader_ps(struct si_screen *sscreen, struct si_shader *shader)
 
    /* If multiple state sets are allowed to be in a bin, break the batch on a new PS. */
    if (sscreen->dpbb_allowed &&
-       (sscreen->pbb_context_states_per_bin > 1 ||
-        sscreen->pbb_persistent_states_per_bin > 1)) {
+       (sscreen->binning_settings.context_states_per_bin > 1 ||
+        sscreen->binning_settings.persistent_states_per_bin > 1)) {
       ac_pm4_cmd_add(&pm4->base, PKT3(PKT3_EVENT_WRITE, 0, 0));
       ac_pm4_cmd_add(&pm4->base, EVENT_TYPE(V_028A90_BREAK_BATCH) | EVENT_INDEX(0));
    }
@@ -4584,7 +4584,8 @@ static void si_emit_spi_ge_ring_state(struct si_context *sctx, unsigned index)
          sscreen->attribute_pos_prim_ring->gpu_address;
 
       ac_emit_cp_gfx11_ge_rings(&sctx->gfx_cs.current, &sscreen->info,
-                                attr_address, sscreen->options.alt_hiz_logic);
+                                attr_address,
+                                sscreen->options.gfx12_hiz_wa == AC_GFX12_HIZ_WA_PARTIAL);
    }
 }
 

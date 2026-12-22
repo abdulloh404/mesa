@@ -7,6 +7,7 @@
 #ifndef SI_PIPE_H
 #define SI_PIPE_H
 
+#include "ac_misc.h"
 #include "gfx/si_shader.h"
 #include "si_state.h"
 #include "winsys/radeon_winsys.h"
@@ -355,7 +356,10 @@ struct si_texture {
    bool can_sample_z : 1;
    bool can_sample_s : 1;
    bool htile_pipe_misaligned : 1; /* see ac_surface_is_meta_pipe_misaligned */
-   bool gfx12_force_disable_hiz : 1;
+
+   struct {
+      uint32_t invalid_level_mask; /* HiZ of a level is stale until a depth clear of the whole level */
+   } gfx12_hiz;
 
    /* We need to track DCC dirtiness, because st/dri usually calls
     * flush_resource twice per frame (not a bug) and we don't wanna
@@ -483,8 +487,7 @@ struct si_screen {
    unsigned eqaa_force_coverage_samples;
    unsigned eqaa_force_z_samples;
    unsigned eqaa_force_color_samples;
-   unsigned pbb_context_states_per_bin;
-   unsigned pbb_persistent_states_per_bin;
+   struct ac_binning_settings binning_settings;
 
    bool has_gfx_compute;
 
@@ -505,6 +508,7 @@ struct si_screen {
 #define OPT_BOOL(name, dflt, description) bool name : 1;
 #define OPT_INT(name, dflt, description) int name;
 #include "si_debug_options.h"
+      enum ac_gfx12_hiz_wa gfx12_hiz_wa;
    } options;
 
    /* Whether shaders are monolithic (1-part) or separate (3-part). */
@@ -717,7 +721,13 @@ struct si_framebuffer {
    bool has_dcc_msaa;
    bool disable_vrs_flat_shading;
    bool has_stencil;
-   bool gfx12_has_hiz;
+
+   struct {
+      bool enabled;               /* off for depth+stencil draws or invalid HiZ (full wa) */
+      bool dirty;                 /* enabled changed, PA_SC_HIZ_INFO must be emitted */
+      bool invalidate_after_draw; /* each draw marks the zsbuf level invalid (depth write with HiZ off) */
+      uint32_t invalid_level_mask; /* zsbuf invalid_level_mask as last seen by this context */
+   } gfx12_hiz;
 };
 
 struct si_signed_scissor {

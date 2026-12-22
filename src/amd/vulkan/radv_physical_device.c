@@ -671,7 +671,7 @@ radv_physical_device_init_mem_types(struct radv_physical_device *pdev)
 }
 
 static void
-radv_get_binning_settings(const struct radv_physical_device *pdev, struct radv_binning_settings *settings)
+radv_get_binning_settings(const struct radv_physical_device *pdev, struct ac_binning_settings *settings)
 {
    if ((pdev->info.has_dedicated_vram && pdev->info.max_render_backends > 4) || pdev->info.gfx_level >= GFX10) {
       /* Using higher settings on GFX10+ can cause random GPU hangs. */
@@ -2841,26 +2841,8 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
 
    pdev->use_hiz = !(RADV_DEBUG(instance, NO_HIZ));
 
-   if (pdev->info.gfx_level == GFX12) {
-      const char *gfx12_hiz_wa_str = pdev->drirc.performance.gfx12_hiz_wa;
-
-      pdev->gfx12_hiz_wa = RADV_GFX12_HIZ_WA_FULL; /* Default */
-
-      if (strlen(gfx12_hiz_wa_str) > 0) {
-         if (!strcmp(gfx12_hiz_wa_str, "disabled")) {
-            pdev->gfx12_hiz_wa = RADV_GFX12_HIZ_WA_DISABLED;
-         } else if (!strcmp(gfx12_hiz_wa_str, "partial")) {
-            pdev->gfx12_hiz_wa = RADV_GFX12_HIZ_WA_PARTIAL;
-         } else if (!strcmp(gfx12_hiz_wa_str, "full")) {
-            pdev->gfx12_hiz_wa = RADV_GFX12_HIZ_WA_FULL;
-         } else if (!strcmp(gfx12_hiz_wa_str, "full_rez")) {
-            pdev->gfx12_hiz_wa = RADV_GFX12_HIZ_WA_FULL_REZ;
-         } else {
-            fprintf(stderr, "radv: Invalid value found for radv_gfx12_hiz_wa. "
-                            "Accepted values are: disabled, partial, full or full_rez.\n");
-         }
-      }
-   }
+   if (pdev->info.gfx_level == GFX12)
+      pdev->gfx12_hiz_wa = ac_parse_gfx12_hiz_wa("radv_gfx12_hiz_wa", pdev->drirc.performance.gfx12_hiz_wa, true);
 
    pdev->use_ngg =
       (pdev->info.gfx_level >= GFX10 && pdev->info.family != CHIP_NAVI14 && !(RADV_DEBUG(instance, NO_NGG))) ||
