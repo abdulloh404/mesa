@@ -148,7 +148,7 @@ endif
 
 if with_gbm
   if get_option('libgbm-external')
-    dep_gbm = dependency('gbm')
+    dep_gbm = dependency('gbm', version : '>=27.0.0')
   else
     subdir('gbm')
   endif
