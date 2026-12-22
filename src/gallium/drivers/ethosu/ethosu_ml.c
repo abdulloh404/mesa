@@ -602,6 +602,31 @@ ethosu_argmax_supported(struct pipe_ml_device *pdevice,
 }
 
 static bool
+ethosu_convolution_supported(const struct pipe_ml_operation *operation)
+{
+   const unsigned *weight_dims = operation->conv.weight_tensor->dims;
+   const uint64_t dilation_y = operation->conv.dilation_height_factor;
+   const uint64_t dilation_x = operation->conv.dilation_width_factor;
+   const bool small_stride = operation->conv.stride_x <= 3 &&
+                             operation->conv.stride_y <= 3;
+   uint64_t height, width;
+
+   if (dilation_y == 1 && dilation_x == 1)
+      return small_stride ||
+             (operation->conv.padding_top == 0 &&
+              operation->conv.padding_bottom == 0 &&
+              operation->conv.padding_left == 0 &&
+              operation->conv.padding_right == 0);
+
+   height = (weight_dims[1] - 1) * dilation_y + 1;
+   width = (weight_dims[2] - 1) * dilation_x + 1;
+
+   return small_stride && dilation_y > 0 && dilation_x > 0 &&
+          height <= KERNEL_MAX_HEIGHT && width <= KERNEL_MAX_AREA &&
+          height * width <= KERNEL_MAX_AREA;
+}
+
+static bool
 ethosu_space_batch_supported(const struct pipe_ml_operation *operation)
 {
    const struct pipe_tensor *input = operation->input_tensors[0];
@@ -718,22 +743,9 @@ ethosu_ml_operation_supported(struct pipe_ml_device *pdevice,
    case PIPE_ML_OPERATION_TYPE_BATCH_TO_SPACE:
       supported = ethosu_space_batch_supported(operation);
       break;
-   case PIPE_ML_OPERATION_TYPE_CONVOLUTION: {
-      /*
-       * Dilation is not yet implemented.
-       */
-      if (operation->conv.dilation_width_factor == 1 &&
-          operation->conv.dilation_height_factor == 1 &&
-          ((operation->conv.stride_x <= 3 &&
-            operation->conv.stride_y <= 3) ||
-           (operation->conv.padding_top == 0 &&
-            operation->conv.padding_bottom == 0 &&
-            operation->conv.padding_left == 0 &&
-            operation->conv.padding_right == 0)))
-         supported = true;
-
+   case PIPE_ML_OPERATION_TYPE_CONVOLUTION:
+      supported = ethosu_convolution_supported(operation);
       break;
-   }
    case PIPE_ML_OPERATION_TYPE_SUBTRACT:
       supported = ethosu_subtract_supported(pdevice, operation);
       break;
