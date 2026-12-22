@@ -10,6 +10,7 @@ use crate::core::memory::*;
 use crate::core::queue::*;
 use crate::core::util::*;
 
+#[cfg(not(windows))]
 use libc_rust_gen::{close, dlsym};
 use mesa_rust::pipe::context::RWFlags;
 use mesa_rust_gen::pipe_fd_type;
@@ -24,6 +25,7 @@ use std::ffi::CStr;
 use std::ffi::CString;
 use std::mem;
 use std::os::raw::c_void;
+#[cfg(not(windows))]
 use std::ptr;
 use std::sync::Arc;
 
@@ -50,11 +52,17 @@ impl XPlatManager {
         }
     }
 
-    fn get_proc_address_func<T>(name: &CStr) -> T {
+    #[cfg(not(windows))]
+    fn get_proc_address_func<T>(name: &CStr) -> Option<T> {
         unsafe {
             let pfn = dlsym(ptr::null_mut(), name.as_ptr());
-            mem::transmute_copy(&pfn)
+            (!pfn.is_null()).then(|| mem::transmute_copy(&pfn))
         }
+    }
+
+    #[cfg(windows)]
+    fn get_proc_address_func<T>(_: &CStr) -> Option<T> {
+        None
     }
 
     #[cfg(glx)]
@@ -368,7 +376,21 @@ pub struct GLExportManager {
     pub export_out: mesa_glinterop_export_out,
 }
 
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn CloseHandle(handle: *mut c_void) -> i32;
+}
+
 impl GLExportManager {
+    #[cfg(not(windows))]
+    pub fn handle(&self) -> SharedHandle {
+        self.export_out.dmabuf_fd as SharedHandle
+    }
+    #[cfg(windows)]
+    pub fn handle(&self) -> SharedHandle {
+        self.export_out.win32_handle
+    }
     pub fn get_gl_mem_props(&self) -> CLResult<GLMemProps> {
         let pixel_size = if self.is_gl_buffer() {
             1
@@ -428,7 +450,10 @@ impl GLExportManager {
 impl Drop for GLExportManager {
     fn drop(&mut self) {
         unsafe {
+            #[cfg(not(windows))]
             close(self.export_out.dmabuf_fd);
+            #[cfg(windows)]
+            CloseHandle(self.export_out.win32_handle);
         }
     }
 }

@@ -5,7 +5,9 @@
  */
 
 #include <stdio.h>
+#ifndef _WIN32
 #include <sys/mman.h>
+#endif
 
 FILE *stdout_ptr(void);
 FILE *stderr_ptr(void);
