@@ -388,10 +388,11 @@ GLboolean r200CreateContext( gl_api api,
    }
    else if (tcl_mode == DRI_CONF_TCL_SW || getenv("R200_NO_TCL") ||
 	    !(rmesa->radeon.radeonScreen->chip_flags & RADEON_CHIPSET_TCL)) {
-      if (rmesa->radeon.radeonScreen->chip_flags & RADEON_CHIPSET_TCL) {
-	 rmesa->radeon.radeonScreen->chip_flags &= ~RADEON_CHIPSET_TCL;
+      /* Leave chip_flags alone: it describes the hardware, and r200_blit
+       * must not set TCL_BYPASS on a chip that has TCL.
+       */
+      if (rmesa->radeon.radeonScreen->chip_flags & RADEON_CHIPSET_TCL)
 	 fprintf(stderr, "Disabling HW TCL support\n");
-      }
       TCL_FALLBACK(&rmesa->radeon.glCtx, R200_TCL_FALLBACK_TCL_DISABLE, 1);
    }
 
