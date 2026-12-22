@@ -1068,7 +1068,9 @@ jay_process_nir(const struct intel_device_info *devinfo,
                    (key->fs.nr_color_regions > 1 &&
                     alpha_to_coverage_enabled(nir, key->fs.alpha_to_coverage) &&
                     !(nir->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_SAMPLE_MASK))),
-                   info, NULL, NULL);
+                   info,
+                   params->fs.rt_write_cb,
+                   params->fs.rt_write_data);
       JAY_NIR_PASS(nir_shader_intrinsics_pass, lower_fragment_outputs,
                    nir_metadata_control_flow, NULL);
 

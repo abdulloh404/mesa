@@ -1830,7 +1830,7 @@ private:
          const unsigned subtype  = rc.msg_ctrl & 0x7u;
          const bool hi           = (rc.msg_ctrl >> 3) & 0x1u;
          const bool last_rt      = (rc.msg_ctrl >> 4) & 0x1u;
-         const bool coarse_write = devinfo->ver >= 10 && rc.coarse_write;
+         const bool coarse_write = devinfo->ver >= 10 && rc.write.coarse;
 
          const char *subtype_name = gen_rt_write_subtype_to_string(devinfo, subtype);
          if (subtype_name)
@@ -1984,7 +1984,7 @@ private:
 
       const char *op_name = NULL;
       switch (msg_type) {
-      case GEN_RT_BTD_MESSAGE_SPAWN: op_name = "spawn"; break;
+      case GEN_RT_BTD_SPAWN_MSG: op_name = "spawn"; break;
       }
       if (!op_name) {
          unknown();

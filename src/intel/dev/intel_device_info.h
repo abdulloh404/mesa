@@ -266,6 +266,14 @@ intel_device_info_max_sbids(const struct intel_device_info *devinfo)
    return devinfo->ver >= 30 ? 32 : 16;
 }
 
+static inline unsigned
+intel_device_info_max_gathers(const struct intel_device_info *devinfo)
+{
+   return devinfo->ver >= 35 ? 64 :
+          devinfo->ver >= 30 ? 32 :
+                               0;
+}
+
 void
 intel_device_info_update_topology(struct intel_device_info *devinfo,
                                   uint32_t max_slices,

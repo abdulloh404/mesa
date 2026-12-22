@@ -228,7 +228,7 @@ jay_calculate_register_demands(jay_function *func)
 
       jay_foreach_inst_in_block(block, I) {
          /* Make destinations live */
-         jay_foreach_dst(I, d) {
+         jay_foreach_ssa_dst(I, d) {
             demands[d.file] += jay_num_regs(d);
          }
 

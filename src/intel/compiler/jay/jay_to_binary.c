@@ -639,13 +639,6 @@ emit(struct jay_codegen *jc,
    }
 
    case JAY_OPCODE_SEND: {
-      assert(
-         (jay_is_null(I->src[1]) ||
-          jay_is_imm(I->src[1]) ||
-          I->src[1].file == J_ADDRESS) &&
-         "if ex_desc is not null or immediate, it must be an address register");
-
-      gen_operand ex_desc = to_gen_operand(s, I, 1);
       if (I->src[2].file == GATHER) {
          gen->src[0] = gen_retype(to_gen_operand(s, I, 2), GEN_TYPE_UD);
          gen->src[1] = gen_null();
@@ -654,25 +647,39 @@ emit(struct jay_codegen *jc,
          gen->src[1] = gen_retype(to_gen_operand(s, I, 4), GEN_TYPE_UD);
       }
 
-      gen->opcode = jay_send_check_tdr(I) ? GEN_OP_SENDC : GEN_OP_SEND;
       gen->send.eot = jay_send_eot(I);
       gen->send.sfid = (gen_sfid) jay_send_sfid(I);
-      gen->send.ex_bso = jay_send_bindless(I);
       gen->dst.type = GEN_TYPE_UD;
 
-      if (jay_is_imm(I->src[0]))
-         gen->send.desc_imm = jay_as_uint(I->src[0]);
-      else
-         gen->send.desc_is_reg = true;
-
-      if (ex_desc.file == GEN_IMM) {
-         gen->send.ex_desc_imm = ex_desc.imm;
+      if (s->use_efficient_64bit) {
+         assert(jay_send_bindless(I));
+         gen->opcode = jay_send_check_tdr(I) ? GEN_OP_SENDGC : GEN_OP_SENDG;
+         gen->send.combined_desc = jay_send_msg_desc_imm(I);
+         gen->send.indirect_desc[0] = to_gen_operand(s, I, 0);
+         gen->send.indirect_desc[1] = to_gen_operand(s, I, 1);
+         gen->send.src0_len = jay_send_mlen_0(I);
+         gen->send.src1_len = jay_send_mlen_1(I);
       } else {
-         uint32_t ex_imm = jay_send_ex_desc_imm(I);
-         gen->send.ex_desc_is_reg = true;
-         gen->send.ex_desc_subnr = ex_desc.subnr;
-         gen->send.ex_desc_imm_extra = ex_imm & INTEL_MASK(31, 12);
-         gen->send.src1_len = gen_message_ex_desc_ex_mlen(jc->devinfo, ex_imm);
+         gen->send.ex_bso = jay_send_bindless(I);
+         gen->opcode = jay_send_check_tdr(I) ? GEN_OP_SENDC : GEN_OP_SEND;
+
+         if (jay_is_null(I->src[0])) {
+            gen->send.desc_imm = (uint32_t) jay_send_msg_desc_imm(I);
+         } else {
+            assert(I->src[0].file == J_ADDRESS && I->src[0].reg == 0);
+            gen->send.desc_is_reg = true;
+         }
+
+         if (jay_is_null(I->src[1])) {
+            gen->send.ex_desc_imm = jay_send_msg_desc_imm(I) >> 32;
+         } else {
+            assert(I->src[1].file == J_ADDRESS);
+            uint32_t ex_imm = (uint32_t) (jay_send_msg_desc_imm(I) >> 32);
+            gen->send.ex_desc_is_reg = true;
+            gen->send.ex_desc_subnr = to_gen_operand(s, I, 1).subnr;
+            gen->send.ex_desc_imm_extra = ex_imm & INTEL_MASK(31, 12);
+            gen->send.src1_len = gen_message_ex_desc_ex_mlen(jc->devinfo, ex_imm);
+         }
       }
 
       break;
@@ -996,6 +1003,7 @@ jay_to_binary(jay_shader *s,
       .raw_bytes = jc.output,
       .raw_bytes_size = max_code_size,
       .encoded_offsets = inst_offsets,
+      .use_efficient_64bit = s->use_efficient_64bit,
    };
 
    bool encoded = gen_encode(&enc_params);

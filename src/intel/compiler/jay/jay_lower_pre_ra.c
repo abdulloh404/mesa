@@ -29,7 +29,7 @@ lower_contiguous_sources(jay_builder *b, jay_inst *I)
    b->cursor = jay_before_inst(I);
    uint32_t seen[JAY_MAX_DEF_LENGTH], nr_seen = 0;
 
-   jay_foreach_src(I, s) {
+   jay_foreach_ssa_src(I, s) {
       if (jay_num_values(I->src[s]) > 1 || I->op == JAY_OPCODE_SEND) {
          bool duplicate_vector = false;
          for (unsigned i = 0; i < s; ++i) {
@@ -295,6 +295,9 @@ lower_repeated_phi_srcs(jay_function *f,
 static void
 lower_send_desc_address_registers(jay_builder *b, jay_inst *I)
 {
+   if (b->shader->use_efficient_64bit)
+      return;
+
    if (I->op != JAY_OPCODE_SEND)
       return;
 

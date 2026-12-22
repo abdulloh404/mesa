@@ -157,10 +157,9 @@ for n in ['brd', 'illegal', 'goto', 'join', 'if', 'else', 'endif', 'while',
 # Disables all lanes and jumps to the EOT unconditionally
 op('halt', 0, None, Props.NO_DEST, ['bool predicate_all'])
 
-# Sources: MsgDesc, ExMsgDesc, scalar or null, payload 0..n
+# Sources: IndMsgDesc0 or MsgDesc, IndMsgDesc1 or ExMsgDesc, scalar or null, payload 0..n
 op('send', 0, None, Props.SIDE_EFFECTS, [
-    'uint32_t desc_imm',
-    'uint32_t ex_desc_imm',
+    'uint64_t msg_desc_imm',
     'gen_sfid sfid',
     'bool eot',
     'bool check_tdr',
@@ -170,9 +169,11 @@ op('send', 0, None, Props.SIDE_EFFECTS, [
     'bool has_header',
     'enum jay_type type_0',
     'enum jay_type type_1',
+    'uint8_t mlen_0',
+    'uint8_t mlen_1',
     'uint8_t split',
     'uint8_t explicit_simd_width',
-    'bool pad[1]',
+    'bool pad[3]',
 ])
 
 # Used during RA to model the register cost for packing mlen/ex_mlen

@@ -302,6 +302,10 @@ enum ENUM_PACKED lsc_urb_addr_type_size {
    LSC_URB_ADDR_TYPE_SIZE_A64 = 1
 };
 
+enum ENUM_PACKED lsc_slm_addr_type_size {
+   LSC_SLM_ADDR_TYPE_SIZE_A32_A32_INDEX = 0,
+};
+
 /*
  * Specifies the type of the address payload item in a dataport message. The
  * address type specifies how the dataport message decodes the Extended
@@ -796,6 +800,9 @@ enum {
    GEN_MESSAGE_GATEWAY_SFID_BARRIER_MSG          = 4,
    GEN_MESSAGE_GATEWAY_SFID_UPDATE_GATEWAY_STATE = 5,
    GEN_MESSAGE_GATEWAY_SFID_MMIO_READ_WRITE      = 6,
+
+   /* desc[7] in Efficient64 mode */
+   GEN_GFX35_MESSAGE_GATEWAY_ACTIVE_THREADS_ONLY = 128,
 };
 
 enum gen_gateway_64bit_opcode {
@@ -810,11 +817,27 @@ enum {
    GEN_PIXEL_INTERPOLATOR_LOC_PER_SLOT_OFFSET = 3,
 };
 
-/* Bindless thread dispatch (gfx12.5+) message types (desc[17:14]). */
+/* Raytracing/bindless thread dispatch message type. */
 enum {
-   GEN_RT_BTD_MESSAGE_SPAWN  = 1,
+   GEN_RT_TRACE_RAY_MSG  = 0,
+   GEN_RT_BTD_SPAWN_MSG  = 1,
+   GEN_RT_BTD_LAUNCH_ODB = 2,
 };
 
+/* Raytracing/bindless thread dispatch message family (Xe3p/Efficient64)  */
+enum {
+   GEN_GFX35_TRACE_RAY_MSG = 0,
+   GEN_GFX35_BTD_SPAWN_MSG = 1,
+};
+
+/* Raytracing/bindless thread dispatch spawn types. */
+enum {
+   GEN_RT_BTD_SPAWN_NORMAL     = 0,
+   GEN_RT_BTD_SPAWN_DIVERGING  = 1,
+   GEN_RT_BTD_SPAWN_CONVERGING = 2,
+};
+
+/* Bindless thread dispatch message types (Xe3p/Efficient64) */
 enum {
    GFX35_BTD_MSG_NORMAL_BTD_SPAWN = 0,
    GFX35_BTD_MSG_STACK_ID_RELEASE = 1,
@@ -828,7 +851,7 @@ enum {
    GEN_RT_TRACE_RAY_CONTINUE  = 3,
 };
 
-/* Ray trace accelerator trace-ray control (Gfx35+) */
+/* Ray trace accelerator message types (Xe3p/Efficient64) */
 enum {
    GFX35_OP_TRACE_RAY_ASYNC      = 0,
    GFX35_OP_TRACE_RAY_SYNC       = 1,

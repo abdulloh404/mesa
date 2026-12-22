@@ -2488,6 +2488,8 @@ private:
 
          case GEN_OP_SEND:
          case GEN_OP_SENDC:
+         case GEN_OP_SENDG:
+         case GEN_OP_SENDGC:
             ERROR_IF(!is_null(inst->src[1]),
                      "SEND and SENDC with a scalar-register src0 require src1 to be null.");
             break;

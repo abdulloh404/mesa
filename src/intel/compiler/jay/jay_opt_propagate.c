@@ -373,10 +373,9 @@ propagate_backwards(jay_function *f)
       jay_def dst = flag ? I->cond_flag : I->dst;
 
       /* TODO: f64 sat propagation */
-      if (jay_num_values(dst) != 1)
+      if (!jay_is_ssa(dst) || jay_num_values(dst) != 1)
          continue;
 
-      assert(jay_is_ssa(dst));
       jay_inst *use = uses[jay_base_index(dst)];
       if (!use || BITSET_TEST(multiple, jay_base_index(dst)))
          continue;

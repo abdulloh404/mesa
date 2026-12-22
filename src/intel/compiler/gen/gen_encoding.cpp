@@ -276,6 +276,101 @@ gen_lsc_desc_encode(const struct intel_device_info *devinfo,
    return raw_desc;
 }
 
+gen_lsc_64bit_desc
+gen_lsc_64bit_desc_decode(const struct intel_device_info *devinfo,
+                          uint64_t raw_desc)
+{
+   assert(devinfo->ver >= 35);
+
+   gen_lsc_64bit_desc desc = {};
+   desc.op = (enum lsc_opcode)GET_BITS_64(raw_desc, 5, 0);
+
+   if (desc.op == LSC_OP_FENCE) {
+      desc.fence.flush_type = (enum lsc_flush_type)GET_BITS_64(raw_desc, 10, 8);
+      desc.fence.scope = (enum lsc_fence_scope)GET_BITS_64(raw_desc, 13, 11);
+      return desc;
+   }
+
+   assert(!lsc_opcode_is_2d_block(desc.op) && "TODO");
+
+   desc.data_size = (enum lsc_data_size)GET_BITS_64(raw_desc, 13, 11);
+   desc.addr_type = (enum lsc_addr_type_size)GET_BITS_64(raw_desc, 15, 14);
+   desc.cache_ctrl = GET_BITS_64(raw_desc, 19, 16);
+   desc.scale_offset = GET_BITS_64(raw_desc, 45, 44);
+
+   if (lsc_opcode_has_cmask(desc.op)) {
+      desc.cmask = (enum lsc_cmask)GET_BITS_64(raw_desc, 10, 7);
+      /* TODO: missing U, V and R offsets for TGM messages */
+   } else {
+      assert(!desc.transpose || lsc_opcode_has_transpose(desc.op));
+      desc.vect_size = (enum lsc_vect_size)GET_BITS_64(raw_desc, 9, 7);
+      desc.transpose = !!GET_BITS_64(raw_desc, 10, 10);
+   }
+
+   /*
+    * Stateful descriptor format        : BSpec 72045
+    * Stateless descriptor format       : BSpec 71885
+    * Stateful CMASK descriptor format  : BSpec 71882
+    * Stateless CMASK descriptor format : BSpec 71874
+    */
+   if (desc.addr_type != LSC_ADDR_TYPE_SIZE_STATEFUL_A32_INDEX) {
+      desc.flat.base_offset =
+         util_sign_extend(GET_BITS_64(raw_desc, 43, 22), 22);
+   } else {
+      desc.surface_state.surface_state_index =
+         GET_BITS_64(raw_desc, 26, 22);
+      desc.surface_state.base_offset =
+         util_sign_extend(GET_BITS_64(raw_desc, 43, 27), 17);
+   }
+
+   return desc;
+}
+
+uint64_t
+gen_lsc_64bit_desc_encode(const struct intel_device_info *devinfo,
+                          const gen_lsc_64bit_desc *desc)
+{
+   assert(devinfo->ver >= 35);
+   assert(!lsc_opcode_is_2d_block(desc->op) && "TODO");
+
+   uint64_t raw_desc = SET_BITS_64(desc->op, 5, 0);
+
+   if (desc->op == LSC_OP_FENCE) {
+      raw_desc |= SET_BITS_64(desc->fence.flush_type, 10, 8) |
+                  SET_BITS_64(desc->fence.scope, 13, 11);
+      return raw_desc;
+   }
+
+   raw_desc |= SET_BITS_64(desc->addr_type, 15, 14) |
+               SET_BITS_64(desc->data_size, 13, 11) |
+               SET_BITS_64(desc->cache_ctrl, 19, 16) |
+               SET_BITS_64(desc->scale_offset, 45, 44);
+
+   if (lsc_opcode_has_cmask(desc->op)) {
+      raw_desc |= SET_BITS_64(desc->cmask, 10, 7);
+      /* TODO: missing U, V and R offsets for TGM messages */
+   } else {
+      assert(!desc->transpose || lsc_opcode_has_transpose(desc->op));
+      raw_desc |= SET_BITS_64(desc->vect_size, 9, 7) |
+                  SET_BITS_64(desc->transpose, 10, 10);
+   }
+
+   /*
+    * Stateful descriptor format        : BSpec 72045
+    * Stateless descriptor format       : BSpec 71885
+    * Stateful CMASK descriptor format  : BSpec 71882
+    * Stateless CMASK descriptor format : BSpec 71874
+    */
+   if (desc->addr_type != LSC_ADDR_TYPE_SIZE_STATEFUL_A32_INDEX) {
+      raw_desc |= util_bitpack_sint(desc->flat.base_offset, 22, 43);
+   } else {
+      raw_desc |= SET_BITS_64(desc->surface_state.surface_state_index, 26, 22);
+      raw_desc |= util_bitpack_sint(desc->surface_state.base_offset, 27, 43);
+   }
+
+   return raw_desc;
+}
+
 gen_urb_desc
 gen_urb_desc_decode(const struct intel_device_info *devinfo, uint32_t raw_desc)
 {
@@ -299,6 +394,60 @@ gen_urb_desc_encode(const struct intel_device_info *devinfo,
           SET_BITS(desc->global_offset, 14, 4) |
           SET_BITS(desc->swizzle, 15, 15) |
           SET_BITS(desc->per_slot_offset, 17, 17);
+}
+
+gen_sampler_64bit_desc
+gen_sampler_64bit_desc_decode(const struct intel_device_info *devinfo,
+                              uint64_t raw_desc)
+{
+   gen_sampler_64bit_desc desc = {};
+
+   desc.msg_type = GET_BITS_64(raw_desc, 5, 0);
+   desc.enable_lsc_backing = GET_BITS_64(raw_desc, 6, 6);
+   desc.payload_hp = GET_BITS_64(raw_desc, 14, 14);
+   desc.return_hp = GET_BITS_64(raw_desc, 15, 15);
+   desc.trtt_null = GET_BITS_64(raw_desc, 20, 20);
+   desc.feedback_message = GET_BITS_64(raw_desc, 21, 21);
+   desc.surface_state_index = GET_BITS_64(raw_desc, 26, 22);
+   desc.sampler_state_index = GET_BITS_64(raw_desc, 29, 27);
+   desc.offsets[0] = util_sign_extend(GET_BITS_64(raw_desc, 41, 38), 4);
+   desc.offsets[1] = util_sign_extend(GET_BITS_64(raw_desc, 37, 34), 4);
+   desc.offsets[2] = util_sign_extend(GET_BITS_64(raw_desc, 33, 30), 4);
+
+   if (gen_sampler_message_is_gather4(desc.msg_type))
+      desc.gather_component = GET_BITS_64(raw_desc, 10, 9);
+   else
+      desc.write_channel_mask = GET_BITS_64(raw_desc, 10, 7);
+
+   return desc;
+}
+
+uint64_t
+gen_sampler_64bit_desc_encode(const struct intel_device_info *devinfo,
+                              const gen_sampler_64bit_desc *desc)
+{
+   /* Sampler doesn't support CacheMode overwrite Field MBZ */
+   unsigned cache_mode_load = 0;
+
+   uint64_t raw_desc = SET_BITS_64(desc->msg_type, 5, 0) |
+                       SET_BITS_64(desc->enable_lsc_backing, 6, 6) |
+                       SET_BITS_64(desc->payload_hp, 14, 14) |
+                       SET_BITS_64(desc->return_hp, 15, 15) |
+                       SET_BITS_64(cache_mode_load, 19, 16) |
+                       SET_BITS_64(desc->trtt_null, 20, 20) |
+                       SET_BITS_64(desc->feedback_message, 21, 21) |
+                       SET_BITS_64(desc->surface_state_index, 26, 22) |
+                       SET_BITS_64(desc->sampler_state_index, 29, 27) |
+                       util_bitpack_sint(desc->offsets[2], 30, 33) |
+                       util_bitpack_sint(desc->offsets[1], 34, 37) |
+                       util_bitpack_sint(desc->offsets[0], 38, 41);
+
+   if (gen_sampler_message_is_gather4(desc->msg_type))
+      raw_desc |= SET_BITS_64(desc->gather_component, 10, 9);
+   else
+      raw_desc |= SET_BITS_64(desc->write_channel_mask, 10, 7);
+
+   return raw_desc;
 }
 
 gen_sampler_desc
@@ -352,15 +501,55 @@ gen_hdc_desc_encode(const struct intel_device_info *devinfo,
           SET_BITS(desc->msg_type, 18, 14);
 }
 
+gen_render_64bit_desc
+gen_render_64bit_desc_decode(const struct intel_device_info *devinfo,
+                             uint64_t raw_desc)
+{
+   gen_render_64bit_desc desc = {};
+   desc.msg_type    = GET_BITS_64(raw_desc, 5, 0);
+   desc.components  = GET_BITS_64(raw_desc, 10, 7);
+   desc.last_write  = GET_BITS_64(raw_desc, 14, 14);
+   desc.null_rt     = GET_BITS_64(raw_desc, 21, 21);
+   desc.sample_mask = GET_BITS_64(raw_desc, 34, 34);
+   desc.src_depth   = GET_BITS_64(raw_desc, 35, 35);
+   desc.src_stencil = GET_BITS_64(raw_desc, 36, 36);
+   desc.src0_alpha  = GET_BITS_64(raw_desc, 37, 37);
+   return desc;
+}
+
+uint64_t
+gen_render_64bit_desc_encode(const struct intel_device_info *devinfo,
+                             const gen_render_64bit_desc *desc)
+{
+   /* Bspec 71862 (r74860) HSD 14023691226 */
+   assert(desc->components != 0);
+   return SET_BITS_64(desc->msg_type, 5, 0) |
+          SET_BITS_64(desc->components, 10, 7) |
+          SET_BITS_64(desc->last_write, 14, 14) |
+          SET_BITS_64(desc->null_rt, 21, 21) |
+          SET_BITS_64(desc->sample_mask, 34, 34) |
+          SET_BITS_64(desc->src_depth, 35, 35) |
+          SET_BITS_64(desc->src_stencil, 36, 36) |
+          SET_BITS_64(desc->src0_alpha, 37, 37);
+}
+
 gen_render_desc
 gen_render_desc_decode(const struct intel_device_info *devinfo,
                        uint32_t raw_desc)
 {
    gen_render_desc desc = {};
-   desc.bti          = GET_BITS(raw_desc, 7, 0);
-   desc.msg_ctrl     = GET_BITS(raw_desc, 13, 8);
-   desc.msg_type     = GET_BITS(raw_desc, 17, 14);
-   desc.coarse_write = GET_BITS(raw_desc, 18, 18);
+   desc.bti      = GET_BITS(raw_desc, 7, 0);
+   desc.msg_ctrl = GET_BITS(raw_desc, 11, 8);
+   desc.msg_type = GET_BITS(raw_desc, 17, 14);
+
+   if (desc.msg_type == GEN_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE) {
+      desc.write.last   = GET_BITS(raw_desc, 12, 12);
+      desc.write.coarse = GET_BITS(raw_desc, 18, 18);
+   } else {
+      assert(desc.msg_type == GEN_DATAPORT_RC_RENDER_TARGET_READ);
+      desc.read.per_sample = GET_BITS(raw_desc, 13, 13);
+   }
+
    return desc;
 }
 
@@ -368,10 +557,60 @@ uint32_t
 gen_render_desc_encode(const struct intel_device_info *devinfo,
                        const gen_render_desc *desc)
 {
-   return SET_BITS(desc->bti, 7, 0) |
-          SET_BITS(desc->msg_ctrl, 13, 8) |
-          SET_BITS(desc->msg_type, 17, 14) |
-          SET_BITS(desc->coarse_write, 18, 18);
+   uint32_t raw_desc = SET_BITS(desc->bti, 7, 0) |
+                       SET_BITS(desc->msg_ctrl, 11, 8) |
+                       SET_BITS(desc->msg_type, 17, 14);
+
+   if (desc->msg_type == GEN_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE) {
+      raw_desc |= SET_BITS(desc->write.last, 12, 12) |
+                  SET_BITS(desc->write.coarse, 18, 18);
+   } else {
+      assert(desc->msg_type == GEN_DATAPORT_RC_RENDER_TARGET_READ);
+      raw_desc |= SET_BITS(desc->read.per_sample, 13, 13);
+   }
+
+   return raw_desc;
+}
+
+gen_rt_64bit_desc
+gen_rt_64bit_desc_decode(const struct intel_device_info *devinfo,
+                         uint64_t raw_desc)
+{
+   gen_rt_64bit_desc desc = {};
+   desc.msg_type   = GET_BITS_64(raw_desc, 3, 0);
+   desc.msg_family = GET_BITS_64(raw_desc, 5, 4);
+   desc.spawn_type = GET_BITS_64(raw_desc, 13, 12);
+   return desc;
+}
+
+uint64_t
+gen_rt_64bit_desc_encode(const struct intel_device_info *devinfo,
+                         const gen_rt_64bit_desc *desc)
+{
+   return SET_BITS_64(desc->msg_type, 3, 0) |
+          SET_BITS_64(desc->msg_family, 5, 4) |
+          SET_BITS_64(desc->spawn_type, 13, 12);
+}
+
+gen_rt_desc
+gen_rt_desc_decode(const struct intel_device_info *devinfo,
+                   uint32_t raw_desc)
+{
+   gen_rt_desc desc = {};
+   desc.msg_type   = GET_BITS(raw_desc, 17, 14);
+   desc.spawn_type = GET_BITS(raw_desc, 13, 12);
+   desc.simd_mode  = GET_BITS(raw_desc, 8, 8) ? 16 : 8;
+   return desc;
+}
+
+uint32_t
+gen_rt_desc_encode(const struct intel_device_info *devinfo,
+                   const gen_rt_desc *desc)
+{
+   assert(desc->simd_mode == 8 || desc->simd_mode == 16);
+   return SET_BITS(desc->msg_type, 17, 14) |
+          SET_BITS(desc->spawn_type, 13, 12) |
+          SET_BITS(desc->simd_mode == 16, 8, 8);
 }
 
 static uint32_t
@@ -495,6 +734,48 @@ gen_lsc_ex_desc_imm_encode(const struct intel_device_info *devinfo,
    ASSERTED uint32_t addr = gen_lsc_ex_desc_encode(devinfo, op, ex_desc, &imm);
    assert(addr == 0);
    return imm;
+}
+
+gen_render_ex_desc
+gen_render_ex_desc_decode(const struct intel_device_info *devinfo,
+                          uint32_t raw_desc)
+{
+   gen_render_ex_desc desc = {};
+
+   if (devinfo->ver >= 11) {
+      desc.blend_bti   = GET_BITS(raw_desc, 23, 21);
+      desc.null_rt     = GET_BITS(raw_desc, 20, 20);
+      desc.src0_alpha  = GET_BITS(raw_desc, 15, 15);
+   }
+
+   if (devinfo->ver >= 20) {
+      desc.sample_mask = GET_BITS(raw_desc, 12, 12);
+      desc.src_depth   = GET_BITS(raw_desc, 13, 13);
+      desc.src_stencil = GET_BITS(raw_desc, 14, 14);
+   }
+
+   return desc;
+}
+
+uint32_t
+gen_render_ex_desc_encode(const struct intel_device_info *devinfo,
+                          const gen_render_ex_desc *desc)
+{
+   uint32_t raw_desc = 0;
+   
+   if (devinfo->ver >= 11) {
+      raw_desc |= SET_BITS(desc->blend_bti, 23, 21) |
+                  SET_BITS(desc->null_rt, 20, 20) |
+                  SET_BITS(desc->src0_alpha, 15, 15);
+   }
+
+   if (devinfo->ver >= 20) {
+      raw_desc |= SET_BITS(desc->sample_mask, 12, 12) |
+                  SET_BITS(desc->src_depth, 13, 13) |
+                  SET_BITS(desc->src_stencil, 14, 14);
+   }
+
+   return raw_desc;
 }
 
 /**
@@ -868,7 +1149,7 @@ struct gen_encoder {
          encode_direct_operand(E::SRC1_OPERAND, inst->src[1], skip_subnr);
 
          bool gather = false;
-         if constexpr (E::TYPE >= GEN_ENCODING_XE2 && E::TYPE < GEN_ENCODING_XE3P_64BIT) {
+         if constexpr (E::TYPE >= GEN_ENCODING_XE2) {
             gather = devinfo->ver >= 30 &&
                      inst->src[0].file == GEN_ARF &&
                      inst->src[0].nr == GEN_ARF_SCALAR;
@@ -894,8 +1175,10 @@ struct gen_encoder {
             assert(inst->opcode == GEN_OP_SENDG ||
                    inst->opcode == GEN_OP_SENDGC);
             set(E::SENDG_SRC0_LEN, inst->send.src0_len);
-            set(E::SEND_SRC1_LEN, inst->send.src1_len);
             set(E::SENDG_DST_REG_FILE, inst->dst.file == GEN_GRF ? 1 : 0);
+
+            if (!gather)
+               set(E::SEND_SRC1_LEN, inst->send.src1_len);
          } else {
             set(E::SEND_DESC_IS_REG,    inst->send.desc_is_reg);
             set(E::SEND_EX_DESC_IS_REG, inst->send.ex_desc_is_reg);
@@ -1586,7 +1869,7 @@ struct gen_decoder {
          }
 
          bool gather = false;
-         if constexpr (E::TYPE >= GEN_ENCODING_XE2 && E::TYPE < GEN_ENCODING_XE3P_64BIT) {
+         if constexpr (E::TYPE >= GEN_ENCODING_XE2) {
             gather = devinfo->ver >= 30 &&
                      inst->src[0].file == GEN_ARF &&
                      inst->src[0].nr == GEN_ARF_SCALAR;

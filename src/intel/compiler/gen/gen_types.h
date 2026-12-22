@@ -56,6 +56,45 @@ typedef struct gen_message_desc {
    bool header_present;
 } gen_message_desc;
 
+/* Xe3p/Efficient64 LSC descriptor */
+typedef struct gen_lsc_64bit_desc {
+   enum lsc_opcode op;
+
+   /* Common for all non-fence ops. */
+   union {
+      enum lsc_addr_type_size addr_type;
+      enum lsc_urb_addr_type_size urb_addr_type;
+      enum lsc_slm_addr_type_size slm_addr_type;
+   };
+   enum lsc_data_size data_size;
+   unsigned cache_ctrl;
+   unsigned scale_offset;
+
+   /* Non-CMask. */
+   enum lsc_vect_size vect_size;
+   bool transpose;
+
+   /* CMask only. */
+   enum lsc_cmask cmask;
+
+   union {
+      struct {
+         int base_offset;
+      } flat;
+
+      struct {
+         unsigned surface_state_index;
+         int base_offset;
+      } surface_state;
+
+      struct {
+         enum lsc_fence_scope scope;
+         enum lsc_flush_type flush_type;
+      } fence;
+   };
+} gen_lsc_64bit_desc;
+
+/* Gfx125-Xe3 LSC descriptor */
 typedef struct gen_lsc_desc {
    enum lsc_opcode op;
    enum lsc_addr_surface_type addr_type;
@@ -99,6 +138,27 @@ typedef struct gen_urb_desc {
    bool per_slot_offset;
 } gen_urb_desc;
 
+/* Sampler descriptor (Xe3p/Efficient64). */
+typedef struct gen_sampler_64bit_desc {
+   unsigned msg_type;
+   unsigned surface_state_index;
+   unsigned sampler_state_index;
+   signed offsets[3];
+   bool payload_hp;
+   bool return_hp;
+   bool trtt_null;
+   bool feedback_message;
+   bool enable_lsc_backing;
+
+   union {
+      /** Non-TG4 */
+      uint8_t write_channel_mask;
+
+      /** TG4 */
+      uint8_t gather_component;
+   };
+} gen_sampler_64bit_desc;
+
 /* Sampler descriptor (pre-LSC; Xe2+ sampler is not LSC).
  *
  *   desc[7:0]    bti
@@ -132,6 +192,18 @@ typedef struct gen_hdc_desc {
    unsigned msg_type;
 } gen_hdc_desc;
 
+/* Render-cache descriptor (Xe3p/Efficient64). */
+typedef struct gen_render_64bit_desc {
+   unsigned msg_type;
+   unsigned components;
+   bool last_write;
+   bool null_rt;
+   bool sample_mask;
+   bool src_depth;
+   bool src_stencil;
+   bool src0_alpha;
+} gen_render_64bit_desc;
+
 /* Render-cache descriptor (pre-LSC).
  *
  *   desc[7:0]    bti
@@ -143,8 +215,36 @@ typedef struct gen_render_desc {
    unsigned bti;
    unsigned msg_ctrl;
    unsigned msg_type;
-   bool coarse_write;
+
+   union {
+      struct {
+         bool last;
+         bool coarse;
+      } write;
+
+      struct {
+         bool per_sample;
+      } read;
+   };
 } gen_render_desc;
+
+/* Bindless thread dispatch and raytracing accelerator descriptor
+ * (Gfx125-Xe3)
+ */
+typedef struct gen_rt_desc {
+   unsigned msg_type;
+   unsigned spawn_type;
+   unsigned simd_mode;
+} gen_rt_desc;
+
+/* Bindless thread dispatch and raytracing accelerator descriptor
+ * (Xe3p/Efficient64).
+ */
+typedef struct gen_rt_64bit_desc {
+   unsigned msg_family;
+   unsigned msg_type;
+   unsigned spawn_type;
+} gen_rt_64bit_desc;
 
 /* LSC-specific surface bits of the extended descriptor.  The generic SEND
  * ex_mlen bits are handled separately.
@@ -183,6 +283,18 @@ typedef struct gen_lsc_ex_desc {
       } block2d;
    };
 } gen_lsc_ex_desc;
+
+/* Render cache write specific bits of the extended descriptor.  The generic
+ * SEND ex_mlen bits are handled separately.
+ */
+typedef struct gen_render_ex_desc {
+   unsigned blend_bti;
+   bool null_rt;
+   bool sample_mask;
+   bool src_depth;
+   bool src_stencil;
+   bool src0_alpha;
+} gen_render_ex_desc;
 
 typedef struct gen_inst {
    gen_opcode opcode;

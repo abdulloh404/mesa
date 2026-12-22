@@ -193,9 +193,7 @@ jay_send_src_latency(jay_shader *s, jay_inst *I)
    const struct jay_latency_table *lat = jay_get_latency_table(s->devinfo);
 
    /* ARB cycle + GRF read lengths */
-   return LAT(lat, send_arb) +
-          gen_message_desc_decode(s->devinfo, jay_send_desc_imm(I)).msg_length +
-          gen_message_ex_desc_ex_mlen(s->devinfo, jay_send_ex_desc_imm(I));
+   return LAT(lat, send_arb) + jay_send_mlen_0(I) + jay_send_mlen_1(I);
 }
 
 static bool
@@ -253,6 +251,21 @@ jay_occupancy(jay_shader *s, jay_inst *I)
    return LAT(lat, oc_others) * scale;
 }
 
+/**
+ * The scalar pipe is used exclusively to write single immediates into the
+ * scalar file using the MOV instruction, all other reads and writes are
+ * handled like regular ARF registers. See Bspec 56701.
+ */
+static inline bool
+inst_exec_pipe_is_scalar(const jay_inst *I)
+{
+   return I->uniform &&
+          ((I->op == JAY_OPCODE_MOV && I->src[0].file == J_IMM) ||
+           I->op == JAY_OPCODE_MOV_IMM64) &&
+          I->dst.file == GATHER &&
+          jay_type_size_B(I->type) == jay_num_regs(I->dst) * 2;
+}
+
 gen_pipe
 jay_inst_exec_pipe(const struct intel_device_info *devinfo, jay_inst *I)
 {
@@ -279,7 +292,7 @@ jay_inst_exec_pipe(const struct intel_device_info *devinfo, jay_inst *I)
    if (jay_type_is_any_float(I->type))
       return GEN_PIPE_FLOAT;
 
-   if (I->dst.file == GATHER)
+   if (inst_exec_pipe_is_scalar(I))
       return GEN_PIPE_SCALAR;
 
    return GEN_PIPE_INT;
@@ -306,7 +319,7 @@ jay_inferred_sync_pipe(const struct intel_device_info *devinfo,
        * platforms where they are unordered as they may not be allowed.
        */
       return devinfo->has_64bit_float ? GEN_PIPE_LONG : GEN_PIPE_NONE;
-   } else if (I->dst.file == GATHER) {
+   } else if (inst_exec_pipe_is_scalar(I)) {
       return GEN_PIPE_SCALAR;
    } else {
       return jay_type_is_any_float(type) ? GEN_PIPE_FLOAT : GEN_PIPE_INT;

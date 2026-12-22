@@ -36,7 +36,7 @@
 static void
 lower_dst(jay_function *f, jay_inst *I, uint32_t *remap, jay_def *def)
 {
-   if (!jay_is_null(*def)) {
+   if (!jay_is_null(*def) && jay_is_ssa(*def)) {
       jay_foreach_comp(*def, c) {
          remap[jay_channel(*def, c)] = f->ssa_alloc + (c << def->size);
       }

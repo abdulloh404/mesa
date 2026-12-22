@@ -90,7 +90,7 @@ jay_normalize_uflag(enum jay_file x)
 #define JAY_MAX_PHYS_GRF             (256)
 #define JAY_MAX_ACCUMS               (4)
 #define JAY_NR_POSTRA_LIVE           (JAY_MAX_ACCUMS + (JAY_MAX_PHYS_GRF * 2))
-#define JAY_MAX_GATHERS              (16)
+#define JAY_MAX_GATHERS              (32)
 #define JAY_NUM_UGPR                 (1024)
 #define JAY_REG_BITS                 (16)
 
@@ -745,6 +745,8 @@ jay_src_type(const jay_inst *I, unsigned s)
    }
 
    if (I->op == JAY_OPCODE_SEND) {
+      if (s < 2)
+         return jay_num_regs(I->src[s]) > 2 ? JAY_TYPE_U64 : JAY_TYPE_U32;
       if (s < 3)
          return JAY_TYPE_U32;
       else
@@ -1335,6 +1337,12 @@ jay_num_accums(jay_shader *shader)
    return total_grf / jay_grf_per_gpr(shader);
 }
 
+static inline unsigned
+jay_num_gathers(jay_shader *shader)
+{
+   return intel_device_info_max_gathers(shader->devinfo) / 2;
+}
+
 static inline enum jay_stride
 jay_def_stride(const jay_shader *shader, jay_def x)
 {
@@ -1641,8 +1649,12 @@ jay_first_predecessor(jay_block *block, enum jay_file file)
       for (jay_def d = (_d ? I->cond_flag : I->dst); !jay_is_null(d);          \
            d = jay_null())
 
-#define jay_foreach_dst_index(I, d, i)                                         \
+#define jay_foreach_ssa_dst(I, d)                                              \
    jay_foreach_dst(I, d)                                                       \
+      if (jay_is_ssa(d))
+
+#define jay_foreach_dst_index(I, d, i)                                         \
+   jay_foreach_ssa_dst(I, d)                                                   \
       jay_foreach_index(d, _c, i)
 
 /*

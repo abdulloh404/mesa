@@ -37,6 +37,10 @@ struct jay_compile_params {
    struct {
       const struct intel_vue_map *vue_map;
       const struct brw_mue_map *mue_map;
+
+      /* Efficient64 only */
+      void *rt_write_data;
+      intel_nir_rt_write_cb rt_write_cb;
    } fs;
 
    debug_archiver *archiver;

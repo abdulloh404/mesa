@@ -852,14 +852,46 @@ jay_emit_load_const(struct nir_to_jay_state *nj, nir_load_const_instr *lc)
 }
 
 static jay_def
+jay_resource_handle_64bit(jay_builder *b, nir_src *nsrc, unsigned *block)
+{
+   if (!nsrc) {
+      return jay_null();
+   }
+
+   nir_intrinsic_instr *rin = nir_src_as_intrinsic(*nsrc);
+
+   if (!rin || rin->intrinsic != nir_intrinsic_resource_intel) {
+      return nj_src(b, *nsrc);
+   }
+
+   if (block) {
+      *block = nir_intrinsic_resource_block_intel(rin);
+   }
+
+   return nj_src(b, rin->src[1]);
+}
+
+static jay_def
 jay_resource_handle(jay_builder *b,
                     nir_src *nsrc,
                     unsigned *bti_const,
                     bool *internal,
-                    bool *bindless)
+                    bool *bindless,
+                    unsigned *block)
 {
    if (!nsrc) {
       return jay_null();
+   }
+
+   if (b->shader->use_efficient_64bit) {
+      if (internal) {
+         *internal = false;
+      }
+      if (bindless) {
+         *bindless = true;
+      }
+
+      return jay_resource_handle_64bit(b, nsrc, block);
    }
 
    nir_intrinsic_instr *rin = nir_src_as_intrinsic(*nsrc);
@@ -946,12 +978,25 @@ emit_lsc_fence(struct nir_to_jay_state *nj,
       nj->s->info.cs.uses_fence = true;
    }
 
-   jay_def notif = jay_alloc_def(&nj->bld, UGPR, 32, jay_ugpr_per_grf(nj->s));
-   bool legacy = nj->s->devinfo->ver < 20 && sfid == GEN_SFID_URB;
-   uint32_t desc =
-      legacy ? brw_urb_fence_desc(nj->s->devinfo) :
-               lsc_fence_msg_desc(nj->s->devinfo, fence_scope, flush_type,
-                                  false);
+   uint64_t desc;
+   jay_def notif;
+   bool legacy = false;
+
+   /* Bspec 57091 says 'the message signals completion by returning data'
+    * Bspec 63969 says '[dest] specifies the notification status register'
+    * Bspec 71917 says 'dest data payload is null'
+    */
+   if (nj->s->use_efficient_64bit) {
+      desc = lsc_fence_64bit_msg_desc(fence_scope, flush_type);
+      notif = jay_null();
+   } else if (nj->s->devinfo->ver >= 20 || sfid != GEN_SFID_URB) {
+      desc = lsc_fence_msg_desc(nj->s->devinfo, fence_scope, flush_type, false);
+      notif = jay_scalar(J_ARF, 32, GEN_ARF_NOTIFICATION_COUNT);
+   } else {
+      desc = brw_urb_fence_desc(nj->s->devinfo);
+      notif = jay_alloc_def(&nj->bld, UGPR, 32, jay_ugpr_per_grf(nj->s));
+      legacy = true;
+   }
 
    jay_SEND(&nj->bld, .sfid = sfid, .msg_desc = desc, .srcs = &nj->payload.u0,
             .header = legacy ? nj->payload.u0 : jay_null(),
@@ -1015,8 +1060,8 @@ jay_emit_signal_barrier(jay_builder *b, struct nir_to_jay_state *nj)
       jay_def a = jay_AND_u32(b, jay_extract(nj->payload.u0, 2), 0xff000000);
       jay_def shr = jay_SHR_u32(b, a, 8);
 
-      /* Set bit 8 for an active threads only barrier on Xe2 */
-      if (b->shader->devinfo->ver >= 20) {
+      /* Set bit 8 for an active threads only barrier on Xe2 and Xe3 */
+      if (b->shader->devinfo->ver >= 20 && !b->shader->use_efficient_64bit) {
          nj->signal_barrier = jay_ADD3_u32(b, a, shr, BITFIELD_BIT(8));
       } else {
          nj->signal_barrier = jay_ADD_u32(b, a, shr);
@@ -1029,9 +1074,16 @@ jay_emit_signal_barrier(jay_builder *b, struct nir_to_jay_state *nj)
    indices[2] = jay_index(nj->signal_barrier);
    jay_def zipped = jay_collect(b, UGPR, 32, indices, 3);
 
-   jay_SEND(b, .sfid = GEN_SFID_MESSAGE_GATEWAY,
-            .msg_desc = GEN_MESSAGE_GATEWAY_SFID_BARRIER_MSG, .srcs = &zipped,
-            .nr_srcs = 1, .type = JAY_TYPE_U32, .uniform = true);
+   uint64_t msg_desc = GEN_MESSAGE_GATEWAY_SFID_BARRIER_MSG;
+
+   if (b->shader->use_efficient_64bit) {
+      /* Set msg_desc bit for an active threads only barrier on Xe3p */
+      msg_desc |= GEN_GFX35_MESSAGE_GATEWAY_ACTIVE_THREADS_ONLY;
+   }
+
+   jay_SEND(b, .sfid = GEN_SFID_MESSAGE_GATEWAY, .msg_desc = msg_desc,
+            .srcs = &zipped, .nr_srcs = 1, .type = JAY_TYPE_U32,
+            .uniform = true);
 
    if (mesa_shader_stage_uses_workgroup(nj->s->stage)) {
       nj->s->info.wg.uses_barrier = true;
@@ -1107,27 +1159,17 @@ jay_emit_fb_write(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    jay_def depth = optional_src(b, intr->src[5]);
    jay_def stencil = optional_src(b, intr->src[6]);
 
-   int target = MAX2(((signed) nir_intrinsic_target(intr)), 0);
-   const bool last = !nir_instr_next(&intr->instr);
-   const bool coarse = info->fs.coarse_pixel_dispatch;
-
-   /* Enable null_rt if the shader doesn't write any relevant output. */
-   const bool null_rt = info->fs.alpha_to_coverage == INTEL_NEVER &&
-                        !info->fs.uses_omask &&
-                        !(nj->nir->info.outputs_written &
-                          (BITFIELD64_BIT(FRAG_RESULT_DEPTH) |
-                           BITFIELD64_BIT(FRAG_RESULT_STENCIL))) &&
-                        ((signed) nir_intrinsic_target(intr) < 0);
-
    /* The hardware freaks out if we give it an omask without multisampling. */
    if (!info->fs.uses_omask) {
       omask = jay_null();
    }
 
    /* If our alpha happens to match src0_alpha, we can skip sending it,
-    * as the hardware will use our alpha in that case.
+    * as the hardware will use our alpha in that case. On Xe3p+, we have
+    * to send src0_alpha when alpha to coverage is enabled.
     */
-   if (scalars_equal(nir_scalar_resolved(intr->src[3].ssa, 0),
+   if ((devinfo->ver < 35 || info->fs.alpha_to_coverage == INTEL_NEVER) &&
+       scalars_equal(nir_scalar_resolved(intr->src[3].ssa, 0),
                      nir_scalar_resolved(intr->src[1].ssa, 3)))
       src0_alpha = jay_null();
 
@@ -1136,41 +1178,42 @@ jay_emit_fb_write(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       src0_alpha = jay_null();
    }
 
+   gen_render_desc desc = {
+      .bti = MAX2(((signed) nir_intrinsic_target(intr)), 0),
+      .msg_type = GEN_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE,
+      .write = {
+         .last = !nir_instr_next(&intr->instr),
+         .coarse = info->fs.coarse_pixel_dispatch,
+      },
+   };
+
+   gen_render_ex_desc ex_desc = {
+      .blend_bti = desc.bti,
+      .sample_mask = !jay_is_null(omask),
+      .src_depth = !jay_is_null(depth),
+      .src_stencil = !jay_is_null(stencil),
+      .src0_alpha = !jay_is_null(src0_alpha),
+   };
+
+   /* Enable null_rt if the shader doesn't write any relevant output. */
+   ex_desc.null_rt = info->fs.alpha_to_coverage == INTEL_NEVER &&
+                     !info->fs.uses_omask &&
+                     !(nj->nir->info.outputs_written &
+                       (BITFIELD64_BIT(FRAG_RESULT_DEPTH) |
+                        BITFIELD64_BIT(FRAG_RESULT_STENCIL))) &&
+                     ((signed) nir_intrinsic_target(intr) < 0);
+
    unsigned width = b->shader->dispatch_width;
 
-   unsigned op;
    if (!jay_is_null(dual_colour)) {
       width = devinfo->ver >= 20 ? 16 : 8;
-      op = width == 16 ?
-              XE2_DATAPORT_RENDER_TARGET_WRITE_SIMD16_DUAL_SOURCE :
-              BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_DUAL_SOURCE_SUBSPAN01;
+      desc.msg_ctrl = width == 16 ? GEN_XE2_RT_WRITE_SUBTYPE_SIMD16_DUALSRC :
+                                    GEN_RT_WRITE_SUBTYPE_SIMD8_DUALSRC_LOW;
    } else {
       width = MIN2(width, devinfo->ver >= 20 ? 32 : 16);
-
-      op = width == 32 ?
-              XE2_DATAPORT_RENDER_TARGET_WRITE_SIMD32_SINGLE_SOURCE :
-           width == 16 ?
-              BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD16_SINGLE_SOURCE :
-              BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_SINGLE_SOURCE_SUBSPAN01;
-   }
-
-   uint64_t desc = brw_fb_write_desc(devinfo, target, op, last, coarse);
-
-   uint64_t ex_desc = 0;
-   if (devinfo->ver >= 20) {
-      ex_desc = (target << 21) |
-                (null_rt ? (1 << 20) : 0) |
-                (jay_is_null(src0_alpha) ? 0 : (1 << 15)) |
-                (jay_is_null(stencil) ? 0 : (1 << 14)) |
-                (jay_is_null(depth) ? 0 : (1 << 13)) |
-                (jay_is_null(omask) ? 0 : (1 << 12));
-   } else if (devinfo->ver >= 11) {
-      /* Set the "Render Target Index" and "Src0 Alpha Present" fields
-       * in the extended message descriptor, in lieu of using a header.
-       */
-      ex_desc = (target << 12) |
-                (null_rt ? (1 << 20) : 0) |
-                (jay_is_null(src0_alpha) ? 0 : (1 << 15));
+      desc.msg_ctrl = width == 32 ? GEN_XE2_RT_WRITE_SUBTYPE_SIMD32 :
+                      width == 16 ? GEN_RT_WRITE_SUBTYPE_SIMD16 :
+                                    GEN_RT_WRITE_SUBTYPE_SIMD8;
    }
 
    assert((jay_is_null(src0_alpha) || jay_is_null(omask)) &&
@@ -1239,11 +1282,32 @@ jay_emit_fb_write(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
          srcs[len++] = jay_extract(packed, i);
    }
 
+   uint64_t msg_desc = 0;
+   jay_def ind_desc0 = jay_null();
+
+   if (b->shader->use_efficient_64bit) {
+      gen_render_64bit_desc desc64 =
+         gen_render_desc_to_64bit(devinfo, &desc, &ex_desc);
+
+      /* TODO: Efficient64 component mask support */
+      desc64.components = BITFIELD_MASK(4);
+
+      msg_desc |= gen_render_64bit_desc_encode(devinfo, &desc64);
+
+      if (!desc64.null_rt) {
+         ind_desc0 = emit_uniformize(nj, nj_src(b, intr->src[0]));
+      }
+   } else {
+      msg_desc |= gen_render_desc_encode(devinfo, &desc);
+      msg_desc |= ((uint64_t) gen_render_ex_desc_encode(devinfo, &ex_desc)
+                   << 32);
+   }
+
    jay_CHECK_TDR(b);
-   jay_SEND(b, .sfid = GEN_SFID_RENDER_CACHE,
-            .msg_desc = desc | (ex_desc << 32), .srcs = srcs, .nr_srcs = len,
-            .type = JAY_TYPE_U32, .eot = last, .split = pf == GPR ? split : -1,
-            .skip_helpers = true, .simd_width = width);
+   jay_SEND(b, .sfid = GEN_SFID_RENDER_CACHE, .msg_desc = msg_desc,
+            .srcs = srcs, .nr_srcs = len, .type = JAY_TYPE_U32,
+            .ind_desc0 = ind_desc0, .simd_width = width, .skip_helpers = true,
+            .eot = desc.write.last, .split = pf == GPR ? split : -1);
 }
 
 static void
@@ -1256,10 +1320,6 @@ jay_emit_fb_read(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    assert(nir_intrinsic_component(intr) == 0 && "todo: combine"); // TODO
    assert(brw_can_coherent_fb_fetch(devinfo) && "pre-Xe2");
    assert(devinfo->ver >= 9 && devinfo->ver < 20);
-
-   const nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
-   assert(sem.location >= FRAG_RESULT_DATA0);
-   const unsigned target = sem.location - FRAG_RESULT_DATA0;
 
    jay_def header = jay_alloc_def(b, UGPR, 32, 2 * jay_ugpr_per_grf(b->shader));
    jay_MOV(b, header, nj->payload.u0);
@@ -1281,14 +1341,24 @@ jay_emit_fb_read(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
     */
    chans[0] = jay_AND_u32(b, chans[0], ~INTEL_MASK(14, 11));
 
+   const nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
+   assert(sem.location >= FRAG_RESULT_DATA0);
+
    unsigned exec_size = MIN2(b->shader->dispatch_width, 16);
-   uint64_t desc = brw_fb_read_desc(devinfo, target, 0 /* msg_control */,
-                                    exec_size, info->fs.persample_dispatch);
-   uint64_t ex_desc = 0;
+
+   gen_render_desc desc = {
+      .bti = sem.location - FRAG_RESULT_DATA0,
+      .msg_type = GEN_DATAPORT_RC_RENDER_TARGET_READ,
+      .msg_ctrl = exec_size == 8,
+      .read = {
+         .per_sample = info->fs.persample_dispatch,
+      },
+   };
 
    jay_CHECK_TDR(b);
    jay_SEND(b, .sfid = GEN_SFID_RENDER_CACHE,
-            .msg_desc = desc | (ex_desc << 32), .dst = nj_def(b, &intr->def),
+            .msg_desc = gen_render_desc_encode(devinfo, &desc),
+            .dst = nj_def(b, &intr->def),
             .header = jay_collect_vectors(b, chans, ARRAY_SIZE(chans)),
             .type = JAY_TYPE_U32, .simd_width = exec_size);
 }
@@ -1427,8 +1497,10 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    unsigned bti_const = 0;
    bool internal = false;
    bool bindless = false;
+   unsigned block = 0;
    jay_def bti_indirect =
-      jay_resource_handle(b, bti ?: ubo, &bti_const, &internal, &bindless);
+      jay_resource_handle(b, bti ?: ubo, &bti_const, &internal, &bindless,
+                          b->shader->use_efficient_64bit ? &block : NULL);
    jay_def offset = nj_src(b, *offset_src);
    nir_def *ndata = data_src ? data_src->ssa : &intr->def;
    jay_def dst = has_dest ? nj_def(b, &intr->def) : jay_null();
@@ -1450,7 +1522,7 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       offset = jay_extract_range(offset, 0, nr);
    }
 
-   internal |= scratch;
+   internal |= scratch && !b->shader->use_efficient_64bit;
    enum lsc_addr_surface_type surf_type = internal     ? LSC_ADDR_SURFTYPE_SS :
                                           bindless     ? LSC_ADDR_SURFTYPE_BSS :
                                           (bti || ubo) ? LSC_ADDR_SURFTYPE_BTI :
@@ -1566,11 +1638,6 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       nr = brw_uniform_block_size(devinfo, nr);
    }
 
-   uint64_t desc =
-      lsc_msg_desc(devinfo, op, surf_type, addr_size,
-                   lsc_bits_to_data_size(ndata->bit_size),
-                   cmask ? BITFIELD_MASK(nr) : nr, transpose, cache);
-
    /* Unlike most SENDs, we may skip the destination of atomics. We do this here
     * instead of DCE so we don't need to fix up message descriptors later.
     */
@@ -1627,11 +1694,31 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       srcs[1] = jay_collect_two(b, data, data2);
    }
 
-   jay_def ex_desc = jay_null();
+   gen_lsc_desc desc = {
+      .op = op,
+      .addr_type = surf_type,
+      .addr_size = addr_size,
+      .data_size = lsc_bits_to_data_size(ndata->bit_size),
+      .cache_ctrl = cache,
+   };
+
+   gen_lsc_ex_desc ex_desc = {
+      .addr_type = surf_type,
+   };
+
+   if (cmask) {
+      desc.cmask = BITFIELD_MASK(nr);
+   } else {
+      desc.vect_size = lsc_vect_size(nr);
+      desc.transpose = transpose;
+   }
+
+   jay_def ind_desc0 = jay_null();
+
    if (scratch) {
       /* TODO: Once we have an address register RA, we should CSE these */
-      ex_desc = jay_alloc_def(b, UGPR, 32, 1);
-      jay_SHR(b, JAY_TYPE_U32, ex_desc, jay_scratch_surface(nj), 4);
+      ind_desc0 = jay_alloc_def(b, UGPR, 32, 1);
+      jay_SHR(b, JAY_TYPE_U32, ind_desc0, jay_scratch_surface(nj), 4);
 
       if (has_dest) {
          b->shader->fills++;
@@ -1639,58 +1726,64 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
          b->shader->spills++;
       }
    } else if (surf_type == LSC_ADDR_SURFTYPE_FLAT) {
-      const gen_lsc_ex_desc gen_ex_desc = {
-         .addr_type = surf_type,
-         .flat.base_offset = base_offset,
-      };
-      desc |=
-         ((uint64_t) gen_lsc_ex_desc_encode(devinfo, op, &gen_ex_desc, NULL)
-          << 32);
+      ex_desc.flat.base_offset = base_offset;
    } else if (jay_is_null(bti_indirect)) {
-      const gen_lsc_ex_desc gen_ex_desc = {
-         .addr_type = LSC_ADDR_SURFTYPE_BTI,
-         .bti = {
-            .index = bti_const,
-            .base_offset = base_offset,
-         },
-      };
-      desc |=
-         ((uint64_t) gen_lsc_ex_desc_encode(devinfo, op, &gen_ex_desc, NULL)
-          << 32);
-   } else if (!jay_is_null(bti_indirect)) {
+      assert(!b->shader->use_efficient_64bit);
+      ex_desc.bti.index = bti_const;
+      ex_desc.bti.base_offset = base_offset;
+   } else {
       /* Non-uniform bindless handles are expected to be lowered to waterfall
        * loops in NIR, but we can sometimes get here with GPR bti_indirect due
        * to application's creative use of Uniform decorations. Uniformize.
        */
-      ex_desc = emit_uniformize(nj, bti_indirect);
+      ind_desc0 = emit_uniformize(nj, bti_indirect);
 
       if (surf_type == LSC_ADDR_SURFTYPE_SS ||
           surf_type == LSC_ADDR_SURFTYPE_BSS) {
-         const gen_lsc_ex_desc gen_ex_desc = {
-            .addr_type = surf_type,
-            .surface_state = {
-               .base_offset = base_offset,
-            },
-         };
-         desc |=
-            ((uint64_t) gen_lsc_ex_desc_imm_encode(devinfo, op, &gen_ex_desc)
-            << 32);
+         ex_desc.surface_state.base_offset = base_offset;
+         ex_desc.surface_state.surface_state_index = block;
       } else {
          /* TODO: Move the SHL to NIR for CSE? */
+         assert(!b->shader->use_efficient_64bit);
          assert(surf_type == LSC_ADDR_SURFTYPE_BTI);
          assert(base_offset == 0);
-         ex_desc = jay_SHL_u32(b, emit_uniformize(nj, bti_indirect), 24);
+         ind_desc0 = jay_SHL_u32(b, emit_uniformize(nj, bti_indirect), 24);
       }
    }
 
+   uint64_t msg_desc = 0;
+
+   if (b->shader->use_efficient_64bit) {
+      /* With Efficient64, desc and ex_desc are merged into a single value */
+      gen_lsc_64bit_desc desc64 =
+         gen_lsc_desc_to_64bit(devinfo, sfid, &desc, &ex_desc);
+
+      msg_desc |= gen_lsc_64bit_desc_encode(devinfo, &desc64);
+   } else {
+      if (surf_type == LSC_ADDR_SURFTYPE_SS ||
+          surf_type == LSC_ADDR_SURFTYPE_BSS) {
+         /* Bindless, ex_desc uses both an address register and immediate */
+         msg_desc |=
+            ((uint64_t) gen_lsc_ex_desc_imm_encode(devinfo, op, &ex_desc)
+             << 32);
+      } else {
+         /* Non-bindless, ex_desc is a single operand */
+         msg_desc |=
+            ((uint64_t) gen_lsc_ex_desc_encode(devinfo, op, &ex_desc, NULL)
+             << 32);
+      }
+
+      msg_desc |= gen_lsc_desc_encode(devinfo, &desc);
+   }
+
    enum jay_type data_type = jay_type(JAY_TYPE_U, MAX2(ndata->bit_size, 32));
-   jay_SEND(b, .sfid = sfid, .msg_desc = desc, .srcs = srcs,
+   jay_SEND(b, .sfid = sfid, .msg_desc = msg_desc, .srcs = srcs,
             .nr_srcs = jay_is_null(data) ? 1 : 2, .dst = tmp, .type = data_type,
             .src_type = { offset_type, data_type }, .uniform = uniform,
             .pure = nir_intrinsic_can_reorder(intr),
             .bindless = surf_type == LSC_ADDR_SURFTYPE_BSS ||
                         surf_type == LSC_ADDR_SURFTYPE_SS,
-            .ex_desc = ex_desc, .skip_helpers = skip_helpers);
+            .ind_desc0 = ind_desc0, .skip_helpers = skip_helpers);
 
    if (has_dest && !jay_defs_equivalent(tmp, dst)) {
       unsigned src_stride = transpose ? 1 : jay_ugpr_per_grf(b->shader);
@@ -1751,8 +1844,8 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
    unsigned bti_const = 0;
    bool internal = false;
    bool bindless = false;
-   jay_def bti_indirect =
-      jay_resource_handle(b, bti ?: ubo, &bti_const, &internal, &bindless);
+   jay_def bti_indirect = jay_resource_handle(b, bti ?: ubo, &bti_const,
+                                              &internal, &bindless, NULL);
    jay_def offset = nj_src(b, *offset_src);
    nir_def *ndata = data_src ? data_src->ssa : &intr->def;
    jay_def dst = has_dest ? nj_def(b, &intr->def) : jay_null();
@@ -1922,7 +2015,7 @@ jay_emit_mem_access_hdc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
 
    enum jay_type data_type = jay_type(JAY_TYPE_U, MAX2(ndata->bit_size, 32));
    jay_SEND(b, .sfid = sfid, .msg_desc = desc, .desc = desc_indirect,
-            .ex_desc = ex_desc_indirect, .srcs = srcs,
+            .ind_desc0 = ex_desc_indirect, .srcs = srcs,
             .nr_srcs = jay_is_null(data) ? 1 : 2, .dst = tmp, .type = data_type,
             .src_type = { offset_type, data_type }, .uniform = uniform,
             .pure = nir_intrinsic_can_reorder(intr),
@@ -2039,93 +2132,6 @@ jay_emit_barycentric(struct nir_to_jay_state *nj,
    jay_copy(&nj->bld, nj_def(&nj->bld, &intr->def), nj->payload.fs.bary[mode]);
 }
 
-static uint32_t
-build_rt_header_and_srcs(struct nir_to_jay_state *nj,
-                         nir_intrinsic_instr *instr,
-                         jay_def *srcs,
-                         uint32_t *split_len)
-{
-   jay_shader *s = nj->s;
-   jay_builder *b = &nj->bld;
-   unsigned width = MIN2(s->dispatch_width, 16);
-   uint32_t len = 0;
-   bool synchronous = false;
-
-   /*
-    * TODO: Look into efficient RA implications for moving all zeros
-    */
-   unsigned length = jay_ugpr_per_grf(nj->s);
-   jay_def ugprs[JAY_MAX_DEF_LENGTH] = {};
-   for (unsigned i = 0; i < length; ++i) {
-      ugprs[i] = jay_MOV_u32(b, 0);
-   }
-
-   if (instr->intrinsic == nir_intrinsic_trace_ray_intel ||
-       instr->intrinsic == nir_intrinsic_btd_spawn_intel) {
-      synchronous = instr->intrinsic == nir_intrinsic_trace_ray_intel ?
-                       nir_intrinsic_synchronous(instr) :
-                       false;
-      jay_def globals = nj_src(b, instr->src[0]);
-      assert(globals.file == UGPR);
-      ugprs[0] = jay_extract(globals, 0);
-      ugprs[1] = jay_extract(globals, 1);
-
-      if (synchronous) {
-         ugprs[4] = jay_MOV_u32(b, (unsigned) synchronous);
-      }
-   } else if (instr->intrinsic == nir_intrinsic_btd_retire_intel) {
-      /* The bottom bit is the Stack ID release bit */
-      ugprs[0] = jay_MOV_u32(b, 1);
-      ugprs[1] = jay_MOV_u32(b, 0);
-   }
-
-   /* Header */
-   srcs[len++] = jay_collect_vectors(b, ugprs, length);
-
-   if (instr->intrinsic == nir_intrinsic_trace_ray_intel) {
-      jay_def payload = jay_as_gpr(b, nj_src(b, instr->src[1]));
-      srcs[len++] = payload;
-   } else if (instr->intrinsic == nir_intrinsic_btd_retire_intel ||
-              instr->intrinsic == nir_intrinsic_btd_spawn_intel) {
-      /* Bitgroup 1 - stackIDs, for SIMD16, we need 8 Dwords, each will contain
-       * 16-bit stackID.
-       */
-      jay_def packed_stacks = jay_alloc_def(b, UGPR, 32, width / 2);
-      jay_def stack_id_packed = jay_extract_range(nj->payload.u1, 0, width / 2);
-      jay_MOV(b, packed_stacks, stack_id_packed)->type = JAY_TYPE_U16;
-
-      jay_def stacks[JAY_MAX_DEF_LENGTH] = {};
-      for (unsigned i = 0; i < jay_num_values(packed_stacks); i++) {
-         stacks[i] = jay_extract(packed_stacks, i);
-      }
-
-      jay_def stack_ids =
-         jay_collect_vectors(b, stacks, jay_ugpr_per_grf(nj->s));
-      srcs[len++] = stack_ids;
-
-      if (instr->intrinsic == nir_intrinsic_btd_retire_intel) {
-         jay_def btd_record_ugprs[JAY_MAX_DEF_LENGTH] = {};
-         unsigned length = jay_ugpr_per_grf(nj->s);
-         /* Things complain if we don't provide one for RETIRE. However, it
-          * shouldn't ever actually get used so fill it with zero.
-          */
-         btd_record_ugprs[0] = jay_MOV_u32(b, 0);
-         jay_def btd_record = jay_collect_vectors(b, btd_record_ugprs, length);
-
-         srcs[len++] = btd_record;
-         srcs[len++] = btd_record;
-      } else if (instr->intrinsic == nir_intrinsic_btd_spawn_intel) {
-         assert(split_len != NULL);
-         *split_len = len;
-
-         /* Bitgroup 2-3: shader record identifier, 64-bit per lane. */
-         srcs[len++] = jay_as_gpr(b, nj_src(b, instr->src[1]));
-      }
-   }
-
-   return len;
-}
-
 static bool
 jay_shader_stage_uses_btd(jay_shader *s)
 {
@@ -2135,73 +2141,193 @@ jay_shader_stage_uses_btd(jay_shader *s)
 }
 
 static void
-jay_emit_btd_ops(struct nir_to_jay_state *nj, nir_intrinsic_instr *instr)
+jay_emit_btd_spawn(struct nir_to_jay_state *nj, nir_intrinsic_instr *instr)
 {
    jay_shader *s = nj->s;
-   const bool synchronous = instr->intrinsic == nir_intrinsic_trace_ray_intel ?
-                               nir_intrinsic_synchronous(instr) :
-                               false;
+   jay_builder *b = &nj->bld;
 
-   unsigned width = MIN2(s->dispatch_width, 16);
-   assert(width <= 16 || synchronous);
-
-   uint32_t desc = 0;
-   uint32_t split_len = 0;
+   jay_def globals = jay_null();
+   jay_def ind_desc0 = jay_null();
    jay_def srcs[JAY_MAX_SRCS] = {};
-   uint32_t nr_srcs = build_rt_header_and_srcs(nj, instr, srcs, &split_len);
+   unsigned nr_srcs = 0;
+   unsigned split_nr = 0;
 
-   /* Bspec 57508, 47937: Structure_SIMD16TraceRayMessage:: RayQuery Enable
+   /* TODO: Native SIMD32 support on Xe3p */
+   unsigned width = MIN2(s->dispatch_width, 16);
+
+   /* TODO: Does Efficient64 retire also use the globals pointer? */
+   if (instr->intrinsic != nir_intrinsic_btd_retire_intel) {
+      globals = nj_src(b, instr->src[0]);
+      assert(globals.file == UGPR);
+   }
+
+   if (s->use_efficient_64bit) {
+      ind_desc0 = globals;
+   } else {
+      /*
+       * TODO: Look into efficient RA implementations for moving all zeros
+       */
+      unsigned length = jay_ugpr_per_grf(nj->s);
+      jay_def ugprs[JAY_MAX_DEF_LENGTH] = {};
+      for (unsigned i = 0; i < length; ++i) {
+         ugprs[i] = jay_MOV_u32(b, 0);
+      }
+
+      if (instr->intrinsic != nir_intrinsic_btd_retire_intel) {
+         assert(!jay_is_null(globals));
+         ugprs[0] = jay_extract(globals, 0);
+         ugprs[1] = jay_extract(globals, 1);
+      } else {
+         /* The bottom bit is the Stack ID release bit */
+         ugprs[0] = jay_MOV_u32(b, 1);
+      }
+
+      srcs[nr_srcs++] = jay_collect_vectors(b, ugprs, length);
+   }
+
+   /* Bitgroup 1 - stackIDs, for SIMD16, we need 8 Dwords, each will contain
+    * 16-bit stackID.
+    */
+   assert(jay_shader_stage_uses_btd(s));
+   jay_def packed_stacks = jay_alloc_def(b, UGPR, 32, width / 2);
+   jay_def stack_id_packed = jay_extract_range(nj->payload.u1, 0, width / 2);
+   jay_MOV(b, packed_stacks, stack_id_packed)->type = JAY_TYPE_U16;
+   srcs[nr_srcs++] = packed_stacks;
+
+   if (instr->intrinsic != nir_intrinsic_btd_retire_intel) {
+      /* Bitgroup 2-3 - Shader record identifiers */
+      split_nr = nr_srcs;
+      srcs[nr_srcs++] = jay_as_gpr(b, nj_src(b, instr->src[1]));
+   } else if (!s->use_efficient_64bit) {
+      /* Old hardware hangs unless we feed it a full payload of garbage */
+      split_nr = nr_srcs;
+      srcs[nr_srcs] = jay_alloc_def(b, GPR, 32, 2);
+      jay_UNDEF(b, JAY_TYPE_U32, jay_extract(srcs[nr_srcs], 0));
+      jay_UNDEF(b, JAY_TYPE_U32, jay_extract(srcs[nr_srcs], 1));
+      nr_srcs++;
+   }
+
+   gen_rt_desc desc = {
+      .msg_type = GEN_RT_BTD_SPAWN_MSG,
+      .spawn_type = GEN_RT_BTD_SPAWN_NORMAL,
+      .simd_mode = width,
+   };
+
+   uint64_t msg_desc = 0;
+
+   if (s->use_efficient_64bit) {
+      gen_rt_64bit_desc desc64 =
+         gen_rt_desc_to_64bit(s->devinfo, &desc);
+
+      desc64.msg_type = instr->intrinsic == nir_intrinsic_btd_retire_intel ?
+                           GFX35_BTD_MSG_STACK_ID_RELEASE :
+                           GFX35_BTD_MSG_NORMAL_BTD_SPAWN;
+
+      msg_desc |= gen_rt_64bit_desc_encode(s->devinfo, &desc64);
+   } else {
+      msg_desc |= gen_rt_desc_encode(s->devinfo, &desc);
+   }
+
+   /* Set TYPE_U64 so that last two bitgroups (2-3) are interpreted as
+    * expected, which is lower 8 channels of U64 of shader record identifier
+    * and then next register with upper 8-channels.
+    */
+   jay_SEND(&nj->bld, .sfid = GEN_SFID_BINDLESS_THREAD_DISPATCH,
+            .msg_desc = msg_desc, .type = JAY_TYPE_U64, .ind_desc0 = ind_desc0,
+            .srcs = srcs, .nr_srcs = nr_srcs, .split = split_nr);
+}
+
+static void
+jay_emit_trace_ray(struct nir_to_jay_state *nj, nir_intrinsic_instr *instr)
+{
+   jay_shader *s = nj->s;
+   jay_builder *b = &nj->bld;
+
+   jay_def globals = nj_src(b, instr->src[0]);
+   assert(globals.file == UGPR);
+
+   jay_def ind_desc0 = jay_null();
+   jay_def srcs[JAY_MAX_SRCS] = {};
+   unsigned nr_srcs = 0;
+   unsigned width = MIN2(s->dispatch_width, s->devinfo->ver >= 35 ? 32 : 16);
+   bool synchronous = nir_intrinsic_synchronous(instr);
+
+   if (s->use_efficient_64bit) {
+      ind_desc0 = globals;
+   } else {
+      /*
+       * TODO: Look into efficient RA implementations for moving all zeros
+       */
+      unsigned length = jay_ugpr_per_grf(nj->s);
+      jay_def ugprs[JAY_MAX_DEF_LENGTH] = {};
+      for (unsigned i = 0; i < length; ++i) {
+         ugprs[i] = jay_MOV_u32(b, 0);
+      }
+
+      ugprs[0] = jay_extract(globals, 0);
+      ugprs[1] = jay_extract(globals, 1);
+
+      if (synchronous) {
+         ugprs[4] = jay_MOV_u32(b, 1);
+      }
+
+      srcs[nr_srcs++] = jay_collect_vectors(b, ugprs, length);
+   }
+
+   /* Pre-packed stack ids */
+   srcs[nr_srcs++] = jay_as_gpr(b, nj_src(b, instr->src[1]));
+
+   gen_rt_desc desc = {
+      .msg_type = GEN_RT_TRACE_RAY_MSG,
+      .spawn_type = GEN_RT_BTD_SPAWN_NORMAL,
+      .simd_mode = width,
+   };
+
+   uint64_t msg_desc = 0;
+
+   if (s->use_efficient_64bit) {
+      gen_rt_64bit_desc desc64 =
+         gen_rt_desc_to_64bit(s->devinfo, &desc);
+
+      desc64.msg_type = synchronous ? GFX35_OP_TRACE_RAY_SYNC :
+                                      GFX35_OP_TRACE_RAY_ASYNC;
+
+      msg_desc |= gen_rt_64bit_desc_encode(s->devinfo, &desc64);
+   } else {
+      msg_desc |= gen_rt_desc_encode(s->devinfo, &desc);
+   }
+
+   /* Bspec 57508, 47937: Structure_SIMD16TraceRayMessage::RayQuery Enable
     *
-    *    "When this bit is set in the header, Trace Ray Message behaves like
-    *    a Ray Query. This message requires a write-back message indicating
+    *    "When this bit is set in the header, Trace Ray Message behaves like a
+    *    Ray Query. This message requires a write-back message indicating
     *    RayQuery for all valid Rays (SIMD lanes) have completed."
     *
     * Note that writeback ignores channel masking, so we need a UGPR vector
     * destination for correctness with divergent control flow.
     */
-   jay_def notif = synchronous ?
-                      jay_alloc_def(&nj->bld, UGPR, 32, jay_ugpr_per_gpr(s)) :
-                      jay_null();
+   jay_def dst =
+      synchronous ? jay_alloc_def(&nj->bld, UGPR, 32, jay_ugpr_per_gpr(s)) :
+                    jay_null();
 
-   switch (instr->intrinsic) {
-   case nir_intrinsic_trace_ray_intel: {
-      desc = brw_rt_trace_ray_desc(s->devinfo, width);
+   /* Gfx35 changes message return format from u32 to u16 to enable SIMD32. */
+   enum jay_type type = s->devinfo->ver >= 32 ? JAY_TYPE_U16 : JAY_TYPE_U32;
 
-      /* Gfx35 changes the message return format from u32 to u16 to allow SIMD32 */
-      enum jay_type dst_type = s->devinfo->ver < 35 ? JAY_TYPE_U32 : JAY_TYPE_U16;
-      jay_SEND(&nj->bld, .sfid = GEN_SFID_RAY_TRACE_ACCELERATOR,
-               .msg_desc = desc, .type = dst_type,
-               .src_type = { JAY_TYPE_U32, JAY_TYPE_U32 }, .srcs = srcs,
-               .nr_srcs = nr_srcs, .dst = notif, .simd_width = width);
-      break;
-   }
+   jay_SEND(&nj->bld, .sfid = GEN_SFID_RAY_TRACE_ACCELERATOR,
+            .msg_desc = msg_desc, .ind_desc0 = ind_desc0, .type = type,
+            .srcs = srcs, .nr_srcs = nr_srcs, .dst = dst, .simd_width = width,
+            .src_type = { JAY_TYPE_U32, JAY_TYPE_U32 });
 
-   case nir_intrinsic_btd_retire_intel:
-   case nir_intrinsic_btd_spawn_intel:
-      assert(jay_shader_stage_uses_btd(s));
-      desc = brw_btd_spawn_desc(s->devinfo, width, GEN_RT_BTD_MESSAGE_SPAWN);
-
-      /* Set TYPE_U64 so that last two bitgroups (2-3) are interpreted as
-       * expected, which is lower 8 channels of U64 of shader record identifier
-       * and then next register with upper 8-channels.
-       */
-      jay_SEND(&nj->bld, .sfid = GEN_SFID_BINDLESS_THREAD_DISPATCH,
-               .msg_desc = desc, .type = JAY_TYPE_U64, .srcs = srcs,
-               .nr_srcs = nr_srcs, .dst = notif, .split = split_len);
-      break;
-   default:
-      UNREACHABLE("Unknown intrinsic");
-   }
-
-   /* There is no implicit ordering between messages to the dataport and the
-    * raytracing accelerator. We need to manually wait on the SBIDs of ray
-    * queries first before the shader can load the result using the dataport.
-    */
    if (synchronous) {
-      assert(instr->intrinsic == nir_intrinsic_trace_ray_intel);
+      /* There is no implicit ordering between messages to the dataport and the
+       * raytracing accelerator. We need to manually wait on the SBIDs of ray
+       * queries first before the shader can load the result using the dataport.
+       */
       jay_SCHEDULE_BARRIER(&nj->bld);
+
+      /* Unpack the return payload, if any */
       unsigned bits = instr->def.bit_size;
-      jay_def src = jay_extract_range(notif, 0, s->dispatch_width * bits / 32);
+      jay_def src = jay_extract_range(dst, 0, s->dispatch_width * bits / 32);
       jay_MOV(&nj->bld, nj_def(&nj->bld, &instr->def), src)->type =
          jay_type(JAY_TYPE_U, bits);
    }
@@ -3123,10 +3249,13 @@ jay_emit_intrinsic(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       jay_MOV(b, dst, jay_scalar(J_ARF, 32, GEN_ARF_STATE));
       break;
 
-   case nir_intrinsic_trace_ray_intel:
    case nir_intrinsic_btd_retire_intel:
    case nir_intrinsic_btd_spawn_intel:
-      jay_emit_btd_ops(nj, intr);
+      jay_emit_btd_spawn(nj, intr);
+      break;
+
+   case nir_intrinsic_trace_ray_intel:
+      jay_emit_trace_ray(nj, intr);
       break;
 
    case nir_intrinsic_load_btd_stack_id_intel: {
@@ -3240,47 +3369,52 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    unsigned payload_type_bit_size = 0;
    bool surface_bindless = false;
    bool sampler_bindless = false;
-   jay_def surface, sampler, packed_offsets = jay_null();
+   jay_def surface = jay_null(), sampler = jay_null();
+   jay_def packed_offsets = jay_null();
    jay_def payload[JAY_MAX_SAMPLER_MESSAGE_SIZE];
    int i;
    if ((i = nir_tex_instr_src_index(tex, nir_tex_src_texture_handle)) >= 0) {
       unsigned x;
-      surface =
-         jay_resource_handle(b, &tex->src[i].src, &x, NULL, &surface_bindless);
+      surface = jay_resource_handle(b, &tex->src[i].src, &x, NULL,
+                                    &surface_bindless, NULL);
       if (jay_is_null(surface))
          surface = jay_imm(x);
-      assert(tex->texture_index == 0);
+      assert(tex->texture_index == 0 || b->shader->use_efficient_64bit);
    } else if ((i = nir_tex_instr_src_index(tex, nir_tex_src_texture_offset)) >=
               0) {
       unsigned x;
-      surface =
-         jay_resource_handle(b, &tex->src[i].src, &x, NULL, &surface_bindless);
+      surface = jay_resource_handle(b, &tex->src[i].src, &x, NULL,
+                                    &surface_bindless, NULL);
       if (jay_is_null(surface))
-         surface = jay_imm(x + tex->texture_index);
-      else if (tex->texture_index)
-         surface = jay_ADD_u32(b, surface, tex->texture_index);
+         surface = jay_imm(x);
+      assert(tex->texture_index == 0 || b->shader->use_efficient_64bit);
+      assert(surface_bindless || !b->shader->use_efficient_64bit);
    } else {
+      assert(!b->shader->use_efficient_64bit);
       surface = jay_imm(tex->texture_index);
    }
 
    if ((i = nir_tex_instr_src_index(tex, nir_tex_src_sampler_handle)) >= 0) {
       unsigned x;
-      sampler =
-         jay_resource_handle(b, &tex->src[i].src, &x, NULL, &sampler_bindless);
+      sampler = jay_resource_handle(b, &tex->src[i].src, &x, NULL,
+                                    &sampler_bindless, NULL);
       if (jay_is_null(sampler))
          sampler = jay_imm(x);
-      assert(tex->sampler_index == 0);
+      assert(tex->sampler_index == 0 || b->shader->use_efficient_64bit);
+      assert(sampler_bindless || !b->shader->use_efficient_64bit);
    } else if ((i = nir_tex_instr_src_index(tex, nir_tex_src_sampler_offset)) >=
               0) {
       unsigned x;
-      sampler =
-         jay_resource_handle(b, &tex->src[i].src, &x, NULL, &sampler_bindless);
+      sampler = jay_resource_handle(b, &tex->src[i].src, &x, NULL,
+                                    &sampler_bindless, NULL);
       if (jay_is_null(sampler))
-         sampler = jay_imm(x + tex->sampler_index);
-      else if (tex->sampler_index)
-         sampler = jay_ADD_u32(b, sampler, tex->sampler_index);
-   } else {
+         sampler = jay_imm(x);
+      assert(tex->sampler_index == 0 || b->shader->use_efficient_64bit);
+      assert(sampler_bindless || !b->shader->use_efficient_64bit);
+   } else if (!b->shader->use_efficient_64bit) {
       sampler = jay_imm(tex->sampler_index);
+   } else {
+      sampler_bindless = true;
    }
 
    surface = emit_uniformize(nj, surface);
@@ -3481,12 +3615,13 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    bool residency = tex->is_sparse;
    unsigned null_mask_component = 0;
 
-   const bool needs_header = sampler_needs_header(op, tex->op, nj->devinfo) ||
-                             has_const_offsets ||
-                             !jay_is_null(packed_offsets) ||
-                             sampler_bindless ||
-                             is_high_sampler ||
-                             residency;
+   const bool needs_header = !b->shader->use_efficient_64bit &&
+                             (sampler_needs_header(op, tex->op, nj->devinfo) ||
+                              has_const_offsets ||
+                              !jay_is_null(packed_offsets) ||
+                              sampler_bindless ||
+                              is_high_sampler ||
+                              residency);
 
    uint8_t component_mask;
    if (tex->op == nir_texop_tg4) {
@@ -3495,8 +3630,9 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
       /* intel_nir_lower_sparse guarantees that texturing operations only
        * read the data, or the sparse residency code, but not both at once.
        *
-       * We need to use UGPRs for the residency result because the sampler
-       * returns the null pixel mask in lane 0, regardless of lanemasking.
+       * Before Efficient64, we need to use UGPRs for the residency result
+       * because the sampler returns the null pixel mask in lane 0,
+       * regardless of lanemasking.
        *
        * Unfortunately, the sampler doesn't allow us to writemask out all
        * four colour channels, so we have to needlessly return red.  This
@@ -3508,10 +3644,15 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
              tex->op == nir_texop_sparse_residency_txf_intel);
       assert(nir_def_components_read(&tex->def) == WRITEMASK_Y);
       component_mask = WRITEMASK_X;
-      unsigned red_grfs = payload_uniform ? 1 : jay_grf_per_gpr(b->shader);
-      unsigned grfs = red_grfs + 1;
-      tmp = jay_alloc_def(b, UGPR, 32, grfs * jay_ugpr_per_grf(b->shader));
-      null_mask_component = red_grfs * jay_ugpr_per_grf(b->shader);
+
+      if (b->shader->use_efficient_64bit) {
+         null_mask_component = 1;
+      } else {
+         unsigned red_grfs = payload_uniform ? 1 : jay_grf_per_gpr(b->shader);
+         unsigned grfs = red_grfs + 1;
+         tmp = jay_alloc_def(b, UGPR, 32, grfs * jay_ugpr_per_grf(b->shader));
+         null_mask_component = red_grfs * jay_ugpr_per_grf(b->shader);
+      }
    } else {
       component_mask = nir_def_components_read(&tex->def);
 
@@ -3550,7 +3691,21 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    }
 
    jay_def header = jay_null();
-   if (needs_header) {
+   if (b->shader->use_efficient_64bit) {
+      /* From 3D Sampler::Message Header/BSpec 56986(r50439):
+       *
+       *    "Noted that the 64bit efficiency header is use exclusively for
+       *     Feedback Surface, while when not in efficiency send the header is
+       *     picked based on header present bit."
+       * TODO: implement feedback surface support if needed
+       */
+      bool has_feedback_surface = false;
+
+      if (has_feedback_surface || op == BRW_SAMPLER_OPCODE_SAMPLEINFO) {
+         jay_def def = jay_imm(0);
+         header = build_msg_header(nj, &def);
+      }
+   } else if (needs_header) {
       uint32_t header2;
       if (tex->op == nir_texop_tg4) {
          /* Gathers have a component but no write mask */
@@ -3622,7 +3777,12 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
    }
 
    assert(payload_type_bit_size == 16 || payload_type_bit_size == 32);
-   unsigned simd_mode = 0;
+
+   gen_sampler_desc desc = {
+      .msg_type = brw_get_sampler_hw_opcode(op),
+      .return_hp = tex->def.bit_size == 16,
+   };
+
    /* use simd4 if we have implicit derivative to calc derivatives properly */
    unsigned simd_width = payload_uniform ? (uses_implicit_derivative ? 4 : 1) :
                                            nj->s->dispatch_width;
@@ -3635,70 +3795,73 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
 
       if (payload_type_bit_size == 16) {
          assert(nj->devinfo->ver >= 11);
-         simd_mode = simd_width <= 8 ? GEN_GFX11_SAMPLER_SIMD_MODE_SIMD8H :
-                                       GEN_GFX11_SAMPLER_SIMD_MODE_SIMD16H;
+         desc.simd_mode =
+            simd_width <= 8 ? GEN_GFX11_SAMPLER_SIMD_MODE_SIMD8H :
+                              GEN_GFX11_SAMPLER_SIMD_MODE_SIMD16H;
       } else {
-         simd_mode = simd_width <= 8 ? GEN_SAMPLER_SIMD_MODE_SIMD8 :
-                                       GEN_SAMPLER_SIMD_MODE_SIMD16;
+         desc.simd_mode =
+            simd_width <= 8 ? GEN_SAMPLER_SIMD_MODE_SIMD8 :
+                              GEN_SAMPLER_SIMD_MODE_SIMD16;
       }
    } else {
       if (payload_type_bit_size == 16) {
-         simd_mode = simd_width <= 16 ? GEN_XE2_SAMPLER_SIMD_MODE_SIMD16H :
-                                        GEN_XE2_SAMPLER_SIMD_MODE_SIMD32H;
+         desc.simd_mode =
+            simd_width <= 16 ? GEN_XE2_SAMPLER_SIMD_MODE_SIMD16H :
+                               GEN_XE2_SAMPLER_SIMD_MODE_SIMD32H;
       } else {
-         simd_mode = simd_width <= 16 ? GEN_XE2_SAMPLER_SIMD_MODE_SIMD16 :
-                                        GEN_XE2_SAMPLER_SIMD_MODE_SIMD32;
+         desc.simd_mode =
+            simd_width <= 16 ? GEN_XE2_SAMPLER_SIMD_MODE_SIMD16 :
+                               GEN_XE2_SAMPLER_SIMD_MODE_SIMD32;
       }
    }
 
-   uint64_t desc = 0;
-   jay_def desc_src = jay_null(), desc_ex_src = jay_null();
+   jay_def desc_src = jay_null();
+   jay_def ind_desc0_src = jay_null();
+   jay_def ind_desc1_src = jay_null();
 
-   unsigned sampler_imm = 0;
-   if (jay_is_imm(sampler) && !sampler_bindless) {
-      sampler_imm = jay_as_uint(sampler) % 16;
-   }
-
-   const unsigned msg_type = brw_get_sampler_hw_opcode(op);
-   bool is_16 = tex->def.bit_size == 16;
-   unsigned ret_type = is_16 ? GFX8_SAMPLER_RETURN_FORMAT_16BITS :
-                               GFX8_SAMPLER_RETURN_FORMAT_32BITS;
-
-   if (!surface_bindless &&
-       jay_is_imm(surface) &&
-       (jay_is_imm(sampler) || sampler_bindless)) {
-      desc = brw_sampler_desc(nj->devinfo, jay_as_uint(surface), sampler_imm,
-                              msg_type, simd_mode, ret_type);
-   } else if (surface_bindless) {
-      /* Bindless surface */
-      desc = brw_sampler_desc(nj->devinfo, GEN_BTI_BINDLESS, sampler_imm,
-                              msg_type, simd_mode, ret_type);
-
-      /* For bindless samplers, the entire address is included in the message
-       * header so we can leave the portion in the message descriptor 0.
+   if (surface_bindless) {
+      /* With Efficient64, surfaces are always bindless and we can provide an
+       * immediate offset to be added to the surface handle, on older platforms
+       * the bits are wasted by the GEN_BTI_BINDLESS magic value.
        */
-      if (!sampler_bindless && !jay_is_imm(sampler)) {
-         desc_src = jay_SHL_u32(b, sampler, 8);
+      if (b->shader->use_efficient_64bit) {
+         desc.bti = tex->texture_index;
+      } else {
+         desc.bti = GEN_BTI_BINDLESS;
       }
 
       /* We assume that the driver provided the handle in the top 20 bits so
        * we can use the surface handle directly as the extended descriptor.
        * This will be moved to an address register in jay_lower_pre_ra.
        */
-      desc_ex_src = surface;
+      ind_desc0_src = surface;
+   } else if (!jay_is_imm(surface)) {
+      desc_src = surface;
    } else {
-      /* Immediate portion of the descriptor */
-      desc = brw_sampler_desc(nj->devinfo, 0, 0, msg_type, simd_mode, ret_type);
+      desc.bti = jay_as_uint(surface);
+   }
 
-      if (sampler_bindless) {
-         desc_src = surface;
-      } else if (!sampler_bindless && jay_is_imm(sampler)) {
-         desc_src = jay_OR_u32(b, surface, jay_as_uint(sampler) << 8);
-      } else {
-         desc_src = jay_OR_u32(b, jay_SHL_u32(b, sampler, 8), surface);
+   if (sampler_bindless) {
+      /* With Efficient64, we use the second 64-bit descriptor for the sampler
+       * handle and we can provide an immediate offset to be added to the
+       * sampler handle, on older platforms the sampler handle goes in the
+       * header and we have no immediate offset.
+       */
+      if (b->shader->use_efficient_64bit) {
+         desc.sampler_index = tex->sampler_index;
+         ind_desc1_src = sampler;
       }
+   } else if (!jay_is_imm(sampler)) {
+      jay_def sampler_bits =
+         jay_SHL_u32(b, jay_AND_u32(b, sampler, 15), 8);
 
-      desc_src = jay_AND_u32(b, desc_src, 0xfff);
+      if (!jay_is_null(desc_src)) {
+         desc_src = jay_OR_u32(b, desc_src, sampler_bits);
+      } else {
+         desc_src = sampler_bits;
+      }
+   } else {
+      desc.sampler_index = jay_as_uint(sampler) % 16;
    }
 
    /* Pad out uniform sources to full GRFs as SEND does not support finer
@@ -3731,10 +3894,38 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
       }
    }
 
+   uint64_t msg_desc = 0;
+   if (b->shader->use_efficient_64bit) {
+      gen_sampler_64bit_desc desc64 =
+         gen_sampler_desc_to_64bit(b->shader->devinfo, &desc);
+
+      if (has_const_offsets) {
+         const unsigned num_components = nir_tex_instr_src_size(tex, offs_idx);
+         for (unsigned i = 0; i < num_components; i++) {
+            nir_scalar s = nir_scalar_resolved(tex->src[offs_idx].src.ssa, i);
+            assert(nir_scalar_is_const(s));
+            desc64.offsets[i] = nir_scalar_as_int(s);
+         }
+      }
+
+      desc64.trtt_null = residency;
+
+      if (tex->op == nir_texop_tg4) {
+         desc64.gather_component = tex->component;
+      } else {
+         desc64.write_channel_mask = component_mask;
+      }
+
+      msg_desc |= gen_sampler_64bit_desc_encode(b->shader->devinfo, &desc64);
+   } else {
+      msg_desc |= gen_sampler_desc_encode(b->shader->devinfo, &desc);
+   }
+
    enum jay_type src_type = jay_type(JAY_TYPE_U, payload_type_bit_size);
    enum jay_type dst_type = jay_type(JAY_TYPE_U, tex->def.bit_size);
-   jay_SEND(b, .sfid = GEN_SFID_SAMPLER, .msg_desc = desc, .desc = desc_src,
-            .ex_desc = desc_ex_src, .header = header, .srcs = payload,
+   jay_SEND(b, .sfid = GEN_SFID_SAMPLER, .msg_desc = msg_desc,
+            .desc = desc_src, .ind_desc0 = ind_desc0_src,
+            .ind_desc1 = ind_desc1_src, .header = header, .srcs = payload,
             .nr_srcs = n_sources, .type = dst_type, .src_type = { src_type },
             .dst = tmp, .uniform = payload_uniform,
             .bindless = surface_bindless, .pure = true,
@@ -3745,7 +3936,15 @@ jay_emit_texture(struct nir_to_jay_state *nj, nir_tex_instr *tex)
 
    /* If we sampled into a temporary, copy out to the final */
    if (residency) {
-      jay_MOV(b, jay_extract(dst, 1), jay_extract(tmp, null_mask_component));
+      if (b->shader->use_efficient_64bit) {
+         /* Efficient64 returns a GPR, flagify with (x != 0) */
+         jay_CMP(b, jay_type(JAY_TYPE_U, desc.return_hp ? 16 : 32),
+                 GEN_CONDITION_NE, jay_extract(dst, 1),
+                 jay_extract(tmp, null_mask_component), 0);
+      } else {
+         jay_MOV(b, jay_extract(dst, 1),
+                 jay_extract(tmp, null_mask_component));
+      }
    } else if (!jay_defs_equivalent(dst, tmp)) {
       unsigned i = 0;
       unsigned tmp_stride =
@@ -4119,15 +4318,6 @@ jay_emit_eot(struct nir_to_jay_state *nj)
          const struct intel_shader_info *info = &b->shader->info;
          unsigned width = MIN2(b->shader->dispatch_width,
                                reg_unit(b->shader->devinfo) * 16);
-         unsigned op =
-            width == 32 ?
-               XE2_DATAPORT_RENDER_TARGET_WRITE_SIMD32_SINGLE_SOURCE :
-            width == 16 ?
-               BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD16_SINGLE_SOURCE :
-               BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_SINGLE_SOURCE_SUBSPAN01;
-         uint64_t desc = brw_fb_write_desc(b->shader->devinfo, 0, op, true,
-                                           info->fs.coarse_pixel_dispatch);
-         uint64_t ex_desc = (1 << 20) /* null rt */;
          unsigned gprs = 4;
          unsigned ugprs = 0;
 
@@ -4145,13 +4335,6 @@ jay_emit_eot(struct nir_to_jay_state *nj)
          }
 
          ugprs *= jay_ugpr_per_grf(b->shader);
-
-         if (devinfo->ver >= 20) {
-            ex_desc |=
-               (info->fs.computed_stencil    ? (1 << 14) : 0) |
-               (info->fs.computed_depth_mode ? (1 << 13) : 0) |
-               (info->fs.uses_omask          ? (1 << 12) : 0);
-         }
 
          jay_def pred = jay_null();
 
@@ -4181,12 +4364,53 @@ jay_emit_eot(struct nir_to_jay_state *nj)
             jay_UNDEF(b, JAY_TYPE_U32, dummy_pld[i]);
          }
 
+         unsigned op =
+            width == 32 ?
+               XE2_DATAPORT_RENDER_TARGET_WRITE_SIMD32_SINGLE_SOURCE :
+            width == 16 ?
+               BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD16_SINGLE_SOURCE :
+               BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_SINGLE_SOURCE_SUBSPAN01;
+
+         gen_render_desc desc = {
+            .bti = 0,
+            .msg_type = GEN_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE,
+            .msg_ctrl = op,
+            .write = {
+               .last = true,
+               .coarse = info->fs.coarse_pixel_dispatch,
+            },
+         };
+
+         gen_render_ex_desc ex_desc = {
+            .blend_bti = 0,
+            .null_rt = true,
+            .sample_mask = info->fs.computed_stencil,
+            .src_depth = info->fs.computed_depth_mode,
+            .src_stencil = info->fs.uses_omask,
+         };
+
+         uint64_t msg_desc = 0;
+
+         if (b->shader->use_efficient_64bit) {
+            gen_render_64bit_desc desc64 =
+               gen_render_desc_to_64bit(devinfo, &desc, &ex_desc);
+
+            /* TODO: Efficient64 component mask support */
+            desc64.components = BITFIELD_MASK(4);
+
+            msg_desc |= gen_render_64bit_desc_encode(devinfo, &desc64);
+         } else {
+            msg_desc |= gen_render_desc_encode(devinfo, &desc);
+            msg_desc |=
+               ((uint64_t) gen_render_ex_desc_encode(devinfo, &ex_desc) << 32);
+         }
+
          jay_CHECK_TDR(b);
          jay_inst *send =
-            jay_SEND(b, .sfid = GEN_SFID_RENDER_CACHE,
-                     .msg_desc = desc | (ex_desc << 32), .nr_srcs = srcs,
-                     .srcs = dummy_pld, .type = JAY_TYPE_U32, .eot = true,
-                     .skip_helpers = jay_is_null(pred), .simd_width = width);
+            jay_SEND(b, .sfid = GEN_SFID_RENDER_CACHE, .msg_desc = msg_desc,
+                     .nr_srcs = srcs, .srcs = dummy_pld, .type = JAY_TYPE_U32,
+                     .eot = true, .skip_helpers = jay_is_null(pred),
+                     .simd_width = width);
 
          if (!jay_is_null(pred)) {
             send = jay_add_predicate(b, send, pred, jay_null());
@@ -4219,20 +4443,8 @@ jay_emit_eot(struct nir_to_jay_state *nj)
          jay_set_send_eot(I, true);
       } else if (nj->devinfo->ver >= 20) {
          /* There's no SEND to reuse, make a noop write for EOT */
-         const gen_lsc_ex_desc gen_ex_desc = {
-            .addr_type = LSC_ADDR_SURFTYPE_FLAT,
-         };
-         uint64_t ex_desc = gen_lsc_ex_desc_encode(nj->devinfo, LSC_OP_STORE,
-                                                   &gen_ex_desc, NULL);
-
-         uint64_t desc =
-            (ex_desc << 32) |
-            lsc_msg_desc(nj->devinfo, LSC_OP_STORE, LSC_ADDR_SURFTYPE_FLAT,
-                         LSC_ADDR_SIZE_A32, LSC_DATA_SIZE_D32, 1, false,
-                         LSC_CACHE(nj->devinfo, STORE, L1UC_L3UC));
-
          jay_def never = jay_alloc_def(b, FLAG, jay_flag_bits(b->func), 1);
-         jay_MOV(b, never, 0);
+         jay_MOV(b, never, jay_imm(0));
 
          jay_def srcs[2];
          for (unsigned i = 0; i < 2; i++) {
@@ -4240,8 +4452,37 @@ jay_emit_eot(struct nir_to_jay_state *nj)
             jay_UNDEF(b, JAY_TYPE_U32, srcs[i]);
          }
 
-         I = jay_SEND(b, .sfid = GEN_SFID_URB, .msg_desc = desc, .srcs = srcs,
-                      .nr_srcs = 2, .type = JAY_TYPE_U32, .eot = true);
+         const gen_lsc_desc gen_desc = {
+            .op = LSC_OP_STORE,
+            .addr_type = LSC_ADDR_SURFTYPE_FLAT,
+            .addr_size = LSC_ADDR_SIZE_A32,
+            .data_size = LSC_DATA_SIZE_D32,
+            .cache_ctrl = LSC_CACHE(nj->devinfo, STORE, L1UC_L3UC),
+            .vect_size = lsc_vect_size(1),
+            .transpose = false,
+         };
+
+         const gen_lsc_ex_desc gen_ex_desc = {
+            .addr_type = LSC_ADDR_SURFTYPE_FLAT,
+         };
+
+         uint64_t msg_desc = 0;
+
+         if (b->shader->use_efficient_64bit) {
+            gen_lsc_64bit_desc desc64 =
+               gen_lsc_desc_to_64bit(devinfo, GEN_SFID_URB, &gen_desc,
+                                     &gen_ex_desc);
+            msg_desc |= gen_lsc_64bit_desc_encode(devinfo, &desc64);
+         } else {
+            msg_desc |= gen_lsc_desc_encode(nj->devinfo, &gen_desc);
+            msg_desc |=
+               ((uint64_t) gen_lsc_ex_desc_encode(nj->devinfo, gen_desc.op,
+                                                  &gen_ex_desc, NULL) << 32);
+         }
+
+         I = jay_SEND(b, .sfid = GEN_SFID_URB, .msg_desc = msg_desc,
+                      .srcs = srcs, .nr_srcs = 2, .type = JAY_TYPE_U32,
+                      .eot = true);
          I = jay_add_predicate(b, I, never, jay_null());
       } else {
          /* As above but for HDC URB platforms */

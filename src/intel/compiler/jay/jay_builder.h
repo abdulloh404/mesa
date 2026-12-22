@@ -495,7 +495,9 @@ struct jayb_send_params {
    jay_def dst;
    jay_def header;
    jay_def *srcs;
-   jay_def desc, ex_desc;
+   jay_def desc;
+   jay_def ind_desc0; /**< ex_desc before Xe3 */
+   jay_def ind_desc1;
    enum jay_type type;
    enum jay_type src_type[2];
    unsigned nr_srcs;
@@ -506,8 +508,6 @@ struct jayb_send_params {
    bool bindless;
    bool pure;
    bool skip_helpers;
-   /* if true, don't include mlen in ex_desc */
-   bool use_raw_ex_desc;
    uint8_t explicit_simd_width;
 };
 
@@ -656,19 +656,28 @@ _jay_SEND(jay_builder *b, const struct jayb_send_params p)
    I->type = p.type;
    I->uniform = p.uniform;
 
+   if (b->shader->use_efficient_64bit) {
+      I->src[0] = p.ind_desc0;
+      I->src[1] = p.ind_desc1;
+      assert(jay_is_null(p.desc));
+   } else {
+      I->src[0] = p.desc;
+      I->src[1] = p.ind_desc0;
+      assert(jay_is_null(p.ind_desc1));
+   }
+
    /* Canonicalize nulls in case the parameters are left zeroed */
-   I->src[0] = jay_is_null(p.desc) ? jay_null() : p.desc;
-   I->src[1] = jay_is_null(p.ex_desc) ? jay_null() : p.ex_desc;
+   I->src[0] = jay_is_null(I->src[0]) ? jay_null() : I->src[0];
+   I->src[1] = jay_is_null(I->src[1]) ? jay_null() : I->src[1];
 
    I->simd_split =
       I->uniform ? 0 : util_logbase2(b->shader->dispatch_width / simd);
 
    jay_send_info *info = jay_get_send_info(I);
-   info->desc_imm = (uint32_t) p.msg_desc;
-   info->ex_desc_imm = (uint32_t) (p.msg_desc >> 32);
+   info->msg_desc_imm = p.msg_desc;
    info->sfid = p.sfid;
    info->eot = p.eot;
-   info->bindless = p.bindless;
+   info->bindless = p.bindless || b->shader->use_efficient_64bit;
    info->pure = p.pure;
    info->skip_helpers = p.skip_helpers;
    info->has_header = has_header;
@@ -683,7 +692,8 @@ _jay_SEND(jay_builder *b, const struct jayb_send_params p)
     *
     * TODO: Pre-Xe2?
     */
-   if (jay_type_size_bits(p.type) == 16 && !p.uniform && simd == 16) {
+   if ((simd == 16 && !p.uniform) &&
+       (!jay_is_null(I->dst) && jay_type_size_bits(p.type) == 16)) {
       I->dst = jay_alloc_def(b, GPR, 16, 2 * jay_num_values(I->dst));
 
       for (unsigned i = 0; i < jay_num_values(p.dst); ++i) {
