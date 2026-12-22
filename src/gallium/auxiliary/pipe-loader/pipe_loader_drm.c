@@ -180,8 +180,11 @@ pipe_loader_drm_probe_fd_nodup(struct pipe_loader_device **dev, int fd, bool zin
       goto fail;
 
    /* kmsro supports lots of drivers, try as a fallback */
-   if (!ddev->dd && !zink)
+   if (!ddev->dd && !zink) {
+      FREE(ddev->base.driver_name);
+      ddev->base.driver_name = strdup("kmsro");
       ddev->dd = get_driver_descriptor("kmsro");
+   }
 
    if (!ddev->dd)
       goto fail;
