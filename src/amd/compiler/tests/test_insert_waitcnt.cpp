@@ -713,6 +713,79 @@ BEGIN_TEST(insert_waitcnt.vmem_type_delayed_barrier)
    }
 END_TEST
 
+BEGIN_TEST(insert_waitcnt.vmem_store_type_barrier)
+   for (amd_gfx_level gfx : {GFX12, GFX13}) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      Operand op_v0(PhysReg(256), v1);
+      Operand op_v1(PhysReg(257), v1);
+      Operand desc_s4(PhysReg(0), s4);
+      Operand desc_s8(PhysReg(8), s8);
+
+      //>> buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[1] storage:buffer
+      //! buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[1] storage:task_payload
+      //! image_store %0:s[8-15],  s4: undef,  v1: undef, %0:v[1], %0:v[0] dmask:x 1d storage:image
+      Instruction* instr =
+         bld.mubuf(aco_opcode::buffer_store_dword, desc_s4, op_v0, Operand::zero(), op_v1, 0, false)
+            .instr;
+      instr->mubuf().sync = memory_sync_info(storage_buffer);
+      instr =
+         bld.mubuf(aco_opcode::buffer_store_dword, desc_s4, op_v0, Operand::zero(), op_v1, 0, false)
+            .instr;
+      instr->mubuf().sync = memory_sync_info(storage_task_payload);
+      instr =
+         bld.mimg(aco_opcode::image_store, desc_s8, Operand(s4), Operand(v1), op_v1, op_v0, 0x1)
+            .instr;
+      instr->mimg().sync = memory_sync_info(storage_image);
+
+      /* On GFX13, the younger image store must not raise the immediate of the buffer storage, but
+       * the younger plain store still does.
+       */
+      //~gfx12! s_wait_storecnt imm:2
+      //~gfx13! s_wait_storecnt imm:1
+      bld.barrier(aco_opcode::p_barrier,
+                  memory_sync_info(storage_buffer, semantic_acqrel, scope_device), scope_device);
+
+      finish_waitcnt_test();
+   }
+END_TEST
+
+BEGIN_TEST(insert_waitcnt.vmem_store_type_delayed_barrier)
+   for (amd_gfx_level gfx : {GFX12, GFX13}) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      Operand op_v0(PhysReg(256), v1);
+      Operand op_v1(PhysReg(257), v1);
+      Operand desc_s4(PhysReg(0), s4);
+
+      //>> buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[1] storage:buffer
+      //! global_store_dword %0:v[0-1],  s1: undef, %0:v[0] storage:task_payload
+      Instruction* instr =
+         bld.mubuf(aco_opcode::buffer_store_dword, desc_s4, op_v0, Operand::zero(), op_v1, 0, false)
+            .instr;
+      instr->mubuf().sync = memory_sync_info(storage_buffer);
+      bld.barrier(aco_opcode::p_barrier,
+                  memory_sync_info(storage_buffer, semantic_release, scope_device),
+                  scope_invocation);
+      bld.global(aco_opcode::global_store_dword, Operand(PhysReg(256), v2), Operand(s1), op_v0, 0,
+                 memory_sync_info(storage_task_payload));
+
+      /* The delayed barrier keeps the vmem type, so the younger store of the same type can still
+       * raise its immediate.
+       */
+      //! s_wait_storecnt imm:1
+      //! buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[1] storage:buffer semantics:atomic
+      instr =
+         bld.mubuf(aco_opcode::buffer_store_dword, desc_s4, op_v0, Operand::zero(), op_v1, 0, false)
+            .instr;
+      instr->mubuf().sync = memory_sync_info(storage_buffer, semantic_atomic);
+
+      finish_waitcnt_test();
+   }
+END_TEST
+
 BEGIN_TEST(insert_waitcnt.lds_smem)
    for (amd_gfx_level gfx : {GFX11, GFX12}) {
       if (!setup_cs(NULL, gfx))
