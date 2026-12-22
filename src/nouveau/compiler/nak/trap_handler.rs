@@ -310,14 +310,16 @@ impl<'a> TrapHandlerBuilder<'a> {
         self.set_status(NAK_TRAP_STATUS_INACTIVE);
         self.load_addr_reg_base();
         self.add_active_counter(-1);
-        self.b.predicate(self.pred_reg.into()).push_op(OpExit {}); // TODO: NO_ATEXIT
+        self.b
+            .predicate(self.pred_reg.into())
+            .push_op(OpExit { no_atexit: true });
         // fall through to Resume
     }
 
     fn build_resume(&mut self) {
         self.pop_registers();
         self.b.push_op(OpRtT { op: RtTOp::Return });
-        self.b.push_op(OpExit {}); // TODO: NO_ATEXIT
+        self.b.push_op(OpExit { no_atexit: true });
     }
 
     fn add_active_counter(&mut self, value: i32) {

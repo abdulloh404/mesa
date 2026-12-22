@@ -123,7 +123,7 @@ impl<'a> TestShaderBuilder<'a> {
             invoc_id.into(),
             invocations.into(),
         );
-        b.predicate(oob.into()).push_op(OpExit {});
+        b.predicate(oob.into()).push_op(OpExit { no_atexit: false });
 
         let start_block = BasicBlock {
             label: label_alloc.alloc(),
@@ -192,7 +192,7 @@ impl<'a> TestShaderBuilder<'a> {
     }
 
     fn do_compile(mut self, run_passes: bool) -> Box<ShaderBin> {
-        self.b.push_op(OpExit {});
+        self.b.push_op(OpExit { no_atexit: false });
         let block = BasicBlock {
             label: self.label,
             uniform: true,

@@ -4264,9 +4264,8 @@ impl SM70Op for OpExit {
     fn encode(&self, e: &mut SM70Encoder<'_>) {
         e.set_opcode(0x94d);
 
-        // ./.KEEPREFCOUNT/.PREEMPTED/.INVALID3
-        e.set_field(84..85, false);
-        e.set_field(85..86, false); // .NO_ATEXIT
+        e.set_field(84..86, 0); // ./.KEEPREFCOUNT/.PREEMPTED/.INVALID3
+        e.set_field(86..87, self.no_atexit);
         e.set_field(87..90, 0x7_u8); // TODO: Predicate
         e.set_field(90..91, false); // NOT
     }

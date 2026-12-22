@@ -4321,7 +4321,7 @@ impl<'a> ShaderFromNir<'a> {
         target: &nir_block,
     ) {
         if target.index == self.end_block_id {
-            b.push_op(OpExit {});
+            b.push_op(OpExit { no_atexit: false });
         } else {
             self.cfg.add_edge(nb.index, target.index);
             let target_label = self.get_block_label(target);
@@ -4363,7 +4363,7 @@ impl<'a> ShaderFromNir<'a> {
         // The fall-through edge has to come first
         self.cfg.add_edge(nb.index, fallthrough.index);
         let op = if target.index == self.end_block_id {
-            Op::Exit(OpExit {})
+            Op::Exit(OpExit { no_atexit: false })
         } else {
             self.cfg.add_edge(nb.index, target.index);
             Op::Bra(

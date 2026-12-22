@@ -7352,7 +7352,9 @@ impl_display_for_op!(OpPCnt);
 
 #[repr(C)]
 #[derive(Clone, SrcsAsSlice, DstsAsSlice)]
-pub struct OpExit {}
+pub struct OpExit {
+    pub no_atexit: bool,
+}
 
 impl DisplayOp for OpExit {
     fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -9283,10 +9285,7 @@ impl Instr {
     }
 
     pub fn needs_yield(&self) -> bool {
-        matches!(
-            &self.op,
-            Op::Bar(_) | Op::BSync(_) | Op::Nanosleep(_)
-        )
+        matches!(&self.op, Op::Bar(_) | Op::BSync(_) | Op::Nanosleep(_))
     }
 
     fn fmt_pred(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
