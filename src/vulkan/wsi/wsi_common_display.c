@@ -903,7 +903,7 @@ wsi_get_connectors(VkPhysicalDevice physicalDevice)
 
    if (!mode_res) {
       mtx_unlock(&wsi->connectors_mutex);
-      return VK_ERROR_OUT_OF_HOST_MEMORY;
+      return VK_ERROR_UNKNOWN;
    }
 
    /* Get current information */
