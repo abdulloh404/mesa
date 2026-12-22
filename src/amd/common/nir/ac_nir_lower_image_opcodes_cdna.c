@@ -231,8 +231,9 @@ static nir_def *emulated_tex_level_zero(nir_builder *b, unsigned num_components,
          coord1[dim] = nir_iadd_imm(b, coord0[dim], 1);
 
          /* Apply the wrap mode. We assume it's always CLAMP_TO_EDGE, so clamp. */
-         coord0[dim] = nir_iclamp(b, coord0[dim], zero, nir_iadd_imm(b, get_dim(b, desc, dim), -1));
-         coord1[dim] = nir_iclamp(b, coord1[dim], zero, nir_iadd_imm(b, get_dim(b, desc, dim), -1));
+         nir_def *coord_max = nir_iadd_imm(b, get_dim(b, desc, dim), -1);
+         coord0[dim] = nir_iclamp(b, coord0[dim], zero, coord_max);
+         coord1[dim] = nir_iclamp(b, coord1[dim], zero, coord_max);
       }
 
       /* Load all texels for the linear filter.
