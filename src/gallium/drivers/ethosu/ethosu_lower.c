@@ -127,10 +127,8 @@ trim_padding_to_output(struct ethosu_operation *operation,
                            operation->kernel.stride_x,
                            operation->kernel.width);
 
-   operation->pad.top = MIN2(operation->pad.top, total_y);
-   operation->pad.bottom = total_y - operation->pad.top;
-   operation->pad.left = MIN2(operation->pad.left, total_x);
-   operation->pad.right = total_x - operation->pad.left;
+   operation->pad.bottom = total_y - MIN2(operation->pad.top, total_y);
+   operation->pad.right = total_x - MIN2(operation->pad.left, total_x);
 }
 
 static void
