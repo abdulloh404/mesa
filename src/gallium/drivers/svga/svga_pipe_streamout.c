@@ -446,7 +446,7 @@ svga_set_stream_output_targets(struct pipe_context *pipe,
 
          /* Mark the buffer surface as RENDERED */
          assert(sbuf->bufsurf);
-         sbuf->bufsurf->surface_state = SVGA_SURFACE_STATE_RENDERED;
+         svga_set_buffer_rendered_to(sbuf);
 
          svga->so_targets[i] = &sot->base;
          if (offsets[i] == -1) {

@@ -918,7 +918,7 @@ svga_resource_copy_region(struct pipe_context *pipe,
 
          /* Mark the buffer surface as RENDERED */
          assert(dbuffer->bufsurf);
-         dbuffer->bufsurf->surface_state = SVGA_SURFACE_STATE_RENDERED;
+         svga_set_buffer_rendered_to(dbuffer);
       }
       else {
          /* use map/memcpy fallback */

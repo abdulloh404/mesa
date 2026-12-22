@@ -264,7 +264,7 @@ svga_validate_image_view_resources(struct svga_context *svga,
 
             surf = svga_buffer_handle(svga, res, PIPE_BIND_SHADER_IMAGE);
             /* Mark buffer surface as RENDERED */
-            svga_set_buffer_rendered_to(sbuf->bufsurf);
+            svga_set_buffer_rendered_to(sbuf);
          } else {
             struct svga_texture *tex = svga_texture(res);
 
