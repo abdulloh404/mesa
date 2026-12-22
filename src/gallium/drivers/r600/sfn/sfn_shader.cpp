@@ -30,6 +30,7 @@
 #include "pipe/p_shader_tokens.h"
 #include "util/u_math.h"
 
+#include <algorithm>
 #include <numeric>
 #include <sstream>
 
@@ -147,6 +148,14 @@ Shader::Shader(const char *type_id, struct dynamic_offset dynamic_offset):
    m_instr_factory = new InstrFactory();
    m_chain_instr.this_shader = this;
    start_new_block(0);
+}
+
+bool
+Shader::writes_varying(gl_varying_slot slot) const
+{
+   return std::any_of(m_outputs.begin(), m_outputs.end(), [slot](const auto& output) {
+      return output.second.varying_slot() == slot;
+   });
 }
 
 void
