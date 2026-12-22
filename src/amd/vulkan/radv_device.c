@@ -1707,16 +1707,13 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
       const VkDeviceQueueGlobalPriorityCreateInfo *global_priority =
          vk_find_struct_const(queue_create->pNext, DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO);
 
-      const bool emulate_second_gfx_queue =
-         radv_emulated_graphics_queue_enabled(pdev) &&
-         vk_queue_to_radv(pdev, queue_create->queueFamilyIndex) == RADV_QUEUE_GENERAL;
+      const bool is_gfx_queue = vk_queue_to_radv(pdev, queue_create->queueFamilyIndex) == RADV_QUEUE_GENERAL;
       struct radv_queue *first_queue = &device->queues[device->queue_count];
 
       for (unsigned q = 0; q < queue_create->queueCount; q++) {
          struct radv_queue *queue = &device->queues[device->queue_count];
 
-         /* The second graphics queue is an emulated alias of the first one. */
-         if (emulate_second_gfx_queue && q > 0)
+         if (is_gfx_queue && q > 0)
             result = radv_queue_init_emulated(device, queue, q, queue_create, global_priority, first_queue);
          else
             result = radv_queue_init(device, queue, q, queue_create, global_priority);
