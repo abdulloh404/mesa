@@ -239,10 +239,8 @@ lower_query_size(nir_builder *b, nir_def *desc, nir_src *lod,
        * after minification.
        */
       if (has_width && has_height) {
-         if (has_width)
-            width = nir_umax(b, width, nir_imm_int(b, 1));
-         if (has_height)
-            height = nir_umax(b, height, nir_imm_int(b, 1));
+         width = nir_umax(b, width, nir_imm_int(b, 1));
+         height = nir_umax(b, height, nir_imm_int(b, 1));
          if (has_depth)
             depth = nir_umax(b, depth, nir_imm_int(b, 1));
       }
