@@ -824,6 +824,10 @@ static void TAG(render_quad_strip_elts)( struct gl_context *ctx,
       if (ctx->Light.ShadeModel == GL_FLAT) {
 	 ELT_INIT( GL_TRIANGLES, HW_TRIANGLES );
 
+	 /* Unlike elts+j below, this path advances elts itself, so it has to
+	  * begin at the primitive's first element.
+	  */
+	 elts += start;
 	 dmasz = dmasz/6*2;
 
 	 for (j = start; j + 3 < count; j += nr - 2 ) {
@@ -872,7 +876,7 @@ static void TAG(render_quads_elts)( struct gl_context *ctx,
    if (HAVE_QUADS && 0) {
    } else {
       LOCAL_VARS;
-      GLuint *elts = GET_MESA_ELTS();
+      GLuint *elts = GET_MESA_ELTS() + start;
       int dmasz = GET_MAX_HW_ELTS();
       GLuint j, nr;
 
