@@ -28,6 +28,7 @@
 
 #include "util/u_debug.h"
 #include "util/u_memory.h"
+#include "util/log.h"
 #include "util/os_time.h"
 #include "lp_bld.h"
 #include "lp_bld_debug.h"
@@ -523,6 +524,13 @@ gallivm_jit_function(struct gallivm_state *gallivm,
       time_begin = os_time_get();
 
    code = LLVMGetPointerToGlobal(gallivm->engine, func);
+#if LLVM_VERSION_MAJOR >= 11
+   char *error = NULL;
+   if (LLVMExecutionEngineGetErrMsg(gallivm->engine, &error)) {
+      mesa_loge("gallivm: %s", error);
+      LLVMDisposeMessage(error);
+   }
+#endif
    assert(code);
    jit_func = pointer_to_func(code);
 
