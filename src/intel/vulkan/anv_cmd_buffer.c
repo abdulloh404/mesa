@@ -739,20 +739,36 @@ void anv_CmdBindDescriptorBuffersEXT(
       &cmd_buffer->device->physical->va.bindless_surface_state_pool :
       &cmd_buffer->device->physical->va.dynamic_visible_pool;
 
+   state->descriptor_buffers.surfaces_buffer = -1;
+   state->descriptor_buffers.samplers_buffer = -1;
+
    for (uint32_t i = 0; i < bufferCount; i++) {
       assert(pBindingInfos[i].address >= desc_va_range->addr &&
              pBindingInfos[i].address < (desc_va_range->addr + desc_va_range->size));
 
       if (state->descriptor_buffers.address[i] != pBindingInfos[i].address) {
          state->descriptor_buffers.address[i] = pBindingInfos[i].address;
-         if (pBindingInfos[i].usage & VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT)
-            state->descriptor_buffers.surfaces_buffer = i;
-         if (pBindingInfos[i].usage & VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT)
-            state->descriptor_buffers.samplers_buffer = i;
          state->descriptor_buffers.dirty = true;
          state->descriptor_buffers.offsets_dirty = ~0;
       }
+
+      if (pBindingInfos[i].usage & VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT)
+         state->descriptor_buffers.surfaces_buffer = i;
+      if (pBindingInfos[i].usage & VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT)
+         state->descriptor_buffers.samplers_buffer = i;
    }
+   /* From the Vulkan spec, vkCmdBindDescriptorBuffersEXT:
+    *
+    *   "vkCmdBindDescriptorBuffersEXT causes any offsets previously set by
+    *    vkCmdSetDescriptorBufferOffsetsEXT that use the bindings numbered
+    *    [0.. bufferCount-1] to be no longer valid for subsequent bound
+    *    pipeline commands. Any previously bound buffers at binding points
+    *    greater than or equal to bufferCount are unbound."
+    */
+   memset(&state->descriptor_buffers.address[bufferCount],
+          0,
+          sizeof(state->descriptor_buffers.address[0]) *
+          (ARRAY_SIZE(state->descriptor_buffers.address) - bufferCount));
 }
 
 static void
