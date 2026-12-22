@@ -1031,26 +1031,35 @@ genX(cmd_buffer_ray_query_globals)(struct anv_cmd_buffer *cmd_buffer)
 #if GFX_VERx10 >= 125
    struct anv_device *device = cmd_buffer->device;
 
+   const bool sync_stacks_4k = brw_rt_uses_4k_sync_stacks(
+      GFX_VER, device->physical->uses_efficient_64bit);
+   const uint32_t num_globals = sync_stacks_4k ? 1 : 2;
+   const uint32_t globals_stride = align(4 * GENX(RT_DISPATCH_GLOBALS_length), 64);
    struct anv_state state =
       anv_cmd_buffer_alloc_temporary_state(cmd_buffer,
-                                           2 * align(BRW_RT_DISPATCH_GLOBALS_SIZE, 64),
+                                           num_globals * globals_stride,
                                            BRW_RT_DISPATCH_GLOBALS_ALIGN);
    uint32_t stack_ids_per_dss =
       brw_rt_ray_queries_stack_ids_per_dss(device->info);
 
    uint8_t idx = anv_get_ray_query_bo_index(cmd_buffer);
 
-   for (uint32_t i = 0; i < 2; i++) {
+   for (uint32_t i = 0; i < num_globals; i++) {
       const struct GENX(RT_DISPATCH_GLOBALS) rtdg = {
          .MemBaseAddress = (struct anv_address) {
             /* The ray query HW computes offsets from the top of the buffer, so
              * let the address at the end of the buffer.
              */
             .bo = device->ray_query_bo[idx],
-            .offset = (i + 1) * (device->ray_query_bo[idx]->size / 2),
+            .offset = sync_stacks_4k ?
+               device->ray_query_bo[idx]->size :
+               ((i + 1) * (device->ray_query_bo[idx]->size / 2)),
          },
          .AsyncRTStackSize = BRW_RT_SIZEOF_RAY_QUERY / 64,
          .NumDSSRTStacks = stack_ids_per_dss,
+#if GFX_VER >= 30
+         .SyncNumDSSRTStacks = sync_stacks_4k ? BRW_RT_SIMD32_SYNC_STACK_COUNT : 0,
+#endif
          .MaxBVHLevels = BRW_RT_MAX_BVH_LEVELS,
          .Flags = RT_DEPTH_TEST_LESS_EQUAL,
          .ResumeShaderTable = (struct anv_address) {
@@ -1059,7 +1068,7 @@ genX(cmd_buffer_ray_query_globals)(struct anv_cmd_buffer *cmd_buffer)
       };
       GENX(RT_DISPATCH_GLOBALS_pack)(
          &cmd_buffer->batch,
-         state.map + i * align(4 * GENX(RT_DISPATCH_GLOBALS_length), 64),
+         state.map + i * globals_stride,
          &rtdg);
    }
 
@@ -1186,6 +1195,9 @@ cmd_buffer_emit_rt_dispatch_globals(struct anv_cmd_buffer *cmd_buffer,
 #endif
    };
    GENX(RT_DISPATCH_GLOBALS_pack)(&cmd_buffer->batch, rtdg_state.map, &rtdg);
+#if GFX_VERx10 >= 350
+   anv_rt_apply_ksp64_handler(cmd_buffer->device, rtdg_state.map);
+#endif
 
    return rtdg_state;
 }
@@ -1238,6 +1250,9 @@ cmd_buffer_emit_rt_dispatch_globals_indirect(struct anv_cmd_buffer *cmd_buffer,
       .SWStackSize        = rt->scratch.layout.sw_stack_size / 64,
    };
    GENX(RT_DISPATCH_GLOBALS_pack)(&cmd_buffer->batch, rtdg_state.map, &rtdg);
+#if GFX_VERx10 >= 350
+   anv_rt_apply_ksp64_handler(cmd_buffer->device, rtdg_state.map);
+#endif
 
    struct anv_address rtdg_addr =
       anv_cmd_buffer_temporary_state_address(cmd_buffer, rtdg_state);
@@ -1695,8 +1710,8 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
             .KernelStartPointer                =
                anv_shader_get_pointer(device, &device->rt_trampoline->kernel),
             .RegistersPerThread                = intel_register_blocks(device->info, device->rt_trampoline->bin->info.grf_used),
-            .NumberofThreadsinGPGPUThreadGroup = dispatch.threads,
-            .ThreadGroupDispatchSize           = intel_compute_threads_group_dispatch_size_walker_2(dispatch.threads),
+            .NumberofThreadsinGPGPUThreadGroup = threads_per_group,
+            .ThreadGroupDispatchSize           = intel_compute_threads_group_dispatch_size_walker_2(threads_per_group),
             .BTDmode                           = true,
             /* GFX35+: Bspec 73592 (r77799) HSD 14023364992 */
             .ThreadPreemption                  = false,
