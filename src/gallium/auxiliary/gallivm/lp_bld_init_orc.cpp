@@ -277,6 +277,29 @@ public:
 
 namespace {
 
+class LPDriverSymbolGenerator : public llvm::orc::DefinitionGenerator {
+public:
+   llvm::Error tryToGenerate(llvm::orc::LookupState &LS, llvm::orc::LookupKind K,
+                             llvm::orc::JITDylib &JD,
+                             llvm::orc::JITDylibLookupFlags JDLookupFlags,
+                             const llvm::orc::SymbolLookupSet &LookupSet) override {
+      using namespace llvm::orc;
+
+      SymbolMap symbols;
+      for (auto &kv : LookupSet) {
+         std::string name = (*kv.first).str();
+         void *addr = lp_get_symbol_address_in_driver(name.c_str());
+         if (addr)
+            symbols[kv.first] = ExecutorSymbolDef(ExecutorAddr::fromPtr(addr),
+                                                  llvm::JITSymbolFlags::Exported);
+      }
+
+      if (symbols.empty())
+         return llvm::Error::success();
+      return JD.define(absoluteSymbols(std::move(symbols)));
+   }
+};
+
 class LPObjectCacheORC : public llvm::ObjectCache {
 private:
    bool has_object;
@@ -625,6 +648,9 @@ LPJit::LPJit() :jit_dylib_count(0) {
          ES.getExecutorProcessControl(), plugin_jd, true, true)));
    }
 #endif
+
+   if (auto process_jd = lljit->getProcessSymbolsJITDylib())
+      process_jd->addGenerator(std::make_unique<LPDriverSymbolGenerator>());
 
    LLVMOrcIRTransformLayerRef TL = wrap(&lljit->getIRTransformLayer());
    LLVMOrcIRTransformLayerSetTransform(TL, *module_transform_wrapper, NULL);
