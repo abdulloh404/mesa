@@ -29,8 +29,10 @@
 #include <vulkan/vulkan.h>
 
 #include "pvr_winsys.h"
+#include "util/list.h"
 #include "util/macros.h"
 #include "util/rwlock.h"
+#include "util/simple_mtx.h"
 #include "util/sparse_array.h"
 
 struct pvr_drm_winsys_heap {
@@ -86,6 +88,19 @@ struct pvr_drm_winsys {
    struct pvr_winsys_vma *general_vma;
 
    uint32_t vm_context;
+
+   /* Serializes timeline sequence allocation with DRM_IOCTL_PVR_SUBMIT_JOBS so
+    * signal points on unmap_timeline_syncobj are strictly increasing.
+    */
+   simple_mtx_t submit_mtx;
+   uint32_t unmap_timeline_syncobj;
+   uint64_t submit_seq;
+
+   /* Protects deferred_unmaps and the deferred_* fields in
+    * struct pvr_drm_winsys_vma.
+    */
+   simple_mtx_t unmap_mtx;
+   struct list_head deferred_unmaps;
 };
 
 /*******************************************

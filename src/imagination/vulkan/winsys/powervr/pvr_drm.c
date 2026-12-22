@@ -22,8 +22,10 @@
  */
 
 #include <assert.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 #include <vulkan/vulkan.h>
 #include <xf86drm.h>
 
@@ -116,17 +118,28 @@ static void pvr_drm_winsys_destroy(struct pvr_winsys *ws)
       .handle = drm_ws->vm_context,
    };
 
+   pvr_drm_winsys_drain_deferred_unmaps(drm_ws, true);
+
    pvr_winsys_helper_free_static_memory(drm_ws->general_vma,
                                         drm_ws->pds_vma,
                                         drm_ws->usc_vma);
 
+   pvr_drm_winsys_drain_deferred_unmaps(drm_ws, true);
+
    pvr_drm_finish_heaps(drm_ws);
+
+   if (drm_ws->unmap_timeline_syncobj) {
+      drmSyncobjDestroy(ws->render_fd, drm_ws->unmap_timeline_syncobj);
+      drm_ws->unmap_timeline_syncobj = 0;
+   }
 
    pvr_ioctl(ws->render_fd,
              DRM_IOCTL_PVR_DESTROY_VM_CONTEXT,
              &destroy_vm_context_args,
              VK_ERROR_UNKNOWN);
 
+   simple_mtx_destroy(&drm_ws->unmap_mtx);
+   simple_mtx_destroy(&drm_ws->submit_mtx);
    util_sparse_array_finish(&drm_ws->bo_map);
    u_rwlock_destroy(&drm_ws->dmabuf_bo_lock);
 
@@ -829,6 +842,15 @@ VkResult pvr_drm_winsys_create(const int render_fd,
                           sizeof(struct pvr_drm_winsys_bo),
                           512);
 
+   simple_mtx_init(&drm_ws->submit_mtx, mtx_plain);
+   simple_mtx_init(&drm_ws->unmap_mtx, mtx_plain);
+   list_inithead(&drm_ws->deferred_unmaps);
+
+   if (drmSyncobjCreate(render_fd, 0, &drm_ws->unmap_timeline_syncobj) < 0) {
+      mesa_logw("Failed to create unmap timeline syncobj: %s", strerror(errno));
+      drm_ws->unmap_timeline_syncobj = 0;
+   }
+
    result = pvr_drm_get_gpu_info(drm_ws, &gpu_info);
    if (result != VK_SUCCESS)
       goto err_util_sparse_array_finish_bo_map;
@@ -887,6 +909,10 @@ err_pvr_destroy_vm_context:
              VK_ERROR_UNKNOWN);
 
 err_util_sparse_array_finish_bo_map:
+   if (drm_ws->unmap_timeline_syncobj)
+      drmSyncobjDestroy(render_fd, drm_ws->unmap_timeline_syncobj);
+   simple_mtx_destroy(&drm_ws->unmap_mtx);
+   simple_mtx_destroy(&drm_ws->submit_mtx);
    util_sparse_array_finish(&drm_ws->bo_map);
    u_rwlock_destroy(&drm_ws->dmabuf_bo_lock);
 

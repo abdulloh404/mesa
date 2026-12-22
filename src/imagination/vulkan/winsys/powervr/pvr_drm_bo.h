@@ -30,6 +30,7 @@
 
 #include "pvr_drm.h"
 #include "pvr_winsys.h"
+#include "util/list.h"
 #include "util/macros.h"
 
 /*******************************************
@@ -46,6 +47,13 @@ struct pvr_drm_winsys_bo {
 
 struct pvr_drm_winsys_vma {
    struct pvr_winsys_vma base;
+
+   /* Protected by drm_ws->unmap_mtx. */
+   struct list_head deferred_link;
+   struct pvr_drm_winsys_bo *deferred_bo;
+   uint64_t retire_seq;
+   bool deferred_unmap;
+   bool deferred_free;
 };
 
 /*******************************************
@@ -87,6 +95,13 @@ VkResult pvr_drm_winsys_vma_map(struct pvr_winsys_vma *vma,
                                 uint64_t size,
                                 pvr_dev_addr_t *dev_addr_out);
 void pvr_drm_winsys_vma_unmap(struct pvr_winsys_vma *vma);
+
+uint64_t pvr_drm_winsys_submit_seq_begin(struct pvr_drm_winsys *drm_ws);
+void pvr_drm_winsys_submit_seq_end(struct pvr_drm_winsys *drm_ws,
+                                   uint64_t seq,
+                                   VkResult result);
+void pvr_drm_winsys_drain_deferred_unmaps(struct pvr_drm_winsys *drm_ws,
+                                          bool wait);
 
 /*******************************************
    helper macros
