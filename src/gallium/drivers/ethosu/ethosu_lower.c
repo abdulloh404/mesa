@@ -419,17 +419,23 @@ ethosu_consumer_uses_depth_mean(const struct pipe_ml_operation *poperation)
 }
 
 static bool
-ethosu_pad_fuses_into_convolution(const struct pipe_ml_operation *pad)
+ethosu_pad_fuses_into_convolution(const struct pipe_ml_operation *pad,
+                                  const struct pipe_ml_operation *conv)
 {
    return pad->type == PIPE_ML_OPERATION_TYPE_PAD && !pad->pad.raw_zero &&
-          !pad->pad.before_z && !pad->pad.after_z;
+          !pad->pad.before_z && !pad->pad.after_z &&
+          conv->conv.padding_top + pad->pad.before_y <= PAD_MAX_TOP_LEFT &&
+          conv->conv.padding_left + pad->pad.before_x <= PAD_MAX_TOP_LEFT &&
+          conv->conv.padding_bottom + pad->pad.after_y <= PAD_MAX_BOTTOM_RIGHT &&
+          conv->conv.padding_right + pad->pad.after_x <= PAD_MAX_BOTTOM_RIGHT;
 }
 
 static bool
-ethosu_all_consumers_are_convolutions(const struct pipe_ml_operation *poperations,
-                                      unsigned count,
-                                      unsigned tensor_index)
+ethosu_pad_fuses_into_all_consumers(const struct pipe_ml_operation *poperations,
+                                    unsigned count,
+                                    const struct pipe_ml_operation *pad)
 {
+   unsigned tensor_index = pad->output_tensors[0]->index;
    bool found_consumer = false;
 
    for (unsigned i = 0; i < count; i++) {
@@ -440,7 +446,8 @@ ethosu_all_consumers_are_convolutions(const struct pipe_ml_operation *poperation
             continue;
 
          found_consumer = true;
-         if (poperation->type != PIPE_ML_OPERATION_TYPE_CONVOLUTION)
+         if (poperation->type != PIPE_ML_OPERATION_TYPE_CONVOLUTION ||
+             !ethosu_pad_fuses_into_convolution(pad, poperation))
             return false;
       }
    }
@@ -4201,7 +4208,7 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
          const struct pipe_ml_operation *producer = ethosu_find_first_producer(poperations, count, input_tensor->index);
          const struct pipe_ml_operation *lut;
          bool padded_input = producer &&
-                             ethosu_pad_fuses_into_convolution(producer);
+                             ethosu_pad_fuses_into_convolution(producer, conv);
 
          if (ethosu_space_batch_fusion(poperations, count, conv,
                                        &space_to_batch, &batch_to_space)) {
@@ -4472,9 +4479,8 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
          break;
 
       case PIPE_ML_OPERATION_TYPE_PAD: {
-         if (ethosu_pad_fuses_into_convolution(&poperations[i]) &&
-             ethosu_all_consumers_are_convolutions(
-                poperations, count, poperations[i].output_tensors[0]->index))
+         if (ethosu_pad_fuses_into_all_consumers(poperations, count,
+                                                 &poperations[i]))
             break;
 
          ethosu_lower_pad(subgraph, &poperations[i],
