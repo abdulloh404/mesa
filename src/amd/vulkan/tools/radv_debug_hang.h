@@ -50,6 +50,7 @@ struct radv_trace_data {
    uint64_t ps_epilog;
    struct radv_trace_point_set sets[MAX_SETS];
    uint32_t dynamic_buffers[4 * MAX_DYNAMIC_BUFFERS];
+   uint64_t descriptor_heaps[RADV_MAX_HEAPS];
    VkDispatchIndirectCommand indirect_dispatch;
 };
 

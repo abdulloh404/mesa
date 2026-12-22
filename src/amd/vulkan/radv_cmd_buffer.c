@@ -2372,6 +2372,23 @@ radv_save_descriptors(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bi
 }
 
 ALWAYS_INLINE static void
+radv_save_descriptor_heaps(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint bind_point)
+{
+   struct radv_descriptor_state *descriptors_state = radv_get_descriptors_state(cmd_buffer, bind_point);
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   uint64_t va;
+   va = radv_buffer_get_va(device->trace_bo) + offsetof(struct radv_trace_data, descriptor_heaps);
+   uint32_t data[RADV_MAX_HEAPS * 2] = {0};
+
+   u_foreach_bit (i, descriptors_state->valid_heaps) {
+      data[i * 2] = (uint64_t)(uintptr_t)cmd_buffer->descriptor_heaps[i];
+      data[i * 2 + 1] = (uint64_t)(uintptr_t)cmd_buffer->descriptor_heaps[i] >> 32;
+   }
+
+   radv_cs_write_data(device, cmd_buffer->cs, V_371_MICRO_ENGINE, va, RADV_MAX_HEAPS * 2, (uint32_t*)data, false);
+}
+
+static void
 radv_emit_userdata_address(const struct radv_device *device, struct radv_cmd_stream *cs,
                            const struct radv_shader *shader, int idx, uint64_t va)
 {
@@ -7169,6 +7186,9 @@ radv_flush_descriptor_heaps(struct radv_cmd_buffer *cmd_buffer, VkShaderStageFla
    }
 
    assert(cs->b->cdw <= cdw_max);
+
+   if (radv_device_fault_detection_enabled(device))
+      radv_save_descriptor_heaps(cmd_buffer, bind_point);
 }
 
 ALWAYS_INLINE static VkShaderStageFlags

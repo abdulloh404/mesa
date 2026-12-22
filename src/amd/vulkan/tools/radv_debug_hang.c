@@ -462,6 +462,30 @@ radv_dump_descriptors(struct radv_device *device, FILE *f)
 }
 
 static void
+radv_dump_descriptor_heaps(struct radv_device *device, FILE *f)
+{
+   int i;
+
+   fprintf(f, "Descriptor Heaps:\n");
+   for (i = 0; i < RADV_MAX_HEAPS; i++) {
+      uint64_t heap = device->trace_data->descriptor_heaps[i];
+      if (!heap) continue;
+
+      switch (i) {
+      case RADV_HEAP_RESOURCE:
+         fprintf(f, " Resource: 0x%08lx\n", heap);
+         break;
+      case RADV_HEAP_SAMPLER:
+         fprintf(f, "  Sampler: 0x%08lx\n", heap);
+         break;
+      default: break;
+      }
+
+      /* TODO: see if there's a way to dump the heap contents */
+   }
+}
+
+static void
 radv_dump_annotated_shader(const struct radv_device *device, const struct radv_shader *shader, mesa_shader_stage stage,
                            struct ac_wave_info *waves, unsigned num_waves, FILE *f)
 {
@@ -746,6 +770,8 @@ radv_dump_queue_state(struct radv_queue *queue, const char *dump_dir, const char
          struct radv_graphics_pipeline *graphics_pipeline = radv_pipeline_to_graphics(pipeline);
          radv_dump_vertex_descriptors(device, graphics_pipeline, f);
       }
+
+      radv_dump_descriptor_heaps(device, f);
       radv_dump_descriptors(device, f);
    }
 }
