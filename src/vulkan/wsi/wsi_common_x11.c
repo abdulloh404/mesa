@@ -2903,7 +2903,8 @@ out:
 static bool
 use_modifiers(const struct wsi_device *wsi_device)
 {
-   return wsi_device->supports_modifiers && !wsi_device->x11.ignore_suboptimal;
+   return wsi_device->supports_modifiers &&
+          (!wsi_device->x11.ignore_suboptimal || !wsi_device->supports_scanout);
 }
 
 #ifdef HAVE_X11_DRM
