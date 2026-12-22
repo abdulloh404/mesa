@@ -35,6 +35,7 @@
 #include "apple_glx_context.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <limits.h>
 #include <GL/glx.h>
@@ -49,7 +50,10 @@ enum
    APPLE_GLX_DRAWABLE_PIXMAP
 };
 
-/* The flag for the find routine. */
+/* Flags for the apple_glx_drawable_find* routines.  Passing either flag waits for any in-progress creation to finish
+ * and returns the drawable with a new reference; APPLE_GLX_DRAWABLE_LOCK also returns it locked.  Callers must drop
+ * the reference with destroy() (after calling unlock() if locked).
+ */
 enum
 {
    APPLE_GLX_DRAWABLE_LOCK = 2,
@@ -62,12 +66,19 @@ struct apple_glx_drawable;
 struct apple_glx_surface
 {
    xp_surface_id surface_id;
-   unsigned int uid;
+   atomic_uint uid;
    /* CGS window and surface IDs from the server.  Only the macOS 26 workaround uses them.  See
     * https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16523
     */
    unsigned int key[2];
-   bool pending_destroy;
+   /* Set when the server destroys the surface, or when its creation fails.  The notify handler and the creating
+    * thread write it.  GL threads read it.
+    */
+   atomic_bool pending_destroy;
+   /* Set when a GL thread still has to drop the surface's self-reference.  Protected by the drawables list lock. */
+   bool destroy_deferred;
+   /* True while the creating thread is still initializing the surface.  Protected by the drawables list lock. */
+   bool creating;
 };
 
 struct apple_glx_pbuffer
@@ -103,7 +114,7 @@ struct apple_glx_drawable_callbacks
 struct apple_glx_drawable
 {
    Display *display;
-   int reference_count;
+   atomic_int reference_count;
    GLXDrawable drawable;
    int type;                    /* APPLE_GLX_DRAWABLE_* */
 
@@ -116,9 +127,9 @@ struct apple_glx_drawable
 
    struct apple_glx_drawable_callbacks callbacks;
 
-   /* 
-    * This mutex protects the reference count and any other drawable data.
-    * It's used to prevent an early release of a drawable.
+   /*
+    * Protects the drawable's fields, except reference_count and the surface fields uid, pending_destroy, creating and
+    * destroy_deferred.  Held by the creating thread until initialization completes.
     */
    pthread_mutex_t mutex;
    void (*lock) (struct apple_glx_drawable * agd);
@@ -144,10 +155,6 @@ struct apple_glx_drawable
 };
 
 struct apple_glx_context;
-
-/* May return NULL if not found */
-struct apple_glx_drawable *apple_glx_find_drawable(Display * dpy,
-                                                   GLXDrawable drawable);
 
 /* Returns true on error and locks the agd result with a reference. */
 bool apple_glx_drawable_create(Display * dpy,
@@ -182,15 +189,38 @@ struct apple_glx_drawable *apple_glx_drawable_find(GLXDrawable drawable,
 bool apple_glx_drawable_destroy_by_type(Display * dpy, GLXDrawable drawable,
                                         int type);
 
-struct apple_glx_drawable *apple_glx_drawable_find_by_uid(unsigned int uid,
-                                                          int flags);
+/* Mark the surface with the given uid as destroyed by the server.  Safe to call from the notify handler: takes no
+ * drawable lock and makes no window-server calls.
+ */
+void apple_glx_drawable_surface_destroyed(unsigned int uid);
+
+/* Mark a newly created surface as ready.  If the server destroyed the surface during creation, this queues its
+ * deferred destruction.
+ */
+void apple_glx_drawable_surface_ready(struct apple_glx_drawable *d);
+
+/* Return true if any surface has destroy_deferred set.  This takes no lock, so the reaper can skip the list scan. */
+bool apple_glx_drawable_has_deferred_surface(void);
+
+/* Claim one surface with destroy_deferred set, clear the flag, and transfer its self-reference to the caller, or
+ * return NULL if none are pending.
+ */
+struct apple_glx_drawable *apple_glx_drawable_take_deferred_surface(void);
 
 /* Surfaces */
 
 bool apple_glx_surface_create(Display * dpy, int screen, GLXDrawable drawable,
                               struct apple_glx_drawable **resultptr);
 
+/* Mark the surface as destroyed by the server.  Called from the notify handler with the display lock held, so it
+ * makes no window-server calls; apple_glx_surface_reap_destroyed() releases the surface later.
+ */
 void apple_glx_surface_destroy(unsigned int uid);
+
+/* Release any surfaces previously destroyed by the server.  Must be called on a GL thread without holding the display
+ * lock.
+ */
+void apple_glx_surface_reap_destroyed(void);
 
 /* Workaround for a macOS 26 regression.  See https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16523
  *
@@ -201,9 +231,9 @@ void apple_glx_surface_destroy(unsigned int uid);
 void apple_glx_surface_fix_position(const struct apple_glx_surface *s, CGLContextObj context_obj);
 
 /* Call xp_update_gl_context(), mask the surface layer with the visible region of the window, and call
- * apple_glx_surface_fix_position().  Set in_handler when the caller holds the display lock: the mask is then set later.
+ * apple_glx_surface_fix_position().
  */
-void apple_glx_surface_update_context(const struct apple_glx_surface *s, CGLContextObj context_obj, bool in_handler);
+void apple_glx_surface_update_context(const struct apple_glx_surface *s, CGLContextObj context_obj);
 
 /* Pbuffers */
 
