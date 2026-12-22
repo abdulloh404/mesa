@@ -746,6 +746,7 @@ llvmpipe_resource_from_handle(struct pipe_screen *_screen,
 
    lpr->base = *template;
    lpr->screen = screen;
+   lpr->external_layout = true;
    pipe_reference_init(&lpr->base.reference, 1);
    lpr->base.screen = _screen;
 

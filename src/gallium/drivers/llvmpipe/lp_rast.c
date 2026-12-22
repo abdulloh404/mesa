@@ -368,6 +368,11 @@ lp_rast_shade_tile(struct lp_rasterizer_task *task,
          /* Propagate non-interpolated raster state. */
          lp_rast_task_init_thread_data(&task->thread_data, inputs);
 
+         struct lp_rast_clipped_blocks clip;
+         lp_rast_clip_color_blocks(scene, scene->fb.nr_cbufs,
+                                   tile_x + x, tile_y + y,
+                                   color, stride, &clip);
+
          /* run shader on 4x4 block */
          BEGIN_JIT_CALL(state, task);
          variant->jit_function[RAST_WHOLE](&state->jit_context,
@@ -386,6 +391,8 @@ lp_rast_shade_tile(struct lp_rasterizer_task *task,
                                             sample_stride,
                                             depth_sample_stride);
          END_JIT_CALL();
+
+         lp_rast_unclip_color_blocks(scene, &clip);
       }
    }
 }
@@ -476,6 +483,10 @@ lp_rast_shade_quads_mask_sample(struct lp_rasterizer_task *task,
       /* Propagate non-interpolated raster state. */
       lp_rast_task_init_thread_data(&task->thread_data, inputs);
 
+      struct lp_rast_clipped_blocks clip;
+      lp_rast_clip_color_blocks(scene, scene->fb.nr_cbufs, x, y,
+                                color, stride, &clip);
+
       /* run shader on 4x4 block */
       BEGIN_JIT_CALL(state, task);
       variant->jit_function[RAST_EDGE_TEST](&state->jit_context,
@@ -494,6 +505,8 @@ lp_rast_shade_quads_mask_sample(struct lp_rasterizer_task *task,
                                             sample_stride,
                                             depth_sample_stride);
       END_JIT_CALL();
+
+      lp_rast_unclip_color_blocks(scene, &clip);
    }
 }
 
