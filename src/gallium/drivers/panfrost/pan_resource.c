@@ -203,7 +203,7 @@ panfrost_resource_destroy(struct pipe_screen *screen, struct pipe_resource *pt)
       if (rsrc->owns_label) {
          /* The resource owns the label, which it dynamically allocated, so
           * it is safe to discard the const qualifier */
-         char *rsrc_label = (char *)panfrost_bo_replace_label(rsrc->bo, "Destroyed resource", false);
+         char *rsrc_label = (char *)panfrost_bo_replace_label(rsrc->bo, "Destroyed resource");
          free(rsrc_label);
       }
       panfrost_bo_unreference(rsrc->bo);
@@ -1873,7 +1873,7 @@ pan_resource_modifier_convert(struct panfrost_context *ctx,
       rsrc->shadow_image = tmp_rsrc;
    } else {
       if (rsrc->owns_label) {
-         char *old_label = (char *)panfrost_bo_replace_label(rsrc->bo, "Disposed old modifier BO", false);
+         char *old_label = (char *)panfrost_bo_replace_label(rsrc->bo, "Disposed old modifier BO");
          free(old_label);
       }
       panfrost_bo_unreference(rsrc->bo);
@@ -2238,7 +2238,7 @@ pan_resource_afbcp_commit(struct panfrost_context *ctx,
 
    if (prsrc->owns_label)
       free((char *)panfrost_bo_replace_label(
-              prsrc->bo, "Disposed pre AFBC-P BO", false));
+              prsrc->bo, "Disposed pre AFBC-P BO"));
    panfrost_bo_unreference(prsrc->bo);
    prsrc->bo = prsrc->afbcp->packed_bo;
    prsrc->afbcp->packed_bo = NULL;
@@ -2342,7 +2342,7 @@ panfrost_ptr_unmap(struct pipe_context *pctx, struct pipe_transfer *transfer)
          if (panfrost_should_linear_convert(ctx, prsrc, transfer)) {
 
             if (prsrc->owns_label) {
-               char *old_label = (char *)panfrost_bo_replace_label(prsrc->bo, "Discarded ptr-unmap BO", false);
+               char *old_label = (char *)panfrost_bo_replace_label(prsrc->bo, "Discarded ptr-unmap BO");
                free(old_label);
             }
             panfrost_bo_unreference(prsrc->bo);
