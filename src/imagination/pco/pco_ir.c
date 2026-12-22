@@ -26,28 +26,24 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
 {
    pco_validate_shader(shader, "before passes");
 
-   PCO_PASS(_, shader, pco_const_imms);
-   PCO_PASS(_, shader, pco_opt);
+   PCO_PASS(_, shader, pco_opt_cse);
+   PCO_PASS(_, shader, pco_opt_back_prop);
+   PCO_PASS(_, shader, pco_opt_fwd_prop);
 
-   bool progress;
-   do {
-      progress = false;
-      PCO_PASS(progress, shader, pco_dce);
-   } while (progress);
+   PCO_PASS(_, shader, pco_opt_dce);
 
    PCO_PASS(_, shader, pco_bool);
    PCO_PASS(_, shader, pco_cf);
 
-   PCO_PASS(_, shader, pco_shrink_vecs);
+   PCO_PASS(_, shader, pco_opt_shrink_vecs);
 
-   PCO_PASS(_, shader, pco_const_imms);
    PCO_PASS(_, shader, pco_opt_comp_only_vecs);
-   PCO_PASS(_, shader, pco_opt);
 
-   do {
-      progress = false;
-      PCO_PASS(progress, shader, pco_dce);
-   } while (progress);
+   PCO_PASS(_, shader, pco_opt_cse);
+   PCO_PASS(_, shader, pco_opt_back_prop);
+   PCO_PASS(_, shader, pco_opt_fwd_prop);
+
+   PCO_PASS(_, shader, pco_opt_dce);
 
    /* TODO: schedule after RA instead as e.g. vecs may no longer be the first
     * time a drc result is used.

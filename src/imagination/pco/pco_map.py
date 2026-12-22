@@ -272,14 +272,14 @@ enum_map(OM_SHIFTOP.t, F_SHIFT2_OP, [
    ('asr_ftb', 'asr_ftb'),
 ])
 
-enum_map(RM_ELEM.t, F_UPCK_ELEM, [
+enum_map(OM_ELEM.t, F_UPCK_ELEM, [
    ('e0', 'e0'),
    ('e1', 'e1'),
    ('e2', 'e2'),
    ('e3', 'e3'),
-], pass_zero=0)
+])
 
-enum_map(RM_ELEM.t, F_MASKW0, [
+enum_map(OM_ELEM_MASK.t, F_MASKW0, [
    ('e0', 'e0'),
    ('e1', 'e1'),
    ('e2', 'e2'),
@@ -315,11 +315,6 @@ enum_map(OM_ATOM_OP.t, F_ATOMIC_OP, [
 enum_map(OM_FRED_TYPE.t, F_RED_TYPE, [
    ('sin', 'sin'),
    ('cos', 'cos'),
-])
-
-enum_map(OM_FRED_PART.t, F_RED_PART, [
-   ('a', 'a'),
-   ('b', 'b'),
 ])
 
 enum_map(OM_DIM.t, F_DMN, [
@@ -371,8 +366,8 @@ class OpRef(object):
 def SRC(index, mods=[]):
    return OpRef('src', index, mods)
 
-def DEST(index, mods=[]):
-   return OpRef('dest', index, mods)
+def DEST(index):
+   return OpRef('dest', index, [])
 
 encode_maps = {}
 group_maps = {}
@@ -445,7 +440,7 @@ def encode_map(op, encodings, op_ref_maps):
 
             if isinstance(mod, RefMod):
                # This is different from op mods, in that enum maps are *optional*.
-               assert (_origin.type == 'src' and mod in op.src_mods[_origin.index]) or (_origin.type == 'dest' and mod in op.dest_mods[_origin.index])
+               assert (_origin.type == 'src' and mod in op.src_mods[_origin.index]) or _origin.type == 'dest'
 
                enum_map_key = (mod.t, struct_field.type)
                if struct_field.type.base_type == BaseType.enum and enum_map_key in enum_maps.keys():
@@ -500,7 +495,7 @@ def encode_map(op, encodings, op_ref_maps):
                origin = f'{_origin.type}[{_origin.index}]'
 
                assert isinstance(mod, RefMod)
-               assert (_origin.type == 'src' and mod in op.src_mods[_origin.index]) or (_origin.type == 'dest' and mod in op.dest_mods[_origin.index])
+               assert (_origin.type == 'src' and mod in op.src_mods[_origin.index]) or _origin.type == 'dest'
                conds_variant += f'{{1}}->{origin}.{mod.t.tname} {cond}'
             elif isinstance(isa_op_cond, tuple) and len(isa_op_cond) == 2:
                if isinstance(isa_op_cond[0], OpMod):
@@ -681,12 +676,15 @@ def group_map(op, hdr, enc_ops, srcs=[], iss=[], dests=[]):
                origin = f'{{1}}->{_ref.type}[{_ref.index}]'
 
                if _ref.type == 'src':
-                  assert all(mod in enc_op.src_mods[_ref.index] for mod in _ref.mods)
+                  assert isinstance(_ref.mods, str) or all(mod in enc_op.src_mods[_ref.index] for mod in _ref.mods)
                else:
-                  assert all(mod in enc_op.dest_mods[_ref.index] for mod in _ref.mods)
+                  assert not _ref.mods
 
-               for mod in _ref.mods:
-                  origin = f'pco_ref_{mod.t.tname}({origin})'
+               if isinstance(_ref.mods, str):
+                     origin = f'{_ref.mods}({origin})'
+               else:
+                  for mod in _ref.mods:
+                     origin = f'pco_ref_{mod.t.tname}({origin})'
 
                enc_mapping += f', {origin}'
             elif isinstance(_ref, str):
@@ -794,7 +792,6 @@ def group_map(op, hdr, enc_ops, srcs=[], iss=[], dests=[]):
 
       dest_mappings.append(f'{{0}}->dests.{dest} = {{0}}->instrs[{phase}]->{origin};')
       dest_mappings.append(f'{{0}}->instrs[{phase}]->{origin} = pco_ref_io({io});')
-      dest_mappings.append(f'pco_ref_xfer_mods(&{{0}}->instrs[{phase}]->{origin}, &{{0}}->dests.{dest}, true);')
 
    if bool(dest_mappings):
       mapping_sets.append(dest_mappings);
@@ -864,11 +861,11 @@ def group_map(op, hdr, enc_ops, srcs=[], iss=[], dests=[]):
 encode_map(O_FADD,
    encodings=[
       (I_FADD, [
-         ('sat', OM_SAT),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0))),
-         ('s1abs', (RM_ABS, SRC(1))),
-         ('s0flr', (RM_FLR, SRC(0)))
+         ('sat', OM_FSAT),
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0))),
+         ('s1abs', (RM_FABS, SRC(1))),
+         ('s0flr', (RM_FFLR, SRC(0)))
       ])
    ],
    op_ref_maps=[
@@ -880,11 +877,11 @@ encode_map(O_FADD,
 encode_map(O_FMUL,
    encodings=[
       (I_FMUL, [
-         ('sat', OM_SAT),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0))),
-         ('s1abs', (RM_ABS, SRC(1))),
-         ('s0flr', (RM_FLR, SRC(0)))
+         ('sat', OM_FSAT),
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0))),
+         ('s1abs', (RM_FABS, SRC(1))),
+         ('s0flr', (RM_FFLR, SRC(0)))
       ])
    ],
    op_ref_maps=[
@@ -896,28 +893,28 @@ encode_map(O_FMUL,
 encode_map(O_FMAD,
    encodings=[
       (I_FMAD_EXT, [
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0))),
-         ('s2neg', (RM_NEG, SRC(2))),
-         ('sat', OM_SAT),
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0))),
+         ('s2neg', (RM_FNEG, SRC(2))),
+         ('sat', OM_FSAT),
 
          ('lp', OM_LP),
-         ('s1abs', (RM_ABS, SRC(1))),
-         ('s1neg', (RM_NEG, SRC(1))),
-         ('s2flr', (RM_FLR, SRC(2))),
-         ('s2abs', (RM_ABS, SRC(2)))
+         ('s1abs', (RM_FABS, SRC(1))),
+         ('s1neg', (RM_FNEG, SRC(1))),
+         ('s2flr', (RM_FFLR, SRC(2))),
+         ('s2abs', (RM_FABS, SRC(2)))
       ]),
       (I_FMAD, [
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0))),
-         ('s2neg', (RM_NEG, SRC(2))),
-         ('sat', OM_SAT)
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0))),
+         ('s2neg', (RM_FNEG, SRC(2))),
+         ('sat', OM_FSAT)
       ], [
          (OM_LP, '== false'),
-         (RM_ABS, SRC(1), '== false'),
-         (RM_NEG, SRC(1), '== false'),
-         (RM_FLR, SRC(2), '== false'),
-         (RM_ABS, SRC(2), '== false')
+         (RM_FABS, SRC(1), '== false'),
+         (RM_FNEG, SRC(1), '== false'),
+         (RM_FFLR, SRC(2), '== false'),
+         (RM_FABS, SRC(2), '== false')
       ])
    ],
    op_ref_maps=[
@@ -930,12 +927,12 @@ encode_map(O_FRCP,
    encodings=[
       (I_SNGL_EXT, [
          ('sngl_op', 'rcp'),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0)))
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
       ]),
       (I_SNGL, [('sngl_op', 'rcp')], [
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false')
+         (RM_FNEG, SRC(0), '== false'),
+         (RM_FABS, SRC(0), '== false')
       ])
    ],
    op_ref_maps=[('0', ['w0'], ['s0'])]
@@ -945,12 +942,12 @@ encode_map(O_FRSQ,
    encodings=[
       (I_SNGL_EXT, [
          ('sngl_op', 'rsq'),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0)))
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
       ]),
       (I_SNGL, [('sngl_op', 'rsq')], [
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false')
+         (RM_FNEG, SRC(0), '== false'),
+         (RM_FABS, SRC(0), '== false')
       ])
    ],
    op_ref_maps=[('0', ['w0'], ['s0'])]
@@ -960,12 +957,12 @@ encode_map(O_FLOG,
    encodings=[
       (I_SNGL_EXT, [
          ('sngl_op', 'log'),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0)))
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
       ]),
       (I_SNGL, [('sngl_op', 'log')], [
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false')
+         (RM_FNEG, SRC(0), '== false'),
+         (RM_FABS, SRC(0), '== false')
       ])
    ],
    op_ref_maps=[('0', ['w0'], ['s0'])]
@@ -975,12 +972,12 @@ encode_map(O_FLOGCN,
    encodings=[
       (I_SNGL_EXT, [
          ('sngl_op', 'logcn'),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0)))
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
       ]),
       (I_SNGL, [('sngl_op', 'logcn')], [
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false')
+         (RM_FNEG, SRC(0), '== false'),
+         (RM_FABS, SRC(0), '== false')
       ])
    ],
    op_ref_maps=[('0', ['w0'], ['s0'])]
@@ -990,36 +987,50 @@ encode_map(O_FEXP,
    encodings=[
       (I_SNGL_EXT, [
          ('sngl_op', 'exp'),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0)))
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
       ]),
       (I_SNGL, [('sngl_op', 'exp')], [
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false')
+         (RM_FNEG, SRC(0), '== false'),
+         (RM_FABS, SRC(0), '== false')
       ])
    ],
    op_ref_maps=[('0', ['w0'], ['s0'])]
 )
 
-encode_map(O_FRED,
+encode_map(O_FRED_A,
    encodings=[
       (I_FRED, [
-         ('red_part', OM_FRED_PART),
+         ('red_part', 'a'),
+         ('iter', ('pco_ref_get_imm', SRC(2))),
+         ('red_type', OM_FRED_TYPE),
+         ('pwen', False),
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
+      ])
+   ],
+   op_ref_maps=[('0', ['w1'], ['s0', ['s3', '_'], 'imm'])]
+)
+
+encode_map(O_FRED_B,
+   encodings=[
+      (I_FRED, [
+         ('red_part', 'b'),
          ('iter', ('pco_ref_get_imm', SRC(2))),
          ('red_type', OM_FRED_TYPE),
          ('pwen', ('!pco_ref_is_null', DEST(2))),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0)))
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
       ])
    ],
-   op_ref_maps=[('0', [['w0', '_'], ['w1', '_'], ['p0', '_']], ['s0', ['s3', '_'], 'imm'])]
+   op_ref_maps=[('0', ['w0', ['w1', '_'], ['p0', '_']], ['s0', 's3', 'imm'])]
 )
 
 encode_map(O_FSINC,
    encodings=[
       (I_SNGL, [('sngl_op', 'sinc')], [
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false')
+         (RM_FNEG, SRC(0), '== false'),
+         (RM_FABS, SRC(0), '== false')
       ])
    ],
    op_ref_maps=[('0', ['w0', 'p0'], ['s0'])]
@@ -1029,12 +1040,12 @@ encode_map(O_MBYP,
    encodings=[
       (I_SNGL_EXT, [
          ('sngl_op', 'byp'),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0)))
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
       ]),
       (I_SNGL, [('sngl_op', 'byp')], [
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false')
+         (RM_FNEG, SRC(0), '== false'),
+         (RM_FABS, SRC(0), '== false')
       ])
    ],
    op_ref_maps=[
@@ -1047,12 +1058,12 @@ encode_map(O_FDSX,
    encodings=[
       (I_SNGL_EXT, [
          ('sngl_op', 'dsx'),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0)))
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
       ]),
       (I_SNGL, [('sngl_op', 'dsx')], [
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false')
+         (RM_FNEG, SRC(0), '== false'),
+         (RM_FABS, SRC(0), '== false')
       ])
    ],
    op_ref_maps=[
@@ -1065,12 +1076,12 @@ encode_map(O_FDSXF,
    encodings=[
       (I_SNGL_EXT, [
          ('sngl_op', 'dsxf'),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0)))
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
       ]),
       (I_SNGL, [('sngl_op', 'dsx')], [
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false')
+         (RM_FNEG, SRC(0), '== false'),
+         (RM_FABS, SRC(0), '== false')
       ])
    ],
    op_ref_maps=[
@@ -1083,12 +1094,12 @@ encode_map(O_FDSY,
    encodings=[
       (I_SNGL_EXT, [
          ('sngl_op', 'dsy'),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0)))
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
       ]),
       (I_SNGL, [('sngl_op', 'dsy')], [
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false')
+         (RM_FNEG, SRC(0), '== false'),
+         (RM_FABS, SRC(0), '== false')
       ])
    ],
    op_ref_maps=[
@@ -1101,12 +1112,12 @@ encode_map(O_FDSYF,
    encodings=[
       (I_SNGL_EXT, [
          ('sngl_op', 'dsyf'),
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0)))
+         ('s0neg', (RM_FNEG, SRC(0))),
+         ('s0abs', (RM_FABS, SRC(0)))
       ]),
       (I_SNGL, [('sngl_op', 'dsy')], [
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false')
+         (RM_FNEG, SRC(0), '== false'),
+         (RM_FABS, SRC(0), '== false')
       ])
    ],
    op_ref_maps=[
@@ -1142,7 +1153,7 @@ encode_map(O_PCK_PROG,
 encode_map(O_UNPCK,
    encodings=[
       (I_UPCK, [
-         ('elem', (RM_ELEM, SRC(0))),
+         ('elem', OM_ELEM),
          ('scale_rtz', {'or': [OM_SCALE, OM_ROUNDZERO]}),
          ('pck_format', OM_PCK_FMT)
       ])
@@ -1157,7 +1168,7 @@ encode_map(O_TST,
          ('pwen', ('!pco_ref_is_null', DEST(1))),
          ('type', OM_TST_TYPE_MAIN),
          ('p2end', OM_PHASE2END),
-         ('elem', (RM_ELEM, SRC(0)))
+         ('elem', OM_ELEM)
       ]),
       (I_TST, [
          ('tst_op', OM_TST_OP_MAIN),
@@ -1167,8 +1178,7 @@ encode_map(O_TST,
          (OM_TST_TYPE_MAIN, '== PCO_TST_TYPE_MAIN_F32'),
          (OM_PHASE2END, '== false'),
          (OM_TST_TYPE_MAIN, '== PCO_TST_TYPE_MAIN_F32'),
-         (RM_ELEM, SRC(0), '== 0'),
-         (RM_ELEM, SRC(1), '== 0'),
+         (OM_ELEM, '== 0'),
       ])
    ],
    op_ref_maps=[('2_tst', ['ftt', ['p0', '_']], [['is1', '_'], ['is2', '_']])]
@@ -1179,7 +1189,7 @@ encode_map(O_MOVC,
       (I_MOVC_EXT, [
          ('movw0', ('pco_ref_get_movw01', SRC(1))),
          ('movw1', ('pco_ref_get_movw01', SRC(3))),
-         ('maskw0', (RM_ELEM, DEST(0))),
+         ('maskw0', OM_ELEM_MASK),
          ('aw', False),
          ('p2end', OM_PHASE2END)
       ]),
@@ -1187,7 +1197,7 @@ encode_map(O_MOVC,
          ('movw0', ('pco_ref_get_movw01', SRC(1))),
          ('movw1', ('pco_ref_get_movw01', SRC(3))),
       ], [
-         (RM_ELEM, DEST(0), '== 0b1111'),
+         (OM_ELEM_MASK, '== 0b1111'),
          (OM_PHASE2END, '== false'),
       ])
    ],
@@ -1203,12 +1213,40 @@ encode_map(O_MOVWM,
       (I_MOVC_EXT, [
          ('movw0', ('pco_ref_get_movw01', SRC(0))),
          ('movw1', 0),
-         ('maskw0', (RM_ELEM, DEST(0))),
+         ('maskw0', OM_ELEM_MASK),
          ('aw', True),
          ('p2end', OM_PHASE2END)
       ])
    ],
    op_ref_maps=[('2_mov', ['w0'], [['_', 'ft0', 'ft1', 'ft2', 'fte'], 'is4'])]
+)
+
+encode_map(O_ADD64,
+   encodings=[
+      (I_INT32_64_EXT, [
+         ('s', False),
+         ('int32_64_op', 'add64'),
+         ('cin', ('!pco_ref_is_null', SRC(4))),
+
+         ('s0neg', (RM_INEG, SRC(0))),
+         ('s0abs', (RM_IABS, SRC(0))),
+         ('s1neg', False),
+         ('s1abs', False),
+         ('s2neg', (RM_INEG, SRC(2))),
+         ('s2abs', (RM_IABS, SRC(2)))
+      ]),
+      (I_INT32_64, [
+         ('s', False),
+         ('int32_64_op', 'add64'),
+         ('s2neg', (RM_INEG, SRC(2))),
+      ], [
+         ('pco_ref_is_null', SRC(3)),
+         (RM_INEG, SRC(0), '== false'),
+         (RM_IABS, SRC(0), '== false'),
+         (RM_IABS, SRC(2), '== false')
+      ])
+   ],
+   op_ref_maps=[('0', [['ft0', '_'], ['fte', '_']], ['s0', 's1', 's2', 'is0', ['_', 'p0']])]
 )
 
 encode_map(O_ADD64_32,
@@ -1218,22 +1256,22 @@ encode_map(O_ADD64_32,
          ('int32_64_op', 'add6432'),
          ('cin', ('!pco_ref_is_null', SRC(3))),
 
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0))),
+         ('s0neg', (RM_INEG, SRC(0))),
+         ('s0abs', (RM_IABS, SRC(0))),
          ('s1neg', False),
          ('s1abs', False),
-         ('s2neg', (RM_NEG, SRC(2))),
-         ('s2abs', (RM_ABS, SRC(2)))
+         ('s2neg', (RM_INEG, SRC(2))),
+         ('s2abs', (RM_IABS, SRC(2)))
       ]),
       (I_INT32_64, [
          ('s', OM_S),
          ('int32_64_op', 'add6432'),
-         ('s2neg', (RM_NEG, SRC(2))),
+         ('s2neg', (RM_INEG, SRC(2))),
       ], [
          ('pco_ref_is_null', SRC(3)),
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false'),
-         (RM_ABS, SRC(2), '== false')
+         (RM_INEG, SRC(0), '== false'),
+         (RM_IABS, SRC(0), '== false'),
+         (RM_IABS, SRC(2), '== false')
       ])
    ],
    op_ref_maps=[('0', ['ft0', 'fte'], ['s0', 's1', 's2', ['_', 'p0']])]
@@ -1246,24 +1284,24 @@ encode_map(O_IMADD64,
          ('int32_64_op', 'madd64'),
          ('cin', ('!pco_ref_is_null', SRC(4))),
 
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0))),
-         ('s1neg', (RM_NEG, SRC(1))),
-         ('s1abs', (RM_ABS, SRC(1))),
-         ('s2neg', (RM_NEG, SRC(2))),
-         ('s2abs', (RM_ABS, SRC(2)))
+         ('s0neg', (RM_INEG, SRC(0))),
+         ('s0abs', (RM_IABS, SRC(0))),
+         ('s1neg', (RM_INEG, SRC(1))),
+         ('s1abs', (RM_IABS, SRC(1))),
+         ('s2neg', (RM_INEG, SRC(2))),
+         ('s2abs', (RM_IABS, SRC(2)))
       ]),
       (I_INT32_64, [
          ('s', OM_S),
          ('int32_64_op', 'madd64'),
-         ('s2neg', (RM_NEG, SRC(2))),
+         ('s2neg', (RM_INEG, SRC(2))),
       ], [
          ('pco_ref_is_null', SRC(4)),
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false'),
-         (RM_NEG, SRC(1), '== false'),
-         (RM_ABS, SRC(1), '== false'),
-         (RM_ABS, SRC(2), '== false')
+         (RM_INEG, SRC(0), '== false'),
+         (RM_IABS, SRC(0), '== false'),
+         (RM_INEG, SRC(1), '== false'),
+         (RM_IABS, SRC(1), '== false'),
+         (RM_IABS, SRC(2), '== false')
       ])
    ],
    op_ref_maps=[('0', [['ft0', '_'], ['fte', '_']], ['s0', 's1', 's2', 'is0', ['_', 'p0']])]
@@ -1276,24 +1314,24 @@ encode_map(O_IMADD32,
          ('int32_64_op', 'madd32'),
          ('cin', ('!pco_ref_is_null', SRC(3))),
 
-         ('s0neg', (RM_NEG, SRC(0))),
-         ('s0abs', (RM_ABS, SRC(0))),
-         ('s1neg', (RM_NEG, SRC(1))),
-         ('s1abs', (RM_ABS, SRC(1))),
-         ('s2neg', (RM_NEG, SRC(2))),
-         ('s2abs', (RM_ABS, SRC(2)))
+         ('s0neg', (RM_INEG, SRC(0))),
+         ('s0abs', (RM_IABS, SRC(0))),
+         ('s1neg', (RM_INEG, SRC(1))),
+         ('s1abs', (RM_IABS, SRC(1))),
+         ('s2neg', (RM_INEG, SRC(2))),
+         ('s2abs', (RM_IABS, SRC(2)))
       ]),
       (I_INT32_64, [
          ('s', OM_S),
          ('int32_64_op', 'madd32'),
-         ('s2neg', (RM_NEG, SRC(2))),
+         ('s2neg', (RM_INEG, SRC(2))),
       ], [
          ('pco_ref_is_null', SRC(3)),
-         (RM_NEG, SRC(0), '== false'),
-         (RM_ABS, SRC(0), '== false'),
-         (RM_NEG, SRC(1), '== false'),
-         (RM_ABS, SRC(1), '== false'),
-         (RM_ABS, SRC(2), '== false'),
+         (RM_INEG, SRC(0), '== false'),
+         (RM_IABS, SRC(0), '== false'),
+         (RM_INEG, SRC(1), '== false'),
+         (RM_IABS, SRC(1), '== false'),
+         (RM_IABS, SRC(2), '== false'),
       ])
    ],
    op_ref_maps=[('0', ['ft0'], ['s0', 's1', 's2', ['_', 'p0']])]
@@ -1329,7 +1367,7 @@ encode_map(O_FITR,
          ('p', False),
          ('drc', ('pco_ref_get_drc', SRC(0))),
          ('iter_mode', OM_ITR_MODE),
-         ('sat', OM_SAT),
+         ('sat', OM_FSAT),
          ('count', ('pco_ref_get_imm', SRC(2)))
       ])
    ],
@@ -1342,7 +1380,7 @@ encode_map(O_FITRP,
          ('p', True),
          ('drc', ('pco_ref_get_drc', SRC(0))),
          ('iter_mode', OM_ITR_MODE),
-         ('sat', OM_SAT),
+         ('sat', OM_FSAT),
          ('count', ('pco_ref_get_imm', SRC(3)))
       ])
    ],
@@ -1386,7 +1424,7 @@ encode_map(O_ST,
          ('dsize', ('pco_ref_get_imm', SRC(1)))
       ])
    ],
-   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', 'imm', ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5', '_']])]
+   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', 'imm', ['s0', 's1', 's2', 's3', 's4', 's5']])]
 )
 
 encode_map(O_ST_REGBL,
@@ -1400,7 +1438,7 @@ encode_map(O_ST_REGBL,
          ('dsize', ('pco_ref_get_imm', SRC(1)))
       ])
    ],
-   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5', '_']])]
+   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5']])]
 )
 
 encode_map(O_ST_TILED,
@@ -1415,7 +1453,7 @@ encode_map(O_ST_TILED,
          ('srcmask', ('pco_ref_srcsel', SRC(5)))
       ])
    ],
-   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', 'imm', ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5', '_']])]
+   op_ref_maps=[('backend', [], [['s0', 's1', 's2', 's3', 's4', 's5'], 'imm', 'drc', 'imm', ['s0', 's1', 's2', 's3', 's4', 's5'], ['s0', 's1', 's2', 's3', 's4', 's5']])]
 )
 
 encode_map(O_IDF,
@@ -1626,6 +1664,18 @@ encode_map(O_BBYP0BM,
    op_ref_maps=[('0', ['ft0', 'ft1'], ['s0', 's1'])]
 )
 
+encode_map(O_BBYP0BM_IMM16,
+   encodings=[
+      (I_PHASE0_IMM16, [
+         ('count_src', 's2'),
+         ('count_op', 'byp'),
+         ('shift1_op', 'byp'),
+         ('imm16', ('pco_ref_get_imm', SRC(1)))
+      ])
+   ],
+   op_ref_maps=[('0', ['ft0', 'ft1'], ['s0', 'imm'])]
+)
+
 encode_map(O_BBYP0BM_IMM32,
    encodings=[
       (I_PHASE0_IMM32, [
@@ -1767,7 +1817,7 @@ encode_map(O_DITR,
          ('f16', OM_F16),
          ('sched_ctrl', OM_SCHED),
          ('drc', ('pco_ref_get_drc', SRC(0))),
-         ('sat', OM_SAT)
+         ('sat', OM_FSAT)
       ])
    ],
    op_ref_maps=[('ctrl', ['temp'], ['drc', 'coeff', 'imm'])]
@@ -1791,7 +1841,7 @@ encode_map(O_DITRP,
          ('f16', OM_F16),
          ('sched_ctrl', OM_SCHED),
          ('drc', ('pco_ref_get_drc', SRC(0))),
-         ('sat', OM_SAT)
+         ('sat', OM_FSAT)
       ])
    ],
    op_ref_maps=[('ctrl', ['temp'], ['drc', 'coeff', 'coeff', 'imm'])]
@@ -2045,18 +2095,39 @@ group_map(O_FEXP,
    dests=[('w[0]', ('0', DEST(0)), 'w0')]
 )
 
-group_map(O_FRED,
+group_map(O_FRED_A,
    hdr=(I_IGRP_HDR_MAIN, [
       ('oporg', 'p0'),
       ('olchk', OM_OLCHK),
-      ('w1p', ('!pco_ref_is_null', DEST(1))),
-      ('w0p', ('!pco_ref_is_null', DEST(0))),
+      ('w1p', True),
+      ('w0p', False),
       ('cc', OM_EXEC_CND),
       ('end', OM_END),
       ('atom', OM_ATOM),
       ('rpt', OM_RPT)
    ]),
-   enc_ops=[('0', O_FRED)],
+   enc_ops=[('0', O_FRED_A)],
+   srcs=[
+      ('s[0]', ('0', SRC(0)), 's0'),
+      ('s[3]', ('0', SRC(1)), 's3')
+   ],
+   dests=[
+      ('w[1]', ('0', DEST(0)), 'w1')
+   ]
+)
+
+group_map(O_FRED_B,
+   hdr=(I_IGRP_HDR_MAIN, [
+      ('oporg', 'p0'),
+      ('olchk', OM_OLCHK),
+      ('w1p', ('!pco_ref_is_null', DEST(1))),
+      ('w0p', True),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', OM_RPT)
+   ]),
+   enc_ops=[('0', O_FRED_B)],
    srcs=[
       ('s[0]', ('0', SRC(0)), 's0'),
       ('s[3]', ('0', SRC(1)), 's3')
@@ -2297,6 +2368,35 @@ group_map(O_ADD64_32,
       ('s[2]', ('0', SRC(2)), 's2')
    ],
    iss=[
+      ('is[4]', 'ft0'),
+      ('is[5]', 'fte')
+   ],
+   dests=[
+      ('w[0]', ('0', DEST(0)), 'ft0'),
+      ('w[1]', ('0', DEST(1)), 'fte')
+   ]
+)
+
+group_map(O_ADD64,
+   hdr=(I_IGRP_HDR_MAIN, [
+      ('oporg', 'p0'),
+      ('olchk', OM_OLCHK),
+      ('w1p', ('!pco_ref_is_null', DEST(1))),
+      ('w0p', ('!pco_ref_is_null', DEST(0))),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', OM_RPT)
+   ]),
+   enc_ops=[('0', O_ADD64)],
+   srcs=[
+      ('s[0]', ('0', SRC(0)), 's0'),
+      ('s[1]', ('0', SRC(1)), 's1'),
+      ('s[2]', ('0', SRC(2)), 's2'),
+      ('s[3]', ('0', SRC(3)), 'is0')
+   ],
+   iss=[
+      ('is[0]', 's3'),
       ('is[4]', 'ft0'),
       ('is[5]', 'fte')
    ],
@@ -2571,7 +2671,7 @@ group_map(O_FSIGN,
       ('rpt', OM_RPT)
    ]),
    enc_ops=[
-      ('0', O_FMUL, ['ft0'], [SRC(0), 'pco_finf'], [(OM_SAT, True)]),
+      ('0', O_FMUL, ['ft0'], [SRC(0), 'pco_finf'], [(OM_FSAT, True)]),
       ('1', O_MBYP, ['ft1'], ['pco_fnegone']),
       ('2_tst', O_TST, ['ftt', '_'], ['is1', '_'], [(OM_TST_OP_MAIN, 'gezero'), (OM_TST_TYPE_MAIN, 's32'), (OM_PHASE2END, True)]),
       ('2_mov', O_MOVC, [DEST(0), '_'], ['ftt', 'ft0', 'is4', '_', '_'])
@@ -2636,8 +2736,8 @@ group_map(O_FCEIL,
       ('rpt', OM_RPT)
    ]),
    enc_ops=[
-      ('0', O_FADD, ['ft0'], [SRC(0, [RM_FLR]), 'pco_fone']),
-      ('1', O_FADD, ['ft1'], [SRC(0, [RM_FLR]), 'pco_nzero']),
+      ('0', O_FADD, ['ft0'], [SRC(0, [RM_FFLR]), 'pco_fone']),
+      ('1', O_FADD, ['ft1'], [SRC(0, [RM_FFLR]), 'pco_nzero']),
       ('2_tst', O_TST, ['ftt', '_'], ['is1', 'is2'], [(OM_TST_OP_MAIN, 'equal'), (OM_TST_TYPE_MAIN, 'f32'), (OM_PHASE2END, True)]),
       ('2_mov', O_MOVC, [DEST(0), '_'], ['ftt', 'ft1', 'is4', '_', '_'])
    ],
@@ -2881,7 +2981,7 @@ group_map(O_ST32,
       ('atom', OM_ATOM),
       ('rpt', 1)
    ]),
-   enc_ops=[('backend', O_ST, [], [SRC(0), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(1), SRC(2), SRC(3), SRC(4)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
+   enc_ops=[('backend', O_ST, [], [SRC(2, 'pco_ref_addrdata_get_data'), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(0), SRC(1), SRC(2)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
    srcs=[
       ('s[0]', ('backend', SRC(0)), 's0'),
       ('s[3]', ('backend', SRC(4)), 's3')
@@ -2899,7 +2999,7 @@ group_map(O_ST32_REGBL,
       ('atom', OM_ATOM),
       ('rpt', 1)
    ]),
-   enc_ops=[('backend', O_ST_REGBL, [], [SRC(0), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(1), SRC(2), SRC(3), SRC(4)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
+   enc_ops=[('backend', O_ST_REGBL, [], [SRC(2, 'pco_ref_addrdata_get_data'), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(0), SRC(1), SRC(2)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
    srcs=[
       ('s[0]', ('backend', SRC(0)), 's0'),
       ('s[2]', ('backend', SRC(3)), 's2'),
@@ -2907,7 +3007,7 @@ group_map(O_ST32_REGBL,
    ]
 )
 
-group_map(O_ST_TILED,
+group_map(O_ST32_TILED,
    hdr=(I_IGRP_HDR_MAIN, [
       ('oporg', 'be'),
       ('olchk', OM_OLCHK),
@@ -2918,11 +3018,48 @@ group_map(O_ST_TILED,
       ('atom', OM_ATOM),
       ('rpt', 1)
    ]),
-   enc_ops=[('backend', O_ST_TILED)],
+   enc_ops=[('backend', O_ST_TILED, [], [SRC(2, 'pco_ref_addrdata_get_data'), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(0), SRC(1), SRC(2), SRC(3)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST)])],
    srcs=[
       ('s[0]', ('backend', SRC(0)), 's0'),
       ('s[3]', ('backend', SRC(4)), 's3'),
       ('s[4]', ('backend', SRC(5)), 's4')
+   ]
+)
+
+group_map(O_ST32_CS,
+   hdr=(I_IGRP_HDR_MAIN, [
+      ('oporg', 'be'),
+      ('olchk', OM_OLCHK),
+      ('w1p', False),
+      ('w0p', False),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', 1)
+   ]),
+   enc_ops=[('backend', O_ST, [], [SRC(0), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(1), SRC(2), SRC(3)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
+   srcs=[
+      ('s[0]', ('backend', SRC(0)), 's0'),
+      ('s[3]', ('backend', SRC(4)), 's3')
+   ]
+)
+
+group_map(O_ST32_CS_REGBL,
+   hdr=(I_IGRP_HDR_MAIN, [
+      ('oporg', 'be'),
+      ('olchk', OM_OLCHK),
+      ('w1p', False),
+      ('w0p', False),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', 1)
+   ]),
+   enc_ops=[('backend', O_ST_REGBL, [], [SRC(0), 'pco_ref_imm8(PCO_DSIZE_32BIT)', SRC(1), SRC(2), SRC(3)], [(OM_MCU_CACHE_MODE_ST, OM_MCU_CACHE_MODE_ST), (OM_IDF, OM_IDF)])],
+   srcs=[
+      ('s[0]', ('backend', SRC(0)), 's0'),
+      ('s[2]', ('backend', SRC(3)), 's2'),
+      ('s[3]', ('backend', SRC(4)), 's3')
    ]
 )
 
@@ -3178,6 +3315,40 @@ group_map(O_MBYP2,
    dests=[
       ('w[0]', ('0', DEST(0)), 'ft0'),
       ('w[1]', ('1', DEST(0)), 'ft1'),
+   ]
+)
+
+group_map(O_SEXT64,
+   hdr=(I_IGRP_HDR_MAIN, [
+      ('oporg', 'p0_p1_p2'),
+      ('olchk', OM_OLCHK),
+      ('w1p', False),
+      ('w0p', True),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', OM_RPT)
+   ]),
+   enc_ops=[
+      ('0', O_MBYP, ['ft0'], [SRC(0)]),
+      ('1', O_MBYP, ['ft1'], ['pco_nzero']),
+      ('2_tst', O_TST, ['ftt', '_'], ['is1', 'is2'], [(OM_TST_OP_MAIN, 'gequal'), (OM_TST_TYPE_MAIN, 'u32')]),
+      ('2_pck', O_PCK, ['ft2'], ['_'], [(OM_PCK_FMT, 'zero')]),
+      ('2_mov', O_MOVC, [DEST(0), '_'], ['ftt', 'fte', 'is4', '_', '_'])
+   ],
+   srcs=[
+      ('s[0]', ('0', SRC(0)), 's0'),
+      ('s[1]', 'pco_u32max'),
+      ('s[3]', ('1', SRC(0)), 's3'),
+   ],
+   iss=[
+      ('is[0]', 's1'),
+      ('is[1]', 'ft0'),
+      ('is[2]', 'ft1'),
+      ('is[4]', 'ft2'),
+   ],
+   dests=[
+      ('w[0]', ('2_mov', DEST(0)), 'w0'),
    ]
 )
 
@@ -3504,6 +3675,21 @@ group_map(O_SETL,
       ('is[0]', 's2'),
       ('is[4]', 'fte')
    ]
+)
+
+group_map(O_MOVI16,
+   hdr=(I_IGRP_HDR_BITWISE, [
+      ('opcnt', 'p0'),
+      ('olchk', OM_OLCHK),
+      ('w1p', False),
+      ('w0p', True),
+      ('cc', OM_EXEC_CND),
+      ('end', OM_END),
+      ('atom', OM_ATOM),
+      ('rpt', OM_RPT)
+   ]),
+   enc_ops=[('0', O_BBYP0BM_IMM16, ['ft0', DEST(0)], ['s0', SRC(0)])],
+   dests=[('w[0]', ('0', DEST(1)), 'ft1')]
 )
 
 group_map(O_MOVI32,

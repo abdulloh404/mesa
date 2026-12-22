@@ -264,6 +264,7 @@ ForEachMacros: [
   'pco_foreach_if_in_func_rev',
   'pco_foreach_ssa_bool_if_in_func',
   'pco_foreach_ssa_if_in_func',
+  'pco_foreach_ssa_if_in_func_rev',
   'pco_foreach_igrp_in_block',
   'pco_foreach_igrp_in_func',
   'pco_foreach_instr_dest',

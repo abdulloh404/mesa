@@ -15,6 +15,7 @@
 #include "pco_common.h"
 #include "pco_internal.h"
 #include "util/bitscan.h"
+#include "util/compiler.h"
 #include "util/list.h"
 #include "util/macros.h"
 #include "util/shader_stats.h"
@@ -197,20 +198,20 @@ static inline bool if_str(const char *str)
  */
 static void pco_print_ref_mods(pco_print_state *state, pco_ref ref)
 {
-   if (ref.oneminus)
-      pco_printf(state, ".oneminus");
-   if (ref.clamp)
-      pco_printf(state, ".clamp");
-   if (ref.flr)
-      pco_printf(state, ".flr");
-   if (ref.abs)
-      pco_printf(state, ".abs");
-   if (ref.neg)
-      pco_printf(state, ".neg");
-
-   u_foreach_bit (e, ref.elem) {
-      pco_printf(state, ".e%u", e);
-   }
+   if (pco_ref_get_foneminus(ref))
+      pco_printf(state, ".foneminus");
+   if (pco_ref_get_fclamp(ref))
+      pco_printf(state, ".fclamp");
+   if (pco_ref_get_fflr(ref))
+      pco_printf(state, ".fflr");
+   if (pco_ref_get_fabs(ref))
+      pco_printf(state, ".fabs");
+   if (pco_ref_get_fneg(ref))
+      pco_printf(state, ".fneg");
+   if (pco_ref_get_iabs(ref))
+      pco_printf(state, ".iabs");
+   if (pco_ref_get_ineg(ref))
+      pco_printf(state, ".ineg");
 }
 
 /**
@@ -225,8 +226,13 @@ static void pco_print_ref_color(pco_print_state *state, pco_ref ref)
    case PCO_REF_TYPE_NULL:
       return;
 
-   case PCO_REF_TYPE_SSA:
    case PCO_REF_TYPE_REG:
+      if (pco_ref_is_idx_reg(ref)) {
+         WHITE(state);
+         return;
+      }
+      FALLTHROUGH;
+   case PCO_REF_TYPE_SSA:
       YELLOW(state);
       return;
 
@@ -237,7 +243,6 @@ static void pco_print_ref_color(pco_print_state *state, pco_ref ref)
    case PCO_REF_TYPE_IO:
    case PCO_REF_TYPE_PRED:
    case PCO_REF_TYPE_DRC:
-   case PCO_REF_TYPE_IDX_REG:
       WHITE(state);
       return;
 
@@ -271,39 +276,9 @@ static void _pco_print_ref(pco_print_state *state, pco_ref ref)
       pco_printf(state, "%s%u", pco_reg_class_str(ref.reg_class), ref.val);
       break;
 
-   case PCO_REF_TYPE_IDX_REG: {
-      _pco_print_ref(state, pco_ref_get_idx_pointee(ref));
-      if (pco_ref_is_self_idx_reg(ref))
-         break;
-
-      pco_print_ref_color(state, ref);
-      pco_printf(state, "[idx%u", ref.idx_reg.num);
-      break;
-   }
-
    case PCO_REF_TYPE_IMM:
       assert(pco_ref_is_scalar(ref));
-      switch (ref.dtype) {
-      case PCO_DTYPE_ANY:
-         pco_printf(state, "0x%" PRIx64, pco_ref_get_imm(ref));
-         break;
-
-      case PCO_DTYPE_UNSIGNED:
-         pco_printf(state, "%" PRIu64, pco_ref_get_imm(ref));
-         break;
-
-      case PCO_DTYPE_SIGNED:
-         pco_printf(state, "%" PRId64, pco_ref_get_imm(ref));
-         break;
-
-      case PCO_DTYPE_FLOAT:
-         pco_printf(state, "%f", uif(pco_ref_get_imm(ref)));
-         break;
-
-      default:
-         UNREACHABLE("");
-      }
-      pco_printf(state, "%s", pco_dtype_str(ref.dtype));
+      pco_printf(state, "0x%" PRIx32, pco_ref_get_imm(ref));
       break;
 
    case PCO_REF_TYPE_IO:
@@ -329,8 +304,15 @@ static void _pco_print_ref(pco_print_state *state, pco_ref ref)
    if (chans > 1 && !pco_ref_is_ssa(ref))
       pco_printf(state, "..%u", ref.val + chans - 1);
 
-   if (ref.type == PCO_REF_TYPE_IDX_REG && !pco_ref_is_self_idx_reg(ref))
+   if (ref.idxed && !pco_ref_is_idx_reg(ref)) {
+      WHITE(state);
+      pco_printf(state, "[");
+
+      _pco_print_ref(state, pco_ref_get_idx_reg(ref));
+
+      WHITE(state);
       pco_printf(state, "]");
+   }
 
    RESET(state);
 
@@ -346,11 +328,7 @@ static void _pco_print_ref(pco_print_state *state, pco_ref ref)
  */
 static void pco_print_ref_spec(pco_print_state *state, pco_ref ref)
 {
-   pco_printf(state,
-              "(%s%ux%u)",
-              pco_dtype_str(pco_ref_get_dtype(ref)),
-              pco_ref_get_bits(ref),
-              pco_ref_get_chans(ref));
+   pco_printf(state, "(%ux%u)", pco_ref_get_bits(ref), pco_ref_get_chans(ref));
 }
 
 /**

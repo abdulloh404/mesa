@@ -101,6 +101,8 @@ extern const char *pco_skip_passes;
 
 extern bool pco_color;
 
+extern int64_t pco_rred_rounds;
+
 void pco_debug_init(void);
 
 typedef struct _pco_cf_node pco_cf_node;
@@ -109,41 +111,47 @@ typedef struct _pco_block pco_block;
 typedef struct _pco_instr pco_instr;
 typedef struct _pco_builder pco_builder;
 
-#define PCO_REF_VAL_BITS (32U)
-
-#define PCO_REF_IDX_NUM_BITS (2U)
-#define PCO_REF_IDX_OFFSET_BITS (8U)
-#define PCO_REF_IDX_PAD_BITS \
-   (PCO_REF_VAL_BITS - (PCO_REF_IDX_NUM_BITS + PCO_REF_IDX_OFFSET_BITS))
-
 /** PCO reference index. */
 typedef struct PACKED _pco_ref {
-   /** Reference value. */
-   union PACKED {
-      unsigned val : PCO_REF_VAL_BITS;
+   /** Reference value/register index. */
+   unsigned val : 32;
 
+   /** Source modifiers. */
+   union PACKED {
       struct PACKED {
-         unsigned num : PCO_REF_IDX_NUM_BITS; /** Index register number. */
-         unsigned offset : PCO_REF_IDX_OFFSET_BITS; /** Offset. */
-         unsigned _pad : PCO_REF_IDX_PAD_BITS;
-      } idx_reg;
+         bool foneminus : 1;
+         bool fclamp : 1;
+         bool fflr : 1;
+         bool fabs : 1;
+         bool fneg : 1;
+         bool iabs : 1;
+         bool ineg : 1;
+         unsigned _pad : 1; /** Reserved. */
+      };
+      uint8_t _mods; /** For ease of CSE hashing. */
    };
 
-   /** Source/destination modifiers. */
-   bool oneminus : 1;
-   bool clamp : 1;
-   bool flr : 1;
-   bool abs : 1;
-   bool neg : 1;
-   enum pco_elem elem : 4; /** .e0.e1.e2.e3 */
+   /** Channel, bit, type information. */
+   union PACKED {
+      struct PACKED {
+         unsigned chans : 10; /** Number of channels (1-1024). */
+         enum pco_bits bits : 2; /** Bit width. */
+         enum pco_ref_type type : 3; /** Reference type. */
+         unsigned __pad : 1; /** Reserved. */
+      };
+      uint16_t _cbt; /** For ease of CSE hashing. */
+   };
 
-   enum pco_dtype dtype : 2; /** Reference data-type. */
-   unsigned chans : 10; /** Number of channels (1-1024). */
-   enum pco_bits bits : 3; /** Bit width. */
-   enum pco_ref_type type : 3; /** Reference type. */
-   enum pco_reg_class reg_class : 4; /** Register class. */
-
-   unsigned _pad : 1;
+   /** Register class, indexing information. */
+   union PACKED {
+      struct PACKED {
+         enum pco_reg_class reg_class : 4; /** Register class. */
+         bool idxed : 1; /** Whether the reference is indexed. */
+         unsigned idx_num : 1; /* Index register number, if indexed. */
+         unsigned ___pad : 2; /** Reserved. */
+      };
+      uint8_t _rii; /** For ease of CSE hashing. */
+   };
 } pco_ref;
 static_assert(sizeof(pco_ref) == 8, "sizeof(pco_ref) != 8");
 
@@ -265,7 +273,7 @@ typedef struct _pco_instr {
    };
 
    /** Instruction flags/modifiers. */
-   uint32_t mod[_PCO_OP_MAX_MODS];
+   uint32_t *mod;
 
    unsigned index; /** Instruction index. */
    char *comment; /** Comment string. */
@@ -399,8 +407,6 @@ struct pco_op_info {
    unsigned num_dests; /** Number of dests. */
    unsigned num_srcs; /** Number of sources. */
    uint64_t mods; /** Supported mods. */
-   uint8_t mod_map[_PCO_OP_MOD_COUNT]; /** Index into pco_instr::mod. */
-   uint64_t dest_mods[_PCO_OP_MAX_DESTS]; /** Supported dest mods. */
    uint64_t src_mods[_PCO_OP_MAX_SRCS]; /** Supported source mods. */
    enum pco_op_type type; /** Op type. */
    bool has_target_cf_node; /** Set if op has a cf-node as a target. */
@@ -446,8 +452,10 @@ pco_func *pco_func_create(pco_shader *shader,
 pco_block *pco_block_create(pco_func *func);
 pco_if *pco_if_create(pco_func *func);
 pco_loop *pco_loop_create(pco_func *func);
-pco_instr *
-pco_instr_create(pco_func *func, unsigned num_dests, unsigned num_srcs);
+pco_instr *pco_instr_create(pco_func *func,
+                            unsigned num_dests,
+                            unsigned num_srcs,
+                            unsigned num_mods);
 pco_igrp *pco_igrp_create(pco_func *func);
 
 void pco_instr_delete(pco_instr *instr);
@@ -554,24 +562,20 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
    for (pco_if *pif = pco_func_first_if(func); pif != NULL; \
         pif = pco_next_if(pif))
 
-#define pco_foreach_ssa_if_in_func(pif, func)               \
-   for (pco_if *pif = pco_func_first_if(func); pif != NULL; \
-        pif = pco_next_if(pif))                             \
+#define pco_foreach_ssa_if_in_func(pif, func) \
+   pco_foreach_if_in_func(pif, func)          \
       if (pco_ref_is_ssa(pif->cond))
 
-#define pco_foreach_ssa_bool_if_in_func(pif, func)          \
-   for (pco_if *pif = pco_func_first_if(func); pif != NULL; \
-        pif = pco_next_if(pif))                             \
-      if (pco_ref_is_ssa(pif->cond) && pco_ref_get_bits(pif->cond) == 1)
+#define pco_foreach_ssa_bool_if_in_func(pif, func) \
+   pco_foreach_ssa_if_in_func(pif, func)           \
+      if (pco_ref_get_bits(pif->cond) == 1)
 
-#define pco_foreach_vreg_if_in_func(pif, func)              \
-   for (pco_if *pif = pco_func_first_if(func); pif != NULL; \
-        pif = pco_next_if(pif))                             \
+#define pco_foreach_vreg_if_in_func(pif, func) \
+   pco_foreach_if_in_func(pif, func)           \
       if (pco_ref_is_vreg(pif->cond))
 
-#define pco_foreach_vreg_ssa_if_in_func(pif, func)          \
-   for (pco_if *pif = pco_func_first_if(func); pif != NULL; \
-        pif = pco_next_if(pif))                             \
+#define pco_foreach_vreg_ssa_if_in_func(pif, func) \
+   pco_foreach_if_in_func(pif, func)               \
       if (pco_ref_is_vreg(pif->cond) || pco_ref_is_ssa(pif->cond))
 
 #define pco_foreach_if_in_func_from(pif, from) \
@@ -583,6 +587,10 @@ PCO_DEFINE_CAST(pco_cf_node_as_func,
 #define pco_foreach_if_in_func_rev(pif, func)              \
    for (pco_if *pif = pco_func_last_if(func); pif != NULL; \
         pif = pco_prev_if(pif))
+
+#define pco_foreach_ssa_if_in_func_rev(pif, func) \
+   pco_foreach_if_in_func_rev(pif, func)          \
+      if (pco_ref_is_ssa(pif->cond))
 
 #define pco_foreach_loop_in_func(loop, func)                      \
    for (pco_loop *loop = pco_func_first_loop(func); loop != NULL; \
@@ -1691,37 +1699,32 @@ static inline pco_instr *pco_igrp_prev_instr(pco_instr *instr)
 }
 
 /* Debug printing helpers. */
-static inline bool pco_should_print_nir(nir_shader *nir)
+static inline bool pco_should_print_common(bool internal, mesa_shader_stage stage)
 {
-   if (!PCO_DEBUG_PRINT(NIR))
+   if (internal && !PCO_DEBUG_PRINT(INTERNAL))
       return false;
 
-   if (nir->info.internal && !PCO_DEBUG_PRINT(INTERNAL))
+   if (stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
       return false;
-
-   if (nir->info.stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
+   else if (stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
       return false;
-   else if (nir->info.stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
-      return false;
-   else if (nir->info.stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
+   else if (stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
       return false;
 
    return true;
 }
 
+static inline bool pco_should_print_nir(nir_shader *nir)
+{
+   if (!PCO_DEBUG_PRINT(NIR))
+      return false;
+
+   return pco_should_print_common(nir->info.internal, nir->info.stage);
+}
+
 static inline bool pco_should_print_shader(pco_shader *shader)
 {
-   if (shader->is_internal && !PCO_DEBUG_PRINT(INTERNAL))
-      return false;
-
-   if (shader->stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
-      return false;
-   else if (shader->stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
-      return false;
-   else if (shader->stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
-      return false;
-
-   return true;
+   return pco_should_print_common(shader->is_internal, shader->stage);
 }
 
 static inline bool pco_should_print_shader_pass(pco_shader *shader)
@@ -1729,17 +1732,7 @@ static inline bool pco_should_print_shader_pass(pco_shader *shader)
    if (!PCO_DEBUG_PRINT(PASSES))
       return false;
 
-   if (shader->is_internal && !PCO_DEBUG_PRINT(INTERNAL))
-      return false;
-
-   if (shader->stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
-      return false;
-   else if (shader->stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
-      return false;
-   else if (shader->stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
-      return false;
-
-   return true;
+   return pco_should_print_common(shader->is_internal, shader->stage);
 }
 
 static inline bool pco_should_print_binary(pco_shader *shader)
@@ -1747,17 +1740,7 @@ static inline bool pco_should_print_binary(pco_shader *shader)
    if (!PCO_DEBUG_PRINT(BINARY))
       return false;
 
-   if (shader->is_internal && !PCO_DEBUG_PRINT(INTERNAL))
-      return false;
-
-   if (shader->stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
-      return false;
-   else if (shader->stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
-      return false;
-   else if (shader->stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
-      return false;
-
-   return true;
+   return pco_should_print_common(shader->is_internal, shader->stage);
 }
 
 static inline bool pco_should_print_stats(pco_shader *shader)
@@ -1765,17 +1748,7 @@ static inline bool pco_should_print_stats(pco_shader *shader)
    if (!PCO_DEBUG_PRINT(STATS))
       return false;
 
-   if (shader->is_internal && !PCO_DEBUG_PRINT(INTERNAL))
-      return false;
-
-   if (shader->stage == MESA_SHADER_VERTEX && !PCO_DEBUG_PRINT(VS))
-      return false;
-   else if (shader->stage == MESA_SHADER_FRAGMENT && !PCO_DEBUG_PRINT(FS))
-      return false;
-   else if (shader->stage == MESA_SHADER_COMPUTE && !PCO_DEBUG_PRINT(CS))
-      return false;
-
-   return true;
+   return pco_should_print_common(shader->is_internal, shader->stage);
 }
 
 /* Interface with NIR. */
@@ -1802,16 +1775,13 @@ static_assert(sizeof(pco_smp_flags) == sizeof(uint16_t),
               "sizeof(pco_smp_flags) != sizeof(uint16_t)");
 
 /* PCO IR passes. */
-bool pco_const_imms(pco_shader *shader);
 bool pco_bool(pco_shader *shader);
 bool pco_cf(pco_shader *shader);
-bool pco_dce(pco_shader *shader);
 bool pco_post_ra_legalize(pco_shader *shader);
 bool pco_pre_ra_legalize(pco_shader *shader);
 bool pco_end(pco_shader *shader);
 bool pco_group_instrs(pco_shader *shader);
 bool pco_index(pco_shader *shader, bool skip_ssa);
-bool pco_opt_comp_only_vecs(pco_shader *shader);
 bool pco_nir_compute_instance_check(nir_shader *shader);
 bool pco_nir_link_clip_cull_vars(nir_shader *producer, nir_shader *consumer);
 bool pco_nir_link_multiview(nir_shader *producer,
@@ -1842,10 +1812,14 @@ bool pco_nir_point_size(nir_shader *shader);
 bool pco_nir_point_size_xfb(nir_shader *shader);
 bool pco_nir_prop_access(nir_shader *shader);
 bool pco_nir_pvi(nir_shader *shader, pco_vs_data *vs);
-bool pco_opt(pco_shader *shader);
+bool pco_opt_back_prop(pco_shader *shader);
+bool pco_opt_comp_only_vecs(pco_shader *shader);
+bool pco_opt_cse(pco_shader *shader);
+bool pco_opt_dce(pco_shader *shader);
+bool pco_opt_fwd_prop(pco_shader *shader);
+bool pco_opt_shrink_vecs(pco_shader *shader);
 bool pco_ra(pco_shader *shader);
 bool pco_schedule(pco_shader *shader);
-bool pco_shrink_vecs(pco_shader *shader);
 
 typedef enum {
    pco_nir_lower_null_descriptor_ubo = (1 << 0),
@@ -1881,9 +1855,6 @@ static inline enum pco_bits pco_bits(unsigned bits)
    case 32:
       return PCO_BITS_32;
 
-   case 64:
-      return PCO_BITS_64;
-
    default:
       break;
    }
@@ -1915,17 +1886,6 @@ static inline bool pco_ref_is_ssa(pco_ref ref)
 }
 
 /**
- * \brief Returns whether a reference is a virtual register.
- *
- * \param[in] ref PCO reference.
- * \return True if the reference is a virtual register.
- */
-static inline bool pco_ref_is_vreg(pco_ref ref)
-{
-   return ref.type == PCO_REF_TYPE_REG && ref.reg_class == PCO_REG_CLASS_VIRT;
-}
-
-/**
  * \brief Returns whether a reference is a register.
  *
  * \param[in] ref PCO reference.
@@ -1937,6 +1897,17 @@ static inline bool pco_ref_is_reg(pco_ref ref)
 }
 
 /**
+ * \brief Returns whether a reference is a virtual register.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is a virtual register.
+ */
+static inline bool pco_ref_is_vreg(pco_ref ref)
+{
+   return pco_ref_is_reg(ref) && ref.reg_class == PCO_REG_CLASS_VIRT;
+}
+
+/**
  * \brief Returns whether a reference is a hardware register.
  *
  * \param[in] ref PCO reference.
@@ -1944,29 +1915,92 @@ static inline bool pco_ref_is_reg(pco_ref ref)
  */
 static inline bool pco_ref_is_hwreg(pco_ref ref)
 {
-   return ref.type == PCO_REF_TYPE_REG && ref.reg_class != PCO_REG_CLASS_VIRT;
+   return pco_ref_is_reg(ref) && ref.reg_class != PCO_REG_CLASS_VIRT;
 }
 
 /**
- * \brief Returns whether a reference is an index register.
+ * \brief Returns whether a reference is a special register.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is a special register.
+ */
+static inline bool pco_ref_is_sr(pco_ref ref)
+{
+   return pco_ref_is_reg(ref) && ref.reg_class == PCO_REG_CLASS_SPEC;
+}
+
+/**
+ * \brief Returns whether a reference is a pixel output register.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is a pixel output register.
+ */
+static inline bool pco_ref_is_pixout(pco_ref ref)
+{
+   return pco_ref_is_reg(ref) && ref.reg_class == PCO_REG_CLASS_PIXOUT;
+}
+
+/**
+ * \brief Returns whether a reference is a tiled load/store component.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is a tiled load/store component.
+ */
+static inline bool pco_ref_is_tiled_ld_st_comp(pco_ref ref)
+{
+   if (!pco_ref_is_sr(ref))
+      return false;
+
+   return
+      ref.val == PCO_SR_OUTPUT_PART ||
+      (ref.val >= PCO_SR_TILED_ST_COMP0 && ref.val <= PCO_SR_TILED_ST_COMP3) ||
+      (ref.val >= PCO_SR_TILED_ST_COMP4 && ref.val <= PCO_SR_TILED_ST_COMP7) ||
+      (ref.val >= PCO_SR_TILED_LD_COMP0 && ref.val <= PCO_SR_TILED_LD_COMP3) ||
+      (ref.val >= PCO_SR_TILED_LD_COMP4 && ref.val <= PCO_SR_TILED_LD_COMP7);
+}
+
+/**
+ * \brief Returns whether a reference is an indexable hardware register.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is an indexable register.
+ */
+static inline bool pco_ref_is_idxable(pco_ref ref)
+{
+   if (!pco_ref_is_reg(ref))
+      return false;
+
+   switch (ref.reg_class) {
+   case PCO_REG_CLASS_TEMP:
+   case PCO_REG_CLASS_VTXIN:
+   case PCO_REG_CLASS_COEFF:
+   case PCO_REG_CLASS_SHARED:
+   case PCO_REG_CLASS_INDEX:
+   case PCO_REG_CLASS_PIXOUT:
+      return true;
+
+   default:
+      break;
+   }
+
+   return false;
+}
+
+/**
+ * \brief Returns whether a reference is an index register being referenced
+ *        directly.
  *
  * \param[in] ref PCO reference.
  * \return True if the reference is an index register.
  */
 static inline bool pco_ref_is_idx_reg(pco_ref ref)
 {
-   return ref.type == PCO_REF_TYPE_IDX_REG;
-}
+   if (!pco_ref_is_reg(ref) || ref.reg_class != PCO_REG_CLASS_INDEX || !ref.idxed)
+      return false;
 
-/**
- * \brief Returns whether a reference is an index register pointing to itself.
- *
- * \param[in] ref PCO reference.
- * \return True if the reference is an index register pointing to itself.
- */
-static inline bool pco_ref_is_self_idx_reg(pco_ref ref)
-{
-   return pco_ref_is_idx_reg(ref) && ref.reg_class == PCO_REG_CLASS_INDEX;
+   assert(ref.val == ref.idx_num);
+
+   return true;
 }
 
 /**
@@ -2035,6 +2069,46 @@ static inline bool pco_ref_is_vtxin(pco_ref ref)
    return ref.type == PCO_REF_TYPE_REG && ref.reg_class == PCO_REG_CLASS_VTXIN;
 }
 
+/**
+ * \brief Returns whether a reference is static.
+ *
+ * \param[in] ref PCO reference.
+ * \return True if the reference is static.
+ */
+static inline bool pco_ref_is_static(pco_ref ref)
+{
+   switch (ref.type) {
+   /* Intrinsically/definitionally static. */
+   case PCO_REF_TYPE_NULL:
+   case PCO_REF_TYPE_SSA:
+   case PCO_REF_TYPE_IMM:
+   case PCO_REF_TYPE_DRC: /* TODO: DRC only when unallocated. */
+      return true;
+
+   case PCO_REF_TYPE_REG:
+      switch (ref.reg_class) {
+      case PCO_REG_CLASS_CONST:
+         return true;
+
+      case PCO_REG_CLASS_PIXOUT:
+      /* pixout regs can't be read after they've been written to in the same
+       * shader so for all intents and purposes they're static (if not indexed).
+       */
+         return !ref.idxed;
+
+      default:
+         break;
+      }
+
+      break;
+
+   default:
+      break;
+   }
+
+   return false;
+}
+
 /* PCO ref getters. */
 /**
  * \brief Returns the pointee component of an indexed register reference.
@@ -2044,24 +2118,30 @@ static inline bool pco_ref_is_vtxin(pco_ref ref)
  */
 static inline pco_ref pco_ref_get_idx_pointee(pco_ref ref)
 {
-   assert(pco_ref_is_idx_reg(ref));
+   assert(pco_ref_is_idxable(ref));
+   assert(ref.idxed);
 
-   pco_ref pointee = ref;
-   pointee.val = ref.idx_reg.offset;
-   pointee.type = PCO_REF_TYPE_REG;
+   ref.idxed = false;
 
-   return pointee;
+   return ref;
 }
 
 /**
- * \brief Returns the data type of a reference.
+ * \brief Returns the index register component of an indexed register reference.
  *
- * \param[in] ref Reference.
- * \return Datatype.
+ * \param[in] ref Indexed register reference.
+ * \return Index register component of the indexed register reference.
  */
-static inline enum pco_dtype pco_ref_get_dtype(pco_ref ref)
+static inline pco_ref pco_ref_get_idx_reg(pco_ref ref)
 {
-   return ref.dtype;
+   assert(pco_ref_is_reg(ref));
+   assert(ref.idxed);
+
+   ref.val = ref.idx_num;
+   ref.chans = 0;
+   ref.reg_class = PCO_REG_CLASS_INDEX;
+
+   return ref;
 }
 
 /**
@@ -2096,9 +2176,6 @@ static inline unsigned pco_ref_get_bits(pco_ref ref)
    case PCO_BITS_32:
       return 32;
 
-   case PCO_BITS_64:
-      return 64;
-
    default:
       break;
    }
@@ -2107,34 +2184,16 @@ static inline unsigned pco_ref_get_bits(pco_ref ref)
 }
 
 /**
- * \brief Returns the bit-sized value in an immediate reference.
+ * \brief Returns the value in an immediate reference.
  *
  * \param[in] ref Reference.
  * \return Immediate value.
  */
-static inline uint64_t pco_ref_get_imm(pco_ref ref)
+static inline uint32_t pco_ref_get_imm(pco_ref ref)
 {
    assert(pco_ref_is_imm(ref));
 
-   unsigned num_bits = pco_ref_get_bits(ref);
-
-   switch (ref.dtype) {
-   case PCO_DTYPE_FLOAT:
-      assert(num_bits == 32);
-      FALLTHROUGH;
-   case PCO_DTYPE_ANY:
-      FALLTHROUGH;
-   case PCO_DTYPE_UNSIGNED:
-      return ref.val & BITFIELD_MASK(num_bits);
-
-   case PCO_DTYPE_SIGNED:
-      return util_sign_extend(ref.val, num_bits);
-
-   default:
-      break;
-   }
-
-   UNREACHABLE("");
+   return ref.val;
 }
 
 /**
@@ -2145,7 +2204,7 @@ static inline uint64_t pco_ref_get_imm(pco_ref ref)
  */
 static inline enum pco_reg_class pco_ref_get_reg_class(pco_ref ref)
 {
-   assert(pco_ref_is_reg(ref) || pco_ref_is_idx_reg(ref));
+   assert(pco_ref_is_reg(ref));
    return ref.reg_class;
 }
 
@@ -2157,11 +2216,8 @@ static inline enum pco_reg_class pco_ref_get_reg_class(pco_ref ref)
  */
 static inline unsigned pco_ref_get_reg_index(pco_ref ref)
 {
-   assert(pco_ref_is_reg(ref) || pco_ref_is_idx_reg(ref));
-
-   unsigned index = pco_ref_is_idx_reg(ref) ? ref.idx_reg.offset : ref.val;
-
-   return index;
+   assert(pco_ref_is_reg(ref));
+   return ref.val;
 }
 
 /**
@@ -2173,13 +2229,8 @@ static inline unsigned pco_ref_get_reg_index(pco_ref ref)
  */
 static inline pco_ref pco_ref_set_reg_index(pco_ref ref, unsigned index)
 {
-   assert(pco_ref_is_reg(ref) || pco_ref_is_idx_reg(ref));
-
-   if (pco_ref_is_idx_reg(ref))
-      ref.idx_reg.offset = index;
-   else
-      ref.val = index;
-
+   assert(pco_ref_is_reg(ref));
+   ref.val = index;
    return ref;
 }
 
@@ -2191,12 +2242,12 @@ static inline pco_ref pco_ref_set_reg_index(pco_ref ref, unsigned index)
  */
 static inline enum pco_idx_ctrl pco_ref_get_reg_idx_ctrl(pco_ref ref)
 {
-   assert(pco_ref_is_reg(ref) || pco_ref_is_idx_reg(ref));
+   assert(pco_ref_is_reg(ref));
 
-   if (pco_ref_is_reg(ref))
+   if (!ref.idxed)
       return PCO_IDX_CTRL_NONE;
 
-   return PCO_IDX_CTRL_IDX0 + ref.idx_reg.num;
+   return PCO_IDX_CTRL_IDX0 + ref.idx_num;
 }
 
 /**
@@ -2237,6 +2288,19 @@ static inline enum pco_io pco_ref_get_io(pco_ref ref)
 {
    assert(pco_ref_is_io(ref));
    assert(ref.val < _PCO_IO_COUNT);
+   return ref.val;
+}
+
+/**
+ * \brief Returns the SSA index of a reference type.
+ *
+ * \param[in] ref Reference.
+ * \return SSA index.
+ */
+static inline unsigned pco_ref_get_ssa_index(pco_ref ref)
+{
+   assert(pco_ref_is_ssa(ref));
+
    return ref.val;
 }
 
@@ -2299,6 +2363,28 @@ static inline enum pco_drc pco_ref_get_drc(pco_ref ref)
 }
 
 /**
+ * \brief Returns whether the reference has any float mods set.
+ *
+ * \param[in] ref Reference.
+ * \return True if any float mods are set.
+ */
+static inline bool pco_ref_has_float_mods_set(pco_ref ref)
+{
+   return ref.foneminus || ref.fclamp || ref.fabs || ref.fneg || ref.fflr;
+}
+
+/**
+ * \brief Returns whether the reference has any integer mods set.
+ *
+ * \param[in] ref Reference.
+ * \return True if any integer mods are set.
+ */
+static inline bool pco_ref_has_int_mods_set(pco_ref ref)
+{
+   return ref.iabs || ref.ineg;
+}
+
+/**
  * \brief Returns whether the reference has any mods set.
  *
  * \param[in] ref Reference.
@@ -2306,8 +2392,84 @@ static inline enum pco_drc pco_ref_get_drc(pco_ref ref)
  */
 static inline bool pco_ref_has_mods_set(pco_ref ref)
 {
-   return ref.oneminus || ref.clamp || ref.abs || ref.neg || ref.flr ||
-          (ref.elem != 0);
+   return pco_ref_has_float_mods_set(ref) || pco_ref_has_int_mods_set(ref);
+}
+
+/**
+ * \brief Returns the foneminus modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_foneminus(pco_ref ref)
+{
+   return ref.foneminus;
+}
+
+/**
+ * \brief Returns the fclamp modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_fclamp(pco_ref ref)
+{
+   return ref.fclamp;
+}
+
+/**
+ * \brief Returns the fabs modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_fabs(pco_ref ref)
+{
+   return ref.fabs;
+}
+
+/**
+ * \brief Returns the fneg modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_fneg(pco_ref ref)
+{
+   return ref.fneg;
+}
+
+/**
+ * \brief Returns the fflr modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_fflr(pco_ref ref)
+{
+   return ref.fflr;
+}
+
+/**
+ * \brief Returns the iabs modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_iabs(pco_ref ref)
+{
+   return ref.iabs;
+}
+
+/**
+ * \brief Returns the ineg modifier from a reference.
+ *
+ * \param[in] ref Reference.
+ * \return The modifier value.
+ */
+static inline bool pco_ref_get_ineg(pco_ref ref)
+{
+   return ref.ineg;
 }
 
 /**
@@ -2527,94 +2689,42 @@ static inline void pco_ref_hwreg_addr_comps(unsigned index,
    addr_comps[1] = pco_ref_hwreg(index + 1, reg_class);
 }
 
-static inline bool idx_reg_pointee_is_valid(pco_ref ref)
+/**
+ * \brief Builds and returns a hardware index register reference.
+ *
+ * \param[in] num Index register number.
+ * \return Hardware register reference.
+ */
+static inline pco_ref
+pco_ref_hwreg_idx_reg(unsigned num)
 {
-   assert(pco_ref_is_idx_reg(ref));
-
-   switch (pco_ref_get_reg_class(ref)) {
-   case PCO_REG_CLASS_TEMP:
-   case PCO_REG_CLASS_VTXIN:
-   case PCO_REG_CLASS_COEFF:
-   case PCO_REG_CLASS_SHARED:
-   case PCO_REG_CLASS_INDEX:
-   case PCO_REG_CLASS_PIXOUT:
-      return true;
-
-   default:
-      break;
-   }
-
-   return false;
+   return (pco_ref){
+      .val = num,
+      .chans = 0,
+      .bits = PCO_BITS_32,
+      .type = PCO_REF_TYPE_REG,
+      .reg_class = PCO_REG_CLASS_INDEX,
+      .idxed = true,
+      .idx_num = num,
+   };
 }
 
 /**
  * \brief Builds and returns an indexed vector hardware register reference.
  *
- * \param[in] num Index register number.
- * \param[in] offset Pointee offset.
- * \param[in] reg_class Register class.
- * \param[in] chans Number of channels.
+ * \param[in] idx_reg Index register reference.
+ * \param[in] pointee Pointee reference.
  * \return Hardware register reference.
  */
-static inline pco_ref pco_ref_hwreg_idx_vec(unsigned num,
-                                            unsigned offset,
-                                            enum pco_reg_class reg_class,
-                                            unsigned chans)
+static inline pco_ref pco_ref_hwreg_idxed(pco_ref idx_reg, pco_ref pointee)
 {
-   assert(reg_class != PCO_REG_CLASS_VIRT);
+   assert(pco_ref_is_idx_reg(idx_reg));
+   assert(pco_ref_is_idxable(pointee));
 
-   return (pco_ref){
-      .idx_reg = {
-         .num = num,
-         .offset = offset,
-      },
-      .chans = chans - 1,
-      .bits = PCO_BITS_32,
-      .type = PCO_REF_TYPE_IDX_REG,
-      .reg_class = reg_class,
-   };
-}
+   pointee.idxed = true;
+   pointee.idx_num = idx_reg.val;
 
-/**
- * \brief Builds and returns an indexed scalar hardware register reference.
- *
- * \param[in] num Index register number.
- * \param[in] offset Pointee offset.
- * \param[in] reg_class Register class.
- * \return Hardware register reference.
- */
-static inline pco_ref
-pco_ref_hwreg_idx(unsigned num, unsigned offset, enum pco_reg_class reg_class)
-{
-   return pco_ref_hwreg_idx_vec(num, offset, reg_class, 1);
-}
-
-/**
- * \brief Builds and returns an indexed hardware register reference using an
- *        existing hardware register reference.
- *
- * \param[in] ref Base reference
- * \param[in] reg_class Register class.
- * \param[in] chans Number of channels.
- * \return Hardware register reference.
- */
-static inline pco_ref pco_ref_hwreg_idx_from(unsigned num, pco_ref ref)
-{
-   assert(pco_ref_is_reg(ref));
-
-   pco_ref idx_ref = {
-      .idx_reg = {
-         .num = num,
-         .offset = ref.val,
-      },
-      .chans = ref.chans,
-      .bits = ref.bits,
-      .type = PCO_REF_TYPE_IDX_REG,
-      .reg_class = ref.reg_class,
-   };
-
-   assert(idx_reg_pointee_is_valid(idx_ref));
-   return idx_ref;
+   return pointee;
 }
 
 /**
@@ -2622,15 +2732,13 @@ static inline pco_ref pco_ref_hwreg_idx_from(unsigned num, pco_ref ref)
  *
  * \param[in] val Immediate value.
  * \param[in] bits Immediate bit size.
- * \param[in] dtype Immediate datatype.
  * \return Immediate reference.
  */
 static inline pco_ref
-pco_ref_imm(uint32_t val, enum pco_bits bits, enum pco_dtype dtype)
+pco_ref_imm(uint32_t val, enum pco_bits bits)
 {
    return (pco_ref){
       .val = val,
-      .dtype = dtype,
       .bits = bits,
       .type = PCO_REF_TYPE_IMM,
    };
@@ -2644,7 +2752,7 @@ pco_ref_imm(uint32_t val, enum pco_bits bits, enum pco_dtype dtype)
  */
 static inline pco_ref pco_ref_imm8(uint8_t val)
 {
-   return pco_ref_imm(val, PCO_BITS_8, PCO_DTYPE_UNSIGNED);
+   return pco_ref_imm(val, PCO_BITS_8);
 }
 
 /**
@@ -2655,7 +2763,7 @@ static inline pco_ref pco_ref_imm8(uint8_t val)
  */
 static inline pco_ref pco_ref_imm16(uint16_t val)
 {
-   return pco_ref_imm(val, PCO_BITS_16, PCO_DTYPE_UNSIGNED);
+   return pco_ref_imm(val, PCO_BITS_16);
 }
 
 /**
@@ -2666,40 +2774,7 @@ static inline pco_ref pco_ref_imm16(uint16_t val)
  */
 static inline pco_ref pco_ref_imm32(uint32_t val)
 {
-   return pco_ref_imm(val, PCO_BITS_32, PCO_DTYPE_UNSIGNED);
-}
-
-/**
- * \brief Builds and returns an untyped 8-bit immediate reference.
- *
- * \param[in] val 8-bit immediate.
- * \return Immediate reference.
- */
-static inline pco_ref pco_ref_val8(uint8_t val)
-{
-   return pco_ref_imm(val, PCO_BITS_8, PCO_DTYPE_ANY);
-}
-
-/**
- * \brief Builds and returns an untyped 16-bit immediate reference.
- *
- * \param[in] val 16-bit immediate.
- * \return Immediate reference.
- */
-static inline pco_ref pco_ref_val16(uint16_t val)
-{
-   return pco_ref_imm(val, PCO_BITS_16, PCO_DTYPE_ANY);
-}
-
-/**
- * \brief Builds and returns an untyped 32-bit immediate reference.
- *
- * \param[in] val 32-bit immediate.
- * \return Immediate reference.
- */
-static inline pco_ref pco_ref_val32(uint32_t val)
-{
-   return pco_ref_imm(val, PCO_BITS_32, PCO_DTYPE_UNSIGNED);
+   return pco_ref_imm(val, PCO_BITS_32);
 }
 
 /**
@@ -2754,12 +2829,13 @@ static inline pco_ref pco_ref_drc(enum pco_drc drc)
  */
 static inline pco_ref pco_ref_reset_mods(pco_ref ref)
 {
-   ref.oneminus = false;
-   ref.clamp = false;
-   ref.flr = false;
-   ref.abs = false;
-   ref.neg = false;
-   ref.elem = 0;
+   ref.foneminus = false;
+   ref.fclamp = false;
+   ref.fflr = false;
+   ref.fabs = false;
+   ref.fneg = false;
+   ref.iabs = false;
+   ref.ineg = false;
 
    return ref;
 }
@@ -2773,90 +2849,220 @@ static inline pco_ref pco_ref_reset_mods(pco_ref ref)
  */
 static inline void pco_ref_xfer_mods(pco_ref *dest, pco_ref *source, bool reset)
 {
-   dest->oneminus = source->oneminus;
-   dest->clamp = source->clamp;
-   dest->flr = source->flr;
-   dest->abs = source->abs;
-   dest->neg = source->neg;
-   dest->elem = source->elem;
+   dest->foneminus = source->foneminus;
+   dest->fclamp = source->fclamp;
+   dest->fflr = source->fflr;
+   dest->fabs = source->fabs;
+   dest->fneg = source->fneg;
+   dest->iabs = source->iabs;
+   dest->ineg = source->ineg;
 
    if (reset)
       *source = pco_ref_reset_mods(*source);
 }
 
 /**
- * \brief Updates a reference to set the oneminus modifier.
+ * \brief Copies reference mods, returning the updated reference.
+ *
+ * \param[in,out] dest Reference to transfer mods to.
+ * \param[in,out] src Reference to transfer mods from.
+ * \return Updated reference.
+ */
+static inline pco_ref pco_ref_copy_mods(pco_ref dest, pco_ref src)
+{
+   dest.foneminus = src.foneminus;
+   dest.fclamp = src.fclamp;
+   dest.fflr = src.fflr;
+   dest.fabs = src.fabs;
+   dest.fneg = src.fneg;
+   dest.iabs = src.iabs;
+   dest.ineg = src.ineg;
+
+   return dest;
+}
+
+/**
+ * \brief Merges reference mods, returning the updated reference.
+ *
+ * \param[in,out] dest Reference to transfer mods to.
+ * \param[in,out] src Reference to transfer mods from.
+ * \return Updated reference.
+ */
+static inline pco_ref pco_ref_merge_mods(pco_ref dest, pco_ref src)
+{
+   dest.foneminus |= src.foneminus;
+   dest.fclamp |= src.fclamp;
+   dest.fflr |= src.fflr;
+   dest.fabs |= src.fabs;
+   dest.fneg |= src.fneg;
+   dest.iabs |= src.iabs;
+   dest.ineg |= src.ineg;
+
+   return dest;
+}
+
+static inline bool pco_ref_can_prop_mods(pco_ref dest, pco_ref src)
+{
+   /* foneminus/fclamp are currently unimplemented. */
+   assert(!dest.foneminus && !src.foneminus && !dest.fclamp && !src.fclamp);
+
+   /* Either no mods should be set, or just int, or just float. */
+   assert(!(pco_ref_has_float_mods_set(dest) && pco_ref_has_int_mods_set(dest)));
+   assert(!(pco_ref_has_float_mods_set(src) && pco_ref_has_int_mods_set(src)));
+
+   pco_ref merged = pco_ref_merge_mods(dest, src);
+
+   /* If no mods are set then technically they can be "propagated". */
+   if (!pco_ref_has_mods_set(merged))
+      return true;
+
+   /* If propagating could result in both int and float mods, then stop. */
+   if (pco_ref_has_float_mods_set(merged) && pco_ref_has_int_mods_set(merged))
+      return false;
+
+   /* The integer mods can always be propagated. */
+   if (pco_ref_has_int_mods_set(merged))
+      return true;
+
+   /* The one combination that won't work for float mods is if fflr is set on
+    * the src and not the dest.
+    */
+   if (!pco_ref_get_fflr(dest) && pco_ref_get_fflr(src))
+      return false;
+
+   return true;
+}
+
+/**
+ * \brief Propagates reference mods, returning the updated reference.
+ *
+ * \param[in,out] dest Reference to propagate mods to.
+ * \param[in,out] src Reference to propagate mods from.
+ * \return Updated reference.
+ */
+static inline pco_ref pco_ref_prop_mods(pco_ref dest, pco_ref src)
+                                                /* parent */ /* instr */
+{
+   assert(pco_ref_can_prop_mods(dest, src));
+
+   pco_ref merged = pco_ref_merge_mods(dest, src);
+
+   /* If no mods are set on either then just return the dest. */
+   if (!pco_ref_has_mods_set(merged))
+      return dest;
+
+   if (pco_ref_has_int_mods_set(merged)) {
+      /* iabs set in the src overrules both iabs and ineg. */
+      if (pco_ref_get_iabs(src)) {
+         dest.iabs = true;
+         dest.ineg = false;
+      }
+
+      /* Evaluate the inegs by xoring the dest with the src. */
+      dest.ineg ^= src.ineg;
+
+      return dest;
+   }
+
+   /* dest fflr takes precedence so we don't have to do anything with it. */
+
+   /* fabs set in the src overrules both fabs and fneg. */
+   if (pco_ref_get_fabs(src)) {
+      dest.fabs = true;
+      dest.fneg = false;
+   }
+
+   /* Evaluate the fnegs by xoring the dest with the src. */
+   dest.fneg ^= src.fneg;
+
+   return dest;
+}
+
+/**
+ * \brief Updates a reference to set the foneminus modifier.
  *
  * \param[in] ref Base reference.
  * \return Updated reference.
  */
-static inline pco_ref pco_ref_oneminus(pco_ref ref)
+static inline pco_ref pco_ref_foneminus(pco_ref ref)
 {
-   ref.oneminus = true;
+   ref.foneminus = true;
    return ref;
 }
 
 /**
- * \brief Updates a reference to set the clamp modifier.
+ * \brief Updates a reference to set the fclamp modifier.
  *
  * \param[in] ref Base reference.
  * \return Updated reference.
  */
-static inline pco_ref pco_ref_clamp(pco_ref ref)
+static inline pco_ref pco_ref_fclamp(pco_ref ref)
 {
-   ref.clamp = true;
+   ref.fclamp = true;
    return ref;
 }
 
 /**
- * \brief Updates a reference to set the floor modifier.
+ * \brief Updates a reference to set the ffloor modifier.
  *
  * \param[in] ref Base reference.
  * \return Updated reference.
  */
-static inline pco_ref pco_ref_flr(pco_ref ref)
+static inline pco_ref pco_ref_fflr(pco_ref ref)
 {
-   ref.flr = true;
-   ref.abs = false;
-   ref.neg = false;
+   ref.fflr = true;
+   ref.fabs = false;
+   ref.fneg = false;
    return ref;
 }
 
 /**
- * \brief Updates a reference to set the abs modifier.
+ * \brief Updates a reference to set the fabs modifier.
  *
  * \param[in] ref Base reference.
  * \return Updated reference.
  */
-static inline pco_ref pco_ref_abs(pco_ref ref)
+static inline pco_ref pco_ref_fabs(pco_ref ref)
 {
-   ref.abs = true;
-   ref.neg = false;
+   ref.fabs = true;
+   ref.fneg = false;
    return ref;
 }
 
 /**
- * \brief Updates a reference to set the negate modifier.
+ * \brief Updates a reference to set the fnegate modifier.
  *
  * \param[in] ref Base reference.
  * \return Updated reference.
  */
-static inline pco_ref pco_ref_neg(pco_ref ref)
+static inline pco_ref pco_ref_fneg(pco_ref ref)
 {
-   ref.neg = !ref.neg;
+   ref.fneg = !ref.fneg;
    return ref;
 }
 
 /**
- * \brief Updates a reference to set the element modifier.
+ * \brief Updates a reference to set the iabs modifier.
  *
  * \param[in] ref Base reference.
- * \param[in] elem New element modifier.
  * \return Updated reference.
  */
-static inline pco_ref pco_ref_elem(pco_ref ref, enum pco_elem elem)
+static inline pco_ref pco_ref_iabs(pco_ref ref)
 {
-   ref.elem = elem;
+   ref.iabs = true;
+   ref.ineg = false;
+   return ref;
+}
+
+/**
+ * \brief Updates a reference to set the inegate modifier.
+ *
+ * \param[in] ref Base reference.
+ * \return Updated reference.
+ */
+static inline pco_ref pco_ref_ineg(pco_ref ref)
+{
+   ref.ineg = !ref.ineg;
    return ref;
 }
 
@@ -2895,16 +3101,11 @@ static inline pco_ref pco_ref_bits(pco_ref ref, unsigned bits)
  */
 static inline pco_ref pco_ref_offset(pco_ref ref, signed offset)
 {
-   int64_t val = pco_ref_is_idx_reg(ref) ? ref.idx_reg.offset : ref.val;
+   int64_t val = ref.val;
    val += offset;
 
-   if (pco_ref_is_idx_reg(ref)) {
-      assert(util_last_bit64(val) <= PCO_REF_IDX_OFFSET_BITS);
-      ref.idx_reg.offset = val;
-   } else {
-      assert(util_last_bit64(val) <= PCO_REF_VAL_BITS);
-      ref.val = val;
-   }
+   assert(util_last_bit64(val) <= 32);
+   ref.val = val;
 
    return ref;
 }
@@ -2918,9 +3119,32 @@ static inline pco_ref pco_ref_offset(pco_ref ref, signed offset)
  */
 static inline bool pco_ref_mods_are_equal(pco_ref ref0, pco_ref ref1)
 {
-   return (ref0.oneminus == ref1.oneminus) && (ref0.clamp == ref1.clamp) &&
-          (ref0.flr == ref1.flr) && (ref0.abs == ref1.abs) &&
-          (ref0.neg == ref1.neg) && (ref0.elem == ref1.elem);
+   return (ref0.foneminus == ref1.foneminus) && (ref0.fclamp == ref1.fclamp) &&
+          (ref0.fflr == ref1.fflr) && (ref0.fabs == ref1.fabs) &&
+          (ref0.fneg == ref1.fneg) && (ref0.fabs == ref1.iabs) &&
+          (ref0.fneg == ref1.ineg);
+}
+
+static inline void
+pco_ref_normalize(pco_ref *pref, bool clear_val)
+{
+   /* Clear padding. */
+   pref->_pad = 0;
+   pref->__pad = 0;
+   pref->___pad = 0;
+
+   /* Clear irrelevant members. */
+   if (!pco_ref_is_reg(*pref)) {
+      pref->reg_class = 0;
+      pref->idxed = 0;
+   }
+
+   if (!pref->idxed) {
+      pref->idx_num = 0;
+   }
+
+   if (clear_val)
+      pref->val = 0;
 }
 
 /**
@@ -2928,42 +3152,14 @@ static inline bool pco_ref_mods_are_equal(pco_ref ref0, pco_ref ref1)
  *
  * \param[in] ref0 First reference.
  * \param[in] ref1 Second reference.
- * \param[in] ignore_dtype Whether to ignore the datatype.
  * \return True if both references are the same.
  */
-/* TODO: can this be simplified? */
 static inline bool
-pco_refs_are_equal(pco_ref ref0, pco_ref ref1, bool ignore_dtype)
+pco_refs_are_equal(pco_ref ref0, pco_ref ref1)
 {
-   if (ref0.type != ref1.type)
-      return false;
-
-   if (pco_ref_is_idx_reg(ref0)) {
-      if ((ref0.idx_reg.num != ref1.idx_reg.num) ||
-          (ref0.idx_reg.offset != ref1.idx_reg.offset)) {
-         return false;
-      }
-   } else if (ref0.val != ref1.val) {
-      return false;
-   }
-
-   if (pco_ref_is_idx_reg(ref0) || pco_ref_is_reg(ref0))
-      if (ref0.reg_class != ref1.reg_class)
-         return false;
-
-   if (!pco_ref_mods_are_equal(ref0, ref1))
-      return false;
-
-   if (ref0.chans != ref1.chans)
-      return false;
-
-   if (!ignore_dtype && pco_ref_get_dtype(ref0) != pco_ref_get_dtype(ref1))
-      return false;
-
-   if (pco_ref_get_bits(ref0) != pco_ref_get_bits(ref1))
-      return false;
-
-   return true;
+   pco_ref_normalize(&ref0, false);
+   pco_ref_normalize(&ref1, false);
+   return !memcmp(&ref0, &ref1, sizeof(pco_ref));
 }
 
 /**
@@ -2975,8 +3171,8 @@ pco_refs_are_equal(pco_ref ref0, pco_ref ref1, bool ignore_dtype)
  */
 static inline bool pco_refs_are_overlapping_regs(pco_ref ref0, pco_ref ref1)
 {
-   assert(pco_ref_is_reg(ref0) || pco_ref_is_idx_reg(ref0));
-   assert(pco_ref_is_reg(ref1) || pco_ref_is_idx_reg(ref1));
+   assert(pco_ref_is_reg(ref0));
+   assert(pco_ref_is_reg(ref1));
 
    if (pco_ref_get_reg_class(ref0) != pco_ref_get_reg_class(ref1))
       return false;
@@ -2988,13 +3184,13 @@ static inline bool pco_refs_are_overlapping_regs(pco_ref ref0, pco_ref ref1)
     * Index register accesses have a known minimum index but an unbounded
     * maximum possible index.
     */
-   if (pco_ref_is_idx_reg(ref0))
+   if (ref0.idxed)
       ref0_end = ~0;
 
    unsigned ref1_start = pco_ref_get_reg_index(ref1);
    unsigned ref1_end =
       pco_ref_get_reg_index(ref1) + pco_ref_get_chans(ref1) - 1;
-   if (pco_ref_is_idx_reg(ref1))
+   if (ref1.idxed)
       ref1_end = ~0;
 
    return ref0_start <= ref1_end && ref1_start <= ref0_end;
@@ -3016,10 +3212,10 @@ ref_src_map_valid(pco_ref ref, enum pco_io mapped_src, bool *needs_s124)
       *needs_s124 = false;
 
    /* Restrictions only apply to hardware registers. */
-   if (!pco_ref_is_idx_reg(ref) && !pco_ref_is_reg(ref))
+   if (!pco_ref_is_reg(ref))
       return true;
 
-   if (pco_ref_is_idx_reg(ref)) {
+   if (ref.idxed) {
       return (mapped_src == PCO_IO_S0) || (mapped_src == PCO_IO_S2) ||
              (mapped_src == PCO_IO_S3);
    }
@@ -3094,6 +3290,21 @@ static inline enum pco_count_src pco_ref_count_src(pco_ref ref)
    UNREACHABLE("");
 }
 
+static inline pco_ref pco_ref_addrdata_get_data(pco_ref ref)
+{
+   /* Common store only. */
+   assert(pco_ref_is_vtxin(ref) || pco_ref_is_temp(ref));
+
+   /* address + data should be at least 3 elements. */
+   unsigned chans = pco_ref_get_chans(ref);
+   assert(chans >= 3);
+
+   ref = pco_ref_chans(ref, chans - 2);
+   ref = pco_ref_offset(ref, 2);
+
+   return ref;
+}
+
 /**
  * \brief Returns whether none of the lower/upper sources in an instruction
  *        group are set.
@@ -3155,13 +3366,13 @@ static inline bool pco_igrp_dests_unset(pco_igrp *igrp)
 static inline pco_instr *find_parent_instr_from(pco_ref src, pco_instr *from)
 {
    pco_foreach_instr_dest_ssa (pdest, from) {
-      if (pco_refs_are_equal(*pdest, src, false))
+      if (pco_refs_are_equal(*pdest, src))
          return from;
    }
 
    pco_foreach_instr_in_func_from_rev (instr, from) {
       pco_foreach_instr_dest_ssa (pdest, instr) {
-         if (pco_refs_are_equal(*pdest, src, false))
+         if (pco_refs_are_equal(*pdest, src))
             return instr;
       }
    }
@@ -3265,7 +3476,7 @@ static inline bool pco_should_skip_pass(const char *pass)
 #define pco_fone pco_ref_hwreg(64, PCO_REG_CLASS_CONST)
 
 /** Float -1. */
-#define pco_fnegone pco_ref_neg(pco_ref_hwreg(64, PCO_REG_CLASS_CONST))
+#define pco_fnegone pco_ref_fneg(pco_ref_hwreg(64, PCO_REG_CLASS_CONST))
 
 /** Float infinity. */
 #define pco_finf pco_ref_hwreg(142, PCO_REG_CLASS_CONST)
@@ -3323,6 +3534,8 @@ pco_unpack_desc(uint32_t packed, unsigned *desc_set, unsigned *binding)
  * \return The execution mask counter reference.
  */
 pco_ref pco_emc_ref(pco_func *func, pco_builder *b);
+
+pco_ref pco_constreg_lookup(pco_ctx *ctx, uint32_t imm, bool variant);
 
 /**
  * \brief Returns PIPE_MASK based upon rgba blend const color intrinsic.

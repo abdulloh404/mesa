@@ -100,8 +100,6 @@ void nir_dma_st_shregs_pco(uint2 addr,
 
 void nir_dma_ld_shregs_pco(uint2 addr, uint burst_len, uint shreg_offset);
 
-void nir_dma_idf_pco(uint2 addr);
-
 uint2 nir_uadd64_32(uint lo, uint hi, uint offset);
 uint nir_imad(uint a, uint b, uint c);
 uint2 nir_umad64_32(uint a, uint b, uint lo, uint hi);

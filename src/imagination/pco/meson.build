@@ -8,7 +8,7 @@ libpowervr_compiler_files = files(
   'pco_binary.c',
   'pco_bool.c',
   'pco_cf.c',
-  'pco_const_imms.c',
+  'pco_constreg_imms.c',
   'pco_debug.c',
   'pco_end.c',
   'pco_group_instrs.c',

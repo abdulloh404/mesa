@@ -197,11 +197,13 @@ static bool preproc_vecs(pco_func *func)
          } else {
             assert(use->instr->op == PCO_OP_VEC && producer->op == PCO_OP_VEC);
 
+            enum pco_op op = PCO_OP_VEC;
             pco_instr *instr =
                pco_instr_create(func,
                                 1,
-                                use->instr->num_srcs + producer->num_srcs - 1);
-            instr->op = PCO_OP_VEC;
+                                use->instr->num_srcs + producer->num_srcs - 1,
+                                pco_op_num_mods(op));
+            instr->op = op;
 
             instr->dest[0] = use->instr->dest[0];
 
@@ -312,7 +314,7 @@ static void emit_copies(pco_builder *b,
          if (copy->done)
             continue;
 
-         if (pco_refs_are_equal(copy->src, copy->dest, true)) {
+         if (pco_refs_are_equal(copy->src, copy->dest)) {
             copy->done = true;
             continue;
          }
@@ -387,7 +389,7 @@ static void spill(unsigned spill_index, pco_func *func, pco_ra_ctx *ctx)
             continue;
 
          pco_ref imm_off = pco_ref_imm32(spill_offset);
-         pco_movi32(&b, ctx->spill_data, imm_off);
+         pco_movi(&b, ctx->spill_data, imm_off);
          pco_imadd64(&b,
                      ctx->spill_addr_comps[0],
                      ctx->spill_addr_comps[1],
@@ -408,11 +410,9 @@ static void spill(unsigned spill_index, pco_func *func, pco_ra_ctx *ctx)
             b.cursor = pco_cursor_after_instr(instr);
 
          pco_st32(&b,
-                  ctx->spill_data,
                   pco_ref_drc(PCO_DRC_0),
                   pco_ref_imm8(1),
                   ctx->spill_addr_data,
-                  pco_ref_null(),
                   .mcu_cache_mode_st = PCO_MCU_CACHE_MODE_ST_WRITE_THROUGH);
 
          pco_wdf(&b, pco_ref_drc(PCO_DRC_0));
@@ -428,7 +428,7 @@ static void spill(unsigned spill_index, pco_func *func, pco_ra_ctx *ctx)
 
          if (!load_done) {
             pco_ref imm_off = pco_ref_imm32(spill_offset);
-            pco_movi32(&b, ctx->spill_data, imm_off);
+            pco_movi(&b, ctx->spill_data, imm_off);
             pco_imadd64(&b,
                         ctx->spill_addr_comps[0],
                         ctx->spill_addr_comps[1],
@@ -497,9 +497,6 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
       ctx->state = PCO_RA_CTX_STATE_DONE;
       return false;
    }
-
-   /* 64-bit vars should've been lowered by now. */
-   assert(!(used_bits & (1 << PCO_BITS_64)));
 
    /* TODO: support multiple bit sizes. */
    bool only_32bit = used_bits == (1 << PCO_BITS_32);
@@ -982,7 +979,7 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
 
                   pco_ref_xfer_mods(&src, psrc, false);
 
-                  /* if (!pco_refs_are_equal(src, dest, true)) */ {
+                  /* if (!pco_refs_are_equal(src, dest)) */ {
                      highest_temp =
                         MAX3(highest_temp,
                              pco_ref_is_temp(src) ? pco_ref_get_temp(src)
@@ -1117,7 +1114,7 @@ static bool pco_ra_func(pco_func *func, pco_ra_ctx *ctx)
       /* Drop no-ops. */
       if (instr->op == PCO_OP_MBYP &&
           (pco_ref_is_ssa(instr->src[0]) || pco_ref_is_vreg(instr->src[0])) &&
-          pco_refs_are_equal(instr->src[0], instr->dest[0], true)) {
+          pco_refs_are_equal(instr->src[0], instr->dest[0])) {
          pco_instr_delete(instr);
       }
    }

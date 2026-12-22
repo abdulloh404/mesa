@@ -82,9 +82,21 @@ static inline bool body_has_non_preds(struct list_head *body)
       if (!pco_instr_has_default_exec(instr))
          return true;
 
+      switch (instr->op) {
       /* Vote is implemented using predicates and control flow. */
-      if (instr->op == PCO_OP_VOTE)
+      case PCO_OP_VOTE:
+
+      /* These ops are implemented using predicates. */
+      case PCO_OP_ALPHATST_ONEZERO:
+      case PCO_OP_ISP_FB:
+      case PCO_OP_FSIN:
+      case PCO_OP_FCOS:
+      case PCO_OP_FRED:
          return true;
+
+      default:
+         break;
+      }
 
       last_instr = instr;
    }
@@ -339,10 +351,10 @@ static inline void lower_break_continue(pco_instr *instr,
    enum pco_exec_cnd exec_cnd = pco_instr_get_exec_cnd(instr);
 
    pco_ref val = pco_ref_new_ssa32(func);
-   pco_movi32(&b,
-              val,
-              pco_ref_imm32(loop_nestings + (is_continue ? 1 : 2)),
-              .exec_cnd = exec_cnd);
+   pco_movi(&b,
+            val,
+            pco_ref_imm32(loop_nestings + (is_continue ? 1 : 2)),
+            .exec_cnd = exec_cnd);
 
    enum pco_cnd cnd;
    switch (exec_cnd) {

@@ -78,12 +78,17 @@ const char *pco_skip_passes = "";
 DEBUG_GET_ONCE_OPTION(pco_color, "PCO_COLOR", NULL)
 bool pco_color = false;
 
+DEBUG_GET_ONCE_NUM_OPTION(pco_rred_rounds, "PCO_RRED_ROUNDS", 1)
+int64_t pco_rred_rounds = 1;
+
 static void pco_debug_init_once(void)
 {
    /* Get debug flags. */
    pco_debug = debug_get_option_pco_debug();
    pco_debug_print = debug_get_option_pco_debug_print();
    pco_skip_passes = debug_get_option_pco_skip_passes();
+   pco_rred_rounds = debug_get_option_pco_rred_rounds();
+   pco_rred_rounds = CLAMP(pco_rred_rounds, 1, 8);
 
    /* Get/parse color option. */
    const char *color_opt = debug_get_option_pco_color();

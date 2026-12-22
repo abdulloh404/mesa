@@ -27,6 +27,7 @@ template = """/*
 #include "util/macros.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /* Enum mappings. */
 % for enum_map in enum_maps.values():
@@ -73,9 +74,8 @@ ${enum_map.type_to} ${enum_map.name}(${enum_map.type_from} val)
 static inline
 enum pco_regbank pco_map_reg_bank(pco_ref ref)
 {
-   if (pco_ref_is_idx_reg(ref)) {
-      return PCO_REGBANK_IDX0 + ref.idx_reg.num;
-   }
+   if (ref.idxed)
+      return PCO_REGBANK_IDX0 + ref.idx_num;
 
    return pco_map_reg_class_to_regbank(pco_ref_get_reg_class(ref));
 }
@@ -89,13 +89,18 @@ unsigned pco_map_reg_bank_bits(pco_ref ref)
 static inline
 enum pco_idxbank pco_map_idx_bank(pco_ref ref)
 {
-   assert(pco_ref_is_idx_reg(ref));
+   assert(ref.idxed);
    return pco_map_reg_class_to_idxbank(ref.reg_class);
 }
 
 static inline unsigned pco_map_reg_index(pco_ref ref)
 {
    if (pco_ref_is_reg(ref)) {
+      if (ref.idxed) {
+         assert(ref.val <= UINT8_MAX);
+         return pco_map_idx_bank(ref) | (pco_ref_is_idx_reg(ref) ? 0 : (ref.val << 3));
+      }
+
       switch (ref.reg_class) {
       case PCO_REG_CLASS_TEMP:
       case PCO_REG_CLASS_VTXIN:
@@ -123,8 +128,6 @@ static inline unsigned pco_map_reg_index(pco_ref ref)
       default:
          break;
       }
-   } else if (pco_ref_is_idx_reg(ref)) {
-      return pco_map_idx_bank(ref) | (ref.idx_reg.offset << 3);
    }
 
    UNREACHABLE("");
@@ -132,10 +135,12 @@ static inline unsigned pco_map_reg_index(pco_ref ref)
 
 static inline unsigned pco_map_reg_index_bits(pco_ref ref)
 {
-   if (pco_ref_is_reg(ref))
+   if (pco_ref_is_reg(ref)) {
+      if (ref.idxed)
+         return 11u;
+
       return util_last_bit(pco_map_reg_index(ref));
-   else if (pco_ref_is_idx_reg(ref))
-      return 11;
+   }
 
    UNREACHABLE("");
 }
