@@ -339,6 +339,15 @@ struct gfx9_surf_layout {
 
          /* TODO: Fill the value with real requirements. */
          bool gfx13_render_fast_clear_allowed;
+
+         /* GFX13 color fast clear operates on 8x8 tile. If the extent is not
+          * aligned, we should disable fast clear to avoid overwriting other
+          * pixels. But an unaligned logical extent can be extended into mip
+          * extent if it reaches the edge and mip extent is also 8x8 aligned.
+          * Each bit in the flag will track the alignment of each mip's extent.
+          */
+         uint32_t gfx13_tile_aligned_width_mask;
+         uint32_t gfx13_tile_aligned_height_mask;
       } color;
 
       /* Z/S */

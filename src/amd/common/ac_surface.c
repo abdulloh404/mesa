@@ -4317,6 +4317,16 @@ static bool gfx12_compute_miptree(struct ac_addrlib *addrlib, const struct radeo
       surf->tile_swizzle = xout.pipeBankXor;
    }
 
+   /* GFX13 color fast clear requires 8x8 alignment. */
+   if (surf->u.gfx9.color.gfx13_render_fast_clear_allowed) {
+      for (unsigned i = 0; i < in->numMipLevels; i++) {
+         if (util_is_aligned(mip_info[i].pitch, 8))
+            surf->u.gfx9.color.gfx13_tile_aligned_width_mask |= BITFIELD_BIT(i);
+         if (util_is_aligned(mip_info[i].height, 8))
+            surf->u.gfx9.color.gfx13_tile_aligned_height_mask |= BITFIELD_BIT(i);
+      }
+   }
+
    return true;
 }
 
