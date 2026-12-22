@@ -246,6 +246,95 @@ reconstruct_temp(struct v3d_compile *c, enum v3d_qpu_add_op op)
         return dest;
 }
 
+static bool
+inst_reads_amount(struct qinst *inst, int src)
+{
+        if (src != 1)
+                return false;
+
+        /* Only ALU instructions have 2 sources */
+        assert(inst->qpu.type == V3D_QPU_INSTR_TYPE_ALU);
+
+        switch (inst->qpu.alu.add.op) {
+        case V3D_QPU_A_SHL:
+        case V3D_QPU_A_SHR:
+        case V3D_QPU_A_ASR:
+        case V3D_QPU_A_ROR:
+                return true;
+        default:
+                return false;
+        }
+}
+
+/**
+ * Checks if source @src of @inst, which reads the constant uniform
+ * @uniform_index, is the amount of a shift or rotate that can be encoded as
+ * a small immediate. If so, rewrites the source.
+ *
+ * Used when spilling a constant uniform: instead of rematerializing it with
+ * a new ldunif before the use, the amount is encoded in the instruction, so
+ * it doesn't need a register at all. Shifts and rotates only use the low 5
+ * bits of the amount, so it can always be moved into the small immediate
+ * range [-16, 15].
+ *
+ * We only do it when compiling for 2 threads or fewer. A small immediate
+ * can't be paired with other signals like ldunif or ldtmu, while the
+ * rematerialized ldunif can usually be merged into another instruction for
+ * free. Shader-db shows that this only pays off under the register pressure
+ * of the 2-thread strategies.
+ */
+static bool
+fill_amount_with_small_imm(struct v3d_compile *c, struct qinst *inst,
+                           int src, int uniform_index)
+{
+        if (c->threads > 2 || !inst_reads_amount(inst, src))
+                return false;
+
+        if (c->uniform_contents[uniform_index] != QUNIFORM_CONSTANT)
+                return false;
+
+        uint32_t temp = inst->src[src].index;
+        for (int i = 0; i < vir_get_nsrc(inst); i++) {
+                /* Only one small immediate per instruction */
+                if (inst->src[i].file == QFILE_SMALL_IMM)
+                        return false;
+
+                /* Keep it simple if the temp is read by more than one
+                 * source.
+                 */
+                if (i != src && inst->src[i].file == QFILE_TEMP &&
+                    inst->src[i].index == temp) {
+                        return false;
+                }
+        }
+
+        uint32_t imm = c->uniform_data[uniform_index] & 31;
+        if (imm >= 16)
+                imm -= 32;
+
+        uint32_t packed;
+        if (!v3d_qpu_small_imm_pack(c->devinfo, imm, &packed))
+                return false;
+
+        /* Check that we don't have any other signals already that would be
+         * incompatible with small_imm. The amount is the second source of
+         * an add op, so it goes in raddr B on all versions.
+         */
+        struct v3d_qpu_sig new_sig = inst->qpu.sig;
+        new_sig.small_imm_b = true;
+
+        uint32_t sig_packed;
+        if (!v3d_qpu_sig_pack(c->devinfo, &new_sig, &sig_packed))
+                return false;
+
+        inst->qpu.sig = new_sig;
+        inst->qpu.raddr_b = packed;
+        inst->src[src].file = QFILE_SMALL_IMM;
+        inst->src[src].index = imm;
+
+        return true;
+}
+
 enum temp_spill_type {
         SPILL_TYPE_UNIFORM,
         SPILL_TYPE_RECONSTRUCT,
@@ -863,17 +952,21 @@ v3d_spill_reg(struct v3d_compile *c,
                                 c->cursor = vir_before_inst(inst);
 
                                 if (spill_type == SPILL_TYPE_UNIFORM) {
-                                        struct qreg unif =
-                                                vir_uniform(c,
-                                                            c->uniform_contents[uniform_index],
-                                                            c->uniform_data[uniform_index]);
-                                        inst->src[i] = unif;
-                                        /* We are using the uniform in the
-                                         * instruction immediately after, so
-                                         * we can use any register class for it.
-                                         */
-                                        add_node(c, unif.index,
-                                                 get_class_bit_any(c->devinfo));
+                                        if (!fill_amount_with_small_imm(c, inst, i,
+                                                                        uniform_index)) {
+                                                struct qreg unif =
+                                                        vir_uniform(c,
+                                                                    c->uniform_contents[uniform_index],
+                                                                    c->uniform_data[uniform_index]);
+                                                inst->src[i] = unif;
+                                                /* We are using the uniform in
+                                                 * the instruction immediately
+                                                 * after, so we can use any
+                                                 * register class for it.
+                                                 */
+                                                add_node(c, unif.index,
+                                                         get_class_bit_any(c->devinfo));
+                                        }
                                 } else if (spill_type == SPILL_TYPE_RECONSTRUCT) {
                                         struct qreg temp =
                                                 reconstruct_temp(c, reconstruct_op);
