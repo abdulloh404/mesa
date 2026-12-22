@@ -190,7 +190,7 @@ util_vma_heap_alloc(struct util_vma_heap *heap,
                /* can we shift the offset down and still fit in the current hole? */
                end &= ~BITFIELD64_MASK(heap->nospan_shift);
                assert(end >= size);
-               offset -= size;
+               offset = end - size;
                if (offset < hole->offset)
                   continue;
             }

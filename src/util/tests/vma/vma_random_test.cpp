@@ -249,6 +249,13 @@ int main(int argc, char **argv)
       errx(1, "USAGE: %s seed iter_count\n", argv[0]);
    }
 
+   /* The highest candidate crosses 0x3000. Moving it down by its size would cross 0x2000 instead. */
+   struct util_vma_heap heap;
+   util_vma_heap_init(&heap, 0x1000, 0x2400);
+   heap.nospan_shift = 12;
+   assert(util_vma_heap_alloc(&heap, 0xc00, 0x100) == 0x2400);
+   util_vma_heap_finish(&heap);
+
    random_test r{(uint_fast32_t)seed};
    r.test(count);
 
