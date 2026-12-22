@@ -300,7 +300,7 @@ build_avc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, s
    msg.curr_field_order_cnt_list[1] = avc->curr_field_order_cnt[1];
    msg.decoded_pic_idx = avc->curr_pic_id;
 
-   for (uint32_t i = 0; i < H264_MAX_NUM_REF_PICS; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_H264_MAX_NUM_REF_PICS; i++) {
       msg.frame_num_list[i] = avc->frame_num_list[i];
       msg.field_order_cnt_list[i][0] = avc->field_order_cnt_list[i][0];
       msg.field_order_cnt_list[i][1] = avc->field_order_cnt_list[i][1];
@@ -399,27 +399,27 @@ build_hevc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, 
       msg.msb_mode = 1;
    }
 
-   for (uint32_t i = 0; i < H265_TILE_COLS_LIST_SIZE; i++)
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_TILE_COLS_LIST_SIZE; i++)
       msg.column_width_minus1[i] = hevc->column_width_minus1[i];
 
-   for (uint32_t i = 0; i < H265_TILE_ROWS_LIST_SIZE; i++)
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_TILE_ROWS_LIST_SIZE; i++)
       msg.row_height_minus1[i] = hevc->row_height_minus1[i];
 
-   for (uint32_t i = 0; i < H265_MAX_NUM_REF_PICS; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_MAX_NUM_REF_PICS; i++) {
       msg.ref_pic_list[i] = hevc->ref_pic_id_list[i];
       msg.poc_list[i] = hevc->ref_poc_list[i];
    }
 
-   for (uint32_t i = 0; i < H265_MAX_RPS_SIZE; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_MAX_RPS_SIZE; i++) {
       msg.ref_pic_set_st_curr_before[i] = hevc->ref_pic_set_st_curr_before[i];
       msg.ref_pic_set_st_curr_after[i] = hevc->ref_pic_set_st_curr_after[i];
       msg.ref_pic_set_lt_curr[i] = hevc->ref_pic_set_lt_curr[i];
    }
 
-   for (uint32_t i = 0; i < H265_SCALING_LIST_16X16_NUM_LISTS; i++)
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_SCALING_LIST_16X16_NUM_LISTS; i++)
       msg.ucScalingListDCCoefSizeID2[i] = hevc->scaling_list_dc_coef_16x16[i];
 
-   for (uint32_t i = 0; i < H265_SCALING_LIST_32X32_NUM_LISTS; i++)
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_SCALING_LIST_32X32_NUM_LISTS; i++)
       msg.ucScalingListDCCoefSizeID3[i] = hevc->scaling_list_dc_coef_32x32[i];
 
    memcpy(its->scaling_list_4x4, hevc->scaling_list_4x4, sizeof(hevc->scaling_list_4x4));

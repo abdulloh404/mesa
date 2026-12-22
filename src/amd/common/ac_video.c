@@ -601,6 +601,103 @@ vcn_jpeg_caps(struct radeon_info *info)
 }
 
 static void
+nve_dec_caps(struct radeon_info *info)
+{
+   enum ac_video_dec_tier tiers = AC_VIDEO_DEC_TIER2;
+
+   /* AVC Decode */
+   struct ac_video_dec_codec_caps *cap = &info->video_caps.dec[AC_VIDEO_CODEC_AVC];
+   cap->ip_type = AMD_IP_NVE_DEC;
+   cap->supported = true;
+   cap->tiers = tiers;
+   cap->min_width = 64;
+   cap->min_height = 64;
+   cap->max_width = 4096;
+   cap->max_height = 2160;
+   cap->max_level = 15; /* STD_VIDEO_H264_LEVEL_IDC_5_2 */
+   cap->max_dpb_slots = 17;
+   cap->max_active_refs = 16;
+   cap->bitstream_size_alignment = 128;
+   cap->bitstream_address_alignment = 256;
+   cap->formats.nv12 = 1;
+
+   /* HEVC Decode */
+   cap = &info->video_caps.dec[AC_VIDEO_CODEC_HEVC];
+   cap->ip_type = AMD_IP_NVE_DEC;
+   cap->supported = true;
+   cap->tiers = tiers;
+   cap->min_width = 64;
+   cap->min_height = 64;
+   cap->max_width = 7680;
+   cap->max_height = 4320;
+   cap->max_level = 11; /* STD_VIDEO_H265_LEVEL_IDC_6_1 */
+   cap->max_dpb_slots = 17;
+   cap->max_active_refs = 15;
+   cap->bitstream_size_alignment = 128;
+   cap->bitstream_address_alignment = 256;
+   cap->hevc.main10 = true;
+   cap->formats.nv12 = 1;
+   cap->formats.p010 = 1;
+
+   /* AV1 Decode */
+   cap = &info->video_caps.dec[AC_VIDEO_CODEC_AV1];
+   cap->ip_type = AMD_IP_NVE_DEC;
+   cap->supported = true;
+   cap->tiers = tiers;
+   cap->min_width = 16;
+   cap->min_height = 16;
+   cap->max_width = 7680;
+   cap->max_height = 4352;
+   cap->max_level = 17; /* STD_VIDEO_AV1_LEVEL_6_1 */
+   cap->max_dpb_slots = 9;
+   cap->max_active_refs = 7;
+   cap->bitstream_size_alignment = 128;
+   cap->bitstream_address_alignment = 256;
+   cap->formats.nv12 = 1;
+   cap->formats.p010 = 1;
+
+   /* VP9 Decode */
+   cap = &info->video_caps.dec[AC_VIDEO_CODEC_VP9];
+   cap->ip_type = AMD_IP_NVE_DEC;
+   cap->supported = true;
+   cap->tiers = tiers;
+   cap->min_width = 16;
+   cap->min_height = 16;
+   cap->max_width = 7680;
+   cap->max_height = 4352;
+   cap->max_level = 12; /* STD_VIDEO_VP9_LEVEL_6_1 */
+   cap->max_dpb_slots = 9;
+   cap->max_active_refs = 3;
+   cap->bitstream_size_alignment = 128;
+   cap->bitstream_address_alignment = 256;
+   cap->vp9.uncompressed_header_offset = true;
+   cap->formats.nv12 = 1;
+   cap->formats.p010 = 1;
+}
+
+static void
+nve_jpeg_caps(struct radeon_info *info)
+{
+   struct ac_video_dec_codec_caps *cap = &info->video_caps.dec[AC_VIDEO_CODEC_MJPEG];
+   cap->ip_type = AMD_IP_NVE_JPEG;
+   cap->supported = true;
+   cap->tiers = AC_VIDEO_DEC_TIER0;
+   cap->min_width = 64;
+   cap->min_height = 64;
+   cap->max_width = 8192;
+   cap->max_height = 8192;
+   cap->max_level = 0;
+   cap->max_dpb_slots = 0;
+   cap->max_active_refs = 0;
+   cap->bitstream_size_alignment = 128;
+   cap->bitstream_address_alignment = 256;
+   cap->mjpeg.roi_crop = false;
+   cap->formats.nv12 = 1;
+   cap->formats.nv16 = 1;
+   cap->formats.y8_400 = 1;
+}
+
+static void
 vpe_caps(struct radeon_info *info)
 {
    struct ac_video_proc_caps *cap = &info->video_caps.proc;
@@ -692,6 +789,20 @@ ac_fill_video_info(struct radeon_info *info, struct ac_drm_device *dev)
       cap->dec = 1;
       cap->write_memory = AC_VIDEO_WRITE_MEMORY_SUPPORT_NONE;
       vcn_jpeg_caps(info);
+   }
+
+   if (info->ip[AMD_IP_NVE_DEC].num_queues) {
+      struct ac_video_queue_caps *cap = &info->video_caps.queue[AMD_IP_NVE_DEC];
+      cap->dec = 1;
+      cap->write_memory = AC_VIDEO_WRITE_MEMORY_SUPPORT_NONE;
+      nve_dec_caps(info);
+   }
+
+   if (info->ip[AMD_IP_NVE_JPEG].num_queues) {
+      struct ac_video_queue_caps *cap = &info->video_caps.queue[AMD_IP_NVE_JPEG];
+      cap->dec = 1;
+      cap->write_memory = AC_VIDEO_WRITE_MEMORY_SUPPORT_NONE;
+      nve_jpeg_caps(info);
    }
 
    if (info->ip[AMD_IP_VPE].num_queues) {

@@ -13,6 +13,7 @@
 
 #include "ac_gpu_info.h"
 #include "ac_perfcounter.h"
+#include "ac_mmlib.h"
 
 #include "ac_vcn_enc.h"
 #include "radv_constants.h"
@@ -92,6 +93,7 @@ struct radv_physical_device {
    struct disk_cache *disk_cache_meta;
 
    struct ac_addrlib *addrlib;
+   struct ac_mmlib *mmlib;
 
    int wsi_master_fd;
    int wsi_syncobj_fd;

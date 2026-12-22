@@ -2575,6 +2575,8 @@ radv_physical_device_destroy(struct vk_physical_device *vk_device)
    free(pdev->perfcounters);
    if (pdev->addrlib)
       ac_addrlib_destroy(pdev->addrlib);
+   if (pdev->mmlib)
+      ac_mmlib_destroy(pdev->mmlib);
    disk_cache_destroy(pdev->vk.disk_cache);
    disk_cache_destroy(pdev->disk_cache_meta);
    if (pdev->wsi_master_fd != -1)
@@ -2794,6 +2796,12 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
 
    pdev->addrlib = ac_addrlib_create(&pdev->info, &pdev->info.max_alignment);
    if (!pdev->addrlib) {
+      result = VK_ERROR_INITIALIZATION_FAILED;
+      goto fail;
+   }
+
+   pdev->mmlib = ac_mmlib_create(&pdev->info);
+   if (!pdev->mmlib) {
       result = VK_ERROR_INITIALIZATION_FAILED;
       goto fail;
    }

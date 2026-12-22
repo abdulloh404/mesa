@@ -638,6 +638,8 @@ struct si_screen {
 
    /* To sync different context print IB */
    simple_mtx_t print_ib_mutex;
+
+   struct ac_mmlib *mmlib;
 };
 
 struct si_compute {

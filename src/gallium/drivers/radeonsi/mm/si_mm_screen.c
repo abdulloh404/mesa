@@ -11,6 +11,7 @@
 #include "radeon_uvd_enc.h"
 #include "util/u_video.h"
 #include "vl/vl_video_buffer.h"
+#include "ac_mmlib.h"
 
 static const struct debug_named_value radeonsi_multimedia_debug_options[] = {
    /* Multimedia options: */
@@ -432,10 +433,14 @@ static bool si_vid_is_format_supported(struct pipe_screen *screen, enum pipe_for
    switch (format) {
    case PIPE_FORMAT_NV12:
       return formats.nv12;
+   case PIPE_FORMAT_NV16:
+      return formats.nv16;
    case PIPE_FORMAT_P010:
       return formats.p010;
    case PIPE_FORMAT_P012:
       return formats.p012;
+   case PIPE_FORMAT_P210:
+      return formats.p210;
    case PIPE_FORMAT_Y8_400_UNORM:
       return formats.y8_400;
    case PIPE_FORMAT_U8Y8V8Y8_422_UNORM:
@@ -476,6 +481,10 @@ bool si_init_mm_screen(struct si_screen *sscreen)
    sscreen->multimedia_debug_flags =
       debug_get_flags_option("AMD_DEBUG", radeonsi_multimedia_debug_options, 0);
 
+   sscreen->mmlib = ac_mmlib_create(&sscreen->info);
+   if (!sscreen->mmlib)
+      return false;
+
    for (uint32_t i = 0; i < AMD_NUM_IP_TYPES; i++) {
       if (sscreen->info.video_caps.queue[i].supported) {
          sscreen->b.get_video_param = si_video_get_param;
@@ -486,4 +495,10 @@ bool si_init_mm_screen(struct si_screen *sscreen)
    }
 
    return false;
+}
+
+void si_fini_mm_screen(struct si_screen *sscreen)
+{
+   if (sscreen->mmlib)
+      ac_mmlib_destroy(sscreen->mmlib);
 }

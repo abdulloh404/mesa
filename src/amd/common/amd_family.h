@@ -182,6 +182,14 @@ enum amd_ip_type
    AMD_IP_VCN_UNIFIED = AMD_IP_VCN_ENC,
    AMD_IP_VCN_JPEG,
    AMD_IP_VPE,
+   AMD_IP_NVE,
+   AMD_IP_NVE_DEC = AMD_IP_NVE,
+   AMD_IP_NVE_JPEG,
+   AMD_IP_NVE_ENC,
+   AMD_IP_NVE_VPP,
+   AMD_IP_NVE_AES_0,
+   AMD_IP_NVE_AES_1,
+   AMD_IP_NVE_VPP_ML,
    AMD_NUM_IP_TYPES,
 };
 
@@ -243,6 +251,12 @@ enum vpe_version {
    VPE_1_1,
    VPE_2_0,
    VPE_2_2,
+};
+
+enum nve_version {
+   NVE_UNKNOWN = 0,
+   NVE_0_5_0,
+   NVE_0_5_1,
 };
 
 #define SDMA_VERSION_VALUE(major, minor) (((major) << 8) | (minor))

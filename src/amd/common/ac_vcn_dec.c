@@ -1182,7 +1182,7 @@ build_avc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
    msg.used_for_reference_flags = avc->used_for_reference_flags;
    msg.decoded_pic_idx = avc->curr_pic_id;
 
-   for (uint32_t i = 0; i < H264_MAX_NUM_REF_PICS; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_H264_MAX_NUM_REF_PICS; i++) {
       msg.frame_num_list[i] = avc->frame_num_list[i];
       msg.field_order_cnt_list[i][0] = avc->field_order_cnt_list[i][0];
       msg.field_order_cnt_list[i][1] = avc->field_order_cnt_list[i][1];
@@ -1287,27 +1287,27 @@ build_hevc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, 
       }
    }
 
-   for (uint32_t i = 0; i < H265_TILE_COLS_LIST_SIZE; i++)
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_TILE_COLS_LIST_SIZE; i++)
       msg.column_width_minus1[i] = hevc->column_width_minus1[i];
 
-   for (uint32_t i = 0; i < H265_TILE_ROWS_LIST_SIZE; i++)
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_TILE_ROWS_LIST_SIZE; i++)
       msg.row_height_minus1[i] = hevc->row_height_minus1[i];
 
-   for (uint32_t i = 0; i < H265_MAX_NUM_REF_PICS; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_MAX_NUM_REF_PICS; i++) {
       msg.ref_pic_list[i] = hevc->ref_pic_id_list[i];
       msg.poc_list[i] = hevc->ref_poc_list[i];
    }
 
-   for (uint32_t i = 0; i < H265_MAX_RPS_SIZE; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_MAX_RPS_SIZE; i++) {
       msg.ref_pic_set_st_curr_before[i] = hevc->ref_pic_set_st_curr_before[i];
       msg.ref_pic_set_st_curr_after[i] = hevc->ref_pic_set_st_curr_after[i];
       msg.ref_pic_set_lt_curr[i] = hevc->ref_pic_set_lt_curr[i];
    }
 
-   for (uint32_t i = 0; i < H265_SCALING_LIST_16X16_NUM_LISTS; i++)
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_SCALING_LIST_16X16_NUM_LISTS; i++)
       msg.ucScalingListDCCoefSizeID2[i] = hevc->scaling_list_dc_coef_16x16[i];
 
-   for (uint32_t i = 0; i < H265_SCALING_LIST_32X32_NUM_LISTS; i++)
+   for (uint32_t i = 0; i < MMLIB_DEC_H265_SCALING_LIST_32X32_NUM_LISTS; i++)
       msg.ucScalingListDCCoefSizeID3[i] = hevc->scaling_list_dc_coef_32x32[i];
 
    memcpy(its->scaling_list_4x4, hevc->scaling_list_4x4, sizeof(hevc->scaling_list_4x4));
@@ -1411,47 +1411,47 @@ build_vp9_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
 
    const int32_t scale = 1 << (vp9->loop_filter.loop_filter_level >> 5);
 
-   for (uint32_t seg_id = 0; seg_id < VP9_MAX_SEGMENTS; seg_id++) {
+   for (uint32_t seg_id = 0; seg_id < MMLIB_DEC_VP9_MAX_SEGMENTS; seg_id++) {
       int32_t base_level = vp9->loop_filter.loop_filter_level;
 
-      if (vp9->segmentation.feature_mask[seg_id] & (1 << AC_VIDEO_DEC_VP9_SEG_LEVEL_ALT_LF)) {
-         int32_t seg_data = vp9->segmentation.feature_data[seg_id][AC_VIDEO_DEC_VP9_SEG_LEVEL_ALT_LF];
-         if (vp9->segmentation.flags.segmentation_abs_delta != VP9_SEG_ABS_DELTA)
+      if (vp9->segmentation.feature_mask[seg_id] & (1 << MMLIB_DEC_VP9_SEG_LEVEL_ALT_LF)) {
+         int32_t seg_data = vp9->segmentation.feature_data[seg_id][MMLIB_DEC_VP9_SEG_LEVEL_ALT_LF];
+         if (vp9->segmentation.flags.segmentation_abs_delta != MMLIB_DEC_VP9_SEG_ABS_DELTA)
             seg_data += base_level;
-         base_level = CLAMP(seg_data, 0, VP9_MAX_LOOP_FILTER);
+         base_level = CLAMP(seg_data, 0, MMLIB_DEC_VP9_MAX_LOOP_FILTER);
       }
 
       if (!vp9->loop_filter.loop_filter_flags.mode_ref_delta_enabled) {
          msg.lf_adj_level[seg_id][0][0] = base_level;
       } else {
          const int32_t intra_level = base_level + vp9->loop_filter.loop_filter_ref_deltas[0] * scale;
-         msg.lf_adj_level[seg_id][0][0] = CLAMP(intra_level, 0, VP9_MAX_LOOP_FILTER);
+         msg.lf_adj_level[seg_id][0][0] = CLAMP(intra_level, 0, MMLIB_DEC_VP9_MAX_LOOP_FILTER);
       }
 
-      for (uint32_t ref_type = 1; ref_type < VP9_MAX_REF_FRAMES; ref_type++) {
-         for (uint32_t mode_type = 0; mode_type < VP9_LOOP_FILTER_ADJUSTMENTS; mode_type++) {
+      for (uint32_t ref_type = 1; ref_type < MMLIB_DEC_VP9_MAX_REF_FRAMES; ref_type++) {
+         for (uint32_t mode_type = 0; mode_type < MMLIB_DEC_VP9_LOOP_FILTER_ADJUSTMENTS; mode_type++) {
             if (!vp9->loop_filter.loop_filter_flags.mode_ref_delta_enabled) {
                msg.lf_adj_level[seg_id][ref_type][mode_type] = base_level;
             } else {
                const int32_t interLevel = base_level +
                   (vp9->loop_filter.loop_filter_ref_deltas[ref_type] +
                    vp9->loop_filter.loop_filter_mode_deltas[mode_type]) * scale;
-               msg.lf_adj_level[seg_id][ref_type][mode_type] = CLAMP(interLevel, 0, VP9_MAX_LOOP_FILTER);
+               msg.lf_adj_level[seg_id][ref_type][mode_type] = CLAMP(interLevel, 0, MMLIB_DEC_VP9_MAX_LOOP_FILTER);
             }
          }
       }
    }
 
-   for (uint32_t i = 0; i < VP9_NUM_REF_FRAMES; i++)
+   for (uint32_t i = 0; i < MMLIB_DEC_VP9_NUM_REF_FRAMES; i++)
       msg.ref_frame_map[i] = vp9->ref_frame_id_list[i];
 
-   for (uint32_t i = 0; i < VP9_TOTAL_REFS_PER_FRAME; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_VP9_TOTAL_REFS_PER_FRAME; i++) {
       msg.frame_refs[i] = vp9->ref_frames[i];
       msg.ref_frame_sign_bias[i] = vp9->ref_frame_sign_bias[i + 1];
    }
 
    if (vp9->segmentation.flags.segmentation_enabled) {
-      for (uint32_t i = 0; i < VP9_MAX_SEGMENTS; i++) {
+      for (uint32_t i = 0; i < MMLIB_DEC_VP9_MAX_SEGMENTS; i++) {
          probs->seg.feature_data[i] =
             (vp9->segmentation.feature_data[i][0] & 0xFFFF) |
             ((vp9->segmentation.feature_data[i][1] & 0xFF) << 16) |
@@ -1460,10 +1460,10 @@ build_vp9_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
          probs->seg.feature_mask[i] = vp9->segmentation.feature_mask[i];
       }
 
-      for (uint32_t i = 0; i < VP9_MAX_SEGMENTATION_TREE_PROBS; i++)
+      for (uint32_t i = 0; i < MMLIB_DEC_VP9_MAX_SEGMENTATION_TREE_PROBS; i++)
          probs->seg.tree_probs[i] = vp9->segmentation.tree_probs[i];
 
-      for (uint32_t i = 0; i < VP9_MAX_SEGMENTATION_PRED_PROBS; i++)
+      for (uint32_t i = 0; i < MMLIB_DEC_VP9_MAX_SEGMENTATION_PRED_PROBS; i++)
          probs->seg.pred_probs[i] = vp9->segmentation.pred_probs[i];
 
       probs->seg.abs_delta = vp9->segmentation.flags.segmentation_abs_delta;
@@ -1638,21 +1638,21 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
       }
    }
 
-   for (uint32_t i = 0; i < AV1_MAX_TILE_COLS + 1; i++)
+   for (uint32_t i = 0; i < MMLIB_DEC_AV1_MAX_TILE_COLS + 1; i++)
       msg.tile_col_start_sb[i] = av1->tile_info.tile_col_start_sb[i];
 
-   for (uint32_t i = 0; i < AV1_MAX_TILE_ROWS + 1; i++)
+   for (uint32_t i = 0; i < MMLIB_DEC_AV1_MAX_TILE_ROWS + 1; i++)
       msg.tile_row_start_sb[i] = av1->tile_info.tile_row_start_sb[i];
 
-   for (uint32_t i = 0; i < AV1_NUM_REF_FRAMES; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_AV1_NUM_REF_FRAMES; i++) {
       msg.ref_frame_map[i] = av1->ref_frame_id_list[i];
       msg.ref_deltas[i] = av1->loop_filter.loop_filter_ref_deltas[i];
       msg.global_motion[i].wmtype = av1->global_motion.gm_type[i];
-      for (uint32_t j = 0; j < AV1_GLOBAL_MOTION_PARAMS; j++)
+      for (uint32_t j = 0; j < MMLIB_DEC_AV1_GLOBAL_MOTION_PARAMS; j++)
          msg.global_motion[i].wmmat[j] = av1->global_motion.gm_params[i][j];
    }
 
-   for (uint32_t i = 0; i < AV1_TOTAL_REFS_PER_FRAME; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_AV1_TOTAL_REFS_PER_FRAME; i++) {
       msg.frame_refs[i] = av1->ref_frames[i].ref_id;
       msg.ref_frame_sign_bias[i] = av1->ref_frames[i].ref_frame_sign_bias;
    }
@@ -1671,7 +1671,7 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
          (av1->quantization.delta_q_u_ac == 0) && (av1->quantization.delta_q_v_ac == 0)) << i);
 
       msg.feature_mask[i] = av1->segmentation.feature_mask[i];
-      for (uint32_t j = 0; j < AV1_SEG_LVL_MAX; j++) {
+      for (uint32_t j = 0; j < MMLIB_DEC_AV1_SEG_LVL_MAX; j++) {
          msg.feature_data[i][j] = av1->segmentation.feature_data[i][j];
 
          if (av1->segmentation.feature_mask[i] & (1 << j)) {
@@ -1684,17 +1684,17 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
 
    msg.cdef_damping = av1->cdef.cdef_damping_minus3 + 3;
    msg.cdef_bits = av1->cdef.cdef_bits;
-   for (uint32_t i = 0; i < AV1_MAX_CDEF_FILTER_STRENGTHS; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_AV1_MAX_CDEF_FILTER_STRENGTHS; i++) {
       msg.cdef_strengths[i] = (av1->cdef.cdef_y_pri_strength[i] << 2) | (av1->cdef.cdef_y_sec_strength[i] & 0x3);
       msg.cdef_uv_strengths[i] = (av1->cdef.cdef_uv_pri_strength[i] << 2) | (av1->cdef.cdef_uv_sec_strength[i] & 0x3);
    }
 
-   for (uint32_t i = 0; i < AV1_MAX_NUM_PLANES; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_AV1_MAX_NUM_PLANES; i++) {
       msg.frame_restoration_type[i] = av1->loop_restoration.frame_restoration_type[i];
       msg.log2_restoration_unit_size_minus5[i] = av1->loop_restoration.log2_restoration_size_minus5[i];
    }
 
-   for (uint32_t i = 0; i < AV1_MAX_NUM_TILES; i++) {
+   for (uint32_t i = 0; i < MMLIB_DEC_AV1_MAX_NUM_TILES; i++) {
       msg.tile_info[i].offset = av1->tile_info.tile_offset[i];
       msg.tile_info[i].size = av1->tile_info.tile_size[i];
    }
@@ -1706,9 +1706,9 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
       fg->grain_scale_shift = av1->film_grain.grain_scale_shift;
       fg->scaling_shift = av1->film_grain.grain_scaling_minus8 + 8;
       fg->chroma_scaling_from_luma = av1->film_grain.flags.chroma_scaling_from_luma;
-      fg->num_y_points = MIN2(AV1_MAX_NUM_Y_POINTS, av1->film_grain.num_y_points);
-      fg->num_cb_points = MIN2(AV1_MAX_NUM_CB_POINTS, av1->film_grain.num_cb_points);
-      fg->num_cr_points = MIN2(AV1_MAX_NUM_CR_POINTS, av1->film_grain.num_cr_points);
+      fg->num_y_points = MIN2(MMLIB_DEC_AV1_MAX_NUM_Y_POINTS, av1->film_grain.num_y_points);
+      fg->num_cb_points = MIN2(MMLIB_DEC_AV1_MAX_NUM_CB_POINTS, av1->film_grain.num_cb_points);
+      fg->num_cr_points = MIN2(MMLIB_DEC_AV1_MAX_NUM_CR_POINTS, av1->film_grain.num_cr_points);
       fg->cb_mult = av1->film_grain.cb_mult;
       fg->cb_luma_mult = av1->film_grain.cb_luma_mult;
       fg->cb_offset = av1->film_grain.cb_offset;
@@ -1735,10 +1735,10 @@ build_av1_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, r
       fg->ar_coeff_lag = MIN2(3, av1->film_grain.ar_coeff_lag);
       fg->ar_coeff_shift = av1->film_grain.ar_coeff_shift_minus6 + 6;
 
-      for (uint32_t i = 0; i < AV1_MAX_NUM_POS_LUMA; i++)
+      for (uint32_t i = 0; i < MMLIB_DEC_AV1_MAX_NUM_POS_LUMA; i++)
          fg->ar_coeffs_y[i] = av1->film_grain.ar_coeffs_y_plus128[i] - 128;
 
-      for (uint32_t i = 0; i < AV1_MAX_NUM_POS_CHROMA; i++) {
+      for (uint32_t i = 0; i < MMLIB_DEC_AV1_MAX_NUM_POS_CHROMA; i++) {
          fg->ar_coeffs_cb[i] = av1->film_grain.ar_coeffs_cb_plus128[i] - 128;
          fg->ar_coeffs_cr[i] = av1->film_grain.ar_coeffs_cr_plus128[i] - 128;
       }
@@ -2000,25 +2000,25 @@ vcn_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
       index_codec->message_id = RDECODE_MESSAGE_AVC;
       codec_size = build_avc_msg(&cmd_buf, cmd, codec);
       ref_id_list = cmd->codec_param.avc.ref_frame_id_list;
-      ref_id_size = MIN2(cmd->codec_param.avc.max_num_ref_frames, H264_MAX_NUM_REF_PICS);
+      ref_id_size = MIN2(cmd->codec_param.avc.max_num_ref_frames, MMLIB_DEC_H264_MAX_NUM_REF_PICS);
       break;
    case AC_VIDEO_CODEC_HEVC:
       index_codec->message_id = RDECODE_MESSAGE_HEVC;
       codec_size = build_hevc_msg(&cmd_buf, cmd, codec);
       ref_id_list = cmd->codec_param.hevc.ref_pic_id_list;
-      ref_id_size = MIN2(cmd->codec_param.hevc.sps_max_dec_pic_buffering_minus1 + 1, H265_MAX_NUM_REF_PICS);
+      ref_id_size = MIN2(cmd->codec_param.hevc.sps_max_dec_pic_buffering_minus1 + 1, MMLIB_DEC_H265_MAX_NUM_REF_PICS);
       break;
    case AC_VIDEO_CODEC_VP9:
       index_codec->message_id = RDECODE_MESSAGE_VP9;
       codec_size = build_vp9_msg(&cmd_buf, cmd, codec);
       ref_id_list = cmd->codec_param.vp9.ref_frame_id_list;
-      ref_id_size = VP9_NUM_REF_FRAMES;
+      ref_id_size = MMLIB_DEC_VP9_NUM_REF_FRAMES;
       break;
    case AC_VIDEO_CODEC_AV1:
       index_codec->message_id = RDECODE_MESSAGE_AV1;
       codec_size = build_av1_msg(&cmd_buf, cmd, codec);
       ref_id_list = cmd->codec_param.av1.ref_frame_id_list;
-      ref_id_size = AV1_NUM_REF_FRAMES;
+      ref_id_size = MMLIB_DEC_AV1_NUM_REF_FRAMES;
       break;
    case AC_VIDEO_CODEC_MPEG2:
       index_codec->message_id = RDECODE_MESSAGE_MPEG2_VLD;

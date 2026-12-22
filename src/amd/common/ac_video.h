@@ -49,8 +49,10 @@ struct ac_video_surface {
 union ac_video_format_caps {
    struct {
       uint32_t nv12 : 1;
+      uint32_t nv16 : 1;
       uint32_t p010 : 1;
       uint32_t p012 : 1;
+      uint32_t p210 : 1;
       uint32_t y8_400 : 1;
       uint32_t u8y8v8y8_422 : 1;
       uint32_t y8u8y8v8_422 : 1;

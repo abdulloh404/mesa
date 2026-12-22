@@ -131,12 +131,12 @@ static uint64_t si_dec_buf_address(struct si_video_dec *vid, struct si_resource 
 }
 
 static void si_dec_fill_surface(struct si_video_dec *vid, struct pipe_resource *res,
-                                unsigned usage, struct ac_video_surface *surf)
+                                enum pipe_format format, unsigned usage, struct ac_video_surface *surf)
 {
    struct si_screen *sscreen = (struct si_screen *)vid->screen;
    struct si_texture *tex = (struct si_texture *)res;
 
-   surf->format = tex->num_planes > 1 ? tex->multi_plane_format : res->format;
+   surf->format = format;
    surf->size += tex->buffer.buf->size;
    surf->num_planes = util_format_get_num_planes(surf->format);
 
@@ -177,11 +177,11 @@ static int si_dec_init_decoder(struct si_video_dec *vid, struct ac_video_dec_ses
    struct si_screen *sscreen = (struct si_screen *)vid->screen;
    int ret = 0;
 
-   vid->dec = ac_create_video_decoder(&sscreen->info, param);
+   vid->dec = ac_create_video_decoder(sscreen->mmlib, &sscreen->info, param);
    if (!vid->dec)
       return -EINVAL;
 
-   vid->dpb_size = ac_video_dec_dpb_size(&sscreen->info, param);
+   vid->dpb_size = ac_video_dec_dpb_size(sscreen->mmlib, &sscreen->info, param);
 
    if (sscreen->info.ip[vid->dec->ip_type].num_instances > 1) {
       struct si_context *sctx = (struct si_context *)vid->base.context;
@@ -389,7 +389,7 @@ static void decode_cmd_init(struct si_video_dec *vid, struct pipe_picture_desc *
    }
 
    si_dec_fill_surface(vid, ((struct vl_video_buffer *)target)->resources[0],
-                       RADEON_USAGE_READWRITE, &cmd->decode_surface);
+                       target->buffer_format, RADEON_USAGE_READWRITE, &cmd->decode_surface);
 
    memset(vid->bs_ptr, 0, cmd->bitstream_size - vid->bs_size);
    vid->ws->buffer_unmap(vid->ws, vid->bs_buffers[vid->cur_buffer]->buf);
@@ -463,7 +463,7 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
 
    uint32_t width = vid->base.width;
    uint32_t height = vid->base.height;
-   ac_video_dec_dpb_extent(&si_screen(vid->screen)->info, &vid->dec->param, &width, &height);
+   ac_video_dec_dpb_extent(sscreen->mmlib, &sscreen->info, &vid->dec->param, &width, &height);
 
    if (cmd->tier == AC_VIDEO_DEC_TIER1) {
       struct si_resource *resize_dpb = NULL;
@@ -516,7 +516,7 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
          vid->dec->param.max_height = vid->base.height;
          cmd->dpb_resize = true;
       }
-      si_dec_fill_surface(vid, &vid->dpb_buffer->b.b, RADEON_USAGE_READWRITE, &cmd->ref_surfaces[0]);
+      si_dec_fill_surface(vid, &vid->dpb_buffer->b.b, dpb_format(vid), RADEON_USAGE_READWRITE, &cmd->ref_surfaces[0]);
    }
 
    if (cmd->tier == AC_VIDEO_DEC_TIER2) {
@@ -547,7 +547,7 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
                return -ENOMEM;
             vid->dpb[ref_id] = ref;
          }
-         si_dec_fill_surface(vid, ref, RADEON_USAGE_READWRITE, &cmd->ref_surfaces[i]);
+         si_dec_fill_surface(vid, ref, dpb_format(vid), RADEON_USAGE_READWRITE, &cmd->ref_surfaces[i]);
       }
    }
 
@@ -628,7 +628,7 @@ static int si_dec_h264(struct si_video_dec *vid, struct pipe_video_buffer *targe
    h264->max_num_ref_frames = pic->num_ref_frames;
    h264->bit_depth_luma_minus8 = pic->pps->sps->bit_depth_luma_minus8;
    h264->bit_depth_chroma_minus8 = pic->pps->sps->bit_depth_chroma_minus8;
-   for (unsigned i = 0; i < H264_MAX_NUM_REF_PICS; i++) {
+   for (unsigned i = 0; i < MMLIB_DEC_H264_MAX_NUM_REF_PICS; i++) {
       h264->field_order_cnt_list[i][0] = pic->field_order_cnt_list[i][0];
       h264->field_order_cnt_list[i][1] = pic->field_order_cnt_list[i][1];
       h264->frame_num_list[i] = pic->frame_num_list[i];
@@ -651,7 +651,7 @@ static int si_dec_h264(struct si_video_dec *vid, struct pipe_video_buffer *targe
    h264->slice_group_change_rate_minus1 = pic->pps->slice_group_change_rate_minus1;
 
    h264->curr_pic_id = 0xff;
-   for (unsigned i = 0; i < H264_MAX_NUM_REF_PICS; i++)
+   for (unsigned i = 0; i < MMLIB_DEC_H264_MAX_NUM_REF_PICS; i++)
       h264->ref_frame_id_list[i] = 0xff;
 
    for (unsigned i = 0; i < ARRAY_SIZE(pic->ref) + 1; i++) {
@@ -669,7 +669,8 @@ static int si_dec_h264(struct si_video_dec *vid, struct pipe_video_buffer *targe
                h264->curr_pic_ref_frame_num++;
                if (cmd.tier == AC_VIDEO_DEC_TIER3) {
                   si_dec_fill_surface(vid, ((struct vl_video_buffer *)pic->ref[j])->resources[0],
-                                      RADEON_USAGE_READWRITE, &cmd.ref_surfaces[cmd.num_refs]);
+                                      pic->ref[j]->buffer_format, RADEON_USAGE_READWRITE,
+                                      &cmd.ref_surfaces[cmd.num_refs]);
                }
                cmd.ref_id[cmd.num_refs++] = i;
                found = true;
@@ -796,10 +797,10 @@ static int si_dec_h265(struct si_video_dec *vid, struct pipe_video_buffer *targe
    h265->num_tile_columns_minus1 = pic->pps->num_tile_columns_minus1;
    h265->num_tile_rows_minus1 = pic->pps->num_tile_rows_minus1;
 
-   for (unsigned i = 0; i < H265_TILE_COLS_LIST_SIZE; i++)
+   for (unsigned i = 0; i < MMLIB_DEC_H265_TILE_COLS_LIST_SIZE; i++)
       h265->column_width_minus1[i] = pic->pps->column_width_minus1[i];
 
-   for (unsigned i = 0; i < H265_TILE_ROWS_LIST_SIZE; i++)
+   for (unsigned i = 0; i < MMLIB_DEC_H265_TILE_ROWS_LIST_SIZE; i++)
       h265->row_height_minus1[i] = pic->pps->row_height_minus1[i];
 
    memcpy(h265->scaling_list_4x4, pic->pps->sps->ScalingList4x4, sizeof(h265->scaling_list_4x4));
@@ -822,7 +823,7 @@ static int si_dec_h265(struct si_video_dec *vid, struct pipe_video_buffer *targe
    memcpy(h265->ref_pic_set_lt_curr, pic->RefPicSetLtCurr, sizeof(h265->ref_pic_set_lt_curr));
 
    h265->curr_pic_id = 0x7f;
-   for (unsigned i = 0; i < H265_MAX_NUM_REF_PICS; i++)
+   for (unsigned i = 0; i < MMLIB_DEC_H265_MAX_NUM_REF_PICS; i++)
       h265->ref_pic_id_list[i] = 0x7f;
 
    uint32_t valid_ref = UINT32_MAX;
@@ -836,7 +837,8 @@ static int si_dec_h265(struct si_video_dec *vid, struct pipe_video_buffer *targe
                h265->ref_pic_id_list[j] = i;
                if (cmd.tier == AC_VIDEO_DEC_TIER3) {
                   si_dec_fill_surface(vid, ((struct vl_video_buffer *)pic->ref[j])->resources[0],
-                                      RADEON_USAGE_READWRITE, &cmd.ref_surfaces[cmd.num_refs]);
+                                      pic->ref[j]->buffer_format, RADEON_USAGE_READWRITE,
+                                      &cmd.ref_surfaces[cmd.num_refs]);
                }
                cmd.ref_id[cmd.num_refs++] = i;
                valid_ref = j;
@@ -909,6 +911,20 @@ static int si_dec_mjpeg(struct si_video_dec *vid, struct pipe_video_buffer *targ
    decode_cmd_init(vid, &pic->base, target, &cmd);
 
    struct ac_video_dec_mjpeg *mjpeg = &cmd.codec_param.mjpeg;
+   mjpeg->b.picture_field_type = MMLIB_MJPEG_PICTURE_FIELD_TYPE_FRAME_PICTURE;
+   mjpeg->b.chroma_subsample = (mmlib_video_subsample)vid->dec->param.sub_sample;
+   mjpeg->b.width = pic->picture_parameter.picture_width;
+   mjpeg->b.height = pic->picture_parameter.picture_height;
+   mjpeg->b.mcu_width = 8;
+   mjpeg->b.mcu_height = 8;
+   mjpeg->b.num_components = MIN2(pic->picture_parameter.num_components, 4);
+   for (uint32_t i = 0; i < mjpeg->b.num_components; ++i) {
+      mjpeg->b.component_id[i] = pic->picture_parameter.components[i].component_id;
+      mjpeg->b.h_sampling_factor[i] = pic->picture_parameter.components[i].h_sampling_factor;
+      mjpeg->b.v_sampling_factor[i] = pic->picture_parameter.components[i].v_sampling_factor;
+      mjpeg->b.quant_table_index[i] = pic->picture_parameter.components[i].quantiser_table_selector;
+   }
+
    mjpeg->crop_x = pic->picture_parameter.crop_x;
    mjpeg->crop_y = pic->picture_parameter.crop_y;
    mjpeg->crop_width = pic->picture_parameter.crop_width;
@@ -982,7 +998,7 @@ static int si_dec_vp9(struct si_video_dec *vid, struct pipe_video_buffer *target
       vp9->segmentation.flags.segmentation_temporal_update = pic->picture_parameter.pic_fields.segmentation_temporal_update;
       vp9->segmentation.flags.segmentation_update_data = pic->picture_parameter.pic_fields.segmentation_update_data;
       vp9->segmentation.flags.segmentation_abs_delta = pic->picture_parameter.abs_delta;
-      for (unsigned i = 0; i < VP9_MAX_SEGMENTS; i++) {
+      for (unsigned i = 0; i < MMLIB_DEC_VP9_MAX_SEGMENTS; i++) {
          vp9->segmentation.feature_data[i][0] = pic->slice_parameter.seg_param[i].alt_quant;
          vp9->segmentation.feature_data[i][1] = pic->slice_parameter.seg_param[i].alt_lf;
          vp9->segmentation.feature_data[i][2] = pic->slice_parameter.seg_param[i].segment_flags.segment_reference;
@@ -993,28 +1009,29 @@ static int si_dec_vp9(struct si_video_dec *vid, struct pipe_video_buffer *target
             (pic->slice_parameter.seg_param[i].segment_flags.segment_reference_skipped << 3);
       }
 
-      for (unsigned i = 0; i < VP9_MAX_SEGMENTATION_TREE_PROBS; i++)
+      for (unsigned i = 0; i < MMLIB_DEC_VP9_MAX_SEGMENTATION_TREE_PROBS; i++)
          vp9->segmentation.tree_probs[i] = pic->picture_parameter.mb_segment_tree_probs[i];
 
-      for (unsigned i = 0; i < VP9_MAX_SEGMENTATION_PRED_PROBS; i++)
+      for (unsigned i = 0; i < MMLIB_DEC_VP9_MAX_SEGMENTATION_PRED_PROBS; i++)
          vp9->segmentation.pred_probs[i] = pic->picture_parameter.segment_pred_probs[i];
    }
 
    vp9->cur_id = 0x7f;
-   for (unsigned i = 0; i < VP9_NUM_REF_FRAMES; i++)
+   for (unsigned i = 0; i < MMLIB_DEC_VP9_NUM_REF_FRAMES; i++)
       vp9->ref_frame_id_list[i] = 0x7f;
 
    uint32_t valid_ref = UINT32_MAX;
 
-   for (unsigned i = 0; i < VP9_NUM_REF_FRAMES + 1; i++) {
+   for (unsigned i = 0; i < MMLIB_DEC_VP9_NUM_REF_FRAMES + 1; i++) {
       if (vid->render_pic_list[i]) {
          bool found = false;
-         for (unsigned j = 0; j < VP9_NUM_REF_FRAMES; j++) {
+         for (unsigned j = 0; j < MMLIB_DEC_VP9_NUM_REF_FRAMES; j++) {
             if (vid->render_pic_list[i] == pic->ref[j]) {
                vp9->ref_frame_id_list[j] = i;
                if (cmd.tier == AC_VIDEO_DEC_TIER3) {
                   si_dec_fill_surface(vid, ((struct vl_video_buffer *)pic->ref[j])->resources[0],
-                                      RADEON_USAGE_READWRITE, &cmd.ref_surfaces[cmd.num_refs]);
+                                      pic->ref[j]->buffer_format, RADEON_USAGE_READWRITE,
+                                      &cmd.ref_surfaces[cmd.num_refs]);
                }
                cmd.ref_id[cmd.num_refs++] = i;
                valid_ref = j;
@@ -1030,7 +1047,7 @@ static int si_dec_vp9(struct si_video_dec *vid, struct pipe_video_buffer *target
       }
    }
 
-   for (unsigned i = 0; i < VP9_NUM_REF_FRAMES; i++) {
+   for (unsigned i = 0; i < MMLIB_DEC_VP9_NUM_REF_FRAMES; i++) {
       if (pic->ref[i] && vp9->ref_frame_id_list[i] == 0x7f)
          vp9->ref_frame_id_list[i] = valid_ref == UINT32_MAX ? 0 : vp9->ref_frame_id_list[valid_ref];
    }
@@ -1099,7 +1116,7 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
    av1->loop_restoration.frame_restoration_type[0] = pic->picture_parameter.loop_restoration_fields.yframe_restoration_type;
    av1->loop_restoration.frame_restoration_type[1] = pic->picture_parameter.loop_restoration_fields.cbframe_restoration_type;
    av1->loop_restoration.frame_restoration_type[2] = pic->picture_parameter.loop_restoration_fields.crframe_restoration_type;
-   for (unsigned i = 0; i < AV1_MAX_NUM_PLANES; i++)
+   for (unsigned i = 0; i < MMLIB_DEC_AV1_MAX_NUM_PLANES; i++)
       av1->loop_restoration.log2_restoration_size_minus5[i] = util_logbase2(pic->picture_parameter.lr_unit_size[i]) - 5;
 
    av1->quantization.flags.delta_q_present = pic->picture_parameter.mode_control_fields.delta_q_present_flag;
@@ -1129,7 +1146,7 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
 
    av1->cdef.cdef_damping_minus3 = pic->picture_parameter.cdef_damping_minus_3;
    av1->cdef.cdef_bits = pic->picture_parameter.cdef_bits;
-   for (unsigned i = 0; i < AV1_MAX_CDEF_FILTER_STRENGTHS; i++) {
+   for (unsigned i = 0; i < MMLIB_DEC_AV1_MAX_CDEF_FILTER_STRENGTHS; i++) {
       av1->cdef.cdef_y_pri_strength[i] = pic->picture_parameter.cdef_y_strengths[i] >> 2;
       av1->cdef.cdef_y_sec_strength[i] = pic->picture_parameter.cdef_y_strengths[i] & 0x3;
       av1->cdef.cdef_uv_pri_strength[i] = pic->picture_parameter.cdef_uv_strengths[i] >> 2;
@@ -1155,9 +1172,9 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
       av1->film_grain.num_cr_points = pic->picture_parameter.film_grain_info.num_cr_points;
       memcpy(av1->film_grain.point_cr_value, pic->picture_parameter.film_grain_info.point_cr_value, sizeof(av1->film_grain.point_cr_value));
       memcpy(av1->film_grain.point_cr_scaling, pic->picture_parameter.film_grain_info.point_cr_scaling, sizeof(av1->film_grain.point_cr_scaling));
-      for (unsigned i = 0; i < AV1_MAX_NUM_POS_LUMA; i++)
+      for (unsigned i = 0; i < MMLIB_DEC_AV1_MAX_NUM_POS_LUMA; i++)
          av1->film_grain.ar_coeffs_y_plus128[i] = pic->picture_parameter.film_grain_info.ar_coeffs_y[i] + 128;
-      for (unsigned i = 0; i < AV1_MAX_NUM_POS_CHROMA; i++) {
+      for (unsigned i = 0; i < MMLIB_DEC_AV1_MAX_NUM_POS_CHROMA; i++) {
          av1->film_grain.ar_coeffs_cb_plus128[i] = pic->picture_parameter.film_grain_info.ar_coeffs_cb[i] + 128;
          av1->film_grain.ar_coeffs_cr_plus128[i] = pic->picture_parameter.film_grain_info.ar_coeffs_cr[i] + 128;
       }
@@ -1172,13 +1189,13 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
    av1->tile_info.tile_cols = pic->picture_parameter.tile_cols;
    av1->tile_info.tile_rows = pic->picture_parameter.tile_rows;
    av1->tile_info.context_update_tile_id = pic->picture_parameter.context_update_tile_id;
-   for (unsigned i = 0; i < AV1_MAX_TILE_COLS + 1; i++) {
+   for (unsigned i = 0; i < MMLIB_DEC_AV1_MAX_TILE_COLS + 1; i++) {
       av1->tile_info.tile_col_start_sb[i] = pic->picture_parameter.tile_col_start_sb[i];
       av1->tile_info.tile_row_start_sb[i] = pic->picture_parameter.tile_row_start_sb[i];
    }
    memcpy(av1->tile_info.width_in_sbs, pic->picture_parameter.width_in_sbs, sizeof(av1->tile_info.width_in_sbs));
    memcpy(av1->tile_info.height_in_sbs, pic->picture_parameter.height_in_sbs, sizeof(av1->tile_info.height_in_sbs));
-   for (unsigned i = 0; i < AV1_MAX_NUM_TILES; i++) {
+   for (unsigned i = 0; i < MMLIB_DEC_AV1_MAX_NUM_TILES; i++) {
       av1->tile_info.tile_offset[i] = pic->slice_parameter.slice_data_offset[i];
       av1->tile_info.tile_size[i] = pic->slice_parameter.slice_data_size[i];
    }
@@ -1218,27 +1235,28 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
    av1->color_config_flags.subsampling_x = pic->picture_parameter.seq_info_fields.subsampling_x;
    av1->color_config_flags.subsampling_y = pic->picture_parameter.seq_info_fields.subsampling_y;
 
-   for (unsigned i = 1; i < AV1_NUM_REF_FRAMES; i++) {
+   for (unsigned i = 1; i < MMLIB_DEC_AV1_NUM_REF_FRAMES; i++) {
       av1->global_motion.gm_type[i] = pic->picture_parameter.wm[i - 1].wmtype;
-      for (unsigned j = 0; j < AV1_GLOBAL_MOTION_PARAMS; j++)
+      for (unsigned j = 0; j < MMLIB_DEC_AV1_GLOBAL_MOTION_PARAMS; j++)
          av1->global_motion.gm_params[i][j] = pic->picture_parameter.wm[i - 1].wmmat[j];
    }
 
    av1->cur_id = 0x7f;
-   for (unsigned i = 0; i < AV1_NUM_REF_FRAMES; i++)
+   for (unsigned i = 0; i < MMLIB_DEC_AV1_NUM_REF_FRAMES; i++)
       av1->ref_frame_id_list[i] = 0x7f;
 
    uint32_t valid_ref = UINT32_MAX;
 
-   for (unsigned i = 0; i < AV1_NUM_REF_FRAMES + 1; i++) {
+   for (unsigned i = 0; i < MMLIB_DEC_AV1_NUM_REF_FRAMES + 1; i++) {
       if (vid->render_pic_list[i]) {
          bool found = false;
-         for (unsigned j = 0; j < AV1_NUM_REF_FRAMES; j++) {
+         for (unsigned j = 0; j < MMLIB_DEC_AV1_NUM_REF_FRAMES; j++) {
             if (vid->render_pic_list[i] == pic->ref[j]) {
                av1->ref_frame_id_list[j] = i;
                if (cmd.tier == AC_VIDEO_DEC_TIER3) {
                   si_dec_fill_surface(vid, ((struct vl_video_buffer *)pic->ref[j])->resources[0],
-                                      RADEON_USAGE_READWRITE, &cmd.ref_surfaces[cmd.num_refs]);
+                                      pic->ref[j]->buffer_format, RADEON_USAGE_READWRITE,
+                                      &cmd.ref_surfaces[cmd.num_refs]);
                }
                cmd.ref_id[cmd.num_refs++] = i;
                valid_ref = j;
@@ -1257,16 +1275,16 @@ static int si_dec_av1(struct si_video_dec *vid, struct pipe_video_buffer *target
    /* Film grain is applied to decode target only. */
    if (cmd.tier == AC_VIDEO_DEC_TIER3 && pic->film_grain_target) {
       si_dec_fill_surface(vid, ((struct vl_video_buffer *)target)->resources[0],
-                          RADEON_USAGE_READWRITE, &cmd.ref_surfaces[cmd.num_refs]);
+                          target->buffer_format, RADEON_USAGE_READWRITE, &cmd.ref_surfaces[cmd.num_refs]);
       cmd.ref_id[cmd.num_refs++] = av1->cur_id;
    }
 
-   for (unsigned i = 0; i < AV1_NUM_REF_FRAMES; i++) {
+   for (unsigned i = 0; i < MMLIB_DEC_AV1_NUM_REF_FRAMES; i++) {
       if (pic->ref[i] && av1->ref_frame_id_list[i] == 0x7f)
          av1->ref_frame_id_list[i] = valid_ref == UINT32_MAX ? 0 : av1->ref_frame_id_list[valid_ref];
    }
 
-   for (unsigned i = 0; i < AV1_TOTAL_REFS_PER_FRAME; i++)
+   for (unsigned i = 0; i < MMLIB_DEC_AV1_TOTAL_REFS_PER_FRAME; i++)
        av1->ref_frames[i].ref_id = av1->ref_frame_id_list[pic->picture_parameter.ref_frame_idx[i]];
 
    cmd.cur_id = av1->cur_id;
