@@ -100,7 +100,7 @@ panfrost_get_index_buffer(struct panfrost_batch *batch,
    }
 }
 
-/* Gets a GPU address for the associated index buffer. Only gauranteed to be
+/* Gets a GPU address for the associated index buffer. Only guaranteed to be
  * good for the duration of the draw (transient), could last longer. Also get
  * the bounds on the index buffer for the range accessed by the draw. We do
  * these operations together because there are natural optimizations which
@@ -134,9 +134,35 @@ panfrost_get_index_buffer_bounded(struct panfrost_batch *batch,
    }
 
    if (needs_indices) {
-      /* Fallback */
-      u_vbuf_get_minmax_index(&ctx->base, info, draw, min_index, max_index);
+      /* While calculating the actual indices we will read, make
+       * sure to stay within the index buffer; we use a temporary
+       * draw_bounded structure to ensure this
+       */
+      struct pipe_draw_start_count_bias draw_bounded = *draw;
 
+      /* If we are doing robustness checks then any out-of-bound accesses
+       * will be translated to index 0, which means we will have to adjust
+       * the minimum index value.
+       */
+      bool always_use_index_0 = false;
+      if (info->index_size && info->index.resource) {
+         unsigned max_elem = info->index.resource->width0 / info->index_size;
+         if (draw_bounded.start + draw_bounded.count > max_elem) {
+            /* the draw will overflow and trigger robustness handling */
+            always_use_index_0 = true;
+            if (draw_bounded.start > max_elem)
+               draw_bounded.count = 0;
+            else
+               draw_bounded.count = max_elem - draw_bounded.start;
+         }
+      }
+      if (draw_bounded.count == 0)
+         *min_index = *max_index = 0; /* nothing to draw */
+      else
+         u_vbuf_get_minmax_index(&ctx->base, info, &draw_bounded,
+                                 min_index, max_index);
+      if (always_use_index_0)
+         *min_index = 0;
       if (!info->has_user_indices)
          pan_minmax_cache_add(rsrc->index_cache, info->index_size, draw->start,
                               draw->count, *min_index, *max_index);
