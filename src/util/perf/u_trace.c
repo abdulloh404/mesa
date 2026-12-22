@@ -62,6 +62,7 @@ struct u_trace_state {
     * without "%i". Contexts drain into it under shared_out_mtx.
     */
    gzFile trace_file_gz;
+   bool trace_file_gz_closed;
 #endif
 };
 static struct u_trace_state u_trace_state = { .once = UTIL_ONCE_FLAG_INIT };
@@ -88,13 +89,16 @@ flush_output(struct u_trace_context *utctx)
       u_memstream_flush(&utctx->compress_mem);
 
       simple_mtx_lock(&shared_out_mtx);
-      if (utctx->compress_buf_size > 0) {
-         gzwrite(utctx->compress_gz, utctx->compress_buf,
-                 utctx->compress_buf_size);
-         rewind(utctx->out);
-         utctx->compress_buf_size = 0;
+      if (utctx->compress_gz != u_trace_state.trace_file_gz ||
+          !u_trace_state.trace_file_gz_closed) {
+         if (utctx->compress_buf_size > 0) {
+            gzwrite(utctx->compress_gz, utctx->compress_buf,
+                    utctx->compress_buf_size);
+         }
+         gzflush(utctx->compress_gz, Z_SYNC_FLUSH);
       }
-      gzflush(utctx->compress_gz, Z_SYNC_FLUSH);
+      rewind(utctx->out);
+      utctx->compress_buf_size = 0;
       simple_mtx_unlock(&shared_out_mtx);
       return;
    }
@@ -414,6 +418,19 @@ static const struct debug_named_value config_control[] = {
    DEBUG_NAMED_VALUE_END
 };
 
+#if U_TRACE_HAS_COMPRESS
+static void
+trace_file_gz_exit(void)
+{
+   simple_mtx_lock(&shared_out_mtx);
+   if (u_trace_state.trace_file_gz && !u_trace_state.trace_file_gz_closed) {
+      gzclose(u_trace_state.trace_file_gz);
+      u_trace_state.trace_file_gz_closed = true;
+   }
+   simple_mtx_unlock(&shared_out_mtx);
+}
+#endif
+
 static void
 trace_file_fini(void)
 {
@@ -422,9 +439,7 @@ trace_file_fini(void)
    u_trace_state.trace_file = NULL;
 
 #if U_TRACE_HAS_COMPRESS
-   if (u_trace_state.trace_file_gz)
-      gzclose(u_trace_state.trace_file_gz);
-   u_trace_state.trace_file_gz = NULL;
+   trace_file_gz_exit();
 #endif
 }
 
@@ -502,13 +517,10 @@ u_trace_state_init_once(void)
       } else if (path_wants_compression(tracefile_name)) {
          u_trace_state.trace_file_gz = gzopen(tracefile_name, "wb");
          if (u_trace_state.trace_file_gz)
-            atexit(trace_file_fini);
+            atexit(trace_file_gz_exit);
 #endif
       } else {
          u_trace_state.trace_file = fopen(tracefile_name, "w");
-         if (u_trace_state.trace_file != NULL) {
-            atexit(trace_file_fini);
-         }
       }
    }
    free(expanded);

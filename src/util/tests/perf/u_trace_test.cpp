@@ -21,6 +21,7 @@
 #define __NEEDS_TRACE_PRIV
 #include "util/perf/u_trace_priv.h"
 #include "util/os_misc.h"
+#include "util/u_queue.h"
 
 #if U_TRACE_HAS_COMPRESS
 #include <zlib.h>
@@ -66,13 +67,19 @@ init_context(struct u_trace_context *ctx)
  * callbacks, and waits for it to be printed.
  */
 static void
-process_frame(struct u_trace_context *ctx)
+queue_frame(struct u_trace_context *ctx)
 {
    struct u_trace ut;
    u_trace_init(&ut, ctx);
    u_trace_flush(&ut, NULL, 0, false);
    u_trace_fini(&ut);
    u_trace_context_process(ctx, true);
+}
+
+static void
+process_frame(struct u_trace_context *ctx)
+{
+   queue_frame(ctx);
    util_queue_finish(&ctx->queue);
 }
 
@@ -468,3 +475,44 @@ TEST_F(UtilPerfTraceCloneTest, ReusedTimestampFromBeforeTheRange)
     */
    EXPECT_EQ(clone(begin, end, 0), (std::vector<uint64_t>{ 1, 2 }));
 }
+
+#ifndef _WIN32
+#define EXIT_TEST_FRAMES 2000
+
+static void
+exit_while_processing(void)
+{
+   struct util_queue queue;
+   util_queue_init(&queue, "first", 1, 1, 0, NULL);
+
+   struct u_trace_context ctx;
+   init_context(&ctx);
+   for (unsigned i = 0; i < EXIT_TEST_FRAMES; i++)
+      queue_frame(&ctx);
+   exit(0);
+}
+
+TEST_F(UtilPerfTraceTest, ExitWhileProcessing)
+{
+   os_set_option("MESA_GPU_TRACEFILE", trace_file_path, true);
+   os_set_option("MESA_GPU_TRACES", "print", true);
+
+   EXPECT_EXIT(exit_while_processing(), ::testing::ExitedWithCode(0), "");
+}
+
+#if U_TRACE_HAS_COMPRESS
+TEST_F(UtilPerfTraceTest, GzipExitWhileProcessing)
+{
+   std::string path = trace_file_with(".gz");
+   os_set_option("MESA_GPU_TRACEFILE", path.c_str(), true);
+   os_set_option("MESA_GPU_TRACES", "print", true);
+
+   EXPECT_EXIT(exit_while_processing(), ::testing::ExitedWithCode(0), "");
+
+   bool complete;
+   read_gz_file(path.c_str(), &complete);
+   EXPECT_TRUE(complete);
+   remove(path.c_str());
+}
+#endif
+#endif
