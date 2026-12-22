@@ -146,6 +146,7 @@ enum {
    RADV_QUEUE_DISABLE_VIDEO_ENC = 1u << 3,
    RADV_QUEUE_DISABLE_TRANSFER = 1u << 4,
    RADV_QUEUE_DISABLE_SPARSE = 1u << 5,
+   RADV_QUEUE_DISABLE_IMAGE_PROCESS = 1u << 6,
 };
 
 enum radv_trace_mode {

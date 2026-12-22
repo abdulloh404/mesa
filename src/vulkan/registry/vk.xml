@@ -8814,6 +8814,67 @@ typedef void* <name>MTLSharedEvent_id</name>;
             <member optional="true"><type>void</type>*                       <name>pNext</name></member>
             <member><type>VkBool32</type>                                    <name>videoEncodeIntraRefresh</name></member>
         </type>
+        <type name="VkImageProcessFeatureFlagBitsAMD" category="enum"/>
+        <type name="VkImageProcessColorPrimariesAMD" category="enum"/>
+        <type name="VkImageProcessTransferFunctionAMD" category="enum"/>
+        <type name="VkImageProcessColorRangeAMD" category="enum"/>
+        <type name="VkImageProcessChromaCositingAMD" category="enum"/>
+        <type category="struct" name="VkImageProcessColorSpaceInfoAMD">
+            <member><type>VkImageProcessColorPrimariesAMD</type>               <name>primaries</name></member>
+            <member><type>VkImageProcessTransferFunctionAMD</type>             <name>transferFunction</name></member>
+            <member><type>VkImageProcessColorRangeAMD</type>                   <name>range</name></member>
+            <member><type>VkImageProcessChromaCositingAMD</type>               <name>chromaCositing</name></member>
+        </type>
+        <type category="struct" name="VkImageProcessBlendInfoAMD" structextends="VkImageProcessResourceInfoAMD">
+            <member values="VK_STRUCTURE_TYPE_IMAGE_PROCESS_BLEND_INFO_AMD"><type>VkStructureType</type> <name>sType</name></member>
+            <member optional="true">const <type>void</type>*                   <name>pNext</name></member>
+            <member><type>VkBool32</type>                                      <name>blending</name></member>
+            <member><type>VkBool32</type>                                      <name>preMultipliedAlpha</name></member>
+            <member><type>VkBool32</type>                                      <name>globalAlpha</name></member>
+            <member><type>float</type>                                         <name>globalAlphaValue</name></member>
+        </type>
+        <type category="struct" name="VkImageProcessColorAdjustmentInfoAMD" structextends="VkImageProcessResourceInfoAMD">
+            <member values="VK_STRUCTURE_TYPE_IMAGE_PROCESS_COLOR_ADJUSTMENT_INFO_AMD"><type>VkStructureType</type> <name>sType</name></member>
+            <member optional="true">const <type>void</type>*                   <name>pNext</name></member>
+            <member><type>float</type>                                         <name>brightness</name></member>
+            <member><type>float</type>                                         <name>contrast</name></member>
+            <member><type>float</type>                                         <name>hue</name></member>
+            <member><type>float</type>                                         <name>saturation</name></member>
+        </type>
+        <type category="struct" name="VkImageProcessResourceInfoAMD">
+            <member values="VK_STRUCTURE_TYPE_IMAGE_PROCESS_RESOURCE_INFO_AMD"><type>VkStructureType</type> <name>sType</name></member>
+            <member optional="true">const <type>void</type>*                   <name>pNext</name></member>
+            <member><type>VkRect2D</type>                                      <name>srcRect</name></member>
+            <member><type>VkRect2D</type>                                      <name>displayRect</name></member>
+            <member><type>uint32_t</type>                                      <name>baseArrayLayer</name></member>
+            <member><type>VkImageView</type>                                   <name>imageViewBinding</name></member>
+            <member><type>VkImageProcessColorSpaceInfoAMD</type>               <name>colorSpaceInfo</name></member>
+        </type>
+        <type category="struct" name="VkImageProcessQueryInfoAMD">
+            <member values="VK_STRUCTURE_TYPE_IMAGE_PROCESS_QUERY_INFO_AMD"><type>VkStructureType</type> <name>sType</name></member>
+            <member optional="true">const <type>void</type>*                           <name>pNext</name></member>
+            <member><type>uint32_t</type>                                              <name>srcCount</name></member>
+            <member len="srcCount">const <type>VkFormat</type>*                        <name>pSrcFormat</name></member>
+            <member len="srcCount">const <type>VkImageProcessColorSpaceInfoAMD</type>* <name>pSrcColorSpaceInfo</name></member>
+            <member len="srcCount">const <type>VkRect2D</type>*                        <name>pSrcRect</name></member>
+            <member len="srcCount">const <type>VkRect2D</type>*                        <name>pDisplayRect</name></member>
+            <member><type>VkFormat</type>                                              <name>dstFormat</name></member>
+            <member><type>VkImageProcessColorSpaceInfoAMD</type>                       <name>dstColorSpaceInfo</name></member>
+        </type>
+        <type category="struct" name="VkImageProcessInfoAMD">
+            <member values="VK_STRUCTURE_TYPE_IMAGE_PROCESS_INFO_AMD"><type>VkStructureType</type> <name>sType</name></member>
+            <member optional="true">const <type>void</type>*                         <name>pNext</name></member>
+            <member><type>uint32_t</type>                                            <name>srcCount</name></member>
+            <member len="srcCount">const <type>VkImageProcessResourceInfoAMD</type>* <name>pSrcPictureResources</name></member>
+            <member><type>VkImageProcessResourceInfoAMD</type>                       <name>dstPictureResource</name></member>
+        </type>
+        <type category="struct" name="VkImageProcessCapabilitiesAMD" returnedonly="true">
+            <member values="VK_STRUCTURE_TYPE_IMAGE_PROCESS_CAPABILITIES_AMD"><type>VkStructureType</type> <name>sType</name></member>
+            <member optional="true"><type>void</type>*                           <name>pNext</name></member>
+            <member><type>uint32_t</type>                                        <name>maxSourceCount</name></member>
+            <member><type>VkExtent2D</type>                                      <name>maxSourceExtent</name></member>
+            <member><type>VkImageProcessFeatureFlagBitsAMD</type>                <name>imageProcessFeatureFlags</name></member>
+        </type>
         <type category="struct" name="VkCuModuleCreateInfoNVX">
             <member values="VK_STRUCTURE_TYPE_CU_MODULE_CREATE_INFO_NVX"><type>VkStructureType</type> <name>sType</name></member>
             <member optional="true">const <type>void</type>*            <name>pNext</name></member>
@@ -14755,6 +14816,38 @@ typedef void* <name>MTLSharedEvent_id</name>;
         <enum value="0" name="VK_DATA_GRAPH_TOSA_LEVEL_NONE_ARM" />
         <enum value="1" name="VK_DATA_GRAPH_TOSA_LEVEL_8K_ARM" />
     </enums>
+    <enums name="VkImageProcessFeatureFlagBitsAMD" type="bitmask">
+        <enum bitpos="0" name="VK_IMAGE_PROCESS_FEATURE_BLEND_BIT_AMD" />
+        <enum bitpos="1" name="VK_IMAGE_PROCESS_FEATURE_COLOR_ADJUSTMENT_BIT_AMD" />
+        <enum bitpos="2" name="VK_IMAGE_PROCESS_FEATURE_HDR_METADATA_BIT_AMD" />
+        <enum bitpos="3" name="VK_IMAGE_PROCESS_FEATURE_3DLUT_BIT_AMD" />
+    </enums>
+    <enums name="VkImageProcessColorPrimariesAMD" type="enum">
+        <enum value="0" name="VK_IMAGE_PROCESS_COLOR_PRIMARIES_UNSPECIFIED_AMD" />
+        <enum value="1" name="VK_IMAGE_PROCESS_COLOR_PRIMARIES_BT601_AMD" />
+        <enum value="2" name="VK_IMAGE_PROCESS_COLOR_PRIMARIES_BT709_AMD" />
+        <enum value="3" name="VK_IMAGE_PROCESS_COLOR_PRIMARIES_BT2020_AMD" />
+        <enum value="4" name="VK_IMAGE_PROCESS_COLOR_PRIMARIES_JFIF_AMD" />
+    </enums>
+    <enums name="VkImageProcessTransferFunctionAMD" type="enum">
+        <enum value="0" name="VK_IMAGE_PROCESS_TF_GAMMA22_AMD" />
+        <enum value="1" name="VK_IMAGE_PROCESS_TF_GAMMA24_AMD" />
+        <enum value="2" name="VK_IMAGE_PROCESS_TF_LINEAR_AMD" />
+        <enum value="3" name="VK_IMAGE_PROCESS_TF_PQ_AMD" />
+        <enum value="4" name="VK_IMAGE_PROCESS_TF_HLG_AMD" />
+        <enum value="5" name="VK_IMAGE_PROCESS_TF_SRGB_AMD" />
+        <enum value="6" name="VK_IMAGE_PROCESS_TF_BT709_AMD" />
+        <enum value="7" name="VK_IMAGE_PROCESS_TF_PQ_NORM_AMD" />
+    </enums>
+    <enums name="VkImageProcessColorRangeAMD" type="enum">
+        <enum value="0" name="VK_IMAGE_PROCESS_COLOR_RANGE_FULL_AMD" />
+        <enum value="1" name="VK_IMAGE_PROCESS_COLOR_RANGE_STUDIO_AMD" />
+    </enums>
+    <enums name="VkImageProcessChromaCositingAMD" type="enum">
+        <enum value="0" name="VK_IMAGE_PROCESS_CHROMA_COSITING_NONE_AMD" />
+        <enum value="1" name="VK_IMAGE_PROCESS_CHROMA_COSITING_LEFT_AMD" />
+        <enum value="2" name="VK_IMAGE_PROCESS_CHROMA_COSITING_TOPLEFT_AMD" />
+    </enums>
     <enums name="VkDataGraphOpticalFlowGridSizeFlagBitsARM" type="bitmask">
         <enum value="0" name="VK_DATA_GRAPH_OPTICAL_FLOW_GRID_SIZE_UNKNOWN_ARM" />
         <enum bitpos="0" name="VK_DATA_GRAPH_OPTICAL_FLOW_GRID_SIZE_1X1_BIT_ARM" />
@@ -18411,6 +18504,12 @@ endif::VK_KHR_internally_synchronized_queues[]
             <param>const <type>VkVideoProfileInfoKHR</type>* <name>pVideoProfile</name></param>
             <param><type>VkVideoCapabilitiesKHR</type>* <name>pCapabilities</name></param>
         </command>
+        <command successcodes="VK_SUCCESS" errorcodes="VK_ERROR_FEATURE_NOT_PRESENT,VK_ERROR_FORMAT_NOT_SUPPORTED,VK_ERROR_UNKNOWN,VK_ERROR_VALIDATION_FAILED">
+            <proto><type>VkResult</type> <name>vkGetPhysicalDeviceImageProcessCapabilitiesAMD</name></proto>
+            <param><type>VkPhysicalDevice</type> <name>physicalDevice</name></param>
+            <param>const <type>VkImageProcessQueryInfoAMD</type>* <name>pImageProcessQueryInfo</name></param>
+            <param><type>VkImageProcessCapabilitiesAMD</type>* <name>pCapabilities</name></param>
+        </command>
         <command successcodes="VK_SUCCESS,VK_INCOMPLETE" errorcodes="VK_ERROR_OUT_OF_HOST_MEMORY,VK_ERROR_OUT_OF_DEVICE_MEMORY,VK_ERROR_IMAGE_USAGE_NOT_SUPPORTED_KHR,VK_ERROR_VIDEO_PROFILE_OPERATION_NOT_SUPPORTED_KHR,VK_ERROR_VIDEO_PROFILE_FORMAT_NOT_SUPPORTED_KHR,VK_ERROR_VIDEO_PICTURE_LAYOUT_NOT_SUPPORTED_KHR,VK_ERROR_VIDEO_PROFILE_CODEC_NOT_SUPPORTED_KHR,VK_ERROR_UNKNOWN,VK_ERROR_VALIDATION_FAILED">
             <proto><type>VkResult</type> <name>vkGetPhysicalDeviceVideoFormatPropertiesKHR</name></proto>
             <param><type>VkPhysicalDevice</type> <name>physicalDevice</name></param>
@@ -18502,6 +18601,11 @@ endif::VK_KHR_internally_synchronized_queues[]
             <proto><type>void</type> <name>vkCmdEncodeVideoKHR</name></proto>
             <param externsync="true"><type>VkCommandBuffer</type> <name>commandBuffer</name></param>
             <param>const <type>VkVideoEncodeInfoKHR</type>* <name>pEncodeInfo</name></param>
+        </command>
+        <command conditionalrendering="false" queues="VK_QUEUE_IMAGE_PROCESS_BIT_AMD" renderpass="outside" videocoding="outside" cmdbufferlevel="primary" tasks="action">
+            <proto><type>void</type> <name>vkCmdImageProcessAMD</name></proto>
+            <param externsync="true"><type>VkCommandBuffer</type> <name>commandBuffer</name></param>
+            <param>const <type>VkImageProcessInfoAMD</type>* <name>pImageProcessInfo</name></param>
         </command>
         <command conditionalrendering="false" queues="VK_QUEUE_GRAPHICS_BIT,VK_QUEUE_COMPUTE_BIT" renderpass="outside" cmdbufferlevel="primary,secondary" tasks="action">
             <proto><type>void</type> <name>vkCmdDecompressMemoryNV</name></proto>
@@ -32886,6 +32990,36 @@ endif::VK_KHR_internally_synchronized_queues[]
             <require>
                 <enum value="0" name="VK_ANDROID_EXTENSION_738_SPEC_VERSION" />
                 <enum value="&quot;VK_ANDROID_extension_738&quot;" name="VK_ANDROID_EXTENSION_738_EXTENSION_NAME" />
+            </require>
+        </extension>
+        <extension name="VK_AMD_image_process" number="619" type="device" author="AMD" contact="Peyton Lee @peytolee" supported="vulkan">
+            <require>
+                <enum value="1"                                             name="VK_AMD_IMAGE_PROCESS_SPEC_VERSION"/>
+                <enum value="&quot;VK_AMD_image_process&quot;"              name="VK_AMD_IMAGE_PROCESS_EXTENSION_NAME"/>
+                <enum offset="0" extends="VkStructureType"                  name="VK_STRUCTURE_TYPE_IMAGE_PROCESS_BLEND_INFO_AMD"/>
+                <enum offset="1" extends="VkStructureType"                  name="VK_STRUCTURE_TYPE_IMAGE_PROCESS_COLOR_ADJUSTMENT_INFO_AMD"/>
+                <enum offset="2" extends="VkStructureType"                  name="VK_STRUCTURE_TYPE_IMAGE_PROCESS_RESOURCE_INFO_AMD"/>
+                <enum offset="3" extends="VkStructureType"                  name="VK_STRUCTURE_TYPE_IMAGE_PROCESS_INFO_AMD"/>
+                <enum offset="4" extends="VkStructureType"                  name="VK_STRUCTURE_TYPE_IMAGE_PROCESS_QUERY_INFO_AMD"/>
+                <enum offset="5" extends="VkStructureType"                  name="VK_STRUCTURE_TYPE_IMAGE_PROCESS_CAPABILITIES_AMD"/>
+                <enum bitpos="14" extends="VkQueueFlagBits"                 name="VK_QUEUE_IMAGE_PROCESS_BIT_AMD"/>
+                <type name="VkImageProcessFeatureFlagBitsAMD"/>
+                <type name="VkImageProcessColorPrimariesAMD"/>
+                <type name="VkImageProcessTransferFunctionAMD"/>
+                <type name="VkImageProcessColorRangeAMD"/>
+                <type name="VkImageProcessChromaCositingAMD"/>
+                <type name="VkImageProcessColorSpaceInfoAMD"/>
+                <type name="VkImageProcessBlendInfoAMD"/>
+                <type name="VkImageProcessColorAdjustmentInfoAMD"/>
+                <type name="VkImageProcessResourceInfoAMD"/>
+                <type name="VkImageProcessInfoAMD"/>
+                <type name="VkImageProcessQueryInfoAMD"/>
+                <type name="VkImageProcessCapabilitiesAMD"/>
+                <command name="vkCmdImageProcessAMD"/>
+                <command name="vkGetPhysicalDeviceImageProcessCapabilitiesAMD"/>
+            </require>
+            <require depends="VK_EXT_hdr_metadata">
+                <type name="VkHdrMetadataEXT" structextends="VkImageProcessResourceInfoAMD"/>
             </require>
         </extension>
     </extensions>

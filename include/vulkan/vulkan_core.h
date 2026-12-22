@@ -1414,6 +1414,12 @@ typedef enum VkStructureType {
     VK_STRUCTURE_TYPE_PIPELINE_FRAGMENT_DENSITY_MAP_LAYERED_CREATE_INFO_VALVE = 1000611002,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_KHR = 1000286000,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_PROPERTIES_KHR = 1000286001,
+    VK_STRUCTURE_TYPE_IMAGE_PROCESS_BLEND_INFO_AMD = 1000618000,
+    VK_STRUCTURE_TYPE_IMAGE_PROCESS_COLOR_ADJUSTMENT_INFO_AMD = 1000618001,
+    VK_STRUCTURE_TYPE_IMAGE_PROCESS_RESOURCE_INFO_AMD = 1000618002,
+    VK_STRUCTURE_TYPE_IMAGE_PROCESS_INFO_AMD = 1000618003,
+    VK_STRUCTURE_TYPE_IMAGE_PROCESS_QUERY_INFO_AMD = 1000618004,
+    VK_STRUCTURE_TYPE_IMAGE_PROCESS_CAPABILITIES_AMD = 1000618005,
     VK_STRUCTURE_TYPE_SET_PRESENT_CONFIG_NV = 1000613000,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_METERING_FEATURES_NV = 1000613001,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTISAMPLED_RENDER_TO_SWAPCHAIN_FEATURES_EXT = 1000616000,
@@ -2883,6 +2889,7 @@ typedef enum VkQueueFlagBits {
     VK_QUEUE_VIDEO_ENCODE_BIT_KHR = 0x00000040,
     VK_QUEUE_OPTICAL_FLOW_BIT_NV = 0x00000100,
     VK_QUEUE_DATA_GRAPH_BIT_ARM = 0x00000400,
+    VK_QUEUE_IMAGE_PROCESS_BIT_AMD = 0x00004000,
     VK_QUEUE_FLAG_BITS_MAX_ENUM = 0x7FFFFFFF
 } VkQueueFlagBits;
 typedef VkFlags VkQueueFlags;
@@ -15309,6 +15316,133 @@ typedef struct VkDedicatedAllocationMemoryAllocateInfoNV {
     VkBuffer           buffer;
 } VkDedicatedAllocationMemoryAllocateInfoNV;
 
+
+#define VK_AMD_image_process 1
+#define VK_AMD_IMAGE_PROCESS_SPEC_VERSION 1
+#define VK_AMD_IMAGE_PROCESS_EXTENSION_NAME "VK_AMD_image_process"
+
+typedef enum VkImageProcessFeatureFlagBitsAMD {
+    VK_IMAGE_PROCESS_FEATURE_BLEND_BIT_AMD            = 0x00000001,
+    VK_IMAGE_PROCESS_FEATURE_COLOR_ADJUSTMENT_BIT_AMD = 0x00000002,
+    VK_IMAGE_PROCESS_FEATURE_HDR_METADATA_BIT_AMD     = 0x00000004,
+    VK_IMAGE_PROCESS_FEATURE_3DLUT_BIT_AMD            = 0x00000008,
+    VK_IMAGE_PROCESS_FEATURE_FLAG_BITS_MAX_ENUM_AMD   = 0x7FFFFFFF,
+} VkImageProcessFeatureFlagBitsAMD;
+
+typedef enum VkImageProcessColorPrimariesAMD {
+    VK_IMAGE_PROCESS_COLOR_PRIMARIES_UNSPECIFIED_AMD = 0,
+    VK_IMAGE_PROCESS_COLOR_PRIMARIES_BT601_AMD       = 1,
+    VK_IMAGE_PROCESS_COLOR_PRIMARIES_BT709_AMD       = 2,
+    VK_IMAGE_PROCESS_COLOR_PRIMARIES_BT2020_AMD      = 3,
+    VK_IMAGE_PROCESS_COLOR_PRIMARIES_JFIF_AMD        = 4,
+    VK_IMAGE_PROCESS_COLOR_PRIMARIES_MAX_ENUM_AMD    = 0x7FFFFFFF,
+} VkImageProcessColorPrimariesAMD;
+
+typedef enum VkImageProcessTransferFunctionAMD {
+    VK_IMAGE_PROCESS_TF_GAMMA22_AMD  = 0,
+    VK_IMAGE_PROCESS_TF_GAMMA24_AMD  = 1,
+    VK_IMAGE_PROCESS_TF_LINEAR_AMD   = 2,
+    VK_IMAGE_PROCESS_TF_PQ_AMD       = 3,
+    VK_IMAGE_PROCESS_TF_HLG_AMD      = 4,
+    VK_IMAGE_PROCESS_TF_SRGB_AMD     = 5,
+    VK_IMAGE_PROCESS_TF_BT709_AMD    = 6,
+    VK_IMAGE_PROCESS_TF_PQ_NORM_AMD  = 7,
+    VK_IMAGE_PROCESS_TRANSFER_FUNCTION_MAX_ENUM_AMD = 0x7FFFFFFF,
+} VkImageProcessTransferFunctionAMD;
+
+typedef enum VkImageProcessColorRangeAMD {
+    VK_IMAGE_PROCESS_COLOR_RANGE_FULL_AMD     = 0,
+    VK_IMAGE_PROCESS_COLOR_RANGE_STUDIO_AMD   = 1,
+    VK_IMAGE_PROCESS_COLOR_RANGE_MAX_ENUM_AMD = 0x7FFFFFFF,
+} VkImageProcessColorRangeAMD;
+
+typedef enum VkImageProcessChromaCositingAMD {
+    VK_IMAGE_PROCESS_CHROMA_COSITING_NONE_AMD     = 0,
+    VK_IMAGE_PROCESS_CHROMA_COSITING_LEFT_AMD     = 1,
+    VK_IMAGE_PROCESS_CHROMA_COSITING_TOPLEFT_AMD  = 2,
+    VK_IMAGE_PROCESS_CHROMA_COSITING_MAX_ENUM_AMD = 0x7FFFFFFF,
+} VkImageProcessChromaCositingAMD;
+
+typedef struct VkImageProcessBlendInfoAMD {
+    VkStructureType sType;
+    const void*     pNext;
+    VkBool32        blending;
+    VkBool32        preMultipliedAlpha;
+    VkBool32        globalAlpha;
+    float           globalAlphaValue;
+} VkImageProcessBlendInfoAMD;
+
+typedef struct VkImageProcessColorAdjustmentInfoAMD {
+    VkStructureType    sType;
+    const void*        pNext;
+    float              brightness;
+    float              contrast;
+    float              hue;
+    float              saturation;
+} VkImageProcessColorAdjustmentInfoAMD;
+
+typedef struct VkImageProcessColorSpaceInfoAMD {
+    VkImageProcessColorPrimariesAMD        primaries;
+    VkImageProcessTransferFunctionAMD      transferFunction;
+    VkImageProcessColorRangeAMD            range;
+    VkImageProcessChromaCositingAMD        chromaCositing;
+} VkImageProcessColorSpaceInfoAMD;
+
+typedef struct VkImageProcessCapabilitiesAMD {
+    VkStructureType                        sType;
+    void*                                  pNext;
+    uint32_t                               maxSourceCount;
+    VkExtent2D                             maxSourceExtent;
+    VkImageProcessFeatureFlagBitsAMD       imageProcessFeatureFlags;
+} VkImageProcessCapabilitiesAMD;
+
+typedef struct VkImageProcessResourceInfoAMD {
+    VkStructureType                        sType;
+    const void*                            pNext;
+    VkRect2D                               srcRect;
+    VkRect2D                               displayRect;
+    uint32_t                               baseArrayLayer;
+    VkImageView                            imageViewBinding;
+    VkImageProcessColorSpaceInfoAMD        colorSpaceInfo;
+} VkImageProcessResourceInfoAMD;
+
+typedef struct VkImageProcessQueryInfoAMD {
+    VkStructureType                        sType;
+    const void*                            pNext;
+    uint32_t                               srcCount;
+    const VkFormat*                        pSrcFormat;
+    const VkImageProcessColorSpaceInfoAMD* pSrcColorSpaceInfo;
+    const VkRect2D*                        pSrcRect;
+    const VkRect2D*                        pDisplayRect;
+    VkFormat                               dstFormat;
+    VkImageProcessColorSpaceInfoAMD        dstColorSpaceInfo;
+} VkImageProcessQueryInfoAMD;
+
+typedef struct VkImageProcessInfoAMD {
+    VkStructureType                 sType;
+    const void*                     pNext;
+    uint32_t                               srcCount;
+    const VkImageProcessResourceInfoAMD*   pSrcPictureResources;
+    VkImageProcessResourceInfoAMD   dstPictureResource;
+} VkImageProcessInfoAMD;
+
+typedef VkResult (VKAPI_PTR *PFN_vkGetPhysicalDeviceImageProcessCapabilitiesAMD)(VkPhysicalDevice physicalDevice, const VkImageProcessQueryInfoAMD* pImageProcessQueryInfo, VkImageProcessCapabilitiesAMD* pCapabilities);
+typedef void (VKAPI_PTR *PFN_vkCmdImageProcessAMD)(VkCommandBuffer commandBuffer, const VkImageProcessInfoAMD* pImageProcessInfo);
+
+#ifndef VK_NO_PROTOTYPES
+#ifndef VK_ONLY_EXPORTED_PROTOTYPES
+VKAPI_ATTR VkResult VKAPI_CALL vkGetPhysicalDeviceImageProcessCapabilitiesAMD(
+   VkPhysicalDevice                            physicalDevice,
+   const VkImageProcessQueryInfoAMD*           pImageProcessQueryInfo,
+   VkImageProcessCapabilitiesAMD*              pCapabilities);
+#endif
+
+#ifndef VK_ONLY_EXPORTED_PROTOTYPES
+VKAPI_ATTR void VKAPI_CALL vkCmdImageProcessAMD(
+   VkCommandBuffer                             commandBuffer,
+   const VkImageProcessInfoAMD*                pImageProcessInfo);
+#endif
+#endif
 
 
 // VK_EXT_transform_feedback is a preprocessor guard. Do not pass it to API calls.
