@@ -350,6 +350,11 @@ bi_optimize_late(nir_shader *nir, unsigned arch,
       NIR_PASS(_, nir, nir_opt_offsets, &offset_options);
    }
 
+   /* We should also add nir_reassociate_scalar_math here once we add the
+    * support for nir_opt_preamble as it's mainly helpful in that case.
+    */
+   NIR_PASS(_, nir, nir_opt_reassociate, nir_reassociate_cse_heuristic);
+
    /* We need to cleanup after each iteration of late algebraic
     * optimizations, since otherwise NIR can produce weird edge cases
     * (like fneg of a constant) which we don't handle */
