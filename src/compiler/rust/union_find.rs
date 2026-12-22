@@ -3,6 +3,7 @@
 
 use std::collections::{hash_map, HashMap};
 use std::hash::{BuildHasher, Hash};
+use std::iter::FusedIterator;
 
 #[derive(Copy, Clone)]
 struct Root<X: Copy> {
@@ -132,6 +133,17 @@ impl<X: Copy + Hash + Eq, H: BuildHasher + Default> UnionFind<X, H> {
     pub fn is_empty(&self) -> bool {
         self.nodes.0.is_empty()
     }
+
+    /// Iterates all elements passed in the UnionFind
+    ///
+    /// The tuples returned represent (element, representative).  A mutable
+    /// reference is needed for the "Halving" step of the lookup
+    pub fn iter(&mut self) -> Iter<'_, X> {
+        Iter {
+            idx_map: self.idx_map.iter(),
+            nodes: &mut self.nodes,
+        }
+    }
 }
 
 pub struct IntoIter<X: Copy> {
@@ -162,6 +174,35 @@ impl<X: Copy + Hash + Eq, H: BuildHasher + Default> IntoIterator
         }
     }
 }
+
+pub struct Iter<'a, X: Copy> {
+    idx_map: hash_map::Iter<'a, X, usize>,
+    nodes: &'a mut NodeVec<X>,
+}
+
+impl<X: Copy> Iterator for Iter<'_, X> {
+    type Item = (X, X);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (x, idx) = self.idx_map.next()?;
+        let (_, root) = self.nodes.find_update_root(*idx);
+        Some((*x, root.representative))
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.idx_map.size_hint()
+    }
+
+    #[inline]
+    fn count(self) -> usize {
+        self.idx_map.len()
+    }
+}
+
+impl<X: Copy> ExactSizeIterator for Iter<'_, X> {}
+
+impl<X: Copy> FusedIterator for Iter<'_, X> {}
 
 #[cfg(test)]
 mod tests {
