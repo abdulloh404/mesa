@@ -81,6 +81,7 @@
 #include "util/os_misc.h"
 #include "util/u_debug.h"
 #include "util/u_cpu_detect.h"
+#include "util/u_dl.h"
 #include "util/u_string.h"
 
 #include "lp_bld_misc.h"
@@ -182,6 +183,29 @@ gallivm_dispose_target_library_info(LLVMTargetLibraryInfoRef library_info)
 typedef llvm::RTDyldMemoryManager BaseMemoryManager;
 
 
+extern "C" void *
+lp_get_symbol_address_in_driver(const char *name)
+{
+   char *path = util_dl_get_path_from_proc((const void *)lp_get_symbol_address_in_driver);
+   if (!path)
+      return NULL;
+
+   struct util_dl_library *lib = util_dl_open(path);
+   free(path);
+   if (!lib)
+      return NULL;
+
+#if DETECT_OS_APPLE
+   if (name[0] == '_')
+      name++;
+#endif
+
+   void *addr = (void *)util_dl_get_proc_address(lib, name);
+   util_dl_close(lib);
+   return addr;
+}
+
+
 /*
  * Delegating is tedious but the default manager class is hidden in an
  * anonymous namespace in LLVM, so we cannot just derive from it to change
@@ -224,6 +248,12 @@ class DelegatingJITMemoryManager : public BaseMemoryManager {
       }
       virtual bool finalizeMemory(std::string *ErrMsg = 0) {
          return mgr()->finalizeMemory(ErrMsg);
+      }
+      virtual uint64_t getSymbolAddress(const std::string &Name) {
+         uint64_t addr = getSymbolAddressInProcess(Name);
+         if (!addr)
+            addr = (uint64_t)(uintptr_t)lp_get_symbol_address_in_driver(Name.c_str());
+         return addr;
       }
 };
 
