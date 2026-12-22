@@ -424,6 +424,7 @@ ethosu_pad_fuses_into_convolution(const struct pipe_ml_operation *pad,
 {
    return pad->type == PIPE_ML_OPERATION_TYPE_PAD && !pad->pad.raw_zero &&
           !pad->pad.before_z && !pad->pad.after_z &&
+          conv->conv.stride_x <= 3 && conv->conv.stride_y <= 3 &&
           conv->conv.padding_top + pad->pad.before_y <= PAD_MAX_TOP_LEFT &&
           conv->conv.padding_left + pad->pad.before_x <= PAD_MAX_TOP_LEFT &&
           conv->conv.padding_bottom + pad->pad.after_y <= PAD_MAX_BOTTOM_RIGHT &&
