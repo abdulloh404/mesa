@@ -365,7 +365,9 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
             CL_DEVICE_SPIRV_EXTENSIONS => {
                 v.write_iter::<*const c_char>(dev.spirv_extensions.iter().map(|str| str.as_ptr()))
             }
-            CL_DEVICE_SUB_GROUP_INDEPENDENT_FORWARD_PROGRESS => v.write::<bool>(false),
+            CL_DEVICE_SUB_GROUP_INDEPENDENT_FORWARD_PROGRESS => {
+                v.write::<bool>(dev.subgroup_independent_forward_progress())
+            }
             CL_DEVICE_SUB_GROUP_SIZES_INTEL => {
                 if dev.subgroups_supported() {
                     v.write_iter::<usize>(dev.subgroup_sizes())

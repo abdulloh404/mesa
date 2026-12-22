@@ -770,8 +770,9 @@ impl DeviceBase {
         if self.subgroups_supported() {
             add_cap(SpvCapability::SpvCapabilityGroups);
             add_cap(SpvCapability::SpvCapabilitySubgroupDispatch);
-            // requires CL_DEVICE_SUB_GROUP_INDEPENDENT_FORWARD_PROGRESS
-            //add_ext(1, 0, 0, "cl_khr_subgroups");
+            if self.subgroup_independent_forward_progress() {
+                add_ext(1, 0, 0, "cl_khr_subgroups");
+            }
             add_ext(1, 0, 0, "cl_khr_subgroup_extended_types");
             add_feat(1, 0, 0, "__opencl_c_subgroups");
 
@@ -1283,6 +1284,11 @@ impl DeviceBase {
                 != 0
     }
 
+    pub fn subgroup_independent_forward_progress(&self) -> bool {
+        // Experimental opt-in until drivers can report their scheduling guarantees.
+        Platform::features().subgroups_ifp && self.subgroups_supported()
+    }
+
     pub fn subgroup_ballot_supported(&self) -> bool {
         self.subgroups_supported()
             && self.screen().caps().shader_subgroup_supported_features
@@ -1417,6 +1423,7 @@ impl DeviceBase {
             subgroups_ballot: self.subgroup_ballot_supported(),
             subgroups_clustered: self.subgroup_clustered_supported(),
             subgroups_extended_types: subgroups_supported,
+            subgroups_ifp: self.subgroup_independent_forward_progress(),
             subgroups_non_uniform_arithmetic: self.subgroup_non_uniform_arithmetic_supported(),
             subgroups_non_uniform_vote: self.subgroup_non_uniform_vote_supported(),
             subgroups_rotate: self.subgroup_rotate_supported(),
