@@ -239,3 +239,9 @@ spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_xbgr2101010,Fail
 spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_xbgr8888,Fail
 spec@ext_image_dma_buf_import@ext_image_dma_buf_import-sample_xrgb2101010,Fail
 
+spec@!opengl 3.0@fbo-base-level-1x1,Fail
+spec@!opengl 3.0@fbo-base-level-1x1@2d 16x1 level 2,Fail
+spec@!opengl 3.0@fbo-base-level-1x1@2d 1x1 level 3,Fail
+spec@!opengl 3.0@fbo-base-level-1x1@2d 64x64 level 2,Fail
+spec@!opengl 3.0@fbo-base-level-1x1@2d-array 1x1x3 level 2,Fail
+spec@!opengl 3.0@fbo-base-level-1x1@2d-array 8x8x2 level 1,Fail
