@@ -226,9 +226,27 @@ void genX(emit_l3_config)(struct anv_batch *batch,
 void genX(cmd_buffer_config_l3)(struct anv_cmd_buffer *cmd_buffer,
                                 const struct intel_l3_config *cfg);
 
-void genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
-                              struct anv_bind_point_state *bind_state,
-                              VkShaderStageFlags active_stages);
+void genX(flush_binding_mode_slow)(struct anv_cmd_buffer *cmd_buffer,
+                                   struct anv_bind_point_state *bind_state,
+                                   enum anv_bind_point bind_point);
+
+ALWAYS_INLINE static void
+genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
+                         struct anv_bind_point_state *bind_state,
+                         enum anv_bind_point bind_point)
+{
+   anv_cmd_buffer_ensure_valid_binding_mode(cmd_buffer);
+
+   const enum anv_shader_binding_mode cur = cmd_buffer->state.current_binding_mode;
+   if (likely(cmd_buffer->state.pending_binding_mode == cur &&
+              bind_state->binding_mode == cur &&
+              !(cmd_buffer->state.bind_point_dirty & bind_point)))
+      return;
+
+
+   genX(flush_binding_mode_slow)(cmd_buffer, bind_state, bind_point);
+   cmd_buffer->state.bind_point_dirty &= ~bind_point;
+}
 
 uint32_t
 genX(cmd_buffer_flush_descriptor_sets)(struct anv_cmd_buffer *cmd_buffer,

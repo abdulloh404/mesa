@@ -576,11 +576,13 @@ anv_cmd_buffer_update_binding_mode(struct anv_cmd_buffer *cmd_buffer,
 
    /* Ensure we program the STATE_BASE_ADDRESS properly at least once */
    cmd_buffer->state.pending_binding_mode = new_mode;
+   /* All bind points are dirty */
+   cmd_buffer->state.bind_point_dirty |= ANV_BIND_POINT_ALL;
 }
 
 static void
 anv_cmd_buffer_bind_descriptor_set(struct anv_cmd_buffer *cmd_buffer,
-                                   VkPipelineBindPoint bind_point,
+                                   VkPipelineBindPoint vk_bind_point,
                                    struct vk_pipeline_layout *layout,
                                    uint32_t set_index,
                                    struct anv_descriptor_set *set,
@@ -608,11 +610,14 @@ anv_cmd_buffer_bind_descriptor_set(struct anv_cmd_buffer *cmd_buffer,
       ANV_SHADER_BINDING_MODE_LEGACY);
 
    const VkShaderStageFlags stages =
-      bind_point_stages(cmd_buffer->device, bind_point) & set_layout->shader_stages;
+      bind_point_stages(cmd_buffer->device, vk_bind_point) & set_layout->shader_stages;
    struct anv_bind_point_state *bind_state =
-      anv_cmd_buffer_get_bind_point_state(cmd_buffer, bind_point);
+      anv_cmd_buffer_get_bind_point_state(cmd_buffer, vk_bind_point);
    if (!bind_state)
       return;
+
+   const enum anv_bind_point bind_point =
+      vk_pipeline_point_to_anv_bind_point(vk_bind_point);
 
    VkShaderStageFlags dirty_stages = 0;
    /* If it's a push descriptor set, we have to flag things as dirty
@@ -631,7 +636,7 @@ anv_cmd_buffer_bind_descriptor_set(struct anv_cmd_buffer *cmd_buffer,
          bind_state->descriptor_buffers[set_index].buffer_offset = set->desc_offset;
          bind_state->descriptor_buffers[set_index].bound = true;
          anv_cmd_buffer_dirty_descriptors(cmd_buffer, stages, "push descriptor bind");
-         cmd_buffer->state.descriptor_buffers.offsets_dirty |= stages;
+         cmd_buffer->state.bind_point_dirty |= bind_point;
       }
 
       /* Always add a reference to the buffers */
@@ -667,6 +672,9 @@ anv_cmd_buffer_bind_descriptor_set(struct anv_cmd_buffer *cmd_buffer,
       cmd_buffer->state.push_descriptors_dirty |= dirty_stages;
    else
       anv_cmd_buffer_dirty_descriptors(cmd_buffer, dirty_stages, "descriptor bind");
+
+   if (dirty_stages)
+      cmd_buffer->state.bind_point_dirty |= bind_point;
 
    bind_state->max_bound_descriptors = MAX2(bind_state->max_bound_descriptors, set_index + 1);
 }
@@ -748,8 +756,8 @@ void anv_CmdBindDescriptorBuffersEXT(
 
       if (state->descriptor_buffers.address[i] != pBindingInfos[i].address) {
          state->descriptor_buffers.address[i] = pBindingInfos[i].address;
+         state->bind_point_dirty |= ANV_BIND_POINT_ALL;
          state->descriptor_buffers.dirty = true;
-         state->descriptor_buffers.offsets_dirty = ~0;
       }
 
       if (pBindingInfos[i].usage & VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT)
@@ -808,12 +816,13 @@ anv_cmd_buffer_set_descriptor_buffer_offsets(struct anv_cmd_buffer *cmd_buffer,
          bind_state->descriptor_buffers[set_index].buffer_index = buffer_indices[i];
          bind_state->descriptor_buffers[set_index].buffer_offset = buffer_offsets[i];
          anv_cmd_buffer_dirty_descriptors(cmd_buffer, stages, "EXT_DB offset");
-         cmd_buffer->state.descriptor_buffers.offsets_dirty |= stages;
+         cmd_buffer->state.bind_point_dirty |= vk_pipeline_point_to_anv_bind_point(bind_point);
       }
       bind_state->descriptor_buffers[set_index].bound = true;
 
       bind_state->max_bound_descriptors = MAX2(bind_state->max_bound_descriptors, set_index + 1);
    }
+
 }
 
 void anv_CmdSetDescriptorBufferOffsets2EXT(
@@ -871,6 +880,7 @@ void anv_CmdBindSamplerHeapEXT(
    if (state->descriptor_heap.samplers_address != pBindInfo->heapRange.address) {
       state->descriptor_heap.samplers_address = pBindInfo->heapRange.address;
       state->descriptor_heap.dirty = true;
+      state->bind_point_dirty |= ANV_BIND_POINT_ALL;
    }
 }
 
@@ -884,6 +894,7 @@ void anv_CmdBindResourceHeapEXT(
    if (state->descriptor_heap.surfaces_address != pBindInfo->heapRange.address) {
       state->descriptor_heap.surfaces_address = pBindInfo->heapRange.address;
       state->descriptor_heap.dirty = true;
+      state->bind_point_dirty |= ANV_BIND_POINT_ALL;
    }
    anv_cmd_buffer_update_binding_mode(cmd_buffer, ANV_SHADER_BINDING_MODE_HEAP);
 }
