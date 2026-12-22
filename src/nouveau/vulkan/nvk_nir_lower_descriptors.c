@@ -1510,7 +1510,7 @@ nvk_nir_lower_descriptors(nir_shader *nir,
          rs->images != VK_PIPELINE_ROBUSTNESS_IMAGE_BEHAVIOR_DISABLED_EXT,
       .indirect_bind =
          shader_flags & VK_SHADER_CREATE_INDIRECT_BINDABLE_BIT_EXT,
-      .ssbo_addr_format = nvk_ssbo_addr_format(pdev, rs),
+      .ssbo_addr_format = nvk_ssbo_addr_format(pdev, nir->info.stage, rs),
       .ubo_addr_format = nvk_ubo_addr_format(pdev, rs),
    };
 
