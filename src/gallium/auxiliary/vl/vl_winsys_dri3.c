@@ -145,6 +145,10 @@ dri3_handle_present_event(struct vl_dri3_screen *scrn,
    case XCB_PRESENT_CONFIGURE_NOTIFY: {
       xcb_present_configure_notify_event_t *ce = (void *) ge;
       if (ce->pixmap_flags & PresentWindowDestroyed) {
+         xcb_unregister_for_special_event(scrn->conn, scrn->special_event);
+         scrn->special_event = NULL;
+         /* Force dri3_set_drawable to re-check the drawable on the next call */
+         scrn->drawable = None;
          free(ge);
          return false;
       }
@@ -419,18 +423,10 @@ dri3_set_drawable(struct vl_dri3_screen *scrn, Drawable drawable)
    if (scrn->drawable == drawable)
       return true;
 
-   scrn->drawable = drawable;
-
-   geom_cookie = xcb_get_geometry(scrn->conn, scrn->drawable);
-   geom_reply = xcb_get_geometry_reply(scrn->conn, geom_cookie, NULL);
-   if (!geom_reply)
-      return false;
-
-   scrn->width = geom_reply->width;
-   scrn->height = geom_reply->height;
-   scrn->depth = geom_reply->depth;
-   free(geom_reply);
-
+   /* Tear down the previous drawable. This may handle PresentWindowDestroyed,
+    * which already unregisters the special event.
+    */
+   dri3_flush_present_events(scrn);
    if (scrn->special_event) {
       xcb_unregister_for_special_event(scrn->conn, scrn->special_event);
       scrn->special_event = NULL;
@@ -439,6 +435,33 @@ dri3_set_drawable(struct vl_dri3_screen *scrn, Drawable drawable)
                                                 XCB_PRESENT_EVENT_MASK_NO_EVENT);
       xcb_discard_reply(scrn->conn, cookie.sequence);
    }
+
+   /* Events for the previous drawable are lost now. Busy buffers will never
+    * get IdleNotify and if the window was destroyed their idle fence may never
+    * be triggered, so they can't be reused.
+    */
+   for (unsigned i = 0; i < BACK_BUFFER_NUM; i++) {
+      if (scrn->back_buffers[i] && scrn->back_buffers[i]->busy) {
+         dri3_free_back_buffer(scrn, scrn->back_buffers[i]);
+         scrn->back_buffers[i] = NULL;
+      }
+   }
+   scrn->recv_sbc = scrn->send_sbc;
+   scrn->recv_msc_serial = scrn->send_msc_serial;
+   scrn->drawable = None;
+
+   geom_cookie = xcb_get_geometry(scrn->conn, drawable);
+   geom_reply = xcb_get_geometry_reply(scrn->conn, geom_cookie, &error);
+   if (!geom_reply) {
+      free(error);
+      return false;
+   }
+
+   scrn->drawable = drawable;
+   scrn->width = geom_reply->width;
+   scrn->height = geom_reply->height;
+   scrn->depth = geom_reply->depth;
+   free(geom_reply);
 
    scrn->is_pixmap = false;
    scrn->eid = xcb_generate_id(scrn->conn);
