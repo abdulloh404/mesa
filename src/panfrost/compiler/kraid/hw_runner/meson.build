@@ -65,8 +65,7 @@ _libkraid_hw_runner_c = static_library(
   'kraid_hw_runner_c',
   files('hw_runner.c') + _hw_runner_bindings_rs[1],
   include_directories : [
-    inc_include, inc_src, inc_panfrost,
-    fs.relative_to(meson.project_build_root(), meson.current_source_dir()),
+    inc_include, inc_src, inc_panfrost, inc_root
   ],
   c_args : [no_override_init_args, cc.get_supported_arguments('-Wno-missing-prototypes'),],
   dependencies : [dep_libdrm, idep_mesautil, idep_pan_packers],

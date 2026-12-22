@@ -2753,6 +2753,8 @@ else
   vulkan_manifest_suffix = 'json'
 endif
 
+inc_root = include_directories('.')
+
 subdir('include')
 subdir('bin')
 subdir('src')
