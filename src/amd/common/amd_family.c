@@ -232,6 +232,20 @@ const char *ac_get_ip_type_string(const struct radeon_info *info, enum amd_ip_ty
       return "VCN_JPEG";
    case AMD_IP_VPE:
       return "VPE";
+   case AMD_IP_NVE_DEC:
+      return "NVE_DEC";
+   case AMD_IP_NVE_JPEG:
+      return "NVE_JPEG";
+   case AMD_IP_NVE_ENC:
+      return "NVE_ENC";
+   case AMD_IP_NVE_VPP:
+      return "NVE_VPP";
+   case AMD_IP_NVE_AES_0:
+      return "NVE_AES_0";
+   case AMD_IP_NVE_AES_1:
+      return "NVE_AES_1";
+   case AMD_IP_NVE_VPP_ML:
+      return "NVE_VPP_ML";
    default:
       return "UNKNOWN_IP";
    }

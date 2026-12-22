@@ -153,6 +153,7 @@ vlVaHandleVAEncPictureParameterBufferTypeHEVC(vlVaDriver *drv, vlVaContext *cont
       context->desc.h265enc.picture_type = PIPE_H2645_ENC_PICTURE_TYPE_B;
       break;
    }
+   context->desc.h265enc.dpb[context->desc.h265enc.dpb_curr_pic].picture_type = context->desc.h265enc.picture_type;
 
    context->desc.h265enc.pic.constrained_intra_pred_flag = h265->pic_fields.bits.constrained_intra_pred_flag;
    context->desc.h265enc.pic.pps_loop_filter_across_slices_enabled_flag = h265->pic_fields.bits.pps_loop_filter_across_slices_enabled_flag;
@@ -460,11 +461,8 @@ static void profile_tier(struct vl_rbsp *rbsp, struct pipe_h265_profile_tier *pt
    pt->general_interlaced_source_flag = vl_rbsp_u(rbsp, 1);
    pt->general_non_packed_constraint_flag = vl_rbsp_u(rbsp, 1);
    pt->general_frame_only_constraint_flag = vl_rbsp_u(rbsp, 1);
-
-   /* general_reserved_zero_44bits */
-   vl_rbsp_u(rbsp, 16);
-   vl_rbsp_u(rbsp, 16);
-   vl_rbsp_u(rbsp, 12);
+   pt->general_constraint_flags = (uint64_t)vl_rbsp_u(rbsp, 32) << 12;
+   pt->general_constraint_flags |= vl_rbsp_u(rbsp, 12);
 }
 
 static void profile_tier_level(struct vl_rbsp *rbsp,
@@ -897,11 +895,11 @@ static void parseEncSpsParamsH265(vlVaContext *context, struct vl_rbsp *rbsp)
 
    context->desc.h265enc.seq.pcm_enabled_flag = vl_rbsp_u(rbsp, 1);
    if (context->desc.h265enc.seq.pcm_enabled_flag) {
-      vl_rbsp_u(rbsp, 4); /* pcm_sample_bit_depth_luma_minus1 */
-      vl_rbsp_u(rbsp, 4); /* pcm_sample_bit_depth_chroma_minus1 */
-      vl_rbsp_ue(rbsp); /* log2_min_pcm_luma_coding_block_size_minus3 */
-      vl_rbsp_ue(rbsp); /* log2_diff_max_min_pcm_luma_coding_block_size */
-      vl_rbsp_u(rbsp, 1); /* pcm_loop_filter_disabled_flag */
+      context->desc.h265enc.seq.pcm_sample_bit_depth_luma_minus1 = vl_rbsp_u(rbsp, 4);
+      context->desc.h265enc.seq.pcm_sample_bit_depth_chroma_minus1 = vl_rbsp_u(rbsp, 4);
+      context->desc.h265enc.seq.log2_min_pcm_luma_coding_block_size_minus3 = vl_rbsp_ue(rbsp);
+      context->desc.h265enc.seq.log2_diff_max_min_pcm_luma_coding_block_size = vl_rbsp_ue(rbsp);
+      context->desc.h265enc.seq.pcm_loop_filter_disabled_flag = vl_rbsp_u(rbsp, 1);
    }
 
    context->desc.h265enc.seq.num_short_term_ref_pic_sets = vl_rbsp_ue(rbsp);

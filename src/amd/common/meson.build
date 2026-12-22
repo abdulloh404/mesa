@@ -161,10 +161,22 @@ amd_common_files = files(
   'ac_vcn_dec.c',
   'ac_vcn_enc.c',
   'ac_uvd_dec.c',
+  'ac_uvd_enc.c',
+  'ac_vce_enc.c',
   'ac_video.h',
   'ac_video.c',
+  'ac_video_bitstream.h',
+  'ac_video_bitstream.c',
   'ac_video_dec.h',
   'ac_video_dec.c',
+  'ac_video_enc.h',
+  'ac_video_enc.c',
+  'ac_mmlib.h',
+  'ac_mmlib.c',
+  'ac_mmlib_dec.h',
+  'ac_mmlib_dec.c',
+  'ac_mmlib_enc.h',
+  'ac_mmlib_enc.c',
 ) + amd_ib_parsers
 
 if with_gfx_compute
@@ -246,7 +258,7 @@ libamd_common = static_library(
     inc_include, inc_src, inc_amd, inc_virtio_gpu,
   ],
   dependencies : [dep_llvm.partial_dependency(compile_args: true, includes: true)] + [
-    dep_thread, dep_elf, dep_libdrm_amdgpu, dep_valgrind, dep_zstd,
+    dep_thread, dep_elf, dep_libdrm_amdgpu, dep_valgrind, dep_zstd, dep_libmmcore,
     idep_mesautil, idep_nir_headers, idep_nir, idep_amd_generated_headers
   ],
   link_with: [ link_with ],

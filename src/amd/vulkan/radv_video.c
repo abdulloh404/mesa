@@ -280,7 +280,7 @@ radv_CreateVideoSessionKHR(VkDevice _device, const VkVideoSessionCreateInfoKHR *
          UNREACHABLE("Invalid chroma bit depth");
       }
 
-      vid->dec = ac_create_video_decoder(&pdev->info, &session_param);
+      vid->dec = ac_create_video_decoder(pdev->mmlib, &pdev->info, &session_param);
       if (!vid->dec)
          return VK_ERROR_INITIALIZATION_FAILED;
    }
@@ -1328,7 +1328,7 @@ get_h264_param(struct radv_video_session *vid, struct vk_video_session_parameter
 
    avc->curr_pic_id = frame_info->pSetupReferenceSlot ? frame_info->pSetupReferenceSlot->slotIndex : 0;
 
-   for (unsigned i = 0; i < H264_MAX_NUM_REF_PICS; i++)
+   for (unsigned i = 0; i < MMLIB_DEC_H264_MAX_NUM_REF_PICS; i++)
       avc->ref_frame_id_list[i] = 0xff;
 
    for (unsigned i = 0; i < frame_info->referenceSlotCount; i++) {
@@ -1435,10 +1435,10 @@ get_h265_param(struct radv_video_session *vid, struct vk_video_session_parameter
    hevc->num_tile_columns_minus1 = pps->num_tile_columns_minus1;
    hevc->num_tile_rows_minus1 = pps->num_tile_rows_minus1;
 
-   for (unsigned i = 0; i < H265_TILE_COLS_LIST_SIZE; ++i)
+   for (unsigned i = 0; i < MMLIB_DEC_H265_TILE_COLS_LIST_SIZE; ++i)
       hevc->column_width_minus1[i] = pps->column_width_minus1[i];
 
-   for (unsigned i = 0; i < H265_TILE_ROWS_LIST_SIZE; ++i)
+   for (unsigned i = 0; i < MMLIB_DEC_H265_TILE_ROWS_LIST_SIZE; ++i)
       hevc->row_height_minus1[i] = pps->row_height_minus1[i];
 
    const StdVideoH265ScalingLists *scaling_lists = NULL;
@@ -1464,7 +1464,7 @@ get_h265_param(struct radv_video_session *vid, struct vk_video_session_parameter
 
    hevc->curr_pic_id = frame_info->pSetupReferenceSlot ? frame_info->pSetupReferenceSlot->slotIndex : 0;
 
-   for (unsigned i = 0; i < H265_MAX_NUM_REF_PICS; i++)
+   for (unsigned i = 0; i < MMLIB_DEC_H265_MAX_NUM_REF_PICS; i++)
       hevc->ref_pic_id_list[i] = 0x7f;
 
    uint8_t idxs[16];
@@ -1482,7 +1482,7 @@ get_h265_param(struct radv_video_session *vid, struct vk_video_session_parameter
    }
 
 #define IDXS(x) ((x) == 0xff ? 0xff : idxs[(x)])
-   for (unsigned i = 0; i < H265_MAX_RPS_SIZE; ++i) {
+   for (unsigned i = 0; i < MMLIB_DEC_H265_MAX_RPS_SIZE; ++i) {
       hevc->ref_pic_set_st_curr_before[i] = IDXS(h265_pic_info->pStdPictureInfo->RefPicSetStCurrBefore[i]);
       hevc->ref_pic_set_st_curr_after[i] = IDXS(h265_pic_info->pStdPictureInfo->RefPicSetStCurrAfter[i]);
       hevc->ref_pic_set_lt_curr[i] = IDXS(h265_pic_info->pStdPictureInfo->RefPicSetLtCurr[i]);
@@ -1590,7 +1590,7 @@ get_av1_param(struct radv_video_session *vid, struct vk_video_session_parameters
       av1->loop_restoration.frame_restoration_type[0] = pi->pLoopRestoration->FrameRestorationType[0];
       av1->loop_restoration.frame_restoration_type[1] = pi->pLoopRestoration->FrameRestorationType[1];
       av1->loop_restoration.frame_restoration_type[2] = pi->pLoopRestoration->FrameRestorationType[2];
-      for (unsigned i = 0; i < AV1_MAX_NUM_PLANES; ++i)
+      for (unsigned i = 0; i < MMLIB_DEC_AV1_MAX_NUM_PLANES; ++i)
          av1->loop_restoration.log2_restoration_size_minus5[i] = pi->pLoopRestoration->LoopRestorationSize[i];
    }
 
@@ -1630,7 +1630,7 @@ get_av1_param(struct radv_video_session *vid, struct vk_video_session_parameters
    if (pi->pCDEF) {
       av1->cdef.cdef_damping_minus3 = pi->pCDEF->cdef_damping_minus_3;
       av1->cdef.cdef_bits = pi->pCDEF->cdef_bits;
-      for (unsigned i = 0; i < AV1_MAX_CDEF_FILTER_STRENGTHS; i++) {
+      for (unsigned i = 0; i < MMLIB_DEC_AV1_MAX_CDEF_FILTER_STRENGTHS; i++) {
          av1->cdef.cdef_y_pri_strength[i] = pi->pCDEF->cdef_y_pri_strength[i];
          av1->cdef.cdef_y_sec_strength[i] = pi->pCDEF->cdef_y_sec_strength[i];
          av1->cdef.cdef_uv_pri_strength[i] = pi->pCDEF->cdef_uv_pri_strength[i];
@@ -1659,9 +1659,9 @@ get_av1_param(struct radv_video_session *vid, struct vk_video_session_parameters
       memcpy(av1->film_grain.point_cr_value, pi->pFilmGrain->point_cr_value, sizeof(av1->film_grain.point_cr_value));
       memcpy(av1->film_grain.point_cr_scaling, pi->pFilmGrain->point_cr_scaling,
              sizeof(av1->film_grain.point_cr_scaling));
-      for (unsigned i = 0; i < AV1_MAX_NUM_POS_LUMA; i++)
+      for (unsigned i = 0; i < MMLIB_DEC_AV1_MAX_NUM_POS_LUMA; i++)
          av1->film_grain.ar_coeffs_y_plus128[i] = pi->pFilmGrain->ar_coeffs_y_plus_128[i];
-      for (unsigned i = 0; i < AV1_MAX_NUM_POS_CHROMA; i++) {
+      for (unsigned i = 0; i < MMLIB_DEC_AV1_MAX_NUM_POS_CHROMA; i++) {
          av1->film_grain.ar_coeffs_cb_plus128[i] = pi->pFilmGrain->ar_coeffs_cb_plus_128[i];
          av1->film_grain.ar_coeffs_cr_plus128[i] = pi->pFilmGrain->ar_coeffs_cr_plus_128[i];
       }
@@ -1686,7 +1686,7 @@ get_av1_param(struct radv_video_session *vid, struct vk_video_session_parameters
          av1->tile_info.tile_row_start_sb[i] = pi->pTileInfo->pMiRowStarts[i] >> sb_shift;
          av1->tile_info.height_in_sbs[i] = pi->pTileInfo->pHeightInSbsMinus1[i];
       }
-      for (unsigned i = 0; i < MIN2(av1_pic_info->tileCount, AV1_MAX_NUM_TILES); ++i) {
+      for (unsigned i = 0; i < MIN2(av1_pic_info->tileCount, MMLIB_DEC_AV1_MAX_NUM_TILES); ++i) {
          av1->tile_info.tile_offset[i] = av1_pic_info->pTileOffsets[i];
          av1->tile_info.tile_size[i] = av1_pic_info->pTileSizes[i];
       }
@@ -1732,16 +1732,16 @@ get_av1_param(struct radv_video_session *vid, struct vk_video_session_parameters
    }
 
    if (pi->pGlobalMotion) {
-      for (unsigned i = 0; i < AV1_NUM_REF_FRAMES; ++i) {
+      for (unsigned i = 0; i < MMLIB_DEC_AV1_NUM_REF_FRAMES; ++i) {
          av1->global_motion.gm_type[i] = pi->pGlobalMotion->GmType[i];
-         for (unsigned j = 0; j < AV1_GLOBAL_MOTION_PARAMS; ++j)
+         for (unsigned j = 0; j < MMLIB_DEC_AV1_GLOBAL_MOTION_PARAMS; ++j)
             av1->global_motion.gm_params[i][j] = pi->pGlobalMotion->gm_params[i][j];
       }
    }
 
    av1->cur_id = frame_info->pSetupReferenceSlot ? frame_info->pSetupReferenceSlot->slotIndex : 0;
 
-   for (unsigned i = 0; i < AV1_NUM_REF_FRAMES; i++)
+   for (unsigned i = 0; i < MMLIB_DEC_AV1_NUM_REF_FRAMES; i++)
       av1->ref_frame_id_list[i] = 0x7f;
 
    uint16_t used_slots = 1 << av1->cur_id;
@@ -1763,7 +1763,7 @@ get_av1_param(struct radv_video_session *vid, struct vk_video_session_parameters
    }
    assert(used_slots == 0x1ff && i == STD_VIDEO_AV1_NUM_REF_FRAMES);
 
-   for (i = 0; i < AV1_TOTAL_REFS_PER_FRAME; ++i) {
+   for (i = 0; i < MMLIB_DEC_AV1_TOTAL_REFS_PER_FRAME; ++i) {
       if (av1_pic_info->referenceNameSlotIndices[i] < 0) {
          av1->ref_frames[i].ref_id = 0x7f;
          continue;
@@ -1823,7 +1823,7 @@ get_vp9_param(struct radv_video_session *vid, struct vk_video_session_parameters
    vp9->compressed_header_size = vp9_pic_info->tilesOffset - vp9_pic_info->compressedHeaderOffset;
    vp9->uncompressed_header_size = vp9_pic_info->compressedHeaderOffset - vp9_pic_info->uncompressedHeaderOffset;
 
-   for (unsigned i = 0; i < VP9_TOTAL_REFS_PER_FRAME; i++) {
+   for (unsigned i = 0; i < MMLIB_DEC_VP9_TOTAL_REFS_PER_FRAME; i++) {
       vp9->ref_frames[i] =
          vp9_pic_info->referenceNameSlotIndices[i] == -1 ? 0x7f : vp9_pic_info->referenceNameSlotIndices[i];
    }
@@ -1855,9 +1855,9 @@ get_vp9_param(struct radv_video_session *vid, struct vk_video_session_parameters
       vp9->loop_filter.loop_filter_level = std_pic_info->pLoopFilter->loop_filter_level;
       vp9->loop_filter.loop_filter_sharpness = std_pic_info->pLoopFilter->loop_filter_sharpness;
 
-      for (unsigned i = 0; i < VP9_MAX_REF_FRAMES; i++)
+      for (unsigned i = 0; i < MMLIB_DEC_VP9_MAX_REF_FRAMES; i++)
          vp9->loop_filter.loop_filter_ref_deltas[i] = std_pic_info->pLoopFilter->loop_filter_ref_deltas[i];
-      for (unsigned i = 0; i < VP9_LOOP_FILTER_ADJUSTMENTS; i++)
+      for (unsigned i = 0; i < MMLIB_DEC_VP9_LOOP_FILTER_ADJUSTMENTS; i++)
          vp9->loop_filter.loop_filter_mode_deltas[i] = std_pic_info->pLoopFilter->loop_filter_mode_deltas[i];
    }
 
@@ -1870,9 +1870,9 @@ get_vp9_param(struct radv_video_session *vid, struct vk_video_session_parameters
       vp9->segmentation.flags.segmentation_abs_delta =
          std_pic_info->pSegmentation->flags.segmentation_abs_or_delta_update;
 
-      for (unsigned i = 0; i < VP9_MAX_SEGMENTS; i++) {
+      for (unsigned i = 0; i < MMLIB_DEC_VP9_MAX_SEGMENTS; i++) {
          vp9->segmentation.feature_mask[i] = std_pic_info->pSegmentation->FeatureEnabled[i];
-         for (unsigned j = 0; j < VP9_SEG_LVL_MAX; j++)
+         for (unsigned j = 0; j < MMLIB_DEC_VP9_SEG_LVL_MAX; j++)
             vp9->segmentation.feature_data[i][j] = std_pic_info->pSegmentation->FeatureData[i][j];
       }
 
@@ -2109,6 +2109,6 @@ radv_video_get_uvd_dpb_image(struct radv_physical_device *pdev, const struct VkV
       default:
          UNREACHABLE("Invalid operation");
       }
-      image->size = MAX2(image->size, ac_video_dec_dpb_size(&pdev->info, &param));
+      image->size = MAX2(image->size, ac_video_dec_dpb_size(pdev->mmlib, &pdev->info, &param));
    }
 }

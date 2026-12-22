@@ -56,7 +56,7 @@ static bool
 qp_map_supported(struct radeon_info *info)
 {
    if (info->vcn_ip_version >= VCN_5_0_0)
-      return info->vcn_enc_minor_version >= 3;
+      return check_vcn_fw_version(info, 9, 9, 28);
    else if (info->vcn_ip_version >= VCN_1_0_0)
       return true;
    else
@@ -113,6 +113,26 @@ uncompressed_header_offset_supported(struct radeon_info *info)
       return check_vcn_fw_version(info, 4, 33, 7);
    else if (info->vcn_ip_version >= VCN_2_0_0)
       return check_vcn_fw_version(info, 8, 24, 4);
+   else
+      return false;
+}
+
+static bool
+variable_slice_control_supported(struct radeon_info *info)
+{
+   if (info->vcn_ip_version >= VCN_5_0_0)
+      return info->vcn_enc_minor_version >= 11;
+   else if (info->vcn_ip_version >= VCN_4_0_0)
+      return info->vcn_enc_minor_version >= 24;
+   else
+      return false;
+}
+
+static bool
+preencode_supported(struct radeon_info *info)
+{
+   if (info->vcn_ip_version >= VCN_5_0_0)
+      return check_vcn_fw_version(info, 9, 13, 1);
    else
       return false;
 }
@@ -245,7 +265,10 @@ vce_caps(struct radeon_info *info)
    cap->max_active_refs = 1;
    cap->bitstream_size_alignment = 8;
    cap->bitstream_address_alignment = 256;
+   cap->session_size = info->family < CHIP_TONGA ? 768 : 0;
+   cap->feedback_size = 768;
    cap->max_bitrate = 1000000000;
+   cap->input_alignment = 16;
    cap->width_alignment = 16;
    cap->height_alignment = 16;
    cap->max_slices = 128;
@@ -254,7 +277,13 @@ vce_caps(struct radeon_info *info)
    cap->preenc_pitch_wa = true; /* FW has the issue but we don't use preenc */
    cap->rc.cbr = true;
    cap->rc.vbr = true;
+   cap->min_qp = 0;
+   cap->max_qp = 51;
    cap->avc.p_l0_refs = 1;
+   cap->avc.log2_max_frame_num_3 = true;
+   cap->avc.log2_pic_order_cnt_lsb_0 = info->family < CHIP_BONAIRE;
+   cap->avc.chroma_qp_index_offset_0 = true;
+   cap->avc.deblocking_filter_control_present_flag_1 = true;
    cap->formats.nv12 = 1;
 }
 
@@ -274,16 +303,25 @@ uvd_enc_caps(struct radeon_info *info)
    cap->max_active_refs = 1;
    cap->bitstream_size_alignment = 8;
    cap->bitstream_address_alignment = 256;
+   cap->session_size = 128 * 1024;
+   cap->feedback_size = 64;
    cap->max_bitrate = 1000000000;
+   cap->input_alignment = 1;
    cap->width_alignment = 64;
    cap->height_alignment = 16;
    cap->max_slices = 128;
    cap->max_temporal_layers = 1;
    cap->quality_levels = 3;
+   cap->preencode = true;
    cap->preenc_pitch_wa = false;
+   cap->intra_refresh.rows = true;
+   cap->intra_refresh.cols = true;
    cap->rc.cbr = true;
    cap->rc.vbr = true;
+   cap->min_qp = 0;
+   cap->max_qp = 51;
    cap->hevc.p_l0_refs = 1;
+   cap->hevc.amp = true;
    cap->hevc.log2_min_luma_coding_block_size_minus3 = 0;
    cap->hevc.log2_diff_max_min_luma_coding_block_size = 3;
    cap->hevc.log2_min_luma_transform_block_size_minus2 = 0;
@@ -427,8 +465,12 @@ vcn_enc_caps(struct radeon_info *info)
    cap->max_active_refs = info->vcn_ip_version >= VCN_3_0_0 ? 2 : 1;
    cap->bitstream_size_alignment = 8;
    cap->bitstream_address_alignment = 256;
+   cap->session_size = 128 * 1024;
+   cap->feedback_size = 64;
+   cap->statistics_size = 56;
    cap->separate_refs = info->vcn_ip_version >= VCN_5_0_0;
    cap->max_bitrate = 1000000000;
+   cap->input_alignment = 1;
    cap->width_alignment = 16;
    cap->height_alignment = 16;
    cap->max_slices = 128;
@@ -436,6 +478,7 @@ vcn_enc_caps(struct radeon_info *info)
    cap->quality_levels = info->vcn_ip_version >= VCN_4_0_0 ? 4 : 3;
    cap->efc = info->vcn_ip_version >= VCN_2_0_0 && info->vcn_ip_version != VCN_2_2_0;
    cap->efc_range_bug = have_efc_range_bug(info);
+   cap->preencode = preencode_supported(info);
    cap->preenc_pitch_wa = needs_preenc_pitch_wa(info);
    cap->rc.cbr = true;
    cap->rc.vbr = true;
@@ -448,9 +491,13 @@ vcn_enc_caps(struct radeon_info *info)
    cap->avc.b_l0_refs = info->vcn_ip_version >= VCN_3_0_0 ? 1 : 0;
    cap->avc.l1_refs = info->vcn_ip_version >= VCN_3_0_0 ? 1 : 0;
    cap->avc.transform_8x8 = info->vcn_ip_version >= VCN_5_0_0;
+   cap->avc.transform_8x8_needs_cabac = info->vcn_ip_version >= VCN_5_0_0;
+   cap->avc.variable_slice_control = variable_slice_control_supported(info);
    cap->formats.nv12 = 1;
    cap->min_qp = info->vcn_ip_version >= VCN_5_0_0 ? 0 : 1;
    cap->max_qp = 51;
+   cap->intra_refresh.rows = true;
+   cap->intra_refresh.cols = info->vcn_ip_version < VCN_5_0_0;
    /* VCN5 AVC has a FW bug on avg qp */
    cap->feedback.avg_qp = info->vcn_ip_version < VCN_5_0_0;
    /* VCN5 AVC does not produce accurate min/max qp */
@@ -471,8 +518,12 @@ vcn_enc_caps(struct radeon_info *info)
    cap->max_active_refs = 1;
    cap->bitstream_size_alignment = 8;
    cap->bitstream_address_alignment = 256;
+   cap->session_size = 128 * 1024;
+   cap->feedback_size = 64;
+   cap->statistics_size = 56;
    cap->separate_refs = info->vcn_ip_version >= VCN_5_0_0;
    cap->max_bitrate = 1000000000;
+   cap->input_alignment = 1;
    cap->width_alignment = 64;
    cap->height_alignment = 16;
    cap->max_slices = 128;
@@ -480,6 +531,7 @@ vcn_enc_caps(struct radeon_info *info)
    cap->quality_levels = info->vcn_ip_version >= VCN_4_0_0 ? 4 : 3;
    cap->efc = info->vcn_ip_version >= VCN_2_0_0 && info->vcn_ip_version != VCN_2_2_0;
    cap->efc_range_bug = have_efc_range_bug(info);
+   cap->preencode = preencode_supported(info);
    cap->preenc_pitch_wa = needs_preenc_pitch_wa(info);
    cap->rc.cbr = true;
    cap->rc.vbr = true;
@@ -492,10 +544,12 @@ vcn_enc_caps(struct radeon_info *info)
    cap->hevc.b_l0_refs = 0;
    cap->hevc.l1_refs = 0;
    cap->hevc.main10 = info->vcn_ip_version >= VCN_2_0_0;
+   cap->hevc.amp = true;
    cap->hevc.sao = info->vcn_ip_version >= VCN_2_0_0;
    cap->hevc.cu_qp_delta = cu_qp_supported(info);
    cap->hevc.transform_skip = transform_skip_supported(info);
    cap->hevc.dependent_slice_segments = dependent_slice_supported(info);
+   cap->hevc.variable_slice_control = variable_slice_control_supported(info);
    cap->hevc.log2_min_luma_coding_block_size_minus3 = 0;
    cap->hevc.log2_diff_max_min_luma_coding_block_size = 3;
    cap->hevc.log2_min_luma_transform_block_size_minus2 = 0;
@@ -506,6 +560,8 @@ vcn_enc_caps(struct radeon_info *info)
     * enabled in CQP mode. */
    cap->min_qp = info->vcn_ip_version < VCN_3_0_0 ? 1 : 0;
    cap->max_qp = 51;
+   cap->intra_refresh.rows = true;
+   cap->intra_refresh.cols = info->vcn_ip_version < VCN_5_0_0;
    cap->feedback.avg_qp = true;
    cap->feedback.minmax_qp = true;
    cap->feedback.skipped_pixels = true;
@@ -524,8 +580,12 @@ vcn_enc_caps(struct radeon_info *info)
    cap->max_active_refs = info->vcn_ip_version >= VCN_5_0_0 ? 2 : 1;
    cap->bitstream_size_alignment = 8;
    cap->bitstream_address_alignment = 256;
+   cap->session_size = 128 * 1024;
+   cap->feedback_size = 64;
+   cap->statistics_size = 56;
    cap->separate_refs = info->vcn_ip_version >= VCN_5_0_0;
    cap->max_bitrate = 1000000000;
+   cap->input_alignment = 1;
    cap->width_alignment = info->vcn_ip_version >= VCN_5_3_0 ? 1 :
                           info->vcn_ip_version >= VCN_5_0_0 ? 8 : 64;
    cap->height_alignment = info->vcn_ip_version >= VCN_5_3_0 ? 1 :
@@ -535,6 +595,7 @@ vcn_enc_caps(struct radeon_info *info)
    cap->quality_levels = info->vcn_ip_version >= VCN_4_0_0 ? 4 : 3;
    cap->efc = info->vcn_ip_version >= VCN_2_0_0 && info->vcn_ip_version != VCN_2_2_0;
    cap->efc_range_bug = have_efc_range_bug(info);
+   cap->preencode = preencode_supported(info);
    cap->preenc_pitch_wa = needs_preenc_pitch_wa(info);
    cap->rc.cbr = true;
    cap->rc.vbr = true;
@@ -556,12 +617,15 @@ vcn_enc_caps(struct radeon_info *info)
    cap->av1.cdef_channel_strength = info->vcn_ip_version >= VCN_5_0_0;
    cap->av1.delta_q = info->vcn_ip_version >= VCN_5_0_0;
    cap->av1.skip_mode_present = info->vcn_ip_version >= VCN_5_0_0;
+   cap->av1.qp_map_rc_div5 = info->vcn_ip_version < VCN_5_0_0;
    cap->formats.nv12 = 1;
    cap->formats.p010 = 1;
    cap->min_qp = info->vcn_ip_version == VCN_4_0_2 ||
                  info->vcn_ip_version == VCN_4_0_5 ||
                  info->vcn_ip_version == VCN_4_0_6 ? 8 : 1;
    cap->max_qp = 255;
+   cap->intra_refresh.rows = true;
+   cap->intra_refresh.cols = info->vcn_ip_version < VCN_5_0_0;
    cap->feedback.avg_qp = true;
    cap->feedback.minmax_qp = true;
    /* VCN5 has different semantics for skipped pixels */
@@ -598,6 +662,235 @@ vcn_jpeg_caps(struct radeon_info *info)
                            info->vcn_ip_version == VCN_5_0_2;
    cap->formats.r8_g8_b8 = info->vcn_ip_version == VCN_4_0_3 || info->vcn_ip_version == VCN_5_0_1 ||
                            info->vcn_ip_version == VCN_5_0_2;
+}
+
+static void
+nve_dec_caps(struct radeon_info *info)
+{
+   enum ac_video_dec_tier tiers = AC_VIDEO_DEC_TIER2;
+
+   /* AVC Decode */
+   struct ac_video_dec_codec_caps *cap = &info->video_caps.dec[AC_VIDEO_CODEC_AVC];
+   cap->ip_type = AMD_IP_NVE_DEC;
+   cap->supported = true;
+   cap->tiers = tiers;
+   cap->min_width = 64;
+   cap->min_height = 64;
+   cap->max_width = 4096;
+   cap->max_height = 2160;
+   cap->max_level = 15; /* STD_VIDEO_H264_LEVEL_IDC_5_2 */
+   cap->max_dpb_slots = 17;
+   cap->max_active_refs = 16;
+   cap->bitstream_size_alignment = 128;
+   cap->bitstream_address_alignment = 256;
+   cap->formats.nv12 = 1;
+
+   /* HEVC Decode */
+   cap = &info->video_caps.dec[AC_VIDEO_CODEC_HEVC];
+   cap->ip_type = AMD_IP_NVE_DEC;
+   cap->supported = true;
+   cap->tiers = tiers;
+   cap->min_width = 64;
+   cap->min_height = 64;
+   cap->max_width = 7680;
+   cap->max_height = 4320;
+   cap->max_level = 11; /* STD_VIDEO_H265_LEVEL_IDC_6_1 */
+   cap->max_dpb_slots = 17;
+   cap->max_active_refs = 15;
+   cap->bitstream_size_alignment = 128;
+   cap->bitstream_address_alignment = 256;
+   cap->hevc.main10 = true;
+   cap->formats.nv12 = 1;
+   cap->formats.p010 = 1;
+
+   /* AV1 Decode */
+   cap = &info->video_caps.dec[AC_VIDEO_CODEC_AV1];
+   cap->ip_type = AMD_IP_NVE_DEC;
+   cap->supported = true;
+   cap->tiers = tiers;
+   cap->min_width = 16;
+   cap->min_height = 16;
+   cap->max_width = 7680;
+   cap->max_height = 4352;
+   cap->max_level = 17; /* STD_VIDEO_AV1_LEVEL_6_1 */
+   cap->max_dpb_slots = 9;
+   cap->max_active_refs = 7;
+   cap->bitstream_size_alignment = 128;
+   cap->bitstream_address_alignment = 256;
+   cap->formats.nv12 = 1;
+   cap->formats.p010 = 1;
+
+   /* VP9 Decode */
+   cap = &info->video_caps.dec[AC_VIDEO_CODEC_VP9];
+   cap->ip_type = AMD_IP_NVE_DEC;
+   cap->supported = true;
+   cap->tiers = tiers;
+   cap->min_width = 16;
+   cap->min_height = 16;
+   cap->max_width = 7680;
+   cap->max_height = 4352;
+   cap->max_level = 12; /* STD_VIDEO_VP9_LEVEL_6_1 */
+   cap->max_dpb_slots = 9;
+   cap->max_active_refs = 3;
+   cap->bitstream_size_alignment = 128;
+   cap->bitstream_address_alignment = 256;
+   cap->vp9.uncompressed_header_offset = true;
+   cap->formats.nv12 = 1;
+   cap->formats.p010 = 1;
+}
+
+static void
+nve_jpeg_caps(struct radeon_info *info)
+{
+   struct ac_video_dec_codec_caps *cap = &info->video_caps.dec[AC_VIDEO_CODEC_MJPEG];
+   cap->ip_type = AMD_IP_NVE_JPEG;
+   cap->supported = true;
+   cap->tiers = AC_VIDEO_DEC_TIER0;
+   cap->min_width = 64;
+   cap->min_height = 64;
+   cap->max_width = 8192;
+   cap->max_height = 8192;
+   cap->max_level = 0;
+   cap->max_dpb_slots = 0;
+   cap->max_active_refs = 0;
+   cap->bitstream_size_alignment = 128;
+   cap->bitstream_address_alignment = 256;
+   cap->mjpeg.roi_crop = false;
+   cap->formats.nv12 = 1;
+   cap->formats.nv16 = 1;
+   cap->formats.y8_400 = 1;
+}
+
+static void
+nve_enc_caps(struct radeon_info *info)
+{
+   /* AVC Encode */
+   struct ac_video_enc_codec_caps *cap = &info->video_caps.enc[AC_VIDEO_CODEC_AVC];
+   cap->ip_type = AMD_IP_NVE_ENC;
+   cap->supported = true;
+   cap->min_width = 128;
+   cap->min_height = 96;
+   cap->max_width = 4096;
+   cap->max_height = 4096;
+   cap->max_level = 16; /* STD_VIDEO_H264_LEVEL_IDC_6_0 */
+   cap->max_dpb_slots = 17;
+   cap->max_active_refs = 2;
+   cap->bitstream_size_alignment = 8;
+   cap->bitstream_address_alignment = 256;
+   cap->session_size = 128 * 1024;
+   cap->feedback_size = 64;
+   cap->separate_refs = true;
+   cap->max_bitrate = 1000000000;
+   cap->input_alignment = 8;
+   cap->width_alignment = 16;
+   cap->height_alignment = 16;
+   cap->max_slices = 32;
+   cap->max_temporal_layers = 4;
+   cap->quality_levels = 1;
+   cap->rc.cbr = true;
+   cap->rc.vbr = true;
+   cap->rc.qvbr = false;
+   cap->qp_map = true;
+   cap->qp_map_texel_size = 16;
+   cap->qp_map_formats.r32_sint = 1;
+   cap->avc.p_l0_refs = 2;
+   cap->avc.b_l0_refs = 1;
+   cap->avc.l1_refs = 1;
+   cap->avc.transform_8x8 = true;
+   cap->avc.variable_slice_control = true;
+   cap->formats.nv12 = 1;
+
+   /* HEVC Encode */
+   cap = &info->video_caps.enc[AC_VIDEO_CODEC_HEVC];
+   cap->ip_type = AMD_IP_NVE_ENC;
+   cap->supported = true;
+   cap->min_width = 256;
+   cap->min_height = 128;
+   cap->max_width = 4096;
+   cap->max_height = 4096;
+   cap->max_level = 12; /* STD_VIDEO_H265_LEVEL_IDC_6_2 */
+   cap->max_dpb_slots = 17;
+   cap->max_active_refs = 2;
+   cap->bitstream_size_alignment = 8;
+   cap->bitstream_address_alignment = 256;
+   cap->session_size = 128 * 1024;
+   cap->feedback_size = 64;
+   cap->separate_refs = true;
+   cap->max_bitrate = 1000000000;
+   cap->input_alignment = 8;
+   cap->width_alignment = 8;
+   cap->height_alignment = 8;
+   cap->max_slices = 32;
+   cap->max_temporal_layers = 4;
+   cap->quality_levels = 1;
+   cap->rc.cbr = true;
+   cap->rc.vbr = true;
+   cap->rc.qvbr = false;
+   cap->qp_map = true;
+   cap->qp_map_texel_size = 64;
+   cap->qp_map_formats.r32_sint = 1;
+   cap->hevc.p_l0_refs = 2;
+   cap->hevc.b_l0_refs = 1;
+   cap->hevc.l1_refs = 1;
+   cap->hevc.main10 = true;
+   cap->hevc.sao = true;
+   cap->hevc.cu_qp_delta = true;
+   cap->hevc.diff_cu_qp_delta_depth = true;
+   cap->hevc.dependent_slice_segments = true;
+   cap->hevc.variable_slice_control = true;
+   cap->hevc.temporal_mvp = true;
+   cap->hevc.pcm = true;
+   cap->hevc.log2_min_luma_coding_block_size_minus3 = 0;
+   cap->hevc.log2_diff_max_min_luma_coding_block_size = 3;
+   cap->hevc.log2_min_luma_transform_block_size_minus2 = 0;
+   cap->hevc.log2_diff_max_min_luma_transform_block_size = 3;
+   cap->formats.nv12 = 1;
+   cap->formats.p010 = 1;
+
+   /* AV1 Encode */
+   cap = &info->video_caps.enc[AC_VIDEO_CODEC_AV1];
+   cap->ip_type = AMD_IP_NVE_ENC;
+   cap->supported = true;
+   cap->min_width = 256;
+   cap->min_height = 128;
+   cap->max_width = 4096;
+   cap->max_height = 4096;
+   cap->max_level = 16; /* STD_VIDEO_AV1_LEVEL_6_0 */
+   cap->max_dpb_slots = 9;
+   cap->max_active_refs = 2;
+   cap->bitstream_size_alignment = 8;
+   cap->bitstream_address_alignment = 256;
+   cap->session_size = 128 * 1024;
+   cap->feedback_size = 64;
+   cap->separate_refs = true;
+   cap->max_bitrate = 1000000000;
+   cap->input_alignment = 8;
+   cap->width_alignment = 8;
+   cap->height_alignment = 8;
+   cap->max_slices = 32;
+   cap->max_temporal_layers = 4;
+   cap->quality_levels = 1;
+   cap->rc.cbr = true;
+   cap->rc.vbr = true;
+   cap->rc.qvbr = false;
+   cap->qp_map = true;
+   cap->qp_map_texel_size = 64;
+   cap->qp_map_formats.r32_sint = 1;
+   cap->av1.single_refs = 2;
+   cap->av1.unidir_refs = 2;
+   cap->av1.bidir_refs = 2;
+   cap->av1.bidir_g1_refs = 1;
+   cap->av1.bidir_g2_refs = 1;
+   cap->av1.min_tile_width = 256;
+   cap->av1.min_tile_height = 64;
+   cap->av1.max_tile_cols = 2;
+   cap->av1.max_tile_rows = 16;
+   cap->av1.tile_size_bytes = 4;
+   cap->av1.cdef_channel_strength = true;
+   cap->av1.delta_q = true;
+   cap->av1.skip_mode_present = true;
+   cap->formats.nv12 = 1;
+   cap->formats.p010 = 1;
 }
 
 static void
@@ -692,6 +985,27 @@ ac_fill_video_info(struct radeon_info *info, struct ac_drm_device *dev)
       cap->dec = 1;
       cap->write_memory = AC_VIDEO_WRITE_MEMORY_SUPPORT_NONE;
       vcn_jpeg_caps(info);
+   }
+
+   if (info->ip[AMD_IP_NVE_DEC].num_queues) {
+      struct ac_video_queue_caps *cap = &info->video_caps.queue[AMD_IP_NVE_DEC];
+      cap->dec = 1;
+      cap->write_memory = AC_VIDEO_WRITE_MEMORY_SUPPORT_NONE;
+      nve_dec_caps(info);
+   }
+
+   if (info->ip[AMD_IP_NVE_JPEG].num_queues) {
+      struct ac_video_queue_caps *cap = &info->video_caps.queue[AMD_IP_NVE_JPEG];
+      cap->dec = 1;
+      cap->write_memory = AC_VIDEO_WRITE_MEMORY_SUPPORT_NONE;
+      nve_jpeg_caps(info);
+   }
+
+   if (info->ip[AMD_IP_NVE_ENC].num_queues) {
+      struct ac_video_queue_caps *cap = &info->video_caps.queue[AMD_IP_NVE_ENC];
+      cap->enc = 1;
+      cap->write_memory = AC_VIDEO_WRITE_MEMORY_SUPPORT_NONE;
+      nve_enc_caps(info);
    }
 
    if (info->ip[AMD_IP_VPE].num_queues) {

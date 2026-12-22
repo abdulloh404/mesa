@@ -794,6 +794,7 @@ struct pipe_h264_enc_seq_param
    unsigned profile_idc;
    unsigned enc_constraint_set_flags;
    unsigned level_idc;
+   unsigned chroma_format_idc;
    unsigned bit_depth_luma_minus8;
    unsigned bit_depth_chroma_minus8;
    unsigned enc_frame_crop_left_offset;
@@ -1063,6 +1064,7 @@ struct pipe_h265_profile_tier
    uint8_t general_profile_space;
    uint8_t general_profile_idc;
    uint32_t general_profile_compatibility_flag;
+   uint64_t general_constraint_flags;
 };
 
 struct pipe_h265_profile_tier_level
@@ -1112,6 +1114,7 @@ struct pipe_h265_enc_seq_param
       uint32_t video_full_range_flag : 1;
       uint32_t long_term_ref_pics_present_flag : 1;
       uint32_t sps_sub_layer_ordering_info_present_flag : 1;
+      uint32_t pcm_loop_filter_disabled_flag : 1;
    };
    uint8_t  general_profile_idc;
    uint8_t  general_level_idc;
@@ -1199,6 +1202,10 @@ struct pipe_h265_enc_seq_param
       uint32_t cabac_bypass_alignment_enabled_flag: 1;
    } sps_range_extension;
    uint8_t separate_colour_plane_flag;
+   uint32_t pcm_sample_bit_depth_luma_minus1;
+   uint32_t pcm_sample_bit_depth_chroma_minus1;
+   uint32_t log2_min_pcm_luma_coding_block_size_minus3;
+   uint32_t log2_diff_max_min_pcm_luma_coding_block_size;
 };
 
 struct pipe_h265_enc_pic_param
@@ -1330,6 +1337,7 @@ struct pipe_h265_enc_dpb_entry
    struct pipe_video_buffer *buffer;
    struct pipe_video_buffer *downscaled_buffer; /* for two pass */
    bool evict;
+   enum pipe_h2645_enc_picture_type picture_type;
 };
 
 struct pipe_h265_enc_picture_desc
@@ -1504,8 +1512,10 @@ struct pipe_av1_tile_group {
 struct pipe_av1_enc_dpb_entry
 {
    uint32_t id;
+   uint32_t frame_id;
    uint32_t order_hint;
    struct pipe_video_buffer *buffer;
+   enum pipe_av1_enc_frame_type frame_type;
 };
 
 struct pipe_av1_enc_picture_desc
@@ -1578,9 +1588,11 @@ struct pipe_av1_enc_picture_desc
    uint8_t tx_mode;
    uint8_t compound_reference_mode;
    uint32_t order_hint;
+   uint32_t last_order_hint;
    uint8_t superres_scale_denominator;
    uint32_t primary_ref_frame;
    uint8_t refresh_frame_flags;
+   uint32_t last_refresh_frame_flags;
    uint8_t ref_frame_idx[7];
    uint32_t delta_frame_id_minus_1[7];
    uint32_t frame_presentation_time;

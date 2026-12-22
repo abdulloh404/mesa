@@ -55,26 +55,15 @@ files_libradeonsi = files(
   'si_utrace.h',
   'gfx/si_gfx.h',
   'mm/si_mm.h',
-  'mm/radeon_bitstream.c',
-  'mm/radeon_bitstream.h',
-  'mm/radeon_uvd_enc.c',
-  'mm/radeon_uvd_enc.h',
-  'mm/radeon_vce.c',
-  'mm/radeon_vce.h',
-  'mm/radeon_vcn_enc_1_2.c',
-  'mm/radeon_vcn_enc_2_0.c',
-  'mm/radeon_vcn_enc_3_0.c',
-  'mm/radeon_vcn_enc_4_0.c',
-  'mm/radeon_vcn_enc_5_0.c',
-  'mm/radeon_vcn_enc.c',
-  'mm/radeon_vcn_enc.h',
-  'mm/radeon_vcn.c',
-  'mm/radeon_vcn.h',
   'mm/si_mm_context.c',
   'mm/si_mm_screen.c',
   'mm/si_mm.h',
+  'mm/si_video_bitstream.c',
+  'mm/si_video_bitstream.h',
   'mm/si_video_dec.c',
   'mm/si_video_dec.h',
+  'mm/si_video_enc.c',
+  'mm/si_video_enc.h',
   'mm/si_video.c',
   'mm/si_video.h',
   'mm/si_vpe.c',
@@ -84,7 +73,7 @@ files_libradeonsi = files(
 radeonsi_include_dirs = [inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_amd_common,
                          inc_gallium_drivers, inc_compiler, inc_amd, inc_amd_vpe, inc_virtio_gpu]
 radeonsi_deps = [dep_clock, dep_libdrm, idep_nir_headers, idep_amd_generated_headers,
-                 idep_mesautil, idep_u_tracepoints, idep_si_tracepoints]
+                 idep_mesautil, idep_u_tracepoints, idep_si_tracepoints, dep_libmmcore]
 
 if with_gfx_compute
   radeonsi_deps += [idep_aco]

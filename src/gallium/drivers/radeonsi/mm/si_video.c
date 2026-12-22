@@ -8,14 +8,12 @@
 
 #include "si_video.h"
 #include "drm-uapi/drm_fourcc.h"
-#include "radeon_uvd_enc.h"
-#include "radeon_vce.h"
-#include "radeon_vcn_enc.h"
 #include "si_pipe.h"
 #include "si_vpe.h"
 #include "util/u_video.h"
 #include "vl/vl_video_buffer.h"
 #include "si_video_dec.h"
+#include "si_video_enc.h"
 #include "ac_uvd_dec.h"
 
 enum ac_video_codec si_pipe_video_profile_to_codec(enum pipe_video_profile profile)
@@ -236,25 +234,14 @@ static bool si_vcn_need_context(struct si_context *ctx)
 struct pipe_video_codec *si_video_codec_create(struct pipe_context *context,
                                                const struct pipe_video_codec *templ)
 {
-   struct si_context *ctx = (struct si_context *)context;
-   bool vcn = ctx->vcn_ip_ver >= VCN_1_0_0;
-   struct pipe_video_codec *codec = NULL;
+   if (templ->entrypoint == PIPE_VIDEO_ENTRYPOINT_BITSTREAM)
+      return si_create_video_decoder(context, templ);
 
-   if (templ->entrypoint == PIPE_VIDEO_ENTRYPOINT_ENCODE) {
-      if (vcn) {
-         codec = radeon_create_encoder(context, templ, ctx->ws, si_vce_get_buffer);
-         ctx->vcn_has_ctx = si_vcn_need_context(ctx);
-         return codec;
-      } else {
-         if (u_reduce_video_profile(templ->profile) == PIPE_VIDEO_FORMAT_HEVC)
-            return radeon_uvd_create_encoder(context, templ, ctx->ws, si_vce_get_buffer);
-         else
-            return si_vce_create_encoder(context, templ, ctx->ws, si_vce_get_buffer);
-      }
-   } else if (((struct si_screen *)(context->screen))->info.ip[AMD_IP_VPE].num_queues &&
-              templ->entrypoint == PIPE_VIDEO_ENTRYPOINT_PROCESSING)
+   if (templ->entrypoint == PIPE_VIDEO_ENTRYPOINT_ENCODE)
+      return si_create_video_encoder(context, templ);
+
+   if (templ->entrypoint == PIPE_VIDEO_ENTRYPOINT_PROCESSING)
       return si_vpe_create_processor(context, templ);
 
-   return si_create_video_decoder(context, templ);
+   return NULL;
 }
-
