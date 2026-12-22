@@ -244,6 +244,12 @@ static inline bool try_back_prop_instr(struct pco_use *uses, pco_instr *instr)
    if (!use->instr)
       return false;
 
+   /* Do not propagate if breaking any if condition */
+   pco_foreach_if_in_func (pif, use->instr->parent_func) {
+      if (pco_refs_are_equal(*pdest_to, pif->cond, false))
+         return false;
+   }
+
    /* TODO: allow propagating instructions which can have their dest/op
     * modifiers set to perform the same operations as use source modifiers.
     *

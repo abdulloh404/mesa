@@ -27,6 +27,7 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
    pco_validate_shader(shader, "before passes");
 
    PCO_PASS(_, shader, pco_const_imms);
+   PCO_PASS(_, shader, pco_bool);
    PCO_PASS(_, shader, pco_opt);
 
    bool progress;
@@ -35,7 +36,6 @@ void pco_process_ir(pco_ctx *ctx, pco_shader *shader)
       PCO_PASS(progress, shader, pco_dce);
    } while (progress);
 
-   PCO_PASS(_, shader, pco_bool);
    PCO_PASS(_, shader, pco_cf);
 
    PCO_PASS(_, shader, pco_shrink_vecs);
