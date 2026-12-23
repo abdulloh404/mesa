@@ -307,6 +307,7 @@ struct nvk_cmd_buffer {
    struct list_head owned_mem;
    struct list_head owned_gart_mem;
    struct list_head owned_qmd;
+   bool used_qmds;
 
    struct nvk_cmd_mem *upload_mem;
    uint32_t upload_offset;
@@ -376,6 +377,7 @@ void nvk_cmd_buffer_begin_graphics(struct nvk_cmd_buffer *cmd,
                                    const VkCommandBufferBeginInfo *pBeginInfo);
 void nvk_cmd_buffer_begin_compute(struct nvk_cmd_buffer *cmd,
                                   const VkCommandBufferBeginInfo *pBeginInfo);
+void nvk_cmd_buffer_end_compute(struct nvk_cmd_buffer *cmd);
 
 void nvk_cmd_invalidate_graphics_state(struct nvk_cmd_buffer *cmd);
 void nvk_cmd_invalidate_compute_state(struct nvk_cmd_buffer *cmd);

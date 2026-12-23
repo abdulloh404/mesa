@@ -129,6 +129,7 @@ nvk_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer,
    cmd->push_mem_limit = NULL;
    cmd->push = (struct nv_push) {0};
    cmd->cond_render_mem = NULL;
+   cmd->used_qmds = false;
 
    util_dynarray_clear(&cmd->pushes);
    util_dynarray_clear(&cmd->copy_memory_indirect_temps);
@@ -318,6 +319,8 @@ nvk_cmd_buffer_alloc_qmd(struct nvk_cmd_buffer *cmd,
    struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
 
+   cmd->used_qmds = true;
+
    /* On Maxwell B and later, we have INVALIDATE_SKED_CACHES so we can just
     * allocate from wherever we want (the upload stream in this case).
     */
@@ -326,11 +329,11 @@ nvk_cmd_buffer_alloc_qmd(struct nvk_cmd_buffer *cmd,
 
    /* The GPU compute scheduler (SKED) has a cache.  Maxwell B added the
     * INVALIDATE_SKED_CACHES instruction to manage the SKED cache.  We call
-    * that at the top of every command buffer so that we always pick up
-    * whatever QMDs we've written from the CPU fresh.  On Maxwell A and
-    * earlier, the SKED cache still exists in some form but we have no way to
-    * invalidate it.  If a compute shader has been dispatched from a QMD at an
-    * address that's no longer valid, the SKED cache can fault.  To work
+    * that at the end of every command buffer using QMDs so that we always pick
+    * up whatever QMDs we've written from the CPU fresh if the address is reused.
+    * On Maxwell A and earlier, the SKED cache still exists in some form but we
+    * have no way to invalidate it.  If a compute shader has been dispatched from a
+    * QMD at an address that's no longer valid, the SKED cache can fault.  To work
     * around this, we have a QMD heap on the device and we allocate QMDs from
     * that on Maxwell A and earlier.
     *
@@ -394,6 +397,10 @@ VKAPI_ATTR VkResult VKAPI_CALL
 nvk_EndCommandBuffer(VkCommandBuffer commandBuffer)
 {
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+   VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);
+
+   if (queue_flags & VK_QUEUE_COMPUTE_BIT)
+      nvk_cmd_buffer_end_compute(cmd);
 
    nvk_cmd_buffer_flush_push(cmd, false);
 
