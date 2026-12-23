@@ -294,6 +294,7 @@ typedef struct ppir_dest {
 
    ppir_outmod modifier;
    unsigned write_mask : 4;
+   int shift;
 } ppir_dest;
 
 typedef struct {
@@ -301,7 +302,6 @@ typedef struct {
    ppir_dest dest;
    ppir_src src[3];
    int num_src;
-   int shift : 3; /* Only used for ppir_op_mul */
 } ppir_alu_node;
 
 typedef struct ppir_const {
@@ -346,7 +346,8 @@ typedef struct {
    int num_src;
    int sampler;
    int sampler_dim;
-   bool lod_bias_en;
+   float constant_lod_bias;
+   bool lod_bias_register;
    bool explicit_lod;
 } ppir_load_texture_node;
 

@@ -149,24 +149,12 @@ static void ppir_codegen_encode_texld(ppir_node *node, void *code)
 
    f->index = ldtex->sampler;
 
-   f->lod_bias_en = ldtex->lod_bias_en;
+   f->lod_bias_register = ldtex->lod_bias_register;
    f->explicit_lod = ldtex->explicit_lod;
-   if (ldtex->lod_bias_en)
+   if (ldtex->lod_bias_register)
       f->lod_bias = ppir_target_get_src_reg_index(&ldtex->src[1]);
 
-   switch (ldtex->sampler_dim) {
-   case GLSL_SAMPLER_DIM_2D:
-   case GLSL_SAMPLER_DIM_3D:
-   case GLSL_SAMPLER_DIM_RECT:
-   case GLSL_SAMPLER_DIM_EXTERNAL:
-      f->type = ppir_codegen_sampler_type_generic;
-      break;
-   case GLSL_SAMPLER_DIM_CUBE:
-      f->type = ppir_codegen_sampler_type_cube;
-      break;
-   default:
-      break;
-   }
+   f->constant_lod_bias = ldtex->constant_lod_bias * 16.f;
 
    f->offset_en = 0;
    f->unknown_2 = 0x39001;
@@ -217,7 +205,7 @@ static ppir_codegen_outmod ppir_codegen_get_outmod(ppir_outmod outmod)
 static unsigned shift_to_op(int shift)
 {
    assert(shift >= -3 && shift <= 3);
-   return shift < 0 ? shift + 8 : shift;
+   return shift & 0x7;
 }
 
 static void ppir_codegen_encode_vec_mul(ppir_node *node, void *code)
@@ -240,7 +228,7 @@ static void ppir_codegen_encode_vec_mul(ppir_node *node, void *code)
 
    switch (node->op) {
    case ppir_op_mul:
-      f->op = shift_to_op(alu->shift);
+      f->op = shift_to_op(dest->shift);
       break;
    case ppir_op_mov:
       f->op = ppir_codegen_vec4_mul_op_mov;
@@ -316,7 +304,7 @@ static void ppir_codegen_encode_scl_mul(ppir_node *node, void *code)
 
    switch (node->op) {
    case ppir_op_mul:
-      f->op = shift_to_op(alu->shift);
+      f->op = shift_to_op(dest->shift);
       break;
    case ppir_op_mov:
       f->op = ppir_codegen_float_mul_op_mov;
@@ -383,7 +371,7 @@ static void ppir_codegen_encode_vec_add(ppir_node *node, void *code)
 
    switch (node->op) {
    case ppir_op_add:
-      f->op = ppir_codegen_vec4_acc_op_add;
+      f->op = shift_to_op(dest->shift);
       break;
    case ppir_op_mov:
       f->op = ppir_codegen_vec4_acc_op_mov;
@@ -473,7 +461,7 @@ static void ppir_codegen_encode_scl_add(ppir_node *node, void *code)
 
    switch (node->op) {
    case ppir_op_add:
-      f->op = shift_to_op(alu->shift);
+      f->op = shift_to_op(dest->shift);
       break;
    case ppir_op_mov:
       f->op = ppir_codegen_float_acc_op_mov;
