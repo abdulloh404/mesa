@@ -142,10 +142,17 @@ nir_smoothstep(nir_builder *b, nir_def *edge0, nir_def *edge1, nir_def *x)
    nir_def *f2 = nir_imm_floatN_t(b, 2.0, x->bit_size);
    nir_def *f3 = nir_imm_floatN_t(b, 3.0, x->bit_size);
 
-   /* t = clamp((x - edge0) / (edge1 - edge0), 0, 1) */
+   /* t = clamp((x - edge0) / (edge1 - edge0), 0, 1)
+    *
+    * Set exact so we don't fuse either subtract with part of the division.
+    * Otherwise, when x = edge1, we might not get 1.0.
+    */
+   bool old_exact = b->exact;
+   b->exact = true;
    nir_def *t =
       nir_fsat(b, nir_fdiv(b, nir_fsub(b, x, edge0),
                            nir_fsub(b, edge1, edge0)));
+   b->exact = old_exact;
 
    /* result = t * t * (3 - 2 * t) */
    return nir_fmul(b, t, nir_fmul(b, t, nir_a_minus_bc(b, f3, f2, t)));
