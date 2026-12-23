@@ -284,11 +284,12 @@ crocus_create_context(struct pipe_screen *pscreen, void *priv, unsigned flags)
    ice->blitter = util_blitter_create(&ice->ctx);
    if (ice->blitter == NULL)
       return NULL;
-   int priority = 0;
-   if (flags & PIPE_CONTEXT_HIGH_PRIORITY)
-      priority = INTEL_CONTEXT_HIGH_PRIORITY;
-   if (flags & PIPE_CONTEXT_LOW_PRIORITY)
-      priority = INTEL_CONTEXT_LOW_PRIORITY;
+
+   int priority =
+      flags & PIPE_CONTEXT_REALTIME_PRIORITY ? INTEL_CONTEXT_REALTIME_PRIORITY:
+      flags & PIPE_CONTEXT_HIGH_PRIORITY ? INTEL_CONTEXT_HIGH_PRIORITY :
+      flags & PIPE_CONTEXT_LOW_PRIORITY ? INTEL_CONTEXT_LOW_PRIORITY :
+      INTEL_CONTEXT_MEDIUM_PRIORITY;
 
    ice->batch_count = devinfo->ver >= 7 ? CROCUS_BATCH_COUNT : 1;
    for (int i = 0; i < ice->batch_count; i++) {

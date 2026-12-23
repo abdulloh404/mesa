@@ -327,12 +327,12 @@ iris_create_context(struct pipe_screen *pscreen, void *priv, unsigned flags)
    genX_call(devinfo, init_blorp, ice);
    genX_call(devinfo, init_query, ice);
 
-   if (flags & PIPE_CONTEXT_REALTIME_PRIORITY)
-      ice->priority = IRIS_CONTEXT_REALTIME_PRIORITY;
-   if (flags & PIPE_CONTEXT_HIGH_PRIORITY)
-      ice->priority = IRIS_CONTEXT_HIGH_PRIORITY;
-   if (flags & PIPE_CONTEXT_LOW_PRIORITY)
-      ice->priority = IRIS_CONTEXT_LOW_PRIORITY;
+   ice->priority =
+      flags & PIPE_CONTEXT_REALTIME_PRIORITY ? IRIS_CONTEXT_REALTIME_PRIORITY:
+      flags & PIPE_CONTEXT_HIGH_PRIORITY ? IRIS_CONTEXT_HIGH_PRIORITY :
+      flags & PIPE_CONTEXT_LOW_PRIORITY ? IRIS_CONTEXT_LOW_PRIORITY :
+      IRIS_CONTEXT_MEDIUM_PRIORITY;
+
    if (flags & PIPE_CONTEXT_PROTECTED)
       ice->protected = true;
 
