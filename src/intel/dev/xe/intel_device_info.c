@@ -91,6 +91,31 @@ xe_query_config(int fd, struct intel_device_info *devinfo)
    return true;
 }
 
+static bool
+xe_has_workaround(const struct drm_xe_query_workarounds *was, uint64_t id)
+{
+   for (uint32_t i = 0; i < was->num_workarounds; i++) {
+      if (was->workarounds[i].id == id)
+         return true;
+   }
+
+   return false;
+}
+
+void
+intel_device_info_xe_query_workarounds(int fd, struct intel_device_info *devinfo)
+{
+   struct drm_xe_query_workarounds *was =
+      xe_query_alloc_fetch(fd, DRM_XE_DEVICE_QUERY_WORKAROUNDS, NULL);
+   if (!was)
+      return;
+
+   if (xe_has_workaround(was, 14026781792))
+      BITSET_CLEAR(devinfo->workarounds, INTEL_WA_14026781792);
+
+   free(was);
+}
+
 bool
 intel_device_info_xe_query_regions(int fd, struct intel_device_info *devinfo,
                                    bool update)

@@ -2233,6 +2233,8 @@ intel_get_device_info_from_fd(int fd, struct intel_device_info *devinfo, int min
             intel_device_info_calc_engine_prefetch(devinfo, engine);
 
    intel_device_info_init_was(devinfo);
+   if (devinfo->kmd_type == INTEL_KMD_TYPE_XE)
+      intel_device_info_xe_query_workarounds(fd, devinfo);
    intel_device_info_apply_workarounds(devinfo);
 
    return true;

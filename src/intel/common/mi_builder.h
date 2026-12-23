@@ -1758,7 +1758,7 @@ mi_set_autostrip_state(struct mi_builder *b, bool enable)
    uint32_t bugfix;
    struct GENX(FF_MODE) ff_mode_bugfix = {
 #if INTEL_NEEDS_WA_14026781792
-     .TEPatchcontrolbugfix = true,
+     .TEPatchcontrolbugfix = intel_needs_workaround(b->devinfo, 14026781792),
 #endif
    };
    GENX(FF_MODE_pack)(NULL, &bugfix, &ff_mode_bugfix);
