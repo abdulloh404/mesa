@@ -219,6 +219,7 @@ nvk_shader_trap_ctx_init(struct nvk_device *dev, struct nvk_shader_trap_ctx *ctx
 
    ctx->map = ctx->mem->map;
    memset(ctx->map, 0, ctx->size);
+   ctx->map->num_warps = ctx->num_warps;
 
    return nvk_start_shader_trap_handler(ctx);
 }

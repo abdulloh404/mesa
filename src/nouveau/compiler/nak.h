@@ -436,7 +436,7 @@ struct nak_trap_warp_data {
 };
 struct nak_trap_data {
    uint32_t active_counter;
-   uint32_t _pad4;
+   uint32_t num_warps; /* convenience access to limit for warp[] */
    struct nak_trap_warp_regs regs; /* writte on register dump request */
    struct nak_trap_warp_data warp[];
 };

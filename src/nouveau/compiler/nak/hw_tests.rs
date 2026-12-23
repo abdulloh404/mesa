@@ -3296,3 +3296,125 @@ fn test_fswzadd() {
         }
     }
 }
+
+#[test]
+fn test_trap_handler() {
+    let run = &RunSingleton::get();
+
+    // Cannot use MME SET_PRIV_REG before GM200 and not sure about debug register addresses on GH100+.
+    if run.sm.sm() < 52 || run.sm.sm() >= 90 {
+        return;
+    }
+
+    let mut b = TestShaderBuilder::new(&run.sm);
+
+    // Fill registers with a value we will read back from the trap's register dump.
+    let data = b.alloc_ssa_vec(RegFile::GPR, 4);
+    let lane = b.alloc_ssa(RegFile::GPR);
+    b.push_op(OpS2R {
+        dst: lane.into(),
+        idx: NAK_SV_LANE_ID,
+    });
+    for i in 0..4 {
+        let val = b.iadd(
+            Src::new_imm_u32(0xaffe0000 + i * 0x1000 as u32),
+            lane.into(),
+            Src::ZERO,
+        );
+        b.push_op(OpMov {
+            dst: data[i as usize].into(),
+            src: val.into(),
+            quad_lanes: 0xf,
+        });
+    }
+    b.st_test_data(0, MemType::B128, data.clone().into());
+
+    // First trap right after the store has our values.
+    b.push_op(OpBPt {
+        op: BPtOp::Trap,
+        payload: 1,
+        cal_target: 0,
+    });
+
+    // Get rid of some lanes.
+    let pred_0f = b.isetp(IntCmpType::U32, IntCmpOp::Lt, lane.into(), 4.into());
+    b.predicate(pred_0f.into())
+        .push_op(OpExit { no_atexit: true });
+    // All active threads will enter the trap handler if any active thread executes BPt,
+    // but here all executing threads have exited.
+    b.predicate(pred_0f.into()).push_op(OpBPt {
+        op: BPtOp::Trap,
+        payload: 3,
+        cal_target: 0,
+    });
+
+    // Second trap.
+    b.push_op(OpBPt {
+        op: BPtOp::Trap,
+        payload: 2,
+        cal_target: 0,
+    });
+
+    // Trigger illegal opcode which will make everyone exit.
+    b.push_op(OpASt {
+        vtx: Src::ZERO,
+        offset: Src::ZERO,
+        data: Src::ZERO,
+        addr: 0x80,
+        comps: 1,
+        patch: false,
+        phys: false,
+    });
+    // Another trap that should not trigger.
+    b.push_op(OpBPt {
+        op: BPtOp::Trap,
+        payload: 4,
+        cal_target: 0,
+    });
+
+    let bin = b.compile();
+
+    let mut shader_data = vec![0u128; 8];
+
+    // Return depends on whether kernel kills the channel when GSP reports the illegal instruction but the trap handler will complete either way.
+    let _err = run.run.run_with_trap_handler(&bin, &mut shader_data);
+
+    let traps = run.run.get_traps();
+
+    assert!(traps.len() == 3);
+
+    assert!(shader_data[0] == 0xaffe3000_affe2000_affe1000_affe0000_u128);
+
+    // FIXME: pin values to physical registers
+    let r = (0..(traps[0].regs.regalloc as usize - 3))
+        .position(|r| traps[0].regs.lane[0].r[r] == 0xaffe0000)
+        .unwrap();
+    for i in 0..4 {
+        assert_eq!(traps[0].regs.lane[i].r[r + 1], 0xaffe1000 + i as u32);
+        assert_eq!(traps[0].regs.lane[i].r[r + 2], 0xaffe2000 + i as u32);
+        assert_eq!(traps[0].regs.lane[i].r[r + 3], 0xaffe3000 + i as u32);
+    }
+
+    const EXPECTED_WARP_ERRORS: [u32; 3] = [0x01000000, 0x02000000, 0x00000009];
+
+    for (i, trap) in traps.iter().enumerate() {
+        let n: u32 = i as u32 + 1;
+        println!(
+            "Trap {}/{}: WARPERRORSTATUS {:08x} TRAP_RETURN_MASK {:08x} MACTIVE {:08x} VIRTID {:08x} CLOCK {} MEXITED {:08x}",
+            n,
+            traps.len(),
+            trap.info.warperrorstatus,
+            trap.info.trap_return_mask,
+            trap.regs.mactive,
+            trap.regs.virtid,
+            trap.regs.clock,
+            trap.regs.mexited,
+        );
+        assert!(trap.info.virtid == trap.regs.virtid);
+        assert!(trap.info.warperrorstatus == EXPECTED_WARP_ERRORS[i]);
+        assert!(trap.regs.mactive == if i == 0 { 0xff } else { 0xf0 });
+        assert!(trap.regs.mactive == trap.info.trap_return_mask);
+    }
+
+    assert!(traps[0].regs.shader_type == 6);
+}
