@@ -176,6 +176,7 @@ if with_tests
         'test_opt_predicate_logic.cpp',
         'test_opt_register_coalesce.cpp',
         'test_opt_saturate_propagation.cpp',
+        'test_schedule_instructions.cpp',
         'test_simd_selection.cpp',
         'test_vf_float_conversions.cpp',
       ),
