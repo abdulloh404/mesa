@@ -17,15 +17,21 @@ from textwrap import dedent
 from typing import Any, Iterable, Optional, TypedDict, Union
 
 import yaml
-from filecache import DAY, filecache
 from gitlab_common import get_token_from_default_dir, is_gitlab_job
 from gql import Client, gql
+from gql.transport.exceptions import TransportQueryError
 from gql.transport.requests import RequestsHTTPTransport
 from graphql import DocumentNode
 from rich.console import Console
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential_jitter,
+)
 
 DEFAULT_TERMINAL_SIZE: int = 80  # columns
-
+DEFAULT_RETRIES = 5
 
 class DagNode(TypedDict):
     needs: set[str]
@@ -46,6 +52,18 @@ if is_gitlab_job():
 else:
     console = Console(highlight=False)
 print = console.print
+
+
+def retry_logger(retry_state):
+    print(f":warning: [orange1]Catch a problem with {retry_state.fn.__name__} (attempt {retry_state.attempt_number})")
+    if retry_state.outcome.failed:
+        exc = retry_state.outcome.exception()
+        print(f"  [red]Exception: {type(exc).__name__}")
+        # TODO: other exceptions too:
+        if exc and isinstance(exc, TransportQueryError):
+            for err in exc.errors or []:
+                print(f"  - [red]{err.get("message")}")
+    print(f"  Retry in {retry_state.next_action.sleep:.1f}s...")
 
 
 def get_project_root_dir():
@@ -82,34 +100,10 @@ class GitlabGQL:
         params: dict[str, Any] = {},
         operation_name: Optional[str] = None,
         paginated_key_loc: Iterable[str] = [],
-        disable_cache: bool = False,
     ) -> dict[str, Any]:
-        def run_uncached() -> dict[str, Any]:
-            if paginated_key_loc:
-                return self._sweep_pages(gql_file, params, operation_name, paginated_key_loc)
-            return self._query(gql_file, params, operation_name)
-
-        if disable_cache:
-            return run_uncached()
-
-        try:
-            # Create an auxiliary variable to deliver a cached result and enable catching exceptions
-            # Decorate the query to be cached
-            if paginated_key_loc:
-                result = self._sweep_pages_cached(
-                    gql_file, params, operation_name, paginated_key_loc
-                )
-            else:
-                result = self._query_cached(gql_file, params, operation_name)
-            return result  # type: ignore
-        except Exception as ex:
-            logging.error(f"Cached query failed with {ex}")
-            # print exception traceback
-            traceback_str = "".join(traceback.format_exception(ex))
-            logging.error(traceback_str)
-            self.invalidate_query_cache()
-            logging.error("Cache invalidated, retrying without cache")
-            return run_uncached()
+        if paginated_key_loc:
+            return self._sweep_pages(gql_file, params, operation_name, paginated_key_loc)
+        return self._query(gql_file, params, operation_name)
 
     def _query(
         self,
@@ -130,14 +124,6 @@ class GitlabGQL:
         return self.client.execute_sync(
             query, variable_values=params, operation_name=operation_name
         )
-
-    @filecache(DAY)
-    def _sweep_pages_cached(self, *args, **kwargs):
-        return self._sweep_pages(*args, **kwargs)
-
-    @filecache(DAY)
-    def _query_cached(self, *args, **kwargs):
-        return self._query(*args, **kwargs)
 
     def _sweep_pages(
         self, query, params, operation_name=None, paginated_key_loc: Iterable[str] = []
@@ -203,14 +189,6 @@ class GitlabGQL:
         partial_field["nodes"] = final_partial_field
         return response
 
-    def invalidate_query_cache(self) -> None:
-        logging.warning("Invalidating query cache")
-        try:
-            self._sweep_pages._db.clear()
-            self._query._db.clear()
-        except AttributeError as ex:
-            logging.warning(f"Could not invalidate cache, maybe it was not used in {ex.args}?")
-
 
 def insert_early_stage_jobs(stage_sequence: StageSeq, jobs_metadata: Dag) -> Dag:
     pre_processed_dag: dict[str, set[str]] = {}
@@ -270,7 +248,17 @@ def extract_stages_and_job_needs(
     return stage_sequence, jobs_metadata
 
 
-def create_job_needs_dag(gl_gql: GitlabGQL, params, disable_cache: bool = True) -> Dag:
+@retry(
+    retry=retry_if_exception_type(TransportQueryError),  # FIXME: other exceptions too
+    wait=wait_exponential_jitter(),  # exponential {1,2,4,8,...} +/-1
+    stop=stop_after_attempt(DEFAULT_RETRIES),
+    before_sleep=retry_logger,
+    reraise=True,  # to propagate the original exception if retry didn't solve it
+)
+def create_job_needs_dag(
+    gl_gql: GitlabGQL,
+    params,
+) -> Dag:
     """
     This function creates a Directed Acyclic Graph (DAG) to represent a sequence of jobs, where each
     job has a set of jobs that it depends on (its "needs") and belongs to a certain "stage".
@@ -308,7 +296,6 @@ def create_job_needs_dag(gl_gql: GitlabGQL, params, disable_cache: bool = True) 
             job needs DAG is being created.
             The specific keys and values in the `params` dictionary will depend on
             the requirements of the GraphQL query being executed
-        disable_cache (bool): The `disable_cache` parameter is a boolean that specifies whether the
 
     Returns:
         The final DAG (Directed Acyclic Graph) representing the job dependencies sourced from needs
@@ -318,7 +305,6 @@ def create_job_needs_dag(gl_gql: GitlabGQL, params, disable_cache: bool = True) 
         "pipeline_details.gql",
         params=params,
         paginated_key_loc=["project", "pipeline", "jobs"],
-        disable_cache=disable_cache,
     )
     pipeline_data = stages_jobs_gql["project"]["pipeline"]
     if not pipeline_data:
@@ -398,7 +384,6 @@ def fetch_merged_yaml(gl_gql: GitlabGQL, params) -> dict[str, Any]:
         for error in ci_config["errors"]:
             print(error)
 
-    gl_gql.invalidate_query_cache()
     raise ValueError(
         """
     Could not fetch any content for merged YAML,
@@ -589,7 +574,8 @@ def main():
     if args.print_dag:
         iid = from_sha_to_pipeline_iid(gl_gql, {"projectPath": args.project_path, "sha": sha})
         dag = create_job_needs_dag(
-            gl_gql, {"projectPath": args.project_path, "iid": iid}, disable_cache=True
+            gl_gql,
+            {"projectPath": args.project_path, "iid": iid},
         )
 
         job_name_regex = re.compile(args.regex)
