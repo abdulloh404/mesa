@@ -26,6 +26,8 @@
 
 EMU_SQE_REG(SP);
 EMU_SQE_REG(STACK0);
+EMU_SQE_REG(IRET_PC);
+EMU_SQE_REG(IRET_NEXTPC);
 EMU_CONTROL_REG(DRAW_STATE_SET_HDR);
 
 /**
@@ -354,6 +356,12 @@ emu_instr(struct emu *emu, struct qrisc_instr *instr)
       // does it branch?
       break;
    }
+   case OPC_IRET: {
+      emu->next_pc = emu_get_reg32(emu, &IRET_PC);
+      emu->next_next_pc = emu_get_reg32(emu, &IRET_NEXTPC);
+      emu->override_next_pc = true;
+      break;
+   }
    default:
       printf("unhandled opc: 0x%02x\n", instr->opc);
       exit(1);
@@ -394,12 +402,16 @@ emu_step(struct emu *emu)
    uint32_t next_pc = emu->next_pc;
 
    /* The default action (without any branches) is to keep incrementing the
-    * pc.
+    * pc. However iret overrides this.
     */
-   emu->next_pc = next_pc + 1;
+   if (emu->override_next_pc)
+      emu->next_pc = emu->next_next_pc;
+   else
+      emu->next_pc = next_pc + 1;
 
    bool waitin = emu->waitin;
    emu->waitin = false;
+   emu->override_next_pc = false;
 
    if (instr->rep) {
       do {
