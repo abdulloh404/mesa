@@ -46,13 +46,14 @@ namespace pipe_tessellator_wrap
 
    public:
       void Init(enum mesa_prim tes_prim_mode,
-                enum pipe_tess_spacing ts_spacing,
+                enum gl_tess_spacing ts_spacing,
                 bool tes_vertex_order_cw, bool tes_point_mode)
       {
-         static PIPE_TESSELLATOR_PARTITIONING CVT_TS_D3D_PARTITIONING[] = {
-                                                                            PIPE_TESSELLATOR_PARTITIONING_FRACTIONAL_ODD,  // PIPE_TESS_SPACING_ODD
-                                                                            PIPE_TESSELLATOR_PARTITIONING_FRACTIONAL_EVEN, // PIPE_TESS_SPACING_EVEN
-                                                                            PIPE_TESSELLATOR_PARTITIONING_INTEGER,         // PIPE_TESS_SPACING_EQUAL
+         static const PIPE_TESSELLATOR_PARTITIONING CVT_TS_D3D_PARTITIONING[] = {
+            /* TESS_SPACING_UNSPECIFIED */ PIPE_TESSELLATOR_PARTITIONING_FRACTIONAL_ODD,
+            /* TESS_SPACING_EQUAL */ PIPE_TESSELLATOR_PARTITIONING_INTEGER,
+            /* TESS_SPACING_FRACTIONAL_ODD */ PIPE_TESSELLATOR_PARTITIONING_FRACTIONAL_ODD,
+            /* TESS_SPACING_FRACTIONAL_EVEN */ PIPE_TESSELLATOR_PARTITIONING_FRACTIONAL_EVEN,
          };
 
          PIPE_TESSELLATOR_OUTPUT_PRIMITIVE out_prim;
@@ -127,7 +128,7 @@ namespace pipe_tessellator_wrap
 /* allocate tessellator */
 struct pipe_tessellator *
 p_tess_init(enum mesa_prim tes_prim_mode,
-            enum pipe_tess_spacing spacing,
+            enum gl_tess_spacing spacing,
             bool tes_vertex_order_cw, bool tes_point_mode)
 {
    void *mem;

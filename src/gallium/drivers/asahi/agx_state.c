@@ -4507,17 +4507,15 @@ agx_draw_patches(struct agx_context *ctx, const struct pipe_draw_info *info,
       MAX2(tcs->tess.primitive, tes->tess.primitive);
    enum gl_tess_spacing spacing = MAX2(tcs->tess.spacing, tes->tess.spacing);
 
-   enum pipe_tess_spacing pspacing = spacing == TESS_SPACING_EQUAL
-                                        ? PIPE_TESS_SPACING_EQUAL
-                                     : spacing == TESS_SPACING_FRACTIONAL_ODD
-                                        ? PIPE_TESS_SPACING_FRACTIONAL_ODD
-                                        : PIPE_TESS_SPACING_FRACTIONAL_EVEN;
-
    bool point_mode = MAX2(tcs->tess.point_mode, tes->tess.point_mode);
    enum mesa_prim out_prim = agx_tess_output_prim(tcs, tes);
 
    enum poly_tess_partitioning partitioning =
-      (enum poly_tess_partitioning)pspacing;
+      spacing == TESS_SPACING_EQUAL
+         ? POLY_TESS_PARTITIONING_INTEGER
+      : spacing == TESS_SPACING_FRACTIONAL_ODD
+         ? POLY_TESS_PARTITIONING_FRACTIONAL_ODD
+         : POLY_TESS_PARTITIONING_FRACTIONAL_EVEN;
 
    struct agx_bo *draw_bo = NULL;
    size_t draw_stride = 5 * sizeof(uint32_t);
