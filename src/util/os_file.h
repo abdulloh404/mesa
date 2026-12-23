@@ -33,7 +33,7 @@ FILE *
 os_fopen(const char *filename, const char *mode);
 
 /*
- * Create a new file and opens it for writing-only.
+ * Create a new file and opens it for writing-only in binary mode.
  * If the given filename already exists, nothing is done and NULL is returned.
  * `errno` gets set to the failure reason; if that is not EEXIST, the caller
  * might want to do something other than trying again.

@@ -70,10 +70,10 @@ os_close(int fd)
 FILE *
 os_file_create_unique(const char *filename, int filemode)
 {
-   int fd = open(filename, O_CREAT | O_EXCL | O_WRONLY, filemode);
+   int fd = os_open(filename, O_CREAT | O_EXCL | O_WRONLY | O_BINARY, filemode);
    if (fd == -1)
       return NULL;
-   return fdopen(fd, "w");
+   return fdopen(fd, "wb");
 }
 
 FILE *
