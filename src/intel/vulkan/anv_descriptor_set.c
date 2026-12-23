@@ -966,7 +966,10 @@ VkResult anv_CreateDescriptorSetLayout(
 
    set_layout->buffer_view_count = buffer_view_count;
    set_layout->vk.dynamic_descriptor_count = dynamic_descriptor_count;
-   set_layout->descriptor_buffer_surface_size = descriptor_buffer_surface_size;
+   /* Align surface size to UBO alignment, this allow push buffer promotion.
+    */
+   set_layout->descriptor_buffer_surface_size = align(descriptor_buffer_surface_size,
+                                                      ANV_UBO_ALIGNMENT);
    set_layout->descriptor_buffer_sampler_size = descriptor_buffer_sampler_size;
 
    if (has_embedded_samplers) {
@@ -1044,8 +1047,7 @@ anv_descriptor_set_layout_descriptor_buffer_size(const struct anv_descriptor_set
    const struct anv_descriptor_set_binding_layout *dynamic_binding =
       set_layout_dynamic_binding(set_layout);
    if (dynamic_binding == NULL) {
-      *out_surface_size = align(set_layout->descriptor_buffer_surface_size,
-                                ANV_UBO_ALIGNMENT);
+      *out_surface_size = set_layout->descriptor_buffer_surface_size;
       *out_sampler_size = set_layout->descriptor_buffer_sampler_size;
       return;
    }
