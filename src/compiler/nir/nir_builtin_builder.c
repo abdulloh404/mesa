@@ -346,6 +346,20 @@ nir_atan2(nir_builder *b, nir_def *y, nir_def *x)
    const double huge_val = bit_size >= 32 ? 1e18 : 16384;
    nir_def *scale = nir_bcsel(b, nir_fge_imm(b, nir_fabs(b, t), huge_val),
                               nir_imm_floatN_t(b, 0.25, bit_size), one);
+
+   /* Unless denormals are flushed, |t| can be so small that its reciprocal is
+    * out of range (any fp16 denormal, for instance), and hardware that
+    * saturates the reciprocal instead of returning infinity then gets a wrong
+    * s / t. Scale both arguments up by an exact power of two in that case: the
+    * quotient is unchanged, and |s| can only overflow when the true quotient
+    * is so large that the result is ±π/2 anyway.
+    */
+   if (!nir_is_denorm_flush_to_zero(b->shader->info.float_controls_execution_mode, bit_size)) {
+      const double tiny_val = bit_size == 16 ? 0x1p-14 : bit_size == 32 ? 0x1p-126 : 0x1p-1022;
+      const double up_val   = bit_size == 16 ? 0x1p10  : bit_size == 32 ? 0x1p24   : 0x1p53;
+      scale = nir_bcsel(b, nir_flt(b, nir_fabs(b, t), nir_imm_floatN_t(b, tiny_val, bit_size)),
+                        nir_imm_floatN_t(b, up_val, bit_size), scale);
+   }
    nir_def *rcp_scaled_t = nir_frcp(b, nir_fmul(b, t, scale));
    nir_def *abs_s_over_t = nir_fmul(b, nir_fabs(b, nir_fmul(b, s, scale)),
                                     nir_fabs(b, rcp_scaled_t));
