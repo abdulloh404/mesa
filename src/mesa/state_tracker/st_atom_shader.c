@@ -325,9 +325,11 @@ st_update_vp( struct st_context *st )
       return;
    }
 
+   struct st_common_variant *vp_variant;
+
    if (st->shader_has_one_variant[MESA_SHADER_VERTEX] &&
        !st->ctx->Array._PerVertexEdgeFlagsEnabled) {
-      st->vp_variant = st_common_variant(vp->variants);
+      vp_variant = st_common_variant(vp->variants);
    } else {
       struct st_common_variant_key key;
 
@@ -366,14 +368,16 @@ st_update_vp( struct st_context *st )
       update_gl_clamp(st, st->ctx->VertexProgram._Current, key.gl_clamp);
 
       simple_mtx_lock(&st->ctx->Shared->Mutex);
-      st->vp_variant = st_get_common_variant(st, vp, &key, false, NULL);
+      vp_variant = st_get_common_variant(st, vp, &key, false, NULL);
       simple_mtx_unlock(&st->ctx->Shared->Mutex);
    }
 
    _mesa_reference_program(st->ctx, &st->vp, vp);
 
+   st->vp_inputs_read = vp_variant->vert_attrib_mask;
+
    cso_set_vertex_shader_handle(st->cso_context,
-                                st->vp_variant->base.driver_shader);
+                                vp_variant->base.driver_shader);
 }
 
 

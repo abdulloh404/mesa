@@ -423,8 +423,7 @@ st_update_array_templ(struct st_context *st,
    /* _NEW_PROGRAM, ST_NEW_VS_STATE */
    const struct gl_vertex_program *vp =
       (struct gl_vertex_program *)ctx->VertexProgram._Current;
-   const struct st_common_variant *vp_variant = st->vp_variant;
-   const GLbitfield inputs_read = vp_variant->vert_attrib_mask;
+   const GLbitfield inputs_read = st->vp_inputs_read;
    const GLbitfield dual_slot_inputs = vp->Base.DualSlotInputs;
    const GLbitfield userbuf_arrays =
       ALLOW_USER_BUFFERS ? inputs_read & enabled_user_arrays : 0;
@@ -491,7 +490,10 @@ st_update_array_templ(struct st_context *st,
 
    if (UPDATE_VELEMS) {
       struct cso_context *cso = st->cso_context;
-      velements.count = vp->num_inputs + vp_variant->key.passthrough_edgeflags;
+      /* Not vp->num_inputs: another context can have replaced the program
+       * string since the shader was bound.
+       */
+      velements.count = util_bitcount_fast<POPCNT>(inputs_read);
 
       /* Set vertex buffers and elements. */
       if (FILL_TC_SET_VB) {
@@ -656,7 +658,7 @@ st_update_array_impl(struct st_context *st)
    _mesa_get_derived_vao_masks(ctx, enabled_arrays, &enabled_user_arrays,
                                &nonzero_divisor_arrays);
 
-   const GLbitfield inputs_read = st->vp_variant->vert_attrib_mask;
+   const GLbitfield inputs_read = st->vp_inputs_read;
 
    /* Current attribs don't need to be checked: their formats are always
     * FLOAT32, SINT32, UINT32, or UINT64, which u_vbuf never translates.
