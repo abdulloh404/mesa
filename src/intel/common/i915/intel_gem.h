@@ -39,6 +39,14 @@ bool i915_gem_create_context_engines(int fd,
                                      int num_engines, enum intel_engine_class *engine_classes,
                                      uint32_t vm_id,
                                      uint32_t *context_id);
+bool i915_gem_create_context_engines_offset(int fd,
+                                            enum intel_gem_create_context_flags flags,
+                                            const struct intel_query_engine_info *info,
+                                            int num_engines,
+                                            enum intel_engine_class *engine_classes,
+                                            uint32_t instance_offset,
+                                            uint32_t vm_id,
+                                            uint32_t *context_id);
 bool i915_gem_set_context_param(int fd, uint32_t context, uint32_t param,
                                 uint64_t value);
 bool i915_gem_get_context_param(int fd, uint32_t context, uint32_t param,
