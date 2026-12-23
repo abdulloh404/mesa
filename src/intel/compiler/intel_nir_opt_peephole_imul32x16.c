@@ -5,14 +5,11 @@
 
 #include "intel_nir.h"
 #include "compiler/nir/nir_builder.h"
+#include "compiler/nir/nir_range_analysis.h"
 
 /**
  * Implement a peephole pass to convert integer multiplications to imul32x16.
  */
-
-struct pass_data {
-   struct hash_table *range_ht;
-};
 
 static void
 replace_imul_instr(nir_builder *b, nir_alu_instr *imul, unsigned small_val,
@@ -48,117 +45,25 @@ enum root_operation {
 };
 
 static enum root_operation
-signed_integer_range_analysis(nir_shader *shader, struct hash_table *range_ht,
-                              nir_scalar scalar, int *lo, int *hi)
+get_root_op(nir_scalar scalar)
 {
-   if (nir_scalar_is_const(scalar)) {
-      *lo = nir_scalar_as_int(scalar);
-      *hi = *lo;
-      return non_unary;
-   }
-
    if (nir_scalar_is_alu(scalar)) {
       switch (nir_scalar_alu_op(scalar)) {
       case nir_op_iabs:
-         signed_integer_range_analysis(shader, range_ht,
-                                       nir_scalar_chase_alu_src(scalar, 0),
-                                       lo, hi);
-
-         if (*lo == INT32_MIN) {
-            *hi = INT32_MAX;
-         } else {
-            const int32_t a = abs(*lo);
-            const int32_t b = abs(*hi);
-
-            *lo = MIN2(a, b);
-            *hi = MAX2(a, b);
-         }
-
          /* Absolute value wipes out any inner negations, and it is redundant
           * with any inner absolute values.
           */
          return integer_abs;
 
-      case nir_op_ineg: {
-         const enum root_operation root =
-            signed_integer_range_analysis(shader, range_ht,
-                                          nir_scalar_chase_alu_src(scalar, 0),
-                                          lo, hi);
-
-         if (*lo == INT32_MIN) {
-            *hi = INT32_MAX;
-         } else {
-            const int32_t a = -(*lo);
-            const int32_t b = -(*hi);
-
-            *lo = MIN2(a, b);
-            *hi = MAX2(a, b);
-         }
-
+      case nir_op_ineg:
          /* Negation of a negation cancels out, but negation of absolute value
           * must preserve the integer_abs bit.
           */
-         return root ^ integer_neg;
-      }
-
-      case nir_op_imax: {
-         int src0_lo, src0_hi;
-         int src1_lo, src1_hi;
-
-         signed_integer_range_analysis(shader, range_ht,
-                                       nir_scalar_chase_alu_src(scalar, 0),
-                                       &src0_lo, &src0_hi);
-         signed_integer_range_analysis(shader, range_ht,
-                                       nir_scalar_chase_alu_src(scalar, 1),
-                                       &src1_lo, &src1_hi);
-
-         *lo = MAX2(src0_lo, src1_lo);
-         *hi = MAX2(src0_hi, src1_hi);
-
-         return non_unary;
-      }
-
-      case nir_op_imin: {
-         int src0_lo, src0_hi;
-         int src1_lo, src1_hi;
-
-         signed_integer_range_analysis(shader, range_ht,
-                                       nir_scalar_chase_alu_src(scalar, 0),
-                                       &src0_lo, &src0_hi);
-         signed_integer_range_analysis(shader, range_ht,
-                                       nir_scalar_chase_alu_src(scalar, 1),
-                                       &src1_lo, &src1_hi);
-
-         *lo = MIN2(src0_lo, src1_lo);
-         *hi = MIN2(src0_hi, src1_hi);
-
-         return non_unary;
-      }
+         return get_root_op(nir_scalar_chase_alu_src(scalar, 0)) ^ integer_neg;
 
       default:
          break;
       }
-   }
-
-   /* Any value with the sign-bit set is problematic. Consider the case when
-    * bound is 0x80000000. As an unsigned value, this means the value must be
-    * in the range [0, 0x80000000]. As a signed value, it means the value must
-    * be in the range [0, INT_MAX] or it must be INT_MIN.
-    *
-    * If bound is -2, it means the value is either in the range [INT_MIN, -2]
-    * or it is in the range [0, INT_MAX].
-    *
-    * This function only returns a single, contiguous range. The union of the
-    * two ranges for any value of bound with the sign-bit set is [INT_MIN,
-    * INT_MAX].
-    */
-   const int32_t bound = nir_unsigned_upper_bound(shader, range_ht, scalar);
-   if (bound < 0) {
-      *lo = INT32_MIN;
-      *hi = INT32_MAX;
-   } else {
-      *lo = 0;
-      *hi = bound;
    }
 
    return non_unary;
@@ -167,11 +72,8 @@ signed_integer_range_analysis(nir_shader *shader, struct hash_table *range_ht,
 static bool
 intel_nir_opt_peephole_imul32x16_instr(nir_builder *b,
                                        nir_instr *instr,
-                                       void *cb_data)
+                                       nir_signed_range_state *range_state)
 {
-   struct pass_data *d = (struct pass_data *) cb_data;
-   struct hash_table *range_ht = d->range_ht;
-
    if (instr->type != nir_instr_type_alu)
       return false;
 
@@ -231,11 +133,8 @@ intel_nir_opt_peephole_imul32x16_instr(nir_builder *b,
          continue;
 
       nir_scalar scalar = nir_scalar_chase_alu_src(imul_scalar, i);
-      int lo = INT32_MIN;
-      int hi = INT32_MAX;
 
-      const enum root_operation root =
-         signed_integer_range_analysis(b->shader, range_ht, scalar, &lo, &hi);
+      const enum root_operation root = get_root_op(scalar);
 
       /* Copy propagation (in the backend) has trouble handling cases like
        *
@@ -249,14 +148,19 @@ intel_nir_opt_peephole_imul32x16_instr(nir_builder *b,
        * 16-bits, choose the source that does not have a source modifier.
        */
       if (root < prev_root) {
-         if (lo >= INT16_MIN && hi <= INT16_MAX) {
+         nir_signed_range range = nir_analyze_signed_range(range_state, scalar);
+
+
+         if (range.lower_bound >= INT16_MIN &&
+             range.upper_bound <= INT16_MAX) {
             new_opcode = nir_op_imul_32x16;
             idx = i;
             prev_root = root;
 
             if (root == non_unary)
                break;
-         } else if (lo >= 0 && hi <= UINT16_MAX) {
+         } else if (range.lower_bound >= 0 &&
+                    range.upper_bound <= UINT16_MAX) {
             new_opcode = nir_op_umul_32x16;
             idx = i;
             prev_root = root;
@@ -283,16 +187,31 @@ intel_nir_opt_peephole_imul32x16_instr(nir_builder *b,
 bool
 intel_nir_opt_peephole_imul32x16(nir_shader *shader)
 {
-   struct pass_data cb_data;
+   bool progress = false;
 
-   cb_data.range_ht = _mesa_pointer_hash_table_create(NULL);
+   nir_foreach_function_impl(impl, shader) {
+      struct hash_table uub_ht;
+      _mesa_pointer_hash_table_init(&uub_ht, NULL);
 
-   bool progress = nir_shader_instructions_pass(shader,
-                                                intel_nir_opt_peephole_imul32x16_instr,
-                                                nir_metadata_control_flow,
-                                                &cb_data);
+      nir_signed_range_state *range_state =
+         nir_create_signed_analysis_state(impl, &uub_ht, NULL);
 
-   _mesa_hash_table_destroy(cb_data.range_ht, NULL);
+      bool impl_progress = false;
+      nir_builder b = nir_builder_create(impl);
+
+      nir_foreach_block(block, impl) {
+         nir_foreach_instr_safe(instr, block) {
+            impl_progress |= intel_nir_opt_peephole_imul32x16_instr(&b,
+                                                                    instr,
+                                                                    range_state);
+         }
+      }
+
+      ralloc_free(range_state);
+      _mesa_hash_table_fini(&uub_ht, NULL);
+
+      progress |= nir_progress(impl_progress, impl, nir_metadata_control_flow);
+   }
 
    return progress;
 }
