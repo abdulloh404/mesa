@@ -96,6 +96,10 @@
 #include "libdisplay-info/cta.h"
 #endif
 
+#ifndef DRM_CAP_ATOMIC_ASYNC_PAGE_FLIP
+#define DRM_CAP_ATOMIC_ASYNC_PAGE_FLIP 0x15
+#endif
+
 #if 0
 #define wsi_display_debug(...) fprintf(stderr, __VA_ARGS__)
 #define wsi_display_debug_code(...)     __VA_ARGS__
@@ -237,6 +241,11 @@ struct wsi_display {
     * dirty tracking flags across large numbers of objects.
     */
    uint64_t                     color_outcome_serial_counter;
+
+   struct {
+      /* Is immediate presentation supported by this device? */
+      uint32_t                  immediate : 1;
+   } caps;
 };
 
 static void
@@ -485,6 +494,7 @@ enum wsi_image_state {
    WSI_IMAGE_WAITING,
    WSI_IMAGE_QUEUED_AFTER_WAIT,
    WSI_IMAGE_QUEUED,
+   WSI_IMAGE_QUEUED_IMMEDIATE,
    WSI_IMAGE_FLIPPING,
    WSI_IMAGE_DISPLAYING
 };
@@ -1347,6 +1357,8 @@ wsi_display_surface_get_capabilities2(VkIcdSurfaceBase *icd_surface,
                                       const void *info_next,
                                       VkSurfaceCapabilities2KHR *caps)
 {
+   struct wsi_display *wsi =
+      (struct wsi_display *) wsi_device->wsi[VK_ICD_WSI_PLATFORM_DISPLAY];
    assert(caps->sType == VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR);
    VkResult result;
 
@@ -1384,16 +1396,28 @@ wsi_display_surface_get_capabilities2(VkIcdSurfaceBase *icd_surface,
       }
 
       case VK_STRUCTURE_TYPE_SURFACE_PRESENT_MODE_COMPATIBILITY_KHR: {
-         /* We only support FIFO. */
          VkSurfacePresentModeCompatibilityKHR *compat = ext;
-         if (compat->pPresentModes) {
-            if (compat->presentModeCount) {
-               assert(present_mode);
-               compat->pPresentModes[0] = present_mode->presentMode;
-               compat->presentModeCount = 1;
-            }
-         } else {
-            compat->presentModeCount = 1;
+         VK_OUTARRAY_MAKE_TYPED(VkPresentModeKHR, modes, compat->pPresentModes, &compat->presentModeCount);
+         assert(present_mode);
+         /* Always return the queried present mode. */
+         vk_outarray_append_typed(VkPresentModeKHR, &modes, mode) {
+            *mode = present_mode->presentMode;
+         }
+         switch (present_mode->presentMode) {
+            case VK_PRESENT_MODE_FIFO_KHR:
+               if (wsi->caps.immediate) {
+                  vk_outarray_append_typed(VkPresentModeKHR, &modes, mode) {
+                     *mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+                  }
+               }
+               break;
+            case VK_PRESENT_MODE_IMMEDIATE_KHR:
+               vk_outarray_append_typed(VkPresentModeKHR, &modes, mode) {
+                  *mode = VK_PRESENT_MODE_FIFO_KHR;
+               }
+               break;
+            default:
+               break;
          }
          break;
       }
@@ -1643,11 +1667,19 @@ wsi_display_surface_get_present_modes(VkIcdSurfaceBase *surface,
                                       uint32_t *present_mode_count,
                                       VkPresentModeKHR *present_modes)
 {
+   struct wsi_display *wsi =
+      (struct wsi_display *) wsi_device->wsi[VK_ICD_WSI_PLATFORM_DISPLAY];
    VK_OUTARRAY_MAKE_TYPED(VkPresentModeKHR, conn,
                           present_modes, present_mode_count);
 
    vk_outarray_append_typed(VkPresentModeKHR, &conn, present) {
       *present = VK_PRESENT_MODE_FIFO_KHR;
+   }
+
+   if (wsi->caps.immediate) {
+      vk_outarray_append_typed(VkPresentModeKHR, &conn, present) {
+         *present = VK_PRESENT_MODE_IMMEDIATE_KHR;
+      }
    }
 
    return vk_outarray_status(&conn);
@@ -3008,12 +3040,29 @@ drm_atomic_commit(wsi_display_connector *connector, struct wsi_display_image *im
    drmModeAtomicAddProperty(req, plane_id, prop[CRTC_W], mode->hdisplay);
    drmModeAtomicAddProperty(req, plane_id, prop[CRTC_H], mode->vdisplay);
 
+   if (image->state == WSI_IMAGE_QUEUED_IMMEDIATE &&
+       /* Async flips can't coincide with a modeset. */
+       !(flags & DRM_MODE_ATOMIC_ALLOW_MODESET)) {
+      flags |= DRM_MODE_PAGE_FLIP_ASYNC;
+   }
+
    if (test_only) {
       flags |= DRM_MODE_ATOMIC_TEST_ONLY;
       flags &= ~DRM_MODE_PAGE_FLIP_EVENT;
    }
 
    ret = drmModeAtomicCommit(fd, req, flags, image);
+
+   /* Even with DRM_CAP_ATOMIC_ASYNC_PAGE_FLIP, the kernel can refuse an
+    * async commit for the current plane and framebuffer state. Show the
+    * image at the next vblank instead.
+    */
+   if (ret == -EINVAL && (flags & DRM_MODE_PAGE_FLIP_ASYNC)) {
+      wsi_display_debug("async flip refused\n");
+      ret = drmModeAtomicCommit(fd, req, flags & ~DRM_MODE_PAGE_FLIP_ASYNC,
+                                image);
+   }
+
    if (ret)
       goto out;
 
@@ -3086,6 +3135,7 @@ _wsi_display_queue_next(struct wsi_swapchain *drv_chain)
             /* already flipping or waiting for a flip, don't send another to the kernel yet */
             return VK_SUCCESS;
          case WSI_IMAGE_QUEUED:
+         case WSI_IMAGE_QUEUED_IMMEDIATE:
          case WSI_IMAGE_QUEUED_AFTER_WAIT:
             /* find the oldest queued */
             if (!image || tmp_image->flip_sequence < image->flip_sequence)
@@ -3219,7 +3269,9 @@ _wsi_display_queue_next(struct wsi_swapchain *drv_chain)
          }
       }
 
-      image->state = WSI_IMAGE_QUEUED;
+      if (image->state == WSI_IMAGE_QUEUED_AFTER_WAIT) {
+         image->state = WSI_IMAGE_QUEUED;
+      }
 
       /* Some kms drivers (e.g., amdgpu) send too early pageflip events with all-zero completion
        * timestamp and count for the very first pageflip after enabling a connector. Try to make sure
@@ -3268,6 +3320,15 @@ wsi_display_set_timing_request(struct wsi_swapchain *drv_chain,
    struct wsi_display_swapchain *chain =
          (struct wsi_display_swapchain *) drv_chain;
    chain->timing_request = *request;
+}
+
+static void
+wsi_display_set_present_mode(struct wsi_swapchain *drv_chain,
+                             VkPresentModeKHR mode)
+{
+   struct wsi_display_swapchain *chain =
+         (struct wsi_display_swapchain *) drv_chain;
+   chain->base.present_mode = mode;
 }
 
 static uint64_t
@@ -3330,7 +3391,17 @@ wsi_display_queue_present(struct wsi_swapchain *drv_chain,
 
    memset(&chain->timing_request, 0, sizeof(chain->timing_request));
    image->flip_sequence = ++chain->flip_sequence;
-   image->state = WSI_IMAGE_QUEUED;
+   switch (chain->base.present_mode) {
+      case VK_PRESENT_MODE_FIFO_KHR:
+         image->state = WSI_IMAGE_QUEUED;
+         break;
+      case VK_PRESENT_MODE_IMMEDIATE_KHR:
+         image->state = WSI_IMAGE_QUEUED_IMMEDIATE;
+         break;
+      default:
+         image->state = WSI_IMAGE_QUEUED;
+         break;
+   }
 
    result = _wsi_display_queue_next(drv_chain);
    if (result != VK_SUCCESS)
@@ -3495,6 +3566,7 @@ wsi_display_surface_create_swapchain(
    chain->base.release_images = wsi_display_release_images;
    chain->base.queue_present = wsi_display_queue_present;
    chain->base.set_timing_request = wsi_display_set_timing_request;
+   chain->base.set_present_mode = wsi_display_set_present_mode;
    chain->base.poll_early_refresh = wsi_display_poll_refresh_duration;
    chain->base.present_timing.time_domain = VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR;
    chain->base.wait_for_present = wsi_display_wait_for_present;
@@ -3691,6 +3763,17 @@ fail:
 }
 #endif
 
+/* Reading a cap needs no master, so take it from any fd for this device:
+ * the driver's, or one the application hands us.
+ */
+static void
+wsi_display_query_caps(struct wsi_display *wsi, int fd)
+{
+   uint64_t cap;
+   if (drmGetCap(fd, DRM_CAP_ATOMIC_ASYNC_PAGE_FLIP, &cap) == 0 && cap == 1)
+      wsi->caps.immediate = 1;
+}
+
 VkResult
 wsi_display_init_wsi(struct wsi_device *wsi_device,
                      const VkAllocationCallbacks *alloc,
@@ -3760,6 +3843,8 @@ wsi_display_init_wsi(struct wsi_device *wsi_device,
       result = VK_ERROR_OUT_OF_HOST_MEMORY;
       goto fail_hotplug_cond;
    }
+
+   wsi_display_query_caps(wsi, display_fd);
 
    wsi->base.get_support = wsi_display_surface_get_support;
    wsi->base.get_capabilities2 = wsi_display_surface_get_capabilities2;
@@ -4324,6 +4409,7 @@ wsi_AcquireXlibDisplayEXT(VkPhysicalDevice physicalDevice,
    }
 
    wsi->fd = fd;
+   wsi_display_query_caps(wsi, fd);
 #endif
 
    return VK_SUCCESS;
@@ -4647,6 +4733,7 @@ wsi_AcquireDrmDisplayEXT(VkPhysicalDevice physicalDevice,
 
    drmSetClientCap(drmFd, DRM_CLIENT_CAP_ATOMIC, 1);
    wsi->fd = drmFd;
+   wsi_display_query_caps(wsi, drmFd);
    return VK_SUCCESS;
 }
 
@@ -4665,6 +4752,8 @@ wsi_GetDrmDisplayEXT(VkPhysicalDevice physicalDevice,
    }
 
    drmSetClientCap(drmFd, DRM_CLIENT_CAP_ATOMIC, 1);
+   wsi_display_query_caps(
+      (struct wsi_display *) wsi_device->wsi[VK_ICD_WSI_PLATFORM_DISPLAY], drmFd);
 
    struct wsi_display_connector *connector =
       wsi_display_get_connector(wsi_device, drmFd, connectorId);
