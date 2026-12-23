@@ -1216,6 +1216,9 @@ iris_disable_rhwo_optimization(struct iris_batch *batch, bool disable)
       iris_emit_cmd(batch, GENX(3DSTATE_3D_MODE), p) {
          p.RCCRHWOOptimizationDisable = disable;
          p.RCCRHWOOptimizationDisableMask = true;
+#if GFX_VER >= 35
+         p.EnableRegisterperthreadforKSP1 = true;
+#endif
       }
    };
 #endif
@@ -1486,6 +1489,9 @@ iris_init_render_context(struct iris_batch *batch)
       p.RCCRHWOOptimizationDisable =
          intel_needs_workaround(devinfo, 14024015672);
       p.RCCRHWOOptimizationDisableMask = true;
+#if GFX_VER >= 35
+      p.EnableRegisterperthreadforKSP1 = true;
+#endif
    }
 
 #if GFX_VER >= 20
