@@ -75,8 +75,6 @@ kgsl_submitqueue_close(struct tu_device *dev, struct tu_queue *queue)
    safe_ioctl(dev->physical_device->local_fd, IOCTL_KGSL_DRAWCTXT_DESTROY, &req);
 }
 
-static void kgsl_bo_finish(struct tu_device *dev, struct tu_bo *bo);
-
 static VkResult
 bo_init_new_dmaheap(struct tu_device *dev, struct tu_bo **out_bo, uint64_t size,
                 uint64_t align, enum tu_bo_alloc_flags flags)
@@ -187,46 +185,139 @@ bo_init_new_ion_legacy(struct tu_device *dev, struct tu_bo **out_bo, uint64_t si
    return result;
 }
 
-static VkResult
-kgsl_bo_user_map(struct tu_device *dev, struct tu_bo *bo, uint64_t client_iova)
+struct kgsl_allocation {
+   uint32_t id;
+   uint64_t iova;
+   uint64_t size;
+   uint64_t mmapsize;
+   void *map;
+};
+
+static void
+kgsl_free_id(int fd, uint32_t id)
 {
-   uint64_t offset = bo->gem_handle << 12;
+   struct kgsl_gpumem_free_id req = { .id = id };
+   safe_ioctl(fd, IOCTL_KGSL_GPUMEM_FREE_ID, &req);
+}
+
+static int
+kgsl_alloc_object(int fd, uint64_t size, uint64_t flags, int dma_fd, struct kgsl_allocation *alloc)
+{
+   uint32_t id;
+   uint64_t mmapsize = 0;
+   if (dma_fd >= 0) {
+      struct kgsl_gpuobj_import_dma_buf dma = { .fd = dma_fd };
+      struct kgsl_gpuobj_import req = {
+         .priv = reinterpret_cast<uintptr_t>(&dma),
+         .priv_len = sizeof(dma),
+         .flags = flags,
+         .type = KGSL_USER_MEM_TYPE_DMABUF,
+      };
+      if (safe_ioctl(fd, IOCTL_KGSL_GPUOBJ_IMPORT, &req))
+         return -errno;
+      id = req.id;
+   } else if (flags >> 32) {
+      /* kgsl_gpumem_alloc_id only has a 32-bit flags field, which would
+       * silently drop flags such as KGSL_MEMFLAGS_FORCE_32BIT.
+       */
+      struct kgsl_gpuobj_alloc req = { .size = size, .flags = flags };
+      if (safe_ioctl(fd, IOCTL_KGSL_GPUOBJ_ALLOC, &req))
+         return -errno;
+      id = req.id;
+      mmapsize = req.mmapsize;
+   } else {
+      struct kgsl_gpumem_alloc_id req = {
+         .flags = (unsigned int) flags,
+         .size = size,
+      };
+      if (safe_ioctl(fd, IOCTL_KGSL_GPUMEM_ALLOC_ID, &req))
+         return -errno;
+
+      *alloc = {
+         .id = req.id,
+         .iova = req.gpuaddr,
+         .size = req.size,
+         .mmapsize = req.mmapsize,
+      };
+      return 0;
+   }
+
+   /* For some cursed reason, the ioctl doesn't return the GPU address so
+    * we have to query it.
+    */
+   struct kgsl_gpuobj_info info = { .id = id };
+   if (safe_ioctl(fd, IOCTL_KGSL_GPUOBJ_INFO, &info)) {
+      int err = errno;
+      kgsl_free_id(fd, id);
+      return -err;
+   }
+
+   *alloc = {
+      .id = id,
+      .iova = info.gpuaddr,
+      .size = info.size,
+      .mmapsize = dma_fd >= 0 ? info.size : mmapsize,
+   };
+   return 0;
+}
+
+static int
+kgsl_alloc(int fd, uint64_t size, uint64_t flags, int dma_fd, uint64_t client_iova, struct kgsl_allocation *alloc)
+{
+   int ret = kgsl_alloc_object(fd, size, flags, dma_fd, alloc);
+   if (ret || !(flags & KGSL_MEMFLAGS_USE_CPU_MAP))
+      return ret;
+
    /* KGSL may free the GPU VA of a destroyed BO asynchronously, and without MAP_FIXED_NOREPLACE,
     * it then silently places the BO elsewhere. With MAP_FIXED_NOREPLACE, KGSL flushes pending frees
     * and retries instead. Kernels older than 4.17 ignore the flag and treat client_iova as a hint.
     */
-   int flags = MAP_SHARED | (client_iova ? MAP_FIXED_NOREPLACE : 0);
-   void *map = mmap(reinterpret_cast<void *>(client_iova), bo->size, PROT_READ | PROT_WRITE,
-                    flags, dev->physical_device->local_fd, offset);
+   int map_flags = MAP_SHARED | (client_iova ? MAP_FIXED_NOREPLACE : 0);
+   void *map = mmap(reinterpret_cast<void *>(client_iova), alloc->mmapsize, PROT_READ | PROT_WRITE, map_flags, fd,
+                    (uint64_t) alloc->id << 12);
    if (map == MAP_FAILED) {
-      int err = errno;
-      kgsl_bo_finish(dev, bo);
-
-      if (client_iova && err == EEXIST) {
-         return vk_errorf(dev, VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS,
-                          "mmap could not map the given address");
-      }
-
-      return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
-                       "mmap failed (%s)", strerror(err));
+      ret = -errno;
+   } else if (client_iova && reinterpret_cast<uintptr_t>(map) != client_iova) {
+      munmap(map, alloc->mmapsize);
+      ret = -EEXIST;
+   } else {
+      alloc->map = map;
+      alloc->iova = reinterpret_cast<uintptr_t>(map);
+      return 0;
    }
 
-   if (client_iova && reinterpret_cast<uint64_t>(map) != client_iova) {
-      munmap(map, bo->size);
-      kgsl_bo_finish(dev, bo);
+   kgsl_free_id(fd, alloc->id);
+   return ret;
+}
 
-      return vk_errorf(dev, VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS,
-                       "mmap could not map the given address");
+static VkResult
+kgsl_alloc_bo(
+   struct tu_device *dev, uint64_t size, uint64_t flags, int dma_fd, uint64_t client_iova, struct tu_bo **out_bo)
+{
+   struct kgsl_allocation alloc;
+   int ret = kgsl_alloc(dev->physical_device->local_fd, size, flags, dma_fd, client_iova, &alloc);
+   if (ret) {
+      if (client_iova && ret == -EEXIST)
+         return vk_error(dev, VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS);
+
+      return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY, "KGSL allocation failed (%s)", strerror(-ret));
    }
 
-   bo->map = map;
-   bo->iova = reinterpret_cast<uint64_t>(map);
-
-   /* Because we're using SVM, the CPU mapping and GPU mapping are the same
-    * and the CPU mapping must stay fixed for the lifetime of the BO.
-    */
-   bo->never_unmap = true;
-
+   struct tu_bo *bo = tu_device_lookup_bo(dev, alloc.id);
+   assert(bo && bo->gem_handle == 0);
+   *bo = (struct tu_bo) {
+      .gem_handle = alloc.id,
+      .size = alloc.mmapsize,
+      .iova = alloc.iova,
+      .map = alloc.map,
+      .refcnt = 1,
+      .shared_fd = -1,
+      /* Because we're using SVM, the CPU mapping and GPU mapping are the same
+       * and the CPU mapping must stay fixed for the lifetime of the BO.
+       */
+      .never_unmap = alloc.map != nullptr,
+   };
+   *out_bo = bo;
    return VK_SUCCESS;
 }
 
@@ -281,6 +372,9 @@ kgsl_align_flag(uint64_t align)
 
    return 0;
 }
+
+static void
+kgsl_bo_finish(struct tu_device *dev, struct tu_bo *bo);
 
 static VkResult
 kgsl_bo_init(struct tu_device *dev,
@@ -341,83 +435,18 @@ kgsl_bo_init(struct tu_device *dev,
    if (flags & TU_BO_ALLOC_FORCE_32BIT)
       kgsl_flags |= KGSL_MEMFLAGS_FORCE_32BIT;
 
-   uint32_t id;
-   uint64_t mmapsize, gpuaddr;
-   int ret;
+   struct tu_bo *bo;
+   VkResult result = kgsl_alloc_bo(dev, size, kgsl_flags, -1, client_iova, &bo);
+   if (result != VK_SUCCESS)
+      return result;
 
-   if (kgsl_flags >> 32) {
-      /* kgsl_gpumem_alloc_id only has a 32-bit flags field, which would
-       * silently drop flags such as KGSL_MEMFLAGS_FORCE_32BIT.
-       */
-      struct kgsl_gpuobj_alloc req = {
-         .size = size,
-         .flags = kgsl_flags,
-      };
-
-      ret = safe_ioctl(dev->physical_device->local_fd, IOCTL_KGSL_GPUOBJ_ALLOC, &req);
-      if (ret) {
-         return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY, "GPUOBJ_ALLOC failed (%s)", strerror(errno));
-      }
-
-      struct kgsl_gpuobj_info info_req = {
-         .id = req.id,
-      };
-
-      ret = safe_ioctl(dev->physical_device->local_fd, IOCTL_KGSL_GPUOBJ_INFO, &info_req);
-      if (ret) {
-         const int error = errno;
-         struct kgsl_gpumem_free_id free_req = {
-            .id = req.id,
-         };
-         safe_ioctl(dev->physical_device->local_fd, IOCTL_KGSL_GPUMEM_FREE_ID, &free_req);
-
-         return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY, "GPUOBJ_INFO failed (%s)", strerror(error));
-      }
-
-      id = req.id;
-      mmapsize = req.mmapsize;
-      gpuaddr = info_req.gpuaddr;
-   } else {
-      struct kgsl_gpumem_alloc_id req = {
-         .flags = (unsigned int) kgsl_flags,
-         .size = size,
-      };
-
-      ret = safe_ioctl(dev->physical_device->local_fd, IOCTL_KGSL_GPUMEM_ALLOC_ID, &req);
-      if (ret) {
-         return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY, "GPUMEM_ALLOC_ID failed (%s)", strerror(errno));
-      }
-
-      id = req.id;
-      mmapsize = req.mmapsize;
-      gpuaddr = req.gpuaddr;
-   }
-
-   struct tu_bo* bo = tu_device_lookup_bo(dev, id);
-   assert(bo && bo->gem_handle == 0);
-
-   *bo = (struct tu_bo) {
-      .gem_handle = id,
-      .size = mmapsize,
-      .iova = gpuaddr,
-      .name = tu_debug_bos_add(dev, mmapsize, name),
-      .refcnt = 1,
-      .shared_fd = -1,
-      .base = base,
-   };
-
+   bo->base = base;
+   bo->name = tu_debug_bos_add(dev, bo->size, name);
    tu_dump_bo_init(dev, bo);
-
-   if (!lazy_vma && (flags & TU_BO_ALLOC_REPLAYABLE)) {
-      VkResult result = kgsl_bo_user_map(dev, bo, client_iova);
-      if (result != VK_SUCCESS)
-         return result;
-   }
-
    TU_RMV(bo_allocate, dev, bo);
 
    if (lazy_vma) {
-      VkResult result = kgsl_sparse_vma_map(dev, lazy_vma, bo, 0);
+      result = kgsl_sparse_vma_map(dev, lazy_vma, bo, 0);
       if (result != VK_SUCCESS) {
          kgsl_bo_finish(dev, bo);
          return result;
@@ -442,53 +471,13 @@ kgsl_bo_init_dmabuf(struct tu_device *dev,
                     enum tu_bo_alloc_flags flags,
                     int fd)
 {
-   struct kgsl_gpuobj_import_dma_buf import_dmabuf = {
-      .fd = fd,
-   };
-   struct kgsl_gpuobj_import req = {
-      .priv = reinterpret_cast<uintptr_t>(&import_dmabuf),
-      .priv_len = sizeof(import_dmabuf),
-      .flags = 0,
-      .type = KGSL_USER_MEM_TYPE_DMABUF,
-   };
-   int ret;
+   struct tu_bo *bo;
+   VkResult result = kgsl_alloc_bo(dev, size, kgsl_align_flag(align), fd, 0, &bo);
+   if (result != VK_SUCCESS)
+      return result;
 
-   req.flags |= kgsl_align_flag(align);
-
-   ret = safe_ioctl(dev->physical_device->local_fd,
-                    IOCTL_KGSL_GPUOBJ_IMPORT, &req);
-   if (ret)
-      return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
-                       "Failed to import dma-buf (%s)\n", strerror(errno));
-
-   struct kgsl_gpuobj_info info_req = {
-      .id = req.id,
-   };
-
-   ret = safe_ioctl(dev->physical_device->local_fd,
-                    IOCTL_KGSL_GPUOBJ_INFO, &info_req);
-   if (ret) {
-      struct kgsl_gpumem_free_id free_req = {
-         .id = req.id,
-      };
-      safe_ioctl(dev->physical_device->local_fd, IOCTL_KGSL_GPUMEM_FREE_ID,
-                 &free_req);
-
-      return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
-                       "Failed to get dma-buf info (%s)\n", strerror(errno));
-   }
-
-   struct tu_bo* bo = tu_device_lookup_bo(dev, req.id);
-   assert(bo && bo->gem_handle == 0);
-
-   *bo = (struct tu_bo) {
-      .gem_handle = req.id,
-      .size = info_req.size,
-      .iova = info_req.gpuaddr,
-      .name = tu_debug_bos_add(dev, info_req.size, "dmabuf"),
-      .refcnt = 1,
-      .shared_fd = os_dupfd_cloexec(fd),
-   };
+   bo->name = tu_debug_bos_add(dev, bo->size, "dmabuf");
+   bo->shared_fd = os_dupfd_cloexec(fd);
 
    struct stat st;
    if (fstat(fd, &st) == 0)
@@ -541,6 +530,15 @@ kgsl_bo_allow_dump(struct tu_device *dev, struct tu_bo *bo)
 }
 
 static void
+kgsl_free_bo(struct tu_device *dev, struct tu_bo *bo)
+{
+   /* Tell sparse array that entry is free */
+   uint32_t id = bo->gem_handle;
+   memset(bo, 0, sizeof(*bo));
+   kgsl_free_id(dev->physical_device->local_fd, id);
+}
+
+static void
 kgsl_bo_finish(struct tu_device *dev, struct tu_bo *bo)
 {
    assert(bo->gem_handle);
@@ -561,14 +559,7 @@ kgsl_bo_finish(struct tu_device *dev, struct tu_bo *bo)
 
    TU_RMV(bo_destroy, dev, bo);
 
-   struct kgsl_gpumem_free_id req = {
-      .id = bo->gem_handle
-   };
-
-   /* Tell sparse array that entry is free */
-   memset(bo, 0, sizeof(*bo));
-
-   safe_ioctl(dev->physical_device->local_fd, IOCTL_KGSL_GPUMEM_FREE_ID, &req);
+   kgsl_free_bo(dev, bo);
 }
 
 static VkResult
@@ -579,69 +570,18 @@ kgsl_sparse_vma_init(struct tu_device *dev,
                      enum tu_sparse_vma_flags flags,
                      uint64_t size, uint64_t align, uint64_t client_iova)
 {
-   /* Note: we cannot use kgsl_gpumem_alloc_id because it only has a 32-bit
-    * flags value. kgsl_gpuobj_alloc seems to be the only ioctl we can use.
-    */
-   struct kgsl_gpuobj_alloc req = {
-      .size = size,
-      .flags = KGSL_MEMFLAGS_VBO,
-      .va_len = 0, /* seems to be unused? */
-   };
-
+   uint64_t kgsl_flags = KGSL_MEMFLAGS_VBO | kgsl_align_flag(align);
    if (flags & TU_SPARSE_VMA_REPLAYABLE)
-      req.flags |= KGSL_MEMFLAGS_USE_CPU_MAP;
-
+      kgsl_flags |= KGSL_MEMFLAGS_USE_CPU_MAP;
    if (!(flags & TU_SPARSE_VMA_MAP_ZERO))
-      req.flags |= KGSL_MEMFLAGS_VBO_NO_MAP_ZERO;
+      kgsl_flags |= KGSL_MEMFLAGS_VBO_NO_MAP_ZERO;
 
-   req.flags |= kgsl_align_flag(align);
+   struct tu_bo *bo;
+   VkResult result = kgsl_alloc_bo(dev, size, kgsl_flags, -1, client_iova, &bo);
+   if (result != VK_SUCCESS)
+      return result;
 
-   int ret;
-
-   ret = safe_ioctl(dev->physical_device->local_fd,
-                    IOCTL_KGSL_GPUOBJ_ALLOC, &req);
-   if (ret) {
-      return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY,
-                       "GPUOBJ_ALLOC failed (%s)", strerror(errno));
-   }
-
-   struct tu_bo *bo = tu_device_lookup_bo(dev, req.id);
-   assert(bo && bo->gem_handle == 0);
-
-   *bo = (struct tu_bo) {
-      .gem_handle = req.id,
-      .size = req.mmapsize,
-      .name = NULL,
-      .refcnt = 1,
-      .shared_fd = -1,
-      .base = base,
-   };
-
-   if (flags & TU_SPARSE_VMA_REPLAYABLE) {
-      VkResult result = kgsl_bo_user_map(dev, bo, client_iova);
-      if (result != VK_SUCCESS)
-         return result;
-   } else {
-      /* For some cursed reason, the ioctl doesn't return the GPU address so
-       * we have to query it.
-       */
-      struct kgsl_gpumem_get_info info = {
-         .id = req.id,
-      };
-
-      ret = safe_ioctl(dev->physical_device->local_fd,
-                       IOCTL_KGSL_GPUMEM_GET_INFO, &info);
-      if (ret) {
-         const int error = errno;
-         struct kgsl_gpuobj_free free_req = { .id = req.id };
-         memset(bo, 0, sizeof(*bo));
-         safe_ioctl(dev->physical_device->local_fd, IOCTL_KGSL_GPUOBJ_FREE, &free_req);
-         return vk_errorf(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY, "GPUMEM_GET_INFO failed (%s)", strerror(error));
-      }
-
-      bo->iova = info.gpuaddr;
-   }
-
+   bo->base = base;
    out_vma->kgsl.virtual_bo = bo;
    *out_iova = bo->iova;
    return VK_SUCCESS;
@@ -651,14 +591,7 @@ static void
 kgsl_sparse_vma_finish(struct tu_device *dev,
                        struct tu_sparse_vma *vma)
 {
-   struct kgsl_gpuobj_free req = {
-      .id = vma->kgsl.virtual_bo->gem_handle
-   };
-
-   /* Tell sparse array that entry is free */
-   memset(vma->kgsl.virtual_bo, 0, sizeof(*vma->kgsl.virtual_bo));
-
-   safe_ioctl(dev->physical_device->local_fd, IOCTL_KGSL_GPUOBJ_FREE, &req);
+   kgsl_free_bo(dev, vma->kgsl.virtual_bo);
 }
 
 static VkResult
