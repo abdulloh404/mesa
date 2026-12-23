@@ -235,6 +235,12 @@ struct r600_stencil_ref_state {
 struct r600_shader_stages_state {
 	struct r600_atom atom;
 	unsigned geom_enable;
+	uint32_t vtx_cnt_en;
+	uint32_t vgt_shader_stages_en;
+	uint32_t vgt_gs_mode;
+	uint32_t vgt_primitiveid_en;
+	uint32_t vgt_tf_param;
+	bool cs_dirty;
 };
 
 struct r600_gs_rings_state {
@@ -626,6 +632,7 @@ struct r600_context {
 	enum mesa_prim		current_rast_prim; /* primitive type after TES, GS */
 	enum mesa_prim		last_rast_prim;
 	unsigned			last_start_instance;
+	uint32_t			last_ia_multi_vgt_param;
 
 	struct r600_isa		*isa;
 	float sample_positions[4 * 16];
