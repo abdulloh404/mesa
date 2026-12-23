@@ -78,6 +78,7 @@ st_get_texture_sampler_view_from_stobj(struct st_context *st,
 struct pipe_sampler_view *
 st_get_buffer_sampler_view_from_stobj(struct st_context *st,
                                       struct gl_texture_object *stObj,
+                                      bool allow_empty,
                                       unsigned num_norelease_views,
                                       const struct pipe_sampler_view **norelease_views);
 

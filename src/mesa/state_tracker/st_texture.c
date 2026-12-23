@@ -29,6 +29,7 @@
 
 #include "st_context.h"
 #include "st_format.h"
+#include "st_sampler_view.h"
 #include "st_texture.h"
 #include "main/enums.h"
 
@@ -600,14 +601,17 @@ st_create_texture_handle_from_unit(struct st_context *st,
       (prog->shader_program ? prog->shader_program->GLSL_Version : 0) >= 130;
 
    /* TODO: Clarify the interaction of ARB_bindless_texture and EXT_texture_sRGB_decode */
-   view = st_update_single_texture(st, texUnit, glsl130, true, 0, NULL);
+   struct gl_texture_object *texObj = st->ctx->Texture.Unit[texUnit]._Current;
+   assert(texObj);
+   if (texObj->Target == GL_TEXTURE_BUFFER)
+      view = st_get_buffer_sampler_view_from_stobj(st, texObj, true, 0, NULL);
+   else
+      view = st_update_single_texture(st, texUnit, glsl130, true, 0, NULL);
    if (!view)
       return 0;
 
    if (view->target != PIPE_BUFFER)
       st_convert_sampler_from_unit(st, &sampler, texUnit, glsl130);
-
-   assert(st->ctx->Texture.Unit[texUnit]._Current);
 
    return pipe->create_texture_handle(pipe, view, &sampler);
 }
