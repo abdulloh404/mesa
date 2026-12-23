@@ -1713,6 +1713,24 @@ static const VkQueueFamilyProperties tu_sparse_queue_family_properties = {
    .minImageTransferGranularity = { 1, 1, 1 },
 };
 
+static uint32_t
+tu_add_buffer_memory_type(struct tu_physical_device *device, VkMemoryPropertyFlags properties)
+{
+   /* List the ordinary type first so applications that pick the first match avoid the workaround by default. */
+   const uint32_t index = device->memory.type_count++;
+   device->memory.types[index] = properties;
+
+   if (device->needs_32b_rollover_workaround && device->has_set_iova && !is_kgsl(device->instance)) {
+      /* vkAllocateMemory sees the memory type index but doesn't know the buffer usage. Add a second type with
+       * the same properties so its index tells the allocator to avoid crossing a 4 GiB boundary.
+       */
+      device->memory.indirect_type_mask |= BITFIELD_BIT(device->memory.type_count);
+      device->memory.types[device->memory.type_count++] = properties;
+   }
+
+   return index;
+}
+
 VkResult
 tu_physical_device_init(struct tu_physical_device *device,
                         struct tu_instance *instance)
@@ -1761,6 +1779,12 @@ tu_physical_device_init(struct tu_physical_device *device,
       device->dev_info = info;
       device->info = &device->dev_info;
 
+      /* All known A6xx-A8xx firmware can lose the carry into the high address word when resuming an IB or
+       * advancing CP_DRAW_INDIRECT_MULTI.
+       * TODO: Check the firmware version once a fix is available.
+       */
+      device->needs_32b_rollover_workaround = true;
+
       /* MSM has PC_CHICKEN_BITS_3 b20 set and firmware with the fix. */
       if (!is_kgsl(instance))
          device->dev_info.quirks.QCTDD11454083_indexed_draw_degenerate_prims = false;
@@ -1799,32 +1823,23 @@ tu_physical_device_init(struct tu_physical_device *device,
       device->level1_dcache_size > 0 && !DETECT_ARCH_ARM;
    device->preferred_uncached_as_cached_index = -1;
 
-   device->memory.type_count = 1;
-   device->memory.types[0] =
-      VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
-      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+   tu_add_buffer_memory_type(device, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                        VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
    if (device->has_cached_coherent_memory) {
-      device->memory.types[device->memory.type_count] =
-         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
-         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-         VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
-         VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+      const uint32_t index = tu_add_buffer_memory_type(
+         device, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                    VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
 
       if (instance->drirc.misc.override_uncached_as_cache_coherent) {
-          /* Retain this memory type index to override later. */
-          device->preferred_uncached_as_cached_index = device->memory.type_count;
+         /* Retain this memory type index to override later. */
+         device->preferred_uncached_as_cached_index = index;
       }
-      device->memory.type_count++;
    }
 
    if (device->has_cached_non_coherent_memory) {
-      device->memory.types[device->memory.type_count] =
-         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
-         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-         VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
-      device->memory.type_count++;
+      tu_add_buffer_memory_type(device, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                           VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
    }
 
    /* We don't expose device local type by default to not be treated as
@@ -1833,9 +1848,7 @@ tu_physical_device_init(struct tu_physical_device *device,
     * expect us having non-HOST_VISIBLE memory.
     */
    if (instance->drirc.misc.expose_device_local_only_memory_type) {
-      device->memory.types[device->memory.type_count] =
-         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-      device->memory.type_count++;
+      tu_add_buffer_memory_type(device, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
    }
 
    device->memory.non_lazy_type_count = device->memory.type_count;
@@ -3776,6 +3789,8 @@ tu_AllocateMemory(VkDevice _device,
    mem->refcnt = 1;
 
    BITMASK_ENUM(tu_bo_alloc_flags) alloc_flags = TU_BO_ALLOC_NO_FLAGS;
+   if (device->physical_device->memory.indirect_type_mask & BITFIELD_BIT(pAllocateInfo->memoryTypeIndex))
+      alloc_flags |= TU_BO_ALLOC_NO_32B_ROLLOVER;
 
    const VkMemoryAllocateFlagsInfo *flags_info = vk_find_struct_const(
       pAllocateInfo->pNext, MEMORY_ALLOCATE_FLAGS_INFO);

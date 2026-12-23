@@ -91,6 +91,7 @@ enum tu_sparse_vma_flags {
     * writes to unmapped pages will fault instead.
     */
    TU_SPARSE_VMA_MAP_ZERO = 1 << 1,
+   TU_SPARSE_VMA_NO_32B_ROLLOVER = 1 << 2,
 };
 
 /* This represents a memory region into which BOs can be mapped. This is

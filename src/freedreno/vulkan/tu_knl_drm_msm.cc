@@ -922,9 +922,7 @@ msm_sparse_vma_init(struct tu_device *dev,
                     uint64_t size, uint64_t align, uint64_t client_iova)
 {
    VkResult result;
-   enum tu_bo_alloc_flags bo_flags =
-      (flags & TU_SPARSE_VMA_REPLAYABLE) ? TU_BO_ALLOC_REPLAYABLE :
-      static_cast<enum tu_bo_alloc_flags>(0);
+   enum tu_bo_alloc_flags bo_flags = tu_sparse_bo_flags(flags);
 
    out_vma->msm.size = size;
 

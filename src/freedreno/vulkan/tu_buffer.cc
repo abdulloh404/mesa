@@ -34,6 +34,11 @@ tu_CreateBuffer(VkDevice _device,
       BITMASK_ENUM(tu_sparse_vma_flags) flags = 0;
       uint64_t client_address = 0;
 
+      /* Sparse buffers get their GPU address here, so apply the rollover workaround to the VA reservation
+       * instead of the backing memory.
+       */
+      if (buffer->vk.usage & VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT)
+         flags |= TU_SPARSE_VMA_NO_32B_ROLLOVER;
       if (pCreateInfo->flags & VK_BUFFER_CREATE_SPARSE_RESIDENCY_BIT)
          flags |= TU_SPARSE_VMA_MAP_ZERO;
       if (pCreateInfo->flags & VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT)
@@ -128,10 +133,20 @@ tu_GetDeviceBufferMemoryRequirements(
    uint32_t alignment =
       (pInfo->pCreateInfo->flags & VK_BUFFER_CREATE_SPARSE_BINDING_BIT) ?
       os_page_size : 64;
+
+   const struct tu_physical_device *pdev = device->physical_device;
+
+   /* All buffers can use rollover-protected memory, but non-sparse indirect buffers must use it. */
+   uint32_t types = BITFIELD_MASK(pdev->memory.non_lazy_type_count);
+
+   if (pdev->memory.indirect_type_mask && !(pInfo->pCreateInfo->flags & VK_BUFFER_CREATE_SPARSE_BINDING_BIT) &&
+       (vk_buffer_usage_flags(pInfo->pCreateInfo) & VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT))
+      types = pdev->memory.indirect_type_mask;
+
    pMemoryRequirements->memoryRequirements = (VkMemoryRequirements) {
       .size = MAX2(align64(size, alignment), size),
       .alignment = alignment,
-      .memoryTypeBits = (1 << device->physical_device->memory.non_lazy_type_count) - 1,
+      .memoryTypeBits = types,
    };
 
    vk_foreach_struct(sType, ext, pMemoryRequirements->pNext) {
