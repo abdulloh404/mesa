@@ -432,6 +432,14 @@ vma_free(struct iris_bufmgr *bufmgr,
    util_vma_heap_free(&bufmgr->vma_allocator[memzone], address, size);
 }
 
+/* Wraps vma_free to clear bo->address to prevent possible double frees */
+static void
+bo_vma_free(struct iris_bo *bo)
+{
+   vma_free(bo->bufmgr, bo->address, bo->size);
+   bo->address = 0ull;
+}
+
 /* Exports a BO's implicit synchronization state to a drm_syncobj, returning
  * its wrapping iris_syncobj. The drm_syncobj is created new and has to be
  * destroyed by the caller after the execbuf ioctl.
@@ -1110,8 +1118,7 @@ get_bo_from_bucket(struct iris_bufmgr *bufmgr,
             continue;
          }
 
-         vma_free(bufmgr, cur->address, cur->size);
-         cur->address = 0ull;
+         bo_vma_free(cur);
       }
 
       cur->real.bo_state = IRIS_BO_STATE_IN_USE;
@@ -1360,7 +1367,7 @@ iris_bo_alloc(struct iris_bufmgr *bufmgr,
 
 err_vm_alloc:
    simple_mtx_lock(&bufmgr->lock);
-   vma_free(bufmgr, bo->address, bo->size);
+   bo_vma_free(bo);
    simple_mtx_unlock(&bufmgr->lock);
 err_free:
    simple_mtx_lock(&bufmgr->lock);
@@ -1549,9 +1556,7 @@ out:
    return bo;
 
 err_vm_alloc:
-   vma_free(bufmgr, bo->address, bo->size);
-   /* clear bo->address to prevent double free in bo_close() */
-   bo->address = 0;
+   bo_vma_free(bo);
 err_free:
    bo_free(bo);
    simple_mtx_unlock(&bufmgr->lock);
@@ -2122,7 +2127,7 @@ out:
    return bo;
 
 err_vm_alloc:
-   vma_free(bufmgr, bo->address, bo->size);
+   bo_vma_free(bo);
 err_free:
    bo_free(bo);
    simple_mtx_unlock(&bufmgr->lock);
@@ -2383,7 +2388,7 @@ intel_aux_map_buffer_alloc(void *driver_ctx, uint32_t size)
    return buf;
 
 err_vm_alloc:
-   vma_free(bufmgr, bo->address, bo->size);
+   bo_vma_free(bo);
 err_free:
    free(buf);
    bo_free(bo);
