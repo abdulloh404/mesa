@@ -121,3 +121,19 @@ lima_disasm = executable(
 if with_tools.contains('drm-shim')
   subdir('drm-shim')
 endif
+
+if with_tests
+  test(
+    'lima_pp_disasm',
+    executable(
+      'lima_pp_disasm_test',
+      files('ir/pp/tests/disasm.cpp'),
+      cpp_args : [cpp_msvc_compat_args],
+      include_directories : [inc_include, inc_src],
+      link_with : [liblima],
+      dependencies : [idep_gtest, idep_mesautil],
+    ),
+    suite : ['compiler', 'lima'],
+    protocol : 'gtest',
+  )
+endif

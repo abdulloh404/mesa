@@ -434,6 +434,7 @@ static const asm_op vec4_acc_ops[] = {
    CASE(max, 2),
    CASE(sum3, 1),
    CASE(sum4, 1),
+   CASE(sum2add, 2),
    CASE(dFdx, 2),
    CASE(dFdy, 2),
    CASE(sel, 2),
