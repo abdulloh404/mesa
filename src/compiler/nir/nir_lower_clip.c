@@ -189,10 +189,6 @@ find_output(nir_builder *b, unsigned location)
                   assert(!comp[index]);
                   comp[index] = nir_channel(b, intr->src[0].ssa, i);
                }
-
-               /* Remove it because it's going to be replaced by CLIP_DIST. */
-               if (location == VARYING_SLOT_CLIP_VERTEX)
-                  nir_instr_remove(instr);
             }
          }
       }
