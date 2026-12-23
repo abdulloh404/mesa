@@ -92,6 +92,25 @@ jay_compose_src(jay_def to, jay_def from)
    return from;
 }
 
+static bool
+reads_low_bits_only(const jay_inst *I, unsigned s)
+{
+   if (I->saturate || I->conditional_mod ||
+       jay_type_size_bits(I->type) != jay_type_size_bits(jay_src_type(I, s)))
+      return false;
+
+   switch (I->op) {
+   case JAY_OPCODE_ADD:
+   case JAY_OPCODE_ADD3:
+   case JAY_OPCODE_MUL:
+      return true;
+   case JAY_OPCODE_SHL:
+      return s == 0;
+   default:
+      return false;
+   }
+}
+
 static void
 propagate_modifier(jay_inst *I, unsigned s, jay_inst *mod)
 {
@@ -99,6 +118,14 @@ propagate_modifier(jay_inst *I, unsigned s, jay_inst *mod)
    if (!jay_has_src_mods(I, s) ||
        mod->saturate ||
        jay_src_type(I, s) != mod->type)
+      return;
+
+   /* The integer modifier is applied at 32 bits. A narrower negate or
+    * abs does not wrap there, so only fold where the upper bits are not seen
+    */
+   if (!jay_type_is_any_float(mod->type) &&
+       jay_type_size_bits(mod->type) < 32 &&
+       !reads_low_bits_only(I, s))
       return;
 
    jay_replace_src(&I->src[s], mod->src[0]);
