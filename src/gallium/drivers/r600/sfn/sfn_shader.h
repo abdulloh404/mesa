@@ -28,6 +28,19 @@
 #define R600_SHADERIO_BARY_SAMPLE       259
 #define R600_SHADERIO_BARY_AT           260
 
+#define R600_LOAD_OUTPUT_FLAGS_G_SWIZZLE0(x) (((x) >> 0) & 0x7)
+#define R600_LOAD_OUTPUT_FLAGS_G_SWIZZLE1(x) (((x) >> 3) & 0x7)
+#define R600_LOAD_OUTPUT_FLAGS_G_SWIZZLE2(x) (((x) >> 6) & 0x7)
+#define R600_LOAD_OUTPUT_FLAGS_G_SWIZZLE3(x) (((x) >> 9) & 0x7)
+#define R600_LOAD_OUTPUT_FLAGS_S_LENGTH(x)   (((unsigned)(x) & 0x7) << 12)
+#define R600_LOAD_OUTPUT_FLAGS_G_LENGTH(x)   (((x) >> 12) & 0x7)
+#define R600_LOAD_OUTPUT_FLAGS_S_VIAUNIFORMCOMPONENT(x) (((unsigned)(x) & 0x3) << 15)
+#define R600_LOAD_OUTPUT_FLAGS_G_VIAUNIFORMCOMPONENT(x) (((x) >> 15) & 0x3)
+#define R600_LOAD_OUTPUT_FLAGS_S_VIAUNIFORMENABLE(x)    (((unsigned)(x) & 0x1) << 17)
+#define R600_LOAD_OUTPUT_FLAGS_G_VIAUNIFORMENABLE(x)    (((x) >> 17) & 0x1)
+#define R600_LOAD_OUTPUT_FLAGS_S_LDFPTR(x)   (((unsigned)(x) & 0x1) << 31)
+#define R600_LOAD_OUTPUT_FLAGS_G_LDFPTR(x)   (((x) >> 31) & 0x1)
+
 struct nir_shader;
 struct nir_cf_node;
 struct nir_if;
@@ -279,6 +292,8 @@ protected:
       es_sample_mask_in,
       es_sample_id,
       es_sample_pos,
+      es_coord_xy,
+      es_coord_z,
       es_tess_factor_base,
       es_vertexid,
       es_tess_coord,

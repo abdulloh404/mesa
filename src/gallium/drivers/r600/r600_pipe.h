@@ -20,7 +20,7 @@
 #include "util/u_memory.h"
 #include "util/u_framebuffer.h"
 
-#define R600_NUM_ATOMS 62
+#define R600_NUM_ATOMS 63
 
 #define R600_MAX_PS_RESOURCES 176
 #define R600_MAX_VS_RESOURCES 160
@@ -28,6 +28,10 @@
 #define R600_MAX_IMAGES 8
 #define R600_MAX_SSBOS 12 /* CB0 -> CB11 */
 #define R600_MAX_USABLE_SSBOS (R600_MAX_SSBOS - 1)
+
+/* GL_KHR_blend_equation_advanced */
+#define R600_FBFETCH_MAX_RENDER_TARGETS (R600_MAX_IMAGES)
+#define R600_FBFETCH_FETCHINSTR_BASE (R600_MAX_PS_RESOURCES - R600_FBFETCH_MAX_RENDER_TARGETS)
 
 /*
  * ranges reserved for images on evergreen
@@ -486,6 +490,15 @@ struct r600_image_state {
 	unsigned			last_offset;
 };
 
+struct r600_fbfetch_state {
+	struct r600_atom		atom;
+	struct fbtarget {
+		struct pipe_resource	*resource;
+		uint32_t		resource_words[8];
+		bool                    skip_mip_address_reloc;
+	} u[R600_FBFETCH_MAX_RENDER_TARGETS];
+};
+
 /* Used to spill shader temps */
 struct r600_scratch_buffer {
 	struct r600_resource		*buffer;
@@ -580,6 +593,7 @@ struct r600_context {
 	struct r600_image_state         compute_images;
 	struct r600_image_state         fragment_buffers[MESA_SHADER_FRAGMENT + 1];
 	struct r600_image_state         compute_buffers;
+	struct r600_fbfetch_state       fbfetch;
 	/* Shaders and shader resources. */
 	struct r600_cso_state		vertex_fetch_shader;
 	struct r600_shader_state        hw_shader_stages[EG_NUM_HW_STAGES];
@@ -615,6 +629,8 @@ struct r600_context {
 	bool				dual_src_blend;
 	unsigned			zwritemask;
 	unsigned			ps_iter_samples;
+	bool                            ps_uses_fbfetch;
+	unsigned                        fbfetch_nr_cbufs;
 
 	/* The list of all texture buffer objects in this context.
 	 * This list is walked when a buffer is invalidated/reallocated and
@@ -1169,4 +1185,17 @@ void r600_palm_to_aruba_setup_buffer_constants(struct r600_context *rctx, int sh
 void r600_cedar_to_hemlock_setup_buffer_constants(struct r600_context *rctx, int shader_type);
 void r600_setup_buffer_constants(struct r600_context *rctx, int shader_type);
 void r600_update_driver_const_buffers(struct r600_context *rctx, bool compute_only);
+
+/* GL_KHR_blend_equation_advanced */
+void evergreen_ps_colorbuf0(struct r600_context *rctx);
+
+static inline unsigned
+r600_get_ps_iter_samples(struct r600_context *rctx)
+{
+	if (unlikely(rctx->ps_uses_fbfetch))
+		return rctx->cb_state.nr_samples;
+
+	return rctx->ps_iter_samples;
+}
+
 #endif

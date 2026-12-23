@@ -166,6 +166,12 @@ FragmentShader::process_stage_intrinsic(nir_intrinsic_instr *intr)
          return emit_simple_mov(intr->def, 0, m_sample_mask_reg);
    case nir_intrinsic_load_sample_id:
       return emit_simple_mov(intr->def, 0, m_sample_id_reg);
+   case nir_intrinsic_load_pixel_coord:
+   case nir_intrinsic_load_pixel_coord_r600:
+      return emit_simple_mov(intr->def, 0, m_coord_xy[0], pin_none) &&
+             emit_simple_mov(intr->def, 1, m_coord_xy[1], pin_none);
+   case nir_intrinsic_load_pixel_coord_z_r600:
+      return emit_simple_mov(intr->def, 0, m_coord_z);
    case nir_intrinsic_load_helper_invocation:
       return emit_load_helper_invocation(intr);
    case nir_intrinsic_load_sample_pos:
@@ -223,11 +229,24 @@ FragmentShader::do_allocate_reserved_registers()
       add_input(input);
    }
 
-   if ((m_sv_values.test(es_sample_id) || m_sv_values.test(es_sample_mask_in)) &&
+   if ((m_sv_values.test(es_sample_id) || m_sv_values.test(es_sample_mask_in) ||
+        m_sv_values.test(es_coord_xy) || m_sv_values.test(es_coord_z)) &&
        !input_count(R600_SHADERIO_FIXED_PT_LOCATION)) {
       int sample_id_reg = next_register++;
-      m_sample_id_reg = value_factory().allocate_pinned_register(sample_id_reg, 3);
-      sfn_log << SfnLog::io << "Set sample id register to " << *m_sample_id_reg << "\n";
+      if (m_sv_values.test(es_sample_id) || m_sv_values.test(es_sample_mask_in)) {
+         m_sample_id_reg = value_factory().allocate_pinned_register(sample_id_reg, 3);
+         sfn_log << SfnLog::io << "Set sample id register to " << *m_sample_id_reg
+                 << "\n";
+      }
+      if (m_sv_values.test(es_coord_xy)) {
+         m_coord_xy[0] = value_factory().allocate_pinned_register(sample_id_reg, 0);
+         m_coord_xy[1] = value_factory().allocate_pinned_register(sample_id_reg, 1);
+         sfn_log << SfnLog::io << "Set coord xy register to " << *m_sample_id_reg << "\n";
+      }
+      if (m_sv_values.test(es_coord_z)) {
+         m_coord_z = value_factory().allocate_pinned_register(sample_id_reg, 2);
+         sfn_log << SfnLog::io << "Set coord z register to " << *m_sample_id_reg << "\n";
+      }
       m_nsys_inputs++;
       ShaderInput input(R600_SHADERIO_FIXED_PT_LOCATION);
       input.set_system_value(SYSTEM_VALUE_SAMPLE_ID);
@@ -268,6 +287,13 @@ FragmentShader::do_scan_instruction(nir_instr *instr)
       FALLTHROUGH;
    case nir_intrinsic_load_sample_id:
       m_sv_values.set(es_sample_id);
+      break;
+   case nir_intrinsic_load_pixel_coord:
+   case nir_intrinsic_load_pixel_coord_r600:
+      m_sv_values.set(es_coord_xy);
+      break;
+   case nir_intrinsic_load_pixel_coord_z_r600:
+      m_sv_values.set(es_coord_z);
       break;
    case nir_intrinsic_load_helper_invocation:
       m_sv_values.set(es_helper_invocation);
