@@ -302,7 +302,7 @@ impl SM70Encoder<'_> {
     }
 
     fn set_bar_reg(&mut self, range: Range<usize>, reg: RegRef) {
-        assert!(range.len() == 4);
+        assert!(range.len() == 4 || range.len() == 5);
         assert!(reg.file() == RegFile::Bar);
         assert!(reg.comps() == 1);
         self.set_field(range, reg.base_idx());
@@ -4135,10 +4135,11 @@ impl SM70Op for OpBMov {
     }
 
     fn encode(&self, e: &mut SM70Encoder<'_>) {
+        // Unlike for BSYNC etc., here we allow B16 to B31 (BarTSSemantic).
         if dst_is_bar(&self.dst) {
             e.set_opcode(0x356);
 
-            e.set_bar_dst(24..28, &self.dst);
+            e.set_bar_dst(24..29, &self.dst);
             e.set_reg_src(32..40, &self.src);
 
             e.set_bit(84, self.clear);
@@ -4146,7 +4147,7 @@ impl SM70Op for OpBMov {
             e.set_opcode(0x355);
 
             e.set_dst(&self.dst);
-            e.set_bar_src(24..28, &self.src);
+            e.set_bar_src(24..29, &self.src);
 
             e.set_bit(84, self.clear);
         }
