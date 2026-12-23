@@ -336,10 +336,11 @@ r100CreateContext( gl_api api,
       FALLBACK(rmesa, RADEON_FALLBACK_DISABLE, 1);
    } else if (tcl_mode == DRI_CONF_TCL_SW ||
 	      !(rmesa->radeon.radeonScreen->chip_flags & RADEON_CHIPSET_TCL)) {
-      if (rmesa->radeon.radeonScreen->chip_flags & RADEON_CHIPSET_TCL) {
-	 rmesa->radeon.radeonScreen->chip_flags &= ~RADEON_CHIPSET_TCL;
+      /* Leave chip_flags alone: it describes the hardware, and radeon_blit
+       * must not set TCL_BYPASS on a chip that has TCL.
+       */
+      if (rmesa->radeon.radeonScreen->chip_flags & RADEON_CHIPSET_TCL)
 	 fprintf(stderr, "Disabling HW TCL support\n");
-      }
       TCL_FALLBACK(&rmesa->radeon.glCtx, RADEON_TCL_FALLBACK_TCL_DISABLE, 1);
    }
 
