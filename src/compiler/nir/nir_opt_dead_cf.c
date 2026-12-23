@@ -410,7 +410,7 @@ delete_final_return(nir_function_impl *impl)
 
    nir_jump_instr *jump = nir_instr_as_jump(nir_block_last_instr(last_block));
    if (jump->type == nir_jump_return ||
-       (impl->function->is_entrypoint && jump->type == nir_jump_halt)) {
+       (impl->function->is_entrypoint && (jump->type == nir_jump_halt || jump->type == nir_jump_abort))) {
 
       nir_instr_remove(&jump->instr);
       return true;
