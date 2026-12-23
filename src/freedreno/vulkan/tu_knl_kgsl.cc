@@ -338,7 +338,7 @@ kgsl_bo_init(struct tu_device *dev,
     * other options here since we don't control iova addresses and kgsl
     * doesn't have a flag to avoid 32B rollover.
     */
-   if (flags & TU_BO_ALLOC_NO_32B_ROLLOVER)
+   if (flags & TU_BO_ALLOC_FORCE_32BIT)
       kgsl_flags |= KGSL_MEMFLAGS_FORCE_32BIT;
 
    uint32_t id;

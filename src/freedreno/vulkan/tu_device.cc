@@ -199,6 +199,18 @@ is_kgsl(struct tu_instance *instance)
    return strcmp(instance->knl->name, "kgsl") == 0;
 }
 
+enum tu_bo_alloc_flags
+tu_bo_ib_flags(struct tu_device *dev)
+{
+   if (!dev->physical_device->needs_32b_rollover_workaround)
+      return TU_BO_ALLOC_NO_FLAGS;
+
+   BITMASK_ENUM(tu_bo_alloc_flags) flags = TU_BO_ALLOC_NO_32B_ROLLOVER;
+   if (is_kgsl(dev->instance))
+      flags |= TU_BO_ALLOC_FORCE_32BIT;
+   return flags;
+}
+
 static uint32_t
 tu_subgroup_size(const struct tu_physical_device *device)
 {
@@ -2487,8 +2499,8 @@ tu_create_copy_timestamp_cs(struct tu_u_trace_submission_data *submission_data,
             &device->vk.alloc, sizeof(struct tu_copy_timestamp_data), 8,
             VK_SYSTEM_ALLOCATION_SCOPE_DEVICE));
 
-      tu_cs_init_ib1(&submission_data->timestamp_copy_data->cs, device,
-                     TU_CS_MODE_GROW, cs_size, "trace copy timestamp cs");
+      tu_cs_init(&submission_data->timestamp_copy_data->cs, device, TU_CS_MODE_GROW, cs_size,
+                 "trace copy timestamp cs");
       u_trace_init(&submission_data->timestamp_copy_data->trace,
                    &device->trace_context);
    }
@@ -3143,13 +3155,10 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
       os_page_size, TU_BO_ALLOC_INTERNAL_RESOURCE,
       "event_suballoc");
 
-   tu_bo_suballocator_init(
-      &device->vis_stream_suballocator, device,
-      os_page_size,
-      static_cast<enum tu_bo_alloc_flags>(TU_BO_ALLOC_INTERNAL_RESOURCE |
-                                          TU_BO_ALLOC_ALLOW_DUMP |
-                                          tu_bo_ib1_flags(device)),
-      "vis_stream_suballoc");
+   tu_bo_suballocator_init(&device->vis_stream_suballocator, device, os_page_size,
+                           static_cast<enum tu_bo_alloc_flags>(TU_BO_ALLOC_INTERNAL_RESOURCE | TU_BO_ALLOC_ALLOW_DUMP |
+                                                               tu_bo_ib_flags(device)),
+                           "vis_stream_suballoc");
 
    result = tu_bo_init_new(
       device, NULL, &device->global_bo, global_size,
@@ -3226,8 +3235,7 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
        * from 0 to 31. One of these will be picked up at cmd submit time
        * when the perf query is executed.
        */
-      tu_cs_init_ib1(&device->perfcntrs_pass_cs, device,
-                     TU_CS_MODE_SUB_STREAM, 32 * 3, "perfcntrs pass cs");
+      tu_cs_init(&device->perfcntrs_pass_cs, device, TU_CS_MODE_SUB_STREAM, 32 * 3, "perfcntrs pass cs");
 
       device->perfcntrs_pass_cs_entries =
          static_cast<struct tu_cs_entry *>(calloc(32, sizeof(struct tu_cs_entry)));

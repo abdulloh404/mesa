@@ -745,11 +745,8 @@ tu_bo_init_new_cached(struct tu_device *dev, struct vk_object_base *base,
       flags, NULL, name);
 }
 
-/* Return BO flags necessary for IB1s */
-static inline enum tu_bo_alloc_flags
-tu_bo_ib1_flags(struct tu_device *dev)
-{
-   return dev->physical_device->needs_32b_rollover_workaround ? TU_BO_ALLOC_NO_32B_ROLLOVER : TU_BO_ALLOC_NO_FLAGS;
-}
+/* Return BO flags necessary for IBs */
+enum tu_bo_alloc_flags
+tu_bo_ib_flags(struct tu_device *dev);
 
 #endif /* TU_DEVICE_H */

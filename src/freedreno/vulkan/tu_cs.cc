@@ -40,17 +40,6 @@ tu_cs_init(struct tu_cs *cs,
 }
 
 /**
- * Initialize a command stream whose entries may be submitted to the kernel as IB1s,
- * so its BOs must be allocated with tu_bo_ib1_flags().
- */
-void
-tu_cs_init_ib1(struct tu_cs *cs, struct tu_device *device, enum tu_cs_mode mode, uint32_t initial_size, const char *name)
-{
-   tu_cs_init(cs, device, mode, initial_size, name);
-   cs->ib1 = true;
-}
-
-/**
  * Initialize a command stream as a wrapper to an external buffer.
  */
 void
@@ -182,13 +171,10 @@ tu_cs_add_bo(struct tu_cs *cs, uint32_t size)
 
    struct tu_bo *new_bo;
 
-   VkResult result =
-      tu_bo_init_new(cs->device, NULL, &new_bo, size * sizeof(uint32_t),
-                     static_cast<enum tu_bo_alloc_flags>(COND(!cs->writeable,
-                                                   TU_BO_ALLOC_GPU_READ_ONLY) |
-                                              TU_BO_ALLOC_ALLOW_DUMP |
-                                              COND(cs->ib1, tu_bo_ib1_flags(cs->device))),
-                     cs->name);
+   const enum tu_bo_alloc_flags flags =
+      static_cast<enum tu_bo_alloc_flags>(COND(!cs->writeable, TU_BO_ALLOC_GPU_READ_ONLY) | TU_BO_ALLOC_ALLOW_DUMP |
+                                          COND(cs->mode == TU_CS_MODE_GROW, tu_bo_ib_flags(cs->device)));
+   VkResult result = tu_bo_init_new(cs->device, NULL, &new_bo, size * sizeof(uint32_t), flags, cs->name);
    if (result != VK_SUCCESS) {
       return result;
    }
