@@ -269,6 +269,14 @@ struct tu_graphics_pipeline {
 
    VkImageAspectFlags feedback_loops;
    bool feedback_loop_may_involve_textures;
+
+   /* The CP_SET_DRAW_STATE block a bind of this pipeline emits, built once at creation.
+    * draw_state_dwords counts the packet header and every 3-dword entry, and 0 means the
+    * bind keeps using the entry-by-entry path.  The block caches the pipeline's full
+    * set_state_mask; a bind that has to drop a bit still builds its own.
+    */
+   uint32_t *draw_state_block;
+   uint32_t draw_state_dwords;
 };
 
 struct tu_compute_pipeline {

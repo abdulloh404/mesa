@@ -3120,6 +3120,22 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
                                           TU_BO_ALLOC_ALLOW_DUMP |
                                           TU_BO_ALLOC_INTERNAL_RESOURCE),
       "pipeline_suballoc");
+   /* Recycle more than one BO in this pool.  Every pipeline's command blob and
+    * every shader binary is carved out of it, so a client that creates and
+    * destroys pipelines runs through a 128 KiB object repeatedly and, with a
+    * single recycled BO, pays a new GEM object every time it does.  The budget
+    * bounds what a client that never destroys anything can have retained: at
+    * most this many objects of this pool's default size.
+    */
+   {
+      /* Scoped: the path below has goto statements that jump over this. */
+      int64_t cache_bos = debug_get_num_option("TU_PIPELINE_SUBALLOC_CACHE_BOS", 8);
+      int64_t cache_kib = debug_get_num_option("TU_PIPELINE_SUBALLOC_CACHE_KIB", 1024);
+      tu_bo_suballocator_set_cache(
+         &device->pipeline_suballoc,
+         cache_bos > 0 ? static_cast<uint32_t>(cache_bos) : 1,
+         cache_kib > 0 ? static_cast<uint32_t>(cache_kib * 1024) : 0);
+   }
    if (is_kgsl(physical_device->instance)) {
       tu_bo_suballocator_init(&device->kgsl_profiling_suballoc, device,
                               128 * 1024, TU_BO_ALLOC_INTERNAL_RESOURCE,
