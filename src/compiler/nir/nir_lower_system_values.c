@@ -309,7 +309,7 @@ lower_system_value_instr(nir_builder *b, nir_instr *instr, void *_state)
       nir_intrinsic_op sysval_op =
          nir_intrinsic_from_system_value(var->data.location);
       if (glsl_type_is_matrix(var->type)) {
-         assert(nir_intrinsic_infos[sysval_op].index_map[NIR_INTRINSIC_COLUMN] > 0);
+         assert(nir_intrinsic_info_has_index(sysval_op, NIR_INTRINSIC_COLUMN));
          unsigned num_cols = glsl_get_matrix_columns(var->type);
          ASSERTED unsigned num_rows = glsl_get_vector_elements(var->type);
          assert(num_rows == intrin->def.num_components);

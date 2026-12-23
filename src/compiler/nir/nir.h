@@ -2351,14 +2351,27 @@ typedef struct nir_intrinsic_info {
    /** list of indices */
    uint8_t indices[NIR_INTRINSIC_MAX_CONST_INDEX];
 
-   /** indicates the usage of intr->const_index[n] */
-   uint8_t index_map[NIR_INTRINSIC_NUM_INDEX_FLAGS];
+   /** Indicates whether a given index is present on the instruction */
+   BITSET_DECLARE(index_present, NIR_INTRINSIC_NUM_INDEX_FLAGS);
 
    /** semantic flags for calls to this intrinsic */
    nir_intrinsic_semantic_flag flags;
 } nir_intrinsic_info;
 
 extern const nir_intrinsic_info nir_intrinsic_infos[nir_num_intrinsics];
+
+static inline bool
+nir_intrinsic_info_has_index(nir_intrinsic_op op, nir_intrinsic_index_flag index)
+{
+   return BITSET_TEST(nir_intrinsic_infos[op].index_present, index);
+}
+
+static inline uint8_t
+nir_intrinsic_info_index_offset(nir_intrinsic_op op, nir_intrinsic_index_flag index)
+{
+   assert(nir_intrinsic_info_has_index(op, index));
+   return BITSET_PREFIX_SUM(nir_intrinsic_infos[op].index_present, index);
+}
 
 unsigned
 nir_intrinsic_src_components(const nir_intrinsic_instr *intr, unsigned srcn);
