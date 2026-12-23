@@ -630,6 +630,14 @@ struct tu_cmd_state
    bool raster_order_attachment_access;
    bool raster_order_attachment_access_valid;
    bool blit_cache_cleaned;
+   /* Whether this command buffer may have left dirty lines in the CCU's sysmem
+    * caches. Set by every command that can write through the CCU (pipeline bind,
+    * render pass begin, the r3d blit/clear engine) and inherited from secondaries
+    * at execute time. tu_EndCommandBuffer uses it to decide whether the defensive
+    * "clean everything like the blob" pair is needed; command buffers that never
+    * touched the CCU (empty, signal-only, timestamp-only) pay nothing for it.
+    */
+   bool ccu_dirty;
    VkImageAspectFlags pipeline_feedback_loops;
    bool pipeline_writes_shading_rate;
    bool pipeline_reads_shading_rate;
