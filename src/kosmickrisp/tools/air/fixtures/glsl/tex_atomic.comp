@@ -1,0 +1,38 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture (texrun bindings 11..13, set 1). Every op's
+// return value depends on invocation order, so returns go only to the output
+// for ops on texels one invocation owns; shared texels get only
+// order-independent ops (add, min, max, and, or, xor) and are read back.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) buffer O { uint o[]; };
+layout(set = 0, binding = 1) readonly buffer Q { uvec4 q[]; };
+layout(set = 1, binding = 11, r32ui) uniform coherent uimage2D a2;
+layout(set = 1, binding = 12, r32i) uniform iimage2DArray a2a;
+layout(set = 1, binding = 13, r32ui) uniform uimage3D a3;
+const uint K = 16;
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  ivec2 t = ivec2(i & 15u, i >> 4);         // owned texel (256 invocations, 16x16)
+  uvec4 r = q[i];
+  uint b = i * K;
+  // owned: returns are deterministic
+  o[b]   = imageAtomicAdd(a2, t, r.x);
+  o[b+1] = imageAtomicMax(a2, t, r.y);
+  o[b+2] = imageAtomicExchange(a2, t, r.z ^ i);
+  o[b+3] = uint(imageAtomicMin(a2a, ivec3(t, 1), int(r.w)));
+  o[b+4] = uint(imageAtomicXor(a2a, ivec3(t, 2), int(r.x)));
+  o[b+5] = imageAtomicOr(a3, ivec3(i & 7u, (i >> 3) & 7u, i >> 6), r.y);
+  o[b+6] = imageAtomicAnd(a3, ivec3(i & 7u, (i >> 3) & 7u, i >> 6), r.z | 0xF0F0F0F0u);
+  o[b+7] = uint(imageAtomicMax(a2a, ivec3(t, 3), int(r.w)));
+  // shared texels, results discarded: commutative ops only
+  imageAtomicAdd(a3, ivec3(r.x & 3u, 0, 5), 1u);   // z 4..7 and a2a layer 0 are not owned
+  imageAtomicMin(a2a, ivec3(r.y & 7u, 15, 0), int(r.z));
+  imageAtomicMax(a3, ivec3(r.w & 7u, 7, 7), r.x);
+  imageAtomicXor(a3, ivec3(r.z & 7u, 6, 7), r.y);
+  memoryBarrierImage();
+  o[b+8] = imageLoad(a2, t).x;
+  o[b+9] = imageAtomicAdd(a2, t, 0u);       // fetch through the atomic path
+  o[b+10] = 0; o[b+11] = 0; o[b+12] = 0; o[b+13] = 0; o[b+14] = 0; o[b+15] = r.x;
+}

@@ -1,0 +1,34 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture: textureGather / textureGatherOffset / shadow gather
+// (texrun bindings, set 1). Forms from the game: 2D and 2D array float with
+// constant offsets and components x/y/z; plus w, uint, cube and compare.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) buffer O { uint o[]; };
+layout(set = 0, binding = 1) readonly buffer P { vec4 p[]; };   // 2 per invocation
+layout(set = 1, binding = 0) uniform sampler2D s2;
+layout(set = 1, binding = 2) uniform sampler2DArray s2a;
+layout(set = 1, binding = 3) uniform samplerCube sc;
+layout(set = 1, binding = 4) uniform usampler2D u2;
+layout(set = 1, binding = 5) uniform sampler2DArrayShadow d2a;
+const uint K = 48;
+void put(inout uint k, vec4 v) { uint b = gl_GlobalInvocationID.x * K + k; o[b] = floatBitsToUint(v.x); o[b+1] = floatBitsToUint(v.y); o[b+2] = floatBitsToUint(v.z); o[b+3] = floatBitsToUint(v.w); k += 4; }
+void putu(inout uint k, uvec4 v) { uint b = gl_GlobalInvocationID.x * K + k; o[b] = v.x; o[b+1] = v.y; o[b+2] = v.z; o[b+3] = v.w; k += 4; }
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  vec4 a = p[2 * i], b = p[2 * i + 1];
+  uint k = 0;
+  put(k, textureGather(s2, a.xy));                                       // 0  x, no offset
+  put(k, textureGatherOffset(s2, a.xy, ivec2(-2, -2)));                  // 4  game form
+  put(k, textureGatherOffset(s2, a.yx, ivec2(1, 0), 1));                 // 8  y
+  put(k, textureGatherOffset(s2, a.xy, ivec2(0, 1), 2));                 // 12 z
+  put(k, textureGather(s2, b.zw, 3));                                    // 16 w
+  put(k, textureGather(s2a, vec3(a.xy, a.z * 5.0)));                     // 20 layer rounding, clamps
+  put(k, textureGatherOffset(s2a, vec3(a.yx, b.y), ivec2(-1, 1), 2));    // 24
+  put(k, textureGatherOffset(s2a, vec3(a.xy, b.y), ivec2(2, -3), 1));    // 28
+  put(k, textureGather(sc, vec3(a.x - 0.5, b.z, a.y - 0.5), 1));         // 32 cube
+  putu(k, textureGatherOffset(u2, a.xy, ivec2(1, 1), 3));                // 36 uint
+  put(k, textureGather(d2a, vec3(a.xy, b.y), b.w));                      // 40 compare
+  put(k, textureGatherOffset(d2a, vec3(a.yx, a.z * 5.0), b.z, ivec2(-1, 0))); // 44
+}

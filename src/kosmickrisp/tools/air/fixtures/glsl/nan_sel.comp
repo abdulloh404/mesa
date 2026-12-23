@@ -1,0 +1,29 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture: NANs through selects and phis (K=11 words)
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) writeonly buffer O { uint o[]; };
+layout(std430, binding = 1) readonly buffer A { float a[]; };
+layout(std430, binding = 2) readonly buffer B { float b[]; };
+
+void main() {
+   uint i = gl_GlobalInvocationID.x, k = i * 11u;
+   float x = a[i], y = b[i];
+   float s = (i & 1u) != 0u ? x : y;
+   float t = (i & 2u) != 0u ? x : 0.0;
+   float u = 1.0;
+   if ((i & 4u) != 0u)
+      u = x;
+   o[k + 0] = uint(isnan(s));
+   o[k + 1] = uint(isnan(t));
+   o[k + 2] = uint(isnan(u));
+   o[k + 3] = uint(isinf(s));
+   o[k + 4] = uint(s < 1.0 || s >= 1.0);
+   o[k + 5] = uint(t < 1.0 || t >= 1.0);
+   o[k + 6] = floatBitsToUint(s);
+   o[k + 7] = uint(isnan(x));
+   o[k + 8] = uint(u != u);
+   o[k + 9] = floatBitsToUint(isnan(s) ? 7.0 : s);
+   o[k + 10] = uint(isnan(i % 3u == 0u ? s : t));
+}

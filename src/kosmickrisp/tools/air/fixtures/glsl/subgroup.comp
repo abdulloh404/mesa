@@ -1,0 +1,50 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
+#extension GL_EXT_shader_subgroup_extended_types_int16 : require
+// AIR emitter fixture: ballot, broadcastFirst (u32, vec2, uvec3, vec4, u16,
+// f32), integer reductions (add, mul, min, max, and/or/xor) and
+// 16-bit int -> float conversions. K=24 uint per invocation.
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) writeonly buffer O { uint o[]; };
+layout(std430, binding = 1) readonly buffer A { uint a[]; };
+layout(std430, binding = 2) readonly buffer F { float f[]; };
+void main() {
+   uint i = gl_GlobalInvocationID.x;
+   uint x = a[i];
+   float g = f[i];
+   uint k = i * 24u;
+   uvec4 b = subgroupBallot((x & 1u) != 0u);
+   o[k + 0u] = b.x;
+   o[k + 1u] = b.y;
+   o[k + 2u] = subgroupBroadcastFirst(x);
+   vec2 v2 = subgroupBroadcastFirst(vec2(g, g * 2.0));
+   o[k + 3u] = floatBitsToUint(v2.y);
+   uvec3 u3 = subgroupBroadcastFirst(uvec3(x, x + 1u, x * 3u));
+   o[k + 4u] = u3.x ^ u3.y ^ u3.z;
+   vec4 v4 = subgroupBroadcastFirst(vec4(g, -g, g + 1.0, 0.25));
+   o[k + 5u] = floatBitsToUint(v4.z);
+   o[k + 6u] = uint(subgroupBroadcastFirst(uint16_t(x >> 3)));
+   o[k + 7u] = floatBitsToUint(subgroupBroadcastFirst(g));
+   o[k + 8u] = subgroupAdd(x);
+   o[k + 9u] = subgroupMul(x | 1u);
+   o[k + 10u] = subgroupMin(x);
+   o[k + 11u] = subgroupMax(x);
+   o[k + 12u] = uint(subgroupMin(int(x)));
+   o[k + 13u] = uint(subgroupMax(int(x)));
+   o[k + 14u] = subgroupAnd(x | 0x10u);
+   o[k + 15u] = subgroupOr(x & 0xF0F0u);
+   o[k + 16u] = subgroupXor(x);
+   /* float reductions are lowered to shuffles in NIR (MSL path too) */
+   o[k + 17u] = subgroupMin(x >> 4);
+   o[k + 18u] = subgroupMax(x >> 4);
+   o[k + 19u] = subgroupAdd(x >> 8);
+   o[k + 20u] = subgroupXor(~x);
+   o[k + 21u] = floatBitsToUint(float(uint16_t(x)));
+   o[k + 22u] = floatBitsToUint(float(int16_t(x >> 16)));
+   o[k + 23u] = floatBitsToUint(float(uint16_t(x >> 5)) * 0.5);
+}

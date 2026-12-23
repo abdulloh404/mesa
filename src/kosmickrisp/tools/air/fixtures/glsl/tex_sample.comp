@@ -1,0 +1,48 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+#extension GL_EXT_texture_shadow_lod : require
+// AIR emitter fixture: sampling, fetch and size queries (texrun bindings, set 1).
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) buffer O { uint o[]; };
+layout(set = 0, binding = 1) readonly buffer P { vec4 p[]; };   // 2 per invocation
+layout(set = 0, binding = 2) readonly buffer Q { ivec4 q[]; };  // 1 per invocation
+layout(set = 1, binding = 0) uniform sampler2D s2;
+layout(set = 1, binding = 1) uniform sampler3D s3;
+layout(set = 1, binding = 2) uniform sampler2DArray s2a;
+layout(set = 1, binding = 3) uniform samplerCube sc;
+layout(set = 1, binding = 4) uniform usampler2D u2;
+layout(set = 1, binding = 5) uniform sampler2DArrayShadow d2a;
+const uint K = 48;
+void put(inout uint k, vec4 v) { uint b = gl_GlobalInvocationID.x * K + k; o[b] = floatBitsToUint(v.x); o[b+1] = floatBitsToUint(v.y); o[b+2] = floatBitsToUint(v.z); o[b+3] = floatBitsToUint(v.w); k += 4; }
+void putu(inout uint k, uvec4 v) { uint b = gl_GlobalInvocationID.x * K + k; o[b] = v.x; o[b+1] = v.y; o[b+2] = v.z; o[b+3] = v.w; k += 4; }
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  vec4 a = p[2 * i], b = p[2 * i + 1];
+  ivec4 c = q[i];
+  uint k = 0;
+  put(k, textureLod(s2, a.xy, a.w));                                     // 0
+  put(k, textureLodOffset(s2, a.xy, b.x, ivec2(1, -2)));                 // 4
+  put(k, textureLod(s3, a.xyz, a.w * 0.25));                             // 8
+  put(k, textureLod(s2a, vec3(a.xy, a.z * 5.0), a.w));                   // 12 layer rounding, clamps
+  put(k, textureLodOffset(s2a, vec3(a.yx, b.y), b.x, ivec2(-3, 2)));     // 16
+  put(k, textureLod(sc, vec3(a.x - 0.5, b.z, a.y - 0.5), a.w));          // 20
+  putu(k, textureLod(u2, a.xy, 0.0));                                    // 24
+  put(k, textureGrad(s2, a.xy, b.zw, b.wz * 0.5));                       // 28
+  put(k, vec4(textureGrad(s2a, vec3(a.xy, b.y), b.zw, b.zz).xy,
+              textureGrad(s3, a.xyz, b.zww, b.wzw).x,
+              textureGrad(sc, vec3(a.x - 0.5, 1.0, a.y), b.zww, b.wwz).y)); // 32
+  put(k, vec4(textureLod(d2a, vec4(a.xy, b.y, b.w), 0.0),
+              textureLod(d2a, vec4(a.yx, a.z * 5.0, b.z), 0.0),
+              textureLodOffset(d2a, vec4(a.xy, b.y, b.w), 0.0, ivec2(1, 1)), 0.0)); // 36
+  put(k, texelFetch(s2, c.xy, c.z & 3));                                 // 40
+  uint b0 = i * K + 44;
+  ivec3 s3s = textureSize(s3, 0); ivec3 sas = textureSize(s2a, 1); ivec2 scs = textureSize(sc, 0);
+  ivec2 s2s = textureSize(s2, c.z & 3);
+  o[b0] = uint(s2s.x | (s2s.y << 8) | (textureQueryLevels(s2) << 16) | (textureQueryLevels(s2a) << 24));
+  o[b0 + 1] = uint(s3s.x | (s3s.y << 8) | (s3s.z << 16) | (scs.x << 24));
+  o[b0 + 2] = uint(sas.x | (sas.y << 8) | (sas.z << 16) | (scs.y << 24));
+  uvec4 f = texelFetch(u2, c.yx & 7, 0);
+  vec4 g = texelFetch(s2a, ivec3(c.xy & 7, c.w), 0) + texelFetch(s3, c.xyz & 3, 0);
+  o[b0 + 3] = f.x ^ f.w ^ floatBitsToUint(g.x + g.y * 3.0 + g.z * 5.0 + g.w * 7.0);
+}
