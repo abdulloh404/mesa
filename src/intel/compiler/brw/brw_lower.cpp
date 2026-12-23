@@ -509,12 +509,19 @@ brw_lower_find_live_channel(brw_shader &s)
           * ce0 so you'll get the first/last active channel relative to the
           * specified quarter control as result.
           */
-         if (inst->group > 0)
-            ubld.SHR(mask, mask, brw_imm_ud(align(inst->group, 8)));
+         if (inst->group >= 8 && s.devinfo->ver < 12)
+            ubld.SHR(mask, mask, brw_imm_ud(inst->group & ~7));
 
          ubld.AND(mask, exec_mask, mask);
          exec_mask = mask;
       }
+
+      /* After Gfx12, only implicit accesses to ce0 will get shifted by the
+       * channel group, so we have to apply the shift ourselves to reproduce
+       * the expected behavior.
+       */
+      if (inst->group >= 8 && s.devinfo->ver >= 12)
+         ubld.SHR(exec_mask, exec_mask, brw_imm_ud(inst->group & ~7));
 
       switch (inst->opcode) {
       case SHADER_OPCODE_FIND_LIVE_CHANNEL:
