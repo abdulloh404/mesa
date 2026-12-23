@@ -39,3 +39,19 @@ idep_msl_to_nir = declare_dependency(
   link_with : libmsl_compiler,
 )
 
+if with_tests
+  test(
+    'msl_compiler_tests',
+    executable(
+      'msl_compiler_tests',
+      files('tests/test_algebraic_late.cpp'),
+      cpp_args : [cpp_msvc_compat_args],
+      gnu_symbol_visibility : 'hidden',
+      include_directories : [inc_include, inc_src],
+      dependencies : [idep_gtest, idep_nir, idep_mesautil],
+      link_with : [libmsl_compiler],
+    ),
+    suite : ['kosmickrisp'],
+    protocol : 'gtest',
+  )
+endif
