@@ -220,15 +220,73 @@ static const struct dri_loader_funcs kopper_loader_funcs = {
    .kopper = &kopper_pbuffer_loader_extension,
 };
 
+static struct _egl_device *
+surfaceless_find_preferred_device(drmDevicePtr *preferred_drm_dev_out)
+{
+   *preferred_drm_dev_out = NULL;
+
+#ifdef HAVE_LIBDRM
+   struct _egl_device *default_dev = NULL, *preferred_dev = NULL;
+   drmDevicePtr preferred_drm_dev = NULL;
+
+   for (struct _egl_device *dev = _eglGlobal.DeviceList; dev;
+        dev = _eglDeviceNext(dev)) {
+      if (_eglDeviceSupports(dev, _EGL_DEVICE_DRM)) {
+         drmDevicePtr drm_dev = _eglDeviceDrm(dev);
+         assert(drm_dev);
+         if ((drm_dev->available_nodes & (1 << DRM_NODE_RENDER)) &&
+             access(drm_dev->nodes[DRM_NODE_RENDER], R_OK | W_OK) == 0) {
+            default_dev = dev;
+            break;
+         }
+      }
+   }
+
+   if (default_dev)
+      loader_get_user_preferred_device(_eglDeviceDrm(default_dev),
+                                       &preferred_drm_dev);
+
+   if (preferred_drm_dev) {
+      for (struct _egl_device *dev = _eglGlobal.DeviceList; dev;
+           dev = _eglDeviceNext(dev)) {
+         if (_eglDeviceSupports(dev, _EGL_DEVICE_DRM) &&
+             drmDevicesEqual(_eglDeviceDrm(dev), preferred_drm_dev)) {
+            preferred_dev = dev;
+            break;
+         }
+      }
+   }
+
+   if (preferred_dev)
+      *preferred_drm_dev_out = preferred_drm_dev;
+   else
+      drmFreeDevice(&preferred_drm_dev);
+
+   return preferred_dev;
+#else
+   return NULL;
+#endif
+}
+
 static bool
 surfaceless_probe_device(struct _egl_display *disp, bool swrast, bool zink)
 {
    const unsigned node_type = swrast ? DRM_NODE_PRIMARY : DRM_NODE_RENDER;
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
-   struct _egl_device *dev_list = _eglGlobal.DeviceList;
+   drmDevicePtr preferred_drm_dev = NULL;
+   struct _egl_device *preferred_dev =
+      (!swrast && !_eglHasAttrib(disp, EGL_DEVICE_EXT))
+         ? surfaceless_find_preferred_device(&preferred_drm_dev)
+         : NULL;
+   bool trying_preferred = preferred_dev != NULL;
+   struct _egl_device *dev_list =
+      trying_preferred ? preferred_dev : _eglGlobal.DeviceList;
    drmDevicePtr device;
 
    while (dev_list) {
+      if (!trying_preferred && dev_list == preferred_dev)
+         goto next;
+
       if (!_eglDeviceSupports(dev_list, _EGL_DEVICE_DRM))
          goto next;
 
@@ -236,7 +294,7 @@ surfaceless_probe_device(struct _egl_display *disp, bool swrast, bool zink)
          goto next;
       }
 
-      device = _eglDeviceDrm(dev_list);
+      device = trying_preferred ? preferred_drm_dev : _eglDeviceDrm(dev_list);
       assert(device);
 
       if (!(device->available_nodes & (1 << node_type)))
@@ -246,31 +304,8 @@ surfaceless_probe_device(struct _egl_display *disp, bool swrast, bool zink)
       if (dri2_dpy->fd_render_gpu < 0)
          goto next;
 
-#ifdef HAVE_WAYLAND_PLATFORM
-      loader_get_user_preferred_fd(&dri2_dpy->fd_render_gpu,
-                                   &dri2_dpy->fd_display_gpu);
-
-      if (dri2_dpy->fd_render_gpu != dri2_dpy->fd_display_gpu) {
-         free(dri2_dpy->device_name);
-         dri2_dpy->device_name =
-            loader_get_device_name_for_fd(dri2_dpy->fd_render_gpu);
-         if (!dri2_dpy->device_name) {
-            _eglError(EGL_BAD_ALLOC, "surfaceless-egl: failed to get device name "
-                                     "for requested GPU");
-            goto retry;
-         }
-      }
-
-      /* we have to do the check now, because loader_get_user_preferred_fd
-       * will return a render-node when the requested gpu is different
-       * to the server, but also if the client asks for the same gpu than
-       * the server by requesting its pci-id */
-      dri2_dpy->is_render_node =
-         drmGetNodeTypeFromFd(dri2_dpy->fd_render_gpu) == DRM_NODE_RENDER;
-#endif
+      dri2_dpy->fd_display_gpu = dri2_dpy->fd_render_gpu;
       char *driver_name = loader_get_driver_for_fd(dri2_dpy->fd_render_gpu);
-
-      disp->Device = dev_list;
       if (swrast) {
          /* Use kms swrast only with vgem / virtio_gpu.
           * virtio-gpu fallbacks to software rendering when 3D features
@@ -304,34 +339,39 @@ surfaceless_probe_device(struct _egl_display *disp, bool swrast, bool zink)
 
             _eglLog(_EGL_DEBUG, "DRI2: Driver %s doesn't support graphics, skipping.", dri2_dpy->driver_name);
 
-            if (dri2_dpy->dri_screen_display_gpu != dri2_dpy->dri_screen_render_gpu) {
-               driDestroyScreen(dri2_dpy->dri_screen_display_gpu);
-               dri2_dpy->dri_screen_display_gpu = NULL;
-            }
+            driDestroyConfigs(dri2_dpy->driver_configs);
+            dri2_dpy->driver_configs = NULL;
 
             driDestroyScreen(dri2_dpy->dri_screen_render_gpu);
             dri2_dpy->dri_screen_render_gpu = NULL;
+            dri2_dpy->dri_screen_display_gpu = NULL;
 
             dri2_dpy->own_dri_screen = false;
 
             goto retry;
          }
 
+         disp->Device = dev_list;
          break;
       }
 
    retry:
       free(dri2_dpy->driver_name);
       dri2_dpy->driver_name = NULL;
-      if (dri2_dpy->fd_display_gpu != dri2_dpy->fd_render_gpu)
-         close(dri2_dpy->fd_display_gpu);
       dri2_dpy->fd_display_gpu = -1;
       close(dri2_dpy->fd_render_gpu);
       dri2_dpy->fd_render_gpu = -1;
 
    next:
-      dev_list = _eglDeviceNext(dev_list);
+      if (trying_preferred) {
+         trying_preferred = false;
+         dev_list = _eglGlobal.DeviceList;
+      } else {
+         dev_list = _eglDeviceNext(dev_list);
+      }
    }
+
+   drmFreeDevice(&preferred_drm_dev);
 
    if (!dev_list)
       return false;
