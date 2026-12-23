@@ -5039,57 +5039,103 @@ tu_clear_gmem_attachments(struct tu_cmd_buffer *cmd,
    const struct tu_subpass *subpass = cmd->state.subpass;
    struct tu_cs *cs = &cmd->draw_cs;
 
-   if (rect_count > 1)
-      perf_debug(cmd->device, "TODO: Swap tu_clear_gmem_attachments() loop for smaller command stream");
-
    struct tu_resolve_group resolve_group = {};
 
    if (cmd->state.fdm_enabled)
       tu_cs_set_writeable(cs, true);
 
-   for (unsigned i = 0; i < rect_count; i++) {
-      unsigned x1 = rects[i].rect.offset.x;
-      unsigned y1 = rects[i].rect.offset.y;
-      unsigned x2 = x1 + rects[i].rect.extent.width - 1;
-      unsigned y2 = y1 + rects[i].rect.extent.height - 1;
+   for (unsigned j = 0; j < attachment_count; j++) {
+      uint32_t a;
+      if (attachments[j].aspectMask & VK_IMAGE_ASPECT_COLOR_BIT)
+         a = subpass->color_attachments[attachments[j].colorAttachment].attachment;
+      else
+         a = subpass->depth_stencil_attachment.attachment;
 
-      const VkRect2D *fdm_rect = NULL;
-      if (cmd->state.fdm_enabled) {
-         if (!subpass->multiview_mask && !cmd->state.fdm_per_layer) {
-            struct apply_gmem_clear_coords_state state = {
-               .view = 0,
-               .rect = rects[i].rect,
-            };
-            tu_create_fdm_bin_patchpoint(cmd, cs, 3, TU_FDM_SKIP_BINNING,
-                                         fdm_apply_gmem_clear_coords, state);
-         } else {
-            /* We need to patch the clear rectangle for each view. */
-            fdm_rect = &rects[i].rect;
-         }
+      if (a == VK_ATTACHMENT_UNUSED)
+         continue;
+
+      const struct tu_render_pass_attachment *att = &cmd->state.pass->attachments[a];
+      trace_start_gmem_clear(&cmd->rp_trace, cs, cmd, att->format, att->samples);
+
+      tu_cs_emit_regs(cs,
+                      A6XX_RB_RESOLVE_GMEM_BUFFER_INFO(tu_msaa_samples(att->samples)));
+
+      enum pipe_format format = vk_format_to_pipe_format(att->format);
+      VkImageAspectFlags mask = attachments[j].aspectMask;
+      uint32_t buffer_id = 0, depth_buffer_id = 0, stencil_buffer_id = 0;
+
+      /* The aspect mask and the resolve-group buffer IDs depend only on the
+       * attachment, not on the rect or layer.  Resolve them once here so the
+       * inner loops only emit clear packets.  The order of first-use still
+       * matches the old loop nesting.
+       */
+      if (att->format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
+         if (mask & VK_IMAGE_ASPECT_DEPTH_BIT)
+            depth_buffer_id =
+               tu_resolve_group_include_buffer<CHIP>(&resolve_group, VK_FORMAT_D32_SFLOAT);
+         if (mask & VK_IMAGE_ASPECT_STENCIL_BIT)
+            stencil_buffer_id =
+               tu_resolve_group_include_buffer<CHIP>(&resolve_group, VK_FORMAT_S8_UINT);
       } else {
-         tu_cs_emit_pkt4(cs, REG_A6XX_RB_RESOLVE_CNTL_1, 2);
-         tu_cs_emit(cs, A6XX_RB_RESOLVE_CNTL_1_X(x1) | A6XX_RB_RESOLVE_CNTL_1_Y(y1));
-         tu_cs_emit(cs, A6XX_RB_RESOLVE_CNTL_2_X(x2) | A6XX_RB_RESOLVE_CNTL_2_Y(y2));
+         buffer_id = tu_resolve_group_include_buffer<CHIP>(&resolve_group, att->format);
+      }
+      uint8_t write_mask = aspect_write_mask(format, mask);
+
+      for (unsigned i = 0; i < rect_count; i++) {
+         unsigned x1 = rects[i].rect.offset.x;
+         unsigned y1 = rects[i].rect.offset.y;
+         unsigned x2 = x1 + rects[i].rect.extent.width - 1;
+         unsigned y2 = y1 + rects[i].rect.extent.height - 1;
+
+         const VkRect2D *fdm_rect = NULL;
+         if (cmd->state.fdm_enabled) {
+            if (!subpass->multiview_mask && !cmd->state.fdm_per_layer) {
+               struct apply_gmem_clear_coords_state state = {
+                  .view = 0,
+                  .rect = rects[i].rect,
+               };
+               tu_create_fdm_bin_patchpoint(cmd, cs, 3, TU_FDM_SKIP_BINNING,
+                                            fdm_apply_gmem_clear_coords, state);
+            } else {
+               fdm_rect = &rects[i].rect;
+            }
+         } else {
+            tu_cs_emit_pkt4(cs, REG_A6XX_RB_RESOLVE_CNTL_1, 2);
+            tu_cs_emit(cs, A6XX_RB_RESOLVE_CNTL_1_X(x1) | A6XX_RB_RESOLVE_CNTL_1_Y(y1));
+            tu_cs_emit(cs, A6XX_RB_RESOLVE_CNTL_2_X(x2) | A6XX_RB_RESOLVE_CNTL_2_Y(y2));
+         }
+
+         for_each_layer(l, subpass->multiview_mask, rects[i].layerCount) {
+            uint32_t layer = l + rects[i].baseArrayLayer;
+            if (fdm_rect) {
+               struct apply_gmem_clear_coords_state state = {
+                  .view = layer,
+                  .rect = cmd->state.fdm_per_layer ? cmd->state.render_areas[layer] : *fdm_rect,
+               };
+               tu_create_fdm_bin_patchpoint(cmd, cs, 3, TU_FDM_SKIP_BINNING,
+                                            fdm_apply_gmem_clear_coords, state);
+            }
+
+            if (att->format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
+               if (mask & VK_IMAGE_ASPECT_DEPTH_BIT)
+                  clear_gmem_attachment<CHIP>(cmd, cs, depth_buffer_id, PIPE_FORMAT_Z32_FLOAT, 0xf,
+                                              tu_attachment_gmem_offset(cmd, att, layer),
+                                              &attachments[j].clearValue);
+               if (mask & VK_IMAGE_ASPECT_STENCIL_BIT)
+                  clear_gmem_attachment<CHIP>(cmd, cs, stencil_buffer_id, PIPE_FORMAT_S8_UINT, 0xf,
+                                              tu_attachment_gmem_offset_stencil(cmd, att, layer),
+                                              &attachments[j].clearValue);
+            } else {
+               clear_gmem_attachment<CHIP>(cmd, cs, buffer_id, format, write_mask,
+                                           tu_attachment_gmem_offset(cmd, att, layer),
+                                           &attachments[j].clearValue);
+            }
+         }
       }
 
-      for (unsigned j = 0; j < attachment_count; j++) {
-         uint32_t a;
-         if (attachments[j].aspectMask & VK_IMAGE_ASPECT_COLOR_BIT)
-            a = subpass->color_attachments[attachments[j].colorAttachment].attachment;
-         else
-            a = subpass->depth_stencil_attachment.attachment;
-
-         if (a == VK_ATTACHMENT_UNUSED)
-               continue;
-
-         tu_emit_clear_gmem_attachment<CHIP>(cmd, cs, &resolve_group, a,
-                                       rects[i].baseArrayLayer,
-                                       rects[i].layerCount,
-                                       subpass->multiview_mask, false,
-                                       attachments[j].aspectMask,
-                                       &attachments[j].clearValue,
-                                       fdm_rect);
-      }
+      tu_flush_for_access<CHIP>(cmd->device, &cmd->state.renderpass_cache,
+                                TU_ACCESS_BLIT_WRITE_GMEM, TU_ACCESS_NONE);
+      trace_end_gmem_clear(&cmd->rp_trace, cs);
    }
 
    tu_emit_resolve_group<CHIP>(cmd, cs, &resolve_group);
@@ -5980,6 +6026,22 @@ tu_load_gmem_attachment(struct tu_cmd_buffer *cmd,
 TU_GENX(tu_load_gmem_attachment);
 
 template <chip CHIP>
+void
+tu_emit_gmem_store_sync(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+{
+   /* sync GMEM writes with CACHE. */
+   tu_emit_event_write<CHIP>(cmd, cs, FD_CACHE_INVALIDATE);
+   if (CHIP >= A7XX)
+      /* On A7XX, we need to wait for any CP_EVENT_WRITE::BLIT operations
+       * arising from GMEM load/clears to land before we can continue.
+       */
+      tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_BLIT_CACHE);
+
+   /* Wait for cache event to land */
+   tu_cs_emit_wfi(cs);
+}
+
+template <chip CHIP>
 static void
 store_cp_blit(struct tu_cmd_buffer *cmd,
               struct tu_cs *cs,
@@ -5991,7 +6053,9 @@ store_cp_blit(struct tu_cmd_buffer *cmd,
               enum pipe_format dst_format,
               uint32_t layer,
               uint32_t gmem_offset,
-              uint32_t cpp)
+              uint32_t cpp,
+              bool emit_sync,
+              bool emit_ccu_clean)
 {
    const struct fdl6_view *dst_fdl_view = tu_image_view_fdl_view(dst_iview, separate_stencil);
 
@@ -6052,16 +6116,8 @@ store_cp_blit(struct tu_cmd_buffer *cmd,
                    TPL1_A2D_SRC_TEXTURE_BASE(CHIP, .qword = va),
                    TPL1_A2D_SRC_TEXTURE_PITCH(CHIP, .pitch = cmd->state.tiling->tile0.width * cpp));
 
-   /* sync GMEM writes with CACHE. */
-   tu_emit_event_write<CHIP>(cmd, cs, FD_CACHE_INVALIDATE);
-   if (CHIP >= A7XX)
-      /* On A7XX, we need to wait for any CP_EVENT_WRITE::BLIT operations
-       * arising from GMEM load/clears to land before we can continue.
-       */
-      tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_BLIT_CACHE);
-
-   /* Wait for cache event to land */
-   tu_cs_emit_wfi(cs);
+   if (emit_sync)
+      tu_emit_gmem_store_sync<CHIP>(cmd, cs);
 
    r2d_run(cmd, cs);
 
@@ -6069,25 +6125,20 @@ store_cp_blit(struct tu_cmd_buffer *cmd,
     * sysmem, and we generally assume that GMEM renderpasses leave their
     * results in sysmem, so we need to flush manually here.
     */
-   tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_COLOR);
+   if (emit_ccu_clean)
+      tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_COLOR);
 }
 
 template <chip CHIP>
 static void
-store_3d_blit(struct tu_cmd_buffer *cmd,
-              struct tu_cs *cs,
-              const struct tu_image_view *src_iview,
-              const struct tu_image_view *dst_iview,
-              VkSampleCountFlagBits dst_samples,
-              bool separate_stencil,
-              enum pipe_format src_format,
-              enum pipe_format dst_format,
-              const VkRect2D *render_area,
-              uint32_t layer,
-              uint32_t gmem_offset,
-              uint32_t cpp)
+store_3d_blit_setup(struct tu_cmd_buffer *cmd,
+                    struct tu_cs *cs,
+                    const struct tu_image_view *dst_iview,
+                    bool separate_stencil,
+                    enum pipe_format src_format,
+                    enum pipe_format dst_format,
+                    VkSampleCountFlagBits dst_samples)
 {
-   const struct fdl6_view *src_fdl_view = tu_image_view_fdl_view(src_iview, separate_stencil);
    const struct fdl6_view *dst_fdl_view = tu_image_view_fdl_view(dst_iview, separate_stencil);
 
    /* sync GMEM writes with CACHE. */
@@ -6110,6 +6161,24 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
 
    r3d_setup<CHIP>(cmd, cs, src_format, dst_format, VK_IMAGE_ASPECT_COLOR_BIT,
                    0, false, dst_fdl_view->ubwc_enabled, dst_samples, dst_samples);
+}
+
+template <chip CHIP>
+static void
+store_3d_blit_layer(struct tu_cmd_buffer *cmd,
+                    struct tu_cs *cs,
+                    const struct tu_image_view *src_iview,
+                    const struct tu_image_view *dst_iview,
+                    bool separate_stencil,
+                    enum pipe_format src_format,
+                    enum pipe_format dst_format,
+                    const VkRect2D *render_area,
+                    uint32_t layer,
+                    uint32_t gmem_offset,
+                    uint32_t cpp)
+{
+   const struct fdl6_view *src_fdl_view = tu_image_view_fdl_view(src_iview, separate_stencil);
+   const struct fdl6_view *dst_fdl_view = tu_image_view_fdl_view(dst_iview, separate_stencil);
 
    r3d_coords(cmd, cs, render_area->offset, render_area->offset, render_area->extent);
 
@@ -6118,7 +6187,12 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
    r3d_src_gmem<CHIP>(cmd, cs, src_fdl_view, src_format, dst_format, gmem_offset, cpp);
 
    r3d_run(cmd, cs);
+}
 
+template <chip CHIP>
+static void
+store_3d_blit_teardown(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+{
    r3d_teardown<CHIP>(cmd, cs);
 
    /* Draws write to the CCU, unlike CP_EVENT_WRITE::BLIT which writes to
@@ -6135,6 +6209,29 @@ store_3d_blit(struct tu_cmd_buffer *cmd,
    if (CHIP >= A7XX) {
       cs->scratch_to_reg(RB_BUFFER_CNTL(CHIP), tu_scratch(store_3d_blit.RB_BUFFER_CNTL), 1);
    }
+}
+
+template <chip CHIP>
+static void
+store_3d_blit(struct tu_cmd_buffer *cmd,
+              struct tu_cs *cs,
+              const struct tu_image_view *src_iview,
+              const struct tu_image_view *dst_iview,
+              VkSampleCountFlagBits dst_samples,
+              bool separate_stencil,
+              enum pipe_format src_format,
+              enum pipe_format dst_format,
+              const VkRect2D *render_area,
+              uint32_t layer,
+              uint32_t gmem_offset,
+              uint32_t cpp)
+{
+   store_3d_blit_setup<CHIP>(cmd, cs, dst_iview, separate_stencil, src_format,
+                             dst_format, dst_samples);
+   store_3d_blit_layer<CHIP>(cmd, cs, src_iview, dst_iview, separate_stencil,
+                             src_format, dst_format, render_area, layer,
+                             gmem_offset, cpp);
+   store_3d_blit_teardown<CHIP>(cmd, cs);
 }
 
 static bool
@@ -6192,6 +6289,58 @@ tu_attachment_store_mismatched_mutability(struct tu_cmd_buffer *cmd, uint32_t a,
    const struct tu_image_view *src_iview = cmd->state.attachments[gmem_a];
 
    return dst_iview->view.is_mutable != src_iview->view.is_mutable;
+}
+
+template <chip CHIP>
+static bool
+tu_gmem_store_use_fast_path(struct tu_cmd_buffer *cmd, uint32_t a,
+                            uint32_t gmem_a)
+{
+   struct tu_render_pass_attachment *dst = &cmd->state.pass->attachments[a];
+   struct tu_render_pass_attachment *src = &cmd->state.pass->attachments[gmem_a];
+
+   bool unaligned = tu_attachment_store_unaligned(cmd, a);
+   bool mismatched_mutability =
+      tu_attachment_store_mismatched_mutability(cmd, a, gmem_a);
+   bool resolve_d24s8_s8 =
+      src->format == VK_FORMAT_D24_UNORM_S8_UINT &&
+      dst->format == VK_FORMAT_S8_UINT;
+
+   return !unaligned && !mismatched_mutability && !resolve_d24s8_s8 &&
+          (a == gmem_a || blit_can_resolve(dst->format)) &&
+          (!cmd->state.pass->has_fdm || CHIP >= A7XX);
+}
+
+template <chip CHIP>
+bool
+tu_gmem_store_may_use_cp_blit(struct tu_cmd_buffer *cmd, uint32_t a,
+                              uint32_t gmem_a, bool cond_exec_allowed)
+{
+   struct tu_render_pass_attachment *dst = &cmd->state.pass->attachments[a];
+   struct tu_render_pass_attachment *src = &cmd->state.pass->attachments[gmem_a];
+
+   if (!dst->store && !dst->store_stencil)
+      return false;
+
+   /* MSAA stores go through store_3d_blit(), which emits its own sync. */
+   if (dst->samples > 1)
+      return false;
+
+   return !tu_gmem_store_use_fast_path<CHIP>(cmd, a, gmem_a) ||
+          (cond_exec_allowed && src->cond_store_allowed &&
+           cmd->state.pass->has_fdm);
+}
+
+template <chip CHIP>
+bool
+tu_gmem_store_sync_can_hoist(struct tu_cmd_buffer *cmd, uint32_t a,
+                             uint32_t gmem_a, bool cond_exec_allowed)
+{
+   struct tu_render_pass_attachment *src = &cmd->state.pass->attachments[gmem_a];
+
+   return CHIP >= A7XX && !cmd->state.pass->has_fdm &&
+          !(cond_exec_allowed && src->cond_store_allowed) &&
+          tu_gmem_store_may_use_cp_blit<CHIP>(cmd, a, gmem_a, cond_exec_allowed);
 }
 
 /* Choose the GMEM layout (use the CCU space or not) based on whether the
@@ -6366,7 +6515,8 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
                          uint32_t layers,
                          uint32_t layer_mask,
                          bool per_layer_render_area,
-                         bool cond_exec_allowed)
+                         bool cond_exec_allowed,
+                         bool emit_sync)
 {
    struct tu_render_pass_attachment *dst = &cmd->state.pass->attachments[a];
    const struct tu_image_view *dst_iview = cmd->state.attachments[a];
@@ -6381,8 +6531,6 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
       return;
 
    bool unaligned = tu_attachment_store_unaligned(cmd, a);
-   bool mismatched_mutability =
-      tu_attachment_store_mismatched_mutability(cmd, a, gmem_a);
 
    /* D32_SFLOAT_S8_UINT is quite special format: it has two planes,
     * one for depth and other for stencil. When resolving a MSAA
@@ -6392,20 +6540,10 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
       src->format == VK_FORMAT_D32_SFLOAT_S8_UINT &&
       dst->format == VK_FORMAT_S8_UINT;
 
-   /* The fast path doesn't support picking out the last component of a D24S8
-    * texture reinterpreted as RGBA8_UNORM.
-    */
-   bool resolve_d24s8_s8 =
-      src->format == VK_FORMAT_D24_UNORM_S8_UINT &&
-      dst->format == VK_FORMAT_S8_UINT;
-
    bool store_common = dst->store && !resolve_d32s8_s8;
    bool store_separate_stencil = dst->store_stencil || resolve_d32s8_s8;
 
-   bool use_fast_path = !unaligned && !mismatched_mutability &&
-                        !resolve_d24s8_s8 &&
-                        (a == gmem_a || blit_can_resolve(dst->format)) &&
-                        (!cmd->state.pass->has_fdm || CHIP >= A7XX);
+   bool use_fast_path = tu_gmem_store_use_fast_path<CHIP>(cmd, a, gmem_a);
 
    bool fast_path_conditional = use_fast_path && cmd->state.pass->has_fdm;
 
@@ -6480,13 +6618,35 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
       if (store_common || store_separate_stencil)
          tu_disable_draw_states(cmd, cs);
 
+      /* For a simple multi-layer store, the cache wait, scratch save, r3d
+       * setup/teardown and CCU clean are identical for every layer.  Keep the
+       * coordinates, destination view and GMEM source per layer.  FDM
+       * patchpoints, conditional stores and separate stencil planes keep the
+       * original per-layer sequence.
+       */
+      bool hoist_3d_setup = layers > 1 && store_common &&
+                            !store_separate_stencil &&
+                            !cmd->state.pass->has_fdm && !cond_exec &&
+                            !fast_path_conditional;
+
+      if (hoist_3d_setup)
+         store_3d_blit_setup<CHIP>(cmd, cs, dst_iview, false, src_format,
+                                   dst_format, dst->samples);
+
       for_each_layer(i, layer_mask, layers) {
          const VkRect2D *render_area =
             per_layer_render_area ? &cmd->state.render_areas[i] :
             &cmd->state.render_areas[0];
          if (store_common) {
-            store_3d_blit<CHIP>(cmd, cs, src_iview, dst_iview, dst->samples, false, src_format,
-                          dst_format, render_area, i, tu_attachment_gmem_offset(cmd, src, i), src->cpp);
+            if (hoist_3d_setup) {
+               store_3d_blit_layer<CHIP>(cmd, cs, src_iview, dst_iview, false,
+                                         src_format, dst_format, render_area, i,
+                                         tu_attachment_gmem_offset(cmd, src, i),
+                                         src->cpp);
+            } else {
+               store_3d_blit<CHIP>(cmd, cs, src_iview, dst_iview, dst->samples, false, src_format,
+                             dst_format, render_area, i, tu_attachment_gmem_offset(cmd, src, i), src->cpp);
+            }
          }
          if (store_separate_stencil) {
             store_3d_blit<CHIP>(cmd, cs, src_iview, dst_iview, dst->samples, true, PIPE_FORMAT_S8_UINT,
@@ -6494,6 +6654,9 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
                           tu_attachment_gmem_offset_stencil(cmd, src, i), src->samples);
          }
       }
+
+      if (hoist_3d_setup)
+         store_3d_blit_teardown<CHIP>(cmd, cs);
    } else {
       if (!per_layer_render_area) {
          const VkRect2D *render_area = &cmd->state.render_areas[0];
@@ -6515,6 +6678,23 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
                                                       .y = render_area->offset.y + render_area->extent.height - 1,));
          }
       }
+
+      /* The GMEM writes and GMEM load/clear blits are the same for every
+       * layer, so wait for them once before the layer loop instead of once
+       * per store_cp_blit() call.  tu6_emit_gmem_stores() can hoist this
+       * further to once for the whole store batch.
+       */
+      if (emit_sync)
+         tu_emit_gmem_store_sync<CHIP>(cmd, cs);
+
+      /* One CCU clean after the last blit flushes all layer writes, so defer
+       * it when the layer loop is simple and every blit targets the common
+       * plane.  FDM patchpoints, conditional stores and separate stencil
+       * planes keep the original per-blit flush.
+       */
+      bool hoist_ccu_clean = layers > 1 && !cmd->state.pass->has_fdm &&
+                             !cond_exec && !fast_path_conditional &&
+                             store_common && !store_separate_stencil;
 
       for_each_layer (i, layer_mask, layers) {
          if (per_layer_render_area) {
@@ -6552,13 +6732,18 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
          }
          if (store_common) {
             store_cp_blit<CHIP>(cmd, cs, src_iview, dst_iview, src->samples, false, src_format,
-                          dst_format, i, tu_attachment_gmem_offset(cmd, src, i), src->cpp);
+                          dst_format, i, tu_attachment_gmem_offset(cmd, src, i), src->cpp,
+                          false, !hoist_ccu_clean);
          }
          if (store_separate_stencil) {
             store_cp_blit<CHIP>(cmd, cs, src_iview, dst_iview, src->samples, true, PIPE_FORMAT_S8_UINT,
-                          PIPE_FORMAT_S8_UINT, i, tu_attachment_gmem_offset_stencil(cmd, src, i), src->samples);
+                          PIPE_FORMAT_S8_UINT, i, tu_attachment_gmem_offset_stencil(cmd, src, i), src->samples,
+                          false, !hoist_ccu_clean);
          }
       }
+
+      if (hoist_ccu_clean)
+         tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_CLEAN_COLOR);
    }
 
    if (fast_path_conditional)
@@ -6571,6 +6756,9 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
    trace_end_gmem_store(&cmd->rp_trace, cs);
 }
 TU_GENX(tu_store_gmem_attachment);
+TU_GENX(tu_emit_gmem_store_sync);
+TU_GENX(tu_gmem_store_may_use_cp_blit);
+TU_GENX(tu_gmem_store_sync_can_hoist);
 
 template <chip CHIP>
 static void
