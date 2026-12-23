@@ -635,7 +635,7 @@ add_gpus([
     ))
 
 add_gpus([
-        GPUId(chip_id=0x6060201, name="FD644"), # Called A662 in kgsl
+        GPUId(chip_id=0xffff06060201, name="FD644"), # Called A662 in kgsl
         GPUId(chip_id=0xffff06060300, name="FD663"),
     ], A6xxGPUInfo(
         CHIP.A6XX,
@@ -1102,8 +1102,7 @@ a720_raw_magic_regs = [
     ]
 
 add_gpus([
-        GPUId(chip_id=0x07010000, name="FD710"), # KGSL, no speedbin data
-        GPUId(chip_id=0xffff07010000, name="FD710"), # Default no-speedbin fallback
+        GPUId(chip_id=0xffff07010000, name="FD710"),
     ], A6xxGPUInfo(
         CHIP.A7XX,
         [a7xx_base, a7xx_gen1, GPUProps(has_bv = False)],
@@ -1122,8 +1121,7 @@ add_gpus([
     ))
 
 add_gpus([
-        GPUId(chip_id=0x43020000, name="FD720"), # KGSL, no speedbin data
-        GPUId(chip_id=0xffff43020000, name="FD720"), # Default no-speedbin fallback
+        GPUId(chip_id=0xffff43020000, name="FD720"),
     ], A6xxGPUInfo(
         CHIP.A7XX,
         [a7xx_base, a7xx_gen1, GPUProps(has_bv = False)],
@@ -1142,7 +1140,6 @@ add_gpus([
     ))
 
 add_gpus([
-        GPUId(chip_id=0x43020100, name="Adreno (TM) 722"),
         GPUId(chip_id=0xffff43020100, name="Adreno (TM) 722"),
     ], A6xxGPUInfo(
         CHIP.A7XX,
@@ -1162,7 +1159,6 @@ add_gpus([
 
 add_gpus([
         # These are named as Adreno730v3 or Adreno725v1.
-        GPUId(chip_id=0x07030002, name="FD725"),
         GPUId(chip_id=0xffff07030002, name="FD725"),
     ], A6xxGPUInfo(
         CHIP.A7XX,
@@ -1182,8 +1178,7 @@ add_gpus([
     ))
 
 add_gpus([
-        GPUId(chip_id=0x07030001, name="FD730"), # KGSL, no speedbin data
-        GPUId(chip_id=0xffff07030001, name="FD730"), # Default no-speedbin fallback
+        GPUId(chip_id=0xffff07030001, name="FD730"),
     ], A6xxGPUInfo(
         CHIP.A7XX,
         [a7xx_base, a7xx_gen1],
@@ -1266,8 +1261,7 @@ add_gpus([
 
 add_gpus([
         GPUId(740), # Deprecated, used for dev kernels.
-        GPUId(chip_id=0x43050a01, name="FD740"), # KGSL, no speedbin data
-        GPUId(chip_id=0xffff43050a01, name="FD740"), # Default no-speedbin fallback
+        GPUId(chip_id=0xffff43050a01, name="FD740"),
         GPUId(chip_id=0xffff43050c01, name="Adreno X1-85"),
     ], A6xxGPUInfo(
         CHIP.A7XX,
@@ -1288,8 +1282,7 @@ add_gpus([
 
 # Values from blob v676.0
 add_gpus([
-        GPUId(chip_id=0x43050a00, name="FDA32"), # Adreno A32 (G3x Gen 2)
-        GPUId(chip_id=0xffff43050a00, name="FDA32"),
+        GPUId(chip_id=0xffff43050a00, name="FDA32"), # Adreno A32 (G3x Gen 2)
     ], A6xxGPUInfo(
         CHIP.A7XX,
         [a7xx_base, a7xx_gen2, GPUProps(QCTDD09112208 = True)],
@@ -1349,8 +1342,7 @@ add_gpus([
     ))
 
 add_gpus([
-        GPUId(chip_id=0x43050b00, name="FD740v3"), # Quest 3
-        GPUId(chip_id=0xffff43050b00, name="FD740v3"),
+        GPUId(chip_id=0xffff43050b00, name="FD740v3"), # Quest 3
     ], A6xxGPUInfo(
         CHIP.A7XX,
         [a7xx_base, a7xx_gen2, GPUProps(enable_tp_ubwc_flag_hint = True)],
@@ -1368,8 +1360,7 @@ add_gpus([
     ))
 
 add_gpus([
-        GPUId(chip_id=0x43051401, name="FD750"), # KGSL, no speedbin data
-        GPUId(chip_id=0xffff43051401, name="FD750"), # Default no-speedbin fallback
+        GPUId(chip_id=0xffff43051401, name="FD750"),
         GPUId(chip_id=0xffff43051701, name="Adreno (TM) 753"),
     ], A6xxGPUInfo(
         CHIP.A7XX,
@@ -1590,8 +1581,7 @@ add_gpus([
 add_gpus([
         GPUId(chip_id=0xffff44050000, name="Adreno (TM) 830"),
         GPUId(chip_id=0xffff44050001, name="Adreno (TM) 830"),
-        GPUId(chip_id=0x44050001, name="Adreno (TM) 830"), # KGSL
-        GPUId(chip_id=0x44050100, name="Adreno (TM) 831"), # KGSL
+        GPUId(chip_id=0xffff44050100, name="Adreno (TM) 831"),
     ], A6xxGPUInfo(
         CHIP.A8XX,
         [a7xx_base, a7xx_gen3, a8xx_base, a8xx_gen1, a8xx_vpc_cache_lg,
@@ -1612,7 +1602,6 @@ add_gpus([
 
 add_gpus([
         GPUId(chip_id=0xffff44030a20, name="Adreno (TM) 829"),
-        GPUId(chip_id=0x44030a20, name="Adreno (TM) 829"), # KGSL
     ], A6xxGPUInfo(
         CHIP.A8XX,
         [a7xx_base, a7xx_gen3, a8xx_base, a8xx_gen2, a8xx_vpc_cache_med,
