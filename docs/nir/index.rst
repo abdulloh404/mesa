@@ -12,4 +12,5 @@ stack.
 
    alu
    tex
+   undef
    unit-testing
