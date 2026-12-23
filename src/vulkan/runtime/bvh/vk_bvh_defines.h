@@ -150,6 +150,7 @@ struct vk_ir_triangle_node_quad {
     * [30,31]: triangle1_shared_edge
     */
    uint32_t triangle_id;
+   /* Temporarily holds vertex indices during index-based pairing. */
    float coords[3];
 };
 
