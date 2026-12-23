@@ -289,17 +289,113 @@ lower_ushr64(nir_builder *b, nir_def *x, nir_def *y)
                               res_if_ge_32, res_if_lt_32));
 }
 
+/**
+ * Determine whether def is load_const with all components the same value.
+ */
+static bool
+is_scalar_constant(const nir_def *x, int64_t *x_val)
+{
+   if (x->parent_instr->type != nir_instr_type_load_const)
+      return false;
+
+   nir_load_const_instr *load = nir_instr_as_load_const(x->parent_instr);
+   const int64_t value = nir_const_value_as_int(load->value[0], x->bit_size);
+
+   for (unsigned i = 1; i < x->num_components; i++) {
+      if (value != nir_const_value_as_int(load->value[i], x->bit_size)) {
+         return false;
+      }
+   }
+
+   if (x_val != NULL)
+      *x_val = value;
+
+   return true;
+}
+
 static nir_def *
 lower_iadd64(nir_builder *b, nir_def *x, nir_def *y)
 {
+   if (is_scalar_constant(x, NULL))
+      SWAP(x, y);
+
    nir_def *x_lo = nir_unpack_64_2x32_split_x(b, x);
    nir_def *x_hi = nir_unpack_64_2x32_split_y(b, x);
    nir_def *y_lo = nir_unpack_64_2x32_split_x(b, y);
    nir_def *y_hi = nir_unpack_64_2x32_split_y(b, y);
 
    nir_def *res_lo = nir_iadd(b, x_lo, y_lo);
-   nir_def *carry = nir_b2i32(b, nir_ult(b, res_lo, x_lo));
-   nir_def *res_hi = nir_iadd(b, carry, nir_iadd(b, x_hi, y_hi));
+   nir_def *res_hi = NULL;
+
+   int64_t y_imm;
+   if (is_scalar_constant(y, &y_imm)) {
+      if (y_imm == 1) {
+         /* (x + 1) can be implemented more efficiently as:
+          *
+          *    res_hi = x_hi + b2i(x_lo == -1)
+          */
+         nir_def *carry = nir_b2i32(b, nir_ieq_imm(b, x_lo, -1));
+         res_hi = nir_iadd(b, carry, x_hi);
+      } else if (y_imm == -1) {
+         /* (x + -1) can be implemented more efficiently as:
+          *
+          *    res_hi = x_hi - b2i(x_lo == 0)
+          *
+          * This is the same number of instructions as the case below, but the
+          * comparison does not depend on res_lo.
+          */
+         nir_def *carry = nir_ineg(b, nir_b2i32(b, nir_ieq_imm(b, x_lo, 0)));
+         res_hi = nir_iadd(b, carry, x_hi);
+      } else if (y_imm >> 32 == -1) {
+         /* If the upper 32 bits of Y are known to be 0xffffffff, then the
+          * addition can be implemented more efficiently:
+          *
+          *    res_hi = x_hi + -1 + b2i(res_lo < y_lo)
+          *           = x_hi - (1 - b2i(res_lo < y_lo))
+          *           = x_hi - b2i(!(res_lo < y_lo))
+          *           = x_hi - b2i(res_lo >= y_lo)
+          *
+          * Note: Either x_lo or y_lo can be used in the comparison. y_lo is
+          * chosen here because it is known to be a constant. This can shorten
+          * the lifetime of x_lo.
+          */
+         nir_def *carry = nir_ineg(b, nir_b2i32(b, nir_uge(b, res_lo, y_lo)));
+         res_hi = nir_iadd(b, carry, x_hi);
+      } else if (y_imm != 0 && y_imm >> 32 == 0) {
+         /* If the upper 32 bits of Y are known to be 0, then the addition can
+          * be implemented more efficiently. Typically, res_hi is calculated
+          * as
+          *
+          *    res_hi = x_hi + 0 + b2i(res_lo < y_lo)
+          *
+          * The comparison is used as a proxy for (((uint64_t)y_lo +
+          * (uint64_t)x_lo) >= 0x100000000). Note:
+          *
+          *    (uint64_t)y_lo + (uint64_t)x_lo >= 0x100000000
+          *    (uint64_t)x_lo                  >= 0x100000000 - (uint64_t)y_lo
+          *
+          * Due to the if-test above, y_lo cannot be zero, so the right side
+          * of the comparison must be < 0x100000000. As a result,
+          *
+          *    x_lo >= (uint32_t)(0x0000000100000000 - (uint64_t)y_lo)
+          *
+          * Therefore
+          *
+          *    res_hi = x_hi + b2i(x_lo >= (uint32_t)(0x100000000 - (uint64_t)y_lo))
+          *
+          * This eliminates between the comparison and the calculation of
+          * res_lo.
+          */
+         const uint32_t cmp_val = 0x100000000ULL - (uint64_t)(uint32_t)y_imm;
+         nir_def *carry = nir_b2i32(b, nir_uge_imm(b, x_lo, cmp_val));
+         res_hi = nir_iadd(b, carry, x_hi);
+      }
+   }
+
+   if (res_hi == NULL) {
+      nir_def *carry = nir_b2i32(b, nir_ult(b, res_lo, x_lo));
+      res_hi = nir_iadd(b, carry, nir_iadd(b, x_hi, y_hi));
+   }
 
    return nir_pack_64_2x32_split(b, res_lo, res_hi);
 }
@@ -307,6 +403,19 @@ lower_iadd64(nir_builder *b, nir_def *x, nir_def *y)
 static nir_def *
 lower_isub64(nir_builder *b, nir_def *x, nir_def *y)
 {
+   int64_t y_imm;
+   if (is_scalar_constant(y, &y_imm)) {
+      nir_const_value yv[NIR_MAX_VEC_COMPONENTS];
+
+      for (unsigned i = 0; i < y->num_components; i++)
+         yv[i] = nir_const_value_for_raw_uint(-y_imm, y->bit_size);
+
+      nir_def *negative_y_imm =
+         nir_build_imm(b, y->num_components, y->bit_size, yv);
+
+      return lower_iadd64(b, x, negative_y_imm);
+   }
+
    nir_def *x_lo = nir_unpack_64_2x32_split_x(b, x);
    nir_def *x_hi = nir_unpack_64_2x32_split_y(b, x);
    nir_def *y_lo = nir_unpack_64_2x32_split_x(b, y);
