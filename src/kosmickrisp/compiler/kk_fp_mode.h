@@ -56,3 +56,22 @@ const char *kk_fp_mode_pragma(enum kk_fp_mode mode);
 
 struct kk_fp_form kk_fp_form_for_alu(const nir_alu_instr *alu,
                                      uint64_t disabled_workarounds);
+
+/* LLVM bitcode fast-math flag bits Apple's front end puts on fadd, fsub,
+ * fmul, fdiv, fcmp, float phi/select and int-to-float air.convert calls under
+ * this mode (see the probe table in kk_fp_mode.c).
+ */
+uint64_t kk_fp_mode_llvm_flags(enum kk_fp_mode mode);
+
+/* Flags on the float calls that don't come from an ALU instruction (derivatives,
+ * interpolation, float reductions): the relaxed ones, so that a NAN or INF
+ * result is kept. Calls that only move a value take no flags. */
+uint64_t kk_fp_call_llvm_flags(void);
+
+/* True when the math call for this op is air.fast_<name>.f32: a 32-bit op
+ * with a fast_ variant, and either form.precise not set or an op nir_to_msl
+ * never prints with precise:: (ffract, fsat, fround_even, ftrunc). 16-bit
+ * calls always use air.<name>.f16. The floor inside an expanded ffract is
+ * printed without precise:: too, so it is air.fast_floor.f32. */
+bool kk_fp_air_uses_fast_variant(const nir_alu_instr *alu,
+                                 const struct kk_fp_form *form);

@@ -14,6 +14,7 @@ libmsl_compiler_files = files(
     'kk_air_bitcode.c',
     'kk_air_metallib.c',
     'air_builder.c',
+    'air_emit.c',
 )
 
 msl_nir_algebraic_c = custom_target(

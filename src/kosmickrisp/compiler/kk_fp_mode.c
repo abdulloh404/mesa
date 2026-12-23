@@ -9,7 +9,7 @@
  * Probe table: Apple's AIR for each form, from the Metal front end at -O0
  * with the driver's runtime flags (-std=metal4.1 -fmetal-math-mode=fast
  * -fmetal-math-fp32-functions=fast) then sroa. Metal toolchain 27.2.47,
- * macOS 27.2, 15 Nov 2026 (tools/air_r7/probes/fpmatrix.py, 324 kernels:
+ * macOS 27.2, 15 Nov 2026 (324 kernels:
  * every op below x {fast, relaxed, safe} x {f32, f16}).
  *
  *   flags            FAST    RELAXED                          SAFE
@@ -20,9 +20,12 @@
  *   air.convert.f.*  fast    reassoc nsz arcp contract afn     (none)
  *     (int to float; float to int and fptrunc/fpext carry no flags)
  *
- *   Not affected by the mode:
- *   fneg             fneg fast (any mode)
- *   air.* math calls call fast (any mode)
+ *   Not affected by the pragma, only by -fmetal-math-mode:
+ *   fneg             fneg fast
+ *   air.* math calls call fast
+ *     The emitter gives them the instruction's mode instead, with the flags
+ *     -fmetal-math-mode=relaxed and =safe produce. With "fast", a compare of
+ *     abs(x) ignores NAN even if the shader asks for NANs to be preserved.
  *   a*b+c in SAFE    @llvm.fmuladd (contraction stays on); in FAST and
  *                    RELAXED it is fmul + fadd with the mode's flags
  *   1/x              air.convert.f.fN.s.i32(i32 1) with the mode's flags,
@@ -50,6 +53,8 @@
  */
 
 #include "kk_fp_mode.h"
+
+#include "kk_air_types.h"
 
 enum kk_fp_mode
 kk_fp_mode_for_alu(const nir_alu_instr *alu, uint64_t disabled_workarounds)
@@ -150,4 +155,70 @@ kk_fp_form_for_alu(const nir_alu_instr *alu, uint64_t disabled_workarounds)
       break;
    }
    return form;
+}
+
+/* Bit 0 (legacy UnsafeAlgebra) stays clear: the reader would expand it. */
+#define KK_FMF_RELAXED                                                        \
+   (KK_LLVM_FMF_ALLOW_REASSOC | KK_LLVM_FMF_NO_SIGNED_ZEROS |                 \
+    KK_LLVM_FMF_ALLOW_RECIP | KK_LLVM_FMF_ALLOW_CONTRACT |                    \
+    KK_LLVM_FMF_APPROX_FUNC)
+
+uint64_t
+kk_fp_mode_llvm_flags(enum kk_fp_mode mode)
+{
+   switch (mode) {
+   case KK_FP_MODE_FAST:
+      return KK_LLVM_FMF_FAST;
+   case KK_FP_MODE_RELAXED:
+      return KK_FMF_RELAXED;
+   case KK_FP_MODE_SAFE:
+   default:
+      return 0;
+   }
+}
+
+uint64_t
+kk_fp_call_llvm_flags(void)
+{
+   return KK_FMF_RELAXED;
+}
+
+bool
+kk_fp_air_uses_fast_variant(const nir_alu_instr *alu,
+                            const struct kk_fp_form *form)
+{
+   switch (alu->op) {
+   /* nir_to_msl prints these without precise:: */
+   case nir_op_ffract:
+   case nir_op_fsat:
+   case nir_op_fround_even:
+   case nir_op_ftrunc:
+      return alu->def.bit_size == 32;
+   default:
+      break;
+   }
+
+   if (alu->def.bit_size != 32 || form->precise)
+      return false;
+
+   switch (alu->op) {
+   case nir_op_fmin:
+   case nir_op_fmax:
+   case nir_op_fsqrt:
+   case nir_op_frsq:
+   case nir_op_fexp2:
+   case nir_op_flog2:
+   case nir_op_fsin:
+   case nir_op_fcos:
+   case nir_op_fpow:
+   case nir_op_ffloor:
+   case nir_op_fceil:
+   case nir_op_fabs:
+   case nir_op_frem:
+   case nir_op_ldexp:
+      return true;
+   default:
+      /* ffma, fsign, flrp (mix) have no fast_ variant */
+      return false;
+   }
 }
