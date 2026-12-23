@@ -93,6 +93,23 @@ liblima = static_library(
   dependencies : [dep_libdrm, idep_nir_headers, idep_mesautil, idep_lima_pack],
 )
 
+if with_tests
+  test(
+    'lima_pp_combine',
+    executable(
+      'lima_pp_combine_test',
+      files('ir/pp/tests/combine.c'),
+      include_directories : [
+        inc_include, inc_src, inc_gallium, inc_gallium_aux,
+        include_directories('.'),
+      ],
+      link_with : [liblima],
+      dependencies : [idep_nir, idep_mesautil],
+    ),
+    suite : ['compiler', 'lima'],
+  )
+endif
+
 driver_lima = declare_dependency(
   compile_args : '-DGALLIUM_LIMA',
   link_with : [liblima, liblimawinsys, libpanfrost_shared],
