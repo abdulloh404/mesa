@@ -119,6 +119,7 @@ struct loader_dri3_drawable {
    struct dri_drawable *dri_drawable;
    xcb_drawable_t drawable;
    xcb_window_t window;
+   uint32_t capabilities;
    xcb_xfixes_region_t region;
    int width;
    int height;
