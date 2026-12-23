@@ -361,6 +361,8 @@ anv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_st
 
    VkGeometryTypeKHR geometry_type = vk_get_as_geometry_type(state->build_info);
    state->config.late_pair_compression = geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+   if (state->config.late_pair_compression && state->config.updateable)
+      state->config.build_flags |= VK_BUILD_FLAG_PAIR_TRIANGLES_BY_INDEX;
 
    state->config.u64_keys =
       state->build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
