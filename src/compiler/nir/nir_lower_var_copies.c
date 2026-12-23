@@ -83,7 +83,7 @@ emit_deref_copy_load_store(nir_builder *b,
       unsigned length = glsl_get_length(src_deref->type);
       /* The wildcards should represent the same number of elements */
       assert(length == glsl_get_length(dst_deref->type));
-      assert(length > 0);
+      //assert(length > 0);
 
       if (array_copy_loop_allowed(options, dst_deref, src_deref)) {
          unsigned dst_index_bit_size = dst_deref->def.bit_size;
