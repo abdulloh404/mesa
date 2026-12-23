@@ -1732,7 +1732,8 @@ tu_add_buffer_memory_type(struct tu_physical_device *device, VkMemoryPropertyFla
    const uint32_t index = device->memory.type_count++;
    device->memory.types[index] = properties;
 
-   if (device->needs_32b_rollover_workaround && device->has_set_iova && !is_kgsl(device->instance)) {
+   const bool can_avoid_rollover = is_kgsl(device->instance) ? device->kgsl_has_vbo_no_map_zero : device->has_set_iova;
+   if (device->needs_32b_rollover_workaround && can_avoid_rollover) {
       /* vkAllocateMemory sees the memory type index but doesn't know the buffer usage. Add a second type with
        * the same properties so its index tells the allocator to avoid crossing a 4 GiB boundary.
        */

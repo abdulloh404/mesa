@@ -107,6 +107,7 @@ struct tu_physical_device
 
    int kgsl_dma_fd;
    enum tu_kgsl_dma_type kgsl_dma_type;
+   bool kgsl_has_vbo_no_map_zero;
 
    uint32_t gmem_size;
    uint64_t gmem_base;

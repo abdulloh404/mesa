@@ -5,8 +5,11 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <linux/dma-heap.h>
+#include <mutex>
 #include <poll.h>
+#include <shared_mutex>
 #include <stdint.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -99,8 +102,7 @@ bo_init_new_dmaheap(struct tu_device *dev, struct tu_bo **out_bo, uint64_t size,
     * ours and nobody else will ever drop it. Leaking it keeps the dma-buf
     * alive after the BO is destroyed, so the memory is never reclaimed.
     */
-   VkResult result =
-      tu_bo_init_dmabuf(dev, out_bo, -1, align, TU_BO_ALLOC_NO_FLAGS, alloc.fd);
+   VkResult result = tu_bo_init_dmabuf(dev, out_bo, -1, align, flags, alloc.fd);
    close(alloc.fd);
 
    return result;
@@ -125,8 +127,7 @@ bo_init_new_ion(struct tu_device *dev, struct tu_bo **out_bo, uint64_t size,
    }
 
    /* See bo_init_new_dmaheap(): the fd is ours to close. */
-   VkResult result =
-      tu_bo_init_dmabuf(dev, out_bo, -1, align, TU_BO_ALLOC_NO_FLAGS, alloc.fd);
+   VkResult result = tu_bo_init_dmabuf(dev, out_bo, -1, align, flags, alloc.fd);
    close(alloc.fd);
 
    return result;
@@ -178,8 +179,7 @@ bo_init_new_ion_legacy(struct tu_device *dev, struct tu_bo **out_bo, uint64_t si
    }
 
    /* See bo_init_new_dmaheap(): the fd is ours to close. */
-   VkResult result =
-      tu_bo_init_dmabuf(dev, out_bo, -1, align, TU_BO_ALLOC_NO_FLAGS, share.fd);
+   VkResult result = tu_bo_init_dmabuf(dev, out_bo, -1, align, flags, share.fd);
    close(share.fd);
 
    return result;
@@ -187,6 +187,7 @@ bo_init_new_ion_legacy(struct tu_device *dev, struct tu_bo **out_bo, uint64_t si
 
 struct kgsl_allocation {
    uint32_t id;
+   uint32_t align_flags;
    uint64_t iova;
    uint64_t size;
    uint64_t mmapsize;
@@ -235,6 +236,7 @@ kgsl_alloc_object(int fd, uint64_t size, uint64_t flags, int dma_fd, struct kgsl
 
       *alloc = {
          .id = req.id,
+         .align_flags = req.flags & KGSL_MEMALIGN_MASK,
          .iova = req.gpuaddr,
          .size = req.size,
          .mmapsize = req.mmapsize,
@@ -254,6 +256,7 @@ kgsl_alloc_object(int fd, uint64_t size, uint64_t flags, int dma_fd, struct kgsl
 
    *alloc = {
       .id = id,
+      .align_flags = (uint32_t) (info.flags & KGSL_MEMALIGN_MASK),
       .iova = info.gpuaddr,
       .size = info.size,
       .mmapsize = dma_fd >= 0 ? info.size : mmapsize,
@@ -262,7 +265,13 @@ kgsl_alloc_object(int fd, uint64_t size, uint64_t flags, int dma_fd, struct kgsl
 }
 
 static int
-kgsl_alloc(int fd, uint64_t size, uint64_t flags, int dma_fd, uint64_t client_iova, struct kgsl_allocation *alloc)
+kgsl_alloc_once(int fd,
+                uint64_t size,
+                uint64_t flags,
+                int dma_fd,
+                uint64_t client_iova,
+                struct kgsl_allocation *alloc,
+                uint64_t hint = 0)
 {
    int ret = kgsl_alloc_object(fd, size, flags, dma_fd, alloc);
    if (ret || !(flags & KGSL_MEMFLAGS_USE_CPU_MAP))
@@ -273,8 +282,8 @@ kgsl_alloc(int fd, uint64_t size, uint64_t flags, int dma_fd, uint64_t client_io
     * and retries instead. Kernels older than 4.17 ignore the flag and treat client_iova as a hint.
     */
    int map_flags = MAP_SHARED | (client_iova ? MAP_FIXED_NOREPLACE : 0);
-   void *map = mmap(reinterpret_cast<void *>(client_iova), alloc->mmapsize, PROT_READ | PROT_WRITE, map_flags, fd,
-                    (uint64_t) alloc->id << 12);
+   void *addr = reinterpret_cast<void *>(client_iova ? client_iova : hint);
+   void *map = mmap(addr, alloc->mmapsize, PROT_READ | PROT_WRITE, map_flags, fd, (uint64_t) alloc->id << 12);
    if (map == MAP_FAILED) {
       ret = -errno;
    } else if (client_iova && reinterpret_cast<uintptr_t>(map) != client_iova) {
@@ -290,12 +299,144 @@ kgsl_alloc(int fd, uint64_t size, uint64_t flags, int dma_fd, uint64_t client_io
    return ret;
 }
 
+static uint64_t
+kgsl_bytes_to_rollover_boundary(uint64_t iova)
+{
+   return BITFIELD64_BIT(32) - (uint32_t) iova;
+}
+
+/* Protected by kgsl_alloc_mutex. Stop searching for the rest of the process once we hit the retry limit. */
+static bool kgsl_rollover_retry_limit_reached;
+
+static int
+kgsl_retry_alloc_no_rollover(int fd, uint64_t size, uint64_t flags, int dma_fd, struct kgsl_allocation *alloc)
+{
+   const uint64_t vbo_flags = KGSL_MEMFLAGS_VBO | KGSL_MEMFLAGS_VBO_NO_MAP_ZERO | alloc->align_flags;
+   const uint64_t probe_size = alloc->size;
+   uint32_t reservations[8];
+   unsigned count = 0;
+   uint64_t last_iova = UINT64_MAX;
+   int ret;
+
+   kgsl_free_id(fd, alloc->id);
+
+   /* A smaller probe might fit in a hole the BO cannot use. Match the size and alignment KGSL reported for the
+    * original BO, including imports whose size was unknown before allocation.
+    */
+   for (;;) {
+      struct kgsl_allocation probe;
+      ret = kgsl_alloc_object(fd, probe_size, vbo_flags, -1, &probe);
+      if (ret)
+         break;
+
+      const uint64_t remaining = kgsl_bytes_to_rollover_boundary(probe.iova);
+      if (probe_size <= remaining) {
+         kgsl_free_id(fd, probe.id);
+         ret = kgsl_alloc_object(fd, size, flags, dma_fd, alloc);
+         break;
+      }
+
+      if (count == ARRAY_SIZE(reservations)) {
+         kgsl_rollover_retry_limit_reached = true;
+         kgsl_free_id(fd, probe.id);
+         ret = -ENOMEM;
+         break;
+      }
+
+      if (probe.iova == last_iova) {
+         /* The padding didn't move the probe. Keep the probe allocated so KGSL has to try another hole. */
+         reservations[count++] = probe.id;
+      } else {
+         /* Reserve only the space up to the next 4 GiB boundary. Keeping a full 4 GiB probe would leave the next
+          * contiguous allocation misaligned by the same amount.
+          */
+         kgsl_free_id(fd, probe.id);
+         struct kgsl_gpuobj_alloc pad = { .size = remaining, .flags = vbo_flags };
+         if (safe_ioctl(fd, IOCTL_KGSL_GPUOBJ_ALLOC, &pad)) {
+            ret = -errno;
+            break;
+         }
+         reservations[count++] = pad.id;
+      }
+      last_iova = probe.iova;
+   }
+
+   while (count)
+      kgsl_free_id(fd, reservations[--count]);
+   return ret;
+}
+
+/* Allow concurrent allocations and frees, but exclude both while a retry probes and reserves GPU addresses. */
+static std::shared_mutex kgsl_alloc_mutex;
+
+static int
+kgsl_alloc(const struct tu_physical_device *pdev,
+           uint64_t size,
+           uint64_t flags,
+           int dma_fd,
+           uint64_t client_iova,
+           bool avoid_rollover,
+           struct kgsl_allocation *alloc)
+{
+   const int fd = pdev->local_fd;
+   if (!pdev->needs_32b_rollover_workaround)
+      return kgsl_alloc_once(fd, size, flags, dma_fd, client_iova, alloc);
+
+   std::shared_lock read_lock(kgsl_alloc_mutex);
+   int ret = kgsl_alloc_once(fd, size, flags, dma_fd, client_iova, alloc);
+   if (ret || client_iova || !avoid_rollover)
+      return ret;
+
+   const uint64_t remaining = kgsl_bytes_to_rollover_boundary(alloc->iova);
+   if (alloc->size <= remaining)
+      return 0;
+
+   if (alloc->map || (pdev->has_sparse && pdev->kgsl_has_vbo_no_map_zero && !kgsl_rollover_retry_limit_reached)) {
+      /* Keep the original allocation until we have exclusive access. */
+      read_lock.unlock();
+      std::unique_lock write_lock(kgsl_alloc_mutex);
+
+      if (alloc->map) {
+         /* SVM grows downwards. Try one mmap hint that fits the BO below the boundary, rounded down to the
+          * largest alignment KGSL uses (2 MiB).
+          */
+         uint64_t hint = ROUND_DOWN_TO(alloc->iova + remaining - alloc->size, 1ull << 21);
+         munmap(alloc->map, alloc->mmapsize);
+         kgsl_free_id(fd, alloc->id);
+         ret = kgsl_alloc_once(fd, size, flags, dma_fd, 0, alloc, hint);
+      } else if (!kgsl_rollover_retry_limit_reached) {
+         /* Another thread may have exhausted the search budget while we waited. */
+         ret = kgsl_retry_alloc_no_rollover(fd, size, flags, dma_fd, alloc);
+      }
+
+      /* Padding or the SVM hint may prevent an otherwise valid allocation. Retry the original request and accept
+       * a crossing if necessary.
+       */
+      if (ret)
+         ret = kgsl_alloc_once(fd, size, flags, dma_fd, 0, alloc);
+   }
+
+   if (!ret && alloc->size > kgsl_bytes_to_rollover_boundary(alloc->iova)) {
+      mesa_logw_once("KGSL allocation at 0x%" PRIx64 " (size 0x%" PRIx64
+                     ") crosses a 4 GiB boundary. Indirect draws or IB "
+                     "preemption may cause incorrect rendering or hangs.",
+                     alloc->iova, alloc->size);
+   }
+
+   return ret;
+}
+
 static VkResult
-kgsl_alloc_bo(
-   struct tu_device *dev, uint64_t size, uint64_t flags, int dma_fd, uint64_t client_iova, struct tu_bo **out_bo)
+kgsl_alloc_bo(struct tu_device *dev,
+              uint64_t size,
+              uint64_t flags,
+              int dma_fd,
+              uint64_t client_iova,
+              bool avoid_rollover,
+              struct tu_bo **out_bo)
 {
    struct kgsl_allocation alloc;
-   int ret = kgsl_alloc(dev->physical_device->local_fd, size, flags, dma_fd, client_iova, &alloc);
+   int ret = kgsl_alloc(dev->physical_device, size, flags, dma_fd, client_iova, avoid_rollover, &alloc);
    if (ret) {
       if (client_iova && ret == -EEXIST)
          return vk_error(dev, VK_ERROR_INVALID_OPAQUE_CAPTURE_ADDRESS);
@@ -398,6 +539,7 @@ kgsl_bo_init(struct tu_device *dev,
                           "cannot allocate an exportable BO with a fixed address");
       }
 
+      flags = static_cast<tu_bo_alloc_flags>(flags & TU_BO_ALLOC_NO_32B_ROLLOVER);
       switch(dev->physical_device->kgsl_dma_type) {
       case TU_KGSL_DMA_TYPE_DMAHEAP:
          return bo_init_new_dmaheap(dev, out_bo, size, align, flags);
@@ -436,7 +578,7 @@ kgsl_bo_init(struct tu_device *dev,
       kgsl_flags |= KGSL_MEMFLAGS_FORCE_32BIT;
 
    struct tu_bo *bo;
-   VkResult result = kgsl_alloc_bo(dev, size, kgsl_flags, -1, client_iova, &bo);
+   VkResult result = kgsl_alloc_bo(dev, size, kgsl_flags, -1, client_iova, flags & TU_BO_ALLOC_NO_32B_ROLLOVER, &bo);
    if (result != VK_SUCCESS)
       return result;
 
@@ -472,7 +614,7 @@ kgsl_bo_init_dmabuf(struct tu_device *dev,
                     int fd)
 {
    struct tu_bo *bo;
-   VkResult result = kgsl_alloc_bo(dev, size, kgsl_align_flag(align), fd, 0, &bo);
+   VkResult result = kgsl_alloc_bo(dev, size, kgsl_align_flag(align), fd, 0, flags & TU_BO_ALLOC_NO_32B_ROLLOVER, &bo);
    if (result != VK_SUCCESS)
       return result;
 
@@ -532,6 +674,8 @@ kgsl_bo_allow_dump(struct tu_device *dev, struct tu_bo *bo)
 static void
 kgsl_free_bo(struct tu_device *dev, struct tu_bo *bo)
 {
+   std::shared_lock lock(kgsl_alloc_mutex);
+
    /* Tell sparse array that entry is free */
    uint32_t id = bo->gem_handle;
    memset(bo, 0, sizeof(*bo));
@@ -577,7 +721,7 @@ kgsl_sparse_vma_init(struct tu_device *dev,
       kgsl_flags |= KGSL_MEMFLAGS_VBO_NO_MAP_ZERO;
 
    struct tu_bo *bo;
-   VkResult result = kgsl_alloc_bo(dev, size, kgsl_flags, -1, client_iova, &bo);
+   VkResult result = kgsl_alloc_bo(dev, size, kgsl_flags, -1, client_iova, flags & TU_SPARSE_VMA_NO_32B_ROLLOVER, &bo);
    if (result != VK_SUCCESS)
       return result;
 
@@ -611,6 +755,7 @@ get_kgsl_prop(int fd, unsigned int type, void *value, size_t size)
 static bool
 kgsl_is_memory_type_supported(int fd, uint32_t flags)
 {
+   std::shared_lock lock(kgsl_alloc_mutex);
    struct kgsl_gpumem_alloc_id req_alloc = {
       .flags = flags,
       .size = 0x1000,
@@ -635,13 +780,19 @@ kgsl_is_memory_type_supported(int fd, uint32_t flags)
    return supported;
 }
 
-static bool
-kgsl_is_virtual_bo_supported(int fd)
+struct kgsl_vbo_capabilities {
+   bool supported;
+   bool no_map_zero;
+};
+
+static struct kgsl_vbo_capabilities
+kgsl_get_vbo_capabilities(int fd)
 {
-   bool supported = false;
+   std::shared_lock lock(kgsl_alloc_mutex);
+   struct kgsl_vbo_capabilities caps = {};
    struct kgsl_gpuobj_alloc req_alloc_parent = {
       .size = 0x2000,
-      .flags = KGSL_MEMFLAGS_VBO,
+      .flags = KGSL_MEMFLAGS_VBO | KGSL_MEMFLAGS_VBO_NO_MAP_ZERO,
    };
    struct kgsl_gpumem_alloc_id req_alloc_child = {
       .size = 0x1000,
@@ -653,7 +804,7 @@ kgsl_is_virtual_bo_supported(int fd)
 
    int ret = safe_ioctl(fd, IOCTL_KGSL_GPUOBJ_ALLOC, &req_alloc_parent);
    if (ret) {
-      return false;
+      return caps;
    }
 
    ret = safe_ioctl(fd, IOCTL_KGSL_GPUMEM_ALLOC_ID, &req_alloc_child);
@@ -682,7 +833,11 @@ kgsl_is_virtual_bo_supported(int fd)
       goto free_child;
    }
 
-   supported = true;
+   caps.supported = true;
+   /* Older kernels silently strip NO_MAP_ZERO and map the zero page across the entire range, making large probes
+    * too expensive for kgsl_retry_alloc_no_rollover.
+    */
+   caps.no_map_zero = req_alloc_parent.flags & KGSL_MEMFLAGS_VBO_NO_MAP_ZERO;
 
 free_child:
    req_free_child = { .id = req_alloc_child.id };
@@ -692,7 +847,7 @@ free_parent:
    req_free_parent = { .id = req_alloc_parent.id };
    safe_ioctl(fd, IOCTL_KGSL_GPUOBJ_FREE, &req_free_parent);
 
-   return supported;
+   return caps;
 }
 
 enum kgsl_syncobj_state {
@@ -2146,7 +2301,11 @@ tu_knl_kgsl_load(struct tu_instance *instance, int fd)
       fd, KGSL_MEMFLAGS_IOCOHERENT |
              (KGSL_CACHEMODE_WRITEBACK << KGSL_CACHEMODE_SHIFT));
 
-   device->has_sparse = kgsl_is_virtual_bo_supported(fd);
+   {
+      const struct kgsl_vbo_capabilities vbo_caps = kgsl_get_vbo_capabilities(fd);
+      device->has_sparse = vbo_caps.supported;
+      device->kgsl_has_vbo_no_map_zero = vbo_caps.no_map_zero;
+   }
    device->has_sparse_prr = device->has_sparse;
    device->has_lazy_bos = device->has_sparse;
    if (get_kgsl_prop(fd, KGSL_PROP_GPU_VA64_SIZE, &device->va_size, sizeof(device->va_size)) != VK_SUCCESS &&
