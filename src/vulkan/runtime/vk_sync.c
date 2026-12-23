@@ -303,18 +303,6 @@ assert_valid_wait(struct vk_sync *sync,
       assert(sync->type->features & VK_SYNC_FEATURE_WAIT_PENDING);
 }
 
-static uint64_t
-get_max_abs_timeout_ns(void)
-{
-   static int max_timeout_ms = -1;
-   if (max_timeout_ms < 0)
-      max_timeout_ms = debug_get_num_option("MESA_VK_MAX_TIMEOUT", 0);
-
-   if (max_timeout_ms == 0)
-      return UINT64_MAX;
-   else
-      return os_time_get_absolute_timeout(max_timeout_ms * 1000000ull);
-}
 
 static VkResult
 __vk_sync_wait(struct vk_device *device,
@@ -349,7 +337,7 @@ vk_sync_wait(struct vk_device *device,
              enum vk_sync_wait_flags wait_flags,
              uint64_t abs_timeout_ns)
 {
-   uint64_t max_abs_timeout_ns = get_max_abs_timeout_ns();
+   uint64_t max_abs_timeout_ns = device->max_sync_timeout_ns;
    if (abs_timeout_ns > max_abs_timeout_ns) {
       VkResult result =
          __vk_sync_wait(device, sync, wait_value, wait_flags,
@@ -444,7 +432,7 @@ vk_sync_wait_many(struct vk_device *device,
                   enum vk_sync_wait_flags wait_flags,
                   uint64_t abs_timeout_ns)
 {
-   uint64_t max_abs_timeout_ns = get_max_abs_timeout_ns();
+   uint64_t max_abs_timeout_ns = device->max_sync_timeout_ns;
    if (abs_timeout_ns > max_abs_timeout_ns) {
       VkResult result =
          __vk_sync_wait_many(device, wait_count, waits, wait_flags,
