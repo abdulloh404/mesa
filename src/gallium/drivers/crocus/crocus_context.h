@@ -906,6 +906,7 @@ crocus_disk_cache_retrieve(struct crocus_context *ice,
 /* crocus_program_cache.c */
 
 void crocus_init_program_cache(struct crocus_context *ice);
+void crocus_reset_program_cache(struct crocus_context *ice);
 void crocus_destroy_program_cache(struct crocus_context *ice);
 void crocus_print_program_cache(struct crocus_context *ice);
 struct crocus_compiled_shader *crocus_find_cached_shader(struct crocus_context *ice,

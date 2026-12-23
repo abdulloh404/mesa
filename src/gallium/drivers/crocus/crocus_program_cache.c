@@ -299,6 +299,53 @@ crocus_init_program_cache(struct crocus_context *ice)
                     MAP_READ | MAP_WRITE | MAP_ASYNC | MAP_PERSISTENT);
 }
 
+static void 
+crocus_delete_shader(struct hash_entry *entry)
+{
+   struct crocus_compiled_shader *shader = (struct crocus_compiled_shader *) entry->data;
+   ralloc_free(shader);
+}
+
+void
+crocus_reset_program_cache(struct crocus_context *ice)
+{
+   perf_debug(&ice->dbg, "Exceeded state cache size limit.  Clearing the set "
+              "of compiled programs, which will trigger recompiles\n");
+
+  _mesa_hash_table_clear(ice->shaders.cache, crocus_delete_shader);
+   ice->shaders.cache_next_offset = 0;
+   crocus_cache_new_bo(ice, ice->shaders.cache_bo->size);
+
+   /* We need to make sure that the programs get regenerated, since
+    * any offsets leftover in crocus_context will no longer be valid.
+    */
+   ice->state.stage_dirty |= CROCUS_STAGE_DIRTY_UNCOMPILED_VS |
+                             CROCUS_STAGE_DIRTY_UNCOMPILED_TCS |
+                             CROCUS_STAGE_DIRTY_UNCOMPILED_TES |
+                             CROCUS_STAGE_DIRTY_UNCOMPILED_GS |
+                             CROCUS_STAGE_DIRTY_UNCOMPILED_FS |
+                             CROCUS_STAGE_DIRTY_UNCOMPILED_CS;
+
+   ice->state.stage_dirty |= CROCUS_STAGE_DIRTY_VS |
+                             CROCUS_STAGE_DIRTY_TCS |
+                             CROCUS_STAGE_DIRTY_TES |
+                             CROCUS_STAGE_DIRTY_GS |
+                             CROCUS_STAGE_DIRTY_FS |
+                             CROCUS_STAGE_DIRTY_CS;
+
+   for (int i = 0; i < MESA_SHADER_STAGES; i++)
+      ice->shaders.prog[i] = NULL;
+   ice->shaders.clip_prog = NULL;
+   ice->shaders.sf_prog = NULL;
+   ice->shaders.ff_gs_prog = NULL;
+   ice->shaders.last_vue_map = NULL;
+
+   for (unsigned i = 0; i < ice->batch_count; i++)
+      crocus_batch_flush(&ice->batches[i]);
+
+   crocus_update_compiled_shaders(ice);
+}
+
 void
 crocus_destroy_program_cache(struct crocus_context *ice)
 {

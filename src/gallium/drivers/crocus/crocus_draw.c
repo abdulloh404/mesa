@@ -443,6 +443,9 @@ crocus_draw_vbo(struct pipe_context *ctx,
 
    ice->state.dirty &= ~CROCUS_ALL_DIRTY_FOR_RENDER;
    ice->state.stage_dirty &= ~CROCUS_ALL_STAGE_DIRTY_FOR_RENDER;
+
+   if (ice->shaders.cache->entries > 1999) 
+      crocus_reset_program_cache(ice);
 }
 
 static void
