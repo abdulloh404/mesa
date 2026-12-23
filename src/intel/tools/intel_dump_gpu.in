@@ -22,6 +22,21 @@ contents and execution of the GEM application.
 
   -f, --frame=ID      Only dump objects for frame ID
 
+      --cmd-dump-dir=DIR
+                      Enable CmdParser-format dumping into directory DIR
+
+      --cmd-dump-platform=ID
+                      IGFX_* PRODUCT_FAMILY override integer for CmdParser dumps.
+                      Use if app unable to autodetect platform.
+                      (Used only with --cmd-dump-dir)
+
+      --cmd-dump-driver=X
+                      Driver letter for CmdParser dumps: V or O (default V)
+
+      --cmd-dump-trim-pad=N
+                      Trailing-zero-trim margin in bytes for CmdParser dumps
+                      (default 0 = trimming disabled)
+
   -v                  Enable verbose output
 
   -vv                 Enable extra verbosity - dumps gtt mappings
@@ -102,6 +117,22 @@ while true; do
         --frame=*)
             frame=${1##--frame=}
             add_arg "frame=${frame}"
+            shift
+            ;;
+        --cmd-dump-dir=*)
+            add_arg "cmd_dump_dir=${1##--cmd-dump-dir=}"
+            shift
+            ;;
+        --cmd-dump-platform=*)
+            add_arg "cmd_dump_platform=${1##--cmd-dump-platform=}"
+            shift
+            ;;
+        --cmd-dump-driver=*)
+            add_arg "cmd_dump_driver=${1##--cmd-dump-driver=}"
+            shift
+            ;;
+        --cmd-dump-trim-pad=*)
+            add_arg "cmd_dump_trim_pad=${1##--cmd-dump-trim-pad=}"
             shift
             ;;
         --gdb)
