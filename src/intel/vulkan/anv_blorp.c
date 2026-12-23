@@ -954,6 +954,15 @@ void anv_CmdCopyMemoryToImageKHR(
                               region->imageSubresource,
                               region->imageOffset, region->imageExtent,
                               true);
+
+         if (pCopyMemoryInfo->regionCount > 1) {
+            /* Ensure correct ordering of image stores. */
+            anv_add_pending_pipe_bits(cmd_buffer,
+                                      VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                      VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                      ANV_PIPE_HDC_PIPELINE_FLUSH_BIT,
+                                      "back-to-back copy");
+         }
       }
 
       anv_blorp_batch_finish(&batch);

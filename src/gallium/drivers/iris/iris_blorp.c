@@ -426,9 +426,15 @@ iris_blorp_exec_render(struct blorp_batch *blorp_batch,
    if (params->src.enabled)
       iris_bo_bump_seqno(params->src.addr.buffer, batch->next_seqno,
                          IRIS_DOMAIN_SAMPLER_READ);
-   if (params->dst.enabled)
-      iris_bo_bump_seqno(params->dst.addr.buffer, batch->next_seqno,
-                         IRIS_DOMAIN_RENDER_WRITE);
+   if (params->dst.enabled) {
+      if (params->dst.view.usage & ISL_SURF_USAGE_STORAGE_BIT) {
+         iris_bo_bump_seqno(params->dst.addr.buffer, batch->next_seqno,
+                            IRIS_DOMAIN_DATA_WRITE);
+      } else {
+         iris_bo_bump_seqno(params->dst.addr.buffer, batch->next_seqno,
+                            IRIS_DOMAIN_RENDER_WRITE);
+      }
+   }
    if (params->depth.enabled)
       iris_bo_bump_seqno(params->depth.addr.buffer, batch->next_seqno,
                          IRIS_DOMAIN_DEPTH_WRITE);

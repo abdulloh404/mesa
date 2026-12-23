@@ -44,35 +44,14 @@ struct blorp_blit_prog_key
 
    enum isl_aux_usage tex_aux_usage;
 
-   /* Actual number of samples per pixel in the source image. */
-   unsigned src_samples;
-
-   /* Actual number of samples per pixel in the destination image. */
-   unsigned dst_samples;
-
-   /* Number of samples per pixel that have been configured in the surface
-    * state for texturing from.
-    */
-   unsigned tex_samples;
-
-   /* Number of samples per pixel that have been configured in the render
-    * target.
-    */
-   unsigned rt_samples;
-
-   /* Actual MSAA layout used by the source image. */
-   enum isl_msaa_layout src_layout;
-
-   /* Actual MSAA layout used by the destination image. */
-   enum isl_msaa_layout dst_layout;
-
-   /* MSAA layout that has been configured in the surface state for texturing
-    * from.
-    */
-   enum isl_msaa_layout tex_layout;
-
-   /* MSAA layout that has been configured in the render target. */
-   enum isl_msaa_layout rt_layout;
+   /* Tiling properties of the original image and the surface state. */
+   struct swiz_info {
+      uint8_t samples;
+      uint8_t fmt_bpb;
+      enum isl_msaa_layout layout;
+      enum isl_surf_dim dim;
+      enum isl_tiling tiling;
+   } src, dst, tex, rt;
 
    /* The swizzle to apply to the source in the shader */
    struct isl_swizzle src_swizzle;
@@ -121,24 +100,6 @@ struct blorp_blit_prog_key
    /** True if we need to perform UINT -> SINT clamping. */
    bool uint32_to_sint;
 
-   /* True if the source image is W tiled.  If true, the surface state for the
-    * source image must be configured as Y tiled, and tex_samples must be 0.
-    */
-   bool src_tiled_w;
-
-   /* True if the destination image is W tiled.  If true, the surface state
-    * for the render target must be configured as Y tiled, and rt_samples must
-    * be 0.
-    */
-   bool dst_tiled_w;
-
-   /* True if the destination is an RGB format.  If true, the surface state
-    * for the render target must be configured as red with three times the
-    * normal width.  We need to do this because you cannot render to
-    * non-power-of-two formats.
-    */
-   bool dst_rgb;
-
    /* True if the rectangle being sent through the rendering pipeline might be
     * larger than the destination rectangle, so the WM program should kill any
     * pixels that are outside the destination rectangle.
@@ -181,6 +142,7 @@ struct blorp_builder {
    nir_variable *v_rect_grid;
    nir_variable *v_coord_transform;
    nir_variable *v_src_z;
+   nir_variable *v_dst_z;
    nir_variable *v_src_offset;
    nir_variable *v_dst_offset;
    nir_variable *v_src_inv_size;
@@ -222,6 +184,7 @@ blorp_builder_init(struct blorp_builder *bb,
    LOAD_INPUT(rect_grid, glsl_vec4_type())
    LOAD_INPUT(coord_transform, glsl_vec4_type())
    LOAD_INPUT(src_z, glsl_float_type())
+   LOAD_INPUT(dst_z, glsl_uint_type())
    LOAD_INPUT(src_offset, glsl_vector_type(GLSL_TYPE_UINT, 2))
    LOAD_INPUT(dst_offset, glsl_vector_type(GLSL_TYPE_UINT, 2))
    LOAD_INPUT(src_inv_size, glsl_vector_type(GLSL_TYPE_FLOAT, 2))
@@ -232,9 +195,17 @@ blorp_builder_init(struct blorp_builder *bb,
 }
 
 static nir_def *
+blorp_pad_load(nir_builder *build, nir_variable *var, uint64_t imm_val)
+{
+   nir_def *v = nir_load_var(build, var);
+   return nir_pad_vector_imm_int(build, v, imm_val, v->num_components + 1);
+}
+
+static nir_def *
 blorp_blit_get_frag_coords(nir_builder *b, struct blorp_builder *bb)
 {
    nir_def *coord = nir_f2i32(b, nir_build_frag_coord(b, 2));
+   coord = nir_pad_vector_imm_int(b, coord, 0, 4);
 
    /* Account for destination surface intratile offset
     *
@@ -245,21 +216,23 @@ blorp_blit_get_frag_coords(nir_builder *b, struct blorp_builder *bb)
     * intra-tile offset.
     */
    if (bb->key->need_dst_offset)
-      coord = nir_isub(b, coord, nir_load_var(b, bb->v_dst_offset));
+      coord = nir_isub(b, coord, blorp_pad_load(b, bb->v_dst_offset, 0));
 
    if (bb->key->persample_msaa_dispatch) {
       b->shader->info.fs.uses_sample_shading = true;
-      return nir_vec3(b, nir_channel(b, coord, 0), nir_channel(b, coord, 1),
-                      nir_load_sample_id(b));
-   } else {
-      return coord;
+      coord = nir_vector_insert_imm(b, coord, nir_load_sample_id(b), 3);
    }
+
+   coord = nir_vector_insert_imm(b, coord, nir_load_var(b, bb->v_dst_z), 2);
+
+   return coord;
 }
 
 static nir_def *
 blorp_blit_get_cs_dst_coords(nir_builder *b, struct blorp_builder *bb)
 {
    nir_def *coord = nir_load_global_invocation_id(b, 32);
+   coord = nir_pad_vector_imm_int(b, coord, 0, 4);
 
    /* Account for destination surface intratile offset
     *
@@ -270,10 +243,15 @@ blorp_blit_get_cs_dst_coords(nir_builder *b, struct blorp_builder *bb)
     * intra-tile offset.
     */
    if (bb->key->need_dst_offset)
-      coord = nir_isub(b, coord, nir_load_var(b, bb->v_dst_offset));
+      coord = nir_isub(b, coord, blorp_pad_load(b, bb->v_dst_offset, 0));
 
    assert(bb->blorp->isl_dev->info->ver >= 30 || !bb->key->persample_msaa_dispatch);
-   return nir_trim_vector(b, coord, bb->key->dst_samples > 1 ? 3 : 2);
+   if (bb->key->dst.samples > 1)
+      coord = nir_swizzle(b, coord, (unsigned[4]){0,1,3,2}, 4);
+
+   coord = nir_vector_insert_imm(b, coord, nir_load_var(b, bb->v_dst_z), 2);
+
+   return coord;
 }
 
 /**
@@ -284,12 +262,20 @@ static nir_def *
 blorp_blit_apply_transform(nir_builder *b, nir_def *src_pos,
                            struct blorp_builder *bb)
 {
-   nir_def *coord_transform = nir_load_var(b, bb->v_coord_transform);
+   /* To properly handle 3-D and 2-D array textures, we pull the Z component
+    * from an input.
+    */
+   nir_def *src_z = nir_load_var(b, bb->v_src_z);
+   src_pos = nir_vector_insert_imm(b, src_pos, src_z, 2);
 
-   nir_def *offset = nir_vec2(b, nir_channel(b, coord_transform, 1),
-                                     nir_channel(b, coord_transform, 3));
-   nir_def *mul = nir_vec2(b, nir_channel(b, coord_transform, 0),
-                                  nir_channel(b, coord_transform, 2));
+   nir_def *coord_transform = nir_load_var(b, bb->v_coord_transform);
+   assert(coord_transform->bit_size == 32);
+
+   nir_def *offset = nir_channels(b, coord_transform, 0b1010);
+   offset = nir_pad_vector_imm_int(b, offset, 0, src_pos->num_components);
+
+   nir_def *mul = nir_channels(b, coord_transform, 0b0101);
+   mul = nir_pad_vector_imm_int(b, mul, fui(1.0f), src_pos->num_components);
 
    return nir_fadd(b, nir_fmul(b, src_pos, mul), offset);
 }
@@ -344,20 +330,7 @@ blorp_create_nir_tex_instr(nir_builder *b, struct blorp_builder *bb,
          nir_imm_int(b, BLORP_SAMPLER_INDEX));
    }
 
-   /* To properly handle 3-D and 2-D array textures, we pull the Z component
-    * from an input.  TODO: This is a bit magic; we should probably make this
-    * more explicit in the future.
-    */
-   assert(pos->num_components >= 2);
-   if (op == nir_texop_txf || op == nir_texop_txf_ms ||
-       op == nir_texop_txf_ms_mcs_intel) {
-      pos = nir_vec3(b, nir_channel(b, pos, 0), nir_channel(b, pos, 1),
-                        nir_f2i32(b, nir_load_var(b, bb->v_src_z)));
-   } else {
-      pos = nir_vec3(b, nir_channel(b, pos, 0), nir_channel(b, pos, 1),
-                        nir_load_var(b, bb->v_src_z));
-   }
-
+   pos = nir_trim_vector(b, pos, 3);
    tex->src[src_idx++] = nir_tex_src_for_ssa(
       nir_tex_src_coord,
       tex_needs_16bits(op, bb) ? nir_u2u16(b, pos) : pos);
@@ -372,12 +345,14 @@ blorp_create_nir_tex_instr(nir_builder *b, struct blorp_builder *bb,
 static nir_def *
 blorp_nir_tex(nir_builder *b, struct blorp_builder *bb, nir_def *pos)
 {
-   if (bb->key->need_src_offset)
-      pos = nir_fadd(b, pos, nir_i2f32(b, nir_load_var(b, bb->v_src_offset)));
+   if (bb->key->need_src_offset) {
+      nir_def *src_offset = blorp_pad_load(b, bb->v_src_offset, 0);
+      pos = nir_fadd(b, pos, nir_i2f32(b, src_offset));
+   }
 
    /* If the sampler requires normalized coordinates, we need to compensate. */
    if (bb->key->src_coords_normalized)
-      pos = nir_fmul(b, pos, nir_load_var(b, bb->v_src_inv_size));
+      pos = nir_fmul(b, pos, blorp_pad_load(b, bb->v_src_inv_size, fui(1.0)));
 
    nir_tex_instr *tex = blorp_create_nir_tex_instr(
       b, bb, nir_texop_txl, pos,
@@ -386,7 +361,6 @@ blorp_nir_tex(nir_builder *b, struct blorp_builder *bb, nir_def *pos)
       bb->key->texture_data_type,
       BLORP_TEXTURE_BT_INDEX);
 
-   assert(pos->num_components == 2);
    tex->sampler_dim = GLSL_SAMPLER_DIM_2D;
 
    return &tex->def;
@@ -426,7 +400,7 @@ blorp_nir_txf_buf(nir_builder *b, struct blorp_builder *bb,
    nir_push_else(b, NULL);
    {
       /* Get the offset into the buffer if we're beyond src_buffer_first_row */
-      pos = nir_vec2(b,
+      pos = nir_vec3(b,
                      nir_iadd(b,
                               nir_imul(b,
                                        nir_isub(b,
@@ -434,7 +408,8 @@ blorp_nir_txf_buf(nir_builder *b, struct blorp_builder *bb,
                                                 buf_start),
                                     nir_load_var(b, bb->v_src_buffer_row_pitch)),
                               nir_channel(b, pos, 0)),
-                     nir_imm_int(b, 0));
+                     nir_imm_int(b, 0),
+                     nir_channel(b, pos, 2));
 
       buf = blorp_create_nir_tex_instr(b, bb, nir_texop_txf, pos,
                                        (nir_tex_src) {},
@@ -455,9 +430,7 @@ blorp_nir_txf_ms(nir_builder *b, struct blorp_builder *bb,
       b, bb, nir_texop_txf_ms, pos,
       nir_tex_src_for_ssa(
          nir_tex_src_ms_index,
-         pos->num_components == 2 ?
-         nir_imm_intN_t(b, 0, bit_size) :
-         nir_u2uN(b, nir_channel(b, pos, 2), bit_size)),
+         nir_u2uN(b, nir_channel(b, pos, 3), bit_size)),
       dst_type, BLORP_TEXTURE_BT_INDEX);
 
    tex->sampler_dim = GLSL_SAMPLER_DIM_MS;
@@ -475,293 +448,6 @@ blorp_blit_txf_ms_mcs(nir_builder *b, struct blorp_builder *bb, nir_def *pos)
    tex->sampler_dim = GLSL_SAMPLER_DIM_MS;
 
    return &tex->def;
-}
-
-/**
- * Emit code to compensate for the difference between Y and W tiling.
- *
- * This code modifies the X and Y coordinates according to the formula:
- *
- *   (X', Y', S') = detile(W-MAJOR, tile(Y-MAJOR, X, Y, S))
- *
- * (See blorp_build_nir_shader).
- */
-static inline nir_def *
-blorp_nir_retile_y_to_w(nir_builder *b, nir_def *pos)
-{
-   assert(pos->num_components == 2);
-   nir_def *x_Y = nir_channel(b, pos, 0);
-   nir_def *y_Y = nir_channel(b, pos, 1);
-
-   /* Given X and Y coordinates that describe an address using Y tiling,
-    * translate to the X and Y coordinates that describe the same address
-    * using W tiling.
-    *
-    * If we break down the low order bits of X and Y, using a
-    * single letter to represent each low-order bit:
-    *
-    *   X = A << 7 | 0bBCDEFGH
-    *   Y = J << 5 | 0bKLMNP                                       (1)
-    *
-    * Then we can apply the Y tiling formula to see the memory offset being
-    * addressed:
-    *
-    *   offset = (J * tile_pitch + A) << 12 | 0bBCDKLMNPEFGH       (2)
-    *
-    * If we apply the W detiling formula to this memory location, that the
-    * corresponding X' and Y' coordinates are:
-    *
-    *   X' = A << 6 | 0bBCDPFH                                     (3)
-    *   Y' = J << 6 | 0bKLMNEG
-    *
-    * Combining (1) and (3), we see that to transform (X, Y) to (X', Y'),
-    * we need to make the following computation:
-    *
-    *   X' = (X & ~0b1011) >> 1 | (Y & 0b1) << 2 | X & 0b1         (4)
-    *   Y' = (Y & ~0b1) << 1 | (X & 0b1000) >> 2 | (X & 0b10) >> 1
-    */
-   nir_def *x_W = nir_imm_int(b, 0);
-   x_W = nir_mask_shift_or(b, x_W, x_Y, 0xfffffff4, -1);
-   x_W = nir_mask_shift_or(b, x_W, y_Y, 0x1, 2);
-   x_W = nir_mask_shift_or(b, x_W, x_Y, 0x1, 0);
-
-   nir_def *y_W = nir_imm_int(b, 0);
-   y_W = nir_mask_shift_or(b, y_W, y_Y, 0xfffffffe, 1);
-   y_W = nir_mask_shift_or(b, y_W, x_Y, 0x8, -2);
-   y_W = nir_mask_shift_or(b, y_W, x_Y, 0x2, -1);
-
-   return nir_vec2(b, x_W, y_W);
-}
-
-/**
- * Emit code to compensate for the difference between Y and W tiling.
- *
- * This code modifies the X and Y coordinates according to the formula:
- *
- *   (X', Y', S') = detile(Y-MAJOR, tile(W-MAJOR, X, Y, S))
- *
- * (See blorp_build_nir_shader).
- */
-static inline nir_def *
-blorp_nir_retile_w_to_y(nir_builder *b, nir_def *pos)
-{
-   assert(pos->num_components == 2);
-   nir_def *x_W = nir_channel(b, pos, 0);
-   nir_def *y_W = nir_channel(b, pos, 1);
-
-   /* Applying the same logic as above, but in reverse, we obtain the
-    * formulas:
-    *
-    * X' = (X & ~0b101) << 1 | (Y & 0b10) << 2 | (Y & 0b1) << 1 | X & 0b1
-    * Y' = (Y & ~0b11) >> 1 | (X & 0b100) >> 2
-    */
-   nir_def *x_Y = nir_imm_int(b, 0);
-   x_Y = nir_mask_shift_or(b, x_Y, x_W, 0xfffffffa, 1);
-   x_Y = nir_mask_shift_or(b, x_Y, y_W, 0x2, 2);
-   x_Y = nir_mask_shift_or(b, x_Y, y_W, 0x1, 1);
-   x_Y = nir_mask_shift_or(b, x_Y, x_W, 0x1, 0);
-
-   nir_def *y_Y = nir_imm_int(b, 0);
-   y_Y = nir_mask_shift_or(b, y_Y, y_W, 0xfffffffc, -1);
-   y_Y = nir_mask_shift_or(b, y_Y, x_W, 0x4, -2);
-
-   return nir_vec2(b, x_Y, y_Y);
-}
-
-/**
- * Emit code to compensate for the difference between MSAA and non-MSAA
- * surfaces.
- *
- * This code modifies the X and Y coordinates according to the formula:
- *
- *   (X', Y', S') = encode_msaa(num_samples, IMS, X, Y, S)
- */
-static inline nir_def *
-blorp_nir_encode_msaa(nir_builder *b, nir_def *pos,
-                      unsigned num_samples, enum isl_msaa_layout layout)
-{
-   assert(pos->num_components == 2 || pos->num_components == 3);
-
-   switch (layout) {
-   case ISL_MSAA_LAYOUT_NONE:
-      assert(pos->num_components == 2);
-      return pos;
-   case ISL_MSAA_LAYOUT_ARRAY:
-      /* No translation needed */
-      return pos;
-   case ISL_MSAA_LAYOUT_INTERLEAVED: {
-      nir_def *x_in = nir_channel(b, pos, 0);
-      nir_def *y_in = nir_channel(b, pos, 1);
-      nir_def *s_in = pos->num_components == 2 ? nir_imm_int(b, 0) :
-                                                     nir_channel(b, pos, 2);
-
-      nir_def *x_out = nir_imm_int(b, 0);
-      nir_def *y_out = nir_imm_int(b, 0);
-      switch (num_samples) {
-      case 2:
-      case 4:
-         /* encode_msaa(2, IMS, X, Y, S) = (X', Y', 0)
-          *   where X' = (X & ~0b1) << 1 | (S & 0b1) << 1 | (X & 0b1)
-          *         Y' = Y
-          *
-          * encode_msaa(4, IMS, X, Y, S) = (X', Y', 0)
-          *   where X' = (X & ~0b1) << 1 | (S & 0b1) << 1 | (X & 0b1)
-          *         Y' = (Y & ~0b1) << 1 | (S & 0b10) | (Y & 0b1)
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffffe, 1);
-         x_out = nir_mask_shift_or(b, x_out, s_in, 0x1, 1);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         if (num_samples == 2) {
-            y_out = y_in;
-         } else {
-            y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffffe, 1);
-            y_out = nir_mask_shift_or(b, y_out, s_in, 0x2, 0);
-            y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-         }
-         break;
-
-      case 8:
-         /* encode_msaa(8, IMS, X, Y, S) = (X', Y', 0)
-          *   where X' = (X & ~0b1) << 2 | (S & 0b100) | (S & 0b1) << 1
-          *              | (X & 0b1)
-          *         Y' = (Y & ~0b1) << 1 | (S & 0b10) | (Y & 0b1)
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffffe, 2);
-         x_out = nir_mask_shift_or(b, x_out, s_in, 0x4, 0);
-         x_out = nir_mask_shift_or(b, x_out, s_in, 0x1, 1);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffffe, 1);
-         y_out = nir_mask_shift_or(b, y_out, s_in, 0x2, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-         break;
-
-      case 16:
-         /* encode_msaa(16, IMS, X, Y, S) = (X', Y', 0)
-          *   where X' = (X & ~0b1) << 2 | (S & 0b100) | (S & 0b1) << 1
-          *              | (X & 0b1)
-          *         Y' = (Y & ~0b1) << 2 | (S & 0b1000) >> 1 (S & 0b10)
-          *              | (Y & 0b1)
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffffe, 2);
-         x_out = nir_mask_shift_or(b, x_out, s_in, 0x4, 0);
-         x_out = nir_mask_shift_or(b, x_out, s_in, 0x1, 1);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffffe, 2);
-         y_out = nir_mask_shift_or(b, y_out, s_in, 0x8, -1);
-         y_out = nir_mask_shift_or(b, y_out, s_in, 0x2, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-         break;
-
-      default:
-         UNREACHABLE("Invalid number of samples for IMS layout");
-      }
-
-      return nir_vec2(b, x_out, y_out);
-   }
-
-   default:
-      UNREACHABLE("Invalid MSAA layout");
-   }
-}
-
-/**
- * Emit code to compensate for the difference between MSAA and non-MSAA
- * surfaces.
- *
- * This code modifies the X and Y coordinates according to the formula:
- *
- *   (X', Y', S) = decode_msaa(num_samples, IMS, X, Y, S)
- */
-static inline nir_def *
-blorp_nir_decode_msaa(nir_builder *b, nir_def *pos,
-                      unsigned num_samples, enum isl_msaa_layout layout)
-{
-   assert(pos->num_components == 2 || pos->num_components == 3);
-
-   switch (layout) {
-   case ISL_MSAA_LAYOUT_NONE:
-      /* No translation necessary, and S should already be zero. */
-      assert(pos->num_components == 2);
-      return pos;
-   case ISL_MSAA_LAYOUT_ARRAY:
-      /* No translation necessary. */
-      return pos;
-   case ISL_MSAA_LAYOUT_INTERLEAVED: {
-      assert(pos->num_components == 2);
-
-      nir_def *x_in = nir_channel(b, pos, 0);
-      nir_def *y_in = nir_channel(b, pos, 1);
-
-      nir_def *x_out = nir_imm_int(b, 0);
-      nir_def *y_out = nir_imm_int(b, 0);
-      nir_def *s_out = nir_imm_int(b, 0);
-      switch (num_samples) {
-      case 2:
-      case 4:
-         /* decode_msaa(2, IMS, X, Y, 0) = (X', Y', S)
-          *   where X' = (X & ~0b11) >> 1 | (X & 0b1)
-          *         S = (X & 0b10) >> 1
-          *
-          * decode_msaa(4, IMS, X, Y, 0) = (X', Y', S)
-          *   where X' = (X & ~0b11) >> 1 | (X & 0b1)
-          *         Y' = (Y & ~0b11) >> 1 | (Y & 0b1)
-          *         S = (Y & 0b10) | (X & 0b10) >> 1
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffffc, -1);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         if (num_samples == 2) {
-            y_out = y_in;
-            s_out = nir_mask_shift_or(b, s_out, x_in, 0x2, -1);
-         } else {
-            y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffffc, -1);
-            y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-            s_out = nir_mask_shift_or(b, s_out, x_in, 0x2, -1);
-            s_out = nir_mask_shift_or(b, s_out, y_in, 0x2, 0);
-         }
-         break;
-
-      case 8:
-         /* decode_msaa(8, IMS, X, Y, 0) = (X', Y', S)
-          *   where X' = (X & ~0b111) >> 2 | (X & 0b1)
-          *         Y' = (Y & ~0b11) >> 1 | (Y & 0b1)
-          *         S = (X & 0b100) | (Y & 0b10) | (X & 0b10) >> 1
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffff8, -2);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffffc, -1);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-         s_out = nir_mask_shift_or(b, s_out, x_in, 0x4, 0);
-         s_out = nir_mask_shift_or(b, s_out, y_in, 0x2, 0);
-         s_out = nir_mask_shift_or(b, s_out, x_in, 0x2, -1);
-         break;
-
-      case 16:
-         /* decode_msaa(16, IMS, X, Y, 0) = (X', Y', S)
-          *   where X' = (X & ~0b111) >> 2 | (X & 0b1)
-          *         Y' = (Y & ~0b111) >> 2 | (Y & 0b1)
-          *         S = (Y & 0b100) << 1 | (X & 0b100) |
-          *             (Y & 0b10) | (X & 0b10) >> 1
-          */
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0xfffffff8, -2);
-         x_out = nir_mask_shift_or(b, x_out, x_in, 0x1, 0);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0xfffffff8, -2);
-         y_out = nir_mask_shift_or(b, y_out, y_in, 0x1, 0);
-         s_out = nir_mask_shift_or(b, s_out, y_in, 0x4, 1);
-         s_out = nir_mask_shift_or(b, s_out, x_in, 0x4, 0);
-         s_out = nir_mask_shift_or(b, s_out, y_in, 0x2, 0);
-         s_out = nir_mask_shift_or(b, s_out, x_in, 0x2, -1);
-         break;
-
-      default:
-         UNREACHABLE("Invalid number of samples for IMS layout");
-      }
-
-      return nir_vec3(b, x_out, y_out, s_out);
-   }
-
-   default:
-      UNREACHABLE("Invalid MSAA layout");
-   }
 }
 
 /**
@@ -865,9 +551,7 @@ blorp_nir_combine_samples(nir_builder *b, struct blorp_builder *bb,
       /* Push sample i onto the stack */
       assert(stack_depth < ARRAY_SIZE(texture_data));
 
-      nir_def *ms_pos = nir_vec3(b, nir_channel(b, pos, 0),
-                                        nir_channel(b, pos, 1),
-                                        nir_imm_int(b, i));
+      nir_def *ms_pos = nir_vector_insert_imm(b, pos, nir_imm_int(b, i), 3);
       texture_data[stack_depth++] = blorp_nir_txf_ms(b, bb, ms_pos, dst_type);
 
       if (i == 0 && isl_aux_usage_has_mcs(tex_aux_usage)) {
@@ -1049,9 +733,10 @@ blorp_nir_manual_blend_bilinear(nir_builder *b, nir_def *pos,
          sample = nir_bcsel(b, nir_ilt_imm(b, sample, 8),
                             sample_low, sample_high);
       }
-      nir_def *pos_ms = nir_vec3(b, nir_channel(b, sample_coords_int, 0),
-                                        nir_channel(b, sample_coords_int, 1),
-                                        sample);
+      nir_def *pos_ms = nir_vec4(b, nir_channel(b, sample_coords_int, 0),
+                                    nir_channel(b, sample_coords_int, 1),
+                                    nir_channel(b, nir_f2i32(b, pos), 2),
+                                    sample);
       tex_data[i] = blorp_nir_txf_ms(b, bb, pos_ms, bb->key->texture_data_type);
    }
 
@@ -1246,6 +931,223 @@ convert_color(struct nir_builder *b, nir_def *color,
    return nir_vec(b, out_comps, 4);
 }
 
+static void
+store_swiz_info(struct swiz_info *info,
+                const struct isl_surf *surf)
+{
+   info->samples = surf->samples;
+   info->fmt_bpb = isl_format_get_layout(surf->format)->bpb;
+   info->layout = surf->msaa_layout;
+   info->dim = surf->dim;
+   info->tiling = surf->tiling;
+}
+
+static void
+init_swiz_px(uint8_t dst[16],
+             const struct swiz_info *info,
+             uint32_t new_format_bpb)
+{
+   struct isl_tile_info tile_info;
+   isl_tiling_get_info(info->tiling, info->dim, info->layout,
+                       info->fmt_bpb, info->samples, &tile_info);
+
+   /* Initialize the swizzle to the fourth bit of the sample count in a 16x
+    * MSAA image. As asserted below, we don't support such images.
+    */
+   memset(dst, ISL_ADDR_SWIZ_S(3), 16);
+
+   const int fmt_bs_order = util_logbase2(new_format_bpb / 8);
+   for (int s = fmt_bs_order; s < tile_info.swiz_count; s++) {
+      uint8_t swiz = tile_info.swiz[s];
+      assert(swiz >= fmt_bs_order && swiz < ISL_ADDR_SWIZ_S(3));
+
+      if (ISL_ADDR_SWIZ_COMPONENT(swiz) == 0) {
+         /* Store the U components in terms of pixels rather than bytes. */
+         swiz -= fmt_bs_order;
+      }
+
+      if (info->layout == ISL_MSAA_LAYOUT_INTERLEAVED) {
+         if (info->samples >= 8 && ISL_ADDR_SWIZ_COMPONENT(swiz) == 0 &&
+             ISL_ADDR_SWIZ_INDEX(swiz) >= 2) {
+            /* Replace U(2) with S(2) and shift the remaining U's by 1. */
+            swiz = swiz == ISL_ADDR_SWIZ_U(2) ? ISL_ADDR_SWIZ_S(2) : swiz - 1;
+         }
+         if (info->samples >= 4 && ISL_ADDR_SWIZ_COMPONENT(swiz) == 1 &&
+             ISL_ADDR_SWIZ_INDEX(swiz) >= 1) {
+            /* Replace V(1) with S(1) and shift the remaining V's by 1. */
+            swiz = swiz == ISL_ADDR_SWIZ_V(1) ? ISL_ADDR_SWIZ_S(1) : swiz - 1;
+         }
+         if (info->samples >= 2 && ISL_ADDR_SWIZ_COMPONENT(swiz) == 0 &&
+             ISL_ADDR_SWIZ_INDEX(swiz) >= 1) {
+            /* Replace U(1) with S(0) and shift the remaining U's by 1. */
+            swiz = swiz == ISL_ADDR_SWIZ_U(1) ? ISL_ADDR_SWIZ_S(0) : swiz - 1;
+         }
+      }
+
+      dst[s - fmt_bs_order] = swiz;
+   }
+}
+
+static void
+common_subtile_B_to_px(const struct swiz_info *swiz_info_1,
+                       const struct swiz_info *swiz_info_2,
+                       uint32_t fmt_bpb,
+                       struct isl_extent4d *sub_tl_px_1,
+                       struct isl_extent4d *sub_tl_px_2)
+{
+   uint8_t addr_swiz_1[16], addr_swiz_2[16];
+   init_swiz_px(addr_swiz_1, swiz_info_1, fmt_bpb);
+   init_swiz_px(addr_swiz_2, swiz_info_2, fmt_bpb);
+
+   /* Compare the most significant swizzle bits to determine the
+    * smallest common subtile between the two swizzles.
+    */
+   int subtile_bits = 16;
+   while (subtile_bits) {
+      if (ISL_ADDR_SWIZ_COMPONENT(addr_swiz_1[subtile_bits - 1]) ==
+          ISL_ADDR_SWIZ_COMPONENT(addr_swiz_2[subtile_bits - 1])) {
+         subtile_bits--;
+      } else {
+         break;
+      }
+   }
+
+   const isl_tile_extent sub_tl_constants_px_1 =
+      isl_swizzle_get_tile_coefficients(addr_swiz_1, subtile_bits, 1);
+   const isl_tile_extent sub_tl_constants_px_2 =
+      isl_swizzle_get_tile_coefficients(addr_swiz_2, subtile_bits, 1);
+
+   *sub_tl_px_1 =
+      isl_extent4d(1 << sub_tl_constants_px_1.w,
+                   1 << sub_tl_constants_px_1.h,
+                   1 << sub_tl_constants_px_1.d,
+                   1 << sub_tl_constants_px_1.a);
+   *sub_tl_px_2 =
+      isl_extent4d(1 << sub_tl_constants_px_2.w,
+                   1 << sub_tl_constants_px_2.h,
+                   1 << sub_tl_constants_px_2.d,
+                   1 << sub_tl_constants_px_2.a);
+}
+
+/* Apply an ISL address swizzle to a vector, returning a scalar.
+ *
+ * The components of vec must not go past swiz_extent.
+ */
+static nir_def *
+apply_swizzle(nir_builder *b, uint8_t *swizzle, int swiz_count, int max_shift,
+              nir_def *vec, const isl_tile_extent *swiz_extent)
+{
+   nir_def *scalar = nir_imm_int(b, 0);
+
+   /* Populate the bits in the scalar with the bits from each channel which
+    * are shifted by the same amount.
+    */
+   for (int c = 0; c < vec->num_components; c++) {
+      for (int shl = -max_shift + 1; shl < max_shift; shl++) {
+
+         /* Create a mask of bits with the same shift amount. */
+         uint16_t mask = 0;
+         assert(max_shift <= sizeof(mask) * 8);
+         for (int s = 0; s < swiz_count; s++) {
+            if (c == ISL_ADDR_SWIZ_COMPONENT(swizzle[s])) {
+               int i = ISL_ADDR_SWIZ_INDEX(swizzle[s]);
+               if (shl == s - i) {
+                  mask |= 1 << i;
+               }
+            }
+         }
+
+         if (mask) {
+            nir_def *chan = nir_channel(b, vec, c);
+            /* As noted in the comment above this function, vec will not
+             * exceed the bounds of swiz_extent. So, we sign-extend the mask
+             * to allow for instruction compaction. This will simply bring in
+             * the upper zero bits for the bitwise operation. From the TGL
+             * PRM, "ImmValue2 Compact Instruction Field":
+             *
+             *    For signed integer types if bits [31:11] ([15:12] for 16b
+             *    type) are all zero's or all one's, then bits [11:0] can be
+             *    compacted as immediate value.
+             */
+            uint32_t extended_mask =
+               util_sign_extend(mask, swiz_extent->values[c]);
+            scalar = nir_mask_shift_or(b, scalar, chan, extended_mask, shl);
+         }
+      }
+   }
+
+   return scalar;
+}
+
+/* Given X, Y, and Z/S coordinates that describe an address using the tiling
+ * indicated by pos_swiz_info, translate to the X, Y, and Z/S coordinates that
+ * describe the same address using the tiling indicated by new_swiz_info.
+ */
+static inline nir_def *
+blorp_nir_retile(nir_builder *b, nir_def *pos,
+                 const struct swiz_info *pos_swiz_info,
+                 const struct swiz_info *new_swiz_info,
+                 uint32_t fmt_bpb)
+{
+   uint8_t pos_swizzle[16], new_swizzle[16];
+   init_swiz_px(pos_swizzle, pos_swiz_info, fmt_bpb);
+   init_swiz_px(new_swizzle, new_swiz_info, fmt_bpb);
+   if (!memcmp(pos_swizzle, new_swizzle, 16))
+      return pos;
+
+   /* Create coordinate swizzle elements with an invalid value. */
+   uint8_t coord_comp_swiz[4][14];
+   memset(coord_comp_swiz, ISL_ADDR_SWIZ_S(3), sizeof(coord_comp_swiz));
+
+   /* Populate the component swizzle indices which contribute to the intratile
+    * coordinates.
+    */
+   int coord_comp_indices[4] = {};
+   for (int s = 0; s < ARRAY_SIZE(new_swizzle); s++) {
+      const int i = ISL_ADDR_SWIZ_INDEX(new_swizzle[s]);
+      const int c = ISL_ADDR_SWIZ_COMPONENT(new_swizzle[s]);
+      assert(c < ARRAY_SIZE(coord_comp_swiz));
+      assert(i < ARRAY_SIZE(coord_comp_swiz[0]));
+      coord_comp_swiz[c][i] = pos_swizzle[s];
+      coord_comp_indices[c] += new_swizzle[s] < ISL_ADDR_SWIZ_S(3);
+   }
+
+   const isl_tile_extent pos_tl_constants_px =
+      isl_swizzle_get_tile_coefficients(pos_swizzle, 16, 1);
+   const isl_tile_extent new_tl_constants_px =
+      isl_swizzle_get_tile_coefficients(new_swizzle, 16, 1);
+
+   /* Populate the component swizzle indices which contribute to selecting the
+    * tile index.
+    */
+   for (int c = 0; c < 2; c++) {
+      const int max_dim =
+         MAX2(new_tl_constants_px.values[c], pos_tl_constants_px.values[c]);
+      for (int i = 0; i + max_dim < ARRAY_SIZE(coord_comp_swiz[0]); i++) {
+         coord_comp_swiz[c][i + new_tl_constants_px.values[c]] =
+            (c << 4) | (i + pos_tl_constants_px.values[c]);
+         coord_comp_indices[c]++;
+      }
+   }
+
+   /* apply_swizzle() expects an extent for the coordinates. Treat the 2D
+    * array as 1D to compute this.
+    */
+   const isl_tile_extent coord_extent =
+      isl_swizzle_get_tile_coefficients((uint8_t *)coord_comp_swiz,
+                                        sizeof(coord_comp_swiz), 1);
+
+   /* Create a new position vector by applying the coordinate component
+    * swizzles to the original position vector.
+    */
+   nir_def *new_pos[4];
+   for (int i = 0; i < ARRAY_SIZE(new_pos); i++) {
+      new_pos[i] = apply_swizzle(b, coord_comp_swiz[i], coord_comp_indices[i],
+                                 14, pos, &coord_extent);
+   }
+   return nir_vec(b, new_pos, ARRAY_SIZE(new_pos));
+}
+
 /**
  * Generator for WM programs used in BLORP blits.
  *
@@ -1392,14 +1294,15 @@ blorp_build_nir_shader(struct blorp_context *blorp,
 {
    const struct intel_device_info *devinfo = blorp->isl_dev->info;
 
-   /* Compute MSAA is only available on Gfx30+ */
-   if (key->base.shader_pipeline == BLORP_SHADER_PIPELINE_COMPUTE)
-      assert(key->dst_samples == 1 || devinfo->ver >= 30);
+   /* MSAA image stores are only available on Gfx30+ */
+   if (key->dst_usage == ISL_SURF_USAGE_STORAGE_BIT)
+      assert(key->dst.samples == 1 || devinfo->ver >= 30);
 
-   nir_def *src_pos, *dst_pos, *color;
+   nir_def *src_pos, *dst_pos, *rt_pos, *color;
 
    /* Sanity checks */
-   if (key->dst_tiled_w && key->rt_samples > 1) {
+   if (key->dst.tiling == ISL_TILING_W && key->rt.tiling == ISL_TILING_Y0 &&
+       key->rt.samples > 1) {
       /* If the destination image is W tiled and multisampled, then the thread
        * must be dispatched once per sample, not once per pixel.  This is
        * necessary because after conversion between W and Y tiling, there's no
@@ -1415,18 +1318,18 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        */
       assert(key->base.shader_pipeline == BLORP_SHADER_PIPELINE_RENDER ||
              devinfo->ver >= 30);
-      assert(key->rt_samples > 0);
+      assert(key->rt.samples > 0);
    }
 
    /* Make sure layout is consistent with sample count */
-   assert((key->tex_layout == ISL_MSAA_LAYOUT_NONE) ==
-          (key->tex_samples <= 1));
-   assert((key->rt_layout == ISL_MSAA_LAYOUT_NONE) ==
-          (key->rt_samples <= 1));
-   assert((key->src_layout == ISL_MSAA_LAYOUT_NONE) ==
-          (key->src_samples <= 1));
-   assert((key->dst_layout == ISL_MSAA_LAYOUT_NONE) ==
-          (key->dst_samples <= 1));
+   assert((key->tex.layout == ISL_MSAA_LAYOUT_NONE) ==
+          (key->tex.samples <= 1));
+   assert((key->rt.layout == ISL_MSAA_LAYOUT_NONE) ==
+          (key->rt.samples <= 1));
+   assert((key->src.layout == ISL_MSAA_LAYOUT_NONE) ==
+          (key->src.samples <= 1));
+   assert((key->dst.layout == ISL_MSAA_LAYOUT_NONE) ==
+          (key->dst.samples <= 1));
 
    nir_builder b;
    const bool compute =
@@ -1438,13 +1341,9 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    struct blorp_builder bb;
    blorp_builder_init(&bb, &b, key, blorp);
 
-   dst_pos = compute ?
+   dst_pos = rt_pos = compute ?
       blorp_blit_get_cs_dst_coords(&b, &bb) :
       blorp_blit_get_frag_coords(&b, &bb);
-
-   /* Render target and texture hardware don't support W tiling until Gfx8. */
-   const bool rt_tiled_w = false;
-   const bool tex_tiled_w = devinfo->ver >= 8 && key->src_tiled_w;
 
    /* The address that data will be written to is determined by the
     * coordinates supplied to the WM thread and the tiling and sample count of
@@ -1456,32 +1355,30 @@ blorp_build_nir_shader(struct blorp_context *blorp,
     * the same as the configuration of the render target, then these
     * coordinates are wrong and we have to adjust them to compensate for the
     * difference.
+    *
+    * Retiling will replace components which are not represented by the
+    * swizzle with zero. This is not a problem for the Z component because we
+    * flatten the source to a single level/layer/tile when retiling. This is
+    * also not a problem for the S component because only IMS surfaces are
+    * retiled. So, the component will be reflected in the swizzle.
     */
-   if (rt_tiled_w != key->dst_tiled_w ||
-       key->rt_samples != key->dst_samples ||
-       key->rt_layout != key->dst_layout) {
-      dst_pos = blorp_nir_encode_msaa(&b, dst_pos, key->rt_samples,
-                                      key->rt_layout);
-      /* Now (X, Y, S) = detile(rt_tiling, offset) */
-      if (rt_tiled_w != key->dst_tiled_w)
-         dst_pos = blorp_nir_retile_y_to_w(&b, dst_pos);
-      /* Now (X, Y, S) = detile(rt_tiling, offset) */
-      dst_pos = blorp_nir_decode_msaa(&b, dst_pos, key->dst_samples,
-                                      key->dst_layout);
-   }
-
-   nir_def *comp = NULL;
-   if (key->dst_rgb) {
-      /* The destination image is bound as a red texture three times as wide
-       * as the actual image.  Our shader is effectively running one color
-       * component at a time.  We need to save off the component and adjust
-       * the destination position.
-       */
-      assert(dst_pos->num_components == 2);
-      nir_def *dst_x = nir_channel(&b, dst_pos, 0);
-      comp = nir_umod_imm(&b, dst_x, 3);
-      dst_pos = nir_vec2(&b, nir_idiv(&b, dst_x, nir_imm_int(&b, 3)),
-                             nir_channel(&b, dst_pos, 1));
+   if (memcmp(&key->dst, &key->rt, sizeof(key->rt))) {
+      if (key->dst.fmt_bpb % 3 == 0) {
+         assert(key->dst.fmt_bpb == 3 * key->rt.fmt_bpb);
+         /* The destination image is bound as a red texture three times as
+          * wide as the actual image.  Our shader is effectively running one
+          * color component at a time.  We need to adjust the destination
+          * position.
+          */
+         nir_def *dst_x = nir_udiv_imm(&b, nir_channel(&b, rt_pos, 0), 3);
+         dst_pos = nir_vector_insert_imm(&b, rt_pos, dst_x, 0);
+      } else if (key->dst_usage == ISL_SURF_USAGE_STORAGE_BIT) {
+         rt_pos = blorp_nir_retile(&b, dst_pos, &key->dst, &key->rt,
+                                   key->rt.fmt_bpb);
+      } else {
+         dst_pos = blorp_nir_retile(&b, rt_pos, &key->rt, &key->dst,
+                                    key->rt.fmt_bpb);
+      }
    }
 
    /* Now (X, Y, S) = decode_msaa(dst_samples, detile(dst_tiling, offset)).
@@ -1505,21 +1402,6 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    }
 
    src_pos = blorp_blit_apply_transform(&b, nir_i2f32(&b, dst_pos), &bb);
-   if (dst_pos->num_components == 3) {
-      /* The sample coordinate is an integer that we want left alone but
-       * blorp_blit_apply_transform() blindly applies the transform to all
-       * three coordinates.  Grab the original sample index.
-       */
-      src_pos = nir_vec3(&b, nir_channel(&b, src_pos, 0),
-                             nir_channel(&b, src_pos, 1),
-                             nir_channel(&b, dst_pos, 2));
-   }
-
-   /* If the source image is not multisampled, then we want to fetch sample
-    * number 0, because that's the only sample there is.
-    */
-   if (key->src_samples == 1)
-      src_pos = nir_trim_vector(&b, src_pos, 2);
 
    /* X, Y, and S are now the coordinates of the pixel in the source image
     * that we want to texture from.  Exception: if we are blending, then S is
@@ -1529,16 +1411,9 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    case BLORP_FILTER_NONE:
    case BLORP_FILTER_NEAREST:
    case BLORP_FILTER_SAMPLE_0:
-      assert(!key->need_src_buffer || key->src_samples == 1);
+      assert(!key->need_src_buffer || key->src.samples == 1);
       /* We're going to use texelFetch, so we need integers */
-      if (src_pos->num_components == 2) {
-         src_pos = nir_f2i32(&b, src_pos);
-      } else {
-         assert(src_pos->num_components == 3);
-         src_pos = nir_vec3(&b, nir_channel(&b, nir_f2i32(&b, src_pos), 0),
-                                nir_channel(&b, nir_f2i32(&b, src_pos), 1),
-                                nir_channel(&b, src_pos, 2));
-      }
+      src_pos = nir_f2i32(&b, src_pos);
 
       /* We aren't blending, which means we just want to fetch a single
        * sample from the source surface.  The address that we want to fetch
@@ -1549,22 +1424,23 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        * If the actual tiling and sample count of the source surface are
        * not the same as the configuration of the texture, then we need to
        * adjust the coordinates to compensate for the difference.
+       *
+       * Retiling will replace components which are not represented by the
+       * swizzle with zero. This is not a problem for the Z component because
+       * we flatten the source to a single level/layer/tile when retiling.
+       * This is also not a problem for the S component because only IMS
+       * surfaces are retiled. So, the component will be reflected in the
+       * swizzle.
        */
-      if (tex_tiled_w != key->src_tiled_w ||
-          key->tex_samples != key->src_samples ||
-          key->tex_layout != key->src_layout) {
-         src_pos = blorp_nir_encode_msaa(&b, src_pos, key->src_samples,
-                                         key->src_layout);
-         /* Now (X, Y, S) = detile(src_tiling, offset) */
-         if (tex_tiled_w != key->src_tiled_w)
-            src_pos = blorp_nir_retile_w_to_y(&b, src_pos);
-         /* Now (X, Y, S) = detile(tex_tiling, offset) */
-         src_pos = blorp_nir_decode_msaa(&b, src_pos, key->tex_samples,
-                                         key->tex_layout);
+      if (memcmp(&key->src, &key->tex, sizeof(key->tex))) {
+         src_pos = blorp_nir_retile(&b, src_pos, &key->src, &key->tex,
+                                    key->tex.fmt_bpb);
       }
 
-      if (key->need_src_offset)
-         src_pos = nir_iadd(&b, src_pos, nir_load_var(&b, bb.v_src_offset));
+      if (key->need_src_offset) {
+         nir_def *src_offset = blorp_pad_load(&b, bb.v_src_offset, 0);
+         src_pos = nir_iadd(&b, src_pos, src_offset);
+      }
 
       /* Now (X, Y, S) = decode_msaa(tex_samples, detile(tex_tiling, offset)).
        *
@@ -1574,7 +1450,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        */
       if (key->need_src_buffer) {
          color = blorp_nir_txf_buf(&b, &bb, src_pos, key->texture_data_type);
-      } else if (key->src_samples == 1) {
+      } else if (key->src.samples == 1) {
          color = blorp_nir_txf(&b, &bb, src_pos, key->texture_data_type);
       } else {
          color = blorp_nir_txf_ms(&b, &bb, src_pos, key->texture_data_type);
@@ -1582,32 +1458,27 @@ blorp_build_nir_shader(struct blorp_context *blorp,
       break;
 
    case BLORP_FILTER_BILINEAR:
-      assert(!key->src_tiled_w);
       assert(!key->need_src_buffer);
-      assert(key->tex_samples == key->src_samples);
-      assert(key->tex_layout == key->src_layout);
+      assert(key->tex.tiling == key->src.tiling);
+      assert(key->tex.samples == key->src.samples);
+      assert(key->tex.layout == key->src.layout);
 
-      if (key->src_samples == 1) {
+      if (key->src.samples == 1) {
          color = blorp_nir_tex(&b, &bb, src_pos);
       } else {
          assert(!key->use_kill);
          color = blorp_nir_manual_blend_bilinear(
-            &b, src_pos, key->src_samples, &bb);
+            &b, src_pos, key->src.samples, &bb);
       }
       break;
 
    case BLORP_FILTER_AVERAGE:
    case BLORP_FILTER_MIN_SAMPLE:
    case BLORP_FILTER_MAX_SAMPLE:
-      assert(!key->src_tiled_w);
       assert(!key->need_src_buffer);
-      assert(key->tex_samples == key->src_samples);
-      assert(key->tex_layout == key->src_layout);
-
-      /* Resolves (effecively) use texelFetch, so we need integers and we
-       * don't care about the sample index if we got one.
-       */
-      src_pos = nir_f2i32(&b, nir_trim_vector(&b, src_pos, 2));
+      assert(key->tex.tiling == key->src.tiling);
+      assert(key->tex.samples == key->src.samples);
+      assert(key->tex.layout == key->src.layout);
 
       if (devinfo->ver == 6) {
          /* Because gfx6 only supports 4x interleved MSAA, we can do all the
@@ -1619,13 +1490,14 @@ blorp_build_nir_shader(struct blorp_context *blorp,
           */
          assert(key->src_coords_normalized);
          assert(key->filter == BLORP_FILTER_AVERAGE);
-         src_pos = nir_fadd_imm(&b,
-                                nir_i2f32(&b, src_pos),
-                                0.5f);
+         src_pos = nir_fadd(&b, src_pos, nir_imm_vec3(&b, 0.5f, 0.5f, 0.0f));
          color = blorp_nir_tex(&b, &bb, src_pos);
       } else {
+         /* Resolves (effectively) use texelFetch, so we need integers */
+         src_pos = nir_f2i32(&b, src_pos);
+
          /* Gfx7+ hardware doesn't automatically blend. */
-         color = blorp_nir_combine_samples(&b, &bb, src_pos, key->src_samples,
+         color = blorp_nir_combine_samples(&b, &bb, src_pos, key->src.samples,
                                            key->tex_aux_usage,
                                            key->texture_data_type,
                                            key->filter);
@@ -1677,13 +1549,13 @@ blorp_build_nir_shader(struct blorp_context *blorp,
       color = nir_imax(&b, color, nir_imm_int(&b, 0));
    }
 
-   if (key->dst_rgb) {
+   if (key->dst.fmt_bpb % 3 == 0) {
       /* The destination image is bound as a red texture three times as wide
        * as the actual image.  Our shader is effectively running one color
        * component at a time.  We need to pick off the appropriate component
        * from the source color and write that to destination red.
        */
-      assert(dst_pos->num_components == 2);
+      nir_def *comp = nir_umod_imm(&b, nir_channel(&b, rt_pos, 0), 3);
 
       nir_def *color_component =
          nir_bcsel(&b, nir_ieq_imm(&b, comp, 0),
@@ -1696,44 +1568,23 @@ blorp_build_nir_shader(struct blorp_context *blorp,
       color = nir_vec4(&b, color_component, u, u, u);
    }
 
-   if (compute) {
-      nir_def *store_pos = nir_load_global_invocation_id(&b, 32);
-
-      /* Load sample index for MSAA image store */
-      nir_def *sample_idx = nir_imm_int(&b, 0);
-
-      if (key->dst_samples > 1) {
-         nir_def *num_layers_data =
-            nir_load_inline_data_intel(
-               &b, 1, 32, nir_imm_int(&b, 0),
-               .base = BLORP_INLINE_PARAM_THREAD_GROUP_ID_Z_DIMENSION,
-               .range = 4);
-
-         nir_def *z_pos = nir_umod(&b, nir_channel(&b, store_pos, 2),
-                                   num_layers_data);
-         sample_idx = nir_idiv(&b, nir_channel(&b, store_pos, 2),
-                               num_layers_data);
-
-         store_pos = nir_vector_insert_imm(&b, store_pos, z_pos, 2);
-      }
+   if (key->dst_usage == ISL_SURF_USAGE_STORAGE_BIT) {
       if (key->base.efficient_64bit) {
          nir_bindless_image_store(&b, bb.surface_states,
-                                  nir_pad_vector_imm_int(&b, store_pos, 0, 4),
-                                  sample_idx,
+                                  rt_pos, nir_channel(&b, rt_pos, 3),
                                   nir_pad_vector_imm_int(&b, color, 0, 4),
                                   nir_imm_int(&b, 0),
-                                  .image_dim = key->dst_samples > 1 ?
+                                  .image_dim = key->dst.samples > 1 ?
                                                GLSL_SAMPLER_DIM_MS:
                                   GLSL_SAMPLER_DIM_2D,
                                   .image_array = true,
                                   .access = ACCESS_NON_READABLE);
       } else {
          nir_image_store(&b, nir_imm_int(&b, 0),
-                         nir_pad_vector_imm_int(&b, store_pos, 0, 4),
-                         sample_idx,
+                         rt_pos, nir_channel(&b, rt_pos, 3),
                          nir_pad_vector_imm_int(&b, color, 0, 4),
                          nir_imm_int(&b, 0),
-                         .image_dim = key->dst_samples > 1 ?
+                         .image_dim = key->dst.samples > 1 ?
                                       GLSL_SAMPLER_DIM_MS:
                                       GLSL_SAMPLER_DIM_2D,
                          .image_array = true,
@@ -1787,7 +1638,7 @@ blorp_get_blit_kernel_fs(struct blorp_batch *batch,
    nir->info.name =
       ralloc_strdup(nir, blorp_shader_type_to_name(key->base.shader_type));
 
-   const bool multisample_fbo = key->rt_samples > 1;
+   const bool multisample_fbo = key->rt.samples > 1;
 
    const struct blorp_program p =
       blorp_compile_fs(blorp, mem_ctx, nir, multisample_fbo, false, false,
@@ -1827,7 +1678,7 @@ blorp_get_blit_kernel_cs(struct blorp_batch *batch,
    nir->info.name = ralloc_strdup(nir, "BLORP-gpgpu-blit");
    blorp_set_cs_dims(nir, prog_key->local_y);
 
-   assert(batch->blorp->isl_dev->info->ver >= 30 || prog_key->rt_samples == 1);
+   assert(batch->blorp->isl_dev->info->ver >= 30 || prog_key->rt.samples == 1);
 
    const struct blorp_program p =
       blorp_compile_cs(blorp, mem_ctx, nir, prog_key, sizeof(*prog_key));
@@ -1897,7 +1748,9 @@ surf_get_intratile_offset_px(struct blorp_surface_info *info,
 static bool
 surf_uses_z_offset(struct blorp_surface_info *info)
 {
-   return (info->view.usage & ISL_SURF_USAGE_TEXTURE_BIT) &&
+   return (info->view.usage &
+           (ISL_SURF_USAGE_TEXTURE_BIT |
+            ISL_SURF_USAGE_BLITTER_SRC_BIT)) &&
           (info->surf.dim == ISL_SURF_DIM_3D ||
            info->surf.msaa_layout == ISL_MSAA_LAYOUT_ARRAY);
 }
@@ -2195,7 +2048,19 @@ try_blorp_blit(struct blorp_batch *batch,
 {
    const struct intel_device_info *devinfo = batch->blorp->isl_dev->info;
 
-   if (params->dst.surf.usage & ISL_SURF_USAGE_DEPTH_BIT) {
+   if (params->dst.view.usage & ISL_SURF_USAGE_STORAGE_BIT) {
+      key->dst_usage = ISL_SURF_USAGE_STORAGE_BIT;
+
+      /* For some 3D storage images, we seem to have an undocumented dataport
+       * issue, where the RENDER_SURFACE_STATE::MinimumArrayElement is ignored
+       * (on Yf/Ys on some platforms). Set the layer from the shader instead.
+       */
+      if (params->dst.surf.dim == ISL_SURF_DIM_3D) {
+         params->wm_inputs.blit.dst_z = params->dst.view.base_array_layer;
+         params->dst.view.base_array_layer = 0;
+         params->dst.view.array_len = params->dst.surf.logical_level0_px.d;
+      }
+   } else if (params->dst.surf.usage & ISL_SURF_USAGE_DEPTH_BIT) {
       if (devinfo->ver >= 7) {
          /* We can render as depth on Gfx5 but there's no real advantage since
           * it doesn't support MSAA or HiZ.  On Gfx4, we can't always render
@@ -2211,7 +2076,7 @@ try_blorp_blit(struct blorp_batch *batch,
    } else if ((params->dst.surf.usage & ISL_SURF_USAGE_STENCIL_BIT) ||
               params->dst.aux_usage == ISL_AUX_USAGE_STC_CCS) {
       assert(params->dst.surf.format == ISL_FORMAT_R8_UINT);
-      if (devinfo->ver >= 9 && !(batch->flags & BLORP_BATCH_USE_COMPUTE)) {
+      if (devinfo->ver >= 9) {
          key->dst_usage = ISL_SURF_USAGE_STENCIL_BIT;
       } else {
          key->dst_usage = ISL_SURF_USAGE_RENDER_TARGET_BIT;
@@ -2228,17 +2093,7 @@ try_blorp_blit(struct blorp_batch *batch,
       key->texture_data_type = nir_type_float;
    }
 
-   /* src_samples and dst_samples are the true sample counts */
-   key->src_samples = params->src.surf.samples;
-   key->dst_samples = params->dst.surf.samples;
-
    key->tex_aux_usage = params->src.aux_usage;
-
-   /* src_layout and dst_layout indicate the true MSAA layout used by src and
-    * dst.
-    */
-   key->src_layout = params->src.surf.msaa_layout;
-   key->dst_layout = params->dst.surf.msaa_layout;
 
    /* Round floating point values to nearest integer to avoid "off by one texel"
     * kind of errors when blitting.
@@ -2273,96 +2128,29 @@ try_blorp_blit(struct blorp_batch *batch,
       }
    }
 
-   if (devinfo->ver > 6 &&
-       !isl_surf_usage_is_depth_or_stencil(key->dst_usage) &&
-       params->dst.surf.msaa_layout == ISL_MSAA_LAYOUT_INTERLEAVED) {
-      assert(params->dst.surf.samples > 1);
-
-      /* We must expand the rectangle we send through the rendering pipeline,
-       * to account for the fact that we are mapping the destination region as
-       * single-sampled when it is in fact multisampled.  We must also align
-       * it to a multiple of the multisampling pattern, because the
-       * differences between multisampled and single-sampled surface formats
-       * will mean that pixels are scrambled within the multisampling pattern.
-       * TODO: what if this makes the coordinates too large?
-       *
-       * Note: this only works if the destination surface uses the IMS layout.
-       * If it's UMS, then we have no choice but to set up the rendering
-       * pipeline as multisampled.
+   if (isl_format_get_layout(params->dst.view.format)->bpb % 3 == 0) {
+      /* We can't render to  RGB formats natively because they aren't a
+       * power-of-two size.  Instead, we fake them by using a red format
+       * with the same channel type and size and emitting shader code to
+       * only write one channel at a time.
        */
-      struct isl_extent2d px_size_sa =
-         isl_get_interleaved_msaa_px_size_sa(params->dst.surf.samples);
-      params->x0 = ROUND_DOWN_TO(params->x0, 2) * px_size_sa.width;
-      params->y0 = ROUND_DOWN_TO(params->y0, 2) * px_size_sa.height;
-      params->x1 = align(params->x1, 2) * px_size_sa.width;
-      params->y1 = align(params->y1, 2) * px_size_sa.height;
+      params->x0 *= 3;
+      params->x1 *= 3;
 
-      blorp_surf_fake_interleaved_msaa(batch->blorp->isl_dev, &params->dst);
+      /* If it happens to be sRGB, we need to force a conversion */
+      if (params->dst.view.format == ISL_FORMAT_R8G8B8_UNORM_SRGB)
+         key->dst_format = ISL_FORMAT_R8G8B8_UNORM_SRGB;
 
-      key->use_kill = true;
+      surf_fake_rgb_with_red(batch->blorp->isl_dev, &params->dst);
+
       key->need_dst_offset = true;
    }
 
    if (params->dst.surf.tiling == ISL_TILING_W &&
        key->dst_usage != ISL_SURF_USAGE_STENCIL_BIT) {
-      /* We must modify the rectangle we send through the rendering pipeline
-       * (and the size and x/y offset of the destination surface), to account
-       * for the fact that we are mapping it as Y-tiled when it is in fact
-       * W-tiled.
-       *
-       * Both Y tiling and W tiling can be understood as organizations of
-       * 32-byte sub-tiles; within each 32-byte sub-tile, the layout of pixels
-       * is different, but the layout of the 32-byte sub-tiles within the 4k
-       * tile is the same (8 sub-tiles across by 16 sub-tiles down, in
-       * column-major order).  In Y tiling, the sub-tiles are 16 bytes wide
-       * and 2 rows high; in W tiling, they are 8 bytes wide and 4 rows high.
-       *
-       * Therefore, to account for the layout differences within the 32-byte
-       * sub-tiles, we must expand the rectangle so the X coordinates of its
-       * edges are multiples of 8 (the W sub-tile width), and its Y
-       * coordinates of its edges are multiples of 4 (the W sub-tile height).
-       * Then we need to scale the X and Y coordinates of the rectangle to
-       * account for the differences in aspect ratio between the Y and W
-       * sub-tiles.  We need to modify the layer width and height similarly.
-       *
-       * A correction needs to be applied when MSAA is in use: since
-       * INTEL_MSAA_LAYOUT_IMS uses an interleaving pattern whose height is 4,
-       * we need to align the Y coordinates to multiples of 8, so that when
-       * they are divided by two they are still multiples of 4.
-       *
-       * Note: Since the x/y offset of the surface will be applied using the
-       * SURFACE_STATE command packet, it will be invisible to the swizzling
-       * code in the shader; therefore it needs to be in a multiple of the
-       * 32-byte sub-tile size.  Fortunately it is, since the sub-tile is 8
-       * pixels wide and 4 pixels high (when viewed as a W-tiled stencil
-       * buffer), and the miplevel alignment used for stencil buffers is 8
-       * pixels horizontally and either 4 or 8 pixels vertically (see
-       * intel_horizontal_texture_alignment_unit() and
-       * intel_vertical_texture_alignment_unit()).
-       *
-       * Note: Also, since the SURFACE_STATE command packet can only apply
-       * offsets that are multiples of 4 pixels horizontally and 2 pixels
-       * vertically, it is important that the offsets will be multiples of
-       * these sizes after they are converted into Y-tiled coordinates.
-       * Fortunately they will be, since we know from above that the offsets
-       * are a multiple of the 32-byte sub-tile size, and in Y-tiled
-       * coordinates the sub-tile is 16 pixels wide and 2 pixels high.
-       *
-       * TODO: what if this makes the coordinates (or the texture size) too
-       * large?
-       */
-      const unsigned x_align = 8;
-      const unsigned y_align = params->dst.surf.samples != 0 ? 8 : 4;
-      params->x0 = ROUND_DOWN_TO(params->x0, x_align) * 2;
-      params->y0 = ROUND_DOWN_TO(params->y0, y_align) / 2;
-      params->x1 = align(params->x1, x_align) * 2;
-      params->y1 = align(params->y1, y_align) / 2;
-
       /* Retile the surface to Y-tiled */
       blorp_surf_retile_w_to_y(batch->blorp->isl_dev, &params->dst);
 
-      key->dst_tiled_w = true;
-      key->use_kill = true;
       key->need_dst_offset = true;
 
       if (key->base.shader_pipeline == BLORP_SHADER_PIPELINE_RENDER &&
@@ -2388,21 +2176,32 @@ try_blorp_blit(struct blorp_batch *batch,
        */
       blorp_surf_retile_w_to_y(batch->blorp->isl_dev, &params->src);
 
-      key->src_tiled_w = true;
       key->need_src_offset = true;
    }
 
-   /* tex_samples and rt_samples are the sample counts that are set up in
-    * SURFACE_STATE.
-    */
-   key->tex_samples = params->src.surf.samples;
-   key->rt_samples  = params->dst.surf.samples;
+   /* Store the SURFACE_STATE properties. */
+   store_swiz_info(&key->tex, &params->src.surf);
+   store_swiz_info(&key->rt, &params->dst.surf);
 
-   /* tex_layout and rt_layout indicate the MSAA layout the GPU pipeline will
-    * use to access the source and destination surfaces.
-    */
-   key->tex_layout = params->src.surf.msaa_layout;
-   key->rt_layout = params->dst.surf.msaa_layout;
+   if (memcmp(&key->dst, &key->rt, sizeof(key->rt)) &&
+       (key->dst_usage != ISL_SURF_USAGE_STORAGE_BIT)) {
+      /* Align the coordinates and potentially discard any pixels which fall
+       * outside of the original.
+       */
+      struct isl_extent4d dst_sub_tl_px, rt_sub_tl_px;
+      common_subtile_B_to_px(&key->dst, &key->rt, key->rt.fmt_bpb,
+                             &dst_sub_tl_px, &rt_sub_tl_px);
+
+      key->use_kill = (params->x0 % dst_sub_tl_px.w) ||
+                      (params->y0 % dst_sub_tl_px.h) ||
+                      (params->x1 % dst_sub_tl_px.w) ||
+                      (params->y1 % dst_sub_tl_px.h);
+
+      params->x0 = params->x0 / dst_sub_tl_px.w * rt_sub_tl_px.w;
+      params->y0 = params->y0 / dst_sub_tl_px.h * rt_sub_tl_px.h;
+      params->x1 = DIV_ROUND_UP(params->x1, dst_sub_tl_px.w) * rt_sub_tl_px.w;
+      params->y1 = DIV_ROUND_UP(params->y1, dst_sub_tl_px.h) * rt_sub_tl_px.h;
+   }
 
    if (params->src.surf.samples > 0 && params->dst.surf.samples > 1) {
       /* We are blitting from a multisample buffer to a multisample buffer, so
@@ -2428,24 +2227,7 @@ try_blorp_blit(struct blorp_batch *batch,
                          params->src.view.base_level);
    }
 
-   if (isl_format_get_layout(params->dst.view.format)->bpb % 3 == 0) {
-      /* We can't render to  RGB formats natively because they aren't a
-       * power-of-two size.  Instead, we fake them by using a red format
-       * with the same channel type and size and emitting shader code to
-       * only write one channel at a time.
-       */
-      params->x0 *= 3;
-      params->x1 *= 3;
-
-      /* If it happens to be sRGB, we need to force a conversion */
-      if (params->dst.view.format == ISL_FORMAT_R8G8B8_UNORM_SRGB)
-         key->dst_format = ISL_FORMAT_R8G8B8_UNORM_SRGB;
-
-      surf_fake_rgb_with_red(batch->blorp->isl_dev, &params->dst);
-
-      key->dst_rgb = true;
-      key->need_dst_offset = true;
-   } else if (isl_format_is_rgbx(params->dst.view.format)) {
+   if (isl_format_is_rgbx(params->dst.view.format)) {
       /* We can handle RGBX formats easily enough by treating them as RGBA */
       params->dst.view.format =
          isl_format_rgbx_to_rgba(params->dst.view.format);
@@ -2929,6 +2711,8 @@ blorp_blit(struct blorp_batch *batch,
    key.uint32_to_sint = src_fmtl->channels.r.bits == 32 &&
                      isl_format_has_uint_channel(params.src.view.format) &&
                      isl_format_has_sint_channel(params.dst.view.format);
+   store_swiz_info(&key.src, &params.src.surf);
+   store_swiz_info(&key.dst, &params.dst.surf);
 
    params.shader_type = key.base.shader_type;
    params.shader_pipeline = key.base.shader_pipeline;
@@ -3331,32 +3115,16 @@ get_max_format_scale(const struct isl_device *isl_dev,
    if (surf_fmtl->bpb % 3 == 0)
       return 1;
 
-   struct isl_tile_info surf_tile_info;
-   isl_surf_get_tile_info(&info->surf, &surf_tile_info);
    uint32_t lod1_w = u_minify(info->surf.logical_level0_px.width, 1);
    uint32_t phys_lod1_w = align(lod1_w, info->surf.image_alignment_el.w);
 
-   int max_bpb = 128;
-   /* From the Sandybridge PRM, Volume 1, Part 2, page 32:
-    *
-    *    "NOTE: 128BPE Format Color Buffer ( render target ) MUST be either
-    *     TileX or Linear."
-    *
-    * This is necessary all the way back to 965, but is permitted on Gfx7+.
-    */
-   if (ISL_GFX_VER(isl_dev) < 7 && info->surf.tiling == ISL_TILING_Y0)
-      max_bpb = 64;
-
    /* Find the format size which satisfies alignment requirements. */
-   for (; max_bpb >= surf_fmtl->bpb; max_bpb /= 2) {
+   for (int max_bpb = 128; max_bpb >= surf_fmtl->bpb; max_bpb /= 2) {
       if (info->view.base_level >= 1 &&
           phys_lod1_w * surf_fmtl->bpb % max_bpb)
          continue;
 
-      if (x * surf_fmtl->bpb % max_bpb)
-         continue;
-
-      if (info->tile_x_sa * surf_fmtl->bpb % max_bpb)
+      if ((info->tile_x_sa + x) * surf_fmtl->bpb % max_bpb)
          continue;
 
       if (width * surf_fmtl->bpb % max_bpb) {
@@ -3395,13 +3163,19 @@ get_max_format_scale(const struct isl_device *isl_dev,
             continue;
       }
 
-      struct isl_tile_info tile_info;
-      isl_tiling_get_info(info->surf.tiling, info->surf.dim,
-                          info->surf.msaa_layout, max_bpb, info->surf.samples,
-                          &tile_info);
-      assert(surf_tile_info.swiz_count == tile_info.swiz_count);
-      if (memcmp(surf_tile_info.swiz, tile_info.swiz, tile_info.swiz_count))
-         continue;
+      if ((info->aux_usage == ISL_AUX_USAGE_CCS_E &&
+           isl_dev->info->verx10 == 120) ||
+          (info->view.usage & (ISL_SURF_USAGE_BLITTER_DST_BIT |
+                               ISL_SURF_USAGE_BLITTER_SRC_BIT))) {
+         /* Some hardware cannot handle the swizzle changing. */
+         struct isl_tile_info surf_tile_info, tile_info;
+         isl_surf_get_tile_info(&info->surf, &surf_tile_info);
+         isl_tiling_get_info(info->surf.tiling, info->surf.dim,
+                             info->surf.msaa_layout, max_bpb,
+                             info->surf.samples, &tile_info);
+         if (surf_tile_info.swiz != tile_info.swiz)
+            continue;
+      }
 
       return max_bpb / surf_fmtl->bpb;
    }
@@ -3412,7 +3186,7 @@ get_max_format_scale(const struct isl_device *isl_dev,
 static void
 format_scale_copy(const struct isl_device *isl_dev,
                   struct blorp_surface_info *info,
-                  uint32_t *x, uint32_t *width, int scale)
+                  uint32_t *x, uint32_t *y, uint32_t *width, int scale)
 {
    blorp_surf_convert_to_single_slice(isl_dev, info);
 
@@ -3425,6 +3199,20 @@ format_scale_copy(const struct isl_device *isl_dev,
                        info->surf.msaa_layout,
                        tile_info[0].format_bpb * scale,
                        info->surf.samples, &tile_info[1]);
+
+   if (ISL_GFX_VER(isl_dev) < 7 && tile_info[1].format_bpb == 128 &&
+       info->surf.tiling == ISL_TILING_Y0) {
+      /* From the Sandybridge PRM, Volume 1, Part 2, page 32:
+       *
+       *    "NOTE: 128BPE Format Color Buffer ( render target ) MUST be either
+       *     TileX or Linear."
+       *
+       * This is necessary all the way back to 965, but is permitted on Gfx7+.
+       */
+      isl_tiling_get_info(ISL_TILING_X, info->surf.dim,
+                          info->surf.msaa_layout, tile_info[1].format_bpb,
+                          info->surf.samples, &tile_info[1]);
+   }
 
    info->view.format =
       get_copy_format_for_bpb(isl_dev, tile_info[1].format_bpb);
@@ -3485,7 +3273,27 @@ format_scale_copy(const struct isl_device *isl_dev,
 
    assert(ok);
 
-   info->tile_x_sa /= scale;
+   if ((info->view.usage & ISL_SURF_USAGE_RENDER_TARGET_BIT) &&
+       ((tile_info[0].logical_extent_el.d !=
+         tile_info[1].logical_extent_el.d) || ISL_GFX_VER(isl_dev) >= 20)) {
+      /* If the number of slices in the tile has changed, we need to use image
+       * stores to target the right z offset in the shader.
+       *
+       * Also, using the original coordinates along with image stores seems to
+       * be faster on gfx20+.
+       */
+      info->view.usage &= ~ISL_SURF_USAGE_RENDER_TARGET_BIT;
+      info->view.usage |= ISL_SURF_USAGE_STORAGE_BIT;
+   }
+
+   /* Rather than updating the X/Y offset for the final tiling, fold them into
+    * the copy coordinates and allow the retiling shader to determine it.
+    */
+   *x += info->tile_x_sa;
+   *y += info->tile_y_sa;
+   info->tile_x_sa = 0;
+   info->tile_y_sa = 0;
+
    *x /= scale;
    *width = DIV_ROUND_UP(*width, scale);
 }
@@ -3534,6 +3342,8 @@ blorp_blit_copy(struct blorp_batch *batch,
    key.filter = BLORP_FILTER_NONE;
    key.need_src_offset = src_surf->tile_x_sa || src_surf->tile_y_sa;
    key.need_dst_offset = dst_surf->tile_x_sa || dst_surf->tile_y_sa;
+   store_swiz_info(&key.src, &params.src.surf);
+   store_swiz_info(&key.dst, &params.dst.surf);
 
    params.shader_type = key.base.shader_type;
    params.shader_pipeline = key.base.shader_pipeline;
@@ -3607,15 +3417,15 @@ blorp_blit_copy(struct blorp_batch *batch,
                            dst_fmtl->bpb * max_fmt_scale_dst);
 
    if (src_fmtl->bpb < copy_fmt_bpb) {
-      format_scale_copy(isl_dev, &params.src, &src_x, &src_width,
+      format_scale_copy(isl_dev, &params.src, &src_x, &src_y, &src_width,
                         copy_fmt_bpb / src_fmtl->bpb);
-      key.need_src_offset = true;
+      key.need_src_offset = false;
    }
 
    if (dst_fmtl->bpb < copy_fmt_bpb) {
-      format_scale_copy(isl_dev, &params.dst, &dst_x, &dst_width,
+      format_scale_copy(isl_dev, &params.dst, &dst_x, &dst_y, &dst_width,
                         copy_fmt_bpb / dst_fmtl->bpb);
-      key.need_dst_offset = true;
+      key.need_dst_offset = false;
    }
 
    assert(src_width == dst_width);

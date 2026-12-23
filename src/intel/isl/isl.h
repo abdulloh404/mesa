@@ -559,7 +559,7 @@ enum isl_txc {
  * Note that legacy Y tiling is ISL_TILING_Y0 instead of ISL_TILING_Y, to
  * clearly distinguish it from Yf and Ys.
  */
-enum isl_tiling {
+enum ENUM_PACKED isl_tiling {
    /** Linear, or no tiling */
    ISL_TILING_LINEAR = 0,
    /** W tiling */
@@ -642,7 +642,7 @@ typedef uint32_t isl_tiling_flags_t;
  * Note: There is no dimension for cube map surfaces. ISL interprets cube maps
  * as 2D array surfaces.
  */
-enum isl_surf_dim {
+enum ENUM_PACKED isl_surf_dim {
    ISL_SURF_DIM_1D,
    ISL_SURF_DIM_2D,
    ISL_SURF_DIM_3D,
@@ -1247,7 +1247,7 @@ typedef uint32_t isl_sample_count_mask_t;
 /**
  * @brief Multisample Format
  */
-enum isl_msaa_layout {
+enum ENUM_PACKED isl_msaa_layout {
    /**
     * @brief Surface is single-sampled.
     */
@@ -1586,6 +1586,11 @@ isl_swizzle_get_tile_coefficients(const uint8_t *swiz,
 {
    isl_tile_extent extent = {};
    for (uint32_t i = ffs(bs) - 1; i < swiz_count; i++) {
+
+      /* Reject invalid swizzles (we don't support 16x MSAA). */
+      if (swiz[i] >= ISL_ADDR_SWIZ_S(3))
+         continue;
+
       extent.values[ISL_ADDR_SWIZ_COMPONENT(swiz[i])] =
          MAX2(extent.values[ISL_ADDR_SWIZ_COMPONENT(swiz[i])],
               ISL_ADDR_SWIZ_INDEX(swiz[i]) + 1);

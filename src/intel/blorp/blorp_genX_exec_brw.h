@@ -2337,7 +2337,6 @@ blorp_exec_compute(struct blorp_batch *batch, const struct blorp_params *params)
          .InlineData                     = {
             [BLORP_INLINE_PARAM_PUSH_ADDRESS_LDW / 4]                = push_addr64 & 0xffffffff,
             [BLORP_INLINE_PARAM_PUSH_ADDRESS_UDW / 4]                = push_addr64 >> 32,
-            [BLORP_INLINE_PARAM_THREAD_GROUP_ID_Z_DIMENSION / 4 + 0] = params->num_layers,
             [BLORP_INLINE_PARAM_SURFACES_LDW / 4]                    = surfaces_addr64 & 0xffffffff,
             [BLORP_INLINE_PARAM_SURFACES_UDW / 4]                    = surfaces_addr64 >> 32,
             [BLORP_INLINE_PARAM_SAMPLER_LDW / 4]                     = sampler_addr64 & 0xffffffff,
@@ -2448,7 +2447,6 @@ blorp_exec_compute(struct blorp_batch *batch, const struct blorp_params *params)
          .InlineData                     = {
             [BLORP_INLINE_PARAM_PUSH_ADDRESS_LDW / 4]                = push_addr64 & 0xffffffff,
             [BLORP_INLINE_PARAM_PUSH_ADDRESS_UDW / 4]                = push_addr64 >> 32,
-            [BLORP_INLINE_PARAM_THREAD_GROUP_ID_Z_DIMENSION / 4 + 0] = params->num_layers,
          },
 
          .GenerateLocalID                = params->cs_info->cs.generate_local_id != 0,
