@@ -34,6 +34,9 @@ dEQP-GLES2.functional.shaders.random.all_features.fragment.32,Fail
 dEQP-GLES2.functional.shaders.random.all_features.fragment.79,Fail
 dEQP-GLES2.functional.shaders.random.all_features.fragment.93,Fail
 dEQP-GLES2.functional.shaders.random.all_features.fragment.97,Fail
+# Backend issue in i915_fpc_optimize_mov_before_tex,
+# see https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/41546
+dEQP-GLES2.functional.shaders.random.texture.fragment.12,Fail
 dEQP-GLES2.functional.shaders.random.trigonometric.fragment.15,Fail
 dEQP-GLES2.functional.shaders.random.trigonometric.fragment.26,Fail
 dEQP-GLES2.functional.shaders.random.trigonometric.fragment.45,Fail

@@ -64,6 +64,8 @@ static const nir_shader_compiler_options vs_nir_options = {
 };
 
 static const nir_shader_compiler_options fs_nir_options = {
+   .io_options = nir_io_compaction_preserves_fs_input_vectors |
+                 nir_io_compaction_aligns_texture_sources,
    .float_mul_add16 = nir_float_muladd_support_has_fmad | nir_float_muladd_support_fuse,
    .float_mul_add32 = nir_float_muladd_support_has_fmad | nir_float_muladd_support_fuse,
    .float_mul_add64 = nir_float_muladd_support_has_fmad | nir_float_muladd_support_fuse,

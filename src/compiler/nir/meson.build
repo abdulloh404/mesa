@@ -469,6 +469,7 @@ if with_tests and not with_nir_headers_only
           'tests/opt_vectorize_tests.cpp',
           'tests/opt_varyings_tests_bicm_binary_alu.cpp',
           'tests/opt_varyings_tests_bicm_sysval.cpp',
+          'tests/opt_varyings_tests_compaction.cpp',
           'tests/opt_varyings_tests_dead_input.cpp',
           'tests/opt_varyings_tests_dead_output.cpp',
           'tests/opt_varyings_tests_dedup.cpp',

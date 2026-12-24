@@ -5893,7 +5893,7 @@ typedef enum {
 nir_opt_varyings_progress
 nir_opt_varyings(nir_shader *producer, nir_shader *consumer, bool spirv,
                  unsigned max_uniform_components, unsigned max_ubos_per_stage,
-                 bool debug_no_algebraic);
+                 unsigned max_fs_inputs, bool debug_no_algebraic);
 
 unsigned
 nir_varying_var_mask(nir_shader *nir);
@@ -5901,6 +5901,7 @@ nir_varying_var_mask(nir_shader *nir);
 void
 nir_opt_varyings_bulk(nir_shader **shaders, uint32_t num_shaders, bool spirv,
                       unsigned max_uniform_comps, unsigned max_ubos,
+                      unsigned max_fs_inputs,
                       void (*optimize)(nir_shader *, void *),
                       void *optimize_data,
                       nir_opt_varyings_progress *pair_progress);

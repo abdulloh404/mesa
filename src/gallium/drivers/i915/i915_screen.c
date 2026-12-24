@@ -108,6 +108,8 @@ i915_get_name(struct pipe_screen *screen)
 }
 
 static const nir_shader_compiler_options i915_compiler_options = {
+   .io_options = nir_io_compaction_preserves_fs_input_vectors |
+                 nir_io_compaction_aligns_texture_sources,
    .fdot_replicates = true,
    .float_mul_add32 = nir_float_muladd_support_has_fmad | nir_float_muladd_support_fuse,
    .lower_bitops = true, /* required for !CAP_INTEGERS nir_to_tgsi */
