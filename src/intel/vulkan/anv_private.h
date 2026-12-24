@@ -5116,6 +5116,8 @@ struct anv_cmd_buffer {
    struct {
       struct anv_video_session *vid;
       struct vk_video_session_parameters *params;
+      uint32_t partition_count;
+      uint32_t av1_base_q_idx;
    } video;
 
    /** List of anv_bvh_dump objects that get dumped on cmd buf completion */
@@ -7101,6 +7103,9 @@ enum anv_vid_mem_h264_types {
    ANV_VID_MEM_H264_DEBLOCK_FILTER_ROW_STORE,
    ANV_VID_MEM_H264_BSD_MPC_ROW_SCRATCH,
    ANV_VID_MEM_H264_MPR_ROW_SCRATCH,
+   ANV_VID_MEM_H264_DEC_MAX,
+   ANV_VID_MEM_H264_FRAME_STATS_STREAMOUT = ANV_VID_MEM_H264_DEC_MAX,
+   ANV_VID_MEM_H264_SLICE_BYTECOUNT,
    ANV_VID_MEM_H264_MAX,
 };
 
@@ -7192,16 +7197,32 @@ enum anv_vid_mem_av1_types {
    ANV_VID_MEM_AV1_CDF_DEFAULTS_2,
    ANV_VID_MEM_AV1_CDF_DEFAULTS_3,
    ANV_VID_MEM_AV1_DBD_BUFFER,
-   ANV_VID_MEM_AV1_TILE_SIZE_STREAMOUT,
+   ANV_VID_MEM_AV1_DEC_MAX,
+   ANV_VID_MEM_AV1_TILE_SIZE_STREAMOUT = ANV_VID_MEM_AV1_DEC_MAX,
    ANV_VID_MEM_AV1_ENCODE_TILE_BITSTREAM_ACCUM,
    ANV_VID_MEM_AV1_BRC_PAK_INSERT_OUT,
    ANV_VID_MEM_AV1_BRC_CDF_TABLES,
    ANV_VID_MEM_AV1_BRC_CDF_ACTIVE,
    ANV_VID_MEM_AV1_BRC_DATA,
+   ANV_VID_MEM_AV1_TILE_STATS_STREAMOUT,
    ANV_VID_MEM_AV1_MAX,
 };
 
 #define ANV_AV1_CDF_TABLE_SIZE 15104
+
+#define ANV_AV1_BRC_SLB_INLOOP_FILTER_OFFSET 16
+#define ANV_AV1_BRC_SLB_CMD1_OFFSET          80
+#define ANV_AV1_BRC_SLB_CMD2_OFFSET          216
+#define ANV_AV1_BRC_SLB_PIC_STATE_OFFSET     468
+#define ANV_AV1_BRC_SLB_SIZE                 832
+#define ANV_AV1_BRC_SLB_PIC_STATE2_OFFSET    776
+#define ANV_AV1_BRC_SLB_SIZE_MULTI_TILE      1088
+#define ANV_VIDEO_AV1_ENC_MAX_TILE_COLS 64
+#define ANV_VIDEO_AV1_ENC_MAX_TILE_ROWS 64
+#define ANV_VIDEO_AV1_ENC_MAX_TILES \
+   (ANV_VIDEO_AV1_ENC_MAX_TILE_COLS * ANV_VIDEO_AV1_ENC_MAX_TILE_ROWS)
+#define ANV_AV1_TILE_STATS_CACHELINES 9
+#define ANV_AV1_TILE_STATS_STRIDE (ANV_AV1_TILE_STATS_CACHELINES * 64)
 
 /* HuC BRC session buffers, shared by the encode codecs. Based past every
  * per-codec range so they never collide in vid_mem[].

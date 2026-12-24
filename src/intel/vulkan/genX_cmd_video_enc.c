@@ -301,6 +301,28 @@ anv_video_emit_mi_flush_dw(struct anv_cmd_buffer *cmd, bool cache_invalidate)
    }
 }
 
+#if GFX_VER < 11
+#define MFC_BITSTREAM_BYTECOUNT_SLICE_REG       0x128D0
+#else
+#define MFC_BITSTREAM_BYTECOUNT_SLICE_REG       0x1C08D0
+#endif
+
+static void
+anv_h264_store_slice_bytecount(struct anv_cmd_buffer *cmd, uint32_t slice_id)
+{
+   struct anv_video_session *vid = cmd->video.vid;
+
+   if (slice_id >= ANV_VIDEO_H264_MAX_NUM_SLICES)
+      return;
+
+   anv_batch_emit(&cmd->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
+      srm.RegisterAddress = MFC_BITSTREAM_BYTECOUNT_SLICE_REG;
+      srm.MemoryAddress =
+         anv_address_add(ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_H264_SLICE_BYTECOUNT),
+                         slice_id * sizeof(uint32_t));
+   }
+}
+
 static void
 anv_vdenc_emit_vd_pipeline_flush(struct anv_cmd_buffer *cmd)
 {
@@ -906,13 +928,14 @@ anv_h264_emit_mfx_pipe_buf_addr_state(struct anv_cmd_buffer *cmd,
          ANV_VID_ATTR(cmd->device,
                       buf.OriginalUncompressedPictureSourceAddress.bo);
 
-#if GFX_VER >= 12
-      /* BRC: the MFX frame statistics stream out into the PAK stats buffer the
-       * HuC BRC Update kernel reads(region 2). */
-      if (brc_enabled)
-         buf.StreamOutDataDestinationAddress =
-            ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_PAK_STATS);
-#endif
+      /* For BRC: the MFX frame statistics stream out into the PAK stats buffer the
+       * HuC BRC Update kernel reads(region 2).
+       *
+       * For Encode feedback2: this provides the number of blocks for each MB type such as
+       * Intra16x16/Intra8x8/Intra4x4/Inter16x16/Inter16x8/Inter8x16/Inter8x8/InterSkip16x16.
+       */
+      buf.StreamOutDataDestinationAddress =
+         ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_H264_FRAME_STATS_STREAMOUT);
       buf.StreamOutDataDestinationAttributes =
          ANV_VID_ATTR(cmd->device, buf.StreamOutDataDestinationAddress.bo);
 
@@ -957,7 +980,7 @@ anv_h264_emit_mfx_pipe_buf_addr_state(struct anv_cmd_buffer *cmd,
        */
       if (brc_enabled)
          buf.MBStatusBufferAddress =
-            ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_PAK_STATS);
+            ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_H264_FRAME_STATS_STREAMOUT);
 #endif
       buf.MBStatusBufferAttributes =
          ANV_VID_ATTR(cmd->device, buf.MBStatusBufferAddress.bo);
@@ -2115,6 +2138,8 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       dpb_idx[slot_idx] = i;
    }
 
+   cmd->video.partition_count = frame_info->naluSliceEntryCount;
+
    bool brc_enabled = false;
    struct anv_video_session *vid = cmd->video.vid;
    brc_enabled =
@@ -2187,11 +2212,9 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       anv_h264_emit_vdenc_walker_state(cmd, enc_info, slice_id);
       anv_vdenc_emit_vd_pipeline_flush(cmd);
 
-      if (slice_id != frame_info->naluSliceEntryCount - 1)
-         anv_video_emit_mi_flush_dw(cmd, false);
+      anv_video_emit_mi_flush_dw(cmd, slice_id == frame_info->naluSliceEntryCount - 1);
+      anv_h264_store_slice_bytecount(cmd, slice_id);
    }
-
-   anv_video_emit_mi_flush_dw(cmd, true);
 
 #if GFX_VER >= 12
    if (brc_enabled) {
@@ -3994,6 +4017,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       dpb_idx[slot_idx] = i;
    }
 
+   cmd->video.partition_count = frame_info->naluSliceSegmentEntryCount;
+
    struct anv_video_session *vid = cmd->video.vid;
    bool brc_enabled =
       vid->rc_mode == VK_VIDEO_ENCODE_RATE_CONTROL_MODE_CBR_BIT_KHR ||
@@ -4721,6 +4746,7 @@ anv_av1_emit_avp_pipe_mode_select(struct anv_cmd_buffer *cmd,
    anv_batch_emit(&cmd->batch, GENX(AVP_PIPE_MODE_SELECT), avp_pipe_mode) {
       avp_pipe_mode.CodecSelect = Encode;
       avp_pipe_mode.VDENCMode = true;
+      avp_pipe_mode.TileStatisticsStreamoutEnable = true;
       avp_pipe_mode.FrameReconstructionDisable =
          pic_info->refresh_frame_flags == 0;
       avp_pipe_mode.DownscaledSourcePixelPrefetchLength = 4;
@@ -4988,8 +5014,12 @@ anv_av1_emit_avp_pipe_buf_addr_state(struct anv_cmd_buffer *cmd,
       buf.TileSizeStreamoutBufferAddressAttributes =
          ANV_VID_ATTR(cmd->device,
             vid->vid_mem[ANV_VID_MEM_AV1_TILE_SIZE_STREAMOUT].mem->bo);
+      buf.TileStatisticsStreamoutBufferAddress = anv_address_add(
+         ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_AV1_TILE_STATS_STREAMOUT),
+         tile_idx * ANV_AV1_TILE_STATS_STRIDE);
       buf.TileStatisticsStreamoutBufferAddressAttributes =
-         ANV_VID_ATTR(cmd->device, NULL);
+         ANV_VID_ATTR(cmd->device,
+            vid->vid_mem[ANV_VID_MEM_AV1_TILE_STATS_STREAMOUT].mem->bo);
       buf.CUStreamoutBufferAddressAttributes =
          ANV_VID_ATTR(cmd->device, NULL);
       buf.SSELineReadWriteBufferAddressAttributes =
@@ -5946,6 +5976,9 @@ anv_av1_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *enc
    struct anv_av1_tile_layout layout;
    anv_av1_get_tile_layout(cmd, enc_info, &layout);
 
+   cmd->video.partition_count = layout.num_tiles;
+   cmd->video.av1_base_q_idx = anv_av1_base_q_idx(cmd, enc_info);
+
    struct vk_video_av1_frame_hdr_offsets brc_hdr = { 0 };
    size_t brc_hdr_size = 0;
    struct anv_state brc_pak_insert = ANV_STATE_NULL;
@@ -6142,20 +6175,10 @@ emit_query_mi_availability(struct mi_builder *b,
    mi_store(b, mi_mem64(addr), mi_imm(available));
 }
 
-
-#if GFX_VER < 11
-#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x128A0
-#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1E9A0
-#elif GFX_VER >= 11
-#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C08A0
-#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C28A0
-#endif
-
 static void
 handle_inline_query_end(struct anv_cmd_buffer *cmd_buffer,
                         const VkVideoInlineQueryInfoKHR *inline_query)
 {
-   uint32_t reg_addr;
    struct mi_builder b;
    ANV_FROM_HANDLE(anv_query_pool, pool, inline_query->queryPool);
    if (pool == VK_NULL_HANDLE)
@@ -6169,24 +6192,7 @@ handle_inline_query_end(struct anv_cmd_buffer *cmd_buffer,
    const uint32_t mocs = anv_mocs_for_address(cmd_buffer->device, &query_addr);
    mi_builder_set_mocs(&b, mocs);
 
-   if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
-      reg_addr = MFC_BITSTREAM_BYTECOUNT_FRAME_REG;
-   } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR) {
-      reg_addr = HCP_BITSTREAM_BYTECOUNT_FRAME_REG;
-   } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR) {
-      /* AV1 BITSTREAM_BYTECOUNT_TILE is per-tile; the frame total (all tiles)
-       * is the running sum accumulated into the encode scratch dword. */
-      struct anv_video_session *vid = cmd_buffer->video.vid;
-      struct anv_address tile_bs_accum =
-         ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_AV1_ENCODE_TILE_BITSTREAM_ACCUM);
-      mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)), mi_mem32(tile_bs_accum));
-      emit_query_mi_availability(&b, query_addr, true);
-      return;
-   } else {
-      UNREACHABLE("Invalid codec operation");
-   }
-
-   mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)), mi_reg32(reg_addr));
+   genX(cmd_buffer_write_encode_feedback_stats)(cmd_buffer, pool, query_addr);
    emit_query_mi_availability(&b, query_addr, true);
 }
 

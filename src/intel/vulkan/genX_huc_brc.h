@@ -865,7 +865,7 @@ anv_h264_brc_emit_huc_update(struct anv_cmd_buffer *cmd,
 
       regions[0] = ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_HISTORY);
       regions[1] = ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_VDENC_STATS);
-      regions[2] = ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_PAK_STATS);
+      regions[2] = ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_H264_FRAME_STATS_STREAMOUT);
       regions[3] = anv_cmd_buffer_temporary_state_address(cmd, input_slb_state);
       regions[5] = anv_cmd_buffer_temporary_state_address(cmd, cd_state);
       regions[6] = ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_BRC_EXEC_SLB);
@@ -1803,14 +1803,6 @@ anv_h265_brc_emit_huc_update(struct anv_cmd_buffer *cmd,
 #define ANV_HUC_AV1_BRC_REENCODE_MASK            (1u << 31)
 #define ANV_HUC_AV1_BRC_FLAG_CBR                 0x10
 #define ANV_HUC_AV1_BRC_FLAG_VBR                 0x20
-
-#define ANV_AV1_BRC_SLB_INLOOP_FILTER_OFFSET 16
-#define ANV_AV1_BRC_SLB_CMD1_OFFSET          80
-#define ANV_AV1_BRC_SLB_CMD2_OFFSET          216
-#define ANV_AV1_BRC_SLB_PIC_STATE_OFFSET     468
-#define ANV_AV1_BRC_SLB_SIZE                 832
-#define ANV_AV1_BRC_SLB_PIC_STATE2_OFFSET    776
-#define ANV_AV1_BRC_SLB_SIZE_MULTI_TILE      1088
 
 struct anv_huc_av1_brc_init_dmem {
    uint32_t BRCFunc;
