@@ -323,7 +323,6 @@ brw_instruction_name(const struct brw_isa_info *isa, const brw_inst *inst)
       return "read_from_live_channel";
    case SHADER_OPCODE_READ_FROM_CHANNEL:
       return "read_from_channel";
-
    case SHADER_OPCODE_FLOW:
       return "flow";
 
@@ -331,6 +330,9 @@ brw_instruction_name(const struct brw_isa_info *isa, const brw_inst *inst)
       return "fill_lsc";
    case SHADER_OPCODE_LSC_SPILL:
       return "spill_lsc";
+
+   case SHADER_OPCODE_BOOL2FLAG:
+      return "bool2flag";
    }
 
    UNREACHABLE("not reached");

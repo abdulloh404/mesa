@@ -369,6 +369,7 @@ brw_inst::can_do_source_mods(const struct intel_device_info *devinfo) const
    case BRW_OPCODE_SUBB:
    case BRW_OPCODE_DP4A:
    case BRW_OPCODE_DPAS:
+   case SHADER_OPCODE_BOOL2FLAG:
    case SHADER_OPCODE_BROADCAST:
    case SHADER_OPCODE_CLUSTER_BROADCAST:
    case SHADER_OPCODE_MOV_INDIRECT:

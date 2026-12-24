@@ -1028,6 +1028,9 @@ brw_allocate_registers(brw_shader &s, bool allow_spilling)
       restore_instruction_order(s, orders[best_press_mode]);
       s.shader_stats.scheduler_mode = scheduler_mode_name[best_press_mode];
 
+      if (OPT(brw_opt_logic_to_select))
+         OPT(brw_opt_dead_code_eliminate);
+
       if (OPT(brw_opt_cmod_propagation))
          OPT(brw_opt_dead_code_eliminate);
 
@@ -1104,6 +1107,7 @@ brw_allocate_registers(brw_shader &s, bool allow_spilling)
     * and final scheduling has already happend, this won't help.
     */
    OPT(brw_opt_cmod_propagation);
+   OPT(brw_opt_logic_to_select);
 
    if (OPT(brw_opt_cmp_flag_destination,
            /* We want something like s.info.fs.uses_kill,

@@ -216,6 +216,7 @@ typedef struct brw_reg {
    bool is_zero() const;
    bool is_one() const;
    bool is_negative_one() const;
+   bool is_all_ones() const;
    bool is_null() const { return brw_reg_is_arf(*this, BRW_ARF_NULL); }
    bool is_accumulator() const { return brw_reg_is_arf(*this, BRW_ARF_ACCUMULATOR); }
    bool is_ip() const { return brw_reg_is_arf(*this, BRW_ARF_IP); }

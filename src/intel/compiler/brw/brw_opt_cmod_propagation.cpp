@@ -299,7 +299,8 @@ opt_cmod_propagation_local(const intel_device_info *devinfo, bblock_t *block)
    foreach_inst_in_block_reverse_safe(brw_inst, inst, block) {
       if ((inst->opcode != BRW_OPCODE_AND &&
            inst->opcode != BRW_OPCODE_CMP &&
-           inst->opcode != BRW_OPCODE_MOV) ||
+           inst->opcode != BRW_OPCODE_MOV &&
+           inst->opcode != SHADER_OPCODE_BOOL2FLAG) ||
           inst->predicate != BRW_PREDICATE_NONE ||
           !inst->dst.is_null() ||
           !(inst->src[0].is_grf() || inst->src[0].is_accumulator()))
@@ -385,7 +386,31 @@ opt_cmod_propagation_local(const intel_device_info *devinfo, bblock_t *block)
             if (inst->opcode == BRW_OPCODE_AND)
                break;
 
-            if (inst->opcode == BRW_OPCODE_MOV) {
+            if (inst->opcode == SHADER_OPCODE_BOOL2FLAG) {
+               /* Given the restrictions on the source of BOOL2FLAG, the
+                * instruction generating that source can realistically only
+                * be:
+                *
+                *    - CMP
+                *    - logical operation (AND, OR, XOR, NOT) when all sources
+                *      are bool32
+                *    - MOV
+                *    - selection (SEL or CSEL) when all sources are bool32
+                *    - BFI2 when all sources are bool32
+                *
+                * It should be sufficient here to check that the destination
+                * of scan_inst is UD or D.
+                */
+               assert(inst->conditional_mod == BRW_CONDITIONAL_Z ||
+                      inst->conditional_mod == BRW_CONDITIONAL_NZ);
+               assert(inst->src[0].type == BRW_TYPE_UD ||
+                      inst->src[0].type == BRW_TYPE_D);
+               assert(inst->dst.is_null());
+
+               if (scan_inst->dst.type != BRW_TYPE_UD &&
+                   scan_inst->dst.type != BRW_TYPE_D)
+                  break;
+            } else if (inst->opcode == BRW_OPCODE_MOV) {
                if (brw_type_is_float(scan_inst->dst.type)) {
                   /* If the destination type of scan_inst is floating-point,
                    * then:

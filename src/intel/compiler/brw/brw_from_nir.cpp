@@ -309,9 +309,7 @@ brw_from_nir_emit_if(nir_to_brw_state &ntb, nir_if *if_stmt)
    }
 
    /* first, put the condition into f0 */
-   brw_inst *inst = bld.MOV(bld.null_reg_d(),
-                           retype(cond_reg, BRW_TYPE_D));
-   inst->conditional_mod = BRW_CONDITIONAL_NZ;
+   bld.BOOL2FLAG(cond_reg, BRW_CONDITIONAL_NZ);
 
    /* Peephole: replace IF-JUMP-ENDIF with predicated jump */
    if (nir_cf_list_is_empty_block(&if_stmt->else_list) &&
@@ -1658,7 +1656,7 @@ brw_from_nir_emit_alu(nir_to_brw_state &ntb, nir_alu_instr *instr,
       if (optimize_frontfacing_ternary(ntb, instr, result))
          return;
 
-      bld.CMP(bld.null_reg_d(), op[0], brw_imm_d(0), BRW_CONDITIONAL_NZ);
+      bld.BOOL2FLAG(op[0], BRW_CONDITIONAL_NZ);
       inst = bld.SEL(result, op[1], op[2]);
       inst->predicate = BRW_PREDICATE_NORMAL;
       break;

@@ -189,6 +189,32 @@ brw_reg::is_negative_one() const
 }
 
 bool
+brw_reg::is_all_ones() const
+{
+   if (file != IMM)
+      return false;
+
+   assert(brw_type_size_bytes(type) > 1);
+
+   switch (type) {
+   case BRW_TYPE_HF:
+   case BRW_TYPE_W:
+   case BRW_TYPE_UW:
+      assert((d & 0xffff) == ((d >> 16) & 0xffff));
+      FALLTHROUGH;
+   case BRW_TYPE_F:
+   case BRW_TYPE_D:
+   case BRW_TYPE_UD:
+      return ud == 0xffffffff;
+   case BRW_TYPE_DF:
+   case BRW_TYPE_Q:
+      return u64 == UINT64_MAX;
+   default:
+      return false;
+   }
+}
+
+bool
 brw_reg::is_address() const
 {
    return file == ADDRESS;
