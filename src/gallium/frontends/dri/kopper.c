@@ -251,17 +251,20 @@ XXX do this once swapinterval is hooked up
       unsigned bind;
 
       dri_drawable_get_format(drawable, statts[i], &format, &bind);
+      if (format == PIPE_FORMAT_NONE)
+         continue;
+
       templ.format = format;
 
-      /* the texture already exists or not requested */
-      if (!drawable->textures[statts[i]]) {
+      /* Unlike color, depth/stencil is never resolved to a single-sample buffer. */
+      bool msaa_only = drawable->stvis.samples > 1 &&
+                       statts[i] == ST_ATTACHMENT_DEPTH_STENCIL;
+
+      if (!msaa_only && !drawable->textures[statts[i]]) {
          if (statts[i] == ST_ATTACHMENT_BACK_LEFT ||
              statts[i] == ST_ATTACHMENT_DEPTH_STENCIL ||
              (statts[i] == ST_ATTACHMENT_FRONT_LEFT && front_only))
             bind |= PIPE_BIND_DISPLAY_TARGET;
-
-         if (format == PIPE_FORMAT_NONE)
-            continue;
 
          templ.bind = bind;
          templ.nr_samples = 0;
