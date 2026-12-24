@@ -17640,8 +17640,12 @@ radv_init_streamout_state(struct radv_cmd_buffer *cmd_buffer)
     *
     * The buffer must be initialized to 0 and the address must be aligned to 64
     * because it's faster when the atomic doesn't straddle a 64B block boundary.
+    *
+    * Align the address to the cache line to make sure access to adjacent suballocations
+    * doesn't cache it when we expect the cache to be clean.
     */
-   if (!radv_cmd_buffer_vram_suballoc(cmd_buffer, MAX_SO_BUFFERS * 8, 64, &so->state_va))
+   if (!radv_cmd_buffer_vram_suballoc(cmd_buffer, align(MAX_SO_BUFFERS * 8, pdev->info.tcc_cache_line_size),
+                                      pdev->info.tcc_cache_line_size, &so->state_va))
       return;
 
    /* GE must be idle when GE_GS_ORDERED_ID is written. */
@@ -17843,8 +17847,9 @@ radv_CmdEndTransformFeedback2EXT(VkCommandBuffer commandBuffer, uint32_t firstCo
        * written.
        */
       cmd_buffer->state.flush_bits |= AC_BARRIER_SYNC_VS;
+      /* Shaders update the streamout state with atomics in L2, COPY_DATA reads it from memory. */
       if (pdev->info.cp_sdma_ge_use_system_memory_scope)
-         cmd_buffer->state.flush_bits |= AC_BARRIER_INV_L2;
+         cmd_buffer->state.flush_bits |= AC_BARRIER_WB_L2;
 
       radv_emit_cache_flush(cmd_buffer, false);
    } else {
@@ -17902,6 +17907,12 @@ radv_CmdEndTransformFeedback2EXT(VkCommandBuffer commandBuffer, uint32_t firstCo
    }
 
    assert(cs->b->cdw <= cdw_max);
+
+   /* The CP writes the counter buffers without going through L2. */
+   if (needs_pfp_sync_me && pdev->info.cp_sdma_ge_use_system_memory_scope) {
+      cmd_buffer->state.flush_bits |= AC_BARRIER_INV_L2;
+      radv_emit_cache_flush(cmd_buffer, false);
+   }
 
    if (needs_pfp_sync_me && pdev->info.has_load_ctx_reg_pkt) {
       /* Make sure that PFP waits for ME to avoid a race condition because the data is written by
