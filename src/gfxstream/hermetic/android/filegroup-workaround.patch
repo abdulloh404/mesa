@@ -1,0 +1,18 @@
+--- a/src/gfxstream/guest/vulkan_enc/Android.bp
++++ b/src/gfxstream/guest/vulkan_enc/Android.bp
+@@ -30,12 +30,9 @@ filegroup {
+ 
+ filegroup {
+     name: "files_lib_vulkan_enc_android",
+-    srcs: select(soong_config_variable("aosp_mesa3d", "platforms"), {
+-        "none": [],
+-        default: [
+-            "AndroidHardwareBuffer.cpp",
+-        ],
+-    }),
++    srcs: [
++        "AndroidHardwareBuffer.cpp",
++    ],
+ }
+ 
+ genrule {
