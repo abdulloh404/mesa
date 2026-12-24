@@ -453,10 +453,20 @@ static VkResult device_map_queues(struct device_data *data,
 
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {
       const VkDeviceQueueCreateInfo *info = &pCreateInfo->pQueueCreateInfos[i];
+      VkDeviceQueueInfo2 queue_info = {};
+      queue_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_INFO_2;
+      queue_info.flags = info->flags;
+      queue_info.queueFamilyIndex = info->queueFamilyIndex;
+
       for (uint32_t j = 0; j < info->queueCount; j++) {
          VkQueue queue = VK_NULL_HANDLE;
-         data->vtable.GetDeviceQueue(data->device, info->queueFamilyIndex,
-                                     j, &queue);
+         if (!info->flags) {
+            data->vtable.GetDeviceQueue(data->device, info->queueFamilyIndex,
+                                        j, &queue);
+         } else if (data->vtable.GetDeviceQueue2) {
+            queue_info.queueIndex = j;
+            data->vtable.GetDeviceQueue2(data->device, &queue_info, &queue);
+         }
 
          if (!queue) {
             fprintf(stderr, "Failed to retrieve device queue %u from family %u\n",
