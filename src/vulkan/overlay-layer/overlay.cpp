@@ -469,14 +469,13 @@ static void device_map_queues(struct device_data *data,
    free(family_props);
 }
 
-static void device_unmap_queues(struct device_data *data)
+static void destroy_device_data(struct device_data *data,
+                                const VkAllocationCallbacks *pAllocator)
 {
    for (uint32_t i = 0; i < data->n_queues; i++)
       destroy_queue(data->queues[i]);
-}
 
-static void destroy_device_data(struct device_data *data)
-{
+   data->vtable.DestroyDevice(data->device, pAllocator);
    unmap_object(HKEY(data->device));
    ralloc_free(data);
 }
@@ -2627,9 +2626,7 @@ static void overlay_DestroyDevice(
     const VkAllocationCallbacks*                pAllocator)
 {
    struct device_data *device_data = FIND(struct device_data, device);
-   device_unmap_queues(device_data);
-   device_data->vtable.DestroyDevice(device, pAllocator);
-   destroy_device_data(device_data);
+   destroy_device_data(device_data, pAllocator);
 }
 
 static VkResult overlay_CreateInstance(
