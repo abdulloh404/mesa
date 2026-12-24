@@ -590,6 +590,8 @@ static int emit_streamout(struct r600_shader_ctx *ctx, struct pipe_stream_output
 		ctx->bc->force_add_cf = 1;
 	/* Initialize locations where the outputs are stored. */
 	for (i = 0; i < so->num_outputs; i++) {
+		if (stream != -1 && stream != so->output[i].stream)
+			continue;
 
 		so_gpr[i] = ctx->shader->output[so->output[i].register_index].gpr;
 		start_comp[i] = so->output[i].start_component;
