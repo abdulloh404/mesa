@@ -1078,12 +1078,20 @@ brw_allocate_registers(brw_shader &s, bool allow_spilling)
    s.debug_optimizer(nir, "post_ra_alloc", iteration, pass_num);
 
    if (s.spilled_any_registers && devinfo->has_lsc) {
-      if (!INTEL_DEBUG(DEBUG_NO_FILL_OPT))
-         OPT(brw_opt_fill_and_spill);
+      if (!INTEL_DEBUG(DEBUG_NO_FILL_OPT)) {
+         /* If brw_opt_fill_and_spill eliminates a fill, the instructions that
+          * generate the load offset are dead. Eliminating those can remove
+          * register writes that previously block brw_opt_fill_and_spill.
+          */
+         do {
+            OPT(brw_opt_fill_and_spill);
+         } while (OPT(brw_opt_dead_code_eliminate_post_RA));
+      }
 
       OPT(brw_lower_fill_and_spill);
    }
 
+   OPT(brw_opt_dead_code_eliminate_post_RA);
    OPT(brw_opt_bank_conflicts);
    OPT_V(brw_schedule_instructions_post_ra);
 
