@@ -432,8 +432,8 @@ static void destroy_queue(struct queue_data *data)
    ralloc_free(data);
 }
 
-static void device_map_queues(struct device_data *data,
-                              const VkDeviceCreateInfo *pCreateInfo)
+static VkResult device_map_queues(struct device_data *data,
+                                  const VkDeviceCreateInfo *pCreateInfo)
 {
    uint32_t n_queues = 0;
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++)
@@ -454,11 +454,22 @@ static void device_map_queues(struct device_data *data,
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {
       const VkDeviceQueueCreateInfo *info = &pCreateInfo->pQueueCreateInfos[i];
       for (uint32_t j = 0; j < info->queueCount; j++) {
-         VkQueue queue;
+         VkQueue queue = VK_NULL_HANDLE;
          data->vtable.GetDeviceQueue(data->device, info->queueFamilyIndex,
                                      j, &queue);
 
-         VK_CHECK(data->set_device_loader_data(data->device, queue));
+         if (!queue) {
+            fprintf(stderr, "Failed to retrieve device queue %u from family %u\n",
+                    j, info->queueFamilyIndex);
+            free(family_props);
+            return VK_ERROR_INITIALIZATION_FAILED;
+         }
+
+         VkResult result = data->set_device_loader_data(data->device, queue);
+         if (result != VK_SUCCESS) {
+            free(family_props);
+            return result;
+         }
 
          data->queues[data->n_queues++] =
             new_queue_data(queue, &family_props[info->queueFamilyIndex],
@@ -467,6 +478,7 @@ static void device_map_queues(struct device_data *data,
    }
 
    free(family_props);
+   return VK_SUCCESS;
 }
 
 static void destroy_device_data(struct device_data *data,
@@ -2612,7 +2624,12 @@ static VkResult overlay_CreateDevice(
       get_device_chain_info(pCreateInfo, VK_LOADER_DATA_CALLBACK);
    device_data->set_device_loader_data = load_data_info->u.pfnSetDeviceLoaderData;
 
-   device_map_queues(device_data, pCreateInfo);
+   result = device_map_queues(device_data, pCreateInfo);
+   if (result != VK_SUCCESS) {
+      destroy_device_data(device_data, pAllocator);
+      *pDevice = VK_NULL_HANDLE;
+      return result;
+   }
 
    device_data->pipeline_statistics_enabled =
       new_pnext != NULL &&
