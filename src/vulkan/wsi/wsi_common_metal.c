@@ -653,7 +653,7 @@ wsi_metal_swapchain_release_images(struct wsi_swapchain *wsi_chain,
       }
 
       if (image->drawable) {
-         wsi_metal_release_drawable(image->drawable);
+         wsi_metal_release_nsobj(image->drawable);
          image->drawable = NULL;
       }
    }
@@ -848,7 +848,7 @@ wsi_metal_swapchain_destroy(struct wsi_swapchain *wsi_chain,
    for (uint32_t i = 0; i < chain->base.image_count; i++) {
       struct wsi_metal_image *image = &chain->images[i];
       if (image->drawable) {
-         wsi_metal_release_drawable(image->drawable);
+         wsi_metal_release_nsobj(image->drawable);
          image->drawable = NULL;
       }
 
@@ -1061,7 +1061,7 @@ wsi_CreateMetalSurfaceEXT(
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    surface->base.platform = VK_ICD_WSI_PLATFORM_METAL;
-   surface->pLayer = pCreateInfo->pLayer;
+   surface->pLayer = wsi_metal_retain_nsobj((CAMetalLayer *)pCreateInfo->pLayer);
    assert(surface->pLayer);
 
    *pSurface = VkIcdSurfaceBase_to_handle(&surface->base);
@@ -1143,4 +1143,14 @@ wsi_metal_configure_image(const struct wsi_swapchain *chain,
    }
 
    return VK_SUCCESS;
+}
+
+void
+wsi_metal_surface_destroy(VkIcdSurfaceBase *icd_surface, VkInstance _instance,
+                          const VkAllocationCallbacks *pAllocator)
+{
+   VK_FROM_HANDLE(vk_instance, instance, _instance);
+   VkIcdSurfaceMetal *surface = container_of(icd_surface, VkIcdSurfaceMetal, base);
+   wsi_metal_release_nsobj((CAMetalLayer *)surface->pLayer);
+   vk_free2(&instance->alloc, pAllocator, icd_surface);
 }
