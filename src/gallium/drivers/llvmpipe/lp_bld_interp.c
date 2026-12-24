@@ -169,21 +169,20 @@ calc_offsets(struct lp_build_context *coeff_bld,
 {
    unsigned num_pix = coeff_bld->type.length;
    struct gallivm_state *gallivm = coeff_bld->gallivm;
-   LLVMBuilderRef builder = coeff_bld->gallivm->builder;
-   LLVMValueRef nr, pixxf, pixyf;
+   LLVMValueRef x_vals[LP_MAX_VECTOR_LENGTH];
+   LLVMValueRef y_vals[LP_MAX_VECTOR_LENGTH];
 
-   *pixoffx = coeff_bld->undef;
-   *pixoffy = coeff_bld->undef;
+   assert(num_pix <= LP_MAX_VECTOR_LENGTH);
 
    for (unsigned i = 0; i < num_pix; i++) {
-      nr = lp_build_const_int32(gallivm, i);
-      pixxf = lp_build_const_float(gallivm, quad_offset_x[i % num_pix] +
-                                   (quad_start_index & 1) * 2);
-      pixyf = lp_build_const_float(gallivm, quad_offset_y[i % num_pix] +
-                                   (quad_start_index & 2));
-      *pixoffx = LLVMBuildInsertElement(builder, *pixoffx, pixxf, nr, "");
-      *pixoffy = LLVMBuildInsertElement(builder, *pixoffy, pixyf, nr, "");
+      x_vals[i] = lp_build_const_float(gallivm, quad_offset_x[i % num_pix] +
+                                       (quad_start_index & 1) * 2);
+      y_vals[i] = lp_build_const_float(gallivm, quad_offset_y[i % num_pix] +
+                                       (quad_start_index & 2));
    }
+
+   *pixoffx = LLVMConstVector(x_vals, num_pix);
+   *pixoffy = LLVMConstVector(y_vals, num_pix);
 }
 
 
