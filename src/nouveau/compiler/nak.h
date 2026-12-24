@@ -387,32 +387,39 @@ enum ENUM_PACKED nak_trap_status {
 enum ENUM_PACKED nak_trap_driver_request {
    NAK_TRAP_DRIVER_REQUEST_NONE = 0,
    NAK_TRAP_DRIVER_REQUEST_RESUME = 1,
-   NAK_TRAP_DRIVER_REQUEST_EXIT = 2
+   NAK_TRAP_DRIVER_REQUEST_EXIT = 2,
+   NAK_TRAP_DRIVER_REQUEST_DUMP_REGISTERS = 3
 };
-
-#define NAK_TRAP_LANE_DATA_MAX_GPRS 256
-#define NAK_TRAP_LANE_DATA_MAX_PREDS  8
-#define NAK_TRAP_LANE_DATA_MAX_BARS   8
 
 PRAGMA_DIAGNOSTIC_PUSH
 PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
-struct nak_trap_lane_data {
-   uint32_t r[NAK_TRAP_LANE_DATA_MAX_GPRS];
-   uint8_t  p[NAK_TRAP_LANE_DATA_MAX_PREDS];
+struct nak_trap_lane_regs {
+   uint32_t r[256];
+   uint8_t  p[8];
+   uint32_t attr[256];
+   uint32_t lane;
    uint32_t tid[3];
-   uint32_t _pad1044;
+};
+struct nak_trap_warp_regs {
+   struct nak_trap_lane_regs lane[32];
+   uint32_t ur[256];
+   uint8_t  up[8];
+   uint32_t bar[16];
+   uint64_t clock;
+   uint64_t globaltimer;
+   uint32_t ctaid[3];
+   uint32_t virtid; /* repeated here for sanity check */
+   uint32_t virtcfg;
+   uint32_t shader_type;
+   uint32_t regalloc;
+   uint32_t mactive;
+   uint32_t mkill;
+   uint32_t mexited;
+   uint64_t esr_pc;
 };
 struct nak_trap_warp_data {
    uint32_t status;
    uint32_t driver_request;
-   struct nak_trap_lane_data lane[32];
-   /**
-    * NOTE: These registers can differ between divergent branches but
-    * there will only be one branch active in the trap handler (really?).
-    */
-   uint64_t clock;
-   uint32_t virtcfg; /* 0x?SS?WWLL (S: SMs, W: warps, L: lanes) */
-   uint32_t virtid;
    /**
     * On SM89:
     * globalerrorstatus: 0x00000080 on MULTIPLE_WARP_ERRORS
@@ -423,19 +430,14 @@ struct nak_trap_warp_data {
     */
    uint32_t globalerrorstatus;
    uint32_t warperrorstatus;
-   uint64_t esr_pc;
-   uint64_t trap_return_pc;
+   uint32_t virtid; /* 0x?SS?WWLL (S: SMs, W: warps, L: lanes) */
    uint32_t trap_return_mask;
-   uint32_t ctaid[3];
-   uint32_t regalloc;
-   uint32_t ur[NAK_TRAP_LANE_DATA_MAX_GPRS];
-   uint8_t  up[NAK_TRAP_LANE_DATA_MAX_PREDS];
-   uint32_t bar[NAK_TRAP_LANE_DATA_MAX_BARS];
-   uint32_t _pad;
+   uint64_t trap_return_pc;
 };
 struct nak_trap_data {
    uint32_t active_counter;
    uint32_t _pad4;
+   struct nak_trap_warp_regs regs; /* writte on register dump request */
    struct nak_trap_warp_data warp[];
 };
 PRAGMA_DIAGNOSTIC_POP

@@ -27,6 +27,83 @@
 #include "clb197.h"
 #include "clc397.h"
 
+static void
+nvk_shader_trap_handler_dump_regs(struct nvk_shader_trap_ctx *ctx, unsigned warp_index)
+{
+   struct nak_trap_warp_data *warp = &ctx->map->warp[warp_index];
+   const struct nak_trap_warp_regs *regs = &ctx->map->regs;
+
+   warp->driver_request = NAK_TRAP_DRIVER_REQUEST_DUMP_REGISTERS;
+   while (warp->driver_request != NAK_TRAP_DRIVER_REQUEST_NONE)
+      os_time_sleep(10); // 10 us
+
+   _debug_printf("MACTIVE: %08x MKILL: %08x MEXITED: %08x SHADER_TYPE: %u\n",
+                 regs->mactive,
+                 regs->mkill,
+                 regs->mexited,
+                 regs->shader_type);
+
+   for (unsigned i = 0; i < 16; i++)
+      if (regs->bar[i] != 0)
+         _debug_printf("B%u: %08x\n", i, regs->bar[i]);
+
+   for (unsigned i = 0; i < regs->regalloc; i++)
+      if (regs->ur[i] != 0)
+         _debug_printf("UR%u: %08x\n", i, regs->ur[i]);
+
+   _debug_printf("UP:");
+   for (unsigned i = 0; i < 8; i++)
+      _debug_printf("%i", regs->up[i]);
+   _debug_printf("\n");
+
+   _debug_printf("LANE:");
+   for (unsigned lane = 0; lane < 32; ++lane)
+      _debug_printf(" %08x", regs->lane[lane].lane);
+   _debug_printf("\n");
+
+   for (unsigned i = 0; i < regs->regalloc; i++) {
+      unsigned lane;
+      for (lane = 0; lane < 32; ++lane)
+         if (regs->lane[lane].r[i] != 0)
+            break;
+      if (lane == 32) // all lanes are 0
+         continue;
+      _debug_printf("R%u:", i);
+      for (unsigned lane = 0; lane < 32; ++lane)
+         _debug_printf(" %08x", regs->lane[lane].r[i]);
+      _debug_printf("\n");
+   }
+
+   for (unsigned i = 0; i < 8; i++) {
+      unsigned lane;
+      for (lane = 0; lane < 32; ++lane)
+         if (regs->lane[lane].p[i] != 0)
+            break;
+      if (lane == 32) // all lanes are 0
+         continue;
+      _debug_printf("P%u:", i);
+      for (lane = 0; lane < 32; ++lane)
+         _debug_printf(" %i", regs->lane[lane].p[i]);
+      _debug_printf("\n");
+   }
+
+   if (regs->shader_type == 6) // no attributes in CS
+      return;
+
+   for (unsigned i = 0; i < 256; i++) {
+      unsigned lane;
+      for (lane = 0; lane < 32; ++lane)
+         if (regs->lane[lane].attr[i] != 0)
+            break;
+      if (lane == 32) // all lanes are 0
+         continue;
+      _debug_printf("A[%x]:", i * 4);
+      for (lane = 0; lane < 32; ++lane)
+         _debug_printf(" %08x", regs->lane[lane].attr[i]);
+      _debug_printf("\n");
+   }
+}
+
 static int
 nvk_shader_trap_handler(void *priv)
 {
@@ -48,6 +125,7 @@ nvk_shader_trap_handler(void *priv)
             _debug_printf("PC: %016lx\n", warp->trap_return_pc);
             _debug_printf("WARPERRORSTATUS: %08x\n", warp->warperrorstatus);
             _debug_printf("GLOBALERRORSTATUS: %08x\n", warp->globalerrorstatus);
+            nvk_shader_trap_handler_dump_regs(ctx, w);
             _debug_printf("------------------------\n");
             warp->status = NAK_TRAP_STATUS_ACTIVE_ACKED;
          }
