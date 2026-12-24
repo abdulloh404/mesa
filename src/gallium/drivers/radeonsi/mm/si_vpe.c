@@ -978,6 +978,7 @@ si_vpe_set_stream_in_param(struct vpe_video_processor *vpeproc,
       stream->enable_luma_key  = true;
       stream->lower_luma_bound = process_properties->blend.min_luma;
       stream->upper_luma_bound = process_properties->blend.max_luma;
+      blend_info->blending     = true;
    } else {
       stream->enable_luma_key         = false;
       stream->lower_luma_bound        = 0.0;
