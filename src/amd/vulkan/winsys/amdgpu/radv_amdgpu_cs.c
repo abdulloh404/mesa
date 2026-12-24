@@ -923,6 +923,76 @@ radv_amdgpu_count_cs_array_bo(struct ac_cmdbuf **cs_array, unsigned num_cs)
    return num_bo;
 }
 
+static inline uint32_t
+radv_bo_handle_hash(uint32_t h)
+{
+   h ^= h >> 16;
+   h *= 0x7feb352du;
+   h ^= h >> 15;
+   h *= 0x846ca68bu;
+   h ^= h >> 16;
+   return h;
+}
+
+static inline bool
+radv_bo_hashset_insert(uint32_t *table, uint32_t mask, uint32_t handle)
+{
+   uint32_t idx = radv_bo_handle_hash(handle) & mask;
+   for (;;) {
+      uint32_t cur = table[idx];
+      if (cur == handle)
+         return false;
+      if (cur == 0) {
+         table[idx] = handle;
+         return true;
+      }
+      idx = (idx + 1) & mask;
+   }
+}
+
+static unsigned
+radv_amdgpu_add_cs_to_bo_list_hashed(struct radv_amdgpu_cs *cs, struct drm_amdgpu_bo_list_entry *handles,
+                                     unsigned num_handles, uint32_t *htable, uint32_t hmask)
+{
+   if (!cs->num_buffers)
+      return num_handles;
+
+   for (unsigned j = 0; j < cs->num_buffers; ++j) {
+      uint32_t bo_handle = cs->handles[j].bo_handle;
+      if (unlikely(bo_handle == 0)) {
+         bool found = false;
+         for (unsigned k = 0; k < num_handles; ++k) {
+            if (handles[k].bo_handle == 0) {
+               found = true;
+               break;
+            }
+         }
+         if (!found)
+            handles[num_handles++] = cs->handles[j];
+         continue;
+      }
+
+      if (radv_bo_hashset_insert(htable, hmask, bo_handle))
+         handles[num_handles++] = cs->handles[j];
+   }
+
+   return num_handles;
+}
+
+static unsigned
+radv_amdgpu_add_cs_array_to_bo_list_hashed(struct ac_cmdbuf **cs_array, unsigned num_cs,
+                                           struct drm_amdgpu_bo_list_entry *handles, unsigned num_handles,
+                                           uint32_t *htable, uint32_t hmask)
+{
+   for (unsigned i = 0; i < num_cs; ++i) {
+      for (struct radv_amdgpu_cs *cs = radv_amdgpu_cs(cs_array[i]); cs; cs = cs->chained_to) {
+         num_handles = radv_amdgpu_add_cs_to_bo_list_hashed(cs, handles, num_handles, htable, hmask);
+      }
+   }
+
+   return num_handles;
+}
+
 static unsigned
 radv_amdgpu_add_cs_to_bo_list(struct radv_amdgpu_cs *cs, struct drm_amdgpu_bo_list_entry *handles, unsigned num_handles)
 {
@@ -1029,12 +1099,53 @@ radv_amdgpu_get_bo_list(struct radv_amdgpu_winsys *ws, struct ac_cmdbuf **cs_arr
       }
 
       num_handles = radv_amdgpu_copy_global_bo_list(ws, handles);
-      num_handles = radv_amdgpu_add_cs_array_to_bo_list(cs_array, count, handles, num_handles);
-      num_handles =
-         radv_amdgpu_add_cs_array_to_bo_list(initial_preamble_array, num_initial_preambles, handles, num_handles);
-      num_handles =
-         radv_amdgpu_add_cs_array_to_bo_list(continue_preamble_array, num_continue_preambles, handles, num_handles);
-      num_handles = radv_amdgpu_add_cs_array_to_bo_list(postamble_array, num_postambles, handles, num_handles);
+
+      if (total_buffer_count >= 16 && total_buffer_count <= (1u << 23)) {
+         const uint32_t hcap = util_next_power_of_two(total_buffer_count * 2);
+         uint32_t stack_htable[1024];
+         uint32_t *htable = NULL;
+         bool htable_heap = false;
+
+         if (hcap <= ARRAY_SIZE(stack_htable)) {
+            htable = stack_htable;
+            memset(htable, 0, hcap * sizeof(uint32_t));
+         } else {
+            htable = calloc(hcap, sizeof(uint32_t));
+            htable_heap = htable != NULL;
+         }
+
+         if (htable) {
+            const uint32_t hmask = hcap - 1;
+            for (unsigned i = 0; i < num_handles; i++) {
+               if (handles[i].bo_handle != 0)
+                  radv_bo_hashset_insert(htable, hmask, handles[i].bo_handle);
+            }
+            num_handles =
+               radv_amdgpu_add_cs_array_to_bo_list_hashed(cs_array, count, handles, num_handles, htable, hmask);
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list_hashed(initial_preamble_array, num_initial_preambles,
+                                                                     handles, num_handles, htable, hmask);
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list_hashed(continue_preamble_array, num_continue_preambles,
+                                                                     handles, num_handles, htable, hmask);
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list_hashed(postamble_array, num_postambles, handles,
+                                                                     num_handles, htable, hmask);
+            if (htable_heap)
+               free(htable);
+         } else {
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list(cs_array, count, handles, num_handles);
+            num_handles =
+               radv_amdgpu_add_cs_array_to_bo_list(initial_preamble_array, num_initial_preambles, handles, num_handles);
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list(continue_preamble_array, num_continue_preambles, handles,
+                                                              num_handles);
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list(postamble_array, num_postambles, handles, num_handles);
+         }
+      } else {
+         num_handles = radv_amdgpu_add_cs_array_to_bo_list(cs_array, count, handles, num_handles);
+         num_handles =
+            radv_amdgpu_add_cs_array_to_bo_list(initial_preamble_array, num_initial_preambles, handles, num_handles);
+         num_handles =
+            radv_amdgpu_add_cs_array_to_bo_list(continue_preamble_array, num_continue_preambles, handles, num_handles);
+         num_handles = radv_amdgpu_add_cs_array_to_bo_list(postamble_array, num_postambles, handles, num_handles);
+      }
    }
 
    *rhandles = handles;
