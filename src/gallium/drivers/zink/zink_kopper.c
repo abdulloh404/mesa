@@ -1005,7 +1005,8 @@ zink_kopper_set_readback_needs_update(struct zink_resource *res)
 {
    struct kopper_displaytarget *cdt = res->obj->dt;
    struct kopper_swapchain *cswap = cdt->swapchain;
-   cswap->images[res->obj->dt_idx].readback_needs_update = true;
+   if (res->obj->dt_idx != UINT32_MAX)
+      cswap->images[res->obj->dt_idx].readback_needs_update = true;
 }
 
 static bool
