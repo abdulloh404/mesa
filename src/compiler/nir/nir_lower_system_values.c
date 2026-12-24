@@ -217,6 +217,17 @@ lower_system_value_instr(nir_builder *b, nir_instr *instr, void *_state)
                          nir_load_base_workgroup_id(b, bit_size));
       }
 
+      case SYSTEM_VALUE_SUBGROUP_NUM_INVOCATIONS: {
+         nir_def *size = nir_load_subgroup_size(b);
+         nir_def *wg_size = nir_load_workgroup_size(b);
+         nir_def *wg_invocations =
+            nir_imul(b, nir_imul(b, nir_channel(b, wg_size, 0),
+                                 nir_channel(b, wg_size, 1)),
+                     nir_channel(b, wg_size, 2));
+         nir_def *first = nir_imul(b, nir_load_subgroup_id(b), size);
+         return nir_umin(b, size, nir_isub(b, wg_invocations, first));
+      }
+
       case SYSTEM_VALUE_SUBGROUP_EQ_MASK:
       case SYSTEM_VALUE_SUBGROUP_GE_MASK:
       case SYSTEM_VALUE_SUBGROUP_GT_MASK:
