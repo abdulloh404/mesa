@@ -1886,16 +1886,19 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
     * often, but it eventually succeeds after enough attempts. This happens frequently with dEQP
     * using NGG streamout.
     */
-   uint64_t abs_timeout_ns = os_time_get_absolute_timeout(1000000000ull); /* 1s */
+   uint64_t abs_timeout_ns = 0;
 
    r = 0;
    do {
       /* Wait 1 ms and try again. */
-      if (r == -ENOMEM)
+      if (r == -ENOMEM) {
+         if (abs_timeout_ns == 0)
+            abs_timeout_ns = os_time_get_absolute_timeout(1000000000ull); /* 1s */
          os_time_sleep(1000);
+      }
 
       r = ac_drm_cs_submit_raw2(ctx->ws->dev, ctx->ctx_handle, 0, num_chunks, chunks, &request->seq_no);
-   } while (r == -ENOMEM && os_time_get_nano() < abs_timeout_ns);
+   } while (unlikely(r == -ENOMEM) && (abs_timeout_ns == 0 || os_time_get_nano() < abs_timeout_ns));
 
    if (r) {
       if (r == -ENOMEM) {
