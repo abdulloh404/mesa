@@ -396,6 +396,7 @@ si_vpe_pipe_map_to_vpe_format(enum pipe_format format)
       ret = VPE_SURFACE_PIXEL_FORMAT_VIDEO_420_10bpc_YCrCb;
       break;
    case PIPE_FORMAT_P012:
+   case PIPE_FORMAT_P016:
       ret = VPE_SURFACE_PIXEL_FORMAT_VIDEO_420_12bpc_YCrCb;
       break;
    case PIPE_FORMAT_YUYV:
@@ -633,6 +634,7 @@ si_vpe_set_color_space(const struct pipe_vpp_desc *process_properties,
    case PIPE_FORMAT_NV21:
    case PIPE_FORMAT_P010:
    case PIPE_FORMAT_P012:
+   case PIPE_FORMAT_P016:
    case PIPE_FORMAT_YUYV:
    case PIPE_FORMAT_YVYU:
    case PIPE_FORMAT_UYVY:

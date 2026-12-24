@@ -619,6 +619,7 @@ vpe_caps(struct radeon_info *info)
    cap->in_formats.nv12 = 1;
    cap->in_formats.p010 = 1;
    cap->in_formats.p012 = info->vpe_ip_version >= VPE_2_0;
+   cap->in_formats.p016 = info->vpe_ip_version >= VPE_2_0;
    cap->in_formats.u8y8v8y8_422 = info->vpe_ip_version >= VPE_2_0;
    cap->in_formats.y8u8y8v8_422 = info->vpe_ip_version >= VPE_2_0;
    cap->in_formats.r8g8b8a8 = info->vpe_ip_version >= VPE_2_0;
@@ -631,6 +632,7 @@ vpe_caps(struct radeon_info *info)
    cap->out_formats.nv12 = info->vpe_ip_version >= VPE_2_0;
    cap->out_formats.p010 = info->vpe_ip_version >= VPE_2_0;
    cap->out_formats.p012 = info->vpe_ip_version >= VPE_2_0;
+   cap->out_formats.p016 = info->vpe_ip_version >= VPE_2_0;
    cap->out_formats.u8y8v8y8_422 = info->vpe_ip_version >= VPE_2_0;
    cap->out_formats.y8u8y8v8_422 = info->vpe_ip_version >= VPE_2_0;
    cap->out_formats.r8g8b8a8 = 1;
