@@ -1,5 +1,6 @@
 /*
  * Copyright © 2015 Intel Corporation
+ * Copyright © 2026 NXP
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -69,6 +70,9 @@ struct wsi_device {
    VkPhysicalDeviceDrmPropertiesEXT drm_info;
    VkPhysicalDevicePCIBusInfoPropertiesEXT pci_bus_info;
 
+   /* Our DRM device sits on the platform bus. */
+   bool is_platform;
+
    VkExternalSemaphoreHandleTypeFlags semaphore_export_handle_types;
    VkExternalSemaphoreHandleTypeFlags timeline_semaphore_export_handle_types;
 
@@ -89,6 +93,26 @@ struct wsi_device {
     * If false, WSI will always use either modifiers or the prime blit path.
     */
    bool supports_scanout;
+
+   /* When the consumer is compatible but only offers LINEAR, choose
+    * between rendering LINEAR directly and rendering tiled plus a
+    * PRIME blit to LINEAR.
+    *
+    * true  - prefer the blit; tiled render + blit is cheaper than a
+    *         LINEAR render target (typical of immediate-mode GPUs).
+    * false - prefer rendering LINEAR directly; the blit adds more
+    *         overhead than the LINEAR penalty (typical of tilers).
+    *
+    * Defaults to true after wsi_device_init().  Tilers clear it.
+    */
+   bool prefer_blit_over_linear;
+
+   /* vk_wsi_prime_blit driconf override. */
+   enum wsi_prime_blit_mode {
+      WSI_PRIME_BLIT_DEFAULT = 0,
+      WSI_PRIME_BLIT_SKIP = 1,
+      WSI_PRIME_BLIT_FORCE = 2,
+   } prime_blit_mode;
 
    bool supports_protected[VK_ICD_WSI_PLATFORM_MAX];
 

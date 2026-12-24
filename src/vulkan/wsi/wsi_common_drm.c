@@ -1,5 +1,6 @@
 /*
  * Copyright © 2017 Intel Corporation
+ * Copyright © 2026 NXP
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -38,6 +39,7 @@
 #include "util/libsync.h"
 
 #include <errno.h>
+#include <sys/sysmacros.h>
 #include <time.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -551,6 +553,40 @@ wsi_device_matches_drm_fd(VkPhysicalDevice physicalDevice, int drm_fd)
    return match;
 }
 
+bool
+wsi_drm_devid_bus_is_platform(dev_t devid)
+{
+   drmDevicePtr device;
+   if (drmGetDeviceFromDevId(devid, 0, &device) != 0)
+      return false;
+
+   bool platform = (device->bustype == DRM_BUS_PLATFORM);
+   drmFreeDevice(&device);
+   return platform;
+}
+
+bool
+wsi_drm_fd_bus_is_platform(int fd)
+{
+   drmDevicePtr device;
+   if (drmGetDevice2(fd, 0, &device) != 0)
+      return false;
+
+   bool platform = (device->bustype == DRM_BUS_PLATFORM);
+   drmFreeDevice(&device);
+   return platform;
+}
+
+bool
+wsi_drm_device_is_platform(const struct wsi_device *wsi)
+{
+   if (!wsi->drm_info.hasRender)
+      return false;
+
+   return wsi_drm_devid_bus_is_platform(makedev(wsi->drm_info.renderMajor,
+                                                wsi->drm_info.renderMinor));
+}
+
 static uint32_t
 prime_select_buffer_memory_type(const struct wsi_device *wsi,
                                 uint32_t type_bits)
@@ -906,6 +942,35 @@ wsi_configure_prime_image(UNUSED const struct wsi_swapchain *chain,
    return VK_SUCCESS;
 }
 
+/* Whether the consumer can access the memory we render to. */
+static bool
+wsi_drm_consumer_compatible(const struct wsi_device *wsi,
+                            const struct wsi_drm_image_params *params)
+{
+   if (params->same_gpu)
+      return true;
+
+   /* Two platform devices are assumed to share system memory. */
+   return params->compositor_is_platform && wsi->is_platform;
+}
+
+static bool
+wsi_drm_consumer_only_linear(const struct wsi_drm_image_params *params)
+{
+   for (uint32_t l = 0; l < params->num_modifier_lists; l++) {
+      if (params->num_modifiers[l] == 0)
+         continue;
+
+      for (uint32_t i = 0; i < params->num_modifiers[l]; i++) {
+         if (params->modifiers[l][i] != DRM_FORMAT_MOD_LINEAR)
+            return false;
+      }
+      return true;
+   }
+
+   return false;
+}
+
 bool
 wsi_drm_image_needs_buffer_blit(const struct wsi_device *wsi,
                                 const struct wsi_drm_image_params *params)
@@ -913,13 +978,30 @@ wsi_drm_image_needs_buffer_blit(const struct wsi_device *wsi,
    if (WSI_DEBUG & WSI_DEBUG_BUFFER)
       return true;
 
-   if (!params->same_gpu)
+   if (wsi->prime_blit_mode == WSI_PRIME_BLIT_FORCE)
       return true;
 
-   if (params->num_modifier_lists > 0 || wsi->supports_scanout)
+   if (!wsi_drm_consumer_compatible(wsi, params))
+      return true;
+
+   /* Without explicit modifiers the layout is implicit, which only the same
+    * device understands, and only through the legacy scanout flag.
+    */
+   if (params->num_modifier_lists == 0)
+      return !(params->same_gpu && wsi->supports_scanout);
+
+   if (wsi->prime_blit_mode == WSI_PRIME_BLIT_SKIP)
       return false;
 
-   return true;
+   /* A non-LINEAR modifier both sides support is used directly, whatever
+    * the cost of LINEAR. Only when the consumer accepts LINEAR alone does
+    * the driver choose between rendering LINEAR and rendering tiled plus a
+    * blit.
+    */
+   if (wsi_drm_consumer_only_linear(params))
+      return wsi->prefer_blit_over_linear;
+
+   return false;
 }
 
 VkResult

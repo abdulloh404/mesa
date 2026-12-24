@@ -1,5 +1,6 @@
 /*
  * Copyright © 2017 Intel Corporation
+ * Copyright © 2026 NXP
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -92,6 +93,7 @@ wsi_device_init(struct wsi_device *wsi,
    wsi->x11.extra_xwayland_image = device_options->extra_xwayland_image;
    wsi->wayland.disable_timestamps = (WSI_DEBUG & WSI_DEBUG_NOWLTS) != 0;
    wsi->emulate_24as32 = device_options->emulate_24as32;
+   wsi->prefer_blit_over_linear = true;
 #define WSI_GET_CB(func) \
    PFN_vk##func func = (PFN_vk##func)proc_addr(pdevice, "vk" #func)
    WSI_GET_CB(GetPhysicalDeviceExternalSemaphoreProperties);
@@ -111,6 +113,9 @@ wsi_device_init(struct wsi_device *wsi,
       .pNext = &wsi->pci_bus_info,
    };
    GetPhysicalDeviceProperties2(pdevice, &pdp2);
+#ifdef HAVE_LIBDRM
+   wsi->is_platform = wsi_drm_device_is_platform(wsi);
+#endif
 
    wsi->maxImageDimension2D = pdp2.properties.limits.maxImageDimension2D;
    assert(pdp2.properties.limits.optimalBufferCopyRowPitchAlignment <= UINT32_MAX);
@@ -312,6 +317,11 @@ wsi_device_init(struct wsi_device *wsi,
       if (driCheckOption(dri_options, "vk_wsi_disable_unordered_submits",  DRI_BOOL)) {
          wsi->disable_unordered_submits =
             driQueryOptionb(dri_options, "vk_wsi_disable_unordered_submits");
+      }
+
+      if (driCheckOption(dri_options, "vk_wsi_prime_blit", DRI_INT)) {
+         wsi->prime_blit_mode =
+            driQueryOptioni(dri_options, "vk_wsi_prime_blit");
       }
 
    }
