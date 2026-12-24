@@ -371,6 +371,8 @@ static void instance_data_map_physical_devices(struct instance_data *instance_da
                                                   NULL);
 
    VkPhysicalDevice *physicalDevices = (VkPhysicalDevice *) malloc(sizeof(VkPhysicalDevice) * physicalDeviceCount);
+   if (!physicalDevices)
+      return;
    instance_data->vtable.EnumeratePhysicalDevices(instance_data->instance,
                                                   &physicalDeviceCount,
                                                   physicalDevices);
@@ -389,6 +391,8 @@ static void instance_data_map_physical_devices(struct instance_data *instance_da
 static struct device_data *new_device_data(VkDevice device, struct instance_data *instance)
 {
    struct device_data *data = rzalloc(NULL, struct device_data);
+   if (!data)
+      return NULL;
    data->instance = instance;
    data->device = device;
    map_object(HKEY(data->device), data);
@@ -446,6 +450,8 @@ static void device_map_queues(struct device_data *data,
                                                                    NULL);
    VkQueueFamilyProperties *family_props =
       (VkQueueFamilyProperties *)malloc(sizeof(VkQueueFamilyProperties) * n_family_props);
+   if (!family_props)
+      return;
    instance_data->pd_vtable.GetPhysicalDeviceQueueFamilyProperties(data->physical_device,
                                                                    &n_family_props,
                                                                    family_props);
@@ -2602,6 +2608,10 @@ static VkResult overlay_CreateDevice(
    if (result != VK_SUCCESS) return result;
 
    struct device_data *device_data = new_device_data(*pDevice, instance_data);
+   if (!device_data) {
+      fpDestroyDevice(*pDevice, pAllocator);
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   }
    device_data->physical_device = physicalDevice;
    vk_device_dispatch_table_load(&device_data->vtable,
                                  fpGetDeviceProcAddr, *pDevice);

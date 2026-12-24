@@ -270,6 +270,8 @@ static void instance_data_map_physical_devices(struct instance_data *instance_da
                                                   NULL);
 
    VkPhysicalDevice *physicalDevices = (VkPhysicalDevice *) malloc(sizeof(VkPhysicalDevice) * physicalDeviceCount);
+   if (!physicalDevices)
+      return;
    instance_data->vtable.EnumeratePhysicalDevices(instance_data->instance,
                                                   &physicalDeviceCount,
                                                   physicalDevices);
@@ -683,6 +685,8 @@ VkQueue getQueueForScreenshot(struct device_data *device_data,
    if (n_family_props > 0) {
       VkQueueFamilyProperties *family_props =
       (VkQueueFamilyProperties *)malloc(sizeof(VkQueueFamilyProperties) * n_family_props);
+      if (!family_props)
+         return queue;
       instance_data->pd_vtable.GetPhysicalDeviceQueueFamilyProperties(device_data->physical_device,
                                                                       &n_family_props,
                                                                       family_props);
@@ -770,6 +774,8 @@ void writePNG(void *job, void *gdata, UNUSED int thread_index) {
    FILE *file;
    const char *tmpStr = ".tmp";
    char *tmpFilename = (char *)malloc(strlen(threadData->filename) + 1 + 4); // Allow for ".tmp"
+   if (!tmpFilename)
+      return;
    png_byte *row_pointer;
    png_infop info = NULL;
    png_struct* png;

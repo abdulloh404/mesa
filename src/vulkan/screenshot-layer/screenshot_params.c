@@ -97,6 +97,8 @@ static void insert_frame(struct frame_list *list, uint32_t new_frame_num)
 {
    struct frame_node *new_node, *curr, *next;
    new_node = (struct frame_node*)malloc(sizeof(struct frame_node));
+   if (!new_node)
+      return;
    new_node->frame_num = new_frame_num;
    new_node->next = NULL;
    curr = list->head;
@@ -187,6 +189,8 @@ parse_frames(const char *str)
    char *str_buf_ptr;
    str_buf_ptr = str_buf;
    struct frame_list *list = (struct frame_list*)malloc(sizeof(struct frame_list));
+   if (!list)
+      return NULL;
    list->size = 0;
    list->all_frames = false;
 
