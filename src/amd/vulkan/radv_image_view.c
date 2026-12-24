@@ -495,13 +495,14 @@ radv_initialise_ds_surface(const struct radv_device *device, struct radv_ds_buff
 
    ac_set_mutable_ds_surface_fields(&pdev->info, &mutable_ds_state, &ds->ac);
 
-   if (pdev->info.gfx_level >= GFX11) {
-      radv_gfx11_set_db_render_control(device, iview->image->vk.samples, &ds->db_render_control);
-   }
+   if (pdev->info.gfx_level < GFX12) {
+      if (pdev->info.gfx_level >= GFX11)
+         radv_gfx11_set_db_render_control(device, iview->image->vk.samples, &ds->db_render_control);
 
-   /* For depth/stencil expand on graphics. */
-   ds->db_render_control |= S_028000_DEPTH_COMPRESS_DISABLE(depth_compress_disable) |
-                            S_028000_STENCIL_COMPRESS_DISABLE(stencil_compress_disable);
+      /* For depth/stencil expand on graphics. */
+      ds->db_render_control |= S_028000_DEPTH_COMPRESS_DISABLE(depth_compress_disable) |
+                               S_028000_STENCIL_COMPRESS_DISABLE(stencil_compress_disable);
+   }
 }
 
 void
