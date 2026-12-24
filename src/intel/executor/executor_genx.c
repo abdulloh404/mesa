@@ -333,11 +333,11 @@ emit_sampler_states(executor_context *ec)
           ec->bo.extra.addr;
 }
 
-void
-genX(emit_execute)(const executor_run *run)
+static struct GENX(INTERFACE_DESCRIPTOR_DATA)
+get_interface_descriptor_data(const executor_run *run)
 {
    executor_context *ec = run->ec;
-   const uint32_t simd_size = run->simd / 16;
+
    const uint32_t mocs = isl_mocs(ec->isl_dev, 0, false);
    const uint32_t binding_table_offset = emit_surface_states(ec, mocs);
    const uint32_t sampler_state_offset = emit_sampler_states(ec);
@@ -375,80 +375,20 @@ genX(emit_execute)(const executor_run *run)
 #endif
    };
 
-   void *b = executor_alloc_bytes_aligned(&ec->bo.batch, 0, 256);
-   ec->batch_start = executor_address_of_ptr(&ec->bo.batch, b).offset;
+   return desc;
+}
 
-   emit_pipe_control(ec);
+#if GFX_VERx10 < 125
+static void
+genX(emit_gpgpu_walker)(const executor_run *run)
+{
+   executor_context *ec = run->ec;
+   const uint32_t simd_size = run->simd / 16;
+   //const uint32_t mocs = isl_mocs(ec->isl_dev, 0, false);
 
-#if GFX_VERx10 < 200
-   executor_batch_emit(GENX(PIPELINE_SELECT), ps) {
-      ps.PipelineSelection = GPGPU;
-      ps.MaskBits = 0x3;
-   }
-   emit_pipe_control(ec);
-#endif
+   struct GENX(INTERFACE_DESCRIPTOR_DATA) desc =
+      get_interface_descriptor_data(run);
 
-   emit_state_base_address(ec, mocs);
-   emit_binding_table_pool_alloc(ec, mocs);
-   emit_state_invalidate(ec);
-
-   const uint32_t max_cs_threads =
-      ec->devinfo->max_cs_threads * ec->devinfo->subslice_total;
-
-#if GFX_VERx10 >= 125
-   executor_batch_emit(GENX(STATE_COMPUTE_MODE), cm) {
-      cm.Mask1 = 0xffff;
-#if GFX_VER < 30
-      cm.LargeGRFMode = run->hw_regs == 256;
-#endif
-#if GFX_VERx10 >= 200
-      cm.Mask2 = 0xffff;
-#endif
-#if GFX_VER >= 30
-      cm.EnableVariableRegisterSizeAllocationMask = 1;
-      cm.EnableVariableRegisterSizeAllocation = 1;
-#endif
-   }
-
-   executor_batch_emit(GENX(CFE_STATE), cfe) {
-      cfe.MaximumNumberofThreads = max_cs_threads;
-   }
-#else
-   executor_batch_emit(GENX(MEDIA_VFE_STATE), vfe) {
-      vfe.NumberofURBEntries = 2;
-      vfe.MaximumNumberofThreads = max_cs_threads - 1;
-      vfe.CURBEAllocationSize = align(run->hw_threads, 2);
-   }
-#endif
-
-   emit_pipe_control(ec);
-
-#if GFX_VERx10 >= 125
-   struct GENX(COMPUTE_WALKER_BODY) body = {
-      .SIMDSize                = simd_size,
-#if GFX_VERx10 >= 200
-      .MessageSIMD             = simd_size,
-#endif
-      .ThreadGroupIDXDimension = run->thread_groups,
-      .ThreadGroupIDYDimension = 1,
-      .ThreadGroupIDZDimension = 1,
-      .ExecutionMask           = 0xFFFFFFFF,
-      .PostSync.MOCS           = mocs,
-      .InterfaceDescriptor     = desc,
-   };
-#endif
-
-#if GFX_VERx10 >= 125
-   if (ec->perf_enabled)
-      executor_perf_begin(ec);
-
-   executor_batch_emit(GENX(COMPUTE_WALKER), cw) {
-      cw.body = body;
-   };
-
-   if (ec->perf_enabled)
-      executor_perf_end(ec);
-#else
    uint32_t *idd = executor_alloc_bytes_aligned(&ec->bo.extra, 8 * 4, 256);
    GENX(INTERFACE_DESCRIPTOR_DATA_pack)(NULL, idd, &desc);
 
@@ -498,10 +438,104 @@ genX(emit_execute)(const executor_run *run)
    }
 
    executor_batch_emit(GENX(MEDIA_STATE_FLUSH), msf);
+}
+#endif
+
+#if GFX_VERx10 >= 125
+static void
+genX(emit_compute_walker)(const executor_run *run)
+{
+   executor_context *ec = run->ec;
+   const uint32_t simd_size = run->simd / 16;
+   const uint32_t mocs = isl_mocs(ec->isl_dev, 0, false);
+
+   struct GENX(INTERFACE_DESCRIPTOR_DATA) desc =
+      get_interface_descriptor_data(run);
+
+   struct GENX(COMPUTE_WALKER_BODY) body = {
+      .SIMDSize                = simd_size,
+#if GFX_VERx10 >= 200
+      .MessageSIMD             = simd_size,
+#endif
+      .ThreadGroupIDXDimension = run->thread_groups,
+      .ThreadGroupIDYDimension = 1,
+      .ThreadGroupIDZDimension = 1,
+      .ExecutionMask           = 0xFFFFFFFF,
+      .PostSync.MOCS           = mocs,
+      .InterfaceDescriptor     = desc,
+   };
+
+   executor_batch_emit(GENX(COMPUTE_WALKER), cw) {
+      cw.body = body;
+   };
+}
+#endif
+
+void
+genX(emit_execute)(const executor_run *run)
+{
+   executor_context *ec = run->ec;
+   const uint32_t mocs = isl_mocs(ec->isl_dev, 0, false);
+
+   void *b = executor_alloc_bytes_aligned(&ec->bo.batch, 0, 256);
+   ec->batch_start = executor_address_of_ptr(&ec->bo.batch, b).offset;
+
+   emit_pipe_control(ec);
+
+#if GFX_VERx10 < 200
+   executor_batch_emit(GENX(PIPELINE_SELECT), ps) {
+      ps.PipelineSelection = GPGPU;
+      ps.MaskBits = 0x3;
+   }
+   emit_pipe_control(ec);
+#endif
+
+   emit_state_base_address(ec, mocs);
+   emit_binding_table_pool_alloc(ec, mocs);
+   emit_state_invalidate(ec);
+
+   const uint32_t max_cs_threads =
+      ec->devinfo->max_cs_threads * ec->devinfo->subslice_total;
+
+#if GFX_VERx10 >= 125
+   executor_batch_emit(GENX(STATE_COMPUTE_MODE), cm) {
+      cm.Mask1 = 0xffff;
+#if GFX_VER < 30
+      cm.LargeGRFMode = run->hw_regs == 256;
+#endif
+#if GFX_VERx10 >= 200
+      cm.Mask2 = 0xffff;
+#endif
+#if GFX_VER >= 30
+      cm.EnableVariableRegisterSizeAllocationMask = 1;
+      cm.EnableVariableRegisterSizeAllocation = 1;
+#endif
+   }
+
+   executor_batch_emit(GENX(CFE_STATE), cfe) {
+      cfe.MaximumNumberofThreads = max_cs_threads;
+   }
+#else
+   executor_batch_emit(GENX(MEDIA_VFE_STATE), vfe) {
+      vfe.NumberofURBEntries = 2;
+      vfe.MaximumNumberofThreads = max_cs_threads - 1;
+      vfe.CURBEAllocationSize = align(run->hw_threads, 2);
+   }
+#endif
+
+   emit_pipe_control(ec);
+
+   if (ec->perf_enabled)
+      executor_perf_begin(ec);
+
+#if GFX_VERx10 >= 125
+   genX(emit_compute_walker)(run);
+#else
+   genX(emit_gpgpu_walker)(run);
+#endif
 
    if (ec->perf_enabled)
       executor_perf_end(ec);
-#endif
 
    emit_pipe_control(ec);
 
