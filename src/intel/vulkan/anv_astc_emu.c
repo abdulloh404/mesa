@@ -55,7 +55,7 @@ astc_emu_init_push_descriptor_set(struct anv_cmd_buffer *cmd_buffer,
       anv_descriptor_set_layout_from_handle(_layout);
 
    memset(push_set, 0, sizeof(*push_set));
-   anv_push_descriptor_set_init(cmd_buffer, push_set, layout);
+   anv_push_descriptor_set_init(cmd_buffer, push_set, layout, false);
 
    anv_descriptor_set_write(device, &push_set->set, write_count, writes);
 }
