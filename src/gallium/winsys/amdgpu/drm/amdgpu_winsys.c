@@ -529,7 +529,7 @@ amdgpu_winsys_create(int fd, const struct pipe_screen_config *config,
 
       if (!pb_slabs_init(&aws->bo_slabs,
                          8,  /* min slab entry size: 256 bytes */
-                         20, /* max slab entry size: 1 MB (slab size = 2 MB) */
+                         20, /* max slab entry size: 1 MiB */
                          RADEON_NUM_HEAPS, true,
                          aws,
                          amdgpu_bo_can_reclaim_slab,
