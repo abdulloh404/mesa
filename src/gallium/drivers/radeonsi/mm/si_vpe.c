@@ -1468,10 +1468,13 @@ si_vpe_processor_check_and_build_settins(struct vpe_video_processor *vpeproc,
 
    /* final_blit is true means that the output of current blit is the real output to be displayed or processed by next stage,
     * not intermediate surface for geometric scaling.
-    * In this case, some special processing is needed for blending mode with global alpha,
-    * which requires using dst surface as background input stream for blending.
+    * Blending composes the input over whatever lies below it:
+    * - With a background color, the target is filled with that color and the input is blended over it,
+    *   which VPE does with a single stream.
+    * - Without a background color, the existing content of the dst surface lies below the input,
+    *   so the dst surface has to be used as background input stream for blending.
     */
-   if (final_blit && process_properties->blend.mode) {
+   if (final_blit && process_properties->blend.mode && !process_properties->background_color) {
       SIVPE_INFO(vpeproc->log_level, "Going to handle blending blit\n");
       build_param->num_streams = 2;
    } else {
