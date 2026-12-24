@@ -8,15 +8,16 @@
 #include "aco_builder.h"
 #include "aco_ir.h"
 
+#include "util/aco_idset.h"
 #include "util/aco_util.h"
 
 #include <algorithm>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <optional>
 #include <set>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace std {
@@ -76,7 +77,10 @@ struct spill_ctx {
    std::vector<loop_info> loop;
 
    std::vector<use_info> ssa_infos;
-   std::vector<std::pair<RegClass, std::unordered_set<uint32_t>>> interferences;
+   /* The number of interferences is quadratic in the number of spill ids, so keep them compact.
+    * A deque doesn't copy the sets when it grows, the memory of the old ones would not be freed.
+    */
+   std::deque<std::pair<RegClass, IDSet>> interferences;
    std::vector<std::vector<uint32_t>> affinities;
    std::vector<bool> is_reloaded;
    aco::unordered_map<Temp, remat_info> remat;
@@ -162,7 +166,7 @@ struct spill_ctx {
 
    uint32_t allocate_spill_id(RegClass rc)
    {
-      interferences.emplace_back(rc, std::unordered_set<uint32_t>());
+      interferences.emplace_back(rc, IDSet(memory));
       is_reloaded.push_back(false);
       return next_spill_id++;
    }
