@@ -116,7 +116,7 @@ static int si_dec_flush(struct si_video_dec *vid, unsigned flags, struct pipe_fe
 }
 
 static uint64_t si_dec_buf_address(struct si_video_dec *vid, struct si_resource *buf,
-                                   unsigned usage, enum radeon_bo_domain domains)
+                                   unsigned usage)
 {
    vid->ws->cs_add_buffer(&vid->cs, buf->buf, usage | RADEON_USAGE_SYNCHRONIZED, 0);
    return buf->gpu_address;
@@ -134,7 +134,7 @@ static void si_dec_fill_surface(struct si_video_dec *vid, struct pipe_resource *
 
    for (uint32_t i = 0; i < surf->num_planes; i++) {
       assert(tex);
-      surf->planes[i].va = si_dec_buf_address(vid, &tex->buffer, usage, RADEON_DOMAIN_VRAM);
+      surf->planes[i].va = si_dec_buf_address(vid, &tex->buffer, usage);
       if (sscreen->info.gfx_level >= GFX9) {
          surf->planes[i].va += tex->surface.u.gfx9.surf_offset;
       } else {
@@ -234,10 +234,10 @@ static int si_dec_init_decoder(struct si_video_dec *vid, struct ac_video_dec_ses
    };
 
    if (vid->session_buffer)
-      cmd.session_va = si_dec_buf_address(vid, vid->session_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd.session_va = si_dec_buf_address(vid, vid->session_buffer, RADEON_USAGE_READWRITE);
 
    if (emb_buffer) {
-      cmd.embedded_va = si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd.embedded_va = si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE);
       cmd.embedded_ptr =
          vid->ws->buffer_map(vid->ws, emb_buffer->buf, NULL, PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
       if (!cmd.embedded_ptr) {
@@ -294,7 +294,7 @@ static int si_dec_destroy_decoder(struct si_video_dec *vid)
    };
 
    if (emb_buffer) {
-      cmd.embedded_va = si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd.embedded_va = si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE);
       cmd.embedded_ptr =
          vid->ws->buffer_map(vid->ws, emb_buffer->buf, NULL, PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
       if (!cmd.embedded_ptr)
@@ -417,13 +417,13 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
    }
 
    if (vid->session_buffer)
-      cmd->session_va = si_dec_buf_address(vid, vid->session_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd->session_va = si_dec_buf_address(vid, vid->session_buffer, RADEON_USAGE_READWRITE);
 
    if (vid->session_tmz_buffer)
-      cmd->session_tmz_va = si_dec_buf_address(vid, vid->session_tmz_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd->session_tmz_va = si_dec_buf_address(vid, vid->session_tmz_buffer, RADEON_USAGE_READWRITE);
 
    if (emb_buffer) {
-      cmd->embedded_va = si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+      cmd->embedded_va = si_dec_buf_address(vid, emb_buffer, RADEON_USAGE_READWRITE);
       cmd->embedded_ptr =
          vid->ws->buffer_map(vid->ws, emb_buffer->buf, NULL, PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY);
       if (!cmd->embedded_ptr)
@@ -431,7 +431,7 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
    }
 
    struct si_resource *bs_buffer = vid->bs_buffers[vid->cur_buffer];
-   cmd->bitstream_va = si_dec_buf_address(vid, bs_buffer, RADEON_USAGE_READ, RADEON_DOMAIN_GTT);
+   cmd->bitstream_va = si_dec_buf_address(vid, bs_buffer, RADEON_USAGE_READ);
 
    if (cmd->tier == AC_VIDEO_DEC_TIER0 && vid->dpb_size) {
       if (!vid->dpb_buffer) {
@@ -444,7 +444,7 @@ static int decode_cmd_build(struct si_video_dec *vid, struct pipe_picture_desc *
       }
       cmd->ref_surfaces[0].size = vid->dpb_buffer->buf->size;
       cmd->ref_surfaces[0].planes[0].va =
-         si_dec_buf_address(vid, vid->dpb_buffer, RADEON_USAGE_READWRITE, RADEON_DOMAIN_VRAM);
+         si_dec_buf_address(vid, vid->dpb_buffer, RADEON_USAGE_READWRITE);
    }
 
    uint32_t width = vid->base.width;
