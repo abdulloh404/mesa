@@ -196,12 +196,19 @@ radv_fill_memory_internal(struct radv_cmd_buffer *cmd_buffer, const struct radv_
    assert(!(size & 3));
    assert(cmd_buffer->qf == RADV_QUEUE_GENERAL || cmd_buffer->qf == RADV_QUEUE_COMPUTE);
 
+   const struct radv_physical_device *pdev = radv_device_physical(radv_cmd_buffer_device(cmd_buffer));
    const ac_cs_clear_copy_buffer_options options = radv_clear_copy_buffer_options(cmd_buffer);
    ac_cs_clear_copy_buffer_dispatch dispatch = {0};
    ac_cs_clear_copy_buffer_info info = radv_clear_copy_buffer_info(cmd_buffer, 0, dst_va, size, 0, dst_copy_flags);
 
    info.clear_value[0] = value;
    info.clear_value_size = sizeof(uint32_t);
+
+   if (pdev->info.gfx_level == GFX12 && pdev->info.l3_cache_size_mb) {
+      const uint64_t llc = (uint64_t)pdev->info.l3_cache_size_mb * 1024 * 1024;
+      if (size > llc)
+         info.dst_non_temporal = true;
+   }
 
    const bool use_compute = radv_prepare_cs_clear_copy_buffer(cmd_buffer, &options, &info, &dispatch);
    uint32_t flush_bits = 0;
@@ -300,10 +307,21 @@ radv_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t d
 {
    assert(cmd_buffer->qf == RADV_QUEUE_GENERAL || cmd_buffer->qf == RADV_QUEUE_COMPUTE);
 
+   const struct radv_physical_device *pdev = radv_device_physical(radv_cmd_buffer_device(cmd_buffer));
    const ac_cs_clear_copy_buffer_options options = radv_clear_copy_buffer_options(cmd_buffer);
    ac_cs_clear_copy_buffer_dispatch dispatch = {0};
    ac_cs_clear_copy_buffer_info info =
       radv_clear_copy_buffer_info(cmd_buffer, src_va, dst_va, size, src_copy_flags, dst_copy_flags);
+
+   if (pdev->info.gfx_level == GFX12 && pdev->info.l3_cache_size_mb) {
+      const uint64_t llc = (uint64_t)pdev->info.l3_cache_size_mb * 1024 * 1024;
+      if (size > llc) {
+         info.dst_non_temporal = true;
+         info.src_non_temporal = true;
+      } else if (size > llc / 2) {
+         info.dst_non_temporal = true;
+      }
+   }
 
    const bool use_compute = radv_prepare_cs_clear_copy_buffer(cmd_buffer, &options, &info, &dispatch);
 

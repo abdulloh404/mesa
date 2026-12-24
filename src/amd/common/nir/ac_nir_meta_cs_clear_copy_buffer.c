@@ -106,7 +106,7 @@ load_buffer_sparse_split(nir_builder *b, const ac_cs_clear_copy_buffer_key *cons
       remaining -= comps;
       values[num_values++] = load_buffer_sparse(b, key, comps, bit_size, buf,
                                                 nir_iadd_imm(b, offset, byte_offset),
-                                                ACCESS_RESTRICT, 4, (align_offset + byte_offset) % 4,
+                                                access, 4, (align_offset + byte_offset) % 4,
                                                 key->src_scalarize_for_sparse);
    }
 
@@ -147,10 +147,17 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
       fprintf(stderr, "   key.dst_align_offset = %u\n", key->dst_align_offset);
       fprintf(stderr, "   key.dst_last_thread_bytes = %u\n", key->dst_last_thread_bytes);
       fprintf(stderr, "   key.dst_single_thread_unaligned = %u\n", key->dst_single_thread_unaligned);
+      fprintf(stderr, "   key.dst_non_temporal = %u\n", key->dst_non_temporal);
+      fprintf(stderr, "   key.src_non_temporal = %u\n", key->src_non_temporal);
       fprintf(stderr, "\n");
    }
 
    assert(key->dwords_per_thread && key->dwords_per_thread <= 4);
+
+   const enum gl_access_qualifier src_access =
+      ACCESS_RESTRICT | (key->src_non_temporal ? ACCESS_NON_TEMPORAL : 0);
+   const enum gl_access_qualifier dst_access =
+      ACCESS_RESTRICT | (key->dst_non_temporal ? ACCESS_NON_TEMPORAL : 0);
 
    nir_builder b =
       nir_builder_init_simple_shader(
@@ -300,14 +307,14 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
                      value0_last = nir_undef(&b, num_comps, bit_size);
                   else
                      value0_last = load_buffer_sparse_split(&b, key, num_comps, num_removed_comps, last_thread_num_comps - num_removed_comps,
-                                                            bit_size, src_buf, offset, ACCESS_RESTRICT, 4, 0,
+                                                            bit_size, src_buf, offset, src_access, 4, 0,
                                                             key->src_scalarize_for_sparse);
                }
                nir_push_else(&b, if_first_last_thread);
             }
 
             value0 = load_buffer_sparse_split(&b, key, num_comps, num_removed_comps, num_comps - num_removed_comps,
-                                              bit_size, src_buf, offset, ACCESS_RESTRICT, 4, 0,
+                                              bit_size, src_buf, offset, src_access, 4, 0,
                                               key->src_scalarize_for_sparse);
 
             if (if_first_last_thread) {
@@ -325,14 +332,14 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
             /* Emit a separate load for the last thread to make sure it doesn't load out of bounds. */
             value_last = load_buffer_sparse_split(&b, key, num_comps, 0, last_thread_num_comps, bit_size,
                                                   src_buf, nir_iadd_imm(&b, offset, realign_offset),
-                                                  ACCESS_RESTRICT, 4, (unsigned)(realign_offset) % 4,
+                                                  src_access, 4, (unsigned)(realign_offset) % 4,
                                                   key->src_scalarize_for_sparse);
          }
          nir_push_else(&b, if_last_thread);
       }
 
       value = load_buffer_sparse(&b, key, num_comps, bit_size, src_buf, nir_iadd_imm(&b, offset, realign_offset),
-                                 ACCESS_RESTRICT, 4, (unsigned)realign_offset % 4, key->src_scalarize_for_sparse);
+                                 src_access, 4, (unsigned)realign_offset % 4, key->src_scalarize_for_sparse);
 
       if (if_last_thread) {
          nir_pop_if(&b, if_last_thread);
@@ -377,14 +384,14 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
             if (local_offset % 2 == 1) {
                store_buffer(&b, key, nir_channel(&b, nir_unpack_32_4x8(&b, first_dword), local_offset % 4),
                             dst_buf, nir_iadd_imm_nuw(&b, offset, local_offset),
-                            ACCESS_RESTRICT);
+                            dst_access);
                local_offset++;
             }
 
             if (local_offset % 4 == 2) {
                store_buffer(&b, key, nir_unpack_32_2x16_split_y(&b, first_dword), dst_buf,
                             nir_iadd_imm_nuw(&b, offset, local_offset),
-                            ACCESS_RESTRICT);
+                            dst_access);
                local_offset += 2;
             }
 
@@ -396,7 +403,7 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
                   nir_channels(&b, value, BITFIELD_RANGE(local_offset / 4, num_dw_remaining));
 
                store_buffer(&b, key, dwords, dst_buf, nir_iadd_imm_nuw(&b, offset, local_offset),
-                            ACCESS_RESTRICT);
+                            dst_access);
             }
          }
          nir_push_else(&b, if_first_thread);
@@ -415,25 +422,25 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
 
             if (num_dwords) {
                nir_def *dwords = nir_channels(&b, value, nir_component_mask(num_dwords));
-               store_buffer(&b, key, dwords, dst_buf, offset, ACCESS_RESTRICT);
+               store_buffer(&b, key, dwords, dst_buf, offset, dst_access);
             }
 
             if (write_short) {
                store_buffer(&b, key, nir_u2u16(&b, last_dword), dst_buf,
                             nir_iadd_imm_nuw(&b, offset, num_dwords * 4),
-                            ACCESS_RESTRICT);
+                            dst_access);
             }
 
             if (write_byte) {
                store_buffer(&b, key, nir_channel(&b, nir_unpack_32_4x8(&b, last_dword), write_short * 2),
                             dst_buf, nir_iadd_imm_nuw(&b, offset, num_dwords * 4 + write_short * 2),
-                            ACCESS_RESTRICT);
+                            dst_access);
             }
          }
          nir_push_else(&b, if_last_thread);
       }
 
-      store_buffer(&b, key, value, dst_buf, offset, ACCESS_RESTRICT);
+      store_buffer(&b, key, value, dst_buf, offset, dst_access);
 
       if (if_last_thread)
          nir_pop_if(&b, if_last_thread);
@@ -453,13 +460,13 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
             /* 1-byte store. */
             nir_def *src_dword4x8 = nir_unpack_32_4x8(&b, src_dword);
             store_buffer(&b, key, nir_channel(&b, src_dword4x8, local_offset % 4), dst_buf,
-                         nir_iadd_imm_nuw(&b, offset, local_offset), ACCESS_RESTRICT);
+                         nir_iadd_imm_nuw(&b, offset, local_offset), dst_access);
             local_offset++;
          } else if (local_offset % 4 == 2 || remaining == 2 || remaining == 3) {
             /* 2-byte store. */
             nir_def *src_dword2x16 = nir_unpack_32_2x16(&b, src_dword);
             store_buffer(&b, key, nir_channel(&b, src_dword2x16, (local_offset / 2) % 2), dst_buf,
-                         nir_iadd_imm_nuw(&b, offset, local_offset), ACCESS_RESTRICT);
+                         nir_iadd_imm_nuw(&b, offset, local_offset), dst_access);
             local_offset += 2;
          } else {
             /* 1-N dwords. */
@@ -469,7 +476,7 @@ ac_create_clear_copy_buffer_cs(const ac_cs_clear_copy_buffer_options *const opti
 
             store_buffer(&b, key, nir_channels(&b, value, BITFIELD_RANGE(local_offset / 4, dw_size)),
                          dst_buf, nir_iadd_imm_nuw(&b, offset, local_offset),
-                         ACCESS_RESTRICT);
+                         dst_access);
             local_offset += dw_size * 4;
          }
       }
@@ -805,6 +812,8 @@ ac_prepare_cs_clear_copy_buffer(const ac_cs_clear_copy_buffer_options *options,
 
    out->shader_key.addr_user_data = options->addr_user_data;
    out->shader_key.is_clear = !is_copy;
+   out->shader_key.dst_non_temporal = info->dst_non_temporal;
+   out->shader_key.src_non_temporal = is_copy && info->src_non_temporal;
    assert(dwords_per_thread && dwords_per_thread <= 4);
    out->shader_key.dwords_per_thread = dwords_per_thread;
    out->shader_key.clear_value_size_is_12 = !is_copy && clear_value_size == 12;
