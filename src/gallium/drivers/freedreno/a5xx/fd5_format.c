@@ -352,6 +352,35 @@ fd5_pipe2vtx(enum pipe_format format)
    return formats[format].vtx;
 }
 
+/* the image load path converts one or four channels, and of unorm only unorm8 */
+bool
+fd5_image_load_format_supported(enum pipe_format format)
+{
+   const struct util_format_description *desc = util_format_description(format);
+   unsigned ncomp = util_format_get_nr_components(format);
+   const unsigned char fill[4] = { PIPE_SWIZZLE_0, PIPE_SWIZZLE_0,
+                                   PIPE_SWIZZLE_0, PIPE_SWIZZLE_1 };
+
+   if (ncomp != 1 && ncomp != 4)
+      return false;
+
+   for (unsigned i = 0; i < 4; i++) {
+      if (i < ncomp) {
+         if (desc->swizzle[i] != PIPE_SWIZZLE_X + i)
+            return false;
+      } else if (desc->swizzle[i] != fill[i]) {
+         return false;
+      }
+   }
+
+   if (desc->channel[0].normalized &&
+       (desc->channel[0].type != UTIL_FORMAT_TYPE_UNSIGNED ||
+        desc->channel[0].size != 8))
+      return false;
+
+   return true;
+}
+
 /* convert pipe format to texture sampler format: */
 enum a5xx_tex_fmt
 fd5_pipe2tex(enum pipe_format format)

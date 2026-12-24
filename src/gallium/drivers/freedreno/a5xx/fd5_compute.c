@@ -22,6 +22,16 @@ cs_program_emit(struct fd_context *ctx, struct fd_ringbuffer *ring, struct ir3_s
    enum a3xx_threadsize thrsz = i->double_threadsize ? FOUR_QUADS : TWO_QUADS;
    unsigned instrlen = v->instrlen;
 
+   /* a compute batch skips the initial state, so name both modes */
+   OUT_PKT4(ring, REG_A5XX_TPL1_MODE_CNTL, 1);
+   OUT_RING(ring, 0x00000444 |
+                     A5XX_TPL1_MODE_CNTL_HIGHESTBANKBIT(
+                        ctx->screen->highest_bank_bit - 13) |
+                     A5XX_TPL1_MODE_CNTL_ARRAYCOORDROUNDMODE(
+                        v->type == MESA_SHADER_KERNEL
+                           ? A5XX_COORD_ROUND_NEAREST_EVEN
+                           : A5XX_COORD_TRUNCATE));
+
    /* if shader is more than 32*16 instructions, don't preload it.  Similar
     * to the combined restriction of 64*16 for VS+FS
     */

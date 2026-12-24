@@ -152,7 +152,15 @@ fd5_sampler_view_create(struct pipe_context *pctx, struct pipe_resource *prsc,
       so->texconst0 |= A5XX_TEX_CONST_0_SRGB;
    }
 
-   if (cso->target == PIPE_BUFFER) {
+   if (cso->is_tex2d_from_buf) {
+      unsigned cpp = util_format_get_blocksize(format);
+
+      lvl = 0;
+      so->texconst1 = A5XX_TEX_CONST_1_WIDTH(cso->u.tex2d_from_buf.width) |
+                      A5XX_TEX_CONST_1_HEIGHT(cso->u.tex2d_from_buf.height);
+      so->texconst2 = A5XX_TEX_CONST_2_PITCH(cso->u.tex2d_from_buf.row_stride * cpp);
+      so->offset = cso->u.tex2d_from_buf.offset * cpp;
+   } else if (cso->target == PIPE_BUFFER) {
       unsigned elements = fd_clamp_buffer_size(format, cso->u.buf.size,
                                                A4XX_MAX_TEXEL_BUFFER_ELEMENTS_UINT) /
                           util_format_get_blocksize(format);
@@ -175,6 +183,12 @@ fd5_sampler_view_create(struct pipe_context *pctx, struct pipe_resource *prsc,
       so->texconst2 = A5XX_TEX_CONST_2_PITCHALIGN(rsc->layout.pitchalign - 6) |
                       A5XX_TEX_CONST_2_PITCH(fd_resource_pitch(rsc, lvl));
       so->offset = fd_resource_offset(rsc, lvl, cso->u.tex.first_layer);
+   }
+
+   if (cso->is_tex2d_from_buf) {
+      so->texconst2 |= A5XX_TEX_CONST_2_TYPE(A5XX_TEX_2D);
+      so->texconst5 = A5XX_TEX_CONST_5_DEPTH(1);
+      return &so->base;
    }
 
    so->texconst2 |= A5XX_TEX_CONST_2_TYPE(fd5_tex_type(cso->target));
