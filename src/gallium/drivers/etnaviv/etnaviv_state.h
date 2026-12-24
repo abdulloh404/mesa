@@ -62,6 +62,10 @@ etna_use_ts_for_mrt(const struct etna_screen *screen, const struct pipe_framebuf
    return count <= 1;
 }
 
+void
+etna_update_render_surface(struct pipe_context *pctx,
+                           const struct pipe_surface *surf);
+
 bool
 etna_state_update(struct etna_context *ctx);
 

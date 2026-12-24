@@ -116,7 +116,7 @@ etna_set_constant_buffer(struct pipe_context *pctx,
    ctx->dirty |= etna_constbuf_dirty(shader);
 }
 
-static void
+void
 etna_update_render_surface(struct pipe_context *pctx,
                            const struct pipe_surface *surf)
 {

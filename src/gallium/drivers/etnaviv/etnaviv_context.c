@@ -478,6 +478,14 @@ etna_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
       return;
    }
 
+   for (i = 0; i < pfb->nr_cbufs; i++) {
+      if (pfb->cbufs[i].texture)
+         etna_update_render_surface(pctx, &pfb->cbufs[i]);
+   }
+
+   if (pfb->zsbuf.texture)
+      etna_update_render_surface(pctx, &pfb->zsbuf);
+
    if (unlikely(ctx->dirty & (ETNA_DIRTY_SHADER | ETNA_DIRTY_RASTERIZER |
                               ETNA_DIRTY_FRAMEBUFFER | ETNA_DIRTY_SAMPLERS |
                               ETNA_DIRTY_SAMPLER_VIEWS))) {

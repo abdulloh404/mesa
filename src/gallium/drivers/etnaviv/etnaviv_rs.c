@@ -525,6 +525,22 @@ etna_clear_rs(struct pipe_context *pctx, unsigned buffers,
    if (!etna_render_condition_check(pctx))
       return;
 
+   if (buffers & PIPE_CLEAR_COLOR) {
+      for (int idx = 0; idx < ctx->framebuffer_s.base.nr_cbufs; ++idx) {
+         struct pipe_surface *psurf = &ctx->framebuffer_s.base.cbufs[idx];
+
+         if (!(buffers & (PIPE_CLEAR_COLOR0 << idx)))
+            continue;
+
+         if (psurf->texture)
+            etna_update_render_surface(pctx, psurf);
+      }
+   }
+
+   if ((buffers & PIPE_CLEAR_DEPTHSTENCIL) &&
+       ctx->framebuffer_s.base.zsbuf.texture != NULL)
+      etna_update_render_surface(pctx, &ctx->framebuffer_s.base.zsbuf);
+
    /* Flush color and depth cache before clearing anything.
     * This is especially important when coming from another surface, as
     * otherwise it may clear part of the old surface instead. */
