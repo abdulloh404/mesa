@@ -577,6 +577,9 @@ pub extern "C" fn clGetExtensionFunctionAddress(
         "clReleaseSemaphoreKHR" => cl_ext_func!(clReleaseSemaphoreKHR: clReleaseSemaphoreKHR_fn),
         "clRetainSemaphoreKHR" => cl_ext_func!(clRetainSemaphoreKHR: clRetainSemaphoreKHR_t),
 
+        // cl_khr_subgroups
+        "clGetKernelSubGroupInfoKHR" => cl_ext_func!(clGetKernelSubGroupInfo: clGetKernelSubGroupInfoKHR_fn),
+
         // cl_khr_suggested_local_work_size
         "clGetKernelSuggestedLocalWorkSizeKHR" => cl_ext_func!(clGetKernelSuggestedLocalWorkSize: clGetKernelSuggestedLocalWorkSizeKHR_fn),
 

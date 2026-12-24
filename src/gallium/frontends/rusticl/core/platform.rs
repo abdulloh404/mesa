@@ -82,6 +82,7 @@ pub struct PlatformDebug {
 pub struct PlatformFeatures {
     pub fp64: bool,
     pub intel: bool,
+    pub subgroups_ifp: bool,
 }
 
 static PLATFORM_ENV_ONCE: Once = Once::new();
@@ -106,6 +107,7 @@ static mut PLATFORM_DBG: PlatformDebug = PlatformDebug {
 static mut PLATFORM_FEATURES: PlatformFeatures = PlatformFeatures {
     fp64: false,
     intel: false,
+    subgroups_ifp: false,
 };
 
 fn load_env() {
@@ -145,6 +147,7 @@ fn load_env() {
             match flag {
                 "fp64" => features.fp64 = true,
                 "intel" => features.intel = true,
+                "subgroups_ifp" => features.subgroups_ifp = true,
                 "" => (),
                 _ => eprintln!("Unknown RUSTICL_FEATURES flag found: {}", flag),
             }

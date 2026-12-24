@@ -664,6 +664,12 @@ panfrost_init_compute_caps(struct panfrost_screen *screen)
    caps->max_compute_units = dev->core_count;
    caps->subgroup_sizes = pan_subgroup_size(dev->arch);
    caps->max_variable_threads_per_block = 1024; // TODO
+
+   /* Midgard (arch < 6) reports a subgroup size of 1 and does not support
+    * subgroup operations, so only advertise subgroups on Bifrost and newer.
+    */
+   if (dev->arch >= 6)
+      caps->max_subgroups = max_wg_size / pan_subgroup_size(dev->arch);
 }
 
 static void
@@ -717,6 +723,21 @@ panfrost_init_screen_caps(struct panfrost_screen *screen)
 
    caps->anisotropic_filter =
       panfrost_device_gpu_rev(dev) >= dev->model->min_rev_anisotropic;
+
+   /* Subgroup operations are supported on Bifrost (arch 6) and newer. The
+    * compiler (shared with PanVK) lowers the full set of subgroup ops via
+    * nir_lower_subgroups backed by the CLPER/WMASK hardware primitives. This
+    * mirrors what PanVK advertises in its subgroup properties, limited to the
+    * stages PanVK supports (fragment and compute).
+    */
+   if (dev->arch >= 6) {
+      caps->shader_subgroup_size = pan_subgroup_size(dev->arch);
+      caps->shader_subgroup_supported_stages =
+         BITFIELD_BIT(MESA_SHADER_FRAGMENT) | BITFIELD_BIT(MESA_SHADER_COMPUTE);
+      caps->shader_subgroup_supported_features =
+         PIPE_SHADER_SUBGROUP_FEATURE_MASK;
+      caps->shader_subgroup_quad_all_stages = false;
+   }
 
    /* Compile side is TODO for Midgard. */
    caps->shader_clock = dev->arch >= 6 &&
