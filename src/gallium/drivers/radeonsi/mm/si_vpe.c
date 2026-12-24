@@ -913,17 +913,27 @@ si_vpe_set_stream_in_param(struct vpe_video_processor *vpeproc,
    scaling_info->taps.v_taps_c         = 4;
    scaling_info->taps.h_taps_c         = 4;
 
+   /* The scaler works on the rotated source, so with 90/270 degree rotation
+    * the horizontal ratio and taps come from the source height and vice versa.
+    */
+   struct vpe_scaling_info taps_info = *scaling_info;
+   if (process_properties->orientation & (PIPE_VIDEO_VPP_ROTATION_90 | PIPE_VIDEO_VPP_ROTATION_270)) {
+      taps_info.src_rect.width  = scaling_info->src_rect.height;
+      taps_info.src_rect.height = scaling_info->src_rect.width;
+   }
+
    /* Get current scaling ratio */
-   if (stream->scaling_info.dst_rect.width > 1)
-      scaling_ratios[0] = (float)stream->scaling_info.src_rect.width / (float)stream->scaling_info.dst_rect.width;
-   if (stream->scaling_info.dst_rect.height > 1)
-      scaling_ratios[1] = (float)stream->scaling_info.src_rect.height / (float)stream->scaling_info.dst_rect.height;
+   if (taps_info.dst_rect.width > 1)
+      scaling_ratios[0] = (float)taps_info.src_rect.width / (float)taps_info.dst_rect.width;
+   if (taps_info.dst_rect.height > 1)
+      scaling_ratios[1] = (float)taps_info.src_rect.height / (float)taps_info.dst_rect.height;
 
    if (!si_vpe_reuse_scaling_info(vpeproc, stream, scaling_ratios)) {
       /* Failed to reuse scaling info,
        * it means the new scaling coeff have to be generated
        */
-      vpe_get_optimal_num_of_taps(vpe_handle, scaling_info);
+      vpe_get_optimal_num_of_taps(vpe_handle, &taps_info);
+      scaling_info->taps = taps_info.taps;
       si_vpe_init_polyphase_filter(vpeproc, stream, scaling_ratios);
    }
 
@@ -1794,6 +1804,16 @@ si_vpe_processor_process_frame(struct pipe_video_codec *codec,
    src_rect_height = process_properties->src_region.y1 - process_properties->src_region.y0;
    dst_rect_width  = process_properties->dst_region.x1 - process_properties->dst_region.x0;
    dst_rect_height = process_properties->dst_region.y1 - process_properties->dst_region.y0;
+
+   /* Rotation is applied before scaling, so express the source size in the
+    * output orientation. The geometric scaling passes below rely on this too:
+    * the first pass rotates, the following passes only scale.
+    */
+   if (process_properties->orientation & (PIPE_VIDEO_VPP_ROTATION_90 | PIPE_VIDEO_VPP_ROTATION_270)) {
+      uint32_t tmp    = src_rect_width;
+      src_rect_width  = src_rect_height;
+      src_rect_height = tmp;
+   }
 
    scaling_ratio[0] = (float)src_rect_width  / dst_rect_width;
    scaling_ratio[1] = (float)src_rect_height / dst_rect_height;
