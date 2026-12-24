@@ -701,16 +701,11 @@ vlVaHandleVAProcPipelineParameterBufferType(vlVaDriver *drv, vlVaContext *contex
       break;
    }
 
-   switch (param->mirror_state) {
-   case VA_MIRROR_HORIZONTAL:
+   /* The mirror directions are independent bits, so both may be requested. */
+   if (param->mirror_state & VA_MIRROR_HORIZONTAL)
       vpp.orientation |= PIPE_VIDEO_VPP_FLIP_HORIZONTAL;
-      break;
-   case VA_MIRROR_VERTICAL:
+   if (param->mirror_state & VA_MIRROR_VERTICAL)
       vpp.orientation |= PIPE_VIDEO_VPP_FLIP_VERTICAL;
-      break;
-   default:
-      break;
-   }
 
    if (param->blend_state) {
       vpp.blend.enabled = true;
