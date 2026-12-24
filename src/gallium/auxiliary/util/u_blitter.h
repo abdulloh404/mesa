@@ -97,6 +97,7 @@ struct blitter_context
 
    bool use_index_buffer;
    bool use_single_triangle;
+   bool exact_blit;
 
    /* Private members, really. */
    struct pipe_context *pipe; /**< pipe context */
@@ -244,6 +245,15 @@ void util_blitter_copy_texture(struct blitter_context *blitter,
                                struct pipe_resource *src,
                                unsigned src_level,
                                const struct pipe_box *srcbox);
+
+void util_blitter_copy_texture_exact(struct blitter_context *blitter,
+                               struct pipe_resource *dst,
+                               unsigned dst_level,
+                               unsigned dstx, unsigned dsty, unsigned dstz,
+                               struct pipe_resource *src,
+                               unsigned src_level,
+                               const struct pipe_box *srcbox,
+                               enum pipe_format reinterpret_format);
 
 /**
  * Helper to determine if util_blitter_blit_generic() will use txf.  If

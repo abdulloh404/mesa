@@ -416,6 +416,7 @@ panfrost_blitter_resource_copy_region(struct pipe_context *pipe,
    const enum pan_save_state states =
       PAN_SAVE_TEXTURES | PAN_SAVE_FRAMEBUFFER | PAN_SAVE_FRAGMENT_STATE |
       PAN_SAVE_RENDER_COND;
+   enum pipe_format src_view_format = PIPE_FORMAT_NONE;
 
    /* Sufficiently large, 4-byte-aligned, contiguous buffer->buffer copies are
     * done on the GPU via the libpan copy compute kernel. Small copies (below
@@ -462,14 +463,60 @@ panfrost_blitter_resource_copy_region(struct pipe_context *pipe,
                                   util_format_description(src->format)))
       goto fallback;
 
-   pan_resource_modifier_legalize(ctx, pan_resource(dst), dst->format, true,
-                                  false);
-   pan_resource_modifier_legalize(ctx, pan_resource(src), src->format, false,
-                                  false);
+   /* resource_copy_region() is defined to move texels verbatim, but not work
+    * well with float blit, pipeline canonicalizes NaN when it samples a float,
+    * collapses every payload to 0x7fffffff. Fix this issue by sample and render
+    * through a same-layout pure-integer format instead.
+    */
+   if (util_format_is_float(src->format) &&
+       !util_format_is_depth_or_stencil(src->format)) {
+      const struct util_format_description *desc =
+         util_format_description(src->format);
+      int chan = util_format_get_first_non_void_channel(src->format);
+      struct pipe_screen *pscreen = pipe->screen;
+      enum pipe_format raw =
+         util_format_any_to_uint(util_format_linear(src->format));
+
+      if (chan < 0 || desc->channel[chan].size != 32 ||
+          !util_format_is_pure_uint(raw) ||
+          !pscreen->is_format_supported(
+             pscreen, raw, src->target, src->nr_samples,
+             src->nr_storage_samples, PIPE_BIND_SAMPLER_VIEW) ||
+          !pscreen->is_format_supported(
+             pscreen, raw, dst->target, dst->nr_samples,
+             dst->nr_storage_samples, PIPE_BIND_RENDER_TARGET))
+         goto fallback;
+
+      src_view_format = raw;
+   }
+
+   pan_resource_modifier_legalize(
+      ctx, pan_resource(dst),
+      src_view_format != PIPE_FORMAT_NONE ? src_view_format : dst->format,
+      true, false);
+   pan_resource_modifier_legalize(
+      ctx, pan_resource(src),
+      src_view_format != PIPE_FORMAT_NONE ? src_view_format : src->format,
+      false, false);
    panfrost_blitter_save(ctx, states);
    ctx->has_blit_loop = dst == src;
-   util_blitter_copy_texture(ctx->blitter, dst, dst_level, dst_x, dst_y,
-                             dst_z, src, src_level, src_box);
+
+   /* The exact-copy path uses a color-only fragment shader that derives texel
+    * coordinates from gl_FragCoord + a constant offset, avoiding varying
+    * interpolation precision errors on Mali for large textures (e.g. 16384
+    * wide, OpenCL-CTS clCopyImage max_images). It only handles color formats;
+    * depth/stencil copies need the dedicated ZS blit shaders, and depth
+    * formats do not hit the wide-texture interpolation issue this fixes.
+    */
+   if (!util_format_is_depth_or_stencil(src->format) &&
+       !util_format_is_depth_or_stencil(dst->format)) {
+      util_blitter_copy_texture_exact(ctx->blitter, dst, dst_level, dst_x,
+                                      dst_y, dst_z, src, src_level, src_box,
+                                      src_view_format);
+   } else {
+      util_blitter_copy_texture(ctx->blitter, dst, dst_level, dst_x, dst_y,
+                                dst_z, src, src_level, src_box);
+   }
    ctx->has_blit_loop = false;
    return;
 
