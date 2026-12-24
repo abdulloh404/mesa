@@ -53,7 +53,6 @@ struct radeon_drm_winsys {
    struct radeon_info info;
    uint32_t va_start;
    uint32_t va_unmap_working;
-   uint32_t accel_working2;
 
    /* List of buffer GEM names. Protected by bo_handles_mutex. */
    struct hash_table *bo_names;

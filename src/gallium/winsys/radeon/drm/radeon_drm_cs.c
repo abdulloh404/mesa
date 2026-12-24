@@ -582,13 +582,8 @@ static int radeon_drm_cs_flush(struct radeon_cmdbuf *rcs,
       /* pad GFX ring to 8 DWs to meet CP fetch alignment requirements
        * r6xx, requires at least 4 dw alignment to avoid a hw bug.
        */
-      if (cs->ws->info.gfx_ib_pad_with_type2) {
-         while (rcs->current.cdw & 7)
-            radeon_emit(rcs, 0x80000000); /* type2 nop packet */
-      } else {
-         while (rcs->current.cdw & 7)
-            radeon_emit(rcs, 0xffff1000); /* type3 nop packet */
-      }
+      while (rcs->current.cdw & 7)
+         radeon_emit(rcs, 0x80000000); /* type2 nop packet */
       break;
    case AMD_IP_UVD:
       while (rcs->current.cdw & 15)

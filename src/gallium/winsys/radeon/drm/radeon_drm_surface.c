@@ -116,8 +116,7 @@ static void surf_winsys_to_drm(struct radeon_surface *surf_drm,
    }
 }
 
-static void surf_drm_to_winsys(struct radeon_drm_winsys *ws,
-                               struct radeon_surf *surf_ws,
+static void surf_drm_to_winsys(struct radeon_surf *surf_ws,
                                const struct radeon_surface *surf_drm)
 {
    int i;
@@ -185,7 +184,7 @@ static int radeon_winsys_surface_init(struct radeon_winsys *rws,
    if (r)
       return r;
 
-   surf_drm_to_winsys(ws, surf_ws, &surf_drm);
+   surf_drm_to_winsys(surf_ws, &surf_drm);
    return 0;
 }
 

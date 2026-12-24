@@ -360,8 +360,8 @@ static bool do_winsys_init(struct radeon_drm_winsys *ws)
                                 "Z pipe count",
                                 &ws->info.r300_num_z_pipes))
          return false;
-   }
-   else if (ws->gen >= DRV_R600) {
+   } else {
+      assert(ws->gen == DRV_R600);
       uint32_t tiling_config = 0;
 
       if (!radeon_get_drm_value(ws, RADEON_INFO_NUM_BACKENDS,
@@ -400,8 +400,6 @@ static bool do_winsys_init(struct radeon_drm_winsys *ws)
       /* Default value. */
       ws->info.enabled_rb_mask = BITFIELD_MASK(ws->info.max_render_backends);
 
-      ws->info.r600_has_virtual_memory = false;
-
       uint32_t ib_vm_max_size;
 
       ws->info.r600_has_virtual_memory = true;
@@ -414,7 +412,7 @@ static bool do_winsys_init(struct radeon_drm_winsys *ws)
       radeon_get_drm_value(ws, RADEON_INFO_VA_UNMAP_WORKING, NULL,
                            &ws->va_unmap_working);
 
-      if (ws->gen == DRV_R600 && !debug_get_bool_option("RADEON_VA", false))
+      if (!debug_get_bool_option("RADEON_VA", false))
          ws->info.r600_has_virtual_memory = false;
    }
 
@@ -450,42 +448,13 @@ static bool do_winsys_init(struct radeon_drm_winsys *ws)
 
    radeon_get_drm_value(ws, RADEON_INFO_MAX_SH_PER_SE, NULL,
                         &ws->info.max_sa_per_se);
-   radeon_get_drm_value(ws, RADEON_INFO_ACCEL_WORKING2, NULL,
-                        &ws->accel_working2);
 
    for (unsigned ip_type = 0; ip_type < AMD_NUM_IP_TYPES; ip_type++)
       ws->info.ip[ip_type].ib_alignment = 4096;
 
-   ws->info.gfx_ib_pad_with_type2 = true;
-   ws->info.has_cp_dma = true;
    ws->info.tcc_cache_line_size = 64; /* TC L2 line size on GCN */
-   ws->info.has_eqaa_surface_allocator = false;
-   ws->info.has_sparse = false;
    ws->info.max_alignment = 1024*1024;
    ws->info.has_graphics = true;
-   ws->info.cpdma_prefetch_writes_memory = true;
-   ws->info.has_cp_dma_unaligned_copy_perf_issue = ws->info.family <= CHIP_CARRIZO ||
-                                                   ws->info.family == CHIP_STONEY;
-   ws->info.has_image_opcodes = true;
-   ws->info.spi_cu_en_has_effect = false;
-   ws->info.spi_cu_en = 0xffff;
-   ws->info.never_stop_sq_perf_counters = false;
-   ws->info.num_rb = util_bitcount64(ws->info.enabled_rb_mask);
-   ws->info.max_gflops = 128 * ws->info.num_cu * ws->info.max_gpu_freq_mhz / 1000;
-   ws->info.num_tcc_blocks = ws->info.max_tcc_blocks;
-   ws->info.tcp_cache_size = 16 * 1024;
-
-   for (unsigned se = 0; se < ws->info.max_se; se++) {
-      for (unsigned sa = 0; sa < ws->info.max_sa_per_se; sa++)
-         ws->info.cu_mask[se][sa] = BITFIELD_MASK(ws->info.max_good_cu_per_sa);
-   }
-
-   /* The maximum number of scratch waves. The number is only a function of the number of CUs.
-    * It should be large enough to hold at least 1 threadgroup. Use the minimum per-SA CU count.
-    */
-   const unsigned max_waves_per_tg = 1024 / 64; /* LLVM only supports 1024 threads per block */
-   ws->info.max_scratch_waves = MAX2(32 * ws->info.min_good_cu_per_sa * ws->info.max_sa_per_se *
-                                     ws->info.num_se, max_waves_per_tg);
 
    ws->info.ip[AMD_IP_GFX].num_queues = 1;
 
