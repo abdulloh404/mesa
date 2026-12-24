@@ -46,6 +46,7 @@
 #include "util/format/u_format.h"
 #include "util/u_math.h"
 #include "util/u_memory.h"
+#include "c11/threads.h"
 #include "util/os_file.h"
 
 #include "frontend/sw_winsys.h"
@@ -101,10 +102,39 @@ dri_sw_is_displaytarget_format_supported( struct sw_winsys *ws,
 }
 
 #ifdef HAVE_SYS_SHM_H
+static bool shm_attach_marked_ok;
+static once_flag shm_probe_once = ONCE_FLAG_INIT;
+
+/* Some systems (such as macOS) refuse to attach a segment already marked
+ * for deletion. Probe once whether attaching a marked segment works.
+ */
+static void
+probe_shm_attach_marked(void)
+{
+   int shmid = shmget(IPC_PRIVATE, 4096, IPC_CREAT | 0600);
+   if (shmid < 0)
+      return;
+
+   char *first = (char *) shmat(shmid, NULL, 0);
+   shmctl(shmid, IPC_RMID, NULL);
+   if (first == (char *) -1)
+      return;
+
+   char *second = (char *) shmat(shmid, NULL, 0);
+   bool ok = second != (char *) -1;
+   if (ok)
+      shmdt(second);
+   shmdt(first);
+
+   shm_attach_marked_ok = ok;
+}
+
 static char *
 alloc_shm(struct dri_sw_displaytarget *dri_sw_dt, unsigned size)
 {
    char *addr;
+
+   call_once(&shm_probe_once, probe_shm_attach_marked);
 
    /* 0600 = user read+write */
    dri_sw_dt->shmid = shmget(IPC_PRIVATE, size, IPC_CREAT | 0600);
@@ -114,13 +144,17 @@ alloc_shm(struct dri_sw_displaytarget *dri_sw_dt, unsigned size)
    }
 
    addr = (char *) shmat(dri_sw_dt->shmid, NULL, 0);
-   /* mark the segment immediately for deletion to avoid leaks */
-   shmctl(dri_sw_dt->shmid, IPC_RMID, NULL);
-
    if (addr == (char *) -1) {
+      shmctl(dri_sw_dt->shmid, IPC_RMID, NULL);
       dri_sw_dt->shmid = -1;
       return NULL;
    }
+
+   /* Mark the segment immediately when the OS allows later attaches.
+    * Otherwise dri_sw_displaytarget_destroy() marks it.
+    */
+   if (shm_attach_marked_ok)
+      shmctl(dri_sw_dt->shmid, IPC_RMID, NULL);
 
    return addr;
 }
@@ -229,8 +263,10 @@ dri_sw_displaytarget_destroy(struct sw_winsys *ws,
       close(dri_sw_dt->fd);
    } else if (dri_sw_dt->shmid >= 0) {
 #ifdef HAVE_SYS_SHM_H
+      /* Mark before detaching while we still hold an attachment. */
+      if (!shm_attach_marked_ok)
+         shmctl(dri_sw_dt->shmid, IPC_RMID, NULL);
       shmdt(dri_sw_dt->data);
-      shmctl(dri_sw_dt->shmid, IPC_RMID, NULL);
 #endif
    } else {
       align_free(dri_sw_dt->data);
