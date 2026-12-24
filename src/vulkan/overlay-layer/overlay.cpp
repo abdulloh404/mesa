@@ -435,9 +435,10 @@ static void destroy_queue(struct queue_data *data)
 static void device_map_queues(struct device_data *data,
                               const VkDeviceCreateInfo *pCreateInfo)
 {
+   uint32_t n_queues = 0;
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++)
-      data->n_queues += pCreateInfo->pQueueCreateInfos[i].queueCount;
-   data->queues = ralloc_array(data, struct queue_data *, data->n_queues);
+      n_queues += pCreateInfo->pQueueCreateInfos[i].queueCount;
+   data->queues = ralloc_array(data, struct queue_data *, n_queues);
 
    struct instance_data *instance_data = data->instance;
    uint32_t n_family_props;
@@ -450,19 +451,18 @@ static void device_map_queues(struct device_data *data,
                                                                    &n_family_props,
                                                                    family_props);
 
-   uint32_t queue_index = 0;
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {
-      for (uint32_t j = 0; j < pCreateInfo->pQueueCreateInfos[i].queueCount; j++) {
+      const VkDeviceQueueCreateInfo *info = &pCreateInfo->pQueueCreateInfos[i];
+      for (uint32_t j = 0; j < info->queueCount; j++) {
          VkQueue queue;
-         data->vtable.GetDeviceQueue(data->device,
-                                     pCreateInfo->pQueueCreateInfos[i].queueFamilyIndex,
+         data->vtable.GetDeviceQueue(data->device, info->queueFamilyIndex,
                                      j, &queue);
 
          VK_CHECK(data->set_device_loader_data(data->device, queue));
 
-         data->queues[queue_index++] =
-            new_queue_data(queue, &family_props[pCreateInfo->pQueueCreateInfos[i].queueFamilyIndex],
-                           pCreateInfo->pQueueCreateInfos[i].queueFamilyIndex, data);
+         data->queues[data->n_queues++] =
+            new_queue_data(queue, &family_props[info->queueFamilyIndex],
+                           info->queueFamilyIndex, data);
       }
    }
 
