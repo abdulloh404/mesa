@@ -59,6 +59,39 @@ delta(uint32_t index)
 
 #define SEARCH_RADIUS 16
 
+/* Merge candidates are compared as (quantized surface area | tie key). The tie key prefers the closest neighbor and,
+ * at equal distance, the right neighbor for even and the left neighbor for odd invocations. When many candidates have
+ * the same merge cost (for example heavily overlapping instances where every union covers the same bounds), this pairs
+ * up (0,1), (2,3), ... instead of letting the lowest index absorb the other nodes one at a time, which would degrade
+ * the BVH into a chain.
+ */
+#define TIE_KEY_BITS 5
+#define TIE_KEY_MASK ((1u << TIE_KEY_BITS) - 1)
+#define INVALID_CANDIDATE 0xffffffff
+
+#if SEARCH_RADIUS > (1 << (TIE_KEY_BITS - 1))
+#error "The tie key cannot encode SEARCH_RADIUS"
+#endif
+
+uint32_t
+tie_key(uint32_t index, uint32_t distance, bool right)
+{
+   bool preferred = right == ((index & 1) == 0);
+   return ((distance - 1) << 1) | (preferred ? 0 : 1);
+}
+
+uint32_t
+candidate_to_index(uint32_t index, uint32_t candidate)
+{
+   if (candidate == INVALID_CANDIDATE)
+      return uint32_t(SUBGROUP_SIZE);
+
+   uint32_t key = candidate & TIE_KEY_MASK;
+   uint32_t distance = (key >> 1) + 1;
+   bool right = ((key & 1) == 0) == ((index & 1) == 0);
+   return right ? index + distance : index - distance;
+}
+
 shared uint32_t node_ids[SUBGROUP_SIZE];
 shared vk_aabb node_aabbs[SUBGROUP_SIZE];
 shared uint32_t candidate_infos[SUBGROUP_SIZE];
@@ -179,8 +212,8 @@ main(void)
             node_id = VK_BVH_INVALID_NODE;
             vk_aabb node_aabb = node_aabbs[gl_SubgroupInvocationID];
             if (gl_SubgroupInvocationID < node_count) {
-               candidate_infos[gl_SubgroupInvocationID] = 0xffffffff;
-               uint32_t best_candidate = 0xffffffff;
+               candidate_infos[gl_SubgroupInvocationID] = INVALID_CANDIDATE;
+               uint32_t best_candidate = INVALID_CANDIDATE;
                for (uint32_t i = 1; i <= SEARCH_RADIUS; i++) {
                   int32_t index = int32_t(gl_SubgroupInvocationID) - int(i);
 
@@ -188,27 +221,29 @@ main(void)
                   shared_bounds.min = min(node_aabbs[index].min, node_aabb.min);
                   shared_bounds.max = max(node_aabbs[index].max, node_aabb.max);
 
-                  uint32_t shared_sa = (floatBitsToUint(aabb_half_surface_area(shared_bounds)) << 1u) & (~(SUBGROUP_SIZE - 1));
+                  uint32_t shared_sa = (floatBitsToUint(aabb_half_surface_area(shared_bounds)) << 1u) & (~TIE_KEY_MASK);
                   if (index >= 0) {
-                     uint32_t candidate = shared_sa | index;
+                     /* index is the left neighbor of this invocation, and this invocation is the right neighbor of index. */
+                     uint32_t candidate = shared_sa | tie_key(gl_SubgroupInvocationID, i, false);
                      best_candidate = min(best_candidate, candidate);
 
-                     candidate = shared_sa | gl_SubgroupInvocationID;
+                     candidate = shared_sa | tie_key(uint32_t(index), i, true);
                      atomicMin(candidate_infos[index], candidate);
                   }
                }
 
                best_candidate = min(best_candidate, candidate_infos[gl_SubgroupInvocationID]);
-               uint32_t best_index = best_candidate & (SUBGROUP_SIZE - 1);
-               uint32_t other_node_id = node_ids[best_index];
+               uint32_t best_index = candidate_to_index(gl_SubgroupInvocationID, best_candidate);
+               uint32_t other_index = min(best_index, uint32_t(SUBGROUP_SIZE - 1));
+               uint32_t other_node_id = node_ids[other_index];
 
                vk_aabb shared_bounds;
-               shared_bounds.min = min(node_aabbs[best_index].min, node_aabb.min);
-               shared_bounds.max = max(node_aabbs[best_index].max, node_aabb.max);
+               shared_bounds.min = min(node_aabbs[other_index].min, node_aabb.min);
+               shared_bounds.max = max(node_aabbs[other_index].max, node_aabb.max);
 
                /* There is always at least on pair of invocations that can be merged because there is a finite number of pairs and
                 * one of them therefore has a minimum surface area. If more than two nodes have the exact same surface area, the
-                * neighbor search prioritizes lower invocation indices.
+                * tie key pairs up neighboring invocations (see tie_key).
                 */
                bool merge = best_index < SUBGROUP_SIZE && subgroupShuffle(best_index, best_index) == gl_SubgroupInvocationID;
 
