@@ -666,27 +666,6 @@ static bool radeon_winsys_unref(struct radeon_winsys *ws)
    return destroy;
 }
 
-static void radeon_pin_threads_to_L3_cache(struct radeon_winsys *ws,
-                                           unsigned cpu)
-{
-   struct radeon_drm_winsys *rws = (struct radeon_drm_winsys*)ws;
-
-   if (util_queue_is_initialized(&rws->cs_queue)) {
-      util_thread_sched_apply_policy(rws->cs_queue.threads[0],
-                                     UTIL_THREAD_DRIVER_SUBMIT, cpu, NULL);
-   }
-}
-
-static bool radeon_cs_is_secure(struct radeon_cmdbuf* rcs)
-{
-    return false;
-}
-
-static bool radeon_cs_set_pstate(struct radeon_cmdbuf* rcs, enum radeon_ctx_pstate state)
-{
-    return false;
-}
-
 static int
 radeon_drm_winsys_get_fd(struct radeon_winsys *ws)
 {
@@ -775,12 +754,9 @@ radeon_drm_winsys_create(int fd, const struct pipe_screen_config *config,
    ws->base.destroy = radeon_winsys_destroy;
    ws->base.get_fd = radeon_drm_winsys_get_fd;
    ws->base.query_info = radeon_query_info;
-   ws->base.pin_threads_to_L3_cache = radeon_pin_threads_to_L3_cache;
    ws->base.cs_request_feature = radeon_cs_request_feature;
    ws->base.query_value = radeon_query_value;
    ws->base.read_registers = radeon_read_registers;
-   ws->base.cs_is_secure = radeon_cs_is_secure;
-   ws->base.cs_set_pstate = radeon_cs_set_pstate;
 
    radeon_drm_bo_init_functions(ws);
    radeon_drm_cs_init_functions(ws);

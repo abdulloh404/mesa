@@ -62,18 +62,6 @@ static void radeon_drm_ctx_destroy(struct radeon_winsys_ctx *ctx)
    FREE(ctx);
 }
 
-static void
-radeon_drm_ctx_set_sw_reset_status(struct radeon_winsys_ctx *rwctx, enum pipe_reset_status status,
-                                   const char *format, ...)
-{
-   /* TODO: we should do something better here */
-   va_list args;
-
-   va_start(args, format);
-   vfprintf(stderr, format, args);
-   va_end(args);
-}
-
 static enum pipe_reset_status
 radeon_drm_ctx_query_reset_status(struct radeon_winsys_ctx *rctx, bool full_reset_only,
                                   bool *needs_reset, bool *reset_completed)
@@ -813,30 +801,10 @@ static struct pipe_fence_handle *radeon_drm_cs_get_next_fence(struct radeon_cmdb
    return fence;
 }
 
-static void
-radeon_drm_cs_add_fence_dependency(struct radeon_cmdbuf *rcs,
-                                   struct pipe_fence_handle *fence,
-                                   uint64_t timeline_point)
-{
-   /* TODO: Handle the following unlikely multi-threaded scenario:
-    *
-    *  Thread 1 / Context 1                   Thread 2 / Context 2
-    *  --------------------                   --------------------
-    *  f = cs_get_next_fence()
-    *                                         cs_add_fence_dependency(f)
-    *                                         cs_flush()
-    *  cs_flush()
-    *
-    * We currently assume that this does not happen because we don't support
-    * asynchronous flushes on Radeon.
-    */
-}
-
 void radeon_drm_cs_init_functions(struct radeon_drm_winsys *ws)
 {
    ws->base.ctx_create = radeon_drm_ctx_create;
    ws->base.ctx_destroy = radeon_drm_ctx_destroy;
-   ws->base.ctx_set_sw_reset_status = radeon_drm_ctx_set_sw_reset_status;
    ws->base.ctx_query_reset_status = radeon_drm_ctx_query_reset_status;
    ws->base.cs_create = radeon_drm_cs_create;
    ws->base.cs_destroy = radeon_drm_cs_destroy;
@@ -849,7 +817,6 @@ void radeon_drm_cs_init_functions(struct radeon_drm_winsys *ws)
    ws->base.cs_get_next_fence = radeon_drm_cs_get_next_fence;
    ws->base.cs_is_buffer_referenced = radeon_bo_is_referenced;
    ws->base.cs_sync_flush = radeon_drm_cs_sync_flush;
-   ws->base.cs_add_fence_dependency = radeon_drm_cs_add_fence_dependency;
    ws->base.fence_wait = radeon_fence_wait;
    ws->base.fence_reference = radeon_fence_reference;
 }

@@ -224,7 +224,6 @@ struct radeon_cmdbuf {
 
    /* Private winsys data. */
    void *priv;
-   void *csc; /* amdgpu_cs_context */
 };
 
 /* Tiling info for display code, DRI sharing, and other data. */
@@ -425,14 +424,6 @@ struct radeon_winsys {
     */
    struct pb_buffer_lean *(*buffer_from_ptr)(struct radeon_winsys *ws, void *pointer,
                                              uint64_t size, enum radeon_bo_flag flags);
-
-   /**
-    * Whether the buffer was created from a user pointer.
-    *
-    * \param buf       A winsys buffer object
-    * \return          whether \p buf was created via buffer_from_ptr
-    */
-   bool (*buffer_is_user_ptr)(struct pb_buffer_lean *buf);
 
    /** Whether the buffer was suballocated. */
    bool (*buffer_is_suballocated)(struct pb_buffer_lean *buf);

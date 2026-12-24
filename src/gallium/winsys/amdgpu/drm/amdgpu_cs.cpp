@@ -984,11 +984,6 @@ amdgpu_cs_setup_preemption(struct radeon_cmdbuf *rcs, const uint32_t *preamble_i
    return true;
 }
 
-static bool amdgpu_cs_validate(struct radeon_cmdbuf *rcs)
-{
-   return true;
-}
-
 static bool amdgpu_cs_check_space(struct radeon_cmdbuf *rcs, unsigned dw)
 {
    struct amdgpu_cs *acs = amdgpu_cs(rcs);
@@ -2460,7 +2455,6 @@ void amdgpu_cs_init_functions(struct amdgpu_screen_winsys *sws)
    sws->base.cs_setup_preemption = amdgpu_cs_setup_preemption;
    sws->base.cs_destroy = amdgpu_cs_destroy;
    sws->base.cs_add_buffer = amdgpu_cs_add_buffer;
-   sws->base.cs_validate = amdgpu_cs_validate;
    sws->base.cs_check_space = amdgpu_cs_check_space;
    sws->base.cs_get_buffer_list = amdgpu_cs_get_buffer_list;
    sws->base.cs_flush = amdgpu_cs_flush;
