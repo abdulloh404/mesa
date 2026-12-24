@@ -557,8 +557,10 @@ static struct swapchain_data *new_swapchain_data(VkSwapchainKHR swapchain,
 
    /* Open output file on swapchain creation */
    assert(instance_data->output_file_fd == NULL);
-   instance_data->output_file_fd =
-      fopen(instance_data->params.output_file, "w+");
+   if (instance_data->params.output_file) {
+      instance_data->output_file_fd =
+         fopen(instance_data->params.output_file, "w+");
+   }
 
    if (instance_data->output_file_fd) {
       bool first_column = true;
@@ -574,8 +576,9 @@ static struct swapchain_data *new_swapchain_data(VkSwapchainKHR swapchain,
 #undef OVERLAY_PARAM_BOOL
 #undef OVERLAY_PARAM_CUSTOM
       fprintf(instance_data->output_file_fd, "\n");
-   } else
+   } else if (instance_data->params.output_file) {
       fprintf(stderr, "ERROR opening output file: %s\n", strerror(errno));
+   }
 
    return data;
 }
@@ -885,7 +888,7 @@ static void snapshot_swapchain_frame(struct swapchain_data *data)
       if (capture_begin ||
           elapsed >= instance_data->params.fps_sampling_period) {
          data->fps = 1000000.0f * data->n_frames_since_update / elapsed;
-         if (instance_data->capture_started) {
+         if (instance_data->capture_started && instance_data->output_file_fd) {
             for (int s = 0; s < OVERLAY_PARAM_ENABLED_MAX; s++) {
                if (!instance_data->params.enabled[s])
                   continue;
