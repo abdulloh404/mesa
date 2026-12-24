@@ -286,7 +286,8 @@ iris_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info *info,
    if (devinfo->ver == 9)
       gfx9_toggle_preemption(ice, batch, info);
 
-   iris_update_compiled_shaders(ice);
+   if (!iris_update_compiled_shaders(ice))
+      return;
 
    if (ice->state.dirty & IRIS_DIRTY_RENDER_RESOLVES_AND_FLUSHES) {
       bool draw_aux_buffer_disabled[IRIS_MAX_DRAW_BUFFERS] = { };
@@ -417,7 +418,8 @@ iris_launch_grid(struct pipe_context *ctx, const struct pipe_grid_info *grid)
 
    iris_batch_maybe_flush(batch, 1500);
 
-   iris_update_compiled_compute_shader(ice);
+   if (!iris_update_compiled_compute_shader(ice))
+      return;
 
    if (memcmp(ice->state.last_block, grid->block, sizeof(grid->block)) != 0) {
       memcpy(ice->state.last_block, grid->block, sizeof(grid->block));
