@@ -659,9 +659,6 @@ struct vk_sync_type
 vk_drm_syncobj_get_type_from_provider(struct util_sync_provider *sync)
 {
    uint32_t syncobj = 0;
-   int err = sync->create(sync, DRM_SYNCOBJ_CREATE_SIGNALED, &syncobj);
-   if (err < 0)
-      return (struct vk_sync_type) { .features = 0 };
 
    struct vk_sync_type type = {
       .size = sizeof(struct vk_drm_syncobj),
@@ -686,6 +683,20 @@ vk_drm_syncobj_get_type_from_provider(struct util_sync_provider *sync)
       .export_sync_file = vk_drm_syncobj_export_sync_file,
    };
 
+   if (sync->timeline_wait) {
+      /* timeline implies wait all */
+      type.wait_many = vk_drm_syncobj_wait_many;
+      type.get_value = vk_drm_syncobj_get_value;
+      type.features |= VK_SYNC_FEATURE_CPU_WAIT |
+                       VK_SYNC_FEATURE_WAIT_ANY |
+                       VK_SYNC_FEATURE_TIMELINE;
+      return type;
+   }
+
+   int err = sync->create(sync, DRM_SYNCOBJ_CREATE_SIGNALED, &syncobj);
+   if (err < 0)
+      return (struct vk_sync_type) { .features = 0 };
+
    err = sync->wait(sync, &syncobj, 1, 0,
                     DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL,
                     NULL /* first_signaled */);
@@ -693,11 +704,6 @@ vk_drm_syncobj_get_type_from_provider(struct util_sync_provider *sync)
       type.wait_many = vk_drm_syncobj_wait_many;
       type.features |= VK_SYNC_FEATURE_CPU_WAIT |
                        VK_SYNC_FEATURE_WAIT_ANY;
-   }
-
-   if (sync->timeline_wait) {
-      type.get_value = vk_drm_syncobj_get_value;
-      type.features |= VK_SYNC_FEATURE_TIMELINE;
    }
 
    err = sync->destroy(sync, syncobj);
