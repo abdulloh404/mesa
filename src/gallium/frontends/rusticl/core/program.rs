@@ -21,6 +21,8 @@ use mesa_rust_util::string::Join;
 use rusticl_llvm_gen::*;
 use rusticl_opencl_gen::*;
 
+use rusticl_kernels::LIBRUSTICL_CL_H;
+
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::ffi::CStr;
@@ -210,6 +212,7 @@ impl ProgramBuild {
 #[derive(Default)]
 pub struct DeviceProgramBuild {
     spirv: Option<spirv::SPIRVBin>,
+    linked_spirv: Option<spirv::SPIRVBin>,
     status: cl_build_status,
     options: ParsedCompileOptions,
     log: CString,
@@ -246,8 +249,12 @@ impl DeviceProgramBuild {
         assert_eq!(self.status, CL_BUILD_SUCCESS as cl_build_status);
 
         let mut log = Platform::dbg().program.then(Vec::new);
-        let nir = self
-            .spirv
+
+        let (spirv, spv_options) = match self.linked_spirv {
+            Some(_) => (&self.linked_spirv, device.spirv_to_nir_opts(true)),
+            None    => (&self.spirv,        device.spirv_to_nir_opts(false)),
+        };
+        let nir = spirv
             .as_ref()
             .unwrap()
             .to_nir(
@@ -255,7 +262,7 @@ impl DeviceProgramBuild {
                 device
                     .screen
                     .nir_shader_compiler_options(mesa_shader_stage::MESA_SHADER_COMPUTE),
-                device.spirv_to_nir_opts(),
+                spv_options,
                 &device.lib_clc,
                 log.as_mut(),
             )
@@ -814,6 +821,11 @@ impl Program {
             }
             ProgramSourceType::Src(src) => {
                 let clang_args = options.get_clang_args(device);
+
+                /* injected librusticl-cl.h: */
+                let librusticl_hdr_name = CString::new("librusticl-cl.h").unwrap();
+                let librusticl_hdr_src = CString::new(LIBRUSTICL_CL_H).unwrap();
+
                 let headers: Vec<_> = headers
                     .iter()
                     .map(|header| {
@@ -828,6 +840,10 @@ impl Program {
                             source: header_src,
                         }
                     })
+                    .chain(std::iter::once(spirv::CLCHeader {
+                        name: &librusticl_hdr_name,
+                        source: &librusticl_hdr_src,
+                    }))
                     .collect();
 
                 if Platform::dbg().clc {
@@ -1006,18 +1022,12 @@ impl Program {
         Ok((program, status))
     }
 
-    /// Performs linking of the provided SPIR-V binaries.
-    ///
-    /// The resulting SPIR-V binary is placed in the provided device build and
-    /// its status is updated.
-    fn do_link(
-        build: &mut DeviceProgramBuild,
-        bins: &[&SPIRVBin],
-        is_lib: bool,
-        device_for_validation: Option<&Device>,
-    ) {
-        let (spirv, log) = spirv::SPIRVBin::link(bins, is_lib);
-        let (spirv, log) = if let Some(device) = device_for_validation {
+    fn do_validate(
+        spirv: Option<SPIRVBin>,
+        log: CString,
+        device_for_validation: Option<&Device>
+    ) -> (Option<SPIRVBin>, CString) {
+        if let Some(device) = device_for_validation {
             if let Some(spirv) = spirv {
                 let val_options = clc_validator_options(device);
                 let (res, spirv_msgs) = spirv.validate(&val_options);
@@ -1027,12 +1037,15 @@ impl Program {
             }
         } else {
             (spirv, log)
-        };
+        }
+    }
 
-        build.spirv = spirv;
-        build.log.push_cstr(&log);
-
-        if build.spirv.is_some() {
+    fn update_build_status(
+        build: &mut DeviceProgramBuild,
+        spirv: &Option<SPIRVBin>,
+        is_lib: bool,
+    ) {
+        if spirv.is_some() {
             build.status = CL_BUILD_SUCCESS as cl_build_status;
             build.bin_type = if is_lib {
                 CL_PROGRAM_BINARY_TYPE_LIBRARY
@@ -1043,6 +1056,52 @@ impl Program {
             build.status = CL_BUILD_ERROR;
             build.bin_type = CL_PROGRAM_BINARY_TYPE_NONE;
         };
+    }
+
+    /// Performs linking of the provided SPIR-V binaries.
+    ///
+    /// The resulting SPIR-V binary is placed in the provided device build and
+    /// its status is updated.
+    fn do_link(
+        build: &mut DeviceProgramBuild,
+        bins: &[&SPIRVBin],
+        is_lib: bool,
+        device_for_validation: Option<&Device>,
+    ) {
+        let (spirv, log) = spirv::SPIRVBin::link(bins, true);
+
+        if is_lib {
+            // no extra steps needed in this case:
+            let (spirv, log) = Self::do_validate(spirv, log, device_for_validation);
+
+            Self::update_build_status(build, &spirv, is_lib);
+
+            build.spirv = spirv;
+            build.log.push_cstr(&log);
+        } else {
+            // if we are building a fully linked binary (as opposed to a
+            // library), we need to do a 2nd step to link in librusticl
+            // to result builtins.  Do validation on the fully linked
+            // result from the 2nd step, but keep around the result of
+            // the first step to export as program binary, if needed:
+
+            let link_bins = [
+                spirv.as_ref().unwrap(),
+                Platform::get().librusticl_spv.as_ref().unwrap(),
+            ];
+
+            let (linked_spirv, linked_log) =
+                spirv::SPIRVBin::link(&link_bins, false);
+
+            let (validated_spirv, log) =
+                Self::do_validate(linked_spirv, linked_log, device_for_validation);
+
+            Self::update_build_status(build, &validated_spirv, false);
+
+            build.spirv = spirv;
+            build.linked_spirv = validated_spirv;
+            build.log.push_cstr(&log);
+        }
     }
 
     /// Sets the status to "in progress" for the device-specific builds for each

@@ -1046,6 +1046,15 @@ clc_compile_to_llvm_module(LLVMContext &llvm_ctx,
       c->getTargetOpts().OpenCLExtensionsAsWritten.push_back("+cl_intel_subgroups");
       needs_opencl_c_h = true;
    }
+   if (args->features.qcom_bitreverse) {
+      c->getPreprocessorOpts().addMacroDef("cl_qcom_bitreverse=1");
+   }
+   if (args->features.qcom_dot_product8) {
+      c->getPreprocessorOpts().addMacroDef("cl_qcom_dot_product8=1");
+   }
+   if (args->features.qcom_bfloat16_product) {
+      c->getPreprocessorOpts().addMacroDef("cl_qcom_bfloat16_product=1");
+   }
    if (args->features.kernel_clock && LLVM_VERSION_MAJOR >= 19) {
       c->getPreprocessorOpts().addMacroDef("cl_khr_kernel_clock=1");
       c->getPreprocessorOpts().addMacroDef("__opencl_c_kernel_clock_scope_device=1");
@@ -1106,12 +1115,20 @@ clc_compile_to_llvm_module(LLVMContext &llvm_ctx,
                                        clang::frontend::Quoted,
                                        false, false);
 
+      bool needs_librusticl_cl_h = false;
       for (size_t i = 0; i < args->num_headers; i++) {
          auto path_copy = tmp_header_path;
+
+         /* librusticl header is automatically included: */
+         if (!strcmp(args->headers[i].name, "librusticl-cl.h"))
+            needs_librusticl_cl_h = true;
+
          ::llvm::sys::path::append(path_copy, ::llvm::sys::path::convert_to_slash(args->headers[i].name));
          c->getPreprocessorOpts().addRemappedFile(path_copy.str(),
             ::llvm::MemoryBuffer::getMemBufferCopy(args->headers[i].value).release());
       }
+      if (needs_librusticl_cl_h)
+         c->getPreprocessorOpts().Includes.push_back("librusticl-cl.h");
    }
 
    c->getPreprocessorOpts().addRemappedFile(

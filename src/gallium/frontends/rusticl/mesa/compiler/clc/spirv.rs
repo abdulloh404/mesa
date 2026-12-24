@@ -217,7 +217,11 @@ impl SPIRVBin {
         let mut out = clc_binary::default();
         let res = unsafe { clc_link_spirv(&linker_args, &logger, &mut out) };
 
-        let info = if !library && res {
+        // NOTE: We need info, even if only building as library that will
+        // later be linked in nir to librusticl
+        // maybe we should have a different flag for this sorta-but-not-
+        // really a library?
+        let info = if res {
             let mut pspirv = clc_parsed_spirv::default();
             let res = unsafe { clc_parse_spirv(&out, &logger, &mut pspirv) };
             res.then_some(pspirv)
@@ -381,6 +385,22 @@ impl SPIRVBin {
 
     pub fn to_bin(&self) -> &[u8] {
         unsafe { slice::from_raw_parts(self.spirv.data.cast(), self.spirv.size) }
+    }
+
+    pub fn library_from_bin(bin: &[u8]) -> Self {
+        unsafe {
+            let ptr = malloc(bin.len());
+            ptr::copy_nonoverlapping(bin.as_ptr(), ptr.cast(), bin.len());
+            let spirv = clc_binary {
+                data: ptr,
+                size: bin.len(),
+            };
+
+            SPIRVBin {
+                spirv: spirv,
+                info: None,
+            }
+        }
     }
 
     pub fn from_bin(bin: &[u8]) -> Self {

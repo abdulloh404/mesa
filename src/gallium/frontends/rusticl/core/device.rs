@@ -51,6 +51,7 @@ pub struct DeviceBase {
     pub extension_string: String,
     pub extensions: Vec<cl_name_version>,
     pub spirv_caps: spirv_capabilities,
+    pub spirv_caps_librusticl: spirv_capabilities,
     pub spirv_caps_vec: Vec<SpvCapability>,
     pub spirv_extensions: Vec<&'static CStr>,
     pub clc_features: Vec<cl_name_version>,
@@ -872,12 +873,40 @@ impl DeviceBase {
             }
         }
 
+        let nir_options = self.get_nir_options();
+
+        if !nir_options.lower_bitfield_reverse {
+            add_ext(2, 0, 0, "cl_qcom_bitreverse");
+        }
+
+        if self.udot_4x8_sat_supported() && self.sudot_4x8_sat_supported() {
+            add_ext(2, 0, 0, "cl_qcom_dot_product8");
+        }
+
+        if nir_options.has_bffmad_mixed_ir3 {
+            add_ext(3, 0, 0, "cl_qcom_bfloat16_product");
+            add_cap(SpvCapability::SpvCapabilityBFloat16MulAddQCOM);
+            add_spirv(c"SPV_QCOM_bfloat16_muladd");
+        }
+
+        // extra caps for librusticl, which aren't necessarily exposed to
+        // users:
+        let mut spirv_caps_librusticl = spirv_caps.clone();
+        unsafe {
+            spirv_capabilities_set(
+                &mut spirv_caps_librusticl,
+                SpvCapability::SpvCapabilityAsmINTEL,
+                true);
+        }
+
         self.extensions = exts;
         self.clc_features = feats;
         self.extension_string = exts_str.join(" ");
         self.spirv_caps = spirv_caps;
+        self.spirv_caps_librusticl = spirv_caps_librusticl;
         self.spirv_caps_vec = spirv_caps_vec;
         self.spirv_extensions = spirv_exts;
+
     }
 
     fn shader_caps(&self) -> &pipe_shader_caps {
@@ -1402,6 +1431,7 @@ impl DeviceBase {
 
     pub fn cl_features(&self) -> clc_optional_features {
         let subgroups_supported = self.subgroups_supported();
+        let nir_options = self.get_nir_options();
         clc_optional_features {
             atomic_fp32_add: self.has_atomic_float_add(),
             atomic_fp32_minmax: self.has_atomic_float_minmax(),
@@ -1416,6 +1446,9 @@ impl DeviceBase {
             images_write_3d: self.caps.has_3d_image_writes,
             integer_dot_product: true,
             intel_subgroups: self.intel_subgroups_supported(),
+            qcom_bitreverse: !nir_options.lower_bitfield_reverse,
+            qcom_dot_product8: self.udot_4x8_sat_supported() && self.sudot_4x8_sat_supported(),
+            qcom_bfloat16_product: nir_options.has_bffmad_mixed_ir3,
             kernel_clock: self.kernel_clock_supported(),
             subgroups: subgroups_supported,
             subgroups_ballot: self.subgroup_ballot_supported(),
@@ -1455,7 +1488,7 @@ impl DeviceBase {
         self.screen().caps().atomic_float_minmax
     }
 
-    pub fn spirv_to_nir_opts(&self) -> SPIRVToNirOptions {
+    pub fn spirv_to_nir_opts(&self, librusticl_caps : bool) -> SPIRVToNirOptions {
         let mut spirv_float_controls = float_controls::FLOAT_CONTROLS_DENORM_FLUSH_TO_ZERO_FP32
             | float_controls::FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP16
             | float_controls::FLOAT_CONTROLS_ROUNDING_MODE_RTE_FP32
@@ -1468,7 +1501,11 @@ impl DeviceBase {
         }
 
         SPIRVToNirOptions {
-            caps: &self.spirv_caps,
+            caps: if librusticl_caps {
+                &self.spirv_caps_librusticl
+            } else {
+                &self.spirv_caps
+            },
             address_bits: self.address_bits(),
             float_controls: spirv_float_controls,
         }
@@ -1562,6 +1599,7 @@ impl Device {
             extension_string: String::from(""),
             extensions: Vec::new(),
             spirv_caps: spirv_capabilities::default(),
+            spirv_caps_librusticl: spirv_capabilities::default(),
             spirv_caps_vec: Vec::new(),
             spirv_extensions: Vec::new(),
             clc_features: Vec::new(),
@@ -1584,7 +1622,7 @@ impl Device {
 
         // Libclc depends on a few caps which must always be enabled. At runtime we should never
         // actually pass relevant functionality down to drivers, so this should be fine.
-        let mut spirv_to_nir_opts = dev_base.spirv_to_nir_opts();
+        let mut spirv_to_nir_opts = dev_base.spirv_to_nir_opts(false);
 
         let mut spirv_caps = *spirv_to_nir_opts.caps;
         spirv_caps.Float64 = true;
