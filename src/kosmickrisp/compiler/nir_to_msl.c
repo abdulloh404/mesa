@@ -317,8 +317,18 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
       break;
    case nir_op_idiv:
    case nir_op_udiv:
-   case nir_op_fdiv:
       ALU_BINOP("/");
+      break;
+   case nir_op_fdiv:
+      /* '/' inside a math_mode(safe) block is correctly rounded and much
+       * slower.  fast::divide ignores the pragma; it is not correctly rounded
+       * (up to 1.7 ULP measured on Apple M5), which is within the 2.5 ULP
+       * Vulkan allows for 32-bit division.  It only exists for float types.
+       */
+      if (instr->def.bit_size == 32)
+         alu_funclike(ctx, instr, "fast::divide");
+      else
+         ALU_BINOP("/");
       break;
    case nir_op_irem:
       ALU_BINOP("%");
