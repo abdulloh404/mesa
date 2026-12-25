@@ -1760,7 +1760,6 @@ endforeach
 
 functions_to_detect = {
   'strtof': '',
-  'mkostemp': '',
   'mkostemps': '',
   'memfd_create': '#include <sys/mman.h>',
   'random_r': '',
