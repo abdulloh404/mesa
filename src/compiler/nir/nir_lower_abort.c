@@ -54,7 +54,6 @@ lower_abort_intrin(nir_builder *b, nir_intrinsic_instr *intrin, void *_options)
       buffer_addr = nir_load_abort_buffer_address(b, ptr_bit_size);
    }
 
-   /* Atomic add a buffer size counter to determine where to write. */
    nir_deref_instr *buffer =
       nir_build_deref_cast(b, buffer_addr, nir_var_mem_global,
                            glsl_array_type(glsl_uint8_t_type(), 0, 1), 0);
@@ -63,18 +62,14 @@ lower_abort_intrin(nir_builder *b, nir_intrinsic_instr *intrin, void *_options)
 
    const unsigned slot_header_size = sizeof(uint64_t);
    const unsigned message_data_size = glsl_get_explicit_size(message_deref->type, true);
-   const unsigned slot_size = align(slot_header_size + message_data_size, 8);
+   nir_def *slot_size = nir_imm_int(b, align(slot_header_size + message_data_size, 8));
 
-   /* Increment the counter at the beginning of the buffer */
+   /* The counter is the end of the reserved messages, including its own size. */
    nir_deref_instr *counter = nir_build_deref_array_imm(b, buffer, 0);
    counter = nir_build_deref_cast(b, &counter->def, nir_var_mem_global,
                                   glsl_uint_type(), 0);
    counter->cast.align_mul = 4;
-   nir_def *offset =
-      nir_deref_atomic(b, 32, &counter->def, nir_imm_int(b, slot_size),
-                       .atomic_op = nir_atomic_op_iadd);
 
-   /* Check if we're still in-bounds */
    nir_def *buffer_size;
    if (options->max_buffer_size) {
       buffer_size = nir_imm_int(b, options->max_buffer_size);
@@ -82,7 +77,34 @@ lower_abort_intrin(nir_builder *b, nir_intrinsic_instr *intrin, void *_options)
       buffer_size = nir_load_abort_buffer_size(b);
    }
 
-   nir_push_if(b, nir_ult(b, offset, nir_iadd_imm(b, buffer_size, -slot_size)));
+   /* Only advance the counter if the complete slot fits.  The host also
+    * uses this counter to determine how many bytes to copy.  Each failed
+    * compare-exchange observes a larger offset, so retries are bounded.
+    */
+   nir_def *max_start_offset = nir_usub_sat(b, buffer_size, slot_size);
+   nir_def *initial_offset = nir_imm_int(b, sizeof(uint32_t));
+   nir_def *offset, *fits;
+   nir_loop *loop = nir_push_loop(b);
+   {
+      nir_phi_instr *phi = nir_phi_instr_create(b->shader);
+      nir_def_init(&phi->instr, &phi->def, 1, 32);
+      nir_phi_instr_add_src(phi, nir_def_block(initial_offset), initial_offset);
+      offset = &phi->def;
+      fits = nir_uge(b, max_start_offset, offset);
+      nir_break_if(b, nir_inot(b, fits));
+
+      nir_def *next_offset = nir_iadd(b, offset, slot_size);
+      nir_def *observed_offset =
+         nir_deref_atomic_swap(b, 32, &counter->def, offset, next_offset,
+                               .atomic_op = nir_atomic_op_cmpxchg);
+      nir_break_if(b, nir_ieq(b, observed_offset, offset));
+      nir_phi_instr_add_src(phi, nir_loop_last_block(loop), observed_offset);
+      b->cursor = nir_before_block(nir_loop_first_block(loop));
+      nir_builder_instr_insert(b, &phi->instr);
+   }
+   nir_pop_loop(b, loop);
+
+   nir_push_if(b, fits);
    {
       nir_def *base = nir_u2uN(b, offset, ptr_bit_size);
 
