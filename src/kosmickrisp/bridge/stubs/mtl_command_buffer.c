@@ -44,3 +44,16 @@ void
 mtl_command_buffer_pop_debug_group(void *encoder)
 {
 }
+
+mtl_indirect_command_buffer *
+mtl_new_indirect_command_buffer(mtl_device *device, uint32_t max_commands)
+{
+   return NULL;
+}
+
+uint64_t
+mtl_indirect_command_buffer_get_gpu_resource_id(
+   mtl_indirect_command_buffer *icb)
+{
+   return 0u;
+}

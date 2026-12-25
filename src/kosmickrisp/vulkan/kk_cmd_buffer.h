@@ -271,6 +271,9 @@ struct kk_cmd_buffer {
    /* Owned large BOs */
    struct util_dynarray large_bos;
 
+   struct list_head icbs;
+   uint32_t icb_offset;
+
    /* Does the command buffer use the geometry heap? */
    bool uses_heap;
    /* Set at vkBeginCommandBuffer. One-time-submit buffers skip command
