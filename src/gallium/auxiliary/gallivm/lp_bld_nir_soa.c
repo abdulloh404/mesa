@@ -4063,15 +4063,26 @@ visit_store_reg(struct lp_build_nir_soa_context *bld,
       LLVMValueRef exec_mask = bld->exec_mask.exec_mask;
       LLVMValueRef nonzero = LLVMBuildICmp(builder, LLVMIntNE, exec_mask,
                                            bld->uint_bld.zero, "");
+      /* Collapse the per-lane mask to a single "any lane active" scalar.
+       * The bitcast puts element 0 in the most significant bit on big-endian
+       * hosts, so reverse the elements first there (same as
+       * first_active_invocation()).
+       */
+      if (UTIL_ARCH_BIG_ENDIAN) {
+         LLVMValueRef shuffles[LP_MAX_VECTOR_LENGTH];
+         for (unsigned i = 0; i < bld->uint_bld.type.length; i++)
+            shuffles[i] = lp_build_const_int32(gallivm, bld->uint_bld.type.length - 1 - i);
+         nonzero = LLVMBuildShuffleVector(builder, nonzero, LLVMGetUndef(LLVMTypeOf(nonzero)),
+                                          LLVMConstVector(shuffles, bld->uint_bld.type.length), "");
+      }
       LLVMValueRef bitmask = LLVMBuildBitCast(builder, nonzero,
                                               LLVMIntTypeInContext(gallivm->context, bld->uint_bld.type.length), "");
       LLVMValueRef zext = LLVMBuildZExt(builder, bitmask, bld->int_bld.elem_type, "");
       LLVMValueRef any_active = LLVMBuildICmp(builder, LLVMIntNE, zext,
                                               lp_build_const_int32(gallivm, 0), "");
-      LLVMValueRef any_active_i32 = LLVMBuildSExt(builder, any_active, bld->int_bld.elem_type, "");
-      uniform_mask = lp_build_broadcast_scalar(&bld->int_bld, any_active_i32);
-      if (reg_bld->type.width < 32)
-         uniform_mask = LLVMBuildTrunc(builder, uniform_mask, reg_bld->vec_type, "");
+      /* Broadcast the all-ones/all-zeros mask at the register's element type. */
+      LLVMValueRef any_active_reg = LLVMBuildSExt(builder, any_active, reg_bld->elem_type, "");
+      uniform_mask = lp_build_broadcast_scalar(reg_bld, any_active_reg);
    }
 
    for (unsigned i = 0; i < nc; i++) {
@@ -6313,37 +6324,10 @@ lp_build_nir_soa_prepasses(struct nir_shader *nir)
     */
    nir_convert_from_ssa(nir, true, true);
 
-   /* nir_lower_locals_to_regs() creates registers without divergence
-    * information.  Locals may hold lane-varying values, so leave those
-    * registers marked divergent to keep their stores masked.  (The registers
-    * created by nir_convert_from_ssa() above carry proper divergence flags.)
+   /* Registers created here (and by nir_convert_from_ssa() above) default to
+    * divergent in nir_decl_reg(), so their stores stay masked.
     */
-   struct hash_table *reg_decls = _mesa_pointer_hash_table_create(NULL);
-   nir_foreach_function_impl(impl, nir) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
-            if (instr->type == nir_instr_type_intrinsic &&
-                nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_decl_reg)
-               _mesa_hash_table_insert(reg_decls, instr, instr);
-         }
-      }
-   }
-
    nir_lower_locals_to_regs(nir, 1);
-
-   nir_foreach_function_impl(impl, nir) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
-            if (instr->type != nir_instr_type_intrinsic)
-               continue;
-            nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
-            if (intrin->intrinsic == nir_intrinsic_decl_reg &&
-                !_mesa_hash_table_search(reg_decls, instr))
-               nir_intrinsic_set_divergent(intrin, true);
-         }
-      }
-   }
-   _mesa_hash_table_destroy(reg_decls, NULL);
 
    nir_opt_dce(nir);
 }
