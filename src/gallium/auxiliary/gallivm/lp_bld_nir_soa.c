@@ -388,11 +388,16 @@ mask_vec_is_nz(struct lp_build_nir_soa_context *bld)
 static bool
 invocation_0_must_be_active(struct lp_build_nir_soa_context *bld)
 {
-   /* Fragment shaders may dispatch with invocation 0 inactive.  All other
-    * stages have invocation 0 active at the top.  (See
-    * lp_build_tgsi_params.mask setup in draw_llvm.c and lp_state_*.c)
+   /* Fragment shaders may dispatch with invocation 0 inactive.  Compute
+    * shaders (and mesh/task, which share the same dispatch path) may run a
+    * partial last subgroup with the lower lanes masked off, so invocation 0
+    * is not guaranteed active there either.  (See the partial mask setup in
+    * draw_llvm.c and lp_state_*.c)
     */
-   if (bld->shader->info.stage == MESA_SHADER_FRAGMENT)
+   if (bld->shader->info.stage == MESA_SHADER_FRAGMENT ||
+       bld->shader->info.stage == MESA_SHADER_COMPUTE ||
+       bld->shader->info.stage == MESA_SHADER_MESH ||
+       bld->shader->info.stage == MESA_SHADER_TASK)
       return false;
 
    if (bld->is_callee)
