@@ -672,7 +672,8 @@ ethosu_ml_operation_supported(struct pipe_ml_device *pdevice,
 {
    bool supported = false;
 
-   if (operation->input_tensors[0]->type_size == 4 ||
+   if ((operation->input_tensors[0]->type_size == 4 &&
+        operation->type != PIPE_ML_OPERATION_TYPE_SCATTER_ND) ||
        (operation->output_tensors[0]->type_size == 4 &&
         operation->type != PIPE_ML_OPERATION_TYPE_ARGMAX))
       return false;
