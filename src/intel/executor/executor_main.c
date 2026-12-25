@@ -20,6 +20,7 @@
 #include <lualib.h>
 #include <lauxlib.h>
 
+#include "util/driconf.h"
 #include "util/ralloc.h"
 #include "util/u_math.h"
 
@@ -1343,6 +1344,12 @@ parse_execute_args(executor_run *run, lua_State *L)
       failf("execute() missing 'src'");
 }
 
+static const driOptionDescription dri_config_opts[] = {
+    DRI_CONF_SECTION_INITIALIZATION
+    DRI_CONF_INTEL_ENABLE_EFFICIENT_64BIT(true)
+    DRI_CONF_SECTION_END
+};
+
 static void
 executor_context_setup(executor_context *ec)
 {
@@ -1356,6 +1363,27 @@ executor_context_setup(executor_context *ec)
    };
    if (!ec->mem_ctx)
       failf("failed to allocate executor context");
+
+   if (ec->devinfo->ver >= 35) {
+      driOptionCache default_init_options;
+      driOptionCache user_init_options;
+
+      /* Try intel_force_probe driconf option */
+      driParseOptionInfo(&default_init_options, dri_config_opts,
+                         ARRAY_SIZE(dri_config_opts));
+      driParseConfigFiles(&user_init_options, &default_init_options,
+                          &(driConfigFileParseParams) {
+                             .driverName = "intel",
+                          });
+      if (driCheckOption(&user_init_options, "intel_enable_efficient_64bit",
+                         DRI_BOOL)) {
+         bool e64 = driQueryOptionb(&user_init_options,
+                                    "intel_enable_efficient_64bit");
+         ec->efficient_64bit_enabled = e64;
+      }
+      driDestroyOptionCache(&user_init_options);
+      driDestroyOptionInfo(&default_init_options);
+   }
 
    if (ec->devinfo->kmd_type == INTEL_KMD_TYPE_I915) {
       struct drm_i915_gem_context_create create = {0};
