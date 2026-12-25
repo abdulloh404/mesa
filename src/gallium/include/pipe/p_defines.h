@@ -1509,6 +1509,9 @@ enum pipe_chroma_siting
 #if DETECT_OS_POSIX
 #define PIPE_MEMORY_FD
 #endif
+#if DETECT_OS_WINDOWS
+#define PIPE_MEMORY_WIN32
+#endif
 
 #ifdef __cplusplus
 }
