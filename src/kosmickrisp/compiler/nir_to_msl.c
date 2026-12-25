@@ -530,6 +530,8 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
       alu_funclike_precise(ctx, instr, "fmod");
       break;
    case nir_op_fpow:
+      /* lower_fpow removes fpow in nir_opt_algebraic; this only handles an
+       * fpow created after the last algebraic pass. */
       alu_funclike_precise(ctx, instr, "pow");
       break;
    case nir_op_fround_even:
