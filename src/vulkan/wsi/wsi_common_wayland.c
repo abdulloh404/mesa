@@ -96,6 +96,7 @@ struct dmabuf_feedback_tranche {
 struct dmabuf_feedback {
    dev_t main_device;
    struct dmabuf_feedback_format_table format_table;
+   struct util_dynarray format_indices;
    struct util_dynarray tranches;
    struct dmabuf_feedback_tranche pending_tranche;
 };
@@ -406,25 +407,65 @@ next_phase_locked_time(uint64_t base, uint64_t period, uint64_t from)
 
 static struct wsi_wl_format *
 wsi_wl_display_add_vk_format(struct wsi_wl_display *display,
-                             struct u_vector *formats,
+                             struct u_vector *formats, uint64_t modifier,
                              VkFormat format, uint32_t flags)
 {
+   VkPhysicalDevice physical_device = display->wsi_wl->physical_device;
+   struct wsi_device *wsi_device = display->wsi_wl->wsi;
+   const bool check_modifier = display->same_gpu && wsi_device->supports_modifiers &&
+                               modifier != DRM_FORMAT_MOD_INVALID;
+
    assert(flags & (WSI_WL_FMT_ALPHA | WSI_WL_FMT_OPAQUE));
 
    /* Don't add a format that's already in the list */
    struct wsi_wl_format *f = find_format(formats, format);
-   if (f) {
+   if (f && !check_modifier) {
       f->flags |= flags;
       return f;
    }
 
-   /* Don't add formats that aren't renderable. */
-   VkFormatProperties props;
+   VkDrmFormatModifierPropertiesListEXT mod_list = {
+      .sType = VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT,
+   };
+   VkFormatProperties2 props = {
+      .sType = VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2,
+      .pNext = check_modifier ? &mod_list : NULL,
+   };
+   wsi_device->GetPhysicalDeviceFormatProperties2(physical_device, format, &props);
 
-   display->wsi_wl->wsi->GetPhysicalDeviceFormatProperties(display->wsi_wl->physical_device,
-                                                           format, &props);
-   if (!(props.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
+   /* Don't add formats that aren't renderable. */
+   if (!(props.formatProperties.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
       return NULL;
+
+   if (check_modifier) {
+      if (mod_list.drmFormatModifierCount == 0)
+         return NULL;
+
+      STACK_ARRAY(VkDrmFormatModifierPropertiesEXT, mod_props, mod_list.drmFormatModifierCount);
+      if (!mod_props)
+         return NULL;
+
+      mod_list.pDrmFormatModifierProperties = mod_props;
+      wsi_device->GetPhysicalDeviceFormatProperties2(physical_device, format, &props);
+
+      bool supported = false;
+      for (uint32_t i = 0; i < mod_list.drmFormatModifierCount; i++) {
+         if (mod_props[i].drmFormatModifier == modifier) {
+            supported = mod_props[i].drmFormatModifierTilingFeatures &
+                        VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+            break;
+         }
+      }
+      STACK_ARRAY_FINISH(mod_props);
+
+      if (!supported)
+         return NULL;
+   }
+
+   if (f) {
+      f->flags |= flags;
+      return f;
+   }
 
    struct u_vector modifiers;
    if (!u_vector_init_pow2(&modifiers, 4, sizeof(uint64_t)))
@@ -468,7 +509,7 @@ wsi_wl_display_add_vk_format_modifier(struct wsi_wl_display *display,
 {
    struct wsi_wl_format *format;
 
-   format = wsi_wl_display_add_vk_format(display, formats, vk_format, flags);
+   format = wsi_wl_display_add_vk_format(display, formats, modifier, vk_format, flags);
    if (format)
       wsi_wl_format_add_modifier(format, modifier);
 }
@@ -484,7 +525,7 @@ wsi_wl_display_add_drm_format_modifier(struct wsi_wl_display *display,
    /* From Vulkan 1.3 onwards, we can always try adding the 4444 formats.
     * If the format isn't supported or isn't renderable,
     * wsi_wl_display_add_vk_format() will reject it via
-    * vkGetPhysicalDeviceFormatProperties().
+    * vkGetPhysicalDeviceFormatProperties2().
     */
    if (pdevice->supported_features.formatA4R4G4B4 ||
        pdevice->properties.apiVersion >= VK_MAKE_VERSION(1, 3, 0)) {
@@ -900,6 +941,7 @@ dmabuf_feedback_fini(struct dmabuf_feedback *dmabuf_feedback)
    util_dynarray_fini(&dmabuf_feedback->tranches);
 
    dmabuf_feedback_format_table_fini(&dmabuf_feedback->format_table);
+   util_dynarray_fini(&dmabuf_feedback->format_indices);
 }
 
 static int
@@ -913,6 +955,7 @@ dmabuf_feedback_init(struct dmabuf_feedback *dmabuf_feedback)
    dmabuf_feedback->tranches = UTIL_DYNARRAY_INIT;
 
    dmabuf_feedback_format_table_init(&dmabuf_feedback->format_table);
+   dmabuf_feedback->format_indices = UTIL_DYNARRAY_INIT;
 
    return 0;
 }
@@ -973,9 +1016,6 @@ default_dmabuf_feedback_tranche_formats(void *data,
 {
    struct wsi_wl_display *display = data;
    struct dmabuf_feedback *feedback = &display->dmabuf_feedback;
-   uint32_t format;
-   uint64_t modifier;
-   uint16_t *index;
 
    /* We couldn't map the format table or the compositor didn't advertise it,
     * so we have to ignore the feedback. */
@@ -983,12 +1023,10 @@ default_dmabuf_feedback_tranche_formats(void *data,
        feedback->format_table.data == NULL)
       return;
 
-   wl_array_for_each(index, indices) {
-      format = feedback->format_table.data[*index].format;
-      modifier = feedback->format_table.data[*index].modifier;
-      wsi_wl_display_add_drm_format_modifier(display, &display->formats,
-                                             format, modifier);
-   }
+   /* Defer populating display->formats until display->same_gpu is resolved. */
+   const size_t num_indices = indices->size / sizeof(uint16_t);
+   if (num_indices > 0)
+      util_dynarray_append_array(&feedback->format_indices, uint16_t, indices->data, num_indices);
 }
 
 static void
@@ -1775,6 +1813,12 @@ wsi_wl_display_init(struct wsi_wayland *wsi_wl,
                   minor(display->dmabuf_feedback.main_device) == wsi_wl->wsi->drm_info.primaryMinor);
                display->display_device_dev = display->dmabuf_feedback.main_device;
             }
+         }
+
+         util_dynarray_foreach(&display->dmabuf_feedback.format_indices, uint16_t, index) {
+            const uint32_t format = display->dmabuf_feedback.format_table.data[*index].format;
+            const uint64_t modifier = display->dmabuf_feedback.format_table.data[*index].modifier;
+            wsi_wl_display_add_drm_format_modifier(display, &display->formats, format, modifier);
          }
    }
 
