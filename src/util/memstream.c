@@ -26,9 +26,13 @@
 #include "memstream.h"
 
 #include <stdlib.h>
+#include <string.h>
+
+#include "util/os_file.h"
 
 #ifdef _WIN32
-#include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #endif
 
 bool
@@ -45,28 +49,29 @@ u_memstream_open(struct u_memstream *mem, char **bufp, size_t *sizep)
 
    return err == 0;
 #elif defined(_WIN32)
-   bool success = false;
+   char path[2048];
+   snprintf(path, sizeof(path), "%s/memstream_XXXXXX.tmp", os_get_temp_dir());
 
-   wchar_t path_wide[MAX_PATH];
-   DWORD dwResult = GetTempPathW(MAX_PATH, path_wide);
-   if ((dwResult > 0) && (dwResult < MAX_PATH)) {
-      UINT uResult = GetTempFileNameW(path_wide, L"MEMSTREAM", 0, mem->temp_wide);
-      if (uResult != 0) {
-         FILE *f = _wfopen(mem->temp_wide, L"w+b");
-         success = f != NULL;
-         if (success) {
-            *bufp = NULL;
-            *sizep = 0;
-            mem->f = f;
-            mem->bufp = bufp;
-            mem->sizep = sizep;
-         } else {
-            _wremove(mem->temp_wide);
-         }
-      }
+   /* These flags tell the operating system not to flush this file to disk and
+    * to delete it automatically when the last handle is closed.
+    */
+   int fd = os_mkostemps(path, 4, _O_NOINHERIT | _O_TEMPORARY | _O_SHORT_LIVED);
+   if (fd < 0)
+      return NULL;
+
+   FILE *f = _fdopen(fd, "w+b");
+   if (f) {
+      *bufp = NULL;
+      *sizep = 0;
+
+      mem->f = f;
+      mem->bufp = bufp;
+      mem->sizep = sizep;
+   } else {
+      os_close(fd);
    }
 
-   return success;
+   return f != NULL;
 #else
    FILE *const f = open_memstream(bufp, sizep);
    mem->f = f;
@@ -102,11 +107,8 @@ u_memstream_close(struct u_memstream *mem)
    u_memstream_update_buffer(mem);
 #endif
 
+   /* The backing file is temporary: closing the stream deletes it. */
    fclose(f);
-
-#if defined(_WIN32) && !defined(_GAMING_XBOX)
-   _wremove(mem->temp_wide);
-#endif
 }
 
 int
