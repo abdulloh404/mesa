@@ -65,7 +65,9 @@ panfrost_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence,
    struct panfrost_device *dev = pan_device(pipe->screen);
 
    /* Submit all pending jobs */
-   panfrost_flush_all_batches(ctx, "Gallium flush");
+   panfrost_flush_all_batches(ctx, NULL);
+
+   panfrost_update_pending_resources(ctx);
 
    if (fence) {
       struct pipe_fence_handle *f = panfrost_fence_create(ctx);
@@ -626,6 +628,9 @@ panfrost_destroy(struct pipe_context *pipe)
 
    u_printf_destroy(&panfrost->printf.ctx);
    panfrost_bo_unreference(panfrost->printf.bo);
+
+   panfrost_drop_resource_updates(&panfrost->pending_rsrc_updates);
+   util_dynarray_fini(&panfrost->pending_rsrc_updates);
 
    if (panfrost->writers)
       _mesa_hash_table_destroy(panfrost->writers, NULL);

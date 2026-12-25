@@ -150,6 +150,12 @@ struct panfrost_context {
       BITSET_DECLARE(active, PAN_MAX_BATCHES);
    } batches;
 
+   /* Resources waiting to be updated. */
+   struct util_dynarray pending_rsrc_updates;
+
+   /* Are resources being updated? */
+   bool updating_resources;
+
    /* Map from resources to panfrost_batches */
    struct hash_table *writers;
 
@@ -614,6 +620,13 @@ panfrost_clean_state_3d(struct panfrost_context *ctx)
       if (i != MESA_SHADER_COMPUTE)
          ctx->dirty_shader[i] = (enum pan_dirty_shader)0;
    }
+}
+
+static inline void
+panfrost_update_pending_resources(struct panfrost_context *ctx)
+{
+   if (unlikely(ctx->pending_rsrc_updates.size))
+      panfrost_update_resources(ctx);
 }
 
 static inline bool

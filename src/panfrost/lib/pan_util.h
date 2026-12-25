@@ -30,9 +30,10 @@
 #define PAN_DBG_OVERFLOW 0x8000
 #endif
 
-#define PAN_DBG_YUV        0x20000
-#define PAN_DBG_FORCE_PACK 0x40000
-#define PAN_DBG_CS         0x80000
+#define PAN_DBG_YUV         0x020000
+#define PAN_DBG_FORCE_PACK  0x040000
+#define PAN_DBG_CS          0x080000
+#define PAN_DBG_NO_ADAPTIVE 0x100000
 
 struct pan_blendable_format;
 

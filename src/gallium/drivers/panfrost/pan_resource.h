@@ -11,8 +11,6 @@
 #include "pan_minmax_cache.h"
 #include "pan_screen.h"
 
-#define LAYOUT_CONVERT_THRESHOLD 8
-
 #define PAN_BIND_SHARED_MASK                                                   \
    (PIPE_BIND_DISPLAY_TARGET | PIPE_BIND_SCANOUT | PIPE_BIND_SHARED)
 
@@ -37,9 +35,6 @@ struct pan_afbcp {
 
    /* Number of consecutive reads without a write on the resource */
    uint32_t nr_consecutive_reads;
-
-   /* Prevent recursion by skipping resource access updates */
-   bool skip_access_updates;
 };
 
 struct panfrost_resource {
@@ -82,9 +77,6 @@ struct panfrost_resource {
    /* Whether the modifier can be changed */
    bool modifier_constant;
 
-   /* Used to decide when to convert to another modifier */
-   uint16_t modifier_updates;
-
    /* Do all pixels have the same stencil value? */
    bool constant_stencil;
 
@@ -97,8 +89,28 @@ struct panfrost_resource {
    /* Whether the resource owns the backing BO's label */
    bool owns_label;
 
+   struct {
+      /* Best modifier for the resource */
+      uint64_t best_modifier;
+
+      /* Number of CPU accesses */
+      uint32_t nr_accesses_cpu;
+
+      /* Number of GPU accesses post CPU access */
+      uint32_t nr_accesses_gpu;
+
+      /* Number of roundtrips, bumped at demotion */
+      uint16_t nr_roundtrips;
+
+      /* Whether the resource uses an adaptive layout strategy */
+      bool enable;
+   } adaptive_layout;
+
    /* CRC state */
    struct pan_crc_state crc_state;
+
+   /* Whether the resource is ready to be AFBC packed */
+   bool should_pack_afbc;
 
    /* AFBC-P state */
    struct pan_afbcp *afbcp;
@@ -186,22 +198,24 @@ void
 panfrost_resource_restore_format(struct panfrost_resource *rsrc,
                                  const struct panfrost_resource *saved);
 
-bool panfrost_should_pack_afbc(struct panfrost_device *dev,
-                               const struct panfrost_resource *rsrc);
+void pan_resource_afbcp_restart(struct panfrost_resource *rsrc);
 
-void pan_resource_afbcp_update(struct panfrost_context *ctx,
-                               struct panfrost_resource *rsrc,
-                               bool write);
-
-/* Update the resource on each read or write access. */
-static inline void
-pan_resource_update_access(struct panfrost_context *ctx,
-                           struct panfrost_resource *rsrc,
-                           bool write)
+static inline bool
+pan_resource_needs_update(const struct panfrost_resource *rsrc)
 {
-   /* Currently only used to pack AFBC resources. */
-   if (rsrc->afbcp)
-      pan_resource_afbcp_update(ctx, rsrc, write);
+   return rsrc->adaptive_layout.enable || rsrc->should_pack_afbc;
+}
+
+void pan_resource_update(struct panfrost_context *ctx,
+                         struct panfrost_resource *rsrc, bool write);
+
+/* Discard the progressive resource update in progress. This must not queue
+ * jobs nor flush batches. */
+static inline void
+pan_resource_invalidate_updates(struct panfrost_resource *rsrc)
+{
+   if (rsrc->should_pack_afbc)
+      pan_resource_afbcp_restart(rsrc);
 }
 
 void pan_resource_modifier_convert(struct panfrost_context *ctx,
@@ -212,6 +226,9 @@ void pan_resource_modifier_legalize(struct panfrost_context *ctx,
                                     struct panfrost_resource *rsrc,
                                     enum pipe_format format, bool write,
                                     bool discard);
+void pan_resource_modifier_adapt(struct panfrost_context *ctx,
+                                 struct panfrost_resource *rsrc,
+                                 bool promote, bool convert);
 
 void pan_dump_resource(struct panfrost_context *ctx,
                        struct panfrost_resource *rsc);
@@ -219,5 +236,28 @@ void pan_dump_resource(struct panfrost_context *ctx,
 bool panfrost_resource_wait(struct panfrost_resource *rsrc,
                             struct panfrost_context *ctx, int64_t timeout_ns,
                             bool wait_readers);
+
+static inline bool
+panfrost_resource_should_promote(struct panfrost_resource *rsrc)
+{
+   /* Logic is the adaptive texture is created linear so that the likely CPU
+    * write coming next is a simple copy. It's then promoted to the best
+    * layout as soon as a batch accessing the texture (read or write) is
+    * submitted. Every subsequent layout promotions are triggered after the
+    * texture reaches 256 batch accesses without any CPU accesses.
+    */
+   return rsrc->adaptive_layout.nr_accesses_gpu >=
+          (!rsrc->adaptive_layout.nr_roundtrips ? 1 : 256);
+}
+
+static inline bool
+panfrost_resource_should_demote(struct panfrost_resource *rsrc)
+{
+   /* Logic is the adaptive texture is demoted after 2, 4, 8 or 16 CPU
+    * accesses depending on the number of roundtrips.
+    */
+   return rsrc->adaptive_layout.nr_accesses_cpu >=
+          MIN2(2u << rsrc->adaptive_layout.nr_roundtrips, 16u);
+}
 
 #endif /* PAN_RESOURCE_H */

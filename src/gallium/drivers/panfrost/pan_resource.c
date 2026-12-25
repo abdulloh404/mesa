@@ -145,9 +145,10 @@ adjust_mtk_tiled_props(struct panfrost_resource *rsc,
    return true;
 }
 
-static void
+void
 pan_resource_afbcp_restart(struct panfrost_resource *prsrc)
 {
+   assert(prsrc->should_pack_afbc);
    assert(prsrc->base.array_size == 1);
 
    if (!prsrc->afbcp) {
@@ -172,6 +173,8 @@ pan_resource_afbcp_restart(struct panfrost_resource *prsrc)
 static void
 pan_resource_afbcp_stop(struct panfrost_resource *prsrc)
 {
+   prsrc->should_pack_afbc = false;
+
    if (!prsrc->afbcp)
       return;
 
@@ -552,10 +555,6 @@ panfrost_should_afbc(struct panfrost_device *dev,
    if (!dev->has_afbc)
       return false;
 
-   /* AFBC<-->staging is expensive */
-   if (pres->base.usage == PIPE_USAGE_STREAM)
-      return false;
-
    /* If constant (non-data-dependent) format is requested, don't AFBC: */
    if (pres->base.bind & PIPE_BIND_CONST_BW)
       return false;
@@ -641,8 +640,8 @@ panfrost_should_tile_afbc(const struct panfrost_screen *screen,
           pres->base.width0 >= 128 && pres->base.height0 >= 128;
 }
 
-bool
-panfrost_should_pack_afbc(struct panfrost_device *dev,
+static bool
+panfrost_should_pack_afbc(const struct panfrost_screen *screen,
                           const struct panfrost_resource *prsrc)
 {
    const unsigned valid_binding = PIPE_BIND_DEPTH_STENCIL |
@@ -652,7 +651,8 @@ panfrost_should_pack_afbc(struct panfrost_device *dev,
    BITSET_WORD mask = BITSET_MASK(prsrc->base.last_level + 1);
    const bool mipmap_chain_valid = BITSET_EQUAL(prsrc->valid.data, &mask);
 
-   return pan_afbc_can_pack(prsrc->base.format) && panfrost_is_2d(prsrc) &&
+   return screen->force_afbc_packing &&
+          pan_afbc_can_pack(prsrc->base.format) && panfrost_is_2d(prsrc) &&
           drm_is_afbc(prsrc->modifier) &&
           (prsrc->modifier & AFBC_FORMAT_MOD_SPARSE) &&
           !(prsrc->modifier & AFBC_FORMAT_MOD_SPLIT) &&
@@ -679,10 +679,8 @@ panfrost_should_tile(struct panfrost_device *dev,
    if (MIN2(pres->base.width0, pres->base.height0) < 2)
       return false;
 
-   bool can_tile = (pres->base.target != PIPE_BUFFER) &&
-                   ((pres->base.bind & ~valid_binding) == 0);
-
-   return can_tile && (pres->base.usage != PIPE_USAGE_STREAM);
+   return (pres->base.target != PIPE_BUFFER) &&
+          ((pres->base.bind & ~valid_binding) == 0);
 }
 
 static bool
@@ -698,10 +696,6 @@ panfrost_should_afrc(struct panfrost_device *dev,
 
    /* AFRC support is optional */
    if (!dev->has_afrc)
-      return false;
-
-   /* AFRC<-->staging is expensive */
-   if (pres->base.usage == PIPE_USAGE_STREAM)
       return false;
 
    /* Only a small selection of formats are AFRC'able */
@@ -729,6 +723,33 @@ panfrost_should_afrc(struct panfrost_device *dev,
    return true;
 }
 
+static bool
+panfrost_should_adapt_layout(struct pipe_screen *pscreen,
+                             const struct panfrost_resource *pres)
+{
+   enum pipe_format fmt = pres->base.format;
+
+   /* Adaptive layout is only enabled for non-mipmapped 2D textures because
+    * the common use case is 2D atlases frequently updated from the CPU and
+    * the conversion cost for mipmapped and 3D textures is bigger.
+    */
+   if (!(pres->base.bind & PIPE_BIND_SAMPLER_VIEW) || !panfrost_is_2d(pres) ||
+       pres->base.last_level != 0 || pres->base.nr_samples > 1 ||
+       (pan_device(pscreen)->debug & PAN_DBG_NO_ADAPTIVE))
+      return false;
+
+   /* Layouts are converted with a blit, which the format must allow as a
+    * destination: compressed formats and the formats which can't be
+    * rendered to are left out. */
+   unsigned bind = util_format_is_depth_or_stencil(fmt)
+                      ? PIPE_BIND_DEPTH_STENCIL
+                      : PIPE_BIND_RENDER_TARGET;
+
+   return pscreen->is_format_supported(pscreen, fmt, pres->base.target,
+                                       pres->base.nr_samples,
+                                       pres->base.nr_storage_samples, bind);
+}
+
 static uint64_t
 panfrost_best_modifier(struct pipe_screen *pscreen,
                        const struct panfrost_resource *pres,
@@ -736,10 +757,6 @@ panfrost_best_modifier(struct pipe_screen *pscreen,
 {
    struct panfrost_screen *screen = pan_screen(pscreen);
    struct panfrost_device *dev = pan_device(pscreen);
-
-   /* Force linear textures when debugging tiling/compression */
-   if (unlikely(dev->debug & PAN_DBG_LINEAR))
-      return DRM_FORMAT_MOD_LINEAR;
 
    int afrc_rate = screen->force_afrc_rate;
    if (afrc_rate < 0)
@@ -811,16 +828,32 @@ panfrost_resource_try_setup(struct pipe_screen *screen,
                             enum pipe_format fmt, unsigned plane_idx)
 {
    struct panfrost_device *dev = pan_device(screen);
-   uint64_t chosen_mod = modifier != DRM_FORMAT_MOD_INVALID
-                            ? modifier
-                            : panfrost_best_modifier(screen, pres, fmt);
    enum mali_texture_dimension dim =
       panfrost_translate_texture_dimension(pres->base.target);
 
-   /* We can only switch tiled->linear if the resource isn't already
-    * linear and if we control the modifier */
-   pres->modifier_constant = !(chosen_mod != DRM_FORMAT_MOD_LINEAR &&
-                               modifier == DRM_FORMAT_MOD_INVALID);
+   if (modifier != DRM_FORMAT_MOD_INVALID) {
+      /* User provided modifier. */
+      pres->modifier = modifier;
+      pres->modifier_constant = true;
+   } else if (pres->base.bind & PIPE_BIND_LINEAR ||
+              pres->base.usage == PIPE_USAGE_STREAM ||
+              pres->base.usage == PIPE_USAGE_STAGING ||
+              dev->debug & PAN_DBG_LINEAR) {
+      /* Linear layout. */
+      pres->modifier = DRM_FORMAT_MOD_LINEAR;
+      pres->modifier_constant = true;
+   } else if (panfrost_should_adapt_layout(screen, pres)) {
+      /* Adaptive layout. */
+      pres->modifier = DRM_FORMAT_MOD_LINEAR;
+      pres->modifier_constant = false;
+      pres->adaptive_layout.enable = true;
+      pres->adaptive_layout.best_modifier =
+         panfrost_best_modifier(screen, pres, fmt);
+   } else {
+      /* Best layout. */
+      pres->modifier = panfrost_best_modifier(screen, pres, fmt);
+      pres->modifier_constant = false;
+   }
 
    /* Z32_S8X24 variants are actually stored in 2 planes (one per
     * component), we have to adjust the format on the first plane.
@@ -828,17 +861,15 @@ panfrost_resource_try_setup(struct pipe_screen *screen,
    unsigned arch = pan_arch(dev->kmod.dev->props.gpu_id);
    if (fmt == PIPE_FORMAT_Z32_FLOAT_S8X24_UINT)
       fmt = PIPE_FORMAT_Z32_FLOAT;
-   else if (drm_is_afbc(chosen_mod) && fmt == PIPE_FORMAT_Z24X8_UNORM &&
+   else if (drm_is_afbc(pres->modifier) && fmt == PIPE_FORMAT_Z24X8_UNORM &&
             arch >= 9)
       fmt = PIPE_FORMAT_Z24_UNORM_PACKED;
-
-   pres->modifier = chosen_mod;
 
    bool h_subsamp = util_format_get_plane_width(fmt, plane_idx, 2) == 1;
    bool v_subsamp = util_format_get_plane_height(fmt, plane_idx, 2) == 1;
    struct pan_image_props iprops = {
-      .modifier = panfrost_is_emulated_mod(chosen_mod) ? DRM_FORMAT_MOD_LINEAR
-                                                       : chosen_mod,
+      .modifier = panfrost_is_emulated_mod(pres->modifier) ?
+         DRM_FORMAT_MOD_LINEAR : pres->modifier,
       .format = fmt,
       .dim = dim,
       .extent_px = {
@@ -858,7 +889,7 @@ panfrost_resource_try_setup(struct pipe_screen *screen,
 
    /* Update the compression rate with the correct value as we
     * want the real bitrate and not DEFAULT */
-   pres->base.compression_rate = pan_afrc_get_rate(fmt, chosen_mod);
+   pres->base.compression_rate = pan_afrc_get_rate(fmt, pres->modifier);
 
    return panfrost_resource_init_image(screen, pres, &iprops, plane_idx, NULL);
 }
@@ -1036,19 +1067,15 @@ panfrost_resource_create_with_modifier(struct pipe_screen *screen,
 
    util_range_init(&so->valid_buffer_range);
 
-   if (template->bind & PAN_BIND_SHARED_MASK) {
-      /* For compatibility with older consumers that may not be
-       * modifiers aware, treat INVALID as LINEAR for shared
-       * resources.
-       */
-      if (modifier == DRM_FORMAT_MOD_INVALID)
-         modifier = DRM_FORMAT_MOD_LINEAR;
-
-      /* At any rate, we can't change the modifier later for shared
-       * resources, since we have no way to propagate the modifier
-       * change.
-       */
-      so->modifier_constant = true;
+   /* For compatibility with older consumers that may not be modifiers aware,
+    * treat INVALID as LINEAR for shared resources. There's no way to propagate
+    * a modifier change for a shared resource so this also makes all shared
+    * resources constant because the constant flag is defined at resource setup
+    * based on modifier validity.
+    */
+   if (template->bind & PAN_BIND_SHARED_MASK &&
+       modifier == DRM_FORMAT_MOD_INVALID) {
+      modifier = DRM_FORMAT_MOD_LINEAR;
    }
 
    panfrost_resource_setup(screen, so, modifier, template->format, plane_idx);
@@ -1288,7 +1315,7 @@ pan_alloc_staging(struct panfrost_context *ctx, struct panfrost_resource *rsc,
       tmpl.depth0 = box->depth;
    }
    tmpl.last_level = 0;
-   tmpl.bind |= PIPE_BIND_LINEAR;
+   tmpl.usage = PIPE_USAGE_STAGING;
    tmpl.bind &= ~PAN_BIND_SHARED_MASK;
    tmpl.compression_rate = PIPE_COMPRESSION_FIXED_RATE_NONE;
 
@@ -1798,10 +1825,10 @@ pan_resource_modifier_convert(struct panfrost_context *ctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_RESOURCE);
 
-   bool need_shadow = rsrc->modifier_constant;
-
+   assert(rsrc->modifier != modifier);
    assert(!rsrc->modifier_constant || copy_resource);
 
+   bool need_shadow = rsrc->modifier_constant;
    struct pipe_resource templates[MAX_IMAGE_PLANES] = {0};
    unsigned plane_count;
 
@@ -1904,7 +1931,6 @@ pan_resource_modifier_convert(struct panfrost_context *ctx,
 /* Validate that an AFBC/AFRC resource may be used as a particular format. If it
  * may not, decompress it on the fly. Failure to do so can produce wrong results
  * or invalid data faults when sampling or rendering to AFBC */
-
 void
 pan_resource_modifier_legalize(struct panfrost_context *ctx,
                                struct panfrost_resource *rsrc,
@@ -1916,6 +1942,9 @@ pan_resource_modifier_legalize(struct panfrost_context *ctx,
    enum pipe_format new_format = format;
    bool compatible = true;
    uint64_t dest_modifier = DRM_FORMAT_MOD_ARM_16X16_BLOCK_U_INTERLEAVED;
+
+   /* Note that the conversion to u-interleaved tiling is permanent when
+    * adaptive layout isn't enabled. */
 
    if (drm_is_afbc(rsrc->modifier)) {
       compatible = (pan_afbc_format(dev->arch, old_format, 0) ==
@@ -1945,46 +1974,55 @@ pan_resource_modifier_legalize(struct panfrost_context *ctx,
    /* Can't write to AFBC-P resources */
    if (write && drm_is_afbc(rsrc->modifier) &&
        (rsrc->modifier & AFBC_FORMAT_MOD_SPARSE) == 0) {
-      pan_resource_modifier_convert(
-         ctx, rsrc, rsrc->modifier | AFBC_FORMAT_MOD_SPARSE, !discard,
-         "Legalizing resource to allow writing");
+      uint64_t modifier = rsrc->modifier | AFBC_FORMAT_MOD_SPARSE;
+      util_debug_message(&ctx->base.debug, PERF_INFO,
+                         "AFBC-P demotion: rsrc=%p, sz=%ux%u, mod=0x%"PRIx64", fmt=%s",
+                         rsrc, rsrc->base.width0, rsrc->base.height0,
+                         modifier, util_format_short_name(rsrc->base.format));
+      pan_resource_modifier_convert(ctx, rsrc, modifier, !discard,
+                                    "AFBC-P demotion");
    }
 }
 
-static bool
-panfrost_should_linear_convert(struct panfrost_context *ctx,
-                               struct panfrost_resource *prsrc,
-                               struct pipe_transfer *transfer)
+void
+pan_resource_modifier_adapt(struct panfrost_context *ctx,
+                            struct panfrost_resource *prsrc,
+                            bool promote, bool convert)
 {
-   if (prsrc->modifier_constant)
-      return false;
+   const char *str;
+   uint64_t mod;
 
-   /* Overwriting the entire resource indicates streaming, for which
-    * linear layout is most efficient due to the lack of expensive
-    * conversion.
-    *
-    * For now we just switch to linear after a number of complete
-    * overwrites to keep things simple, but we could do better.
-    *
-    * This mechanism is only implemented for 2D resources. This suffices
-    * for video players, its intended use case.
-    */
+   assert(prsrc->adaptive_layout.enable);
 
-   bool entire_overwrite = panfrost_is_2d(prsrc) &&
-                           prsrc->base.last_level == 0 &&
-                           transfer->box.width == prsrc->base.width0 &&
-                           transfer->box.height == prsrc->base.height0 &&
-                           transfer->box.x == 0 && transfer->box.y == 0;
-
-   if (entire_overwrite)
-      ++prsrc->modifier_updates;
-
-   if (prsrc->modifier_updates >= LAYOUT_CONVERT_THRESHOLD) {
-      perf_debug(ctx, "Transitioning to linear due to streaming usage");
-      return true;
+   if (promote) {
+      str = "Adaptive layout promotion";
+      mod = prsrc->adaptive_layout.best_modifier;
    } else {
-      return false;
+      str = "Adaptive layout demotion";
+      mod = DRM_FORMAT_MOD_LINEAR;
+      prsrc->adaptive_layout.nr_roundtrips++;
    }
+
+   if (prsrc->modifier != mod)
+      util_debug_message(&ctx->base.debug, PERF_INFO,
+                         "%s: rsrc=%p, roundtrips=%u, sz=%ux%u, mod=0x%"PRIx64", fmt=%s",
+                         str, prsrc, prsrc->adaptive_layout.nr_roundtrips,
+                         prsrc->base.width0, prsrc->base.height0, mod,
+                         util_format_short_name(prsrc->base.format));
+
+   if (convert) {
+      /* Conversions only happen from pan_resource_update(), where the
+       * batches they queue don't count as accesses. */
+      assert(ctx->updating_resources);
+      pan_resource_modifier_convert(ctx, prsrc, mod, true, str);
+
+      if (promote)
+         prsrc->should_pack_afbc =
+            panfrost_should_pack_afbc(pan_screen(ctx->base.screen), prsrc);
+   }
+
+   prsrc->adaptive_layout.nr_accesses_cpu = 0;
+   prsrc->adaptive_layout.nr_accesses_gpu = 0;
 }
 
 /* Queue a CS modifier conversion job to calculate and store the payload sizes
@@ -1996,12 +2034,11 @@ pan_resource_afbcp_get_payload_sizes(struct panfrost_context *ctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_RESOURCE);
 
-   afbcp_debug(ctx,
-               "AFBC-P prsrc=%p: Get payload sizes (reads=%u bo_size=%zu, gpu=%s)",
-               prsrc, prsrc->afbcp->nr_consecutive_reads,
-               panfrost_bo_size(prsrc->bo),
-               pan_screen(ctx->base.screen)->afbcp_gpu_payload_sizes ?
-               "true" : "false");
+   mesa_logd("AFBC-P prsrc=%p: Get payload sizes (reads=%u bo_size=%zu, gpu=%s)",
+             prsrc, prsrc->afbcp->nr_consecutive_reads,
+             panfrost_bo_size(prsrc->bo),
+             pan_screen(ctx->base.screen)->afbcp_gpu_payload_sizes ?
+             "true" : "false");
 
    struct panfrost_screen *screen = pan_screen(ctx->base.screen);
    struct panfrost_device *dev = pan_device(ctx->base.screen);
@@ -2040,14 +2077,11 @@ pan_resource_afbcp_get_payload_sizes(struct panfrost_context *ctx,
       return false;
    }
 
-   prsrc->afbcp->skip_access_updates = true;
-
    for (unsigned level = 0; level <= last_level; ++level)
       screen->vtbl.afbc_size(batch, prsrc, prsrc->afbcp->layout_bo,
                              prsrc->afbcp->layout_offsets[level], level);
 
    panfrost_flush_batch(batch, "AFBC-P payload sizes compute job");
-   prsrc->afbcp->skip_access_updates = false;
 
    return true;
 }
@@ -2104,10 +2138,9 @@ pan_resource_afbcp_get_payload_offsets(struct panfrost_context *ctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_RESOURCE);
 
-   afbcp_debug(ctx,
-               "AFBC-P prsrc=%p: Get payload offsets (reads=%u bo_size=%zu)",
-               prsrc, prsrc->afbcp->nr_consecutive_reads,
-               panfrost_bo_size(prsrc->bo));
+   mesa_logd("AFBC-P prsrc=%p: Get payload offsets (reads=%u bo_size=%zu)",
+             prsrc, prsrc->afbcp->nr_consecutive_reads,
+             panfrost_bo_size(prsrc->bo));
 
    struct panfrost_device *dev = pan_device(ctx->base.screen);
    uint64_t modifier = prsrc->modifier;
@@ -2161,9 +2194,9 @@ pan_resource_afbcp_pack(struct panfrost_context *ctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_RESOURCE);
 
-   afbcp_debug(ctx, "AFBC-P prsrc=%p: Pack (reads=%u bo_size=%zu ratio=%.2f)",
-               prsrc, prsrc->afbcp->nr_consecutive_reads,
-               panfrost_bo_size(prsrc->bo), prsrc->afbcp->ratio);
+   mesa_logd("AFBC-P prsrc=%p: Pack (reads=%u bo_size=%zu ratio=%.2f)", prsrc,
+             prsrc->afbcp->nr_consecutive_reads, panfrost_bo_size(prsrc->bo),
+             prsrc->afbcp->ratio);
 
    struct panfrost_screen *screen = pan_screen(ctx->base.screen);
    struct panfrost_device *dev = pan_device(ctx->base.screen);
@@ -2195,8 +2228,6 @@ pan_resource_afbcp_pack(struct panfrost_context *ctx,
       return false;
    }
 
-   prsrc->afbcp->skip_access_updates = true;
-
    for (unsigned level = 0; level <= last_level; ++level)
       screen->vtbl.afbc_pack(batch, prsrc, prsrc->afbcp->packed_bo,
                              &prsrc->afbcp->plane.layout.slices[level],
@@ -2204,7 +2235,6 @@ pan_resource_afbcp_pack(struct panfrost_context *ctx,
                              prsrc->afbcp->layout_offsets[level], level);
 
    panfrost_flush_batch(batch, "AFBC-P packing compute job");
-   prsrc->afbcp->skip_access_updates = false;
 
    return true;
 }
@@ -2216,13 +2246,18 @@ pan_resource_afbcp_commit(struct panfrost_context *ctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_RESOURCE);
 
-   afbcp_debug(ctx,
-               "AFBC-P prsrc=%p: Commit (reads=%u bo_size=%zu ratio=%.2f)",
-               prsrc, prsrc->afbcp->nr_consecutive_reads,
-               panfrost_bo_size(prsrc->bo), prsrc->afbcp->ratio);
-
    uint64_t modifier = prsrc->modifier & ~AFBC_FORMAT_MOD_SPARSE;
    assert(!panfrost_is_emulated_mod(modifier));
+
+   mesa_logd("AFBC-P prsrc=%p: Commit (reads=%u bo_size=%zu ratio=%.2f)",
+             prsrc, prsrc->afbcp->nr_consecutive_reads,
+             panfrost_bo_size(prsrc->bo), prsrc->afbcp->ratio);
+   util_debug_message(&ctx->base.debug, PERF_INFO,
+                      "AFBC-P promotion: rsrc=%p, sz=%ux%u, mod=0x%"PRIx64", fmt=%s, ratio=%.2f",
+                      prsrc, prsrc->base.width0, prsrc->base.height0,
+                      modifier, util_format_short_name(prsrc->base.format),
+                      prsrc->afbcp->ratio);
+
    prsrc->image.props.modifier = modifier;
    prsrc->modifier = modifier;
 
@@ -2248,20 +2283,14 @@ pan_resource_afbcp_commit(struct panfrost_context *ctx,
 }
 
 /* Progressively pack AFBC resources. */
-void
+static void
 pan_resource_afbcp_update(struct panfrost_context *ctx,
-                          struct panfrost_resource *prsrc,
-                          bool write)
+                          struct panfrost_resource *prsrc)
 {
    struct panfrost_screen *screen = pan_screen(ctx->base.screen);
 
-   if (prsrc->afbcp->skip_access_updates)
-      return;
-
-   if (write) {
+   if (!prsrc->afbcp)
       pan_resource_afbcp_restart(prsrc);
-      return;
-   }
 
    if (++prsrc->afbcp->nr_consecutive_reads < screen->afbcp_reads_threshold)
       return;
@@ -2315,6 +2344,41 @@ pan_resource_afbcp_update(struct panfrost_context *ctx,
    pan_resource_afbcp_stop(prsrc);
 }
 
+/* Update a resource accessed by a submitted batch, see
+ * panfrost_update_resources(). */
+void
+pan_resource_update(struct panfrost_context *ctx,
+                    struct panfrost_resource *prsrc, bool write)
+{
+   if (prsrc->adaptive_layout.enable) {
+      prsrc->adaptive_layout.nr_accesses_gpu++;
+
+      if (prsrc->modifier != prsrc->adaptive_layout.best_modifier &&
+          !drm_is_afbcp(prsrc->modifier) &&
+          panfrost_resource_should_promote(prsrc)) {
+         pan_resource_modifier_adapt(ctx, prsrc, true, true);
+      } else if (prsrc->modifier != DRM_FORMAT_MOD_LINEAR &&
+                 panfrost_resource_should_demote(prsrc)) {
+         pan_resource_modifier_adapt(ctx, prsrc, false, true);
+      }
+   }
+
+   /* Resources with an adaptive layout can be AFBC packed so the adaptive
+    * layout update is done before the packing update because it can
+    * potentially unset should_pack_afbc. */
+   if (prsrc->should_pack_afbc && !write)
+      pan_resource_afbcp_update(ctx, prsrc);
+}
+
+static bool
+panfrost_resource_is_fully_covered(struct panfrost_resource *prsrc,
+                                   struct pipe_transfer *transfer)
+{
+   return transfer->box.width == prsrc->base.width0 &&
+          transfer->box.height == prsrc->base.height0 &&
+          transfer->box.x == 0 && transfer->box.y == 0;
+}
+
 static void
 panfrost_ptr_unmap(struct pipe_context *pctx, struct pipe_transfer *transfer)
 {
@@ -2332,88 +2396,103 @@ panfrost_ptr_unmap(struct pipe_context *pctx, struct pipe_transfer *transfer)
    if (transfer->usage & PIPE_MAP_WRITE)
       pan_crc_state_invalidate(&prsrc->crc_state);
 
+   if (prsrc->adaptive_layout.enable) {
+      prsrc->adaptive_layout.nr_accesses_cpu++;
+      prsrc->adaptive_layout.nr_accesses_gpu = 0;
+   }
+
    /* AFBC/AFRC will use a staging resource. `initialized` will be set when
     * the fragment job is created; this is deferred to prevent useless surface
     * reloads that can cascade into DATA_INVALID_FAULTs due to reading
     * malformed AFBC/AFRC data if uninitialized */
 
    if (trans->staging.rsrc) {
-      if (transfer->usage & PIPE_MAP_WRITE) {
-         if (panfrost_should_linear_convert(ctx, prsrc, transfer)) {
+      if (prsrc->adaptive_layout.enable &&
+          prsrc->modifier != DRM_FORMAT_MOD_LINEAR &&
+          panfrost_resource_is_fully_covered(prsrc, transfer)) {
+         /* Demote to linear on read and write accesses whenever a valid
+          * staging texture is available (full coverage). Logic here is that
+          * it's quite likely that another CPU mapping will happen after this
+          * one and that it's therefore preferable to keep it linear for a
+          * while. */
+         pan_resource_modifier_adapt(ctx, prsrc, false, false);
 
-            if (prsrc->owns_label) {
-               char *old_label = (char *)panfrost_bo_replace_label(prsrc->bo, "Discarded ptr-unmap BO", false);
-               free(old_label);
-            }
-            panfrost_bo_unreference(prsrc->bo);
-            pan_resource_afbcp_stop(prsrc);
-
-            panfrost_resource_setup(screen, prsrc, DRM_FORMAT_MOD_LINEAR,
-                                    prsrc->base.format, 0);
-
-            prsrc->bo = pan_resource(trans->staging.rsrc)->bo;
-            prsrc->plane.base = prsrc->bo->ptr.gpu;
-            panfrost_bo_reference(prsrc->bo);
-            pan_crc_state_set_ptr(&prsrc->crc_state, &prsrc->bo->ptr);
-
-            prsrc->owns_label = pan_resource(trans->staging.rsrc)->owns_label;
-            pan_resource(trans->staging.rsrc)->owns_label = false;
-         } else {
-            bool discard = panfrost_can_discard(&prsrc->base, &transfer->box,
-                                                transfer->usage);
-            pan_resource_modifier_legalize(ctx, prsrc,
-                                           prsrc->image.props.format, true,
-                                           discard);
-            pan_blit_from_staging(pctx, trans);
-            panfrost_flush_batches_accessing_rsrc(
-               ctx, pan_resource(trans->staging.rsrc),
-               "AFBC write staging blit");
-
-            if (pan_screen(pctx->screen)->force_afbc_packing) {
-               if (panfrost_should_pack_afbc(dev, prsrc))
-                  pan_resource_afbcp_restart(prsrc);
-            }
+         if (prsrc->owns_label) {
+            char *old_label = (char *)panfrost_bo_replace_label(prsrc->bo, "Discarded ptr-unmap BO", false);
+            free(old_label);
          }
+         panfrost_bo_unreference(prsrc->bo);
+         pan_resource_afbcp_stop(prsrc);
+
+         panfrost_resource_setup(screen, prsrc, DRM_FORMAT_MOD_LINEAR,
+                                 prsrc->base.format, 0);
+         prsrc->modifier_constant = false;
+
+         prsrc->bo = pan_resource(trans->staging.rsrc)->bo;
+         prsrc->plane.base = prsrc->bo->ptr.gpu;
+         panfrost_bo_reference(prsrc->bo);
+         pan_crc_state_set_ptr(&prsrc->crc_state, &prsrc->bo->ptr);
+
+         prsrc->owns_label = pan_resource(trans->staging.rsrc)->owns_label;
+         pan_resource(trans->staging.rsrc)->owns_label = false;
+      } else if (transfer->usage & PIPE_MAP_WRITE) {
+         bool discard = panfrost_can_discard(&prsrc->base, &transfer->box,
+                                             transfer->usage);
+         pan_resource_modifier_legalize(ctx, prsrc, prsrc->image.props.format,
+                                        true, discard);
+         pan_blit_from_staging(pctx, trans);
+         panfrost_flush_batches_accessing_rsrc(
+            ctx, pan_resource(trans->staging.rsrc),
+            "AFBC write staging blit");
+
+         prsrc->should_pack_afbc =
+            panfrost_should_pack_afbc(pan_screen(screen), prsrc);
       }
 
       pipe_resource_reference(&trans->staging.rsrc, NULL);
    }
 
    /* Tiling will occur in software from a staging cpu buffer */
+
    if (trans->map) {
       struct panfrost_bo *bo = prsrc->bo;
 
-      if (transfer->usage & PIPE_MAP_WRITE) {
+      if (transfer->usage & PIPE_MAP_WRITE)
          BITSET_SET(prsrc->valid.data, transfer->level);
 
-         if (prsrc->modifier ==
-             DRM_FORMAT_MOD_ARM_16X16_BLOCK_U_INTERLEAVED) {
-            if (panfrost_should_linear_convert(ctx, prsrc, transfer)) {
-               pan_resource_afbcp_stop(prsrc);
-               panfrost_resource_setup(screen, prsrc, DRM_FORMAT_MOD_LINEAR,
-                                       prsrc->image.props.format, 0);
+      if (prsrc->modifier == DRM_FORMAT_MOD_ARM_16X16_BLOCK_U_INTERLEAVED) {
+         if (prsrc->adaptive_layout.enable &&
+             panfrost_resource_is_fully_covered(prsrc, transfer)) {
+            /* Demote to linear on read and write accesses. Same logic as for
+             * AFBC/AFRC staging resource handling above. */
+            pan_resource_modifier_adapt(ctx, prsrc, false, false);
 
-               if (prsrc->plane.layout.data_size_B > panfrost_bo_size(bo)) {
-                  uint32_t flags = bo->flags & ~PAN_BO_DELAY_MMAP;
-                  struct panfrost_bo *newbo = panfrost_bo_create(
-                     dev, prsrc->plane.layout.data_size_B, flags, bo->label);
+            panfrost_resource_setup(screen, prsrc, DRM_FORMAT_MOD_LINEAR,
+                                    prsrc->image.props.format, 0);
+            prsrc->modifier_constant = false;
 
-                  assert(newbo);
-                  panfrost_bo_unreference(prsrc->bo);
-                  prsrc->bo = newbo;
-                  prsrc->plane.base = newbo->ptr.gpu;
-                  bo = newbo;
-               }
+            /* XXX This should ideally be done at map() time so that the copy
+             * below can be removed. */
+            if (prsrc->plane.layout.data_size_B > panfrost_bo_size(bo)) {
+               uint32_t flags = bo->flags & ~PAN_BO_DELAY_MMAP;
+               struct panfrost_bo *newbo = panfrost_bo_create(
+                  dev, prsrc->plane.layout.data_size_B, flags, bo->label);
 
-               util_copy_rect(
-                  bo->ptr.cpu + prsrc->plane.layout.slices[0].offset_B,
-                  prsrc->base.format,
-                  prsrc->plane.layout.slices[0].tiled_or_linear.row_stride_B, 0,
-                  0, transfer->box.width, transfer->box.height, trans->map,
-                  transfer->stride, 0, 0);
-            } else {
-               panfrost_store_tiled_images(trans, prsrc);
+               assert(newbo);
+               panfrost_bo_unreference(prsrc->bo);
+               prsrc->bo = newbo;
+               prsrc->plane.base = newbo->ptr.gpu;
+               bo = newbo;
             }
+
+            util_copy_rect(
+               bo->ptr.cpu + prsrc->plane.layout.slices[0].offset_B,
+               prsrc->base.format,
+               prsrc->plane.layout.slices[0].tiled_or_linear.row_stride_B, 0,
+               0, transfer->box.width, transfer->box.height, trans->map,
+               transfer->stride, 0, 0);
+         } else if (transfer->usage & PIPE_MAP_WRITE) {
+            panfrost_store_tiled_images(trans, prsrc);
          }
       }
    }

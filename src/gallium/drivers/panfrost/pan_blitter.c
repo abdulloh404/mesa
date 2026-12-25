@@ -149,7 +149,8 @@ panfrost_blitter_save(struct panfrost_context *ctx,
                                    ctx->uncompiled[MESA_SHADER_VERTEX]);
    util_blitter_save_rasterizer(blitter, ctx->rasterizer);
    util_blitter_save_viewport(blitter, &ctx->pipe_viewport);
-   util_blitter_save_so_targets(blitter, 0, NULL, 0);
+   util_blitter_save_so_targets(blitter, ctx->streamout.num_targets,
+                                ctx->streamout.targets, MESA_PRIM_UNKNOWN);
 
    if (states & PAN_SAVE_FRAGMENT_STATE) {
       if (states & PAN_SAVE_FRAGMENT_CONSTANT)
