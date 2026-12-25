@@ -4040,13 +4040,52 @@ visit_store_reg(struct lp_build_nir_soa_context *bld,
       return;
    }
 
+   /* For a register that nir_convert_from_ssa marked non-divergent, a
+    * non-divergent value is the same in every lane.  Store it to every lane's
+    * slot as long as any lane is active, rather than blending with the old
+    * contents of the inactive lanes' slots.
+    *
+    * Blending leaves stale (typically uninitialized, zero) data in the slots
+    * of lanes outside the current mask.  If the mask later becomes empty --
+    * e.g. the remainder of a loop body after every lane broke out, which
+    * gallivm still executes -- a uniform consumer extracts lane 0 (see
+    * first_active_invocation()) and dereferences that stale value.
+    *
+    * When the mask is empty all lanes are inactive and the register must
+    * keep its previous contents, so that the lane 0 value used by later
+    * uniform reads is still the one from the last time any lane was active.
+    */
+   bool uniform_reg = !nir_intrinsic_divergent(decl) &&
+                      !nir_src_is_divergent(&instr->src[0]);
+
+   LLVMValueRef uniform_mask = NULL;
+   if (uniform_reg && bld->exec_mask.has_mask) {
+      LLVMValueRef exec_mask = bld->exec_mask.exec_mask;
+      LLVMValueRef nonzero = LLVMBuildICmp(builder, LLVMIntNE, exec_mask,
+                                           bld->uint_bld.zero, "");
+      LLVMValueRef bitmask = LLVMBuildBitCast(builder, nonzero,
+                                              LLVMIntTypeInContext(gallivm->context, bld->uint_bld.type.length), "");
+      LLVMValueRef zext = LLVMBuildZExt(builder, bitmask, bld->int_bld.elem_type, "");
+      LLVMValueRef any_active = LLVMBuildICmp(builder, LLVMIntNE, zext,
+                                              lp_build_const_int32(gallivm, 0), "");
+      LLVMValueRef any_active_i32 = LLVMBuildSExt(builder, any_active, bld->int_bld.elem_type, "");
+      uniform_mask = lp_build_broadcast_scalar(&bld->int_bld, any_active_i32);
+      if (reg_bld->type.width < 32)
+         uniform_mask = LLVMBuildTrunc(builder, uniform_mask, reg_bld->vec_type, "");
+   }
+
    for (unsigned i = 0; i < nc; i++) {
       if (!(writemask & (1 << i)))
          continue;
       tmp_values[i] = LLVMBuildBitCast(builder, tmp_values[i], reg_bld->vec_type, "");
-      lp_exec_mask_store(&bld->exec_mask, reg_bld, tmp_values[i],
-                         reg_chan_pointer(bld, reg_bld, decl, reg_storage,
-                                          base, i));
+      LLVMValueRef chan_ptr = reg_chan_pointer(bld, reg_bld, decl, reg_storage, base, i);
+      if (uniform_mask) {
+         LLVMValueRef old = LLVMBuildLoad2(builder, reg_bld->vec_type, chan_ptr, "");
+         LLVMValueRef res = lp_build_select(reg_bld, uniform_mask, tmp_values[i], old);
+         LLVMBuildStore(builder, res, chan_ptr);
+      } else {
+         lp_exec_mask_store(&bld->exec_mask, reg_bld, tmp_values[i], chan_ptr);
+      }
    }
 }
 
@@ -6273,7 +6312,38 @@ lp_build_nir_soa_prepasses(struct nir_shader *nir)
     * that divergence metadata is preserved.
     */
    nir_convert_from_ssa(nir, true, true);
+
+   /* nir_lower_locals_to_regs() creates registers without divergence
+    * information.  Locals may hold lane-varying values, so leave those
+    * registers marked divergent to keep their stores masked.  (The registers
+    * created by nir_convert_from_ssa() above carry proper divergence flags.)
+    */
+   struct hash_table *reg_decls = _mesa_pointer_hash_table_create(NULL);
+   nir_foreach_function_impl(impl, nir) {
+      nir_foreach_block(block, impl) {
+         nir_foreach_instr(instr, block) {
+            if (instr->type == nir_instr_type_intrinsic &&
+                nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_decl_reg)
+               _mesa_hash_table_insert(reg_decls, instr, instr);
+         }
+      }
+   }
+
    nir_lower_locals_to_regs(nir, 1);
+
+   nir_foreach_function_impl(impl, nir) {
+      nir_foreach_block(block, impl) {
+         nir_foreach_instr(instr, block) {
+            if (instr->type != nir_instr_type_intrinsic)
+               continue;
+            nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+            if (intrin->intrinsic == nir_intrinsic_decl_reg &&
+                !_mesa_hash_table_search(reg_decls, instr))
+               nir_intrinsic_set_divergent(intrin, true);
+         }
+      }
+   }
+   _mesa_hash_table_destroy(reg_decls, NULL);
 
    nir_opt_dce(nir);
 }
