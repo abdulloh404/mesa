@@ -212,6 +212,15 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
       return NULL;
    }
    nv30->base.pushbuf->kick_notify = nv30_context_kick_notify;
+   /* room for the fence emitted by kick_notify */
+   nv30->base.pushbuf->rsvd_kick = 16;
+
+   // A flush can emit a fence before anything else was pushed, and fence
+   // emission expects the pushbuf to already have a buffer.
+   if (!PUSH_SPACE(nv30->base.pushbuf, 8)) {
+      nv30_context_destroy(pipe);
+      return NULL;
+   }
 
    nv30->base.pipe.stream_uploader = u_upload_create_default(&nv30->base.pipe);
    if (!nv30->base.pipe.stream_uploader) {
