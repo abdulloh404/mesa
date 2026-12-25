@@ -113,10 +113,32 @@ struct kk_device {
    struct {
       bool enabled;
       mtl_render_pipeline_state *gen_vs;
+
+      /** Protects the members below */
+      simple_mtx_t lock;
+
+      /** mtl_indirect_command_buffer *, those no command buffer holds */
+      struct util_dynarray free;
+
+      /** Length of the start of the list that was not used lately */
+      uint32_t num_unused;
+
+      /** Command buffers that returned ICBs since the last release */
+      uint32_t num_returns;
    } icb;
 };
 
-/* Arguments of the ICB generator.  The layout must match
+/* All ICBs have the same size, so any command buffer can reuse any of them.
+ * Draws share them, and larger draws use several. A command takes about 750
+ * bytes and 0.3 us to create on Apple M5 Pro, so this is 3 MB and 1.3 ms. */
+#define KK_ICB_NUM_COMMANDS 4096u
+
+/* Creating ICBs is slow, so free ones are kept. Those that stayed free while
+ * this many command buffers returned theirs are released. */
+#define KK_ICB_RELEASE_INTERVAL 1024u
+
+/* Arguments of the ICB generator, which fills the commands of one ICB for
+ * num_draws draws starting at first_draw.  The layout must match
  * kk_icb_gen_args_msl in kk_device_lib.c, which nothing checks. */
 struct kk_icb_gen_args {
    uint64_t icb_id;          /* MTLResourceID of the ICB */
@@ -136,9 +158,13 @@ struct kk_icb_gen_args {
    uint32_t prim_type;        /* MTLPrimitiveType */
    uint32_t per_draw_size_el; /* per-draw data size in uint32s, or 0 */
    uint32_t cond_inverted;
+   uint32_t first_draw;
+   uint32_t num_draws;
+   uint32_t first_command; /* ICB command of first_draw */
+   uint32_t pad;
 };
 
-static_assert(sizeof(struct kk_icb_gen_args) == 112,
+static_assert(sizeof(struct kk_icb_gen_args) == 128,
               "kk_icb_gen_args must match kk_icb_gen_args_msl");
 static_assert(offsetof(struct kk_icb_gen_args, max_draws) == 88,
               "kk_icb_gen_args must match kk_icb_gen_args_msl");
@@ -150,6 +176,14 @@ kk_device_physical(const struct kk_device *dev)
 {
    return (struct kk_physical_device *)dev->vk.physical;
 }
+
+/* Returns a free ICB or a new one, or NULL if Metal can't create it */
+mtl_indirect_command_buffer *kk_device_get_icb(struct kk_device *dev);
+
+/* Takes back all ICBs in the array, and clears it */
+void kk_device_return_icbs(struct kk_device *dev, struct util_dynarray *icbs);
+
+void kk_device_release_free_icbs(struct kk_device *dev);
 
 VkResult kk_device_init_meta(struct kk_device *dev);
 void kk_device_finish_meta(struct kk_device *dev);

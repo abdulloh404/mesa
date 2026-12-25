@@ -56,9 +56,8 @@ kk_cmd_release_resources(struct kk_device *dev, struct kk_cmd_buffer *cmd)
    }
    util_dynarray_clear(&cmd->large_bos);
 
-   util_dynarray_foreach(&cmd->icbs, struct kk_cmd_icb, icb)
-      kk_cmd_pool_return_icb(pool, icb->cls, icb->icb);
-   util_dynarray_clear(&cmd->icbs);
+   kk_device_return_icbs(dev, &cmd->icbs);
+   cmd->num_icb_commands = 0u;
 
    util_dynarray_clear(&cmd->post_render_writes);
    util_dynarray_clear(&cmd->ts_resolves);
@@ -326,24 +325,33 @@ kk_cmd_flush_pending_barriers(struct kk_cmd_buffer *cmd,
    cmd->barrier.pending.after = 0u;
 }
 
-/* Returns an indirect command buffer of at least max_count commands from the
- * command pool, or NULL if max_count is too large.  It goes back to the pool
- * when the command buffer is reset or destroyed. */
-mtl_indirect_command_buffer *
-kk_cmd_get_icb(struct kk_cmd_buffer *cmd, uint32_t max_count)
+/* Allocates consecutive commands in the ICBs of the command buffer: command i
+ * is command i % KK_ICB_NUM_COMMANDS of ICB i / KK_ICB_NUM_COMMANDS. They are
+ * free again when the command buffer is reset or destroyed. Returns false if
+ * Metal can't create an ICB. */
+bool
+kk_cmd_alloc_icb_commands(struct kk_cmd_buffer *cmd, uint32_t count,
+                          uint32_t *first_out)
 {
-   uint32_t log2 = MAX2(util_logbase2_ceil(max_count), KK_ICB_MIN_LOG2);
-   uint32_t cls = log2 - KK_ICB_MIN_LOG2;
-   if (cls >= KK_ICB_CLASSES)
-      return NULL;
+   struct kk_device *dev = kk_cmd_buffer_device(cmd);
+   const uint32_t first = cmd->num_icb_commands;
 
-   mtl_indirect_command_buffer *icb =
-      kk_cmd_pool_get_icb(kk_cmd_buffer_pool(cmd), cls);
-   if (icb) {
-      struct kk_cmd_icb entry = {.icb = icb, .cls = cls};
-      util_dynarray_append(&cmd->icbs, entry);
+   if (unlikely(count > UINT32_MAX - KK_ICB_NUM_COMMANDS - first))
+      return false;
+
+   const uint32_t num_icbs = DIV_ROUND_UP(first + count, KK_ICB_NUM_COMMANDS);
+   while (util_dynarray_num_elements(&cmd->icbs,
+                                     mtl_indirect_command_buffer *) <
+          num_icbs) {
+      mtl_indirect_command_buffer *icb = kk_device_get_icb(dev);
+      if (unlikely(!icb))
+         return false;
+      util_dynarray_append(&cmd->icbs, icb);
    }
-   return icb;
+
+   cmd->num_icb_commands = first + count;
+   *first_out = first;
+   return true;
 }
 
 void

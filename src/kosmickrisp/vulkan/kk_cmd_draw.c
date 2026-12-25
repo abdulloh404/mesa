@@ -2496,9 +2496,9 @@ kk_draw_can_use_icb(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
 /* Indirect-count draw without CPU work per draw and without ending the
  * render encoder.  A rasterizer-disabled vertex shader (dev->icb.gen_vs)
  * runs in the render encoder, encodes the first min(count, draw_count) draws
- * into an ICB and writes its execution range, then a barrier orders it
- * before executeCommandsInBuffer.  Returns false if the draw has to take the
- * existing path.
+ * into one or more ICBs and writes an execution range for each, then a barrier
+ * orders it before executeCommandsInBuffer.  Returns false if the draw has to
+ * take the existing path.
  *
  * A shader write that feeds the count or indirect buffer inside the same
  * render pass is only legal from a pre-rasterization stage in a VkRenderPass
@@ -2524,9 +2524,22 @@ kk_draw_icb(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
    if (gfx->need_to_start_render_pass)
       kk_flush_gfx_state(cmd);
 
-   /* kk_pool_alloc and kk_pool_upload set the command buffer error */
-   struct kk_ptr range = kk_pool_alloc(cmd, 2 * sizeof(uint32_t), 8u);
-   if (unlikely(!range.gpu))
+   uint32_t first_command;
+   if (unlikely(
+          !kk_cmd_alloc_icb_commands(cmd, data->draw_count, &first_command)))
+      return false;
+
+   /* One range and one run of the generator for each ICB the draw uses.
+    * kk_pool_alloc and kk_pool_upload set the command buffer error. */
+   const uint32_t first_icb = first_command / KK_ICB_NUM_COMMANDS;
+   const uint32_t num_icbs =
+      (first_command + data->draw_count - 1u) / KK_ICB_NUM_COMMANDS -
+      first_icb + 1u;
+   const uint32_t range_size_B = 2u * sizeof(uint32_t);
+   struct kk_ptr ranges = kk_pool_alloc(cmd, num_icbs * range_size_B, 8u);
+   struct kk_ptr args_ptr =
+      kk_pool_alloc(cmd, num_icbs * sizeof(struct kk_icb_gen_args), 8u);
+   if (unlikely(!ranges.gpu || !args_ptr.gpu))
       return false;
 
    /* The generator writes draw_id per draw.  The other fields are only used
@@ -2544,18 +2557,10 @@ kk_draw_icb(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
    if (unlikely(!tmpl.gpu || (data->upload_mask && !per_draw.gpu)))
       return false;
 
-   /* Last, so that no failure above leaves an unused ICB with the command
-    * buffer */
-   mtl_indirect_command_buffer *icb = kk_cmd_get_icb(cmd, data->draw_count);
-   if (unlikely(!icb))
-      return false;
-
    struct kk_addr_range index = data->index_buffer;
    struct kk_icb_gen_args args = {
-      .icb_id = mtl_icb_resource_id(icb),
       .count_addr = data->predicate_addr[0],
       .indirect_addr = data->indirect_command.addr,
-      .range_addr = range.gpu,
       .index_addr = data->indexed ? index.addr : 0u,
       .root_addr = cmd->state.root_addr,
       .sampler_addr = dev->samplers.table.bo->gpu,
@@ -2572,10 +2577,6 @@ kk_draw_icb(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
                        data->predicate_op[1] == KK_PREDICATE_EQ_ZERO,
    };
 
-   struct kk_ptr args_gpu = kk_pool_upload(cmd, &args, sizeof(args), 8u);
-   if (unlikely(!args_gpu.gpu))
-      return false;
-
    mtl_render_encoder *enc = cs_get_render(cmd);
    uint32_t view_mask = gfx->render.view_mask;
    bool multiview = util_bitcount(view_mask) > 1u;
@@ -2584,10 +2585,28 @@ kk_draw_icb(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
       mtl_set_vertex_amplification_count(enc, &zero_layer, 1u);
    }
 
-   mtl_set_address(cmd->argument_table, args_gpu.gpu, 0u);
+   mtl_indirect_command_buffer **icbs = util_dynarray_element(
+      &cmd->icbs, mtl_indirect_command_buffer *, first_icb);
+   struct kk_icb_gen_args *all_args = args_ptr.cpu;
+
    mtl_render_set_pipeline_state(enc, dev->icb.gen_vs);
-   mtl_draw_primitives(enc, MTL_PRIMITIVE_TYPE_POINT, 0u, data->draw_count,
-                       1u, 0u);
+   args.first_command = first_command % KK_ICB_NUM_COMMANDS;
+   for (uint32_t i = 0u; i < num_icbs; i++) {
+      args.icb_id = mtl_icb_resource_id(icbs[i]);
+      args.range_addr = ranges.gpu + i * range_size_B;
+      args.num_draws = MIN2(data->draw_count - args.first_draw,
+                            KK_ICB_NUM_COMMANDS - args.first_command);
+      all_args[i] = args;
+
+      mtl_set_address(cmd->argument_table,
+                      args_ptr.gpu + i * sizeof(struct kk_icb_gen_args), 0u);
+      mtl_draw_primitives(enc, MTL_PRIMITIVE_TYPE_POINT, args.first_draw,
+                          args.num_draws, 1u, 0u);
+
+      args.first_draw += args.num_draws;
+      args.first_command = 0u;
+   }
+   assert(args.first_draw == data->draw_count);
 
    /* Metal documents no stage for the ICB and execution range reads of
     * executeCommandsInBuffer.  Vertex to vertex with device visibility was
@@ -2608,7 +2627,9 @@ kk_draw_icb(struct kk_cmd_buffer *cmd, struct kk_draw_command *data)
    mtl_render_set_pipeline_state(enc, vs->pipeline.gfx.render);
    mtl_set_address(cmd->argument_table, cmd->state.root_addr, 0u);
 
-   mtl_render_execute_icb_indirect(enc, icb, range.gpu);
+   for (uint32_t i = 0u; i < num_icbs; i++)
+      mtl_render_execute_icb_indirect(enc, icbs[i],
+                                      ranges.gpu + i * range_size_B);
 
    if (cmd->state.shaders[MESA_SHADER_FRAGMENT])
       kk_cmd_barrier_chain_clear_stage(cmd, MTL_STAGE_FRAGMENT);

@@ -228,11 +228,6 @@ struct kk_ts_resolve {
    uint64_t dst_addr;
 };
 
-struct kk_cmd_icb {
-   mtl_indirect_command_buffer *icb;
-   uint32_t cls;
-};
-
 struct kk_ts_stage_entry {
    mtl_counter_heap *heap;
    enum mtl_render_stages stage;
@@ -249,9 +244,11 @@ struct kk_cmd_buffer {
       mtl_compute_encoder *compute;
    } metal;
 
-   /* Indirect command buffers taken from the command pool (struct
-    * kk_cmd_icb) */
+   /* Indirect command buffers taken from the device
+    * (mtl_indirect_command_buffer *), and how many of their commands draws
+    * use */
    struct util_dynarray icbs;
+   uint32_t num_icb_commands;
    /* Pending timestamp resolves (struct kk_ts_resolve), flushed at cs_end. */
    struct util_dynarray ts_resolves;
    /* Timestamps already sampled by the current render encoder. (struct
@@ -334,8 +331,8 @@ void cs_start_render(struct kk_cmd_buffer *cmd);
 mtl_render_encoder *cs_get_render(struct kk_cmd_buffer *cmd);
 mtl_compute_encoder *cs_get_compute(struct kk_cmd_buffer *cmd);
 void cs_end(struct kk_cmd_buffer *cmd);
-mtl_indirect_command_buffer *kk_cmd_get_icb(struct kk_cmd_buffer *cmd,
-                                            uint32_t max_count);
+bool kk_cmd_alloc_icb_commands(struct kk_cmd_buffer *cmd, uint32_t count,
+                               uint32_t *first_out);
 void kk_cmd_bind_root_to_argument_table(struct kk_cmd_buffer *cmd,
                                         uint64_t addr);
 

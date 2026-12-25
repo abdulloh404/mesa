@@ -17,10 +17,6 @@
 #define KK_CMD_BO_SIZE     (1024 * 128)
 #define KK_CMD_POOL_BO_MAX 32
 
-/* Indirect command buffer (ICB) classes: class c holds 64 << c commands */
-#define KK_ICB_CLASSES  15u
-#define KK_ICB_MIN_LOG2 6u
-
 /* Recyclable command buffer BO, used for both push buffers and upload */
 struct kk_cmd_bo {
    struct kk_bo *bo;
@@ -39,8 +35,6 @@ struct kk_cmd_pool {
    struct {
       struct util_dynarray free_allocators;
       struct util_dynarray free_cmd_bufs;
-      /* Free ICBs (mtl_indirect_command_buffer *) by class */
-      struct util_dynarray free_icbs[KK_ICB_CLASSES];
    } metal;
 };
 
@@ -64,10 +58,6 @@ void kk_cmd_pool_return_allocator(struct kk_cmd_pool *pool,
 mtl_command_buffer *kk_cmd_pool_get_cmd_buf(struct kk_cmd_pool *pool);
 void kk_cmd_pool_return_cmd_buf(struct kk_cmd_pool *pool,
                                 mtl_command_buffer *cmd_buf);
-mtl_indirect_command_buffer *kk_cmd_pool_get_icb(struct kk_cmd_pool *pool,
-                                                 uint32_t cls);
-void kk_cmd_pool_return_icb(struct kk_cmd_pool *pool, uint32_t cls,
-                            mtl_indirect_command_buffer *icb);
 
 void kk_cmd_pool_set_label(struct kk_cmd_pool *pool, const char *label);
 

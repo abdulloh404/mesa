@@ -65,11 +65,12 @@ fail:
 
 /* Fills an indirect command buffer from indirect draw commands inside the
  * render pass.  It runs as a rasterizer-disabled vertex shader with one
- * vertex per draw slot.  Vertex 0 writes the execution range: the draw count,
- * clamped to max_draws, or 0 if conditional rendering discards the draws.
- * Every vertex below the draw count encodes its draw, or resets its command
- * if the draw is empty.  kk_icb_gen_args_msl must match struct
- * kk_icb_gen_args in kk_device.h, which nothing checks.
+ * vertex per draw, from first_draw on.  The first one writes the execution
+ * range, which is empty if all of these draws are past the draw count or
+ * conditional rendering discards them.  Every vertex below the draw count
+ * encodes its draw, or resets its command if the draw is empty.
+ * kk_icb_gen_args_msl must match struct kk_icb_gen_args in kk_device.h, which
+ * nothing checks.
  */
 static const char kk_icb_gen_msl[] =
    "#include <metal_stdlib>\n"
@@ -92,6 +93,10 @@ static const char kk_icb_gen_msl[] =
    "   uint prim_type;\n"
    "   uint per_draw_size_el;\n"
    "   uint cond_inverted;\n"
+   "   uint first_draw;\n"
+   "   uint num_draws;\n"
+   "   uint first_command;\n"
+   "   uint pad;\n"
    "};\n"
    "static inline uint eval_draw_count(device const kk_icb_gen_args_msl &a)\n"
    "{\n"
@@ -106,12 +111,13 @@ static const char kk_icb_gen_msl[] =
    "                          device const kk_icb_gen_args_msl &a [[buffer(0)]])\n"
    "{\n"
    "   uint actual_count = eval_draw_count(a);\n"
-   "   if (i == 0u) {\n"
-   "      *a.range_out = uint2(0u, actual_count);\n"
+   "   if (i == a.first_draw) {\n"
+   "      uint left = actual_count - min(actual_count, a.first_draw);\n"
+   "      *a.range_out = uint2(a.first_command, min(left, a.num_draws));\n"
    "   }\n"
    "   if (i >= actual_count)\n"
    "      return;\n"
-   "   render_command cmd(a.icb, i);\n"
+   "   render_command cmd(a.icb, a.first_command + i - a.first_draw);\n"
    "   device const uint *d = a.indirect_data + (uint64_t)i * a.in_stride_el;\n"
    "   uint count        = d[0];\n"
    "   uint instance_cnt = d[1];\n"

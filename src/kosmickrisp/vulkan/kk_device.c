@@ -253,6 +253,81 @@ kk_get_timestamp(struct vk_device *device, uint64_t *timestamp)
    return VK_SUCCESS;
 }
 
+mtl_indirect_command_buffer *
+kk_device_get_icb(struct kk_device *dev)
+{
+   mtl_indirect_command_buffer *icb = NULL;
+
+   simple_mtx_lock(&dev->icb.lock);
+   uint32_t num_free =
+      util_dynarray_num_elements(&dev->icb.free, mtl_indirect_command_buffer *);
+   if (num_free > 0u) {
+      icb = util_dynarray_pop(&dev->icb.free, mtl_indirect_command_buffer *);
+      dev->icb.num_unused = MIN2(dev->icb.num_unused, num_free - 1u);
+   }
+   simple_mtx_unlock(&dev->icb.lock);
+
+   if (icb == NULL) {
+      icb = mtl_new_icb(dev->mtl_handle, KK_ICB_NUM_COMMANDS);
+      /* Resident until it is released */
+      if (icb)
+         kk_device_add_buffer_to_residency_set(dev, icb);
+   }
+   return icb;
+}
+
+/* Releases the first num_icbs free ICBs. The lock must be held. */
+static void
+release_free_icbs_locked(struct kk_device *dev, uint32_t num_icbs)
+{
+   struct util_dynarray *free = &dev->icb.free;
+   uint32_t num_free =
+      util_dynarray_num_elements(free, mtl_indirect_command_buffer *);
+   mtl_indirect_command_buffer **icbs = util_dynarray_begin(free);
+
+   assert(num_icbs <= num_free);
+   for (uint32_t i = 0u; i < num_icbs; i++) {
+      kk_device_remove_buffer_from_residency_set(dev, icbs[i]);
+      mtl_release(icbs[i]);
+   }
+
+   if (num_icbs > 0u) {
+      memmove(icbs, icbs + num_icbs, (num_free - num_icbs) * sizeof(*icbs));
+      free->size -= num_icbs * sizeof(*icbs);
+   }
+
+   dev->icb.num_unused = num_free - num_icbs;
+   dev->icb.num_returns = 0u;
+}
+
+void
+kk_device_return_icbs(struct kk_device *dev, struct util_dynarray *icbs)
+{
+   if (icbs->size == 0u)
+      return;
+
+   simple_mtx_lock(&dev->icb.lock);
+   util_dynarray_append_dynarray(&dev->icb.free, icbs);
+
+   /* ICBs are taken from the end of the list, so the ones at the start are
+    * those that were not needed. */
+   if (++dev->icb.num_returns >= KK_ICB_RELEASE_INTERVAL)
+      release_free_icbs_locked(dev, dev->icb.num_unused);
+   simple_mtx_unlock(&dev->icb.lock);
+
+   util_dynarray_clear(icbs);
+}
+
+void
+kk_device_release_free_icbs(struct kk_device *dev)
+{
+   simple_mtx_lock(&dev->icb.lock);
+   release_free_icbs_locked(dev, util_dynarray_num_elements(
+                                    &dev->icb.free,
+                                    mtl_indirect_command_buffer *));
+   simple_mtx_unlock(&dev->icb.lock);
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL
 kk_CreateDevice(VkPhysicalDevice physicalDevice,
                 const VkDeviceCreateInfo *pCreateInfo,
@@ -306,6 +381,9 @@ kk_CreateDevice(VkPhysicalDevice physicalDevice,
    if (dev->residency_set.handle == NULL)
       goto fail_compiler;
 
+   simple_mtx_init(&dev->icb.lock, mtx_plain);
+   dev->icb.free = UTIL_DYNARRAY_INIT;
+
    if (pCreateInfo->queueCreateInfoCount > 0) {
       result =
          kk_queue_init(dev, &dev->queue, &pCreateInfo->pQueueCreateInfos[0], 0);
@@ -352,6 +430,9 @@ fail_mem_cache:
       dev->has_queue = false;
    }
 fail_vab_memory:
+   kk_device_release_free_icbs(dev);
+   util_dynarray_fini(&dev->icb.free);
+   simple_mtx_destroy(&dev->icb.lock);
    mtl_release(dev->residency_set.handle);
    simple_mtx_destroy(&dev->residency_set.mutex);
 fail_compiler:
@@ -391,6 +472,10 @@ kk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
       kk_queue_finish(dev, &dev->queue);
       dev->has_queue = false;
    }
+
+   kk_device_release_free_icbs(dev);
+   util_dynarray_fini(&dev->icb.free);
+   simple_mtx_destroy(&dev->icb.lock);
 
    /* Release the residency set last once all BOs are released. */
    mtl_release(dev->residency_set.handle);

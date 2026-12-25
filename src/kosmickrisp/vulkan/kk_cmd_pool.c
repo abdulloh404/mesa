@@ -123,31 +123,6 @@ kk_cmd_pool_return_cmd_buf(struct kk_cmd_pool *pool,
    util_dynarray_append(&pool->metal.free_cmd_bufs, cmd_buf);
 }
 
-/* Returns a free ICB of class cls, or a new one */
-mtl_indirect_command_buffer *
-kk_cmd_pool_get_icb(struct kk_cmd_pool *pool, uint32_t cls)
-{
-   struct util_dynarray *free_icbs = &pool->metal.free_icbs[cls];
-   if (util_dynarray_num_elements(free_icbs, mtl_indirect_command_buffer *) >
-       0u)
-      return util_dynarray_pop(free_icbs, mtl_indirect_command_buffer *);
-
-   struct kk_device *dev = kk_cmd_pool_device(pool);
-   mtl_indirect_command_buffer *icb =
-      mtl_new_icb(dev->mtl_handle, 1u << (cls + KK_ICB_MIN_LOG2));
-   /* Resident until the pool releases it */
-   if (icb)
-      kk_device_add_buffer_to_residency_set(dev, icb);
-   return icb;
-}
-
-void
-kk_cmd_pool_return_icb(struct kk_cmd_pool *pool, uint32_t cls,
-                       mtl_indirect_command_buffer *icb)
-{
-   util_dynarray_append(&pool->metal.free_icbs[cls], icb);
-}
-
 VKAPI_ATTR VkResult VKAPI_CALL
 kk_CreateCommandPool(VkDevice _device,
                      const VkCommandPoolCreateInfo *pCreateInfo,
@@ -171,8 +146,6 @@ kk_CreateCommandPool(VkDevice _device,
 
    pool->metal.free_allocators = UTIL_DYNARRAY_INIT;
    pool->metal.free_cmd_bufs = UTIL_DYNARRAY_INIT;
-   for (uint32_t i = 0; i < KK_ICB_CLASSES; i++)
-      pool->metal.free_icbs[i] = UTIL_DYNARRAY_INIT;
 
    list_inithead(&pool->free_bos);
 
@@ -182,25 +155,8 @@ kk_CreateCommandPool(VkDevice _device,
 }
 
 static void
-kk_cmd_pool_release_icbs(struct kk_cmd_pool *pool)
-{
-   struct kk_device *dev = kk_cmd_pool_device(pool);
-
-   for (uint32_t i = 0; i < KK_ICB_CLASSES; i++) {
-      util_dynarray_foreach(&pool->metal.free_icbs[i],
-                            mtl_indirect_command_buffer *, icb) {
-         kk_device_remove_buffer_from_residency_set(dev, *icb);
-         mtl_release(*icb);
-      }
-      util_dynarray_clear(&pool->metal.free_icbs[i]);
-   }
-}
-
-static void
 kk_cmd_pool_release_mtl_objects(struct kk_cmd_pool *pool)
 {
-   kk_cmd_pool_release_icbs(pool);
-
    util_dynarray_foreach(&pool->metal.free_allocators, mtl_command_allocator *,
                          allocator) {
       mtl_release(*allocator);
@@ -229,8 +185,6 @@ kk_DestroyCommandPool(VkDevice _device, VkCommandPool commandPool,
    kk_cmd_pool_release_mtl_objects(pool);
    util_dynarray_fini(&pool->metal.free_allocators);
    util_dynarray_fini(&pool->metal.free_cmd_bufs);
-   for (uint32_t i = 0; i < KK_ICB_CLASSES; i++)
-      util_dynarray_fini(&pool->metal.free_icbs[i]);
    vk_free2(&device->vk.alloc, pAllocator, pool);
 }
 
@@ -246,6 +200,7 @@ kk_ResetCommandPool(VkDevice _device, VkCommandPool commandPool,
 
    if (flags & VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT) {
       kk_cmd_pool_release_mtl_objects(pool);
+      kk_device_release_free_icbs(kk_cmd_pool_device(pool));
    }
 
    return VK_SUCCESS;
@@ -259,7 +214,7 @@ kk_TrimCommandPool(VkDevice device, VkCommandPool commandPool,
 
    vk_command_pool_trim(&pool->vk, flags);
    kk_cmd_pool_destroy_bos(pool);
-   kk_cmd_pool_release_icbs(pool);
+   kk_device_release_free_icbs(kk_cmd_pool_device(pool));
 }
 
 void
