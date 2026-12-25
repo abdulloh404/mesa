@@ -197,6 +197,7 @@ xmlconfig_test::drirc_init(const char *driver, const char *drm,
       DRI_CONF_SECTION_MISCELLANEOUS
       DRI_CONF_OPT_I(mesa_drirc_option, 0, 0, 200, "description")
    };
+   driDestroyOptionInfo(&options);
    driParseOptionInfo(&options, driconf, ARRAY_SIZE(driconf));
 
    driOptionCache cache;
