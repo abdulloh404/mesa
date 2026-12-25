@@ -123,7 +123,7 @@ struct kk_device {
       /** Length of the start of the list that was not used lately */
       uint32_t num_unused;
 
-      /** Command buffers that returned ICBs since the last release */
+      /** Command buffers reset or destroyed since the last release */
       uint32_t num_returns;
    } icb;
 };
@@ -134,7 +134,7 @@ struct kk_device {
 #define KK_ICB_NUM_COMMANDS 4096u
 
 /* Creating ICBs is slow, so free ones are kept. Those that stayed free while
- * this many command buffers returned theirs are released. */
+ * this many command buffers were reset or destroyed are released. */
 #define KK_ICB_RELEASE_INTERVAL 1024u
 
 /* Arguments of the ICB generator, which fills the commands of one ICB for
@@ -180,7 +180,8 @@ kk_device_physical(const struct kk_device *dev)
 /* Returns a free ICB or a new one, or NULL if Metal can't create it */
 mtl_indirect_command_buffer *kk_device_get_icb(struct kk_device *dev);
 
-/* Takes back all ICBs in the array, and clears it */
+/* Takes back the ICBs of a command buffer that is reset or destroyed, and
+ * clears the array. To be called for command buffers without ICBs too. */
 void kk_device_return_icbs(struct kk_device *dev, struct util_dynarray *icbs);
 
 void kk_device_release_free_icbs(struct kk_device *dev);

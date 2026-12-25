@@ -303,14 +303,15 @@ release_free_icbs_locked(struct kk_device *dev, uint32_t num_icbs)
 void
 kk_device_return_icbs(struct kk_device *dev, struct util_dynarray *icbs)
 {
-   if (icbs->size == 0u)
+   if (!dev->icb.enabled)
       return;
 
    simple_mtx_lock(&dev->icb.lock);
    util_dynarray_append_dynarray(&dev->icb.free, icbs);
 
    /* ICBs are taken from the end of the list, so the ones at the start are
-    * those that were not needed. */
+    * those that were not needed. Command buffers without ICBs count too, or
+    * the ICBs would stay once the application stops using them. */
    if (++dev->icb.num_returns >= KK_ICB_RELEASE_INTERVAL)
       release_free_icbs_locked(dev, dev->icb.num_unused);
    simple_mtx_unlock(&dev->icb.lock);
