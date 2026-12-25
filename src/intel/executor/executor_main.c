@@ -1352,6 +1352,7 @@ executor_context_setup(executor_context *ec)
       .isl_dev = &E.isl_dev,
       .fd = E.fd,
       .perf_enabled = E.oa_csv_path != NULL || E.oa_spec != NULL,
+      .efficient_64bit_enabled = false,
    };
    if (!ec->mem_ctx)
       failf("failed to allocate executor context");

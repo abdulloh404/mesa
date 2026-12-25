@@ -93,6 +93,7 @@ typedef struct {
    } bo;
 
    bool perf_enabled;
+   bool efficient_64bit_enabled;
 
    struct {
       struct intel_perf_context *ctx;
