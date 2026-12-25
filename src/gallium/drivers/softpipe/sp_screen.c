@@ -49,6 +49,10 @@
 #include "sp_fence.h"
 #include "sp_public.h"
 
+#ifdef HAVE_LIBDRM
+#include "drm-uapi/drm.h"
+#endif
+
 static const struct debug_named_value sp_debug_options[] = {
    {"vs",        SP_DBG_VS,         "dump vertex shader assembly to stderr"},
    {"gs",        SP_DBG_GS,         "dump geometry shader assembly to stderr"},
@@ -253,6 +257,12 @@ softpipe_init_screen_caps(struct softpipe_screen *sp_screen)
    struct pipe_caps *caps = (struct pipe_caps *)&sp_screen->base.caps;
 
    u_init_pipe_screen_caps(&sp_screen->base, 0);
+
+#ifdef HAVE_LIBDRM
+   /* The kms_dri winsys shares its dumb buffers as dma-bufs. */
+   if (sp_screen->winsys->get_fd)
+      caps->dmabuf = DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT;
+#endif
 
    caps->npot_textures = true;
    caps->mixed_framebuffer_sizes = true;
