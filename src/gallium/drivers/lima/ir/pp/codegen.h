@@ -72,6 +72,13 @@ typedef enum {
    ppir_codegen_vec4_reg_discard    = 15,
 } ppir_codegen_vec4_reg;
 
+typedef enum {
+   ppir_codegen_outmod_none      = 0,
+   ppir_codegen_outmod_sat       = 1,
+   ppir_codegen_outmod_clamp_pos = 2,
+   ppir_codegen_outmod_trunc     = 3,
+} ppir_codegen_outmod;
+
 typedef union __attribute__((__packed__)) {
    struct __attribute__((__packed__)) {
       unsigned              perspective   :  2;
@@ -85,7 +92,6 @@ typedef union __attribute__((__packed__)) {
       unsigned              index         :  6;
       ppir_codegen_vec4_reg dest          :  4;
       unsigned              mask          :  4;
-      unsigned              unknown_3     :  2; /* = 00 */
    } imm;
    struct __attribute__((__packed__)) {
       unsigned              perspective :  2;
@@ -99,8 +105,11 @@ typedef union __attribute__((__packed__)) {
       unsigned              swizzle     :  8;
       ppir_codegen_vec4_reg dest        :  4;
       unsigned              mask        :  4;
-      unsigned              unknown_2   :  2; /* = 00 */
    } reg;
+   struct __attribute__((__packed__)) {
+      unsigned                            : 32;
+      ppir_codegen_outmod   dest_modifier :  2;
+   };
 } ppir_codegen_field_varying;
 
 typedef enum {
@@ -118,7 +127,11 @@ typedef struct __attribute__((__packed__)) {
    ppir_codegen_sampler_type type         :  5;
    bool                      offset_en    :  1;
    unsigned                  index        : 12;
-   unsigned                  unknown_2    : 20; /* = 0011 1001 0000 0000 0001 */
+   bool                      reset_texture_summation : 1;
+   bool                      ignore_texture_unit_output : 1;
+   unsigned                  unknown_2    :  8; /* = 00000000 */
+   unsigned                  dest_swizzle :  8;
+   ppir_codegen_outmod       dest_modifier:  2;
 } ppir_codegen_field_sampler;
 
 typedef enum {
@@ -151,13 +164,6 @@ typedef enum {
    ppir_codegen_vec4_mul_op_max = 0x11, /* Maximum */
    ppir_codegen_vec4_mul_op_mov = 0x1F, /* Passthrough, result = arg1 */
 } ppir_codegen_vec4_mul_op;
-
-typedef enum {
-   ppir_codegen_outmod_none           = 0,
-   ppir_codegen_outmod_clamp_fraction = 1,
-   ppir_codegen_outmod_clamp_positive = 2,
-   ppir_codegen_outmod_round          = 3,
-} ppir_codegen_outmod;
 
 typedef struct __attribute__((__packed__)) {
    ppir_codegen_vec4_reg    arg0_source   : 4;

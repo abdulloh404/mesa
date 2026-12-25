@@ -45,11 +45,31 @@ static int get_scl_reg_index(ppir_src *src, int component)
    return ret;
 }
 
+static ppir_codegen_outmod ppir_codegen_get_outmod(ppir_outmod outmod)
+{
+   switch (outmod) {
+      case ppir_outmod_none:
+         return ppir_codegen_outmod_none;
+      case ppir_outmod_sat:
+         return ppir_codegen_outmod_sat;
+      case ppir_outmod_clamp_pos:
+         return ppir_codegen_outmod_clamp_pos;
+      case ppir_outmod_trunc:
+         return ppir_codegen_outmod_trunc;
+      default:
+         UNREACHABLE("invalid ppir_outmod");
+   }
+}
+
 static void ppir_codegen_encode_varying(ppir_node *node, void *code)
 {
    ppir_codegen_field_varying *f = code;
    ppir_load_node *load = ppir_node_to_load(node);
    ppir_dest *dest = &load->dest;
+   f->dest_modifier = ppir_codegen_get_outmod(dest->modifier);
+   // it seems that we can't have a modifier while outputting to the texture unit
+   assert(dest->type != ppir_target_pipeline || dest->modifier == ppir_outmod_none);
+
    int index = ppir_target_get_dest_reg_index(dest);
    int num_components = load->num_components;
 
@@ -146,6 +166,8 @@ static void ppir_codegen_encode_texld(ppir_node *node, void *code)
 {
    ppir_codegen_field_sampler *f = code;
    ppir_load_texture_node *ldtex = ppir_node_to_load_texture(node);
+   ppir_dest *dest = &ldtex->dest;
+   f->dest_modifier = ppir_codegen_get_outmod(dest->modifier);
 
    f->index = ldtex->sampler;
 
@@ -169,7 +191,8 @@ static void ppir_codegen_encode_texld(ppir_node *node, void *code)
    }
 
    f->offset_en = 0;
-   f->unknown_2 = 0x39001;
+   f->reset_texture_summation = true;
+   f->dest_swizzle = 0xe4; // output swizzle (identity)
 }
 
 static void ppir_codegen_encode_uniform(ppir_node *node, void *code)
@@ -195,22 +218,6 @@ static void ppir_codegen_encode_uniform(ppir_node *node, void *code)
    if (load->num_src) {
       f->offset_en = 1;
       f->offset_reg = ppir_target_get_src_reg_index(&load->src);
-   }
-}
-
-static ppir_codegen_outmod ppir_codegen_get_outmod(ppir_outmod outmod)
-{
-   switch (outmod) {
-      case ppir_outmod_none:
-         return ppir_codegen_outmod_none;
-      case ppir_outmod_clamp_fraction:
-         return ppir_codegen_outmod_clamp_fraction;
-      case ppir_outmod_clamp_positive:
-         return ppir_codegen_outmod_clamp_positive;
-      case ppir_outmod_round:
-         return ppir_codegen_outmod_round;
-      default:
-         UNREACHABLE("invalid ppir_outmod");
    }
 }
 

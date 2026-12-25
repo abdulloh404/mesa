@@ -278,9 +278,9 @@ typedef struct ppir_src {
 
 typedef enum {
    ppir_outmod_none,
-   ppir_outmod_clamp_fraction,
-   ppir_outmod_clamp_positive,
-   ppir_outmod_round,
+   ppir_outmod_sat,
+   ppir_outmod_clamp_pos,
+   ppir_outmod_trunc,
 } ppir_outmod;
 
 typedef struct ppir_dest {

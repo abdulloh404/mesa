@@ -567,14 +567,14 @@ static void ppir_node_print_dest(ppir_node *node)
    switch (dest->modifier) {
    case ppir_outmod_none:
       break;
-   case ppir_outmod_clamp_fraction:
-      printf("clamp_frac ");
+   case ppir_outmod_sat:
+      printf("sat ");
       break;
-   case ppir_outmod_clamp_positive:
+   case ppir_outmod_clamp_pos:
       printf("clamp_pos ");
       break;
-   case ppir_outmod_round:
-      printf("round ");
+   case ppir_outmod_trunc:
+      printf("trunc ");
       break;
    default:
       break;
