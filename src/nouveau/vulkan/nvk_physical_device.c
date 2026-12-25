@@ -237,6 +237,7 @@ nvk_get_device_extensions(const struct nvk_instance *instance,
       .EXT_conditional_rendering = true,
       .EXT_conservative_rasterization = info->cls_eng3d >= MAXWELL_B,
       .EXT_color_write_enable = true,
+      .EXT_cooperative_matrix_maintenance1 = info->cls_eng3d >= TURING_A,
       .EXT_custom_border_color = true,
       .EXT_debug_marker = true,
       .EXT_depth_bias_control = true,
@@ -516,6 +517,12 @@ nvk_get_device_features(const struct nv_device_info *info,
       /* TU11X can run coop matrix but the performances are abysal */
       .cooperativeMatrix = info->cls_eng3d >= TURING_A && !is_tu11x,
       .cooperativeMatrixRobustBufferAccess = false,
+
+      /* VK_EXT_cooperative_matrix_maintenance1 */
+      .cooperativeMatrixProperties2 = true,
+      .cooperativeMatrixConversions = true,
+      .cooperativeMatrixPerElementOperations = true,
+      .cooperativeMatrixGetCoordinate = true,
 
       /* VK_KHR_compute_shader_derivatives */
       .computeDerivativeGroupQuads = info->cls_eng3d >= TURING_A,
@@ -2037,67 +2044,97 @@ nvk_GetPhysicalDeviceFragmentShadingRatesKHR(
    return vk_outarray_status(&out);
 }
 
-VKAPI_ATTR VkResult VKAPI_CALL
-nvk_GetPhysicalDeviceCooperativeMatrixPropertiesKHR(VkPhysicalDevice physicalDevice, uint32_t *pPropertyCount,
-                                                    VkCooperativeMatrixPropertiesKHR *pProperties)
+struct matrix_prop {
+   int m, n, k;
+   VkComponentTypeKHR a_type;
+   VkComponentTypeKHR b_type;
+   VkComponentTypeKHR c_type;
+   VkComponentTypeKHR r_type;
+   bool saturate;
+};
+
+static void
+fill_matrix_prop_khr(struct __vk_outarray *base, struct matrix_prop *prop, void *fill_data)
 {
-   VK_FROM_HANDLE(nvk_physical_device, pdev, physicalDevice);
-   VK_OUTARRAY_MAKE_TYPED(VkCooperativeMatrixPropertiesKHR, out, pProperties, pPropertyCount);
+   vk_outarray(VkCooperativeMatrixPropertiesKHR) *out = (void *)base;
 
+   vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, out, p)
+   {
+      *p = (struct VkCooperativeMatrixPropertiesKHR){.sType = VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR,
+                                                     .MSize = prop->m,
+                                                     .NSize = prop->n,
+                                                     .KSize = prop->k,
+                                                     .AType = prop->a_type,
+                                                     .BType = prop->b_type,
+                                                     .CType = prop->c_type,
+                                                     .ResultType = prop->r_type,
+                                                     .saturatingAccumulation = prop->saturate,
+                                                     .scope = VK_SCOPE_SUBGROUP_KHR};
+   }
+}
+
+static void
+fill_matrix_prop2_ext(struct __vk_outarray *base, struct matrix_prop *prop, void *fill_data)
+{
+   vk_outarray(VkCooperativeMatrixProperties2EXT) *out = (void *)base;
+   bool saturate_flag = *(bool *)fill_data;
+
+   if (prop->saturate && !saturate_flag)
+      return;
+   if (!prop->saturate && saturate_flag)
+      return;
+
+   /*
+    * just don't advertise 32 K for now for prop2
+    * things get too hard for conversions/transpose/reduce
+    * because we don't have common shapes for float and integer.
+    */
+   if (prop->k == 32)
+      return;
+
+   vk_outarray_append_typed(VkCooperativeMatrixProperties2EXT, out, p)
+   {
+      *p = (struct VkCooperativeMatrixProperties2EXT){
+         .sType = VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_2_EXT,
+         .MGranularity = prop->m,
+         .NGranularity = prop->n,
+         .KGranularity = prop->k,
+         .AType = prop->a_type,
+         .BType = prop->b_type,
+         .CType = prop->c_type,
+         .ResultType = prop->r_type
+      };
+   }
+}
+
+static void
+fill_array_sizes_structs(const struct nvk_physical_device *pdev, struct __vk_outarray *base,
+                         void (*array_size_cb)(struct __vk_outarray *base, struct matrix_prop *prop, void *fill_data),
+                         void *fill_data)
+{
    if (pdev->info.cls_compute < VOLTA_COMPUTE_A)
-      return VK_SUCCESS;
+      return;
 
+   struct matrix_prop prop;
    if (pdev->info.cls_compute >= TURING_COMPUTE_A) {
       for (int use_result_f32 = 0; use_result_f32 < 2; use_result_f32++) {
          const VkComponentTypeKHR input_type_cd = use_result_f32 ? VK_COMPONENT_TYPE_FLOAT32_KHR : VK_COMPONENT_TYPE_FLOAT16_KHR;
 
-         vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, &out, p)
-         {
-            *p = (struct VkCooperativeMatrixPropertiesKHR){
-               .sType = VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR,
-               .MSize = 16,
-               .NSize = 16,
-               .KSize = 16,
-               .AType = VK_COMPONENT_TYPE_FLOAT16_KHR,
-               .BType = VK_COMPONENT_TYPE_FLOAT16_KHR,
-               .CType = input_type_cd,
-               .ResultType = input_type_cd,
-               .saturatingAccumulation = false,
-               .scope = VK_SCOPE_SUBGROUP_KHR
-            };
-         }
+         prop.m = 16;
+         prop.n = 16;
+         prop.k = 16;
+         prop.a_type = VK_COMPONENT_TYPE_FLOAT16_KHR;
+         prop.b_type = VK_COMPONENT_TYPE_FLOAT16_KHR;
+         prop.c_type = input_type_cd;
+         prop.r_type = input_type_cd;
+         prop.saturate = false;
+         (*array_size_cb)(base, &prop, fill_data);
 
-         vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, &out, p)
-         {
-            *p = (struct VkCooperativeMatrixPropertiesKHR){
-               .sType = VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR,
-               .MSize = 16,
-               .NSize = 8,
-               .KSize = 16,
-               .AType = VK_COMPONENT_TYPE_FLOAT16_KHR,
-               .BType = VK_COMPONENT_TYPE_FLOAT16_KHR,
-               .CType = input_type_cd,
-               .ResultType = input_type_cd,
-               .saturatingAccumulation = false,
-               .scope = VK_SCOPE_SUBGROUP_KHR
-            };
-         }
+         prop.n = 8;
+         (*array_size_cb)(base, &prop, fill_data);
 
-         vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, &out, p)
-         {
-            *p = (struct VkCooperativeMatrixPropertiesKHR){
-               .sType = VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR,
-               .MSize = 16,
-               .NSize = 8,
-               .KSize = 8,
-               .AType = VK_COMPONENT_TYPE_FLOAT16_KHR,
-               .BType = VK_COMPONENT_TYPE_FLOAT16_KHR,
-               .CType = input_type_cd,
-               .ResultType = input_type_cd,
-               .saturatingAccumulation = false,
-               .scope = VK_SCOPE_SUBGROUP_KHR
-            };
-         }
+         prop.k = 8;
+         (*array_size_cb)(base, &prop, fill_data);
       }
    }
 
@@ -2112,76 +2149,58 @@ nvk_GetPhysicalDeviceCooperativeMatrixPropertiesKHR(VkPhysicalDevice physicalDev
             if (result_type == VK_COMPONENT_TYPE_UINT32_KHR && sat)
                continue;
 
-            vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, &out, p)
-            {
-               *p = (struct VkCooperativeMatrixPropertiesKHR){
-                  .sType = VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR,
-                  .MSize = 16,
-                  .NSize = 16,
-                  .KSize = 32,
-                  .AType = input_type_ab,
-                  .BType = input_type_ab,
-                  .CType = result_type,
-                  .ResultType = result_type,
-                  .saturatingAccumulation = sat,
-                  .scope = VK_SCOPE_SUBGROUP_KHR
-               };
-            }
+            prop.m = 16;
+            prop.n = 16;
+            prop.k = 32;
+            prop.a_type = input_type_ab;
+            prop.b_type = input_type_ab;
+            prop.c_type = result_type;
+            prop.r_type = result_type;
+            prop.saturate = sat;
+            (*array_size_cb)(base, &prop, fill_data);
 
-            vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, &out, p)
-            {
-               *p = (struct VkCooperativeMatrixPropertiesKHR){
-                  .sType = VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR,
-                  .MSize = 16,
-                  .NSize = 8,
-                  .KSize = 32,
-                  .AType = input_type_ab,
-                  .BType = input_type_ab,
-                  .CType = result_type,
-                  .ResultType = result_type,
-                  .saturatingAccumulation = sat,
-                  .scope = VK_SCOPE_SUBGROUP_KHR
-               };
-            }
+            prop.n = 8;
+            (*array_size_cb)(base, &prop, fill_data);
 
             if (pdev->info.cls_compute >= AMPERE_COMPUTE_A) {
-               vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, &out, p)
-               {
-                  *p = (struct VkCooperativeMatrixPropertiesKHR){
-                     .sType = VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR,
-                     .MSize = 16,
-                     .NSize = 8,
-                     .KSize = 16,
-                     .AType = input_type_ab,
-                     .BType = input_type_ab,
-                     .CType = result_type,
-                     .ResultType = result_type,
-                     .saturatingAccumulation = sat,
-                     .scope = VK_SCOPE_SUBGROUP_KHR
-                  };
-               }
+
+               prop.k = 16;
+               (*array_size_cb)(base, &prop, fill_data);
             }
 
             if (pdev->info.cls_compute < BLACKWELL_COMPUTE_A) {
-               vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, &out, p)
-               {
-                  *p = (struct VkCooperativeMatrixPropertiesKHR){
-                     .sType = VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR,
-                     .MSize = 8,
-                     .NSize = 8,
-                     .KSize = 16,
-                     .AType = input_type_ab,
-                     .BType = input_type_ab,
-                     .CType = result_type,
-                     .ResultType = result_type,
-                     .saturatingAccumulation = sat,
-                  .scope = VK_SCOPE_SUBGROUP_KHR
-                  };
-               }
+               prop.m = 8;
+               (*array_size_cb)(base, &prop, fill_data);
             }
          }
       }
    }
 
+
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+nvk_GetPhysicalDeviceCooperativeMatrixPropertiesKHR(VkPhysicalDevice physicalDevice, uint32_t *pPropertyCount,
+                                                    VkCooperativeMatrixPropertiesKHR *pProperties)
+{
+   VK_FROM_HANDLE(nvk_physical_device, pdev, physicalDevice);
+   VK_OUTARRAY_MAKE_TYPED(VkCooperativeMatrixPropertiesKHR, out, pProperties, pPropertyCount);
+
+   fill_array_sizes_structs(pdev, &out.base, fill_matrix_prop_khr, NULL);
+   return vk_outarray_status(&out);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+nvk_GetPhysicalDeviceCooperativeMatrixProperties2EXT(VkPhysicalDevice physicalDevice,
+                                                     const VkPhysicalDeviceCooperativeMatrixInfo2EXT *info,
+                                                     uint32_t *pPropertyCount,
+                                                     VkCooperativeMatrixProperties2EXT *pProperties)
+{
+   VK_FROM_HANDLE(nvk_physical_device, pdev, physicalDevice);
+   VK_OUTARRAY_MAKE_TYPED(VkCooperativeMatrixProperties2EXT, out, pProperties, pPropertyCount);
+
+   bool saturate_flag = !!(info->flags & VK_COOPERATIVE_MATRIX_SATURATING_ACCUMULATION_BIT_EXT);
+   if (info->scope == VK_SCOPE_SUBGROUP_KHR)
+      fill_array_sizes_structs(pdev, &out.base, fill_matrix_prop2_ext, (void *)&saturate_flag);
    return vk_outarray_status(&out);
 }
