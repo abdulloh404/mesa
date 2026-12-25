@@ -99,6 +99,44 @@ ethosu_scatter_nd_as_pad(const struct pipe_ml_operation *scatter,
    return true;
 }
 
+bool
+ethosu_pooling_can_normalize_stride(const struct pipe_ml_operation *operation)
+{
+   const struct pipe_tensor *input = operation->input_tensors[0];
+
+   return operation->type == PIPE_ML_OPERATION_TYPE_POOLING &&
+          operation->pooling.filter_height == input->dims[1] &&
+          operation->pooling.filter_width == input->dims[2] &&
+          operation->pooling.stride_y == input->dims[1] &&
+          operation->pooling.stride_x == input->dims[2] &&
+          operation->pooling.padding_top == 0 &&
+          operation->pooling.padding_bottom == 0 &&
+          operation->pooling.padding_left == 0 &&
+          operation->pooling.padding_right == 0;
+}
+
+bool
+ethosu_maxpool_can_split_stride(const struct pipe_ml_operation *operation)
+{
+   const struct pipe_tensor *input = operation->input_tensors[0];
+   const struct pipe_tensor *output = operation->output_tensors[0];
+
+   if (operation->pooling.type != PIPE_ML_POOLING_TYPE_MAX ||
+       !output->dims[1] || !output->dims[2])
+      return false;
+
+   return (operation->pooling.stride_y <= 3 ||
+           (!operation->pooling.padding_top && !operation->pooling.padding_bottom &&
+            (uint64_t)(output->dims[1] - 1) * operation->pooling.stride_y +
+                  operation->pooling.filter_height <=
+               input->dims[1])) &&
+          (operation->pooling.stride_x <= 3 ||
+           (!operation->pooling.padding_left && !operation->pooling.padding_right &&
+            (uint64_t)(output->dims[2] - 1) * operation->pooling.stride_x +
+                  operation->pooling.filter_width <=
+               input->dims[2]));
+}
+
 static const struct pipe_ml_operation *
 ethosu_find_first_producer(const struct pipe_ml_operation *poperations,
                            unsigned count,
@@ -1184,10 +1222,50 @@ ethosu_lower_pooling(struct ethosu_subgraph *subgraph,
    operation->kernel.stride_y = poperation->pooling.stride_y;
    operation->kernel.stride_x = poperation->pooling.stride_x;
 
+   if (ethosu_pooling_can_normalize_stride(poperation)) {
+      operation->kernel.stride_y = 1;
+      operation->kernel.stride_x = 1;
+   }
+
    operation->pad.top = poperation->pooling.padding_top;
    operation->pad.bottom = poperation->pooling.padding_bottom;
    operation->pad.left = poperation->pooling.padding_left;
    operation->pad.right = poperation->pooling.padding_right;
+}
+
+static void
+ethosu_append_pooling(struct ethosu_subgraph *subgraph,
+                      const struct ethosu_operation *operation)
+{
+   bool split_y = operation->kernel.stride_y > 3;
+   bool split_x = operation->kernel.stride_x > 3;
+   unsigned rows = split_y ? operation->ofm.shape.height : 1;
+   unsigned columns = split_x ? operation->ofm.shape.width : 1;
+   struct ethosu_operation slice = *operation;
+
+   /* Use one window along each axis whose stride cannot be encoded. Keep
+    * the parent tensor's strides and move the base addresses per window. */
+   if (split_y) {
+      slice.ifm.shape.height = slice.kernel.height;
+      slice.ofm.shape.height = 1;
+      slice.kernel.stride_y = 1;
+   }
+   if (split_x) {
+      slice.ifm.shape.width = slice.kernel.width;
+      slice.ofm.shape.width = 1;
+      slice.kernel.stride_x = 1;
+   }
+
+   for (unsigned y = 0; y < rows; y++) {
+      for (unsigned x = 0; x < columns; x++) {
+         slice.ifm.tiles.addresses[0] =
+            y * operation->kernel.stride_y * operation->ifm.stride.y +
+            x * operation->kernel.stride_x * operation->ifm.stride.x;
+         slice.ofm.tiles.addresses[0] =
+            y * operation->ofm.stride.y + x * operation->ofm.stride.x;
+         util_dynarray_append(&subgraph->operations, slice);
+      }
+   }
 }
 
 static void
@@ -1500,7 +1578,7 @@ ethosu_append_pool_nop(struct ethosu_subgraph *subgraph,
 static void
 ethosu_lower_pad(struct ethosu_subgraph *subgraph,
                  const struct pipe_ml_operation *poperation,
-                 struct pipe_tensor *input)
+                 struct pipe_tensor *input, bool fold_copy)
 {
    struct ethosu_feature_map input_fm = {0};
    struct ethosu_feature_map inner_ofm = {0};
@@ -1536,7 +1614,23 @@ ethosu_lower_pad(struct ethosu_subgraph *subgraph,
                poperation->pad.before_y, poperation->pad.before_x,
                poperation->pad.before_z, input->dims[1], input->dims[2],
                input->dims[3], &inner_ofm);
-   ethosu_append_pool_nop(subgraph, &input_fm, &inner_ofm);
+   struct ethosu_operation *writer = fold_copy && subgraph->operations.size ? util_dynarray_top_ptr(&subgraph->operations, struct ethosu_operation) : NULL;
+
+   /* Let the convolution write the interior while the pad fills the border. */
+   if (writer && writer->type == ETHOSU_OPERATION_TYPE_CONVOLUTION &&
+       writer->ofm.tensor == input_fm.tensor &&
+       ethosu_is_feature_map_in_io(&writer->ofm) &&
+       !writer->ofm.tiles.addresses[0] &&
+       writer->ofm.shape.width == input_fm.shape.width &&
+       writer->ofm.shape.height == input_fm.shape.height &&
+       writer->ofm.shape.depth == input_fm.shape.depth &&
+       writer->ofm.scale == inner_ofm.scale &&
+       writer->ofm.zero_point == inner_ofm.zero_point &&
+       writer->ofm.precision == inner_ofm.precision &&
+       writer->ofm.is_signed == inner_ofm.is_signed)
+      writer->ofm = inner_ofm;
+   else
+      ethosu_append_pool_nop(subgraph, &input_fm, &inner_ofm);
 
    if (poperation->pad.before_y) {
       set_pad_ofm(subgraph, poperation, 0, 0, 0,
@@ -2979,6 +3073,59 @@ ethosu_lower_concatenation(struct ethosu_subgraph *subgraph,
    }
 }
 
+static bool
+ethosu_fold_concat_copy(struct ethosu_subgraph *subgraph,
+                        const struct pipe_ml_operation *poperations,
+                        unsigned count, const struct pipe_ml_operation *concat,
+                        unsigned input_idx, const struct ethosu_operation *copy)
+{
+   const struct pipe_tensor *input = concat->input_tensors[input_idx];
+   const struct ethosu_feature_map *ifm = &copy->ifm;
+   const struct ethosu_feature_map *ofm = &copy->ofm;
+
+   if (concat->type != PIPE_ML_OPERATION_TYPE_CONCATENATION ||
+       concat->conc.axis != 3 || input->is_external_output ||
+       (ifm->shape.height == 1 && ifm->shape.width == 1) ||
+       !ethosu_is_feature_map_in_io(ifm) ||
+       ifm->tensor->layout != ETHOSU_LAYOUT_NHCWB16 ||
+       ofm->tensor->layout != ETHOSU_LAYOUT_NHCWB16 ||
+       ifm->shape.depth % 16 || ifm->scale != ofm->scale ||
+       ifm->zero_point != ofm->zero_point ||
+       ifm->precision != ofm->precision || ifm->is_signed != ofm->is_signed ||
+       ethosu_find_only_consumer(poperations, count, input->index) != concat)
+      return false;
+
+   struct ethosu_operation *writer = NULL;
+   util_dynarray_foreach (&subgraph->operations, struct ethosu_operation, operation) {
+      if (operation->ifm.tensor == ifm->tensor ||
+          operation->ifm2.tensor == ifm->tensor)
+         return false;
+      if (operation->ofm.tensor != ifm->tensor)
+         continue;
+      if (writer)
+         return false;
+      writer = operation;
+   }
+
+   if (!writer ||
+       (writer->type != ETHOSU_OPERATION_TYPE_CONVOLUTION &&
+        (writer->type != ETHOSU_OPERATION_TYPE_POOLING || !writer->pooling.nop)) ||
+       !ethosu_is_feature_map_in_io(&writer->ofm) ||
+       writer->ofm.tiles.addresses[0] ||
+       writer->ofm.scale != ifm->scale ||
+       writer->ofm.zero_point != ifm->zero_point ||
+       writer->ofm.precision != ifm->precision ||
+       writer->ofm.is_signed != ifm->is_signed ||
+       writer->ofm.shape.height != ifm->shape.height ||
+       writer->ofm.shape.width != ifm->shape.width ||
+       writer->ofm.shape.depth != ifm->shape.depth)
+      return false;
+
+   /* The writer can produce this channel slice directly in the concat. */
+   writer->ofm = *ofm;
+   return true;
+}
+
 static void
 ethosu_lower_unpack(struct ethosu_subgraph *subgraph,
                     const struct pipe_ml_operation *poperation,
@@ -3737,6 +3884,33 @@ register_tensors(struct ethosu_subgraph *subgraph,
          }
       }
    }
+
+   if (DBG_ENABLED(ETHOSU_DBG_DISABLE_NHCWB16))
+      return;
+
+   /* A directly fused leaky ReLU aliases the convolution's output. Choose
+    * the layout for both tensors based on the readers of the activated data. */
+   for (unsigned i = 0; i < count; i++) {
+      const struct pipe_ml_operation *conv = &poperations[i];
+      if (conv->type != PIPE_ML_OPERATION_TYPE_CONVOLUTION)
+         continue;
+
+      const struct pipe_tensor *conv_output = conv->output_tensors[0];
+      const struct pipe_ml_operation *lut =
+         ethosu_find_fusible_lut(poperations, count, conv_output->index);
+      if (!lut || lut->type != PIPE_ML_OPERATION_TYPE_LEAKY_RELU ||
+          lut->input_tensors[0]->index != conv_output->index)
+         continue;
+
+      const struct pipe_tensor *lut_output = lut->output_tensors[0];
+      if (lut_output->is_external_output ||
+          !ethosu_tensor_keeps_brick(subgraph, poperations, count, lut,
+                                     lut_output))
+         continue;
+
+      ethosu_find_tensor(subgraph, conv_output->index)->layout = ETHOSU_LAYOUT_NHCWB16;
+      ethosu_find_tensor(subgraph, lut_output->index)->layout = ETHOSU_LAYOUT_NHCWB16;
+   }
 }
 
 static void
@@ -3965,61 +4139,202 @@ ethosu_search_block_configs(struct ethosu_subgraph *subgraph)
    }
 }
 
+static bool
+ethosu_should_stage_weights(const struct ethosu_operation *operation,
+                            bool shared_weights)
+{
+   if (operation->type != ETHOSU_OPERATION_TYPE_CONVOLUTION ||
+       !operation->conv.weights_in_sram)
+      return false;
+
+   /* A convolution that fits one spatial block can read its weights
+    * from their original storage and avoid a separate DMA upload. For
+    * spatial kernels, only stream if the output also fits the block's depth,
+    * since larger weights can benefit from overlapping the upload. */
+   bool pointwise = operation->kernel.width == 1 && operation->kernel.height == 1;
+
+   return operation->conv.depthwise ||
+          shared_weights ||
+          (!pointwise &&
+           operation->ofm.shape.depth > operation->block_config.ofm_block.depth) ||
+          operation->ofm.shape.width > operation->block_config.ofm_block.width ||
+          operation->ofm.shape.height > operation->block_config.ofm_block.height;
+}
+
+static unsigned
+ethosu_weight_slice_depth(const struct ethosu_subgraph *subgraph,
+                          const struct ethosu_operation *operation,
+                          const struct ethosu_operation *next)
+{
+   const struct ethosu_ml_device *device = ethosu_ml_device(subgraph->base.device);
+   const struct ethosu_feature_map *ofm = &operation->ofm;
+
+   /* A 3x3 branch writing half a small blocked concat can use two
+    * channel slices while retaining its offset within the concat. */
+   bool concat_branch = ofm->tensor &&
+                        ofm->tensor->layout == ETHOSU_LAYOUT_NHCWB16 &&
+                        ofm->tensor->shape.depth == 2 * ofm->shape.depth &&
+                        ofm->shape.depth >= 32 && !(ofm->shape.depth % 32) &&
+                        (!ofm->tiles.addresses[0] ||
+                         ofm->tiles.addresses[0] ==
+                            ofm->shape.depth / 16 * ofm->stride.c) &&
+                        ofm->shape.width <= 16 && ofm->shape.height <= 16 &&
+                        operation->kernel.width == 3 && operation->kernel.height == 3;
+
+   if (device->is_u65 || !device->sram_size ||
+       !ethosu_should_stage_weights(operation, false) ||
+       operation->kernel.depthwise ||
+       operation->conv.depthwise || operation->reuses_coefs ||
+       (next && next->reuses_coefs) || operation->lut.size ||
+       !ethosu_is_feature_map_in_io(ofm) ||
+       (!concat_branch && (ofm->tiles.addresses[0] ||
+                           ofm->shape.depth != ofm->tensor->shape.depth)) ||
+       ofm->shape.width != ofm->tensor->shape.width ||
+       ofm->shape.height != ofm->tensor->shape.height)
+      return 0;
+
+   /* Small pointwise convolutions on narrow maps can overlap uploads even
+    * when their weights are smaller than the general slicing threshold. */
+   bool small_pointwise = operation->kernel.width == 1 &&
+                          operation->kernel.height == 1 &&
+                          ofm->shape.width <= 5;
+   unsigned min_weights = (small_pointwise ? 16 : 64) * 1024;
+
+   /* Extra dispatches can outweigh the upload overlap on wider maps. */
+   if (!concat_branch && !small_pointwise &&
+       ofm->shape.height > 1 && ofm->shape.width > 1 &&
+       (ofm->shape.width > operation->block_config.ofm_block.width ||
+        ofm->shape.width > ofm->shape.height / 2))
+      return 0;
+
+   /* Stage a few channel bricks at a time so the next upload can overlap
+    * compute. Part-kernel convolutions use smaller slices because each
+    * output channel tends to carry more coefficients. */
+   unsigned depth = concat_branch ? ofm->shape.depth / 2 : operation->block_config.is_partkernel ? 32
+                                                                                                 : 64;
+
+   if (operation->conv.weight_data_size <= min_weights ||
+       (!concat_branch && ofm->shape.depth <= 2 * depth) ||
+       operation->conv.weight_data_size % ofm->shape.depth)
+      return 0;
+
+   unsigned bytes_per_channel = operation->conv.weight_data_size / ofm->shape.depth;
+
+   /* Keep both slices well below the SRAM budget to leave room for feature
+    * maps and encoded coefficient alignment. */
+   if ((uint64_t)bytes_per_channel * depth > device->sram_size / 4)
+      return 0;
+
+   return depth;
+}
+
+static void
+ethosu_encode_weight_slices(struct ethosu_subgraph *subgraph,
+                            struct ethosu_operation *operation,
+                            unsigned slice_depth)
+{
+   const struct ethosu_feature_map *ofm = &operation->ofm;
+   unsigned channel_size = operation->conv.weight_data_size / ofm->shape.depth;
+   bool brick = ofm->tensor->layout == ETHOSU_LAYOUT_NHCWB16;
+
+   for (unsigned first = 0; first < ofm->shape.depth; first += slice_depth) {
+      struct ethosu_operation slice = *operation;
+      unsigned channels = MIN2(ofm->shape.depth - first, slice_depth);
+      unsigned steps = brick ? first / 16 : first;
+
+      slice.ofm.shape.depth = channels;
+      slice.ofm.tiles.addresses[0] += steps * ofm->stride.c;
+      slice.conv.weight_data_size = channels * channel_size;
+      if (operation->kernel.scales)
+         slice.kernel.scales += first;
+      if (operation->kernel.zero_points)
+         slice.kernel.zero_points += first;
+      int32_t *bias = operation->conv.bias_data;
+      fill_coefs(subgraph, &slice, bias ? bias + first : NULL,
+                 operation->conv.weight_data + first * channel_size,
+                 slice.conv.weight_data_size);
+
+      /* The slices borrow pointers only until their coefficients are encoded. */
+      slice.conv.weight_data = NULL;
+      slice.conv.bias_data = NULL;
+      slice.kernel.scales = NULL;
+      slice.kernel.zero_points = NULL;
+      util_dynarray_append(&subgraph->operations, slice);
+   }
+
+   free(operation->conv.weight_data);
+   free(operation->conv.bias_data);
+   free(operation->kernel.scales);
+   free(operation->kernel.zero_points);
+}
+
 static void
 ethosu_encode_weights(struct ethosu_subgraph *subgraph)
 {
+   struct util_dynarray original = subgraph->operations;
+   unsigned count =
+      util_dynarray_num_elements(&original, struct ethosu_operation);
    struct ethosu_operation *owner = NULL;
 
-   util_dynarray_foreach (&subgraph->operations, struct ethosu_operation,
-                          operation) {
-      if (operation->type != ETHOSU_OPERATION_TYPE_CONVOLUTION ||
-          ethosu_operation_is_matmul(operation))
-         continue;
+   subgraph->operations = UTIL_DYNARRAY_INIT;
+   for (unsigned i = 0; i < count; i++) {
+      struct ethosu_operation *operation =
+         util_dynarray_element(&original, struct ethosu_operation, i);
 
-      if (operation->reuses_coefs) {
-         assert(owner);
-         operation->conv.weights = owner->conv.weights;
-         operation->conv.scales = owner->conv.scales;
-         operation->conv.scale = owner->conv.scale;
-         operation->conv.shift = owner->conv.shift;
-         continue;
+      if (operation->type == ETHOSU_OPERATION_TYPE_CONVOLUTION) {
+         if (operation->reuses_coefs) {
+            assert(owner);
+            operation->conv.weights = owner->conv.weights;
+            operation->conv.scales = owner->conv.scales;
+            operation->conv.scale = owner->conv.scale;
+            operation->conv.shift = owner->conv.shift;
+         } else {
+            const struct ethosu_operation *next = i + 1 < count ? util_dynarray_element(&original, struct ethosu_operation, i + 1) : NULL;
+            unsigned depth = ethosu_weight_slice_depth(subgraph, operation, next);
+
+            if (depth) {
+               ethosu_encode_weight_slices(subgraph, operation, depth);
+               owner = NULL;
+               continue;
+            }
+
+            fill_coefs(subgraph, operation, operation->conv.bias_data,
+                       operation->conv.weight_data, operation->conv.weight_data_size);
+            owner = operation;
+         }
       }
 
-      fill_coefs(subgraph, operation, operation->conv.bias_data,
-                 operation->conv.weight_data,
-                 operation->conv.weight_data_size);
-
-      owner = operation;
+      util_dynarray_append(&subgraph->operations, *operation);
    }
-}
 
-static bool
-ethosu_weights_in_sram(struct ethosu_subgraph *subgraph,
-                       const struct ethosu_operation *operation)
-{
-   return operation->type == ETHOSU_OPERATION_TYPE_CONVOLUTION &&
-          operation->conv.weights_in_sram &&
-          ethosu_coefficient_size(operation) <=
-             ethosu_ml_device(subgraph->base.device)->sram_size;
+   util_dynarray_fini(&original);
 }
 
 static void
 ethosu_insert_dma_operations(struct ethosu_subgraph *subgraph)
 {
+   const struct ethosu_ml_device *device = ethosu_ml_device(subgraph->base.device);
    struct util_dynarray lowered = subgraph->operations;
+   unsigned count = util_dynarray_num_elements(&lowered, struct ethosu_operation);
 
    subgraph->operations = UTIL_DYNARRAY_INIT;
 
-   util_dynarray_foreach (&lowered, struct ethosu_operation,
-                          lowered_operation) {
-      struct ethosu_operation operation = *lowered_operation;
+   for (unsigned i = 0; i < count; i++) {
+      struct ethosu_operation operation =
+         *util_dynarray_element(&lowered, struct ethosu_operation, i);
+      const struct ethosu_operation *next = i + 1 < count ? util_dynarray_element(&lowered, struct ethosu_operation, i + 1) : NULL;
       struct ethosu_operation dma_operation;
 
-      if (ethosu_weights_in_sram(subgraph, &operation)) {
+      if (!operation.reuses_coefs &&
+          operation.type == ETHOSU_OPERATION_TYPE_CONVOLUTION &&
+          (ethosu_should_stage_weights(&operation,
+                                       next && next->reuses_coefs) ||
+           (operation.conv.prefetch_weights &&
+            ethosu_coefficient_size(&operation) <= 2048)) &&
+          ethosu_coefficient_size(&operation) <= device->sram_size) {
          operation_set_defaults(&dma_operation);
          ethosu_lower_dma(&operation, &dma_operation);
-         if (!operation.reuses_coefs)
-            util_dynarray_append(&subgraph->operations, dma_operation);
+         util_dynarray_append(&subgraph->operations, dma_operation);
       }
 
       if (operation.lut.size && !operation.reuses_coefs) {
@@ -4173,6 +4488,12 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
                                     poperations[i].output_tensors[0]->index);
 
          ethosu_lower_fully_connected(subgraph, &poperations[i], input_tensor, &operation);
+         /* A short upload can run during the preceding fully connected
+          * layer, keeping the next layer's weights ready at dispatch. */
+         operation.conv.prefetch_weights =
+            i > 0 &&
+            poperations[i - 1].type == PIPE_ML_OPERATION_TYPE_FULLY_CONNECTED &&
+            poperations[i - 1].output_tensors[0]->index == input_tensor->index;
          if (lut)
             ethosu_fuse_lut(subgraph, lut, &operation);
          util_dynarray_append(&subgraph->operations, operation);
@@ -4326,7 +4647,7 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
 
       case PIPE_ML_OPERATION_TYPE_POOLING: {
          ethosu_lower_pooling(subgraph, &poperations[i], &operation);
-         util_dynarray_append(&subgraph->operations, operation);
+         ethosu_append_pooling(subgraph, &operation);
          break;
       }
 
@@ -4438,7 +4759,9 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
          for (int j = poperations[i].input_count - 1; j >= 0; j--) {
             operation_set_defaults(&operation);
             ethosu_lower_concatenation(subgraph, &poperations[i], j, &operation);
-            util_dynarray_append(&subgraph->operations, operation);
+            if (!ethosu_fold_concat_copy(subgraph, poperations, count,
+                                         &poperations[i], j, &operation))
+               util_dynarray_append(&subgraph->operations, operation);
          }
          break;
       }
@@ -4477,8 +4800,14 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
                 poperations, count, poperations[i].output_tensors[0]->index))
             break;
 
-         ethosu_lower_pad(subgraph, &poperations[i],
-                          poperations[i].input_tensors[0]);
+         struct pipe_tensor *input = poperations[i].input_tensors[0];
+         bool fold_copy =
+            i > 0 && poperations[i - 1].type == PIPE_ML_OPERATION_TYPE_CONVOLUTION &&
+            poperations[i - 1].output_tensors[0]->index == input->index &&
+            !input->is_external_output &&
+            !poperations[i].pad.before_z && !poperations[i].pad.after_z &&
+            ethosu_find_only_consumer(poperations, count, input->index) == &poperations[i];
+         ethosu_lower_pad(subgraph, &poperations[i], input, fold_copy);
          break;
       }
 
@@ -4487,7 +4816,7 @@ ethosu_lower_from_gallium(struct ethosu_subgraph *subgraph,
          ASSERTED bool ok = ethosu_scatter_nd_as_pad(&poperations[i], &pad);
 
          assert(ok);
-         ethosu_lower_pad(subgraph, &pad, poperations[i].input_tensors[1]);
+         ethosu_lower_pad(subgraph, &pad, poperations[i].input_tensors[1], false);
          break;
       }
 

@@ -238,6 +238,7 @@ struct ethosu_operation {
          bool depthwise;
          bool weight_sparse;
          bool weights_in_sram;
+         bool prefetch_weights;
          unsigned scale;
          unsigned shift;
          int activation_min;
