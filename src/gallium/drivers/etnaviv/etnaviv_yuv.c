@@ -7,22 +7,23 @@
 #include "etnaviv_emit.h"
 #include "etnaviv_yuv.h"
 
-void
-etna_yuv_emit_plane(struct etna_context *ctx, struct etna_resource *plane,
-                    enum etna_resource_status status, uint32_t base, uint32_t stride)
+#include "blit/etna_blit.h"
+
+static struct etna_yuv_plane
+etna_yuv_plane(struct etna_context *ctx, struct etna_resource *plane,
+               enum etna_resource_status status)
 {
-   if (!plane)
-      return;
-
-   uint32_t flags = (status == ETNA_PENDING_WRITE) ? ETNA_RELOC_WRITE : ETNA_RELOC_READ;
-
    etna_resource_used(ctx, &plane->base, status);
-   etna_set_state_reloc(ctx->stream, base, &(struct etna_reloc) {
-      .bo = plane->bo,
-      .offset = plane->levels[0].offset,
-      .flags = flags,
-   });
-   etna_set_state(ctx->stream, stride, plane->levels[0].stride);
+
+   return (struct etna_yuv_plane) {
+      .addr = {
+         .bo = plane->bo,
+         .offset = plane->levels[0].offset,
+         .access = (status == ETNA_PENDING_WRITE) ? ETNA_BLIT_ACCESS_WRITE
+                                                  : ETNA_BLIT_ACCESS_READ,
+      },
+      .stride = plane->levels[0].stride,
+   };
 }
 
 bool
@@ -32,7 +33,7 @@ etna_try_yuv_blit(struct pipe_context *pctx,
    struct etna_context *ctx = etna_context(pctx);
    struct etna_cmd_stream *stream = ctx->stream;
    struct pipe_resource *src = blit_info->src.resource;
-   struct etna_yuv_config config = { 0 };
+   struct etna_yuv_tile_op op = { 0 };
    ASSERTED unsigned num_planes;
    int idx = 0;
 
@@ -41,13 +42,12 @@ etna_try_yuv_blit(struct pipe_context *pctx,
    assert(blit_info->src.level == 0);
    assert(blit_info->dst.level == 0);
 
-   config.dst = etna_resource(blit_info->dst.resource);
-   config.height = blit_info->dst.box.height;
-   config.width = blit_info->dst.box.width;
+   op.height = blit_info->dst.box.height;
+   op.width = blit_info->dst.box.width;
 
    switch (blit_info->src.format) {
    case PIPE_FORMAT_NV12:
-      config.format = 0x1;
+      op.format = 0x1;
       num_planes = 2;
       break;
    default:
@@ -55,11 +55,15 @@ etna_try_yuv_blit(struct pipe_context *pctx,
    }
 
    while (src) {
-      config.planes[idx++] = etna_resource(src);
+      op.planes[idx++] = etna_yuv_plane(ctx, etna_resource(src),
+                                        ETNA_PENDING_READ);
       src = src->next;
    }
 
    assert(idx == num_planes);
+
+   op.dst = etna_yuv_plane(ctx, etna_resource(blit_info->dst.resource),
+                           ETNA_PENDING_WRITE);
 
    etna_set_state(stream, VIVS_GL_FLUSH_CACHE,
                   VIVS_GL_FLUSH_CACHE_COLOR | VIVS_GL_FLUSH_CACHE_DEPTH);
@@ -68,7 +72,7 @@ etna_try_yuv_blit(struct pipe_context *pctx,
    etna_set_state(stream, VIVS_TS_FLUSH_CACHE, VIVS_TS_FLUSH_CACHE_FLUSH);
    etna_set_state(stream, VIVS_TS_MEM_CONFIG, 0);
 
-   ctx->emit_yuv_tiler_state(ctx, &config);
+   ctx->emit_yuv_tiler_state(ctx, &op);
 
    ctx->dirty |= ETNA_DIRTY_TS;
 
