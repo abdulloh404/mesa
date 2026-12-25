@@ -1,0 +1,16 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture: vec4 ops, swizzles, dot (K=16 floats)
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) writeonly buffer O { vec4 o[]; };
+layout(std430, binding = 1) readonly buffer A { vec4 a[]; };
+layout(std430, binding = 2) readonly buffer B { vec4 b[]; };
+void main() {
+   uint i = gl_GlobalInvocationID.x;
+   vec4 x = a[i & 63u], y = b[i & 63u];
+   o[i * 4u + 0u] = x + y.wzyx;
+   o[i * 4u + 1u] = x * y - vec4(1.0, 2.0, 3.0, 4.0);
+   o[i * 4u + 2u] = vec4(dot(x, y), dot(x.xyz, y.xyz), dot(x.xy, y.zw), max(x.x, y.y));
+   o[i * 4u + 3u] = mix(x, y, vec4(0.5)) + vec4(lessThan(x, y));
+}

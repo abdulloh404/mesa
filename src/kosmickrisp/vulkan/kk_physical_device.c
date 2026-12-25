@@ -17,6 +17,7 @@
 
 #include "kosmickrisp/bridge/mtl_bridge.h"
 #include "kosmickrisp/bridge/ns_process_info.h"
+#include "kosmickrisp/compiler/nir_to_air.h"
 #include "kosmickrisp/compiler/nir_to_msl.h"
 
 #include "util/disk_cache.h"
@@ -28,6 +29,8 @@
 #include "vk_device.h"
 #include "vk_drm_syncobj.h"
 #include "vk_shader_module.h"
+
+#include <sys/sysctl.h>
 
 static uint32_t
 kk_get_vk_version()
@@ -981,6 +984,31 @@ kk_physical_device_init_pipeline_cache(struct kk_physical_device *pdev)
                        &instance->drirc.misc.position_always_invariant,
                        sizeof(instance->drirc.misc.position_always_invariant));
 
+   /* With MESA_KK_AIR, cached shaders hold emitter metallibs. The emitter
+    * version, the AIR switches, the workaround mask and the macOS build
+    * (Metal's AIR reader) are then part of the cache key. */
+   if (pdev->settings.air) {
+      const struct {
+         uint32_t version;
+         uint32_t stages;
+         uint32_t keep_msl;
+         uint32_t pad;
+         uint64_t disabled_workarounds;
+      } air_key = {
+         .version = KK_AIR_EMITTER_VERSION,
+         .stages = pdev->settings.air_stages,
+         .keep_msl = pdev->settings.air_keep_msl,
+         .disabled_workarounds = pdev->settings.disabled_workarounds,
+      };
+      _mesa_blake3_update(&blake3_ctx, &air_key, sizeof(air_key));
+
+      char os_build[64] = "";
+      size_t os_build_len = sizeof(os_build) - 1;
+      if (sysctlbyname("kern.osversion", os_build, &os_build_len, NULL, 0) != 0)
+         os_build[0] = '\0';
+      _mesa_blake3_update(&blake3_ctx, os_build, strlen(os_build));
+   }
+
    unsigned char blake3[BLAKE3_KEY_LEN];
    _mesa_blake3_final(&blake3_ctx, blake3);
 
@@ -1098,6 +1126,32 @@ kk_parse_environment_options(struct kk_physical_device *pdev)
 {
    struct kk_env_settings *settings = &pdev->settings;
 
+   settings->air = debug_get_bool_option("MESA_KK_AIR", false);
+   settings->air_emit_dump_dir = debug_get_option("MESA_KK_AIR_EMIT_DUMP", NULL);
+   settings->air_log = debug_get_bool_option("MESA_KK_AIR_LOG", false) ||
+                       settings->air_emit_dump_dir != NULL;
+   settings->air_keep_msl = debug_get_bool_option("MESA_KK_AIR_KEEP_MSL", false);
+   settings->air_reject_lib = debug_get_bool_option("MESA_KK_AIR_REJECT_LIB", false);
+   settings->air_reject_pso = debug_get_bool_option("MESA_KK_AIR_REJECT_PSO", false);
+   const char *stages_str = debug_get_option("MESA_KK_AIR_STAGES", NULL);
+   if (!stages_str || !*stages_str) {
+      settings->air_stages = UINT32_MAX;
+   } else {
+      settings->air_stages = 0;
+      for (unsigned n; n = strcspn(stages_str, ","), *stages_str;
+           stages_str += MAX2(1, n)) {
+         if (n == 2 && !strncmp(stages_str, "cs", 2))
+            settings->air_stages |= BITFIELD_BIT(MESA_SHADER_COMPUTE);
+         else if (n == 2 && !strncmp(stages_str, "vs", 2))
+            settings->air_stages |= BITFIELD_BIT(MESA_SHADER_VERTEX);
+         else if (n == 2 && !strncmp(stages_str, "fs", 2))
+            settings->air_stages |= BITFIELD_BIT(MESA_SHADER_FRAGMENT);
+         else if (n > 0)
+            mesa_logw("MESA_KK_AIR_STAGES: ignoring unknown stage '%.*s'",
+                      (int)n, stages_str);
+      }
+   }
+
    settings->gpu_capture_enabled =
       debug_get_bool_option("MESA_KK_GPU_CAPTURE", false);
 
@@ -1174,6 +1228,24 @@ kk_enumerate_physical_devices(struct vk_instance *_instance)
    }
    get_metal_limits(pdev);
    kk_parse_environment_options(pdev);
+
+   if (pdev->settings.air) {
+      struct kk_air_binary probe = {0};
+      bool probe_ok = false;
+      if (kk_air_self_test_metallib(&probe)) {
+         mtl_library *lib = mtl_new_library_with_data(pdev->mtl_dev_handle,
+                                                      probe.data, probe.size);
+         if (lib) {
+            mtl_release(lib);
+            probe_ok = true;
+         }
+         free(probe.data);
+      }
+      if (!probe_ok) {
+         mesa_logw("KKAIR disabled: device rejected AIR 2.8 self-test metallib");
+         pdev->settings.air = false;
+      }
+   }
 
    struct vk_physical_device_dispatch_table dispatch_table;
    vk_physical_device_dispatch_table_from_entrypoints(

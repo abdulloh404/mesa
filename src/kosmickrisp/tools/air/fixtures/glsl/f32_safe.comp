@@ -1,0 +1,39 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture: f32_arith under SignedZeroInfNanPreserve (fp mode SAFE, WA14 guard).
+// x * 0.0 is kept by NIR here (inf/NaN preserved), so the WA14 fmul guard is emitted.
+// Built from this file by mkspv.sh: glslang, then OpCapability SignedZeroInfNanPreserve,
+// OpExtension SPV_KHR_float_controls, OpExecutionMode SignedZeroInfNanPreserve 32 added.
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) writeonly buffer O { float o[]; };
+layout(std430, binding = 1) readonly buffer A { float a[]; };
+layout(std430, binding = 2) readonly buffer B { float b[]; };
+void main() {
+   uint i = gl_GlobalInvocationID.x, k = i * 24u;
+   float x = a[i], y = b[i];
+   o[k + 0] = x + y;
+   o[k + 1] = x - y;
+   o[k + 2] = x * y;
+   o[k + 3] = x / y;
+   o[k + 4] = -x;
+   o[k + 5] = abs(x);
+   o[k + 6] = min(x, y);
+   o[k + 7] = max(x, y);
+   o[k + 8] = fma(x, y, 1.5);
+   o[k + 9] = floor(x);
+   o[k + 10] = ceil(x);
+   o[k + 11] = fract(x);
+   o[k + 12] = trunc(x);
+   o[k + 13] = roundEven(x);
+   o[k + 14] = sign(x);
+   o[k + 15] = clamp(x, -1.0, 1.0);
+   o[k + 16] = mix(x, y, 0.25);
+   o[k + 17] = sqrt(x);
+   o[k + 18] = inversesqrt(x);
+   o[k + 19] = 1.0 / x;
+   o[k + 20] = x * 0.0;
+   o[k + 21] = step(x, y);
+   o[k + 22] = mod(x, y);
+   o[k + 23] = ldexp(x, int(i & 7u) - 3);
+}

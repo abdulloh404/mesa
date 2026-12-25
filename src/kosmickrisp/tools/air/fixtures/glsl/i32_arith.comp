@@ -1,0 +1,39 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture: 32-bit integer ops incl. zero divisors and INT_MIN / -1 (K=26)
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) writeonly buffer O { uint o[]; };
+layout(std430, binding = 1) readonly buffer A { uint a[]; };
+layout(std430, binding = 2) readonly buffer B { uint b[]; };
+void main() {
+   uint i = gl_GlobalInvocationID.x, k = i * 26u;
+   uint x = a[i], y = b[i];
+   int sx = int(x), sy = int(y);
+   o[k + 0] = x + y;
+   o[k + 1] = x - y;
+   o[k + 2] = x * y;
+   o[k + 3] = x / y;
+   o[k + 4] = uint(sx / sy);
+   o[k + 5] = x % y;
+   o[k + 6] = uint(sx % sy);
+   o[k + 7] = x << (y & 31u);
+   o[k + 8] = x >> (y & 31u);
+   o[k + 9] = uint(sx >> (y & 31u));
+   o[k + 10] = x & y;
+   o[k + 11] = x | y;
+   o[k + 12] = x ^ y;
+   o[k + 13] = ~x;
+   o[k + 14] = uint(-sx);
+   o[k + 15] = uint(abs(sx));
+   o[k + 16] = uint(min(sx, sy));
+   o[k + 17] = uint(max(sx, sy));
+   o[k + 18] = min(x, y);
+   o[k + 19] = max(x, y);
+   o[k + 20] = uint(bitCount(x));
+   o[k + 21] = uint(findMSB(x));
+   o[k + 22] = uint(sign(sx));
+   o[k + 23] = uint(sx < sy) | (uint(x < y) << 1) | (uint(x == y) << 2) | (uint(sx >= sy) << 3);
+   o[k + 24] = x * 7u + (y >> 3);
+   o[k + 25] = uint(sx < 0 ? sx : sy);
+}

@@ -52,6 +52,28 @@ struct hash_table *msl_infer_types(nir_shader *shader);
 
 const char *msl_type_for_def(struct hash_table *types, nir_def *def);
 
+/* True if type inference gave def a float type (AIR emitter value kinds). */
+bool msl_def_is_float(struct hash_table *types, nir_def *def);
+
+/* Shared varying slot naming from msl_iomap.c (used by both MSL and AIR).
+ * Writes member name (e.g. "vary_00", "clip_0_x", "position") into buf;
+ * sets *is_user = true when the Metal attribute is [[user(<name>)]]. */
+bool msl_varying_slot_name_str(unsigned location, unsigned component,
+                               char *buf, size_t sz, bool *is_user);
+bool msl_varying_slot_is_scalarized(unsigned location);
+bool msl_alu_type_name(nir_alu_type type, unsigned num_components,
+                       char *buf, size_t sz);
+void msl_gather_io_info_shader(nir_shader *shader,
+                               struct io_slot_info *info_array_input,
+                               struct io_slot_info *info_array_output);
+
+/* True if nothing constrained def's type (inference has no phi edges, so a
+ * value used only by phis stays unknown). */
+bool msl_def_type_unknown(struct hash_table *types, nir_def *def);
+
+/* True if the use src was given a float type (AIR emitter phi kinds). */
+bool msl_src_type_is_float(struct hash_table *types, nir_src *src);
+
 const char *msl_uint_type(uint8_t bit_size, uint8_t num_components);
 
 const char *msl_type_for_src(struct hash_table *types, nir_src *src);

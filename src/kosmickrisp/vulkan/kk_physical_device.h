@@ -56,6 +56,21 @@ struct kk_env_settings {
    bool gpu_capture_immediately;
    const char *gpu_capture_dir;
    uint64_t disabled_workarounds;
+   /* MESA_KK_AIR: compile shaders with the NIR to AIR emitter */
+   bool air;
+   /* MESA_KK_AIR_LOG: print per-pipeline KKAIR lines to stderr (also on when
+    * MESA_KK_AIR_EMIT_DUMP is set) */
+   bool air_log;
+   /* MESA_KK_AIR_KEEP_MSL: retain eager MSL alongside AIR (default false:
+    * MSL is generated only if AIR fails or Metal rejects it) */
+   bool air_keep_msl;
+   /* MESA_KK_AIR_REJECT_LIB / _PSO: force AIR rejection for fallback testing */
+   bool air_reject_lib;
+   bool air_reject_pso;
+   /* MESA_KK_AIR_STAGES: bitmask of mesa_shader_stage allowed on AIR */
+   uint32_t air_stages;
+   /* MESA_KK_AIR_EMIT_DUMP: directory for each emitted metallib and its NIR */
+   const char *air_emit_dump_dir;
 };
 
 struct kk_physical_device {

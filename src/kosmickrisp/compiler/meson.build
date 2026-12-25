@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 libmsl_compiler_files = files(
+    'kk_fp_mode.c',
     'nir_to_msl.c',
     'msl_type_inference.c',
     'msl_iomap.c',
@@ -10,6 +11,10 @@ libmsl_compiler_files = files(
     'msl_nir_lower_common.c',
     'msl_nir_lower_input_attachments.c',
     'msl_nir_lower_subgroups.c',
+    'kk_air_bitcode.c',
+    'kk_air_metallib.c',
+    'air_builder.c',
+    'air_emit.c',
 )
 
 msl_nir_algebraic_c = custom_target(
@@ -35,3 +40,19 @@ idep_msl_to_nir = declare_dependency(
   link_with : libmsl_compiler,
 )
 
+if with_tests
+  test(
+    'msl_compiler_tests',
+    executable(
+      'msl_compiler_tests',
+      files('tests/test_algebraic_late.cpp'),
+      cpp_args : [cpp_msvc_compat_args],
+      gnu_symbol_visibility : 'hidden',
+      include_directories : [inc_include, inc_src],
+      dependencies : [idep_gtest, idep_nir, idep_mesautil],
+      link_with : [libmsl_compiler],
+    ),
+    suite : ['kosmickrisp'],
+    protocol : 'gtest',
+  )
+endif

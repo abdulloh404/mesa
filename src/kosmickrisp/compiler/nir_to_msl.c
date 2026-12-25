@@ -5,6 +5,7 @@
  */
 
 #include "nir_to_msl.h"
+#include "kk_fp_mode.h"
 #include "msl_private.h"
 #include "nir.h"
 #include "nir_builder.h"
@@ -240,11 +241,9 @@ alu_funclike(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr, const char *name)
 
 static void
 alu_funclike_precise(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr,
-                     const char *name)
+                     const struct kk_fp_form *form, const char *name)
 {
-   /* Metal's precise:: functions are fp32 only */
-   if (instr->def.bit_size == 32 && (nir_alu_instr_is_inf_preserve(instr) ||
-                                     nir_alu_instr_is_nan_preserve(instr)))
+   if (form->precise)
       P(ctx, "precise::");
 
    alu_funclike(ctx, instr, name);
@@ -257,22 +256,29 @@ alu_funclike_precise(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr,
       alu_src_to_msl(ctx, instr, 1);                                           \
    } while (0)
 
-static bool
-alu_has_const_src(const nir_alu_instr *instr, unsigned count)
+/* NIR shifts use the low log2(bit size) bits of the count. MSL promotes 8 and
+ * 16-bit values to int and uses the low 5 bits, so mask the count for them. */
+static void
+alu_shift_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr,
+                 const char *op)
 {
-   for (unsigned i = 0; i < count; i++)
-      if (nir_src_is_const(instr->src[i].src))
-         return true;
-   return false;
+   if (instr->def.bit_size >= 32) {
+      ALU_BINOP(op);
+      return;
+   }
+
+   alu_src_to_msl(ctx, instr, 0);
+   P(ctx, " %s (", op);
+   alu_src_to_msl(ctx, instr, 1);
+   P(ctx, " & %u)", instr->def.bit_size - 1);
 }
 
 static void
 alu_fcmp_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr,
-                const char *op)
+                const struct kk_fp_form *form, const char *op)
 {
-   /* KK_WORKAROUND_17 Follow up to KK_WORKAROUND_14 since the safe pragma is
-    * not enough in macOS26 */
-   if (!(ctx->disabled_workarounds & BITFIELD64_BIT(17))) {
+   /* KK_WORKAROUND_17, see kk_fp_mode.h */
+   if (form->fcmp_nan_guard) {
       /* fneu is unordered (true on NaN), the others are ordered. */
       bool ordered = instr->op != nir_op_fneu;
       for (unsigned i = 0; i < 2; i++) {
@@ -287,6 +293,9 @@ alu_fcmp_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr,
 static void
 alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
 {
+   const struct kk_fp_form form =
+      kk_fp_form_for_alu(instr, ctx->disabled_workarounds);
+
    switch (instr->op) {
    case nir_op_isign:
       alu_src_to_msl(ctx, instr, 0);
@@ -308,10 +317,8 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
       break;
    case nir_op_imul:
    case nir_op_fmul:
-      if (!(ctx->disabled_workarounds & BITFIELD64_BIT(14)) &&
-          (nir_alu_instr_is_inf_preserve(instr) ||
-           nir_alu_instr_is_nan_preserve(instr)) &&
-          alu_has_const_src(instr, 2))
+      /* KK_WORKAROUND_14, see kk_fp_mode.h */
+      if (form.wa14_guard)
          P(ctx, "!&buf0.contents[0] ? 1 : ")
       ALU_BINOP("*");
       break;
@@ -324,25 +331,25 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
       ALU_BINOP("%");
       break;
    case nir_op_ishl:
-      ALU_BINOP("<<");
+      alu_shift_to_msl(ctx, instr, "<<");
       break;
    case nir_op_ishr:
    case nir_op_ushr:
-      ALU_BINOP(">>");
+      alu_shift_to_msl(ctx, instr, ">>");
       break;
    case nir_op_ige:
    case nir_op_uge:
       ALU_BINOP(">=");
       break;
    case nir_op_fge:
-      alu_fcmp_to_msl(ctx, instr, ">=");
+      alu_fcmp_to_msl(ctx, instr, &form, ">=");
       break;
    case nir_op_ilt:
    case nir_op_ult:
       ALU_BINOP("<");
       break;
    case nir_op_flt:
-      alu_fcmp_to_msl(ctx, instr, "<");
+      alu_fcmp_to_msl(ctx, instr, &form, "<");
       break;
    case nir_op_iand:
       ALU_BINOP("&");
@@ -374,24 +381,24 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
       break;
    case nir_op_feq:
       /* "x == x" is a special case checking for non-NANs */
-      if (nir_alu_srcs_equal(instr, instr, 0, 1)) {
+      if (form.isnan_self) {
          P(ctx, "!isnan(");
          alu_src_to_msl(ctx, instr, 0);
          P(ctx, ")");
       } else
-         alu_fcmp_to_msl(ctx, instr, "==");
+         alu_fcmp_to_msl(ctx, instr, &form, "==");
       break;
    case nir_op_ine:
       ALU_BINOP("!=");
       break;
    case nir_op_fneu:
       /* "x != x" is a special case checking for NANs */
-      if (nir_alu_srcs_equal(instr, instr, 0, 1)) {
+      if (form.isnan_self) {
          P(ctx, "isnan(");
          alu_src_to_msl(ctx, instr, 0);
          P(ctx, ")");
       } else
-         alu_fcmp_to_msl(ctx, instr, "!=");
+         alu_fcmp_to_msl(ctx, instr, &form, "!=");
       break;
    case nir_op_umax:
    case nir_op_imax:
@@ -425,13 +432,13 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
    /* Functions from <metal_math> */
    case nir_op_iabs:
    case nir_op_fabs:
-      alu_funclike_precise(ctx, instr, "abs");
+      alu_funclike_precise(ctx, instr, &form, "abs");
       break;
    case nir_op_fceil:
-      alu_funclike_precise(ctx, instr, "ceil");
+      alu_funclike_precise(ctx, instr, &form, "ceil");
       break;
    case nir_op_fcos:
-      alu_funclike_precise(ctx, instr, "cos");
+      alu_funclike_precise(ctx, instr, &form, "cos");
       break;
    case nir_op_fdot2:
    case nir_op_fdot3:
@@ -439,18 +446,17 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
       alu_funclike(ctx, instr, "dot");
       break;
    case nir_op_fexp2:
-      alu_funclike_precise(ctx, instr, "exp2");
+      alu_funclike_precise(ctx, instr, &form, "exp2");
       break;
    case nir_op_ffloor:
-      alu_funclike_precise(ctx, instr, "floor");
+      alu_funclike_precise(ctx, instr, &form, "floor");
       break;
    case nir_op_ffma:
-      alu_funclike_precise(ctx, instr, "fma");
+      alu_funclike_precise(ctx, instr, &form, "fma");
       break;
    case nir_op_ffract:
       /* Metal's fract returns values [0, 1] disregarding INFs and NANs */
-      if (nir_alu_instr_is_inf_preserve(instr) ||
-          nir_alu_instr_is_nan_preserve(instr)) {
+      if (form.expand) {
          alu_src_to_msl(ctx, instr, 0);
          P(ctx, " - ");
          alu_funclike(ctx, instr, "floor");
@@ -458,7 +464,7 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
          alu_funclike(ctx, instr, "fract");
       break;
    case nir_op_flog2:
-      alu_funclike_precise(ctx, instr, "log2");
+      alu_funclike_precise(ctx, instr, &form, "log2");
       break;
    case nir_op_flrp:
       /* Metal defines mix as "a + (b – a) * c" OR "a * (1 - c) + b * c". The
@@ -479,19 +485,14 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
        * Test that caught the issue:
        * dEQP-VK.spirv_assembly.instruction.compute.float_controls2.fp*.input_args.reflect_testedWithout_NSZ_arg1_minusZero_arg2_one_res_minusZero_*
        */
-      if (nir_alu_instr_is_signed_zero_preserve(instr) ||
-          nir_alu_instr_is_inf_preserve(instr) ||
-          nir_alu_instr_is_nan_preserve(instr)) {
+      if (form.expand) {
          alu_src_to_msl(ctx, instr, 0);
          P(ctx, " + (");
          alu_src_to_msl(ctx, instr, 1);
          P(ctx, " - ");
          alu_src_to_msl(ctx, instr, 0);
          P(ctx, ") * (");
-         if (!(ctx->disabled_workarounds & BITFIELD64_BIT(14)) &&
-             (nir_alu_instr_is_inf_preserve(instr) ||
-              nir_alu_instr_is_nan_preserve(instr)) &&
-             alu_has_const_src(instr, 3))
+         if (form.wa14_guard)
             P(ctx, "!&buf0.contents[0] ? 1 : ")
          alu_src_to_msl(ctx, instr, 2);
          P(ctx, ")");
@@ -513,42 +514,42 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
        * value to int which then won't be able to demote for 16-bit values...
        */
       const bool is_min = instr->op == nir_op_fmin;
-      if (nir_alu_instr_is_signed_zero_preserve(instr)) {
+      if (form.expand) {
          const char *ftype = msl_type_for_def(ctx->types, &instr->def);
          const char *utype = msl_uint_type(instr->def.bit_size, 1);
-         alu_fcmp_to_msl(ctx, instr, "==");
+         alu_fcmp_to_msl(ctx, instr, &form, "==");
          P(ctx, " ? as_type<%s>(%s(as_type<%s>(", ftype, utype, utype);
          alu_src_to_msl(ctx, instr, 0);
          P(ctx, ") %s as_type<%s>(", is_min ? "|" : "&", utype);
          alu_src_to_msl(ctx, instr, 1);
          P(ctx, "))) : ");
       }
-      alu_funclike_precise(ctx, instr, is_min ? "fmin" : "fmax");
+      alu_funclike_precise(ctx, instr, &form, is_min ? "fmin" : "fmax");
       break;
    }
    case nir_op_frem:
-      alu_funclike_precise(ctx, instr, "fmod");
+      alu_funclike_precise(ctx, instr, &form, "fmod");
       break;
    case nir_op_fpow:
-      alu_funclike_precise(ctx, instr, "pow");
+      alu_funclike_precise(ctx, instr, &form, "pow");
       break;
    case nir_op_fround_even:
       alu_funclike(ctx, instr, "rint");
       break;
    case nir_op_frsq:
-      alu_funclike_precise(ctx, instr, "rsqrt");
+      alu_funclike_precise(ctx, instr, &form, "rsqrt");
       break;
    case nir_op_fsign:
       alu_funclike(ctx, instr, "sign");
       break;
    case nir_op_fsqrt:
-      alu_funclike_precise(ctx, instr, "sqrt");
+      alu_funclike_precise(ctx, instr, &form, "sqrt");
       break;
    case nir_op_fsin:
-      alu_funclike_precise(ctx, instr, "sin");
+      alu_funclike_precise(ctx, instr, &form, "sin");
       break;
    case nir_op_ldexp:
-      alu_funclike_precise(ctx, instr, "ldexp");
+      alu_funclike_precise(ctx, instr, &form, "ldexp");
       break;
    case nir_op_ftrunc:
       alu_funclike(ctx, instr, "trunc");
@@ -2047,50 +2048,14 @@ jump_instr_to_msl(struct nir_to_msl_ctx *ctx, nir_jump_instr *jump)
    }
 }
 
-static const char *
-alu_fp_math_mode_pragma(struct nir_to_msl_ctx *ctx, const nir_alu_instr *alu)
-{
-   unsigned fp_math_ctrl = alu->fp_math_ctrl;
-
-   /* TODO_KOSMICKRISP Investigate why bcsel do not have inf nan preserve */
-   if (alu->op == nir_op_bcsel) {
-      for (unsigned i = 0; i < 3; i++) {
-         const nir_instr *parent = nir_def_instr(alu->src[i].src.ssa);
-         if (parent->type == nir_instr_type_alu) {
-            const nir_alu_instr *src_alu = nir_instr_as_alu(parent);
-            fp_math_ctrl |= src_alu->fp_math_ctrl;
-         }
-      }
-   }
-
-   /* KK_WORKAROUND_14 Since comparison operations must always preserve NANs,
-    * this is always applied */
-   if (!(ctx->disabled_workarounds & BITFIELD64_BIT(14))) {
-      bool is_min_max_sz = (alu->op == nir_op_fmin || alu->op == nir_op_fmax) &&
-                           (fp_math_ctrl & nir_fp_preserve_signed_zero);
-      if (is_min_max_sz || nir_alu_instr_is_comparison(alu))
-         return "safe";
-   }
-
-   if (fp_math_ctrl & (nir_fp_no_contract | nir_fp_no_reassoc))
-      return "safe";
-
-   /* TODO_KOSMICKRISP nir_fp_preserve_signed_zero should be preserved even if
-    * fast math, but we are just being overly cautious here, probably not
-    * needed. */
-   if (fp_math_ctrl & (nir_fp_preserve_inf | nir_fp_preserve_nan |
-                       nir_fp_preserve_signed_zero))
-      return "relaxed";
-   return NULL;
-}
-
 static void
 instr_to_msl(struct nir_to_msl_ctx *ctx, nir_instr *instr)
 {
    switch (instr->type) {
    case nir_instr_type_alu: {
       nir_alu_instr *alu = nir_instr_as_alu(instr);
-      const char *math_mode = alu_fp_math_mode_pragma(ctx, alu);
+      const char *math_mode = kk_fp_mode_pragma(
+         kk_fp_mode_for_alu(alu, ctx->disabled_workarounds));
       if (math_mode) {
          P_IND(ctx, "{\n");
          P_IND(ctx, "#pragma METAL fp math_mode(%s)\n", math_mode);
@@ -2112,9 +2077,19 @@ instr_to_msl(struct nir_to_msl_ctx *ctx, nir_instr *instr)
    case nir_instr_type_tex:
       tex_to_msl(ctx, nir_instr_as_tex(instr));
       break;
-   case nir_instr_type_intrinsic:
-      intrinsic_to_msl(ctx, nir_instr_as_intrinsic(instr));
+   case nir_instr_type_intrinsic: {
+      nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+      /* Printed as "bound check ? load : 0". Under fast math Metal would
+       * assume that the result is never NAN. */
+      const bool select =
+         intr->intrinsic == nir_intrinsic_load_global_constant_bounded;
+      if (select)
+         P_IND(ctx, "{\n#pragma METAL fp math_mode(safe)\n");
+      intrinsic_to_msl(ctx, intr);
+      if (select)
+         P_IND(ctx, "}\n");
       break;
+   }
    case nir_instr_type_load_const:
       // consts get inlined into their uses
       break;
@@ -2294,7 +2269,7 @@ msl_preprocess_nir(struct nir_shader *nir)
 }
 
 bool
-msl_optimize_nir(struct nir_shader *nir)
+msl_optimize_nir_ssa(struct nir_shader *nir)
 {
    bool progress;
    NIR_PASS(_, nir, nir_lower_int64);
@@ -2334,10 +2309,23 @@ msl_optimize_nir(struct nir_shader *nir)
    NIR_PASS(_, nir, nir_opt_shrink_stores, false);
    NIR_PASS(_, nir, nir_lower_load_const_to_scalar);
    NIR_PASS(_, nir, msl_nir_lower_algebraic_late);
+
+   return progress;
+}
+
+void
+msl_finish_nir_for_msl(struct nir_shader *nir)
+{
    NIR_PASS(_, nir, nir_convert_from_ssa, true, false);
    NIR_PASS(_, nir, nir_trivialize_registers);
    NIR_PASS(_, nir, nir_opt_copy_prop);
+}
 
+bool
+msl_optimize_nir(struct nir_shader *nir)
+{
+   bool progress = msl_optimize_nir_ssa(nir);
+   msl_finish_nir_for_msl(nir);
    return progress;
 }
 
@@ -2375,6 +2363,30 @@ msl_preprocess_nir_workarounds(struct nir_shader *nir,
    }
 }
 
+void
+msl_fixup_fs_system_values(nir_shader *nir)
+{
+   if (nir->info.stage != MESA_SHADER_FRAGMENT)
+      return;
+
+   /* Metal does not have a system value for sample position but an
+    * entrypoint "get_sample_position" that takes the sample index aka
+    * sample id. Ensure we have the required system values present. */
+   if (BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_POS)) {
+      BITSET_CLEAR(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_POS);
+      BITSET_SET(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID);
+   }
+
+   /* In Metal this is a function call. */
+   BITSET_CLEAR(nir->info.system_values_read, SYSTEM_VALUE_HELPER_INVOCATION);
+
+   /* Metal's sample mask has all the bits when we only care about the bit
+    * the fragment was generated for. This is why we need to compute it
+    * using sample id. */
+   if (BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_MASK_IN))
+      BITSET_SET(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID);
+}
+
 static void
 msl_gather_info(struct nir_to_msl_ctx *ctx, struct nir_to_msl_options *options)
 {
@@ -2393,28 +2405,7 @@ msl_gather_info(struct nir_to_msl_ctx *ctx, struct nir_to_msl_options *options)
       msl_gather_io_info(ctx, ctx->inputs_info, ctx->outputs_info);
 
       if (ctx->shader->info.stage == MESA_SHADER_FRAGMENT) {
-         /* Metal does not have a system value for sample position but an
-          * entrypoint "get_sample_position" that take the sample index aka
-          * sample id. Ensure we have the required system values present. */
-         if (BITSET_TEST(ctx->shader->info.system_values_read,
-                         SYSTEM_VALUE_SAMPLE_POS)) {
-            BITSET_CLEAR(ctx->shader->info.system_values_read,
-                         SYSTEM_VALUE_SAMPLE_POS);
-            BITSET_SET(ctx->shader->info.system_values_read,
-                       SYSTEM_VALUE_SAMPLE_ID);
-         }
-
-         /* In Metal this is a function call. */
-         BITSET_CLEAR(ctx->shader->info.system_values_read,
-                      SYSTEM_VALUE_HELPER_INVOCATION);
-
-         /* Metal's sample mask has all the bits when we only care about the bit
-          * the fragment was generated for. This is why we need to compute it
-          * using sample id. */
-         if (BITSET_TEST(ctx->shader->info.system_values_read,
-                         SYSTEM_VALUE_SAMPLE_MASK_IN))
-            BITSET_SET(ctx->shader->info.system_values_read,
-                       SYSTEM_VALUE_SAMPLE_ID);
+         msl_fixup_fs_system_values(ctx->shader);
 
          for (uint32_t i = 0u; i < MAX_DRAW_BUFFERS; ++i) {
             uint32_t location = i + FRAG_RESULT_DATA0;

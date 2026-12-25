@@ -1,0 +1,57 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture: shared memory loads/stores (scalar, uvec4, vec3, partial
+// store), shared atomics (add/or/and/umin/umax/xor/smin/smax/compSwap/exchange)
+// and barriers. Every output is order-independent. K=14 uint per invocation.
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) writeonly buffer O { uint o[]; };
+layout(std430, binding = 1) readonly buffer A { uint a[]; };
+shared uint s1[64];
+shared uvec4 s4[64];
+shared vec3 s3[64];
+shared uint cnt[10];
+shared int si[2];
+void main() {
+   uint i = gl_GlobalInvocationID.x, l = gl_LocalInvocationIndex;
+   uint x = a[i];
+   if (l < 10u)
+      cnt[l] = l == 2u ? 0xFFFFFFFFu : l == 3u ? 0xFFFFFFFFu : 0u;
+   if (l < 2u)
+      si[l] = 0;
+   s1[l] = x;
+   s4[l] = uvec4(x, x + 1u, x ^ 0x55u, ~x);
+   s3[l] = vec3(float(l), float(x & 255u), 0.5);
+   barrier();
+   s4[l].y = s1[(l + 1u) & 63u]; /* partial store to the lane's own element */
+   atomicAdd(cnt[0], x & 15u);
+   atomicOr(cnt[1], 1u << (l & 31u));
+   atomicAnd(cnt[2], ~(1u << (x & 31u)));
+   atomicMin(cnt[3], x >> 1);
+   atomicMax(cnt[4], x);
+   atomicXor(cnt[5], x);
+   uint old = atomicCompSwap(cnt[6], 0u, l + 1u);
+   if (old == 0u)
+      atomicAdd(cnt[7], 1u);
+   uint prev = atomicExchange(cnt[8], l + 1u);
+   atomicAdd(cnt[9], prev);
+   atomicMin(si[0], int(x));
+   atomicMax(si[1], int(x));
+   barrier();
+   uvec4 n = s4[l ^ 3u];
+   uint k = i * 14u;
+   o[k + 0u] = s4[l].y;
+   o[k + 1u] = n.x + n.z + n.w;
+   o[k + 2u] = floatBitsToUint(s3[63u - l].y + s3[l].x);
+   o[k + 3u] = cnt[0];
+   o[k + 4u] = cnt[1];
+   o[k + 5u] = cnt[2];
+   o[k + 6u] = cnt[3];
+   o[k + 7u] = cnt[4];
+   o[k + 8u] = cnt[5];
+   o[k + 9u] = cnt[7];
+   o[k + 10u] = uint(cnt[6] != 0u);
+   o[k + 11u] = cnt[8] + cnt[9];
+   o[k + 12u] = uint(si[0]);
+   o[k + 13u] = uint(si[1]);
+}

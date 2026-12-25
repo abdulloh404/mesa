@@ -1,0 +1,18 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+#extension GL_KHR_shader_subgroup_basic : require
+// AIR emitter fixture: compute built-ins, 8x8 workgroups (K=6 uint)
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 0) writeonly buffer O { uint o[]; };
+layout(std430, binding = 1) readonly buffer A { uint a[]; };
+void main() {
+   uint i = gl_GlobalInvocationID.x * 8u + gl_GlobalInvocationID.y % 8u;
+   uint k = (gl_WorkGroupID.x * 64u + gl_LocalInvocationIndex) * 6u;
+   o[k + 0] = gl_GlobalInvocationID.x;
+   o[k + 1] = gl_GlobalInvocationID.y;
+   o[k + 2] = gl_WorkGroupID.x;
+   o[k + 3] = gl_LocalInvocationID.x | (gl_LocalInvocationID.y << 8);
+   o[k + 4] = gl_LocalInvocationIndex;
+   o[k + 5] = gl_SubgroupInvocationID + a[i & 255u] * 0u;
+}

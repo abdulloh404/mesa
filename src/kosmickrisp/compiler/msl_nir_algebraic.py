@@ -11,6 +11,7 @@ import math
 
 a = 'a'
 b = 'b'
+c = 'c'
 
 lower = [
   # Based on the VIR lowering
@@ -22,6 +23,14 @@ lower = [
   (('imod', a, b),
    ('bcsel', ('ior', ('ieq', ('irem', a, b), 0), ('ieq', ('isign', a), ('isign', b))),
     ('irem', a, b), ('iadd', ('irem', a, b), b))),
+
+  # Subtract a sum from a constant instead of its terms one by one. Shaders
+  # rebuild the z of a unit vector with sqrt(1 - x * x - y * y): with x = 1
+  # and the smallest y a 16-bit UNORM can hold, only the grouped form gives 0.
+  # The other one is a little below 0 and its square root a NAN. The
+  # subtraction is exact, or Metal's backend splits the sum again.
+  (('~fadd', ('~fadd', '#a', ('fneg', b)), ('fneg', c)),
+   ('!fadd', a, ('!fneg', ('fadd', b, c)))),
 ]
 
 

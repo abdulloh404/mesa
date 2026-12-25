@@ -1,0 +1,20 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture: float32 math calls (K=8)
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) writeonly buffer O { float o[]; };
+layout(std430, binding = 1) readonly buffer A { float a[]; };
+layout(std430, binding = 2) readonly buffer B { float b[]; };
+void main() {
+   uint i = gl_GlobalInvocationID.x, k = i * 8u;
+   float x = a[i], y = b[i];
+   o[k + 0] = sin(x);
+   o[k + 1] = cos(x);
+   o[k + 2] = exp2(x);
+   o[k + 3] = log2(x);
+   o[k + 4] = pow(abs(x), y);
+   o[k + 5] = exp(x);
+   o[k + 6] = log(x);
+   o[k + 7] = sqrt(abs(x)) * y;
+}

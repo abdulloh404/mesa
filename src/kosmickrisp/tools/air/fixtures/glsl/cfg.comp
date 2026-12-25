@@ -1,0 +1,37 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture: branches, loops, phis, break (K=4 words: 0,1 uint; 2,3 float bits)
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) writeonly buffer O { uint o[]; };
+layout(std430, binding = 1) readonly buffer A { uint a[]; };
+layout(std430, binding = 2) readonly buffer B { float b[]; };
+void main() {
+   uint i = gl_GlobalInvocationID.x;
+   uint n = a[i] & 1023u, steps = 0u;
+   while (n > 1u && steps < 200u) {
+      n = (n & 1u) != 0u ? 3u * n + 1u : n >> 1;
+      steps++;
+   }
+   uint acc = 0u;
+   for (uint j = 0u; j < (a[i] & 15u); j++) {
+      if ((j ^ i) % 3u == 0u)
+         continue;
+      acc += j * i;
+      if (acc > 5000u)
+         break;
+   }
+   float f = b[i], g = 0.0;
+   if (f > 0.0) {
+      g = f * 2.0;
+   } else if (f < -10.0) {
+      g = -f;
+   } else {
+      for (int j = 0; j < 4; j++)
+         g += f * float(j);
+   }
+   o[i * 4u + 0u] = steps;
+   o[i * 4u + 1u] = acc;
+   o[i * 4u + 2u] = floatBitsToUint(g);
+   o[i * 4u + 3u] = floatBitsToUint(i > 100u ? g : f);
+}

@@ -1,0 +1,40 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture: storage image load/store/fence (texrun bindings, set 1).
+// Invocation i owns texel i of every 2D image (16x16) and of each layer/slice
+// it writes, so the result does not depend on invocation order.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) buffer O { uint o[]; };
+layout(set = 0, binding = 1) readonly buffer Q { uvec4 q[]; };
+layout(set = 1, binding = 6, rgba32f) uniform coherent image2D fi;
+layout(set = 1, binding = 7, rgba32ui) uniform uimage2D ui;
+layout(set = 1, binding = 8, rgba32i) uniform readonly iimage2D ii;
+layout(set = 1, binding = 9, rgba32f) uniform writeonly image3D f3;
+layout(set = 1, binding = 10, rgba32ui) uniform uimage2DArray ua;
+const uint K = 16;
+void main() {
+  uint i = gl_GlobalInvocationID.x;
+  ivec2 t = ivec2(i & 15u, i >> 4);
+  uvec4 r = q[i];
+  uint b = i * K;
+  vec4 a = imageLoad(fi, t);
+  uvec4 u = imageLoad(ui, t);
+  ivec4 s = imageLoad(ii, ivec2(r.x & 15u, r.y & 15u));   // read-only: any texel
+  uvec4 l = imageLoad(ua, ivec3(t, int(r.z & 3u)));
+  o[b] = floatBitsToUint(a.x); o[b+1] = floatBitsToUint(a.w);
+  o[b+2] = u.y; o[b+3] = uint(s.z); o[b+4] = l.x ^ l.w;
+  imageStore(fi, t, a.wzyx * 2.0 - vec4(s.xyzw & 255));
+  imageStore(ui, t, u + uvec4(i, r.x, s.y, 7u));
+  imageStore(ua, ivec3(t, int(r.z & 3u)), l ^ r);
+  imageStore(f3, ivec3(i & 7u, (i >> 3) & 7u, (i >> 6) * 2u + (r.w & 1u)), vec4(a.xy, float(i), float(s.x)));
+  memoryBarrierImage();
+  vec4 a2 = imageLoad(fi, t);
+  uvec4 u2 = imageLoad(ui, t);
+  uvec4 l2 = imageLoad(ua, ivec3(t, int(r.z & 3u)));
+  o[b+5] = floatBitsToUint(a2.x); o[b+6] = floatBitsToUint(a2.y);
+  o[b+7] = u2.x; o[b+8] = u2.w; o[b+9] = l2.y;
+  ivec2 sz = imageSize(fi);
+  o[b+10] = uint(sz.x * 100 + sz.y);
+  o[b+11] = r.x; o[b+12] = 0; o[b+13] = 0; o[b+14] = 0; o[b+15] = 0;
+}

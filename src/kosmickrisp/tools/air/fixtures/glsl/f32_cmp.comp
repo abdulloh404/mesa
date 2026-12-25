@@ -1,0 +1,24 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture: float compares and selects (K=12 words; 0-9 int, 10-11 float)
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) writeonly buffer O { uint o[]; };
+layout(std430, binding = 1) readonly buffer A { float a[]; };
+layout(std430, binding = 2) readonly buffer B { float b[]; };
+void main() {
+   uint i = gl_GlobalInvocationID.x, k = i * 12u;
+   float x = a[i], y = b[i];
+   o[k + 0] = uint(x < y);
+   o[k + 1] = uint(x <= y);
+   o[k + 2] = uint(x > y);
+   o[k + 3] = uint(x >= y);
+   o[k + 4] = uint(x == y);
+   o[k + 5] = uint(x != y);
+   o[k + 6] = uint(isnan(x));
+   o[k + 7] = uint(isinf(x));
+   o[k + 8] = uint(x == x);
+   o[k + 9] = uint(x != x);
+   o[k + 10] = floatBitsToUint(x < y ? x : y * 2.0);
+   o[k + 11] = floatBitsToUint((x > 0.0 && y > 0.0) ? x + y : x - y);
+}

@@ -180,3 +180,9 @@ mtl_new_command_buffer(mtl_device *device)
 {
    return NULL;
 }
+
+mtl_library *
+mtl_new_library_with_data(mtl_device *device, const void *bytes, size_t length)
+{
+   return NULL;
+}

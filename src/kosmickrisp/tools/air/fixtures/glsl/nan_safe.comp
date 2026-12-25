@@ -1,0 +1,19 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+// AIR emitter fixture: NANs through float ops with SignedZeroInfNanPreserve (K=22 words)
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) writeonly buffer O { uint o[]; };
+layout(std430, binding = 1) readonly buffer A { float a[]; };
+layout(std430, binding = 2) readonly buffer B { float b[]; };
+
+void main() {
+   uint i = gl_GlobalInvocationID.x, k = i * 22u;
+   float x = a[i], y = b[i];
+   float v[11] = float[11](-x, x * 3.0, x + y, x * y + 2.0, y / 3.0 + x, abs(x), sqrt(x),
+                           floor(x), sin(x), exp2(x), fract(x));
+   for (uint j = 0u; j < 11u; j++) {
+      o[k + j] = uint(isnan(v[j]));
+      o[k + 11u + j] = uint(v[j] < 1.0 || v[j] >= 1.0);
+   }
+}

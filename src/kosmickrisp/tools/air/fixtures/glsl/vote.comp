@@ -1,0 +1,22 @@
+#version 450
+// Copyright 2026 Sercan Firat, Nivogli
+// SPDX-License-Identifier: MIT
+#extension GL_KHR_shader_subgroup_vote : require
+// AIR emitter fixture: subgroupAny / subgroupAll, uniform and in divergent
+// control flow (only the active lanes vote). K=5 uint per invocation.
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) writeonly buffer O { uint o[]; };
+layout(std430, binding = 1) readonly buffer A { uint a[]; };
+void main() {
+   uint i = gl_GlobalInvocationID.x;
+   uint x = a[i];
+   uint k = i * 5u;
+   o[k + 0u] = subgroupAny((x & 63u) == 0u) ? 1u : 0u;
+   o[k + 1u] = subgroupAll((x & 63u) != 0u) ? 1u : 0u;
+   o[k + 2u] = subgroupAny(x > 0xF0000000u) ? 1u : 0u;
+   o[k + 3u] = subgroupAll(x > 0x01000000u) ? 1u : 0u;
+   uint d = 7u;
+   if ((x & 1u) != 0u)
+      d = subgroupAll(x < 0x40000000u) ? 1u : 0u;
+   o[k + 4u] = d;
+}
