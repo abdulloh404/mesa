@@ -789,8 +789,15 @@ panfrost_best_modifier(struct pipe_screen *pscreen,
 
 static bool
 panfrost_should_checksum(const struct panfrost_device *dev,
-                         const struct panfrost_resource *pres)
+                         const struct panfrost_resource *pres,
+                         uint64_t modifier)
 {
+   /* Don't checksum wide AFBC layouts unless the kernel driver makes the GPU
+    * compute it prior to compression. */
+   if (drm_is_afbc(modifier) && pan_afbc_is_wide(modifier) &&
+       !dev->kmod.dev->props.afbc_crc_on_uncompressed_data)
+      return false;
+
    /* When checksumming is enabled, the tile data must fit in the
     * size of the writeback buffer, so don't checksum formats
     * that use too much space. */
@@ -853,7 +860,7 @@ panfrost_resource_try_setup(struct pipe_screen *screen,
       .array_size = pres->base.array_size,
       .nr_samples = MAX2(pres->base.nr_samples, 1),
       .nr_slices = pres->base.last_level + 1,
-      .crc = panfrost_should_checksum(dev, pres),
+      .crc = panfrost_should_checksum(dev, pres, chosen_mod),
    };
 
    /* Update the compression rate with the correct value as we

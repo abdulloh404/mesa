@@ -405,6 +405,13 @@ panvk_should_checksum(struct panvk_image *image,
    if (PANVK_DEBUG(NO_CRC))
       return false;
 
+   /* CRC on wide AFBC images only works with a kernel WA and by padding the
+    * bbox of the framebuffer. This isn't done for render areas yet so don't
+    * enable TE on these images. */
+   if (drm_is_afbc(image->vk.drm_format_mod) &&
+       pan_afbc_is_wide(image->vk.drm_format_mod))
+      return false;
+
    const VkImageDrmFormatModifierExplicitCreateInfoEXT *explicit_info =
       vk_find_struct_const(pCreateInfo->pNext,
                            IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT);
