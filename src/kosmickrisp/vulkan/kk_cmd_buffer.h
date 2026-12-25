@@ -160,6 +160,8 @@ struct kk_cmd_segment {
    struct kk_merge_key key;
    bool break_before;
    bool break_after;
+   enum mtl_stages vertex_wait_before;
+   enum mtl_stages vertex_wait_after;
 };
 
 #define KK_MAX_PENDING_BARRIER_IMAGES 16

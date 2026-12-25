@@ -177,6 +177,7 @@ end_recording(struct kk_cmd_buffer *cmd)
 
    enum mtl_stages enabled_stages = kk_enabled_stages(dev);
    if ((chained_stages_after & enabled_stages) != 0u) {
+      cmd->metal.segment.vertex_wait_after |= chained_stages_after;
       if (cmd->metal.compute != NULL) {
          mtl_barrier_after_stages(cmd->metal.compute, chained_stages_after,
                                   enabled_stages,
@@ -441,6 +442,9 @@ cs_start_render(struct kk_cmd_buffer *cmd)
       kk_cmd_split_segment(cmd, merge);
 
    if (merge) {
+      /* An initial barrier can precede the first non-empty segment. */
+      if (cmd->barrier.pending.before & MTL_STAGE_VERTEX)
+         cmd->metal.segment.vertex_wait_before |= cmd->barrier.pending.after;
       mtl_retain(state->merge_descriptor);
       cmd->metal.segment.merge_desc = state->merge_descriptor;
       cmd->metal.segment.key = state->merge_key;
@@ -582,6 +586,11 @@ kk_cmd_barrier(struct kk_cmd_buffer *cmd, enum mtl_stages after_stages,
 
    if (after_stages == 0u || before_stages == 0u)
       return;
+
+   /* Resuming encoders need a fence for vertex dependencies. Use the same
+    * stage mapping and dependency chains as the Metal barriers below. */
+   if (before_stages & MTL_STAGE_VERTEX)
+      cmd->metal.segment.vertex_wait_after |= after_stages;
 
    if (cmd->metal.compute) {
       enum mtl_stages used_stages = mtl_compute_used_stages(cmd->metal.compute);
