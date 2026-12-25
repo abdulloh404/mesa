@@ -7,6 +7,7 @@ build_system = 'soong'
 patch_files = [
     'gfxstream_workaround.patch',
     'rust-util-workaround.patch',
+    'filegroup-workaround.patch',
 ]
 
 [copyright]
@@ -46,8 +47,12 @@ skip_export_include_dirs = [
 [[custom_variable]]
 namespace = "aosp_mesa3d"
 name = "perfetto"
-possible_values = ["true", "default"]
-default_value = "default"
+possible_values = ["true"]
+
+[[custom_variable]]
+namespace = "aosp_mesa3d"
+name = "platforms"
+possible_values = ["none"]
 
 [[config]]
 config_name = 'aosp_reference_drivers'
@@ -71,10 +76,8 @@ opengl = false
 egl = "disabled"
 
 [config.variable_options]
-perfetto = [
-    { value = true, select = "aosp_mesa3d:perfetto=true" },
-    { value = false, select = "aosp_mesa3d:perfetto=default" }
-]
+perfetto = [{ value = true, select = "aosp_mesa3d:perfetto=true" }]
+platforms = [{ value = "", select = "aosp_mesa3d:platforms=none" }]
 
 [[config]]
 config_name = 'aosp_reference_embedded_drivers'
