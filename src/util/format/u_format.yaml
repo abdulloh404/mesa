@@ -266,6 +266,12 @@
   block: {width: 1, height: 1, depth: 1}
   channels: [UN4, UN4, UN4, UN4]
   swizzles: [Y, Z, W, X]
+- name: G4R4_UNORM
+  layout: plain
+  colorspace: RGB
+  block: {width: 1, height: 1, depth: 1}
+  channels: [UN4, UN4]
+  swizzles: [Y, X, 0, 1]
 - name: A4B4G4R4_UNORM
   layout: plain
   colorspace: RGB

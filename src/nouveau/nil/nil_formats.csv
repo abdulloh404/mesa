@@ -35,6 +35,7 @@
 
 R1_UNORM                , NONE                  , R1                , N    , N      , R001 , T
 
+G4R4_UNORM              , NONE                  , G4R4              , NNNN , N      , GR01 , TB
 A4B4G4R4_UNORM          , NONE                  , A4B4G4R4          , NNNN , N      , ABGR , TB
 A4R4G4B4_UNORM          , NONE                  , A4B4G4R4          , NNNN , N      , GBAR , TB
 B4G4R4A4_UNORM          , NONE                  , A4B4G4R4          , NNNN , N      , BGRA , TB
