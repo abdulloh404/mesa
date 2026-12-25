@@ -63,6 +63,7 @@ kk_files = files(
   'kk_cmd_dispatch.c',
   'kk_cmd_draw.c',
   'kk_cmd_meta.c',
+  'kk_cmd_metalfx.c',
   'kk_cmd_pool.h',
   'kk_cmd_pool.c',
   'kk_debug.h',

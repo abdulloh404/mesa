@@ -26,6 +26,7 @@
 
 struct kk_bo;
 struct kk_physical_device;
+struct mtl_metalfx_cache;
 struct vk_pipeline_cache;
 
 struct kk_residency_set {
@@ -106,6 +107,20 @@ struct kk_device {
    util_once_flag heap_init_once;
 
    bool gpu_capture_active;
+
+   struct {
+      bool enabled;
+      bool log;
+      simple_mtx_t lock;
+      struct mtl_metalfx_cache *cache;
+      mtl_fence *fence;
+      unsigned encodes;
+      uint32_t logged_flags;
+      uint64_t push_v1_calls;
+      uint64_t push_v2_calls;
+      PFN_vkCmdPushConstants next_push_constants;
+      PFN_vkCmdPushConstants2KHR next_push_constants2;
+   } mfx;
 };
 
 VK_DEFINE_HANDLE_CASTS(kk_device, vk.base, VkDevice, VK_OBJECT_TYPE_DEVICE)
@@ -120,6 +135,8 @@ VkResult kk_device_init_meta(struct kk_device *dev);
 void kk_device_finish_meta(struct kk_device *dev);
 VkResult kk_device_init_lib(struct kk_device *dev);
 void kk_device_finish_lib(struct kk_device *dev);
+void kk_device_metalfx_init(struct kk_device *dev);
+void kk_device_metalfx_finish(struct kk_device *dev);
 void kk_device_add_heap_to_residency_set(struct kk_device *dev, mtl_heap *heap);
 void kk_device_remove_heap_from_residency_set(struct kk_device *dev,
                                               mtl_heap *heap);
