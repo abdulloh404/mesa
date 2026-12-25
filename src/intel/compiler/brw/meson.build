@@ -78,6 +78,7 @@ libintel_compiler_brw_files = files(
   'brw_opt_copy_propagation.cpp',
   'brw_opt_cse.cpp',
   'brw_opt_dead_code_eliminate.cpp',
+  'brw_opt_dpas.cpp',
   'brw_opt_fill_spill.cpp',
   'brw_opt_mac.cpp',
   'brw_opt_predicate_logic.cpp',
