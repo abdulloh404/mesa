@@ -1284,6 +1284,18 @@ fail:
    return vk_error(device, result);
 }
 
+static bool
+radv_queue_ring_info_equal(const struct radv_queue_ring_info *a, const struct radv_queue_ring_info *b)
+{
+   return a->scratch_size_per_wave == b->scratch_size_per_wave && a->scratch_waves == b->scratch_waves &&
+          a->compute_scratch_size_per_wave == b->compute_scratch_size_per_wave &&
+          a->compute_scratch_waves == b->compute_scratch_waves && a->esgs_ring_size == b->esgs_ring_size &&
+          a->gsvs_ring_size == b->gsvs_ring_size && a->task_payload_entry_size == b->task_payload_entry_size &&
+          a->tess_rings == b->tess_rings && a->task_rings == b->task_rings &&
+          a->mesh_scratch_ring == b->mesh_scratch_ring && a->ge_rings == b->ge_rings && a->gds == b->gds &&
+          a->gds_oa == b->gds_oa && a->sample_positions == b->sample_positions && a->dgc_eiv2 == b->dgc_eiv2;
+}
+
 static VkResult
 radv_update_preambles(struct radv_queue_state *queue, struct radv_device *device,
                       struct vk_command_buffer *const *cmd_buffers, uint32_t cmd_buffer_count, bool *use_perf_counters,
@@ -1364,17 +1376,7 @@ radv_update_preambles(struct radv_queue_state *queue, struct radv_device *device
     * Note that it's not possible for any of the needed values to be less
     * than what the queue already had, because we only ever increase the allocated size.
     */
-   if (queue->initial_full_flush_preamble_cs && queue->ring_info.scratch_size_per_wave == needs.scratch_size_per_wave &&
-       queue->ring_info.scratch_waves == needs.scratch_waves &&
-       queue->ring_info.compute_scratch_size_per_wave == needs.compute_scratch_size_per_wave &&
-       queue->ring_info.compute_scratch_waves == needs.compute_scratch_waves &&
-       queue->ring_info.esgs_ring_size == needs.esgs_ring_size &&
-       queue->ring_info.gsvs_ring_size == needs.gsvs_ring_size && queue->ring_info.tess_rings == needs.tess_rings &&
-       queue->ring_info.task_rings == needs.task_rings &&
-       queue->ring_info.task_payload_entry_size == needs.task_payload_entry_size &&
-       queue->ring_info.mesh_scratch_ring == needs.mesh_scratch_ring && queue->ring_info.ge_rings == needs.ge_rings &&
-       queue->ring_info.gds == needs.gds && queue->ring_info.gds_oa == needs.gds_oa &&
-       queue->ring_info.sample_positions == needs.sample_positions && queue->ring_info.dgc_eiv2 == needs.dgc_eiv2)
+   if (queue->initial_full_flush_preamble_cs && radv_queue_ring_info_equal(&queue->ring_info, &needs))
       return VK_SUCCESS;
 
    return radv_update_preamble_cs(queue, device, &needs, secure);
@@ -1637,11 +1639,10 @@ radv_update_gang_preambles(struct radv_queue *queue, bool secure)
 
    VkResult r = VK_SUCCESS;
 
-   /* Copy task rings state.
+   /* Copy the task rings BO.
     * Task shaders that are submitted on the ACE queue need to share
     * their ring buffers with the mesh shaders on the GFX queue.
     */
-   queue->follower_state->ring_info.task_rings = queue->state.ring_info.task_rings;
    queue->follower_state->task_rings_bo = queue->state.task_rings_bo;
 
    /* Copy some needed states from the parent queue state.
@@ -1654,9 +1655,13 @@ radv_update_gang_preambles(struct radv_queue *queue, bool secure)
    needs.task_rings = queue->state.ring_info.task_rings;
    needs.task_payload_entry_size = queue->state.ring_info.task_payload_entry_size;
 
-   r = radv_update_preamble_cs(queue->follower_state, device, &needs, secure);
-   if (r != VK_SUCCESS)
-      return r;
+   /* Only update the preambles when they don't match these needs yet. */
+   if (!queue->follower_state->initial_full_flush_preamble_cs ||
+       !radv_queue_ring_info_equal(&queue->follower_state->ring_info, &needs)) {
+      r = radv_update_preamble_cs(queue->follower_state, device, &needs, secure);
+      if (r != VK_SUCCESS)
+         return r;
+   }
 
    r = radv_create_gang_wait_preambles_postambles(queue);
    if (r != VK_SUCCESS)
