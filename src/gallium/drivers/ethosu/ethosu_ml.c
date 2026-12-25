@@ -724,6 +724,10 @@ ethosu_ml_operation_supported(struct pipe_ml_device *pdevice,
        */
       if (operation->conv.dilation_width_factor == 1 &&
           operation->conv.dilation_height_factor == 1 &&
+          operation->conv.padding_top <= PAD_MAX_TOP_LEFT &&
+          operation->conv.padding_left <= PAD_MAX_TOP_LEFT &&
+          operation->conv.padding_bottom <= PAD_MAX_BOTTOM_RIGHT &&
+          operation->conv.padding_right <= PAD_MAX_BOTTOM_RIGHT &&
           ((operation->conv.stride_x <= 3 &&
             operation->conv.stride_y <= 3) ||
            (operation->conv.padding_top == 0 &&
