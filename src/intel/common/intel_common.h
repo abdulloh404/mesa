@@ -11,7 +11,11 @@
 extern "C" {
 #endif
 
-void intel_common_update_device_info(int fd, struct intel_device_info *devinfo);
+struct intel_query_engine_info;
+
+void
+intel_common_update_device_info(int fd, struct intel_device_info *devinfo,
+                                const struct intel_query_engine_info *engine_info);
 
 void
 intel_compute_engine_async_threads_limit(const struct intel_device_info *devinfo,

@@ -32,6 +32,7 @@
 #include "c99_alloca.h"
 #include "dev/intel_debug.h"
 #include "common/intel_common.h"
+#include "common/intel_engine.h"
 #include "common/intel_gem.h"
 #include "dev/intel_device_info.h"
 #include "drm-uapi/dma-buf.h"
@@ -2487,7 +2488,12 @@ iris_bufmgr_create(struct intel_device_info *devinfo, int fd, bool bo_reuse, str
    iris_bufmgr_get_meminfo(bufmgr, devinfo);
    bufmgr->kmd_backend = iris_kmd_backend_get(devinfo->kmd_type);
 
-   intel_common_update_device_info(bufmgr->fd, devinfo);
+   struct intel_query_engine_info *engines_info =
+      intel_engine_get_info(bufmgr->fd, devinfo->kmd_type);
+   if (engines_info) {
+      intel_common_update_device_info(bufmgr->fd, devinfo, engines_info);
+      free(engines_info);
+   }
 
    if (!iris_bufmgr_init_global_vm(bufmgr))
       goto error_init_vm;
