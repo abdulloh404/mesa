@@ -133,6 +133,9 @@ struct wsi_image_info {
    VkResult (*finish_create)(const struct wsi_swapchain *chain,
                              const struct wsi_image_info *info,
                              struct wsi_image *image);
+
+   /* Overrides the Vulkan blit for this image configuration. */
+   VkResult (*blit)(struct wsi_swapchain *chain, uint32_t image_index);
 };
 
 enum wsi_explicit_sync_timelines
@@ -259,6 +262,7 @@ struct wsi_swapchain {
    struct {
       enum wsi_swapchain_blit_type type;
       VkSemaphore *semaphores;
+      uint64_t *timeline_values;
 
       /* If the driver wants to use a special queue to execute the buffer blit,
        * it'll implement the wsi_device::get_blit_queue callback.
@@ -365,6 +369,7 @@ wsi_swapchain_init(const struct wsi_device *wsi,
                    struct wsi_swapchain *chain,
                    VkDevice device,
                    const VkSwapchainCreateInfoKHR *pCreateInfo,
+                   uint32_t num_images,
                    const struct wsi_base_image_params *image_params,
                    const VkAllocationCallbacks *pAllocator);
 
