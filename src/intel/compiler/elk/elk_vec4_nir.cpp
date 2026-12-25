@@ -1448,8 +1448,21 @@ vec4_visitor::nir_emit_alu(nir_alu_instr *instr)
       }
       break;
 
-   case nir_op_pack_half_2x16_split:
-      UNREACHABLE("not reached: should not occur in vertex shader");
+   case nir_op_pack_half_2x16_split: {
+      /* The vector options keep pack_half_2x16, but the instruction can
+       * still get here: nir_opt_varyings moves code of the fragment shader,
+       * which has the scalar options and splits it, into the vertex shader.
+       * Gather the two halves into a vec2 and pack that.
+       */
+      dst_reg tmp(this, glsl_vec2_type());
+      src_reg lo = op[0], hi = op[1];
+      lo.swizzle = elk_compose_swizzle(ELK_SWIZZLE_XXXX, lo.swizzle);
+      hi.swizzle = elk_compose_swizzle(ELK_SWIZZLE_XXXX, hi.swizzle);
+      emit(MOV(writemask(tmp, WRITEMASK_X), lo));
+      emit(MOV(writemask(tmp, WRITEMASK_Y), hi));
+      emit_pack_half_2x16(dst, src_reg(tmp));
+      break;
+   }
 
    case nir_op_unpack_snorm_2x16:
    case nir_op_unpack_unorm_2x16:
