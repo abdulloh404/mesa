@@ -104,6 +104,7 @@ struct winsys_handle
 
    /**
     * Total size of the object.
+    * Input for memobj_create_from_handle.
     * Output for resource_get_handle.
     */
    uint64_t size;
