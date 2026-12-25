@@ -376,9 +376,6 @@ static struct ruvd_h264 get_h264_msg(struct ruvd_decoder *dec, struct pipe_h264_
 	result.pps_info_flags |= pic->pps->bottom_field_pic_order_in_frame_present_flag << 7;
 	result.pps_info_flags |= pic->pps->entropy_coding_mode_flag << 8;
 
-	result.num_slice_groups_minus1 = pic->pps->num_slice_groups_minus1;
-	result.slice_group_map_type = pic->pps->slice_group_map_type;
-	result.slice_group_change_rate_minus1 = pic->pps->slice_group_change_rate_minus1;
 	result.pic_init_qp_minus26 = pic->pps->pic_init_qp_minus26;
 	result.chroma_qp_index_offset = pic->pps->chroma_qp_index_offset;
 	result.second_chroma_qp_index_offset = pic->pps->second_chroma_qp_index_offset;

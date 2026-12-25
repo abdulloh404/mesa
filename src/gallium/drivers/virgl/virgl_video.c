@@ -150,9 +150,9 @@ static int fill_h264_picture_desc(const struct pipe_picture_desc *desc,
 
     ITEM_SET(vpps, pps, entropy_coding_mode_flag);
     ITEM_SET(vpps, pps, bottom_field_pic_order_in_frame_present_flag);
-    ITEM_SET(vpps, pps, num_slice_groups_minus1);
-    ITEM_SET(vpps, pps, slice_group_map_type);
-    ITEM_SET(vpps, pps, slice_group_change_rate_minus1);
+    vpps->num_slice_groups_minus1 = 0;
+    vpps->slice_group_map_type = 0;
+    vpps->slice_group_change_rate_minus1 = 0;
     ITEM_SET(vpps, pps, num_ref_idx_l0_default_active_minus1);
     ITEM_SET(vpps, pps, num_ref_idx_l1_default_active_minus1);
     ITEM_SET(vpps, pps, weighted_pred_flag);

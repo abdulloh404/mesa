@@ -290,11 +290,8 @@ build_avc_msg(struct cmd_buffer *cmd_buf, struct ac_video_dec_decode_cmd *cmd, s
    msg.pic_init_qs_minus26 = avc->pic_init_qs_minus26;
    msg.chroma_qp_index_offset = avc->chroma_qp_index_offset;
    msg.second_chroma_qp_index_offset = avc->second_chroma_qp_index_offset;
-   msg.num_slice_groups_minus1 = avc->num_slice_groups_minus1;
-   msg.slice_group_map_type = avc->slice_group_map_type;
    msg.num_ref_idx_l0_active_minus1 = avc->num_ref_idx_l0_default_active_minus1;
    msg.num_ref_idx_l1_active_minus1 = avc->num_ref_idx_l1_default_active_minus1;
-   msg.slice_group_change_rate_minus1 = avc->slice_group_change_rate_minus1;
    msg.frame_num = avc->frame_num;
    msg.curr_field_order_cnt_list[0] = avc->curr_field_order_cnt[0];
    msg.curr_field_order_cnt_list[1] = avc->curr_field_order_cnt[1];

@@ -388,18 +388,10 @@ d3d12_video_decoder_dxva_picparams_from_pipe_picparams_h264(
    dxvaStructure.direct_8x8_inference_flag = pPipeDesc->pps->sps->direct_8x8_inference_flag;
    // uint8_t  entropy_coding_mode_flag;
    dxvaStructure.entropy_coding_mode_flag = pPipeDesc->pps->entropy_coding_mode_flag;
-   // uint8_t  num_slice_groups_minus1;
-   dxvaStructure.num_slice_groups_minus1 = pPipeDesc->pps->num_slice_groups_minus1;
-   assert(dxvaStructure.num_slice_groups_minus1 == 0);   // FMO Not supported by VA
-
-   // uint8_t  slice_group_map_type;
-   dxvaStructure.slice_group_map_type = pPipeDesc->pps->slice_group_map_type;
    // uint8_t  deblocking_filter_control_present_flag;
    dxvaStructure.deblocking_filter_control_present_flag = pPipeDesc->pps->deblocking_filter_control_present_flag;
    // uint8_t  redundant_pic_cnt_present_flag;
    dxvaStructure.redundant_pic_cnt_present_flag = pPipeDesc->pps->redundant_pic_cnt_present_flag;
-   // uint16_t slice_group_change_rate_minus1;
-   dxvaStructure.slice_group_change_rate_minus1 = pPipeDesc->pps->slice_group_change_rate_minus1;
 
    // int32_t    CurrFieldOrderCnt[2];
    dxvaStructure.CurrFieldOrderCnt[0] = pPipeDesc->field_order_cnt[0];

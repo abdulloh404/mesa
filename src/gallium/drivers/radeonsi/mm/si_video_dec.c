@@ -646,9 +646,6 @@ static int si_dec_h264(struct si_video_dec *vid, struct pipe_video_buffer *targe
    h264->second_chroma_qp_index_offset = pic->pps->second_chroma_qp_index_offset;
    memcpy(h264->scaling_list_4x4, pic->pps->ScalingList4x4, sizeof(h264->scaling_list_4x4));
    memcpy(h264->scaling_list_8x8, pic->pps->ScalingList8x8, sizeof(h264->scaling_list_8x8));
-   h264->num_slice_groups_minus1 = pic->pps->num_slice_groups_minus1;
-   h264->slice_group_map_type = pic->pps->slice_group_map_type;
-   h264->slice_group_change_rate_minus1 = pic->pps->slice_group_change_rate_minus1;
 
    h264->curr_pic_id = 0xff;
    for (unsigned i = 0; i < H264_MAX_NUM_REF_PICS; i++)

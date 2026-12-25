@@ -84,9 +84,6 @@ void vlVaHandlePictureParameterBufferH264(vlVaDriver *drv, vlVaContext *context,
       h264->seq_fields.bits.log2_max_pic_order_cnt_lsb_minus4;
    context->desc.h264.pps->sps->delta_pic_order_always_zero_flag =
       h264->seq_fields.bits.delta_pic_order_always_zero_flag;
-   /*num_slice_groups_minus1*/
-   /*slice_group_map_type*/
-   /*slice_group_change_rate_minus1*/
    context->desc.h264.pps->pic_init_qp_minus26 =
       h264->pic_init_qp_minus26;
    context->desc.h264.pps->pic_init_qs_minus26 =
