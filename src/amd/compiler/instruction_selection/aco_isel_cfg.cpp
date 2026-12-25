@@ -166,6 +166,13 @@ emit_abort(isel_context* ctx)
    bld.barrier(aco_opcode::p_barrier,
                memory_sync_info(storage_buffer, semantic_release, scope_device));
 
+   /* A top-level abort ends the compute shader. Let the wave reach the
+    * normal s_endpgm so its stores can retire without a GPU reset. RADV
+    * detects the abort from the message buffer when checking device status.
+    */
+   if (ctx->stage == compute_cs && (ctx->block->kind & block_kind_top_level))
+      return;
+
    bld.sopp(aco_opcode::s_sethalt, 0x1); /* set HALT */
 }
 
