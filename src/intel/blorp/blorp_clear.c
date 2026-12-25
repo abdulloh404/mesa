@@ -45,6 +45,7 @@ struct blorp_const_color_prog_key
    bool use_simd16_replicated_data;
    bool clear_rgb_as_red;
    uint8_t local_y;
+   uint8_t image_dim;
 };
 #pragma pack(pop)
 
@@ -77,6 +78,7 @@ blorp_params_get_clear_kernel_fs(struct blorp_batch *batch,
    blorp_key.use_simd16_replicated_data = use_replicated_data;
    blorp_key.clear_rgb_as_red = clear_rgb_as_red;
    blorp_key.local_y = 0;
+   blorp_key.image_dim = 0;
 
    params->shader_type = blorp_key.base.shader_type;
    params->shader_pipeline = blorp_key.base.shader_pipeline;
@@ -143,6 +145,10 @@ blorp_params_get_clear_kernel_cs(struct blorp_batch *batch,
    blorp_key.use_simd16_replicated_data = false;
    blorp_key.clear_rgb_as_red = clear_rgb_as_red;
    blorp_key.local_y = blorp_get_cs_local_y(params);
+   blorp_key.image_dim =
+      params->num_samples > 1                               ? GLSL_SAMPLER_DIM_MS :
+      params->dst.surf.dim_layout == ISL_DIM_LAYOUT_GFX9_1D ? GLSL_SAMPLER_DIM_1D :
+                                                              GLSL_SAMPLER_DIM_2D;
 
    params->shader_type = blorp_key.base.shader_type;
    params->shader_pipeline = blorp_key.base.shader_pipeline;
@@ -194,6 +200,12 @@ blorp_params_get_clear_kernel_cs(struct blorp_batch *batch,
                          nir_imm_int(&b, 0));
    }
 
+   /* 1D array stores take (x, layer) instead of (x, y, layer). */
+   if (blorp_key.image_dim == GLSL_SAMPLER_DIM_1D) {
+      dst_pos = nir_vec2(&b, nir_channel(&b, dst_pos, 0),
+                         nir_channel(&b, dst_pos, 2));
+   }
+
    if (blorp->config.use_efficient_64bit) {
       nir_bindless_image_store(&b,
                                b.shader->info.stage == MESA_SHADER_FRAGMENT ?
@@ -206,9 +218,7 @@ blorp_params_get_clear_kernel_cs(struct blorp_batch *batch,
                                sample_idx,
                                nir_pad_vector_imm_int(&b, color, 0, 4),
                                nir_imm_int(&b, 0),
-                               .image_dim = params->num_samples > 1 ?
-                                            GLSL_SAMPLER_DIM_MS :
-                                            GLSL_SAMPLER_DIM_2D,
+                               .image_dim = blorp_key.image_dim,
                                .image_array = true,
                                .access = ACCESS_NON_READABLE);
    } else {
@@ -217,9 +227,7 @@ blorp_params_get_clear_kernel_cs(struct blorp_batch *batch,
                       sample_idx,
                       nir_pad_vector_imm_int(&b, color, 0, 4),
                       nir_imm_int(&b, 0),
-                      .image_dim = params->num_samples > 1 ?
-                                   GLSL_SAMPLER_DIM_MS :
-                                   GLSL_SAMPLER_DIM_2D,
+                      .image_dim = blorp_key.image_dim,
                       .image_array = true,
                       .access = ACCESS_NON_READABLE);
    }
@@ -899,16 +907,7 @@ blorp_clear(struct blorp_batch *batch,
    if (color_write_disable)
       use_simd16_replicated_data = false;
 
-   if (!blorp_params_get_clear_kernel(batch, &params, false,
-                                      use_simd16_replicated_data,
-                                      clear_rgb_as_red)) {
-      mesa_loge("%s: failed to get kernel", __func__);
-      return;
-   }
-
-   if (!compute && !blorp_ensure_sf_program(batch, &params))
-      return;
-
+   bool has_kernel = false;
    assert(num_layers > 0);
    while (num_layers > 0) {
       blorp_surface_info_init(batch, &params.dst, surf, level,
@@ -975,6 +974,20 @@ blorp_clear(struct blorp_batch *batch,
        * 512 but a maximum 3D texture size is much larger.
        */
       params.num_layers = MIN2(params.dst.view.array_len, num_layers);
+
+      if (!has_kernel) {
+         if (!blorp_params_get_clear_kernel(batch, &params, false,
+                                            use_simd16_replicated_data,
+                                            clear_rgb_as_red)) {
+            mesa_loge("%s: failed to get kernel", __func__);
+            return;
+         }
+
+         if (!compute && !blorp_ensure_sf_program(batch, &params))
+            return;
+
+         has_kernel = true;
+      }
 
       const unsigned max_image_width = 16 * 1024;
       if (params.dst.surf.logical_level0_px.width > max_image_width) {
