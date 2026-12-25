@@ -24,7 +24,7 @@ wsi_metal_layer_set_immediate(const CAMetalLayer *metal_layer,
                               bool enable_immediate);
 
 VkResult
-wsi_metal_layer_configure(const CAMetalLayer *metal_layer,
+wsi_metal_layer_configure(const CAMetalLayer *metal_layer, void *device,
    uint32_t width, uint32_t height, uint32_t image_count,
    VkFormat format, VkColorSpaceKHR color_space,
    bool enable_opaque, bool enable_immediate, bool framebuffer_only);

@@ -10,11 +10,13 @@
 
 #include "util/cnd_monotonic.h"
 #include "util/timespec.h"
+#include "util/u_debug.h"
 #include "util/u_vector.h"
 
 #include "wsi_common_entrypoints.h"
 #include "wsi_common_private.h"
 #include "wsi_common_metal_layer.h"
+#include "wsi_common_metal_presenter.h"
 
 #include "vulkan/vulkan_core.h"
 
@@ -44,6 +46,20 @@ static const VkPresentModeKHR present_modes[] = {
    VK_PRESENT_MODE_FIFO_KHR,
 };
 
+DEBUG_GET_ONCE_BOOL_OPTION(wsi_metal_decoupled, "MESA_VK_WSI_METAL_DECOUPLED", false)
+
+static bool
+wsi_metal_supports_decoupled(const struct wsi_device *wsi)
+{
+   return !wsi->sw &&
+          (wsi->override_present_mode == VK_PRESENT_MODE_MAX_ENUM_KHR ||
+           wsi->override_present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR) &&
+          wsi->metal.get_mtl_device &&
+          wsi->metal.get_image_mtl_texture &&
+          wsi->metal.get_semaphore_mtl_shared_event &&
+          debug_get_option_wsi_metal_decoupled();
+}
+
 static VkResult
 wsi_metal_surface_get_capabilities(VkIcdSurfaceBase *surface,
                                  struct wsi_device *wsi_device,
@@ -59,9 +75,6 @@ wsi_metal_surface_get_capabilities(VkIcdSurfaceBase *surface,
    if (!caps->surfaceCapabilities.currentExtent.width && !caps->surfaceCapabilities.currentExtent.height)
       caps->surfaceCapabilities.currentExtent.width = caps->surfaceCapabilities.currentExtent.height = UINT32_MAX;
 
-   /* Force recommended 3 drawables, otherwise the OS frame pacing may slow
-    * down presentation.
-    */
    caps->surfaceCapabilities.minImageCount = 3;
    caps->surfaceCapabilities.maxImageCount = 3;
 
@@ -120,6 +133,10 @@ wsi_metal_surface_get_capabilities2(VkIcdSurfaceBase *surface,
    VkResult result =
       wsi_metal_surface_get_capabilities(surface, wsi_device,
                                       caps);
+
+   if (present_mode && present_mode->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR &&
+       wsi_metal_supports_decoupled(wsi_device))
+      caps->surfaceCapabilities.maxImageCount = WSI_METAL_MAX_IMAGES;
 
    vk_foreach_struct(sType, ext, caps->pNext) {
       switch (sType) {
@@ -304,15 +321,16 @@ wsi_metal_surface_get_present_modes(VkIcdSurfaceBase *surface,
                                        uint32_t* pPresentModeCount,
                                        VkPresentModeKHR* pPresentModes)
 {
+   const uint32_t count = ARRAY_SIZE(present_modes);
    if (pPresentModes == NULL) {
-      *pPresentModeCount = ARRAY_SIZE(present_modes);
+      *pPresentModeCount = count;
       return VK_SUCCESS;
    }
 
-   *pPresentModeCount = MIN2(*pPresentModeCount, ARRAY_SIZE(present_modes));
+   *pPresentModeCount = MIN2(*pPresentModeCount, count);
    typed_memcpy(pPresentModes, present_modes, *pPresentModeCount);
 
-   return *pPresentModeCount < ARRAY_SIZE(present_modes) ? VK_INCOMPLETE : VK_SUCCESS;
+   return *pPresentModeCount < count ? VK_INCOMPLETE : VK_SUCCESS;
 }
 
 static VkResult
@@ -348,6 +366,7 @@ struct wsi_metal_present_info {
 
    struct u_cnd_monotonic present_id_cond;
    uint64_t present_id;
+   VkResult error;
 };
 
 struct wsi_metal_swapchain {
@@ -359,7 +378,9 @@ struct wsi_metal_swapchain {
    VkIcdSurfaceMetal *surface;
 
    struct wsi_metal_layer_blit_context *blit_context;
+   struct wsi_metal_presenter *presenter;
    struct wsi_metal_present_info *present_info;
+   bool queue_resident;
 
    uint32_t current_image_index;
 
@@ -403,7 +424,7 @@ wsi_metal_create_present_info()
    return info;
 }
 
-static void
+void
 wsi_metal_release_present_info(struct wsi_metal_present_info *info)
 {
    int ref_count = p_atomic_dec_return(&info->ref_count);
@@ -594,6 +615,9 @@ wsi_metal_swapchain_acquire_next_image(struct wsi_swapchain *wsi_chain,
 {
    struct wsi_metal_swapchain *chain =
       (struct wsi_metal_swapchain *)wsi_chain;
+   if (chain->presenter)
+      return wsi_metal_presenter_acquire(chain->presenter, info->timeout, image_index);
+
    struct timespec start_time, end_time;
    struct timespec rel_timeout;
 
@@ -635,6 +659,11 @@ wsi_metal_swapchain_release_images(struct wsi_swapchain *wsi_chain,
    const struct wsi_device *wsi = wsi_chain->wsi;
    struct wsi_metal_swapchain *chain =
       (struct wsi_metal_swapchain *)wsi_chain;
+   if (chain->presenter) {
+      wsi_metal_presenter_release_images(chain->presenter, count, indices);
+      return VK_SUCCESS;
+   }
+
    const uint32_t queue_count = chain->base.blit.queue != NULL ? 1 :
                                 wsi->queue_family_count;
 
@@ -670,7 +699,7 @@ wsi_metal_swapchain_set_present_mode(struct wsi_swapchain *wsi_chain,
    wsi_metal_layer_set_immediate(chain->surface->pLayer, immediate_mode);
 }
 
-static void
+void
 wsi_metal_present_complete(void *present_info_ptr, uint64_t present_id)
 {
    struct wsi_metal_present_info *present_info = present_info_ptr;
@@ -683,6 +712,16 @@ wsi_metal_present_complete(void *present_info_ptr, uint64_t present_id)
    mtx_unlock(&present_info->mutex);
 
    wsi_metal_release_present_info(present_info);
+}
+
+void
+wsi_metal_present_error(struct wsi_metal_present_info *info, VkResult error)
+{
+   mtx_lock(&info->mutex);
+   if (info->error == VK_SUCCESS)
+      info->error = error;
+   u_cnd_monotonic_broadcast(&info->present_id_cond);
+   mtx_unlock(&info->mutex);
 }
 
 static VkResult
@@ -698,22 +737,33 @@ wsi_metal_swapchain_queue_present(struct wsi_swapchain *wsi_chain,
 
    struct wsi_metal_image *image = &chain->images[image_index];
 
-   if (present_id && wsi_chain->present_wait_enabled) {
+   const uint64_t tracked_id = wsi_chain->present_wait_enabled ? present_id : 0;
+   if (tracked_id)
       wsi_metal_retain_present_info(chain->present_info);
-      wsi_metal_layer_add_presented_handler(
-         image->drawable, wsi_metal_present_complete, chain->present_info,
-         present_id);
-   }
 
-   if (wsi_chain->wsi->sw) {
-      wsi_metal_layer_blit_and_present(chain->blit_context,
-         &image->drawable,
-         image->base.cpu_map,
-         chain->extent.width, chain->extent.height,
-         image->base.row_pitches[0]);
+   if (chain->presenter) {
+      VkResult result = wsi_metal_presenter_submit(
+         chain->presenter, image_index, image->base.present_ready_serial,
+         tracked_id);
+      if (result != VK_SUCCESS)
+         return result;
    } else {
-      /* Blit is already recorded, just present now */
-      wsi_metal_layer_present(&image->drawable);
+      if (tracked_id) {
+         wsi_metal_layer_add_presented_handler(
+            image->drawable, wsi_metal_present_complete, chain->present_info,
+            tracked_id);
+      }
+
+      if (wsi_chain->wsi->sw) {
+         wsi_metal_layer_blit_and_present(chain->blit_context,
+            &image->drawable,
+            image->base.cpu_map,
+            chain->extent.width, chain->extent.height,
+            image->base.row_pitches[0]);
+      } else {
+         /* Blit is already recorded, just present now */
+         wsi_metal_layer_present(&image->drawable);
+      }
    }
 
    uint32_t width = 0u, height = 0u;
@@ -736,21 +786,34 @@ wsi_metal_swapchain_wait_for_present(struct wsi_swapchain *wsi_chain,
    if (timeout != 0)
       abs_timeout = os_time_get_absolute_timeout(timeout);
 
-   /* Need to observe that the swapchain semaphore has been unsignalled,
-    * as this is guaranteed when a present is complete. */
-   VkResult result = wsi_swapchain_wait_for_present_semaphore(
-      &chain->base, waitValue, timeout);
-   if (result != VK_SUCCESS)
-      return result;
-
-   timespec_from_nsec(&abs_timespec, abs_timeout);
+   /* A decoupled presenter can fail while a later GPU signal is pending.
+    * Wait for its notification first so errors can interrupt the wait. */
+   VkResult result = VK_SUCCESS;
+   if (!chain->presenter) {
+      result = wsi_swapchain_wait_for_present_semaphore(wsi_chain, waitValue, timeout);
+      if (result != VK_SUCCESS)
+         return result;
+   }
 
    mtx_lock(&present_info->mutex);
    while (present_info->present_id < waitValue) {
+      if (present_info->error != VK_SUCCESS) {
+         result = present_info->error;
+         break;
+      }
+
+      uint64_t deadline = abs_timeout;
+      if (chain->presenter) {
+         uint64_t now = os_time_get_nano();
+         deadline = MIN2(deadline, now + 3600ull * 1000000000);
+      }
+      timespec_from_nsec(&abs_timespec, deadline);
       int ret = u_cnd_monotonic_timedwait(&present_info->present_id_cond,
                                           &present_info->mutex,
                                           &abs_timespec);
       if (ret == thrd_timedout) {
+         if (deadline < abs_timeout)
+            continue;
          result = VK_TIMEOUT;
          break;
       }
@@ -761,6 +824,14 @@ wsi_metal_swapchain_wait_for_present(struct wsi_swapchain *wsi_chain,
    }
 
    mtx_unlock(&present_info->mutex);
+
+   if (chain->presenter && result == VK_SUCCESS) {
+      /* Observe consumption of the application's wait semaphores too. */
+      uint64_t now = os_time_get_nano();
+      uint64_t remaining = abs_timeout > now ? abs_timeout - now : 0;
+      result = wsi_swapchain_wait_for_present_semaphore(
+         wsi_chain, waitValue, timeout == UINT64_MAX ? UINT64_MAX : remaining);
+   }
    return result;
 }
 
@@ -822,8 +893,7 @@ wsi_metal_create_image(const struct wsi_metal_swapchain *metal_chain,
 
    VkResult result = wsi_create_image(chain, info, image);
 
-   /* Software backends can just call common and return */
-   if (wsi->sw || result != VK_SUCCESS)
+   if (wsi->sw || chain->blit.type == WSI_SWAPCHAIN_NO_BLIT || result != VK_SUCCESS)
       return result;
 
    /* We perform blit through rendering */
@@ -845,6 +915,9 @@ wsi_metal_swapchain_destroy(struct wsi_swapchain *wsi_chain,
    struct wsi_metal_swapchain *chain =
       (struct wsi_metal_swapchain *)wsi_chain;
 
+   if (chain->presenter)
+      wsi_metal_presenter_destroy(chain->presenter);
+
    for (uint32_t i = 0; i < chain->base.image_count; i++) {
       struct wsi_metal_image *image = &chain->images[i];
       if (image->drawable) {
@@ -861,7 +934,7 @@ wsi_metal_swapchain_destroy(struct wsi_swapchain *wsi_chain,
 
    wsi_metal_release_present_info(chain->present_info);
 
-   if (chain->base.wsi->metal.get_mtl4_command_queue) {
+   if (chain->queue_resident) {
       void *mtl4_queue = chain->base.wsi->metal.get_mtl4_command_queue(chain->base.device);
       if (mtl4_queue)
          wsi_metal_layer_remove_queue_resident(chain->surface->pLayer, mtl4_queue);
@@ -872,6 +945,154 @@ wsi_metal_swapchain_destroy(struct wsi_swapchain *wsi_chain,
    vk_free(pAllocator, chain);
 
    return VK_SUCCESS;
+}
+
+static VkResult
+wsi_metal_prepare_presenter(const struct wsi_device *wsi, VkDevice device,
+                            const VkSwapchainCreateInfoKHR *info,
+                            const VkAllocationCallbacks *alloc,
+                            VkSemaphore *timeline, void **event)
+{
+   const VkSwapchainPresentModesCreateInfoKHR *modes =
+      vk_find_struct_const(info->pNext, SWAPCHAIN_PRESENT_MODES_CREATE_INFO_KHR);
+   if (modes) {
+      for (uint32_t i = 0; i < modes->presentModeCount; i++) {
+         if (modes->pPresentModes[i] != VK_PRESENT_MODE_IMMEDIATE_KHR)
+            return VK_SUCCESS;
+      }
+   }
+
+   const VkSemaphoreTypeCreateInfo type_info = {
+      .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+      .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
+   };
+   const VkSemaphoreCreateInfo sem_info = {
+      .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+      .pNext = &type_info,
+   };
+   VkResult result = wsi->CreateSemaphore(device, &sem_info, alloc, timeline);
+   if (result != VK_SUCCESS)
+      return result;
+
+   /* Decide before wsi_swapchain_init selects the blit path. */
+   *event = wsi->metal.get_semaphore_mtl_shared_event(*timeline);
+   if (!*event) {
+      wsi->DestroySemaphore(device, *timeline, alloc);
+      *timeline = VK_NULL_HANDLE;
+   }
+   return VK_SUCCESS;
+}
+
+static VkResult
+wsi_metal_init_presenter(struct wsi_metal_swapchain *chain, void *event)
+{
+   struct wsi_swapchain *base = &chain->base;
+   const struct wsi_device *wsi = base->wsi;
+   void *device = wsi->metal.get_mtl_device(base->device);
+   if (!device)
+      return VK_ERROR_INITIALIZATION_FAILED;
+
+   void *textures[WSI_METAL_MAX_IMAGES];
+   for (uint32_t i = 0; i < base->image_count; i++)
+      textures[i] = wsi->metal.get_image_mtl_texture(chain->images[i].base.image);
+
+   bool is_srgb = chain->vk_format == VK_FORMAT_B8G8R8A8_SRGB ||
+                  chain->vk_format == VK_FORMAT_R8G8B8A8_SRGB;
+   return wsi_metal_presenter_create(chain->surface->pLayer, device, event,
+                                     chain->opaque_composition, is_srgb,
+                                     base->image_count, textures,
+                                     chain->present_info, &chain->presenter);
+}
+
+static VkResult
+wsi_metal_configure_layer(const CAMetalLayer *layer, const struct wsi_device *wsi,
+                          const VkSwapchainCreateInfoKHR *info, void *device,
+                          uint32_t image_count)
+{
+   const uint32_t drawable_count = device ? CLAMP(image_count, 2u, 3u) : image_count;
+
+   /* Hardware presenters render into framebuffer-only drawables. Keep the
+    * layer non-opaque to work around Metal 4 composition issues. */
+   const bool opaque = info->compositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+   return wsi_metal_layer_configure(layer, device, info->imageExtent.width,
+                                    info->imageExtent.height, drawable_count,
+                                    info->imageFormat, info->imageColorSpace,
+                                    opaque && wsi->sw,
+                                    info->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR,
+                                    !wsi->sw);
+}
+
+static void
+wsi_metal_make_queue_resident(struct wsi_metal_swapchain *chain)
+{
+   const struct wsi_device *wsi = chain->base.wsi;
+   if (wsi->metal.get_mtl4_command_queue) {
+      void *queue = wsi->metal.get_mtl4_command_queue(chain->base.device);
+      if (queue) {
+         wsi_metal_layer_make_queue_resident(chain->surface->pLayer, queue);
+         chain->queue_resident = true;
+      }
+   }
+}
+
+static VkResult
+wsi_metal_finish_create(struct wsi_swapchain *base, const VkSwapchainCreateInfoKHR *info)
+{
+   struct wsi_metal_swapchain *chain = (struct wsi_metal_swapchain *)base;
+   VK_FROM_HANDLE(wsi_metal_swapchain, old_chain, info->oldSwapchain);
+   struct wsi_metal_presenter *old = old_chain ? old_chain->presenter : NULL;
+   void *device = chain->presenter ? base->wsi->metal.get_mtl_device(base->device) : NULL;
+   if (chain->presenter && !device)
+      return VK_ERROR_INITIALIZATION_FAILED;
+
+   /* Common WSI has finished allocating fences and semaphores. Layer
+    * configuration validates format and color space before changing either. */
+   if (old)
+      wsi_metal_presenter_pause(old);
+
+   VkResult result = wsi_metal_configure_layer(chain->surface->pLayer, base->wsi,
+                                               info, device, base->image_count);
+   if (old) {
+      if (result == VK_SUCCESS)
+         wsi_metal_presenter_retire(old);
+      else
+         wsi_metal_presenter_resume(old);
+   }
+   if (result == VK_SUCCESS && !chain->presenter)
+      wsi_metal_make_queue_resident(chain);
+   return result;
+}
+
+static VkResult
+wsi_metal_init_images(struct wsi_metal_swapchain *chain, void *event)
+{
+   VkResult result;
+   uint32_t created_image_count = 0;
+   for (uint32_t i = 0; i < chain->base.image_count; i++) {
+      result = wsi_metal_create_image(chain, &chain->base.image_info,
+                                      &chain->images[i]);
+      if (result != VK_SUCCESS)
+         goto fail_init_images;
+
+      chain->images[i].drawable = NULL;
+      created_image_count++;
+   }
+
+   if (event) {
+      result = wsi_metal_init_presenter(chain, event);
+      if (result != VK_SUCCESS)
+         goto fail_init_images;
+   }
+
+   if (chain->base.wsi->sw)
+      chain->blit_context = wsi_create_metal_layer_blit_context();
+
+   return VK_SUCCESS;
+
+fail_init_images:
+   for (uint32_t i = 0; i < created_image_count; i++)
+      wsi_metal_destroy_image(chain, &chain->images[i]);
+   return result;
 }
 
 static VkResult
@@ -887,33 +1108,43 @@ wsi_metal_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
 
    assert(pCreateInfo->sType == VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR);
 
-   const int num_images = pCreateInfo->minImageCount;
-   const bool opaque_composition =
-      pCreateInfo->compositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-   const bool immediate_mode =
-      pCreateInfo->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR;
+   const VkPresentModeKHR mode = wsi_swapchain_get_present_mode(wsi_device, pCreateInfo);
+   VkSemaphore timeline = VK_NULL_HANDLE;
+   void *event = NULL;
+   VkResult result;
+   if (pCreateInfo->presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR &&
+       mode == VK_PRESENT_MODE_IMMEDIATE_KHR && wsi_metal_supports_decoupled(wsi_device)) {
+      result = wsi_metal_prepare_presenter(wsi_device, device, pCreateInfo, pAllocator,
+                                           &timeline, &event);
+      if (result != VK_SUCCESS)
+         return result;
+   }
 
-   /* Non-software implementations need to work around a Metal bug
-    * when presenting through Metal4. This is accomplished through
-    * setting the layer's opaque value to false. And since we will
-    * be blitting to the drawable, which means rendering, we can
-    * set the framebuffer only usage.
-    */
-   const bool layer_opaque = opaque_composition && wsi_device->sw;
-   const bool framebuffer_only = !wsi_device->sw;
+   const bool decoupled = event != NULL;
+   /* Stock acquisition needs one layer drawable per swapchain image, even
+    * when an extended IMMEDIATE request falls back to the stock path. */
+   if (!decoupled && pCreateInfo->minImageCount > 3)
+      return VK_ERROR_INITIALIZATION_FAILED;
 
-   VkResult result = wsi_metal_layer_configure(metal_surface->pLayer,
-      pCreateInfo->imageExtent.width, pCreateInfo->imageExtent.height,
-      num_images, pCreateInfo->imageFormat, pCreateInfo->imageColorSpace,
-      layer_opaque, immediate_mode, framebuffer_only);
-   if (result != VK_SUCCESS)
-      return result;
+   const uint32_t num_images = decoupled ?
+      CLAMP(pCreateInfo->minImageCount, 3u, WSI_METAL_MAX_IMAGES) : pCreateInfo->minImageCount;
+
+   VK_FROM_HANDLE(wsi_metal_swapchain, old_chain, pCreateInfo->oldSwapchain);
+   const bool defer_layer = decoupled || (old_chain && old_chain->presenter);
+   if (!defer_layer) {
+      result = wsi_metal_configure_layer(metal_surface->pLayer, wsi_device,
+                                         pCreateInfo, NULL, num_images);
+      if (result != VK_SUCCESS)
+         return result;
+   }
 
    struct wsi_metal_swapchain *chain;
    size_t size = sizeof(*chain) + num_images * sizeof(chain->images[0]);
    chain = vk_zalloc(pAllocator, size, 8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
-   if (chain == NULL)
-      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   if (chain == NULL) {
+      result = VK_ERROR_OUT_OF_HOST_MEMORY;
+      goto fail_timeline;
+   }
 
    /* Software drivers cannot render to an MTLTexture as of now. Rendering to
     * MTLTexture could be supported, but outside of the scope of adding a
@@ -924,32 +1155,37 @@ wsi_metal_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
    struct wsi_cpu_image_params cpu_params = {
       .base.image_type = WSI_IMAGE_TYPE_CPU,
    };
-   struct wsi_base_image_params metal_params = {
-      .image_type = WSI_IMAGE_TYPE_METAL,
+   struct wsi_metal_image_params metal_params = {
+      .base.image_type = WSI_IMAGE_TYPE_METAL,
+      .decoupled = decoupled,
    };
-   struct wsi_base_image_params *params = is_sw_driver ? &cpu_params.base : &metal_params;
+   struct wsi_base_image_params *params = is_sw_driver ? &cpu_params.base : &metal_params.base;
 
    result = wsi_swapchain_init(wsi_device, &chain->base, device,
                                pCreateInfo, params, pAllocator);
    if (result != VK_SUCCESS)
       goto fail_chain_alloc;
 
+   chain->base.present_ready_timeline = timeline;
    chain->base.destroy = wsi_metal_swapchain_destroy;
    chain->base.get_wsi_image = wsi_metal_swapchain_get_wsi_image;
    chain->base.acquire_next_image = wsi_metal_swapchain_acquire_next_image;
    chain->base.release_images = wsi_metal_swapchain_release_images;
-   chain->base.set_present_mode = wsi_metal_swapchain_set_present_mode;
+   /* Only the mode configured at creation is compatible. A retired
+    * presenter must never reconfigure its successor's layer. */
+   if (!decoupled)
+      chain->base.set_present_mode = wsi_metal_swapchain_set_present_mode;
    chain->base.queue_present = wsi_metal_swapchain_queue_present;
    chain->base.wait_for_present = wsi_metal_swapchain_wait_for_present;
    chain->base.wait_for_present2 = wsi_metal_swapchain_wait_for_present;
    chain->base.set_hdr_metadata = wsi_metal_swapchain_set_hdr_metadata;
-   chain->base.present_mode = wsi_swapchain_get_present_mode(wsi_device, pCreateInfo);
+   chain->base.present_mode = mode;
    chain->base.image_count = num_images;
    chain->extent = pCreateInfo->imageExtent;
    chain->vk_format = pCreateInfo->imageFormat;
    chain->surface = metal_surface;
    chain->current_image_index = 0;
-   chain->opaque_composition = opaque_composition;
+   chain->opaque_composition = pCreateInfo->compositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 
    chain->present_info = wsi_metal_create_present_info();
    if (chain->present_info == NULL) {
@@ -957,41 +1193,30 @@ wsi_metal_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
       goto fail_present_info;
    }
 
-   if (wsi_device->metal.get_mtl4_command_queue) {
-      void *mtl4_queue = wsi_device->metal.get_mtl4_command_queue(chain->base.device);
-      if (mtl4_queue)
-         wsi_metal_layer_make_queue_resident(metal_surface->pLayer, mtl4_queue);
+   result = wsi_metal_init_images(chain, event);
+   if (result != VK_SUCCESS) {
+      wsi_metal_release_present_info(chain->present_info);
+      goto fail_present_info;
    }
 
-   uint32_t created_image_count = 0;
-   for (uint32_t i = 0; i < chain->base.image_count; i++) {
-      result = wsi_metal_create_image(chain, &chain->base.image_info,
-                                      &chain->images[i]);
-      if (result != VK_SUCCESS)
-         goto fail_init_images;
-
-      chain->images[i].drawable = NULL;
-      created_image_count++;
-   }
-
-   if (is_sw_driver)
-      chain->blit_context = wsi_create_metal_layer_blit_context();
+   if (defer_layer)
+      chain->base.finish_create = wsi_metal_finish_create;
+   else
+      wsi_metal_make_queue_resident(chain);
 
    *swapchain_out = &chain->base;
 
    return VK_SUCCESS;
 
-fail_init_images:
-   for (uint32_t i = 0; i < created_image_count; i++)
-      wsi_metal_destroy_image(chain, &chain->images[i]);
-
-   wsi_metal_release_present_info(chain->present_info);
-
 fail_present_info:
    wsi_swapchain_finish(&chain->base);
+   timeline = VK_NULL_HANDLE;
 
 fail_chain_alloc:
    vk_free(pAllocator, chain);
+fail_timeline:
+   if (timeline != VK_NULL_HANDLE)
+      wsi_device->DestroySemaphore(device, timeline, pAllocator);
 
    return result;
 }
@@ -1073,7 +1298,8 @@ wsi_metal_create_mem(const struct wsi_swapchain *chain,
                      const struct wsi_image_info *info,
                      struct wsi_image *image)
 {
-   assert(chain->blit.type == WSI_SWAPCHAIN_IMAGE_BLIT);
+   assert(chain->blit.type == WSI_SWAPCHAIN_IMAGE_BLIT ||
+          chain->blit.type == WSI_SWAPCHAIN_NO_BLIT);
 
    const struct wsi_device *wsi = chain->wsi;
 
@@ -1133,13 +1359,17 @@ wsi_metal_configure_image(const struct wsi_swapchain *chain,
    if (result != VK_SUCCESS)
       return result;
 
-   if (chain->blit.type != WSI_SWAPCHAIN_NO_BLIT) {
-      info->create.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
-      info->usage2.usage |= VK_IMAGE_USAGE_2_TRANSFER_SRC_BIT_KHR;
+   info->create.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+   info->usage2.usage |= VK_IMAGE_USAGE_2_TRANSFER_SRC_BIT_KHR;
+   info->select_image_memory_type = wsi_select_device_memory_type;
+   info->create_mem = wsi_metal_create_mem;
+   if (params->decoupled) {
+      /* The Metal presenter samples this image in a fragment shader. */
+      info->create.usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+      info->usage2.usage |= VK_IMAGE_USAGE_2_SAMPLED_BIT_KHR;
+   } else {
       info->wsi.blit_src = true;
       info->finish_create = wsi_metal_allocate_command_buffer;
-      info->select_image_memory_type = wsi_select_device_memory_type;
-      info->create_mem = wsi_metal_create_mem;
    }
 
    return VK_SUCCESS;
