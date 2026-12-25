@@ -563,8 +563,11 @@ static void pco_nir_opt(pco_ctx *ctx, nir_shader *nir, pco_data *data, bool alge
          .cb_data = &data->common,
       };
 
-      if (data->common.robust_buffer_access)
-         vectorize_opts.robust_modes = nir_var_mem_ubo | nir_var_mem_ssbo;
+      if (data->common.robust_ubo_access)
+         vectorize_opts.robust_modes |= nir_var_mem_ubo;
+
+      if (data->common.robust_ssbo_access)
+         vectorize_opts.robust_modes |= nir_var_mem_ssbo;
 
       NIR_PASS(progress, nir, nir_opt_load_store_vectorize, &vectorize_opts);
 
@@ -907,9 +910,12 @@ static bool robustness_filter(const nir_intrinsic_instr *intr, const void *data)
    case nir_intrinsic_store_ssbo:
    case nir_intrinsic_ssbo_atomic:
    case nir_intrinsic_ssbo_atomic_swap:
-      return true;
+      return common->robust_ssbo_access;
 
    case nir_intrinsic_load_ubo: {
+      if (!common->robust_ubo_access)
+         return false;
+
       nir_scalar scalar = nir_scalar_resolved(intr->src[0].ssa, 0);
       nir_intrinsic_instr *load_vk_desc = nir_scalar_as_intrinsic(scalar);
       assert(load_vk_desc->intrinsic == nir_intrinsic_load_vulkan_descriptor);
@@ -1039,7 +1045,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
             NULL,
             NULL);
 
-   if (data->common.robust_buffer_access) {
+   if (data->common.robust_ubo_access || data->common.robust_ssbo_access) {
       NIR_PASS(_,
                nir,
                nir_lower_robust_access,

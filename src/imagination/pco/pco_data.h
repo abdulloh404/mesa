@@ -253,7 +253,8 @@ typedef struct _pco_common_data {
       bool preamble; /** Does the shader have a preamble shader? */
    } uses;
 
-   bool robust_buffer_access;
+   bool robust_ubo_access;
+   bool robust_ssbo_access;
    bool null_descriptor;
    bool image_2d_view_of_3d;
    bool sampler_2d_view_of_3d;

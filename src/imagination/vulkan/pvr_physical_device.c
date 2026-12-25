@@ -227,6 +227,7 @@ static void pvr_physical_device_get_supported_extensions(
       .EXT_memory_budget = true,
       .EXT_non_seamless_cube_map = true,
       .EXT_physical_device_drm = true,
+      .EXT_pipeline_robustness = true,
       .EXT_primitive_topology_list_restart = true,
       .EXT_private_data = true,
       .EXT_provoking_vertex = true,
@@ -498,6 +499,9 @@ static void pvr_physical_device_get_supported_features(
 
       /* VK_EXT_non_seamless_cube_map */
       .nonSeamlessCubeMap = true,
+
+      /* Vulkan 1.4 / VK_EXT_pipeline_robustness */
+      .pipelineRobustness = true,
 
       /* Vulkan 1.3 / VK_EXT_private_data */
       .privateData = true,
@@ -918,6 +922,16 @@ static bool pvr_physical_device_get_properties(
 
       /* VK_EXT_map_memory_placed */
       .minPlacedMemoryMapAlignment = pdevice->ws->page_size,
+
+      /* Vulkan 1.4 / VK_EXT_pipeline_robustness */
+      .defaultRobustnessStorageBuffers =
+         VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED,
+      .defaultRobustnessUniformBuffers =
+         VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED,
+      .defaultRobustnessVertexInputs =
+         VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED,
+      .defaultRobustnessImages =
+         VK_PIPELINE_ROBUSTNESS_IMAGE_BEHAVIOR_DISABLED,
 
       /* VK_EXT_provoking_vertex */
       .provokingVertexModePerPipeline = true,
