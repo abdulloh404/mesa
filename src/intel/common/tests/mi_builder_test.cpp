@@ -780,6 +780,63 @@ TEST_F(mi_builder_test, mem_reg)
    EXPECT_EQ(*(uint64_t *)(output + 24), (uint64_t)(uint32_t)value);
 }
 
+#if GFX_VERx10 == 120
+static void
+emit_async_rounds(struct mi_builder *b, mi_builder_test *t, bool gpu_write)
+{
+   const unsigned num_regs = 5;
+   const unsigned rounds = 6;
+
+   for (unsigned i = 0; i < rounds; i++) {
+      for (unsigned r = 0; r < num_regs; r++) {
+         const unsigned slot = i * num_regs + r;
+         const uint32_t value = 0x10000 * (i + 1) + r;
+         if (gpu_write) {
+            *(uint32_t *)(t->input + slot * 64) = t->canary;
+            mi_store(b, t->in_mem32(slot * 64), mi_imm(value));
+         } else {
+            *(uint32_t *)(t->input + slot * 64) = value;
+         }
+         mi_store(b, mi_reg32(0x2430 + 4 * r), mi_imm(t->canary));
+      }
+      for (unsigned r = 0; r < num_regs; r++) {
+         const unsigned slot = i * num_regs + r;
+         mi_store_async(b, mi_reg32(0x2430 + 4 * r), t->in_mem32(slot * 64));
+      }
+      mi_store(b, mi_reg32(0x2690), t->in_mem32(0));
+      for (unsigned r = 0; r < num_regs; r++) {
+         const unsigned slot = i * num_regs + r;
+         mi_store(b, t->out_mem32(slot * 4), mi_reg32(0x2430 + 4 * r));
+      }
+   }
+}
+
+static void
+check_async_rounds(mi_builder_test *t)
+{
+   for (unsigned i = 0; i < 6; i++) {
+      for (unsigned r = 0; r < 5; r++) {
+         const unsigned slot = i * 5 + r;
+         EXPECT_EQ(*(uint32_t *)(t->output + slot * 4), 0x10000 * (i + 1) + r);
+      }
+   }
+}
+
+TEST_F(mi_builder_test, mem_reg_async)
+{
+   emit_async_rounds(&b, this, false);
+   submit_batch();
+   check_async_rounds(this);
+}
+
+TEST_F(mi_builder_test, mem_reg_async_after_mi_write)
+{
+   emit_async_rounds(&b, this, true);
+   submit_batch();
+   check_async_rounds(this);
+}
+#endif
+
 TEST_F(mi_builder_test, memset)
 {
    const unsigned memset_size = 256;

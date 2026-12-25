@@ -1900,6 +1900,16 @@ void genX(CmdDrawIndirectByteCount2EXT)(
 }
 
 static void
+store_indirect_param(struct mi_builder *b, uint32_t reg,
+                     struct anv_address addr, bool async)
+{
+   if (async)
+      mi_store_async(b, mi_reg32(reg), mi_mem32(addr));
+   else
+      mi_store(b, mi_reg32(reg), mi_mem32(addr));
+}
+
+static void
 load_indirect_parameters(struct anv_cmd_buffer *cmd_buffer,
                          struct anv_address addr,
                          bool indexed,
@@ -1912,36 +1922,47 @@ load_indirect_parameters(struct anv_cmd_buffer *cmd_buffer,
    const uint32_t mocs = anv_mocs_for_address(cmd_buffer->device, &addr);
    mi_builder_set_mocs(&b, mocs);
 
-   mi_store(&b, mi_reg32(GFX7_3DPRIM_VERTEX_COUNT),
-                mi_mem32(anv_address_add(addr, 0)));
+   const bool async = GFX_VERx10 == 120;
 
-   struct mi_value instance_count = mi_mem32(anv_address_add(addr, 4));
+   store_indirect_param(&b, GFX7_3DPRIM_VERTEX_COUNT,
+                        anv_address_add(addr, 0), async);
+
    if (gfx->instance_multiplier > 1) {
-      instance_count = mi_imul_imm(&b, instance_count,
-                                   gfx->instance_multiplier);
+      struct mi_value instance_count =
+         mi_imul_imm(&b, mi_mem32(anv_address_add(addr, 4)),
+                     gfx->instance_multiplier);
+      mi_store(&b, mi_reg32(GFX7_3DPRIM_INSTANCE_COUNT), instance_count);
+   } else {
+      store_indirect_param(&b, GFX7_3DPRIM_INSTANCE_COUNT,
+                           anv_address_add(addr, 4), async);
    }
-   mi_store(&b, mi_reg32(GFX7_3DPRIM_INSTANCE_COUNT), instance_count);
 
-   mi_store(&b, mi_reg32(GFX7_3DPRIM_START_VERTEX),
-                mi_mem32(anv_address_add(addr, 8)));
+   store_indirect_param(&b, GFX7_3DPRIM_START_VERTEX,
+                        anv_address_add(addr, 8), async);
 
    if (indexed) {
-      mi_store(&b, mi_reg32(GFX7_3DPRIM_BASE_VERTEX),
-                   mi_mem32(anv_address_add(addr, 12)));
-      mi_store(&b, mi_reg32(GFX7_3DPRIM_START_INSTANCE),
-                   mi_mem32(anv_address_add(addr, 16)));
+      store_indirect_param(&b, GFX7_3DPRIM_BASE_VERTEX,
+                           anv_address_add(addr, 12), async);
+      store_indirect_param(&b, GFX7_3DPRIM_START_INSTANCE,
+                           anv_address_add(addr, 16), async);
 #if GFX_VER >= 11
-      mi_store(&b, mi_reg32(GEN11_3DPRIM_XP_BASE_VERTEX),
-                   mi_mem32(anv_address_add(addr, 12)));
+      /* The last store has to be synchronous. The synchronous load is
+       * what makes the async loads land before 3DPRIMITIVE reads the registers.
+       */
+      store_indirect_param(&b, GEN11_3DPRIM_XP_BASE_VERTEX,
+                           anv_address_add(addr, 12), false);
       /* GEN11_3DPRIM_XP_BASE_INSTANCE is implicit */
 #endif
    } else {
-      mi_store(&b, mi_reg32(GFX7_3DPRIM_START_INSTANCE),
-                   mi_mem32(anv_address_add(addr, 12)));
+      store_indirect_param(&b, GFX7_3DPRIM_START_INSTANCE,
+                           anv_address_add(addr, 12), async);
       mi_store(&b, mi_reg32(GFX7_3DPRIM_BASE_VERTEX), mi_imm(0));
 #if GFX_VER >= 11
-      mi_store(&b, mi_reg32(GEN11_3DPRIM_XP_BASE_VERTEX),
-                   mi_mem32(anv_address_add(addr, 8)));
+      /* The last store has to be synchronous. The synchronous load is
+       * what makes the async loads land before 3DPRIMITIVE reads the registers.
+       */
+      store_indirect_param(&b, GEN11_3DPRIM_XP_BASE_VERTEX,
+                           anv_address_add(addr, 8), false);
       /* GEN11_3DPRIM_XP_BASE_INSTANCE is implicit */
 #endif
    }
