@@ -100,7 +100,7 @@ Core Mesa environment variables
 
 .. envvar:: MESA_LOG_FILE_AUTO
 
-   if set, creates a file in /tmp folder with mesa_<process_name>_<pid>_XXXXXX.log
+   if set, creates a file in ${TMPDIR:-/tmp} folder with mesa_<process_name>_<pid>_XXXXXX.log
    logging all errors, warnings, etc., rather than stderr. The XXXXXX will be replaced
    with alpha numeric character so for each run of the app a new log file will be
    created guaranteed.
