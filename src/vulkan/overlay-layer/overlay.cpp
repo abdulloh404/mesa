@@ -432,12 +432,13 @@ static void destroy_queue(struct queue_data *data)
    ralloc_free(data);
 }
 
-static void device_map_queues(struct device_data *data,
-                              const VkDeviceCreateInfo *pCreateInfo)
+static VkResult device_map_queues(struct device_data *data,
+                                  const VkDeviceCreateInfo *pCreateInfo)
 {
+   uint32_t n_queues = 0;
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++)
-      data->n_queues += pCreateInfo->pQueueCreateInfos[i].queueCount;
-   data->queues = ralloc_array(data, struct queue_data *, data->n_queues);
+      n_queues += pCreateInfo->pQueueCreateInfos[i].queueCount;
+   data->queues = ralloc_array(data, struct queue_data *, n_queues);
 
    struct instance_data *instance_data = data->instance;
    uint32_t n_family_props;
@@ -450,33 +451,53 @@ static void device_map_queues(struct device_data *data,
                                                                    &n_family_props,
                                                                    family_props);
 
-   uint32_t queue_index = 0;
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {
-      for (uint32_t j = 0; j < pCreateInfo->pQueueCreateInfos[i].queueCount; j++) {
-         VkQueue queue;
-         data->vtable.GetDeviceQueue(data->device,
-                                     pCreateInfo->pQueueCreateInfos[i].queueFamilyIndex,
-                                     j, &queue);
+      const VkDeviceQueueCreateInfo *info = &pCreateInfo->pQueueCreateInfos[i];
+      VkDeviceQueueInfo2 queue_info = {};
+      queue_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_INFO_2;
+      queue_info.flags = info->flags;
+      queue_info.queueFamilyIndex = info->queueFamilyIndex;
 
-         VK_CHECK(data->set_device_loader_data(data->device, queue));
+      for (uint32_t j = 0; j < info->queueCount; j++) {
+         VkQueue queue = VK_NULL_HANDLE;
+         if (!info->flags) {
+            data->vtable.GetDeviceQueue(data->device, info->queueFamilyIndex,
+                                        j, &queue);
+         } else if (data->vtable.GetDeviceQueue2) {
+            queue_info.queueIndex = j;
+            data->vtable.GetDeviceQueue2(data->device, &queue_info, &queue);
+         }
 
-         data->queues[queue_index++] =
-            new_queue_data(queue, &family_props[pCreateInfo->pQueueCreateInfos[i].queueFamilyIndex],
-                           pCreateInfo->pQueueCreateInfos[i].queueFamilyIndex, data);
+         if (!queue) {
+            fprintf(stderr, "Failed to retrieve device queue %u from family %u\n",
+                    j, info->queueFamilyIndex);
+            free(family_props);
+            return VK_ERROR_INITIALIZATION_FAILED;
+         }
+
+         VkResult result = data->set_device_loader_data(data->device, queue);
+         if (result != VK_SUCCESS) {
+            free(family_props);
+            return result;
+         }
+
+         data->queues[data->n_queues++] =
+            new_queue_data(queue, &family_props[info->queueFamilyIndex],
+                           info->queueFamilyIndex, data);
       }
    }
 
    free(family_props);
+   return VK_SUCCESS;
 }
 
-static void device_unmap_queues(struct device_data *data)
+static void destroy_device_data(struct device_data *data,
+                                const VkAllocationCallbacks *pAllocator)
 {
    for (uint32_t i = 0; i < data->n_queues; i++)
       destroy_queue(data->queues[i]);
-}
 
-static void destroy_device_data(struct device_data *data)
-{
+   data->vtable.DestroyDevice(data->device, pAllocator);
    unmap_object(HKEY(data->device));
    ralloc_free(data);
 }
@@ -536,8 +557,10 @@ static struct swapchain_data *new_swapchain_data(VkSwapchainKHR swapchain,
 
    /* Open output file on swapchain creation */
    assert(instance_data->output_file_fd == NULL);
-   instance_data->output_file_fd =
-      fopen(instance_data->params.output_file, "w+");
+   if (instance_data->params.output_file) {
+      instance_data->output_file_fd =
+         fopen(instance_data->params.output_file, "w+");
+   }
 
    if (instance_data->output_file_fd) {
       bool first_column = true;
@@ -553,8 +576,9 @@ static struct swapchain_data *new_swapchain_data(VkSwapchainKHR swapchain,
 #undef OVERLAY_PARAM_BOOL
 #undef OVERLAY_PARAM_CUSTOM
       fprintf(instance_data->output_file_fd, "\n");
-   } else
+   } else if (instance_data->params.output_file) {
       fprintf(stderr, "ERROR opening output file: %s\n", strerror(errno));
+   }
 
    return data;
 }
@@ -864,7 +888,7 @@ static void snapshot_swapchain_frame(struct swapchain_data *data)
       if (capture_begin ||
           elapsed >= instance_data->params.fps_sampling_period) {
          data->fps = 1000000.0f * data->n_frames_since_update / elapsed;
-         if (instance_data->capture_started) {
+         if (instance_data->capture_started && instance_data->output_file_fd) {
             for (int s = 0; s < OVERLAY_PARAM_ENABLED_MAX; s++) {
                if (!instance_data->params.enabled[s])
                   continue;
@@ -1612,8 +1636,8 @@ static void setup_swapchain_data_pipeline(struct swapchain_data *data)
    color_attachment[0].srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
    color_attachment[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
    color_attachment[0].colorBlendOp = VK_BLEND_OP_ADD;
-   color_attachment[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-   color_attachment[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+   color_attachment[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+   color_attachment[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
    color_attachment[0].alphaBlendOp = VK_BLEND_OP_ADD;
    color_attachment[0].colorWriteMask = VK_COLOR_COMPONENT_R_BIT |
       VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
@@ -2613,7 +2637,12 @@ static VkResult overlay_CreateDevice(
       get_device_chain_info(pCreateInfo, VK_LOADER_DATA_CALLBACK);
    device_data->set_device_loader_data = load_data_info->u.pfnSetDeviceLoaderData;
 
-   device_map_queues(device_data, pCreateInfo);
+   result = device_map_queues(device_data, pCreateInfo);
+   if (result != VK_SUCCESS) {
+      destroy_device_data(device_data, pAllocator);
+      *pDevice = VK_NULL_HANDLE;
+      return result;
+   }
 
    device_data->pipeline_statistics_enabled =
       new_pnext != NULL &&
@@ -2627,9 +2656,7 @@ static void overlay_DestroyDevice(
     const VkAllocationCallbacks*                pAllocator)
 {
    struct device_data *device_data = FIND(struct device_data, device);
-   device_unmap_queues(device_data);
-   device_data->vtable.DestroyDevice(device, pAllocator);
-   destroy_device_data(device_data);
+   destroy_device_data(device_data, pAllocator);
 }
 
 static VkResult overlay_CreateInstance(
