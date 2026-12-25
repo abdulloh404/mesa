@@ -477,6 +477,15 @@ validate_ir(Program* program)
          if ((instr->isSALU() && instr->opcode != aco_opcode::p_constaddr_addlo &&
               instr->opcode != aco_opcode::p_resumeaddr_addlo) ||
              instr->isVALU()) {
+
+            auto get_operand_index = [&instr](unsigned index) {
+               if (!instr->isVOPD())
+                  return index;
+
+               unsigned opy_start = get_vopd_opy_start(instr.get());
+               return index < opy_start ? index : index - opy_start;
+            };
+
             /* check literals */
             Operand literal(s1);
             for (unsigned i = 0; i < instr->operands.size(); i++) {
@@ -493,7 +502,9 @@ validate_ir(Program* program)
                                                literal.constantValue() == op.constantValue()),
                      "Only 1 Literal allowed", instr.get());
                literal = op;
-               check(instr->isSALU() || instr->isVOP3() || instr->isVOP3P() || i == 0 || i == 2,
+               unsigned operand_index = get_operand_index(i);
+               check(instr->isSALU() || instr->isVOP3() || instr->isVOP3P()
+                     || operand_index == 0 || operand_index == 2,
                      "Wrong source position for Literal argument", instr.get());
             }
 
@@ -568,8 +579,10 @@ validate_ir(Program* program)
                            "Must be a SGPR or a constant", instr.get());
                      continue;
                   }
+
+                  unsigned operand_index = get_operand_index(i);
                   if (op.isOfType(RegType::sgpr)) {
-                     check(scalar_mask & (1 << i), "Wrong source position for SGPR argument",
+                     check(scalar_mask & (1 << operand_index), "Wrong source position for SGPR argument",
                            instr.get());
 
                      /* Ignore flags and SSA when register was assigned. */
@@ -586,7 +599,7 @@ validate_ir(Program* program)
                   }
 
                   if (op.isConstant() && !op.isLiteral())
-                     check(scalar_mask & (1 << i), "Wrong source position for constant argument",
+                     check(scalar_mask & (1 << operand_index), "Wrong source position for constant argument",
                            instr.get());
                }
                check(num_sgprs + (literal.isUndefined() ? 0 : 1) <= const_bus_limit,
