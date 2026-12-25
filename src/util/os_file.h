@@ -42,6 +42,15 @@ FILE *
 os_file_create_unique(const char *filename, int filemode);
 
 /*
+ * Calls mkostemps() if available and provides an implementation on top of
+ * os_open() for operating systems that don't have it.
+ *
+ * Close the descriptor with os_close().
+ */
+int
+os_mkostemps(char *template, int suffix_len, int flags);
+
+/*
  * Duplicate a file descriptor, making sure not to keep it open after an exec*()
  */
 int

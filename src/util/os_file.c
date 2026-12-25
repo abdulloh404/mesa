@@ -9,6 +9,7 @@
 #include "util/u_call_once.h"
 #include "util/u_string.h"
 #include "util/u_memory.h"
+#include "util/rand_xor.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -28,6 +29,7 @@
 #define O_CREAT _O_CREAT
 #define O_EXCL _O_EXCL
 #define O_WRONLY _O_WRONLY
+#define O_RDWR _O_RDWR
 #else
 #include <unistd.h>
 #ifndef F_DUPFD_CLOEXEC
@@ -65,6 +67,47 @@ int
 os_close(int fd)
 {
    return close(fd);
+}
+
+int
+os_mkostemps(char *template, int suffix_len, int flags)
+{
+#ifndef HAVE_MKOSTEMPS
+   size_t len = strlen(template);
+   if (suffix_len < 0 || (size_t)suffix_len + 6 > len) {
+      errno = EINVAL;
+      return -1;
+   }
+
+   char *six_x = template + len - suffix_len - 6;
+   if (memcmp(six_x, "XXXXXX", 6)) {
+       errno = EINVAL;
+       return -1;
+   }
+
+   uint64_t seed[2];
+   s_rand_xorshift128plus(seed, true);
+
+   for (unsigned attempt = 0; attempt < 1000; attempt++) {
+      uint64_t value = rand_xorshift128plus(seed);
+
+      /* Have to use a buffer here, because snprintf() always zero-terminates. */
+      char hex[7];
+      snprintf(hex, sizeof(hex), "%06llx", value >> 40);
+      memcpy(six_x, hex, 6);
+
+      int fd = os_open(template, flags | O_RDWR | O_CREAT | O_EXCL, 0600);
+      if (fd >= 0)
+         return fd;
+      if (errno != EEXIST)
+         return -1;
+   }
+
+   errno = EEXIST;
+   return -1;
+#else
+   return mkostemps(template, suffix_len, flags);
+#endif
 }
 
 FILE *
