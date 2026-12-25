@@ -1721,6 +1721,23 @@ nvk_bind_image_memory(struct nvk_device *dev,
       mem = nvk_device_memory_from_handle(
          wsi_common_get_memory(swapchain_info->swapchain, swapchain_info->imageIndex));
       offset_B = 0;
+
+      /* With a buffer blit, WSI may have dedicated private memory to a
+       * compressed swapchain image.  wsi_common_create_swapchain_image()
+       * uses the same create info for its aliases.  Use the original
+       * mapping so rendering and the presentation blit agree on the PTE
+       * kind, even though the image handles differ.
+       */
+      const struct nvk_image *original = mem->dedicated_image;
+      if (original && original->is_compressed) {
+         assert(image->can_compress && image->plane_count == 1);
+         assert(image->vk.format == original->vk.format);
+         assert(image->planes[0].nil.compressed_pte_kind ==
+                original->planes[0].nil.compressed_pte_kind);
+         image->planes[0].addr = original->planes[0].addr;
+         image->is_compressed = true;
+         return VK_SUCCESS;
+      }
    }
 #endif
 
