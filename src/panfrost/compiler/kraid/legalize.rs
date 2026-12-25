@@ -7,6 +7,7 @@ use crate::builder::*;
 use crate::ir::*;
 use crate::liveness::*;
 use crate::model::{FAUModel, RegByteSet};
+use crate::ops::{CmpAccumOp, LogicOp, ShiftOp};
 use crate::ra;
 use compiler::smallvec::SmallVec;
 use mesa_util::bitset::{BitSet, ConstBitSet};
@@ -45,6 +46,51 @@ fn legalize_imm_src(b: &mut impl SSABuilder, op: &mut Op, src_idx: usize) {
             move_src_to_tmp(b, &mut op.srcs_mut()[src_idx], bytes);
         }
         _ => {}
+    }
+}
+
+/// Certain instructions are aliased: the encoder emits them as an ISA
+/// alias for more general instructions. For example, AND a, b actually
+/// performs LSHIFT_AND a, k0, b, which is (a << 0) & b, using a hidden
+/// zero source.  In v9-v11, this hidden source contributes to the FAU
+/// budget.  This helper identifies whether the op makes the hardware read
+/// a hidden k0.  Instructions not listed here might still read from the
+/// FAU pages, but can't go over budget.
+fn op_has_hidden_k0(op: &Op) -> bool {
+    match op {
+        // AND/OR/XOR (hidden shift_op), LSHIFT variants (hidden logic_op)
+        // excluding *_IMM, which has a different encoding starting v11+
+        Op::ShiftLop(lop) => {
+            !matches!(lop.src2.src_ref, SrcRef::Imm32(_))
+                && (lop.shift_op == ShiftOp::None
+                    || lop.logic_op == LogicOp::None)
+        }
+        // FCMP/ICMP = FCMP_OR/ICMP_OR with accum = k0
+        Op::Cmp(cmp) => cmp.accum_op == CmpAccumOp::None,
+        _ => false,
+    }
+}
+
+/// Rewrites an aliased op into its full form so the hidden k0 source
+/// becomes a real, encoded source.
+fn dealias_hidden_k0(op: &mut Op) {
+    match op {
+        Op::ShiftLop(lop) => {
+            if lop.shift_op == ShiftOp::None {
+                debug_assert_eq!(lop.shift.src_ref, SrcRef::Zero);
+                lop.shift_op = ShiftOp::LShift;
+            }
+            if lop.logic_op == LogicOp::None {
+                debug_assert_eq!(lop.src2.src_ref, SrcRef::Zero);
+                lop.logic_op = LogicOp::Or;
+            }
+        }
+        Op::Cmp(cmp) => {
+            debug_assert_eq!(cmp.accum.src_ref, SrcRef::Zero);
+            cmp.accum_op = CmpAccumOp::Or;
+            cmp.accum.swizzle = Swizzle::NONE;
+        }
+        _ => unreachable!(),
     }
 }
 
@@ -270,6 +316,7 @@ struct LegalizeFAU<'a> {
     inval_src: ConstBitSet<1, usize>,
     src64_w1: ConstBitSet<1, usize>,
     reads_k0: bool,
+    evict_k0: bool,
 }
 
 impl LegalizeFAU<'_> {
@@ -280,12 +327,21 @@ impl LegalizeFAU<'_> {
             inval_src: ConstBitSet::new(),
             src64_w1: ConstBitSet::new(),
             reads_k0: false,
+            evict_k0: false,
         }
     }
 
     fn extract_srcs(&mut self, model: &dyn Model, op: &Op) {
+        // If the operation is an aliased instruction, it might have a
+        // hidden fake source that reads k0, which might count towards FAU
+        // budget.
+        if op_has_hidden_k0(op) {
+            self.reads_k0 = true;
+        }
+
         for (src_idx, src) in op.srcs().iter().enumerate() {
-            // Fake sources don't count towards FAU bounds
+            // Fake sources are never encoded, so they don't fill actual
+            // hardware slots and don't read k0.  Only exception above.
             if model.op_src_is_fake(op, src) {
                 continue;
             }
@@ -352,6 +408,21 @@ impl LegalizeFAU<'_> {
     /// all FAU srcs that have been retained are ok, the rest require
     /// legalization.
     fn apply_legalization(&self, b: &mut impl SSABuilder, op: &mut Op) {
+        if self.evict_k0 {
+            if op_has_hidden_k0(op) {
+                dealias_hidden_k0(op);
+            }
+            for i in 0..op.srcs().len() {
+                let src = &op.srcs()[i];
+                if src.src_ref != SrcRef::Zero
+                    || b.model().op_src_is_fake(op, src)
+                {
+                    continue;
+                }
+                let bytes = if op.src_type(src).bits() > 32 { 8 } else { 4 };
+                move_src_to_tmp(b, &mut op.srcs_mut()[i], bytes);
+            }
+        }
         // TODO: use only one registers if the same FAU is read twice
         for (src_idx, src) in op.srcs_mut().iter_mut().enumerate() {
             let SrcRef::FAU(fau) = &mut src.src_ref else {
@@ -439,12 +510,6 @@ impl LegalizeFAU<'_> {
         let mut special_taken = false;
         let mut used_words = 0;
 
-        // On some archs (< v12) k0 counts towards the bandwidth, but we must
-        // not legalize it (it could be part of an aliased instruction, thrown
-        // away by the encoder).
-        if self.reads_k0 && !self.fau_model.is_zero_free {
-            used_words += 1;
-        }
         self.slots.retain(|fau| {
             let words = fau.words_used.count_ones();
             if used_words + words > 2 {
@@ -460,6 +525,18 @@ impl LegalizeFAU<'_> {
             used_words += words;
             true
         });
+
+        // On v9-v11 k0 isn't free, rather it counts towards the FAU
+        // budget.  Since extract_srcs never actually assigns a slot to
+        // zero srcs, but only tracks them with reads_k0, slots.retain
+        // doesn't take into account the fact that it might be the third
+        // FAU slot.  If it is indeed counting towards it, we signal the
+        // Legalizer that it can be evicted so that the CSE can take care
+        // of it.
+        if self.reads_k0 && !self.fau_model.is_zero_free && used_words + 1 > 2 {
+            self.evict_k0 = true;
+        }
+
         debug_assert!(used_words <= 2);
     }
 

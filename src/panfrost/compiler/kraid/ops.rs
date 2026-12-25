@@ -469,6 +469,10 @@ impl VirtualOpcode for OpBlendCall {
     fn src_is_64bit(&self, src: &Src) -> bool {
         std::ptr::eq(src, &self.descr)
     }
+
+    fn src_is_fake(&self, src: &Src) -> bool {
+        std::ptr::eq(src, &self.second_color)
+    }
 }
 
 #[allow(dead_code)]

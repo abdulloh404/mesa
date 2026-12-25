@@ -138,10 +138,6 @@ pub trait Model {
     fn max_reg_count(&self) -> u8;
 }
 
-fn ptr_eq<T>(a: &T, b: &T) -> bool {
-    (a as *const T) == (b as *const T)
-}
-
 struct ValhallModel {
     arch: u8,
     pan_model: *const PanModel,
@@ -281,17 +277,10 @@ impl Model for ValhallModel {
     // to the instruction.  This is useful for legalization to know we can
     // skip certain sources.
     fn op_src_is_fake(&self, op: &Op, src: &Src) -> bool {
-        match op {
-            Op::BlendCall(op) => ptr_eq(src, &op.second_color),
-            Op::VarTexBufDual(op) => ptr_eq(src, &op.sample),
-            Op::VarTexBufGather(op) => ptr_eq(src, &op.sample),
-            Op::VarTexBufGradient(op) => ptr_eq(src, &op.sample),
-            Op::VarTexBufSingle(op) => ptr_eq(src, &op.sample),
-            Op::VarTexDual(op) => ptr_eq(src, &op.sample),
-            Op::VarTexGather(op) => ptr_eq(src, &op.sample),
-            Op::VarTexGradient(op) => ptr_eq(src, &op.sample),
-            Op::VarTexSingle(op) => ptr_eq(src, &op.sample),
-            _ => false,
+        if let Some(vop) = op.as_virtual() {
+            vop.src_is_fake(src)
+        } else {
+            v9_op_src_is_fake(op, src, self.arch)
         }
     }
 
