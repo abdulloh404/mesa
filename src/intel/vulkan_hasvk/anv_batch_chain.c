@@ -1125,10 +1125,16 @@ anv_cmd_buffer_add_secondary(struct anv_cmd_buffer *primary,
       VkResult result = anv_batch_bo_list_clone(&secondary->batch_bos,
                                                 secondary,
                                                 &copy_list);
-      if (result != VK_SUCCESS)
-         return; /* FIXME */
+      if (result != VK_SUCCESS) {
+         anv_batch_set_error(&primary->batch, result);
+         return;
+      }
 
-      anv_cmd_buffer_add_seen_bbos(primary, &copy_list);
+      result = anv_cmd_buffer_add_seen_bbos(primary, &copy_list);
+      if (result != VK_SUCCESS) {
+         anv_batch_set_error(&primary->batch, result);
+         return;
+      }
 
       struct anv_batch_bo *first_bbo =
          list_first_entry(&copy_list, struct anv_batch_bo, link);
