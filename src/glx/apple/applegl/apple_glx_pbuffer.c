@@ -21,6 +21,7 @@
 #include <pthread.h>
 #include <assert.h>
 #include "glxclient.h"
+#include "apple_glx_glapi.h"
 #include "apple_glx.h"
 #include "glxconfig.h"
 #include "apple_cgl.h"
@@ -63,11 +64,11 @@ pbuffer_make_current(struct apple_glx_context *ac,
    }
 
    if (!ac->made_current) {
-      apple_glapi_oglfw_viewport_scissor(0, 0, pbuf->width, pbuf->height);
+      apple_glx_glapi_viewport_scissor(0, 0, pbuf->width, pbuf->height);
       ac->made_current = true;
    }
 
-   apple_glx_log_debug("made pbuffer drawable 0x%lx current", d->drawable);
+   apple_log_debug("made pbuffer drawable 0x%lx current", d->drawable);
 
    return false;
 }
@@ -79,7 +80,7 @@ pbuffer_destroy(Display * dpy, struct apple_glx_drawable *d)
 
    assert(APPLE_GLX_DRAWABLE_PBUFFER == d->type);
 
-   apple_glx_log_debug("destroying pbuffer for drawable 0x%lx", d->drawable);
+   apple_log_debug("destroying pbuffer for drawable 0x%lx", d->drawable);
 
    apple_cgl.destroy_pbuffer(pbuf->buffer_obj);
    XFreePixmap(dpy, pbuf->xid);

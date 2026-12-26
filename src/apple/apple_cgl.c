@@ -10,7 +10,8 @@
 #include <stdlib.h>
 
 #include "apple_cgl.h"
-#include "apple_glx.h"
+#include "apple_log.h"
+#include "apple_cgl_workarounds.h"
 #include "apple_os_workarounds.h"
 #include "util/os_misc.h"
 
@@ -30,9 +31,9 @@ workaround_clear_drawable(CGLContextObj ctx)
 {
    CGLError error;
 
-   apple_os_workarounds_cgl_drawable_lock();
+   apple_cgl_workarounds_drawable_lock();
    error = real_cgl.clear_drawable(ctx);
-   apple_os_workarounds_cgl_drawable_unlock();
+   apple_cgl_workarounds_drawable_unlock();
 
    return error;
 }
@@ -42,9 +43,9 @@ workaround_destroy_context(CGLContextObj ctx)
 {
    CGLError error;
 
-   apple_os_workarounds_cgl_drawable_lock();
+   apple_cgl_workarounds_drawable_lock();
    error = real_cgl.destroy_context(ctx);
-   apple_os_workarounds_cgl_drawable_unlock();
+   apple_cgl_workarounds_drawable_unlock();
 
    return error;
 }
@@ -55,9 +56,9 @@ workaround_set_off_screen(CGLContextObj ctx, GLsizei width, GLsizei height,
 {
    CGLError error;
 
-   apple_os_workarounds_cgl_drawable_lock();
+   apple_cgl_workarounds_drawable_lock();
    error = real_cgl.set_off_screen(ctx, width, height, rowbytes, baseaddr);
-   apple_os_workarounds_cgl_drawable_unlock();
+   apple_cgl_workarounds_drawable_unlock();
 
    return error;
 }
@@ -68,9 +69,9 @@ workaround_set_pbuffer(CGLContextObj ctx, CGLPBufferObj pbuffer, GLenum face,
 {
    CGLError error;
 
-   apple_os_workarounds_cgl_drawable_lock();
+   apple_cgl_workarounds_drawable_lock();
    error = real_cgl.set_pbuffer(ctx, pbuffer, face, level, screen);
-   apple_os_workarounds_cgl_drawable_unlock();
+   apple_cgl_workarounds_drawable_unlock();
 
    return error;
 }
@@ -116,7 +117,7 @@ cgl_init_once(void)
 
    apple_cgl.get_version(&apple_cgl.version_major, &apple_cgl.version_minor);
 
-   apple_glx_log_info("CGL major %d minor %d", apple_cgl.version_major, apple_cgl.version_minor);
+   apple_log_info("CGL major %d minor %d", apple_cgl.version_major, apple_cgl.version_minor);
 
    if (1 != apple_cgl.version_major) {
       fprintf(stderr, "WARNING: the CGL major version has changed!\n"
@@ -167,5 +168,6 @@ apple_cgl_init(void)
 void *
 apple_cgl_get_dl_handle(void)
 {
+   apple_cgl_init();
    return dl_handle;
 }

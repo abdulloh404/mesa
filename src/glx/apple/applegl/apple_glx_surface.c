@@ -6,12 +6,14 @@
 #include <CoreGraphics/CGGeometry.h>
 #include <CoreGraphics/CGError.h>
 #include "glxclient.h"
+#include "apple_glx_glapi.h"
 #include "apple_glx.h"
 #include "appledri.h"
 #include "apple_glx_drawable.h"
-#include "apple_glx_surface_mask.h"
+#include "apple_surface_mask.h"
 #include "apple_cgl.h"
 #include "apple_os_workarounds.h"
+#include "xp_workarounds.h"
 #include "xpcommon.h"
 
 static bool surface_make_current(struct apple_glx_context *ac,
@@ -35,7 +37,7 @@ update_viewport_and_scissor(Display * dpy, GLXDrawable drawable)
 
    XGetGeometry(dpy, drawable, &root, &x, &y, &width, &height, &bd, &depth);
 
-   apple_glapi_oglfw_viewport_scissor(0, 0, width, height);
+   apple_glx_glapi_viewport_scissor(0, 0, width, height);
 }
 
 /* Workaround for a macOS 26 bug.  See https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16523
@@ -93,10 +95,10 @@ apple_glx_surface_fix_position(const struct apple_glx_surface *s, CGLContextObj 
 void
 apple_glx_surface_update_context(const struct apple_glx_surface *s, CGLContextObj context_obj)
 {
-   void *token = apple_glx_surface_mask_begin();
+   void *token = apple_surface_mask_begin();
 
    apple_xp_update_gl_context(context_obj);
-   apple_glx_surface_mask_end(s->uid, token);
+   apple_surface_mask_end(s->uid, token);
 
    /* Mask the layer before the flush in apple_glx_surface_fix_position() shows the frame. */
    apple_glx_surface_fix_position(s, context_obj);
@@ -143,7 +145,7 @@ order_surface(const struct apple_glx_surface *s, CGSOrderOp op)
 
    err = CGSOrderSurface(cid, s->key[0], s->key[1], op, 0);
    if (err != kCGErrorSuccess) {
-      apple_glx_log_error("%s: CGSOrderSurface op %d failed: %d", __func__, (int) op, (int) err);
+      apple_log_error("%s: CGSOrderSurface op %d failed: %d", __func__, (int) op, (int) err);
       return false;
    }
 
@@ -157,7 +159,7 @@ order_surface(const struct apple_glx_surface *s, CGSOrderOp op)
 static void
 hide_surface(struct apple_glx_surface *s)
 {
-   if (apple_glx_surface_mask_set_hidden(atomic_load_explicit(&s->uid, memory_order_acquire), true)) {
+   if (apple_surface_mask_set_hidden(atomic_load_explicit(&s->uid, memory_order_acquire), true)) {
       s->hide = APPLE_GLX_SURFACE_HIDDEN_LAYER;
       return;
    }
@@ -177,7 +179,7 @@ static void
 show_surface(struct apple_glx_surface *s)
 {
    if (s->hide == APPLE_GLX_SURFACE_HIDDEN_LAYER) {
-      (void) apple_glx_surface_mask_set_hidden(atomic_load_explicit(&s->uid, memory_order_acquire), false);
+      (void) apple_surface_mask_set_hidden(atomic_load_explicit(&s->uid, memory_order_acquire), false);
       s->hide = APPLE_GLX_SURFACE_SHOWN;
    }
    else if (s->hide == APPLE_GLX_SURFACE_HIDDEN_ORDERED_OUT && order_surface(s, kCGSOrderAbove)) {
@@ -222,8 +224,8 @@ surface_make_current(struct apple_glx_context *ac,
 
    assert(APPLE_GLX_DRAWABLE_SURFACE == d->type);
 
-   apple_glx_log_debug("%s: ac->context_obj %p s->surface_id %u",
-                       __func__, (void *) ac->context_obj, s->surface_id);
+   apple_log_debug("%s: ac->context_obj %p s->surface_id %u",
+                   __func__, (void *) ac->context_obj, s->surface_id);
 
    /* Show the surface again before attaching the context. */
    d->lock(d);
@@ -231,9 +233,9 @@ surface_make_current(struct apple_glx_context *ac,
       show_surface(s);
    d->unlock(d);
 
-   token = apple_glx_surface_mask_begin();
+   token = apple_surface_mask_begin();
    error = apple_xp_attach_gl_context(ac->context_obj, s->surface_id);
-   apple_glx_surface_mask_end(s->uid, token);
+   apple_surface_mask_end(s->uid, token);
 
    if (error) {
       fprintf(stderr, "error: xp_attach_gl_context returned: %d\n", error);
@@ -259,7 +261,7 @@ surface_make_current(struct apple_glx_context *ac,
       ac->made_current = true;
    }
 
-   apple_glx_log_debug("%s: drawable 0x%lx", __func__, d->drawable);
+   apple_log_debug("%s: drawable 0x%lx", __func__, d->drawable);
 
    return false;
 }
@@ -269,10 +271,10 @@ surface_destroy(Display * dpy, struct apple_glx_drawable *d)
 {
    struct apple_glx_surface *s = &d->types.surface;
 
-   apple_glx_log_debug("%s: s->surface_id %u", __func__, s->surface_id);
+   apple_log_debug("%s: s->surface_id %u", __func__, s->surface_id);
 
    if (s->uid != 0)
-      apple_glx_surface_mask_forget(s->uid);
+      apple_surface_mask_forget(s->uid);
 
    if (s->surface_id != 0) {
       xp_error error = xp_destroy_surface(s->surface_id);
@@ -295,8 +297,8 @@ surface_destroy(Display * dpy, struct apple_glx_drawable *d)
       XAppleDRIDestroySurface(d->display, DefaultScreen(d->display),
                               d->drawable);
 
-      apple_glx_log_debug("%s: destroyed a surface for drawable 0x%lx uid %u",
-                          __func__, d->drawable, s->uid);
+      apple_log_debug("%s: destroyed a surface for drawable 0x%lx uid %u",
+                      __func__, d->drawable, s->uid);
    }
 }
 
@@ -319,7 +321,7 @@ create_surface(Display * dpy, int screen, struct apple_glx_drawable *d)
       xp_error error;
 
       atomic_store_explicit(&s->uid, uid, memory_order_release);
-      apple_glx_surface_mask_register(uid);
+      apple_surface_mask_register(uid, XAppleDRIRequestSurfaceShapeResend);
 
       error = xp_import_surface(key, &s->surface_id);
 
@@ -332,8 +334,8 @@ create_surface(Display * dpy, int screen, struct apple_glx_drawable *d)
       s->key[0] = key[0];
       s->key[1] = key[1];
 
-      apple_glx_log_debug("%s: created a surface for drawable 0x%lx with uid %u",
-                          __func__, d->drawable, uid);
+      apple_log_debug("%s: created a surface for drawable 0x%lx with uid %u",
+                      __func__, d->drawable, uid);
       return false;             /*success */
    }
 

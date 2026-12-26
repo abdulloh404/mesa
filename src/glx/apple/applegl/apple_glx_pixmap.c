@@ -11,6 +11,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <assert.h>
+#include "apple_glx_glapi.h"
 #include "apple_glx.h"
 #include "apple_cgl.h"
 #include "apple_visual.h"
@@ -56,7 +57,7 @@ pixmap_make_current(struct apple_glx_context *ac,
    }
 
    if (!ac->made_current) {
-      apple_glapi_oglfw_viewport_scissor(0, 0, p->width, p->height);
+      apple_glx_glapi_viewport_scissor(0, 0, p->width, p->height);
       ac->made_current = true;
    }
 
@@ -87,7 +88,7 @@ pixmap_destroy(Display * dpy, struct apple_glx_drawable *d)
          perror("shm_unlink");
    }
 
-   apple_glx_log_debug("destroyed pixmap buffer for: 0x%lx", d->drawable);
+   apple_log_debug("destroyed pixmap buffer for: 0x%lx", d->drawable);
 }
 
 /* Return true if an error occurred. */
@@ -168,7 +169,7 @@ apple_glx_pixmap_create(Display * dpy, int screen, Pixmap pixmap,
 
    d->unlock(d);
 
-   apple_glx_log_debug("created: pixmap buffer for 0x%lx", d->drawable);
+   apple_log_debug("created: pixmap buffer for 0x%lx", d->drawable);
 
    return false;
 }
