@@ -360,7 +360,14 @@ anv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_st
    }
 
    VkGeometryTypeKHR geometry_type = vk_get_as_geometry_type(state->build_info);
-   state->config.late_pair_compression = geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+
+   /* TODO: Enable pair compression once we have indices based pairing instead
+    * of position. During update quad don't necessarily have same positions.
+    */
+   state->config.late_pair_compression =
+      geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR &&
+      !(state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR) &&
+      state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE;
 
    state->config.u64_keys =
       state->build_info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
