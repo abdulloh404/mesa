@@ -130,7 +130,7 @@ etna_ml_calculate_tiling_v8(struct etna_screen *screen, const struct etna_operat
    tile_width = DIV_ROUND_UP(output_width, DIV_ROUND_UP(output_width, 64));
    interleave_mode = calc_interleave_mode(tile_width, operation->weight_height);
 
-   tile_height = nn_input_buffer_depth * interleave_mode - operation->weight_height + 1;
+   tile_height = nn_input_buffer_depth * interleave_mode - operation->weight_width + 1;
    tile_height = MIN2(tile_height, interleave_mode * nn_accum_buffer_depth);
    tile_height = MIN2(tile_height, output_height);
 
