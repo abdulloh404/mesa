@@ -97,6 +97,13 @@ nvk_files = files(
   'nvkmd/nouveau/nvkmd_nouveau_mem.c',
   'nvkmd/nouveau/nvkmd_nouveau_pdev.c',
   'nvkmd/nouveau/nvkmd_nouveau_va.c',
+  'nvkmd/nvopen/nvkmd_nvopen.h',
+  'nvkmd/nvopen/nvkmd_nvopen_rm.h',
+  'nvkmd/nvopen/nvkmd_nvopen_ctx.c',
+  'nvkmd/nvopen/nvkmd_nvopen_dev.c',
+  'nvkmd/nvopen/nvkmd_nvopen_mem.c',
+  'nvkmd/nvopen/nvkmd_nvopen_pdev.c',
+  'nvkmd/nvopen/nvkmd_nvopen_va.c',
   'nvkmd/nvkmd.c',
   'nvkmd/nvkmd.h',
 )
@@ -279,6 +286,29 @@ if with_platform_android
   nvk_files += files('nvk_android.c')
 endif
 
+nvidia_open_inc = join_paths(meson.project_source_root(), 'include', 'nvidia-open')
+libnvkmd_nvopen_rm = static_library(
+  'nvkmd_nvopen_rm',
+  files('nvkmd/nvopen/nvkmd_nvopen_rm.c'),
+  include_directories : [
+    include_directories('../headers/nvidia/classes'),
+  ],
+  c_args : [
+    no_override_init_args,
+    '-Wno-missing-prototypes',
+    '-Wno-unused-parameter',
+    '-I' + join_paths(nvidia_open_inc, 'src/common/sdk/nvidia/inc'),
+    '-I' + join_paths(nvidia_open_inc, 'src/common/inc'),
+    '-I' + join_paths(nvidia_open_inc, 'src/common/unix/common/inc'),
+    '-I' + join_paths(nvidia_open_inc, 'src/nvidia/arch/nvalloc/unix/include'),
+    '-I' + join_paths(nvidia_open_inc, 'kernel-open/nvidia-drm'),
+    '-I' + join_paths(nvidia_open_inc, 'src/nvidia-modeset/interface'),
+    '-I' + join_paths(nvidia_open_inc, 'src/nvidia-modeset/kapi/interface'),
+  ],
+  dependencies : [dep_libdrm],
+  gnu_symbol_visibility : 'hidden',
+)
+
 libnvk = static_library(
   'nvk',
   [
@@ -292,7 +322,7 @@ libnvk = static_library(
   ],
   include_directories : nvk_include_directories,
   dependencies : nvk_deps,
-  link_with : [libnvk_rs],
+  link_with : [libnvk_rs, libnvkmd_nvopen_rm],
   c_args : [no_override_init_args, nvk_flags],
   gnu_symbol_visibility : 'hidden',
 )
@@ -352,6 +382,28 @@ if with_tests and not with_platform_android
       dependencies : [nvk_deps],
       link_with : [libnvk],
     ),
+    suite : ['nouveau'],
+  )
+  test(
+    'nvk_nvopen',
+    executable(
+      'test_nvk_nvopen',
+      files('test_nvk_nvopen.c'),
+      dependencies : [nvk_deps],
+      link_with : [libnvk],
+    ),
+    suite : ['nouveau'],
+  )
+  test(
+    'nvk_nvopen_vk',
+    executable(
+      'test_nvk_nvopen_vk',
+      files('test_nvk_nvopen_vk.c'),
+      include_directories : [inc_include],
+      dependencies : [dep_libdrm, dep_dl],
+    ),
+    args : [libvulkan_nouveau.full_path()],
+    depends : [libvulkan_nouveau],
     suite : ['nouveau'],
   )
 endif
