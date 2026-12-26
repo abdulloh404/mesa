@@ -1232,6 +1232,7 @@ void r300_blitter_draw_rectangle(struct blitter_context *blitter,
                                  const struct blitter_attrib *attrib)
 {
     struct r300_context *r300 = r300_context(util_blitter_get_pipe(blitter));
+    const struct r300_aa_state *aa = r300->aa_state.state;
     unsigned last_sprite_coord_enable = r300->sprite_coord_enable;
     unsigned last_is_point = r300->is_point;
     /* We othewise always scissor to the viewport, but blits ignore it. */
@@ -1239,14 +1240,11 @@ void r300_blitter_draw_rectangle(struct blitter_context *blitter,
     r300->viewport_scissor = (struct pipe_scissor_state){0, 0, 16384, 16384};
     unsigned width = x2 - x1;
     unsigned height = y2 - y1;
-    unsigned vertex_size = !r300->draw ? 8 : 4;
-    unsigned dwords = 15 + vertex_size +
-                      (type == UTIL_BLITTER_ATTRIB_TEXCOORD_XY ? 7 : 0);
     CS_LOCALS(r300);
 
-    /* XXX workaround for a lockup in MSAA resolve on SWTCL chipsets, this
-     * function most probably doesn't handle type=NONE correctly */
-    if ((!r300->screen->caps.has_tcl && type == UTIL_BLITTER_ATTRIB_NONE) ||
+    /* Keep using the generic rectangle for MSAA resolves on SWTCL.
+     * Resolving with a point sprite can lock up the GPU. */
+    if ((!r300->screen->caps.has_tcl && aa->dest) ||
         width > R300_POINTSIZE_MAX || height > R300_POINTSIZE_MAX ||
         type == UTIL_BLITTER_ATTRIB_TEXCOORD_XYZW ||
         num_instances > 1) {
@@ -1277,6 +1275,17 @@ void r300_blitter_draw_rectangle(struct blitter_context *blitter,
     }
 
     r300_update_derived_state(r300);
+
+    /* On SWTCL the immediate vertex must match the stream layout.
+     * Color clears still carry an extra attribute after the position.
+     *
+     * TODO: Use a position-only VS in u_blitter for non-layered color clears.
+     * The fragment shader already reads the color from a constant buffer.
+     */
+    unsigned vertex_size = r300->draw ? r300->vertex_info.size : 8;
+    unsigned dwords = 15 + vertex_size +
+                      (type == UTIL_BLITTER_ATTRIB_TEXCOORD_XY ? 7 : 0);
+    assert(vertex_size == 4 || vertex_size == 8);
 
     /* Mark some states we don't care about as non-dirty. */
     r300->viewport_state.dirty = false;

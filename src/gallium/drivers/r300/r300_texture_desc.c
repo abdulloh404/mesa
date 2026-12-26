@@ -281,16 +281,12 @@ static void r300_setup_miptree(struct r300_screen *screen,
 
 static void r300_setup_flags(struct r300_resource *tex)
 {
-    tex->tex.uses_stride_addressing =
-        !util_is_power_of_two_or_zero(tex->b.width0) ||
-        (tex->tex.stride_in_bytes_override &&
-         r300_stride_to_width(tex->b.format,
-                         tex->tex.stride_in_bytes_override) != tex->b.width0);
+    bool npot_width = !util_is_power_of_two_or_zero(tex->b.width0);
 
-    tex->tex.is_npot =
-        tex->tex.uses_stride_addressing ||
-        !util_is_power_of_two_or_zero(tex->b.height0) ||
-        !util_is_power_of_two_or_zero(tex->b.depth0);
+    tex->tex.uses_stride_addressing = npot_width;
+    tex->tex.is_npot = npot_width ||
+                       !util_is_power_of_two_or_zero(tex->b.height0) ||
+                       !util_is_power_of_two_or_zero(tex->b.depth0);
 }
 
 static void r300_setup_cbzb_flags(struct r300_screen *rscreen,
@@ -309,7 +305,10 @@ static void r300_setup_cbzb_flags(struct r300_screen *rscreen,
                        (bpp == 16 || bpp == 32) &&
                        tex->tex.macrotile[0];
 
-    if (SCREEN_DBG_ON(rscreen, DBG_NO_CBZB))
+    /* On RS740 the Z half of a CBZB clear can leave stale pixels and regular
+     * clears are also faster in most cases, so just disable CBZB for chips
+     * without hardware TCL. */
+    if (!rscreen->caps.has_hardware_tcl || SCREEN_DBG_ON(rscreen, DBG_NO_CBZB))
         first_level_valid = false;
 
     for (i = 0; i <= tex->b.last_level; i++)
@@ -644,6 +643,14 @@ void r300_texture_desc_init(struct r300_screen *rscreen,
              * so just pretend everything's okay. */
         }
     }
+
+    /* Scanout and imported buffers can have a padded pitch even for
+     * power-of-two dimensions. Use it for addressing without enabling
+     * NPOT wrap and mipmap emulation.
+     */
+    unsigned stride = tex->tex.stride_in_bytes_override;
+    if (stride && r300_stride_to_width(base->format, stride) != base->width0)
+        tex->tex.uses_stride_addressing = true;
 
     r300_setup_hyperz_properties(rscreen, tex);
     r300_setup_cmask_properties(rscreen, tex);
