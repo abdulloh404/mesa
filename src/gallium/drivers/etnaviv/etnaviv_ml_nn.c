@@ -135,8 +135,8 @@ struct etna_nn_params {
    FIELD(per_channel_post_mul, 1)
    FIELD(unused7_0, 1)
    FIELD(unused7_1, 1)
-   FIELD(unused7_2, 1)
-   FIELD(unused7_3, 2)
+   FIELD(in_image_x_padding_mode, 1)
+   FIELD(in_image_y_padding_mode, 2)
 
    /* 19 */
    FIELD(out_image_circular_buf_end_addr_plus_1, 26) /* >> 6 */
@@ -564,6 +564,10 @@ etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
                              poperation->conv.padding_left > 0 ||
                              poperation->conv.padding_right > 0;
    operation->stride = poperation->conv.stride_x;
+   operation->pad_before_x = poperation->conv.padding_left;
+   operation->pad_after_x = poperation->conv.padding_right;
+   operation->pad_before_y = poperation->conv.padding_top;
+   operation->pad_after_y = poperation->conv.padding_bottom;
 
    operation->input_count = 1;
    operation->input_width = poperation->input_tensors[0]->dims[1];
@@ -992,6 +996,23 @@ etna_ml_calculate_tiling(struct etna_screen *screen, const struct etna_operation
       return etna_ml_calculate_tiling_v8(screen, operation, tile_width_out, tile_height_out);
 }
 
+static void
+set_input_offset(struct etna_nn_params *map, unsigned nn_core_version,
+                 unsigned pad_x, unsigned pad_y)
+{
+   assert(pad_x <= 8 && pad_y <= 8);
+
+   unsigned offset_x = -pad_x & 0xf;
+   unsigned offset_y = -pad_y & 0xf;
+
+   map->in_image_x_offset = offset_x & 0x7;
+   map->in_image_y_offset = offset_y & 0x7;
+   map->in_image_x_offset_bit_3 = offset_x >> 3;
+   map->in_image_y_offset_bit_3 = offset_y >> 3;
+   map->in_image_x_padding_mode = nn_core_version == 8 && pad_x != 0;
+   map->in_image_y_padding_mode = nn_core_version == 8 && pad_y != 0;
+}
+
 static struct etna_bo *
 create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, struct etna_bo *coefficients, unsigned coef_cache_size)
 {
@@ -1047,6 +1068,8 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->no_flush = nn_core_version == 8;
    map->rounding_mode = 0x1;
    map->partial_cache_data_unit = 0x0;
+   map->in_image_x_padding_mode = 0x0;
+   map->in_image_y_padding_mode = 0x0;
 
    if (nn_core_version == 8 && operation->depthwise)
       map->depthwise = 0x1;
@@ -1060,8 +1083,6 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->unused6 = 0x0;
    map->unused7_0 = 0x0;
    map->unused7_1 = 0x0;
-   map->unused7_2 = 0x0;
-   map->unused7_3 = 0x0;
    map->unused8 = 0x0;
    map->unused9 = 0x0;
    map->unused10 = 0x0;
@@ -1092,40 +1113,11 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    map->in_image_border_mode = 0x0;
    map->in_image_border_const = operation->input_zero_point;
 
-   if (operation->padding_same) {
-      if (operation->stride == 1 && weight_width > 2) {
-
-         if (weight_width < 5) {
-            map->in_image_x_offset = 0x7;
-            map->in_image_y_offset = 0x7;
-         } else {
-            map->in_image_x_offset = 0x6;
-            map->in_image_y_offset = 0x6;
-         }
-
-         map->in_image_x_offset_bit_3 = 0x1;
-         map->in_image_y_offset_bit_3 = 0x1;
-         map->unused7_2 = nn_core_version == 8;
-         map->unused7_3 = nn_core_version == 8;
-
-      } else if (operation->stride == 2 &&
-                 weight_width > 2 && weight_width <= input_width &&
-                 (input_width < 5 || (operation->depthwise && (weight_width == 5 || input_width == 5)))) {
-
-         if ((input_width <= 5 && weight_width < 5) ||
-            (input_width > 5 && weight_width >= 5)) {
-            map->in_image_x_offset = 0x7;
-            map->in_image_y_offset = 0x7;
-         } else {
-            map->in_image_x_offset = 0x6;
-            map->in_image_y_offset = 0x6;
-         }
-
-         map->in_image_x_offset_bit_3 = 0x1;
-         map->in_image_y_offset_bit_3 = 0x1;
-         map->unused7_2 = nn_core_version == 8;
-         map->unused7_3 = nn_core_version == 8;
-      }
+   if (operation->padding_same &&
+       (operation->stride == 1 ||
+        (operation->depthwise && operation->pooling_first_pixel))) {
+      set_input_offset(map, nn_core_version,
+                       operation->pad_before_x, operation->pad_before_y);
    }
 
    struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);

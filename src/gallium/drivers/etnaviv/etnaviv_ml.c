@@ -693,6 +693,19 @@ convolution_activation_supported(const struct pipe_ml_operation *operation)
    return operation->conv.activation_max >= max;
 }
 
+static bool
+convolution_kernel_supported(const struct pipe_ml_operation *operation)
+{
+   const struct pipe_tensor *weight_tensor = operation->conv.weight_tensor;
+   unsigned max_size = 15;
+
+   if (operation->conv.stride_x == 2 && !operation->conv.depthwise)
+      max_size *= 2;
+
+   return weight_tensor->dims[1] <= max_size &&
+          weight_tensor->dims[2] <= max_size;
+}
+
 bool
 etna_ml_operation_supported(struct pipe_ml_device *pdevice,
                             const struct pipe_ml_operation *operation)
@@ -725,6 +738,7 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
              tensor_quantization_supported(output_tensor) &&
              operation->conv.dilation_width_factor == 1 &&
              operation->conv.dilation_height_factor == 1 &&
+             convolution_kernel_supported(operation) &&
              convolution_activation_supported(operation)) {
             supported = true;
          }
