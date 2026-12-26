@@ -695,7 +695,7 @@ kk_lower_nir(struct kk_device *dev, nir_shader *nir, bool emulated_stage,
              uint32_t set_layout_count,
              struct vk_descriptor_set_layout *const *set_layouts,
              const struct vk_graphics_pipeline_state *state,
-             enum kk_feature_key features)
+             enum kk_feature_key features, enum kk_input_read input_read)
 {
    struct kk_physical_device *pdev = kk_device_physical(dev);
 
@@ -816,7 +816,7 @@ kk_lower_nir(struct kk_device *dev, nir_shader *nir, bool emulated_stage,
     * the lower descriptor pass
     */
    NIR_PASS(_, nir, kk_nir_lower_descriptors, rs, set_layout_count,
-            set_layouts);
+            set_layouts, input_read);
 
    /* KK_WORKAROUND_16 - must be called after kk_nir_lower_descriptors(), which
     * lowers all image intrinsics to be bindless */
@@ -860,6 +860,9 @@ kk_shader_destroy(struct vk_device *vk_dev, struct kk_shader *shader,
 
       /* Graphics pipeline. */
       mtl_release(pipe->gfx.render);
+      if (pipe->gfx.render_single_layer)
+         mtl_release(pipe->gfx.render_single_layer);
+      pipe->gfx.render_single_layer = NULL;
       if (pipe->gfx.ds_handle)
          mtl_release(pipe->gfx.ds_handle);
       pipe->gfx.render = NULL;
@@ -882,6 +885,9 @@ kk_shader_destroy(struct vk_device *vk_dev, struct kk_shader *shader,
 
    ralloc_free((void *)shader->gs_main.entrypoint_name);
    ralloc_free((void *)shader->gs_main.code);
+
+   ralloc_free((void *)shader->fs_single_layer.entrypoint_name);
+   ralloc_free((void *)shader->fs_single_layer.code);
 
    vk_shader_free(&dev->vk, pAllocator, &shader->vk);
 }
@@ -1183,7 +1189,8 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
       msl_nir_lower_clip_cull_distance(nir, 0);
       /* Descriptors were lowered with the GS, this lowers the system values
        * the hardware vertex lowering added */
-      NIR_PASS(_, nir, kk_nir_lower_descriptors, robustness, 0, NULL);
+      NIR_PASS(_, nir, kk_nir_lower_descriptors, robustness, 0, NULL,
+               KK_INPUT_READ_2D);
    }
 
    /* KK_WORKAROUND_19 Only the stage that feeds geometry will be dispatched
@@ -1281,7 +1288,8 @@ get_empty_nir(struct kk_device *dev, mesa_shader_stage stage,
       .null_uniform_buffer_descriptor = false,
       .null_storage_buffer_descriptor = false,
    };
-   kk_lower_nir(dev, nir, false, &no_robustness, 0u, NULL, state, features);
+   kk_lower_nir(dev, nir, false, &no_robustness, 0u, NULL, state, features,
+                KK_INPUT_READ_2D);
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
 
    return nir;
@@ -1492,6 +1500,11 @@ gather_graphics_pipeline_create_info(
          kk_msl_copy(&vs->gs_main, &s->gs_main);
          gs = s;
       }
+
+      if (s->info.has_fs_single_layer) {
+         kk_msl_copy(&vs->fs_single_layer, &s->fs_single_layer);
+         info->has_fs_single_layer = true;
+      }
    }
 
    uint8_t topology = state->ia->primitive_topology;
@@ -1631,6 +1644,28 @@ kk_compile_graphics_pipeline(struct kk_device *device, struct kk_shader *vs)
    if (pipe->gfx.render == NULL)
       result = VK_ERROR_INVALID_SHADER_NV;
 
+   if (result == VK_SUCCESS && vs->info.has_fs_single_layer) {
+      mtl_library *single_layer_library = mtl_new_library(
+         device->mtl_compiler_handle, vs->fs_single_layer.code,
+         pdev->info.msl_version, MTL_MATH_MODE_FAST,
+         MTL_MATH_FLOATING_POINT_FUNCTIONS_FAST);
+      if (single_layer_library == NULL) {
+         result = VK_ERROR_INVALID_SHADER_NV;
+      } else {
+         mtl_function_descriptor *single_layer_function =
+            mtl_new_library_function_descriptor(
+               single_layer_library, vs->fs_single_layer.entrypoint_name);
+         mtl_render_pipeline_descriptor_set_fragment_shader(
+            pipeline_descriptor, single_layer_function);
+         pipe->gfx.render_single_layer = mtl_new_render_pipeline(
+            device->mtl_compiler_handle, pipeline_descriptor);
+         if (pipe->gfx.render_single_layer == NULL)
+            result = VK_ERROR_INVALID_SHADER_NV;
+         mtl_release(single_layer_function);
+         mtl_release(single_layer_library);
+      }
+   }
+
    mtl_release(pipeline_descriptor);
    mtl_release(fragment_function);
    mtl_release(fragment_library);
@@ -1700,6 +1735,18 @@ kk_forward_gs_primitive_id(nir_shader *gs, nir_shader *fs)
    gs->info.outputs_written |= BITFIELD64_BIT(slot);
 }
 
+static bool
+resolve_single_layer_fb(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+   if (intr->intrinsic != nir_intrinsic_load_single_layer_fb_kk)
+      return false;
+
+   const bool *single_layer = data;
+   b->cursor = nir_before_instr(&intr->instr);
+   nir_def_replace(&intr->def, nir_imm_bool(b, *single_layer));
+   return true;
+}
+
 static VkResult
 kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
                    struct vk_shader_compile_info *infos,
@@ -1719,6 +1766,24 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
    nir_shader *nir_shaders[shader_count + 1u];
    struct kk_shader *shaders[shader_count + 1u];
 
+   /* The view mask or the last pre-rasterization stage tells which layers are
+    * rendered. Leave it to the draw when this compile has neither, as for a
+    * fragment shader in a pipeline library or a shader object.
+    */
+   enum kk_input_read input_read = KK_INPUT_READ_BY_LAYERS;
+   uint32_t view_mask = state && state->mv ? state->mv->view_mask : 0u;
+   if (view_mask) {
+      input_read = view_mask > 1u ? KK_INPUT_READ_ARRAY : KK_INPUT_READ_2D;
+   } else {
+      for (uint32_t i = shader_count; i-- > 0u;) {
+         if (infos[i].stage == MESA_SHADER_FRAGMENT)
+            continue;
+         if (!(infos[i].nir->info.outputs_written & VARYING_BIT_LAYER))
+            input_read = KK_INPUT_READ_2D;
+         break;
+      }
+   }
+
    /* Lower shaders, notably lowering IO. This is a prerequisite for intershader
     * optimization. */
    const struct vk_pipeline_robustness_state *vertex_robustness = &rs_none;
@@ -1733,7 +1798,8 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
 
       msl_preprocess_nir_workarounds(nir, pdev->settings.disabled_workarounds);
       kk_lower_nir(dev, nir, emulated_stage, info->robustness,
-                   info->set_layout_count, info->set_layouts, state, features);
+                   info->set_layout_count, info->set_layouts, state, features,
+                   input_read);
 
       if (nir->info.stage == MESA_SHADER_VERTEX)
          vertex_robustness = info->robustness;
@@ -1771,6 +1837,26 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
    nir_opt_varyings_bulk(nir_shaders, total_shaders, true, UINT32_MAX,
                          UINT32_MAX, nir_opts, NULL, NULL);
 
+   /* Split a fragment shader that reads input attachments by the
+    * framebuffer's layers into one per layer count.
+    */
+   nir_shader *fs_single_layer = NULL;
+   if (input_read == KK_INPUT_READ_BY_LAYERS) {
+      nir_shader *fs = nir_shaders[total_shaders - 1u];
+      bool single_layer = false;
+      fs_single_layer = nir_shader_clone(NULL, fs);
+      if (nir_shader_intrinsics_pass(fs, resolve_single_layer_fb,
+                                     nir_metadata_control_flow,
+                                     &single_layer)) {
+         single_layer = true;
+         nir_shader_intrinsics_pass(fs_single_layer, resolve_single_layer_fb,
+                                    nir_metadata_control_flow, &single_layer);
+      } else {
+         ralloc_free(fs_single_layer);
+         fs_single_layer = NULL;
+      }
+   }
+
    for (uint32_t i = 0; i < total_shaders; i++) {
       struct kk_shader *prev_stage = i > 0 ? shaders[i - 1] : NULL;
       result =
@@ -1785,6 +1871,7 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
          /* Clean up all the NIR after this point */
          for (uint32_t j = i + 1; j < total_shaders; j++)
             ralloc_free(nir_shaders[j]);
+         ralloc_free(fs_single_layer);
 
          /* Memset the output array */
          memset(shaders_out, 0, shader_count * sizeof(*shaders_out));
@@ -1793,12 +1880,31 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
       }
    }
 
+   if (fs_single_layer) {
+      struct kk_shader *fs = shaders[total_shaders - 1u];
+      struct kk_shader *single_layer;
+      struct kk_shader *prev_stage =
+         total_shaders > 1u ? shaders[total_shaders - 2u] : NULL;
+      result =
+         kk_compile_shader(dev, fs_single_layer, prev_stage, vertex_robustness,
+                           state, pAllocator, &single_layer, apply_wa19);
+      if (result == VK_SUCCESS) {
+         fs->fs_single_layer = single_layer->msl_data[MESA_SHADER_FRAGMENT];
+         fs->info.has_fs_single_layer = true;
+         single_layer->msl_data[MESA_SHADER_FRAGMENT] =
+            (struct msl_compile_data){0};
+         kk_shader_destroy(&dev->vk, single_layer, pAllocator);
+      }
+   }
+
    /* Compile pipeline:
     * 1. Compute pipeline
     * 2. Graphics with all stages (since we don't support GPL nor shader
     * objects for now). This will be addressed later.
     */
-   if (shaders[0]->vk.stage == MESA_SHADER_COMPUTE) {
+   if (result != VK_SUCCESS) {
+      /* Cleaned up below */
+   } else if (shaders[0]->vk.stage == MESA_SHADER_COMPUTE) {
       struct kk_shader *s = shaders[0];
       uint32_t local_size_threads = s->info.cs.local_size.x *
                                     s->info.cs.local_size.y *
@@ -1865,6 +1971,8 @@ kk_shader_serialize(struct vk_device *vk_dev, const struct vk_shader *vk_shader,
    }
    if (kk_has_gs_main(&shader->info))
       kk_msl_serialize(&shader->gs_main, blob);
+   if (shader->info.has_fs_single_layer)
+      kk_msl_serialize(&shader->fs_single_layer, blob);
 
    return !blob->out_of_memory;
 }
@@ -1925,6 +2033,12 @@ kk_deserialize_shader(struct vk_device *vk_dev, struct blob_reader *blob,
 
    if (kk_has_gs_main(&info)) {
       result = kk_msl_deserialize(blob, &shader->gs_main);
+      if (result != VK_SUCCESS)
+         goto fail;
+   }
+
+   if (info.has_fs_single_layer) {
+      result = kk_msl_deserialize(blob, &shader->fs_single_layer);
       if (result != VK_SUCCESS)
          goto fail;
    }

@@ -1047,7 +1047,11 @@ kk_flush_pipeline(struct kk_cmd_buffer *cmd)
 
    if (IS_SHADER_DIRTY(VERTEX)) {
       struct kk_shader *vs = cmd->state.shaders[MESA_SHADER_VERTEX];
-      mtl_render_set_pipeline_state(enc, vs->pipeline.gfx.render);
+      /* See KK_INPUT_READ_BY_LAYERS. Beginning rendering dirties shaders. */
+      mtl_render_pipeline_state *render = vs->pipeline.gfx.render;
+      if (vs->pipeline.gfx.render_single_layer && gfx->render.layer_count == 1u)
+         render = vs->pipeline.gfx.render_single_layer;
+      mtl_render_set_pipeline_state(enc, render);
       if (gfx->depth_stencil_state)
          mtl_set_depth_stencil_state(enc, gfx->depth_stencil_state);
    }

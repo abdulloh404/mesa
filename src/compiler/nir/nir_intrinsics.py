@@ -3492,3 +3492,7 @@ system_value("is_depth_clamp_emulated_kk", 1, bit_sizes=[1])
 system_value("is_viewport_z_transform_emulated_kk", 1, bit_sizes=[1])
 # Loads the viewport Z range for a given viewport index.
 load("viewport_z_range_kk", [1], [], [CAN_ELIMINATE, CAN_REORDER])
+# Whether the framebuffer has a single layer. Replaced with a constant before
+# MSL translation, in one copy of the fragment shader per value.
+intrinsic("load_single_layer_fb_kk", dest_comp=1, bit_sizes=[1],
+          flags=[CAN_ELIMINATE, CAN_REORDER])
