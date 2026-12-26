@@ -1173,17 +1173,16 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
 
    map->kernels_per_core = DIV_ROUND_UP(DIV_ROUND_UP(output_channels, nn_core_count), superblocks);
 
+   unsigned in_image_tile_x_size = map->out_image_tile_x_size + weight_width - 1;
+   unsigned in_image_tile_y_size = map->out_image_tile_y_size + weight_height - 1;
+
    unsigned image_cache_size;
-   if (superblocks == 1 && nn_core_version != 8) {
-      /* On V7 there is no point in caching the input image if there is only
-       * one iteration. On V8, match the vendor compiler and keep image caching
-       * enabled even with a single superblock, as some V8 cores require
-       * cached input rather than operating directly on DRAM.
+   if (superblocks == 1) {
+      /* There is no point in caching the input image if there is only one
+       * iteration over it.
        */
       image_cache_size = 0;
    } else {
-      unsigned in_image_tile_x_size = map->out_image_tile_x_size + weight_width - 1;
-      unsigned in_image_tile_y_size = map->out_image_tile_y_size + weight_width - 1;
       image_cache_size = in_image_tile_x_size * in_image_tile_y_size;
       image_cache_size = align(image_cache_size, 16);
       image_cache_size *= input_channels;
@@ -1193,6 +1192,16 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    ML_DBG("coefficients_size 0x%x (%d) image_size 0x%x (%d)\n", coef_cache_size, coef_cache_size, image_cache_size, image_cache_size);
 
    map->kernel_cache_start_address = 0x800;
+
+   if (nn_core_version == 8) {
+      /* Input tiles this small are read directly from DRAM. */
+      bool in_tile_is_tiny = in_image_tile_x_size * in_image_tile_y_size < 32 &&
+                             weight_width < 5;
+
+      if (in_tile_is_tiny ||
+          map->kernel_cache_start_address + image_cache_size > oc_sram_size)
+         image_cache_size = 0;
+   }
 
    /* Get all the image tiles in the cache, then use the rest for the kernels */
    if (map->kernel_cache_start_address + coef_cache_size + image_cache_size < oc_sram_size) {
