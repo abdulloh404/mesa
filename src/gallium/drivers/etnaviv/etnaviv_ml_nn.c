@@ -500,11 +500,12 @@ calc_pooling_first_pixel(struct etna_ml_subgraph *subgraph,
    unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
    unsigned input_width = poperation->input_tensors[0]->dims[1];
    unsigned input_channels = poperation->input_tensors[0]->dims[3];
+   bool depthwise = poperation->conv.depthwise && input_channels > 1;
 
    if (poperation->conv.stride_x == 1)
       return false;
 
-   if (poperation->conv.depthwise)
+   if (depthwise)
       return true;
 
    if (nn_core_version < 8) {
@@ -555,7 +556,7 @@ etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
 
    operation->type = ETNA_JOB_TYPE_NN;
    operation->addition = false;
-   operation->depthwise = poperation->conv.depthwise;
+   operation->depthwise = poperation->conv.depthwise && poperation->input_tensors[0]->dims[3] > 1;
    operation->pointwise = poperation->conv.pointwise;
    operation->relu = poperation->conv.relu;
    operation->pooling_first_pixel = calc_pooling_first_pixel(subgraph, poperation);
@@ -604,7 +605,7 @@ etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
    if (operation->pointwise && operation->input_channels == 1)
       pointwise_to_2x2(subgraph, operation);
 
-   if (operation->depthwise) {
+   if (poperation->conv.depthwise) {
       if (nn_core_version < 8) {
          if (operation->output_channels > 1 || operation->stride > 1) {
             if (operation->input_width < 8 && operation->input_width > 2)
