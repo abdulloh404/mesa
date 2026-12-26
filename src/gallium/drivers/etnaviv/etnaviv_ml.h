@@ -48,6 +48,8 @@ enum etna_ml_tensor_layout {
 };
 
 struct etna_ml_tensor {
+   /* NHWC copy for readback when internal users keep the original tensor. */
+   struct etna_ml_tensor *external_output;
    struct pipe_resource *resource;
    unsigned offset;
    unsigned size;
