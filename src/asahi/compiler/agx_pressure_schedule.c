@@ -119,7 +119,7 @@ create_dag(agx_context *ctx, agx_block *block, void *memctx)
  * instruction. This calculation follows immediately from the dataflow
  * definition of liveness:
  *
- *      live_in = (live_out - KILL) + GEN
+ *      live_in = (live_out - DEF) + USE
  */
 static signed
 calculate_pressure_delta(agx_instr *I, struct u_sparse_bitset *live)

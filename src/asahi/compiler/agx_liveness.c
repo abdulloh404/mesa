@@ -8,10 +8,9 @@
 #include "agx_compiler.h"
 
 /* Liveness analysis is a backwards-may dataflow analysis pass. Within a block,
- * we compute live_out from live_in. The intrablock pass is linear-time. It
- * returns whether progress was made. */
+ * we compute live_in from live_out. The intrablock pass is linear-time. */
 
-/* live_in[s] = GEN[s] + (live_out[s] - KILL[s]) */
+/* live_in[s] = USE[s] + (live_out[s] - DEF[s]) */
 
 void
 agx_liveness_ins_update(struct u_sparse_bitset *live, agx_instr *I)
@@ -29,7 +28,7 @@ agx_liveness_ins_update(struct u_sparse_bitset *live, agx_instr *I)
 }
 
 /* Globally, liveness analysis uses a fixed-point algorithm based on a
- * worklist. We initialize a work list with the exit block. We iterate the work
+ * worklist. We initialize a worklist with all basic blocks. We iterate the work
  * list to compute live_in from live_out for each block on the work list,
  * adding the predecessors of the block to the work list if we made progress.
  */
