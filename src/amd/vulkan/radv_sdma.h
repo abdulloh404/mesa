@@ -32,8 +32,7 @@ radv_sdma_get_texel_scale(const struct radv_image *image)
 }
 
 ALWAYS_INLINE static VkExtent3D
-radv_sdma_get_copy_extent(const struct radv_image *const image, const VkImageSubresourceLayers subresource,
-                          VkExtent3D extent)
+radv_sdma_get_copy_extent(const struct radv_image *image, const VkImageSubresourceLayers subresource, VkExtent3D extent)
 {
    const uint8_t texel_scale = radv_sdma_get_texel_scale(image);
 
@@ -45,9 +44,8 @@ radv_sdma_get_copy_extent(const struct radv_image *const image, const VkImageSub
    return extent;
 }
 
-struct ac_sdma_surf radv_sdma_get_buf_surf(const struct radv_image *const image,
-                                           const VkDeviceMemoryImageCopyKHR *const region);
-struct ac_sdma_surf radv_sdma_get_surf(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *const image,
+struct ac_sdma_surf radv_sdma_get_buf_surf(const struct radv_image *image, const VkDeviceMemoryImageCopyKHR *region);
+struct ac_sdma_surf radv_sdma_get_surf(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image,
                                        VkImageLayout image_layout, const VkImageSubresourceLayers subresource,
                                        const VkOffset3D offset);
 void radv_sdma_copy_buffer_image(const struct radv_device *device, struct radv_cmd_stream *cs,

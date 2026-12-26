@@ -1286,7 +1286,7 @@ fail:
 
 static VkResult
 radv_update_preambles(struct radv_queue_state *queue, struct radv_device *device,
-                      struct vk_command_buffer *const *cmd_buffers, uint32_t cmd_buffer_count, bool *use_perf_counters,
+                      struct vk_command_buffer **cmd_buffers, uint32_t cmd_buffer_count, bool *use_perf_counters,
                       bool *has_follower, bool secure)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);

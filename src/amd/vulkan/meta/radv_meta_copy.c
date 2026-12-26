@@ -61,8 +61,8 @@ radv_blit_surf_for_image_level_layer(struct radv_image *image, VkImageLayout lay
 static uint64_t
 get_transfer_temp_va(struct radv_cmd_buffer *cmd_buffer)
 {
-   struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const uint32_t pad = pdev->info.sdma_ip_version < SDMA_4_0 ? RADV_SDMA_TRANSFER_TEMP_PAD_BYTES_SDMA2 : 0;
    return radv_buffer_get_va(cmd_buffer->transfer.copy_temp) + pad;
 }
@@ -71,7 +71,7 @@ static bool
 alloc_transfer_temp_bo(struct radv_cmd_buffer *cmd_buffer)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
 
    if (!cmd_buffer->transfer.copy_temp) {
@@ -124,7 +124,7 @@ transfer_copy_memory_image(struct radv_cmd_buffer *cmd_buffer, VkAddressCopyFlag
                            struct radv_image *image, const VkDeviceMemoryImageCopyKHR *region, bool to_image)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
 
    if (!radv_sdma_supports_image(cmd_buffer, image, region->imageLayout, &region->imageSubresource, to_image)) {
@@ -752,7 +752,7 @@ transfer_copy_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *src_i
                     struct radv_image *dst_image, VkImageLayout dst_image_layout, const VkImageCopy2 *region)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
    unsigned int dst_aspect_mask_remaining = region->dstSubresource.aspectMask;
    VkImageSubresourceLayers src_subresource = region->srcSubresource;

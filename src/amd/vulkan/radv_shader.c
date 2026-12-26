@@ -2741,7 +2741,7 @@ radv_shader_part_cache_get(struct radv_device *device, struct radv_shader_part_c
 }
 
 static char *
-radv_gather_nir_debug_info(struct nir_shader *const *shaders, int shader_count)
+radv_gather_nir_debug_info(struct nir_shader **shaders, int shader_count)
 {
    char **strings = malloc(shader_count * sizeof(char *));
    uint32_t total_size = 1;
@@ -2774,8 +2774,7 @@ radv_gather_nir_debug_info(struct nir_shader *const *shaders, int shader_count)
 }
 
 char *
-radv_dump_nir_shaders(const struct radv_compiler_info *compiler_info, struct nir_shader *const *shaders,
-                      int shader_count)
+radv_dump_nir_shaders(const struct radv_compiler_info *compiler_info, struct nir_shader **shaders, int shader_count)
 {
    if (compiler_info->key.nir_debug_info)
       return radv_gather_nir_debug_info(shaders, shader_count);
@@ -2785,7 +2784,7 @@ radv_dump_nir_shaders(const struct radv_compiler_info *compiler_info, struct nir
    size_t size = 0;
    struct u_memstream mem;
    if (u_memstream_open(&mem, &data, &size)) {
-      FILE *const memf = u_memstream_get(&mem);
+      FILE *memf = u_memstream_get(&mem);
       for (int i = 0; i < shader_count; ++i)
          nir_print_shader(shaders[i], memf);
       u_memstream_close(&mem);
@@ -3023,7 +3022,7 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
             &(ac_nir_lower_tex_coords_options){
                .lower_array_layer_round_even = !compiler_info->ac->conformant_trunc_coord,
                .fix_derivs_in_divergent_cf = stage->stage == MESA_SHADER_FRAGMENT && !use_llvm,
-               .max_wqm_vgprs = 64, // TODO: improve spiller and RA support for linear VGPRs
+               .max_wqm_vgprs = 64, /* TODO: improve spiller and RA support for linear VGPRs */
             });
 
    NIR_PASS(_, stage->nir, ac_nir_lower_image_tex,
@@ -3292,8 +3291,7 @@ radv_shader_should_clear_lds(const struct radv_compiler_info *compiler_info, con
 
 struct radv_shader_binary *
 radv_shader_nir_to_asm(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *pl_stage,
-                       struct nir_shader *const *shaders, int shader_count,
-                       const struct radv_graphics_state_key *gfx_state)
+                       struct nir_shader **shaders, int shader_count, const struct radv_graphics_state_key *gfx_state)
 {
    mesa_shader_stage stage = shaders[shader_count - 1]->info.stage;
    struct radv_shader_info *info = &pl_stage->info;

@@ -36,7 +36,7 @@ struct radv_llvm_compiler_options {
 };
 
 void llvm_compile_shader(const struct radv_llvm_compiler_options *options, const struct radv_shader_info *info,
-                         unsigned shader_count, struct nir_shader *const *shaders, struct radv_shader_binary **binary,
+                         unsigned shader_count, struct nir_shader **shaders, struct radv_shader_binary **binary,
                          const struct radv_shader_args *args);
 
 #endif /* RADV_NIR_TO_LLVM_H */

@@ -182,7 +182,7 @@ ac_llvm_finalize_module(struct radv_shader_context *ctx, struct ac_midend_optimi
 
 static LLVMModuleRef
 ac_translate_nir_to_llvm(struct ac_llvm_compiler *ac_llvm, const struct radv_llvm_compiler_options *options,
-                         const struct radv_shader_info *info, struct nir_shader *const *shaders, int shader_count,
+                         const struct radv_shader_info *info, struct nir_shader **shaders, int shader_count,
                          const struct radv_shader_args *args)
 {
    struct radv_shader_context ctx = {0};
@@ -399,7 +399,7 @@ ac_compile_llvm_module(struct ac_llvm_compiler *ac_llvm, LLVMModuleRef llvm_modu
 static void
 radv_compile_nir_shader(struct ac_llvm_compiler *ac_llvm, const struct radv_llvm_compiler_options *options,
                         const struct radv_shader_info *info, struct radv_shader_binary **rbinary,
-                        const struct radv_shader_args *args, struct nir_shader *const *nir, int nir_count)
+                        const struct radv_shader_args *args, struct nir_shader **nir, int nir_count)
 {
 
    LLVMModuleRef llvm_module;
@@ -412,7 +412,7 @@ radv_compile_nir_shader(struct ac_llvm_compiler *ac_llvm, const struct radv_llvm
 
 void
 llvm_compile_shader(const struct radv_llvm_compiler_options *options, const struct radv_shader_info *info,
-                    unsigned shader_count, struct nir_shader *const *shaders, struct radv_shader_binary **binary,
+                    unsigned shader_count, struct nir_shader **shaders, struct radv_shader_binary **binary,
                     const struct radv_shader_args *args)
 {
    enum ac_target_machine_options tm_options = 0;

@@ -1728,7 +1728,7 @@ radv_cmd_buffer_annotate(struct radv_cmd_buffer *cmd_buffer, const char *annotat
    device->ws->cs_annotate(cs->b, annotation);
 }
 
-// clang-format off
+/* clang-format off */
 /* Stages that can be signaled with a PFP write. */
 static const VkPipelineStageFlags2 radv_post_pfp_stage_mask =
    VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
@@ -1795,12 +1795,12 @@ static const VkPipelineStageFlags2 radv_post_cp_dma_stage_mask =
    VK_PIPELINE_STAGE_2_COPY_BIT |
    VK_PIPELINE_STAGE_2_CLEAR_BIT |
    VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
-// clang-format on
+/* clang-format on */
 
 static VkPipelineStageFlags2
 radv_cleanup_stage_flags2(VkPipelineStageFlags2 stage_mask)
 {
-   // clang-format off
+   /* clang-format off */
    const VkPipelineStageFlags2 expanded_groups_mask =
       VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT |
       VK_PIPELINE_STAGE_2_PRE_RASTERIZATION_SHADERS_BIT |
@@ -1820,7 +1820,7 @@ radv_cleanup_stage_flags2(VkPipelineStageFlags2 stage_mask)
       VK_PIPELINE_STAGE_2_DATA_GRAPH_BIT_ARM |
       VK_PIPELINE_STAGE_2_CONVERT_COOPERATIVE_VECTOR_MATRIX_BIT_NV |
       VK_PIPELINE_STAGE_2_MEMORY_DECOMPRESSION_BIT_EXT;
-   // clang-format on
+   /* clang-format on */
 
    /* Drop the stage flags that are expanded/unsupported because they aren't used. */
    return stage_mask & ~(expanded_groups_mask | unsupported_stages_mask);
@@ -1915,7 +1915,7 @@ radv_gang_cache_flush(struct radv_cmd_buffer *cmd_buffer)
 
 /** Return true when gang members have a coherent view of VRAM. */
 static bool
-radv_gang_is_coherent(const struct radeon_info *const info, const enum amd_ip_type leader_ip,
+radv_gang_is_coherent(const struct radeon_info *info, const enum amd_ip_type leader_ip,
                       ASSERTED enum amd_ip_type follower_ip)
 {
    assert(follower_ip == AMD_IP_COMPUTE);
@@ -1939,8 +1939,8 @@ radv_gang_sem_should_use_separate_bo(struct radv_cmd_buffer *cmd_buffer)
    if (cmd_buffer->gang.sem.bo)
       return true;
 
-   const struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radeon_winsys_bo *upload_bo = cmd_buffer->linear_suballocators[RADV_SUBALLOCATOR_CPU_UPLOAD].bo;
    const enum radeon_bo_domain upload_bo_dom =
       /* Upload BO exists: its memory domain is known */
@@ -1964,8 +1964,8 @@ radv_gang_sem_should_use_separate_bo(struct radv_cmd_buffer *cmd_buffer)
 static bool
 radv_gang_sem_init_with_separate_bo(struct radv_cmd_buffer *cmd_buffer)
 {
-   struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
 
    if (!cmd_buffer->gang.sem.bo) {
       enum radeon_bo_flag flags = RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING;
@@ -2109,7 +2109,7 @@ radv_wait_gang_semaphore(struct radv_cmd_buffer *cmd_buffer, struct radv_cmd_str
                          const uint32_t value)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const uint64_t va = cmd_buffer->gang.sem.va + va_off;
 
    assert(cmd_buffer->gang.sem.va);
@@ -2906,9 +2906,9 @@ radv_gfx9_compute_bin_size(struct radv_cmd_buffer *cmd_buffer)
    };
    static const struct radv_bin_size_entry ds_size_table[][3][9] = {
       {
-         // One RB / SE
+         /* One RB / SE */
          {
-            // One shader engine
+            /* One shader engine */
             {0, {128, 256}},
             {2, {128, 128}},
             {4, {64, 128}},
@@ -2918,7 +2918,7 @@ radv_gfx9_compute_bin_size(struct radv_cmd_buffer *cmd_buffer)
             {UINT_MAX, {0, 0}},
          },
          {
-            // Two shader engines
+            /* Two shader engines */
             {0, {256, 256}},
             {2, {128, 256}},
             {4, {128, 128}},
@@ -2929,7 +2929,7 @@ radv_gfx9_compute_bin_size(struct radv_cmd_buffer *cmd_buffer)
             {UINT_MAX, {0, 0}},
          },
          {
-            // Four shader engines
+            /* Four shader engines */
             {0, {256, 512}},
             {2, {256, 256}},
             {4, {128, 256}},
@@ -2941,9 +2941,9 @@ radv_gfx9_compute_bin_size(struct radv_cmd_buffer *cmd_buffer)
          },
       },
       {
-         // Two RB / SE
+         /* Two RB / SE */
          {
-            // One shader engine
+            /* One shader engine */
             {0, {256, 256}},
             {2, {128, 256}},
             {4, {128, 128}},
@@ -2954,7 +2954,7 @@ radv_gfx9_compute_bin_size(struct radv_cmd_buffer *cmd_buffer)
             {UINT_MAX, {0, 0}},
          },
          {
-            // Two shader engines
+            /* Two shader engines */
             {0, {256, 512}},
             {2, {256, 256}},
             {4, {128, 256}},
@@ -2966,7 +2966,7 @@ radv_gfx9_compute_bin_size(struct radv_cmd_buffer *cmd_buffer)
             {UINT_MAX, {0, 0}},
          },
          {
-            // Four shader engines
+            /* Four shader engines */
             {0, {512, 512}},
             {2, {256, 512}},
             {4, {256, 256}},
@@ -2979,9 +2979,9 @@ radv_gfx9_compute_bin_size(struct radv_cmd_buffer *cmd_buffer)
          },
       },
       {
-         // Four RB / SE
+         /* Four RB / SE */
          {
-            // One shader engine
+            /* One shader engine */
             {0, {256, 512}},
             {2, {256, 256}},
             {4, {128, 256}},
@@ -2992,7 +2992,7 @@ radv_gfx9_compute_bin_size(struct radv_cmd_buffer *cmd_buffer)
             {UINT_MAX, {0, 0}},
          },
          {
-            // Two shader engines
+            /* Two shader engines */
             {0, {512, 512}},
             {2, {256, 512}},
             {4, {256, 256}},
@@ -3004,7 +3004,7 @@ radv_gfx9_compute_bin_size(struct radv_cmd_buffer *cmd_buffer)
             {UINT_MAX, {0, 0}},
          },
          {
-            // Four shader engines
+            /* Four shader engines */
             {0, {512, 512}},
             {4, {256, 512}},
             {7, {256, 256}},
@@ -3194,7 +3194,7 @@ radv_emit_shader_prefetch(struct radv_cmd_buffer *cmd_buffer, struct radv_shader
    if (!shader)
       return;
 
-   struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    struct radv_cmd_stream *cs = radv_get_pm4_cs(cmd_buffer);
    const uint64_t va = radv_shader_get_va(shader);
 
@@ -4957,7 +4957,7 @@ radv_emit_rast_samples_state(struct radv_cmd_buffer *cmd_buffer)
       walk_align8 = true;
    }
 
-   pa_sc_mode_cntl_1 = S_028A4C_WALK_FENCE_ENABLE(1) | // TODO linear dst fixes
+   pa_sc_mode_cntl_1 = S_028A4C_WALK_FENCE_ENABLE(1) | /* TODO linear dst fixes */
                        S_028A4C_WALK_FENCE_SIZE(pdev->info.num_tile_pipes == 2 ? 2 : 3) |
                        S_028A4C_OUT_OF_ORDER_PRIMITIVE_ENABLE(cmd_buffer->state.uses_out_of_order_rast) |
                        S_028A4C_OUT_OF_ORDER_WATER_MARK(pdev->info.gfx_level >= GFX12 ? 0 : 0x7) |
@@ -8095,13 +8095,13 @@ radv_stage_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 src_s
       cmd_buffer->state.flush_bits |= cmd_buffer->state.pending_timestamp_flush_bits;
 
 #ifndef NDEBUG
-   // clang-format off
+   /* clang-format off */
    const VkPipelineStageFlags2 ignored_stages_mask =
       VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT |
       VK_PIPELINE_STAGE_2_HOST_BIT |
       VK_PIPELINE_STAGE_2_VIDEO_ENCODE_BIT_KHR |
       VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR;
-   // clang-format on
+   /* clang-format on */
 
    /* Make sure all pipeline stage flags are correctly handled. */
    src_stage_mask &= ~ignored_stages_mask;

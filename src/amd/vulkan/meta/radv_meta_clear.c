@@ -1004,7 +1004,7 @@ radv_get_htile_mask(struct radv_cmd_buffer *cmd_buffer, const struct radv_image 
    const uint32_t vrs_mask = render->active && (!render->has_image_views || render->vrs_att.iview) ? 0 : ~0;
    uint32_t mask = 0;
 
-   // clang-format off
+   /* clang-format off */
    if (radv_image_has_vrs_htile(device, image)) {
       assert(zmask_mask || zrange_mask || smem_mask || vrs_mask);
 
@@ -1032,7 +1032,7 @@ radv_get_htile_mask(struct radv_cmd_buffer *cmd_buffer, const struct radv_image 
                            .minz = zrange_mask,
                            .maxz = zrange_mask);
    }
-   // clang-format on
+   /* clang-format on */
 
    return mask;
 }

@@ -104,7 +104,7 @@ radv_get_num_vertices_per_prim(enum amd_gfx_level gfx_level, const struct radv_g
 }
 
 struct radv_ia_multi_vgt_param_helpers radv_compute_ia_multi_vgt_param(const struct radv_device *device,
-                                                                       struct radv_shader *const *shaders);
+                                                                       struct radv_shader **shaders);
 
 static inline struct radv_shader *
 radv_get_shader(struct radv_shader *const *shaders, mesa_shader_stage stage)

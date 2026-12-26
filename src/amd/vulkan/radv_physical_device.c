@@ -2590,7 +2590,7 @@ radv_physical_device_destroy(struct vk_physical_device *vk_device)
    vk_free(&instance->vk.alloc, pdev);
 }
 
-// clang-format off
+/* clang-format off */
 static const uint32_t driconf_device_versions[] = {
    [GFX6] = 60,
    [GFX7] = 70,
@@ -2605,7 +2605,7 @@ static const uint32_t driconf_device_versions[] = {
    [GFX12_1] = 121,
    [GFX13] = 130,
 };
-// clang-format on
+/* clang-format on */
 
 static uint32_t
 radv_get_driconf_device_version(const struct radv_physical_device *pdev)

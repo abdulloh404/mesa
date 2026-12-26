@@ -723,13 +723,13 @@ void radv_postprocess_nir(const struct radv_compiler_info *compiler_info,
 bool radv_shader_should_clear_lds(const struct radv_compiler_info *compiler_info, const nir_shader *shader);
 
 struct radv_shader_binary *radv_shader_nir_to_asm(const struct radv_compiler_info *compiler_info,
-                                                  struct radv_shader_stage *pl_stage, struct nir_shader *const *shaders,
+                                                  struct radv_shader_stage *pl_stage, struct nir_shader **shaders,
                                                   int shader_count, const struct radv_graphics_state_key *gfx_state);
 
 void radv_shader_dump_asm(const struct radv_compiler_info *compiler_info, struct radv_shader_debug_info *debug,
                           const struct radv_shader_binary *binary, const struct radv_shader_info *info);
 
-char *radv_dump_nir_shaders(const struct radv_compiler_info *compiler_info, struct nir_shader *const *shaders,
+char *radv_dump_nir_shaders(const struct radv_compiler_info *compiler_info, struct nir_shader **shaders,
                             int shader_count);
 
 VkResult radv_shader_wait_for_upload(struct radv_device *device, uint64_t seq);

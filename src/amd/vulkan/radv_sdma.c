@@ -35,7 +35,7 @@ radv_sdma_surf_type_from_aspect_mask(const VkImageAspectFlags aspectMask)
 }
 
 static struct radv_sdma_chunked_copy_info
-radv_sdma_get_chunked_copy_info(const struct radv_device *const device, const struct ac_sdma_surf *const img,
+radv_sdma_get_chunked_copy_info(const struct radv_device *device, const struct ac_sdma_surf *img,
                                 const VkExtent3D extent)
 {
    const uint32_t blk_h = util_format_get_blockheight(img->img_format);
@@ -63,7 +63,7 @@ radv_sdma_get_chunked_copy_info(const struct radv_device *const device, const st
 }
 
 static uint32_t
-radv_sdma_get_bpe(const struct radv_image *const image, const VkImageSubresourceLayers *subresource)
+radv_sdma_get_bpe(const struct radv_image *image, const VkImageSubresourceLayers *subresource)
 {
    VkFormat format = vk_format_get_aspect_format(image->vk.format, subresource->aspectMask);
 
@@ -74,7 +74,7 @@ radv_sdma_get_bpe(const struct radv_image *const image, const VkImageSubresource
 }
 
 struct ac_sdma_surf
-radv_sdma_get_buf_surf(const struct radv_image *const image, const VkDeviceMemoryImageCopyKHR *const region)
+radv_sdma_get_buf_surf(const struct radv_image *image, const VkDeviceMemoryImageCopyKHR *region)
 {
    const struct vk_image_buffer_layout layout = vk_image_memory_copy_layout(&image->vk, region);
 
@@ -97,7 +97,7 @@ radv_sdma_get_buf_surf(const struct radv_image *const image, const VkDeviceMemor
 }
 
 struct ac_sdma_surf
-radv_sdma_get_surf(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *const image, VkImageLayout image_layout,
+radv_sdma_get_surf(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image, VkImageLayout image_layout,
                    const VkImageSubresourceLayers subresource, const VkOffset3D offset)
 {
    assert(util_bitcount(subresource.aspectMask) == 1);
@@ -106,7 +106,7 @@ radv_sdma_get_surf(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const unsigned plane_idx = radv_plane_from_aspect(subresource.aspectMask);
    const unsigned binding_idx = image->disjoint ? plane_idx : 0;
-   const struct radeon_surf *const surf = &image->planes[plane_idx].surface;
+   const struct radeon_surf *surf = &image->planes[plane_idx].surface;
    const struct radv_image_binding *binding = &image->bindings[binding_idx];
    const uint64_t va = binding->addr;
    const uint32_t bpe = radv_sdma_get_bpe(image, &subresource);
@@ -245,7 +245,7 @@ radv_sdma_fill_memory(const struct radv_device *device, struct radv_cmd_stream *
 
 static void
 radv_sdma_emit_copy_linear_sub_window(const struct radv_device *device, struct radv_cmd_stream *cs,
-                                      const struct ac_sdma_surf *const src, const struct ac_sdma_surf *const dst,
+                                      const struct ac_sdma_surf *src, const struct ac_sdma_surf *dst,
                                       const VkExtent3D extent)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -257,7 +257,7 @@ radv_sdma_emit_copy_linear_sub_window(const struct radv_device *device, struct r
 
 static void
 radv_sdma_emit_copy_tiled_sub_window(const struct radv_device *device, struct radv_cmd_stream *cs,
-                                     const struct ac_sdma_surf *const tiled, const struct ac_sdma_surf *const linear,
+                                     const struct ac_sdma_surf *tiled, const struct ac_sdma_surf *linear,
                                      const VkExtent3D extent, const bool detile)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -269,7 +269,7 @@ radv_sdma_emit_copy_tiled_sub_window(const struct radv_device *device, struct ra
 
 static void
 radv_sdma_emit_copy_t2t_sub_window(const struct radv_device *device, struct radv_cmd_stream *cs,
-                                   const struct ac_sdma_surf *const src, const struct ac_sdma_surf *const dst,
+                                   const struct ac_sdma_surf *src, const struct ac_sdma_surf *dst,
                                    const VkExtent3D extent)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
@@ -283,7 +283,7 @@ radv_sdma_copy_buffer_image_split(const struct radv_device *device, struct radv_
                                   const struct ac_sdma_surf *buf, const struct ac_sdma_surf *img,
                                   const VkExtent3D extent, bool to_image)
 {
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const uint32_t max_extent = ac_sdma_max_img_extent(pdev->info.sdma_ip_version);
    const uint32_t first_part = util_next_power_of_two(max_extent) / 2;
    VkExtent3D e = extent;
@@ -320,7 +320,7 @@ radv_sdma_copy_buffer_image(const struct radv_device *device, struct radv_cmd_st
                             const struct ac_sdma_surf *buf, const struct ac_sdma_surf *img, const VkExtent3D extent,
                             bool to_image)
 {
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const uint32_t max_extent = ac_sdma_max_img_extent(pdev->info.sdma_ip_version);
 
    if (extent.width > max_extent || extent.height > max_extent) {
@@ -343,7 +343,7 @@ radv_sdma_single_copy_buffer_image_unaligned(const struct radv_device *device, s
                                              const struct ac_sdma_surf *buf, const struct ac_sdma_surf *img_in,
                                              const VkExtent3D base_extent, const uint64_t temp_bo_va, bool to_image)
 {
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
 
    bool copy_from_dst = false;
    uint32_t x_diff = 0;
@@ -476,7 +476,7 @@ radv_sdma_copy_buffer_image_unaligned(const struct radv_device *device, struct r
                                       const struct ac_sdma_surf *buf, const struct ac_sdma_surf *img,
                                       const VkExtent3D extent, const uint64_t temp_bo_va, bool to_image)
 {
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
 
    if (pdev->info.sdma_ip_version >= SDMA_4_0) {
       radv_sdma_single_copy_buffer_image_unaligned(device, cs, buf, img, extent, temp_bo_va, to_image);
@@ -534,7 +534,7 @@ static void
 radv_sdma_copy_image_split(const struct radv_device *device, struct radv_cmd_stream *cs, const struct ac_sdma_surf *src,
                            const struct ac_sdma_surf *dst, const VkExtent3D extent)
 {
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const uint32_t max_extent = ac_sdma_max_img_extent(pdev->info.sdma_ip_version);
    const uint32_t first_part = util_next_power_of_two(max_extent) / 2;
    VkExtent3D e = extent;
@@ -570,7 +570,7 @@ void
 radv_sdma_copy_image(const struct radv_device *device, struct radv_cmd_stream *cs, const struct ac_sdma_surf *src,
                      const struct ac_sdma_surf *dst, const VkExtent3D extent)
 {
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const uint32_t max_extent = ac_sdma_max_img_extent(pdev->info.sdma_ip_version);
 
    if (extent.width > max_extent || extent.height > max_extent) {
@@ -598,7 +598,7 @@ radv_sdma_copy_image_t2t_scanline(const struct radv_device *device, struct radv_
                                   const struct ac_sdma_surf *src, const struct ac_sdma_surf *dst,
                                   const VkExtent3D extent, const uint64_t temp_bo_va)
 {
-   const struct radv_physical_device *const pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radv_sdma_chunked_copy_info info = radv_sdma_get_chunked_copy_info(device, src, extent);
    const uint64_t temp_bufimg_va = temp_bo_va + RADV_SDMA_TRANSFER_TEMP_BYTES;
    struct ac_sdma_surf t2l_src = *src;

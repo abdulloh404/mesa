@@ -392,7 +392,7 @@ void gfx10_ngg_set_esgs_ring_itemsize(struct radv_shader_info *es_info, struct r
 void radv_nir_shader_info_link(const struct radv_compiler_info *compiler_info,
                                const struct radv_graphics_state_key *gfx_state, struct radv_shader_stage *stages);
 
-enum ac_hw_stage radv_select_hw_stage(const struct radv_shader_info *const info, const enum amd_gfx_level gfx_level);
+enum ac_hw_stage radv_select_hw_stage(const struct radv_shader_info *info, const enum amd_gfx_level gfx_level);
 
 uint64_t radv_gather_unlinked_io_mask(const uint64_t nir_mask);
 
