@@ -125,6 +125,9 @@ void r300_parse_chipset(uint32_t pci_id, struct r300_capabilities* caps)
     caps->is_r400 = caps->family >= CHIP_R420 && caps->family < CHIP_RV515;
     caps->is_r500 = caps->family >= CHIP_RV515;
     caps->is_rv350 = caps->family >= CHIP_RV350;
+    caps->native_agp = caps->family == CHIP_R300 || caps->family == CHIP_R350 ||
+                       caps->family == CHIP_RV350 || caps->family == CHIP_R420 ||
+                       caps->family == CHIP_R481;
     caps->z_compress = caps->is_rv350 ? R300_ZCOMP_8X8 : R300_ZCOMP_4X4;
     caps->dxtc_swizzle = caps->is_r400 || caps->is_r500;
     caps->has_us_format = caps->family == CHIP_R520;

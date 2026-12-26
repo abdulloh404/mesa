@@ -67,6 +67,8 @@ struct r300_capabilities {
      * - Stencil back-face reference value
      * - Ability to render up to 2^24 - 1 vertices with signed index offset */
     bool is_r500;
+    /* Whether the GPU has a native AGP interface. */
+    bool native_agp;
     /* Whether or not the second pixel pipe is accessed with the high bit */
     bool high_second_pipe;
     /* DXTC texture swizzling. */

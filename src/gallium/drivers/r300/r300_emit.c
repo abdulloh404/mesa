@@ -1049,6 +1049,13 @@ void r300_emit_textures_state(struct r300_context *r300,
     END_CS;
 }
 
+static unsigned r300_vertex_prefetch(const struct r300_context *r300, bool indexed)
+{
+    /* A big-endian AGP GPUs can hang on 16-byte GART fetches in PCI fallback. */
+    return (!indexed || (UTIL_ARCH_BIG_ENDIAN && r300->screen->caps.native_agp))
+               ? R300_VC_FORCE_PREFETCH : 0;
+}
+
 void r300_emit_vertex_arrays(struct r300_context* r300, int offset,
                              bool indexed, int instance_id)
 {
@@ -1065,7 +1072,7 @@ void r300_emit_vertex_arrays(struct r300_context* r300, int offset,
 
     BEGIN_CS(2 + packet_size + vertex_array_count * 2);
     OUT_CS_PKT3(R300_PACKET3_3D_LOAD_VBPNTR, packet_size);
-    OUT_CS(vertex_array_count | (!indexed ? R300_VC_FORCE_PREFETCH : 0));
+    OUT_CS(vertex_array_count | r300_vertex_prefetch(r300, indexed));
 
     if (instance_id == -1) {
         /* Non-instanced arrays. This ignores instance_divisor and instance_id. */
@@ -1165,7 +1172,7 @@ void r300_emit_vertex_arrays_swtcl(struct r300_context *r300, bool indexed)
      */
     BEGIN_CS(7);
     OUT_CS_PKT3(R300_PACKET3_3D_LOAD_VBPNTR, 3);
-    OUT_CS(1 | (!indexed ? R300_VC_FORCE_PREFETCH : 0));
+    OUT_CS(1 | r300_vertex_prefetch(r300, indexed));
     OUT_CS(r300->vertex_info.size |
             (r300->vertex_info.size << 8));
     OUT_CS(r300->draw_vbo_offset);
