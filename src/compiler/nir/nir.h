@@ -6453,10 +6453,18 @@ typedef struct nir_lower_subgroups_options {
    bool lower_reduce : 1;
    bool lower_boolean_reduce : 1;
    bool lower_boolean_shuffle : 1;
+   bool lower_subgroup_size_to_varying : 1;
 } nir_lower_subgroups_options;
 
 bool nir_lower_subgroups(nir_shader *shader,
                          const nir_lower_subgroups_options *options);
+
+bool nir_emulate_subgroups(nir_shader *shader,
+                           unsigned logical_size,
+                           unsigned physical_size,
+                           unsigned ballot_bit_size,
+                           unsigned ballot_components,
+                           bool lower_cs_system_values);
 
 bool nir_lower_system_values(nir_shader *shader);
 

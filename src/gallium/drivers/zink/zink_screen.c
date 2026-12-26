@@ -716,12 +716,14 @@ zink_init_compute_caps(struct zink_screen *screen)
    } else {
       caps->subgroup_sizes = screen->info.props11.subgroupSize;
    }
-
    caps->max_mem_alloc_size = screen->clamp_video_mem;
    caps->max_global_size = screen->total_video_mem;
    /* no way in vulkan to retrieve this information. */
    caps->max_compute_units = 1;
    caps->max_subgroups = screen->info.props13.maxComputeWorkgroupSubgroups;
+   if (!caps->max_subgroups && screen->info.subgroup.subgroupSize)
+      caps->max_subgroups = screen->info.props.limits.maxComputeWorkGroupInvocations /
+                            screen->info.subgroup.subgroupSize;
 }
 
 static void
@@ -811,6 +813,8 @@ zink_init_screen_caps(struct zink_screen *screen)
    caps->map_unsynchronized_thread_safe = true;
    caps->map_unsynchronized_texture_thread_safe = true;
    caps->shareable_shaders = true;
+   caps->subgroup_size_control = screen->info.feats13.subgroupSizeControl &&
+      (screen->info.props13.requiredSubgroupSizeStages & VK_SHADER_STAGE_COMPUTE_BIT);
    caps->device_reset_status_query = true;
    caps->query_memory_info = true;
    caps->npot_textures = true;
@@ -1305,7 +1309,7 @@ zink_init_screen_caps(struct zink_screen *screen)
 
    caps->mesh.pipeline_statistic_queries = screen->info.mesh_feats.meshShaderQueries;
 
-   if (screen->info.feats12.subgroupBroadcastDynamicId && screen->info.feats12.shaderSubgroupExtendedTypes) {
+   if (screen->info.feats12.subgroupBroadcastDynamicId) {
       caps->shader_subgroup_size = screen->info.subgroup.subgroupSize;
       if (screen->info.have_EXT_mesh_shader)
          caps->shader_subgroup_supported_stages = screen->info.subgroup.supportedStages & BITFIELD_MASK(MESA_SHADER_MESH_STAGES);

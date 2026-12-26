@@ -497,6 +497,10 @@ iris_init_screen_caps(struct iris_screen *screen)
 
    if (devinfo->ver >= 9) {
       caps->shader_subgroup_size = 32;
+      /* brw honors nir's api_subgroup_size for compute by picking the
+       * dispatch width, so required sub-group sizes can be pinned.
+       */
+      caps->subgroup_size_control = true;
       caps->shader_subgroup_supported_stages = BITFIELD_MASK(MESA_SHADER_STAGES);
       caps->shader_subgroup_supported_features =
          devinfo->has_64bit_float ? PIPE_SHADER_SUBGROUP_FEATURE_MASK

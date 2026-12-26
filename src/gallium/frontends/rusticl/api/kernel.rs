@@ -211,10 +211,14 @@ unsafe impl CLInfoObj<cl_kernel_sub_group_info, (cl_device_id, usize, *const c_v
                 let subgroups = input[0];
                 let mut res = [0; 3];
 
+                /* Kernel::subgroup_sizes() only reports the pinned
+                 * (logical) size for kernels with a required subgroup
+                 * size, e.g. an emulated sg8 on a wave-16 device.
+                 */
                 for subgroup_size in kernel.subgroup_sizes(dev) {
                     let threads = subgroups * subgroup_size;
 
-                    if threads > dev.max_threads_per_block() {
+                    if threads > kernel.max_threads_per_block(dev) {
                         continue;
                     }
 

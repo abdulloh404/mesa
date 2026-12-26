@@ -115,6 +115,23 @@ lower_system_value_instr(nir_builder *b, nir_instr *instr, void *_state)
    case nir_intrinsic_load_workgroup_size:
       return sanitize_32bit_sysval(b, intrin);
 
+   case nir_intrinsic_load_max_subgroup_size:
+      /* SPIR-V's SubgroupMaxSize is the maximum size for the shader, not the
+       * size of the (possibly partial) subgroup the invocation is in. Use
+       * the size requested for the kernel when there is one and the actual
+       * subgroup size otherwise. Drivers lowering the subgroup size
+       * themselves (e.g. for partial subgroups) must not make this
+       * tail-aware.
+       *
+       * max_subgroup_size itself can't be used here: nir_shader_create()
+       * initializes it to 128 (the maximum expressible size) with
+       * min_subgroup_size 1, and nothing narrows those unless the shader
+       * requests a size.
+       */
+      if (b->shader->info.api_subgroup_size)
+         return nir_imm_int(b, b->shader->info.api_subgroup_size);
+      return nir_load_subgroup_size(b);
+
    case nir_intrinsic_interp_deref_at_centroid:
    case nir_intrinsic_interp_deref_at_sample:
    case nir_intrinsic_interp_deref_at_offset: {

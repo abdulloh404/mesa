@@ -212,6 +212,16 @@ typedef struct shader_info {
     */
    bool api_subgroup_size_draw_uniform:1;
 
+   /* Original api_subgroup_size before emulation cleared it. The frontend
+    * uses it to compute the dispatch inflation ratio: the device's maximum
+    * native sub-group size divided by this. (Not info.max_subgroup_size,
+    * which the emulation pass resets to the physical size.)
+    */
+   uint8_t emulated_subgroup_size;
+
+   /* Set by nir_emulate_subgroups; driver must inflate dispatch. */
+   bool subgroups_emulated:1;
+
    /**
     * Uses subgroup intrinsics which can communicate across a quad.
     */

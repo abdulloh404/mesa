@@ -1074,6 +1074,7 @@ system_value("helper_invocation", 1, bit_sizes=[1, 32], can_reorder=False)
 system_value("layer_id", 1)
 system_value("view_index", 1)
 system_value("subgroup_size", 1)
+system_value("max_subgroup_size", 1)
 system_value("subgroup_invocation", 1)
 system_value("amplification_id_kk", 1)
 

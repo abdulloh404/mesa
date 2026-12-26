@@ -5857,24 +5857,46 @@ zink_shader_init(struct zink_screen *screen, struct zink_shader *zs)
       nir_lower_subgroups_options subgroup_options = {0};
       subgroup_options.lower_to_scalar = true;
 
-      if (nir->info.api_subgroup_size)
+      unsigned physical_subgroup_size = screen->info.props11.subgroupSize;
+
+      /* Subgroup emulation is handled by the frontend (rusticl) before
+       * system value lowering. By the time we get here, emulated shaders
+       * have api_subgroup_size=0 and subgroups_emulated=true.
+       */
+      if (nir->info.subgroups_emulated) {
+         /* The frontend inflated the dispatch and pins the highest native
+          * wave size, so subgroup ops have to be lowered for that size.
+          */
+         subgroup_options.subgroup_size =
+            screen->info.feats13.subgroupSizeControl ?
+               screen->info.props13.maxSubgroupSize : physical_subgroup_size;
+      } else if (nir->info.api_subgroup_size)
          subgroup_options.subgroup_size = nir->info.api_subgroup_size;
       else if (nir->info.stage != MESA_SHADER_KERNEL ||
          !screen->info.feats13.subgroupSizeControl ||
          screen->info.props13.minSubgroupSize == screen->info.props13.maxSubgroupSize)
-         subgroup_options.subgroup_size = screen->info.props11.subgroupSize;
+         subgroup_options.subgroup_size = physical_subgroup_size;
 
       subgroup_options.ballot_bit_size = 32;
       subgroup_options.ballot_components = 4;
       subgroup_options.lower_subgroup_masks = true;
+      if (nir->info.stage == MESA_SHADER_KERNEL)
+         subgroup_options.lower_subgroup_size_to_varying = true;
       if (!(screen->info.subgroup.supportedStages & mesa_to_vk_shader_stage(clamp_stage(&nir->info)))) {
          subgroup_options.subgroup_size = 1;
          subgroup_options.lower_vote_trivial = true;
       }
       subgroup_options.lower_inverse_ballot = true;
 
-      /* fp64 scan/reduce lowering requires (relative) shuffles */
-      subgroup_options.lower_relative_shuffle = !(screen->base.caps.shader_subgroup_supported_features & PIPE_SHADER_SUBGROUP_FEATURE_SHUFFLE_RELATIVE);
+      /* fp64 scan/reduce lowering requires (relative) shuffles. Emulated
+       * shaders need relative shuffles lowered too: the fp64 lowering runs
+       * after emulation and its relative shuffles may read the dead lanes
+       * past the logical sub-group edge.
+       */
+      subgroup_options.lower_relative_shuffle =
+         nir->info.subgroups_emulated ||
+         !(screen->base.caps.shader_subgroup_supported_features &
+           PIPE_SHADER_SUBGROUP_FEATURE_SHUFFLE_RELATIVE);
       subgroup_options.lower_shuffle = !(screen->base.caps.shader_subgroup_supported_features & PIPE_SHADER_SUBGROUP_FEATURE_SHUFFLE);
 
       NIR_PASS(_, nir, nir_lower_subgroups, &subgroup_options);

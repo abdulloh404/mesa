@@ -514,7 +514,25 @@ zink_create_compute_pipeline(struct zink_screen *screen, struct zink_compute_pro
       STATIC_ASSERT(ARRAY_SIZE(data) == ARRAY_SIZE(me));
    }
 
-   /* pin the subgroup size whenever the driver can't tell us on compute kernels. */
+   /* Pin the subgroup size for compute kernels when we know what it should be.
+    * Always pin when api_subgroup_size is set (intel_reqd_sub_group_size) —
+    * that's a correctness requirement, not a hint. Otherwise pin when we
+    * can't query the actual size post-compilation.
+    */
+   uint32_t block[3];
+   if (state) {
+      memcpy(block, state->local_size, sizeof(block));
+   } else {
+      /* Precompiling a shader without a pipeline state: the module was
+       * emitted with its compile-time workgroup size. comp->shader is
+       * set here: this path only runs from the precompile job, and
+       * every other caller goes through zink_get_compute_pipeline(),
+       * which waits for the precompile fence first.
+       */
+      for (unsigned i = 0; i < 3; i++)
+         block[i] = comp->shader->info.workgroup_size[i];
+   }
+
    VkPipelineShaderStageRequiredSubgroupSizeCreateInfo subInfo = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO,
       .pNext = stage.pNext
@@ -523,8 +541,10 @@ zink_create_compute_pipeline(struct zink_screen *screen, struct zink_compute_pro
        screen->info.feats13.subgroupSizeControl &&
        (screen->info.props13.requiredSubgroupSizeStages & VK_SHADER_STAGE_COMPUTE_BIT) &&
        screen->info.props13.minSubgroupSize != screen->info.props13.maxSubgroupSize &&
-       !screen->info.have_KHR_pipeline_executable_properties) {
-      subInfo.requiredSubgroupSize = zink_get_subgroup_size_for_block(screen, comp, state->local_size);
+       (comp->api_subgroups_emulated ||
+        comp->api_subgroup_size ||
+        !screen->info.have_KHR_pipeline_executable_properties)) {
+      subInfo.requiredSubgroupSize = zink_get_subgroup_size_for_block(screen, comp, block);
       stage.pNext = &subInfo;
    }
 
