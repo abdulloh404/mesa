@@ -1326,6 +1326,10 @@ struct x11_swapchain {
 
    atomic_int                                   status;
    bool                                         copy_is_suboptimal;
+   /* The client's device can present on the DRM device the server gave us,
+    * i.e. both sides are the same GPU. See x11_present_to_x11_dri3().
+    */
+   bool                                         same_gpu;
    struct wsi_queue                             present_queue;
    struct wsi_queue                             acquire_queue;
    thrd_t                                       queue_manager;
@@ -1837,6 +1841,25 @@ x11_present_to_x11_dri3(struct x11_swapchain *chain, uint32_t image_index,
    if (chain->has_dri3_modifiers &&
        !wsi_device->x11.ignore_suboptimal)
       options |= XCB_PRESENT_OPTION_SUBOPTIMAL;
+
+   /* On Xwayland, flipping hands the client's pixmap to the Wayland
+    * compositor as a wl_buffer, and it is only released once the compositor
+    * replaces it with a newer commit. When the client renders on a different
+    * device than the server composites on, that buffer also has to be copied
+    * across devices first, which pushes the release out: measured 3-4 frames,
+    * with every image still unreleased (points[RELEASE] == timeline - 1) when
+    * the client asked for one. A client that keeps a single frame in flight
+    * then blocks in vkAcquireNextImageKHR while the GPU idles.
+    *
+    * Copying into the server's own window pixmap releases the client's buffer
+    * right away. Only do this when the devices differ: when the client is on
+    * the display GPU the compositor can scan the pixmap out directly, the
+    * release is prompt, and a copy would only cost a full frame of bandwidth.
+    * The comparison is by PCI bus id, so a display wired straight to a
+    * discrete GPU is a same-GPU case and keeps flipping.
+    */
+   if (wsi_conn->is_xwayland && !chain->same_gpu)
+      options |= XCB_PRESENT_OPTION_COPY;
 
    xshmfence_reset(image->shm_fence);
 
@@ -3344,6 +3367,8 @@ x11_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
 #endif
    struct wsi_base_image_params *image_params = NULL;
    struct wsi_cpu_image_params cpu_image_params;
+   /* Assume a single GPU until DRM tells us otherwise. */
+   chain->same_gpu = true;
    uint64_t *modifiers[2] = {NULL, NULL};
    if (wsi_device->sw) {
       cpu_image_params = (struct wsi_cpu_image_params) {
@@ -3353,9 +3378,10 @@ x11_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
       image_params = &cpu_image_params.base;
    } else {
 #ifdef HAVE_X11_DRM
+      chain->same_gpu = wsi_x11_check_dri3_compatible(wsi_device, conn);
       drm_image_params = (struct wsi_drm_image_params) {
          .base.image_type = WSI_IMAGE_TYPE_DRM,
-         .same_gpu = wsi_x11_check_dri3_compatible(wsi_device, conn),
+         .same_gpu = chain->same_gpu,
          .explicit_sync =
 #ifdef HAVE_DRI3_EXPLICIT_SYNC
             wsi_conn->has_dri3_explicit_sync &&
