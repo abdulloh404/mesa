@@ -440,7 +440,6 @@ impl<'a> TestShaderBuilder<'a> {
         };
         s.validate();
 
-        pass!(s.remat_constants());
         pass!(s.widen_alu_ops());
         pass!(s.legalize_src_swizzles());
         pass!(s.opt_copy_prop());

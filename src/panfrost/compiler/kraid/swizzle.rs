@@ -275,7 +275,7 @@ impl SwizzleWord {
 /// sources, the swizzle must be repeated with high pair of bytes equal to the
 /// low pair.  For 8-bit sources, the entire swizzle must be repeated.
 #[repr(transparent)]
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Swizzle {
     packed: NonZeroU16,
 }
