@@ -22,6 +22,8 @@
 
 #include "git_sha1.h"
 
+#include "util/perf/cpu_trace.h"
+
 typedef void (*game_wa_callback)(nir_shader *nir);
 
 /* Structure to hold a game-specific workaround entry */
@@ -2259,6 +2261,7 @@ anv_shader_compile(struct vk_device *vk_device,
                    const VkAllocationCallbacks* pAllocator,
                    struct vk_shader **shaders_out)
 {
+   MESA_TRACE_FUNC();
    struct anv_device *device =
       container_of(vk_device, struct anv_device, vk);
    struct anv_physical_device *pdevice = device->physical;

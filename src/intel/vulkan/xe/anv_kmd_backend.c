@@ -33,12 +33,10 @@
 #include "drm-uapi/xe_drm.h"
 
 static bool
-is_slab_parent_memory_mapped_placeable(struct anv_device *device,
-                                       enum anv_bo_alloc_flags alloc_flags)
+is_suballocated_parent_memory_mapped_placeable(struct anv_device *device,
+                                               enum anv_bo_alloc_flags alloc_flags)
 {
-   if ((alloc_flags & ANV_BO_ALLOC_SLAB_PARENT) == false)
-      return false;
-   if (ANV_DEBUG(NO_SLAB))
+   if ((alloc_flags & ANV_BO_ALLOC_HEAP) == false)
       return false;
    if (!device->vk.enabled_features.memoryMapPlaced)
       return false;
@@ -97,7 +95,7 @@ xe_gem_create(struct anv_device *device,
     */
    uint32_t vm_id = device->vm_id;
    if ((alloc_flags & ANV_BO_ALLOC_EXTERNAL) ||
-       is_slab_parent_memory_mapped_placeable(device, alloc_flags))
+       is_suballocated_parent_memory_mapped_placeable(device, alloc_flags))
       vm_id = 0;
 
    struct drm_xe_gem_create gem_create = {

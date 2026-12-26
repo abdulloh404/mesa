@@ -1037,9 +1037,21 @@ Anvil(ANV) driver environment variables
     Emits dummy (MI_STORE_DATA_IMM) instructions containing the shader
     source hash, preceding shader programming instructions (internal
     shaders & ray-tracing shaders are omitted)
-  ``no-slab``
-    Disables the slab subsystem, which optimizes memory usage by allowing
-    application buffers to share GEM buffers.
+  ``no-heap``
+    Disables the suballocation subsystem, which optimizes memory usage
+    by allowing application buffers to share GEM buffers.
+  ``bo-stats``
+    Writes BO memory statistics as CSV, at most every 10ms while
+    allocations change and when the device is destroyed. Columns are a
+    timestamp (``CLOCK_MONOTONIC`` nanoseconds), the bytes of BOs in device
+    memory, the bytes of BOs in system memory, then for each suballocator
+    heap bucket the bytes of suballocated BOs, the bytes of
+    the parent BOs backing them and the usage of the parent BOs in %
+    (suballocated bytes over parent bytes). Parent BOs are not included in
+    the device/system memory columns. Each device writes a new
+    ``anv-bo-stats.csv`` file (with a ``-N`` suffix if that name is taken,
+    existing files are never modified), see
+    :envvar:`ANV_BO_STATS_PREFIX` and :envvar:`ANV_BO_STATS_FILTER`.
   ``shader-print``
     Allow developer print traces added by `brw_nir_printf` to be
     printed out on the console
@@ -1047,6 +1059,18 @@ Anvil(ANV) driver environment variables
    If defined to ``1`` or ``true``, this will prevent usage of self
    modifying command buffers to implement ``vkCmdExecuteCommands``. As
    a result of this, it will also disable :ext:`VK_KHR_performance_query`.
+
+.. envvar:: ANV_BO_STATS_PREFIX
+
+   Path and prefix added to the CSV filenames generated when using
+   ``ANV_DEBUG=bo-stats``. If set to ``timestamp`` it will generate the
+   current time/date as prefix.
+
+.. envvar:: ANV_BO_STATS_FILTER
+
+   When set, ``ANV_DEBUG=bo-stats`` only writes statistics for processes
+   which names contain any of the comma-separated filter values as
+   substrings.
 
 .. envvar:: ANV_DEBUG_WAIT_FOR_ATTACH
 

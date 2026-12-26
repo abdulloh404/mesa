@@ -65,7 +65,6 @@
 #include "util/macros.h"
 #include "util/hash_table.h"
 #include "util/list.h"
-#include "util/pb_slab.h"
 #include "util/perf/u_trace.h"
 #include "util/set.h"
 #include "util/sparse_array.h"
@@ -423,8 +422,11 @@ enum anv_bo_alloc_flags {
    /** Compressed buffer, only supported in Xe2+ */
    ANV_BO_ALLOC_COMPRESSED =              (1 << 21),
 
-   /** Specifies that this bo is a slab parent */
-   ANV_BO_ALLOC_SLAB_PARENT =             (1 << 22),
+   /** Specifies that this bo is the backing allocation of a BO
+    * suballocator, smaller BOs are carved out of it and point back to it
+    * through anv_bo::parent.
+    */
+   ANV_BO_ALLOC_HEAP =                    (1 << 22),
 
    /** Specifies that the bo should be allocated from a special heap that maps
     * all unused pages to null, we also reserved extra space at the end of the
@@ -511,9 +513,13 @@ struct anv_bo {
 
    enum anv_bo_alloc_flags alloc_flags;
 
-   /** If slab_parent is set, this bo is a slab */
-   struct anv_bo *slab_parent;
-   struct pb_slab_entry slab_entry;
+   /** If parent is set, this bo is suballocated */
+   struct anv_bo *parent;
+
+   /** True if this BO was suballocated from anv_bo_heap (slab_parent is
+    * then the backing block)
+    */
+   bool from_bo_heap:1;
 
    /** True if this BO wraps a host pointer */
    bool from_host_ptr:1;
@@ -522,11 +528,11 @@ struct anv_bo {
    bool gtt_mapped:1;
 };
 
-/* If bo is a slab, return the real/slab_parent bo */
+/* If bo is a slab, return the real/parent bo */
 static inline struct anv_bo *
 anv_bo_get_real(struct anv_bo *bo)
 {
-   return bo->slab_parent ? bo->slab_parent : bo;
+   return bo->parent ? bo->parent : bo;
 }
 
 static inline bool
@@ -557,6 +563,26 @@ anv_bo_needs_host_cache_flush(enum anv_bo_alloc_flags alloc_flags)
    return (alloc_flags & (ANV_BO_ALLOC_HOST_CACHED | ANV_BO_ALLOC_HOST_COHERENT)) ==
           ANV_BO_ALLOC_HOST_CACHED;
 }
+
+enum anv_bo_heap {
+   ANV_BO_HEAP_CACHED_COHERENT_CAPTURE, /* main usage is batch buffers but other buffers also matches */
+   ANV_BO_HEAP_DYNAMIC_VISIBLE_POOL,
+   ANV_BO_HEAP_DESCRIPTOR_POOL,
+   ANV_BO_HEAP_SMEM_CACHED_COHERENT,
+   ANV_BO_HEAP_SMEM_CACHED_INCOHERENT,
+   ANV_BO_HEAP_SMEM_COHERENT,
+   ANV_BO_HEAP_COMPRESSED, /* used by integrated and discrete GPUs */
+   ANV_BO_HEAP_LMEM_SMEM,
+   ANV_BO_HEAP_LMEM_ONLY,
+   ANV_BO_HEAP_NOT_SUPPORTED,
+};
+
+enum anv_bo_heap
+anv_bo_alloc_flags_to_bo_heap(struct anv_device *device,
+                              enum anv_bo_alloc_flags alloc_flags);
+
+enum anv_bo_alloc_flags
+anv_bo_heap_to_alloc_flags(enum anv_bo_heap heap);
 
 struct anv_address {
    struct anv_bo *bo;
@@ -1904,7 +1930,7 @@ enum anv_debug {
    ANV_DEBUG_VIDEO_DECODE               = BITFIELD_BIT(4),
    ANV_DEBUG_VIDEO_ENCODE               = BITFIELD_BIT(5),
    ANV_DEBUG_SHADER_HASH                = BITFIELD_BIT(6),
-   ANV_DEBUG_NO_SLAB                    = BITFIELD_BIT(7),
+   ANV_DEBUG_NO_HEAP                    = BITFIELD_BIT(7),
    ANV_DEBUG_DESCRIPTOR_DIRTY           = BITFIELD_BIT(8),
    ANV_DEBUG_SHADER_PRINT               = BITFIELD_BIT(9),
    ANV_DEBUG_SHADER_DUMP                = BITFIELD_BIT(10),
@@ -1913,6 +1939,7 @@ enum anv_debug {
    ANV_DEBUG_SKIP_DISK_CACHE            = BITFIELD_BIT(13),
    ANV_DEBUG_GFX_DIRTY                  = BITFIELD_BIT(14),
    ANV_DEBUG_GFX_HW_STATE_DIRTY         = BITFIELD_BIT(15),
+   ANV_DEBUG_BO_STATS                   = BITFIELD_BIT(16),
 };
 
 extern enum anv_debug anv_debug;
@@ -2916,7 +2943,11 @@ struct anv_device {
 
    struct vk_meta_device meta_device;
 
-   struct pb_slabs bo_slabs[3];
+   /** BO memory statistics, NULL unless ANV_DEBUG=bo-stats */
+   struct anv_bo_stats *bo_stats;
+
+   /** Best fit suballocator (see anv_bo_heap.c), NULL if disabled */
+   struct anv_bo_heaps *bo_heaps;
 
    struct {
       mtx_t mutex;
@@ -3228,7 +3259,7 @@ void anv_vma_free(struct anv_device *device,
 static inline bool
 anv_bo_is_small_heap(enum anv_bo_alloc_flags alloc_flags)
 {
-   if (alloc_flags & ANV_BO_ALLOC_SLAB_PARENT)
+   if (alloc_flags & ANV_BO_ALLOC_HEAP)
       return false;
    return alloc_flags & (ANV_BO_ALLOC_DESCRIPTOR_POOL |
                          ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL |

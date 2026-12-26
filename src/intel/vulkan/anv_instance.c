@@ -6,11 +6,12 @@
 #include "anv_api_version.h"
 
 static const struct debug_control debug_control[] = {
+   { "bo-stats",                  ANV_DEBUG_BO_STATS},
    { "desc-dirty",                ANV_DEBUG_DESCRIPTOR_DIRTY},
    { "dgc-dump",                  ANV_DEBUG_DGC_DUMP},
    { "experimental",              ANV_DEBUG_EXPERIMENTAL},
    { "no-gpl",                    ANV_DEBUG_NO_GPL},
-   { "no-slab",                   ANV_DEBUG_NO_SLAB},
+   { "no-heap",                   ANV_DEBUG_NO_HEAP},
    { "no-sparse",                 ANV_DEBUG_NO_SPARSE},
    { "sparse-trtt",               ANV_DEBUG_SPARSE_TRTT},
    { "video-decode",              ANV_DEBUG_VIDEO_DECODE},

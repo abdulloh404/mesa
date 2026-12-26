@@ -216,6 +216,10 @@ libanv_files = files(
   'anv_astc_emu.c',
   'anv_batch_chain.c',
   'anv_blorp.c',
+  'anv_bo_heap.c',
+  'anv_bo_heap.h',
+  'anv_bo_stats.c',
+  'anv_bo_stats.h',
   'anv_buffer.c',
   'anv_buffer_view.c',
   'anv_cmd_buffer.c',
@@ -263,8 +267,6 @@ libanv_files = files(
   'anv_shader.c',
   'anv_shader_compile.c',
   'anv_shader_heap.c',
-  'anv_slab_bo.c',
-  'anv_slab_bo.h',
   'anv_sparse.c',
   'anv_util.c',
   'anv_utrace.c',
@@ -428,12 +430,12 @@ if with_tests
   )
 
   test(
-    'anv_slab_bo_test',
+    'anv_bo_heap_test',
     executable(
-      'anv_slab_bo_test',
+      'anv_bo_heap_test',
       [
-        'tests/anv_slab_bo_test.c',
-        'tests/anv_slab_bo_test.cpp',
+        'tests/anv_bo_heap_test.c',
+        'tests/anv_bo_heap_test.cpp',
         anv_entrypoints[0]
       ],
       c_args : [ sse2_args ],

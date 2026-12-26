@@ -28,11 +28,13 @@
 #include <sys/mman.h>
 
 #include "anv_private.h"
-#include "anv_slab_bo.h"
+#include "anv_bo_heap.h"
+#include "anv_bo_stats.h"
 
 #include "common/intel_aux_map.h"
 #include "util/anon_file.h"
 #include "util/futex.h"
+#include "util/perf/cpu_trace.h"
 #include "util/os_mman.h"
 
 #ifdef HAVE_VALGRIND
@@ -536,6 +538,8 @@ static uint32_t
 anv_block_pool_grow(struct anv_block_pool *pool, struct anv_block_state *state,
                     uint32_t contiguous_size)
 {
+   MESA_TRACE_FUNC();
+
    VkResult result = VK_SUCCESS;
 
    simple_mtx_lock(&pool->device->mutex);
@@ -1666,6 +1670,8 @@ anv_device_alloc_bo(struct anv_device *device,
                     uint64_t explicit_address,
                     struct anv_bo **bo_out)
 {
+   MESA_TRACE_FUNC();
+
    /* ANV_BO_ALLOC_MAPPED are internal allocated bos that need mmap() but as
     * internally we don't do any cflush() we need to make sure those are also
     * ANV_BO_ALLOC_HOST_COHERENT.
@@ -1676,7 +1682,7 @@ anv_device_alloc_bo(struct anv_device *device,
    const enum anv_bo_alloc_flags not_allowed_promotion = ANV_BO_ALLOC_SCANOUT |
                                                          ANV_BO_ALLOC_EXTERNAL |
                                                          ANV_BO_ALLOC_PROTECTED |
-                                                         ANV_BO_ALLOC_SLAB_PARENT;
+                                                         ANV_BO_ALLOC_HEAP;
    if (device->info->has_llc && ((alloc_flags & not_allowed_promotion) == 0))
       alloc_flags |= ANV_BO_ALLOC_HOST_COHERENT;
 
@@ -1692,7 +1698,7 @@ anv_device_alloc_bo(struct anv_device *device,
 
    uint32_t alignment = anv_bo_vma_calc_alignment_requirement(device, alloc_flags, size);
    /* calling in here to avoid the 4k size promotion */
-   *bo_out = anv_slab_bo_alloc(device, name, size, alignment, alloc_flags);
+   *bo_out = anv_bo_heap_alloc(device, name, size, alignment, alloc_flags);
    if (*bo_out) {
       if (alloc_flags & ANV_BO_ALLOC_AUX_CCS)
          (*bo_out)->ccs_offset = ccs_offset;
@@ -1769,7 +1775,7 @@ anv_device_alloc_bo(struct anv_device *device,
    };
 
    if ((alloc_flags & ANV_BO_ALLOC_MAPPED) &&
-       ((alloc_flags & ANV_BO_ALLOC_SLAB_PARENT) == 0)) {
+       ((alloc_flags & ANV_BO_ALLOC_HEAP) == 0)) {
       VkResult result = anv_device_map_bo(device, &new_bo, 0, size,
                                           NULL, &new_bo.map);
       if (unlikely(result != VK_SUCCESS)) {
@@ -1803,17 +1809,18 @@ anv_device_alloc_bo(struct anv_device *device,
    *bo_out = bo;
 
    ANV_RMV(bo_allocate, device, bo);
+   anv_bo_stats_bo_alloc(device, bo);
 
    return VK_SUCCESS;
 }
 
 static VkResult
-map_placed_addr_slab(struct anv_device *device,
-                     struct anv_bo *bo,
-                     uint64_t offset,
-                     size_t size,
-                     void *placed_addr,
-                     void **map_out)
+map_placed_addr_suballocated(struct anv_device *device,
+                             struct anv_bo *bo,
+                             uint64_t offset,
+                             size_t size,
+                             void *placed_addr,
+                             void **map_out)
 {
    int prime_handle = anv_gem_handle_to_fd(device, bo->gem_handle);
    VkResult result = VK_SUCCESS;
@@ -1823,7 +1830,7 @@ map_placed_addr_slab(struct anv_device *device,
                        "anv_gem_handle_to_fd() before mmap failed: %m");
    }
 
-   offset += (bo->offset - bo->slab_parent->offset);
+   offset += (bo->offset - bo->parent->offset);
    void *map = os_mmap(placed_addr,
                        size,
                        PROT_READ | PROT_WRITE,
@@ -1862,7 +1869,7 @@ anv_device_map_bo(struct anv_device *device,
    uint64_t offset_adjustment = 0;
    if (real != bo) {
       if (placed_addr)
-         return map_placed_addr_slab(device, bo, offset, size, placed_addr, map_out);
+         return map_placed_addr_suballocated(device, bo, offset, size, placed_addr, map_out);
 
       offset += (bo->offset - real->offset);
 
@@ -1904,12 +1911,12 @@ anv_device_unmap_bo(struct anv_device *device,
    struct anv_bo *real = anv_bo_get_real(bo);
    if (real != bo) {
       const uint64_t page_size = device->physical->page_size;
-      uint64_t slab_offset = bo->offset - real->offset;
+      uint64_t suballocated_offset = bo->offset - real->offset;
 
-      if (ROUND_DOWN_TO(slab_offset, page_size) != slab_offset) {
-         slab_offset -= ROUND_DOWN_TO(slab_offset, page_size);
-         map -= slab_offset;
-         map_size += slab_offset;
+      if (ROUND_DOWN_TO(suballocated_offset, page_size) != suballocated_offset) {
+         suballocated_offset -= ROUND_DOWN_TO(suballocated_offset, page_size);
+         map -= suballocated_offset;
+         map_size += suballocated_offset;
       }
       assert(((uintptr_t)map & (page_size - 1)) == 0);
    }
@@ -2027,6 +2034,7 @@ anv_device_import_bo_from_host_ptr(struct anv_device *device,
       *bo = new_bo;
 
       ANV_RMV(bo_allocate, device, bo);
+      anv_bo_stats_bo_alloc(device, bo);
    }
 
    simple_mtx_unlock(&cache->mutex);
@@ -2118,6 +2126,7 @@ anv_device_import_bo(struct anv_device *device,
       *bo = new_bo;
 
       ANV_RMV(bo_allocate, device, bo);
+      anv_bo_stats_bo_alloc(device, bo);
    }
 
    bo->flags = bo_flags;
@@ -2171,7 +2180,7 @@ anv_device_set_bo_tiling(struct anv_device *device,
                          uint32_t row_pitch_B,
                          enum isl_tiling tiling)
 {
-   assert(bo->slab_parent == NULL);
+   assert(bo->parent == NULL);
    int ret = anv_gem_set_tiling(device, bo->gem_handle, row_pitch_B,
                                 isl_tiling_to_i915_tiling(tiling));
    if (ret) {
@@ -2186,6 +2195,8 @@ void
 anv_device_release_bo(struct anv_device *device,
                       struct anv_bo *bo)
 {
+   MESA_TRACE_FUNC();
+
    struct anv_bo_cache *cache = &device->bo_cache;
    const bool bo_is_xe_userptr = device->info->kmd_type == INTEL_KMD_TYPE_XE &&
                                  bo->from_host_ptr;
@@ -2197,9 +2208,10 @@ anv_device_release_bo(struct anv_device *device,
    if (p_atomic_dec_not_one(&bo->refcount))
       return;
 
-   if (bo->slab_parent) {
-      if (p_atomic_dec_zero(&bo->refcount))
-         anv_slab_bo_free(device, bo);
+   if (bo->parent) {
+      if (p_atomic_dec_zero(&bo->refcount)) {
+         anv_bo_heap_free(device, bo);
+      }
       return;
    }
 
@@ -2221,6 +2233,7 @@ anv_device_release_bo(struct anv_device *device,
           anv_device_lookup_bo(device, bo->gem_handle) == bo);
 
    ANV_RMV(bo_destroy, device, bo);
+   anv_bo_stats_bo_free(device, bo);
 
    /* Memset the BO just in case.  The refcount being zero should be enough to
     * prevent someone from assuming the data is valid but it's safer to just
@@ -2244,4 +2257,87 @@ anv_device_release_bo(struct anv_device *device,
     * again between mutex unlock and closing the GEM handle.
     */
    simple_mtx_unlock(&cache->mutex);
+}
+
+enum anv_bo_heap
+anv_bo_alloc_flags_to_bo_heap(struct anv_device *device,
+                              enum anv_bo_alloc_flags alloc_flags)
+{
+   enum anv_bo_alloc_flags not_supported = ANV_BO_ALLOC_32BIT_ADDRESS |
+                                           ANV_BO_ALLOC_EXTERNAL |
+                                           ANV_BO_ALLOC_CAPTURE |
+                                           ANV_BO_ALLOC_FIXED_ADDRESS |
+                                           ANV_BO_ALLOC_CAPTURE_REPLAY |
+                                           ANV_BO_ALLOC_DESCRIPTOR_POOL |
+                                           ANV_BO_ALLOC_SCANOUT |
+                                           ANV_BO_ALLOC_PROTECTED |
+                                           ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL |
+                                           ANV_BO_ALLOC_IMPORTED |
+                                           ANV_BO_ALLOC_HEAP;
+
+   if (device->info->kmd_type == INTEL_KMD_TYPE_I915) {
+      not_supported |= (ANV_BO_ALLOC_IMPLICIT_SYNC |
+                        ANV_BO_ALLOC_IMPLICIT_WRITE);
+   }
+
+   if (alloc_flags == ANV_BO_ALLOC_BATCH_BUFFER_FLAGS ||
+       alloc_flags == ANV_BO_ALLOC_BATCH_BUFFER_INTERNAL_FLAGS)
+      return ANV_BO_HEAP_CACHED_COHERENT_CAPTURE;
+
+   if (alloc_flags == ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL_FLAGS)
+      return ANV_BO_HEAP_DYNAMIC_VISIBLE_POOL;
+
+   if (alloc_flags == ANV_BO_ALLOC_DESCRIPTOR_POOL_FLAGS)
+      return ANV_BO_HEAP_DESCRIPTOR_POOL;
+
+   if (alloc_flags & not_supported)
+      return ANV_BO_HEAP_NOT_SUPPORTED;
+
+   if (alloc_flags & ANV_BO_ALLOC_COMPRESSED)
+      return ANV_BO_HEAP_COMPRESSED;
+
+   if (anv_physical_device_has_vram(device->physical)) {
+      if (alloc_flags & ANV_BO_ALLOC_NO_LOCAL_MEM)
+         return ANV_BO_HEAP_SMEM_CACHED_COHERENT;
+      if (alloc_flags & (ANV_BO_ALLOC_MAPPED | ANV_BO_ALLOC_LOCAL_MEM_CPU_VISIBLE))
+         return ANV_BO_HEAP_LMEM_SMEM;
+      return ANV_BO_HEAP_LMEM_ONLY;
+   }
+
+   if ((alloc_flags & ANV_BO_ALLOC_HOST_CACHED_COHERENT) == ANV_BO_ALLOC_HOST_CACHED_COHERENT)
+      return ANV_BO_HEAP_SMEM_CACHED_COHERENT;
+   if (alloc_flags & ANV_BO_ALLOC_HOST_CACHED)
+      return ANV_BO_HEAP_SMEM_CACHED_INCOHERENT;
+   return ANV_BO_HEAP_SMEM_COHERENT;
+}
+
+enum anv_bo_alloc_flags
+anv_bo_heap_to_alloc_flags(enum anv_bo_heap heap)
+{
+   switch (heap) {
+   case ANV_BO_HEAP_SMEM_CACHED_COHERENT:
+      return ANV_BO_ALLOC_HOST_CACHED_COHERENT |
+             ANV_BO_ALLOC_NO_LOCAL_MEM;
+   case ANV_BO_HEAP_SMEM_CACHED_INCOHERENT:
+      return ANV_BO_ALLOC_HOST_CACHED |
+             ANV_BO_ALLOC_NO_LOCAL_MEM;
+   case ANV_BO_HEAP_SMEM_COHERENT:
+      return ANV_BO_ALLOC_HOST_COHERENT |
+             ANV_BO_ALLOC_NO_LOCAL_MEM;
+   case ANV_BO_HEAP_COMPRESSED:
+      return ANV_BO_ALLOC_COMPRESSED;
+   case ANV_BO_HEAP_LMEM_SMEM:
+      return ANV_BO_ALLOC_LOCAL_MEM_CPU_VISIBLE |
+             ANV_BO_ALLOC_HOST_COHERENT;
+   case ANV_BO_HEAP_LMEM_ONLY:
+      return 0;
+   case ANV_BO_HEAP_CACHED_COHERENT_CAPTURE:
+      return ANV_BO_ALLOC_BATCH_BUFFER_FLAGS;
+   case ANV_BO_HEAP_DYNAMIC_VISIBLE_POOL:
+      return ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL_FLAGS;
+   case ANV_BO_HEAP_DESCRIPTOR_POOL:
+      return ANV_BO_ALLOC_DESCRIPTOR_POOL_FLAGS;
+   default:
+      UNREACHABLE("Invalid BO heap");
+   }
 }
