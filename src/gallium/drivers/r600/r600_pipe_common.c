@@ -1087,7 +1087,7 @@ bool r600_common_screen_init(struct r600_common_screen *rscreen,
 
 	const struct nir_shader_compiler_options nir_options = {
 		.float_mul_add16 = nir_float_muladd_support_has_fmad | nir_float_muladd_support_fuse,
-		.float_mul_add32 = nir_float_muladd_support_has_fmad | nir_float_muladd_support_fuse,
+		.float_mul_add32 = nir_float_muladd_support_has_fmad | (rscreen->info.gfx_level >= EVERGREEN ? nir_float_muladd_support_fuse : 0),
 		.float_mul_add64 = fp64_emulation ? 0 : nir_float_muladd_support_has_ffma | nir_float_muladd_support_fuse,
 		.lower_flrp32 = true,
 		.lower_flrp64 = true,

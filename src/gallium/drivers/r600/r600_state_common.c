@@ -3034,13 +3034,19 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 		r600_mark_atom_dirty(rctx, &rctx->vgt_state.atom);
 	}
 
-	/* Workaround for hardware deadlock on certain R600 ASICs: write into a CB register. */
-	if (rctx->b.gfx_level == R600) {
-		rctx->b.flags |= R600_CONTEXT_PS_PARTIAL_FLUSH;
-		r600_mark_atom_dirty(rctx, &rctx->cb_misc_state.atom);
-	}
-
-	if (rctx->b.gfx_level >= EVERGREEN) {
+	if (rctx->b.gfx_level < EVERGREEN) {
+		/* Workaround for hardware deadlock on certain R600 ASICs: write into a CB register. */
+		if (rctx->b.gfx_level == R600) {
+			rctx->b.flags |= R600_CONTEXT_PS_PARTIAL_FLUSH;
+			r600_mark_atom_dirty(rctx, &rctx->cb_misc_state.atom);
+		}
+		if (rctx->gs_shader) {
+			if (rctx->b.r600_pre_eg_gs_draw_called)
+				rctx->b.flags |= R600_CONTEXT_PS_PARTIAL_FLUSH|R600_CONTEXT_INV_VERTEX_CACHE;
+			rctx->b.r600_pre_eg_gs_draw_called = true;
+		}
+		indirect_parameters.enabled = false;
+	} else {
 		multi_draw_loop = r600_draw_parameters(rctx,
 						       info,
 						       indirect,
@@ -3059,8 +3065,6 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 					      indirect,
 					      &indirect_parameters,
 					      &cs_space);
-	} else {
-		indirect_parameters.enabled = false;
 	}
 
 	/* Emit states. */
@@ -3891,6 +3895,9 @@ uint32_t r600_translate_texformat(struct pipe_screen *screen,
 				goto out_word4;
 			case 2:
 				result = FMT_8_8;
+				if (rscreen->b.gfx_level < EVERGREEN &&
+				    format != PIPE_FORMAT_L8A8_SRGB)
+					is_srgb_valid = true;
 				goto out_word4;
 			case 4:
 				result = FMT_8_8_8_8;

@@ -214,6 +214,7 @@ int r600_pipe_shader_create(struct pipe_context *ctx,
 		} else {
 			r600_update_gs_state(ctx, shader);
 			r600_update_vs_state(ctx, shader->gs_copy_shader);
+			rctx->b.r600_pre_eg_gs_draw_called = false;
 		}
 		break;
 	case MESA_SHADER_VERTEX:
