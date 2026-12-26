@@ -143,6 +143,7 @@ struct d3d12_screen {
 #ifndef _GAMING_XBOX
    D3D12_FEATURE_DATA_D3D12_OPTIONS19 opts19;
    D3D12_FEATURE_DATA_FENCE_BARRIERS fence_barriers[D3D12_COMMAND_LIST_TYPE_VIDEO_ENCODE + 1];
+   D3D12_FEATURE_DATA_ASYNC_COMMANDS async_commands;
 #endif // !_GAMING_XBOX
 
    /* description */

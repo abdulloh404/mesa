@@ -2147,11 +2147,13 @@ d3d12_clear_depth_stencil(struct pipe_context *pctx,
 
 static enum pipe_format
 d3d12_get_clear_uint_format(struct d3d12_screen *screen,
-                            const struct pipe_resource *pres,
+                            const struct d3d12_resource *res,
                             DXGI_FORMAT res_dxgi_format)
 {
+   const struct pipe_resource *pres = &res->base.b;
    if (util_format_is_compressed(pres->format) ||
        util_format_is_yuv(pres->format) ||
+       util_format_is_yuv(res->overall_format) ||
        util_format_get_blockwidth(pres->format) != 1 ||
        util_format_get_blockheight(pres->format) != 1)
       return PIPE_FORMAT_NONE;
@@ -2165,6 +2167,7 @@ d3d12_get_clear_uint_format(struct d3d12_screen *screen,
       case 16:  return PIPE_FORMAT_R16_UINT;
       case 32:  return PIPE_FORMAT_R8G8B8A8_UINT;
       case 64:  return PIPE_FORMAT_R16G16B16A16_UINT;
+      case 96:  return PIPE_FORMAT_R32G32B32_UINT;
       case 128: return PIPE_FORMAT_R32G32B32A32_UINT;
       default:  return PIPE_FORMAT_NONE;
       }
@@ -2180,6 +2183,7 @@ d3d12_get_clear_uint_format(struct d3d12_screen *screen,
       PIPE_FORMAT_R32_UINT,
       PIPE_FORMAT_R16G16B16A16_UINT,
       PIPE_FORMAT_R32G32_UINT,
+      PIPE_FORMAT_R32G32B32_UINT,
       PIPE_FORMAT_R32G32B32A32_UINT,
    };
 
@@ -2194,6 +2198,148 @@ d3d12_get_clear_uint_format(struct d3d12_screen *screen,
 
    return PIPE_FORMAT_NONE;
 }
+
+#ifndef _GAMING_XBOX
+static bool
+d3d12_clear_texture_subresources(struct d3d12_context *ctx,
+                                 struct d3d12_resource *res,
+                                 ID3D12Resource *d3d12_res,
+                                 const D3D12_RESOURCE_DESC &res_desc,
+                                 unsigned level,
+                                 const struct pipe_box *box,
+                                 const void *data)
+{
+   struct d3d12_screen *screen = d3d12_screen(ctx->base.screen);
+   const struct pipe_resource *pres = &res->base.b;
+
+   if (screen->async_commands.Impl == D3D12_ASYNC_COMMANDS_IMPL_NOT_SUPPORTED ||
+       !screen->opts12.EnhancedBarriersSupported ||
+       !ctx->cmdlist12)
+      return false;
+
+   assert(res_desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER);
+
+   /* Workaround for a D3D12 runtime bug (observed on Agility SDK async commands
+    * fallback) where MSAA textures are cleared through legacy float RTVs,
+    * rounding integer clear values above 2^24.
+    */
+   if (pres->nr_samples > 1 &&
+       screen->async_commands.Impl != D3D12_ASYNC_COMMANDS_IMPL_NATIVE)
+      return false;
+
+   unsigned mip_w = u_minify(pres->width0, level);
+   unsigned mip_h = u_minify(pres->height0, level);
+   unsigned mip_d = pres->target == PIPE_TEXTURE_3D ?
+                    u_minify(pres->depth0, level) : 1;
+
+   DXGI_FORMAT clear_format = DXGI_FORMAT_UNKNOWN;
+   D3D12_CLEAR_DATA clear_value = {};
+
+   if (util_format_is_compressed(pres->format)) {
+      unsigned bw = util_format_get_blockwidth(pres->format);
+      unsigned bh = util_format_get_blockheight(pres->format);
+      if (((unsigned)box->x % bw) != 0 || ((unsigned)box->y % bh) != 0 ||
+          (((unsigned)box->width % bw) != 0 && (box->x != 0 || (unsigned)box->width != mip_w)) ||
+          (((unsigned)box->height % bh) != 0 && (box->y != 0 || (unsigned)box->height != mip_h)))
+         return false;
+
+      clear_format = d3d12_get_format(pres->format);
+      assert(clear_format != DXGI_FORMAT_UNKNOWN);
+
+      if (clear_format != res_desc.Format &&
+          d3d12_get_typeless_format(pres->format) != res_desc.Format)
+         return false;
+
+      unsigned blocksize = util_format_get_blocksize(pres->format);
+      assert(blocksize <= sizeof(clear_value.Bytes));
+      memcpy(clear_value.Bytes, data, blocksize);
+   } else {
+      enum pipe_format uint_format =
+         d3d12_get_clear_uint_format(screen, res, res_desc.Format);
+      if (uint_format == PIPE_FORMAT_NONE)
+         return false;
+
+      clear_format = d3d12_get_format(uint_format);
+      assert(clear_format != DXGI_FORMAT_UNKNOWN);
+
+      util_format_unpack_rgba(uint_format, clear_value.Uints, data, 1);
+   }
+
+   bool full_subresource =
+      box->x == 0 && box->y == 0 &&
+      (unsigned)box->width == mip_w &&
+      (unsigned)box->height == mip_h &&
+      (pres->target != PIPE_TEXTURE_3D ||
+       (box->z == 0 && (unsigned)box->depth == mip_d));
+
+   D3D12_BOX region = {
+      (UINT)box->x,
+      (UINT)box->y,
+      pres->target == PIPE_TEXTURE_3D ? (UINT)box->z : 0u,
+      (UINT)(box->x + box->width),
+      (UINT)(box->y + box->height),
+      pres->target == PIPE_TEXTURE_3D ? (UINT)(box->z + box->depth) : 1u,
+   };
+
+   unsigned num_layers = pres->target == PIPE_TEXTURE_3D ? 1 : (unsigned)box->depth;
+   unsigned first_layer = pres->target == PIPE_TEXTURE_3D ? 0 : (unsigned)box->z;
+   unsigned mip_levels = res_desc.MipLevels;
+   unsigned array_size = pres->target == PIPE_TEXTURE_3D ? 1u : res_desc.DepthOrArraySize;
+   unsigned plane_stride = mip_levels * array_size;
+
+   D3D12_CLEAR_TEXTURE_DESC stack_descs[16];
+   D3D12_CLEAR_TEXTURE_DESC *clear_descs = stack_descs;
+   if (num_layers > ARRAY_SIZE(stack_descs)) {
+      clear_descs = static_cast<D3D12_CLEAR_TEXTURE_DESC *>(
+         CALLOC(num_layers, sizeof(D3D12_CLEAR_TEXTURE_DESC)));
+      if (!clear_descs)
+         return false;
+   }
+
+   for (unsigned l = 0; l < num_layers; ++l) {
+      clear_descs[l].pTexture = d3d12_res;
+      clear_descs[l].SubresourceIndex =
+         level + (first_layer + l) * mip_levels + res->plane_slice * plane_stride;
+      clear_descs[l].ClearValue = clear_value;
+      clear_descs[l].Format = clear_format;
+      clear_descs[l].pRegion = full_subresource ? nullptr : &region;
+   }
+
+   if (ctx->current_predication)
+      ctx->cmdlist->SetPredication(nullptr, 0, D3D12_PREDICATION_OP_EQUAL_ZERO);
+
+   struct d3d12_batch *batch = d3d12_current_batch(ctx);
+   d3d12_batch_reference_resource(batch, res, true);
+   d3d12_transition_resource_state(ctx, res,
+                                   D3D12_RESOURCE_STATE_COPY_DEST,
+                                   D3D12_TRANSITION_FLAG_INVALIDATE_BINDINGS);
+   d3d12_apply_resource_states(ctx, false);
+
+   D3D12_GLOBAL_BARRIER global_barrier = {};
+   global_barrier.SyncBefore = D3D12_BARRIER_SYNC_COPY;
+   global_barrier.SyncAfter = D3D12_BARRIER_SYNC_COPY;
+   global_barrier.AccessBefore = D3D12_BARRIER_ACCESS_COPY_DEST;
+   global_barrier.AccessAfter = D3D12_BARRIER_ACCESS_COPY_DEST;
+
+   D3D12_BARRIER_GROUP barrier_group = {};
+   barrier_group.Type = D3D12_BARRIER_TYPE_GLOBAL;
+   barrier_group.NumBarriers = 1;
+   barrier_group.pGlobalBarriers = &global_barrier;
+
+   ctx->cmdlist12->Barrier(1, &barrier_group);
+   ctx->cmdlist12->ClearTextureSubresources(num_layers, clear_descs);
+   ctx->has_commands = true;
+   ctx->cmdlist12->Barrier(1, &barrier_group);
+
+   if (ctx->current_predication)
+      d3d12_enable_predication(ctx);
+
+   if (clear_descs != stack_descs)
+      FREE(clear_descs);
+
+   return true;
+}
+#endif
 
 static void
 d3d12_clear_texture(struct pipe_context *pctx,
@@ -2216,9 +2362,14 @@ d3d12_clear_texture(struct pipe_context *pctx,
 
    if (d3d12_res) {
       D3D12_RESOURCE_DESC res_desc = GetDesc(d3d12_res);
+#ifndef _GAMING_XBOX
+      if (d3d12_clear_texture_subresources(d3d12_context(pctx), res, d3d12_res,
+                                           res_desc, level, box, data))
+         return;
+#endif
       if (res_desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) {
          enum pipe_format uint_format =
-            d3d12_get_clear_uint_format(screen, pres, res_desc.Format);
+            d3d12_get_clear_uint_format(screen, res, res_desc.Format);
 
          if (uint_format != PIPE_FORMAT_NONE &&
              pctx->screen->is_format_supported(pctx->screen, uint_format,

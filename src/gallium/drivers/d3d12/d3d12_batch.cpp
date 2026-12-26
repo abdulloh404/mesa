@@ -275,6 +275,11 @@ d3d12_start_batch(struct d3d12_context *ctx, struct d3d12_batch *batch)
       if (FAILED(ctx->cmdlist->QueryInterface(IID_PPV_ARGS(&ctx->cmdlist8)))) {
          ctx->cmdlist8 = nullptr;
       }
+#ifndef _GAMING_XBOX
+      if (FAILED(ctx->cmdlist->QueryInterface(IID_PPV_ARGS(&ctx->cmdlist12)))) {
+         ctx->cmdlist12 = nullptr;
+      }
+#endif
    }
 
    batch->submit_id = ++ctx->submit_id;

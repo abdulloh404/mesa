@@ -185,6 +185,9 @@ struct d3d12_context {
    ID3D12GraphicsCommandList *cmdlist;
    ID3D12GraphicsCommandList2 *cmdlist2;
    ID3D12GraphicsCommandList8 *cmdlist8;
+#ifndef _GAMING_XBOX
+   ID3D12GraphicsCommandList12 *cmdlist12;
+#endif
    ID3D12GraphicsCommandList *state_fixup_cmdlist;
    struct hash_table_u64 *bo_state_table;
    struct set *local_state_bos;

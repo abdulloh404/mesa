@@ -1926,6 +1926,11 @@ d3d12_init_screen(struct d3d12_screen *screen, IUnknown *adapter)
          caps.SupportFlags = D3D12_FENCE_BARRIERS_SUPPORT_FLAG_NONE;
       }
    }
+   screen->async_commands = {};
+   if (FAILED(screen->dev->CheckFeatureSupport(D3D12_FEATURE_ASYNC_COMMANDS,
+                                               &screen->async_commands,
+                                               sizeof(screen->async_commands))))
+      screen->async_commands = {};
 #endif // !_GAMING_XBOX
 
    screen->architecture.NodeIndex = 0;
