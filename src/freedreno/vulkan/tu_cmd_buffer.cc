@@ -1842,9 +1842,6 @@ tu6_emit_tile_select(struct tu_cmd_buffer *cmd,
    if (fdm_offsets && (tile->pos.x == 0 || tile->pos.y == 0))
       disable_lrz = true;
 
-   if (CHIP >= A8XX && fdm_offsets)
-      disable_lrz = true;
-
    /* When using custom resolve we need to re-emit these regs as they are
     * overwritten when switching to sysmem.
     */
@@ -1993,16 +1990,8 @@ tu6_emit_tile_select(struct tu_cmd_buffer *cmd,
                   continue;
                }
 
-               if (CHIP >= A8XX) {
-                  frag_offsets[i] =
-                     tu_fdm_per_bin_offset(tile->frag_areas[view], bins[view],
-                                           (VkOffset2D) {
-                                              static_cast<int32_t>(x1),
-                                              static_cast<int32_t>(y1) });
-               } else {
-                  frag_offsets[i].x = x1 - x1 / tile->frag_areas[view].width;
-                  frag_offsets[i].y = y1 - y1 / tile->frag_areas[view].height;
-               }
+               frag_offsets[i].x = x1 - x1 / tile->frag_areas[view].width;
+               frag_offsets[i].y = y1 - y1 / tile->frag_areas[view].height;
             }
          }
 

@@ -289,25 +289,28 @@ Hardware bin scaling on a8xx
 ----------------------------
 
 On a8xx the hardware bin scaling also scales the viewport and scissor, so
-they are not patched when rendering. Rendering space is related to
-framebuffer space by :math:`x'' = x * s + o'`, and the per-bin offset
-:math:`o'` programmed in ``GRAS_BIN_FOVEAT_XY_OFFSET`` is the whole
-offset :math:`o' = b_{cs} - b_s * s`, which is the same transform
-``fdm_apply_fs_params()`` inverts for ``FragCoord``. Without FDM offset this
-is :math:`b_{cs} - b_{cs} * s` as above. With FDM offset, bins have to be
-shifted even when they are not scaled, so hardware bin scaling is enabled for
-every bin with :math:`s = 1` for unscaled bins.
+they are not scaled when rendering, but LRZ is still tested before the offset
+:math:`o'` in ``GRAS_BIN_FOVEAT_XY_OFFSET`` is applied. So LRZ space must be
+the same as on a7xx, and the viewport and scissor are only shifted by
+:math:`b_{cs} - b_s`, which is :math:`b_o` except in the first row or column,
+before the hardware scales them. :math:`o'` is then the same as on a7xx,
+:math:`o' = b_{cs} - b_{cs} * s`, and rendering space is related to
+framebuffer space by :math:`x'' = (x + b_{cs} - b_s) * s + b_{cs} - b_{cs} * s
+= (x - b_s) * s + b_{cs}`, which is the same transform as before and the one
+``fdm_apply_fs_params()`` inverts for ``FragCoord``. With FDM offset, bins
+have to be shifted even when they are not scaled, so hardware bin scaling is
+enabled for every bin with :math:`s = 1` for unscaled bins. LRZ is disabled
+for the first row and column as on a7xx.
 
 ``*_WINDOW_SCISSOR`` is applied in framebuffer space, before the hardware bin
 scaling. Without FDM offset it can be set to the framebuffer space bin
 :math:`b_{cs}` as usual, but with FDM offset the framebuffer space bin starts
 at :math:`b_s` which is per-view. So like on a7xx the window scissor is
 disabled, and the driver intersects the user-specified scissor with the
-framebuffer space bin of each view, which the hardware then transforms.
+framebuffer space bin of each view, which is then shifted and transformed by
+the hardware like the viewport.
 
 The hardware bin scaling is disabled when binning, so the FDM offset is still
 applied by shifting the viewport and scissor during the binning pass as
 described above. It is also disabled in custom resolve subpasses, where the
-viewport and scissor are patched in the same way as on a7xx. LRZ is disabled
-when FDM offset is used, because the relationship between LRZ space when
-binning and when rendering with :math:`o'` has not been established.
+viewport and scissor are patched in the same way as on a7xx.
