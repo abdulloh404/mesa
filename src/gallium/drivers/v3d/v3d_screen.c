@@ -323,7 +323,7 @@ v3d_init_screen_caps(struct v3d_screen *screen)
 
         caps->glsl_feature_level = 330;
 
-        caps->essl_feature_level = 310;
+        caps->essl_feature_level = 320;
 
         caps->glsl_feature_level_compatibility = 140;
 
