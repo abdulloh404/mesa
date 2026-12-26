@@ -212,6 +212,9 @@ struct pvr_device {
 struct pvr_device_memory {
    struct vk_device_memory vk;
    struct pvr_winsys_bo *bo;
+#ifdef VK_USE_PLATFORM_ANDROID_KHR
+   uint32_t ahb_stride;
+#endif
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(pvr_device_memory,
@@ -234,6 +237,11 @@ static inline void pvr_device_free_tile_buffer_state(struct pvr_device *device)
    for (uint32_t i = 0; i < device->tile_buffer_state.buffer_count; i++)
       pvr_bo_free(device, device->tile_buffer_state.buffers[i]);
 }
+
+VkResult pvr_device_memory_import_fd(struct pvr_device *device,
+                                     struct pvr_device_memory *mem,
+                                     int fd,
+                                     VkDeviceSize aligned_alloc_size);
 
 VkResult pvr_bind_memory(struct pvr_device *device,
                          struct pvr_device_memory *mem,

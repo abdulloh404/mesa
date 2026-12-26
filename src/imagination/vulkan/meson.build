@@ -59,6 +59,13 @@ pvr_files = files(
   'pvr_utrace.c',
 )
 
+if with_platform_android
+  if get_option('platform-sdk-version') < 26
+    error('The PowerVR Vulkan driver requires Android API level 26 or higher')
+  endif
+  pvr_files += files('pvr_android.c')
+endif
+
 pvr_includes = [
   include_directories('winsys'),
   libpowervr_pds_includes,
