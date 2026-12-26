@@ -18,6 +18,7 @@ struct panvk_device_memory {
    struct {
       uint64_t dev;
       void *host;
+      VkDeviceSize map_end;
    } addr;
 
    struct {
