@@ -147,7 +147,7 @@ simple_mtx_unlock(simple_mtx_t *mtx)
    assert(c != _SIMPLE_MTX_INVALID_VALUE);
 
    if (__builtin_expect(c != 1, 0)) {
-      mtx->val = 0;
+      p_atomic_set(&mtx->val, 0);
       futex_wake(&mtx->val, 1);
    }
    TS(__tsan_mutex_post_unlock(mtx, 0));
