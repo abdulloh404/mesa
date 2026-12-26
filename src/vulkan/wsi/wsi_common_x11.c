@@ -1838,7 +1838,8 @@ x11_present_to_x11_dri3(struct x11_swapchain *chain, uint32_t image_index,
        !wsi_device->x11.ignore_suboptimal)
       options |= XCB_PRESENT_OPTION_SUBOPTIMAL;
 
-   xshmfence_reset(image->shm_fence);
+   if (image->shm_fence)
+      xshmfence_reset(image->shm_fence);
 
    if (!chain->base.image_info.explicit_sync) {
       ++chain->sent_image_count;
@@ -2748,11 +2749,19 @@ out_fence:
       goto fail_shmfence_alloc;
 
    image->sync_fence = xcb_generate_id(chain->conn);
-   xcb_dri3_fence_from_fd(chain->conn,
-                          image->pixmap,
-                          image->sync_fence,
-                          false,
-                          fence_fd);
+   cookie = xcb_dri3_fence_from_fd_checked(chain->conn,
+                                           image->pixmap,
+                                           image->sync_fence,
+                                           false,
+                                           fence_fd);
+   error = xcb_request_check(chain->conn, cookie);
+   if (error != NULL) {
+      free(error);
+      xshmfence_unmap_shm(image->shm_fence);
+      image->shm_fence = NULL;
+      image->sync_fence = XCB_NONE;
+      return VK_SUCCESS;
+   }
 
    xshmfence_trigger(image->shm_fence);
    return VK_SUCCESS;
@@ -2781,9 +2790,12 @@ x11_image_finish(struct x11_swapchain *chain,
    xcb_void_cookie_t cookie;
    if (!chain->base.wsi->sw || chain->has_mit_shm) {
 #ifdef HAVE_X11_DRM
-      cookie = xcb_sync_destroy_fence(chain->conn, image->sync_fence);
-      xcb_discard_reply(chain->conn, cookie.sequence);
-      xshmfence_unmap_shm(image->shm_fence);
+      if (image->sync_fence != XCB_NONE) {
+         cookie = xcb_sync_destroy_fence(chain->conn, image->sync_fence);
+         xcb_discard_reply(chain->conn, cookie.sequence);
+      }
+      if (image->shm_fence)
+         xshmfence_unmap_shm(image->shm_fence);
 #endif
 
       cookie = xcb_free_pixmap(chain->conn, image->pixmap);
