@@ -23,7 +23,7 @@ pub struct EarthqaicComputeShader {
     operator_buf: JitBuffer,
     global_buffers: Vec<JitBuffer>,
     global_resources: Vec<*mut EarthqaicResource>,
-    constant_buffer: JitBuffer,
+    constant_buffer: Option<JitBuffer>,
     constant_resource: Vec<u8>,
     pub exe_name: String,
     alloc_base: u64,
@@ -123,6 +123,8 @@ pub unsafe extern "C" fn earthqaic_get_compute_state_info(
 ) {
     let _estate = data as *mut EarthqaicComputeShader;
     (*info).max_threads = 1;
+    (*info).preferred_simd_size = 1;
+    (*info).simd_sizes = 1;
 }
 
 pub unsafe extern "C" fn earthqaic_get_compute_state_subgroup_size(
@@ -222,26 +224,24 @@ pub unsafe extern "C" fn earthqaic_set_constant_buffer(
         return;
     }
 
-    if !cb.is_null() {
+    if !cb.is_null() && (*cb).buffer_size != 0 {
         let size = (*cb).buffer_size as usize;
         let ptr = (*cb).user_buffer.wrapping_add((*cb).buffer_offset as usize) as *const u8;
         let buf_addr = jitdev
             .alloc(size, 8)
             .expect("Could not allocate space for kernel!");
-        (*shader).constant_buffer = JitBuffer {
+        (*shader).constant_buffer = Some(JitBuffer {
             addr: buf_addr,
             size: size,
-        };
+        });
 
         let mut vec: Vec<u8> = Vec::new();
         for i in 0..size {
             vec.push(*(ptr.wrapping_add(i)));
         }
         (*shader).constant_resource = vec;
-    }
-    // Cleanup
-    else {
-        (*shader).constant_buffer = JitBuffer::default();
+    } else {
+        (*shader).constant_buffer = None;
         (*shader).constant_resource.clear();
     }
 }
@@ -256,7 +256,7 @@ pub unsafe extern "C" fn earthqaic_launch_grid(
     let Some(shader) = (*econtext).shader else {
         return;
     };
-    let shader = shader.as_ptr() as *const EarthqaicComputeShader;
+    let shader = shader.as_ptr();
     let nsp_count = get_earthqaic_screen!((*pctx).screen)
         .network
         .metadata
@@ -285,7 +285,20 @@ pub unsafe extern "C" fn earthqaic_launch_grid(
     // Serialized device buffers
     let mut entries: Vec<JitBuffer> = Vec::new();
 
-    // Write global buffers
+    let constant_buffer_count = if let Some(buffer) = (*shader).constant_buffer {
+        jitdev
+            .write_buffer(
+                buffer.addr,
+                &(*shader).constant_resource,
+                buffer.size as u64,
+            )
+            .expect("Could not write constant buffer");
+        entries.push(buffer);
+        1
+    } else {
+        0
+    };
+
     for i in 0..(*shader).global_buffers.len() {
         let prsc: *mut EarthqaicResource = (&((*shader).global_resources))[i];
         let buf: &JitBuffer = &(&(*shader).global_buffers)[i];
@@ -295,34 +308,7 @@ pub unsafe extern "C" fn earthqaic_launch_grid(
         entries.push(*buf);
     }
 
-    // Write constant buffer
-    jitdev
-        .write_buffer(
-            (*shader).constant_buffer.addr,
-            &(*shader).constant_resource,
-            (*shader).constant_buffer.size as u64,
-        )
-        .expect("Could not write constant buffer");
-    entries.push((*shader).constant_buffer);
-
-    // Allocate space for the work item ID (int)
-    // This will need to be updated each iteration
-    let wg_id_addr = jitdev
-        .alloc(4, 8)
-        .expect("Couldnt allocate space for work ID");
-    let wg_id_buf = JitBuffer {
-        addr: wg_id_addr,
-        size: 4,
-    };
-    entries.push(wg_id_buf);
-
     for i in 0..num_groups {
-        let wg_id_bytes = i.to_le_bytes().to_vec();
-        assert!(wg_id_bytes.len() == 4);
-        jitdev
-            .write_buffer(wg_id_addr, &wg_id_bytes, 4)
-            .expect("Could not write work group ID");
-
         if let Err(e) = jitdev.execute_operator(
             (*shader).operator_buf.addr,
             &entries,
@@ -330,6 +316,8 @@ pub unsafe extern "C" fn earthqaic_launch_grid(
             (*shader).exe_name.clone(),
             THREAD_BITMAP_PER_NSP,
             nsp_count,
+            i,
+            constant_buffer_count,
         ) {
             eqaic_eprintln!("launch_grid: execute_operator failed: {}", e);
             return;

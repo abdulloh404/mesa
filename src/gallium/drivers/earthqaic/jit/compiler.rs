@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::CString;
 use std::fs;
 use std::os::unix::io::FromRawFd;
 use std::process::Command;
@@ -11,17 +11,14 @@ use std::ptr;
 
 extern crate llvm_sys;
 use llvm_sys::analysis::{LLVMVerifierFailureAction, LLVMVerifyModule};
-use llvm_sys::core::*;
 use llvm_sys::prelude::*;
-use llvm_sys::target::*;
-use llvm_sys::target_machine::LLVMCodeGenFileType;
-use llvm_sys::target_machine::*;
+use llvm_sys::target_machine::{LLVMCodeGenFileType, LLVMTargetMachineEmitToFile};
 
 use crate::driver_dir;
 use crate::earthqaic_compute::EarthqaicComputeShader;
 use crate::earthqaic_ml::EarthqaicMLSubgraph;
 use crate::jit::error::JitError;
-use crate::jit::llvm::{LlvmContext, LlvmModule};
+use crate::jit::llvm::{llvm_error_message, LlvmContext, LlvmModule, LlvmTargetMachine};
 
 pub fn link_to_so(objs: &[&str], shared: &str) -> Result<(), JitError> {
     let mut cmd = Command::new("clang");
@@ -64,62 +61,17 @@ pub fn link_to_so(objs: &[&str], shared: &str) -> Result<(), JitError> {
     Ok(())
 }
 
-unsafe fn llvm_error_message(error: *mut c_char, fallback: &str) -> String {
-    if error.is_null() {
-        return fallback.to_string();
-    }
-
-    let message = unsafe { CStr::from_ptr(error) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { LLVMDisposeMessage(error) };
-    message
-}
-
-unsafe fn build_llvm_for_hexagon(module: LLVMModuleRef, obj_file: &str) -> Result<(), JitError> {
-    LLVMInitializeHexagonTarget();
-    LLVMInitializeHexagonTargetInfo();
-    LLVMInitializeHexagonTargetMC();
-    LLVMInitializeHexagonAsmPrinter();
-
+unsafe fn build_llvm_for_hexagon(
+    module: LLVMModuleRef,
+    target_machine: &LlvmTargetMachine,
+    obj_file: &str,
+) -> Result<(), JitError> {
     let mut error = std::ptr::null_mut();
 
-    let triple = CString::new("hexagon")
-        .map_err(|e| JitError::CompileError(format!("Invalid LLVM target triple: {e}")))?;
-    LLVMSetTarget(module, triple.as_ptr());
-
-    // Create target machine
-    let mut target = ptr::null_mut();
-    if LLVMGetTargetFromTriple(triple.as_ptr(), &mut target, &mut error) != 0 {
-        return Err(JitError::CompileError(unsafe {
-            llvm_error_message(error, "Failed to get Hexagon LLVM target")
-        }));
-    }
-
-    let isa = CString::new("hexagonv68")
-        .map_err(|e| JitError::CompileError(format!("Invalid LLVM ISA: {e}")))?;
-    let features = CString::new("+hvxv68,+hvx-ieee-fp")
-        .map_err(|e| JitError::CompileError(format!("Invalid LLVM feature set: {e}")))?;
-    let target_machine = LLVMCreateTargetMachine(
-        target,
-        triple.as_ptr(),
-        isa.as_ptr(),
-        features.as_ptr(),
-        LLVMCodeGenOptLevel::LLVMCodeGenLevelDefault,
-        LLVMRelocMode::LLVMRelocPIC,
-        LLVMCodeModel::LLVMCodeModelDefault,
-    );
-    if target_machine.is_null() {
-        return Err(JitError::CompileError(
-            "Failed to create Hexagon LLVM target machine".to_string(),
-        ));
-    }
-
-    // Emit assembly
-    let output_file = CString::new(obj_file)
-        .map_err(|e| JitError::CompileError(format!("Invalid object path: {e}")))?;
+    // Emit object
+    let output_file = CString::new(obj_file).expect("object output path contains a NUL byte");
     if LLVMTargetMachineEmitToFile(
-        target_machine,
+        target_machine.raw(),
         module,
         output_file.as_ptr() as *mut _,
         LLVMCodeGenFileType::LLVMObjectFile,
@@ -127,11 +79,9 @@ unsafe fn build_llvm_for_hexagon(module: LLVMModuleRef, obj_file: &str) -> Resul
     ) != 0
     {
         let message = llvm_error_message(error, "Failed to emit EarthQAIC object");
-        LLVMDisposeTargetMachine(target_machine);
         return Err(JitError::CompileError(message));
     }
 
-    LLVMDisposeTargetMachine(target_machine);
     Ok(())
 }
 
@@ -203,6 +153,7 @@ fn make_temp_file(suffix: &str) -> Result<TempFile, JitError> {
 impl LlvmModule<'_> {
     fn build_and_link(self, extra_objs: &[String]) -> Result<(Vec<u8>, String), JitError> {
         let module_ref = self.raw();
+        let target_machine = self.target_machine();
         let mut verify_error = ptr::null_mut();
         let verify = unsafe {
             LLVMVerifyModule(
@@ -220,7 +171,7 @@ impl LlvmModule<'_> {
             Ok(file) => file,
             Err(e) => return Err(e),
         };
-        unsafe { build_llvm_for_hexagon(module_ref, &o_file.path) }?;
+        unsafe { build_llvm_for_hexagon(module_ref, target_machine, &o_file.path) }?;
 
         let so_file = make_temp_file(".so")?;
         let exe_name = std::path::Path::new(&so_file.path)
@@ -247,13 +198,13 @@ impl LlvmModule<'_> {
 pub fn compile_subgraph(subgraph: &EarthqaicMLSubgraph) -> Result<(Vec<u8>, String), JitError> {
     let tfl_ops_file = format!("{}/tensor_ops.o", driver_dir());
     let hexagon_lib_file = format!("{}/libhexagon.a", driver_dir());
-    let context = LlvmContext::new();
+    let context = LlvmContext::new()?;
     let module = context.create_subgraph_module(subgraph);
     module.build_and_link(&[tfl_ops_file, hexagon_lib_file])
 }
 
 pub fn compile_nir(shader: &EarthqaicComputeShader) -> Result<(Vec<u8>, String), JitError> {
-    let context = LlvmContext::new();
+    let context = LlvmContext::new()?;
     let module = context.create_nir_module(shader);
     module.build_and_link(&[])
 }
