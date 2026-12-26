@@ -19,6 +19,10 @@
 #include "etnaviv_ml.h"
 #include "etnaviv_screen.h"
 
+#if DETECT_ARCH_AARCH64
+#include <arm_neon.h>
+#endif
+
 struct etna_ml_tensor *
 etna_ml_get_tensor(struct etna_ml_subgraph *subgraph, unsigned idx)
 {
@@ -484,6 +488,7 @@ lower_operations(struct etna_ml_subgraph *subgraph,
             list_addtail(&operation->link, etna_operations);
             break;
          }
+         case PIPE_ML_OPERATION_TYPE_QUANTIZE:
          case PIPE_ML_OPERATION_TYPE_RESHAPE: {
             add_bypass(poperation, input_tensors[0], operation, etna_operations);
             break;
@@ -659,6 +664,7 @@ count_tensors(const struct pipe_ml_operation *poperations,
       case PIPE_ML_OPERATION_TYPE_ABSOLUTE:
       case PIPE_ML_OPERATION_TYPE_LOGISTIC:
       case PIPE_ML_OPERATION_TYPE_TRANSPOSE:
+      case PIPE_ML_OPERATION_TYPE_QUANTIZE:
          break;
       default:
          UNREACHABLE("Unsupported ML operation type");
@@ -786,6 +792,21 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
       case PIPE_ML_OPERATION_TYPE_LOGISTIC:
          supported = true;
          break;
+      case PIPE_ML_OPERATION_TYPE_QUANTIZE: {
+         struct pipe_tensor *input_tensor = operation->input_tensors[0];
+         struct pipe_tensor *output_tensor = operation->output_tensors[0];
+         if (tensor_quantization_supported(input_tensor) &&
+             tensor_quantization_supported(output_tensor) &&
+             input_tensor->scale == output_tensor->scale) {
+	    if (!input_tensor->is_signed && output_tensor->is_signed &&
+	        input_tensor->zero_point - 128 == output_tensor->zero_point)
+               supported = true; /* u8 -> i8 */
+	    if (input_tensor->is_signed && !output_tensor->is_signed &&
+	        input_tensor->zero_point + 128 == output_tensor->zero_point)
+               supported = true; /* i8 -> u8 */
+         }
+         break;
+      }
       default:
          return false;
    }
@@ -962,9 +983,21 @@ etna_ml_subgraph_invoke(struct pipe_context *pctx, struct pipe_ml_subgraph *psub
          uint8_t *dst_map;
          dst_map = pipe_buffer_map_range(pctx, tensor->resource, tensor->offset, tensor->size, PIPE_MAP_WRITE, &dst_transfer);
          assert(dst_map);
+#if DETECT_ARCH_AARCH64
+         uint8x16_t const_128 = vdupq_n_u8(128);
+         for (unsigned k = 0; k < tensor->size; k += 16) {
+            uint8x16_t val = vld1q_u8(src + k);
+            uint8x16_t dst = vaddq_u8(val, const_128);
+            vst1q_u8(dst_map + k, dst);
+         }
+         for (unsigned k = tensor->size / 16 * 16; k < tensor->size; k++) {
+            dst_map[k] = src[k] + 128;
+         }
+#else
          for (unsigned k = 0; k < tensor->size; k++) {
             dst_map[k] = src[k] + 128;
          }
+#endif
          pipe_buffer_unmap(pctx, dst_transfer);
       } else {
          pctx->buffer_subdata(pctx, tensor->resource, PIPE_MAP_DIRECTLY,
@@ -1096,6 +1129,7 @@ etna_ml_subgraph_read_outputs(struct pipe_context *context, struct pipe_ml_subgr
 
    for (int i = 0; i < outputs_count; i++) {
       struct pipe_resource *res = etna_ml_get_resource(subgraph, output_idxs[i]);
+      unsigned size = etna_ml_get_size(subgraph, output_idxs[i]);
       if (is_signed[i]) {
          struct pipe_transfer *src_transfer;
          uint8_t *src_map;
@@ -1105,9 +1139,21 @@ etna_ml_subgraph_read_outputs(struct pipe_context *context, struct pipe_ml_subgr
                                                      PIPE_MAP_READ,
                                                      &src_transfer);
          assert(src_map);
-         for (unsigned k = 0; k < etna_ml_get_size(subgraph, output_idxs[i]); k++) {
+#if DETECT_ARCH_AARCH64
+         uint8x16_t const_128 = vdupq_n_u8(128);
+         for (unsigned k = 0; k < size; k += 16) {
+            uint8x16_t src = vld1q_u8(src_map + k);
+            uint8x16_t dst = vsubq_u8(src, const_128);
+            vst1q_u8(((uint8_t *)outputs[i]) + k, dst);
+         }
+         for (unsigned k = size / 16 * 16; k < size; k++) {
             ((uint8_t *)(outputs[i]))[k] = src_map[k] - 128;
          }
+#else
+         for (unsigned k = 0; k < size; k++) {
+            ((uint8_t *)(outputs[i]))[k] = src_map[k] - 128;
+         }
+#endif
          pipe_buffer_unmap(context, src_transfer);
       } else {
          pipe_buffer_read(context, res, 0, etna_ml_get_size(subgraph, output_idxs[i]), outputs[i]);
