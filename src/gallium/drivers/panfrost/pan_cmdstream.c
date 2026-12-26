@@ -1634,6 +1634,7 @@ panfrost_emit_const_buf(struct panfrost_batch *batch,
        * For now, use the straightforward correct implementation.
        */
       const void *mapped_ubo;
+      unsigned copy_size = 4;
       if (src.ubo == sysval_ubo) {
          mapped_ubo = sysvals;
       } else {
@@ -1643,14 +1644,25 @@ panfrost_emit_const_buf(struct panfrost_batch *batch,
          assert(!cb->buffer && cb->user_buffer &&
                 "only user buffers use this path");
 
+         if (src.offset >= cb->buffer_size) {
+            /* Out-of-bounds push constant access is undefined behavior. */
+            push_cpu[i] = 0;
+            continue;
+         }
+
+         copy_size = MIN2(copy_size, cb->buffer_size - src.offset);
          mapped_ubo = cb->user_buffer + cb->buffer_offset;
       }
 
       if (!mapped_ubo)
          return 0;
 
+      if (copy_size < 4) {
+         push_cpu[i] = 0;
+      }
+
       /* TODO: Is there any benefit to combining ranges */
-      memcpy(push_cpu + i, (uint8_t *)mapped_ubo + src.offset, 4);
+      memcpy(push_cpu + i, (uint8_t *)mapped_ubo + src.offset, copy_size);
    }
 
    /* Promoted immediates are copied directly */
