@@ -191,13 +191,12 @@ write_core_6(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, co
    unsigned input_channels = operation->addition ? 1 : operation->input_channels;
    unsigned output_channels = operation->addition ? 1 : operation->output_channels;
    unsigned cores_used = MIN2(output_channels, nn_core_count);
-   unsigned kernels_per_core = DIV_ROUND_UP(output_channels, cores_used);
    uint8_t *input = operation->weight_tensor;
    uint32_t *biases = (uint32_t *)operation->bias_tensor;
    unsigned out_values_per_channel = operation->output_width * operation->output_height;
    unsigned stride = MIN2(input_channels, 6);
    unsigned superblocks = etna_ml_calculate_tiling_v7(screen, operation, NULL, NULL);
-   uint8_t *weights_maps[DIV_ROUND_UP(kernels_per_core, superblocks)];
+   uint8_t *weights_maps[DIV_ROUND_UP(output_channels, cores_used * superblocks)];
    uint32_t *initial_ptr = map;
    bool do_write = initial_ptr != NULL;
    uint64_t buffer = 0;
@@ -214,22 +213,22 @@ write_core_6(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned core, co
    ML_DBG("%s core %d zrl_bits %d\n", __func__, core, zrl_bits);
 
    append_bits(zrl_bits, 8, &bits_in_buffer, &buffer, &map, do_write);
-   append_bits(kernels_per_core, 16, &bits_in_buffer, &buffer, &map, do_write);
+   append_bits(etna_ml_kernels_for_core(output_channels, core, cores_used), 16, &bits_in_buffer, &buffer, &map, do_write);
 
    for (unsigned superblock = 0; superblock < superblocks; superblock++) {
 
-      unsigned kernels_in_superblock = DIV_ROUND_UP(kernels_per_core, superblocks);
-      if (superblock == superblocks - 1)
-         kernels_in_superblock = kernels_per_core - kernels_in_superblock * (superblocks - 1);
+      unsigned first_channel;
+      unsigned kernels_in_superblock = etna_ml_core_superblock_range(output_channels, core, cores_used,
+                                                                     superblock, superblocks, &first_channel);
 
       for (unsigned kernel = 0; kernel < kernels_in_superblock; kernel++) {
-         unsigned out_channel = core * kernels_in_superblock + kernel + superblock * DIV_ROUND_UP(kernels_per_core, superblocks) * cores_used;
+         unsigned out_channel = first_channel + kernel;
          weights_maps[kernel] = input + out_channel * operation->weight_width * operation->weight_height * input_channels;
       }
 
       for (unsigned block = 0; block < DIV_ROUND_UP(input_channels, stride); block++) {
          for (unsigned kernel = 0; kernel < kernels_in_superblock; kernel++) {
-            unsigned out_channel = core * kernels_in_superblock + kernel + superblock * DIV_ROUND_UP(kernels_per_core, superblocks) * cores_used;
+            unsigned out_channel = first_channel + kernel;
 
             if (block == 0) {
                wb_stream_write(&wb_stream, weights_maps[kernel][0]);
@@ -271,7 +270,6 @@ write_core_interleaved(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigne
    unsigned input_channels = operation->addition ? 1 : operation->input_channels;
    unsigned output_channels = operation->addition ? 1 : operation->output_channels;
    unsigned cores_used = MIN2(output_channels, nn_core_count);
-   unsigned kernels_per_core = DIV_ROUND_UP(output_channels, cores_used);
    uint8_t *input = operation->weight_tensor;
    uint32_t *biases = (uint32_t *)operation->bias_tensor;
    unsigned out_values_per_channel = operation->output_width * operation->output_height;
@@ -293,17 +291,17 @@ write_core_interleaved(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigne
    ML_DBG("%s core %d zrl_bits %d map %p\n", __func__, core, zrl_bits, map);
 
    append_bits(zrl_bits, 8, &bits_in_buffer, &buffer, &map, do_write);
-   append_bits(kernels_per_core, 16, &bits_in_buffer, &buffer, &map, do_write);
+   append_bits(etna_ml_kernels_for_core(output_channels, core, cores_used), 16, &bits_in_buffer, &buffer, &map, do_write);
 
    for (unsigned superblock = 0; superblock < superblocks; superblock++) {
 
-      unsigned kernels_in_superblock = DIV_ROUND_UP(kernels_per_core, superblocks);
-      if (superblock == superblocks - 1)
-         kernels_in_superblock = kernels_per_core - kernels_in_superblock * (superblocks - 1);
+      unsigned first_channel;
+      unsigned kernels_in_superblock = etna_ml_core_superblock_range(output_channels, core, cores_used,
+                                                                     superblock, superblocks, &first_channel);
 
       for (unsigned z = 0; z < input_channels; z++) {
          for (unsigned kernel = 0; kernel < kernels_in_superblock; kernel++) {
-            unsigned out_channel = core * kernels_in_superblock + kernel + superblock * DIV_ROUND_UP(kernels_per_core, superblocks) * cores_used;
+            unsigned out_channel = first_channel + kernel;
 
             for (unsigned block = 0; block < DIV_ROUND_UP(operation->weight_width, 2); block++) {
                unsigned stride = operation->weight_height;
@@ -357,7 +355,6 @@ write_core_sequential(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned
    unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
    unsigned output_channels = operation->addition ? 1 : operation->output_channels;
    unsigned cores_used = MIN2(output_channels, nn_core_count);
-   unsigned kernels_per_core = DIV_ROUND_UP(output_channels, cores_used);
    uint8_t *input = operation->weight_tensor;
    uint32_t *biases = (uint32_t *)operation->bias_tensor;
    unsigned out_values_per_channel = operation->output_width * operation->output_height;
@@ -378,16 +375,16 @@ write_core_sequential(struct etna_ml_subgraph *subgraph, uint32_t *map, unsigned
    ML_DBG("%s core %d zrl_bits %d superblocks %d\n", __func__, core, zrl_bits, superblocks);
 
    append_bits(zrl_bits, 8, &bits_in_buffer, &buffer, &map, do_write);
-   append_bits(kernels_per_core, 16, &bits_in_buffer, &buffer, &map, do_write);
+   append_bits(etna_ml_kernels_for_core(output_channels, core, cores_used), 16, &bits_in_buffer, &buffer, &map, do_write);
 
    for (unsigned superblock = 0; superblock < superblocks; superblock++) {
 
-      unsigned kernels_in_superblock = DIV_ROUND_UP(kernels_per_core, superblocks);
-      if (superblock == superblocks - 1)
-         kernels_in_superblock = kernels_per_core - kernels_in_superblock * (superblocks - 1);
+      unsigned first_channel;
+      unsigned kernels_in_superblock = etna_ml_core_superblock_range(output_channels, core, cores_used,
+                                                                     superblock, superblocks, &first_channel);
 
       for (unsigned kernel = 0; kernel < kernels_in_superblock; kernel++) {
-         unsigned out_channel = core * kernels_in_superblock + kernel + superblock * DIV_ROUND_UP(kernels_per_core, superblocks) * cores_used;
+         unsigned out_channel = first_channel + kernel;
 
          uint8_t (*weights_map)[operation->weight_height] = (void*) input + out_channel * operation->weight_width * operation->weight_height;
 

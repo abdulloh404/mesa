@@ -982,6 +982,25 @@ etna_ml_calc_addition_sizes(unsigned *input_width, unsigned *input_height, unsig
    *output_channels = 1;
 }
 
+unsigned
+etna_ml_kernels_for_core(unsigned channels, unsigned core, unsigned cores_used)
+{
+   return channels / cores_used + (core < channels % cores_used);
+}
+
+unsigned
+etna_ml_core_superblock_range(unsigned output_channels, unsigned core, unsigned cores_used,
+                              unsigned superblock, unsigned superblocks, unsigned *first_channel)
+{
+   unsigned full = DIV_ROUND_UP(output_channels, cores_used * superblocks);
+   unsigned start = superblock * full * cores_used;
+   assert(start < output_channels);
+   unsigned channels = MIN2(output_channels - start, full * cores_used);
+
+   *first_channel = start + core * (channels / cores_used) + MIN2(core, channels % cores_used);
+   return etna_ml_kernels_for_core(channels, core, cores_used);
+}
+
 static unsigned
 etna_ml_calculate_tiling(struct etna_screen *screen, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out)
 {
