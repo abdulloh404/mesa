@@ -2024,8 +2024,7 @@ struct zink_context {
 
    struct pipe_device_reset_callback reset;
 
-   struct util_queue_fence unsync_fence; //unsigned during unsync recording (blocks flush ops)
-   struct util_queue_fence flush_fence; //unsigned during flush (blocks unsync ops)
+   simple_mtx_t unsync_lock; //app thread: serializes unsync recording against batch flush
 
    struct zink_fence *deferred_fence;
    struct zink_batch_state *last_batch_state; //the last command buffer submitted
