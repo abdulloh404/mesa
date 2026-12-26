@@ -8,6 +8,7 @@
 #include "v3dv_image.h"
 
 #include "util/box.h"
+#include "util/cache_ops.h"
 #include "vk_format.h"
 #include "vk_log.h"
 
@@ -24,11 +25,17 @@ texels_to_blocks(const struct v3dv_image *image, uint8_t plane,
    const VkFormat f = image->planes[plane].vk_format;
    const uint32_t bw = vk_format_get_blockwidth(f);
    const uint32_t bh = vk_format_get_blockheight(f);
+
+   /* V3D stores the four samples of a texel in a 2x2 block. The image layout
+    * counts samples for 4x MSAA and blocks for compressed formats, so convert
+    * the texel coordinates to those units.
+    */
+   uint32_t scale = image->vk.samples == VK_SAMPLE_COUNT_4_BIT ? 2 : 1;
    return (struct blk_rect) {
-      .x = off.x / bw,
-      .y = off.y / bh,
-      .w = DIV_ROUND_UP(ext.width, bw),
-      .h = DIV_ROUND_UP(ext.height, bh),
+      .x = off.x * scale / bw,
+      .y = off.y * scale / bh,
+      .w = DIV_ROUND_UP(ext.width * scale, bw),
+      .h = DIV_ROUND_UP(ext.height * scale, bh),
    };
 }
 
@@ -44,11 +51,108 @@ map_plane(struct v3dv_device *device, const struct v3dv_image *image,
    if (!mem || !mem->bo)
       return vk_error(device, VK_ERROR_MEMORY_MAP_FAILED);
 
-   if (!mem->bo->map && !v3dv_bo_map(device, mem->bo, mem->bo->size))
+   mtx_lock(&device->pdevice->mutex);
+   bool mapped = v3dv_bo_map_unsynchronized(device, mem->bo, mem->bo->size);
+   *base = mem->bo->map;
+   mtx_unlock(&device->pdevice->mutex);
+   if (!mapped)
       return vk_error(device, VK_ERROR_MEMORY_MAP_FAILED);
 
-   *base = mem->bo->map;
    return VK_SUCCESS;
+}
+
+static VkResult
+finish_image_sync(struct v3dv_device *device, enum v3dv_bo_sync_type type,
+                  VkResult result)
+{
+   if (util_has_cache_ops()) {
+      if (type == V3DV_BO_SYNC_CPU_CACHE_FLUSH)
+         util_post_flush_fence();
+      else
+         util_post_flush_inval_fence();
+      return result;
+   }
+
+   VkResult flush_result = v3dv_flush_bo_map_syncs(device);
+   return result == VK_SUCCESS ? flush_result : result;
+}
+
+/* An Arm fence covers only this thread's cache ops. Finish the range here. */
+static VkResult
+sync_image_range(struct v3dv_device *device, struct v3dv_bo *bo,
+                 uint8_t *base, uint64_t offset, uint64_t size,
+                 enum v3dv_bo_sync_type type)
+{
+   if (!(bo->flags & DRM_V3D_BO_WB_MMAP))
+      return VK_SUCCESS;
+
+   VkResult result = v3dv_queue_bo_map_sync(device, bo, offset,
+                                            base + offset, size, type);
+   return finish_image_sync(device, type, result);
+}
+
+/* Sync the ranges covering the copy rectangle.
+ *
+ * For raster images, row is the byte offset of the rectangle's top-left
+ * block.
+ *
+ *                 Start            End (exclusive)
+ *   First row     row              row + row_size
+ *   Second row    row + stride     row + stride + row_size
+ *
+ * For tiled images, sync each 64-byte utile that intersects the rectangle.
+ */
+static VkResult
+sync_image_blocks(struct v3dv_device *device, struct v3dv_bo *bo,
+                  uint8_t *base, uint64_t offset,
+                  const struct v3d_resource_slice *slice, uint32_t cpp,
+                  struct blk_rect rect, enum v3dv_bo_sync_type type)
+{
+   if (!(bo->flags & DRM_V3D_BO_WB_MMAP))
+      return VK_SUCCESS;
+
+   uint64_t row_size = (uint64_t)rect.w * cpp;
+   VkResult result = VK_SUCCESS;
+   if (slice->tiling == V3D_TILING_RASTER) {
+      uint64_t row = offset + (uint64_t)rect.y * slice->stride + rect.x * cpp;
+      if (row_size == slice->stride)
+         return sync_image_range(device, bo, base, row, row_size * rect.h, type);
+
+      for (uint32_t y = 0; y < rect.h; y++, row += slice->stride) {
+         result = v3dv_queue_bo_map_sync(device, bo, row, base + row,
+                                         row_size, type);
+         if (result != VK_SUCCESS)
+            break;
+      }
+   } else {
+      bool full_slice = rect.x == 0 && rect.y == 0 &&
+                        row_size == slice->stride &&
+                        rect.h == slice->padded_height;
+      if (full_slice)
+         return sync_image_range(device, bo, base, offset, slice->size, type);
+
+      /* A utile is a contiguous 64-byte block in all V3D tilings. */
+      uint32_t uw = v3d_utile_width(cpp);
+      uint32_t uh = v3d_utile_height(cpp);
+      uint32_t x0 = rect.x & ~(uw - 1);
+      uint32_t x1 = rect.x + rect.w;
+      uint32_t y0 = rect.y & ~(uh - 1);
+      uint32_t y1 = rect.y + rect.h;
+
+      for (uint32_t y = y0; y < y1 && result == VK_SUCCESS; y += uh) {
+         for (uint32_t x = x0; x < x1; x += uw) {
+            uint64_t utile = offset +
+               v3d_tiled_image_pixel_offset(slice->tiling, cpp,
+                                            slice->padded_height, x, y);
+            result = v3dv_queue_bo_map_sync(device, bo, utile,
+                                            base + utile, 64, type);
+            if (result != VK_SUCCESS)
+               break;
+         }
+      }
+   }
+
+   return finish_image_sync(device, type, result);
 }
 
 /* "Slices" are depth slices for 3D images and array layers otherwise. */
@@ -63,6 +167,58 @@ slice_range(const struct v3dv_image *image, const VkImageSubresourceLayers *sub,
    } else {
       *first = sub->baseArrayLayer;
       *count = vk_image_subresource_layer_count(&image->vk, sub);
+   }
+}
+
+/* V3D packs stencil in byte 0 and depth in bytes 1-3. The linear host
+ * layouts are S8 and X8_D24. Access only the selected aspect in the image.
+ */
+static void
+copy_packed_aspect(uint8_t *image, uint8_t *host, VkImageAspectFlags aspect,
+                   bool to_image)
+{
+   if (aspect == VK_IMAGE_ASPECT_STENCIL_BIT) {
+      if (to_image)
+         image[0] = host[0];
+      else
+         host[0] = image[0];
+   } else {
+      assert(aspect == VK_IMAGE_ASPECT_DEPTH_BIT);
+      if (to_image) {
+         memcpy(image + 1, host, 3);
+      } else {
+         memcpy(host, image + 1, 3);
+         host[3] = 0;
+      }
+   }
+}
+
+static void
+copy_packed_aspect_rect(uint8_t *image, uint8_t *host,
+                        const struct v3d_resource_slice *slice,
+                        struct blk_rect r, uint32_t host_row_stride,
+                        VkImageAspectFlags aspect, bool to_image)
+{
+   uint32_t host_cpp = aspect == VK_IMAGE_ASPECT_STENCIL_BIT ? 1 : 4;
+   bool raster = slice->tiling == V3D_TILING_RASTER;
+
+   for (uint32_t y = 0; y < r.h; y++) {
+      uint32_t image_y = r.y + y;
+      uint8_t *row = host + (size_t)y * host_row_stride;
+      for (uint32_t x = 0; x < r.w; x++) {
+         uint32_t image_x = r.x + x;
+         size_t offset;
+         if (raster) {
+            offset = (size_t)image_y * slice->stride + (size_t)image_x * 4;
+         } else {
+            offset = v3d_tiled_image_pixel_offset(slice->tiling, 4,
+                                                  slice->padded_height,
+                                                  image_x, image_y);
+         }
+
+         copy_packed_aspect(image + offset, row + x * host_cpp, aspect,
+                            to_image);
+      }
    }
 }
 
@@ -90,113 +246,48 @@ copy_blocks(struct v3dv_device *device, struct v3dv_image *image,
       .x = r.x, .y = r.y, .width = r.w, .height = r.h,
    };
 
-   /* aspect != 0: single-aspect copy of a D24S8 image. The host texel is
-    * 4 bytes (X8_D24) for depth and 1 byte (S8) for stencil, while the
-    * image texel is always 4 bytes, so we stage through a linear temp. */
-   const bool partial = aspect != 0;
-   const uint32_t host_cpp = aspect == VK_IMAGE_ASPECT_STENCIL_BIT ? 1 : 4;
-   const uint32_t tmp_stride = r.w * cpp;
-   uint8_t *tmp = NULL;
-
-   if (partial) {
-      tmp = vk_alloc(&device->vk.alloc, (size_t)tmp_stride * r.h, 8,
-                     VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
-      if (!tmp)
-         return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
-   }
-
+   struct v3dv_bo *bo = image->planes[plane].mem->bo;
    for (uint32_t i = 0; i < slice_count; i++) {
       /* v3dv_layer_offset() already includes planes[plane].mem_offset */
-      uint8_t *gpu = base + v3dv_layer_offset(image, level,
-                                              first_slice + i, plane);
+      uint64_t offset = v3dv_layer_offset(image, level,
+                                          first_slice + i, plane);
+      uint8_t *gpu = base + offset;
       uint8_t *cpu = (uint8_t *)host + i * host_slice_stride;
 
-      /* Linear side of the tiled/raster transfer. */
-      uint8_t *lin = partial ? tmp : cpu;
-      const uint32_t lin_stride = partial ? tmp_stride : host_row_stride;
+      result = sync_image_blocks(device, bo, base, offset, slice, cpp, r,
+                                 V3DV_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
+      if (result != VK_SUCCESS)
+         return result;
 
-      /* Image -> linear. For partial host->image copies this is still
-       * needed so the other aspect is preserved. */
-      if (!to_image || partial) {
-         if (slice->tiling == V3D_TILING_RASTER) {
-            for (uint32_t row = 0; row < r.h; row++) {
-               memcpy(lin + (size_t)row * lin_stride,
-                      gpu + (size_t)(r.y + row) * slice->stride +
-                      (size_t)r.x * cpp,
-                      (size_t)r.w * cpp);
-            }
-         } else {
-            v3d_load_tiled_image(lin, lin_stride, gpu, slice->stride,
-                                 slice->tiling, cpp, slice->padded_height,
-                                 &box);
-         }
-      }
-
-      /* Convert between the two texel layouts involved:
-       *
-       *  - tmp (staging, copied raw from the GPU) uses V3D's hardware
-       *    layout: stencil in bits 0-7, depth in bits 8-31.
-       *  - host (the app's memory) uses Vulkan's layout: depth in bits
-       *    0-23 and, for D24_UNORM_S8_UINT, stencil in bits 24-31.
-       *    Depth-aspect host texels are 4 bytes (X8_D24, top byte
-       *    unused) and stencil-aspect host texels are 1 byte (S8).
-       *
-       * Only the selected aspect is touched, so for host->image the other
-       * aspect (or the padding byte of X8_D24) is preserved from the
-       * texels we read back into tmp above.
-       */
-      if (partial) {
+      if (aspect) {
+         copy_packed_aspect_rect(gpu, cpu, slice, r, host_row_stride, aspect,
+                                 to_image);
+      } else if (slice->tiling == V3D_TILING_RASTER) {
          for (uint32_t row = 0; row < r.h; row++) {
-            uint8_t *t = tmp + (size_t)row * tmp_stride;
-            uint8_t *h = cpu + (size_t)row * host_row_stride;
-
-            for (uint32_t x = 0; x < r.w; x++) {
-               uint8_t *tx = t + (size_t)x * 4;
-               uint8_t *hx = h + (size_t)x * host_cpp;
-               uint32_t texel;
-               memcpy(&texel, tx, 4);
-
-               if (aspect == VK_IMAGE_ASPECT_DEPTH_BIT) {
-                  if (to_image) {
-                     uint32_t d;
-                     memcpy(&d, hx, 4);
-                     texel = (texel & 0x000000ffu) | ((d & 0x00ffffffu) << 8);
-                     memcpy(tx, &texel, 4);
-                  } else {
-                     uint32_t d = texel >> 8;
-                     memcpy(hx, &d, 4);
-                  }
-               } else {
-                  assert(aspect == VK_IMAGE_ASPECT_STENCIL_BIT);
-                  if (to_image) {
-                     texel = (texel & 0xffffff00u) | *hx;
-                     memcpy(tx, &texel, 4);
-                  } else {
-                     *hx = (uint8_t)(texel & 0xffu);
-                  }
-               }
-            }
+            uint8_t *gpu_row = gpu + (size_t)(r.y + row) * slice->stride +
+                              (size_t)r.x * cpp;
+            uint8_t *cpu_row = cpu + (size_t)row * host_row_stride;
+            if (to_image)
+               memcpy(gpu_row, cpu_row, (size_t)r.w * cpp);
+            else
+               memcpy(cpu_row, gpu_row, (size_t)r.w * cpp);
          }
+      } else if (to_image) {
+         v3d_store_tiled_image(gpu, slice->stride, cpu, host_row_stride,
+                               slice->tiling, cpp, slice->padded_height, &box);
+      } else {
+         v3d_load_tiled_image(cpu, host_row_stride, gpu, slice->stride,
+                              slice->tiling, cpp, slice->padded_height, &box);
       }
 
-      /* Linear -> image. */
       if (to_image) {
-         if (slice->tiling == V3D_TILING_RASTER) {
-            for (uint32_t row = 0; row < r.h; row++) {
-               memcpy(gpu + (size_t)(r.y + row) * slice->stride +
-                      (size_t)r.x * cpp,
-                      lin + (size_t)row * lin_stride,
-                      (size_t)r.w * cpp);
-            }
-         } else {
-            v3d_store_tiled_image(gpu, slice->stride, lin, lin_stride,
-                                  slice->tiling, cpp, slice->padded_height,
-                                  &box);
-         }
+         result = sync_image_blocks(device, bo, base, offset, slice, cpp, r,
+                                    V3DV_BO_SYNC_CPU_CACHE_FLUSH);
+         if (result != VK_SUCCESS)
+            return result;
       }
    }
 
-   vk_free(&device->vk.alloc, tmp);
    return VK_SUCCESS;
 }
 
@@ -245,14 +336,43 @@ memcpy_layers(struct v3dv_device *device, struct v3dv_image *image,
    assert(image->vk.image_type != VK_IMAGE_TYPE_3D ||
           (sub->baseArrayLayer == 0 && layers == 1));
 
+   struct v3dv_bo *bo = image->planes[plane].mem->bo;
    for (uint32_t i = 0; i < layers; i++) {
-      uint8_t *gpu = base + v3dv_layer_offset(image, sub->mipLevel,
-                                              sub->baseArrayLayer + i, plane);
+      uint64_t offset = v3dv_layer_offset(image, sub->mipLevel,
+                                          sub->baseArrayLayer + i, plane);
+      uint8_t *gpu = base + offset;
       uint8_t *cpu = (uint8_t *)host + i * size;
-      if (to_image)
+
+      result = sync_image_range(device, bo, base, offset, size,
+                                V3DV_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
+      if (result != VK_SUCCESS)
+         return result;
+
+      if (image->vk.format == VK_FORMAT_D24_UNORM_S8_UINT) {
+         /* Keep the swizzled addresses and copy only the selected bytes. */
+         bool stencil = sub->aspectMask == VK_IMAGE_ASPECT_STENCIL_BIT;
+         size_t start = stencil ? 0 : 1;
+         size_t bytes = stencil ? 1 : 3;
+         assert(stencil || sub->aspectMask == VK_IMAGE_ASPECT_DEPTH_BIT);
+         assert(size % 4 == 0);
+         for (size_t byte = start; byte < size; byte += 4) {
+            if (to_image)
+               memcpy(gpu + byte, cpu + byte, bytes);
+            else
+               memcpy(cpu + byte, gpu + byte, bytes);
+         }
+      } else if (to_image) {
          memcpy(gpu, cpu, size);
-      else
+      } else {
          memcpy(cpu, gpu, size);
+      }
+
+      if (to_image) {
+         result = sync_image_range(device, bo, base, offset, size,
+                                   V3DV_BO_SYNC_CPU_CACHE_FLUSH);
+         if (result != VK_SUCCESS)
+            return result;
+      }
    }
 
    return VK_SUCCESS;
@@ -415,13 +535,29 @@ v3dv_CopyImageToImage(VkDevice _device, const VkCopyImageToImageInfo *pInfo)
           * offset.z / extent.depth need no special handling.
           */
          for (uint32_t s = 0; s < n; s++) {
-            memcpy(dst_base + v3dv_layer_offset(dst, r->dstSubresource.mipLevel,
-                                                is_3d ? 0 : dst_first + s,
-                                                dst_plane),
-                   src_base + v3dv_layer_offset(src, r->srcSubresource.mipLevel,
-                                                is_3d ? 0 : src_first + s,
-                                                src_plane),
-                   size);
+            uint64_t src_offset =
+               v3dv_layer_offset(src, r->srcSubresource.mipLevel,
+                                 is_3d ? 0 : src_first + s, src_plane);
+            uint64_t dst_offset =
+               v3dv_layer_offset(dst, r->dstSubresource.mipLevel,
+                                 is_3d ? 0 : dst_first + s, dst_plane);
+            struct v3dv_bo *src_bo = src->planes[src_plane].mem->bo;
+            struct v3dv_bo *dst_bo = dst->planes[dst_plane].mem->bo;
+
+            res = sync_image_range(device, src_bo, src_base, src_offset, size,
+                                   V3DV_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
+            if (res == VK_SUCCESS)
+               res = sync_image_range(device, dst_bo, dst_base, dst_offset, size,
+                                      V3DV_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
+            if (res != VK_SUCCESS)
+               return res;
+
+            memcpy(dst_base + dst_offset, src_base + src_offset, size);
+
+            res = sync_image_range(device, dst_bo, dst_base, dst_offset, size,
+                                   V3DV_BO_SYNC_CPU_CACHE_FLUSH);
+            if (res != VK_SUCCESS)
+               return res;
          }
          continue;
       }

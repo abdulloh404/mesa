@@ -37,6 +37,7 @@
 #include "vk_sync_timeline.h"
 #include "common/v3d_device_info.h"
 #include "wsi_common.h"
+#include "util/simple_mtx.h"
 #include "util/sparse_array.h"
 #include "v3dv_drirc.h"
 
@@ -49,6 +50,11 @@ struct v3dv_job;
 struct v3d_compiler;
 struct v3d_perfcntrs;
 struct v3d_simulator_file;
+
+enum v3dv_memory_type {
+   V3DV_MEMORY_HOST_COHERENT,
+   V3DV_MEMORY_HOST_CACHED,
+};
 
 struct v3dv_physical_device {
    struct vk_physical_device vk;
@@ -92,6 +98,7 @@ struct v3dv_physical_device {
    struct v3d_perfcntrs *perfcntr;
 
    bool has_tfu_ccol;
+   bool has_wb_mmap;
 
 #if USE_V3D_SIMULATOR
    struct v3d_simulator_file *sim_file;
@@ -242,6 +249,11 @@ struct v3dv_device {
     * against concurrent access from multiple queues.
     */
    mtx_t queue_mutex;
+
+   struct {
+      struct util_dynarray array;
+      simple_mtx_t lock;
+   } pending_bo_syncs;
 
    /* The last active perfmon ID to prevent mixing of counter results when a
     * job is submitted with a different perfmon id.
@@ -403,6 +415,8 @@ struct v3dv_device_memory {
 
    struct v3dv_bo *bo;
    const VkMemoryType *type;
+   void *map;
+   VkDeviceSize map_end;
    bool is_for_wsi;
    bool is_for_device_address;
 };

@@ -467,7 +467,7 @@ v3dv_job_allocate_tile_state(struct v3dv_job *job)
    job->tile_alloc = v3dv_bo_alloc(job->device, tile_alloc_size,
                                    "tile_alloc", true,
                                    VK_OBJECT_TYPE_COMMAND_BUFFER,
-                                   job_get_cmd_buffer_vk_handle(job));
+                                   job_get_cmd_buffer_vk_handle(job), 0);
    if (!job->tile_alloc) {
       v3dv_flag_oom(NULL, job);
       return false;
@@ -477,7 +477,7 @@ v3dv_job_allocate_tile_state(struct v3dv_job *job)
 
    job->tile_state = v3dv_bo_alloc(job->device, tile_state_size, "TSDA", true,
                                    VK_OBJECT_TYPE_COMMAND_BUFFER,
-                                   job_get_cmd_buffer_vk_handle(job));
+                                   job_get_cmd_buffer_vk_handle(job), 0);
    if (!job->tile_state) {
       v3dv_flag_oom(NULL, job);
       return false;
@@ -3796,10 +3796,11 @@ handle_sample_from_linear_image(struct v3dv_cmd_buffer *cmd_buffer,
             v3dv_GetImageMemoryRequirements2(vk_device, &reqs_info, &reqs);
 
             VkDeviceMemory mem;
+            uint32_t memory_type_bits = reqs.memoryRequirements.memoryTypeBits;
             VkMemoryAllocateInfo alloc_info = {
                .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
                .allocationSize = reqs.memoryRequirements.size,
-               .memoryTypeIndex = 0,
+               .memoryTypeIndex = u_bit_scan(&memory_type_bits),
             };
             result = v3dv_AllocateMemory(vk_device, &alloc_info,
                                          &device->vk.alloc, &mem);
@@ -4473,7 +4474,7 @@ cmd_buffer_create_csd_job(struct v3dv_cmd_buffer *cmd_buffer,
                        cs_variant->prog_data.cs->shared_size * num_wgs,
                        "shared_vars", true,
                        VK_OBJECT_TYPE_COMMAND_BUFFER,
-                       vk_object_to_u64_handle(&cmd_buffer->vk.base));
+                       vk_object_to_u64_handle(&cmd_buffer->vk.base), 0);
       if (!job->csd.shared_memory) {
          v3dv_flag_oom(cmd_buffer, NULL);
          return job;

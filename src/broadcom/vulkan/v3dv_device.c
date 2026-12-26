@@ -49,6 +49,7 @@
 #include "git_sha1.h"
 
 #include "util/build_id.h"
+#include "util/cache_ops.h"
 #include "util/disk_cache.h"
 #include "v3dv_drirc.h"
 #include "util/os_file.h"
@@ -1601,6 +1602,8 @@ create_physical_device(struct v3dv_instance *instance,
 
    device->has_tfu_ccol = v3d_has_feature(device,
                                           DRM_V3D_PARAM_SUPPORTS_TFU_CCOL);
+   device->has_wb_mmap = v3d_has_feature(device,
+                                         DRM_V3D_PARAM_SUPPORTS_WB_MMAP);
 
    result = init_uuids(device);
    if (result != VK_SUCCESS)
@@ -1626,13 +1629,22 @@ create_physical_device(struct v3dv_instance *instance,
    mem->memoryHeaps[0].size = compute_heap_size(instance);
    mem->memoryHeaps[0].flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT;
 
-   /* This is the only combination required by the spec */
    mem->memoryTypeCount = 1;
-   mem->memoryTypes[0].propertyFlags =
+   mem->memoryTypes[V3DV_MEMORY_HOST_COHERENT].propertyFlags =
       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
       VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
       VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
-   mem->memoryTypes[0].heapIndex = 0;
+   mem->memoryTypes[V3DV_MEMORY_HOST_COHERENT].heapIndex = 0;
+
+   if (device->has_wb_mmap && !V3D_DBG(NO_WB_MMAP)) {
+      mem->memoryTypes[V3DV_MEMORY_HOST_CACHED].propertyFlags =
+         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+         VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+
+      mem->memoryTypes[V3DV_MEMORY_HOST_CACHED].heapIndex = 0;
+      mem->memoryTypeCount++;
+   }
 
    device->merge_jobs = !V3D_DBG(NO_MERGE_JOBS);
 
@@ -2254,7 +2266,7 @@ v3dv_CreateDevice(VkPhysicalDevice physicalDevice,
       device->null_bo =
          v3dv_bo_alloc(device, null_bo_size, "null texture data", true,
                        VK_OBJECT_TYPE_DEVICE,
-                       vk_object_to_u64_handle(&device->vk.base));
+                       vk_object_to_u64_handle(&device->vk.base), 0);
       if (!device->null_bo ||
           !v3dv_bo_map(device, device->null_bo,
                        device->null_bo->size)) {
@@ -2367,14 +2379,15 @@ v3dv_DestroyDevice(VkDevice _device,
 static VkResult
 device_alloc(struct v3dv_device *device,
              struct v3dv_device_memory *mem,
-             VkDeviceSize size)
+             VkDeviceSize size,
+             uint32_t flags)
 {
    /* Our kernel interface is 32-bit */
    assert(size <= UINT32_MAX);
 
    mem->bo = v3dv_bo_alloc(device, size, "device_alloc", false,
                            VK_OBJECT_TYPE_DEVICE_MEMORY,
-                           vk_object_to_u64_handle(&mem->vk.base));
+                           vk_object_to_u64_handle(&mem->vk.base), flags);
    if (!mem->bo)
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
@@ -2412,10 +2425,11 @@ device_free(struct v3dv_device *device, struct v3dv_device_memory *mem)
 }
 
 static void
-device_unmap(struct v3dv_device *device, struct v3dv_device_memory *mem)
+device_unmap(struct v3dv_device_memory *mem)
 {
-   assert(mem && mem->bo->map && mem->bo->map_size > 0);
-   v3dv_bo_unmap(device, mem->bo);
+   assert(mem && mem->map);
+   munmap(mem->map, mem->bo->size);
+   mem->map = NULL;
 }
 
 static VkResult
@@ -2423,25 +2437,10 @@ device_map(struct v3dv_device *device, struct v3dv_device_memory *mem)
 {
    assert(mem && mem->bo);
 
-   /* From the spec:
-    *
-    *   "After a successful call to vkMapMemory the memory object memory is
-    *   considered to be currently host mapped. It is an application error to
-    *   call vkMapMemory on a memory object that is already host mapped."
-    *
-    * We are not concerned with this ourselves (validation layers should
-    * catch these errors and warn users), however, the driver may internally
-    * map things (for example for debug CLIF dumps or some CPU-side operations)
-    * so by the time the user calls here the buffer might already been mapped
-    * internally by the driver.
-    */
-   if (mem->bo->map) {
-      assert(mem->bo->map_size == mem->bo->size);
-      return VK_SUCCESS;
-   }
-
-   bool ok = v3dv_bo_map(device, mem->bo, mem->bo->size);
-   if (!ok)
+   /* The application synchronizes access to the mapped range. */
+   assert(!mem->map);
+   mem->map = v3dv_bo_mmap(device, mem->bo, mem->bo->size);
+   if (!mem->map)
       return VK_ERROR_MEMORY_MAP_FAILED;
 
    return VK_SUCCESS;
@@ -2467,9 +2466,10 @@ device_import_bo(struct v3dv_device *device,
 
    int ret;
    uint32_t handle;
+   mtx_lock(&device->pdevice->mutex);
    ret = drmPrimeFDToHandle(render_fd, fd, &handle);
    if (ret)
-      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+      goto fail;
 
 #if USE_V3D_SIMULATOR
    /* A handle we haven't imported yet may come from another DRM file, so
@@ -2484,13 +2484,14 @@ device_import_bo(struct v3dv_device *device,
    };
    ret = v3d_ioctl(render_fd, DRM_IOCTL_V3D_GET_BO_OFFSET, &get_offset);
    if (ret)
-      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+      goto fail;
    assert(get_offset.offset != 0);
 
    *bo = v3dv_device_lookup_bo(device, handle);
    assert(*bo);
 
    v3dv_bo_init_import(*bo, handle, size, get_offset.offset, obj_type, obj_handle, false);
+   mtx_unlock(&device->pdevice->mutex);
 
    vk_device_memory_report_emit(&device->vk, VK_SUCCESS,
                                 true, /* is_alloc */
@@ -2499,6 +2500,10 @@ device_import_bo(struct v3dv_device *device,
                                 obj_type, obj_handle,
                                 0 /* heap_index */);
    return VK_SUCCESS;
+
+fail:
+   mtx_unlock(&device->pdevice->mutex);
+   return VK_ERROR_INVALID_EXTERNAL_HANDLE;
 }
 
 static VkResult
@@ -2513,7 +2518,7 @@ device_alloc_for_wsi(struct v3dv_device *device,
     * and import them into v3d.
     */
 #if USE_V3D_SIMULATOR
-      return device_alloc(device, mem, size);
+      return device_alloc(device, mem, size, 0);
 #else
    VkResult result;
    struct v3dv_physical_device *pdevice = device->pdevice;
@@ -2582,8 +2587,8 @@ free_memory(struct v3dv_device *device,
    if (mem == NULL)
       return;
 
-   if (mem->bo->map)
-      device_unmap(device, mem);
+   if (mem->map)
+      device_unmap(mem);
 
    if (mem->is_for_device_address) {
       mtx_lock(&device->queue_mutex);
@@ -2707,7 +2712,14 @@ v3dv_AllocateMemory(VkDevice _device,
       result = VK_ERROR_FEATURE_NOT_PRESENT;
 #endif
    } else {
-      result = device_alloc(device, mem, alloc_size);
+      /* Exportable BOs stay write-combined because the kernel rejects
+       * exporting WB BOs, and WSI allocations use the branch above.
+       */
+      const bool wb =
+         (mem->type->propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) &&
+         !mem->vk.export_handle_types;
+      result = device_alloc(device, mem, alloc_size,
+                            wb ? DRM_V3D_BO_WB_MMAP : 0);
    }
 
    if (result != VK_SUCCESS) {
@@ -2756,16 +2768,14 @@ v3dv_MapMemory2KHR(VkDevice _device,
 
    assert(offset < mem->bo->size);
 
-   /* Since the driver can map BOs internally as well and the mapped range
-    * required by the user or the driver might not be the same, we always map
-    * the entire BO and then add the requested offset to the start address
-    * of the mapped region.
-    */
+   /* Map the full BO so cache syncs can index it directly by memory offset. */
    VkResult result = device_map(device, mem);
    if (result != VK_SUCCESS)
       return vk_error(device, result);
 
-   *ppData = ((uint8_t *) mem->bo->map) + offset;
+   mem->map_end = offset +
+                  vk_device_memory_range(&mem->vk, offset, pMemoryMapInfo->size);
+   *ppData = ((uint8_t *) mem->map) + offset;
    return VK_SUCCESS;
 }
 
@@ -2773,13 +2783,50 @@ VKAPI_ATTR VkResult VKAPI_CALL
 v3dv_UnmapMemory2KHR(VkDevice _device,
                      const VkMemoryUnmapInfoKHR *pMemoryUnmapInfo)
 {
-   V3DV_FROM_HANDLE(v3dv_device, device, _device);
    V3DV_FROM_HANDLE(v3dv_device_memory, mem, pMemoryUnmapInfo->memory);
 
    if (mem == NULL)
       return VK_SUCCESS;
 
-   device_unmap(device, mem);
+   device_unmap(mem);
+   mem->map_end = 0;
+   return VK_SUCCESS;
+}
+
+static VkResult
+sync_memory_ranges(struct v3dv_device *device, uint32_t memoryRangeCount,
+                   const VkMappedMemoryRange *pMemoryRanges,
+                   enum v3dv_bo_sync_type type)
+{
+   bool has_wb = false;
+
+   for (uint32_t i = 0; i < memoryRangeCount; i++) {
+      const VkMappedMemoryRange *r = &pMemoryRanges[i];
+      if (r->size == 0)
+         continue;
+
+      V3DV_FROM_HANDLE(v3dv_device_memory, memory, r->memory);
+
+      VkDeviceSize size = r->size == VK_WHOLE_SIZE ?
+                                     memory->map_end - r->offset : r->size;
+      VkResult result = v3dv_queue_bo_map_sync(
+         device, memory->bo, r->offset, (char *)memory->map + r->offset,
+         size, type);
+
+      if (result != VK_SUCCESS)
+         return result;
+
+      has_wb |= memory->bo->flags & DRM_V3D_BO_WB_MMAP;
+   }
+
+   /* The submit thread cannot complete cache ops issued by this thread. */
+   if (has_wb && util_has_cache_ops()) {
+      if (type == V3DV_BO_SYNC_CPU_CACHE_FLUSH)
+         util_post_flush_fence();
+      else
+         util_post_flush_inval_fence();
+   }
+
    return VK_SUCCESS;
 }
 
@@ -2788,7 +2835,13 @@ v3dv_FlushMappedMemoryRanges(VkDevice _device,
                              uint32_t memoryRangeCount,
                              const VkMappedMemoryRange *pMemoryRanges)
 {
-   return VK_SUCCESS;
+   V3DV_FROM_HANDLE(v3dv_device, device, _device);
+   VkResult result =
+      sync_memory_ranges(device, memoryRangeCount, pMemoryRanges,
+                         V3DV_BO_SYNC_CPU_CACHE_FLUSH);
+   if (result == VK_SUCCESS)
+      result = v3dv_flush_bo_map_syncs(device);
+   return result;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -2796,20 +2849,39 @@ v3dv_InvalidateMappedMemoryRanges(VkDevice _device,
                                   uint32_t memoryRangeCount,
                                   const VkMappedMemoryRange *pMemoryRanges)
 {
-   return VK_SUCCESS;
+   V3DV_FROM_HANDLE(v3dv_device, device, _device);
+   VkResult result =
+      sync_memory_ranges(device, memoryRangeCount, pMemoryRanges,
+                         V3DV_BO_SYNC_CPU_CACHE_FLUSH_AND_INVALIDATE);
+
+   if (result == VK_SUCCESS)
+      result = v3dv_flush_bo_map_syncs(device);
+
+   return result;
 }
 
 static void
-get_image_memory_requirements(struct v3dv_image *image,
+get_image_memory_requirements(struct v3dv_device *device,
+                              struct v3dv_image *image,
                               VkImageAspectFlagBits planeAspect,
                               VkMemoryRequirements2 *pMemoryRequirements)
 {
+   uint32_t memory_type_bits =
+      (1u << device->pdevice->memory.memoryTypeCount) - 1;
+
+   if (image->from_wsi ||
+       vk_image_is_android_native_buffer(&image->vk) ||
+       vk_image_is_android_native_buffer_alias(&image->vk) ||
+       vk_image_is_android_hardware_buffer(&image->vk)) {
+      memory_type_bits &= ~BITFIELD_BIT(V3DV_MEMORY_HOST_CACHED);
+   }
+
    /* The TFU unit has a 64-bytes readahead so we need to add a
     * V3D_TFU_READAHEAD padding to avoid invalid reads done by the TFU after
     * the end of the last allocated memory page causing MMU error.
     */
    pMemoryRequirements->memoryRequirements = (VkMemoryRequirements) {
-      .memoryTypeBits = 0x1,
+      .memoryTypeBits = memory_type_bits,
       .alignment = image->planes[0].alignment,
       .size = image->non_disjoint_size ? image->non_disjoint_size + V3D_TFU_READAHEAD_SIZE : 0
    };
@@ -2826,6 +2898,20 @@ get_image_memory_requirements(struct v3dv_image *image,
       mem_reqs->alignment = image->planes[plane].alignment;
       mem_reqs->size = image->planes[plane].size + V3D_TFU_READAHEAD_SIZE;
    }
+
+   /* From the Vulkan spec (Resource Memory Overlap):
+    *
+    *   "Operations between host and device when using non-coherent memory
+    *    are aligned to nonCoherentAtomSize, as defined by
+    *    vkFlushMappedMemoryRanges and vkInvalidateMappedMemoryRanges."
+    *
+    * Align image memory requirements to V3D_NON_COHERENT_ATOM_SIZE so
+    * adjacent resources in the same allocation do not share an atom and
+    * HOST_TRANSFER usage does not change image size or alignment.
+    */
+   VkMemoryRequirements *req = &pMemoryRequirements->memoryRequirements;
+   req->alignment = MAX2(req->alignment, V3D_NON_COHERENT_ATOM_SIZE);
+   req->size = align64(req->size, V3D_NON_COHERENT_ATOM_SIZE);
 
    vk_foreach_struct(sType, ext, pMemoryRequirements->pNext) {
       switch (sType) {
@@ -2844,10 +2930,11 @@ get_image_memory_requirements(struct v3dv_image *image,
 }
 
 VKAPI_ATTR void VKAPI_CALL
-v3dv_GetImageMemoryRequirements2(VkDevice device,
+v3dv_GetImageMemoryRequirements2(VkDevice _device,
                                  const VkImageMemoryRequirementsInfo2 *pInfo,
                                  VkMemoryRequirements2 *pMemoryRequirements)
 {
+   V3DV_FROM_HANDLE(v3dv_device, device, _device);
    V3DV_FROM_HANDLE(v3dv_image, image, pInfo->image);
 
    VkImageAspectFlagBits planeAspect = VK_IMAGE_ASPECT_NONE;
@@ -2865,7 +2952,7 @@ v3dv_GetImageMemoryRequirements2(VkDevice device,
       }
    }
 
-   get_image_memory_requirements(image, planeAspect, pMemoryRequirements);
+   get_image_memory_requirements(device, image, planeAspect, pMemoryRequirements);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -2899,7 +2986,7 @@ v3dv_GetDeviceImageMemoryRequirements(
       pInfo->pCreateInfo->flags & VK_IMAGE_CREATE_DISJOINT_BIT ?
       pInfo->planeAspect : 0;
 
-   get_image_memory_requirements(&image, planeAspect, pMemoryRequirements);
+   get_image_memory_requirements(device, &image, planeAspect, pMemoryRequirements);
 }
 
 static void
@@ -3075,9 +3162,13 @@ v3dv_buffer_init(struct v3dv_device *device,
 }
 
 static void
-get_buffer_memory_requirements(struct v3dv_buffer *buffer,
+get_buffer_memory_requirements(struct v3dv_device *device,
+                               struct v3dv_buffer *buffer,
                                VkMemoryRequirements2 *pMemoryRequirements)
 {
+   uint32_t memory_type_bits =
+      (1u << device->pdevice->memory.memoryTypeCount) - 1;
+
    /* UBO and SSBO may be read using ldunifa, which prefetches the next 4
     * bytes after a read. If the buffer's size is exactly a multiple of a page
     * size and the shader reads the last 4 bytes with ldunifa the prefetching
@@ -3093,7 +3184,7 @@ get_buffer_memory_requirements(struct v3dv_buffer *buffer,
     * V3D_TFU_READAHEAD padding.
     */
    pMemoryRequirements->memoryRequirements = (VkMemoryRequirements) {
-      .memoryTypeBits = 0x1,
+      .memoryTypeBits = memory_type_bits,
       .alignment = buffer->alignment,
       .size = align64(buffer->size + V3D_TFU_READAHEAD_SIZE, buffer->alignment),
    };
@@ -3115,12 +3206,13 @@ get_buffer_memory_requirements(struct v3dv_buffer *buffer,
 }
 
 VKAPI_ATTR void VKAPI_CALL
-v3dv_GetBufferMemoryRequirements2(VkDevice device,
+v3dv_GetBufferMemoryRequirements2(VkDevice _device,
                                   const VkBufferMemoryRequirementsInfo2 *pInfo,
                                   VkMemoryRequirements2 *pMemoryRequirements)
 {
+   V3DV_FROM_HANDLE(v3dv_device, device, _device);
    V3DV_FROM_HANDLE(v3dv_buffer, buffer, pInfo->buffer);
-   get_buffer_memory_requirements(buffer, pMemoryRequirements);
+   get_buffer_memory_requirements(device, buffer, pMemoryRequirements);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -3133,7 +3225,7 @@ v3dv_GetDeviceBufferMemoryRequirements(
 
    struct v3dv_buffer buffer = { 0 };
    v3dv_buffer_init(device, pInfo->pCreateInfo, &buffer, V3D_NON_COHERENT_ATOM_SIZE);
-   get_buffer_memory_requirements(&buffer, pMemoryRequirements);
+   get_buffer_memory_requirements(device, &buffer, pMemoryRequirements);
 }
 
 void
@@ -3385,12 +3477,14 @@ v3dv_GetMemoryFdPropertiesKHR(VkDevice _device,
                               VkMemoryFdPropertiesKHR *pMemoryFdProperties)
 {
    V3DV_FROM_HANDLE(v3dv_device, device, _device);
-   struct v3dv_physical_device *pdevice = device->pdevice;
 
    switch (handleType) {
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT:
+      /* Exportable V3D BOs use WC mappings. Keep the same assumption
+       * for BOs from other drivers as before.
+       */
       pMemoryFdProperties->memoryTypeBits =
-         (1 << pdevice->memory.memoryTypeCount) - 1;
+         BITFIELD_BIT(V3DV_MEMORY_HOST_COHERENT);
       return VK_SUCCESS;
    default:
       return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
@@ -3408,6 +3502,9 @@ v3dv_GetMemoryFdKHR(VkDevice _device,
    assert(pGetFdInfo->sType == VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR);
    assert(pGetFdInfo->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
           pGetFdInfo->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
+
+   if (mem->bo->flags & DRM_V3D_BO_WB_MMAP)
+      return vk_error(device, VK_ERROR_INVALID_EXTERNAL_HANDLE);
 
    int fd, ret;
    ret = drmPrimeHandleToFD(device->fd, mem->bo->handle,

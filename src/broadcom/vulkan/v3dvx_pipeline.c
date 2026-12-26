@@ -745,7 +745,7 @@ v3dX(create_default_attribute_values)(struct v3dv_device *device,
                                            vk_object_to_u64_handle(&device->vk.base);
 
    bo = v3dv_bo_alloc(device, size, "default_vi_attributes", true,
-                      obj_type, obj_handle);
+                      obj_type, obj_handle, 0);
    if (!bo) {
       mesa_loge("failed to allocate memory for the default "
                 "attribute values\n");

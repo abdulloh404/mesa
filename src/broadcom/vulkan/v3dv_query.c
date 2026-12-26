@@ -106,7 +106,7 @@ create_vk_storage_buffer(struct v3dv_device *device,
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    mem->bo = bo;
-   mem->type = &device->pdevice->memory.memoryTypes[0];
+   mem->type = &device->pdevice->memory.memoryTypes[V3DV_MEMORY_HOST_COHERENT];
 
    *vk_mem = v3dv_device_memory_to_handle(mem);
    VkBindBufferMemoryInfo bind_info = {
@@ -288,7 +288,7 @@ v3dv_CreateQueryPool(VkDevice _device,
       bo_size += pool->query_count;
       pool->occlusion.bo = v3dv_bo_alloc(device, bo_size, "query:o", true,
                                          VK_OBJECT_TYPE_QUERY_POOL,
-                                         vk_object_to_u64_handle(&pool->base));
+                                         vk_object_to_u64_handle(&pool->base), 0);
       if (!pool->occlusion.bo) {
          result = vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
          goto fail;
@@ -323,7 +323,7 @@ v3dv_CreateQueryPool(VkDevice _device,
       const uint32_t bo_size = pool->query_count * 8;
       pool->timestamp.bo = v3dv_bo_alloc(device, bo_size, "query:t", true,
                                          VK_OBJECT_TYPE_QUERY_POOL,
-                                         vk_object_to_u64_handle(&pool->base));
+                                         vk_object_to_u64_handle(&pool->base), 0);
       if (!pool->timestamp.bo) {
          result = vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
          goto fail;

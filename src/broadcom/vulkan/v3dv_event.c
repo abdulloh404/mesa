@@ -213,7 +213,7 @@ v3dv_event_allocate_resources(struct v3dv_device *device)
    const uint32_t bo_size = 3 * 4096;
    struct v3dv_bo *bo = v3dv_bo_alloc(device, bo_size, "events", true,
                                       VK_OBJECT_TYPE_DEVICE,
-                                      vk_object_to_u64_handle(&device->vk.base));
+                                      vk_object_to_u64_handle(&device->vk.base), 0);
    if (!bo) {
       result = vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       goto fail;
@@ -261,7 +261,7 @@ v3dv_event_allocate_resources(struct v3dv_device *device)
    }
 
    mem->bo = bo;
-   mem->type = &device->pdevice->memory.memoryTypes[0];
+   mem->type = &device->pdevice->memory.memoryTypes[V3DV_MEMORY_HOST_COHERENT];
 
    device->events.mem = v3dv_device_memory_to_handle(mem);
    VkBindBufferMemoryInfo bind_info = {

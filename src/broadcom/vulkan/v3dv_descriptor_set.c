@@ -527,7 +527,7 @@ v3dv_CreateDescriptorPool(VkDevice _device,
    if (bo_size > 0) {
       pool->bo = v3dv_bo_alloc(device, bo_size, "descriptor pool bo", true,
                                VK_OBJECT_TYPE_DESCRIPTOR_POOL,
-                               vk_object_to_u64_handle(&pool->base));
+                               vk_object_to_u64_handle(&pool->base), 0);
       if (!pool->bo)
          goto out_of_device_memory;
 
