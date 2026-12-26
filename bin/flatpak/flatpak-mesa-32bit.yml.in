@@ -1,0 +1,39 @@
+id: org.freedesktop.Platform.GL32.@GL_EXTENSION_NAME@
+branch: @RUNTIME_VERSION@
+runtime: org.freedesktop.Platform
+sdk: org.freedesktop.Sdk
+runtime-version: @RUNTIME_VERSION@
+build-extension: true
+sdk-extensions:
+  - org.freedesktop.Sdk.Compat.i386
+  - org.freedesktop.Sdk.Extension.toolchain-i386
+cleanup:
+  - /include
+  - /lib/cmake
+  - /lib/pkgconfig
+  - /share/aclocal
+  - /share/man
+  - '*.la'
+  - '*.a'
+build-options:
+  prefix: /usr/lib/i386-linux-gnu/GL/@GL_EXTENSION_NAME@
+  libdir: /usr/lib/i386-linux-gnu/GL/@GL_EXTENSION_NAME@/lib
+  prepend-path: /usr/lib/sdk/toolchain-i386/bin
+  prepend-pkg-config-path: /usr/lib/i386-linux-gnu/GL/@GL_EXTENSION_NAME@/lib/pkgconfig:/usr/lib/i386-linux-gnu/pkgconfig
+  prepend-ld-library-path: /usr/lib/i386-linux-gnu/GL/@GL_EXTENSION_NAME@/lib:/usr/lib/i386-linux-gnu
+  ldflags: -L/usr/lib/i386-linux-gnu/GL/@GL_EXTENSION_NAME@/lib -L/usr/lib/i386-linux-gnu
+  env:
+    CC: i686-unknown-linux-gnu-gcc
+    CXX: i686-unknown-linux-gnu-g++
+    AR: i686-unknown-linux-gnu-ar
+    STRIP: i686-unknown-linux-gnu-strip
+    PKG_CONFIG_PATH: /usr/lib/i386-linux-gnu/GL/@GL_EXTENSION_NAME@/lib/pkgconfig:/usr/lib/i386-linux-gnu/pkgconfig
+modules:
+  - libdrm.yml
+@LLVM_FILE@
+
+  - name: mesa
+    buildsystem: meson
+    sources:
+      - type: dir
+        path: @MESA_DIR@
