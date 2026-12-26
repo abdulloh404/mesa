@@ -95,6 +95,24 @@ struct v3d_resource {
         bool invalidated;
 
         /**
+         * The value of writes attribute when the last clear was done. So we
+         * can track if the resource was written after the clear.
+         */
+        uint64_t last_clear_writes;
+        /**
+         * The clear mask applied for the last clear operation to this
+         * resource.
+         */
+        uint32_t last_clear_mask;
+        /**
+         * Clear values used for color/z/s on last clear operation to this
+         * resource.
+         */
+        uint32_t last_clear_color[4];
+        float    last_clear_z;
+        uint8_t  last_clear_s;
+
+        /**
          * A serial ID that is incremented every time a new BO is bound to a
          * resource. We use this to track scenarios where we might need to
          * update other resources to point to the new BO (like sampler states
