@@ -65,6 +65,16 @@ pan_astc_dim_3d(unsigned dim)
 }
 #endif
 
+#if PAN_ARCH >= 6
+/* Only sparse surfaces should be prefetched. This avoids faulting on unmapped
+ * memory by reading past the last payload. */
+static bool
+afbc_should_prefetch(uint64_t modifier)
+{
+   return modifier & AFBC_FORMAT_MOD_SPARSE;
+}
+#endif
+
 #if PAN_ARCH >= 5 && PAN_ARCH <= 8
 /* Texture addresses are tagged with information about compressed formats.
  * AFBC uses a bit for whether the colorspace transform is enabled (RGB and
@@ -76,8 +86,8 @@ afbc_compression_tag(enum mali_texture_dimension dim, uint64_t modifier)
       (modifier & AFBC_FORMAT_MOD_YTR) ? MALI_AFBC_SURFACE_FLAG_YTR : 0;
 
 #if PAN_ARCH >= 6
-   /* Prefetch enable */
-   flags |= MALI_AFBC_SURFACE_FLAG_PREFETCH;
+   if (afbc_should_prefetch(modifier))
+      flags |= MALI_AFBC_SURFACE_FLAG_PREFETCH;
 
    if (pan_afbc_is_wide(modifier))
       flags |= MALI_AFBC_SURFACE_FLAG_WIDE_BLOCK;
@@ -655,7 +665,7 @@ emit_afbc_plane(const struct pan_image_view *iview, int plane_idx,
       cfg.ytr = (props->modifier & AFBC_FORMAT_MOD_YTR);
       cfg.split_block = (props->modifier & AFBC_FORMAT_MOD_SPLIT);
       cfg.tiled_header = (props->modifier & AFBC_FORMAT_MOD_TILED);
-      cfg.prefetch = true;
+      cfg.prefetch = afbc_should_prefetch(props->modifier);
       cfg.compression_mode = pan_afbc_decompression_mode(
          iview->format, image->planes[pref.plane_idx]->layout.afbc.mode);
       PLANE_SET_SIZE(cfg, plane_size);
