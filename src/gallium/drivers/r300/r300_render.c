@@ -860,6 +860,7 @@ static void r300_draw_vbo(struct pipe_context* pipe,
    }
 
     struct r300_context* r300 = r300_context(pipe);
+    r300_flush_pending_hyperz(r300);
     struct pipe_draw_info info = *dinfo;
     struct pipe_draw_start_count_bias draw = draws[0];
 
@@ -942,6 +943,7 @@ static void r300_swtcl_draw_vbo(struct pipe_context* pipe,
    }
 
     struct r300_context* r300 = r300_context(pipe);
+    r300_flush_pending_hyperz(r300);
     struct pipe_draw_start_count_bias draw = draws[0];
 
     if (r300->skip_rendering) {

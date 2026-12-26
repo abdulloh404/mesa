@@ -28,14 +28,15 @@ static void r300_release_referenced_objects(struct r300_context *r300)
             (struct pipe_framebuffer_state*)r300->fb_state.state;
     struct r300_textures_state *textures =
             (struct r300_textures_state*)r300->textures_state.state;
-    unsigned i;
 
     /* Framebuffer state. */
     r300_framebuffer_init(&r300->context, NULL, r300->fb_cbufs, &r300->fb_zsbuf);
     util_unreference_framebuffer_state(fb);
 
-    /* Textures. */
-    for (i = 0; i < textures->sampler_view_count; i++)
+    /* Include the dummy texture, which can be bound with no application views. */
+    unsigned num_views = MAX2(textures->sampler_view_count,
+                              r300->texkill_sampler != NULL);
+    for (unsigned i = 0; i < num_views; i++)
         pipe_sampler_view_reference(
                 (struct pipe_sampler_view**)&textures->sampler_views[i], NULL);
 
@@ -49,6 +50,9 @@ static void r300_release_referenced_objects(struct r300_context *r300)
     /* Manually-created vertex buffers. */
     pipe_vertex_buffer_unreference(&r300->dummy_vb);
     pipe_surface_reference(&r300->locked_zbuffer, NULL, &r300->context, r300_surface_destroy);
+    pipe_surface_reference(&r300->hiz_zbuffer, NULL,
+                           &r300->context, r300_surface_destroy);
+    pipe_resource_reference(&r300->zmask_uncompressed, NULL);
     radeon_bo_reference(r300->rws, &r300->vbo, NULL);
 
     r300->context.delete_depth_stencil_alpha_state(&r300->context,
@@ -59,9 +63,8 @@ static void r300_destroy_context(struct pipe_context* context)
 {
     struct r300_context* r300 = r300_context(context);
 
-    if (r300->cs.priv && r300->hyperz_enabled) {
-        r300->rws->cs_request_feature(&r300->cs, RADEON_FID_R300_HYPERZ_ACCESS, false);
-    }
+    if (r300->cs.priv && r300->hyperz_enabled)
+        r300_release_hyperz(r300, 0, NULL);
     if (r300->cs.priv && r300->cmask_access) {
         r300->rws->cs_request_feature(&r300->cs, RADEON_FID_R300_CMASK_ACCESS, false);
     }
@@ -371,7 +374,7 @@ static void r300_init_states(struct pipe_context *pipe)
                    R300_ZB_ZCACHE_CTLSTAT_ZC_FLUSH_FLUSH_AND_FREE);
         OUT_CB_REG(R300_ZB_BW_CNTL, 0);
         OUT_CB_REG(R300_ZB_DEPTHCLEARVALUE, 0);
-        OUT_CB_REG(R300_SC_HYPERZ, R300_SC_HYPERZ_ADJ_2);
+        OUT_CB_REG(R300_SC_HYPERZ, R300_SC_HYPERZ_ADJ_256);
 
         if (r300->screen->caps.is_r500 || r300->screen->caps.is_rv350) {
             OUT_CB_REG(R300_GB_Z_PEQ_CONFIG, 0);
@@ -518,6 +521,7 @@ struct pipe_context* r300_create_context(struct pipe_screen* screen,
     }
 
     r300->hyperz_time_of_last_flush = os_time_get();
+    r300->zmask_pool_enabled = r300screen->zmask_pool_enabled;
 
     /* Register allocator state */
     rc_init_regalloc_state(&r300->fs_regalloc_state, RC_FRAGMENT_PROGRAM);

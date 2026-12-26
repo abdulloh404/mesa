@@ -142,28 +142,6 @@ static bool r300_cbzb_clear_allowed(struct r300_context *r300,
     return r300_surface(r300->fb_cbufs[0])->cbzb_allowed;
 }
 
-static bool r300_fast_zclear_allowed(struct r300_context *r300,
-                                     unsigned clear_buffers)
-{
-    struct pipe_framebuffer_state *fb =
-        (struct pipe_framebuffer_state*)r300->fb_state.state;
-    struct r300_resource *tex = r300_resource(fb->zsbuf.texture);
-    unsigned zmask_dwords = tex->tex.zmask_dwords[fb->zsbuf.level];
-
-    if (!zmask_dwords)
-        return false;
-
-    /* On tested RV530, 3D_CLEAR_ZMASK does not work above 0x1400. Avoid fast Z
-     * clear in that range and fall back to normal depth clear.
-     *
-     * FIXME: Validate whether pre-R5xx families need a similar guard and/or
-     * a different threshold. */
-    if (r300->screen->caps.is_r500 && zmask_dwords > 0x1400)
-        return false;
-
-    return true;
-}
-
 static bool r300_hiz_clear_allowed(struct r300_context *r300)
 {
     struct pipe_framebuffer_state *fb =
@@ -189,9 +167,9 @@ static uint32_t r300_depth_clear_value(enum pipe_format format,
     }
 }
 
-static uint32_t r300_hiz_clear_value(double depth)
+static uint32_t r300_hiz_clear_value(enum pipe_format format, double depth)
 {
-    uint32_t r = (uint32_t)(CLAMP(depth, 0, 1) * 255.5);
+    uint32_t r = util_pack_z(format, depth) >> (format == PIPE_FORMAT_Z16_UNORM ? 8 : 24);
     assert(r <= 255);
     return r | (r << 8) | (r << 16) | (r << 24);
 }
@@ -215,8 +193,6 @@ static void r300_set_clear_color(struct r300_context *r300,
         r300->color_clear_value = uc.ui[0];
     }
 }
-
-DEBUG_GET_ONCE_BOOL_OPTION(hyperz, "RADEON_HYPERZ", false)
 
 /* Clear currently bound buffers. */
 static void r300_clear(struct pipe_context* pipe,
@@ -273,6 +249,11 @@ static void r300_clear(struct pipe_context* pipe,
      */
 
     struct r300_context* r300 = r300_context(pipe);
+    if (r300->skip_rendering)
+        return;
+
+    r300_flush_pending_hyperz(r300);
+    r300_zmask_update(r300);
     struct pipe_framebuffer_state *fb =
         (struct pipe_framebuffer_state*)r300->fb_state.state;
     struct r300_hyperz_state *hyperz =
@@ -280,6 +261,7 @@ static void r300_clear(struct pipe_context* pipe,
     uint32_t width = fb->width;
     uint32_t height = fb->height;
     uint32_t hyperz_dcv = hyperz->zb_depthclearvalue;
+    bool zmask_cleared = false;
 
     /* Use fast Z clear.
      * The zbuffer must be in micro-tiled mode, otherwise it locks up. */
@@ -292,43 +274,27 @@ static void r300_clear(struct pipe_context* pipe,
             zmask_clear = false;
             hiz_clear = false;
         } else {
-            zmask_clear = r300_fast_zclear_allowed(r300, buffers);
+            zmask_clear = r300_zmask_prepare_clear(r300);
             hiz_clear = r300_hiz_clear_allowed(r300);
         }
 
-        /* If we need Hyper-Z. */
-        if (zmask_clear || hiz_clear) {
-            /* Try to obtain the access to Hyper-Z buffers if we don't have one. */
-            if (!r300->hyperz_enabled &&
-                (r300->screen->caps.is_r500 || debug_get_option_hyperz())) {
-                r300->hyperz_enabled =
-                    r300->rws->cs_request_feature(&r300->cs,
-                                                RADEON_FID_R300_HYPERZ_ACCESS,
-                                                true);
-                if (r300->hyperz_enabled) {
-                   /* Need to emit HyperZ buffer regs for the first time. */
-                   r300_mark_fb_state_dirty(r300, R300_CHANGED_HYPERZ_FLAG);
-                }
+        if ((zmask_clear || hiz_clear) && r300_acquire_hyperz(r300)) {
+            if (zmask_clear) {
+                hyperz_dcv = hyperz->zb_depthclearvalue =
+                    r300_depth_clear_value(fb->zsbuf.format, depth, stencil);
+
+                r300_mark_atom_dirty(r300, &r300->zmask_clear);
+                zmask_cleared = true;
+                r300_mark_atom_dirty(r300, &r300->gpu_flush);
+                buffers &= ~PIPE_CLEAR_DEPTHSTENCIL;
             }
 
-            /* Setup Hyper-Z clears. */
-            if (r300->hyperz_enabled) {
-                if (zmask_clear) {
-                    hyperz_dcv = hyperz->zb_depthclearvalue =
-                        r300_depth_clear_value(fb->zsbuf.format, depth, stencil);
-
-                    r300_mark_atom_dirty(r300, &r300->zmask_clear);
-                    r300_mark_atom_dirty(r300, &r300->gpu_flush);
-                    buffers &= ~PIPE_CLEAR_DEPTHSTENCIL;
-                }
-
-                if (hiz_clear) {
-                    r300->hiz_clear_value = r300_hiz_clear_value(depth);
-                    r300_mark_atom_dirty(r300, &r300->hiz_clear);
-                    r300_mark_atom_dirty(r300, &r300->gpu_flush);
-                }
-                r300->num_z_clears++;
+            if (hiz_clear) {
+                r300->hiz_clear_value = r300_hiz_clear_value(fb->zsbuf.format, depth);
+                r300_mark_atom_dirty(r300, &r300->hiz_clear);
+                r300_mark_atom_dirty(r300, &r300->gpu_flush);
             }
+            r300->num_z_clears++;
         }
     }
 
@@ -428,6 +394,11 @@ static void r300_clear(struct pipe_context* pipe,
                                   r300->cmask_clear.state);
             r300->cmask_clear.dirty = false;
         }
+
+        /* A flush must restore all state for the next command buffer even
+         * when this clear was its only operation.
+         */
+        r300->dirty_hw++;
     } else {
         assert(0);
     }
@@ -457,10 +428,25 @@ static void r300_clear(struct pipe_context* pipe,
         }
     }
 
+    if ((buffers & PIPE_CLEAR_DEPTHSTENCIL) || zmask_cleared) {
+        struct r300_textures_state *texstate = r300->textures_state.state;
+        for (unsigned s = 0; s < texstate->sampler_view_count; s++) {
+            struct r300_sampler_view *view = texstate->sampler_views[s];
+            if (view && view->base.texture == fb->zsbuf.texture) {
+                r300_mark_atom_dirty(r300, &r300->texture_cache_inval);
+                /* Sampling must also decompress a new fast clear. */
+                r300_mark_atom_dirty(r300, &r300->textures_state);
+                break;
+            }
+        }
+    }
+
     /* Enable fastfill and/or hiz.
      *
      * If we cleared zmask/hiz, it's in use now. The Hyper-Z state update
      * looks if zmask/hiz is in use and programs hardware accordingly. */
+    if (zmask_cleared && !r300->zmask_clear.dirty)
+        r300_zmask_clear_done(r300);
     if (r300->zmask_in_use || r300->hiz_in_use) {
         r300_mark_atom_dirty(r300, &r300->hyperz_state);
     }
@@ -475,12 +461,37 @@ static void r300_clear_render_target(struct pipe_context *pipe,
                                      bool render_condition_enabled)
 {
     struct r300_context *r300 = r300_context(pipe);
+    r300_flush_pending_hyperz(r300);
 
+    r300_zmask_decompress_surface(r300, dst);
     r300_blitter_begin(r300, R300_CLEAR_SURFACE |
                        (render_condition_enabled ? 0 : R300_IGNORE_RENDER_COND));
     util_blitter_clear_render_target(r300->blitter, dst, color,
                                      dstx, dsty, width, height);
     r300_blitter_end(r300);
+}
+
+/* Binding a different depth target can itself require decompression.
+ * Finish that work before the blitter starts saving and restoring state.
+ */
+static void r300_decompress_depth_before_blit(struct r300_context *r300,
+                                              struct pipe_resource *src,
+                                              struct pipe_resource *dst,
+                                              bool binds_depth)
+{
+    if (r300->zmask_pool_enabled || !r300->zmask_in_use)
+        return;
+
+    struct pipe_framebuffer_state *fb = r300->fb_state.state;
+    struct pipe_resource *depth = r300->locked_zbuffer ?
+        r300->locked_zbuffer->texture : fb->zsbuf.texture;
+
+    if (binds_depth || depth == src || depth == dst) {
+        if (r300->locked_zbuffer)
+            r300_decompress_zmask_locked(r300);
+        else
+            r300_decompress_zmask(r300);
+    }
 }
 
 /* Clear a region of a depth stencil surface. */
@@ -494,16 +505,11 @@ static void r300_clear_depth_stencil(struct pipe_context *pipe,
                                      bool render_condition_enabled)
 {
     struct r300_context *r300 = r300_context(pipe);
-    struct pipe_framebuffer_state *fb =
-        (struct pipe_framebuffer_state*)r300->fb_state.state;
+    r300_flush_pending_hyperz(r300);
 
-    if (r300->zmask_in_use && !r300->locked_zbuffer) {
-        if (fb->zsbuf.texture == dst->texture) {
-            r300_decompress_zmask(r300);
-        }
-    }
+    r300_zmask_decompress_surface(r300, dst);
+    r300_decompress_depth_before_blit(r300, NULL, dst->texture, true);
 
-    /* XXX Do not decompress ZMask of the currently-set zbuffer. */
     r300_blitter_begin(r300, R300_CLEAR_SURFACE |
                        (render_condition_enabled ? 0 : R300_IGNORE_RENDER_COND));
     util_blitter_clear_depth_stencil(r300->blitter, dst, clear_flags, depth, stencil,
@@ -519,7 +525,16 @@ void r300_decompress_zmask(struct r300_context *r300)
     if (!r300->zmask_in_use || r300->locked_zbuffer)
         return;
 
+    struct pipe_framebuffer_state saved = {0};
+    struct pipe_framebuffer_state depth = {.zsbuf = fb->zsbuf};
+    pipe_surface_size(&depth.zsbuf, &depth.width, &depth.height);
+
     r300->zmask_decompress = true;
+    if (fb->width != depth.width || fb->height != depth.height) {
+        /* Other attachments can limit the draw to part of the depth image. */
+        util_copy_framebuffer_state(&saved, fb);
+        r300->context.set_framebuffer_state(&r300->context, &depth);
+    }
     r300_mark_atom_dirty(r300, &r300->hyperz_state);
 
     r300_blitter_begin(r300, R300_DECOMPRESS);
@@ -528,7 +543,12 @@ void r300_decompress_zmask(struct r300_context *r300)
     r300_blitter_end(r300);
 
     r300->zmask_decompress = false;
+    r300_zmask_decompress_done(r300);
     r300->zmask_in_use = false;
+    if (saved.zsbuf.texture) {
+        r300->context.set_framebuffer_state(&r300->context, &saved);
+        util_unreference_framebuffer_state(&saved);
+    }
     r300_mark_atom_dirty(r300, &r300->hyperz_state);
 }
 
@@ -578,8 +598,7 @@ static void r300_resource_copy_region(struct pipe_context *pipe,
 {
     struct pipe_screen *screen = pipe->screen;
     struct r300_context *r300 = r300_context(pipe);
-    struct pipe_framebuffer_state *fb =
-        (struct pipe_framebuffer_state*)r300->fb_state.state;
+    r300_flush_pending_hyperz(r300);
     unsigned src_width0 = r300_resource(src)->tex.width0;
     unsigned src_height0 = r300_resource(src)->tex.height0;
     unsigned dst_width0 = r300_resource(dst)->tex.width0;
@@ -696,13 +715,9 @@ static void r300_resource_copy_region(struct pipe_context *pipe,
         return;
     }
 
-    /* Decompress ZMASK. */
-    if (r300->zmask_in_use && !r300->locked_zbuffer) {
-        if (fb->zsbuf.texture == src ||
-            fb->zsbuf.texture == dst) {
-            r300_decompress_zmask(r300);
-        }
-    }
+    r300_zmask_decompress_layers(r300, src, src_level, src_box->z, src_box->depth);
+    r300_zmask_decompress_layers(r300, dst, dst_level, dstz, abs(src_box->depth));
+    r300_decompress_depth_before_blit(r300, src, dst, false);
 
     dst_view = r300_create_surface_custom(pipe, dst, &dst_templ, dst_width0, dst_height0);
     src_view = r300_create_sampler_view_custom(pipe, src, &src_templ, src_width0, src_height0);
@@ -842,8 +857,7 @@ static void r300_blit(struct pipe_context *pipe,
                       const struct pipe_blit_info *blit)
 {
     struct r300_context *r300 = r300_context(pipe);
-    struct pipe_framebuffer_state *fb =
-        (struct pipe_framebuffer_state*)r300->fb_state.state;
+    r300_flush_pending_hyperz(r300);
     struct pipe_blit_info info = *blit;
 
     /* The driver supports sRGB textures but not framebuffers. Blitting
@@ -890,13 +904,13 @@ static void r300_blit(struct pipe_context *pipe,
         }
     }
 
-    /* Decompress ZMASK. */
-    if (r300->zmask_in_use && !r300->locked_zbuffer) {
-        if (fb->zsbuf.texture == info.src.resource ||
-            fb->zsbuf.texture == info.dst.resource) {
-            r300_decompress_zmask(r300);
-        }
-    }
+    r300_zmask_decompress_layers(r300, info.src.resource, info.src.level,
+                                 info.src.box.z, info.src.box.depth);
+    r300_zmask_decompress_layers(r300, info.dst.resource, info.dst.level,
+                                 info.dst.box.z, info.dst.box.depth);
+    r300_decompress_depth_before_blit(r300, info.src.resource,
+                                      info.dst.resource,
+                                      util_format_is_depth_or_stencil(info.dst.format));
 
     r300_blitter_begin(r300, R300_BLIT |
 		       (info.render_condition_enable ? 0 : R300_IGNORE_RENDER_COND));
@@ -907,6 +921,7 @@ static void r300_blit(struct pipe_context *pipe,
 static void r300_flush_resource(struct pipe_context *ctx,
 				struct pipe_resource *resource)
 {
+    r300_zmask_decompress_resource(r300_context(ctx), resource);
 }
 
 void r300_init_blit_functions(struct r300_context *r300)

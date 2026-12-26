@@ -989,12 +989,14 @@ static void r300_bind_dsa_state(struct pipe_context* pipe,
     struct r300_context* r300 = r300_context(pipe);
 
     if (!state) {
+        r300->dsa_state.state = NULL;
         return;
     }
 
     UPDATE_STATE(state, r300->dsa_state);
 
-    r300_mark_atom_dirty(r300, &r300->hyperz_state); /* Will be updated before the emission. */
+    if (r300->hyperz_enabled)
+        r300_mark_atom_dirty(r300, &r300->hyperz_state); /* Will be updated before the emission. */
     r300_dsa_inject_stencilref(r300);
 }
 
@@ -1153,7 +1155,10 @@ r300_set_framebuffer_state(struct pipe_context* pipe,
         return;
     }
 
-    if (current_state->zsbuf.texture && r300->zmask_in_use && !r300->locked_zbuffer) {
+    if (r300->zmask_pool_enabled) {
+        r300_zmask_update_mode(r300, state);
+        r300_zmask_bind(r300, &state->zsbuf);
+    } else if (current_state->zsbuf.texture && r300->zmask_in_use && !r300->locked_zbuffer) {
         /* There is a zmask in use, what are we gonna do? */
         if (state->zsbuf.texture) {
             if (!pipe_surface_equal(&current_state->zsbuf, &state->zsbuf)) {
@@ -1178,6 +1183,9 @@ r300_set_framebuffer_state(struct pipe_context* pipe,
                 unlock_zbuffer = true;
             }
         }
+    } else if (r300->hiz_in_use &&
+               !pipe_surface_equal(&current_state->zsbuf, &state->zsbuf)) {
+        r300->hiz_in_use = false;
     }
     assert(state->zsbuf.texture || (r300->locked_zbuffer && !unlock_zbuffer) || !r300->zmask_in_use);
 
@@ -2237,11 +2245,10 @@ static void r300_bind_vertex_elements_state(struct pipe_context *pipe,
     struct r300_context *r300 = r300_context(pipe);
     struct r300_vertex_element_state *velems = state;
 
+    r300->velems = velems;
     if (!velems) {
         return;
     }
-
-    r300->velems = velems;
 
     if (r300->draw) {
         draw_set_vertex_elements(r300->draw, velems->count, velems->velem);

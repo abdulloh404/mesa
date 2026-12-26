@@ -539,8 +539,9 @@ void r300_emit_fb_state(struct r300_context* r300, unsigned size, void* state)
             OUT_CS_REG(R300_ZB_HIZ_OFFSET, 0);
             OUT_CS_REG(R300_ZB_HIZ_PITCH, surf->pitch_hiz);
             /* Z Mask RAM. (compressed zbuffer) */
-            OUT_CS_REG(R300_ZB_ZMASK_OFFSET, 0);
-            OUT_CS_REG(R300_ZB_ZMASK_PITCH, surf->pitch_zmask);
+            OUT_CS_REG(R300_ZB_ZMASK_OFFSET, r300->zmask_offset);
+            OUT_CS_REG(R300_ZB_ZMASK_PITCH,
+                       r300_resource(fb->zsbuf.texture)->tex.zmask_stride_in_pixels[fb->zsbuf.level]);
         }
     }
 
@@ -567,7 +568,7 @@ void r300_emit_hyperz_end(struct r300_context *r300)
     z.flush = 1;
     z.zb_bw_cntl = 0;
     z.zb_depthclearvalue = 0;
-    z.sc_hyperz = R300_SC_HYPERZ_ADJ_2;
+    z.sc_hyperz = R300_SC_HYPERZ_ADJ_256;
     z.gb_z_peq_config = 0;
 
     r300_emit_hyperz_state(r300, r300->hyperz_state.size, &z);
@@ -1386,7 +1387,7 @@ void r300_emit_zmask_clear(struct r300_context *r300, unsigned size, void *state
 
     BEGIN_CS(size);
     OUT_CS_PKT3(R300_PACKET3_3D_CLEAR_ZMASK, 2);
-    OUT_CS(0);
+    OUT_CS(r300->zmask_offset);
     OUT_CS(tex->tex.zmask_dwords[fb->zsbuf.level]);
     OUT_CS(0);
     END_CS;

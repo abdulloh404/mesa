@@ -1078,7 +1078,6 @@ static void r300_texture_setup_fb_state(struct r300_surface *surf)
                 R300_DEPTHMICROTILE(tex->tex.microtile) |
                 R300_DEPTHENDIAN(r300_get_endian_swap(surf->base.format, tex));
         surf->format = r300_translate_zsformat(surf->base.format);
-        surf->pitch_zmask = tex->tex.zmask_stride_in_pixels[level];
         surf->pitch_hiz = tex->tex.hiz_stride_in_pixels[level];
     } else {
         enum pipe_format format = util_format_linear(surf->base.format);
@@ -1109,6 +1108,24 @@ bool r300_resource_get_handle(struct pipe_screen* screen,
         return false;
     }
 
+    struct r300_screen *rscreen = r300_screen(screen);
+    if (rscreen->zmask_pool_enabled &&
+        util_format_is_depth_or_stencil(texture->format)) {
+        mtx_lock(&rscreen->zmask_mutex);
+        tex->zmask_shared = true;
+        struct pipe_context *decompress_ctx = ctx;
+        if (!decompress_ctx)
+            decompress_ctx = r300_create_context(screen, NULL, 0);
+        if (!decompress_ctx) {
+            mtx_unlock(&rscreen->zmask_mutex);
+            return false;
+        }
+        r300_zmask_decompress_resource(r300_context(decompress_ctx), texture);
+        if (!ctx)
+            decompress_ctx->destroy(decompress_ctx);
+        mtx_unlock(&rscreen->zmask_mutex);
+    }
+
     whandle->stride = tex->tex.stride_in_bytes[0];
     whandle->offset = 0;
 
@@ -1137,6 +1154,7 @@ r300_texture_create_object(struct r300_screen *rscreen,
     tex->b.screen = &rscreen->screen;
     tex->b.usage = base->usage;
     tex->b.bind = base->bind;
+    tex->zmask_shared = buffer != NULL;
     tex->b.flags = base->flags;
     tex->tex.microtile = microtile;
     tex->tex.macrotile[0] = macrotile;

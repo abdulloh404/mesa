@@ -315,7 +315,6 @@ struct r300_surface {
 
     uint32_t offset;    /* COLOROFFSET or DEPTHOFFSET. */
     uint32_t pitch;     /* COLORPITCH or DEPTHPITCH. */
-    uint32_t pitch_zmask; /* ZMASK_PITCH */
     uint32_t pitch_hiz;   /* HIZ_PITCH */
     uint32_t pitch_cmask; /* CMASK_PITCH */
     uint32_t format;    /* US_OUT_FMT or ZB_FORMAT. */
@@ -412,6 +411,9 @@ struct r300_resource
     /* This is the level tiling flags were last time set for.
      * It's used to prevent redundant tiling-flags changes from happening.*/
     unsigned surface_level;
+
+    /* Imported or exported depth buffers cannot retain private ZMASK data. */
+    bool zmask_shared;
 };
 
 struct r300_vertex_element_state {
@@ -438,6 +440,11 @@ enum r300_hiz_func {
     /* MIN is written to the HiZ buffer.
      * Used for GREATER, GEQUAL. */
     HIZ_FUNC_MIN,
+};
+
+enum r300_hiz_action {
+    R300_INVALIDATE_HIZ,
+    R300_PRESERVE_HIZ,
 };
 
 /* For deferred fragment shader state validation. */
@@ -646,14 +653,25 @@ struct r300_context {
     /* Hyper-Z stats. */
     bool hyperz_enabled;     /* Whether it owns Hyper-Z access. */
     int64_t hyperz_time_of_last_flush; /* Time of the last flush with Z clear. */
+    bool hyperz_release_pending;
     unsigned num_z_clears;      /* Since the last flush. */
 
     /* ZMask state. */
+    bool depth_textures_pending;
     bool zmask_in_use;       /* Whether ZMASK is enabled. */
     bool zmask_decompress;   /* Whether ZMASK is being decompressed. */
     struct pipe_surface *locked_zbuffer; /* Unbound zbuffer which still has data in ZMASK. */
+    bool zmask_pool_enabled;
+    bool zmask_pool_decompressing;
+    unsigned zmask_offset;
+    unsigned zmask_serial;
+    /* Last resource known to have no retained surfaces, at this serial. */
+    struct pipe_resource *zmask_uncompressed;
+    unsigned zmask_uncompressed_serial;
 
     /* HiZ state. */
+    /* Temporarily unbound depth buffer whose HiZ contents remain valid. */
+    struct pipe_surface *hiz_zbuffer;
     bool hiz_in_use;         /* Whether HIZ is enabled. */
     enum r300_hiz_func hiz_func; /* HiZ function. Can be either MIN or MAX. */
     uint32_t hiz_clear_value;   /* HiZ clear value. */
@@ -761,12 +779,63 @@ void r300_decompress_zmask_locked(struct r300_context *r300);
 bool r300_is_blit_supported(enum pipe_format format);
 
 /* r300_flush.c */
+/* Finish an idle release deferred by a CS rollover before starting more work. */
+static inline void r300_flush_pending_hyperz(struct r300_context *r300)
+{
+    if (r300->hyperz_release_pending && !r300->blitter->running)
+        r300->context.flush(&r300->context, NULL, 0);
+}
+
+void r300_release_hyperz(struct r300_context *r300, unsigned flags,
+                         struct pipe_fence_handle **fence);
 void r300_flush(struct pipe_context *pipe,
                 unsigned flags,
                 struct pipe_fence_handle **fence);
 
 /* r300_hyperz.c */
+void r300_update_hyperz(struct r300_context* r300);
 void r300_update_hyperz_state(struct r300_context* r300);
+
+/* r300_zmask.c */
+void r300_zmask_bind(struct r300_context *r300, const struct pipe_surface *surface);
+bool r300_acquire_hyperz(struct r300_context *r300);
+bool r300_request_hyperz(struct r300_context *r300, bool enable);
+void r300_zmask_update(struct r300_context *r300);
+bool r300_zmask_prepare_clear(struct r300_context *r300);
+void r300_zmask_clear_done(struct r300_context *r300);
+void r300_zmask_decompress_done(struct r300_context *r300);
+void r300_zmask_decompress_range(struct r300_context *r300, struct pipe_resource *resource,
+                                 unsigned first_level, unsigned last_level,
+                                 unsigned first_layer, unsigned last_layer,
+                                 enum r300_hiz_action hiz_action);
+
+static inline void r300_zmask_decompress_resource(struct r300_context *r300,
+                                                   struct pipe_resource *resource)
+{
+    r300_zmask_decompress_range(r300, resource, 0, UINT_MAX, 0, UINT_MAX,
+                                R300_INVALIDATE_HIZ);
+}
+
+static inline void r300_zmask_decompress_surface(struct r300_context *r300,
+                                                  const struct pipe_surface *surface)
+{
+    r300_zmask_decompress_range(r300, surface->texture, surface->level, surface->level,
+                                surface->first_layer, surface->last_layer,
+                                R300_INVALIDATE_HIZ);
+}
+
+static inline void r300_zmask_decompress_layers(struct r300_context *r300,
+                                                 struct pipe_resource *resource,
+                                                 unsigned level, int z, int depth)
+{
+    if (depth)
+        r300_zmask_decompress_range(r300, resource, level, level,
+                                    MIN2(z, z + depth), MAX2(z, z + depth) - 1,
+                                    R300_INVALIDATE_HIZ);
+}
+
+void r300_zmask_update_mode(struct r300_context *r300,
+                            const struct pipe_framebuffer_state *fb);
 
 /* r300_query.c */
 void r300_resume_query(struct r300_context *r300,

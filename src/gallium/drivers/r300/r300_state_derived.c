@@ -1034,6 +1034,21 @@ static void r300_decompress_depth_textures(struct r300_context *r300)
                           state->sampler_state_count);
     unsigned i;
 
+    if (r300->zmask_pool_enabled) {
+        for (i = 0; i < count; i++) {
+            if (state->sampler_views[i] && state->sampler_states[i]) {
+                struct pipe_sampler_view *view = &state->sampler_views[i]->base;
+                /* A 3D sampler addresses slices with its Z coordinate. */
+                unsigned last_layer = view->u.tex.last_layer;
+                if (view->target == PIPE_TEXTURE_3D)
+                    last_layer = UINT_MAX;
+                r300_zmask_decompress_range(r300, view->texture, view->u.tex.first_level,
+                                            view->u.tex.last_level, view->u.tex.first_layer,
+                                            last_layer, R300_PRESERVE_HIZ);
+            }
+        }
+        return;
+    }
     if (!r300->locked_zbuffer) {
         return;
     }
@@ -1142,10 +1157,20 @@ static void r300_pick_vertex_shader(struct r300_context *r300)
 
 void r300_update_derived_state(struct r300_context* r300)
 {
-    if (r300->textures_state.dirty) {
+    if (!r300->blitter->running)
+        r300_zmask_update(r300);
+
+    /* Internal clears leave the application's samplers bound. Their state can
+     * be emitted by the clear, but resolving depth must wait for an app draw.
+     */
+    r300->depth_textures_pending |= r300->textures_state.dirty;
+    if (r300->depth_textures_pending && !r300->blitter->running) {
         r300_decompress_depth_textures(r300);
-        r300_merge_textures_and_samplers(r300);
+        r300->depth_textures_pending = false;
     }
+
+    if (r300->textures_state.dirty)
+        r300_merge_textures_and_samplers(r300);
 
     r300_validate_fragment_shader(r300);
     r300_pick_vertex_shader(r300);

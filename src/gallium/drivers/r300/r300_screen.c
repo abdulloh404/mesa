@@ -595,6 +595,7 @@ static void r300_destroy_screen(struct pipe_screen* pscreen)
       return;
 
     mtx_destroy(&r300screen->cmask_mutex);
+    mtx_destroy(&r300screen->zmask_mutex);
     slab_destroy_parent(&r300screen->pool_transfers);
 
     disk_cache_destroy(r300screen->disk_shader_cache);
@@ -737,6 +738,16 @@ struct pipe_screen* r300_screen_create(struct radeon_winsys *rws,
     slab_create_parent(&r300screen->pool_transfers, sizeof(struct pipe_transfer), 64);
 
     (void) mtx_init(&r300screen->cmask_mutex, mtx_plain);
+    (void) mtx_init(&r300screen->zmask_mutex, mtx_plain | mtx_recursive);
+    r300screen->zmask_pool_enabled = r300screen->caps.zmask_ram &&
+        !SCREEN_DBG_ON(r300screen, DBG_NO_ZMASK_CACHE);
+
+    /* Changing shared R3xx depth to 4x4 for wide color requires the owner
+     * tracked by the cache. Otherwise choose 4x4 at allocation.
+     */
+    if (!r300screen->zmask_pool_enabled &&
+        !r300screen->caps.is_r400 && !r300screen->caps.is_r500)
+        r300screen->caps.z_compress = R300_ZCOMP_4X4;
 
     return &r300screen->screen;
 }

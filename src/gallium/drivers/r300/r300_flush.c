@@ -63,12 +63,9 @@ static void r300_flush_and_cleanup(struct r300_context *r300, unsigned flags,
     }
 }
 
-void r300_flush(struct pipe_context *pipe,
-                unsigned flags,
-                struct pipe_fence_handle **fence)
+static void r300_flush_cs(struct r300_context *r300, unsigned flags,
+                          struct pipe_fence_handle **fence)
 {
-    struct r300_context *r300 = r300_context(pipe);
-
     if (r300->dirty_hw) {
         r300_flush_and_cleanup(r300, flags, fence);
     } else {
@@ -84,46 +81,92 @@ void r300_flush(struct pipe_context *pipe,
             r300->rws->cs_flush(&r300->cs, flags, NULL);
         }
     }
+}
 
-    /* Update Hyper-Z status. */
+/* Submit any draws using the grant, leaving room for decompression. The
+ * caller's fence must cover both the draws and the decompressed depth.
+ */
+void r300_release_hyperz(struct r300_context *r300, unsigned flags,
+                         struct pipe_fence_handle **fence)
+{
+    r300_flush_cs(r300, flags, NULL);
+
+    if (r300->zmask_pool_enabled)
+        r300_zmask_decompress_resource(r300, NULL);
+    else if (r300->locked_zbuffer)
+        r300_decompress_zmask_locked(r300);
+    else
+        r300_decompress_zmask(r300);
+
+    r300_flush_cs(r300, flags, fence);
+    r300->rws->cs_sync_flush(&r300->cs);
+    r300_request_hyperz(r300, false);
+    r300->hyperz_enabled = false;
+    r300->hyperz_release_pending = false;
+    r300->hiz_in_use = false;
+
+    /* The next draw must emit the registers with HyperZ disabled. */
+    r300_mark_atom_dirty(r300, &r300->hyperz_state);
+    r300_update_hyperz(r300);
+}
+
+static void r300_flush_internal(struct pipe_context *pipe, unsigned flags,
+                                struct pipe_fence_handle **fence, bool allow_release)
+{
+    struct r300_context *r300 = r300_context(pipe);
+
     if (r300->hyperz_enabled) {
-        /* If there was a Z clear, keep Hyper-Z access. */
         if (r300->num_z_clears) {
             r300->hyperz_time_of_last_flush = os_time_get();
             r300->num_z_clears = 0;
-        } else if (r300->hyperz_time_of_last_flush - os_time_get() > 2000000) {
-            /* If there hasn't been a Z clear for 2 seconds, revoke Hyper-Z access. */
-            r300->hiz_in_use = false;
-
-            /* Decompress the Z buffer. */
-            if (r300->zmask_in_use) {
-                if (r300->locked_zbuffer) {
-                    r300_decompress_zmask_locked(r300);
-                } else {
-                    r300_decompress_zmask(r300);
-                }
-
-                if (fence && *fence)
-                    r300->rws->fence_reference(r300->rws, fence, NULL);
-                r300_flush_and_cleanup(r300, flags, fence);
+            r300->hyperz_release_pending = false;
+        } else if (!r300->zmask_decompress && !r300->zmask_pool_decompressing &&
+                   os_time_get() - r300->hyperz_time_of_last_flush > 2000000) {
+            /* A command-space flush may interrupt a draw or an internal clear. */
+            r300->hyperz_release_pending = !allow_release || r300->blitter->running;
+            if (!r300->hyperz_release_pending) {
+                r300_release_hyperz(r300, flags, fence);
+                return;
             }
-
-            /* Revoke Hyper-Z access, so that some other process can take it. */
-            r300->rws->cs_request_feature(&r300->cs, RADEON_FID_R300_HYPERZ_ACCESS,
-                                          false);
-            r300->hyperz_enabled = false;
         }
     }
+    r300_flush_cs(r300, flags, fence);
+}
+
+void r300_flush(struct pipe_context *pipe, unsigned flags,
+                struct pipe_fence_handle **fence)
+{
+    r300_flush_internal(pipe, flags, fence, false);
 }
 
 static void r300_flush_wrapped(struct pipe_context *pipe,
                                struct pipe_fence_handle **fence,
                                unsigned flags)
 {
+    struct r300_context *r300 = r300_context(pipe);
+
+    /* Without the ZMASK pool, other contexts cannot resolve compressed depth
+     * after an application flush. Write it out before publishing the fence.
+     */
+    if (!r300->zmask_pool_enabled && r300->zmask_in_use) {
+        if (r300->locked_zbuffer)
+            r300_decompress_zmask_locked(r300);
+        else
+            r300_decompress_zmask(r300);
+    }
+
+    /* Another context can write this image after the flush. Without ZMASK
+     * there is no compressed depth for that context to resolve first.
+     */
+    if (r300->hiz_in_use && !r300->zmask_in_use) {
+        r300->hiz_in_use = false;
+        r300_mark_atom_dirty(r300, &r300->hyperz_state);
+    }
+
     if (flags & PIPE_FLUSH_HINT_FINISH)
         flags &= ~PIPE_FLUSH_ASYNC;
 
-    r300_flush(pipe, flags, fence);
+    r300_flush_internal(pipe, flags, fence, true);
 }
 
 void r300_init_flush_functions(struct r300_context* r300)

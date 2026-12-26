@@ -323,8 +323,9 @@ static unsigned r300_pixels_to_dwords(unsigned stride,
     return (util_align_npot(stride, xblock) * align(height, yblock)) / (xblock * yblock);
 }
 
-static void r300_setup_hyperz_properties(struct r300_screen *screen,
-                                         struct r300_resource *tex)
+void r300_texture_set_zmask_mode(struct r300_screen *screen,
+                                 struct r300_resource *tex,
+                                 unsigned level, bool zcomp8x8)
 {
     /* The tile size of 1 DWORD in ZMASK RAM is:
      *
@@ -338,6 +339,33 @@ static void r300_setup_hyperz_properties(struct r300_screen *screen,
     static unsigned zmask_blocks_x_per_dw[4] = {4, 8, 12, 8};
     static unsigned zmask_blocks_y_per_dw[4] = {4, 4,  4, 8};
 
+    unsigned pipes = r300_hyperz_pipe_count(screen);
+    unsigned stride = align(r300_stride_to_width(tex->b.format,
+                                                 tex->tex.stride_in_bytes[level]), 16);
+    unsigned height = u_minify(tex->b.height0, level);
+    unsigned zcompsize = zcomp8x8 ? 8 : 4;
+    unsigned numdw = r300_pixels_to_dwords(stride, height,
+                            zmask_blocks_x_per_dw[pipes-1] * zcompsize,
+                            zmask_blocks_y_per_dw[pipes-1] * zcompsize);
+
+    /* Decompression writes whole 4x4 blocks. Smaller mip levels and
+     * cube faces can share a block, so they must use normal clears.
+     */
+    if (height >= 4 && numdw <= screen->caps.zmask_ram * pipes) {
+        tex->tex.zmask_dwords[level] = numdw;
+        tex->tex.zcomp8x8[level] = zcomp8x8;
+        tex->tex.zmask_stride_in_pixels[level] =
+            util_align_npot(stride, zmask_blocks_x_per_dw[pipes-1] * zcompsize);
+    } else {
+        tex->tex.zmask_dwords[level] = 0;
+        tex->tex.zcomp8x8[level] = false;
+        tex->tex.zmask_stride_in_pixels[level] = 0;
+    }
+}
+
+static void r300_setup_hyperz_properties(struct r300_screen *screen,
+                                         struct r300_resource *tex)
+{
     /* In HIZ RAM, one dword is always 8x8 pixels (each byte is 4x4 pixels),
      * but the blocks have very weird ordering.
      *
@@ -369,7 +397,7 @@ static void r300_setup_hyperz_properties(struct r300_screen *screen,
         pipes = r300_hyperz_pipe_count(screen);
 
         for (i = 0; i <= tex->b.last_level; i++) {
-            unsigned zcomp_numdw, zcompsize, hiz_numdw, stride, height;
+            unsigned hiz_numdw, stride, height;
 
             stride = r300_stride_to_width(tex->b.format,
                                           tex->tex.stride_in_bytes[i]);
@@ -377,28 +405,9 @@ static void r300_setup_hyperz_properties(struct r300_screen *screen,
             height = u_minify(tex->b.height0, i);
 
             /* The 8x8 compression mode needs macrotiling. */
-            zcompsize = screen->caps.z_compress == R300_ZCOMP_8X8 &&
-                       tex->tex.macrotile[i] &&
-                       tex->b.nr_samples <= 1 ? 8 : 4;
-
-            /* Get the ZMASK buffer size in dwords. */
-            zcomp_numdw = r300_pixels_to_dwords(stride, height,
-                                zmask_blocks_x_per_dw[pipes-1] * zcompsize,
-                                zmask_blocks_y_per_dw[pipes-1] * zcompsize);
-
-            /* Check whether we have enough ZMASK memory. */
-            if (util_format_get_blocksizebits(tex->b.format) == 32 &&
-                zcomp_numdw <= screen->caps.zmask_ram * pipes) {
-                tex->tex.zmask_dwords[i] = zcomp_numdw;
-                tex->tex.zcomp8x8[i] = zcompsize == 8;
-
-                tex->tex.zmask_stride_in_pixels[i] =
-                    util_align_npot(stride, zmask_blocks_x_per_dw[pipes-1] * zcompsize);
-            } else {
-                tex->tex.zmask_dwords[i] = 0;
-                tex->tex.zcomp8x8[i] = false;
-                tex->tex.zmask_stride_in_pixels[i] = 0;
-            }
+            r300_texture_set_zmask_mode(screen, tex, i,
+                                       screen->caps.z_compress == R300_ZCOMP_8X8 &&
+                                       tex->tex.macrotile[i] && tex->b.nr_samples <= 1);
 
             /* Now setup HIZ. */
             stride = util_align_npot(stride, hiz_align_x[pipes-1]);
