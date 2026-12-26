@@ -40,6 +40,8 @@ nir_def *nir_cross3(nir_builder *b, nir_def *x, nir_def *y);
 nir_def *nir_cross4(nir_builder *b, nir_def *x, nir_def *y);
 nir_def *nir_fast_length(nir_builder *b, nir_def *vec);
 nir_def *nir_nextafter(nir_builder *b, nir_def *x, nir_def *y);
+nir_def *nir_ffma16_emulated(nir_builder *b, nir_def *x, nir_def *y,
+                             nir_def *z);
 nir_def *nir_normalize(nir_builder *b, nir_def *vec);
 nir_def *nir_smoothstep(nir_builder *b, nir_def *edge0,
                         nir_def *edge1, nir_def *x);
