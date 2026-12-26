@@ -32,6 +32,16 @@ uint32_t panthor_kmod_get_flush_id(const struct pan_kmod_dev *dev);
 const struct drm_panthor_csif_info *
 panthor_kmod_get_csif_props(const struct pan_kmod_dev *dev);
 
+int
+panthor_kmod_ioctl_notrace(const struct pan_kmod_dev *dev, unsigned long cmd,
+                           void *args);
+
+#define panthor_kmod_ioctl(dev, op, arg)                                     \
+   ({                                                                        \
+      PAN_TRACE_SCOPE(PAN_TRACE_LIB_KMOD, "panthor_kmod_ioctl op=" #op);     \
+      panthor_kmod_ioctl_notrace(dev, op, arg);                              \
+   })
+
 #if defined(__cplusplus)
 } // extern "C"
 #endif

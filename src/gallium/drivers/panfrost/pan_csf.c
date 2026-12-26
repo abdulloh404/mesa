@@ -10,6 +10,7 @@
 #include "drm-uapi/panthor_drm.h"
 
 #include "genxml/cs_builder.h"
+#include "kmod/panthor_kmod.h"
 
 #include "gen_macros.h"
 #include "pan_cmdstream.h"
@@ -559,8 +560,8 @@ csf_submit_gsubmit(struct panfrost_context *ctx,
    int ret = 0;
 
    if (!ctx->is_noop) {
-      ret = pan_kmod_ioctl(panfrost_device_fd(dev),
-                           DRM_IOCTL_PANTHOR_GROUP_SUBMIT, gsubmit);
+      ret = panthor_kmod_ioctl(dev->kmod.dev,
+                               DRM_IOCTL_PANTHOR_GROUP_SUBMIT, gsubmit);
    }
 
    if (ret)
@@ -794,8 +795,8 @@ csf_sync_ctx_state(struct panfrost_context *ctx)
    if (!ctx->csf.is_init)
       return PIPE_NO_RESET;
 
-   ret = pan_kmod_ioctl(panfrost_device_fd(dev),
-                        DRM_IOCTL_PANTHOR_GROUP_GET_STATE, &state);
+   ret = panthor_kmod_ioctl(dev->kmod.dev, DRM_IOCTL_PANTHOR_GROUP_GET_STATE,
+                            &state);
    if (ret) {
       update_reset_status(ctx, PIPE_UNKNOWN_CONTEXT_RESET);
       mesa_loge("DRM_IOCTL_PANTHOR_GROUP_GET_STATE failed (err=%d)", errno);
@@ -1979,10 +1980,8 @@ GENX(csf_init_context)(struct panfrost_context *ctx)
       .vm_id = pan_kmod_vm_handle(dev->kmod.vm),
    };
 
-   int ret =
-      pan_kmod_ioctl(panfrost_device_fd(dev), DRM_IOCTL_PANTHOR_GROUP_CREATE,
-                     &gc);
-
+   int ret = panthor_kmod_ioctl(dev->kmod.dev, DRM_IOCTL_PANTHOR_GROUP_CREATE,
+                                &gc);
    if (ret)
       goto err_group_create;
 
@@ -2001,9 +2000,8 @@ GENX(csf_init_context)(struct panfrost_context *ctx)
       .max_chunks = pan_screen(ctx->base.screen)->csf_tiler_heap.max_chunks,
       .target_in_flight = 65535,
    };
-   ret = pan_kmod_ioctl(panfrost_device_fd(dev),
-                        DRM_IOCTL_PANTHOR_TILER_HEAP_CREATE, &thc);
-
+   ret = panthor_kmod_ioctl(dev->kmod.dev, DRM_IOCTL_PANTHOR_TILER_HEAP_CREATE,
+                            &thc);
    if (ret)
       goto err_tiler_heap;
 
@@ -2115,11 +2113,10 @@ err_tiler_heap_cs_bo:
 err_tiler_heap_tmp_geom_bo:
    panfrost_bo_unreference(ctx->csf.heap.desc_bo);
 err_tiler_heap_desc_bo:
-   pan_kmod_ioctl(panfrost_device_fd(dev),
-                  DRM_IOCTL_PANTHOR_TILER_HEAP_DESTROY, &thd);
+   panthor_kmod_ioctl(dev->kmod.dev, DRM_IOCTL_PANTHOR_TILER_HEAP_DESTROY,
+                      &thd);
 err_tiler_heap:
-   pan_kmod_ioctl(panfrost_device_fd(dev), DRM_IOCTL_PANTHOR_GROUP_DESTROY,
-                  &gd);
+   panthor_kmod_ioctl(dev->kmod.dev, DRM_IOCTL_PANTHOR_GROUP_DESTROY, &gd);
 err_group_create:
    return -1;
 }
@@ -2143,17 +2140,15 @@ GENX(csf_cleanup_context)(struct panfrost_context *ctx)
                             NULL);
    assert(!ret);
 
-   ret = pan_kmod_ioctl(panfrost_device_fd(dev),
-                        DRM_IOCTL_PANTHOR_TILER_HEAP_DESTROY, &thd);
+   ret = panthor_kmod_ioctl(dev->kmod.dev,
+                            DRM_IOCTL_PANTHOR_TILER_HEAP_DESTROY, &thd);
    assert(!ret);
 
    struct drm_panthor_group_destroy gd = {
       .group_handle = ctx->csf.group_handle,
    };
 
-   ret =
-      pan_kmod_ioctl(panfrost_device_fd(dev), DRM_IOCTL_PANTHOR_GROUP_DESTROY,
-                     &gd);
+   ret = panthor_kmod_ioctl(dev->kmod.dev, DRM_IOCTL_PANTHOR_GROUP_DESTROY, &gd);
    assert(!ret);
 
    panfrost_bo_unreference(ctx->csf.tmp_geom_bo);

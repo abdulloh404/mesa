@@ -631,12 +631,6 @@ struct pan_kmod_dev {
    void *user_priv;
 };
 
-#define pan_kmod_ioctl(fd, op, arg)                                          \
-   ({                                                                        \
-      PAN_TRACE_SCOPE(PAN_TRACE_LIB_KMOD, "pan_kmod_ioctl op=" #op);         \
-      drmIoctl(fd, op, arg);                                                 \
-   })
-
 struct pan_kmod_dev *
 pan_kmod_dev_create(int fd, uint32_t flags,
                     const struct pan_kmod_allocator *allocator);
@@ -1053,6 +1047,24 @@ pan_kmod_sync_reset(const struct pan_kmod_dev *dev, const uint32_t *handles,
    struct util_sync_provider *sync_ops = dev->sync_ops;
 
    return sync_ops->reset(sync_ops, handles, handle_count);
+}
+
+static int
+pan_kmod_sync_signal(const struct pan_kmod_dev *dev, const uint32_t *handles,
+                     uint32_t handle_count)
+{
+   struct util_sync_provider *sync_ops = dev->sync_ops;
+
+   return sync_ops->signal(sync_ops, handles, handle_count);
+}
+
+static inline int
+pan_kmod_sync_handle_to_fd(const struct pan_kmod_dev *dev, uint32_t handle,
+                           int *out_obj_fd)
+{
+   struct util_sync_provider *sync_ops = dev->sync_ops;
+
+   return sync_ops->handle_to_fd(sync_ops, handle, out_obj_fd);
 }
 
 static inline int
