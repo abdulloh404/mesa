@@ -10,6 +10,7 @@
 #include "kk_device.h"
 #include "kk_format.h"
 #include "kk_physical_device.h"
+#include "vk_format.h"
 
 #include "kosmickrisp/bridge/mtl_bridge.h"
 #include "kosmickrisp/bridge/mtl_format.h"
@@ -42,7 +43,8 @@ vk_image_to_mtl_texture_type(const struct vk_image *image,
 static enum mtl_texture_usage
 vk_image_usage_flags_to_mtl_texture_usage(VkImageUsageFlags usage_flags,
                                           VkImageCreateFlags create_flags,
-                                          bool supports_atomics)
+                                          bool supports_atomics,
+                                          VkFormat format, const void *pNext)
 {
    enum mtl_texture_usage usage = 0u;
 
@@ -63,8 +65,30 @@ vk_image_usage_flags_to_mtl_texture_usage(VkImageUsageFlags usage_flags,
    if (usage_flags & render_attachment)
       usage |= MTL_TEXTURE_USAGE_RENDER_TARGET;
 
-   if (create_flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)
-      usage |= MTL_TEXTURE_USAGE_PIXEL_FORMAT_VIEW;
+   if (create_flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) {
+      const struct VkImageFormatListCreateInfo *format_list =
+         (const struct VkImageFormatListCreateInfo *)vk_find_struct_const(
+            pNext, IMAGE_FORMAT_LIST_CREATE_INFO);
+
+      if (!format_list || format_list->viewFormatCount == 0) {
+         /* if no VkImageFormatListCreateInfo is attached, we must assume
+          * anything could be reinterpreted */
+         usage |= MTL_TEXTURE_USAGE_PIXEL_FORMAT_VIEW;
+      } else {
+         VkFormat base_format = vk_format_srgb_to_linear(format);
+
+         /* this optimizes for the special case of casting a linear image to
+          * it's sRGB interpretation, where adding the pixel format flag
+          * needlessly breaks compression */
+         for (int i = 0; i < format_list->viewFormatCount; ++i) {
+            if (vk_format_srgb_to_linear(format_list->pViewFormats[i]) !=
+                base_format) {
+               usage |= MTL_TEXTURE_USAGE_PIXEL_FORMAT_VIEW;
+               break;
+            }
+         }
+      }
+   }
 
    if (supports_atomics) {
       usage |= MTL_TEXTURE_USAGE_SHADER_READ;
@@ -260,7 +284,8 @@ kk_image_layout_calc_offsets(const struct kk_device *dev,
 void
 kk_image_layout_init(const struct kk_device *dev, const struct vk_image *image,
                      enum pipe_format format, const uint8_t width_scale,
-                     const uint8_t height_scale, struct kk_image_layout *layout)
+                     const uint8_t height_scale, struct kk_image_layout *layout,
+                     const void *pNext)
 {
    const struct kk_physical_device *pdev = kk_device_physical(dev);
    const struct kk_va_format *supported_format = kk_get_va_format(format);
@@ -275,7 +300,8 @@ kk_image_layout_init(const struct kk_device *dev, const struct vk_image *image,
    layout->optimized_layout = kk_image_layout_can_optimize(
       pdev, usage, image->tiling, image->create_flags, format);
    layout->usage = vk_image_usage_flags_to_mtl_texture_usage(
-      usage, image->create_flags, supported_format->atomic);
+      usage, image->create_flags, supported_format->atomic, image->format,
+      pNext);
    layout->create_flags = image->create_flags;
    layout->format.pipe = format;
    layout->format.mtl = supported_format->mtl_pixel_format;
