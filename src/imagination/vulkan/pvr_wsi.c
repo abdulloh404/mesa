@@ -65,6 +65,16 @@ static bool pvr_can_present_on_device(VkPhysicalDevice pdevice, int fd)
    return match;
 }
 
+static VkImageUsageFlags pvr_wsi_get_image_usage(VkPhysicalDevice pdevice)
+{
+   /* STORAGE to non-optimal images is not yet supported */
+   return VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+          VK_IMAGE_USAGE_SAMPLED_BIT |
+          VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+          VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+}
+
 VkResult pvr_wsi_init(struct pvr_physical_device *pdevice)
 {
    VkResult result;
@@ -81,6 +91,7 @@ VkResult pvr_wsi_init(struct pvr_physical_device *pdevice)
 
    pdevice->wsi_device.supports_modifiers = true;
    pdevice->wsi_device.can_present_on_device = pvr_can_present_on_device;
+   pdevice->wsi_device.get_image_usage = pvr_wsi_get_image_usage;
    pdevice->vk.wsi_device = &pdevice->wsi_device;
 
    return VK_SUCCESS;

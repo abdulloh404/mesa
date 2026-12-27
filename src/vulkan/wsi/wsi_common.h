@@ -211,6 +211,12 @@ struct wsi_device {
     */
    struct vk_queue *(*get_blit_queue)(VkDevice device);
 
+   /*
+    * A driver can implement this callback to override the image usage reported
+    * as supported in surface capabilities.
+    */
+   VkImageUsageFlags (*get_image_usage)(VkPhysicalDevice pdevice);
+
 #define WSI_CB(cb) PFN_vk##cb cb
    WSI_CB(AllocateMemory);
    WSI_CB(AllocateCommandBuffers);
@@ -342,7 +348,7 @@ wsi_common_create_swapchain_image(const struct wsi_device *wsi,
                                   VkImage *pImage);
 
 VkImageUsageFlags
-wsi_caps_get_image_usage(void);
+wsi_caps_get_image_usage(struct wsi_device *device);
 
 bool
 wsi_instance_supports_google_display_timing(const struct vk_instance *instance,
