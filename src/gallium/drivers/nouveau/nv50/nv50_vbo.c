@@ -939,6 +939,9 @@ nv50_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    if (unlikely(nv50->num_so_targets && !nv50->gmtyprog))
       nv50->state.prim_size = nv50_pipe_prim_to_prim_size[info->mode];
 
+   if (unlikely(nv50->bounce_needed_mask))
+      nv50_bounce_prepare_draw(nv50);
+
    nv50_state_validate_3d(nv50, ~0);
 
    for (unsigned i = 0; i < num_draws; i++) {

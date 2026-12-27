@@ -71,6 +71,7 @@ files_libnouveau = files(
   'nv50/nv50_context.c',
   'nv50/nv50_context.h',
   'nv50/nv50_formats.c',
+  'nv50/nv50_bounce.c',
   'nv50/nv50_miptree.c',
   'nv50/nv50_program.c',
   'nv50/nv50_program.h',

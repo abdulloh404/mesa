@@ -395,6 +395,20 @@ nv50_miptree_transfer_map(struct pipe_context *pctx,
    if (usage & PIPE_MAP_DIRECTLY)
       return NULL;
 
+   /* In-pass access to a bounced framebuffer attachment. */
+   if (usage & PIPE_MAP_READ) {
+      nv50_bounce_resolve_resource(nv50, res);
+   }
+   if (usage & PIPE_MAP_WRITE) {
+      const bool full = !(usage & PIPE_MAP_READ) &&
+         ((usage & PIPE_MAP_DISCARD_WHOLE_RESOURCE) ||
+          (level == 0 && box->x == 0 && box->y == 0 && box->z == 0 &&
+           box->width >= (int)res->width0 &&
+           box->height >= (int)res->height0 &&
+           box->depth >= (int)util_num_layers(res, 0)));
+      nv50_bounce_write_resource(nv50, res, full);
+   }
+
    tx = CALLOC_STRUCT(nv50_transfer);
    if (!tx)
       return NULL;

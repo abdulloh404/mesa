@@ -24,8 +24,16 @@ nv50_validate_fb(struct nv50_context *nv50)
    unsigned i;
    unsigned ms_mode = NV50_3D_MULTISAMPLE_MODE_MS1;
    uint32_t array_size = 0xffff, array_mode = 0;
+   bool cbuf_is_linear = false;
+   bool fb_has_tiled = false;
 
    nouveau_bufctx_reset(nv50->bufctx_3d, NV50_BIND_3D_FB);
+
+   for (i = 0; i < fb->nr_cbufs; ++i) {
+      if (fb->cbufs[i].texture &&
+          nouveau_bo_memtype(nv50_miptree(fb->cbufs[i].texture)->base.bo))
+         fb_has_tiled = true;
+   }
 
    BEGIN_NV04(push, NV50_3D(RT_CONTROL), 1);
    PUSH_DATA (push, (076543210 << 4) | fb->nr_cbufs);
@@ -37,6 +45,8 @@ nv50_validate_fb(struct nv50_context *nv50)
       struct nv50_miptree *mt;
       struct nv50_surface *sf;
       struct nouveau_bo *bo;
+      uint32_t offset, width, height;
+      unsigned level;
 
       if (!fb->cbufs[i].texture) {
          nv50_fb_set_null_rt(push, i);
@@ -45,7 +55,31 @@ nv50_validate_fb(struct nv50_context *nv50)
 
       mt = nv50_miptree(fb->cbufs[i].texture);
       sf = nv50_surface(nv50->fb_cbufs[i]);
+      offset = sf->offset;
+      level = sf->base.level;
+      width = sf->width;
+      height = sf->height;
+
+      if (unlikely(nv50->bounce_needed_mask & (1 << i)) &&
+          likely(nv50->bounce_rt[i])) {
+         /* Redirect to the context's tiled bounce surface. Tiled RTs
+          * derive their pitch from RT_HORIZ, so program the bounce
+          * surface's real size; SCREEN_SCISSOR still clips to the FB.
+          */
+         mt = nv50_miptree(nv50->bounce_rt[i]);
+         offset = 0;
+         level = 0;
+         width = mt->base.base.width0;
+         height = mt->base.base.height0;
+      }
+
       bo = mt->base.bo;
+
+      if (unlikely(!nouveau_bo_memtype(bo) && fb_has_tiled)) {
+         /* No bounce storage available: can't mix linear and tiled RTs. */
+         nv50_fb_set_null_rt(push, i);
+         continue;
+      }
 
       array_size = MIN2(array_size, sf->depth);
       if (mt->layout_3d)
@@ -55,30 +89,25 @@ nv50_validate_fb(struct nv50_context *nv50)
       assert(mt->layout_3d || !array_mode || array_size == 1);
 
       BEGIN_NV04(push, NV50_3D(RT_ADDRESS_HIGH(i)), 5);
-      PUSH_DATAh(push, mt->base.address + sf->offset);
-      PUSH_DATA (push, mt->base.address + sf->offset);
+      PUSH_DATAh(push, mt->base.address + offset);
+      PUSH_DATA (push, mt->base.address + offset);
       PUSH_DATA (push, nv50_format_table[sf->base.format].rt);
       if (likely(nouveau_bo_memtype(bo))) {
          assert(sf->base.texture->target != PIPE_BUFFER);
 
-         PUSH_DATA (push, mt->level[sf->base.level].tile_mode);
+         PUSH_DATA (push, mt->level[level].tile_mode);
          PUSH_DATA (push, mt->layer_stride >> 2);
          BEGIN_NV04(push, NV50_3D(RT_HORIZ(i)), 2);
-         PUSH_DATA (push, sf->width);
-         PUSH_DATA (push, sf->height);
-         BEGIN_NV04(push, NV50_3D(RT_ARRAY_MODE), 1);
-         PUSH_DATA (push, array_mode | array_size);
-         nv50->rt_array_mode = array_mode | array_size;
+         PUSH_DATA (push, width);
+         PUSH_DATA (push, height);
       } else {
          PUSH_DATA (push, 0);
          PUSH_DATA (push, 0);
          BEGIN_NV04(push, NV50_3D(RT_HORIZ(i)), 2);
          PUSH_DATA (push, NV50_3D_RT_HORIZ_LINEAR | mt->level[0].pitch);
          PUSH_DATA (push, sf->height);
-         BEGIN_NV04(push, NV50_3D(RT_ARRAY_MODE), 1);
-         PUSH_DATA (push, 0);
 
-         assert(!fb->zsbuf.texture);
+         cbuf_is_linear = true;
          assert(!mt->ms_mode);
       }
 
@@ -93,7 +122,18 @@ nv50_validate_fb(struct nv50_context *nv50)
       BCTX_REFN(nv50->bufctx_3d, 3D_FB, &mt->base, WR);
    }
 
-   if (fb->zsbuf.texture) {
+   if (array_size != 0xffff) {
+      nv50->rt_array_mode = cbuf_is_linear ? 0 : (array_mode | array_size);
+      BEGIN_NV04(push, NV50_3D(RT_ARRAY_MODE), 1);
+      PUSH_DATA (push, nv50->rt_array_mode);
+   }
+
+   /* A linear RT can only remain here if bounce storage is unavailable;
+    * hardware rejects linear RT + ZETA, so drop ZETA in that case.
+    */
+   nv50->zeta_disabled = fb->zsbuf.texture && cbuf_is_linear;
+
+   if (fb->zsbuf.texture && !cbuf_is_linear) {
       struct nv50_miptree *mt = nv50_miptree(fb->zsbuf.texture);
       struct nv50_surface *sf = nv50_surface(nv50->fb_zsbuf);
       int unk = mt->base.base.target == PIPE_TEXTURE_3D || sf->depth == 1;
