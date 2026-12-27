@@ -43,7 +43,8 @@ lima_nir_split_load_input_instr(nir_builder *b,
       return false;
 
    nir_intrinsic_instr *intrin = nir_def_as_intrinsic(ssa);
-   if (intrin->intrinsic != nir_intrinsic_load_input)
+   if (intrin->intrinsic != nir_intrinsic_load_input &&
+       intrin->intrinsic != nir_intrinsic_load_interpolated_input)
       return false;
 
    uint8_t swizzle = alu->src[0].swizzle[0];
@@ -78,6 +79,8 @@ lima_nir_split_load_input_instr(nir_builder *b,
 
    /* offset */
    new_intrin->src[0] = nir_src_for_ssa(intrin->src[0].ssa);
+   if (intrin->intrinsic == nir_intrinsic_load_interpolated_input)
+      new_intrin->src[1] = nir_src_for_ssa(intrin->src[1].ssa);
 
    nir_builder_instr_insert(b, &new_intrin->instr);
    nir_def_replace(&alu->def, &new_intrin->def);

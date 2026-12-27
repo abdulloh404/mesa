@@ -83,6 +83,7 @@ duplicate_modifier_alu(nir_builder *b, nir_alu_instr *alu, void *unused)
       return false;
 
    if (itr->intrinsic != nir_intrinsic_load_input &&
+       itr->intrinsic != nir_intrinsic_load_interpolated_input &&
        itr->intrinsic != nir_intrinsic_load_uniform)
       return false;
 
@@ -129,7 +130,7 @@ lima_nir_duplicate_load_uniforms(nir_shader *shader)
                                      (void *)nir_intrinsic_load_uniform);
 }
 
-/* Duplicate load inputs for every user.
+/* Duplicate flat varyings for every user.
  * Helps by utilizing the load input instruction slots that would
  * otherwise stay empty, and reduces register pressure. */
 bool
@@ -140,6 +141,17 @@ lima_nir_duplicate_load_inputs(nir_shader *shader)
    return nir_shader_intrinsics_pass(shader, duplicate_intrinsic,
                                      nir_metadata_control_flow,
                                      (void *)nir_intrinsic_load_input);
+}
+
+/* Same as above, but for smooth/centroid varyings.*/
+bool
+lima_nir_duplicate_interpolated_inputs(nir_shader *shader)
+{
+   nir_shader_clear_pass_flags(shader);
+
+   return nir_shader_intrinsics_pass(shader, duplicate_intrinsic,
+                                     nir_metadata_control_flow,
+                                     (void *)nir_intrinsic_load_interpolated_input);
 }
 
 static bool

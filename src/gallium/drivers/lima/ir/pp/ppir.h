@@ -321,6 +321,12 @@ typedef enum {
    ppir_perspective_w,
 } ppir_perspective;
 
+typedef enum {
+   ppir_qualifier_smooth,
+   ppir_qualifier_flat,
+   ppir_qualifier_centroid,
+} ppir_qualifier;
+
 typedef struct {
    ppir_node node;
    int index;
@@ -330,6 +336,7 @@ typedef struct {
    int num_src;
    ppir_perspective perspective;
    int sampler_dim;
+   ppir_qualifier qualifier;
 } ppir_load_node;
 
 typedef struct {

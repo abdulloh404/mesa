@@ -345,6 +345,9 @@ static bool ppir_emit_intrinsic(ppir_block *block, nir_instr *ni)
    switch (instr->intrinsic) {
    case nir_intrinsic_decl_reg:
    case nir_intrinsic_store_reg:
+   case nir_intrinsic_load_barycentric_pixel:
+   case nir_intrinsic_load_barycentric_centroid:
+   case nir_intrinsic_load_barycentric_sample:
       /* Nothing to do for these */
       return true;
 
@@ -353,13 +356,14 @@ static bool ppir_emit_intrinsic(ppir_block *block, nir_instr *ni)
       return true;
    }
 
-   case nir_intrinsic_load_input: {
+   case nir_intrinsic_load_input:
       mask = u_bit_consecutive(0, instr->num_components);
 
       lnode = ppir_node_create_dest(block, ppir_op_load_varying, &instr->def, mask);
       if (!lnode)
          return false;
 
+      lnode->qualifier = ppir_qualifier_flat;
       lnode->num_components = instr->num_components;
       lnode->index = nir_intrinsic_base(instr) * 4 + nir_intrinsic_component(instr);
       if (nir_src_is_const(instr->src[0]))
@@ -368,9 +372,37 @@ static bool ppir_emit_intrinsic(ppir_block *block, nir_instr *ni)
          lnode->num_src = 1;
          ppir_node_add_src(block->comp, &lnode->node, &lnode->src, instr->src, 1);
       }
+
       list_addtail(&lnode->node.list, &block->node_list);
       return true;
-   }
+
+   case nir_intrinsic_load_interpolated_input:
+      mask = u_bit_consecutive(0, instr->num_components);
+
+      lnode = ppir_node_create_dest(block, ppir_op_load_varying, &instr->def, mask);
+      if (!lnode)
+         return false;
+
+      lnode->num_components = instr->num_components;
+      lnode->index = nir_intrinsic_base(instr) * 4 + nir_intrinsic_component(instr);
+
+      nir_intrinsic_instr *bary_instr = nir_def_as_intrinsic(instr->src[0].ssa);
+      if (bary_instr->intrinsic == nir_intrinsic_load_barycentric_centroid)
+         lnode->qualifier = ppir_qualifier_centroid;
+      else if (bary_instr->intrinsic == nir_intrinsic_load_barycentric_pixel)
+         lnode->qualifier = ppir_qualifier_smooth;
+      else
+         UNREACHABLE("bad barycentric interp intrinsic\n");
+         
+      if (nir_src_is_const(instr->src[1]))
+         lnode->index += (uint32_t)(nir_src_as_float(instr->src[1]) * 4);
+      else {
+         lnode->num_src = 1;
+         ppir_node_add_src(block->comp, &lnode->node, &lnode->src, &instr->src[1], 1);
+      }
+
+      list_addtail(&lnode->node.list, &block->node_list);
+      return true;
 
    case nir_intrinsic_load_frag_coord:
    case nir_intrinsic_load_point_coord:

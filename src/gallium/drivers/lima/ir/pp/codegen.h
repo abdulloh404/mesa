@@ -78,7 +78,8 @@ typedef union __attribute__((__packed__)) {
       unsigned              source_type   :  2;
       unsigned              unknown_0     :  1; /* = 0 */
       unsigned              alignment     :  2;
-      unsigned              unknown_1     :  3; /* = 00 0 */
+      bool                  flat_shading  :  1;
+      unsigned              unknown_1     :  2;
       unsigned              offset_vector :  4;
       unsigned              unknown_2     :  2; /* = 00 */
       unsigned              offset_scalar :  2;

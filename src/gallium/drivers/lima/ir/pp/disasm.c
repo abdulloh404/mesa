@@ -200,6 +200,11 @@ print_varying(void *code, unsigned offset, FILE *fp)
    ppir_codegen_field_varying *varying = code;
 
    fprintf(fp, "load");
+   if (varying->imm.source_type == 0 &&
+       varying->imm.perspective == 0 &&
+       varying->imm.flat_shading) {
+         fprintf(fp, ".flat");
+   }
 
    bool perspective = varying->imm.source_type < 2 && varying->imm.perspective;
    if (perspective)
