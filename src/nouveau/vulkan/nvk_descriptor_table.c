@@ -120,6 +120,7 @@ nvk_descriptor_table_write_locked(struct nvk_descriptor_table *table,
    assert(desc_size == table->desc_size);
    memcpy(map, desc_data, table->desc_size);
    nvk_mem_arena_set_map_dirty(&table->arena);
+   p_atomic_inc(&table->update_count);
 }
 
 static void
@@ -130,6 +131,7 @@ nvk_descriptor_table_clear_locked(struct nvk_descriptor_table *table,
 
    memset(map, 0, table->desc_size);
    nvk_mem_arena_set_map_dirty(&table->arena);
+   p_atomic_inc(&table->update_count);
 }
 
 static VkResult

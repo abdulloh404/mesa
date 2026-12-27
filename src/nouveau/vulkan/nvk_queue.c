@@ -51,17 +51,31 @@ nvk_queue_heap_state_bind_image_heap(struct nvk_queue *queue,
       image_count = 1;
    }
 
-   const bool need_compute_bind = qhs->cs.image_heap_addr != image_heap_addr ||
-                                  qhs->cs.image_count != image_count;
-   const bool need_gfx_bind = qhs->gfx.image_heap_addr != image_heap_addr ||
-                              qhs->gfx.image_count != image_count;
+   /* Compute the effective bind type */
+   if (!(queue->engines & NVKMD_ENGINE_COMPUTE))
+      bind_type &= ~NVK_CMD_PUSH_BIND_COMPUTE;
+   if (!(queue->engines & NVKMD_ENGINE_3D))
+      bind_type &= ~NVK_CMD_PUSH_BIND_GRAPHICS;
 
-   /* If the heap is already bound, there's nothing to do */
-   if (!need_compute_bind && !need_gfx_bind)
+   /* Make sure we have something to do */
+   if (!bind_type)
       return VK_SUCCESS;
 
-   /* If we do not have 3D or Compute, there is also nothing to do */
-   if (!(queue->engines & (NVKMD_ENGINE_3D | NVKMD_ENGINE_COMPUTE)))
+   const bool need_compute_bind = (qhs->cs.image_heap_addr != image_heap_addr ||
+                                   qhs->cs.image_count != image_count) &&
+                                  bind_type & NVK_CMD_PUSH_BIND_COMPUTE;
+   const bool need_gfx_bind = (qhs->gfx.image_heap_addr != image_heap_addr ||
+                               qhs->gfx.image_count != image_count) &&
+                              bind_type & NVK_CMD_PUSH_BIND_GRAPHICS;
+
+   const bool need_compute_invalidate =
+      qhs->cs.image_heap_dirty && bind_type & NVK_CMD_PUSH_BIND_COMPUTE;
+   const bool need_gfx_invalidate =
+      qhs->gfx.image_heap_dirty && bind_type & NVK_CMD_PUSH_BIND_GRAPHICS;
+
+   /* If the heap is already bound and not invalidated, there's nothing to do */
+   if (!need_compute_bind && !need_gfx_bind && !need_compute_invalidate &&
+       !need_gfx_invalidate)
       return VK_SUCCESS;
 
    uint32_t push_data[16];
@@ -70,32 +84,36 @@ nvk_queue_heap_state_bind_image_heap(struct nvk_queue *queue,
                 nvk_queue_subchannels_from_engines(queue->engines));
    struct nv_push *p = &push;
 
-   if (queue->engines & NVKMD_ENGINE_COMPUTE &&
-       bind_type & NVK_CMD_PUSH_BIND_COMPUTE && need_compute_bind) {
+   if (need_compute_bind) {
       P_MTHD(p, NVA0C0, SET_TEX_HEADER_POOL_A);
       P_NVA0C0_SET_TEX_HEADER_POOL_A(p, image_heap_addr >> 32);
       P_NVA0C0_SET_TEX_HEADER_POOL_B(p, image_heap_addr);
       P_NVA0C0_SET_TEX_HEADER_POOL_C(p, image_count - 1);
-      P_IMMD(p, NVA0C0, INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI, {
-         .lines = LINES_ALL
-      });
-
       qhs->cs.image_heap_addr = image_heap_addr;
       qhs->cs.image_count = image_count;
    }
 
-   if (queue->engines & NVKMD_ENGINE_3D &&
-       bind_type & NVK_CMD_PUSH_BIND_GRAPHICS && need_gfx_bind) {
+   if (need_compute_bind || need_compute_invalidate) {
+      P_IMMD(p, NVA0C0, INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI, {
+         .lines = LINES_ALL
+      });
+      qhs->cs.image_heap_dirty = false;
+   }
+
+   if (need_gfx_bind) {
       P_MTHD(p, NV9097, SET_TEX_HEADER_POOL_A);
       P_NV9097_SET_TEX_HEADER_POOL_A(p, image_heap_addr >> 32);
       P_NV9097_SET_TEX_HEADER_POOL_B(p, image_heap_addr);
       P_NV9097_SET_TEX_HEADER_POOL_C(p, image_count - 1);
+      qhs->gfx.image_heap_addr = image_heap_addr;
+      qhs->gfx.image_count = image_count;
+   }
+
+   if (need_gfx_bind || need_gfx_invalidate) {
       P_IMMD(p, NV9097, INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI, {
          .lines = LINES_ALL
       });
-
-      qhs->gfx.image_heap_addr = image_heap_addr;
-      qhs->gfx.image_count = image_count;
+      qhs->gfx.image_heap_dirty = false;
    }
 
    return nvk_queue_push(queue, p);
@@ -114,18 +132,35 @@ nvk_queue_heap_state_bind_sampler_heap(struct nvk_queue *queue,
       sampler_count = 1;
    }
 
-   const bool need_compute_bind = qhs->cs.sampler_heap_addr != sampler_heap_addr ||
-                                  qhs->cs.sampler_count != sampler_count;
+   /* Compute the effective bind type */
+   if (!(queue->engines & NVKMD_ENGINE_COMPUTE))
+      bind_type &= ~NVK_CMD_PUSH_BIND_COMPUTE;
+   if (!(queue->engines & NVKMD_ENGINE_3D))
+      bind_type &= ~NVK_CMD_PUSH_BIND_GRAPHICS;
 
-   const bool need_gfx_bind = qhs->gfx.sampler_heap_addr != sampler_heap_addr ||
-                              qhs->gfx.sampler_count != sampler_count;
-
-   /* If the heap is already bound, there's nothing to do */
-   if (!need_compute_bind && !need_gfx_bind)
+   /* Make sure we have something to do */
+   if (!bind_type)
       return VK_SUCCESS;
 
-   /* If we do not have 3D or Compute, there is also nothing to do */
-   if (!(queue->engines & (NVKMD_ENGINE_3D | NVKMD_ENGINE_COMPUTE)))
+   const bool need_compute_bind =
+      (qhs->cs.sampler_heap_addr != sampler_heap_addr ||
+       qhs->cs.sampler_count != sampler_count) &&
+      bind_type & NVK_CMD_PUSH_BIND_COMPUTE;
+
+   const bool need_gfx_bind =
+      (qhs->gfx.sampler_heap_addr != sampler_heap_addr ||
+       qhs->gfx.sampler_count != sampler_count) &&
+      bind_type & NVK_CMD_PUSH_BIND_GRAPHICS;
+
+   const bool need_compute_invalidate =
+      qhs->cs.sampler_heap_dirty && bind_type & NVK_CMD_PUSH_BIND_COMPUTE;
+
+   const bool need_gfx_invalidate =
+      qhs->gfx.sampler_heap_dirty && bind_type & NVK_CMD_PUSH_BIND_GRAPHICS;
+
+   /* If the heap is already bound and not invalidated, there's nothing to do */
+   if (!need_compute_bind && !need_gfx_bind && !need_compute_invalidate &&
+       !need_gfx_invalidate)
       return VK_SUCCESS;
 
    uint32_t push_data[16];
@@ -134,32 +169,36 @@ nvk_queue_heap_state_bind_sampler_heap(struct nvk_queue *queue,
                 nvk_queue_subchannels_from_engines(queue->engines));
    struct nv_push *p = &push;
 
-   if (queue->engines & NVKMD_ENGINE_COMPUTE &&
-       bind_type & NVK_CMD_PUSH_BIND_COMPUTE && need_compute_bind) {
+   if (need_compute_bind) {
       P_MTHD(p, NVA0C0, SET_TEX_SAMPLER_POOL_A);
       P_NVA0C0_SET_TEX_SAMPLER_POOL_A(p, sampler_heap_addr >> 32);
       P_NVA0C0_SET_TEX_SAMPLER_POOL_B(p, sampler_heap_addr);
       P_NVA0C0_SET_TEX_SAMPLER_POOL_C(p, sampler_count - 1);
-      P_IMMD(p, NVA0C0, INVALIDATE_SAMPLER_CACHE_NO_WFI, {
-         .lines = LINES_ALL
-      });
-
       qhs->cs.sampler_heap_addr = sampler_heap_addr;
       qhs->cs.sampler_count = sampler_count;
    }
 
-   if (queue->engines & NVKMD_ENGINE_3D &&
-       bind_type & NVK_CMD_PUSH_BIND_GRAPHICS && need_gfx_bind) {
+   if (need_compute_bind || need_compute_invalidate) {
+      P_IMMD(p, NVA0C0, INVALIDATE_SAMPLER_CACHE_NO_WFI, {
+         .lines = LINES_ALL
+      });
+      qhs->cs.sampler_heap_dirty = false;
+   }
+
+   if (need_gfx_bind) {
       P_MTHD(p, NV9097, SET_TEX_SAMPLER_POOL_A);
       P_NV9097_SET_TEX_SAMPLER_POOL_A(p, sampler_heap_addr >> 32);
       P_NV9097_SET_TEX_SAMPLER_POOL_B(p, sampler_heap_addr);
       P_NV9097_SET_TEX_SAMPLER_POOL_C(p, sampler_count - 1);
+      qhs->gfx.sampler_heap_addr = sampler_heap_addr;
+      qhs->gfx.sampler_count = sampler_count;
+   }
+
+   if (need_gfx_bind || need_gfx_invalidate) {
       P_IMMD(p, NV9097, INVALIDATE_SAMPLER_CACHE_NO_WFI, {
          .lines = LINES_ALL
       });
-
-      qhs->gfx.sampler_heap_addr = sampler_heap_addr;
-      qhs->gfx.sampler_count = sampler_count;
+      qhs->gfx.sampler_heap_dirty = false;
    }
 
    return nvk_queue_push(queue, p);
@@ -176,11 +215,36 @@ nvk_queue_heap_state_bind_dev_heaps(struct nvk_queue *queue,
       nvk_descriptor_table_base_address(&dev->images);
    const uint32_t image_count =
       nvk_descriptor_table_alloc_count(&dev->images);
+   const uint64_t image_heap_update_count =
+      nvk_descriptor_table_update_count(&dev->images);
 
    const uint64_t sampler_heap_addr =
       nvk_descriptor_table_base_address(&dev->samplers);
    const uint32_t sampler_count =
       nvk_descriptor_table_alloc_count(&dev->samplers);
+   const uint64_t sampler_heap_update_count =
+      nvk_descriptor_table_update_count(&dev->samplers);
+
+   /* In case of device heap, the pool caches are invalidated when the previous
+    * heap is different or if the update count of the table is different.
+    *
+    * Because we update the count values after this, the dirty flag needs sticky
+    * in case of late binding.
+    */
+   queue->heap_state.gfx.image_heap_dirty |=
+      queue->heap_state.gfx.image_heap_addr != image_heap_addr ||
+      image_heap_update_count > queue->heap_state.gfx.image_heap_update_count;
+   queue->heap_state.cs.image_heap_dirty |=
+      queue->heap_state.cs.image_heap_addr != image_heap_addr ||
+      image_heap_update_count > queue->heap_state.cs.image_heap_update_count;
+   queue->heap_state.gfx.sampler_heap_dirty |=
+      queue->heap_state.gfx.sampler_heap_addr != sampler_heap_addr ||
+      sampler_heap_update_count >
+         queue->heap_state.gfx.sampler_heap_update_count;
+   queue->heap_state.cs.sampler_heap_dirty |=
+      queue->heap_state.cs.sampler_heap_addr != sampler_heap_addr ||
+      sampler_heap_update_count >
+         queue->heap_state.cs.sampler_heap_update_count;
 
    result = nvk_queue_heap_state_bind_image_heap(queue,
                                                  &queue->heap_state,
@@ -190,6 +254,9 @@ nvk_queue_heap_state_bind_dev_heaps(struct nvk_queue *queue,
    if (result != VK_SUCCESS)
       return result;
 
+   queue->heap_state.gfx.image_heap_update_count = image_heap_update_count;
+   queue->heap_state.cs.image_heap_update_count = image_heap_update_count;
+
    result = nvk_queue_heap_state_bind_sampler_heap(queue,
                                                    &queue->heap_state,
                                                    sampler_heap_addr,
@@ -197,6 +264,9 @@ nvk_queue_heap_state_bind_dev_heaps(struct nvk_queue *queue,
                                                    bind_type);
    if (result != VK_SUCCESS)
       return result;
+
+   queue->heap_state.gfx.sampler_heap_update_count = sampler_heap_update_count;
+   queue->heap_state.cs.sampler_heap_update_count = sampler_heap_update_count;
 
    return VK_SUCCESS;
 }
@@ -399,6 +469,14 @@ nvk_queue_exec_cmd_buffer(struct nvk_queue *queue,
          break;
 
       case NVK_CMD_PUSH_BIND_IMAGE_HEAP:
+         /* In case of user heap, a rebind even if identical always means
+          * invalidation as the user could have changed the heap on the host
+          * side. */
+         if (queue->heap_state.gfx.image_heap_addr == push->addr)
+            queue->heap_state.gfx.image_heap_dirty = true;
+         if (queue->heap_state.cs.image_heap_addr == push->addr)
+            queue->heap_state.cs.image_heap_dirty = true;
+
          result = nvk_queue_heap_state_bind_image_heap(
             queue, &queue->heap_state, push->addr,
             push->range / NVK_TEXTURE_HEADER_SIZE, push->bind_type);
@@ -407,6 +485,14 @@ nvk_queue_exec_cmd_buffer(struct nvk_queue *queue,
          break;
 
       case NVK_CMD_PUSH_BIND_SAMPLER_HEAP:
+         /* In case of user heap, a rebind even if identical always means
+          * invalidation as the user could have changed the heap on the host
+          * side. */
+         if (queue->heap_state.gfx.sampler_heap_addr == push->addr)
+            queue->heap_state.gfx.sampler_heap_dirty = true;
+         if (queue->heap_state.cs.sampler_heap_addr == push->addr)
+            queue->heap_state.cs.sampler_heap_dirty = true;
+
          result = nvk_queue_heap_state_bind_sampler_heap(
             queue, &queue->heap_state, push->addr,
             push->range / NVK_SAMPLER_HEADER_SIZE, push->bind_type);
