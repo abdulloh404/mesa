@@ -119,6 +119,13 @@ os_time_get_absolute_timeout(uint64_t timeout)
    return abs_timeout;
 }
 
+#if DETECT_OS_POSIX_LITE
+#  define YIELD() sched_yield()
+#elif DETECT_OS_WINDOWS
+#  define YIELD() YieldProcessor()
+#else
+#  define YIELD()
+#endif
 
 bool
 os_wait_until_zero(volatile int *var, uint64_t timeout)
@@ -131,9 +138,7 @@ os_wait_until_zero(volatile int *var, uint64_t timeout)
 
    if (timeout == OS_TIMEOUT_INFINITE) {
       while (p_atomic_read(var)) {
-#if DETECT_OS_POSIX_LITE
-         sched_yield();
-#endif
+          YIELD();
       }
       return true;
    }
@@ -145,9 +150,7 @@ os_wait_until_zero(volatile int *var, uint64_t timeout)
          if (os_time_timeout(start_time, end_time, os_time_get_nano()))
             return false;
 
-#if DETECT_OS_POSIX_LITE
-         sched_yield();
-#endif
+         YIELD();
       }
       return true;
    }
@@ -167,9 +170,7 @@ os_wait_until_zero_abs_timeout(volatile int *var, int64_t timeout)
       if (os_time_get_nano() >= timeout)
          return false;
 
-#if DETECT_OS_POSIX_LITE
-      sched_yield();
-#endif
+      YIELD();
    }
    return true;
 }
