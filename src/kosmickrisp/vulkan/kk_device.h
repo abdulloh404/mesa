@@ -101,6 +101,15 @@ struct kk_device {
 
    struct vk_meta_device meta;
 
+   /* Stand-in textures for null descriptors: a BO holding their resource IDs
+    * (indexed by enum kk_null_texture_slot), followed by the backing store of
+    * the texel buffer stand-ins. NULL unless nullDescriptor is enabled. */
+   struct {
+      struct kk_bo *bo;
+      mtl_texture *tex[KK_NULL_TEX_COUNT];
+      bool is_buf[KK_NULL_TEX_COUNT];
+   } null_textures;
+
    /* Geomtry heap */
    struct kk_bo *heap;
    util_once_flag heap_init_once;

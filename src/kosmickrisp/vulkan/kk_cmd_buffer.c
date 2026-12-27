@@ -993,6 +993,7 @@ uint64_t
 kk_upload_descriptor_root(struct kk_cmd_buffer *cmd,
                           VkPipelineBindPoint bind_point)
 {
+   struct kk_device *dev = kk_cmd_buffer_device(cmd);
    struct kk_descriptor_state *desc = kk_get_descriptors_state(cmd, bind_point);
    struct kk_root_descriptor_table *root = &desc->root;
    struct kk_ptr root_ptr = kk_pool_alloc(cmd, sizeof(*root), 8u);
@@ -1000,6 +1001,8 @@ kk_upload_descriptor_root(struct kk_cmd_buffer *cmd,
       return 0u;
 
    root->addr = root_ptr.gpu;
+   root->null_textures =
+      dev->null_textures.bo ? dev->null_textures.bo->gpu : 0u;
 
    memcpy(root_ptr.cpu, root, sizeof(*root));
    desc->root_dirty = false;

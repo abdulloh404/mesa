@@ -36,6 +36,12 @@ mtl_new_texture_with_descriptor(mtl_heap *heap,
    return NULL;
 }
 
+mtl_texture *
+mtl_new_device_texture(mtl_device *device, const struct kk_image_layout *layout)
+{
+   return NULL;
+}
+
 void
 mtl_heap_set_label(mtl_heap *heap, const char *label)
 {
