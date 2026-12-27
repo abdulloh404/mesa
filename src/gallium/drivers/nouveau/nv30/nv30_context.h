@@ -52,21 +52,7 @@ struct nv30_context {
 
    struct nouveau_bufctx *bufctx;
 
-   /* What the hardware is set to. A context switch replaces it with the
-    * previous context's, so a context's own settings don't belong here.
-    */
-   struct {
-      unsigned rt_enable;
-      unsigned scissor_off;
-      unsigned num_vtxelts;
-      int index_bias;
-      bool prim_restart;
-      bool flushed;
-      /* user clip planes holding the z planes, see nv30_validate_clip() */
-      unsigned zclip_planes;
-      struct nv30_fragprog *fragprog;
-      uint32_t filter_opt[PIPE_MAX_SAMPLERS]; /* TEX_FILTER_OPTIMIZATION */
-   } state;
+   struct nv30_graph_state state;
 
    uint32_t dirty;
 

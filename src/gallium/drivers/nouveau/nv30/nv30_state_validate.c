@@ -512,8 +512,7 @@ nv30_state_context_switch(struct nv30_context *nv30)
 {
    struct nv30_context *prev = nv30->screen->cur_ctx;
 
-   if (prev)
-      nv30->state = prev->state;
+   nv30->state = prev ? prev->state : nv30->screen->save_state;
    nv30->dirty = NV30_NEW_ALL;
 
    if (!nv30->vertex)

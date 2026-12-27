@@ -705,6 +705,10 @@ nv30_screen_create(struct nouveau_device *dev)
 
    list_inithead(&screen->queries);
 
+   /* the hardware's initial setting isn't known, so match nothing */
+   memset(screen->save_state.filter_opt, 0xff,
+          sizeof(screen->save_state.filter_opt));
+
    /* Vertex program constant slots 0-5 hold the user clip planes. NV3x
     * keeps the viewport in slots 118 and 119, which nv30_vp_const_slot()
     * skips.
