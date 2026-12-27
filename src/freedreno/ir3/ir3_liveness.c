@@ -104,6 +104,13 @@ ir3_calc_liveness_for(void *mem_ctx, struct ir3 *ir, reg_filter_cb filter_src,
 {
    struct ir3_liveness *live = rzalloc(mem_ctx, struct ir3_liveness);
 
+   /* Merge sets order their definitions by instr->ip, numbered in a preorder
+    * walk of the dominance tree. Everything that builds merge sets does so
+    * with freshly-computed liveness, so number the instructions here to make
+    * sure the ips reflect the current program.
+    */
+   ir3_index_instrs_for_merge_sets(ir);
+
    /* Reserve name 0 to mean "doesn't have a name yet" to make the debug
     * output nicer.
     */
@@ -148,8 +155,74 @@ ir3_calc_liveness_for(void *mem_ctx, struct ir3 *ir, reg_filter_cb filter_src,
    return live;
 }
 
+/* Only defs that this liveness named; filtered-out defs may carry stale names
+ * from another pass.
+ */
+static bool
+src_has_named_def(struct ir3_liveness *live, struct ir3_register *src)
+{
+   return src->def && src->def->name < live->definitions_count &&
+          live->definitions[src->def->name] == src->def;
+}
+
+static int
+cmp_unsigned(const void *a, const void *b)
+{
+   unsigned ua = *(const unsigned *)a, ub = *(const unsigned *)b;
+   return ua < ub ? -1 : ua > ub;
+}
+
+/* Record the instr->ip of every use of every def, so that
+ * ir3_def_live_after() can find uses later in a block without walking it.
+ * This relies on the ips assigned by ir3_calc_liveness_for(), so like the rest
+ * of the liveness information it is only valid until the IR changes.
+ */
+void
+ir3_liveness_index_uses(struct ir3_liveness *live, struct ir3 *ir)
+{
+   unsigned *start =
+      rzalloc_array(live, unsigned, live->definitions_count + 1);
+
+   foreach_block (block, &ir->block_list) {
+      foreach_instr (instr, &block->instr_list) {
+         foreach_src (src, instr) {
+            if (src_has_named_def(live, src))
+               start[src->def->name + 1]++;
+         }
+      }
+   }
+
+   for (unsigned i = 0; i < live->definitions_count; i++)
+      start[i + 1] += start[i];
+
+   unsigned *ips = ralloc_array(live, unsigned,
+                                MAX2(start[live->definitions_count], 1));
+   unsigned *fill = ralloc_array(live, unsigned, live->definitions_count);
+   memcpy(fill, start, live->definitions_count * sizeof(*fill));
+
+   foreach_block (block, &ir->block_list) {
+      foreach_instr (instr, &block->instr_list) {
+         foreach_src (src, instr) {
+            if (src_has_named_def(live, src))
+               ips[fill[src->def->name]++] = instr->ip;
+         }
+      }
+   }
+
+   ralloc_free(fill);
+
+   for (unsigned i = 0; i < live->definitions_count; i++) {
+      if (start[i + 1] - start[i] > 1)
+         qsort(&ips[start[i]], start[i + 1] - start[i], sizeof(*ips),
+               cmp_unsigned);
+   }
+
+   live->use_ips_start = start;
+   live->use_ips = ips;
+}
+
 /* Return true if "def" is live after "instr". It's assumed that "def"
- * dominates "instr".
+ * dominates "instr". Uses must be indexed with ir3_liveness_index_uses().
  */
 bool
 ir3_def_live_after(struct ir3_liveness *live, struct ir3_register *def,
@@ -167,17 +240,27 @@ ir3_def_live_after(struct ir3_liveness *live, struct ir3_register *def,
       return false;
 
    /* Ok, now comes the tricky case, where "def" is killed somewhere in
-    * "instr"'s block and we have to check if it's before or after.
+    * "instr"'s block and we have to check if it's before or after. The block's
+    * instructions have consecutive ips, so look for a use with an ip in
+    * (instr->ip, last ip of the block].
     */
-   foreach_instr_rev (test_instr, &instr->block->instr_list) {
-      if (test_instr == instr)
-         break;
+   assert(live->use_ips);
+   const unsigned *ips = live->use_ips;
+   unsigned lo = live->use_ips_start[def->name];
+   unsigned hi = live->use_ips_start[def->name + 1];
 
-      for (unsigned i = 0; i < test_instr->srcs_count; i++) {
-         if (test_instr->srcs[i]->def == def)
-            return true;
-      }
+   while (lo < hi) {
+      unsigned mid = lo + (hi - lo) / 2;
+      if (ips[mid] <= instr->ip)
+         lo = mid + 1;
+      else
+         hi = mid;
    }
 
-   return false;
+   if (lo == live->use_ips_start[def->name + 1])
+      return false;
+
+   struct ir3_instruction *last =
+      list_last_entry(&instr->block->instr_list, struct ir3_instruction, node);
+   return ips[lo] <= last->ip;
 }

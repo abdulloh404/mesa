@@ -1580,6 +1580,8 @@ ir3_ra_shared(struct ir3_shader_variant *v, struct ir3_liveness **live_ptr)
    (*live_ptr)->interval_offset = interval_offset;
 
    /* Create merge sets for the splits/collects created by this pass. */
+   ir3_liveness_index_uses(*live_ptr, v->ir);
+
    foreach_block (block, &v->ir->block_list) {
       foreach_instr (instr, &block->instr_list) {
          if (instr->serialno > last_old_serialno &&
