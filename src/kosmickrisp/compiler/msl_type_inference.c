@@ -763,7 +763,13 @@ emit_src_component(struct nir_to_msl_ctx *ctx, nir_src *src, unsigned comp)
       } else if (v == -INFINITY) {
          P(ctx, "(-INFINITY");
       } else if (isnan(v)) {
-         P(ctx, "(NAN");
+         if (src->ssa->bit_size == 16) {
+            P(ctx, "(as_type<half>(ushort(%" PRIu64 "u))",
+              nir_src_comp_as_uint(*src, comp));
+         } else {
+            P(ctx, "(as_type<float>(%" PRIu64 "u)",
+              nir_src_comp_as_uint(*src, comp));
+         }
       } else {
          /* Building the types explicitly is required since the MSL compiler is
           * too dumb to understand that "max(as_type<int>(t53), -2147483648)" is
