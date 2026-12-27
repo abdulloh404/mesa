@@ -14,8 +14,8 @@ static void
 fill_feature_map(struct rkt_feature_map *map, const struct pipe_tensor *tensor)
 {
    map->index = tensor->index;
-   map->width = tensor->dims[1];
-   map->height = tensor->dims[2];
+   map->width = tensor->dims[2];
+   map->height = tensor->dims[1];
    map->channels = tensor->dims[3];
    map->zero_point = tensor->zero_point;
    map->scale = tensor->scale;
@@ -39,8 +39,8 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
    fill_feature_map(&operation->input, poperation->input_tensors[0]);
    fill_feature_map(&operation->output, poperation->output_tensors[0]);
 
-   operation->conv.weights_width = poperation->conv.weight_tensor->dims[1];
-   operation->conv.weights_height = poperation->conv.weight_tensor->dims[2];
+   operation->conv.weights_width = poperation->conv.weight_tensor->dims[2];
+   operation->conv.weights_height = poperation->conv.weight_tensor->dims[1];
    operation->conv.weights_zero_point =
       poperation->conv.weight_tensor->zero_point;
    operation->conv.weights_scale = poperation->conv.weight_tensor->scale;
