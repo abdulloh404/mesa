@@ -1656,9 +1656,10 @@ nvk_create_drm_physical_device(struct vk_instance *_instance,
       goto fail_disk_cache;
    }
 
+   uint32_t bar_heap_idx;
    if (pdev->info.vram_size_B > 0) {
       uint32_t vram_heap_idx = pdev->mem_heap_count++;
-      uint32_t bar_heap_idx = vram_heap_idx;
+      bar_heap_idx = vram_heap_idx;
       pdev->mem_heaps[vram_heap_idx] = (struct nvk_memory_heap) {
          .size = pdev->info.vram_size_B,
          .flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT,
@@ -1682,15 +1683,6 @@ nvk_create_drm_physical_device(struct vk_instance *_instance,
          .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
          .heapIndex = vram_heap_idx,
       };
-
-      if (pdev->info.cls_eng3d >= MAXWELL_A) {
-         pdev->mem_types[pdev->mem_type_count++] = (VkMemoryType) {
-            .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
-                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
-                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-            .heapIndex = bar_heap_idx,
-         };
-      }
    }
 
    uint32_t sysmem_heap_idx = pdev->mem_heap_count++;
@@ -1731,6 +1723,15 @@ nvk_create_drm_physical_device(struct vk_instance *_instance,
                           VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
          .heapIndex = sysmem_heap_idx,
       };
+
+      if (pdev->info.vram_size_B > 0 && pdev->info.cls_eng3d >= MAXWELL_A) {
+         pdev->mem_types[pdev->mem_type_count++] = (VkMemoryType) {
+            .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            .heapIndex = bar_heap_idx,
+         };
+      }
    }
 
    assert(pdev->mem_heap_count <= ARRAY_SIZE(pdev->mem_heaps));
