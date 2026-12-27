@@ -5598,6 +5598,10 @@ iris_store_cs_state(const struct iris_screen *screen,
       desc.RegistersPerThread =
          intel_register_blocks(screen->devinfo, shader->info.grf_used);
 #endif
+#if GFX_VER >= 35
+      desc.Dynamic_Pref_SLM_increase =
+         shader->total_shared ? SLM_SIZE_MAX_FULL : SLM_SIZE_DISABLE;
+#endif
    }
 }
 
@@ -9847,6 +9851,10 @@ iris_emit_compute_walker(struct iris_context *ice,
 #if GFX_VER >= 30
    idd.RegistersPerThread =
       intel_register_blocks(devinfo, shader->info.grf_used);
+#endif
+#if GFX_VER >= 35
+   idd.Dynamic_Pref_SLM_increase =
+      shader->total_shared ? SLM_SIZE_MAX_FULL : SLM_SIZE_DISABLE;
 #endif
 
 struct GENX(COMPUTE_WALKER_BODY) body = {
