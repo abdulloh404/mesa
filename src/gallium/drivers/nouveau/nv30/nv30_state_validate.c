@@ -514,6 +514,12 @@ nv30_state_context_switch(struct nv30_context *nv30)
 
    nv30->state = prev ? prev->state : nv30->screen->save_state;
    nv30->dirty = NV30_NEW_ALL;
+   nv30->fragprog.dirty_samplers = BITFIELD_MASK(16);
+
+   /* A validate that doesn't include the program can still replay it from the
+    * bufctx, so prev->state.fragprog may not be what the hardware runs.
+    */
+   nv30->state.fragprog = NULL;
 
    if (!nv30->vertex)
       nv30->dirty &= ~(NV30_NEW_VERTEX | NV30_NEW_ARRAYS);
