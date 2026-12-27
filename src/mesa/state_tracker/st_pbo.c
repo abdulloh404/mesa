@@ -565,6 +565,7 @@ create_fs(struct st_context *st, bool download,
                             result,
                             nir_imm_int(&b, 0),
                             .src_type = nir_type,
+                            .format = format,
                             .image_dim = GLSL_SAMPLER_DIM_BUF);
    } else {
       nir_store_output(&b, result, nir_imm_int(&b, 0),

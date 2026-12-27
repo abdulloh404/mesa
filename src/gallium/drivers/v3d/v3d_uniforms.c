@@ -451,6 +451,21 @@ v3d_write_uniforms(struct v3d_context *v3d, struct v3d_job *job,
                         cl_aligned_u32(&uniforms, job->num_layers);
                         break;
 
+                case QUNIFORM_PATCH_VERTICES_IN:
+                        /* The evaluation shader reads the patch produced by
+                         * the control shader, so its gl_PatchVerticesIn is
+                         * the control shader's output vertex count.
+                         */
+                        if (v3d->prog.tcs &&
+                            (shader == v3d->prog.tes ||
+                             shader == v3d->prog.tes_bin)) {
+                                cl_aligned_u32(&uniforms,
+                                               v3d->prog.tcs->prog_data.tcs->vertices_out);
+                        } else {
+                                cl_aligned_u32(&uniforms, v3d->patch_vertices);
+                        }
+                        break;
+
                 case QUNIFORM_BLEND_CONSTANT_R:
                         cl_aligned_f(&uniforms, v3d->blend_color.f.color[0]);
                         break;
@@ -523,7 +538,8 @@ v3d_set_shader_uniform_dirty_flags(struct v3d_compiled_shader *shader)
                          * its uniforms.
                          */
                         dirty |= V3D_DIRTY_FRAGTEX | V3D_DIRTY_VERTTEX |
-                                 V3D_DIRTY_GEOMTEX;
+                                 V3D_DIRTY_GEOMTEX | V3D_DIRTY_TCSTEX |
+                                 V3D_DIRTY_TESTEX;
                         break;
 
                 case QUNIFORM_SSBO_OFFSET:
@@ -553,6 +569,12 @@ v3d_set_shader_uniform_dirty_flags(struct v3d_compiled_shader *shader)
 
                 case QUNIFORM_FB_LAYERS:
                         dirty |= V3D_DIRTY_FRAMEBUFFER;
+                        break;
+
+                case QUNIFORM_PATCH_VERTICES_IN:
+                        dirty |= V3D_DIRTY_PATCH_VERTICES |
+                                 V3D_DIRTY_COMPILED_TCS |
+                                 V3D_DIRTY_COMPILED_TCS_BIN;
                         break;
 
                 case QUNIFORM_BLEND_CONSTANT_R:

@@ -8,7 +8,7 @@ deqp_args = [
     "--deqp-surface-width=256",
     "--deqp-visibility=hidden",
 ]
-version_check = "GL ES 3.1.*git"
+version_check = "GL ES 3.2.*git"
 renderer_check = "V3D 4.2.14"
 prefix = "ubsan-"
 

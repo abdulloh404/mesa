@@ -582,7 +582,7 @@ void st_init_limits(struct pipe_screen *screen,
    c->MaxCombinedShaderOutputResources += c->MaxCombinedImageUniforms;
    c->MaxImageUnits = MAX_IMAGE_UNITS;
    if (c->Program[MESA_SHADER_FRAGMENT].MaxImageUniforms &&
-       screen->caps.image_store_formatted) {
+       (screen->caps.image_store_formatted || api == API_OPENGLES2)) {
       extensions->ARB_shader_image_load_store = GL_TRUE;
       extensions->ARB_shader_image_size = GL_TRUE;
    }

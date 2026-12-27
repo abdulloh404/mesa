@@ -126,6 +126,9 @@ v3d_init_shader_caps(struct v3d_screen *screen)
                 case MESA_SHADER_FRAGMENT:
                 case MESA_SHADER_GEOMETRY:
                         break;
+                case MESA_SHADER_TESS_CTRL:
+                case MESA_SHADER_TESS_EVAL:
+                        break;
                 case MESA_SHADER_COMPUTE:
                         if (!screen->has_csd)
                                 continue;
@@ -143,6 +146,10 @@ v3d_init_shader_caps(struct v3d_screen *screen)
                 switch (i) {
                 case MESA_SHADER_VERTEX:
                         caps->max_inputs = V3D_MAX_VS_INPUTS / 4;
+                        break;
+                case MESA_SHADER_TESS_CTRL:
+                case MESA_SHADER_TESS_EVAL:
+                        caps->max_inputs = V3D_MAX_TS_INPUTS / 4;
                         break;
                 case MESA_SHADER_GEOMETRY:
                         caps->max_inputs = V3D_MAX_GS_INPUTS / 4;
@@ -171,7 +178,10 @@ v3d_init_shader_caps(struct v3d_screen *screen)
 
                 caps->max_shader_buffers =
                         screen->has_cache_flush &&
-                        (i != MESA_SHADER_VERTEX && i != MESA_SHADER_GEOMETRY) ?
+                        (i != MESA_SHADER_VERTEX &&
+                         i != MESA_SHADER_TESS_CTRL &&
+                         i != MESA_SHADER_TESS_EVAL &&
+                         i != MESA_SHADER_GEOMETRY) ?
                         PIPE_MAX_SHADER_BUFFERS : 0;
 
                 caps->max_shader_images =
@@ -313,7 +323,7 @@ v3d_init_screen_caps(struct v3d_screen *screen)
 
         caps->glsl_feature_level = 330;
 
-        caps->essl_feature_level = 310;
+        caps->essl_feature_level = 320;
 
         caps->glsl_feature_level_compatibility = 140;
 
@@ -361,8 +371,18 @@ v3d_init_screen_caps(struct v3d_screen *screen)
         caps->max_geometry_total_output_components = 1024;
         /* MAX_GEOMETRY_TOTAL_OUTPUT_COMPONENTS / 4 */
         caps->max_geometry_output_vertices = 256;
+
         caps->max_gs_invocations = 32;
 
+        if (screen->devinfo.ver >= 42) {
+                /* Unit is vec4 slots: 30 gives the GL minimum of 120 components. */
+                caps->max_shader_patch_varyings = 30;
+                /* The backend handles the tessellation levels as plain
+                 * per-patch inputs and outputs (VPM patch rows).
+                 */
+                caps->glsl_tess_levels_as_inputs = true;
+                screen->prim_types |= BITFIELD_BIT(MESA_PRIM_PATCHES);
+        }
         caps->supported_prim_modes =
         caps->supported_prim_modes_with_restart = screen->prim_types;
 

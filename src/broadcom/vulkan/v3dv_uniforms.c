@@ -714,6 +714,9 @@ v3dv_write_uniforms_wg_offsets(struct v3dv_cmd_buffer *cmd_buffer,
          cl_aligned_f(&uniforms, job->cmd_buffer->vk.dynamic_graphics_state.cb.blend_constants[3]);
          break;
 
+      case QUNIFORM_PATCH_VERTICES_IN:
+         UNREACHABLE("Vulkan tessellation not yet supported");
+
       default:
          UNREACHABLE("unsupported quniform_contents uniform type\n");
       }

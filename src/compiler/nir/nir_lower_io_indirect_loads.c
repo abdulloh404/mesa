@@ -50,16 +50,8 @@ typedef struct {
 static bool
 is_compact(nir_shader *nir, nir_intrinsic_instr *intr)
 {
-   if (!nir->options->compact_arrays ||
-       (nir->info.stage == MESA_SHADER_VERTEX && !nir_is_output_load(intr)))
-      return false;
-
-   nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
-   return (sem.location >= VARYING_SLOT_CLIP_DIST0 &&
-           sem.location <= VARYING_SLOT_CULL_DIST1) ||
-          (nir->info.stage == MESA_SHADER_TESS_CTRL &&
-          (sem.location == VARYING_SLOT_TESS_LEVEL_INNER ||
-           sem.location == VARYING_SLOT_TESS_LEVEL_OUTER));
+   return nir_is_io_compact(nir, nir_is_output_load(intr),
+                            nir_intrinsic_io_semantics(intr).location);
 }
 
 static var_info *

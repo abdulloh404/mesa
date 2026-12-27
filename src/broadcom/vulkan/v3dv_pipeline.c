@@ -3583,7 +3583,9 @@ compute_vpm_config(struct v3dv_pipeline *pipeline)
    }
 
    if (!v3d_compute_vpm_config(&pipeline->device->devinfo,
-                               vs_bin, vs, gs_bin, gs,
+                               vs_bin, vs,
+                               NULL, NULL, NULL, NULL,
+                               gs_bin, gs, 0,
                                &pipeline->vpm_cfg_bin,
                                &pipeline->vpm_cfg)) {
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
