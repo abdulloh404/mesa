@@ -27,7 +27,7 @@ extern "C" {
 #define AGX_NUM_UNIFORMS (512)
 
 /* Semi-arbitrary limit for spill slot allocation */
-#define AGX_NUM_MODELED_REGS_LOG2 (11)
+#define AGX_NUM_MODELED_REGS_LOG2 (16)
 #define AGX_NUM_MODELED_REGS      (1 << AGX_NUM_MODELED_REGS_LOG2)
 
 /* Limit on number of sources for non-phi instructions */
@@ -93,7 +93,7 @@ typedef struct {
     */
    unsigned reg : AGX_NUM_MODELED_REGS_LOG2;
    bool has_reg     : 1;
-   unsigned padding : 6;
+   unsigned padding : 1;
 } agx_index;
 static_assert(sizeof(agx_index) == 8, "packed");
 
@@ -546,6 +546,9 @@ typedef struct {
    /* Stats for shader-db */
    unsigned loop_count;
    unsigned max_reg;
+
+   /* Max used registers, either physical registers or spill slots */
+   unsigned max_used_register_slots;
 
    /* Promoted constants. These will be appended to the binary at the end. */
    uint16_t rodata[512];
@@ -1087,7 +1090,7 @@ struct agx_copy {
 };
 
 void agx_emit_parallel_copies(agx_builder *b, struct agx_copy *copies,
-                              unsigned n);
+                              unsigned n, unsigned num_regs);
 
 void agx_compute_liveness(agx_context *ctx);
 void agx_liveness_ins_update(struct u_sparse_bitset *live, agx_instr *I);
