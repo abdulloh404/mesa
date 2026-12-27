@@ -205,13 +205,17 @@ impl ProgramBuild {
     pub fn log(&self, dev: &Device) -> &CStr {
         &self.dev_build(dev).log
     }
+
+    fn requires_uniform_workgroups(&self, dev: &Device) -> bool {
+        self.dev_build(dev).options.uniform_workgroups
+    }
 }
 
 #[derive(Default)]
 pub struct DeviceProgramBuild {
     spirv: Option<spirv::SPIRVBin>,
     status: cl_build_status,
-    options: ParsedCompileOptions,
+    pub options: ParsedCompileOptions,
     log: CString,
     bin_type: cl_program_binary_type,
     pub kernels: HashMap<CString, Arc<NirKernelBuilds>>,
@@ -281,10 +285,11 @@ pub struct HeaderProgram {
 }
 
 #[derive(Default, Clone)]
-struct ParsedCompileOptions {
+pub struct ParsedCompileOptions {
     raw_string: CString,
     clc_target: Option<CLVersion>,
     create_lib: bool,
+    pub uniform_workgroups: bool,
 }
 
 impl ParsedCompileOptions {
@@ -298,13 +303,17 @@ impl ParsedCompileOptions {
 
 pub struct CompileOptions {
     clang_args: Vec<CString>,
-    parsed: ParsedCompileOptions,
+    pub parsed: ParsedCompileOptions,
 }
 
 impl CompileOptions {
     /// Tokenizes an options string, splitting on spaces but respecting double-quoted strings.
     fn tokenize(options: &str) -> Vec<&str> {
         let mut res = Vec::new();
+        if options.is_empty() {
+            return res;
+        }
+
         // we seperate on a ' ' unless we hit a "
         let mut sep = ' ';
         let mut old = 0;
@@ -332,13 +341,6 @@ impl CompileOptions {
 
     pub fn new(options: &CStr, err: cl_int) -> CLResult<Self> {
         let mut parsed_options = ParsedCompileOptions::from_option_str(options);
-        if options.is_empty() {
-            return Ok(CompileOptions {
-                parsed: parsed_options,
-                clang_args: Vec::new(),
-            });
-        }
-
         let options = options.to_str().map_err(|_| err)?;
         let res = Self::tokenize(options);
 
@@ -357,7 +359,6 @@ impl CompileOptions {
                 | "-cl-unsafe-math-optimizations"
                 | "-cl-finite-math-only"
                 | "-cl-fast-relaxed-math"
-                | "-cl-uniform-work-group-size"
                 // Warning Options
                 | "-w"
                 | "-Werror"
@@ -385,6 +386,10 @@ impl CompileOptions {
                 }
                 // We can ignore it as long as we don't support ifp
                 "-cl-no-subgroup-ifp" => {}
+                "-cl-uniform-work-group-size" => {
+                    parsed_options.uniform_workgroups = true;
+                    strings.push(c"-cl-uniform-work-group-size".to_owned());
+                }
                 // This indicates how many registers per thread should be used, we just ignore it.
                 "-cl-intel-256-GRF-per-thread" => {}
                 // Some applications use this argument when they detect Intel hardware.
@@ -414,6 +419,11 @@ impl CompileOptions {
                     }
                 }
             }
+        }
+
+        // We probably will never support all CLC 2.0 features on any device.
+        if parsed_options.clc_target.unwrap_or(CLVersion::Cl1_2) < CLVersion::Cl2_0 {
+            parsed_options.uniform_workgroups = true;
         }
 
         Ok(Self {
@@ -1099,6 +1109,10 @@ impl Program {
         let mut lock = self.build_info();
         lock.spec_constants.insert(spec_id, data);
     }
+
+    pub fn requires_uniform_workgroups(&self, dev: &Device) -> bool {
+        self.build_info().requires_uniform_workgroups(dev)
+    }
 }
 
 /// Performs debug logging for the provided program and devices.
@@ -1209,18 +1223,22 @@ fn create_link_closure(
     mut callback: Option<ProgramCB>,
 ) -> impl FnMut() + Send + Sync + 'static {
     move || {
-        let mut locks: Vec<_> = input_programs.iter().map(|p| p.build_info()).collect();
+        let locks: Vec<_> = input_programs.iter().map(|p| p.build_info()).collect();
         let is_lib = options.create_lib;
 
         let mut build_info = program.build_info();
 
         for &device in &devices {
-            let bins: Vec<_> = locks
-                .iter_mut()
-                .map(|l| l.dev_build(device).spirv.as_ref().unwrap())
-                .collect();
-
             let device_build = build_info.dev_build_mut(device);
+
+            let mut bins = Vec::with_capacity(locks.len());
+            for build in &locks {
+                let dev_build = build.dev_build(device);
+                bins.push(dev_build.spirv.as_ref().unwrap());
+                // If the program was created using clLinkProgram, then all input programs must
+                // support non-uniform work-groups.
+                device_build.options.uniform_workgroups |= dev_build.options.uniform_workgroups;
+            }
 
             let device_for_validation = Platform::dbg().validate_spirv.then_some(device);
             Program::do_link(device_build, &bins, is_lib, device_for_validation);
