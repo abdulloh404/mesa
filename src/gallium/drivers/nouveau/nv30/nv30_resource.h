@@ -118,6 +118,9 @@ nv30_shadow_access(struct nv30_context *nv30, struct pipe_resource *res,
                    bool write);
 
 void
+nv30_shadow_flush(struct nv30_context *nv30);
+
+void
 nv30_shadow_sample(struct nv30_context *nv30);
 
 void

@@ -652,6 +652,16 @@ nv30_shadow_access(struct nv30_context *nv30, struct pipe_resource *res,
    }
 }
 
+/* Called on a flush, after which other contexts may use the real surfaces.
+ * They may also render to them, so reload the temporaries afterwards.
+ */
+void
+nv30_shadow_flush(struct nv30_context *nv30)
+{
+   nv30_shadow_access(nv30, nv30->zshadow.real.texture, true);
+   nv30_shadow_access(nv30, nv30->cshadow.real.texture, true);
+}
+
 /* Called before a draw: the bound textures may include the real color
  * buffer or zeta.
  */
