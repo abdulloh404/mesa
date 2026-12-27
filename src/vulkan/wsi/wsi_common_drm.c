@@ -722,11 +722,16 @@ wsi_configure_native_image(const struct wsi_swapchain *chain,
          image_modifiers = NULL;
          __vk_append_struct(&info->create, &info->drm_mod_list);
       } else {
+         /* None of the modifiers offered by the winsys are usable with the
+          * requested image usage. On v3dv, for example, the only
+          * scanout-capable modifier (LINEAR) does not support SAMPLED, so a
+          * swapchain created with COLOR|SAMPLED has an empty modifier
+          * intersection. In this case, fall back to the legacy "scanout"
+          * flag, which will allocate a linear image the display can scanout
+          * directly.
+          */
          vk_free(&chain->alloc, image_modifiers);
-         /* TODO: Add a proper error here */
-         assert(!"Failed to find a supported modifier!  This should never "
-                 "happen because LINEAR should always be available");
-         goto fail_oom;
+         info->wsi.scanout = true;
       }
    }
 
