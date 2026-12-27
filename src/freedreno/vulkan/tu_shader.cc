@@ -23,7 +23,6 @@
 #include "tu_device.h"
 #include "tu_lrz.h"
 #include "tu_pipeline.h"
-#include "tu_rmv.h"
 #include "tu_sampler.h"
 #include "tu_subsampled_image.h"
 
@@ -2127,26 +2126,13 @@ tu_xs_get_immediates_packet_size_dwords(const struct ir3_shader_variant *xs)
    return MAX2(size, 0) * 4;
 }
 
-/* We allocate fixed-length substreams for shader state, however some
- * parts of the state may have unbound length. Their additional space
- * requirements should be calculated here.
- */
+/* Upper bound for the draw state, excluding immediate data. */
+static constexpr unsigned TU_SHADER_STATE_MAX_DWORDS = 256;
+
 static uint32_t
-tu_xs_get_additional_cs_size_dwords(const struct ir3_shader_variant *xs)
+tu_xs_state_size_dwords(const struct ir3_shader_variant *xs)
 {
-   const struct ir3_const_state *const_state = ir3_const_state(xs);
-
-   uint32_t size = tu_xs_get_immediates_packet_size_dwords(xs);
-
-   /* Variable number of UBO upload ranges. */
-   size += 4 * const_state->ubo_state.num_enabled;
-
-   /* Variable number of dwords for the primitive map */
-   size += xs->input_size;
-
-   size += xs->constant_data_size / 4;
-
-   return size;
+   return TU_SHADER_STATE_MAX_DWORDS + tu_xs_get_immediates_packet_size_dwords(xs);
 }
 
 template <chip CHIP>
@@ -2530,8 +2516,6 @@ tu6_emit_cs_config(struct tu_cs *cs,
       crb.add(SP_CS_HYSTERESIS(CHIP, 0)); // Sometimes is 0x08000000
    }
 }
-
-#define TU6_EMIT_VFD_DEST_MAX_DWORDS (MAX_VERTEX_ATTRIBS + 2)
 
 template <chip CHIP>
 static void
@@ -3199,26 +3183,6 @@ tu_setup_pvtmem(struct tu_device *dev,
    return VK_SUCCESS;
 }
 
-static uint64_t
-tu_upload_variant(struct tu_cs *cs,
-                  const struct ir3_shader_variant *variant)
-{
-   struct tu_cs_memory memory;
-
-   if (!variant)
-      return 0;
-
-   /* this expects to get enough alignment because shaders are allocated first
-    * and total size is always aligned correctly
-    * note: an assert in tu6_emit_xs_config validates the alignment
-    */
-   if (tu_cs_alloc(cs, variant->info.size / 4, 1, &memory) != VK_SUCCESS)
-      return 0;
-
-   memcpy(memory.map, variant->bin, variant->info.size);
-   return memory.iova;
-}
-
 static VkResult
 tu_upload_shader(struct tu_device *dev,
                  struct tu_shader *shader)
@@ -3235,33 +3199,30 @@ tu_upload_shader(struct tu_device *dev,
    }
 
    uint32_t size = 0;
-   if (v->type == MESA_SHADER_VERTEX)
-      size += TU6_EMIT_VFD_DEST_MAX_DWORDS;
+   const unsigned vpc_size = TU6_EMIT_VPC_MAX_DWORDS;
 
-   const unsigned xs_size = 128;
-   const unsigned vpc_size = 64 + (v->stream_output.num_outputs != 0 ? 256 : 0);
+   struct variant_binary {
+      const ir3_shader_variant *variant;
+      tu_cs_memory memory;
+   };
+   variant_binary draw = {v};
+   variant_binary binning_binary = {binning};
+   variant_binary safe = {safe_const};
+   variant_binary safe_binning = {safe_const_binning};
+   variant_binary *const binaries[] = {&draw, &binning_binary, &safe, &safe_binning};
 
-   for (auto& variant : {v, binning, safe_const, safe_const_binning}) {
-      if (variant) {
-         size += xs_size + tu_xs_get_additional_cs_size_dwords(variant);
-         size += variant->info.size / 4;
-      }
+   for (const variant_binary *binary : binaries) {
+      const ir3_shader_variant *variant = binary->variant;
+      if (variant)
+         size += variant->info.size / 4 + tu_xs_state_size_dwords(variant);
    }
 
-   /* We emit an empty VPC including streamout state in the binning draw state */
+   /* Binning still needs VPC state for streamout. */
    if (binning || v->type == MESA_SHADER_GEOMETRY) {
       size += vpc_size;
       if (safe_const)
          size += vpc_size;
    }
-
-   mtx_lock(&dev->pipeline_mutex);
-   VkResult result = tu_suballoc_bo_alloc(&shader->bo, &dev->pipeline_suballoc,
-                                          size * 4, 128);
-   mtx_unlock(&dev->pipeline_mutex);
-
-   if (result != VK_SUCCESS)
-      return result;
 
    uint32_t pvtmem_size = v->pvtmem_size;
    bool per_wave = v->pvtmem_per_wave;
@@ -3292,25 +3253,37 @@ tu_upload_shader(struct tu_device *dev,
 
    struct tu_pvtmem_config pvtmem_config;
 
-   result = tu_setup_pvtmem(dev, shader, &pvtmem_config, pvtmem_size, per_wave);
+   VkResult result = tu_setup_pvtmem(dev, shader, &pvtmem_config, pvtmem_size, per_wave);
+   if (result != VK_SUCCESS)
+      return result;
+
+   struct tu_suballoc_pool_entry *suballoc;
+   result = tu_pipeline_cs_begin(dev, &shader->cs, &shader->bo, size, &suballoc);
+   if (result == VK_SUCCESS) {
+      /* Draw state needs the GPU addresses before we can release the lock. */
+      for (variant_binary *binary : binaries) {
+         if (!binary->variant)
+            continue;
+
+         result = tu_cs_alloc(&shader->cs, binary->variant->info.size / 4, 1, &binary->memory);
+         if (result != VK_SUCCESS) {
+            tu_pipeline_cs_end(&shader->cs, &shader->bo, suballoc);
+            tu_pipeline_cs_free(dev, &shader->cs, &shader->bo);
+            break;
+         }
+      }
+   }
+
    if (result != VK_SUCCESS) {
-      mtx_lock(&dev->pipeline_mutex);
-      tu_suballoc_bo_free(&dev->pipeline_suballoc, &shader->bo);
-      mtx_unlock(&dev->pipeline_mutex);
+      if (shader->pvtmem_bo) {
+         tu_bo_finish(dev, shader->pvtmem_bo);
+         shader->pvtmem_bo = NULL;
+      }
       return result;
    }
 
-   TU_RMV(cmd_buffer_suballoc_bo_create, dev, &shader->bo);
-   tu_cs_init_suballoc(&shader->cs, dev, &shader->bo);
-
-   uint64_t iova = tu_upload_variant(&shader->cs, v);
-   uint64_t binning_iova = tu_upload_variant(&shader->cs, binning);
-   uint64_t safe_const_iova = tu_upload_variant(&shader->cs, safe_const);
-   uint64_t safe_const_binning_iova = tu_upload_variant(&shader->cs, safe_const_binning);
-
    struct tu_cs sub_cs;
-   tu_cs_begin_sub_stream(&shader->cs, xs_size +
-                          tu_xs_get_additional_cs_size_dwords(v), &sub_cs);
+   tu_cs_begin_sub_stream(&shader->cs, tu_xs_state_size_dwords(v), &sub_cs);
    /* For SW multiview (no HW multiview), pass view_mask=0 to avoid enabling
     * the HW stereo rendering registers (PC/VFD_STEREO_RENDERING_CNTL).
     */
@@ -3320,35 +3293,32 @@ tu_upload_shader(struct tu_device *dev,
 
    TU_CALLX(dev, tu6_emit_variant)(
       &sub_cs, shader->variant->type, shader->variant, &pvtmem_config,
-      hw_view_mask, iova);
+      hw_view_mask, draw.memory.iova);
    shader->state = tu_cs_end_draw_state(&shader->cs, &sub_cs);
 
    if (safe_const) {
-      tu_cs_begin_sub_stream(&shader->cs, xs_size +
-                             tu_xs_get_additional_cs_size_dwords(safe_const), &sub_cs);
+      tu_cs_begin_sub_stream(&shader->cs, tu_xs_state_size_dwords(safe_const), &sub_cs);
       TU_CALLX(dev, tu6_emit_variant)(
          &sub_cs, v->type, safe_const, &pvtmem_config, hw_view_mask,
-         safe_const_iova);
+         safe.memory.iova);
       shader->safe_const_state = tu_cs_end_draw_state(&shader->cs, &sub_cs);
    }
 
    if (binning) {
-      tu_cs_begin_sub_stream(&shader->cs, xs_size + vpc_size +
-                             tu_xs_get_additional_cs_size_dwords(binning), &sub_cs);
+      tu_cs_begin_sub_stream(&shader->cs, tu_xs_state_size_dwords(binning) + vpc_size, &sub_cs);
       TU_CALLX(dev, tu6_emit_variant)(
          &sub_cs, v->type, binning, &pvtmem_config, hw_view_mask,
-         binning_iova);
+         binning_binary.memory.iova);
       /* emit an empty VPC */
       TU_CALLX(dev, tu6_emit_vpc)(&sub_cs, binning, NULL, NULL, NULL, NULL);
       shader->binning_state = tu_cs_end_draw_state(&shader->cs, &sub_cs);
    }
 
    if (safe_const_binning) {
-      tu_cs_begin_sub_stream(&shader->cs, xs_size + vpc_size +
-         tu_xs_get_additional_cs_size_dwords(safe_const_binning), &sub_cs);
+      tu_cs_begin_sub_stream(&shader->cs, tu_xs_state_size_dwords(safe_const_binning) + vpc_size, &sub_cs);
       TU_CALLX(dev, tu6_emit_variant)(
          &sub_cs, v->type, safe_const_binning, &pvtmem_config, hw_view_mask,
-         safe_const_binning_iova);
+         safe_binning.memory.iova);
       /* emit an empty VPC */
       TU_CALLX(dev, tu6_emit_vpc)(&sub_cs, safe_const_binning, NULL, NULL, NULL, NULL);
       shader->safe_const_binning_state = tu_cs_end_draw_state(&shader->cs, &sub_cs);
@@ -3370,6 +3340,13 @@ tu_upload_shader(struct tu_device *dev,
          shader->safe_const_binning_state =
             tu_cs_end_draw_state(&shader->cs, &sub_cs);
       }
+   }
+
+   tu_pipeline_cs_end(&shader->cs, &shader->bo, suballoc);
+
+   for (const variant_binary *binary : binaries) {
+      if (binary->variant)
+         memcpy(binary->memory.map, binary->variant->bin, binary->variant->info.size);
    }
 
    return VK_SUCCESS;
@@ -4156,18 +4133,12 @@ tu_empty_shader_create(struct tu_device *dev,
    if (!shader)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
-   mtx_lock(&dev->pipeline_mutex);
-   VkResult result = tu_suballoc_bo_alloc(&shader->bo, &dev->pipeline_suballoc,
-                                          32 * 4, 128);
-   mtx_unlock(&dev->pipeline_mutex);
-
+   struct tu_suballoc_pool_entry *suballoc;
+   VkResult result = tu_pipeline_cs_begin(dev, &shader->cs, &shader->bo, 32, &suballoc);
    if (result != VK_SUCCESS) {
       vk_free(&dev->vk.alloc, shader);
       return result;
    }
-
-   TU_RMV(cmd_buffer_suballoc_bo_create, dev, &shader->bo);
-   tu_cs_init_suballoc(&shader->cs, dev, &shader->bo);
 
    struct tu_pvtmem_config pvtmem_config = { };
 
@@ -4175,6 +4146,7 @@ tu_empty_shader_create(struct tu_device *dev,
    tu_cs_begin_sub_stream(&shader->cs, 32, &sub_cs);
    TU_CALLX(dev, tu6_emit_variant)(&sub_cs, stage, NULL, &pvtmem_config, 0, 0);
    shader->state = tu_cs_end_draw_state(&shader->cs, &sub_cs);
+   tu_pipeline_cs_end(&shader->cs, &shader->bo, suballoc);
 
    *shader_out = shader;
    return VK_SUCCESS;
@@ -4264,12 +4236,7 @@ void
 tu_shader_destroy(struct tu_device *dev,
                   struct tu_shader *shader)
 {
-   tu_cs_finish(&shader->cs);
-   TU_RMV(resource_destroy, dev, &shader->bo);
-
-   mtx_lock(&dev->pipeline_mutex);
-   tu_suballoc_bo_free(&dev->pipeline_suballoc, &shader->bo);
-   mtx_unlock(&dev->pipeline_mutex);
+   tu_pipeline_cs_free(dev, &shader->cs, &shader->bo);
 
    if (shader->pvtmem_bo)
       tu_bo_finish(dev, shader->pvtmem_bo);

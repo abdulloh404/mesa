@@ -258,6 +258,20 @@ void
 tu_cs_init_suballoc(struct tu_cs *cs, struct tu_device *device,
                     struct tu_suballoc_bo *bo);
 
+struct tu_suballoc_pool;
+struct tu_suballoc_pool_entry;
+
+VkResult
+tu_cs_suballoc_begin(struct tu_cs *cs,
+                     struct tu_device *device,
+                     struct tu_suballoc_pool *pool,
+                     uint32_t max_size,
+                     struct tu_suballoc_bo *bo,
+                     struct tu_suballoc_pool_entry **entry);
+
+void
+tu_cs_suballoc_end(struct tu_cs *cs, struct tu_suballoc_bo *bo, struct tu_suballoc_pool_entry *entry);
+
 void
 tu_cs_finish(struct tu_cs *cs);
 
@@ -446,6 +460,13 @@ static inline uint32_t
 tu_cs_get_space(const struct tu_cs *cs)
 {
    return cs->end - cs->cur;
+}
+
+/* Let the sub-stream use the rest of a fixed-size command stream. */
+static inline VkResult
+tu_cs_begin_sub_stream_remaining(struct tu_cs *cs, struct tu_cs *sub_cs)
+{
+   return tu_cs_begin_sub_stream(cs, tu_cs_get_space(cs), sub_cs);
 }
 
 static inline void

@@ -293,6 +293,19 @@ TU_DECL_PIPELINE_DOWNCAST(graphics, TU_PIPELINE_GRAPHICS)
 TU_DECL_PIPELINE_DOWNCAST(graphics_lib, TU_PIPELINE_GRAPHICS_LIB)
 TU_DECL_PIPELINE_DOWNCAST(compute, TU_PIPELINE_COMPUTE)
 
+VkResult
+tu_pipeline_cs_begin(struct tu_device *dev,
+                     struct tu_cs *cs,
+                     struct tu_suballoc_bo *bo,
+                     uint32_t max_size,
+                     struct tu_suballoc_pool_entry **entry);
+
+void
+tu_pipeline_cs_end(struct tu_cs *cs, struct tu_suballoc_bo *bo, struct tu_suballoc_pool_entry *entry);
+
+void
+tu_pipeline_cs_free(struct tu_device *dev, struct tu_cs *cs, struct tu_suballoc_bo *bo);
+
 VkOffset2D tu_fdm_per_bin_offset(VkExtent2D frag_area, VkRect2D bin,
                                  VkOffset2D common_bin_offset);
 
@@ -318,6 +331,9 @@ tu6_emit_xs_config(struct tu_crb &crb,
 template <chip CHIP>
 void
 tu6_emit_shared_consts_enable(struct tu_crb &crb, bool shared_consts_enable);
+
+/* Each active stream needs its own set of output mappings. */
+static constexpr unsigned TU6_EMIT_VPC_MAX_DWORDS = 1024;
 
 template <chip CHIP>
 void
