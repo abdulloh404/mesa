@@ -55,6 +55,7 @@ struct v3d_resource {
         struct v3d_resource_slice slices[V3D_MAX_MIP_LEVELS];
         uint32_t cube_map_stride;
         uint32_t sand_col128_stride;
+        uint64_t sand_col128_modifier;
         uint32_t size;
         int cpp;
         bool tiled;
@@ -70,12 +71,10 @@ struct v3d_resource {
         bool graphics_written;
 
         /**
-         * Number of times the resource has been written to.
-         *
-         * This is used to track whether we need to load the surface on first
-         * rendering.
+         * The resource has been invalidated by glInvalidateFramebuffer so
+         * it doesn't need to be loaded until another job writes to it.
          */
-        uint64_t writes;
+        bool invalidated;
 
         /**
          * Bitmask of PIPE_CLEAR_COLOR0, PIPE_CLEAR_DEPTH, PIPE_CLEAR_STENCIL
@@ -89,10 +88,12 @@ struct v3d_resource {
         uint32_t initialized_buffers;
 
         /**
-         * The resource has been invalidated by glInvalidateFramebuffer so
-         * it doesn't need to be loaded until another job writes to it.
+         * Number of times the resource has been written to.
+         *
+         * This is used to track whether we need to load the surface on first
+         * rendering.
          */
-        bool invalidated;
+        uint64_t writes;
 
         /**
          * A serial ID that is incremented every time a new BO is bound to a

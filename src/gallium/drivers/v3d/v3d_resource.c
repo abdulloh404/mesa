@@ -435,6 +435,9 @@ v3d_resource_destroy(struct pipe_screen *pscreen,
 static uint64_t
 v3d_resource_modifier(struct v3d_resource *rsc)
 {
+        if (rsc->sand_col128_stride)
+                return rsc->sand_col128_modifier;
+
         if (rsc->tiled) {
                 /* A shared tiled buffer should always be allocated as UIF,
                  * not UBLINEAR or LT.
@@ -455,11 +458,17 @@ v3d_resource_get_handle(struct pipe_screen *pscreen,
                         unsigned usage)
 {
         struct v3d_screen *screen = v3d_screen(pscreen);
-        struct v3d_resource *rsc = v3d_resource(prsc);
+        struct pipe_resource *plane =
+                util_resource_at_index(prsc, whandle->plane);
+
+        if (!plane)
+                return false;
+
+        struct v3d_resource *rsc = v3d_resource(plane);
         struct v3d_bo *bo = rsc->bo;
 
         whandle->stride = rsc->slices[0].stride;
-        whandle->offset = 0;
+        whandle->offset = rsc->slices[0].offset;
         whandle->modifier = v3d_resource_modifier(rsc);
 
         /* If we're passing some reference to our BO out to some other part of
@@ -949,6 +958,7 @@ v3d_resource_from_handle(struct pipe_screen *pscreen,
         case DRM_FORMAT_MOD_BROADCOM_SAND128:
                 rsc->tiled = false;
                 rsc->sand_col128_stride = whandle->stride;
+                rsc->sand_col128_modifier = whandle->modifier;
                 break;
         default:
                 switch(fourcc_mod_broadcom_mod(whandle->modifier)) {
@@ -956,6 +966,7 @@ v3d_resource_from_handle(struct pipe_screen *pscreen,
                         rsc->tiled = false;
                         rsc->sand_col128_stride =
                                 fourcc_mod_broadcom_param(whandle->modifier);
+                        rsc->sand_col128_modifier = whandle->modifier;
                         break;
                 default:
                         mesa_loge("Attempt to import unsupported modifier 0x%llx",
@@ -1147,6 +1158,7 @@ v3d_flush_resource(struct pipe_context *pctx, struct pipe_resource *prsc)
                 rsc->slices[0] = new_rsc->slices[0];
                 rsc->cube_map_stride = new_rsc->cube_map_stride;
                 rsc->sand_col128_stride = new_rsc->sand_col128_stride;
+                rsc->sand_col128_modifier = new_rsc->sand_col128_modifier;
                 rsc->size = new_rsc->size;
                 rsc->tiled = new_rsc->tiled;
 

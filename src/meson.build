@@ -164,6 +164,12 @@ endif
 
 if with_gbm and with_dri2
   subdir('gbm/backends/dri')
+
+  if (with_tests and with_gallium_v3d and
+      host_machine.system() == 'linux' and
+      not get_option('libgbm-external'))
+    subdir('gallium/drivers/v3d/tests')
+  endif
 endif
 
 # This must be after at least mesa, glx, and gallium, since libgl will be
