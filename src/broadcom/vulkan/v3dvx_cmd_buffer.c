@@ -2816,7 +2816,7 @@ v3dX(cmd_buffer_emit_gl_shader_state)(struct v3dv_cmd_buffer *cmd_buffer)
          if (i == 0 && cs_uses_builtins && !cs_loaded_any) {
             attr.number_of_values_read_by_coordinate_shader = 1;
             cs_loaded_any = true;
-         } else if (i == pipeline->va_count - 1 && !cs_loaded_any) {
+         } else if (emitted_va_count == pipeline->va_count - 1 && !cs_loaded_any) {
             attr.number_of_values_read_by_coordinate_shader = 1;
             cs_loaded_any = true;
          }
