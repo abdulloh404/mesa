@@ -39,10 +39,10 @@
 #include "dev/intel_device_info.h"
 #include "util/macros.h"
 #include "util/u_debug.h"
-#include "util/u_math.h"
 #include "c11/threads.h"
 #include "compiler/nir/nir.h"
 #include "intel_device_info_gen.h"
+#include "compiler/nir/nir_builder.h"
 
 BITSET_WORD intel_debug[BITSET_WORDS(INTEL_DEBUG_MAX)] = {0};
 
@@ -352,11 +352,37 @@ intel_use_jay_for_stage(const struct intel_device_info *devinfo,
            (by_default && !INTEL_DEBUG(DEBUG_NO_JAY) && !devinfo->no_jay));
 }
 
+static bool
+uses_16b_txf_cb(nir_builder *b, nir_tex_instr *tex, void *has_16b_txf)
+{
+   *((bool *)has_16b_txf) |=
+      tex->op == nir_texop_txf && tex->def.bit_size == 16;
+   return false;
+}
+
+static bool
+uses_16b_txf(nir_shader *nir)
+{
+   bool has_16b_txf = false;
+   nir_shader_tex_pass(nir, uses_16b_txf_cb, ~0, &has_16b_txf); 
+   return has_16b_txf;
+}
+
 bool
 intel_use_jay(const struct intel_device_info *devinfo, nir_shader *nir)
 {
    /* For using nir_shader_bisect.py with toggling jay/brw: */
    // return nir_shader_bisect_select(nir);
+
+   /* This is a fingerprinting mechanism to identify LiteRT shaders, so
+    * we can switch back to BRW for them until perf no longer regresses
+    * w/ Jay. Essentially nothing else in shader-db uses 16b txf.
+    *
+    * This should be removed as soon as Jay perf improves.
+    */
+   if (nir->info.stage == MESA_SHADER_COMPUTE && uses_16b_txf(nir)) {
+      return false;
+   }
 
    return intel_use_jay_for_stage(devinfo, nir->info.stage);
 }
