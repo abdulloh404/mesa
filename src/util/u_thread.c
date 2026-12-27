@@ -8,6 +8,8 @@
 #include "util/u_thread.h"
 #include "util/u_cpu_detect.h"
 #include "util/perf/u_perfetto_api.h"
+#include "util/u_string.h"
+#include "util/u_memory.h"
 
 #include "macros.h"
 
@@ -24,7 +26,7 @@
 
 #if DETECT_OS_LINUX && !DETECT_OS_ANDROID
 #include <sched.h>
-#elif defined(_WIN32) && !defined(HAVE_PTHREAD)
+#elif defined(_WIN32)
 #include <windows.h>
 #endif
 
@@ -97,7 +99,13 @@ int u_thread_create(thrd_t *thrd, int (*routine)(void *), void *param)
 
 void u_thread_setname( const char *name )
 {
-#if defined(HAVE_PTHREAD)
+#if DETECT_OS_WINDOWS
+   wchar_t *wname = strdup_utf8_wstr(name);
+   if (wname) {
+      SetThreadDescription(GetCurrentThread(), wname);
+      FREE(wname);
+   }
+#elif defined(HAVE_PTHREAD)
 #if DETECT_OS_LINUX || DETECT_OS_CYGWIN || DETECT_OS_SOLARIS || defined(__GLIBC__) || DETECT_OS_MANAGARM || DETECT_OS_FUCHSIA
    int ret = pthread_setname_np(pthread_self(), name);
    if (ret == ERANGE) {
