@@ -6,6 +6,7 @@
 #include "nouveau_context.h"
 #include "nouveau_screen.h"
 
+#include "nv50/nv50_context.h"
 #include "nv50/nv50_resource.h"
 
 static struct pipe_resource *
@@ -67,6 +68,8 @@ nv50_invalidate_resource(struct pipe_context *pipe, struct pipe_resource *res)
 {
    if (res->target == PIPE_BUFFER)
       nouveau_buffer_invalidate(pipe, res);
+   else
+      nv50_bounce_invalidate_resource(nv50_context(pipe), res);
 }
 
 struct pipe_memory_object *

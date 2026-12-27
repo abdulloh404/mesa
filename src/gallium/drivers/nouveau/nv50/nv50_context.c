@@ -34,7 +34,13 @@ nv50_flush(struct pipe_context *pipe,
            struct pipe_fence_handle **fence,
            unsigned flags)
 {
-   struct nouveau_context *context = nouveau_context(pipe);
+   struct nv50_context *nv50 = nv50_context(pipe);
+   struct nouveau_context *context = &nv50->base;
+
+   /* Resolve pending bounce writes but keep them loaded, so a mid-pass
+    * glFlush() does not force a reload when drawing continues.
+    */
+   nv50_bounce_resolve_all(nv50);
 
    if (fence)
       nouveau_fence_ref(context->fence, (struct nouveau_fence **)fence,
@@ -48,7 +54,10 @@ nv50_flush(struct pipe_context *pipe,
 static void
 nv50_texture_barrier(struct pipe_context *pipe, unsigned flags)
 {
-   struct nouveau_pushbuf *push = nv50_context(pipe)->base.pushbuf;
+   struct nv50_context *nv50 = nv50_context(pipe);
+   struct nouveau_pushbuf *push = nv50->base.pushbuf;
+
+   nv50_bounce_resolve_all(nv50);
 
    BEGIN_NV04(push, SUBC_3D(NV50_GRAPH_SERIALIZE), 1);
    PUSH_DATA (push, 0);
@@ -62,6 +71,8 @@ nv50_memory_barrier(struct pipe_context *pipe, unsigned flags)
    struct nv50_context *nv50 = nv50_context(pipe);
    struct nouveau_pushbuf *push = nv50->base.pushbuf;
    int i, s;
+
+   nv50_bounce_resolve_all(nv50);
 
    if (flags & PIPE_BARRIER_MAPPED_BUFFER) {
       for (i = 0; i < nv50->num_vtxbufs; ++i) {
@@ -157,6 +168,7 @@ nv50_context_unreference_resources(struct nv50_context *nv50)
 
    nv50_framebuffer_init(&nv50->base.pipe, NULL, nv50->fb_cbufs, &nv50->fb_zsbuf);
    util_unreference_framebuffer_state(&nv50->framebuffer);
+   nv50_bounce_fini(nv50);
 
    assert(nv50->num_vtxbufs <= PIPE_MAX_ATTRIBS);
    for (i = 0; i < nv50->num_vtxbufs; ++i)
@@ -196,6 +208,8 @@ nv50_destroy(struct pipe_context *pipe)
 
    if (nv50->base.pipe.stream_uploader)
       u_upload_destroy(nv50->base.pipe.stream_uploader);
+
+   nv50_bounce_resolve_all(nv50);
 
    nouveau_pushbuf_bufctx(nv50->base.pushbuf, NULL);
    PUSH_KICK(nv50->base.pushbuf);

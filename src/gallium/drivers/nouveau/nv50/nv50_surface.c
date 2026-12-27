@@ -218,6 +218,14 @@ nv50_resource_copy_region(struct pipe_context *pipe,
    /* 0 and 1 are equal, only supporting 0/1, 2, 4 and 8 */
    assert((src->nr_samples | 1) == (dst->nr_samples | 1));
 
+   nv50_bounce_resolve_resource(nv50, src);
+   nv50_bounce_write_resource(nv50, dst,
+                              dst_level == 0 && dstx == 0 && dsty == 0 &&
+                              dstz == 0 &&
+                              src_box->width >= (int)dst->width0 &&
+                              src_box->height >= (int)dst->height0 &&
+                              src_box->depth >= (int)util_num_layers(dst, 0));
+
    m2mf = (src->format == dst->format) ||
       (util_format_get_blocksizebits(src->format) ==
        util_format_get_blocksizebits(dst->format));
@@ -378,7 +386,17 @@ nv50_clear_render_target(struct pipe_context *pipe,
                          unsigned width, unsigned height,
                          bool render_condition_enabled)
 {
+   struct nv50_context *nv50 = nv50_context(pipe);
    struct nv50_surface sf = {0};
+
+   nv50_bounce_write_resource(nv50, dst->texture,
+                              (!render_condition_enabled || !nv50->cond_query) &&
+                              dst->level == 0 && dstx == 0 && dsty == 0 &&
+                              width >= dst->texture->width0 &&
+                              height >= dst->texture->height0 &&
+                              dst->first_layer == 0 &&
+                              dst->last_layer + 1 >=
+                              util_num_layers(dst->texture, 0));
 
    nv50_miptree_surface_init(&sf, dst->texture, dst);
    nv50_clear_render_target_internal(pipe, &sf, color, dstx, dsty,
@@ -430,6 +448,12 @@ nv50_clear_depth_stencil_internal(struct pipe_context *pipe,
    PUSH_DATA (push, 8192 << 16);
    PUSH_DATA (push, 8192 << 16);
    nv50->scissors_dirty |= 1;
+
+   /* Detach previously bound color RTs so a linear RT cannot remain active
+    * alongside ZETA (DATA_ERROR RT_LINEAR_WITH_ZETA).
+    */
+   BEGIN_NV04(push, NV50_3D(RT_CONTROL), 1);
+   PUSH_DATA (push, 0);
 
    BEGIN_NV04(push, NV50_3D(ZETA_ADDRESS_HIGH), 5);
    PUSH_DATAh(push, mt->base.address + sf->offset);
@@ -506,9 +530,36 @@ nv50_clear(struct pipe_context *pipe, unsigned buffers,
 
    simple_mtx_lock(&nv50->screen->state_lock);
 
+   if (scissor_state &&
+       (MIN2(fb->width, scissor_state->maxx) <= scissor_state->minx ||
+        MIN2(fb->height, scissor_state->maxy) <= scissor_state->miny))
+      goto out;
+
+   if (unlikely(nv50->bounce_needed_mask)) {
+      uint8_t write_mask = 0, full_mask = 0;
+
+      for (i = 0; i < fb->nr_cbufs; ++i) {
+         if (buffers & (PIPE_CLEAR_COLOR0 << i))
+            write_mask |= 1 << i;
+      }
+      /* A predicated or scissored clear must preserve existing contents. */
+      if (!nv50->cond_query &&
+          (!scissor_state ||
+           (scissor_state->minx == 0 && scissor_state->miny == 0 &&
+            scissor_state->maxx >= fb->width &&
+            scissor_state->maxy >= fb->height)))
+         full_mask = write_mask;
+
+      nv50_bounce_prepare(nv50, write_mask, full_mask);
+   }
+
    /* don't need NEW_BLEND, COLOR_MASK doesn't affect CLEAR_BUFFERS */
    if (!nv50_state_validate_3d(nv50, NV50_NEW_3D_FRAMEBUFFER))
       goto out;
+
+   /* ZETA was dropped by the linear-RT fallback, don't touch it. */
+   if (unlikely(nv50->zeta_disabled))
+      buffers &= ~PIPE_CLEAR_DEPTHSTENCIL;
 
    if (scissor_state) {
       uint32_t minx = scissor_state->minx;
@@ -1399,6 +1450,7 @@ nv50_blit_3d(struct nv50_context *nv50, const struct pipe_blit_info *info)
    float x0, x1, y0, y1, z;
    float dz;
    float x_range, y_range;
+   const uint8_t saved_bounce_needed = nv50->bounce_needed_mask;
 
    blit->mode = nv50_blit_select_mode(info);
    blit->color_mask = nv50_blit_derive_color_mask(info);
@@ -1407,6 +1459,9 @@ nv50_blit_3d(struct nv50_context *nv50, const struct pipe_blit_info *info)
 
    nv50_blit_select_fp(blit, info);
    nv50_blitctx_pre_blit(blit, info);
+
+   /* The temporary blit FB is ZETA-less and single-RT, never redirect it. */
+   nv50->bounce_needed_mask = 0;
 
    nv50_blit_set_dst(blit, dst, info->dst.level, -1, info->dst.format);
    nv50_blit_set_src(blit, src, info->src.level, -1, info->src.format,
@@ -1535,6 +1590,7 @@ nv50_blit_3d(struct nv50_context *nv50, const struct pipe_blit_info *info)
       mt->base.status |= NOUVEAU_BUFFER_STATUS_GPU_READING;
 
    nv50_blitctx_post_blit(blit);
+   nv50->bounce_needed_mask = saved_bounce_needed;
 }
 
 static void
@@ -1794,6 +1850,8 @@ nv50_blit(struct pipe_context *pipe, const struct pipe_blit_info *info)
       eng3d = true;
 
    simple_mtx_lock(&nv50->screen->state_lock);
+   nv50_bounce_resolve_resource(nv50, info->src.resource);
+   nv50_bounce_write_resource(nv50, info->dst.resource, false);
    if (nv50->screen->num_occlusion_queries_active) {
       BEGIN_NV04(push, NV50_3D(SAMPLECNT_ENABLE), 1);
       PUSH_DATA (push, 0);
@@ -1816,6 +1874,7 @@ static void
 nv50_flush_resource(struct pipe_context *ctx,
                     struct pipe_resource *resource)
 {
+   nv50_bounce_resolve_resource(nv50_context(ctx), resource);
 }
 
 bool

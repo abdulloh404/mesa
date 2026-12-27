@@ -234,6 +234,18 @@ struct nv50_context {
    struct util_dynarray global_residents;
 
    uint64_t compute_invocations;
+
+   /* Render-pass bounce buffers for linear color attachments that must be
+    * rendered tiled (linear RT + ZETA or mixed linear/tiled MRT), see
+    * nv50_bounce.c. Masks have one bit per color slot.
+    */
+   struct pipe_resource *bounce_rt[PIPE_MAX_COLOR_BUFS];
+   uint16_t bounce_w[PIPE_MAX_COLOR_BUFS];
+   uint16_t bounce_h[PIPE_MAX_COLOR_BUFS];
+   uint8_t bounce_needed_mask; /* slots redirected for the current FB */
+   uint8_t bounce_loaded_mask; /* bounce_rt[i] holds valid pixels */
+   uint8_t bounce_dirty_mask;  /* bounce_rt[i] has unresolved writes */
+   bool zeta_disabled;         /* validate_fb had to drop ZETA (fallback) */
 };
 
 static inline struct nv50_context *
@@ -275,6 +287,59 @@ nv50_resource_validate(struct nv50_context *context, struct nv04_resource *res, 
                               context->base.screen);
       }
    }
+}
+
+/* nv50_bounce.c */
+static inline bool
+nv50_fb_needs_tiled_cbufs(const struct pipe_framebuffer_state *fb)
+{
+   bool has_tiled = false, has_linear = false;
+
+   for (unsigned i = 0; i < fb->nr_cbufs; ++i) {
+      if (!fb->cbufs[i].texture)
+         continue;
+      if (nouveau_bo_memtype(nv50_miptree(fb->cbufs[i].texture)->base.bo))
+         has_tiled = true;
+      else
+         has_linear = true;
+   }
+   return has_linear && (has_tiled || fb->zsbuf.texture);
+}
+
+uint8_t nv50_bounce_compute_needed_mask(const struct pipe_framebuffer_state *);
+void nv50_bounce_set_framebuffer(struct nv50_context *,
+                                 const struct pipe_framebuffer_state *);
+void nv50_bounce_prepare(struct nv50_context *, uint8_t write_mask,
+                         uint8_t full_overwrite_mask);
+void nv50_bounce_prepare_draw(struct nv50_context *);
+void nv50_bounce_prepare_compute(struct nv50_context *);
+void nv50_bounce_resolve_all(struct nv50_context *);
+void nv50_bounce_resolve_resource_slow(struct nv50_context *,
+                                       struct pipe_resource *);
+void nv50_bounce_write_resource_slow(struct nv50_context *,
+                                     struct pipe_resource *, bool full);
+void nv50_bounce_invalidate_resource(struct nv50_context *,
+                                     struct pipe_resource *);
+void nv50_bounce_fini(struct nv50_context *);
+
+/* In-pass read of res: resolve pending bounce writes to it. */
+static inline void
+nv50_bounce_resolve_resource(struct nv50_context *nv50,
+                             struct pipe_resource *res)
+{
+   if (unlikely(nv50->bounce_dirty_mask) && res)
+      nv50_bounce_resolve_resource_slow(nv50, res);
+}
+
+/* Direct (non-FB) write to res: resolve if partial, then drop bounce data so
+ * the next FB draw reloads from the linear BO.
+ */
+static inline void
+nv50_bounce_write_resource(struct nv50_context *nv50,
+                           struct pipe_resource *res, bool full)
+{
+   if (unlikely(nv50->bounce_dirty_mask | nv50->bounce_loaded_mask) && res)
+      nv50_bounce_write_resource_slow(nv50, res, full);
 }
 
 /* nv50_context.c */

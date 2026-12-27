@@ -570,6 +570,8 @@ nv50_launch_grid_with_input(struct pipe_context *pipe, const struct pipe_grid_in
    bool ret;
 
    simple_mtx_lock(&nv50->screen->state_lock);
+   if (unlikely(nv50->bounce_dirty_mask | nv50->bounce_loaded_mask))
+      nv50_bounce_prepare_compute(nv50);
    ret = !nv50_state_validate_cp(nv50, ~0);
    if (ret) {
       NOUVEAU_ERR("Failed to launch grid !\n");
