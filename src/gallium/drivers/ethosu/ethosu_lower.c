@@ -121,11 +121,13 @@ trim_padding_to_output(struct ethosu_operation *operation,
    unsigned total_y =
       needed_total_padding(input->dims[1], output->dims[1],
                            operation->kernel.stride_y,
-                           operation->kernel.height);
+                           (operation->kernel.height - 1) *
+                              operation->kernel.dilation_y + 1);
    unsigned total_x =
       needed_total_padding(input->dims[2], output->dims[2],
                            operation->kernel.stride_x,
-                           operation->kernel.width);
+                           (operation->kernel.width - 1) *
+                              operation->kernel.dilation_x + 1);
 
    operation->pad.top = MIN2(operation->pad.top, total_y);
    operation->pad.bottom = total_y - operation->pad.top;
