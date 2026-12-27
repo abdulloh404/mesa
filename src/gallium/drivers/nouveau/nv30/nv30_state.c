@@ -415,8 +415,8 @@ nv30_set_framebuffer_state(struct pipe_context *pipe,
      * stencil against the color buffer, see nv30_validate_zsa. A Z16
      * temporary zeta for a Z24S8 one has no stencil to test either.
      */
-    nv30->state.no_zeta = !zeta;
-    nv30->state.no_stencil = !zeta ||
+    nv30->no_zeta = !zeta;
+    nv30->no_stencil = !zeta ||
        (fb->zsbuf.texture &&
         util_format_has_stencil(util_format_description(fb->zsbuf.format)) &&
         !util_format_has_stencil(util_format_description(hw.zsbuf.format)));

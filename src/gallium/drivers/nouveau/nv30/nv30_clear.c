@@ -110,8 +110,8 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
    /* Clear what the hardware zeta can't hold in the real zeta itself, see
     * nv30_set_framebuffer_state().
     */
-   lost = nv30->state.no_zeta ? PIPE_CLEAR_DEPTHSTENCIL :
-          nv30->state.no_stencil ? PIPE_CLEAR_STENCIL : 0;
+   lost = nv30->no_zeta ? PIPE_CLEAR_DEPTHSTENCIL :
+          nv30->no_stencil ? PIPE_CLEAR_STENCIL : 0;
    lost &= buffers;
    if (lost && fb->zsbuf.texture) {
       unsigned x = 0, y = 0, w = fb->width, h = fb->height;

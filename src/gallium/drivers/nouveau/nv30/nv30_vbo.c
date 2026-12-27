@@ -718,12 +718,12 @@ nv30_draw_vbo_pass(struct pipe_context *pipe, const struct pipe_draw_info *info,
 static void
 nv30_set_face_pass(struct nv30_context *nv30, bool back, uint32_t cull)
 {
-   if (nv30->state.face_back != back) {
-      nv30->state.face_back = back;
+   if (nv30->face_back != back) {
+      nv30->face_back = back;
       nv30->dirty |= NV30_NEW_FRAGCONST;
    }
-   if (nv30->state.face_cull != cull) {
-      nv30->state.face_cull = cull;
+   if (nv30->face_cull != cull) {
+      nv30->face_cull = cull;
       nv30->dirty |= NV30_NEW_RASTERIZER;
    }
 }
@@ -780,8 +780,8 @@ nv30_draw_vbo_faces(struct pipe_context *pipe,
 static void
 nv30_set_blend_pass(struct nv30_context *nv30, unsigned pass)
 {
-   if (nv30->state.blend_pass != pass) {
-      nv30->state.blend_pass = pass;
+   if (nv30->blend_pass != pass) {
+      nv30->blend_pass = pass;
       nv30->dirty |= NV30_NEW_BLEND;
    }
 }
@@ -831,11 +831,11 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
          BEGIN_NV04(push, NV30_3D(QUERY_ENABLE), 1);
          PUSH_DATA (push, 0);
       }
-      nv30->state.zs_readonly = true;
+      nv30->zs_readonly = true;
       nv30->dirty |= NV30_NEW_ZSA;
       nv30_set_blend_pass(nv30, NV30_BLEND_PASS_RGB);
       nv30_draw_vbo_faces(pipe, info, drawid_offset, indirect, draws);
-      nv30->state.zs_readonly = false;
+      nv30->zs_readonly = false;
       nv30->dirty |= NV30_NEW_ZSA;
       if (count) {
          BEGIN_NV04(push, NV30_3D(QUERY_ENABLE), 1);

@@ -52,6 +52,9 @@ struct nv30_context {
 
    struct nouveau_bufctx *bufctx;
 
+   /* What the hardware is set to. A context switch replaces it with the
+    * previous context's, so a context's own settings don't belong here.
+    */
    struct {
       unsigned rt_enable;
       unsigned scissor_off;
@@ -59,19 +62,6 @@ struct nv30_context {
       int index_bias;
       bool prim_restart;
       bool flushed;
-      bool no_zeta; /* the zeta buffer had to be left out */
-      bool no_stencil; /* the hardware zeta has no stencil, the real one does */
-      /* NV3x facing emulation, see nv30_draw_vbo(): whether back faces
-       * are being drawn, and the CULL_FACE value forced for the pass, or 0.
-       */
-      bool face_back;
-      uint32_t face_cull;
-      /* NV3x separate blend equation emulation, see nv30_draw_vbo(): 0, or
-       * NV30_BLEND_PASS_RGB or NV30_BLEND_PASS_ALPHA.
-       */
-      unsigned blend_pass;
-      /* write no depth or stencil, for blend_pass */
-      bool zs_readonly;
       /* user clip planes holding the z planes, see nv30_validate_clip() */
       unsigned zclip_planes;
       struct nv30_fragprog *fragprog;
@@ -79,6 +69,20 @@ struct nv30_context {
    } state;
 
    uint32_t dirty;
+
+   bool no_zeta; /* the zeta buffer had to be left out */
+   bool no_stencil; /* the hardware zeta has no stencil, the real one does */
+   /* NV3x facing emulation, see nv30_draw_vbo(): whether back faces
+    * are being drawn, and the CULL_FACE value forced for the pass, or 0.
+    */
+   bool face_back;
+   uint32_t face_cull;
+   /* NV3x separate blend equation emulation, see nv30_draw_vbo(): 0, or
+    * NV30_BLEND_PASS_RGB or NV30_BLEND_PASS_ALPHA.
+    */
+   unsigned blend_pass;
+   /* write no depth or stencil, for blend_pass */
+   bool zs_readonly;
 
    /* active occlusion queries */
    unsigned occlusion_queries;

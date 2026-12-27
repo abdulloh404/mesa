@@ -198,7 +198,7 @@ nv30_fragprog_validate(struct nv30_context *nv30)
       const uint32_t *data;
 
       if (index == NV30_FP_FACE_CONST) {
-         scale.f[0] = nv30->state.face_back ? -1.0f : 1.0f;
+         scale.f[0] = nv30->face_back ? -1.0f : 1.0f;
          scale.f[1] = scale.f[2] = 0.0f;
          scale.f[3] = 1.0f;
          data = scale.u;
