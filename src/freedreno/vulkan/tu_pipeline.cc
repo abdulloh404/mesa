@@ -3307,7 +3307,7 @@ tu6_calc_blend_lrz(const struct vk_color_blend_state *cb,
    if (written_color_attachments == 0)
       return TU_LRZ_BLEND_ALL_COLOR_WRITES_SKIPPED;
 
-   if (written_color_attachments < cb->attachment_count)
+   if (written_color_attachments < total_color_attachments)
       return TU_LRZ_BLEND_READS_DEST_OR_PARTIAL_WRITE;
 
    for (unsigned i = 0; i < cb->attachment_count; i++) {
