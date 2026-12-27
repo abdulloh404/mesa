@@ -809,17 +809,13 @@ static void r600_fence_reference(struct pipe_screen *screen,
 }
 
 static bool r600_fence_finish(struct pipe_screen *screen,
-			      struct pipe_context *ctx,
+			      UNUSED struct pipe_context *ctx,
 			      struct pipe_fence_handle *fence,
 			      uint64_t timeout)
 {
 	struct radeon_winsys *rws = ((struct r600_common_screen*)screen)->ws;
 	struct r600_multi_fence *rfence = (struct r600_multi_fence *)fence;
-	struct r600_common_context *rctx;
 	int64_t abs_timeout = os_time_get_absolute_timeout(timeout);
-
-	ctx = pipe_get_driver_context(threaded_context_unwrap_sync(ctx));
-	rctx = ctx ? (struct r600_common_context*)ctx : NULL;
 
 	if (rfence->sdma) {
 		if (!rws->fence_wait(rws, rfence->sdma, timeout))
@@ -836,10 +832,10 @@ static bool r600_fence_finish(struct pipe_screen *screen,
 		return true;
 
 	/* Flush the gfx IB if it hasn't been flushed yet. */
-	if (rctx &&
-	    rfence->gfx_unflushed.ctx == rctx &&
-	    rfence->gfx_unflushed.ib_index == rctx->num_gfx_cs_flushes) {
-		rctx->gfx.flush(rctx, timeout ? 0 : PIPE_FLUSH_ASYNC, NULL);
+	if (rfence->gfx_unflushed.ctx &&
+	    rfence->gfx_unflushed.ib_index == rfence->gfx_unflushed.ctx->num_gfx_cs_flushes) {
+		rfence->gfx_unflushed.ctx->gfx.flush(rfence->gfx_unflushed.ctx,
+						     timeout ? 0 : PIPE_FLUSH_ASYNC, NULL);
 		rfence->gfx_unflushed.ctx = NULL;
 
 		if (!timeout)
