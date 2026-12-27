@@ -1493,7 +1493,19 @@ unsigned
 ir3_count_instructions_sched(struct ir3 *ir)
 {
    unsigned cnt = 1;
+   struct ir3_block *after_preamble = ir3_after_preamble(ir);
    foreach_block (block, &ir->block_list) {
+      /*  ir3_sched uses the ip to measure the distance to the nearest use of
+       *  defs, and for inputs, divides this by 2 (see nearest_use). This means
+       *  that instructions with an even ip have a slightly higher distance than
+       *  those with an odd ip. As a result, changes in the preamble that
+       *  increase the ip by an odd amount will have an impact on the main
+       *  shader schedule, even if the main shader itself didn't change. Since
+       *  this makes analyzing shader-db results more difficult, prevent this by
+       *  resetting the ip at the start of the main shader.
+       */
+      if (block == after_preamble)
+         cnt = 1;
       block->start_ip = cnt;
       foreach_instr (instr, &block->instr_list) {
          if (!is_terminator(instr))
