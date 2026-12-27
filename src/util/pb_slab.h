@@ -145,6 +145,9 @@ pb_slab_free(struct pb_slabs* slabs, struct pb_slab_entry *entry);
 unsigned
 pb_slabs_reclaim(struct pb_slabs *slabs);
 
+unsigned
+pb_slabs_get_num_slabs(struct pb_slabs *slabs, unsigned group_index);
+
 bool
 pb_slabs_init(struct pb_slabs *slabs,
               unsigned min_order, unsigned max_order,

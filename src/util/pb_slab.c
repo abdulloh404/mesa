@@ -47,6 +47,9 @@ struct pb_slab_group
     * can be fully allocated as well.
     */
    struct list_head slabs;
+
+   /* Total number of slabs in this group, including full ones. */
+   unsigned num_slabs;
 };
 
 
@@ -67,6 +70,7 @@ pb_slab_reclaim(struct pb_slabs *slabs, struct pb_slab_entry *entry)
 
    if (slab->num_free >= slab->num_entries) {
       list_del(&slab->head);
+      slabs->groups[slab->group_index].num_slabs--;
       slabs->slab_free(slabs->priv, slab);
    }
 }
@@ -184,6 +188,7 @@ pb_slab_alloc_reclaimed(struct pb_slabs *slabs, unsigned size, unsigned heap, bo
       simple_mtx_lock(&slabs->mutex);
 
       list_add(&slab->head, &group->slabs);
+      group->num_slabs++;
    }
 
    entry = list_entry(slab->free.next, struct pb_slab_entry, head);
@@ -229,6 +234,17 @@ pb_slabs_reclaim(struct pb_slabs *slabs)
    num_reclaims = pb_slabs_reclaim_locked(slabs);
    simple_mtx_unlock(&slabs->mutex);
    return num_reclaims;
+}
+
+/* Return the number of allocated slabs in the group, including full ones. */
+unsigned
+pb_slabs_get_num_slabs(struct pb_slabs *slabs, unsigned group_index)
+{
+   unsigned num_slabs;
+   simple_mtx_lock(&slabs->mutex);
+   num_slabs = slabs->groups[group_index].num_slabs;
+   simple_mtx_unlock(&slabs->mutex);
+   return num_slabs;
 }
 
 /* Initialize the slabs manager.

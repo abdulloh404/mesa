@@ -832,12 +832,12 @@ struct pb_slab *amdgpu_bo_slab_alloc(void *priv, unsigned heap, unsigned entry_s
    enum radeon_bo_domain domains = radeon_domain_from_heap(heap);
    enum radeon_bo_flag flags = radeon_flags_from_heap(heap);
 
-   /* Determine the slab buffer size. */
+   /* Determine the maximum slab size. */
    unsigned max_entry_size = 1 << (aws->bo_slabs.min_order + aws->bo_slabs.num_orders - 1);
 
    assert(entry_size <= max_entry_size);
 
-   /* The slab size is twice the size of the largest possible entry. */
+   /* At least twice the size of the largest possible entry. */
    unsigned slab_size = max_entry_size * 2;
 
    if (!util_is_power_of_two_nonzero(entry_size)) {
@@ -855,10 +855,22 @@ struct pb_slab *amdgpu_bo_slab_alloc(void *priv, unsigned heap, unsigned entry_s
          slab_size = util_next_power_of_two(entry_size * 5);
    }
 
-   /* The largest slab should have the same size as the PTE fragment
-    * size to get faster address translation.
+   /* Allow slabs to grow to at least the PTE fragment size for faster
+    * address translation.
     */
    slab_size = MAX2(slab_size, aws->info.pte_fragment_size);
+
+   /* Small apps often use only a few entries per group. Start with space
+    * for 16 entries, even if that means using slabs smaller than the PTE
+    * fragment size. Double the slab size with each additional slab until
+    * we reach the maximum.
+    */
+   unsigned first_slab_size = CLAMP(util_next_power_of_two(entry_size * 16),
+                                    64 * 1024, slab_size);
+   unsigned num_slabs = pb_slabs_get_num_slabs(&aws->bo_slabs, group_index);
+   unsigned max_shift = util_logbase2(slab_size / first_slab_size);
+
+   slab_size = first_slab_size << MIN2(num_slabs, max_shift);
 
    flags |= RADEON_FLAG_NO_INTERPROCESS_SHARING |
             RADEON_FLAG_NO_SUBALLOC |
