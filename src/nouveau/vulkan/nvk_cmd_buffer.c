@@ -1299,6 +1299,9 @@ nvk_bind_embedded_samplers(struct nvk_cmd_buffer *cmd,
    const struct nvk_descriptor_set_layout *set_layout =
       vk_to_nvk_descriptor_set_layout(pipeline_layout->set_layouts[info->set]);
 
+   desc->sets[info->set].type = NVK_DESCRIPTOR_SET_TYPE_BUFFER;
+   desc->sets[info->set].set = NULL;
+
    struct nvk_buffer_address set_addr = {
       .base_addr = set_layout->embedded_samplers_addr,
       .size = set_layout->non_variable_descriptor_buffer_size,
@@ -1317,6 +1320,8 @@ nvk_CmdBindDescriptorBufferEmbeddedSamplers2EXT(
 
    if (pInfo->stageFlags & NVK_VK_GRAPHICS_STAGE_BITS) {
       nvk_bind_embedded_samplers(cmd, &cmd->state.gfx.descriptors, pInfo);
+      nvk_cmd_dirty_cbufs_for_descriptors(cmd, NVK_VK_GRAPHICS_STAGE_BITS,
+                                          pInfo->set, pInfo->set + 1);
    }
 
    if (pInfo->stageFlags & VK_SHADER_STAGE_COMPUTE_BIT) {
