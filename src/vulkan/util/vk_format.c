@@ -348,6 +348,19 @@ vk_format_to_pipe_format(VkFormat vkformat)
       case VK_FORMAT_ASTC_12x12_SFLOAT_BLOCK:
          return PIPE_FORMAT_ASTC_12x12_FLOAT;
 
+      case VK_FORMAT_Z6G10_Z6B10_Z6R10_3PLANE_420_UNORM_3PACK16_EXT:
+         return PIPE_FORMAT_Y10X6_U10X6_V10X6_420_UNORM;
+      case VK_FORMAT_Z6G10_Z6B10_Z6R10_3PLANE_422_UNORM_3PACK16_EXT:
+         return PIPE_FORMAT_Y10X6_U10X6_V10X6_422_UNORM;
+      case VK_FORMAT_Z6G10_Z6B10_Z6R10_3PLANE_444_UNORM_3PACK16_EXT:
+         return PIPE_FORMAT_Y10X6_U10X6_V10X6_444_UNORM;
+      case VK_FORMAT_Z4G12_Z4B12_Z4R12_3PLANE_420_UNORM_3PACK16_EXT:
+         return PIPE_FORMAT_Y12X4_U12X4_V12X4_420_UNORM;
+      case VK_FORMAT_Z4G12_Z4B12_Z4R12_3PLANE_422_UNORM_3PACK16_EXT:
+         return PIPE_FORMAT_Y12X4_U12X4_V12X4_422_UNORM;
+      case VK_FORMAT_Z4G12_Z4B12_Z4R12_3PLANE_444_UNORM_3PACK16_EXT:
+         return PIPE_FORMAT_Y12X4_U12X4_V12X4_444_UNORM;
+
       default:
          return PIPE_FORMAT_NONE;
       }
@@ -613,6 +626,15 @@ vk_format_aspects(VkFormat format)
    case VK_FORMAT_G12X4_B12X4_R12X4_3PLANE_420_UNORM_3PACK16:
    case VK_FORMAT_G12X4_B12X4_R12X4_3PLANE_422_UNORM_3PACK16:
    case VK_FORMAT_G12X4_B12X4_R12X4_3PLANE_444_UNORM_3PACK16:
+   case VK_FORMAT_Z6G10_Z6B10_Z6R10_3PLANE_420_UNORM_3PACK16_EXT:
+   case VK_FORMAT_Z6G10_Z6B10_Z6R10_3PLANE_422_UNORM_3PACK16_EXT:
+   case VK_FORMAT_Z6G10_Z6B10_Z6R10_3PLANE_444_UNORM_3PACK16_EXT:
+   case VK_FORMAT_Z4G12_Z4B12_Z4R12_3PLANE_420_UNORM_3PACK16_EXT:
+   case VK_FORMAT_Z4G12_Z4B12_Z4R12_3PLANE_422_UNORM_3PACK16_EXT:
+   case VK_FORMAT_Z4G12_Z4B12_Z4R12_3PLANE_444_UNORM_3PACK16_EXT:
+   case VK_FORMAT_Z2G14_Z2B14_Z2R14_3PLANE_420_UNORM_3PACK16_EXT:
+   case VK_FORMAT_Z2G14_Z2B14_Z2R14_3PLANE_422_UNORM_3PACK16_EXT:
+   case VK_FORMAT_Z2G14_Z2B14_Z2R14_3PLANE_444_UNORM_3PACK16_EXT:
    case VK_FORMAT_G16_B16_R16_3PLANE_420_UNORM:
    case VK_FORMAT_G16_B16_R16_3PLANE_422_UNORM:
    case VK_FORMAT_G16_B16_R16_3PLANE_444_UNORM:
@@ -739,6 +761,15 @@ vk_component_mapping_to_pipe_swizzle(VkComponentMapping mapping,
      .has_chroma = false, \
      .denominator_scales = { dhs, dvs, }, \
      .ycbcr_swizzle = __ycbcr_swizzle, \
+     .lsb_compensation = 1.0, \
+   }
+
+#define y_plane_lsb(__plane_fmt, __ycbcr_swizzle, dhs, dvs, lsb_comp) \
+   { .format = __plane_fmt, \
+     .has_chroma = false, \
+     .denominator_scales = { dhs, dvs, }, \
+     .ycbcr_swizzle = __ycbcr_swizzle, \
+     .lsb_compensation = lsb_comp, \
    }
 
 #define c_plane(__plane_fmt, __ycbcr_swizzle, dhs, dvs) \
@@ -746,6 +777,15 @@ vk_component_mapping_to_pipe_swizzle(VkComponentMapping mapping,
      .has_chroma = true, \
      .denominator_scales = { dhs, dvs, }, \
      .ycbcr_swizzle = __ycbcr_swizzle, \
+     .lsb_compensation = 1.0, \
+   }
+
+#define c_plane_lsb(__plane_fmt, __ycbcr_swizzle, dhs, dvs, lsb_comp) \
+   { .format = __plane_fmt, \
+     .has_chroma = true, \
+     .denominator_scales = { dhs, dvs, }, \
+     .ycbcr_swizzle = __ycbcr_swizzle, \
+     .lsb_compensation = lsb_comp, \
    }
 
 #define ycbcr_fmt(__vk_fmt, __n_planes, ...) \
@@ -882,6 +922,45 @@ static const struct vk_format_ycbcr_info ycbcr_2plane_444_infos[] = {
              c_plane(VK_FORMAT_R16G16_UNORM, YCBCR_SWIZ(B, R, ZERO, ZERO), 1, 1)),
 };
 
+static const struct vk_format_ycbcr_info ycbcr_3plane_16bit_lsb_infos[] = {
+   ycbcr_fmt(VK_FORMAT_Z6G10_Z6B10_Z6R10_3PLANE_420_UNORM_3PACK16_EXT, 3,
+             y_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(G, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 1023.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(B, ZERO, ZERO, ZERO), 2, 2, 65535.0 / 1023.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(R, ZERO, ZERO, ZERO), 2, 2, 65535.0 / 1023.0)),
+   ycbcr_fmt(VK_FORMAT_Z6G10_Z6B10_Z6R10_3PLANE_422_UNORM_3PACK16_EXT, 3,
+             y_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(G, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 1023.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(B, ZERO, ZERO, ZERO), 2, 1, 65535.0 / 1023.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(R, ZERO, ZERO, ZERO), 2, 1, 65535.0 / 1023.0)),
+   ycbcr_fmt(VK_FORMAT_Z6G10_Z6B10_Z6R10_3PLANE_444_UNORM_3PACK16_EXT, 3,
+             y_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(G, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 1023.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(B, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 1023.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(R, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 1023.0)),
+   ycbcr_fmt(VK_FORMAT_Z4G12_Z4B12_Z4R12_3PLANE_420_UNORM_3PACK16_EXT, 3,
+             y_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(G, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 4095.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(B, ZERO, ZERO, ZERO), 2, 2, 65535.0 / 4095.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(R, ZERO, ZERO, ZERO), 2, 2, 65535.0 / 4095.0)),
+   ycbcr_fmt(VK_FORMAT_Z4G12_Z4B12_Z4R12_3PLANE_422_UNORM_3PACK16_EXT, 3,
+             y_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(G, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 4095.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(B, ZERO, ZERO, ZERO), 2, 1, 65535.0 / 4095.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(R, ZERO, ZERO, ZERO), 2, 1, 65535.0 / 4095.0)),
+   ycbcr_fmt(VK_FORMAT_Z4G12_Z4B12_Z4R12_3PLANE_444_UNORM_3PACK16_EXT, 3,
+             y_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(G, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 4095.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(B, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 4095.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(R, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 4095.0)),
+   ycbcr_fmt(VK_FORMAT_Z2G14_Z2B14_Z2R14_3PLANE_420_UNORM_3PACK16_EXT, 3,
+             y_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(G, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 16383.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(B, ZERO, ZERO, ZERO), 2, 2, 65535.0 / 16383.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(R, ZERO, ZERO, ZERO), 2, 2, 65535.0 / 16383.0)),
+   ycbcr_fmt(VK_FORMAT_Z2G14_Z2B14_Z2R14_3PLANE_422_UNORM_3PACK16_EXT, 3,
+             y_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(G, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 16383.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(B, ZERO, ZERO, ZERO), 2, 1, 65535.0 / 16383.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(R, ZERO, ZERO, ZERO), 2, 1, 65535.0 / 16383.0)),
+   ycbcr_fmt(VK_FORMAT_Z2G14_Z2B14_Z2R14_3PLANE_444_UNORM_3PACK16_EXT, 3,
+             y_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(G, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 16383.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(B, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 16383.0),
+             c_plane_lsb(VK_FORMAT_R16_UNORM, YCBCR_SWIZ(R, ZERO, ZERO, ZERO), 1, 1, 65535.0 / 16383.0)),
+};
+
 const struct vk_format_ycbcr_info *
 vk_format_get_ycbcr_info(VkFormat format)
 {
@@ -899,6 +978,12 @@ vk_format_get_ycbcr_info(VkFormat format)
       if (enum_offset >= ARRAY_SIZE(ycbcr_2plane_444_infos))
          return NULL;
       info = &ycbcr_2plane_444_infos[enum_offset];
+      break;
+
+   case 626: // _VK_EXT_ycbcr_3plane_16bit_lsb_formats_number
+      if (enum_offset >= ARRAY_SIZE(ycbcr_3plane_16bit_lsb_infos))
+         return NULL;
+      info = &ycbcr_3plane_16bit_lsb_infos[enum_offset];
       break;
 
    default:

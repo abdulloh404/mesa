@@ -358,6 +358,12 @@ lower_ycbcr_tex_instr(nir_builder *b, nir_tex_instr *tex, void *_state)
          unsigned ycbcr_component = swizzle_to_component(ycbcr_swizzle);
          ycbcr_comp[ycbcr_component] = nir_channel(b, plane_sample, pc);
 
+         /* Compensate for LSB padding */
+         if (format_plane->lsb_compensation != 1.0)
+            ycbcr_comp[ycbcr_component] =
+               nir_fmul_imm(b, nir_channel(b, ycbcr_comp[ycbcr_component], 0),
+                            format_plane->lsb_compensation);
+
          /* Also compute the number of bits for each component. */
          const struct util_format_description *plane_format_desc =
             vk_format_description(format_plane->format);
