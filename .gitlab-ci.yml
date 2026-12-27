@@ -9,11 +9,12 @@ spec:
 
       # WARNING: This list is part of our interface with developers and
       # upstream pipelines, no renaming please!
+      # GitLab limits this list to 50 options.
       options:
         - all
         - none
 
-        - -- mesa drivers --
+        # Mesa drivers
         - anv
         - crocus
         - d3d12
@@ -47,7 +48,7 @@ spec:
         - vmware
         - zink
 
-        - -- linux drivers --
+        # Linux drivers
         - amdgpu.ko
         - etnaviv.ko
         - i915.ko
