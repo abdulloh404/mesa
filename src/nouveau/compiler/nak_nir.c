@@ -1618,6 +1618,7 @@ nak_postprocess_nir(nir_shader *nir,
 
    nir_load_store_vectorize_options vectorize_opts = {};
    vectorize_opts.modes = nir_var_mem_global |
+                          nir_var_mem_ubo |
                           nir_var_mem_ssbo |
                           nir_var_mem_shared |
                           nir_var_mem_task_payload |
