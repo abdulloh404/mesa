@@ -78,6 +78,9 @@ bool zink_tracing = false;
 #if DETECT_OS_APPLE
 /* See the vulkan-loader-rpath meson option for how to specify rpath at build time. */
 #define VK_LIBNAME "@rpath/libvulkan.1.dylib"
+#ifdef ZINK_VULKAN_LOADER_DIR
+#define VK_LIBNAME_ABSOLUTE ZINK_VULKAN_LOADER_DIR "/libvulkan.1.dylib"
+#endif
 #elif defined(HAVE_ANDROID_PLATFORM)
 #define VK_LIBNAME "libvulkan.so"
 #else
@@ -3792,6 +3795,13 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
    u_trace_state_init();
 
    screen->loader_lib = util_dl_open(VK_LIBNAME);
+#ifdef VK_LIBNAME_ABSOLUTE
+   /* A process that interposes dlopen(), such as an AddressSanitizer build, resolves @rpath with the rpaths of the
+    * executable only, and not with the rpath of the Mesa library.
+    */
+   if (!screen->loader_lib)
+      screen->loader_lib = util_dl_open(VK_LIBNAME_ABSOLUTE);
+#endif
    if (!screen->loader_lib) {
       if (!screen->driver_name_is_inferred)
          mesa_loge("ZINK: failed to load "VK_LIBNAME);
