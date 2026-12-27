@@ -510,6 +510,33 @@ modes_may_alias(nir_variable_mode a, nir_variable_mode b)
    return a & b;
 }
 
+/* Compare two steps from the same point in a deref chain. */
+static nir_deref_compare_result
+compare_deref_steps(nir_deref_instr *a, nir_deref_instr *b)
+{
+   if (a->deref_type == nir_deref_type_struct) {
+      assert(b->deref_type == nir_deref_type_struct);
+      return a->strct.index == b->strct.index ? nir_derefs_equal : nir_derefs_do_not_alias;
+   }
+
+   assert(a->deref_type == nir_deref_type_array || a->deref_type == nir_deref_type_array_wildcard);
+   assert(b->deref_type == nir_deref_type_array || b->deref_type == nir_deref_type_array_wildcard);
+   if (a->deref_type == nir_deref_type_array_wildcard) {
+      return b->deref_type == nir_deref_type_array_wildcard ? nir_derefs_equal :
+             nir_derefs_may_alias_bit | nir_derefs_a_contains_b_bit;
+   }
+   if (b->deref_type == nir_deref_type_array_wildcard)
+      return nir_derefs_may_alias_bit | nir_derefs_b_contains_a_bit;
+
+   if (a->arr.index.ssa == b->arr.index.ssa)
+      return nir_derefs_equal;
+   if (nir_src_is_const(a->arr.index) && nir_src_is_const(b->arr.index)) {
+      return nir_src_as_uint(a->arr.index) == nir_src_as_uint(b->arr.index) ?
+             nir_derefs_equal : nir_derefs_do_not_alias;
+   }
+   return nir_derefs_may_alias_bit;
+}
+
 ALWAYS_INLINE static nir_deref_compare_result
 compare_deref_paths(nir_deref_path *a_path, nir_deref_path *b_path,
                     unsigned *i, bool (*stop_fn)(const nir_deref_instr *))
@@ -564,52 +591,9 @@ compare_deref_paths(nir_deref_path *a_path, nir_deref_path *b_path,
       if (stop_fn && (stop_fn(a[*i]) || stop_fn(b[*i])))
          break;
 
-      switch (a[*i]->deref_type) {
-      case nir_deref_type_array:
-      case nir_deref_type_array_wildcard: {
-         assert(b[*i]->deref_type == nir_deref_type_array ||
-                b[*i]->deref_type == nir_deref_type_array_wildcard);
-
-         if (a[*i]->deref_type == nir_deref_type_array_wildcard) {
-            if (b[*i]->deref_type != nir_deref_type_array_wildcard)
-               result &= ~nir_derefs_b_contains_a_bit;
-         } else if (b[*i]->deref_type == nir_deref_type_array_wildcard) {
-            if (a[*i]->deref_type != nir_deref_type_array_wildcard)
-               result &= ~nir_derefs_a_contains_b_bit;
-         } else {
-            assert(a[*i]->deref_type == nir_deref_type_array &&
-                   b[*i]->deref_type == nir_deref_type_array);
-
-            if (nir_src_is_const(a[*i]->arr.index) &&
-                nir_src_is_const(b[*i]->arr.index)) {
-               /* If they're both direct and have different offsets, they
-                * don't even alias much less anything else.
-                */
-               if (nir_src_as_uint(a[*i]->arr.index) !=
-                   nir_src_as_uint(b[*i]->arr.index))
-                  return nir_derefs_do_not_alias;
-            } else if (a[*i]->arr.index.ssa == b[*i]->arr.index.ssa) {
-               /* They're the same indirect, continue on */
-            } else {
-               /* They're not the same index so we can't prove anything about
-                * containment.
-                */
-               result &= ~(nir_derefs_a_contains_b_bit | nir_derefs_b_contains_a_bit);
-            }
-         }
-         break;
-      }
-
-      case nir_deref_type_struct: {
-         /* If they're different struct members, they don't even alias */
-         if (a[*i]->strct.index != b[*i]->strct.index)
-            return nir_derefs_do_not_alias;
-         break;
-      }
-
-      default:
-         UNREACHABLE("Invalid deref type");
-      }
+      result &= compare_deref_steps(a[*i], b[*i]);
+      if (result == nir_derefs_do_not_alias)
+         return result;
    }
 
    /* If a is longer than b, then it can't contain b.  If neither a[i] nor
@@ -737,9 +721,25 @@ nir_compare_deref_paths(nir_deref_path *a_path,
 nir_deref_compare_result
 nir_compare_derefs(nir_deref_instr *a, nir_deref_instr *b)
 {
-   if (a == b) {
-      return nir_derefs_equal_bit | nir_derefs_may_alias_bit |
-             nir_derefs_a_contains_b_bit | nir_derefs_b_contains_a_bit;
+   if (a == b)
+      return nir_derefs_equal;
+
+   if (a->deref_type == b->deref_type) {
+      if (a->deref_type == nir_deref_type_var && a->var == b->var)
+         return nir_derefs_equal;
+      if ((a->deref_type == nir_deref_type_struct || a->deref_type == nir_deref_type_array) &&
+          a->parent.ssa == b->parent.ssa) {
+         nir_deref_compare_result result = compare_deref_steps(a, b);
+         if (result != nir_derefs_do_not_alias)
+            return result;
+
+         /* Different SSBO bindings may overlap. Let the full path comparison
+          * check the binding and its access qualifiers in that case.
+          */
+         nir_variable *var = nir_deref_instr_get_variable(a);
+         if (!var || var->data.mode != nir_var_mem_ssbo)
+            return result;
+      }
    }
 
    nir_deref_path a_path, b_path;
@@ -756,28 +756,6 @@ nir_compare_derefs(nir_deref_instr *a, nir_deref_instr *b)
    nir_deref_path_finish(&b_path);
 
    return result;
-}
-
-nir_deref_path *
-nir_get_deref_path(void *mem_ctx, nir_deref_and_path *deref)
-{
-   if (!deref->_path) {
-      deref->_path = ralloc(mem_ctx, nir_deref_path);
-      nir_deref_path_init(deref->_path, deref->instr, mem_ctx);
-   }
-   return deref->_path;
-}
-
-nir_deref_compare_result
-nir_compare_derefs_and_paths(void *mem_ctx,
-                             nir_deref_and_path *a,
-                             nir_deref_and_path *b)
-{
-   if (a->instr == b->instr) /* nir_compare_derefs has a fast path if a == b */
-      return nir_compare_derefs(a->instr, b->instr);
-
-   return nir_compare_deref_paths(nir_get_deref_path(mem_ctx, a),
-                                  nir_get_deref_path(mem_ctx, b));
 }
 
 struct rematerialize_deref_state {
