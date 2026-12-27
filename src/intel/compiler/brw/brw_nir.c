@@ -4300,7 +4300,8 @@ lsc_op_for_nir_intrinsic(const nir_intrinsic_instr *intrin)
    }
 
    switch (nir_intrinsic_atomic_op(intrin)) {
-   case nir_atomic_op_iadd: {
+   case nir_atomic_op_iadd:
+   case nir_atomic_op_isub: {
       unsigned src_idx;
       switch (intrin->intrinsic) {
       case nir_intrinsic_image_atomic:
@@ -4318,14 +4319,25 @@ lsc_op_for_nir_intrinsic(const nir_intrinsic_instr *intrin)
          UNREACHABLE("Invalid add atomic opcode");
       }
 
+      enum lsc_opcode op = LSC_OP_ATOMIC_ADD;
       if (nir_src_is_const(intrin->src[src_idx])) {
          int64_t add_val = nir_src_as_int(intrin->src[src_idx]);
          if (add_val == 1)
-            return LSC_OP_ATOMIC_INC;
+            op = LSC_OP_ATOMIC_INC;
          else if (add_val == -1)
-            return LSC_OP_ATOMIC_DEC;
+            op = LSC_OP_ATOMIC_DEC;
       }
-      return LSC_OP_ATOMIC_ADD;
+
+      if (nir_intrinsic_atomic_op(intrin) == nir_atomic_op_isub) {
+         switch (op) {
+         case LSC_OP_ATOMIC_ADD: op = LSC_OP_ATOMIC_SUB; break;
+         case LSC_OP_ATOMIC_INC: op = LSC_OP_ATOMIC_DEC; break;
+         case LSC_OP_ATOMIC_DEC: op = LSC_OP_ATOMIC_INC; break;
+         default: UNREACHABLE("invalid LSC op");
+         }
+      }
+
+      return op;
    }
 
    case nir_atomic_op_imin: return LSC_OP_ATOMIC_MIN;
