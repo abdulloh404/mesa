@@ -169,7 +169,8 @@ evaluate_frame(struct vk_frame_pacer *frame_pacer, struct vk_frame_time_info *fr
             _device, queue_ctx->queryPool, query_idx, num_timestamps,
             sizeof(struct query) * num_timestamps, &query_begin->gpu_ts, sizeof(struct query),
             VK_QUERY_RESULT_64_BIT);
-         assert(res == VK_SUCCESS);
+         if (res != VK_SUCCESS)
+            return false;
 
          cpu_start_time = MIN2(cpu_start_time, query_begin->submit_ts);
 
