@@ -1518,7 +1518,7 @@ radv_destroy_shader_upload_queue(struct radv_device *device)
 }
 
 static bool
-radv_should_use_wgp_mode(enum amd_gfx_level gfx_level, mesa_shader_stage stage, const struct radv_shader_info *info)
+radv_can_use_wgp_mode(enum amd_gfx_level gfx_level, mesa_shader_stage stage, const struct radv_shader_info *info)
 {
    if (gfx_level < GFX10)
       return false;
@@ -1531,6 +1531,15 @@ radv_should_use_wgp_mode(enum amd_gfx_level gfx_level, mesa_shader_stage stage, 
       return false;
 
    if (stage == MESA_SHADER_FRAGMENT)
+      return false;
+
+   return true;
+}
+
+static bool
+radv_should_use_wgp_mode(enum amd_gfx_level gfx_level, mesa_shader_stage stage, const struct radv_shader_info *info)
+{
+   if (!radv_can_use_wgp_mode(gfx_level, stage, info))
       return false;
 
    /* VS+TCS programs might have an unknown LDS size if the input patch size is dynamic. */
@@ -2898,7 +2907,7 @@ void
 radv_aco_fill_compiler_options(struct aco_compiler_options *aco_info, const struct radv_compiler_info *compiler_info,
                                const struct radv_shader_stage_key *stage_key,
                                const struct radv_graphics_state_key *gfx_state, bool should_use_wgp,
-                               bool can_dump_shader)
+                               bool allow_wgp_mode, bool can_dump_shader)
 {
    aco_info->dump_ir = can_dump_shader && compiler_info->debug.dump_backend_ir;
    aco_info->dump_preoptir = can_dump_shader && compiler_info->debug.dump_preopt_ir;
@@ -2907,6 +2916,7 @@ radv_aco_fill_compiler_options(struct aco_compiler_options *aco_info, const stru
    aco_info->record_stats = stage_key->keep_statistic_info;
    aco_info->enable_mrt_output_nan_fixup = gfx_state ? gfx_state->ps.epilog.enable_mrt_output_nan_fixup : false;
    aco_info->wgp_mode = should_use_wgp;
+   aco_info->allow_wgp_mode = allow_wgp_mode;
    aco_info->compiler_info = compiler_info->ac;
    aco_info->is_opengl = false;
    aco_info->optimisations_disabled = stage_key->optimisations_disabled;
@@ -3323,7 +3333,9 @@ radv_shader_nir_to_asm(const struct radv_compiler_info *compiler_info, struct ra
    } else {
       struct aco_shader_info ac_info;
       struct aco_compiler_options ac_opts;
-      radv_aco_fill_compiler_options(&ac_opts, compiler_info, &pl_stage->key, gfx_state, wgp_mode, dump_shader);
+      bool allow_wgp_mode = radv_can_use_wgp_mode(compiler_info->ac->gfx_level, stage, info);
+      radv_aco_fill_compiler_options(&ac_opts, compiler_info, &pl_stage->key, gfx_state, wgp_mode, allow_wgp_mode,
+                                     dump_shader);
       radv_aco_convert_shader_info(&ac_info, info, args, compiler_info);
 
       if (compiler_info->key.use_elf) {
@@ -3406,7 +3418,7 @@ radv_create_trap_handler_shader(struct radv_device *device)
 
    struct aco_compiler_options ac_opts;
    bool wgp_mode = radv_should_use_wgp_mode(pdev->info.gfx_level, MESA_SHADER_COMPUTE, &stage.info);
-   radv_aco_fill_compiler_options(&ac_opts, &device->compiler_info, &stage_key, NULL, wgp_mode, dump_shader);
+   radv_aco_fill_compiler_options(&ac_opts, &device->compiler_info, &stage_key, NULL, wgp_mode, false, dump_shader);
 
    aco_compile_trap_handler(&ac_opts, &ac_info, &stage.args.ac, &radv_aco_build_shader_binary, (void **)&binary);
    binary->info = stage.info;
@@ -3484,7 +3496,7 @@ radv_compile_rt_prolog(struct radv_device *device, struct radv_shader_stage *sta
    struct aco_compiler_options ac_opts;
    stage_key.keep_executable_info = keep_shader_info;
    radv_aco_convert_shader_info(&ac_info, &stage->info, &stage->args, compiler_info);
-   radv_aco_fill_compiler_options(&ac_opts, compiler_info, &stage_key, NULL, false, dump_shader);
+   radv_aco_fill_compiler_options(&ac_opts, compiler_info, &stage_key, NULL, false, false, dump_shader);
    aco_compile_shader(&ac_opts, &ac_info, 1, &stage->nir, &stage->args.ac, &radv_aco_build_shader_binary,
                       (void **)&binary);
    binary->info = stage->info;

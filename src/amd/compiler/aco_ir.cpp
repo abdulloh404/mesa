@@ -175,6 +175,7 @@ init_program(Program* program, Stage stage, const struct aco_shader_info* info,
    }
 
    program->wgp_mode = options->wgp_mode;
+   program->allow_wgp_mode = options->allow_wgp_mode;
 
    program->progress = CompilationProgress::after_isel;
 

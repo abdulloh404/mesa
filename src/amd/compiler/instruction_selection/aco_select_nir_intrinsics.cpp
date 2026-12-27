@@ -3023,9 +3023,12 @@ visit_barrier(isel_context* ctx, nir_intrinsic_instr* instr)
 bool
 lds_potential_non_atomic_split(isel_context* ctx, unsigned access)
 {
-   return ctx->options->gfx_level >= GFX10 && ctx->program->wave_size == 64 &&
-          ctx->program->workgroup_size > 64 && ctx->program->wgp_mode &&
-          ((access & ACCESS_ATOMIC) || !ctx->shader->info.assume_no_data_races);
+   bool potential_split = ctx->options->gfx_level >= GFX10 && ctx->program->wave_size == 64 &&
+                          ctx->program->workgroup_size > 64 &&
+                          ((access & ACCESS_ATOMIC) || !ctx->shader->info.assume_no_data_races);
+   if (potential_split && !ctx->program->wgp_mode)
+      ctx->program->allow_wgp_mode = false;
+   return potential_split && ctx->program->wgp_mode;
 }
 
 void
