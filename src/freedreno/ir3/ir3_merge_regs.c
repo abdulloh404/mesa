@@ -306,6 +306,15 @@ merge_sets_interfere(struct ir3_liveness *live, struct ir3_merge_set *a,
          if (can_skip_interference(&current, &other_dom[i]))
             continue;
 
+         /* The dst is tied to this src, so they must use the same registers.
+          * Merging can still try to put them at different offsets, e.g. when
+          * lining up an atomic's data with a later store. Refuse that merge,
+          * so the data gets copied instead.
+          */
+         if (current.reg->tied && current.reg->tied->def == dom[i].reg &&
+             current.offset != dom[i].offset)
+            return true;
+
          /* Ok, now we actually have to check interference. Since we know
           * that other_dom[i] dominates current, this boils down to checking
           * whether other_dom[i] is live after current.
