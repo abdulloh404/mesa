@@ -4720,7 +4720,6 @@ vtn_handle_composite(struct vtn_builder *b, SpvOp opcode,
    case SpvOpCompositeConstruct:
    case SpvOpCompositeConstructReplicateEXT: {
       unsigned elems = count - 3;
-      assume(elems >= 1);
       if (type->base_type == vtn_base_type_cooperative_matrix) {
          vtn_assert(elems == 1);
          nir_deref_instr *mat = vtn_create_cmat_temporary(b, type->type, "cmat_construct");
@@ -4735,6 +4734,7 @@ vtn_handle_composite(struct vtn_builder *b, SpvOp opcode,
                                    glsl_get_vector_elements(type->type));
          } else {
             nir_def *srcs[NIR_MAX_VEC_COMPONENTS];
+            vtn_fail_if(elems == 0, "%s has no constituents", spirv_op_to_string(opcode));
             for (unsigned i = 0; i < elems; i++) {
                srcs[i] = vtn_get_nir_ssa(b, w[3 + i]);
                vtn_assert(glsl_get_bit_size(type->type) == srcs[i]->bit_size);
