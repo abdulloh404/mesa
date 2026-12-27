@@ -75,3 +75,7 @@ SPV_INTEL_fp_fast_math_mode on rusticl
 Completed OpenCL 2.0 coarse grain buffer SVM support for freedreno
 GL_EXT_tessellation_shader on v3d
 GL_OES_tessellation_shader on v3d
+GL_EXT_gpu_shader5 on v3d
+GL_OES_gpu_shader5 on v3d
+OpenGL ES 3.2 on v3d
+GL_ANDROID_extension_pack_es31a on v3d
