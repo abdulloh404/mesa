@@ -290,6 +290,8 @@ public:
       spill_vgrf_ip = NULL;
       spill_vgrf_ip_alloc = 0;
       spill_node_count = 0;
+      vgrf_range = live.vgrf_range;
+      spill_vgrf_range = NULL;
       debug_limit_registers =
          (intel_threads_per_eu_min != (uint32_t)-1 ||
           intel_threads_per_eu_set != (uint32_t)-1) &&
@@ -442,6 +444,8 @@ private:
    int *spill_vgrf_ip;
    int spill_vgrf_ip_alloc;
    int spill_node_count;
+   const brw_range *vgrf_range;
+   brw_range *spill_vgrf_range;
    bool debug_limit_registers;
 
    /* Scratch byte ranges assigned to spilled VGRFs. */
@@ -520,7 +524,7 @@ brw_reg_alloc::setup_live_interference(unsigned node, brw_range ip_range)
       /* Clip the ranges so the end of a live range can overlap with
        * the start of another live range.  See details in vgrfs_interfere().
        */
-      if (overlaps(clip_end(live.vgrf_range[vgrf], 1),
+      if (overlaps(clip_end(vgrf_range[vgrf], 1),
                    clipped_ip_range))
          ra_add_node_interference(g, node, n2);
    }
@@ -1526,6 +1530,13 @@ brw_reg_alloc::spill_reg(unsigned spill_reg)
    /* We're about to replace all uses of this register.  It no longer
     * conflicts with anything so we can get rid of its interference.
     */
+   if (!spill_vgrf_range) {
+      spill_vgrf_range = ralloc_array(mem_ctx, brw_range, live.num_vgrfs);
+      memcpy(spill_vgrf_range, live.vgrf_range,
+             live.num_vgrfs * sizeof(brw_range));
+      vgrf_range = spill_vgrf_range;
+   }
+   spill_vgrf_range[spill_reg] = { 0, 0 };
    ra_set_node_spill_cost(g, first_vgrf_node + spill_reg, 0);
    ra_reset_node_interference(g, first_vgrf_node + spill_reg);
 

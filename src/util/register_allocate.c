@@ -698,6 +698,7 @@ ra_reset_node_interference(struct ra_graph *g, unsigned int n)
    for (unsigned i = 0; i < adj->size; i++)
       ra_node_remove_adjacency(g, adj->elems[i], n);
 
+   g->nodes[n].q_total = 0;
    adj->size = 0;
 }
 
