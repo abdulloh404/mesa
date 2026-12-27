@@ -98,6 +98,21 @@ struct pvr_render_subpass {
    uint32_t view_mask;
 };
 
+struct pvr_external_subpass_dependency {
+   uint32_t src_subpass;
+   uint32_t dst_subpass;
+   /* Effective stage masks, stored as VkPipelineStageFlags2:
+    * VkSubpassDependency2 base masks are the legacy 32-bit type and
+    * cannot express synchronization2-only stages, while a VkMemoryBarrier2
+    * override provides 64-bit masks. The translation to PVR stage bits
+    * maps the stages the driver models (geometry, fragment, compute,
+    * transfer); synchronization2-only stages without a PVR equivalent do
+    * not contribute, matching the vkCmdPipelineBarrier2() handling.
+    */
+   VkPipelineStageFlags2 src_stage_mask;
+   VkPipelineStageFlags2 dst_stage_mask;
+};
+
 struct pvr_render_pass {
    struct vk_object_base base;
 
@@ -125,6 +140,21 @@ struct pvr_render_pass {
     * pvr_render_pass::multiview_enabled.
     */
    bool multiview_enabled;
+
+   /* External subpass dependencies, i.e. dependencies involving
+    * VK_SUBPASS_EXTERNAL. The subpass dependency bookkeeping used for
+    * ordering only covers dependencies between subpasses, so these are
+    * translated into barriers at the start (srcSubpass ==
+    * VK_SUBPASS_EXTERNAL) and end (dstSubpass == VK_SUBPASS_EXTERNAL) of
+    * each render pass instance.
+    *
+    * Stage masks are the effective masks, i.e. already normalized against
+    * a VkMemoryBarrier2 override in the VkSubpassDependency2::pNext chain,
+    * so that the application-owned pNext chain does not have to be valid
+    * past CreateRenderPass2().
+    */
+   uint32_t external_dep_count;
+   struct pvr_external_subpass_dependency *external_deps;
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(pvr_render_pass,
