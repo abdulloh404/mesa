@@ -35,7 +35,14 @@ files_per_version = files(
   'v3dx_tfu.c',
 )
 
-v3d_args = ['-DV3D_BUILD_NEON', v3d_simulator_arg]
+v3d_args = [v3d_simulator_arg]
+if with_arm_neon_support
+  v3d_args += '-DV3D_BUILD_NEON'
+endif
+
+if host_machine.cpu_family() == 'arm' and with_arm_neon_support
+  v3d_args += '-mfpu=neon'
+endif
 
 v3d_versions = ['42', '71']
 

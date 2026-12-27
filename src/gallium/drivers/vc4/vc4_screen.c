@@ -28,6 +28,7 @@
 #include "pipe/p_state.h"
 
 #include "util/os_misc.h"
+#include "util/u_cpu_detect.h"
 #include "util/u_debug.h"
 #include "util/u_memory.h"
 #include "util/format/u_format.h"
@@ -534,6 +535,11 @@ vc4_screen_create(int fd, const struct pipe_screen_config *config,
 
         vc4_init_shader_caps(screen);
         vc4_init_screen_caps(screen);
+
+#if !defined(V3D_BUILD_NEON) && DETECT_ARCH_ARM
+        if (util_get_cpu_caps()->has_neon && VC4_DBG(PERF))
+            mesa_logi("Mesa built using non-NEON toolchain run on NEON CPU.\n");
+#endif
 
         return pscreen;
 

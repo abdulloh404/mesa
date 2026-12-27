@@ -71,17 +71,20 @@ vc4_deps = [
   idep_nir_headers, idep_mesautil,
 ]
 
-libvc4_neon = []
-if host_machine.cpu_family() == 'arm'
-  libvc4_neon = static_library(
-    'vc4_neon',
+libvc4_no_neon = []
+if host_machine.cpu_family() == 'arm' and with_arm_neon_support
+  # provide tiling without neon support
+  libvc4_no_neon = static_library(
+    'vc4_no_neon',
     'vc4_tiling_lt.c',
     include_directories : [
       inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_broadcom
     ],
-    c_args : ['-mfpu=neon', '-DV3D_BUILD_NEON'],
+    c_args : [vc4_c_args],
     dependencies : vc4_deps,
   )
+  # and update flags to build the default with neon support
+  vc4_c_args += ['-DV3D_BUILD_NEON', '-mfpu=neon']
 endif
 
 if dep_simpenrose.found()
@@ -95,7 +98,7 @@ libvc4 = static_library(
     inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_broadcom,
     inc_gallium_drivers,
   ],
-  link_with: libvc4_neon,
+  link_with: libvc4_no_neon,
   c_args : [vc4_c_args],
   gnu_symbol_visibility : 'hidden',
   dependencies : vc4_deps,

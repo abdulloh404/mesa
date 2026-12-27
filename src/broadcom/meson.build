@@ -40,11 +40,14 @@ foreach ver : v3d_versions
   )
 endforeach
 
-v3d_args = ['-DV3D_BUILD_NEON']
+v3d_args = []
+if with_arm_neon_support
+  v3d_args += '-DV3D_BUILD_NEON'
+endif
 
 v3d_neon_c_args = []
-if host_machine.cpu_family() == 'arm'
-    v3d_neon_c_args = '-mfpu=neon'
+if host_machine.cpu_family() == 'arm' and with_arm_neon_support
+  v3d_neon_c_args += '-mfpu=neon'
 endif
 
 libv3d_neon = static_library(
