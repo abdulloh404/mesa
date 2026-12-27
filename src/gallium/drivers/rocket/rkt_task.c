@@ -9,7 +9,7 @@
 #include "rkt_ml.h"
 
 static unsigned
-calc_entries_per_slice(struct rkt_operation *operation)
+calc_entries_per_slice(const struct rkt_operation *operation)
 {
    unsigned bpe = sizeof(uint8_t);
    unsigned atomics_per_entry = CBUF_ENTRY_SIZE / FEATURE_ATOMIC_SIZE;
@@ -36,7 +36,7 @@ calc_input_banks(struct rkt_operation *operation)
 }
 
 static unsigned
-calc_weights_banks(struct rkt_operation *operation)
+calc_weights_banks(const struct rkt_operation *operation)
 {
    unsigned bpe = sizeof(uint8_t);
    unsigned bytes = operation->conv.weights_width *
@@ -54,6 +54,22 @@ calc_weights_banks(struct rkt_operation *operation)
    banks++;
 
    return banks;
+}
+
+static unsigned
+available_input_banks(unsigned weights_banks)
+{
+   return weights_banks < CBUF_BANKS - 1 ? CBUF_BANKS - weights_banks : 7;
+}
+
+bool
+rkt_cbuf_can_fit_window(const struct rkt_operation *operation)
+{
+   unsigned entries_per_slice = calc_entries_per_slice(operation);
+   unsigned rows = MIN2(operation->input.height, operation->conv.weights_height);
+   unsigned banks = available_input_banks(calc_weights_banks(operation));
+   return rows && entries_per_slice &&
+          rows <= banks * CBUF_ENTRIES_PER_BANK / entries_per_slice;
 }
 
 static unsigned
@@ -162,7 +178,7 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
    unsigned input_banks_required = calc_input_banks(operation);
    unsigned weights_banks_required = calc_weights_banks(operation);
    unsigned available_weights_banks = weights_banks_required;
-   unsigned available_input_banks = CBUF_BANKS - weights_banks_required;
+   unsigned input_bank_limit = available_input_banks(weights_banks_required);
    unsigned pad_top;
    unsigned pad_bottom;
    unsigned pad_left;
@@ -179,11 +195,10 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
    } else {
       /* Partial weights, partial input */
       operation->reuse_weights_cbuf = false;
-      available_input_banks = 7;
-      available_weights_banks = CBUF_BANKS - available_input_banks;
+      available_weights_banks = CBUF_BANKS - input_bank_limit;
    }
 
-   if (input_banks_required <= available_input_banks) {
+   if (input_banks_required <= input_bank_limit) {
       /* Full weights, full input */
 
       struct split_task task = {0};
@@ -208,11 +223,11 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
 
    struct split_task task = {0};
    unsigned available_slices =
-      (CBUF_ENTRIES_PER_BANK * available_input_banks) / entries_per_slice;
+      (CBUF_ENTRIES_PER_BANK * input_bank_limit) / entries_per_slice;
 
    task.num = 0;
    fill_task(subgraph, operation, &task);
-   task.input_banks = available_input_banks;
+   task.input_banks = input_bank_limit;
    task.weights_banks = available_weights_banks;
 
    task.top_slice = 0;
@@ -224,7 +239,8 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
 
    util_dynarray_append(&operation->tasks, task);
 
-   for (unsigned slice = operation->conv.weights_height - pad_top - 1;
+   /* The first window can end above the first real input row. */
+   for (int64_t slice = (int64_t)operation->conv.weights_height - pad_top - 1;
         slice < operation->input.height;) {
       memset(&task, 0, sizeof(task));
 
@@ -239,11 +255,18 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
          slice -= operation->conv.stride;
       }
 
+      int64_t next_top = slice - (operation->conv.weights_height - 1) +
+                         operation->conv.stride;
+      if (next_top >= operation->input.height) {
+         /* Finish padding-only windows without an out-of-range DMA slice. */
+         prev_task->pad_bottom = pad_bottom + operation->input.height - 1 -
+                                 prev_task->bottom_slice;
+         break;
+      }
+
       task.num = util_dynarray_num_elements(&operation->tasks, struct split_task);
       fill_task(subgraph, operation, &task);
-      task.top_slice = MIN2(slice, prev_task->bottom_slice) -
-                       (operation->conv.weights_height - 1) +
-                       operation->conv.stride;
+      task.top_slice = next_top;
       task.bottom_slice = task.top_slice + available_slices - 1;
       task.pad_left = pad_left;
       task.pad_right = pad_right;
@@ -258,14 +281,6 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
 
       slice = task.top_slice + operation->conv.weights_height - 1;
       util_dynarray_append(&operation->tasks, task);
-   }
-
-   struct split_task *last_task = util_dynarray_element(
-      &operation->tasks, struct split_task,
-      util_dynarray_num_elements(&operation->tasks, struct split_task) - 1);
-   if (last_task->top_slice >= operation->input.height ||
-       last_task->bottom_slice >= (operation->input.height + pad_bottom)) {
-      (void)util_dynarray_pop_ptr(&operation->tasks, struct split_task);
    }
 
    // determine overlap slices between 2 split chunks
@@ -294,9 +309,9 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
       struct split_task *cur_task =
          util_dynarray_element(&operation->tasks, struct split_task, i);
 
-      unsigned slice = cur_task->top_slice +
-                       (operation->conv.weights_height - 1) -
-                       cur_task->pad_top;
+      int64_t slice = (int64_t)cur_task->top_slice +
+                      (operation->conv.weights_height - 1) -
+                      cur_task->pad_top;
 
       while (slice <= cur_task->bottom_slice + cur_task->pad_bottom) {
          slice += operation->conv.stride;
@@ -325,7 +340,7 @@ split_convolution(struct rkt_ml_subgraph *subgraph,
       cur_task->output_offset =
          calc_line_stride(operation->output.width) * output_height_processed;
 
-      cur_task->input_banks = available_input_banks;
+      cur_task->input_banks = input_bank_limit;
       cur_task->weights_banks = available_weights_banks;
 
       output_height_processed += cur_task->output_height;

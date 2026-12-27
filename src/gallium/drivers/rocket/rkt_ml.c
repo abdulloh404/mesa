@@ -241,6 +241,43 @@ tensor_quantization_supported(struct pipe_tensor *tensor)
    return tensor->scales == NULL && tensor->zero_points == NULL;
 }
 
+static bool
+folded_pad_supported(const struct pipe_ml_operation *op)
+{
+   const struct pipe_tensor *in = op->input_tensors[0];
+   const struct pipe_tensor *out = op->output_tensors[0];
+   const struct pipe_tensor *weights = op->conv.weight_tensor;
+   unsigned width = in->dims[2], height = in->dims[1];
+   unsigned kw = weights->dims[2], kh = weights->dims[1];
+   unsigned stride = op->conv.stride_x;
+
+   /* Until PAD_CON1 can replicate arbitrary pad bytes, use signed zero. */
+   if (in->is_signed || in->zero_point != 128 || op->conv.depthwise ||
+       op->conv.relu || stride != op->conv.stride_y || !stride || stride > 2 ||
+       !width || width > 1022 || !height || height > 1022 ||
+       in->dims[3] < 2 || in->dims[3] > 512 ||
+       out->dims[0] != 1 || !out->dims[3] || out->dims[3] > 512 ||
+       weights->dims[3] != in->dims[3] || weights->dims[0] != out->dims[3] ||
+       !kw || kw > 15 || !kh || kh > 15 ||
+       op->conv.padding_left > 15 || op->conv.padding_right > 15 ||
+       op->conv.padding_top > 15 || op->conv.padding_bottom > 15)
+      return false;
+
+   unsigned padded_width = width + op->conv.padding_left + op->conv.padding_right;
+   unsigned padded_height = height + op->conv.padding_top + op->conv.padding_bottom;
+   if (padded_width < kw || padded_height < kh ||
+       (padded_width - kw) / stride + 1 != out->dims[2] ||
+       (padded_height - kh) / stride + 1 != out->dims[1])
+      return false;
+
+   struct rkt_operation geometry = {
+      .input = {.width = width, .height = height, .channels = in->dims[3]},
+      .output.channels = out->dims[3],
+      .conv = {.weights_width = kw, .weights_height = kh},
+   };
+   return rkt_cbuf_can_fit_window(&geometry);
+}
+
 bool
 rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
                            const struct pipe_ml_operation *operation)
@@ -262,7 +299,7 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
           tensor_quantization_supported(output_tensor) &&
           operation->conv.dilation_width_factor == 1 &&
           operation->conv.dilation_height_factor == 1)
-         supported = true;
+         supported = !operation->conv.folded_pad || folded_pad_supported(operation);
 
       break;
    }
@@ -395,7 +432,7 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
          unsigned input_height = tensor_map->height;
          unsigned zero_point = tensor_map->zero_point;
          struct pipe_transfer *transfer_out;
-         uint8_t(*input_in)[input_height][input_channels] = inputs[i];
+         uint8_t(*input_in)[input_width][input_channels] = inputs[i];
          uint8_t *map = pipe_buffer_map(pcontext, &input_tensor->base,
                                         PIPE_MAP_WRITE, &transfer_out);
 
@@ -411,10 +448,10 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
              operation->type == RKT_OPERATION_TYPE_CONVOLUTION &&
              tensor_map == &operation->input) {
             unsigned n = 0;
-            for (int x = 0; x < input_width; x++) {
-               for (int y = 0; y < MAX2(input_height, FEATURE_ATOMIC_SIZE); y++) {
-                  if (y < input_height)
-                     map[n++] = input_in[x][y][0];
+            for (int y = 0; y < input_height; y++) {
+               for (int x = 0; x < MAX2(input_width, FEATURE_ATOMIC_SIZE); x++) {
+                  if (x < input_width)
+                     map[n++] = input_in[y][x][0];
                   else
                      map[n++] = zero_point;
                }
@@ -423,12 +460,12 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
             unsigned n = 0;
             for (int u = 0; u < DIV_ROUND_UP(input_channels, FEATURE_ATOMIC_SIZE);
                  u++) {
-               for (int x = 0; x < input_width; x++) {
-                  for (int y = 0; y < input_height; y++) {
+               for (int y = 0; y < input_height; y++) {
+                  for (int x = 0; x < input_width; x++) {
                      for (int c = 0; c < FEATURE_ATOMIC_SIZE; c++) {
                         unsigned input_channel = c + u * FEATURE_ATOMIC_SIZE;
                         if (input_channel < input_channels)
-                           map[n++] = input_in[x][y][input_channel] - 0x80;
+                           map[n++] = input_in[y][x][input_channel] - 0x80;
                         else
                            map[n++] = zero_point - 0x80;
                      }

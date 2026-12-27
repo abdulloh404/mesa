@@ -1215,6 +1215,9 @@ struct pipe_ml_operation
           */
          bool relu;
 
+         /** Explicit graph padding was folded into this convolution. */
+         bool folded_pad;
+
          unsigned dilation_width_factor;
          unsigned dilation_height_factor;
       } conv;
@@ -1411,6 +1414,9 @@ struct pipe_ml_subgraph
  */
 struct pipe_ml_device {
    const char *id;
+
+   /** Accepts spatial PAD through a convolution rather than as its own op. */
+   bool fold_spatial_pad;
 
    /**
     * Checks whether an operation can be accelerated by this device.

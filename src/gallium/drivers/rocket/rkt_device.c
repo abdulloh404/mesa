@@ -251,6 +251,8 @@ rkt_screen_create(int fd,
    screen->resource_destroy = rkt_resource_destroy;
 
    rkt_screen->ml_device.base.ml_operation_supported = rkt_ml_operation_supported;
+   rkt_screen->ml_device.base.fold_spatial_pad =
+      debug_get_bool_option("ROCKET_PAD_FUSION", false);
    rkt_screen->ml_device.base.ml_subgraph_create = rkt_ml_subgraph_create;
    rkt_screen->ml_device.base.ml_subgraph_destroy = rkt_ml_subgraph_destroy;
    screen->get_ml_device = rkt_get_ml_device;

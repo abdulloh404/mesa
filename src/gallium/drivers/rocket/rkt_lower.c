@@ -14,8 +14,8 @@ static void
 fill_feature_map(struct rkt_feature_map *map, const struct pipe_tensor *tensor)
 {
    map->index = tensor->index;
-   map->width = tensor->dims[1];
-   map->height = tensor->dims[2];
+   map->width = tensor->dims[2];
+   map->height = tensor->dims[1];
    map->channels = tensor->dims[3];
    map->zero_point = tensor->zero_point;
    map->scale = tensor->scale;
@@ -30,6 +30,7 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
    operation->tasks = UTIL_DYNARRAY_INIT;
 
    operation->conv.depthwise = rkt_is_depthwise(poperation);
+   operation->conv.folded_pad = poperation->conv.folded_pad;
    operation->conv.padding_top = poperation->conv.padding_top;
    operation->conv.padding_bottom = poperation->conv.padding_bottom;
    operation->conv.padding_left = poperation->conv.padding_left;
@@ -39,8 +40,8 @@ lower_convolution(struct rkt_ml_subgraph *subgraph,
    fill_feature_map(&operation->input, poperation->input_tensors[0]);
    fill_feature_map(&operation->output, poperation->output_tensors[0]);
 
-   operation->conv.weights_width = poperation->conv.weight_tensor->dims[1];
-   operation->conv.weights_height = poperation->conv.weight_tensor->dims[2];
+   operation->conv.weights_width = poperation->conv.weight_tensor->dims[2];
+   operation->conv.weights_height = poperation->conv.weight_tensor->dims[1];
    operation->conv.weights_zero_point =
       poperation->conv.weight_tensor->zero_point;
    operation->conv.weights_scale = poperation->conv.weight_tensor->scale;
@@ -99,6 +100,7 @@ lower_pooling(struct rkt_ml_subgraph *subgraph,
    conv.conv.depthwise = true;
    conv.conv.pointwise = fw == 1 && fh == 1;
    conv.conv.relu = false;
+   conv.conv.folded_pad = false;
    conv.conv.dilation_width_factor = 1;
    conv.conv.dilation_height_factor = 1;
 
@@ -138,8 +140,13 @@ can_fuse_add(const struct pipe_ml_operation *poperations, unsigned count,
       other_producer == NULL || other_producer < producer;
    bool other_input_is_own_input =
       other_input->index == producer->input.index;
+   /* ADD fusion changes input packing and the convolution's pad value. */
+   bool other_has_folded_pad = other_producer &&
+      other_producer->type == RKT_OPERATION_TYPE_CONVOLUTION &&
+      other_producer->conv.folded_pad;
 
    return producer->type == RKT_OPERATION_TYPE_CONVOLUTION &&
+          !producer->conv.folded_pad && !other_has_folded_pad &&
           producer->input2.index == -1 &&
           other_input_ready &&
           !other_input_is_own_input &&
