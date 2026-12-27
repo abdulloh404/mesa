@@ -196,6 +196,10 @@ kk_reset_cmd_buffer_internal(struct kk_cmd_buffer *cmd)
    /* Ensure closed command buffer so we can start it again */
    end_recording(cmd);
    kk_cmd_release_resources(dev, cmd);
+   if (cmd->drawable) {
+      mtl_release(cmd->drawable);
+      cmd->drawable = NULL;
+   }
 
    cmd->uploader.bo = NULL;
    cmd->uploader.offset = 0;

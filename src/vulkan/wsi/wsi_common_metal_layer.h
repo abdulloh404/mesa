@@ -59,6 +59,36 @@ wsi_metal_layer_blit_and_present(struct wsi_metal_layer_blit_context *context,
 void
 wsi_metal_layer_present(CAMetalDrawable **drawable_ptr);
 
+struct wsi_metal_layer_texture_blit_context;
+
+struct wsi_metal_layer_texture_blit_context *
+wsi_create_metal_layer_texture_blit_context(const CAMetalLayer *metal_layer,
+   VkFormat format, uint32_t image_count, bool opaque,
+   const struct wsi_metal_layer_texture_blit_context *old_context);
+
+void
+wsi_destroy_metal_layer_texture_blit_context(
+   struct wsi_metal_layer_texture_blit_context *context);
+
+void
+wsi_metal_layer_texture_blit_add_texture(
+   struct wsi_metal_layer_texture_blit_context *context, void *src_texture);
+
+void
+wsi_metal_layer_texture_blit_commit_residency(
+   struct wsi_metal_layer_texture_blit_context *context);
+
+void
+wsi_metal_layer_signal_event(void *mtl4_command_queue,
+   struct wsi_metal_layer_texture_blit_context *context, uint64_t value);
+
+void
+wsi_metal_layer_blit_texture_and_present(
+   struct wsi_metal_layer_texture_blit_context *context,
+   uint32_t image_index, CAMetalDrawable **drawable_ptr, void *src_texture,
+   uint64_t wait_value, void (*completed_handler)(void *),
+   void *completed_user_data);
+
 void
 wsi_metal_layer_make_queue_resident(const CAMetalLayer *metal_layer,
    void *mtl4_command_queue);
