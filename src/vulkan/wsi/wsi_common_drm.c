@@ -38,11 +38,19 @@
 #include "util/libsync.h"
 
 #include <errno.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <xf86drm.h>
+
+#ifdef MAJOR_IN_MKDEV
+#include <sys/mkdev.h>
+#endif
+#ifdef MAJOR_IN_SYSMACROS
+#include <sys/sysmacros.h>
+#endif
 
 static VkResult
 wsi_dma_buf_export_sync_file(int dma_buf_fd, int *sync_file_fd)
@@ -527,6 +535,18 @@ wsi_device_matches_drm_fd(VkPhysicalDevice physicalDevice, int drm_fd)
 {
    VK_FROM_HANDLE(vk_physical_device, pdevice, physicalDevice);
    const struct wsi_device *wsi = pdevice->wsi_device;
+
+   struct stat fd_stat;
+   if (fstat(drm_fd, &fd_stat) == 0 && S_ISCHR(fd_stat.st_mode)) {
+      const int64_t fd_major = major(fd_stat.st_rdev);
+      const int64_t fd_minor = minor(fd_stat.st_rdev);
+
+      if ((wsi->drm_info.hasRender && fd_major == wsi->drm_info.renderMajor &&
+           fd_minor == wsi->drm_info.renderMinor) ||
+          (wsi->drm_info.hasPrimary && fd_major == wsi->drm_info.primaryMajor &&
+           fd_minor == wsi->drm_info.primaryMinor))
+         return true;
+   }
 
    drmDevicePtr fd_device;
    int ret = drmGetDevice2(drm_fd, 0, &fd_device);

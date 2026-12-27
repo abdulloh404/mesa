@@ -319,11 +319,12 @@ wsi_device_init(struct wsi_device *wsi,
    /* can_present_on_device is a function pointer used to determine if images
     * can be presented directly on a given device file descriptor (fd).
     * If HAVE_LIBDRM is defined, it will be initialized to a platform-specific
-    * function (wsi_device_matches_drm_fd). Otherwise, it is initialized to
-    * present_false to ensure that it always returns false, preventing potential
-    * segmentation faults from unchecked calls.
-    * Drivers for non-PCI based GPUs are expected to override this after calling
-    * wsi_device_init().
+    * function (wsi_device_matches_drm_fd), which matches DRM node identity and
+    * falls back to PCI identity. Otherwise, it is initialized to present_false
+    * to ensure that it always returns false, preventing potential segmentation
+    * faults from unchecked calls.
+    * Drivers with different presentation topologies are expected to override
+    * this after calling wsi_device_init().
     */
 #ifdef HAVE_LIBDRM
    wsi->can_present_on_device = wsi_device_matches_drm_fd;
