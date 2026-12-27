@@ -2149,7 +2149,8 @@ anv_fast_clear_depth_stencil(struct anv_cmd_buffer *cmd_buffer,
                                  area.offset.x, area.offset.y,
                                  area.offset.x + area.extent.width,
                                  area.offset.y + area.extent.height,
-                                 aspects & VK_IMAGE_ASPECT_DEPTH_BIT,
+                                 (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) &&
+                                 isl_aux_usage_has_hiz(depth.aux_usage),
                                  clear_value->depth,
                                  aspects & VK_IMAGE_ASPECT_STENCIL_BIT,
                                  clear_value->stencil);
