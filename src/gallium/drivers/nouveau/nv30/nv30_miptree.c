@@ -228,8 +228,6 @@ nv30_resource_resolve(struct nv30_context *nv30,
 static void
 nv30_blitter_save(struct nv30_context *nv30)
 {
-   /* XXX turn off occlusion queries */
-
    util_blitter_save_vertex_buffers(nv30->blitter, nv30->vtxbuf, nv30->num_vtxbufs);
    util_blitter_save_vertex_elements(nv30->blitter, nv30->vertex);
    util_blitter_save_vertex_shader(nv30->blitter, nv30->vertprog.program);

@@ -270,6 +270,13 @@ nv40_query_render_condition(struct pipe_context *pipe,
 static void
 nv30_set_active_query_state(struct pipe_context *pipe, bool enable)
 {
+   struct nv30_context *nv30 = nv30_context(pipe);
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+
+   if (nv30->occlusion_queries) {
+      BEGIN_NV04(push, NV30_3D(QUERY_ENABLE), 1);
+      PUSH_DATA (push, enable);
+   }
 }
 
 void
