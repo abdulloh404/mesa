@@ -808,7 +808,8 @@ panfrost_kmod_perf_init_sample_layout(struct panfrost_kmod_perf_session *session
    uint32_t hw_sample_offset = 0;
    int ret;
 
-   ret = pan_kmod_perf_sample_layout_init(dev, &session->sample_layout, hw_blk_cnt);
+   ret = pan_kmod_perf_sample_layout_init(dev, &session->sample_layout,
+                                          hw_blk_cnt, 0);
    if (ret)
       return ret;
 
@@ -821,7 +822,7 @@ panfrost_kmod_perf_init_sample_layout(struct panfrost_kmod_perf_session *session
    pan_kmod_perf_sample_layout_add_memsys_sections(dev, &session->sample_layout,
                                                    &hw_sample_offset);
    pan_kmod_perf_sample_layout_add_shader_core_sections(
-      dev, &session->sample_layout, &hw_sample_offset);
+      dev, &session->sample_layout, &hw_sample_offset, false);
    return 0;
 }
 
@@ -1088,7 +1089,7 @@ panfrost_kmod_perf_disable(struct pan_kmod_perf_session *session)
                          &req);
 }
 
-static void
+static int
 panfrost_kmod_perf_dump(struct pan_kmod_perf_session *session,
                         struct mali_perf_dump_info *info)
 {
@@ -1101,6 +1102,8 @@ panfrost_kmod_perf_dump(struct pan_kmod_perf_session *session,
                                      &panfrost_session->consolidated_sample,
                                      &panfrost_session->dumped_sample);
    pthread_mutex_unlock(&panfrost_session->lock);
+
+   return 0;
 }
 
 const struct pan_kmod_ops panfrost_kmod_ops = {

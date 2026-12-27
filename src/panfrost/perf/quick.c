@@ -15,6 +15,9 @@ main(void)
 {
    int fd = drmOpenWithType("panfrost", NULL, DRM_NODE_RENDER);
 
+   if (fd < 0)
+      fd = drmOpenWithType("panthor", NULL, DRM_NODE_RENDER);
+
    if (fd < 0) {
       fprintf(stderr, "No panfrost device\n");
       exit(1);
@@ -38,7 +41,9 @@ main(void)
 
    sleep(1);
 
-   pan_perf_dump(perf);
+   ret = pan_perf_dump(perf);
+   if (ret)
+      fprintf(stderr, "pan_perf_dump failed: %d\n", ret);
 
    for (const struct mali_perf_counter *ctr = perf->info->counters; ctr->name;
         ctr++) {
