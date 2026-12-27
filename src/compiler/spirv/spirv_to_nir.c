@@ -5981,8 +5981,13 @@ vtn_handle_ptr(struct vtn_builder *b, SpvOp opcode,
       unsigned elem_size, elem_align;
       if (type1->pointed != NULL) {
          vtn_assert(type2->pointed != NULL);
-         glsl_get_natural_size_align_bytes(type1->pointed->type,
-                                           &elem_size, &elem_align);
+         vtn_assert(type1->stride == type2->stride);
+         if (type1->stride != 0) {
+            elem_size = type1->stride;
+         } else {
+            glsl_get_natural_size_align_bytes(type1->pointed->type,
+                                              &elem_size, &elem_align);
+         }
       } else {
          vtn_assert(type2->pointed == NULL);
          /* If 'Operand 1' and 'Operand 2' are OpTypeUntypedPointerKHR,
