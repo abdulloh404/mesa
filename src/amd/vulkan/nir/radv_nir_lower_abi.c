@@ -22,8 +22,18 @@ typedef struct {
    const struct radv_shader_info *info;
    const struct radv_graphics_state_key *gfx_state;
    uint32_t address32_hi;
+   bool address32_hi_known;
    nir_def *gsvs_ring[4];
 } lower_abi_state;
+
+static nir_def *
+load_address32_hi(nir_builder *b, lower_abi_state *s)
+{
+   if (s->address32_hi_known)
+      return nir_imm_int(b, s->address32_hi);
+   else
+      return nir_load_address32_hi_amd(b);
+}
 
 static nir_def *
 load_ring(nir_builder *b, unsigned ring, lower_abi_state *s)
@@ -360,7 +370,7 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
 
       if (s->gfx_level >= GFX11) {
          nir_def *va = nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->ngg_query_buf_va),
-                                              nir_imm_int(b, s->address32_hi));
+                                              load_address32_hi(b, s));
 
          nir_global_atomic_amd(b, 32, va, intrin->src[0].ssa, nir_imm_int(b, offset), .atomic_op = nir_atomic_op_iadd);
       } else {
@@ -370,14 +380,14 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
    }
    case nir_intrinsic_load_streamout_buffer_amd: {
       nir_def *ptr = nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->streamout_buffers),
-                                            nir_imm_int(b, s->address32_hi));
+                                            load_address32_hi(b, s));
       replacement =
          ac_nir_load_smem(b, 4, ptr, nir_imm_int(b, nir_intrinsic_base(intrin) * 16), 4, ACCESS_CAN_SPECULATE);
       break;
    }
    case nir_intrinsic_load_xfb_state_address_gfx12_amd:
-      replacement = nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->streamout_state),
-                                           nir_imm_int(b, s->address32_hi));
+      replacement =
+         nir_pack_64_2x32_split(b, ac_nir_load_arg(b, &s->args->ac, s->args->streamout_state), load_address32_hi(b, s));
       break;
    case nir_intrinsic_load_lds_ngg_gs_out_vertex_base_amd:
       replacement = GET_SGPR_FIELD_NIR(s->args->ngg_lds_layout, NGG_LDS_LAYOUT_GS_OUT_VERTEX_BASE);
@@ -484,6 +494,11 @@ lower_abi_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
       replacement =
          nir_ishr_imm(b, ac_nir_load_arg(b, &s->args->ac, s->args->ps_state), PS_STATE_FRONT_FACE_SELECT__SHIFT);
       break;
+   case nir_intrinsic_load_address32_hi_amd:
+      if (s->address32_hi_known)
+         replacement = load_address32_hi(b, s);
+      progress = s->address32_hi_known;
+      break;
    default:
       progress = false;
       break;
@@ -528,17 +543,18 @@ load_gsvs_ring(nir_builder *b, lower_abi_state *s, unsigned stream_id)
 }
 
 bool
-radv_nir_lower_abi(nir_shader *shader, enum amd_gfx_level gfx_level, const struct radv_shader_stage *stage,
-                   const struct radv_graphics_state_key *gfx_state, uint32_t address32_hi)
+radv_nir_lower_abi(nir_shader *shader, const struct radv_shader_stage *stage,
+                   const struct radv_graphics_state_key *gfx_state, const struct radv_compiler_info *info)
 {
    bool progress = false;
 
    lower_abi_state state = {
-      .gfx_level = gfx_level,
+      .gfx_level = info->ac->gfx_level,
       .info = &stage->info,
       .args = &stage->args,
       .gfx_state = gfx_state,
-      .address32_hi = address32_hi,
+      .address32_hi = info->hw.address32_hi,
+      .address32_hi_known = info->hw.address32_hi_known,
    };
 
    if (shader->info.stage == MESA_SHADER_GEOMETRY && !stage->info.is_ngg) {

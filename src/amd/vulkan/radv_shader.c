@@ -2883,6 +2883,7 @@ radv_fill_llvm_compiler_options(struct radv_llvm_compiler_options *options,
    options->compiler_info = compiler_info->ac;
    options->family = compiler_info->key.family;
    options->address32_hi = compiler_info->hw.address32_hi;
+   assert(compiler_info->hw.address32_hi_known);
    /* robust_buffer_access_llvm here used by LLVM only, robustness features are not exposed there. */
    options->robust_buffer_access = compiler_info->key.robust_buffer_access;
    options->wgp_mode = should_use_wgp;
@@ -2913,6 +2914,7 @@ radv_aco_fill_compiler_options(struct aco_compiler_options *aco_info, const stru
    aco_info->gfx_level = compiler_info->ac->gfx_level;
    aco_info->family = compiler_info->debug.family;
    aco_info->address32_hi = compiler_info->hw.address32_hi;
+   aco_info->address32_hi_known = compiler_info->hw.address32_hi_known;
 }
 
 static nir_component_mask_t
@@ -3177,7 +3179,7 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
          .use_llvm = use_llvm,
          .load_grid_size_from_user_sgpr = compiler_info->key.load_grid_size_from_user_sgpr,
       });
-   NIR_PASS(_, stage->nir, radv_nir_lower_abi, gfx_level, stage, gfx_state, compiler_info->hw.address32_hi);
+   NIR_PASS(_, stage->nir, radv_nir_lower_abi, stage, gfx_state, compiler_info);
 
    if (!stage->key.optimisations_disabled) {
       NIR_PASS(_, stage->nir, nir_opt_dce);

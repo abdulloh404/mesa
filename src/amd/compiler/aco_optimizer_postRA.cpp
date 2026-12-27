@@ -730,7 +730,7 @@ num_encoded_alu_operands(const aco_ptr<Instruction>& instr)
       if (instr->isSOP2() || instr->isSOPC())
          return 2;
       else if (instr->isSOP1())
-         return 1;
+         return instr->opcode == aco_opcode::s_getpc_b64 ? 0 : 1;
 
       return 0;
    }

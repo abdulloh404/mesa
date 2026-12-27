@@ -427,6 +427,7 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
    case nir_intrinsic_subgroup_barrier_index_intel:
    case nir_intrinsic_load_fs_meta_pco:
    case nir_intrinsic_load_sysval_etna:
+   case nir_intrinsic_load_address32_hi_amd:
       is_divergent = false;
       break;
 

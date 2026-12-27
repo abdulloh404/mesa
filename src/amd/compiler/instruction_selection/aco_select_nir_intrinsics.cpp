@@ -5209,6 +5209,12 @@ visit_intrinsic(isel_context* ctx, nir_intrinsic_instr* instr)
                Operand::c32(aco_symbol_abort_buffer_size));
       break;
    }
+   case nir_intrinsic_load_address32_hi_amd: {
+      Temp dst = get_ssa_temp(ctx, &instr->def);
+      assert(dst.regClass() == s1);
+      bld.copy(Definition(dst), get_address32_hi(ctx, bld));
+      break;
+   }
    default:
       isel_err(&instr->instr, "Unimplemented intrinsic instr");
       break;

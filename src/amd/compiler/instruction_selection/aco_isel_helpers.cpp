@@ -304,6 +304,20 @@ convert_int(isel_context* ctx, Builder& bld, Temp src, unsigned src_bits, unsign
    return dst;
 }
 
+Operand
+get_address32_hi(isel_context* ctx, Builder& bld)
+{
+   if (ctx->options->address32_hi_known) {
+      return Operand::c32(ctx->options->address32_hi);
+   } else {
+      Temp hi = bld.pseudo(aco_opcode::p_extract_vector, bld.def(s1),
+                           bld.sop1(aco_opcode::s_getpc_b64, bld.def(s2)), Operand::c32(1));
+      if (ctx->program->gfx_level == GFX12)
+         return bld.sop1(aco_opcode::s_sext_i32_i16, bld.def(s1), hi);
+      return Operand(hi);
+   }
+}
+
 Temp
 convert_pointer_to_64_bit(isel_context* ctx, Temp ptr, bool non_uniform)
 {
@@ -313,7 +327,7 @@ convert_pointer_to_64_bit(isel_context* ctx, Temp ptr, bool non_uniform)
    if (ptr.type() == RegType::vgpr && !non_uniform)
       ptr = bld.as_uniform(ptr);
    return bld.pseudo(aco_opcode::p_create_vector, bld.def(RegClass(ptr.type(), 2)), ptr,
-                     Operand::c32((unsigned)ctx->options->address32_hi));
+                     get_address32_hi(ctx, bld));
 }
 
 Temp

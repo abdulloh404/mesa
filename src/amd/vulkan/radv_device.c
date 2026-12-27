@@ -1252,6 +1252,7 @@ radv_device_init_compiler_info(struct radv_device *device)
       .hw =
          {
             .address32_hi = pdev->info.address32_hi,
+            .address32_hi_known = true,
             .instr_prefetch_distance = pdev->info.instr_prefetch_distance,
             .address_prt_wa_control_bit = pdev->info.address_prt_wa_control_bit,
             .rbplus_allowed = pdev->info.rbplus_allowed,
@@ -1365,6 +1366,8 @@ radv_device_init_compiler_info(struct radv_device *device)
       /* NIR/SPIR-V */
       .spirv_caps = vk_physical_device_get_spirv_capabilities(device->vk.physical),
    };
+
+   assert(info.hw.address32_hi_known || info.hw.address32_hi == 0xfeedface);
 
    radv_get_nir_options(&info);
 

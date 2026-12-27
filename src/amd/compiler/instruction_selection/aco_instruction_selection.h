@@ -274,6 +274,7 @@ void expand_vector(isel_context* ctx, Temp vec_src, Temp dst, unsigned num_compo
                    unsigned mask, bool zero_padding = false, bool unpacked_d16 = false);
 Temp convert_int(isel_context* ctx, Builder& bld, Temp src, unsigned src_bits, unsigned dst_bits,
                  bool sign_extend, Temp dst = Temp());
+Operand get_address32_hi(isel_context* ctx, Builder& bld);
 Temp convert_pointer_to_64_bit(isel_context* ctx, Temp ptr, bool non_uniform = false);
 Temp add64_32(Builder& bld, Temp src0, Operand src1, Temp dst = Temp());
 void select_vec2(isel_context* ctx, Temp dst, Temp cond, Temp then, Temp els);
