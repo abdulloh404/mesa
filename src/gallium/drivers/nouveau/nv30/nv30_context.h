@@ -75,6 +75,7 @@ struct nv30_context {
       /* user clip planes holding the z planes, see nv30_validate_clip() */
       unsigned zclip_planes;
       struct nv30_fragprog *fragprog;
+      uint32_t filter_opt[PIPE_MAX_SAMPLERS]; /* TEX_FILTER_OPTIMIZATION */
    } state;
 
    uint32_t dirty;
@@ -224,6 +225,9 @@ nv30_fragtex_init(struct pipe_context *pipe);
 
 void
 nv30_fragtex_validate(struct nv30_context *nv30);
+
+void
+nv30_fragtex_validate_filter_opt(struct nv30_context *nv30);
 
 bool
 nv30_fragtex_is_linear(const struct pipe_sampler_view *sv,

@@ -309,8 +309,6 @@ nv30_fragtex_validate(struct nv30_context *nv30)
          PUSH_DATA (push, filter);
          PUSH_DATA (push, npot_size);
          PUSH_DATA (push, bcol);
-         BEGIN_NV04(push, NV30_3D(TEX_FILTER_OPTIMIZATION(unit)), 1);
-         PUSH_DATA (push, nv30->config.filter);
       } else {
          BEGIN_NV04(push, NV30_3D(TEX_ENABLE(unit)), 1);
          PUSH_DATA (push, 0);
@@ -320,6 +318,44 @@ nv30_fragtex_validate(struct nv30_context *nv30)
    }
 
    nv30->fragprog.dirty_samplers = 0;
+}
+
+/* Depends on both the program and the textures, so it's separate from
+ * nv30_fragtex_validate().
+ */
+void
+nv30_fragtex_validate_filter_opt(struct nv30_context *nv30)
+{
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   const struct nv30_fragprog *fp = nv30->fragprog.program;
+   unsigned n = MIN2(nv30->fragprog.num_textures, nv30->fragprog.num_samplers);
+
+   for (unsigned unit = 0; unit < n; unit++) {
+      const struct pipe_sampler_view *sv = nv30->fragprog.textures[unit];
+      const struct nv30_sampler_state *ss = nv30->fragprog.samplers[unit];
+      u32 opt = nv30->config.filter;
+
+      if (!sv || !ss)
+         continue;
+
+      /* The LOD that NV34 computes for a cube map is up to about 0.2 too low,
+       * and with exact trilinear filtering it selects the wrong nearest mip
+       * level around the transitions. The binary driver's setting moves the
+       * transitions enough to make up for that. A LOD from explicit
+       * derivatives is right already.
+       */
+      if (nv30->screen->eng3d->oclass < NV40_3D_CLASS &&
+          sv->texture->target == PIPE_TEXTURE_CUBE &&
+          ss->pipe.min_mip_filter == PIPE_TEX_MIPFILTER_NEAREST &&
+          !(fp && fp->txd_units & (1u << unit)))
+         opt = NV40_3D_TEX_FILTER_OPTIMIZATION_TRILINEAR_HIGH_QUALITY;
+
+      if (nv30->state.filter_opt[unit] == opt)
+         continue;
+      BEGIN_NV04(push, NV30_3D(TEX_FILTER_OPTIMIZATION(unit)), 1);
+      PUSH_DATA (push, opt);
+      nv30->state.filter_opt[unit] = opt;
+   }
 }
 
 void

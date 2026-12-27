@@ -883,6 +883,7 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
          nvfx_fp_emit(fpc, arith(0, MUL, dx.reg, dmask, dx, swz(dy, W, W, W, W), none));
          nvfx_fp_emit(fpc, arith(0, MUL, dy.reg, dmask, dy, swz(dy, W, W, W, W), none));
          nvfx_fp_emit(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXD, unit, dst, mask, src[0], dx, dy));
+         fpc->fp->txd_units |= 1u << unit;
       }
       break;
    case TGSI_OPCODE_TXL:
@@ -1224,6 +1225,7 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
    fp->point_sprite_control = 0;
    fp->coord_conventions = 0;
    fp->texcoords = 0;
+   fp->txd_units = 0;
    fp->rt_enable = 0;
    fp->vp_or = 0;
 

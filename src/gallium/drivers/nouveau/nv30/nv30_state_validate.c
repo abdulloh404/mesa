@@ -473,6 +473,7 @@ static struct state_validate hwtnl_validate_list[] = {
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
     { nv30_validate_point_coord,   NV30_NEW_RASTERIZER | NV30_NEW_FRAGPROG },
     { nv30_fragtex_validate,       NV30_NEW_FRAGTEX },
+    { nv30_fragtex_validate_filter_opt, NV30_NEW_FRAGTEX | NV30_NEW_FRAGPROG },
     { nv40_verttex_validate,       NV30_NEW_VERTTEX },
     { nv30_vbo_validate,           NV30_NEW_VERTEX | NV30_NEW_ARRAYS },
     {}
@@ -502,6 +503,7 @@ static struct state_validate swtnl_validate_list[] = {
                                    NV30_NEW_FRAGTEX },
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
     { nv30_fragtex_validate,       NV30_NEW_FRAGTEX },
+    { nv30_fragtex_validate_filter_opt, NV30_NEW_FRAGTEX | NV30_NEW_FRAGPROG },
     {}
 };
 

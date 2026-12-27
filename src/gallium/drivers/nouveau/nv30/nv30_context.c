@@ -248,6 +248,8 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
       nv30->config.filter = NV40_3D_TEX_FILTER_OPTIMIZATION_TRILINEAR_OFF;
    else
       nv30->config.filter = 0x00002dc4;
+   /* the hardware's initial setting isn't known, so match nothing */
+   memset(nv30->state.filter_opt, 0xff, sizeof(nv30->state.filter_opt));
 
    nv30->config.aniso = NV40_3D_TEX_WRAP_ANISO_MIP_FILTER_OPTIMIZATION_OFF;
 
