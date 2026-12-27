@@ -3550,6 +3550,7 @@ blorp_blit_copy(struct blorp_batch *batch,
           params.src.aux_usage == ISL_AUX_USAGE_ZCS ||
           params.src.aux_usage == ISL_AUX_USAGE_MCS ||
           params.src.aux_usage == ISL_AUX_USAGE_MCS_CCS ||
+          params.src.aux_usage == ISL_AUX_USAGE_CCS_D ||
           params.src.aux_usage == ISL_AUX_USAGE_CCS_E ||
           params.src.aux_usage == ISL_AUX_USAGE_FCV_CCS_E ||
           params.src.aux_usage == ISL_AUX_USAGE_STC_CCS);
