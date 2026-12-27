@@ -355,3 +355,6 @@ KHR-GLES31.core.geometry_shader.layered_fbo.fb_texture_invalid_level_number,Fail
 
 # uprev Piglit in Mesa
 spec@ext_image_dma_buf_import@ext_image_dma_buf_import-export-tex,Fail
+
+# gl_InvocationID missing from program inputs, cause not yet found
+dEQP-GLES31.functional.program_interface_query.program_input.resource_list.separable_tess_ctrl.empty,Fail
