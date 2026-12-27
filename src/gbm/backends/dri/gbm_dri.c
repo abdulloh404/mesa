@@ -53,11 +53,16 @@
 #include "pipe/p_screen.h"
 #include "dri_screen.h"
 
-#include "gbm_backend_abi.h"
-
 /* For importing wl_buffer */
 #if HAVE_BIND_WL_DISPLAY
 #include "wayland-drm.h"
+#endif
+
+/* XXX Is there any use for a non-linear cursor buffer? */
+#define GBM_USAGE_IS_LINEAR(x) (!!((x) & (GBM_BO_USE_WRITE | GBM_BO_USE_LINEAR)))
+
+#ifndef CHAR_BIT
+#define CHAR_BIT (64 / sizeof(uint64_t))
 #endif
 
 static const struct gbm_core *core;
@@ -391,19 +396,6 @@ gbm_dri_is_format_supported(struct gbm_device *gbm,
    if (gbm_format_to_pipe_format(format) == 0)
       return 0;
 
-   /* If there is no query, fall back to the small table which was originally
-    * here. */
-   if (!dri->has_dmabuf_import) {
-      switch (format) {
-      case GBM_FORMAT_XRGB8888:
-      case GBM_FORMAT_ARGB8888:
-      case GBM_FORMAT_XBGR8888:
-         return 1;
-      default:
-         return 0;
-      }
-   }
-
    /* This returns false if the format isn't supported */
    if (!dri_query_dma_buf_modifiers(dri->screen, format, 0, NULL, NULL,
                                          &count))
@@ -427,9 +419,6 @@ gbm_dri_get_format_modifier_plane_count(struct gbm_device *gbm,
    struct gbm_dri_device *dri = gbm_dri_device(gbm);
    uint64_t plane_count;
 
-   if (!dri->has_dmabuf_import)
-      return -1;
-
    format = core->v0.format_canonicalize(format);
    if (gbm_format_to_pipe_format(format) == 0)
       return -1;
@@ -442,28 +431,10 @@ gbm_dri_get_format_modifier_plane_count(struct gbm_device *gbm,
 }
 
 static int
-gbm_dri_bo_write(struct gbm_bo *_bo, const void *buf, size_t count)
-{
-   struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
-
-   if (bo->image != NULL) {
-      errno = EINVAL;
-      return -1;
-   }
-
-   memcpy(bo->map, buf, count);
-
-   return 0;
-}
-
-static int
 gbm_dri_bo_get_fd(struct gbm_bo *_bo)
 {
    struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
    int fd;
-
-   if (bo->image == NULL)
-      return -1;
 
    if (!dri2_query_image(bo->image, __DRI_IMAGE_ATTRIB_FD, &fd))
       return -1;
@@ -475,10 +446,6 @@ static int
 get_number_planes(struct gbm_dri_device *dri, struct dri_image *image)
 {
    int num_planes = 0;
-
-   /* Dumb buffers are single-plane only. */
-   if (!image)
-      return 1;
 
    dri2_query_image(image, __DRI_IMAGE_ATTRIB_NUM_PLANES, &num_planes);
 
@@ -510,13 +477,6 @@ gbm_dri_bo_get_handle_for_plane(struct gbm_bo *_bo, int plane)
       return ret;
    }
 
-   /* dumb BOs can only utilize non-planar formats */
-   if (!bo->image) {
-      assert(plane == 0);
-      ret.s32 = bo->handle;
-      return ret;
-   }
-
    struct dri_image *image = dri2_from_planar(bo->image, plane, NULL);
    if (image) {
       dri2_query_image(image, __DRI_IMAGE_ATTRIB_HANDLE, &ret.s32);
@@ -535,21 +495,6 @@ gbm_dri_bo_get_plane_fd(struct gbm_bo *_bo, int plane)
    struct gbm_dri_device *dri = gbm_dri_device(_bo->gbm);
    struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
    int fd = -1;
-
-   if (!dri->has_dmabuf_import) {
-      /* Preserve legacy behavior if plane is 0 */
-      if (plane == 0)
-         return gbm_dri_bo_get_fd(_bo);
-
-      errno = ENOSYS;
-      return -1;
-   }
-
-   /* dumb BOs can only utilize non-planar formats */
-   if (!bo->image) {
-      errno = EINVAL;
-      return -1;
-   }
 
    if (plane >= get_number_planes(dri, bo->image)) {
       errno = EINVAL;
@@ -576,23 +521,9 @@ gbm_dri_bo_get_stride(struct gbm_bo *_bo, int plane)
    struct dri_image *image;
    int stride = 0;
 
-   if (!dri->has_dmabuf_import) {
-      /* Preserve legacy behavior if plane is 0 */
-      if (plane == 0)
-         return _bo->v0.stride;
-
-      errno = ENOSYS;
-      return 0;
-   }
-
    if (plane >= get_number_planes(dri, bo->image)) {
       errno = EINVAL;
       return 0;
-   }
-
-   if (bo->image == NULL) {
-      assert(plane == 0);
-      return _bo->v0.stride;
    }
 
    image = dri2_from_planar(bo->image, plane, NULL);
@@ -617,12 +548,6 @@ gbm_dri_bo_get_offset(struct gbm_bo *_bo, int plane)
    if (plane >= get_number_planes(dri, bo->image))
       return 0;
 
-    /* Dumb images have no offset */
-   if (bo->image == NULL) {
-      assert(plane == 0);
-      return 0;
-   }
-
    struct dri_image *image = dri2_from_planar(bo->image, plane, NULL);
    if (image) {
       dri2_query_image(image, __DRI_IMAGE_ATTRIB_OFFSET, &offset);
@@ -639,10 +564,6 @@ static uint64_t
 gbm_dri_bo_get_modifier(struct gbm_bo *_bo)
 {
    struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
-
-   /* Dumb buffers have no modifiers */
-   if (!bo->image)
-      return DRM_FORMAT_MOD_LINEAR;
 
    uint64_t ret = 0;
    int mod;
@@ -661,22 +582,24 @@ gbm_dri_bo_get_modifier(struct gbm_bo *_bo)
    return ret;
 }
 
+static void *
+gbm_dri_bo_map_dumb(struct gbm_bo *_bo);
+
+static void
+gbm_dri_bo_unmap(struct gbm_bo *_bo, void *map_data);
+
 static void
 gbm_dri_bo_destroy(struct gbm_bo *_bo)
 {
-   struct gbm_dri_device *dri = gbm_dri_device(_bo->gbm);
    struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
-   struct drm_mode_destroy_dumb arg;
 
-   if (bo->image != NULL) {
-      dri2_destroy_image(bo->image);
-   } else {
-      gbm_dri_bo_unmap_dumb(bo);
-      memset(&arg, 0, sizeof(arg));
-      arg.handle = bo->handle;
-      drmIoctl(dri->base.v0.fd, DRM_IOCTL_MODE_DESTROY_DUMB, &arg);
+   if (bo->map_data) {
+      void *free_me = bo->map_data;
+      bo->map = NULL;
+      bo->map_data = NULL;
+      gbm_dri_bo_unmap(_bo, free_me);
    }
-
+   dri2_destroy_image(bo->image);
    free(bo);
 }
 
@@ -689,11 +612,6 @@ gbm_dri_bo_import(struct gbm_device *gbm,
    struct dri_image *image;
    unsigned dri_use = 0;
    int gbm_format;
-
-   if (!dri->has_dmabuf_import) {
-      errno = ENOSYS;
-      return NULL;
-   }
 
    switch (type) {
 #if HAVE_BIND_WL_DISPLAY
@@ -812,6 +730,7 @@ gbm_dri_bo_import(struct gbm_device *gbm,
       return NULL;
    }
 
+   bo->usage = usage;
    bo->image = image;
 
    if (usage & GBM_BO_USE_SCANOUT)
@@ -837,65 +756,8 @@ gbm_dri_bo_import(struct gbm_device *gbm,
    dri2_query_image(bo->image, __DRI_IMAGE_ATTRIB_HANDLE,
                           &bo->base.v0.handle.s32);
 
+   gbm_dri_bo_map_dumb(&bo->base);
    return &bo->base;
-}
-
-static struct gbm_bo *
-create_dumb(struct gbm_device *gbm,
-                  uint32_t width, uint32_t height,
-                  uint32_t format, uint32_t usage)
-{
-   struct gbm_dri_device *dri = gbm_dri_device(gbm);
-   struct drm_mode_create_dumb create_arg;
-   struct gbm_dri_bo *bo;
-   struct drm_mode_destroy_dumb destroy_arg;
-   int ret;
-   int is_cursor, is_scanout;
-
-   is_cursor = (usage & GBM_BO_USE_CURSOR) != 0 &&
-      format == GBM_FORMAT_ARGB8888;
-   is_scanout = (usage & GBM_BO_USE_SCANOUT) != 0 &&
-      (format == GBM_FORMAT_XRGB8888 || format == GBM_FORMAT_XBGR8888);
-   if (!is_cursor && !is_scanout) {
-      errno = EINVAL;
-      return NULL;
-   }
-
-   bo = calloc(1, sizeof *bo);
-   if (bo == NULL)
-      return NULL;
-
-   memset(&create_arg, 0, sizeof(create_arg));
-   create_arg.bpp = 32;
-   create_arg.width = width;
-   create_arg.height = height;
-
-   ret = drmIoctl(dri->base.v0.fd, DRM_IOCTL_MODE_CREATE_DUMB, &create_arg);
-   if (ret)
-      goto free_bo;
-
-   bo->base.gbm = gbm;
-   bo->base.v0.width = width;
-   bo->base.v0.height = height;
-   bo->base.v0.stride = create_arg.pitch;
-   bo->base.v0.format = format;
-   bo->base.v0.handle.u32 = create_arg.handle;
-   bo->handle = create_arg.handle;
-   bo->size = create_arg.size;
-
-   if (gbm_dri_bo_map_dumb(bo) == NULL)
-      goto destroy_dumb;
-
-   return &bo->base;
-
-destroy_dumb:
-   memset(&destroy_arg, 0, sizeof destroy_arg);
-   destroy_arg.handle = create_arg.handle;
-   drmIoctl(dri->base.v0.fd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroy_arg);
-free_bo:
-   free(bo);
-
-   return NULL;
 }
 
 static struct gbm_bo *
@@ -915,13 +777,11 @@ gbm_dri_bo_create(struct gbm_device *gbm,
 
    format = core->v0.format_canonicalize(format);
 
-   if (usage & GBM_BO_USE_WRITE || !dri->has_dmabuf_export)
-      return create_dumb(gbm, width, height, format, usage);
-
    bo = calloc(1, sizeof *bo);
    if (bo == NULL)
       return NULL;
 
+   bo->usage = usage;
    bo->base.gbm = gbm;
    bo->base.v0.width = width;
    bo->base.v0.height = height;
@@ -937,7 +797,7 @@ gbm_dri_bo_create(struct gbm_device *gbm,
       dri_use |= __DRI_IMAGE_USE_SCANOUT;
    if (usage & GBM_BO_USE_CURSOR)
       dri_use |= __DRI_IMAGE_USE_CURSOR;
-   if (usage & GBM_BO_USE_LINEAR)
+   if (GBM_USAGE_IS_LINEAR(usage))
       dri_use |= __DRI_IMAGE_USE_LINEAR;
    if (usage & GBM_BO_USE_PROTECTED)
       dri_use |= __DRI_IMAGE_USE_PROTECTED;
@@ -1043,6 +903,7 @@ gbm_dri_bo_create(struct gbm_device *gbm,
    dri2_query_image(bo->image, __DRI_IMAGE_ATTRIB_STRIDE,
                           (int *) &bo->base.v0.stride);
 
+   gbm_dri_bo_map_dumb(&bo->base);
    return &bo->base;
 
 failed:
@@ -1060,12 +921,24 @@ gbm_dri_bo_map(struct gbm_bo *_bo,
 {
    struct gbm_dri_device *dri = gbm_dri_device(_bo->gbm);
    struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
+   uint64_t modifier;
 
-   /* If it's a dumb buffer, we already have a mapping */
+   if ((x + width) > _bo->v0.width || (y + height) > _bo->v0.height) {
+      errno = EINVAL;
+      return NULL;
+   }
+
    if (bo->map) {
-      *map_data = (char *)bo->map + (bo->base.v0.stride * y) + (x * 4);
-      *stride = bo->base.v0.stride;
-      return *map_data;
+      /* If we have a saved map, this is a linear buffer */
+      int bpp, cpp;
+      char *ret = bo->map;
+
+      *stride = bo->map_stride;
+      *map_data = bo->map_data;
+
+      bpp = gbm_bo_get_bpp(_bo);
+      cpp = (bpp + CHAR_BIT - 1) / CHAR_BIT;
+      return (char*)bo->map +  y * (*stride) + (x * cpp);
    }
 
    mtx_lock(&dri->mutex);
@@ -1080,10 +953,39 @@ gbm_dri_bo_map(struct gbm_bo *_bo,
    assert(dri->context);
    mtx_unlock(&dri->mutex);
 
+   modifier = gbm_dri_bo_get_modifier(_bo);
+   switch (modifier) {
+   case DRM_FORMAT_MOD_INVALID:
+      if (!GBM_USAGE_IS_LINEAR(bo->usage)) {
+         break;
+      }
+      /* FALLTHROUGH */
+   case DRM_FORMAT_MOD_LINEAR:
+      flags |= __DRI_IMAGE_TRANSFER_MAP_DIRECTLY;
+   }
+
    /* GBM flags and DRI flags are the same, so just pass them on */
    return dri2_map_image(dri->context, bo->image, x, y,
-                               width, height, flags, (int *)stride,
-                               map_data);
+                         width, height, flags, (int *)stride,
+                         map_data);
+}
+
+static void *
+gbm_dri_bo_map_dumb(struct gbm_bo *_bo)
+{
+   struct gbm_dri_device *dri = gbm_dri_device(_bo->gbm);
+   struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
+
+   if (!(bo->usage & GBM_BO_USE_WRITE))
+      return NULL;
+
+   bo->map_data = NULL;
+   bo->map_stride = 0;
+   bo->map = gbm_dri_bo_map(_bo, 0 /* x */, 0 /* y */,
+                            _bo->v0.width, _bo->v0.height,
+                            GBM_BO_TRANSFER_READ_WRITE, &bo->map_stride,
+                            &bo->map_data);
+   return bo->map;
 }
 
 static void
@@ -1092,17 +994,11 @@ gbm_dri_bo_unmap(struct gbm_bo *_bo, void *map_data)
    struct gbm_dri_device *dri = gbm_dri_device(_bo->gbm);
    struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
 
-   /* Check if it's a dumb buffer and check the pointer is in range */
-   if (bo->map) {
-      assert(map_data >= bo->map);
-      assert(map_data < (bo->map + bo->size));
-      return;
-   }
-
    if (!dri->context)
       return;
 
-   dri2_unmap_image(dri->context, bo->image, map_data);
+   if (map_data != bo->map_data)
+      dri2_unmap_image(dri->context, bo->image, map_data);
 
    /*
     * Not all DRI drivers use direct maps. They may queue up DMA operations
@@ -1112,6 +1008,19 @@ gbm_dri_bo_unmap(struct gbm_bo *_bo, void *map_data)
    dri_flush(dri->context, NULL, __DRI2_FLUSH_CONTEXT, 0);
 }
 
+static int
+gbm_dri_bo_write(struct gbm_bo *_bo, const void *buf, size_t count)
+{
+   struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
+
+   if (!(bo->usage & GBM_BO_USE_WRITE) || !bo->map) {
+      errno = EINVAL;
+      return -1;
+   }
+
+   memcpy(bo->map, buf, count);
+   return 0;
+}
 
 static struct gbm_surface *
 gbm_dri_surface_create(struct gbm_device *gbm,
@@ -1139,6 +1048,7 @@ gbm_dri_surface_create(struct gbm_device *gbm,
    if (count == 1 && modifiers[0] == DRM_FORMAT_MOD_INVALID) {
       fprintf(stderr, "Only invalid modifier specified\n");
       errno = EINVAL;
+      return NULL;
    }
 
    surf = calloc(1, sizeof *surf);
@@ -1252,12 +1162,11 @@ dri_device_create(int fd, uint32_t gbm_backend_version)
 
    struct dri_screen *screen = dri->screen;
    struct pipe_screen *pscreen = screen->base.screen;
-#ifdef HAVE_LIBDRM
-   if (pscreen->caps.dmabuf & DRM_PRIME_CAP_IMPORT)
-      dri->has_dmabuf_import = true;
-   if (pscreen->caps.dmabuf & DRM_PRIME_CAP_EXPORT)
-      dri->has_dmabuf_export = true;
-#endif
+
+   if ((pscreen->caps.dmabuf & (DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT))
+                             != (DRM_PRIME_CAP_IMPORT | DRM_PRIME_CAP_EXPORT))
+      goto err_dri;
+
    dri->has_compression_modifiers = pscreen->query_compression_rates &&
                                     pscreen->query_compression_modifiers;
 

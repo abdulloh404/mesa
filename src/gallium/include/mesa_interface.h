@@ -442,6 +442,7 @@ enum dri_loader_cap {
 #define __DRI_IMAGE_TRANSFER_WRITE           0x2
 #define __DRI_IMAGE_TRANSFER_READ_WRITE      \
         (__DRI_IMAGE_TRANSFER_READ | __DRI_IMAGE_TRANSFER_WRITE)
+#define __DRI_IMAGE_TRANSFER_MAP_DIRECTLY    0x4 /* PIPE_MAP_DIRECTLY */
 
 /**
  * Extra fourcc formats used internally to Mesa with createImageFromNames.
