@@ -1642,17 +1642,16 @@ destroy_vertex:
 }
 
 static bool
-move_primitive_id(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+lower_primitive_id(nir_builder *b, nir_intrinsic_instr *intr, UNUSED void *data)
 {
-   const unsigned *slot = data;
-
    /* Metal requires the vertex output and fragment input types to match */
    if (intr->intrinsic == nir_intrinsic_load_primitive_id &&
        b->shader->info.stage == MESA_SHADER_FRAGMENT) {
       b->cursor = nir_before_instr(&intr->instr);
-      nir_def *id = nir_load_input(b, 1, 32, nir_imm_int(b, 0),
-                                   .dest_type = nir_type_uint32,
-                                   .io_semantics.location = *slot);
+      nir_def *id =
+         nir_load_input(b, 1, 32, nir_imm_int(b, 0), .dest_type = nir_type_uint32,
+                        .io_semantics.location = VARYING_SLOT_PRIMITIVE_ID,
+                        .io_semantics.num_slots = 1);
       nir_def_replace(&intr->def, id);
       return true;
    }
@@ -1664,40 +1663,43 @@ move_primitive_id(nir_builder *b, nir_intrinsic_instr *intr, void *data)
    if (sem.location != VARYING_SLOT_PRIMITIVE_ID)
       return false;
 
-   sem.location = *slot;
-   nir_intrinsic_set_io_semantics(intr, sem);
    nir_intrinsic_set_src_type(intr, nir_type_uint32);
    return true;
 }
 
-/* Metal's primitive_id attribute numbers the primitives the GS rasterization
- * pass draws, not the value the GS writes. Pass that value as a flat varying
- * in a slot neither shader uses instead. */
+/* Metal's [[primitive_id]] numbers rasterized primitives. Forward the TES
+ * patch index or the GS output as a flat varying when the fragment shader
+ * reads it. */
 static void
-kk_forward_gs_primitive_id(nir_shader *gs, nir_shader *fs)
+kk_forward_primitive_id(nir_shader *last, nir_shader *fs)
 {
-   assert(gs->info.io_lowered && fs->info.io_lowered);
+   assert(last->info.io_lowered && fs->info.io_lowered);
 
-   uint64_t used = gs->info.outputs_written | fs->info.inputs_read;
-   unsigned slot = VARYING_SLOT_VAR31;
-   while (slot >= VARYING_SLOT_VAR0 && (used & BITFIELD64_BIT(slot)))
-      --slot;
-
-   if (!(gs->info.outputs_written & VARYING_BIT_PRIMITIVE_ID) ||
-       slot < VARYING_SLOT_VAR0)
+   bool tess = last->info.stage == MESA_SHADER_TESS_EVAL;
+   if (!tess && !(last->info.outputs_written & VARYING_BIT_PRIMITIVE_ID))
       return;
 
    /* Makes progress only if the FS reads the primitive ID */
-   if (!nir_shader_intrinsics_pass(fs, move_primitive_id,
-                                   nir_metadata_control_flow, &slot))
+   if (!nir_shader_intrinsics_pass(fs, lower_primitive_id,
+                                   nir_metadata_control_flow, NULL))
       return;
 
-   nir_shader_intrinsics_pass(gs, move_primitive_id, nir_metadata_all, &slot);
+   if (tess) {
+      nir_function_impl *impl = nir_shader_get_entrypoint(last);
+      nir_builder b = nir_builder_at(nir_after_impl(impl));
+      nir_store_output(&b, nir_load_primitive_id(&b), nir_imm_int(&b, 0),
+                       .src_type = nir_type_uint32,
+                       .io_semantics.location = VARYING_SLOT_PRIMITIVE_ID,
+                       .io_semantics.num_slots = 1);
+      nir_progress(true, impl, nir_metadata_control_flow);
+      nir_shader_gather_info(last, impl);
+   } else {
+      nir_shader_intrinsics_pass(last, lower_primitive_id, nir_metadata_all,
+                                 NULL);
+   }
 
    BITSET_CLEAR(fs->info.system_values_read, SYSTEM_VALUE_PRIMITIVE_ID);
-   fs->info.inputs_read |= BITFIELD64_BIT(slot);
-   gs->info.outputs_written &= ~VARYING_BIT_PRIMITIVE_ID;
-   gs->info.outputs_written |= BITFIELD64_BIT(slot);
+   fs->info.inputs_read |= VARYING_BIT_PRIMITIVE_ID;
 }
 
 static VkResult
@@ -1754,13 +1756,15 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
    /* KK_WORKAROUND_19 */
    bool apply_wa19 = false;
 
-   /* nir_opt_varyings_bulk removes a GS primitive ID output that the FS does
-    * not read as an input. The FS is last and a GS right before it. */
-   if (total_shaders >= 2u &&
-       nir_shaders[total_shaders - 2u]->info.stage == MESA_SHADER_GEOMETRY) {
-      kk_forward_gs_primitive_id(nir_shaders[total_shaders - 2u],
-                                 nir_shaders[total_shaders - 1u]);
-      apply_wa19 = !(pdev->settings.disabled_workarounds & BITFIELD64_BIT(19));
+   /* Forward primitive IDs before linking can remove the GS output. */
+   if (total_shaders >= 2u) {
+      nir_shader *last = nir_shaders[total_shaders - 2u];
+      if (last->info.stage == MESA_SHADER_GEOMETRY ||
+          last->info.stage == MESA_SHADER_TESS_EVAL)
+         kk_forward_primitive_id(last, nir_shaders[total_shaders - 1u]);
+      if (last->info.stage == MESA_SHADER_GEOMETRY)
+         apply_wa19 =
+            !(pdev->settings.disabled_workarounds & BITFIELD64_BIT(19));
    }
 
    nir_opt_varyings_bulk(nir_shaders, total_shaders, true, UINT32_MAX,
