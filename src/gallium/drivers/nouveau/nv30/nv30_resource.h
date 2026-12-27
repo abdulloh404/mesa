@@ -38,6 +38,12 @@ struct nv30_miptree {
    uint32_t layer_size;
    bool swizzled;
    bool padded; /* levels padded to a power of two, see nv30_miptree_create() */
+   /* The size of level 0 as laid out. It's larger than the resource's for the
+    * NPOT cube and 3D textures that are stored scaled up, see
+    * nv30_miptree_create().
+    */
+   unsigned width, height, depth;
+   bool resampled;
    unsigned ms_mode;
    unsigned ms_x:1;
    unsigned ms_y:1;

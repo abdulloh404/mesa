@@ -24,6 +24,7 @@
  */
 
 #include "pipe/p_defines.h"
+#include "util/u_surface.h"
 #include "util/format/u_format.h"
 #include "util/u_pack_color.h"
 
@@ -219,6 +220,10 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
    uint32_t rt_format;
 
    nv30_shadow_access(nv30, ps->texture, true);
+   if (mt->resampled) {
+      util_clear_render_target(pipe, ps, color, x, y, w, h);
+      return;
+   }
    nv30_miptree_surface_init(sf, ps->texture, ps);
 
    rt_format = nv30_format(pipe->screen, ps->format)->hw;

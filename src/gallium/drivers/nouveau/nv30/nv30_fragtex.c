@@ -152,6 +152,19 @@ nv30_fragtex_validate(struct nv30_context *nv30)
          u32 bcol = ss->bcol;
          u32 wrap = sv->wrap | (ss->wrap & sv->wrap_mask);
 
+         /* The hardware picks the level from the laid out size of a scaled
+          * up texture, so bias it back to the logical one. The bias is
+          * 13 bits, signed, 8 of them fractional.
+          */
+         if (mt->resampled) {
+            float scale = MAX2((float)mt->width / pt->width0,
+                               (float)mt->height / pt->height0);
+            int bias = util_sign_extend(filter & 0x1fff, 13) -
+                       (int)(log2f(scale) * 256.0f);
+
+            filter = (filter & ~0x1fff) | (bias & 0x1fff);
+         }
+
          /* handle base_level when not using a mip filter, min/max level
           * is unfortunately ignored by the hardware otherwise
           */

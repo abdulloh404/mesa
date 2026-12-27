@@ -23,6 +23,7 @@
  *
  */
 
+#include "util/box.h"
 #include "util/format/u_format.h"
 #include "util/u_inlines.h"
 #include "util/u_surface.h"
@@ -99,15 +100,15 @@ define_rect(struct pipe_resource *pt, unsigned level, unsigned z,
    struct nv30_miptree *mt = nv30_miptree(pt);
    struct nv30_miptree_level *lvl = &mt->level[level];
 
-   rect->w = u_minify(pt->width0, level) << mt->ms_x;
+   rect->w = u_minify(mt->width, level) << mt->ms_x;
    rect->w = util_format_get_nblocksx(pt->format, rect->w);
-   rect->h = u_minify(pt->height0, level) << mt->ms_y;
+   rect->h = u_minify(mt->height, level) << mt->ms_y;
    rect->h = util_format_get_nblocksy(pt->format, rect->h);
    rect->d = 1;
    rect->z = 0;
    if (mt->swizzled) {
       if (pt->target == PIPE_TEXTURE_3D) {
-         rect->d = u_minify(pt->depth0, level);
+         rect->d = u_minify(mt->depth, level);
          rect->z = z; z = 0;
       }
       rect->pitch = 0;
@@ -159,6 +160,12 @@ nv30_resource_copy_region(struct pipe_context *pipe,
 
    nv30_shadow_access(nv30, srcres, false);
    nv30_shadow_access(nv30, dstres, true);
+
+   if (nv30_miptree(srcres)->resampled || nv30_miptree(dstres)->resampled) {
+      util_resource_copy_region(pipe, dstres, dst_level, dstx, dsty, dstz,
+                                srcres, src_level, src_box);
+      return;
+   }
 
    define_rect(srcres, src_level, src_box->z, src_box->x, src_box->y,
                        src_box->width, src_box->height, &src);
@@ -455,6 +462,21 @@ nv30_cshadow_copy(struct nv30_context *nv30, bool load)
    u_box_2d_zslice(0, 0, real->first_layer, w, h, &rbox);
    u_box_2d(0, 0, w, h, &sbox);
 
+   if (nv30_miptree(real->texture)->resampled) {
+      struct pipe_context *pipe = &nv30->base.pipe;
+      const bool valid = nv30->cshadow.valid;
+
+      if (load)
+         util_resource_copy_region(pipe, res, 0, 0, 0, 0,
+                                   real->texture, real->level, &rbox);
+      else
+         util_resource_copy_region(pipe, real->texture, real->level,
+                                   0, 0, real->first_layer, res, 0, &sbox);
+      /* writing to the real surface marked the temporary one as stale */
+      nv30->cshadow.valid = valid;
+      return;
+   }
+
    memset(&info, 0, sizeof(info));
    info.src.resource = load ? real->texture : res;
    info.src.level = load ? real->level : 0;
@@ -490,11 +512,31 @@ nv30_cshadow_release(struct nv30_context *nv30)
    memset(&nv30->cshadow, 0, sizeof(nv30->cshadow));
 }
 
+/* A linear texture to render a level of a scaled up one to. A 2D target would
+ * be swizzled when the level happens to have a power of two size.
+ */
+static void
+nv30_resampled_temp(const struct pipe_resource *pt, unsigned level,
+                    struct pipe_resource *tmpl)
+{
+   memset(tmpl, 0, sizeof(*tmpl));
+   tmpl->target = PIPE_TEXTURE_RECT;
+   tmpl->format = pt->format;
+   tmpl->width0 = u_minify(pt->width0, level);
+   tmpl->height0 = u_minify(pt->height0, level);
+   tmpl->depth0 = 1;
+   tmpl->array_size = 1;
+   tmpl->bind = PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW;
+}
+
 /* Pick the surface the hardware renders color buffer 0 of fb to. A
  * swizzled 16bpp color buffer can only be paired with a Z16 zeta, so if
  * the zeta has stencil, render to a 32bpp temporary color buffer instead
  * and keep the real zeta. Without this, nv30_zshadow_update() would pick
  * a Z16 temporary zeta and stencil would be lost.
+ *
+ * The hardware can't render to a texture that is stored scaled up either, so
+ * that always gets a linear temporary of the logical size.
  */
 void
 nv30_cshadow_update(struct nv30_context *nv30,
@@ -504,7 +546,13 @@ nv30_cshadow_update(struct nv30_context *nv30,
    struct pipe_resource tmpl, *res = nv30->cshadow.res;
    bool need = false, same;
 
-   if (fb->nr_cbufs == 1 && fb->cbufs[0].texture && fb->zsbuf.texture) {
+   if (fb->nr_cbufs == 1 && fb->cbufs[0].texture &&
+       nv30_miptree(fb->cbufs[0].texture)->resampled) {
+      const struct pipe_surface *cbuf = &fb->cbufs[0];
+
+      need = true;
+      nv30_resampled_temp(cbuf->texture, cbuf->level, &tmpl);
+   } else if (fb->nr_cbufs == 1 && fb->cbufs[0].texture && fb->zsbuf.texture) {
       const struct pipe_surface *cbuf = &fb->cbufs[0];
       struct pipe_resource *cres = cbuf->texture;
       struct pipe_resource *zres = fb->zsbuf.texture;
@@ -558,7 +606,8 @@ nv30_cshadow_update(struct nv30_context *nv30,
    nv30->cshadow.active = true;
    memset(hw_cbuf, 0, sizeof(*hw_cbuf));
    hw_cbuf->texture = res;
-   hw_cbuf->format = res->format;
+   hw_cbuf->format = nv30_miptree(fb->cbufs[0].texture)->resampled ?
+                     fb->cbufs[0].format : res->format;
 }
 
 /* Called before rendering to the framebuffer, cleared says whether the
@@ -679,6 +728,52 @@ nv30_blit_via_linear(struct nv30_context *nv30, const struct pipe_blit_info *inf
    return true;
 }
 
+/* Blit to a texture that is stored scaled up, one layer at a time through a
+ * temporary of the logical size.
+ */
+static void
+nv30_blit_to_resampled(struct nv30_context *nv30,
+                       const struct pipe_blit_info *info)
+{
+   struct pipe_context *pipe = &nv30->base.pipe;
+   struct pipe_resource *dst = info->dst.resource;
+   struct pipe_resource tmpl, *tmp;
+   const unsigned level = info->dst.level;
+   const unsigned layers = abs(info->dst.box.depth);
+   struct pipe_box box;
+
+   nv30_resampled_temp(dst, level, &tmpl);
+   tmp = pipe->screen->resource_create(pipe->screen, &tmpl);
+   if (!tmp)
+      return;
+
+   for (unsigned i = 0; i < layers; i++) {
+      struct pipe_blit_info tinfo = *info;
+      const int z = info->dst.box.z + i;
+
+      /* The blit may leave some of the texels alone, by scissoring or masking
+       * for example, so start from the current contents.
+       */
+      u_box_2d_zslice(0, 0, z, tmpl.width0, tmpl.height0, &box);
+      nv30_resource_copy_region(pipe, tmp, 0, 0, 0, 0, dst, level, &box);
+
+      tinfo.dst.resource = tmp;
+      tinfo.dst.level = 0;
+      tinfo.dst.box.z = 0;
+      tinfo.dst.box.depth = 1;
+      if (info->src.box.depth == info->dst.box.depth) {
+         tinfo.src.box.z += i;
+         tinfo.src.box.depth = 1;
+      }
+      nv30_blit(pipe, &tinfo);
+
+      u_box_2d(0, 0, tmpl.width0, tmpl.height0, &box);
+      nv30_resource_copy_region(pipe, dst, level, 0, 0, z, tmp, 0, &box);
+   }
+
+   pipe_resource_reference(&tmp, NULL);
+}
+
 void
 nv30_blit(struct pipe_context *pipe,
           const struct pipe_blit_info *blit_info)
@@ -688,6 +783,13 @@ nv30_blit(struct pipe_context *pipe,
 
    nv30_shadow_access(nv30, info.src.resource, false);
    nv30_shadow_access(nv30, info.dst.resource, true);
+
+   if (nv30_miptree(info.dst.resource)->resampled) {
+      if (!util_try_blit_via_copy_region(pipe, &info,
+                                         nv30->render_cond_query != NULL))
+         nv30_blit_to_resampled(nv30, &info);
+      return;
+   }
 
    if (info.src.resource->nr_samples > 1 &&
        info.dst.resource->nr_samples <= 1 &&
@@ -751,6 +853,139 @@ nv30_flush_resource(struct pipe_context *pipe,
    nv30_shadow_access(nv30_context(pipe), resource, false);
 }
 
+/* A texture stored scaled up holds every logical texel at least once: texel i
+ * of n is read from texel nv30_phys(i) of p, and texel j of p holds logical
+ * texel nv30_logical(j).
+ */
+static unsigned
+nv30_logical(unsigned j, unsigned n, unsigned p)
+{
+   return ((2 * j + 1) * n) / (2 * p);
+}
+
+static unsigned
+nv30_phys(unsigned i, unsigned n, unsigned p)
+{
+   return ((2 * i + 1) * p) / (2 * n);
+}
+
+/* the first of the p texels holding logical texel i or a later one */
+static unsigned
+nv30_phys_first(unsigned i, unsigned n, unsigned p)
+{
+   return (2 * i * p + n - 1) / (2 * n);
+}
+
+/* Move a transfer's box between the linear staging buffer that the caller
+ * sees and the scaled up texture.
+ */
+static bool
+nv30_transfer_resampled(struct nv30_context *nv30, struct nv30_transfer *tx,
+                        bool write)
+{
+   struct pipe_resource *pt = tx->base.resource;
+   struct nv30_miptree *mt = nv30_miptree(pt);
+   const struct pipe_box *box = &tx->base.box;
+   const unsigned level = tx->base.level, cpp = tx->img.cpp;
+   const bool is_3d = pt->target == PIPE_TEXTURE_3D;
+   const unsigned nw = u_minify(pt->width0, level);
+   const unsigned nh = u_minify(pt->height0, level);
+   const unsigned nd = is_3d ? u_minify(pt->depth0, level) : 1;
+   const unsigned pw = u_minify(mt->width, level);
+   const unsigned ph = u_minify(mt->height, level);
+   const unsigned pd = is_3d ? u_minify(mt->depth, level) : 1;
+   const unsigned x0 = nv30_phys_first(box->x, nw, pw);
+   const unsigned y0 = nv30_phys_first(box->y, nh, ph);
+   const unsigned w = nv30_phys_first(box->x + box->width, nw, pw) - x0;
+   const unsigned h = nv30_phys_first(box->y + box->height, nh, ph) - y0;
+   const unsigned z0 = is_3d ? nv30_phys_first(box->z, nd, pd) : box->z;
+   const unsigned z1 = is_3d ? nv30_phys_first(box->z + box->depth, nd, pd) :
+                               box->z + box->depth;
+   const unsigned stride = align(w * cpp, 64);
+   struct nouveau_bo *bo = NULL;
+   struct nv30_rect tmp, img;
+
+   if (nouveau_bo_new(nv30->screen->base.device,
+                      NOUVEAU_BO_GART | NOUVEAU_BO_MAP, 0,
+                      stride * h * (z1 - z0), NULL, &bo))
+      return false;
+
+   tmp = tx->tmp;
+   tmp.bo = bo;
+   tmp.pitch = stride;
+   tmp.w = tmp.x1 = w;
+   tmp.h = tmp.y1 = h;
+
+   if (!write) {
+      for (unsigned z = z0; z < z1; z++) {
+         define_rect(pt, level, z, x0, y0, w, h, &img);
+         tmp.offset = (z - z0) * stride * h;
+         nv30_transfer_rect(nv30, NEAREST, &img, &tmp);
+      }
+   }
+
+   /* The GPU never accesses the caller's staging buffer. Mapping the other one
+    * waits for the copies above.
+    */
+   if (BO_MAP(nv30->base.screen, tx->tmp.bo,
+              write ? NOUVEAU_BO_RD : NOUVEAU_BO_WR, nv30->base.client) ||
+       BO_MAP(nv30->base.screen, bo,
+              write ? NOUVEAU_BO_WR : NOUVEAU_BO_RD, nv30->base.client)) {
+      nouveau_bo_ref(NULL, &bo);
+      return false;
+   }
+
+   if (!write) {
+      for (unsigned z = 0; z < (unsigned)box->depth; z++) {
+         const unsigned slice = is_3d ? nv30_phys(box->z + z, nd, pd) - z0 : z;
+
+         for (unsigned y = 0; y < (unsigned)box->height; y++) {
+            const uint8_t *src = (uint8_t *)bo->map + slice * stride * h +
+                                 (nv30_phys(box->y + y, nh, ph) - y0) * stride;
+            uint8_t *dst = (uint8_t *)tx->tmp.bo->map +
+                           z * tx->base.layer_stride + y * tx->base.stride;
+
+            for (unsigned x = 0; x < (unsigned)box->width; x++)
+               memcpy(dst + x * cpp,
+                      src + (nv30_phys(box->x + x, nw, pw) - x0) * cpp, cpp);
+         }
+      }
+      nouveau_bo_ref(NULL, &bo);
+      return true;
+   }
+
+   for (unsigned z = z0; z < z1; z++) {
+      const unsigned slice = (is_3d ? nv30_logical(z, nd, pd) : z) - box->z;
+
+      tmp.offset = (z - z0) * stride * h;
+      for (unsigned y = 0; y < h; y++) {
+         const uint8_t *src = (uint8_t *)tx->tmp.bo->map +
+                              slice * tx->base.layer_stride +
+                              (nv30_logical(y0 + y, nh, ph) - box->y) *
+                              tx->base.stride;
+         uint8_t *dst = (uint8_t *)bo->map + tmp.offset + y * stride;
+
+         for (unsigned x = 0; x < w; x++)
+            memcpy(dst + x * cpp,
+                   src + (nv30_logical(x0 + x, nw, pw) - box->x) * cpp, cpp);
+      }
+   }
+   for (unsigned z = z0; z < z1; z++) {
+      define_rect(pt, level, z, x0, y0, w, h, &img);
+      tmp.offset = (z - z0) * stride * h;
+      nv30_transfer_rect(nv30, NEAREST, &tmp, &img);
+   }
+
+   /* Allow the copies above to finish executing before freeing the source */
+   nouveau_fence_work(nv30->base.fence, nouveau_fence_unref_bo, bo);
+
+   /* The write may be the temporary color buffer's, for a bound texture */
+   struct pipe_framebuffer_state fb = { .nr_cbufs = 1 };
+   fb.cbufs[0].texture = pt;
+   nv30_fragtex_invalidate_fb(nv30, &fb, PIPE_CLEAR_COLOR);
+   return true;
+}
+
 void *
 nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
                           unsigned level, unsigned usage,
@@ -806,7 +1041,14 @@ nv30_miptree_transfer_map(struct pipe_context *pipe, struct pipe_resource *pt,
    tx->tmp.y1     = tx->tmp.h;
    tx->tmp.z      = 0;
 
-   if (usage & PIPE_MAP_READ) {
+   if ((usage & PIPE_MAP_READ) && mt->resampled) {
+      if (!nv30_transfer_resampled(nv30, tx, false)) {
+         nouveau_bo_ref(NULL, &tx->tmp.bo);
+         pipe_resource_reference(&tx->base.resource, NULL);
+         FREE(tx);
+         return NULL;
+      }
+   } else if (usage & PIPE_MAP_READ) {
       bool is_3d = mt->base.base.target == PIPE_TEXTURE_3D;
       unsigned offset = tx->img.offset;
       unsigned z = tx->img.z;
@@ -856,7 +1098,11 @@ nv30_miptree_transfer_unmap(struct pipe_context *pipe,
    struct nv30_miptree *mt = nv30_miptree(tx->base.resource);
    unsigned i;
 
-   if (ptx->usage & PIPE_MAP_WRITE) {
+   if (mt->resampled) {
+      if (ptx->usage & PIPE_MAP_WRITE)
+         nv30_transfer_resampled(nv30, tx, true);
+      nouveau_bo_ref(NULL, &tx->tmp.bo);
+   } else if (ptx->usage & PIPE_MAP_WRITE) {
       bool is_3d = mt->base.base.target == PIPE_TEXTURE_3D;
       for (i = 0; i < tx->base.box.depth; ++i) {
          nv30_transfer_rect(nv30, NEAREST, &tx->tmp, &tx->img);
@@ -886,7 +1132,7 @@ nv30_miptree_create(struct pipe_screen *pscreen,
    struct nouveau_device *dev = nouveau_screen(pscreen)->device;
    struct nv30_miptree *mt = CALLOC_STRUCT(nv30_miptree);
    struct pipe_resource *pt = &mt->base.base;
-   unsigned blocksz, size;
+   unsigned blocksz, size, last_level;
    unsigned w, h, d, l;
    int ret;
 
@@ -912,16 +1158,39 @@ nv30_miptree_create(struct pipe_screen *pscreen,
    pipe_reference_init(&pt->reference, 1);
    pt->screen = pscreen;
 
-   w = pt->width0 << mt->ms_x;
-   h = pt->height0 << mt->ms_y;
-   d = (pt->target == PIPE_TEXTURE_3D) ? pt->depth0 : 1;
+   mt->width = pt->width0;
+   mt->height = pt->height0;
+   mt->depth = pt->depth0;
+
+   /* NV3x can sample cube and 3D textures only when they're swizzled, which
+    * needs power of two sizes, so store NPOT ones scaled up. Rendering to them
+    * goes through a temporary, see nv30_cshadow_update().
+    */
+   if (nv30_screen(pscreen)->eng3d->oclass < NV40_3D_CLASS &&
+       (pt->target == PIPE_TEXTURE_CUBE || pt->target == PIPE_TEXTURE_3D) &&
+       !util_format_is_compressed(pt->format) &&
+       !util_format_is_depth_or_stencil(pt->format) &&
+       util_format_get_blocksize(pt->format) <= 4 &&
+       !mt->ms_mode && !(pt->bind & PIPE_BIND_SCANOUT) &&
+       (!util_is_power_of_two_or_zero(pt->width0) ||
+        !util_is_power_of_two_or_zero(pt->height0) ||
+        !util_is_power_of_two_or_zero(pt->depth0))) {
+      mt->width = util_next_power_of_two(pt->width0);
+      mt->height = util_next_power_of_two(pt->height0);
+      mt->depth = util_next_power_of_two(pt->depth0);
+      mt->resampled = true;
+   }
+
+   w = mt->width << mt->ms_x;
+   h = mt->height << mt->ms_y;
+   d = (pt->target == PIPE_TEXTURE_3D) ? mt->depth : 1;
    blocksz = util_format_get_blocksize(pt->format);
 
    if ((pt->target == PIPE_TEXTURE_RECT) ||
        (pt->bind & PIPE_BIND_SCANOUT) ||
-       !util_is_power_of_two_or_zero(pt->width0) ||
-       !util_is_power_of_two_or_zero(pt->height0) ||
-       !util_is_power_of_two_or_zero(pt->depth0) ||
+       !util_is_power_of_two_or_zero(mt->width) ||
+       !util_is_power_of_two_or_zero(mt->height) ||
+       !util_is_power_of_two_or_zero(mt->depth) ||
        mt->ms_mode) {
       mt->uniform_pitch = util_format_get_nblocksx(pt->format, w) * blocksz;
       mt->uniform_pitch = align(mt->uniform_pitch, 64);
@@ -955,8 +1224,15 @@ nv30_miptree_create(struct pipe_screen *pscreen,
                  pt->target == PIPE_TEXTURE_2D) &&
                 nv30_screen(pscreen)->eng3d->oclass < NV40_3D_CLASS;
 
+   /* The hardware expects a full chain to go down to 1x1x1 of the laid out
+    * size, which may be a level longer than the resource's.
+    */
+   last_level = pt->last_level;
+   if (mt->resampled && last_level)
+      last_level = util_logbase2(MAX3(mt->width, mt->height, mt->depth));
+
    size = 0;
-   for (l = 0; l <= pt->last_level; l++) {
+   for (l = 0; l <= last_level; l++) {
       struct nv30_miptree_level *lvl = &mt->level[l];
       unsigned nbx = util_format_get_nblocksx(pt->format, w);
       unsigned nby = util_format_get_nblocksy(pt->format, h);
@@ -1026,6 +1302,9 @@ nv30_miptree_from_handle(struct pipe_screen *pscreen,
    pipe_reference_init(&mt->base.base.reference, 1);
    mt->base.base.screen = pscreen;
    mt->uniform_pitch = stride;
+   mt->width = tmpl->width0;
+   mt->height = tmpl->height0;
+   mt->depth = tmpl->depth0;
    mt->level[0].pitch = mt->uniform_pitch;
    mt->level[0].offset = 0;
 

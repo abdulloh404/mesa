@@ -300,9 +300,9 @@ nv30_sampler_view_create(struct pipe_context *pipe, struct pipe_resource *pt,
       so->swz |= mt->uniform_pitch << NV30_3D_TEX_SWIZZLE_RECT_PITCH__SHIFT;
       if (pt->last_level)
          so->fmt |= NV30_3D_TEX_FORMAT_MIPMAP;
-      so->fmt |= util_logbase2(pt->width0)  << 20;
-      so->fmt |= util_logbase2(pt->height0) << 24;
-      so->fmt |= util_logbase2(pt->depth0)  << 28;
+      so->fmt |= util_logbase2(mt->width)  << 20;
+      so->fmt |= util_logbase2(mt->height) << 24;
+      so->fmt |= util_logbase2(mt->depth)  << 28;
       so->fmt |= 0x00010000;
    }
 
