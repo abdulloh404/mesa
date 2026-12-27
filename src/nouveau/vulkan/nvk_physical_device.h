@@ -65,6 +65,13 @@ nvk_min_cbuf_alignment(const struct nv_device_info *info)
    return info->cls_eng3d >= 0xC597 /* TURING_A */ ? 64 : 256;
 }
 
+/*Mirrors nak has_bound_tex(): only maxwell/pascal emit bound tex refs*/
+static inline bool
+nvk_use_bound_tex(const struct nv_device_info *info)
+{
+   return info->sm >= 50 && info->sm < 70;
+}
+
 VK_DEFINE_HANDLE_CASTS(nvk_physical_device,
    vk.base,
    VkPhysicalDevice,

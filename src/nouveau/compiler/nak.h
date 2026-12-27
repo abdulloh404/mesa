@@ -108,9 +108,29 @@ struct nak_constant_offset_info {
     * The offset into printf_cb for the printf buffer pointer.
     */
    uint32_t printf_buffer_offset;
+
+   /**
+    * The constant buffer index pre-Turing bound texture references read their
+    * handles from, or NAK_BOUND_TEX_CB_NONE if the driver binds no such cbuf.
+    * The driver must also select it with SET_BINDLESS_TEXTURE.
+    */
+   uint8_t bound_tex_cb;
 };
 const extern struct nak_constant_offset_info nak_const_offsets_base;
 const extern struct nak_constant_offset_info nak_const_offsets_turing_graphics;
+
+/* bound_tex_cb value for a driver that binds no bound-texture cbuf */
+#define NAK_BOUND_TEX_CB_NONE 0xff
+
+/* tex/txb/txl emit TEX 0x0380 pre-Turing, which ignores the bound bank */
+bool nak_texop_supports_bound(const nir_tex_instr *tex);
+
+/* A bound texture reference encodes its cbuf offset as 13 bits of dwords */
+static inline bool
+nak_bound_tex_offset_fits(uint32_t dword_off)
+{
+   return dword_off < (1u << 13);
+}
 
 #define NAK_PRINTF_BUFFER_SIZE 0x40000
 

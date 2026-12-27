@@ -179,6 +179,10 @@ nvk_push_draw_state_init(struct nvk_queue *queue, struct nv_push *p)
    if (pdev->info.cls_eng3d >= TURING_A && pdev->info.cls_eng3d < BLACKWELL_A)
       P_IMMD(p, NVC597, SET_MME_DATA_FIFO_CONFIG, FIFO_SIZE_SIZE_4KB);
 
+   /*The bound-tex bank is pinned at one slot, so it never changes per draw*/
+   if (nvk_use_bound_tex(&pdev->info))
+      P_IMMD(p, NVA097, SET_BINDLESS_TEXTURE, NVK_BOUND_TEX_CBUF_IDX);
+
    /* Enable FP helper invocation memory loads
     *
     * For generations with firmware support for our `SET_PRIV_REG` mme method

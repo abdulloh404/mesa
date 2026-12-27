@@ -46,6 +46,7 @@ const struct nak_constant_offset_info nak_const_offsets_base = {
    .sample_masks_offset = nvk_root_descriptor_offset(draw.sample_masks),
    .printf_cb = 0,
    .printf_buffer_offset = nvk_root_descriptor_offset(printf_buffer_addr),
+   .bound_tex_cb = NVK_BOUND_TEX_CBUF_IDX,
 };
 
 const struct nak_constant_offset_info nak_const_offsets_turing_graphics = {
@@ -56,6 +57,7 @@ const struct nak_constant_offset_info nak_const_offsets_turing_graphics = {
    .printf_cb = NVK_HW_ROOT_TABLE_FIRST_CB +
                 nvk_hw_root_table_index(printf_buffer_addr),
    .printf_buffer_offset = nvk_hw_root_table_offset(printf_buffer_addr),
+   .bound_tex_cb = NAK_BOUND_TEX_CB_NONE,
 };
 static_assert(nvk_hw_root_table_index(draw.sample_locations) ==
               nvk_hw_root_table_index(draw.sample_masks),

@@ -22,23 +22,69 @@ has_cbuf_tex(const struct nak_compiler *nak) {
 }
 
 static bool
-tex_handle_as_cbuf(nir_def *tex_h, uint32_t *cbuf_out)
+has_bound_tex(const struct nak_compiler *nak) {
+   return nak->sm >= 50 && nak->sm < 70;
+}
+
+bool
+nak_texop_supports_bound(const nir_tex_instr *tex)
 {
-   if (!nir_def_is_intrinsic(tex_h))
+   return tex->op != nir_texop_tex && tex->op != nir_texop_txb &&
+          tex->op != nir_texop_txl;
+}
+
+static bool
+tex_handle_as_ldc(nir_def *tex_h, uint32_t *idx_out, uint32_t *offset_out)
+{
+   if (tex_h == NULL || !nir_def_is_intrinsic(tex_h))
       return false;
 
    nir_intrinsic_instr *intrin = nir_def_as_intrinsic(tex_h);
    if (intrin->intrinsic != nir_intrinsic_ldc_nv)
       return false;
 
-   if (!nir_src_is_const(intrin->src[1]))
+   if (!nir_src_is_const(intrin->src[0]) || !nir_src_is_const(intrin->src[1]))
       return false;
 
-   uint32_t idx = nir_src_as_uint(intrin->src[0]);
-   uint32_t offset = nir_src_as_uint(intrin->src[1]);
+   *idx_out = nir_src_as_uint(intrin->src[0]);
+   *offset_out = nir_src_as_uint(intrin->src[1]);
+   return true;
+}
+
+static bool
+tex_handle_as_cbuf(nir_def *tex_h, uint32_t *cbuf_out)
+{
+   uint32_t idx, offset;
+   if (!tex_handle_as_ldc(tex_h, &idx, &offset))
+      return false;
+
    assert(idx < (1 << 5) && offset < (1 << 16));
    *cbuf_out = (idx << 16) | offset;
 
+   return true;
+}
+
+static bool
+tex_handle_as_bound(nir_def *tex_h, const struct nak_compiler *nak,
+                    uint32_t *offset_out)
+{
+   uint32_t cbuf_idx, offset;
+   if (!tex_handle_as_ldc(tex_h, &cbuf_idx, &offset))
+      return false;
+
+   /* Pre-Turing never takes the graphics table, so is_graphics is moot here */
+   const uint8_t bound_cb = nak_const_offsets(nak, false)->bound_tex_cb;
+
+   /* Only the one slot the driver pins and selects is ever bound */
+   if (bound_cb == NAK_BOUND_TEX_CB_NONE || cbuf_idx != bound_cb)
+      return false;
+
+   assert(offset % 4 == 0);
+   uint32_t dword_off = offset / 4;
+   if (!nak_bound_tex_offset_fits(dword_off))
+      return false;
+
+   *offset_out = dword_off;
    return true;
 }
 
@@ -50,6 +96,10 @@ build_txq(nir_builder *b, nir_texop op, nir_def *img_h, nir_def *lod_idx,
    enum nak_nir_tex_ref_type ref_type = NAK_NIR_TEX_REF_TYPE_BINDLESS;
    if (has_cbuf_tex(nak) && tex_handle_as_cbuf(img_h, &texture_index)) {
       ref_type = NAK_NIR_TEX_REF_TYPE_CBUF;
+      img_h = NULL;
+   } else if (has_bound_tex(nak) &&
+              tex_handle_as_bound(img_h, nak, &texture_index)) {
+      ref_type = NAK_NIR_TEX_REF_TYPE_BOUND;
       img_h = NULL;
    }
 
@@ -224,9 +274,14 @@ lower_tex(nir_builder *b, nir_tex_instr *tex, const struct nak_compiler *nak)
                          nir_iand_imm(b, samp_h, 0xfff00000));
    }
 
+   nir_def *orig_tex_h = tex_h;  /* pre-null handle for the pre-Turing lod null-test */
    enum nak_nir_tex_ref_type ref_type = NAK_NIR_TEX_REF_TYPE_BINDLESS;
    if (has_cbuf_tex(nak) && tex_handle_as_cbuf(tex_h, &tex->texture_index)) {
       ref_type = NAK_NIR_TEX_REF_TYPE_CBUF;
+      tex_h = NULL;
+   } else if (has_bound_tex(nak) && nak_texop_supports_bound(tex) &&
+              tex_handle_as_bound(tex_h, nak, &tex->texture_index)) {
+      ref_type = NAK_NIR_TEX_REF_TYPE_BOUND;
       tex_h = NULL;
    }
 
@@ -484,7 +539,7 @@ lower_tex(nir_builder *b, nir_tex_instr *tex, const struct nak_compiler *nak)
 
       if (!has_null_descriptors(nak)) {
          nir_def *img_is_null =
-            build_img_is_null(b, tex_h, tex->can_speculate, nak);
+            build_img_is_null(b, orig_tex_h, tex->can_speculate, nak);
          res = nir_bcsel(b, img_is_null, nir_imm_int(b, 0), res);
       }
 

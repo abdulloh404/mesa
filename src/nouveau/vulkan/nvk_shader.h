@@ -83,6 +83,9 @@ struct nvk_cbuf {
 PRAGMA_DIAGNOSTIC_POP
 static_assert(sizeof(struct nvk_cbuf) == 8, "This struct has no holes");
 
+/*Pinned at channel init, so every stage must agree on this one slot*/
+#define NVK_BOUND_TEX_CBUF_IDX 1
+
 struct nvk_cbuf_map {
    uint32_t cbuf_count;
    struct nvk_cbuf cbufs[16];

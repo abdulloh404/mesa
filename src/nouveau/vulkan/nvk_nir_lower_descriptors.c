@@ -53,6 +53,7 @@ compar_cbufs(const void *_a, const void *_b)
 
 struct lower_descriptors_ctx {
    const struct nv_device_info *dev_info;
+   enum nvk_debug debug_flags;
    const struct nvk_descriptor_set_layout *set_layouts[NVK_MAX_SETS];
 
    bool use_bindless_cbuf;
@@ -65,6 +66,9 @@ struct lower_descriptors_ctx {
 
    struct hash_table *cbufs;
    struct nvk_cbuf_map *cbuf_map;
+
+   /*Tex instructions each set could serve from a bound bank, for the vote*/
+   uint32_t direct_refs[NVK_MAX_SETS];
 };
 
 static bool
@@ -189,6 +193,139 @@ record_deref_descriptor_cbuf_use(nir_deref_instr *deref,
                               index_src, ctx);
 }
 
+static bool
+tex_deref_is_const_indexed(nir_deref_instr *deref)
+{
+   if (deref->deref_type == nir_deref_type_array)
+      return nir_src_is_const(deref->arr.index);
+
+   assert(deref->deref_type == nir_deref_type_var);
+   return true;
+}
+
+static bool
+is_edb_buffer_view(nir_deref_instr *deref,
+                   const struct lower_descriptors_ctx *ctx);
+
+// TODO: Link this to from_nir.rs when scalar tex is added
+static bool
+tex_is_bound_eligible_pretest(nir_tex_instr *tex,
+                              const struct lower_descriptors_ctx *ctx)
+{
+   if (!nak_texop_supports_bound(tex))
+      return false;
+
+   nir_deref_instr *texture =
+      nir_get_tex_deref(tex, nir_tex_src_texture_deref);
+   if (texture == NULL || !tex_deref_is_const_indexed(texture))
+      return false;
+
+   if (is_edb_buffer_view(texture, ctx))
+      return false;
+
+   nir_deref_instr *sampler =
+      nir_get_tex_deref(tex, nir_tex_src_sampler_deref);
+   if (sampler != NULL && !tex_deref_is_const_indexed(sampler))
+      return false;
+
+   return true;
+}
+
+static bool
+tex_is_direct_eligible(const nir_tex_instr *tex, nir_deref_instr *texture,
+                       nir_deref_instr *sampler)
+{
+   return !nir_tex_instr_need_sampler(tex) || texture == sampler;
+}
+
+static uint32_t
+desc_byte_offset(const struct lower_descriptors_ctx *ctx,
+                 uint32_t set, uint32_t binding, uint32_t index)
+{
+   const struct nvk_descriptor_set_binding_layout *bl =
+      &ctx->set_layouts[set]->binding[binding];
+   return bl->offset + index * bl->stride;
+}
+
+static bool
+desc_binding_fits_cbuf(const struct lower_descriptors_ctx *ctx,
+                       uint32_t set, uint32_t binding)
+{
+   const struct nvk_descriptor_set_binding_layout *bl =
+      get_binding_layout(set, binding, ctx);
+   return (uint64_t)bl->offset + (uint64_t)bl->array_size * bl->stride <=
+          NVK_MAX_CBUF_SIZE;
+}
+
+static bool
+tex_direct_offset_fits(uint32_t tex_offset_B, uint32_t plane)
+{
+   return nak_bound_tex_offset_fits(tex_offset_B / 4 + plane);
+}
+
+static void
+resource_deref_binding_index_src(nir_deref_instr *deref,
+                                 uint32_t *set, uint32_t *binding,
+                                 nir_src **index_src);
+
+static void
+record_bound_tex_ref(nir_tex_instr *tex, struct lower_descriptors_ctx *ctx)
+{
+   if (!tex_is_bound_eligible_pretest(tex, ctx))
+      return;
+
+   nir_deref_instr *texture =
+      nir_get_tex_deref(tex, nir_tex_src_texture_deref);
+   nir_deref_instr *sampler =
+      nir_get_tex_deref(tex, nir_tex_src_sampler_deref);
+
+   if (!tex_is_direct_eligible(tex, texture, sampler))
+      return;
+
+   uint32_t plane = 0;
+   int plane_idx = nir_tex_instr_src_index(tex, nir_tex_src_plane);
+   if (plane_idx >= 0 && nir_src_is_const(tex->src[plane_idx].src))
+      plane = nir_src_as_uint(tex->src[plane_idx].src);
+
+   /*The pretest guarantees a const index*/
+   uint32_t set, binding;
+   nir_src *index_src;
+   resource_deref_binding_index_src(texture, &set, &binding, &index_src);
+   const uint32_t index = index_src ? nir_src_as_uint(*index_src) : 0;
+
+   if (!desc_binding_fits_cbuf(ctx, set, binding))
+      return;
+
+   if (!tex_direct_offset_fits(desc_byte_offset(ctx, set, binding, index),
+                               plane))
+      return;
+
+   ctx->direct_refs[set]++;
+}
+
+static bool
+pick_bound_set(const struct lower_descriptors_ctx *ctx, uint8_t *set_out)
+{
+   uint8_t best_set = 0;
+   uint32_t best = 0;
+   for (uint32_t s = 0; s < NVK_MAX_SETS; s++) {
+      if (ctx->direct_refs[s] > best) {
+         best = ctx->direct_refs[s];
+         best_set = s;
+      }
+   }
+
+   if (best == 0)
+      return false;
+
+   *set_out = best_set;
+   return true;
+}
+
+static int
+get_mapped_cbuf_idx(const struct nvk_cbuf *key,
+                    const struct lower_descriptors_ctx *ctx);
+
 static void
 record_tex_descriptor_cbuf_use(nir_tex_instr *tex,
                                struct lower_descriptors_ctx *ctx)
@@ -200,6 +337,8 @@ record_tex_descriptor_cbuf_use(nir_tex_instr *tex,
    nir_deref_instr *sampler = nir_get_tex_deref(tex, nir_tex_src_sampler_deref);
    if (sampler != NULL)
       record_deref_descriptor_cbuf_use(sampler, ctx);
+
+   record_bound_tex_ref(tex, ctx);
 }
 
 static struct nvk_cbuf
@@ -407,19 +546,53 @@ build_cbuf_map(nir_shader *nir, struct lower_descriptors_ctx *ctx)
       .type = NVK_CBUF_TYPE_ROOT_DESC,
    };
 
-   /* If we have constant data, put it at cbuf 1 */
+   if (!ctx->indirect_bind) {
+      ctx->cbufs = nvk_cbuf_table_create(NULL);
+      nir_shader_instructions_pass(nir, record_cbuf_uses_instr,
+                                   nir_metadata_all, (void *)ctx);
+
+      /*Pin the set serving the most refs as the maxwell/pascal bound-tex bank*/
+      uint8_t bound_set;
+      if (nvk_use_bound_tex(ctx->dev_info) &&
+          pick_bound_set(ctx, &bound_set)) {
+         /*Every stage in a draw shares one SET_BINDLESS_TEXTURE, so cbuf 1*/
+         assert(ctx->cbuf_map->cbuf_count == NVK_BOUND_TEX_CBUF_IDX);
+         ctx->cbuf_map->cbufs[ctx->cbuf_map->cbuf_count++] =
+            (struct nvk_cbuf) {
+               .type = NVK_CBUF_TYPE_DESC_SET,
+               .desc_set = bound_set,
+            };
+      }
+   }
+
+   /* If we have constant data, put it after the bound textures */
    if (nir->constant_data_size > 0) {
       ctx->cbuf_map->cbufs[ctx->cbuf_map->cbuf_count++] = (struct nvk_cbuf) {
          .type = NVK_CBUF_TYPE_SHADER_DATA,
       };
    }
 
+   if (ctx->debug_flags & NVK_DEBUG_TEX_HANDLES) {
+      _debug_printf("nvk tex_handles: %s: ",
+                   _mesa_shader_stage_to_string(nir->info.stage));
+      /*Only the pin can have put a set here; the sorted fill runs below*/
+      const struct nvk_cbuf *bank =
+         &ctx->cbuf_map->cbufs[NVK_BOUND_TEX_CBUF_IDX];
+      if (ctx->cbuf_map->cbuf_count > NVK_BOUND_TEX_CBUF_IDX &&
+          bank->type == NVK_CBUF_TYPE_DESC_SET) {
+         _debug_printf("cbuf %d, set %u\n", NVK_BOUND_TEX_CBUF_IDX,
+                      bank->desc_set);
+      } else {
+         _debug_printf("no tex bank\n");
+      }
+      for (uint32_t s = 0; s < NVK_MAX_SETS; s++) {
+         if (ctx->direct_refs[s] > 0)
+            _debug_printf("  set %u: %u refs\n", s, ctx->direct_refs[s]);
+      }
+   }
+
    if (ctx->indirect_bind)
       return;
-
-   ctx->cbufs = nvk_cbuf_table_create(NULL);
-   nir_shader_instructions_pass(nir, record_cbuf_uses_instr,
-                                nir_metadata_all, (void *)ctx);
 
    struct lower_desc_cbuf *cbufs =
       ralloc_array(ctx->cbufs, struct lower_desc_cbuf,
@@ -464,6 +637,10 @@ build_cbuf_map(nir_shader *nir, struct lower_descriptors_ctx *ctx)
        */
       if (ctx->dev_info->cls_eng3d < TURING_A &&
           cbufs[i].key.type == NVK_CBUF_TYPE_UBO_DESC)
+         continue;
+
+      /*Bound tex maxwell/pascal already picked this set*/
+      if (get_mapped_cbuf_idx(&cbufs[i].key, ctx) >= 0)
          continue;
 
       ctx->cbuf_map->cbufs[ctx->cbuf_map->cbuf_count++] = cbufs[i].key;
@@ -852,15 +1029,15 @@ lower_load_input_attachment_coord(nir_builder *b, nir_intrinsic_instr *load,
 }
 
 static void
-get_resource_deref_binding(nir_builder *b, nir_deref_instr *deref,
-                           uint32_t *set, uint32_t *binding,
-                           nir_def **index)
+resource_deref_binding_index_src(nir_deref_instr *deref,
+                                 uint32_t *set, uint32_t *binding,
+                                 nir_src **index_src)
 {
    if (deref->deref_type == nir_deref_type_array) {
-      *index = deref->arr.index.ssa;
+      *index_src = &deref->arr.index;
       deref = nir_deref_instr_parent(deref);
    } else {
-      *index = nir_imm_int(b, 0);
+      *index_src = NULL;
    }
 
    assert(deref->deref_type == nir_deref_type_var);
@@ -868,6 +1045,16 @@ get_resource_deref_binding(nir_builder *b, nir_deref_instr *deref,
 
    *set = var->data.descriptor_set;
    *binding = var->data.binding;
+}
+
+static void
+get_resource_deref_binding(nir_builder *b, nir_deref_instr *deref,
+                           uint32_t *set, uint32_t *binding,
+                           nir_def **index)
+{
+   nir_src *index_src;
+   resource_deref_binding_index_src(deref, set, binding, &index_src);
+   *index = index_src ? index_src->ssa : nir_imm_int(b, 0);
 }
 
 static nir_def *
@@ -1501,6 +1688,7 @@ nvk_nir_lower_descriptors(nir_shader *nir,
 {
    struct lower_descriptors_ctx ctx = {
       .dev_info = &pdev->info,
+      .debug_flags = pdev->debug_flags,
       .use_bindless_cbuf = nvk_use_bindless_cbuf(&pdev->info),
       .use_bindless_cbuf_2 = nvk_use_bindless_cbuf_2(&pdev->info),
       .use_edb_buffer_views = nvk_use_edb_buffer_views(pdev),
@@ -1555,5 +1743,6 @@ nvk_nir_lower_descriptors(nir_shader *nir,
       nir_shader_instructions_pass(nir, lower_ssbo_descriptor_instr,
                                    nir_metadata_none,
                                    (void *)&ctx);
+
    return pass_lower_ubo || pass_lower_descriptors || pass_lower_ssbo;
 }
