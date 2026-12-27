@@ -7476,6 +7476,8 @@ bool nir_opt_load_skip_helpers(nir_shader *shader, nir_opt_load_skip_helpers_opt
 
 void nir_sweep(nir_shader *shader);
 
+void nir_steal_function(nir_shader *nir, nir_function *f);
+
 nir_intrinsic_op nir_intrinsic_from_system_value(gl_system_value val);
 gl_system_value nir_system_value_from_intrinsic(nir_intrinsic_op intrin);
 gl_system_value nir_system_value_from_instr(nir_instr *instr);

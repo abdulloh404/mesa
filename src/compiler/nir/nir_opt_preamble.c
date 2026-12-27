@@ -170,7 +170,6 @@ can_move_intrinsic(nir_intrinsic_instr *instr, opt_preamble_ctx *ctx)
    case nir_intrinsic_load_fb_layers_v3d:
    case nir_intrinsic_load_fep_w_v3d:
    case nir_intrinsic_load_tcs_num_patches_amd:
-   case nir_intrinsic_load_sample_positions_pan:
    case nir_intrinsic_load_pipeline_stat_query_enabled_amd:
    case nir_intrinsic_load_prim_gen_query_enabled_amd:
    case nir_intrinsic_load_prim_xfb_query_enabled_amd:
@@ -241,6 +240,7 @@ can_move_intrinsic(nir_intrinsic_instr *instr, opt_preamble_ctx *ctx)
    case nir_intrinsic_load_constant_agx:
    case nir_intrinsic_bindless_image_agx:
    case nir_intrinsic_bindless_sampler_agx:
+   case nir_intrinsic_lea_buf_pan:
       return can_move_srcs(&instr->instr, ctx);
 
    /* Image/SSBO loads can be moved if they are CAN_REORDER and their
@@ -248,6 +248,7 @@ can_move_intrinsic(nir_intrinsic_instr *instr, opt_preamble_ctx *ctx)
     */
    case nir_intrinsic_image_load:
    case nir_intrinsic_image_samples_identical:
+   case nir_intrinsic_image_texel_address:
    case nir_intrinsic_bindless_image_load:
    case nir_intrinsic_image_heap_load:
    case nir_intrinsic_load_global_bounded:
@@ -284,6 +285,16 @@ can_move_instr(nir_instr *instr, opt_preamble_ctx *ctx)
           tex->op != nir_texop_tex) {
          return false;
       }
+
+      /* pan_nir_opt_var_tex() can fold a varying load into the texture. The
+       * varying is still read per pixel, so the result isn't uniform even
+       * though none of the texture's sources are per-pixel.
+       */
+      if (nir_tex_instr_src_index(tex, nir_tex_src_var_handle_pan) >= 0 ||
+          nir_tex_instr_src_index(tex, nir_tex_src_var_buf_offset_pan) >= 0) {
+         return false;
+      }
+
       return can_move_srcs(instr, ctx);
    }
    case nir_instr_type_alu:
@@ -842,7 +853,7 @@ nir_opt_preamble(nir_shader *shader, const nir_opt_preamble_options *options,
 
    if (num_candidates == 0) {
       free(ctx.states);
-      return false;
+      return nir_no_progress(impl);
    }
 
    def_state **candidates = malloc(sizeof(*candidates) * num_candidates);
@@ -910,7 +921,7 @@ nir_opt_preamble(nir_shader *shader, const nir_opt_preamble_options *options,
    if (num_candidates == 0) {
       free(ctx.states);
       free(candidates);
-      return false;
+      return nir_no_progress(impl);
    }
 
    /* Step 4: If all candidates don't fit in the available space, sort them so
@@ -937,6 +948,14 @@ nir_opt_preamble(nir_shader *shader, const nir_opt_preamble_options *options,
     */
    if (analyze_speculation_for_cf_list(&ctx, &impl->body))
       analyze_reconstructed(&ctx, impl);
+
+   if (!BITSET_TEST_RANGE(ctx.reconstructed_defs, 0, impl->ssa_alloc)) {
+      free(ctx.states);
+      free(ctx.reconstructed_defs);
+      free(candidates);
+      _mesa_set_destroy(ctx.reconstructed_ifs, NULL);
+      return nir_no_progress(impl);
+   }
 
    /* Step 5: Actually do the replacement. */
    struct hash_table remap_table;
@@ -1031,13 +1050,12 @@ nir_opt_preamble(nir_shader *shader, const nir_opt_preamble_options *options,
       }
    }
 
-   nir_progress(true, impl, nir_metadata_control_flow);
-
    _mesa_hash_table_fini(&remap_table, NULL);
    _mesa_hash_table_fini(&candidate_store_map, NULL);
    free(candidates);
    free(ctx.states);
    free(ctx.reconstructed_defs);
    _mesa_set_destroy(ctx.reconstructed_ifs, NULL);
-   return true;
+
+   return nir_progress(true, impl, nir_metadata_control_flow);
 }

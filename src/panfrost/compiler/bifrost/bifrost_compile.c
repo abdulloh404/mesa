@@ -4635,11 +4635,13 @@ bi_compile_variant_nir(nir_shader *nir,
       bi_gather_stats(ctx, binary->size - offset, &stats->bifrost);
    }
 
-   if (ctx->arch >= 13)
-      va_gather_hsr_info(ctx, pinfo);
+   if (idvs != BI_IDVS_PILOT) {
+      if (ctx->arch >= 13)
+         va_gather_hsr_info(ctx, pinfo);
 
-   /* update info struct */
-   pan_shader_update_info(pinfo, ctx->nir, ctx->arch);
+      /* update info struct */
+      pan_shader_update_info(pinfo, ctx->nir, ctx->arch);
+   }
 
    if ((bifrost_debug & (BIFROST_DBG_SHADERDB|BIFROST_DBG_STATSFULL))
        && !skip_internal) {
@@ -4672,10 +4674,13 @@ bi_compile_variant(nir_shader *nir,
 
    /* Software invariant: Only a secondary shader can appear at a nonzero
     * offset, to keep the ABI simple. */
-   assert((offset == 0) ^ (idvs == BI_IDVS_VARYING));
+   assert((offset == 0) ^ (idvs == BI_IDVS_VARYING || idvs == BI_IDVS_PILOT));
 
-   struct pan_stats *stats =
-      idvs == BI_IDVS_VARYING ? &info->stats_idvs_varying : &info->stats;
+   struct pan_stats *stats = &info->stats;
+   if (idvs == BI_IDVS_VARYING)
+      stats = &info->stats_idvs_varying;
+   else if (idvs == BI_IDVS_PILOT)
+      stats = &info->stats_pilot;
 
    bi_context *ctx =
       bi_compile_variant_nir(nir, inputs, binary, info, stats, idvs);
@@ -4703,13 +4708,18 @@ bi_compile_variant(nir_shader *nir,
 
    info->ubo_mask |= ctx->ubo_mask;
    info->tls_size = MAX2(info->tls_size, ctx->info.tls_size);
-   info->has_shader_clk_instr = ctx->info.has_ld_gclk_instr;
+   info->has_shader_clk_instr |= ctx->info.has_ld_gclk_instr;
 
    if (idvs == BI_IDVS_VARYING) {
       info->vs.secondary_enable = (binary->size > offset);
       info->vs.secondary_offset = offset;
       info->vs.secondary_preload = preload;
       info->vs.secondary_work_reg_count = ctx->info.work_reg_count;
+   } else if (idvs == BI_IDVS_PILOT) {
+      info->pilot.enable = (binary->size > offset);
+      info->pilot.offset = offset;
+      info->pilot.preload = preload;
+      info->pilot.work_reg_count = ctx->info.work_reg_count;
    } else {
       info->preload = preload;
       info->work_reg_count = ctx->info.work_reg_count;

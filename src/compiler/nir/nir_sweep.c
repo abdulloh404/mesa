@@ -192,6 +192,32 @@ sweep_function(nir_shader *nir, void *rubbish, nir_function *f)
       sweep_impl(nir, rubbish, f->impl);
 }
 
+/** Steals a function from one shader into another.
+ *
+ * This knows nothing about dependencies so if this function calls other
+ * functions, you'll need a more complex pass that uses nir_function_clone()
+ * to steal them all.
+ */
+void
+nir_steal_function(nir_shader *nir, nir_function *f)
+{
+#ifndef NDEBUG
+   if (f->impl) {
+      nir_foreach_block(block, f->impl) {
+         nir_foreach_instr(instr, block) {
+            assert(instr->type != nir_instr_type_call);
+         }
+      }
+   }
+#endif
+   exec_node_remove(&f->node);
+   exec_list_push_tail(&nir->functions, &f->node);
+
+   void *rubbish = ralloc_context(NULL);
+   sweep_function(nir, rubbish, f);
+   ralloc_free(rubbish);
+}
+
 void
 nir_sweep(nir_shader *nir)
 {

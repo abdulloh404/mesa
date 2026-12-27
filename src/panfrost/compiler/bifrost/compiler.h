@@ -1129,6 +1129,9 @@ enum bi_idvs_mode {
 
    /* IDVS2 in use. Compiling a deferred shader (v12+) */
    BI_IDVS_ALL = 3,
+
+   /* This is a pilot shader, and not a position or vertex shader */
+   BI_IDVS_PILOT = 4,
 };
 
 #define BI_MAX_REGS 64

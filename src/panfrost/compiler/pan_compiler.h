@@ -61,6 +61,19 @@ struct pan_compile_inputs {
       /* Whether the backend may promote immediates into the FAU */
       bool promote_immediates;
    } fau;
+
+   struct {
+      /* If enabled, builds a pilot shader that moves uniform work out of a
+       * fragment shader into a one-thread compute shader that writes its
+       * results into the FAU before the draw. Valhall and later only.
+       */
+      bool enable;
+
+      /* This is the byte offset in the FAU of the 64-bit address of the FAU
+       * buffer itself; the pilot uses it to find where to write.
+       */
+      uint32_t fau_addr_offset_B;
+   } pilot;
 };
 
 /* Every panfrost compilation pipeline should adhere to:
@@ -430,7 +443,7 @@ struct pan_shader_info {
    unsigned tls_size;
    unsigned wls_size;
 
-   struct pan_stats stats, stats_idvs_varying;
+   struct pan_stats stats, stats_idvs_varying, stats_pilot;
 
    /* Bit mask of preloaded registers */
    uint64_t preload;
@@ -518,6 +531,28 @@ struct pan_shader_info {
          uint8_t precomp_num_workgroups_mask;
       } cs;
    };
+
+   struct {
+      /* True if a pilot shader is used */
+      bool enable;
+      /* If the pilot shader is enabled, number of work registers used by
+       * the pilot shader
+       */
+      uint16_t work_reg_count;
+      /* If the pilot shader is enabled, the pilot shader's offset in the
+       * program binary.
+       */
+      uint32_t offset;
+      /* If the pilot shader is enabled, bit mask of preloaded registers
+       * used by the pilot shader
+       */
+      uint64_t preload;
+
+      /* If the pilot shader is enabled, number of 32-bit FAU words used by
+       * the pilot shader
+       */
+      uint32_t fau_count;
+   } pilot;
 
    /* Does the shader contains a barrier? or (for fragment shaders) does it
     * require helper invocations, which demand the same ordering guarantees

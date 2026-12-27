@@ -329,6 +329,25 @@ bool pan_nir_lower_framebuffer(nir_shader *shader,
 bool pan_nir_lower_fs_outputs(nir_shader *shader, bool skip_atest, unsigned arch,
                               const struct pan_model *model,
                               unsigned fragcolor_nr_cbufs);
+struct pan_nir_opt_pilot_params {
+   unsigned arch;
+
+   /* Offset in the FAU where the address to the FAU memory lives. This is
+    * used for writing FAUs from the pilot shader.
+    */
+   uint32_t fau_addr_offset_B;
+
+   /* Offset in the FAU where the pilot data should go */
+   uint32_t fau_pilot_data_offset_B;
+
+   /* Amount of space in the FAU available for pilot data */
+   uint32_t fau_pilot_data_space_B;
+
+   /* Amount of actual pilot data consumed.  This is an output parameter */
+   uint32_t pilot_data_size_B;
+};
+
+bool pan_nir_opt_pilot(nir_shader *nir, struct pan_nir_opt_pilot_params *p);
 
 uint32_t pan_nir_collect_noperspective_varyings_fs(nir_shader *s);
 

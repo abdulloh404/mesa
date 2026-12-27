@@ -577,6 +577,22 @@ hw_vs_push_uniforms_dirty(struct panvk_cmd_buffer *cmdbuf)
       return gfx_state_dirty(cmdbuf, VS_PUSH_UNIFORMS);
 }
 
+static bool
+fs_push_uniforms_dirty(struct panvk_cmd_buffer *cmdbuf,
+                       const struct panvk_shader_variant *fs)
+{
+   if (fs_user_dirty(cmdbuf))
+      return true;
+
+   if (gfx_state_dirty(cmdbuf, FS_PUSH_UNIFORMS))
+      return true;
+
+   if (fs && fs->info.pilot.enable && gfx_state_dirty(cmdbuf, DESC_STATE))
+      return true;
+
+   return false;
+}
+
 static struct panvk_shader_desc_state *
 get_hw_vs_desc_state(struct panvk_cmd_buffer *cmdbuf)
 {
@@ -675,6 +691,89 @@ prepare_fs_driver_set(struct panvk_cmd_buffer *cmdbuf)
    fs_desc_state->driver_set.size = desc_count * PANVK_DESCRIPTOR_SIZE;
    gfx_state_set_dirty(cmdbuf, DESC_STATE);
    return VK_SUCCESS;
+}
+
+static void
+launch_pilot(struct panvk_cmd_buffer *cmdbuf,
+             const struct panvk_shader_variant *s,
+             struct panvk_shader_desc_state *desc_state,
+             uint64_t push_uniforms)
+{
+   if (!s->info.pilot.enable)
+      return;
+
+   const struct pan_compute_dim job_size = { 1, 1, 1 };
+
+   struct cs_builder *b = panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_COMPUTE);
+   cs_update_compute_ctx(b) {
+      cs_move64_to(b, cs_sr_reg64(b, COMPUTE, SRT_2),
+                   desc_state->res_table);
+
+      uint64_t fau_ptr = push_uniforms | ((uint64_t)s->fau.total_count << 56);
+      cs_move64_to(b, cs_sr_reg64(b, COMPUTE, FAU_2), fau_ptr);
+
+      cs_move64_to(b, cs_sr_reg64(b, COMPUTE, SPD_2),
+                   panvk_priv_mem_dev_addr(s->pilot_spd));
+
+      /* TSD_2 is set in update_tls() */
+
+      struct mali_compute_size_workgroup_packed wg_size;
+      pan_pack(&wg_size, COMPUTE_SIZE_WORKGROUP, cfg) {
+         cfg.workgroup_size_x = 1;
+         cfg.workgroup_size_y = 1;
+         cfg.workgroup_size_z = 1;
+         cfg.allow_merging_workgroups = true;
+      }
+      cs_move32_to(b, cs_sr_reg32(b, COMPUTE, WG_SIZE), wg_size.opaque[0]);
+
+      cs_move32_to(b, cs_sr_reg32(b, COMPUTE, JOB_OFFSET_X), 0);
+      cs_move32_to(b, cs_sr_reg32(b, COMPUTE, JOB_OFFSET_Y), 0);
+      cs_move32_to(b, cs_sr_reg32(b, COMPUTE, JOB_OFFSET_Z), 0);
+      cs_move32_to(b, cs_sr_reg32(b, COMPUTE, JOB_SIZE_X), job_size.x);
+      cs_move32_to(b, cs_sr_reg32(b, COMPUTE, JOB_SIZE_Y), job_size.y);
+      cs_move32_to(b, cs_sr_reg32(b, COMPUTE, JOB_SIZE_Z), job_size.z);
+   }
+
+   const struct cs_tracing_ctx *tracing_ctx =
+      &cmdbuf->state.cs[PANVK_SUBQUEUE_COMPUTE].tracing;
+   cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
+                        1, MALI_TASK_AXIS_X, cs_shader_res_sel(2, 2, 2, 2));
+
+#if PAN_ARCH >= 11
+   struct cs_index sync_addr = cs_scratch_reg64(b, 0);
+   struct cs_index add_val = cs_scratch_reg64(b, 2);
+
+   cs_load64_to(b, sync_addr, cs_subqueue_ctx_reg(b),
+                offsetof(struct panvk_cs_subqueue_context, syncobjs));
+
+   cs_add_imm64(b, sync_addr, sync_addr,
+                PANVK_SUBQUEUE_COMPUTE * sizeof(struct panvk_cs_sync64));
+   cs_move64_to(b, add_val, 1);
+   panvk_instr_sync64_add(cmdbuf, PANVK_SUBQUEUE_COMPUTE, true,
+                          MALI_CS_SYNC_SCOPE_CSG, add_val, sync_addr,
+                          cs_defer_indirect());
+#else
+   struct cs_index sync_addr = cs_scratch_reg64(b, 0);
+   struct cs_index iter_sb = cs_scratch_reg32(b, 2);
+   struct cs_index cmp_scratch = cs_scratch_reg32(b, 3);
+   struct cs_index add_val = cs_scratch_reg64(b, 4);
+
+   cs_load_to(b, cs_scratch_reg_tuple(b, 0, 3), cs_subqueue_ctx_reg(b),
+              BITFIELD_MASK(3),
+              offsetof(struct panvk_cs_subqueue_context, syncobjs));
+
+   cs_add_imm64(b, sync_addr, sync_addr,
+                PANVK_SUBQUEUE_COMPUTE * sizeof(struct panvk_cs_sync64));
+   cs_move64_to(b, add_val, 1);
+
+   cs_match_iter_sb(b, x, iter_sb, cmp_scratch) {
+      panvk_instr_sync64_add(cmdbuf, PANVK_SUBQUEUE_COMPUTE, true,
+                             MALI_CS_SYNC_SCOPE_CSG, add_val, sync_addr,
+                             cs_defer(SB_WAIT_ITER(x), SB_ID(DEFERRED_SYNC)));
+   }
+#endif
+
+   ++cmdbuf->state.cs[PANVK_SUBQUEUE_COMPUTE].relative_sync_point;
 }
 
 static bool
@@ -1009,6 +1108,8 @@ update_tls(struct panvk_cmd_buffer *cmdbuf)
    struct panvk_tls_state *state = &cmdbuf->state.tls;
    struct cs_builder *b =
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
+   struct cs_builder *cs_b =
+      panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_COMPUTE);
 
    if (!cmdbuf->state.gfx.tsd) {
       if (!state->desc.gpu) {
@@ -1028,6 +1129,10 @@ update_tls(struct panvk_cmd_buffer *cmdbuf)
 #else
          cs_move64_to(b, cs_sr_reg64(b, IDVS, TSD_0), state->desc.gpu);
 #endif
+      }
+
+      cs_update_compute_ctx(cs_b) {
+         cs_move64_to(cs_b, cs_sr_reg64(cs_b, COMPUTE, TSD_2), state->desc.gpu);
       }
    }
 
@@ -2468,7 +2573,7 @@ prepare_fs(struct panvk_cmd_buffer *cmdbuf,
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
 
    cs_update_vt_ctx(b) {
-      if (fs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, FS_PUSH_UNIFORMS)) {
+      if (fs_push_uniforms_dirty(cmdbuf, fs)) {
          uint64_t fau_ptr = 0;
          if (fs) {
             fau_ptr = cmdbuf->state.gfx.fs.push_uniforms |
@@ -2512,14 +2617,15 @@ prepare_push_uniforms(struct panvk_cmd_buffer *cmdbuf,
       cmdbuf->state.gfx.hw_vs.push_uniforms = push_uniforms.gpu;
    }
 
-   if (fs &&
-       (fs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, FS_PUSH_UNIFORMS))) {
+   if (fs && fs_push_uniforms_dirty(cmdbuf, fs)) {
       struct pan_ptr push_uniforms;
       result = panvk_per_arch(cmd_prepare_gfx_push_uniforms)(
          cmdbuf, fs, &push_uniforms, 1);
       if (result != VK_SUCCESS)
          return result;
       cmdbuf->state.gfx.fs.push_uniforms = push_uniforms.gpu;
+
+      launch_pilot(cmdbuf, fs, &cmdbuf->state.gfx.fs.desc, push_uniforms.gpu);
    }
 
    return VK_SUCCESS;
@@ -4968,6 +5074,19 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
       &cmdbuf->state.cs[PANVK_SUBQUEUE_FRAGMENT].tracing;
    struct cs_builder *b = panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_FRAGMENT);
    bool has_oq_chain = cmdbuf->state.gfx.render.oq.chain != 0;
+
+   /* Wait on any pilot shaders */
+   const struct panvk_cs_deps deps = {
+      .src[PANVK_SUBQUEUE_COMPUTE] = {
+         .wait_sb_mask = dev->csf.sb.all_iters_mask,
+      },
+      .dst[PANVK_SUBQUEUE_FRAGMENT] = {
+         .wait_subqueue_mask = BITFIELD_BIT(PANVK_SUBQUEUE_COMPUTE),
+      },
+   };
+
+   if (PANVK_DEBUG(PILOT))
+      panvk_per_arch(emit_barrier)(cmdbuf, deps);
 
    /* Now initialize the fragment bits. */
    cs_update_frag_ctx(b) {

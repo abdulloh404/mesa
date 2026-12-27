@@ -29,6 +29,7 @@ libpanfrost_compiler_files = files(
   'pan_nir_opt_push_ubo.c',
   'pan_nir_resize_varying_io.c',
   'pan_nir_xfb.c',
+  'pan_nir_opt_pilot.c',
 )
 
 libpanfrost_compiler_c_args = [no_override_init_args, soong_compat_c_args]

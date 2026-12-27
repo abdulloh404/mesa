@@ -309,10 +309,8 @@ bi_optimize_loop(nir_shader *nir, unsigned arch, bool allow_copies)
 
 static void
 bi_optimize_late(nir_shader *nir, unsigned arch,
-                const struct pan_shader_info *info)
+                const struct pan_shader_info *info, bool use_kraid)
 {
-   bool use_kraid = bi_use_kraid(nir, arch);
-
    NIR_PASS(_, nir, nir_opt_shrink_stores, false /* shrink_image_store */);
    bi_optimize_loop(nir, arch, false /* allow_copies */);
 
@@ -399,6 +397,23 @@ bi_optimize_late(nir_shader *nir, unsigned arch,
     * to reduce register pressure. */
    NIR_PASS(_, nir, nir_opt_sink, nir_move_all);
    NIR_PASS(_, nir, nir_opt_move, nir_move_all);
+}
+
+/* Late optimizations, then scalarize and clean up, ready for the backend. */
+static void
+bi_finalize_nir(nir_shader *nir, unsigned arch,
+                const struct pan_shader_info *info, bool use_kraid)
+{
+   bi_optimize_late(nir, arch, info, use_kraid);
+
+   /* Lower constants to scalar but then immediately fold so we get minimum-
+    * width vectors instead of scalars
+    */
+   NIR_PASS(_, nir, nir_lower_load_const_to_scalar);
+   NIR_PASS(_, nir, nir_opt_constant_folding);
+   NIR_PASS(_, nir, nir_lower_phis_to_scalar, bi_vectorize_filter, &arch);
+   NIR_PASS(_, nir, nir_opt_copy_prop);
+   NIR_PASS(_, nir, nir_opt_dce);
 }
 
 void
@@ -1450,6 +1465,38 @@ bifrost_compile_shader_nir(nir_shader *nir,
 
    unsigned arch = inputs->arch;
 
+   if (inputs->pilot.enable && nir->info.stage == MESA_SHADER_FRAGMENT) {
+      struct pan_nir_opt_pilot_params params = {
+         .arch = arch,
+         .fau_addr_offset_B = inputs->pilot.fau_addr_offset_B,
+         .fau_pilot_data_offset_B = inputs->fau.reserved * 4,
+         .fau_pilot_data_space_B = (PAN_MAX_PUSH - inputs->fau.reserved) * 4,
+      };
+
+      if (pan_nir_opt_pilot(nir, &params))
+         info->pilot.fau_count = 2 * DIV_ROUND_UP(params.pilot_data_size_B, 8);
+   }
+
+   nir_shader *pilot = NULL;
+   nir_function_impl *entrypoint = nir_shader_get_entrypoint(nir);
+   if (entrypoint->preamble) {
+      pilot = nir_shader_create(nir, MESA_SHADER_COMPUTE, nir->options);
+
+      pilot->info = nir->info;
+      pilot->info.stage = MESA_SHADER_COMPUTE;
+      pilot->info.workgroup_size[0] = 1;
+      pilot->info.workgroup_size[1] = 1;
+      pilot->info.workgroup_size[2] = 1;
+      memset(&pilot->info.cs, 0, sizeof(pilot->info.cs));
+
+      nir_function *pilot_main = entrypoint->preamble;
+      nir_steal_function(pilot, pilot_main);
+      entrypoint->preamble = NULL;
+
+      pilot_main->is_preamble = false;
+      pilot_main->is_entrypoint = true;
+   }
+
    /* Apply special transformation to IDVS_ALL shaders before late
     * optimization loop. */
    if (nir->info.stage == MESA_SHADER_VERTEX && info->vs.idvs &&
@@ -1457,22 +1504,19 @@ bifrost_compile_shader_nir(nir_shader *nir,
       bifrost_handle_unified_idvs_shader(nir);
    }
 
-   bi_optimize_late(nir, arch, info);
+   bi_finalize_nir(nir, arch, info, bi_use_kraid(nir, arch));
 
-   /* Lower constants to scalar but then immediately fold so we get minimum-
-    * width vectors instead of scalars
+   /* The pilot is always compiled by the C backend, so it must not get
+    * Kraid's late lowering even when the main shader does.
     */
-   NIR_PASS(_, nir, nir_lower_load_const_to_scalar);
-   NIR_PASS(_, nir, nir_opt_constant_folding);
-   NIR_PASS(_, nir, nir_lower_phis_to_scalar, bi_vectorize_filter, &arch);
-   NIR_PASS(_, nir, nir_opt_copy_prop);
-   NIR_PASS(_, nir, nir_opt_dce);
+   if (pilot)
+      bi_finalize_nir(pilot, arch, info, false);
 
    info->tls_size = nir->scratch_size;
    info->stage = nir->info.stage;
    info->fau.max = PAN_MAX_PUSH;
-   info->fau.reserved = inputs->fau.reserved;
-   info->fau.count = inputs->fau.reserved;
+   info->fau.reserved = inputs->fau.reserved + info->pilot.fau_count;
+   info->fau.count = info->fau.reserved;
 
    if (bi_use_kraid(nir, arch)) {
       if (inputs->fau.pushable_ubos) {
@@ -1504,6 +1548,9 @@ bifrost_compile_shader_nir(nir_shader *nir,
    } else {
       bi_compile_variant(nir, inputs, binary, info, BI_IDVS_NONE);
    }
+
+   if (pilot)
+      bi_compile_variant(pilot, inputs, binary, info, BI_IDVS_PILOT);
 
    /* Based on the provided info, dump the binary/-ies. */
    if (info->stage == MESA_SHADER_VERTEX && info->vs.idvs) {

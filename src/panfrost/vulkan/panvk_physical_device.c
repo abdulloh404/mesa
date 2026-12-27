@@ -149,6 +149,9 @@ init_shader_caches(struct panvk_physical_device *device,
    _mesa_blake3_update(&blake3_ctx, &device->kmod.dev->props.gpu_id,
                      sizeof(device->kmod.dev->props.gpu_id));
 
+   const bool pilot = PANVK_DEBUG(PILOT);
+   _mesa_blake3_update(&blake3_ctx, &pilot, sizeof(pilot));
+
    unsigned char blake3[BLAKE3_KEY_LEN];
    _mesa_blake3_final(&blake3_ctx, blake3);
 
@@ -164,7 +167,7 @@ init_shader_caches(struct panvk_physical_device *device,
    assert(len == sizeof(renderer) - 1);
 
    char timestamp[BLAKE3_HEX_LEN];
-   _mesa_blake3_format(timestamp, instance->driver_build_sha);
+   _mesa_blake3_format(timestamp, blake3);
 
    const uint64_t driver_flags = pan_get_compiler_flags(pan_arch(gpu_id));
    device->vk.disk_cache = disk_cache_create(renderer, timestamp, driver_flags);
