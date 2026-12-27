@@ -1930,9 +1930,10 @@ VkResult anv_AllocateMemory(
          isl_drm_modifier_has_aux(image->vk.drm_format_mod);
       assert(!needs_compression || !INTEL_DEBUG(DEBUG_NO_CCS));
       alloc_flags |= needs_compression ? ANV_BO_ALLOC_COMPRESSED : 0;
-   } else {
-      alloc_flags |= (mem_type->compressed && !INTEL_DEBUG(DEBUG_NO_CCS)) ?
-                      ANV_BO_ALLOC_COMPRESSED : 0;
+   } else if (mem_type->compressed) {
+      const bool wants_compression = !image || anv_image_has_ccs(image);
+      assert(!INTEL_DEBUG(DEBUG_NO_CCS));
+      alloc_flags |= wants_compression ? ANV_BO_ALLOC_COMPRESSED : 0;
    }
 
    /* Anything imported or exported is EXTERNAL */

@@ -2825,8 +2825,7 @@ anv_image_get_memory_requirements(struct anv_device *device,
          if (image->vk.wsi_legacy_scanout ||
              image->from_ahb ||
              (isl_drm_modifier_has_aux(image->vk.drm_format_mod) &&
-              (anv_image_uses_aux_map(device, image) ||
-               device->info->ver >= 20))) {
+              (device->info->has_aux_map || device->info->ver >= 20))) {
             /* On pre-Xe2 platforms, if we need to set the tiling for external
              * consumers or the modifier involves AUX tables, we need a
              * dedicated allocation. On Xe2+ platforms, a dedicated allocation
@@ -2838,6 +2837,15 @@ anv_image_get_memory_requirements(struct anv_device *device,
              */
             requirements->prefersDedicatedAllocation = true;
             requirements->requiresDedicatedAllocation = true;
+         } else if (anv_image_is_pat_compressible(device, image)) {
+            /* Lossless compression on some images is a net loss for
+             * performance. Apps will generally use the compressed memory heap
+             * as it is sorted higher in the memmory type list. So, prefer
+             * dedicated allocations so that we can turn compression off.
+             */
+            requirements->prefersDedicatedAllocation =
+               !anv_image_has_ccs(image);
+            requirements->requiresDedicatedAllocation = false;
          } else {
             requirements->prefersDedicatedAllocation = false;
             requirements->requiresDedicatedAllocation = false;

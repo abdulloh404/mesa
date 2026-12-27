@@ -6368,11 +6368,10 @@ anv_image_plane_uses_aux_map(const struct anv_device *device,
 }
 
 static inline bool
-anv_image_uses_aux_map(const struct anv_device *device,
-                       const struct anv_image *image)
+anv_image_has_ccs(const struct anv_image *image)
 {
    for (uint32_t p = 0; p < image->n_planes; ++p) {
-      if (anv_image_plane_uses_aux_map(device, image, p))
+      if (isl_aux_usage_has_ccs(image->planes[p].aux_usage))
          return true;
    }
 

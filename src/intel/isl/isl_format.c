@@ -889,15 +889,18 @@ isl_format_supports_ccs_e(const struct intel_device_info *devinfo,
    if (!format_info_exists(format))
       return false;
 
-   /* On Xe2+ platforms, it doesn't matter that if a format can be
-    * compressed or not. Formats are given CMF encodings as a hint
-    * to hardware to reach the best compression ratio. When the CMF
-    * value is not the one for a format in the spec or a format's CMF
-    * encoding is unknown, the compressed ratio can be less optimistic,
-    * but no corruption should happen per hardware design.
+   /* On Xe2+ platforms, it doesn't matter if a format has a defined
+    * compression format encoding or not. CMF encodings are a hint to hardware
+    * to reach the best compression ratio. When the CMF value is not the one
+    * for a format in the spec or a format's CMF encoding is unknown, the
+    * compressed ratio can be less optimistic, but no corruption should happen
+    * per hardware design.
+    *
+    * Wa_14024984807: Disable compression on block-compressed formats for
+    * better performance.
     */
    if (devinfo->ver >= 20)
-      return true;
+      return !isl_format_is_compressed(format);
 
    /* On gfx12.5, the following formats are not explicitly listed in the docs
     * as supporting compression. However, we allow them because, just like
