@@ -1504,22 +1504,22 @@ fd_resource_create_with_modifiers(struct pipe_screen *pscreen,
    struct pipe_resource *prsc;
    uint32_t size;
 
-   /* when using kmsro, scanout buffers are allocated on the display device
-    * create_with_modifiers() doesn't give us usage flags, so we have to
-    * assume that all calls with modifiers are scanout-possible
+   /* A resource created with explicit modifiers may be used for scanout
+    * even when the caller didn't set PIPE_BIND_SCANOUT.
     */
-   if (screen->ro &&
-       ((tmpl->bind & PIPE_BIND_SCANOUT) ||
-        has_explicit_modifier(modifiers, count))) {
+   bool needs_scanout = screen->ro && ((tmpl->bind & PIPE_BIND_SCANOUT) ||
+                                       has_explicit_modifier(modifiers, count));
+
+   /* The i.MX display controller paired with a2xx needs contiguous memory. */
+   if (needs_scanout && is_a2xx(screen)) {
       struct pipe_resource scanout_templat = *tmpl;
       struct renderonly_scanout *scanout;
       struct winsys_handle handle;
 
-      /* note: alignment is wrong for a6xx */
       scanout_templat.width0 = align(tmpl->width0, screen->info->gmem_align_w);
 
-      scanout =
-         renderonly_scanout_for_resource(&scanout_templat, screen->ro, &handle);
+      scanout = renderonly_create_kms_dumb_buffer_for_resource(
+         &scanout_templat, screen->ro, &handle);
       if (!scanout)
          return NULL;
 
@@ -1538,6 +1538,13 @@ fd_resource_create_with_modifiers(struct pipe_screen *pscreen,
       }
 
       return &rsc->b.b;
+   }
+
+   struct pipe_resource shared_tmpl;
+   if (needs_scanout) {
+      shared_tmpl = *tmpl;
+      shared_tmpl.bind |= PIPE_BIND_SHARED;
+      tmpl = &shared_tmpl;
    }
 
    prsc =
@@ -1566,23 +1573,32 @@ fd_resource_create_with_modifiers(struct pipe_screen *pscreen,
       uv_rsc = fd_resource(uv_prsc);
 
       size = screen->layout_multiplanar_resource(rsc, uv_rsc);
+      prsc->next = uv_prsc;
    }
 
    realloc_bo(rsc, size);
    if (!rsc->bo)
       goto fail;
 
-   if (uv_prsc) {
+   if (uv_prsc)
       uv_rsc->bo = fd_bo_ref(rsc->bo);
-      prsc->next = uv_prsc;
-   }
 
    if (resource_missing_planes(prsc))
       goto fail;
 
+   if (needs_scanout) {
+      for (struct pipe_resource *plane = prsc; plane; plane = plane->next) {
+         struct fd_resource *plane_rsc = fd_resource(plane);
+         plane_rsc->scanout =
+            renderonly_scanout_for_resource(plane, screen->ro, NULL);
+         if (!plane_rsc->scanout)
+            goto fail;
+      }
+   }
+
    return prsc;
 fail:
-   fd_resource_destroy(pscreen, prsc);
+   pipe_resource_reference(&prsc, NULL);
    return NULL;
 }
 
