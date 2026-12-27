@@ -1083,9 +1083,6 @@ vn_physical_device_init_external_memory(
     * memory support for a renderer running on Linux. As a comparison, when
     * the renderer runs on Windows, VK_KHR_external_memory_win32 might be
     * required for the same.
-    *
-    * For vtest, the protocol does not support external memory import. So we
-    * only mask out the importable bit so that wsi over vtest can be supported.
     */
    if (physical_dev->renderer_extensions.EXT_external_memory_dma_buf) {
       physical_dev->external_memory.renderer_handle_type =

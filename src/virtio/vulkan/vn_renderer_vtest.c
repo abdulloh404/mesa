@@ -12,6 +12,7 @@
 #include <poll.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -51,6 +52,8 @@ struct vtest {
 
    struct vn_instance *instance;
 
+   /* always acquire dma_buf_import_mutex before sock_mutex */
+   mtx_t dma_buf_import_mutex;
    mtx_t sock_mutex;
    int sock_fd;
 
@@ -147,6 +150,34 @@ vtest_receive_fd(struct vtest *vtest)
    }
 
    return *((int *)CMSG_DATA(cmsg));
+}
+
+static void
+vtest_send_fd(struct vtest *vtest, int fd)
+{
+   char cmsg_buf[CMSG_SPACE(sizeof(int))] = { 0 };
+   char dummy = 0;
+   struct msghdr msg = {
+      .msg_iov =
+         &(struct iovec){
+            .iov_base = &dummy,
+            .iov_len = sizeof(dummy),
+         },
+      .msg_iovlen = 1,
+      .msg_control = cmsg_buf,
+      .msg_controllen = sizeof(cmsg_buf),
+   };
+
+   struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg);
+   cmsg->cmsg_level = SOL_SOCKET;
+   cmsg->cmsg_type = SCM_RIGHTS;
+   cmsg->cmsg_len = CMSG_LEN(sizeof(int));
+   *((int *)CMSG_DATA(cmsg)) = fd;
+
+   if (sendmsg(vtest->sock_fd, &msg, 0) < 0) {
+      vn_log(vtest->instance, "sendmsg failed: %s", strerror(errno));
+      abort();
+   }
 }
 
 static void
@@ -351,6 +382,27 @@ vtest_vcmd_resource_create_blob(struct vtest *vtest,
    vtest_read(vtest, &res_id, sizeof(res_id));
 
    *res_fd = vtest_receive_fd(vtest);
+
+   return res_id;
+}
+
+static uint32_t
+vtest_vcmd_resource_import_fd(struct vtest *vtest, int fd)
+{
+   uint32_t vtest_hdr[VTEST_HDR_SIZE];
+
+   vtest_hdr[VTEST_CMD_LEN] = VCMD_RESOURCE_IMPORT_FD_SIZE;
+   vtest_hdr[VTEST_CMD_ID] = VCMD_RESOURCE_IMPORT_FD;
+
+   vtest_write(vtest, vtest_hdr, sizeof(vtest_hdr));
+   vtest_send_fd(vtest, fd);
+
+   vtest_read(vtest, vtest_hdr, sizeof(vtest_hdr));
+   assert(vtest_hdr[VTEST_CMD_LEN] == 1);
+   assert(vtest_hdr[VTEST_CMD_ID] == VCMD_RESOURCE_IMPORT_FD);
+
+   uint32_t res_id;
+   vtest_read(vtest, &res_id, sizeof(res_id));
 
    return res_id;
 }
@@ -678,6 +730,16 @@ vtest_bo_destroy(struct vn_renderer *renderer, struct vn_renderer_bo *_bo)
    struct vtest *vtest = (struct vtest *)renderer;
    struct vtest_bo *bo = (struct vtest_bo *)_bo;
 
+   mtx_lock(&vtest->dma_buf_import_mutex);
+
+   /* same as virtgpu_bo_destroy */
+   if (vn_refcount_is_valid(&bo->base.refcount) || !bo->base.res_id) {
+      mtx_unlock(&vtest->dma_buf_import_mutex);
+      return false;
+   }
+
+   atomic_thread_fence(memory_order_acquire);
+
    if (bo->base.mmap_ptr)
       munmap(bo->base.mmap_ptr, bo->base.mmap_size);
    if (bo->res_fd >= 0)
@@ -686,6 +748,9 @@ vtest_bo_destroy(struct vn_renderer *renderer, struct vn_renderer_bo *_bo)
    mtx_lock(&vtest->sock_mutex);
    vtest_vcmd_resource_unref(vtest, bo->base.res_id);
    mtx_unlock(&vtest->sock_mutex);
+
+   bo->base.res_id = 0;
+   mtx_unlock(&vtest->dma_buf_import_mutex);
 
    return true;
 }
@@ -703,6 +768,86 @@ vtest_bo_blob_flags(VkMemoryPropertyFlags flags,
       blob_flags |= VCMD_BLOB_FLAG_CROSS_DEVICE;
 
    return blob_flags;
+}
+
+static VkResult
+vtest_bo_create_from_dma_buf(struct vn_renderer *renderer,
+                             VkDeviceSize size,
+                             int fd,
+                             VkMemoryPropertyFlags flags,
+                             struct vn_renderer_bo **out_bo)
+{
+   struct vtest *vtest = (struct vtest *)renderer;
+
+   int res_fd = os_dupfd_cloexec(fd);
+   if (res_fd < 0)
+      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+
+   struct stat st;
+   if (fstat(res_fd, &st) < 0 || st.st_size <= 0) {
+      close(res_fd);
+      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+   }
+
+   mtx_lock(&vtest->dma_buf_import_mutex);
+
+   mtx_lock(&vtest->sock_mutex);
+   uint32_t res_id = vtest_vcmd_resource_import_fd(vtest, res_fd);
+   mtx_unlock(&vtest->sock_mutex);
+   if (!res_id)
+      goto fail;
+
+   struct vtest_bo *bo = util_sparse_array_get(&vtest->bo_array, res_id);
+
+   uint32_t blob_flags =
+      VCMD_BLOB_FLAG_SHAREABLE | vtest_bo_blob_flags(flags, 0);
+   size_t mmap_size = 0;
+   if (blob_flags & VCMD_BLOB_FLAG_MAPPABLE) {
+      if (st.st_size < size)
+         blob_flags &= ~VCMD_BLOB_FLAG_MAPPABLE;
+      else
+         mmap_size = st.st_size;
+   }
+
+   if (bo->base.res_id == res_id) {
+      if (bo->base.mmap_size < mmap_size) {
+         vn_log(vtest->instance,
+                "dma-buf import failed: bo->base.mmap_size(%zu) < "
+                "mmap_size(%zu)",
+                bo->base.mmap_size, mmap_size);
+         goto fail;
+      }
+      if (blob_flags & ~bo->blob_flags) {
+         vn_log(vtest->instance,
+                "dma-buf import failed: blob_flags(%u) & ~bo->blob_flags(%u)",
+                blob_flags, bo->blob_flags);
+         goto fail;
+      }
+
+      close(res_fd);
+      vn_refcount_fetch_add_relaxed(&bo->base.refcount, 1);
+   } else {
+      *bo = (struct vtest_bo){
+         .base = {
+            .refcount = VN_REFCOUNT_INIT(1),
+            .res_id = res_id,
+            .mmap_size = mmap_size,
+         },
+         .res_fd = res_fd,
+         .blob_flags = blob_flags,
+      };
+   }
+
+   mtx_unlock(&vtest->dma_buf_import_mutex);
+
+   *out_bo = &bo->base;
+
+   return VK_SUCCESS;
+
+fail:
+   mtx_unlock(&vtest->dma_buf_import_mutex);
+   close(res_fd);
+   return VK_ERROR_INVALID_EXTERNAL_HANDLE;
 }
 
 static VkResult
@@ -728,7 +873,28 @@ vtest_bo_create_from_device_memory(
    assert(res_id > 0 && res_fd >= 0);
    mtx_unlock(&vtest->sock_mutex);
 
+   /* see virtgpu_bo_create_from_device_memory for the rationale */
+   const uint32_t mappable_and_shareable =
+      VCMD_BLOB_FLAG_MAPPABLE | VCMD_BLOB_FLAG_SHAREABLE;
+   if ((blob_flags & mappable_and_shareable) == mappable_and_shareable) {
+      struct stat st;
+      if (fstat(res_fd, &st) < 0)
+         goto fail;
+
+      if (st.st_size <= 0 || st.st_size < size) {
+         vn_log(vtest->instance,
+                "blob mem create failed: invalid st_size(%" PRId64
+                ") for size(%" PRIu64 ")",
+                (int64_t)st.st_size, size);
+         goto fail;
+      }
+
+      size = st.st_size;
+   }
+
+   mtx_lock(&vtest->dma_buf_import_mutex);
    struct vtest_bo *bo = util_sparse_array_get(&vtest->bo_array, res_id);
+   assert(!bo->base.res_id);
    *bo = (struct vtest_bo){
       .base = {
          .refcount = VN_REFCOUNT_INIT(1),
@@ -738,10 +904,18 @@ vtest_bo_create_from_device_memory(
       .res_fd = res_fd,
       .blob_flags = blob_flags,
    };
+   mtx_unlock(&vtest->dma_buf_import_mutex);
 
    *out_bo = &bo->base;
 
    return VK_SUCCESS;
+
+fail:
+   close(res_fd);
+   mtx_lock(&vtest->sock_mutex);
+   vtest_vcmd_resource_unref(vtest, res_id);
+   mtx_unlock(&vtest->sock_mutex);
+   return VK_ERROR_INVALID_EXTERNAL_HANDLE;
 }
 
 static void
@@ -886,7 +1060,7 @@ vtest_init_renderer_info(struct vtest *vtest)
    info->pci.vendor_id = VTEST_PCI_VENDOR_ID;
    info->pci.device_id = VTEST_PCI_DEVICE_ID;
 
-   info->has_dma_buf_import = false;
+   info->has_dma_buf_import = vtest->protocol_version >= 5;
    info->has_external_sync = false;
    info->has_timeline_sync = !VN_PERF(NO_TIMELINE_SYNC);
    info->has_implicit_fencing = false;
@@ -926,6 +1100,7 @@ vtest_destroy(struct vn_renderer *renderer,
    }
 
    mtx_destroy(&vtest->sock_mutex);
+   mtx_destroy(&vtest->dma_buf_import_mutex);
    util_sparse_array_finish(&vtest->shmem_array);
    util_sparse_array_finish(&vtest->bo_array);
 
@@ -989,6 +1164,7 @@ vtest_init(struct vtest *vtest)
    util_sparse_array_init(&vtest->bo_array, sizeof(struct vtest_bo), 1024);
 
    mtx_init(&vtest->sock_mutex, mtx_plain);
+   mtx_init(&vtest->dma_buf_import_mutex, mtx_plain);
 
    /* disallow VTEST_DEFAULT_SOCKET_NAME on vtest fallback */
    if (!VN_DEBUG(VTEST) && !socket_name)
@@ -1032,7 +1208,7 @@ vtest_init(struct vtest *vtest)
 
    vtest->base.bo_ops.create_from_device_memory =
       vtest_bo_create_from_device_memory;
-   vtest->base.bo_ops.create_from_dma_buf = NULL;
+   vtest->base.bo_ops.create_from_dma_buf = vtest_bo_create_from_dma_buf;
    vtest->base.bo_ops.destroy = vtest_bo_destroy;
    vtest->base.bo_ops.export_dma_buf = vtest_bo_export_dma_buf;
    vtest->base.bo_ops.export_sync_file =

@@ -27,7 +27,7 @@
 
 #define VTEST_DEFAULT_SOCKET_NAME "/tmp/.virgl_test"
 
-#define VTEST_PROTOCOL_VERSION 4
+#define VTEST_PROTOCOL_VERSION 5
 
 /* 32-bit length field */
 /* 32-bit cmd field */
@@ -93,6 +93,9 @@
 #define VCMD_DRM_SYNC_QUERY 36
 #define VCMD_DRM_SYNC_TRANSFER 37
 #define VCMD_RESOURCE_EXPORT_FD 38
+
+/* since protocol version 5 */
+#define VCMD_RESOURCE_IMPORT_FD 39
 
 #define VCMD_RES_CREATE_SIZE 10
 #define VCMD_RES_CREATE_RES_HANDLE 0 /* must be 0 since protocol version 3 */
@@ -348,5 +351,9 @@ struct vcmd_submit_cmd2_batch {
 #define VCMD_RESOURCE_EXPORT_FD_SIZE 1
 #define VCMD_RESOURCE_EXPORT_FD_RES_HANDLE 0
 /* rsp fd */
+
+#define VCMD_RESOURCE_IMPORT_FD_SIZE 0
+/* req fd */
+/* rsp res_id (or 0 on error) */
 
 #endif /* VTEST_PROTOCOL */
