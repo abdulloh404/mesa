@@ -58,12 +58,10 @@ get_centroid_var(nir_builder *b, enum glsl_interp_mode mode, lower_ps_state *s)
    if (mode == INTERP_MODE_NOPERSPECTIVE) {
       return get_baryc_var_common(b, s->options->bc_optimize_for_linear, &s->linear_centroid,
                                   "linear_centroid");
-   } else {
-      return get_baryc_var_common(b, s->options->bc_optimize_for_persp, &s->persp_centroid,
-                                  "persp_centroid");
    }
 
-   return NULL;
+   return get_baryc_var_common(b, s->options->bc_optimize_for_persp, &s->persp_centroid,
+                               "persp_centroid");
 }
 
 static void

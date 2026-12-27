@@ -34,6 +34,7 @@ lower_legacy_gs_emit_vertex_with_counter(nir_builder *b, nir_intrinsic_instr *in
 
    unsigned stream = nir_intrinsic_stream_id(intrin);
    nir_def *vtxidx = intrin->src[0].ssa;
+   nir_def *voffset = nir_ishl_imm(b, vtxidx, 2);
 
    nir_def *gsvs_ring = nir_load_ring_gsvs_amd(b, .stream_id = stream);
    nir_def *soffset = nir_load_ring_gs2vs_offset_amd(b);
@@ -51,7 +52,6 @@ lower_legacy_gs_emit_vertex_with_counter(nir_builder *b, nir_intrinsic_instr *in
 
          if (output[c]) {
             unsigned base = offset * b->shader->info.gs.vertices_out;
-            nir_def *voffset = nir_ishl_imm(b, vtxidx, 2);
 
             /* extend 8/16 bit to 32 bit, 64 bit has been lowered */
             nir_def *store_val = nir_u2u32(b, output[c]);
