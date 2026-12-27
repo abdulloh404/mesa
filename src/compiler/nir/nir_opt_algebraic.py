@@ -4418,6 +4418,8 @@ for s in [16, 32, 64]:
     late_optimizations.extend([
         (('bcsel@{}'.format(s), ('ieq', 0, 'a@{}'.format(s)), 'b@{}'.format(s), 'c@{}'.format(s)), ('icsel_eqz', a, b, c), "options->has_icsel_eqz{} && !options->no_integers".format(s)),
         (('bcsel@{}'.format(s), ('ine', 0, 'a@{}'.format(s)), 'b@{}'.format(s), 'c@{}'.format(s)), ('icsel_eqz', a, c, b), "options->has_icsel_eqz{} && !options->no_integers".format(s)),
+        (('bcsel@{}'.format(s), ('ige', 'a@{}'.format(s), 0), 'b@{}'.format(s), 'c@{}'.format(s)), ('icsel_gez', a, b, c), "options->has_icsel_gez{} && !options->no_integers".format(s)),
+        (('bcsel@{}'.format(s), ('ilt', 'a@{}'.format(s), 0), 'b@{}'.format(s), 'c@{}'.format(s)), ('icsel_gez', a, c, b), "options->has_icsel_gez{} && !options->no_integers".format(s)),
     ])
 
 late_optimizations += [

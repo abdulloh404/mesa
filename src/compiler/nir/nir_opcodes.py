@@ -1294,6 +1294,7 @@ opcode("bcsel_pan", 0, tuint, [0, 0, 0],
        description = csel_description.format("a same-sized", "0 vs ~0"))
 
 triop("icsel_eqz", tint, selection, "(src0 == 0) ? src1 : src2")
+triop("icsel_gez", tint, selection, "(src0 >= 0) ? src1 : src2")
 
 triop("i32csel_gt", tint32, selection, "(src0 > 0) ? src1 : src2")
 triop("i32csel_ge", tint32, selection, "(src0 >= 0) ? src1 : src2")

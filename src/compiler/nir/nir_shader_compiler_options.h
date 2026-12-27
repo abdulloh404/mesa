@@ -643,6 +643,10 @@ typedef struct nir_shader_compiler_options {
    bool has_icsel_eqz64;
    bool has_icsel_eqz32;
    bool has_icsel_eqz16;
+   /* Backend supports fused int ge/lt against zero and csel. */
+   bool has_icsel_gez64;
+   bool has_icsel_gez32;
+   bool has_icsel_gez16;
 
    /* Backend supports fneo, fequ, fltu, fgeu. */
    bool has_fneo_fcmpu;
