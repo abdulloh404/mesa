@@ -140,6 +140,7 @@
 #include "viewport.h"
 #include "texturebindless.h"
 #include "program/program.h"
+#include "program/prog_statevars.h"
 #include "math/m_matrix.h"
 #include "dispatch.h" /* for _gloffset_COUNT */
 #include "macros.h"
@@ -688,6 +689,7 @@ init_attrib_groups(struct gl_context *ctx)
    ctx->TileRasterOrderIncreasingX = GL_TRUE;
    ctx->TileRasterOrderIncreasingY = GL_TRUE;
    ctx->NewState = _NEW_ALL;
+   ctx->UniqueId = _mesa_add_state_cache_context();
    ST_SET_ALL_STATES(ctx->NewDriverState);
    ctx->ErrorValue = GL_NO_ERROR;
    ctx->ShareGroupReset = false;
@@ -1159,6 +1161,8 @@ _mesa_free_context_data(struct gl_context *ctx, bool destroy_debug_output)
 
    if (destroy_debug_output)
       _mesa_destroy_debug_output(ctx);
+
+   _mesa_remove_state_cache_context(ctx->UniqueId);
 
    free((void *)ctx->Extensions.String);
 

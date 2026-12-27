@@ -180,6 +180,12 @@ extern void
 _mesa_load_state_parameters(struct gl_context *ctx,
                             struct gl_program_parameter_list *paramList);
 
+extern uint64_t
+_mesa_add_state_cache_context(void);
+
+extern void
+_mesa_remove_state_cache_context(uint64_t id);
+
 extern void
 _mesa_upload_state_parameters(struct gl_context *ctx,
                               struct gl_program_parameter_list *paramList,
