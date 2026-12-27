@@ -80,6 +80,11 @@ struct tu_queue_family {
    const VkQueueFamilyProperties *properties;
 };
 
+enum tu_kgsl_sync_impl_type {
+   TU_KGSL_SYNC_IMPL_TYPE_SYNCOBJ,
+   TU_KGSL_SYNC_IMPL_TYPE_TIMELINE,
+};
+
 extern uint64_t os_page_size;
 
 struct tu_physical_device
@@ -189,9 +194,11 @@ struct tu_physical_device
    /* Heap usage, shared with other instances using the same device */
    struct vk_memory_budget *memory_budget;
 
+   enum tu_kgsl_sync_impl_type kgsl_sync_impl_type;
    struct vk_sync_type syncobj_type;
+   struct vk_sync_binary_type binary_type;
    struct vk_sync_timeline_type timeline_type;
-   const struct vk_sync_type *sync_types[3];
+   const struct vk_sync_type *sync_types[4];
 
    uint32_t device_count;
 };
