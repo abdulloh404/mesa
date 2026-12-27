@@ -494,21 +494,6 @@ handleVAEncPackedHeaderDataBufferType(vlVaContext *context, vlVaBuffer *buf)
    return status;
 }
 
-static VAStatus
-handleVAStatsStatisticsBufferType(vlVaDriver *drv, vlVaContext *context, vlVaBuffer *buf)
-{
-   if (context->decoder->entrypoint != PIPE_VIDEO_ENTRYPOINT_ENCODE)
-      return VA_STATUS_ERROR_UNIMPLEMENTED;
-
-   if (!buf->derived_surface.resource)
-      buf->derived_surface.resource = pipe_buffer_create(drv->pipe->screen, PIPE_BIND_VERTEX_BUFFER,
-                                            PIPE_USAGE_STREAM, buf->size);
-
-   context->target->statistics_data = buf->derived_surface.resource;
-
-   return VA_STATUS_SUCCESS;
-}
-
 VAStatus
 vlVaHandleEncBufferType(vlVaDriver *drv, vlVaContext *context, vlVaBuffer *buf)
 {
@@ -537,10 +522,6 @@ vlVaHandleEncBufferType(vlVaDriver *drv, vlVaContext *context, vlVaBuffer *buf)
 
    case VAEncPackedHeaderDataBufferType:
       vaStatus = handleVAEncPackedHeaderDataBufferType(context, buf);
-      break;
-
-   case VAStatsStatisticsBufferType:
-      vaStatus = handleVAStatsStatisticsBufferType(drv, context, buf);
       break;
 
    default:

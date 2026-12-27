@@ -1864,7 +1864,6 @@ static void radeon_enc_encode_bitstream(struct pipe_video_codec *encoder,
                                         struct pipe_resource *destination, void **fb)
 {
    struct radeon_encoder *enc = (struct radeon_encoder *)encoder;
-   struct vl_video_buffer *vid_buf = (struct vl_video_buffer *)enc->source;
 
    if (enc->error)
       return;
@@ -1885,17 +1884,6 @@ static void radeon_enc_encode_bitstream(struct pipe_video_codec *encoder,
    enc->fb->data = radeon_vcn_enc_encode_headers(enc);
    enc->fb->max_bitstream_size = enc->bs_size - enc->bs_offset;
    enc->enc_pic.enc_params.allowed_max_bitstream_size = enc->fb->max_bitstream_size;
-
-   if (vid_buf->base.statistics_data) {
-      enc->get_buffer(vid_buf->base.statistics_data, &enc->stats, NULL);
-      if (enc->stats->size < sizeof(rvcn_encode_stats_type_0_t)) {
-         RADEON_ENC_ERR("Encoder statistics output buffer is too small.\n");
-         enc->stats = NULL;
-      }
-      vid_buf->base.statistics_data = NULL;
-   }
-   else
-      enc->stats = NULL;
 
    enc->need_feedback = true;
    enc->encode(enc);
@@ -2069,6 +2057,7 @@ static void radeon_enc_get_feedback(struct pipe_video_codec *encoder, void *feed
       *size = ptr[6] - ptr[8];
    else
       *size = 0;
+   uint32_t avg_qp = ptr[enc->feedback_size / 4 + 1];
    enc->ws->buffer_unmap(enc->ws, fb->res->buf);
 
    metadata->present_metadata = PIPE_VIDEO_FEEDBACK_METADATA_TYPE_CODEC_UNIT_LOCATION |
@@ -2100,6 +2089,11 @@ static void radeon_enc_get_feedback(struct pipe_video_codec *encoder, void *feed
       metadata->codec_unit_metadata[0].offset = 0;
       metadata->codec_unit_metadata[0].size = *size;
       metadata->codec_unit_metadata[0].flags = 0;
+   }
+
+   if (enc->caps->feedback.avg_qp) {
+      metadata->present_metadata |= PIPE_VIDEO_FEEDBACK_METADATA_TYPE_AVERAGE_FRAME_QP;
+      metadata->average_frame_qp = avg_qp;
    }
 
    si_resource_reference(&fb->res, NULL);
@@ -2332,6 +2326,7 @@ struct pipe_video_codec *radeon_create_encoder(struct pipe_context *context,
    }
 
    enc->first_frame = true;
+   enc->feedback_size = 64;
 
    return &enc->base;
 

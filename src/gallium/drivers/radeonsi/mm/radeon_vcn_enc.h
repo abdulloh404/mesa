@@ -239,7 +239,6 @@ struct radeon_encoder {
    struct si_resource *roi;
    struct si_resource *meta;
    struct radeon_enc_pic enc_pic;
-   struct pb_buffer_lean *stats;
    rvcn_enc_cmd_t cmd;
 
    unsigned alignment;
@@ -257,6 +256,7 @@ struct radeon_encoder {
 
    bool error;
    bool first_frame;
+   uint32_t feedback_size;
 
    struct ac_video_enc_codec_caps *caps;
 
