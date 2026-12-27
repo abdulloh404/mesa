@@ -1,0 +1,27 @@
+.enforce-hw-jobs-r600-rules:
+  rules:
+    - if: '$INPUT_HW_JOBS !~ /"(all|r600|radeon.ko)"/i'
+      when: never
+
+.r600-manual-rules:
+  stage: amd-nightly
+  extends: .no-auto-retry
+  rules:
+    - !reference [.enforce-hw-jobs-r600-rules, rules]
+    - !reference [.test, rules]
+    - !reference [.ondracka-farm-manual-rules, rules]
+    - !reference [.gl-manual-rules, rules]
+    - changes:
+        - src/amd/common/ac_binary.h
+        - src/amd/common/amd_family.h
+        - src/gallium/drivers/r600/*
+        - src/gallium/drivers/r600/sfn/**/*
+        - src/gallium/drivers/r600/ci/gitlab-ci.yml
+        - src/gallium/drivers/r600/ci/gitlab-ci-inc.yml
+        - src/gallium/drivers/r600/ci/deqp-$DEQP_SUITE.toml
+        - src/gallium/drivers/r600/ci/$GPU_VERSION-fails.txt
+        - src/gallium/drivers/r600/ci/$GPU_VERSION-flakes.txt
+        - src/gallium/drivers/r600/ci/$GPU_VERSION-skips.txt
+        - src/gallium/drivers/r600/ci/$GPU_VERSION-gles2-extensions.txt
+        - src/gallium/winsys/radeon/**/*
+      when: manual

@@ -1,0 +1,60 @@
+dEQP-GLES2.functional.shaders.indexing.tmp_array.float_dynamic_write_dynamic_loop_read_fragment$
+
+dEQP-GLES3.functional.fbo.msaa.8_samples.depth24_stencil8$
+dEQP-GLES3.functional.fbo.msaa.8_samples.depth32f_stencil8$
+dEQP-GLES3.functional.fbo.msaa.8_samples.depth_component16$
+dEQP-GLES3.functional.fbo.msaa.8_samples.depth_component24$
+dEQP-GLES3.functional.fbo.msaa.8_samples.depth_component32f$
+dEQP-GLES3.functional.fbo.msaa.8_samples.r16f$
+dEQP-GLES3.functional.fbo.msaa.8_samples.r32f$
+dEQP-GLES3.functional.fbo.msaa.8_samples.r8$
+dEQP-GLES3.functional.fbo.msaa.8_samples.rgba4$
+dEQP-GLES3.functional.fbo.msaa.8_samples.stencil_index8$
+
+# These 3D texture tests fail intermittently in parallel on RV710.
+# All passed when run serially.
+dEQP-GLES3.functional.fbo.color.tex3d.(r8|r8i|r8ui|r16f|r16i|r16ui|r32i|r11f_g11f_b10f)$
+dEQP-GLES3.functional.fbo.color.tex3d.(rg8|rg8i|rg32f|rg32ui)$
+dEQP-GLES3.functional.fbo.color.tex3d.(rgb8|rgb10_a2|rgb10_a2ui|srgb8_alpha8)$
+dEQP-GLES3.functional.fbo.color.tex3d.(rgba4|rgba8|rgba8i|rgba16f|rgba16ui|rgba32f|rgba32i)$
+dEQP-GLES3.functional.texture.filtering.3d.combinations.linear_(nearest|mipmap_linear_linear)_clamp_clamp_clamp$
+dEQP-GLES3.functional.texture.filtering.3d.combinations.nearest_(nearest|mipmap_nearest_nearest)_clamp_clamp_clamp$
+dEQP-GLES3.functional.texture.vertex.3d.filtering.(linear|nearest)_(linear|nearest)_clamp$
+dEQP-GLES3.functional.texture.vertex.3d.filtering.linear_mipmap_nearest_nearest_clamp$
+dEQP-GLES3.functional.texture.vertex.3d.filtering.nearest_mipmap_(linear_linear|nearest_linear|nearest_nearest)_clamp$
+dEQP-GLES3.functional.texture.vertex.3d.wrap.clamp_clamp_clamp$
+dEQP-GLES3.functional.texture.units.8_units.only_3d.2$
+dEQP-GLES3.functional.texture.units.all_units.only_3d.(2|8)$
+
+spec@!opengl 1.0@gl-1.0-logicop$
+spec@!opengl 1.0@gl-1.0-logicop@GL_(AND|OR)(_(INVERTED|REVERSE))?_MSAA$
+spec@!opengl 1.0@gl-1.0-logicop@GL_(EQUIV|INVERT|NAND|NOOP|NOR|XOR)_MSAA$
+
+spec@!opengl 2.0@vertex-program-two-side back front2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side back front2 back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled back back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled back front2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled back front2 back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled front back(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled front back back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled front back front2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled front back front2 back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled front back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled front front2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled front front2 back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side enabled front2 back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side front back(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side front back back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side front back front2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side front back front2 back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side front back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side front front2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side front front2 back2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side front2(@gs-out and fs)?$
+spec@!opengl 2.0@vertex-program-two-side front2 back2(@gs-out and fs)?$
+
+spec@!opengl 3.2@gl-3.2-adj-prims pv-last$
+
+# Intermittent assertion in the SfnTrace destructor.
+spec@egl 1.4@egl-arb-sync-shared-context contend$
