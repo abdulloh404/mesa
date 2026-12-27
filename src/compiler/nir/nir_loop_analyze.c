@@ -877,6 +877,25 @@ will_break_on_first_iteration(nir_scalar cond, nir_scalar basis,
    return invert_cond ? !result.b : result.b;
 }
 
+/* Whether initial + iter * step overflows a bit_size-bit integer. */
+static bool
+induction_var_wraps(int32_t iter, nir_const_value initial,
+                    nir_const_value step, unsigned bit_size, bool is_signed)
+{
+   uint64_t init = nir_const_value_as_uint(initial, bit_size);
+   int64_t step_val = nir_const_value_as_int(step, bit_size);
+
+   /* Flipping the sign bit maps the signed range to the unsigned range in an
+    * order-preserving way.
+    */
+   if (is_signed)
+      init ^= 1ull << (bit_size - 1);
+
+   uint64_t room = step_val >= 0 ? u_uintN_max(bit_size) - init : init;
+   uint64_t abs_step = step_val >= 0 ? step_val : -(uint64_t)step_val;
+   return abs_step != 0 && (uint64_t)iter > room / abs_step;
+}
+
 static bool
 test_iterations(int32_t iter_int, nir_const_value step,
                 nir_const_value limit, nir_op cond_op, unsigned bit_size,
@@ -968,6 +987,10 @@ calculate_iterations(nir_scalar basis, nir_scalar limit_basis,
    }
 
    unsigned bit_size = nir_src_bit_size(alu->src[0].src);
+   nir_op actual_alu_op = invert_comparison_if_needed(alu_op, invert_cond);
+   bool is_signed = actual_alu_op == nir_op_ilt || actual_alu_op == nir_op_ige;
+   bool is_ordered_int = is_signed || actual_alu_op == nir_op_ult ||
+                         actual_alu_op == nir_op_uge;
 
    /* get_iteration works under assumption that iterator will be
     * incremented or decremented until it hits the limit,
@@ -991,6 +1014,16 @@ calculate_iterations(nir_scalar basis, nir_scalar limit_basis,
    case nir_op_fadd:
       assert(nir_src_bit_size(alu->src[0].src) ==
              nir_src_bit_size(alu->src[1].src));
+
+      /* If the loop counter wraps within the unroll limit, simulate the
+       * loop.
+       */
+      if (is_ordered_int &&
+          induction_var_wraps(max_unroll_iterations + 1, initial, step,
+                              bit_size, is_signed))
+         return get_iteration_empirical(cond, alu, basis, initial, limit_basis,
+                                        limit, invert_cond, execution_mode,
+                                        max_unroll_iterations);
 
       iter_int = get_iteration(alu_op, initial, step, limit, invert_cond,
                                bit_size, execution_mode);
@@ -1019,7 +1052,6 @@ calculate_iterations(nir_scalar basis, nir_scalar limit_basis,
    if (iter_int < 0)
       return -1;
 
-   nir_op actual_alu_op = invert_comparison_if_needed(alu_op, invert_cond);
    if (actual_alu_op == nir_op_ine || actual_alu_op == nir_op_fneu)
       return iter_int;
 
@@ -1036,6 +1068,13 @@ calculate_iterations(nir_scalar basis, nir_scalar limit_basis,
       const int iter_bias = iter_int + bias;
       if (iter_bias < 1)
          continue;
+
+      /* The exit condition is only monotonic if the loop counter doesn't
+       * wrap.
+       */
+      if (is_ordered_int &&
+          induction_var_wraps(iter_bias, initial, step, bit_size, is_signed))
+         return -1;
 
       if (test_iterations(iter_bias, step, limit, alu_op, bit_size,
                           induction_base_type, initial,
