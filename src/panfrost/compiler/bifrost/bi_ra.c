@@ -329,10 +329,37 @@ bi_make_affinity(uint64_t clobber, unsigned count, bool split_file,
 
 static void
 bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
+                     uint8_t *seen, uint32_t *candidates,
                      uint64_t preload_live, unsigned node_count, bool is_blend,
                      bool contains_blend, bool split_file, unsigned arch)
 {
    bool aligned_sr = arch >= 9;
+
+   /* A node can only be live somewhere in this block if it is either live
+    * out of the block or read inside it (writes only clear liveness).  The
+    * live set is usually tiny compared to the total number of SSA nodes, so
+    * collect that small superset once instead of scanning every node at
+    * every instruction.  This matters a lot for huge shaders.
+    */
+   unsigned nr_candidates = 0;
+
+   for (unsigned i = 0; i < node_count; ++i) {
+      if (block->live_out[i] && !seen[i]) {
+         seen[i] = 1;
+         candidates[nr_candidates++] = i;
+      }
+   }
+
+   bi_foreach_instr_in_block(block, ins) {
+      bi_foreach_ssa_src(ins, s) {
+         unsigned v = ins->src[s].value;
+         if (!seen[v]) {
+            seen[v] = 1;
+            candidates[nr_candidates++] = v;
+         }
+      }
+   }
+
    bi_foreach_instr_in_block_rev(block, ins) {
       /* Mark all registers live after the instruction as
        * interfering with the destination */
@@ -357,7 +384,8 @@ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
 
          l->affinity[node] &= affinity;
 
-         for (unsigned i = 0; i < node_count; ++i) {
+         for (unsigned c = 0; c < nr_candidates; ++c) {
+            unsigned i = candidates[c];
             uint8_t r = live[i];
 
             /* Nodes only interfere if they occupy
@@ -431,6 +459,9 @@ bi_mark_interference(bi_block *block, struct lcra_state *l, uint8_t *live,
    }
 
    block->reg_live_in = preload_live;
+
+   for (unsigned c = 0; c < nr_candidates; ++c)
+      seen[candidates[c]] = 0;
 }
 
 static void
@@ -440,15 +471,25 @@ bi_compute_interference(bi_context *ctx, struct lcra_state *l, bool full_regs,
    bi_compute_liveness_ra(ctx);
    bi_postra_liveness(ctx);
 
-   bi_foreach_block_rev(ctx, blk) {
-      uint8_t *live = mem_dup(blk->live_out, ctx->ssa_alloc);
+   if (ctx->ssa_alloc == 0)
+      return;
 
-      bi_mark_interference(blk, l, live, blk->reg_live_out, ctx->ssa_alloc,
+   uint32_t *candidates = malloc(ctx->ssa_alloc * sizeof(*candidates));
+   uint8_t *seen = calloc(ctx->ssa_alloc, 1);
+   uint8_t *live = malloc(ctx->ssa_alloc);
+
+   bi_foreach_block_rev(ctx, blk) {
+      memcpy(live, blk->live_out, ctx->ssa_alloc);
+
+      bi_mark_interference(blk, l, live, seen, candidates,
+                           blk->reg_live_out, ctx->ssa_alloc,
                            ctx->inputs->is_blend, contains_blend, !full_regs,
                            ctx->arch);
-
-      free(live);
    }
+
+   free(live);
+   free(seen);
+   free(candidates);
 }
 
 static struct lcra_state *
@@ -1039,66 +1080,50 @@ bi_mov_words_to(bi_builder *b, bi_index dst, bi_index src, unsigned words)
  * coalesce implicitly with biased colouring in a tree scan allocator. For now,
  * this should be good enough for LCRA.
  */
-static unsigned
+unsigned
 bi_out_of_ssa(bi_context *ctx)
 {
    bi_index zero = bi_fau(BIR_FAU_IMMEDIATE | 0, false);
    unsigned first_reg = ctx->ssa_alloc;
-   bool allow_propagate;
 
    /* Trivially lower phis */
    bi_foreach_block(ctx, block) {
-      bi_foreach_instr_in_block_safe(block, I) {
-         if (I->op != BI_OPCODE_PHI)
-            break;
+      unsigned nphis = 0;
 
-         unsigned words = I->table ? I->table : 1;
-         assert(words >= 1 && words <= 4);
+      bi_foreach_phi_in_block(block, phi)
+         nphis++;
 
-         /* Assign a register for the phi */
+      if (!nphis)
+         continue;
+
+      bi_instr **phis = malloc(nphis * sizeof(*phis));
+      bi_index *regs = calloc(nphis, sizeof(*regs));
+      unsigned *words = calloc(nphis, sizeof(*words));
+
+      unsigned idx = 0;
+      bi_foreach_phi_in_block(block, phi)
+         phis[idx++] = phi;
+
+      /* Assign a register to every non-spilled phi and replace it with a move
+       * in the block.  Spilled phi results are written along the incoming
+       * edges below.
+       */
+      for (idx = 0; idx < nphis; ++idx) {
+         bi_instr *I = phis[idx];
+
+         words[idx] = I->table ? I->table : 1;
+         assert(words[idx] >= 1 && words[idx] <= 4);
+
+         if (I->dest[0].memory)
+            continue;
+
          bi_index reg = bi_temp(ctx);
          assert(reg.value >= first_reg);
-
-         /* Lower to a move in each predecessor. The destinations
-          * cannot interfere so these can be sequentialized
-          * in arbitrary order.
-          */
-         bi_foreach_predecessor(block, pred) {
-            bi_builder b = bi_init_builder(ctx, bi_after_block_logical(*pred));
-            unsigned i = bi_predecessor_index(block, *pred);
-
-            assert(!I->src[i].abs);
-            assert(!I->src[i].neg);
-            assert(I->src[i].swizzle == BI_SWIZZLE_H01);
-
-            if (I->src[i].memory)
-               /* spilled register, need to un-spill */
-               bi_load_tl(&b, words * 32, reg, I->src[i].value);
-            else if (ctx->arch >= 9 && I->src[i].type == BI_INDEX_CONSTANT) {
-               /* MOV of immediate needs lowering on Valhall */
-               for (unsigned w = 0; w < words; ++w) {
-                  bi_index word_reg = reg;
-                  word_reg.offset += w;
-                  bi_iadd_imm_i32_to(&b, word_reg, zero,
-                                     w == 0 ? I->src[i].value : 0);
-               }
-            } else
-               bi_mov_words_to(&b, reg, I->src[i], words);
-         }
+         regs[idx] = reg;
 
          /* Replace the phi with a move */
-         allow_propagate = true;
          bi_builder b = bi_init_builder(ctx, bi_before_instr(I));
-         if (I->dest[0].memory) {
-            /* dest was spilled to memory */
-            bi_store_tl(&b, words * 32, reg, I->dest[0].value);
-            allow_propagate = false;
-         } else if (ctx->arch >= 9 && reg.type == BI_INDEX_CONSTANT)
-            /* MOV of immediate needs lowering on Valhall */
-            bi_iadd_imm_i32_to(&b, I->dest[0], zero, reg.value);
-         else
-            bi_mov_words_to(&b, I->dest[0], reg, words);
-         bi_remove_instruction(I);
+         bi_mov_words_to(&b, I->dest[0], reg, words[idx]);
 
          /* Propagate that move within the block. The destination
           * is SSA and the source is not written in this block,
@@ -1106,16 +1131,111 @@ bi_out_of_ssa(bi_context *ctx)
           * possible in the next pass.
           */
          bi_foreach_instr_in_block_rev(block, prop) {
-            if (prop->op == BI_OPCODE_PHI || !allow_propagate)
+            if (prop->op == BI_OPCODE_PHI)
                break;
 
             bi_foreach_src(prop, s) {
-               if (bi_is_equiv(prop->src[s], I->dest[0])) {
+               if (bi_is_equiv(prop->src[s], I->dest[0]))
                   bi_replace_src(prop, s, reg);
-               }
             }
          }
       }
+
+      /* Emit the incoming copies.  A spilled phi store can overwrite a slot
+       * that another phi reads on the same edge (a loop backedge swapping two
+       * values, for example), so preload any such source before the stores.
+       * Independent phis are still lowered as a load/store pair, which keeps
+       * the transient register pressure low.
+       */
+      bi_foreach_predecessor(block, pred) {
+         unsigned i = bi_predecessor_index(block, *pred);
+         bi_builder b = bi_init_builder(ctx, bi_after_block_logical(*pred));
+         bi_index *vals = calloc(nphis, sizeof(*vals));
+         bool *loaded = calloc(nphis, sizeof(*loaded));
+
+         for (idx = 0; idx < nphis; ++idx) {
+            bi_instr *I = phis[idx];
+            bi_index src = I->src[i];
+            bool clobbered = false;
+
+            if (!src.memory)
+               continue;
+
+            for (unsigned j = 0; j < nphis; ++j) {
+               bi_instr *J = phis[j];
+               unsigned dst = J->dest[0].value;
+
+               if (j == idx || !J->dest[0].memory)
+                  continue;
+
+               /* Spills are word-granular, so a wide source can partially
+                * overlap a destination even when the base offsets differ.
+                */
+               if (src.value < dst + words[j] * 4 &&
+                   dst < src.value + words[idx] * 4) {
+                  clobbered = true;
+                  break;
+               }
+            }
+
+            if (!clobbered)
+               continue;
+
+            bi_index dst = regs[idx];
+            if (bi_is_null(dst))
+               dst = bi_temp(ctx);
+
+            bi_load_tl(&b, words[idx] * 32, dst, src.value);
+            vals[idx] = dst;
+            loaded[idx] = true;
+         }
+
+         for (idx = 0; idx < nphis; ++idx) {
+            bi_instr *I = phis[idx];
+            bi_index src = I->src[i];
+
+            assert(!src.abs);
+            assert(!src.neg);
+            assert(src.swizzle == BI_SWIZZLE_H01);
+
+            if (!loaded[idx]) {
+               bi_index dst = regs[idx];
+               if (bi_is_null(dst))
+                  dst = bi_temp(ctx);
+
+               if (src.memory) {
+                  /* spilled register, need to un-spill */
+                  bi_load_tl(&b, words[idx] * 32, dst, src.value);
+               } else if (ctx->arch >= 9 && src.type == BI_INDEX_CONSTANT) {
+                  /* MOV of immediate needs lowering on Valhall */
+                  for (unsigned w = 0; w < words[idx]; ++w) {
+                     bi_index word_reg = dst;
+                     word_reg.offset += w;
+                     bi_iadd_imm_i32_to(&b, word_reg, zero,
+                                        w == 0 ? src.value : 0);
+                  }
+               } else {
+                  bi_mov_words_to(&b, dst, src, words[idx]);
+               }
+
+               vals[idx] = dst;
+            }
+
+            if (I->dest[0].memory) {
+               bi_store_tl(&b, words[idx] * 32, vals[idx], I->dest[0].value);
+            }
+         }
+
+         free(loaded);
+         free(vals);
+      }
+
+      for (idx = 0; idx < nphis; ++idx)
+         bi_remove_instruction(phis[idx]);
+
+      free(phis);
+      free(regs);
+      free(words);
    }
 
    /* Try to locally propagate the moves we created. We need to be extra

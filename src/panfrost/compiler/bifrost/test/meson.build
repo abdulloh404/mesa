@@ -11,6 +11,7 @@ test(
       'test-lower-swizzle.cpp',
       'test-message-preload.cpp',
       'test-optimizer.cpp',
+      'test-out-of-ssa.cpp',
       'test-pack-formats.cpp',
       'test-packing.cpp',
       'test-scheduler-predicates.cpp',
