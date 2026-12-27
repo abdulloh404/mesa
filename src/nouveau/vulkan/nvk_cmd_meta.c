@@ -81,6 +81,7 @@ struct nvk_meta_save_gfx {
 
 struct nvk_meta_save_compute {
    struct nvk_compute_state state;
+   VkQueryPipelineStatisticFlags inherited_pipeline_statistics;
 };
 
 union nvk_meta_save_generic {
@@ -218,6 +219,11 @@ nvk_meta_begin_compute(struct nvk_cmd_buffer *cmd,
                        struct nvk_meta_save_compute *save)
 {
    assert(cmd->state.cs.descriptors.flush_root == NULL);
+   /* Meta dispatches should not contribute to inherited queries either. */
+   save->inherited_pipeline_statistics = cmd->state.inherited_pipeline_statistics;
+   cmd->state.inherited_pipeline_statistics &=
+      ~VK_QUERY_PIPELINE_STATISTIC_COMPUTE_SHADER_INVOCATIONS_BIT;
+
    save->state = cmd->state.cs;
    nvk_cmd_invalidate_compute_state(cmd);
 
@@ -234,6 +240,7 @@ nvk_meta_end_compute(struct nvk_cmd_buffer *cmd,
 
    nvk_descriptor_state_fini(cmd, &cmd->state.cs.descriptors);
    cmd->state.cs = save->state;
+   cmd->state.inherited_pipeline_statistics = save->inherited_pipeline_statistics;
 }
 
 static void
