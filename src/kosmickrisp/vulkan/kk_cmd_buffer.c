@@ -93,6 +93,7 @@ end_recording(struct kk_cmd_buffer *cmd)
          /* Start a new compute encoder which will flush the pending barrier. */
          cmd->barrier.pending.after = chained_stages_after;
          cmd->barrier.pending.before = enabled_stages;
+         cmd->barrier.pending.visibility = MTL_VISIBILITY_OPTION_RESOURCE_ALIAS;
          cs_get_compute(cmd);
       }
    }
@@ -205,6 +206,7 @@ kk_reset_cmd_buffer_internal(struct kk_cmd_buffer *cmd)
 
    cmd->barrier.pending.after = 0u;
    cmd->barrier.pending.before = 0u;
+   cmd->barrier.pending.visibility = MTL_VISIBILITY_OPTION_NONE;
    memset(cmd->barrier.chained_stages, 0, sizeof(cmd->barrier.chained_stages));
    memset(cmd->barrier.needs_consumer_barrier, 0,
           sizeof(cmd->barrier.needs_consumer_barrier));
@@ -306,9 +308,13 @@ kk_cmd_flush_pending_barriers(struct kk_cmd_buffer *cmd,
    cmd->barrier.pending.before &= enabled_stages;
 
    if (cmd->barrier.pending.before != 0u && cmd->barrier.pending.after != 0u) {
+      enum mtl_visibility_options visibility =
+         (cmd->barrier.pending.visibility &
+          MTL_VISIBILITY_OPTION_RESOURCE_ALIAS)
+            ? MTL_VISIBILITY_OPTION_RESOURCE_ALIAS
+            : MTL_VISIBILITY_OPTION_DEVICE;
       mtl_barrier_after_queue_stages(encoder, cmd->barrier.pending.after,
-                                     cmd->barrier.pending.before,
-                                     MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
+                                     cmd->barrier.pending.before, visibility);
 
       u_foreach_bit(i, (uint32_t)cmd->barrier.pending.before) {
          /* We won't need consumer barriers for these stages in the future. */
@@ -321,6 +327,7 @@ kk_cmd_flush_pending_barriers(struct kk_cmd_buffer *cmd,
 
    cmd->barrier.pending.before = 0u;
    cmd->barrier.pending.after = 0u;
+   cmd->barrier.pending.visibility = MTL_VISIBILITY_OPTION_NONE;
 }
 
 void
@@ -436,8 +443,20 @@ end_encoder(struct kk_cmd_buffer *cmd, mtl_command_encoder *encoder)
 }
 
 void
+kk_cmd_add_pending_barrier(struct kk_cmd_buffer *cmd,
+                           enum mtl_stages after_stages,
+                           enum mtl_stages before_stages,
+                           enum mtl_visibility_options visibility)
+{
+   cmd->barrier.pending.after |= after_stages;
+   cmd->barrier.pending.before |= before_stages;
+   cmd->barrier.pending.visibility |= visibility;
+}
+
+void
 kk_cmd_barrier(struct kk_cmd_buffer *cmd, enum mtl_stages after_stages,
-               enum mtl_stages before_stages)
+               enum mtl_stages before_stages,
+               enum mtl_visibility_options visibility)
 {
    struct kk_device *dev = kk_cmd_buffer_device(cmd);
    assert(cmd->metal.render == NULL);
@@ -476,17 +495,16 @@ kk_cmd_barrier(struct kk_cmd_buffer *cmd, enum mtl_stages after_stages,
       if (consumer_after_stages) {
          /* Make work from previous encoders available for commands in this
           * and subsequent encoders. */
-         mtl_barrier_after_queue_stages(
-            cmd->metal.compute, consumer_after_stages, consumer_before_stages,
-            MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
+         mtl_barrier_after_queue_stages(cmd->metal.compute,
+                                        consumer_after_stages,
+                                        consumer_before_stages, visibility);
       }
 
       if (producer_after_stages) {
          /* Make work from this and previous encoders available for subsequent
           * encoders. */
          mtl_barrier_after_stages(cmd->metal.compute, producer_after_stages,
-                                  before_stages,
-                                  MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
+                                  before_stages, visibility);
 
          if (before_stages & MTL_STAGES_ALL_COMPUTE_ENCODER) {
             /* Make work from this encoder available for future commands in this
@@ -500,8 +518,7 @@ kk_cmd_barrier(struct kk_cmd_buffer *cmd, enum mtl_stages after_stages,
    } else {
       /* Don't start a compute encoder for the barrier, let the next encoder
        * flush it using a consumer barrier. */
-      cmd->barrier.pending.before |= before_stages;
-      cmd->barrier.pending.after |= after_stages;
+      kk_cmd_add_pending_barrier(cmd, after_stages, before_stages, visibility);
    }
 }
 
@@ -553,9 +570,9 @@ flush_post_render_writes(struct kk_cmd_buffer *cmd)
                                    struct libkk_imm_write))
       return;
 
-   cmd->barrier.pending.after |=
-      MTL_STAGES_ALL_RENDER_ENCODER & kk_enabled_stages(dev);
-   cmd->barrier.pending.before |= MTL_STAGE_DISPATCH;
+   kk_cmd_add_pending_barrier(
+      cmd, MTL_STAGES_ALL_RENDER_ENCODER & kk_enabled_stages(dev),
+      MTL_STAGE_DISPATCH, MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
 
    util_dynarray_foreach(&cmd->post_render_writes, struct libkk_imm_write, w) {
       libkk_write_u32(cmd, kk_grid_1d(1), true, (uint64_t)w->address, w->value);
@@ -656,6 +673,33 @@ kk_barrier_requires_encoder_split(struct kk_cmd_buffer *cmd,
           (dst & VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT);
 }
 
+static enum mtl_visibility_options
+kk_dependency_visibility(const VkDependencyInfo *info)
+{
+   const VkAccessFlags2 attachment_access =
+      VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+      VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
+      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+   if (info->bufferMemoryBarrierCount > 0u)
+      return MTL_VISIBILITY_OPTION_RESOURCE_ALIAS;
+
+   for (uint32_t i = 0u; i < info->memoryBarrierCount; i++) {
+      if (info->pMemoryBarriers[i].srcAccessMask & ~attachment_access)
+         return MTL_VISIBILITY_OPTION_RESOURCE_ALIAS;
+   }
+
+   for (uint32_t i = 0u; i < info->imageMemoryBarrierCount; i++) {
+      const VkImageMemoryBarrier2 *barrier = &info->pImageMemoryBarriers[i];
+      if ((barrier->srcAccessMask & ~attachment_access) ||
+          barrier->srcQueueFamilyIndex != barrier->dstQueueFamilyIndex)
+         return MTL_VISIBILITY_OPTION_RESOURCE_ALIAS;
+   }
+
+   return MTL_VISIBILITY_OPTION_DEVICE;
+}
+
 VKAPI_ATTR void VKAPI_CALL
 kk_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
                        const VkDependencyInfo *pDependencyInfo)
@@ -675,6 +719,9 @@ kk_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
    after_stages |=
       kk_cmd_add_chained_barrier_stages(cmd, after_stages, before_stages);
 
+   enum mtl_visibility_options visibility =
+      kk_dependency_visibility(pDependencyInfo);
+
    /* TODO_KOSMICKRISP Lighten barriers according to the actual requested
     * barrier. To take advantage of this we need to remove the chaining of
     * encoders. */
@@ -689,10 +736,9 @@ kk_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
       if (cmd->state.gfx.render.samples > 1 ||
           kk_barrier_requires_encoder_split(cmd, pDependencyInfo)) {
          kk_apply_attachment_store_ops(cmd, true);
-         mtl_barrier_after_stages(cmd->metal.render,
-                                  after_stages | MTL_STAGE_FRAGMENT,
-                                  before_stages | MTL_STAGE_FRAGMENT,
-                                  MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
+         mtl_barrier_after_stages(
+            cmd->metal.render, after_stages | MTL_STAGE_FRAGMENT,
+            before_stages | MTL_STAGE_FRAGMENT, visibility);
          cs_end(cmd);
          cs_start_render(cmd);
       } else {
@@ -705,13 +751,12 @@ kk_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
             /* Barriers in Vulkan render passes only support stages related to
              * render passes. So we can just use the intra-encoder barrier here.
              */
-            mtl_barrier_after_encoder_stages(
-               cmd->metal.render, after_stages, before_stages,
-               MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
+            mtl_barrier_after_encoder_stages(cmd->metal.render, after_stages,
+                                             before_stages, visibility);
          }
       }
    } else {
-      kk_cmd_barrier(cmd, after_stages, before_stages);
+      kk_cmd_barrier(cmd, after_stages, before_stages, visibility);
    }
 }
 
