@@ -60,6 +60,10 @@ struct amdvgpu_device {
 
    struct drm_amdgpu_info_device dev_info;
 
+   simple_mtx_t heap_mutex;
+   struct drm_amdgpu_memory_info heap_info;
+   alignas(8) int64_t heap_expires_ns;
+
    /* Blob id are per drm_file identifiers of host blobs.
     * Use a monotically increased integer to assign the blob id.
     */

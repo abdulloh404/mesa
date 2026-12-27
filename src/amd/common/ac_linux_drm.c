@@ -762,10 +762,8 @@ int ac_drm_query_gpu_info(ac_drm_device *dev, struct amdgpu_gpu_info *info)
 int ac_drm_query_heap_info(ac_drm_device *dev, uint32_t heap, uint32_t flags,
                            struct amdgpu_heap_info *info)
 {
-   struct drm_amdgpu_info_vram_gtt vram_gtt_info = {};
-   int r;
-
-   r = ac_drm_query_info(dev, AMDGPU_INFO_VRAM_GTT, sizeof(vram_gtt_info), &vram_gtt_info);
+   struct drm_amdgpu_memory_info memory;
+   int r = ac_drm_query_info(dev, AMDGPU_INFO_MEMORY, sizeof(memory), &memory);
    if (r)
       return r;
 
@@ -773,35 +771,23 @@ int ac_drm_query_heap_info(ac_drm_device *dev, uint32_t heap, uint32_t flags,
    switch (heap) {
    case AMDGPU_GEM_DOMAIN_VRAM:
       /* query visible only vram heap */
-      if (flags & AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED)
-         info->heap_size = vram_gtt_info.vram_cpu_accessible_size;
-      else /* query total vram heap */
-         info->heap_size = vram_gtt_info.vram_size;
-
-      info->max_allocation = vram_gtt_info.vram_cpu_accessible_size;
-
-      if (flags & AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED)
-         r = ac_drm_query_info(dev, AMDGPU_INFO_VIS_VRAM_USAGE, sizeof(info->heap_usage),
-                               &info->heap_usage);
-      else
-         r = ac_drm_query_info(dev, AMDGPU_INFO_VRAM_USAGE, sizeof(info->heap_usage),
-                               &info->heap_usage);
-      if (r)
-         return r;
+      if (flags & AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED) {
+         info->heap_size = memory.cpu_accessible_vram.usable_heap_size;
+         info->heap_usage = memory.cpu_accessible_vram.heap_usage;
+      } else /* query total vram heap */ {
+         info->heap_size = memory.vram.usable_heap_size;
+         info->heap_usage = memory.vram.heap_usage;
+      }
       break;
    case AMDGPU_GEM_DOMAIN_GTT:
-      info->heap_size = vram_gtt_info.gtt_size;
-      info->max_allocation = vram_gtt_info.vram_cpu_accessible_size;
-
-      r = ac_drm_query_info(dev, AMDGPU_INFO_GTT_USAGE, sizeof(info->heap_usage),
-                            &info->heap_usage);
-      if (r)
-         return r;
+      info->heap_size = memory.gtt.usable_heap_size;
+      info->heap_usage = memory.gtt.heap_usage;
       break;
    default:
       return -EINVAL;
    }
 
+   info->max_allocation = memory.cpu_accessible_vram.usable_heap_size;
    return 0;
 }
 
