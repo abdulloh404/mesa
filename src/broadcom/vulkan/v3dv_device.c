@@ -2508,15 +2508,17 @@ device_alloc_for_wsi(struct v3dv_device *device,
                      VkDeviceSize size)
 {
    /* In the simulator we can get away with a regular allocation since both
-    * allocation and rendering happen in the same DRM render node. On actual
-    * hardware we need to allocate our winsys BOs on the vc4 display device
-    * and import them into v3d.
+    * allocation and rendering happen in the same DRM render node.
     */
 #if USE_V3D_SIMULATOR
       return device_alloc(device, mem, size);
 #else
    VkResult result;
    struct v3dv_physical_device *pdevice = device->pdevice;
+
+   if (pdevice->display_fd < 0 && pdevice->devinfo.ver == 71)
+      return device_alloc(device, mem, size);
+
    assert(pdevice->display_fd != -1);
 
    mem->is_for_wsi = true;
