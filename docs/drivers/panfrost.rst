@@ -9,10 +9,13 @@ Which GPUs are conformant to which APIs can be seen from the footnotes in the
 table below. Each footnote might only apply to some of the GPUs in the row.
 
 .. note::
-   On GPUs where PanVK support is experimental, the driver refuses to load by
-   default. Setting PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1 enables it. Experimental
-   support comes with no guarantees: it may be broken, may require newer kernel
-   driver versions, and may be removed.
+   On GPUs where PanVK support is still being brought up (currently v6, v11
+   and v14), the driver refuses to load by default. Setting
+   PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1 enables it. Experimental support comes
+   with no guarantees: it may be broken, may require newer kernel driver
+   versions, and may be removed.  Bifrost v7 (Mali-G31/G51/G52/G76) is
+   loadable without the override; the Vulkan 1.1 core feature set has been
+   smoke tested on Mali-G52, but the other v7 models have not been validated.
 
 The following hardware is currently supported:
 
