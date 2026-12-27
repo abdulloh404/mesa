@@ -6,6 +6,7 @@
 #include "pipe/p_state.h"
 #include "util/macros.h"
 #include "util/u_dynarray.h"
+#include "util/u_endian.h"
 #include "util/u_inlines.h"
 
 #include <xf86drm.h>
@@ -311,6 +312,186 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
    return supported;
 }
 
+/* Keep single-job runtime under the kernel's 500 ms timeout. */
+#define RKT_MAX_TASKS_PER_JOB 256
+#define RKT_MAX_MACS_PER_JOB  (4ULL * 1000 * 1000 * 1000)
+
+static uint64_t
+estimate_op_macs(const struct rkt_operation *op)
+{
+   uint64_t elems = (uint64_t)op->output.width * op->output.height *
+                    op->output.channels;
+   if (op->type != RKT_OPERATION_TYPE_CONVOLUTION)
+      return elems;
+
+   uint64_t macs = elems * op->conv.weights_width * op->conv.weights_height;
+   if (!op->conv.depthwise)
+      macs *= op->input.channels;
+   return macs;
+}
+
+static bool
+handle_array_contains(const struct util_dynarray *arr, uint32_t handle)
+{
+   util_dynarray_foreach (arr, uint32_t, h) {
+      if (*h == handle)
+         return true;
+   }
+   return false;
+}
+
+static void
+handle_array_add_unique(struct util_dynarray *arr, uint32_t handle)
+{
+   if (!handle_array_contains(arr, handle))
+      util_dynarray_append(arr, handle);
+}
+
+static bool
+append_coalesced_job(struct rkt_ml_subgraph *subgraph,
+                     unsigned start_op, unsigned end_op)
+{
+   struct util_dynarray in_handles = UTIL_DYNARRAY_INIT;
+   struct util_dynarray out_handles = UTIL_DYNARRAY_INIT;
+   struct util_dynarray ktasks = UTIL_DYNARRAY_INIT;
+   uint32_t *in_bo_handles = NULL;
+   uint32_t *out_bo_handles = NULL;
+   struct drm_rocket_task *tasks = NULL;
+   bool ok = false;
+
+   for (unsigned i = start_op; i < end_op; i++) {
+      struct rkt_operation *op =
+         util_dynarray_element(&subgraph->operations, struct rkt_operation, i);
+      uint32_t output_handle = rkt_get_tensor(subgraph, op->output.index)->handle;
+      handle_array_add_unique(&out_handles, output_handle);
+   }
+
+   for (unsigned i = start_op; i < end_op; i++) {
+      struct rkt_operation *op =
+         util_dynarray_element(&subgraph->operations, struct rkt_operation, i);
+      uint32_t input_handle = rkt_get_tensor(subgraph, op->input.index)->handle;
+      if (!handle_array_contains(&out_handles, input_handle))
+         handle_array_add_unique(&in_handles, input_handle);
+
+      if (op->input2.index != -1) {
+         uint32_t add_handle = rkt_get_tensor(subgraph, op->input2.index)->handle;
+         if (!handle_array_contains(&out_handles, add_handle))
+            handle_array_add_unique(&in_handles, add_handle);
+      }
+
+      util_dynarray_foreach (&op->tasks, struct split_task, task) {
+         struct drm_rocket_task ktask = {
+            .regcmd = task->regcfg_addr,
+            .regcmd_count = task->regcfg_amount,
+         };
+         util_dynarray_append(&ktasks, ktask);
+      }
+   }
+
+   unsigned in_count = util_dynarray_num_elements(&in_handles, uint32_t);
+   unsigned out_count = util_dynarray_num_elements(&out_handles, uint32_t);
+   unsigned task_count =
+      util_dynarray_num_elements(&ktasks, struct drm_rocket_task);
+
+   if (task_count == 0) {
+      ok = true;
+      goto out;
+   }
+
+   if (in_count > 0) {
+      in_bo_handles = malloc(in_count * sizeof(uint32_t));
+      if (!in_bo_handles)
+         goto out;
+      memcpy(in_bo_handles, util_dynarray_begin(&in_handles),
+             in_count * sizeof(uint32_t));
+   }
+
+   if (out_count > 0) {
+      out_bo_handles = malloc(out_count * sizeof(uint32_t));
+      if (!out_bo_handles)
+         goto out;
+      memcpy(out_bo_handles, util_dynarray_begin(&out_handles),
+             out_count * sizeof(uint32_t));
+   }
+
+   tasks = malloc(task_count * sizeof(*tasks));
+   if (!tasks)
+      goto out;
+   memcpy(tasks, util_dynarray_begin(&ktasks), task_count * sizeof(*tasks));
+
+   struct drm_rocket_job job = {
+      .task_struct_size = sizeof(struct drm_rocket_task),
+      .in_bo_handles = (uint64_t)(uintptr_t)in_bo_handles,
+      .in_bo_handle_count = in_count,
+      .out_bo_handles = (uint64_t)(uintptr_t)out_bo_handles,
+      .out_bo_handle_count = out_count,
+      .tasks = (uint64_t)(uintptr_t)tasks,
+      .task_count = task_count,
+   };
+   util_dynarray_append(&subgraph->jobs, job);
+   in_bo_handles = NULL;
+   out_bo_handles = NULL;
+   tasks = NULL;
+   ok = true;
+
+out:
+   free(in_bo_handles);
+   free(out_bo_handles);
+   free(tasks);
+   util_dynarray_fini(&in_handles);
+   util_dynarray_fini(&out_handles);
+   util_dynarray_fini(&ktasks);
+   return ok;
+}
+
+static bool
+build_jobs(struct rkt_ml_subgraph *subgraph)
+{
+   unsigned num_ops =
+      util_dynarray_num_elements(&subgraph->operations, struct rkt_operation);
+   if (num_ops == 0)
+      return true;
+
+   unsigned batch_start = 0;
+   unsigned batch_tasks = 0;
+   uint64_t batch_macs = 0;
+
+   for (unsigned i = 0; i < num_ops; i++) {
+      struct rkt_operation *op =
+         util_dynarray_element(&subgraph->operations, struct rkt_operation, i);
+      unsigned op_tasks =
+         util_dynarray_num_elements(&op->tasks, struct split_task);
+      uint64_t op_macs = estimate_op_macs(op);
+
+      if (batch_tasks > 0 &&
+          (batch_tasks + op_tasks > RKT_MAX_TASKS_PER_JOB ||
+           batch_macs + op_macs > RKT_MAX_MACS_PER_JOB)) {
+         if (!append_coalesced_job(subgraph, batch_start, i))
+            return false;
+         batch_start = i;
+         batch_tasks = 0;
+         batch_macs = 0;
+      }
+
+      batch_tasks += op_tasks;
+      batch_macs += op_macs;
+
+      /* Flush on external outputs so read_outputs() can overlap with the NPU. */
+      if (op->output.is_external_output) {
+         if (!append_coalesced_job(subgraph, batch_start, i + 1))
+            return false;
+         batch_start = i + 1;
+         batch_tasks = 0;
+         batch_macs = 0;
+      }
+   }
+
+   if (batch_tasks > 0)
+      return append_coalesced_job(subgraph, batch_start, num_ops);
+
+   return true;
+}
+
 struct pipe_ml_subgraph *
 rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
                        const struct pipe_ml_operation *poperations,
@@ -331,6 +512,7 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
    tensor_count = count_tensors(poperations, count);
    subgraph->tensors = UTIL_DYNARRAY_INIT;
    subgraph->operations = UTIL_DYNARRAY_INIT;
+   subgraph->jobs = UTIL_DYNARRAY_INIT;
    if (!util_dynarray_resize(&subgraph->tensors, struct pipe_resource *,
                              tensor_count))
       return NULL;
@@ -362,7 +544,118 @@ rkt_ml_subgraph_create(struct pipe_ml_device *pdevice,
       compile_operation(subgraph, operation);
    }
 
+   if (!build_jobs(subgraph)) {
+      rkt_ml_subgraph_destroy(pdevice, &subgraph->base);
+      return NULL;
+   }
+
    return &subgraph->base;
+}
+
+static void
+convert_input_nhwc_to_nc1hwc0(uint8_t *restrict dst_base,
+                              const uint8_t *restrict src_base,
+                              unsigned width, unsigned height,
+                              unsigned channels, uint8_t zero_point)
+{
+   const uint64_t flip = 0x8080808080808080ULL;
+   size_t pixels = (size_t)width * height;
+   unsigned full_groups = channels / FEATURE_ATOMIC_SIZE;
+   unsigned rem = channels % FEATURE_ATOMIC_SIZE;
+
+   for (unsigned u = 0; u < full_groups; u++) {
+      uint8_t *dst = dst_base + (size_t)u * pixels * FEATURE_ATOMIC_SIZE;
+      const uint8_t *src = src_base + (size_t)u * FEATURE_ATOMIC_SIZE;
+      for (size_t p = 0; p < pixels; p++) {
+         uint64_t v0, v1;
+         memcpy(&v0, src, 8);
+         memcpy(&v1, src + 8, 8);
+         v0 ^= flip;
+         v1 ^= flip;
+         memcpy(dst, &v0, 8);
+         memcpy(dst + 8, &v1, 8);
+         src += channels;
+         dst += FEATURE_ATOMIC_SIZE;
+      }
+   }
+
+   if (rem) {
+      uint8_t pad = (uint8_t)(zero_point ^ 0x80);
+      uint64_t pad8 = (uint64_t)pad * 0x0101010101010101ULL;
+      uint8_t *dst =
+         dst_base + (size_t)full_groups * pixels * FEATURE_ATOMIC_SIZE;
+      const uint8_t *src =
+         src_base + (size_t)full_groups * FEATURE_ATOMIC_SIZE;
+
+      if (rem == 3) {
+#if UTIL_ARCH_LITTLE_ENDIAN
+         uint64_t pad_lo_mask = pad8 & ~0xffffffULL;
+         for (size_t p = 0; p < pixels; p++) {
+            uint64_t v0 = pad_lo_mask |
+                          (uint64_t)(uint8_t)(src[0] ^ 0x80) |
+                          ((uint64_t)(uint8_t)(src[1] ^ 0x80) << 8) |
+                          ((uint64_t)(uint8_t)(src[2] ^ 0x80) << 16);
+            memcpy(dst, &v0, 8);
+            memcpy(dst + 8, &pad8, 8);
+            src += channels;
+            dst += FEATURE_ATOMIC_SIZE;
+         }
+#else
+         for (size_t p = 0; p < pixels; p++) {
+            memcpy(dst, &pad8, 8);
+            memcpy(dst + 8, &pad8, 8);
+            dst[0] = src[0] ^ 0x80;
+            dst[1] = src[1] ^ 0x80;
+            dst[2] = src[2] ^ 0x80;
+            src += channels;
+            dst += FEATURE_ATOMIC_SIZE;
+         }
+#endif
+      } else {
+         for (size_t p = 0; p < pixels; p++) {
+            memcpy(dst, &pad8, 8);
+            memcpy(dst + 8, &pad8, 8);
+            for (unsigned c = 0; c < rem; c++)
+               dst[c] = src[c] ^ 0x80;
+            src += channels;
+            dst += FEATURE_ATOMIC_SIZE;
+         }
+      }
+   }
+}
+
+static void
+convert_output_nc1hwc0_to_nhwc(uint8_t *restrict dst_base,
+                               const uint8_t *restrict src_base,
+                               unsigned width, unsigned height,
+                               unsigned channels)
+{
+   const uint64_t flip = 0x8080808080808080ULL;
+   size_t pixels = (size_t)width * height;
+   unsigned full_groups = channels / FEATURE_ATOMIC_SIZE;
+   unsigned rem = channels % FEATURE_ATOMIC_SIZE;
+
+   for (size_t p = 0; p < pixels; p++) {
+      uint8_t *dst = dst_base + p * channels;
+      for (unsigned g = 0; g < full_groups; g++) {
+         const uint8_t *src =
+            src_base + (g * pixels + p) * FEATURE_ATOMIC_SIZE;
+         uint64_t v0, v1;
+         memcpy(&v0, src, 8);
+         memcpy(&v1, src + 8, 8);
+         v0 ^= flip;
+         v1 ^= flip;
+         memcpy(dst, &v0, 8);
+         memcpy(dst + 8, &v1, 8);
+         dst += FEATURE_ATOMIC_SIZE;
+      }
+      if (rem) {
+         const uint8_t *src =
+            src_base + (full_groups * pixels + p) * FEATURE_ATOMIC_SIZE;
+         for (unsigned c = 0; c < rem; c++)
+            dst[c] = src[c] ^ 0x80;
+      }
+   }
 }
 
 void
@@ -420,21 +713,9 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
                }
             }
          } else {
-            unsigned n = 0;
-            for (int u = 0; u < DIV_ROUND_UP(input_channels, FEATURE_ATOMIC_SIZE);
-                 u++) {
-               for (int x = 0; x < input_width; x++) {
-                  for (int y = 0; y < input_height; y++) {
-                     for (int c = 0; c < FEATURE_ATOMIC_SIZE; c++) {
-                        unsigned input_channel = c + u * FEATURE_ATOMIC_SIZE;
-                        if (input_channel < input_channels)
-                           map[n++] = input_in[x][y][input_channel] - 0x80;
-                        else
-                           map[n++] = zero_point - 0x80;
-                     }
-                  }
-               }
-            }
+            convert_input_nhwc_to_nc1hwc0(map, inputs[i], input_width,
+                                          input_height, input_channels,
+                                          zero_point);
          }
 
          if (DBG_ENABLED(ROCKET_DBG_DUMP_BOS))
@@ -450,87 +731,17 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
 
    DBG("Submitting graph\n");
 
-   struct util_dynarray jobs = UTIL_DYNARRAY_INIT;
+   unsigned job_count =
+      util_dynarray_num_elements(&subgraph->jobs, struct drm_rocket_job);
+   if (job_count > 0) {
+      struct drm_rocket_submit submit = {0};
+      submit.job_struct_size = sizeof(struct drm_rocket_job);
+      submit.jobs = (uint64_t)(uintptr_t)util_dynarray_begin(&subgraph->jobs);
+      submit.job_count = job_count;
 
-   util_dynarray_foreach (&subgraph->operations, struct rkt_operation,
-                          operation) {
-      unsigned num_inputs = operation->input2.index != -1 ? 2 : 1;
-      uint32_t input_handle =
-         rkt_get_tensor(subgraph, operation->input.index)->handle;
-      uint32_t add_handle =
-         operation->input2.index != -1
-            ? rkt_get_tensor(subgraph, operation->input2.index)->handle : 0;
-      uint32_t output_handle =
-         rkt_get_tensor(subgraph, operation->output.index)->handle;
-
-      if (operation->reuse_weights_cbuf) {
-         /* Submit all tasks to the same core, so weights can be reused */
-         uint32_t *in_bo_handles = calloc(num_inputs, sizeof(uint32_t));
-         uint32_t *out_bo_handles = malloc(sizeof(uint32_t));
-         in_bo_handles[0] = input_handle;
-         if (operation->input2.index != -1)
-            in_bo_handles[1] = add_handle;
-         out_bo_handles[0] = output_handle;
-
-         unsigned num_tasks =
-            util_dynarray_num_elements(&operation->tasks, struct split_task);
-         struct drm_rocket_task *tasks = calloc(num_tasks, sizeof(*tasks));
-         unsigned task_count = 0;
-         util_dynarray_foreach (&operation->tasks, struct split_task, task) {
-            tasks[task_count].regcmd = task->regcfg_addr;
-            tasks[task_count].regcmd_count = task->regcfg_amount;
-            task_count++;
-         }
-         struct drm_rocket_job job = {0};
-         job.task_struct_size = sizeof(struct drm_rocket_task);
-         job.in_bo_handles = (uint64_t)(uintptr_t)in_bo_handles;
-         job.in_bo_handle_count = num_inputs;
-         job.out_bo_handles = (uint64_t)(uintptr_t)out_bo_handles;
-         job.out_bo_handle_count = 1;
-         job.tasks = (uint64_t)tasks;
-         job.task_count = task_count;
-         util_dynarray_append(&jobs, job);
-      } else {
-         /* Spread tasks among cores, for parallelism */
-         util_dynarray_foreach (&operation->tasks, struct split_task, task) {
-            uint32_t *in_bo_handles = calloc(num_inputs, sizeof(uint32_t));
-            uint32_t *out_bo_handles = malloc(sizeof(uint32_t));
-            in_bo_handles[0] = input_handle;
-            if (operation->input2.index != -1)
-               in_bo_handles[1] = add_handle;
-            out_bo_handles[0] = output_handle;
-
-            struct drm_rocket_task *ktask = calloc(1, sizeof(*ktask));
-            ktask->regcmd = task->regcfg_addr;
-            ktask->regcmd_count = task->regcfg_amount;
-
-            struct drm_rocket_job job = {0};
-            job.task_struct_size = sizeof(struct drm_rocket_task);
-            job.in_bo_handles = (uint64_t)(uintptr_t)in_bo_handles;
-            job.in_bo_handle_count = num_inputs;
-            job.out_bo_handles = (uint64_t)(uintptr_t)out_bo_handles;
-            job.out_bo_handle_count = 1;
-            job.tasks = (uint64_t)ktask;
-            job.task_count = 1;
-            util_dynarray_append(&jobs, job);
-         }
-      }
+      ret = drmIoctl(screen->fd, DRM_IOCTL_ROCKET_SUBMIT, &submit);
+      assert(ret == 0);
    }
-
-   struct drm_rocket_submit submit = {0};
-   submit.job_struct_size = sizeof(struct drm_rocket_job);
-   submit.jobs = (uint64_t)util_dynarray_begin(&jobs);
-   submit.job_count = util_dynarray_num_elements(&jobs, struct drm_rocket_job);
-
-   ret = drmIoctl(screen->fd, DRM_IOCTL_ROCKET_SUBMIT, &submit);
-   assert(ret == 0);
-
-   util_dynarray_foreach (&jobs, struct drm_rocket_job, job) {
-      free((void *)job->in_bo_handles);
-      free((void *)job->out_bo_handles);
-      free((void *)job->tasks);
-   }
-   util_dynarray_fini(&jobs);
 
    DBG("Submitted graph\n");
 }
@@ -554,9 +765,6 @@ rkt_ml_subgraph_read_outputs(struct pipe_context *pcontext,
          rkt_get_tensor(subgraph, output_idxs[i]);
       struct pipe_transfer *transfer = NULL;
       uint8_t *raw_output;
-      uint8_t(*output_in)[operation->output.height][operation->output.width]
-                         [FEATURE_ATOMIC_SIZE];
-      uint8_t(*output_out)[operation->output.width][operation->output.channels];
 
       DBG("Before pipe_buffer_map\n");
       raw_output = pipe_buffer_map(pcontext, &output_tensor->base, PIPE_MAP_READ,
@@ -565,21 +773,13 @@ rkt_ml_subgraph_read_outputs(struct pipe_context *pcontext,
 
       DBG("Converting data\n");
 
-      output_in = (void *)raw_output;
-      output_out = (void *)outputs[i];
-
       if (DBG_ENABLED(ROCKET_DBG_DUMP_BOS))
          rkt_dump_buffer(raw_output, "output", 0, 0, 0, output_tensor->bo_size);
 
-      for (int oc = 0; oc < operation->output.channels; oc++) {
-         for (int x = 0; x < operation->output.width; x++) {
-            for (int y = 0; y < operation->output.height; y++) {
-               unsigned c = oc % FEATURE_ATOMIC_SIZE;
-               unsigned g = oc / FEATURE_ATOMIC_SIZE;
-               output_out[y][x][oc] = output_in[g][y][x][c] + 0x80;
-            }
-         }
-      }
+      convert_output_nc1hwc0_to_nhwc(outputs[i], raw_output,
+                                     operation->output.width,
+                                     operation->output.height,
+                                     operation->output.channels);
 
       DBG("Converted data\n");
 
@@ -612,6 +812,13 @@ rkt_ml_subgraph_destroy(struct pipe_ml_device *pdevice,
                         struct pipe_ml_subgraph *psubgraph)
 {
    struct rkt_ml_subgraph *subgraph = (struct rkt_ml_subgraph *)(psubgraph);
+
+   util_dynarray_foreach (&subgraph->jobs, struct drm_rocket_job, job) {
+      free((void *)(uintptr_t)job->in_bo_handles);
+      free((void *)(uintptr_t)job->out_bo_handles);
+      free((void *)(uintptr_t)job->tasks);
+   }
+   util_dynarray_fini(&subgraph->jobs);
 
    util_dynarray_foreach (&subgraph->operations, struct rkt_operation, operation)
       free_operation(operation);

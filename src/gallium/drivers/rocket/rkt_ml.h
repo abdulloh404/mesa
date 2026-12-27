@@ -79,6 +79,7 @@ struct rkt_feature_map {
    unsigned channels;
    int zero_point;
    float scale;
+   bool is_external_output;
 };
 
 enum rkt_operation_type {
@@ -135,6 +136,7 @@ struct rkt_ml_subgraph {
    struct pipe_context *context;
    struct util_dynarray operations; /* rkt_operation */
    struct util_dynarray tensors;    /* pipe_resource* */
+   struct util_dynarray jobs;       /* drm_rocket_job */
 };
 
 bool
