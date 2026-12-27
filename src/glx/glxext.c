@@ -786,7 +786,8 @@ bind_extensions(struct glx_screen *psc, const char *driverName)
     * This was fixed in xserver 1.15.0 (190b03215), so now we only
     * disable the broken driver.
     */
-   if (!driverName || strcmp(driverName, "vmwgfx") != 0) {
+   if (psc->display->driver != GLX_DRIVER_SW &&
+       (!driverName || strcmp(driverName, "vmwgfx") != 0)) {
       __glXEnableDirectExtension(psc, "GLX_INTEL_swap_event");
    }
 
