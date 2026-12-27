@@ -128,10 +128,19 @@ zink_create_gfx_pipeline(struct zink_screen *screen,
    }
 
    VkPipelineColorBlendStateCreateInfo blend_state = {0};
+   VkPipelineColorBlendAttachmentState blend_atts[PIPE_MAX_COLOR_BUFS];
    blend_state.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
    if (state->blend_state) {
       unsigned num_attachments = state->rendering_info.colorAttachmentCount;
-      blend_state.pAttachments = state->blend_state->attachments;
+      if (num_attachments > state->blend_state->num_rts) {
+         memcpy(blend_atts, state->blend_state->attachments,
+                state->blend_state->num_rts * sizeof(blend_atts[0]));
+         for (unsigned i = state->blend_state->num_rts; i < num_attachments; i++)
+            blend_atts[i] = state->blend_state->attachments[state->blend_state->num_rts - 1];
+         blend_state.pAttachments = blend_atts;
+      } else {
+         blend_state.pAttachments = state->blend_state->attachments;
+      }
       blend_state.attachmentCount = num_attachments;
       blend_state.logicOpEnable = state->blend_state->logicop_enable;
       blend_state.logicOp = state->blend_state->logicop_func;
@@ -555,6 +564,7 @@ zink_create_gfx_pipeline_output(struct zink_screen *screen, struct zink_gfx_pipe
    };
 
    VkPipelineColorBlendStateCreateInfo blend_state = {0};
+   VkPipelineColorBlendAttachmentState lib_blend_atts[PIPE_MAX_COLOR_BUFS];
    blend_state.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
    if (state->rast_attachment_order)
       blend_state.flags |= VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT;
@@ -597,8 +607,17 @@ zink_create_gfx_pipeline_output(struct zink_screen *screen, struct zink_gfx_pipe
       }
    } else {
       if (state->blend_state) {
-         blend_state.pAttachments = state->blend_state->attachments;
-         blend_state.attachmentCount = state->rendering_info.colorAttachmentCount;
+         unsigned num_attachments = state->rendering_info.colorAttachmentCount;
+         if (num_attachments > state->blend_state->num_rts) {
+            memcpy(lib_blend_atts, state->blend_state->attachments,
+                   state->blend_state->num_rts * sizeof(lib_blend_atts[0]));
+            for (unsigned i = state->blend_state->num_rts; i < num_attachments; i++)
+               lib_blend_atts[i] = state->blend_state->attachments[state->blend_state->num_rts - 1];
+            blend_state.pAttachments = lib_blend_atts;
+         } else {
+            blend_state.pAttachments = state->blend_state->attachments;
+         }
+         blend_state.attachmentCount = num_attachments;
          blend_state.logicOpEnable = state->blend_state->logicop_enable;
          blend_state.logicOp = state->blend_state->logicop_func;
 

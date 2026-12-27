@@ -186,6 +186,8 @@ VkCommandBuffer
 zink_get_cmdbuf(struct zink_context *ctx, struct zink_resource *src, struct zink_resource *dst);
 unsigned
 zink_update_rendering_info(struct zink_context *ctx);
+unsigned
+zink_fb_color_attachment_count(const struct zink_context *ctx);
 void
 zink_flush_queue(struct zink_context *ctx);
 bool

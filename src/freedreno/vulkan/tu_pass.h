@@ -101,9 +101,16 @@ struct tu_subpass
    struct tu_subpass_barrier start_barrier;
 };
 
+enum tu_yuv_plane_role {
+   TU_YUV_PLANE_NONE = 0,
+   TU_YUV_PLANE_Y,
+   TU_YUV_PLANE_UV,
+};
+
 struct tu_render_pass_attachment
 {
    VkFormat format;
+   enum tu_yuv_plane_role yuv_plane_role;
    VkSampleCountFlagBits samples;
    uint32_t cpp;
    VkImageAspectFlags clear_mask;
@@ -136,6 +143,12 @@ struct tu_render_pass_attachment
    bool cond_store_allowed;
 
    int32_t gmem_offset_stencil[TU_GMEM_LAYOUT_COUNT];
+
+   /* NV12 (2-plane 420 YUV) render targets occupy two GMEM regions: the Y
+    * plane uses gmem_offset[] above, the UV (chroma) plane uses this. See
+    * tu6_emit_mrt() and tu_attachment_gmem_offset_uv().
+    */
+   int32_t gmem_offset_uv[TU_GMEM_LAYOUT_COUNT];
 
    /* The subpass id in which the attachment will be used first/last. */
    uint32_t first_subpass_idx;

@@ -93,6 +93,15 @@ create_ivci(struct zink_screen *screen,
    ivci.components.a = VK_COMPONENT_SWIZZLE_A;
 
    ivci.subresourceRange.aspectMask = res->aspect;
+
+   if (ivci.subresourceRange.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT &&
+       util_format_is_yuv(templ->format) &&
+       util_format_get_num_planes(templ->format) == 2) {
+      ivci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_PLANE_0_BIT;
+      ivci.format = zink_get_format(screen,
+         util_format_get_plane_format(templ->format, 0));
+   }
+
    ivci.subresourceRange.baseMipLevel = templ->level;
    ivci.subresourceRange.levelCount = 1;
    ivci.subresourceRange.baseArrayLayer = templ->first_layer;
@@ -112,6 +121,13 @@ apply_view_usage_for_format(struct zink_screen *screen, struct pipe_resource *pr
    /* if this is a renderpass with no draws (i.e., clear-only), allow rendering to emulated alpha */
    if (!rp_draw && zink_format_is_emulated_alpha(format))
       format = zink_format_get_emulated_alpha(format);
+   bool is_yuv_plane_view = ivci->subresourceRange.aspectMask &
+                            (VK_IMAGE_ASPECT_PLANE_0_BIT | VK_IMAGE_ASPECT_PLANE_1_BIT | VK_IMAGE_ASPECT_PLANE_2_BIT);
+   if (is_yuv_plane_view) {
+      unsigned plane = ivci->subresourceRange.aspectMask == VK_IMAGE_ASPECT_PLANE_0_BIT ? 0 :
+                       ivci->subresourceRange.aspectMask == VK_IMAGE_ASPECT_PLANE_1_BIT ? 1 : 2;
+      format = util_format_get_plane_format(format, plane);
+   }
    VkFormatFeatureFlags feats = res->linear ?
                                 zink_get_format_props(screen, format)->linearTilingFeatures :
                                 zink_get_format_props(screen, format)->optimalTilingFeatures;
@@ -119,7 +135,7 @@ apply_view_usage_for_format(struct zink_screen *screen, struct pipe_resource *pr
    uint64_t video = (VK_IMAGE_USAGE_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_VIDEO_DECODE_DPB_BIT_KHR);
    bool is_video_plane = (res->obj->vkusage & video) && util_format_get_num_planes(format) == 1;
    usage_info->usage = res->obj->vkusage;
-   if (res->obj->modifier_aspect) {
+   if (res->obj->modifier_aspect && !is_yuv_plane_view) {
       feats = res->obj->vkfeats;
       /* intersect format features for current modifier */
       for (unsigned i = 0; i < screen->modifier_props[format].drmFormatModifierCount; i++) {

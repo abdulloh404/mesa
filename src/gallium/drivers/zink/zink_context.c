@@ -830,6 +830,14 @@ update_descriptor_state_sampler(struct zink_context *ctx, mesa_shader_stage shad
                ctx->di.textures[shader][slot].sampler = sampler;
             }
          }
+         /* Guard against the transient window between sampler-view and
+          * sampler atom updates for YUV plane slots — Vulkan requires a
+          * valid VkSampler in every combined image sampler descriptor.
+          */
+         if (!ctx->di.textures[shader][slot].sampler) {
+            struct zink_screen *screen = zink_screen(ctx->base.screen);
+            ctx->di.textures[shader][slot].sampler = screen->null_sampler;
+         }
       }
    } else {
       ctx->di.textures[shader][slot].imageView = VK_NULL_HANDLE;
@@ -1285,6 +1293,14 @@ zink_create_sampler_view(struct pipe_context *pctx, struct pipe_resource *pres,
       ivci = create_ivci(screen, res, &templ, target);
       ivci.subresourceRange.levelCount = state->is_tex2d_from_buf ? 1 : (state->u.tex.last_level - state->u.tex.first_level + 1);
       ivci.subresourceRange.aspectMask = util_format_is_depth_or_stencil(state->format) ? sampler_aspect_from_format(state->format) : res->aspect;
+
+      if (ivci.subresourceRange.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT &&
+          util_format_is_yuv(pres->format) &&
+          util_format_get_num_planes(pres->format) == 2) {
+         ivci.subresourceRange.aspectMask = VK_IMAGE_ASPECT_PLANE_0_BIT;
+         ivci.format = zink_get_format(screen,
+            util_format_get_plane_format(pres->format, 0));
+      }
       /* samplers for stencil aspects of packed formats need to always use stencil swizzle */
       if (ivci.subresourceRange.aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
          ivci.components.r = zink_component_mapping(clamp_zs_swizzle(sampler_view->base.swizzle_r));
@@ -3254,9 +3270,19 @@ find_rp_state(struct zink_context *ctx)
 }
 
 unsigned
+zink_fb_color_attachment_count(const struct zink_context *ctx)
+{
+   struct zink_resource *res = zink_resource(ctx->fb_state.cbufs[0].texture);
+   bool is_nv12 = ctx->fb_state.nr_cbufs && res && zink_is_multiplane_yuv(res->base.b.format);
+   assert(!is_nv12 || ctx->fb_state.nr_cbufs == 1);
+   return ctx->fb_state.nr_cbufs + is_nv12;
+}
+
+unsigned
 zink_update_rendering_info(struct zink_context *ctx)
 {
-   for (int i = 0; i < ctx->fb_state.nr_cbufs; i++) {
+   unsigned color_count = zink_fb_color_attachment_count(ctx);
+   for (int i = 0; i < color_count; i++) {
       ctx->gfx_pipeline_state.rendering_formats[i] = ctx->fb_formats[i];
    }
    ctx->gfx_pipeline_state.rendering_info.viewMask = ctx->fb_state.viewmask;
@@ -3297,7 +3323,7 @@ update_res_sampler_layouts(struct zink_context *ctx, struct zink_resource *res)
 }
 
 static bool
-prep_fb_attachment(struct zink_context *ctx, struct zink_resource *res, unsigned i)
+prep_fb_attachment(struct zink_context *ctx, struct zink_resource *res, unsigned i, bool is_zsbuf, unsigned nr_samples)
 {
    VkAccessFlags access;
    VkPipelineStageFlags pipeline;
@@ -3313,7 +3339,7 @@ prep_fb_attachment(struct zink_context *ctx, struct zink_resource *res, unsigned
    }
    VkImageLayout layout;
    /* depth attachment is stored as the last attachment, but bitfields always use PIPE_MAX_COLOR_BUFS */
-   int idx = i == ctx->fb_state.nr_cbufs ? PIPE_MAX_COLOR_BUFS : i;
+   int idx = is_zsbuf ? PIPE_MAX_COLOR_BUFS : i;
    bool bindless_loop = bindless_feedback_loop(ctx, res, idx);
    if (ctx->feedback_loops & BITFIELD_BIT(idx)) {
       /* reevaluate feedback loop in case layout change eliminates the loop */
@@ -3324,16 +3350,16 @@ prep_fb_attachment(struct zink_context *ctx, struct zink_resource *res, unsigned
       add_bindless_feedback_loop(ctx, res, idx);
    if (ctx->track_renderpasses) {
       layout = zink_tc_renderpass_info_parse(ctx, &ctx->dynamic_fb.tc_info, idx, &pipeline, &access);
-      assert(i < ctx->fb_state.nr_cbufs || layout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL || !zink_fb_clear_enabled(ctx, PIPE_MAX_COLOR_BUFS));
-      if (i == ctx->fb_state.nr_cbufs && zink_fb_clear_enabled(ctx, PIPE_MAX_COLOR_BUFS))
+      assert(!is_zsbuf || layout != VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL || !zink_fb_clear_enabled(ctx, PIPE_MAX_COLOR_BUFS));
+      if (is_zsbuf && zink_fb_clear_enabled(ctx, PIPE_MAX_COLOR_BUFS))
          assert(ctx->dynamic_fb.tc_info.zsbuf_clear || ctx->dynamic_fb.tc_info.zsbuf_clear_partial || ctx->dynamic_fb.tc_info.zsbuf_load);
    } else {
       struct zink_rt_attrib rt;
-      if (i < ctx->fb_state.nr_cbufs)
-         zink_init_color_attachment(ctx, i, &rt);
+      if (!is_zsbuf)
+         zink_init_color_attachment(ctx, i, res, nr_samples, &rt);
       else
          zink_init_zs_attachment(ctx, &rt);
-      layout = zink_render_pass_attachment_get_barrier_info(&rt, i < ctx->fb_state.nr_cbufs, &pipeline, &access);
+      layout = zink_render_pass_attachment_get_barrier_info(&rt, !is_zsbuf, &pipeline, &access);
       /* avoid unnecessary read-only layout change */
       if (layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL &&
             res->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL &&
@@ -3355,7 +3381,7 @@ prep_fb_attachment(struct zink_context *ctx, struct zink_resource *res, unsigned
       layout = VK_IMAGE_LAYOUT_GENERAL;
    /* some drivers don't care about zs layouts for attachments, so this saves some layout transition cycles */
    else if (layout != VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT &&
-            i >= ctx->fb_state.nr_cbufs && screen->driver_workarounds.general_depth_layout)
+            is_zsbuf && screen->driver_workarounds.general_depth_layout)
       layout = VK_IMAGE_LAYOUT_GENERAL;
    if (bindless_loop) {
       /* the resident handles can read the attachment from any gfx stage: cover that here instead of
@@ -3373,10 +3399,10 @@ prep_fb_attachment(struct zink_context *ctx, struct zink_resource *res, unsigned
       u_foreach_bit(a, access)
          screen->image_barrier(ctx, res, layout, BITFIELD_BIT(a), pipeline);
    }
-   if (!(res->aspect & VK_IMAGE_ASPECT_COLOR_BIT))
+   if (is_zsbuf)
       ctx->zsbuf_readonly = res->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
    zink_resource_disable_unordered(res, true);
-   if (!screen->driver_workarounds.general_layout && i == ctx->fb_state.nr_cbufs && res->sampler_bind_count[0])
+   if (!screen->driver_workarounds.general_layout && is_zsbuf && res->sampler_bind_count[0])
       update_res_sampler_layouts(ctx, res);
    zink_batch_resource_usage_set(ctx->bs, res, true, false);
    return true;
@@ -3409,6 +3435,8 @@ begin_rendering(struct zink_context *ctx, bool check_attachment_shadow)
          struct zink_resource *res = zink_resource(ctx->fb_state.cbufs[i].texture);
          if (!res)
             continue;
+         bool is_nv12 = zink_is_multiplane_yuv(res->base.b.format);
+         assert(!is_nv12 || ctx->fb_state.nr_cbufs == 1);
 
          if (!res->valid || very_legal_and_conformant_msaa_opt)
             ctx->dynamic_fb.attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
@@ -3428,6 +3456,12 @@ begin_rendering(struct zink_context *ctx, bool check_attachment_shadow)
                mesa_loge("zink: perf warning: MSAA attachment[COLOR%d] %s uses loadOp=LOAD (use CLEAR or discard)\n", i, util_format_name(res->base.b.format));
          }
          pformats[i] = ctx->fb_state.cbufs[i].format;
+         if (is_nv12) {
+            ctx->dynamic_fb.attachments[i + 1].loadOp = ctx->dynamic_fb.attachments[i].loadOp;
+            ctx->dynamic_fb.attachments[i + 1].storeOp = ctx->dynamic_fb.attachments[i].storeOp;
+            if (attachment_shadow_mask & BITFIELD_BIT(i))
+               attachment_shadow_mask |= BITFIELD_BIT(i + 1);
+         }
       }
 
       /* unset depth and stencil info: reset below */
@@ -3505,6 +3539,10 @@ begin_rendering(struct zink_context *ctx, bool check_attachment_shadow)
          /* we now know there's one clear that can be done here */
          memcpy(&ctx->dynamic_fb.attachments[i].clearValue, &clear->color, sizeof(float) * 4);
          ctx->dynamic_fb.attachments[i].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+         if (zink_is_multiplane_yuv(zink_resource(ctx->fb_state.cbufs[i].texture)->base.b.format)) {
+            memcpy(&ctx->dynamic_fb.attachments[i + 1].clearValue, &clear->color, sizeof(float) * 4);
+            ctx->dynamic_fb.attachments[i + 1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+         }
       }
       if (ctx->fb_state.zsbuf.texture && zink_fb_clear_enabled(ctx, PIPE_MAX_COLOR_BUFS)) {
          struct zink_framebuffer_clear *fb_clear = &ctx->fb_clears[PIPE_MAX_COLOR_BUFS];
@@ -3601,7 +3639,7 @@ begin_rendering(struct zink_context *ctx, bool check_attachment_shadow)
             res->unflushed_transient = true;
          }
          /* swapchain acquire can fail */
-         if (prep_fb_attachment(ctx, res, i)) {
+         if (prep_fb_attachment(ctx, res, i, false, ctx->fb_state.cbufs[i].nr_samples)) {
             struct pipe_surface templ = ctx->fb_state.cbufs[i];
             templ.texture = &res->base.b;
             /* swapchain acquire can change this surface */
@@ -3614,7 +3652,7 @@ begin_rendering(struct zink_context *ctx, bool check_attachment_shadow)
 
             iv = zink_create_transient_surface(ctx, &ctx->fb_state.cbufs[i], ctx->fb_state.cbufs[i].nr_samples)->image_view;
             struct zink_resource *transient_res = res->transient;
-            prep_fb_attachment(ctx, transient_res, i);
+            prep_fb_attachment(ctx, transient_res, i, false, ctx->fb_state.cbufs[i].nr_samples);
             ctx->dynamic_fb.attachments[i].imageLayout = transient_res->layout;
          } else {
             ctx->dynamic_fb.attachments[i].imageLayout = res->layout;
@@ -3635,6 +3673,27 @@ begin_rendering(struct zink_context *ctx, bool check_attachment_shadow)
          ctx->dynamic_fb.fbfetch_att[i].feedbackLoopEnable = VK_TRUE;
       else
          ctx->dynamic_fb.fbfetch_att[i].feedbackLoopEnable = VK_FALSE;
+
+      if (res && zink_is_multiplane_yuv(res->base.b.format)) {
+         struct zink_resource *uv_res = zink_resource(res->base.b.next);
+         VkImageView uv_iv = VK_NULL_HANDLE;
+         if (prep_fb_attachment(ctx, uv_res, i + 1, false, ctx->fb_state.cbufs[i].nr_samples)) {
+            struct pipe_surface uv_templ = ctx->fb_state.cbufs[i];
+            uv_templ.format = uv_res->base.b.format;
+            uv_templ.texture = &uv_res->base.b;
+            struct zink_surface *uv_surf = zink_create_fb_surface(&ctx->base, &uv_templ);
+            if (uv_surf)
+               uv_iv = uv_surf->image_view;
+         }
+         if (!uv_iv)
+            return 0;
+         ctx->dynamic_fb.attachments[i + 1].imageView = uv_iv;
+         ctx->dynamic_fb.attachments[i + 1].imageLayout = uv_res->layout;
+         ctx->dynamic_fb.attachments[i + 1].resolveMode = VK_RESOLVE_MODE_NONE;
+         ctx->dynamic_fb.attachments[i + 1].resolveImageView = VK_NULL_HANDLE;
+         ctx->dynamic_fb.attachments[i + 1].resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+         ctx->dynamic_fb.fbfetch_att[i + 1].feedbackLoopEnable = ctx->dynamic_fb.fbfetch_att[i].feedbackLoopEnable;
+      }
    }
    if (ctx->has_swapchain) {
       ASSERTED struct zink_resource *res = zink_resource(ctx->fb_state.cbufs[0].texture);
@@ -3655,7 +3714,7 @@ begin_rendering(struct zink_context *ctx, bool check_attachment_shadow)
    }
    if (ctx->fb_state.zsbuf.texture && zsbuf_used) {
       struct zink_resource *res = zink_resource(ctx->fb_state.zsbuf.texture);
-      prep_fb_attachment(ctx, res, ctx->fb_state.nr_cbufs);
+      prep_fb_attachment(ctx, res, ctx->fb_state.nr_cbufs, true, ctx->fb_state.zsbuf.nr_samples);
       VkImageView iv = zink_create_fb_surface(&ctx->base, &ctx->fb_state.zsbuf)->image_view;
       if (ctx->fb_state.zsbuf.nr_samples > 1 && !has_msrtss) {
          ctx->dynamic_fb.attachments[PIPE_MAX_COLOR_BUFS].resolveImageView = iv;
@@ -3665,7 +3724,7 @@ begin_rendering(struct zink_context *ctx, bool check_attachment_shadow)
 
          iv = zink_create_transient_surface(ctx, &ctx->fb_state.zsbuf, ctx->fb_state.zsbuf.nr_samples)->image_view;
          struct zink_resource *transient_res = res->transient;
-         prep_fb_attachment(ctx, transient_res, ctx->fb_state.nr_cbufs);
+         prep_fb_attachment(ctx, transient_res, ctx->fb_state.nr_cbufs, true, ctx->fb_state.zsbuf.nr_samples);
          ctx->dynamic_fb.attachments[PIPE_MAX_COLOR_BUFS].imageLayout = transient_res->layout;
       } else {
          ctx->dynamic_fb.attachments[PIPE_MAX_COLOR_BUFS].imageLayout = res->layout;
@@ -4544,9 +4603,16 @@ zink_set_framebuffer_state(struct pipe_context *pctx,
    zink_batch_no_rp_safe(ctx);
    for (int i = 0; i < ctx->fb_state.nr_cbufs; i++) {
       const struct pipe_surface *psurf = &ctx->fb_state.cbufs[i];
-      unbind_fb_surface(ctx, psurf, i, i >= state->nr_cbufs || !pipe_surface_equal(&ctx->fb_state.cbufs[i], &state->cbufs[i]));
+      bool changed = i >= state->nr_cbufs || !pipe_surface_equal(&ctx->fb_state.cbufs[i], &state->cbufs[i]);
+      unbind_fb_surface(ctx, psurf, i, changed);
       if (psurf && ctx->needs_present == zink_resource(psurf->texture))
          zink_resource_reference(&ctx->needs_present, NULL);
+      struct zink_resource *res = zink_resource(psurf->texture);
+      if (res && zink_is_multiplane_yuv(res->base.b.format)) {
+         struct pipe_surface uv_psurf = *psurf;
+         uv_psurf.texture = res->base.b.next;
+         unbind_fb_surface(ctx, &uv_psurf, i + 1, changed);
+      }
    }
    if (ctx->fb_state.zsbuf.texture) {
       const struct pipe_surface *psurf = &ctx->fb_state.zsbuf;
@@ -4571,6 +4637,7 @@ zink_set_framebuffer_state(struct pipe_context *pctx,
    ctx->rp_changed |= !!ctx->fb_state.zsbuf.texture != !!state->zsbuf.texture;
    if (ctx->tc && screen->driver_workarounds.track_renderpasses)
       ctx->rp_changed |= ctx->fb_state.resolve != state->resolve;
+   unsigned old_color_count = zink_fb_color_attachment_count(ctx);
    if (ctx->fb_state.nr_cbufs != state->nr_cbufs) {
       if (screen->have_full_ds3)
          zink_mark_atom_dirty(ctx, ZINK_ATOM_BLEND);
@@ -4589,12 +4656,18 @@ zink_set_framebuffer_state(struct pipe_context *pctx,
    ctx->dynamic_fb.info.renderArea.offset.y = 0;
    ctx->dynamic_fb.info.renderArea.extent.width = state->width;
    ctx->dynamic_fb.info.renderArea.extent.height = state->height;
-   ctx->dynamic_fb.info.colorAttachmentCount = ctx->fb_state.nr_cbufs;
+   unsigned color_count = zink_fb_color_attachment_count(ctx);
+   if (old_color_count != color_count && screen->have_full_ds3) {
+      zink_mark_atom_dirty(ctx, ZINK_ATOM_BLEND);
+      if (color_count)
+         ctx->ds3_states |= BITFIELD_BIT(ZINK_DS3_BLEND_ON) | BITFIELD_BIT(ZINK_DS3_BLEND_WRITE) | BITFIELD_BIT(ZINK_DS3_BLEND_EQ);
+   }
+   ctx->dynamic_fb.info.colorAttachmentCount = color_count;
    ctx->rp_changed |= ctx->dynamic_fb.info.layerCount != layers;
    ctx->dynamic_fb.info.layerCount = layers;
    ctx->rp_changed |= ctx->dynamic_fb.info.viewMask != state->viewmask;
    ctx->dynamic_fb.info.viewMask = state->viewmask;
-   ctx->gfx_pipeline_state.rendering_info.colorAttachmentCount = ctx->fb_state.nr_cbufs;
+   ctx->gfx_pipeline_state.rendering_info.colorAttachmentCount = color_count;
 
    ctx->void_clears = 0;
    ctx->has_swapchain = false;
@@ -4605,7 +4678,13 @@ zink_set_framebuffer_state(struct pipe_context *pctx,
       if (screen->driver_workarounds.no_float_linesmooth)
          fb_float_cbuf |= util_format_is_float(psurf->format);
       struct zink_resource *res = zink_resource(psurf->texture);
-      ctx->fb_formats[i] = zink_get_format(screen, ctx->fb_state.cbufs[i].format);
+      if (res && zink_is_multiplane_yuv(res->base.b.format)) {
+         struct zink_resource *uv_res = zink_resource(res->base.b.next);
+         ctx->fb_formats[i] = zink_get_format(screen, util_format_get_plane_format(res->base.b.format, 0));
+         ctx->fb_formats[i + 1] = zink_get_format(screen, uv_res->base.b.format);
+      } else {
+         ctx->fb_formats[i] = zink_get_format(screen, ctx->fb_state.cbufs[i].format);
+      }
       if (res) {
          ctx->has_swapchain |= zink_is_swapchain(res);
          if (framebuffer_surface_needs_mutable(psurf->texture, psurf)) {
@@ -4636,6 +4715,11 @@ zink_set_framebuffer_state(struct pipe_context *pctx,
          }
          res->fb_bind_count++;
          res->fb_binds |= BITFIELD_BIT(i);
+         if (zink_is_multiplane_yuv(res->base.b.format)) {
+            struct zink_resource *uv_res = zink_resource(res->base.b.next);
+            uv_res->fb_bind_count++;
+            uv_res->fb_binds |= BITFIELD_BIT(i + 1);
+         }
          if (util_format_has_alpha1(psurf->format)) {
             if (!res->valid && !zink_fb_clear_full_exists(ctx, i))
                ctx->void_clears |= (PIPE_CLEAR_COLOR0 << i);
@@ -6046,6 +6130,19 @@ zink_rebind_all_images(struct zink_context *ctx)
             changed |= ctx->dynamic_fb.attachments[i].resolveImageView != iv;
          } else {
             changed |= ctx->dynamic_fb.attachments[i].imageView != iv;
+         }
+         if (zink_is_multiplane_yuv(res->base.b.format)) {
+            struct zink_resource *uv_res = zink_resource(res->base.b.next);
+            struct pipe_surface uv_templ = ctx->fb_state.cbufs[i];
+            uv_templ.format = uv_res->base.b.format;
+            uv_templ.texture = &uv_res->base.b;
+            struct zink_surface *uv_surf = zink_create_fb_surface(&ctx->base, &uv_templ);
+            VkImageView uv_iv = uv_surf ? uv_surf->image_view : VK_NULL_HANDLE;
+            if (uv_res->transient) {
+               changed |= ctx->dynamic_fb.attachments[i + 1].resolveImageView != uv_iv;
+            } else {
+               changed |= ctx->dynamic_fb.attachments[i + 1].imageView != uv_iv;
+            }
          }
       }
       if (ctx->fb_state.zsbuf.texture) {

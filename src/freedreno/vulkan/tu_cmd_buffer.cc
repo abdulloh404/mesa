@@ -957,6 +957,149 @@ tu6_emit_mrt(struct tu_cmd_buffer *cmd,
 
       const struct tu_image_view *iview = cmd->state.attachments[a];
 
+      /* NV12 (2-plane 420) render target: zink splits the combined NV12 view
+       * into two per-plane attachments (Y at i, UV at i+1).  Detect this pair
+       * and emit the Y plane as MRT `remapped` and the UV plane as MRT
+       * `remapped + 1`, letting the HW auto-split the color write.
+       */
+      const struct tu_image_view *uv_iview = NULL;
+      if (i + 1 < subpass->color_count) {
+         uint32_t uv_a = subpass->color_attachments[i + 1].attachment;
+         if (uv_a != VK_ATTACHMENT_UNUSED)
+            uv_iview = cmd->state.attachments[uv_a];
+      }
+      bool is_nv12_rt = tu6_is_nv12_rt_pair(iview, uv_iview);
+
+      if (is_nv12_rt) {
+         const struct fdl_layout *y_layout = &iview->image->layout[0];
+         const struct fdl_layout *uv_layout = &uv_iview->image->layout[1];
+         unsigned level = iview->vk.base_mip_level;
+         unsigned layer = iview->vk.base_array_layer;
+
+         uint64_t y_base_iova = tu_image_plane_iova(iview->image, 0);
+         uint64_t uv_base_iova = tu_image_plane_iova(uv_iview->image, 1);
+
+         uint64_t y_addr = y_base_iova +
+            fdl_surface_offset(y_layout, level, layer);
+         uint64_t uv_addr = uv_base_iova +
+            fdl_surface_offset(uv_layout, level, layer);
+
+         uint32_t y_pitch = fdl_pitch(y_layout, level);
+         uint32_t uv_pitch = fdl_pitch(uv_layout, level);
+         uint32_t y_array_pitch = fdl_layer_stride(y_layout, level);
+         uint32_t uv_array_pitch = fdl_layer_stride(uv_layout, level);
+
+         /* UBWC NV12 (NV12_Q08C): both planes use the multiplanar HW format +
+          * TILE6_3 + real flag buffers; linear uses FMT6_NV12_4R + TILE6_LINEAR
+          * (HW auto-split). Mirrors freedreno GL's fd6_gmem.cc emit_mrt. */
+         bool y_ubwc = y_layout->ubwc;
+         bool uv_ubwc = uv_layout->ubwc;
+         enum a6xx_format nv12_format = y_ubwc ? FMT6_R8_G8B8_2PLANE_420_UNORM
+                                               : FMT6_NV12_4R;
+         enum a6xx_tile_mode nv12_tile_mode = y_ubwc ? TILE6_3 : TILE6_LINEAR;
+
+         uint64_t y_ubwc_addr = 0, uv_ubwc_addr = 0;
+         uint32_t y_ubwc_pitch = 0, uv_ubwc_pitch = 0;
+         uint32_t y_flag_array_pitch = 0, uv_flag_array_pitch = 0;
+         if (y_ubwc) {
+            y_ubwc_addr = y_base_iova +
+               fdl_ubwc_offset(y_layout, level, layer);
+            y_ubwc_pitch = fdl_ubwc_pitch(y_layout, level);
+         }
+         if (uv_ubwc) {
+            uv_ubwc_addr = uv_base_iova +
+               fdl_ubwc_offset(uv_layout, level, layer);
+            uv_ubwc_pitch = fdl_ubwc_pitch(uv_layout, level);
+            if (iview->image->disjoint) {
+               /* Separate-BO UBWC: Y and UV BASEs are unrelated addresses, so
+                * the Y->UV delta won't fit ARRAY_PITCH's 23-bit field. Use
+                * each plane's own layer stride; the HW reads MRT[i+1].BASE for
+                * the sibling plane (same scheme as linear separate-BO NV12). */
+               y_array_pitch = fdl_layer_stride(y_layout, level);
+               uv_array_pitch = fdl_layer_stride(uv_layout, level);
+               y_flag_array_pitch = y_layout->ubwc_layer_size;
+               uv_flag_array_pitch = uv_layout->ubwc_layer_size;
+            } else {
+               /* Single-BO UBWC: encode the UV plane location in ARRAY_PITCH so
+                * the HW walks Y then UV as two "layers" (mirrors GL fd6_gmem). */
+               y_array_pitch = uv_addr - y_addr;
+               uv_array_pitch = y_array_pitch;
+               y_flag_array_pitch = uv_ubwc_addr - y_ubwc_addr;
+               /* UV flag array pitch is the flag-buffer size only, not mixed
+                * with pixel data (matches fd6_gmem.cc's uv_flag_array_stride).
+                * Only consumed for array_layers > 1. */
+               uv_flag_array_pitch = uv_layout->ubwc_layer_size;
+            }
+         }
+
+         crb.add(RB_MRT_BUF_INFO(CHIP, remapped,
+            .color_format = nv12_format,
+            .color_tile_mode = nv12_tile_mode,
+            .color_swap = WZYX,
+            .losslesscompen = y_ubwc,
+         ));
+         crb.add(A6XX_RB_MRT_PITCH(remapped, y_pitch));
+         crb.add(A6XX_RB_MRT_ARRAY_PITCH(remapped, y_array_pitch));
+         crb.add(A6XX_RB_MRT_BASE(remapped, .qword = y_addr));
+         crb.add(A6XX_RB_MRT_BASE_GMEM(
+            remapped, tu_attachment_gmem_offset(
+                         cmd, &cmd->state.pass->attachments[a], 0)));
+         crb.add(A6XX_SP_PS_MRT_REG(remapped,
+            .color_format = nv12_format,
+         ));
+         crb.add(A6XX_RB_COLOR_FLAG_BUFFER_ADDR(remapped, .qword = y_ubwc_addr));
+         crb.add(A6XX_RB_COLOR_FLAG_BUFFER_PITCH(remapped,
+            .pitch = y_ubwc_pitch,
+            .array_pitch = y_flag_array_pitch >> 2,
+         ));
+
+         unsigned uv_remapped = remapped + 1;
+         assert(uv_remapped < MAX_RTS);
+         /* The UV plane steals MRT slot remapped+1. GL_EXT_YUV_target renders
+          * to a single color attachment, so nothing else claims this slot; a
+          * second attachment remapped here would overwrite the UV plane. */
+         assert(!(written & (1u << uv_remapped)));
+
+         crb.add(RB_MRT_BUF_INFO(CHIP, uv_remapped,
+            .color_format = nv12_format,
+            .color_tile_mode = nv12_tile_mode,
+            .color_swap = WZYX,
+            .losslesscompen = uv_ubwc,
+         ));
+         crb.add(A6XX_RB_MRT_PITCH(uv_remapped, uv_pitch));
+         crb.add(A6XX_RB_MRT_ARRAY_PITCH(uv_remapped, uv_array_pitch));
+         crb.add(A6XX_RB_MRT_BASE(uv_remapped, .qword = uv_addr));
+         crb.add(A6XX_RB_MRT_BASE_GMEM(
+            uv_remapped, tu_attachment_gmem_offset_uv(
+                            cmd, &cmd->state.pass->attachments[a], 0)));
+         crb.add(A6XX_SP_PS_MRT_REG(uv_remapped,
+            .color_format = (enum a6xx_format) 0,
+         ));
+         crb.add(A6XX_RB_COLOR_FLAG_BUFFER_ADDR(uv_remapped, .qword = uv_ubwc_addr));
+         crb.add(A6XX_RB_COLOR_FLAG_BUFFER_PITCH(uv_remapped,
+            .pitch = uv_ubwc_pitch,
+            .array_pitch = uv_flag_array_pitch >> 2,
+         ));
+
+         /* Enable component writes on the driver-inserted UV MRT; pipeline
+          * blend state only masks shader-declared MRTs, so without this the
+          * chroma plane is masked off (=> green output).
+          */
+         crb.add(A6XX_RB_MRT_CONTROL(uv_remapped, .component_enable = 0xf));
+         crb.add(A6XX_RB_MRT_BLEND_CONTROL(uv_remapped,));
+         if (CHIP >= A8XX) {
+            crb.add(SP_MRT_BLEND_CNTL_REG(CHIP, uv_remapped,
+                                          .component_write_mask = 0xf));
+         }
+
+         if (remapped == 0)
+            mrt0_format = nv12_format;
+
+         written |= (1u << remapped) | (1u << uv_remapped);
+         i++;
+         continue;
+      }
+
       crb.add(RB_MRT_BUF_INFO(CHIP, remapped,
                               .dword = iview->view.RB_MRT_BUF_INFO));
       crb.add(A6XX_RB_MRT_PITCH(remapped, iview->view.pitch));
@@ -1133,6 +1276,25 @@ tu6_emit_render_cntl<A6XX>(struct tu_cmd_buffer *cmd,
          const struct tu_image_view *iview = cmd->state.attachments[a];
          if (iview->view.ubwc_enabled)
             mrts_ubwc_enable |= 1 << remapped;
+
+         /* NV12 render target: zink splits the combined view into two
+          * per-plane attachments (Y at i, UV at i+1).  Detect the pair and
+          * flag both planes' UBWC bits from the per-plane layout.
+          */
+         const struct tu_image_view *uv_iview = NULL;
+         if (i + 1 < subpass->color_count) {
+            uint32_t uv_a = subpass->color_attachments[i + 1].attachment;
+            if (uv_a != VK_ATTACHMENT_UNUSED)
+               uv_iview = cmd->state.attachments[uv_a];
+         }
+         if (tu6_is_nv12_rt_pair(iview, uv_iview)) {
+            mrts_ubwc_enable &= ~(1u << remapped);
+            if (iview->image->layout[0].ubwc)
+               mrts_ubwc_enable |= 1u << remapped;
+            if (iview->image->layout[1].ubwc)
+               mrts_ubwc_enable |= 1u << (remapped + 1);
+            i++;
+         }
       }
 
       cntl |= A6XX_RB_RENDER_CNTL_FLAG_MRTS(mrts_ubwc_enable);
@@ -4076,6 +4238,7 @@ tu_allocate_transient_attachments(struct tu_cmd_buffer *cmd, bool sysmem)
       const struct tu_image_view *iview = cmd->state.attachments[i];
       if (iview && !(iview->image->vk.create_flags &
                      VK_IMAGE_CREATE_SPARSE_BINDING_BIT) &&
+          iview->image->mem &&
           !iview->image->mem->bo &&
           (sysmem || rp->attachments[i].load ||
            rp->attachments[i].load_stencil ||
@@ -7140,6 +7303,9 @@ tu7_emit_subpass_clear(struct tu_cmd_buffer *cmd, struct tu_resolve_group *resol
    for (uint32_t i = 0; i < cmd->state.pass->attachment_count; ++i) {
       struct tu_render_pass_attachment *att =
          &cmd->state.pass->attachments[i];
+      if (att->yuv_plane_role == TU_YUV_PLANE_Y ||
+          att->yuv_plane_role == TU_YUV_PLANE_UV)
+         continue;
       if (att->clear_mask && att->first_subpass_idx == subpass_idx) {
          if (!emitted_scissor && emit_blit_scissor) {
             tu6_emit_blit_scissor(cmd, cs, 0, false);

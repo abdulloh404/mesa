@@ -26,6 +26,8 @@
 
 #include "zink_types.h"
 
+#include "util/format/u_format.h"
+
 #define ZINK_MAP_TEMPORARY (PIPE_MAP_DRV_PRV << 0)
 #define ZINK_MAP_QBO (PIPE_MAP_DRV_PRV << 1)
 #define ZINK_BIND_DESCRIPTOR (1u << 27)
@@ -40,6 +42,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+static inline bool
+zink_is_multiplane_yuv(enum pipe_format format)
+{
+   return util_format_get_num_planes(format) == 2 && util_format_is_yuv(format);
+}
 
 void
 zink_resource_image_hic_transition(struct zink_screen *screen, struct zink_resource *res, VkImageLayout layout);

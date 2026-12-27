@@ -2864,15 +2864,30 @@ tu6_emit_fs_outputs(struct tu_cs *cs,
     */
    uint32_t fs_render_components = 0;
 
-   if (output_reg_count > 0)
-      tu_cs_emit_pkt4(cs, REG_A6XX_SP_PS_OUTPUT_REG(0), output_reg_count);
-   for (uint32_t i = 0; i < output_reg_count; i++) {
-      tu_cs_emit(cs, A6XX_SP_PS_OUTPUT_REG_REGID(fragdata_regid[i]) |
-                     (COND(fragdata_regid[i] & HALF_REG_ID,
+   /* NV12 per-plane rendering splits a single-output FS across two MRTs
+    * (Y + UV).  OUTPUT_REG lives in TU_DRAW_STATE_FS, which is baked at
+    * shader-object creation where no renderpass info is available, and there
+    * is no draw-time override path for context registers after the FS draw
+    * state.  Duplicate the first output into OUTPUT_REG[1] unconditionally;
+    * SP_PS_MRT_CNTL.mrt (set at blend/pipeline time) limits which MRTs the
+    * HW actually writes, so the extra slot is a no-op for non-NV12 draws.
+    */
+   unsigned emit_reg_count = output_reg_count;
+   if (output_reg_count == 1)
+      emit_reg_count = 2;
+
+   if (emit_reg_count > 0)
+      tu_cs_emit_pkt4(cs, REG_A6XX_SP_PS_OUTPUT_REG(0), emit_reg_count);
+   for (uint32_t i = 0; i < emit_reg_count; i++) {
+      uint32_t out_reg = (i < output_reg_count) ? fragdata_regid[i] :
+                                                   fragdata_regid[0];
+      tu_cs_emit(cs, A6XX_SP_PS_OUTPUT_REG_REGID(out_reg) |
+                     (COND(out_reg & HALF_REG_ID,
                            A6XX_SP_PS_OUTPUT_REG_HALF_PRECISION)));
 
-      if (VALIDREG(fragdata_regid[i]) ||
-                   (fragdata_aliased_components & (0xf << (i * 4)))) {
+      if (i < output_reg_count &&
+          (VALIDREG(fragdata_regid[i]) ||
+                   (fragdata_aliased_components & (0xf << (i * 4))))) {
          fs_render_components |= 0xf << (i * 4);
       }
    }

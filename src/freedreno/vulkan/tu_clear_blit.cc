@@ -2347,13 +2347,14 @@ event_blit_setup(struct tu_cs *cs,
                  uint32_t buffer_id,
                  const struct tu_render_pass_attachment *att,
                  enum a6xx_blit_event_type blit_event_type,
-                 uint32_t clear_mask)
+                 uint32_t clear_mask,
+                 uint32_t yuv_plane_id = 0)
 {
    tu_cs_emit_regs(
       cs, A6XX_RB_RESOLVE_GMEM_BUFFER_INFO(tu_msaa_samples(att->samples)));
 
    tu_cs_emit_pkt4(cs, REG_A6XX_RB_RESOLVE_CNTL_0, 1);
-   tu_cs_emit(cs, 0);
+   tu_cs_emit(cs, A6XX_RB_RESOLVE_CNTL_0(.yuv_plane_id = yuv_plane_id).value);
 
    tu_cs_emit_regs(
       cs,
@@ -2394,6 +2395,97 @@ event_blit_run(struct tu_cmd_buffer *cmd,
    }
 
    tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_RESOLVE);
+}
+
+template <chip CHIP>
+static uint32_t
+tu_resolve_group_include_buffer(struct tu_resolve_group *resolve_group,
+                                VkFormat format);
+
+/* Emit one BLIT event (load or store) for a single NV12 plane: Y (plane 0) or
+ * UV (plane 1).  Per-plane RB_RESOLVE_SYSTEM_BUFFER_* is built from the plane's
+ * fdl_layout, as tu6_emit_mrt() does.
+ */
+template <chip CHIP>
+static void
+event_blit_run_nv12(struct tu_cmd_buffer *cmd,
+                    struct tu_cs *cs,
+                    const struct tu_render_pass_attachment *att,
+                    const struct tu_image_view *iview,
+                    uint32_t layer,
+                    uint32_t plane)
+{
+   const struct fdl_layout *layout = &iview->image->layout[plane];
+   unsigned level = iview->vk.base_mip_level;
+   uint64_t base_iova = tu_image_plane_iova(iview->image, plane);
+   uint64_t addr = base_iova + fdl_surface_offset(layout, level,
+                                                  iview->vk.base_array_layer + layer);
+   uint32_t pitch = fdl_pitch(layout, level);
+   bool ubwc = layout->ubwc;
+
+   /* Keep in sync with tu6_emit_mrt()'s NV12 format selection. */
+   enum a6xx_format format = ubwc ? FMT6_R8_G8B8_2PLANE_420_UNORM : FMT6_NV12_4R;
+   enum a6xx_tile_mode tile_mode = ubwc ? TILE6_3 : TILE6_LINEAR;
+
+   tu_cs_emit_regs(cs, A6XX_RB_RESOLVE_SYSTEM_BUFFER_INFO(
+      .tile_mode = tile_mode,
+      .flags = ubwc,
+      .samples = tu_msaa_samples(att->samples),
+      .color_swap = WZYX,
+      .color_format = format,
+   ));
+   tu_cs_emit_regs(cs, A6XX_RB_RESOLVE_SYSTEM_BUFFER_BASE(.qword = addr));
+   tu_cs_emit_regs(cs, A6XX_RB_RESOLVE_SYSTEM_BUFFER_PITCH(pitch));
+
+   if (ubwc) {
+      uint64_t flag_addr = base_iova +
+         fdl_ubwc_offset(layout, level, iview->vk.base_array_layer + layer);
+      tu_cs_emit_regs(cs, A6XX_RB_RESOLVE_SYSTEM_FLAG_BUFFER_BASE(.qword = flag_addr));
+      tu_cs_emit_regs(cs, A6XX_RB_RESOLVE_SYSTEM_FLAG_BUFFER_PITCH(
+         .pitch = fdl_ubwc_pitch(layout, level),
+         .array_pitch = layout->ubwc_layer_size >> 2,
+      ));
+   }
+
+   uint32_t gmem_base = plane == 0 ?
+      tu_attachment_gmem_offset(cmd, att, layer) :
+      tu_attachment_gmem_offset_uv(cmd, att, layer);
+   tu_cs_emit_regs(cs, A6XX_RB_RESOLVE_GMEM_BUFFER_BASE(gmem_base));
+
+   tu_emit_event_write<CHIP>(cmd, cs, FD_CCU_RESOLVE);
+}
+
+/* Load or store both planes of an NV12 render target to/from GMEM.  Each plane
+ * is a separate BLIT event discriminated by RB_RESOLVE_CNTL_0.yuv_plane_id.
+ */
+template <chip CHIP>
+static void
+tu_emit_blit_nv12(struct tu_cmd_buffer *cmd,
+                  struct tu_cs *cs,
+                  struct tu_resolve_group *resolve_group,
+                  const struct tu_image_view *iview,
+                  const struct tu_render_pass_attachment *att,
+                  enum a6xx_blit_event_type blit_event_type,
+                  bool scissor_per_layer)
+{
+   assert(blit_event_type == BLIT_EVENT_STORE ||
+          blit_event_type == BLIT_EVENT_LOAD);
+
+   uint32_t buffer_id = tu_resolve_group_include_buffer<CHIP>(resolve_group,
+                                                              att->format);
+
+   for (uint32_t plane = 0; plane < 2; plane++) {
+      event_blit_setup(cs, buffer_id, att, blit_event_type, 0, plane);
+
+      for_each_layer(i, att->used_views, cmd->state.framebuffer->layers) {
+         if (scissor_per_layer)
+            tu6_emit_blit_scissor(cmd, cs, i, true);
+         event_blit_run_nv12<CHIP>(cmd, cs, att, iview, i, plane);
+      }
+   }
+
+   tu_flush_for_access<CHIP>(cmd->device, &cmd->state.cache, TU_ACCESS_BLIT_WRITE_GMEM,
+                             TU_ACCESS_NONE);
 }
 
 static void
@@ -2677,8 +2769,11 @@ tu_image_view_copy_blit(struct fdl6_view *iview,
    const struct fdl_layout *layout =
       &image->layout[tu6_plane_index(image->vk.format, aspect_mask)];
 
+   uint64_t base_iova =
+      tu_image_plane_iova(image, tu6_plane_index(image->vk.format, aspect_mask));
+
    const struct fdl_view_args args = {
-      .iova = image->iova,
+      .iova = base_iova,
       .base_miplevel = subres->mipLevel,
       .level_count = 1,
       .base_array_layer = subres->baseArrayLayer + layer,
@@ -4986,6 +5081,10 @@ tu_emit_clear_gmem_attachment(struct tu_cmd_buffer *cmd,
    const struct tu_render_pass_attachment *att =
       &cmd->state.pass->attachments[attachment];
 
+   if (att->yuv_plane_role == TU_YUV_PLANE_Y ||
+       att->yuv_plane_role == TU_YUV_PLANE_UV)
+      return;
+
    trace_start_gmem_clear(&cmd->rp_trace, cs, cmd, att->format, att->samples);
 
    tu_cs_emit_regs(cs,
@@ -5406,6 +5505,11 @@ tu_clear_sysmem_attachment(struct tu_cmd_buffer *cmd,
    if (!attachment->clear_mask)
       return;
 
+   if (attachment->yuv_plane_role == TU_YUV_PLANE_Y ||
+       attachment->yuv_plane_role == TU_YUV_PLANE_UV) {
+      return;
+   }
+
    if (attachment->format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
       if (attachment->clear_mask & VK_IMAGE_ASPECT_DEPTH_BIT) {
          clear_sysmem_attachment<CHIP>(cmd, cs, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -5478,6 +5582,11 @@ tu7_generic_clear_attachment(struct tu_cmd_buffer *cmd,
    const VkClearValue *value = &cmd->state.clear_values[a];
    const struct tu_image_view *iview = cmd->state.attachments[a];
    const struct tu_subpass *subpass = cmd->state.subpass;
+
+   /* NV12 render targets have no GMEM clear path; apps must fully overwrite. */
+   if (att->yuv_plane_role == TU_YUV_PLANE_Y ||
+       att->yuv_plane_role == TU_YUV_PLANE_UV)
+      return;
 
    trace_start_generic_clear(&cmd->rp_trace, cs, cmd, att->format,
                              tu_image_view_fdl_view(iview, false)->ubwc_enabled, att->samples);
@@ -5936,6 +6045,25 @@ tu_load_gmem_attachment(struct tu_cmd_buffer *cmd,
    if (!load_common && !load_stencil)
       return;
 
+   /* NV12 render target: load the Y and UV planes into their two GMEM regions
+    * via per-plane BLIT_EVENT_LOAD.
+    */
+   if (attachment->yuv_plane_role == TU_YUV_PLANE_Y) {
+      trace_start_gmem_load(&cmd->rp_trace, cs, cmd, attachment->format, force_load);
+      bool cond_exec = cond_exec_allowed && attachment->cond_load_allowed;
+      if (cond_exec)
+         tu_begin_load_store_cond_exec(cmd, cs, true);
+      tu_emit_blit_nv12<CHIP>(cmd, cs, resolve_group, iview, attachment,
+                              BLIT_EVENT_LOAD, per_layer_render_area);
+      if (cond_exec)
+         tu_end_load_store_cond_exec(cmd, cs, true);
+      trace_end_gmem_load(&cmd->rp_trace, cs);
+      return;
+   }
+
+   if (attachment->yuv_plane_role == TU_YUV_PLANE_UV)
+      return;
+
    trace_start_gmem_load(&cmd->rp_trace, cs, cmd, attachment->format, force_load);
 
    /* If attachment will be cleared by vkCmdClearAttachments - it is likely
@@ -6378,6 +6506,22 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
       clear_value = NULL;
 
    if (!dst->store && !dst->store_stencil)
+      return;
+
+   /* NV12 render target: store the Y and UV planes from their two GMEM regions
+    * via per-plane BLIT_EVENT_STORE.  Single-sample, non-resolve only.
+    */
+   if (dst->yuv_plane_role == TU_YUV_PLANE_Y) {
+      if (!resolve && dst->samples == 1) {
+         trace_start_gmem_store(&cmd->rp_trace, cs, cmd, dst->format, true, false);
+         tu_emit_blit_nv12<CHIP>(cmd, cs, resolve_group, dst_iview, src,
+                                 BLIT_EVENT_STORE, per_layer_render_area);
+         trace_end_gmem_store(&cmd->rp_trace, cs);
+      }
+      return;
+   }
+
+   if (dst->yuv_plane_role == TU_YUV_PLANE_UV)
       return;
 
    bool unaligned = tu_attachment_store_unaligned(cmd, a);

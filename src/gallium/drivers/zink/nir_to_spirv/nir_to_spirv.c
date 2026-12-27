@@ -1140,6 +1140,7 @@ type_to_dim(enum glsl_sampler_dim gdim, bool *is_ms)
    case GLSL_SAMPLER_DIM_BUF:
       return SpvDimBuffer;
    case GLSL_SAMPLER_DIM_EXTERNAL:
+   case GLSL_SAMPLER_DIM_EXTERNAL_2D_Y2Y:
       return SpvDim2D; /* seems dodgy... */
    case GLSL_SAMPLER_DIM_MS:
       *is_ms = true;
@@ -4139,6 +4140,7 @@ tex_instr_is_lod_allowed(nir_tex_instr *tex)
            /* External images are interpreted as 2D in type_to_dim,
             * so LOD is allowed */
            tex->sampler_dim == GLSL_SAMPLER_DIM_EXTERNAL ||
+           tex->sampler_dim == GLSL_SAMPLER_DIM_EXTERNAL_2D_Y2Y ||
            /* RECT will always become 2D, so this is fine */
            tex->sampler_dim == GLSL_SAMPLER_DIM_RECT);
 }

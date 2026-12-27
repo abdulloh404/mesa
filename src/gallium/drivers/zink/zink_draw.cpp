@@ -504,12 +504,34 @@ emit_dynamic_atoms(struct zink_context *ctx, uint32_t atoms, unsigned num_viewpo
             if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_BLEND_A21))
                VKCTX(CmdSetAlphaToOneEnableEXT)(bs->cmdbuf, ctx->gfx_pipeline_state.blend_state->alpha_to_one);
             if (ctx->fb_state.nr_cbufs) {
-               if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_BLEND_ON))
-                  VKCTX(CmdSetColorBlendEnableEXT)(bs->cmdbuf, 0, ctx->fb_state.nr_cbufs, ctx->gfx_pipeline_state.blend_state->ds3.enables);
-               if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_BLEND_WRITE))
-                  VKCTX(CmdSetColorWriteMaskEXT)(bs->cmdbuf, 0, ctx->fb_state.nr_cbufs, ctx->gfx_pipeline_state.blend_state->ds3.wrmask);
-               if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_BLEND_EQ))
-                  VKCTX(CmdSetColorBlendEquationEXT)(bs->cmdbuf, 0, ctx->fb_state.nr_cbufs, ctx->gfx_pipeline_state.blend_state->ds3.eq);
+               unsigned color_count = zink_fb_color_attachment_count(ctx);
+               if (color_count == ctx->fb_state.nr_cbufs) {
+                  if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_BLEND_ON))
+                     VKCTX(CmdSetColorBlendEnableEXT)(bs->cmdbuf, 0, color_count, ctx->gfx_pipeline_state.blend_state->ds3.enables);
+                  if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_BLEND_WRITE))
+                     VKCTX(CmdSetColorWriteMaskEXT)(bs->cmdbuf, 0, color_count, ctx->gfx_pipeline_state.blend_state->ds3.wrmask);
+                  if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_BLEND_EQ))
+                     VKCTX(CmdSetColorBlendEquationEXT)(bs->cmdbuf, 0, color_count, ctx->gfx_pipeline_state.blend_state->ds3.eq);
+               } else {
+                  VkBool32 enables[PIPE_MAX_COLOR_BUFS + 1];
+                  VkColorComponentFlags wrmask[PIPE_MAX_COLOR_BUFS + 1];
+                  VkColorBlendEquationEXT eq[PIPE_MAX_COLOR_BUFS + 1];
+                  memcpy(enables, ctx->gfx_pipeline_state.blend_state->ds3.enables, sizeof(VkBool32) * ctx->fb_state.nr_cbufs);
+                  memcpy(wrmask, ctx->gfx_pipeline_state.blend_state->ds3.wrmask, sizeof(VkColorComponentFlags) * ctx->fb_state.nr_cbufs);
+                  memcpy(eq, ctx->gfx_pipeline_state.blend_state->ds3.eq, sizeof(VkColorBlendEquationEXT) * ctx->fb_state.nr_cbufs);
+                  for (unsigned i = ctx->fb_state.nr_cbufs; i < color_count; i++) {
+                     enables[i] = VK_FALSE;
+                     wrmask[i] = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                                 VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+                     memset(&eq[i], 0, sizeof(VkColorBlendEquationEXT));
+                  }
+                  if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_BLEND_ON))
+                     VKCTX(CmdSetColorBlendEnableEXT)(bs->cmdbuf, 0, color_count, enables);
+                  if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_BLEND_WRITE))
+                     VKCTX(CmdSetColorWriteMaskEXT)(bs->cmdbuf, 0, color_count, wrmask);
+                  if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_BLEND_EQ))
+                     VKCTX(CmdSetColorBlendEquationEXT)(bs->cmdbuf, 0, color_count, eq);
+               }
             }
             if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_BLEND_LOGIC_ON))
                VKCTX(CmdSetLogicOpEnableEXT)(bs->cmdbuf, ctx->gfx_pipeline_state.blend_state->logicop_enable);

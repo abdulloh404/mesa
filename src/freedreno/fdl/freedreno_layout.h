@@ -357,6 +357,16 @@ fdl6_is_r8g8_layout(const struct fdl_layout *layout)
           !layout->is_mutable;
 }
 
+/* The UV plane (plane 1, R8G8) of a 2-plane NV12 image. nr_samples==1
+ * excludes D32_SFLOAT_S8_UINT's stencil plane under 2x MSAA (also
+ * plane==1, cpp==2).
+ */
+static inline bool
+fdl6_is_yuv_uv_plane(const struct fdl_layout *layout)
+{
+   return layout->plane == 1 && layout->cpp == 2 && layout->nr_samples == 1;
+}
+
 enum fdl_view_type {
    FDL_VIEW_TYPE_1D = 0,
    FDL_VIEW_TYPE_2D = 1,
@@ -372,6 +382,8 @@ enum fdl_chroma_location {
 
 struct fdl_view_args {
    uint64_t iova;
+   uint64_t plane_iova[3];
+   bool is_disjoint;
    uint32_t base_miplevel;
    uint32_t level_count;
    uint32_t base_array_layer;

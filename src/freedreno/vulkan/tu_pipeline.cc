@@ -27,6 +27,7 @@
 #include "tu_cs.h"
 #include "tu_device.h"
 #include "tu_formats.h"
+#include "tu_image.h"
 #include "tu_knl.h"
 #include "tu_lrz.h"
 #include "tu_pass.h"
@@ -3372,7 +3373,17 @@ tu6_blend_size(struct tu_device *dev,
 {
    unsigned num_rts = alpha_to_coverage_enable ?
       MAX2(cb->attachment_count, 1) : cb->attachment_count;
-   return 8 + 5 * num_rts;
+   unsigned extra = 0;
+   for (unsigned i = 0; i < num_rts; i++) {
+      if (cal->color_map[i] != MESA_VK_ATTACHMENT_UNUSED &&
+          rp->color_attachment_formats[i] == VK_FORMAT_R8_UNORM &&
+          i + 1 < MESA_VK_MAX_COLOR_ATTACHMENTS &&
+          rp->color_attachment_formats[i + 1] == VK_FORMAT_R8G8_UNORM) {
+         extra = 10;
+         break;
+      }
+   }
+   return 8 + 5 * num_rts + extra;
 }
 
 template <chip CHIP>
@@ -3498,6 +3509,34 @@ tu6_emit_blend(struct tu_cs *cs,
          }
       }
    }
+
+   /* GL_EXT_YUV_target NV12 render: tu6_emit_mrt adds a UV-plane MRT at
+    * (remapped + 1). Enable component writes on it and widen OUTPUT_MASK so
+    * the HW writes the driver-inserted UV MRT (the OUTPUT_REG duplication
+    * itself is done in tu6_emit_mrt).
+    */
+   for (unsigned i = 0; i < num_rts; i++) {
+      if (cal->color_map[i] == MESA_VK_ATTACHMENT_UNUSED)
+         continue;
+      if (rp->color_attachment_formats[i] == VK_FORMAT_R8_UNORM &&
+          i + 1 < MESA_VK_MAX_COLOR_ATTACHMENTS &&
+          rp->color_attachment_formats[i + 1] == VK_FORMAT_R8G8_UNORM) {
+         unsigned remapped_idx = cal->color_map[i];
+         unsigned uv_idx = remapped_idx + 1;
+         tu_cs_emit_regs(cs,
+                         A6XX_RB_MRT_CONTROL(uv_idx, .component_enable = 0xf),
+                         A6XX_RB_MRT_BLEND_CONTROL(uv_idx,));
+         if (CHIP >= A8XX) {
+            tu_cs_emit_regs(cs, SP_MRT_BLEND_CNTL_REG(CHIP, uv_idx,
+               .component_write_mask = 0xf));
+         }
+         tu_cs_emit_regs(cs, A6XX_SP_PS_OUTPUT_MASK(.dword = 0xff));
+         tu_cs_emit_regs(cs, A6XX_RB_PS_OUTPUT_MASK(.dword = 0xff));
+         num_remapped_rts = remapped_idx + 1;
+         break;
+      }
+   }
+
    tu_cs_emit_regs(cs, A6XX_SP_PS_MRT_CNTL(.mrt = num_remapped_rts));
    tu_cs_emit_regs(cs, A6XX_RB_PS_MRT_CNTL(.mrt = num_remapped_rts));
 }
