@@ -1360,8 +1360,8 @@ print_intrinsic_instr(nir_intrinsic_instr *instr, print_state *state)
       if (idx == NIR_INTRINSIC_ARG_NUM_LSB_ZERO &&
           nir_intrinsic_arg_num_lsb_zero(instr) == 0)
          continue;
-      if (idx == NIR_INTRINSIC_ARG_UPPER_BOUND_U32_AMD &&
-          nir_intrinsic_arg_upper_bound_u32_amd(instr) == 0)
+      if (idx == NIR_INTRINSIC_ARG_UPPER_BOUND_U32 &&
+          nir_intrinsic_arg_upper_bound_u32(instr) == 0)
          continue;
 
       if (num_printed_indices++ == 0)

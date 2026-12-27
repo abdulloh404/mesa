@@ -278,7 +278,7 @@ index("uint8_t", "offset1")
 index("bool", "st64")
 
 # When set, range analysis will use it for nir_unsigned_upper_bound
-index("unsigned", "arg_upper_bound_u32_amd")
+index("unsigned", "arg_upper_bound_u32")
 
 # When set, range analysis will use it for nir_def_num_lsb_zero
 index("unsigned", "arg_num_lsb_zero")
@@ -2336,25 +2336,25 @@ intrinsic("load_force_vrs_rates_amd", dest_comp=1, bit_sizes=[32], flags=[CAN_EL
 # Loads a TTMP SGPR that is guaranteed to be workgroup uniform
 # but may differ accross workgroups of the same dispatch.
 intrinsic("load_ttmp_register_amd", dest_comp=1, bit_sizes=[32],
-          indices=[BASE, ARG_UPPER_BOUND_U32_AMD, ARG_NUM_LSB_ZERO],
+          indices=[BASE, ARG_UPPER_BOUND_U32, ARG_NUM_LSB_ZERO],
           flags=[CAN_ELIMINATE, CAN_REORDER])
 # Loads a TTMP SGPR that is guaranteed to be subgroup uniform but
 # not workgroup uniform
 intrinsic("load_ttmp_register_wg_div_amd", dest_comp=1, bit_sizes=[32],
-          indices=[BASE, ARG_UPPER_BOUND_U32_AMD, ARG_NUM_LSB_ZERO],
+          indices=[BASE, ARG_UPPER_BOUND_U32, ARG_NUM_LSB_ZERO],
           flags=[CAN_ELIMINATE, CAN_REORDER])
 # Loads a SGPR arg that is guaranteed to be workgroup uniform
 # but may differ accross workgroups of the same dispatch.
 intrinsic("load_scalar_arg_amd", dest_comp=0, bit_sizes=[32],
-          indices=[BASE, ARG_UPPER_BOUND_U32_AMD, ARG_NUM_LSB_ZERO],
+          indices=[BASE, ARG_UPPER_BOUND_U32, ARG_NUM_LSB_ZERO],
           flags=[CAN_ELIMINATE, CAN_REORDER])
 # Loads a SGPR arg that is guaranteed to be subgroup uniform but
 # not workgroup uniform
 intrinsic("load_scalar_arg_wg_div_amd", dest_comp=0, bit_sizes=[32],
-          indices=[BASE, ARG_UPPER_BOUND_U32_AMD, ARG_NUM_LSB_ZERO],
+          indices=[BASE, ARG_UPPER_BOUND_U32, ARG_NUM_LSB_ZERO],
           flags=[CAN_ELIMINATE, CAN_REORDER])
 intrinsic("load_vector_arg_amd", dest_comp=0, bit_sizes=[32],
-          indices=[BASE, ARG_UPPER_BOUND_U32_AMD, ARG_NUM_LSB_ZERO],
+          indices=[BASE, ARG_UPPER_BOUND_U32, ARG_NUM_LSB_ZERO],
           flags=[CAN_ELIMINATE, CAN_REORDER])
 store("scalar_arg_amd", [], [BASE])
 store("vector_arg_amd", [], [BASE])
@@ -3161,7 +3161,7 @@ intrinsic("ldcx_nv", dest_comp=0, src_comp=[1, 1],
           indices=[BASE, ACCESS, ALIGN_MUL, ALIGN_OFFSET],
           flags=[CAN_ELIMINATE, CAN_REORDER])
 intrinsic("load_sysval_nv", dest_comp=1, src_comp=[], bit_sizes=[32, 64],
-          indices=[ACCESS, BASE, DIVERGENT], flags=[CAN_ELIMINATE])
+          indices=[ACCESS, BASE, DIVERGENT, ARG_UPPER_BOUND_U32], flags=[CAN_ELIMINATE])
 # src[] = { offset }.
 # FLAGS is struct nak_nir_isbe_flags
 intrinsic("isberd_nv", dest_comp=1, src_comp=[1], bit_sizes=[8, 16, 32],

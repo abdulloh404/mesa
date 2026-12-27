@@ -1895,16 +1895,6 @@ get_intrinsic_uub(struct analysis_state *state, struct scalar_query q, uint32_t 
       *result = desc->channel[q.scalar.comp].pure_integer ? chan_max : fui(chan_max);
       break;
    }
-   case nir_intrinsic_load_ttmp_register_amd:
-   case nir_intrinsic_load_ttmp_register_wg_div_amd:
-   case nir_intrinsic_load_scalar_arg_amd:
-   case nir_intrinsic_load_scalar_arg_wg_div_amd:
-   case nir_intrinsic_load_vector_arg_amd: {
-      uint32_t upper_bound = nir_intrinsic_arg_upper_bound_u32_amd(intrin);
-      if (upper_bound)
-         *result = upper_bound;
-      break;
-   }
 
    case nir_intrinsic_image_samples:
       if (state->shader->options->max_samples > 0)
@@ -1912,6 +1902,11 @@ get_intrinsic_uub(struct analysis_state *state, struct scalar_query q, uint32_t 
       break;
 
    default:
+      if (nir_intrinsic_has_arg_upper_bound_u32(intrin)) {
+         uint32_t upper_bound = nir_intrinsic_arg_upper_bound_u32(intrin);
+         if (upper_bound)
+            *result = upper_bound;
+      }
       break;
    }
 }

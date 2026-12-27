@@ -158,7 +158,7 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
                unsigned ttmp7_upper_bound = s->args->workgroup_ids[2].used ? 0 : 0xffff;
                nir_def *ttmp7 =
                   nir_load_ttmp_register_amd(b, .base = 7,
-                                             .arg_upper_bound_u32_amd = ttmp7_upper_bound);
+                                             .arg_upper_bound_u32 = ttmp7_upper_bound);
 
                if (s->args->workgroup_ids[1].used) {
                   if (s->args->workgroup_ids[2].used)
@@ -447,8 +447,8 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
                 * to optimize some multiplications (in address calculations) so that
                 * constant additions can be added to the const offset in memory load instructions.
                 */
-               nir_intrinsic_set_arg_upper_bound_u32_amd(nir_def_as_intrinsic(replacement),
-                                                         2048 / b->shader->info.tess.tcs_vertices_out);
+               nir_intrinsic_set_arg_upper_bound_u32(nir_def_as_intrinsic(replacement),
+                                                     2048 / b->shader->info.tess.tcs_vertices_out);
             }
          }
       } else {
