@@ -94,8 +94,8 @@ struct phi_web_node {
    /* Parent index, or circular for root */
    uint32_t parent;
 
-   /* If root, assigned register, or ~0 if no register assigned. */
-   uint16_t reg;
+   /* If root, assigned register, or NO_REG if no register assigned. */
+   jay_reg reg;
 
    /* Rank, at most log2(n) so need ~5-bits */
    uint16_t rank;
@@ -103,7 +103,7 @@ struct phi_web_node {
    /* If root, affinity for the whole web */
    struct affinity affinity;
 };
-static_assert(sizeof(struct phi_web_node) == 28, "packed");
+static_assert(sizeof(struct phi_web_node) == 32, "packed");
 
 static unsigned
 phi_web_find(struct phi_web_node *web, unsigned x)
@@ -134,27 +134,30 @@ phi_web_union(struct phi_web_node *web, unsigned x, unsigned y)
    }
 }
 
-#define NO_REG 0xFFFF
+#define NO_REG 0xFFFFFFFF
+#define REG_FILE_OFFSET 29
 
 static inline jay_reg
-make_reg(enum jay_file file, uint16_t reg)
+make_reg(enum jay_file file, uint32_t reg)
 {
-   return (((uint16_t) file) << 13) | reg;
+   static_assert(JAY_REG_BITS < REG_FILE_OFFSET);
+   assert(reg < (1 << JAY_REG_BITS));
+   return (((uint32_t) file) << REG_FILE_OFFSET) | reg;
 }
 
 static inline unsigned
 r_reg(jay_reg r)
 {
    assert(r != NO_REG);
-   return r & BITFIELD_MASK(13);
+   return r & BITFIELD_MASK(JAY_REG_BITS);
 }
 
 static inline enum jay_file
 r_file(jay_reg r)
 {
    assert(r != NO_REG);
-   assert((r >> 13) < JAY_NUM_RA_FILES);
-   return r >> 13;
+   assert((r >> REG_FILE_OFFSET) < JAY_NUM_RA_FILES);
+   return r >> REG_FILE_OFFSET;
 }
 
 static jay_def
@@ -1737,7 +1740,7 @@ jay_register_allocate_function(jay_function *f)
    }
 }
 
-void
+bool
 jay_register_allocate(jay_shader *s)
 {
    s->num_regs[ACCUM] = 8 / jay_grf_per_gpr(s);
@@ -1758,7 +1761,28 @@ jay_register_allocate(jay_shader *s)
    /* Lower to 16-bit just before RA. This could be improved in the future. */
    jay_lower_to_16b(s);
 
+   /* Bail before RA if post-schedule MEM demand already exceeds the per-thread
+    * scratch limit.
+    */
+   uint64_t max_scratch = s->devinfo->max_scratch_size_per_thread;
+   uint64_t max_spill = (uint64_t) s->dispatch_width * s->num_regs[MEM] * 2;
+   if (max_spill > 0 && s->info.total_scratch + max_spill > max_scratch) {
+      uint64_t min_scratch = s->info.total_scratch;
+      jay_foreach_function(s, f) {
+         /* jay_lower_to_16b() already recomputed liveness and last-use. */
+         jay_calculate_register_demands(f);
+         min_scratch += (uint64_t) s->dispatch_width * f->demand[MEM] * 4;
+      }
+
+      if (min_scratch > max_scratch) {
+         s->info.total_scratch = MIN2(min_scratch, UINT32_MAX);
+         return false;
+      }
+   }
+
    jay_foreach_function(s, f) {
       jay_register_allocate_function(f);
    }
+
+   return true;
 }
