@@ -76,8 +76,10 @@ nv30_context_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence,
    struct nv30_context *nv30 = nv30_context(pipe);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
-   /* before taking the fence, which has to cover the copies */
-   nv30_shadow_flush(nv30);
+   /* Other contexts may use the real surfaces after this, and render to them.
+    * Do this before taking the fence, which has to cover the copies.
+    */
+   nv30_shadow_flush(nv30, true);
 
    if (fence)
       nouveau_fence_ref(nv30->base.fence,

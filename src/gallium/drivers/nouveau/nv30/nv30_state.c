@@ -391,12 +391,14 @@ nv30_set_framebuffer_state(struct pipe_context *pipe,
     struct pipe_framebuffer_state hw;
     bool zeta;
 
+    /* Copying with the blitter sets the old framebuffer again, so do it before
+     * picking the temporaries for the new one.
+     */
+    nv30_shadow_flush(nv30, false);
+
     nouveau_bufctx_reset(nv30->bufctx, BUFCTX_FB);
 
-    /* These may first copy the temporary color buffer and zeta of the old
-     * framebuffer back, so do it before the old framebuffer is invalidated
-     * below. The zeta has to match the color buffer the hardware renders to.
-     */
+    /* The zeta has to match the color buffer the hardware renders to. */
     hw = *fb;
     nv30_cshadow_update(nv30, fb, &hw.cbufs[0]);
     zeta = nv30_zshadow_update(nv30, &hw, &hw.zsbuf);

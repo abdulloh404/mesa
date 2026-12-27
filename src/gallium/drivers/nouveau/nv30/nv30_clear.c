@@ -140,7 +140,6 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
            !(buffers & PIPE_CLEAR_STENCIL)))
          all = false;
       nv30_zshadow_prepare(nv30, all);
-      zs = nv30->fb_zsbuf;
    }
 
    if ((buffers & PIPE_CLEAR_COLOR) && fb->nr_cbufs) {
@@ -151,6 +150,9 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
 
       nv30_cshadow_prepare(nv30, all);
    }
+
+   /* loading a temporary with the blitter replaces the surfaces */
+   zs = nv30->fb_zsbuf;
 
    if (!nv30_state_validate(nv30, NV30_NEW_FRAMEBUFFER, true))
       return;
