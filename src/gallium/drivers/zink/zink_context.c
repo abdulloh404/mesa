@@ -1595,12 +1595,13 @@ zink_set_vertex_buffers_internal(struct pipe_context *pctx,
          zink_mark_atom_dirty(ctx, ZINK_ATOM_VERTEX_INPUT);
       else if (!have_input_state && ctx->gfx_pipeline_state.vertex_buffers_enabled_mask != enabled_buffers)
          zink_mark_atom_dirty(ctx, ZINK_ATOM_VERTEX_INPUT);
-      ctx->gfx_pipeline_state.vertex_buffers_enabled_mask = enabled_buffers;
 #ifndef NDEBUG
       u_foreach_bit(b, enabled_buffers)
          assert(ctx->vertex_buffers[b].buffer.resource);
 #endif
    }
+   ctx->gfx_pipeline_state.vertex_buffers_enabled_mask = enabled_buffers;
+
    /* avoid potential overdraw conflicts */
    ctx->can_promote_depth_op = false;
    ctx->vertex_buffers_count = num_buffers;
