@@ -507,7 +507,7 @@ surface_from_external_memory(VADriverContextP ctx, vlVaSurface *surface,
 
    // Create a resource for each plane.
    memset(resources, 0, sizeof resources);
-   for (i = 0; i < memory_attribute->num_planes; i++) {
+   for (i = memory_attribute->num_planes - 1; i >= 0; i--) {
       unsigned num_planes = util_format_get_num_planes(templat->buffer_format);
 
       res_templ.format = resource_formats[i];
@@ -527,12 +527,17 @@ surface_from_external_memory(VADriverContextP ctx, vlVaSurface *surface,
 
       whandle.stride = memory_attribute->pitches[i];
       whandle.offset = memory_attribute->offsets[i];
+      whandle.plane = i;
       resources[i] = pscreen->resource_from_handle(pscreen, &res_templ, &whandle,
                                                    PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE);
       if (!resources[i]) {
          result = VA_STATUS_ERROR_ALLOCATION_FAILED;
          goto fail;
       }
+
+      res_templ.next = NULL;
+      if (i)
+         pipe_resource_reference(&res_templ.next, resources[i]);
    }
 
    surface->buffer = vl_video_buffer_create_ex2(drv->pipe, templat, resources);
@@ -543,6 +548,7 @@ surface_from_external_memory(VADriverContextP ctx, vlVaSurface *surface,
    return VA_STATUS_SUCCESS;
 
 fail:
+   pipe_resource_reference(&res_templ.next, NULL);
    for (i = 0; i < VL_NUM_COMPONENTS; i++)
       pipe_resource_reference(&resources[i], NULL);
    return result;

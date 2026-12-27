@@ -1295,8 +1295,12 @@ radv_image_create_layout(struct radv_device *device, struct radv_image_create_in
          image->planes[plane].surface.flags |= RADEON_SURF_DISABLE_DCC | RADEON_SURF_NO_FMASK | RADEON_SURF_NO_HTILE;
       }
 
-      if (plane > 0 &&
-          image->vk.usage & (VK_IMAGE_USAGE_2_VIDEO_DECODE_DST_BIT_KHR | VK_IMAGE_USAGE_2_VIDEO_ENCODE_SRC_BIT_KHR)) {
+      /* By convention we should use the same swizzle for opaque exports (dma-buf exports must share
+       * the same explicit modifier so it is handled outside of here). */
+      if (plane > 0 && pdev->info.gfx_level >= GFX9 &&
+          ((image->vk.external_handle_types & VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT) ||
+           image->vk.usage & (VK_IMAGE_USAGE_2_VIDEO_DECODE_DST_BIT_KHR |
+                              VK_IMAGE_USAGE_2_VIDEO_ENCODE_SRC_BIT_KHR))) {
          image->planes[plane].surface.flags |= RADEON_SURF_FORCE_SWIZZLE_MODE;
          image->planes[plane].surface.u.gfx9.swizzle_mode = image->planes[0].surface.u.gfx9.swizzle_mode;
       }

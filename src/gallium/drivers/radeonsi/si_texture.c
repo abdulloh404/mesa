@@ -1816,7 +1816,7 @@ static struct pipe_resource *si_texture_from_winsys_buffer(struct si_screen *ssc
                                                            const struct pipe_resource *templ,
                                                            struct pb_buffer_lean *buf, unsigned stride,
                                                            uint64_t offset, uint64_t modifier,
-                                                           unsigned usage, bool dedicated,
+                                                           unsigned handle_plane, unsigned usage, bool dedicated,
                                                            bool take_ownership)
 {
    struct radeon_surf surface = {};
@@ -1825,8 +1825,12 @@ static struct pipe_resource *si_texture_from_winsys_buffer(struct si_screen *ssc
    struct si_texture *tex;
    int r;
 
-   /* Ignore metadata for non-zero planes. */
-   if (offset != 0)
+   /* For multi-plane image imports, the convention is that the swizzle mode
+    * is shared for all planes. */
+   const bool inherit_swizzle = dedicated && offset != 0 && handle_plane > 0 &&
+                                modifier == DRM_FORMAT_MOD_INVALID &&
+                                sscreen->info.gfx_level >= GFX9;
+   if (offset != 0 && !inherit_swizzle)
       dedicated = false;
 
    if (dedicated) {
@@ -1846,6 +1850,12 @@ static struct pipe_resource *si_texture_from_winsys_buffer(struct si_screen *ssc
                    "AC_SURF_METADATA_FLAG_FAMILY_OVERRIDEN_BIT being set.");
          goto fail;
       }
+
+      /* In the case we only want the swizzle from the metadata, the tiling
+       * info is already applied by buffer_get_metadata, so we can drop the
+       * metadata now. */
+      if (inherit_swizzle)
+         metadata.size_metadata = 0;
    } else {
       /**
        * The bo metadata is unset for un-dedicated images. So we fall
@@ -1995,7 +2005,7 @@ static struct pipe_resource *si_texture_from_handle(struct pipe_screen *screen,
 
    struct pipe_resource *texture =
       si_texture_from_winsys_buffer(sscreen, templ, buf, whandle->stride, whandle->offset,
-                                    whandle->modifier, usage, true, true);
+                                    whandle->modifier, whandle->plane, usage, true, true);
 
    if (texture && whandle->plane == 0 && format_num_planes >= 2) {
       struct si_texture *tex = (struct si_texture *)texture;
@@ -2452,7 +2462,7 @@ static struct pipe_resource *si_resource_from_memobj(struct pipe_screen *screen,
    else
       res = si_texture_from_winsys_buffer(sscreen, templ, memobj->buf,
                                           memobj->stride,
-                                          offset, DRM_FORMAT_MOD_INVALID,
+                                          offset, DRM_FORMAT_MOD_INVALID, 0,
                                           PIPE_HANDLE_USAGE_FRAMEBUFFER_WRITE | PIPE_HANDLE_USAGE_SHADER_WRITE,
                                           memobj->b.dedicated, false);
 
