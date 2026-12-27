@@ -80,6 +80,8 @@ VkResult radv_video_get_encode_session_memory_requirements(struct radv_device *d
 void radv_video_patch_encode_session_parameters(struct radv_device *device, struct vk_video_session_parameters *params);
 void radv_video_get_uvd_dpb_image(struct radv_physical_device *pdev,
                                   const struct VkVideoProfileListInfoKHR *profile_list, struct radv_image *image);
+void radv_video_get_dec_dpb_extent(struct radv_physical_device *pdev, const VkVideoProfileListInfoKHR *profile_list,
+                                   VkFormat format, struct ac_surf_info *image_info);
 void radv_video_get_enc_dpb_image(struct radv_device *device, const struct VkVideoProfileListInfoKHR *profile_list,
                                   struct radv_image *image, struct radv_image_create_info *create_info);
 void radv_video_get_caps(struct radv_physical_device *pdev, VkVideoCodecOperationFlagBitsKHR op,

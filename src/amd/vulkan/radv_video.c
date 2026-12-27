@@ -185,6 +185,43 @@ create_intra_only_dpb(struct radv_device *dev, struct radv_physical_device *pdev
    return VK_SUCCESS;
 }
 
+static void
+to_ac_video_codec(VkVideoCodecOperationFlagBitsKHR bit,
+                  enum ac_video_codec *codec, bool *encode) {
+   switch (bit) {
+   case VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR:
+      *codec = AC_VIDEO_CODEC_AVC;
+      *encode = false;
+      break;
+   case VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR:
+      *codec = AC_VIDEO_CODEC_HEVC;
+      *encode = false;
+      break;
+   case VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR:
+      *codec = AC_VIDEO_CODEC_AV1;
+      *encode = false;
+      break;
+   case VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR:
+      *codec = AC_VIDEO_CODEC_VP9;
+      *encode = false;
+      break;
+   case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR:
+      *codec = AC_VIDEO_CODEC_AVC;
+      *encode = true;
+      break;
+   case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR:
+      *codec = AC_VIDEO_CODEC_HEVC;
+      *encode = true;
+      break;
+   case VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR:
+      *codec = AC_VIDEO_CODEC_AV1;
+      *encode = true;
+      break;
+   default:
+      UNREACHABLE("unsupported codec operation");
+   }
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL
 radv_CreateVideoSessionKHR(VkDevice _device, const VkVideoSessionCreateInfoKHR *pCreateInfo,
                            const VkAllocationCallbacks *pAllocator, VkVideoSessionKHR *pVideoSession)
@@ -207,38 +244,29 @@ radv_CreateVideoSessionKHR(VkDevice _device, const VkVideoSessionCreateInfoKHR *
    enum ac_video_codec codec;
    bool need_intra_only_dpb = vid->vk.max_dpb_slots == 0;
 
-   switch (vid->vk.op) {
-   case VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR:
-      codec = AC_VIDEO_CODEC_AVC;
-      break;
-   case VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR:
-      codec = AC_VIDEO_CODEC_HEVC;
-      break;
-   case VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR:
-      codec = AC_VIDEO_CODEC_AV1;
-      need_intra_only_dpb &= vid->vk.av1.film_grain_support;
-      break;
-   case VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR:
-      codec = AC_VIDEO_CODEC_VP9;
-      break;
-   case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR:
-      vid->encode = true;
-      vid->enc_standard = RENCODE_ENCODE_STANDARD_H264;
-      break;
-   case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR:
-      vid->encode = true;
-      vid->enc_standard = RENCODE_ENCODE_STANDARD_HEVC;
-      break;
-   case VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR:
-      vid->encode = true;
-      vid->enc_standard = RENCODE_ENCODE_STANDARD_AV1;
-      if (pdev->info.vcn_ip_version == VCN_4_0_2 || pdev->info.vcn_ip_version == VCN_4_0_5 ||
-          pdev->info.vcn_ip_version == VCN_4_0_6) {
-         vid->enc_wa_flags = 1;
+   to_ac_video_codec(vid->vk.op, &codec, &vid->encode);
+
+   if (vid->encode) {
+      switch (codec) {
+      case AC_VIDEO_CODEC_AVC:
+         vid->enc_standard = RENCODE_ENCODE_STANDARD_H264;
+         break;
+      case AC_VIDEO_CODEC_HEVC:
+         vid->enc_standard = RENCODE_ENCODE_STANDARD_HEVC;
+         break;
+      case AC_VIDEO_CODEC_AV1:
+         vid->enc_standard = RENCODE_ENCODE_STANDARD_AV1;
+         if (pdev->info.vcn_ip_version == VCN_4_0_2 || pdev->info.vcn_ip_version == VCN_4_0_5 ||
+             pdev->info.vcn_ip_version == VCN_4_0_6) {
+            vid->enc_wa_flags = 1;
+         }
+         break;
+      default:
+         UNREACHABLE("unsupported encode codec");
       }
-      break;
-   default:
-      return VK_ERROR_FEATURE_NOT_PRESENT;
+   } else {
+      if (codec == AC_VIDEO_CODEC_AV1)
+         need_intra_only_dpb &= vid->vk.av1.film_grain_support;
    }
 
    if (!vid->encode) {
@@ -534,31 +562,14 @@ void
 radv_video_get_caps(struct radv_physical_device *pdev, VkVideoCodecOperationFlagBitsKHR op,
                     struct ac_video_dec_codec_caps **dec, struct ac_video_enc_codec_caps **enc)
 {
-   switch (op) {
-   case VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR:
-      *dec = &pdev->info.video_caps.dec[AC_VIDEO_CODEC_AVC];
-      break;
-   case VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR:
-      *dec = &pdev->info.video_caps.dec[AC_VIDEO_CODEC_HEVC];
-      break;
-   case VK_VIDEO_CODEC_OPERATION_DECODE_AV1_BIT_KHR:
-      *dec = &pdev->info.video_caps.dec[AC_VIDEO_CODEC_AV1];
-      break;
-   case VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR:
-      *enc = &pdev->info.video_caps.enc[AC_VIDEO_CODEC_AVC];
-      break;
-   case VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR:
-      *enc = &pdev->info.video_caps.enc[AC_VIDEO_CODEC_HEVC];
-      break;
-   case VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR:
-      *dec = &pdev->info.video_caps.dec[AC_VIDEO_CODEC_VP9];
-      break;
-   case VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR:
-      *enc = &pdev->info.video_caps.enc[AC_VIDEO_CODEC_AV1];
-      break;
-   default:
-      UNREACHABLE("unsupported operation");
-   }
+   enum ac_video_codec codec;
+   bool is_enc;
+   to_ac_video_codec(op, &codec, &is_enc);
+
+   if (is_enc)
+      *enc = &pdev->info.video_caps.enc[codec];
+   else 
+      *dec = &pdev->info.video_caps.dec[codec];
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -2097,18 +2108,51 @@ radv_video_get_uvd_dpb_image(struct radv_physical_device *pdev, const struct VkV
       .max_bit_depth = is_10bit ? 10 : 8,
       .max_num_ref = image->vk.array_layers,
    };
+   bool is_enc;
 
-   for (uint32_t i = 0; i < profile_list->profileCount; i++) {
-      switch (profile_list->pProfiles[i].videoCodecOperation) {
-      case VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR:
-         param.codec = AC_VIDEO_CODEC_AVC;
-         break;
-      case VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR:
-         param.codec = AC_VIDEO_CODEC_HEVC;
-         break;
-      default:
-         UNREACHABLE("Invalid operation");
-      }
-      image->size = MAX2(image->size, ac_video_dec_dpb_size(&pdev->info, &param));
+   /* We expect only a single decode profile because the UVD asics don't support encode and the spec
+    * says profile list must contain only a single decode profile. */
+   assert(profile_list->profileCount == 1);
+   to_ac_video_codec(profile_list->pProfiles[0].videoCodecOperation, &param.codec, &is_enc);
+   assert(!is_enc && pdev->info.video_caps.dec[param.codec].supported);
+
+   image->size = MAX2(image->size, ac_video_dec_dpb_size(&pdev->info, &param));
+}
+
+void
+radv_video_get_dec_dpb_extent(struct radv_physical_device *pdev, const VkVideoProfileListInfoKHR *profile_list,
+                              VkFormat format, struct ac_surf_info *image_info)
+{
+   struct ac_video_dec_session_param param = {
+         .max_width = image_info->width,
+         .max_height = image_info->height,
+         .max_num_ref = image_info->array_size,
+   };
+
+   switch (format) {
+   case VK_FORMAT_G8_B8R8_2PLANE_420_UNORM:
+      param.sub_sample = AC_VIDEO_SUBSAMPLE_420;
+      param.max_bit_depth = 8;
+      break;
+   case VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16:
+      param.sub_sample = AC_VIDEO_SUBSAMPLE_420;
+      param.max_bit_depth = 10;
+      break;
+   case VK_FORMAT_G12X4_B12X4R12X4_2PLANE_420_UNORM_3PACK16:
+      param.sub_sample = AC_VIDEO_SUBSAMPLE_420;
+      param.max_bit_depth = 12;
+      break;
+   default:
+      UNREACHABLE("unsupported DPB format");
    }
+
+   for (unsigned i = 0; i < profile_list->profileCount; ++i) {
+      bool is_enc;
+      to_ac_video_codec(profile_list->pProfiles[i].videoCodecOperation, &param.codec, &is_enc);
+
+      if (!is_enc)
+         break;
+   }
+
+   ac_video_dec_dpb_extent(&pdev->info, &param, &image_info->width, &image_info->height);
 }

@@ -1258,6 +1258,9 @@ radv_image_create_layout(struct radv_device *device, struct radv_image_create_in
          return VK_SUCCESS;
       }
 
+      if (image->vk.usage & VK_IMAGE_USAGE_2_VIDEO_DECODE_DPB_BIT_KHR)
+         radv_video_get_dec_dpb_extent(pdev, profile_list, image->vk.format, &image_info);
+
       if (image->vk.usage & VK_IMAGE_USAGE_2_VIDEO_ENCODE_DPB_BIT_KHR) {
          assert(profile_list);
          radv_video_get_enc_dpb_image(device, profile_list, image, &create_info);
