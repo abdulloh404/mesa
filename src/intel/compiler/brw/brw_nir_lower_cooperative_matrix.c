@@ -340,6 +340,38 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intrin,
             nir_store_deref_with_access(b, memory_deref, src, 0x1, access);
          }
       }
+   } else if (!load && desc.use == GLSL_CMAT_USE_ACCUMULATOR &&
+              info->packing_factor == 2 && state->subgroup_size / cols >= 2) {
+      nir_def *odd = nir_iand_imm(b, invocation_div_cols, 1);
+      nir_def *keep = nir_bcsel(b, nir_i2b(b, odd), nir_imm_int(b, 0xffff0000),
+                                nir_imm_int(b, 0x0000ffff));
+      nir_def *partner = nir_ixor(b, invocation, nir_imm_int(b, cols));
+      nir_def *offset0 =
+         nir_iadd(b, nir_imul(b, nir_iadd(b, nir_imul_imm(b, invocation_mod_cols, 2), odd),
+                              stride),
+                  nir_iand_imm(b, invocation_div_cols, ~1u));
+
+      pointer = nir_build_deref_cast(b, &pointer->def, pointer->modes,
+                                     glsl_scalar_type(desc.element_type), 2);
+
+      for (unsigned i = 0; i < num_components; i++) {
+         nir_def *src = nir_channel(b, nir_load_deref(b, slice), i);
+         nir_def *swapped =
+            nir_urol(b, nir_shuffle(b, src, partner), nir_imm_int(b, 16));
+         nir_def *offset = nir_iadd(b, offset0, nir_imul_imm(b, i_step, i));
+
+         nir_deref_instr *memory_deref =
+            nir_build_deref_ptr_as_array(b, pointer,
+                                         nir_i2iN(b, offset, pointer->def.bit_size));
+         memory_deref =
+            nir_build_deref_cast_with_alignment(b, &memory_deref->def,
+                                                memory_deref->modes,
+                                                glsl_uint_type(), 0, 2, 0);
+
+         nir_store_deref_with_access(b, memory_deref,
+                                     nir_bitfield_select(b, keep, src, swapped),
+                                     0x1, access);
+      }
    } else {
       const struct glsl_type *element_type = glsl_scalar_type(desc.element_type);
       const unsigned element_bits = glsl_base_type_get_bit_size(desc.element_type);
