@@ -386,6 +386,7 @@ mesa_db_load(struct mesa_cache_db *db, bool reload)
     */
    if (!mesa_db_update_index(db)) {
       mesa_db_recreate_files(db);
+      mesa_db_hash_table_reset(db);
       db->index.offset = ftell(db->index.file);
 
       if (!mesa_db_update_index(db))
