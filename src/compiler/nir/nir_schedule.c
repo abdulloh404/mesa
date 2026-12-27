@@ -21,10 +21,10 @@
  * IN THE SOFTWARE.
  */
 
-#include "nir_schedule.h"
 #include "util/dag.h"
 #include "util/u_dynarray.h"
 #include "nir.h"
+#include "nir_schedule.h"
 
 /** @file
  *
@@ -56,6 +56,21 @@
 
 static bool debug;
 
+/* CSR scores the pressure change of one instruction. Following a partial
+ * path can create more live values before its inputs are fully consumed,
+ * so it does not guarantee that pressure will fall.
+ *
+ * Limit candidates to a window in the original instruction order. This
+ * gives CSR a bounded set of nearby instructions to work through while
+ * trying to free registers, instead of continually opening distant paths.
+ * Register-freeing CSR candidates remain unrestricted.
+ */
+#define list_for_each_entry_in_search(type, pos, head, member, limit) \
+   list_for_each_entry(type, pos, head, member)                      \
+      if ((pos)->original_index > (limit))                           \
+         continue;                                                   \
+      else
+
 /**
  * Represents a node in the DDG for a NIR instruction.
  */
@@ -63,6 +78,7 @@ typedef struct {
    struct dag_node dag; /* must be first for our u_dynarray_foreach */
    nir_instr *instr;
    bool partially_evaluated_path;
+   unsigned original_index;
 
    /* Approximate estimate of the delay between starting this instruction and
     * its results being available.
@@ -88,8 +104,8 @@ typedef struct {
 
    nir_shader *shader;
 
-   /* Mapping from nir_def * to a struct set of
-    * instructions remaining to be scheduled using the register.
+   /* Mapping from nir_def * to a struct set of instructions and ifs
+    * remaining to be scheduled using the register.
     */
    struct hash_table *remaining_uses;
 
@@ -109,8 +125,14 @@ typedef struct {
     */
    int pressure;
 
+   /* Largest original instruction index considered in the current search. */
+   unsigned search_limit;
+
    /* Options specified by the backend */
    const nir_schedule_options *options;
+
+   nir_schedule_stats *stats;
+
 } nir_schedule_scoreboard;
 
 /* When walking the instructions in reverse, we use this flag to swap
@@ -180,15 +202,23 @@ nir_schedule_reg_pressure(nir_def *reg)
 }
 
 static int
-nir_schedule_def_pressure(nir_def *def)
+nir_schedule_def_pressure(nir_schedule_scoreboard *scoreboard, nir_def *def)
 {
-   return def->num_components;
+   if (nir_load_reg_for_def(def))
+      return 0;
+
+   unsigned pressure = def->num_components;
+   if (scoreboard->options->const_pressure_cb)
+      pressure = scoreboard->options->const_pressure_cb(
+         def, pressure, scoreboard->options->const_pressure_cb_data);
+
+   return pressure;
 }
 
 static int
-nir_schedule_src_pressure(nir_src *src)
+nir_schedule_src_pressure(nir_schedule_scoreboard *scoreboard, nir_src *src)
 {
-   return nir_schedule_def_pressure(src->ssa);
+   return nir_schedule_def_pressure(scoreboard, src->ssa);
 }
 
 /**
@@ -482,7 +512,7 @@ nir_schedule_calculate_deps(nir_deps_state *state, nir_schedule_node *n)
       break;
 
    case nir_instr_type_phi:
-      UNREACHABLE("nir_schedule() should be called after lowering from SSA");
+      /* Phis are fixed at block entry, outside the scheduling DAG. */
       break;
 
    case nir_instr_type_intrinsic:
@@ -501,6 +531,9 @@ calculate_forward_deps(nir_schedule_scoreboard *scoreboard, nir_block *block)
    };
 
    nir_foreach_instr(instr, block) {
+      if (instr->type == nir_instr_type_phi)
+         continue;
+
       nir_schedule_node *node = nir_schedule_get_node(scoreboard->instr_map,
                                                       instr);
       nir_schedule_calculate_deps(&state, node);
@@ -519,6 +552,9 @@ calculate_reverse_deps(nir_schedule_scoreboard *scoreboard, nir_block *block)
    };
 
    nir_foreach_instr_reverse(instr, block) {
+      if (instr->type == nir_instr_type_phi)
+         continue;
+
       nir_schedule_node *node = nir_schedule_get_node(scoreboard->instr_map,
                                                       instr);
       nir_schedule_calculate_deps(&state, node);
@@ -532,6 +568,41 @@ typedef struct {
    int regs_freed;
 } nir_schedule_regs_freed_state;
 
+typedef struct {
+   nir_def *def;
+   nir_src *first;
+} nir_schedule_first_src_state;
+
+static bool
+nir_schedule_first_src_cb(nir_src *src, void *in_state)
+{
+   nir_schedule_first_src_state *state = in_state;
+
+   if (src->ssa == state->def) {
+      state->first = src;
+      return false;
+   }
+
+   return true;
+}
+
+/**
+ * Returns whether src is the first source of its instruction reading its
+ * value, so that an instruction reading the same value several times only
+ * accounts for it once.
+ */
+static bool
+nir_schedule_is_first_src_for_def(nir_src *src)
+{
+   nir_schedule_first_src_state state = {
+      .def = src->ssa,
+   };
+
+   nir_foreach_src(nir_src_use_instr(src), nir_schedule_first_src_cb, &state);
+
+   return state.first == src;
+}
+
 static bool
 nir_schedule_regs_freed_src_cb(nir_src *src, void *in_state)
 {
@@ -539,9 +610,12 @@ nir_schedule_regs_freed_src_cb(nir_src *src, void *in_state)
    nir_schedule_scoreboard *scoreboard = state->scoreboard;
    struct set *remaining_uses = nir_schedule_scoreboard_get_src(scoreboard, src);
 
+   if (!nir_schedule_is_first_src_for_def(src))
+      return true;
+
    if (remaining_uses->entries == 1 &&
        _mesa_set_search(remaining_uses, nir_src_use_instr(src))) {
-      state->regs_freed += nir_schedule_src_pressure(src);
+      state->regs_freed += nir_schedule_src_pressure(scoreboard, src);
    }
 
    return true;
@@ -551,8 +625,11 @@ static bool
 nir_schedule_regs_freed_def_cb(nir_def *def, void *in_state)
 {
    nir_schedule_regs_freed_state *state = in_state;
+   struct set *remaining_uses =
+      nir_schedule_scoreboard_get_reg(state->scoreboard, def);
 
-   state->regs_freed -= nir_schedule_def_pressure(def);
+   if (remaining_uses->entries > 1)
+      state->regs_freed -= nir_schedule_def_pressure(state->scoreboard, def);
 
    return true;
 }
@@ -646,12 +723,15 @@ nir_schedule_regs_freed(nir_schedule_scoreboard *scoreboard, nir_schedule_node *
 static nir_schedule_node *
 nir_schedule_choose_instruction_fallback(nir_schedule_scoreboard *scoreboard)
 {
+   if (scoreboard->stats)
+      scoreboard->stats->fallback_count++;
    nir_schedule_node *chosen = NULL;
 
    /* Find the leader in the ready (shouldn't-stall) set with the mininum
     * cost.
     */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (scoreboard->time < n->ready_time)
          continue;
 
@@ -669,7 +749,8 @@ nir_schedule_choose_instruction_fallback(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Otherwise, choose the leader with the minimum cost. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (!chosen || chosen->max_delay > n->max_delay)
          chosen = n;
    }
@@ -692,12 +773,15 @@ nir_schedule_choose_instruction_fallback(nir_schedule_scoreboard *scoreboard)
 static nir_schedule_node *
 nir_schedule_choose_instruction_csp(nir_schedule_scoreboard *scoreboard)
 {
+   if (scoreboard->stats)
+      scoreboard->stats->csp_count++;
    nir_schedule_node *chosen = NULL;
 
    /* Find the leader in the ready (shouldn't-stall) set with the maximum
     * cost.
     */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (scoreboard->time < n->ready_time)
          continue;
 
@@ -715,7 +799,8 @@ nir_schedule_choose_instruction_csp(nir_schedule_scoreboard *scoreboard)
    }
 
    /* Otherwise, choose the leader with the maximum cost. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
+   list_for_each_entry_in_search(nir_schedule_node, n, &scoreboard->dag->heads,
+                                 dag.link, scoreboard->search_limit) {
       if (!chosen || chosen->max_delay < n->max_delay)
          chosen = n;
    }
@@ -728,6 +813,55 @@ nir_schedule_choose_instruction_csp(nir_schedule_scoreboard *scoreboard)
    return chosen;
 }
 
+/* Classes of CSR candidates, in order of preference. */
+enum nir_schedule_csr_class {
+   /* Frees registers. */
+   NIR_SCHEDULE_CSR_FREES,
+
+   /* Continues consuming a value that some other instruction already started
+    * consuming, so that it can eventually be freed (see the partial path
+    * discussion at the top of the file).
+    */
+   NIR_SCHEDULE_CSR_PARTIAL,
+
+   /* Contra the paper, prefer a leader with no effect on used regs over one
+    * that increases pressure.  This may open up new opportunities, as
+    * otherwise a single-operand instr consuming a value will tend to block
+    * finding freeing that value.  This had a massive effect on reducing
+    * spilling on V3D.
+    */
+   NIR_SCHEDULE_CSR_NOOP,
+
+   /* Increases register pressure. */
+   NIR_SCHEDULE_CSR_GROWS,
+};
+
+typedef struct {
+   nir_schedule_node *n;
+   enum nir_schedule_csr_class cls;
+   int regs_freed;
+   bool ready;
+} nir_schedule_csr_candidate;
+
+/**
+ * Returns whether a is a better CSR candidate than b.
+ *
+ * Candidates are ranked by class first, and then by max_delay.  For
+ * candidates that free registers or increase pressure, those that can execute
+ * without stalls are preferred before looking at max_delay.
+ */
+static bool
+nir_schedule_csr_better(const nir_schedule_csr_candidate *a,
+                        const nir_schedule_csr_candidate *b)
+{
+   if (a->cls != b->cls)
+      return a->cls < b->cls;
+   if ((a->cls == NIR_SCHEDULE_CSR_FREES || a->cls == NIR_SCHEDULE_CSR_GROWS) &&
+       a->ready != b->ready)
+      return a->ready;
+   return a->n->max_delay > b->n->max_delay;
+}
+
 /**
  * Chooses an instruction to schedule using the Goodman/Hsu (1988) CSR (Code
  * Scheduling for Register pressure) heuristic.
@@ -735,117 +869,71 @@ nir_schedule_choose_instruction_csp(nir_schedule_scoreboard *scoreboard)
 static nir_schedule_node *
 nir_schedule_choose_instruction_csr(nir_schedule_scoreboard *scoreboard)
 {
-   nir_schedule_node *chosen = NULL;
+   if (scoreboard->stats)
+      scoreboard->stats->csr_count++;
+   nir_schedule_csr_candidate best = { .n = NULL };
 
-   /* Find a ready inst with regs freed and pick the one with max cost. */
    list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
-      if (n->ready_time > scoreboard->time)
+      nir_schedule_csr_candidate c = {
+         .n = n,
+         .regs_freed = nir_schedule_regs_freed(scoreboard, n),
+         .ready = n->ready_time <= scoreboard->time,
+      };
+
+      if (c.regs_freed <= 0 && n->original_index > scoreboard->search_limit)
          continue;
 
-      int regs_freed = nir_schedule_regs_freed(scoreboard, n);
+      if (c.regs_freed > 0)
+         c.cls = NIR_SCHEDULE_CSR_FREES;
+      else if (n->partially_evaluated_path)
+         c.cls = NIR_SCHEDULE_CSR_PARTIAL;
+      else if (c.regs_freed == 0)
+         c.cls = NIR_SCHEDULE_CSR_NOOP;
+      else
+         c.cls = NIR_SCHEDULE_CSR_GROWS;
 
-      if (regs_freed > 0 && (!chosen || chosen->max_delay < n->max_delay)) {
-         chosen = n;
+      if (!best.n || nir_schedule_csr_better(&c, &best))
+         best = c;
+   }
+
+   if (scoreboard->stats) {
+      switch (best.cls) {
+      case NIR_SCHEDULE_CSR_FREES:
+         if (best.ready)
+            scoreboard->stats->csr_strategy.ready_reg_freed++;
+         else
+            scoreboard->stats->csr_strategy.leader_reg_freed++;
+         break;
+      case NIR_SCHEDULE_CSR_PARTIAL:
+         scoreboard->stats->csr_strategy.partial_path++;
+         break;
+      case NIR_SCHEDULE_CSR_NOOP:
+         scoreboard->stats->csr_strategy.stall++;
+         break;
+      case NIR_SCHEDULE_CSR_GROWS:
+         if (best.ready)
+            scoreboard->stats->csr_strategy.anything_in_ready++;
+         else
+            scoreboard->stats->csr_strategy.anything_in_leader++;
+         break;
       }
-   }
-   if (chosen) {
-      if (debug) {
-         fprintf(stderr, "chose (freed+ready):    ");
-         nir_print_instr(chosen->instr, stderr);
-         fprintf(stderr, "\n");
-      }
-
-      return chosen;
-   }
-
-   /* Find a leader with regs freed and pick the one with max cost. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
-      int regs_freed = nir_schedule_regs_freed(scoreboard, n);
-
-      if (regs_freed > 0 && (!chosen || chosen->max_delay < n->max_delay)) {
-         chosen = n;
-      }
-   }
-   if (chosen) {
-      if (debug) {
-         fprintf(stderr, "chose (regs freed):     ");
-         nir_print_instr(chosen->instr, stderr);
-         fprintf(stderr, "\n");
-      }
-
-      return chosen;
-   }
-
-   /* Find a partially evaluated path and try to finish it off */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
-      if (n->partially_evaluated_path &&
-          (!chosen || chosen->max_delay < n->max_delay)) {
-         chosen = n;
-      }
-   }
-   if (chosen) {
-      if (debug) {
-         fprintf(stderr, "chose (partial path):   ");
-         nir_print_instr(chosen->instr, stderr);
-         fprintf(stderr, "\n");
-      }
-
-      return chosen;
-   }
-
-   /* Contra the paper, pick a leader with no effect on used regs.  This may
-    * open up new opportunities, as otherwise a single-operand instr consuming
-    * a value will tend to block finding freeing that value.  This had a
-    * massive effect on reducing spilling on V3D.
-    *
-    * XXX: Should this prioritize ready?
-    */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
-      if (nir_schedule_regs_freed(scoreboard, n) != 0)
-         continue;
-
-      if (!chosen || chosen->max_delay < n->max_delay)
-         chosen = n;
-   }
-   if (chosen) {
-      if (debug) {
-         fprintf(stderr, "chose (regs no-op):     ");
-         nir_print_instr(chosen->instr, stderr);
-         fprintf(stderr, "\n");
-      }
-
-      return chosen;
-   }
-
-   /* Pick the max delay of the remaining ready set. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
-      if (n->ready_time > scoreboard->time)
-         continue;
-      if (!chosen || chosen->max_delay < n->max_delay)
-         chosen = n;
-   }
-   if (chosen) {
-      if (debug) {
-         fprintf(stderr, "chose (ready max delay):   ");
-         nir_print_instr(chosen->instr, stderr);
-         fprintf(stderr, "\n");
-      }
-      return chosen;
-   }
-
-   /* Pick the max delay of the remaining leaders. */
-   list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link) {
-      if (!chosen || chosen->max_delay < n->max_delay)
-         chosen = n;
    }
 
    if (debug) {
-      fprintf(stderr, "chose (max delay):         ");
-      nir_print_instr(chosen->instr, stderr);
+      static const char *const class_names[] = {
+         [NIR_SCHEDULE_CSR_FREES] = "freed",
+         [NIR_SCHEDULE_CSR_PARTIAL] = "partial path",
+         [NIR_SCHEDULE_CSR_NOOP] = "regs no-op",
+         [NIR_SCHEDULE_CSR_GROWS] = "regs grow",
+      };
+      fprintf(stderr, "chose (%s, freed %d%s): ",
+              class_names[best.cls], best.regs_freed,
+              best.ready ? ", ready" : "");
+      nir_print_instr(best.n->instr, stderr);
       fprintf(stderr, "\n");
    }
 
-   return chosen;
+   return best.n;
 }
 
 static void
@@ -869,13 +957,16 @@ dump_state(nir_schedule_scoreboard *scoreboard)
 static void
 nir_schedule_mark_use(nir_schedule_scoreboard *scoreboard,
                       void *reg_or_def,
-                      nir_instr *reg_or_def_parent,
+                      void *reg_or_def_parent,
                       int pressure)
 {
    /* Make the value live if it's the first time it's been used. */
    if (!_mesa_set_search(scoreboard->live_values, reg_or_def)) {
       _mesa_set_add(scoreboard->live_values, reg_or_def);
       scoreboard->pressure += pressure;
+      if (scoreboard->stats)
+         scoreboard->stats->max_pressure =
+            MAX2(scoreboard->pressure, scoreboard->stats->max_pressure);
    }
 
    /* Make the value dead if it's the last remaining use.  Be careful when one
@@ -934,7 +1025,7 @@ nir_schedule_mark_src_scheduled(nir_src *src, void *state)
    nir_schedule_mark_use(scoreboard,
                          (void *)src->ssa,
                          nir_src_use_instr(src),
-                         nir_schedule_src_pressure(src));
+                         nir_schedule_src_pressure(scoreboard, src));
 
    return true;
 }
@@ -945,7 +1036,7 @@ nir_schedule_mark_def_scheduled(nir_def *def, void *state)
    nir_schedule_scoreboard *scoreboard = state;
 
    nir_schedule_mark_use(scoreboard, def, nir_def_instr(def),
-                         nir_schedule_def_pressure(def));
+                         nir_schedule_def_pressure(scoreboard, def));
 
    return true;
 }
@@ -1014,6 +1105,17 @@ nir_schedule_mark_reg_intrin_scheduled(nir_instr *instr,
 }
 
 static void
+nir_schedule_record_pressure(nir_schedule_scoreboard *scoreboard)
+{
+   nir_schedule_stats *stats = scoreboard->stats;
+   if (!stats)
+      return;
+   stats->max_pressure_after = MAX2(stats->max_pressure_after, scoreboard->pressure);
+   stats->pressure_sum += scoreboard->pressure;
+   stats->pressure_samples++;
+}
+
+static void
 nir_schedule_mark_node_scheduled(nir_schedule_scoreboard *scoreboard,
                                  nir_schedule_node *n)
 {
@@ -1021,6 +1123,9 @@ nir_schedule_mark_node_scheduled(nir_schedule_scoreboard *scoreboard,
       nir_foreach_src(n->instr, nir_schedule_mark_src_scheduled, scoreboard);
       nir_foreach_def(n->instr, nir_schedule_mark_def_scheduled, scoreboard);
    }
+   nir_schedule_record_pressure(scoreboard);
+
+   scoreboard->time = MAX2(n->ready_time, scoreboard->time);
 
    util_dynarray_foreach(&n->dag.edges, struct dag_edge, edge) {
       nir_schedule_node *child = (nir_schedule_node *)edge->child;
@@ -1039,19 +1144,35 @@ nir_schedule_mark_node_scheduled(nir_schedule_scoreboard *scoreboard,
 
    dag_prune_head(scoreboard->dag, &n->dag);
 
-   scoreboard->time = MAX2(n->ready_time, scoreboard->time);
    scoreboard->time++;
 }
 
 static void
 nir_schedule_instructions(nir_schedule_scoreboard *scoreboard, nir_block *block)
 {
+   unsigned search_size = scoreboard->options->search_size;
+   nir_schedule_stats *stats = scoreboard->stats;
+   unsigned csr_run = 0, csp_run = 0, nonreducing_run = 0;
+   unsigned emitted = 0;
+   bool changed = false;
+   uint32_t pending_time = scoreboard->time;
+   scoreboard->search_limit = UINT32_MAX;
    while (!list_is_empty(&scoreboard->dag->heads)) {
+      if (search_size) {
+         unsigned first = UINT32_MAX;
+         list_for_each_entry(nir_schedule_node, n, &scoreboard->dag->heads, dag.link)
+            first = MIN2(first, n->original_index);
+         scoreboard->search_limit = first + search_size;
+      }
+
       if (debug) {
          fprintf(stderr, "current list:\n");
          dump_state(scoreboard);
       }
 
+      int pressure = scoreboard->pressure;
+      bool csr = !scoreboard->options->fallback &&
+                 pressure >= scoreboard->options->threshold;
       nir_schedule_node *chosen;
       if (scoreboard->options->fallback)
          chosen = nir_schedule_choose_instruction_fallback(scoreboard);
@@ -1060,10 +1181,60 @@ nir_schedule_instructions(nir_schedule_scoreboard *scoreboard, nir_block *block)
       else
          chosen = nir_schedule_choose_instruction_csr(scoreboard);
 
+      if (stats) {
+         stats->scheduled_count++;
+         unsigned distance = chosen->original_index > emitted ? chosen->original_index - emitted : emitted - chosen->original_index;
+         stats->moved_instr_count += distance != 0;
+         stats->displacement_sum += distance;
+         stats->max_displacement = MAX2(stats->max_displacement, distance);
+         changed |= distance != 0;
+         emitted++;
+         csr_run = csr ? csr_run + 1 : 0;
+         csp_run = !scoreboard->options->fallback && !csr ? csp_run + 1 : 0;
+         stats->cst_max_run = MAX2(stats->cst_max_run, csr_run);
+         stats->csp_max_run = MAX2(stats->csp_max_run, csp_run);
+
+         uint32_t start = MAX2(scoreboard->time, chosen->ready_time);
+         uint32_t stall = start - scoreboard->time;
+         stats->stall_sum += stall;
+         stats->stall_max = MAX2(stats->stall_max, stall);
+
+         if (pending_time > start) {
+            uint32_t overlap = MIN2(chosen->delay, pending_time - start);
+            stats->max_delay_overlapped =
+               MAX2(stats->max_delay_overlapped, overlap);
+         }
+         pending_time = MAX2(pending_time, start + chosen->delay);
+
+         list_for_each_entry_in_search(nir_schedule_node, n,
+                                       &scoreboard->dag->heads, dag.link,
+                                       scoreboard->search_limit) {
+            if (n->ready_time > scoreboard->time)
+               continue;
+
+            if (stall) {
+               stats->stall_with_ready_count++;
+               break;
+            }
+            if (n->max_delay > chosen->max_delay) {
+               stats->critical_defer_count++;
+               break;
+            }
+         }
+      }
+
       /* Now that we've scheduled a new instruction, some of its children may
        * be promoted to the list of instructions ready to be scheduled.
        */
       nir_schedule_mark_node_scheduled(scoreboard, chosen);
+
+      if (stats) {
+         stats->pressure_excess_sum +=
+            MAX2(scoreboard->pressure - scoreboard->options->threshold, 0);
+         nonreducing_run = csr && scoreboard->pressure >= pressure ? nonreducing_run + 1 : 0;
+         stats->csr_nonreducing_run_max =
+            MAX2(stats->csr_nonreducing_run_max, nonreducing_run);
+      }
 
       /* Move the instruction to the end (so our first chosen instructions are
        * the start of the program).
@@ -1074,6 +1245,8 @@ nir_schedule_instructions(nir_schedule_scoreboard *scoreboard, nir_block *block)
       if (debug)
          fprintf(stderr, "\n");
    }
+   if (stats)
+      stats->changed_block_count += changed;
 }
 
 static uint32_t
@@ -1143,11 +1316,25 @@ nir_schedule_block(nir_schedule_scoreboard *scoreboard, nir_block *block)
    scoreboard->instr_map = _mesa_pointer_hash_table_create(mem_ctx);
 
    scoreboard->dag = dag_create(mem_ctx);
+   if (scoreboard->stats)
+      scoreboard->stats->block_count++;
 
+   unsigned index = 0;
    nir_foreach_instr(instr, block) {
+      if (instr->type == nir_instr_type_phi) {
+         /* Phi inputs are selected on incoming edges. Keep each phi at
+          * block entry and account for its sources and result.
+          */
+         nir_foreach_src(instr, nir_schedule_mark_src_scheduled, scoreboard);
+         nir_foreach_def(instr, nir_schedule_mark_def_scheduled, scoreboard);
+         nir_schedule_record_pressure(scoreboard);
+         continue;
+      }
+
       nir_schedule_node *n =
          rzalloc(mem_ctx, nir_schedule_node);
 
+      n->original_index = index++;
       n->instr = instr;
       n->delay = nir_schedule_get_delay(scoreboard, instr);
       dag_init_node(scoreboard->dag, &n->dag);
@@ -1194,14 +1381,17 @@ nir_schedule_ssa_def_init_scoreboard(nir_def *def, void *state)
       _mesa_set_add(def_uses, nir_src_use_instr(src));
    }
 
-   /* XXX: Handle if uses */
+   nir_foreach_if_use(src, def) {
+      _mesa_set_add(def_uses, nir_src_use_if(src));
+   }
 
    return true;
 }
 
 static nir_schedule_scoreboard *
 nir_schedule_get_scoreboard(nir_shader *shader,
-                            const nir_schedule_options *options)
+                            const nir_schedule_options *options,
+                            nir_schedule_stats *stats)
 {
    nir_schedule_scoreboard *scoreboard = rzalloc(NULL, nir_schedule_scoreboard);
 
@@ -1210,6 +1400,7 @@ nir_schedule_get_scoreboard(nir_shader *shader,
    scoreboard->remaining_uses = _mesa_pointer_hash_table_create(scoreboard);
    scoreboard->options = options;
    scoreboard->pressure = 0;
+   scoreboard->stats = stats;
 
    nir_foreach_function_impl(impl, shader) {
       nir_foreach_block(block, impl) {
@@ -1217,11 +1408,6 @@ nir_schedule_get_scoreboard(nir_shader *shader,
             nir_foreach_def(instr, nir_schedule_ssa_def_init_scoreboard,
                             scoreboard);
          }
-
-         /* XXX: We're ignoring if uses, which may prioritize scheduling other
-          * uses of the if src even when it doesn't help.  That's not many
-          * values, though, so meh.
-          */
       }
    }
 
@@ -1240,15 +1426,17 @@ nir_schedule_validate_uses(nir_schedule_scoreboard *scoreboard)
    hash_table_foreach(scoreboard->remaining_uses, entry) {
       struct set *remaining_uses = entry->data;
 
-      set_foreach(remaining_uses, instr_entry) {
-         if (!any_uses) {
-            fprintf(stderr, "Tracked uses remain after scheduling.  "
-                            "Affected instructions: \n");
-            any_uses = true;
-         }
-         nir_print_instr(instr_entry->key, stderr);
-         fprintf(stderr, "\n");
+      if (remaining_uses->entries == 0)
+         continue;
+
+      if (!any_uses) {
+         fprintf(stderr, "Tracked uses remain after scheduling.  "
+                         "Affected definitions: \n");
+         any_uses = true;
       }
+      const nir_def *def = entry->key;
+      nir_print_instr(nir_def_instr(def), stderr);
+      fprintf(stderr, "\n");
    }
 
    assert(!any_uses);
@@ -1269,10 +1457,15 @@ nir_schedule_validate_uses(nir_schedule_scoreboard *scoreboard)
  */
 bool
 nir_schedule(nir_shader *shader,
-             const nir_schedule_options *options)
+             const nir_schedule_options *options,
+             nir_schedule_stats *stats)
 {
+   if (stats)
+      *stats = (nir_schedule_stats){ 0 };
+
    nir_schedule_scoreboard *scoreboard = nir_schedule_get_scoreboard(shader,
-                                                                     options);
+                                                                     options,
+                                                                     stats);
 
    if (debug) {
       fprintf(stderr, "NIR shader before scheduling:\n");
@@ -1281,15 +1474,24 @@ nir_schedule(nir_shader *shader,
 
    nir_foreach_function_impl(impl, shader) {
       nir_foreach_block(block, impl) {
+         /* XXX: This scheduler depends on block traversal order. */
          nir_schedule_block(scoreboard, block);
+
+         nir_if *nif = nir_block_get_following_if(block);
+         if (nif) {
+            nir_schedule_mark_use(scoreboard, nif->condition.ssa, nif,
+                                  nir_schedule_src_pressure(scoreboard,
+                                                            &nif->condition));
+         }
       }
 
-      nir_progress(true, impl, nir_metadata_control_flow |
-                               nir_metadata_divergence |
-                               nir_metadata_live_defs);
+      nir_progress(true, impl, nir_metadata_control_flow | nir_metadata_divergence | nir_metadata_live_defs);
    }
 
    nir_schedule_validate_uses(scoreboard);
+
+   if (stats && stats->pressure_samples)
+      stats->mean_pressure = (double)stats->pressure_sum / stats->pressure_samples;
 
    ralloc_free(scoreboard);
    return true;

@@ -1432,6 +1432,13 @@ v3d_intrinsic_dependency_cb(nir_intrinsic_instr *intr,
 }
 
 static unsigned
+v3d_const_pressure_cb(const nir_def *def, unsigned pressure, void *data)
+{
+        (void)data;
+        return nir_def_is_const(def) ? 0 : pressure;
+}
+
+static unsigned
 v3d_instr_delay_cb(nir_instr *instr, void *data)
 {
    struct v3d_compile *c = (struct v3d_compile *) data;
@@ -1482,13 +1489,6 @@ v3d_instr_delay_cb(nir_instr *instr, void *data)
       }
    }
 
-   /* We should not use very large delays for TMU instructions. Typically,
-    * thread switches will be sufficient to hide all or most of the latency,
-    * so we typically only need a little bit of extra room. If we over-estimate
-    * the latency here we may end up unnecessarily delaying the critical path in
-    * the shader, which would have a negative effect in performance, so here
-    * we are trying to strike a balance based on empirical testing.
-    */
    case nir_instr_type_intrinsic: {
       nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
       if (!c->disable_general_tmu_sched) {
@@ -1501,10 +1501,10 @@ v3d_instr_delay_cb(nir_instr *instr, void *data)
          case nir_intrinsic_load_scratch:
          case nir_intrinsic_load_shared:
          case nir_intrinsic_image_load:
-            return 3;
+            return 50;
          case nir_intrinsic_load_ubo:
             if (nir_src_is_divergent(&intr->src[1]))
-               return 3;
+               return 50;
             FALLTHROUGH;
          default:
             return 1;
@@ -1523,7 +1523,7 @@ v3d_instr_delay_cb(nir_instr *instr, void *data)
    }
 
    case nir_instr_type_tex:
-      return 5;
+      return 50;
    }
 
    return 0;
@@ -2179,6 +2179,9 @@ v3d_attempt_compile(struct v3d_compile *c)
                  * shaders to hit 4 threads.
                  */
                 .threshold = c->threads == 4 ? 24 : 48,
+                .search_size = c->threads == 4 ? 24 : 48,
+                .const_pressure_cb = v3d_const_pressure_cb,
+                .const_pressure_cb_data = c,
 
                 /* Vertex shaders share the same memory for inputs and outputs,
                  * fragment and geometry shaders do not.
@@ -2196,7 +2199,8 @@ v3d_attempt_compile(struct v3d_compile *c)
                 .instr_delay_cb = v3d_instr_delay_cb,
                 .instr_delay_cb_data = c,
         };
-        NIR_PASS(_, c->s, nir_schedule, &schedule_options);
+        nir_schedule_stats stats;
+        NIR_PASS(_, c->s, nir_schedule, &schedule_options, &stats);
 
         if (!c->disable_constant_ubo_load_sorting)
                 NIR_PASS(_, c->s, v3d_nir_sort_constant_ubo_loads, c);
@@ -2238,7 +2242,8 @@ int v3d_shaderdb_dump(struct v3d_compile *c,
         return asprintf(shaderdb_str,
                         "%s shader: %d inst, %d threads, %d loops, "
                         "%d uniforms, %d max-temps, %d:%d spills:fills, "
-                        "%d sfu-stalls, %d inst-and-stalls, %d nops",
+                        "%d sfu-stalls, %d inst-and-stalls, %d nops, "
+                        "%u tmu-pipeline-max",
                         vir_get_stage_name(c),
                         c->qpu_inst_count,
                         c->threads,
@@ -2249,7 +2254,8 @@ int v3d_shaderdb_dump(struct v3d_compile *c,
                         c->fills,
                         c->qpu_inst_stalled_count,
                         c->qpu_inst_count + c->qpu_inst_stalled_count,
-                        c->nop_count);
+                        c->nop_count,
+                        c->tmu.max_pending);
 }
 
 /* This is a list of incremental changes to the compilation strategy
