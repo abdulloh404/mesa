@@ -11,7 +11,7 @@ else
   sym_config.set('apitrace_symbols', '')
 endif
 
-foreach d : [[with_gallium_r300 or with_gallium_radeonsi or with_gallium_r600, 'radeon_drm_winsys_create'],
+foreach d : [[with_gallium_r300 or with_gallium_r600, 'radeon_drm_winsys_create'],
              [with_gallium_radeonsi, 'amdgpu_winsys_create'],
              [with_gallium_nouveau, 'nouveau_drm_screen_create'],
              [with_gallium_freedreno, 'fd_drm_screen_create_renderonly'],
@@ -83,7 +83,7 @@ if with_gallium_asahi
 else
   driver_asahi = declare_dependency()
 endif
-if with_gallium_r300 or with_gallium_radeonsi or with_gallium_r600
+if with_gallium_r300 or with_gallium_r600
   subdir('winsys/radeon/drm')
 endif
 if with_gallium_r300

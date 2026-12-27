@@ -8,8 +8,8 @@
 #ifndef RADEON_DRM_BO_H
 #define RADEON_DRM_BO_H
 
-#include "radeon_drm_winsys.h"
-#include "util/u_thread.h"
+#include "winsys/radeon_winsys.h"
+#include "pipebuffer/pb_cache.h"
 #include "util/pb_slab.h"
 
 struct radeon_bo {

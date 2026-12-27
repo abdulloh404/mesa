@@ -57,22 +57,6 @@ void si_init_resource_fields(struct si_screen *sscreen, struct si_resource *res,
       break;
    }
 
-   if (res->b.b.target == PIPE_BUFFER && res->b.b.flags & PIPE_RESOURCE_FLAG_MAP_PERSISTENT) {
-      /* Use GTT for all persistent mappings with older
-       * kernels, because they didn't always flush the HDP
-       * cache before CS execution.
-       *
-       * Write-combined CPU mappings are fine, the kernel
-       * ensures all CPU writes finish before the GPU
-       * executes a command stream.
-       *
-       * radeon doesn't have good BO move throttling, so put all
-       * persistent buffers into GTT to prevent VRAM CPU page faults.
-       */
-      if (!sscreen->info.is_amdgpu)
-         res->domains = RADEON_DOMAIN_GTT;
-   }
-
    /* Tiled textures are unmappable. Always put them in VRAM. */
    if ((res->b.b.target != PIPE_BUFFER && !tex->surface.is_linear) ||
        res->b.b.flags & PIPE_RESOURCE_FLAG_UNMAPPABLE) {

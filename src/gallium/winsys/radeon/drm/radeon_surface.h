@@ -81,34 +81,6 @@ struct radeon_surface_level {
     uint32_t                    mode;
 };
 
-enum si_tiling_mode {
-    SI_TILING_AUTO = 0,
-
-    SI_TILING_COLOR_1D,
-    SI_TILING_COLOR_1D_SCANOUT,
-    SI_TILING_COLOR_2D_8BPP,
-    SI_TILING_COLOR_2D_16BPP,
-    SI_TILING_COLOR_2D_32BPP,
-    SI_TILING_COLOR_2D_64BPP,
-    SI_TILING_COLOR_2D_SCANOUT_16BPP,
-    SI_TILING_COLOR_2D_SCANOUT_32BPP,
-    SI_TILING_COLOR_LINEAR,
-
-    SI_TILING_STENCIL_1D,
-    SI_TILING_STENCIL_2D,
-    SI_TILING_STENCIL_2D_2AA,
-    SI_TILING_STENCIL_2D_4AA,
-    SI_TILING_STENCIL_2D_8AA,
-
-    SI_TILING_DEPTH_1D,
-    SI_TILING_DEPTH_2D,
-    SI_TILING_DEPTH_2D_2AA,
-    SI_TILING_DEPTH_2D_4AA,
-    SI_TILING_DEPTH_2D_8AA,
-
-    SI_TILING_LAST_MODE,
-};
-
 struct radeon_surface {
     uint32_t                    npix_x;
     uint32_t                    npix_y;

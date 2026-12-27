@@ -1847,21 +1847,10 @@ static struct pipe_driver_query_info si_driver_query_list[] = {
 
 static unsigned si_get_num_queries(struct si_screen *sscreen)
 {
-   /* amdgpu */
-   if (sscreen->info.is_amdgpu) {
-      if (sscreen->info.gfx_level >= GFX8)
-         return ARRAY_SIZE(si_driver_query_list);
-      else
-         return ARRAY_SIZE(si_driver_query_list) - 7;
-   }
-
-   /* radeon */
-   if (sscreen->info.gfx_level == GFX7)
-      return ARRAY_SIZE(si_driver_query_list) - 6;
+   if (sscreen->info.gfx_level >= GFX8)
+      return ARRAY_SIZE(si_driver_query_list);
    else
       return ARRAY_SIZE(si_driver_query_list) - 7;
-
-   return ARRAY_SIZE(si_driver_query_list) - 21;
 }
 
 static int si_get_driver_query_info(struct pipe_screen *screen, unsigned index,

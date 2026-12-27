@@ -9,6 +9,8 @@
 
 #include "radeon_drm_bo.h"
 #include "util/u_memory.h"
+#include "radeon_drm_winsys.h"
+#include "drm-uapi/radeon_drm.h"
 
 struct radeon_ctx {
    struct radeon_drm_winsys *ws;

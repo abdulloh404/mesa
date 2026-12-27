@@ -89,8 +89,6 @@ static const struct debug_named_value radeonsi_debug_options[] = {
    {"safer", DBG(SAFER), "Disable basic and medium optimizations"},
    {"safest", DBG(SAFEST), "Disable all optimizations"},
 
-   {"use_radeon", DBG(USE_RADEON), "Allow using the deprecated radeon kernel module on GFX6-7 (GCN 1-2)"},
-
    DEBUG_NAMED_VALUE_END /* must be last */
 };
 
@@ -147,8 +145,7 @@ static struct pipe_context *si_pipe_create_context(struct pipe_screen *screen, v
       threaded_context_create(ctx, &sscreen->pool_transfers,
                               si_replace_buffer_storage,
                               &(struct threaded_context_options){
-                                 .create_fence = sscreen->info.is_amdgpu ?
-                                       si_create_fence : NULL,
+                                 .create_fence = si_create_fence,
                                  .is_resource_busy = si_is_resource_busy,
                                  .driver_calls_flush_notify = true,
                                  .unsynchronized_create_fence_fd = true,
@@ -341,17 +338,8 @@ struct pipe_screen *radeonsi_screen_create(int fd, const struct pipe_screen_conf
    {
       switch (version->version_major) {
       case 2:
-         mesa_logw(
-            "Support of the radeon kernel module is disabled and will be removed in a future release.\n"
-            "Switching to the amdgpu kernel module is recommended (default since Linux 7.1).\n"
-            "If you experience bugs with the amdgpu module, please report here:\n"
-            "   https://gitlab.freedesktop.org/drm/amd/-/work_items\n");
-         if (debug_flags & DBG(USE_RADEON)) {
-            rw = radeon_drm_winsys_create(fd, config, radeonsi_screen_create_impl, debug_flags);
-         } else {
-            printf(
-               "If you want to keep using radeon, use the AMD_DEBUG=use_radeon environment variable.\n");
-         }
+         fprintf(stderr, "radeonsi no longer supports the radeon kernel module.\n"
+                 "Enable the amdgpu kernel module to get GPU acceleration. This is not a bug.\n");
          break;
       case 3:
          rw = amdgpu_winsys_create(fd, config, radeonsi_screen_create_impl, debug_flags, &options);

@@ -27,10 +27,9 @@
 #define RADEON_FLUSH_ASYNC_START_NEXT_GFX_IB_NOW                                                   \
    (PIPE_FLUSH_ASYNC | RADEON_FLUSH_START_NEXT_GFX_IB_NOW)
 
-#include "amd/common/ac_cmdbuf_base.h"
-#include "amd/common/ac_gpu_info.h"
-#include "amd/common/ac_surface.h"
 #include "pipebuffer/pb_buffer.h"
+#include "amd/common/ac_cmdbuf_base.h"
+#include "amd/common/ac_surface.h"
 
 struct ac_pm4_state;
 
@@ -225,7 +224,6 @@ struct radeon_cmdbuf {
 
    /* Private winsys data. */
    void *priv;
-   void *csc; /* amdgpu_cs_context */
 };
 
 /* Tiling info for display code, DRI sharing, and other data. */
@@ -426,14 +424,6 @@ struct radeon_winsys {
     */
    struct pb_buffer_lean *(*buffer_from_ptr)(struct radeon_winsys *ws, void *pointer,
                                              uint64_t size, enum radeon_bo_flag flags);
-
-   /**
-    * Whether the buffer was created from a user pointer.
-    *
-    * \param buf       A winsys buffer object
-    * \return          whether \p buf was created via buffer_from_ptr
-    */
-   bool (*buffer_is_user_ptr)(struct pb_buffer_lean *buf);
 
    /** Whether the buffer was suballocated. */
    bool (*buffer_is_suballocated)(struct pb_buffer_lean *buf);

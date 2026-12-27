@@ -11,15 +11,13 @@
 #include "pipebuffer/pb_cache.h"
 #include "util/pb_slab.h"
 #include "util/u_queue.h"
-#include "util/list.h"
-#include "drm-uapi/radeon_drm.h"
+#include "amd/common/ac_gpu_info.h"
 
 struct radeon_drm_cs;
 
 enum radeon_generation {
    DRV_R300,
    DRV_R600,
-   DRV_SI
 };
 
 #define RADEON_SLAB_MIN_SIZE_LOG2 9
@@ -55,7 +53,6 @@ struct radeon_drm_winsys {
    struct radeon_info info;
    uint32_t va_start;
    uint32_t va_unmap_working;
-   uint32_t accel_working2;
 
    /* List of buffer GEM names. Protected by bo_handles_mutex. */
    struct hash_table *bo_names;

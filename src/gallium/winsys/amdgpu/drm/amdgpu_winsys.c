@@ -179,13 +179,6 @@ static void amdgpu_winsys_query_info(struct radeon_winsys *rws, struct radeon_in
    *info = aws->info;
 }
 
-static bool amdgpu_cs_request_feature(struct radeon_cmdbuf *rcs,
-                                      enum radeon_feature_id fid,
-                                      bool enable)
-{
-   return false;
-}
-
 static uint64_t amdgpu_query_value(struct radeon_winsys *rws,
                                    enum radeon_value_id value)
 {
@@ -584,7 +577,6 @@ amdgpu_winsys_create(int fd, const struct pipe_screen_config *config,
    sws->base.destroy = amdgpu_winsys_destroy;
    sws->base.get_fd = amdgpu_drm_winsys_get_fd;
    sws->base.query_info = amdgpu_winsys_query_info;
-   sws->base.cs_request_feature = amdgpu_cs_request_feature;
    sws->base.query_value = amdgpu_query_value;
    sws->base.read_registers = amdgpu_read_registers;
    sws->base.pin_threads_to_L3_cache = amdgpu_pin_threads_to_L3_cache;

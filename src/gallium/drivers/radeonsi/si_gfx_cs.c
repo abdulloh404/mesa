@@ -97,8 +97,7 @@ void si_flush_gfx_cs(struct si_context *ctx, unsigned flags, struct pipe_fence_h
     * Interop with AMDVLK, RADV, or OpenCL within the same process requires
     * explicit fences or glFinish.
     */
-   if (sscreen->info.is_amdgpu)
-      flags |= RADEON_FLUSH_START_NEXT_GFX_IB_NOW;
+   flags |= RADEON_FLUSH_START_NEXT_GFX_IB_NOW;
 
    if (ctx->gfx_level <= GFX7) {
       /* Random hangs without waiting for shaders and flushing cache */

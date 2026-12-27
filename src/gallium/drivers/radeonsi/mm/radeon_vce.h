@@ -326,7 +326,6 @@ struct rvce_encoder {
    struct pipe_h264_enc_picture_desc pic;
    struct rvce_h264_enc_pic enc_pic;
 
-   bool use_vm;
    bool dual_pipe;
    bool error;
    unsigned fw_version;

@@ -1547,7 +1547,6 @@ ac_query_gpu_info(int fd, void *dev_p, struct radeon_info *info,
    }
 
    assert(info->drm_major == AC_AMDGPU_DRM_MAJOR);
-   info->is_amdgpu = true;
 
    if (info->drm_minor < AC_AMDGPU_DRM_MINOR) {
       fprintf(stderr, "amdgpu: DRM version is %u.%u.%u, but this driver is "
@@ -2455,12 +2454,6 @@ void ac_get_raster_config(const struct radeon_info *info, uint32_t *raster_confi
       raster_config_1 = 0x00000000;
       break;
    }
-
-   /* drm/radeon on Kaveri is buggy, so disable 1 RB to work around it.
-    * This decreases performance by up to 50% when the RB is the bottleneck.
-    */
-   if (info->family == CHIP_KAVERI && !info->is_amdgpu)
-      raster_config = 0x00000000;
 
    /* Fiji: Old kernels have incorrect tiling config. This decreases
     * RB performance by 25%. (it disables 1 RB in the second packer)

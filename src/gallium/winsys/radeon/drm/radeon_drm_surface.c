@@ -5,43 +5,7 @@
  */
 
 #include "radeon_drm_winsys.h"
-#include "util/format/u_format.h"
-#include <radeon_surface.h>
-
-static unsigned cik_get_macro_tile_index(const struct radeon_surf *surf)
-{
-   unsigned index, tileb;
-
-   tileb = 8 * 8 * surf->bpe;
-   tileb = MIN2(surf->u.legacy.tile_split, tileb);
-
-   for (index = 0; tileb > 64; index++)
-      tileb >>= 1;
-
-   assert(index < 16);
-   return index;
-}
-
-#define   G_009910_MICRO_TILE_MODE(x)          (((x) >> 0) & 0x03)
-#define   G_009910_MICRO_TILE_MODE_NEW(x)      (((x) >> 22) & 0x07)
-
-static void set_micro_tile_mode(struct radeon_surf *surf,
-                                struct radeon_info *info)
-{
-   uint32_t tile_mode;
-
-   if (info->gfx_level < GFX6) {
-      surf->micro_tile_mode = 0;
-      return;
-   }
-
-   tile_mode = info->si_tile_mode_array[surf->u.legacy.tiling_index[0]];
-
-   if (info->gfx_level >= GFX7)
-      surf->micro_tile_mode = G_009910_MICRO_TILE_MODE_NEW(tile_mode);
-   else
-      surf->micro_tile_mode = G_009910_MICRO_TILE_MODE(tile_mode);
-}
+#include "radeon_surface.h"
 
 static void surf_level_winsys_to_drm(struct radeon_surface_level *level_drm,
                                      const struct legacy_surf_level *level_ws,
@@ -152,8 +116,7 @@ static void surf_winsys_to_drm(struct radeon_surface *surf_drm,
    }
 }
 
-static void surf_drm_to_winsys(struct radeon_drm_winsys *ws,
-                               struct radeon_surf *surf_ws,
+static void surf_drm_to_winsys(struct radeon_surf *surf_ws,
                                const struct radeon_surface *surf_drm)
 {
    int i;
@@ -174,8 +137,6 @@ static void surf_drm_to_winsys(struct radeon_drm_winsys *ws,
    surf_ws->u.legacy.bankh = surf_drm->bankh;
    surf_ws->u.legacy.mtilea = surf_drm->mtilea;
    surf_ws->u.legacy.tile_split = surf_drm->tile_split;
-
-   surf_ws->u.legacy.macro_tile_index = cik_get_macro_tile_index(surf_ws);
 
    for (i = 0; i <= surf_drm->last_level; i++) {
       surf_level_drm_to_winsys(&surf_ws->u.legacy.level[i], &surf_drm->level[i],
@@ -198,135 +159,6 @@ static void surf_drm_to_winsys(struct radeon_drm_winsys *ws,
    } else {
       surf_ws->surf_size = surf_ws->total_size;
    }
-
-   set_micro_tile_mode(surf_ws, &ws->info);
-   surf_ws->is_displayable = surf_ws->is_linear ||
-                             surf_ws->micro_tile_mode == RADEON_MICRO_MODE_DISPLAY ||
-                             surf_ws->micro_tile_mode == RADEON_MICRO_MODE_RENDER;
-}
-
-static void si_compute_cmask(const struct radeon_info *info,
-                             const struct ac_surf_config *config,
-                             struct radeon_surf *surf)
-{
-   unsigned pipe_interleave_bytes = info->gfx_level >= GFX6 ? AMD_MEMCHANNEL_INTERLEAVE_BYTES :
-                                                              info->r600_pipe_interleave_bytes;
-   unsigned num_pipes = info->num_tile_pipes;
-   unsigned cl_width, cl_height;
-
-   if (surf->flags & RADEON_SURF_Z_OR_SBUFFER)
-      return;
-
-   assert(info->gfx_level <= GFX8);
-
-   switch (num_pipes) {
-   case 2:
-      cl_width = 32;
-      cl_height = 16;
-      break;
-   case 4:
-      cl_width = 32;
-      cl_height = 32;
-      break;
-   case 8:
-      cl_width = 64;
-      cl_height = 32;
-      break;
-   case 16: /* Hawaii */
-      cl_width = 64;
-      cl_height = 64;
-      break;
-   default:
-      assert(0);
-      return;
-   }
-
-   unsigned base_align = num_pipes * pipe_interleave_bytes;
-
-   unsigned width = align(surf->u.legacy.level[0].nblk_x, cl_width*8);
-   unsigned height = align(surf->u.legacy.level[0].nblk_y, cl_height*8);
-   unsigned slice_elements = (width * height) / (8*8);
-
-   /* Each element of CMASK is a nibble. */
-   unsigned slice_bytes = slice_elements / 2;
-
-   surf->u.legacy.color.cmask_slice_tile_max = (width * height) / (128*128);
-   if (surf->u.legacy.color.cmask_slice_tile_max)
-      surf->u.legacy.color.cmask_slice_tile_max -= 1;
-
-   unsigned num_layers;
-   if (config->is_3d)
-      num_layers = config->info.depth;
-   else if (config->is_cube)
-      num_layers = 6;
-   else
-      num_layers = config->info.array_size;
-
-   surf->cmask_alignment_log2 = util_logbase2(MAX2(256, base_align));
-   surf->cmask_size = align(slice_bytes, base_align) * num_layers;
-}
-
-static void si_compute_htile(const struct radeon_info *info,
-                             struct radeon_surf *surf, unsigned num_layers)
-{
-   unsigned cl_width, cl_height, width, height;
-   unsigned slice_elements, slice_bytes, pipe_interleave_bytes, base_align;
-   unsigned num_pipes = info->num_tile_pipes;
-
-   surf->meta_size = 0;
-
-   if (!(surf->flags & RADEON_SURF_Z_OR_SBUFFER) ||
-       surf->flags & RADEON_SURF_NO_HTILE)
-      return;
-
-   /* Overalign HTILE on P2 configs to work around GPU hangs in
-     * piglit/depthstencil-render-miplevels 585.
-     *
-     * This has been confirmed to help Kabini & Stoney, where the hangs
-     * are always reproducible. I think I have seen the test hang
-     * on Carrizo too, though it was very rare there.
-     */
-   if (info->gfx_level >= GFX7 && num_pipes < 4)
-      num_pipes = 4;
-
-   switch (num_pipes) {
-   case 1:
-      cl_width = 32;
-      cl_height = 16;
-      break;
-   case 2:
-      cl_width = 32;
-      cl_height = 32;
-      break;
-   case 4:
-      cl_width = 64;
-      cl_height = 32;
-      break;
-   case 8:
-      cl_width = 64;
-      cl_height = 64;
-      break;
-   case 16:
-      cl_width = 128;
-      cl_height = 64;
-      break;
-   default:
-      assert(0);
-      return;
-   }
-
-   width = align(surf->u.legacy.level[0].nblk_x, cl_width * 8);
-   height = align(surf->u.legacy.level[0].nblk_y, cl_height * 8);
-
-   slice_elements = (width * height) / (8 * 8);
-   slice_bytes = slice_elements * 4;
-
-   pipe_interleave_bytes = info->gfx_level >= GFX6 ? AMD_MEMCHANNEL_INTERLEAVE_BYTES :
-                                                     info->r600_pipe_interleave_bytes;
-   base_align = num_pipes * pipe_interleave_bytes;
-
-   surf->meta_alignment_log2 = util_logbase2(base_align);
-   surf->meta_size = num_layers * align(slice_bytes, base_align);
 }
 
 static int radeon_winsys_surface_init(struct radeon_winsys *rws,
@@ -352,94 +184,7 @@ static int radeon_winsys_surface_init(struct radeon_winsys *rws,
    if (r)
       return r;
 
-   surf_drm_to_winsys(ws, surf_ws, &surf_drm);
-
-   /* Compute FMASK. */
-   if (ws->gen == DRV_SI &&
-       tex->nr_samples >= 2 &&
-       !(flags & (RADEON_SURF_Z_OR_SBUFFER | RADEON_SURF_FMASK | RADEON_SURF_NO_FMASK))) {
-      /* FMASK is allocated like an ordinary texture. */
-      struct pipe_resource templ = *tex;
-      struct radeon_surf fmask = {};
-      unsigned fmask_flags, bpe;
-
-      templ.nr_samples = 1;
-      fmask_flags = flags | RADEON_SURF_FMASK;
-
-      switch (tex->nr_samples) {
-      case 2:
-      case 4:
-         bpe = 1;
-         break;
-      case 8:
-         bpe = 4;
-         break;
-      default:
-         fprintf(stderr, "radeon: Invalid sample count for FMASK allocation.\n");
-         return -1;
-      }
-
-      if (radeon_winsys_surface_init(rws, info, &templ, fmask_flags, bpe,
-                                     RADEON_SURF_MODE_2D, &fmask)) {
-         fprintf(stderr, "Got error in surface_init while allocating FMASK.\n");
-         return -1;
-      }
-
-      assert(fmask.u.legacy.level[0].mode == RADEON_SURF_MODE_2D);
-
-      surf_ws->fmask_size = fmask.surf_size;
-      surf_ws->fmask_alignment_log2 = util_logbase2(MAX2(256, 1 << fmask.surf_alignment_log2));
-      surf_ws->fmask_tile_swizzle = fmask.tile_swizzle;
-
-      surf_ws->u.legacy.color.fmask.slice_tile_max =
-            (fmask.u.legacy.level[0].nblk_x * fmask.u.legacy.level[0].nblk_y) / 64;
-      if (surf_ws->u.legacy.color.fmask.slice_tile_max)
-         surf_ws->u.legacy.color.fmask.slice_tile_max -= 1;
-
-      surf_ws->u.legacy.color.fmask.tiling_index = fmask.u.legacy.tiling_index[0];
-      surf_ws->u.legacy.color.fmask.bankh = fmask.u.legacy.bankh;
-      surf_ws->u.legacy.color.fmask.pitch_in_pixels = fmask.u.legacy.level[0].nblk_x;
-   }
-
-   if (ws->gen == DRV_SI &&
-       (tex->nr_samples <= 1 || surf_ws->fmask_size)) {
-      struct ac_surf_config config;
-
-      /* Only these fields need to be set for the CMASK computation. */
-      config.info.width = tex->width0;
-      config.info.height = tex->height0;
-      config.info.depth = tex->depth0;
-      config.info.array_size = tex->array_size;
-      config.is_3d = !!(tex->target == PIPE_TEXTURE_3D);
-      config.is_cube = !!(tex->target == PIPE_TEXTURE_CUBE);
-      config.is_array = tex->target == PIPE_TEXTURE_1D_ARRAY ||
-                        tex->target == PIPE_TEXTURE_2D_ARRAY ||
-                        tex->target == PIPE_TEXTURE_CUBE_ARRAY;
-
-      si_compute_cmask(&ws->info, &config, surf_ws);
-   }
-
-   if (ws->gen == DRV_SI) {
-      si_compute_htile(&ws->info, surf_ws, util_num_layers(tex, 0));
-
-      if (surf_ws->meta_size) {
-         surf_ws->meta_offset = align64(surf_ws->total_size, 1 << surf_ws->meta_alignment_log2);
-         surf_ws->total_size = surf_ws->meta_offset + surf_ws->meta_size;
-      }
-
-      if (surf_ws->fmask_size) {
-         assert(tex->nr_samples >= 2);
-         surf_ws->fmask_offset = align64(surf_ws->total_size, 1 << surf_ws->fmask_alignment_log2);
-         surf_ws->total_size = surf_ws->fmask_offset + surf_ws->fmask_size;
-      }
-
-      /* Single-sample CMASK is in a separate buffer. */
-      if (surf_ws->cmask_size && tex->nr_samples >= 2) {
-         surf_ws->cmask_offset = align64(surf_ws->total_size, 1 << surf_ws->cmask_alignment_log2);
-         surf_ws->total_size = surf_ws->cmask_offset + surf_ws->cmask_size;
-      }
-   }
-
+   surf_drm_to_winsys(surf_ws, &surf_drm);
    return 0;
 }
 

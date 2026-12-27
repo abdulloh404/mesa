@@ -1054,9 +1054,6 @@ struct pipe_video_codec *si_vce_create_encoder(struct pipe_context *context,
    if (!enc)
       return NULL;
 
-   if (sscreen->info.is_amdgpu)
-      enc->use_vm = true;
-
    if (sscreen->info.family >= CHIP_TONGA && sscreen->info.family != CHIP_STONEY &&
        sscreen->info.family != CHIP_POLARIS11 && sscreen->info.family != CHIP_POLARIS12 &&
        sscreen->info.family != CHIP_VEGAM)
@@ -1109,18 +1106,11 @@ bool si_vce_is_fw_version_supported(struct si_screen *sscreen)
 void si_vce_add_buffer(struct rvce_encoder *enc, struct pb_buffer_lean *buf, unsigned usage,
                        enum radeon_bo_domain domain, signed offset)
 {
-   int reloc_idx;
+   enc->ws->cs_add_buffer(&enc->cs, buf, usage | RADEON_USAGE_SYNCHRONIZED, domain);
 
-   reloc_idx = enc->ws->cs_add_buffer(&enc->cs, buf, usage | RADEON_USAGE_SYNCHRONIZED, domain);
-   if (enc->use_vm) {
-      uint64_t addr;
-      addr = enc->ws->buffer_get_virtual_address(buf);
-      addr = addr + offset;
-      RVCE_CS(addr >> 32);
-      RVCE_CS(addr);
-   } else {
-      offset += enc->ws->buffer_get_reloc_offset(buf);
-      RVCE_CS(reloc_idx * 4);
-      RVCE_CS(offset);
-   }
+   uint64_t addr;
+   addr = enc->ws->buffer_get_virtual_address(buf);
+   addr = addr + offset;
+   RVCE_CS(addr >> 32);
+   RVCE_CS(addr);
 }
