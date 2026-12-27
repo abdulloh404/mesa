@@ -392,6 +392,26 @@ int ac_drm_cs_query_reset_state2(ac_drm_device *dev, uint32_t ctx_id, uint64_t *
    return r;
 }
 
+int ac_drm_cs_query_reset_state3(ac_drm_device *dev, uint32_t userqueue_id, uint64_t *flags)
+{
+#ifdef HAVE_AMDGPU_VIRTIO
+   /* Not supported yet. */
+   if (dev->is_virtio)
+      return -1;
+#endif
+
+   union drm_amdgpu_userq args;
+   int r;
+
+   memset(&args, 0, sizeof(args));
+   args.in.op = AMDGPU_USERQ_OP_QUERY_STATUS;
+   args.in.queue_id = userqueue_id;
+   r = drm_ioctl_write_read(dev->fd, DRM_AMDGPU_USERQ, &args, sizeof(args));
+   if (!r)
+      *flags = args.out_qs.flags;
+   return r;
+}
+
 static int amdgpu_ioctl_wait_cs(int device_fd, uint32_t ctx_handle, unsigned ip,
                                 unsigned ip_instance, uint32_t ring, uint64_t handle,
                                 uint64_t timeout_ns, uint64_t flags, bool *busy)

@@ -440,27 +440,41 @@ amdgpu_ctx_query_reset_status(struct radeon_winsys_ctx *rwctx, bool full_reset_o
    /*
     * ctx->sw_status is updated on alloc/ioctl failures.
     *
-    * We only rely on amdgpu_cs_query_reset_state2 to tell us
+    * We only rely on amdgpu_cs_query_reset_state2|3 to tell us
     * that the context reset is complete.
     */
    if (ctx->sw_status != PIPE_NO_RESET) {
-      int r = ac_drm_cs_query_reset_state2(ctx->aws->dev, ctx->ctx_handle, &flags);
-      if (!r) {
-         if (flags & AMDGPU_CTX_QUERY2_FLAGS_RESET) {
-            if (reset_completed) {
-               /* The ARB_robustness spec says:
-               *
-               *    If a reset status other than NO_ERROR is returned and subsequent
-               *    calls return NO_ERROR, the context reset was encountered and
-               *    completed. If a reset status is repeatedly returned, the context may
-               *    be in the process of resetting.
-               */
-               if (!(flags & AMDGPU_CTX_QUERY2_FLAGS_RESET_IN_PROGRESS))
-                  *reset_completed = true;
+      if (reset_completed) {
+         uint32_t ip_mask = ctx->aws->info.userq_ip_mask;
+         int r;
+
+         /* The ARB_robustness spec says:
+          *
+          *    If a reset status other than NO_ERROR is returned and subsequent
+          *    calls return NO_ERROR, the context reset was encountered and
+          *    completed. If a reset status is repeatedly returned, the context may
+          *    be in the process of resetting.
+          *
+          * Thus mark the reset as complete, unless we found a (user or kernel) queue that
+          * reports otherwise.
+          */
+         *reset_completed = true;
+
+         u_foreach_bit(ip, ip_mask) {
+            struct amdgpu_queue *queue = &ctx->aws->queues[amdgpu_ip_to_queue_index((enum amd_ip_type)ip, ctx->flags)];
+            r = ac_drm_cs_query_reset_state3(ctx->aws->dev, queue->userq.userq_handle, &flags);
+
+            if (r ||
+                (flags & AMDGPU_USERQ_QUERY_STATUS_FLAGS_BROKEN &&
+                 flags & AMDGPU_USERQ_QUERY_STATUS_FLAGS_RESET_IN_PROGRESS)) {
+               *reset_completed = false;
+               break;
             }
          }
-      } else {
-         mesa_loge("amdgpu: amdgpu_cs_query_reset_state2 failed. (%i)\n", r);
+
+         r = ac_drm_cs_query_reset_state2(ctx->aws->dev, ctx->ctx_handle, &flags);
+         if (r || ((flags & AMDGPU_CTX_QUERY2_FLAGS_RESET) && (flags & AMDGPU_CTX_QUERY2_FLAGS_RESET_IN_PROGRESS)))
+            *reset_completed = false;
       }
 
       /* Return a failure due to SW issues. */
