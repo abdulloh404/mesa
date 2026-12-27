@@ -965,4 +965,39 @@ is_undef(const nir_search_state *state, const nir_alu_instr *instr, unsigned src
    return nir_src_is_undef(instr->src[src].src);
 }
 
+/* Return whether creating vec2(a, b) makes more sense than vec2(other, b). */
+static inline bool
+nir_defs_prefer_new_vec2(const nir_def *a, const nir_def *b, const nir_def *other)
+{
+   if (a == b)
+      return true;
+   if (b == other)
+      return false;
+
+   const nir_instr *a_instr = nir_def_instr(a);
+   const nir_instr *b_instr = nir_def_instr(b);
+   const nir_instr *other_instr = nir_def_instr(other);
+
+   if (a_instr->type == b_instr->type && b_instr->type != other_instr->type)
+      return true;
+   if (other_instr->type == b_instr->type && b_instr->type != a_instr->type)
+      return false;
+   if (a_instr->type != b_instr->type && b_instr->type != other_instr->type)
+      return true;
+
+   if (a_instr->type == nir_instr_type_alu) {
+      if (nir_instr_as_alu(a_instr)->op == nir_instr_as_alu(b_instr)->op)
+         return true;
+      if (nir_instr_as_alu(other_instr)->op == nir_instr_as_alu(b_instr)->op)
+         return false;
+   } else if (a_instr->type == nir_instr_type_intrinsic) {
+      if (nir_instr_as_intrinsic(a_instr)->intrinsic == nir_instr_as_intrinsic(b_instr)->intrinsic)
+         return false;
+      if (nir_instr_as_intrinsic(other_instr)->intrinsic == nir_instr_as_intrinsic(b_instr)->intrinsic)
+         return false;
+   }
+
+   return true;
+}
+
 #endif /* _NIR_SEARCH_ */

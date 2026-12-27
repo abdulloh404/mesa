@@ -2645,6 +2645,20 @@ optimizations.extend([
    (('vec2', ('iadd@32', a, c), ('iadd', ('iadd', b, d), ('b2i', ('ult', ('iadd', a, c), a)))),
      ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('pack_64_2x32_split', c, d))), '!(options->lower_int64_options & nir_lower_iadd64)'),
 
+   # hand-rolled iadd64 with 32bit zero extension of one input
+   (('vec2', ('iadd@32', a, c), ('iadd', b, ('b2i', ('ult', ('iadd', a, c), a)))),
+     ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('u2u64', c))), '!(options->lower_int64_options & nir_lower_iadd64)',
+     when('nir_defs_prefer_new_vec2(a, b, c)')),
+   (('vec2', ('iadd@32', a, c), ('iadd', b, ('b2i', ('ult', ('iadd', a, c), c)))),
+     ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('u2u64', c))), '!(options->lower_int64_options & nir_lower_iadd64)',
+     when('nir_defs_prefer_new_vec2(a, b, c)')),
+   (('pack_64_2x32_split', ('iadd@32', a, c), ('iadd', b, ('b2i', ('ult', ('iadd', a, c), a)))),
+     ('iadd', ('pack_64_2x32_split', a, b), ('u2u64', c)), '!(options->lower_int64_options & nir_lower_iadd64)',
+     when('nir_defs_prefer_new_vec2(a, b, c)')),
+   (('pack_64_2x32_split', ('iadd@32', a, c), ('iadd', b, ('b2i', ('ult', ('iadd', a, c), c)))),
+     ('iadd', ('pack_64_2x32_split', a, b), ('u2u64', c)), '!(options->lower_int64_options & nir_lower_iadd64)',
+     when('nir_defs_prefer_new_vec2(a, b, c)')),
+
    (('ihadd', a, b), ('iadd', ('iand', a, b), ('ishr', ('ixor', a, b), 1)), 'options->lower_hadd'),
    (('uhadd', a, b), ('iadd', ('iand', a, b), ('ushr', ('ixor', a, b), 1)), 'options->lower_hadd'),
    (('irhadd', a, b), ('isub', ('ior', a, b), ('ishr', ('ixor', a, b), 1)), 'options->lower_hadd'),
