@@ -504,34 +504,19 @@ optimize_extract_to_float(nir_to_brw_state &ntb, const brw_builder &bld,
    return true;
 }
 
-static bool
-optimize_frontfacing_ternary(nir_to_brw_state &ntb,
-                             nir_alu_instr *instr,
-                             const brw_reg &result)
+/* Produce +1.0f / -1.0f from the front/back-facing bit (bit 15 of a
+ * payload word, i.e. the sign bit of a 16-bit int):
+ *
+ *    or   tmp.1<2>W  gN.M<0,1,0>W  0x3f80UW
+ *    and  dst<1>D    tmp<8,8,1>D   0xbf800000D
+ */
+static void
+emit_frontfacing_fsign(nir_to_brw_state &ntb, const brw_reg &dest)
 {
    const intel_device_info *devinfo = ntb.devinfo;
    brw_shader &s = ntb.s;
 
-   if (instr->def.bit_size != 32)
-      return false;
-
-   nir_intrinsic_instr *src0 = nir_src_as_intrinsic(instr->src[0].src);
-   if (src0 == NULL || src0->intrinsic != nir_intrinsic_load_front_face)
-      return false;
-
-   if (!nir_src_is_const(instr->src[1].src) ||
-       !nir_src_is_const(instr->src[2].src))
-      return false;
-
-   const float value1 = nir_src_as_float(instr->src[1].src);
-   const float value2 = nir_src_as_float(instr->src[2].src);
-   if (fabsf(value1) != 1.0f || fabsf(value2) != 1.0f)
-      return false;
-
-   /* nir_opt_algebraic should have gotten rid of bcsel(b, a, a) */
-   assert(value1 == -value2);
-
-   brw_reg tmp = ntb.bld.vgrf(BRW_TYPE_D);
+   brw_reg fsign = retype(dest, BRW_TYPE_D);
 
    if (devinfo->ver >= 20) {
       /* Gfx20+ has separate back-facing bits for each pair of
@@ -549,11 +534,7 @@ optimize_frontfacing_ternary(nir_to_brw_state &ntb,
          hbld.SHL(offset(ff, hbld, i), stride(gi_uw, 1, 8, 0), brw_imm_ud(4));
       }
 
-      if (value1 == -1.0f)
-         ff.negate = true;
-
-      ntb.bld.OR(subscript(tmp, BRW_TYPE_UW, 1), ff,
-                  brw_imm_uw(0x3f80));
+      ntb.bld.OR(subscript(fsign, BRW_TYPE_UW, 1), ff, brw_imm_uw(0x3f80));
 
    } else if (devinfo->ver >= 12 && s.max_polygons == 2) {
       /* According to the BSpec "PS Thread Payload for Normal
@@ -566,57 +547,26 @@ optimize_frontfacing_ternary(nir_to_brw_state &ntb,
 
       for (unsigned i = 0; i < s.max_polygons; i++) {
          const brw_builder hbld = ntb.bld.group(8, i);
-         struct brw_reg g1 = retype(brw_vec1_grf(1, 1 + 5 * i),
-                                    BRW_TYPE_UW);
+         const struct brw_reg g1 = retype(brw_vec1_grf(1, 1 + 5 * i),
+                                          BRW_TYPE_UW);
 
-         if (value1 == -1.0f)
-            g1.negate = true;
-
-         hbld.OR(subscript(offset(tmp, hbld, i), BRW_TYPE_UW, 1),
+         hbld.OR(subscript(offset(fsign, hbld, i), BRW_TYPE_UW, 1),
                  g1, brw_imm_uw(0x3f80));
       }
 
-   } else if (devinfo->ver >= 12) {
-      /* Bit 15 of g1.1 is 0 if the polygon is front facing. */
-      brw_reg g1 = brw_reg(retype(brw_vec1_grf(1, 1), BRW_TYPE_W));
-
-      /* For (gl_FrontFacing ? 1.0 : -1.0), emit:
-       *
-       *    or(8)  tmp.1<2>W  g1.1<0,1,0>W  0x00003f80W
-       *    and(8) dst<1>D    tmp<8,8,1>D   0xbf800000D
-       *
-       * and negate g1.1<0,1,0>W for (gl_FrontFacing ? -1.0 : 1.0).
-       */
-      if (value1 == -1.0f)
-         g1.negate = true;
-
-      ntb.bld.OR(subscript(tmp, BRW_TYPE_W, 1),
-                  g1, brw_imm_uw(0x3f80));
    } else {
-      /* Bit 15 of g0.0 is 0 if the polygon is front facing. */
-      brw_reg g0 = brw_reg(retype(brw_vec1_grf(0, 0), BRW_TYPE_W));
-
-      /* For (gl_FrontFacing ? 1.0 : -1.0), emit:
-       *
-       *    or(8)  tmp.1<2>W  g0.0<0,1,0>W  0x00003f80W
-       *    and(8) dst<1>D    tmp<8,8,1>D   0xbf800000D
-       *
-       * and negate g0.0<0,1,0>W for (gl_FrontFacing ? -1.0 : 1.0).
-       *
-       * This negation looks like it's safe in practice, because bits 0:4 will
-       * surely be TRIANGLES
+      /* Bit 15 of g1.1 is 0 if the polygon is front facing,
+       * or of g0.0 for Gfx < 12.
        */
+      const brw_reg payload =
+         devinfo->ver >= 12 ? brw_vec1_grf(1, 1) : brw_vec1_grf(0, 0);
 
-      if (value1 == -1.0f) {
-         g0.negate = true;
-      }
-
-      ntb.bld.OR(subscript(tmp, BRW_TYPE_W, 1),
-                  g0, brw_imm_uw(0x3f80));
+      ntb.bld.OR(subscript(fsign, BRW_TYPE_W, 1),
+                 retype(payload, BRW_TYPE_W),
+                 brw_imm_uw(0x3f80));
    }
-   ntb.bld.AND(retype(result, BRW_TYPE_D), tmp, brw_imm_d(0xbf800000));
 
-   return true;
+   ntb.bld.AND(fsign, fsign, brw_imm_d(0xbf800000));
 }
 
 static brw_rnd_mode
@@ -1655,9 +1605,6 @@ brw_from_nir_emit_alu(nir_to_brw_state &ntb, nir_alu_instr *instr,
       break;
 
    case nir_op_b32csel:
-      if (optimize_frontfacing_ternary(ntb, instr, result))
-         return;
-
       bld.CMP(bld.null_reg_d(), op[0], brw_imm_d(0), BRW_CONDITIONAL_NZ);
       inst = bld.SEL(result, op[1], op[2]);
       inst->predicate = BRW_PREDICATE_NORMAL;
@@ -3636,6 +3583,10 @@ brw_from_nir_emit_fs_intrinsic(nir_to_brw_state &ntb,
 
    case nir_intrinsic_load_front_face:
       bld.MOV(retype(dest, BRW_TYPE_D), emit_frontfacing_interpolation(ntb));
+      break;
+
+   case nir_intrinsic_load_front_face_fsign:
+      emit_frontfacing_fsign(ntb, dest);
       break;
 
    case nir_intrinsic_load_sample_pos:
