@@ -144,9 +144,7 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
       util_dynarray_element(&operation->tasks, struct split_task, task_num);
    unsigned num_tasks =
       util_dynarray_num_elements(&operation->tasks, struct split_task);
-   unsigned output_zero_point = task->output_zero_point;
-   unsigned weights_zero_point = task->weights_zero_point;
-   unsigned offset = output_zero_point - 0x80;
+   int8_t offset = task->output_zero_point;
 
    uint32_t con0 = CNA_CBUF_CON0_WEIGHT_BANK(task->weights_banks) |
                    CNA_CBUF_CON0_DATA_BANK(task->input_banks);
@@ -282,17 +280,12 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
       EMIT(REG_CNA_CVT_CON5, 0);
    }
 
+   int8_t pad_value = task->input_zero_point;
    int32_t pad_con1;
-   if (task->weights_width >= 3 && task->input_zero_point == 0x0)
-      pad_con1 = 0xffff8080;
+   if (operation->conv.depthwise)
+      pad_con1 = (int16_t)((uint8_t)pad_value * 0x0101);
    else
-      pad_con1 = task->input_zero_point - 0x80;
-
-   if (operation->conv.addition_input || operation->input2.index != -1)
-      pad_con1 = 0xffffff80;
-
-   if (operation->conv.depthwise && task->input_zero_point == 0x8b)
-      pad_con1 = 0x0b0b;
+      pad_con1 = pad_value;
 
    EMIT(REG_CNA_PAD_CON1, pad_con1);
 
@@ -341,7 +334,7 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
                                  DPU_BS_OW_CFG_SIZE_E_0(1));
    }
 
-   EMIT(REG_DPU_BS_OW_OP, DPU_BS_OW_OP_OW_OP(0x80 - weights_zero_point));
+   EMIT(REG_DPU_BS_OW_OP, DPU_BS_OW_OP_OW_OP(-task->weights_zero_point));
 
    emit_wdma_size(regs, task->output_width, task->output_height,
                   task->output_channels);
@@ -355,7 +348,7 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
               DPU_EW_CFG_EW_OP_SRC(1));
 
       /* See http://nvdla.org/hw/v1/ias/precision.html#element-wise */
-      EMIT(REG_DPU_EW_CVT_OFFSET_VALUE, 0x80 - operation->input2.zero_point);
+      EMIT(REG_DPU_EW_CVT_OFFSET_VALUE, -operation->input2.zero_point);
 
       float add_scale =
          operation->input2.scale / (task->input_scale * task->weights_scale);
@@ -568,7 +561,7 @@ emit_eltwise(struct rkt_ml_subgraph *subgraph,
                  task->output_channels);
    EMIT(REG_DPU_BS_CFG,
         DPU_BS_CFG_BS_ALU_ALGO(2) | DPU_BS_CFG_BS_RELU_BYPASS(1));
-   EMIT(REG_DPU_BS_ALU_CFG, 0x80 - input->zero_point);
+   EMIT(REG_DPU_BS_ALU_CFG, -input->zero_point);
    EMIT(REG_DPU_BS_MUL_CFG,
         DPU_BS_MUL_CFG_BS_MUL_OPERAND(bs_mul_scale) |
            DPU_BS_MUL_CFG_BS_MUL_SHIFT_VALUE(bs_mul_shift));
@@ -583,13 +576,12 @@ emit_eltwise(struct rkt_ml_subgraph *subgraph,
            DPU_EW_CFG_EDATA_SIZE(1) | DPU_EW_CFG_EW_ALU_ALGO(2) |
            DPU_EW_CFG_EW_RELU_BYPASS(1) | DPU_EW_CFG_EW_LUT_BYPASS(1) |
            DPU_EW_CFG_EW_OP_SRC(1));
-   EMIT(REG_DPU_EW_CVT_OFFSET_VALUE, 0x80 - input2->zero_point);
+   EMIT(REG_DPU_EW_CVT_OFFSET_VALUE, -input2->zero_point);
    EMIT(REG_DPU_EW_CVT_SCALE_VALUE,
         DPU_EW_CVT_SCALE_VALUE_EW_OP_CVT_SHIFT(ew_cvt_shift) |
            DPU_EW_CVT_SCALE_VALUE_EW_OP_CVT_SCALE(ew_cvt_scale));
    EMIT(REG_DPU_EW_RELUX_CMP_VALUE, 0);
-   emit_out_cvt(regs, output->zero_point - 0x80, out_cvt_scale,
-                out_cvt_shift);
+   emit_out_cvt(regs, output->zero_point, out_cvt_scale, out_cvt_shift);
    emit_surface_add_and_lut(regs, task->output_surface_stride);
    emit_rdma_cube(regs, task->output_width, task->output_height,
                   task->output_channels);

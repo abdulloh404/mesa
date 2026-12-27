@@ -182,9 +182,9 @@ find_first_reader(struct rkt_ml_subgraph *subgraph, unsigned tensor_index,
 
 static bool
 is_raw_input(const struct rkt_operation *operation,
-             const struct rkt_feature_map *map)
+             const struct rkt_feature_map *map, bool is_signed)
 {
-   return operation->type == RKT_OPERATION_TYPE_CONVOLUTION &&
+   return !is_signed && operation->type == RKT_OPERATION_TYPE_CONVOLUTION &&
           map == &operation->input && map->channels == 1 &&
           operation->output.channels == 1 &&
           !operation->conv.addition_input && operation->input2.index == -1;
@@ -254,8 +254,11 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
       struct pipe_tensor *bias_tensor = operation->conv.bias_tensor;
       struct pipe_tensor *output_tensor = operation->output_tensors[0];
 
-      // Dilation, per-axis quantization and missing biases not yet implemented
+      // TODO: Dilation, per-axis quantization, non-8-bit tensors and missing
+      // biases
       if (bias_tensor &&
+          input_tensor->type_size == 1 && weight_tensor->type_size == 1 &&
+          output_tensor->type_size == 1 &&
           tensor_quantization_supported(input_tensor) &&
           tensor_quantization_supported(weight_tensor) &&
           tensor_quantization_supported(bias_tensor) &&
@@ -292,6 +295,9 @@ rkt_ml_operation_supported(struct pipe_ml_device *pdevice,
       /* Padding is excluded from the average, which a convolution can't do */
       supported = operation->pooling.type == PIPE_ML_POOLING_TYPE_AVG &&
                   input_tensor->dims[3] == output_tensor->dims[3] &&
+                  /* TODO: Non-8-bit tensors */
+                  input_tensor->type_size == 1 &&
+                  output_tensor->type_size == 1 &&
                   tensor_quantization_supported(input_tensor) &&
                   tensor_quantization_supported(output_tensor) &&
                   filter_width == filter_height &&
@@ -384,16 +390,17 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
       struct pipe_resource *input =
          &rkt_get_tensor(subgraph, input_idxs[i])->base;
       unsigned input_channels = tensor_map->channels;
+      uint8_t offset = rkt_sign_offset(is_signed[i]);
 
       struct rkt_resource *input_tensor =
          rkt_get_tensor(subgraph, tensor_map->index);
-      if (is_raw_input(operation, tensor_map)) {
+      if (is_raw_input(operation, tensor_map, is_signed[i])) {
          pipe_buffer_copy(pcontext, &input_tensor->base, input, 0, 0,
                           pipe_buffer_size(input));
       } else {
          unsigned input_width = tensor_map->width;
          unsigned input_height = tensor_map->height;
-         unsigned zero_point = tensor_map->zero_point;
+         int zero_point = tensor_map->zero_point;
          struct pipe_transfer *transfer_out;
          uint8_t(*input_in)[input_height][input_channels] = inputs[i];
          uint8_t *map = pipe_buffer_map(pcontext, &input_tensor->base,
@@ -410,13 +417,14 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
          if (input_channels == 1 &&
              operation->type == RKT_OPERATION_TYPE_CONVOLUTION &&
              tensor_map == &operation->input) {
+            /* Kept as uint8, which the CNA converts to int8 */
             unsigned n = 0;
             for (int x = 0; x < input_width; x++) {
                for (int y = 0; y < MAX2(input_height, FEATURE_ATOMIC_SIZE); y++) {
                   if (y < input_height)
-                     map[n++] = input_in[x][y][0];
+                     map[n++] = input_in[x][y][0] - offset + 0x80;
                   else
-                     map[n++] = zero_point;
+                     map[n++] = zero_point + 0x80;
                }
             }
          } else {
@@ -428,9 +436,9 @@ rkt_ml_subgraph_invoke(struct pipe_context *pcontext,
                      for (int c = 0; c < FEATURE_ATOMIC_SIZE; c++) {
                         unsigned input_channel = c + u * FEATURE_ATOMIC_SIZE;
                         if (input_channel < input_channels)
-                           map[n++] = input_in[x][y][input_channel] - 0x80;
+                           map[n++] = input_in[x][y][input_channel] - offset;
                         else
-                           map[n++] = zero_point - 0x80;
+                           map[n++] = zero_point;
                      }
                   }
                }
@@ -552,6 +560,7 @@ rkt_ml_subgraph_read_outputs(struct pipe_context *pcontext,
          rkt_find_producer(subgraph, output_idxs[i]);
       struct rkt_resource *output_tensor =
          rkt_get_tensor(subgraph, output_idxs[i]);
+      uint8_t offset = rkt_sign_offset(is_signed[i]);
       struct pipe_transfer *transfer = NULL;
       uint8_t *raw_output;
       uint8_t(*output_in)[operation->output.height][operation->output.width]
@@ -576,7 +585,7 @@ rkt_ml_subgraph_read_outputs(struct pipe_context *pcontext,
             for (int y = 0; y < operation->output.height; y++) {
                unsigned c = oc % FEATURE_ATOMIC_SIZE;
                unsigned g = oc / FEATURE_ATOMIC_SIZE;
-               output_out[y][x][oc] = output_in[g][y][x][c] + 0x80;
+               output_out[y][x][oc] = output_in[g][y][x][c] + offset;
             }
          }
       }
