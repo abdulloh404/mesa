@@ -15837,7 +15837,7 @@ struct radv_dispatch_params {
 };
 
 static void
-radv_get_dispatch_params(const struct radv_cmd_buffer *cmd_buffer, const struct radv_shader *compute_shader,
+radv_get_dispatch_params(struct radv_cmd_buffer *cmd_buffer, const struct radv_shader *compute_shader,
                          const struct radv_dispatch_info *info, struct radv_dispatch_params *params)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -15920,6 +15920,26 @@ radv_get_dispatch_params(const struct radv_cmd_buffer *cmd_buffer, const struct 
 
          params->dispatch_initiator |= S_00B800_USE_THREAD_DIMENSIONS(1);
       }
+   }
+
+   /* PING_PONG_EN=1 means workgroups are launched in the reverse order. Switch the order every dispatch
+    * to increase the chance of cache hits if the same memory is accessed by consecutive dispatches.
+    *
+    * Requirements:
+    * - PARTIAL_TG_EN must be 0.
+    * - USE_THREAD_DIMENSIONS must be 0.
+    * - FORCE_START_AT_000 must be 1. (START_X/Y/Z being 0 is also sufficient)
+    * - The queue must be gfx.
+    * - The compute shader must not use a synchronization primitive (including ds_ordered_count) that
+    *   expects a specific workgroup launch order.
+    */
+   if (pdev->info.gfx_level >= GFX12 && cmd_buffer->qf == RADV_QUEUE_GENERAL && !info->ordered &&
+       !compute_shader->info.cs.may_have_spin_loop && !G_00B800_PARTIAL_TG_EN(params->dispatch_initiator) &&
+       !G_00B800_USE_THREAD_DIMENSIONS(params->dispatch_initiator) &&
+       G_00B800_FORCE_START_AT_000(params->dispatch_initiator)) {
+      params->dispatch_initiator |=
+         S_00B800_PING_PONG_EN(cmd_buffer->state.next_compute_dispatch_uses_reverse_wg_launch);
+      cmd_buffer->state.next_compute_dispatch_uses_reverse_wg_launch ^= 1;
    }
 }
 

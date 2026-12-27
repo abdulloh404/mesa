@@ -1241,6 +1241,9 @@ radv_nir_shader_info_pass(const struct radv_compiler_info *compiler_info, const 
        * dispatch.
        */
       info->cs.uses_full_subgroups = !nir->info.internal && (info->workgroup_size % info->wave_size) == 0;
+
+      if (compiler_info->ac->gfx_level >= GFX12 && nir->info.stage == MESA_SHADER_COMPUTE)
+         info->cs.may_have_spin_loop = nir_shader_may_have_spin_loop(nir);
       break;
    case MESA_SHADER_VERTEX:
       if (info->vs.as_ls || info->vs.as_es || info->is_ngg) {

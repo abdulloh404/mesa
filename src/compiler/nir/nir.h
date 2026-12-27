@@ -5773,6 +5773,8 @@ void nir_find_inlinable_uniforms(nir_shader *shader);
 bool nir_inline_uniforms(nir_shader *shader, unsigned num_uniforms,
                          const uint32_t *uniform_values,
                          const uint16_t *uniform_dw_offsets);
+bool nir_loop_may_have_spin_loop(nir_loop *loop);
+bool nir_shader_may_have_spin_loop(const nir_shader *shader);
 
 bool nir_inline_sysval(nir_shader *shader, nir_intrinsic_op op, uint64_t imm);
 

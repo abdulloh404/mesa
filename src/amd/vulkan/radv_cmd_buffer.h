@@ -370,6 +370,8 @@ struct radv_cmd_state {
 
    uint32_t primitive_restart_index;
 
+   bool next_compute_dispatch_uses_reverse_wg_launch;
+
    /* Whether CP DMA is busy/idle. */
    bool dma_is_busy;
    bool cp_dma_realignment_is_busy;
