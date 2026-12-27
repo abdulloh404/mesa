@@ -588,6 +588,19 @@ struct fd_dev_info {
        */
       bool has_fsr_attachment_tile_mode;
 
+      /* On a7xx gen1 a dummy prefetch sam in a non-fragment shader preamble
+       * may cause GPU faults. The blob doesn't emit any descriptor prefetches
+       * outside of FS.
+       */
+      bool non_fs_descriptor_prefetch_quirk;
+
+      /* On a7xx gen1 alias.tex gives wrong results when the alias registers
+       * are GPRs that the shader also uses, as happens when an alias group
+       * reuses the GPRs of some of its sources. The blob only uses r40+ for
+       * alias registers there.
+       */
+      bool alias_tex_no_gpr_reuse_quirk;
+
       /* Whether SUBPASS_FENCE can be used as a lighter-weight GMEM-only
        * UCHE invalidate and slice-local wait for by-region barriers.
        */
@@ -619,6 +632,10 @@ struct fd_dev_info {
        * of dst_type
        */
       bool QCTDD06363318_movs_half : 1;
+      /* Control flow in the early preamble may cause corruptions, e.g. with
+       * several back to back draws using the same VS.
+       */
+      bool QCTDD07073560_no_ep_branch : 1;
       /* alias.tex gives wrong results when a tex instruction has a half and
        * a full alias register with the same number, e.g. hr40.x and r40.x.
        */
