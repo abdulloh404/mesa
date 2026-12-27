@@ -6461,6 +6461,16 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpImageQuerySizeLod:
    case SpvOpImageQuerySize: {
       struct vtn_type *image_type = vtn_get_value_type(b, w[3]);
+      if (image_type->base_type == vtn_base_type_sampled_image) {
+         /* The SPIR-V spec requires the Image operand to be an OpTypeImage,
+          * but some apps pass an OpTypeSampledImage
+          * value directly, and other drivers accept it.
+          */
+         vtn_warn("%s: Image operand must be an OpTypeImage, not an "
+                  "OpTypeSampledImage", spirv_op_to_string(opcode));
+         vtn_handle_texture(b, opcode, w, count);
+         break;
+      }
       vtn_assert(image_type->base_type == vtn_base_type_image);
       if (glsl_type_is_image(image_type->glsl_image)) {
          vtn_handle_image(b, opcode, w, count);
