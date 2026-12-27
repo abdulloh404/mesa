@@ -279,3 +279,21 @@ TEST_F(ra_test, serialization_roundtrip)
    blob_finish(&blob);
 }
 
+/* Above ~92k nodes the adjacency bit index is larger than UINT32_MAX.  Check
+ * that it isn't truncated, so the same interference isn't added twice.
+ */
+TEST_F(ra_test, interference_large_index)
+{
+   struct ra_regs *regs = ra_alloc_reg_set(mem_ctx, 1, true);
+   struct ra_class *c = ra_alloc_reg_class(regs);
+   ra_class_add_reg(c, 0);
+   ra_set_finalize(regs, NULL);
+
+   const unsigned count = 92683;
+   struct ra_graph *g = ra_alloc_interference_graph(regs, count);
+   ralloc_steal(mem_ctx, g);
+
+   ra_add_node_interference(g, count - 1, count - 2);
+   ra_add_node_interference(g, count - 1, count - 2);
+   EXPECT_EQ(g->nodes[count - 1].adjacency.size, 1);
+}
