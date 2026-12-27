@@ -1000,6 +1000,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .NV_compute_shader_derivatives = true,
       .NV_cooperative_matrix2 = radv_cooperative_matrix2_nv_enabled(pdev),
       .NV_cooperative_matrix_decode_vector = radv_cooperative_matrix2_nv_enabled(pdev),
+      .VALVE_buffer_device_address_allocation_alignment = true,
       .VALVE_mutable_descriptor_type = true,
       .VALVE_shader_mixed_float_dot_product =
          pdev->info.compiler_info.has_accelerated_dot_product && pdev->info.gfx_level < GFX13,
@@ -1672,6 +1673,9 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
       .shaderMixedFloatDotProductFloat16AccFloat16 = pdev->info.gfx_level >= GFX11,
       .shaderMixedFloatDotProductBFloat16Acc = radv_bfloat16_enabled(pdev),
       .shaderMixedFloatDotProductFloat8AccFloat32 = pdev->info.gfx_level >= GFX11_7,
+
+      /* VK_VALVE_buffer_device_address_allocation_alignment */
+      .bufferDeviceAddressAllocationAlignment = true,
 
       /* VK_KHR_copy_memory_indirect */
       .indirectMemoryCopy = pdev->info.gfx_level >= GFX8,
@@ -2369,6 +2373,17 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
 
       /* VK_MESA_image_alignment_control */
       .supportedImageAlignmentMask = (4 * 1024) | (64 * 1024) | (gfx11plus ? 256 * 1024 : 0),
+
+      /* VK_VALVE_buffer_device_address_allocation_alignment
+       *
+       * The Vulkan spec states:
+       *
+       * If the implementation already requires device memory allocation alignments greater-or-equal to
+       * the minimum limit of 64 KiB, implementations should not advertise a larger limit than what the
+       * implementation already uses internally, effectively making this extension a no-op, while letting
+       * the application have some guarantees for returned device addresses.
+       */
+      .maxBufferDeviceAddressAllocationAlignment = 64 * 1024,
 
       /* VK_KHR_maintenance7 */
       .robustFragmentShadingRateAttachmentAccess = true,
