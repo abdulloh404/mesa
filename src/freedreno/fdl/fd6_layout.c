@@ -79,6 +79,7 @@ static void
 fdl6_tile_alignment(struct fdl_layout *layout, uint32_t *heightalign)
 {
    layout->pitchalign = fdl_cpp_shift(layout);
+   layout->has_tile_pitchalign_floor = true;
    *heightalign = 16;
 
    if (fdl6_is_r8g8_layout(layout) || layout->cpp == 1) {
@@ -89,6 +90,254 @@ fdl6_tile_alignment(struct fdl_layout *layout, uint32_t *heightalign)
    }
 
    layout->base_align = 4096;
+}
+
+/* MIN_LAYERSZ works in 4 KiB units. */
+#define FDL6_MIN_LAYERSZ_ALIGN_SHIFT 12
+
+static inline uint32_t
+fdl6_slice_size(uint64_t slice_0_size, uint32_t min_layersz, uint32_t level)
+{
+   return align64(MAX2((uint32_t)(slice_0_size >> (2 * level)), min_layersz),
+                  1 << FDL6_MIN_LAYERSZ_ALIGN_SHIFT);
+}
+
+static uint32_t
+fdl6_level_rows(const struct fdl_layout *layout,
+                const struct fdl_image_params *params, uint32_t level,
+                uint32_t heightalign)
+{
+   uint32_t nblocksy = util_format_get_nblocksy(
+      params->format, u_minify(params->height0, level));
+
+   if (fdl_tile_mode(layout, level))
+      nblocksy = align(nblocksy, heightalign);
+
+   /* The blits used for mem<->gmem work at a granularity of
+    * 16x4, which can cause faults due to over-fetch on the
+    * last level.  The simple solution is to over-allocate a
+    * bit the last level to ensure any over-fetch is harmless.
+    * The pitch is already sufficiently aligned, but height
+    * may not be. note this only matters if last level is linear
+    */
+   if (level == params->mip_levels - 1)
+      nblocksy = align(nblocksy, 4);
+
+   return nblocksy;
+}
+
+static inline uint32_t
+fdl6_min_pitch0(struct fdl_layout *layout, uint32_t row_bytes,
+                uint32_t pitchalign)
+{
+   layout->pitchalign = pitchalign;
+   return align(row_bytes, 1u << fdl_pitch_align(layout, 0));
+}
+
+static void
+fdl6_level_min_slice_sizes(
+   const struct fdl_layout *layout, const struct fdl_image_params *params,
+   uint32_t heightalign,
+   uint32_t per_level_slice_need[static FDL_MAX_MIP_LEVELS])
+{
+   for (uint32_t l = 0; l < params->mip_levels; l++)
+      per_level_slice_need[l] = align(
+         fdl6_level_rows(layout, params, l, heightalign) * fdl_pitch(layout, l),
+         4096);
+}
+
+/* The pitch must be derivable starting from any level of the chain to
+ * accommodate views with non zero baseMipLevel.
+ */
+static void
+fdl6_pitch_repair(uint32_t *pitch_0, const struct fdl_layout *layout,
+                  uint32_t mip_levels)
+{
+   for (uint32_t l = 0; l + 1 < mip_levels; l++) {
+      const uint32_t pitch_l = u_minify(*pitch_0, l);
+
+      const uint32_t align_a = 1u << fdl_pitch_align(layout, l);
+      const uint32_t align_b = 1u << fdl_pitch_align(layout, l + 1);
+
+      /* The view programs level l at align(pitch_l, align_a) and derives level
+       * l+1 from that; the image packs level l+1 straight from pitch_l.
+       */
+      const uint32_t view_b =
+         align(u_minify(align(pitch_l, align_a), 1), align_b);
+      const uint32_t image_b = align(u_minify(pitch_l, 1), align_b);
+
+      if (view_b != image_b) {
+         uint32_t step;
+         if (align_a == align_b) {
+            /* Alignment is the same, so both levels are either tiled or linear.
+             * +1 and the alignments will make things compatible.
+             */
+            step = 1;
+         } else {
+            /* Transitioning from tiled to linear. */
+            assert(align_a >= 2 * align_b);
+
+            /* last_bad is the position at which view and image will last
+             * mismatch.
+             *
+             * E.g. align_a = 8, align_b = 4
+             * This is a simple example. In the real world align_{a,b} will
+             * always be in 256, 128, or 64.
+             *
+             * pitch_l = 9 = 1*8 + 1
+             * view = align(align(9, 8) >> 1, 4)
+             *      = align(16 >> 1, 4)
+             *      = align(8, 4)
+             *      = 8
+             * image = align(9 >> 1, 4)
+             *       = align(4, 4)
+             *       = 4
+             *
+             * pitch_l = 10 = 1*8 + 2
+             * view = align(align(10, 8) >> 1, 4)
+             *      = align(16 >> 1, 4)
+             *      = align(8, 4)
+             *      = 8
+             * image = align(10 >> 1, 4)
+             *       = align(5, 4)
+             *       = 8
+             *
+             * position:  0   1  | 2    3    4    5    6    7
+             * status:    ok  bad| good good good good good good
+             *
+             * To fix the mismatch we must bump up pitch_l so that after
+             * halving and being aligned up, it falls at a valid position.
+             *
+             * last_bad = 8 - (4 << 1) + 1 = 1
+             * So we must fall on position 2 (last_bad + 1)
+             */
+            const uint32_t last_bad = align_a - (align_b << 1) + 1;
+            step = last_bad + 1 - (pitch_l % align_a);
+         }
+
+         *pitch_0 = (pitch_l + step) << l;
+      }
+   }
+}
+
+/* Finds the optimal ARRAY_PITCH (i.e. slice 0 size), and MIN_LAYERSZ (i.e.
+ * clamp).
+ */
+static uint64_t
+fdl6_optimize_slices(const struct fdl_layout *layout,
+                     const struct fdl_image_params *params,
+                     uint32_t heightalign, uint64_t *out_array_pitch,
+                     uint32_t *out_clamp)
+{
+   const uint32_t KiB_4 = 1 << FDL6_MIN_LAYERSZ_ALIGN_SHIFT;
+   uint32_t per_level_slice_need[FDL_MAX_MIP_LEVELS];
+
+   fdl6_level_min_slice_sizes(layout, params, heightalign,
+                              per_level_slice_need);
+
+   /* At first sight a smaller ARRAY_PITCH (i.e. slice size at mip-level 0)
+    * would seem the best, and we would want to set it closest to the
+    * actually need size, however this might required a bigger MIN_LAYERSZ
+    * which would end up wasting more memory in the miptail.
+    * So we need to optimize for both. For any given MIN_LAYERSZ a smaller
+    * ARRAY_PITCH will use less memory so we can find the optimal ARRAY_PITCH
+    * for all MIN_LAYERSZ (of which we have just 15 values, 0 is the same as
+    * 1) and pick the combination which uses the least memory.
+    */
+   uint64_t min_total = UINT64_MAX;
+   uint64_t best_pitch = 0;
+   uint32_t best_clamp = 0;
+
+   for (uint32_t i = 1; i < 16; i++) {
+      uint32_t clamp = i << FDL6_MIN_LAYERSZ_ALIGN_SHIFT;
+      uint64_t slice_0_size = 0;
+
+      /* Find the lower bound for slice_0_size (ARRAY_PITCH) which covers the
+       * required memory.  need[l] might not always quarter per level and the
+       * per level alignment increases at each level.  We can't just use
+       * level 0 or the aligned need of the last unclamped level, we have to
+       * loop through all of them.
+       */
+      for (uint32_t l = 0; l < params->mip_levels; l++) {
+         if (per_level_slice_need[l] > clamp) {
+            const uint64_t need = per_level_slice_need[l];
+            const uint64_t slice_l_size = (need - (KiB_4 - 1)) << (2 * l);
+
+            /* The hw rounds slice_size[l] up to 4 KiB, so a derived size just
+             * below it, after alignment can actually cover the need.
+             */
+            slice_0_size = MAX2(slice_0_size, slice_l_size);
+         }
+      }
+      slice_0_size = align64(slice_0_size, KiB_4);
+
+      uint64_t total = 0;
+      for (uint32_t l = 0; l < params->mip_levels; l++) {
+         const uint64_t slice_size = fdl6_slice_size(slice_0_size, clamp, l);
+         const uint64_t slice_count = u_minify(params->depth0, l);
+         total += slice_size * slice_count;
+      }
+
+      if (total < min_total) {
+         min_total = total;
+         best_pitch = slice_0_size;
+         best_clamp = clamp;
+      }
+   }
+
+   *out_array_pitch = best_pitch;
+   *out_clamp = best_clamp;
+
+   return min_total;
+}
+
+static void
+fdl6_optimize_3d_mip(struct fdl_layout *layout,
+                     const struct fdl_image_params *params,
+                     uint32_t heightalign, uint64_t *out_array_pitch,
+                     uint32_t *out_min_layersz)
+{
+   const uint32_t tile_align = fdl_tile_pitch_align(layout);
+   const uint32_t row_bytes =
+      util_format_get_nblocksx(params->format, params->width0) * layout->cpp;
+
+   uint64_t min_total = UINT64_MAX;
+   uint32_t best_pa = FDL_PITCHALIGN_MIN, best_p0 = 0, best_clamp = 0;
+   uint64_t best_ap = 0;
+
+   /* A smaller pitch alignment might not necessarily be better as it can
+    * increase pitch0. We have to try each one to see which is best.
+    */
+   /* TODO: We can prune the `pa`s here and saves one clamp sweep per dropped
+    * `pa`, roughly 300-500 ns for 3 candidates, and about half that for 2
+    * R8/R8G8 candidate case.
+    * A dominates B when A's needs are smaller or equal at every level and
+    * either A is smaller somewhere or has the finer floor.
+    */
+   for (uint32_t pa = FDL_PITCHALIGN_MIN; pa <= tile_align; pa++) {
+      uint64_t array_pitch;
+      uint32_t min_layersz;
+
+      layout->pitch0 = fdl6_min_pitch0(layout, row_bytes, pa);
+      fdl6_pitch_repair(&layout->pitch0, layout, params->mip_levels);
+
+      const uint64_t total = fdl6_optimize_slices(layout, params, heightalign,
+                                                  &array_pitch, &min_layersz);
+
+      if (total < min_total || (total == min_total && pa < best_pa)) {
+         min_total = total;
+         best_pa = pa;
+         best_p0 = layout->pitch0;
+         best_ap = array_pitch;
+         best_clamp = min_layersz;
+      }
+   }
+
+   layout->pitchalign = best_pa;
+   layout->pitch0 = best_p0;
+
+   *out_array_pitch = best_ap;
+   *out_min_layersz = best_clamp;
 }
 
 /* NOTE: good way to test this is:  (for example)
@@ -215,6 +464,9 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
 
    fdl_set_pitchalign(layout, layout->pitchalign + 6);
 
+   if (params->is_3d && params->mip_levels > 1)
+      fdl_set_pitchalign(layout, FDL_PITCHALIGN_MIN);
+
    if (explicit_layout) {
       offset = explicit_layout->offset;
       layout->pitch0 = explicit_layout->pitch;
@@ -247,8 +499,20 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
       layout->ubwc_layer_size = 0;
    }
 
-   uint32_t min_3d_layer_size = 0;
    bool in_sparse_miptail = false;
+
+   uint64_t array_pitch = 0;
+   uint32_t min_layersz = 0;
+
+   if (params->is_3d) {
+      if (params->mip_levels > 1 && !explicit_layout) {
+         fdl6_optimize_3d_mip(layout, params, heightalign, &array_pitch,
+                              &min_layersz);
+      } else {
+         fdl6_optimize_slices(layout, params, heightalign, &array_pitch,
+                              &min_layersz);
+      }
+   }
 
    for (uint32_t level = 0; level < params->mip_levels; level++) {
       uint32_t depth = u_minify(params->depth0, level);
@@ -274,19 +538,6 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
          assert(layout->size % 4096 == 0);
       }
 
-      if (tile_mode)
-         nblocksy = align(nblocksy, heightalign);
-
-      /* The blits used for mem<->gmem work at a granularity of
-       * 16x4, which can cause faults due to over-fetch on the
-       * last level.  The simple solution is to over-allocate a
-       * bit the last level to ensure any over-fetch is harmless.
-       * The pitch is already sufficiently aligned, but height
-       * may not be. note this only matters if last level is linear
-       */
-      if (level == params->mip_levels - 1)
-         nblocksy = align(nblocksy, 4);
-
       slice->offset = offset + layout->size;
 
       /* 1d array and 2d array textures must all have the same layer size for
@@ -294,33 +545,11 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
        * until the value we specify in TEX_CONST_3_MIN_LAYERSZ, which is used to
        * make sure that we follow alignment requirements after minification.
        */
-      if (params->is_3d) {
-         if (level == 0) {
-            slice->size0 = align(nblocksy * pitch, 4096);
-         } else if (min_3d_layer_size) {
-            slice->size0 = min_3d_layer_size;
-         } else {
-            /* Note: level * 2 for minifying in both X and Y. */
-            slice->size0 = u_minify(layout->slices[0].size0, level * 2);
-
-            /* If this level didn't reduce the pitch by half, then fix it up,
-             * and this is the end of layer size reduction.
-             */
-            uint32_t pitch = fdl_pitch(layout, level);
-            if (pitch != fdl_pitch(layout, level - 1) / 2)
-               min_3d_layer_size = slice->size0 = nblocksy * pitch;
-
-            /* If the height wouldn't be aligned, stay aligned instead */
-            if (slice->size0 < nblocksy * pitch)
-               min_3d_layer_size = slice->size0 = nblocksy * pitch;
-
-            /* If the size would become un-page-aligned, stay aligned instead. */
-            if (align(slice->size0, 4096) != slice->size0)
-               min_3d_layer_size = slice->size0 = align(slice->size0, 4096);
-         }
-      } else {
-         slice->size0 = nblocksy * pitch;
-      }
+      if (params->is_3d)
+         slice->size0 = fdl6_slice_size(array_pitch, min_layersz, level);
+      else
+         slice->size0 =
+            fdl6_level_rows(layout, params, level, heightalign) * pitch;
 
       layout->size += slice->size0 * depth * layers_in_level;
 

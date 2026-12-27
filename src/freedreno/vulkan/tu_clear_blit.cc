@@ -5709,7 +5709,9 @@ tu_emit_blit(struct tu_cmd_buffer *cmd,
             tu_create_fdm_bin_patchpoint(cmd, cs, 5, TU_FDM_SKIP_BINNING,
                                          fdm_apply_blit_scissor<CHIP>, state);
       } else if (scissor_per_layer) {
-         tu6_emit_blit_scissor(cmd, cs, i, align_scissor);
+         uint32_t row_width =
+            fdl_view->pitch / util_format_get_blocksize(fdl_view->format);
+         tu6_emit_blit_scissor(cmd, cs, i, align_scissor, row_width);
       }
       event_blit_run<CHIP>(cmd, cs, attachment, fdl_view, i, separate_stencil);
    }

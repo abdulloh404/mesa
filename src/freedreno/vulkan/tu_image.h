@@ -12,6 +12,8 @@
 
 #include "tu_common.h"
 
+#include "util/format/u_format.h"
+
 #include "fdl/freedreno_lrz_layout.h"
 #include "tu_knl.h"
 
@@ -104,6 +106,24 @@ tu_image_view_fdl_view(const struct tu_image_view *iview, bool stencil)
       return &iview->view;
 
    return stencil ? iview->view_stencil : iview->view_depth;
+}
+
+static inline uint32_t
+tu_image_view_row_width(const struct tu_image_view *iview)
+{
+   const struct fdl6_view *view = tu_image_view_fdl_view(iview, false);
+   uint32_t row_width = view->pitch / util_format_get_blocksize(view->format);
+   assert(row_width >= view->width);
+
+   if (iview->image->vk.format == VK_FORMAT_D32_SFLOAT_S8_UINT) {
+      const struct fdl6_view *stencil = tu_image_view_fdl_view(iview, true);
+      uint32_t stencil_width =
+         stencil->pitch / util_format_get_blocksize(stencil->format);
+      assert(stencil_width >= stencil->width);
+      row_width = MIN2(row_width, stencil_width);
+   }
+
+   return row_width;
 }
 
 void

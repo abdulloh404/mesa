@@ -1533,16 +1533,35 @@ set_blit_scissor(struct fd_batch *batch, fd_cs &cs)
 {
    const struct pipe_framebuffer_state *pfb = &batch->framebuffer;
 
-   struct pipe_scissor_state blit_scissor;
+   /* Rhe RB blit rectangle is the intersection of the tile-aligned render
+    * area and the row.  A linear 3D mip tail can be narrower than a tile.
+    */
+   unsigned row_width = ~0u;
 
-   blit_scissor.minx = 0;
-   blit_scissor.miny = 0;
-   blit_scissor.maxx = MAX2(1, align(pfb->width, 16));
-   blit_scissor.maxy = MAX2(1, align(pfb->height, 4));
+   for (unsigned i = 0; i < pfb->nr_cbufs; i++) {
+      const struct pipe_surface *psurf = &pfb->cbufs[i];
+
+      if (!psurf->texture)
+         continue;
+
+      struct fd_resource *rsc = fd_resource(psurf->texture);
+      row_width = MIN2(row_width,
+                       fd_resource_pitch(rsc, psurf->level) / rsc->layout.cpp);
+   }
+
+   if (pfb->zsbuf.texture) {
+      const struct pipe_surface *psurf = &pfb->zsbuf;
+      struct fd_resource *rsc = fd_resource(psurf->texture);
+      row_width = MIN2(row_width,
+                       fd_resource_pitch(rsc, psurf->level) / rsc->layout.cpp);
+   }
+
+   unsigned max_width = MIN2(MAX2(1, align(pfb->width, 16)), row_width);
+   unsigned max_height = MAX2(1, align(pfb->height, 4));
 
    fd_pkt4(cs, 2)
-      .add(A6XX_RB_RESOLVE_CNTL_1(.x = blit_scissor.minx, .y = blit_scissor.miny))
-      .add(A6XX_RB_RESOLVE_CNTL_2(.x = blit_scissor.maxx - 1, .y = blit_scissor.maxy - 1));
+      .add(A6XX_RB_RESOLVE_CNTL_1(.x = 0, .y = 0))
+      .add(A6XX_RB_RESOLVE_CNTL_2(.x = max_width - 1, .y = max_height - 1));
 }
 
 /* nregs: 10 */

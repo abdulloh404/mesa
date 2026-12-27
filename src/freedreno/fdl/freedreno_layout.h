@@ -142,6 +142,7 @@ struct fdl_layout {
    bool layer_first : 1; /* see above description */
    bool tile_all : 1;
    bool is_mutable : 1;
+   bool has_tile_pitchalign_floor : 1;
 
    /* Note that for tiled textures, beyond a certain mipmap level (ie.
     * when width is less than block size) things switch to linear.  In
@@ -179,6 +180,8 @@ struct fdl_layout {
    uint32_t plane;
 };
 
+#define FDL_PITCHALIGN_MIN 6 /* 64 B */
+
 static inline uint32_t
 fdl_cpp_shift(const struct fdl_layout *layout)
 {
@@ -186,10 +189,86 @@ fdl_cpp_shift(const struct fdl_layout *layout)
    return layout->cpp_shift;
 }
 
+static inline bool
+fdl_level_linear(const struct fdl_layout *layout, int level)
+{
+   if (layout->tile_all)
+      return false;
+
+   unsigned w = u_minify(layout->width0, level);
+   if (w < layout->linear_fallback_threshold_texels)
+      return true;
+
+   return false;
+}
+
+static inline uint32_t
+fdl_sparse_miptail_offset(const struct fdl_layout *layout)
+{
+   assert(layout->layer_first);
+
+   if (layout->mip_tail_first_lod == layout->mip_levels)
+      return layout->layer_size + layout->slices[0].offset;
+   else
+      return layout->slices[layout->mip_tail_first_lod].offset;
+}
+
+static inline uint32_t
+fdl_sparse_miptail_size(const struct fdl_layout *layout)
+{
+   assert(layout->layer_first);
+
+   if (layout->mip_tail_first_lod == layout->mip_levels)
+      return 0;
+   else
+      return layout->layer_size -
+             (layout->slices[layout->mip_tail_first_lod].offset -
+              layout->slices[0].offset);
+}
+
+static inline uint32_t
+fdl_tile_mode(const struct fdl_layout *layout, int level)
+{
+   if (layout->tile_mode && fdl_level_linear(layout, level))
+      return 0; /* linear */
+   else
+      return layout->tile_mode;
+}
+
+/* Single-sampled non-mutable R8G8 textures have a special UBWC block layout
+ * that's different from the normal cpp=2 layout. Return true if this layout
+ * is in use.
+ */
+static inline bool
+fdl6_is_r8g8_layout(const struct fdl_layout *layout)
+{
+   return layout->cpp == 2 &&
+          util_format_get_nr_components(layout->format) == 2 &&
+          !layout->is_mutable;
+}
+
+static inline unsigned
+fdl_tile_pitch_align(const struct fdl_layout *layout)
+{
+   if (layout->cpp == 1 || fdl6_is_r8g8_layout(layout))
+      return 7; /* 128 bytes */
+   return 8;    /* 265 bytes */
+}
+
+static inline unsigned
+fdl_pitch_align(const struct fdl_layout *layout, unsigned level)
+{
+   if (layout->has_tile_pitchalign_floor && fdl_tile_mode(layout, level))
+      return MAX2(layout->pitchalign, fdl_tile_pitch_align(layout));
+
+   return layout->pitchalign;
+}
+
 static inline uint32_t
 fdl_pitch(const struct fdl_layout *layout, unsigned level)
 {
-   return align(u_minify(layout->pitch0, level), 1 << layout->pitchalign);
+   return align(u_minify(layout->pitch0, level),
+                1 << fdl_pitch_align(layout, level));
 }
 
 #define RGB_TILE_WIDTH_ALIGNMENT  64
@@ -211,6 +290,12 @@ fdl_layer_stride(const struct fdl_layout *layout, unsigned level)
       return layout->layer_size;
    else
       return layout->slices[level].size0;
+}
+
+static inline uint32_t
+fdl_min_layersz(const struct fdl_layout *layout)
+{
+   return layout->slices[layout->mip_levels - 1].size0;
 }
 
 /* a2xx is special and needs PoT alignment for mipmaps: */
@@ -261,52 +346,6 @@ fdl_linear_fallback_threshold_texels(struct fdl_layout *layout,
 }
 
 static inline bool
-fdl_level_linear(const struct fdl_layout *layout, int level)
-{
-   if (layout->tile_all)
-      return false;
-
-   unsigned w = u_minify(layout->width0, level);
-   if (w < layout->linear_fallback_threshold_texels)
-      return true;
-
-   return false;
-}
-
-static inline uint32_t
-fdl_sparse_miptail_offset(const struct fdl_layout *layout)
-{
-   assert(layout->layer_first);
-
-   if (layout->mip_tail_first_lod == layout->mip_levels)
-      return layout->layer_size + layout->slices[0].offset;
-   else
-      return layout->slices[layout->mip_tail_first_lod].offset;
-}
-
-static inline uint32_t
-fdl_sparse_miptail_size(const struct fdl_layout *layout)
-{
-   assert(layout->layer_first);
-
-   if (layout->mip_tail_first_lod == layout->mip_levels)
-      return 0;
-   else
-      return layout->layer_size -
-         (layout->slices[layout->mip_tail_first_lod].offset -
-         layout->slices[0].offset);
-}
-
-static inline uint32_t
-fdl_tile_mode(const struct fdl_layout *layout, int level)
-{
-   if (layout->tile_mode && fdl_level_linear(layout, level))
-      return 0; /* linear */
-   else
-      return layout->tile_mode;
-}
-
-static inline bool
 fdl_ubwc_enabled(const struct fdl_layout *layout, int level)
 {
    return layout->ubwc && !fdl_level_linear(layout, level);
@@ -330,7 +369,9 @@ fdl_set_pitchalign(struct fdl_layout *layout, unsigned pitchalign)
 {
    uint32_t nblocksx = util_format_get_nblocksx(layout->format, layout->width0);
    layout->pitchalign = pitchalign;
-   layout->pitch0 = align(nblocksx * layout->cpp, 1 << pitchalign);
+   layout->pitch0 =
+      align(nblocksx * layout->cpp, 1 << fdl_pitch_align(layout, 0));
+   assert(layout->pitch0 == fdl_pitch(layout, 0));
 }
 
 void fdl_dump_layout(struct fdl_layout *layout);
@@ -344,18 +385,6 @@ void fdl6_get_ubwc_blockwidth(const struct fdl_layout *layout,
 void fdl6_get_ubwc_macrotile_size(const struct fdl_layout *layout,
                                   uint32_t *macrotile_width,
                                   uint32_t *macrotile_height);
-
-/* Single-sampled non-mutable R8G8 textures have a special UBWC block layout
- * that's different from the normal cpp=2 layout. Return true if this layout
- * is in use.
- */
-static inline bool
-fdl6_is_r8g8_layout(const struct fdl_layout *layout)
-{
-   return layout->cpp == 2 &&
-          util_format_get_nr_components(layout->format) == 2 &&
-          !layout->is_mutable;
-}
 
 enum fdl_view_type {
    FDL_VIEW_TYPE_1D = 0,

@@ -1188,7 +1188,7 @@ tu6_emit_render_cntl<A8XX>(struct tu_cmd_buffer *cmd,
 
 void
 tu6_emit_blit_scissor(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
-                      unsigned view, bool align)
+                      unsigned view, bool align, uint32_t row_width)
 {
    struct tu_physical_device *phys_dev = cmd->device->physical_device;
    const VkRect2D *render_area = &cmd->state.render_areas[view];
@@ -1214,6 +1214,8 @@ tu6_emit_blit_scissor(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
       x2 = ALIGN_POT(x2 + 1, phys_dev->info->gmem_align_w) - 1;
       y2 = ALIGN_POT(y2 + 1, phys_dev->info->gmem_align_h) - 1;
    }
+
+   x2 = MIN2(x2, row_width - 1);
 
    tu_cs_emit_regs(cs,
                    A6XX_RB_RESOLVE_CNTL_1(.x = x1, .y = y1),
@@ -2186,6 +2188,25 @@ tu6_emit_sysmem_unresolves(struct tu_cmd_buffer *cmd,
       tu_cs_emit_wfi(cs);
    }
 }
+
+static uint32_t
+tu_subpass_gmem_row_width(struct tu_cmd_buffer *cmd)
+{
+   const struct tu_render_pass *pass = cmd->state.pass;
+   uint32_t row_width = UINT32_MAX;
+
+   for (uint32_t i = 0; i < pass->attachment_count; i++) {
+      const struct tu_render_pass_attachment *att = &pass->attachments[i];
+
+      if (!cmd->state.attachments[i] || (!att->gmem && !att->resolve_views))
+         continue;
+
+      row_width = MIN2(row_width, tu_image_view_row_width(cmd->state.attachments[i]));
+   }
+
+   return row_width;
+}
+
 template <chip CHIP>
 static void
 tu6_emit_gmem_resolves(struct tu_cmd_buffer *cmd,
@@ -2261,6 +2282,7 @@ tu6_emit_gmem_stores(struct tu_cmd_buffer *cmd,
    bool per_layer_render_area = cmd->state.per_layer_render_area;
 
    bool scissor_emitted = false;
+   uint32_t row_width = tu_subpass_gmem_row_width(cmd);
 
    /* Resolve should happen before store in case BLIT_EVENT_STORE_AND_CLEAR is
     * used for a store.
@@ -2272,7 +2294,7 @@ tu6_emit_gmem_stores(struct tu_cmd_buffer *cmd,
     */
    if (subpass->resolve_attachments) {
       if (!scissor_emitted && !per_layer_render_area) {
-         tu6_emit_blit_scissor(cmd, cs, 0, true);
+         tu6_emit_blit_scissor(cmd, cs, 0, true, row_width);
          scissor_emitted = true;
       }
       tu6_emit_gmem_resolves<CHIP>(cmd, subpass, resolve_group, cs);
@@ -2283,7 +2305,7 @@ tu6_emit_gmem_stores(struct tu_cmd_buffer *cmd,
       /* Note: att->cond_store_allowed implies at least one of att->store_* set */
       if (pass->attachments[a].gmem && att->last_subpass_idx == subpass_idx) {
          if (!scissor_emitted && !per_layer_render_area) {
-            tu6_emit_blit_scissor(cmd, cs, 0, true);
+            tu6_emit_blit_scissor(cmd, cs, 0, true, row_width);
             scissor_emitted = true;
          }
          tu_store_gmem_attachment<CHIP>(cmd, cs, resolve_group, a, a,
@@ -7029,11 +7051,12 @@ tu_emit_subpass_begin_gmem(struct tu_cmd_buffer *cmd, struct tu_resolve_group *r
 
    /* Emit gmem loads that are first used in this subpass. */
    bool emitted_scissor = false;
+   uint32_t row_width = tu_subpass_gmem_row_width(cmd);
    for (uint32_t i = 0; i < cmd->state.pass->attachment_count; ++i) {
       struct tu_render_pass_attachment *att = &cmd->state.pass->attachments[i];
       if ((att->load || att->load_stencil) && att->first_subpass_idx == subpass_idx) {
          if (!emitted_scissor && !per_layer_render_area) {
-            tu6_emit_blit_scissor(cmd, cs, 0, true);
+            tu6_emit_blit_scissor(cmd, cs, 0, true, row_width);
             emitted_scissor = true;
          }
          tu_load_gmem_attachment<CHIP>(cmd, cs, resolve_group, i, i,
@@ -7052,7 +7075,7 @@ tu_emit_subpass_begin_gmem(struct tu_cmd_buffer *cmd, struct tu_resolve_group *r
          continue;
 
       if (!emitted_scissor && !per_layer_render_area) {
-         tu6_emit_blit_scissor(cmd, cs, 0, true);
+         tu6_emit_blit_scissor(cmd, cs, 0, true, row_width);
          emitted_scissor = true;
       }
 

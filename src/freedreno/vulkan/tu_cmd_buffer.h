@@ -935,7 +935,8 @@ void tu6_emit_window_scissor(struct tu_cs *cs, uint32_t x1, uint32_t y1, uint32_
 void tu6_emit_window_offset(struct tu_cs *cs, uint32_t x1, uint32_t y1);
 
 void tu6_emit_blit_scissor(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
-                           unsigned view, bool align);
+                           unsigned view, bool align,
+                           uint32_t row_width = UINT32_MAX);
 
 void tu_disable_draw_states(struct tu_cmd_buffer *cmd, struct tu_cs *cs);
 
