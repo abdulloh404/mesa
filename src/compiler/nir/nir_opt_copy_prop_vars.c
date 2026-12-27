@@ -80,6 +80,7 @@ struct vars_written {
 
 struct value {
    bool is_ssa;
+   enum gl_access_qualifier src_access; /* For deref-valued copies. */
    union {
       struct {
          nir_def *def[NIR_MAX_VEC_COMPONENTS];
@@ -122,7 +123,7 @@ struct copy_prop_var_state {
    /* List of copy structures ready for reuse */
    struct list_head unused_copy_structs_list;
 
-   bool has_non_ssa_src_entries;
+   nir_variable_mode deref_copy_dst_modes;
 
    bool progress;
 };
@@ -154,6 +155,16 @@ create_vars_written(struct copy_prop_var_state *state)
    return written;
 }
 
+/* A sized write may extend beyond the element named by its destination. */
+static nir_variable_mode
+sized_write_modes(nir_intrinsic_instr *intrin)
+{
+   nir_variable_mode modes = nir_src_as_deref(intrin->src[0])->modes;
+   if (modes & (nir_var_mem_ssbo | nir_var_mem_global))
+      modes |= nir_var_mem_ssbo | nir_var_mem_global;
+   return modes;
+}
+
 static void
 gather_vars_written(struct copy_prop_var_state *state,
                     struct vars_written *written,
@@ -177,12 +188,7 @@ gather_vars_written(struct copy_prop_var_state *state,
       nir_foreach_instr(instr, block) {
          if (instr->type == nir_instr_type_call ||
              instr->type == nir_instr_type_cmat_call) {
-            written->modes |= nir_var_shader_out |
-                              nir_var_shader_temp |
-                              nir_var_function_temp |
-                              nir_var_mem_ssbo |
-                              nir_var_mem_shared |
-                              nir_var_mem_global;
+            written->modes |= nir_var_all & ~nir_var_read_only_modes;
             continue;
          }
 
@@ -198,7 +204,7 @@ gather_vars_written(struct copy_prop_var_state *state,
 
          case nir_intrinsic_emit_vertex:
          case nir_intrinsic_emit_vertex_with_counter:
-            written->modes = nir_var_shader_out;
+            written->modes |= nir_var_shader_out;
             break;
 
          case nir_intrinsic_trace_ray:
@@ -236,17 +242,14 @@ gather_vars_written(struct copy_prop_var_state *state,
             break;
 
          case nir_intrinsic_cmat_store:
-            /* Be conservative: src[0] only refers to the base element, but
-             * cmat_store may write beyond it.
-             */
-            written->modes |= nir_src_as_deref(intrin->src[0])->modes;
+         case nir_intrinsic_memcpy_deref:
+            written->modes |= sized_write_modes(intrin);
             break;
 
          case nir_intrinsic_deref_atomic:
          case nir_intrinsic_deref_atomic_swap:
          case nir_intrinsic_store_deref:
-         case nir_intrinsic_copy_deref:
-         case nir_intrinsic_memcpy_deref: {
+         case nir_intrinsic_copy_deref: {
             /* Destination in all of store_deref, copy_deref and the atomics is src[0]. */
             nir_deref_instr *dst = nir_src_as_deref(intrin->src[0]);
 
@@ -447,6 +450,19 @@ copy_entry_remove(struct util_dynarray *copies,
       *entry = *src;
 }
 
+/* Deref paths omit trivial casts.  Skip them on the instruction too so that
+ * a cast can't hide a vector component from is_array_deref_of_vector().
+ */
+static nir_deref_and_path
+deref_from_src(nir_src src)
+{
+   nir_deref_instr *deref = nir_src_as_deref(src);
+   while (deref->deref_type == nir_deref_type_cast && nir_deref_cast_is_trivial(deref))
+      deref = nir_deref_instr_parent(deref);
+
+   return (nir_deref_and_path){ deref, NULL };
+}
+
 static bool
 is_array_deref_of_vector(const nir_deref_and_path *deref)
 {
@@ -471,12 +487,22 @@ lookup_entry_for_deref(struct copy_prop_var_state *state,
       nir_deref_compare_result result =
          nir_compare_derefs_and_paths(state->mem_ctx, &iter->dst, deref);
       if (result & allowed_comparisons) {
-         entry = iter;
          if (result & nir_derefs_equal_bit) {
             if (equal != NULL)
                *equal = true;
-            break;
+            return iter;
          }
+
+         /* Forwarding a component would index the vector at the copy source. */
+         if (!iter->src.is_ssa && is_array_deref_of_vector(deref)) {
+            nir_variable_mode modes = nir_var_vec_indexable_modes & ~nir_var_system_value;
+            if (state->impl->function->shader->info.stage != MESA_SHADER_MESH)
+               modes &= ~nir_var_shader_out;
+            if (!nir_deref_mode_must_be(iter->src.deref.instr, modes))
+               continue;
+         }
+
+         entry = iter;
          /* Keep looking in case we have an equal match later in the array. */
       }
    }
@@ -557,9 +583,8 @@ lookup_entry_and_kill_aliases(struct copy_prop_var_state *state,
 
    nir_get_deref_path(state->mem_ctx, deref);
 
-   /* For any other variable types if the variables are different,
-    * they don't alias. So we only need to compare different vars and loop
-    * over the hash table for ssbos and shared vars.
+   /* Shared variables and SSBOs may alias other named destinations in
+    * the same mode. A copy in another mode may still read from them.
     */
    if (deref->_path->path[0]->deref_type != nir_deref_type_var ||
        deref->_path->path[0]->var->data.mode == nir_var_mem_ssbo ||
@@ -567,17 +592,22 @@ lookup_entry_and_kill_aliases(struct copy_prop_var_state *state,
 
       hash_table_foreach(&copies->ht, ht_entry) {
          nir_variable *var = (nir_variable *)ht_entry->key;
-         if (deref->_path->path[0]->deref_type == nir_deref_type_var &&
-             var->data.mode != deref->_path->path[0]->var->data.mode)
+         bool check_dst = deref->_path->path[0]->deref_type != nir_deref_type_var ||
+                          var->data.mode == deref->_path->path[0]->var->data.mode;
+         if (!check_dst && !(state->deref_copy_dst_modes & var->data.mode))
             continue;
 
          struct copies_dynarray *copies_array =
             get_copies_array_from_ht_entry(state, copies, ht_entry);
 
-         lookup_entry_and_kill_aliases_copy_array(state, &copies_array->arr,
-                                                  deref, write_mask,
-                                                  remove_entry, &entry,
-                                                  &entry_removed);
+         if (check_dst) {
+            lookup_entry_and_kill_aliases_copy_array(state, &copies_array->arr,
+                                                     deref, write_mask,
+                                                     remove_entry, &entry,
+                                                     &entry_removed);
+         } else {
+            kill_source_aliases_copy_array(state, &copies_array->arr, deref);
+         }
 
          if (copies_array->arr.size == 0) {
             _mesa_hash_table_remove(&copies->ht, ht_entry);
@@ -611,14 +641,13 @@ lookup_entry_and_kill_aliases(struct copy_prop_var_state *state,
       }
 
       /*
-       * Other same-mode variable buckets can't have aliasing destinations,
-       * but their sources might alias the write target. Use the cheaper
-       * source-only check rather than the full dst+src check.
+       * Other named destinations cannot alias this variable, but copies
+       * in any destination mode may still read from it.
        */
-      if (state->has_non_ssa_src_entries) {
+      if (state->deref_copy_dst_modes) {
          hash_table_foreach(&copies->ht, ht_entry) {
             nir_variable *var = (nir_variable *)ht_entry->key;
-            if (var == write_var || var->data.mode != write_var->data.mode)
+            if (var == write_var || !(var->data.mode & state->deref_copy_dst_modes))
                continue;
 
             struct copies_dynarray *other_cpda =
@@ -631,8 +660,10 @@ lookup_entry_and_kill_aliases(struct copy_prop_var_state *state,
          }
       }
 
-      /* Non-variable entries (copies->arr) may also have stale sources. */
-      kill_source_aliases_copy_array(state, &copies->arr, deref);
+      /* A store through a pointer may also alias this named destination. */
+      lookup_entry_and_kill_aliases_copy_array(state, &copies->arr, deref,
+                                               write_mask, remove_entry,
+                                               &entry, &entry_removed);
    }
 
    return entry;
@@ -723,6 +754,7 @@ value_set_from_value(struct value *value, const struct value *from,
       /* Non-ssa stores always write everything */
       value->is_ssa = false;
       value->deref = from->deref;
+      value->src_access = from->src_access;
    }
 }
 
@@ -751,12 +783,7 @@ load_element_from_ssa_entry_value(struct copy_prop_var_state *state,
 
    *value = (struct value){
       .is_ssa = true,
-      {
-         .ssa = {
-            .def = { def },
-            .component = { 0 },
-         },
-      }
+      .ssa = { .def = { def }, .component = { 0 } },
    };
 
    return true;
@@ -842,7 +869,8 @@ load_from_ssa_entry_value(struct copy_prop_var_state *state,
           * list.  Just re-use a channel from the load.
           */
          if (load_def == NULL)
-            load_def = nir_load_deref(b, entry->dst.instr);
+            load_def = nir_load_deref_with_access(b, entry->dst.instr,
+                                                  nir_intrinsic_src_access(intrin));
 
          if (nir_def_instr(load_def) == &intrin->instr)
             keep_intrin = true;
@@ -999,26 +1027,8 @@ invalidate_copies_for_cf_node(struct copy_prop_var_state *state,
    assert(ht_entry);
 
    struct vars_written *written = ht_entry->data;
-   if (written->modes) {
-      hash_table_foreach(&copies->ht, ht_entry) {
-         struct copies_dynarray *copies_array =
-            get_copies_array_from_ht_entry(state, copies, ht_entry);
-
-         util_dynarray_foreach_reverse(&copies_array->arr, struct copy_entry, entry) {
-            if (nir_deref_mode_may_be(entry->dst.instr, written->modes))
-               copy_entry_remove(&copies_array->arr, entry, NULL);
-         }
-
-         if (copies_array->arr.size == 0) {
-            _mesa_hash_table_remove(&copies->ht, ht_entry);
-         }
-      }
-
-      util_dynarray_foreach_reverse(&copies->arr, struct copy_entry, entry) {
-         if (nir_deref_mode_may_be(entry->dst.instr, written->modes))
-            copy_entry_remove(&copies->arr, entry, NULL);
-      }
-   }
+   if (written->modes)
+      apply_barrier_for_modes(state, copies, written->modes);
 
    hash_table_foreach(&written->derefs, entry) {
       nir_deref_instr *deref_written = (nir_deref_instr *)entry->key;
@@ -1111,7 +1121,7 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
           instr->type == nir_instr_type_cmat_call) {
          if (debug)
             dump_instr(instr);
-         apply_barrier_for_modes(state, copies, nir_var_shader_out | nir_var_shader_temp | nir_var_function_temp | nir_var_mem_ssbo | nir_var_mem_shared | nir_var_mem_global);
+         apply_barrier_for_modes(state, copies, nir_var_all & ~nir_var_read_only_modes);
          if (debug)
             dump_copy_entries(copies);
          continue;
@@ -1131,11 +1141,11 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          break;
 
       case nir_intrinsic_cmat_store:
+      case nir_intrinsic_memcpy_deref:
          if (debug)
             dump_instr(instr);
 
-         apply_barrier_for_modes(state, copies,
-                                 nir_src_as_deref(intrin->src[0])->modes);
+         apply_barrier_for_modes(state, copies, sized_write_modes(intrin));
          break;
 
       case nir_intrinsic_emit_vertex:
@@ -1162,7 +1172,7 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          if (nir_intrinsic_access(intrin) & ACCESS_VOLATILE)
             break;
 
-         nir_deref_and_path src = { nir_src_as_deref(intrin->src[0]), NULL };
+         nir_deref_and_path src = deref_from_src(intrin->src[0]);
 
          /* If this is a load from a read-only mode, then all this pass would
           * do is combine redundant loads and CSE should be more efficient for
@@ -1171,12 +1181,6 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          nir_variable_mode ignore = nir_var_read_only_modes & ~nir_var_vec_indexable_modes;
          if (nir_deref_mode_must_be(src.instr, ignore))
             break;
-
-         /* Ignore trivial casts. If trivial casts are applied to array derefs of vectors,
-          * not doing this causes is_array_deref_of_vector to (wrongly) return false. */
-         while (src.instr->deref_type == nir_deref_type_cast &&
-                nir_deref_instr_parent(src.instr) && nir_deref_cast_is_trivial(src.instr))
-            src.instr = nir_deref_instr_parent(src.instr);
 
          /* Direct array_derefs of vectors operate on the vectors (the parent
           * deref).  Indirects will be handled like other derefs.
@@ -1225,6 +1229,7 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
             } else {
                /* We're turning it into a load of a different variable */
                intrin->src[0] = nir_src_for_ssa(&value.deref.instr->def);
+               nir_intrinsic_set_access(intrin, value.src_access);
 
                /* Put it back in again. */
                nir_builder_instr_insert(b, instr);
@@ -1266,14 +1271,8 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          if (debug)
             dump_instr(instr);
 
-         nir_deref_and_path dst = { nir_src_as_deref(intrin->src[0]), NULL };
+         nir_deref_and_path dst = deref_from_src(intrin->src[0]);
          assert(glsl_type_is_vector_or_scalar(dst.instr->type));
-
-         /* Ignore trivial casts. If trivial casts are applied to array derefs of vectors,
-          * not doing this causes is_array_deref_of_vector to (wrongly) return false. */
-         while (dst.instr->deref_type == nir_deref_type_cast &&
-                nir_deref_instr_parent(dst.instr) && nir_deref_cast_is_trivial(dst.instr))
-            dst.instr = nir_deref_instr_parent(dst.instr);
 
          /* Direct array_derefs of vectors operate on the vectors (the parent
           * deref).  Indirects will be handled like other derefs.
@@ -1358,8 +1357,8 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          if (debug)
             dump_instr(instr);
 
-         nir_deref_and_path dst = { nir_src_as_deref(intrin->src[0]), NULL };
-         nir_deref_and_path src = { nir_src_as_deref(intrin->src[1]), NULL };
+         nir_deref_and_path dst = deref_from_src(intrin->src[0]);
+         nir_deref_and_path src = deref_from_src(intrin->src[1]);
 
          /* The copy_deref intrinsic doesn't keep track of num_components, so
           * get it ourselves.
@@ -1397,15 +1396,28 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          if (try_load_from_entry(state, src_entry, b, intrin, &src, &value)) {
             /* If load works, intrin (the copy_deref) is removed. */
             if (value.is_ssa) {
-               nir_store_deref(b, dst.instr, value.ssa.def[0], full_mask);
+               nir_store_deref_with_access(b, dst.instr, value.ssa.def[0], full_mask,
+                                           nir_intrinsic_dst_access(intrin));
             } else {
                /* If this would be a no-op self-copy, don't bother. */
                comp = nir_compare_derefs_and_paths(state->mem_ctx, &value.deref, &dst);
-               if (comp & nir_derefs_equal_bit)
+               if (comp & nir_derefs_equal_bit) {
+                  state->progress = true;
                   continue;
+               }
+
+               if (comp != nir_derefs_do_not_alias) {
+                  /* Keep the original copy: forwarding could clobber unread elements. */
+                  nir_builder_instr_insert(b, instr);
+                  if (value.deref.instr != src_entry->src.deref.instr)
+                     nir_instr_free_and_dce(&value.deref.instr->instr);
+                  kill_aliases(state, copies, &dst, full_mask);
+                  break;
+               }
 
                /* Just turn it into a copy of a different deref */
                intrin->src[1] = nir_src_for_ssa(&value.deref.instr->def);
+               nir_intrinsic_set_src_access(intrin, value.src_access);
 
                /* Put it back in again. */
                nir_builder_instr_insert(b, instr);
@@ -1413,11 +1425,16 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
 
             state->progress = true;
          } else {
+            /* The copy can overwrite its own source. */
+            if (comp != nir_derefs_do_not_alias) {
+               kill_aliases(state, copies, &dst, full_mask);
+               break;
+            }
             value = (struct value){
                .is_ssa = false,
-               { .deref = src },
+               .deref = src,
+               .src_access = nir_intrinsic_src_access(intrin),
             };
-            state->has_non_ssa_src_entries = true;
          }
 
          nir_variable *src_var = nir_deref_instr_get_variable(src.instr);
@@ -1431,6 +1448,8 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          struct copy_entry *dst_entry =
             get_entry_and_kill_aliases(state, copies, &dst, full_mask);
          value_set_from_value(&dst_entry->src, &value, 0, full_mask);
+         if (!value.is_ssa)
+            state->deref_copy_dst_modes |= dst._path->path[0]->modes;
          break;
       }
 
@@ -1449,7 +1468,6 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          break;
       }
 
-      case nir_intrinsic_memcpy_deref:
       case nir_intrinsic_deref_atomic:
       case nir_intrinsic_deref_atomic_swap:
          if (debug)
@@ -1642,7 +1660,7 @@ nir_copy_prop_vars_impl(nir_function_impl *impl)
       .impl = impl,
       .mem_ctx = mem_ctx,
       .lin_ctx = linear_context(mem_ctx),
-      .has_non_ssa_src_entries = false,
+      .deref_copy_dst_modes = 0,
    };
    _mesa_pointer_hash_table_init(&state.vars_written_map, mem_ctx);
    list_inithead(&state.unused_copy_structs_list);
