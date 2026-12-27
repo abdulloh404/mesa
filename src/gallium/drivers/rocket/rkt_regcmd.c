@@ -177,17 +177,31 @@ emit_convolution(struct rkt_ml_subgraph *subgraph,
            DPU_RDMA_RDMA_S_POINTER_EXECUTER_PP_EN(1) |
            DPU_RDMA_RDMA_S_POINTER_POINTER_PP_EN(1));
    EMIT(REG_CNA_CONV_CON1, con1);
-   EMIT(REG_CNA_CONV_CON2,
-        CNA_CONV_CON2_FEATURE_GRAINS(
-           50 + task->stride_y + 1)); /* Magic: Seems to pass the most tests */
+   if (task->input_width == 1 && task->input_height == 1) {
+      /* 1x1 inputs (such as fully connected layers lowered to 1x1 conv);
+       * the vendor compiler emits FEATURE_GRAINS=2 for this shape. */
+      EMIT(REG_CNA_CONV_CON2, CNA_CONV_CON2_FEATURE_GRAINS(2));
+   } else {
+      EMIT(REG_CNA_CONV_CON2,
+           CNA_CONV_CON2_FEATURE_GRAINS(
+              50 + task->stride_y + 1)); /* Magic: Seems to pass the most tests */
+   }
    EMIT(REG_CNA_CONV_CON3, CNA_CONV_CON3_CONV_X_STRIDE(task->stride_x) |
                               CNA_CONV_CON3_CONV_Y_STRIDE(task->stride_y));
    EMIT(REG_CNA_DATA_SIZE0,
         CNA_DATA_SIZE0_DATAIN_WIDTH(task->input_width) |
            CNA_DATA_SIZE0_DATAIN_HEIGHT(task->input_height));
 
+   unsigned input_channels_real = task->input_channels_real - 1;
+   if (task->input_width == 1 && task->input_height == 1 &&
+       task->input_channels > 0xff) {
+      /* The vendor compiler encodes wide 1x1 inputs as the number of
+       * 16-channel atoms plus one, not as channels - 1. */
+      input_channels_real =
+         DIV_ROUND_UP(task->input_channels, FEATURE_ATOMIC_SIZE) + 1;
+   }
    EMIT(REG_CNA_DATA_SIZE1,
-        CNA_DATA_SIZE1_DATAIN_CHANNEL_REAL(task->input_channels_real - 1) |
+        CNA_DATA_SIZE1_DATAIN_CHANNEL_REAL(input_channels_real) |
            CNA_DATA_SIZE1_DATAIN_CHANNEL(task->input_channels));
 
    EMIT(REG_CNA_DATA_SIZE2, CNA_DATA_SIZE2_DATAOUT_WIDTH(task->output_width));
