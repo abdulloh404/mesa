@@ -62,7 +62,19 @@
 static bool
 opt_constant_add(struct v3d_compile *c, struct qinst *inst, union fi *values)
 {
-        /* FIXME: handle more add operations */
+        /* FIXME: handle more add operations.  NIR's constant folding runs
+         * before the back end, so ALU instructions with both operands
+         * constant are rare here: folding shader-db on V3D 4.2 and 7.1
+         * shows only the existing VFPACK case ever folds.  Measure before
+         * adding new cases.
+         */
+        if (inst->qpu.alu.add.a.unpack != V3D_QPU_UNPACK_NONE ||
+            inst->qpu.alu.add.b.unpack != V3D_QPU_UNPACK_NONE ||
+            inst->qpu.flags.apf != V3D_QPU_PF_NONE ||
+            inst->qpu.flags.auf != V3D_QPU_UF_NONE) {
+                return false;
+        }
+
         struct qreg unif = { };
         switch (inst->qpu.alu.add.op) {
         case V3D_QPU_A_ADD:
@@ -143,7 +155,10 @@ try_opt_constant_alu(struct v3d_compile *c, struct qinst *inst)
                 return false;
         }
 
-        /* FIXME: handle mul operations */
+        /* FIXME: handle mul operations.  NIR's constant folding
+         * runs before the back end: no mul-pipe operation folded across
+         * shader-db on V3D 4.2 and 7.1.
+         */
         if (vir_is_add(inst))
                 return opt_constant_add(c, inst, values);
 
