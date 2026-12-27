@@ -10,13 +10,16 @@
 #include <unistd.h>
 
 #include "drm-uapi/drm.h"
+#include "util/cnd_monotonic.h"
 #include "util/hash_table.h"
 #include "util/os_file.h"
+#include "util/timespec.h"
 #include "util/u_idalloc.h"
 #include "util/u_sync_provider.h"
 
 struct sim_sync_provider {
    struct util_sync_provider base;
+   struct vn_refcount refcount;
 
    mtx_t mutex;
    struct hash_table *syncobjs;
@@ -25,6 +28,7 @@ struct sim_sync_provider {
 
 struct sim_syncobj {
    mtx_t mutex;
+   struct u_cnd_monotonic cond;
    int pending_fd;
    bool signaled;
 
@@ -42,6 +46,11 @@ sim_syncobj_create(struct util_sync_provider *p,
    struct sim_syncobj *syncobj = calloc(1, sizeof(*syncobj));
    if (!syncobj)
       return -ENOMEM;
+
+   if (u_cnd_monotonic_init(&syncobj->cond) != thrd_success) {
+      free(syncobj);
+      return -ENOMEM;
+   }
 
    mtx_init(&syncobj->mutex, mtx_plain);
    syncobj->pending_fd = -1;
@@ -68,6 +77,7 @@ sim_syncobj_destroy_locked(struct hash_entry *entry)
    if (syncobj->pending_fd >= 0)
       close(syncobj->pending_fd);
 
+   u_cnd_monotonic_destroy(&syncobj->cond);
    mtx_destroy(&syncobj->mutex);
    free(syncobj);
 }
@@ -140,8 +150,10 @@ sim_syncobj_reset(struct util_sync_provider *p,
 
    for (uint32_t i = 0; i < num_handles; i++) {
       struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handles[i]);
-      if (!syncobj)
-         return -1;
+      if (!syncobj) {
+         errno = ENOENT;
+         return -ENOENT;
+      }
 
       mtx_lock(&syncobj->mutex);
       syncobj->signaled = false;
@@ -150,6 +162,33 @@ sim_syncobj_reset(struct util_sync_provider *p,
          close(syncobj->pending_fd);
          syncobj->pending_fd = -1;
       }
+      mtx_unlock(&syncobj->mutex);
+   }
+
+   return 0;
+}
+
+static int
+sim_syncobj_signal(struct util_sync_provider *p,
+                   const uint32_t *handles,
+                   uint32_t num_handles)
+{
+   struct sim_sync_provider *sim = (struct sim_sync_provider *)p;
+
+   for (uint32_t i = 0; i < num_handles; i++) {
+      struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handles[i]);
+      if (!syncobj) {
+         errno = ENOENT;
+         return -ENOENT;
+      }
+
+      mtx_lock(&syncobj->mutex);
+      if (syncobj->pending_fd >= 0) {
+         close(syncobj->pending_fd);
+         syncobj->pending_fd = -1;
+      }
+      syncobj->signaled = true;
+      u_cnd_monotonic_broadcast(&syncobj->cond);
       mtx_unlock(&syncobj->mutex);
    }
 
@@ -167,13 +206,42 @@ sim_syncobj_query(struct util_sync_provider *p,
 
    for (uint32_t i = 0; i < num_handles; i++) {
       struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handles[i]);
-      if (!syncobj)
-         return -1;
+      if (!syncobj) {
+         errno = ENOENT;
+         return -ENOENT;
+      }
 
       mtx_lock(&syncobj->mutex);
       sim_syncobj_update_locked(syncobj, 0);
       points[i] = syncobj->signaled;
       mtx_unlock(&syncobj->mutex);
+   }
+
+   return 0;
+}
+
+static int
+sim_syncobj_wait_for_submit_locked(struct sim_syncobj *syncobj,
+                                   int64_t timeout_nsec)
+{
+   while (!syncobj->signaled && syncobj->pending_fd < 0) {
+      if (timeout_nsec == INT64_MAX) {
+         if (u_cnd_monotonic_wait(&syncobj->cond, &syncobj->mutex) !=
+             thrd_success)
+            return -EIO;
+      } else {
+         if (os_time_get_nano() >= timeout_nsec)
+            return -ETIME;
+
+         struct timespec ts;
+         timespec_from_nsec(&ts, timeout_nsec);
+         int ret =
+            u_cnd_monotonic_timedwait(&syncobj->cond, &syncobj->mutex, &ts);
+         if (ret == thrd_timedout)
+            return -ETIME;
+         if (ret != thrd_success)
+            return -EIO;
+      }
    }
 
    return 0;
@@ -195,16 +263,49 @@ sim_syncobj_wait(struct util_sync_provider *p,
                                                           : 0;
    const int poll_timeout = vn_timeout_to_poll_timeout(rel_timeout);
    const bool wait_all = !!(flags & DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL);
+   const bool wait_for_submit =
+      !!(flags & DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT);
 
    /* TODO poll all fds at the same time */
    for (uint32_t i = 0; i < num_handles; i++) {
       struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handles[i]);
-      if (!syncobj)
-         return -1;
+      if (!syncobj) {
+         errno = ENOENT;
+         return -ENOENT;
+      }
 
       mtx_lock(&syncobj->mutex);
-      if (!syncobj->signaled)
-         sim_syncobj_update_locked(syncobj, poll_timeout);
+      if (wait_for_submit && (wait_all || num_handles == 1) &&
+          !syncobj->signaled && syncobj->pending_fd < 0) {
+         int ret = sim_syncobj_wait_for_submit_locked(syncobj, timeout_nsec);
+         if (ret) {
+            mtx_unlock(&syncobj->mutex);
+            errno = -ret;
+            return ret;
+         }
+      }
+
+      if (!syncobj->signaled && syncobj->pending_fd >= 0) {
+         if (poll_timeout == 0) {
+            sim_syncobj_update_locked(syncobj, 0);
+         } else {
+            int fd = os_dupfd_cloexec(syncobj->pending_fd);
+            if (fd < 0) {
+               int err = errno;
+               mtx_unlock(&syncobj->mutex);
+               errno = err;
+               return -err;
+            }
+            mtx_unlock(&syncobj->mutex);
+
+            const bool ready = sim_syncobj_poll(fd, poll_timeout);
+            close(fd);
+
+            mtx_lock(&syncobj->mutex);
+            if (ready)
+               sim_syncobj_update_locked(syncobj, 0);
+         }
+      }
 
       if (!syncobj->signaled) {
          if (!wait_all && i < num_handles - 1 && syncobj->pending_fd < 0) {
@@ -237,14 +338,26 @@ sim_syncobj_export_sync_file(struct util_sync_provider *p,
    struct sim_sync_provider *sim = (struct sim_sync_provider *)p;
 
    struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handle);
-   if (!syncobj)
-      return -1;
+   if (!syncobj) {
+      errno = ENOENT;
+      return -ENOENT;
+   }
 
+   int ret = 0;
    int fd = -1;
    mtx_lock(&syncobj->mutex);
-   if (syncobj->pending_fd >= 0)
+   if (syncobj->pending_fd >= 0) {
       fd = os_dupfd_cloexec(syncobj->pending_fd);
+      if (fd < 0)
+         ret = -errno;
+   } else if (!syncobj->signaled) {
+      errno = EINVAL;
+      ret = -EINVAL;
+   }
    mtx_unlock(&syncobj->mutex);
+
+   if (ret)
+      return ret;
 
    *out_sync_file_fd = fd;
 
@@ -259,18 +372,24 @@ sim_syncobj_import_sync_file(struct util_sync_provider *p,
    struct sim_sync_provider *sim = (struct sim_sync_provider *)p;
 
    struct sim_syncobj *syncobj = sim_syncobj_lookup(sim, handle);
-   if (!syncobj)
-      return 0;
+   if (!syncobj) {
+      errno = ENOENT;
+      return -ENOENT;
+   }
 
-   int pending_fd = os_dupfd_cloexec(sync_file_fd);
-   if (pending_fd < 0)
-      return -errno;
+   int pending_fd = -1;
+   if (sync_file_fd >= 0) {
+      pending_fd = os_dupfd_cloexec(sync_file_fd);
+      if (pending_fd < 0)
+         return -errno;
+   }
 
    mtx_lock(&syncobj->mutex);
    if (syncobj->pending_fd >= 0)
       close(syncobj->pending_fd);
    syncobj->pending_fd = pending_fd;
-   syncobj->signaled = false;
+   syncobj->signaled = pending_fd < 0;
+   u_cnd_monotonic_broadcast(&syncobj->cond);
    mtx_unlock(&syncobj->mutex);
 
    return 0;
@@ -281,12 +400,23 @@ sim_syncobj_finalize(struct util_sync_provider *p)
 {
    struct sim_sync_provider *sim = (struct sim_sync_provider *)p;
 
+   if (!vn_refcount_dec(&sim->refcount))
+      return;
+
    /* destroy ht first since syncobj teardown requires sim->ida */
    _mesa_hash_table_destroy(sim->syncobjs, sim_syncobj_destroy_locked);
 
    util_idalloc_fini(&sim->ida);
    mtx_destroy(&sim->mutex);
    free(sim);
+}
+
+static struct util_sync_provider *
+sim_syncobj_clone(struct util_sync_provider *p)
+{
+   struct sim_sync_provider *sim = (struct sim_sync_provider *)p;
+   vn_refcount_inc(&sim->refcount);
+   return p;
 }
 
 struct util_sync_provider *
@@ -302,6 +432,7 @@ vn_renderer_sim_syncobj_get_sync(void)
       return NULL;
    }
 
+   s->refcount = VN_REFCOUNT_INIT(1);
    mtx_init(&s->mutex, mtx_plain);
    util_idalloc_init(&s->ida, 32);
 
@@ -314,13 +445,13 @@ vn_renderer_sim_syncobj_get_sync(void)
       .export_sync_file = sim_syncobj_export_sync_file,
       .wait = sim_syncobj_wait,
       .reset = sim_syncobj_reset,
-      .signal = NULL,
+      .signal = sim_syncobj_signal,
       .timeline_signal = NULL,
       .timeline_wait = NULL,
       .query = sim_syncobj_query,
       .transfer = NULL,
       .finalize = sim_syncobj_finalize,
-      .clone = NULL,
+      .clone = sim_syncobj_clone,
    };
 
    return &s->base;
