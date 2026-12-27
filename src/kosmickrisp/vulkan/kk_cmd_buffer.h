@@ -93,6 +93,9 @@ struct kk_per_draw_data {
 
    /* Whether the last vertex of a primitive is its provoking vertex */
    uint32_t provoking_last;
+
+   /* Address of struct kk_polygon_params for polygon-point draws, else 0 */
+   uint64_t polygon_params;
 };
 
 struct kk_attachment {
@@ -141,7 +144,31 @@ struct kk_rendering_state {
 enum kk_dirty {
    KK_DIRTY_VB = BITFIELD_BIT(0),
    KK_DIRTY_OCCLUSION = BITFIELD_BIT(1),
+   KK_DIRTY_RAST_CLASS = BITFIELD_BIT(2),
 };
+
+/* The primitives the Metal rasterizer receives, after geometry and
+ * tessellation shaders and the polygon mode.
+ */
+enum kk_rast_class {
+   KK_RAST_POINTS,
+   KK_RAST_LINES,
+   KK_RAST_TRIANGLES,
+   /* Triangles drawn as their edges with Metal's wireframe fill mode */
+   KK_RAST_WIREFRAME,
+};
+
+static inline bool
+kk_rast_class_is_polygon(enum kk_rast_class rast_class)
+{
+   return rast_class == KK_RAST_TRIANGLES || rast_class == KK_RAST_WIREFRAME;
+}
+
+static inline bool
+kk_rast_class_is_line(enum kk_rast_class rast_class)
+{
+   return rast_class == KK_RAST_LINES || rast_class == KK_RAST_WIREFRAME;
+}
 
 struct kk_graphics_state {
    struct kk_rendering_state render;
@@ -152,6 +179,12 @@ struct kk_graphics_state {
    mtl_render_pass_descriptor *render_pass_descriptor;
    bool is_depth_stencil_dynamic;
    bool is_cull_front_and_back;
+   enum kk_rast_class rast_class;
+   /* Triangle fill mode of the current render encoder */
+   enum mtl_triangle_fill_mode fill_mode;
+   /* Whether hardware depth bias was suppressed for a polygon GS pipeline */
+   bool depth_bias_suppressed;
+   bool polygon_params_dirty;
    bool need_to_start_render_pass;
 
    enum kk_dirty dirty;
@@ -386,6 +419,7 @@ kk_cmd_buffer_dirty_all_gfx(struct kk_cmd_buffer *cmd)
    cmd->state.dirty_shaders = ~0u;
    cmd->state.gfx.dirty = ~0u;
    cmd->state.gfx.descriptors.root_dirty = true;
+   cmd->state.gfx.polygon_params_dirty = true;
 
    /* We just flushed out the heap use. If we want to use it again, we'll need
     * to queue a free for it again.

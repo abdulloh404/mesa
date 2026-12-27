@@ -50,6 +50,13 @@ kk_tess_info_merge(struct kk_tess_info a, struct kk_tess_info b)
 struct kk_shader_info {
    mesa_shader_stage stage;
    bool uses_per_draw_data;
+   /* The pipeline processes VK_POLYGON_MODE_POINT through a geometry shader
+    * lowered by kk_nir_lower_gs_polygon() */
+   bool polygon_gs;
+   /* That geometry shader is the driver's own passthrough, which no shader
+    * binding carries: draws take its info from here */
+   bool internal_gs;
+   struct poly_gs_info internal_gs_info;
 
    /* Required for fragment shader cull distance discards. */
    uint8_t num_cull_distances;
@@ -189,6 +196,21 @@ bool kk_nir_lower_fs_multiview(nir_shader *nir, uint32_t view_mask);
 
 bool kk_nir_lower_custom_border(nir_shader *nir);
 bool kk_nir_lower_image_view_min_lod(nir_shader *nir);
+
+/* Pipeline state needed by kk_nir_lower_gs_polygon() */
+struct kk_polygon_key {
+   /* Outputs the fragment shader reads flat */
+   uint64_t flat_outputs;
+   /* Whether the viewport Z transform may be emulated in the shader */
+   bool z_lowered;
+   /* Whether depth bias may be enabled for draws with this pipeline */
+   bool may_depth_bias;
+};
+
+bool kk_nir_lower_gs_polygon(nir_shader *gs, const struct kk_polygon_key *key);
+nir_shader *
+kk_nir_polygon_passthrough_gs(const nir_shader *src,
+                              const nir_shader_compiler_options *options);
 
 VkResult kk_compile_nir_shader(struct kk_device *dev, nir_shader *nir,
                                const VkAllocationCallbacks *alloc,

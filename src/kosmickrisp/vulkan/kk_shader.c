@@ -109,9 +109,40 @@ has_static_depth_stencil_state(const struct vk_graphics_pipeline_state *state)
       BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_DS_STENCIL_WRITE_MASK));
 }
 
+static bool kk_is_possible_both_depth_clip_clamp(
+   const struct vk_graphics_pipeline_state *state, bool enabled);
+
+static bool
+kk_topology_is_triangles(const struct vk_graphics_pipeline_state *state)
+{
+   switch (state->ia->primitive_topology) {
+   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST:
+   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:
+   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN:
+   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY:
+   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP_WITH_ADJACENCY:
+      return true;
+   default:
+      return false;
+   }
+}
+
+static bool
+kk_may_depth_bias(const struct vk_graphics_pipeline_state *state)
+{
+   return BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_RS_DEPTH_BIAS_ENABLE) ||
+          state->rs->depth_bias.enable;
+}
+
 struct kk_vs_key {
    bool is_points;
    struct vk_vertex_input_state vi;
+   /* VK_POLYGON_MODE_POINT runs through a polygon geometry shader whose shape
+    * depends on these, see kk_polygon_key_init() */
+   uint8_t polygon_mode;
+   bool triangles;
+   bool z_lowered;
+   bool may_depth_bias;
 };
 
 static void
@@ -122,6 +153,12 @@ kk_populate_vs_key(struct kk_vs_key *key,
    key->is_points =
       (state->ia->primitive_topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST);
    key->vi = *state->vi;
+   if (state->rs && state->rs->polygon_mode == VK_POLYGON_MODE_POINT) {
+      key->polygon_mode = state->rs->polygon_mode;
+      key->triangles = kk_topology_is_triangles(state);
+      key->z_lowered = kk_is_possible_both_depth_clip_clamp(state, false);
+      key->may_depth_bias = kk_may_depth_bias(state);
+   }
 }
 
 struct kk_fs_key {
@@ -1485,6 +1522,14 @@ gather_graphics_pipeline_create_info(
 
       info->vs.additional_stages_bits |= BITFIELD_BIT(stage);
 
+      if (s->info.polygon_gs) {
+         info->polygon_gs = true;
+         if (s->info.internal_gs) {
+            info->internal_gs = true;
+            info->internal_gs_info = s->info.gs;
+         }
+      }
+
       if (s->info.stage == MESA_SHADER_TESS_CTRL)
          info->vs.tess_local_thread_size = s->info.tess.tcs_output_patch_size;
 
@@ -1700,6 +1745,71 @@ kk_forward_gs_primitive_id(nir_shader *gs, nir_shader *fs)
    gs->info.outputs_written |= BITFIELD64_BIT(slot);
 }
 
+/* Whether the pipeline's triangles go through a polygon point geometry shader,
+ * see kk_nir_lower_gs_polygon(). Polygon mode and the topology class are
+ * static: neither VK_EXT_extended_dynamic_state3's polygon mode nor
+ * dynamicPrimitiveTopologyUnrestricted is exposed.
+ *
+ * LINE uses Metal's wireframe fill mode directly.
+ */
+static bool
+kk_wants_polygon_gs(const struct vk_graphics_pipeline_state *state,
+                    nir_shader *const *nir, uint32_t count)
+{
+   if (!state || !state->rs || !state->ia ||
+       state->rs->polygon_mode != VK_POLYGON_MODE_POINT)
+      return false;
+
+   /* The last pre-rasterization stage, before the fragment shader if any */
+   unsigned last_index = nir[count - 1]->info.stage == MESA_SHADER_FRAGMENT
+                            ? count - 2
+                            : count - 1;
+   if (count < 1 || last_index >= count)
+      return false;
+   nir_shader *last = nir[last_index];
+
+   if (last->info.stage == MESA_SHADER_GEOMETRY)
+      return last->info.gs.output_primitive == MESA_PRIM_TRIANGLE_STRIP;
+   if (last->info.stage == MESA_SHADER_TESS_EVAL) {
+      nir_shader *tcs = nir[last_index - 1];
+      return !last->info.tess.point_mode && !tcs->info.tess.point_mode &&
+             last->info.tess._primitive_mode != TESS_PRIMITIVE_ISOLINES &&
+             tcs->info.tess._primitive_mode != TESS_PRIMITIVE_ISOLINES;
+   }
+   if (last->info.stage != MESA_SHADER_VERTEX)
+      return false;
+
+   return kk_topology_is_triangles(state);
+}
+
+static bool
+gather_flat_input(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+   uint64_t *flat = data;
+   if (intr->intrinsic != nir_intrinsic_load_input)
+      return false;
+
+   nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
+   unsigned location = sem.location + nir_src_as_uint(intr->src[0]);
+   if (location < 64)
+      *flat |= BITFIELD64_BIT(location);
+   return false;
+}
+
+static void
+kk_polygon_key_init(struct kk_polygon_key *key,
+                    const struct vk_graphics_pipeline_state *state,
+                    nir_shader *fs)
+{
+   *key = (struct kk_polygon_key){
+      .z_lowered = kk_is_possible_both_depth_clip_clamp(state, false),
+      .may_depth_bias = kk_may_depth_bias(state),
+   };
+
+   nir_shader_intrinsics_pass(fs, gather_flat_input, nir_metadata_all,
+                              &key->flat_outputs);
+}
+
 static VkResult
 kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
                    struct vk_shader_compile_info *infos,
@@ -1715,9 +1825,22 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
    enum kk_feature_key features = kk_make_feature_key(enabled_features, pdev);
 
    /* Vulkan doesn't enforce a fragment shader to build pipelines. We may need
-    * to create one. */
-   nir_shader *nir_shaders[shader_count + 1u];
-   struct kk_shader *shaders[shader_count + 1u];
+    * to create one, and/or a passthrough geometry shader for polygon point
+    * mode. */
+   nir_shader *nir_shaders[shader_count + 2u];
+   struct kk_shader *shaders[shader_count + 2u];
+   bool generated[shader_count + 2u];
+   memset(generated, 0, sizeof(generated));
+
+   nir_shader *unlowered[shader_count];
+   for (uint32_t i = 0u; i < shader_count; ++i)
+      unlowered[i] = infos[i].nir;
+   bool polygon_gs =
+      shader_count > 0 && kk_wants_polygon_gs(state, unlowered, shader_count);
+   uint32_t last_index =
+      shader_count > 0 && infos[shader_count - 1u].stage == MESA_SHADER_FRAGMENT
+         ? shader_count - 2u
+         : shader_count - 1u;
 
    /* Lower shaders, notably lowering IO. This is a prerequisite for intershader
     * optimization. */
@@ -1726,10 +1849,12 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
       const struct vk_shader_compile_info *info = &infos[i];
       nir_shader *nir = info->nir;
 
-      /* Stages before the tessellator or a GS run as compute */
+      /* Stages before the tessellator or a GS run as compute, including the
+       * stage feeding a polygon geometry shader */
       bool emulated_stage =
-         info->next_stage_mask & (VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
-                                  VK_SHADER_STAGE_GEOMETRY_BIT);
+         (info->next_stage_mask & (VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT |
+                                   VK_SHADER_STAGE_GEOMETRY_BIT)) ||
+         (polygon_gs && i == last_index && info->stage != MESA_SHADER_GEOMETRY);
 
       msl_preprocess_nir_workarounds(nir, pdev->settings.disabled_workarounds);
       kk_lower_nir(dev, nir, emulated_stage, info->robustness,
@@ -1748,7 +1873,45 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
    if (state && infos[shader_count - 1u].stage != MESA_SHADER_FRAGMENT) {
       nir_shaders[shader_count] =
          get_empty_nir(dev, MESA_SHADER_FRAGMENT, state, features);
+      generated[shader_count] = true;
       total_shaders += 1u;
+   }
+
+   /* The polygon geometry shader: the application's, lowered, or a
+    * passthrough of the last stage's outputs inserted before the FS */
+   uint32_t polygon_gs_index = UINT32_MAX;
+   if (polygon_gs) {
+      struct kk_polygon_key gs_key;
+      kk_polygon_key_init(&gs_key, state, nir_shaders[total_shaders - 1u]);
+
+      nir_shader *last = nir_shaders[last_index];
+      nir_shader *gs = last;
+      if (last->info.stage != MESA_SHADER_GEOMETRY) {
+         gs = kk_nir_polygon_passthrough_gs(last, &kk_nir_options);
+         if (!gs) {
+            result = vk_error(dev, VK_ERROR_OUT_OF_HOST_MEMORY);
+            goto fail_nir;
+         }
+         last->info.next_stage = MESA_SHADER_GEOMETRY;
+         gs->info.next_stage = MESA_SHADER_FRAGMENT;
+         for (uint32_t j = total_shaders; j > last_index + 1u; --j) {
+            nir_shaders[j] = nir_shaders[j - 1u];
+            generated[j] = generated[j - 1u];
+         }
+         nir_shaders[last_index + 1u] = gs;
+         generated[last_index + 1u] = true;
+         total_shaders += 1u;
+      }
+      polygon_gs_index = last->info.stage == MESA_SHADER_GEOMETRY
+                            ? last_index
+                            : last_index + 1u;
+
+      if (!kk_nir_lower_gs_polygon(gs, &gs_key)) {
+         result = vk_error(dev, VK_ERROR_INVALID_SHADER_NV);
+         goto fail_nir;
+      }
+      /* Lower the draw parameters the polygon lowering reads */
+      NIR_PASS(_, gs, kk_nir_lower_descriptors, &rs_none, 0, NULL);
    }
 
    /* KK_WORKAROUND_19 */
@@ -1776,6 +1939,11 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
       result =
          kk_compile_shader(dev, nir_shaders[i], prev_stage, vertex_robustness,
                            state, pAllocator, &shaders[i], apply_wa19);
+
+      if (result == VK_SUCCESS && i == polygon_gs_index) {
+         shaders[i]->info.polygon_gs = true;
+         shaders[i]->info.internal_gs = generated[i];
+      }
 
       if (result != VK_SUCCESS) {
          /* Clean up all the shaders before this point */
@@ -1810,22 +1978,36 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
       gather_graphics_pipeline_create_info(state, shaders, total_shaders);
       result = kk_compile_graphics_pipeline(dev, shaders[0]);
 
-      /* Free generated fragment shader */
-      if (shader_count != total_shaders)
-         kk_shader_destroy(&dev->vk, shaders[shader_count], pAllocator);
+      /* Free the generated shaders, whose code is in the pipeline now */
+      for (uint32_t i = 0; i < total_shaders; i++) {
+         if (generated[i])
+            kk_shader_destroy(&dev->vk, shaders[i], pAllocator);
+      }
    }
 
    if (result != VK_SUCCESS) {
-      for (uint32_t i = 0; i < shader_count; i++) {
-         kk_shader_destroy(&dev->vk, shaders[i], pAllocator);
+      for (uint32_t i = 0; i < total_shaders; i++) {
+         if (!generated[i])
+            kk_shader_destroy(&dev->vk, shaders[i], pAllocator);
       }
 
       /* Memset the output array */
       memset(shaders_out, 0, shader_count * sizeof(*shaders_out));
    } else {
-      memcpy(shaders_out, shaders, shader_count * sizeof(*shaders_out));
+      uint32_t n = 0;
+      for (uint32_t i = 0; i < total_shaders; i++) {
+         if (!generated[i])
+            shaders_out[n++] = &shaders[i]->vk;
+      }
+      assert(n == shader_count);
    }
 
+   return result;
+
+fail_nir:
+   for (uint32_t i = 0; i < total_shaders; i++)
+      ralloc_free(nir_shaders[i]);
+   memset(shaders_out, 0, shader_count * sizeof(*shaders_out));
    return result;
 }
 

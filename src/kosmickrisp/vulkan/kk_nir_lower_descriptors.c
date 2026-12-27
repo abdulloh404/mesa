@@ -446,6 +446,9 @@ try_lower_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
       return true;
    }
 
+   case nir_intrinsic_load_polygon_params_kk:
+      return lower_sysval_to_per_draw(b, intrin, polygon_params);
+
    case nir_intrinsic_load_push_constant:
       return lower_load_push_constant(b, intrin, ctx);
 
