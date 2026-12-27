@@ -755,14 +755,16 @@ prepare_mipmap_level(struct gl_context *ctx,
  * When finished, all the gl_texture_image structures for the smaller
  * mipmap levels will be consistent with the base level (in terms of
  * dimensions, format, etc).
+ * For cube maps, target is the face whose base level the mipmaps will be
+ * generated from. It's not necessarily the only face that has an image.
  */
 void
 _mesa_prepare_mipmap_levels(struct gl_context *ctx,
-                            struct gl_texture_object *texObj,
+                            struct gl_texture_object *texObj, GLenum target,
                             unsigned baseLevel, unsigned maxLevel)
 {
    const struct gl_texture_image *baseImage =
-      _mesa_select_tex_image(texObj, texObj->Target, baseLevel);
+      _mesa_select_tex_image(texObj, target, baseLevel);
 
    if (baseImage == NULL)
       return;
@@ -1092,7 +1094,8 @@ _mesa_generate_mipmap(struct gl_context *ctx, GLenum target,
    int maxLevel = MIN2(max_texture_level, max_supported_level);
    assert(maxLevel >= 0);
 
-   _mesa_prepare_mipmap_levels(ctx, texObj, texObj->Attrib.BaseLevel, maxLevel);
+   _mesa_prepare_mipmap_levels(ctx, texObj, target, texObj->Attrib.BaseLevel,
+                               maxLevel);
 
    if (_mesa_is_format_compressed(srcImage->TexFormat)) {
       generate_mipmap_compressed(ctx, target, texObj, srcImage, maxLevel);
