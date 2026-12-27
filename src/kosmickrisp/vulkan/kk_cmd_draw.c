@@ -1229,8 +1229,8 @@ kk_upload_vertex_params(struct kk_cmd_buffer *cmd,
 
    if (!indirect) {
       uint32_t verts = data->grid.size.x, instances = data->grid.size.y;
-      unsigned vb_size =
-         poly_tcs_in_size(verts * instances, vs->info.outputs_written);
+      uint64_t vb_size = poly_tcs_in_size((uint64_t)verts * instances,
+                                          vs->info.outputs_written);
 
       /* Allocate if there are any outputs, or use the null sink to trap
        * reads if there aren't. Those reads are undefined but should not
@@ -1295,18 +1295,18 @@ kk_upload_tess_params(struct kk_cmd_buffer *cmd, struct poly_tess_params *out,
       unsigned in_patches = draw->grid.size.x / args.input_patch_size;
       unsigned unrolled_patches = in_patches * draw->grid.size.y;
 
-      uint32_t alloc = 0;
-      uint32_t tcs_out_offs = alloc;
-      alloc += unrolled_patches * args.tcs_stride_el * sizeof(uint32_t);
+      uint64_t alloc = 0;
+      uint64_t tcs_out_offs = alloc;
+      alloc += (uint64_t)unrolled_patches * args.tcs_stride_el * sizeof(uint32_t);
 
-      uint32_t patch_coord_offs = alloc;
+      uint64_t patch_coord_offs = alloc;
       alloc += unrolled_patches * sizeof(uint32_t);
 
-      uint32_t count_offs = alloc;
+      uint64_t count_offs = alloc;
       alloc += unrolled_patches * sizeof(uint32_t);
 
       /* Single API draw */
-      uint32_t draw_offs = alloc;
+      uint64_t draw_offs = alloc;
       alloc += draw_stride_B;
 
       struct kk_ptr ptr = kk_pool_alloc(cmd, alloc, 4);
@@ -1375,7 +1375,7 @@ kk_upload_geometry_params(struct kk_cmd_buffer *cmd,
       gfx->gs.instance_count = params.draw.instance_count;
 
       if (shape == POLY_GS_SHAPE_DYNAMIC_INDEXED) {
-         uint32_t size_B = gfx->gs.index_count * sizeof(uint32_t);
+         uint64_t size_B = (uint64_t)gfx->gs.index_count * sizeof(uint32_t);
          params.output_index_buffer = kk_pool_alloc(cmd, size_B, 4).gpu;
          gfx->gs.index.addr = params.output_index_buffer;
          gfx->gs.index.range = size_B;
