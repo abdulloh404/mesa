@@ -364,6 +364,10 @@ mir_bundle_for_op(compiler_context *ctx, const midgard_instruction *ins)
 {
    midgard_instruction *u = mir_upload_ins(ctx, ins);
 
+   /* Inserted after scheduling, so the scheduler did not assign an ID. RA
+    * relies on bundle IDs to tell bundles apart when spilling. */
+   u->bundle_id = (1u << 31) | ctx->inserted_bundle_count++;
+
    midgard_bundle bundle = {
       .tag = ins->type,
       .instruction_count = 1,
