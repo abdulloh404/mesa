@@ -669,9 +669,9 @@ static int nv50_tls_alloc(struct nv50_screen *screen, unsigned tls_space,
    return 0;
 }
 
-int nv50_tls_realloc(struct nv50_screen *screen, unsigned tls_space)
+int nv50_tls_realloc(struct nv50_screen *screen, struct nouveau_pushbuf *push,
+                     unsigned tls_space)
 {
-   struct nouveau_pushbuf *push = screen->base.pushbuf;
    int ret;
    uint64_t tls_size;
 
@@ -686,11 +686,14 @@ int nv50_tls_realloc(struct nv50_screen *screen, unsigned tls_space)
       return -ENOMEM;
    }
 
+   if (screen->tls_bo)
+      PUSH_REF1(push, screen->tls_bo, NOUVEAU_BO_VRAM | NOUVEAU_BO_RDWR);
    nouveau_bo_ref(NULL, &screen->tls_bo);
    ret = nv50_tls_alloc(screen, tls_space, &tls_size);
    if (ret)
       return ret;
 
+   PUSH_SPACE(push, 4);
    BEGIN_NV04(push, NV50_3D(LOCAL_ADDRESS_HIGH), 3);
    PUSH_DATAh(push, screen->tls_bo->offset);
    PUSH_DATA (push, screen->tls_bo->offset);
