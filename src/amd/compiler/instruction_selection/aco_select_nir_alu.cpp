@@ -61,7 +61,8 @@ extract_8_16_bit_sgpr_element(isel_context* ctx, Temp dst, Temp vec, unsigned sr
 Temp
 get_alu_src(struct isel_context* ctx, nir_alu_src src, unsigned size = 1)
 {
-   if (src.src.ssa->num_components == 1 && size == 1)
+   assert(size > 0 && size <= NIR_MAX_VEC_COMPONENTS);
+   if (src.src.ssa->num_components == size && (size == 1 || nir_alu_src_is_trivial_ssa(&src, size)))
       return get_ssa_temp(ctx, src.src.ssa);
 
    if (nir_src_is_const(src.src) && src.src.ssa->num_components == 1 &&
@@ -76,6 +77,7 @@ get_alu_src(struct isel_context* ctx, nir_alu_src src, unsigned size = 1)
 
    Temp vec = get_ssa_temp(ctx, src.src.ssa);
    unsigned elem_size = src.src.ssa->bit_size / 8u;
+   assert(elem_size > 0 && vec.bytes() % elem_size == 0);
 
    /* Combine continuous and aligned subdword components. */
    while (size % 2 == 0 && elem_size < 4) {
@@ -94,9 +96,6 @@ get_alu_src(struct isel_context* ctx, nir_alu_src src, unsigned size = 1)
          src.swizzle[i] = src.swizzle[i * 2] / 2;
    }
 
-   assert(elem_size > 0);
-   assert(vec.bytes() % elem_size == 0);
-
    if (elem_size < 4 && vec.type() == RegType::sgpr && size == 1) {
       return extract_8_16_bit_sgpr_element(ctx, ctx->program->allocateTmp(s1), vec, elem_size * 8,
                                            src.swizzle[0], sgpr_extract_undef);
@@ -110,7 +109,6 @@ get_alu_src(struct isel_context* ctx, nir_alu_src src, unsigned size = 1)
    if (size == 1) {
       return emit_extract_vector(ctx, vec, src.swizzle[0], elem_rc);
    } else {
-      assert(size <= 4);
       std::array<Temp, NIR_MAX_VEC_COMPONENTS> elems;
       aco_ptr<Instruction> vec_instr{
          create_instruction(aco_opcode::p_create_vector, Format::PSEUDO, size, 1)};
@@ -784,6 +782,28 @@ usub32_sat(Builder& bld, Definition dst, Temp src0, Temp src1)
    return dst.getTemp();
 }
 
+void
+visit_extract_vec(isel_context* ctx, nir_alu_instr* instr)
+{
+   Builder bld = create_alu_builder(ctx, instr);
+   unsigned count = nir_op_infos[instr->op].input_sizes[0];
+   assert(instr->def.num_components == 1);
+   assert(instr->def.bit_size >= 32);
+   assert(count * (instr->def.bit_size / 32) <= 16);
+   Temp dst = get_ssa_temp(ctx, &instr->def);
+   Temp source = get_alu_src(ctx, instr->src[0], count);
+   Temp index = bld.as_uniform(get_alu_src(ctx, instr->src[1]));
+
+   if (instr->def.bit_size == 64)
+      index =
+         bld.sop2(aco_opcode::s_lshl_b32, bld.def(s1), bld.def(s1, scc), index, Operand::c32(1));
+
+   if (ctx->program->gfx_level == GFX9 && dst.type() == RegType::vgpr)
+      bld.pseudo(aco_opcode::p_movrels, Definition(dst), bld.def(s1, m0), source, index);
+   else
+      bld.pseudo(aco_opcode::p_movrels, Definition(dst), source, Operand(index, m0));
+}
+
 } // namespace
 
 void
@@ -792,6 +812,12 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
    Builder bld = create_alu_builder(ctx, instr);
    Temp dst = get_ssa_temp(ctx, &instr->def);
    switch (instr->op) {
+   case nir_op_extract_vec2:
+   case nir_op_extract_vec3:
+   case nir_op_extract_vec4:
+   case nir_op_extract_vec5:
+   case nir_op_extract_vec8:
+   case nir_op_extract_vec16: visit_extract_vec(ctx, instr); break;
    case nir_op_vec2:
    case nir_op_vec3:
    case nir_op_vec4:

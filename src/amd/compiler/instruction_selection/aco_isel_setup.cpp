@@ -429,6 +429,14 @@ init_context(isel_context* ctx, nir_shader* shader)
                   type = RegType::vgpr;
 
                switch (alu_instr->op) {
+               case nir_op_extract_vec2:
+               case nir_op_extract_vec3:
+               case nir_op_extract_vec4:
+               case nir_op_extract_vec5:
+               case nir_op_extract_vec8:
+               case nir_op_extract_vec16:
+                  type = regclasses[alu_instr->src[0].src.ssa->index].type();
+                  break;
                case nir_op_f2i16:
                case nir_op_f2u16:
                case nir_op_f2i32:

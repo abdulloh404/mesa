@@ -530,6 +530,12 @@ lower_bit_size_callback(const nir_instr *instr, enum amd_gfx_level chip, bool di
       return 0;
    nir_alu_instr *alu = nir_instr_as_alu(instr);
 
+   if (nir_op_is_extract_vec(alu->op)) {
+      if (alu->def.bit_size < 32)
+         return util_next_power_of_two(nir_ssa_alu_instr_src_components(alu, 0) * alu->def.bit_size);
+      return 0;
+   }
+
    /* If an instruction is not scalarized by this point,
     * it can be emitted as packed instruction */
    if (alu->def.num_components > 1)
@@ -609,6 +615,48 @@ ac_nir_might_lower_bit_size(const nir_shader *shader)
    }
 
    return false;
+}
+
+static uint8_t
+lower_vector_extract(const nir_instr *instr, const void *data)
+{
+   (void)data;
+
+   if (instr->type != nir_instr_type_alu)
+      return 0;
+
+   const nir_alu_instr *alu = nir_instr_as_alu(instr);
+   if (!nir_op_is_extract_vec(alu->op))
+      return 0;
+
+   unsigned count = nir_ssa_alu_instr_src_components(alu, 0);
+   if (count == 2 || ((count == 3 || count == 5) && alu->def.divergent))
+      return 1;
+
+   /* Lower to boolean bcsel. */
+   if (alu->def.bit_size == 1)
+      return 1;
+
+   /* Subdword extracts can be lowered to shifts. */
+   if (alu->def.bit_size < 32)
+      return MIN2(64, util_next_power_of_two(count * alu->def.bit_size)) / alu->def.bit_size;
+
+   /* Ensure that the index is uniform. */
+   nir_src index = alu->src[1].src;
+   if (nir_src_is_divergent(&index))
+      return 1;
+
+   unsigned max_vector = alu->def.bit_size == 64 ? 8 : 16;
+   return count > max_vector ? max_vector : 0;
+}
+
+bool
+ac_nir_lower_vector_extract(nir_shader *shader)
+{
+   nir_foreach_function_impl(impl, shader)
+      nir_metadata_require(impl, nir_metadata_divergence);
+
+   return nir_lower_alu_width(shader, lower_vector_extract, NULL);
 }
 
 static unsigned
@@ -1191,11 +1239,22 @@ ac_nir_opt_vectorize_cb(const nir_instr *instr, const void *data)
    if (instr->type != nir_instr_type_alu)
       return 0;
 
+   const nir_alu_instr *alu = nir_instr_as_alu(instr);
+   if (nir_op_is_extract_vec(alu->op)) {
+      /* Prefer to use bcsel for these. */
+      if (alu->op == nir_op_extract_vec2)
+         return 1;
+
+      if (alu->def.bit_size >= 32 && !nir_alu_has_trivial_src(alu, 0))
+         return 1;
+
+      /* Use ac_nir_lower_vector_extract() to lower unsupported instructions. */
+      return 0;
+   }
+
    enum amd_gfx_level gfx_level = *(enum amd_gfx_level*)data;
    if (gfx_level < GFX9)
       return 1;
-
-   const nir_alu_instr *alu = nir_instr_as_alu(instr);
 
    switch (alu->op) {
    case nir_op_f2e4m3fn:

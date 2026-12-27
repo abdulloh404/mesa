@@ -1822,6 +1822,7 @@ pseudo_can_accept_constant(const aco_ptr<Instruction>& instr, unsigned operand)
    case aco_opcode::p_split_vector:
    case aco_opcode::p_extract:
    case aco_opcode::p_insert: return operand != 0;
+   case aco_opcode::p_movrels:
    case aco_opcode::p_bpermute_readlane:
    case aco_opcode::p_bpermute_shared_vgpr:
    case aco_opcode::p_bpermute_permlane:

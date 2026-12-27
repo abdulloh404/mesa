@@ -733,6 +733,9 @@ typedef struct nir_shader_compiler_options {
    /** Backend supports bitfield_select. */
    bool has_bitfield_select;
 
+   /** Emit extract_vecN for dynamic vector indexing in nir_vector_extract(). */
+   bool has_extract_vec;
+
    /** Backend supports uclz. */
    bool has_uclz;
 

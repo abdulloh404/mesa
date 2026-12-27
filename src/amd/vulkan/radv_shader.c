@@ -73,6 +73,7 @@ get_nir_options_for_stage(struct radv_compiler_info *compiler_info, mesa_shader_
    }
    options->max_unroll_iterations = 32;
    options->max_unroll_iterations_aggressive = 128;
+   options->has_extract_vec = true;
    options->lower_doubles_options = nir_lower_drcp | nir_lower_dsqrt | nir_lower_drsq | nir_lower_ddiv;
    options->frag_coord_form = nir_frag_coord_xy_z_w_separate | nir_frag_coord_use_w_rcp;
    options->io_options |= nir_io_mediump_is_32bit | nir_io_radv_intrinsic_component_workaround;
@@ -93,6 +94,9 @@ vectorize_vec2_16bit(const nir_instr *instr, const void *_)
       return 0;
 
    const nir_alu_instr *alu = nir_instr_as_alu(instr);
+   if (nir_op_is_extract_vec(alu->op))
+      return 0;
+
    switch (alu->op) {
    case nir_op_f2e4m3fn:
    case nir_op_f2e4m3fn_sat:
@@ -2936,6 +2940,8 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
 
    /* Wave and workgroup size should already be filled. */
    assert(stage->info.wave_size && stage->info.workgroup_size);
+
+   NIR_PASS(_, stage->nir, ac_nir_lower_vector_extract);
 
    if (stage->stage == MESA_SHADER_FRAGMENT) {
       if (!stage->key.optimisations_disabled) {

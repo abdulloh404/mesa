@@ -99,6 +99,10 @@ instr_cost(loop_info_state *state, nir_instr *instr,
        * so can the selection.
        */
       return 0;
+   } else if (nir_op_is_extract_vec(alu->op) &&
+              is_const_after_unrolling(state, alu->src[1].src.ssa)) {
+      /* Copy propagation turns a constant-index extract into a swizzle. */
+      return 0;
    } else if (nir_op_is_vec_or_mov(alu->op)) {
       /* movs and vecs are likely free. */
       return 0;

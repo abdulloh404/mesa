@@ -94,15 +94,16 @@ static LLVMValueRef get_alu_src(struct ac_nir_context *ctx, nir_alu_src src,
    }
 
    if (need_swizzle || num_components != src_components) {
-      LLVMValueRef masks[] = {LLVMConstInt(ctx->ac.i32, src.swizzle[0], false),
-                              LLVMConstInt(ctx->ac.i32, src.swizzle[1], false),
-                              LLVMConstInt(ctx->ac.i32, src.swizzle[2], false),
-                              LLVMConstInt(ctx->ac.i32, src.swizzle[3], false)};
+      LLVMValueRef masks[NIR_MAX_VEC_COMPONENTS];
+      for (unsigned i = 0; i < num_components; i++)
+         masks[i] = LLVMConstInt(ctx->ac.i32, src.swizzle[i], false);
 
       if (src_components > 1 && num_components == 1) {
          value = LLVMBuildExtractElement(ctx->ac.builder, value, masks[0], "");
       } else if (src_components == 1 && num_components > 1) {
-         LLVMValueRef values[] = {value, value, value, value};
+         LLVMValueRef values[NIR_MAX_VEC_COMPONENTS];
+         for (unsigned i = 0; i < num_components; i++)
+            values[i] = value;
          value = ac_build_gather_values(&ctx->ac, values, num_components);
       } else {
          LLVMValueRef swizzle = LLVMConstVector(masks, num_components);
@@ -506,6 +507,14 @@ static bool visit_alu(struct ac_nir_context *ctx, const nir_alu_instr *instr)
    switch (instr->op) {
    case nir_op_mov:
       result = src[0];
+      break;
+   case nir_op_extract_vec2:
+   case nir_op_extract_vec3:
+   case nir_op_extract_vec4:
+   case nir_op_extract_vec5:
+   case nir_op_extract_vec8:
+   case nir_op_extract_vec16:
+      result = LLVMBuildExtractElement(ctx->ac.builder, src[0], src[1], "");
       break;
    case nir_op_fneg:
       src[0] = ac_to_float(&ctx->ac, src[0]);

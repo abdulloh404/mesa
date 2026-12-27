@@ -2538,6 +2538,31 @@ lower_to_hw_instr(Program* program)
                }
                break;
             }
+            case aco_opcode::p_movrels: {
+               if (instr->definitions[0].regClass().type() == RegType::sgpr) {
+                  bld.sop1(instr->definitions[0].size() == 2 ? aco_opcode::s_movrels_b64
+                                                             : aco_opcode::s_movrels_b32,
+                           instr->definitions[0], instr->operands[0], instr->operands[1]);
+               } else {
+                  if (program->gfx_level == GFX9)
+                     bld.sopc(aco_opcode::s_set_gpr_idx_on, instr->definitions[1],
+                              instr->operands[1], Operand::c32(1));
+
+                  for (unsigned i = 0; i < instr->definitions[0].size(); i++) {
+                     RegClass rc = RegClass(RegType::vgpr, instr->operands[0].size() -
+                                                              instr->definitions[0].size() + 1);
+                     Operand src(instr->operands[0].physReg().advance(i * 4), rc);
+                     Definition dst(instr->definitions[0].physReg().advance(i * 4), v1);
+                     if (program->gfx_level == GFX9)
+                        bld.vop1(aco_opcode::v_mov_b32, dst, src);
+                     else
+                        bld.vop1(aco_opcode::v_movrels_b32, dst, src, instr->operands[1]);
+                  }
+                  if (program->gfx_level == GFX9)
+                     bld.sopp(aco_opcode::s_set_gpr_idx_off);
+               }
+               break;
+            }
             case aco_opcode::p_pops_gfx9_add_exiting_wave_id: {
                bld.sop2(aco_opcode::s_add_i32, instr->definitions[0], instr->definitions[1],
                         Operand(pops_exiting_wave_id, s1), instr->operands[0]);

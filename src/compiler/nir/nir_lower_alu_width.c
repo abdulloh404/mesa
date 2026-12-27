@@ -200,6 +200,29 @@ lower_fdot(nir_alu_instr *alu, nir_builder *builder, bool is_bfloat16)
 }
 
 static nir_def *
+lower_extract_vec(nir_builder *b, nir_def *vec, nir_def *index,
+                  unsigned start, unsigned end, unsigned target_width)
+{
+   unsigned width = end - start;
+   if (width == 1)
+      return nir_channel(b, vec, start);
+
+   if (width > target_width) {
+      unsigned middle = start + width / 2;
+      nir_def *lo = lower_extract_vec(b, vec, index, start, middle, target_width);
+      nir_def *hi = lower_extract_vec(b, vec, index, middle, end, target_width);
+      return nir_bcsel(b, nir_ult_imm(b, index, middle), lo, hi);
+   }
+
+   unsigned swizzle[NIR_MAX_VEC_COMPONENTS];
+   for (unsigned i = 0; i < width; i++)
+      swizzle[i] = start + i;
+   nir_def *slice = nir_swizzle(b, vec, swizzle, width);
+   nir_def *relative_index = start ? nir_iadd_imm(b, index, -(int)start) : index;
+   return nir_vector_extract(b, slice, relative_index);
+}
+
+static nir_def *
 lower_alu_instr_width(nir_builder *b, nir_instr *instr, void *_data)
 {
    struct alu_width_data *data = _data;
@@ -229,6 +252,19 @@ lower_alu_instr_width(nir_builder *b, nir_instr *instr, void *_data)
       return lower_reduction(alu, chan, merge, b, true);
 
    switch (alu->op) {
+   case nir_op_extract_vec2:
+   case nir_op_extract_vec3:
+   case nir_op_extract_vec4:
+   case nir_op_extract_vec5:
+   case nir_op_extract_vec8:
+   case nir_op_extract_vec16: {
+      unsigned source_width = nir_op_infos[alu->op].input_sizes[0];
+      if (source_width <= target_width)
+         return NULL;
+      return lower_extract_vec(b, nir_ssa_for_alu_src(b, alu, 0),
+                               nir_ssa_for_alu_src(b, alu, 1),
+                               0, source_width, target_width);
+   }
    case nir_op_vec16:
    case nir_op_vec8:
    case nir_op_vec5:

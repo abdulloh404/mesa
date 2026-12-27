@@ -3328,6 +3328,22 @@ nir_op_is_vec(nir_op op)
    }
 }
 
+bool
+nir_op_is_extract_vec(nir_op op)
+{
+   switch (op) {
+   case nir_op_extract_vec2:
+   case nir_op_extract_vec3:
+   case nir_op_extract_vec4:
+   case nir_op_extract_vec5:
+   case nir_op_extract_vec8:
+   case nir_op_extract_vec16:
+      return true;
+   default:
+      return false;
+   }
+}
+
 nir_component_mask_t
 nir_alu_instr_src_read_mask(const nir_alu_instr *instr, unsigned src)
 {

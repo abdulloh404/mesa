@@ -140,6 +140,7 @@ validate_ir(Program* program)
    for (Block& block : program->blocks) {
       int num_p_logical_start = 0;
       int num_p_logical_end = 0;
+      unsigned indexed_srcs = 0;
       for (aco_ptr<Instruction>& instr : block.instructions) {
 
          /* Check that register assignment and register class are consistent. */
@@ -223,6 +224,13 @@ validate_ir(Program* program)
             check(num_ops >= instr->operands.size(), "Too many operands", instr.get());
             check(num_ops <= instr->operands.size(), "Too few operands", instr.get());
             num_ops = MIN2(num_ops, instr->operands.size());
+            unsigned relative_srcs = (instr->isVALU() ? (indexed_srcs & 0x7) : 0) |
+                                     ((instr->opcode == aco_opcode::s_movrels_b32 ||
+                                       instr->opcode == aco_opcode::s_movrels_b64 ||
+                                       instr->opcode == aco_opcode::v_movrels_b32 ||
+                                       instr->opcode == aco_opcode::v_movrelsd_2_b32)
+                                         ? 1
+                                         : 0);
 
             for (unsigned i = 0; i < num_ops; i++) {
                aco_type type = opcode_info.op_types[i];
@@ -249,6 +257,12 @@ validate_ir(Program* program)
                         "Operand has to be vcc", instr.get());
                } else if (fixed_reg == fixed_imm) {
                   check(instr->operands[i].isLiteral(), "Operand has to be literal", instr.get());
+               } else if (((1 << i) & relative_srcs)) {
+                  check(instr->operands[i].size() >= type.dwords(), "Operand has wrong size",
+                        instr.get());
+                  if (instr->isVALU() && !instr->operands[i].isOfType(RegType::vgpr))
+                     check(instr->operands[i].size() == type.dwords(),
+                           "Indexed Operand has wrong type", instr.get());
                } else {
                   check(instr->operands[i].size() == type.dwords() ||
                            (instr->operands[i].isFixed() && instr->operands[i].physReg() >= 128 &&
@@ -661,6 +675,24 @@ validate_ir(Program* program)
                if (instr->opcode == aco_opcode::p_start_linear_vgpr)
                   check(instr->definitions[0].regClass().is_linear_vgpr(),
                         "Definition must be linear VGPR", instr.get());
+            } else if (instr->opcode == aco_opcode::p_movrels) {
+               bool indexed = program->gfx_level == GFX9 &&
+                              instr->definitions[0].regClass().type() == RegType::vgpr;
+               check(instr->operands.size() == 2 && instr->definitions.size() == (indexed ? 2 : 1),
+                     "Invalid indexed move operand or definition count", instr.get());
+               check(instr->operands[1].hasRegClass() && instr->operands[1].regClass() == s1,
+                     "Index must be a single SGPR", instr.get());
+               check(
+                  instr->definitions[0].regClass().type() == instr->operands[0].regClass().type(),
+                  "Definition type must match type of Operand 0", instr.get());
+               check(instr->definitions[0].bytes() == 4 || instr->definitions[0].bytes() == 8,
+                     "Definition must be exactly 1 or 2 dwords", instr.get());
+               check(
+                  indexed || (instr->operands[1].isFixed() && instr->operands[1].physReg() == m0),
+                  "Index Operand must be fixed to m0", instr.get());
+               check(!indexed || (instr->definitions.back().isFixed() &&
+                                  instr->definitions.back().physReg() == m0),
+                     "GFX9 movrels must write to m0", instr.get());
             } else if (instr->opcode == aco_opcode::p_extract_vector) {
                check(!instr->operands[0].isConstant() && instr->operands[1].isConstant(),
                      "Wrong Operand types", instr.get());
@@ -1074,6 +1106,23 @@ validate_ir(Program* program)
             break;
          }
          default: break;
+         }
+
+         if (instr->isSALU()) {
+            /* Consider relative source indexing on GFX9. */
+            if (instr->opcode == aco_opcode::s_set_gpr_idx_on && instr->operands.size() == 2) {
+               const Operand& mode = instr->operands[1];
+               bool valid_mode = mode.isConstant() && !mode.isLiteral() && mode.bytes() == 4 &&
+                                 mode.constantValue() <= 0xf;
+               check(valid_mode, "GPR index mode must be an inline 32-bit constant in [0, 15]",
+                     instr.get());
+               indexed_srcs = valid_mode ? mode.constantValue() : 0;
+            } else if (instr->opcode == aco_opcode::s_set_gpr_idx_mode)
+               indexed_srcs = instr->salu().imm;
+            else if (instr->opcode == aco_opcode::s_set_gpr_idx_off)
+               indexed_srcs = 0;
+            check(indexed_srcs == 0 || (program->gfx_level >= GFX8 && program->gfx_level < GFX10),
+                  "Explicit source indexing only available on GFX8 and GFX9", instr.get());
          }
       }
 

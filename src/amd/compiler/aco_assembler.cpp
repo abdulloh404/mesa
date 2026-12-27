@@ -214,7 +214,10 @@ emit_sopc_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
 
    uint32_t encoding = (0b101111110 << 23);
    encoding |= opcode << 16;
-   encoding |= instr->operands.size() == 2 ? reg(ctx, instr->operands[1]) << 8 : 0;
+   if (instr->opcode == aco_opcode::s_set_gpr_idx_on)
+      encoding |= instr->operands[1].constantValue() << 8;
+   else if (instr->operands.size() == 2)
+      encoding |= reg(ctx, instr->operands[1]) << 8;
    encoding |= !instr->operands.empty() ? reg(ctx, instr->operands[0]) : 0;
    out.push_back(encoding);
 }

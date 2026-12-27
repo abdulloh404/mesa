@@ -1143,6 +1143,20 @@ def extract_insert_op(name, ty, expr):
          }}
          """)
 
+def extract_vec_op(components):
+    chan_names = "xyzwefghijklmnop"
+    expr = f"src0.{chan_names[components - 1]}"
+    for i in reversed(range(components - 1)):
+        expr = f"src1.x == {i} ? src0.{chan_names[i]} : ({expr})"
+    opcode(f"extract_vec{components}", 1, tuint,
+           [components, 1], [tuint, tuint32], False, "", f"""
+           dst.x = {expr};
+           poison_mask = src1.x >= {components} ? 1 : 0;
+           """)
+
+for components in [2, 3, 4, 5, 8, 16]:
+    extract_vec_op(components)
+
 # Byte extraction
 extract_insert_op("extract_u8", tuint, "(uint8_t)(src0 >> (src1 * 8))")
 extract_insert_op("extract_i8", tint, "(int8_t)(src0 >> (src1 * 8))")
