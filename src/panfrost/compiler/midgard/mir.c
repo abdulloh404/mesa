@@ -499,6 +499,11 @@ mir_compute_temp_count(compiler_context *ctx)
    mir_foreach_instr_global(ctx, ins) {
       if (ins->dest < SSA_FIXED_MINIMUM)
          max_index = MAX2(max_index, ins->dest + 1);
+
+      mir_foreach_src(ins, s) {
+         if (ins->src[s] < SSA_FIXED_MINIMUM)
+            max_index = MAX2(max_index, ins->src[s] + 1);
+      }
    }
 
    if (ctx->blend_input != ~0)
