@@ -647,6 +647,12 @@ wsi_configure_native_image(const struct wsi_swapchain *chain,
          };
          __vk_append_struct(&format_info, &mod_info);
 
+         VkPhysicalDeviceExternalImageFormatInfo external_info = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO,
+            .handleType = handle_type,
+         };
+         __vk_append_struct(&format_info, &external_info);
+
          VkImageUsageFlags2CreateInfoKHR usage2_create_info = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_USAGE_FLAGS_2_CREATE_INFO_KHR,
             .usage = image_usage,
