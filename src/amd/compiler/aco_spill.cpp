@@ -1820,6 +1820,15 @@ assign_spill_slots(spill_ctx& ctx, unsigned spills_to_vgpr)
    ctx.program->config->scratch_bytes_per_wave += scratch_slots_used * 4 * ctx.program->wave_size;
 }
 
+uint16_t
+get_sgpr_spill_vgprs(Program* program, unsigned sgpr_spills, int16_t vgpr_limit)
+{
+   uint16_t vgprs = DIV_ROUND_UP(sgpr_spills * 2, program->wave_size) + 1;
+   if (vgprs >= vgpr_limit)
+      vgprs = DIV_ROUND_UP(sgpr_spills, program->wave_size) + 1;
+   return vgprs;
+}
+
 } /* end namespace */
 
 void
@@ -1921,7 +1930,7 @@ spill(Program* program)
    sgpr_spills += program->max_call_spills.sgpr;
 
    if (sgpr_spills)
-      extra_vgprs = DIV_ROUND_UP(sgpr_spills * 2, program->wave_size) + 1;
+      extra_vgprs = get_sgpr_spill_vgprs(program, sgpr_spills, limit.vgpr);
    /* add extra SGPRs required for spilling VGPRs */
    if (demand.vgpr + extra_vgprs > limit.vgpr || program->max_call_spills.vgpr) {
       if (program->gfx_level >= GFX9)
@@ -1938,7 +1947,7 @@ spill(Program* program)
          sgpr_spills = program->max_call_spills.sgpr;
          if (demand.sgpr + extra_sgprs > limit.sgpr)
             sgpr_spills += demand.sgpr + extra_sgprs - limit.sgpr;
-         extra_vgprs = DIV_ROUND_UP(sgpr_spills * 2, program->wave_size) + 1;
+         extra_vgprs = get_sgpr_spill_vgprs(program, sgpr_spills, limit.vgpr);
       }
    }
    /* the spiller has to target the following register demand */
