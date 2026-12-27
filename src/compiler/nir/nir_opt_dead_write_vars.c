@@ -245,7 +245,8 @@ remove_dead_write_vars_local(nir_shader *shader, nir_block *block,
          break;
       }
 
-      case nir_intrinsic_load_deref_transpose_amd: {
+      case nir_intrinsic_load_deref_transpose_amd:
+      case nir_intrinsic_load_deref_2d_block_intel: {
          nir_deref_instr *src = nir_src_as_deref(intrin->src[0]);
          clear_unused_for_modes(unused_writes, src->modes);
          break;

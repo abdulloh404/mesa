@@ -665,6 +665,17 @@ emit(struct jay_codegen *jc,
       else
          gen->send.desc_is_reg = true;
 
+      /* Like DPAS, 2D block messages operate on a block of GRFs rather than
+       * on lanes: the whole subgroup shares one address payload and the
+       * response holds the per-lane data. Encode them with an execution size
+       * of 1.
+       */
+      if (jay_send_block_2d(I)) {
+         assert(!I->simd_split);
+         gen->exec_size = 1;
+         gen->no_mask = true;
+      }
+
       if (ex_desc.file == GEN_IMM) {
          gen->send.ex_desc_imm = ex_desc.imm;
       } else {

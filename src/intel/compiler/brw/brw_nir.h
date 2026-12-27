@@ -293,7 +293,10 @@ bool brw_nir_lower_fs_config_intel(nir_shader *nir,
 bool brw_nir_lower_frag_coord_z(nir_shader *nir,
                                 const struct intel_device_info *devinfo);
 
-bool brw_nir_lower_cmat(nir_shader *nir, unsigned subgroup_size);
+bool brw_nir_lower_cmat(nir_shader *nir,
+                        unsigned subgroup_size,
+                        const struct intel_device_info *devinfo,
+                        enum brw_robustness_flags robust_flags);
 
 struct brw_nir_lower_storage_image_opts {
    bool lower_loads;

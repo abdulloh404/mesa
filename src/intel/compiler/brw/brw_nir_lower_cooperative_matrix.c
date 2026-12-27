@@ -49,6 +49,7 @@
  */
 
 #include "brw_nir.h"
+#include "dev/intel_debug.h"
 
 typedef struct {
    /* Vector type that holds the elements packed. */
@@ -81,9 +82,22 @@ struct lower_cmat_state {
 
    unsigned subgroup_size;
 
+   const struct intel_device_info *devinfo;
+
+   enum brw_robustness_flags robust_flags;
+
    struct {
       nir_def *tmp[NIR_MAX_VEC_COMPONENTS * BRW_MAX_PACKING_FACTOR];
    } scratch;
+};
+
+struct cmat_2d_block_params {
+   unsigned elem_bit_size;
+   unsigned block_width;
+   unsigned block_height;
+   unsigned pitch;
+   bool transpose;
+   bool vnni;
 };
 
 static bool
@@ -385,6 +399,233 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intrin,
    if (load)
       nir_store_deref(b, slice, nir_vec(b, results, num_components),
                       nir_component_mask(num_components));
+}
+
+/* Checks that a cooperative matrix load or store can be done with a single 2D
+ * block message, and fills params.
+ */
+static bool
+cmat_can_use_2d_block(struct lower_cmat_state *state,
+                      nir_intrinsic_instr *intrin,
+                      struct cmat_2d_block_params *params)
+{
+   const struct intel_device_info *devinfo = state->devinfo;
+   const bool is_load = intrin->intrinsic == nir_intrinsic_cmat_load;
+   nir_deref_instr *slice = nir_src_as_deref(intrin->src[is_load ? 0 : 1]);
+   nir_deref_instr *pointer = nir_src_as_deref(intrin->src[is_load ? 1 : 0]);
+   const slice_info *info = get_slice_info(state, slice);
+   const struct glsl_cmat_description desc = info->desc;
+   const struct shader_info *shader_info = &state->shader->info;
+
+   /* LSC 2D block messages are only emitted by the jay backend on Xe2+. */
+   if (!devinfo->has_lsc || devinfo->ver < 20)
+      return false;
+
+   if (!intel_use_jay_for_stage(devinfo, shader_info->stage))
+      return false;
+
+   /* 2D block messages only take a flat 64-bit address, which
+    * build_cmat_2d_block_surface() gets from the buffer address of the
+    * pointer.
+    */
+   if (!nir_deref_mode_is(pointer, nir_var_mem_global) &&
+       !nir_deref_mode_is(pointer, nir_var_mem_ssbo))
+      return false;
+
+   /* The buffer address drops the bounds of the descriptor, so robust buffer
+    * access can't be honored. Physical storage buffers aren't covered by
+    * robustness.
+    */
+   if (nir_deref_mode_is(pointer, nir_var_mem_ssbo) &&
+       (state->robust_flags & BRW_ROBUSTNESS_SSBO))
+      return false;
+
+   /* Cache controls of the 2D block message for coherent and volatile
+    * accesses aren't handled yet.
+    */
+   if (nir_intrinsic_access(intrin) & (ACCESS_COHERENT | ACCESS_VOLATILE))
+      return false;
+
+   /* The message writes the whole block regardless of the execution mask,
+    * so every invocation of the subgroup must be there. Only use it when no
+    * subgroup of the workgroup is partially filled.
+    */
+   if (!is_load &&
+       (shader_info->workgroup_size_variable ||
+        (shader_info->workgroup_size[0] * shader_info->workgroup_size[1] *
+         shader_info->workgroup_size[2]) % state->subgroup_size != 0))
+      return false;
+
+   if (nir_intrinsic_matrix_layout(intrin) == GLSL_MATRIX_LAYOUT_ROW_MAJOR) {
+      /* A and accumulator registers hold whole rows, which is the memory
+       * layout. B registers pack successive rows of a column, which is what
+       * the VNNI transform does.
+       */
+      params->elem_bit_size = glsl_base_type_get_bit_size(desc.element_type);
+      params->block_width = desc.cols;
+      params->block_height = desc.rows;
+      params->transpose = false;
+      params->vnni = desc.use == GLSL_CMAT_USE_B && info->packing_factor > 1;
+   } else {
+      /* A D32 transpose packs successive rows of a column into a dword. That
+       * matches B registers, but not packed A and accumulator registers,
+       * which pack successive columns of a row. The hardware can't transpose
+       * 8 or 16-bit data.
+       */
+      if (desc.use != GLSL_CMAT_USE_B && info->packing_factor > 1)
+         return false;
+
+      params->elem_bit_size = 32;
+      params->block_width = desc.rows / info->packing_factor;
+      params->block_height = desc.cols;
+      params->transpose = true;
+      params->vnni = false;
+   }
+
+   /* The hardware can't transpose nor VNNI transform a stored block, so the
+    * registers must hold whole rows of the matrix: row-major A and
+    * accumulator matrices, or B matrices with one element per dword. Stored
+    * blocks are also at most 8 rows high.
+    */
+   if (!is_load &&
+       (params->transpose || params->vnni || params->block_height > 8))
+      return false;
+
+   /* Block size limits of the 2D block message. */
+   const unsigned width_bytes = params->block_width * params->elem_bit_size / 8;
+
+   if (width_bytes > 64 || params->block_height > 32)
+      return false;
+
+   if (params->transpose && params->block_width > 8)
+      return false;
+
+   /* The block is laid out in the GRFs row after row, so it can be moved
+    * directly between memory and the slice only if both have the same size.
+    */
+   const unsigned block_bytes = width_bytes * params->block_height;
+   const unsigned slice_bytes =
+      glsl_get_vector_elements(info->type) * 4 * state->subgroup_size;
+
+   if (block_bytes != slice_bytes)
+      return false;
+
+   /* VK_KHR_cooperative_matrix doesn't restrict the stride enough for the
+    * 2D block message, so only use it when the stride is known at compile
+    * time (e.g. a specialization constant). Anything else takes the generic
+    * path, which avoids checking the stride at runtime.
+    */
+   if (!nir_src_is_const(intrin->src[2]))
+      return false;
+
+   /* The stride is given in number of elements of the pointed type, but the
+    * 2D block message wants the surface pitch in bytes.
+    */
+   const unsigned ptr_bytes = glsl_get_bit_size(pointer->type) *
+                              glsl_get_vector_elements(pointer->type) / 8;
+   const uint64_t pitch = nir_src_as_uint(intrin->src[2]) * ptr_bytes;
+
+   /* The surface width (the pitch) must be at least 64 bytes, fit in the
+    * 24-bit field of the message and be a multiple of 16 bytes.
+    */
+   if (pitch < 64 || pitch > (1u << 24) || pitch % 16 != 0)
+      return false;
+
+   /* VUID-RuntimeSpirv-OpCooperativeMatrixLoadKHR-08986 aligns the pointer to
+    * the lesser of 16 bytes and the size of a row (or column) of the matrix
+    * in memory, which is width_bytes. The surface base address is the
+    * pointer aligned down to 64 bytes, so the block starts at most
+    * 64 - align bytes into the surface. That offset must be dword aligned,
+    * and the block must still fit in a row of the surface.
+    */
+   const unsigned align = MIN2(16, width_bytes);
+
+   if (align < 4 || pitch < 64 - align + width_bytes)
+      return false;
+
+   params->pitch = pitch;
+   return true;
+}
+
+/* Builds the surface of the 2D block message holding the matrix at pointer,
+ * and returns the start of the block in the surface in coord.
+ */
+static nir_deref_instr *
+build_cmat_2d_block_surface(nir_builder *b, nir_deref_instr *pointer,
+                            const struct cmat_2d_block_params *params,
+                            nir_def **coord)
+{
+   const unsigned ptr_bytes = glsl_get_bit_size(pointer->type) *
+                              glsl_get_vector_elements(pointer->type) / 8;
+
+   /* The surface base address must be 64-byte aligned, so align the address
+    * down and start the block at the remaining offset instead.
+    * cmat_can_use_2d_block() made sure that the block still fits in a row of
+    * the surface.
+    */
+   nir_def *addr = nir_deref_buffer_address(b, 1, 64, &pointer->def);
+   nir_def *base = nir_iand_imm(b, addr, ~(uint64_t)63);
+   nir_def *x_bytes = nir_iand_imm(b, nir_u2u32(b, addr), 63);
+   nir_def *x = nir_udiv_imm(b, x_bytes, params->elem_bit_size / 8);
+
+   *coord = nir_vec2(b, x, nir_imm_int(b, 0));
+
+   return nir_build_deref_cast(b, base, nir_var_mem_global, pointer->type,
+                               ptr_bytes);
+}
+
+static void
+lower_cmat_2d_block_load(nir_builder *b, nir_intrinsic_instr *intrin,
+                         const struct cmat_2d_block_params *params)
+{
+   nir_deref_instr *slice = nir_src_as_deref(intrin->src[0]);
+   nir_deref_instr *pointer = nir_src_as_deref(intrin->src[1]);
+   const unsigned num_components = glsl_get_vector_elements(slice->type);
+
+   nir_def *coord;
+   nir_deref_instr *surface =
+      build_cmat_2d_block_surface(b, pointer, params, &coord);
+   nir_def *pitch = nir_imm_int(b, params->pitch);
+
+   nir_def *data =
+      nir_load_deref_2d_block_intel(b, num_components, 32, &surface->def,
+                                    pitch,
+                                    nir_imm_int(b, params->block_height),
+                                    pitch,
+                                    coord,
+                                    .access = nir_intrinsic_access(intrin),
+                                    .elem_bit_size_intel = params->elem_bit_size,
+                                    .block_width_intel = params->block_width,
+                                    .block_height_intel = params->block_height,
+                                    .block_count_intel = 1,
+                                    .transpose_intel = params->transpose,
+                                    .vnni_intel = params->vnni);
+
+   nir_store_deref(b, slice, data, nir_component_mask(num_components));
+}
+
+static void
+lower_cmat_2d_block_store(nir_builder *b, nir_intrinsic_instr *intrin,
+                          const struct cmat_2d_block_params *params)
+{
+   nir_deref_instr *pointer = nir_src_as_deref(intrin->src[0]);
+   nir_deref_instr *slice = nir_src_as_deref(intrin->src[1]);
+
+   nir_def *coord;
+   nir_deref_instr *surface =
+      build_cmat_2d_block_surface(b, pointer, params, &coord);
+   nir_def *pitch = nir_imm_int(b, params->pitch);
+
+   nir_store_deref_2d_block_intel(b, &surface->def, nir_load_deref(b, slice),
+                                  pitch,
+                                  nir_imm_int(b, params->block_height),
+                                  pitch,
+                                  coord,
+                                  .access = nir_intrinsic_access(intrin),
+                                  .elem_bit_size_intel = params->elem_bit_size,
+                                  .block_width_intel = params->block_width,
+                                  .block_height_intel = params->block_height,
+                                  .block_count_intel = 1);
 }
 
 /* Unpack, apply operation, then pack again. */
@@ -785,10 +1026,25 @@ lower_cmat_instr(nir_builder *b, nir_instr *instr, void *_state)
 
    nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
    switch (intrin->intrinsic) {
-   case nir_intrinsic_cmat_load:
-   case nir_intrinsic_cmat_store:
-      lower_cmat_load_store(b, intrin, state);
+   case nir_intrinsic_cmat_load: {
+      struct cmat_2d_block_params params;
+
+      if (cmat_can_use_2d_block(state, intrin, &params))
+         lower_cmat_2d_block_load(b, intrin, &params);
+      else
+         lower_cmat_load_store(b, intrin, state);
       return NIR_LOWER_INSTR_PROGRESS_REPLACE;
+   }
+
+   case nir_intrinsic_cmat_store: {
+      struct cmat_2d_block_params params;
+
+      if (cmat_can_use_2d_block(state, intrin, &params))
+         lower_cmat_2d_block_store(b, intrin, &params);
+      else
+         lower_cmat_load_store(b, intrin, state);
+      return NIR_LOWER_INSTR_PROGRESS_REPLACE;
+   }
 
    case nir_intrinsic_cmat_construct: {
       nir_deref_instr *slice = nir_src_as_deref(intrin->src[0]);
@@ -1019,7 +1275,10 @@ create_slice_var(struct lower_cmat_state *state, nir_variable *var,
 }
 
 bool
-brw_nir_lower_cmat(nir_shader *shader, unsigned subgroup_size)
+brw_nir_lower_cmat(nir_shader *shader,
+                   unsigned subgroup_size,
+                   const struct intel_device_info *devinfo,
+                   enum brw_robustness_flags robust_flags)
 {
    void *temp_ctx = ralloc_context(NULL);
 
@@ -1029,6 +1288,8 @@ brw_nir_lower_cmat(nir_shader *shader, unsigned subgroup_size)
       .slice_var_to_slice_info = _mesa_pointer_hash_table_create(temp_ctx),
       .mat_var_to_slice_info = _mesa_pointer_hash_table_create(temp_ctx),
       .subgroup_size = subgroup_size,
+      .devinfo = devinfo,
+      .robust_flags = robust_flags,
    };
 
    /* Create a slice array for each variable and add a map from the original

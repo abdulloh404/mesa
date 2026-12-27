@@ -246,9 +246,11 @@ nir_opt_acquire_release_barriers_impl(nir_function_impl *impl,
 
          case nir_intrinsic_load_deref:
          case nir_intrinsic_load_deref_block_intel:
+         case nir_intrinsic_load_deref_2d_block_intel:
          case nir_intrinsic_load_deref_transpose_amd:
          case nir_intrinsic_store_deref:
          case nir_intrinsic_store_deref_block_intel:
+         case nir_intrinsic_store_deref_2d_block_intel:
             if (last_atomic) {
                /* If there is a load/store of the same mode as our matched
                 * atomic, then abandon our pattern match.

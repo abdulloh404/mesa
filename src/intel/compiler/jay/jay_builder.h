@@ -509,6 +509,10 @@ struct jayb_send_params {
    /* if true, don't include mlen in ex_desc */
    bool use_raw_ex_desc;
    uint8_t explicit_simd_width;
+   /* 2D block message: the whole subgroup shares one address payload and the
+   * response is per-lane data, so it is encoded with an execution size of 1.
+   */
+   bool block_2d;
 };
 
 static inline jay_inst *
@@ -676,6 +680,7 @@ _jay_SEND(jay_builder *b, const struct jayb_send_params p)
    info->type_1 = type[1];
    info->split = split;
    info->explicit_simd_width = p.explicit_simd_width;
+   info->block_2d = p.block_2d;
 
    jay_builder_insert(b, I);
 

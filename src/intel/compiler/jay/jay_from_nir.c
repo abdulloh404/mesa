@@ -1307,6 +1307,20 @@ lsc_bits_to_data_size(unsigned bit_size)
    /* clang-format on */
 }
 
+static enum lsc_data_size
+lsc_bits_to_2d_block_data_size(unsigned bit_size)
+{
+   /* clang-format off */
+   switch (bit_size) {
+   case 8:  return LSC_DATA_SIZE_D8;
+   case 16: return LSC_DATA_SIZE_D16;
+   case 32: return LSC_DATA_SIZE_D32;
+   case 64: return LSC_DATA_SIZE_D64;
+   default: UNREACHABLE("Unsupported 2D block data size.");
+   }
+   /* clang-format on */
+}
+
 static enum lsc_opcode
 lsc_op_for_atomic(nir_atomic_op op)
 {
@@ -1706,6 +1720,196 @@ jay_emit_mem_access_lsc(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
             JAY_TYPE_U | jay_size_to_bits(dst.size);
       }
    }
+}
+
+/* Returns src minus one in a UGPR, which is how the 2D block address payload
+ * encodes the surface width, height and pitch. A constant source is folded
+ * here, so that no ALU instruction is emitted for it.
+ */
+static jay_def
+jay_encode_2d_block_surface_size(struct nir_to_jay_state *nj, nir_src src)
+{
+   jay_builder *b = &nj->bld;
+
+   if (nir_src_is_const(src)) {
+      assert(nir_src_as_uint(src) > 0);
+
+      jay_def x = jay_alloc_def(b, UGPR, 32, 1);
+      jay_MOV(b, x, (uint32_t) nir_src_as_uint(src) - 1);
+      return x;
+   } else {
+      return jay_ADD_u32(b, emit_uniformize(nj, nj_src(b, src)), -1);
+   }
+}
+
+/* Builds the address payload of a 2D block message. The surface address,
+ * width, height, pitch and block start are the 5 sources of intr starting
+ * at src_base, which follow the data of a store.
+ */
+static jay_def
+jay_emit_2d_block_payload(struct nir_to_jay_state *nj,
+                          nir_intrinsic_instr *intr,
+                          unsigned src_base)
+{
+   jay_builder *b = &nj->bld;
+
+   const unsigned block_width = nir_intrinsic_block_width_intel(intr);
+   const unsigned block_height = nir_intrinsic_block_height_intel(intr);
+   const unsigned block_count = nir_intrinsic_block_count_intel(intr);
+
+   jay_def addr = nj_src(b, intr->src[src_base + 0]);
+   jay_def width =
+      jay_encode_2d_block_surface_size(nj, intr->src[src_base + 1]);
+   jay_def height =
+      jay_encode_2d_block_surface_size(nj, intr->src[src_base + 2]);
+   jay_def pitch =
+      jay_encode_2d_block_surface_size(nj, intr->src[src_base + 3]);
+   jay_def coord = nj_src(b, intr->src[src_base + 4]);
+
+   /* Bspec: 2D block address payload. Width and pitch are in bytes minus one,
+    * height is in rows minus one, and the block start is in elements/rows.
+    */
+   unsigned block_size = (block_width - 1) |
+                         ((block_height - 1) << 8) |
+                         ((block_count - 1) << 16);
+
+   jay_def block_size_def = jay_alloc_def(b, UGPR, 32, 1);
+   jay_MOV(b, block_size_def, block_size);
+
+   jay_def chans[8] = {
+      emit_uniformize(nj, jay_extract(addr, 0)),
+      emit_uniformize(nj, jay_extract(addr, 1)),
+      width,
+      height,
+      pitch,
+      emit_uniformize(nj, jay_extract(coord, 0)),
+      emit_uniformize(nj, jay_extract(coord, 1)),
+      block_size_def,
+   };
+
+   return jay_collect_vectors(b, chans, ARRAY_SIZE(chans));
+}
+
+static void
+jay_emit_load_2d_block(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
+{
+   jay_builder *b = &nj->bld;
+   const struct intel_device_info *devinfo = b->shader->devinfo;
+
+   const bool prefetch =
+      intr->intrinsic == nir_intrinsic_prefetch_global_2d_block_intel;
+
+   const unsigned elem_bits = nir_intrinsic_elem_bit_size_intel(intr);
+   ASSERTED const unsigned block_width = nir_intrinsic_block_width_intel(intr);
+   ASSERTED const unsigned block_height = nir_intrinsic_block_height_intel(intr);
+   ASSERTED const unsigned block_count = nir_intrinsic_block_count_intel(intr);
+   const bool transpose = !prefetch && nir_intrinsic_transpose_intel(intr);
+   const bool vnni = !prefetch && nir_intrinsic_vnni_intel(intr);
+
+   assert(devinfo->has_lsc && devinfo->ver >= 20);
+   assert((prefetch || intr->def.bit_size == 32) &&
+          "result is packed into dwords");
+
+   /* The block parameters are encoded as immediates, so the caller must only
+    * use the message with valid ones. The runtime parameters (surface
+    * address, width, height, pitch and block start) are not checked here,
+    * the caller is responsible for them.
+    */
+   assert(block_width * elem_bits / 8 * block_count <= 64);
+   assert(block_height <= 32);
+   assert(!(transpose && vnni));
+   assert(!transpose || (elem_bits >= 32 && block_width <= 8 &&
+                         block_count == 1));
+   assert(!vnni || elem_bits <= 16);
+
+   jay_def payload = jay_emit_2d_block_payload(nj, intr, 0);
+
+   gen_lsc_desc lsc = {
+      .op = LSC_OP_LOAD_2D_BLOCK,
+      .addr_type = LSC_ADDR_SURFTYPE_FLAT,
+      .data_size = lsc_bits_to_2d_block_data_size(elem_bits),
+      .cache_ctrl = LSC_CACHE(devinfo, LOAD, L1STATE_L3MOCS),
+      .transpose = transpose,
+      .vnni = vnni,
+   };
+   uint64_t desc = gen_lsc_desc_encode(devinfo, &lsc);
+
+   const gen_lsc_ex_desc gen_ex_desc = {
+      .addr_type = LSC_ADDR_SURFTYPE_FLAT,
+      .block2d = { .x_off = 0, .y_off = 0 },
+   };
+   desc |=
+      ((uint64_t) gen_lsc_ex_desc_encode(devinfo, lsc.op, &gen_ex_desc, NULL)
+       << 32);
+
+   ASSERTED jay_inst *I =
+      jay_SEND(b, .sfid = GEN_SFID_UGM, .msg_desc = desc, .srcs = &payload,
+               .nr_srcs = 1,
+               .dst = prefetch ? jay_null() : nj_def(b, &intr->def),
+               .type = JAY_TYPE_U32,
+               .src_type = { JAY_TYPE_U32 }, .uniform = false,
+               .pure = !prefetch && nir_intrinsic_can_reorder(intr),
+               .block_2d = true);
+
+   /* The 2D block message reads the whole block from a single address
+    * payload, so it must not be split into multiple sends.
+    */
+   assert(I->simd_split == 0 && "2D block must not be split");
+}
+
+static void
+jay_emit_store_2d_block(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
+{
+   jay_builder *b = &nj->bld;
+   const struct intel_device_info *devinfo = b->shader->devinfo;
+
+   const unsigned elem_bits = nir_intrinsic_elem_bit_size_intel(intr);
+   ASSERTED const unsigned block_width = nir_intrinsic_block_width_intel(intr);
+   ASSERTED const unsigned block_height = nir_intrinsic_block_height_intel(intr);
+   ASSERTED const unsigned block_count = nir_intrinsic_block_count_intel(intr);
+
+   assert(devinfo->has_lsc && devinfo->ver >= 20);
+   assert(intr->src[0].ssa->bit_size == 32 && "data is packed into dwords");
+
+   /* Stored blocks can't be transposed nor VNNI transformed, are at most
+    * 8 rows high and a single block wide.
+    */
+   assert(block_width * elem_bits / 8 <= 64);
+   assert(block_height <= 8);
+   assert(block_count == 1);
+
+   /* The block is read from the GRFs of the data, one GRF per lane group. */
+   jay_def data = jay_as_gpr(b, nj_src(b, intr->src[0]));
+   jay_def payload = jay_emit_2d_block_payload(nj, intr, 1);
+
+   gen_lsc_desc lsc = {
+      .op = LSC_OP_STORE_2D_BLOCK,
+      .addr_type = LSC_ADDR_SURFTYPE_FLAT,
+      .data_size = lsc_bits_to_2d_block_data_size(elem_bits),
+      .cache_ctrl = LSC_CACHE(devinfo, STORE, L1STATE_L3MOCS),
+   };
+   uint64_t desc = gen_lsc_desc_encode(devinfo, &lsc);
+
+   const gen_lsc_ex_desc gen_ex_desc = {
+      .addr_type = LSC_ADDR_SURFTYPE_FLAT,
+      .block2d = { .x_off = 0, .y_off = 0 },
+   };
+   desc |=
+      ((uint64_t) gen_lsc_ex_desc_encode(devinfo, lsc.op, &gen_ex_desc, NULL)
+       << 32);
+
+   jay_def srcs[] = { payload, data };
+
+   ASSERTED jay_inst *I =
+      jay_SEND(b, .sfid = GEN_SFID_UGM, .msg_desc = desc, .srcs = srcs,
+               .nr_srcs = 2, .dst = jay_null(), .type = JAY_TYPE_U32,
+               .src_type = { JAY_TYPE_U32, JAY_TYPE_U32 }, .uniform = false,
+               .block_2d = true);
+
+   /* The whole block is written from a single address payload, so the send
+    * must not be split.
+    */
+   assert(I->simd_split == 0 && "2D block must not be split");
 }
 
 static void
@@ -2495,6 +2699,15 @@ jay_emit_intrinsic(struct nir_to_jay_state *nj, nir_intrinsic_instr *intr)
       } else {
          jay_emit_mem_access_hdc(nj, intr);
       }
+      break;
+
+   case nir_intrinsic_load_global_2d_block_intel:
+   case nir_intrinsic_prefetch_global_2d_block_intel:
+      jay_emit_load_2d_block(nj, intr);
+      break;
+
+   case nir_intrinsic_store_global_2d_block_intel:
+      jay_emit_store_2d_block(nj, intr);
       break;
 
    case nir_intrinsic_load_urb_vec4_intel:

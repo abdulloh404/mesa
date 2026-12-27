@@ -172,7 +172,7 @@ op('send', 0, None, Props.SIDE_EFFECTS, [
     'enum jay_type type_1',
     'uint8_t split',
     'uint8_t explicit_simd_width',
-    'bool pad[1]',
+    'bool block_2d',
 ])
 
 # Used during RA to model the register cost for packing mlen/ex_mlen

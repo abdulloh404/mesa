@@ -299,6 +299,15 @@ validate_inst(struct validate_state *validate, jay_inst *I)
            !I->uniform));
    CHECK(!(I->cond_flag.file == UFLAG && !I->uniform));
 
+   /* 2D block SENDs are non-uniform in the IR and must not be split, the
+    * execution size of 1 is only applied when encoding.
+    */
+   if (I->op == JAY_OPCODE_SEND && jay_send_block_2d(I)) {
+      CHECK(!I->uniform);
+      CHECK(I->simd_split == 0);
+      CHECK(jay_send_sfid(I) == GEN_SFID_UGM);
+   }
+
    /* Standard modifiers only allowed on some instructions */
    CHECK(!I->saturate || opinfo->sat);
    CHECK(!I->conditional_mod ||

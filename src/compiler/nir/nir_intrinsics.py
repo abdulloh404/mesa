@@ -379,6 +379,19 @@ index("unsigned", "submat_b")
 index("unsigned", "systolic_depth")
 index("unsigned", "repeat_count")
 
+# For Intel 2D block load and store intrinsics.
+# Element size in bits of the data in memory (8, 16, 32 or 64).
+index("unsigned", "elem_bit_size_intel")
+# Width and height of a single block in elements and rows.
+index("unsigned", "block_width_intel")
+index("unsigned", "block_height_intel")
+# Number of blocks loaded side by side.
+index("unsigned", "block_count_intel")
+# Transpose the block while loading.
+index("bool", "transpose_intel")
+# VNNI-transform the block while loading.
+index("bool", "vnni_intel")
+
 # For Intel convert_cmat_intel intrinsic.
 index("struct glsl_cmat_description", "dst_cmat_desc", size = 2)
 index("struct glsl_cmat_description", "src_cmat_desc", size = 2)
@@ -2962,6 +2975,51 @@ store("ssbo_intel", [-1, 1], [ACCESS, BASE, ALIGN_MUL, ALIGN_OFFSET])
 
 # src[] = { address }.
 load("global_block_intel", [1], [ACCESS, ALIGN_MUL, ALIGN_OFFSET], [CAN_ELIMINATE])
+
+# 2D block load, used for lowering cooperative matrix loads.
+#
+# All sources must be subgroup-uniform: the whole subgroup shares a single
+# message header.  Width and pitch are in bytes, height is in rows and the
+# coordinate is { x in elements, y in rows }.
+#
+# src[] = { deref, mem_width, mem_height, mem_pitch, coord }.
+intrinsic("load_deref_2d_block_intel", dest_comp=0, src_comp=[-1, 1, 1, 1, 2],
+          indices=[ACCESS, ELEM_BIT_SIZE_INTEL, BLOCK_WIDTH_INTEL,
+                   BLOCK_HEIGHT_INTEL, BLOCK_COUNT_INTEL,
+                   TRANSPOSE_INTEL, VNNI_INTEL],
+          flags=[CAN_ELIMINATE])
+
+# src[] = { address, mem_width, mem_height, mem_pitch, coord }.
+load("global_2d_block_intel", [1, 1, 1, 1, 2],
+     [ACCESS, ELEM_BIT_SIZE_INTEL, BLOCK_WIDTH_INTEL, BLOCK_HEIGHT_INTEL,
+      BLOCK_COUNT_INTEL, TRANSPOSE_INTEL, VNNI_INTEL],
+     [CAN_ELIMINATE])
+
+# 2D block store, also used for lowering cooperative matrix stores.
+#
+# Same sources as load_deref_2d_block_intel plus the value to store, which is
+# the block packed into dwords.  The hardware can't transpose nor VNNI
+# transform a stored block.
+#
+# src[] = { deref, value, mem_width, mem_height, mem_pitch, coord }.
+intrinsic("store_deref_2d_block_intel", src_comp=[-1, 0, 1, 1, 1, 2],
+          indices=[ACCESS, ELEM_BIT_SIZE_INTEL, BLOCK_WIDTH_INTEL,
+                   BLOCK_HEIGHT_INTEL, BLOCK_COUNT_INTEL])
+
+# src[] = { value, address, mem_width, mem_height, mem_pitch, coord }.
+store("global_2d_block_intel", [1, 1, 1, 1, 2],
+      [ACCESS, ELEM_BIT_SIZE_INTEL, BLOCK_WIDTH_INTEL, BLOCK_HEIGHT_INTEL,
+       BLOCK_COUNT_INTEL])
+
+# 2D block prefetch, used for lowering cooperative matrix prefetches.
+#
+# Same sources as load_global_2d_block_intel.  Nothing is returned, so there is
+# no transpose nor VNNI transform.
+#
+# src[] = { address, mem_width, mem_height, mem_pitch, coord }.
+intrinsic("prefetch_global_2d_block_intel", src_comp=[1, 1, 1, 1, 2],
+          indices=[ACCESS, ELEM_BIT_SIZE_INTEL, BLOCK_WIDTH_INTEL,
+                   BLOCK_HEIGHT_INTEL, BLOCK_COUNT_INTEL])
 
 # src[] = { buffer_index, offset }.
 load("ssbo_block_intel", [-1, 1], [ACCESS, ALIGN_MUL, ALIGN_OFFSET], [CAN_ELIMINATE])

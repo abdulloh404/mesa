@@ -236,8 +236,9 @@ gather_vars_written(struct copy_prop_var_state *state,
             break;
 
          case nir_intrinsic_cmat_store:
+         case nir_intrinsic_store_deref_2d_block_intel:
             /* Be conservative: src[0] only refers to the base element, but
-             * cmat_store may write beyond it.
+             * cmat_store and 2D block stores may write beyond it.
              */
             written->modes |= nir_src_as_deref(intrin->src[0])->modes;
             break;
@@ -1461,7 +1462,8 @@ copy_prop_vars_block(struct copy_prop_var_state *state,
          kill_aliases(state, copies, &dst, full_mask);
          break;
 
-      case nir_intrinsic_store_deref_block_intel: {
+      case nir_intrinsic_store_deref_block_intel:
+      case nir_intrinsic_store_deref_2d_block_intel: {
          if (debug)
             dump_instr(instr);
 

@@ -1569,6 +1569,60 @@ nir_lower_explicit_io_instr(nir_builder *b,
       break;
    }
 
+   case nir_intrinsic_load_deref_2d_block_intel: {
+      /* 2D block messages take a flat 64-bit surface address.  The surface
+       * bounds are given explicitly by the other sources, so bounded address
+       * formats are not supported.
+       */
+      assert(addr_format_is_global(addr_format, deref->modes));
+      assert(!addr_format_needs_bounds_check(addr_format));
+
+      nir_io_offset addr = build_addr(b, intrin, base_addr, addr_format, 0,
+                                       align_mul, align_offset);
+
+      nir_intrinsic_instr *load =
+         nir_intrinsic_instr_create(b->shader,
+                                    nir_intrinsic_load_global_2d_block_intel);
+
+      load->src[0] = nir_src_for_ssa(addr_to_global(b, addr.def, addr_format));
+      for (unsigned i = 1; i < nir_intrinsic_infos[intrin->intrinsic].num_srcs; i++)
+         load->src[i] = nir_src_for_ssa(intrin->src[i].ssa);
+
+      nir_intrinsic_copy_const_indices(load, intrin);
+
+      load->num_components = intrin->num_components;
+      nir_def_init(&load->instr, &load->def, intrin->def.num_components,
+                   intrin->def.bit_size);
+      nir_builder_instr_insert(b, &load->instr);
+
+      nir_def_rewrite_uses(&intrin->def, &load->def);
+      break;
+   }
+
+   case nir_intrinsic_store_deref_2d_block_intel: {
+      /* Same as load_deref_2d_block_intel. */
+      assert(addr_format_is_global(addr_format, deref->modes));
+      assert(!addr_format_needs_bounds_check(addr_format));
+
+      nir_io_offset addr = build_addr(b, intrin, base_addr, addr_format, 0,
+                                       align_mul, align_offset);
+
+      nir_intrinsic_instr *store =
+         nir_intrinsic_instr_create(b->shader,
+                                    nir_intrinsic_store_global_2d_block_intel);
+
+      store->src[0] = nir_src_for_ssa(intrin->src[1].ssa);
+      store->src[1] = nir_src_for_ssa(addr_to_global(b, addr.def, addr_format));
+      for (unsigned i = 2; i < nir_intrinsic_infos[intrin->intrinsic].num_srcs; i++)
+         store->src[i] = nir_src_for_ssa(intrin->src[i].ssa);
+
+      nir_intrinsic_copy_const_indices(store, intrin);
+
+      store->num_components = intrin->num_components;
+      nir_builder_instr_insert(b, &store->instr);
+      break;
+   }
+
    case nir_intrinsic_store_deref_block_intel: {
       nir_io_offset addr = build_addr(b, intrin, base_addr, addr_format, 0,
                                       align_mul, align_offset);
@@ -1835,7 +1889,9 @@ nir_lower_explicit_io_impl(nir_function_impl *impl, nir_variable_mode modes,
             case nir_intrinsic_load_deref:
             case nir_intrinsic_store_deref:
             case nir_intrinsic_load_deref_block_intel:
+            case nir_intrinsic_load_deref_2d_block_intel:
             case nir_intrinsic_store_deref_block_intel:
+            case nir_intrinsic_store_deref_2d_block_intel:
             case nir_intrinsic_load_deref_transpose_amd:
             case nir_intrinsic_deref_atomic:
             case nir_intrinsic_deref_atomic_swap:
