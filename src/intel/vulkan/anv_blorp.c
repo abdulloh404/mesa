@@ -169,6 +169,7 @@ anv_device_finish_blorp(struct anv_device *device)
 struct anv_blorp_batch_params {
    enum blorp_batch_flags flags;
    bool allow_3d_or_compute_variant;
+   bool prefer_compute;
 };
 
 static void
@@ -194,6 +195,11 @@ anv_blorp_batch_init(struct anv_cmd_buffer *cmd_buffer,
     */
    if (params->allow_3d_or_compute_variant &&
        anv_cmd_buffer_blorp_uses_compute(cmd_buffer))
+      flags |= BLORP_BATCH_USE_COMPUTE;
+
+   if (params->prefer_compute &&
+       cmd_buffer->device->info->ver >= 20 &&
+       anv_cmd_buffer_is_render_queue(cmd_buffer))
       flags |= BLORP_BATCH_USE_COMPUTE;
 
    /* Can't have both flags at the same time. */
@@ -1003,6 +1009,18 @@ anv_add_buffer_write_pending_bits(struct anv_cmd_buffer *cmd_buffer,
       anv_cmd_buffer_shader_query_sync_bits(cmd_buffer);
 }
 
+static void
+anv_add_blorp_buffer_write_pending_bits(struct anv_cmd_buffer *cmd_buffer,
+                                        const struct blorp_batch *batch)
+{
+   if (anv_cmd_buffer_is_blitter_queue(cmd_buffer))
+      return;
+
+   cmd_buffer->state.queries.buffer_write_bits |=
+      anv_cmd_buffer_shader_query_sync_bits_for(
+         cmd_buffer, (batch->flags & BLORP_BATCH_USE_COMPUTE) != 0);
+}
+
 void anv_CmdCopyImageToMemoryKHR(
     VkCommandBuffer                             commandBuffer,
     const VkCopyDeviceMemoryImageInfoKHR*       pCopyMemoryInfo)
@@ -1298,11 +1316,12 @@ anv_cmd_copy_addr(struct anv_cmd_buffer *cmd_buffer,
                         &(struct anv_blorp_batch_params) {
                            .flags = BLORP_BATCH_SRC_UNPADDED,
                            .allow_3d_or_compute_variant = true,
+                           .prefer_compute = true,
                         });
 
    copy_memory(device, &batch, src_addr, dst_addr, size);
 
-   anv_add_buffer_write_pending_bits(cmd_buffer, "after copy buffer");
+   anv_add_blorp_buffer_write_pending_bits(cmd_buffer, &batch);
    anv_blorp_batch_finish(&batch);
 }
 
@@ -1317,6 +1336,7 @@ void anv_CmdCopyMemoryKHR(
                         &(struct anv_blorp_batch_params) {
                            .flags = BLORP_BATCH_SRC_UNPADDED,
                            .allow_3d_or_compute_variant = true,
+                           .prefer_compute = true,
                         });
 
    for (unsigned r = 0; r < pCopyMemoryInfo->regionCount; r++) {
@@ -1329,7 +1349,7 @@ void anv_CmdCopyMemoryKHR(
                   region->srcRange.size);
    }
 
-   anv_add_buffer_write_pending_bits(cmd_buffer, "after copy buffer");
+   anv_add_blorp_buffer_write_pending_bits(cmd_buffer, &batch);
 
    anv_blorp_batch_finish(&batch);
 
@@ -1349,6 +1369,7 @@ anv_cmd_buffer_update_addr(
                         &(struct anv_blorp_batch_params) {
                            .flags = BLORP_BATCH_SRC_UNPADDED,
                            .allow_3d_or_compute_variant = true,
+                           .prefer_compute = true,
                         });
 
    /* We can't quite grab a full block because the state stream needs a
@@ -1364,6 +1385,8 @@ anv_cmd_buffer_update_addr(
     */
    anv_add_pending_pipe_bits(cmd_buffer,
                              VK_PIPELINE_STAGE_2_HOST_BIT,
+                             (batch.flags & BLORP_BATCH_USE_COMPUTE) ?
+                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT :
                              VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                              ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT,
                              "before UpdateBuffer");
@@ -1408,7 +1431,7 @@ anv_cmd_buffer_update_addr(
       pData = (void *)pData + copy_size;
    }
 
-   anv_add_buffer_write_pending_bits(cmd_buffer, "update buffer");
+   anv_add_blorp_buffer_write_pending_bits(cmd_buffer, &batch);
 
    anv_blorp_batch_finish(&batch);
 }
