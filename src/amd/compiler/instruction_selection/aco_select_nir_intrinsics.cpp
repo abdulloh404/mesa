@@ -464,78 +464,6 @@ emit_load(isel_context* ctx, Builder& bld, const LoadEmitInfo& info,
    }
 }
 
-std::pair<aco_opcode, unsigned>
-get_smem_buffer_opcode(amd_gfx_level level, unsigned bytes)
-{
-   if (bytes <= 1 && level >= GFX12)
-      return {aco_opcode::s_buffer_load_ubyte, 1};
-   else if (bytes <= 2 && level >= GFX12)
-      return {aco_opcode::s_buffer_load_ushort, 2};
-   else if (bytes <= 4)
-      return {aco_opcode::s_buffer_load_dword, 4};
-   else if (bytes <= 8)
-      return {aco_opcode::s_buffer_load_dwordx2, 8};
-   else if (bytes <= 12 && level >= GFX12)
-      return {aco_opcode::s_buffer_load_dwordx3, 12};
-   else if (bytes <= 16)
-      return {aco_opcode::s_buffer_load_dwordx4, 16};
-   else if (bytes <= 32)
-      return {aco_opcode::s_buffer_load_dwordx8, 32};
-   else
-      return {aco_opcode::s_buffer_load_dwordx16, 64};
-}
-
-Temp
-smem_buffer_load_callback(Builder& bld, const LoadEmitInfo& info, unsigned bytes_needed,
-                          unsigned align)
-{
-   /* Only scalar sub-dword loads are supported. */
-   assert(bytes_needed % 4 == 0 || bytes_needed <= 2);
-   assert(align >= MIN2(bytes_needed, 4));
-
-   bld.program->has_smem_buffer_or_global_loads = true;
-
-   uint32_t const_offset = info.const_offset;
-   Temp offset = info.offset.getTemp();
-   assert(info.resource.id() && info.resource.bytes() == 16);
-
-   aco_opcode op;
-   std::tie(op, bytes_needed) = get_smem_buffer_opcode(bld.program->gfx_level, bytes_needed);
-
-   /* Use a s4 regclass for dwordx3 loads. Even if the register allocator aligned s3 SMEM
-    * definitions correctly, multiple dwordx3 loads can make very inefficient use of the register
-    * file. There might be a single SGPR hole between each s3 temporary, making no space for a
-    * vector without a copy for each SGPR needed. Using a s4 definition instead should help avoid
-    * this situation by preventing the scheduler and register allocator from assuming that the 4th
-    * SGPR of each definition in a sequence of dwordx3 SMEM loads is free for use by vector
-    * temporaries.
-    */
-   RegClass rc(RegType::sgpr, DIV_ROUND_UP(util_next_power_of_two(bytes_needed), 4u));
-
-   aco_ptr<Instruction> load{create_instruction(op, Format::SMEM, 2, 1)};
-   if (const_offset)
-      offset = bld.sop2(aco_opcode::s_add_u32, bld.def(s1), bld.def(s1, scc), offset,
-                        Operand::c32(const_offset));
-   load->operands[0] = Operand(info.resource);
-   load->operands[1] = Operand(offset);
-
-   Temp val = info.dst.regClass() == rc ? info.dst : bld.tmp(rc);
-   load->definitions[0] = Definition(val);
-   load->smem().cache = info.cache;
-   load->smem().sync = info.sync;
-   bld.insert(std::move(load));
-
-   if (rc.bytes() > info.dst.bytes()) {
-      rc = RegClass(RegType::sgpr, DIV_ROUND_UP(bytes_needed, 4u));
-      Temp val2 = info.dst.regClass() == rc ? info.dst : bld.tmp(rc);
-      val = bld.pseudo(aco_opcode::p_extract_vector, Definition(val2), val, Operand::c32(0u));
-   }
-
-   return val;
-}
-
-const EmitLoadParameters smem_buffer_load_params{smem_buffer_load_callback, 1023};
-
 Temp
 mubuf_load_callback(Builder& bld, const LoadEmitInfo& info, unsigned bytes_needed, unsigned align_)
 {
@@ -1494,24 +1422,66 @@ get_atomic_cache_flags(isel_context* ctx, bool return_previous)
 }
 
 void
+load_buffer_smem(isel_context* ctx, nir_def* def, Temp rsrc, Temp offset, unsigned access,
+                 memory_sync_info sync = memory_sync_info())
+{
+   Builder bld(ctx->program, ctx->block);
+
+   assert(rsrc.bytes() == 16);
+   Temp dst = get_ssa_temp(ctx, def);
+   unsigned num_components = def->num_components;
+   unsigned component_size = def->bit_size / 8;
+   unsigned bytes_needed = num_components * component_size;
+   ac_hw_cache_flags cache = get_cache_flags(ctx, access, ac_access_type_load);
+
+   bld.program->has_smem_buffer_or_global_loads = true;
+   aco_opcode op;
+   switch (bytes_needed) {
+   case 1: op = aco_opcode::s_buffer_load_ubyte; break;
+   case 2: op = aco_opcode::s_buffer_load_ushort; break;
+   case 4: op = aco_opcode::s_buffer_load_dword; break;
+   case 8: op = aco_opcode::s_buffer_load_dwordx2; break;
+   case 12: op = aco_opcode::s_buffer_load_dwordx3; break;
+   case 16: op = aco_opcode::s_buffer_load_dwordx4; break;
+   case 32: op = aco_opcode::s_buffer_load_dwordx8; break;
+   case 64: op = aco_opcode::s_buffer_load_dwordx16; break;
+   default: UNREACHABLE("invalid SMEM load size");
+   }
+
+   /* Use a s4 regclass for dwordx3 loads. Even if the register allocator aligned s3 SMEM
+    * definitions correctly, multiple dwordx3 loads can make very inefficient use of the register
+    * file. There might be a single SGPR hole between each s3 temporary, making no space for a
+    * vector without a copy for each SGPR needed. Using a s4 definition instead should help avoid
+    * this situation by preventing the scheduler and register allocator from assuming that the 4th
+    * SGPR of each definition in a sequence of dwordx3 SMEM loads is free for use by vector
+    * temporaries.
+    */
+   RegClass rc(RegType::sgpr, DIV_ROUND_UP(util_next_power_of_two(dst.bytes()), 4u));
+
+   Temp val = dst.regClass() == rc ? dst : bld.tmp(rc);
+   bld.smem(op, Definition(val), rsrc, Operand(offset), sync, cache);
+
+   if (val != dst) {
+      assert(bld.program->gfx_level >= GFX12 && dst.regClass() == s3);
+      bld.pseudo(aco_opcode::p_extract_vector, Definition(dst), val, Operand::c32(0u));
+   }
+   emit_split_vector(ctx, dst, num_components);
+}
+
+void
 load_buffer(isel_context* ctx, unsigned num_components, unsigned component_size, Temp dst,
             Temp rsrc, Temp offset, unsigned align_mul, unsigned align_offset, unsigned access,
             memory_sync_info sync = memory_sync_info())
 {
    Builder bld(ctx->program, ctx->block);
 
-   bool use_smem = access & ACCESS_SMEM_AMD;
-   if (use_smem) {
-      assert(component_size >= 4 ||
-             (num_components * component_size <= 2 && ctx->program->gfx_level >= GFX12));
-      offset = bld.as_uniform(offset);
-   } else {
-      /* GFX6-7 are affected by a hw bug that prevents address clamping to
-       * work correctly when the SGPR offset is used.
-       */
-      if (offset.type() == RegType::sgpr && ctx->options->gfx_level < GFX8)
-         offset = as_vgpr(ctx, offset);
-   }
+   assert(!(access & ACCESS_SMEM_AMD));
+
+   /* GFX6-7 are affected by a hw bug that prevents address clamping to
+    * work correctly when the SGPR offset is used.
+    */
+   if (offset.type() == RegType::sgpr && ctx->options->gfx_level < GFX8)
+      offset = as_vgpr(ctx, offset);
 
    LoadEmitInfo info = {Operand(offset), dst, num_components, component_size, rsrc};
    info.cache = get_cache_flags(ctx, access, ac_access_type_load);
@@ -1519,10 +1489,7 @@ load_buffer(isel_context* ctx, unsigned num_components, unsigned component_size,
    info.align_mul = align_mul;
    info.align_offset = align_offset;
    info.disable_wqm = access & ACCESS_SKIP_HELPERS;
-   if (use_smem)
-      emit_load(ctx, bld, info, smem_buffer_load_params);
-   else
-      emit_load(ctx, bld, info, mubuf_load_params);
+   emit_load(ctx, bld, info, mubuf_load_params);
 }
 
 void
@@ -1531,6 +1498,11 @@ visit_load_ubo(isel_context* ctx, nir_intrinsic_instr* instr)
    Temp dst = get_ssa_temp(ctx, &instr->def);
    Builder bld(ctx->program, ctx->block);
    Temp rsrc = bld.as_uniform(get_ssa_temp(ctx, instr->src[0].ssa));
+   Temp offset = get_ssa_temp(ctx, instr->src[1].ssa);
+
+   if (nir_intrinsic_access(instr) & ACCESS_SMEM_AMD)
+      return load_buffer_smem(ctx, &instr->def, rsrc, offset,
+                              nir_intrinsic_access(instr) | ACCESS_CAN_REORDER);
 
    unsigned size = instr->def.bit_size / 8;
    load_buffer(ctx, instr->num_components, size, dst, rsrc, get_ssa_temp(ctx, instr->src[1].ssa),
@@ -1577,6 +1549,11 @@ visit_load_constant(isel_context* ctx, nir_intrinsic_instr* instr)
       rsrc = bld.pseudo(aco_opcode::p_create_vector, bld.def(s4), addr, Operand::c32(num_records),
                         Operand::c32(desc[3]));
    }
+
+   if (nir_intrinsic_access(instr) & ACCESS_SMEM_AMD)
+      return load_buffer_smem(ctx, &instr->def, rsrc, offset,
+                              nir_intrinsic_access(instr) | ACCESS_CAN_REORDER);
+
    unsigned size = instr->def.bit_size / 8;
    load_buffer(ctx, instr->num_components, size, dst, rsrc, offset, nir_intrinsic_align_mul(instr),
                nir_intrinsic_align_offset(instr), nir_intrinsic_access(instr) | ACCESS_CAN_REORDER);
@@ -2226,13 +2203,17 @@ visit_load_ssbo(isel_context* ctx, nir_intrinsic_instr* instr)
 
    Temp dst = get_ssa_temp(ctx, &instr->def);
    Temp rsrc = bld.as_uniform(get_ssa_temp(ctx, instr->src[0].ssa));
+   Temp offset = get_ssa_temp(ctx, instr->src[1].ssa);
 
    unsigned access = nir_intrinsic_access(instr);
    unsigned size = instr->def.bit_size / 8;
+   memory_sync_info sync = get_memory_sync_info(instr, storage_buffer, 0);
 
-   load_buffer(ctx, num_components, size, dst, rsrc, get_ssa_temp(ctx, instr->src[1].ssa),
-               nir_intrinsic_align_mul(instr), nir_intrinsic_align_offset(instr), access,
-               get_memory_sync_info(instr, storage_buffer, 0));
+   if (nir_intrinsic_access(instr) & ACCESS_SMEM_AMD)
+      return load_buffer_smem(ctx, &instr->def, rsrc, offset, access, sync);
+
+   load_buffer(ctx, num_components, size, dst, rsrc, offset, nir_intrinsic_align_mul(instr),
+               nir_intrinsic_align_offset(instr), access, sync);
 }
 
 void
