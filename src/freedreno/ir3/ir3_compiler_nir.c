@@ -577,6 +577,7 @@ emit_alu(struct ir3_context *ctx, nir_alu_instr *alu)
    struct ir3_instruction_rpt dst, src[info->num_inputs];
    unsigned bs[info->num_inputs]; /* bit size */
    struct ir3_builder *b = &ctx->build;
+   b->fp_math_ctrl = alu->fp_math_ctrl;
    unsigned dst_sz;
    unsigned dst_bitsize = ir3_bitsize(ctx, alu->def.bit_size);
    type_t dst_type = type_uint_size(dst_bitsize);
@@ -4527,6 +4528,7 @@ emit_block(struct ir3_context *ctx, nir_block *nblock)
       ctx->cur_instr = instr;
       emit_instr(ctx, instr);
       ctx->cur_instr = NULL;
+      ctx->build.fp_math_ctrl = 0;
       if (ctx->error)
          return;
    }
@@ -6147,6 +6149,7 @@ ir3_compile_shader_nir(struct ir3_compiler *compiler,
       progress |= IR3_PASS(ir, ir3_dce, so);
       progress |= IR3_PASS(ir, ir3_opt_predicates, so);
       progress |= IR3_PASS(ir, ir3_shared_fold);
+      progress |= IR3_PASS(ir, ir3_opt_absneg, so);
    } while (progress);
 
    progress = IR3_PASS(ir, ir3_create_alias_tex_regs);

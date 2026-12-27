@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "compiler/nir/nir.h"
 #include "compiler/shader_enums.h"
 
 #include "util/bitscan.h"
@@ -549,6 +550,11 @@ struct ir3_instruction {
       } raw;
    };
 
+   /* If this instruction was created from a nir_alu_instr, this holds a copy of
+    * its fp_math_ctrl field.
+    */
+   uint32_t fp_math_ctrl;
+
    /* For assigning jump offsets, we need instruction's position: */
    uint32_t ip;
 
@@ -809,6 +815,9 @@ struct ir3_cursor {
 
 struct ir3_builder {
    struct ir3_cursor cursor;
+
+   /* nir_alu_instr::fp_math_ctrl of the instruction being emitted. */
+   uint32_t fp_math_ctrl;
 };
 
 #define MASK(n) ((1 << (n)) - 1)
@@ -1530,6 +1539,12 @@ is_input(struct ir3_instruction *instr)
    default:
       return false;
    }
+}
+
+static inline bool
+is_signed_zero_preserve(struct ir3_instruction *instr)
+{
+   return !!(instr->fp_math_ctrl & nir_fp_preserve_signed_zero);
 }
 
 static inline bool
@@ -2283,6 +2298,7 @@ is_war_hazard_producer(struct ir3_instruction *instr)
 bool ir3_cleanup_rpt(struct ir3 *ir, struct ir3_shader_variant *v);
 bool ir3_merge_rpt(struct ir3 *ir, struct ir3_shader_variant *v);
 bool ir3_opt_predicates(struct ir3 *ir, struct ir3_shader_variant *v);
+bool ir3_opt_absneg(struct ir3 *ir, struct ir3_shader_variant *v);
 bool ir3_create_alias_tex_regs(struct ir3 *ir);
 bool ir3_insert_alias_tex(struct ir3 *ir);
 bool ir3_create_alias_rt(struct ir3 *ir, struct ir3_shader_variant *v);
