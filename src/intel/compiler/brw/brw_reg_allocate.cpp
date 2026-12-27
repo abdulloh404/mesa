@@ -1418,6 +1418,12 @@ brw_reg_alloc::alloc_spill_reg(unsigned size, int ip)
       if (spill_vgrf_ip[s] == ip)
          ra_add_node_interference(g, n, first_spill_node + s);
    }
+   for (int i = 0; i < payload_node_count; i++) {
+      if (payload_last_use_ip[i] == -1)
+         continue;
+
+      ra_add_node_interference(g, n, first_payload_node + i);
+   }
 
    /* Add this spill node to the list for next time */
    if (spill_node_count >= spill_vgrf_ip_alloc) {
