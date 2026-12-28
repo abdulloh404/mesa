@@ -203,6 +203,12 @@ if with_gallium_ethosu
 else
   driver_ethosu = declare_dependency()
 endif
+if with_gallium_thames
+  subdir('winsys/thames/drm')
+  subdir('drivers/thames')
+else
+  driver_thames = declare_dependency()
+endif
 if with_gallium_zink
   if not with_platform_windows
     subdir('winsys/zink/drm')

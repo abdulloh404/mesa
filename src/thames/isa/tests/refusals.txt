@@ -1,0 +1,25 @@
+# Forms this assembler refuses: it aborts rather than encode a word
+# the hardware would take to mean something else.  One per line, as a case
+# name, the expression that would emit it, and the assembly TI's tools are
+# handed.  A generated program forks once per line and checks the child dies of
+# SIGABRT; generate_encodings.py hands each assembly to asm7x and fails if TI's
+# assembler accepts a form we refuse.
+#
+# <case> | <expression> | <assembly>
+#
+# Two instructions naming the same functional unit: the hardware takes one and
+# drops the other silently, so the packet is refused at flush.
+unit_collision_l1 | (ANDD(L1, A0, 0, A1, 1u), ANDD(L1, A2, 0, A3, 0u)) | ANDD .L1 A0,0,A1 ; || ANDD .L1 A2,0,A3
+# A .D-unit ALU op reaches only the A-side scalar files; a B-side destination
+# would silently encode the A-side twin its nibble names.
+d_unit_bm_dest | ADDD_I(D1, D8, 0, BM3) | ADDD .D1 D8,0,BM3
+# A 32-byte vector store reads its source from the full VB file only; a VBL or
+# VBM source has no store-side encoding and would store the wrong register.
+vst32b_vbl_source | VST32B(D2, VBL1, D7, 0x20u) | VST32B .D2 VBL1,*D7(0x20)
+vstwsvpackb_odd_base | VSTWSVPACKB(D2, VB0, D1) | VSTWSVPACKB .D2 VB0,*D1(SA0++)
+vperm4_source_above_3 | VPERMEEB(C2, VBM4, VBM0, VB0) | VPERMEEB .C2 CUCR0,VBM4,VBM0,VB0
+vperm4_first_source_not_vbm | VPERMEEB(C2, VB0, VBM0, VB0) | VPERMEEB .C2 CUCR0,VB0,VBM0,VB0
+hwaopen_c2_unknown_cucr_pair | HWAOPEN(C2, CUCR0, VBM0, 0x0u, MMA0) | HWAOPEN .C2 CUCR0,VBM0,0,MMA0
+mvc_c2_vbm_above_3_to_cucr | MVC(C2, VBM4, CUCR0) | MVC .C2 VBM4,CUCR0
+hwalda_l2_vbm_source | HWALDA(L2, VBM1) | HWALDA .L2 VBM1
+hwalda_n2_vbl_source | HWALDA(N2, VBL1) | HWALDA .N2 VBL1

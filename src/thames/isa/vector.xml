@@ -1,0 +1,1066 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Copyright (c) 2025 Texas Instruments Incorporated - https://www.ti.com/
+SPDX-License-Identifier: MIT
+
+C7x instruction bit layouts: vector and vector loads and stores
+-->
+
+<isa>
+
+<!-- Predicate and packet_continue enums are replicated across category files. -->
+<enum name="#predicate">
+  <value val="0" display="">Unconditional</value>
+  <value val="1" display="[P0]">Predicate P0</value>
+  <value val="2" display="[P1]">Predicate P1</value>
+  <value val="3" display="[P2]">Predicate P2</value>
+  <value val="4" display="[P3]">Predicate P3</value>
+  <value val="5" display="[P4]">Predicate P4</value>
+  <value val="6" display="[P5]">Predicate P5</value>
+  <value val="7" display="[P6]">Predicate P6</value>
+  <value val="8" display="[P7]">Predicate P7</value>
+</enum>
+
+<enum name="#packet_continue">
+  <value val="0" display="">last</value>
+  <value val="1" display="||">packet_continue</value>
+</enum>
+
+<!--
+VPUTW - Vector Put Word
+Unit: .C2 / .C2X
+
+Formula for VB destinations:
+  - imm[2:0] stored in bits[28:26]
+  - vb (VBx) stored in bits[23:20]
+  - src stored in bits[19:14] as:
+      Bn  -> n
+      An  -> 16 + n   (for .C2X)
+      BMn -> 32 + n   (for .C2)
+  - bits[25:24] are 0, bits[13:1] fixed (opcode pattern)
+  - bits[3:1] = 111 (.C2 unit), bit[0] is p-bit (packet_continue)
+Note: the instruction takes no predicate.
+-->
+<ins name="VPUTW" mask="0xe3003ffe" exact="0x000022ae">
+  <mod name="imm" start="26" size="3" type="uint"/>
+  <mod name="vb" start="20" size="4" type="uint"/>
+  <mod name="src" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VPUTB / VPUTH / VPUTD - Vector Put (byte/halfword/dword)
+Unit: .C2 / .C2X
+Common fields:
+  - src in bits[19:14] using B/A/BM mapping (B=n, A=16+n, BM=32+n)
+  - VB dst in bits[23:20]
+  - imm field in bits[28:24] stored as (imm & 0x7) << 2 (VB destinations)
+  - bit[0] is p-bit (packet_continue)
+For CUCR destinations (VPUTB/VPUTH):
+  - bits[23:20] store imm[3:0]
+  - bits[28:24] store (imm >> 4) | (cucr_index << 2)
+  - cucr_index: CUCR0=0, CUCR1=1
+-->
+<ins name="VPUTB" mask="0x00003ffe" exact="0x0000222e">
+  <mod name="imm_code" start="24" size="8" type="uint"/>
+  <mod name="dst" start="20" size="4" type="uint"/>
+  <mod name="src" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VPUTH" mask="0x00003ffe" exact="0x0000226e">
+  <mod name="imm_code" start="24" size="8" type="uint"/>
+  <mod name="dst" start="20" size="4" type="uint"/>
+  <mod name="src" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VPUTD" mask="0x00003ffe" exact="0x000022ee">
+  <mod name="imm_code" start="24" size="8" type="uint"/>
+  <mod name="dst" start="20" size="4" type="uint"/>
+  <mod name="src" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VGETUB - Vector Get Unsigned Byte
+Unit: .C2
+Fields:
+  - dst_field in bits[28:24] = (BL_index << 2) | (imm >> 4)
+  - imm_low in bits[23:20] = imm & 0xf
+  - cucr in bits[16:14] (3 bits: CUCR index 0-7)
+  - bit[0] is p-bit
+-->
+<ins name="VGETUB" mask="0xe0003ffe" exact="0xc0001e8e">
+  <mod name="dst_field" start="24" size="5" type="uint"/>
+  <mod name="imm_low" start="20" size="4" type="uint"/>
+  <mod name="cucr" start="14" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VANDW - Vector AND Word (L2)
+Operand fields stored in 6-bit slots:
+  fieldA: bits[27:22] dst
+  fieldB: bits[21:16] src1
+  fieldC: bits[15:10] src2
+-->
+<ins name="VANDW" mask="0x000003fe" exact="0x000003e2">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="fieldA" start="22" size="6" type="uint"/>
+  <mod name="fieldB" start="16" size="6" type="uint"/>
+  <mod name="fieldC" start="10" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VORW - Vector OR Word (L2)
+Operand fields stored in 6-bit slots:
+  fieldA: bits[27:22] dst
+  fieldB: bits[21:16] src1
+  fieldC: bits[15:10] src2
+-->
+<ins name="VORW" mask="0x000003f0" exact="0x00000360">
+  <mod name="unknown_top4" start="28" size="4" type="uint"/>
+  <mod name="fieldA" start="22" size="6" type="uint"/>
+  <mod name="fieldB" start="16" size="6" type="uint"/>
+  <mod name="fieldC" start="10" size="6" type="uint"/>
+  <mod name="unit_select" start="2" size="2" type="uint"/>
+  <mod name="side" start="1" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VSHLW - Vector Shift Left Word
+Units: .L2 (vector), .L1X/.L2X/.S1/.S2 (scalar)
+Low bits: side(1), unit_select(2), constant 0x14 bits[3..9]
+-->
+<ins name="VSHLW" mask="0x000003f8" exact="0x000000a0">
+  <mod name="unknown_top4" start="28" size="4" type="uint"/>
+  <mod name="fieldA" start="22" size="6" type="uint"/>
+  <mod name="fieldB" start="16" size="6" type="uint"/>
+  <mod name="fieldC" start="10" size="6" type="uint"/>
+  <mod name="unit_select" start="2" size="1" type="uint"/>
+  <mod name="side" start="1" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VSHRW - Vector Shift Right Word (immediate)
+Uses SHLW-style fields with a different opcode.
+-->
+<ins name="VSHRW" mask="0x02803ff8" exact="0x000012a0">
+  <mod name="imm" start="20" size="6" type="uint"/>
+  <mod name="src1" start="14" size="5" type="uint"/>
+  <mod name="src_long" start="19" size="1" type="uint"/>
+  <mod name="dst" start="26" size="6" type="uint"/>
+  <mod name="unit" start="1" size="2" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VSHRUW - Vector Shift Right Unsigned Word
+
+Units: .L1, .L2, .S1, .S2
+Low-order bit layout (bits 0..9):
+  bit 0:   packet_continue
+  bit 1:   side (0=side1, 1=side2)
+  bit 2:   unit_select (0=L, 1=S)
+  bits 3-9: constant 0x15 (0b0101010)
+
+Field formulas:
+  unknown_top4  = (src2.num >> 2) | (is_AM/BM(src2) << 3)
+  fieldA, fieldB, fieldC: computed in vshruw.c
+-->
+<ins name="VSHRUW" mask="0x000003f8" exact="0x000002a0">
+  <mod name="unknown_top4" start="28" size="4" type="uint"/>
+  <mod name="fieldA" start="22" size="6" type="uint"/>
+  <mod name="fieldB" start="16" size="6" type="uint"/>
+  <mod name="fieldC" start="10" size="6" type="uint"/>
+  <mod name="unit_select" start="2" size="1" type="uint"/>
+  <mod name="side" start="1" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VSHRM1B - Vector Shift Right with Rounding, 1-bit (byte lanes)
+
+Forms: .L2 and .S2
+Low-order bit layout (bits 0..9):
+  bit 0:   packet_continue
+  bit 1:   side (0=side1, 1=side2)
+  bit 2:   unit_select (0=L, 1=S)
+  bits 3-9: constant 0x60
+  bits 6-7: stride — 0 for VSHRM1B, 1 for VSHRM2B, 2 for VSHRM4B
+-->
+<ins name="VSHRM1B" mask="0x00000338" exact="0x00000300">
+  <mod name="unknown_top4" start="28" size="4" type="uint"/>
+  <mod name="fieldA" start="22" size="6" type="uint"/>
+  <mod name="fieldB" start="16" size="6" type="uint"/>
+  <mod name="fieldC" start="10" size="6" type="uint"/>
+  <mod name="stride" start="6" size="2" type="uint"/>
+  <mod name="unit_select" start="2" size="1" type="uint"/>
+  <mod name="side" start="1" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VDUPB (Vector Duplicate Byte)
+
+Unit: .L2
+Fields:
+  low6  = 0x00
+  mid6  = (dst_num << 4)
+  high6 = 0x18 (VB15 source)
+  opcode = 0x30
+  predicate field fixed to 0x3 (XML default is 0)
+-->
+<ins name="VDUPB" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VDUPH - Duplicate scalar register into all 16-bit lanes of a vector register.
+Units: .L2, .S2
+-->
+<ins name="VDUPH" mask="0x00000000" exact="0x00000042">
+  <mod name="dst_vbf"         start="26" size="6" type="uint"/>
+  <mod name="src_bank_code"   start="18" size="4" type="uint"/>
+  <mod name="src_num"         start="14" size="4" type="uint"/>
+  <mod name="unit_s"          start="2"  size="1" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VMAXW (Vector Max Word)
+
+Unit: .M1
+Fields:
+  opcode = 0x12
+  high6  = 0x08
+  mid6   = 0x03
+  low6   = 0x2a
+-->
+<ins name="VMAXW" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+EXTUV (Extract Unsigned Vector)
+
+Units: .L2, .S2
+Fields:
+  low6  = 0x0a
+  mid6  = ((dst_num % 4) << 4) | 0x3
+  high6 = (imm1 << 4) | (dst_num // 4)
+  opcode = 0x08 + ((src_num % 4) << 4)
+
+Notes:
+  - dst is VBx (vector register index).
+  - src is B/BL/BM; opcode uses src_num % 4.
+  - imm1 is 0x2 or 0x3.
+  - imm2/imm3 are not encoded in the base instruction
+    (imm2 0..0x38 step 8, imm3 fixed 0x38).
+-->
+<ins name="EXTUV" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+EXTV (Extract Vector)
+
+Units: .L2, .S2
+Fields:
+  low6  = 0x0e
+  mid6  = 0x03
+  high6 = 0x08 + (imm1 << 4)
+  opcode = 0x08 + (dst_num << 4)
+
+Notes:
+  - src is VBL0 (predicate field fixed to 0xC; XML default is 0).
+  - imm2/imm3 are not encoded in the base instruction
+    (imm2,imm3 pairs: (0x18,0) or (0,0x28)).
+-->
+<ins name="EXTV" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VMV (VLIW register form)
+Unit: .L2
+Fields:
+  operand_low6  = 0x02
+  operand_mid6  = ((src_index % 4) << 4) | 0x2
+  operand_high6 = (src_index // 4)
+  opcode = 0x04 + ((dst_num & 0x3) << 4)
+  src_index = src_num + 32 if VBL, else src_num
+Encoded for .L2 only.
+-->
+<ins name="VMV" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VMVK32 (VLIW immediate form)
+Unit: .L2
+Fields:
+  operand_field = 0x18a + (eff_imm << 10)
+  eff_imm = imm & 0x1f if imm >= 0x4000 else imm
+  opcode = ((dst_num & 0x3) << 4)
+Encoded for .L2 only.
+-->
+<ins name="VMVK32" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VLD4D - Vector Load 4 Doublewords
+Loads 4 doublewords (32 bytes) into a vector register.
+Format: VLD4D .D1 *baseR(offset),VB
+Reference-derived encoding (current subset):
+  - bits[31:26] = 0x10 + VB index
+  - bits[25:19] = offset_code
+  - bits[18:16] = base_code
+  - bits[15:8]  = base_mode
+  - bits[7:2]   = 0x1b (fixed)
+  - bit[1]      = 0 (.D1)
+  - bit[0]      = packet_continue
+Base/offset codes:
+  PC:  base_code=7, base_mode=0x95, offset_code = 0x40 + (((offset>>2)&0x7)<<3)
+  D15: base_code=7, base_mode=0x85, offset_code = 0x41 + (offset>>2)
+  A10: base_code=5, base_mode=0x15, offset_code = 0x70
+  A12: base_code=6, base_mode=0x15, offset_code = 0x70
+-->
+<ins name="VLD4D" mask="0x000000fe" exact="0x0000006c">
+  <mod name="vb_reg" start="26" size="6" type="uint"/>
+  <mod name="offset_code" start="19" size="7" type="uint"/>
+  <mod name="base_code" start="16" size="3" type="uint"/>
+  <mod name="base_mode" start="8" size="8" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VLD32B - Vector Load 32 Bytes
+Loads a 32-byte vector from memory.
+Format: VLD32B .D1 *baseR(offset),VB
+Reference-derived encoding (current subset):
+  - bits[31:26] = 0x10 + VB index
+  - bits[25:24] = 0b11 (fixed)
+  - bit[23]     = (offset >> 3) & 1
+  - bits[22:20] = 0b000 (fixed)
+  - bit[19]     = 1 (fixed)
+  - bits[18:16] = baseR >> 1 (odd D registers only)
+  - bits[15:8]  = 0x95 (fixed)
+  - bits[7:2]   = 0x03 (fixed)
+  - bit[1]      = 0 (.D1)
+  - bit[0]      = packet_continue
+Note: only bit 3 of the offset is encoded.
+-->
+<ins name="VLD32B" mask="0x0338fffe" exact="0x0308950c">
+  <mod name="vb_reg" start="26" size="6" type="uint"/>
+  <mod name="offset_bit3" start="23" size="1" type="uint"/>
+  <mod name="base_code" start="16" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VLD32B_SA - Vector Load 32 Bytes (streaming address SA3 / SA3++)
+Format: VLD32B .D1 *Ax(SA3),VB   or   VLD32B .D1 *Ax(SA3++),VB
+Reference-derived encoding:
+  - bits[31:26] = 0x10 + VB index
+  - bits[25:19] = fixed (0b0100110)
+  - bits[18:16] = Ax >> 1 (A-bank base register)
+  - bits[15:14] = sa3_postinc: 0b00 = SA3, 0b11 = SA3++
+  - bits[13:1]  = fixed (0b0010100000110)
+  - bit[0]      = packet_continue
+-->
+<ins name="VLD32B_SA" mask="0xfc07c001" exact="0x0230250c">
+  <mod name="vb_reg" start="26" size="6" type="uint"/>
+  <mod name="base_code" start="16" size="3" type="uint"/>
+  <mod name="base_lsb" start="15" size="1" type="uint"/>
+  <mod name="postinc" start="14" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VLD8W - Vector Load 8 Words (SA1++ offset)
+Format: VLD8W .D1 *A13(SA1++),VB/VBL
+Reference-derived encoding (current subset):
+  - bits[31:26] = 0x10 + VB index, or 0x34 + VBL index
+  - bits[25:24] = 0b10 (fixed)
+  - bits[22:20] = 0b001 (fixed)
+  - bit[19]     = 0 (fixed)
+  - bits[18:16] = A13 >> 1 (0x6)
+  - bits[15:8]  = 0xE5 (fixed SA1++ tag)
+  - bits[7:2]   = 0x13 (fixed)
+  - bit[1]      = 0 (.D1)
+  - bit[0]      = packet_continue
+-->
+<ins name="VLD8W" mask="0x037800fe" exact="0x0210004c">
+  <mod name="vb_reg" start="26" size="6" type="uint"/>
+  <mod name="base_code" start="16" size="3" type="uint"/>
+  <mod name="base_mode" start="8" size="8" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VLDDUP32B - Vector Load Duplicate 32 Bytes
+Format: VLDDUP32B .D1 *A8(0),VB
+Reference-derived encoding (current subset):
+  - bits[31:26] = 0x10 + VB index
+  - bits[25:24] = 0b10 (fixed)
+  - bits[22:20] = 0b000 (fixed)
+  - bit[19]     = 0 (fixed)
+  - bits[18:16] = A8 >> 1 (0x4)
+  - bits[15:8]  = 0x0a (fixed)
+  - bits[7:2]   = 0x03 (fixed)
+  - bit[1]      = 0 (.D1)
+  - bit[0]      = packet_continue
+-->
+<ins name="VLDDUP32B" mask="0x00000000" exact="0x02000a0c">
+  <mod name="vb_field"        start="26" size="6" type="uint"/>
+  <mod name="offset_bit4"     start="24" size="1" type="uint"/>
+  <mod name="offset_bit1"     start="21" size="1" type="uint"/>
+  <mod name="offset_bit0"     start="20" size="1" type="uint"/>
+  <mod name="is_d_bank"       start="19" size="1" type="uint"/>
+  <mod name="base_num"        start="15" size="4" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VLDDUP32B_D2" mask="0x00000000" exact="0x02000a14">
+  <mod name="vb_field"        start="26" size="6" type="uint"/>
+  <mod name="offset_bit4"     start="24" size="1" type="uint"/>
+  <mod name="offset_bit1"     start="21" size="1" type="uint"/>
+  <mod name="offset_bit0"     start="20" size="1" type="uint"/>
+  <mod name="is_d_bank"       start="19" size="1" type="uint"/>
+  <mod name="base_num"        start="15" size="4" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VST32B - Store 32-Byte Vector to Memory
+Stores a 32-byte vector register to memory.
+Format: VST32B .D2 VB_reg, *baseR(offset)
+Reference-derived encoding (current subset):
+  - bits[31:26] = 0x10 + VB index
+  - bits[25:24] = 0b11 (fixed)
+  - bits[22:20] = 0b000 (fixed)
+  - bit[19]     = 1 (fixed)
+  - bit[23]     = (offset >> 3) & 1
+  - bits[18:16] = baseR >> 1 (odd D registers only)
+  - bits[15:8]  = 0x9d (fixed)
+  - bits[7:2]   = 0x04 (fixed)
+  - bit[1]      = 1 (.D2)
+  - bit[0]      = packet_continue
+Note: only bit 3 of the offset is encoded.
+-->
+<ins name="VST32B" mask="0x02002ffe" exact="0x02000d12">
+  <mod name="vb_reg" start="26" size="6" type="uint"/>
+  <mod name="offset_code" start="20" size="5" type="uint"/>
+  <mod name="is_d_bank" start="19" size="1" type="uint"/>
+  <mod name="base_num" start="15" size="4" type="uint"/>
+  <mod name="post_increment" start="14" size="1" type="uint"/>
+  <mod name="cstx" start="12" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VST32B - Store 32-Byte Vector to Memory (SA0++ offset)
+Format: VST32B .D2 VB0, *baseR(SA0++)
+Reference-derived encoding (current subset):
+  - bits[31:26] = 0x10 (VB0 fixed)
+  - bits[25:24] = 0b00 (fixed)
+  - bits[23:20] = 0b0010 (fixed)
+  - bit[19]     = base_sa_bit19
+  - bit[18]     = 0 (fixed)
+  - bit[17]     = base_sa_bit17
+  - bit[16]     = 0 (fixed)
+  - bits[15:12] = 0x6 (fixed)
+  - bits[11:8]  = 0xd (fixed)
+  - bits[7:2]   = 0x04 (fixed)
+  - bit[1]      = 1 (.D2)
+  - bit[0]      = packet_continue
+Base subset mapping:
+  - D0 => bit19=1, bit17=0
+  - A4 => bit19=0, bit17=1
+-->
+<ins name="VST32B_SA" mask="0x03f07ffe" exact="0x02006d12">
+  <mod name="vb_reg" start="26" size="6" type="uint"/>
+  <mod name="is_d_bank" start="19" size="1" type="uint"/>
+  <mod name="base_num" start="15" size="4" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VST16H - Store 16 Halfwords (32 bytes) to Memory (SA0++ offset)
+Format: VST16H .D2 VB0, *baseR(SA0++)
+Reference-derived encoding (current subset):
+  - bits[31:26] = 0x10 (VB0 fixed)
+  - bits[25:24] = 0b00 (fixed)
+  - bits[23:20] = 0b0010 (fixed)
+  - bit[19]     = base_sa_bit19
+  - bit[18]     = 0 (fixed)
+  - bit[17]     = base_sa_bit17
+  - bit[16]     = 0 (fixed)
+  - bit[15]     = base_sa_bit15
+  - bits[14:12] = 0b110 (fixed)
+  - bits[11:8]  = 0xd (fixed)
+  - bits[7:2]   = 0x0c (fixed)
+  - bit[1]      = 1 (.D2)
+  - bit[0]      = packet_continue
+Base subset mapping:
+  - D0 => bit19=1, bit17=0, bit15=0
+  - A5 => bit19=0, bit17=1, bit15=1
+-->
+<ins name="VST16H_SA" mask="0x00000000" exact="0x42006d32">
+  <mod name="base5"           start="15" size="5" type="uint"/>
+  <mod name="packet_continue" start="0"  size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VST4D - Store 4 Doublewords (32 bytes) to Memory
+Stores a 32-byte vector register to memory.
+Format: VST4D .D2 VB_reg, *baseR(offset)
+Reference-derived encoding (current subset):
+  - bits[31:26] = 0x10 + VB index
+  - bits[25:24] = 0b11 (fixed)
+  - bits[23:19] = 0x11 (fixed)
+  - bits[18:16] = baseR >> 1 (odd D registers only)
+  - bits[15:8]  = 0x9d (fixed)
+  - bits[7:2]   = 0x1c (fixed)
+  - bit[1]      = 1 (.D2)
+  - bit[0]      = packet_continue
+Note: the offset is not encoded.
+-->
+<ins name="VST4D" mask="0x02006ffe" exact="0x02000d72">
+  <mod name="vb_reg" start="26" size="6" type="uint"/>
+  <mod name="offset_code" start="20" size="5" type="uint"/>
+  <mod name="is_d_bank" start="19" size="1" type="uint"/>
+  <mod name="base_code" start="16" size="3" type="uint"/>
+  <mod name="base_lsb" start="15" size="1" type="uint"/>
+  <mod name="cstx" start="12" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VST2D - Store 2 Doublewords (16 bytes) to Memory
+Format: VST2D .D2 VB0, *A0(0x10)
+Reference subset:
+  - Encoded as a fixed pattern with only the packet packet_continue bit (bit[0])
+-->
+<ins name="VST2D" mask="0x02006ffe" exact="0x02000cf2">
+  <mod name="vb_reg" start="26" size="6" type="uint"/>
+  <mod name="offset_code" start="20" size="5" type="uint"/>
+  <mod name="is_d_bank" start="19" size="1" type="uint"/>
+  <mod name="base_num" start="15" size="4" type="uint"/>
+  <mod name="cstx" start="12" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VADDSP" mask="0x00000000" exact="0x0000180e">
+  <mod name="dst"  start="26" size="6" type="uint"/>
+  <mod name="src2" start="20" size="6" type="uint"/>
+  <mod name="src1" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VMAXSP" mask="0x00000000" exact="0x0000182e">
+  <mod name="dst"  start="26" size="6" type="uint"/>
+  <mod name="src2" start="20" size="6" type="uint"/>
+  <mod name="src1" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VMINSP" mask="0x00000000" exact="0x000018ae">
+  <mod name="dst"  start="26" size="6" type="uint"/>
+  <mod name="src2" start="20" size="6" type="uint"/>
+  <mod name="src1" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VMPYSP" mask="0x00000000" exact="0x00003e0a">
+  <mod name="dst"  start="26" size="6" type="uint"/>
+  <mod name="src2" start="20" size="6" type="uint"/>
+  <mod name="src1" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VADDW (Vector Add Word) - 32-bit integer lanes.
+
+Units: .L2, .S2, .M2, .C2.  Operand order is src1, src2, dst.
+The non-operand bits differ per unit, so they are split into an opcode
+field and the 3-bit unit field:
+  opcode = 0x1a on .L2/.S2/.M2, 0x3a on .C2
+  unit   = 1 (.L2), 3 (.S2), 5 (.M2), 7 (.C2)
+Register fields: dst takes VB (n), VBM (0x20+n) or VBL (0x30+n); the two
+source fields take VB (n), the unit's second vector file (0x20+n; VBL on
+.L2/.S2, VBM on .M2/.C2) or a streaming-engine operand (0x3c+SEn,
+0x3e+SEn for the post-increment form).
+-->
+<ins name="VADDW" mask="0x00000000" exact="0x00000000">
+  <mod name="dst"    start="26" size="6"  type="uint"/>
+  <mod name="src2"   start="20" size="6"  type="uint"/>
+  <mod name="src1"   start="14" size="6"  type="uint"/>
+  <mod name="opcode" start="4"  size="10" type="uint"/>
+  <mod name="unit"   start="1"  size="3"  type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VMPYWW (Vector Multiply Word by Word, low 32 bits of each product).
+
+Units: .M2, .N2.  Same field layout as VADDW; .N2 is the .M2 unit code
+with an extra opcode bit rather than a distinct unit code:
+  opcode = 0x190 on .M2, 0x390 on .N2
+  unit   = 5 for both
+-->
+<ins name="VMPYWW" mask="0x00000000" exact="0x00000000">
+  <mod name="dst"    start="26" size="6"  type="uint"/>
+  <mod name="src2"   start="20" size="6"  type="uint"/>
+  <mod name="src1"   start="14" size="6"  type="uint"/>
+  <mod name="opcode" start="4"  size="10" type="uint"/>
+  <mod name="unit"   start="1"  size="3"  type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VBUNPKWU (Vector Unpack Bytes to Words, Unsigned) - zero-extends the low
+8 bytes of the source into the register's 8 32-bit lanes.
+
+Unit: .C2 only, so the unit bits stay in the exact word.
+-->
+<ins name="VBUNPKWU" mask="0x00000000" exact="0x01f0000e">
+  <mod name="dst" start="26" size="6" type="uint"/>
+  <mod name="src" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VWUNPKDL / VWUNPKDH (Vector Unpack Words to Doubles, signed) - sign-extend the
+even and the odd 32-bit lanes of the source into the four 64-bit lanes of the
+destination.
+
+Unit: .C2 only, so the unit bits stay in the exact word.
+-->
+<ins name="VWUNPKDL" mask="0x00000000" exact="0x0080008e">
+  <mod name="dst" start="26" size="6" type="uint"/>
+  <mod name="src" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VWUNPKDH" mask="0x00000000" exact="0x008000ae">
+  <mod name="dst" start="26" size="6" type="uint"/>
+  <mod name="src" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VMPYDD (Vector Multiply Double by Double, low 64 bits of each product).
+
+Unit: .N2 only, which is the .M2 unit code with an extra opcode bit, the way
+VMPYWW spells its own .N2 form:
+  opcode = 0x3b6, unit = 5
+-->
+<ins name="VMPYDD" mask="0x00000000" exact="0x00000000">
+  <mod name="dst"    start="26" size="6"  type="uint"/>
+  <mod name="src2"   start="20" size="6"  type="uint"/>
+  <mod name="src1"   start="14" size="6"  type="uint"/>
+  <mod name="opcode" start="4"  size="10" type="uint"/>
+  <mod name="unit"   start="1"  size="3"  type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VSHRRD (Vector Shift Right with Rounding, 64-bit lanes, immediate count).
+The count sits in the field a three-operand form uses for src2.
+
+  .L2  opcode 0x37e  unit 1
+  .S2  opcode 0x37c  unit 3
+-->
+<ins name="VSHRRD" mask="0x00000000" exact="0x00000000">
+  <mod name="dst"    start="26" size="6"  type="uint"/>
+  <mod name="imm"    start="20" size="6"  type="uint"/>
+  <mod name="src1"   start="14" size="6"  type="uint"/>
+  <mod name="opcode" start="4"  size="10" type="uint"/>
+  <mod name="unit"   start="1"  size="3"  type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+The immediate forms of VSHLW and VSHRRW: the count sits in the field the
+three-operand forms use for src2.  Opcodes 0x11a and 0x37a, unit 1 on .L2.
+-->
+<ins name="VSHLWI" mask="0x00000000" exact="0x00000000">
+  <mod name="dst"    start="26" size="6"  type="uint"/>
+  <mod name="imm"    start="20" size="6"  type="uint"/>
+  <mod name="src1"   start="14" size="6"  type="uint"/>
+  <mod name="opcode" start="4"  size="10" type="uint"/>
+  <mod name="unit"   start="1"  size="3"  type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VSHRRWI" mask="0x00000000" exact="0x00000000">
+  <mod name="dst"    start="26" size="6"  type="uint"/>
+  <mod name="imm"    start="20" size="6"  type="uint"/>
+  <mod name="src1"   start="14" size="6"  type="uint"/>
+  <mod name="opcode" start="4"  size="10" type="uint"/>
+  <mod name="unit"   start="1"  size="3"  type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VSHRRW (Vector Shift Right with Rounding, 32-bit lanes, per-lane count from a
+vector of 32-bit lanes).  Opcode 0x378; unit 1 on .L2 and 3 on .S2.
+-->
+<ins name="VSHRRW" mask="0x00000000" exact="0x00000000">
+  <mod name="dst"    start="26" size="6"  type="uint"/>
+  <mod name="src2"   start="20" size="6"  type="uint"/>
+  <mod name="src1"   start="14" size="6"  type="uint"/>
+  <mod name="opcode" start="4"  size="10" type="uint"/>
+  <mod name="unit"   start="1"  size="3"  type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VPACKW - interleave the low 32 bits of each 64-bit lane of the two sources.
+VSPACKWH - the same for the 32-bit lanes narrowed to signed 16-bit with
+saturation, VSPACKUHB for 16-bit lanes narrowed to unsigned bytes.
+All three on .S2: opcodes 0x1c6, 0x2e4 and 0x2e2, unit 3.
+-->
+<ins name="VPACKW" mask="0x00000000" exact="0x00000000">
+  <mod name="dst"    start="26" size="6"  type="uint"/>
+  <mod name="src2"   start="20" size="6"  type="uint"/>
+  <mod name="src1"   start="14" size="6"  type="uint"/>
+  <mod name="opcode" start="4"  size="10" type="uint"/>
+  <mod name="unit"   start="1"  size="3"  type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VSPACKWH" mask="0x00000000" exact="0x00000000">
+  <mod name="dst"    start="26" size="6"  type="uint"/>
+  <mod name="src2"   start="20" size="6"  type="uint"/>
+  <mod name="src1"   start="14" size="6"  type="uint"/>
+  <mod name="opcode" start="4"  size="10" type="uint"/>
+  <mod name="unit"   start="1"  size="3"  type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VSPACKUHB" mask="0x00000000" exact="0x00000000">
+  <mod name="dst"    start="26" size="6"  type="uint"/>
+  <mod name="src2"   start="20" size="6"  type="uint"/>
+  <mod name="src1"   start="14" size="6"  type="uint"/>
+  <mod name="opcode" start="4"  size="10" type="uint"/>
+  <mod name="unit"   start="1"  size="3"  type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VLLMV" mask="0x00000000" exact="0x000034c2">
+  <mod name="dst"  start="26" size="6" type="uint"/>
+  <mod name="src2" start="20" size="6" type="uint"/>
+  <mod name="src1" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VHLMV — vector high-long move.  Shares VLLMV's field packing; the opcode
+bits[7:1] are 0x23 instead of 0x61, and the destination reaches VBM as well
+as VB and VBL.  Unit .S2 only.
+-->
+<ins name="VHLMV" mask="0x00000000" exact="0x00003446">
+  <mod name="dst"  start="26" size="6" type="uint"/>
+  <mod name="src2" start="20" size="6" type="uint"/>
+  <mod name="src1" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VINTSP" mask="0x00000000" exact="0x02100022">
+  <mod name="dst"       start="26" size="6" type="uint"/>
+  <mod name="src_field" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VSPTRUNC" mask="0x00000000" exact="0x022000e2">
+  <mod name="dst_vbl" start="26" size="6" type="uint"/>
+  <mod name="src_vbl" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VCMPLTSP" mask="0x00000000" exact="0x02002122">
+  <mod name="p_num"    start="26" size="3" type="uint"/>
+  <mod name="src2_num" start="20" size="4" type="uint"/>
+  <mod name="src1_num" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VSEL" mask="0x00000000" exact="0x0000003a">
+  <mod name="dst"  start="26" size="6" type="uint"/>
+  <mod name="src2" start="20" size="6" type="uint"/>
+  <mod name="src1" start="14" size="6" type="uint"/>
+  <mod name="pred" start="8"  size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VSTP32B" mask="0x00000000" exact="0x03000d12">
+  <mod name="vb_field"  start="26" size="6" type="uint"/>
+  <mod name="preg"      start="21" size="3" type="uint"/>
+  <mod name="is_d"      start="19" size="1" type="uint"/>
+  <mod name="base_code" start="16" size="3" type="uint"/>
+  <mod name="base_lsb"  start="15" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VSTP16H" mask="0x00000000" exact="0x03000d32">
+  <mod name="vb_field"  start="26" size="6" type="uint"/>
+  <mod name="preg"      start="21" size="3" type="uint"/>
+  <mod name="is_d"      start="19" size="1" type="uint"/>
+  <mod name="base_code" start="16" size="3" type="uint"/>
+  <mod name="base_lsb"  start="15" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VSTP16B" mask="0x00000000" exact="0x03000c92">
+  <mod name="vb_field"  start="26" size="6" type="uint"/>
+  <mod name="preg"      start="21" size="3" type="uint"/>
+  <mod name="is_d"      start="19" size="1" type="uint"/>
+  <mod name="base_code" start="16" size="3" type="uint"/>
+  <mod name="base_lsb"  start="15" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VSTBSVPACKL" mask="0x00000000" exact="0x02006a92">
+  <mod name="vb_field" start="26" size="6" type="uint"/>
+  <mod name="is_d"     start="19" size="1" type="uint"/>
+  <mod name="bcode"    start="16" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VSTHSVPACKL" mask="0x00000000" exact="0x02006ab2">
+  <mod name="vb_field" start="26" size="6" type="uint"/>
+  <mod name="is_d"     start="19" size="1" type="uint"/>
+  <mod name="bcode"    start="16" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VSTWSVPACKB" mask="0x00000000" exact="0x02006a12">
+  <mod name="vb_field" start="26" size="6" type="uint"/>
+  <mod name="is_d"     start="19" size="1" type="uint"/>
+  <mod name="bcode"    start="16" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VLDDUP4D" mask="0x00000000" exact="0x020008ec">
+  <mod name="vb_field"    start="26" size="6" type="uint"/>
+  <mod name="offset_bit4" start="24" size="1" type="uint"/>
+  <mod name="offset_bit1" start="21" size="1" type="uint"/>
+  <mod name="offset_bit0" start="20" size="1" type="uint"/>
+  <mod name="is_d"        start="19" size="1" type="uint"/>
+  <mod name="base_num"    start="15" size="4" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VLDDUP4D_D2" mask="0x00000000" exact="0x020008f4">
+  <mod name="vb_field"    start="26" size="6" type="uint"/>
+  <mod name="offset_bit4" start="24" size="1" type="uint"/>
+  <mod name="offset_bit1" start="21" size="1" type="uint"/>
+  <mod name="offset_bit0" start="20" size="1" type="uint"/>
+  <mod name="is_d"        start="19" size="1" type="uint"/>
+  <mod name="base_num"    start="15" size="4" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VLDDUP16H" mask="0x00000000" exact="0x020009ac">
+  <mod name="vb_field"    start="26" size="6" type="uint"/>
+  <mod name="offset_bit4" start="23" size="1" type="uint"/>
+  <mod name="is_d"        start="19" size="1" type="uint"/>
+  <mod name="base_num"    start="15" size="4" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VLD16H" mask="0x00000000" exact="0x0210652c">
+  <mod name="vb_field"  start="26" size="6" type="uint"/>
+  <mod name="base_code" start="16" size="3" type="uint"/>
+  <mod name="base_lsb"  start="15" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VDUPW - Duplicate a scalar register into every 32-bit lane
+Units: .L2 / .S2
+  dst_vbf       VB n -> n, VBL n -> 0x30 + n
+  src_bank_code 6 for the BL file, 4 for B
+-->
+<ins name="VDUPW" mask="0x03c03ffa" exact="0x00000082">
+  <mod name="dst_vbf" start="26" size="6" type="uint"/>
+  <mod name="src_bank_code" start="18" size="4" type="uint"/>
+  <mod name="src_num" start="14" size="4" type="uint"/>
+  <mod name="unit_s" start="2" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VLMBD1D - Vector leftmost bit detect, scalar source into a VBL destination
+Unit: .L2X.  Shares the VMV operand layout; the opcode constant is low6 = 0x0E.
+-->
+<ins name="VLMBD1D" mask="0x000003f0" exact="0x000000e0">
+  <mod name="unknown_top4" start="28" size="4" type="uint"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VPACKL4 - Pack the low four lanes of two vectors
+Units: .S1 (AL operands) / .S2 (VB and VBL operands)
+  dst_vbf  VB n / A n -> n,  VBL n / AL n -> 0x30 + n
+-->
+<ins name="VPACKL4" mask="0x00003ffc" exact="0x000029e4">
+  <mod name="dst_vbf" start="26" size="6" type="uint"/>
+  <mod name="src2_hi" start="22" size="4" type="uint"/>
+  <mod name="src2_lo" start="18" size="4" type="uint"/>
+  <mod name="src1_num" start="14" size="4" type="uint"/>
+  <mod name="is_s2" start="1" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VPACKP2 - Pack pairs of 2-byte lanes
+Units: .S1 / .S1X / .S2 / .S2X
+  is_s2 selects the 0x66 low byte over 0x64
+-->
+<ins name="VPACKP2" mask="0x00003ffc" exact="0x00002a64">
+  <mod name="dst_vbf" start="26" size="6" type="uint"/>
+  <mod name="src2_hi" start="22" size="4" type="uint"/>
+  <mod name="src2_lo" start="18" size="4" type="uint"/>
+  <mod name="src1_num" start="14" size="4" type="uint"/>
+  <mod name="is_s2" start="1" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VPERM - Vector permute: dst[i] = src2[src1[i]], the control coming from
+src1 a byte per destination byte.
+Unit: .C2, so the unit bits stay in the exact word.
+-->
+<ins name="VPERM" mask="0x00000000" exact="0x00002ace">
+  <mod name="dst"  start="26" size="6" type="uint"/>
+  <mod name="src2" start="20" size="6" type="uint"/>
+  <mod name="src1" start="14" size="6" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VPERM4 - The four-operand permutes (VPERMHH, VPERMLL, VPERMEEB, VPERMOOB,
+VPERMEEH, VPERMOOH) and VHPACKL, which share one layout.
+Unit: .C2.  The variant lives in opcode; VHPACKL additionally sets low_hi2.
+-->
+<ins name="VPERM4" mask="0x03c3009e" exact="0x0200000e">
+  <mod name="dst_hi" start="27" size="5" type="uint"/>
+  <mod name="dst_lsb" start="26" size="1" type="uint"/>
+  <mod name="src_y" start="18" size="4" type="uint"/>
+  <mod name="src_x" start="14" size="2" type="uint"/>
+  <mod name="opcode" start="8" size="6" type="uint"/>
+  <mod name="low_hi2" start="5" size="2" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VST8W / VLDDUP8W share the addressing shape of the other .D-unit vector
+accesses: the base register is bit[19] for the D file plus its four-bit
+number at bits[18:15], and offset_code holds 0xF when there is no offset and
+the two encodable offset bits otherwise, with cstx marking the extension.
+-->
+<ins name="VST8W" mask="0x02006ffe" exact="0x02000d52">
+  <mod name="vb_reg" start="26" size="6" type="uint"/>
+  <mod name="offset_code" start="20" size="5" type="uint"/>
+  <mod name="is_d_bank" start="19" size="1" type="uint"/>
+  <mod name="base_num" start="15" size="4" type="uint"/>
+  <mod name="cstx" start="12" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="VST8W_SA0PP" mask="0x03f07ffe" exact="0x02006d52">
+  <mod name="vb_reg" start="26" size="6" type="uint"/>
+  <mod name="is_d_bank" start="19" size="1" type="uint"/>
+  <mod name="base_num" start="15" size="4" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VLDDUP8W - Load eight words and duplicate
+Units: .D1 (unit_bits = 1) / .D2 (unit_bits = 2)
+-->
+<ins name="VLDDUP8W" mask="0x03f07fe6" exact="0x02000944">
+  <mod name="vb_reg" start="26" size="6" type="uint"/>
+  <mod name="base_num" start="15" size="5" type="uint"/>
+  <mod name="unit_bits" start="3" size="2" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+VABSB / VABSH - Vector absolute value, byte and half-word lanes
+Units: .L1 / .L2 / .S1 / .S2.  is_half selects the half-word form.
+Each operand is a wide register-file nibble plus the low two bits of the
+register number.
+-->
+<ins name="VABSB" mask="0x03f03fa0" exact="0x00000020">
+  <mod name="dst_hi" start="28" size="4" type="uint"/>
+  <mod name="dst_lo" start="26" size="2" type="uint"/>
+  <mod name="src_hi" start="16" size="4" type="uint"/>
+  <mod name="src_lo" start="14" size="2" type="uint"/>
+  <mod name="is_half" start="6" size="1" type="uint"/>
+  <mod name="unit" start="1" size="4" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+</isa>

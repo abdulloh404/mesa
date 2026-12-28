@@ -283,6 +283,11 @@ fill_operation(struct teflon_delegate *delegate, TfLiteContext *tf_context, TfLi
    case kTfLiteBuiltinAdd: {
       TfLiteAddParams *params = (TfLiteAddParams *)node->builtin_data;
 
+      if (params->activation != kTfLiteActNone &&
+          params->activation != kTfLiteActRelu &&
+          params->activation != kTfLiteActRelu6)
+         return false;
+
       operation->type = PIPE_ML_OPERATION_TYPE_ADD;
       operation->add.relu = params->activation == kTfLiteActRelu ||
                             params->activation == kTfLiteActRelu6;
@@ -1773,9 +1778,10 @@ find_accel_device()
    n = MIN2(n, found);
 
    for (int i = 0; i < n; i++) {
-      if (strstr("rocket", devs[i]->driver_name) ||
-          strstr("ethosu", devs[i]->driver_name) ||
-          strstr("qaic", devs[i]->driver_name))
+      if (!strcmp(devs[i]->driver_name, "rocket") ||
+          !strcmp(devs[i]->driver_name, "ethosu") ||
+          !strcmp(devs[i]->driver_name, "qaic") ||
+          !strcmp(devs[i]->driver_name, "thames"))
          device = devs[i];
       else
          pipe_loader_release(&devs[i], 1);

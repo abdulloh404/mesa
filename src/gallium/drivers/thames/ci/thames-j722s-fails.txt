@@ -1,0 +1,5 @@
+teflon/wav2letter.whole,Fail
+teflon/movenet_lightning.whole,Fail
+teflon/movenet_thunder.whole,Fail
+teflon/ssd_mobilenet_v3.whole,Fail
+teflon/yolox_nano.whole,Fail

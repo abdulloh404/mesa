@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Copyright (c) 2025 Texas Instruments Incorporated - https://www.ti.com/
+SPDX-License-Identifier: MIT
+
+C7x instruction bit layouts: loads and stores
+-->
+
+<isa>
+
+<!-- Predicate and packet_continue enums are replicated across category files. -->
+<enum name="#predicate">
+  <value val="0" display="">Unconditional</value>
+  <value val="1" display="[P0]">Predicate P0</value>
+  <value val="2" display="[P1]">Predicate P1</value>
+  <value val="3" display="[P2]">Predicate P2</value>
+  <value val="4" display="[P3]">Predicate P3</value>
+  <value val="5" display="[P4]">Predicate P4</value>
+  <value val="6" display="[P5]">Predicate P5</value>
+  <value val="7" display="[P6]">Predicate P6</value>
+  <value val="8" display="[P7]">Predicate P7</value>
+</enum>
+
+<enum name="#packet_continue">
+  <value val="0" display="">last</value>
+  <value val="1" display="||">packet_continue</value>
+</enum>
+
+<enum name="#ldw_footer">
+  <value val="38" display=".D1">d1</value>
+  <value val="42" display=".D2">d2</value>
+</enum>
+
+<enum name="#ldub_form">
+  <value val="0" display="">d1</value>
+  <value val="1" display="">d2</value>
+</enum>
+
+<!--
+LDW - Load Word (4 bytes)
+Loads a 32-bit word from memory to a register.
+Format: LDW .D1/.D2 *baseR(offset),dest
+Offset is scaled by 4 (byte_offset / 4).
+
+Derived displacement encoding (D1 base subset):
+  off_div = offset >> 2
+  dest bit0 carries off_div[4] when off_div[5]=0, else off_div[2]
+  offset bit0 carries off_div[5]
+  offset bits[11:8] = (off_div & 0xF) when off_div[5]=0
+                      ((off_div & 0xF) << 2) & 0xF when off_div[5]=1
+  offset bits[7:1] are constant 0b1000100 (0x88 >> 1)
+
+CRITICAL: The footer bits [7:1] are hardcoded per functional unit (bit[0] is the p-bit):
+  - .D1: footer = 0x4C (footer[7:1] = 0x26)
+  - .D2: footer = 0x54 (footer[7:1] = 0x2A)
+The side bit is baked into these opcode signatures, NOT a simple 1-bit toggle.
+-->
+<ins name="LDW" mask="0x00000000" exact="0x00000000">
+  <mod name="dest" start="24" size="8" type="uint">
+    <!-- Destination register (bits 31-24), includes carry bit from displacement -->
+  </mod>
+
+  <mod name="offset" start="12" size="12" type="uint">
+    <!-- Interleaved displacement field (bits 23-12) -->
+  </mod>
+
+  <mod name="baseR" start="8" size="4" type="uint">
+    <!-- Mode/bank field (bits 11-8): typically 0xD for displacement mode -->
+  </mod>
+
+  <mod name="footer" start="1" size="7" type="enum" enum="#ldw_footer" default="d1"/>
+
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!--
+LDD - Load Doubleword (8 bytes)
+Format: LDD .D1/.D2 *D15(offset),dst
+Offset is scaled by 8 and is encoded across:
+  - offset[3:0] -> bits[23:20] (offset mod 16)
+  - offset[4]   -> dst field bit0 (top byte LSB)
+  - offset[5]   -> opcode bit[8]
+Predicate variants use opcode bits[11:6] (A0, !A0, A1) with fallback to default.
+-->
+<ins name="LDD" mask="0x00000000" exact="0x00000000">
+  <mod name="opcode" start="4" size="12" type="uint"/>
+  <mod name="dst" start="24" size="8" type="uint"/>
+  <mod name="offset" start="20" size="4" type="uint"/>
+  <mod name="base" start="16" size="4" type="uint"/>
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!-- SLDD - Streaming Load Doubleword (subset) -->
+<ins name="SLDD" mask="0x00000000" exact="0x00000000">
+  <mod name="opcode" start="4" size="12" type="uint"/>
+  <mod name="dst" start="24" size="8" type="uint"/>
+  <mod name="offset" start="20" size="4" type="uint"/>
+  <mod name="base" start="16" size="4" type="uint"/>
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<!-- SLDUW - Streaming Load Unsigned Word (subset) -->
+<ins name="SLDUW" mask="0x00000000" exact="0x00000000">
+  <mod name="opcode" start="4" size="12" type="uint"/>
+  <mod name="dst" start="24" size="8" type="uint"/>
+  <mod name="offset" start="20" size="4" type="uint"/>
+  <mod name="base" start="16" size="4" type="uint"/>
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="LDUB" mask="0x3000e0" exact="0x00000f00">
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="form" start="4" size="1" type="enum" enum="#ldub_form" default="d1"/>
+  <mod name="dst" start="24" size="8" type="uint"/>
+  <mod name="offset" start="20" size="4" type="uint"/>
+  <mod name="base" start="16" size="4" type="uint"/>
+  <mod name="mode" start="8" size="8" type="uint"/>
+</ins>
+
+<ins name="LDUW" mask="0x00e500fe" exact="0x00010f4c">
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+  <mod name="unit" start="1" size="3" type="uint" default="6"/>
+  <mod name="dst" start="24" size="8" type="uint"/>
+  <mod name="offset" start="20" size="4" type="uint"/>
+  <mod name="base" start="16" size="4" type="uint"/>
+  <mod name="mode" start="8" size="8" type="uint"/>
+</ins>
+
+<ins name="LDB" mask="0x00000000" exact="0x00000000">
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+  <mod name="unit" start="1" size="3" type="uint" default="6"/>
+  <mod name="dst" start="24" size="8" type="uint"/>
+  <mod name="offset" start="20" size="4" type="uint"/>
+  <mod name="base" start="16" size="4" type="uint"/>
+  <mod name="mode" start="8" size="8" type="uint"/>
+</ins>
+
+<!--
+Store Instructions (.D units)
+
+Note: store unit encoding uses a compact mapping in bits[3:1]:
+  .D1/.D1X -> 0, .D2/.D2X -> 1
+
+STD
+  base D15, no postinc:
+    low6  = 0x37
+    mid6  = 0x21 + (0x4 if offset[8] set)
+    high6 = 0x0F if offset[8] set else 0x0F + 0x10 * ((offset >> 3) & 0x3)
+    op_low = ((offset >> 3) & 0x3) << 1 if offset[8] set else (offset >> 5) & 0x7
+  base D15, postinc:
+    mid6 = 0x35, high6 = 0x0F, op_low = 0x2 for -0x18 else 0x0
+  base A11: mid6=0x21, high6=0x05
+  base A12: mid6=0x01, high6=0x06
+  opcode = ((src_num & 3) << 4) | op_low
+
+STW
+  base D1:
+    low6 = 0x35 (or 0x05 for .D1X with [A0], 0x15 for .D2 with [!A0])
+    mid6 = 0x25, high6 = 0x08
+    opcode = ((src_num & 3) << 4) | ((offset >> 2) & 0x7)
+
+STB
+  base D1:
+    low6 = 0x31, mid6 = 0x25, high6 = 0x18
+    opcode = ((src_num & 3) << 4) | ((offset >> 2) & 0x7)
+
+STKW
+  base D1: mid6 = 0x25, high6 = 0x08
+  base A12: mid6 = 0x05, high6 = 0x06
+  low6 = 0x35
+  opcode = 0x30 | ((offset >> 2) & 0x7)
+-->
+<ins name="STD" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="STW" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="STB" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="STKW" mask="0x00000000" exact="0x00000000">
+  <mod name="unknown_top4" start="28" size="4" type="enum" enum="#predicate" default="0"/>
+  <mod name="opcode" start="22" size="6" type="uint"/>
+
+  <mod name="operand_low6" start="4" size="6" type="uint"/>
+  <mod name="operand_mid6" start="10" size="6" type="uint"/>
+  <mod name="operand_high6" start="16" size="6" type="uint"/>
+
+  <mod name="unit" start="1" size="3" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+<ins name="SECLOSE" mask="0x00000000" exact="0x02000472">
+  <mod name="se_index" start="20" size="1" type="uint"/>
+  <mod name="packet_continue" start="0" size="1" type="enum" enum="#packet_continue" default="last"/>
+</ins>
+
+</isa>

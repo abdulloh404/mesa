@@ -18,6 +18,9 @@ Mesa contains a TensorFlow Lite delegate that can make use of NPUs to accelerate
    * - Rocket
      - ``RK3588 NPU``
      - ``PINE64 QuartzPro64``
+   * - Thames
+     - ``Texas Instruments C7524``
+     - ``J722S on BeagleY-AI and J722S EVM``
 
 .. list-table:: Tested models
    :header-rows: 1
@@ -54,7 +57,7 @@ Mesa contains a TensorFlow Lite delegate that can make use of NPUs to accelerate
 Build
 -----
 
-Build Mesa as usual, with the -Dteflon=true argument. Make sure at least one of etnaviv or rocket gallium drivers is enabled, as Teflon only works with these drivers.
+Build Mesa as usual, with the -Dteflon=true argument. Make sure at least one of etnaviv, rocket or thames gallium drivers is enabled, as Teflon only works with these drivers.
 
 Example instructions:
 
@@ -69,13 +72,11 @@ Example instructions:
 
    # Build Mesa
    ~ $ cd mesa
-   mesa $ meson setup build -Dgallium-drivers=etnaviv,rocket -Dvulkan-drivers= -Dteflon=true
+   mesa $ meson setup build -Dgallium-drivers=etnaviv,rocket,thames -Dvulkan-drivers= -Dteflon=true
    mesa $ meson compile -C build
 
 Install runtime dependencies
 ----------------------------
-
-Your board should have booted into a mainline 6.7 (6.8 for the i.MX8MP) or greater kernel.
 
 .. code-block:: console
 
