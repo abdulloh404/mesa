@@ -1207,7 +1207,8 @@ add_gpus([
         GPUId(chip_id=0xffff43030E01, name="Adreno (TM) 735"),
     ], A6xxGPUInfo(
         CHIP.A7XX,
-        [a7xx_base, a7xx_gen2, GPUProps(enable_tp_ubwc_flag_hint = True)],
+        [a7xx_base, a7xx_gen2, GPUProps(enable_tp_ubwc_flag_hint = True,
+                                        ubwc_coherency_quirk = True)],
         gmem_size = 1024 * 1024 + 512 * 1024,
         num_ccu = 3,
         tile_align_w = 96,
