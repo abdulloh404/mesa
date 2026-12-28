@@ -90,6 +90,7 @@ void writeout(unsigned i, aco::Operand op0, aco::Operand op1);
 aco::Temp fneg(aco::Temp src, aco::Builder b = bld);
 aco::Temp fabs(aco::Temp src, aco::Builder b = bld);
 aco::Temp f2f32(aco::Temp src, aco::Builder b = bld);
+aco::Temp bf2f32(aco::Temp src, aco::Builder b = bld);
 aco::Temp f2f16(aco::Temp src, aco::Builder b = bld);
 aco::Temp u2u16(aco::Temp src, aco::Builder b = bld);
 aco::Temp fadd(aco::Temp src0, aco::Temp src1, aco::Builder b = bld);

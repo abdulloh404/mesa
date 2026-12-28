@@ -476,6 +476,10 @@ init_context(isel_context* ctx, nir_shader* shader)
                case nir_op_e4m3fn_dot4_fadd:
                case nir_op_e5m2_dot4_fadd:
                case nir_op_e4m3fn_e5m2_dot4_fadd:
+               case nir_op_bf2f:
+               case nir_op_f2bf:
+               case nir_op_bfmul:
+               case nir_op_bffma:
                case nir_op_byte_perm_amd:
                case nir_op_alignbyte_amd:
                case nir_op_f2f16_ru:

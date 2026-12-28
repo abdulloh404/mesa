@@ -325,7 +325,10 @@ instr_default_needs(const fp_mode_ctx* ctx, const Instruction* instr)
    case aco_opcode::ds_cmpst_rtn_f32:
    case aco_opcode::ds_min_rtn_f32:
    case aco_opcode::ds_max_rtn_f32:
-   case aco_opcode::ds_add_rtn_f32: return BITFIELD_BIT(mode_denorm32);
+   case aco_opcode::ds_add_rtn_f32:
+   case aco_opcode::v_cvt_f32_bf16: return BITFIELD_BIT(mode_denorm32);
+   case aco_opcode::v_cvt_pk_bf16_f32:
+      return BITFIELD_BIT(mode_denorm32) | BITFIELD_BIT(mode_fp16_ovfl);
    case aco_opcode::ds_cmpst_f64:
    case aco_opcode::ds_min_f64:
    case aco_opcode::ds_max_f64:
@@ -339,6 +342,10 @@ instr_default_needs(const fp_mode_ctx* ctx, const Instruction* instr)
    case aco_opcode::ds_pk_add_bf16:
    case aco_opcode::ds_pk_add_rtn_bf16: return BITFIELD_BIT(mode_denorm16_64);
    case aco_opcode::v_cvt_pk_u8_f32: return BITFIELD_BIT(mode_round32);
+   /* v_fma_mix*_bf16 always rounds to nearest-even and keeps denorms. */
+   case aco_opcode::v_fma_mix_f32_bf16: return 0;
+   case aco_opcode::v_fma_mixlo_bf16:
+   case aco_opcode::v_fma_mixhi_bf16: return BITFIELD_BIT(mode_fp16_ovfl);
    default: break;
    }
 

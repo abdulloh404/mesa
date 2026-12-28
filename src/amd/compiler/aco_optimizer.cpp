@@ -8,6 +8,7 @@
 #include "aco_ir.h"
 
 #include "util/half_float.h"
+#include "util/bfloat.h"
 #include "util/memstream.h"
 
 #include <algorithm>
@@ -95,6 +96,20 @@ canonicalized_label(unsigned bit_size)
 static_assert((temp_labels & val_labels) == 0, "labels cannot intersect");
 static_assert((temp_labels & label_phys_reg) == 0, "labels cannot intersect");
 static_assert((val_labels & label_phys_reg) == 0, "labels cannot intersect");
+
+static bool
+is_fma_mix(aco_opcode op)
+{
+   return op == aco_opcode::v_fma_mix_f32 || op == aco_opcode::v_fma_mixlo_f16 ||
+          op == aco_opcode::p_v_fma_mixlo_f16_rtz || op == aco_opcode::v_fma_mix_f32_bf16 ||
+          op == aco_opcode::v_fma_mixlo_bf16;
+}
+
+static bool
+is_bf16_fma_mix(aco_opcode op)
+{
+   return op == aco_opcode::v_fma_mix_f32_bf16 || op == aco_opcode::v_fma_mixlo_bf16;
+}
 
 struct ssa_info {
    uint64_t label;
@@ -305,6 +320,7 @@ struct alu_opt_op {
       bitfield_bool<uint16_t, 7> dpp8;
       bitfield_bool<uint16_t, 8> bc;
       bitfield_bool<uint16_t, 9> fi;
+      bitfield_bool<uint16_t, 10> bf16_to_f32;
    };
    uint32_t dpp_ctrl = 0;
 
@@ -345,6 +361,8 @@ struct alu_opt_op {
                   part &= 0x8000;
             }
             part = fui(_mesa_half_to_float(part));
+         } else if (this->bf16_to_f32) {
+            part = fui(_mesa_bfloat16_bits_to_float(part));
          }
 
          part &= BITFIELD64_MASK(type.bit_size - this->abs[comp]);
@@ -369,6 +387,7 @@ struct alu_opt_info {
    bool clamp = false;
    bool f32_to_f16 = false;
    bool f32_to_f16_rtz = false;
+   bool f32_to_bf16 = false;
    SubdwordSel insert = SubdwordSel::dword;
 
    bool try_swap_operands(unsigned idx0, unsigned idx1)
@@ -422,6 +441,10 @@ optimize_constants(opt_ctx& ctx, alu_opt_info& info)
    uint32_t literal = 0;
    unsigned litbits_used = 0;
    bool force_f2f32 = false;
+   bool force_bf2f32 = false;
+   bool has_bf16 = info.f32_to_bf16;
+   for (const auto& op : info.operands)
+      has_bf16 |= op.bf16_to_f32;
    for (unsigned i = 0; i < info.operands.size(); i++) {
       auto& op_info = info.operands[i];
       assert(!op_info.op.isUndefined());
@@ -462,6 +485,7 @@ optimize_constants(opt_ctx& ctx, alu_opt_info& info)
       for (unsigned comp = 0; comp < type.num_components; comp++) {
          op_info.extract[comp] = SubdwordSel(type.bit_size / 8, comp * type.bit_size / 8, false);
          op_info.f16_to_f32 = false;
+         op_info.bf16_to_f32 = false;
          op_info.neg[comp] = false;
          op_info.abs[comp] = false;
       }
@@ -553,21 +577,29 @@ optimize_constants(opt_ctx& ctx, alu_opt_info& info)
          if (found_part)
             continue;
 
-         /* If there isn't enough space for more literal data, try to use fp16 or return false. */
+         /* If there isn't enough space for more literal data, try to use fp16/bf16 or return false. */
          litbits_used = align(litbits_used, comp_bits);
          if (litbits_used + comp_bits > 32) {
-            if (comp_bits == 32 && !force_f2f32) {
+            if (comp_bits == 32 && !force_f2f32 && !force_bf2f32) {
                float f32s[] = {uif(literal), uif(constant)};
                literal = 0;
                for (unsigned fltidx = 0; fltidx < 2; fltidx++) {
-                  uint32_t fp16_val = _mesa_float_to_half(f32s[fltidx]);
-                  bool is_denorm = (fp16_val & 0x7fff) != 0 && (fp16_val & 0x7fff) <= 0x3ff;
-                  if (_mesa_half_to_float(fp16_val) != f32s[fltidx] ||
-                      (is_denorm && !(ctx.fp_mode.denorm16_64 & fp_denorm_keep_in)))
-                     return false;
-                  literal |= fp16_val << (fltidx * 16);
+                  uint32_t val;
+                  if (has_bf16) {
+                     val = _mesa_float_to_bfloat16_bits_rte(f32s[fltidx]);
+                     if (_mesa_bfloat16_bits_to_float(val) != f32s[fltidx])
+                        return false;
+                  } else {
+                     val = _mesa_float_to_half(f32s[fltidx]);
+                     bool is_denorm = (val & 0x7fff) != 0 && (val & 0x7fff) <= 0x3ff;
+                     if (_mesa_half_to_float(val) != f32s[fltidx] ||
+                         (is_denorm && !(ctx.fp_mode.denorm16_64 & fp_denorm_keep_in)))
+                        return false;
+                  }
+                  literal |= val << (fltidx * 16);
                }
-               force_f2f32 = true;
+               force_f2f32 = !has_bf16;
+               force_bf2f32 = has_bf16;
                op_info.extract[0] = SubdwordSel::uword1;
                break;
             }
@@ -585,6 +617,7 @@ optimize_constants(opt_ctx& ctx, alu_opt_info& info)
          continue;
       op_info.op = Operand::literal32(literal);
       op_info.f16_to_f32 = force_f2f32;
+      op_info.bf16_to_f32 = force_bf2f32;
    }
 
    return true;
@@ -606,12 +639,12 @@ bool
 try_vinterp_inreg(opt_ctx& ctx, alu_opt_info& info)
 {
    if (ctx.program->gfx_level < GFX11 || info.opcode != aco_opcode::v_fma_f32 || info.omod ||
-       info.f32_to_f16_rtz)
+       info.f32_to_f16_rtz || info.f32_to_bf16)
       return false;
 
    bool fp16 = info.f32_to_f16;
    for (auto& op_info : info.operands) {
-      if (op_info.abs[0] || op_info.dpp8 || (op_info.dpp16 && !op_info.fi))
+      if (op_info.abs[0] || op_info.dpp8 || (op_info.dpp16 && !op_info.fi) || op_info.bf16_to_f32)
          return false;
       fp16 |= op_info.f16_to_f32;
       if (!op_info.op.isOfType(RegType::vgpr))
@@ -800,9 +833,9 @@ alu_opt_info_is_valid(opt_ctx& ctx, alu_opt_info& info)
       SubdwordSel sel = info.operands[i].extract[0];
       if (sel.size() == 4) {
          continue;
-      } else if (info.operands[i].f16_to_f32 && sel.size() < 2) {
+      } else if ((info.operands[i].f16_to_f32 || info.operands[i].bf16_to_f32) && sel.size() < 2) {
          return false;
-      } else if (info.operands[i].f16_to_f32 && sel.size() == 2) {
+      } else if ((info.operands[i].f16_to_f32 || info.operands[i].bf16_to_f32) && sel.size() == 2) {
          continue;
       } else if (sel.offset() == 0 && sel.size() >= bytes_used(ctx, info, i)) {
          info.operands[i].extract[0] = SubdwordSel::dword;
@@ -855,15 +888,33 @@ alu_opt_info_is_valid(opt_ctx& ctx, alu_opt_info& info)
 
    /* convert to v_fma_mix */
    bool uses_f2f32 = false;
-   for (auto& op_info : info.operands)
+   bool uses_bf2f32 = false;
+   for (auto& op_info : info.operands) {
       uses_f2f32 |= op_info.f16_to_f32;
+      uses_bf2f32 |= op_info.bf16_to_f32;
+      assert(!(op_info.f16_to_f32 && op_info.bf16_to_f32));
+   }
 
-   if (uses_f2f32 || info.f32_to_f16) {
-      if (ctx.program->gfx_level < GFX9)
+   bool is_f16_mix = uses_f2f32 || info.f32_to_f16;
+   bool is_bf16_mix = uses_bf2f32 || info.f32_to_bf16;
+   if (is_f16_mix && is_bf16_mix)
+      return false;
+
+   if (is_f16_mix || is_bf16_mix) {
+      if ((is_bf16_mix && ctx.program->gfx_level < GFX13) ||
+          (is_f16_mix && ctx.program->gfx_level < GFX9))
          return false;
 
       /* unfused v_mad_mix* always flushes 16/32-bit denormal inputs/outputs */
       if (!ctx.program->dev.fused_mad_mix && ctx.fp_mode.denorm)
+         return false;
+
+      /* v_fma_mix*_bf16 always rounds to nearest-even and keeps denorms.
+       * So a new bf16 mix will not be created if those modes do not match.
+       * But the existing v_fma_mixlo_bf16 should be kept.
+       */
+      if (is_bf16_mix && !info.f32_to_bf16 &&
+          (ctx.fp_mode.round32 != fp_round_ne || ctx.fp_mode.must_flush_denorms32))
          return false;
 
       switch (info.opcode) {
@@ -888,7 +939,10 @@ alu_opt_info_is_valid(opt_ctx& ctx, alu_opt_info& info)
       }
 
       info.format = Format::VOP3P;
-      if (info.f32_to_f16_rtz)
+      if (is_bf16_mix)
+         info.opcode = info.f32_to_bf16 ? aco_opcode::v_fma_mixlo_bf16
+                                        : aco_opcode::v_fma_mix_f32_bf16;
+      else if (info.f32_to_f16_rtz)
          info.opcode = aco_opcode::p_v_fma_mixlo_f16_rtz;
       else if (info.f32_to_f16)
          info.opcode = aco_opcode::v_fma_mixlo_f16;
@@ -1168,9 +1222,7 @@ alu_opt_info_is_valid(opt_ctx& ctx, alu_opt_info& info)
             info.defs[0].setPrecolored(vcc);
       }
    } else if (format_is(info.format, Format::VOP3P)) {
-      bool fmamix = info.opcode == aco_opcode::v_fma_mix_f32 ||
-                    info.opcode == aco_opcode::v_fma_mixlo_f16 ||
-                    info.opcode == aco_opcode::p_v_fma_mixlo_f16_rtz;
+      bool fmamix = is_fma_mix(info.opcode);
       if ((abs && !fmamix) || info.omod)
          return false;
       if (lmask && (ctx.program->gfx_level < GFX10 || is_dpp))
@@ -1299,11 +1351,11 @@ alu_opt_gather_info(opt_ctx& ctx, Instruction* instr, alu_opt_info& info)
       opsel = 0;
    }
 
-   if (instr->opcode == aco_opcode::v_fma_mix_f32 || instr->opcode == aco_opcode::v_fma_mixlo_f16 ||
-       instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz) {
+   if (is_fma_mix(instr->opcode)) {
       info.opcode = ctx.program->dev.fused_mad_mix ? aco_opcode::v_fma_f32 : aco_opcode::v_mad_f32;
       info.f32_to_f16_rtz = instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz;
       info.f32_to_f16 = info.f32_to_f16_rtz || instr->opcode == aco_opcode::v_fma_mixlo_f16;
+      info.f32_to_bf16 = instr->opcode == aco_opcode::v_fma_mixlo_bf16;
    }
 
    if (instr->isSDWA())
@@ -1315,13 +1367,14 @@ alu_opt_gather_info(opt_ctx& ctx, Instruction* instr, alu_opt_info& info)
    for (unsigned i = 0; i < instr->operands.size(); i++) {
       alu_opt_op op_info = {};
       op_info.op = instr->operands[i];
-      if (instr->opcode == aco_opcode::v_fma_mix_f32 ||
-          instr->opcode == aco_opcode::v_fma_mixlo_f16 ||
-          instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz) {
+      if (is_fma_mix(instr->opcode)) {
          op_info.neg[0] = instr->valu().neg[i];
          op_info.abs[0] = instr->valu().abs[i];
          if (instr->valu().opsel_hi[i]) {
-            op_info.f16_to_f32 = true;
+            if (is_bf16_fma_mix(instr->opcode))
+               op_info.bf16_to_f32 = true;
+            else
+               op_info.f16_to_f32 = true;
             if (instr->valu().opsel_lo[i])
                op_info.extract[0] = SubdwordSel::uword1;
          }
@@ -1450,7 +1503,11 @@ alu_opt_gather_info(opt_ctx& ctx, Instruction* instr, alu_opt_info& info)
          info.opcode = aco_opcode::v_mul_f32;
       } else {
          for (unsigned i = 0; i < 2; i++) {
-            uint32_t one = info.operands[i].f16_to_f32 ? 0x3c00 : 0x3f800000;
+            uint32_t one = 0x3f800000;
+            if (info.operands[i].f16_to_f32)
+               one = 0x3c00;
+            else if (info.operands[i].bf16_to_f32)
+               one = 0x3f80;
             if (info.operands[i].op.constantEquals(one) && !info.operands[i].neg[0] &&
                 info.operands[i].extract[0] == SubdwordSel::dword) {
                info.operands.erase(info.operands.begin() + i);
@@ -1557,12 +1614,10 @@ alu_opt_info_to_instr(opt_ctx& ctx, alu_opt_info& info, Instruction* old_instr)
 
    for (unsigned i = 0; i < info.operands.size(); i++) {
       instr->operands[i] = info.operands[i].op;
-      if (instr->opcode == aco_opcode::v_fma_mix_f32 ||
-          instr->opcode == aco_opcode::v_fma_mixlo_f16 ||
-          instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz) {
+      if (is_fma_mix(instr->opcode)) {
          instr->valu().neg[i] = info.operands[i].neg[0];
          instr->valu().abs[i] = info.operands[i].abs[0];
-         instr->valu().opsel_hi[i] = info.operands[i].f16_to_f32;
+         instr->valu().opsel_hi[i] = info.operands[i].f16_to_f32 || info.operands[i].bf16_to_f32;
          instr->valu().opsel_lo[i] = info.operands[i].extract[0].offset();
       } else if (instr->isVOP3P()) {
          instr->valu().neg_lo[i] = info.operands[i].neg[0] || info.operands[i].dot_sext;
@@ -2239,7 +2294,8 @@ parse_operand(opt_ctx& ctx, Temp tmp, unsigned exec_id, alu_opt_op& op_info, aco
 
    if (info.parent_instr->opcode == aco_opcode::v_cvt_f32_f16 ||
        info.parent_instr->opcode == aco_opcode::s_cvt_f32_f16 ||
-       info.parent_instr->opcode == aco_opcode::s_cvt_hi_f32_f16) {
+       info.parent_instr->opcode == aco_opcode::s_cvt_hi_f32_f16 ||
+       info.parent_instr->opcode == aco_opcode::v_cvt_f32_bf16) {
       Instruction* instr = info.parent_instr;
       if (instr->isVALU() && (instr->valu().clamp || instr->valu().omod))
          return false;
@@ -2258,7 +2314,10 @@ parse_operand(opt_ctx& ctx, Temp tmp, unsigned exec_id, alu_opt_op& op_info, aco
       else if (info.parent_instr->opcode == aco_opcode::s_cvt_hi_f32_f16)
          op_info.extract[0] = SubdwordSel::uword1;
 
-      op_info.f16_to_f32 = true;
+      if (info.parent_instr->opcode == aco_opcode::v_cvt_f32_bf16)
+         op_info.bf16_to_f32 = true;
+      else
+         op_info.f16_to_f32 = true;
       op_info.op = instr->operands[0];
       return true;
    }
@@ -2292,10 +2351,12 @@ combine_operand(opt_ctx& ctx, alu_opt_op& inner, const aco_type& inner_type,
    if (has_imod && outer_type.bit_size != inner_type.bit_size)
       return false;
 
-   if (outer.f16_to_f32) {
-      if (inner_type.num_components != 1 || inner.extract[0].size() != 4 || inner.f16_to_f32)
+   if (outer.f16_to_f32 || outer.bf16_to_f32) {
+      if (inner_type.num_components != 1 || inner.extract[0].size() != 4 || inner.f16_to_f32 ||
+          inner.bf16_to_f32)
          return false;
-      inner.f16_to_f32 = true;
+      inner.f16_to_f32 = outer.f16_to_f32;
+      inner.bf16_to_f32 = outer.bf16_to_f32;
    }
 
    assert(inner.op.size() == outer.op.size());
@@ -2427,7 +2488,7 @@ alu_propagate_temp_const(opt_ctx& ctx, aco_ptr<Instruction>& instr, bool uses_va
       alu_opt_op outer;
       aco_type outer_type;
       if (!parse_operand(ctx, info.operands[i].op.getTemp(), info.pass_flags, outer, outer_type) ||
-          (!uses_valid && outer.f16_to_f32)) {
+          (!uses_valid && (outer.f16_to_f32 || outer.bf16_to_f32))) {
          operand_mask &= ~BITFIELD_BIT(i);
          continue;
       }
@@ -2444,8 +2505,10 @@ alu_propagate_temp_const(opt_ctx& ctx, aco_ptr<Instruction>& instr, bool uses_va
 
       alu_opt_op inner = info.operands[i];
       aco_type inner_type = get_canonical_operand_type(info.opcode, i);
-      if (inner.f16_to_f32)
+      if (inner.f16_to_f32 || inner.bf16_to_f32)
          inner_type.bit_size = 16;
+      if (inner.bf16_to_f32)
+         inner_type.base_type = aco_base_type_bfloat;
       bool flushes_denorms = inner_type.base_type == aco_base_type_float && !gfx8_min_max;
       if (!combine_operand(ctx, inner, inner_type, outer, outer_type, flushes_denorms)) {
          if (remove_extract)
@@ -3202,12 +3265,12 @@ bool
 backpropagate_input_modifiers(opt_ctx& ctx, alu_opt_info& info, const alu_opt_op& op_info,
                               const aco_type& type)
 {
-   if (op_info.f16_to_f32 || op_info.dpp16 || op_info.dpp8)
+   if (op_info.f16_to_f32 || op_info.bf16_to_f32 || op_info.dpp16 || op_info.dpp8)
       return false;
 
    aco_type dest_type = instr_info.alu_opcode_infos[(int)info.opcode].def_types[0];
 
-   if (info.f32_to_f16)
+   if (info.f32_to_f16 || info.f32_to_bf16)
       dest_type.bit_size = 16;
 
    if (info.uses_insert())
@@ -3290,6 +3353,7 @@ backpropagate_input_modifiers(opt_ctx& ctx, alu_opt_info& info, const alu_opt_op
    case aco_opcode::v_cvt_f64_f32:
    case aco_opcode::v_cvt_f16_f32:
    case aco_opcode::v_cvt_f32_f16:
+   case aco_opcode::v_cvt_f32_bf16:
    case aco_opcode::s_cvt_f16_f32:
    case aco_opcode::s_cvt_f32_f16:
    case aco_opcode::p_v_cvt_f16_f32_rtne:
@@ -3546,7 +3610,7 @@ match_and_apply_patterns(opt_ctx& ctx, alu_opt_info& info,
       if (!alu_opt_gather_info(ctx, ctx.info[tmp.id()].parent_instr, op_instr))
          continue;
 
-      if (op_instr.clamp || op_instr.omod || op_instr.f32_to_f16)
+      if (op_instr.clamp || op_instr.omod || op_instr.f32_to_f16 || op_instr.f32_to_bf16)
          continue;
 
       aco_type type = instr_info.alu_opcode_infos[(int)info.opcode].op_types[op_idx];
@@ -3733,7 +3797,8 @@ apply_clamp(opt_ctx& ctx, aco_ptr<Instruction>& instr, Instruction* parent)
 
    aco_type parent_type = instr_info.alu_opcode_infos[(int)parent->opcode].def_types[0];
 
-   if (!instr_info.alu_opcode_infos[(int)parent->opcode].output_modifiers ||
+   if (parent_type.base_type == aco_base_type_bfloat ||
+       !instr_info.alu_opcode_infos[(int)parent->opcode].output_modifiers ||
        type.bit_size != parent_type.bit_size || parent_type.num_components != 1)
       return nullptr;
 
@@ -3977,7 +4042,8 @@ apply_output_mul(opt_ctx& ctx, aco_ptr<Instruction>& instr, Instruction* parent)
 
    aco_type parent_type = instr_info.alu_opcode_infos[(int)parent->opcode].def_types[0];
 
-   if (type.num_components != parent_type.num_components || type.bit_size != parent_type.bit_size ||
+   if (parent_type.base_type == aco_base_type_bfloat ||
+       type.num_components != parent_type.num_components || type.bit_size != parent_type.bit_size ||
        instr->definitions[0].regClass().type() != parent->definitions[0].regClass().type())
       return nullptr;
 
@@ -5458,7 +5524,7 @@ select_instruction(opt_ctx& ctx, aco_ptr<Instruction>& instr)
 
          alu_opt_op inner = input_info.operands[i];
          aco_type inner_type = get_canonical_operand_type(input_info.opcode, i);
-         if (inner.f16_to_f32)
+         if (inner.f16_to_f32 || inner.bf16_to_f32)
             inner_type.bit_size = 16;
          if (!combine_operand(ctx, inner, inner_type, outer, outer_type, false))
             continue;
@@ -5820,13 +5886,16 @@ opt_fma_mix_acc(opt_ctx& ctx, aco_ptr<Instruction>& instr)
    /* fma_mix is only dual issued on gfx11 if dst and acc type match */
    bool f2f16 = instr->opcode == aco_opcode::v_fma_mixlo_f16 ||
                 instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz;
+   bool f2bf16 = instr->opcode == aco_opcode::v_fma_mixlo_bf16;
 
-   if (instr->valu().opsel_hi[2] == f2f16 || instr->isDPP())
+   if (instr->valu().opsel_hi[2] == (f2f16 || f2bf16) || instr->isDPP())
       return;
 
    bool is_add = false;
    for (unsigned i = 0; i < 2; i++) {
-      uint32_t one = instr->valu().opsel_hi[i] ? 0x3800 : 0x3f800000;
+      uint32_t one = 0x3f800000;
+      if (instr->valu().opsel_hi[i])
+         one = is_bf16_fma_mix(instr->opcode) ? 0x3f80 : 0x3c00;
       is_add = instr->operands[i].constantEquals(one) && !instr->valu().neg[i] &&
                !instr->valu().opsel_lo[i];
       if (is_add) {
@@ -5835,7 +5904,7 @@ opt_fma_mix_acc(opt_ctx& ctx, aco_ptr<Instruction>& instr)
       }
    }
 
-   if (is_add && instr->valu().opsel_hi[1] == f2f16) {
+   if (is_add && instr->valu().opsel_hi[1] == (f2f16 || f2bf16)) {
       instr->valu().swapOperands(1, 2);
       return;
    }
@@ -5843,31 +5912,44 @@ opt_fma_mix_acc(opt_ctx& ctx, aco_ptr<Instruction>& instr)
    unsigned literal_count = instr->operands[0].isLiteral() + instr->operands[1].isLiteral() +
                             instr->operands[2].isLiteral();
 
-   if (!f2f16 || literal_count > 1)
+   if (!(f2f16 || f2bf16) || literal_count > 1)
       return;
 
-   /* try to convert constant operand to fp16 */
+   /* try to convert constant operand to 16-bit */
    for (unsigned i = 2 - is_add; i < 3; i++) {
       if (!instr->operands[i].isConstant())
          continue;
 
       float value = uif(instr->operands[i].constantValue());
-      uint16_t fp16_val = _mesa_float_to_half(value);
-      bool is_denorm = (fp16_val & 0x7fff) != 0 && (fp16_val & 0x7fff) <= 0x3ff;
+      if (f2bf16) {
+         uint16_t bf16_val = _mesa_float_to_bfloat16_bits_rte(value);
 
-      if (_mesa_half_to_float(fp16_val) != value ||
-          (is_denorm && !(ctx.fp_mode.denorm16_64 & fp_denorm_keep_in)))
-         continue;
+         if (_mesa_bfloat16_bits_to_float(bf16_val) != value)
+            continue;
 
-      instr->valu().swapOperands(i, 2);
+         instr->valu().swapOperands(i, 2);
 
-      Operand op16 = Operand::c16(fp16_val);
-      assert(!op16.isLiteral() || instr->operands[2].isLiteral());
+         instr->valu().opsel_lo[2] = true;
+         instr->valu().opsel_hi[2] = true;
+         return;
+      } else {
+         uint16_t fp16_val = _mesa_float_to_half(value);
+         bool is_denorm = (fp16_val & 0x7fff) != 0 && (fp16_val & 0x7fff) <= 0x3ff;
 
-      instr->operands[2] = op16;
-      instr->valu().opsel_lo[2] = false;
-      instr->valu().opsel_hi[2] = true;
-      return;
+         if (_mesa_half_to_float(fp16_val) != value ||
+             (is_denorm && !(ctx.fp_mode.denorm16_64 & fp_denorm_keep_in)))
+            continue;
+
+         instr->valu().swapOperands(i, 2);
+
+         Operand op16 = Operand::c16(fp16_val);
+         assert(!op16.isLiteral() || instr->operands[2].isLiteral());
+
+         instr->operands[2] = op16;
+         instr->valu().opsel_lo[2] = false;
+         instr->valu().opsel_hi[2] = true;
+         return;
+      }
    }
 }
 
@@ -6162,9 +6244,7 @@ optimize(Program* program)
       ctx.fp_mode = block.fp_mode;
       for (aco_ptr<Instruction>& instr : block.instructions) {
          insert_replacement_instr(ctx, instr);
-         if (instr->opcode == aco_opcode::v_fma_mixlo_f16 ||
-             instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz ||
-             instr->opcode == aco_opcode::v_fma_mix_f32)
+         if (is_fma_mix(instr->opcode))
             opt_fma_mix_acc(ctx, instr);
       }
    }

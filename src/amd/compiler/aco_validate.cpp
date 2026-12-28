@@ -407,9 +407,13 @@ validate_ir(Program* program)
                     instr->opcode == aco_opcode::v_fma_mixhi_f16 ||
                     instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz ||
                     instr->opcode == aco_opcode::p_v_fma_mixhi_f16_rtz ||
-                    instr->opcode == aco_opcode::v_fma_mix_f32) {
-            check(instr->definitions[0].regClass() ==
-                     (instr->opcode == aco_opcode::v_fma_mix_f32 ? v1 : v2b),
+                    instr->opcode == aco_opcode::v_fma_mix_f32 ||
+                    instr->opcode == aco_opcode::v_fma_mix_f32_bf16 ||
+                    instr->opcode == aco_opcode::v_fma_mixlo_bf16 ||
+                    instr->opcode == aco_opcode::v_fma_mixhi_bf16) {
+            bool dst_f32 = instr->opcode == aco_opcode::v_fma_mix_f32 ||
+                           instr->opcode == aco_opcode::v_fma_mix_f32_bf16;
+            check(instr->definitions[0].regClass() == (dst_f32 ? v1 : v2b),
                   "v_fma_mix_f32/v_fma_mix_f16 must have v1/v2b definition", instr.get());
          } else if (instr->isVOP3P()) {
             VALU_instruction& vop3p = instr->valu();
@@ -1378,7 +1382,10 @@ validate_subdword_operand(amd_gfx_level gfx_level, const aco_ptr<Instruction>& i
                      instr->opcode == aco_opcode::v_fma_mixhi_f16 ||
                      instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz ||
                      instr->opcode == aco_opcode::p_v_fma_mixhi_f16_rtz ||
-                     instr->opcode == aco_opcode::v_fma_mix_f32;
+                     instr->opcode == aco_opcode::v_fma_mix_f32 ||
+                     instr->opcode == aco_opcode::v_fma_mix_f32_bf16 ||
+                     instr->opcode == aco_opcode::v_fma_mixlo_bf16 ||
+                     instr->opcode == aco_opcode::v_fma_mixhi_bf16;
       return instr->valu().opsel_lo[index] == (byte >> 1) &&
              instr->valu().opsel_hi[index] == (fma_mix || (byte >> 1));
    }
@@ -1445,6 +1452,7 @@ validate_subdword_definition(Program* program, const aco_ptr<Instruction>& instr
    case aco_opcode::v_interp_p2_hi_f16:
    case aco_opcode::v_fma_mixhi_f16:
    case aco_opcode::p_v_fma_mixhi_f16_rtz:
+   case aco_opcode::v_fma_mixhi_bf16:
    case aco_opcode::buffer_load_ubyte_d16_hi:
    case aco_opcode::buffer_load_sbyte_d16_hi:
    case aco_opcode::buffer_load_short_d16_hi:

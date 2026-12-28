@@ -1125,6 +1125,7 @@ VOP1 = {
    ("v_cvt_f32_bf8",              dst(noMods(F32)), src(BF8), op(gfx11_7=0x6d)),
    ("v_cvt_pk_f32_fp8",           dst(PkF32), src(PkF8), op(gfx11_7=0x6e)),
    ("v_cvt_pk_f32_bf8",           dst(PkF32), src(PkBF8), op(gfx11_7=0x6f)),
+   ("v_cvt_f32_bf16",             dst(noMods(F32)), src(BF16), op(gfx13=0x072)),
 }
 for (name, defs, ops, num, cls) in default_class(VOP1, InstrClass.Valu32):
    insn(name, num, Format.VOP1, cls, definitions = defs, operands = ops)
@@ -1271,6 +1272,9 @@ VOPP = {
    ("v_swmmac_f32_16x16x32_fp8_bf8", dst(), src(), op(gfx11_7=0x58), InstrClass.WMMA),
    ("v_swmmac_f32_16x16x32_bf8_fp8", dst(), src(), op(gfx11_7=0x59), InstrClass.WMMA),
    ("v_swmmac_f32_16x16x32_bf8_bf8", dst(), src(), op(gfx11_7=0x5a), InstrClass.WMMA),
+   ("v_fma_mix_f32_bf16", dst(F32), src(F32, F32, F32), op(gfx13=0x3d)),
+   ("v_fma_mixlo_bf16",   dst(BF16), src(F32, F32, F32), op(gfx13=0x3e)),
+   ("v_fma_mixhi_bf16",   dst(BF16), src(F32, F32, F32), op(gfx13=0x3f)),
 }
 for (name, defs, ops, num, cls) in default_class(VOPP, InstrClass.Valu32):
    insn(name, num, Format.VOP3P, cls, definitions = defs, operands = ops)
@@ -1482,6 +1486,7 @@ VOP3 = {
    ("v_cvt_pk_bf8_f32",        dst(PkBF8), src(F32, F32), op(gfx11_7=0x36a, gfx13=0x37b)),
    ("v_cvt_sr_fp8_f32",        dst(F8), src(F32, U32), op(gfx11_7=0x36b, gfx13=0x337)),
    ("v_cvt_sr_bf8_f32",        dst(BF8), src(F32, U32), op(gfx11_7=0x36c, gfx13=0x338)),
+   ("v_cvt_pk_bf16_f32",       dst(PkBF16), src(F32, F32), op(gfx13=0x36e)),
 }
 for (name, defs, ops, num, cls) in default_class(VOP3, InstrClass.Valu32):
    insn(name, num, Format.VOP3, cls, definitions = defs, operands = ops)

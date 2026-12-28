@@ -1752,3 +1752,43 @@ BEGIN_TEST(assembler.gfx11_7)
 
    finish_assembler_test();
 END_TEST
+
+BEGIN_TEST(assembler.cvt_bf16)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      //~gfx13>> v_cvt_f32_bf16_e32 v0, v1.l ; 7e00e501
+      bld.vop1(aco_opcode::v_cvt_f32_bf16, Definition(PhysReg(256), v1),
+               Operand(PhysReg(257), v2b));
+
+      //~gfx13! v_cvt_pk_bf16_f32 v0, v1, v2 ; d76e0000 02020501
+      bld.vop3(aco_opcode::v_cvt_pk_bf16_f32, Definition(PhysReg(256), v1),
+               Operand(PhysReg(257), v1), Operand(PhysReg(258), v1));
+
+      finish_assembler_test();
+   }
+END_TEST
+
+BEGIN_TEST(assembler.vop3p.bf16_fma_mix)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      Definition dst_v0 = Definition(PhysReg(256 + 0), v1);
+      Operand op_v1 = Operand(PhysReg(256 + 1), v1);
+      Operand op_v2 = Operand(PhysReg(256 + 2), v1);
+      Operand op_v3 = Operand(PhysReg(256 + 3), v1);
+
+      //~gfx13>> v_fma_mix_f32_bf16 v0, v1, v2, v3 op_sel_hi:[1,1,1] ; cc3d4000 1c0e0501
+      bld.vop3p(aco_opcode::v_fma_mix_f32_bf16, dst_v0, op_v1, op_v2, op_v3, 0x0, 0x7);
+
+      //! v_fma_mixlo_bf16 v0, v1, v2, v3 op_sel_hi:[1,1,1] ; cc3e4000 1c0e0501
+      bld.vop3p(aco_opcode::v_fma_mixlo_bf16, dst_v0, op_v1, op_v2, op_v3, 0x0, 0x7);
+
+      //! v_fma_mixhi_bf16 v0, v1, v2, v3 op_sel_hi:[1,1,1] ; cc3f4000 1c0e0501
+      bld.vop3p(aco_opcode::v_fma_mixhi_bf16, dst_v0, op_v1, op_v2, op_v3, 0x0, 0x7);
+
+      finish_assembler_test();
+   }
+END_TEST

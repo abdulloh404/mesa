@@ -476,6 +476,9 @@ opcode_supports_dpp(amd_gfx_level gfx_level, aco_opcode opcode, bool vop3p)
    case aco_opcode::v_fma_mixhi_f16:
    case aco_opcode::p_v_fma_mixlo_f16_rtz:
    case aco_opcode::p_v_fma_mixhi_f16_rtz:
+   case aco_opcode::v_fma_mix_f32_bf16:
+   case aco_opcode::v_fma_mixlo_bf16:
+   case aco_opcode::v_fma_mixhi_bf16:
    case aco_opcode::v_dot4_f32_fp8_fp8:
    case aco_opcode::v_dot4_f32_fp8_bf8:
    case aco_opcode::v_dot4_f32_bf8_fp8:
@@ -710,6 +713,8 @@ instr_is_16bit(amd_gfx_level gfx_level, aco_opcode op)
    case aco_opcode::v_fma_mixhi_f16:
    case aco_opcode::p_v_fma_mixlo_f16_rtz:
    case aco_opcode::p_v_fma_mixhi_f16_rtz:
+   case aco_opcode::v_fma_mixlo_bf16:
+   case aco_opcode::v_fma_mixhi_bf16:
    /* VOP2 */
    case aco_opcode::v_mac_f16:
    case aco_opcode::v_madak_f16:
@@ -801,6 +806,7 @@ get_gfx11_true16_mask(aco_opcode op)
    case aco_opcode::v_cvt_pk_f32_fp8:
    case aco_opcode::v_cvt_pk_f32_bf8:
    case aco_opcode::v_cvt_f32_f16:
+   case aco_opcode::v_cvt_f32_bf16:
    case aco_opcode::v_cvt_i32_i16:
    case aco_opcode::v_cvt_u32_u16: return 0x1;
    case aco_opcode::v_cmp_class_f16:
@@ -984,6 +990,7 @@ get_subdword_definition_caps(Program* program, const Instruction* instr, unsigne
       bool preserve = instr_is_16bit(gfx_level, instr->opcode);
       bool can_write_hi16 = instr->opcode == aco_opcode::v_fma_mixlo_f16 ||
                             instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz ||
+                            instr->opcode == aco_opcode::v_fma_mixlo_bf16 ||
                             can_use_opsel(gfx_level, instr->opcode, -1);
       caps.placement_stride = can_write_hi16 ? 2 : 4;
       caps.overwrite_bytes = preserve ? 2 : 4;
@@ -1099,8 +1106,18 @@ get_operand_type(aco_ptr<Instruction>& alu, unsigned index)
    if (alu->opcode == aco_opcode::v_fma_mix_f32 || alu->opcode == aco_opcode::v_fma_mixlo_f16 ||
        alu->opcode == aco_opcode::v_fma_mixhi_f16 ||
        alu->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz ||
-       alu->opcode == aco_opcode::p_v_fma_mixhi_f16_rtz)
+       alu->opcode == aco_opcode::p_v_fma_mixhi_f16_rtz) {
       type.bit_size = alu->valu().opsel_hi[index] ? 16 : 32;
+   } else if (alu->opcode == aco_opcode::v_fma_mix_f32_bf16 ||
+              alu->opcode == aco_opcode::v_fma_mixlo_bf16 ||
+              alu->opcode == aco_opcode::v_fma_mixhi_bf16) {
+      if (alu->valu().opsel_hi[index]) {
+         type.bit_size = 16;
+         type.base_type = aco_base_type_bfloat;
+      } else {
+         type.bit_size = 32;
+      }
+   }
 
    return type;
 }
@@ -1392,6 +1409,9 @@ get_swapped_opcode(aco_opcode opcode, unsigned idx0, unsigned idx1)
    case aco_opcode::v_fma_mixhi_f16:
    case aco_opcode::p_v_fma_mixlo_f16_rtz:
    case aco_opcode::p_v_fma_mixhi_f16_rtz:
+   case aco_opcode::v_fma_mix_f32_bf16:
+   case aco_opcode::v_fma_mixlo_bf16:
+   case aco_opcode::v_fma_mixhi_bf16:
    case aco_opcode::v_pk_fmac_f16: {
       if (idx1 == 2)
          return aco_opcode::num_opcodes;
