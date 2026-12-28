@@ -225,8 +225,11 @@ agx_resource_from_handle(struct pipe_screen *pscreen,
    if (rsc->layout.tiling == AIL_TILING_LINEAR) {
       rsc->layout.linear_stride_B = whandle->stride;
       rsc->layout.level_offsets_B[0] = whandle->offset;
-   } else if (whandle->stride != ail_get_wsi_stride_B(&rsc->layout, 0) ||
-              whandle->offset != 0) {
+   } else if (whandle->offset) {
+      rsc->layout.offset = whandle->offset;
+   }
+
+   if (whandle->stride != ail_get_wsi_stride_B(&rsc->layout, 0)) {
       FREE(rsc);
       return NULL;
    }
