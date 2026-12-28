@@ -65,6 +65,17 @@ intel_engine_class_to_i915(enum intel_engine_class intel)
    }
 }
 
+static uint64_t
+i915_engine_caps_to_intel(uint64_t i915_caps)
+{
+   uint64_t caps = 0;
+
+   if (i915_caps & I915_VIDEO_CLASS_CAPABILITY_HEVC)
+      caps |= INTEL_ENGINE_CAPABILITY_HEVC;
+
+   return caps;
+}
+
 struct intel_query_engine_info *
 i915_engine_get_info(int fd)
 {
@@ -89,6 +100,7 @@ i915_engine_get_info(int fd)
       intel_engine->engine_class = i915_engine_class_to_intel(i915_engine->engine.engine_class);
       intel_engine->engine_instance = i915_engine->engine.engine_instance;
       intel_engine->gt_id = 0;
+      intel_engine->capabilities = i915_engine_caps_to_intel(i915_engine->capabilities);
    }
 
    intel_engines_info->num_engines = i915_engines_info->num_engines;

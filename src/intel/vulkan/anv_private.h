@@ -1461,11 +1461,26 @@ struct anv_queue_family {
    uint32_t       queueCount;
 
    enum intel_engine_class engine_class;
+   /* The family only runs on the engines of engine_class with
+    * (capabilities & engine_caps_mask) == engine_caps_value.
+    */
+   uint64_t engine_caps_mask;
+   uint64_t engine_caps_value;
    VkVideoCodecOperationFlagsKHR video_codec_ops;
    bool supports_perf;
 };
 
-#define ANV_MAX_QUEUE_FAMILIES 5
+static inline struct intel_engine_filter
+anv_queue_family_engine_filter(const struct anv_queue_family *family)
+{
+   return (struct intel_engine_filter) {
+      .engine_class = family->engine_class,
+      .caps_mask = family->engine_caps_mask,
+      .caps_value = family->engine_caps_value,
+   };
+}
+
+#define ANV_MAX_QUEUE_FAMILIES 6
 
 struct anv_memory_type {
    /* Standard bits passed on to the client */

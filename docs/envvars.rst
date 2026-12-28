@@ -1091,6 +1091,11 @@ Anvil(ANV) driver environment variables
    advertised queues to include 1 queue with compute-only support, and
    it would override the number of graphics+compute queues to be 0.
 
+   ``v`` is the total number of video queues. When the video engines
+   are exposed as several queue families the families get their queues
+   in order, the last one takes the extra queues.
+   A family left without queues is not exposed.
+
 .. envvar:: ANV_SYS_MEM_LIMIT
 
    Changes the amount of system memory that is available for graphics usage in

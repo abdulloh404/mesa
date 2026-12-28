@@ -2880,6 +2880,23 @@ anv_physical_device_video_codec_ops(const struct anv_physical_device *pdevice)
    return ops;
 }
 
+static VkVideoCodecOperationFlagsKHR
+anv_video_engine_codec_ops(const struct anv_physical_device *pdevice,
+                           VkVideoCodecOperationFlagsKHR ops,
+                           uint64_t engine_caps)
+{
+   if (!(engine_caps & INTEL_ENGINE_CAPABILITY_HEVC)) {
+      ops &= ~(VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR |
+               VK_VIDEO_CODEC_OPERATION_DECODE_VP9_BIT_KHR |
+               VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR);
+      /* On Gfx9, video engines without HCP have no VDEnc either. */
+      if (pdevice->info.ver == 9)
+         ops &= ~ANV_VIDEO_ENCODE_OPS;
+   }
+
+   return ops;
+}
+
 static VkQueueFlags
 anv_video_queue_flags(VkVideoCodecOperationFlagsKHR ops)
 {
@@ -2973,23 +2990,64 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
       const VkVideoCodecOperationFlagsKHR video_ops =
          anv_physical_device_video_codec_ops(pdevice);
       if (v_count > 0 && video_ops) {
-         /* HEVC support on Gfx9 is only available on VCS0. So limit the number of video queues
-          * to the first VCS engine instance.
-          *
-          * We should be able to query HEVC support from the kernel using the engine query uAPI,
-          * but this appears to be broken :
-          *    https://gitlab.freedesktop.org/drm/intel/-/issues/8832
-          *
-          * When this bug is fixed we should be able to check HEVC support to determine the
-          * correct number of queues.
-          */
-         /* TODO: enable protected content on video queue */
-         pdevice->queue.families[family_count++] = (struct anv_queue_family) {
-            .queueFlags = anv_video_queue_flags(video_ops),
-            .queueCount = pdevice->info.ver == 9 ? MIN2(1, v_count) : v_count,
-            .engine_class = INTEL_ENGINE_CLASS_VIDEO,
-            .video_codec_ops = video_ops,
+         /* The video engines with and without an HCP block. */
+         const uint64_t hcp_caps[] = {
+            INTEL_ENGINE_CAPABILITY_HEVC,
+            0,
          };
+         struct anv_queue_family video_families[ARRAY_SIZE(hcp_caps)];
+         uint32_t video_family_count = 0;
+
+         for (uint32_t i = 0; i < ARRAY_SIZE(hcp_caps); i++) {
+            const struct intel_engine_filter filter = {
+               .engine_class = INTEL_ENGINE_CLASS_VIDEO,
+               .caps_mask = INTEL_ENGINE_CAPABILITY_HEVC,
+               .caps_value = hcp_caps[i],
+            };
+            const int engine_count =
+               intel_engines_count_matching(pdevice->engine_info, filter);
+            const VkVideoCodecOperationFlagsKHR ops =
+               anv_video_engine_codec_ops(pdevice, video_ops, hcp_caps[i]);
+            if (engine_count == 0 || ops == 0)
+               continue;
+
+            /* TODO: enable protected content on video queue */
+            video_families[video_family_count++] = (struct anv_queue_family) {
+               .queueFlags = anv_video_queue_flags(ops),
+               .queueCount = engine_count,
+               .engine_class = filter.engine_class,
+               .engine_caps_mask = filter.caps_mask,
+               .engine_caps_value = filter.caps_value,
+               .video_codec_ops = ops,
+            };
+         }
+
+         if (video_family_count == 2 &&
+             video_families[0].video_codec_ops ==
+             video_families[1].video_codec_ops) {
+            video_families[0].queueCount += video_families[1].queueCount;
+            video_families[0].engine_caps_mask = 0;
+            video_families[0].engine_caps_value = 0;
+            video_family_count = 1;
+         }
+
+         /* v_count is the total number of video queues. With
+          * anv_queue_override it can differ from the number of video engines.
+          * The families get their queues in order, the last one takes the
+          * extra queues. A family left without queues isn't exposed.
+          */
+         uint32_t v_remaining = v_count;
+         for (uint32_t i = 0; i < video_family_count && v_remaining > 0; i++) {
+            struct anv_queue_family *family = &video_families[i];
+
+            if (i == video_family_count - 1)
+               family->queueCount = v_remaining;
+            else
+               family->queueCount = MIN2(family->queueCount, v_remaining);
+            v_remaining -= family->queueCount;
+
+            pdevice->queue.families[family_count++] = *family;
+         }
       }
       if (blit_count > 0) {
          pdevice->queue.families[family_count++] = (struct anv_queue_family) {
