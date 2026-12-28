@@ -104,7 +104,7 @@ handleIQMatrixBuffer(vlVaContext *context, vlVaBuffer *buf)
    }
 }
 
-static void
+static VAStatus
 handleSliceParameterBuffer(vlVaContext *context, vlVaBuffer *buf)
 {
    switch (u_reduce_video_profile(context->templat.profile)) {
@@ -117,28 +117,26 @@ handleSliceParameterBuffer(vlVaContext *context, vlVaBuffer *buf)
       break;
 
    case PIPE_VIDEO_FORMAT_MPEG4_AVC:
-      vlVaHandleSliceParameterBufferH264(context, buf);
-      break;
+      return vlVaHandleSliceParameterBufferH264(context, buf);
 
    case PIPE_VIDEO_FORMAT_HEVC:
-      vlVaHandleSliceParameterBufferHEVC(context, buf);
-      break;
+      return vlVaHandleSliceParameterBufferHEVC(context, buf);
 
    case PIPE_VIDEO_FORMAT_JPEG:
       vlVaHandleSliceParameterBufferMJPEG(context, buf);
       break;
 
    case PIPE_VIDEO_FORMAT_VP9:
-      vlVaHandleSliceParameterBufferVP9(context, buf);
-      break;
+      return vlVaHandleSliceParameterBufferVP9(context, buf);
 
    case PIPE_VIDEO_FORMAT_AV1:
-      vlVaHandleSliceParameterBufferAV1(context, buf);
-      break;
+      return vlVaHandleSliceParameterBufferAV1(context, buf);
 
    default:
       break;
    }
+
+   return VA_STATUS_SUCCESS;
 }
 
 static unsigned int
@@ -284,7 +282,7 @@ vlVaHandleDecBufferType(vlVaDriver *drv, vlVaContext *context, vlVaBuffer *buf)
       break;
 
    case VASliceParameterBufferType:
-      handleSliceParameterBuffer(context, buf);
+      vaStatus = handleSliceParameterBuffer(context, buf);
       context->have_slice_params = true;
       break;
 

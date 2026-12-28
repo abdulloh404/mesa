@@ -331,6 +331,14 @@ d3d12_video_decoder_prepare_dxva_slices_control_av1(struct d3d12_video_decoder *
    uint32_t tileCount = picture_av1->picture_parameter.tile_cols * picture_av1->picture_parameter.tile_rows;
    debug_printf("[d3d12_video_decoder_av1] Upper layer reported %d tiles for this frame, parsing them below...\n",
                   tileCount);
+   // tile_cols and tile_rows come from the frame header, while slice_parameter holds at most this many
+   // tiles; don't read past it.
+   const uint32_t maxTiles = ARRAY_SIZE(picture_av1->slice_parameter.slice_data_offset);
+   if (tileCount > maxTiles) {
+      debug_printf("[d3d12_video_decoder_av1] Only the first %" PRIu32 " of %" PRIu32 " tiles are available\n",
+                   maxTiles, tileCount);
+      tileCount = maxTiles;
+   }
 
    size_t totalSlicesDXVAArrayByteSize = tileCount * sizeof(DXVA_Tile_AV1);
    vecOutSliceControlBuffers.resize(totalSlicesDXVAArrayByteSize);

@@ -111,7 +111,7 @@ void vlVaHandlePictureParameterBufferVP9(vlVaDriver *drv, vlVaContext *context, 
       sizeof(context->desc.vp9.slice_parameter.slice_data_size));
 }
 
-void vlVaHandleSliceParameterBufferVP9(vlVaContext *context, vlVaBuffer *buf)
+VAStatus vlVaHandleSliceParameterBufferVP9(vlVaContext *context, vlVaBuffer *buf)
 {
    VASliceParameterBufferVP9 *vp9 = buf->data;
    int i;
@@ -119,15 +119,18 @@ void vlVaHandleSliceParameterBufferVP9(vlVaContext *context, vlVaBuffer *buf)
    assert(buf->size >= sizeof(VASliceParameterBufferVP9) && buf->num_elements == 1);
 
    const size_t max_pipe_vp9_slices = ARRAY_SIZE(context->desc.vp9.slice_parameter.slice_data_offset);
-   assert(context->desc.vp9.slice_parameter.slice_count < max_pipe_vp9_slices);
    if (context->desc.vp9.slice_parameter.slice_count >= max_pipe_vp9_slices) {
+      /* Decoding the frame without the remaining slices would give a corrupt picture, so fail it
+       * here and in vlVaEndPicture.
+       */
       static bool warn_once = true;
       if (warn_once) {
-         fprintf(stderr, "Warning: Number of slices (%d) provided exceed driver's max supported (%d), stop handling remaining slices.\n",
+         fprintf(stderr, "Warning: Number of slices (%d) provided exceed driver's max supported (%d), the frame is not decoded.\n",
             context->desc.vp9.slice_parameter.slice_count + 1, (int)max_pipe_vp9_slices);
          warn_once = false;
       }
-      return;
+      context->slice_limit_exceeded = true;
+      return VA_STATUS_ERROR_MAX_NUM_EXCEEDED;
    }
 
    context->desc.vp9.slice_parameter.slice_info_present = true;
@@ -175,6 +178,8 @@ void vlVaHandleSliceParameterBufferVP9(vlVaContext *context, vlVaBuffer *buf)
       context->desc.vp9.slice_parameter.seg_param[i].chroma_ac_quant_scale = vp9->seg_param[i].chroma_ac_quant_scale;
       context->desc.vp9.slice_parameter.seg_param[i].chroma_dc_quant_scale = vp9->seg_param[i].chroma_dc_quant_scale;
    }
+
+   return VA_STATUS_SUCCESS;
 }
 
 static unsigned vp9_u(struct vl_vlc *vlc, unsigned n)

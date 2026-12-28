@@ -104,6 +104,7 @@ vlVaBeginPicture(VADriverContextP ctx, VAContextID context_id, VASurfaceID rende
 
    context->slice_data_offset = 0;
    context->have_slice_params = false;
+   context->slice_limit_exceeded = false;
    context->proc.dst_surface = NULL;
 
    mtx_unlock(&drv->mutex);
@@ -263,6 +264,12 @@ vlVaEndPicture(VADriverContextP ctx, VAContextID context_id)
    if (context->needs_begin_frame) {
       mtx_unlock(&drv->mutex);
       return VA_STATUS_ERROR_OPERATION_FAILED;
+   }
+
+   /* The frame is missing the slices vlVaRenderPicture could not take; don't decode it. */
+   if (context->slice_limit_exceeded) {
+      mtx_unlock(&drv->mutex);
+      return VA_STATUS_ERROR_MAX_NUM_EXCEEDED;
    }
 
    out_target = &context->target;

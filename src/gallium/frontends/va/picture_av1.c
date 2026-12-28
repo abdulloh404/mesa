@@ -422,7 +422,7 @@ VAStatus vlVaHandlePictureParameterBufferAV1(vlVaDriver *drv, vlVaContext *conte
    return VA_STATUS_SUCCESS;
 }
 
-void vlVaHandleSliceParameterBufferAV1(vlVaContext *context, vlVaBuffer *buf)
+VAStatus vlVaHandleSliceParameterBufferAV1(vlVaContext *context, vlVaBuffer *buf)
 {
    VASliceParameterBufferAV1 *av1 = buf->data;
 
@@ -430,15 +430,18 @@ void vlVaHandleSliceParameterBufferAV1(vlVaContext *context, vlVaBuffer *buf)
       uint32_t slice_index = context->desc.av1.slice_parameter.slice_count + buffer_idx;
 
       const size_t max_pipe_av1_slices = ARRAY_SIZE(context->desc.av1.slice_parameter.slice_data_offset);
-      assert(slice_index < max_pipe_av1_slices);
       if (slice_index >= max_pipe_av1_slices) {
+         /* Decoding the frame without the remaining slices would give a corrupt picture, so fail it
+          * here and in vlVaEndPicture.
+          */
          static bool warn_once = true;
          if (warn_once) {
-            fprintf(stderr, "Warning: Number of slices (%d) provided exceed driver's max supported (%d), stop handling remaining slices.\n",
+            fprintf(stderr, "Warning: Number of slices (%d) provided exceed driver's max supported (%d), the frame is not decoded.\n",
                slice_index + 1, (int)max_pipe_av1_slices);
             warn_once = false;
          }
-         return;
+         context->slice_limit_exceeded = true;
+         return VA_STATUS_ERROR_MAX_NUM_EXCEEDED;
       }
 
       context->desc.av1.slice_parameter.slice_data_size[slice_index] = av1->slice_data_size;
@@ -449,4 +452,6 @@ void vlVaHandleSliceParameterBufferAV1(vlVaContext *context, vlVaBuffer *buf)
       context->desc.av1.slice_parameter.slice_data_anchor_frame_idx[slice_index] = av1->anchor_frame_idx;
    }
    context->desc.av1.slice_parameter.slice_count += buf->num_elements;
+
+   return VA_STATUS_SUCCESS;
 }

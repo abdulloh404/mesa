@@ -180,7 +180,7 @@ void vlVaHandleIQMatrixBufferH264(vlVaContext *context, vlVaBuffer *buf)
    memcpy(&context->desc.h264.pps->ScalingList8x8, h264->ScalingList8x8, 2 * 64);
 }
 
-void vlVaHandleSliceParameterBufferH264(vlVaContext *context, vlVaBuffer *buf)
+VAStatus vlVaHandleSliceParameterBufferH264(vlVaContext *context, vlVaBuffer *buf)
 {
    VASliceParameterBufferH264 *h264 = buf->data;
 
@@ -191,15 +191,18 @@ void vlVaHandleSliceParameterBufferH264(vlVaContext *context, vlVaBuffer *buf)
       uint32_t slice_index = context->desc.h264.slice_count + buffer_idx;
 
       const size_t max_pipe_h264_slices = ARRAY_SIZE(context->desc.h264.slice_parameter.slice_data_offset);
-      assert(slice_index < max_pipe_h264_slices);
       if (slice_index >= max_pipe_h264_slices) {
+         /* Decoding the frame without the remaining slices would give a corrupt picture, so fail it
+          * here and in vlVaEndPicture.
+          */
          static bool warn_once = true;
          if (warn_once) {
-            fprintf(stderr, "Warning: Number of slices (%d) provided exceed driver's max supported (%d), stop handling remaining slices.\n",
+            fprintf(stderr, "Warning: Number of slices (%d) provided exceed driver's max supported (%d), the frame is not decoded.\n",
                slice_index + 1, (int)max_pipe_h264_slices);
             warn_once = false;
          }
-         return;
+         context->slice_limit_exceeded = true;
+         return VA_STATUS_ERROR_MAX_NUM_EXCEEDED;
       }
 
       context->desc.h264.slice_parameter.slice_info_present = true;
@@ -225,4 +228,6 @@ void vlVaHandleSliceParameterBufferH264(vlVaContext *context, vlVaBuffer *buf)
       }
    }
    context->desc.h264.slice_count += buf->num_elements;
+
+   return VA_STATUS_SUCCESS;
 }
