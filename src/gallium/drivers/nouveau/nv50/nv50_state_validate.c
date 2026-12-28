@@ -24,6 +24,7 @@ nv50_validate_fb(struct nv50_context *nv50)
    unsigned i;
    unsigned ms_mode = NV50_3D_MULTISAMPLE_MODE_MS1;
    uint32_t array_size = 0xffff, array_mode = 0;
+   bool cbuf_is_linear = false;
 
    nouveau_bufctx_reset(nv50->bufctx_3d, NV50_BIND_3D_FB);
 
@@ -78,7 +79,7 @@ nv50_validate_fb(struct nv50_context *nv50)
          BEGIN_NV04(push, NV50_3D(RT_ARRAY_MODE), 1);
          PUSH_DATA (push, 0);
 
-         assert(!fb->zsbuf.texture);
+         cbuf_is_linear = true;
          assert(!mt->ms_mode);
       }
 
@@ -93,7 +94,7 @@ nv50_validate_fb(struct nv50_context *nv50)
       BCTX_REFN(nv50->bufctx_3d, 3D_FB, &mt->base, WR);
    }
 
-   if (fb->zsbuf.texture) {
+   if (fb->zsbuf.texture && !cbuf_is_linear) {
       struct nv50_miptree *mt = nv50_miptree(fb->zsbuf.texture);
       struct nv50_surface *sf = nv50_surface(nv50->fb_zsbuf);
       int unk = mt->base.base.target == PIPE_TEXTURE_3D || sf->depth == 1;
