@@ -33,10 +33,13 @@
 #ifndef FOSSILIZE_DB_H
 #define FOSSILIZE_DB_H
 
-#ifdef HAVE_FLOCK
+#include "detect_os.h"
+
+#if defined(HAVE_FLOCK) || DETECT_OS_WINDOWS
 #define FOZ_DB_UTIL 1
 #endif
 
+/* TODO: Windows implementation */
 #ifdef HAVE_SYS_INOTIFY_H
 #define FOZ_DB_UTIL_DYNAMIC_LIST 1
 #endif

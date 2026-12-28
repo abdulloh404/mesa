@@ -24,17 +24,10 @@
 #ifdef ENABLE_SHADER_CACHE
 
 #include <ctype.h>
-#include <ftw.h>
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
-#include <sys/file.h>
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <sys/mman.h>
-#include <fcntl.h>
 #include <errno.h>
-#include <dirent.h>
 #include <inttypes.h>
 
 #include "util/compress.h"
@@ -354,7 +347,8 @@ disk_cache_destroy(struct disk_cache *cache)
 void
 disk_cache_wait_for_idle(struct disk_cache *cache)
 {
-   util_queue_finish(&cache->cache_queue);
+   if (cache && util_queue_is_initialized(&cache->cache_queue))
+      util_queue_finish(&cache->cache_queue);
 }
 
 void

@@ -61,11 +61,35 @@ int
 os_mkdir(const char *pathname, int mode);
 
 /*
+ * Like open(), but allows the file to be renameable and removable while open.
+ * Return the descriptor for success, -1 on failure (setting errno).
+ */
+int
+os_open_shared(const char *path, int oflag, bool create);
+
+/*
  * Resolve a pathname to its absolute path.
  * Returns a char* that the caller must free(), NULL on failure.
  */
 char *
 os_realpath(const char *path);
+
+/*
+ * Take a lock on the whole of an open file like flock().
+ * On Windows double-locking a file never returns.
+ *
+ * Returns true if locking succeeded.
+ */
+bool
+os_file_lock(int fd, bool exclusive, bool wait);
+
+/*
+ * Release a lock taken with os_file_lock().
+ *
+ * Return false with errno set on failure.
+ */
+bool
+os_file_unlock(int fd);
 
 /*
  * Return the maximum filename length for the filesystem containing 'path'.

@@ -215,6 +215,12 @@ else
   files_mesa_util += files('cache_ops_null.c')
 endif
 
+libmesa_util_link_args = []
+
+if host_machine.system() == 'windows'
+  libmesa_util_link_args += ['-lonecore']
+endif
+
 files_drirc = files('00-mesa-defaults.conf')
 devenv.set('DRIRC_CONFIGDIR', meson.current_source_dir())
 
@@ -412,6 +418,7 @@ idep_mesautil = declare_dependency(
   # Add it to the sources here so rust targets pick up the dep automatically.
   sources : [shader_stats_h, u_format_gen_h],
   link_with : _libmesa_util,
+  link_args: libmesa_util_link_args,
   compile_args : [ '-DXXH_FORCE_ALIGN_CHECK=0', '-DXXH_FORCE_MEMORY_ACCESS=0' ],
   include_directories : [inc_util],
   dependencies : deps_for_libmesa_util,
