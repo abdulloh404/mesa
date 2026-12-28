@@ -25,6 +25,7 @@
 #include "tools/radv_sqtt.h"
 #include "util/macros.h"
 #include "util/u_debug.h"
+#include "util/os_file.h"
 #include "radv_cs.h"
 #include "radv_device.h"
 #ifdef RADV_SUPPORT_RDP
@@ -382,7 +383,7 @@ radv_parse_force_vrs_config_file(const char *config_file)
    char buf[4];
    FILE *f;
 
-   f = fopen(config_file, "r");
+   f = os_fopen(config_file, "rb");
    if (!f) {
       fprintf(stderr, "radv: Can't open file: '%s'.\n", config_file);
       return force_vrs;
@@ -911,12 +912,13 @@ capture_trace(VkQueue _queue)
       char filename[2048];
       time_t t = time(NULL);
       os_localtime(&t, &now);
-      snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d.ctxroll", util_get_process_name(),
-               1900 + now.tm_year, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
+      snprintf(filename, sizeof(filename), "%s/%s_%04d.%02d.%02d_%02d.%02d.%02d.ctxroll", os_get_temp_dir(),
+               util_get_process_name(), 1900 + now.tm_year, now.tm_mon + 1, now.tm_mday,
+               now.tm_hour, now.tm_min, now.tm_sec);
 
       simple_mtx_lock(&device->ctx_roll_mtx);
 
-      device->ctx_roll_file = fopen(filename, "w");
+      device->ctx_roll_file = os_fopen(filename, "wb");
       if (device->ctx_roll_file)
          fprintf(stderr, "radv: Writing context rolls to '%s'...\n", filename);
 

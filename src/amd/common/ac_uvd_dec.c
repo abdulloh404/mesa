@@ -14,10 +14,7 @@
 #include "util/detect_os.h"
 #include "util/u_math.h"
 #include "util/u_memory.h"
-
-#if DETECT_OS_POSIX
-#include <unistd.h>
-#endif
+#include "util/u_process.h"
 
 #define IT_SCALING_TABLE_SIZE    992
 #define FB_BUFFER_SIZE           2048
@@ -686,11 +683,7 @@ uvd_dec_destroy(struct ac_video_dec *decoder)
 void
 ac_uvd_init_stream_handle(struct ac_uvd_stream_handle *handle)
 {
-#if DETECT_OS_POSIX
-   handle->base = util_bitreverse(getpid() ^ os_time_get());
-#else
-   handle->base = util_bitreverse(os_time_get());
-#endif
+   handle->base = util_bitreverse(util_get_process_id() ^ os_time_get());
    handle->counter = 0;
 }
 

@@ -30,6 +30,10 @@
 #include "util/log.h"
 #include "util/ralloc.h"
 #include "util/u_debug.h"
+#include "util/u_string.h"
+#include "util/u_memory.h"
+#include "util/u_process.h"
+#include "util/os_file.h"
 
 #if DETECT_OS_POSIX
 #include <syslog.h>
@@ -142,7 +146,6 @@ mesa_log_init_once(void)
 
    mesa_log_file = stderr;
 
-#if !DETECT_OS_WINDOWS
    if (__normal_user()) {
       FILE *fp = NULL;
 
@@ -150,15 +153,15 @@ mesa_log_init_once(void)
          char log_file[512];
          int fd;
 
-         snprintf(log_file, sizeof(log_file), "/tmp/mesa_%s_%d_XXXXXX.log", util_get_process_name(),
-                  getpid());
-         fd = mkstemps(log_file, 4);
+         snprintf(log_file, sizeof(log_file), "%s/mesa_%s_%d_XXXXXX.log", os_get_temp_dir(),
+             util_get_process_name(), util_get_process_id());
+         fd = os_mkostemps(log_file, 4, 0);
          if (fd >= 0)
-            fp = fdopen(fd, "w");
+            fp = fdopen(fd, "wb");
       } else {
          const char *log_file = os_get_option("MESA_LOG_FILE");
          if (log_file)
-            fp = fopen(log_file, "w");
+            fp = fopen(log_file, "wb");
       }
 
       if (fp) {
@@ -166,7 +169,6 @@ mesa_log_init_once(void)
          mesa_log_control |= MESA_LOG_CONTROL_FILE;
       }
    }
-#endif
 
 #if DETECT_OS_POSIX
    if (mesa_log_control & MESA_LOG_CONTROL_SYSLOG)
@@ -412,7 +414,9 @@ logger_windbg(enum mesa_log_level level,
          LOGGER_VASNPRINTF_AFFIX_NEWLINE,
          level, tag, format, va);
 
-   OutputDebugStringA(msg);
+   wchar_t *msg_wide = strdup_utf8_wstr(msg);
+   OutputDebugStringW(msg_wide);
+   FREE(msg_wide);
 
    if (msg != local_msg)
       free(msg);

@@ -48,60 +48,23 @@
 #if !(defined(__FreeBSD__) || DETECT_OS_ANDROID)
 #include "log.h"
 #include "os_misc.h"
+#include "os_file.h"
 #include <sys/stat.h>
 #include <stdio.h>
-#endif
 
-#if !(defined(__FreeBSD__) || defined(HAVE_MKOSTEMP) || DETECT_OS_ANDROID)
-static int
-set_cloexec_or_close(int fd)
-{
-   long flags;
-
-   if (fd == -1)
-      return -1;
-
-   flags = fcntl(fd, F_GETFD);
-   if (flags == -1)
-      goto err;
-
-   if (fcntl(fd, F_SETFD, flags | FD_CLOEXEC) == -1)
-      goto err;
-
-   return fd;
-
-err:
-   close(fd);
-   return -1;
-}
-#endif
-
-#if !(defined(__FreeBSD__) || DETECT_OS_ANDROID)
 static int
 create_tmpfile_cloexec(char *tmpname)
 {
-   int fd;
-
-#ifdef HAVE_MKOSTEMP
-   fd = mkostemp(tmpname, O_CLOEXEC);
-#else
-   fd = mkstemp(tmpname);
-#endif
+   int fd = os_mkostemps(tmpname, 0, O_CLOEXEC);
 
    if (fd < 0) {
       return fd;
    }
 
-#ifndef HAVE_MKOSTEMP
-   fd = set_cloexec_or_close(fd);
-#endif
-
    unlink(tmpname);
    return fd;
 }
-#endif
 
-#if !(defined(__FreeBSD__) || DETECT_OS_ANDROID)
 /*
  * Gets the path to a suitable temporary directory for the current user.
  * Prefers using the environment variable `XDG_RUNTIME_DIR` if set,

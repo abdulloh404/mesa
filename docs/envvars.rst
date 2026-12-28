@@ -100,7 +100,7 @@ Core Mesa environment variables
 
 .. envvar:: MESA_LOG_FILE_AUTO
 
-   if set, creates a file in /tmp folder with mesa_<process_name>_<pid>_XXXXXX.log
+   if set, creates a file in ${TMPDIR:-/tmp} folder with mesa_<process_name>_<pid>_XXXXXX.log
    logging all errors, warnings, etc., rather than stderr. The XXXXXX will be replaced
    with alpha numeric character so for each run of the app a new log file will be
    created guaranteed.
@@ -422,7 +422,7 @@ Core Mesa environment variables
 .. envvar:: MESA_VK_TRACE
 
    A comma-separated list of trace types used for offline analysis. The
-   option names are equal to the file extension. Traces are dumped into ``/tmp``.
+   option names are equal to the file extension. Traces are dumped into ``${TMPDIR:-/tmp}``.
    Captures can be triggered by pressing ``F1`` with the application window
    focused (Currently X11 only) or via :envvar:`MESA_VK_TRACE_FRAME` and
    :envvar:`MESA_VK_TRACE_TRIGGER`.
@@ -1548,7 +1548,7 @@ RADV driver environment variables
    ``blitinfo``
       print information about compute shader based meta blits
    ``bo_history``
-      dump the BO history to /tmp/radv_bo_history.log after each BO operations
+      dump the BO history to ${TMPDIR:-/tmp}/radv_bo_history.log after each BO operations
    ``checkir``
       validate the LLVM IR before LLVM compiles the shader
    ``dumpibs``
@@ -1625,7 +1625,7 @@ RADV driver environment variables
    ``psocachestats``
      dump PSO cache stats (hits/misses) to verify precompilation of shaders
    ``pso_history``
-     dump PSO history (pipeline hash + shader VA) to /tmp/radv_pso_history.log.
+     dump PSO history (pipeline hash + shader VA) to ${TMPDIR:-/tmp}/radv_pso_history.log.
      Useful for debugging GPU hangs with UMR and Fossilize.
    ``shaders``
       dump shaders

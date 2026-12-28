@@ -348,6 +348,11 @@ else
   )
 endif
 
+if with_platform_windows
+  dep_bcrypt = cc.find_library('bcrypt', required : true)
+  deps_for_libmesa_util += dep_bcrypt
+endif
+
 if with_platform_haiku
   deps_for_libmesa_util += dep_network
 endif

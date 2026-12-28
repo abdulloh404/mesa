@@ -35,6 +35,8 @@
 #include "u_call_once.h"
 #include "u_debug.h"
 #include "u_math.h"
+#include "u_string.h"
+#include "u_memory.h"
 
 #include <stdarg.h>
 
@@ -112,7 +114,7 @@ os_log_message(const char *message)
                mode = "a";
             filename++; /* skip the '+' */
             }
-            fout = fopen(filename, mode);
+            fout = os_fopen(filename, mode);
          }
       }
 #endif
@@ -121,7 +123,8 @@ os_log_message(const char *message)
    }
 
 #if DETECT_OS_WINDOWS
-   OutputDebugStringA(message);
+   wchar_t *message_wide = strdup_utf8_wstr(message);
+   OutputDebugStringW(message_wide);
 #if !defined(_GAMING_XBOX)
    if(GetConsoleWindow() && !IsDebuggerPresent()) {
       fflush(stdout);
@@ -133,6 +136,7 @@ os_log_message(const char *message)
       fflush(fout);
    }
 #endif
+   FREE(message_wide);
 #else /* !DETECT_OS_WINDOWS */
    fflush(stdout);
    fputs(message, fout);
@@ -228,9 +232,27 @@ os_get_android_option(const char *name)
 static const char *
 os_get_option_internal(const char *name, UNUSED bool use_secure_getenv)
 {
-   static thread_local char value[_MAX_ENV];
-   DWORD size = GetEnvironmentVariableA(name, value, _MAX_ENV);
-   return (size > 0 && size < _MAX_ENV) ? value : NULL;
+   /* _MAX_ENV is 32k on modern Windows, we don't want to allocate that
+    * much stack space.
+    */
+   static thread_local char    value[_MAX_ENV];
+   static thread_local wchar_t value_wide[_MAX_ENV];
+
+   wchar_t *name_wide = strdup_utf8_wstr(name);
+   DWORD size = GetEnvironmentVariableW(name_wide, value_wide, _MAX_ENV);
+   FREE(name_wide);
+
+   if (size > 0 && size < _MAX_ENV) {
+      char *value_utf8 = strdup_wstr_utf8(value_wide);
+      if (value_utf8) {
+          strncpy(value, value_utf8, _MAX_ENV);
+          FREE(value_utf8);
+          value[_MAX_ENV - 1] = 0;
+          return value;
+      }
+   }
+
+   return NULL;
 }
 
 #else /* !DETECT_OS_WINDOWS */
@@ -352,7 +374,12 @@ os_set_option(const char *name, const char *value, bool override)
       }
    }
 #if DETECT_OS_WINDOWS
-   SetEnvironmentVariableA(name, value);
+   wchar_t *value_wide = strdup_utf8_wstr(value);
+   wchar_t *name_wide  = strdup_utf8_wstr(name);
+
+   SetEnvironmentVariableW(name_wide, value_wide);
+   FREE(value_wide);
+   FREE(name_wide);
 #else
    if (value == NULL) {
       unsetenv(name);

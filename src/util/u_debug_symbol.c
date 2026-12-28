@@ -36,6 +36,7 @@
 #include "util/u_thread.h"
 #include "util/simple_mtx.h"
 #include "util/u_string.h"
+#include "util/u_memory.h"
 
 #include "util/u_debug.h"
 #include "u_debug_symbol.h"
@@ -202,12 +203,16 @@ debug_symbol_name_dbghelp(const void *addr, char* buf, unsigned size)
          return false;
       }
 
-      if (GetModuleFileNameA(hModule, buffer, sizeof buffer) == sizeof buffer) {
-         return false;
-      }
+      wchar_t exe_path_wide[MAX_PATH];
+      GetModuleFileNameW(hModule, exe_path_wide, MAX_PATH);
+
+      char *exe_path = strdup_wstr_utf8(exe_path_wide);
+
       snprintf(buf, size, "%p at %s+0x%lx",
-               addr, buffer,
+               addr, exe_path,
                (unsigned long)((uintptr_t)addr - (uintptr_t)hModule));
+
+      FREE(exe_path);
 
       return true;
    }

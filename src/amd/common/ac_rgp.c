@@ -9,6 +9,7 @@
 #include "util/macros.h"
 #include "util/os_misc.h"
 #include "util/os_time.h"
+#include "util/os_file.h"
 #include "util/u_process.h"
 #include "util/u_math.h"
 #include "util/u_string.h"
@@ -1428,11 +1429,11 @@ ac_dump_rgp_capture(const struct radeon_info *info, struct ac_sqtt_trace *sqtt_t
                                                                : capture_info->submit_idx);
    }
 
-   snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d%s.rgp",
+   snprintf(filename, sizeof(filename), "%s/%s_%04d.%02d.%02d_%02d.%02d.%02d%s.rgp", os_get_temp_dir(),
             util_get_process_name(), 1900 + now.tm_year, now.tm_mon + 1, now.tm_mday, now.tm_hour,
             now.tm_min, now.tm_sec, capture_info ? info_str : "");
 
-   f = fopen(filename, "w+");
+   f = os_fopen(filename, "w+b");
    if (!f)
       return -1;
 

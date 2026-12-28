@@ -19,6 +19,7 @@
 #include "util/u_printf.h"
 #include "util/string_buffer.h"
 #include "util/mesa-blake3.h"
+#include "util/os_file.h"
 
 #include <stdio.h>
 
@@ -358,7 +359,7 @@ vtn_dump_shader(struct vtn_builder *b, const char *path, const char *name)
    if (len < 0 || len >= sizeof(filename))
       return;
 
-   FILE *f = fopen(filename, "wb");
+   FILE *f = os_fopen(filename, "wb");
    if (f == NULL)
       return;
 
@@ -7325,7 +7326,7 @@ spirv_to_nir(const uint32_t *words, size_t word_count,
          goto no_shader_replace;
       }
 
-      FILE *f = fopen(filename, "rb");
+      FILE *f = os_fopen(filename, "rb");
       if (f == NULL) {
          vtn_info("Replacement SPIR-V shader file %s not found.", filename);
          goto no_shader_replace;

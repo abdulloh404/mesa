@@ -8,6 +8,7 @@
 #include "tools/radv_debug.h"
 #include "tools/radv_rra.h"
 #include "util/u_process.h"
+#include "util/os_file.h"
 #include "radv_device.h"
 #include "radv_event.h"
 #include "radv_physical_device.h"
@@ -32,7 +33,7 @@ rra_QueuePresentKHR(VkQueue _queue, const VkPresentInfoKHR *pPresentInfo)
          time_t t = time(NULL);
          os_localtime(&t, &now);
          if (instance->vk.trace_mode & RADV_TRACE_MODE_GAMMA) {
-            snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d.gamma", util_get_process_name(),
+            snprintf(filename, sizeof(filename), "%s/%s_%04d.%02d.%02d_%02d.%02d.%02d.gamma", os_get_temp_dir(), util_get_process_name(),
                      1900 + now.tm_year, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
 
             VkResult result = radv_gamma_dump_trace(_queue, filename);
@@ -42,7 +43,7 @@ rra_QueuePresentKHR(VkQueue _queue, const VkPresentInfoKHR *pPresentInfo)
                fprintf(stderr, "radv: Failed to save gamma capture!\n");
          }
          if (instance->vk.trace_mode & RADV_TRACE_MODE_RRA) {
-            snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d.rra", util_get_process_name(),
+            snprintf(filename, sizeof(filename), "%s/%s_%04d.%02d.%02d_%02d.%02d.%02d.rra", os_get_temp_dir(), util_get_process_name(),
                      1900 + now.tm_year, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
 
             VkResult result = radv_rra_dump_trace(_queue, filename);

@@ -16,13 +16,39 @@ extern "C" {
 #endif
 
 /*
- * Create a new file and opens it for writing-only.
+ * Use these two functions in place of open() and fopen() if you need Windows
+ * compatibility as they handle non-ASCII UTF-8 paths properly.  Files are
+ * always opened in binary mode, even that's not specified in 'flags' or
+ * the 'mode' string.
+ *
+ * Close the descriptor with os_close().
+ */
+int
+os_open(const char *filename, int flags, int mode);
+
+int
+os_close(int fd);
+
+FILE *
+os_fopen(const char *filename, const char *mode);
+
+/*
+ * Create a new file and opens it for writing-only in binary mode.
  * If the given filename already exists, nothing is done and NULL is returned.
  * `errno` gets set to the failure reason; if that is not EEXIST, the caller
  * might want to do something other than trying again.
  */
 FILE *
 os_file_create_unique(const char *filename, int filemode);
+
+/*
+ * Calls mkostemps() if available and provides an implementation on top of
+ * os_open() for operating systems that don't have it.
+ *
+ * Close the descriptor with os_close().
+ */
+int
+os_mkostemps(char *template, int suffix_len, int flags);
 
 /*
  * Duplicate a file descriptor, making sure not to keep it open after an exec*()
@@ -73,6 +99,11 @@ os_realpath(const char *path);
 long
 os_name_max(const char *path);
 
+/*
+ * Return the directory where temporary files are stored.
+ */
+const char *
+os_get_temp_dir(void);
 
 #ifdef __cplusplus
 }

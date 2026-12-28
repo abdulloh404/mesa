@@ -14,6 +14,7 @@
 #include "drm-uapi/amdgpu_drm.h"
 #include "util/hash_table.h"
 #include "util/u_memory.h"
+#include "util/os_file.h"
 #include "util/u_sync_provider.h"
 #include "ac_linux_drm.h"
 #include "ac_surface.h"
@@ -265,9 +266,11 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
    }
 
    if (options->dump_bo_history) {
-      ws->bo_history_logfile = fopen("/tmp/radv_bo_history.log", "w+");
+      char path[2048];
+      snprintf(path, sizeof(path), "%s/radv_bo_history.log", os_get_temp_dir());
+      ws->bo_history_logfile = os_fopen(path, "w+b");
       if (!ws->bo_history_logfile)
-         fprintf(stderr, "radv/amdgpu: Failed to create /tmp/radv_bo_history.log.\n");
+         fprintf(stderr, "radv/amdgpu: Failed to create %s.\n", path);
    }
 
    simple_mtx_init(&ws->vm_ioctl_lock, mtx_plain);

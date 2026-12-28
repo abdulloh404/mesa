@@ -30,6 +30,9 @@
 #endif
 #include <unistd.h>
 #include <fcntl.h>
+#else
+#include <windows.h>
+#include <bcrypt.h>
 #endif
 
 #include "os_time.h"
@@ -64,9 +67,8 @@ s_rand_xorshift128plus(uint64_t seed[2], bool randomised_seed)
       return;
    }
 
-#if !DETECT_OS_WINDOWS
    size_t seed_size = sizeof(uint64_t) * 2;
-
+#if !DETECT_OS_WINDOWS
 #if defined(HAVE_GETRANDOM)
    ssize_t ret = getrandom(seed, seed_size, GRND_NONBLOCK);
    if (ret == seed_size)
@@ -81,6 +83,15 @@ s_rand_xorshift128plus(uint64_t seed[2], bool randomised_seed)
       }
       close(fd);
    }
+#else
+   NTSTATUS status = BCryptGenRandom(
+       NULL,
+       (PUCHAR) seed,
+       seed_size,
+       BCRYPT_USE_SYSTEM_PREFERRED_RNG
+   );
+   if (status >= 0)
+       return;
 #endif
 
    seed[0] = 0x3bffb83978e24f88;

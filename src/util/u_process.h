@@ -30,6 +30,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -37,6 +38,9 @@ extern "C" {
 
 const char *
 util_get_process_name(void);
+
+uint32_t
+util_get_process_id(void);
 
 size_t
 util_get_process_exec_path(char* process_path, size_t len);

@@ -31,6 +31,7 @@
 #include "util/format/u_format.h"
 #include "util/u_process.h"
 #include "util/u_string.h"
+#include "util/os_file.h"
 #include "vk_format.h"
 
 static int
@@ -622,7 +623,7 @@ rmt_fill_chunk_rmt_data(size_t token_stream_size, struct rmt_file_chunk_rmt_data
    chunk->header.minor_version = 6;
    chunk->header.size_in_bytes = sizeof(*chunk) + token_stream_size;
 
-   chunk->process_id = (uint64_t)getpid();
+   chunk->process_id = (uint64_t) util_get_process_id();
 }
 
 /*
@@ -1713,11 +1714,11 @@ vk_dump_rmv_capture(struct vk_memory_trace_data *data)
    time_t t = time(NULL);
    os_localtime(&t, &now);
 
-   snprintf(filename, sizeof(filename), "/tmp/%s_%04d.%02d.%02d_%02d.%02d.%02d.rmv",
-            util_get_process_name(), 1900 + now.tm_year, now.tm_mon + 1, now.tm_mday, now.tm_hour,
-            now.tm_min, now.tm_sec);
+   snprintf(filename, sizeof(filename), "%s/%s_%04d.%02d.%02d_%02d.%02d.%02d.rmv",
+            os_get_temp_dir(), util_get_process_name(), 1900 + now.tm_year, now.tm_mon + 1,
+            now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
 
-   f = fopen(filename, "wb");
+   f = os_fopen(filename, "wb");
    if (!f)
       return -1;
 

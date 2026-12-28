@@ -24,6 +24,7 @@
 
 #include "util/bitset.h"
 #include "util/u_debug.h"
+#include "util/os_file.h"
 #include "vk_instance.h"
 #include "vk_log.h"
 
@@ -391,9 +392,10 @@ radv_CreateInstance(const VkInstanceCreateInfo *pCreateInfo, const VkAllocationC
    }
 
    if (RADV_DEBUG(instance, PSO_HISTORY)) {
-      const char *filename = "/tmp/radv_pso_history.log";
+      char filename[2048];
+      snprintf(filename, sizeof(filename), "%s/radv_pso_history.log", os_get_temp_dir());
 
-      instance->pso_history_logfile = fopen(filename, "w");
+      instance->pso_history_logfile = os_fopen(filename, "wb");
       if (!instance->pso_history_logfile)
          fprintf(stderr, "radv: Failed to open log file: %s.\n", filename);
    }

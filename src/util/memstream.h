@@ -30,14 +30,6 @@
 
 #include <stdbool.h>
 #include <stdio.h>
-#include <limits.h> /* PATH_MAX */
-
-#ifdef _MSC_VER
-#include <stdlib.h>
-#ifndef PATH_MAX
-#define PATH_MAX _MAX_PATH /* Equivalent to MAX_PATH from minwindef.h */
-#endif
-#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -49,7 +41,6 @@ struct u_memstream
 #ifdef _WIN32
    char **bufp;
    size_t *sizep;
-   char temp[PATH_MAX];
 #endif
 };
 
