@@ -55,6 +55,32 @@ virgl_resource_cache_entry_release(struct virgl_resource_cache *cache,
 }
 
 static void
+virgl_resource_cache_prepare_expired(struct virgl_resource_cache *cache,
+                                     int64_t now,
+                                     const struct virgl_resource_params *params)
+{
+   struct list_head *head = &cache->resources;
+   struct list_head *first = head->next;
+   if (!cache->prepare_release_func || first == head || first->next == head)
+      return;
+
+   struct list_head *end = first;
+   while (end != head) {
+      struct virgl_resource_cache_entry *entry =
+         list_entry(end, struct virgl_resource_cache_entry, head);
+
+      if (!os_time_timeout(entry->timeout_start, entry->timeout_end, now) ||
+          (params && virgl_resource_cache_entry_is_compatible(entry, *params)))
+         break;
+
+      end = end->next;
+   }
+
+   if (end != first && end != first->next)
+      cache->prepare_release_func(first, end, cache->user_data);
+}
+
+static void
 virgl_resource_cache_destroy_expired(struct virgl_resource_cache *cache, int64_t now)
 {
    list_for_each_entry_safe(struct virgl_resource_cache_entry,
@@ -79,6 +105,7 @@ virgl_resource_cache_init(struct virgl_resource_cache *cache,
    cache->timeout_usecs = timeout_usecs;
    cache->entry_is_busy_func = is_busy_func;
    cache->entry_release_func = destroy_func;
+   cache->prepare_release_func = NULL;
    cache->user_data = user_data;
 }
 
@@ -92,6 +119,7 @@ virgl_resource_cache_add(struct virgl_resource_cache *cache,
    assert(entry->head.next == NULL);
    assert(entry->head.prev == NULL);
 
+   virgl_resource_cache_prepare_expired(cache, now, NULL);
    virgl_resource_cache_destroy_expired(cache, now);
 
    entry->timeout_start = now;
@@ -106,6 +134,8 @@ virgl_resource_cache_remove_compatible(struct virgl_resource_cache *cache,
    const int64_t now = os_time_get();
    struct virgl_resource_cache_entry *compat_entry = NULL;
    bool check_expired = true;
+
+   virgl_resource_cache_prepare_expired(cache, now, &params);
 
    /* Iterate through the cache to find a compatible resource, while also
     * destroying any expired resources we come across.

@@ -29,6 +29,8 @@
 #include <sys/stat.h>
 
 #include "util/os_mman.h"
+#include "util/os_misc.h"
+#include "util/u_debug.h"
 #include "util/os_file.h"
 #include "util/os_time.h"
 #include "util/simple_mtx.h"
@@ -103,6 +105,62 @@ static void virgl_hw_res_destroy(struct virgl_drm_winsys *qdws,
        * the same bo_handle as the one we are closing here. */
       mtx_unlock(&qdws->bo_handles_mutex);
       FREE(res);
+}
+
+struct virgl_unmap_batch {
+   struct virgl_hw_res *resources[64];
+   uintptr_t start;
+   uintptr_t end;
+   unsigned count;
+};
+
+static void
+virgl_finish_unmap_batch(struct virgl_unmap_batch *batch)
+{
+   if (batch->count > 1 &&
+       os_munmap((void *)batch->start, batch->end - batch->start) == 0) {
+      for (unsigned i = 0; i < batch->count; i++)
+         batch->resources[i]->ptr = NULL;
+   }
+
+   batch->count = 0;
+}
+
+static void
+virgl_batch_unmap_expired(struct list_head *first, const struct list_head *end,
+                          void *user_data)
+{
+   struct virgl_drm_winsys *qdws = user_data;
+   struct virgl_unmap_batch batch = {0};
+   mtx_lock(&qdws->bo_handles_mutex);
+   for (struct list_head *node = first; node != end; node = node->next) {
+      struct virgl_resource_cache_entry *entry =
+         list_entry(node, struct virgl_resource_cache_entry, head);
+      struct virgl_hw_res *res = cache_entry_container_res(entry);
+      const uintptr_t start = (uintptr_t)res->ptr;
+      const uint64_t len = align64(res->size, qdws->cache_unmap_page_size);
+      const uint32_t persistent = VIRGL_RESOURCE_FLAG_MAP_PERSISTENT |
+                                  VIRGL_RESOURCE_FLAG_MAP_COHERENT;
+      if (entry->params.target != PIPE_BUFFER || !start || !len ||
+          len > UINTPTR_MAX - start || (res->flags & persistent) ||
+          p_atomic_read(&res->external) || pipe_is_referenced(&res->reference)) {
+         virgl_finish_unmap_batch(&batch);
+         continue;
+      }
+
+      const uintptr_t end = start + len;
+      if (batch.count == ARRAY_SIZE(batch.resources) ||
+          (batch.count && batch.end != start && batch.start != end))
+         virgl_finish_unmap_batch(&batch);
+
+      if (!batch.count || batch.start == end)
+         batch.start = start;
+      if (!batch.count || batch.end == start)
+         batch.end = end;
+      batch.resources[batch.count++] = res;
+   }
+   virgl_finish_unmap_batch(&batch);
+   mtx_unlock(&qdws->bo_handles_mutex);
 }
 
 static bool virgl_drm_resource_is_busy(struct virgl_winsys *vws,
@@ -1298,6 +1356,10 @@ virgl_drm_winsys_create(int drmFD)
 
    qdws->base.supports_coherent = params[param_resource_blob].value &&
                                   params[param_host_visible].value;
+   if (debug_get_bool_option("VIRGL_BATCH_CACHE_UNMAP", true) &&
+       os_get_page_size(&qdws->cache_unmap_page_size))
+      qdws->cache.prepare_release_func = virgl_batch_unmap_expired;
+
    return &qdws->base;
 
 }

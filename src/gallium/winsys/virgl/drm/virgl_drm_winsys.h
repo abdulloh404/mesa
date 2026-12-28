@@ -106,6 +106,7 @@ struct virgl_drm_winsys
    struct hash_table *bo_handles;
    struct hash_table *bo_names;
    mtx_t bo_handles_mutex;
+   uint64_t cache_unmap_page_size;
 };
 
 struct virgl_drm_fence {
