@@ -308,11 +308,17 @@ struct pipe_mpeg12_macroblock
    /* see Table 7-7 in the spec */
    short PMV[2][2][2];
 
+   /* dual prime: the differential motion vector, see section 7.6.3.6 */
+   short dmvector[2];
+
    /* see figure 6.10-12 in the spec */
    unsigned short coded_block_pattern;
 
    /* see figure 6.10-12 in the spec */
    short *blocks;
+
+   /* quantiser_scale the blocks are multiplied by, see section 7.4.2.2 */
+   unsigned char quantiser_scale;
 
    /* Number of skipped macroblocks after this macroblock */
    unsigned short num_skipped_macroblocks;

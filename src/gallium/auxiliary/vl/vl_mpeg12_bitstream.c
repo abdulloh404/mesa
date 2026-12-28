@@ -669,6 +669,14 @@ motion_vector_frame(struct vl_mpg12_bs *bs, int s, struct pipe_mpeg12_macroblock
       mb->PMV[1][s][0] = wrap(mb->PMV[1][s][0] + delta[0], bs->desc->f_code[s][0]);
       mb->PMV[1][s][1] = wrap(DIV2DOWN(mb->PMV[1][s][1]) + delta[1], bs->desc->f_code[s][1]) * 2;
 
+   } else if (dmv) {
+      /* a dual prime vector is a field vector, kept in frame units */
+      motion_vector(bs, 0, s, dmv, delta, dmvector);
+      mb->PMV[0][s][0] = wrap(mb->PMV[0][s][0] + delta[0], bs->desc->f_code[s][0]);
+      mb->PMV[0][s][1] = wrap(DIV2DOWN(mb->PMV[0][s][1]) + delta[1], bs->desc->f_code[s][1]) * 2;
+      mb->dmvector[0] = dmvector[0];
+      mb->dmvector[1] = dmvector[1];
+
    } else {
       motion_vector(bs, 0, s, dmv, delta, dmvector);
       mb->PMV[0][s][0] = wrap(mb->PMV[0][s][0] + delta[0], bs->desc->f_code[s][0]);
@@ -683,15 +691,24 @@ motion_vector_field(struct vl_mpg12_bs *bs, int s, struct pipe_mpeg12_macroblock
    short dmvector[2], delta[2];
 
    if (mb->macroblock_modes.bits.field_motion_type == PIPE_MPEG12_MO_TYPE_16x8) {
-      mb->motion_vertical_field_select |= vl_vlc_get_uimsbf(&bs->vlc, 1) << s;
-      motion_vector(bs, 0, s, dmv, delta, dmvector);
-
-      mb->motion_vertical_field_select |= vl_vlc_get_uimsbf(&bs->vlc, 1) << (s + 2);
-      motion_vector(bs, 1, s, dmv, delta, dmvector);
+      for (int r = 0; r < 2; ++r) {
+         mb->motion_vertical_field_select |= vl_vlc_get_uimsbf(&bs->vlc, 1) << (s + 2 * r);
+         motion_vector(bs, r, s, dmv, delta, dmvector);
+         mb->PMV[r][s][0] = wrap(mb->PMV[r][s][0] + delta[0], bs->desc->f_code[s][0]);
+         mb->PMV[r][s][1] = wrap(mb->PMV[r][s][1] + delta[1], bs->desc->f_code[s][1]);
+      }
    } else {
       if (!dmv)
          mb->motion_vertical_field_select |= vl_vlc_get_uimsbf(&bs->vlc, 1) << s;
       motion_vector(bs, 0, s, dmv, delta, dmvector);
+      mb->PMV[0][s][0] = wrap(mb->PMV[0][s][0] + delta[0], bs->desc->f_code[s][0]);
+      mb->PMV[0][s][1] = wrap(mb->PMV[0][s][1] + delta[1], bs->desc->f_code[s][1]);
+      mb->PMV[1][s][0] = mb->PMV[0][s][0];
+      mb->PMV[1][s][1] = mb->PMV[0][s][1];
+      if (dmv) {
+         mb->dmvector[0] = dmvector[0];
+         mb->dmvector[1] = dmvector[1];
+      }
    }
 }
 
@@ -948,6 +965,7 @@ decode_slice(struct vl_mpg12_bs *bs, struct pipe_video_buffer *target)
 
       if (mb.macroblock_type & (PIPE_MPEG12_MB_TYPE_INTRA | PIPE_MPEG12_MB_TYPE_PATTERN)) {
          memset(dct_blocks, 0, sizeof(dct_blocks));
+         mb.quantiser_scale = dct_scale;
          decode_dct(bs, &mb, dct_scale);
       } else
          mb.coded_block_pattern = 0;

@@ -34,7 +34,7 @@ struct mpeg12_picparm_vp {
    uint32_t inter_ring_data_size; // 28
    uint16_t unk2c; // 2c
    uint16_t alternate_scan; // 2e
-   uint16_t unk30; // 30 not seen set yet
+   uint16_t second_field; // 30 second field picture of a frame
    uint16_t picture_structure; // 32
    uint16_t pad2[3];
    uint16_t unk3a; // 3a set on I frame?
@@ -181,6 +181,7 @@ nouveau_vp3_handle_references(struct nouveau_vp3_decoder *dec, struct nouveau_vp
 static uint32_t
 nouveau_vp3_fill_picparm_mpeg12_vp(struct nouveau_vp3_decoder *dec,
                                    struct pipe_mpeg12_picture_desc *desc,
+                                   struct nouveau_vp3_video_buffer *target,
                                    struct nouveau_vp3_video_buffer *refs[16],
                                    unsigned *is_ref,
                                    char *map)
@@ -209,7 +210,20 @@ nouveau_vp3_fill_picparm_mpeg12_vp(struct nouveau_vp3_decoder *dec,
 
    pic_vp->alternate_scan = desc->alternate_scan;
    pic_vp->pad2[0] = pic_vp->pad2[1] = pic_vp->pad2[2] = 0;
-   pic_vp->unk30 = desc->picture_structure < 3 && (desc->picture_structure == 2 - desc->top_field_first);
+   /* The two fields of a frame are decoded one after the other into the
+    * same target, so the second one follows a field of the other parity;
+    * top_field_first can't tell, it is 0 in field pictures. The field after
+    * a second one starts a new frame, even when the target is reused right
+    * away.
+    */
+   pic_vp->second_field =
+      desc->picture_structure != PIPE_MPEG12_PICTURE_STRUCTURE_FRAME &&
+      dec->mpeg12_last_target == target &&
+      dec->mpeg12_last_structure != PIPE_MPEG12_PICTURE_STRUCTURE_FRAME &&
+      dec->mpeg12_last_structure != desc->picture_structure;
+   dec->mpeg12_last_target = target;
+   dec->mpeg12_last_structure = pic_vp->second_field ?
+      PIPE_MPEG12_PICTURE_STRUCTURE_FRAME : desc->picture_structure;
    pic_vp->unk3a = (desc->picture_coding_type == 1);
    for (i = 0; i < 4; ++i)
       pic_vp->f_code[i] = desc->f_code[i/2][i%2] + 1; // FU
@@ -235,7 +249,7 @@ nouveau_vp3_fill_picparm_h264_vp(struct nouveau_vp3_decoder *dec,
                                  char *map)
 {
    struct h264_picparm_vp stub_h = {}, *h = &stub_h;
-   unsigned ring, i, j = 0;
+   unsigned ring, i, j = 0, num_refs, slot[16];
    assert(offsetof(struct h264_picparm_vp, u224) == 0x224);
    *is_ref = d->is_reference;
    dec->last_frame_num = d->frame_num;
@@ -278,10 +292,33 @@ nouveau_vp3_fill_picparm_h264_vp(struct nouveau_vp3_decoder *dec,
    memcpy(h->m4x4, d->pps->ScalingList4x4, sizeof(h->m4x4));
    memcpy(h->m8x8, d->pps->ScalingList8x8, sizeof(h->m8x8));
    h->u220 = 0;
-   for (i = 0; i < d->num_ref_frames; ++i) {
-      if (!d->ref[i])
-         break;
+
+   /* The motion vectors VP stores with a picture name the pictures they
+    * point to by fifo_idx. Temporal direct prediction in B slices reads the
+    * vectors of the colocated picture, so these names must still point to
+    * the same pictures: a reference keeps its fifo_idx for as long as it is
+    * one. Applications may reorder the reference list at every picture
+    * (ffmpeg puts the newest reference first), so keep each reference in
+    * the slot it had for the previous picture and put new ones in free
+    * slots.
+    */
+   for (num_refs = 0; num_refs < d->num_ref_frames && d->ref[num_refs]; ++num_refs) {
+      for (j = 0; j < 16 && dec->h264_refs[j] != (void *)d->ref[num_refs]; ++j);
+      slot[num_refs] = j;
+      if (j < 16)
+         refs[j] = dec->h264_refs[j];
+   }
+   for (i = 0; i < num_refs; ++i) {
+      if (slot[i] < 16)
+         continue;
+      for (j = 0; refs[j]; ++j);
+      slot[i] = j;
       refs[j] = (struct nouveau_vp3_video_buffer *)d->ref[i];
+   }
+   memcpy(dec->h264_refs, refs, sizeof(dec->h264_refs));
+
+   for (i = 0; i < num_refs; ++i) {
+      j = slot[i];
       h->refs[j].fifo_idx = j + 1;
       h->refs[j].tmp_idx = refs[j]->valid_ref;
       assert(dec->refs[refs[j]->valid_ref].vidbuf == refs[j]);
@@ -302,7 +339,6 @@ nouveau_vp3_fill_picparm_h264_vp(struct nouveau_vp3_decoder *dec,
          dec->refs[refs[j]->valid_ref].decoded_bottom && d->bottom_is_reference[i] ?
          1 + d->is_long_term[i] : 0;
       h->refs[j].pad = 0;
-      j++;
    }
    for (; i < 16; ++i)
       assert(!d->ref[i]);
@@ -349,14 +385,13 @@ nouveau_vp3_fill_picparm_vc1_vp(struct nouveau_vp3_decoder *dec,
 {
    struct vc1_picparm_vp *vc = (struct vc1_picparm_vp *)map;
    unsigned ring;
-   assert(dec->base.profile != PIPE_VIDEO_PROFILE_VC1_SIMPLE);
    *is_ref = d->picture_type <= 1;
 
    nouveau_vp3_ycbcr_offsets(dec, &vc->ofs[1], &vc->ofs[3], &vc->ofs[4]);
    vc->ofs[5] = vc->ofs[3];
    vc->ofs[0] = vc->ofs[2] = 0;
    vc->width = dec->base.width;
-   vc->height = mb(dec->base.height)<<4;
+   vc->height = dec->base.height;
    vc->unk0c = vc->unk10 = mb(dec->base.width)<<4; // Stride
    vc->pad = vc->pad2 = 0;
    nouveau_vp3_inter_sizes(dec, 1, &ring, &vc->bucket_size, &vc->inter_ring_data_size);
@@ -383,7 +418,7 @@ void nouveau_vp3_vp_caps(struct nouveau_vp3_decoder *dec, union pipe_desc desc,
 
    switch (codec){
    case PIPE_VIDEO_FORMAT_MPEG12:
-      *caps = nouveau_vp3_fill_picparm_mpeg12_vp(dec, desc.mpeg12, refs, is_ref, vp);
+      *caps = nouveau_vp3_fill_picparm_mpeg12_vp(dec, desc.mpeg12, target, refs, is_ref, vp);
       nouveau_vp3_handle_references(dec, refs, dec->fence_seq, target);
       switch (desc.mpeg12->picture_structure) {
       case PIPE_MPEG12_PICTURE_STRUCTURE_FIELD_TOP:
@@ -401,8 +436,6 @@ void nouveau_vp3_vp_caps(struct nouveau_vp3_decoder *dec, union pipe_desc desc,
    case PIPE_VIDEO_FORMAT_VC1: {
       *caps = nouveau_vp3_fill_picparm_vc1_vp(dec, desc.vc1, refs, is_ref, vp);
       nouveau_vp3_handle_references(dec, refs, dec->fence_seq, target);
-      if (desc.vc1->frame_coding_mode == 3)
-         debug_printf("Field-Interlaced possibly incorrectly handled\n");
       dec->refs[target->valid_ref].decoded_top = 1;
       dec->refs[target->valid_ref].decoded_bottom = 1;
       return;

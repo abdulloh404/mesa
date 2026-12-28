@@ -37,13 +37,18 @@ nv98_decoder_decode_bitstream(struct pipe_video_codec *decoder,
 {
    struct nouveau_vp3_decoder *dec = (struct nouveau_vp3_decoder *)decoder;
    struct nouveau_vp3_video_buffer *target = (struct nouveau_vp3_video_buffer *)video_target;
-   uint32_t comm_seq = ++dec->fence_seq;
+   uint32_t comm_seq;
    union pipe_desc desc;
 
    unsigned vp_caps, is_ref;
    ASSERTED unsigned ret; /* used in debug checks */
    struct nouveau_vp3_video_buffer *refs[16] = {};
 
+   dec->skip_picture = nouveau_vp3_vc1_refused(dec, picture);
+   if (dec->skip_picture)
+      return;
+
+   comm_seq = ++dec->fence_seq;
    desc.base = picture;
 
    assert(target->base.buffer_format == PIPE_FORMAT_NV12);
@@ -57,6 +62,16 @@ nv98_decoder_decode_bitstream(struct pipe_video_codec *decoder,
 
    nv98_decoder_vp(dec, desc, target, comm_seq, vp_caps, is_ref, refs);
    nv98_decoder_ppp(dec, desc, target, comm_seq);
+}
+
+static int
+nv98_decoder_end_frame(struct pipe_video_codec *decoder,
+                       struct pipe_video_buffer *target,
+                       struct pipe_picture_desc *picture)
+{
+   struct nouveau_vp3_decoder *dec = (struct nouveau_vp3_decoder *)decoder;
+
+   return dec->skip_picture ? -1 : 0;
 }
 
 static const struct nouveau_mclass
@@ -179,6 +194,7 @@ nv98_create_decoder(struct pipe_context *context,
 
    dec->base.context = context;
    dec->base.decode_bitstream = nv98_decoder_decode_bitstream;
+   dec->base.end_frame = nv98_decoder_end_frame;
 
    for (i = 0; i < NOUVEAU_VP3_VIDEO_QDEPTH && !ret; ++i)
       ret = nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM,
@@ -216,7 +232,10 @@ nv98_create_decoder(struct pipe_context *context,
    }
 
    ret = nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM, 0,
-                           0x4000, NULL, &dec->fw_bo);
+                           u_reduce_video_profile(templ->profile) ==
+                           PIPE_VIDEO_FORMAT_VC1 ?
+                           3 * NOUVEAU_VP3_VC1_FW_STRIDE : 0x4000,
+                           NULL, &dec->fw_bo);
    if (ret)
       goto fail;
 

@@ -221,8 +221,15 @@ nv84_decoder_vp_h264(struct nv84_decoder *dec,
    PUSH_KICK (push);
 }
 
-static inline int16_t inverse_quantize(int16_t val, uint8_t quant, int mpeg1) {
-   int16_t ret = val * quant / 16;
+/* val is QF * quantiser_scale; non-intra blocks add sign(QF) * quantiser_scale
+ * (ISO/IEC 13818-2 7.4.2.3). */
+static inline int16_t inverse_quantize(int16_t val, uint8_t quant, int mpeg1,
+                                       int intra, int scale) {
+   int ret;
+   if (intra)
+      ret = val * quant / 16;
+   else
+      ret = (2 * val + (val > 0 ? scale : val < 0 ? -scale : 0)) * quant / 32;
    if (mpeg1 && ret) {
       if (ret > 0)
          ret = (ret - 1) | 1;
@@ -234,6 +241,39 @@ static inline int16_t inverse_quantize(int16_t val, uint8_t quant, int mpeg1) {
    else if (ret > 2047)
       ret = 2047;
    return ret;
+}
+
+/* The dual prime vector for the field of the other parity (ISO/IEC 13818-2
+ * 7.6.3.6), in field units. */
+static inline int16_t
+dual_prime(int v, int m, int dmv)
+{
+   return ((v * m + (v > 0)) >> 1) + dmv;
+}
+
+/* VP2 takes the dual prime vectors for the other parity in PMV[.][1]: in a
+ * frame picture the top field's in [0][1] and the bottom field's in [1][1],
+ * vertically in frame units like the vector itself; in a field picture the
+ * one in [0][1]. */
+static void
+nv84_dual_prime(const struct pipe_mpeg12_picture_desc *desc,
+                const struct pipe_mpeg12_macroblock *mb, uint16_t pmv[8])
+{
+   int x = mb->PMV[0][0][0], y = mb->PMV[0][0][1];
+
+   if (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FRAME) {
+      int mt = desc->top_field_first ? 1 : 3, mb_ = 4 - mt;
+      y >>= 1;
+      pmv[2] = dual_prime(x, mt, mb->dmvector[0]);
+      pmv[3] = (dual_prime(y, mt, mb->dmvector[1]) - 1) * 2;
+      pmv[6] = dual_prime(x, mb_, mb->dmvector[0]);
+      pmv[7] = (dual_prime(y, mb_, mb->dmvector[1]) + 1) * 2;
+   } else {
+      int e = desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FIELD_TOP ? -1 : 1;
+      pmv[2] = dual_prime(x, 1, mb->dmvector[0]);
+      pmv[3] = dual_prime(y, 1, mb->dmvector[1]) + e;
+      pmv[6] = pmv[7] = 0;
+   }
 }
 
 struct mpeg12_mb_info {
@@ -270,10 +310,25 @@ nv84_decoder_vp_mpeg12_mb(struct nv84_decoder *dec,
    if (macrob->macroblock_modes.bits.dct_type)
       info.unk4 |= 0x20;
    info.unk5 = (macrob->motion_vertical_field_select << 4) |
-      (macrob->macroblock_modes.value & 0xf);
+      (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FRAME ?
+       macrob->macroblock_modes.bits.frame_motion_type :
+       macrob->macroblock_modes.bits.field_motion_type);
    info.coded_block_pattern = macrob->coded_block_pattern;
+   /* a P macroblock without motion vectors predicts from the same place in
+    * the reference field of the same parity or frame (ISO/IEC 13818-2 7.6.3.5) */
+   if (!intra && !motion &&
+       desc->picture_coding_type == PIPE_MPEG12_PICTURE_CODING_TYPE_P) {
+      info.unk4 |= PIPE_MPEG12_MB_TYPE_MOTION_FORWARD;
+      if (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FRAME)
+         info.unk5 = PIPE_MPEG12_MO_TYPE_FRAME;
+      else
+         info.unk5 = PIPE_MPEG12_MO_TYPE_FIELD |
+            (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FIELD_BOTTOM ? 0x10 : 0);
+   }
    if (motion) {
       memcpy(info.PMV, macrob->PMV, sizeof(info.PMV));
+      if ((info.unk5 & 3) == PIPE_MPEG12_MO_TYPE_DUAL_PRIME)
+         nv84_dual_prime(desc, macrob, info.PMV);
    }
    blocks = macrob->blocks;
    for (mask = 0x20, block_index = 0; mask > 0; mask >>= 1, block_index++) {
@@ -340,7 +395,7 @@ nv84_decoder_vp_mpeg12_mb(struct nv84_decoder *dec,
             i += (shift - 1) / 2;
             bmask0 >>= shift - 1;
             *dec->mpeg12_data++ = dec->zscan[i] * 2;
-            tmp = inverse_quantize(blocks[i], quant_matrix[i], mpeg1);
+            tmp = inverse_quantize(blocks[i], quant_matrix[i], mpeg1, intra, macrob->quantiser_scale);
             *dec->mpeg12_data++ = tmp;
             sum += tmp;
             count++;
@@ -352,7 +407,7 @@ nv84_decoder_vp_mpeg12_mb(struct nv84_decoder *dec,
             i += (shift - 1) / 2;
             bmask1 >>= shift - 1;
             *dec->mpeg12_data++ = dec->zscan[i] * 2;
-            tmp = inverse_quantize(blocks[i], quant_matrix[i], mpeg1);
+            tmp = inverse_quantize(blocks[i], quant_matrix[i], mpeg1, intra, macrob->quantiser_scale);
             *dec->mpeg12_data++ = tmp;
             sum += tmp;
             count++;
@@ -399,7 +454,7 @@ nv84_decoder_vp_mpeg12_mb(struct nv84_decoder *dec,
             while (likely(i < 64 && !(tmp = blocks[i]))) i++;
             if (i >= 64) break;
             *dec->mpeg12_data++ = dec->zscan[i] * 2;
-            tmp = inverse_quantize(tmp, quant_matrix[i], mpeg1);
+            tmp = inverse_quantize(tmp, quant_matrix[i], mpeg1, intra, macrob->quantiser_scale);
             *dec->mpeg12_data++ = tmp;
             sum += tmp;
             count++;
@@ -452,6 +507,28 @@ nv84_decoder_vp_mpeg12_mb(struct nv84_decoder *dec,
       info.coded_block_pattern = 0;
       info.skipped = macrob->num_skipped_macroblocks - 1;
       memset(info.block_counts, 0, sizeof(info.block_counts));
+      /* skipped macroblocks in a P picture predict from the same place in
+       * the reference field or frame (ISO/IEC 13818-2 7.6.6) */
+      if (desc->picture_coding_type == PIPE_MPEG12_PICTURE_CODING_TYPE_P) {
+         info.unk4 = PIPE_MPEG12_MB_TYPE_MOTION_FORWARD;
+         if (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FRAME)
+            info.unk5 = PIPE_MPEG12_MO_TYPE_FRAME;
+         else
+            info.unk5 = PIPE_MPEG12_MO_TYPE_FIELD |
+               (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FIELD_BOTTOM ? 0x10 : 0);
+         memset(info.PMV, 0, sizeof(info.PMV));
+      } else {
+         /* in a B picture they keep the direction and vectors of the
+          * macroblock before, with frame prediction in a frame picture and
+          * prediction from the field of the same parity in a field picture */
+         info.unk4 &= PIPE_MPEG12_MB_TYPE_MOTION_FORWARD |
+                      PIPE_MPEG12_MB_TYPE_MOTION_BACKWARD;
+         if (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FRAME)
+            info.unk5 = PIPE_MPEG12_MO_TYPE_FRAME;
+         else
+            info.unk5 = PIPE_MPEG12_MO_TYPE_FIELD |
+               (desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FIELD_BOTTOM ? 0x30 : 0);
+      }
       memcpy(dec->mpeg12_mb_info, &info, sizeof(info));
       dec->mpeg12_mb_info += sizeof(info);
    }
@@ -491,6 +568,7 @@ nv84_decoder_vp_mpeg12(struct nv84_decoder *dec,
       { dec->mpeg12_bo, NOUVEAU_BO_RDWR | NOUVEAU_BO_GART },
    };
    int i, num_refs = ARRAY_SIZE(bo_refs);
+   bool second_field;
    struct mpeg12_header header = {0};
    struct nv50_miptree *y = nv50_miptree(dest->resources[0]);
    struct nv50_miptree *uv = nv50_miptree(dest->resources[1]);
@@ -508,15 +586,27 @@ nv84_decoder_vp_mpeg12(struct nv84_decoder *dec,
    header.luma_bottom_size = y->layer_stride;
    header.chroma_top_size = uv->layer_stride;
    header.mbs = mb(dec->base.width) * mb(dec->base.height);
+   if (desc->picture_structure != PIPE_MPEG12_PICTURE_STRUCTURE_FRAME)
+      header.mbs /= 2;
    header.mb_info_size = dec->mpeg12_mb_info - dec->mpeg12_bo->map - 0x100;
    header.mb_width_minus1 = mb(dec->base.width) - 1;
    header.mb_height_minus1 = mb(dec->base.height) - 1;
    header.width = align(dec->base.width, 16);
    header.height = align(dec->base.height, 16);
-   header.progressive = desc->frame_pred_frame_dct;
+   header.progressive = desc->frame_pred_frame_dct &&
+      desc->picture_structure == PIPE_MPEG12_PICTURE_STRUCTURE_FRAME;
    header.frames = 1 + (desc->ref[0] != NULL) + (desc->ref[1] != NULL);
    header.picture_structure = desc->picture_structure;
-   header.unk28 = 0x50100;
+   /* The two fields of a frame are decoded one after the other into the same
+    * target, so the second one follows the first field of the other parity. */
+   second_field = desc->picture_structure != PIPE_MPEG12_PICTURE_STRUCTURE_FRAME &&
+      dec->mpeg12_last_target == dest &&
+      dec->mpeg12_last_structure != PIPE_MPEG12_PICTURE_STRUCTURE_FRAME &&
+      dec->mpeg12_last_structure != desc->picture_structure;
+   dec->mpeg12_last_target = dest;
+   dec->mpeg12_last_structure = second_field ? PIPE_MPEG12_PICTURE_STRUCTURE_FRAME :
+      desc->picture_structure;
+   header.unk28 = 0x50100 | second_field;
 
    memcpy(dec->mpeg12_bo->map, &header, sizeof(header));
 

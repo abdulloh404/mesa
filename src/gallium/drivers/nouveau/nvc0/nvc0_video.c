@@ -76,6 +76,9 @@ nvc0_decoder_end_frame(struct pipe_video_codec *decoder,
    ASSERTED unsigned ret; /* used in debug checks */
    struct nouveau_vp3_video_buffer *refs[16] = {};
 
+   if (nouveau_vp3_vc1_refused(dec, picture))
+      return -1;
+
    desc.base = picture;
 
    ret = nvc0_decoder_bsp_end(dec, desc, target, comm_seq, &vp_caps, &is_ref, refs);
@@ -240,7 +243,10 @@ nvc0_create_decoder(struct pipe_context *context,
 
    if (screen->device->chipset < 0xd0) {
       ret = nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM, 0,
-                           0x4000, &cfg, &dec->fw_bo);
+                           u_reduce_video_profile(templ->profile) ==
+                           PIPE_VIDEO_FORMAT_VC1 ?
+                           3 * NOUVEAU_VP3_VC1_FW_STRIDE : 0x4000,
+                           &cfg, &dec->fw_bo);
       if (ret)
          goto fail;
 
