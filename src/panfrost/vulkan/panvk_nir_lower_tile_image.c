@@ -17,6 +17,7 @@ struct lower_tile_image_ctx {
    uint32_t color_read;
    bool z_read;
    bool s_read;
+   unsigned gpu_arch;
 };
 
 static bool
@@ -78,8 +79,8 @@ lower_tile_image_load(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 
    nir_def *res = nir_load_tile_pan(
       b, intr->def.num_components, intr->def.bit_size, pos,
-      pan_nir_tile_default_coverage(b), conversion, .dest_type = dest_type,
-      .access = access, .io_semantics = tile_sem);
+      pan_nir_tile_default_coverage(b, ctx->gpu_arch), conversion,
+      .dest_type = dest_type, .access = access, .io_semantics = tile_sem);
 
    /* A stencil load leaves garbage in the upper 24 bits. */
    if (location == FRAG_RESULT_STENCIL)
@@ -92,9 +93,13 @@ lower_tile_image_load(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 
 bool
 panvk_nir_lower_tile_image(nir_shader *nir, uint32_t *color_read_out,
-                           bool *z_read_out, bool *s_read_out)
+                           bool *z_read_out, bool *s_read_out,
+                           unsigned gpu_arch)
 {
-   struct lower_tile_image_ctx ctx = { 0 };
+   struct lower_tile_image_ctx ctx = {.color_read = 0,
+                                      .z_read = false,
+                                      .s_read = false,
+                                      .gpu_arch = gpu_arch};
    assert(color_read_out && z_read_out && s_read_out);
 
    bool progress = nir_shader_intrinsics_pass(nir, lower_tile_image_load,

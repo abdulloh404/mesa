@@ -7,6 +7,7 @@ use crate::encode_v9::*;
 use crate::ir::*;
 use crate::isa::ExecUnit;
 use crate::ops::SamplePosition;
+use crate::swizzle::AsmSwizzleWiden;
 use kraid_bindings::*;
 use mesa_util::bitset::ConstBitSet;
 
@@ -92,6 +93,8 @@ pub trait Model {
 
     fn op_is_message(&self, op: &Op) -> bool;
 
+    fn op_src_force_align(&self, op: &Op, src: &Src) -> Option<ForcedAlign>;
+
     fn op_src_is_staging_reg(&self, op: &Op, src: &Src) -> bool;
 
     fn op_src_is_64bit(&self, op: &Op, src: &Src) -> bool;
@@ -136,6 +139,8 @@ pub trait Model {
     fn max_threads(&self, registers_used: u8) -> u8;
 
     fn max_reg_count(&self) -> u8;
+
+    fn reg_granularity(&self) -> u8;
 }
 
 fn ptr_eq<T>(a: &T, b: &T) -> bool {
@@ -157,7 +162,7 @@ impl ValhallModel {
         use crate::isa::{SmallConstantTable, v9};
         let sc_table = SmallConstantTable(v9::SmallConstantT::collect(arch));
         let fau = FAUModel {
-            user_fau_page_words: 64,
+            user_fau_page_words: if arch >= 15 { 128 } else { 64 },
             small_constants: sc_table,
             special_fn: Box::new(move |special| {
                 ValhallModel::special_fau(special, arch)
@@ -261,6 +266,14 @@ impl Model for ValhallModel {
         }
     }
 
+    fn op_src_force_align(&self, op: &Op, src: &Src) -> Option<ForcedAlign> {
+        if let Some(vop) = op.as_virtual() {
+            vop.src_force_align(src)
+        } else {
+            v9_op_src_force_align(op, src)
+        }
+    }
+
     fn op_src_is_staging_reg(&self, op: &Op, src: &Src) -> bool {
         if let Some(vop) = op.as_virtual() {
             vop.src_is_staging_reg(src)
@@ -309,6 +322,16 @@ impl Model for ValhallModel {
         src: &Src,
         swizzle: Swizzle,
     ) -> bool {
+        if let Some(align) = self.op_src_force_align(op, src) {
+            let src_type = op.src_type(src);
+            let Some(swizzle) =
+                AsmSwizzleWiden::from_swizzle(src_type, swizzle)
+            else {
+                return false;
+            };
+            return align.supported_swizzles().contains(swizzle);
+        }
+
         if let Some(vop) = op.as_virtual() {
             vop.src_supports_swizzle(src, swizzle)
         } else {
@@ -321,6 +344,10 @@ impl Model for ValhallModel {
         op: &Op,
         src: &Src,
     ) -> AsmSwizzleWidenSet {
+        if let Some(align) = self.op_src_force_align(op, src) {
+            return align.supported_swizzles();
+        }
+
         if let Some(vop) = op.as_virtual() {
             vop.src_supported_swizzles(src, op.src_type(src))
         } else {
@@ -348,7 +375,7 @@ impl Model for ValhallModel {
         if let Some(vop) = op.as_virtual() {
             vop.dst_supported_lanes()
         } else {
-            v9_op_dst_supported_lanes(op, self.arch)
+            v9_op_dst_supported_lanes(op, self)
         }
     }
 
@@ -372,6 +399,7 @@ impl Model for ValhallModel {
                 }
             };
         }
+
         match op {
             Op::ATest(op) if ptr::eq(&op.coverage, src) => coverage,
             Op::ZSEmit(op) if ptr::eq(&op.coverage, src) => coverage,
@@ -425,45 +453,78 @@ impl Model for ValhallModel {
     fn preload_reg(&self, preload: PreloadReg) -> Option<RegRef> {
         use PreloadReg::*;
 
-        let idx = match preload {
-            LocalId01 => 55,
-            LocalId2 => 56,
-            WorkgroupId0 => 57,
-            WorkgroupId1 => 58,
-            WorkgroupId2 => 59,
-            GlobalId0 => 60,
-            GlobalId1 => 61,
-            GlobalId2 => 62,
-            InternalId => 59,
-            VertexId => 60,
-            InstanceId => 61,
-            DrawId => 62,
-            ViewId => 63,
-            PrimitiveId => 57,
-            PrimitiveFlags => 58,
-            PositionXY => 59,
-            CumulativeCoverage => 60,
-            RasterizerCoverage => 61,
-            SampleCentroidId => 61,
-            FrameArg => 62,
-            BlendInputSrc0 => 0,
-            BlendInputSrc1 => 4,
-            BlendReturnAddr => 48,
+        let idx = if self.arch >= 15 {
+            match preload {
+                LocalId01 => 4,
+                LocalId2 => 3,
+                WorkgroupId0 => 5,
+                WorkgroupId1 => 6,
+                WorkgroupId2 => 7,
+                GlobalId0 => 0,
+                GlobalId1 => 1,
+                GlobalId2 => 2,
+                InternalId => 2,
+                VertexId => 0,
+                InstanceId => 1,
+                DrawId => 3,
+                ViewId => 4,
+                PrimitiveId => 6,
+                PrimitiveFlags => 3,
+                PositionXY => 2,
+                CumulativeCoverage => 0,
+                RasterizerCoverage => 1,
+                SampleCentroidId => 0,
+                FrameArg => 4,
+                BlendInputSrc0 => 2,
+                BlendInputSrc1 => 6,
+                BlendReturnAddr => 10,
+            }
+        } else {
+            match preload {
+                LocalId01 => 55,
+                LocalId2 => 56,
+                WorkgroupId0 => 57,
+                WorkgroupId1 => 58,
+                WorkgroupId2 => 59,
+                GlobalId0 => 60,
+                GlobalId1 => 61,
+                GlobalId2 => 62,
+                InternalId => 59,
+                VertexId => 60,
+                InstanceId => 61,
+                DrawId => 62,
+                ViewId => 63,
+                PrimitiveId => 57,
+                PrimitiveFlags => 58,
+                PositionXY => 59,
+                CumulativeCoverage => 60,
+                RasterizerCoverage => 61,
+                SampleCentroidId => 61,
+                FrameArg => 62,
+                BlendInputSrc0 => 0,
+                BlendInputSrc1 => 4,
+                BlendReturnAddr => 48,
+            }
         };
 
         Some(RegRef {
             idx: idx,
-            range: RegRange::Regs(preload.reg_size()),
+            range: preload.reg_range(),
         })
     }
 
     fn max_threads(&self, registers_used: u8) -> u8 {
-        64 / registers_used.max(32)
+        self.max_reg_count() / registers_used.max(self.reg_granularity())
     }
 
     fn max_reg_count(&self) -> u8 {
         debug_assert!(self.arch() >= 9, "Unknown GPU generation");
         if self.arch() >= 15 { 128 } else { 64 }
+    }
+
+    fn reg_granularity(&self) -> u8 {
+        debug_assert!(self.arch() >= 9, "Unknown GPU generation");
+        if self.arch() >= 15 { 16 } else { 32 }
     }
 }
 
@@ -471,7 +532,7 @@ pub fn model_for_arch(
     arch: u8,
     pan_model: *const PanModel,
 ) -> Result<Box<dyn Model + Sync + Send>, &'static str> {
-    if arch >= 15 {
+    if arch >= 16 {
         Err("Kraid does not yet support this GPU")
     } else if arch >= 9 {
         Ok(Box::new(ValhallModel::new(arch, pan_model)))

@@ -211,6 +211,28 @@ impl std::ops::BitOrAssign<ArchSet> for ArchSet {
     }
 }
 
+struct EnumRewriteRule {
+    arch: Range<u8>,
+    instr: &'static [&'static str],
+    orig_enum: &'static str,
+    new_enum: &'static str,
+}
+
+const ENUM_REWRITE_RULES: &[EnumRewriteRule] = &[
+    EnumRewriteRule {
+        arch: 15..16,
+        instr: &["LD_PKA", "LOAD"],
+        orig_enum: "lane8_m",
+        new_enum: "dst_lane8_m",
+    },
+    EnumRewriteRule {
+        arch: 15..16,
+        instr: &["LD_PKA", "LOAD"],
+        orig_enum: "lane16_m",
+        new_enum: "dst_lane16_m",
+    },
+];
+
 pub struct ISA {
     pub arch: Range<u8>,
     pub enums: EnumSet,
@@ -218,17 +240,20 @@ pub struct ISA {
 }
 
 impl ISA {
-    fn from_xml(xml: XmlElement, arch: Range<u8>) -> Result<ISA> {
-        assert_eq!(xml.name.local_name, "mali-isa");
-
+    fn from_xml(xmls: Vec<XmlElement>, arch: Range<u8>) -> Result<ISA> {
         // Process enums first since we need those for everything else
         let mut enums = EnumSet::new();
         let mut children = Vec::new();
-        for child in xml.children.into_iter() {
-            if child.name.local_name == "enum" {
-                enums.add_xml_enum(child, arch.clone())?;
-            } else {
-                children.push(child);
+
+        for xml in xmls {
+            assert_eq!(xml.name.local_name, "mali-isa");
+
+            for child in xml.children.into_iter() {
+                if child.name.local_name == "enum" {
+                    enums.add_xml_enum(child, arch.clone())?;
+                } else {
+                    children.push(child);
+                }
             }
         }
 
@@ -252,7 +277,13 @@ impl ISA {
         })
     }
 
-    pub fn from_xml_file(file: std::fs::File, arch: Range<u8>) -> Result<ISA> {
-        ISA::from_xml(xml::XmlElement::from_xml_file(file)?, arch)
+    pub fn from_xml_paths(paths: &[String], arch: Range<u8>) -> Result<ISA> {
+        let mut xmls = Vec::new();
+        for path in paths {
+            let file = std::fs::File::open(path)?;
+            let xml = xml::XmlElement::from_xml_file(file)?;
+            xmls.push(xml);
+        }
+        ISA::from_xml(xmls, arch)
     }
 }

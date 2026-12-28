@@ -2012,7 +2012,7 @@ bi_emit_intrinsic(bi_builder *b, nir_intrinsic_instr *instr)
          b, dst, bi_half(bi_preload(b, BI_PRELOAD_RASTERIZER_COVERAGE), false));
       break;
 
-   case nir_intrinsic_load_sample_mask:
+   case nir_intrinsic_load_sample_mask_pan:
       bi_mov_i32_to(b, dst, bi_coverage(b));
       break;
 

@@ -1987,22 +1987,23 @@ load("clear_value_pan", [], [IO_SEMANTICS, DEST_TYPE],
 system_value("frame_arg_pan", 1, bit_sizes=[64])
 
 # Cumulative coverage mask, the start of the atest/zt/blend chain
-system_value("cumulative_coverage_pan", 1, bit_sizes=[32])
+system_value("cumulative_coverage_pan", 1, bit_sizes=[16, 32])
 system_value("blend_descriptor_pan", 1, bit_sizes=[64], indices=[BASE])
 # Bundle of system values that v9+ architectures always package together
 # in a preloaded register:
 # 0 ..16: undefined
 # 16..24: Sample ID
 # 24..32: Centroid sample ID
-system_value("sample_centroid_pan", 1, bit_sizes=[32])
+system_value("sample_centroid_pan", 1, bit_sizes=[16, 32])
+system_value("sample_mask_pan", 1, bit_sizes=[16, 32])
 
 load("blend_input_pan", [], [IO_SEMANTICS, DEST_TYPE],
      [CAN_ELIMINATE, CAN_REORDER])
 # src[] = { coverage, alpha }
-intrinsic("atest_pan", [1, 1], dest_comp=1, bit_sizes=[32])
+intrinsic("atest_pan", [1, 1], dest_comp=1, bit_sizes=[16, 32])
 # src[] = { coverage, depth, stencil }
 intrinsic("zs_emit_pan", [1, 1, 1], dest_comp=1,
-          indices=[FLAGS], bit_sizes=[32])
+          indices=[FLAGS], bit_sizes=[16, 32])
 # src[] = { coverage, desc, color }
 intrinsic("blend_pan", [1, 1, 4], indices=[IO_SEMANTICS, SRC_TYPE])
 # src[] = { coverage, desc, color1, color2 }

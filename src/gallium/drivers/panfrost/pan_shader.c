@@ -82,9 +82,14 @@ lower_sample_mask_writes(nir_builder *b, nir_intrinsic_instr *intrin,
    if (nir_intrinsic_io_semantics(intrin).location != FRAG_RESULT_SAMPLE_MASK)
       return false;
 
+   unsigned *arch = data;
+   unsigned sample_mask_bit_size = pan_blend_chain_bit_size(
+      *arch, b->shader->info.stage, b->shader->info.internal);
+
    b->cursor = nir_before_instr(&intrin->instr);
 
-   nir_def *orig = nir_load_sample_mask(b);
+   nir_def *orig =
+      nir_u2u32(b, nir_load_sample_mask_pan(b, sample_mask_bit_size));
    nir_def *new =
       nir_bcsel_pan(b, nir_load_multisampled_pan(b), intrin->src[0].ssa, orig);
    nir_src_rewrite(&intrin->src[0], new);
@@ -590,8 +595,8 @@ panfrost_create_shader_state(struct pipe_context *pctx,
       so->noperspective_varyings =
          pan_nir_collect_noperspective_varyings_fs(nir);
 
-      NIR_PASS(_, nir, nir_shader_intrinsics_pass,
-               lower_sample_mask_writes, nir_metadata_control_flow, NULL);
+      NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_sample_mask_writes,
+               nir_metadata_control_flow, &dev->arch);
 
       if (nir->info.fs.accesses_pixel_local_storage)
          NIR_PASS(_, nir, panfrost_nir_lower_pls, pan_screen(pctx->screen));

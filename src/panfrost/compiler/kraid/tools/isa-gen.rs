@@ -6,12 +6,11 @@ extern crate kraid_proc;
 use std::env;
 
 fn main() {
-    let args: Vec<String> = env::args().collect();
-    let xml_file = &args[1];
+    let args: Vec<_> = env::args().skip(1).collect();
 
-    let ts = kraid_proc::isa::encoder::gen_encoder(xml_file, 9..15).unwrap();
+    let ts = kraid_proc::isa::encoder::gen_encoder(&args, 9..16).unwrap();
     println!("{ts}");
 
-    let ts = kraid_proc::isa::decoder::gen_decoder(xml_file, 9..15).unwrap();
+    let ts = kraid_proc::isa::decoder::gen_decoder(&args, 9..16).unwrap();
     println!("{ts}");
 }

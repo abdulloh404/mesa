@@ -44,7 +44,6 @@ impl HiddenRegister {
 
         match update_mode {
             VaryingUpdateMode::Store => {
-                assert!(src.swizzle.is_none());
                 assert!(src.src_mod.is_none());
                 Some(HiddenRegister::Known(sample_pos, src.src_ref.clone()))
             }

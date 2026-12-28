@@ -238,8 +238,6 @@ impl<'a> ShaderFromNir<'a> {
 
     fn preload(&mut self, b: &mut impl SSABuilder, reg: PreloadReg) -> SSARef {
         let reg_ref = self.model.preload_reg(reg).expect("Unsupported preload");
-        // Must be register-aligned
-        assert!(reg_ref.bytes() % 4 == 0);
 
         let bits = u16::from(reg_ref.bytes()) * 8;
         let (pre, ssa) = self
@@ -2486,9 +2484,6 @@ impl<'a> ShaderFromNir<'a> {
             | nir_intrinsic_load_instance_id
             | nir_intrinsic_load_draw_id
             | nir_intrinsic_load_idvs_output_buf_index_pan
-            | nir_intrinsic_load_sample_centroid_pan
-            | nir_intrinsic_load_cumulative_coverage_pan
-            | nir_intrinsic_load_sample_mask
             | nir_intrinsic_load_primitive_id => {
                 assert_eq!(intrin.def.bit_size, 32);
                 assert_eq!(intrin.def.num_components, 1);
@@ -2501,14 +2496,25 @@ impl<'a> ShaderFromNir<'a> {
                     nir_intrinsic_load_idvs_output_buf_index_pan => {
                         PreloadReg::InternalId
                     }
+                    nir_intrinsic_load_primitive_id => PreloadReg::PrimitiveId,
+                    _ => unreachable!(),
+                };
+                let ssa = self.preload(b, reg);
+                self.set_ssa(&intrin.def, ssa.to_vec());
+            }
+            nir_intrinsic_load_sample_centroid_pan
+            | nir_intrinsic_load_cumulative_coverage_pan
+            | nir_intrinsic_load_sample_mask_pan => {
+                assert_eq!(intrin.def.bit_size, 16);
+                assert_eq!(intrin.def.num_components, 1);
+                let reg = match intrin.intrinsic {
                     nir_intrinsic_load_sample_centroid_pan => {
                         PreloadReg::SampleCentroidId
                     }
                     nir_intrinsic_load_cumulative_coverage_pan
-                    | nir_intrinsic_load_sample_mask => {
+                    | nir_intrinsic_load_sample_mask_pan => {
                         PreloadReg::CumulativeCoverage
                     }
-                    nir_intrinsic_load_primitive_id => PreloadReg::PrimitiveId,
                     _ => unreachable!(),
                 };
                 let ssa = self.preload(b, reg);
@@ -2529,18 +2535,24 @@ impl<'a> ShaderFromNir<'a> {
                 // (despite being architecturally defined as zero), so use a
                 // 5-bit mask instead of 8-bits
                 let raw_reg = self.preload(b, PreloadReg::SampleCentroidId);
-
-                let dst = self.alloc_ssa(b, &intrin.def).into();
+                let tmp = b.alloc_ssa(16);
                 b.push_op(OpShiftLop {
-                    dst,
-                    dst_type: DataType::U32,
-                    shift_op: ShiftOp::RShift,
+                    dst: tmp.into(),
+                    dst_type: DataType::V2U16,
+                    shift_op: ShiftOp::None,
                     logic_op: LogicOp::And,
                     not_result: false,
                     src0: raw_reg.into(),
-                    shift: 16_u8.into(),
-                    src2: 0x1f_u32.into(),
+                    shift: 0u8.into(),
+                    src2: 0x1f_u16.into(),
                 });
+
+                let dst = self.alloc_ssa(b, &intrin.def).into();
+                b.copy_i32_to(
+                    dst,
+                    // Doesn't really matter which half of the v2u16 we widen.
+                    Src::from(tmp).swizzle(Swizzle::widen_u16(0)),
+                );
             }
             nir_intrinsic_load_sample_positions_pan => {
                 assert_eq!(intrin.def.bit_size, 64);
@@ -2753,6 +2765,8 @@ impl<'a> ShaderFromNir<'a> {
                 });
             }
             nir_intrinsic_atest_pan => {
+                assert_eq!(intrin.def.bit_size, 16);
+                assert_eq!(intrin.def.num_components, 1);
                 let dst = self.alloc_ssa(b, &intrin.def).into();
                 let datum =
                     self.special_fau(SpecialFAU::ATestDatum).word(0).into();
@@ -2764,8 +2778,9 @@ impl<'a> ShaderFromNir<'a> {
                 });
             }
             nir_intrinsic_zs_emit_pan => {
+                assert_eq!(intrin.def.bit_size, 16);
+                assert_eq!(intrin.def.num_components, 1);
                 self.info.has_zs_emit = true;
-
                 let coverage = self.get_src(&srcs[0]);
                 let flags = intrin.flags();
                 let use_depth = (flags & (1 << FRAG_RESULT_DEPTH)) != 0;
@@ -3093,12 +3108,16 @@ impl<'a> ShaderFromNir<'a> {
 
                 // Split preloads into multiple registers, we don't have any vec
                 // shrink pass and they might pollute liveness
-                assert!(reg.bytes() % 4 == 0);
-                let regs = reg.bytes() / 4;
+                assert!(reg.bytes() == 2 || reg.bytes() % 4 == 0);
+                let regs = if reg.bytes() < 4 { 1 } else { reg.bytes() / 4 };
                 (0..regs).map(move |i| {
                     Instr::from(OpRegIn {
                         dst: ssa[i as usize].into(),
-                        dst_type: DataType::I32,
+                        dst_type: if reg.bytes() < 4 {
+                            DataType::I16
+                        } else {
+                            DataType::I32
+                        },
                         reg: reg.word(i),
                         preload: Some(PreloadInfo {
                             set: preloads,
