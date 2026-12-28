@@ -4,6 +4,7 @@ import argparse
 import sys
 
 a = 'a'
+b = 'b'
 
 has_unpack_sat = 'c && v3d_device_has_unpack_sat(c->devinfo)'
 has_unpack_max0 = 'c && v3d_device_has_unpack_max0(c->devinfo)'
@@ -27,6 +28,8 @@ lower_alu = [
     (('fmin', ('fmax', 'a@32', -1.0), 1.0), ('fsat_signed', a), has_unpack_sat),
     (('fmax', ('fmin', 'a@32', 1.0), -1.0), ('fsat_signed', a), has_unpack_sat),
     (('fmax', 'a@32', 0.0), ('fclamp_pos', a), has_unpack_max0),
+
+    (('urol@32', a, b), ('uror', a, ('ineg', b))),
 ]
 
 def main():

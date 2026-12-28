@@ -1442,6 +1442,36 @@ sign_extend(struct v3d_compile *c,
         return value;
 }
 
+/**
+ * We have small immediate encodings available for integers in the range
+ * -16..15. Some operations only care about the low 5 bits of the amount
+ * (0..31), but N and N-32 produce the same low 5-bit, so we can always
+ * produce an argument in the small immediate range.
+ *
+ * This holds for any NIR bit size, since the hardware operates on the
+ * 32-bit register and reads the low 5 bits of the amount either way.
+ */
+static struct qreg
+ntq_shift_amount(struct v3d_compile *c,
+                 nir_alu_instr *instr,
+                 struct qreg amount)
+{
+        if (nir_src_is_const(instr->src[1].src)) {
+                uint32_t orig = nir_alu_src_as_uint(instr->src[1]);
+                uint32_t n = orig & 31;
+                if (n >= 16)
+                        n -= 32;
+
+                /* Keep the original source if it is already in range, so
+                 * it is still shared with other users of the same constant.
+                 */
+                if (n != orig)
+                        return vir_uniform_ui(c, n);
+        }
+
+        return amount;
+}
+
 static void
 ntq_emit_alu(struct v3d_compile *c, nir_alu_instr *instr)
 {
@@ -1781,6 +1811,10 @@ ntq_emit_alu(struct v3d_compile *c, nir_alu_instr *instr)
 
         case nir_op_uclz:
                 result = vir_CLZ(c, src[0]);
+                break;
+
+        case nir_op_uror:
+                result = vir_ROR(c, src[0], ntq_shift_amount(c, instr, src[1]));
                 break;
 
         case nir_op_imul:
