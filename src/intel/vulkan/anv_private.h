@@ -2210,6 +2210,7 @@ struct anv_gfx_dynamic_state {
 
    /* 3DSTATE_RASTER */
    struct {
+      uint8_t  ForcedSampleCount;
       float    GlobalDepthOffsetConstant;
       float    GlobalDepthOffsetScale;
       float    GlobalDepthOffsetClamp;
