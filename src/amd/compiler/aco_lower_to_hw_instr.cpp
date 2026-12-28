@@ -188,6 +188,12 @@ copy_constant_sgpr(Builder& bld, Definition dst, uint64_t constant)
       return;
    }
 
+   /* gfx13 can materialize the full value with a single 64-bit literal. */
+   if (bld.program->gfx_level >= GFX13) {
+      bld.sop1(aco_opcode::s_mov_b64, dst, Operand::literal64(constant));
+      return;
+   }
+
    copy_constant_sgpr(bld, Definition(dst.physReg(), s1), (uint32_t)constant);
    copy_constant_sgpr(bld, Definition(dst.physReg().advance(4), s1), constant >> 32);
 }

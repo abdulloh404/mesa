@@ -422,6 +422,7 @@ optimize_constants(opt_ctx& ctx, alu_opt_info& info)
    uint32_t literal = 0;
    unsigned litbits_used = 0;
    bool force_f2f32 = false;
+   bool has_lit64 = false;
    for (unsigned i = 0; i < info.operands.size(); i++) {
       auto& op_info = info.operands[i];
       assert(!op_info.op.isUndefined());
@@ -438,6 +439,16 @@ optimize_constants(opt_ctx& ctx, alu_opt_info& info)
       if (type.bytes() > 4) {
          if (!op_info.op.isLiteral())
             continue;
+
+         /* A 64-bit literal takes up the whole literal slot, so it can't share
+          * it with another literal. Leave it unchanged.
+          */
+         if (op_info.op.isLiteral64()) {
+            if (litbits_used || has_lit64)
+               return false;
+            has_lit64 = true;
+            continue;
+         }
 
          int64_t constant = op_info.op.constantValue64();
          if (type.base_type == aco_base_type_float)
@@ -579,6 +590,10 @@ optimize_constants(opt_ctx& ctx, alu_opt_info& info)
          litbits_used += comp_bits;
       }
    }
+
+   /* A 64-bit literal must be the only literal in the instruction. */
+   if (has_lit64 && litbits_used)
+      return false;
 
    for (auto& op_info : info.operands) {
       if (!op_info.op.isUndefined())
@@ -1203,6 +1218,21 @@ alu_opt_info_is_valid(opt_ctx& ctx, alu_opt_info& info)
       if ((info.opcode == aco_opcode::s_fmac_f16 || info.opcode == aco_opcode::s_fmac_f32) &&
           !info.operands[2].op.isTemp())
          return false;
+   }
+
+   /* VOP3 and VOP3P can't encode a 64-bit literal.
+    *
+    * VOPC can, but only in its 32-bit encoding, and RA switches a compare to
+    * VOP3 if its result isn't allocated to VCC. That isn't known yet, so don't
+    * fold here. The post-RA optimizer folds the literal into compares that kept
+    * the VOPC encoding.
+    */
+   if (format_is(info.format, Format::VOP3) || format_is(info.format, Format::VOP3P) ||
+       format_is(info.format, Format::VOPC)) {
+      for (const alu_opt_op& op : info.operands) {
+         if (op.op.isLiteral64())
+            return false;
+      }
    }
 
    return true;
@@ -2005,7 +2035,7 @@ Operand
 get_constant_op(opt_ctx& ctx, ssa_info info, uint32_t bits)
 {
    if (bits == 64)
-      return Operand::c32_or_c64(info.val, true);
+      return Operand::get_const(ctx.program->gfx_level, info.val, 8);
    return Operand::get_const(ctx.program->gfx_level, info.val, bits / 8u);
 }
 
@@ -5115,6 +5145,28 @@ insert_replacement_instr(opt_ctx& ctx, aco_ptr<Instruction>& instr)
    }
 }
 
+/* Build the literal operand used to fold a constant temp into an instruction.
+ *
+ * For a 64-bit operand, the hardware extends a 32-bit literal to 64 bits:
+ * signed operands sign-extend it, unsigned operands zero-extend it. If the
+ * value can't be produced that way, optimize_constants() rejects the fold and
+ * the constant stays in a register. On gfx13, such a value can be folded as a
+ * full 64-bit literal instead.
+ */
+Operand
+make_fold_literal(opt_ctx& ctx, aco_base_type base_type, unsigned size, uint64_t val)
+{
+   if (size == 2) {
+      bool sext = base_type == aco_base_type_int;
+      bool zext = base_type == aco_base_type_uint;
+      if (ctx.program->gfx_level >= GFX13 &&
+          !Operand::is_constant_representable(val, 8, zext, sext))
+         return Operand::literal64(val);
+      return Operand::c64(val);
+   }
+   return Operand::literal32(val);
+}
+
 void
 reevaluate_combined_instr(opt_ctx& ctx, aco_ptr<Instruction>& instr)
 {
@@ -5552,7 +5604,9 @@ select_instruction(opt_ctx& ctx, aco_ptr<Instruction>& instr)
       unsigned candidate_uses = UINT32_MAX;
       u_foreach_bit (i, sub_mask) {
          uint32_t tmpid = candidate.operands[i].op.tempId();
-         candidate.operands[i].op = Operand::literal32(ctx.info[tmpid].val);
+         aco_base_type base_type = get_canonical_operand_type(candidate.opcode, i).base_type;
+         candidate.operands[i].op =
+            make_fold_literal(ctx, base_type, candidate.operands[i].op.size(), ctx.info[tmpid].val);
          candidate_uses = MIN2(candidate_uses, ctx.uses[tmpid]);
       }
       if (!alu_opt_info_is_valid(ctx, candidate))
@@ -5954,9 +6008,13 @@ apply_literals(opt_ctx& ctx, aco_ptr<Instruction>& instr)
             if (!alu_opt_gather_info(ctx, instr.get(), info))
                UNREACHABLE("We already check that we can apply lit");
 
-            for (auto& op_info : info.operands) {
-               if (op_info.op == op)
-                  op_info.op = Operand::literal32(ctx.info[op.tempId()].val);
+            for (unsigned i = 0; i < info.operands.size(); i++) {
+               auto& op_info = info.operands[i];
+               if (op_info.op == op) {
+                  aco_base_type base_type = get_canonical_operand_type(info.opcode, i).base_type;
+                  op_info.op =
+                     make_fold_literal(ctx, base_type, op.size(), ctx.info[op.tempId()].val);
+               }
             }
 
             if (!alu_opt_info_is_valid(ctx, info))

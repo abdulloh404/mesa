@@ -1535,6 +1535,31 @@ BEGIN_TEST(assembler.pseudo_scalar_trans)
    }
 END_TEST
 
+BEGIN_TEST(assembler.literal64)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      //~gfx13>> s_mov_b64 s[0:1], 0x123456789abcdef0                        ; be8004fe 9abcdef0 12345678
+      bld.sop1(aco_opcode::s_mov_b64, Definition(PhysReg(0), s2),
+               Operand::literal64(0x123456789abcdef0ull));
+
+      //~gfx13! s_and_b64 s[0:1], s[0:1], 0x123456789abcdef0                 ; 8780fe00 9abcdef0 12345678
+      bld.sop2(aco_opcode::s_and_b64, Definition(PhysReg(0), s2), Definition(scc, s1),
+               Operand(PhysReg(0), s2), Operand::literal64(0x123456789abcdef0ull));
+
+      //~gfx13! v_add_f64_e32 v[0:1], 0x3fb999999999999a, v[0:1]            ; 040000fe 9999999a 3fb99999
+      bld.vop2(aco_opcode::v_add_f64, Definition(PhysReg(256), v2),
+               Operand::literal64(0x3fb999999999999aull), Operand(PhysReg(256), v2));
+
+      //~gfx13! v_cmp_lt_u64_e32 vcc, 0x123456789abcdef0, v[0:1]            ; 7cb200fe 9abcdef0 12345678
+      bld.vopc(aco_opcode::v_cmp_lt_u64, Definition(vcc, s2),
+               Operand::literal64(0x123456789abcdef0ull), Operand(PhysReg(256), v2));
+
+      finish_assembler_test();
+   }
+END_TEST
+
 BEGIN_TEST(assembler.vintrp_high_16bits)
    for (unsigned i = GFX8; i <= GFX10; i++) {
       if (!setup_cs(NULL, (amd_gfx_level)i))

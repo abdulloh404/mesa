@@ -872,6 +872,24 @@ BEGIN_TEST(to_hw_instr.mov_subdword_sgpr_src)
    }
 END_TEST
 
+BEGIN_TEST(to_hw_instr.copy_constant_sgpr_literal64)
+   if (!setup_cs(NULL, GFX13))
+      return;
+
+   //>> p_unit_test 0
+   bld.pseudo(aco_opcode::p_unit_test, Operand::zero());
+
+   /* A 64-bit constant that is neither inline nor sign-extendable from 32 bits
+    * is materialized with a single s_mov_b64 carrying a 64-bit literal.
+    */
+   //! s2: %0:s[0-1] = s_mov_b64 0x123456789abcdef0
+   bld.pseudo(aco_opcode::p_parallelcopy, Definition(PhysReg(0), s2),
+              Operand::literal64(0x123456789abcdef0ull));
+
+   //! s_endpgm
+   finish_to_hw_instr_test();
+END_TEST
+
 BEGIN_TEST(to_hw_instr.pack_sgpr_test)
    for (amd_gfx_level lvl : {GFX9, GFX10, GFX11, GFX12, GFX13}) {
 

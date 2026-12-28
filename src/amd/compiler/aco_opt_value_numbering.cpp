@@ -80,7 +80,7 @@ struct InstrPred {
          if (a->operands[i].isConstant()) {
             if (!b->operands[i].isConstant())
                return false;
-            if (a->operands[i].constantValue() != b->operands[i].constantValue())
+            if (a->operands[i].constantValue64() != b->operands[i].constantValue64())
                return false;
          } else if (a->operands[i].isTemp()) {
             if (!b->operands[i].isTemp())

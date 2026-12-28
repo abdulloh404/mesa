@@ -43,6 +43,12 @@ visit_load_const(isel_context* ctx, nir_load_const_instr* instr)
       bld.copy(Definition(dst), Operand::c32(instr->value[0].i16));
    } else if (dst.size() == 1) {
       bld.copy(Definition(dst), Operand::c32(instr->value[0].u32));
+   } else if (instr->def.bit_size == 64 && ctx->program->gfx_level >= GFX13) {
+      /* gfx13 can load any 64-bit constant with a single s_mov_b64, using a
+       * 64-bit literal if needed.
+       */
+      bld.copy(Definition(dst),
+               Operand::get_const(ctx->program->gfx_level, instr->value[0].u64, 8));
    } else {
       assert(dst.size() != 1);
       aco_ptr<Instruction> vec{

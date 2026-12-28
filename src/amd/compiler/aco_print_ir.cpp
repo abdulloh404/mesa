@@ -993,6 +993,11 @@ aco_print_operand(const Operand* operand, FILE* output, unsigned flags)
          fprintf(output, "0x%.2x", operand->constantValue());
       else if (operand->bytes() == 2)
          fprintf(output, "0x%.4x", operand->constantValue());
+      else if (operand->isLiteral64())
+         fprintf(output, "0x%llx", (unsigned long long)operand->constantValue64());
+      else if (operand->bytes() == 8)
+         fprintf(output, "%s(0x%x)", operand->isSignExt() ? "sext" : "zext",
+                 operand->constantValue());
       else
          fprintf(output, "0x%x", operand->constantValue());
    } else if (operand->isConstant()) {

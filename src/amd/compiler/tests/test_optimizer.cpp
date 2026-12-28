@@ -2224,6 +2224,148 @@ BEGIN_TEST(optimizer.fp64_clamp)
    finish_opt_test();
 END_TEST
 
+BEGIN_TEST(optimizer.literal64_fold)
+   //>> s2: %a:s[0-1], v2: %b:v[0-1] = p_startpgm
+   if (!setup_cs("s2 v2", GFX13))
+      return;
+
+   /* An unsigned 64-bit op zero-extends a 32-bit literal, so a value whose low
+    * dword has bit 31 set must fold as a full 64-bit literal, not a truncated
+    * 32-bit one that hardware would zero-extend to the wrong value.
+    */
+   //! s2: %res0, s1: %_:scc = s_and_b64 %a, 0xffffffff80000000
+   //! p_unit_test 0, %res0
+   Temp rep = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0xffffffff80000000ull, 8));
+   writeout(0, bld.sop2(aco_opcode::s_and_b64, bld.def(s2), bld.def(s1, scc), inputs[0], rep));
+
+   /* A 64-bit immediate that is neither inline nor a 32-bit sign-extended
+    * literal folds directly into a scalar bitwise op as a full 64-bit literal.
+    */
+   //! s2: %res1, s1: %_:scc = s_and_b64 %a, 0xffff0000ffff
+   //! p_unit_test 1, %res1
+   Temp c1 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0x0000ffff0000ffffull, 8));
+   writeout(1, bld.sop2(aco_opcode::s_and_b64, bld.def(s2), bld.def(s1, scc), inputs[0], c1));
+
+   //! s2: %res2, s1: %_:scc = s_or_b64 %a, 0xffff0000ffff
+   //! p_unit_test 2, %res2
+   Temp c2 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0x0000ffff0000ffffull, 8));
+   writeout(2, bld.sop2(aco_opcode::s_or_b64, bld.def(s2), bld.def(s1, scc), inputs[0], c2));
+
+   //! s2: %res3, s1: %_:scc = s_xor_b64 %a, 0xffff0000ffff
+   //! p_unit_test 3, %res3
+   Temp c3 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0x0000ffff0000ffffull, 8));
+   writeout(3, bld.sop2(aco_opcode::s_xor_b64, bld.def(s2), bld.def(s1, scc), inputs[0], c3));
+
+   /* A non-inline fp64 immediate folds into a VOP2 double op as a full 64-bit
+    * literal (v_add_f64 is VOP2 on gfx12+).
+    */
+   //! v2: %res4 = v_add_f64 0x3fb999999999999a, %b
+   //! p_unit_test 4, %res4
+   Temp d0 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0x3fb999999999999aull, 8));
+   writeout(4, bld.vop2(aco_opcode::v_add_f64, bld.def(v2), d0, inputs[1]));
+
+   /* A double feeding a VOP3-only op can't carry a 64-bit literal, so the
+    * constant stays materialized.
+    */
+   //! s2: %d1 = p_parallelcopy 0x3fb999999999999a
+   //! v2: %res5 = v_div_fixup_f64 %d1, %b, %b
+   //! p_unit_test 5, %res5
+   Temp d1 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0x3fb999999999999aull, 8));
+   writeout(5, bld.vop3(aco_opcode::v_div_fixup_f64, bld.def(v2), d1, inputs[1], inputs[1]));
+
+   /* A value representable by zero-extending its low dword folds into an
+    * unsigned op as a 32-bit c64 literal that hardware zero-extends, not a full
+    * 64-bit literal.
+    */
+   //! s2: %res6, s1: %_:scc = s_and_b64 %a, zext(0xdeadbeef)
+   //! p_unit_test 6, %res6
+   Temp z0 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0x00000000deadbeefull, 8));
+   writeout(6, bld.sop2(aco_opcode::s_and_b64, bld.def(s2), bld.def(s1, scc), inputs[0], z0));
+
+   //! s2: %res7 = v_cmp_lt_u64 zext(0xdeadbeef), %b
+   //! p_unit_test 7, %res7
+   Temp z1 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0x00000000deadbeefull, 8));
+   writeout(7, bld.vopc(aco_opcode::v_cmp_lt_u64, bld.def(bld.lm), z1, inputs[1]));
+
+   /* A value representable by sign-extending its low dword folds into a signed
+    * op as a c64 literal that hardware sign-extends.
+    */
+   //! s2: %res8 = v_cmp_lt_i64 sext(0xdeadbeef), %b
+   //! p_unit_test 8, %res8
+   Temp s0 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0xffffffffdeadbeefull, 8));
+   writeout(8, bld.vopc(aco_opcode::v_cmp_lt_i64, bld.def(bld.lm), s0, inputs[1]));
+
+   /* A 64-bit constant that fits an inline encoding folds as an inline constant,
+    * taking priority over any literal form.
+    */
+   //! s2: %res9, s1: %_:scc = s_and_b64 %a, 42
+   //! p_unit_test 9, %res9
+   Temp i0 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 42, 8));
+   writeout(9, bld.sop2(aco_opcode::s_and_b64, bld.def(s2), bld.def(s1, scc), inputs[0], i0));
+
+   //! s2: %res10 = v_cmp_lt_i64 -1, %b
+   //! p_unit_test 10, %res10
+   Temp i1 = bld.copy(bld.def(s2), Operand::get_const(GFX13, -1ll, 8));
+   writeout(10, bld.vopc(aco_opcode::v_cmp_lt_i64, bld.def(bld.lm), i1, inputs[1]));
+
+   //! v2: %res11 = v_add_f64 1.0, %b
+   //! p_unit_test 11, %res11
+   Temp i2 = bld.copy(bld.def(s2), Operand::c64(0x3ff0000000000000ull));
+   writeout(11, bld.vop2(aco_opcode::v_add_f64, bld.def(v2), i2, inputs[1]));
+
+   /* A non-representable 64-bit literal is never folded into a VOPC here: the
+    * optimizer can't tell whether register allocation will keep the compare in
+    * the 4-byte VOPC form that can carry a 64-bit literal, so the constant stays
+    * materialized. A post-RA pass folds it back once the vcc definition is fixed.
+    */
+   //! s2: %c12 = p_parallelcopy 0xffff0000ffff
+   //! s2: %res12 = v_cmp_lt_u64 %c12, %b
+   //! p_unit_test 12, %res12
+   Temp l0 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0x0000ffff0000ffffull, 8));
+   writeout(12, bld.vopc(aco_opcode::v_cmp_lt_u64, bld.def(bld.lm), l0, inputs[1]));
+
+   /* A c64 literal is VOP3-encodable, so it folds into a VOPC even in the VOP3
+    * form - unlike a 64-bit literal, which is why only the latter is deferred to
+    * the post-RA pass.
+    */
+   //! s2: %res13 = v_cmp_lt_u64 zext(0xdeadbeef), %b
+   //! p_unit_test 13, %res13
+   Temp l1 = bld.copy(bld.def(s2), Operand::get_const(GFX13, 0x00000000deadbeefull, 8));
+   writeout(13, bld.vopc_e64(aco_opcode::v_cmp_lt_u64, bld.def(bld.lm), l1, inputs[1]));
+
+   finish_opt_test();
+END_TEST
+
+BEGIN_TEST(validate.const.c64_extension)
+   //>> s2: %a:s[0-1], v2: %b:v[0-1] = p_startpgm
+   if (!setup_cs("s2 v2", GFX13))
+      return;
+   //>> Validation results:
+
+   /* A c64 whose extension matches the opcode is fine: a signed 64-bit op
+    * sign-extends its literal, an unsigned one zero-extends.
+    */
+   bld.vopc(aco_opcode::v_cmp_lt_i64, bld.def(bld.lm), Operand::c64(0xffffffffdeadbeefull),
+            inputs[1]);
+   bld.vopc(aco_opcode::v_cmp_lt_u64, bld.def(bld.lm), Operand::c64(0x00000000deadbeefull),
+            inputs[1]);
+
+   /* A zero-extended c64 on a signed op would be sign-extended by hardware to a
+    * different value.
+    */
+   //! 64-bit literal extension does not match operand type: s2: %_ = v_cmp_lt_i64 zext(0xdeadbeef), %b
+   bld.vopc(aco_opcode::v_cmp_lt_i64, bld.def(bld.lm), Operand::c64(0x00000000deadbeefull),
+            inputs[1]);
+
+   /* A sign-extended c64 on an unsigned op would be zero-extended by hardware. */
+   //! 64-bit literal extension does not match operand type: s2: %_ = v_cmp_lt_u64 sext(0xdeadbeef), %b
+   bld.vopc(aco_opcode::v_cmp_lt_u64, bld.def(bld.lm), Operand::c64(0xffffffffdeadbeefull),
+            inputs[1]);
+
+   //! Validation failed
+   finish_validator_test();
+END_TEST
+
 BEGIN_TEST(optimizer.mul_b2f)
    //>> v1: %a:v[0], s2: %b:s[0-1] = p_startpgm
    if (!setup_cs("v1 s2", GFX11))

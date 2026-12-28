@@ -1314,6 +1314,51 @@ set_dead_defs_to_null(pr_opt_ctx& ctx, aco_ptr<Instruction>& instr)
 }
 
 void
+try_fold_literal64_vopc(pr_opt_ctx& ctx, aco_ptr<Instruction>& instr)
+{
+   /* 64-bit literals only exist on gfx13. */
+   if (ctx.program->gfx_level < GFX13)
+      return;
+
+   /* Only the 32-bit VOPC encoding can hold a 64-bit literal; VOP3, SDWA and
+    * DPP can't.
+    *
+    * The pre-RA optimizer doesn't fold 64-bit literals into compares, because
+    * RA switches a compare to VOP3 when its result isn't allocated to VCC. Now
+    * that RA is done, a compare that is still VOPC writes VCC and can take the
+    * literal.
+    */
+   if (instr->format != Format::VOPC)
+      return;
+
+   /* In VOPC only src0 can be an SGPR, so that's where the constant would be. */
+   Operand& op = instr->operands[0];
+   if (!op.isTemp() || op.regClass() != s2)
+      return;
+
+   /* Only fold if the compare is the only user of the constant. Otherwise the
+    * copy is still needed, and folding would just make the compare bigger.
+    */
+   if (ctx.uses[op.tempId()] != 1)
+      return;
+
+   Idx producer_idx = last_writer_idx(ctx, op);
+   if (!producer_idx.found() || producer_idx.block != ctx.current_block->index)
+      return;
+
+   Instruction* producer = ctx.get(producer_idx);
+   if (producer->opcode != aco_opcode::p_parallelcopy || producer->operands.size() != 1 ||
+       !producer->operands[0].isLiteral64())
+      return;
+
+   /* Use the literal directly. The copy is now unused and is removed later by
+    * the dead-code cleanup.
+    */
+   ctx.uses[op.tempId()]--;
+   instr->operands[0] = producer->operands[0];
+}
+
+void
 process_instruction(pr_opt_ctx& ctx, aco_ptr<Instruction>& instr)
 {
    /* Don't try to optimize instructions which are already dead. */
@@ -1332,6 +1377,8 @@ process_instruction(pr_opt_ctx& ctx, aco_ptr<Instruction>& instr)
    try_optimize_scc_nocompare(ctx, instr);
 
    try_combine_dpp(ctx, instr);
+
+   try_fold_literal64_vopc(ctx, instr);
 
    try_reassign_split_vector(ctx, instr);
 

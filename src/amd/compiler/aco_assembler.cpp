@@ -1432,10 +1432,12 @@ emit_instruction(asm_context& ctx, std::vector<uint32_t>& out, Instruction* inst
       break;
    }
 
-   /* append literal dword */
+   /* append literal dword(s) */
    for (const Operand& op : instr->operands) {
       if (op.isLiteral()) {
          out.push_back(op.constantValue());
+         if (op.isLiteral64())
+            out.push_back((uint32_t)(op.constantValue64() >> 32));
          break;
       }
    }

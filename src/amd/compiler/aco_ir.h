@@ -642,6 +642,21 @@ public:
       return op;
    }
 
+   /* A full 64-bit literal (gfx13+). The instruction uses source code 254 and
+    * is followed by two literal dwords, low dword first.
+    */
+   static Operand literal64(uint64_t v) noexcept
+   {
+      Operand op;
+      op.control_ = 0;
+      op.data_.i = (uint32_t)v;
+      op.literal_hi_ = (uint32_t)(v >> 32);
+      op.isConstant_ = true;
+      op.constSize = 3;
+      op.setFixed(PhysReg{254});
+      return op;
+   }
+
    explicit Operand(RegClass type) noexcept
    {
       isUndef_ = true;
@@ -678,9 +693,15 @@ public:
          return op;
       }
 
-      if (bytes == 8)
+      if (bytes == 8) {
+         /* c64() covers inline constants and 32-bit literals that the hardware
+          * zero- or sign-extends to 64 bits. On gfx13, any other value can be
+          * encoded as a full 64-bit literal.
+          */
+         if (chip >= GFX13 && !is_constant_representable(val, 8, true, true))
+            return Operand::literal64(val);
          return Operand::c64(val);
-      else if (bytes == 4)
+      } else if (bytes == 4)
          return Operand::c32(val);
       else if (bytes == 2)
          return Operand::c16(val);
@@ -764,7 +785,18 @@ public:
 
    constexpr bool isConstant() const noexcept { return isConstant_; }
 
-   constexpr bool isLiteral() const noexcept { return isConstant() && reg_ == 255; }
+   constexpr bool isLiteral() const noexcept
+   {
+      return isConstant() && (reg_ == 255 || reg_ == 254);
+   }
+
+   /* A 64-bit literal (gfx13+), encoded with src code 254 and two dwords. */
+   constexpr bool isLiteral64() const noexcept { return isConstant() && reg_ == 254; }
+
+   /* For a 32-bit literal used as a 64-bit operand: true if the hardware
+    * sign-extends it, false if it zero-extends it.
+    */
+   constexpr bool isSignExt() const noexcept { return signext; }
 
    constexpr bool isUndefined() const noexcept { return isUndef_; }
 
@@ -792,6 +824,7 @@ public:
          case 245: return 0xC000000000000000;
          case 246: return 0x4010000000000000;
          case 247: return 0xC010000000000000;
+         case 254: return ((uint64_t)literal_hi_ << 32) | data_.i;
          case 255:
             return (signext && (data_.i & 0x80000000u) ? 0xffffffff00000000ull : 0ull) | data_.i;
          }
@@ -933,6 +966,8 @@ private:
       /* can't initialize bit-fields in c++11, so work around using a union */
       uint16_t control_ = 0;
    };
+   /* High dword of a 64-bit literal. The low dword is in data_.i. */
+   uint32_t literal_hi_ = 0;
 };
 
 /**
