@@ -826,7 +826,7 @@ enum jay_stride jay_src_stride_minmax(struct jay_shader *shader, jay_inst *I,
 #define jay_foreach_ra_file(file)                                              \
    for (enum jay_file file = 0; file < JAY_NUM_RA_FILES; ++file)
 
-#define JAY_PARTITION_BLOCKS (7)
+#define JAY_PARTITION_BLOCKS (8)
 
 enum jay_block_type {
    JAY_BLOCK_NORMAL,

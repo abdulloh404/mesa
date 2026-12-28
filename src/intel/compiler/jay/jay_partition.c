@@ -31,7 +31,7 @@
  */
 struct instruction_req {
    unsigned gpr[JAY_NUM_STRIDES];
-   unsigned gpr_split;
+   unsigned gpr_split[JAY_NUM_STRIDES];
    unsigned ugpr;
 };
 
@@ -78,21 +78,8 @@ analyze_per_inst(jay_shader *shader, unsigned base_split)
             } else if (x.file == GPR &&
                        I->op == JAY_OPCODE_SEND &&
                        I->simd_split > base_split) {
-               /* We do not currently split other stride sends. If/when that
-                * changes, we'll need to complicate the partition a bit.
-                */
-               if (i >= 0) {
-                  assert(jay_src_stride_minmax(shader, I, i, false) ==
-                         JAY_STRIDE_4);
-                  assert(jay_src_stride_minmax(shader, I, i, true) ==
-                         JAY_STRIDE_4);
-               } else {
-                  assert(jay_dst_stride_minmax(shader, I, false) ==
-                         JAY_STRIDE_4);
-                  assert(jay_dst_stride_minmax(shader, I, true) ==
-                         JAY_STRIDE_4);
-               }
-               local.gpr_split += size;
+               enum jay_stride stride = assumed_stride(shader, I, i);
+               local.gpr_split[stride] += size;
             } else if (x.file == GPR && i >= 0) {
                local.gpr[assumed_stride(shader, I, i)] +=
                   MAX2(size, jay_src_alignment(shader, I, i));
@@ -106,10 +93,10 @@ analyze_per_inst(jay_shader *shader, unsigned base_split)
 
       /* Take the worst-case for each block */
       global.ugpr = MAX2(global.ugpr, local.ugpr);
-      global.gpr_split = MAX2(global.gpr_split, local.gpr_split);
 
       for (unsigned i = 0; i < ARRAY_SIZE(global.gpr); ++i) {
          global.gpr[i] = MAX2(global.gpr[i], local.gpr[i]);
+         global.gpr_split[i] = MAX2(global.gpr_split[i], local.gpr_split[i]);
       }
    }
 
@@ -406,7 +393,10 @@ jay_partition_grf(jay_shader *shader)
       demand[I->dst.file] = MAX2(demand[I->dst.file], end + extra);
    }
 
-   unsigned split_4 = (instr_req.gpr_split * grf_per_gpr) / 2;
+   unsigned split_4 = (instr_req.gpr_split[JAY_STRIDE_4] * grf_per_gpr) / 2;
+   unsigned split_8 =
+      align((instr_req.gpr_split[JAY_STRIDE_8] * grf_per_gpr) / 2,
+            2 * grf_per_gpr);
    unsigned uniform_grfs, nonuniform_grfs, hw_grfs;
    unsigned spilling_grfs = 0, mem_slots = 0;
    unsigned special_4 = payload_4[0] + payload_4[1] + eot_4 + split_4;
@@ -421,6 +411,9 @@ jay_partition_grf(jay_shader *shader)
          align(DIV_ROUND_UP(instr_req.gpr[i] * grf_per_gpr, 2), increment[i]);
       min_grf_for_gprs += min_grf[i];
    }
+
+   min_grf[JAY_STRIDE_8] += split_8;
+   min_grf_for_gprs += split_8;
 
    /* If the minimum vector length can't fit in any single existing block, we
     * will need a new block for it. This is quite conservative.
@@ -574,11 +567,12 @@ jay_partition_grf(jay_shader *shader)
       { UGPR, 0, uniform_grfs - special_u - spilling_grfs },
       { GPR, JAY_STRIDE_4, picked_grf[JAY_STRIDE_4] - special_4,
        JAY_BLOCK_NORMAL, base_split },
-      { GPR, JAY_STRIDE_8, picked_grf[JAY_STRIDE_8], JAY_BLOCK_NORMAL,
+      { GPR, JAY_STRIDE_8, picked_grf[JAY_STRIDE_8] - split_8, JAY_BLOCK_NORMAL,
        base_split },
       { GPR, JAY_STRIDE_2, picked_grf[JAY_STRIDE_2], JAY_BLOCK_NORMAL,
        base_split },
       { GPR, JAY_STRIDE_4, split_4, JAY_BLOCK_NORMAL, base_split + 1 },
+      { GPR, JAY_STRIDE_8, split_8, JAY_BLOCK_NORMAL, base_split + 1 },
 
       /* Spilling registers */
       { UGPR, 0, spilling_grfs, JAY_BLOCK_SPILL },
