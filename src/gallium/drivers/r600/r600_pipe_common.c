@@ -503,22 +503,21 @@ static void r600_set_device_reset_callback(struct pipe_context *ctx,
 		       sizeof(rctx->device_reset_callback));
 }
 
-bool r600_check_device_reset(struct r600_common_context *rctx)
+void r600_check_device_reset(struct r600_common_context *rctx)
 {
 	enum pipe_reset_status status;
 
 	if (!rctx->device_reset_callback.reset)
-		return false;
+		return;
 
 	if (!rctx->b.get_device_reset_status)
-		return false;
+		return;
 
 	status = rctx->b.get_device_reset_status(&rctx->b);
 	if (status == PIPE_NO_RESET)
-		return false;
+		return;
 
 	rctx->device_reset_callback.reset(rctx->device_reset_callback.data, status);
-	return true;
 }
 
 static void r600_dma_clear_buffer_fallback(struct pipe_context *ctx,

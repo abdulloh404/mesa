@@ -571,6 +571,15 @@ static void radeon_bo_slab_fence(struct radeon_winsys *rws, struct radeon_bo *bo
    bo->u.slab.num_fences++;
 }
 
+static void radeon_release_next_fence(struct radeon_drm_cs *cs)
+{
+   if (!cs->next_fence)
+      return;
+
+   p_atomic_dec(&((struct radeon_bo *)cs->next_fence)->num_active_ioctls);
+   radeon_fence_reference(&cs->ws->base, &cs->next_fence, NULL);
+}
+
 static int radeon_drm_cs_flush(struct radeon_cmdbuf *rcs,
                                unsigned flags,
                                struct pipe_fence_handle **pfence)
@@ -614,14 +623,12 @@ static int radeon_drm_cs_flush(struct radeon_cmdbuf *rcs,
    }
 
    if (pfence || cs->csc->num_slab_buffers) {
-      struct pipe_fence_handle *fence;
+      struct pipe_fence_handle *fence = NULL;
 
-      if (cs->next_fence) {
-         fence = cs->next_fence;
-         cs->next_fence = NULL;
-      } else {
+      if (cs->next_fence)
+         radeon_fence_reference(&cs->ws->base, &fence, cs->next_fence);
+      else
          fence = radeon_cs_create_fence(rcs);
-      }
 
       if (fence) {
          if (pfence)
@@ -637,8 +644,6 @@ static int radeon_drm_cs_flush(struct radeon_cmdbuf *rcs,
 
          radeon_fence_reference(&cs->ws->base, &fence, NULL);
       }
-   } else {
-      radeon_fence_reference(&cs->ws->base, &cs->next_fence, NULL);
    }
 
    radeon_drm_cs_sync_flush(rcs);
@@ -718,6 +723,9 @@ static int radeon_drm_cs_flush(struct radeon_cmdbuf *rcs,
       radeon_cs_context_cleanup(&cs->ws->base, cs->cst);
    }
 
+   /* The submitted CS, if any, now holds the fence busy. */
+   radeon_release_next_fence(cs);
+
    /* Prepare a new CS. */
    rcs->current.buf = cs->csc->buf;
    rcs->current.cdw = 0;
@@ -745,7 +753,7 @@ static void radeon_drm_cs_destroy(struct radeon_cmdbuf *rcs)
    p_atomic_dec(&cs->ws->num_cs);
    radeon_destroy_cs_context(&cs->ws->base, &cs->csc1);
    radeon_destroy_cs_context(&cs->ws->base, &cs->csc2);
-   radeon_fence_reference(&cs->ws->base, &cs->next_fence, NULL);
+   radeon_release_next_fence(cs);
    FREE_CL(cs);
 }
 
@@ -824,6 +832,11 @@ static struct pipe_fence_handle *radeon_drm_cs_get_next_fence(struct radeon_cmdb
    fence = radeon_cs_create_fence(rcs);
    if (!fence)
       return NULL;
+
+   /* The kernel sees the fence BO as idle until a CS referencing it is
+    * submitted.  Hold it busy until radeon_drm_cs_flush() counts that CS.
+    */
+   p_atomic_inc(&((struct radeon_bo *)fence)->num_active_ioctls);
 
    radeon_fence_reference(&cs->ws->base, &cs->next_fence, fence);
    return fence;
