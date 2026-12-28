@@ -55,6 +55,11 @@ r300_nir_opt_vs_rounding = [
 # Here are some specific optimizations for code reordering such that the backend
 # has easier task of recognizing output modifiers and presubtract patterns.
 r300_nir_prepare_presubtract = [
+        # Use a MAD for 0.5 - (a >= 0 ? 0 : b * c). Both uses of 0.5 are
+        # inline, so the extra source doesn't cost a constant register.
+        (('fadd', 0.5, ('fneg(is_used_once)', ('fcsel_ge(is_used_once)', a, 0.0,
+                                                          ('fmul(is_used_once)', b, c)))),
+         ('fcsel_ge', a, 0.5, ('fmad', ('fneg', b), c, 0.5))),
         # Backend can only recognize 1 - x pattern.
         (('fadd', ('fneg', a), 1.0), ('fadd', 1.0, ('fneg', a))),
         (('fadd', a, -1.0), ('fneg', ('fadd', 1.0, ('fneg', a)))),
@@ -156,6 +161,10 @@ r300_nir_post_integer_lowering = [
         # ARL already floors indirect constant indices.
         (('fadd(is_only_used_by_load_ubo_vec4)', a, ('fneg', ('ffract', a))), a),
         (('ftrunc(is_only_used_by_load_ubo_vec4)', 'a@32(is_a_number_not_negative)'), a),
+        # For negative indices, add back the fractional part of abs(a)
+        # so ARL rounds toward zero too, e.g. -1.25 + 0.25 = -1.
+        (('ftrunc(is_only_used_by_load_ubo_vec4)', 'a@32'),
+         ('fadd', a, ('ffract', ('fmax', ('fneg', a), 0.0)))),
         # This is a D3D9 pattern from Wine when shader wants ffloor instead of fround on register load.
         (('fround_even(is_only_used_by_load_ubo_vec4)', ('fadd', a, ('fneg', ('ffract', a)))), a),
         (('ftrunc', 'a@32(is_a_number_not_negative)'), trunc_abs),

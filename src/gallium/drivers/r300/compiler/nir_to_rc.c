@@ -2155,6 +2155,7 @@ nir_to_rc(struct nir_shader *s, struct pipe_screen *screen,
 
    NIR_PASS(_, s, nir_lower_io, nir_var_shader_in | nir_var_shader_out, type_size,
             nir_lower_io_use_interpolated_input_intrinsics);
+   NIR_PASS(_, s, nir_opt_shrink_stores, true);
 
    if (s->info.stage == MESA_SHADER_FRAGMENT) {
       NIR_PASS(_, s, ntr_lower_wpos, c);
