@@ -957,7 +957,12 @@ void st_init_extensions(struct pipe_screen *screen,
         GL_TRUE }, /* at least one format must be supported */
 
       { { o(EXT_texture_sRGB_R8) },
-        { PIPE_FORMAT_R8_SRGB }, },
+        { PIPE_FORMAT_R8_SRGB,
+          PIPE_FORMAT_R8G8B8A8_SRGB,
+          PIPE_FORMAT_B8G8R8A8_SRGB,
+          PIPE_FORMAT_A8R8G8B8_SRGB,
+          PIPE_FORMAT_A8B8G8R8_SRGB },
+        GL_TRUE }, /* at least one format must be supported */
 
       { { o(EXT_texture_sRGB_RG8) },
         { PIPE_FORMAT_R8G8_SRGB }, },

@@ -740,6 +740,11 @@ static void r600_bind_sampler_states(struct pipe_context *pipe,
 	memcpy(dst->states.states, rstates, sizeof(void*) * count);
 	memset(dst->states.states + count, 0, sizeof(void*) * (NUM_TEX_UNITS - count));
 
+	/* The border color emulation for 32-bit integer textures on
+	 * R6xx/R7xx keeps sampler state in the buffer constants. */
+	if (rctx->b.gfx_level < EVERGREEN && (new_mask || disable_mask))
+		dst->views.dirty_buffer_constants = true;
+
 	dst->states.enabled_mask &= ~disable_mask;
 	dst->states.dirty_mask &= dst->states.enabled_mask;
 	dst->states.enabled_mask |= new_mask;
@@ -1046,6 +1051,123 @@ static inline void r600_check_image_buffer_dirty(struct r600_context *const rctx
 			r600_mark_atom_dirty(rctx, &rctx->fragment_buffers[k].atom);
 }
 
+static bool r600_wrap_is_border(unsigned hw_wrap)
+{
+	return hw_wrap == V_03C000_SQ_TEX_CLAMP_BORDER ||
+	       hw_wrap == V_03C000_SQ_TEX_MIRROR_ONCE_BORDER;
+}
+
+/* R6xx/R7xx return 0 for every channel of the border color of a texture
+ * with 32-bit integer channels, whatever the border color registers
+ * hold. Return the samplers of a stage that sample such a texture with
+ * a border wrap mode; the shader substitutes the border color for them.
+ */
+static uint32_t r600_int32_border_mask(struct r600_context *rctx,
+				       mesa_shader_stage shader_type)
+{
+	struct r600_textures_info *samplers = &rctx->samplers[shader_type];
+	uint32_t enabled = samplers->views.enabled_mask;
+	uint32_t mask = 0;
+
+	if (rctx->b.gfx_level >= EVERGREEN)
+		return 0;
+
+	while (enabled) {
+		unsigned i = u_bit_scan(&enabled);
+		struct r600_pipe_sampler_view *view = samplers->views.views[i];
+		struct r600_pipe_sampler_state *state = samplers->states.states[i];
+
+		if (!view || !state)
+			continue;
+
+		const enum pipe_texture_target target = view->base.texture->target;
+		if (target == PIPE_BUFFER || target == PIPE_TEXTURE_CUBE ||
+		    target == PIPE_TEXTURE_CUBE_ARRAY)
+			continue;
+
+		const enum pipe_format format = view->base.format;
+		const struct util_format_description *desc = util_format_description(format);
+		const int chan = util_format_get_first_non_void_channel(format);
+		if (!util_format_is_pure_integer(format) || chan < 0 ||
+		    desc->channel[chan].size != 32)
+			continue;
+
+		const uint32_t w = state->tex_sampler_words[0];
+		if (r600_wrap_is_border(G_03C000_CLAMP_X(w)) ||
+		    r600_wrap_is_border(G_03C000_CLAMP_Y(w)) ||
+		    r600_wrap_is_border(G_03C000_CLAMP_Z(w)))
+			mask |= 1u << i;
+	}
+	return mask;
+}
+
+/* Samplers of a stage whose view reads the X channel of the format as
+ * alpha (see r600_create_sampler_view_custom); the shader replaces it
+ * with 1. */
+static uint32_t r600_alpha_one_mask(struct r600_context *rctx,
+				    mesa_shader_stage shader_type)
+{
+	struct r600_textures_info *samplers = &rctx->samplers[shader_type];
+	uint32_t mask = 0;
+
+	u_foreach_bit(i, samplers->views.enabled_mask) {
+		if (samplers->views.views[i] && samplers->views.views[i]->force_alpha_one)
+			mask |= 1u << i;
+	}
+	return mask;
+}
+
+/* When point sampling on RV730, a coordinate within about 1/128 of a texel
+ * below a texel boundary selects the texel above it (measured). Evergreen
+ * avoids this with TRUNCATE_COORD, but R6xx/R7xx have no such bit. Return
+ * the samplers of a stage that point sample one level of a texture; the
+ * shader moves their coordinates to the center of the texel they lie in.
+ */
+static uint32_t r600_nearest_snap_mask(struct r600_context *rctx,
+				       mesa_shader_stage shader_type)
+{
+	struct r600_textures_info *samplers = &rctx->samplers[shader_type];
+	uint32_t mask = 0;
+
+	u_foreach_bit(i, samplers->views.enabled_mask) {
+		struct r600_pipe_sampler_view *view = samplers->views.views[i];
+		struct r600_pipe_sampler_state *state = samplers->states.states[i];
+
+		if (!view || !state)
+			continue;
+
+		const enum pipe_texture_target target = view->base.texture->target;
+		if (target == PIPE_BUFFER || target == PIPE_TEXTURE_CUBE ||
+		    target == PIPE_TEXTURE_CUBE_ARRAY)
+			continue;
+
+		const uint32_t w = state->tex_sampler_words[0];
+		if (G_03C000_XY_MAG_FILTER(w) != V_03C000_SQ_TEX_XY_FILTER_POINT ||
+		    G_03C000_XY_MIN_FILTER(w) != V_03C000_SQ_TEX_XY_FILTER_POINT)
+			continue;
+
+		/* The shader needs the size of the level that is sampled. */
+		if (G_03C000_MIP_FILTER(w) != V_03C000_SQ_TEX_Z_FILTER_NONE &&
+		    view->base.u.tex.first_level != view->base.u.tex.last_level)
+			continue;
+
+		mask |= 1u << i;
+	}
+	return mask;
+}
+
+static void r600_set_tex_lower_key(struct r600_context *rctx,
+				   mesa_shader_stage shader_type,
+				   struct r600_tex_lower_key *key)
+{
+	if (rctx->b.gfx_level >= EVERGREEN)
+		return;
+
+	key->int32_border_mask = r600_int32_border_mask(rctx, shader_type);
+	key->alpha_one_mask = r600_alpha_one_mask(rctx, shader_type);
+	key->nearest_snap_mask = r600_nearest_snap_mask(rctx, shader_type);
+}
+
 /* Compute the key for the hw shader variant */
 static inline void r600_shader_selector_key(struct pipe_context *ctx,
 		const struct r600_pipe_shader_selector *sel,
@@ -1063,6 +1185,7 @@ static inline void r600_shader_selector_key(struct pipe_context *ctx,
 		if (rctx->ps_shader->current->shader.gs_prim_id_input && !rctx->gs_shader) {
 			key->vs.as_gs_a = true;
 		}
+		r600_set_tex_lower_key(rctx, MESA_SHADER_VERTEX, &key->vs.tex);
 		if (rctx->vs_shader->current->shader.num_images || rctx->vs_shader->current->shader.num_ssbos) {
 			key->vs.nr_cbufs = rctx->framebuffer.state.nr_cbufs;
 			key->vs.dynamic_ssbo_offset = r600_image_buffer_offset(rctx, true, sel->type);
@@ -1072,6 +1195,7 @@ static inline void r600_shader_selector_key(struct pipe_context *ctx,
 	}
 	case MESA_SHADER_GEOMETRY:
 		key->gs.tri_strip_adj_fix = rctx->gs_tri_strip_adj_fix;
+		r600_set_tex_lower_key(rctx, MESA_SHADER_GEOMETRY, &key->gs.tex);
 		if (rctx->gs_shader->current->shader.num_ssbos) {
 			key->gs.nr_cbufs = rctx->framebuffer.state.nr_cbufs;
 			key->gs.dynamic_ssbo_offset = r600_image_buffer_offset(rctx, true, sel->type);
@@ -1082,6 +1206,7 @@ static inline void r600_shader_selector_key(struct pipe_context *ctx,
 		if (rctx->ps_shader->nir_info.images_declared)
 			key->ps.dynamic_uniform_offset = util_last_bit(rctx->samplers[MESA_SHADER_FRAGMENT].views.enabled_mask);
 		key->ps.color_two_side = rctx->rasterizer && rctx->rasterizer->two_side;
+		r600_set_tex_lower_key(rctx, MESA_SHADER_FRAGMENT, &key->ps.tex);
 		key->ps.alpha_to_one = rctx->alpha_to_one &&
 				      rctx->rasterizer && rctx->rasterizer->multisample_enable &&
 				      !rctx->cb_state.cb0_is_integer;
@@ -1713,10 +1838,51 @@ void r600_setup_buffer_constants(struct r600_context *rctx, int shader_type)
 
 	samplers->views.dirty_buffer_constants = false;
 
+	const uint32_t int32_border_mask = r600_int32_border_mask(rctx, shader_type);
+
 	bits = util_last_bit(samplers->views.enabled_mask);
 	array_size = bits * 8 * sizeof(uint32_t);
+	if (int32_border_mask)
+		array_size = R600_INT32_BORDER_INFO_OFFSET - R600_BUFFER_INFO_OFFSET +
+			     util_last_bit(int32_border_mask) * 4 * 16;
 
 	constants = r600_alloc_buf_consts(rctx, shader_type, array_size, &base_offset);
+
+	u_foreach_bit(s, int32_border_mask) {
+		const struct r600_pipe_sampler_view *view = samplers->views.views[s];
+		const struct r600_pipe_sampler_state *state = samplers->states.states[s];
+		const unsigned hw_wrap[3] = {
+			G_03C000_CLAMP_X(state->tex_sampler_words[0]),
+			G_03C000_CLAMP_Y(state->tex_sampler_words[0]),
+			G_03C000_CLAMP_Z(state->tex_sampler_words[0]),
+		};
+		const bool rect = view->base.texture->target == PIPE_TEXTURE_RECT;
+		const float size[3] = {
+			view->base.texture->width0,
+			view->base.texture->height0,
+			1.0f,
+		};
+		uint32_t *lo = constants + (R600_INT32_BORDER_INFO_OFFSET - R600_BUFFER_INFO_OFFSET + base_offset) / 4 + s * 16;
+		uint32_t *hi = lo + 4;
+		uint32_t *mirror = lo + 8;
+		uint32_t *color = lo + 12;
+
+		for (unsigned k = 0; k < 3; k++) {
+			if (r600_wrap_is_border(hw_wrap[k])) {
+				lo[k] = fui(0.0f);
+				hi[k] = fui(rect ? size[k] : 1.0f);
+				mirror[k] = hw_wrap[k] == V_03C000_SQ_TEX_MIRROR_ONCE_BORDER ? ~0u : 0;
+			} else {
+				lo[k] = fui(-FLT_MAX);
+				hi[k] = fui(FLT_MAX);
+			}
+		}
+
+		/* With PIPE_QUIRK_TEXTURE_BORDER_COLOR_SWIZZLE_R600, the state
+		 * tracker has already applied the base format and the texture
+		 * swizzle to the border color. */
+		memcpy(color, state->border_color.ui, 4 * sizeof(uint32_t));
+	}
 
 	for (i = 0; i < bits; i++) {
 		if (samplers->views.enabled_mask & (1 << i)) {
@@ -2356,21 +2522,24 @@ static bool r600_update_derived_state(struct r600_context *rctx)
 	/* on R600 we stuff masks + txq info into one constant buffer */
 	/* on evergreen we only need a txq info one */
 	if (rctx->ps_shader) {
-		need_buf_const = rctx->ps_shader->current->shader.uses_tex_buffers || rctx->ps_shader->current->shader.has_resinfo_via_uniform;
+		need_buf_const = rctx->ps_shader->current->shader.uses_tex_buffers || rctx->ps_shader->current->shader.has_resinfo_via_uniform ||
+				 rctx->ps_shader->current->key.ps.tex.int32_border_mask;
 		if (need_buf_const) {
 			rctx->setup_buffer_constants(rctx, MESA_SHADER_FRAGMENT);
 		}
 	}
 
 	if (rctx->vs_shader) {
-		need_buf_const = rctx->vs_shader->current->shader.uses_tex_buffers || rctx->vs_shader->current->shader.has_resinfo_via_uniform;
+		need_buf_const = rctx->vs_shader->current->shader.uses_tex_buffers || rctx->vs_shader->current->shader.has_resinfo_via_uniform ||
+				 rctx->vs_shader->current->key.vs.tex.int32_border_mask;
 		if (need_buf_const) {
 			rctx->setup_buffer_constants(rctx, MESA_SHADER_VERTEX);
 		}
 	}
 
 	if (rctx->gs_shader) {
-		need_buf_const = rctx->gs_shader->current->shader.uses_tex_buffers || rctx->gs_shader->current->shader.has_resinfo_via_uniform;
+		need_buf_const = rctx->gs_shader->current->shader.uses_tex_buffers || rctx->gs_shader->current->shader.has_resinfo_via_uniform ||
+				 rctx->gs_shader->current->key.gs.tex.int32_border_mask;
 		if (need_buf_const) {
 			rctx->setup_buffer_constants(rctx, MESA_SHADER_GEOMETRY);
 		}

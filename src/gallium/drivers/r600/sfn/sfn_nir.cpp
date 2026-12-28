@@ -711,7 +711,7 @@ r600_finalize_nir_common(nir_shader *nir, enum amd_gfx_level gfx_level)
    lower_tex_options.lower_tg4_offsets = true;
 
    NIR_PASS(_, nir, nir_lower_tex, &lower_tex_options);
-   NIR_PASS(_, nir, r600_nir_lower_txl_txf_array_or_cube);
+   NIR_PASS(_, nir, r600_nir_lower_txl_txf_array_or_cube, gfx_level);
    NIR_PASS(_, nir, r600_nir_lower_cube_to_2darray);
 
    NIR_PASS(_, nir, r600_nir_lower_pack_unpack_2x16);
@@ -889,9 +889,19 @@ r600_lower_and_optimize_nir(nir_shader *sh,
    NIR_PASS(_, sh, nir_lower_alu_to_scalar, r600_lower_to_scalar_instr_filter, NULL);
    NIR_PASS(_, sh, r600_nir_lower_int_tg4);
 
-
-   if (gfx_level < EVERGREEN)
+   if (gfx_level < EVERGREEN) {
+      const auto tex = r600_shader_key_tex(key, sh->info.stage);
+      bool lowered = false;
+      if (tex.int32_border_mask)
+         NIR_PASS(lowered, sh, r600::r600_nir_lower_int32_border_pre_eg, tex.int32_border_mask);
+      if (tex.alpha_one_mask)
+         NIR_PASS(lowered, sh, r600::r600_nir_lower_alpha_one_pre_eg, tex.alpha_one_mask);
+      if (tex.nearest_snap_mask)
+         NIR_PASS(lowered, sh, r600::r600_nir_lower_nearest_snap_pre_eg, tex.nearest_snap_mask);
+      if (lowered)
+         NIR_PASS(_, sh, nir_lower_alu_to_scalar, r600_lower_to_scalar_instr_filter, NULL);
       NIR_PASS(_, sh, r600::r600_nir_lower_buf_txf_pre_eg);
+   }
    NIR_PASS(_, sh, r600::r600_nir_lower_tex_to_backend, gfx_level);
 
    if (lower_64bit_io_to_vec2) {

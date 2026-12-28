@@ -194,7 +194,8 @@ bool r600_is_format_supported(struct pipe_screen *screen,
 		}
 	}
 
-	if (unlikely(format == PIPE_FORMAT_L8_SRGB))
+	if (unlikely(format == PIPE_FORMAT_L8_SRGB ||
+		     format == PIPE_FORMAT_R8_SRGB))
 		return false;
 
 	if (usage & PIPE_BIND_SAMPLER_VIEW) {
@@ -746,6 +747,24 @@ r600_create_sampler_view_custom(struct pipe_context *ctx,
 			return NULL;
 		}
 		tmp = tmp->flushed_depth_texture;
+	}
+
+	/* With DST_SEL_Y = SEL_Z and DST_SEL_W = SEL_1, RV730 returns the
+	 * wrong red channel for a border color that is stored unswizzled (see
+	 * evergreen_convert_border_color). Select W instead, and have the
+	 * shader replace the alpha with 1.
+	 */
+	{
+		const struct util_format_description *desc = util_format_description(state->format);
+		const int chan = util_format_get_first_non_void_channel(state->format);
+
+		if (desc->nr_channels == 4 && chan >= 0 && desc->channel[chan].size < 8 &&
+		    desc->swizzle[3] == PIPE_SWIZZLE_1 &&
+		    G_038010_DST_SEL_Y(word4) == V_038010_SQ_SEL_Z &&
+		    G_038010_DST_SEL_W(word4) == V_038010_SQ_SEL_1) {
+			word4 = (word4 & C_038010_DST_SEL_W) | S_038010_DST_SEL_W(V_038010_SQ_SEL_W);
+			view->force_alpha_one = true;
+		}
 	}
 
 	endian = r600_colorformat_endian_swap(format, do_endian_swap);

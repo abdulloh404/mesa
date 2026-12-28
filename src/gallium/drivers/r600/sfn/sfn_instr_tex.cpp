@@ -7,6 +7,7 @@
 #include "sfn_instr_tex.h"
 
 #include "nir_builder.h"
+#include "nir_builtin_builder.h"
 #include "sfn_debug.h"
 #include "sfn_instr_alu.h"
 #include "sfn_instr_fetch.h"
@@ -1278,6 +1279,242 @@ bool
 r600_nir_lower_buf_txf_pre_eg(nir_shader *shader)
 {
    return LowerTxfOnPreEG().run(shader);
+}
+
+/* R6xx/R7xx return 0 for the border color of textures with 32-bit
+ * integer channels. For the samplers in the mask, the driver puts the
+ * coordinate bounds and the border color in the buffer info constants,
+ * and the shader selects the border color for coordinates outside the
+ * bounds. Integer textures are only point sampled, so a coordinate is
+ * in bounds if it falls in [lo, hi), with the absolute value taken first
+ * for MIRROR_CLAMP_TO_BORDER.
+ */
+class LowerInt32BorderPreEG : public NirLowerInstruction {
+public:
+   LowerInt32BorderPreEG(uint32_t mask):
+       m_mask(mask)
+   {
+   }
+
+private:
+   bool filter(const nir_instr *instr) const override;
+   nir_def *lower(nir_instr *instr) override;
+   uint32_t m_mask;
+};
+
+bool
+LowerInt32BorderPreEG::filter(const nir_instr *instr) const
+{
+   if (instr->type != nir_instr_type_tex)
+      return false;
+
+   auto tex = nir_instr_as_tex(instr);
+   switch (tex->op) {
+   case nir_texop_tex:
+   case nir_texop_txb:
+   case nir_texop_txl:
+   case nir_texop_txd:
+      break;
+   default:
+      return false;
+   }
+
+   switch (tex->sampler_dim) {
+   case GLSL_SAMPLER_DIM_1D:
+   case GLSL_SAMPLER_DIM_2D:
+   case GLSL_SAMPLER_DIM_3D:
+   case GLSL_SAMPLER_DIM_RECT:
+      break;
+   default:
+      return false;
+   }
+
+   const nir_alu_type base = nir_alu_type_get_base_type(tex->dest_type);
+   return (base == nir_type_int || base == nir_type_uint) &&
+          tex->texture_index == tex->sampler_index &&
+          tex->sampler_index < 32 && (m_mask & (1u << tex->sampler_index)) &&
+          nir_tex_instr_src_index(tex, nir_tex_src_offset) < 0 &&
+          nir_tex_instr_src_index(tex, nir_tex_src_projector) < 0 &&
+          nir_tex_instr_src_index(tex, nir_tex_src_texture_offset) < 0 &&
+          nir_tex_instr_src_index(tex, nir_tex_src_sampler_offset) < 0;
+}
+
+nir_def *
+LowerInt32BorderPreEG::lower(nir_instr *instr)
+{
+   auto tex = nir_instr_as_tex(instr);
+   auto coord = tex->src[nir_tex_instr_src_index(tex, nir_tex_src_coord)].src.ssa;
+   const unsigned naxes = tex->coord_components - (tex->is_array ? 1 : 0);
+
+   auto buf_id = nir_imm_int(b, R600_BUFFER_INFO_CONST_BUFFER);
+   const unsigned base = R600_INT32_BORDER_INFO_OFFSET / 16 + 4 * tex->sampler_index;
+   auto lo = nir_load_ubo_vec4(b, 4, 32, buf_id, nir_imm_int(b, base));
+   auto hi = nir_load_ubo_vec4(b, 4, 32, buf_id, nir_imm_int(b, base + 1));
+   auto mirror = nir_load_ubo_vec4(b, 4, 32, buf_id, nir_imm_int(b, base + 2));
+   auto color = nir_load_ubo_vec4(b, 4, 32, buf_id, nir_imm_int(b, base + 3));
+
+   nir_def *outside = nir_imm_false(b);
+   for (unsigned k = 0; k < naxes; k++) {
+      auto c = nir_channel(b, coord, k);
+      auto t = nir_bcsel(b, nir_i2b(b, nir_channel(b, mirror, k)), nir_fabs(b, c), c);
+      outside = nir_ior(b, outside,
+                        nir_ior(b, nir_flt(b, t, nir_channel(b, lo, k)),
+                                nir_fge(b, t, nir_channel(b, hi, k))));
+   }
+
+   return nir_bcsel(b, outside,
+                    nir_trim_vector(b, color, tex->def.num_components),
+                    &tex->def);
+}
+
+bool
+r600_nir_lower_int32_border_pre_eg(nir_shader *shader, uint32_t mask)
+{
+   return LowerInt32BorderPreEG(mask).run(shader);
+}
+
+/* For the textures in the mask, the sampler view reads the X channel of
+ * the format into alpha (see r600_create_sampler_view_custom), so replace
+ * the alpha of the result with 1.
+ */
+class LowerAlphaOnePreEG : public NirLowerInstruction {
+public:
+   LowerAlphaOnePreEG(uint32_t mask):
+       m_mask(mask)
+   {
+   }
+
+private:
+   bool filter(const nir_instr *instr) const override;
+   nir_def *lower(nir_instr *instr) override;
+   uint32_t m_mask;
+};
+
+bool
+LowerAlphaOnePreEG::filter(const nir_instr *instr) const
+{
+   if (instr->type != nir_instr_type_tex)
+      return false;
+
+   auto tex = nir_instr_as_tex(instr);
+   switch (tex->op) {
+   case nir_texop_tex:
+   case nir_texop_txb:
+   case nir_texop_txl:
+   case nir_texop_txd:
+   case nir_texop_txf:
+   case nir_texop_txf_ms:
+      if (tex->def.num_components != 4)
+         return false;
+      break;
+   default:
+      return false;
+   }
+
+   return tex->texture_index < 32 && (m_mask & (1u << tex->texture_index)) &&
+          nir_tex_instr_src_index(tex, nir_tex_src_texture_offset) < 0;
+}
+
+nir_def *
+LowerAlphaOnePreEG::lower(nir_instr *instr)
+{
+   auto tex = nir_instr_as_tex(instr);
+   b->cursor = nir_after_instr(instr);
+
+   return nir_vector_insert_imm(b, &tex->def, nir_imm_float(b, 1.0f), 3);
+}
+
+bool
+r600_nir_lower_alpha_one_pre_eg(nir_shader *shader, uint32_t mask)
+{
+   return LowerAlphaOnePreEG(mask).run(shader);
+}
+
+/* See r600_nearest_snap_mask(): replace the X and Y coordinates of a
+ * point sampled fetch by the center of the texel they lie in, so that
+ * the hardware's rounding cannot move them into the next texel. */
+class LowerNearestSnapPreEG : public NirLowerInstruction {
+public:
+   LowerNearestSnapPreEG(uint32_t mask):
+       m_mask(mask)
+   {
+   }
+
+private:
+   bool filter(const nir_instr *instr) const override;
+   nir_def *lower(nir_instr *instr) override;
+   uint32_t m_mask;
+};
+
+bool
+LowerNearestSnapPreEG::filter(const nir_instr *instr) const
+{
+   if (instr->type != nir_instr_type_tex)
+      return false;
+
+   auto tex = nir_instr_as_tex(instr);
+   switch (tex->op) {
+   case nir_texop_tex:
+   case nir_texop_txb:
+   case nir_texop_txl:
+   case nir_texop_txd:
+      break;
+   default:
+      return false;
+   }
+
+   switch (tex->sampler_dim) {
+   case GLSL_SAMPLER_DIM_1D:
+   case GLSL_SAMPLER_DIM_2D:
+   case GLSL_SAMPLER_DIM_3D:
+   case GLSL_SAMPLER_DIM_RECT:
+      break;
+   default:
+      return false;
+   }
+
+   return tex->sampler_index < 32 && (m_mask & (1u << tex->sampler_index)) &&
+          tex->texture_index == tex->sampler_index &&
+          nir_tex_instr_src_index(tex, nir_tex_src_texture_offset) < 0 &&
+          nir_tex_instr_src_index(tex, nir_tex_src_sampler_offset) < 0 &&
+          nir_tex_instr_src_index(tex, nir_tex_src_projector) < 0 &&
+          nir_tex_instr_src_index(tex, nir_tex_src_coord) >= 0;
+}
+
+nir_def *
+LowerNearestSnapPreEG::lower(nir_instr *instr)
+{
+   auto tex = nir_instr_as_tex(instr);
+   b->cursor = nir_before_instr(instr);
+
+   int coord_idx = nir_tex_instr_src_index(tex, nir_tex_src_coord);
+   nir_def *coord = tex->src[coord_idx].src.ssa;
+   unsigned ncomp = MIN2(tex->coord_components - (tex->is_array ? 1 : 0), 2);
+
+   nir_def *size = nullptr;
+   if (tex->sampler_dim != GLSL_SAMPLER_DIM_RECT)
+      size = nir_i2f32(b, nir_get_texture_size(b, tex));
+
+   nir_def *comps[NIR_MAX_VEC_COMPONENTS];
+   for (unsigned i = 0; i < coord->num_components; i++) {
+      comps[i] = nir_channel(b, coord, i);
+      if (i >= ncomp)
+         continue;
+      if (size) {
+         nir_def *s = nir_channel(b, size, i);
+         comps[i] = nir_fdiv(b, nir_fadd_imm(b, nir_ffloor(b, nir_fmul(b, comps[i], s)), 0.5), s);
+      } else {
+         comps[i] = nir_fadd_imm(b, nir_ffloor(b, comps[i]), 0.5);
+      }
+   }
+   nir_src_rewrite(&tex->src[coord_idx].src, nir_vec(b, comps, coord->num_components));
+   return NIR_LOWER_INSTR_PROGRESS;
+}
+
+bool
+r600_nir_lower_nearest_snap_pre_eg(nir_shader *shader, uint32_t mask)
+{
+   return LowerNearestSnapPreEG(mask).run(shader);
 }
 
 

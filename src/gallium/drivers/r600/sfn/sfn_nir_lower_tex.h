@@ -7,12 +7,14 @@
 #ifndef SFN_NIR_LOWER_TEX_H
 #define SFN_NIR_LOWER_TEX_H
 
+#include "amd_family.h"
+
 struct nir_shader;
 
 bool
 r600_nir_lower_int_tg4(nir_shader *nir);
 bool
-r600_nir_lower_txl_txf_array_or_cube(nir_shader *shader);
+r600_nir_lower_txl_txf_array_or_cube(nir_shader *shader, enum amd_gfx_level gfx_level);
 bool
 r600_nir_lower_cube_to_2darray(nir_shader *shader);
 

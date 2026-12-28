@@ -68,6 +68,12 @@
 #define R600_CS_BLOCK_GRID_SIZE (8 * 4)
 #define R600_TCS_DEFAULT_LEVELS_SIZE (6 * 4)
 #define R600_BUFFER_INFO_OFFSET (R600_UCP_SIZE)
+/* R6xx/R7xx: after the 2 vec4s per sampler view of buffer info, 4 vec4s
+ * per sampler for emulating the border color of 32-bit integer textures:
+ * the lower and upper coordinate bounds, a mirror flag per axis and the
+ * border color.
+ */
+#define R600_INT32_BORDER_INFO_OFFSET (R600_BUFFER_INFO_OFFSET + NUM_TEX_UNITS * 2 * 16)
 
 /*
  * We only access this buffer through vtx clauses hence it's fine to exist
@@ -269,6 +275,9 @@ struct r600_pipe_sampler_view {
 	uint32_t			tex_resource_words[8];
 	bool				skip_mip_address_reloc;
 	bool				is_stencil_sampler;
+	/* R6xx/R7xx: DST_SEL_W reads the X channel; the shader forces the
+	 * alpha to 1. */
+	bool				force_alpha_one;
 };
 
 struct r600_rasterizer_state {
