@@ -1239,6 +1239,8 @@
 #define   S_038008_ENDIAN_SWAP(x)                      (((unsigned)(x) & 0x3) << 30)
 #define   G_038008_ENDIAN_SWAP(x)                      (((x) >> 30) & 0x3)
 #define   C_038008_ENDIAN_SWAP                         0x3FFFFFFF
+#define R_03800C_SQ_VTX_CONSTANT_WORD3_0             0x03800C
+#define   S_03800C_VTX_UNCACHED(x)                     (((unsigned)(x) & 0x1) << 2)
 #define R_03C000_SQ_TEX_SAMPLER_WORD0_0              0x03C000
 #define   S_03C000_CLAMP_X(x)                          (((unsigned)(x) & 0x7) << 0)
 #define   G_03C000_CLAMP_X(x)                          (((x) >> 0) & 0x7)

@@ -1754,7 +1754,11 @@ static void r600_emit_constant_buffers(struct r600_context *rctx,
 		radeon_emit(cs, /* RESOURCEi_WORD2 */
 			    S_038008_ENDIAN_SWAP(gs_ring_buffer ? ENDIAN_NONE : r600_endian_swap(32)) |
 			    S_038008_STRIDE(gs_ring_buffer ? 4 : 16));
-		radeon_emit(cs, 0); /* RESOURCEi_WORD3 */
+		/* Undocumented; same position as evergreen's UNCACHED. Without
+		 * it, GS draws lose output on RV730 when other processes use
+		 * the GPU.
+		 */
+		radeon_emit(cs, S_03800C_VTX_UNCACHED(gs_ring_buffer)); /* RESOURCEi_WORD3 */
 		radeon_emit(cs, 0); /* RESOURCEi_WORD4 */
 		radeon_emit(cs, 0); /* RESOURCEi_WORD5 */
 		radeon_emit(cs, 0xc0000000); /* RESOURCEi_WORD6 */
