@@ -1243,8 +1243,10 @@ create_dri_image_from_dmabuf_feedback(struct dri2_egl_surface *dri2_surf,
 {
    uint32_t flags;
 
-   /* We don't have valid dma-buf feedback, so return */
-   if (dri2_surf->dmabuf_feedback.main_device == 0)
+   /* Version 6 advertises sampling devices in the tranches. */
+   if (dri2_surf->dmabuf_feedback.main_device == 0 &&
+       zwp_linux_dmabuf_feedback_v1_get_version(dri2_surf->wl_dmabuf_feedback) <
+          ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_SAMPLING_SINCE_VERSION)
       return;
 
    /* Iterates through the dma-buf feedback to pick a new set of modifiers. The
@@ -1253,10 +1255,7 @@ create_dri_image_from_dmabuf_feedback(struct dri2_egl_surface *dri2_surf,
     * specify the target device in order to make the render device try its best
     * to allocate memory that can be directly scanned out by the KMS device. But
     * in the future this may change (newer versions of
-    * createImageWithModifiers). Also, we are safe to pick modifiers from
-    * tranches whose target device differs from the main device, as compositors
-    * do not expose (in dma-buf feedback tranches) formats/modifiers that are
-    * incompatible with the main device. */
+    * createImageWithModifiers). */
    util_dynarray_foreach (&dri2_surf->dmabuf_feedback.tranches,
                           struct dmabuf_feedback_tranche, tranche) {
       flags = use_flags;
