@@ -761,6 +761,9 @@ modifier_get_score(uint64_t mod)
 {
    switch (mod) {
    case DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED:
+      return 15;
+
+   case DRM_FORMAT_MOD_APPLE_INTERCHANGE:
       return 10;
 
    case DRM_FORMAT_MOD_APPLE_GPU_TILED:
@@ -782,6 +785,8 @@ choose_drm_format_mod(struct hk_device *dev, uint8_t plane_count,
    uint64_t best_mod = UINT64_MAX;
    uint32_t best_score = 0;
    bool can_compress = true;
+   bool can_interchange = ail_can_interchange(vk_format_to_pipe_format(info->format),
+                                              info->arrayLayers > 1);
 
    for (uint8_t plane = 0; plane < plane_count; plane++) {
       if (!hk_can_compress_create_info(dev, plane, info))
@@ -789,8 +794,11 @@ choose_drm_format_mod(struct hk_device *dev, uint8_t plane_count,
    }
 
    for (uint32_t i = 0; i < modifier_count; ++i) {
-      if (!can_compress &&
-          modifiers[i] == DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED)
+      if (!can_compress && ail_is_drm_modifier_compressed(modifiers[i]))
+         continue;
+
+      if (modifiers[i] == DRM_FORMAT_MOD_APPLE_INTERCHANGE &&
+         !can_interchange)
          continue;
 
       uint32_t score = modifier_get_score(modifiers[i]);

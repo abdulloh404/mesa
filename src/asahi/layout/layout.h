@@ -35,6 +35,12 @@ enum ail_tiling {
     * Fully twiddled.
     */
    AIL_TILING_TWIDDLED,
+
+   /**
+    * Interchange. Used exclusively for sharing buffers between
+    * hardware blocks.
+    */
+   AIL_TILING_INTERCHANGE,
 };
 
 /*
@@ -465,6 +471,15 @@ ail_can_compress(enum pipe_format format, unsigned w_px, unsigned h_px,
           ail_effective_height_sa(h_px, sample_count_sa) >= 16;
 }
 
+/* Interchange cannot be used for Z/S buffers or array textures */
+static inline bool
+ail_can_interchange(enum pipe_format format, bool is_array)
+{
+   return !util_format_is_depth_or_stencil(format) &&
+          !util_format_is_compressed(format) &&
+          !is_array;
+}
+
 /* AGX compression mode for an uncompessed subtile. Frustratingly, this seems to
  * depend on the format. It is possible that modes are actual 8-bit structures
  * with multiple fields rather than plain enumerations.
@@ -570,6 +585,8 @@ ail_drm_modifier_to_tiling(uint64_t modifier)
    case DRM_FORMAT_MOD_APPLE_GPU_TILED:
    case DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED:
       return AIL_TILING_GPU;
+   case DRM_FORMAT_MOD_APPLE_INTERCHANGE:
+      return AIL_TILING_INTERCHANGE;
    default:
       UNREACHABLE("Unsupported modifier");
    }
@@ -583,6 +600,7 @@ ail_is_drm_modifier_compressed(uint64_t modifier)
    case DRM_FORMAT_MOD_APPLE_GPU_TILED:
       return false;
    case DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED:
+   case DRM_FORMAT_MOD_APPLE_INTERCHANGE:
       return true;
    default:
       UNREACHABLE("Unsupported modifier");
