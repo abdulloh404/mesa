@@ -1847,7 +1847,7 @@ intel_device_info_init_common(int pci_id, bool building,
    }
 
    /*
-    * Gfx 12.5 moved scratch to a surface and SURFTYPE_SCRATCH has this pitch
+    * Gfx 12.5+ moved scratch to a surface and SURFTYPE_SCRATCH has this pitch
     * restriction:
     *
     * BSpec 43862 (r52666)
@@ -1855,11 +1855,32 @@ intel_device_info_init_common(int pci_id, bool building,
     *    For surfaces of type SURFTYPE_SCRATCH, valid range of pitch is:
     *    [63,262143] -> [64B, 256KB]
     *
+    * Then Gfx 35+ increased the supported size by adding a bit to change the
+    * surface pitch unit from bytes to cachelines.
+    *
+    * BSpec 57023 (r64135)
+    *    If RenderSurfaceState.ExtendScratchSize (DW5[14]) is set to 1, for
+    *    surfaces of type SURFTYPE_SCRATCH, the unit of Pitch field is in
+    *    cachelines (64 bytes). Valid range of Pitch is: [0, 262143]
+    *    cachelines == [64B, 16 MB]
+    *
+    *    If RenderSurfaceState.ExtendScratchSize (DW5[14]) is set to 0, for
+    *    surfaces of type SURFTYPE_SCRATCH, the unit of Pitch field is in
+    *    bytes. Valid range of Pitch is: [63, 262143] bytes == [64B, 256KB].
+    *    In this case, the pitch value must be in multiples of 64 (with a
+    *    minimum of 64).
+    *
     * The pitch of the surface is the scratch size per thread and the surface
     * should be large enough to accommodate every physical thread.
     */
-   devinfo->max_scratch_size_per_thread = devinfo->verx10 >= 125 ?
-                                          (256 * 1024) : (2 * 1024 * 1024);
+   if (devinfo->verx10 >= 350) {
+      devinfo->max_scratch_size_per_thread = (16 * 1024 * 1024);
+   } else if (devinfo->verx10 >= 125) {
+      devinfo->max_scratch_size_per_thread = (256 * 1024);
+   } else {
+      devinfo->max_scratch_size_per_thread = (2 * 1024 * 1024);
+   }
+
    intel_device_info_update_cs_workgroup_threads(devinfo);
 
    return true;
