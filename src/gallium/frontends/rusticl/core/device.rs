@@ -1595,8 +1595,9 @@ impl Device {
         let lib_clc = spirv::SPIRVBin::get_lib_clc(dev_base.screen(), spirv_to_nir_opts);
         match &lib_clc {
             None => eprintln!(
-                "Libclc failed to load. Please make sure it is installed and provides
-                spirv-mesa3d-.spv and/or spirv64-mesa3d-.spv"
+                "Libclc failed to load. Please make sure it is installed and provides \
+                spirv-mesa3d-.spv and/or spirv64-mesa3d-.spv, or \
+                spirv32-unknown-unknown/libclc.spv and/or spirv64-unknown-unknown/libclc.spv."
             ),
             Some(libclc) => {
                 if !libclc.has_function(c"__clc_mesa_libclc_version") {

@@ -40,10 +40,8 @@ if not _shared_llvm or \
   _libmesaclc_cpp_args += ['-DUSE_STATIC_OPENCL_C_H=1']
 endif
 
-if dep_clc.found()
+if libclc_dirs.length() > 0
   files_libmesaclc += 'nir_load_libclc.c'
-
-  _basedir = dep_clc.get_variable(pkgconfig : 'libexecdir')
 
   _static_libclc = get_option('static-libclc')
   if _static_libclc.length() > 0
@@ -58,7 +56,23 @@ if dep_clc.found()
     foreach s : _static_libclc
       _libmesaclc_c_args += '-DHAVE_STATIC_LIBCLC_@0@'.format(s.to_upper())
       f = '@0@-mesa3d-.spv'.format(s)
-      _libclc_file = _basedir / f
+      # Since LLVM 23, libclc installs its SPIR-V files as
+      # <target-triple>/libclc.spv.
+      _triple = s == 'spirv' ? 'spirv32-unknown-unknown' : 'spirv64-unknown-unknown'
+      _libclc_candidates = []
+      foreach d : libclc_dirs
+        _libclc_candidates += [d / f, d / _triple / 'libclc.spv']
+      endforeach
+      _libclc_file = ''
+      foreach c : _libclc_candidates
+        if _libclc_file == '' and fs.is_file(c)
+          _libclc_file = c
+        endif
+      endforeach
+      if _libclc_file == ''
+        error('static-libclc: libclc SPIR-V for @0@ not found. Tried:\n  @1@'.format(
+              s, '\n  '.join(_libclc_candidates)))
+      endif
       if _zstd_static_libclc
         _libclc_file = custom_target(
           '@0@.zstd'.format(f),
@@ -79,7 +93,7 @@ if dep_clc.found()
       )
     endforeach
   else
-    _libmesaclc_c_args += ['-DDYNAMIC_LIBCLC_PATH="@0@/"'.format(_basedir)]
+    _libmesaclc_c_args += ['-DDYNAMIC_LIBCLC_DIRS="@0@"'.format(':'.join(libclc_dirs))]
     if not cc.has_function('mmap')
       error('mmap required for dynamic libCLC loading')
     endif

@@ -28,7 +28,7 @@
 #include "nir_spirv.h"
 #include "util/mesa-blake3.h"
 
-#ifdef DYNAMIC_LIBCLC_PATH
+#ifdef DYNAMIC_LIBCLC_DIRS
 #include <fcntl.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -52,7 +52,10 @@ struct clc_file {
    unsigned bit_size;
    const char *static_data;
    size_t static_data_size;
-   const char *sys_paths[2];
+   /* File name used by mesa-libclc and libclc before LLVM 23 */
+   const char *mesa_name;
+   /* Since LLVM 23 libclc is installed as <triple>/libclc.spv */
+   const char *triple;
 };
 
 static const struct clc_file libclc_files[] = {
@@ -62,12 +65,8 @@ static const struct clc_file libclc_files[] = {
       .static_data = libclc_spirv_mesa3d_spv,
       .static_data_size = sizeof(libclc_spirv_mesa3d_spv),
 #endif
-#ifdef DYNAMIC_LIBCLC_PATH
-      .sys_paths = {
-         DYNAMIC_LIBCLC_PATH "spirv-mesa3d-.spv",
-         DYNAMIC_LIBCLC_PATH "spirv32-unknown-unknown/libclc.spv",
-      },
-#endif
+      .mesa_name = "spirv-mesa3d-.spv",
+      .triple = "spirv32-unknown-unknown",
    },
    {
       .bit_size = 64,
@@ -75,12 +74,8 @@ static const struct clc_file libclc_files[] = {
       .static_data = libclc_spirv64_mesa3d_spv,
       .static_data_size = sizeof(libclc_spirv64_mesa3d_spv),
 #endif
-#ifdef DYNAMIC_LIBCLC_PATH
-      .sys_paths = {
-         DYNAMIC_LIBCLC_PATH "spirv64-mesa3d-.spv",
-         DYNAMIC_LIBCLC_PATH "spirv64-unknown-unknown/libclc.spv",
-      },
-#endif
+      .mesa_name = "spirv64-mesa3d-.spv",
+      .triple = "spirv64-unknown-unknown",
    },
 };
 
@@ -150,7 +145,7 @@ map_clc_data(struct clc_data *clc)
       return true;
    }
 
-#ifdef DYNAMIC_LIBCLC_PATH
+#ifdef DYNAMIC_LIBCLC_DIRS
    if (clc->size % SPIRV_WORD_SIZE != 0) {
       fprintf(stderr, "File length isn't a multiple of the word size\n");
       return false;
@@ -178,13 +173,66 @@ close_clc_data(struct clc_data *clc)
       return;
    }
 
-#ifdef DYNAMIC_LIBCLC_PATH
+#ifdef DYNAMIC_LIBCLC_DIRS
    if (clc->data)
       munmap((void *)clc->data, clc->size);
    clc->data = NULL;
    close(clc->fd);
 #endif
 }
+
+#ifdef DYNAMIC_LIBCLC_DIRS
+static bool
+open_clc_file(struct clc_data *clc, const char *path)
+{
+   int fd = open(path, O_RDONLY);
+   if (fd < 0)
+      return false;
+
+   struct stat stat;
+   int ret = fstat(fd, &stat);
+   if (ret < 0) {
+      fprintf(stderr, "fstat failed on %s: %m\n", path);
+      close(fd);
+      return false;
+   }
+
+   clc->fd = fd;
+   clc->size = stat.st_size;
+
+   if (!map_clc_data(clc)) {
+      close_clc_data(clc);
+      return false;
+   }
+
+   blake3_hasher ctx;
+   _mesa_blake3_init(&ctx);
+   _mesa_blake3_update(&ctx, clc->data, clc->size);
+   _mesa_blake3_final(&ctx, clc->cache_key);
+
+   return true;
+}
+
+/* Looks for the libclc SPIR-V in dir, trying both file layouts. */
+static bool
+open_clc_file_in_dir(struct clc_data *clc, const char *dir)
+{
+   const char *const fmts[] = { "%s/%s", "%s/%s/libclc.spv" };
+   const char *const names[] = { clc->file->mesa_name, clc->file->triple };
+
+   for (unsigned i = 0; i < ARRAY_SIZE(fmts); i++) {
+      char *path = NULL;
+      if (asprintf(&path, fmts[i], dir, names[i]) < 0)
+         continue;
+      bool found = open_clc_file(clc, path);
+      free(path);
+      if (found)
+         return true;
+   }
+
+   return false;
+}
+#endif
 
 static bool
 open_clc_data(struct clc_data *clc, unsigned ptr_bit_size)
@@ -199,35 +247,17 @@ open_clc_data(struct clc_data *clc, unsigned ptr_bit_size)
       return true;
    }
 
-#ifdef DYNAMIC_LIBCLC_PATH
-   for (unsigned i = 0; i < ARRAY_SIZE(clc->file->sys_paths); i++) {
-      const char *sys_path = clc->file->sys_paths[i];
-      int fd = open(sys_path, O_RDONLY);
-      if (fd < 0)
-         continue;
-
-      struct stat stat;
-      int ret = fstat(fd, &stat);
-      if (ret < 0) {
-         fprintf(stderr, "fstat failed on %s: %m\n", sys_path);
-         close(fd);
-         continue;
-      }
-
-      clc->fd = fd;
-      clc->size = stat.st_size;
-
-      if (!map_clc_data(clc)) {
-         close_clc_data(clc);
-         continue;
-      }
-
-      blake3_hasher ctx;
-      _mesa_blake3_init(&ctx);
-      _mesa_blake3_update(&ctx, clc->data, clc->size);
-      _mesa_blake3_final(&ctx, clc->cache_key);
-
-      return true;
+#ifdef DYNAMIC_LIBCLC_DIRS
+   char *dirs = strdup(DYNAMIC_LIBCLC_DIRS);
+   if (dirs) {
+      char *save = NULL;
+      bool found = false;
+      for (char *dir = strtok_r(dirs, ":", &save); dir && !found;
+           dir = strtok_r(NULL, ":", &save))
+         found = open_clc_file_in_dir(clc, dir);
+      free(dirs);
+      if (found)
+         return true;
    }
 #endif
 

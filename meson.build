@@ -1080,17 +1080,6 @@ with_poly = [
   with_kosmickrisp_vk, with_panfrost_vk
 ].contains(true)
 
-dep_clc = null_dep
-if with_gallium_rusticl or with_microsoft_clc
-  dep_clc = dependency('mesa-libclc', required : false,
-    not_found_message :
-    'mesa-libclc not found. Build will fall back to upstream libclc, however ' +
-    'this is not recommended for most use cases.')
-  if not dep_clc.found()
-    dep_clc = dependency('libclc')
-  endif
-endif
-
 with_gfx_compute = [
   with_any_opengl,
   with_any_vk,
@@ -2188,6 +2177,52 @@ if with_clc
     foreach m : clang_modules
       dep_clang += cpp.find_library(m, dirs : llvm_libdir, required : true)
     endforeach
+  endif
+endif
+
+# Directories searched for the libclc SPIR-V files. Each directory may contain
+# either the old file layout (spirv-mesa3d-.spv, spirv64-mesa3d-.spv) or the
+# layout used since LLVM 23 (spirv32-unknown-unknown/libclc.spv,
+# spirv64-unknown-unknown/libclc.spv).
+libclc_dirs = []
+if with_gallium_rusticl or with_microsoft_clc
+  dep_clc = dependency('mesa-libclc', required : false,
+    not_found_message :
+    'mesa-libclc not found. Build will fall back to upstream libclc, however ' +
+    'this is not recommended for most use cases.')
+  if not dep_clc.found()
+    dep_clc = dependency('libclc', required : false)
+  endif
+
+  if dep_clc.found()
+    libclc_dirs = [dep_clc.get_variable(pkgconfig : 'libexecdir')]
+  else
+    # LLVM 23 and newer don't install a pkg-config file for libclc, so search
+    # the locations a standalone libclc build installs to by default.
+    libclc_dirs = [get_option('prefix') / get_option('datadir') / 'clc']
+    if not libclc_dirs.contains('/usr/local/share/clc')
+      libclc_dirs += '/usr/local/share/clc'
+    endif
+
+    # libclc built as part of LLVM 23 and newer is installed into clang's
+    # resource directory as lib/<triple>/libclc.spv. Ask clang for that
+    # directory, as CLANG_RESOURCE_DIR may relocate it, and fall back to
+    # clang's default.
+    _clang_resource_dir = dep_llvm.get_variable(cmake : 'LLVM_INSTALL_PREFIX',
+                                                configtool : 'prefix') / \
+                          'lib' / 'clang' / dep_llvm.version().split('.')[0]
+    _clang = dep_llvm.get_variable(cmake : 'LLVM_TOOLS_BINARY_DIR',
+                                   configtool : 'bindir') / 'clang'
+    if fs.is_file(_clang)
+      _r = run_command(_clang, '-print-resource-dir', check : false)
+      if _r.returncode() == 0 and _r.stdout().strip() != ''
+        _clang_resource_dir = _r.stdout().strip()
+      endif
+    endif
+    libclc_dirs += _clang_resource_dir / 'lib'
+
+    message('libclc pkg-config file not found, searching for libclc in: ' +
+            ', '.join(libclc_dirs))
   endif
 endif
 
