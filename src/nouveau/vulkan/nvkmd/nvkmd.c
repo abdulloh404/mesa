@@ -5,6 +5,7 @@
 
 #include "nvkmd.h"
 #include "nouveau/nvkmd_nouveau.h"
+#include "nvopen/nvkmd_nvopen.h"
 #include "nv_push.h"
 #include "util/cache_ops.h"
 #include "util/u_math.h"
@@ -88,8 +89,20 @@ nvkmd_try_create_pdev_for_drm(struct _drmDevice *drm_device,
                               enum nvk_debug debug_flags,
                               struct nvkmd_pdev **pdev_out)
 {
-   return nvkmd_nouveau_try_create_pdev(drm_device, log_obj,
-                                        debug_flags, pdev_out);
+   VkResult result = nvkmd_nouveau_try_create_pdev(drm_device, log_obj,
+                                                   debug_flags, pdev_out);
+
+   /* 
+    * When nouveau.ko is not loaded, VK_ERROR_INCOMPATIBLE_DRIVER will be thrown
+    */
+   if (result != VK_ERROR_INCOMPATIBLE_DRIVER)
+      return result;
+
+   /* 
+    * Fallback to the nvidia-open (nvidia-drm.ko + nvidia.ko) based backend
+    */
+   return nvkmd_nvopen_try_create_pdev(drm_device, log_obj,
+                                       debug_flags, pdev_out);
 }
 
 VkResult MUST_CHECK
