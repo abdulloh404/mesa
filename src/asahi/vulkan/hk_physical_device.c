@@ -1228,8 +1228,12 @@ hk_create_drm_physical_device(struct vk_instance *_instance,
    struct hk_instance *instance = (struct hk_instance *)_instance;
    VkResult result;
 
+   bool bus_supported = drm_device->bustype == DRM_BUS_PLATFORM ||
+                        (drm_device->bustype == DRM_BUS_PCI &&
+                         drm_device->deviceinfo.pci->vendor_id == 0x1af4);
+
    if (!(drm_device->available_nodes & (1 << DRM_NODE_RENDER)) ||
-       drm_device->bustype != DRM_BUS_PLATFORM)
+       !bus_supported)
       return VK_ERROR_INCOMPATIBLE_DRIVER;
 
    const char *path = drm_device->nodes[DRM_NODE_RENDER];
