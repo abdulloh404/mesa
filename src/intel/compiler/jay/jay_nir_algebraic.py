@@ -86,7 +86,7 @@ for sz in [8, 16, 32, 64]:
         (('ushr', f'a@{sz}', b), ('ushr_intel', a, shift)),
     ])
 
-for s in range(1, 31):
+for s in range(1, 32):
     mask = 0xffffffff << s
     lower_algebraic.extend([
         (('iadd', ('ishl', 'a@32', s), ('iand', 'b@32', ~mask)),
@@ -129,7 +129,7 @@ lower_algebraic.extend([
 ])
 
 # Fuse iadd+ishl. Prefer imad over umad so we can fold more modifiers.
-for i in range(2, 14):
+for i in range(2, 15):
     lower_algebraic.extend([
         (('iadd', ('ishl(is_only_used_by_iadd)', 'b@32', i), c),
          ('imad_32x16_intel', b, 1 << i, c)),
@@ -139,7 +139,7 @@ for i in range(2, 14):
     ])
 
 lower_algebraic.extend([
-    (('iadd', ('ishl(is_only_used_by_iadd)', 'b@32', i), c),
+    (('iadd', ('ishl(is_only_used_by_iadd)', 'b@32', 15), c),
      ('umad_32x16_intel', b, 1 << 15, c)),
 ])
 
