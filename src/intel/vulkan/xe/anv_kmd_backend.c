@@ -28,6 +28,8 @@
 #include "anv_private.h"
 
 #include "xe/anv_batch_chain.h"
+#include "xe/anv_device.h"
+#include "xe/anv_queue.h"
 
 #include "drm-uapi/gpu_scheduler.h"
 #include "drm-uapi/xe_drm.h"
@@ -455,6 +457,30 @@ xe_bo_alloc_flags_to_bo_flags(struct anv_device *device,
    return 0;
 }
 
+static VkResult
+xe_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
+                                     struct anv_bo *bo,
+                                     enum anv_bo_alloc_flags alloc_flags,
+                                     uint32_t *bo_flags)
+{
+   *bo_flags = xe_bo_alloc_flags_to_bo_flags(device, alloc_flags);
+   return VK_SUCCESS;
+}
+
+static uint32_t
+xe_queue_get_exec_id(struct anv_queue *queue)
+{
+   return queue->exec_queue_id;
+}
+
+static VkResult
+xe_device_setup_context_or_vm(struct anv_device *device,
+                              const VkDeviceCreateInfo *pCreateInfo,
+                              const uint32_t num_queues)
+{
+   return anv_xe_device_setup_vm(device);
+}
+
 const struct anv_kmd_backend *
 anv_xe_kmd_backend_get(void)
 {
@@ -468,7 +494,17 @@ anv_xe_kmd_backend_get(void)
       .vm_unbind_bo = xe_vm_unbind_bo,
       .queue_exec_locked = xe_queue_exec_locked,
       .queue_exec_async = xe_queue_exec_async,
+      .queue_get_exec_id = xe_queue_get_exec_id,
       .bo_alloc_flags_to_bo_flags = xe_bo_alloc_flags_to_bo_flags,
+      .import_bo_alloc_flags_to_bo_flags = xe_import_bo_alloc_flags_to_bo_flags,
+      .physical_device_get_parameters = anv_xe_physical_device_get_parameters,
+      .physical_device_init_memory_types = anv_xe_physical_device_init_memory_types,
+      .device_setup_context_or_vm = xe_device_setup_context_or_vm,
+      .device_destroy_context_or_vm = anv_xe_device_destroy_vm,
+      .device_check_status = anv_xe_device_check_status,
+      .device_alloc_get_vm_faults = anv_xe_device_alloc_get_vm_faults,
+      .create_engine = anv_xe_create_engine,
+      .destroy_engine = anv_xe_destroy_engine,
    };
    return &xe_backend;
 }

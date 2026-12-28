@@ -47,9 +47,6 @@
 #include "common/intel_common.h"
 #include "common/intel_debug_identifier.h"
 
-#include "i915/anv_device.h"
-#include "xe/anv_device.h"
-
 #include "genxml/gen70_pack.h"
 #include "genxml/genX_bits.h"
 #include "wsi_common_private.h"
@@ -253,39 +250,6 @@ static struct intel_mapped_pinned_buffer_alloc aux_map_allocator = {
    .alloc = intel_aux_map_buffer_alloc,
    .free = intel_aux_map_buffer_free,
 };
-
-static VkResult
-anv_device_setup_context_or_vm(struct anv_device *device,
-                               const VkDeviceCreateInfo *pCreateInfo,
-                               const uint32_t num_queues)
-{
-   switch (device->info->kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      return anv_i915_device_setup_context(device, pCreateInfo, num_queues);
-   case INTEL_KMD_TYPE_XE:
-      return anv_xe_device_setup_vm(device);
-   default:
-      UNREACHABLE("Missing");
-      return VK_ERROR_UNKNOWN;
-   }
-}
-
-static bool
-anv_device_destroy_context_or_vm(struct anv_device *device)
-{
-   switch (device->info->kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      if (device->physical->has_vm_control)
-         return anv_i915_device_destroy_vm(device);
-      else
-         return intel_gem_destroy_context(device->fd, device->context_id);
-   case INTEL_KMD_TYPE_XE:
-      return anv_xe_device_destroy_vm(device);
-   default:
-      UNREACHABLE("Missing");
-      return false;
-   }
-}
 
 static VkResult
 anv_device_init_trtt(struct anv_device *device)
@@ -921,16 +885,7 @@ VkResult anv_CreateDevice(
       goto fail_fd;
    }
 
-   switch (device->info->kmd_type) {
-   case INTEL_KMD_TYPE_I915:
-      device->vk.check_status = anv_i915_device_check_status;
-      break;
-   case INTEL_KMD_TYPE_XE:
-      device->vk.check_status = anv_xe_device_check_status;
-      break;
-   default:
-      UNREACHABLE("Missing");
-   }
+   device->vk.check_status = device->kmd_backend->device_check_status;
 
    device->vk.copy_sync_payloads = vk_drm_syncobj_copy_payloads;
    device->vk.command_buffer_ops = &anv_cmd_buffer_ops;
@@ -944,7 +899,7 @@ VkResult anv_CreateDevice(
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++)
       num_queues += pCreateInfo->pQueueCreateInfos[i].queueCount;
 
-   result = anv_device_setup_context_or_vm(device, pCreateInfo, num_queues);
+   result = device->kmd_backend->device_setup_context_or_vm(device, pCreateInfo, num_queues);
    if (result != VK_SUCCESS)
       goto fail_fd;
 
@@ -1504,7 +1459,7 @@ VkResult anv_CreateDevice(
  fail_queues_alloc:
    vk_free(&device->vk.alloc, device->queues);
  fail_context_id:
-   anv_device_destroy_context_or_vm(device);
+   device->kmd_backend->device_destroy_context_or_vm(device);
  fail_fd:
    intel_virtio_unref_fd(device->fd);
    close(device->fd);
@@ -1655,7 +1610,7 @@ void anv_DestroyDevice(
 
    ralloc_free(device->fp64_nir);
 
-   anv_device_destroy_context_or_vm(device);
+   device->kmd_backend->device_destroy_context_or_vm(device);
 
    if (INTEL_DEBUG(DEBUG_BATCH) || INTEL_DEBUG(DEBUG_BATCH_STATS)) {
       for (unsigned i = 0; i < pdevice->queue.family_count; i++) {
@@ -2641,12 +2596,8 @@ anv_device_get_pat_entry(struct anv_device *device,
 struct intel_pagefault_buffer *
 anv_device_alloc_get_vm_faults(struct anv_device *device)
 {
-   if (!device->physical->can_get_vm_faults)
+   if (!device->physical->can_get_vm_faults ||
+       !device->kmd_backend->device_alloc_get_vm_faults)
       return NULL;
-   switch (device->info->kmd_type) {
-   case INTEL_KMD_TYPE_XE:
-      return anv_xe_device_alloc_get_vm_faults(device);
-   default:
-      return NULL;
-   }
+   return device->kmd_backend->device_alloc_get_vm_faults(device);
 }

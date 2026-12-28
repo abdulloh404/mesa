@@ -127,11 +127,17 @@ anv_gem_fd_to_handle(struct anv_device *device, int fd)
    UNREACHABLE("Unused");
 }
 
-VkResult
-anv_gem_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
-                                          struct anv_bo *bo,
-                                          enum anv_bo_alloc_flags alloc_flags,
-                                          uint32_t *bo_flags)
+static uint32_t
+stub_queue_get_exec_id(struct anv_queue *queue)
+{
+   return 0;
+}
+
+static VkResult
+stub_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
+                                       struct anv_bo *bo,
+                                       enum anv_bo_alloc_flags alloc_flags,
+                                       uint32_t *bo_flags)
 {
    return VK_SUCCESS;
 }
@@ -149,6 +155,51 @@ stub_vm_bind_bo(struct anv_device *device, struct anv_bo *bo)
    return VK_SUCCESS;
 }
 
+static VkResult
+stub_physical_device_get_parameters(struct anv_physical_device *device)
+{
+   return VK_SUCCESS;
+}
+
+static VkResult
+stub_physical_device_init_memory_types(struct anv_physical_device *device)
+{
+   return VK_SUCCESS;
+}
+
+static VkResult
+stub_device_setup_context_or_vm(struct anv_device *device,
+                                const VkDeviceCreateInfo *pCreateInfo,
+                                const uint32_t num_queues)
+{
+   return VK_SUCCESS;
+}
+
+static bool
+stub_device_destroy_context_or_vm(struct anv_device *device)
+{
+   return true;
+}
+
+static VkResult
+stub_device_check_status(struct vk_device *vk_device)
+{
+   return VK_SUCCESS;
+}
+
+static VkResult
+stub_create_engine(struct anv_device *device,
+                   struct anv_queue *queue,
+                   const VkDeviceQueueCreateInfo *pCreateInfo)
+{
+   return VK_SUCCESS;
+}
+
+static void
+stub_destroy_engine(struct anv_device *device, struct anv_queue *queue)
+{
+}
+
 const struct anv_kmd_backend *anv_stub_kmd_backend_get(void)
 {
    static const struct anv_kmd_backend stub_backend = {
@@ -161,7 +212,16 @@ const struct anv_kmd_backend *anv_stub_kmd_backend_get(void)
       .vm_unbind_bo = stub_vm_bind_bo,
       .queue_exec_locked = stub_queue_exec_locked,
       .queue_exec_async = stub_queue_exec_async,
+      .queue_get_exec_id = stub_queue_get_exec_id,
       .bo_alloc_flags_to_bo_flags = stub_bo_alloc_flags_to_bo_flags,
+      .import_bo_alloc_flags_to_bo_flags = stub_import_bo_alloc_flags_to_bo_flags,
+      .physical_device_get_parameters = stub_physical_device_get_parameters,
+      .physical_device_init_memory_types = stub_physical_device_init_memory_types,
+      .device_setup_context_or_vm = stub_device_setup_context_or_vm,
+      .device_destroy_context_or_vm = stub_device_destroy_context_or_vm,
+      .device_check_status = stub_device_check_status,
+      .create_engine = stub_create_engine,
+      .destroy_engine = stub_destroy_engine,
    };
    return &stub_backend;
 }
