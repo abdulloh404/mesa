@@ -4138,6 +4138,23 @@ pvr_resolve_unemitted_resolve_attachments(struct pvr_cmd_buffer *cmd_buffer,
    return pvr_arch_cmd_buffer_end_sub_cmd(cmd_buffer);
 }
 
+static void pvr_add_memory_barriers(VkCommandBuffer cmd_buffer,
+                                    const VkMemoryBarrier2 *barriers,
+                                    uint32_t count)
+{
+   VkDependencyInfo dep_info = {
+      .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+      .pNext = NULL,
+      .dependencyFlags = 0,
+      .memoryBarrierCount = count,
+      .pMemoryBarriers = barriers,
+      .bufferMemoryBarrierCount = 0,
+      .imageMemoryBarrierCount = 0
+   };
+
+   PVR_PER_ARCH(CmdPipelineBarrier2)(cmd_buffer, &dep_info);
+}
+
 void PVR_PER_ARCH(CmdBeginRenderPass2)(
    VkCommandBuffer commandBuffer,
    const VkRenderPassBeginInfo *pRenderPassBeginInfo,
@@ -4152,10 +4169,14 @@ void PVR_PER_ARCH(CmdBeginRenderPass2)(
    struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
    VkResult result;
 
-   PVR_CHECK_COMMAND_BUFFER_BUILDING_STATE(cmd_buffer);
-
    assert(!state->render_pass_info.pass);
    assert(cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY);
+
+   pvr_add_memory_barriers(commandBuffer,
+                           pass->src_ext_barriers,
+                           pass->subpass_count);
+
+   PVR_CHECK_COMMAND_BUFFER_BUILDING_STATE(cmd_buffer);
 
    /* FIXME: Create a separate function for everything using pass->subpasses,
     * look at cmd_buffer_begin_subpass() for example. */
@@ -9526,13 +9547,14 @@ void PVR_PER_ARCH(CmdEndRenderPass2)(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(pvr_cmd_buffer, cmd_buffer, commandBuffer);
    struct pvr_cmd_buffer_state *state = &cmd_buffer->state;
+   const struct pvr_render_pass *pass = state->render_pass_info.pass;
    struct pvr_image_view **attachments;
    VkClearValue *clear_values;
    VkResult result;
 
    PVR_CHECK_COMMAND_BUFFER_BUILDING_STATE(cmd_buffer);
 
-   assert(state->render_pass_info.pass);
+   assert(pass);
    assert(state->render_pass_info.framebuffer);
 
    result = pvr_arch_cmd_buffer_end_sub_cmd(cmd_buffer);
@@ -9552,6 +9574,10 @@ void PVR_PER_ARCH(CmdEndRenderPass2)(VkCommandBuffer commandBuffer,
 
    state->render_pass_info.attachments = attachments;
    state->render_pass_info.clear_values = clear_values;
+
+   pvr_add_memory_barriers(commandBuffer,
+                           pass->dst_ext_barriers,
+                           pass->subpass_count);
 }
 
 static VkResult

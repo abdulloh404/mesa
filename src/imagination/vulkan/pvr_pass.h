@@ -125,6 +125,10 @@ struct pvr_render_pass {
     * pvr_render_pass::multiview_enabled.
     */
    bool multiview_enabled;
+
+   /* Arrays with subpass_count elements */
+   struct VkMemoryBarrier2 *src_ext_barriers;
+   struct VkMemoryBarrier2 *dst_ext_barriers;
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(pvr_render_pass,
