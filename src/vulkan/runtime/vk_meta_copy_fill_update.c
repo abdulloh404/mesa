@@ -2560,7 +2560,7 @@ copy_memory_region(struct vk_command_buffer *cmd, struct vk_meta_device *meta,
    /* Pick the first power-of-two of the combined src/dst address and size as
     * our alignment. We limit the chunk size to 16 bytes (a uvec4) for now.
     */
-   key.chunk_size = MIN2(16, 1 << (ffs(align) - 1));
+   key.chunk_size = 1u << MIN2(4, ffsll(align) - 1);
 
    VkPipelineLayout pipeline_layout;
    VkPipeline pipeline;
