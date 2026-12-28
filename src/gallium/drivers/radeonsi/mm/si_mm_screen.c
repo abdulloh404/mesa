@@ -436,6 +436,8 @@ static bool si_vid_is_format_supported(struct pipe_screen *screen, enum pipe_for
       return formats.p010;
    case PIPE_FORMAT_P012:
       return formats.p012;
+   case PIPE_FORMAT_P016:
+      return formats.p016;
    case PIPE_FORMAT_Y8_400_UNORM:
       return formats.y8_400;
    case PIPE_FORMAT_U8Y8V8Y8_422_UNORM:
