@@ -849,7 +849,9 @@ try_reassign_split_vector(pr_opt_ctx& ctx, aco_ptr<Instruction>& instr)
             continue;
          }
 
-         /* Don't propagate misaligned SGPRs. */
+         /* Don't propagate misaligned registers. */
+         if (!is_vgpr_aligned(ctx.program, instr.get(), op.regClass(), reg))
+            break;
          if (op.regClass() == s2 && reg.reg() % 2 != 0)
             break;
          if (op.regClass().type() == RegType::sgpr && op.size() >= 3 && reg.reg() % 4 != 0)
