@@ -5532,11 +5532,14 @@ static void
 radv_update_bound_fast_clear_ds(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                                 VkClearDepthStencilValue ds_clear_value, VkImageAspectFlags aspects)
 {
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_image *image = iview->image;
    struct radv_cmd_stream *cs = cmd_buffer->cs;
 
    if (cmd_buffer->state.render.ds_att.iview == NULL || cmd_buffer->state.render.ds_att.iview->image != image)
       return;
+
+   radeon_check_space(device->ws, cs->b, 4 /* set DB_*_CLEAR */ + 3 /* radv_update_zrange_precision: DB_Z_INFO */);
 
    radeon_begin_predicate(cs, cmd_buffer->state.cond_render.enabled);
 
@@ -5574,13 +5577,16 @@ radv_set_ds_clear_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
    uint32_t level_count = vk_image_subresource_level_count(&image->vk, range);
+   const unsigned engine = cmd_buffer->qf == RADV_QUEUE_GENERAL && pdev->info.has_load_ctx_reg_pkt
+                              ? V_371_PREFETCH_PARSER
+                              : V_371_MICRO_ENGINE;
 
    if (aspects == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
       uint64_t va = radv_get_ds_clear_value_va(image, range->baseMipLevel);
 
       /* Use the fastest way when both aspects are used. */
-      ASSERTED unsigned cdw_end = radv_cs_write_data_head(device, cs, V_371_MICRO_ENGINE, va, 2 * level_count,
-                                                          cmd_buffer->state.cond_render.enabled);
+      ASSERTED unsigned cdw_end =
+         radv_cs_write_data_head(device, cs, engine, va, 2 * level_count, cmd_buffer->state.cond_render.enabled);
 
       radeon_begin(cs);
 
@@ -5605,14 +5611,8 @@ radv_set_ds_clear_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image
             value = ds_clear_value.stencil;
          }
 
-         radv_cs_write_data(device, cmd_buffer->cs, V_371_MICRO_ENGINE, va, 1, &value,
-                            cmd_buffer->state.cond_render.enabled);
+         radv_cs_write_data(device, cmd_buffer->cs, engine, va, 1, &value, cmd_buffer->state.cond_render.enabled);
       }
-   }
-
-   if (cmd_buffer->qf == RADV_QUEUE_GENERAL && pdev->info.has_load_ctx_reg_pkt) {
-      radeon_check_space(device->ws, cs->b, 2);
-      ac_emit_cp_pfp_sync_me(cs->b, cmd_buffer->state.cond_render.enabled);
    }
 }
 
@@ -5840,14 +5840,17 @@ radv_set_color_clear_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_im
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
    uint32_t level_count = vk_image_subresource_level_count(&image->vk, range);
+   const unsigned engine = cmd_buffer->qf == RADV_QUEUE_GENERAL && pdev->info.has_load_ctx_reg_pkt
+                              ? V_371_PREFETCH_PARSER
+                              : V_371_MICRO_ENGINE;
 
    assert(radv_image_has_cmask(image) || radv_dcc_enabled(image, range->baseMipLevel));
 
    if (radv_image_has_clear_value(image)) {
       uint64_t va = radv_image_get_fast_clear_va(image, range->baseMipLevel);
 
-      ASSERTED unsigned cdw_end = radv_cs_write_data_head(device, cs, V_371_MICRO_ENGINE, va, 2 * level_count,
-                                                          cmd_buffer->state.cond_render.enabled);
+      ASSERTED unsigned cdw_end =
+         radv_cs_write_data_head(device, cs, engine, va, 2 * level_count, cmd_buffer->state.cond_render.enabled);
 
       radeon_begin(cs);
 
@@ -5858,11 +5861,6 @@ radv_set_color_clear_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_im
 
       radeon_end();
       assert(cs->b->cdw == cdw_end);
-
-      if (cmd_buffer->qf == RADV_QUEUE_GENERAL && pdev->info.has_load_ctx_reg_pkt) {
-         radeon_check_space(device->ws, cs->b, 2);
-         ac_emit_cp_pfp_sync_me(cs->b, cmd_buffer->state.cond_render.enabled);
-      }
    } else {
       /* Some default value we can set in the update. */
       assert(color_values[0] == 0 && color_values[1] == 0);
@@ -16949,7 +16947,7 @@ radv_handle_color_image_transition(struct radv_cmd_buffer *cmd_buffer, struct ra
        */
       const bool needs_dcc_fce = radv_image_has_dcc(image) && radv_image_has_cmask(image) &&
                                  !image->support_comp_to_single &&
-                                 (image->support_image_fast_clear || image->support_attachment_fast_clear);
+                                 image->fast_clear_allowed_mask & RADV_FAST_CLEAR_ALL_GFX_QUEUE_METADATA_FILLS;
 
       if (needs_dcc_fce)
          radv_fast_clear_eliminate(cmd_buffer, image, range);

@@ -8,7 +8,9 @@
  */
 
 #include "radv_meta_nir.h"
+#include "vulkan/util/vk_format.h"
 #include "ac_descriptors.h"
+#include "ac_nir.h"
 #include "ac_nir_surface.h"
 #include "ac_surface.h"
 #include "nir_builder.h"
@@ -553,76 +555,82 @@ radv_meta_nir_build_btoi_compute_shader(bool is_3d)
 }
 
 void
-radv_meta_nir_build_clear_color_shaders(struct nir_shader **out_vs, struct nir_shader **out_fs, uint32_t frag_output,
-                                        bool multiview)
+radv_meta_nir_build_render_clear_shaders(struct nir_shader **out_vs, struct nir_shader **out_fs,
+                                         unsigned color_att_mask, bool clear_depth, VkFormat *push_const_formats,
+                                         bool multiview)
 {
-   nir_builder vs_b = radv_meta_nir_init_shader(MESA_SHADER_VERTEX,
-                                                multiview ? "meta_clear_color_vs_multiview" : "meta_clear_color_vs");
-   nir_builder fs_b = radv_meta_nir_init_shader(MESA_SHADER_FRAGMENT, "meta_clear_color_fs-%d", frag_output);
+   nir_builder vs_b = radv_meta_nir_init_shader(MESA_SHADER_VERTEX, "meta_render_clear_vs%s%s",
+                                                clear_depth ? "_clear_depth" : "", multiview ? "_multiview" : "");
+   nir_builder fs_b = radv_meta_nir_init_shader(MESA_SHADER_FRAGMENT, "meta_clear_color_fs-0x%d", color_att_mask);
 
-   const struct glsl_type *position_type = glsl_vec4_type();
-   const struct glsl_type *color_type = glsl_vec4_type();
-
-   nir_variable *vs_out_pos = nir_variable_create(vs_b.shader, nir_var_shader_out, position_type, "gl_Position");
+   nir_variable *vs_out_pos = nir_variable_create(vs_b.shader, nir_var_shader_out, glsl_vec4_type(), "gl_Position");
    vs_out_pos->data.location = VARYING_SLOT_POS;
 
-   nir_def *in_color_load = nir_load_push_constant(&fs_b, 4, 32, nir_imm_int(&fs_b, 0), .range = 16);
+   /* Load the depth clear value. */
+   nir_def *z = clear_depth ? nir_load_push_constant(&vs_b, 1, 32, nir_imm_int(&vs_b, 0), .base = 0, .range = 4) : NULL;
+   nir_def *w = NULL;
 
-   nir_variable *fs_out_color = nir_variable_create(fs_b.shader, nir_var_shader_out, color_type, "f_color");
-   fs_out_color->data.location = FRAG_RESULT_DATA0 + frag_output;
+   /* Multiview clears work the same as layered clears, but view_mask is passed to the shader and instances that
+    * are not set in the view mask are culled by setting pos.w = NaN.
+    */
+   if (multiview) {
+      STATIC_ASSERT(AC_MULTIVIEW_MAX_VIEWS <= 32);
+      nir_def *view_mask = nir_load_push_constant(&vs_b, 1, 32, nir_imm_int(&vs_b, 0), .base = 4, .range = 4);
+      nir_def *view_bit = nir_ishl(&vs_b, nir_imm_int(&vs_b, 1), nir_load_instance_id(&vs_b));
+      nir_def *view_enabled = nir_ine_imm(&vs_b, nir_iand(&vs_b, view_mask, view_bit), 0);
+      w = nir_bcsel(&vs_b, view_enabled, nir_imm_float(&vs_b, 1), nir_imm_int(&vs_b, -1)); /* int -1 == float NaN */
+   }
 
-   nir_store_var(&fs_b, fs_out_color, in_color_load, 0xf);
-
-   nir_def *outvec = nir_gen_rect_vertices(&vs_b, NULL, NULL);
+   nir_def *outvec = nir_gen_rect_vertices(&vs_b, z, w);
    nir_store_var(&vs_b, vs_out_pos, outvec, 0xf);
 
-   /* For multiview clears, radv_nir_export_multiview will export the view_index. */
-   if (!multiview) {
-      const struct glsl_type *layer_type = glsl_int_type();
-      nir_variable *vs_out_layer = nir_variable_create(vs_b.shader, nir_var_shader_out, layer_type, "v_layer");
-      vs_out_layer->data.location = VARYING_SLOT_LAYER;
-      vs_out_layer->data.interpolation = INTERP_MODE_FLAT;
-      nir_def *inst_id = nir_load_instance_id(&vs_b);
-      nir_def *base_instance = nir_load_base_instance(&vs_b);
+   nir_variable *vs_out_layer = nir_variable_create(vs_b.shader, nir_var_shader_out, glsl_int_type(), "v_layer");
+   vs_out_layer->data.location = VARYING_SLOT_LAYER;
+   vs_out_layer->data.interpolation = INTERP_MODE_FLAT;
 
-      nir_def *layer_id = nir_iadd(&vs_b, inst_id, base_instance);
-      nir_store_var(&vs_b, vs_out_layer, layer_id, 0x1);
+   nir_def *layer_id = nir_iadd(&vs_b, nir_load_instance_id(&vs_b), nir_load_base_instance(&vs_b));
+   nir_store_var(&vs_b, vs_out_layer, layer_id, 0x1);
+
+   /* Store fragment shader outputs.
+    * Color clear values are stored consecutively for enabled color attachments.
+    */
+   unsigned fs_push_constant_base = 8;
+
+   u_foreach_bit (i, color_att_mask) {
+      unsigned num_dwords = vk_format_get_blocksize(push_const_formats[i]) / 4;
+      unsigned chan_size = vk_format_get_bpc(push_const_formats[i]);
+      const struct glsl_type *type;
+      assert(chan_size == 16 || chan_size == 32);
+
+      /* Load the clear value. */
+      nir_def *clear_value = nir_load_push_constant(&fs_b, num_dwords, 32, nir_imm_int(&fs_b, 0),
+                                                    .base = fs_push_constant_base, .range = 16);
+      fs_push_constant_base += num_dwords * 4;
+
+      /* Bitcast it to the output type. */
+      if (chan_size == 16) {
+         clear_value = nir_bitcast_vector(&fs_b, clear_value, 16);
+
+         if (vk_format_is_uint(push_const_formats[i]))
+            type = glsl_vector_type(GLSL_TYPE_UINT16, 4);
+         else if (vk_format_is_sint(push_const_formats[i]))
+            type = glsl_vector_type(GLSL_TYPE_INT16, 4);
+         else
+            type = glsl_vector_type(GLSL_TYPE_FLOAT16, 4);
+      } else {
+         type = glsl_vec4_type();
+      }
+
+      clear_value = nir_pad_vec4(&fs_b, clear_value);
+
+      nir_variable *fs_out_color = nir_variable_create(fs_b.shader, nir_var_shader_out, type, NULL);
+      fs_out_color->data.location = FRAG_RESULT_DATA0 + i;
+
+      nir_store_var(&fs_b, fs_out_color, clear_value, 0xf);
    }
 
    *out_vs = vs_b.shader;
    *out_fs = fs_b.shader;
-}
-
-nir_shader *
-radv_meta_nir_build_clear_depthstencil_vertex_shader(bool multiview)
-{
-   nir_builder vs_b = radv_meta_nir_init_shader(
-      MESA_SHADER_VERTEX, multiview ? "meta_clear_depthstencil_vs_multiview" : "meta_clear_depthstencil_vs");
-
-   const struct glsl_type *position_out_type = glsl_vec4_type();
-
-   nir_variable *vs_out_pos = nir_variable_create(vs_b.shader, nir_var_shader_out, position_out_type, "gl_Position");
-   vs_out_pos->data.location = VARYING_SLOT_POS;
-
-   nir_def *z = nir_load_push_constant(&vs_b, 1, 32, nir_imm_int(&vs_b, 0), .range = 4);
-
-   nir_def *outvec = nir_gen_rect_vertices(&vs_b, z, NULL);
-   nir_store_var(&vs_b, vs_out_pos, outvec, 0xf);
-
-   /* For multiview clears, radv_nir_export_multiview will export the view_index. */
-   if (!multiview) {
-      const struct glsl_type *layer_type = glsl_int_type();
-      nir_variable *vs_out_layer = nir_variable_create(vs_b.shader, nir_var_shader_out, layer_type, "v_layer");
-      vs_out_layer->data.location = VARYING_SLOT_LAYER;
-      vs_out_layer->data.interpolation = INTERP_MODE_FLAT;
-      nir_def *inst_id = nir_load_instance_id(&vs_b);
-      nir_def *base_instance = nir_load_base_instance(&vs_b);
-
-      nir_def *layer_id = nir_iadd(&vs_b, inst_id, base_instance);
-      nir_store_var(&vs_b, vs_out_layer, layer_id, 0x1);
-   }
-
-   return vs_b.shader;
 }
 
 nir_shader *

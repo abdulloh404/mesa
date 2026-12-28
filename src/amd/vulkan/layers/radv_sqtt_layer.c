@@ -240,10 +240,21 @@ radv_describe_dispatch(struct radv_cmd_buffer *cmd_buffer, const struct radv_dis
 }
 
 void
-radv_describe_begin_render_pass_clear(struct radv_cmd_buffer *cmd_buffer, VkImageAspectFlagBits aspects)
+radv_describe_begin_render_pass_clear(struct radv_cmd_buffer *cmd_buffer, VkImageAspectFlags aspects)
 {
-   cmd_buffer->state.current_event_type =
-      (aspects & VK_IMAGE_ASPECT_COLOR_BIT) ? EventRenderPassColorClear : EventRenderPassDepthStencilClear;
+   enum rgp_sqtt_marker_event_type type;
+
+   if (aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
+      /* There isn't a color + Z/S render pass clear event type, so use EventCmdClearAttachments. */
+      if (aspects & ~(VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT))
+         type = EventCmdClearAttachments;
+      else
+         type = EventRenderPassDepthStencilClear;
+   } else {
+      type = EventRenderPassColorClear;
+   }
+
+   cmd_buffer->state.current_event_type = type;
 }
 
 void

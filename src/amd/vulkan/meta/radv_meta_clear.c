@@ -216,225 +216,6 @@ radv_is_clear_rect_full(const struct radv_image_view *iview, const VkClearRect *
    return true;
 }
 
-static VkResult
-get_color_pipeline_layout(struct radv_device *device, VkPipelineLayout *layout_out)
-{
-   enum radv_meta_object_key_type key = RADV_META_OBJECT_KEY_CLEAR_COLOR;
-
-   const VkPushConstantRange pc_range = {
-      .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
-      .size = 16,
-   };
-
-   return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range, &key, sizeof(key),
-                                      layout_out);
-}
-
-struct radv_clear_color_key {
-   enum radv_meta_object_key_type type;
-   VkFormat format;
-   uint8_t samples;
-   uint8_t frag_output;
-   bool multiview;
-};
-
-static VkResult
-get_color_pipeline(struct radv_device *device, uint32_t samples, uint32_t frag_output, VkFormat format,
-                   uint32_t view_mask, VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
-{
-   struct radv_clear_color_key key;
-   VkResult result;
-
-   result = get_color_pipeline_layout(device, layout_out);
-   if (result != VK_SUCCESS)
-      return result;
-
-   memset(&key, 0, sizeof(key));
-   key.type = RADV_META_OBJECT_KEY_CLEAR_COLOR;
-   key.format = format;
-   key.samples = samples;
-   key.frag_output = frag_output;
-   key.multiview = view_mask != 0;
-
-   VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
-   if (pipeline_from_cache != VK_NULL_HANDLE) {
-      *pipeline_out = pipeline_from_cache;
-      return VK_SUCCESS;
-   }
-
-   nir_shader *vs_module, *fs_module;
-   radv_meta_nir_build_clear_color_shaders(&vs_module, &fs_module, frag_output, view_mask != 0);
-
-   VkPipelineColorBlendAttachmentState blend_attachment_state[MAX_RTS] = {0};
-   blend_attachment_state[frag_output] = (VkPipelineColorBlendAttachmentState){
-      .blendEnable = false,
-      .colorWriteMask =
-         VK_COLOR_COMPONENT_A_BIT | VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT,
-   };
-
-   const VkGraphicsPipelineCreateInfo pipeline_create_info = {
-      .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-      .stageCount = fs_module ? 2 : 1,
-      .pStages =
-         (VkPipelineShaderStageCreateInfo[]){
-            {
-               .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-               .stage = VK_SHADER_STAGE_VERTEX_BIT,
-               .module = vk_shader_module_handle_from_nir(vs_module),
-               .pName = "main",
-            },
-            {
-               .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-               .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-               .module = vk_shader_module_handle_from_nir(fs_module),
-               .pName = "main",
-            },
-         },
-      .pVertexInputState =
-         &(VkPipelineVertexInputStateCreateInfo){
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-            .vertexBindingDescriptionCount = 0,
-            .vertexAttributeDescriptionCount = 0,
-         },
-      .pInputAssemblyState =
-         &(VkPipelineInputAssemblyStateCreateInfo){
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-            .topology = VK_PRIMITIVE_TOPOLOGY_META_RECT_LIST_MESA,
-            .primitiveRestartEnable = false,
-         },
-      .pViewportState =
-         &(VkPipelineViewportStateCreateInfo){
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-            .viewportCount = 1,
-            .scissorCount = 1,
-         },
-      .pRasterizationState =
-         &(VkPipelineRasterizationStateCreateInfo){
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-            .rasterizerDiscardEnable = false,
-            .polygonMode = VK_POLYGON_MODE_FILL,
-            .cullMode = VK_CULL_MODE_NONE,
-            .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-            .depthBiasEnable = false,
-            .depthBiasConstantFactor = 0.0f,
-            .depthBiasClamp = 0.0f,
-            .depthBiasSlopeFactor = 0.0f,
-            .lineWidth = 1.0f,
-         },
-      .pMultisampleState =
-         &(VkPipelineMultisampleStateCreateInfo){
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-            .rasterizationSamples = samples,
-            .sampleShadingEnable = false,
-            .pSampleMask = NULL,
-            .alphaToCoverageEnable = false,
-            .alphaToOneEnable = false,
-         },
-      .pColorBlendState =
-         &(VkPipelineColorBlendStateCreateInfo){
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-            .logicOpEnable = false,
-            .attachmentCount = MAX_RTS,
-            .pAttachments = blend_attachment_state,
-            .blendConstants = {0.0f, 0.0f, 0.0f, 0.0f},
-         },
-      .pDynamicState =
-         &(VkPipelineDynamicStateCreateInfo){
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-            .dynamicStateCount = 2,
-            .pDynamicStates =
-               (VkDynamicState[]){
-                  VK_DYNAMIC_STATE_VIEWPORT,
-                  VK_DYNAMIC_STATE_SCISSOR,
-               },
-         },
-      .layout = *layout_out,
-
-   };
-
-   struct vk_meta_rendering_info render = {
-      .view_mask = view_mask,
-      .color_attachment_count = MAX_RTS,
-   };
-
-   for (uint32_t i = 0; i < MAX_RTS; i++)
-      render.color_attachment_formats[i] = format;
-
-   result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device, &pipeline_create_info, &render,
-                                             &key, sizeof(key), pipeline_out);
-
-   ralloc_free(vs_module);
-   ralloc_free(fs_module);
-   return result;
-}
-
-static void
-emit_render_color_clear(struct radv_cmd_buffer *cmd_buffer, const VkClearAttachment *clear_att,
-                        const VkClearRect *clear_rect, uint32_t view_mask)
-{
-   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   const struct radv_rendering_state *render = &cmd_buffer->state.render;
-   uint32_t samples;
-   VkFormat format;
-   VkClearColorValue clear_value = clear_att->clearValue.color;
-   VkCommandBuffer cmd_buffer_h = radv_cmd_buffer_to_handle(cmd_buffer);
-   VkPipelineLayout layout;
-   VkPipeline pipeline;
-   VkResult result;
-
-   assert(clear_att->aspectMask == VK_IMAGE_ASPECT_COLOR_BIT);
-   assert(clear_att->colorAttachment < render->color_att_count);
-   const struct radv_attachment *color_att = &render->color_att[clear_att->colorAttachment];
-
-   /* When a framebuffer is bound to the current command buffer, get the
-    * number of samples from it. Otherwise, get the number of samples from
-    * the render pass because it's likely a secondary command buffer.
-    */
-   if (color_att->iview) {
-      samples = color_att->iview->image->vk.samples;
-      format = color_att->iview->vk.format;
-   } else {
-      samples = render->max_samples;
-      format = color_att->format;
-   }
-   assert(format != VK_FORMAT_UNDEFINED);
-
-   switch (format) {
-   case VK_FORMAT_R64_UINT:
-      format = VK_FORMAT_R32G32_UINT;
-      break;
-   case VK_FORMAT_R64_SINT:
-      format = VK_FORMAT_R32G32_SINT;
-      break;
-   case VK_FORMAT_R64_SFLOAT:
-      format = VK_FORMAT_R32G32_SFLOAT;
-      break;
-   default:
-      break;
-   }
-
-   assert(util_is_power_of_two_nonzero(samples));
-
-   result = get_color_pipeline(device, samples, clear_att->colorAttachment, format, view_mask, &pipeline, &layout);
-   if (result != VK_SUCCESS) {
-      vk_command_buffer_set_error(&cmd_buffer->vk, result);
-      return;
-   }
-
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16, &clear_value);
-
-   radv_meta_bind_graphics_pipeline(cmd_buffer, pipeline);
-
-   radv_meta_set_viewport_and_scissor(cmd_buffer, clear_rect->rect.offset.x, clear_rect->rect.offset.y,
-                                      clear_rect->rect.extent.width, clear_rect->rect.extent.height);
-
-   if (view_mask) {
-      radv_CmdDraw(cmd_buffer_h, 3, 1, 0, 0);
-   } else {
-      radv_CmdDraw(cmd_buffer_h, 3, clear_rect->layerCount, 0, clear_rect->baseArrayLayer);
-   }
-}
-
 /* Parameters passed to the radv_meta_cs_blit_info::barrier_before callback. */
 struct radv_compute_clear_barrier_before {
    struct radv_cmd_buffer *cmd_buffer;
@@ -464,7 +245,7 @@ static bool
 emit_attachment_compute_clear(struct radv_cmd_buffer *cmd_buffer, const struct radv_attachment *att,
                               VkImageAspectFlags aspect_mask, const VkClearValue *clearValue,
                               const VkClearRect *clear_rect, uint32_t view_mask, struct radv_clear_sync_info *sync_info,
-                              unsigned att_id)
+                              unsigned att_id, bool is_render_pass_clear)
 {
    if (!att->iview)
       return false;
@@ -533,6 +314,7 @@ emit_attachment_compute_clear(struct radv_cmd_buffer *cmd_buffer, const struct r
       .dst_layout = att->layout,
       .dst_stencil_layout = att->stencil_layout,
       .is_attachment_clear = true,
+      .is_render_pass_clear = is_render_pass_clear,
       .num_regions = num_regions,
       .regions = regions,
       .clear_value = clearValue,
@@ -573,56 +355,104 @@ enum radv_fast_clear_support {
    FAST_CLEAR_INVALID_SPLIT_ZS_ASPECTS,
 };
 
+enum radv_fast_clear_caller {
+   CALLER_METADATA_FILL_TRANSFER,
+   CALLER_METADATA_FILL_ATTACHMENT,
+};
+
 static enum radv_fast_clear_support
 radv_can_fast_clear_depth(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                           VkImageLayout image_layout, VkImageAspectFlags aspects, const VkClearRect *clear_rect,
                           const VkClearDepthStencilValue clear_value, uint32_t view_mask,
-                          VkImageAspectFlags *valid_aspect, unsigned *max_levels, bool is_attachment);
+                          VkImageAspectFlags *valid_aspect, unsigned *max_levels, enum radv_fast_clear_caller caller);
 
-struct radv_clear_ds_layout_key {
-   enum radv_meta_object_key_type type;
-};
+static VkFormat
+get_push_constant_color_format(VkFormat format)
+{
+   const struct util_format_description *desc = radv_format_description(format);
+   const unsigned num_channels = util_format_is_alpha(desc->format) ? 4 : desc->nr_channels;
+
+   /* This determines the format of the color clear value in push constants.
+    * The format size must be a multiple of 4.
+    */
+   if (desc->channel[0].size == 32 || (desc->channel[0].size == 16 && desc->channel[0].normalized)) {
+      if (num_channels >= 3)
+         return VK_FORMAT_R32G32B32A32_UINT;
+      else if (num_channels == 2)
+         return VK_FORMAT_R32G32_UINT;
+      else
+         return VK_FORMAT_R32_UINT;
+   } else {
+      if (desc->channel[0].pure_integer) {
+         if (desc->channel[0].type == UTIL_FORMAT_TYPE_SIGNED) {
+            if (num_channels >= 3)
+               return VK_FORMAT_R16G16B16A16_SINT;
+            else
+               return VK_FORMAT_R16G16_SINT;
+         } else {
+            if (num_channels >= 3)
+               return VK_FORMAT_R16G16B16A16_UINT;
+            else
+               return VK_FORMAT_R16G16_UINT;
+         }
+      } else {
+         if (num_channels >= 3)
+            return VK_FORMAT_R16G16B16A16_SFLOAT;
+         else
+            return VK_FORMAT_R16G16_SFLOAT;
+      }
+   }
+}
 
 static VkResult
-get_depth_stencil_pipeline_layout(struct radv_device *device, VkPipelineLayout *layout_out)
+get_render_color_pipeline_layout(struct radv_device *device, VkPipelineLayout *layout_out)
 {
-   struct radv_clear_ds_layout_key key;
-
-   memset(&key, 0, sizeof(key));
-   key.type = RADV_META_OBJECT_KEY_CLEAR_DS;
+   enum radv_meta_object_key_type key = RADV_META_OBJECT_KEY_RENDER_CLEAR;
 
    const VkPushConstantRange pc_range = {
-      .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
-      .size = 4,
+      .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+      /* a depth clear value + view_mask + color clear values */
+      .size = sizeof(float) + sizeof(uint32_t) + MAX_RTS * sizeof(VkClearColorValue),
    };
 
    return vk_meta_get_pipeline_layout(&device->vk, &device->meta_state.device, NULL, &pc_range, &key, sizeof(key),
                                       layout_out);
 }
 
-struct radv_clear_ds_key {
+struct radv_render_clear_key {
    enum radv_meta_object_key_type type;
-   VkImageAspectFlags aspects;
-   uint8_t samples;
-   bool multiview;
+   unsigned att_mask : 9;
+   unsigned zs_aspects : 3;
+   unsigned log_samples : 2;
+   unsigned multiview : 1;
+   VkFormat color_formats[MAX_RTS];
 };
 
 static VkResult
-get_depth_stencil_pipeline(struct radv_device *device, int samples, VkImageAspectFlags aspects, uint32_t view_mask,
-                           VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
+get_render_clear_pipeline(struct radv_device *device, unsigned att_mask, VkImageAspectFlags zs_aspects,
+                          VkFormat color_formats[MAX_RTS], VkFormat push_const_formats[MAX_RTS], unsigned samples,
+                          uint32_t view_mask, VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
-   struct radv_clear_ds_key key;
+   struct radv_render_clear_key key;
    VkResult result;
 
-   result = get_depth_stencil_pipeline_layout(device, layout_out);
+   assert(att_mask & BITFIELD_BIT(ATT_ZS) || !zs_aspects);
+   assert(util_is_power_of_two_nonzero(samples));
+
+   result = get_render_color_pipeline_layout(device, layout_out);
    if (result != VK_SUCCESS)
       return result;
 
    memset(&key, 0, sizeof(key));
-   key.type = RADV_META_OBJECT_KEY_CLEAR_DS;
-   key.aspects = aspects;
-   key.samples = samples;
+   key.type = RADV_META_OBJECT_KEY_RENDER_CLEAR;
+   key.att_mask = att_mask;
+   key.zs_aspects = zs_aspects;
+   key.log_samples = util_logbase2(samples);
    key.multiview = view_mask != 0;
+
+   u_foreach_bit (i, att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+      key.color_formats[i - ATT_COLOR0] = color_formats[i - ATT_COLOR0];
+   }
 
    VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
@@ -630,17 +460,21 @@ get_depth_stencil_pipeline(struct radv_device *device, int samples, VkImageAspec
       return VK_SUCCESS;
    }
 
-   nir_shader *vs_module = radv_meta_nir_build_clear_depthstencil_vertex_shader(view_mask != 0);
-   nir_shader *fs_module = radv_meta_nir_build_fs_noop();
+   nir_shader *vs_module, *fs_module;
+   radv_meta_nir_build_render_clear_shaders(&vs_module, &fs_module, att_mask >> ATT_COLOR0,
+                                            zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT, push_const_formats, view_mask != 0);
 
-   VkGraphicsPipelineCreateInfoRADV radv_info = {
-      .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO_RADV,
-   };
+   const unsigned num_color_attachments = util_last_bit(att_mask >> ATT_COLOR0);
+   VkPipelineColorBlendAttachmentState blend_attachment_state[MAX_RTS] = {0};
+
+   u_foreach_bit (i, att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+      blend_attachment_state[i - ATT_COLOR0].colorWriteMask =
+         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+   }
 
    const VkGraphicsPipelineCreateInfo pipeline_create_info = {
       .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-      .pNext = &radv_info,
-      .stageCount = fs_module ? 2 : 1,
+      .stageCount = 2,
       .pStages =
          (VkPipelineShaderStageCreateInfo[]){
             {
@@ -659,15 +493,11 @@ get_depth_stencil_pipeline(struct radv_device *device, int samples, VkImageAspec
       .pVertexInputState =
          &(VkPipelineVertexInputStateCreateInfo){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-            .vertexBindingDescriptionCount = 0,
-            .vertexAttributeDescriptionCount = 0,
-
          },
       .pInputAssemblyState =
          &(VkPipelineInputAssemblyStateCreateInfo){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
             .topology = VK_PRIMITIVE_TOPOLOGY_META_RECT_LIST_MESA,
-            .primitiveRestartEnable = false,
          },
       .pViewportState =
          &(VkPipelineViewportStateCreateInfo){
@@ -681,35 +511,24 @@ get_depth_stencil_pipeline(struct radv_device *device, int samples, VkImageAspec
             .pNext =
                &(VkPipelineRasterizationDepthClipStateCreateInfoEXT){
                   .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_DEPTH_CLIP_STATE_CREATE_INFO_EXT,
-                  .depthClipEnable = false,
+                  .depthClipEnable = !(zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT),
                },
-            .rasterizerDiscardEnable = false,
             .polygonMode = VK_POLYGON_MODE_FILL,
-            .cullMode = VK_CULL_MODE_NONE,
-            .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-            .depthBiasEnable = false,
-            .depthBiasConstantFactor = 0.0f,
-            .depthBiasClamp = 0.0f,
-            .depthBiasSlopeFactor = 0.0f,
             .lineWidth = 1.0f,
          },
       .pMultisampleState =
          &(VkPipelineMultisampleStateCreateInfo){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
             .rasterizationSamples = samples,
-            .sampleShadingEnable = false,
-            .pSampleMask = NULL,
-            .alphaToCoverageEnable = false,
-            .alphaToOneEnable = false,
          },
       .pDepthStencilState =
          &(VkPipelineDepthStencilStateCreateInfo){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-            .depthTestEnable = !!(aspects & VK_IMAGE_ASPECT_DEPTH_BIT),
+            .depthTestEnable = !!(zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT),
             .depthCompareOp = VK_COMPARE_OP_ALWAYS,
-            .depthWriteEnable = !!(aspects & VK_IMAGE_ASPECT_DEPTH_BIT),
+            .depthWriteEnable = !!(zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT),
             .depthBoundsTestEnable = false,
-            .stencilTestEnable = !!(aspects & VK_IMAGE_ASPECT_STENCIL_BIT),
+            .stencilTestEnable = !!(zs_aspects & VK_IMAGE_ASPECT_STENCIL_BIT),
             .front =
                {
                   .passOp = VK_STENCIL_OP_REPLACE,
@@ -724,15 +543,13 @@ get_depth_stencil_pipeline(struct radv_device *device, int samples, VkImageAspec
       .pColorBlendState =
          &(VkPipelineColorBlendStateCreateInfo){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-            .logicOpEnable = false,
-            .attachmentCount = 0,
-            .pAttachments = NULL,
-            .blendConstants = {0.0f, 0.0f, 0.0f, 0.0f},
+            .attachmentCount = num_color_attachments,
+            .pAttachments = blend_attachment_state,
          },
       .pDynamicState =
          &(VkPipelineDynamicStateCreateInfo){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-            .dynamicStateCount = 3,
+            .dynamicStateCount = zs_aspects & VK_IMAGE_ASPECT_STENCIL_BIT ? 3 : 2,
             .pDynamicStates =
                (VkDynamicState[]){
                   VK_DYNAMIC_STATE_VIEWPORT,
@@ -741,13 +558,24 @@ get_depth_stencil_pipeline(struct radv_device *device, int samples, VkImageAspec
                },
          },
       .layout = *layout_out,
+
    };
 
    struct vk_meta_rendering_info render = {
       .view_mask = view_mask,
-      .depth_attachment_format = (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_UNDEFINED,
-      .stencil_attachment_format = (aspects & VK_IMAGE_ASPECT_STENCIL_BIT) ? VK_FORMAT_S8_UINT : VK_FORMAT_UNDEFINED,
+      .color_attachment_count = num_color_attachments,
    };
+
+   u_foreach_bit (i, att_mask) {
+      if (i == ATT_ZS) {
+         render.depth_attachment_format =
+            zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_UNDEFINED;
+         render.stencil_attachment_format =
+            zs_aspects & VK_IMAGE_ASPECT_STENCIL_BIT ? VK_FORMAT_S8_UINT : VK_FORMAT_UNDEFINED;
+      } else {
+         render.color_attachment_formats[i - ATT_COLOR0] = color_formats[i - ATT_COLOR0];
+      }
+   }
 
    result = vk_meta_create_graphics_pipeline(&device->vk, &device->meta_state.device, &pipeline_create_info, &render,
                                              &key, sizeof(key), pipeline_out);
@@ -758,68 +586,117 @@ get_depth_stencil_pipeline(struct radv_device *device, int samples, VkImageAspec
 }
 
 static void
-emit_render_ds_clear(struct radv_cmd_buffer *cmd_buffer, VkClearDepthStencilValue clear_value,
-                     VkImageAspectFlags aspects, const VkClearRect *clear_rect, uint32_t view_mask)
+emit_render_clear(struct radv_cmd_buffer *cmd_buffer, unsigned att_mask, const VkClearValue *clear_values,
+                  VkImageAspectFlags zs_aspects, const VkClearRect *clear_rect, uint32_t view_mask)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_rendering_state *render = &cmd_buffer->state.render;
-   struct radv_image_view *iview = render->ds_att.iview;
-   uint32_t samples;
    VkCommandBuffer cmd_buffer_h = radv_cmd_buffer_to_handle(cmd_buffer);
+   VkFormat color_formats[MAX_RTS];
+   VkFormat push_const_formats[MAX_RTS];
    VkPipelineLayout layout;
    VkPipeline pipeline;
    VkResult result;
 
-   /* When a framebuffer is bound to the current command buffer, get the
-    * number of samples from it. Otherwise, get the number of samples from
-    * the render pass because it's likely a secondary command buffer.
-    */
-   if (iview) {
-      samples = iview->image->vk.samples;
-   } else {
-      assert(render->ds_att.format != VK_FORMAT_UNDEFINED);
-      samples = render->max_samples;
+   if (!(att_mask & BITFIELD_BIT(ATT_ZS)))
+      zs_aspects = 0;
+
+   u_foreach_bit (i, att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+      VkFormat format = render->color_att[i - ATT_COLOR0].format;
+
+      switch (format) {
+      case VK_FORMAT_R64_UINT:
+         format = VK_FORMAT_R32G32_UINT;
+         break;
+      case VK_FORMAT_R64_SINT:
+         format = VK_FORMAT_R32G32_SINT;
+         break;
+      case VK_FORMAT_R64_SFLOAT:
+         format = VK_FORMAT_R32G32_SFLOAT;
+         break;
+      default:
+         break;
+      }
+
+      color_formats[i - ATT_COLOR0] = format;
+      push_const_formats[i - ATT_COLOR0] = get_push_constant_color_format(format);
    }
 
-   assert(util_is_power_of_two_nonzero(samples));
-
-   result = get_depth_stencil_pipeline(device, samples, aspects, view_mask, &pipeline, &layout);
+   result = get_render_clear_pipeline(device, att_mask, zs_aspects, color_formats, push_const_formats,
+                                      render->max_samples, view_mask, &pipeline, &layout);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd_buffer->vk, result);
       return;
    }
 
-   if (!(aspects & VK_IMAGE_ASPECT_DEPTH_BIT))
-      clear_value.depth = 1.0f;
+   /* Set push constants. */
+   uint32_t push_constants[2 + 4 * MAX_RTS];
+   unsigned num_push_constants = 0;
 
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 4, &clear_value.depth);
+   if (zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT)
+      push_constants[num_push_constants++] = fui(clear_values[ATT_ZS].depthStencil.depth);
+   else
+      push_constants[num_push_constants++] = 0; /* don't upload uninitialized data */
 
-   if (aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
-      radv_meta_set_stencil_reference(cmd_buffer, VK_STENCIL_FACE_FRONT_BIT, clear_value.stencil);
+   push_constants[num_push_constants++] = view_mask;
+
+   /* Set color clear values. */
+   if (att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+      u_foreach_bit (i, att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+         VkFormat push_const_format = push_const_formats[i - ATT_COLOR0];
+
+         util_format_pack_rgba(radv_format_to_pipe_format(push_const_format), &push_constants[num_push_constants],
+                               &clear_values[i].color, 1);
+
+         assert(vk_format_get_blocksize(push_const_format) % 4 == 0);
+         num_push_constants += vk_format_get_blocksize(push_const_format) / 4;
+      }
    }
 
+   if (zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT || view_mask || att_mask & ~BITFIELD_BIT(ATT_ZS)) {
+      radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+                               num_push_constants * 4, push_constants);
+   }
+
+   /* Set states. */
    radv_meta_bind_graphics_pipeline(cmd_buffer, pipeline);
+
+   if (zs_aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
+      radv_meta_set_stencil_reference(cmd_buffer, VK_STENCIL_FACE_FRONT_BIT, clear_values[ATT_ZS].depthStencil.stencil);
+   }
 
    radv_meta_set_viewport_and_scissor(cmd_buffer, clear_rect->rect.offset.x, clear_rect->rect.offset.y,
                                       clear_rect->rect.extent.width, clear_rect->rect.extent.height);
 
    if (view_mask) {
-      radv_CmdDraw(cmd_buffer_h, 3, 1, 0, 0);
+      /* The VS works the same as layered clears, but it also culls rectangles that are not set in the view mask,
+       * which is loaded from push constants. Temporarily set view_mask to 0 to prevent unrolling the draw for
+       * multiview.
+       */
+      assert(view_mask == cmd_buffer->state.render.view_mask);
+      cmd_buffer->state.render.view_mask = 0;
+      radv_CmdDraw(cmd_buffer_h, 3, util_last_bit(view_mask), 0, 0);
+      cmd_buffer->state.render.view_mask = view_mask;
    } else {
       radv_CmdDraw(cmd_buffer_h, 3, clear_rect->layerCount, 0, clear_rect->baseArrayLayer);
    }
 
-   if (iview && radv_image_has_hiz_metadata(iview->image) && (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) &&
-       radv_is_clear_rect_full(iview, clear_rect, view_mask, true)) {
-      const VkImageSubresourceRange range = {
-         .aspectMask = aspects,
-         .baseMipLevel = iview->vk.base_mip_level,
-         .levelCount = iview->vk.level_count,
-         .baseArrayLayer = iview->vk.base_array_layer,
-         .layerCount = iview->vk.layer_count,
-      };
+   /* Enable HiZ after whole subresource clears. */
+   if (zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
+      struct radv_image_view *ds_iview = render->ds_att.iview;
 
-      radv_update_hiz_metadata(cmd_buffer, iview->image, &range, true);
+      if (ds_iview && radv_image_has_hiz_metadata(ds_iview->image) &&
+          radv_is_clear_rect_full(ds_iview, clear_rect, view_mask, true)) {
+         const VkImageSubresourceRange range = {
+            .aspectMask = zs_aspects,
+            .baseMipLevel = ds_iview->vk.base_mip_level,
+            .levelCount = ds_iview->vk.level_count,
+            .baseArrayLayer = ds_iview->vk.base_array_layer,
+            .layerCount = ds_iview->vk.layer_count,
+         };
+
+         radv_update_hiz_metadata(cmd_buffer, ds_iview->image, &range, true);
+      }
    }
 }
 
@@ -1049,6 +926,28 @@ radv_is_fast_clear_stencil_allowed(VkClearDepthStencilValue value)
    return value.stencil == 0;
 }
 
+static bool
+can_fast_clear(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
+               enum radv_fast_clear_caller caller)
+{
+   if (!iview)
+      return false;
+
+   switch (caller) {
+   case CALLER_METADATA_FILL_TRANSFER:
+      if (cmd_buffer->qf == RADV_QUEUE_GENERAL)
+         return iview->fast_clear_allowed_mask & RADV_FAST_CLEAR_GFX_QUEUE_METADATA_FILL_TRANSFER;
+      else
+         return iview->fast_clear_allowed_mask & RADV_FAST_CLEAR_COMPUTE_QUEUE_METADATA_FILL_TRANSFER;
+
+   case CALLER_METADATA_FILL_ATTACHMENT:
+      return iview->fast_clear_allowed_mask & RADV_FAST_CLEAR_GFX_QUEUE_METADATA_FILL_ATTACHMENT;
+
+   default:
+      UNREACHABLE("invalid caller");
+   }
+}
+
 /* If FAST_CLEAR_INVALID_SPLIT_LEVEL_RANGE is returned, only "max_levels" number of levels can be fast-cleared.
  * If FAST_CLEAR_INVALID_SPLIT_ZS_ASPECTS is returned, only "valid_aspect" can be fast-cleared.
  */
@@ -1056,11 +955,11 @@ static enum radv_fast_clear_support
 radv_can_fast_clear_depth(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                           VkImageLayout image_layout, VkImageAspectFlags aspects, const VkClearRect *clear_rect,
                           const VkClearDepthStencilValue clear_value, uint32_t view_mask,
-                          VkImageAspectFlags *valid_aspect, unsigned *max_levels, bool is_attachment)
+                          VkImageAspectFlags *valid_aspect, unsigned *max_levels, enum radv_fast_clear_caller caller)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
-   if (!iview || !(is_attachment ? iview->support_attachment_fast_clear : iview->support_image_fast_clear))
+   if (!can_fast_clear(cmd_buffer, iview, caller))
       return FAST_CLEAR_INVALID_OTHER;
 
    if (!radv_layout_is_htile_compressed(device, iview->image, iview->vk.base_mip_level, image_layout,
@@ -1728,13 +1627,13 @@ gfx11_get_fast_clear_parameters(struct radv_device *device, const struct radv_im
 static enum radv_fast_clear_support
 radv_can_fast_clear_color(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                           VkImageLayout image_layout, const VkClearRect *clear_rect, VkClearColorValue clear_value,
-                          uint32_t view_mask, unsigned *max_levels, bool is_attachment)
+                          uint32_t view_mask, unsigned *max_levels, enum radv_fast_clear_caller caller)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    uint32_t clear_color[2];
 
-   if (!iview || !(is_attachment ? iview->support_attachment_fast_clear : iview->support_image_fast_clear))
+   if (!can_fast_clear(cmd_buffer, iview, caller))
       return FAST_CLEAR_INVALID_OTHER;
 
    if (!radv_layout_can_fast_clear(device, iview->image, iview->vk.base_mip_level, image_layout,
@@ -1887,105 +1786,159 @@ radv_fast_clear_color(struct radv_cmd_buffer *cmd_buffer, const struct radv_imag
    radv_update_color_clear_metadata(cmd_buffer, iview, clear_att->colorAttachment, clear_color);
 }
 
-/**
- * The parameters mean that same as those in vkCmdClearAttachments.
- */
+struct radv_clear_attachments {
+   bool is_render_pass_clear;
+   unsigned att_mask; /* Bits of (1 << enum att_id). Up to 9 bits for Z/S + 8 color attachments. */
+   VkImageAspectFlags zs_aspects;
+   uint32_t view_mask;
+   VkClearValue clear_values[NUM_ATTACHMENTS];
+};
+
 static void
-emit_clear(struct radv_cmd_buffer *cmd_buffer, const VkClearAttachment *clear_att, const VkClearRect *clear_rect,
-           uint32_t view_mask, struct radv_clear_sync_info *sync_info, enum att_id att_id)
+radv_describe_begin_render_pass_clear_att(struct radv_cmd_buffer *cmd_buffer, const struct radv_clear_attachments *info,
+                                          unsigned att_mask)
+{
+   if (info->is_render_pass_clear) {
+      VkImageAspectFlags aspect = (att_mask & BITFIELD_BIT(ATT_ZS) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0) |
+                                  (att_mask & ~BITFIELD_BIT(ATT_ZS) ? VK_IMAGE_ASPECT_COLOR_BIT : 0);
+      radv_describe_begin_render_pass_clear(cmd_buffer, aspect);
+   }
+}
+
+static void
+radv_describe_end_render_pass_clear_att(struct radv_cmd_buffer *cmd_buffer, const struct radv_clear_attachments *info)
+{
+   if (info->is_render_pass_clear)
+      radv_describe_end_render_pass_clear(cmd_buffer);
+}
+
+static VkImageAspectFlags
+get_ds_att_fast_clear_aspects(struct radv_cmd_buffer *cmd_buffer, VkImageAspectFlags zs_aspects,
+                              const VkClearRect *clear_rect, unsigned view_mask, VkClearDepthStencilValue clear_value,
+                              enum radv_fast_clear_caller caller)
 {
    const struct radv_rendering_state *render = &cmd_buffer->state.render;
-   const unsigned conservative_layer_count = view_mask ? util_last_bit(view_mask) : clear_rect->layerCount;
-   VkImageAspectFlags aspects = clear_att->aspectMask;
+   const struct radv_attachment *att = &render->ds_att;
+   VkImageAspectFlags fast_clear_aspects = 0;
 
-   if (aspects & VK_IMAGE_ASPECT_COLOR_BIT) {
-      assert(clear_att->colorAttachment < render->color_att_count);
-      const struct radv_attachment *color_att = &render->color_att[clear_att->colorAttachment];
+   if (zs_aspects == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) && att->layout != att->stencil_layout) {
+      if (radv_can_fast_clear_depth(cmd_buffer, att->iview, att->layout, VK_IMAGE_ASPECT_DEPTH_BIT, clear_rect,
+                                    clear_value, view_mask, NULL, NULL, caller) == FAST_CLEAR_VALID)
+         fast_clear_aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
 
-      if (color_att->format == VK_FORMAT_UNDEFINED)
-         return;
-
-      VkClearColorValue clear_value = clear_att->clearValue.color;
-
-      if (radv_can_fast_clear_color(cmd_buffer, color_att->iview, color_att->layout, clear_rect, clear_value, view_mask,
-                                    NULL, true) == FAST_CLEAR_VALID) {
-         radv_fast_clear_color(cmd_buffer, color_att->iview, clear_att, clear_rect, view_mask, sync_info, att_id);
-         return;
-      }
-
-      if (emit_attachment_compute_clear(cmd_buffer, color_att, clear_att->aspectMask, &clear_att->clearValue,
-                                        clear_rect, view_mask, sync_info, att_id))
-         return;
-
-      /* Wait for any previous compute and CP DMA clears accessing DCC/CMASK/FMASK or the color image. */
-      if (sync_info)
-         sync_for_clears(cmd_buffer, sync_info, att_id, true, clear_rect->baseArrayLayer, conservative_layer_count);
-
-      emit_render_color_clear(cmd_buffer, clear_att, clear_rect, view_mask);
-
-      /* Track pending draws for any future compute/CP DMA clear. */
-      if (sync_info && color_att->iview) {
-         set_pending_draw_flush_flags(cmd_buffer, sync_info, color_att, att_id, clear_rect->baseArrayLayer,
-                                      conservative_layer_count);
-      }
+      if (radv_can_fast_clear_depth(cmd_buffer, att->iview, att->stencil_layout, VK_IMAGE_ASPECT_STENCIL_BIT,
+                                    clear_rect, clear_value, view_mask, NULL, NULL, caller) == FAST_CLEAR_VALID)
+         fast_clear_aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
    } else {
-      const struct radv_attachment *ds_att = &render->ds_att;
+      VkImageLayout layout = zs_aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? att->layout : att->stencil_layout;
 
-      if (ds_att->format == VK_FORMAT_UNDEFINED)
-         return;
+      if (radv_can_fast_clear_depth(cmd_buffer, att->iview, layout, zs_aspects, clear_rect, clear_value, view_mask,
+                                    NULL, NULL, caller) == FAST_CLEAR_VALID)
+         fast_clear_aspects = zs_aspects;
+   }
 
-      /* Ignore aspects that have no effects. */
-      aspects &= render->ds_att_aspects;
-      if (!aspects)
-         return;
+   return fast_clear_aspects;
+}
 
-      VkClearDepthStencilValue clear_value = clear_att->clearValue.depthStencil;
-      assert(aspects & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT));
+/* Shared code for render pass clears and vkCmdClearAttachments. */
+static void
+clear_attachments(struct radv_cmd_buffer *cmd_buffer, const struct radv_clear_attachments *info,
+                  const VkClearRect *clear_rect, struct radv_clear_sync_info *sync_info)
+{
+   const struct radv_rendering_state *render = &cmd_buffer->state.render;
+   const unsigned conservative_layer_count = info->view_mask ? util_last_bit(info->view_mask) : clear_rect->layerCount;
+   VkImageAspectFlags zs_aspects = info->zs_aspects;
+   unsigned done_mask = 0;
 
-      /* Determine fast Z/S clear eligibility. */
-      VkImageAspectFlags fast_clear_aspects = 0;
-
-      if (aspects == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) &&
-          ds_att->layout != ds_att->stencil_layout) {
-         if (radv_can_fast_clear_depth(cmd_buffer, ds_att->iview, ds_att->layout, aspects, clear_rect, clear_value,
-                                       view_mask, NULL, NULL, true) == FAST_CLEAR_VALID)
-            fast_clear_aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
-
-         if (radv_can_fast_clear_depth(cmd_buffer, ds_att->iview, ds_att->stencil_layout, aspects, clear_rect,
-                                       clear_value, view_mask, NULL, NULL, true) == FAST_CLEAR_VALID)
-            fast_clear_aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
+   /* Ignore invalid clears, which can occur with vkCmdClearAttachments. */
+   u_foreach_bit (i, info->att_mask) {
+      if (i == ATT_ZS) {
+         if (render->ds_att.format == VK_FORMAT_UNDEFINED || !(zs_aspects & render->ds_att_aspects))
+            done_mask |= BITFIELD_BIT(i);
+         else
+            zs_aspects &= render->ds_att_aspects;
       } else {
-         VkImageLayout layout = aspects & VK_IMAGE_ASPECT_DEPTH_BIT ? ds_att->layout : ds_att->stencil_layout;
+         const struct radv_attachment *color_att = &render->color_att[i - ATT_COLOR0];
 
-         if (radv_can_fast_clear_depth(cmd_buffer, ds_att->iview, layout, aspects, clear_rect, clear_value, view_mask,
-                                       NULL, NULL, true) == FAST_CLEAR_VALID)
-            fast_clear_aspects = aspects;
+         if (color_att->format == VK_FORMAT_UNDEFINED)
+            done_mask |= BITFIELD_BIT(i);
+         else
+            assert(i - ATT_COLOR0 < render->color_att_count);
       }
+   }
 
-      /* First do the fast clear, then do the slow clear. */
-      const VkImageAspectFlags slow_clear_aspects = aspects & ~fast_clear_aspects;
+   /* Execute fast clears first. */
+   u_foreach_bit (i, info->att_mask & ~done_mask) {
+      const struct radv_attachment *att = i == ATT_ZS ? &render->ds_att : &render->color_att[i - ATT_COLOR0];
 
-      if (fast_clear_aspects) {
-         radv_fast_clear_depth(cmd_buffer, ds_att->iview, clear_att->clearValue.depthStencil, fast_clear_aspects,
-                               sync_info, att_id, false);
-      }
+      if (i == ATT_ZS) {
+         /* Z/S fast clear. */
+         const VkClearDepthStencilValue clear_value = info->clear_values[i].depthStencil;
+         VkImageAspectFlags fast_clear_aspects = get_ds_att_fast_clear_aspects(
+            cmd_buffer, zs_aspects, clear_rect, info->view_mask, clear_value, CALLER_METADATA_FILL_ATTACHMENT);
 
-      if (slow_clear_aspects) {
-         if (emit_attachment_compute_clear(cmd_buffer, &render->ds_att, slow_clear_aspects, &clear_att->clearValue,
-                                           clear_rect, view_mask, sync_info, att_id))
-            return;
-
-         if (sync_info)
-            sync_for_clears(cmd_buffer, sync_info, att_id, true, clear_rect->baseArrayLayer, conservative_layer_count);
-
-         emit_render_ds_clear(cmd_buffer, clear_att->clearValue.depthStencil, slow_clear_aspects, clear_rect,
-                              view_mask);
-
-         /* Track pending draws for any future compute/CP DMA clear. */
-         if (sync_info && ds_att->iview) {
-            set_pending_draw_flush_flags(cmd_buffer, sync_info, ds_att, att_id, clear_rect->baseArrayLayer,
-                                         conservative_layer_count);
+         if (fast_clear_aspects) {
+            radv_describe_begin_render_pass_clear_att(cmd_buffer, info, BITFIELD_BIT(i));
+            radv_fast_clear_depth(cmd_buffer, att->iview, clear_value, fast_clear_aspects, sync_info, i, false);
+            radv_describe_end_render_pass_clear_att(cmd_buffer, info);
          }
+
+         zs_aspects &= ~fast_clear_aspects;
+         if (!zs_aspects)
+            done_mask |= BITFIELD_BIT(i);
+      } else {
+         /* Color fast clear. */
+         if (radv_can_fast_clear_color(cmd_buffer, att->iview, att->layout, clear_rect, info->clear_values[i].color,
+                                       info->view_mask, NULL, CALLER_METADATA_FILL_ATTACHMENT) == FAST_CLEAR_VALID) {
+            const VkClearAttachment clear_att = {
+               .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+               .colorAttachment = i - ATT_COLOR0,
+               .clearValue = info->clear_values[i],
+            };
+
+            radv_describe_begin_render_pass_clear_att(cmd_buffer, info, BITFIELD_BIT(i));
+            radv_fast_clear_color(cmd_buffer, att->iview, &clear_att, clear_rect, info->view_mask, sync_info, i);
+            radv_describe_end_render_pass_clear_att(cmd_buffer, info);
+            done_mask |= BITFIELD_BIT(i);
+         }
+      }
+   }
+
+   /* Execute compute clears. */
+   u_foreach_bit (i, info->att_mask & ~done_mask) {
+      const VkImageAspectFlags aspects = i == ATT_ZS ? zs_aspects : VK_IMAGE_ASPECT_COLOR_BIT;
+      const struct radv_attachment *att = i == ATT_ZS ? &render->ds_att : &render->color_att[i - ATT_COLOR0];
+
+      if (emit_attachment_compute_clear(cmd_buffer, att, aspects, &info->clear_values[i], clear_rect, info->view_mask,
+                                        sync_info, i, info->is_render_pass_clear))
+         done_mask |= BITFIELD_BIT(i);
+   }
+
+   const unsigned render_att_mask = info->att_mask & ~done_mask;
+
+   if (!render_att_mask)
+      return;
+
+   /* Wait for any previous compute and CP DMA clears accessing the image before the render clear. */
+   u_foreach_bit (i, render_att_mask) {
+      sync_for_clears(cmd_buffer, sync_info, i, true, clear_rect->baseArrayLayer, conservative_layer_count);
+   }
+
+   radv_describe_begin_render_pass_clear_att(cmd_buffer, info, render_att_mask);
+
+   emit_render_clear(cmd_buffer, render_att_mask, info->clear_values, zs_aspects, clear_rect, info->view_mask);
+
+   radv_describe_end_render_pass_clear_att(cmd_buffer, info);
+
+   /* Track pending draws for any future compute/CP DMA clear. This is only needed for vkCmdClearAttachments with
+    * rectCount > 1 because the next rectangle can use compute or CP DMA, otherwise it's a no-op.
+    */
+   u_foreach_bit (i, render_att_mask) {
+      const struct radv_attachment *att = i == ATT_ZS ? &render->ds_att : &render->color_att[i - ATT_COLOR0];
+
+      if (att->iview) {
+         set_pending_draw_flush_flags(cmd_buffer, sync_info, att, i, clear_rect->baseArrayLayer,
+                                      conservative_layer_count);
       }
    }
 }
@@ -2010,25 +1963,6 @@ radv_rendering_needs_clear(const VkRenderingInfo *pRenderingInfo)
    return false;
 }
 
-static void
-radv_subpass_clear_attachment(struct radv_cmd_buffer *cmd_buffer, const VkClearAttachment *clear_att,
-                              struct radv_clear_sync_info *sync_info, enum att_id att_id)
-{
-   const struct radv_rendering_state *render = &cmd_buffer->state.render;
-
-   VkClearRect clear_rect = {
-      .rect = render->area,
-      .baseArrayLayer = 0,
-      .layerCount = render->layer_count,
-   };
-
-   radv_describe_begin_render_pass_clear(cmd_buffer, clear_att->aspectMask);
-
-   emit_clear(cmd_buffer, clear_att, &clear_rect, render->view_mask, sync_info, att_id);
-
-   radv_describe_end_render_pass_clear(cmd_buffer);
-}
-
 /**
  * Emit any pending attachment clears for the current subpass.
  *
@@ -2042,6 +1976,53 @@ radv_cmd_buffer_clear_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
 
    if (!radv_rendering_needs_clear(pRenderingInfo))
       return;
+
+   struct radv_clear_attachments info;
+
+   info.is_render_pass_clear = true;
+   info.att_mask = 0;
+   info.zs_aspects = 0;
+   info.view_mask = render->view_mask;
+
+   const VkClearRect clear_rect = (VkClearRect){
+      .rect = render->area,
+      .baseArrayLayer = 0,
+      .layerCount = render->layer_count,
+   };
+
+   if (render->ds_att.iview != NULL) {
+      /* Don't pass uninitialized values to the HTILE dword construction. */
+      info.clear_values[ATT_ZS].depthStencil = (VkClearDepthStencilValue){0};
+
+      if (pRenderingInfo->pDepthAttachment != NULL && pRenderingInfo->pDepthAttachment->imageView != VK_NULL_HANDLE &&
+          pRenderingInfo->pDepthAttachment->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
+         info.zs_aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
+         info.clear_values[ATT_ZS].depthStencil.depth = pRenderingInfo->pDepthAttachment->clearValue.depthStencil.depth;
+      }
+
+      if (pRenderingInfo->pStencilAttachment != NULL &&
+          pRenderingInfo->pStencilAttachment->imageView != VK_NULL_HANDLE &&
+          pRenderingInfo->pStencilAttachment->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
+         info.zs_aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
+         info.clear_values[ATT_ZS].depthStencil.stencil =
+            pRenderingInfo->pStencilAttachment->clearValue.depthStencil.stencil;
+      }
+
+      if (info.zs_aspects)
+         info.att_mask |= BITFIELD_BIT(ATT_ZS);
+   }
+
+   assert(render->color_att_count == pRenderingInfo->colorAttachmentCount);
+   for (uint32_t i = 0; i < render->color_att_count; i++) {
+      if (render->color_att[i].iview == NULL ||
+          pRenderingInfo->pColorAttachments[i].loadOp != VK_ATTACHMENT_LOAD_OP_CLEAR)
+         continue;
+
+      info.att_mask |= BITFIELD_BIT(ATT_COLOR0 + i);
+      info.clear_values[ATT_COLOR0 + i] = pRenderingInfo->pColorAttachments[i].clearValue;
+   }
+
+   assert(info.att_mask);
 
    radv_suspend_conditional_rendering(cmd_buffer);
 
@@ -2064,42 +2045,7 @@ radv_cmd_buffer_clear_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
 
    radv_meta_begin_rendering(cmd_buffer);
 
-   if (render->ds_att.iview != NULL) {
-      VkClearAttachment clear_att = {.aspectMask = 0};
-
-      if (pRenderingInfo->pDepthAttachment != NULL && pRenderingInfo->pDepthAttachment->imageView != VK_NULL_HANDLE &&
-          pRenderingInfo->pDepthAttachment->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
-         clear_att.aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
-         clear_att.clearValue.depthStencil.depth = pRenderingInfo->pDepthAttachment->clearValue.depthStencil.depth;
-      }
-
-      if (pRenderingInfo->pStencilAttachment != NULL &&
-          pRenderingInfo->pStencilAttachment->imageView != VK_NULL_HANDLE &&
-          pRenderingInfo->pStencilAttachment->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR) {
-         clear_att.aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
-         clear_att.clearValue.depthStencil.stencil =
-            pRenderingInfo->pStencilAttachment->clearValue.depthStencil.stencil;
-      }
-
-      if (clear_att.aspectMask != 0) {
-         radv_subpass_clear_attachment(cmd_buffer, &clear_att, &sync_info, ATT_ZS);
-      }
-   }
-
-   assert(render->color_att_count == pRenderingInfo->colorAttachmentCount);
-   for (uint32_t i = 0; i < render->color_att_count; i++) {
-      if (render->color_att[i].iview == NULL ||
-          pRenderingInfo->pColorAttachments[i].loadOp != VK_ATTACHMENT_LOAD_OP_CLEAR)
-         continue;
-
-      VkClearAttachment clear_att = {
-         .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-         .colorAttachment = i,
-         .clearValue = pRenderingInfo->pColorAttachments[i].clearValue,
-      };
-
-      radv_subpass_clear_attachment(cmd_buffer, &clear_att, &sync_info, ATT_COLOR0 + i);
-   }
+   clear_attachments(cmd_buffer, &info, &clear_rect, &sync_info);
 
    radv_meta_end_rendering(cmd_buffer);
    apply_pending_compute_dma_sync_flags(cmd_buffer, &sync_info);
@@ -2181,17 +2127,11 @@ radv_clear_image_layers(struct radv_cmd_buffer *cmd_buffer, struct radv_image *i
 
    radv_CmdBeginRendering(radv_cmd_buffer_to_handle(cmd_buffer), &rendering_info);
 
-   if (range->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT) {
-      const VkClearAttachment clear_att = {
-         .aspectMask = range->aspectMask,
-         .colorAttachment = 0,
-         .clearValue = *clear_val,
-      };
+   const unsigned att_mask = BITFIELD_BIT(range->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT ? ATT_COLOR0 : ATT_ZS);
+   const VkImageAspectFlags zs_aspects = range->aspectMask & VK_IMAGE_ASPECT_COLOR_BIT ? 0 : range->aspectMask;
+   const VkClearValue clear_values[2] = {*clear_val, *clear_val}; /* Z/S, Color */
 
-      emit_render_color_clear(cmd_buffer, &clear_att, &clear_rect, 0);
-   } else {
-      emit_render_ds_clear(cmd_buffer, clear_val->depthStencil, range->aspectMask, &clear_rect, 0);
-   }
+   emit_render_clear(cmd_buffer, att_mask, clear_values, zs_aspects, &clear_rect, 0);
 
    const VkRenderingEndInfoKHR end_info = {
       .sType = VK_STRUCTURE_TYPE_RENDERING_END_INFO_KHR,
@@ -2273,17 +2213,18 @@ radv_fast_clear_range(struct radv_cmd_buffer *cmd_buffer, struct radv_image *ima
    /* Check the whole range. */
    enum radv_fast_clear_support support =
       is_color ? radv_can_fast_clear_color(cmd_buffer, &iview, image_layout, &clear_rect, clear_att.clearValue.color, 0,
-                                           &max_fast_clear_levels, false)
+                                           &max_fast_clear_levels, CALLER_METADATA_FILL_TRANSFER)
                : radv_can_fast_clear_depth(cmd_buffer, &iview, image_layout, clear_att.aspectMask, &clear_rect,
                                            clear_att.clearValue.depthStencil, 0, &clear_att.aspectMask,
-                                           &max_fast_clear_levels, false);
+                                           &max_fast_clear_levels, CALLER_METADATA_FILL_TRANSFER);
 
    if (support == FAST_CLEAR_INVALID_SPLIT_ZS_ASPECTS) {
       /* Check only the aspect that can be fast-cleared. This can only return FAST_CLEAR_VALID,
        * FAST_CLEAR_INVALID_SPLIT_LEVEL_RANGE, or FAST_CLEAR_INVALID_OTHER.
        */
       support = radv_can_fast_clear_depth(cmd_buffer, &iview, image_layout, clear_att.aspectMask, &clear_rect,
-                                          clear_att.clearValue.depthStencil, 0, NULL, &max_fast_clear_levels, false);
+                                          clear_att.clearValue.depthStencil, 0, NULL, &max_fast_clear_levels,
+                                          CALLER_METADATA_FILL_TRANSFER);
       assert(support != FAST_CLEAR_INVALID_SPLIT_ZS_ASPECTS);
       /* The image view will lose one aspect. */
       reduce_iview = true;
@@ -2539,40 +2480,37 @@ radv_CmdClearAttachments(VkCommandBuffer commandBuffer, uint32_t attachmentCount
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    const struct radv_rendering_state *render = &cmd_buffer->state.render;
-   VkClearAttachment z_clear = {0}, s_clear = {0}, combined_zs_clear = {0};
    struct radv_clear_sync_info sync_info = {0};
+   struct radv_clear_attachments info;
 
-   /* This merges separate Z/S clears into a combined Z/S clear if both Z and S clears occur only once.
-    * Combined Z/S clears are more efficient since slow clears get only one draw instead of two and fast
-    * clears get one HTILE clear instead of "HTILE RMW -> barrier -> HTILE RMW".
+   info.is_render_pass_clear = false;
+   info.att_mask = 0;
+   info.zs_aspects = 0;
+   info.view_mask = render->view_mask;
+   /* We need to clear this if it's set partially because the whole value determines the HTILE dword. */
+   info.clear_values[ATT_ZS].depthStencil = (VkClearDepthStencilValue){0};
+
+   /* Prepare attachment clear information.
+    * This also eliminates attachments referenced redundantly in pAttachments.
     */
-   for (unsigned a = 0; a < attachmentCount; a++) {
-      switch (pAttachments[a].aspectMask) {
-      case VK_IMAGE_ASPECT_COLOR_BIT:
-         continue;
-      case VK_IMAGE_ASPECT_DEPTH_BIT:
-         if (!z_clear.aspectMask) {
-            z_clear = pAttachments[a];
-            continue;
-         }
-         break;
-      case VK_IMAGE_ASPECT_STENCIL_BIT:
-         if (!s_clear.aspectMask) {
-            s_clear = pAttachments[a];
-            continue;
-         }
-         break;
+   for (uint32_t a = 0; a < attachmentCount; ++a) {
+      const enum att_id att_id = pAttachments[a].aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
+                                    ? ATT_ZS
+                                    : ATT_COLOR0 + pAttachments[a].colorAttachment;
+
+      info.att_mask |= BITFIELD_BIT(att_id);
+
+      if (att_id == ATT_ZS) {
+         info.zs_aspects |= pAttachments[a].aspectMask;
+
+         if (pAttachments[a].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT)
+            info.clear_values[ATT_ZS].depthStencil.depth = pAttachments[a].clearValue.depthStencil.depth;
+
+         if (pAttachments[a].aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT)
+            info.clear_values[ATT_ZS].depthStencil.stencil = pAttachments[a].clearValue.depthStencil.stencil;
+      } else {
+         info.clear_values[att_id].color = pAttachments[a].clearValue.color;
       }
-
-      assert(pAttachments[a].aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT));
-      z_clear.aspectMask = s_clear.aspectMask = 0; /* do nothing */
-      break;
-   }
-
-   if (z_clear.aspectMask && s_clear.aspectMask) {
-      combined_zs_clear.aspectMask = z_clear.aspectMask | s_clear.aspectMask;
-      combined_zs_clear.clearValue.depthStencil.depth = z_clear.clearValue.depthStencil.depth;
-      combined_zs_clear.clearValue.depthStencil.stencil = s_clear.clearValue.depthStencil.stencil;
    }
 
    /* Attachments can have draws in flight. Set that there are pending draw flushes, so that compute/CP DMA
@@ -2592,25 +2530,8 @@ radv_CmdClearAttachments(VkCommandBuffer commandBuffer, uint32_t attachmentCount
 
    radv_meta_begin_rendering(cmd_buffer);
 
-   /* Execute the combined Z/S clear first. */
-   if (combined_zs_clear.aspectMask) {
-      for (uint32_t r = 0; r < rectCount; ++r)
-         emit_clear(cmd_buffer, &combined_zs_clear, &pRects[r], cmd_buffer->state.render.view_mask, &sync_info, ATT_ZS);
-   }
-
-   /* Execute the remaining clears. */
-   for (uint32_t a = 0; a < attachmentCount; ++a) {
-      /* Combined Z/S clears have already been done above. */
-      if (combined_zs_clear.aspectMask & pAttachments[a].aspectMask)
-         continue;
-
-      const enum att_id att_id = pAttachments[a].aspectMask & (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)
-                                    ? ATT_ZS
-                                    : ATT_COLOR0 + pAttachments[a].colorAttachment;
-
-      for (uint32_t r = 0; r < rectCount; ++r)
-         emit_clear(cmd_buffer, &pAttachments[a], &pRects[r], cmd_buffer->state.render.view_mask, &sync_info, att_id);
-   }
+   for (uint32_t r = 0; r < rectCount; ++r)
+      clear_attachments(cmd_buffer, &info, &pRects[r], &sync_info);
 
    radv_meta_end_rendering(cmd_buffer);
    apply_pending_compute_dma_sync_flags(cmd_buffer, &sync_info);

@@ -362,30 +362,24 @@ radv_image_view_make_descriptor(struct radv_image_view *iview, struct radv_devic
 /**
  * Determine if the given image view can be fast cleared.
  */
-static bool
-radv_image_view_can_fast_clear(const struct radv_device *device, const struct radv_image_view *iview,
-                               bool is_attachment)
+static enum radv_fast_clear_allow_types
+radv_image_view_get_fast_clear_allowed_mask(const struct radv_image_view *iview)
 {
-   struct radv_image *image;
-
    if (!iview)
-      return false;
-   image = iview->image;
+      return 0;
 
-   /* Only fast clear if the image itself can be fast cleared. */
-   if (is_attachment ? !image->support_attachment_fast_clear : !image->support_image_fast_clear)
-      return false;
+   const struct radv_image *image = iview->image;
 
    /* Only fast clear if all layers are bound when comp-to-single isn't supported. */
    const bool all_slices = iview->vk.base_array_layer == 0 && iview->vk.layer_count == image->vk.array_layers;
    if (!all_slices && !image->support_comp_to_single)
-      return false;
+      return 0;
 
    /* Only fast clear if the view covers the whole image. */
    if (!radv_image_extent_compare(image, &iview->extent))
-      return false;
+      return 0;
 
-   return true;
+   return image->fast_clear_allowed_mask;
 }
 
 static void
@@ -661,8 +655,7 @@ radv_image_view_init(struct radv_image_view *iview, struct radv_device *device,
       }
    }
 
-   iview->support_image_fast_clear = radv_image_view_can_fast_clear(device, iview, false);
-   iview->support_attachment_fast_clear = radv_image_view_can_fast_clear(device, iview, true);
+   iview->fast_clear_allowed_mask = radv_image_view_get_fast_clear_allowed_mask(iview);
    iview->disable_dcc_mrt = extra_create_info ? extra_create_info->disable_dcc_mrt : false;
    iview->disable_tc_compat_cmask_mrt = extra_create_info ? extra_create_info->disable_tc_compat_cmask_mrt : false;
 

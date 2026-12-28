@@ -60,21 +60,21 @@ enum radv_image_meta_path {
    /* Use the default path. */
    RADV_IMAGE_META_PATH_AUTO,
 
-   /* Use fragment shaders when possible. Don't use fast clears. */
+   /* Use fragment shaders. Don't use fast clears via CP DMA/compute. */
    RADV_IMAGE_META_PATH_FRAGMENT,
 
-   /* Use compute shaders when possible. Don't use fast clears. */
+   /* Use compute shaders when possible, else use the FRAGMENT path. */
    RADV_IMAGE_META_PATH_COMPUTE,
 
-   /* Use fast clears for clears when possible (fast clear might not always be used by default),
+   /* Use fast clears via CP DMA/compute for clears when possible (they are not always used by default),
     * else use the default path.
     */
    RADV_IMAGE_META_PATH_FAST_CLEAR_ELSE_AUTO,
 
-   /* Use fast clears for clears when possible, else use fragment shaders. */
+   /* Use fast clears via CP DMA/compute for clears when possible, else use the FRAGMENT path. */
    RADV_IMAGE_META_PATH_FAST_CLEAR_ELSE_FRAGMENT,
 
-   /* Use fast clears for clears when possible, else use compute shaders. */
+   /* Use fast clears via CP DMA/compute for clears when possible, else use the COMPUTE path. */
    RADV_IMAGE_META_PATH_FAST_CLEAR_ELSE_COMPUTE,
 };
 
@@ -106,8 +106,6 @@ enum radv_meta_object_key_type {
    RADV_META_OBJECT_KEY_COPY_MEMORY_TO_IMAGE_INDIRECT_CS,
    RADV_META_OBJECT_KEY_COPY_MEMORY_TO_IMAGE_INDIRECT_GFX,
    RADV_META_OBJECT_KEY_COPY_VRS_HTILE,
-   RADV_META_OBJECT_KEY_CLEAR_COLOR,
-   RADV_META_OBJECT_KEY_CLEAR_DS,
    RADV_META_OBJECT_KEY_CLEAR_HTILE,
    RADV_META_OBJECT_KEY_CLEAR_DCC_COMP_TO_SINGLE,
    RADV_META_OBJECT_KEY_COMMON_CS_BLIT,
@@ -128,6 +126,7 @@ enum radv_meta_object_key_type {
    RADV_META_OBJECT_KEY_QUERY_TIMESTAMP,
    RADV_META_OBJECT_KEY_QUERY_PRIMS_GEN,
    RADV_META_OBJECT_KEY_QUERY_MESH_PRIMS_GEN,
+   RADV_META_OBJECT_KEY_RENDER_CLEAR,
    RADV_META_OBJECT_KEY_BVH_COPY,
    RADV_META_OBJECT_KEY_BVH_COPY_BLAS_ADDRS,
    RADV_META_OBJECT_KEY_BVH_ENCODE,
@@ -345,6 +344,7 @@ struct radv_meta_cs_blit_info {
    VkResolveModeFlagBits stencil_resolve_mode;
 
    bool is_attachment_clear;
+   bool is_render_pass_clear;
    bool linear_filter;
 
    /* If false, DCC decompression and disablement won't be done if DCC formats are incompatible. */
