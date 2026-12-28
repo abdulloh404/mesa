@@ -31,6 +31,7 @@
 #include "panvk_image_view.h"
 #include "panvk_instance.h"
 #include "panvk_instr.h"
+#include "panvk_meta.h"
 #include "panvk_priv_bo.h"
 #include "panvk_query_pool.h"
 #include "panvk_shader.h"
@@ -810,7 +811,7 @@ prepare_poly(struct panvk_cmd_buffer *cmdbuf,
 
    cmdbuf->state.gfx.poly.vp_addr = vp_mem.gpu;
 
-   const struct poly_gs_info *gsi = &gs->gs_info;
+   const struct poly_gs_info *gsi = &gs->gs.info;
    const struct panvk_shader *tes = cmdbuf->state.gfx.tes.shader;
    const bool indirect_draw = draw->indirect.buffer_dev_addr ||
                               draw->index.restart_enable || tes;
@@ -862,12 +863,180 @@ prepare_poly(struct panvk_cmd_buffer *cmdbuf,
       gp->output_index_buffer = gs_index_buffer.gpu;
    }
 
+   /* TODO: queries */
+   for (unsigned i = 0; i < ARRAY_SIZE(gp->prims_generated_counter); i++) {
+      gp->prims_generated_counter[i] = PAN_SHADER_OOB_ADDRESS;
+      gp->xfb_prims_generated_counter[i] = PAN_SHADER_OOB_ADDRESS;
+   }
+
+   /* these queries are only used for gallium */
+   gp->xfb_any_overflow = PAN_SHADER_OOB_ADDRESS;
+   for (unsigned i = 0; i < MAX_XFB_BUFFERS; i++) {
+      gp->xfb_overflow[i] = PAN_SHADER_OOB_ADDRESS;
+   }
+
+   if (cmdbuf->state.gfx.xfb.active) {
+      for (unsigned i = 0; i < MAX_XFB_BUFFERS; i++) {
+         gp->xfb_base_original[i] = cmdbuf->state.gfx.xfb.buffers[i].addr;
+         gp->xfb_size[i] = cmdbuf->state.gfx.xfb.buffers[i].size;
+         gp->xfb_offs_ptrs[i] =
+            cmdbuf->state.gfx.xfb.offsets_addr + i * sizeof(uint32_t);
+      }
+   } else {
+      for (unsigned i = 0; i < MAX_XFB_BUFFERS; i++) {
+         gp->xfb_base_original[i] = PAN_SHADER_OOB_ADDRESS;
+         gp->xfb_size[i] = 0;
+         gp->xfb_offs_ptrs[i] = PAN_SHADER_OOB_ADDRESS;
+      }
+   }
+
+   if (gsi->count_words) {
+      gp->count_buffer_stride = gsi->count_words * sizeof(uint32_t);
+
+      size_t count_buffer_size = 0;
+
+      /* For prefix summing indirect draws, the buffer is dynamically
+       * allocated */
+      if (!gsi->prefix_sum)
+         count_buffer_size = gp->count_buffer_stride;
+      else if (!indirect_draw)
+         count_buffer_size = gp->input_primitives * gp->count_buffer_stride;
+
+      gp->count_buffer = panvk_cmd_alloc_dev_mem(cmdbuf, desc,
+                                                 count_buffer_size, 4).gpu;
+   }
+
    struct pan_ptr gp_mem =
       panvk_cmd_upload_dev_mem(cmdbuf, desc, gp, sizeof(*gp), 8);
    if (!gp_mem.gpu)
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
    cmdbuf->state.gfx.poly.gp_addr = gp_mem.gpu;
+
+   return VK_SUCCESS;
+}
+
+struct panvk_passthrough_gs_key {
+   enum panvk_meta_object_key_type type;
+   /* TODO: we could bake the FS noperspective varyings mask into the
+    * passthrough GS and avoid the dynamic noperspective path */
+   struct poly_passthrough_gs_key inner;
+};
+
+static VkResult
+get_passthrough_gs(struct panvk_cmd_buffer *cmdbuf,
+                   const struct panvk_draw_info *draw,
+                   struct panvk_shader **shader_out)
+{
+   struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
+   const struct panvk_shader *vs = cmdbuf->state.gfx.vs.shader;
+   const struct panvk_shader_variant *vs_variant = panvk_sw_vs_variant(vs);
+
+   uint32_t xfb_outputs = vs->vs.xfb_info ? vs->vs.xfb_info->output_count : 0;
+
+   struct panvk_passthrough_gs_key *key;
+   size_t key_size = sizeof(*key) - sizeof(key->inner) +
+                     poly_passthrough_gs_key_size(xfb_outputs);
+   key = alloca(key_size);
+
+   *key = (struct panvk_passthrough_gs_key) {
+      .type = PANVK_META_OBJECT_KEY_PASSTHROUGH_GS,
+      .inner = {
+         .prim = u_decomposed_prim(draw->prim),
+         .outputs = vs_variant->info.outputs_written,
+      },
+   };
+
+   for (uint32_t i = 0; i < vs_variant->info.varyings.formats.count; i++) {
+      const struct pan_varying_slot *slot =
+         &vs_variant->info.varyings.formats.slots[i];
+      if (pan_varying_slot_is_empty(slot))
+         continue;
+
+      key->inner.output_types[slot->location] = slot->alu_type;
+      key->inner.output_components[slot->location] = slot->ncomps;
+   }
+
+   if (xfb_outputs != 0) {
+      memcpy(&key->inner.xfb_stride, &vs->vs.xfb_stride,
+             sizeof(vs->vs.xfb_stride));
+      memcpy(&key->inner.xfb_info, vs->vs.xfb_info,
+             nir_xfb_info_size(xfb_outputs));
+   }
+
+   VkShaderEXT shader_handle = (VkShaderEXT) vk_meta_lookup_object(
+      &dev->meta, VK_OBJECT_TYPE_SHADER_EXT, key, key_size);
+
+   if (shader_handle != VK_NULL_HANDLE) {
+      struct vk_shader *vk_shader = vk_shader_from_handle(shader_handle);
+      *shader_out = container_of(vk_shader, struct panvk_shader, vk);
+
+      return VK_SUCCESS;
+   }
+
+   /* TODO: consider putting the key info in the shader name? The xfb_info
+    * part would be large and awkward though */
+   nir_builder b = nir_builder_init_simple_shader(
+      MESA_SHADER_GEOMETRY,
+      pan_get_nir_shader_compiler_options(PAN_ARCH, MESA_SHADER_GEOMETRY,
+                                          false),
+      "panvk_passthrough_gs");
+
+   poly_nir_passthrough_gs(&b, &key->inner);
+
+   struct panvk_shader *shader;
+   VkResult result = panvk_per_arch(create_shader)(dev, b.shader, &shader);
+   if (result != VK_SUCCESS)
+      return result;
+
+   shader->gs.is_passthrough = true;
+
+   shader_handle = (VkShaderEXT) vk_meta_cache_object(
+      &dev->vk, &dev->meta, key, key_size, VK_OBJECT_TYPE_SHADER_EXT,
+      (uint64_t) vk_shader_to_handle(&shader->vk));
+
+   struct vk_shader *vk_shader = vk_shader_from_handle(shader_handle);
+   *shader_out = container_of(vk_shader, struct panvk_shader, vk);
+
+   return VK_SUCCESS;
+}
+
+/* XFB is only implemented for GS, so if the application uses a VS with XFB
+ * but does not use a GS, we need to insert a passthrough GS. */
+static VkResult
+prepare_passthrough_gs(struct panvk_cmd_buffer *cmdbuf,
+                       const struct panvk_draw_info *draw)
+{
+   const struct panvk_shader *vs = cmdbuf->state.gfx.vs.shader;
+   const struct panvk_shader *gs = cmdbuf->state.gfx.gs.shader;
+
+   if (!gfx_state_dirty(cmdbuf, VS) && !gfx_state_dirty(cmdbuf, GS))
+      return VK_SUCCESS;
+
+   uint32_t xfb_outputs = vs->vs.xfb_info ? vs->vs.xfb_info->output_count : 0;
+   /* TODO: we could take into account which xfb buffers are actually bound
+    * and whether xfb is active */
+   bool needs_gs = xfb_outputs != 0 || PANVK_DEBUG(FORCE_PASSTHROUGH_GS);
+
+   /* If we have a passthrough GS bound that we don't need anymore, unbind it */
+   if (!needs_gs && gs && gs->gs.is_passthrough) {
+      cmdbuf->state.gfx.gs.shader = NULL;
+      gfx_state_set_dirty(cmdbuf, GS);
+   }
+
+   /* If we need a GS and don't have one, bind a passthrough GS */
+   if (needs_gs && !gs) {
+      struct panvk_shader *passthrough_gs;
+      VkResult result = get_passthrough_gs(cmdbuf, draw, &passthrough_gs);
+      if (result != VK_SUCCESS)
+         return result;
+
+      if (passthrough_gs != cmdbuf->state.gfx.gs.shader) {
+         cmdbuf->state.gfx.gs.shader = passthrough_gs;
+         gfx_state_set_dirty(cmdbuf, GS);
+         gfx_state_set_dirty(cmdbuf, GS_PUSH_UNIFORMS);
+      }
+   }
 
    return VK_SUCCESS;
 }
@@ -3392,10 +3561,11 @@ static struct panvk_draw_info
 launch_gs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
 {
    struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
+   struct panvk_precomp_ctx ctx = panvk_per_arch(precomp_cs)(cmdbuf);
    const struct panvk_shader_variant *vs =
       panvk_sw_vs_variant(cmdbuf->state.gfx.vs.shader);
    const struct panvk_shader *gs = cmdbuf->state.gfx.gs.shader;
-   const struct poly_gs_info *gsi = &gs->gs_info;
+   const struct poly_gs_info *gsi = &gs->gs.info;
 
    assert(!cmdbuf->state.gfx.tes.shader);
    const struct panvk_shader_variant *tes = NULL;
@@ -3421,6 +3591,12 @@ launch_gs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
    if (is_indirect)
       dispatches_left++;
    if (vs->bin_size)
+      dispatches_left++;
+   if (gsi->count_words)
+      dispatches_left++;
+   if (gsi->count_words && gsi->prefix_sum)
+      dispatches_left++;
+   if (pre && cmdbuf->state.gfx.xfb.active)
       dispatches_left++;
    if (main->bin_size)
       dispatches_left++;
@@ -3449,7 +3625,6 @@ launch_gs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
 
       enum panlib_barrier barrier = dispatches_left > 0 ?
          PANLIB_BARRIER_CSF_WAIT : PANLIB_BARRIER_CSF_SYNC;
-      struct panvk_precomp_ctx ctx = panvk_per_arch(precomp_cs)(cmdbuf);
       panlib_gs_setup_indirect_struct(&ctx, panlib_1d(1), barrier, setup);
    }
 
@@ -3479,28 +3654,56 @@ launch_gs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
       launch_gfx_cs(cmdbuf, vs, &cmdbuf->state.gfx.vs.desc, 0, &vs_disp);
    }
 
+   struct panvk_dispatch_info gs_disp;
+   if (is_indirect) {
+      gs_disp = (struct panvk_dispatch_info) {
+         .indirect.buffer_dev_addr = cmdbuf->state.gfx.poly.gp_addr +
+            offsetof(struct poly_geometry_params, grid),
+      };
+   } else {
+      assert(gp->grid[2] == 1);
+      gs_disp = (struct panvk_dispatch_info) {
+         .direct.wg_count = {
+            .x = gp->grid[0],
+            .y = gp->grid[1],
+            .z = gp->grid[2],
+         },
+      };
+   };
+
+   if (gsi->count_words) {
+      dispatches_left--;
+      gs_disp.barrier = dispatches_left > 0 ? PANVK_CSF_BARRIER_WAIT
+                                            : PANVK_CSF_BARRIER_SYNC;
+      launch_gfx_cs(cmdbuf, count, &cmdbuf->state.gfx.gs.desc, 0, &gs_disp);
+   }
+
+   if (gsi->count_words && gsi->prefix_sum) {
+      dispatches_left--;
+      enum panlib_barrier barrier = dispatches_left > 0 ?
+         PANLIB_BARRIER_CSF_WAIT : PANLIB_BARRIER_CSF_SYNC;
+      panlib_prefix_sum_geom(&ctx, panlib_1d(gsi->count_words),
+                             barrier, cmdbuf->state.gfx.poly.gp_addr);
+   }
+
+   if (pre && cmdbuf->state.gfx.xfb.active) {
+      dispatches_left--;
+      struct panvk_dispatch_info single_disp = {
+         .direct.wg_count = {
+            .x = 1,
+            .y = 1,
+            .z = 1,
+         },
+         .barrier = dispatches_left > 0 ? PANVK_CSF_BARRIER_WAIT
+                                        : PANVK_CSF_BARRIER_SYNC,
+      };
+      launch_gfx_cs(cmdbuf, pre, &cmdbuf->state.gfx.gs.desc, 0, &single_disp);
+   }
+
    if (main->bin_size) {
       dispatches_left--;
-      struct panvk_dispatch_info gs_disp;
-      if (is_indirect) {
-         gs_disp = (struct panvk_dispatch_info) {
-            .indirect.buffer_dev_addr = cmdbuf->state.gfx.poly.gp_addr +
-               offsetof(struct poly_geometry_params, grid),
-            .barrier = dispatches_left > 0 ? PANVK_CSF_BARRIER_WAIT
-                                           : PANVK_CSF_BARRIER_SYNC,
-         };
-      } else {
-         assert(gp->grid[2] == 1);
-         gs_disp = (struct panvk_dispatch_info) {
-            .direct.wg_count = {
-               .x = gp->grid[0],
-               .y = gp->grid[1],
-               .z = gp->grid[2],
-            },
-            .barrier = dispatches_left > 0 ? PANVK_CSF_BARRIER_WAIT
-                                           : PANVK_CSF_BARRIER_SYNC,
-         };
-      };
+      gs_disp.barrier = dispatches_left > 0 ? PANVK_CSF_BARRIER_WAIT
+                                            : PANVK_CSF_BARRIER_SYNC;
       launch_gfx_cs(cmdbuf, main, &cmdbuf->state.gfx.gs.desc, 0, &gs_disp);
    }
 
@@ -3518,7 +3721,7 @@ launch_gs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
                cmdbuf->state.gfx.poly.gp_addr +
                offsetof(struct poly_geometry_params, draw),
             .indirect.draw_count = 1,
-            .prim = gs->gs_info.mode,
+            .prim = gs->gs.info.mode,
          };
       } else {
          return (struct panvk_draw_info) {
@@ -3530,7 +3733,7 @@ launch_gs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
             .index.restart_enable = true,
             .vertex.count = gp->draw.index_count,
             .instance.count = gp->draw.instance_count,
-            .prim = gs->gs_info.mode,
+            .prim = gs->gs.info.mode,
          };
       }
    } else {
@@ -3540,14 +3743,14 @@ launch_gs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
                cmdbuf->state.gfx.poly.gp_addr +
                offsetof(struct poly_geometry_params, draw),
             .indirect.draw_count = 1,
-            .prim = gs->gs_info.mode,
+            .prim = gs->gs.info.mode,
          };
       } else {
          return (struct panvk_draw_info) {
             .vertex.count = gp->draw.vertex_count,
             .vertex.base = gp->draw.first_vertex,
             .instance.count = gp->draw.instance_count,
-            .prim = gs->gs_info.mode,
+            .prim = gs->gs.info.mode,
          };
       }
    }
@@ -3932,11 +4135,25 @@ panvk_cmd_draw(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
    struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
    VkResult result;
 
+   result = prepare_passthrough_gs(cmdbuf, &draw);
+   if (result != VK_SUCCESS)
+      return;
+
+   const struct panvk_shader *gs = cmdbuf->state.gfx.gs.shader;
+   assert(cmdbuf->state.gfx.tcs.shader == NULL);
+
    /* If there's no hardware vertex shader, then nothing is going to generate
     * positions so it's all undefined and we can skip the draw.  If we don't,
     * we can end up in a situation where the IDVS faults.
     */
    if (!panvk_priv_mem_check_alloc(get_hw_vs(cmdbuf)->spd))
+      return;
+
+   /* Unless we have a multistream GS, all vertices are output to stream 0,
+    * and we can skip draws with nonzero rasterization stream unless there are
+    * other side effects. */
+   if (cmdbuf->vk.dynamic_graphics_state.rs.rasterization_stream != 0 &&
+       (gs && !gs->gs.info.multistream && !cmdbuf->state.gfx.xfb.active))
       return;
 
    /* Needs to be done before get_fs() is called because it depends on
@@ -3982,9 +4199,6 @@ panvk_cmd_draw(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
    /* For indirect draws, we need to patch the descriptors we just emitted */
    if (draw.indirect.buffer_dev_addr)
       patch_vs_attribs(cmdbuf, &draw);
-
-   const struct panvk_shader *gs = cmdbuf->state.gfx.gs.shader;
-   assert(cmdbuf->state.gfx.tcs.shader == NULL);
 
    if (gs) {
       /* The polygon pipeline requires restarts to be unrolled first */
@@ -5535,4 +5749,171 @@ panvk_per_arch(cmd_draw_volume)(struct vk_command_buffer *cmd,
    if (layer_count == 0)
       return;
    panvk_per_arch(cmd_draw_fullscreen)(cmd, meta, 1, rect, layer_count);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+panvk_per_arch(CmdBindTransformFeedbackBuffersEXT)(
+   VkCommandBuffer commandBuffer, uint32_t firstBinding, uint32_t bindingCount,
+   const VkBuffer *pBuffers, const VkDeviceSize *pOffsets,
+   const VkDeviceSize *pSizes)
+{
+   VK_FROM_HANDLE(panvk_cmd_buffer, cmdbuf, commandBuffer);
+   struct panvk_cmd_graphics_state *state = &cmdbuf->state.gfx;
+
+   for (unsigned i = 0; i < bindingCount; i++) {
+      unsigned binding = firstBinding + i;
+      VK_FROM_HANDLE(panvk_buffer, buffer, pBuffers[i]);
+
+      state->xfb.buffers[binding].addr =
+         panvk_buffer_gpu_ptr(buffer, pOffsets[i]);
+
+      /* From the Vulkan spec 1.4.317:
+       *
+       *    "If pSizes is NULL, or the value of the pSizes array element is
+       *    VK_WHOLE_SIZE, then the maximum number of bytes captured will be
+       *    the size of the corresponding buffer minus the buffer offset."
+       */
+      VkDeviceSize size = pSizes ? pSizes[i] : VK_WHOLE_SIZE;
+      state->xfb.buffers[binding].size = panvk_buffer_range(buffer, pOffsets[i],
+                                                            size);
+   }
+}
+
+VKAPI_ATTR void VKAPI_CALL
+panvk_per_arch(CmdBeginTransformFeedbackEXT)(
+   VkCommandBuffer commandBuffer, uint32_t firstCounterBuffer,
+   uint32_t counterBufferCount, const VkBuffer *pCounterBuffers,
+   const VkDeviceSize *pCounterBufferOffsets)
+{
+   VK_FROM_HANDLE(panvk_cmd_buffer, cmdbuf, commandBuffer);
+   struct panvk_cmd_graphics_state *state = &cmdbuf->state.gfx;
+   struct cs_builder *b = panvk_get_cs_builder(cmdbuf,  PANVK_SUBQUEUE_COMPUTE);
+
+   /* Allocate offsets buffer if this is the first time */
+   if (!cmdbuf->state.gfx.xfb.offsets_addr) {
+      cmdbuf->state.gfx.xfb.offsets_addr = panvk_cmd_alloc_dev_mem(
+         cmdbuf, desc, MAX_XFB_BUFFERS * sizeof(uint32_t), 4).gpu;
+      if (!cmdbuf->state.gfx.xfb.offsets_addr)
+         return;
+   }
+
+   /* Initialize offset values */
+   STATIC_ASSERT(MAX_XFB_BUFFERS == 4);
+
+   struct cs_index offsets_addr = cs_scratch_reg64(b, 0);
+   /* counter addresses are regs 2..10 */
+   struct cs_index counter_values = cs_scratch_reg_tuple(b, 10, 4);
+
+   cs_move64_to(b, offsets_addr, cmdbuf->state.gfx.xfb.offsets_addr);
+
+   if (pCounterBuffers && counterBufferCount != 0) {
+      /* Copy from the counter buffers to the offset buffer */
+
+      /* Load counter buffer addresses to registers */
+      for (unsigned counter_idx = 0; counter_idx < counterBufferCount;
+           counter_idx++) {
+         unsigned buffer_idx = counter_idx + firstCounterBuffer;
+         VK_FROM_HANDLE(panvk_buffer, buffer, pCounterBuffers[counter_idx]);
+
+         struct cs_index counter_addr = cs_scratch_reg64(b, 2 + buffer_idx * 2);
+
+         /* From the Vulkan spec 1.4.317:
+          *
+          *    "If pCounterBufferOffsets is NULL, then it is assumed the
+          *     offsets are zero."
+          */
+         uint64_t counter_offset = pCounterBufferOffsets ?
+            pCounterBufferOffsets[counter_idx] : 0;
+         cs_move64_to(b, counter_addr,
+                      panvk_buffer_gpu_ptr(buffer, counter_offset));
+      }
+
+      /* Load counter values from counter buffers */
+      for (unsigned buffer_idx = 0; buffer_idx < MAX_XFB_BUFFERS;
+           buffer_idx++) {
+         struct cs_index counter_value = cs_scratch_reg32(b, 10 + buffer_idx);
+
+         if (buffer_idx < firstCounterBuffer ||
+             buffer_idx >= firstCounterBuffer + counterBufferCount) {
+            /* No counter buffer for this XFB buffer, initialize the offset to
+             * zero */
+            cs_move32_to(b, counter_value, 0);
+         } else {
+            struct cs_index counter_addr =
+               cs_scratch_reg64(b, 2 + buffer_idx * 2);
+            cs_load32_to(b, counter_value, counter_addr, 0);
+         }
+      }
+
+   } else {
+      /* Zero all of the offsets */
+      struct cs_index counter_values_lo = cs_scratch_reg64(b, 10);
+      struct cs_index counter_values_hi = cs_scratch_reg64(b, 12);
+
+      cs_move64_to(b, counter_values_lo, 0);
+      cs_move64_to(b, counter_values_hi, 0);
+   }
+
+   /* Store to offsets */
+   cs_store(b, counter_values, offsets_addr, BITFIELD_MASK(MAX_XFB_BUFFERS), 0);
+
+   state->xfb.active = true;
+}
+
+VKAPI_ATTR void VKAPI_CALL
+panvk_per_arch(CmdEndTransformFeedbackEXT)(
+   VkCommandBuffer commandBuffer, uint32_t firstCounterBuffer,
+   uint32_t counterBufferCount, const VkBuffer *pCounterBuffers,
+   const VkDeviceSize *pCounterBufferOffsets)
+{
+   VK_FROM_HANDLE(panvk_cmd_buffer, cmdbuf, commandBuffer);
+   struct panvk_cmd_graphics_state *state = &cmdbuf->state.gfx;
+   struct cs_builder *b = panvk_get_cs_builder(cmdbuf,  PANVK_SUBQUEUE_COMPUTE);
+
+   /* Offsets buffer should have been allocated by BeginTransformFeedback */
+   assert(cmdbuf->state.gfx.xfb.offsets_addr);
+
+   if (pCounterBuffers && counterBufferCount != 0) {
+      /* Copy from offset buffer to counter buffers */
+      STATIC_ASSERT(MAX_XFB_BUFFERS == 4);
+
+      struct cs_index offsets_addr = cs_scratch_reg64(b, 0);
+      /* counter addresses are regs 2..10 */
+      struct cs_index counter_values = cs_scratch_reg_tuple(b, 10, 4);
+
+      /* Read offset values */
+      cs_move64_to(b, offsets_addr, cmdbuf->state.gfx.xfb.offsets_addr);
+      cs_load_to(b, counter_values, offsets_addr,
+                 BITFIELD_MASK(MAX_XFB_BUFFERS), 0);
+
+      /* Load counter buffer addresses to registers */
+      for (unsigned counter_idx = 0; counter_idx < counterBufferCount;
+           counter_idx++) {
+         unsigned buffer_idx = counter_idx + firstCounterBuffer;
+         VK_FROM_HANDLE(panvk_buffer, buffer, pCounterBuffers[counter_idx]);
+
+         struct cs_index counter_addr = cs_scratch_reg64(b, 2 + buffer_idx * 2);
+
+         /* From the Vulkan spec 1.4.317:
+          *
+          *    "If pCounterBufferOffsets is NULL, then it is assumed the
+          *     offsets are zero."
+          */
+         uint64_t counter_offset = pCounterBufferOffsets ?
+            pCounterBufferOffsets[counter_idx] : 0;
+         cs_move64_to(b, counter_addr,
+                      panvk_buffer_gpu_ptr(buffer, counter_offset));
+      }
+
+      /* Store offsets to counter buffers */
+      for (unsigned counter_idx = 0; counter_idx < counterBufferCount;
+           counter_idx++) {
+         unsigned buffer_idx = counter_idx + firstCounterBuffer;
+         struct cs_index counter_addr = cs_scratch_reg64(b, 2 + buffer_idx * 2);
+         struct cs_index counter_value = cs_scratch_reg32(b, 10 + buffer_idx);
+         cs_store32(b, counter_value, counter_addr, 0);
+      }
+   }
+
+   state->xfb.active = false;
 }
