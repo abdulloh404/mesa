@@ -70,7 +70,7 @@ svga_get_compiled_dummy_vertex_shader(struct svga_context *svga,
    const struct tgsi_token *dummy;
    struct svga_shader_variant *variant;
 
-   if (shader->type == PIPE_SHADER_IR_NIR)
+   if (shader->use_nir)
       return svga_nir_compile_dummy_shader(svga, shader, key);
 
    dummy = get_dummy_vertex_shader();
@@ -433,7 +433,7 @@ compile_nir_passthrough_vs(struct svga_context *svga,
    struct svga_vertex_shader new_vs;
 
    memset(&new_vs, 0, sizeof(new_vs));
-   new_vs.base.type = PIPE_SHADER_IR_NIR;
+   new_vs.base.use_nir = true;
    new_vs.base.stage = MESA_SHADER_VERTEX;
    new_vs.base.id = vs->base.id;
    new_vs.base.nir = b.shader;
@@ -500,7 +500,7 @@ emit_hw_vs(struct svga_context *svga, uint64_t dirty)
 
       if (!variant) {
          /* Create VS variant now */
-         if (key.vs.passthrough && fs->base.type == PIPE_SHADER_IR_NIR &&
+         if (key.vs.passthrough && fs->base.use_nir &&
              fs->base.nir) {
             ret = compile_nir_passthrough_vs(svga, vs, fs, &variant);
          }

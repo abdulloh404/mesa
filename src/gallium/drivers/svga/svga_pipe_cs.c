@@ -59,11 +59,11 @@ svga_create_compute_state(struct pipe_context *pipe,
        * and the basic info comes from the NIR.
        */
       shader->nir = nir;
-      shader->type = PIPE_SHADER_IR_NIR;
+      shader->use_nir = true;
       svga_nir_scan_shader(shader, nir, &shader->info);
    } else {
       shader->tokens = nir_to_tgsi((void *)nir, pipe->screen);
-      shader->type = PIPE_SHADER_IR_TGSI;
+      shader->use_nir = false;
 
       /* Collect shader basic info */
       svga_tgsi_scan_shader(&cs->base);

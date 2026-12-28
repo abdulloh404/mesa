@@ -185,10 +185,6 @@ struct svga_token_key {
       unsigned writes_psize:1;
       unsigned aa_point:1;
    } gs;
-   struct {
-      unsigned write_position:1;
-   } vs;
-   unsigned dynamic_indexing:1;
 };
 
 /**
@@ -360,7 +356,7 @@ struct svga_shader_info
 
 struct svga_shader
 {
-   enum pipe_shader_ir type;            /* IR type */
+   bool use_nir;                    /* IR type */
    mesa_shader_stage stage;         /* shader stage */
 
    struct svga_shader_info info;        /* shader info */
@@ -519,6 +515,13 @@ svga_create_shader(struct pipe_context *pipe,
                    const struct pipe_shader_state *templ,
                    mesa_shader_stage stage,
                    unsigned len);
+
+struct svga_shader *
+svga_create_shader_from_tgsi_tokens(struct svga_context *svga,
+                                    mesa_shader_stage stage,
+                                    const struct tgsi_token *tokens,
+                                    const struct pipe_stream_output_info *so,
+                                    unsigned shader_structlen);
 
 void
 svga_destroy_shader(struct svga_context *svga,

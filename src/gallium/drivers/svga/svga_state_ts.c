@@ -7,7 +7,6 @@
 
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
-#include "util/u_simple_shaders.h"
 #include "compiler/nir/nir.h"
 #include "compiler/nir/nir_builder.h"
 
@@ -16,6 +15,8 @@
 #include "svga_tgsi.h"
 #include "svga_shader.h"
 
+#include "tgsi/tgsi_ureg.h"
+#include "tgsi/tgsi_parse.h"
 
 static void
 make_tcs_key(struct svga_context *svga, struct svga_compile_key *key)
@@ -194,7 +195,7 @@ create_tcs_io_variable(nir_shader *nir, nir_variable_mode mode,
 
 
 /**
- * The NIR counterpart of util_make_tess_ctrl_passthrough_shader(), for a
+ * The NIR counterpart of make_tess_ctrl_passthrough_shader(), for a
  * vertex and evaluation shader compiled from NIR: the TES is linked with
  * the TCS by their NIR varying slots, see svga_link_shaders(), which a
  * TGSI TCS does not have.
@@ -261,7 +262,7 @@ create_nir_passthrough_tcs(struct svga_context *svga)
       case VARYING_SLOT_FOGC:
          break;
       default:
-         /* As util_make_tess_ctrl_passthrough_shader(): the texcoords
+         /* As make_tess_ctrl_passthrough_shader(): the texcoords
           * and generic varyings, and nothing else a TCS cannot take.
           */
          if (!(slot >= VARYING_SLOT_TEX0 && slot <= VARYING_SLOT_TEX7) &&
@@ -295,6 +296,126 @@ create_nir_passthrough_tcs(struct svga_context *svga)
       svga->pipe.create_tcs_state(&svga->pipe, &templ);
 }
 
+/*
+ * Create passthrough tessellation control shader.
+ * Passthrough tessellation control shader has output of vertex shader
+ * as input and input of tessellation eval shader as output.
+ */
+static struct svga_tcs_shader *
+make_tess_ctrl_passthrough_shader(struct svga_context *svga,
+                                  unsigned num_vs_outputs,
+                                  unsigned num_tes_inputs,
+                                  const uint8_t *vs_semantic_names,
+                                  const uint8_t *vs_semantic_indexes,
+                                  const uint8_t *tes_semantic_names,
+                                  const uint8_t *tes_semantic_indexes,
+                                  const unsigned vertices_per_patch)
+{
+   unsigned i, j;
+   unsigned num_regs;
+
+   struct ureg_program *ureg;
+   struct ureg_dst temp, addr;
+   struct ureg_src invocationID;
+   struct ureg_dst dst[PIPE_MAX_SHADER_OUTPUTS];
+   struct ureg_src src[PIPE_MAX_SHADER_INPUTS];
+
+   ureg = ureg_create(MESA_SHADER_TESS_CTRL);
+
+   if (!ureg)
+      return NULL;
+
+   ureg_property(ureg, TGSI_PROPERTY_TCS_VERTICES_OUT, vertices_per_patch);
+
+   num_regs = 0;
+
+   for (i = 0; i < num_tes_inputs; i++) {
+      switch (tes_semantic_names[i]) {
+      case TGSI_SEMANTIC_POSITION:
+      case TGSI_SEMANTIC_PSIZE:
+      case TGSI_SEMANTIC_COLOR:
+      case TGSI_SEMANTIC_BCOLOR:
+      case TGSI_SEMANTIC_CLIPDIST:
+      case TGSI_SEMANTIC_CLIPVERTEX:
+      case TGSI_SEMANTIC_TEXCOORD:
+      case TGSI_SEMANTIC_FOG:
+      case TGSI_SEMANTIC_GENERIC:
+         for (j = 0; j < num_vs_outputs; j++) {
+            if (tes_semantic_names[i] == vs_semantic_names[j] &&
+                tes_semantic_indexes[i] == vs_semantic_indexes[j]) {
+
+               dst[num_regs] = ureg_DECL_output(ureg,
+                                               tes_semantic_names[i],
+                                               tes_semantic_indexes[i]);
+               src[num_regs] = ureg_DECL_input(ureg, vs_semantic_names[j],
+                                               vs_semantic_indexes[j],
+                                               0, 1);
+
+               if (tes_semantic_names[i] == TGSI_SEMANTIC_GENERIC ||
+                   tes_semantic_names[i] == TGSI_SEMANTIC_POSITION) {
+                  src[num_regs] = ureg_src_dimension(src[num_regs], 0);
+                  dst[num_regs] = ureg_dst_dimension(dst[num_regs], 0);
+               }
+
+               num_regs++;
+               break;
+            }
+         }
+         break;
+      default:
+         break;
+      }
+   }
+
+   dst[num_regs] = ureg_DECL_output(ureg, TGSI_SEMANTIC_TESSOUTER,
+                                    num_regs);
+   src[num_regs] = ureg_DECL_constant(ureg, 0);
+   num_regs++;
+   dst[num_regs] = ureg_DECL_output(ureg, TGSI_SEMANTIC_TESSINNER,
+                                    num_regs);
+   src[num_regs] = ureg_DECL_constant(ureg, 1);
+   num_regs++;
+
+   if (vertices_per_patch > 1) {
+      invocationID = ureg_DECL_system_value(ureg,
+                        TGSI_SEMANTIC_INVOCATIONID, 0);
+      temp = ureg_DECL_local_temporary(ureg);
+      addr = ureg_DECL_address(ureg);
+      ureg_UARL(ureg, ureg_writemask(addr, TGSI_WRITEMASK_X),
+                ureg_scalar(invocationID, TGSI_SWIZZLE_X));
+   }
+
+   for (i = 0; i < num_regs; i++) {
+      if (dst[i].Dimension && vertices_per_patch > 1) {
+         struct ureg_src addr_x = ureg_scalar(ureg_src(addr), TGSI_SWIZZLE_X);
+         ureg_MOV(ureg, temp, ureg_src_dimension_indirect(src[i],
+                  addr_x, 0));
+         ureg_MOV(ureg, ureg_dst_dimension_indirect(dst[i],
+                  addr_x, 0), ureg_src(temp));
+      }
+      else
+         ureg_MOV(ureg, dst[i], src[i]);
+   }
+
+   ureg_END(ureg);
+
+   const struct tgsi_token *tokens = ureg_finalize(ureg);
+   if (!tokens) {
+      ureg_destroy(ureg);
+      return NULL;
+   }
+
+   const struct pipe_stream_output_info so = {0};
+   struct svga_shader *shader =
+      svga_create_shader_from_tgsi_tokens(svga, MESA_SHADER_TESS_CTRL,
+                                          tgsi_dup_tokens(tokens), &so,
+                                          sizeof(struct svga_tcs_shader));
+
+   ureg_destroy(ureg);
+
+   return (struct svga_tcs_shader *)shader;
+}
+
 
 static void
 get_passthrough_tcs(struct svga_context *svga)
@@ -315,14 +436,14 @@ get_passthrough_tcs(struct svga_context *svga)
                                      svga->tcs.passthrough_tcs);
       }
 
-      if (svga->curr.vs->base.type == PIPE_SHADER_IR_NIR &&
+      if (svga->curr.vs->base.use_nir &&
           svga->curr.vs->base.nir &&
-          svga->curr.tes->base.type == PIPE_SHADER_IR_NIR &&
+          svga->curr.tes->base.use_nir &&
           svga->curr.tes->base.nir)
          new_tcs = create_nir_passthrough_tcs(svga);
       else
-         new_tcs = (struct svga_tcs_shader *)
-            util_make_tess_ctrl_passthrough_shader(&svga->pipe,
+         new_tcs =
+            make_tess_ctrl_passthrough_shader(svga,
                svga->curr.vs->base.tgsi_info.num_outputs,
                svga->curr.tes->base.tgsi_info.num_inputs,
                svga->curr.vs->base.tgsi_info.output_semantic_name,

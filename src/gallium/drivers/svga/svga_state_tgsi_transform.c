@@ -8,11 +8,10 @@
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
 #include "util/u_bitmask.h"
-#include "util/u_simple_shaders.h"
 #include "tgsi/tgsi_point_sprite.h"
-#include "tgsi/tgsi_dynamic_indexing.h"
-#include "tgsi/tgsi_vpos.h"
 #include "tgsi/tgsi_dump.h"
+#include "tgsi/tgsi_ureg.h"
+#include "tgsi/tgsi_parse.h"
 
 #include "compiler/nir/nir.h"
 #include "svga_context.h"
@@ -32,169 +31,6 @@ bind_gs_state(struct svga_context *svga,
    svga->dirty |= SVGA_NEW_GS;
 }
 
-
-static void
-insert_at_head(struct svga_shader *head, struct svga_shader *shader)
-{
-   shader->parent = head;
-   shader->next = head->next;
-   head->next = shader;
-}
-
-
-/**
- * Bind shader
- */
-static void
-bind_shader(struct svga_context *svga,
-            const mesa_shader_stage shader_type,
-            struct svga_shader *shader)
-{
-   switch (shader_type) {
-   case MESA_SHADER_VERTEX:
-      svga->pipe.bind_vs_state(&svga->pipe, shader);
-      break;
-   case MESA_SHADER_FRAGMENT:
-      /**
-       * Avoid pipe->bind_fs_state call because it goes through aapoint
-       * layer. We loose linked list of all transformed shaders if aapoint
-       * is used.
-       */
-      svga_bind_fs_state(&svga->pipe, shader);
-      break;
-   case MESA_SHADER_GEOMETRY:
-      svga->pipe.bind_gs_state(&svga->pipe, shader);
-      break;
-   case MESA_SHADER_TESS_CTRL:
-      svga->pipe.bind_tcs_state(&svga->pipe, shader);
-      break;
-   case MESA_SHADER_TESS_EVAL:
-      svga->pipe.bind_tes_state(&svga->pipe, shader);
-      break;
-   default:
-      return;
-   }
-}
-
-
-
-/**
- * Create shader
- */
-static void *
-create_shader(struct svga_context *svga,
-              const mesa_shader_stage shader_type,
-              struct pipe_shader_state *state)
-{
-   switch (shader_type) {
-   case MESA_SHADER_VERTEX:
-      return svga->pipe.create_vs_state(&svga->pipe, state);
-   case MESA_SHADER_FRAGMENT:
-      /**
-       * Avoid pipe->create_fs_state call because it goes through aapoint
-       * layer. We loose linked list of all transformed shaders if aapoint
-       * is used.
-       */
-      return svga_create_fs_state(&svga->pipe, state);
-   case MESA_SHADER_GEOMETRY:
-      return svga->pipe.create_gs_state(&svga->pipe, state);
-   case MESA_SHADER_TESS_CTRL:
-      return svga->pipe.create_tcs_state(&svga->pipe, state);
-   case MESA_SHADER_TESS_EVAL:
-      return svga->pipe.create_tes_state(&svga->pipe, state);
-   default:
-      return NULL;
-   }
-}
-
-
-static void
-write_vpos(struct svga_context *svga,
-           struct svga_shader *shader)
-{
-   struct svga_token_key key;
-   bool use_existing = false;
-   struct svga_shader *transform_shader;
-   const struct tgsi_shader_info *info = &shader->tgsi_info;
-
-   /* Create a token key */
-   memset(&key, 0, sizeof key);
-   key.vs.write_position = 1;
-
-   if (shader->next) {
-      transform_shader = svga_search_shader_token_key(shader->next, &key);
-      if (transform_shader) {
-         use_existing = true;
-      }
-   }
-
-   if (!use_existing) {
-      struct pipe_shader_state state = {0};
-      struct tgsi_token *new_tokens = NULL;
-
-      new_tokens = tgsi_write_vpos(shader->tokens,
-                                   info->immediate_count);
-      if (!new_tokens)
-         return;
-
-      pipe_shader_state_from_tgsi(&state, new_tokens);
-
-      transform_shader = create_shader(svga, info->processor, &state);
-      insert_at_head(shader, transform_shader);
-      FREE(new_tokens);
-   }
-   transform_shader->token_key = key;
-   bind_shader(svga, info->processor, transform_shader);
-}
-
-
-/**
- * transform_dynamic_indexing searches shader variant list to see if
- * we have transformed shader for dynamic indexing and reuse/bind it. If we
- * don't have transformed shader, then it will create new shader from which
- * dynamic indexing will be removed. It will also be added to the shader
- * variant list and this new shader will be bind to current svga state.
- */
-static void
-transform_dynamic_indexing(struct svga_context *svga,
-                           struct svga_shader *shader)
-{
-   struct svga_token_key key;
-   bool use_existing = false;
-   struct svga_shader *transform_shader;
-   const struct tgsi_shader_info *info = &shader->tgsi_info;
-
-   /* Create a token key */
-   memset(&key, 0, sizeof key);
-   key.dynamic_indexing = 1;
-
-   if (shader->next) {
-      transform_shader = svga_search_shader_token_key(shader->next, &key);
-      if (transform_shader) {
-         use_existing = true;
-      }
-   }
-
-   struct tgsi_token *new_tokens = NULL;
-
-   if (!use_existing) {
-      struct pipe_shader_state state = {0};
-      new_tokens = tgsi_remove_dynamic_indexing(shader->tokens,
-                                                info->const_buffers_declared,
-                                                info->samplers_declared,
-                                                info->immediate_count);
-      if (!new_tokens)
-         return;
-
-      pipe_shader_state_from_tgsi(&state, new_tokens);
-
-      transform_shader = create_shader(svga, info->processor, &state);
-      insert_at_head(shader, transform_shader);
-   }
-   transform_shader->token_key = key;
-   bind_shader(svga, info->processor, transform_shader);
-   FREE(new_tokens);
-}
 
 /**
  * Return true if the current fragment shader reads gl_PointCoord
@@ -233,7 +69,6 @@ emulate_point_sprite(struct svga_context *svga,
    const struct tgsi_token *orig_tokens;
    struct svga_geometry_shader *orig_gs = (struct svga_geometry_shader *)shader;
    struct svga_geometry_shader *gs = NULL;
-   struct pipe_shader_state templ = {0};
    struct svga_stream_output *streamout = NULL;
    int pos_out_index = -1;
    int aa_point_coord_index = -1;
@@ -301,11 +136,9 @@ emulate_point_sprite(struct svga_context *svga,
          tgsi_dump(new_tokens, 0);
       }
 
-      pipe_shader_state_from_tgsi(&templ, new_tokens);
-      templ.stream_output.num_outputs = 0;
-
+      struct pipe_stream_output_info so = {0};
       if (streamout) {
-         templ.stream_output = streamout->info;
+         so = streamout->info;
          /* The tgsi_add_point_sprite utility adds an extra output
           * for the original point position for stream output purpose.
           * We need to replace the position output register index in the
@@ -313,19 +146,16 @@ emulate_point_sprite(struct svga_context *svga,
           */
          if (pos_out_index != -1) {
             assert(orig_gs != NULL);
-            templ.stream_output.output[pos_out_index].register_index =
+            so.output[pos_out_index].register_index =
                orig_gs->base.tgsi_info.num_outputs;
          }
       }
 
       /* Create a new geometry shader state with the new tokens */
-      gs = svga->pipe.create_gs_state(&svga->pipe, &templ);
-
-      /* Don't need the token string anymore. There is a local copy
-       * in the shader state.
-       */
-      FREE(new_tokens);
-
+      gs = (struct svga_geometry_shader *)
+         svga_create_shader_from_tgsi_tokens(svga, MESA_SHADER_GEOMETRY,
+                                             new_tokens, &so,
+                                             sizeof(struct svga_geometry_shader));
       if (!gs) {
          return NULL;
       }
@@ -351,6 +181,69 @@ emulate_point_sprite(struct svga_context *svga,
    return &gs->base;
 }
 
+static struct svga_geometry_shader *
+make_geometry_passthrough_shader(struct svga_context *svga,
+                                 unsigned num_attribs,
+                                 const uint8_t *semantic_names,
+                                 const uint8_t *semantic_indexes)
+{
+   static const unsigned zero[4] = {0, 0, 0, 0};
+
+   struct ureg_program *ureg;
+   struct ureg_dst dst[PIPE_MAX_SHADER_OUTPUTS];
+   struct ureg_src src[PIPE_MAX_SHADER_INPUTS];
+   struct ureg_src imm;
+
+   unsigned i;
+
+   ureg = ureg_create(MESA_SHADER_GEOMETRY);
+   if (!ureg)
+      return NULL;
+
+   ureg_property(ureg, TGSI_PROPERTY_GS_INPUT_PRIM, MESA_PRIM_POINTS);
+   ureg_property(ureg, TGSI_PROPERTY_GS_OUTPUT_PRIM, MESA_PRIM_POINTS);
+   ureg_property(ureg, TGSI_PROPERTY_GS_MAX_OUTPUT_VERTICES, 1);
+   ureg_property(ureg, TGSI_PROPERTY_GS_INVOCATIONS, 1);
+   imm = ureg_DECL_immediate_uint(ureg, zero, 4);
+
+   /**
+    * Loop over all the attribs and declare the corresponding
+    * declarations in the geometry shader
+    */
+   for (i = 0; i < num_attribs; i++) {
+      src[i] = ureg_DECL_input(ureg, semantic_names[i],
+                               semantic_indexes[i], 0, 1);
+      src[i] = ureg_src_dimension(src[i], 0);
+      dst[i] = ureg_DECL_output(ureg, semantic_names[i], semantic_indexes[i]);
+   }
+
+   /* MOV dst[i] src[i] */
+   for (i = 0; i < num_attribs; i++) {
+      ureg_MOV(ureg, dst[i], src[i]);
+   }
+
+   /* EMIT IMM[0] */
+   ureg_insn(ureg, TGSI_OPCODE_EMIT, NULL, 0, &imm, 1, 0);
+
+   /* END */
+   ureg_END(ureg);
+
+   const struct tgsi_token *tokens = ureg_finalize(ureg);
+   if (!tokens) {
+      ureg_destroy(ureg);
+      return NULL;
+   }
+
+   const struct pipe_stream_output_info so = {0};
+   struct svga_shader *shader =
+      svga_create_shader_from_tgsi_tokens(svga, MESA_SHADER_GEOMETRY,
+                                          tgsi_dup_tokens(tokens), &so,
+                                          sizeof(struct svga_geometry_shader));
+   ureg_destroy(ureg);
+
+   return (struct svga_geometry_shader *)shader;
+}
+
 /**
  * Generate a geometry shader that emits a wide point by drawing a quad.
  * This function first creates a passthrough geometry shader and then
@@ -371,9 +264,8 @@ add_point_sprite_shader(struct svga_context *svga)
        * vertex shader to support point sprite, then create
        * a passthrough geometry shader first.
        */
-      orig_gs = (struct svga_geometry_shader *)
-                   util_make_geometry_passthrough_shader(
-                      &svga->pipe, vs->base.tgsi_info.num_outputs,
+      orig_gs = make_geometry_passthrough_shader(
+                      svga, vs->base.tgsi_info.num_outputs,
                       vs->base.tgsi_info.output_semantic_name,
                       vs->base.tgsi_info.output_semantic_index);
 
@@ -473,14 +365,6 @@ add_nir_point_sprite_shader(struct svga_context *svga)
 }
 
 
-static bool
-has_dynamic_indexing(const struct tgsi_shader_info *info)
-{
-   return (info->dim_indirect_files & (1u << TGSI_FILE_CONSTANT)) ||
-      (info->indirect_files & (1u << TGSI_FILE_SAMPLER));
-}
-
-
 /* update_tgsi_transform provides a hook to transform a shader if needed.
  */
 static enum pipe_error
@@ -489,8 +373,6 @@ update_tgsi_transform(struct svga_context *svga, uint64_t dirty)
    struct svga_geometry_shader *gs = svga->curr.user_gs;   /* current gs */
    struct svga_vertex_shader *vs = svga->curr.vs;     /* currently bound vs */
    struct svga_fragment_shader *fs = svga->curr.fs;   /* currently bound fs */
-   struct svga_tcs_shader *tcs = svga->curr.tcs;      /* currently bound tcs */
-   struct svga_tes_shader *tes = svga->curr.tes;      /* currently bound tes */
    struct svga_shader *orig_gs;                       /* original gs */
    struct svga_shader *new_gs;                        /* new gs */
 
@@ -529,26 +411,6 @@ update_tgsi_transform(struct svga_context *svga, uint64_t dirty)
          bind_gs_state(svga, bind);
 
       return PIPE_OK;
-   }
-
-   if (vs->base.tgsi_info.num_outputs == 0) {
-      write_vpos(svga, &vs->base);
-   }
-
-   if (vs && has_dynamic_indexing(&vs->base.tgsi_info)) {
-      transform_dynamic_indexing(svga, &vs->base);
-   }
-   if (fs && has_dynamic_indexing(&fs->base.tgsi_info)) {
-      transform_dynamic_indexing(svga, &fs->base);
-   }
-   if (gs && has_dynamic_indexing(&gs->base.tgsi_info)) {
-      transform_dynamic_indexing(svga, &gs->base);
-   }
-   if (tcs && has_dynamic_indexing(&tcs->base.tgsi_info)) {
-      transform_dynamic_indexing(svga, &tcs->base);
-   }
-   if (tes && has_dynamic_indexing(&tes->base.tgsi_info)) {
-      transform_dynamic_indexing(svga, &tes->base);
    }
 
    if (svga->curr.reduced_prim == MESA_PRIM_POINTS) {
