@@ -3759,6 +3759,9 @@ isl_surf_init_s(const struct isl_device *dev,
       if (!isl_surf_init_s_with_tiling(dev, &tmp_surf, &info_one_tiling))
          continue;
 
+      const unsigned max_size_pct =
+         tiling == ISL_TILING_64 || tiling == ISL_TILING_64_XE2 ? 110 : 100;
+
       if (surf->size_B == 0) {
          *surf = tmp_surf;
       } else if (isl_surf_supports_ccs(dev, &tmp_surf) !=
@@ -3777,8 +3780,8 @@ isl_surf_init_s(const struct isl_device *dev,
          print_info(&info_one_tiling, "Saved %d 4KB page(s).",
                     (int)(surf->size_B - tmp_surf.size_B) / 4096);
          *surf = tmp_surf;
-      } else if (100 * tmp_surf.size_B <= 110 * surf->size_B &&
-                 (info_one_tiling.tiling_flags & ISL_TILING_STD_64KB_MASK)) {
+      } else if ((info_one_tiling.tiling_flags & ISL_TILING_STD_64KB_MASK) &&
+                 100 * tmp_surf.size_B <= max_size_pct * surf->size_B) {
          print_info(&info_one_tiling,
                     "Increased tile size (*=%.3f).",
                     (float)tmp_surf.size_B / surf->size_B);
