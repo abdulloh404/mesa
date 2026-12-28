@@ -80,7 +80,7 @@ void fd_create_pipe_fence_fd(struct pipe_context *pctx,
 void fd_pipe_fence_server_sync(struct pipe_context *pctx,
                                struct pipe_fence_handle *fence,
                                uint64_t value);
-void fd_pipe_fence_server_signal(struct pipe_context *ctx,
+bool fd_pipe_fence_server_signal(struct pipe_context *ctx,
                                  struct pipe_fence_handle *fence,
                                  uint64_t value);
 int fd_pipe_fence_get_fd(struct pipe_screen *pscreen,

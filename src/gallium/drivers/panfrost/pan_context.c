@@ -1053,15 +1053,88 @@ panfrost_fence_server_sync(struct pipe_context *pctx,
 {
    struct panfrost_device *dev = pan_device(pctx->screen);
    struct panfrost_context *ctx = pan_context(pctx);
-   ASSERTED int ret;
-   int fd = -1;
+   int fd = -1, ret;
    assert(!value);
 
    ret = pan_kmod_sync_export_file(dev->kmod.dev, f->syncobj, &fd);
-   assert(!ret);
+   if (ret || fd < 0) {
+      mesa_loge("failed to export semaphore fence (ret=%d, fd=%d)\n", ret, fd);
+      return;
+   }
 
-   sync_accumulate("panfrost", &ctx->in_sync_fd, fd);
+   if (ctx->in_sync_fd < 0) {
+      ctx->in_sync_fd = fd;
+   } else {
+      ret = sync_accumulate("panfrost", &ctx->in_sync_fd, fd);
+      close(fd);
+      if (ret) {
+         mesa_loge("failed to accumulate semaphore fence: %d\n", ret);
+         return;
+      }
+   }
+   if (f->reusable) {
+      ret = pan_kmod_sync_reset(dev->kmod.dev, &f->syncobj, 1);
+      if (ret) {
+         mesa_loge("failed to reset semaphore fence: %d\n", ret);
+         return;
+      }
+      /* Semaphore is reusable; clear the finish() short-circuit cache. */
+      f->signaled = false;
+   }
+}
+
+static bool
+panfrost_fence_server_signal(struct pipe_context *pctx,
+                                     struct pipe_fence_handle *f,
+                                     uint64_t value)
+{
+   struct panfrost_device *dev = pan_device(pctx->screen);
+   struct panfrost_context *ctx = pan_context(pctx);
+   int fd = -1, ret;
+   assert(!value);
+
+   /* Ensure prior work is submitted; ctx->syncobj then tracks its
+    * completion out-fence. */
+   panfrost_flush_all_batches(ctx, "Semaphore signal");
+
+   ret = pan_kmod_sync_export_file(dev->kmod.dev, ctx->syncobj, &fd);
+   if (ret || fd < 0) {
+      mesa_loge("failed to export context fence (ret=%d, fd=%d)\n", ret, fd);
+      goto out;
+   }
+
+   /* If a wait is still pending, no job has consumed it yet and
+    * ctx->syncobj doesn't include it. Merge it into the fence we are about
+    * to signal, otherwise the semaphore could be signaled before the wait
+    * completes.
+    */
+   if (ctx->in_sync_fd >= 0) {
+      int merged = sync_merge("panfrost", fd, ctx->in_sync_fd);
+
+      if (merged < 0) {
+         mesa_loge("failed to merge semaphore fences\n");
+         goto out;
+      }
+
+      close(fd);
+      fd = merged;
+   }
+
+   ret = pan_kmod_sync_import_file(dev->kmod.dev, f->syncobj, fd);
+   if (ret) {
+      mesa_loge("failed to import semaphore fence: %d\n", ret);
+      goto out;
+   }
+
+   /* Semaphore is reusable; clear the finish() short-circuit cache. */
+   f->signaled = false;
    close(fd);
+   return true;
+
+out:
+   if (fd >= 0)
+      close(fd);
+   return false;
 }
 
 static const struct debug_named_value panfrost_prio_options[] = {
@@ -1115,6 +1188,7 @@ panfrost_create_context(struct pipe_screen *screen, void *priv, unsigned flags)
 
    gallium->create_fence_fd = panfrost_create_fence_fd;
    gallium->fence_server_sync = panfrost_fence_server_sync;
+   gallium->fence_server_signal = panfrost_fence_server_signal;
 
    gallium->flush = panfrost_flush;
    gallium->clear = panfrost_blitter_clear;

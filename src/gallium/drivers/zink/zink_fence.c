@@ -263,7 +263,7 @@ fence_get_fd(struct pipe_screen *pscreen, struct pipe_fence_handle *pfence)
    return fd;
 }
 
-void
+bool
 zink_fence_server_signal(struct pipe_context *pctx, struct pipe_fence_handle *pfence, uint64_t value)
 {
    struct zink_context *ctx = zink_context(pctx);
@@ -279,6 +279,7 @@ zink_fence_server_signal(struct pipe_context *pctx, struct pipe_fence_handle *pf
    pctx->flush(pctx, NULL, 0);
    if (zink_screen(ctx->base.screen)->threaded_submit)
       util_queue_fence_wait(&bs->flush_completed);
+   return true;
 }
 
 void

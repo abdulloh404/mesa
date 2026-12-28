@@ -906,6 +906,7 @@ panfrost_init_screen_caps(struct panfrost_screen *screen)
    caps->supported_prim_modes_with_restart = modes;
 
    caps->native_fence_fd = true;
+   caps->fence_signal = true;
 
    caps->context_priority_mask = from_kmod_group_allow_priority_flags(
       dev->kmod.dev->props.allowed_group_priorities_mask);
@@ -1128,6 +1129,7 @@ panfrost_create_screen(int fd, const struct pipe_screen_config *config,
    screen->base.fence_reference = panfrost_fence_reference;
    screen->base.fence_finish = panfrost_fence_finish;
    screen->base.fence_get_fd = panfrost_fence_get_fd;
+   screen->base.semaphore_create = panfrost_semaphore_create;
    screen->base.set_damage_region = panfrost_resource_set_damage_region;
    screen->base.query_compression_rates = panfrost_query_compression_rates;
    screen->base.query_compression_modifiers =

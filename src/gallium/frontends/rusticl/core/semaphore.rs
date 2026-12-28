@@ -51,6 +51,8 @@ impl Fence {
 struct SemaphoreState {
     fence: Fence,
     last_queue: Option<Weak<Queue>>,
+    // The expected signal will never arrive; fail subsequent users instead of blocking.
+    signal_error: Option<cl_int>,
 }
 
 enum SemaphoreWaitAction {
@@ -60,14 +62,21 @@ enum SemaphoreWaitAction {
 }
 
 impl SemaphoreState {
-    fn gpu_signal(&mut self, ctx: &PipeContext) {
+    fn gpu_signal(&mut self, ctx: &PipeContext) -> CLResult<()> {
         match &mut self.fence {
             Fence::AlwaysSignalled => {}
             Fence::Fence(fence) => {
-                fence.fence.gpu_signal(ctx);
+                fence.fence.gpu_signal(ctx)?;
                 fence.is_signalled = true;
             }
         }
+        Ok(())
+    }
+
+    fn record_signal_error(mut this: MutexGuard<Self>, cv: &Condvar, error: cl_int) {
+        this.signal_error.get_or_insert(error);
+        drop(this);
+        cv.notify_all();
     }
 
     fn gpu_wait(&mut self, ctx: &PipeContext) {
@@ -87,31 +96,53 @@ impl SemaphoreState {
         }
     }
 
+    fn wait_for_state<'a>(
+        this: MutexGuard<'a, Self>,
+        cv: &Condvar,
+        expected: bool,
+    ) -> CLResult<MutexGuard<'a, Self>> {
+        let this = cv
+            .wait_while(this, |state| {
+                state.signal_error.is_none() && state.is_signalled() != expected
+            })
+            .map_err(|_| CL_OUT_OF_HOST_MEMORY)?;
+        this.check_signal_error()?;
+        Ok(this)
+    }
+
+    fn check_signal_error(&self) -> CLResult<()> {
+        self.signal_error.map_or(Ok(()), Err)
+    }
+
     fn do_action(
         mut this: MutexGuard<Self>,
         cv: &Condvar,
         action: SemaphoreWaitAction,
         ctx: &PipeContext,
     ) -> CLResult<()> {
-        // If we are always signalled we can just skip this call.
-        if matches!(this.fence, Fence::AlwaysSignalled) {
-            return Ok(());
+        // Imported waits don't depend on the local fence state: the fence might
+        // have been waited on elsewhere.
+        if !matches!(this.fence, Fence::AlwaysSignalled)
+            && !matches!(action, SemaphoreWaitAction::WaitImported)
+        {
+            this = Self::wait_for_state(this, cv, !matches!(action, SemaphoreWaitAction::Signal))?;
+        } else {
+            this.check_signal_error()?;
         }
 
-        // On imported waits we ignore the state of this fence as it might have been waited on
-        // somewhere else and this is out of our control.
-        if !matches!(action, SemaphoreWaitAction::WaitImported) {
-            // We need to wait until is_signalled gets set to the proper state.
-            let is_signalled_expected = !matches!(action, SemaphoreWaitAction::Signal);
-            this = cv
-                .wait_while(this, |state| state.is_signalled() != is_signalled_expected)
-                .or(Err(CL_OUT_OF_HOST_MEMORY))?;
+        if matches!(this.fence, Fence::AlwaysSignalled) {
+            return Ok(());
         }
 
         match action {
             // If this semaphore was already signalled, we need to wait until something
             // successfully waited on it before we can re-signal.
-            SemaphoreWaitAction::Signal => this.gpu_signal(ctx),
+            SemaphoreWaitAction::Signal => {
+                if let Err(error) = this.gpu_signal(ctx) {
+                    Self::record_signal_error(this, cv, error);
+                    return Err(error);
+                }
+            }
 
             // We need to wait until something signals this semaphore before we can wait on it.
             SemaphoreWaitAction::Wait | SemaphoreWaitAction::WaitImported => this.gpu_wait(ctx),
@@ -188,6 +219,7 @@ impl Semaphore {
             state: Mutex::new(SemaphoreState {
                 fence: Self::create_semaphore(dev, handle)?,
                 last_queue: None,
+                signal_error: None,
             }),
             signal_cv: Condvar::new(),
         }))
@@ -195,20 +227,21 @@ impl Semaphore {
 
     pub fn fd(&self) -> CLResult<c_int> {
         let mut state = self.state();
+        state.check_signal_error()?;
         if !state.is_signalled() {
             // Some drivers might block until the semaphore was signalled, so we need to flush
             // the last queue the semaphore was used on.
-            if let Some(queue) = state.last_queue.take() {
-                if let Some(queue) = queue.upgrade() {
-                    queue.flush(false).ok().ok_or(CL_OUT_OF_RESOURCES)?;
-                }
+            if let Some(queue) = state.last_queue.take().and_then(|queue| queue.upgrade()) {
+                // Flushing can lock events whose workers need this semaphore to finish.
+                drop(state);
+                let flush_result = queue.flush(false);
+                drop(queue);
+                state = self.state();
+                state.check_signal_error()?;
+                flush_result.map_err(|_| CL_OUT_OF_RESOURCES)?;
             }
 
-            // Now we need to wait until the semaphore gets signalled.
-            state = self
-                .signal_cv
-                .wait_while(state, |state| !state.is_signalled())
-                .or(Err(CL_OUT_OF_HOST_MEMORY))?;
+            state = SemaphoreState::wait_for_state(state, &self.signal_cv, true)?;
         }
 
         Ok(match &mut state.fence {
@@ -237,13 +270,25 @@ impl Semaphore {
         }
 
         Box::new(move |_, ctx| {
-            for sema in semas {
-                SemaphoreState::do_action(
+            let mut remaining = semas.into_iter();
+            while let Some(sema) = remaining.next() {
+                if let Err(error) = SemaphoreState::do_action(
                     sema.state(),
                     &sema.signal_cv,
                     SemaphoreWaitAction::Signal,
                     ctx,
-                )?;
+                ) {
+                    // Signals already scheduled cannot be undone. Publish the
+                    // failure to the semaphores whose signals are being skipped.
+                    for skipped in remaining {
+                        SemaphoreState::record_signal_error(
+                            skipped.state(),
+                            &skipped.signal_cv,
+                            error,
+                        );
+                    }
+                    return Err(error);
+                }
             }
             Ok(())
         })
@@ -275,5 +320,49 @@ impl Semaphore {
 
     fn state(&self) -> MutexGuard<'_, SemaphoreState> {
         self.state.lock().unwrap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{sync::mpsc, thread, time::Duration};
+
+    #[test]
+    fn signal_failure_wakes_waiter_and_takes_precedence_over_state() {
+        let sema = Arc::new((
+            Mutex::new(SemaphoreState {
+                fence: Fence::AlwaysSignalled,
+                last_queue: None,
+                signal_error: None,
+            }),
+            Condvar::new(),
+        ));
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (result_tx, result_rx) = mpsc::channel();
+        let waiter = {
+            let sema = sema.clone();
+            thread::spawn(move || {
+                let (state, cv) = &*sema;
+                let state = state.lock().unwrap();
+                ready_tx.send(()).unwrap();
+                result_tx
+                    .send(SemaphoreState::wait_for_state(state, cv, false).map(|_| ()))
+                    .unwrap();
+            })
+        };
+
+        let (state, cv) = &*sema;
+        ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        SemaphoreState::record_signal_error(state.lock().unwrap(), cv, CL_OUT_OF_RESOURCES);
+        assert_eq!(
+            result_rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            Err(CL_OUT_OF_RESOURCES)
+        );
+        waiter.join().unwrap();
+        assert!(matches!(
+            SemaphoreState::wait_for_state(state.lock().unwrap(), cv, true),
+            Err(CL_OUT_OF_RESOURCES)
+        ));
     }
 }

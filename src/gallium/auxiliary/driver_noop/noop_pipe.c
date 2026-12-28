@@ -806,8 +806,10 @@ struct pipe_screen *noop_screen_create(struct pipe_screen *oscreen)
    screen->is_parallel_shader_compilation_finished = noop_is_parallel_shader_compilation_finished;
    screen->is_dmabuf_modifier_supported = noop_is_dmabuf_modifier_supported;
    screen->get_dmabuf_modifier_planes = noop_get_dmabuf_modifier_planes;
-   screen->get_driver_uuid = noop_get_driver_uuid;
-   screen->get_device_uuid = noop_get_device_uuid;
+   if (oscreen->get_driver_uuid)
+      screen->get_driver_uuid = noop_get_driver_uuid;
+   if (oscreen->get_device_uuid)
+      screen->get_device_uuid = noop_get_device_uuid;
    screen->get_device_luid = noop_get_device_luid;
    screen->get_device_node_mask = noop_get_device_node_mask;
    screen->query_dmabuf_modifiers = noop_query_dmabuf_modifiers;

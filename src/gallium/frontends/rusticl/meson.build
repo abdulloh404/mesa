@@ -426,6 +426,7 @@ libmesa_rust = static_library(
     libmesa_rust_gen,
     libmesa_rust_util,
     rusticl_c,
+    rusticl_opencl_gen,
   ]
 )
 

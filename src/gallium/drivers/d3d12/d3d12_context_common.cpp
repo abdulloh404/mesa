@@ -224,7 +224,7 @@ d3d12_flush_resource(struct pipe_context *pctx,
    ctx->has_commands = true;
 }
 
-static void
+static bool
 d3d12_signal(struct pipe_context *pipe,
              struct pipe_fence_handle *pfence,
              uint64_t value)
@@ -233,6 +233,7 @@ d3d12_signal(struct pipe_context *pipe,
    struct d3d12_fence *fence = d3d12_fence(pfence);
    d3d12_flush_cmdlist(d3d12_context(pipe));
    d3d12_fence_signal_impl(fence, screen->cmdqueue, value);
+   return true;
 }
 
 static void

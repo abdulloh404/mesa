@@ -322,10 +322,11 @@ static void noop_fence_server_sync(struct pipe_context *pipe,
 {
 }
 
-static void noop_fence_server_signal(struct pipe_context *pipe,
+static bool noop_fence_server_signal(struct pipe_context *pipe,
                                      struct pipe_fence_handle *fence,
                                      uint64_t value)
 {
+   return true;
 }
 
 static void noop_texture_barrier(struct pipe_context *ctx, unsigned flags)

@@ -3966,17 +3966,18 @@ tc_fence_server_sync(struct pipe_context *_pipe,
    call->value = value;
 }
 
-static void
+static bool
 tc_fence_server_signal(struct pipe_context *_pipe,
-                           struct pipe_fence_handle *fence,
-                           uint64_t value)
+                       struct pipe_fence_handle *fence,
+                       uint64_t value)
 {
    struct threaded_context *tc = threaded_context(_pipe);
    struct pipe_context *pipe = tc->pipe;
    tc_sync(tc);
    tc_set_driver_thread(tc);
-   pipe->fence_server_signal(pipe, fence, value);
+   bool ret = pipe->fence_server_signal(pipe, fence, value);
    tc_clear_driver_thread(tc);
+   return ret;
 }
 
 static struct pipe_video_codec *

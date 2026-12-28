@@ -863,8 +863,11 @@ struct pipe_context {
 
    /**
     * Insert commands to have the GPU signal a fence.
+    *
+    * Returns true on success, including when no new signal is needed, or
+    * false on failure. A true return does not imply GPU completion.
     */
-   void (*fence_server_signal)(struct pipe_context *pipe,
+   bool (*fence_server_signal)(struct pipe_context *pipe,
                                struct pipe_fence_handle *fence,
                                uint64_t timeline_value);
 

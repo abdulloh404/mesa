@@ -658,6 +658,8 @@ through GPU signaling instead of direct producer <-> consumer communication.
 ``fence_server_sync`` inserts a wait command into the GPU's command stream.
 
 ``fence_server_signal`` inserts a signal command into the GPU's command stream.
+It returns true on success, including when no new signal is needed, or false on
+failure. A true return does not imply GPU completion.
 
 There are no guarantees that the wait/signal commands will be flushed when
 calling ``fence_server_sync`` or ``fence_server_signal``. An explicit
