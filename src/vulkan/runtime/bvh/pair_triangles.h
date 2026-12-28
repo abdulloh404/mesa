@@ -49,6 +49,16 @@ main(void)
       REF(vk_ir_triangle_node) triangle_ptr = REF(vk_ir_triangle_node)OFFSET(args.bvh, ir_id_to_offset(id));
       vk_ir_triangle_node triangle = DEREF(triangle_ptr);
 
+      /* Load 3 vertex indices that leaf.h has stored. */
+      uvec3 indices = uvec3(0);
+      if (VK_TEST_BUILD_FLAG_PAIR_TRIANGLES_BY_INDEX) {
+         REF(vk_ir_triangle_node_quad) quad = vk_ir_triangle_node_get_quad_ref(triangle_ptr);
+         /* Indices are written in coords parameter temporarily. */
+         REF(uint32_t) stored_indices = REF(uint32_t)(OFFSET(quad, SIZEOF(uint32_t)));
+         for (uint32_t i = 0; i < 3; i++)
+            indices[i] = DEREF(INDEX(uint32_t, stored_indices, i));
+      }
+
       vec3 v0 = vec3(triangle.coords[0][0], triangle.coords[0][1], triangle.coords[0][2]);
       vec3 v1 = vec3(triangle.coords[1][0], triangle.coords[1][1], triangle.coords[1][2]);
       vec3 v2 = vec3(triangle.coords[2][0], triangle.coords[2][1], triangle.coords[2][2]);
@@ -58,6 +68,7 @@ main(void)
       while (true) {
          uint32_t target_invocation = subgroupBallotFindLSB(subgroupBallot(true));
          uint32_t target_id = subgroupShuffle(triangle.triangle_id, target_invocation);
+         uvec3 target_indices = subgroupShuffle(indices, target_invocation);
          uint32_t target_geometry_id_and_flags = subgroupShuffle(triangle.geometry_id_and_flags, target_invocation);
          if (triangle.geometry_id_and_flags != target_geometry_id_and_flags)
             continue;
@@ -90,7 +101,24 @@ main(void)
          vec3 v3 = vec3(triangle.coords[v3_index][0], triangle.coords[v3_index][1], triangle.coords[v3_index][2]);
 
          bool should_merge = shared_edges != 0xffffffff && gl_SubgroupInvocationID != target_invocation;
+         if (should_merge && VK_TEST_BUILD_FLAG_PAIR_TRIANGLES_BY_INDEX) {
+            uint32_t target_edge = shared_edges & 3;
+            uint32_t candidate_edge = shared_edges >> 2;
+            /* Check if all the vertex indices are distinct for target and
+             * candidate triangle. Also make sure target edge starting vertex
+             * index is equal to candidate edge end vertex index and
+             * vice-versa.
+             */
+            should_merge = target_indices[0] != target_indices[1] &&
+                           target_indices[0] != target_indices[2] &&
+                           target_indices[1] != target_indices[2] &&
+                           indices[0] != indices[1] && indices[0] != indices[2] &&
+                           indices[1] != indices[2] &&
+                           target_indices[target_edge] == indices[(candidate_edge + 1) % 3] &&
+                           target_indices[(target_edge + 1) % 3] == indices[candidate_edge];
+         }
          driver_should_merge_primitives(should_merge, target_id, triangle.triangle_id);
+
          if (should_merge) {
             vk_aabb merged_aabb;
             merged_aabb.min = min(bounds.min, v3);

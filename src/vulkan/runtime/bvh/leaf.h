@@ -88,6 +88,12 @@ build_triangle(inout vk_aabb bounds, VOID_REF dst_ptr, vk_bvh_geometry_data geom
    if (VK_TEST_BUILD_FLAG_HAS_QUADS) {
       REF(vk_ir_triangle_node_quad) quad = vk_ir_triangle_node_get_quad_ref(node);
       DEREF(quad).triangle_id = VK_QUAD_TRIANGLE_ID_UNUSED;
+      if (VK_TEST_BUILD_FLAG_PAIR_TRIANGLES_BY_INDEX) {
+         /* Repurpose quad's coords to store indices */
+         REF(uint32_t) quad_indices = REF(uint32_t)(OFFSET(quad, SIZEOF(uint32_t)));
+         for (uint32_t i = 0; i < 3; i++)
+            DEREF(INDEX(uint32_t, quad_indices, i)) = is_valid ? indices.index[i] : 0;
+      }
    }
 
    return is_valid;

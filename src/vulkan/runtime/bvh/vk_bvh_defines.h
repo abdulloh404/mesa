@@ -150,6 +150,7 @@ struct vk_ir_triangle_node_quad {
     * [30,31]: triangle1_shared_edge
     */
    uint32_t triangle_id;
+   /* Temporarily holds vertex indices during index-based pairing. */
    float coords[3];
 };
 
@@ -436,10 +437,11 @@ TYPE(vk_prefix_scan_partition, 4);
 #define VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS (1 << 1)
 #define VK_BUILD_FLAG_64BIT_KEYS (1 << 2)
 #define VK_BUILD_FLAG_HAS_QUADS (1 << 3)
-#define VK_BUILD_FLAG_COUNT 4
+#define VK_BUILD_FLAG_PAIR_TRIANGLES_BY_INDEX (1 << 4)
+#define VK_BUILD_FLAG_COUNT 5
 
 #define VK_LEAF_BUILD_FLAGS (VK_BUILD_FLAG_ALWAYS_ACTIVE | VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | \
-                             VK_BUILD_FLAG_HAS_QUADS)
+                             VK_BUILD_FLAG_HAS_QUADS | VK_BUILD_FLAG_PAIR_TRIANGLES_BY_INDEX)
 
 struct leaf_args {
    VOID_REF bvh;
@@ -517,7 +519,7 @@ struct hploc_args {
 
 #define PAIR_TRIANGLES_WORKGROUP_SIZE 256
 
-#define VK_PAIR_TRIANGLES_BUILD_FLAGS (VK_BUILD_FLAG_64BIT_KEYS)
+#define VK_PAIR_TRIANGLES_BUILD_FLAGS (VK_BUILD_FLAG_64BIT_KEYS | VK_BUILD_FLAG_PAIR_TRIANGLES_BY_INDEX)
 
 struct pair_triangles_args {
    VOID_REF bvh;
