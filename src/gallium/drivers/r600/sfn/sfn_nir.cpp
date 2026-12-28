@@ -146,6 +146,34 @@ sort_fsoutput(nir_shader *shader)
    exec_list_append(&shader->variables, &new_list);
 }
 
+/* Store the distances of pos to the eight user clip planes, which are in the
+ * driver constant buffer, to two clip distance outputs. intr is the store that
+ * they are derived from.
+ */
+static void
+store_ucp_distances(nir_builder *b, nir_intrinsic_instr *intr, int base0, int base1)
+{
+   nir_def *dist[8];
+   auto buf_id = nir_imm_int(b, R600_BUFFER_INFO_CONST_BUFFER);
+   auto pos = intr->src[0].ssa;
+
+   for (int i = 0; i < 8; ++i) {
+      auto plane = nir_load_ubo_vec4(b, 4, 32, buf_id, nir_imm_int(b, i));
+      dist[i] = nir_fdot4(b, pos, plane);
+   }
+
+   for (int i = 0; i < 2; ++i) {
+      auto store = nir_store_output(b, nir_vec(b, &dist[4 * i], 4), intr->src[1].ssa);
+      nir_intrinsic_set_write_mask(store, 0xf);
+      nir_intrinsic_set_base(store, i ? base1 : base0);
+      nir_intrinsic_set_src_type(store, nir_type_float32);
+      nir_io_semantics semantic = nir_intrinsic_io_semantics(intr);
+      semantic.location = VARYING_SLOT_CLIP_DIST0 + i;
+      semantic.no_varying = 1;
+      nir_intrinsic_set_io_semantics(store, semantic);
+   }
+}
+
 class LowerClipvertexWrite : public NirLowerInstruction {
 
 public:
@@ -173,35 +201,9 @@ private:
    {
 
       auto intr = nir_instr_as_intrinsic(instr);
-      nir_def *output[8] = {nullptr};
-
-      auto buf_id = nir_imm_int(b, R600_BUFFER_INFO_CONST_BUFFER);
-
-      auto clip_vtx = intr->src[0].ssa;
-
-      for (int i = 0; i < 8; ++i) {
-         auto sel = nir_imm_int(b, i);
-         auto mrow = nir_load_ubo_vec4(b, 4, 32, buf_id, sel);
-         output[i] = nir_fdot4(b, clip_vtx, mrow);
-      }
-
       unsigned clip_vertex_index = nir_intrinsic_base(intr);
 
-      for (int i = 0; i < 2; ++i) {
-         auto clip_i = nir_vec(b, &output[4 * i], 4);
-         auto store = nir_store_output(b, clip_i, intr->src[1].ssa);
-         nir_intrinsic_set_write_mask(store, 0xf);
-         nir_intrinsic_set_base(store, clip_vertex_index);
-         nir_intrinsic_set_src_type(store, nir_type_float32);
-         nir_io_semantics semantic = nir_intrinsic_io_semantics(intr);
-         semantic.location = VARYING_SLOT_CLIP_DIST0 + i;
-         semantic.no_varying = 1;
-
-         if (i > 0)
-            nir_intrinsic_set_base(store, m_clipplane1);
-         nir_intrinsic_set_write_mask(store, 0xf);
-         nir_intrinsic_set_io_semantics(store, semantic);
-      }
+      store_ucp_distances(b, intr, clip_vertex_index, m_clipplane1);
       nir_intrinsic_set_base(intr, m_clipvtx);
 
       nir_def *result = NIR_LOWER_INSTR_PROGRESS_REPLACE;
@@ -216,6 +218,43 @@ private:
    int m_clipplane1;
    int m_clipvtx;
    pipe_stream_output_info& m_so_info;
+};
+
+/* The hardware has six user clip planes (PA_CL_UCP_0-5), but eight are
+ * exposed.  When plane 6 or 7 is enabled and the vertex shader writes
+ * neither a clip vertex nor clip distances, compute all eight clip
+ * distances from the position, as LowerClipvertexWrite does from a clip
+ * vertex.
+ */
+class LowerUcpFromPosition : public NirLowerInstruction {
+public:
+   LowerUcpFromPosition(int noutputs):
+       m_base(noutputs)
+   {
+   }
+
+private:
+   bool filter(const nir_instr *instr) const override
+   {
+      if (instr->type != nir_instr_type_intrinsic)
+         return false;
+
+      auto intr = nir_instr_as_intrinsic(instr);
+      if (intr->intrinsic != nir_intrinsic_store_output)
+         return false;
+
+      return nir_intrinsic_io_semantics(intr).location == VARYING_SLOT_POS &&
+             nir_intrinsic_write_mask(intr) == 0xf &&
+             nir_intrinsic_component(intr) == 0;
+   }
+
+   nir_def *lower(nir_instr *instr) override
+   {
+      auto intr = nir_instr_as_intrinsic(instr);
+      store_ucp_distances(b, intr, m_base, m_base + 1);
+      return NIR_LOWER_INSTR_PROGRESS;
+   }
+   int m_base;
 };
 
 /* lower_uniforms_to_ubo adds a 1 to the UBO buffer ID.
@@ -857,8 +896,14 @@ r600_lower_and_optimize_nir(nir_shader *sh,
    NIR_PASS(_, sh, nir_opt_copy_prop);
    NIR_PASS(_, sh, nir_opt_dce);
 
-   if (r600_is_last_vertex_stage(sh, *key))
+   if (r600_is_last_vertex_stage(sh, *key)) {
       r600_lower_clipvertex_to_clipdist(sh, *so_info);
+
+      if (sh->info.stage == MESA_SHADER_VERTEX && key->vs.lower_ucp) {
+         int noutputs = util_bitcount64(sh->info.outputs_written);
+         r600::LowerUcpFromPosition(noutputs).run(sh);
+      }
+   }
 
    if (sh->info.stage == MESA_SHADER_GEOMETRY)
       NIR_PASS(_, sh, r600_lower_gs_input_array);

@@ -188,6 +188,7 @@ public:
 
    OutputIterator find_output(int location);
    OutputIterator output_not_found() { return m_outputs.end(); }
+   bool writes_varying(gl_varying_slot slot) const;
 
    ShaderBlocks& func() { return m_root; }
    void reset_function(ShaderBlocks& new_root);

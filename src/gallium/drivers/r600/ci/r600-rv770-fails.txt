@@ -549,8 +549,6 @@ spec@arb_fragment_layer_viewport@viewport-vs-write-gs-no-write-simple,Fail
 spec@arb_framebuffer_object@fbo-attachments-blit-scaled-linear,Fail
 spec@arb_framebuffer_object@fbo-blit-scaled-linear,Fail
 
-spec@arb_pipeline_statistics_query@arb_pipeline_statistics_query-vert,Fail
-
 spec@arb_pixel_buffer_object@texsubimage-unpack pbo,Fail
 
 spec@arb_sample_shading@builtin-gl-sample-mask 2,Fail
@@ -717,8 +715,6 @@ spec@ext_texture_snorm@fbo-blending-formats@GL_RGB16_SNORM,Fail
 spec@ext_texture_snorm@fbo-blending-formats@GL_RGB8_SNORM,Fail
 spec@ext_texture_snorm@fbo-blending-formats@GL_RGB_SNORM,Fail
 
-spec@ext_transform_feedback@immediate-reuse-index-buffer,Fail
-
 spec@glsl-1.20@execution@clipping@vs-clip-vertex-primitives,Fail
 
 spec@glsl-1.20@execution@fs-nan-builtin-max,Fail
@@ -736,8 +732,6 @@ spec@glsl-1.30@execution@tex-miplevel-selection texturegrad cubeshadow,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection texturelod 1darrayshadow,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection texturelodoffset 1darrayshadow,Fail
 spec@glsl-1.30@execution@tex-miplevel-selection textureoffset(bias) 1darrayshadow,Fail
-spec@glsl-1.50@execution@geometry@tri-strip-ordering-with-prim-restart gl_triangle_strip_adjacency ffs,Fail
-spec@glsl-1.50@execution@geometry@tri-strip-ordering-with-prim-restart gl_triangle_strip_adjacency other,Fail
 spec@glsl-1.50@execution@texelfetchoffset@gs-isampler2drect,Fail
 spec@glsl-1.50@execution@texelfetchoffset@gs-sampler2drect,Fail
 spec@glsl-1.50@execution@texelfetchoffset@gs-texelfetch-isampler2d,Fail

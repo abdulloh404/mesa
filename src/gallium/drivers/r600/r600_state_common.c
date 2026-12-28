@@ -258,6 +258,10 @@ static void r600_cache_nir_selector_info(struct r600_pipe_shader_selector *sel)
 		sel->nir->info.vs.window_space_position;
 	sel->nir_info.writes_viewport_index =
 		r600_nir_writes_viewport_index(sel->nir);
+	sel->nir_info.writes_clip =
+		sel->nir->info.outputs_written & (VARYING_BIT_CLIP_VERTEX |
+						  VARYING_BIT_CLIP_DIST0 |
+						  VARYING_BIT_CLIP_DIST1);
 	sel->nir_info.image_file_max =
 		(int)BITSET_LAST_BIT(sel->nir->info.images_used) - 1;
 	sel->nir_info.ps_nr_cbufs = r600_get_ps_nr_cbufs(sel->nir);
@@ -652,6 +656,7 @@ static void r600_bind_rs_state(struct pipe_context *ctx, void *state)
 
 	/* Re-emit PA_SC_LINE_STIPPLE. */
 	rctx->last_primitive_type = -1;
+	rctx->last_rast_prim = -1;
 }
 
 static void r600_delete_rs_state(struct pipe_context *ctx, void *state)
@@ -1063,6 +1068,12 @@ static inline void r600_shader_selector_key(struct pipe_context *ctx,
 		if (rctx->ps_shader->current->shader.gs_prim_id_input && !rctx->gs_shader) {
 			key->vs.as_gs_a = true;
 		}
+		/* PA_CL_CLIP_CNTL has only six user clip plane enables. */
+		if (!key->vs.as_ls && !key->vs.as_es &&
+		    (rctx->rasterizer->clip_plane_enable & ~0x3fu) &&
+		    !sel->nir_info.writes_clip &&
+		    !sel->nir_info.vs_window_space)
+			key->vs.lower_ucp = true;
 		if (rctx->vs_shader->current->shader.num_images || rctx->vs_shader->current->shader.num_ssbos) {
 			key->vs.nr_cbufs = rctx->framebuffer.state.nr_cbufs;
 			key->vs.dynamic_ssbo_offset = r600_image_buffer_offset(rctx, true, sel->type);
@@ -2446,9 +2457,8 @@ void r600_emit_clip_misc_state(struct r600_context *rctx, struct r600_atom *atom
 			       clipdist_mask |
 			       (culldist_mask << 8));
 	/* reuse needs to be set off if we write oViewport */
-	if (rctx->b.gfx_level >= EVERGREEN)
-		radeon_set_context_reg(cs, R_028AB4_VGT_REUSE_OFF,
-				       S_028AB4_REUSE_OFF(state->vs_out_viewport));
+	radeon_set_context_reg(cs, R_028AB4_VGT_REUSE_OFF,
+			       S_028AB4_REUSE_OFF(state->vs_out_viewport));
 }
 
 /* rast_prim is the primitive type after GS. */
@@ -2855,6 +2865,118 @@ r600_indirect_parameters_close(struct r600_context *rctx,
 	}
 }
 
+static inline uint32_t r600_read_index(const void *indices, unsigned index_size,
+				       unsigned i)
+{
+	switch (index_size) {
+	case 1: return ((const uint8_t *)indices)[i];
+	case 2: return ((const uint16_t *)indices)[i];
+	default: return ((const uint32_t *)indices)[i];
+	}
+}
+
+/* Triangle strips with adjacency fed to a GS need every other triangle
+ * rotated when the last vertex is the provoking vertex (see
+ * gs_tri_strip_adj_fix). The GS decides by the parity of
+ * gl_PrimitiveIDIn, which does not restart with the strip, so that fix
+ * cannot be used with primitive restart. Instead, convert such a draw
+ * to a list of triangles with adjacency on the CPU, with the vertex
+ * order that the draw module's decomposition (draw_decompose_tmp.h)
+ * uses when the last vertex is the provoking vertex.
+ */
+static bool r600_draw_tri_strip_adj_restart(struct pipe_context *ctx,
+					    const struct pipe_draw_info *info,
+					    unsigned drawid_offset,
+					    const struct pipe_draw_start_count_bias *draw)
+{
+	struct pipe_transfer *transfer = NULL;
+	const unsigned index_size = info->index_size;
+	const unsigned count = draw->count;
+	const uint8_t *src;
+	struct pipe_resource *buf = NULL;
+	unsigned offset, out_count = 0;
+	uint32_t *out = NULL;
+
+	if (info->has_user_indices) {
+		src = (const uint8_t *)info->index.user + draw->start * index_size;
+	} else {
+		src = pipe_buffer_map_range(ctx, info->index.resource,
+					    draw->start * index_size,
+					    count * index_size,
+					    PIPE_MAP_READ, &transfer);
+		if (!src)
+			return false;
+	}
+
+	/* A strip of n vertices has (n - 4) / 2 triangles, so count / 2
+	 * triangles is enough for all the strips together. */
+	u_upload_alloc_ref(ctx->stream_uploader, 0,
+			   MAX2(count / 2, 1) * 6 * sizeof(uint32_t), 256,
+			   &offset, &buf, (void **)&out);
+	if (!out) {
+		if (transfer)
+			pipe_buffer_unmap(ctx, transfer);
+		return false;
+	}
+
+	unsigned strip_start = 0;
+	for (unsigned k = 0; k <= count; k++) {
+		if (k < count &&
+		    r600_read_index(src, index_size, k) != info->restart_index)
+			continue;
+
+		/* Emit the strip [strip_start, k). */
+		const void *strip = src + strip_start * index_size;
+		const unsigned n = k - strip_start;
+		for (unsigned i = 0; i + 5 < n; i += 2) {
+			const uint32_t v0 = r600_read_index(strip, index_size, i);
+			const uint32_t v1 = r600_read_index(strip, index_size, i ? i - 2 : 1);
+			const uint32_t v2 = r600_read_index(strip, index_size, i + 2);
+			const uint32_t v3 = r600_read_index(strip, index_size, i + 7 < n ? i + 6 : i + 5);
+			const uint32_t v4 = r600_read_index(strip, index_size, i + 4);
+			const uint32_t v5 = r600_read_index(strip, index_size, i + 3);
+
+			if (i & 2) {
+				out[out_count++] = v2;
+				out[out_count++] = v1;
+				out[out_count++] = v0;
+				out[out_count++] = v5;
+				out[out_count++] = v4;
+				out[out_count++] = v3;
+			} else {
+				out[out_count++] = v0;
+				out[out_count++] = v1;
+				out[out_count++] = v2;
+				out[out_count++] = v3;
+				out[out_count++] = v4;
+				out[out_count++] = v5;
+			}
+		}
+		strip_start = k + 1;
+	}
+
+	if (transfer)
+		pipe_buffer_unmap(ctx, transfer);
+
+	if (out_count) {
+		struct pipe_draw_info new_info = *info;
+		struct pipe_draw_start_count_bias new_draw = {
+			.start = offset / sizeof(uint32_t),
+			.count = out_count,
+			.index_bias = draw->index_bias,
+		};
+
+		new_info.mode = MESA_PRIM_TRIANGLES_ADJACENCY;
+		new_info.index_size = 4;
+		new_info.has_user_indices = false;
+		new_info.index.resource = buf;
+		new_info.primitive_restart = false;
+		ctx->draw_vbo(ctx, &new_info, drawid_offset, NULL, &new_draw, 1);
+	}
+	pipe_resource_reference(&buf, NULL);
+	return true;
+}
+
 static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info *info,
                           unsigned drawid_offset,
                           const struct pipe_draw_indirect_info *indirect,
@@ -2867,6 +2989,15 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 	}
 
 	struct r600_context *rctx = (struct r600_context *)ctx;
+
+	if (unlikely(rctx->b.gfx_level < EVERGREEN &&
+		     info->mode == MESA_PRIM_TRIANGLE_STRIP_ADJACENCY &&
+		     info->primitive_restart && info->index_size && !indirect &&
+		     rctx->gs_shader && !rctx->tes_shader &&
+		     G_028814_PROVOKING_VTX_LAST(rctx->rasterizer->pa_su_sc_mode_cntl)) &&
+	    r600_draw_tri_strip_adj_restart(ctx, info, drawid_offset, &draws[0]))
+		return;
+
 	struct pipe_resource *indexbuf = !info->index_size || info->has_user_indices ? NULL : info->index.resource;
 	struct radeon_cmdbuf *cs = &rctx->b.gfx.cs;
 	bool render_cond_bit = rctx->b.render_cond && !rctx->b.render_cond_force_off;
@@ -2926,12 +3057,16 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 		 * be applied. Rotate every other triangle if
 		 * - triangle strips with adjacency are fed to the GS and
 		 * - primitive restart is disabled (the rotation doesn't help
-		 *   when the restart occurs after an odd number of triangles).
+		 *   when the restart occurs after an odd number of triangles) and
+		 * - the last vertex is the provoking vertex: with the first
+		 *   vertex convention the hardware already gives the GS the odd
+		 *   triangles in the order the draw module uses.
 		 */
 		bool gs_tri_strip_adj_fix =
 			!rctx->tes_shader &&
 			info->mode == MESA_PRIM_TRIANGLE_STRIP_ADJACENCY &&
-			!info->primitive_restart;
+			!info->primitive_restart &&
+			G_028814_PROVOKING_VTX_LAST(rctx->rasterizer->pa_su_sc_mode_cntl);
 		if (gs_tri_strip_adj_fix != rctx->gs_tri_strip_adj_fix)
 			rctx->gs_tri_strip_adj_fix = gs_tri_strip_adj_fix;
 	}
@@ -3063,9 +3198,23 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 		indirect_parameters.enabled = false;
 	}
 
+	bool sync_pfp = index_size && !has_user_indices &&
+			rctx->b.streamout.pfp_sync_needed;
+	if (sync_pfp)
+		cs_space += R600_MAX_PFP_SYNC_ME_DWORDS;
+
 	/* Emit states. */
 	r600_need_cs_space(rctx, cs_space, true, global_atomic_count);
 	r600_flush_emit(rctx);
+
+	/* Index buffers are read by PFP, which can run ahead of ME and fetch
+	 * indices before streamout has written them. Make PFP wait for ME
+	 * after the streamout flush above.
+	 */
+	if (sync_pfp) {
+		r600_emit_pfp_sync_me(rctx);
+		rctx->b.streamout.pfp_sync_needed = false;
+	}
 
 	mask = rctx->dirty_atoms;
 	while (mask != 0) {
@@ -3243,6 +3392,12 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 			struct r600_so_target *t = (struct r600_so_target*)count_from_so;
 			uint64_t va = t->buf_filled_size->gpu_address + t->buf_filled_size_offset;
 
+			/* The stored filled size counts from the start of the buffer,
+			 * but the vertices to draw start at the bound range, so
+			 * subtract its offset (in dwords).
+			 */
+			radeon_set_context_reg(cs, R_028B28_VGT_STRMOUT_DRAW_OPAQUE_OFFSET,
+					       t->b.buffer_offset >> 2);
 			radeon_set_context_reg(cs, R_028B30_VGT_STRMOUT_DRAW_OPAQUE_VERTEX_STRIDE, t->stride_in_dw);
 
 			radeon_emit(cs, PKT3(PKT3_COPY_DW, 4, 0));

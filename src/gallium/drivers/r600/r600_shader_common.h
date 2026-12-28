@@ -150,6 +150,7 @@ union r600_shader_key {
 		unsigned	as_es:1; /* export shader */
 		unsigned	as_ls:1; /* local shader */
 		unsigned	as_gs_a:1;
+		unsigned	lower_ucp:1;
 	} vs;
 	struct {
 		unsigned	nr_cbufs:4;
