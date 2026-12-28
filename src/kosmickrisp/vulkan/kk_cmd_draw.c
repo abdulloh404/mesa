@@ -1230,7 +1230,7 @@ kk_upload_vertex_params(struct kk_cmd_buffer *cmd,
    if (!indirect) {
       uint32_t verts = data->grid.size.x, instances = data->grid.size.y;
       unsigned vb_size =
-         poly_tcs_in_size(verts * instances, vs->info.outputs_written);
+         poly_tcs_in_size(verts, instances, vs->info.outputs_written);
 
       /* Allocate if there are any outputs, or use the null sink to trap
        * reads if there aren't. Those reads are undefined but should not

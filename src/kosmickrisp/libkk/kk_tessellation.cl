@@ -41,7 +41,7 @@ libkk_tess_setup_indirect(
    alloc += unrolled_patches * sizeof(uint32_t);
 
    uint vb_offs = alloc;
-   uint vb_size = poly_tcs_in_size(count * instance_count, vertex_outputs);
+   uint vb_size = poly_tcs_in_size(count, instance_count, vertex_outputs);
    alloc += vb_size;
 
    /* Allocate all patch calculations in one go */

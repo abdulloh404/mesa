@@ -45,13 +45,14 @@
 #include "pan_samples.h"
 #include "pan_shader.h"
 
+#include "libpan/geometry.h"
+
 #include "util/bitscan.h"
 #include "vk_android.h"
 #include "vk_format.h"
 #include "vk_meta.h"
 #include "vk_pipeline_layout.h"
 #include "vk_render_pass.h"
-#include "poly/geometry.h"
 
 static bool
 render_needs_zs_crc_ext(struct panvk_cmd_buffer *cmdbuf)
@@ -786,7 +787,7 @@ prepare_poly(struct panvk_cmd_buffer *cmdbuf,
       poly_vertex_params_set_draw(vp, draw->vertex.count, draw->instance.count);
 
       const uint32_t vb_size =
-         poly_tcs_in_size(draw->vertex.count * draw->instance.count,
+         poly_tcs_in_size(draw->vertex.count, draw->instance.count,
                           vs->info.outputs_written);
       struct pan_ptr vb =
          panvk_cmd_alloc_dev_mem(cmdbuf, desc, vb_size, 16);

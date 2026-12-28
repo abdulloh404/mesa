@@ -22,7 +22,7 @@
 #include "vk_command_buffer.h"
 #include "vk_format.h"
 #include "vk_meta.h"
-#include "poly/geometry.h"
+#include "libpan/geometry.h"
 #include "util/u_tristate.h"
 
 #include "pan_fb.h"

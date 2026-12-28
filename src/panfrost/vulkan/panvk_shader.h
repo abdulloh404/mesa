@@ -20,6 +20,7 @@
 #include "panvk_macros.h"
 #include "panvk_mempool.h"
 
+#include "libpan/geometry.h"
 #include "poly/nir/poly_nir.h"
 
 #include "vk_pipeline_layout.h"
