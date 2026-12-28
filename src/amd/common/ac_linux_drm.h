@@ -12,6 +12,10 @@
 #if !defined(_WIN32)
 #include "drm-uapi/amdgpu_drm.h"
 #include "amdgpu.h"
+#elif defined(HAVE_AMDGPU_VIRTIO)
+#include "drm-uapi/amdgpu_drm.h"
+#include "amdgpu.h"
+typedef struct _drmDevice *drmDevicePtr;
 #else
 #define DRM_CAP_ADDFB2_MODIFIERS 0x10
 #define DRM_CAP_SYNCOBJ 0x13
@@ -325,8 +329,8 @@ typedef struct amdgpu_va *amdgpu_va_handle;
 extern "C" {
 #endif
 
-/* All functions are static inline stubs on Windows. */
-#ifdef _WIN32
+/* All functions are static inline stubs on Windows without vDRM. */
+#if defined(_WIN32) && !defined(HAVE_AMDGPU_VIRTIO)
 #define __U_STUB__
 #endif
 #include "util/u_stub.h"
@@ -358,6 +362,7 @@ MESAPROC int ac_drm_device_initialize(int fd, bool is_virtio,
                                   ac_drm_device **device_handle) TAIL;
 MESAPROC struct util_sync_provider *ac_drm_device_get_sync_provider(ac_drm_device *dev) TAILPTR;
 MESAPROC uintptr_t ac_drm_device_get_cookie(ac_drm_device *dev) TAIL;
+MESAPROC void ac_drm_device_get_drm_version(ac_drm_device *dev, uint32_t *major_version, uint32_t *minor_version, bool *is_virtio) TAILV;
 MESAPROC void ac_drm_device_deinitialize(ac_drm_device *dev) TAILV;
 MESAPROC int ac_drm_device_get_fd(ac_drm_device *dev) TAIL;
 MESAPROC int ac_drm_bo_set_metadata(ac_drm_device *dev, uint32_t bo_handle,

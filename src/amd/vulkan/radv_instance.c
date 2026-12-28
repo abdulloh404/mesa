@@ -240,7 +240,9 @@ static const struct vk_instance_extension_table radv_instance_extensions_support
    .EXT_display_surface_counter = true,
    .EXT_acquire_drm_display = true,
 #endif
-#ifndef VK_USE_PLATFORM_WIN32_KHR
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   .KHR_win32_surface = true,
+#else
    .EXT_headless_surface = true,
 #endif
 };
@@ -398,7 +400,12 @@ radv_CreateInstance(const VkInstanceCreateInfo *pCreateInfo, const VkAllocationC
          fprintf(stderr, "radv: Failed to open log file: %s.\n", filename);
    }
 
+#ifdef _WIN32
+   instance->vk.physical_devices.try_create_for_dx = create_dx_physical_device;
+#else
    instance->vk.physical_devices.try_create_for_drm = create_drm_physical_device;
+#endif
+
    instance->vk.physical_devices.destroy = radv_physical_device_destroy;
 
    if (RADV_DEBUG(instance, STARTUP))

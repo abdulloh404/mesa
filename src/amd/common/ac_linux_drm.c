@@ -26,6 +26,8 @@ struct ac_drm_device {
 #endif
    };
    struct util_sync_provider *p;
+   uint32_t major_version;
+   uint32_t minor_version;
    int fd;
    bool is_virtio;
 };
@@ -35,6 +37,7 @@ int ac_drm_device_initialize(int fd, bool is_virtio,
                              ac_drm_device **dev)
 {
    int r;
+   uint32_t major, minor;
 
    *dev = malloc(sizeof(ac_drm_device));
    if (!(*dev))
@@ -44,8 +47,7 @@ int ac_drm_device_initialize(int fd, bool is_virtio,
    if (is_virtio) {
       struct util_sync_provider *p;
       amdvgpu_device_handle vdev;
-      r = amdvgpu_device_initialize(fd, major_version, minor_version,
-                                    &vdev, &p);
+      r = amdvgpu_device_initialize(fd, &major, &minor, &vdev, &p);
       if (r == 0) {
          (*dev)->vdev = vdev;
          (*dev)->fd = amdvgpu_device_get_fd(vdev);
@@ -55,8 +57,7 @@ int ac_drm_device_initialize(int fd, bool is_virtio,
 #endif
    {
       amdgpu_device_handle adev;
-      r = amdgpu_device_initialize(fd, major_version, minor_version,
-                                   &adev);
+      r = amdgpu_device_initialize(fd, &major, &minor, &adev);
       if (r == 0) {
          (*dev)->adev = adev;
          (*dev)->fd = amdgpu_device_get_fd(adev);
@@ -64,12 +65,25 @@ int ac_drm_device_initialize(int fd, bool is_virtio,
       }
    }
 
-   if (r == 0)
+   if (r == 0) {
       (*dev)->is_virtio = is_virtio;
-   else
+      (*dev)->major_version = major;
+      (*dev)->minor_version = minor;
+
+      *major_version = major;
+      *minor_version = minor;
+   } else
       free(*dev);
 
    return r;
+}
+
+void ac_drm_device_get_drm_version(ac_drm_device *dev, uint32_t *major_version,
+                                   uint32_t *minor_version, bool *is_virtio)
+{
+   *major_version = dev->major_version;
+   *minor_version = dev->minor_version;
+   *is_virtio = dev->is_virtio;
 }
 
 struct util_sync_provider *ac_drm_device_get_sync_provider(ac_drm_device *dev)

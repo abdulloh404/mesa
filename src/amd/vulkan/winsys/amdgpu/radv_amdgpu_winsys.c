@@ -7,12 +7,13 @@
  *
  * SPDX-License-Identifier: MIT
  */
+
 #include "radv_amdgpu_winsys.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include "drm-uapi/amdgpu_drm.h"
-#include "util/hash_table.h"
 #include "util/u_memory.h"
 #include "util/u_sync_provider.h"
 #include "ac_linux_drm.h"
@@ -20,7 +21,17 @@
 #include "radv_amdgpu_bo.h"
 #include "radv_amdgpu_cs.h"
 #include "radv_amdgpu_winsys_public.h"
+#ifdef _WIN32
+#include "vk_wddm2_monitored_fence.h"
+#else
 #include "vk_drm_syncobj.h"
+#endif
+
+static struct radeon_info *
+radv_amdgpu_winsys_get_info(struct radeon_winsys *rws)
+{
+   return &((struct radv_amdgpu_winsys *)rws)->info;
+}
 
 static uint64_t
 radv_amdgpu_winsys_query_value(struct radeon_winsys *rws, enum radeon_value_id value)
@@ -105,61 +116,6 @@ radv_amdgpu_winsys_query_gpuvm_fault(struct radeon_winsys *rws, struct radv_wins
    return true;
 }
 
-static simple_mtx_t tracker_mutex = SIMPLE_MTX_INITIALIZER;
-static struct hash_table *alloc_trackers = NULL;
-
-static struct radv_amdgpu_alloc_tracker *
-radv_amdgpu_alloc_tracker_acquire(uintptr_t cookie)
-{
-   struct radv_amdgpu_alloc_tracker *tracker = NULL;
-
-   simple_mtx_lock(&tracker_mutex);
-
-   if (!alloc_trackers)
-      alloc_trackers = _mesa_pointer_hash_table_create(NULL);
-   if (!alloc_trackers) {
-      simple_mtx_unlock(&tracker_mutex);
-      return NULL;
-   }
-
-   struct hash_entry *entry = _mesa_hash_table_search(alloc_trackers, (void *)cookie);
-   if (entry) {
-      tracker = entry->data;
-      tracker->refcount++;
-   } else {
-      tracker = calloc(1, sizeof(*tracker));
-      if (!tracker) {
-         simple_mtx_unlock(&tracker_mutex);
-         return NULL;
-      }
-
-      tracker->refcount = 1;
-      tracker->cookie = cookie; /* used for release. */
-      _mesa_hash_table_insert(alloc_trackers, (void *)cookie, tracker);
-   }
-
-   simple_mtx_unlock(&tracker_mutex);
-   return tracker;
-}
-
-static void
-radv_amdgpu_alloc_tracker_release(struct radv_amdgpu_alloc_tracker *tracker)
-{
-   simple_mtx_lock(&tracker_mutex);
-
-   if (!--tracker->refcount) {
-      _mesa_hash_table_remove_key(alloc_trackers, (void *)tracker->cookie);
-      free(tracker);
-
-      if (_mesa_hash_table_num_entries(alloc_trackers) == 0) {
-         _mesa_hash_table_destroy(alloc_trackers, NULL);
-         alloc_trackers = NULL;
-      }
-   }
-
-   simple_mtx_unlock(&tracker_mutex);
-}
-
 static void
 radv_amdgpu_winsys_destroy(struct radeon_winsys *rws)
 {
@@ -173,20 +129,13 @@ radv_amdgpu_winsys_destroy(struct radeon_winsys *rws)
          ws->base.buffer_destroy(&ws->base, ws->null_prt_bug.wr_bo);
    }
 
-   u_rwlock_destroy(&ws->global_bo_list.lock);
-   free(ws->global_bo_list.bos);
+   radv_winsys_bo_list_destroy(&ws->global_bo_list);
+   radv_winsys_bo_log_destroy(&ws->bo_log);
 
    ac_drm_cs_destroy_syncobj(ws->dev, ws->vm_timeline_syncobj);
    simple_mtx_destroy(&ws->vm_ioctl_lock);
 
-   if (ws->bo_history_logfile)
-      fclose(ws->bo_history_logfile);
-
-   list_for_each_entry_safe (struct radv_amdgpu_winsys_bo_log, bo_log, &ws->log_bo_list, list)
-      free(bo_log);
-   u_rwlock_destroy(&ws->log_bo_list_lock);
-
-   radv_amdgpu_alloc_tracker_release(ws->alloc_tracker);
+   radv_alloc_tracker_release(ws->alloc_tracker);
 
    ac_drm_device_deinitialize(ws->dev);
    FREE(rws);
@@ -223,31 +172,21 @@ radv_amdgpu_winsys_unreserve_vmid(struct radeon_winsys *rws)
 }
 
 VkResult
-radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct radv_amdgpu_winsys_options *options,
-                          struct radeon_winsys **winsys)
+radv_amdgpu_winsys_create_ac(struct ac_drm_device *dev, const struct radeon_info *info,
+                             const struct radv_winsys_options *options, struct radeon_winsys **winsys)
 {
    VkResult result = VK_SUCCESS;
-
-   uint32_t drm_major, drm_minor, r;
-   ac_drm_device *dev;
    struct radv_amdgpu_winsys *ws = NULL;
 
-   r = ac_drm_device_initialize(fd, options->is_virtio, &drm_major, &drm_minor, &dev);
-   if (r) {
-      fprintf(stderr, "radv/amdgpu: failed to initialize device.\n");
-      return VK_ERROR_INITIALIZATION_FAILED;
-   }
-
    ws = calloc(1, sizeof(struct radv_amdgpu_winsys));
-   if (!ws) {
-      result = VK_ERROR_OUT_OF_HOST_MEMORY;
-      goto fail;
-   }
+   if (!ws)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    ws->dev = dev;
    ws->fd = ac_drm_device_get_fd(dev);
 
-   ws->alloc_tracker = radv_amdgpu_alloc_tracker_acquire(ac_drm_device_get_cookie(dev));
+   ws->alloc_tracker = radv_alloc_tracker_acquire(RADV_ALLOC_TRACKER_AMDGPU,
+                                                  ac_drm_device_get_cookie(dev));
    if (!ws->alloc_tracker) {
       result = VK_ERROR_OUT_OF_HOST_MEMORY;
       goto winsys_fail;
@@ -264,12 +203,6 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
       goto winsys_fail;
    }
 
-   if (options->dump_bo_history) {
-      ws->bo_history_logfile = fopen("/tmp/radv_bo_history.log", "w+");
-      if (!ws->bo_history_logfile)
-         fprintf(stderr, "radv/amdgpu: Failed to create /tmp/radv_bo_history.log.\n");
-   }
-
    simple_mtx_init(&ws->vm_ioctl_lock, mtx_plain);
 
    ws->gtt_spill = options->gtt_spill;
@@ -277,16 +210,20 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
    ws->vm_pad_1page = options->vm_pad_1page;
    ws->cs_domain_mode = options->cs_domain_mode;
    ws->debug_vm = options->debug_vm;
-   u_rwlock_init(&ws->global_bo_list.lock);
-   list_inithead(&ws->log_bo_list);
-   u_rwlock_init(&ws->log_bo_list_lock);
+   radv_winsys_bo_list_init(&ws->global_bo_list);
+   radv_winsys_bo_log_init(&ws->bo_log, options->debug_log_bos, options->dump_bo_history);
+   ws->base.get_info = radv_amdgpu_winsys_get_info;
    ws->base.query_value = radv_amdgpu_winsys_query_value;
    ws->base.read_registers = radv_amdgpu_winsys_read_registers;
    ws->base.query_gpuvm_fault = radv_amdgpu_winsys_query_gpuvm_fault;
    ws->base.destroy = radv_amdgpu_winsys_destroy;
    ws->base.get_fd = radv_amdgpu_winsys_get_fd;
    ws->base.get_sync_provider = radv_amdgpu_winsys_get_sync_provider;
+#ifdef _WIN32
+   ws->base.copy_sync_payloads = vk_wddm2_monitored_fence_copy_payloads;
+#else
    ws->base.copy_sync_payloads = vk_drm_syncobj_copy_payloads;
+#endif
    ws->base.reserve_vmid = radv_amdgpu_winsys_reserve_vmid;
    ws->base.unreserve_vmid = radv_amdgpu_winsys_unreserve_vmid;
    radv_amdgpu_bo_init_functions(ws);
@@ -300,13 +237,31 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
    return result;
 
 winsys_fail:
-   if (ws->bo_history_logfile)
-      fclose(ws->bo_history_logfile);
    if (ws->alloc_tracker)
-      radv_amdgpu_alloc_tracker_release(ws->alloc_tracker);
+      radv_alloc_tracker_release(ws->alloc_tracker);
    free(ws);
-fail:
-   ac_drm_device_deinitialize(dev);
+   return result;
+}
+
+VkResult
+radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct radv_winsys_options *options,
+                          struct radeon_winsys **winsys)
+{
+   VkResult result = VK_SUCCESS;
+
+   uint32_t drm_major, drm_minor, r;
+   ac_drm_device *dev;
+
+   r = ac_drm_device_initialize(fd, options->is_virtio, &drm_major, &drm_minor, &dev);
+   if (r) {
+      fprintf(stderr, "radv/amdgpu: failed to initialize device.\n");
+      return VK_ERROR_INITIALIZATION_FAILED;
+   }
+
+   result = radv_amdgpu_winsys_create_ac(dev, info, options, winsys);
+   if (result != VK_SUCCESS)
+      ac_drm_device_deinitialize(dev);
+
    return result;
 }
 
@@ -329,29 +284,25 @@ radv_amdgpu_ctx_is_priority_permitted(ac_drm_device *dev, enum radeon_ctx_priori
 }
 
 VkResult
-radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat, struct radeon_winsys_info *info)
+radv_amdgpu_winsys_query_info_ac(struct ac_drm_device *dev, bool cache_compat,
+                                 struct radeon_info *info, struct vk_sync_type *syncobj_sync_type,
+                                 uint32_t *global_priority_mask)
 {
-   uint32_t drm_major, drm_minor, r;
-   VkResult result = VK_SUCCESS;
-   ac_drm_device *dev;
+   uint32_t drm_major, drm_minor;
+   bool is_virtio;
 
    memset(info, 0, sizeof(*info));
+   *global_priority_mask = 0;
 
-   r = ac_drm_device_initialize(fd, is_virtio, &drm_major, &drm_minor, &dev);
-   if (r) {
-      fprintf(stderr, "radv/amdgpu: failed to initialize device.\n");
+   ac_drm_device_get_drm_version(dev, &drm_major, &drm_minor, &is_virtio);
+
+   info->drm_major = drm_major;
+   info->drm_minor = drm_minor;
+   info->is_virtio = is_virtio;
+
+   int fd = ac_drm_device_get_fd(dev);
+   if (!ac_query_gpu_info(fd, dev, info, true, cache_compat))
       return VK_ERROR_INCOMPATIBLE_DRIVER;
-   }
-
-   info->base.drm_major = drm_major;
-   info->base.drm_minor = drm_minor;
-   info->base.is_virtio = is_virtio;
-
-   if (!ac_query_gpu_info(fd, dev, &info->base, true, cache_compat)) {
-      result = VK_ERROR_INCOMPATIBLE_DRIVER;
-      goto fail;
-   }
-
    /*
     * Override the max submits on video queues.
     * If you submit multiple session contexts in the same IB sequence the
@@ -362,22 +313,48 @@ radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat, struct 
     * resolved.
     */
    for (enum amd_ip_type ip_type = AMD_IP_UVD; ip_type <= AMD_IP_VCN_ENC; ip_type++)
-      info->base.max_submitted_ibs[ip_type] = 1;
+      info->max_submitted_ibs[ip_type] = 1;
 
-   info->base.ip[AMD_IP_SDMA].num_queues = MIN2(info->base.ip[AMD_IP_SDMA].num_queues, MAX_RINGS_PER_TYPE);
-   info->base.ip[AMD_IP_COMPUTE].num_queues = MIN2(info->base.ip[AMD_IP_COMPUTE].num_queues, MAX_RINGS_PER_TYPE);
+   info->ip[AMD_IP_SDMA].num_queues = MIN2(info->ip[AMD_IP_SDMA].num_queues, MAX_RINGS_PER_TYPE);
+   info->ip[AMD_IP_COMPUTE].num_queues = MIN2(info->ip[AMD_IP_COMPUTE].num_queues, MAX_RINGS_PER_TYPE);
 
-   info->syncobj_sync_type = vk_drm_syncobj_get_type_from_provider(ac_drm_device_get_sync_provider(dev));
+#ifdef _WIN32
+   *syncobj_sync_type = vk_wddm2_monitored_fence_type;
+#else
+   *syncobj_sync_type = vk_drm_syncobj_get_type_from_provider(ac_drm_device_get_sync_provider(dev));
+#endif
 
    /* Determine which context priorities are supported. */
    for (uint32_t p = RADEON_CTX_PRIORITY_LOW; p <= RADEON_CTX_PRIORITY_REALTIME; p++) {
       if (radv_amdgpu_ctx_is_priority_permitted(dev, p) != VK_SUCCESS)
          continue;
 
-      info->global_priority_mask |= BITFIELD_BIT(p);
+      *global_priority_mask |= BITFIELD_BIT(p);
    }
 
-fail:
+   return VK_SUCCESS;
+}
+
+VkResult
+radv_amdgpu_winsys_query_info(int fd, bool is_virtio, bool cache_compat,
+                              struct radeon_info *info, struct vk_sync_type *syncobj_sync_type,
+                              uint32_t *global_priority_mask)
+{
+   UNUSED uint32_t unused;
+   int r;
+   VkResult result = VK_SUCCESS;
+   ac_drm_device *dev;
+
+   memset(info, 0, sizeof(*info));
+
+   r = ac_drm_device_initialize(fd, is_virtio, &unused, &unused, &dev);
+   if (r) {
+      fprintf(stderr, "radv/amdgpu: failed to initialize device.\n");
+      return VK_ERROR_INCOMPATIBLE_DRIVER;
+   }
+
+   result = radv_amdgpu_winsys_query_info_ac(dev, cache_compat, info,
+                                             syncobj_sync_type, global_priority_mask);
    ac_drm_device_deinitialize(dev);
    return result;
 }
@@ -386,12 +363,13 @@ int
 radv_amdgpu_winsys_query_heap_info(ac_drm_device *dev, struct radeon_winsys_heap_info *heap_info)
 {
    struct drm_amdgpu_memory_info memory_info;
-   struct radv_amdgpu_alloc_tracker *alloc_tracker;
+   struct radv_alloc_tracker *alloc_tracker;
    int r;
 
    memset(heap_info, 0, sizeof(*heap_info));
 
-   alloc_tracker = radv_amdgpu_alloc_tracker_acquire(ac_drm_device_get_cookie(dev));
+   alloc_tracker = radv_alloc_tracker_acquire(RADV_ALLOC_TRACKER_AMDGPU,
+                                              ac_drm_device_get_cookie(dev));
    if (!alloc_tracker)
       return -1;
 
@@ -400,7 +378,7 @@ radv_amdgpu_winsys_query_heap_info(ac_drm_device *dev, struct radeon_winsys_heap
    heap_info->allocated_vram_vis = p_atomic_read_relaxed(&alloc_tracker->allocated_vram_vis);
    heap_info->allocated_gtt = p_atomic_read_relaxed(&alloc_tracker->allocated_gtt);
 
-   radv_amdgpu_alloc_tracker_release(alloc_tracker);
+   radv_alloc_tracker_release(alloc_tracker);
 
    r = ac_drm_query_info(dev, AMDGPU_INFO_MEMORY, sizeof(memory_info), &memory_info);
    if (r)

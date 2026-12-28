@@ -62,6 +62,8 @@ radv_drirc = custom_target(
   ],
 )
 
+inc_radv_winsys_common = include_directories('winsys/common')
+
 libradv_files = files(
   'bvh/bvh_defines.h',
   'layers/radv_app_workarounds.c',
@@ -134,6 +136,12 @@ libradv_files = files(
   'tools/radv_spm.h',
   'tools/radv_sqtt.c',
   'tools/radv_sqtt.h',
+  'winsys/common/radv_alloc_tracker.c',
+  'winsys/common/radv_alloc_tracker.h',
+  'winsys/common/radv_winsys_bo.c',
+  'winsys/common/radv_winsys_bo.h',
+  'winsys/common/radv_winsys_cs.c',
+  'winsys/common/radv_winsys_cs.h',
   'radv_acceleration_structure.c',
   'radv_android.c',
   'radv_android.h',
@@ -220,7 +228,7 @@ libradv_files = files(
   'radv_wsi.h',
 )
 
-if not with_platform_windows
+if not with_platform_windows or with_amdgpu_virtio
   libradv_files += files(
     'winsys/amdgpu/radv_amdgpu_bo.c',
     'winsys/amdgpu/radv_amdgpu_bo.h',
@@ -295,7 +303,7 @@ libvulkan_radeon = shared_library(
   [libradv_files, radv_entrypoints, radv_drirc, sha1_h, bvh_spv, radv_annotate_layer],
   vs_module_defs : vulkan_api_def,
   include_directories : [
-    inc_include, inc_src, inc_amd, inc_amd_common, inc_amd_common_llvm,
+    inc_include, inc_src, inc_amd, inc_amd_common, inc_amd_common_llvm, inc_radv_winsys_common,
     inc_util, inc_virtio_gpu
   ],
   link_with : [

@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: MIT
  */
 
-#include <assert.h>
+#include <sched.h>
 
 #include "util/u_math.h"
 #include "util/perf/cpu_trace.h"
+#include "util/detect_os.h"
 
 #include "vdrm.h"
 
+#if !DETECT_OS_WINDOWS
 struct vdrm_device * vdrm_virtgpu_connect(int fd, uint32_t context_type);
 struct vdrm_device * vdrm_vpipe_connect(uint32_t context_type);
 
@@ -32,6 +34,7 @@ vdrm_device_connect(int fd, uint32_t context_type)
 
    return vdev;
 }
+#endif
 
 void
 vdrm_device_close(struct vdrm_device *vdev)
@@ -120,13 +123,17 @@ vdrm_execbuf(struct vdrm_device *vdev, struct vdrm_execbuf_params *p)
 
    simple_mtx_lock(&vdev->eb_lock);
 
-   p->req->seqno = ++vdev->next_seqno;
+   if (p->req)
+      p->req->seqno = ++vdev->next_seqno;
 
    ret = vdev->funcs->flush_locked(vdev, NULL);
    if (ret)
       goto out_unlock;
 
-   ret = vdev->funcs->execbuf_locked(vdev, p, p->req, p->req->len);
+   if (p->req)
+      ret = vdev->funcs->execbuf_locked(vdev, p, p->req, p->req->len);
+   else
+      ret = vdev->funcs->execbuf_locked(vdev, p, NULL, 0);
 
 out_unlock:
    simple_mtx_unlock(&vdev->eb_lock);

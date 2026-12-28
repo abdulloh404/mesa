@@ -72,10 +72,10 @@ enum radv_gfx12_hiz_wa {
    RADV_GFX12_HIZ_WA_FULL_REZ,
 };
 
-enum radv_drm_device_type {
-   RADV_DRM_DEVICE_AMDGPU,
-   RADV_DRM_DEVICE_AMDGPU_VPIPE,
-   RADV_DRM_DEVICE_VIRTIO,
+enum radv_device_type {
+   RADV_DEVICE_AMDGPU,
+   RADV_DEVICE_AMDGPU_VPIPE,
+   RADV_DEVICE_VIRTIO,
 };
 
 struct radv_physical_device {
@@ -211,8 +211,8 @@ struct radv_physical_device {
    struct vk_sync_timeline_type emulated_timeline_sync_type;
    const struct vk_sync_type *sync_types[3];
 
-   /* Type of DRM device. */
-   enum radv_drm_device_type drm_device_type;
+   /* Type of device. */
+   enum radv_device_type device_type;
 
    /* Cached device used to query heap info. */
    simple_mtx_t drm_device_mtx;
@@ -291,6 +291,12 @@ bool radv_emulate_rt(const struct radv_physical_device *pdev);
 bool radv_use_bvh8(const struct radv_physical_device *pdev);
 
 bool radv_is_dcc_disabled(const struct radv_physical_device *pdev);
+
+
+VkResult create_dx_physical_device(struct vk_instance *instance,
+                                   const struct vk_dx_adapter_info *info,
+                                   void *adapter,
+                                   struct vk_physical_device **out);
 
 VkResult create_drm_physical_device(struct vk_instance *vk_instance, struct _drmDevice *device,
                                     struct vk_physical_device **out);

@@ -50,6 +50,12 @@
 extern "C" {
 #endif
 
+/* Return the longest prefix of a NUL-terminated, valid UTF-8 string that
+ * fits in max_bytes. The limit excludes the terminating NUL.
+ */
+size_t
+util_utf8_truncate_length(const char *str, size_t max_bytes);
+
 #if !defined(_GNU_SOURCE) || defined(__APPLE__) || defined(DETECT_OS_WINDOWS)
 
 #define strchrnul util_strchrnul
@@ -62,6 +68,12 @@ util_strchrnul(const char *s, char c)
 }
 
 #endif
+
+/* Maximum number of UTF-8 bytes produced by one wchar_t */
+#define UTF8_MAX_PER_WCHAR (sizeof(wchar_t) == 2 ? 3 : 4)
+
+int
+wstr_to_utf8(const wchar_t *src, char *dst, size_t dst_size);
 
 #if DETECT_OS_WINDOWS
 

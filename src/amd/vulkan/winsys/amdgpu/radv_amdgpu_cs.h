@@ -30,6 +30,10 @@ struct radv_amdgpu_ctx {
    struct radv_amdgpu_fence last_submission[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];
 
    uint32_t queue_syncobj[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];
+#ifdef _WIN32
+   /* Last submitted point for the queue_syncobj */
+   uint64_t queue_point[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];
+#endif
    bool queue_syncobj_wait[AMDGPU_HW_IP_NUM + 1][MAX_RINGS_PER_TYPE];
 };
 

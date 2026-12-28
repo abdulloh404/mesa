@@ -18,12 +18,24 @@
 
 #include "virtio/virtio-gpu/drm_hw.h"
 
+#include "util/detect_os.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 struct vdrm_device;
 struct vdrm_execbuf_params;
+
+enum vdrm_engine_type {
+    VDRM_ENGINE_TYPE_UNKNOWN = 0,
+    VDRM_ENGINE_TYPE_3D,
+    VDRM_ENGINE_TYPE_VIDEO_DECODE,
+    VDRM_ENGINE_TYPE_VIDEO_ENCODE,
+    VDRM_ENGINE_TYPE_VIDEO_PROCESSING,
+    VDRM_ENGINE_TYPE_COPY,
+    VDRM_ENGINE_TYPE_COMPUTE,
+};
 
 struct vdrm_device_funcs {
    /* Note flush_locked and execbuf_locked are similar, and on top of virtgpu
@@ -50,6 +62,11 @@ struct vdrm_device_funcs {
    void (*bo_close)(struct vdrm_device *vdev, uint32_t handle);
 
    void (*close)(struct vdrm_device *vdev);
+
+#if DETECT_OS_WINDOWS
+   /* num_engines must be <= 64 */
+   void (*set_engine_types)(struct vdrm_device *vdev, uint32_t num_engines, const enum vdrm_engine_type *engines);
+#endif
 };
 
 struct vdrm_device {
@@ -79,7 +96,21 @@ struct vdrm_device {
    struct virgl_renderer_capset_drm caps;
 };
 
+#if DETECT_OS_WINDOWS
+struct wddm_device;
+struct vdrm_device *vdrm_virtgpu_connect_win32(struct wddm_device *device, uint32_t context_type);
+
+static inline void
+vdrm_set_engine_types(struct vdrm_device *vdev, uint32_t num_engines,
+                      const enum vdrm_engine_type *engines)
+{
+   vdev->funcs->set_engine_types(vdev, num_engines, engines);
+}
+
+#else
 struct vdrm_device *vdrm_device_connect(int fd, uint32_t context_type);
+#endif
+
 void vdrm_device_close(struct vdrm_device *vdev);
 
 void * vdrm_alloc_rsp(struct vdrm_device *vdev, struct vdrm_ccmd_req *req, uint32_t sz);
@@ -100,7 +131,7 @@ struct vdrm_execbuf_params {
    bool has_in_fence_fd : 1;
    bool needs_out_fence_fd : 1;
 
-   int fence_fd;                  /* in/out fence */
+   uintptr_t fence_fd;            /* in/out fence */
 
    uint32_t num_in_syncobjs;
    uint32_t num_out_syncobjs;
@@ -171,12 +202,14 @@ vdrm_bo_close(struct vdrm_device *vdev, uint32_t handle)
    vdev->funcs->bo_close(vdev, handle);
 }
 
+#if !DETECT_OS_WINDOWS
 /*
  * Special interface for dealing with syncobjs when we don't have direct
  * access to a rendernode:
  */
 struct util_sync_provider;
 struct util_sync_provider *vdrm_vpipe_get_sync(struct vdrm_device *vdrm);
+#endif
 
 #ifdef __cplusplus
 } /* end of extern "C" */
