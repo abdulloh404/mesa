@@ -1280,8 +1280,8 @@ void iris_init_program_functions(struct pipe_context *ctx);
 void iris_init_screen_program_functions(struct pipe_screen *pscreen);
 void iris_init_resource_functions(struct pipe_context *ctx);
 void iris_init_perfquery_functions(struct pipe_context *ctx);
-void iris_update_compiled_shaders(struct iris_context *ice);
-void iris_update_compiled_compute_shader(struct iris_context *ice);
+bool iris_update_compiled_shaders(struct iris_context *ice);
+bool iris_update_compiled_compute_shader(struct iris_context *ice);
 void iris_fill_cs_push_const_buffer(struct iris_screen *screen,
                                     struct iris_compiled_shader *shader,
                                     unsigned threads,

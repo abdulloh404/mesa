@@ -2569,6 +2569,9 @@ iris_compile_tcs(struct iris_screen *screen,
       dbg_printf("Failed to compile control shader: %s\n", error);
       ralloc_free(mem_ctx);
 
+      /* Don't expect passthrough TCS compilation to fail. */
+      assert(ish != NULL);
+
       shader->compilation_failed = true;
       util_queue_fence_signal(&shader->ready);
 
@@ -3370,7 +3373,7 @@ iris_update_pull_constant_descriptors(struct iris_context *ice,
  * shaders are bound.  It will also flag any dirty state triggered by
  * swapping out those shaders.
  */
-void
+bool
 iris_update_compiled_shaders(struct iris_context *ice)
 {
    const uint64_t stage_dirty = ice->state.stage_dirty;
@@ -3399,6 +3402,14 @@ iris_update_compiled_shaders(struct iris_context *ice)
       iris_update_compiled_vs(ice);
    if (stage_dirty & IRIS_STAGE_DIRTY_UNCOMPILED_GS)
       iris_update_compiled_gs(ice);
+
+   if (!ice->shaders.prog[MESA_SHADER_VERTEX] ||
+       (ice->shaders.uncompiled[MESA_SHADER_TESS_EVAL] &&
+        (!ice->shaders.prog[MESA_SHADER_TESS_CTRL] ||
+         !ice->shaders.prog[MESA_SHADER_TESS_EVAL])) ||
+       (ice->shaders.uncompiled[MESA_SHADER_GEOMETRY] &&
+        !ice->shaders.prog[MESA_SHADER_GEOMETRY]))
+      return false;
 
    if (stage_dirty & (IRIS_STAGE_DIRTY_UNCOMPILED_GS |
                       IRIS_STAGE_DIRTY_UNCOMPILED_TES)) {
@@ -3449,10 +3460,15 @@ iris_update_compiled_shaders(struct iris_context *ice)
    if (stage_dirty & IRIS_STAGE_DIRTY_UNCOMPILED_FS)
       iris_update_compiled_fs(ice);
 
+   if (!ice->shaders.prog[MESA_SHADER_FRAGMENT])
+      return false;
+
    for (int i = MESA_SHADER_VERTEX; i <= MESA_SHADER_FRAGMENT; i++) {
       if (ice->state.stage_dirty & (IRIS_STAGE_DIRTY_CONSTANTS_VS << i))
          iris_update_pull_constant_descriptors(ice, i);
    }
+
+   return true;
 }
 
 static void
@@ -3618,14 +3634,19 @@ iris_update_compiled_cs(struct iris_context *ice)
    }
 }
 
-void
+bool
 iris_update_compiled_compute_shader(struct iris_context *ice)
 {
    if (ice->state.stage_dirty & IRIS_STAGE_DIRTY_UNCOMPILED_CS)
       iris_update_compiled_cs(ice);
 
+   if (!ice->shaders.prog[MESA_SHADER_COMPUTE])
+      return false;
+
    if (ice->state.stage_dirty & IRIS_STAGE_DIRTY_CONSTANTS_CS)
       iris_update_pull_constant_descriptors(ice, MESA_SHADER_COMPUTE);
+
+   return true;
 }
 
 void
