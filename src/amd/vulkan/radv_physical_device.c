@@ -1246,7 +1246,7 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
 
       /* VK_EXT_shader_atomic_float */
       .shaderBufferFloat32Atomics = true,
-      .shaderBufferFloat32AtomicAdd = pdev->info.gfx_level >= GFX11,
+      .shaderBufferFloat32AtomicAdd = true, /* cmpxchg loop before GFX11 */
       .shaderBufferFloat64Atomics = true,
       .shaderBufferFloat64AtomicAdd = false,
       .shaderSharedFloat32Atomics = true,
