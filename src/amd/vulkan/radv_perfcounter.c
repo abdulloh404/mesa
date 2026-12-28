@@ -102,6 +102,8 @@ enum radv_perfcounter_uuid {
    RADV_PC_UUID_L0_CACHE_HIT_RATIO,
    RADV_PC_UUID_L1_CACHE_HIT_RATIO,
    RADV_PC_UUID_L2_CACHE_HIT_RATIO,
+   RADV_PC_UUID_SHADER_WAVE_CYCLES,
+   RADV_PC_UUID_SHADER_WAIT_IFETCH,
 };
 
 struct radv_perfcounter_desc {
@@ -173,6 +175,8 @@ enum {
 
 enum {
    SQ_PERF_SEL_WAVES = CTR(SQ, 0x4),
+   SQ_PERF_SEL_WAVE_CYCLES_GFX10 = CTR(SQ, 0x1a),
+   SQ_PERF_SEL_WAIT_IFETCH_GFX10 = CTR(SQ, 0x2b),
    SQ_PERF_SEL_INSTS_ALL_GFX10 = CTR(SQ, 0x31),
    SQ_PERF_SEL_INSTS_GDS_GFX10 = CTR(SQ, 0x37),
    SQ_PERF_SEL_INSTS_LDS_GFX10 = CTR(SQ, 0x3b),
@@ -186,6 +190,8 @@ enum {
 
 enum {
    SQ_PERF_SEL_WAVES_GFX11 = CTR(SQ, 0x14),
+   SQ_PERF_SEL_WAVE_CYCLES_GFX11 = CTR(SQ_WGP, 0x18),
+   SQ_PERF_SEL_WAIT_IFETCH_GFX11 = CTR(SQ_WGP, 0x29),
    SQ_PERF_SEL_INSTS_GDS_GFX11 = CTR(SQ_WGP, 0x36),
    SQ_PERF_SEL_INSTS_LDS_GFX11 = CTR(SQ_WGP, 0x39),
    SQ_PERF_SEL_INSTS_SALU_GFX11 = CTR(SQ_WGP, 0x3a),
@@ -198,6 +204,8 @@ enum {
 
 enum {
    SQ_PERF_SEL_WAVES_GFX12 = CTR(SQ, 0x13),
+   SQ_PERF_SEL_WAVE_CYCLES_GFX12 = CTR(SQ_WGP, 0x18),
+   SQ_PERF_SEL_WAIT_IFETCH_GFX12 = CTR(SQ_WGP, 0x20),
    SQ_PERF_SEL_INSTS_LDS_GFX12 = CTR(SQ_WGP, 0x2d),
    SQ_PERF_SEL_INSTS_SALU_GFX12 = CTR(SQ_WGP, 0x2e),
    SQ_PERF_SEL_INSTS_SMEM_GFX12 = CTR(SQ_WGP, 0x2f),
@@ -226,6 +234,11 @@ radv_query_perfcounter_descs(struct radv_physical_device *pdev, uint32_t *count,
    if (pdev->info.gfx_level >= GFX12) {
       ADD_PC(RADV_PC_OP_SUM, GENERIC, "Waves", "Shaders", "Number of waves executed", SHADER_WAVES,
              SQ_PERF_SEL_WAVES_GFX12);
+      ADD_PC(RADV_PC_OP_SUM, GENERIC, "Wave Cycles", "Shaders", "Total number of wave cycles summed across all waves",
+             SHADER_WAVE_CYCLES, SQ_PERF_SEL_WAVE_CYCLES_GFX12);
+      ADD_PC(RADV_PC_OP_SUM, GENERIC, "Wait IFetch Cycles", "Shaders",
+             "Total number of clock cycles waves wait for instruction fetch summed across all waves",
+             SHADER_WAIT_IFETCH, SQ_PERF_SEL_WAIT_IFETCH_GFX12);
       ADD_PC(RADV_PC_OP_SUM, GENERIC, "VALU Instructions", "Shaders", "Number of VALU Instructions executed",
              SHADER_INSTRUCTIONS_VALU, SQ_PERF_SEL_INSTS_VALU_GFX12);
       ADD_PC(RADV_PC_OP_SUM, GENERIC, "SALU Instructions", "Shaders", "Number of SALU Instructions executed",
@@ -249,6 +262,11 @@ radv_query_perfcounter_descs(struct radv_physical_device *pdev, uint32_t *count,
    } else if (pdev->info.gfx_level >= GFX11) {
       ADD_PC(RADV_PC_OP_SUM, GENERIC, "Waves", "Shaders", "Number of waves executed", SHADER_WAVES,
              SQ_PERF_SEL_WAVES_GFX11);
+      ADD_PC(RADV_PC_OP_SUM, GENERIC, "Wave Cycles", "Shaders", "Total number of wave cycles summed across all waves",
+             SHADER_WAVE_CYCLES, SQ_PERF_SEL_WAVE_CYCLES_GFX11);
+      ADD_PC(RADV_PC_OP_SUM, GENERIC, "Wait IFetch Cycles", "Shaders",
+             "Total number of clock cycles waves wait for instruction fetch summed across all waves",
+             SHADER_WAIT_IFETCH, SQ_PERF_SEL_WAIT_IFETCH_GFX11);
       ADD_PC(RADV_PC_OP_SUM, GENERIC, "VALU Instructions", "Shaders", "Number of VALU Instructions executed",
              SHADER_INSTRUCTIONS_VALU, SQ_PERF_SEL_INSTS_VALU_GFX11);
       ADD_PC(RADV_PC_OP_SUM, GENERIC, "SALU Instructions", "Shaders", "Number of SALU Instructions executed",
@@ -273,6 +291,11 @@ radv_query_perfcounter_descs(struct radv_physical_device *pdev, uint32_t *count,
              CPF_PERF_SEL_CPF_STAT_BUSY_GFX10, CTR_NUM_SIMD);
    } else {
       ADD_PC(RADV_PC_OP_SUM, GENERIC, "Waves", "Shaders", "Number of waves executed", SHADER_WAVES, SQ_PERF_SEL_WAVES);
+      ADD_PC(RADV_PC_OP_SUM, GENERIC, "Wave Cycles", "Shaders", "Total number of wave cycles summed across all waves",
+             SHADER_WAVE_CYCLES, SQ_PERF_SEL_WAVE_CYCLES_GFX10);
+      ADD_PC(RADV_PC_OP_SUM, GENERIC, "Wait IFetch Cycles", "Shaders",
+             "Total number of clock cycles waves wait for instruction fetch summed across all waves",
+             SHADER_WAIT_IFETCH, SQ_PERF_SEL_WAIT_IFETCH_GFX10);
       ADD_PC(RADV_PC_OP_SUM, GENERIC, "Instructions", "Shaders", "Number of Instructions executed", SHADER_INSTRUCTIONS,
              SQ_PERF_SEL_INSTS_ALL_GFX10);
       ADD_PC(RADV_PC_OP_SUM, GENERIC, "VALU Instructions", "Shaders", "Number of VALU Instructions executed",
