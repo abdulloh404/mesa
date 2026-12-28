@@ -851,6 +851,14 @@ enum ac_barrier_flags radv_dst_access_flush(struct radv_cmd_buffer *cmd_buffer, 
 void radv_precompute_hw_sample_location_state(const struct radv_physical_device *pdev,
                                               struct radv_sample_locations_state *state);
 
+struct radv_barrier_resource {
+   const struct radv_image *image;
+   bool l2_coherent;
+   bool global;
+   bool has_cb_meta;
+   bool has_db_meta;
+};
+
 struct radv_resolve_barrier {
    VkPipelineStageFlags2 src_stage_mask;
    VkPipelineStageFlags2 dst_stage_mask;
