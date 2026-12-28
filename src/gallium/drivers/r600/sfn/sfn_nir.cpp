@@ -780,6 +780,46 @@ r600_lower_primitive_id(nir_shader *nir)
                                      nullptr);
 }
 
+static bool
+r600_lower_point_coord_to_input_instr(nir_builder *b,
+                                      nir_intrinsic_instr *intr,
+                                      void *data)
+{
+   if (intr->intrinsic != nir_intrinsic_load_point_coord_maybe_flipped)
+      return false;
+
+   b->cursor = nir_before_instr(&intr->instr);
+   nir_def *coord = nir_load_var(b, (nir_variable *)data);
+   nir_def_replace(&intr->def, nir_channels(b, coord, 0x3));
+   return true;
+}
+
+/* Emulate GL_POINT_SMOOTH.  The point coordinate comes from the PNTC input,
+ * which SPI_INTERP_CONTROL_0.PNT_SPRITE_ENA fills in for points. */
+static bool
+r600_lower_point_smooth(nir_shader *sh)
+{
+   if (!nir_lower_point_smooth(sh, false))
+      return false;
+
+   nir_variable *pntc =
+      nir_find_variable_with_location(sh, nir_var_shader_in, VARYING_SLOT_PNTC);
+   if (!pntc) {
+      unsigned driver_location = 0;
+      nir_foreach_shader_in_variable(var, sh)
+         driver_location = MAX2(driver_location,
+                                var->data.driver_location +
+                                   glsl_count_attribute_slots(var->type, false));
+      pntc = nir_create_variable_with_location(sh, nir_var_shader_in,
+                                               VARYING_SLOT_PNTC,
+                                               glsl_vec_type(2));
+      pntc->data.driver_location = driver_location;
+   }
+
+   return nir_shader_intrinsics_pass(sh, r600_lower_point_coord_to_input_instr,
+                                     nir_metadata_control_flow, pntc);
+}
+
 DEBUG_GET_ONCE_NUM_OPTION(skip_opt_start, "R600_SFN_SKIP_OPT_START", -1);
 DEBUG_GET_ONCE_NUM_OPTION(skip_opt_end, "R600_SFN_SKIP_OPT_END", -1);
 DEBUG_GET_ONCE_NUM_OPTION(skip_ra_start, "R600_SFN_SKIP_RA_START", -1);
@@ -794,6 +834,9 @@ r600_lower_and_optimize_nir(nir_shader *sh,
 
    r600::sort_uniforms(sh);
    NIR_PASS(_, sh, r600_nir_fix_kcache_indirect_access);
+
+   if (sh->info.stage == MESA_SHADER_FRAGMENT && key->ps.point_smooth)
+      NIR_PASS(_, sh, r600_lower_point_smooth);
 
    while (optimize_once(sh))
       ;

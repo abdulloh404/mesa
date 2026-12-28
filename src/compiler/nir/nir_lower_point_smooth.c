@@ -64,12 +64,14 @@ lower_point_smooth(nir_builder *b, nir_intrinsic_instr *intr, void *state)
       return false;
 
    int out_src_idx;
+   unsigned component;
    if (intr->intrinsic == nir_intrinsic_store_output) {
       int location = nir_intrinsic_io_semantics(intr).location;
       if ((location != FRAG_RESULT_COLOR && location < FRAG_RESULT_DATA0) ||
           nir_intrinsic_src_type(intr) != nir_type_float32)
          return false;
       out_src_idx = 0;
+      component = nir_intrinsic_component(intr);
    } else {
       nir_variable *var = nir_intrinsic_get_var(intr, 0);
       if ((var->data.location != FRAG_RESULT_COLOR &&
@@ -77,9 +79,8 @@ lower_point_smooth(nir_builder *b, nir_intrinsic_instr *intr, void *state)
           glsl_get_base_type(var->type) != GLSL_TYPE_FLOAT)
          return false;
       out_src_idx = 1;
+      component = var->data.location_frac;
    }
-
-   assert(intr->num_components == 4);
 
    b->cursor = nir_before_instr(&intr->instr);
 
@@ -129,11 +130,14 @@ lower_point_smooth(nir_builder *b, nir_intrinsic_instr *intr, void *state)
    /* Discard fragments that are not covered by the point */
    nir_discard_if(b, nir_feq_imm(b, coverage, 0.0f));
 
-   /* Write out the fragment color*vec4(1, 1, 1, coverage)*/
-   nir_def *one = nir_imm_float(b, 1.0f);
-   nir_def *new_val = nir_fmul(b, nir_vec4(b, one, one, one, coverage),
-                               intr->src[out_src_idx].ssa);
-   nir_src_rewrite(&intr->src[out_src_idx], new_val);
+   /* Multiply the alpha channel, if this output has one, by the coverage. */
+   unsigned alpha = 3 - component;
+   if (alpha < intr->num_components) {
+      nir_def *color = intr->src[out_src_idx].ssa;
+      nir_def *new_alpha = nir_fmul(b, nir_channel(b, color, alpha), coverage);
+      nir_src_rewrite(&intr->src[out_src_idx],
+                      nir_vector_insert_imm(b, color, new_alpha, alpha));
+   }
 
    return true;
 }

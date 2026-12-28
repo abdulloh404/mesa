@@ -276,6 +276,7 @@ struct r600_rasterizer_state {
 	bool				flatshade;
 	bool				two_side;
 	unsigned			sprite_coord_enable;
+	bool				point_smooth;
 	unsigned                        clip_plane_enable;
 	unsigned			pa_sc_line_stipple;
 	unsigned			pa_cl_clip_cntl;
