@@ -1728,8 +1728,37 @@ get_tied_defs(Instruction* instr)
    return ops;
 }
 
+static bool
+is_formatted_buffer(const Instruction* instr)
+{
+   if (instr->isMTBUF())
+      return true;
+
+   switch (instr->opcode) {
+   case aco_opcode::buffer_load_format_x:
+   case aco_opcode::buffer_load_format_xy:
+   case aco_opcode::buffer_load_format_xyz:
+   case aco_opcode::buffer_load_format_xyzw:
+   case aco_opcode::buffer_load_format_d16_x:
+   case aco_opcode::buffer_load_format_d16_xy:
+   case aco_opcode::buffer_load_format_d16_xyz:
+   case aco_opcode::buffer_load_format_d16_xyzw:
+   case aco_opcode::buffer_load_format_d16_hi_x:
+   case aco_opcode::buffer_store_format_x:
+   case aco_opcode::buffer_store_format_xy:
+   case aco_opcode::buffer_store_format_xyz:
+   case aco_opcode::buffer_store_format_xyzw:
+   case aco_opcode::buffer_store_format_d16_x:
+   case aco_opcode::buffer_store_format_d16_xy:
+   case aco_opcode::buffer_store_format_d16_xyz:
+   case aco_opcode::buffer_store_format_d16_xyzw:
+   case aco_opcode::buffer_store_format_d16_hi_x: return true;
+   default: return false;
+   }
+}
+
 uint8_t
-get_vmem_type(Instruction* instr, bool has_point_sample_accel)
+get_vmem_type(Instruction* instr, bool has_point_sample_accel, enum amd_gfx_level gfx_level)
 {
    if (instr->opcode == aco_opcode::image_bvh_intersect_ray ||
        instr->opcode == aco_opcode::image_bvh64_intersect_ray ||
@@ -1744,9 +1773,13 @@ get_vmem_type(Instruction* instr, bool has_point_sample_accel)
          has_point_sample_accel && (instr->opcode == aco_opcode::image_sample ||
                                     instr->opcode == aco_opcode::image_sample_l ||
                                     instr->opcode == aco_opcode::image_sample_lz);
-      return vmem_sampler | (point_sample_accel ? vmem_nosampler : 0);
+      return vmem_sampler | (point_sample_accel ? vmem_plain : 0);
+   } else if (instr->isMIMG()) {
+      return gfx_level >= GFX13 ? vmem_image : vmem_plain;
+   } else if (is_formatted_buffer(instr)) {
+      return gfx_level >= GFX13 ? vmem_formatted : vmem_plain;
    } else if (instr->isVMEM() || instr->isScratch() || instr->isGlobal()) {
-      return vmem_nosampler;
+      return vmem_plain;
    }
    return 0;
 }

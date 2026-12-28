@@ -51,11 +51,13 @@ get_type(Program* program, aco_ptr<Instruction>& instr)
 
    if (program->gfx_level >= GFX11) {
       if (instr->isMIMG()) {
-         uint8_t vmem_type = get_vmem_type(instr.get(), program->dev.has_point_sample_accel);
+         uint8_t vmem_type =
+            get_vmem_type(instr.get(), program->dev.has_point_sample_accel, program->gfx_level);
          switch (vmem_type) {
          case vmem_bvh: return clause_bvh;
          case vmem_sampler: return clause_mimg_sample;
-         case vmem_nosampler:
+         case vmem_plain:
+         case vmem_image:
             if (instr_info.is_atomic[(unsigned)instr->opcode])
                return clause_mimg_atomic;
             else if (instr->definitions.empty())

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "helpers.h"
+#include "amdgfxregs.h"
 
 using namespace aco;
 
@@ -489,6 +490,302 @@ BEGIN_TEST(insert_waitcnt.vmem)
    finish_waitcnt_test();
 END_TEST
 
+BEGIN_TEST(insert_waitcnt.args_pending_vmem_type)
+   for (amd_gfx_level gfx : {GFX12, GFX13}) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      Definition def_v4(PhysReg(260), v1);
+      Operand op_v0(PhysReg(256), v1);
+      Operand op_v1(PhysReg(257), v1);
+      Operand op_v4(PhysReg(260), v1);
+      Operand desc_s4(PhysReg(0), s4);
+
+      /* The VS prolog leaves formatted vertex fetches pending. On GFX13, the plain buffer load
+       * below must not raise their immediate.
+       */
+      program->args_pending_vmem.push_back(Definition(PhysReg(256), v1));
+
+      //>> v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[1], 0
+      bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v1, Operand::zero(), 0, false);
+
+      //~gfx12! s_wait_loadcnt imm:1
+      //~gfx13! s_wait_loadcnt imm:0
+      //! v1: %0:v[5] = v_mov_b32 %0:v[0]
+      bld.vop1(aco_opcode::v_mov_b32, Definition(PhysReg(261), v1), op_v0);
+
+      //~gfx12! s_wait_loadcnt imm:0
+      //! v1: %0:v[6] = v_mov_b32 %0:v[4]
+      bld.vop1(aco_opcode::v_mov_b32, Definition(PhysReg(262), v1), op_v4);
+
+      finish_waitcnt_test();
+   }
+END_TEST
+
+BEGIN_TEST(insert_waitcnt.vmem_type_loadcnt)
+   for (amd_gfx_level gfx : {GFX12, GFX13}) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      unsigned dfmt = V_008F0C_BUF_DATA_FORMAT_32_32;
+      unsigned nfmt = V_008F0C_BUF_NUM_FORMAT_FLOAT;
+
+      Operand op_v0(PhysReg(256), v1);
+      Operand addr(PhysReg(256), v2);
+      Operand desc_s4(PhysReg(0), s4);
+      Operand desc_s8(PhysReg(8), s8);
+
+      Definition def[16];
+      Operand op[16];
+      for (unsigned i = 0; i < 16; i++) {
+         def[i] = Definition(PhysReg(260 + i), v1);
+         op[i] = Operand(PhysReg(260 + i), v1);
+      }
+
+      /* Each batch issues a load of the type under test, one load of each other type, then a
+       * second load of the type under test. On GFX13, only the second load may raise the
+       * immediate of the first one.
+       */
+      //>> v1: %0:v[4] = image_load %0:s[8-15],  s4: undef,  v1: undef, %0:v[0] 1d
+      //! v1: %0:v[5] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[6] = buffer_load_format_x %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[7] = image_load %0:s[8-15],  s4: undef,  v1: undef, %0:v[0] 1d
+      bld.mimg(aco_opcode::image_load, def[0], desc_s8, Operand(s4), Operand(v1), op_v0, 0x1);
+      bld.mubuf(aco_opcode::buffer_load_dword, def[1], desc_s4, op_v0, Operand::zero(), 0, false);
+      bld.mubuf(aco_opcode::buffer_load_format_x, def[2], desc_s4, op_v0, Operand::zero(), 0,
+                false);
+      bld.mimg(aco_opcode::image_load, def[3], desc_s8, Operand(s4), Operand(v1), op_v0, 0x1);
+
+      //~gfx12! s_wait_loadcnt imm:3
+      //~gfx13! s_wait_loadcnt imm:1
+      //! p_unit_test 0, %0:v[4]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(0), op[0]);
+      //~gfx12! s_wait_loadcnt imm:2
+      //~gfx13! s_wait_loadcnt imm:0
+      //! p_unit_test 1, %0:v[5]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1), op[1]);
+      /* On GFX13, the wait above already waited for everything. */
+      //~gfx12! s_wait_loadcnt imm:0
+      //! p_unit_test 2, %0:v[7]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2), op[3]);
+
+      /* Plain VMEM, with FLAT as the second load. */
+      //! v1: %0:v[8] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[9] = image_load %0:s[8-15],  s4: undef,  v1: undef, %0:v[0] 1d
+      //! v1: %0:v[10] = buffer_load_format_x %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[11] = flat_load_dword %0:v[0-1],  s1: undef
+      bld.mubuf(aco_opcode::buffer_load_dword, def[4], desc_s4, op_v0, Operand::zero(), 0, false);
+      bld.mimg(aco_opcode::image_load, def[5], desc_s8, Operand(s4), Operand(v1), op_v0, 0x1);
+      bld.mubuf(aco_opcode::buffer_load_format_x, def[6], desc_s4, op_v0, Operand::zero(), 0,
+                false);
+      bld.flat(aco_opcode::flat_load_dword, def[7], addr, Operand(s1));
+
+      //~gfx12! s_wait_loadcnt imm:3
+      //~gfx13! s_wait_loadcnt imm:1
+      //! p_unit_test 3, %0:v[8]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(3), op[4]);
+      //~gfx12! s_wait_loadcnt imm:2
+      //~gfx13! s_wait_loadcnt imm:0
+      //! p_unit_test 4, %0:v[9]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(4), op[5]);
+      //~gfx12! s_wait_loadcnt imm:0
+      //! p_unit_test 5, %0:v[11]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(5), op[7]);
+
+      /* Formatted, with MTBUF as the second load. */
+      //! v1: %0:v[12] = buffer_load_format_x %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[13] = image_load %0:s[8-15],  s4: undef,  v1: undef, %0:v[0] 1d
+      //! v1: %0:v[14] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[15] = tbuffer_load_format_x %0:s[0-3], %0:v[0], 0 dfmt:32_32 nfmt:float
+      bld.mubuf(aco_opcode::buffer_load_format_x, def[8], desc_s4, op_v0, Operand::zero(), 0,
+                false);
+      bld.mimg(aco_opcode::image_load, def[9], desc_s8, Operand(s4), Operand(v1), op_v0, 0x1);
+      bld.mubuf(aco_opcode::buffer_load_dword, def[10], desc_s4, op_v0, Operand::zero(), 0, false);
+      bld.mtbuf(aco_opcode::tbuffer_load_format_x, def[11], desc_s4, op_v0, Operand::zero(), dfmt,
+                nfmt, 0, false);
+
+      //~gfx12! s_wait_loadcnt imm:3
+      //~gfx13! s_wait_loadcnt imm:1
+      //! p_unit_test 6, %0:v[12]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(6), op[8]);
+      //~gfx12! s_wait_loadcnt imm:2
+      //~gfx13! s_wait_loadcnt imm:0
+      //! p_unit_test 7, %0:v[13]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(7), op[9]);
+      //~gfx12! s_wait_loadcnt imm:0
+      //! p_unit_test 8, %0:v[15]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(8), op[11]);
+
+      /* Plain VMEM, with FLAT as the load under test. */
+      //! v1: %0:v[16] = flat_load_dword %0:v[0-1],  s1: undef
+      //! v1: %0:v[17] = image_load %0:s[8-15],  s4: undef,  v1: undef, %0:v[0] 1d
+      //! v1: %0:v[18] = buffer_load_format_x %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[19] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      bld.flat(aco_opcode::flat_load_dword, def[12], addr, Operand(s1));
+      bld.mimg(aco_opcode::image_load, def[13], desc_s8, Operand(s4), Operand(v1), op_v0, 0x1);
+      bld.mubuf(aco_opcode::buffer_load_format_x, def[14], desc_s4, op_v0, Operand::zero(), 0,
+                false);
+      bld.mubuf(aco_opcode::buffer_load_dword, def[15], desc_s4, op_v0, Operand::zero(), 0, false);
+
+      //~gfx12! s_wait_loadcnt imm:3
+      //~gfx13! s_wait_loadcnt imm:1
+      //! p_unit_test 9, %0:v[16]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(9), op[12]);
+      //~gfx12! s_wait_loadcnt imm:2
+      //~gfx13! s_wait_loadcnt imm:0
+      //! p_unit_test 10, %0:v[17]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(10), op[13]);
+      //~gfx12! s_wait_loadcnt imm:0
+      //! p_unit_test 11, %0:v[19]
+      bld.pseudo(aco_opcode::p_unit_test, Operand::c32(11), op[15]);
+
+      finish_waitcnt_test();
+   }
+END_TEST
+
+BEGIN_TEST(insert_waitcnt.vmem_type_barrier)
+   for (amd_gfx_level gfx : {GFX12, GFX13}) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      Definition def_v4(PhysReg(260), v1);
+      Definition def_v5(PhysReg(261), v1);
+      Operand op_v0(PhysReg(256), v1);
+      Operand desc_s4(PhysReg(0), s4);
+      Operand desc_s8(PhysReg(8), s8);
+
+      //>> v1: %0:v[4] = image_load %0:s[8-15],  s4: undef,  v1: undef, %0:v[0] 1d storage:image
+      //! v1: %0:v[5] = buffer_load_format_x %0:s[0-3], %0:v[0], 0 storage:buffer
+      Instruction* instr =
+         bld.mimg(aco_opcode::image_load, def_v4, desc_s8, Operand(s4), Operand(v1), op_v0, 0x1)
+            .instr;
+      instr->mimg().sync = memory_sync_info(storage_image);
+      instr = bld.mubuf(aco_opcode::buffer_load_format_x, def_v5, desc_s4, op_v0, Operand::zero(),
+                        0, false)
+                 .instr;
+      instr->mubuf().sync = memory_sync_info(storage_buffer);
+
+      /* On GFX13, the younger formatted load must not raise the immediate of the image storage. */
+      //~gfx12! s_wait_loadcnt imm:1
+      //~gfx13! s_wait_loadcnt imm:0
+      bld.barrier(aco_opcode::p_barrier,
+                  memory_sync_info(storage_image, semantic_acqrel, scope_device), scope_device);
+
+      finish_waitcnt_test();
+   }
+END_TEST
+
+BEGIN_TEST(insert_waitcnt.vmem_type_delayed_barrier)
+   for (amd_gfx_level gfx : {GFX12, GFX13}) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      Definition def_v4(PhysReg(260), v1);
+      Definition def_v5(PhysReg(261), v1);
+      Operand op_v0(PhysReg(256), v1);
+      Operand op_v1(PhysReg(257), v1);
+      Operand desc_s4(PhysReg(0), s4);
+      Operand desc_s8(PhysReg(8), s8);
+
+      //>> v1: %0:v[4] = image_load %0:s[8-15],  s4: undef,  v1: undef, %0:v[0] 1d storage:image
+      //! v1: %0:v[5] = image_load %0:s[8-15],  s4: undef,  v1: undef, %0:v[0] 1d storage:buffer
+      Instruction* instr =
+         bld.mimg(aco_opcode::image_load, def_v4, desc_s8, Operand(s4), Operand(v1), op_v0, 0x1)
+            .instr;
+      instr->mimg().sync = memory_sync_info(storage_image);
+      bld.barrier(aco_opcode::p_barrier,
+                  memory_sync_info(storage_image, semantic_release, scope_device), scope_invocation);
+      instr = bld.mimg(aco_opcode::image_load, def_v5, desc_s8, Operand(s4), Operand(v1), op_v0, 0x1)
+                 .instr;
+      instr->mimg().sync = memory_sync_info(storage_buffer);
+
+      /* The delayed barrier keeps the vmem type, so the younger load of the same type can still
+       * raise its immediate.
+       */
+      //! s_wait_loadcnt imm:1
+      //! buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[1] storage:image semantics:atomic
+      instr =
+         bld.mubuf(aco_opcode::buffer_store_dword, desc_s4, op_v0, Operand::zero(), op_v1, 0, false)
+            .instr;
+      instr->mubuf().sync = memory_sync_info(storage_image, semantic_atomic);
+
+      finish_waitcnt_test();
+   }
+END_TEST
+
+BEGIN_TEST(insert_waitcnt.vmem_store_type_barrier)
+   for (amd_gfx_level gfx : {GFX12, GFX13}) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      Operand op_v0(PhysReg(256), v1);
+      Operand op_v1(PhysReg(257), v1);
+      Operand desc_s4(PhysReg(0), s4);
+      Operand desc_s8(PhysReg(8), s8);
+
+      //>> buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[1] storage:buffer
+      //! buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[1] storage:task_payload
+      //! image_store %0:s[8-15],  s4: undef,  v1: undef, %0:v[1], %0:v[0] dmask:x 1d storage:image
+      Instruction* instr =
+         bld.mubuf(aco_opcode::buffer_store_dword, desc_s4, op_v0, Operand::zero(), op_v1, 0, false)
+            .instr;
+      instr->mubuf().sync = memory_sync_info(storage_buffer);
+      instr =
+         bld.mubuf(aco_opcode::buffer_store_dword, desc_s4, op_v0, Operand::zero(), op_v1, 0, false)
+            .instr;
+      instr->mubuf().sync = memory_sync_info(storage_task_payload);
+      instr =
+         bld.mimg(aco_opcode::image_store, desc_s8, Operand(s4), Operand(v1), op_v1, op_v0, 0x1)
+            .instr;
+      instr->mimg().sync = memory_sync_info(storage_image);
+
+      /* On GFX13, the younger image store must not raise the immediate of the buffer storage, but
+       * the younger plain store still does.
+       */
+      //~gfx12! s_wait_storecnt imm:2
+      //~gfx13! s_wait_storecnt imm:1
+      bld.barrier(aco_opcode::p_barrier,
+                  memory_sync_info(storage_buffer, semantic_acqrel, scope_device), scope_device);
+
+      finish_waitcnt_test();
+   }
+END_TEST
+
+BEGIN_TEST(insert_waitcnt.vmem_store_type_delayed_barrier)
+   for (amd_gfx_level gfx : {GFX12, GFX13}) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      Operand op_v0(PhysReg(256), v1);
+      Operand op_v1(PhysReg(257), v1);
+      Operand desc_s4(PhysReg(0), s4);
+
+      //>> buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[1] storage:buffer
+      //! global_store_dword %0:v[0-1],  s1: undef, %0:v[0] storage:task_payload
+      Instruction* instr =
+         bld.mubuf(aco_opcode::buffer_store_dword, desc_s4, op_v0, Operand::zero(), op_v1, 0, false)
+            .instr;
+      instr->mubuf().sync = memory_sync_info(storage_buffer);
+      bld.barrier(aco_opcode::p_barrier,
+                  memory_sync_info(storage_buffer, semantic_release, scope_device),
+                  scope_invocation);
+      bld.global(aco_opcode::global_store_dword, Operand(PhysReg(256), v2), Operand(s1), op_v0, 0,
+                 memory_sync_info(storage_task_payload));
+
+      /* The delayed barrier keeps the vmem type, so the younger store of the same type can still
+       * raise its immediate.
+       */
+      //! s_wait_storecnt imm:1
+      //! buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[1] storage:buffer semantics:atomic
+      instr =
+         bld.mubuf(aco_opcode::buffer_store_dword, desc_s4, op_v0, Operand::zero(), op_v1, 0, false)
+            .instr;
+      instr->mubuf().sync = memory_sync_info(storage_buffer, semantic_atomic);
+
+      finish_waitcnt_test();
+   }
+END_TEST
+
 BEGIN_TEST(insert_waitcnt.lds_smem)
    for (amd_gfx_level gfx : {GFX11, GFX12, GFX13}) {
       if (!setup_cs(NULL, gfx))
@@ -761,6 +1058,42 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_different_halves)
 
       finish_waitcnt_test();
    }
+END_TEST
+
+BEGIN_TEST(insert_waitcnt.waw.vmem_type_different_halves)
+   if (!setup_cs(NULL, GFX13))
+      return;
+
+   Definition def_v4_lo(PhysReg(260), v2b);
+   Definition def_v4_hi(PhysReg(260).advance(2), v2b);
+   Operand op_v0(PhysReg(256), v1);
+   Operand desc_s4(PhysReg(0), s4);
+
+   /* Loads of different types don't need a wait if they write different halves. */
+   //>> p_unit_test 0
+   //! v2b: %0:v[4][0:16] = buffer_load_short_d16 %0:s[0-3], %0:v[0], 0
+   //! v2b: %0:v[4][16:32] = buffer_load_format_d16_hi_x %0:s[0-3], %0:v[0], 0
+   //! s_wait_loadcnt imm:0
+   //! p_unit_test %0:v[4]
+   bld.pseudo(aco_opcode::p_unit_test, Operand::zero());
+   bld.mubuf(aco_opcode::buffer_load_short_d16, def_v4_lo, desc_s4, op_v0, Operand::zero(), 0,
+             false);
+   bld.mubuf(aco_opcode::buffer_load_format_d16_hi_x, def_v4_hi, desc_s4, op_v0, Operand::zero(), 0,
+             false);
+   bld.pseudo(aco_opcode::p_unit_test, Operand(PhysReg(260), v1));
+
+   //>> p_unit_test 1
+   //! v2b: %0:v[4][0:16] = buffer_load_short_d16 %0:s[0-3], %0:v[0], 0
+   //! s_wait_loadcnt imm:0
+   //! v2b: %0:v[4][0:16] = buffer_load_format_d16_x %0:s[0-3], %0:v[0], 0
+   bld.reset(program->create_and_insert_block());
+   bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
+   bld.mubuf(aco_opcode::buffer_load_short_d16, def_v4_lo, desc_s4, op_v0, Operand::zero(), 0,
+             false);
+   bld.mubuf(aco_opcode::buffer_load_format_d16_x, def_v4_lo, desc_s4, op_v0, Operand::zero(), 0,
+             false);
+
+   finish_waitcnt_test();
 END_TEST
 
 BEGIN_TEST(insert_waitcnt.waw.vmem_different_lanes)

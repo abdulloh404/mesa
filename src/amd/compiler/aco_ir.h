@@ -2095,15 +2095,18 @@ bool should_form_clause(const Instruction* a, const Instruction* b);
 bool instr_is_vmem_fp_atomic(Instruction* instr);
 
 enum vmem_type : uint8_t {
-   vmem_nosampler = 1 << 0,
+   vmem_plain = 1 << 0,
    vmem_sampler = 1 << 1,
    vmem_bvh = 1 << 2,
+   vmem_formatted = 1 << 3, /* GFX13+ */
+   vmem_image = 1 << 4,     /* GFX13+ */
 };
 
-/* VMEM instructions of the same type return in-order. For GFX12+, this determines which counter
- * is used.
+/* VMEM instructions of the same type return in-order and decrement their counter in-order. For
+ * GFX12+, this also determines which counter is used.
  */
-uint8_t get_vmem_type(Instruction* instr, bool has_point_sample_accel);
+uint8_t get_vmem_type(Instruction* instr, bool has_point_sample_accel,
+                      enum amd_gfx_level gfx_level);
 
 /* For all of the counters, the maximum value means no wait.
  * Some of the counters are larger than their bit field,

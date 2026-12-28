@@ -55,10 +55,17 @@ enum wait_event : uint32_t {
    event_sendmsg = 1 << 12,
    event_sendmsg_rtn = 1 << 13,
    event_ldsdir = 1 << 14,
-   event_vmem_sample = 1 << 15, /* GFX12+ */
-   event_vmem_bvh = 1 << 16,    /* GFX12+ */
-   num_events = 17,
+   event_vmem_sample = 1 << 15,      /* GFX12+ */
+   event_vmem_bvh = 1 << 16,         /* GFX12+ */
+   event_vmem_formatted = 1 << 17,   /* GFX13+ */
+   event_vmem_image = 1 << 18,       /* GFX13+ */
+   event_vmem_store_image = 1 << 19, /* GFX13+ */
+   num_events = 20,
 };
+
+/* All events of counter_vm and counter_vs. */
+static constexpr uint32_t vmem_load_events = event_vmem | event_vmem_formatted | event_vmem_image;
+static constexpr uint32_t vmem_store_events = event_vmem_store | event_vmem_store_image;
 
 enum counter_type : uint8_t {
    counter_exp = 1 << wait_type_exp,
@@ -77,8 +84,8 @@ struct wait_entry {
    uint32_t logical_events; /* use wait_event notion */
    uint8_t counters;        /* use counter_type notion */
    bool wait_on_read : 1;
-   uint8_t vmem_types : 4; /* use vmem_type notion. for counter_vm. */
-   uint8_t vm_mask : 2;    /* which halves of the VGPR event_vmem uses */
+   uint8_t vmem_types : 5; /* use vmem_type notion. for counter_vm. */
+   uint8_t vm_mask : 2;    /* which halves of the VGPR vmem_load_events use */
 
    wait_entry(wait_event event_, wait_imm imm_, uint8_t counters_, bool wait_on_read_)
        : imm(imm_), events(event_), logical_events(event_), counters(counters_),
@@ -109,7 +116,7 @@ struct wait_entry {
       logical_events &= events;
       if (type == wait_type_vm)
          vmem_types = 0;
-      if (type_events & event_vmem)
+      if (type_events & vmem_load_events)
          vm_mask = 0;
    }
 
@@ -147,8 +154,8 @@ struct target_info {
                               event_vmem_gpr_lock | event_ldsdir;
       events[wait_type_lgkm] =
          event_smem | event_lds | event_gds | event_sendmsg | event_sendmsg_rtn;
-      events[wait_type_vm] = event_vmem;
-      events[wait_type_vs] = event_vmem_store;
+      events[wait_type_vm] = vmem_load_events;
+      events[wait_type_vs] = vmem_store_events;
       if (gfx_level >= GFX12) {
          events[wait_type_sample] = event_vmem_sample;
          events[wait_type_bvh] = event_vmem_bvh;
@@ -311,9 +318,13 @@ wait_event
 get_vmem_event(wait_ctx& ctx, Instruction* instr, uint8_t type)
 {
    if (instr->definitions.empty() && ctx.gfx_level >= GFX10)
-      return event_vmem_store;
+      return type == vmem_image ? event_vmem_store_image : event_vmem_store;
+   if (type == vmem_formatted)
+      return event_vmem_formatted;
+   if (type == vmem_image)
+      return event_vmem_image;
    wait_event ev = event_vmem;
-   if (ctx.gfx_level >= GFX12 && type != vmem_nosampler)
+   if (ctx.gfx_level >= GFX12 && (type & (vmem_sampler | vmem_bvh)))
       ev = type == vmem_bvh ? event_vmem_bvh : event_vmem_sample;
    return ev;
 }
@@ -368,7 +379,7 @@ get_imm(wait_ctx& ctx, bool linear_rc, wait_entry& entry)
        */
       if (ctx.gfx_level >= GFX11) {
          uint32_t ds_vmem_events =
-            event_lds | event_gds | event_vmem | event_vmem_sample | event_vmem_bvh;
+            event_lds | event_gds | vmem_load_events | event_vmem_sample | event_vmem_bvh;
          events |= ds_vmem_events;
       }
 
@@ -421,7 +432,8 @@ check_instr(wait_ctx& ctx, wait_imm& wait, Instruction* instr)
           * We can do this for GFX12 and different types for GFX11 if we know that the two
           * VMEM loads do not write the same register half or the same lanes.
           */
-         uint8_t vmem_type = get_vmem_type(instr, ctx.program->dev.has_point_sample_accel);
+         uint8_t vmem_type =
+            get_vmem_type(instr, ctx.program->dev.has_point_sample_accel, ctx.gfx_level);
          if (vmem_type) {
             wait_event event = get_vmem_event(ctx, instr, vmem_type);
             wait_type type = (wait_type)(ffs(ctx.info->get_counters_for_event(event)) - 1);
@@ -432,7 +444,7 @@ check_instr(wait_ctx& ctx, wait_imm& wait, Instruction* instr)
                                                          util_bitcount(vmem_type) == 1);
 
             bool different_halves = false;
-            if (event == event_vmem && event_matches) {
+            if (event & vmem_load_events) {
                uint32_t mask = (get_vmem_mask(ctx, instr) >> (j * 2)) & 0x3;
                different_halves = !(mask & it->second.vm_mask);
             }
@@ -507,9 +519,9 @@ finish_barrier_internal(wait_ctx& ctx, wait_imm& imm, depctr_wait& depctr, Instr
 
       /* In non-WGP, the L1 (L0 on GFX10+) cache keeps all memory operations in-order for the same
        * workgroup */
-      bool has_vmem_events = events & (event_vmem | event_vmem_store);
+      bool has_vmem_events = events & (vmem_load_events | vmem_store_events);
       if (has_vmem_events && (is_vmem || is_barrier) && !ctx.program->wgp_mode) {
-         events &= ~(event_vmem | event_vmem_store);
+         events &= ~(vmem_load_events | vmem_store_events);
          vm_vsrc |= is_barrier && ctx.gfx_level >= GFX10;
       }
 
@@ -558,7 +570,7 @@ update_barrier_info_for_wait(wait_ctx& ctx, unsigned idx, wait_imm imm, depctr_w
                              uint8_t* vm_wait, uint8_t* vm_nowait)
 {
    static const uint32_t vm_vsrc_events =
-      event_lds | event_vmem | event_vmem_sample | event_vmem_bvh | event_vmem_store;
+      event_lds | vmem_load_events | event_vmem_sample | event_vmem_bvh | vmem_store_events;
 
    barrier_info& info = ctx.bar[idx];
    for (unsigned i = 0; i < wait_type_num; i++) {
@@ -705,7 +717,7 @@ update_barrier_info_for_event(wait_ctx& ctx, uint8_t counters, wait_event event,
          bar_ev |= event;
          u_foreach_bit (j, counters)
             bar[j] = 0;
-         if (event & (event_lds | event_vmem | event_vmem_store))
+         if (event & (event_lds | vmem_load_events | vmem_store_events))
             info.vm_vsrc[i] = true;
          info.vmem_types[i] |= vmem_types;
       } else if (!(bar_ev & ctx.info->unordered_events) && !(ctx.info->unordered_events & event)) {
@@ -842,7 +854,7 @@ gen(Instruction* instr, wait_ctx& ctx)
    }
    case Format::FLAT: {
       FLAT_instruction& flat = instr->flat();
-      wait_event vmem_ev = get_vmem_event(ctx, instr, vmem_nosampler);
+      wait_event vmem_ev = get_vmem_event(ctx, instr, vmem_plain);
       update_counters(ctx, vmem_ev, instr, flat.sync);
       update_counters(ctx, event_lds, instr, flat.sync);
 
@@ -892,9 +904,9 @@ gen(Instruction* instr, wait_ctx& ctx)
    case Format::MIMG:
    case Format::GLOBAL:
    case Format::SCRATCH: {
-      uint8_t type = get_vmem_type(instr, ctx.program->dev.has_point_sample_accel);
+      uint8_t type = get_vmem_type(instr, ctx.program->dev.has_point_sample_accel, ctx.gfx_level);
       wait_event ev = get_vmem_event(ctx, instr, type);
-      uint32_t mask = ev == event_vmem ? get_vmem_mask(ctx, instr) : 0;
+      uint32_t mask = (ev & vmem_load_events) ? get_vmem_mask(ctx, instr) : 0;
 
       update_counters(ctx, ev, instr, get_sync_info(instr), type);
 
@@ -1115,9 +1127,12 @@ insert_waitcnt(Program* program)
                       memory_sync_info(storage_shared), 0);
    }
 
+   /* Loads left pending by the VS prolog are vertex fetches, which are formatted loads. */
+   uint8_t args_vmem_type = program->gfx_level >= GFX13 ? vmem_formatted : vmem_plain;
+   wait_event args_vmem_event = program->gfx_level >= GFX13 ? event_vmem_formatted : event_vmem;
    for (Definition def : program->args_pending_vmem) {
-      update_counters(in_ctx[0], event_vmem, NULL, memory_sync_info(), vmem_nosampler);
-      insert_wait_entry(in_ctx[0], def, event_vmem, vmem_nosampler, 0xffffffff);
+      update_counters(in_ctx[0], args_vmem_event, NULL, memory_sync_info(), args_vmem_type);
+      insert_wait_entry(in_ctx[0], def, args_vmem_event, args_vmem_type, 0xffffffff);
    }
 
    program->config->mem_ordered = false;
