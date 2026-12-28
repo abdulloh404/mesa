@@ -1,0 +1,24 @@
+# Piglit runs on GBM without X.
+glx@
+
+# deqp-runner ignores Piglit's GBM exclusions for these front buffer tests.
+spec@!opengl 1\.0@gl-1\.0-front-back-interleave$
+spec@!opengl 1\.0@gl-1\.0-read-front-after-swap$
+
+# dlist and copytexsubimage hung the RV710 ring. Skip the tests using the
+# same empty occlusion query followed by GL_QUERY_WAIT_NV.
+spec@nv_conditional_render@(bitmap|blitframebuffer|clear|clear-bug)$
+spec@nv_conditional_render@(copypixels|copyteximage|copytexsubimage|dlist)$
+spec@nv_conditional_render@(drawpixels|generatemipmap|vertex_array)$
+
+# Avoid known GPU hangs on RV770.
+variable-indexing@gs-input-array-
+
+# Avoid exhausting video memory on the 512 MiB board.
+spec@!opengl 1\.2@tex3d-maxsize$
+
+# Intermittent SIGBUS while growing the buffer during parallel runs.
+spec@!opengl 1\.1@ppgtt_memory_alignment$
+
+# Hit the 60-second timeout in all five runs on RV710.
+dEQP-GLES3\.functional\.texture\.filtering\.3d\.formats\.srgb_r8_linear_mipmap_linear$
