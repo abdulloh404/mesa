@@ -39,18 +39,30 @@
 
 
 struct draw_fragment_shader *
+draw_create_fragment_shader_from_tgsi(struct draw_context *draw,
+                                      const struct tgsi_token *tokens)
+{
+   struct draw_fragment_shader *dfs;
+
+   dfs = CALLOC_STRUCT(draw_fragment_shader);
+   if (dfs)
+      tgsi_scan_shader(tokens, &dfs->info);
+
+   return dfs;
+}
+
+struct draw_fragment_shader *
 draw_create_fragment_shader(struct draw_context *draw,
                             const struct pipe_shader_state *shader)
 {
    struct draw_fragment_shader *dfs;
 
+   if (shader->type == PIPE_SHADER_IR_TGSI)
+      return draw_create_fragment_shader_from_tgsi(draw, shader->tokens);
+
    dfs = CALLOC_STRUCT(draw_fragment_shader);
-   if (dfs) {
-      if (shader->type == PIPE_SHADER_IR_TGSI)
-         tgsi_scan_shader(shader->tokens, &dfs->info);
-      else
-         nir_tgsi_scan_shader(shader->ir.nir, &dfs->info, true);
-   }
+   if (dfs)
+      nir_tgsi_scan_shader(shader->ir.nir, &dfs->info, true);
 
    return dfs;
 }

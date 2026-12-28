@@ -134,6 +134,33 @@ struct draw_gs_run_state {
 #endif
 };
 
+/********************************************************************************
+ * Internal functions:
+ */
+
+struct draw_geometry_shader *
+draw_create_gs_exec(struct draw_context *draw,
+                    const struct pipe_shader_state *templ);
+
+#if DRAW_LLVM_AVAILABLE
+struct draw_geometry_shader *
+draw_create_gs_llvm(struct draw_context *draw,
+                    const struct pipe_shader_state *state);
+#endif
+
+static inline int
+draw_gs_get_input_index(int semantic, int index,
+                        const struct tgsi_shader_info *input_info)
+{
+   const uint8_t *input_semantic_names = input_info->output_semantic_name;
+   const uint8_t *input_semantic_indices = input_info->output_semantic_index;
+   for (int i = 0; i < PIPE_MAX_SHADER_OUTPUTS; i++) {
+      if (input_semantic_names[i] == semantic &&
+          input_semantic_indices[i] == index)
+         return i;
+   }
+   return -1;
+}
 
 void
 draw_geometry_shader_new_instance(struct draw_context *draw);

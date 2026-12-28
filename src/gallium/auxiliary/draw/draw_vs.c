@@ -58,7 +58,10 @@ draw_create_vertex_shader(struct draw_context *draw,
    struct draw_vertex_shader *vs = NULL;
 
    if (draw->dump_vs) {
-      tgsi_dump(shader->tokens, 0);
+      if (shader->type == PIPE_SHADER_IR_TGSI)
+         tgsi_dump(shader->tokens, 0);
+      else
+         nir_print_shader(shader->ir.nir, stdout);
    }
 
 #if DRAW_LLVM_AVAILABLE

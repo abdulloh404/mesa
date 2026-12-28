@@ -179,19 +179,19 @@ update_swtnl_draw(struct svga_context *svga, uint64_t dirty)
       struct svga_fragment_shader *fs = svga->curr.fs;
       /* create the draw shader if it is not already created */
       if (fs->draw_shader == NULL) {
-         struct pipe_shader_state templ = {0};
-
          /* Draw only scans the fragment shader, so it can borrow
           * fs->base.nir.
           */
          if (draw_takes_nir(&fs->base)) {
+            struct pipe_shader_state templ = {0};
             templ.type = PIPE_SHADER_IR_NIR;
             templ.ir.nir = fs->base.nir;
+            fs->draw_shader = draw_create_fragment_shader(svga->swtnl.draw, &templ);
          } else {
-            templ.type = PIPE_SHADER_IR_TGSI;
-            templ.tokens = fs->base.tokens;
+            fs->draw_shader =
+               draw_create_fragment_shader_from_tgsi(svga->swtnl.draw,
+                                                     fs->base.tokens);
          }
-         fs->draw_shader = draw_create_fragment_shader(svga->swtnl.draw, &templ);
       }
       assert(fs->draw_shader);
       draw_bind_fragment_shader(svga->swtnl.draw, fs->draw_shader);
