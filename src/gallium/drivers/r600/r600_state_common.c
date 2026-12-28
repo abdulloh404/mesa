@@ -25,6 +25,7 @@
 #include "nir_builder.h"
 #include "nir/tgsi_to_nir.h"
 #include "sfn/sfn_nir.h"
+#include "r600_nir_aaline.h"
 
 static void r600_tgsi_to_nir(struct pipe_context *ctx,
                              struct r600_pipe_shader_selector *sel,
@@ -268,6 +269,8 @@ static void r600_cache_nir_selector_info(struct r600_pipe_shader_selector *sel)
 	sel->nir_info.tes_vertex_order_cw = !sel->nir->info.tess.ccw;
 	sel->nir_info.tes_point_mode = sel->nir->info.tess.point_mode;
 	sel->nir_info.tcs_vertices_out = sel->nir->info.tess.tcs_vertices_out;
+	sel->nir_info.outputs_written = sel->nir->info.outputs_written;
+	sel->nir_info.inputs_read = sel->nir->info.inputs_read;
 	r600_cache_lds_info(sel);
 }
 
@@ -606,14 +609,9 @@ static void r600_bind_dsa_state(struct pipe_context *ctx, void *state)
 	}
 }
 
-static void r600_bind_rs_state(struct pipe_context *ctx, void *state)
+static void r600_do_bind_rs_state(struct r600_context *rctx,
+				  struct r600_rasterizer_state *rs)
 {
-	struct r600_rasterizer_state *rs = (struct r600_rasterizer_state *)state;
-	struct r600_context *rctx = (struct r600_context *)ctx;
-
-	if (!state)
-		return;
-
 	rctx->rasterizer = rs;
 
 	r600_set_cso_state_with_cb(rctx, &rctx->rasterizer_state, rs, &rs->buffer);
@@ -654,10 +652,23 @@ static void r600_bind_rs_state(struct pipe_context *ctx, void *state)
 	rctx->last_primitive_type = -1;
 }
 
+static void r600_bind_rs_state(struct pipe_context *ctx, void *state)
+{
+	struct r600_context *rctx = (struct r600_context *)ctx;
+
+	if (!state)
+		return;
+
+	r600_aaline_disable(rctx);
+	r600_do_bind_rs_state(rctx, (struct r600_rasterizer_state *)state);
+}
+
 static void r600_delete_rs_state(struct pipe_context *ctx, void *state)
 {
 	struct r600_rasterizer_state *rs = (struct r600_rasterizer_state *)state;
 
+	if (rs->aaline)
+		r600_delete_rs_state(ctx, rs->aaline);
 	r600_release_command_buffer(&rs->buffer);
 	FREE(rs);
 }
@@ -1094,6 +1105,17 @@ static inline void r600_shader_selector_key(struct pipe_context *ctx,
 			r600_check_image_buffer_dirty(rctx, true, sel->type, key->ps.dynamic_ssbo_offset);
 		}
                 key->ps.apply_sample_id_mask = (rctx->ps_iter_samples > 1) || !rctx->rasterizer->multisample_enable;
+		/* Smooth lines drawn by the internal GS. */
+		if (rctx->aaline_user_rs) {
+			const struct r600_rasterizer_state *rs = rctx->aaline_user_rs;
+
+			key->ps.line_smooth = 1;
+			key->ps.line_stipple = rs->line_stipple_enable;
+			if (rs->line_stipple_enable) {
+				key->ps.line_stipple_pattern = rs->line_stipple_pattern;
+				key->ps.line_stipple_factor = rs->line_stipple_factor;
+			}
+		}
 		/* Dual-source blending only makes sense with nr_cbufs == 1. */
 		if (rctx->framebuffer.state.nr_cbufs == 1 && rctx->dual_src_blend) {
 			key->ps.nr_cbufs = 2;
@@ -1360,12 +1382,118 @@ static void r600_update_last_vertex_stage_viewport_state(struct r600_context *rc
 						       sel->nir_info.writes_viewport_index);
 }
 
+static void r600_set_aaline_gs(struct r600_context *rctx,
+			       struct r600_pipe_shader_selector *gs)
+{
+	struct r600_shader_driver_constants_info *info =
+		&rctx->driver_consts[MESA_SHADER_GEOMETRY];
+
+	rctx->gs_shader = gs;
+	r600_update_last_vertex_stage_viewport_state(rctx);
+
+	/* Switch the GS driver constants between the internal GS's and
+	 * the user GS's. */
+	info->vs_ucp_dirty = true;
+	if (info->alloc_size)
+		info->texture_const_dirty = true;
+}
+
+/* Stop drawing smooth lines with the internal GS, and rebind the state
+ * tracker's rasterizer state. */
+void r600_aaline_disable(struct r600_context *rctx)
+{
+	struct r600_rasterizer_state *rs = rctx->aaline_user_rs;
+
+	if (!rs)
+		return;
+
+	rctx->aaline_user_rs = NULL;
+	r600_set_aaline_gs(rctx, NULL);
+	r600_do_bind_rs_state(rctx, rs);
+}
+
+static struct r600_pipe_shader_selector *
+r600_create_aaline_gs_state(struct r600_context *rctx,
+			    struct r600_pipe_shader_selector *vs)
+{
+	struct pipe_screen *screen = rctx->b.b.screen;
+	struct pipe_shader_state state = {0};
+	nir_shader *nir =
+		r600_create_aaline_gs(screen->nir_options[MESA_SHADER_GEOMETRY],
+				      vs->nir_info.outputs_written);
+
+	screen->finalize_nir(screen, nir, true);
+	state.type = PIPE_SHADER_IR_NIR;
+	state.ir.nir = nir;
+	return r600_create_shader_state(&rctx->b.b, &state, MESA_SHADER_GEOMETRY);
+}
+
+/* Draw smooth lines as triangles with an internal GS, and have the fragment
+ * shader compute the coverage, if nothing else needs the GS stage or the
+ * varyings it uses.  The GS would make PRIMITIVES_GENERATED count triangles
+ * and gl_PrimitiveID 0, and it gets only six user clip planes. */
+static void r600_update_aaline_state(struct r600_context *rctx,
+				     const struct pipe_draw_info *info)
+{
+	struct r600_rasterizer_state *rs =
+		rctx->aaline_user_rs ? rctx->aaline_user_rs : rctx->rasterizer;
+	struct r600_pipe_shader_selector *vs = rctx->vs_shader;
+	struct r600_pipe_shader_selector *ps = rctx->ps_shader;
+	const uint64_t aaline_slots = BITFIELD64_BIT(R600_AALINE_COORD_SLOT) |
+				      BITFIELD64_BIT(R600_AALINE_STIPPLE_SLOT);
+	bool lines = info->mode == MESA_PRIM_LINES ||
+		     info->mode == MESA_PRIM_LINE_STRIP ||
+		     info->mode == MESA_PRIM_LINE_LOOP;
+	bool enable =
+		rs && rs->aaline && !rs->rasterizer_discard && lines &&
+		/* The stipple counter restarts at each segment. */
+		(!rs->line_stipple_enable || info->mode == MESA_PRIM_LINES) &&
+		(rctx->aaline_user_rs || !rctx->gs_shader) &&
+		!rctx->tes_shader && !rctx->b.streamout.num_targets &&
+		!rctx->b.streamout.prims_gen_query_enabled &&
+		!(rs->clip_plane_enable & ~0x3fu) &&
+		vs && !vs->nir_info.vs_window_space &&
+		util_bitcount64(vs->nir_info.outputs_written) <= 30 &&
+		r600_aaline_gs_supports_outputs(vs->nir_info.outputs_written) &&
+		ps && !(ps->nir_info.inputs_read &
+			(aaline_slots | VARYING_BIT_PRIMITIVE_ID));
+
+	if (enable && !vs->aaline_gs) {
+		vs->aaline_gs = r600_create_aaline_gs_state(rctx, vs);
+		enable = vs->aaline_gs != NULL;
+	}
+
+	if (!enable) {
+		r600_aaline_disable(rctx);
+		return;
+	}
+
+	if (!rctx->aaline_user_rs) {
+		rctx->aaline_user_rs = rs;
+		r600_do_bind_rs_state(rctx, rs->aaline);
+		r600_set_aaline_gs(rctx, vs->aaline_gs);
+	}
+
+	float *c = &rctx->aaline_consts[R600_UCP_SIZE / 4];
+	const float *scale = rctx->b.viewports.states[0].scale;
+	if (c[0] != scale[0] || c[1] != scale[1] || c[2] != rs->line_width) {
+		c[0] = scale[0];
+		c[1] = scale[1];
+		c[2] = rs->line_width;
+		c[3] = 0;
+		rctx->driver_consts[MESA_SHADER_GEOMETRY].vs_ucp_dirty = true;
+	}
+}
+
 static void r600_bind_vs_state(struct pipe_context *ctx, void *state)
 {
 	struct r600_context *rctx = (struct r600_context *)ctx;
 
 	if (!state || rctx->vs_shader == state)
 		return;
+
+	/* The internal GS depends on the VS outputs. */
+	r600_aaline_disable(rctx);
 
 	rctx->vs_shader = (struct r600_pipe_shader_selector *)state;
 	r600_update_last_vertex_stage_viewport_state(rctx);
@@ -1378,6 +1506,7 @@ static void r600_bind_gs_state(struct pipe_context *ctx, void *state)
 {
 	struct r600_context *rctx = (struct r600_context *)ctx;
 
+	r600_aaline_disable(rctx);
 	if (state == rctx->gs_shader)
 		return;
 
@@ -1455,9 +1584,12 @@ static void r600_delete_vs_state(struct pipe_context *ctx, void *state)
 	struct r600_pipe_shader_selector *sel = (struct r600_pipe_shader_selector *)state;
 
 	if (rctx->vs_shader == sel) {
+		r600_aaline_disable(rctx);
 		rctx->vs_shader = NULL;
 	}
 
+	if (sel->aaline_gs)
+		r600_delete_shader_selector(ctx, sel->aaline_gs);
 	r600_delete_shader_selector(ctx, sel);
 }
 
@@ -1597,6 +1729,22 @@ void r600_update_driver_const_buffers(struct r600_context *rctx, bool compute_on
 
 	for (sh = start; sh < end; sh++) {
 		struct r600_shader_driver_constants_info *info = &rctx->driver_consts[sh];
+
+		if (sh == MESA_SHADER_GEOMETRY && rctx->aaline_user_rs) {
+			if (!info->vs_ucp_dirty && !info->texture_const_dirty)
+				continue;
+			/* The internal GS for smooth lines. */
+			memcpy(rctx->aaline_consts, rctx->clip_state.state.ucp, R600_UCP_SIZE);
+			info->vs_ucp_dirty = false;
+			info->texture_const_dirty = false;
+			cb.buffer = NULL;
+			cb.user_buffer = rctx->aaline_consts;
+			cb.buffer_offset = 0;
+			cb.buffer_size = sizeof(rctx->aaline_consts);
+			rctx->b.b.set_constant_buffer(&rctx->b.b, sh, R600_BUFFER_INFO_CONST_BUFFER, &cb);
+			continue;
+		}
+
 		if (!info->vs_ucp_dirty &&
 		    !info->texture_const_dirty &&
 		    !info->ps_sample_pos_dirty &&
@@ -2215,9 +2363,6 @@ static bool r600_update_derived_state(struct r600_context *rctx)
 	bool blend_disable;
 	bool need_buf_const;
 	struct r600_pipe_shader *clip_so_current = NULL;
-
-	if (!rctx->blitter->running)
-		r600_update_compressed_resource_state(rctx, false);
 
 	SELECT_SHADER_OR_FAIL(ps);
 
@@ -2920,6 +3065,14 @@ static void r600_draw_vbo(struct pipe_context *ctx, const struct pipe_draw_info 
 		r600_mark_atom_dirty(rctx, &rctx->cb_state.atom);
 		rctx->cb_state.do_update_surf_dirtiness = true;
 	}
+
+	/* This can blit, which binds other states, so do it before the
+	 * states that the draw depends on are chosen. */
+	if (!rctx->blitter->running)
+		r600_update_compressed_resource_state(rctx, false);
+
+	if (rctx->b.gfx_level < EVERGREEN)
+		r600_update_aaline_state(rctx, info);
 
 	if (rctx->gs_shader) {
 		/* Determine whether the GS triangle strip adjacency fix should

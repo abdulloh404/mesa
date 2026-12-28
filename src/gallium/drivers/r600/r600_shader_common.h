@@ -143,6 +143,10 @@ union r600_shader_key {
 		unsigned	alpha_to_one_and_coverage:1;
 		unsigned        apply_sample_id_mask:1;
 		unsigned        dual_source_blend:1;
+		unsigned        line_smooth:1;
+		unsigned        line_stipple:1;
+		unsigned        line_stipple_pattern:16;
+		unsigned        line_stipple_factor:8; /* factor - 1 */
 	} ps;
 	struct {
 		unsigned	nr_cbufs:4;

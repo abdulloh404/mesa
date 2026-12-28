@@ -49,6 +49,8 @@ files_r600 = files(
   'r600_perfcounter.c',
   'r600_pipe_common.c',
   'r600_pipe_common.h',
+  'r600_nir_aaline.c',
+  'r600_nir_aaline.h',
   'r600_query.c',
   'r600_query.h',
   'r600_streamout.c',

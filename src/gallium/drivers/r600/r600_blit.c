@@ -48,6 +48,9 @@ static void r600_blitter_begin(struct pipe_context *ctx, enum r600_blitter_op op
 		rctx->cmd_buf_is_compute = false;
 	}
 
+	/* Save the state tracker's GS and rasterizer state. */
+	r600_aaline_disable(rctx);
+
 	util_blitter_save_vertex_buffers(rctx->blitter, rctx->vertex_buffer_state.vb,
                                          util_last_bit(rctx->vertex_buffer_state.enabled_mask));
 	util_blitter_save_vertex_elements(rctx->blitter, rctx->vertex_fetch_shader.cso);
