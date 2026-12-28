@@ -5,6 +5,36 @@
 #include "util/format/u_format.h"
 #include "util/u_endian.h"
 
+/* Texture fetch, vertex fetch and the color buffer byte-swap bitmask
+ * formats to the host word, so the GPU sees their little-endian layout.
+ *
+ * Depth and stencil formats keep the host's description, which
+ * r600_translate_colorformat() and r600_translate_colorswap() expect.
+ */
+static inline const struct util_format_description *
+r600_format_description_le(enum pipe_format format,
+			   struct util_format_description *tmp)
+{
+	const struct util_format_description *desc = util_format_description(format);
+
+	if (desc->colorspace == UTIL_FORMAT_COLORSPACE_ZS)
+		return desc;
+	return util_format_description_le(format, tmp);
+}
+
+/* The index of the first non-void channel of desc, which may be the
+ * little-endian description, or -1.
+ */
+static inline int
+r600_first_non_void_channel(const struct util_format_description *desc)
+{
+	for (unsigned i = 0; i < 4; i++) {
+		if (desc->channel[i].type != UTIL_FORMAT_TYPE_VOID)
+			return i;
+	}
+	return -1;
+}
+
 /* list of formats from R700 ISA document - apply across GPUs in different registers */
 #define     FMT_INVALID                     0x00000000
 #define     FMT_8                           0x00000001

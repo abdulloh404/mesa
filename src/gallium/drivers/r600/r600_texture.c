@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "r600_formats.h"
 #include "r600_pipe_common.h"
 #include "r600_cs.h"
 #include "r600_query.h"
@@ -1589,7 +1590,9 @@ void r600_destroy_surface_custom(struct pipe_surface *surface)
 
 unsigned r600_translate_colorswap(enum pipe_format format, bool do_endian_swap)
 {
-	const struct util_format_description *desc = util_format_description(format);
+	struct util_format_description le_desc;
+	const struct util_format_description *desc =
+		r600_format_description_le(format, &le_desc);
 
 #define HAS_SWIZZLE(chan,swz) (desc->swizzle[chan] == PIPE_SWIZZLE_##swz)
 
@@ -1614,8 +1617,10 @@ unsigned r600_translate_colorswap(enum pipe_format format, bool do_endian_swap)
 		else if ((HAS_SWIZZLE(0,Y) && HAS_SWIZZLE(1,X)) ||
 			 (HAS_SWIZZLE(0,Y) && HAS_SWIZZLE(1,NONE)) ||
 		         (HAS_SWIZZLE(0,NONE) && HAS_SWIZZLE(1,X)))
-			/* YX__ */
-			return (do_endian_swap ? V_0280A0_SWAP_STD : V_0280A0_SWAP_STD_REV);
+			/* YX__. Depth formats keep the host's description, which
+			 * lists their channels in reverse on big-endian. */
+			return do_endian_swap && desc->colorspace == UTIL_FORMAT_COLORSPACE_ZS ?
+				V_0280A0_SWAP_STD : V_0280A0_SWAP_STD_REV;
 		else if (HAS_SWIZZLE(0,X) && HAS_SWIZZLE(3,Y))
 			return V_0280A0_SWAP_ALT; /* X__Y */
 		else if (HAS_SWIZZLE(0,Y) && HAS_SWIZZLE(3,X))
@@ -1623,7 +1628,7 @@ unsigned r600_translate_colorswap(enum pipe_format format, bool do_endian_swap)
 		break;
 	case 3:
 		if (HAS_SWIZZLE(0,X))
-			return (do_endian_swap ? V_0280A0_SWAP_STD_REV : V_0280A0_SWAP_STD);
+			return V_0280A0_SWAP_STD; /* XYZ */
 		else if (HAS_SWIZZLE(0,Z))
 			return V_0280A0_SWAP_STD_REV; /* ZYX */
 		break;
@@ -1636,11 +1641,7 @@ unsigned r600_translate_colorswap(enum pipe_format format, bool do_endian_swap)
 		} else if (HAS_SWIZZLE(1,Y) && HAS_SWIZZLE(2,X)) {
 			return V_0280A0_SWAP_ALT; /* ZYXW */
 		} else if (HAS_SWIZZLE(1,Z) && HAS_SWIZZLE(2,W)) {
-			/* YZWX */
-			if (desc->is_array)
-				return V_0280A0_SWAP_ALT_REV;
-			else
-				return (do_endian_swap ? V_0280A0_SWAP_ALT : V_0280A0_SWAP_ALT_REV);
+			return V_0280A0_SWAP_ALT_REV; /* YZWX */
 		}
 		break;
 	}

@@ -28,6 +28,7 @@
 #include "sfn_shader_vs.h"
 
 #include "pipe/p_shader_tokens.h"
+#include "util/u_endian.h"
 #include "util/u_math.h"
 
 #include <numeric>
@@ -1625,12 +1626,21 @@ Shader::load_ubo(nir_intrinsic_instr *instr)
    auto buf_offset = nir_src_as_const_value(instr->src[1]);
    auto base_id = nir_intrinsic_base(instr);
 
-   if (!buf_offset) {
+   /* The constant cache has no endian swap. On big-endian hosts the driver
+    * swaps the constants it uploads from user memory (slot 0 and the driver's
+    * own buffers), but a UBO backed by a buffer object holds CPU-native data,
+    * so read it with a vertex fetch that swaps it. */
+   bool be_ubo = UTIL_ARCH_BIG_ENDIAN &&
+                 (!bufid || (bufid->u32 > 0 && bufid->u32 < R600_MAX_USER_CONST_BUFFERS));
+
+   if (!buf_offset || be_ubo) {
       /* TODO: if bufid is constant then this can also be solved by using the
        * CF index on the ALU block, and this would probably make sense when
        * there are more then one loads with the same buffer ID. */
 
-      auto addr = value_factory().src(instr->src[1], 0)->as_register();
+      auto addr = buf_offset ?
+                     emit_load_to_register(value_factory().literal(buf_offset->u32)) :
+                     value_factory().src(instr->src[1], 0)->as_register();
       RegisterVec4::Swizzle dest_swz{7, 7, 7, 7};
       auto dest = value_factory().dest_vec4(instr->def, pin_group);
 
@@ -1647,6 +1657,8 @@ Shader::load_ubo(nir_intrinsic_instr *instr)
          ir = new LoadFromBuffer(
             dest, dest_swz, addr, 0, base_id, buffer_id, fmt_32_32_32_32_float);
       }
+      if (be_ubo)
+         ir->set_endian_swap(vtx_es_8in32);
       emit_instruction(ir);
       return true;
    }

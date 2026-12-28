@@ -7,6 +7,7 @@
 #include "sfn_shader_vs.h"
 
 #include "../r600_asm.h"
+#include "util/u_endian.h"
 
 #include "sfn_debug.h"
 #include "sfn_instr_alugroup.h"
@@ -286,6 +287,33 @@ VertexExportForFs::emit_varying_param(const store_loc& store_info,
    return true;
 }
 
+/* The GPU writes stream output little-endian, but on a big-endian host the
+ * buffers hold CPU-native data: vertex fetches swap 32-bit elements back.
+ * So swap each dword before it is written. */
+static void
+emit_bswap32(Shader *parent, PRegister dst, PVirtualValue src)
+{
+   auto& vf = parent->value_factory();
+   auto a = vf.temp_register();
+   auto b = vf.temp_register();
+   auto c = vf.temp_register();
+   auto d = vf.temp_register();
+   auto ab = vf.temp_register();
+   auto c2 = vf.temp_register();
+   auto d2 = vf.temp_register();
+   auto cd = vf.temp_register();
+
+   parent->emit_instruction(new AluInstr(op2_lshl_int, a, src, vf.literal(24), AluInstr::write));
+   parent->emit_instruction(new AluInstr(op2_lshr_int, b, src, vf.literal(24), AluInstr::write));
+   parent->emit_instruction(new AluInstr(op2_and_int, c, src, vf.literal(0xff00), AluInstr::write));
+   parent->emit_instruction(new AluInstr(op2_lshr_int, d, src, vf.literal(8), AluInstr::write));
+   parent->emit_instruction(new AluInstr(op2_or_int, ab, a, b, AluInstr::write));
+   parent->emit_instruction(new AluInstr(op2_lshl_int, c2, c, vf.literal(8), AluInstr::write));
+   parent->emit_instruction(new AluInstr(op2_and_int, d2, d, vf.literal(0xff00), AluInstr::write));
+   parent->emit_instruction(new AluInstr(op2_or_int, cd, c2, d2, AluInstr::write));
+   parent->emit_instruction(new AluInstr(op2_or_int, dst, ab, cd, {alu_write, alu_last_instr}));
+}
+
 bool
 VertexExportForFs::emit_stream(int stream)
 {
@@ -329,7 +357,7 @@ VertexExportForFs::emit_stream(int stream)
        * to store Y, Z, or W at buffer offset 0, we need to use MOV
        * to move it to X and output X. */
 
-      bool need_copy =
+      bool need_copy = UTIL_ARCH_BIG_ENDIAN ||
          m_so_info->output[i].dst_offset < m_so_info->output[i].start_component;
 
       int sc = m_so_info->output[i].start_component;
@@ -347,6 +375,10 @@ VertexExportForFs::emit_stream(int stream)
 
          AluInstr *alu = nullptr;
          for (int j = 0; j < m_so_info->output[i].num_components; j++) {
+            if (UTIL_ARCH_BIG_ENDIAN) {
+               emit_bswap32(m_parent, tmp[i][j], (*so_gpr[i])[j + sc]);
+               continue;
+            }
             alu = new AluInstr(op1_mov, tmp[i][j], (*so_gpr[i])[j + sc], {alu_write});
             m_parent->emit_instruction(alu);
          }

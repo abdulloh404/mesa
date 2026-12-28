@@ -36,6 +36,7 @@
 #include "util/detect_arch.h"
 #include "util/format/u_format.h"
 #include "util/format/u_format_s3tc.h"
+#include "util/u_endian.h"
 #include "util/u_math.h"
 #include "util/perf/cpu_trace.h"
 
@@ -96,6 +97,39 @@ util_copy_rect(void * dst_in,
          src += src_stride;
       }
    }
+}
+
+
+/**
+ * Describe a format with the channel order it has on little-endian hosts.
+ *
+ * On big-endian hosts the description of a bitmask format lists the
+ * channels starting from the most significant bits, with the swizzle
+ * adjusted to match. Hardware that byte-swaps such a format to the host
+ * word, and code written in terms of the little-endian descriptions, needs
+ * the little-endian order instead. The result is either the format's own
+ * description or one built in \p tmp.
+ */
+const struct util_format_description *
+util_format_description_le(enum pipe_format format,
+                           struct util_format_description *tmp)
+{
+   const struct util_format_description *desc = util_format_description(format);
+
+   if (!UTIL_ARCH_BIG_ENDIAN || !desc->is_bitmask || desc->is_array ||
+       desc->is_byte_swapped)
+      return desc;
+
+   unsigned n = desc->nr_channels;
+
+   *tmp = *desc;
+   for (unsigned i = 0; i < n; i++)
+      tmp->channel[i] = desc->channel[n - 1 - i];
+   for (unsigned i = 0; i < 4; i++) {
+      if (desc->swizzle[i] < n)
+         tmp->swizzle[i] = n - 1 - desc->swizzle[i];
+   }
+   return tmp;
 }
 
 

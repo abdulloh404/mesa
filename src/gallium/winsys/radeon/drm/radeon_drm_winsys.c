@@ -795,10 +795,10 @@ static bool radeon_cs_request_feature(struct radeon_cmdbuf *rcs,
 
 uint32_t radeon_drm_get_gpu_reset_counter(struct radeon_drm_winsys *ws)
 {
-   uint64_t retval = 0;
+   uint32_t retval = 0;
 
    radeon_get_drm_value(ws, RADEON_INFO_GPU_RESET_COUNTER,
-                        "gpu-reset-counter", (uint32_t*)&retval);
+                        "gpu-reset-counter", &retval);
    return retval;
 }
 
@@ -807,6 +807,7 @@ static uint64_t radeon_query_value(struct radeon_winsys *rws,
 {
    struct radeon_drm_winsys *ws = (struct radeon_drm_winsys*)rws;
    uint64_t retval = 0;
+   uint32_t retval32 = 0;
 
    switch (value) {
    case RADEON_REQUESTED_VRAM_MEMORY:
@@ -856,16 +857,16 @@ static uint64_t radeon_query_value(struct radeon_winsys *rws,
       return retval;
    case RADEON_GPU_TEMPERATURE:
       radeon_get_drm_value(ws, RADEON_INFO_CURRENT_GPU_TEMP,
-                           "gpu-temp", (uint32_t*)&retval);
-      return retval;
+                           "gpu-temp", &retval32);
+      return retval32;
    case RADEON_CURRENT_SCLK:
       radeon_get_drm_value(ws, RADEON_INFO_CURRENT_GPU_SCLK,
-                           "current-gpu-sclk", (uint32_t*)&retval);
-      return retval;
+                           "current-gpu-sclk", &retval32);
+      return retval32;
    case RADEON_CURRENT_MCLK:
       radeon_get_drm_value(ws, RADEON_INFO_CURRENT_GPU_MCLK,
-                           "current-gpu-mclk", (uint32_t*)&retval);
-      return retval;
+                           "current-gpu-mclk", &retval32);
+      return retval32;
    case RADEON_CS_THREAD_TIME:
       return util_queue_get_thread_time_nano(&ws->cs_queue, 0);
    }
