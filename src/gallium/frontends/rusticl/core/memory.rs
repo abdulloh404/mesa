@@ -40,11 +40,11 @@ use std::hash::Hash;
 use std::mem;
 use std::num::NonZeroU64;
 use std::ops::Deref;
+use std::ops::Range;
 use std::os::raw::c_void;
 use std::ptr;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::MutexGuard;
 
 struct Mapping<T> {
     layout: Layout,
@@ -165,10 +165,16 @@ pub enum ResourceValidityEntity {
     Device(&'static Device),
 }
 
+struct ValidRange {
+    range: Range<usize>,
+    valid_on: Vec<ResourceValidityEntity>,
+}
+
 /// Allocation with real GPU backing storage. Tracks on which device the content is valid on.
 pub struct ResourceAllocation {
     pub res: HashMap<&'static Device, PipeResourceOwned>,
-    valid_on: Mutex<Vec<ResourceValidityEntity>>,
+    // sorted and non overlapping, so sub-buffers can be migrated independently.
+    valid_on: Mutex<Vec<ValidRange>>,
     // it's a bit hacky, but storing the pointer as `usize` gives us `Send` and `Sync`. The
     // application is required to ensure no data races exist on the memory anyway.
     host_ptr: usize,
@@ -182,7 +188,7 @@ impl ResourceAllocation {
     ///
     /// valid_on needs to be a Vec with at least one element, will panic otherwise.
     fn get_best_valid_entity_for_transfer(
-        valid_on: &MutexGuard<Vec<ResourceValidityEntity>>,
+        valid_on: &[ResourceValidityEntity],
     ) -> ResourceValidityEntity {
         // We want to avoid having to copy over the PCIe bus, so we prefer an entity which is either
         // the host itself or a device using host memory.
@@ -215,11 +221,50 @@ impl ResourceAllocation {
         }
     }
 
+    /// Splits the entries at the bounds of `range` and returns the ones covering it.
+    fn split_valid_ranges<'a>(
+        valid_ranges: &'a mut Vec<ValidRange>,
+        range: &Range<usize>,
+    ) -> &'a mut [ValidRange] {
+        for pos in [range.start, range.end] {
+            let idx = valid_ranges.partition_point(|vr| vr.range.end <= pos);
+            if let Some(vr) = valid_ranges.get_mut(idx) {
+                if vr.range.start < pos {
+                    let tail = ValidRange {
+                        range: pos..vr.range.end,
+                        valid_on: vr.valid_on.clone(),
+                    };
+                    vr.range.end = pos;
+                    valid_ranges.insert(idx + 1, tail);
+                }
+            }
+        }
+
+        let start = valid_ranges.partition_point(|vr| vr.range.end <= range.start);
+        let end = valid_ranges.partition_point(|vr| vr.range.start < range.end);
+        &mut valid_ranges[start..end]
+    }
+
+    fn merge_valid_ranges(valid_ranges: &mut Vec<ValidRange>) {
+        valid_ranges.dedup_by(|next, prev| {
+            let merge = next.valid_on == prev.valid_on;
+            if merge {
+                prev.range.end = next.range.end;
+            }
+            merge
+        });
+    }
+
     /// Returns the GPU resource for the device `ctx` is associated with. It will transparently
     /// migrate the data to the GPU.
     /// TODO: add a map function to return a mapping to the resource of one device the data is valid
     ///       on instead of migrating if the user would simply map the resource anyway.
-    fn get_res_for_access(&self, ctx: &QueueContext, rw: RWFlags) -> CLResult<&PipeResourceOwned> {
+    fn get_res_for_access(
+        &self,
+        ctx: &QueueContext,
+        rw: RWFlags,
+        range: Range<usize>,
+    ) -> CLResult<&PipeResourceOwned> {
         let dev = ctx.dev;
         let dev_entity = ResourceValidityEntity::Device(dev);
         let to_res = self.res.get(dev).ok_or(CL_OUT_OF_HOST_MEMORY)?;
@@ -229,113 +274,121 @@ impl ResourceAllocation {
             return Ok(to_res);
         }
 
-        let Ok(mut valid_on) = self.valid_on.lock() else {
+        let Ok(mut valid_ranges) = self.valid_on.lock() else {
             return Err(CL_OUT_OF_HOST_MEMORY);
         };
 
-        // If the content isn't valid on dev we need to migrate it to it. This includes write only
-        // accesses, as those might not overwrite the entire resource.
-        if !valid_on.contains(&dev_entity) {
-            // valid_on is a vec with at least one element, so this call won't panic.
-            let entity = Self::get_best_valid_entity_for_transfer(&valid_on);
+        for vr in Self::split_valid_ranges(&mut valid_ranges, &range) {
+            let offset = vr.range.start;
+            let size = vr.range.len();
+            let valid_on = &mut vr.valid_on;
 
-            let helper_ctx;
-            let map;
-            let flush;
+            // If the content isn't valid on dev we need to migrate it to it. This includes write only
+            // accesses, as those might not overwrite the entire resource.
+            if !valid_on.contains(&dev_entity) {
+                // valid_on is a vec with at least one element, so this call won't panic.
+                let entity = Self::get_best_valid_entity_for_transfer(&valid_on);
 
-            if Platform::dbg().memory {
-                eprintln!("migrating {self:?} from {entity:?} to {dev_entity:?}");
-            }
+                let helper_ctx;
+                let map;
+                let flush;
 
-            if to_res.is_buffer() {
-                let ptr;
-                match entity {
-                    ResourceValidityEntity::Host => {
-                        flush = false;
-                        ptr = self.host_ptr as *mut c_void;
-                    }
-                    ResourceValidityEntity::Device(dev) => {
-                        flush = true;
-
-                        let from_res = &self.res[dev];
-                        helper_ctx = dev.helper_ctx();
-
-                        // update the resource and wait for the operation to finish. We also map the resources
-                        // unsynchronized as we can't block or flush any other contexts here as this might cause
-                        // deadlocks.
-                        map = helper_ctx
-                            .map_buffer_unsynchronized(
-                                from_res,
-                                0,
-                                from_res.width() as i32,
-                                RWFlags::RD,
-                            )
-                            .ok_or(CL_OUT_OF_HOST_MEMORY)?;
-
-                        ptr = map.ptr();
-                    }
+                if Platform::dbg().memory {
+                    eprintln!("migrating {self:?} from {entity:?} to {dev_entity:?}");
                 }
 
-                ctx.buffer_subdata(to_res, 0, ptr, to_res.width());
-            } else {
-                let ResourceValidityEntity::Device(dev) = entity else {
-                    // we don't support migrating from host_ptr for images yet. It's also not needed
-                    // because the Image struct has a more optimized way of doing things there.
-                    unimplemented!();
-                };
+                if to_res.is_buffer() {
+                    let ptr;
+                    match entity {
+                        ResourceValidityEntity::Host => {
+                            flush = false;
+                            ptr = (self.host_ptr + offset) as *mut c_void;
+                        }
+                        ResourceValidityEntity::Device(dev) => {
+                            flush = true;
 
-                flush = true;
-                let from_res = &self.res[dev];
-                helper_ctx = dev.helper_ctx();
+                            let from_res = &self.res[dev];
+                            helper_ctx = dev.helper_ctx();
 
-                // update the resource and wait for the operation to finish. We also map the resources
-                // unsynchronized as we can't block or flush any other contexts here as this might cause
-                // deadlocks.
-                let bx = pipe_box {
-                    width: from_res.width() as i32,
-                    height: from_res.height() as i32,
-                    depth: from_res.num_layers() as i16,
-                    ..Default::default()
-                };
+                            // update the resource and wait for the operation to finish. We also map the resources
+                            // unsynchronized as we can't block or flush any other contexts here as this might cause
+                            // deadlocks.
+                            map = helper_ctx
+                                .map_buffer_unsynchronized(
+                                    from_res,
+                                    offset as i32,
+                                    size as i32,
+                                    RWFlags::RD,
+                                )
+                                .ok_or(CL_OUT_OF_HOST_MEMORY)?;
 
-                map = helper_ctx
-                    .map_texture_unsynchronized(from_res, &bx, RWFlags::RD)
-                    .ok_or(CL_OUT_OF_HOST_MEMORY)?;
+                            ptr = map.ptr();
+                        }
+                    }
 
-                let row_pitch: u32 = map.row_pitch();
-                let slice_pitch: usize = map.slice_pitch();
+                    ctx.buffer_subdata(to_res, offset as u32, ptr, size as u32);
+                } else {
+                    let ResourceValidityEntity::Device(dev) = entity else {
+                        // we don't support migrating from host_ptr for images yet. It's also not needed
+                        // because the Image struct has a more optimized way of doing things there.
+                        unimplemented!();
+                    };
 
-                let bx = pipe_box {
-                    width: to_res.width() as i32,
-                    height: to_res.height() as i32,
-                    depth: to_res.num_layers() as i16,
-                    ..Default::default()
-                };
+                    flush = true;
+                    let from_res = &self.res[dev];
+                    helper_ctx = dev.helper_ctx();
 
-                ctx.texture_subdata(to_res, &bx, map.ptr(), row_pitch, slice_pitch);
+                    // update the resource and wait for the operation to finish. We also map the resources
+                    // unsynchronized as we can't block or flush any other contexts here as this might cause
+                    // deadlocks.
+                    let bx = pipe_box {
+                        width: from_res.width() as i32,
+                        height: from_res.height() as i32,
+                        depth: from_res.num_layers() as i16,
+                        ..Default::default()
+                    };
+
+                    map = helper_ctx
+                        .map_texture_unsynchronized(from_res, &bx, RWFlags::RD)
+                        .ok_or(CL_OUT_OF_HOST_MEMORY)?;
+
+                    let row_pitch: u32 = map.row_pitch();
+                    let slice_pitch: usize = map.slice_pitch();
+
+                    let bx = pipe_box {
+                        width: to_res.width() as i32,
+                        height: to_res.height() as i32,
+                        depth: to_res.num_layers() as i16,
+                        ..Default::default()
+                    };
+
+                    ctx.texture_subdata(to_res, &bx, map.ptr(), row_pitch, slice_pitch);
+                }
+
+                // TODO: we really kinda need to figure out how we can make the compiler scream, that
+                //       temporarily mapped memory might be accessed at some random point in the future
+                //       by a GPU unless it's queues are flushed and processed.
+                if flush {
+                    ctx.flush().wait();
+                }
             }
 
-            // TODO: we really kinda need to figure out how we can make the compiler scream, that
-            //       temporarily mapped memory might be accessed at some random point in the future
-            //       by a GPU unless it's queues are flushed and processed.
-            if flush {
-                ctx.flush().wait();
+            if matches!(rw, RWFlags::WR | RWFlags::RW) {
+                // If the user writes to it it's not valid on any other device anymore.
+                valid_on.clear();
+            }
+
+            if !valid_on.contains(&dev_entity) {
+                // if we update one hostptr resource, we update them all.
+                if self.hostptr_devs.contains(&dev_entity) {
+                    valid_on.extend_from_slice(&self.hostptr_devs);
+                } else {
+                    valid_on.push(ResourceValidityEntity::Device(dev));
+                }
             }
         }
 
-        if matches!(rw, RWFlags::WR | RWFlags::RW) {
-            // If the user writes to it it's not valid on any other device anymore.
-            valid_on.clear();
-        }
-
-        if !valid_on.contains(&dev_entity) {
-            // if we update one hostptr resource, we update them all.
-            if self.hostptr_devs.contains(&dev_entity) {
-                valid_on.extend_from_slice(&self.hostptr_devs);
-            } else {
-                valid_on.push(ResourceValidityEntity::Device(dev));
-            }
-        }
+        Self::merge_valid_ranges(&mut valid_ranges);
 
         Ok(to_res)
     }
@@ -349,68 +402,81 @@ impl ResourceAllocation {
             return Ok(());
         }
 
-        let Ok(mut valid_on) = self.valid_on.lock() else {
+        let Ok(mut valid_ranges) = self.valid_on.lock() else {
             return Err(CL_OUT_OF_HOST_MEMORY);
         };
 
-        // If the content isn't valid on the host we need to migrate it to it.
-        if matches!(rw, RWFlags::RD | RWFlags::RW) && !valid_on.contains(&host_entity) {
-            let ctx_dev_entity = ResourceValidityEntity::Device(ctx.dev);
-            let mut entity = ctx_dev_entity;
+        for vr in Self::split_valid_ranges(&mut valid_ranges, &(0..usize::MAX)) {
+            let offset = vr.range.start;
+            let size = vr.range.len();
+            let valid_on = &mut vr.valid_on;
 
-            if !valid_on.contains(&entity) {
-                // valid_on is a vec with at least one element, so this call won't panic.
-                entity = Self::get_best_valid_entity_for_transfer(&valid_on);
+            // If the content isn't valid on the host we need to migrate it to it.
+            if matches!(rw, RWFlags::RD | RWFlags::RW) && !valid_on.contains(&host_entity) {
+                let ctx_dev_entity = ResourceValidityEntity::Device(ctx.dev);
+                let mut entity = ctx_dev_entity;
+
+                if !valid_on.contains(&entity) {
+                    // valid_on is a vec with at least one element, so this call won't panic.
+                    entity = Self::get_best_valid_entity_for_transfer(&valid_on);
+                }
+
+                debug_assert!(entity != ResourceValidityEntity::Host);
+
+                let ResourceValidityEntity::Device(from_dev) = entity else {
+                    // we check if `valid_on` contains a host entity above, so this should never happen.
+                    unreachable!();
+                };
+
+                let helper_ctx;
+                let map;
+                let from_res = &self.res[from_dev];
+
+                assert!(
+                    from_res.is_buffer(),
+                    "Transparent resource migration only supported on buffers."
+                );
+
+                if from_dev == ctx.dev {
+                    map = ctx
+                        .buffer_map(from_res, offset as i32, size as i32, RWFlags::RD)
+                        .ok_or(CL_OUT_OF_HOST_MEMORY)?;
+                } else {
+                    helper_ctx = from_dev.helper_ctx();
+                    // update the resource and wait for the operation to finish. We also map the resources
+                    // unsynchronized as we can't block or flush any other contexts here as this might cause
+                    // deadlocks.
+                    map = helper_ctx
+                        .map_buffer_unsynchronized(
+                            from_res,
+                            offset as i32,
+                            size as i32,
+                            RWFlags::RD,
+                        )
+                        .ok_or(CL_OUT_OF_HOST_MEMORY)?;
+                }
+
+                let ptr = map.ptr();
+                // SAFETY: The application promises, that host_ptr is big enough to hold the entire
+                //         content of the buffer, also `ptr` is the mapped resource containing at least
+                //         `size` bytes. Also both pointers do not overlap.
+                unsafe {
+                    ptr::copy_nonoverlapping(ptr, host_ptr.add(offset), size);
+                }
             }
 
-            debug_assert!(entity != ResourceValidityEntity::Host);
-
-            let ResourceValidityEntity::Device(from_dev) = entity else {
-                // we check if `valid_on` contains a host entity above, so this should never happen.
-                unreachable!();
-            };
-
-            let helper_ctx;
-            let map;
-            let from_res = &self.res[from_dev];
-
-            assert!(
-                from_res.is_buffer(),
-                "Transparent resource migration only supported on buffers."
-            );
-
-            if from_dev == ctx.dev {
-                map = ctx
-                    .buffer_map(from_res, 0, from_res.width() as i32, RWFlags::RD)
-                    .ok_or(CL_OUT_OF_HOST_MEMORY)?;
-            } else {
-                helper_ctx = from_dev.helper_ctx();
-                // update the resource and wait for the operation to finish. We also map the resources
-                // unsynchronized as we can't block or flush any other contexts here as this might cause
-                // deadlocks.
-                map = helper_ctx
-                    .map_buffer_unsynchronized(from_res, 0, from_res.width() as i32, RWFlags::RD)
-                    .ok_or(CL_OUT_OF_HOST_MEMORY)?;
+            if matches!(rw, RWFlags::WR | RWFlags::RW) {
+                // If the user writes to it it's not valid on any other device anymore.
+                valid_on.clear();
             }
 
-            let ptr = map.ptr();
-            // SAFETY: The application promises, that host_ptr is big enough to hold the entire
-            //         content of the buffer, also `ptr` is the mapped resource containing at least
-            //         `from_res.width()` bytes. Also both pointers do not overlap.
-            unsafe {
-                ptr::copy_nonoverlapping(ptr, host_ptr, from_res.width() as usize);
+            if !valid_on.contains(&host_entity) {
+                // if we update the hostptr, we update all devices having a hostptr allocation.
+                valid_on.extend_from_slice(&self.hostptr_devs);
             }
         }
 
-        if matches!(rw, RWFlags::WR | RWFlags::RW) {
-            // If the user writes to it it's not valid on any other device anymore.
-            valid_on.clear();
-        }
-
-        if !valid_on.contains(&host_entity) {
-            // if we update the hostptr, we update all devices having a hostptr allocation.
-            valid_on.extend_from_slice(&self.hostptr_devs);
-        }
+        Self::merge_valid_ranges(&mut valid_ranges);
 
         Ok(())
     }
@@ -442,10 +508,8 @@ pub enum Allocation {
     Svm(SvmAllocation),
 }
 
-// TODO: - Once it's used for more stuff might make sense to split it into an Image and Buffer
-//         variant.
-//       - Instead of doing full migration every time, it could also do it for only parts of the
-//         allocation.
+// TODO: Once it's used for more stuff might make sense to split it into an Image and Buffer
+//       variant.
 impl Allocation {
     /// Creates a new allocation object assuming the initial data is valid on every device.
     pub fn new(
@@ -475,8 +539,16 @@ impl Allocation {
             valid_on.push(ResourceValidityEntity::Host);
         }
 
+        let size = res
+            .values()
+            .map(|r| r.width() as usize)
+            .min()
+            .unwrap_or_default();
         Self::Resource(ResourceAllocation {
-            valid_on: Mutex::new(valid_on),
+            valid_on: Mutex::new(vec![ValidRange {
+                range: 0..size,
+                valid_on: valid_on,
+            }]),
             res: res,
             host_ptr: host_ptr as usize,
             hostptr_devs: hostptr_devs,
@@ -525,7 +597,8 @@ impl Allocation {
         ctx: &QueueContext,
         rw: RWFlags,
     ) -> CLResult<&PipeResourceOwned> {
-        self.get_real_resource().get_res_for_access(ctx, rw)
+        self.get_real_resource()
+            .get_res_for_access(ctx, rw, 0..usize::MAX)
     }
 
     /// Migrates the content to the host. Fails if there is no host ptr.
@@ -1196,7 +1269,14 @@ impl MemBase {
         ctx: &QueueContext,
         rw: RWFlags,
     ) -> CLResult<&PipeResourceOwned> {
-        self.alloc.get_res_for_access(ctx, rw)
+        let range = match &self.alloc {
+            Allocation::SubAlloc(sub) if self.is_buffer() => sub.offset..sub.offset + self.size,
+            _ => 0..usize::MAX,
+        };
+
+        self.alloc
+            .get_real_resource()
+            .get_res_for_access(ctx, rw, range)
     }
 
     /// Returns the parent memory object or None if self isn't a sub allocated memory object.
