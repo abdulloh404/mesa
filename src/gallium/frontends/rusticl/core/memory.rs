@@ -1210,6 +1210,24 @@ impl MemBase {
         }
     }
 
+    fn parent_or_self(&self) -> &Self {
+        match self.parent() {
+            Some(parent) => parent,
+            _ => self,
+        }
+    }
+
+    pub fn is_associated_device(&self, dev: &Device) -> bool {
+        match self
+            .parent_or_self()
+            .props
+            .get(CL_MEM_DEVICE_HANDLE_LIST_KHR.into())
+        {
+            Some(devs) => devs.contains(&(cl_device_id::from_ptr(dev) as cl_mem_properties)),
+            None => self.context.devs.contains(&dev),
+        }
+    }
+
     pub fn host_ptr(&self) -> *mut c_void {
         self.alloc.host_ptr()
     }

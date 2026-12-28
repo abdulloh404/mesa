@@ -103,9 +103,57 @@ pub struct ProgramBuild {
     pub kernel_info: HashMap<CString, Arc<KernelInfo>>,
     spec_constants: HashMap<u32, clc_spirv_const_value>,
     kernels: Vec<CString>,
+    inconsistent_kernels: HashSet<CString>,
 }
 
 impl ProgramBuild {
+    pub fn has_unique_kernel_signatures(&self, kernel_name: &CStr) -> bool {
+        !self.inconsistent_kernels.contains(kernel_name)
+    }
+
+    fn signatures_match(&self, kernel_name: &CStr) -> bool {
+        let mut signatures = self
+            .builds_by_device
+            .values()
+            .filter(|b| b.is_success() && b.bin_type == CL_PROGRAM_BINARY_TYPE_EXECUTABLE)
+            .map(|b| b.spirv.as_ref().unwrap())
+            .filter(|spirv| spirv.kernel_info(kernel_name).is_some())
+            .map(|spirv| spirv.args(kernel_name));
+
+        let Some(first) = signatures.next() else {
+            return true;
+        };
+
+        // The names of the arguments are not part of the definition.
+        signatures.all(|args| {
+            args.len() == first.len()
+                && args.iter().zip(&first).all(|(a, b)| {
+                    a.type_name == b.type_name
+                        && a.access_qualifier == b.access_qualifier
+                        && a.address_qualifier == b.address_qualifier
+                        && a.type_qualifier == b.type_qualifier
+                })
+        })
+    }
+
+    fn update_inconsistent_kernels(&mut self) {
+        let executables = self
+            .builds_by_device
+            .values()
+            .filter(|b| b.is_success() && b.bin_type == CL_PROGRAM_BINARY_TYPE_EXECUTABLE)
+            .count();
+
+        self.inconsistent_kernels = if executables < 2 {
+            HashSet::new()
+        } else {
+            self.kernels
+                .iter()
+                .filter(|name| !self.signatures_match(name))
+                .cloned()
+                .collect()
+        };
+    }
+
     fn args(&self, dev: &Device, kernel: &CStr) -> Option<Vec<spirv::SPIRVKernelArg>> {
         self.dev_build(dev).spirv.as_ref().map(|s| s.args(kernel))
     }
@@ -194,8 +242,10 @@ impl ProgramBuild {
         &self.kernels
     }
 
-    pub fn has_successful_build(&self) -> bool {
-        self.builds_by_device.values().any(|b| b.is_success())
+    pub fn is_built_executable(&self) -> bool {
+        self.builds_by_device
+            .values()
+            .any(|b| b.is_success() && b.bin_type == CL_PROGRAM_BINARY_TYPE_EXECUTABLE)
     }
 
     pub fn options(&self, dev: &Device) -> &CStr {
@@ -509,6 +559,7 @@ impl Program {
                 builds_by_device: Self::create_default_builds(&context.devs),
                 spec_constants: HashMap::new(),
                 kernels: Vec::new(),
+                inconsistent_kernels: HashSet::new(),
                 kernel_info: HashMap::new(),
             }),
             devs: context.devs.to_vec(),
@@ -614,9 +665,11 @@ impl Program {
             builds_by_device: builds,
             spec_constants: HashMap::new(),
             kernels: Vec::new(),
+            inconsistent_kernels: HashSet::new(),
             kernel_info: HashMap::new(),
         };
         build.rebuild_kernels(&devs, false);
+        build.update_inconsistent_kernels();
 
         Ok(Arc::new(Self {
             base: CLObjectBase::new(RusticlTypes::Program),
@@ -642,6 +695,7 @@ impl Program {
                 builds_by_device: builds,
                 spec_constants: HashMap::new(),
                 kernels: Vec::new(),
+                inconsistent_kernels: HashSet::new(),
                 kernel_info: HashMap::new(),
             }),
         })
@@ -726,12 +780,6 @@ impl Program {
         }
 
         Ok(())
-    }
-
-    // TODO: at the moment we do not support compiling programs with different signatures across
-    // devices. If we do in the future, this needs to be properly implemented.
-    pub fn has_unique_kernel_signatures(&self, _kernel_name: &CStr) -> bool {
-        true
     }
 
     pub fn active_kernels(&self) -> bool {
@@ -957,6 +1005,7 @@ impl Program {
             builds_by_device,
             spec_constants: HashMap::new(),
             kernels: Vec::new(),
+            inconsistent_kernels: HashSet::new(),
             kernel_info: HashMap::new(),
         };
 
@@ -1152,6 +1201,7 @@ fn create_build_closure(
         }
 
         build_info.rebuild_kernels(&devices, program.is_src());
+        build_info.update_inconsistent_kernels();
 
         // The callback must be called after we've dropped any mutex locks we're
         // holding.
@@ -1228,6 +1278,7 @@ fn create_link_closure(
 
         // Pre build nir kernels
         build_info.rebuild_kernels(&devices, false);
+        build_info.update_inconsistent_kernels();
 
         // The callback must be called after we've dropped any mutex locks we're
         // holding.
