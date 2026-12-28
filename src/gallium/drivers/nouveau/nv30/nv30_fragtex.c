@@ -246,6 +246,9 @@ nv30_fragtex_validate(struct nv30_context *nv30)
          }
 
          if (eng3d->oclass >= NV40_3D_CLASS) {
+            if (!util_format_is_depth_or_stencil(sv->pipe.format))
+               bcol = nv30_fragtex_border_color(ss, sv->fmt_swz);
+
             /* this is a tad stupid of the hardware, but there's no non-rcomp
              * z16/z24 texture formats to be had, we have to suffer and lose
              * some precision to handle this case.
