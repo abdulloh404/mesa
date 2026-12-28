@@ -65,3 +65,7 @@ spec@glsl-1.30@execution@texelfetch fs sampler3d 1x129x9-98x129x9
 spec@glsl-1.30@execution@texelfetch fs sampler3d 98x1x9-98x129x9
 spec@glsl-1.50@execution@geometry@point-size-out
 spec@glsl-1.50@execution@redeclare-pervertex-out-subset-gs
+
+# uprev VVL in Mesa
+dEQP-GLES31.functional.copy_image.non_compressed.viewclass_64_bits.rgba16i_rg32f.texture3d_to_texture3d
+

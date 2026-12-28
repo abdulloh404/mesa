@@ -182,3 +182,6 @@ spec@khr_texture_compression_astc@miptree-gles srgb,Fail
 spec@khr_texture_compression_astc@miptree-gles srgb@sRGB decode,Fail
 glx@glx_arb_sync_control@swapbuffersmsc-return swap_interval 1,Fail
 
+# uprev VVL in Mesa
+spec@egl 1.4@egl-ext_egl_image_storage,Crash
+

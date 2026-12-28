@@ -158,3 +158,7 @@ x11-dEQP-EGL.functional.sharing.gles2.multithread.simple_egl_server_sync.texture
 x11-dEQP-EGL.functional.sharing.gles2.multithread.simple_egl_sync.buffers.bufferdata_render
 x11-dEQP-EGL.functional.swap_buffers_with_damage.resize_after_swap.buffer_age_clear_render
 x11-dEQP-EGL.functional.swap_buffers_with_damage.resize_before_swap.buffer_age_render
+
+# uprev VVL in Mesa
+glx@glx_arb_sync_control@swapbuffersmsc-return
+
