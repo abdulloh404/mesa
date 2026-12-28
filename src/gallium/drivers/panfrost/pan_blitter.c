@@ -216,9 +216,10 @@ panfrost_blitter_blit(struct pipe_context *pipe,
    /* Direct calls from the driver to panfrost_blitter_blit_legalized() are
     * expected to be supported so this check is only done for external blits.
     *
-    * XXX This check fails when the dest format is PIPE_FORMAT_S8_UINT because
-    * of a workaround for this format in panfrost_is_format_supported(). It
-    * can be triggered when the check is moved to the legalized blit func with
+    * XXX On v6 and older this check fails when the dest format is
+    * PIPE_FORMAT_S8_UINT, because panfrost_is_format_supported() rejects
+    * S8_UINT as a depth/stencil binding there. It can be triggered when the
+    * check is moved to the legalized blit func with
     * dEQP-GLES3.functional.texture.specification.texstorage2d.format.depth32f_stencil8_2d.
     */
    if (!util_blitter_is_blit_supported(ctx->blitter, info))

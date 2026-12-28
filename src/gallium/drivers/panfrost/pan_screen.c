@@ -210,21 +210,16 @@ panfrost_is_format_supported(struct pipe_screen *screen,
    if (!supported)
       return false;
 
-   if (bind & PIPE_BIND_DEPTH_STENCIL) {
-      /* On panfrost, S8_UINT is actually stored as X8S8_UINT, which
-       * causes us headaches when we try to bind it as DEPTH_STENCIL;
-       * the gallium driver doesn't handle this correctly. So reject
-       * it for now.
-       */
-      switch (format) {
-      case PIPE_FORMAT_S8_UINT:
-         fmt_bind_flags &= ~PAN_BIND_DEPTH_STENCIL;
-         break;
-      default:
-         /* no other special handling required yet */
-         break;
-      }
-   }
+   /* From v7 on, a stencil-only S8_UINT surface takes the same path as the
+    * separate stencil plane of Z32_FLOAT_S8X24_UINT: it is attached as the
+    * stencil view only and written through the S target (u-interleaved or
+    * linear on v7, AFBC too on v9+). v6 and older have no S8 render format,
+    * so keep rejecting it there and let the state tracker fall back to a
+    * packed depth/stencil format.
+    */
+   if ((bind & PIPE_BIND_DEPTH_STENCIL) && format == PIPE_FORMAT_S8_UINT &&
+       dev->arch < 7)
+      fmt_bind_flags &= ~PAN_BIND_DEPTH_STENCIL;
 
    return MALI_EXTRACT_INDEX(fmt.hw) &&
       ((pan_bind_flags & ~fmt_bind_flags) == 0);
