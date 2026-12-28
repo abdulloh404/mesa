@@ -34,7 +34,7 @@ amdgpu_userq_ring_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq,
     * variable. */
    uint32_t gtt_bo_size = AMDGPU_USERQ_RING_SIZE + aws->info.gart_page_size;
    userq->gtt_bo = amdgpu_bo_create(aws, gtt_bo_size, 256, RADEON_DOMAIN_GTT,
-                                    RADEON_FLAG_GL2_BYPASS | RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                    RADEON_FLAG_GL2_BYPASS | RADEON_FLAG_NO_INTERPROCESS_SHARING, NULL);
    if (!userq->gtt_bo)
       return false;
 
@@ -45,7 +45,7 @@ amdgpu_userq_ring_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq,
 
    userq->wptr_bo = amdgpu_bo_create(aws, aws->info.gart_page_size, 256, RADEON_DOMAIN_GTT,
                                      RADEON_FLAG_GL2_BYPASS | RADEON_FLAG_NO_SUBALLOC |
-                                        RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                        RADEON_FLAG_NO_INTERPROCESS_SHARING, NULL);
    if (!userq->wptr_bo)
       return false;
 
@@ -71,7 +71,7 @@ amdgpu_userq_ring_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq,
    userq->vram_bo = amdgpu_bo_create(aws, aws->info.gart_page_size, 256, RADEON_DOMAIN_VRAM,
                                         RADEON_FLAG_GL2_BYPASS |
                                         RADEON_FLAG_NO_SUBALLOC |
-                                        RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                        RADEON_FLAG_NO_INTERPROCESS_SHARING, NULL);
    if (!userq->vram_bo)
       return false;
 
@@ -180,14 +180,14 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
       userq->gfx_data.csa_bo = amdgpu_bo_create(aws, aws->info.fw_based_mcbp.csa_size,
                                                 aws->info.fw_based_mcbp.csa_alignment,
                                                 RADEON_DOMAIN_VRAM,
-                                                RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                                RADEON_FLAG_NO_INTERPROCESS_SHARING, NULL);
       if (!userq->gfx_data.csa_bo)
          goto fail;
 
       userq->gfx_data.shadow_bo = amdgpu_bo_create(aws, aws->info.fw_based_mcbp.shadow_size,
                                                    aws->info.fw_based_mcbp.shadow_alignment,
                                                    RADEON_DOMAIN_VRAM,
-                                                   RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                                   RADEON_FLAG_NO_INTERPROCESS_SHARING, NULL);
       if (!userq->gfx_data.shadow_bo)
          goto fail;
 
@@ -202,7 +202,7 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
       userq->compute_data.eop_bo = amdgpu_bo_create(aws, aws->info.fw_based_mcbp.eop_size,
                                                     aws->info.fw_based_mcbp.eop_alignment,
                                                     RADEON_DOMAIN_VRAM,
-                                                    RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                                    RADEON_FLAG_NO_INTERPROCESS_SHARING, NULL);
       if (!userq->compute_data.eop_bo)
          goto fail;
 
@@ -215,7 +215,7 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
       userq->sdma_data.csa_bo = amdgpu_bo_create(aws, aws->info.fw_based_mcbp.sdma_csa_size,
                                                  aws->info.fw_based_mcbp.sdma_csa_alignment,
                                                  RADEON_DOMAIN_VRAM,
-                                                 RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                                 RADEON_FLAG_NO_INTERPROCESS_SHARING, NULL);
       if (!userq->sdma_data.csa_bo)
          goto fail;
 
@@ -230,7 +230,7 @@ amdgpu_userq_init(struct amdgpu_winsys *aws, struct amdgpu_userq *userq, enum am
 
    userq->doorbell_bo = amdgpu_bo_create(aws, aws->info.gart_page_size, 256,
                                          RADEON_DOMAIN_DOORBELL,
-                                         RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                         RADEON_FLAG_NO_INTERPROCESS_SHARING, NULL);
    if (!userq->doorbell_bo)
       goto fail;
 
@@ -313,7 +313,7 @@ amdgpu_userq_submit_cs_preamble_ib_once(struct radeon_cmdbuf *rcs, struct ac_pm4
 
    userq->cs_preamble_ib_bo = amdgpu_bo_create(aws, pm4->ndw * 4, 256, RADEON_DOMAIN_GTT,
                                                   RADEON_FLAG_GL2_BYPASS |
-                                                     RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                                     RADEON_FLAG_NO_INTERPROCESS_SHARING, NULL);
    if (!userq->cs_preamble_ib_bo) {
       simple_mtx_unlock(&userq->lock);
       return false;
@@ -360,7 +360,7 @@ amdgpu_userq_f32_init_reg_shadowing(struct radeon_cmdbuf *rcs, struct ac_pm4_sta
    assert(!userq->next_wptr);
 
    userq->f32_shadowing_ib_bo = amdgpu_bo_create(aws, pm4->ndw * 4, 256, RADEON_DOMAIN_VRAM,
-                                                 RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                                 RADEON_FLAG_NO_INTERPROCESS_SHARING, NULL);
    if (!userq->f32_shadowing_ib_bo) {
       simple_mtx_unlock(&userq->lock);
       return false;

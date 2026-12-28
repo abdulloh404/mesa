@@ -152,7 +152,8 @@ bool r600_alloc_resource(struct r600_common_screen *rscreen,
 	/* Allocate a new resource. */
 	new_buf = rscreen->ws->buffer_create(rscreen->ws, res->bo_size,
 					     res->bo_alignment,
-					     res->domains, res->flags);
+					     res->domains, res->flags,
+						 NULL);
 	if (!new_buf) {
 		return false;
 	}

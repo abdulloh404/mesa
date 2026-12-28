@@ -3223,12 +3223,17 @@ zink_buffer_map(struct pipe_context *pctx,
                      u_upload_clone_clientptr(upload_ctx,
                                               upload_ctx->stream_uploader,
                                               &clientptr_heap->b.b);
+                  if (!upload_ctx->clientptr_uploader) {
+                     mesa_loge("zink: client-pointer upload manager allocation failed");
+                     goto fail;
+                  }
                }
 
                u_upload_alloc_clientptr_ref(upload_ctx->clientptr_uploader, box->width,
                            screen->info.props.limits.minMemoryMapAlignment, &offset,
                            (struct pipe_resource **)&trans->staging_res, &trans->clientptr_upload);
 
+               trans->clientptr_maps = -1;
                ptr = PIPE_TRANSFER_CLIENT_POINTER;
             } else {
                u_upload_alloc_ref(upload_ctx->stream_uploader, 0, box->width,
@@ -3237,6 +3242,8 @@ zink_buffer_map(struct pipe_context *pctx,
             }
             trans->offset = offset;
          }
+         if (!trans->staging_res)
+            goto fail;
          res = zink_resource(trans->staging_res);
          usage |= PIPE_MAP_UNSYNCHRONIZED;
          ptr = ((uint8_t *)ptr);
@@ -3307,6 +3314,7 @@ overwrite:
 
       if (res->base.b.clientptr_heap) {
          if (usage & PIPE_MAP_CLIENT_POINTER) {
+            trans->clientptr_maps = -1;
             ptr = PIPE_TRANSFER_CLIENT_POINTER;
          } else if (usage & PIPE_MAP_SHORT_LIVED) {
             /* short lived mappings can bypass the client pointer route by
@@ -3629,7 +3637,7 @@ zink_transfer_flush_region(struct pipe_context *pctx,
          /* the source range is relative to whatever the copy reads from */
          assert(m->obj == res->obj || src_offset + size <= m->obj->size);
       }
-      if (!m->obj->coherent && (!m->base.b.clientptr_heap || p_atomic_read(&trans->clientptr_maps) || trans->short_lived)) {
+      if (!m->obj->coherent && (!m->base.b.clientptr_heap || p_atomic_read(&trans->clientptr_maps) > 0 || trans->short_lived)) {
          VkMappedMemoryRange range = zink_resource_init_mem_range(screen, m->obj, m->obj->offset, m->obj->size);
          if (VKSCR(FlushMappedMemoryRanges)(screen->dev, 1, &range) != VK_SUCCESS) {
             mesa_loge("ZINK: vkFlushMappedMemoryRanges failed");
@@ -3888,9 +3896,11 @@ transfer_unmap(struct pipe_context *pctx, struct pipe_transfer *ptrans)
    struct zink_transfer *trans = (struct zink_transfer *)ptrans;
    struct zink_clientptr_heap *clientptr_heap = zink_clientptr_heap(res->base.b.clientptr_heap);
 
-   assert(!trans->clientptr_maps);
+   assert(trans->clientptr_maps <= 0);
 
-   if (!(trans->base.b.usage & (PIPE_MAP_FLUSH_EXPLICIT | PIPE_MAP_COHERENT))) {
+   if (!(trans->base.b.usage & (PIPE_MAP_FLUSH_EXPLICIT | PIPE_MAP_COHERENT)) &&
+       /* only write if the transfer was actually mapped */
+       trans->clientptr_maps != -1) {
       /* flush_region is relative to the mapped region: use only the extents */
       struct pipe_box box = ptrans->box;
       box.x = box.y = box.z = 0;
@@ -3906,6 +3916,15 @@ transfer_unmap(struct pipe_context *pctx, struct pipe_transfer *ptrans)
       u_rwlock_rdunlock(&clientptr_heap->short_lived_lock);
    }
 
+   if (trans->clientptr_upload) {
+      struct zink_transfer *upload_transfer =
+         (struct zink_transfer *) u_upload_transfer_reference(&trans->clientptr_upload, NULL);
+
+      if (upload_transfer) {
+         assert(!upload_transfer->base.cpu_storage_mapped && !upload_transfer->base.staging);
+         pipe_buffer_unmap(pctx, &upload_transfer->base.b);
+      }
+   }
    if (trans->staging_res)
       pipe_resource_reference(&trans->staging_res, NULL);
    pipe_resource_reference(&trans->base.b.resource, NULL);
@@ -3922,7 +3941,7 @@ do_transfer_unmap(struct zink_screen *screen, struct zink_transfer *trans)
 
    if (res->base.b.clientptr_heap) {
       /* unmap_clientptr_range must be called before unmap */
-      assert(!trans->clientptr_maps);
+      assert(trans->clientptr_maps <= 0);
       return;
    }
 
@@ -4136,6 +4155,8 @@ zink_clientptr_heap_create(struct pipe_screen *pscreen)
 {
    struct zink_screen *screen = zink_screen(pscreen);
    struct zink_clientptr_heap *obj = CALLOC_STRUCT(zink_clientptr_heap);
+   if (!obj)
+      return NULL;
 
    tc_clientptr_heap_init(&obj->b);
 
@@ -4196,7 +4217,7 @@ zink_clientptr_range_reclaim(struct pipe_screen *pscreen, struct pipe_clientptr_
 
 static void *
 zink_transfer_map_clientptr_range(struct pipe_context *pctx, struct pipe_transfer *ptrans,
-                               struct pipe_clientptr_range *clientptr_range, uint32_t *size)
+                               struct pipe_clientptr_range *clientptr_range, size_t *size)
 {
    struct zink_context *ctx = zink_context(pctx);
    struct zink_screen *screen = zink_screen(ctx->base.screen);
@@ -4217,10 +4238,14 @@ zink_transfer_map_clientptr_range(struct pipe_context *pctx, struct pipe_transfe
       return NULL;
 
    if (trans->clientptr_upload) {
-      uint8_t *ptr = zink_transfer_map_clientptr_range(pctx, trans->clientptr_upload, clientptr_range, size);
+      uint8_t *ptr = zink_transfer_map_clientptr_range(pctx, trans->clientptr_upload->ptrans,
+                                                       clientptr_range, size);
 
       if (!ptr)
          return NULL;
+
+      if (trans->clientptr_maps == -1)
+         trans->clientptr_maps = 0;
 
       p_atomic_inc(&trans->clientptr_maps);
       return ptr + trans->offset;
@@ -4232,7 +4257,7 @@ zink_transfer_map_clientptr_range(struct pipe_context *pctx, struct pipe_transfe
          u_rwlock_wrlock(&clientptr_heap->short_lived_lock);
 
       uint8_t *ptr = NULL;
-      uint32_t range_size = 0;
+      size_t range_size = 0;
       bool ret = zink_bo_map_clientptr(screen, buf, clientptr_range, &ptr, &range_size);
 
       if (clientptr_range)
@@ -4259,6 +4284,9 @@ zink_transfer_map_clientptr_range(struct pipe_context *pctx, struct pipe_transfe
          trans->invalidated = true;
       }
 
+      if (trans->clientptr_maps == -1)
+         trans->clientptr_maps = 0;
+
       p_atomic_inc(&trans->clientptr_maps);
       return ptr + trans->offset;
    }
@@ -4280,16 +4308,16 @@ zink_transfer_unmap_clientptr_range(struct pipe_context *pctx, struct pipe_trans
    }
 
    assert(res->base.b.clientptr_heap);
-   assert(trans->clientptr_maps);
+   assert(trans->clientptr_maps > 0);
    p_atomic_dec(&trans->clientptr_maps);
 
    if (trans->clientptr_upload) {
-      struct zink_transfer *upload = (struct zink_transfer *)trans->clientptr_upload;
+      struct zink_transfer *upload = (struct zink_transfer *)trans->clientptr_upload->ptrans;
       res = upload->staging_res ? zink_resource(upload->staging_res) :
                                   zink_resource(upload->base.b.resource);
 
       assert(res->base.b.clientptr_heap);
-      assert(upload->clientptr_maps);
+      assert(upload->clientptr_maps > 0);
       p_atomic_dec(&upload->clientptr_maps);
    }
 

@@ -1575,7 +1575,7 @@ zink_bo_do_placed_map(struct zink_screen *screen, struct zink_bo *bo,
 bool
 zink_bo_map_clientptr(struct zink_screen *screen, struct zink_bo *bo,
                        struct pipe_clientptr_range *new_clientptr_range,
-                       uint8_t **ptr, uint32_t *range_size)
+                       uint8_t **ptr, size_t *range_size)
 {
    uint64_t offset = 0;
    struct zink_bo *real;
@@ -1606,7 +1606,8 @@ zink_bo_map_clientptr(struct zink_screen *screen, struct zink_bo *bo,
    if (!new_clientptr_range || new_clientptr_range->size != real->base.size) {
       p_atomic_dec(&real->u.real.map_count);
       *ptr = NULL;
-      *range_size = real->base.size;
+      assert(real->base.size < SIZE_MAX);
+      *range_size = (size_t) real->base.size;
       return true;
    }
 

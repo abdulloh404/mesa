@@ -300,6 +300,9 @@ struct amdgpu_winsys {
 
    /* The ctx that was used to set pstate. */
    struct amdgpu_ctx *pstate_ctx;
+
+   simple_mtx_t clientptr_heaps_lock;
+   struct list_head clientptr_heaps;
 };
 
 static inline struct amdgpu_screen_winsys *

@@ -1474,8 +1474,8 @@ struct zink_transfer {
    unsigned offset;
    unsigned depthPitch;
    bool unsync_upload;
-   unsigned clientptr_maps;
-   struct pipe_transfer *clientptr_upload;
+   int clientptr_maps; /* -1 if never mapped */
+   struct u_upload_transfer *clientptr_upload;
    bool short_lived;
    bool invalidated;
 };

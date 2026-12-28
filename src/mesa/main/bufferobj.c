@@ -211,8 +211,20 @@ storage_flags_to_buffer_flags(GLbitfield storageFlags)
 static inline bool
 buffer_usage_client_pointer(GLenum usage)
 {
+   /* return usage >= GL_CLIENT_POINTER_STREAM_DRAW_MESA &&
+    *       usage <= GL_CLIENT_POINTER_DYNAMIC_COPY_MESA;
+    *
+    * The enum values for the client pointer static and
+    * dynamic frequencies don't match those of the regular
+    * usage enums.
+    *
+    * Until this is merged in
+    * https://github.com/KhronosGroup/OpenGL-Registry/pull/690
+    * manually support the ABI used by Wine.
+    */
    return usage >= GL_CLIENT_POINTER_STREAM_DRAW_MESA &&
-          usage <= GL_CLIENT_POINTER_DYNAMIC_COPY_MESA;
+          usage <= GL_CLIENT_POINTER_STREAM_DRAW_MESA +
+            (GL_DYNAMIC_COPY - GL_STREAM_DRAW);
 }
 
 /* masks out CLIENT_POINTER */
@@ -585,7 +597,7 @@ bufferobj_map_client_pointer(struct gl_context *ctx,
 {
    struct pipe_context *pipe = ctx->pipe;
 
-   unsigned client_ptr_size = 0;
+   size_t client_ptr_size = 0;
    void *ptr = pipe->transfer_map_clientptr_range(pipe,
                                  obj->transfer[MAP_CLIENT_POINTER],
                                  NULL,
@@ -2484,6 +2496,11 @@ buffer_data(struct gl_context *ctx, struct gl_buffer_object *bufObj,
             return;
       }
 
+      if (target == GL_EXTERNAL_VIRTUAL_MEMORY_BUFFER_AMD && buffer_usage_client_pointer(usage)) {
+         _mesa_error(ctx, GL_INVALID_OPERATION, "%s(client pointer usage with pinned memory target)", func);
+         return;
+      }
+
       if (bufObj->Immutable || bufObj->HandleAllocated) {
          _mesa_error(ctx, GL_INVALID_OPERATION, "%s(immutable)", func);
          return;
@@ -3815,15 +3832,18 @@ map_buffer_range(struct gl_context *ctx, struct gl_buffer_object *bufObj,
          bufObj->Mappings[MAP_CLIENT_POINTER].Pointer) {
       if (offset == bufObj->Mappings[MAP_CLIENT_POINTER].Offset &&
           length == bufObj->Mappings[MAP_CLIENT_POINTER].Length &&
-          access == bufObj->Mappings[MAP_CLIENT_POINTER].AccessFlags) {
+          access == bufObj->Mappings[MAP_CLIENT_POINTER].AccessFlags &&
+          !(access & GL_MAP_READ_BIT)) {
          void *map = bufferobj_map_client_pointer(ctx, bufObj);
-         if (!map) {
-            _mesa_error(ctx, GL_OUT_OF_MEMORY, "%s(map failed)", func);
+         if (map) {
+            return map;
+         } else if (bufObj->ClientPointerSize) {
+            _mesa_error(ctx, GL_OUT_OF_MEMORY, "%s(needs client pointer range: not an error)", func);
+            return NULL;
          }
-         return map;
-      } else {
-         _mesa_bufferobj_unmap(ctx, bufObj, MAP_CLIENT_POINTER);
       }
+
+      _mesa_bufferobj_unmap(ctx, bufObj, MAP_CLIENT_POINTER);
    }
 
    gl_map_buffer_index index = access & GL_MAP_CLIENT_POINTER_BIT_MESA ?
@@ -5488,6 +5508,11 @@ _mesa_AddClientPointerRangeMESA(void *addr, GLsizeiptr size)
 {
    GET_CURRENT_CONTEXT(ctx);
 
+   if (!_mesa_has_MESA_map_buffer_client_pointer(ctx)) {
+      _mesa_error(ctx, GL_INVALID_OPERATION, "AddClientPointerRangeMESA(unsupported)");
+      return;
+   }
+
    if (!addr) {
       _mesa_error(ctx, GL_INVALID_OPERATION, "glAddClientPointerRangeMESA(addr = 0)");
       return;
@@ -5499,7 +5524,7 @@ _mesa_AddClientPointerRangeMESA(void *addr, GLsizeiptr size)
    }
 
    if (ctx->AddClientPointerRange.start) {
-      _mesa_error(ctx, GL_OUT_OF_MEMORY, "glAddClientPointerRangeMESA(previous range must be consumed or released)");
+      _mesa_error(ctx, GL_INVALID_OPERATION, "glAddClientPointerRangeMESA(previous range must be consumed or released)");
       return;
    }
 
@@ -5511,8 +5536,15 @@ void * GLAPIENTRY
 _mesa_ReleaseClientPointerRangeMESA(GLbitfield flags, GLsizeiptr *size)
 {
    GET_CURRENT_CONTEXT(ctx);
-   struct pipe_screen *screen = ctx->pipe->screen;
+   struct pipe_context *pipe = ctx->pipe;
+   struct pipe_screen *screen = pipe->screen;
    struct pipe_clientptr_range ret;
+   bool release_all = !!(flags & GL_CLIENT_POINTER_RELEASE_ALL_MESA);
+
+   if (!_mesa_has_MESA_map_buffer_client_pointer(ctx)) {
+      _mesa_error(ctx, GL_INVALID_OPERATION, "ReleaseClientPointerRangeMESA(unsupported)");
+      return NULL;
+   }
 
    if (ctx->AddClientPointerRange.start) {
       ret = ctx->AddClientPointerRange;
@@ -5523,8 +5555,13 @@ _mesa_ReleaseClientPointerRangeMESA(GLbitfield flags, GLsizeiptr *size)
       return ret.start;
    }
 
+   /* flush all transfer_unmap_clientptr_range calls */
+   if (release_all) {
+      pipe->flush(pipe, NULL, 0);
+   }
+
    if (screen->clientptr_range_reclaim(screen, ctx->Shared->ClientPointerHeap,
-                                !!(flags & GL_CLIENT_POINTER_RELEASE_ALL_MESA),
+                                release_all,
                                 &ret)) {
       *size = ret.size;
       return ret.start;

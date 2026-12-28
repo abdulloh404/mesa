@@ -2851,15 +2851,7 @@ tc_improve_map_buffer_flags(struct threaded_context *tc,
    if (usage & PIPE_MAP_UNSYNCHRONIZED) {
       usage &= ~PIPE_MAP_DISCARD_RANGE;
       usage |= TC_TRANSFER_MAP_THREADED_UNSYNC; /* notify the driver */
-
-      /* Allow driver to lock client pointer remaps on short lived unsynchronized calls */
-      if (tres->b.clientptr_heap && (usage & PIPE_MAP_SHORT_LIVED))
-         usage |= PIPE_MAP_THREAD_SAFE;
    }
-
-   /* If buffer_unmap is queued, SHORT_LIVED isn't valid */
-   if (!(usage & PIPE_MAP_THREAD_SAFE))
-      usage &= ~PIPE_MAP_SHORT_LIVED;
 
    return usage;
 }
@@ -2877,11 +2869,8 @@ tc_buffer_map(struct pipe_context *_pipe,
 
    /* PIPE_MAP_THREAD_SAFE is for glthread, which shouldn't use the CPU storage and
     * this shouldn't normally be necessary because glthread only uses large buffers.
-    *
-    * PIPE_MAP_THREAD_SAFE | PIPE_MAP_SHORT_LIVED on the other hand just means we're
-    * in the tc_buffer_subdata path for a client pointer resource
     */
-   if (usage & PIPE_MAP_THREAD_SAFE && !(usage & PIPE_MAP_SHORT_LIVED))
+   if (usage & PIPE_MAP_THREAD_SAFE)
       tc_buffer_disable_cpu_storage(resource);
 
    usage = tc_improve_map_buffer_flags(tc, tres, usage, box->x, box->width);
@@ -2967,8 +2956,14 @@ tc_buffer_map(struct pipe_context *_pipe,
       uint8_t *map;
 
       if (usage & PIPE_MAP_CLIENT_POINTER) {
-         if (!tc->base.clientptr_uploader)
+         if (!tc->base.clientptr_uploader) {
             tc->base.clientptr_uploader = u_upload_clone_clientptr(&tc->base, tc->base.stream_uploader, resource->clientptr_heap);
+            if (!tc->base.clientptr_uploader) {
+               mesa_loge("tc: clientptr upload manager allocation failed");
+               slab_free(&tc->pool_transfers, ttrans);
+               return NULL;
+            }
+         }
 
          u_upload_alloc_clientptr_ref(tc->base.clientptr_uploader,
                      box->width + (box->x % tc->map_buffer_alignment),
@@ -3008,6 +3003,7 @@ tc_buffer_map(struct pipe_context *_pipe,
 
       if (map == PIPE_TRANSFER_CLIENT_POINTER) {
          assert(usage & PIPE_MAP_CLIENT_POINTER);
+         ttrans->clientptr_refcnt = -1;
          return PIPE_TRANSFER_CLIENT_POINTER;
       }
       return map + (box->x % tc->map_buffer_alignment);
@@ -3024,6 +3020,16 @@ tc_buffer_map(struct pipe_context *_pipe,
        */
       usage &= ~PIPE_MAP_UNSYNCHRONIZED & ~TC_TRANSFER_MAP_THREADED_UNSYNC;
       tc->use_forced_staging_uploads = false;
+   }
+
+   if (usage & PIPE_MAP_SHORT_LIVED) {
+      if (tres->b.clientptr_heap && (usage & PIPE_MAP_UNSYNCHRONIZED)) {
+         /* Allow driver to lock client pointer remaps on short lived unsynchronized calls */
+         usage |= PIPE_MAP_THREAD_SAFE;
+      } else {
+         /* If buffer_unmap is queued, SHORT_LIVED isn't valid */
+         usage &= ~PIPE_MAP_SHORT_LIVED;
+      }
    }
 
    /* Unsychronized buffer mappings don't have to synchronize the thread. */
@@ -3212,7 +3218,7 @@ tc_buffer_unmap(struct pipe_context *_pipe, struct pipe_transfer *transfer)
        !(ttrans->b.usage & PIPE_MAP_CLIENT_POINTER)) { /* subdata path */
       tc_transfer_unmap_clientptr_range(_pipe, transfer);
    }
-   assert(ttrans->clientptr_refcnt == 0);
+   assert(ttrans->clientptr_refcnt <= 0);
 
    /* PIPE_MAP_THREAD_SAFE is only valid with UNSYNCHRONIZED. It can be
     * called from any thread and bypasses all multithreaded queues.
@@ -3231,7 +3237,9 @@ tc_buffer_unmap(struct pipe_context *_pipe, struct pipe_transfer *transfer)
    }
 
    if (transfer->usage & PIPE_MAP_WRITE &&
-       !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT))
+       !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT) &&
+       /* only write if the transfer was actually mapped */
+       ttrans->clientptr_refcnt != -1)
       tc_buffer_do_flush_region(tc, ttrans, &transfer->box);
 
    if (ttrans->cpu_storage_mapped) {
@@ -3270,6 +3278,11 @@ tc_buffer_unmap(struct pipe_context *_pipe, struct pipe_transfer *transfer)
 
    if (ttrans->staging) {
       was_staging_transfer = true;
+
+      if (ttrans->clientptr_upload) {
+         struct pipe_transfer *upload_transfer = u_upload_transfer_reference(&ttrans->clientptr_upload, NULL);
+         if (upload_transfer) pipe_buffer_unmap(&tc->base, upload_transfer);
+      }
 
       tc_drop_resource_reference(ttrans->staging);
       slab_free(&tc->pool_transfers, ttrans);
@@ -3381,11 +3394,15 @@ threaded_resource_detach_clientptr_storage(struct threaded_resource *tres)
       return NULL;
    }
 
-   assert(tres->cpu_storage == clientptr_storage->b.start);
-
    tres->clientptr_storage = NULL;
-   memcpy(clientptr_storage->heap_storage, clientptr_storage->b.start, tres->b.width0);
-   tres->cpu_storage = clientptr_storage->heap_storage;
+   if (tres->allow_cpu_storage) {
+      assert(tres->cpu_storage == clientptr_storage->b.start);
+      memcpy(clientptr_storage->heap_storage, clientptr_storage->b.start, tres->b.width0);
+      tres->cpu_storage = clientptr_storage->heap_storage;
+   } else {
+      align_free(clientptr_storage->heap_storage);
+      tres->cpu_storage = NULL;
+   }
    clientptr_storage->heap_storage = NULL;
 
    simple_mtx_unlock(&tres->cpu_storage_lock);
@@ -3401,7 +3418,12 @@ threaded_resource_free_clientptr_storage(struct threaded_resource *tres)
    if (!clientptr_heap) return;
 
    struct tc_clientptr_storage *clientptr_storage = threaded_resource_detach_clientptr_storage(tres);
+
+   /* application is incompatible with cpu_storage, see tc_buffer_unmap */
    assert(!tres->clientptr_storage);
+   if (tres->clientptr_storage && !tres->allow_cpu_storage) {
+      tres->cpu_storage = NULL;
+   }
 
    if (clientptr_storage) {
       simple_mtx_lock(&clientptr_heap->free_ranges_lock);
@@ -3459,7 +3481,7 @@ tc_clientptr_reclaim(struct tc_clientptr_heap *clientptr_heap,
 
 static void *
 tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer *transfer,
-                             struct pipe_clientptr_range *clientptr_range, uint32_t *size)
+                             struct pipe_clientptr_range *clientptr_range, size_t *size)
 {
    struct threaded_context *tc = threaded_context(_pipe);
    struct threaded_transfer *ttrans = threaded_transfer(transfer);
@@ -3468,6 +3490,11 @@ tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer
    if (!ttrans->clientptr) {
       if (ttrans->cpu_storage_mapped) {
          struct threaded_resource *tres = threaded_resource(transfer->resource);
+
+         /* cpu storage was disabled */
+         if (!tres->cpu_storage) {
+            return NULL;
+         }
 
          /* clientptr_reclaim can be called from any context/thread sharing the same client pointer heap */
          simple_mtx_lock(&tres->cpu_storage_lock);
@@ -3489,6 +3516,11 @@ tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer
             assert((uintptr_t)clientptr_range->start % tc->map_buffer_alignment == 0);
 
             struct tc_clientptr_storage *new_storage = CALLOC_STRUCT(tc_clientptr_storage);
+            if (!new_storage) {
+               simple_mtx_unlock(&tres->cpu_storage_lock);
+               return NULL;
+            }
+
             new_storage->b = *clientptr_range;
             clientptr_range->start = NULL;
             clientptr_range->size = 0;
@@ -3498,16 +3530,15 @@ tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer
 
             tres->clientptr_storage = new_storage;
             tres->cpu_storage = new_storage->b.start;
-
-            tres->cpu_storage_map_count++;
          }
 
          ttrans->clientptr = (uint8_t*)tres->cpu_storage + ttrans->b.box.x;
+         tres->cpu_storage_map_count++;
 
          simple_mtx_unlock(&tres->cpu_storage_lock);
       } else if (ttrans->staging) {
          ttrans->clientptr = pipe->transfer_map_clientptr_range(pipe,
-                                                                ttrans->clientptr_upload,
+                                                                ttrans->clientptr_upload->ptrans,
                                                                 clientptr_range,
                                                                 size);
          if (!ttrans->clientptr) {
@@ -3525,6 +3556,10 @@ tc_transfer_map_clientptr_range(struct pipe_context *_pipe, struct pipe_transfer
          }
       }
    }
+
+   /* -1 marks that the transfer was never mapped, and thus no write should be performed */
+   if (ttrans->clientptr_refcnt == -1)
+      ttrans->clientptr_refcnt = 0;
 
    ttrans->clientptr_refcnt++;
    return ttrans->clientptr;
@@ -3550,7 +3585,7 @@ tc_transfer_unmap_clientptr_range(struct pipe_context *_pipe, struct pipe_transf
    struct threaded_context *tc = threaded_context(_pipe);
    struct threaded_transfer *ttrans = threaded_transfer(transfer);
 
-   assert(ttrans->clientptr_refcnt);
+   assert(ttrans->clientptr_refcnt > 0);
    if (!(--ttrans->clientptr_refcnt)) {
 
       if (ttrans->cpu_storage_mapped) {
@@ -3561,6 +3596,11 @@ tc_transfer_unmap_clientptr_range(struct pipe_context *_pipe, struct pipe_transf
          ttrans->clientptr = NULL;
          simple_mtx_unlock(&tres->cpu_storage_lock);
 
+         /* tc_buffer_disable_cpu_storage was called while mapped */
+         if (!tres->allow_cpu_storage) {
+            threaded_resource_free_clientptr_storage(tres);
+         }
+
          return;
       }
 
@@ -3568,7 +3608,7 @@ tc_transfer_unmap_clientptr_range(struct pipe_context *_pipe, struct pipe_transf
                                                                 tc_transfer_unmap_clientptr_range);
 
       if (ttrans->staging) {
-         p->transfer = ttrans->clientptr_upload;
+         p->transfer = ttrans->clientptr_upload->ptrans;
       } else {
          p->transfer = &ttrans->b;
       }

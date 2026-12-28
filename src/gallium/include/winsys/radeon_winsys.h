@@ -33,6 +33,8 @@
 #include "pipebuffer/pb_buffer.h"
 
 struct ac_pm4_state;
+struct pipe_clientptr_range;
+struct radeon_clientptr_heap;
 
 /* Tiling flags. */
 enum radeon_bo_layout
@@ -106,6 +108,10 @@ si_res_print_flags(enum radeon_bo_flag flags) {
  * OpenGL (avoids kernel overhead for frequently mapped buffers).
  */
 #define RADEON_MAP_TEMPORARY (PIPE_MAP_DRV_PRV << 0)
+
+/* Internal flag set on map_clientptr_range indicating whether unmap
+ * should flush the staging buffer contents */
+#define RADEON_MAP_FLUSH_CLIENT_POINTER (PIPE_MAP_DRV_PRV << 1)
 
 #define RADEON_SPARSE_PAGE_SIZE (64 * 1024)
 
@@ -332,11 +338,13 @@ struct radeon_winsys {
     * \param alignment An alignment of the buffer in memory.
     * \param use_reusable_pool Whether the cache buffer manager should be used.
     * \param domain    A bitmask of the RADEON_DOMAIN_* flags.
+    * \param clientptr_heap The buffer can be mapped to client pointer range in this heap.
     * \return          The created buffer object.
     */
    struct pb_buffer_lean *(*buffer_create)(struct radeon_winsys *ws, uint64_t size,
                                            unsigned alignment, enum radeon_bo_domain domain,
-                                           enum radeon_bo_flag flags);
+                                           enum radeon_bo_flag flags,
+                                           struct radeon_clientptr_heap *clientptr_heap);
 
    /**
     * Don't use directly. Use radeon_bo_reference.
@@ -528,6 +536,66 @@ struct radeon_winsys {
     */
    bool (*buffer_assign_vma)(struct radeon_winsys *rws, struct pb_buffer_lean *buf,
                              uint64_t address);
+
+
+   /**
+    * MESA_map_buffer_client_pointer support.
+    *
+    * \note Only implemented by the amdgpu winsys.
+    */
+
+   /**
+    * Create a client pointer heap.
+    */
+   struct radeon_clientptr_heap *(*clientptr_heap_create)(struct radeon_winsys *rws);
+
+   /**
+    * Destroy a client pointer heap.
+    */
+   void (*clientptr_heap_destroy)(struct radeon_winsys *rws,
+                                  struct radeon_clientptr_heap *clientptr_heap);
+
+   /**
+    * Map a buffer object to a client pointer address range in its heap.
+    *
+    * \param buf                  A winsys buffer object to map.
+    * \param new_clientptr_range  Can point to an unused client pointer range.
+    *                             If consumed, the object is emptied.
+    *
+    * \note \param buf must belong to a clientptr_heap.
+    *
+    * \return true if the bo can be mapped: in this case either
+    *            - \param ptr is set to the mapped address,
+    *         or if a new range is needed
+    *            - \param range_size is set to the needed size of \param new_clientptr_range
+    *
+    * \return false on failure
+    */
+   bool (*buffer_map_clientptr)(struct radeon_winsys *rws, struct pb_buffer_lean *buf,
+                                struct pipe_clientptr_range *new_clientptr_range,
+                                uint8_t **ptr, size_t *range_size);
+
+   /**
+    * Unmap a buffer object from a client pointer address range.
+    *
+    * \param buf       A winsys buffer object to unmap.
+    */
+   void (*buffer_unmap_clientptr)(struct radeon_winsys *rws, struct pb_buffer_lean *buf);
+
+   /**
+    * Reclaim an unused client pointer address in a client pointer address range heap.
+    *
+    * \param clientptr_heap Heap potentially holding unused address ranges.
+    * \param release_all    If true, all ranges not currently mapped can be reclaimed.
+    *                       If false, ranges which can be reused for following mappings
+    *                       are excluded.
+    * \param range          The reclaimed range.
+    *
+    * \return true if any range could be reclaimed.
+    */
+   bool (*clientptr_reclaim)(struct radeon_winsys *rws,
+                             struct radeon_clientptr_heap *clientptr_heap,
+                             bool release_all, struct pipe_clientptr_range *range);
 
    /**************************************************************************
     * Command submission.

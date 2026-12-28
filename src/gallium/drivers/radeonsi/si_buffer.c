@@ -12,6 +12,7 @@
 
 #include <inttypes.h>
 #include <stdio.h>
+#include <sys/mman.h>
 
 bool si_cs_is_buffer_referenced(struct si_context *sctx, struct pb_buffer_lean *buf,
                                 unsigned usage)
@@ -150,7 +151,8 @@ bool si_alloc_resource(struct si_screen *sscreen, struct si_resource *res)
 
    /* Allocate a new resource. */
    new_buf = sscreen->ws->buffer_create(sscreen->ws, res->bo_size, 1 << res->bo_alignment_log2,
-                                        res->domains, res->flags);
+                                        res->domains, res->flags, res->b.b.clientptr_heap ?
+                                        si_clientptr_heap(res->b.b.clientptr_heap)->ws_heap : NULL);
    if (!new_buf) {
       return false;
    }
@@ -219,6 +221,7 @@ static void si_resource_destroy(struct pipe_screen *screen, struct pipe_resource
       util_range_destroy(&buffer->valid_buffer_range);
       radeon_bo_reference(((struct si_screen*)screen)->ws, &buffer->buf, NULL);
       util_idalloc_mt_free(&sscreen->buffer_ids, buffer->b.buffer_id_unique);
+      pipe_clientptr_heap_reference(screen, &buf->clientptr_heap, NULL);
       FREE_CL(buffer);
    } else if (buf->flags & SI_RESOURCE_AUX_PLANE) {
       struct si_auxiliary_texture *tex = (struct si_auxiliary_texture *)buf;
@@ -338,10 +341,13 @@ static void si_invalidate_resource(struct pipe_context *ctx, struct pipe_resourc
 static void *si_buffer_get_transfer(struct pipe_context *ctx, struct pipe_resource *resource,
                                     unsigned usage, const struct pipe_box *box,
                                     struct pipe_transfer **ptransfer, void *data,
-                                    struct si_resource *staging, unsigned offset)
+                                    struct si_resource *staging, unsigned offset,
+                                    struct u_upload_transfer *clientptr_upload)
 {
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_transfer *transfer;
+
+   assert(!!(usage & PIPE_MAP_CLIENT_POINTER) == (data == PIPE_TRANSFER_CLIENT_POINTER));
 
    if (usage & PIPE_MAP_THREAD_SAFE)
       transfer = calloc(1, sizeof(*transfer));
@@ -350,17 +356,26 @@ static void *si_buffer_get_transfer(struct pipe_context *ctx, struct pipe_resour
    else
       transfer = slab_zalloc(&sctx->pool_transfers);
 
-   if (!transfer)
+   if (!transfer) {
+      u_upload_transfer_reference(&clientptr_upload, NULL);
+      si_resource_reference(&staging, NULL);
       return NULL;
+   }
 
    pipe_resource_reference(&transfer->b.b.resource, resource);
    transfer->b.b.usage = usage;
    transfer->b.b.box = *box;
    transfer->b.b.offset = offset;
    transfer->staging = staging;
+   transfer->clientptr_upload = clientptr_upload;
    *ptransfer = &transfer->b.b;
    return data;
 }
+
+static struct pipe_resource *
+si_aligned_buffer_create_clientptr(struct pipe_screen *screen, unsigned flags, unsigned usage,
+                                   unsigned size, unsigned alignment,
+                                   struct pipe_clientptr_heap *clientptr_heap);
 
 static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resource *resource,
                                     unsigned level, unsigned usage, const struct pipe_box *box,
@@ -438,8 +453,9 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
           force_discard_range ||
           !si_is_buffer_idle(sctx, buf, RADEON_USAGE_READWRITE)) {
          /* Do a wait-free write-only transfer using a temporary buffer. */
-         struct u_upload_mgr *uploader;
+         struct pipe_context *upload_ctx;
          struct si_resource *staging = NULL;
+         struct u_upload_transfer *clientptr_upload = NULL;
          unsigned offset;
 
          /* If we are not called from the driver thread, we have
@@ -447,18 +463,40 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
           * local to the calling thread.
           */
          if (usage & TC_TRANSFER_MAP_THREADED_UNSYNC)
-            uploader = sctx->tc->base.stream_uploader;
+            upload_ctx = &sctx->tc->base;
          else
-            uploader = sctx->b.stream_uploader;
+            upload_ctx = &sctx->b;
 
-         u_upload_alloc_ref(uploader, 0, box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
-                        sctx->screen->info.tcc_cache_line_size, &offset,
-                        (struct pipe_resource **)&staging, (void **)&data);
+         if (usage & PIPE_MAP_CLIENT_POINTER) {
+            if (!upload_ctx->clientptr_uploader) {
+               upload_ctx->clientptr_uploader =
+                  u_upload_clone_clientptr(upload_ctx, upload_ctx->stream_uploader,
+                                           resource->clientptr_heap);
+
+               if (!upload_ctx->clientptr_uploader) {
+                  mesa_loge("radeonsi: client-pointer upload manager allocation failed");
+                  return NULL;
+               }
+            }
+
+            u_upload_alloc_clientptr_ref(upload_ctx->clientptr_uploader,
+                                         box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
+                                         sctx->screen->info.tcc_cache_line_size, &offset,
+                                         (struct pipe_resource **)&staging, &clientptr_upload);
+         } else {
+            u_upload_alloc_ref(upload_ctx->stream_uploader, 0,
+                               box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT),
+                               sctx->screen->info.tcc_cache_line_size, &offset,
+                               (struct pipe_resource **)&staging, (void **)&data);
+         }
 
          if (staging) {
-            data += box->x % SI_MAP_BUFFER_ALIGNMENT;
+            data = (usage & PIPE_MAP_CLIENT_POINTER) ?
+               PIPE_TRANSFER_CLIENT_POINTER :
+               data + box->x % SI_MAP_BUFFER_ALIGNMENT;
+
             return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, staging,
-                                          offset);
+                                          offset, clientptr_upload);
          } else if (buf->flags & RADEON_FLAG_SPARSE) {
             return NULL;
          }
@@ -474,10 +512,12 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
       struct si_resource *staging;
 
       assert(!(usage & (TC_TRANSFER_MAP_THREADED_UNSYNC | PIPE_MAP_THREAD_SAFE)));
-      staging = si_aligned_buffer_create(ctx->screen,
+      staging = si_resource(si_aligned_buffer_create_clientptr(ctx->screen,
                                          SI_RESOURCE_FLAG_GL2_BYPASS | SI_RESOURCE_FLAG_DRIVER_INTERNAL,
                                          PIPE_USAGE_STAGING,
-                                         box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT), 256);
+                                         box->width + (box->x % SI_MAP_BUFFER_ALIGNMENT), 256,
+                                         usage & PIPE_MAP_CLIENT_POINTER ?
+                                            resource->clientptr_heap : NULL));
       if (staging) {
          /* Copy the VRAM buffer to the staging buffer. */
          si_barrier_before_simple_buffer_op(sctx, 0, &staging->b.b, resource);
@@ -492,9 +532,10 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
             si_resource_reference(&staging, NULL);
             return NULL;
          }
-         data += box->x % SI_MAP_BUFFER_ALIGNMENT;
+         if (data != PIPE_TRANSFER_CLIENT_POINTER)
+            data += box->x % SI_MAP_BUFFER_ALIGNMENT;
 
-         return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, staging, 0);
+         return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, staging, 0, NULL);
       } else if (buf->flags & RADEON_FLAG_SPARSE) {
          return NULL;
       }
@@ -504,9 +545,10 @@ static void *si_buffer_transfer_map(struct pipe_context *ctx, struct pipe_resour
    if (!data) {
       return NULL;
    }
-   data += box->x;
+   if (data != PIPE_TRANSFER_CLIENT_POINTER)
+      data += box->x;
 
-   return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, NULL, 0);
+   return si_buffer_get_transfer(ctx, resource, usage, box, ptransfer, data, NULL, 0, NULL);
 }
 
 static void si_buffer_do_flush_region(struct pipe_context *ctx, struct pipe_transfer *transfer,
@@ -548,12 +590,23 @@ static void si_buffer_transfer_unmap(struct pipe_context *ctx, struct pipe_trans
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_transfer *stransfer = (struct si_transfer *)transfer;
 
-   if (transfer->usage & PIPE_MAP_WRITE && !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT))
+   if (transfer->usage & PIPE_MAP_WRITE && !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT) &&
+      (!(transfer->usage & PIPE_MAP_CLIENT_POINTER) || (transfer->usage & RADEON_MAP_FLUSH_CLIENT_POINTER)))
       si_buffer_do_flush_region(ctx, transfer, &transfer->box);
 
    if (transfer->usage & (PIPE_MAP_ONCE | RADEON_MAP_TEMPORARY) &&
+       !(transfer->usage & PIPE_MAP_CLIENT_POINTER) &&
        !stransfer->staging)
       sctx->ws->buffer_unmap(sctx->ws, si_resource(stransfer->b.b.resource)->buf);
+
+   if (stransfer->clientptr_upload) {
+      struct si_transfer *upload_transfer =
+         (struct si_transfer *) u_upload_transfer_reference(&stransfer->clientptr_upload, NULL);
+      if (upload_transfer) {
+         assert(!upload_transfer->b.cpu_storage_mapped && !upload_transfer->staging);
+         pipe_buffer_unmap(ctx, &upload_transfer->b.b);
+      }
+   }
 
    si_resource_reference(&stransfer->staging, NULL);
    assert(stransfer->b.staging == NULL); /* for threaded context only */
@@ -600,6 +653,8 @@ static struct si_resource *si_alloc_buffer_struct(struct pipe_screen *screen,
    buf->b.b.next = NULL;
    pipe_reference_init(&buf->b.b.reference, 1);
    buf->b.b.screen = screen;
+   buf->b.b.clientptr_heap = NULL;
+   pipe_clientptr_heap_reference(screen, &buf->b.b.clientptr_heap, templ->clientptr_heap);
 
    threaded_resource_init(&buf->b.b, allow_cpu_storage);
 
@@ -633,8 +688,10 @@ static struct pipe_resource *si_buffer_create(struct pipe_screen *screen,
    return &buf->b.b;
 }
 
-struct pipe_resource *pipe_aligned_buffer_create(struct pipe_screen *screen, unsigned flags,
-                                                 unsigned usage, unsigned size, unsigned alignment)
+static struct pipe_resource *
+si_aligned_buffer_create_clientptr(struct pipe_screen *screen, unsigned flags, unsigned usage,
+                                   unsigned size, unsigned alignment,
+                                   struct pipe_clientptr_heap *clientptr_heap)
 {
    struct pipe_resource buffer;
 
@@ -643,12 +700,19 @@ struct pipe_resource *pipe_aligned_buffer_create(struct pipe_screen *screen, uns
    buffer.format = PIPE_FORMAT_R8_UNORM;
    buffer.bind = 0;
    buffer.usage = usage;
-   buffer.flags = flags;
+   buffer.flags = flags | (clientptr_heap ? PIPE_RESOURCE_FLAG_MAP_CLIENT_POINTER : 0);
    buffer.width0 = size;
    buffer.height0 = 1;
    buffer.depth0 = 1;
    buffer.array_size = 1;
+   buffer.clientptr_heap = clientptr_heap;
    return si_buffer_create(screen, &buffer, alignment);
+}
+
+struct pipe_resource *pipe_aligned_buffer_create(struct pipe_screen *screen, unsigned flags,
+                                                 unsigned usage, unsigned size, unsigned alignment)
+{
+   return si_aligned_buffer_create_clientptr(screen, flags, usage, size, alignment, NULL);
 }
 
 struct si_resource *si_aligned_buffer_create(struct pipe_screen *screen, unsigned flags,
@@ -662,6 +726,9 @@ static struct pipe_resource *si_buffer_from_user_memory(struct pipe_screen *scre
                                                         void *user_memory)
 {
    if (templ->target != PIPE_BUFFER)
+      return NULL;
+
+   if (templ->clientptr_heap)
       return NULL;
 
    struct si_screen *sscreen = (struct si_screen *)screen;
@@ -892,6 +959,113 @@ static bool si_resource_assign_vma(struct pipe_screen *screen,
    return ret;
 }
 
+static struct pipe_clientptr_heap *si_clientptr_heap_create(struct pipe_screen *screen)
+{
+   struct si_screen *sscreen = si_screen(screen);
+   struct si_clientptr_heap *obj = CALLOC_STRUCT(si_clientptr_heap);
+
+   if (!obj)
+      return NULL;
+
+   obj->ws_heap = sscreen->ws->clientptr_heap_create(sscreen->ws);
+   if (!obj->ws_heap) {
+      mesa_loge("radeonsi: clientptr_heap_create failed.");
+      FREE(obj);
+      return NULL;
+   }
+
+   tc_clientptr_heap_init(&obj->b);
+   pipe_reference_init(&obj->b.b.reference, 1);
+
+   return &obj->b.b;
+}
+
+static void si_clientptr_heap_destroy(struct pipe_screen *screen,
+                                      struct pipe_clientptr_heap *pclientptr_heap)
+{
+   struct si_screen *sscreen = si_screen(screen);
+   struct si_clientptr_heap *clientptr_heap = si_clientptr_heap(pclientptr_heap);
+
+   tc_clientptr_heap_deinit(&clientptr_heap->b);
+   sscreen->ws->clientptr_heap_destroy(sscreen->ws, clientptr_heap->ws_heap);
+
+   FREE(clientptr_heap);
+}
+
+static void *si_transfer_map_clientptr_range(struct pipe_context *ctx,
+                                             struct pipe_transfer *transfer,
+                                             struct pipe_clientptr_range *clientptr_range,
+                                             size_t *size)
+{
+   struct si_context *sctx = (struct si_context *)ctx;
+   struct si_transfer *stransfer = (struct si_transfer *)transfer;
+
+   assert(transfer->usage & PIPE_MAP_CLIENT_POINTER);
+
+   if (stransfer->clientptr_upload) {
+      uint8_t *ptr = si_transfer_map_clientptr_range(ctx, stransfer->clientptr_upload->ptrans,
+                                                     clientptr_range, size);
+      if (!ptr)
+         return NULL;
+
+      transfer->usage |= RADEON_MAP_FLUSH_CLIENT_POINTER;
+      return ptr + transfer->offset + transfer->box.x % SI_MAP_BUFFER_ALIGNMENT;
+   } else {
+      struct si_resource *res = stransfer->staging ? stransfer->staging :
+                                                     si_resource(transfer->resource);
+      unsigned offset = stransfer->staging ?
+                        transfer->offset + transfer->box.x % SI_MAP_BUFFER_ALIGNMENT :
+                        transfer->box.x;
+      uint8_t *ptr = NULL;
+      size_t range_size = 0;
+
+      assert(res->b.b.flags & PIPE_RESOURCE_FLAG_MAP_CLIENT_POINTER);
+      assert(res->b.b.clientptr_heap);
+
+      if (!sctx->ws->buffer_map_clientptr(sctx->ws, res->buf, clientptr_range, &ptr,
+                                          &range_size))
+         return NULL;
+
+      if (!ptr) {
+         *size = range_size;
+         return NULL;
+      }
+
+      transfer->usage |= RADEON_MAP_FLUSH_CLIENT_POINTER;
+      return ptr + offset;
+   }
+}
+
+static void si_transfer_unmap_clientptr_range(struct pipe_context *ctx,
+                                              struct pipe_transfer *transfer)
+{
+   struct si_context *sctx = (struct si_context *)ctx;
+   struct si_transfer *stransfer = (struct si_transfer *)transfer;
+   struct si_resource *res = stransfer->staging ? stransfer->staging :
+                                                  si_resource(transfer->resource);
+
+   assert(res->b.b.clientptr_heap);
+
+   if (stransfer->clientptr_upload) {
+      si_transfer_unmap_clientptr_range(ctx, stransfer->clientptr_upload->ptrans);
+   } else {
+      sctx->ws->buffer_unmap_clientptr(sctx->ws, res->buf);
+   }
+}
+
+static bool si_clientptr_range_reclaim(struct pipe_screen *screen,
+                                       struct pipe_clientptr_heap *pclientptr_heap,
+                                       bool release_all, struct pipe_clientptr_range *range)
+{
+   struct si_screen *sscreen = si_screen(screen);
+   struct si_clientptr_heap *clientptr_heap = si_clientptr_heap(pclientptr_heap);
+
+   if (tc_clientptr_reclaim(&clientptr_heap->b, release_all, range))
+      return true;
+
+   return sscreen->ws->clientptr_reclaim(sscreen->ws, clientptr_heap->ws_heap, release_all, range);
+}
+
 void si_init_screen_buffer_functions(struct si_screen *sscreen)
 {
    sscreen->b.resource_create = si_resource_create;
@@ -902,6 +1076,11 @@ void si_init_screen_buffer_functions(struct si_screen *sscreen)
       sscreen->b.alloc_vm = si_alloc_vm;
       sscreen->b.free_vm = si_free_vm;
       sscreen->b.resource_assign_vma = si_resource_assign_vma;
+   }
+   if (sscreen->ws->clientptr_heap_create) {
+      sscreen->b.clientptr_heap_create = si_clientptr_heap_create;
+      sscreen->b.clientptr_heap_destroy = si_clientptr_heap_destroy;
+      sscreen->b.clientptr_range_reclaim = si_clientptr_range_reclaim;
    }
 }
 
@@ -914,6 +1093,8 @@ void si_init_buffer_functions(struct si_context *sctx)
    sctx->b.texture_subdata = u_default_texture_subdata;
    sctx->b.buffer_subdata = si_buffer_subdata;
    sctx->b.resource_commit = si_resource_commit;
+   sctx->b.transfer_map_clientptr_range = si_transfer_map_clientptr_range;
+   sctx->b.transfer_unmap_clientptr_range = si_transfer_unmap_clientptr_range;
    /* Default implementation, may be overriden from
     * si_init_blit_functions.
     */

@@ -6,6 +6,7 @@
  */
 
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 
 #include "amdgpu_cs.h"
 
@@ -272,10 +273,15 @@ static void amdgpu_bo_remove_fences(struct amdgpu_winsys_bo *bo)
    amdgpu_fence_reference(&bo->alt_fence, NULL);
 }
 
+static void amdgpu_bo_destroy_clientptr(struct amdgpu_winsys *aws, struct amdgpu_bo_real *bo);
+
 void amdgpu_bo_destroy(struct amdgpu_winsys *aws, struct pb_buffer_lean *_buf)
 {
    struct amdgpu_bo_real *bo = get_real_bo(amdgpu_winsys_bo(_buf));
    struct amdgpu_screen_winsys *sws_iter;
+
+   if (bo->clientptr_heap)
+      amdgpu_bo_destroy_clientptr(aws, bo);
 
    simple_mtx_lock(&aws->bo_export_table_lock);
 
@@ -343,6 +349,7 @@ void amdgpu_bo_destroy(struct amdgpu_winsys *aws, struct pb_buffer_lean *_buf)
    simple_mtx_unlock(&aws->stats_lock);
 
    simple_mtx_destroy(&bo->map_lock);
+   simple_mtx_destroy(&bo->clientptr_range_lock);
    FREE(bo);
 }
 
@@ -350,10 +357,10 @@ static void amdgpu_bo_destroy_or_cache(struct radeon_winsys *rws, struct pb_buff
 {
    struct amdgpu_winsys *aws = amdgpu_winsys(rws);
    struct amdgpu_winsys_bo *bo = amdgpu_winsys_bo(_buf);
+   struct amdgpu_bo_real *real = get_real_bo(bo);
 
-   assert(is_real_bo(bo)); /* slab buffers have a separate vtbl */
-
-   if (bo->type >= AMDGPU_BO_REAL_REUSABLE)
+   if (bo->type >= AMDGPU_BO_REAL_REUSABLE &&
+       (!real->clientptr_heap || !p_atomic_read(&real->clientptr_heap->dead)))
       pb_cache_add_buffer(&aws->bo_cache, &((struct amdgpu_bo_real_reusable*)bo)->cache_entry);
    else
       amdgpu_bo_destroy(aws, _buf);
@@ -361,6 +368,12 @@ static void amdgpu_bo_destroy_or_cache(struct radeon_winsys *rws, struct pb_buff
 
 static void amdgpu_clean_up_buffer_managers(struct amdgpu_winsys *aws)
 {
+   simple_mtx_lock(&aws->clientptr_heaps_lock);
+   list_for_each_entry(struct amdgpu_clientptr_heap, clientptr_heap, &aws->clientptr_heaps, aws_link) {
+      pb_slabs_reclaim(&clientptr_heap->slabs);
+   }
+   simple_mtx_unlock(&aws->clientptr_heaps_lock);
+
    pb_slabs_reclaim(&aws->bo_slabs);
    pb_cache_release_all_buffers(&aws->bo_cache);
 }
@@ -492,6 +505,9 @@ void *amdgpu_bo_map(struct radeon_winsys *rws,
       }
    }
 
+   if (usage & PIPE_MAP_CLIENT_POINTER)
+      return PIPE_TRANSFER_CLIENT_POINTER;
+
    /* Buffer synchronization has been checked, now actually map the buffer. */
    void *cpu = NULL;
    uint64_t offset = 0;
@@ -593,7 +609,8 @@ static struct amdgpu_winsys_bo *amdgpu_create_bo(struct amdgpu_winsys *aws,
                                                  unsigned alignment,
                                                  enum radeon_bo_domain initial_domain,
                                                  unsigned flags,
-                                                 int heap)
+                                                 int heap,
+                                                 struct amdgpu_clientptr_heap *clientptr_heap)
 {
    struct amdgpu_bo_alloc_request request = {0};
    ac_drm_bo buf_handle;
@@ -735,6 +752,7 @@ static struct amdgpu_winsys_bo *amdgpu_create_bo(struct amdgpu_winsys *aws,
    }
 
    simple_mtx_init(&bo->map_lock, mtx_plain);
+   simple_mtx_init(&bo->clientptr_range_lock, mtx_plain);
    pipe_reference_init(&bo->b.base.reference, 1);
    bo->b.base.placement = initial_domain;
    bo->b.base.alignment_log2 = util_logbase2(alignment);
@@ -755,6 +773,14 @@ static struct amdgpu_winsys_bo *amdgpu_create_bo(struct amdgpu_winsys *aws,
    simple_mtx_unlock(&aws->stats_lock);
 
    amdgpu_add_buffer_to_global_list(aws, bo);
+
+   if (clientptr_heap) {
+      amdgpu_clientptr_heap_reference(&bo->clientptr_heap, clientptr_heap);
+
+      simple_mtx_lock(&clientptr_heap->bos_lock);
+      list_addtail(&bo->clientptr_heap_link, &clientptr_heap->bos);
+      simple_mtx_unlock(&clientptr_heap->bos_lock);
+   }
 
    return &bo->b;
 
@@ -802,7 +828,19 @@ static void amdgpu_bo_slab_destroy(struct radeon_winsys *rws, struct pb_buffer_l
       aws->slab_wasted_gtt -= get_slab_wasted_size(aws, bo);
    simple_mtx_unlock(&aws->stats_lock);
 
-   pb_slab_free(&aws->bo_slabs, &bo->entry);
+   struct amdgpu_clientptr_heap *clientptr_heap = NULL;
+   amdgpu_clientptr_heap_reference(&clientptr_heap, get_slab_entry_real_bo(&bo->b)->clientptr_heap);
+
+   if (clientptr_heap) {
+      pb_slab_free(&clientptr_heap->slabs, &bo->entry);
+
+      if (p_atomic_read(&clientptr_heap->dead))
+         pb_slabs_reclaim(&clientptr_heap->slabs);
+
+      amdgpu_clientptr_heap_reference(&clientptr_heap, NULL);
+   } else {
+      pb_slab_free(&aws->bo_slabs, &bo->entry);
+   }
 }
 
 /* Return the power of two size of a slab entry matching the input size. */
@@ -825,10 +863,10 @@ static unsigned get_slab_entry_alignment(struct amdgpu_winsys *aws, unsigned siz
    return entry_size;
 }
 
-struct pb_slab *amdgpu_bo_slab_alloc(void *priv, unsigned heap, unsigned entry_size,
-                                     unsigned group_index)
+static struct pb_slab *slab_alloc(struct amdgpu_winsys *aws, unsigned heap,
+                                  unsigned entry_size, unsigned group_index,
+                                  struct amdgpu_clientptr_heap *clientptr_heap)
 {
-   struct amdgpu_winsys *aws = priv;
    enum radeon_bo_domain domains = radeon_domain_from_heap(heap);
    enum radeon_bo_flag flags = radeon_flags_from_heap(heap);
 
@@ -866,13 +904,14 @@ struct pb_slab *amdgpu_bo_slab_alloc(void *priv, unsigned heap, unsigned entry_s
 
    struct amdgpu_bo_real_reusable_slab *slab_bo =
       (struct amdgpu_bo_real_reusable_slab*)amdgpu_bo_create(aws, slab_size, slab_size,
-                                                             domains, flags);
+                                                             domains, flags, clientptr_heap);
    if (!slab_bo)
       return NULL;
 
    /* The slab is not suballocated. */
    assert(is_real_bo(&slab_bo->b.b.b));
    assert(slab_bo->b.b.b.type == AMDGPU_BO_REAL_REUSABLE_SLAB);
+   assert(slab_bo->b.b.clientptr_heap == clientptr_heap);
 
    /* We can get a buffer from pb_cache that is slightly larger. */
    slab_size = slab_bo->b.b.b.base.size;
@@ -916,6 +955,12 @@ struct pb_slab *amdgpu_bo_slab_alloc(void *priv, unsigned heap, unsigned entry_s
 fail:
    amdgpu_winsys_bo_reference(aws, (struct amdgpu_winsys_bo**)&slab_bo, NULL);
    return NULL;
+}
+
+struct pb_slab *amdgpu_bo_slab_alloc(void *priv, unsigned heap, unsigned entry_size,
+                                     unsigned group_index)
+{
+   return slab_alloc(priv, heap, entry_size, group_index, NULL);
 }
 
 void amdgpu_bo_slab_free(struct amdgpu_winsys *aws, struct pb_slab *slab)
@@ -1053,7 +1098,8 @@ sparse_backing_alloc(struct amdgpu_winsys *aws, struct amdgpu_bo_sparse *bo,
                               /* Set the interprocess sharing flag to disable pb_cache because
                                * amdgpu_bo_wait doesn't wait for active CS jobs.
                                */
-                              ~RADEON_FLAG_NO_INTERPROCESS_SHARING) | RADEON_FLAG_NO_SUBALLOC);
+                              ~RADEON_FLAG_NO_INTERPROCESS_SHARING) | RADEON_FLAG_NO_SUBALLOC,
+                             NULL);
       if (!buf) {
          FREE(best_backing->chunks);
          FREE(best_backing);
@@ -1451,7 +1497,8 @@ amdgpu_bo_create(struct amdgpu_winsys *aws,
                  uint64_t size,
                  unsigned alignment,
                  enum radeon_bo_domain domain,
-                 enum radeon_bo_flag flags)
+                 enum radeon_bo_flag flags,
+                 struct amdgpu_clientptr_heap *clientptr_heap)
 {
    struct amdgpu_winsys_bo *bo;
 
@@ -1464,7 +1511,8 @@ amdgpu_bo_create(struct amdgpu_winsys *aws,
       return amdgpu_bo_sparse_create(aws, size, domain, flags);
    }
 
-   unsigned max_slab_entry_size = 1 << (aws->bo_slabs.min_order + aws->bo_slabs.num_orders - 1);
+   struct pb_slabs *slabs = clientptr_heap ? &clientptr_heap->slabs : &aws->bo_slabs;
+   unsigned max_slab_entry_size = 1 << (slabs->min_order + slabs->num_orders - 1);
    int heap = radeon_get_heap_index(domain, flags);
 
    /* Sub-allocate small buffers from slabs. */
@@ -1495,12 +1543,12 @@ amdgpu_bo_create(struct amdgpu_winsys *aws,
          }
       }
 
-      entry = pb_slab_alloc(&aws->bo_slabs, alloc_size, heap);
+      entry = pb_slab_alloc(slabs, alloc_size, heap);
       if (!entry) {
          /* Clean up buffer managers and try again. */
          amdgpu_clean_up_buffer_managers(aws);
 
-         entry = pb_slab_alloc(&aws->bo_slabs, alloc_size, heap);
+         entry = pb_slab_alloc(slabs, alloc_size, heap);
       }
       if (!entry)
          return NULL;
@@ -1510,6 +1558,7 @@ amdgpu_bo_create(struct amdgpu_winsys *aws,
       slab_bo->b.base.size = size;
       slab_bo->b.unique_id = __sync_fetch_and_add(&aws->next_bo_unique_id, 1);
       assert(alignment <= 1 << slab_bo->b.base.alignment_log2);
+      assert(clientptr_heap == get_slab_entry_real_bo(&slab_bo->b)->clientptr_heap);
 
       simple_mtx_lock(&aws->stats_lock);
       if (domain & RADEON_DOMAIN_VRAM)
@@ -1531,6 +1580,11 @@ no_slab:
       alignment = align(alignment, aws->info.gart_page_size);
    }
 
+   /* don't overflow size in pipe_clientptr_range */
+   if (clientptr_heap && size > UINT32_MAX) {
+      return NULL;
+   }
+
    bool use_reusable_pool = !(domain & RADEON_DOMAIN_DOORBELL) &&
       (flags & RADEON_FLAG_NO_INTERPROCESS_SHARING) &&
       !(flags & (RADEON_FLAG_DISCARDABLE));
@@ -1544,35 +1598,69 @@ no_slab:
        bo = (struct amdgpu_winsys_bo*)
             pb_cache_reclaim_buffer(&aws->bo_cache, size, alignment, 0, heap);
        if (bo) {
+          struct amdgpu_bo_real *real = get_real_bo(bo);
+
+          if (real->clientptr_heap && real->clientptr_heap != clientptr_heap)
+             amdgpu_bo_destroy_clientptr(aws, real);
+
           /* If the buffer is amdgpu_bo_real_reusable, but we need amdgpu_bo_real_reusable_slab,
            * keep the allocation but make the structure bigger.
            */
           if (flags & RADEON_FLAG_WINSYS_SLAB_BACKING && bo->type == AMDGPU_BO_REAL_REUSABLE) {
-             const unsigned orig_size = sizeof(struct amdgpu_bo_real_reusable);
-             const unsigned new_size = sizeof(struct amdgpu_bo_real_reusable_slab);
-             struct amdgpu_winsys_bo *new_bo =
-                (struct amdgpu_winsys_bo*)REALLOC(bo, orig_size, new_size);
+             struct amdgpu_bo_real_reusable_slab *new_bo =
+                CALLOC_STRUCT(amdgpu_bo_real_reusable_slab);
 
              if (!new_bo) {
                 amdgpu_winsys_bo_reference(aws, &bo, NULL);
                 return NULL;
              }
 
-             memset((uint8_t*)new_bo + orig_size, 0, new_size - orig_size);
-             bo = new_bo;
+             if (aws->debug_all_bos)
+                simple_mtx_lock(&aws->global_bo_list_lock);
+
+             if (real->clientptr_heap)
+                simple_mtx_lock(&real->clientptr_heap->bos_lock);
+
+             memcpy(new_bo, bo, sizeof(struct amdgpu_bo_real_reusable));
+
+             if (real->clientptr_heap) {
+                list_replace(&real->clientptr_heap_link, &new_bo->b.b.clientptr_heap_link);
+
+                simple_mtx_unlock(&real->clientptr_heap->bos_lock);
+             }
+
+             if (aws->debug_all_bos) {
+                list_replace(&real->global_list_item, &new_bo->b.b.global_list_item);
+
+                simple_mtx_unlock(&aws->global_bo_list_lock);
+             }
+
+             FREE(bo);
+
+             bo = &new_bo->b.b.b;
              bo->type = AMDGPU_BO_REAL_REUSABLE_SLAB;
           }
+
+          real = get_real_bo(bo);
+          if (clientptr_heap && !real->clientptr_heap) {
+             amdgpu_clientptr_heap_reference(&real->clientptr_heap, clientptr_heap);
+
+             simple_mtx_lock(&clientptr_heap->bos_lock);
+             list_addtail(&real->clientptr_heap_link, &clientptr_heap->bos);
+             simple_mtx_unlock(&clientptr_heap->bos_lock);
+          }
+
           return &bo->base;
        }
    }
 
    /* Create a new one. */
-   bo = amdgpu_create_bo(aws, size, alignment, domain, flags, heap);
+   bo = amdgpu_create_bo(aws, size, alignment, domain, flags, heap, clientptr_heap);
    if (!bo) {
       /* Clean up buffer managers and try again. */
       amdgpu_clean_up_buffer_managers(aws);
 
-      bo = amdgpu_create_bo(aws, size, alignment, domain, flags, heap);
+      bo = amdgpu_create_bo(aws, size, alignment, domain, flags, heap, clientptr_heap);
       if (!bo)
          return NULL;
    }
@@ -1585,10 +1673,11 @@ amdgpu_buffer_create(struct radeon_winsys *rws,
                      uint64_t size,
                      unsigned alignment,
                      enum radeon_bo_domain domain,
-                     enum radeon_bo_flag flags)
+                     enum radeon_bo_flag flags,
+                     struct radeon_clientptr_heap *clientptr_heap)
 {
    struct pb_buffer_lean * res = amdgpu_bo_create(amdgpu_winsys(rws), size, alignment, domain,
-                           flags);
+                           flags, amdgpu_clientptr_heap(clientptr_heap));
    return res;
 }
 
@@ -2027,6 +2116,342 @@ static bool amdgpu_buffer_assign_vma(struct radeon_winsys *rws, struct pb_buffer
    return r == 0;
 }
 
+static bool amdgpu_bo_can_reclaim_clientptr_slab(void *priv, struct pb_slab_entry *entry)
+{
+   struct amdgpu_clientptr_heap *clientptr_heap = priv;
+
+   if (p_atomic_read(&clientptr_heap->dead))
+      return true;
+
+   return amdgpu_bo_can_reclaim_slab(clientptr_heap->aws, entry);
+}
+
+static struct pb_slab *amdgpu_bo_clientptr_slab_alloc(void *priv, unsigned heap,
+                                                      unsigned entry_size, unsigned group_index)
+{
+   struct amdgpu_clientptr_heap *clientptr_heap = priv;
+
+   return slab_alloc(clientptr_heap->aws, heap, entry_size, group_index,
+                                        clientptr_heap);
+}
+
+static void amdgpu_bo_clientptr_slab_free(void *priv, struct pb_slab *slab)
+{
+   struct amdgpu_clientptr_heap *clientptr_heap = priv;
+
+   amdgpu_bo_slab_free(clientptr_heap->aws, slab);
+}
+
+static struct radeon_clientptr_heap *amdgpu_clientptr_heap_create(struct radeon_winsys *rws)
+{
+   struct amdgpu_winsys *aws = amdgpu_winsys(rws);
+   struct amdgpu_clientptr_heap *obj = CALLOC_STRUCT(amdgpu_clientptr_heap);
+
+   if (!obj)
+      return NULL;
+
+   obj->aws = aws;
+
+   if (!pb_slabs_init(&obj->slabs,
+                      aws->bo_slabs.min_order,
+                      aws->bo_slabs.min_order + aws->bo_slabs.num_orders - 1,
+                      aws->bo_slabs.num_heaps,
+                      aws->bo_slabs.allow_three_fourths_allocations,
+                      obj,
+                      amdgpu_bo_can_reclaim_clientptr_slab,
+                      amdgpu_bo_clientptr_slab_alloc,
+                      amdgpu_bo_clientptr_slab_free)) {
+      FREE(obj);
+      return NULL;
+   }
+
+   list_inithead(&obj->bos);
+   simple_mtx_init(&obj->bos_lock, mtx_plain);
+
+   list_inithead(&obj->free_ranges);
+   simple_mtx_init(&obj->free_ranges_lock, mtx_plain);
+
+   pipe_reference_init(&obj->ref, 1);
+
+   simple_mtx_lock(&aws->clientptr_heaps_lock);
+   list_addtail(&obj->aws_link, &aws->clientptr_heaps);
+   simple_mtx_unlock(&aws->clientptr_heaps_lock);
+
+   return (struct radeon_clientptr_heap *)obj;
+}
+
+void amdgpu_clientptr_heap_free(struct amdgpu_clientptr_heap *clientptr_heap)
+{
+   pb_slabs_deinit(&clientptr_heap->slabs);
+
+   assert(list_is_empty(&clientptr_heap->bos));
+   simple_mtx_destroy(&clientptr_heap->bos_lock);
+
+   list_for_each_entry_safe(struct amdgpu_clientptr_range, range,
+                       &clientptr_heap->free_ranges, free_ranges_link) {
+      mesa_loge("amdgpu: freeing leaked client pointer range %p-%p.",
+                range->b.start, range->b.start + range->b.size);
+      munmap(range->b.start, range->b.size);
+      list_del(&range->free_ranges_link);
+      FREE(range);
+   }
+
+   simple_mtx_destroy(&clientptr_heap->free_ranges_lock);
+
+   FREE(clientptr_heap);
+}
+
+static void amdgpu_clientptr_release_cache(void *winsys,
+                               struct pb_buffer_lean *_buf,
+                               void *ctx)
+{
+   struct amdgpu_winsys *aws = (struct amdgpu_winsys *) winsys;
+   struct amdgpu_bo_real *bo = get_real_bo(amdgpu_winsys_bo(_buf));
+   struct amdgpu_clientptr_heap *clientptr_heap = (struct amdgpu_clientptr_heap *)ctx;
+
+   if (bo->clientptr_heap == clientptr_heap)
+      amdgpu_bo_destroy_clientptr(aws, bo);
+}
+
+static void amdgpu_clientptr_heap_destroy(struct radeon_winsys *rws,
+                              struct radeon_clientptr_heap *pclientptr_heap)
+{
+   struct amdgpu_winsys *aws = amdgpu_winsys(rws);
+   struct amdgpu_clientptr_heap *clientptr_heap = amdgpu_clientptr_heap(pclientptr_heap);
+
+   p_atomic_set(&clientptr_heap->dead, true);
+
+   /* start reclaiming slabs */
+   pb_slabs_reclaim(&clientptr_heap->slabs);
+
+   /* detach all buffers in the cache */
+   pb_cache_all_buffers(&aws->bo_cache, amdgpu_clientptr_release_cache, clientptr_heap);
+
+   simple_mtx_lock(&aws->clientptr_heaps_lock);
+   list_del(&clientptr_heap->aws_link);
+   simple_mtx_unlock(&aws->clientptr_heaps_lock);
+
+   /* buffers in the command stream will trigger the final cleanup */
+   amdgpu_clientptr_heap_reference(&clientptr_heap, NULL);
+}
+
+static bool amdgpu_do_map_clientptr(struct radeon_winsys *rws,
+                                    struct amdgpu_bo_real *bo,
+                                    struct pipe_clientptr_range *clientptr_range)
+{
+   struct amdgpu_winsys *aws = amdgpu_winsys(rws);
+
+   /* virtio's amdvgpu_bo_cpu_map caches the map address until unmapped with
+    * amdvgpu_bo_cpu_unmap, which calls unmap when we need to reserve over
+    * the range, so use DRM manually until this is supported */
+   assert(!aws->info.is_virtio);
+   assert(!bo->is_user_ptr);
+   assert(clientptr_range->size == bo->b.base.size);
+
+   union drm_amdgpu_gem_mmap args;
+   memset(&args, 0, sizeof(args));
+   args.in.handle = bo->kms_handle;
+
+   if (drm_ioctl_write_read(aws->fd, DRM_AMDGPU_GEM_MMAP, &args, sizeof(args)))
+      return false;
+
+   void *cpu = mmap(clientptr_range->start, clientptr_range->size, PROT_READ | PROT_WRITE,
+                    MAP_SHARED | MAP_FIXED, aws->fd, args.out.addr_ptr);
+   if (cpu == MAP_FAILED)
+      return false;
+
+   assert(cpu == clientptr_range->start);
+
+   return true;
+}
+
+static bool amdgpu_bo_map_clientptr(struct radeon_winsys *rws, struct pb_buffer_lean *buf,
+                                    struct pipe_clientptr_range *new_clientptr_range,
+                                    uint8_t **ptr, size_t *range_size)
+{
+   struct amdgpu_winsys_bo *bo = amdgpu_winsys_bo(buf);
+   struct amdgpu_bo_real *real;
+   uint64_t offset = 0;
+   bool ret;
+
+   if (bo->type == AMDGPU_BO_SPARSE)
+      return false;
+
+   if (is_real_bo(bo)) {
+      real = get_real_bo(bo);
+   } else {
+      real = get_slab_entry_real_bo(bo);
+      offset = get_slab_entry_offset(bo);
+   }
+
+   if (!real->clientptr_heap)
+      return false;
+
+   p_atomic_inc(&real->clientptr_map_count);
+   /* map_count must protect against using an unmapped range */
+   __atomic_thread_fence(__ATOMIC_SEQ_CST);
+   struct amdgpu_clientptr_range *clientptr_range = p_atomic_read(&real->clientptr_range);
+
+   if (clientptr_range) {
+      *ptr = clientptr_range->b.start + offset;
+      *range_size = 0;
+      return true;
+   }
+
+   simple_mtx_lock(&real->clientptr_range_lock);
+
+   /* Check again in case of race with ourselves. */
+   clientptr_range = real->clientptr_range;
+
+   if (clientptr_range) {
+      *ptr = clientptr_range->b.start + offset;
+      *range_size = 0;
+      ret = true;
+   } else if (!new_clientptr_range || new_clientptr_range->size != real->b.base.size) {
+      *ptr = NULL;
+      assert(real->b.base.size < SIZE_MAX);
+      *range_size = (size_t) real->b.base.size;
+      ret = true;
+   } else if (!(clientptr_range = CALLOC_STRUCT(amdgpu_clientptr_range))) {
+      ret = false;
+   } else if (!amdgpu_do_map_clientptr(rws, real, new_clientptr_range)) {
+      FREE(clientptr_range);
+      clientptr_range = NULL;
+      ret = false;
+   } else {
+      clientptr_range->b = *new_clientptr_range;
+      new_clientptr_range->start = NULL;
+      new_clientptr_range->size = 0;
+      p_atomic_set(&real->clientptr_range, clientptr_range);
+
+      *ptr = clientptr_range->b.start + offset;
+      *range_size = 0;
+      ret = true;
+   }
+
+   simple_mtx_unlock(&real->clientptr_range_lock);
+
+   if (!clientptr_range)
+      p_atomic_dec(&real->clientptr_map_count);
+
+   return ret;
+}
+
+static void amdgpu_bo_unmap_clientptr(struct radeon_winsys *rws, struct pb_buffer_lean *buf)
+{
+   struct amdgpu_winsys_bo *bo = amdgpu_winsys_bo(buf);
+   struct amdgpu_bo_real *real = is_real_bo(bo) ? get_real_bo(bo) : get_slab_entry_real_bo(bo);
+
+   assert(real->clientptr_heap);
+   assert(real->clientptr_map_count != 0 && "too many unmaps");
+
+   p_atomic_dec(&real->clientptr_map_count);
+}
+
+static bool amdgpu_bo_unmap_clientptr_range(struct amdgpu_bo_real *bo,
+                                            struct amdgpu_clientptr_range **range)
+{
+   if (p_atomic_read(&bo->clientptr_range) == NULL)
+      return true;
+
+   if (p_atomic_read(&bo->clientptr_map_count) > 0)
+      return false;
+
+   simple_mtx_lock(&bo->clientptr_range_lock);
+
+   struct amdgpu_clientptr_range *old_range = bo->clientptr_range;
+
+   /* Check again in case of race with ourselves. */
+   if (!old_range) {
+      simple_mtx_unlock(&bo->clientptr_range_lock);
+      return true;
+   }
+
+   p_atomic_set(&bo->clientptr_range, NULL);
+   /* map_count must protect against using an unmapped range */
+   __atomic_thread_fence(__ATOMIC_SEQ_CST);
+   if (p_atomic_read(&bo->clientptr_map_count) > 0) {
+      p_atomic_set(&bo->clientptr_range, old_range);
+      simple_mtx_unlock(&bo->clientptr_range_lock);
+      return false;
+   }
+
+   if (mmap(old_range->b.start, old_range->b.size, PROT_READ | PROT_WRITE, MAP_PRIVATE |
+            MAP_ANONYMOUS | MAP_FIXED | MAP_NORESERVE, -1, 0) == MAP_FAILED) {
+      mesa_loge("amdgpu: failed to release client pointer range %p-%p",
+                old_range->b.start, old_range->b.start + old_range->b.size);
+      p_atomic_set(&bo->clientptr_range, old_range);
+      simple_mtx_unlock(&bo->clientptr_range_lock);
+      return false;
+   }
+
+   simple_mtx_unlock(&bo->clientptr_range_lock);
+
+   *range = old_range;
+   return true;
+}
+
+static void amdgpu_bo_destroy_clientptr(struct amdgpu_winsys *aws, struct amdgpu_bo_real *bo)
+{
+   struct amdgpu_clientptr_heap *clientptr_heap = bo->clientptr_heap;
+   struct amdgpu_clientptr_range *range = NULL;
+
+   ASSERTED bool ret = amdgpu_bo_unmap_clientptr_range(bo, &range);
+   assert(ret && "amdgpu: can't destroy a client-pointer bo still mapped.\n");
+
+   if (range) {
+      simple_mtx_lock(&clientptr_heap->free_ranges_lock);
+      list_addtail(&range->free_ranges_link, &clientptr_heap->free_ranges);
+      simple_mtx_unlock(&clientptr_heap->free_ranges_lock);
+   }
+
+   simple_mtx_lock(&clientptr_heap->bos_lock);
+   list_del(&bo->clientptr_heap_link);
+   simple_mtx_unlock(&clientptr_heap->bos_lock);
+
+   assert(!bo->clientptr_map_count);
+   amdgpu_clientptr_heap_reference(&bo->clientptr_heap, NULL);
+}
+
+static bool amdgpu_clientptr_reclaim(struct radeon_winsys *rws,
+                                     struct radeon_clientptr_heap *pclientptr_heap,
+                                     bool release_all, struct pipe_clientptr_range *range)
+{
+   struct amdgpu_clientptr_heap *clientptr_heap = amdgpu_clientptr_heap(pclientptr_heap);
+   struct amdgpu_clientptr_range *free_range = NULL;
+
+   simple_mtx_lock(&clientptr_heap->free_ranges_lock);
+
+   if (!list_is_empty(&clientptr_heap->free_ranges)) {
+      free_range = list_first_entry(&clientptr_heap->free_ranges, struct amdgpu_clientptr_range,
+                                    free_ranges_link);
+
+      list_del(&free_range->free_ranges_link);
+
+      *range = free_range->b;
+      FREE(free_range);
+   }
+
+   simple_mtx_unlock(&clientptr_heap->free_ranges_lock);
+
+   if (free_range) return true;
+   if (!release_all) return false;
+
+   simple_mtx_lock(&clientptr_heap->bos_lock);
+
+   list_for_each_entry(struct amdgpu_bo_real, mapped_bo, &clientptr_heap->bos, clientptr_heap_link) {
+      if (amdgpu_bo_unmap_clientptr_range(mapped_bo, &free_range) && free_range) {
+         *range = free_range->b;
+         FREE(free_range);
+         break;
+      }
+   }
+
+   simple_mtx_unlock(&clientptr_heap->bos_lock);
+
+   return !!free_range;
+}
+
 void amdgpu_bo_init_functions(struct amdgpu_screen_winsys *sws)
 {
    sws->base.buffer_set_metadata = amdgpu_buffer_set_metadata;
@@ -2050,4 +2475,12 @@ void amdgpu_bo_init_functions(struct amdgpu_screen_winsys *sws)
    sws->base.alloc_vm = amdgpu_alloc_vm;
    sws->base.free_vm = amdgpu_free_vm;
    sws->base.buffer_assign_vma = amdgpu_buffer_assign_vma;
+
+   if (!sws->aws->info.is_virtio) {
+      sws->base.clientptr_heap_create = amdgpu_clientptr_heap_create;
+      sws->base.clientptr_heap_destroy = amdgpu_clientptr_heap_destroy;
+      sws->base.buffer_map_clientptr = amdgpu_bo_map_clientptr;
+      sws->base.buffer_unmap_clientptr = amdgpu_bo_unmap_clientptr;
+      sws->base.clientptr_reclaim = amdgpu_clientptr_reclaim;
+   }
 }

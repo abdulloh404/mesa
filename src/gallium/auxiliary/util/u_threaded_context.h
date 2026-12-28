@@ -429,9 +429,9 @@ struct threaded_transfer {
    bool cpu_storage_mapped;
 
    uint8_t *clientptr;
-   int clientptr_refcnt;
+   int clientptr_refcnt; /* -1 if never mapped */
 
-   struct pipe_transfer *clientptr_upload;
+   struct u_upload_transfer *clientptr_upload;
 };
 
 struct threaded_query {
@@ -898,13 +898,14 @@ tc_buffer_disable_cpu_storage(struct pipe_resource *buf)
 {
    struct threaded_resource *tres = threaded_resource(buf);
 
+   tres->allow_cpu_storage = false;
+
    threaded_resource_free_clientptr_storage(tres);
 
    if (tres->cpu_storage) {
       align_free(tres->cpu_storage);
       tres->cpu_storage = NULL;
    }
-   tres->allow_cpu_storage = false;
 }
 
 static inline void

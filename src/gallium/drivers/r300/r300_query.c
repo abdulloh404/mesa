@@ -46,7 +46,8 @@ static struct pipe_query *r300_create_query(struct pipe_context *pipe,
                                       r300screen->info.gart_page_size,
                                       r300screen->info.gart_page_size,
                                       RADEON_DOMAIN_GTT,
-                                      RADEON_FLAG_NO_INTERPROCESS_SHARING);
+                                      RADEON_FLAG_NO_INTERPROCESS_SHARING,
+                                      NULL);
     if (!q->buf) {
         FREE(q);
         return NULL;

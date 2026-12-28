@@ -112,7 +112,58 @@ struct amdgpu_bo_real {
    /* Whether this is a slab buffer and alt_fence was set on one of the slab entries. */
    bool slab_has_busy_alt_fences;
    bool vm_always_valid;
+
+   /* Heap to release client pointer range to on unmap. */
+   struct amdgpu_clientptr_heap *clientptr_heap;
+   struct list_head clientptr_heap_link;
+
+   /* Client pointer address range the buffer is mapped to, parallel to normal maps. */
+   struct amdgpu_clientptr_range *clientptr_range;
+   simple_mtx_t clientptr_range_lock;
+   int clientptr_map_count;
 };
+
+struct amdgpu_clientptr_range {
+   struct pipe_clientptr_range b;
+   struct list_head free_ranges_link;
+};
+
+struct amdgpu_clientptr_heap {
+   struct pipe_reference ref; /* held by all bos in the heap */
+   struct amdgpu_winsys *aws;
+
+   struct pb_slabs slabs;
+
+   /* All alive buffers in the heap, including those in the pb_cache. */
+   struct list_head bos;
+   simple_mtx_t bos_lock;
+
+   /* Once a buffer in bos is destroyed, clientptr_range is moved here. */
+   struct list_head free_ranges;
+   simple_mtx_t free_ranges_lock;
+
+   bool dead;
+   struct list_head aws_link;
+};
+
+static inline struct amdgpu_clientptr_heap *
+amdgpu_clientptr_heap(struct radeon_clientptr_heap *clientptr_heap)
+{
+   return (struct amdgpu_clientptr_heap *)clientptr_heap;
+}
+
+void amdgpu_clientptr_heap_free(struct amdgpu_clientptr_heap *clientptr_heap);
+
+static inline void
+amdgpu_clientptr_heap_reference(struct amdgpu_clientptr_heap **dst,
+                                struct amdgpu_clientptr_heap *src)
+{
+   struct amdgpu_clientptr_heap *old = *dst;
+
+   if (pipe_reference(old ? &old->ref : NULL, src ? &src->ref : NULL))
+      amdgpu_clientptr_heap_free(old);
+   *dst = src;
+}
 
 /* Same as amdgpu_bo_real except this BO isn't destroyed when its reference count drops to 0.
  * Instead it's cached in pb_cache for later reuse.
@@ -278,7 +329,8 @@ struct pb_buffer_lean *amdgpu_bo_create(struct amdgpu_winsys *aws,
                                    uint64_t size,
                                    unsigned alignment,
                                    enum radeon_bo_domain domain,
-                                   enum radeon_bo_flag flags);
+                                   enum radeon_bo_flag flags,
+                                   struct amdgpu_clientptr_heap *clientptr_heap);
 void amdgpu_bo_destroy(struct amdgpu_winsys *aws, struct pb_buffer_lean *_buf);
 void *amdgpu_bo_map(struct radeon_winsys *rws,
                     struct pb_buffer_lean *buf,

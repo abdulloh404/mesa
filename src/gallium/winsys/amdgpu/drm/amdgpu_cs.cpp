@@ -646,7 +646,7 @@ static bool amdgpu_ib_new_buffer(struct amdgpu_winsys *aws,
 
    pb = amdgpu_bo_create(aws, buffer_size,
                          aws->info.gart_page_size,
-                         domain, (radeon_bo_flag)flags);
+                         domain, (radeon_bo_flag)flags, NULL);
    if (!pb) {
       mesa_loge("amdgpu: failed to create IB buffer: size=%u\n", buffer_size);
       return false;
@@ -951,7 +951,7 @@ amdgpu_cs_setup_preemption(struct radeon_cmdbuf *rcs, const uint32_t *preamble_i
                                   RADEON_DOMAIN_VRAM,
                                   (radeon_bo_flag)
                                   (RADEON_FLAG_NO_INTERPROCESS_SHARING |
-                                   RADEON_FLAG_GTT_WC));
+                                   RADEON_FLAG_GTT_WC), NULL);
    if (!preamble_bo)
       return false;
 

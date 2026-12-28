@@ -311,7 +311,19 @@ struct si_resource {
 struct si_transfer {
    struct threaded_transfer b;
    struct si_resource *staging;
+   struct u_upload_transfer *clientptr_upload;
 };
+
+struct si_clientptr_heap {
+   struct tc_clientptr_heap b;
+   struct radeon_clientptr_heap *ws_heap;
+};
+
+static inline struct si_clientptr_heap *
+si_clientptr_heap(struct pipe_clientptr_heap *clientptr_heap)
+{
+   return (struct si_clientptr_heap *)clientptr_heap;
+}
 
 struct si_texture {
    struct si_resource buffer;

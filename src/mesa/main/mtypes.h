@@ -1486,7 +1486,7 @@ struct gl_buffer_object
 
    /** Is set to size of a needed pointer range the failure path of
     *  glMapBuffer*Range (access=GL_MAP_CLIENT_POINTER_BIT_MESA)  */
-   unsigned ClientPointerSize;
+   GLsizeiptr ClientPointerSize;
 };
 
 

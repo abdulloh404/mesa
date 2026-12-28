@@ -949,7 +949,7 @@ struct pipe_context {
    void *(*transfer_map_clientptr_range)(struct pipe_context *,
                         struct pipe_transfer *transfer,
                         struct pipe_clientptr_range *clientptr_range,
-                        uint32_t *size);
+                        size_t *size);
 
    /**
     * Releases and potentially unmaps a client pointer returned from

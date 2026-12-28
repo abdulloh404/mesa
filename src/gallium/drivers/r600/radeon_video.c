@@ -174,7 +174,7 @@ void rvid_join_surfaces(struct r600_common_context *rctx,
 	alignment *= 2;
 
 	pb = ws->buffer_create(ws, size, alignment, RADEON_DOMAIN_VRAM,
-			       RADEON_FLAG_GTT_WC);
+			       RADEON_FLAG_GTT_WC, NULL);
 	if (!pb)
 		return;
 

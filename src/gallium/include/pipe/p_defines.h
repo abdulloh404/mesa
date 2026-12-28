@@ -1206,7 +1206,6 @@ struct pipe_caps {
    unsigned multiview;
    unsigned max_label_length;
    uint64_t max_timeline_semaphore_difference;
-   unsigned map_client_pointer;
 
    /** for CL SVM */
    uint64_t min_vma;

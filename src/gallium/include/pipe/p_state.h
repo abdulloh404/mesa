@@ -1563,7 +1563,7 @@ struct pipe_clientptr_heap
 struct pipe_clientptr_range
 {
    uint8_t *start;
-   uint32_t size;
+   size_t size;
 };
 
 #ifdef __cplusplus
