@@ -23,6 +23,10 @@ struct nir_to_msl_options {
     * the render target has. This leads to an incorrect calculation of the
     * component count for the render target formats. */
    uint8_t rts_component_count[MAX_DRAW_BUFFERS];
+
+   /* Fragment shader of a single-sample pipeline: the input sample mask has
+    * only one bit, so it does not need the sample ID. */
+   bool single_sample;
 };
 
 /* Assumes nir_shader_gather_info has been called beforehand. */

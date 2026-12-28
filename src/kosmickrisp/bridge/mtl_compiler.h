@@ -37,6 +37,10 @@ mtl_new_compute_pipeline_state(mtl_compiler *compiler,
 /* Render pipeline descriptor */
 mtl_render_pipeline_descriptor *mtl_new_render_pipeline_descriptor(void);
 
+/* Lets indirect command buffers inherit the pipeline */
+void mtl_render_pipeline_descriptor_set_support_icb(
+   mtl_render_pipeline_descriptor *descriptor, bool support);
+
 void mtl_render_pipeline_descriptor_set_vertex_shader(
    mtl_render_pipeline_descriptor *descriptor, mtl_function_descriptor *shader);
 

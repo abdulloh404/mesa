@@ -200,6 +200,7 @@ kk_ResetCommandPool(VkDevice _device, VkCommandPool commandPool,
 
    if (flags & VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT) {
       kk_cmd_pool_release_mtl_objects(pool);
+      kk_device_release_free_icbs(kk_cmd_pool_device(pool));
    }
 
    return VK_SUCCESS;
@@ -213,6 +214,7 @@ kk_TrimCommandPool(VkDevice device, VkCommandPool commandPool,
 
    vk_command_pool_trim(&pool->vk, flags);
    kk_cmd_pool_destroy_bos(pool);
+   kk_device_release_free_icbs(kk_cmd_pool_device(pool));
 }
 
 void

@@ -999,20 +999,94 @@ kk_nir_lower_vertex_id_zero_base(struct nir_shader *nir)
    return progress;
 }
 
-/* Consumes nir */
+static bool
+lower_single_sample(nir_builder *b, nir_intrinsic_instr *intr,
+                    UNUSED void *data)
+{
+   b->cursor = nir_before_instr(&intr->instr);
+   nir_def *value;
+   switch (intr->intrinsic) {
+   case nir_intrinsic_load_sample_id:
+      value = nir_imm_int(b, 0);
+      break;
+   case nir_intrinsic_load_sample_pos:
+   case nir_intrinsic_load_sample_pos_from_id:
+      value = nir_imm_vec2(b, 0.5f, 0.5f);
+      break;
+   default:
+      return false;
+   }
+   nir_def_replace(&intr->def, value);
+   return true;
+}
+
+/* With a single sample, the sample ID is always 0 and the sample position is
+ * the pixel center.  Folding them avoids declaring Metal's [[sample_id]]
+ * input, which makes the fragment shader run per sample.  The
+ * system_values_read bits are recomputed by modify_nir_info. */
+static bool
+kk_nir_lower_single_sample(nir_shader *nir)
+{
+   return nir_shader_intrinsics_pass(nir, lower_single_sample,
+                                     nir_metadata_control_flow, NULL);
+}
+
+/* Returns why render pipelines with this fragment shader can't support
+ * indirect command buffers, see enum kk_icb_support.  Must run after
+ * nir_to_msl, which adds the sample ID when the shader reads the sample
+ * position or the input sample mask. */
+static enum kk_icb_support
+kk_fs_icb_support(nir_shader *nir)
+{
+   nir_foreach_function_impl(impl, nir) {
+      nir_foreach_block(block, impl) {
+         nir_foreach_instr(instr, block) {
+            if (instr->type != nir_instr_type_intrinsic)
+               continue;
+            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+            if (intr->intrinsic != nir_intrinsic_load_interpolated_input)
+               continue;
+            nir_intrinsic_instr *bary = nir_src_as_intrinsic(intr->src[0]);
+            if (bary &&
+                nir_intrinsic_interp_mode(bary) == INTERP_MODE_NOPERSPECTIVE)
+               return KK_ICB_NO_NOPERSPECTIVE;
+         }
+      }
+   }
+
+   if (BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID))
+      return KK_ICB_NO_SAMPLE_ID;
+
+   return KK_ICB_SUPPORTED;
+}
+
+/* Consumes nir.  For a fragment shader, icb_support gets its enum
+ * kk_icb_support if not NULL. */
 static void
 kk_compile_msl(struct kk_physical_device *pdev, nir_shader *nir,
                const struct vk_graphics_pipeline_state *state,
-               struct msl_compile_data *data, const bool apply_wa19)
+               struct msl_compile_data *data, const bool apply_wa19,
+               uint8_t *icb_support)
 {
    NIR_PASS(_, nir, kk_nir_lower_poly);
+
+   const bool single_sample = nir->info.stage == MESA_SHADER_FRAGMENT &&
+                              state && state->ms &&
+                              state->ms->rasterization_samples == 1u;
+   if (single_sample)
+      NIR_PASS(_, nir, kk_nir_lower_single_sample);
 
    msl_optimize_nir(nir);
    modify_nir_info(nir);
 
+   /* No later pass may bring the sample ID back. */
+   assert(!single_sample ||
+          !BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID));
+
    struct nir_to_msl_options translate_options = {
       .mem_ctx = NULL,
       .disabled_workarounds = pdev->settings.disabled_workarounds,
+      .single_sample = single_sample,
    };
 
    if (!apply_wa19)
@@ -1039,6 +1113,8 @@ kk_compile_msl(struct kk_physical_device *pdev, nir_shader *nir,
    }
 
    data->code = nir_to_msl(nir, &translate_options);
+   if (icb_support && nir->info.stage == MESA_SHADER_FRAGMENT)
+      *icb_support = kk_fs_icb_support(nir);
    const char *entrypoint_name = nir_shader_get_entrypoint(nir)->function->name;
 
    /* We need to steal so it doesn't get destroyed with the nir. Needs to happen
@@ -1170,7 +1246,7 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
       nir->info.stage = MESA_SHADER_COMPUTE;
       memset(&nir->info.cs, 0, sizeof(nir->info.cs));
       nir->xfb_info = NULL;
-      kk_compile_msl(pdev, nir, state, &shader->gs_main, apply_wa19);
+      kk_compile_msl(pdev, nir, state, &shader->gs_main, apply_wa19, NULL);
 
       /* From here on, nir is the rasterization VS of the GS */
       nir = rast;
@@ -1189,7 +1265,9 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
    /* KK_WORKAROUND_19 Only the stage that feeds geometry will be dispatched
     * through the buggy Metal entry point. */
    apply_wa19 &= next_stage == MESA_SHADER_GEOMETRY;
-   kk_compile_msl(pdev, nir, state, &shader->msl_data[stage], apply_wa19);
+   kk_compile_msl(pdev, nir, state, &shader->msl_data[stage], apply_wa19,
+                  stage == MESA_SHADER_FRAGMENT ? &shader->info.fs.icb_support
+                                                : NULL);
 
    *shader_out = shader;
 
@@ -1485,6 +1563,9 @@ gather_graphics_pipeline_create_info(
 
       info->vs.additional_stages_bits |= BITFIELD_BIT(stage);
 
+      if (stage == MESA_SHADER_FRAGMENT)
+         info->vs.fs_icb_support = s->info.fs.icb_support;
+
       if (s->info.stage == MESA_SHADER_TESS_CTRL)
          info->vs.tess_local_thread_size = s->info.tess.tcs_output_patch_size;
 
@@ -1625,6 +1706,13 @@ kk_compile_graphics_pipeline(struct kk_device *device, struct kk_shader *vs)
       mtl_render_pipeline_descriptor_set_raster_sample_count(
          pipeline_descriptor, vs->info.vs.sample_count);
    }
+
+   /* Only single-sample pipelines support ICBs, see enum kk_icb_support */
+   pipe->gfx.icb_support = vs->info.vs.has_ms && vs->info.vs.sample_count == 1u
+                              ? vs->info.vs.fs_icb_support
+                              : KK_ICB_NO_MULTISAMPLE;
+   if (device->icb.enabled && pipe->gfx.icb_support == KK_ICB_SUPPORTED)
+      mtl_render_pipeline_descriptor_set_support_icb(pipeline_descriptor, true);
 
    pipe->gfx.render =
       mtl_new_render_pipeline(device->mtl_compiler_handle, pipeline_descriptor);
@@ -1808,6 +1896,9 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
                                      local_size_threads, &s->pipeline.cs);
    } else {
       gather_graphics_pipeline_create_info(state, shaders, total_shaders);
+      shaders[0]->info.vs.robust2_vertex_inputs =
+         vertex_robustness->vertex_inputs ==
+         VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2;
       result = kk_compile_graphics_pipeline(dev, shaders[0]);
 
       /* Free generated fragment shader */

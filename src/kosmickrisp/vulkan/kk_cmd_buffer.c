@@ -55,6 +55,10 @@ kk_cmd_release_resources(struct kk_device *dev, struct kk_cmd_buffer *cmd)
       kk_destroy_bo(dev, *bo);
    }
    util_dynarray_clear(&cmd->large_bos);
+
+   kk_device_return_icbs(dev, &cmd->icbs);
+   cmd->num_icb_commands = 0u;
+
    util_dynarray_clear(&cmd->post_render_writes);
    util_dynarray_clear(&cmd->ts_resolves);
    util_dynarray_clear(&cmd->ts_stage_map);
@@ -126,6 +130,7 @@ kk_destroy_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer)
 
    kk_cmd_release_resources(dev, cmd);
    util_dynarray_fini(&cmd->large_bos);
+   util_dynarray_fini(&cmd->icbs);
    util_dynarray_fini(&cmd->post_render_writes);
    util_dynarray_fini(&cmd->ts_resolves);
    util_dynarray_fini(&cmd->ts_stage_map);
@@ -161,6 +166,7 @@ kk_create_cmd_buffer(struct vk_command_pool *vk_pool,
    cmd->ts_resolves = UTIL_DYNARRAY_INIT;
    cmd->ts_stage_map = UTIL_DYNARRAY_INIT;
    cmd->post_render_writes = UTIL_DYNARRAY_INIT;
+   cmd->icbs = UTIL_DYNARRAY_INIT;
 
    {
       mtl_argument_table_descriptor *desc = mtl_new_argument_table_descriptor();
@@ -321,6 +327,35 @@ kk_cmd_flush_pending_barriers(struct kk_cmd_buffer *cmd,
 
    cmd->barrier.pending.before = 0u;
    cmd->barrier.pending.after = 0u;
+}
+
+/* Allocates consecutive commands in the ICBs of the command buffer: command i
+ * is command i % KK_ICB_NUM_COMMANDS of ICB i / KK_ICB_NUM_COMMANDS. They are
+ * free again when the command buffer is reset or destroyed. Returns false if
+ * Metal can't create an ICB. */
+bool
+kk_cmd_alloc_icb_commands(struct kk_cmd_buffer *cmd, uint32_t count,
+                          uint32_t *first_out)
+{
+   struct kk_device *dev = kk_cmd_buffer_device(cmd);
+   const uint32_t first = cmd->num_icb_commands;
+
+   if (unlikely(count > UINT32_MAX - KK_ICB_NUM_COMMANDS - first))
+      return false;
+
+   const uint32_t num_icbs = DIV_ROUND_UP(first + count, KK_ICB_NUM_COMMANDS);
+   while (util_dynarray_num_elements(&cmd->icbs,
+                                     mtl_indirect_command_buffer *) <
+          num_icbs) {
+      mtl_indirect_command_buffer *icb = kk_device_get_icb(dev);
+      if (unlikely(!icb))
+         return false;
+      util_dynarray_append(&cmd->icbs, icb);
+   }
+
+   cmd->num_icb_commands = first + count;
+   *first_out = first;
+   return true;
 }
 
 void
@@ -656,6 +691,25 @@ kk_barrier_requires_encoder_split(struct kk_cmd_buffer *cmd,
           (dst & VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT);
 }
 
+static bool
+kk_barrier_has_indirect_dst(const VkDependencyInfo *dep)
+{
+   const VkPipelineStageFlags2 indirect_stages =
+      VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT |
+      VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT |
+      VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+   VkPipelineStageFlags2 dst = 0;
+
+   for (uint32_t i = 0; i < dep->memoryBarrierCount; i++)
+      dst |= dep->pMemoryBarriers[i].dstStageMask;
+   for (uint32_t i = 0; i < dep->bufferMemoryBarrierCount; i++)
+      dst |= dep->pBufferMemoryBarriers[i].dstStageMask;
+   for (uint32_t i = 0; i < dep->imageMemoryBarrierCount; i++)
+      dst |= dep->pImageMemoryBarriers[i].dstStageMask;
+
+   return dst & indirect_stages;
+}
+
 VKAPI_ATTR void VKAPI_CALL
 kk_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
                        const VkDependencyInfo *pDependencyInfo)
@@ -705,9 +759,19 @@ kk_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
             /* Barriers in Vulkan render passes only support stages related to
              * render passes. So we can just use the intra-encoder barrier here.
              */
-            mtl_barrier_after_encoder_stages(
-               cmd->metal.render, after_stages, before_stages,
-               MTL_VISIBILITY_OPTION_RESOURCE_ALIAS);
+            enum mtl_visibility_options visibility =
+               MTL_VISIBILITY_OPTION_RESOURCE_ALIAS;
+
+            /* kk_draw_icb reads the count and indirect commands from a vertex
+             * shader in this encoder, so the writes must be made visible to
+             * the device.
+             */
+            if (dev->icb.enabled &&
+                kk_barrier_has_indirect_dst(pDependencyInfo))
+               visibility |= MTL_VISIBILITY_OPTION_DEVICE;
+
+            mtl_barrier_after_encoder_stages(cmd->metal.render, after_stages,
+                                             before_stages, visibility);
          }
       }
    } else {
