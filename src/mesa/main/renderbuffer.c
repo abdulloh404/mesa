@@ -230,6 +230,10 @@ _mesa_renderbuffer_alloc_storage(struct gl_context * ctx,
             }
          }
       }
+
+      /* The format has no MSAA support, but 1 sample is still valid. */
+      if (format == PIPE_FORMAT_NONE && rb->NumSamples == 1)
+         format = choose_renderbuffer_format(ctx, internalFormat, 1, 1);
    } else {
       format = choose_renderbuffer_format(ctx, internalFormat, 0, 0);
    }
