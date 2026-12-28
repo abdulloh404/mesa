@@ -178,7 +178,12 @@ nvkmd_nouveau_pdev_get_drm_primary_fd(struct nvkmd_pdev *_pdev)
    int fd = open(drm_device->nodes[DRM_NODE_PRIMARY], O_RDWR | O_CLOEXEC);
    drmFreeDevice(&drm_device);
 
-   /* TODO: Test if the FD is usable? */
+   /* Opening the primary node makes this fd DRM master if no other fd
+    * holds master. Holding master would block the Wayland compositor using
+    * the device via logind from acquiring it, so drop it. Whether we were
+    * master (ret == 0) or not (ret == -EINVAL, plain client fd), the fd is
+    * usable, so no usability test is needed. */
+   drmDropMaster(fd);
 
    pdev->primary_fd = fd;
 
