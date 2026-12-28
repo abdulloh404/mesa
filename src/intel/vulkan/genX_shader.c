@@ -1125,6 +1125,34 @@ emit_ps_shader(struct anv_batch *batch,
    }
 }
 
+#if GFX_VERx10 >= 125
+/* Preferred SLM for the workgroups whose threads fit a subslice at this
+ * shader's register count, each at its allocated (rounded up) SLM size.
+ */
+static uint32_t
+cs_preferred_slm_encode(const struct intel_device_info *devinfo,
+                        const intel_shader_bin *bin,
+                        const struct intel_cs_dispatch_info *dispatch)
+{
+   /* The allocation steps can round past the preferred maximum. */
+   const uint32_t max = intel_device_info_get_max_preferred_slm_size(devinfo);
+   const uint32_t slm =
+      MIN2(intel_compute_slm_calculate_size(devinfo->ver,
+                                            bin->info.total_shared), max);
+   const unsigned threads_per_eu = devinfo->ver >= 30 ?
+      32 / MAX2(3, intel_register_blocks(devinfo, bin->info.grf_used) + 1) :
+      devinfo->num_thread_per_eu;
+   const uint32_t eus = intel_device_info_get_eu_count_first_subslice(devinfo);
+   const uint32_t workgroups = MAX2(eus * threads_per_eu / dispatch->threads, 1);
+
+   /* One workgroup per subslice, the helper then only encodes the size. */
+   return intel_compute_preferred_slm_calc_encode_size(
+      devinfo, MIN2(workgroups * slm, max),
+      eus * devinfo->num_thread_per_eu * dispatch->simd_size,
+      dispatch->simd_size);
+}
+#endif
+
 static void
 emit_cs_shader(struct anv_batch *batch,
                struct anv_device *device,
@@ -1192,9 +1220,8 @@ emit_cs_shader(struct anv_batch *batch,
             .ThreadGroupDispatchSize            = intel_compute_threads_group_dispatch_size_walker_2(dispatch.threads),
             .SharedLocalMemorySize              = intel_compute_slm_encode_size(
                GFX_VER, bin->info.total_shared),
-            .PreferredSLMAllocationSize         = intel_compute_preferred_slm_calc_encode_size(
-               devinfo, bin->info.total_shared,
-               dispatch.group_size, dispatch.simd_size),
+            .PreferredSLMAllocationSize         =
+               cs_preferred_slm_encode(devinfo, bin, &dispatch),
             .NumberOfBarriers                   = bin->info.wg.uses_barrier,
             .PSAsyncThreadLimit                 = pixel_async_compute_thread_limit,
             .ZPassAsyncComputeThreadLimit       = z_pass_async_compute_thread_limit,
@@ -1246,9 +1273,8 @@ emit_cs_shader(struct anv_batch *batch,
             .NumberofThreadsinGPGPUThreadGroup = dispatch.threads,
             .SharedLocalMemorySize             = intel_compute_slm_encode_size(
                GFX_VER, bin->info.total_shared),
-            .PreferredSLMAllocationSize        = intel_compute_preferred_slm_calc_encode_size(
-               devinfo, bin->info.total_shared,
-               dispatch.group_size, dispatch.simd_size),
+            .PreferredSLMAllocationSize        =
+               cs_preferred_slm_encode(devinfo, bin, &dispatch),
             .NumberOfBarriers                  = bin->info.wg.uses_barrier,
 #if GFX_VER >= 30
             .RegistersPerThread                =
