@@ -34,7 +34,7 @@
 #ifdef VULKAN
 #define VK_UUID_SIZE 16
 #else
-#include <vulkan/vulkan.h>
+#include <vulkan/vulkan_core.h>
 typedef struct vk_ir_node vk_ir_node;
 typedef struct vk_global_sync_data vk_global_sync_data;
 typedef struct vk_bvh_geometry_data vk_bvh_geometry_data;
@@ -88,6 +88,9 @@ struct vk_ir_header {
    int32_t max_bounds[3];
    uint32_t active_leaf_count;
    uint32_t tmp_active_leaf_count;
+   /* Indirect builds only: total number of leaf nodes, including inactive ones. Written by the
+    * indirect build args shader. */
+   uint32_t leaf_count;
    /* Indirect dispatch dimensions for the encoder.
     * ir_internal_node_count is the thread count in the X dimension,
     * while Y and Z are always set to 1. */
@@ -182,6 +185,29 @@ struct vk_bvh_geometry_data {
    uint32_t stride;
    uint32_t vertex_format;
    uint32_t index_format;
+};
+
+/* Per-acceleration-structure dispatch arguments for indirect builds, stored in the scratch buffer after the
+ * vk_ir_header and the vk_bvh_geometry_data array.
+ *
+ * The CPU fills in the per-geometry data before the build, the indirect build args shader then adds the
+ * build range infos read from device memory and computes the dispatch dimensions used by the indirect
+ * dispatches of the build passes.
+ */
+struct vk_bvh_indirect_build_args {
+   /* Number of threads for the leaf passes. */
+   uint32_t leaf_dispatch[3];
+   /* Number of threads for the LBVH passes. */
+   uint32_t lbvh_dispatch[3];
+   /* Number of workgroups for the pair compression passes. */
+   uint32_t pair_triangles_dispatch[3];
+   /* Number of workgroups for PLOC. */
+   uint32_t ploc_dispatch[3];
+   /* Number of workgroups for HPLOC. */
+   uint32_t hploc_dispatch[3];
+   uint32_t padding;
+
+   /* uint32_t update_dispatch_args[3 * geometry_count]; */
 };
 
 struct key32_id_pair {
@@ -406,6 +432,7 @@ TYPE(vk_ir_instance_node, 8);
 TYPE(vk_global_sync_data, 4);
 
 TYPE(vk_bvh_geometry_data, 8);
+TYPE(vk_bvh_indirect_build_args, 8);
 
 /* A GLSL-adapted copy of VkAccelerationStructureInstanceKHR. */
 struct AccelerationStructureInstance {
@@ -436,10 +463,11 @@ TYPE(vk_prefix_scan_partition, 4);
 #define VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS (1 << 1)
 #define VK_BUILD_FLAG_64BIT_KEYS (1 << 2)
 #define VK_BUILD_FLAG_HAS_QUADS (1 << 3)
-#define VK_BUILD_FLAG_COUNT 4
+#define VK_BUILD_FLAG_INDIRECT (1 << 4)
+#define VK_BUILD_FLAG_COUNT 5
 
 #define VK_LEAF_BUILD_FLAGS (VK_BUILD_FLAG_ALWAYS_ACTIVE | VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | \
-                             VK_BUILD_FLAG_HAS_QUADS)
+                             VK_BUILD_FLAG_HAS_QUADS | VK_BUILD_FLAG_INDIRECT)
 
 struct leaf_args {
    VOID_REF bvh;
@@ -449,7 +477,7 @@ struct leaf_args {
    vk_bvh_geometry_data geom_data;
 };
 
-#define VK_MORTON_BUILD_FLAGS (VK_BUILD_FLAG_64BIT_KEYS)
+#define VK_MORTON_BUILD_FLAGS (VK_BUILD_FLAG_64BIT_KEYS | VK_BUILD_FLAG_INDIRECT)
 
 struct morton_sort_args {
    VOID_REF bvh;
@@ -458,6 +486,16 @@ struct morton_sort_args {
    VOID_REF ids_odd;
    REF(morton_ready_count) counts;
    uint32_t leaf_count;
+};
+
+struct indirect_build_args_push {
+   /* Array of VkAccelerationStructureBuildRangeInfoKHR in device memory. */
+   VOID_REF indirect_range_infos;
+   REF(vk_ir_header) header;
+   REF(vk_bvh_geometry_data) geometries;
+   REF(vk_bvh_indirect_build_args) indirect_args;
+   uint32_t indirect_stride;
+   uint32_t geometry_count;
 };
 
 #define LBVH_RIGHT_CHILD_BIT_SHIFT 29

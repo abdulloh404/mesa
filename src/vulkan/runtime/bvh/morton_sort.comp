@@ -455,7 +455,10 @@ per_wg_merge(uint32_t kv_count, uint32_t wg_id, uint32_t dst_wgs_per_list, KEY_R
 
    uint32_t dst_wg_index_in_list = wg_id % dst_wgs_per_list;
    uint32_t first_dst_elem = dst_wg_index_in_list * KEYVALS_PER_WG;
-   uint32_t elem_start_idx = min(dst_list_start + first_dst_elem, kv_count);
+   if (dst_list_start + first_dst_elem >= kv_count)
+      return;
+
+   uint32_t elem_start_idx = dst_list_start + first_dst_elem;
    uint32_t items_to_write = min(KEYVALS_PER_WG, kv_count - elem_start_idx);
 
    dst_list_len = min(kv_count - dst_list_start, dst_list_len);
@@ -515,7 +518,7 @@ per_wg_merge(uint32_t kv_count, uint32_t wg_id, uint32_t dst_wgs_per_list, KEY_R
 void
 main()
 {
-   uint32_t kv_count = args.leaf_count;
+   uint32_t kv_count = VK_TEST_BUILD_FLAG_INDIRECT ? DEREF(args.header).leaf_count : args.leaf_count;
 
    uint32_t num_wgs_done = 0;
    while (true) {
@@ -539,36 +542,38 @@ main()
          barrier();
       }
 
-      KEY_T local_kvs[MORTON_SORT_KVS_PER_THREAD];
       uint32_t wg_base = cur_wg_id * KEYVALS_PER_WG;
-      uint32_t base = wg_base + gl_LocalInvocationID.x * MORTON_SORT_KVS_PER_THREAD;
-      if (base + MORTON_SORT_KVS_PER_THREAD <= kv_count) {
-         for (uint32_t i = 0; i < MORTON_SORT_KVS_PER_THREAD; ++i) {
-            uint32_t id_index = base + i;
-            uint32_t id = DEREF(INDEX(uint32_t, args.ids_even, id_index));
-            local_kvs[i] = GET_KEY(args.header, args.bvh, id);
-         }
-      } else {
-         for (uint32_t i = 0; i < MORTON_SORT_KVS_PER_THREAD; ++i) {
-            uint32_t id_index = base + i;
-            if (id_index < kv_count) {
+      if (wg_base < kv_count) {
+         KEY_T local_kvs[MORTON_SORT_KVS_PER_THREAD];
+         uint32_t base = wg_base + gl_LocalInvocationID.x * MORTON_SORT_KVS_PER_THREAD;
+         if (base + MORTON_SORT_KVS_PER_THREAD <= kv_count) {
+            for (uint32_t i = 0; i < MORTON_SORT_KVS_PER_THREAD; ++i) {
+               uint32_t id_index = base + i;
                uint32_t id = DEREF(INDEX(uint32_t, args.ids_even, id_index));
                local_kvs[i] = GET_KEY(args.header, args.bvh, id);
-            } else {
-               local_kvs[i] = INVALID_KEY;
+            }
+         } else {
+            for (uint32_t i = 0; i < MORTON_SORT_KVS_PER_THREAD; ++i) {
+               uint32_t id_index = base + i;
+               if (id_index < kv_count) {
+                  uint32_t id = DEREF(INDEX(uint32_t, args.ids_even, id_index));
+                  local_kvs[i] = GET_KEY(args.header, args.bvh, id);
+               } else {
+                  local_kvs[i] = INVALID_KEY;
+               }
             }
          }
+
+         subgroup_bitonic_merge(local_kvs);
+
+         /* Intra-workgroup cooperative merging steps */
+         for (uint multiplier = gl_SubgroupSize * 2; multiplier <= MORTON_SORT_WORKGROUP_SIZE; multiplier *= 2) {
+            intra_wg_merge(local_kvs, multiplier);
+            barrier();
+         }
+
+         store_keyvals_to_global(local_kvs, KEY_REF(args.ids_odd), wg_base, kv_count - wg_base);
       }
-
-      subgroup_bitonic_merge(local_kvs);
-
-      /* Intra-workgroup cooperative merging steps */
-      for (uint multiplier = gl_SubgroupSize * 2; multiplier <= MORTON_SORT_WORKGROUP_SIZE; multiplier *= 2) {
-         intra_wg_merge(local_kvs, multiplier);
-         barrier();
-      }
-
-      store_keyvals_to_global(local_kvs, KEY_REF(args.ids_odd), wg_base, kv_count - wg_base);
 
       barrier();
       ++num_wgs_done;

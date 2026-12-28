@@ -269,6 +269,7 @@ TYPE(radv_header_init_data, 8);
 #define RADV_COPY_MODE_COPY        0
 #define RADV_COPY_MODE_SERIALIZE   1
 #define RADV_COPY_MODE_DESERIALIZE 2
+#define RADV_COPY_MODE_HEADER      3
 
 #define RADV_COPY_ADDRS_BUILD_FLAGS (RADV_BUILD_FLAG_BVH8)
 
@@ -279,13 +280,16 @@ struct copy_args {
 };
 
 #define RADV_ENCODE_BUILD_FLAGS                                                                                        \
-   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_USE_BOX16 | RADV_BUILD_FLAG_NO_INFS)
+   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_USE_BOX16 |                         \
+    RADV_BUILD_FLAG_NO_INFS | VK_BUILD_FLAG_INDIRECT)
 
 struct encode_args {
    VOID_REF intermediate_bvh;
    VOID_REF output_bvh;
    REF(vk_ir_header) header;
    uint32_t output_bvh_offset;
+   /* Number of leaf nodes the intermediate BVH is sized for. Indirect builds read the actual number of leaf nodes
+    * from the IR header. */
    uint32_t leaf_node_count;
    uint32_t geometry_type;
 };
@@ -315,19 +319,22 @@ struct encode_triangles_gfx12_args {
    uint32_t batches_size;
 };
 
-#define RADV_HEADER_BUILD_FLAGS (RADV_BUILD_FLAG_BVH8)
+#define RADV_HEADER_BUILD_FLAGS (RADV_BUILD_FLAG_BVH8 | VK_BUILD_FLAG_INDIRECT)
 
 struct header_args {
    REF(radv_header_init_data) headers;
 };
 
-#define RADV_UPDATE_BUILD_FLAGS (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | RADV_BUILD_FLAG_UPDATE_IN_PLACE)
+#define RADV_UPDATE_BUILD_FLAGS                                                                                        \
+   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | RADV_BUILD_FLAG_UPDATE_IN_PLACE | VK_BUILD_FLAG_INDIRECT)
 
 struct update_args {
    REF(radv_accel_struct_header) src;
    REF(radv_accel_struct_header) dst;
    REF(uint32_t) internal_ready_count;
-   uint32_t leaf_node_count;
+
+   /* Indirect builds only: the IR header in the scratch buffer. */
+   REF(vk_ir_header) header;
 
    vk_bvh_geometry_data geom_data;
 };

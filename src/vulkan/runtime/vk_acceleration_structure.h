@@ -25,6 +25,7 @@
 #ifndef VK_ACCELERATION_STRUCTURE_H
 #define VK_ACCELERATION_STRUCTURE_H
 
+#include "util/u_math.h"
 #include "vk_buffer.h"
 #include "vk_meta.h"
 #include "vk_object.h"
@@ -112,6 +113,12 @@ struct vk_scratch_layout {
 
    uint32_t header_offset;
 
+   /* Indirect builds only: per-geometry data directly after the header, followed by vk_bvh_indirect_build_args
+    * and per-geometry dispatch dimensions. */
+   uint32_t geometry_data_offset;
+   uint32_t indirect_args_offset;
+   uint32_t indirect_args_size;
+
    /* Used for BUILD only. */
 
    uint32_t sort_buffer_offset[2];
@@ -133,6 +140,11 @@ struct vk_acceleration_structure_build_state {
    struct vk_scratch_layout scratch;
    struct vk_build_config config;
 
+   /* Indirect builds only: the primitive counts are read from device memory. */
+   bool indirect;
+   VkDeviceAddress indirect_range_infos;
+   uint32_t indirect_stride;
+
    /* Internal state of vk_acceleration_structure.c */
    uint32_t scratch_offset;
    bool processed;
@@ -152,6 +164,7 @@ struct vk_acceleration_structure_build_args {
    bool propagate_cull_flags;
    bool emit_markers;
    bool has_update;
+   bool has_indirect_build;
 };
 
 struct vk_acceleration_structure_build_ops {
@@ -212,6 +225,29 @@ void vk_cmd_build_acceleration_structures(VkCommandBuffer cmdbuf,
                                           const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
                                           const VkAccelerationStructureBuildRangeInfoKHR *const *ppBuildRangeInfos,
                                           const struct vk_acceleration_structure_build_args *args);
+
+/* Same as vk_cmd_build_acceleration_structures, but the build range infos are read from device memory. */
+void vk_cmd_build_acceleration_structures_indirect(VkCommandBuffer cmdbuf,
+                                                   struct vk_device *device,
+                                                   struct vk_meta_device *meta,
+                                                   uint32_t info_count,
+                                                   const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+                                                   const VkDeviceAddress *pIndirectDeviceAddresses,
+                                                   const uint32_t *pIndirectStrides,
+                                                   const uint32_t *const *ppMaxPrimitiveCounts,
+                                                   const struct vk_acceleration_structure_build_args *args);
+
+static inline uint32_t
+vk_get_indirect_build_args_size(uint32_t geometry_count)
+{
+   return align(sizeof(struct vk_bvh_indirect_build_args) + geometry_count * sizeof(uint32_t[3]), 8);
+}
+
+static inline uint32_t
+vk_get_indirect_update_dispatch_offset(uint32_t geometry_index)
+{
+   return sizeof(struct vk_bvh_indirect_build_args) + geometry_index * sizeof(uint32_t[3]);
+}
 
 void vk_get_as_build_sizes(VkDevice _device, VkAccelerationStructureBuildTypeKHR buildType,
                            const VkAccelerationStructureBuildGeometryInfoKHR *pBuildInfo,

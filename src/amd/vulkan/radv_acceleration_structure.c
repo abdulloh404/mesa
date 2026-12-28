@@ -181,9 +181,14 @@ radv_get_update_scratch_layout(struct radv_device *device, const struct vk_accel
                                struct update_scratch_layout *scratch)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
-   uint32_t offset = 0;
 
    memset(scratch, 0, sizeof(*scratch));
+
+   /* Indirect updates read the IR header, per-geometry data, and the indirect build args from the scratch
+    * buffer. As the application can not query separate update scratch sizes for direct and indirect updates,
+    * the space is always reserved.
+    */
+   uint32_t offset = state->scratch.indirect_args_offset + state->scratch.indirect_args_size;
 
    if (radv_use_bvh8(pdev)) {
       scratch->geometry_data_offset = offset;
@@ -319,7 +324,7 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
    if (state->build_info->srcAccelerationStructure == state->build_info->dstAccelerationStructure)
       state->config.build_flags |= RADV_BUILD_FLAG_UPDATE_IN_PLACE;
 
-   if (state->build_info->geometryCount == 1)
+   if (state->build_info->geometryCount == 1 && !state->indirect)
       state->config.build_flags |= RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY;
 }
 
@@ -542,17 +547,24 @@ radv_init_scratch(VkCommandBuffer commandBuffer, const struct vk_acceleration_st
                        false);
    }
 
+   bool has_indirect = false;
    uint32_t total_header_update_count = 0;
    uint32_t total_geometry_update_count = 0;
    for (uint32_t i = 0; i < build_count; i++) {
       const struct vk_acceleration_structure_build_state *state = &states[i];
+      if (state->indirect) {
+         has_indirect = true;
+         total_geometry_update_count += state->build_info->geometryCount;
+      }
+
       if (state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE) {
          total_header_update_count++;
          continue;
       }
 
-      /* geometryCount == 1 passes the data as push constant. */
-      if (radv_use_bvh8(pdev) && !(state->config.build_flags & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY))
+      /* geometryCount == 1 passes the data as push constant for direct updates. */
+      if (!state->indirect && radv_use_bvh8(pdev) &&
+          !(state->config.build_flags & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY))
          total_geometry_update_count += state->build_info->geometryCount;
    }
 
@@ -565,39 +577,51 @@ radv_init_scratch(VkCommandBuffer commandBuffer, const struct vk_acceleration_st
 
    for (uint32_t i = 0; i < build_count; i++) {
       const struct vk_acceleration_structure_build_state *state = &states[i];
-      if (state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE)
+      const bool needs_geometry_data =
+         state->indirect || (state->config.internal_type == VK_INTERNAL_BUILD_TYPE_UPDATE && radv_use_bvh8(pdev) &&
+                             !(state->config.build_flags & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY));
+      if (!needs_geometry_data || !state->build_info->geometryCount)
          continue;
 
-      /* geometryCount == 1 passes the data as push constant. */
-      if (radv_use_bvh8(pdev) && !(state->config.build_flags & RADV_BUILD_FLAG_UPDATE_SINGLE_GEOMETRY)) {
-         uint64_t scratch = state->build_info->scratchData.deviceAddress;
-
+      uint64_t scratch = state->build_info->scratchData.deviceAddress;
+      uint64_t dst_offset;
+      if (state->indirect) {
+         dst_offset = state->scratch.geometry_data_offset;
+      } else {
          struct update_scratch_layout layout;
          radv_get_update_scratch_layout(device, state, &layout);
+         dst_offset = layout.geometry_data_offset;
+      }
 
-         uint32_t data_size = sizeof(struct vk_bvh_geometry_data) * state->build_info->geometryCount;
-         struct vk_bvh_geometry_data *data = malloc(data_size);
-         if (!data) {
-            vk_command_buffer_set_error(&cmd_buffer->vk, VK_ERROR_OUT_OF_HOST_MEMORY);
-            return;
-         }
+      uint32_t data_size = sizeof(struct vk_bvh_geometry_data) * state->build_info->geometryCount;
+      struct vk_bvh_geometry_data *data = malloc(data_size);
+      if (!data) {
+         vk_command_buffer_set_error(&cmd_buffer->vk, VK_ERROR_OUT_OF_HOST_MEMORY);
+         return;
+      }
 
-         uint32_t first_id = 0;
-         for (uint32_t j = 0; j < state->build_info->geometryCount; j++) {
-            const VkAccelerationStructureGeometryKHR *geom =
-               state->build_info->pGeometries ? &state->build_info->pGeometries[j] : state->build_info->ppGeometries[j];
+      /* For indirect builds, the build range infos are only known on the device and applied by
+       * indirect_build_args.comp. */
+      const VkAccelerationStructureBuildRangeInfoKHR zero_range_info = {0};
+      uint32_t first_id = 0;
+      for (uint32_t j = 0; j < state->build_info->geometryCount; j++) {
+         const VkAccelerationStructureGeometryKHR *geom =
+            state->build_info->pGeometries ? &state->build_info->pGeometries[j] : state->build_info->ppGeometries[j];
 
+         if (state->indirect) {
+            data[j] = vk_fill_geometry_data(state->build_info->type, 0, j, geom, &zero_range_info);
+         } else {
             const VkAccelerationStructureBuildRangeInfoKHR *build_range_info = &state->build_range_infos[j];
 
             data[j] = vk_fill_geometry_data(state->build_info->type, first_id, j, geom, build_range_info);
 
             first_id += build_range_info->primitiveCount;
          }
-
-         radv_update_memory_batch_add(&geometry_batch, cmd_buffer, scratch + layout.geometry_data_offset, data,
-                                      state->build_info->geometryCount);
-         free(data);
       }
+
+      radv_update_memory_batch_add(&geometry_batch, cmd_buffer, scratch + dst_offset, data,
+                                   state->build_info->geometryCount);
+      free(data);
    }
 
    for (uint32_t i = 0; i < build_count; i++) {
@@ -634,8 +658,8 @@ radv_init_scratch(VkCommandBuffer commandBuffer, const struct vk_acceleration_st
    if (pdev->info.cp_sdma_ge_use_system_memory_scope)
       cmd_buffer->state.flush_bits |= AC_BARRIER_INV_L2;
 
-   /* Only wait for header init since updates always sync compute. */
-   if (!header_batch.use_cpdma)
+   /* Wait for compute-based header/indirect geometry init; direct updates always sync compute later. */
+   if (!header_batch.use_cpdma || (has_indirect && !geometry_batch.use_cpdma))
       vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 }
 
@@ -672,23 +696,35 @@ radv_update_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
          .src = vk_acceleration_structure_get_va(src),
          .dst = vk_acceleration_structure_get_va(dst),
          .internal_ready_count = state->build_info->scratchData.deviceAddress + layout.internal_ready_count_offset,
-         .leaf_node_count = state->leaf_node_count,
+         .header = state->build_info->scratchData.deviceAddress + state->scratch.header_offset,
       };
 
-      uint32_t first_id = 0;
-      for (uint32_t j = 0; j < state->build_info->geometryCount; j++) {
-         const VkAccelerationStructureGeometryKHR *geom =
-            state->build_info->pGeometries ? &state->build_info->pGeometries[j] : state->build_info->ppGeometries[j];
+      for (uint32_t j = 0, first_id = 0; j < state->build_info->geometryCount; j++) {
+         if (state->indirect) {
+            update_consts.geom_data = (struct vk_bvh_geometry_data){.geometry_id = j};
 
-         const VkAccelerationStructureBuildRangeInfoKHR *build_range_info = &state->build_range_infos[j];
+            radv_bvh_build_set_args(commandBuffer, &update_consts, sizeof(update_consts));
+            struct radv_dispatch_info dispatch = {
+               .unaligned = true,
+               .indirect_va = state->build_info->scratchData.deviceAddress + state->scratch.indirect_args_offset +
+                              vk_get_indirect_update_dispatch_offset(j),
+            };
+            radv_compute_dispatch(cmd_buffer, &dispatch);
+         } else {
+            const VkAccelerationStructureGeometryKHR *geom =
+               state->build_info->pGeometries ? &state->build_info->pGeometries[j] : state->build_info->ppGeometries[j];
 
-         update_consts.geom_data = vk_fill_geometry_data(state->build_info->type, first_id, j, geom, build_range_info);
+            const VkAccelerationStructureBuildRangeInfoKHR *build_range_info = &state->build_range_infos[j];
 
-         radv_bvh_build_set_args(commandBuffer, &update_consts, sizeof(update_consts));
+            update_consts.geom_data =
+               vk_fill_geometry_data(state->build_info->type, first_id, j, geom, build_range_info);
 
-         radv_unaligned_dispatch(cmd_buffer, build_range_info->primitiveCount, 1, 1);
+            radv_bvh_build_set_args(commandBuffer, &update_consts, sizeof(update_consts));
 
-         first_id += build_range_info->primitiveCount;
+            radv_unaligned_dispatch(cmd_buffer, build_range_info->primitiveCount, 1, 1);
+
+            first_id += build_range_info->primitiveCount;
+         }
       }
    }
 
@@ -809,8 +845,16 @@ radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
       struct radv_dispatch_info dispatch = {
          .unaligned = true,
          .ordered = true,
-         .blocks = {MAX2(state->leaf_node_count, 1), 1, 1},
       };
+
+      if (state->indirect) {
+         dispatch.blocks[0] = 0;
+         dispatch.indirect_va = state->build_info->scratchData.deviceAddress + state->scratch.indirect_args_offset +
+                                offsetof(struct vk_bvh_indirect_build_args, leaf_dispatch);
+      } else {
+         dispatch.blocks[0] = MAX2(state->leaf_node_count, 1);
+         dispatch.blocks[1] = dispatch.blocks[2] = 1;
+      }
 
       radv_compute_dispatch(cmd_buffer, &dispatch);
    }
@@ -1109,7 +1153,11 @@ radv_init_geometry_infos(VkCommandBuffer commandBuffer, const struct vk_accelera
          state->build_info->pGeometries ? &state->build_info->pGeometries[i] : state->build_info->ppGeometries[i];
       geometry_infos[i].type = geometry->geometryType;
       geometry_infos[i].flags = geometry->flags;
-      geometry_infos[i].primitive_count = state->build_range_infos[i].primitiveCount;
+
+      if (!state->indirect)
+         geometry_infos[i].primitive_count = state->build_range_infos[i].primitiveCount;
+      else
+         geometry_infos[i].primitive_count = 0;
    }
 
    radv_update_memory(cmd_buffer, vk_acceleration_structure_get_va(dst) + layout.geometry_info_offset,
@@ -1150,31 +1198,70 @@ radv_encode(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struct v
       }
 
       /* Copy acceleration structure metadata if the update is not in place. */
-      for (uint32_t i = 0; i < build_count; i++) {
-         struct vk_acceleration_structure_build_state *state = &states[i];
-         if (state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE)
-            continue;
-
-         VK_FROM_HANDLE(vk_acceleration_structure, src, state->build_info->srcAccelerationStructure);
-         VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
-
-         if (src != dst) {
-            struct acceleration_structure_layout layout;
-            radv_get_acceleration_structure_layout(device, state, &layout);
-
-            /* Copy header/metadata */
-            const uint64_t src_va = vk_acceleration_structure_get_va(src);
-            const uint64_t dst_va = vk_acceleration_structure_get_va(dst);
-
-            radv_copy_memory(cmd_buffer, src_va, dst_va, layout.bvh_offset, VK_ADDRESS_COPY_DEVICE_LOCAL_BIT_KHR,
-                             VK_ADDRESS_COPY_DEVICE_LOCAL_BIT_KHR);
-         }
-      }
-
       if (radv_use_bvh8(pdev)) {
+         for (uint32_t i = 0; i < build_count; i++) {
+            struct vk_acceleration_structure_build_state *state = &states[i];
+            if (state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE)
+               continue;
+
+            VK_FROM_HANDLE(vk_acceleration_structure, src, state->build_info->srcAccelerationStructure);
+            VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
+
+            if (src != dst) {
+               struct acceleration_structure_layout layout;
+               radv_get_acceleration_structure_layout(device, state, &layout);
+
+               /* Copy header/metadata */
+               const uint64_t src_va = vk_acceleration_structure_get_va(src);
+               const uint64_t dst_va = vk_acceleration_structure_get_va(dst);
+
+               radv_copy_memory(cmd_buffer, src_va, dst_va, layout.bvh_offset, VK_ADDRESS_COPY_DEVICE_LOCAL_BIT_KHR,
+                                VK_ADDRESS_COPY_DEVICE_LOCAL_BIT_KHR);
+            }
+         }
+
          vk_build_stage(radv_update_as_gfx12, commandBuffer, vk_device, meta, args, states, build_count,
                         RADV_UPDATE_GFX12_BUILD_FLAGS, true);
       } else {
+         bool copied_metadata = false;
+         for (uint32_t i = 0; i < build_count; i++) {
+            struct vk_acceleration_structure_build_state *state = &states[i];
+            if (state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE)
+               continue;
+
+            VK_FROM_HANDLE(vk_acceleration_structure, src, state->build_info->srcAccelerationStructure);
+            VK_FROM_HANDLE(vk_acceleration_structure, dst, state->build_info->dstAccelerationStructure);
+
+            if (src != dst) {
+               if (!copied_metadata) {
+                  radv_bvh_build_bind_pipeline(commandBuffer, RADV_META_OBJECT_KEY_BVH_COPY, copy_spv, sizeof(copy_spv),
+                                               sizeof(struct copy_args), 0);
+                  copied_metadata = true;
+               }
+
+               struct acceleration_structure_layout layout;
+               radv_get_acceleration_structure_layout(device, state, &layout);
+
+               const struct copy_args copy_consts = {
+                  .src_addr = vk_acceleration_structure_get_va(src),
+                  .dst_addr = vk_acceleration_structure_get_va(dst),
+                  .mode = RADV_COPY_MODE_HEADER,
+               };
+               radv_bvh_build_set_args(commandBuffer, &copy_consts, sizeof(copy_consts));
+
+               uint32_t wgs = CLAMP(DIV_ROUND_UP(layout.bvh_offset + sizeof(struct radv_bvh_box32_node), 16 * 64), 1, 512);
+               struct radv_dispatch_info dispatch = {
+                  .blocks = {wgs, 1, 1},
+               };
+               radv_compute_dispatch(cmd_buffer, &dispatch);
+            }
+         }
+
+         if (copied_metadata) {
+            vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
+            flushed_compute = true;
+         }
+
          vk_build_stage(radv_update_as, commandBuffer, vk_device, meta, args, states, build_count,
                         RADV_UPDATE_BUILD_FLAGS, true);
       }
@@ -1240,6 +1327,19 @@ radv_cmd_dispatch_unaligned(VkCommandBuffer commandBuffer, uint32_t x, uint32_t 
 {
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    radv_unaligned_dispatch(cmd_buffer, x, y, z);
+}
+
+static void
+radv_cmd_dispatch_indirect(VkCommandBuffer commandBuffer, VkDeviceAddress indirect_args_addr, bool unaligned)
+{
+   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
+
+   struct radv_dispatch_info info = {
+      .unaligned = unaligned,
+      .indirect_va = indirect_args_addr,
+   };
+
+   radv_compute_dispatch(cmd_buffer, &info);
 }
 
 static void
@@ -1350,6 +1450,7 @@ radv_device_init_accel_struct_build_state(struct radv_device *device)
 
    device->vk.as_build_ops = &device->meta_state.accel_struct_build.build_ops;
    device->vk.cmd_dispatch_unaligned = radv_cmd_dispatch_unaligned;
+   device->vk.cmd_dispatch_indirect = radv_cmd_dispatch_indirect;
    device->vk.cmd_fill_buffer_addr = radv_cmd_fill_buffer_addr;
 
    struct vk_acceleration_structure_build_args *build_args = &device->meta_state.accel_struct_build.build_args;
@@ -1359,6 +1460,7 @@ radv_device_init_accel_struct_build_state(struct radv_device *device)
    build_args->propagate_cull_flags = pdev->info.gfx_level >= GFX11;
    build_args->emit_markers = device->sqtt.bo || device->utrace.context;
    build_args->has_update = true;
+   build_args->has_indirect_build = !radv_use_bvh8(pdev);
    build_args->morton_sort_workgroup_size = 512;
    build_args->morton_sort_kvs_per_thread = 2;
 }
@@ -1380,6 +1482,42 @@ radv_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t i
 
    vk_cmd_build_acceleration_structures(commandBuffer, &device->vk, &device->meta_state.device, infoCount, pInfos,
                                         ppBuildRangeInfos, &device->meta_state.accel_struct_build.build_args);
+
+   radv_meta_end(cmd_buffer);
+
+   radv_resume_conditional_rendering(cmd_buffer);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+radv_CmdBuildAccelerationStructuresIndirectKHR(VkCommandBuffer commandBuffer, uint32_t infoCount,
+                                               const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+                                               const VkDeviceAddress *pIndirectDeviceAddresses,
+                                               const uint32_t *pIndirectStrides,
+                                               const uint32_t *const *ppMaxPrimitiveCounts)
+{
+   VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   if (radv_use_bvh8(pdev)) {
+      vk_command_buffer_set_error(&cmd_buffer->vk, VK_ERROR_FEATURE_NOT_PRESENT);
+      return;
+   }
+
+   radv_suspend_conditional_rendering(cmd_buffer);
+
+   radv_meta_begin(cmd_buffer);
+   radv_meta_save(cmd_buffer, RADV_META_SAVE_COMPUTE_PIPELINE | RADV_META_SAVE_CONSTANTS);
+
+   cmd_buffer->state.current_event_type = EventInternalUnknown;
+
+   /* The build range infos are read by compute shaders instead of the CP. */
+   cmd_buffer->state.flush_bits |= radv_dst_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                                                         VK_ACCESS_2_SHADER_READ_BIT, 0, NULL, NULL);
+
+   vk_cmd_build_acceleration_structures_indirect(
+      commandBuffer, &device->vk, &device->meta_state.device, infoCount, pInfos, pIndirectDeviceAddresses,
+      pIndirectStrides, ppMaxPrimitiveCounts, &device->meta_state.accel_struct_build.build_args);
 
    radv_meta_end(cmd_buffer);
 

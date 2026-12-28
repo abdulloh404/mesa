@@ -1295,7 +1295,7 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
       /* VK_KHR_acceleration_structure */
       .accelerationStructure = true,
       .accelerationStructureCaptureReplay = true,
-      .accelerationStructureIndirectBuild = false,
+      .accelerationStructureIndirectBuild = !radv_use_bvh8(pdev),
       .accelerationStructureHostCommands = false,
       .descriptorBindingAccelerationStructureUpdateAfterBind = true,
 
