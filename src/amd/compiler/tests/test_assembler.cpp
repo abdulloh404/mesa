@@ -1752,3 +1752,123 @@ BEGIN_TEST(assembler.gfx11_7)
 
    finish_assembler_test();
 END_TEST
+
+BEGIN_TEST(assembler.s_get_shader_cycles)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      //~gfx13>> s_get_shader_cycles_u64 s[0:1] ; be801100
+      bld.sop1(aco_opcode::s_get_shader_cycles_u64, Definition(PhysReg{0}, s2));
+
+      finish_assembler_test();
+   }
+END_TEST
+
+BEGIN_TEST(assembler.gfx13_nv)
+   if (!setup_cs(NULL, GFX13))
+      return;
+
+   Definition dst_v1 = bld.def(v1);
+   dst_v1.setFixed(PhysReg(256 + 42));
+
+   Definition dst_s1(PhysReg(4), s1);
+
+   Operand op_s2(bld.tmp(s2));
+   op_s2.setFixed(PhysReg(16));
+
+   Operand op_s4(bld.tmp(s4));
+   op_s4.setFixed(PhysReg(32));
+
+   Operand op_v1(bld.tmp(v1));
+   op_v1.setFixed(PhysReg(256 + 10));
+
+   Operand op_v2(bld.tmp(v2));
+   op_v2.setFixed(PhysReg(256 + 20));
+
+   /* SMEM without NV */
+   //>> s_load_b32 s4, s[16:17], 0x2a                               ; f4000108 f800002a
+   bld.smem(aco_opcode::s_load_dword, dst_s1, op_s2, Operand::c32(42));
+
+   /* SMEM with NV (semantic_private) */
+   //! s_load_b32 s4, s[16:17], 0x2a nv                            ; f4100108 f800002a
+   {
+      Instruction* instr = bld.smem(aco_opcode::s_load_dword, dst_s1, op_s2, Operand::c32(42));
+      instr->smem().sync = memory_sync_info(storage_scratch, semantic_private);
+   }
+
+   /* FLAT without NV */
+   //! flat_load_b32 v42, v[20:21]                                 ; ec03007c 0000002a 00000014
+   bld.flat(aco_opcode::flat_load_dword, dst_v1, op_v2, Operand(s1));
+
+   /* FLAT with NV (semantic_private) */
+   //! flat_load_b32 v42, v[20:21] nv                              ; ec0300fc 0000002a 00000014
+   {
+      Instruction* instr = bld.flat(aco_opcode::flat_load_dword, dst_v1, op_v2, Operand(s1));
+      instr->flatlike().sync = memory_sync_info(storage_scratch, semantic_private);
+   }
+
+   /* MUBUF without NV */
+   //! buffer_load_b32 v42, off, s[32:35], null                    ; c403007c 0080402a 00000000
+   bld.mubuf(aco_opcode::buffer_load_dword, dst_v1, op_s4, Operand(v1), Operand::zero(), 0, false);
+
+   /* MUBUF with NV (semantic_private) */
+   //! buffer_load_b32 v42, off, s[32:35], null nv                 ; c40300fc 0080402a 00000000
+   {
+      Instruction* instr = bld.mubuf(aco_opcode::buffer_load_dword, dst_v1, op_s4, Operand(v1), Operand::zero(), 0, false);
+      instr->mubuf().sync = memory_sync_info(storage_scratch, semantic_private);
+   }
+
+   /* Scratch load without NV */
+   //! scratch_load_b32 v42, v10, off                              ; ed03007c 0002002a 0000000a
+   bld.scratch(aco_opcode::scratch_load_dword, dst_v1, op_v1, Operand(s1));
+
+   /* Scratch load with NV (semantic_private) */
+   //! scratch_load_b32 v42, v10, off nv                           ; ed0300fc 0002002a 0000000a
+   {
+      Instruction* instr = bld.scratch(aco_opcode::scratch_load_dword, dst_v1, op_v1, Operand(s1));
+      instr->flatlike().sync = memory_sync_info(storage_scratch, semantic_private);
+   }
+
+   /* MTBUF without NV */
+   //! tbuffer_load_format_x v42, off, s[32:35], null format:64    ; c438007c 2000402a 00000080
+   {
+      unsigned dfmt = V_008F0C_BUF_DATA_FORMAT_32_32;
+      unsigned nfmt = V_008F0C_BUF_NUM_FORMAT_FLOAT;
+      bld.mtbuf(aco_opcode::tbuffer_load_format_x, dst_v1, op_s4, Operand(v1),
+               Operand::zero(), dfmt, nfmt, 0, false);
+   }
+
+   /* MTBUF with NV (semantic_private) */
+   //! tbuffer_load_format_x v42, off, s[32:35], null format:64 nv  ; c43800fc 2000402a 00000080
+   {
+      unsigned dfmt = V_008F0C_BUF_DATA_FORMAT_32_32;
+      unsigned nfmt = V_008F0C_BUF_NUM_FORMAT_FLOAT;
+      Instruction* instr = bld.mtbuf(aco_opcode::tbuffer_load_format_x, dst_v1, op_s4, Operand(v1),
+                                     Operand::zero(), dfmt, nfmt, 0, false);
+      instr->mtbuf().sync = memory_sync_info(storage_scratch, semantic_private);
+   }
+
+   /* MIMG without NV */
+   //! image_sample v[84:87], v10, s[64:71], s[32:35] dmask:0xf dim:SQ_RSRC_IMG_1D ; e7c80000 10008054 0000000a
+   {
+      Operand op_s8(bld.tmp(s8));
+      op_s8.setFixed(PhysReg(64));
+      Definition dst_v4 = bld.def(v4);
+      dst_v4.setFixed(PhysReg(256 + 84));
+      bld.mimg(aco_opcode::image_sample, dst_v4, op_s8, op_s4, Operand(v1), op_v1);
+   }
+
+   /* MIMG with NV (semantic_private) */
+   //! image_sample v[84:87], v10, s[64:71], s[32:35] dmask:0xf dim:SQ_RSRC_IMG_1D nv ; e7c80080 10008054 0000000a
+   {
+      Operand op_s8(bld.tmp(s8));
+      op_s8.setFixed(PhysReg(64));
+      Definition dst_v4 = bld.def(v4);
+      dst_v4.setFixed(PhysReg(256 + 84));
+      Instruction* instr = bld.mimg(aco_opcode::image_sample, dst_v4, op_s8, op_s4, Operand(v1), op_v1);
+      instr->mimg().sync = memory_sync_info(storage_scratch, semantic_private);
+   }
+
+   finish_assembler_test();
+END_TEST

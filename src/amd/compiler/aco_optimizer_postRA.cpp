@@ -726,25 +726,27 @@ try_combine_dpp(pr_opt_ctx& ctx, aco_ptr<Instruction>& instr)
 unsigned
 num_encoded_alu_operands(const aco_ptr<Instruction>& instr)
 {
+   const unsigned num_ops = instr->operands.size();
+
    if (instr->isSALU()) {
       if (instr->isSOP2() || instr->isSOPC())
-         return 2;
+         return std::min(num_ops, 2u);
       else if (instr->isSOP1())
-         return 1;
+         return std::min(num_ops, 1u);
 
       return 0;
    }
 
    if (instr->isVALU()) {
       if (instr->isVOP1())
-         return 1;
+         return std::min(num_ops, 1u);
       else if (instr->isVOPC() || instr->isVOP2())
-         return 2;
+         return std::min(num_ops, 2u);
       else if (instr->opcode == aco_opcode::v_writelane_b32_e64 ||
                instr->opcode == aco_opcode::v_writelane_b32)
          return 2; /* potentially VOP3, but reads VDST as SRC2 */
       else if (instr->isVOP3() || instr->isVOP3P() || instr->isVINTERP_INREG())
-         return instr->operands.size();
+         return std::min(num_ops, 3u);
    }
 
    return 0;

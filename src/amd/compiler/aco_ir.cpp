@@ -1457,6 +1457,7 @@ uint16_t
 wait_imm::pack(enum amd_gfx_level gfx_level) const
 {
    uint16_t imm = 0;
+   assert(gfx_level < GFX12);
    assert(exp == unset_counter || exp <= 0x7);
    if (gfx_level >= GFX11) {
       assert(lgkm == unset_counter || lgkm <= 0x3f);
@@ -1489,7 +1490,7 @@ wait_imm::max(enum amd_gfx_level gfx_level)
 {
    wait_imm imm;
    imm.vm = gfx_level >= GFX9 ? 63 : 15;
-   imm.exp = 7;
+   imm.exp = gfx_level >= GFX13 ? 15 : 7;
    imm.lgkm = gfx_level >= GFX10 ? 63 : 15;
    imm.vs = gfx_level >= GFX10 ? 63 : 0;
    imm.sample = gfx_level >= GFX12 ? 63 : 0;
@@ -1541,6 +1542,7 @@ wait_imm::unpack(enum amd_gfx_level gfx_level, const Instruction* instr)
       vs = std::min<uint8_t>(vs, packed);
    } else if (op == aco_opcode::s_waitcnt) {
       uint8_t vm2, lgkm2, exp2;
+      assert(gfx_level < GFX12);
       if (gfx_level >= GFX11) {
          vm2 = (packed >> 10) & 0x3f;
          lgkm2 = (packed >> 4) & 0x3f;

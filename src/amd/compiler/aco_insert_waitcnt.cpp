@@ -1065,8 +1065,15 @@ handle_block(Program* program, Block& block, wait_ctx& ctx)
 
       if (instr->format != Format::PSEUDO_BARRIER && !is_wait) {
          if (instr->isVINTERP_INREG() && queued_imm.exp != wait_imm::unset_counter) {
-            instr->vinterp_inreg().wait_exp = MIN2(instr->vinterp_inreg().wait_exp, queued_imm.exp);
-            queued_imm.exp = wait_imm::unset_counter;
+            /* VINTERP wait_exp is 3 bits where 7 means "don't wait". On GFX13+, the exp counter
+             * is 4 bits (max 15), so values >= 7 can't be folded into wait_exp. In that case,
+             * emit a separate s_wait_expcnt instead.
+             */
+            if (queued_imm.exp < 7) {
+               instr->vinterp_inreg().wait_exp =
+                  MIN2(instr->vinterp_inreg().wait_exp, queued_imm.exp);
+               queued_imm.exp = wait_imm::unset_counter;
+            }
          }
 
          if (!queued_imm.empty())

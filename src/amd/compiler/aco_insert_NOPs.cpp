@@ -1383,6 +1383,23 @@ handle_valu_partial_forwarding_hazard(State& state, aco_ptr<Instruction>& instr)
    return global_state.hazard_found;
 }
 
+bool
+need_depctr_wait_before_getreg(enum amd_gfx_level gfx_level, const Instruction* instr)
+{
+   if (gfx_level < GFX13 || instr->opcode != aco_opcode::s_getreg_b32)
+      return false;
+
+   unsigned id = instr->salu().imm & 0x3f;
+
+   /* s_wait_alu 0 is required before s_getreg_b32 on GFX13 with:
+    * STATUS - 2
+    * STATE_PRIV - 3
+    * EXCP_FLAG_PRIV - 17
+    * EXCP_FLAG_USER - 18
+    */
+   return id == 2 || id == 3 || id == 17 || id == 18;
+}
+
 void
 handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>& instr,
                          std::vector<aco_ptr<Instruction>>& new_instructions)
@@ -1418,6 +1435,8 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
       wait = parse_depctr_wait(bld.sopp(aco_opcode::s_waitcnt_depctr, 0x0000));
    else if (instr->isLDSDIR() && state.program->gfx_level >= GFX12)
       wait.vm_vsrc = instr->ldsdir().wait_vsrc ? 7 : 0;
+   else if (need_depctr_wait_before_getreg(state.program->gfx_level, instr.get()))
+      wait = parse_depctr_wait(bld.sopp(aco_opcode::s_waitcnt_depctr, 0x0000));
 
    if (instr->isLDSDIR()) {
       unsigned count = handle_lds_direct_valu_hazard(state, instr);

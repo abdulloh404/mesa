@@ -125,6 +125,7 @@ can_reorder(const Instruction* const instr)
    case aco_opcode::s_barrier_init:
    case aco_opcode::s_barrier_join:
    case aco_opcode::s_wakeup_barrier:
+   case aco_opcode::s_get_shader_cycles_u64:
    /* SOPK */
    case aco_opcode::s_cbranch_i_fork:
    case aco_opcode::s_getreg_b32:
@@ -922,11 +923,11 @@ select_instruction_vopd(const SchedILPContext& ctx, unsigned* vopd_compat)
    *vopd_compat = 0;
 
    mask_t mask = ctx.active_mask;
-   if (ctx.next_non_reorderable != UINT8_MAX)
+   if (ctx.next_non_reorderable != UINT8_MAX) {
       mask = ctx.nodes[ctx.next_non_reorderable].dependency_mask;
-
-   if (mask == 0)
-      return ctx.next_non_reorderable;
+      if (mask == 0)
+         return ctx.next_non_reorderable;
+   }
 
    int num_vopd_odd_minus_even =
       (int)util_bitcount(ctx.vopd_odd_mask & mask) - (int)util_bitcount(ctx.vopd_even_mask & mask);

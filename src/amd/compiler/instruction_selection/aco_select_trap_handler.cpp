@@ -288,7 +288,7 @@ select_trap_handler_shader(Program* program, ac_shader_config* config,
 {
    uint32_t offset = 0;
 
-   assert(options->gfx_level >= GFX8 && options->gfx_level <= GFX12);
+   assert(options->gfx_level >= GFX8 && options->gfx_level <= GFX13);
 
    init_program(program, compute_cs, info, options, config);
 
@@ -324,8 +324,9 @@ select_trap_handler_shader(Program* program, ac_shader_config* config,
 
    if (options->gfx_level >= GFX12) {
       /* Save SQ_WAVE_STATE_PRIV because SCC needs to be restored. */
+      const uint32_t state_priv = options->gfx_level >= GFX13 ? 3 : 4;
       bld.sopk(aco_opcode::s_getreg_b32, Definition(save_wave_state_priv, s1),
-               ((32 - 1) << 11) | 4);
+               ((32 - 1) << 11) | state_priv);
    } else {
       /* Save SQ_WAVE_STATUS because SCC needs to be restored. */
       bld.sopk(aco_opcode::s_getreg_b32, Definition(save_wave_status, s1), ((32 - 1) << 11) | 2);
