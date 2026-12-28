@@ -509,6 +509,10 @@ tu_physical_device_try_create(struct vk_instance *vk_instance,
    if (result != VK_SUCCESS)
       goto out;
 
+   /* Now that we know the kernel version and device info, fixup GMEM_BASE for old kernels. */
+   if (device->msm_minor_version < 14 && !device->gmem_base)
+      device->gmem_base = device->info->gmem_base;
+
    if (TU_DEBUG(STARTUP))
       mesa_logi("Found compatible device '%s' (%s).", path, version->name);
 

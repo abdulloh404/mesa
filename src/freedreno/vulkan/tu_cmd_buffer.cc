@@ -3141,8 +3141,8 @@ tu_emit_input_attachments(struct tu_cmd_buffer *cmd,
       }
 
       uint64_t va = gmem_offset;
-      if (CHIP < A8XX) {
-         /* For gen8, address is simply gmem_offset if tile_mode is gmem
+      if (!cmd->device->physical_device->info->props.tex_base_is_gmem_offset) {
+         /* For newer GPUs, address is simply gmem_offset if tile_mode is gmem
          * tiling (TILE6_2)
          */
          va += cmd->device->physical_device->gmem_base;

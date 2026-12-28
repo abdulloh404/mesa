@@ -221,6 +221,7 @@ a6xx_gen3 = GPUProps(
         round_robin_errata = True,
         QCTDD04741152 = True,
         QCTDD05884411 = True,
+        tex_base_is_gmem_offset = True,
     )
 
 a6xx_gen4 = GPUProps(
@@ -263,6 +264,7 @@ a6xx_gen4 = GPUProps(
         # Be safe and don't enable it either.
         # supports_linear_mipmap_threshold_in_blocks = True,
         round_robin_errata = True,
+        tex_base_is_gmem_offset = True,
     )
 
 a6xx_gen1_low_magic_regs = dict(
@@ -721,6 +723,7 @@ add_gpus([
             draw_auto_stale_stride_quirk = False,
             predicated_binning_quirk = False,
             indirect_multi_binning_quirk = False,
+            tex_base_is_gmem_offset = True,
             )
         ],
         gmem_size = 128 * 1024,
@@ -828,6 +831,8 @@ a7xx_base = GPUProps(
         QCTDD10204462 = True,
         QCTDD11147232 = True,
         QCTDD11183148 = True,
+
+        tex_base_is_gmem_offset = True,
     )
 
 a7xx_gen1 = GPUProps(
@@ -1157,6 +1162,7 @@ add_gpus([
         cs_shared_mem_size = 32 * 1024,
         wave_granularity = 2,
         fibers_per_sp = 128 * 2 * 16,
+        gmem_base = 16 * 1024 * 1024,
         raw_magic_regs = a730_raw_magic_regs,
     ))
 
@@ -1218,6 +1224,7 @@ add_gpus([
         cs_shared_mem_size = 32 * 1024,
         wave_granularity = 2,
         fibers_per_sp = 128 * 2 * 16,
+        gmem_base = 16 * 1024 * 1024,
         raw_magic_regs = [
             [A6XXRegs.REG_A6XX_UCHE_CACHE_WAYS, 0x00000000],
             [A6XXRegs.REG_A6XX_TPL1_DBG_ECO_CNTL, 0x11100000],
@@ -1283,6 +1290,7 @@ add_gpus([
         wave_granularity = 2,
         fibers_per_sp = 128 * 2 * 16,
         highest_bank_bit = 16,
+        gmem_base = 16 * 1024 * 1024,
         raw_magic_regs = a740_raw_magic_regs,
     ))
 
@@ -1303,6 +1311,7 @@ add_gpus([
         cs_shared_mem_size = 32 * 1024,
         wave_granularity = 2,
         fibers_per_sp = 128 * 2 * 16,
+        gmem_base = 16 * 1024 * 1024,
         raw_magic_regs = [
             [A6XXRegs.REG_A6XX_UCHE_CACHE_WAYS, 0x00040004],
             [A6XXRegs.REG_A6XX_TPL1_DBG_ECO_CNTL, 0x11100000],
@@ -1364,6 +1373,7 @@ add_gpus([
         cs_shared_mem_size = 32 * 1024,
         wave_granularity = 2,
         fibers_per_sp = 128 * 2 * 16,
+        gmem_base = 16 * 1024 * 1024,
         raw_magic_regs = a740_raw_magic_regs,
     ))
 
@@ -1388,6 +1398,7 @@ add_gpus([
         wave_granularity = 2,
         fibers_per_sp = 128 * 2 * 16,
         highest_bank_bit = 16,
+        gmem_base = 16 * 1024 * 1024,
         raw_magic_regs = [
             [A6XXRegs.REG_A6XX_UCHE_CACHE_WAYS, 0x00000000],
             [A6XXRegs.REG_A7XX_UCHE_UNKNOWN_0E10, 0x00000000],
@@ -1565,6 +1576,7 @@ add_gpus([
         cs_shared_mem_size = 32 * 1024,
         wave_granularity = 2,
         fibers_per_sp = 64 * 2 * 32,
+        gmem_base = 64 * 1024 * 1024,
         raw_magic_regs = a8xx_base_raw_magic_regs,
     ))
 
@@ -1584,6 +1596,7 @@ add_gpus([
         cs_shared_mem_size = 32 * 1024,
         wave_granularity = 2,
         fibers_per_sp = 64 * 2 * 32,
+        gmem_base = 64 * 1024 * 1024,
         raw_magic_regs = a8xx_base_raw_magic_regs,
     ))
 
@@ -1607,6 +1620,7 @@ add_gpus([
         cs_shared_mem_size = 32 * 1024,
         wave_granularity = 2,
         fibers_per_sp = 64 * 2 * 32,
+        gmem_base = 64 * 1024 * 1024,
         raw_magic_regs = a8xx_base_raw_magic_regs,
     ))
 
@@ -1632,6 +1646,7 @@ add_gpus([
         fibers_per_sp = 64 * 2 * 32,
         max_waves = 32,
         max_wg_waves = 16,
+        gmem_base = 64 * 1024 * 1024,
         raw_magic_regs = a8xx_base_raw_magic_regs,
     ))
 
@@ -1654,6 +1669,7 @@ add_gpus([
         fibers_per_sp = 64 * 2 * 32,
         max_waves = 32,
         max_wg_waves = 16,
+        gmem_base = 64 * 1024 * 1024,
         raw_magic_regs = a8xx_base_raw_magic_regs,
     ))
 
@@ -1677,6 +1693,7 @@ add_gpus([
         fibers_per_sp = 64 * 2 * 32,
         max_waves = 32,
         max_wg_waves = 16,
+        gmem_base = 64 * 1024 * 1024,
         raw_magic_regs = a8xx_base_raw_magic_regs,
     ))
 
@@ -1697,6 +1714,7 @@ add_gpus([
         cs_shared_mem_size = 32 * 1024,
         wave_granularity = 2,
         fibers_per_sp = 64 * 2 * 32,
+        gmem_base = 64 * 1024 * 1024,
         raw_magic_regs = a8xx_base_raw_magic_regs,
     ))
 
@@ -1716,6 +1734,7 @@ add_gpus([
         cs_shared_mem_size = 32 * 1024,
         wave_granularity = 2,
         fibers_per_sp = 64 * 2 * 32,
+        gmem_base = 64 * 1024 * 1024,
         raw_magic_regs = a8xx_base_raw_magic_regs,
     ))
 
@@ -1735,6 +1754,7 @@ add_gpus([
         cs_shared_mem_size = 32 * 1024,
         wave_granularity = 2,
         fibers_per_sp = 64 * 2 * 32,
+        gmem_base = 64 * 1024 * 1024,
         raw_magic_regs = a8xx_base_raw_magic_regs,
     ))
 

@@ -80,6 +80,12 @@ struct fd_dev_info {
     */
    uint32_t compute_lb_size;
 
+   /* On older kernels without GMEM_BASE_V2, GMEM_BASE is wrong for some GPUs.
+    * If non-zero, this replaces GMEM_BASE. For newer kernels with
+    * GMEM_BASE_V2, we always trust that first.
+    */
+   uint64_t gmem_base;
+
    /* number of CCU is always equal to the number of SP */
    union {
       uint32_t num_sp_cores;
@@ -411,6 +417,12 @@ struct fd_dev_info {
        * of 16.
        */
       bool round_robin_errata;
+
+      /* Whether texture sampling from GMEM using TILE6_2 (GMEM tiling)
+       * ignores the UCHE aperture and interprets the base address as an
+       * offset into GMEM instead. For these GPUs we must not add GMEM_BASE.
+       */
+      bool tex_base_is_gmem_offset;
 
       /*
        * A7XX / gen7

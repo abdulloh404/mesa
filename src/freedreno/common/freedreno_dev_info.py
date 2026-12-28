@@ -265,7 +265,7 @@ class A6xxGPUInfo(GPUInfo):
                  raw_magic_regs = None, highest_bank_bit = 15,
                  ubwc_swizzle = 0x6, macrotile_mode = 1,
                  threadsize_base = 64, max_waves = 16, num_slices = 0,
-                 gmem_size = 0, max_wg_waves = 0):
+                 gmem_size = 0, max_wg_waves = 0, gmem_base = 0):
         if chip == CHIP.A6XX:
             compute_lb_size = 0
         else:
@@ -294,6 +294,7 @@ class A6xxGPUInfo(GPUInfo):
 
         self.num_ccu = num_ccu
         self.num_slices = num_slices
+        self.gmem_base = gmem_base
 
         self.props = Struct()
         self.quirks = Struct()

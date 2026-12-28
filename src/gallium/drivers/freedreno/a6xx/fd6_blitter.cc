@@ -1338,8 +1338,8 @@ resolve_tile_setup(struct fd_batch *batch, fd_cs &cs, uint32_t base,
       .height = height,
    ));
 
-   /* gen8 simply uses gmem offset when GMEM tiling (TILE6_2) is specified: */
-   if (CHIP < A8XX) {
+   /* newer GPUs simply uses gmem offset when GMEM tiling (TILE6_2) is specified: */
+   if (!batch->ctx->screen->info->props.tex_base_is_gmem_offset) {
       base += batch->ctx->screen->gmem_base;
       if (uv_base)
          uv_base += batch->ctx->screen->gmem_base;

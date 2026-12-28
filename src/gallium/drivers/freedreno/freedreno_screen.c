@@ -1164,6 +1164,11 @@ fd_screen_create(int fd,
       goto fail;
    }
 
+   if (fd_device_version(dev) < FD_VERSION_GMEM_BASE_FIXED &&
+       !screen->gmem_base) {
+      screen->gmem_base = info.gmem_base;
+   }
+
    /* fdN_screen_init() should set this: */
    assert(screen->primtypes);
    screen->primtypes_mask = 0;
