@@ -610,6 +610,8 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
                .PSAsyncThreadLimit                 = pixel_async_compute_thread_limit,
                .ZPassAsyncComputeThreadLimit       = z_pass_async_compute_thread_limit,
                .NP_ZAsyncThrottlesettings          = np_z_async_throttle_settings,
+               .Dynamic_Pref_SLM_increase =
+                  bin->info.total_shared ? SLM_SIZE_MAX_FULL : SLM_SIZE_DISABLE,
             },
             .InlineData = {
                [0] = push_addr64 & 0xffffffff,
@@ -693,6 +695,10 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
 #if GFX_VER >= 30
                .RegistersPerThread =
                   intel_register_blocks(devinfo, bin->info.grf_used),
+#endif
+#if GFX_VER >= 35
+               .Dynamic_Pref_SLM_increase =
+                  bin->info.total_shared ? SLM_SIZE_MAX_FULL : SLM_SIZE_DISABLE,
 #endif
             },
             .EmitInlineParameter            = true,

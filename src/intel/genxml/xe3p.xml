@@ -11,6 +11,11 @@
     <value name="B24" value="6" />
     <value name="B32" value="7" />
   </enum>
+  <enum name="PREF_SLM_SIZE_CTRL">
+    <value name="SLM_SIZE_DISABLE" value="0" />
+    <value name="SLM_SIZE_MAX_FULL" value="1" />
+    <value name="SLM_SIZE_MAX_2X" value="2" />
+  </enum>
   <enum name="SLM_ALLOCATION_SIZE_2" prefix="SLM_ENCODES_2">
     <value name="Encodes 0K" value="0" />
     <value name="Encodes 1K" value="1" />
@@ -110,7 +115,7 @@
       <value name="Max 48" value="7" />
     </field>
     <field name="Preferred SLM Allocation Size" dword="7" bits="3:0" type="PREF_SLM_ALLOCATION_SIZE" />
-    <field name="Dynamic_Pref_SLM_increase" dword="7" bits="11:10" type="uint" />
+    <field name="Dynamic_Pref_SLM_increase" dword="7" bits="11:10" type="PREF_SLM_SIZE_CTRL" />
   </struct>
   <struct name="POSTSYNC_DATA_2" length="5">
     <field name="Dataport Pipeline Flush" dword="0" bits="2:2" type="bool" />
@@ -279,6 +284,74 @@
     <field name="Post_sync_opn1" dword="47" bits="159:0" type="POSTSYNC_DATA_2" />
     <field name="Post_sync_opn2" dword="52" bits="159:0" type="POSTSYNC_DATA_2" />
     <field name="Post_sync_opn3" dword="57" bits="159:0" type="POSTSYNC_DATA_2" />
+  </struct>
+  <struct name="INTERFACE_DESCRIPTOR_DATA" length="8">
+    <field name="Kernel Start Pointer" dword="0" bits="31:6" type="offset" />
+    <field name="Software Exception Enable" dword="2" bits="7:7" type="bool" />
+    <field name="Illegal Opcode Exception Enable" dword="2" bits="13:13" type="bool" />
+    <field name="Floating Point Mode" dword="2" bits="16:16" type="uint">
+      <value name="IEEE-754" value="0" />
+      <value name="Alternate" value="1" />
+    </field>
+    <field name="Single Program Flow" dword="2" bits="18:18" type="bool" />
+    <field name="Denorm Mode" dword="2" bits="19:19" type="uint">
+      <value name="Ftz" value="0" />
+      <value name="SetByKernel" value="1" />
+    </field>
+    <field name="Thread Preemption" dword="2" bits="20:20" type="bool" />
+    <field name="Registers Per Thread" dword="2" bits="30:26" type="uint" />
+    <field name="Sampler Count" dword="3" bits="4:2" type="uint">
+      <value name="No samplers used" value="0" />
+      <value name="Between 1 and 4 samplers used" value="1" />
+      <value name="Between 5 and 8 samplers used" value="2" />
+      <value name="Between 9 and 12 samplers used" value="3" />
+      <value name="Between 13 and 16 samplers used" value="4" />
+    </field>
+    <field name="Sampler State Pointer" dword="3" bits="31:5" type="offset" />
+    <field name="Binding Table Entry Count" dword="4" bits="4:0" type="uint" />
+    <field name="Binding Table Pointer" dword="4" bits="20:5" type="offset" />
+    <field name="Number of Threads in GPGPU Thread Group" dword="5" bits="9:0" type="uint" />
+    <field name="Thread group forward progress guarantee" dword="5" bits="13:13" type="bool" />
+    <field name="Shared Local Memory Size" dword="5" bits="20:16" type="uint">
+      <value name="Encodes 0K" value="0" />
+      <value name="Encodes 1K" value="1" />
+      <value name="Encodes 2K" value="2" />
+      <value name="Encodes 4K" value="3" />
+      <value name="Encodes 8K" value="4" />
+      <value name="Encodes 16K" value="5" />
+      <value name="Encodes 32K" value="6" />
+      <value name="Encodes 64K" value="7" />
+      <value name="Encodes 96K" value="10" />
+      <value name="Encodes 128K" value="11" />
+      <value name="Encodes 192K" value="12" />
+      <value name="Encodes 256K" value="13" />
+      <value name="Encodes 384K" value="14" />
+    </field>
+    <field name="Rounding Mode" dword="5" bits="23:22" type="uint">
+      <value name="RTNE" value="0" />
+      <value name="RU" value="1" />
+      <value name="RD" value="2" />
+      <value name="RTZ" value="3" />
+    </field>
+    <field name="Thread Group Dispatch Size" dword="5" bits="27:26" type="uint">
+      <value name="TG size 8" value="0" />
+      <value name="TG size 4" value="1" />
+      <value name="TG size 2" value="2" />
+      <value name="TG size 1" value="3" />
+    </field>
+    <field name="Number Of Barriers" dword="5" bits="30:28" type="uint" prefix="BARRIER_SIZE">
+      <value name="NONE" value="0" />
+      <value name="B1" value="1" />
+      <value name="B2" value="2" />
+      <value name="B4" value="3" />
+      <value name="B8" value="4" />
+      <value name="B16" value="5" />
+      <value name="B24" value="6" />
+      <value name="B32" value="7" />
+    </field>
+    <field name="BTD Mode" dword="5" bits="31:31" type="uint" />
+    <field name="Preferred SLM Allocation Size" dword="7" bits="3:0" type="PREF_SLM_ALLOCATION_SIZE" />
+    <field name="Dynamic_Pref_SLM_increase" dword="7" bits="11:10" type="PREF_SLM_SIZE_CTRL" />
   </struct>
   <struct name="SAMPLER_STATE" length="4">
     <field name="Anisotropic Algorithm" dword="0" bits="0:0" type="uint">
