@@ -32,12 +32,15 @@
 #include "nv30/nv30_context.h"
 #include "nv30/nv30_format.h"
 #include "nv30/nv30_winsys.h"
+#include "nouveau_gldefs.h"
 
 static void
 nv30_validate_fb(struct nv30_context *nv30)
 {
    struct pipe_screen *pscreen = &nv30->screen->base.base;
    struct pipe_framebuffer_state *fb = &nv30->framebuffer;
+   /* This may be a temporary zeta rather than fb->zsbuf. */
+   struct pipe_surface *zs = nv30->fb_zsbuf;
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format;
@@ -52,23 +55,25 @@ nv30_validate_fb(struct nv30_context *nv30)
 
    rt_format = 0;
    if (fb->nr_cbufs > 0) {
-      struct nv30_miptree *mt = nv30_miptree(fb->cbufs[0].texture);
-      rt_format |= nv30_format(pscreen, fb->cbufs[0].format)->hw;
+      /* This may be a temporary color buffer rather than fb->cbufs[0]. */
+      struct pipe_surface *cb = nv30->fb_cbufs[0];
+      struct nv30_miptree *mt = nv30_miptree(cb->texture);
+      rt_format |= nv30_format(pscreen, cb->format)->hw;
       rt_format |= mt->ms_mode;
       if (mt->swizzled)
          rt_format |= NV30_3D_RT_FORMAT_TYPE_SWIZZLED;
       else
          rt_format |= NV30_3D_RT_FORMAT_TYPE_LINEAR;
    } else {
-      if (fb->zsbuf.texture && util_format_get_blocksize(fb->zsbuf.format) > 2)
+      if (zs && util_format_get_blocksize(zs->format) > 2)
          rt_format |= NV30_3D_RT_FORMAT_COLOR_A8R8G8B8;
       else
          rt_format |= NV30_3D_RT_FORMAT_COLOR_R5G6B5;
    }
 
-   if (fb->zsbuf.texture) {
-      rt_format |= nv30_format(pscreen, fb->zsbuf.format)->hw;
-      if (nv30_miptree(fb->zsbuf.texture)->swizzled)
+   if (zs) {
+      rt_format |= nv30_format(pscreen, zs->format)->hw;
+      if (nv30_miptree(zs->texture)->swizzled)
          rt_format |= NV30_3D_RT_FORMAT_TYPE_SWIZZLED;
       else
          rt_format |= NV30_3D_RT_FORMAT_TYPE_LINEAR;
@@ -84,10 +89,12 @@ nv30_validate_fb(struct nv30_context *nv30)
     * unaligned start address.  For these two important square formats
     * we can hack around this limitation by adjusting the viewport origin
     */
-   if (nv30->state.rt_enable) {
-      int off = nv30_surface(nv30->fb_cbufs[0])->offset & 63;
+   struct pipe_surface *sf = nv30->fb_cbufs[0] ? nv30->fb_cbufs[0]
+                                               : nv30->fb_zsbuf;
+   if (sf) {
+      int off = nv30_surface(sf)->offset & 63;
       if (off) {
-         x += off / (util_format_get_blocksize(nv30->fb_cbufs[0]->format) * 2);
+         x += off / (util_format_get_blocksize(sf->format) * 2);
          w  = 16;
          h  = 2;
       }
@@ -114,7 +121,7 @@ nv30_validate_fb(struct nv30_context *nv30)
    PUSH_DATA (push, ((w - 1) << 16) | 0);
    PUSH_DATA (push, ((h - 1) << 16) | 0);
 
-   if ((nv30->state.rt_enable & NV30_3D_RT_ENABLE_COLOR0) || fb->zsbuf.texture) {
+   if ((nv30->state.rt_enable & NV30_3D_RT_ENABLE_COLOR0) || zs) {
       struct nv30_surface *rsf = nv30_surface(nv30->fb_cbufs[0]);
       struct nv30_surface *zsf = nv30_surface(nv30->fb_zsbuf);
       struct nouveau_bo *rbo, *zbo;
@@ -217,8 +224,10 @@ nv30_validate_stipple(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
+   /* The rows are bottom to top, and like nv50 each row is byte swapped. */
    BEGIN_NV04(push, NV30_3D(POLYGON_STIPPLE_PATTERN(0)), 32);
-   PUSH_DATAp(push, nv30->stipple.stipple, 32);
+   for (unsigned i = 0; i < 32; i++)
+      PUSH_DATA(push, util_bswap32(nv30->stipple.stipple[31 - i]));
 }
 
 static void
@@ -276,18 +285,28 @@ static void
 nv30_validate_clip(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   unsigned zclip = nv30->rast->zclip_planes;
+   unsigned enable = nv30->rast->pipe.clip_plane_enable | zclip;
    unsigned i;
    uint32_t clpd_enable = 0;
 
    for (i = 0; i < 6; i++) {
-      if (nv30->dirty & NV30_NEW_CLIP) {
+      bool z = zclip & (1 << i);
+
+      if ((nv30->dirty & NV30_NEW_CLIP) ||
+          ((zclip ^ nv30->state.zclip_planes) & (1 << i))) {
+         /* -w <= z <= w, see nv30_rasterizer_state_create() */
+         static const float zplanes[2][4] = { { 0, 0, 1, 1 }, { 0, 0, -1, 1 } };
+         bool hi = z && (zclip & ((1 << i) - 1));
+
          BEGIN_NV04(push, NV30_3D(VP_UPLOAD_CONST_ID), 5);
          PUSH_DATA (push, i);
-         PUSH_DATAp(push, nv30->clip.ucp[i], 4);
+         PUSH_DATAp(push, z ? zplanes[hi] : nv30->clip.ucp[i], 4);
       }
-      if (nv30->rast->pipe.clip_plane_enable & (1 << i))
+      if (enable & (1 << i))
          clpd_enable |= 2 << (4*i);
    }
+   nv30->state.zclip_planes = zclip;
 
    BEGIN_NV04(push, NV30_3D(VP_CLIP_PLANES_ENABLE), 1);
    PUSH_DATA (push, clpd_enable);
@@ -298,8 +317,22 @@ nv30_validate_blend(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
-   PUSH_SPACE(push, nv30->blend->size);
-   PUSH_DATAp(push, nv30->blend->data, nv30->blend->size);
+   struct nv30_blend_stateobj *so = nv30->blend;
+   const struct pipe_blend_state *cso = &so->pipe;
+
+   PUSH_SPACE(push, so->size + 4);
+   PUSH_DATAp(push, so->data, so->size);
+
+   if (so->split && nv30->blend_pass) {
+      bool alpha = nv30->blend_pass == NV30_BLEND_PASS_ALPHA;
+
+      BEGIN_NV04(push, NV30_3D(BLEND_EQUATION), 1);
+      PUSH_DATA (push, nvgl_blend_eqn(alpha ? cso->rt[0].alpha_func :
+                                              cso->rt[0].rgb_func));
+      BEGIN_NV04(push, NV30_3D(COLOR_MASK), 1);
+      PUSH_DATA (push, so->cmask & (alpha ? NV30_3D_COLOR_MASK_A :
+                                            ~NV30_3D_COLOR_MASK_A));
+   }
 }
 
 static void
@@ -307,8 +340,29 @@ nv30_validate_zsa(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
-   PUSH_SPACE(push, nv30->zsa->size);
+   PUSH_SPACE(push, nv30->zsa->size + 8);
    PUSH_DATAp(push, nv30->zsa->data, nv30->zsa->size);
+
+   if (nv30->zs_readonly) {
+      /* first pass of a split blend, see nv30_draw_vbo() */
+      BEGIN_NV04(push, NV30_3D(DEPTH_WRITE_ENABLE), 1);
+      PUSH_DATA (push, 0);
+      BEGIN_NV04(push, NV30_3D(STENCIL_MASK(0)), 1);
+      PUSH_DATA (push, 0);
+      BEGIN_NV04(push, NV30_3D(STENCIL_MASK(1)), 1);
+      PUSH_DATA (push, 0);
+   }
+   if (nv30->no_zeta) {
+      BEGIN_NV04(push, NV30_3D(DEPTH_WRITE_ENABLE), 2);
+      PUSH_DATA (push, 0);
+      PUSH_DATA (push, 0);
+   }
+   if (nv30->no_stencil) {
+      BEGIN_NV04(push, NV30_3D(STENCIL_ENABLE(0)), 1);
+      PUSH_DATA (push, 0);
+      BEGIN_NV04(push, NV30_3D(STENCIL_ENABLE(1)), 1);
+      PUSH_DATA (push, 0);
+   }
 }
 
 static void
@@ -316,8 +370,24 @@ nv30_validate_rasterizer(struct nv30_context *nv30)
 {
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
 
-   PUSH_SPACE(push, nv30->rast->size);
+   PUSH_SPACE(push, nv30->rast->size + 4);
    PUSH_DATAp(push, nv30->rast->data, nv30->rast->size);
+
+   if (nv30->face_cull) {
+      BEGIN_NV04(push, NV30_3D(CULL_FACE), 1);
+      PUSH_DATA (push, nv30->face_cull);
+      BEGIN_NV04(push, NV30_3D(CULL_FACE_ENABLE), 1);
+      PUSH_DATA (push, 1);
+   }
+
+   /* On NV34, POINT and LINE polygon modes rasterize nothing at all, and the
+    * vertex program translator drops the edge flag output. Let the draw
+    * module's unfilled stage turn such polygons into points and lines.
+    */
+   if (nv30->screen->eng3d->oclass < NV40_3D_CLASS &&
+       (nv30->rast->pipe.fill_front != PIPE_POLYGON_MODE_FILL ||
+        nv30->rast->pipe.fill_back != PIPE_POLYGON_MODE_FILL))
+      nv30->draw_flags |= NV30_NEW_RASTERIZER;
 }
 
 static void
@@ -396,12 +466,14 @@ static struct state_validate hwtnl_validate_list[] = {
     { nv30_validate_scissor,       NV30_NEW_SCISSOR | NV30_NEW_RASTERIZER },
     { nv30_validate_viewport,      NV30_NEW_VIEWPORT },
     { nv30_validate_clip,          NV30_NEW_CLIP | NV30_NEW_RASTERIZER },
-    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST },
+    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST |
+                                   NV30_NEW_FRAGTEX },
     { nv30_vertprog_validate,      NV30_NEW_VERTPROG | NV30_NEW_VERTCONST |
                                    NV30_NEW_FRAGPROG | NV30_NEW_RASTERIZER },
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
     { nv30_validate_point_coord,   NV30_NEW_RASTERIZER | NV30_NEW_FRAGPROG },
     { nv30_fragtex_validate,       NV30_NEW_FRAGTEX },
+    { nv30_fragtex_validate_filter_opt, NV30_NEW_FRAGTEX | NV30_NEW_FRAGPROG },
     { nv40_verttex_validate,       NV30_NEW_VERTTEX },
     { nv30_vbo_validate,           NV30_NEW_VERTEX | NV30_NEW_ARRAYS },
     {}
@@ -427,9 +499,11 @@ static struct state_validate swtnl_validate_list[] = {
     { nv30_validate_stencil_ref,   NV30_NEW_STENCIL_REF },
     { nv30_validate_stipple,       NV30_NEW_STIPPLE },
     { nv30_validate_scissor,       NV30_NEW_SCISSOR | NV30_NEW_RASTERIZER },
-    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST },
+    { nv30_fragprog_validate,      NV30_NEW_FRAGPROG | NV30_NEW_FRAGCONST |
+                                   NV30_NEW_FRAGTEX },
     { nv30_validate_fragment,      NV30_NEW_FRAMEBUFFER | NV30_NEW_FRAGPROG },
     { nv30_fragtex_validate,       NV30_NEW_FRAGTEX },
+    { nv30_fragtex_validate_filter_opt, NV30_NEW_FRAGTEX | NV30_NEW_FRAGPROG },
     {}
 };
 
@@ -438,9 +512,14 @@ nv30_state_context_switch(struct nv30_context *nv30)
 {
    struct nv30_context *prev = nv30->screen->cur_ctx;
 
-   if (prev)
-      nv30->state = prev->state;
+   nv30->state = prev ? prev->state : nv30->screen->save_state;
    nv30->dirty = NV30_NEW_ALL;
+   nv30->fragprog.dirty_samplers = BITFIELD_MASK(16);
+
+   /* A validate that doesn't include the program can still replay it from the
+    * bufctx, so prev->state.fragprog may not be what the hardware runs.
+    */
+   nv30->state.fragprog = NULL;
 
    if (!nv30->vertex)
       nv30->dirty &= ~(NV30_NEW_VERTEX | NV30_NEW_ARRAYS);
@@ -488,10 +567,26 @@ nv30_state_validate(struct nv30_context *nv30, uint32_t mask, bool hwtnl)
    mask &= nv30->dirty;
 
    if (mask) {
-      while (validate->func) {
-         if (mask & validate->mask)
-            validate->func(nv30);
-         validate++;
+      const unsigned fp_samplers = nv30->fragprog.dirty_samplers;
+      const unsigned vp_samplers = nv30->vertprog.dirty_samplers;
+
+      uint32_t pass_mask = mask;
+
+      /* State emitted before a mid-validation flush went out unrelocated.
+       * The bufctx replays the relocs, but NV3x needs the whole texture
+       * block again, so run the texture validate functions a second time.
+       */
+      for (int tries = 0; tries < 2 && pass_mask; tries++) {
+         nv30->state.flushed = false;
+         for (struct state_validate *v = validate; v->func; v++) {
+            if (pass_mask & v->mask)
+               v->func(nv30);
+         }
+         if (!nv30->state.flushed)
+            break;
+         nv30->fragprog.dirty_samplers |= fp_samplers;
+         nv30->vertprog.dirty_samplers |= vp_samplers;
+         pass_mask &= NV30_NEW_FRAGTEX | NV30_NEW_VERTTEX;
       }
 
       nv30->dirty &= ~mask;

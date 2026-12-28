@@ -51,6 +51,7 @@ struct nvfx_vpc {
    unsigned r_temps;
    unsigned r_temps_discard;
    unsigned num_requested_tmps;
+   bool out_of_temps;
 
    struct nvfx_reg r_result[PIPE_MAX_SHADER_OUTPUTS];
    struct nvfx_reg *r_address;
@@ -78,7 +79,8 @@ temp(struct nvfx_vpc *vpc)
    vpc->num_requested_tmps++;
 
    if (idx < 0 || (!vpc->is_nv4x && idx >= 16)) {
-      NOUVEAU_ERR("out of temps!!\n");
+      /* Fail the translation, so that draw runs the program instead. */
+      vpc->out_of_temps = true;
       return nvfx_reg(NVFXSR_TEMP, 0);
    }
 
@@ -215,9 +217,10 @@ emit_dst(struct nvfx_vpc *vpc, uint32_t *hw,
 
    switch (dst.type) {
    case NVFXSR_NONE:
-      if(!vpc->is_nv4x)
+      if(!vpc->is_nv4x) {
          hw[0] |= NV30_VP_INST_DEST_TEMP_ID_MASK;
-      else {
+         hw[3] |= NV30_VP_INST_DEST_MASK;
+      } else {
          hw[3] |= NV40_VP_INST_DEST_MASK;
          if (slot == 0)
             hw[0] |= NV40_VP_INST_VEC_DEST_TEMP_MASK;
@@ -226,9 +229,10 @@ emit_dst(struct nvfx_vpc *vpc, uint32_t *hw,
       }
       break;
    case NVFXSR_TEMP:
-      if(!vpc->is_nv4x)
+      if(!vpc->is_nv4x) {
          hw[0] |= (dst.index << NV30_VP_INST_DEST_TEMP_ID_SHIFT);
-      else {
+         hw[3] |= NV30_VP_INST_DEST_MASK;
+      } else {
          hw[3] |= NV40_VP_INST_DEST_MASK;
          if (slot == 0)
             hw[0] |= (dst.index << NV40_VP_INST_VEC_DEST_TEMP_SHIFT);
@@ -274,13 +278,9 @@ emit_dst(struct nvfx_vpc *vpc, uint32_t *hw,
       }
 
       if(!vpc->is_nv4x) {
-         hw[3] |= (dst.index << NV30_VP_INST_DEST_SHIFT);
-         hw[0] |= NV30_VP_INST_VEC_DEST_TEMP_MASK;
-
-         /*XXX: no way this is entirely correct, someone needs to
-          *     figure out what exactly it is.
-          */
-         hw[3] |= 0x800;
+         hw[3] |= (dst.index | NV30_VP_INST_DEST_OUTPUT) <<
+                  NV30_VP_INST_DEST_SHIFT;
+         hw[0] |= NV30_VP_INST_DEST_TEMP_ID_MASK;
       } else {
          hw[3] |= (dst.index << NV40_VP_INST_DEST_SHIFT);
          if (slot == 0) {
@@ -582,7 +582,6 @@ nvfx_vertprog_parse_instruction(struct nvfx_vpc *vpc,
            insn = arith(sat, VEC, MOV, dst, mask, tmp, none, none);
            nvfx_vp_emit(vpc, insn);
        } else {
-           tmp = nvfx_src(temp(vpc));
            insn = arith(0, VEC, MOV, none.reg, mask, src[0], none, none);
            insn.cc_update = 1;
            nvfx_vp_emit(vpc, insn);
@@ -1013,10 +1012,11 @@ _nvfx_vertprog_translate(uint16_t oclass, struct nv30_vertprog *vp, struct util_
     * planes are enabled.  We need to append code to the vtxprog
     * to handle clip planes later.
     */
-   if (vp->enabled_ucps && vpc->cvtx_idx < 0)  {
+   if (vp->enabled_ucps && (vpc->cvtx_idx < 0 || vp->zclip_ucps))  {
       vpc->r_result[vpc->hpos_idx] = temp(vpc);
       vpc->r_temps_discard = 0;
-      vpc->cvtx_idx = vpc->hpos_idx;
+      if (vpc->cvtx_idx < 0)
+         vpc->cvtx_idx = vpc->hpos_idx;
    }
 
    num_tgsi_insns = 0;
@@ -1083,7 +1083,9 @@ _nvfx_vertprog_translate(uint16_t oclass, struct nv30_vertprog *vp, struct util_
       int i = ffs(ucps) - 1; ucps &= ~(1 << i);
       struct nvfx_reg cdst = nvfx_reg(NVFXSR_OUTPUT, NV30_VP_INST_DEST_CLP(i));
       struct nvfx_src ceqn = nvfx_src(nvfx_reg(NVFXSR_CONST, 512 + i));
-      struct nvfx_src htmp = nvfx_src(vpc->r_result[vpc->cvtx_idx]);
+      /* the z clip planes apply to the position, not the clip vertex */
+      int idx = (vp->zclip_ucps & (1 << i)) ? vpc->hpos_idx : vpc->cvtx_idx;
+      struct nvfx_src htmp = nvfx_src(vpc->r_result[idx]);
       unsigned mask;
 
       if(vpc->is_nv4x)
@@ -1101,6 +1103,12 @@ _nvfx_vertprog_translate(uint16_t oclass, struct nv30_vertprog *vp, struct util_
          mask = NVFX_VP_MASK_X;
 
       nvfx_vp_emit(vpc, arith(0, VEC, DP4, cdst, mask, htmp, ceqn, none));
+   }
+
+   if (vpc->out_of_temps) {
+      util_debug_message(debug, SHADER_INFO,
+                         "VP needs more than the hardware's temporaries");
+      goto out;
    }
 
    if (vpc->vp->nr_insns)

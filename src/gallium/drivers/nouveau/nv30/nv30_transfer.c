@@ -27,6 +27,7 @@
    struct nv30_context *nv30, enum nv30_transfer_filter filter,                \
    struct nv30_rect *src, struct nv30_rect *dst
 
+#include "util/u_endian.h"
 #include "util/u_math.h"
 
 #include "nv_object.xml.h"
@@ -519,40 +520,38 @@ nv30_transfer_m2mf(XFER_ARGS)
    return true;
 }
 
+/* Copy h lines of len bytes each. */
 static void
-nv30_transfer_rect_m2mf(XFER_ARGS)
+nv30_m2mf_lines(struct nouveau_context *nv,
+                struct nouveau_bo *dst, unsigned d_off, unsigned d_dom,
+                unsigned d_pitch,
+                struct nouveau_bo *src, unsigned s_off, unsigned s_dom,
+                unsigned s_pitch, unsigned len, unsigned h)
 {
-   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   struct nv04_fifo *fifo = nv->screen->channel->data;
    struct nouveau_pushbuf_refn refs[] = {
-      { src->bo, src->domain | NOUVEAU_BO_RD },
-      { dst->bo, dst->domain | NOUVEAU_BO_WR },
+      { src, s_dom | NOUVEAU_BO_RD },
+      { dst, d_dom | NOUVEAU_BO_WR },
    };
-   struct nv04_fifo *fifo = push->channel->data;
-   unsigned src_offset = src->offset;
-   unsigned dst_offset = dst->offset;
-   unsigned w = dst->x1 - dst->x0;
-   unsigned h = dst->y1 - dst->y0;
-
-   src_offset += (src->y0 * src->pitch) + (src->x0 * src->cpp);
-   dst_offset += (dst->y0 * dst->pitch) + (dst->x0 * dst->cpp);
+   struct nouveau_pushbuf *push = nv->pushbuf;
 
    BEGIN_NV04(push, NV03_M2MF(DMA_BUFFER_IN), 2);
-   PUSH_DATA (push, (src->domain == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
-   PUSH_DATA (push, (dst->domain == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
+   PUSH_DATA (push, (s_dom == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
+   PUSH_DATA (push, (d_dom == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
 
    while (h) {
-      unsigned lines = (h > 2047) ? 2047 : h;
+      unsigned lines = MIN2(h, 2047);
 
       if (!PUSH_SPACE_EX(push, 32, 2, 0) ||
           PUSH_REFN(push, refs, 2))
          return;
 
       BEGIN_NV04(push, NV03_M2MF(OFFSET_IN), 8);
-      PUSH_RELOC(push, src->bo, src_offset, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_RELOC(push, dst->bo, dst_offset, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_DATA (push, src->pitch);
-      PUSH_DATA (push, dst->pitch);
-      PUSH_DATA (push, w * src->cpp);
+      PUSH_RELOC(push, src, s_off, NOUVEAU_BO_LOW, 0, 0);
+      PUSH_RELOC(push, dst, d_off, NOUVEAU_BO_LOW, 0, 0);
+      PUSH_DATA (push, s_pitch);
+      PUSH_DATA (push, d_pitch);
+      PUSH_DATA (push, len);
       PUSH_DATA (push, lines);
       PUSH_DATA (push, NV03_M2MF_FORMAT_INPUT_INC_1 |
                        NV03_M2MF_FORMAT_OUTPUT_INC_1);
@@ -563,9 +562,114 @@ nv30_transfer_rect_m2mf(XFER_ARGS)
       PUSH_DATA (push, 0x00000000);
 
       h -= lines;
-      src_offset += src->pitch * lines;
-      dst_offset += dst->pitch * lines;
+      s_off += s_pitch * lines;
+      d_off += d_pitch * lines;
    }
+}
+
+#if UTIL_ARCH_BIG_ENDIAN
+#define NV30_M2MF_BOUNCE_SIZE 4096
+
+static struct nouveau_bo *
+nv30_m2mf_bounce(struct nouveau_context *nv)
+{
+   struct nv30_context *nv30 = nv30_context(&nv->pipe);
+
+   if (!nv30->m2mf_bounce)
+      nouveau_bo_new(nv->screen->device, NOUVEAU_BO_VRAM, 0,
+                     NV30_M2MF_BOUNCE_SIZE, NULL, &nv30->m2mf_bounce);
+   return nv30->m2mf_bounce;
+}
+
+/* Write len bytes at byte lead of the GART word at d_off, in each of h
+ * lines, by merging them into a copy of the words in VRAM and writing the
+ * whole words back.
+ */
+static void
+nv30_m2mf_merge_words(struct nouveau_context *nv, struct nouveau_bo *bounce,
+                      struct nouveau_bo *dst, unsigned d_off, unsigned d_pitch,
+                      struct nouveau_bo *src, unsigned s_off, unsigned s_dom,
+                      unsigned s_pitch, unsigned lead, unsigned len, unsigned h)
+{
+   while (h) {
+      unsigned lines = MIN2(h, NV30_M2MF_BOUNCE_SIZE / 4);
+
+      nv30_m2mf_lines(nv, bounce, 0, NOUVEAU_BO_VRAM, 4,
+                      dst, d_off, NOUVEAU_BO_GART, d_pitch, 4, lines);
+      nv30_m2mf_lines(nv, bounce, lead, NOUVEAU_BO_VRAM, 4,
+                      src, s_off, s_dom, s_pitch, len, lines);
+      nv30_m2mf_lines(nv, dst, d_off, NOUVEAU_BO_GART, d_pitch,
+                      bounce, 0, NOUVEAU_BO_VRAM, 4, 4, lines);
+
+      h -= lines;
+      s_off += s_pitch * lines;
+      d_off += d_pitch * lines;
+   }
+}
+#endif
+
+static void
+nv30_m2mf_rect(struct nouveau_context *nv,
+               struct nouveau_bo *dst, unsigned d_off, unsigned d_dom,
+               unsigned d_pitch,
+               struct nouveau_bo *src, unsigned s_off, unsigned s_dom,
+               unsigned s_pitch, unsigned len, unsigned h)
+{
+#if UTIL_ARCH_BIG_ENDIAN
+   /* On big-endian, M2MF sometimes writes the bytes of a partial 32-bit
+    * word in GART to the wrong bytes of that word: two bytes copied to
+    * offset 0 land at offset 2, and a single byte at offset 0 lands at
+    * offset 3. Whole words are always correct, as are partial words in
+    * VRAM, so build each partial word in a VRAM scratch buffer and write it
+    * whole.
+    */
+   if (d_dom == NOUVEAU_BO_GART && ((d_off | len) & 3)) {
+      /* Without the scratch buffer, fall back to the direct copy. */
+      struct nouveau_bo *bounce = nv30_m2mf_bounce(nv);
+
+      if (bounce && h > 1 && (d_pitch & 3)) {
+         for (unsigned y = 0; y < h; y++)
+            nv30_m2mf_rect(nv, dst, d_off + y * d_pitch, d_dom, d_pitch,
+                           src, s_off + y * s_pitch, s_dom, s_pitch, len, 1);
+         return;
+      }
+
+      if (bounce) {
+         unsigned lead = d_off & 3;
+         unsigned head = lead ? MIN2(4 - lead, len) : 0;
+         unsigned tail = (len - head) & 3;
+         unsigned body = len - head - tail;
+
+         if (head)
+            nv30_m2mf_merge_words(nv, bounce, dst, d_off - lead, d_pitch,
+                                  src, s_off, s_dom, s_pitch, lead, head, h);
+         if (body)
+            nv30_m2mf_lines(nv, dst, d_off + head, d_dom, d_pitch,
+                            src, s_off + head, s_dom, s_pitch, body, h);
+         if (tail)
+            nv30_m2mf_merge_words(nv, bounce, dst, d_off + head + body,
+                                  d_pitch, src, s_off + head + body, s_dom,
+                                  s_pitch, 0, tail, h);
+         return;
+      }
+   }
+#endif
+
+   nv30_m2mf_lines(nv, dst, d_off, d_dom, d_pitch,
+                   src, s_off, s_dom, s_pitch, len, h);
+}
+
+static void
+nv30_transfer_rect_m2mf(XFER_ARGS)
+{
+   unsigned src_offset = src->offset + src->y0 * src->pitch +
+                         src->x0 * src->cpp;
+   unsigned dst_offset = dst->offset + dst->y0 * dst->pitch +
+                         dst->x0 * dst->cpp;
+
+   nv30_m2mf_rect(&nv30->base, dst->bo, dst_offset, dst->domain, dst->pitch,
+                  src->bo, src_offset, src->domain, src->pitch,
+                  (dst->x1 - dst->x0) * src->cpp, dst->y1 - dst->y0);
 }
 
 static bool
@@ -716,66 +820,13 @@ nv30_transfer_copy_data(struct nouveau_context *nv,
                         struct nouveau_bo *src, unsigned s_off, unsigned s_dom,
                         unsigned size)
 {
-   struct nv04_fifo *fifo = nv->screen->channel->data;
-   struct nouveau_pushbuf_refn refs[] = {
-      { src, s_dom | NOUVEAU_BO_RD },
-      { dst, d_dom | NOUVEAU_BO_WR },
-   };
-   struct nouveau_pushbuf *push = nv->pushbuf;
-   unsigned pages, lines;
+   unsigned pages = size >> 12;
+   unsigned rest = size & 4095;
 
-   pages = size >> 12;
-   size -= (pages << 12);
-
-   BEGIN_NV04(push, NV03_M2MF(DMA_BUFFER_IN), 2);
-   PUSH_DATA (push, (s_dom == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
-   PUSH_DATA (push, (d_dom == NOUVEAU_BO_VRAM) ? fifo->vram : fifo->gart);
-
-   while (pages) {
-      lines  = (pages > 2047) ? 2047 : pages;
-      pages -= lines;
-
-      if (!PUSH_SPACE_EX(push, 32, 2, 0) ||
-          PUSH_REFN(push, refs, 2))
-         return;
-
-      BEGIN_NV04(push, NV03_M2MF(OFFSET_IN), 8);
-      PUSH_RELOC(push, src, s_off, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_RELOC(push, dst, d_off, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_DATA (push, 4096);
-      PUSH_DATA (push, 4096);
-      PUSH_DATA (push, 4096);
-      PUSH_DATA (push, lines);
-      PUSH_DATA (push, NV03_M2MF_FORMAT_INPUT_INC_1 |
-                       NV03_M2MF_FORMAT_OUTPUT_INC_1);
-      PUSH_DATA (push, 0x00000000);
-      BEGIN_NV04(push, NV04_GRAPH(M2MF, NOP), 1);
-      PUSH_DATA (push, 0x00000000);
-      BEGIN_NV04(push, NV03_M2MF(OFFSET_OUT), 1);
-      PUSH_DATA (push, 0x00000000);
-
-      s_off += (lines << 12);
-      d_off += (lines << 12);
-   }
-
-   if (size) {
-      if (!PUSH_SPACE_EX(push, 32, 2, 0) ||
-          PUSH_REFN(push, refs, 2))
-         return;
-
-      BEGIN_NV04(push, NV03_M2MF(OFFSET_IN), 8);
-      PUSH_RELOC(push, src, s_off, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_RELOC(push, dst, d_off, NOUVEAU_BO_LOW, 0, 0);
-      PUSH_DATA (push, size);
-      PUSH_DATA (push, size);
-      PUSH_DATA (push, size);
-      PUSH_DATA (push, 1);
-      PUSH_DATA (push, NV03_M2MF_FORMAT_INPUT_INC_1 |
-                       NV03_M2MF_FORMAT_OUTPUT_INC_1);
-      PUSH_DATA (push, 0x00000000);
-      BEGIN_NV04(push, NV04_GRAPH(M2MF, NOP), 1);
-      PUSH_DATA (push, 0x00000000);
-      BEGIN_NV04(push, NV03_M2MF(OFFSET_OUT), 1);
-      PUSH_DATA (push, 0x00000000);
-   }
+   if (pages)
+      nv30_m2mf_rect(nv, dst, d_off, d_dom, 4096, src, s_off, s_dom, 4096,
+                     4096, pages);
+   if (rest)
+      nv30_m2mf_rect(nv, dst, d_off + (pages << 12), d_dom, rest,
+                     src, s_off + (pages << 12), s_dom, rest, rest, 1);
 }

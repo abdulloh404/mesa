@@ -171,6 +171,8 @@ nv30_query_begin(struct pipe_context *pipe, struct pipe_query *pq)
       BEGIN_NV04(push, SUBC_3D(q->enable), 1);
       PUSH_DATA (push, 1);
    }
+   if (q->enable == NV30_3D_QUERY_ENABLE)
+      nv30->occlusion_queries++;
    return true;
 }
 
@@ -192,6 +194,8 @@ nv30_query_end(struct pipe_context *pipe, struct pipe_query *pq)
       BEGIN_NV04(push, SUBC_3D(q->enable), 1);
       PUSH_DATA (push, 0);
    }
+   if (q->enable == NV30_3D_QUERY_ENABLE)
+      nv30->occlusion_queries--;
    PUSH_KICK (push);
    return true;
 }
@@ -256,8 +260,7 @@ nv40_query_render_condition(struct pipe_context *pipe,
 
    if (mode == PIPE_RENDER_COND_WAIT ||
        mode == PIPE_RENDER_COND_BY_REGION_WAIT) {
-      BEGIN_NV04(push, SUBC_3D(0x0110), 1);
-      PUSH_DATA (push, 0);
+      nv30_wait_idle(push);
    }
 
    BEGIN_NV04(push, SUBC_3D(0x1e98), 1);
@@ -267,6 +270,13 @@ nv40_query_render_condition(struct pipe_context *pipe,
 static void
 nv30_set_active_query_state(struct pipe_context *pipe, bool enable)
 {
+   struct nv30_context *nv30 = nv30_context(pipe);
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+
+   if (nv30->occlusion_queries) {
+      BEGIN_NV04(push, NV30_3D(QUERY_ENABLE), 1);
+      PUSH_DATA (push, enable);
+   }
 }
 
 void

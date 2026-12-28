@@ -37,6 +37,13 @@ struct nv30_miptree {
    uint32_t uniform_pitch;
    uint32_t layer_size;
    bool swizzled;
+   bool padded; /* levels padded to a power of two, see nv30_miptree_create() */
+   /* The size of level 0 as laid out. It's larger than the resource's for the
+    * NPOT cube and 3D textures that are stored scaled up, see
+    * nv30_miptree_create().
+    */
+   unsigned width, height, depth;
+   bool resampled;
    unsigned ms_mode;
    unsigned ms_x:1;
    unsigned ms_y:1;
@@ -81,6 +88,40 @@ nv30_resource_copy_region(struct pipe_context *pipe,
 void
 nv30_blit(struct pipe_context *pipe,
           const struct pipe_blit_info *blit_info);
+
+struct nv30_context;
+
+bool
+nv30_zshadow_update(struct nv30_context *nv30,
+                    const struct pipe_framebuffer_state *fb,
+                    struct pipe_surface *hw_zsbuf);
+
+void
+nv30_zshadow_prepare(struct nv30_context *nv30, bool cleared);
+
+void
+nv30_zshadow_release(struct nv30_context *nv30);
+
+void
+nv30_cshadow_update(struct nv30_context *nv30,
+                    const struct pipe_framebuffer_state *fb,
+                    struct pipe_surface *hw_cbuf);
+
+void
+nv30_cshadow_prepare(struct nv30_context *nv30, bool cleared);
+
+void
+nv30_cshadow_release(struct nv30_context *nv30);
+
+void
+nv30_shadow_access(struct nv30_context *nv30, struct pipe_resource *res,
+                   bool write);
+
+void
+nv30_shadow_flush(struct nv30_context *nv30, bool reload);
+
+void
+nv30_shadow_sample(struct nv30_context *nv30);
 
 void
 nv30_flush_resource(struct pipe_context *pipe,

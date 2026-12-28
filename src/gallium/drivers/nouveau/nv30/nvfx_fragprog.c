@@ -170,9 +170,13 @@ emit_dst(struct nvfx_fpc *fpc, struct nvfx_reg dst)
 
    switch (dst.type) {
    case NVFXSR_OUTPUT:
-      if (dst.index == 1)
-         fp->fp_control |= 0x0000000e;
-      else {
+      if (dst.index == 1) {
+         /* On NV30 the bits below DEPTH_WRITE are the register count. */
+         if (fpc->is_nv4x)
+            fp->fp_control |= 0x0000000e;
+         else
+            fp->fp_control |= NV30_3D_FP_CONTROL_DEPTH_WRITE;
+      } else {
          hw[0] |= NVFX_FP_OP_OUT_REG_HALF;
          dst.index <<= 1;
       }
@@ -450,6 +454,64 @@ tgsi_mask(uint tgsi)
 }
 
 static bool
+nvfx_fp_tex_needs_scale(const struct tgsi_full_instruction *finst)
+{
+   switch (finst->Instruction.Opcode) {
+   case TGSI_OPCODE_TEX:
+   case TGSI_OPCODE_TXB:
+   case TGSI_OPCODE_TXL:
+   case TGSI_OPCODE_TXP:
+      break;
+   default:
+      return false;
+   }
+
+   switch (finst->Texture.Texture) {
+   case TGSI_TEXTURE_1D:
+   case TGSI_TEXTURE_2D:
+   case TGSI_TEXTURE_SHADOW1D:
+   case TGSI_TEXTURE_SHADOW2D:
+      return true;
+   default:
+      return false;
+   }
+}
+
+/* NV30 only clamps linear (NPOT) textures, so wrap the coordinate in coord
+ * for the repeat and mirror masks (NVFX_FP_MASK_X/Y) the way REPEAT and
+ * MIRRORED_REPEAT would: x becomes frc(x) and 1 - |2 * frc(x / 2) - 1|.
+ * A projected coordinate is divided by q first, and q set to 1. The
+ * hardware still clamps, so LINEAR filtering doesn't blend across the
+ * wrap and leaves a seam at the texture edges.
+ */
+static void
+nvfx_fp_tex_wrap(struct nvfx_fpc *fpc, struct nvfx_reg coord, bool project,
+                 unsigned repeat, unsigned mirror)
+{
+   const struct nvfx_src none = nvfx_src(nvfx_reg(NVFXSR_NONE, 0));
+   struct nvfx_src c = nvfx_src(coord);
+   struct nvfx_src k = nvfx_src(nvfx_fp_imm(fpc, 0.5f, 2.0f, -1.0f, 1.0f));
+   struct nvfx_src t = nvfx_src(temp(fpc));
+
+   if (project) {
+      nvfx_fp_emit(fpc, arith(0, RCP, t.reg, NVFX_FP_MASK_X, swz(c, W, W, W, W), none, none));
+      nvfx_fp_emit(fpc, arith(0, MUL, coord, NVFX_FP_MASK_X | NVFX_FP_MASK_Y | NVFX_FP_MASK_Z,
+                              c, swz(t, X, X, X, X), none));
+      nvfx_fp_emit(fpc, arith(0, MOV, coord, NVFX_FP_MASK_W, swz(k, W, W, W, W), none, none));
+   }
+
+   if (repeat)
+      nvfx_fp_emit(fpc, arith(0, FRC, coord, repeat, c, none, none));
+
+   if (mirror) {
+      nvfx_fp_emit(fpc, arith(0, MUL, t.reg, mirror, c, swz(k, X, X, X, X), none));
+      nvfx_fp_emit(fpc, arith(0, FRC, t.reg, mirror, t, none, none));
+      nvfx_fp_emit(fpc, arith(0, MAD, t.reg, mirror, t, swz(k, Y, Y, Y, Y), swz(k, Z, Z, Z, Z)));
+      nvfx_fp_emit(fpc, arith(0, ADD, coord, mirror, neg(abs(t)), swz(k, W, W, W, W), none));
+   }
+}
+
+static bool
 nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
             const struct tgsi_full_instruction *finst)
 {
@@ -494,6 +556,15 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
             addend.swz[3] = fsrc->Register.SwizzleW;
             src[i] = nvfx_src(temp(fpc));
             nvfx_fp_emit(fpc, arith(0, ADD, src[i].reg, NVFX_FP_MASK_ALL, tgsi_src(fpc, fsrc), addend, none));
+         } else if (fpc->r_input[fsrc->Register.Index].type == NVFXSR_CONST) {
+            /* The NV3x facing constant takes the constant slot, marked -2. */
+            if ((ci == -1 && ii == -1) || ci == -2) {
+               ci = -2;
+               src[i] = tgsi_src(fpc, fsrc);
+            } else {
+               src[i] = nvfx_src(temp(fpc));
+               nvfx_fp_emit(fpc, arith(0, MOV, src[i].reg, NVFX_FP_MASK_ALL, tgsi_src(fpc, fsrc), none, none));
+            }
          } else if (ai == -1 || ai == fsrc->Register.Index) {
             ai = fsrc->Register.Index;
             src[i] = tgsi_src(fpc, fsrc);
@@ -539,6 +610,54 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
    dst  = tgsi_dst(fpc, &finst->Dst[0]);
    mask = tgsi_mask(finst->Dst[0].Register.WriteMask);
    sat  = finst->Instruction.Saturate;
+
+   /* NV30 has no way to sample a linear (NPOT) texture with normalized
+    * coordinates: the linear formats take texel coordinates. Scale the
+    * coordinate by a constant that holds the size of a linear texture and
+    * 1.0 otherwise; nv30_fragprog_validate() fills it in.
+    */
+   if (!fpc->is_nv4x && nvfx_fp_tex_needs_scale(finst)) {
+      struct nvfx_src scale =
+         nvfx_src(nvfx_reg(NVFXSR_CONST, NV30_FP_TEXSCALE_BASE + unit));
+      struct nvfx_src coord = nvfx_src(temp(fpc));
+      unsigned repeat = (fpc->fp->wrap_repeat >> (unit * 2)) & 3;
+      unsigned mirror = (fpc->fp->wrap_mirror >> (unit * 2)) & 3;
+      unsigned clamp = (fpc->fp->wrap_clamp >> (unit * 2)) & 3;
+      unsigned border = (fpc->fp->wrap_border >> (unit * 2)) & 3;
+      bool wrap = repeat || mirror || clamp || border;
+
+      if (src[0].reg.type == NVFXSR_CONST || src[0].reg.type == NVFXSR_IMM ||
+          wrap) {
+         nvfx_fp_emit(fpc, arith(0, MOV, coord.reg, NVFX_FP_MASK_ALL, src[0], none, none));
+         src[0] = coord;
+      }
+      if (wrap)
+         nvfx_fp_tex_wrap(fpc, coord.reg,
+                          finst->Instruction.Opcode == TGSI_OPCODE_TXP,
+                          repeat, mirror);
+      nvfx_fp_emit(fpc, arith(0, MUL, coord.reg, NVFX_FP_MASK_ALL, src[0], scale, none));
+      src[0] = coord;
+
+      /* A padded texture is clamped at the padding: clamp to the center of
+       * the last texel instead, and move coordinates past the edge out of
+       * the padding for the border. Linear filtering in the last half texel
+       * before the border still blends in the padding.
+       */
+      if (clamp || border) {
+         struct nvfx_src lim =
+            nvfx_src(nvfx_reg(NVFXSR_CONST, NV30_FP_TEXCLAMP_BASE + unit));
+
+         if (clamp)
+            nvfx_fp_emit(fpc, arith(0, MIN, coord.reg, clamp, coord, lim, none));
+         if (border) {
+            struct nvfx_src t = nvfx_src(temp(fpc));
+            struct nvfx_src k = nvfx_src(nvfx_fp_imm(fpc, 2.0f, 2.0f, 2.0f, 2.0f));
+
+            nvfx_fp_emit(fpc, arith(0, SGE, t.reg, border, coord, swz(lim, Z, W, Z, W), none));
+            nvfx_fp_emit(fpc, arith(0, MAD, coord.reg, border, t, k, coord));
+         }
+      }
+   }
 
    switch (finst->Instruction.Opcode) {
    case TGSI_OPCODE_ADD:
@@ -593,6 +712,13 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
       }
       break;
    case TGSI_OPCODE_DDY:
+      /* st already flips DDY for window-system framebuffers and expects
+       * it to differentiate along increasing rows, but NV3x DDY follows
+       * ORIGIN_INVERTED.
+       */
+      if (!fpc->is_nv4x &&
+          (fpc->fp->coord_conventions & NV30_3D_COORD_CONVENTIONS_ORIGIN_INVERTED))
+         src[0].negate = !src[0].negate;
       if (mask & (NVFX_FP_MASK_Z | NVFX_FP_MASK_W)) {
          tmp = nvfx_src(temp(fpc));
          nvfx_fp_emit(fpc, arith(sat, DDY, tmp.reg, NVFX_FP_MASK_X | NVFX_FP_MASK_Y, swz(src[0], Z, W, Z, W), none, none));
@@ -606,6 +732,10 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
    case TGSI_OPCODE_DP2:
       if(fpc->is_nv4x) {
          nvfx_fp_emit(fpc, arith(sat, DP2_NV40, dst, mask, src[0], src[1], none));
+      } else if (ci == -1 && ii == -1) {
+         /* The zero takes the instruction's only constant slot. */
+         struct nvfx_src zero = nvfx_src(nvfx_fp_imm(fpc, 0, 0, 0, 0));
+         nvfx_fp_emit(fpc, arith(sat, X2D_NV30, dst, mask, zero, src[0], swz(src[1], X, Y, X, Y)));
       } else {
          tmp = nvfx_src(temp(fpc));
          nvfx_fp_emit(fpc, arith(0, MUL, tmp.reg, NVFX_FP_MASK_X | NVFX_FP_MASK_Y, src[0], src[1], none));
@@ -728,7 +858,33 @@ nvfx_fragprog_parse_instruction(struct nvfx_fpc *fpc,
       nvfx_fp_emit(fpc, insn);
       break;
    case TGSI_OPCODE_TXB:
-      nvfx_fp_emit(fpc, tex(sat, TXB, unit, dst, mask, src[0], none, none));
+      if (fpc->is_nv4x) {
+         nvfx_fp_emit(fpc, tex(sat, TXB, unit, dst, mask, src[0], none, none));
+      } else {
+         /* NV30 has no TXB. Biasing the LOD by b scales the derivatives
+          * by 2^b. DDX/DDY write only xy, so take the r derivative from .z
+          * separately.
+          */
+         const bool has_r = finst->Texture.Texture == TGSI_TEXTURE_3D ||
+                        finst->Texture.Texture == TGSI_TEXTURE_CUBE;
+         const unsigned xy = NVFX_FP_MASK_X | NVFX_FP_MASK_Y;
+         const unsigned dmask = has_r ? xy | NVFX_FP_MASK_Z : xy;
+         struct nvfx_src dx = nvfx_src(temp(fpc));
+         struct nvfx_src dy = nvfx_src(temp(fpc));
+         nvfx_fp_emit(fpc, arith(0, EX2, dy.reg, NVFX_FP_MASK_W, swz(src[0], W, W, W, W), none, none));
+         if (has_r) {
+            nvfx_fp_emit(fpc, arith(0, DDX, dx.reg, xy, swz(src[0], Z, Z, Z, Z), none, none));
+            nvfx_fp_emit(fpc, arith(0, MOV, dx.reg, NVFX_FP_MASK_Z, swz(dx, X, X, X, X), none, none));
+            nvfx_fp_emit(fpc, arith(0, DDY, dy.reg, xy, swz(src[0], Z, Z, Z, Z), none, none));
+            nvfx_fp_emit(fpc, arith(0, MOV, dy.reg, NVFX_FP_MASK_Z, swz(dy, X, X, X, X), none, none));
+         }
+         nvfx_fp_emit(fpc, arith(0, DDX, dx.reg, xy, src[0], none, none));
+         nvfx_fp_emit(fpc, arith(0, DDY, dy.reg, xy, src[0], none, none));
+         nvfx_fp_emit(fpc, arith(0, MUL, dx.reg, dmask, dx, swz(dy, W, W, W, W), none));
+         nvfx_fp_emit(fpc, arith(0, MUL, dy.reg, dmask, dy, swz(dy, W, W, W, W), none));
+         nvfx_fp_emit(fpc, nvfx_insn(sat, NVFX_FP_OP_OPCODE_TXD, unit, dst, mask, src[0], dx, dy));
+         fpc->fp->txd_units |= 1u << unit;
+      }
       break;
    case TGSI_OPCODE_TXL:
       if(fpc->is_nv4x)
@@ -847,6 +1003,13 @@ nvfx_fragprog_parse_decl_input(struct nvfx_fpc *fpc,
       hw = NVFX_FP_OP_INPUT_SRC_FOGC;
       break;
    case TGSI_SEMANTIC_FACE:
+      if (!fpc->is_nv4x) {
+         /* NV3x fragment programs have no facing input. nv30_draw_vbo()
+          * draws front and back faces separately and sets this constant.
+          */
+         fpc->r_input[idx] = nvfx_reg(NVFXSR_CONST, NV30_FP_FACE_CONST);
+         return true;
+      }
       hw = NV40_FP_OP_INPUT_SRC_FACING;
       break;
    case TGSI_SEMANTIC_TEXCOORD:
@@ -889,7 +1052,7 @@ nvfx_fragprog_assign_generic(struct nvfx_fpc *fpc,
                fpc->fp->vp_or |= (0x00001000 << (hw - 8));
             }
             if (fdec->Semantic.Name == TGSI_SEMANTIC_PCOORD) {
-               fpc->fp->texcoord[hw] = 0xfffe;
+               fpc->fp->texcoord[hw] = NV30_FP_TEXCOORD_PCOORD;
                fpc->fp->point_sprite_control |= (0x00000100 << hw);
             } else {
                fpc->fp->texcoord[hw] = fdec->Semantic.Index + 8;
@@ -1042,8 +1205,18 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
    struct nvfx_fpc *fpc = NULL;
    struct util_dynarray insns;
 
+   /* nv30_fragprog_validate() translates again when the wrap modes it
+    * emulates change, so start from scratch.
+    */
    fp->translated = false;
+   fp->insn_len = 0;
+   fp->nr_consts = 0;
+   fp->fp_control = 0;
    fp->point_sprite_control = 0;
+   fp->coord_conventions = 0;
+   fp->texcoords = 0;
+   fp->txd_units = 0;
+   fp->rt_enable = 0;
    fp->vp_or = 0;
 
    fpc = CALLOC_STRUCT(nvfx_fpc);
@@ -1096,9 +1269,18 @@ _nvfx_fragprog_translate(uint16_t oclass, struct nv30_fragprog *fp, struct util_
    }
    util_dynarray_fini(&insns);
 
-   if(!fpc->is_nv4x)
-      fp->fp_control |= (fpc->num_regs-1)/2;
-   else
+   if(!fpc->is_nv4x) {
+      /* REG_COUNT indexes the register counts 2, 4, 6, 8, 12, 16, 24 and
+       * 32, as in the NVIDIA driver.
+       */
+      static const uint8_t nv30_reg_count[32] = {
+         0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5,
+         6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 7,
+      };
+      assert(fpc->num_regs <= 32);
+      fp->fp_control |= nv30_reg_count[fpc->num_regs - 1] <<
+                        NV30_3D_FP_CONTROL_REG_COUNT__SHIFT;
+   } else
       fp->fp_control |= fpc->num_regs << NV40_3D_FP_CONTROL_TEMP_COUNT__SHIFT;
 
    /* Terminate final instruction */

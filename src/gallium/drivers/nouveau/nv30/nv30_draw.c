@@ -28,6 +28,7 @@
 #include "draw/draw_pipe.h"
 #include "draw/draw_vbuf.h"
 #include "draw/draw_private.h"
+#include "util/u_prim.h"
 
 #include "nv_object.xml.h"
 #include "nv30/nv30-40_3d.xml.h"
@@ -138,6 +139,11 @@ nv30_render_draw_elements(struct vbuf_render *render,
    if (!nv30_state_validate(nv30, ~0, false))
       return;
 
+   /* An odd element, then pairs, plus a header per packet. max_indices keeps
+    * this well below NV30_PRIM_MAX_WORDS.
+    */
+   nv30_reserve_prim(push, 6 + count / 2 +
+                     DIV_ROUND_UP(count / 2, NV04_PFIFO_MAX_PACKET_LEN));
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, r->prim);
 
@@ -183,6 +189,7 @@ nv30_render_draw_arrays(struct vbuf_render *render, unsigned start, uint nr)
    if (!nv30_state_validate(nv30, ~0, false))
       return;
 
+   nv30_reserve_prim(push, 5 + ps);
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, r->prim);
 
@@ -217,12 +224,12 @@ static const struct {
    [TGSI_SEMANTIC_COLOR   ] = { EMIT_4F, 3, 1, 0x00000001 },
    [TGSI_SEMANTIC_BCOLOR  ] = { EMIT_4F, 1, 3, 0x00000004 },
    [TGSI_SEMANTIC_FOG     ] = { EMIT_4F, 5, 5, 0x00000010 },
-   [TGSI_SEMANTIC_PSIZE   ] = { EMIT_1F_PSIZE, 6, 6, 0x00000020 },
+   [TGSI_SEMANTIC_PSIZE   ] = { EMIT_1F, 6, 6, 0x00000020 },
    [TGSI_SEMANTIC_TEXCOORD] = { EMIT_4F, 8, 7, 0x00004000 },
 };
 
 static bool
-vroute_add(struct nv30_render *r, uint attrib, uint sem, uint *idx)
+vroute_add(struct nv30_render *r, uint attrib, int src, uint sem, uint *idx)
 {
    struct nv30_screen *screen = r->nv30->screen;
    struct nv30_fragprog *fp = r->nv30->fragprog.program;
@@ -247,7 +254,7 @@ vroute_add(struct nv30_render *r, uint attrib, uint sem, uint *idx)
    if (emit == EMIT_OMIT)
       return false;
 
-   draw_emit_vertex_attr(vinfo, emit, attrib);
+   draw_emit_vertex_attr(vinfo, emit, src);
    format = draw_translate_vinfo_format(emit);
 
    r->vtxfmt[attrib] = nv30_vtxfmt(&screen->base.base, format)->hw;
@@ -276,7 +283,7 @@ vroute_add(struct nv30_render *r, uint attrib, uint sem, uint *idx)
 }
 
 static bool
-nv30_render_validate(struct nv30_context *nv30)
+nv30_render_validate(struct nv30_context *nv30, enum mesa_prim mode)
 {
    struct nv30_render *r = nv30_render(nv30->draw->render);
    struct nv30_rasterizer_stateobj *rast = nv30->rast;
@@ -288,7 +295,9 @@ nv30_render_validate(struct nv30_context *nv30)
    unsigned vp_attribs = 0;
    unsigned vp_results = 0;
    unsigned attrib = 0;
-   unsigned pntc;
+   struct nv30_fragprog *fp = nv30->fragprog.program;
+   enum mesa_prim reduced = u_reduced_prim(mode);
+   bool points;
    int i;
 
    if (!r->vertprog) {
@@ -311,23 +320,65 @@ nv30_render_validate(struct nv30_context *nv30)
    for (i = 0; i < vp->info.num_outputs && attrib < 16; i++) {
       uint semantic = vp->info.output_semantic_name[i];
       uint index = vp->info.output_semantic_index[i];
-      if (vroute_add(r, attrib, semantic, &index)) {
+      if (vroute_add(r, attrib, i, semantic, &index)) {
          vp_attribs |= (1 << attrib++);
          vp_results |= index;
       }
    }
 
-   /* setup routing for replaced point coords not written by vp */
-   if (rast && rast->pipe.point_quad_rasterization)
-      pntc = rast->pipe.sprite_coord_enable & 0x000002ff;
-   else
-      pntc = 0;
+   /* Set up routing for the point coords the wide point stage generates.
+    * It replaces the fp inputs below, in fp input order, reusing a vp output
+    * of the same semantic or else appending one after the vp outputs.
+    * It adds the outputs only once a point arrives, so require that every
+    * primitive is drawn as points. The draw module's vertex shader is made
+    * from the same tokens as vp, so it has the same outputs.
+    */
+   points = reduced == MESA_PRIM_POINTS ||
+            (reduced == MESA_PRIM_TRIANGLES && rast &&
+             rast->pipe.fill_front == PIPE_POLYGON_MODE_POINT &&
+             rast->pipe.fill_back == PIPE_POLYGON_MODE_POINT);
+   if (rast && rast->pipe.point_quad_rasterization && fp && points) {
+      unsigned extra = vp->info.num_outputs;
 
-   while (pntc && attrib < 16) {
-      uint index = ffs(pntc) - 1; pntc &= ~(1 << index);
-      if (vroute_add(r, attrib, TGSI_SEMANTIC_TEXCOORD, &index)) {
-         vp_attribs |= (1 << attrib++);
-         vp_results |= index;
+      for (i = 0; i < fp->info.num_inputs && attrib < 16; i++) {
+         uint semantic = fp->info.input_semantic_name[i];
+         uint index = fp->info.input_semantic_index[i];
+         int src = -1;
+         int j;
+
+         if (semantic == TGSI_SEMANTIC_TEXCOORD) {
+            if (index >= 32 || !(rast->pipe.sprite_coord_enable & (1 << index)))
+               continue;
+         } else if (semantic != TGSI_SEMANTIC_PCOORD) {
+            continue;
+         }
+
+         for (j = 0; j < vp->info.num_outputs; j++) {
+            if (vp->info.output_semantic_name[j] == semantic &&
+                vp->info.output_semantic_index[j] == index) {
+               src = j;
+               break;
+            }
+         }
+         /* already routed above */
+         if (src >= 0 && semantic == TGSI_SEMANTIC_TEXCOORD)
+            continue;
+         if (src < 0)
+            src = extra++;
+
+         if (semantic == TGSI_SEMANTIC_PCOORD) {
+            for (index = 0; index < ARRAY_SIZE(fp->texcoord); index++) {
+               if (fp->texcoord[index] == NV30_FP_TEXCOORD_PCOORD)
+                  break;
+            }
+            if (index == ARRAY_SIZE(fp->texcoord))
+               continue;
+         }
+
+         if (vroute_add(r, attrib, src, TGSI_SEMANTIC_TEXCOORD, &index)) {
+            vp_attribs |= (1 << attrib++);
+            vp_results |= index;
+         }
       }
    }
 
@@ -387,7 +438,7 @@ nv30_render_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
    struct pipe_transfer *transferi = NULL;
    int i;
 
-   nv30_render_validate(nv30);
+   nv30_render_validate(nv30, info->mode);
 
    if (nv30->draw_dirty & NV30_NEW_ARRAYS) {
       draw_set_vertex_buffers(draw, nv30->num_vtxbufs, nv30->vtxbuf);

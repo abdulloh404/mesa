@@ -192,11 +192,16 @@ nv30_vbo_validate(struct nv30_context *nv30)
    if (!nv30->vertex || nv30->draw_flags)
       return;
 
-#if UTIL_ARCH_BIG_ENDIAN
-   if (1) { /* Figure out where the buffers are getting messed up */
-#else
-   if (unlikely(vertex->need_conversion)) {
-#endif
+   /* Without any enabled vertex array the hardware fetches no vertices and
+    * draws nothing. Let the draw module emit the vertices instead.
+    */
+   if (!vertex->num_elements) {
+      nv30->draw_flags |= NV30_NEW_VERTEX;
+      return;
+   }
+
+   if (unlikely(vertex->need_conversion || vertex->no_arrays) ||
+       nv30->vbo_bias_fifo) {
       nv30->vbo_fifo = ~0;
       nv30->vbo_user = 0;
    } else {
@@ -268,6 +273,10 @@ nv30_vertex_state_create(struct pipe_context *pipe, unsigned num_elements,
     memcpy(so->pipe, elements, sizeof(*elements) * num_elements);
     so->num_elements = num_elements;
     so->need_conversion = false;
+    /* Without an enabled array the hardware fetches no vertices, so a draw
+     * that uses only constant attributes has to push them inline.
+     */
+    so->no_arrays = true;
 
     transkey.nr_elements = 0;
     transkey.output_stride = 0;
@@ -307,6 +316,8 @@ nv30_vertex_state_create(struct pipe_context *pipe, unsigned num_elements,
             transkey.output_stride += (util_format_get_stride(fmt, 1) + 3) & ~3;
         }
         so->strides[vbi] = ve->src_stride;
+        if (ve->src_stride)
+            so->no_arrays = false;
     }
 
     so->translate = translate_create(&transkey);
@@ -334,6 +345,18 @@ nv30_vertex_state_bind(struct pipe_context *pipe, void *hwcso)
    nv30->dirty |= NV30_NEW_VERTEX;
 }
 
+/* Most vertices in one VB_VERTEX_BATCH or VB_INDEX_BATCH packet. */
+#define NV30_BATCH_MAX (2047 * 256)
+
+/* Words needed for a VB_VERTEX_BATCH or VB_INDEX_BATCH primitive, including
+ * VERTEX_BEGIN_END and its STOP.
+ */
+static inline unsigned
+nv30_batch_words(unsigned count)
+{
+   return 4 + DIV_ROUND_UP(count, NV30_BATCH_MAX) + DIV_ROUND_UP(count, 256);
+}
+
 static void
 nv30_draw_arrays(struct nv30_context *nv30,
                  unsigned mode, unsigned start, unsigned count,
@@ -344,11 +367,11 @@ nv30_draw_arrays(struct nv30_context *nv30,
 
    prim = nv30_prim_gl(mode);
 
+   nv30_reserve_prim(push, nv30_batch_words(count));
    BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
    PUSH_DATA (push, prim);
    while (count) {
-      const unsigned mpush = 2047 * 256;
-      unsigned npush  = (count > mpush) ? mpush : count;
+      unsigned npush  = MIN2(count, NV30_BATCH_MAX);
       unsigned wpush  = ((npush + 255) & ~255) >> 8;
 
       count -= npush;
@@ -458,6 +481,30 @@ nv30_draw_elements_inline_u32_short(struct nouveau_pushbuf *push,
    }
 }
 
+static bool
+nv30_hw_idxbuf(struct nv30_context *nv30, const struct pipe_draw_info *info)
+{
+   return nv30->screen->eng3d->oclass == NV40_3D_CLASS &&
+          info->index_size > 1 && !info->has_user_indices;
+}
+
+static void
+nv30_emit_idxbuf(struct nv30_context *nv30, const struct pipe_draw_info *info)
+{
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   struct nv04_resource *res = nv04_resource(info->index.resource);
+
+   assert(nouveau_resource_mapped_by_gpu(&res->base));
+
+   BEGIN_NV04(push, NV30_3D(IDXBUF_OFFSET), 2);
+   PUSH_RESRC(push, NV30_3D(IDXBUF_OFFSET), BUFCTX_IDXBUF, res, 0,
+                    NOUVEAU_BO_LOW | NOUVEAU_BO_RD, 0, 0);
+   PUSH_MTHD (push, NV30_3D(IDXBUF_FORMAT), BUFCTX_IDXBUF, res->bo,
+                    (info->index_size == 2) ? 0x00000010 : 0x00000000,
+                    res->domain | NOUVEAU_BO_RD,
+                    0, NV30_3D_IDXBUF_FORMAT_DMA1);
+}
+
 static void
 nv30_draw_elements(struct nv30_context *nv30, bool shorten,
                    const struct pipe_draw_info *info,
@@ -475,25 +522,12 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
       nv30->state.index_bias = index_bias;
    }
 
-   if (eng3d->oclass == NV40_3D_CLASS && index_size > 1 &&
-       !info->has_user_indices) {
-      struct nv04_resource *res = nv04_resource(info->index.resource);
-      unsigned offset = 0;
-
-      assert(nouveau_resource_mapped_by_gpu(&res->base));
-
-      BEGIN_NV04(push, NV30_3D(IDXBUF_OFFSET), 2);
-      PUSH_RESRC(push, NV30_3D(IDXBUF_OFFSET), BUFCTX_IDXBUF, res, offset,
-                       NOUVEAU_BO_LOW | NOUVEAU_BO_RD, 0, 0);
-      PUSH_MTHD (push, NV30_3D(IDXBUF_FORMAT), BUFCTX_IDXBUF, res->bo,
-                       (index_size == 2) ? 0x00000010 : 0x00000000,
-                       res->domain | NOUVEAU_BO_RD,
-                       0, NV30_3D_IDXBUF_FORMAT_DMA1);
+   if (nv30_hw_idxbuf(nv30, info)) {
+      nv30_reserve_prim(push, nv30_batch_words(count));
       BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
       PUSH_DATA (push, prim);
       while (count) {
-         const unsigned mpush = 2047 * 256;
-         unsigned npush  = (count > mpush) ? mpush : count;
+         unsigned npush  = MIN2(count, NV30_BATCH_MAX);
          unsigned wpush  = ((npush + 255) & ~255) >> 8;
 
          count -= npush;
@@ -510,7 +544,6 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
       }
       BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
       PUSH_DATA (push, NV30_3D_VERTEX_BEGIN_END_STOP);
-      PUSH_RESET(push, BUFCTX_IDXBUF);
    } else {
       const void *data;
       if (!info->has_user_indices)
@@ -522,45 +555,55 @@ nv30_draw_elements(struct nv30_context *nv30, bool shorten,
       if (!data)
          return;
 
-      BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
-      PUSH_DATA (push, prim);
-      switch (index_size) {
-      case 1:
-         nv30_draw_elements_inline_u08(push, data, start, count);
-         break;
-      case 2:
-         nv30_draw_elements_inline_u16(push, data, start, count);
-         break;
-      case 4:
-         if (shorten)
-            nv30_draw_elements_inline_u32_short(push, data, start, count);
-         else
-            nv30_draw_elements_inline_u32(push, data, start, count);
-         break;
-      default:
-         assert(0);
-         return;
+      /* An odd element, then pairs of 16-bit elements or one 32-bit
+       * element per word, plus a header per packet.
+       */
+      const bool wide = index_size == 4 && !shorten;
+      const unsigned max = (NV30_PRIM_MAX_WORDS - 32) * (wide ? 1 : 2);
+
+      while (count) {
+         unsigned n = count, step;
+
+         nv30_split_prim(info, info->primitive_restart, max, &n, &step);
+
+         unsigned words = wide ?
+            n + DIV_ROUND_UP(n, NV04_PFIFO_MAX_PACKET_LEN) :
+            2 + n / 2 + DIV_ROUND_UP(n / 2, NV04_PFIFO_MAX_PACKET_LEN);
+         nv30_reserve_prim(push, 4 + words);
+         BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
+         PUSH_DATA (push, prim);
+         switch (index_size) {
+         case 1:
+            nv30_draw_elements_inline_u08(push, data, start, n);
+            break;
+         case 2:
+            nv30_draw_elements_inline_u16(push, data, start, n);
+            break;
+         case 4:
+            if (shorten)
+               nv30_draw_elements_inline_u32_short(push, data, start, n);
+            else
+               nv30_draw_elements_inline_u32(push, data, start, n);
+            break;
+         default:
+            assert(0);
+            return;
+         }
+         BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
+         PUSH_DATA (push, NV30_3D_VERTEX_BEGIN_END_STOP);
+
+         start += step;
+         count -= step;
       }
-      BEGIN_NV04(push, NV30_3D(VERTEX_BEGIN_END), 1);
-      PUSH_DATA (push, NV30_3D_VERTEX_BEGIN_END_STOP);
    }
 }
 
 static void
-nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
-              unsigned drawid_offset,
-              const struct pipe_draw_indirect_info *indirect,
-              const struct pipe_draw_start_count_bias *draws,
-              unsigned num_draws)
+nv30_draw_vbo_pass(struct pipe_context *pipe, const struct pipe_draw_info *info,
+                   unsigned drawid_offset,
+                   const struct pipe_draw_indirect_info *indirect,
+                   const struct pipe_draw_start_count_bias *draws)
 {
-   if (num_draws > 1) {
-      util_draw_multi(pipe, info, drawid_offset, indirect, draws, num_draws);
-      return;
-   }
-
-   if (!indirect && (!draws[0].count || !info->instance_count))
-      return;
-
    struct nv30_context *nv30 = nv30_context(pipe);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    int i;
@@ -585,15 +628,30 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
       nv30->vbo_max_index = ~0;
    }
 
+   /* NV30-class 3D has no index bias method, so let the push path add the
+    * bias to the vertex fetches.
+    */
+   bool bias_fifo = info->index_size && draws[0].index_bias &&
+                    nv30->screen->eng3d->oclass < NV40_3D_CLASS;
+   if (bias_fifo != nv30->vbo_bias_fifo) {
+      nv30->vbo_bias_fifo = bias_fifo;
+      nv30->dirty |= NV30_NEW_ARRAYS;
+   }
+
    if (nv30->vbo_push_hint != !!nv30->vbo_fifo)
       nv30->dirty |= NV30_NEW_ARRAYS;
 
    if (nv30->vbo_user && !(nv30->dirty & (NV30_NEW_VERTEX | NV30_NEW_ARRAYS)))
       nv30_update_user_vbufs(nv30);
 
+   /* Must precede nv30_state_validate(); see PUSH_MTHDl(). */
+   if (nv30_hw_idxbuf(nv30, info))
+      nv30_emit_idxbuf(nv30, info);
+
    nv30_state_validate(nv30, ~0, true);
    if (nv30->draw_flags) {
       nv30_render_vbo(pipe, info, drawid_offset, &draws[0]);
+      PUSH_RESET(push, BUFCTX_IDXBUF);
       return;
    } else
    if (nv30->vbo_fifo) {
@@ -652,8 +710,142 @@ nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
                          info->instance_count, draws[0].index_bias, info->index_size);
    }
 
+   PUSH_RESET(push, BUFCTX_IDXBUF);
    nv30_state_release(nv30);
    nv30_release_user_vbufs(nv30);
+}
+
+static void
+nv30_set_face_pass(struct nv30_context *nv30, bool back, uint32_t cull)
+{
+   if (nv30->face_back != back) {
+      nv30->face_back = back;
+      nv30->dirty |= NV30_NEW_FRAGCONST;
+   }
+   if (nv30->face_cull != cull) {
+      nv30->face_cull = cull;
+      nv30->dirty |= NV30_NEW_RASTERIZER;
+   }
+}
+
+/* NV3x fragment programs have no facing input, so a program that reads it
+ * takes the facing from a constant instead (see nvfx_fragprog.c). Draw
+ * the front faces with that constant set to 1.0 while the back faces are
+ * culled, then the other way around.
+ */
+static void
+nv30_draw_vbo_faces(struct pipe_context *pipe,
+                    const struct pipe_draw_info *info,
+                    unsigned drawid_offset,
+                    const struct pipe_draw_indirect_info *indirect,
+                    const struct pipe_draw_start_count_bias *draws)
+{
+   struct nv30_context *nv30 = nv30_context(pipe);
+   struct nv30_fragprog *fp = nv30->fragprog.program;
+   const struct pipe_rasterizer_state *rast;
+   bool tris;
+
+   if (nv30->screen->eng3d->oclass >= NV40_3D_CLASS ||
+       !fp || !fp->info.uses_frontface || !nv30->rast) {
+      nv30_draw_vbo_pass(pipe, info, drawid_offset, indirect, draws);
+      return;
+   }
+
+   rast = &nv30->rast->pipe;
+   tris = u_reduced_prim(info->mode) == MESA_PRIM_TRIANGLES;
+
+   /* Points and lines are always front facing. Unfilled polygons go
+    * through the draw module as points and lines, which culling would not
+    * separate, so they are treated as front facing too unless only back
+    * faces are drawn.
+    */
+   if (tris && rast->cull_face == PIPE_FACE_FRONT) {
+      nv30_set_face_pass(nv30, true, 0);
+      nv30_draw_vbo_pass(pipe, info, drawid_offset, indirect, draws);
+   } else if (!tris || rast->cull_face != PIPE_FACE_NONE ||
+              rast->fill_front != PIPE_POLYGON_MODE_FILL ||
+              rast->fill_back != PIPE_POLYGON_MODE_FILL) {
+      nv30_set_face_pass(nv30, false, 0);
+      nv30_draw_vbo_pass(pipe, info, drawid_offset, indirect, draws);
+   } else {
+      nv30_set_face_pass(nv30, false, NV30_3D_CULL_FACE_BACK);
+      nv30_draw_vbo_pass(pipe, info, drawid_offset, indirect, draws);
+      nv30_set_face_pass(nv30, true, NV30_3D_CULL_FACE_FRONT);
+      nv30_draw_vbo_pass(pipe, info, drawid_offset, indirect, draws);
+   }
+
+   nv30_set_face_pass(nv30, false, 0);
+}
+
+static void
+nv30_set_blend_pass(struct nv30_context *nv30, unsigned pass)
+{
+   if (nv30->blend_pass != pass) {
+      nv30->blend_pass = pass;
+      nv30->dirty |= NV30_NEW_BLEND;
+   }
+}
+
+/* NV3x has a single blend equation for color and alpha: draw the color
+ * channels and alpha in separate passes when they differ.
+ */
+static void
+nv30_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info,
+              unsigned drawid_offset,
+              const struct pipe_draw_indirect_info *indirect,
+              const struct pipe_draw_start_count_bias *draws,
+              unsigned num_draws)
+{
+   struct nv30_context *nv30 = nv30_context(pipe);
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   uint32_t cmask;
+
+   /* one draw at a time, or the passes would draw everything twice */
+   if (num_draws > 1) {
+      util_draw_multi(pipe, info, drawid_offset, indirect, draws, num_draws);
+      return;
+   }
+
+   if (!indirect && (!draws[0].count || !info->instance_count))
+      return;
+
+   /* Before anything else, as loading the temporary color buffer or zeta
+    * may use the blitter, which replaces most of the state, and the passes
+    * below cull and mask.
+    */
+   nv30_shadow_sample(nv30);
+   nv30_cshadow_prepare(nv30, false);
+   nv30_zshadow_prepare(nv30, false);
+
+   if (!nv30->blend || !nv30->blend->split) {
+      nv30_draw_vbo_faces(pipe, info, drawid_offset, indirect, draws);
+      return;
+   }
+
+   cmask = nv30->blend->cmask;
+   if ((cmask & ~NV30_3D_COLOR_MASK_A) && (cmask & NV30_3D_COLOR_MASK_A)) {
+      /* the alpha pass counts the samples */
+      bool count = nv30->occlusion_queries;
+
+      if (count) {
+         BEGIN_NV04(push, NV30_3D(QUERY_ENABLE), 1);
+         PUSH_DATA (push, 0);
+      }
+      nv30->zs_readonly = true;
+      nv30->dirty |= NV30_NEW_ZSA;
+      nv30_set_blend_pass(nv30, NV30_BLEND_PASS_RGB);
+      nv30_draw_vbo_faces(pipe, info, drawid_offset, indirect, draws);
+      nv30->zs_readonly = false;
+      nv30->dirty |= NV30_NEW_ZSA;
+      if (count) {
+         BEGIN_NV04(push, NV30_3D(QUERY_ENABLE), 1);
+         PUSH_DATA (push, 1);
+      }
+   }
+   nv30_set_blend_pass(nv30, (cmask & NV30_3D_COLOR_MASK_A) ?
+                             NV30_BLEND_PASS_ALPHA : NV30_BLEND_PASS_RGB);
+   nv30_draw_vbo_faces(pipe, info, drawid_offset, indirect, draws);
+   nv30_set_blend_pass(nv30, 0);
 }
 
 void

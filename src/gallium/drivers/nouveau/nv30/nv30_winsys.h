@@ -20,6 +20,7 @@
 #define NV30_3D_R1718 0x1718
 #define NV40_3D_PRIM_RESTART_ENABLE 0x1dac
 #define NV40_3D_PRIM_RESTART_INDEX  0x1db0
+#define NV30_3D_WAIT_FOR_IDLE 0x0110
 
 static inline void
 PUSH_RELOC(struct nouveau_pushbuf *push, struct nouveau_bo *bo, uint32_t offset,
@@ -41,6 +42,21 @@ PUSH_RESET(struct nouveau_pushbuf *push, int bin)
    nouveau_bufctx_reset(bufctx(push), bin);
 }
 
+/* The PUSH_MTHD*() helpers and PUSH_RESRC() write a method with the
+ * buffer's presumed address (bo->offset) and record it in a bufctx bin.
+ * That write has no relocation and does not add the buffer to the
+ * submission. nouveau_pushbuf_validate() does both by writing each
+ * recorded method again at the next PUSH_VAL(), and once more in each
+ * later submission.
+ *
+ * Emit these methods before PUSH_VAL(). One emitted after it reaches the
+ * draw with only the presumed address, which is wrong if the buffer is
+ * new or has moved. Because a flush can write them again at any time,
+ * use them only for state that is safe to write again; a command that
+ * uses the buffer immediately, such as a copy, needs PUSH_REFN() and
+ * PUSH_RELOC(). The bufctx holds no reference, so PUSH_RESET() the bin
+ * before freeing the buffer.
+ */
 static inline void
 PUSH_MTHDl(struct nouveau_pushbuf *push, int subc, int mthd, int bin,
       struct nouveau_bo *bo, uint32_t offset, uint32_t access)
@@ -103,6 +119,27 @@ PUSH_RESRC(struct nouveau_pushbuf *push, int subc, int mthd, int bin,
              r->domain | access, vor, tor)->priv = r;
 }
 
+/* Size of the 512 KiB context push buffer. */
+#define NV30_PUSH_WORDS (512 * 1024 / 4)
+
+/* Most words in one piece of a split primitive. */
+#define NV30_PRIM_MAX_WORDS (NV30_PUSH_WORDS / 4)
+
+/* Make room for a whole VERTEX_BEGIN_END ... STOP sequence up front. A
+ * flush inside one would put the replayed bufctx methods between the
+ * begin and the end, which the hardware rejects with a DMA_WIDTH_B error.
+ * nv30_push_vbo() and the inline index path split larger primitives with
+ * nv30_split_prim(). Fans, loops, polygons and restart draws are not
+ * split, so reserve up to a whole push buffer, less room for the methods
+ * replayed after the flush; only a primitive larger than that can still
+ * cross a flush.
+ */
+static inline void
+nv30_reserve_prim(struct nouveau_pushbuf *push, unsigned words)
+{
+   PUSH_SPACE(push, MIN2(words, NV30_PUSH_WORDS - 1024));
+}
+
 /* subchannel assignment
  *
  * 0: <1.0.0 - used by kernel for m2mf
@@ -135,5 +172,12 @@ PUSH_RESRC(struct nouveau_pushbuf *push, int subc, int mthd, int bin,
 #define NV11_SUBC(subc, mthd) SUBC_##subc((NV11_SUBCHAN_##mthd))
 
 #define NV04_GRAPH(subc, mthd) SUBC_##subc((NV04_GRAPH_##mthd))
+
+static inline void
+nv30_wait_idle(struct nouveau_pushbuf *push)
+{
+   BEGIN_NV04(push, SUBC_3D(NV30_3D_WAIT_FOR_IDLE), 1);
+   PUSH_DATA (push, 0);
+}
 
 #endif

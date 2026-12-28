@@ -500,6 +500,11 @@ nouveau_device_del(struct nouveau_device **pdev)
    if (!nvdev)
       return;
 
+   /* The kernel object is named after our address: delete it, or the next
+    * device created on this file can collide with it (-EEXIST).
+    */
+   nouveau_object_subchan_del(&nvdev->base.object);
+
    simple_mtx_destroy(&nvdev->lock);
    free(nvdev);
    *pdev = NULL;
@@ -1508,6 +1513,7 @@ pushbuf_validate(struct nouveau_pushbuf *push, bool retry)
    struct drm_nouveau_gem_pushbuf_bo *kref;
    struct nouveau_bufctx *bctx = push->bufctx;
    int relocs = bctx ? bctx->relocs * 2: 0;
+   uint32_t *scur;
    int sref, srel, ret;
 
    ret = nouveau_pushbuf_space(push, relocs, relocs, 0);
@@ -1516,6 +1522,7 @@ pushbuf_validate(struct nouveau_pushbuf *push, bool retry)
 
    sref = krec->nr_buffer;
    srel = krec->nr_reloc;
+   scur = push->cur;
 
    list_del(&bctx->head);
    list_add(&bctx->head, &nvpb->bctx_list);
@@ -1527,12 +1534,13 @@ pushbuf_validate(struct nouveau_pushbuf *push, bool retry)
          break;
       }
 
+      /* The kernel skips relocations whose presumed offset is still
+       * valid, so write the value it would have written.
+       */
       if (bref->packet) {
-         pushbuf_krel(push, bref->bo, bref->packet, 0, 0, 0);
-         *push->cur++ = 0;
-         pushbuf_krel(push, bref->bo, bref->data, bref->flags,
-                  bref->vor, bref->tor);
-         *push->cur++ = 0;
+         nouveau_pushbuf_reloc(push, bref->bo, bref->packet, 0, 0, 0);
+         nouveau_pushbuf_reloc(push, bref->bo, bref->data, bref->flags,
+                               bref->vor, bref->tor);
       }
    }
 
@@ -1540,6 +1548,10 @@ pushbuf_validate(struct nouveau_pushbuf *push, bool retry)
    list_inithead(&bctx->pending);
 
    if (ret) {
+      /* pushbuf_refn_fail() drops these methods' relocations and
+       * buffers, so drop the methods too.
+       */
+      push->cur = scur;
       ret = pushbuf_refn_fail(push, sref, srel);
       if (ret)
          return ret;

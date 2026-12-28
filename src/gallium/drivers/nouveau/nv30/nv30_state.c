@@ -23,6 +23,7 @@
  *
  */
 
+#include "draw/draw_context.h"
 #include "util/format/u_format.h"
 #include "util/u_helpers.h"
 #include "util/u_inlines.h"
@@ -100,6 +101,8 @@ nv30_blend_state_create(struct pipe_context *pipe,
       if (eng3d->oclass < NV40_3D_CLASS) {
          SB_MTHD30(so, BLEND_EQUATION, 1);
          SB_DATA  (so, nvgl_blend_eqn(cso->rt[0].rgb_func));
+         so->split = blend[0] &&
+                     cso->rt[0].rgb_func != cso->rt[0].alpha_func;
       } else {
          SB_MTHD40(so, BLEND_EQUATION, 1);
          SB_DATA  (so, (nvgl_blend_eqn(cso->rt[0].alpha_func) << 16) |
@@ -112,6 +115,7 @@ nv30_blend_state_create(struct pipe_context *pipe,
 
    SB_MTHD30(so, COLOR_MASK, 1);
    SB_DATA  (so, cmask[0]);
+   so->cmask = cmask[0];
    return so;
 }
 
@@ -134,6 +138,7 @@ static void *
 nv30_rasterizer_state_create(struct pipe_context *pipe,
                              const struct pipe_rasterizer_state *cso)
 {
+   struct nv30_context *nv30 = nv30_context(pipe);
    struct nv30_rasterizer_stateobj *so;
 
    so = CALLOC_STRUCT(nv30_rasterizer_stateobj);
@@ -182,13 +187,31 @@ nv30_rasterizer_state_create(struct pipe_context *pipe,
    SB_DATA  (so, cso->light_twoside);
    SB_MTHD30(so, POLYGON_STIPPLE_ENABLE, 1);
    SB_DATA  (so, cso->poly_stipple_enable);
-   SB_MTHD30(so, POINT_SIZE, 1);
+   SB_MTHD30(so, POINT_SIZE, 2);
    SB_DATA  (so, fui(cso->point_size));
+   SB_DATA  (so, cso->point_size_per_vertex);
    SB_MTHD30(so, FLATSHADE_FIRST, 1);
    SB_DATA  (so, cso->flatshade_first);
 
+   /* NV3x adds the polygon offset to the depth of clipped primitives
+    * without clamping, so a result outside [0, 1] wraps around. Clamping
+    * depth turns off z clipping, so clip z with two spare user clip planes
+    * instead.
+    */
+   if (nv30->screen->eng3d->oclass < NV40_3D_CLASS && cso->depth_clip_near &&
+       (cso->offset_point || cso->offset_line || cso->offset_tri)) {
+      unsigned free = ~cso->clip_plane_enable & 0x3f;
+
+      if (util_bitcount(free) >= 2) {
+         unsigned hi = util_last_bit(free) - 1;
+         unsigned lo = util_last_bit(free & ~(1 << hi)) - 1;
+         so->zclip_planes = (1 << hi) | (1 << lo);
+      }
+   }
+
    SB_MTHD30(so, DEPTH_CONTROL, 1);
-   SB_DATA  (so, cso->depth_clip_near ? 0x00000001 : 0x00000010);
+   SB_DATA  (so, cso->depth_clip_near && !so->zclip_planes ? 0x00000001 :
+                                                            0x00000010);
    return so;
 }
 
@@ -365,30 +388,45 @@ nv30_set_framebuffer_state(struct pipe_context *pipe,
                            const struct pipe_framebuffer_state *fb)
 {
     struct nv30_context *nv30 = nv30_context(pipe);
+    struct pipe_framebuffer_state hw;
+    bool zeta;
+
+    /* Copying with the blitter sets the old framebuffer again, so do it before
+     * picking the temporaries for the new one.
+     */
+    nv30_shadow_flush(nv30, false);
 
     nouveau_bufctx_reset(nv30->bufctx, BUFCTX_FB);
 
+    /* The zeta has to match the color buffer the hardware renders to. */
+    hw = *fb;
+    nv30_cshadow_update(nv30, fb, &hw.cbufs[0]);
+    zeta = nv30_zshadow_update(nv30, &hw, &hw.zsbuf);
+
+    /* Anything rendered to the old framebuffer may still be stale in the
+     * texture cache. NV40 invalidates it on every validate.
+     */
+    if (nv30->screen->eng3d->oclass < NV40_3D_CLASS)
+       nv30_fragtex_invalidate_fb(nv30, &nv30->framebuffer,
+                                  PIPE_CLEAR_COLOR | PIPE_CLEAR_DEPTHSTENCIL);
+
     util_copy_framebuffer_state(&nv30->framebuffer, fb);
-    nv30->dirty |= NV30_NEW_FRAMEBUFFER;
+    nv30->dirty |= NV30_NEW_FRAMEBUFFER | NV30_NEW_ZSA;
 
-   /* Hardware can't handle different swizzled-ness or different blocksizes
-    * for zs and cbufs. If both are supplied and something doesn't match,
-    * blank out the zs for now so that at least *some* rendering can occur.
-    */
-    if (fb->nr_cbufs > 0 && fb->zsbuf.texture) {
-       struct nv30_miptree *color_mt = nv30_miptree(fb->cbufs[0].texture);
-       struct nv30_miptree *zeta_mt = nv30_miptree(fb->zsbuf.texture);
+    /* Without a zeta buffer, the hardware would test and write depth and
+     * stencil against the color buffer, see nv30_validate_zsa. A Z16
+     * temporary zeta for a Z24S8 one has no stencil to test either.
+     */
+    nv30->no_zeta = !zeta;
+    nv30->no_stencil = !zeta ||
+       (fb->zsbuf.texture &&
+        util_format_has_stencil(util_format_description(fb->zsbuf.format)) &&
+        !util_format_has_stencil(util_format_description(hw.zsbuf.format)));
 
-       if (color_mt->swizzled != zeta_mt->swizzled ||
-           (color_mt->swizzled &&
-            (util_format_get_blocksize(fb->zsbuf.format) > 2) !=
-            (util_format_get_blocksize(fb->cbufs[0].format) > 2))) {
-          pipe_resource_reference(&nv30->framebuffer.zsbuf.texture, NULL);
-          memset(&nv30->framebuffer.zsbuf, 0, sizeof(nv30->framebuffer.zsbuf));
-          debug_printf("Mismatched color and zeta formats, ignoring zeta.\n");
-       }
-    }
-    nv30_framebuffer_init(pipe, &nv30->framebuffer, nv30->fb_cbufs, &nv30->fb_zsbuf);
+    /* for the draw module's polygon offset stage */
+    draw_set_zs_format(nv30->draw, hw.zsbuf.format);
+
+    nv30_framebuffer_init(pipe, &hw, nv30->fb_cbufs, &nv30->fb_zsbuf);
 }
 
 static void

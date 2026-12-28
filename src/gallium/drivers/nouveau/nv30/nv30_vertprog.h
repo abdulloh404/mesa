@@ -59,18 +59,19 @@
 
 /* DWORD 0 */
 
-/* guess that this is the same as nv40 */
+/* Unverified: the NVIDIA driver never sets bits 25-31 on NV30, but
+ * nvfx_vertprog sets this for an indirect input read.
+ */
 #define NV30_VP_INST_INDEX_INPUT                                        (1 << 27)
 
 #define NV30_VP_INST_ADDR_REG_SELECT_1        (1 << 24)
-#define NV30_VP_INST_SRC2_ABS           (1 << 23) /* guess */
-#define NV30_VP_INST_SRC1_ABS           (1 << 22) /* guess */
-#define NV30_VP_INST_SRC0_ABS           (1 << 21) /* guess */
-#define NV30_VP_INST_VEC_RESULT         (1 << 20)
+#define NV30_VP_INST_SRC2_ABS           (1 << 23)
+#define NV30_VP_INST_SRC1_ABS           (1 << 22)
+#define NV30_VP_INST_SRC0_ABS           (1 << 21)
+/* 5 bits; 0x1F means the instruction writes no temp */
 #define NV30_VP_INST_DEST_TEMP_ID_SHIFT        16
-#define NV30_VP_INST_DEST_TEMP_ID_MASK        (0x0F << 16)
+#define NV30_VP_INST_DEST_TEMP_ID_MASK        (0x1F << 16)
 #define NV30_VP_INST_COND_UPDATE_ENABLE        (1<<15)
-#define NV30_VP_INST_VEC_DEST_TEMP_MASK      (0x1F << 16)
 #define NV30_VP_INST_COND_TEST_ENABLE        (1<<14)
 #define NV30_VP_INST_COND_SHIFT          11
 #define NV30_VP_INST_COND_MASK          (0x07 << 11)
@@ -126,8 +127,10 @@
 #define NV30_VP_INST_SDEST_WRITEMASK_MASK      (0x0F << 16)
 #define NV30_VP_INST_VDEST_WRITEMASK_SHIFT      12    /*NV20*/
 #define NV30_VP_INST_VDEST_WRITEMASK_MASK      (0x0F << 12)  /*NV20*/
+/* 10 bits: an output index ORed with DEST_OUTPUT, or 0x3FF for none */
 #define NV30_VP_INST_DEST_SHIFT        2
-#define NV30_VP_INST_DEST_MASK        (0x1F <<  2)
+#define NV30_VP_INST_DEST_MASK        (0x3FF <<  2)
+#  define NV30_VP_INST_DEST_OUTPUT  0x200
 #  define NV30_VP_INST_DEST_POS  0
 #  define NV30_VP_INST_DEST_BFC0  1
 #  define NV30_VP_INST_DEST_BFC1  2
@@ -138,7 +141,6 @@
 #  define NV30_VP_INST_DEST_TC(n)  (8+(n))
 #  define NV30_VP_INST_DEST_CLP(n) (17 + (n))
 
-/* guess that this is the same as nv40 */
 #define NV30_VP_INST_INDEX_CONST                                        (1 << 1)
 
 /* Useful to split the source selection regs into their pieces */
@@ -168,7 +170,7 @@
 #define NV30_VP_SRC_REG_TYPE_MASK        (0x03  << 0)
 #define NV30_VP_SRC_REG_TYPE_TEMP  1
 #define NV30_VP_SRC_REG_TYPE_INPUT  2
-#define NV30_VP_SRC_REG_TYPE_CONST  3 /* guess */
+#define NV30_VP_SRC_REG_TYPE_CONST  3
 
 #include "nv30/nvfx_shader.h"
 

@@ -24,6 +24,8 @@
  */
 
 #include "pipe/p_defines.h"
+#include "util/u_surface.h"
+#include "util/format/u_format.h"
 #include "util/u_pack_color.h"
 
 #include "nouveau_gldefs.h"
@@ -38,6 +40,12 @@ pack_rgba(enum pipe_format format, const float *rgba)
 {
    union util_color uc;
    util_pack_color(rgba, format, &uc);
+
+   /* util_pack_color() stores 16bpp formats in uc.us, which is not the low
+    * half of uc.ui[0] on big-endian.
+    */
+   if (util_format_get_blocksize(format) == 2)
+      return uc.us;
    return uc.ui[0];
 }
 
@@ -51,6 +59,42 @@ pack_zeta(enum pipe_format format, double depth, unsigned stencil)
 }
 
 static void
+nv30_clear_buffers(struct nv30_context *nv30, uint32_t zeta, uint32_t colr,
+                   uint32_t mode)
+{
+   struct nouveau_pushbuf *push = nv30->base.pushbuf;
+   bool nv3x = nv30->screen->eng3d->oclass < NV40_3D_CLASS;
+
+   /* Stencil clears obey the stencil write mask. */
+   if (mode & NV30_3D_CLEAR_BUFFERS_STENCIL) {
+      BEGIN_NV04(push, NV30_3D(STENCIL_ENABLE(0)), 2);
+      PUSH_DATA (push, 0);
+      PUSH_DATA (push, 0x000000ff);
+      nv30->dirty |= NV30_NEW_ZSA;
+   }
+
+   /* NV3x mixes a clear issued right after a draw with the previous
+    * clear's value and scissor, so wait for the draw to finish first.
+    */
+   if (nv3x)
+      nv30_wait_idle(push);
+
+   /* NV3x sometimes ignores a single clear. */
+   for (int i = 0; i < (nv3x ? 2 : 1); i++) {
+      BEGIN_NV04(push, NV30_3D(CLEAR_DEPTH_VALUE), 3);
+      PUSH_DATA (push, zeta);
+      PUSH_DATA (push, colr);
+      PUSH_DATA (push, mode);
+   }
+
+   /* NV3x drops a clear that is still in flight when the scissor changes,
+    * e.g. when clearing one column at a time.
+    */
+   if (nv3x)
+      nv30_wait_idle(push);
+}
+
+static void
 nv30_clear(struct pipe_context *pipe, unsigned buffers,
            uint32_t color_clear_mask, uint8_t stencil_clear_mask,
            const struct pipe_scissor_state *scissor_state,
@@ -59,7 +103,56 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
    struct nv30_context *nv30 = nv30_context(pipe);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
    struct pipe_framebuffer_state *fb = &nv30->framebuffer;
+   struct pipe_surface *zs = nv30->fb_zsbuf;
    uint32_t colr = 0, zeta = 0, mode = 0;
+   unsigned lost;
+
+   /* Clear what the hardware zeta can't hold in the real zeta itself, see
+    * nv30_set_framebuffer_state().
+    */
+   lost = nv30->no_zeta ? PIPE_CLEAR_DEPTHSTENCIL :
+          nv30->no_stencil ? PIPE_CLEAR_STENCIL : 0;
+   lost &= buffers;
+   if (lost && fb->zsbuf.texture) {
+      unsigned x = 0, y = 0, w = fb->width, h = fb->height;
+
+      if (scissor_state) {
+         x = scissor_state->minx;
+         y = scissor_state->miny;
+         w = MIN2(fb->width, scissor_state->maxx) - x;
+         h = MIN2(fb->height, scissor_state->maxy) - y;
+      }
+      pipe->clear_depth_stencil(pipe, &fb->zsbuf, lost, depth, stencil,
+                                x, y, w, h, false);
+      buffers &= ~lost;
+      if (!buffers)
+         return;
+   }
+
+   if (zs && (buffers & PIPE_CLEAR_DEPTHSTENCIL)) {
+      bool all = !scissor_state ||
+                 (scissor_state->minx == 0 && scissor_state->miny == 0 &&
+                  scissor_state->maxx >= zs->texture->width0 &&
+                  scissor_state->maxy >= zs->texture->height0);
+
+      if (!(buffers & PIPE_CLEAR_DEPTH) ||
+          (util_format_has_stencil(util_format_description(zs->format)) &&
+           !(buffers & PIPE_CLEAR_STENCIL)))
+         all = false;
+      nv30_zshadow_prepare(nv30, all);
+   }
+
+   if ((buffers & PIPE_CLEAR_COLOR) && fb->nr_cbufs) {
+      bool all = !scissor_state ||
+                 (scissor_state->minx == 0 && scissor_state->miny == 0 &&
+                  scissor_state->maxx >= fb->width &&
+                  scissor_state->maxy >= fb->height);
+
+      nv30_cshadow_prepare(nv30, all);
+   }
+
+   /* loading a temporary with the blitter replaces the surfaces */
+   zs = nv30->fb_zsbuf;
 
    if (!nv30_state_validate(nv30, NV30_NEW_FRAMEBUFFER, true))
       return;
@@ -81,57 +174,28 @@ nv30_clear(struct pipe_context *pipe, unsigned buffers,
    }
 
    if (buffers & PIPE_CLEAR_COLOR && fb->nr_cbufs) {
-      colr  = pack_rgba(fb->cbufs[0].format, color->f);
+      /* This may be a temporary color buffer rather than fb->cbufs[0]. */
+      colr  = pack_rgba(nv30->fb_cbufs[0]->format, color->f);
       mode |= NV30_3D_CLEAR_BUFFERS_COLOR_R |
               NV30_3D_CLEAR_BUFFERS_COLOR_G |
               NV30_3D_CLEAR_BUFFERS_COLOR_B |
               NV30_3D_CLEAR_BUFFERS_COLOR_A;
    }
 
-   if (fb->zsbuf.texture) {
-      zeta = pack_zeta(fb->zsbuf.format, depth, stencil);
+   if (zs) {
+      zeta = pack_zeta(zs->format, depth, stencil);
       if (buffers & PIPE_CLEAR_DEPTH)
          mode |= NV30_3D_CLEAR_BUFFERS_DEPTH;
-      if (buffers & PIPE_CLEAR_STENCIL) {
+      if (buffers & PIPE_CLEAR_STENCIL)
          mode |= NV30_3D_CLEAR_BUFFERS_STENCIL;
-         BEGIN_NV04(push, NV30_3D(STENCIL_ENABLE(0)), 2);
-         PUSH_DATA (push, 0);
-         PUSH_DATA (push, 0x000000ff);
-         nv30->dirty |= NV30_NEW_ZSA;
-      }
    }
 
-   /*XXX: wtf? fixes clears sometimes not clearing on nv3x... */
-   if (nv30->screen->eng3d->oclass < NV40_3D_CLASS) {
-      BEGIN_NV04(push, NV30_3D(CLEAR_DEPTH_VALUE), 3);
-      PUSH_DATA (push, zeta);
-      PUSH_DATA (push, colr);
-      PUSH_DATA (push, mode);
-   }
-
-   BEGIN_NV04(push, NV30_3D(CLEAR_DEPTH_VALUE), 3);
-   PUSH_DATA (push, zeta);
-   PUSH_DATA (push, colr);
-   PUSH_DATA (push, mode);
+   nv30_clear_buffers(nv30, zeta, colr, mode);
 
    nv30_state_release(nv30);
 
    /* If we are clearing texture currently bound for sampling we need to invalidate the cache. */
-   if (buffers & PIPE_CLEAR_COLOR) {
-       for (unsigned i = 0; i < fb->nr_cbufs; i++) {
-           struct pipe_resource *cbuf_tex = fb->cbufs[i].texture;
-           if (!cbuf_tex)
-               continue;
-           for (unsigned s = 0; s < nv30->fragprog.num_textures; s++) {
-               struct pipe_sampler_view *view = nv30->fragprog.textures[s];
-               if (view && view->texture == cbuf_tex) {
-                   nv30->fragprog.dirty_samplers |= (1 << s);
-                   nv30->dirty |= NV30_NEW_FRAGTEX;
-                   break;
-               }
-           }
-       }
-   }
+   nv30_fragtex_invalidate_fb(nv30, fb, buffers);
 
    /* Make sure regular draw commands will get their scissor state set */
    nv30->dirty |= NV30_NEW_SCISSOR;
@@ -157,6 +221,11 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format;
 
+   nv30_shadow_access(nv30, ps->texture, true);
+   if (mt->resampled) {
+      util_clear_render_target(pipe, ps, color, x, y, w, h);
+      return;
+   }
    nv30_miptree_surface_init(sf, ps->texture, ps);
 
    rt_format = nv30_format(pipe->screen, ps->format)->hw;
@@ -193,12 +262,11 @@ nv30_clear_render_target(struct pipe_context *pipe, struct pipe_surface *ps,
    PUSH_DATA (push, (w << 16) | x);
    PUSH_DATA (push, (h << 16) | y);
 
-   BEGIN_NV04(push, NV30_3D(CLEAR_COLOR_VALUE), 2);
-   PUSH_DATA (push, pack_rgba(ps->format, color->f));
-   PUSH_DATA (push, NV30_3D_CLEAR_BUFFERS_COLOR_R |
-                    NV30_3D_CLEAR_BUFFERS_COLOR_G |
-                    NV30_3D_CLEAR_BUFFERS_COLOR_B |
-                    NV30_3D_CLEAR_BUFFERS_COLOR_A);
+   nv30_clear_buffers(nv30, 0, pack_rgba(ps->format, color->f),
+                      NV30_3D_CLEAR_BUFFERS_COLOR_R |
+                      NV30_3D_CLEAR_BUFFERS_COLOR_G |
+                      NV30_3D_CLEAR_BUFFERS_COLOR_B |
+                      NV30_3D_CLEAR_BUFFERS_COLOR_A);
 
    nv30->dirty |= NV30_NEW_FRAMEBUFFER | NV30_NEW_SCISSOR;
    nv30->state.scissor_off = 0;
@@ -218,6 +286,7 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
    struct nouveau_object *eng3d = nv30->screen->eng3d;
    uint32_t rt_format, mode = 0;
 
+   nv30_shadow_access(nv30, ps->texture, true);
    nv30_miptree_surface_init(sf, ps->texture, ps);
 
    rt_format = nv30_format(pipe->screen, ps->format)->hw;
@@ -262,10 +331,7 @@ nv30_clear_depth_stencil(struct pipe_context *pipe, struct pipe_surface *ps,
    PUSH_DATA (push, (w << 16) | x);
    PUSH_DATA (push, (h << 16) | y);
 
-   BEGIN_NV04(push, NV30_3D(CLEAR_DEPTH_VALUE), 1);
-   PUSH_DATA (push, pack_zeta(ps->format, depth, stencil));
-   BEGIN_NV04(push, NV30_3D(CLEAR_BUFFERS), 1);
-   PUSH_DATA (push, mode);
+   nv30_clear_buffers(nv30, pack_zeta(ps->format, depth, stencil), 0, mode);
 
    nv30->dirty |= NV30_NEW_FRAMEBUFFER | NV30_NEW_SCISSOR;
    nv30->state.scissor_off = 0;

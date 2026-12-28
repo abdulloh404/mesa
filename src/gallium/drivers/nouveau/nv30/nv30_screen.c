@@ -63,7 +63,7 @@ nv30_init_shader_caps(struct nv30_screen *screen)
    caps->max_inputs =
    caps->max_outputs = 16;
    caps->max_const_buffer0_size =
-      ((eng3d->oclass >= NV40_3D_CLASS) ? (468 - 6): (256 - 6)) * sizeof(float[4]);
+      ((eng3d->oclass >= NV40_3D_CLASS) ? (468 - 6): (256 - 6 - 2)) * sizeof(float[4]);
    caps->max_const_buffers = 1;
    caps->max_temps = (eng3d->oclass >= NV40_3D_CLASS) ? 32 : 13;
    caps->supported_irs = (1 << PIPE_SHADER_IR_NIR) | (1 << PIPE_SHADER_IR_TGSI);
@@ -76,8 +76,10 @@ nv30_init_shader_caps(struct nv30_screen *screen)
    caps->max_tex_indirections = 4096;
    caps->max_inputs = 8; /* should be possible to do 10 with nv4x */
    caps->max_outputs = 4;
-   caps->max_const_buffer0_size =
-      ((eng3d->oclass >= NV40_3D_CLASS) ? 224 : 32) * sizeof(float[4]);
+   /* Fragment program constants live inline in the instructions, so only
+    * the program length limits them.
+    */
+   caps->max_const_buffer0_size = 224 * sizeof(float[4]);
    caps->max_const_buffers = 1;
    caps->max_temps = 32;
    caps->max_texture_samplers =
@@ -324,6 +326,15 @@ nv30_screen_is_format_supported(struct pipe_screen *pscreen,
    if (target == PIPE_TEXTURE_3D && (bindings & PIPE_BIND_RENDER_TARGET))
       return false;
 
+   /* NV3x has no rect DXT formats (the rect format codes for DXT are
+    * the 2D ones, which take normalized coordinates) and no 3D layout
+    * for compressed textures.
+    */
+   if (nv30_screen(pscreen)->eng3d->oclass < NV40_3D_CLASS &&
+       (target == PIPE_TEXTURE_RECT || target == PIPE_TEXTURE_3D) &&
+       util_format_is_compressed(format))
+      return false;
+
    /* shared is always supported */
    bindings &= ~PIPE_BIND_SHARED;
 
@@ -419,12 +430,109 @@ nv30_screen_fence_emit(struct pipe_context *pcontext, uint32_t *sequence,
    nouveau_pushbuf_refn(push, &ref, 1);
 }
 
+#if UTIL_ARCH_BIG_ENDIAN
+/* On a big-endian host, NV34 stores the 3D engine's fence value with its
+ * bytes in the order 3, 0, 1, 2 rather than 3, 2, 1, 0. Read as a plain
+ * word, the value never matches an emitted sequence number, and since
+ * nouveau_fence_update() signals every pending fence up to the one that
+ * matches, every pending fence would signal as soon as the GPU wrote any
+ * fence.
+ *
+ * Other chipsets may differ, so write a known value at init and record
+ * where each byte lands. The fence notifier is 32 bytes and only the first
+ * word holds the sequence number, so the test write goes to the second half.
+ */
+#define NV30_FENCE_CALIBRATE_OFFSET 16
+
+static volatile uint8_t *
+nv30_screen_fence_calibration_map(struct nv30_screen *screen)
+{
+   struct nv04_notify *fence = screen->fence->data;
+
+   return (uint8_t *)screen->notify->map + fence->offset +
+          NV30_FENCE_CALIBRATE_OFFSET;
+}
+
+static void
+nv30_screen_fence_calibrate(struct nv30_screen *screen)
+{
+   struct nouveau_pushbuf *push = screen->base.pushbuf;
+   volatile uint8_t *map = nv30_screen_fence_calibration_map(screen);
+
+   for (unsigned i = 0; i < 4; i++)
+      map[i] = 0xff;
+
+   BEGIN_NV04(push, NV30_3D(FENCE_OFFSET), 2);
+   PUSH_DATA (push, NV30_FENCE_CALIBRATE_OFFSET);
+   PUSH_DATA (push, 0x03020100);
+   PUSH_KICK (push);
+
+   screen->fence_calibration = NV30_FENCE_CALIBRATING;
+}
+
+/* The test write can sit behind other channels' work for seconds, so it is
+ * not waited for. The GPU writes it before any fence the screen emits, so
+ * until it lands no fence has completed. Fences are also checked during
+ * screen init, before the test write is emitted.
+ */
+static bool
+nv30_screen_fence_calibrated(struct nv30_screen *screen)
+{
+   const uint8_t native[4] = { 3, 2, 1, 0 };
+   volatile uint8_t *map = nv30_screen_fence_calibration_map(screen);
+   uint8_t bytes[4], seen = 0;
+
+   if (screen->fence_calibration == NV30_FENCE_CALIBRATED)
+      return true;
+   if (screen->fence_calibration == NV30_FENCE_UNCALIBRATED)
+      return false;
+
+   for (unsigned i = 0; i < 4; i++) {
+      bytes[i] = map[i];
+      if (bytes[i] == 0xff)
+         return false;
+   }
+
+   screen->fence_calibration = NV30_FENCE_CALIBRATED;
+
+   for (unsigned i = 0; i < 4; i++) {
+      if (bytes[i] > 3 || (seen & (1 << bytes[i]))) {
+         NOUVEAU_ERR("unexpected fence calibration result "
+                     "%02x %02x %02x %02x\n",
+                     bytes[0], bytes[1], bytes[2], bytes[3]);
+         memcpy(screen->fence_byte, native, 4);
+         return true;
+      }
+      seen |= 1 << bytes[i];
+      screen->fence_byte[bytes[i]] = i;
+   }
+   return true;
+}
+#endif
+
 static uint32_t
 nv30_screen_fence_update(struct pipe_screen *pscreen)
 {
    struct nv30_screen *screen = nv30_screen(pscreen);
    struct nv04_notify *fence = screen->fence->data;
-   return *(uint32_t *)((char *)screen->notify->map + fence->offset);
+#if UTIL_ARCH_BIG_ENDIAN
+   if (!nv30_screen_fence_calibrated(screen))
+      return screen->base.fence.sequence_ack;
+#endif
+   uint32_t word = *(volatile uint32_t *)((char *)screen->notify->map +
+                                          fence->offset);
+#if UTIL_ARCH_BIG_ENDIAN
+   /* Rearrange the bytes after a single load, so that a fence write landing
+    * between byte loads can't produce a mix of two sequence numbers.
+    */
+   uint8_t bytes[4];
+   memcpy(bytes, &word, 4);
+   word = bytes[screen->fence_byte[0]] |
+          bytes[screen->fence_byte[1]] << 8 |
+          bytes[screen->fence_byte[2]] << 16 |
+          (uint32_t)bytes[screen->fence_byte[3]] << 24;
+#endif
+   return word;
 }
 
 static void
@@ -597,12 +705,17 @@ nv30_screen_create(struct nouveau_device *dev)
 
    list_inithead(&screen->queries);
 
-   /* Vertex program resources (code/data), currently 6 of the constant
-    * slots are reserved to implement user clipping planes
+   /* the hardware's initial setting isn't known, so match nothing */
+   memset(screen->save_state.filter_opt, 0xff,
+          sizeof(screen->save_state.filter_opt));
+
+   /* Vertex program constant slots 0-5 hold the user clip planes. NV3x
+    * keeps the viewport in slots 118 and 119, which nv30_vp_const_slot()
+    * skips.
     */
    if (oclass < NV40_3D_CLASS) {
       nouveau_heap_init(&screen->vp_exec_heap, 0, 256);
-      nouveau_heap_init(&screen->vp_data_heap, 6, 256 - 6);
+      nouveau_heap_init(&screen->vp_data_heap, 6, 256 - 6 - 2);
    } else {
       nouveau_heap_init(&screen->vp_exec_heap, 0, 512);
       nouveau_heap_init(&screen->vp_data_heap, 6, 468 - 6);
@@ -741,6 +854,10 @@ nv30_screen_create(struct nouveau_device *dev)
    BEGIN_NV04(push, NV05_SIFM(COLOR_CONVERSION), 1);
    PUSH_DATA (push, NV05_SIFM_COLOR_CONVERSION_TRUNCATE);
    PUSH_KICK (push);
+
+#if UTIL_ARCH_BIG_ENDIAN
+   nv30_screen_fence_calibrate(screen);
+#endif
 
    return &screen->base;
 }

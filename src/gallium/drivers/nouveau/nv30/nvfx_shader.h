@@ -176,7 +176,7 @@
 //== Opcode / Destination selection ==
 #define NVFX_FP_OP_PROGRAM_END          (1 << 0)
 #define NVFX_FP_OP_OUT_REG_SHIFT        1
-#define NV30_FP_OP_OUT_REG_MASK          (31 << 1)  /* uncertain */
+#define NV30_FP_OP_OUT_REG_MASK          (63 << 1)
 #define NV40_FP_OP_OUT_REG_MASK          (63 << 1)
 /* Needs to be set when writing outputs to get expected result.. */
 #define NVFX_FP_OP_OUT_REG_HALF          (1 << 7)
@@ -200,7 +200,7 @@
 #  define NVFX_FP_OP_INPUT_SRC_TC(n)  (0x4 + n)
 #  define NV40_FP_OP_INPUT_SRC_FACING  0xE
 #define NVFX_FP_OP_TEX_UNIT_SHIFT        17
-#define NVFX_FP_OP_TEX_UNIT_MASK        (0xF << 17) /* guess */
+#define NVFX_FP_OP_TEX_UNIT_MASK        (0xF << 17)
 #define NVFX_FP_OP_PRECISION_SHIFT        22
 #define NVFX_FP_OP_PRECISION_MASK        (3 << 22)
 #   define NVFX_FP_PRECISION_FP32  0
@@ -258,6 +258,10 @@
 #define NVFX_FP_OP_OPCODE_LRP_NV30 0x1F
 #define NVFX_FP_OP_OPCODE_POW_NV30 0x26
 #define NVFX_FP_OP_OPCODE_RFL_NV30 0x36
+/* X2D: dst = src0.xyxy + (d0, d1, d0, d1), where d0 = dot(src1.xy, src2.xy)
+ * and d1 = dot(src1.xy, src2.zw)
+ */
+#define NVFX_FP_OP_OPCODE_X2D_NV30 0x2B
 
 /* NV40 only fragment program opcodes */
 #define NVFX_FP_OP_OPCODE_TXL_NV40 0x2F
@@ -301,7 +305,7 @@
 /* high order bits of SRC1 */
 #define NV40_FP_OP_OPCODE_IS_BRANCH                                      (1u<<31)
 #define NVFX_FP_OP_DST_SCALE_SHIFT        28
-#define NVFX_FP_OP_DST_SCALE_MASK        (3 << 28)
+#define NVFX_FP_OP_DST_SCALE_MASK        (7 << 28)
 #define NVFX_FP_OP_DST_SCALE_1X                                                0
 #define NVFX_FP_OP_DST_SCALE_2X                                                1
 #define NVFX_FP_OP_DST_SCALE_4X                                                2
@@ -345,8 +349,9 @@
 
 /* high order bits of SRC2 */
 #define NVFX_FP_OP_INDEX_INPUT          (1 << 30)
+/* INDEX_INPUT base, as an input index minus 4 (TC0) */
 #define NV40_FP_OP_ADDR_INDEX_SHIFT        19
-#define NV40_FP_OP_ADDR_INDEX_MASK        (0xF << 19)
+#define NV40_FP_OP_ADDR_INDEX_MASK        (0x7FF << 19)
 
 //== Register selection ==
 #define NVFX_FP_REG_TYPE_SHIFT           0

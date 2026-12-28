@@ -23,6 +23,7 @@
  *
  */
 
+#include "util/u_endian.h"
 #include "nv30/nv30-40_3d.xml.h"
 #include "nv30/nv30_context.h"
 #include "nv30/nv30_format.h"
@@ -84,7 +85,7 @@ nv30_format_info_table[PIPE_FORMAT_COUNT] = {
    _(BGRX8888_SRGB       , S___),
    _(BGRA8888_UNORM      , SD__),
    _(BGRA8888_SRGB       , S___),
-   _(R8G8B8A8_UNORM      , __V_),
+   _(R8G8B8A8_UNORM      , S_V_),
    _(RGBA8888_SNORM      , S___),
    _(DXT1_RGB            , S___),
    _(DXT1_SRGB           , S___),
@@ -229,7 +230,16 @@ nv30_texfmt_table[PIPE_FORMAT_COUNT] = {
    _(BGRX8888_SRGB     , A8R8G8B8, 0, C, C, C, 1, 2, 1, 0, x, SRGB, ____),
    _(BGRA8888_UNORM    , A8R8G8B8, 0, C, C, C, C, 2, 1, 0, 3, NONE, ____),
    _(BGRA8888_SRGB     , A8R8G8B8, 0, C, C, C, C, 2, 1, 0, 3, SRGB, ____),
+   /* R8G8B8A8 is an array format, but the sampler reads A8R8G8B8 texels as
+    * host-endian words, so on big-endian R is the high byte.
+    */
+#if UTIL_ARCH_BIG_ENDIAN
+   _(RGBA8888_SNORM    , A8R8G8B8, 0, C, C, C, C, 3, 2, 1, 0, NONE, SSSS),
+   _(R8G8B8A8_UNORM    , A8R8G8B8, 0, C, C, C, C, 3, 2, 1, 0, NONE, ____),
+#else
    _(RGBA8888_SNORM    , A8R8G8B8, 0, C, C, C, C, 0, 1, 2, 3, NONE, SSSS),
+   _(R8G8B8A8_UNORM    , A8R8G8B8, 0, C, C, C, C, 0, 1, 2, 3, NONE, ____),
+#endif
    _(DXT1_RGB          , DXT1    , 0, C, C, C, 1, 2, 1, 0, x, NONE, ____),
    _(DXT1_SRGB         , DXT1    , 0, C, C, C, 1, 2, 1, 0, x, SRGB, ____),
    _(DXT1_RGBA         , DXT1    , 0, C, C, C, C, 2, 1, 0, 3, NONE, ____),
@@ -238,10 +248,20 @@ nv30_texfmt_table[PIPE_FORMAT_COUNT] = {
    _(DXT3_SRGBA        , DXT3    , 0, C, C, C, C, 2, 1, 0, 3, SRGB, ____),
    _(DXT5_RGBA         , DXT5    , 0, C, C, C, C, 2, 1, 0, 3, NONE, ____),
    _(DXT5_SRGBA        , DXT5    , 0, C, C, C, C, 2, 1, 0, 3, SRGB, ____),
+   /* The sampler reads 16bpp texels as host-endian words, so on big-endian
+    * the first byte in memory is the high byte of the texel.
+    */
+#if UTIL_ARCH_BIG_ENDIAN
+   _(L8A8_UNORM        , A8L8    , 0, C, C, C, C, 3, 3, 3, 0, NONE, ____),
+   _(L8A8_SRGB         , A8L8    , 0, C, C, C, C, 3, 3, 3, 0, SRGB, ____),
+   _(R8G8_UNORM        , A8L8    , 0, C, C, 0, 1, 3, 0, x, x, NONE, ____),
+   _(R8G8_SNORM        , A8L8    , 0, C, C, 0, 1, 3, 0, x, x, NONE, SSSS),
+#else
    _(L8A8_UNORM        , A8L8    , 0, C, C, C, C, 0, 0, 0, 3, NONE, ____),
    _(L8A8_SRGB         , A8L8    , 0, C, C, C, C, 0, 0, 0, 3, SRGB, ____),
    _(R8G8_UNORM        , A8L8    , 0, C, C, 0, 1, 0, 3, x, x, NONE, ____),
    _(R8G8_SNORM        , A8L8    , 0, C, C, 0, 1, 0, 3, x, x, NONE, SSSS),
+#endif
    _(Z16_UNORM         , Z16     , 0, C, C, C, 1, 3, 3, 3, x, NONE, ____),
    _(X8Z24_UNORM       , Z24     , 0, C, C, C, 1, 3, 3, 3, x, NONE, ____),
    _(S8_UINT_Z24_UNORM , Z24     , 0, C, C, C, 1, 3, 3, 3, x, NONE, ____),

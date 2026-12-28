@@ -22,12 +22,19 @@ struct nv30_blend_stateobj {
    struct pipe_blend_state pipe;
    unsigned data[16];
    unsigned size;
+   /* NV3x has one blend equation for color and alpha, see nv30_draw_vbo() */
+   bool split;
+   uint32_t cmask;
 };
 
 struct nv30_rasterizer_stateobj {
    struct pipe_rasterizer_state pipe;
-   unsigned data[32];
+   unsigned data[36];
    unsigned size;
+   /* user clip planes that clip z instead of the hardware, see
+    * nv30_rasterizer_state_create()
+    */
+   unsigned zclip_planes;
 };
 
 struct nv30_zsa_stateobj {
@@ -52,6 +59,7 @@ struct nv30_sampler_view {
    struct pipe_sampler_view pipe;
    unsigned fmt;
    unsigned swz;
+   unsigned fmt_swz; /* TEX_SWIZZLE without the view's swizzle */
    unsigned filt;
    unsigned filt_mask;
    unsigned wrap;
@@ -84,6 +92,7 @@ struct nv30_vertprog {
    struct draw_vertex_shader *draw;
    bool translated;
    unsigned enabled_ucps;
+   unsigned zclip_ucps;
    uint16_t texcoord[10];
 
    struct util_dynarray branch_relocs;
@@ -101,10 +110,30 @@ struct nv30_vertprog {
    void *nvfx;
 };
 
+/* Fragment program constant indices at or above this one are not taken
+ * from the constant buffer; they hold the coordinate scale for the texture
+ * bound to unit (index - NV30_FP_TEXSCALE_BASE). See nv30_fragprog.c.
+ */
+#define NV30_FP_TEXSCALE_BASE 0x10000
+
+/* The fragment program constant that stands in for the facing input on
+ * NV3x: 1.0 while drawing front faces and -1.0 while drawing back faces.
+ */
+#define NV30_FP_FACE_CONST 0x20000
+
+/* Fragment program constant indices at or above this one hold the clamp
+ * limits for the padded texture bound to unit (index - NV30_FP_TEXCLAMP_BASE):
+ * the last texel center in .xy and the texture edge in .zw, as scaled
+ * coordinates. See nv30_fragprog.c.
+ */
+#define NV30_FP_TEXCLAMP_BASE 0x30000
+
 struct nv30_fragprog_data {
    unsigned offset;
    unsigned index;
 };
+
+#define NV30_FP_TEXCOORD_PCOORD 0xfffe
 
 struct nv30_fragprog {
    struct pipe_shader_state pipe;
@@ -116,7 +145,7 @@ struct nv30_fragprog {
    uint32_t *insn;
    unsigned insn_len;
 
-   uint16_t texcoord[10];
+   uint16_t texcoord[10]; /* generic index + 8, or NV30_FP_TEXCOORD_PCOORD */
    struct nv30_fragprog_data *consts;
    unsigned nr_consts;
 
@@ -127,6 +156,18 @@ struct nv30_fragprog {
    uint32_t coord_conventions;
    uint32_t texcoords;
    uint32_t rt_enable;
+   uint32_t txd_units; /* sampled with explicit derivatives */
+
+   /* The coordinates the program wraps itself, for the linear textures
+    * that NV30 can only clamp: bit (2 * unit + axis) for S and T.
+    */
+   uint32_t wrap_repeat;
+   uint32_t wrap_mirror;
+   /* The coordinates the program clamps to the edge or the border of a
+    * padded texture, the ones the hardware would clamp at the padding.
+    */
+   uint32_t wrap_clamp;
+   uint32_t wrap_border;
 };
 
 struct nv30_vertex_element {
@@ -137,6 +178,7 @@ struct nv30_vertex_stateobj {
    struct pipe_vertex_element pipe[PIPE_MAX_ATTRIBS];
    struct translate *translate;
    bool need_conversion;
+   bool no_arrays;
    uint16_t strides[PIPE_MAX_ATTRIBS];
    unsigned num_elements;
    unsigned vtx_size;

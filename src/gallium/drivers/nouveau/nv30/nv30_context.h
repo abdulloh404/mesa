@@ -4,6 +4,7 @@
 #include "util/format/u_formats.h"
 #include "util/u_blitter.h"
 #include "util/u_framebuffer.h"
+#include "util/u_split_draw.h"
 
 #include "nv30/nv30_screen.h"
 #include "nv30/nv30_state.h"
@@ -41,6 +42,9 @@
 #define NV30_NEW_SWTNL        (1 << 31)
 #define NV30_NEW_ALL          0x000fffff
 
+#define NV30_BLEND_PASS_RGB   1
+#define NV30_BLEND_PASS_ALPHA 2
+
 struct nv30_context {
    struct nouveau_context base;
    struct nv30_screen *screen;
@@ -48,16 +52,26 @@ struct nv30_context {
 
    struct nouveau_bufctx *bufctx;
 
-   struct {
-      unsigned rt_enable;
-      unsigned scissor_off;
-      unsigned num_vtxelts;
-      int index_bias;
-      bool prim_restart;
-      struct nv30_fragprog *fragprog;
-   } state;
+   struct nv30_graph_state state;
 
    uint32_t dirty;
+
+   bool no_zeta; /* the zeta buffer had to be left out */
+   bool no_stencil; /* the hardware zeta has no stencil, the real one does */
+   /* NV3x facing emulation, see nv30_draw_vbo(): whether back faces
+    * are being drawn, and the CULL_FACE value forced for the pass, or 0.
+    */
+   bool face_back;
+   uint32_t face_cull;
+   /* NV3x separate blend equation emulation, see nv30_draw_vbo(): 0, or
+    * NV30_BLEND_PASS_RGB or NV30_BLEND_PASS_ALPHA.
+    */
+   unsigned blend_pass;
+   /* write no depth or stencil, for blend_pass */
+   bool zs_readonly;
+
+   /* active occlusion queries */
+   unsigned occlusion_queries;
 
    struct draw_context *draw;
    uint32_t draw_flags;
@@ -102,6 +116,31 @@ struct nv30_context {
    struct pipe_surface *fb_cbufs[PIPE_MAX_COLOR_BUFS];
    struct pipe_surface *fb_zsbuf;
    struct pipe_framebuffer_state framebuffer;
+
+   /* The color and zeta buffers share a single layout setting, and swizzled
+    * ones must also agree on bpp (16 or 32). When the bound zeta doesn't
+    * match color buffer 0, the hardware renders to a temporary zeta that
+    * does, and its contents are copied from and back to the real zeta
+    * surface as needed.
+    */
+   struct {
+      struct pipe_resource *res;
+      struct pipe_surface real;
+      bool active; /* fb_zsbuf is res rather than real */
+      bool valid;  /* res holds the contents of real */
+      bool dirty;  /* res may hold rendering that real doesn't */
+   } zshadow;
+   /* Likewise for color buffer 0 when it is 16bpp and swizzled but the zeta
+    * has stencil: the only 16bpp zeta format is Z16, so the hardware renders
+    * to a 32bpp temporary color buffer instead, see nv30_cshadow_update().
+    */
+   struct {
+      struct pipe_resource *res;
+      struct pipe_surface real;
+      bool active;
+      bool valid;
+      bool dirty;
+   } cshadow;
    struct pipe_blend_color blend_colour;
    struct pipe_stencil_ref stencil_ref;
    struct pipe_poly_stipple stipple;
@@ -118,9 +157,11 @@ struct nv30_context {
    unsigned vbo_min_index;
    unsigned vbo_max_index;
    bool vbo_push_hint;
+   bool vbo_bias_fifo;
 
    struct nouveau_heap  *blit_vp;
    struct pipe_resource *blit_fp;
+   struct nouveau_bo *m2mf_bounce;
 
    struct pipe_query *render_cond_query;
    unsigned render_cond_mode;
@@ -176,6 +217,17 @@ void
 nv30_fragtex_validate(struct nv30_context *nv30);
 
 void
+nv30_fragtex_validate_filter_opt(struct nv30_context *nv30);
+
+bool
+nv30_fragtex_is_linear(const struct pipe_sampler_view *sv,
+                       const struct nv30_sampler_state *ss);
+
+bool
+nv30_fragtex_is_padded(const struct pipe_sampler_view *sv,
+                       const struct nv30_sampler_state *ss);
+
+void
 nv40_verttex_init(struct pipe_context *pipe);
 
 void
@@ -192,6 +244,11 @@ nv40_verttex_sampler_states_bind(struct pipe_context *pipe,
 void
 nv40_verttex_set_sampler_views(struct pipe_context *pipe, unsigned nr,
                                struct pipe_sampler_view **views);
+
+void
+nv30_fragtex_invalidate_fb(struct nv30_context *nv30,
+                           const struct pipe_framebuffer_state *fb,
+                           unsigned buffers);
 
 void
 nv30_fragtex_set_sampler_views(struct pipe_context *pipe,
@@ -240,5 +297,27 @@ nv30_prim_gl(unsigned prim)
    }
 }
 #endif
+
+/* Split a draw of more than max elements into several sequences, as
+ * u_split_draw() does. Fans, loops, polygons and anything with primitive
+ * restart are drawn in one piece.
+ */
+static inline void
+nv30_split_prim(const struct pipe_draw_info *info, bool restart,
+                unsigned max, unsigned *count, unsigned *step)
+{
+   switch (info->mode) {
+   case MESA_PRIM_LINE_LOOP:
+   case MESA_PRIM_TRIANGLE_FAN:
+   case MESA_PRIM_POLYGON:
+      *step = *count;
+      return;
+   default:
+      if (restart)
+         *step = *count;
+      else
+         u_split_draw(info, max, count, step);
+   }
+}
 
 #endif

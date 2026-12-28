@@ -41,6 +41,8 @@ nv30_context_kick_notify(struct nouveau_pushbuf *push)
    struct nouveau_pushbuf_priv *p = push->user_priv;
    struct nouveau_screen *screen = p->screen;
 
+   nv30_context(&p->context->pipe)->state.flushed = true;
+
    if (!_nouveau_fence_next(p->context))
       return false;
    _nouveau_fence_update(screen, true);
@@ -73,6 +75,11 @@ nv30_context_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence,
 {
    struct nv30_context *nv30 = nv30_context(pipe);
    struct nouveau_pushbuf *push = nv30->base.pushbuf;
+
+   /* Other contexts may use the real surfaces after this, and render to them.
+    * Do this before taking the fence, which has to cover the copies.
+    */
+   nv30_shadow_flush(nv30, true);
 
    if (fence)
       nouveau_fence_ref(nv30->base.fence,
@@ -151,6 +158,10 @@ nv30_context_destroy(struct pipe_context *pipe)
 {
    struct nv30_context *nv30 = nv30_context(pipe);
 
+   /* The real color buffer and zeta may be shared with other contexts. */
+   nv30_cshadow_release(nv30);
+   nv30_zshadow_release(nv30);
+
    if (nv30->blitter)
       util_blitter_destroy(nv30->blitter);
 
@@ -172,9 +183,12 @@ nv30_context_destroy(struct pipe_context *pipe)
    nouveau_pushbuf_bufctx(nv30->base.pushbuf, NULL);
    PUSH_KICK(nv30->base.pushbuf);
    nouveau_bufctx_del(&nv30->bufctx);
+   nouveau_bo_ref(NULL, &nv30->m2mf_bounce);
 
-   if (nv30->screen->cur_ctx == nv30)
+   if (nv30->screen->cur_ctx == nv30) {
+      nv30->screen->save_state = nv30->state;
       nv30->screen->cur_ctx = NULL;
+   }
 
    nouveau_fence_cleanup(&nv30->base);
    nouveau_context_destroy(&nv30->base);
@@ -212,6 +226,11 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
       return NULL;
    }
    nv30->base.pushbuf->kick_notify = nv30_context_kick_notify;
+   /* Reserve space for the fence emitted by kick_notify, and make sure a
+    * push buffer is mapped before the first flush.
+    */
+   nv30->base.pushbuf->rsvd_kick = 16;
+   PUSH_SPACE(nv30->base.pushbuf, 8);
 
    nv30->base.pipe.stream_uploader = u_upload_create_default(&nv30->base.pipe);
    if (!nv30->base.pipe.stream_uploader) {
@@ -228,11 +247,12 @@ nv30_context_create(struct pipe_screen *pscreen, void *priv, unsigned ctxflags)
       return NULL;
    }
 
-   /*XXX: make configurable with performance vs quality, these defaults
-    *     match the binary driver's defaults
+   /*XXX: make configurable for performance vs quality. NV40 uses the
+    *     binary driver's defaults. On NV3x it uses
+    *     TRILINEAR_HIGH_QUALITY (4), which skews the mip blend on NV34.
     */
    if (screen->eng3d->oclass < NV40_3D_CLASS)
-      nv30->config.filter = 0x00000004;
+      nv30->config.filter = NV40_3D_TEX_FILTER_OPTIMIZATION_TRILINEAR_OFF;
    else
       nv30->config.filter = 0x00002dc4;
 
