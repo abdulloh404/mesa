@@ -26,6 +26,8 @@
 
 EMU_SQE_REG(SP);
 EMU_SQE_REG(STACK0);
+EMU_SQE_REG(IRET_PC);
+EMU_SQE_REG(IRET_NEXTPC);
 EMU_CONTROL_REG(DRAW_STATE_SET_HDR);
 
 /**
@@ -292,16 +294,16 @@ emu_instr(struct emu *emu, struct qrisc_instr *instr)
 
       if (instr->opc == OPC_BRNEI) {
          if (src != instr->immed)
-            emu->branch_target = off;
+            emu->next_pc = off;
       } else if (instr->opc == OPC_BREQI) {
          if (src == instr->immed)
-            emu->branch_target = off;
+            emu->next_pc = off;
       } else if (instr->opc == OPC_BRNEB) {
          if (!(src & (1 << instr->bit)))
-            emu->branch_target = off;
+            emu->next_pc = off;
       } else if (instr->opc == OPC_BREQB) {
          if (src & (1 << instr->bit))
-            emu->branch_target = off;
+            emu->next_pc = off;
       } else {
          assert(0);
       }
@@ -312,7 +314,7 @@ emu_instr(struct emu *emu, struct qrisc_instr *instr)
       assert(sp > 0);
 
       /* counter-part to 'call' instruction, also has a delay slot: */
-      emu->branch_target = emu_get_sqe_reg(emu, emu_reg_offset(&STACK0) + sp - 1);
+      emu->next_pc = emu_get_sqe_reg(emu, emu_reg_offset(&STACK0) + sp - 1);
       emu_set_reg32(emu, &SP, sp - 1);
 
       break;
@@ -326,33 +328,38 @@ emu_instr(struct emu *emu, struct qrisc_instr *instr)
        */
       emu_set_sqe_reg(emu, emu_reg_offset(&STACK0) + sp, emu->gpr_regs.pc + 2);
       emu_set_reg32(emu, &SP, sp + 1);
-      emu->branch_target = instr->literal;
+      emu->next_pc = instr->literal;
 
       break;
    }
    case OPC_WAITIN: {
-      assert(!emu->branch_target);
       emu->run_mode = false;
       emu->waitin = true;
       break;
    }
    case OPC_BL: {
       emu_set_gpr_reg(emu, REG_LR, emu->gpr_regs.pc + 2);
-      emu->branch_target = instr->literal;
+      emu->next_pc = instr->literal;
       break;
    }
    case OPC_JUMPR: {
-      emu->branch_target = emu_get_gpr_reg(emu, instr->src1);
+      emu->next_pc = emu_get_gpr_reg(emu, instr->src1);
       break;
    }
    case OPC_JUMPD: {
-      emu->branch_target = emu_get_gpr_reg(emu, instr->src1);
+      emu->next_pc = emu_get_gpr_reg(emu, instr->src1);
       /* TODO: what is src2 used for? */
       break;
    }
    case OPC_SETSECURE: {
       // TODO this acts like a conditional branch, but in which case
       // does it branch?
+      break;
+   }
+   case OPC_IRET: {
+      emu->next_pc = emu_get_reg32(emu, &IRET_PC);
+      emu->next_next_pc = emu_get_reg32(emu, &IRET_NEXTPC);
+      emu->override_next_pc = true;
       break;
    }
    default:
@@ -392,11 +399,19 @@ emu_step(struct emu *emu)
 
    emu_main_prompt(emu);
 
-   uint32_t branch_target = emu->branch_target;
-   emu->branch_target = 0;
+   uint32_t next_pc = emu->next_pc;
+
+   /* The default action (without any branches) is to keep incrementing the
+    * pc. However iret overrides this.
+    */
+   if (emu->override_next_pc)
+      emu->next_pc = emu->next_next_pc;
+   else
+      emu->next_pc = next_pc + 1;
 
    bool waitin = emu->waitin;
    emu->waitin = false;
+   emu->override_next_pc = false;
 
    if (instr->rep) {
       do {
@@ -417,11 +432,11 @@ emu_step(struct emu *emu)
       emu_instr(emu, instr);
    }
 
-   emu->gpr_regs.pc++;
-
-   if (branch_target) {
-      emu->gpr_regs.pc = branch_target;
-   }
+   /* Update to the next_pc before the current instruction executed. Branches
+    * will change it, but the change won't land until the next instruction,
+    * creating a delay slot.
+    */
+   emu->gpr_regs.pc = next_pc;
 
    if (waitin) {
       uint32_t hdr = emu_get_gpr_reg(emu, 1);
@@ -537,6 +552,9 @@ emu_init(struct emu *emu, const uint32_t fw_offsets[EMU_PROC_COUNT])
    for (unsigned i = 0; i < emu->sizedwords; i++) {
       mem_write_dword(emu, EMU_INSTR_BASE + (4 * i), emu->instrs[i]);
    }
+
+   emu->gpr_regs.pc = 0;
+   emu->next_pc = 1;
 
    EMU_GPU_REG(CP_SQE_INSTR_BASE);
    EMU_GPU_REG(CP_LPAC_SQE_INSTR_BASE);

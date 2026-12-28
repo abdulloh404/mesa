@@ -14,6 +14,15 @@ xsi:schemaLocation="https://gitlab.freedesktop.org/freedreno/ rules-fd.xsd">
 	<!-- TODO: the carry flag is probably here somewhere -->
 
 	<doc>
+		The PC and next-PC to jump to for the iret instruction. Set by
+		the HW when interrupted for the preemption routine, but is also
+		read/written by the firmware. The next-PC is for handling
+		returning into branch delay slots.
+	</doc>
+	<reg32 name="IRET_PC" offset="0x02"/>
+	<reg32 name="IRET_NEXTPC" offset="0x03"/>
+
+	<doc>
 		Instruction to jump to when the CP is preempted to perform a
 		context switch, initialized to entry 15 of the jump table at
 		bootup.

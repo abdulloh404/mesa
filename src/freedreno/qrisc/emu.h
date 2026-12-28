@@ -183,10 +183,17 @@ struct emu {
 
    struct emu_draw_state   draw_state;
 
-   /* branch target to jump to after next instruction (ie. after delay-
-    * slot):
+   /* The instruction to execute next after the current instruction. It's
+    * normally pc+1 but can change for branch instructions with a delay slot.
     */
-   uint32_t branch_target;
+   uint32_t next_pc;
+
+   /* What to set next_pc to after the next instruction finishes. Only used
+    * for iret to reconstruct the delay slot state after the jump.
+    */
+   uint32_t next_next_pc;
+   /* True if we need to override next_pc with next_next_pc. */
+   bool override_next_pc;
 
    /* executed waitin, jump to handler after next instruction (ie. after
     * delay-slot):
