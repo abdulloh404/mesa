@@ -32,6 +32,16 @@ fn validate_instr(
             );
         }
 
+        // Check that fixed-reg aligns with forced-align
+        if let Some(fixed_align) = model
+            .op_fixed_src_reg(&instr.op, src)
+            .and_then(|reg| ForcedAlign::from_reg_range(reg.range))
+        {
+            let force_align = model.op_src_force_align(&instr.op, src);
+            // Sub-register fixed srcs must have a matching fixed-alignment
+            assert!(Some(fixed_align) == force_align);
+        }
+
         let src_bytes = src_type.total_bytes();
         if src_type == DataType::SR || src_bytes > 8 {
             assert!(src.swizzle == Swizzle::NONE);

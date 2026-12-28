@@ -76,6 +76,26 @@ fn instr_extra_clobber_reg_bytes(model: &dyn Model, instr: &Instr) -> u8 {
     clobbered.len().try_into().unwrap()
 }
 
+/// Returns the number of bytes needed to mark ForcedAlign 16-bit registers as using the whole
+/// register. This is done because the alignment might force to use separate registers for 16-bit
+/// values that could otherwise be packed.
+fn instr_extra_align_bytes(model: &dyn Model, instr: &Instr) -> u8 {
+    let mut bytes = 0;
+    for src in instr.srcs() {
+        let SrcRef::SSA(vec) = &src.src_ref else {
+            continue;
+        };
+        let Some(align) = model.op_src_force_align(&instr.op, src) else {
+            continue;
+        };
+
+        assert!(!vec.is_mem());
+        assert!(matches!(align, ForcedAlign::H0 | ForcedAlign::H1));
+        bytes += 2;
+    }
+    return bytes;
+}
+
 #[derive(Clone, Default)]
 pub struct LiveSet {
     bytes: LiveBytes,
@@ -168,6 +188,7 @@ impl LiveSet {
 
             let mut live = self.bytes;
             live.reg += u32::from(instr_extra_clobber_reg_bytes(model, instr));
+            live.reg += u32::from(instr_extra_align_bytes(model, instr));
 
             for ssa in instr.iter_ssa_defs() {
                 if self.remove(ssa) {
@@ -242,6 +263,7 @@ impl LiveSet {
 
             let mut live = self.bytes + extra;
             live.reg += u32::from(instr_extra_clobber_reg_bytes(model, instr));
+            live.reg += u32::from(instr_extra_align_bytes(model, instr));
 
             for ssa in instr.iter_ssa_uses() {
                 if !bl.is_live_after_ip(ssa, ip) {
@@ -382,7 +404,9 @@ impl BlockLiveness {
                     bytes += vec.comps() * 4;
                 }
             }
+
             bytes += instr_extra_clobber_reg_bytes(model, instr);
+            bytes += instr_extra_align_bytes(model, instr);
         }
         bytes
     }

@@ -43,9 +43,14 @@ pan_nir_tile_location_sample(nir_builder *b, gl_frag_result location,
 }
 
 static inline nir_def *
-pan_nir_tile_default_coverage(nir_builder *b)
+pan_nir_tile_default_coverage(nir_builder *b, unsigned gpu_arch)
 {
-   return nir_iand_imm(b, nir_load_cumulative_coverage_pan(b), 0x1f);
+   unsigned coverage_bit_size = pan_blend_chain_bit_size(
+      gpu_arch, b->shader->info.stage, b->shader->info.internal);
+
+   return nir_iand_imm(
+      b, nir_u2u32(b, nir_load_cumulative_coverage_pan(b, coverage_bit_size)),
+      0x1f);
 }
 
 static inline nir_def *

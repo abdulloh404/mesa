@@ -294,6 +294,16 @@ impl PreloadReg {
             _ => 1,
         }
     }
+
+    pub fn reg_range(&self) -> RegRange {
+        match self {
+            Self::CumulativeCoverage | Self::RasterizerCoverage => {
+                RegRange::Half0
+            }
+            Self::SampleCentroidId => RegRange::Half1,
+            _ => RegRange::Regs(self.reg_size()),
+        }
+    }
 }
 
 impl fmt::Display for PreloadReg {
@@ -328,7 +338,95 @@ impl fmt::Display for PreloadReg {
     }
 }
 
-pub type PreloadRegSet = U8EnumSet<PreloadReg, 1>;
+pub type PreloadRegSet = <PreloadReg as EnumAsU8>::VariantSet;
+
+/// Sources that need forced alignment
+///
+/// This doesn't apply for SSA (16-bit SSAs don't have alignment) but it does
+/// apply for FAU and Registers
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForcedAlign {
+    /// This src only reads a 16-bit source, but it must be reg-aligned (lower
+    /// half of the register)
+    H0,
+    /// This src only reads a 16-bit source, but it must be at a 2-byte offset
+    /// (higher half of the register)
+    H1,
+}
+
+impl ForcedAlign {
+    pub fn supported_swizzles(&self) -> AsmSwizzleWidenSet {
+        // Need to stay wide, if Src is an SSA we don't know its alignment
+        AsmSwizzleWidenSet::from_array([
+            AsmSwizzleWiden::H0,
+            AsmSwizzleWiden::H00,
+            AsmSwizzleWiden::H1,
+            AsmSwizzleWiden::H11,
+        ])
+    }
+
+    pub fn reg_range(&self) -> RegRange {
+        match self {
+            ForcedAlign::H0 => RegRange::Half0,
+            ForcedAlign::H1 => RegRange::Half1,
+        }
+    }
+
+    pub fn from_reg_range(range: RegRange) -> Option<Self> {
+        match range {
+            RegRange::Half0 => Some(ForcedAlign::H0),
+            RegRange::Half1 => Some(ForcedAlign::H1),
+            _ => None,
+        }
+    }
+
+    pub fn aligned_swizzle(&self) -> Swizzle {
+        self.reg_range().into()
+    }
+
+    pub fn reg_byte_offset(&self) -> u8 {
+        self.reg_range().byte_offset()
+    }
+
+    pub fn validate(&self, src: &Src) -> Result<(), &'static str> {
+        match &src.src_ref {
+            SrcRef::FAU(_) => {
+                // FAURefs are always aligned to 32-bits, need to check swizzle
+                if src.swizzle != self.aligned_swizzle() {
+                    return Err("Unaligned FAU read");
+                }
+                Ok(())
+            }
+            SrcRef::SSA(ssa) => match ssa.bytes() {
+                1 => Err("Cannot read 1 byte"),
+                2 => Ok(()),
+                4 => {
+                    if src.swizzle == self.aligned_swizzle() {
+                        Ok(())
+                    } else {
+                        Err("Unaligned SSA Read")
+                    }
+                }
+                _ => Err("Wider reads cannot be unaligned"),
+            },
+            SrcRef::Reg(reg_ref) => {
+                if reg_ref.range != self.reg_range()
+                    && reg_ref.range != RegRange::Regs(1)
+                {
+                    return Err("Unaligned register range");
+                }
+                if src.swizzle != self.aligned_swizzle() {
+                    return Err("Invalid reg swizzle");
+                }
+                Ok(())
+            }
+            SrcRef::Zero
+            | SrcRef::Mem(_)
+            | SrcRef::Imm32(_)
+            | SrcRef::Imm64(_) => Ok(()),
+        }
+    }
+}
 
 /// Handle referencing an external resource (e.g. sampler, texture, attribute,
 /// uniform buffer...).  It is just a pair of indices, one selecting a "table",
@@ -1863,6 +1961,10 @@ pub trait VirtualOpcode {
         false
     }
 
+    fn src_force_align(&self, _src: &Src) -> Option<ForcedAlign> {
+        None
+    }
+
     fn src_is_staging_reg(&self, _src: &Src) -> bool {
         false
     }
@@ -2324,8 +2426,9 @@ pub struct ShaderInfo {
 
 impl ShaderInfo {
     pub fn add_preload(&mut self, reg: &RegRef) {
-        debug_assert!(reg.bytes() % 4 == 0);
-        for i in 0..(reg.bytes() / 4) {
+        debug_assert!(reg.bytes() < 4 || reg.bytes() % 4 == 0);
+        let regs = if reg.bytes() < 4 { 1 } else { reg.bytes() / 4 };
+        for i in 0..regs {
             self.register_preload |= 1 << (reg.idx + i);
         }
     }

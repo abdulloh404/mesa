@@ -592,6 +592,20 @@ pan_subgroup_size(unsigned arch)
 }
 
 /*
+ * Helper returning the bit size of the blend chain, meaning how many bits are
+ * used to track coverage, sample_centroid_id or are written by ATEST/ZS_EMIT.
+ */
+static inline unsigned
+pan_blend_chain_bit_size(unsigned arch, mesa_shader_stage stage, bool internal)
+{
+   if (pan_use_kraid(arch, stage, internal)) {
+      return 16;
+   } else {
+      return 32;
+   }
+}
+
+/*
  * Helper returning the maximum offset in bytes (exclusive) that a LD_VAR_BUF*
  * instruction can use.
  */

@@ -7,6 +7,7 @@ use crate::encode_v9::*;
 use crate::ir::*;
 use crate::isa::ExecUnit;
 use crate::ops::SamplePosition;
+use crate::swizzle::AsmSwizzleWiden;
 use kraid_bindings::*;
 use mesa_util::bitset::ConstBitSet;
 
@@ -91,6 +92,8 @@ pub trait Model {
     fn op_exec_time(&self, op: &Op) -> Option<u8>;
 
     fn op_is_message(&self, op: &Op) -> bool;
+
+    fn op_src_force_align(&self, op: &Op, src: &Src) -> Option<ForcedAlign>;
 
     fn op_src_is_staging_reg(&self, op: &Op, src: &Src) -> bool;
 
@@ -261,6 +264,14 @@ impl Model for ValhallModel {
         }
     }
 
+    fn op_src_force_align(&self, op: &Op, src: &Src) -> Option<ForcedAlign> {
+        if let Some(vop) = op.as_virtual() {
+            vop.src_force_align(src)
+        } else {
+            v9_op_src_force_align(op, src)
+        }
+    }
+
     fn op_src_is_staging_reg(&self, op: &Op, src: &Src) -> bool {
         if let Some(vop) = op.as_virtual() {
             vop.src_is_staging_reg(src)
@@ -309,6 +320,16 @@ impl Model for ValhallModel {
         src: &Src,
         swizzle: Swizzle,
     ) -> bool {
+        if let Some(align) = self.op_src_force_align(op, src) {
+            let src_type = op.src_type(src);
+            let Some(swizzle) =
+                AsmSwizzleWiden::from_swizzle(src_type, swizzle)
+            else {
+                return false;
+            };
+            return align.supported_swizzles().contains(swizzle);
+        }
+
         if let Some(vop) = op.as_virtual() {
             vop.src_supports_swizzle(src, swizzle)
         } else {
@@ -321,6 +342,10 @@ impl Model for ValhallModel {
         op: &Op,
         src: &Src,
     ) -> AsmSwizzleWidenSet {
+        if let Some(align) = self.op_src_force_align(op, src) {
+            return align.supported_swizzles();
+        }
+
         if let Some(vop) = op.as_virtual() {
             vop.src_supported_swizzles(src, op.src_type(src))
         } else {
@@ -348,7 +373,7 @@ impl Model for ValhallModel {
         if let Some(vop) = op.as_virtual() {
             vop.dst_supported_lanes()
         } else {
-            v9_op_dst_supported_lanes(op, self.arch)
+            v9_op_dst_supported_lanes(op, self)
         }
     }
 
@@ -372,6 +397,7 @@ impl Model for ValhallModel {
                 }
             };
         }
+
         match op {
             Op::ATest(op) if ptr::eq(&op.coverage, src) => coverage,
             Op::ZSEmit(op) if ptr::eq(&op.coverage, src) => coverage,
@@ -453,7 +479,7 @@ impl Model for ValhallModel {
 
         Some(RegRef {
             idx: idx,
-            range: RegRange::Regs(preload.reg_size()),
+            range: preload.reg_range(),
         })
     }
 

@@ -493,13 +493,10 @@ build_single_fb_load(nir_builder *b, const nir_alu_type nir_type,
          nir_load_blend_descriptor_pan(b, .base = rt));
    }
 
-   nir_def *val = nir_load_tile_pan(b,
-      num_components, 32,
-      pan_nir_tile_location_sample(b, location, sample),
-      pan_nir_tile_default_coverage(b),
-      conversion,
-      .dest_type = nir_type,
-      .io_semantics.location = location,
+   nir_def *val = nir_load_tile_pan(
+      b, num_components, 32, pan_nir_tile_location_sample(b, location, sample),
+      pan_nir_tile_default_coverage(b, PAN_ARCH), conversion,
+      .dest_type = nir_type, .io_semantics.location = location,
       .io_semantics.num_slots = 1);
 
    /* If we loaded the stencil value, the upper 24 bits might contain garbage,
@@ -687,6 +684,7 @@ gather_shader_info(const struct pan_fb_shader_key *key)
 static bool
 opt_sample0_only_intr(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 {
+   unsigned *blend_chain_bit_size = data;
    switch (intr->intrinsic) {
    case nir_intrinsic_load_sample_id:
       b->cursor = nir_before_instr(&intr->instr);
@@ -695,7 +693,7 @@ opt_sample0_only_intr(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 
    case nir_intrinsic_load_cumulative_coverage_pan:
       b->cursor = nir_before_instr(&intr->instr);
-      nir_def_replace(&intr->def, nir_imm_int(b, 1));
+      nir_def_replace(&intr->def, nir_imm_intN_t(b, 1, *blend_chain_bit_size));
       return true;
 
    default:
@@ -734,6 +732,9 @@ GENX(pan_get_fb_shader)(const struct pan_fb_shader_key *key,
       nir_ball(b, nir_iand(b, nir_uge(b, pos_xy, ra_min_xy),
                               nir_uge(b, ra_max_xy, pos_xy)));
 
+   unsigned blend_chain_bit_size = pan_blend_chain_bit_size(
+      PAN_ARCH, b->shader->info.stage, b->shader->info.internal);
+
    if (PAN_ARCH >= 6 && !pan_fb_shader_key_target_written(&key->z) &&
                         !pan_fb_shader_key_target_written(&key->s)) {
       /* We assume that the framebuffer will clear if either load op is set to
@@ -748,8 +749,9 @@ GENX(pan_get_fb_shader)(const struct pan_fb_shader_key *key,
          if (!pan_fb_shader_key_target_written(target))
             continue;
 
-         nir_def *coverage = nir_load_cumulative_coverage_pan(b);
-         nir_def *z1 = nir_imm_int(b, 0);
+         nir_def *coverage =
+            nir_load_cumulative_coverage_pan(b, blend_chain_bit_size);
+         nir_def *z1 = nir_imm_intN_t(b, 0, blend_chain_bit_size);
          nir_def *u4 = nir_undef(b, 4, 32);
 
          nir_if *nif_s0 = NULL;
@@ -850,8 +852,8 @@ GENX(pan_get_fb_shader)(const struct pan_fb_shader_key *key,
    }
 
    if (info.sample0_only) {
-      NIR_PASS(_, b->shader, nir_shader_intrinsics_pass,
-               opt_sample0_only_intr, nir_metadata_control_flow, NULL);
+      NIR_PASS(_, b->shader, nir_shader_intrinsics_pass, opt_sample0_only_intr,
+               nir_metadata_control_flow, &blend_chain_bit_size);
       b->shader->info.fs.uses_sample_shading = false;
    }
 

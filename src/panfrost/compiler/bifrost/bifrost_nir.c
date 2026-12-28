@@ -490,12 +490,12 @@ valhall_can_merge_workgroups(nir_shader *nir)
 }
 
 static bool
-bi_lower_load_output(nir_builder *b, nir_intrinsic_instr *intr,
-                     UNUSED void *data)
+bi_lower_load_output(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 {
    if (intr->intrinsic != nir_intrinsic_load_output)
       return false;
 
+   unsigned *gpu_arch = data;
    unsigned loc = nir_intrinsic_io_semantics(intr).location;
    assert(loc >= FRAG_RESULT_DATA0);
    unsigned rt = loc - FRAG_RESULT_DATA0;
@@ -505,25 +505,24 @@ bi_lower_load_output(nir_builder *b, nir_intrinsic_instr *intr,
    nir_def *conversion = nir_load_rt_conversion_pan(
       b, .base = rt, .src_type = nir_intrinsic_dest_type(intr));
 
-   nir_def *lowered = nir_load_tile_pan(
-      b, intr->def.num_components, intr->def.bit_size,
-      pan_nir_tile_location_sample(b, loc, nir_imm_int(b, 0)),
-      pan_nir_tile_default_coverage(b),
-      conversion, .dest_type = nir_intrinsic_dest_type(intr),
-      .io_semantics = nir_intrinsic_io_semantics(intr));
+   nir_def *lowered =
+      nir_load_tile_pan(b, intr->def.num_components, intr->def.bit_size,
+                        pan_nir_tile_location_sample(b, loc, nir_imm_int(b, 0)),
+                        pan_nir_tile_default_coverage(b, *gpu_arch), conversion,
+                        .dest_type = nir_intrinsic_dest_type(intr),
+                        .io_semantics = nir_intrinsic_io_semantics(intr));
 
    nir_def_rewrite_uses(&intr->def, lowered);
    return true;
 }
 
 static bool
-bifrost_nir_lower_load_output(nir_shader *nir)
+bifrost_nir_lower_load_output(nir_shader *nir, unsigned gpu_arch)
 {
    assert(nir->info.stage == MESA_SHADER_FRAGMENT);
 
-   return nir_shader_intrinsics_pass(
-      nir, bi_lower_load_output,
-      nir_metadata_control_flow, NULL);
+   return nir_shader_intrinsics_pass(nir, bi_lower_load_output,
+                                     nir_metadata_control_flow, &gpu_arch);
 }
 
 static bool
@@ -767,7 +766,7 @@ bifrost_postprocess_nir(nir_shader *nir,
 
       NIR_PASS(_, nir, nir_lower_mediump_io, nir_var_shader_out, 0, false);
 
-      NIR_PASS(_, nir, bifrost_nir_lower_load_output);
+      NIR_PASS(_, nir, bifrost_nir_lower_load_output, gpu_arch);
 
       /* Collect format varyings */
       pan_varying_collect_formats(&info->varyings.formats, nir, gpu_arch,
