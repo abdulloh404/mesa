@@ -135,15 +135,14 @@ struct schedule_state {
    /*@}*/
    struct util_dynarray PendingTEX;
 
-   void (*CalcScore)(struct schedule_instruction *);
    int PresubNopScore;
    int64_t max_tex_group;
+   unsigned PreferPairs : 1;
    unsigned PrevBlockHasTex : 1;
    unsigned PrevBlockHasKil : 1;
-   /* Number of TEX in the current block */
+   /* Texture lookups and discards in the current block. */
    unsigned TEXCount;
-   /* Total number of TEX in the whole program.*/
-   unsigned totalTEXCount;
+   unsigned KILCount;
    unsigned Opt : 1;
 };
 
@@ -160,6 +159,12 @@ get_reg_valuep(struct schedule_state *s, rc_register_file file, unsigned int ind
    }
 
    return &s->Temporary[index].Values[chan];
+}
+
+static unsigned
+get_read_count(struct schedule_instruction *sinst)
+{
+   return sinst->NumReadValues + (sinst->PairedInst ? sinst->PairedInst->NumReadValues : 0);
 }
 
 static unsigned
@@ -315,16 +320,19 @@ score_no_output(struct schedule_instruction *sinst)
 #define PAIRED_SCORE (1 << 16)
 
 static void
-calc_score_r300(struct schedule_instruction *sinst)
+calc_score_r300(struct schedule_instruction *sinst, bool full_alu)
 {
    unsigned src_idx;
 
-   if (sinst->Instruction->Type == RC_INSTRUCTION_NORMAL) {
-      sinst->Score = 0;
+   /* Start longer chains early to expose more pairing opportunities.
+    * Favor full ALUs, especially those consuming more temporaries.
+    */
+   if (sinst->DependencyDepth) {
+      sinst->Score = sinst->DependencyDepth;
+      if (full_alu)
+         sinst->Score += PAIRED_SCORE + get_read_count(sinst);
       return;
    }
-
-   score_no_output(sinst);
 
    if (sinst->PairedInst) {
       sinst->Score |= PAIRED_SCORE;
@@ -342,26 +350,25 @@ calc_score_r300(struct schedule_instruction *sinst)
 #define PRESUB_NOP_SCORE_R500 3
 
 static void
-calc_score_readers(struct schedule_instruction *sinst)
+calc_score_r500(struct schedule_instruction *sinst, bool prefer_pairs)
 {
-   if (sinst->Instruction->Type == RC_INSTRUCTION_NORMAL) {
-      sinst->Score = 0;
+   bool waits_for_tex = get_tex_read_count(sinst) != 0;
+
+   /* When we favor pairs, a presubtract NOP cancels the bonus.
+    * Otherwise, give pairs that don't wait for TEX one extra point
+    * so they can tie a single RGB or alpha instruction with one more
+    * temporary read. Issuing the pair can expose more pairs later.
+    */
+   if (prefer_pairs) {
+      sinst->Score = sinst->PairedInst ? PRESUB_NOP_SCORE_R500 : 0;
    } else {
-      sinst->Score = sinst->NumReadValues;
-      if (sinst->PairedInst) {
-         sinst->Score += sinst->PairedInst->NumReadValues;
-      }
-      if (get_tex_read_count(sinst) == 0) {
-         sinst->Score |= NO_READ_TEX_SCORE;
-         /* One point here lets a merged pair beat a single RGB or
-          * alpha instruction with one more temporary read. This usually
-          * lead to unlocking more pairing options later.
-          */
-         if (sinst->PairedInst)
-            sinst->Score++;
-      }
-      score_no_output(sinst);
+      sinst->Score = get_read_count(sinst);
+      if (sinst->PairedInst && !waits_for_tex)
+         sinst->Score++;
    }
+
+   if (!waits_for_tex)
+      sinst->Score |= NO_READ_TEX_SCORE;
 }
 
 static unsigned
@@ -505,7 +512,6 @@ emit_all_tex(struct schedule_state *s, struct rc_instruction *before)
    struct rc_instruction *inst_begin;
 
    assert(s->ReadyTEX);
-   notify_sem_wait(s);
 
    /* Node marker for R300 */
    inst_begin = rc_insert_new_instruction(s->C, before->Prev);
@@ -516,6 +522,12 @@ emit_all_tex(struct schedule_state *s, struct rc_instruction *before)
    while (readytex) {
       rc_insert_instruction(before->Prev, readytex->Instruction);
       DBG("%i: commit TEX reads\n", readytex->Instruction->IP);
+
+      /* A fetch can read a previous block's result before the
+       * semaphore wait on the last fetch in this block.
+       */
+      if (readytex->TexReadCount)
+         readytex->Instruction->U.I.TexSemWait = 1;
 
       /* All of the TEX instructions in the same TEX block have
        * their source registers read from before any of the
@@ -532,6 +544,8 @@ emit_all_tex(struct schedule_state *s, struct rc_instruction *before)
       commit_update_reads(s, readytex);
       readytex = readytex->NextReady;
    }
+   notify_sem_wait(s);
+
    readytex = s->ReadyTEX;
    s->ReadyTEX = NULL;
    while (readytex) {
@@ -1093,7 +1107,12 @@ update_max_score(struct schedule_state *s, struct schedule_instruction **list, i
       struct rc_instruction candidate = *list_ptr->Instruction;
       int score;
 
-      s->CalcScore(list_ptr);
+      if (s->C->is_r500)
+         calc_score_r500(list_ptr, s->PreferPairs);
+      else
+         calc_score_r300(list_ptr, list == &s->ReadyFullALU);
+
+      score_no_output(list_ptr);
       score = list_ptr->Score;
 
       /* Ready-list candidates are not inserted yet, so test them against
@@ -1119,6 +1138,7 @@ emit_instruction(struct schedule_state *s, struct rc_instruction *before)
    struct schedule_instruction *max_inst = NULL;
    struct schedule_instruction **max_list = NULL;
    unsigned tex_count = 0;
+   unsigned kil_count = 0;
    struct schedule_instruction *tex_ptr;
 
    pair_instructions(s);
@@ -1134,25 +1154,28 @@ emit_instruction(struct schedule_state *s, struct rc_instruction *before)
 #endif
 
    for (tex_ptr = s->ReadyTEX; tex_ptr; tex_ptr = tex_ptr->NextReady) {
-      /* In general we want to emit KIL ASAP, however KIL does count into
-       * the indirection limit, so for R300/R400 we only do this if we
-       * are sure we can fit in there.
+      if (tex_ptr->Instruction->U.I.Opcode != RC_OPCODE_KIL) {
+         tex_count++;
+         continue;
+      }
+
+      /* An initial ALU-only node leaves at most three texture nodes
+       * on R300/R400. Only issue KIL early if it can have its own node.
        */
-      if (tex_ptr->Instruction->U.I.Opcode == RC_OPCODE_KIL &&
-          (s->C->is_r500 || s->totalTEXCount <= 3)) {
+      if (s->C->is_r500 || s->TEXCount + s->KILCount <= 3) {
          emit_all_tex(s, before);
          s->PrevBlockHasKil = 1;
          return;
       }
-      tex_count++;
+      kil_count++;
    }
    update_max_score(s, &s->ReadyFullALU, &max_score, &max_inst, &max_list, before->Prev);
    update_max_score(s, &s->ReadyRGB, &max_score, &max_inst, &max_list, before->Prev);
    update_max_score(s, &s->ReadyAlpha, &max_score, &max_inst, &max_list, before->Prev);
 
-   if (tex_count >= s->max_tex_group || max_score == -1 ||
+   if (tex_count + kil_count >= s->max_tex_group || max_score == -1 ||
        (s->TEXCount > 0 && tex_count == s->TEXCount) ||
-       (tex_count > 0 && max_score < NO_OUTPUT_SCORE)) {
+       (s->ReadyTEX && max_score < NO_OUTPUT_SCORE)) {
       emit_all_tex(s, before);
    } else {
 
@@ -1299,10 +1322,10 @@ schedule_block(struct schedule_state *s, struct rc_instruction *begin, struct rc
       util_dynarray_init(&s->Current->TexReaders, s->C->Pool);
 
       if (inst->Type == RC_INSTRUCTION_NORMAL) {
-         const struct rc_opcode_info *info = rc_get_opcode_info(inst->U.I.Opcode);
-         if (info->HasTexture) {
+         if (inst->U.I.Opcode == RC_OPCODE_KIL)
+            s->KILCount++;
+         else
             s->TEXCount++;
-         }
       }
 
       /* XXX: This causes SemWait to be set for all instructions in
@@ -1337,6 +1360,18 @@ schedule_block(struct schedule_state *s, struct rc_instruction *begin, struct rc
    }
 
    if (s->C->is_r500) {
+      /* Each pair takes two instructions. In large blocks, prefer
+       * consuming temporaries before too many pairs become live.
+       */
+      s->PreferPairs = ip <= 2 * s->C->max_temp_regs;
+   }
+
+   /* On R300/R400 reserve an ALU NOP for each possible texture-only
+    * node. Keep the old scores if the block needs pairing to fit.
+    */
+   unsigned tex_count = s->TEXCount + s->KILCount;
+   unsigned alu_count = ip - tex_count + MIN2(tex_count, 4);
+   if (s->C->is_r500 || alu_count <= (unsigned)s->C->max_alu_insts) {
       for (struct schedule_instruction *inst = last; inst; inst = inst->Previous) {
          inst->DependencyDepth++;
          for (unsigned i = 0; i < inst->NumReadValues; i++) {
@@ -1378,30 +1413,13 @@ rc_pair_schedule(struct radeon_compiler *cc)
    s.Opt = !cc->disable_optimizations;
    s.C = &c->Base;
    util_dynarray_init(&s.PendingTEX, s.C->Pool);
-   if (s.C->is_r500) {
-      s.CalcScore = calc_score_readers;
-      s.PresubNopScore = PRESUB_NOP_SCORE_R500;
-   } else {
-      s.CalcScore = calc_score_r300;
-      s.PresubNopScore = PRESUB_NOP_SCORE_R300;
-   }
+   s.PresubNopScore = s.C->is_r500 ? PRESUB_NOP_SCORE_R500 : PRESUB_NOP_SCORE_R300;
+
    /* max_tex_group is mostly R500 optimization, for R300-R400 we want to group as much
     * as we can, otherwise we risk running out of TEX indirections.
     */
    s.max_tex_group = debug_get_num_option("RADEON_TEX_GROUP", cc->is_r500 ? 8 : UINT_MAX);
 
-   /* First go over and count all TEX. */
-   while (inst != &c->Base.Program.Instructions) {
-      if (inst->Type == RC_INSTRUCTION_NORMAL) {
-         const struct rc_opcode_info *info = rc_get_opcode_info(inst->U.I.Opcode);
-         if (info->HasTexture) {
-            s.totalTEXCount++;
-         }
-      }
-      inst = inst->Next;
-   }
-
-   inst = c->Base.Program.Instructions.Next;
    while (inst != &c->Base.Program.Instructions) {
       struct rc_instruction *first;
 
@@ -1428,6 +1446,7 @@ rc_pair_schedule(struct radeon_compiler *cc)
       DBG("Schedule one block\n");
       memset(s.Temporary, 0, sizeof(s.Temporary));
       s.TEXCount = 0;
+      s.KILCount = 0;
       schedule_block(&s, first, inst);
       if (s.PendingTEX.size != 0) {
          s.PrevBlockHasTex = 1;
