@@ -57,8 +57,8 @@ radv_nir_lower_primitive_shading_rate(nir_shader *nir, enum amd_gfx_level gfx_le
           * Bits [2:5] = VRS rate
           * HW shading rate = (xRate << 2) | (yRate << 4)
           *
-          * GFX11: 4-bit VRS_SHADING_RATE enum
-          * GFX10: X = low 2 bits, Y = high 2 bits
+          * GFX11-13: 4-bit VRS_SHADING_RATE enum
+          * GFX10.3: X = low 2 bits, Y = high 2 bits
           */
          unsigned x_rate_shift = 2;
          unsigned y_rate_shift = 4;

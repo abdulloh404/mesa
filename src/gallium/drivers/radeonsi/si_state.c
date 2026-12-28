@@ -1749,7 +1749,15 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
          db_render_control |= S_028000_OREO_MODE(z_export ? V_028000_OMODE_BLEND : V_028000_OMODE_O_THEN_B);
    }
 
-   if (sctx->gfx_level >= GFX12) {
+   if (sctx->gfx_level >= GFX13) {
+      db_render_control |= S_028000_DEPTH_CLEAR_ENABLE(sctx->db_depth_clear) |
+                           S_028000_STENCIL_CLEAR_ENABLE(sctx->db_stencil_clear);
+
+      /* GFX13 requires MAX_ALLOWED_TILES_IN_WAVE as 13 for Z32+S8 with 8xAA. */
+      if (sctx->framebuffer.state.zsbuf.texture &&
+          sctx->framebuffer.zs.gfx13_force_max_allowed_tiles_in_wave)
+         db_render_control |= S_028000_MAX_ALLOWED_TILES_IN_WAVE(13);
+   } else if (sctx->gfx_level >= GFX12) {
       assert(!sctx->dbcb_depth_copy_enabled && !sctx->dbcb_stencil_copy_enabled);
       assert(!sctx->db_flush_depth_inplace && !sctx->db_flush_stencil_inplace);
       assert(!sctx->db_depth_clear && !sctx->db_stencil_clear);
@@ -2454,11 +2462,18 @@ static void si_init_depth_surface(struct si_context *sctx)
       .first_layer = sctx->framebuffer.state.zsbuf.first_layer,
       .last_layer = sctx->framebuffer.state.zsbuf.last_layer,
       .allow_expclear = sctx->gfx_level <= GFX11_7,
-      .htile_enabled = sctx->gfx_level < GFX12 && si_htile_enabled(tex, level, PIPE_MASK_ZS),
-      .htile_stencil_disabled = tex->htile_stencil_disabled,
+      .htile_enabled = (sctx->gfx_level < GFX12 || sctx->gfx_level >= GFX13) &&
+                       si_htile_enabled(tex, level, PIPE_MASK_ZS),
+      .htile_stencil_disabled = sctx->gfx_level >= GFX13 || tex->htile_stencil_disabled,
    };
 
    ac_init_ds_surface(&sctx->screen->info, &ds_state, &zs->ds);
+
+   /* GFX13 requires MAX_ALLOWED_TILES_IN_WAVE as 13 for Z32+S8 with 8xAA. */
+   zs->gfx13_force_max_allowed_tiles_in_wave = sctx->gfx_level >= GFX13 &&
+                                      ds_state.num_samples == 8 &&
+                                      format == V_028040_Z_32_FLOAT &&
+                                      tex->surface.has_stencil;
 }
 
 static void si_dec_framebuffer_counters(const struct pipe_framebuffer_state *state)
@@ -2516,6 +2531,8 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
       ((struct si_texture *)sctx->framebuffer.state.zsbuf.texture)->surface.has_stencil;
    uint8_t old_db_format_index = old_has_zsbuf ? sctx->framebuffer.zs.db_format_index : -1;
    bool old_gfx12_has_hiz = sctx->framebuffer.gfx12_has_hiz;
+   bool old_max_tiles_in_wave =
+      old_has_zsbuf && sctx->framebuffer.zs.gfx13_force_max_allowed_tiles_in_wave;
    int i;
 
    /* Reject zero-sized framebuffers due to a hw bug on GFX6 that occurs
@@ -2619,6 +2636,7 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
       if (cb->color_is_int10)
          sctx->framebuffer.color_is_int10 |= 1 << i;
 
+      /* GFX13+ has FMASK, but doesn't need any decompression. */
       if (sctx->gfx_level < GFX11 && tex->surface.fmask_offset)
          sctx->framebuffer.compressed_cb_mask |= 1 << i;
       else
@@ -2716,6 +2734,10 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
       si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
       si_mark_atom_dirty(sctx, &sctx->atoms.s.sample_locations);
    }
+
+   if ((!!sctx->framebuffer.state.zsbuf.texture &&
+        sctx->framebuffer.zs.gfx13_force_max_allowed_tiles_in_wave) != old_max_tiles_in_wave)
+      si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
 
    si_ps_key_update_framebuffer(sctx);
    si_ps_key_update_framebuffer_blend_dsa_rasterizer(sctx);
@@ -3228,6 +3250,20 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
          gfx12_set_context_reg(R_028F20_CB_COLOR0_INFO + i * 4, cb_surf.cb_color_info);
          gfx12_set_context_reg(R_028C84_CB_COLOR0_FMASK + i * 0x3C, cb_surf.cb_color_fmask);
          gfx12_set_context_reg(R_028E80_CB_COLOR0_FMASK_BASE_EXT + i * 4, cb_surf.cb_color_fmask >> 32);
+
+         /* The render fast clear only applies to MRT0.
+          * - For 8-32bpp, the whole pixel fits in CLEAR_WORD0 alone.
+          * - For 64bpp, the pixel value fits in CLEAR_WORD0 and CLEAR_WORD1.
+          * - For 128bpp, the pixel is 128 bits but there are only two 32-bit
+          *   clear words, so the hardware repeats them across the pixel
+          *   ({WORD0 = R,WORD1 = G, WORD0 = B, WORD1 = A}), which for R,G,B,A channel order means
+          *   R=B=CLEAR_WORD0, G=A=CLEAR_WORD1.
+          */
+         if (i == 0 && tex->surface.u.gfx9.color.gfx13_render_fast_clear_allowed) {
+            gfx12_set_context_reg(R_028C8C_CB_COLOR0_CLEAR_WORD0, tex->color_clear_value[0]);
+            if (tex->surface.bpe >= 8)
+               gfx12_set_context_reg(R_028C90_CB_COLOR0_CLEAR_WORD1, tex->color_clear_value[1]);
+         }
       } else {
          gfx12_set_context_reg(R_028C60_CB_COLOR0_BASE + i * 0x24, cb_surf.cb_color_base);
          gfx12_set_context_reg(R_028C64_CB_COLOR0_VIEW + i * 0x24, cb_surf.cb_color_view);
@@ -3239,6 +3275,7 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
          gfx12_set_context_reg(R_028EC0_CB_COLOR0_INFO + i * 4, cb_surf.cb_color_info);
       }
    }
+
    /* Set unbound colorbuffers. */
    for (; i < 8; i++)
       if (sctx->framebuffer.dirty_cbufs & (1 << i)) {
@@ -3288,6 +3325,8 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
          gfx12_set_context_reg(R_028098_DB_HTILE_DATA_BASE, zb->ds.u.gfx13.db_htile_data_base);
          gfx12_set_context_reg(R_02809C_DB_HTILE_DATA_BASE_HI, zb->ds.u.gfx13.db_htile_data_base >> 32);
          gfx12_set_context_reg(R_028ABC_DB_HTILE_SURFACE, zb->ds.u.gfx13.db_htile_surface);
+         gfx12_set_context_reg(R_0280A0_DB_DEPTH_CLEAR, fui(tex->depth_clear_value[level]));
+         gfx12_set_context_reg(R_0280A4_DB_STENCIL_CLEAR, tex->stencil_clear_value[level]);
       }
       /* HiZ/S used only on gfx12 */
       if (sctx->gfx_level < GFX13) {
@@ -3835,7 +3874,7 @@ static void gfx10_make_texture_descriptor(
    ac_build_texture_descriptor(&screen->info, &tex_state, &state[0]);
 
    /* Initialize the sampler view for FMASK. */
-   if (tex->surface.fmask_offset) {
+   if (tex->surface.fmask_offset && fmask_state) {
       const struct ac_fmask_state ac_state = {
          .surf = &tex->surface,
          .va = tex->buffer.gpu_address,
@@ -3970,7 +4009,7 @@ void si_make_texture_descriptor(struct si_screen *screen, struct si_texture *tex
    ac_build_texture_descriptor(&screen->info, &tex_state, &state[0]);
 
    /* Initialize the sampler view for FMASK. */
-   if (tex->surface.fmask_offset) {
+   if (tex->surface.fmask_offset && fmask_state) {
       const struct ac_fmask_state ac_state = {
          .surf = &tex->surface,
          .va = tex->buffer.gpu_address,
@@ -4894,6 +4933,12 @@ void si_init_state_functions(struct si_context *sctx)
 
    sctx->custom_dsa_flush = si_create_db_flush_dsa(sctx);
 
+   /* Fast clear render mode*/
+   if (sctx->gfx_level >= GFX13) {
+      sctx->custom_blend_fast_clear_render = si_create_blend_custom(sctx, V_028858_CB_RENDER_FAST_CLEAR);
+   }
+
+   /* Note: GFX13+ has FMASK, but doesn't need any decompression. */
    if (sctx->gfx_level < GFX11) {
       sctx->custom_blend_fmask_decompress = si_create_blend_custom(sctx, V_028808_CB_FMASK_DECOMPRESS);
       sctx->custom_blend_eliminate_fastclear =

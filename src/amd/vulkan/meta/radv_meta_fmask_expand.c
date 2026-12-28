@@ -135,8 +135,9 @@ radv_process_color_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *
                               },
                         },
                         &(struct radv_image_view_extra_create_info){
-                           .disable_compression = !radv_layout_dcc_compressed(
-                              device, image, subresourceRange->baseMipLevel, image_layout, queue_mask),
+                           /* Only legacy DCC needs to be disabled here. */
+                           .disable_compression = radv_dcc_enabled(image, subresourceRange->baseMipLevel) &&
+                              !radv_layout_dcc_compressed(device, image, subresourceRange->baseMipLevel, image_layout, queue_mask),
                         });
 
    radv_meta_bind_descriptors(cmd_buffer, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 2,

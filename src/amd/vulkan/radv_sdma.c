@@ -961,6 +961,11 @@ static void
 radv_sdma_init_ds_clear_metadata(const struct radv_device *device, struct radv_cmd_stream *cs, struct radv_image *image,
                                  const VkImageSubresourceRange *range)
 {
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   if (pdev->info.gfx_level >= GFX13)
+      return;
+
    const uint32_t level_count = vk_image_subresource_level_count(&image->vk, range);
 
    if (range->aspectMask == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
@@ -994,7 +999,7 @@ radv_transfer_init_depth_image_metadata(struct radv_cmd_buffer *cmd_buffer, stru
 
    radv_cs_add_buffer(device->ws, cs->b, image->bindings[0].bo);
 
-   if (pdev->info.gfx_level >= GFX12) {
+   if (pdev->info.gfx_level >= GFX12 && pdev->info.gfx_level < GFX13) {
       const uint32_t hiz_initial_value = radv_gfx12_get_hiz_initial_value();
 
       assert(radv_image_has_hiz(image));

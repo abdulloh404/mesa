@@ -1591,7 +1591,7 @@ RADV driver environment variables
    ``nofastclears``
       disable fast color/depthstencil clears
    ``nofmask``
-      disable FMASK compression on MSAA images (GFX6-GFX10.3)
+      disable FMASK compression on MSAA images (GFX6-GFX10.3, GFX13)
    ``nogpl``
       disable VK_EXT_graphics_pipeline_library
    ``nohiz``

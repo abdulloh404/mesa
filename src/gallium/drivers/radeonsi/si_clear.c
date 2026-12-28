@@ -113,20 +113,31 @@ static bool si_alloc_separate_cmask(struct si_screen *sscreen, struct si_texture
 }
 
 static bool si_set_clear_color(struct si_texture *tex, enum pipe_format surface_format,
-                               const union pipe_color_union *color)
+                               const union pipe_color_union *color, bool is_gfx13_fast_clear)
 {
    union util_color uc;
 
    memset(&uc, 0, sizeof(uc));
 
    if (tex->surface.bpe == 16) {
-      /* DCC fast clear only:
-       *   CLEAR_WORD0 = R = G = B
-       *   CLEAR_WORD1 = A
-       */
-      assert(color->ui[0] == color->ui[1] && color->ui[0] == color->ui[2]);
-      uc.ui[0] = color->ui[0];
-      uc.ui[1] = color->ui[3];
+      if (is_gfx13_fast_clear) {
+         /* GFX13 CB render fast clear: the clear-word registers store a
+          * repeated 64-bit pattern across the 128-bit pixel, i.e.
+          *   CLEAR_WORD0 = R = B
+          *   CLEAR_WORD1 = G = A
+          */
+         assert(color->ui[0] == color->ui[2] && color->ui[1] == color->ui[3]);
+         uc.ui[0] = color->ui[0];
+         uc.ui[1] = color->ui[1];
+      } else {
+         /* Pre-GFX13 DCC fast clear only:
+          *   CLEAR_WORD0 = R = G = B
+          *   CLEAR_WORD1 = A
+          */
+         assert(color->ui[0] == color->ui[1] && color->ui[0] == color->ui[2]);
+         uc.ui[0] = color->ui[0];
+         uc.ui[1] = color->ui[3];
+      }
    } else {
       util_pack_color_union(surface_format, &uc, color);
    }
@@ -730,7 +741,7 @@ static void si_fast_clear(struct si_context *sctx, unsigned *buffers,
       /* There are no clear color registers on GFX11. */
       assert(sctx->gfx_level < GFX11);
 
-      if (si_set_clear_color(tex, fb->cbufs[i].format, color) || need_dirtying_fb) {
+      if (si_set_clear_color(tex, fb->cbufs[i].format, color, false) || need_dirtying_fb) {
          sctx->framebuffer.dirty_cbufs |= 1 << i;
          si_mark_atom_dirty(sctx, &sctx->atoms.s.framebuffer);
       }
@@ -1093,6 +1104,7 @@ static void gfx12_clear(struct pipe_context *ctx, unsigned buffers,
    struct si_context *sctx = (struct si_context *)ctx;
    struct pipe_framebuffer_state *fb = &sctx->framebuffer.state;
    struct si_texture *zstex = (struct si_texture *)fb->zsbuf.texture;
+   bool gfx13_fast_clear = false;
 
    /* Unset clear flags for non-existent buffers. */
    for (unsigned i = 0; i < 8; i++) {
@@ -1108,6 +1120,65 @@ static void gfx12_clear(struct pipe_context *ctx, unsigned buffers,
    if (!buffers)
       return; /* all buffers have been cleared */
 
+   if (sctx->gfx_level >= GFX13) {
+      /* GFX13 uses tile based fast clear. Set clear color registers.
+       * The eliminate pass is not needed.
+       */
+      if (fb->nr_cbufs == 1 && (buffers & PIPE_CLEAR_COLOR0)) {
+         struct si_texture *tex = (struct si_texture *)fb->cbufs[0].texture;
+         gfx13_fast_clear = tex && tex->surface.u.gfx9.color.gfx13_render_fast_clear_allowed;
+
+         /* GFX13's CB clear-word registers store a repeated 64-bit pattern across
+          * the 128-bit pixel ({WORD0,WORD1,WORD0,WORD1}), so for R,G,B,A channel
+          * order the hardware can only fast-clear colors where R==B && G==A --
+          * not the older R==G==B model. Fall back to a regular clear otherwise.
+          */
+         if (gfx13_fast_clear && tex->surface.bpe == 16 &&
+             (color->ui[0] != color->ui[2] || color->ui[1] != color->ui[3]))
+            gfx13_fast_clear = false;
+
+         if (gfx13_fast_clear &&
+             si_set_clear_color(tex, fb->cbufs[0].format, color, true)) {
+            sctx->framebuffer.dirty_cbufs |= 1;
+            si_mark_atom_dirty(sctx, &sctx->atoms.s.framebuffer);
+         }
+      }
+
+      if (zstex && fb->zsbuf.first_layer == 0 &&
+          fb->zsbuf.last_layer == util_max_layer(&zstex->buffer.b.b, 0)) {
+         unsigned level = fb->zsbuf.level;
+
+         if (buffers & PIPE_CLEAR_DEPTH) {
+            if (zstex->depth_clear_value[level] != (float)depth) {
+               if ((zstex->depth_clear_value[level] != 0) != (depth != 0)) {
+                  /* ZRANGE_PRECISION register of a bound surface will change so we
+                   * must flush the DB caches. */
+                  si_set_barrier_flags(sctx, AC_BARRIER_SYNC_AND_INV_DB);
+               }
+               /* Update DB_DEPTH_CLEAR. */
+               zstex->depth_clear_value[level] = depth;
+               sctx->framebuffer.dirty_zsbuf = true;
+               si_mark_atom_dirty(sctx, &sctx->atoms.s.framebuffer);
+            }
+            sctx->db_depth_clear = true;
+            si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
+         }
+
+         if (buffers & PIPE_CLEAR_STENCIL) {
+            stencil &= 0xff;
+
+            if (zstex->stencil_clear_value[level] != (uint8_t)stencil) {
+               /* Update DB_STENCIL_CLEAR. */
+               zstex->stencil_clear_value[level] = stencil;
+               sctx->framebuffer.dirty_zsbuf = true;
+               si_mark_atom_dirty(sctx, &sctx->atoms.s.framebuffer);
+            }
+            sctx->db_stencil_clear = true;
+            si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
+         }
+      }
+   }
+
    if (unlikely(si_is_sqtt_active(sctx))) {
       if (buffers & PIPE_CLEAR_COLOR)
          sctx->sqtt.next_event = EventCmdClearColorImage;
@@ -1116,14 +1187,43 @@ static void gfx12_clear(struct pipe_context *ctx, unsigned buffers,
    }
 
    si_blitter_begin(sctx, SI_CLEAR);
-   util_blitter_clear(sctx->blitter, fb->width, fb->height, util_framebuffer_get_num_layers(fb),
-                      buffers, color, depth, stencil, sctx->framebuffer.nr_samples > 1);
+   if (gfx13_fast_clear) {
+      /* CB_RENDER_FAST_CLEAR. CB caches must be clean before the fast clear. */
+      si_set_barrier_flags(sctx, AC_BARRIER_FLUSH_CB_FOR_RENDER_FAST_CLEAR);
+
+      util_blitter_clear_custom(sctx->blitter, fb->width, fb->height, util_framebuffer_get_num_layers(fb),
+                                buffers, color, depth, stencil, sctx->custom_blend_fast_clear_render,
+                                NULL, sctx->framebuffer.nr_samples > 1);
+   } else {
+      util_blitter_clear(sctx->blitter, fb->width, fb->height, util_framebuffer_get_num_layers(fb),
+                         buffers, color, depth, stencil, sctx->framebuffer.nr_samples > 1);
+   }
    si_blitter_end(sctx);
+
+   if (gfx13_fast_clear) {
+      /* The CB caches must also be clean after the fast clear, before any
+       * subsequent rendering into the same blocks in this IB.
+       */
+      si_set_barrier_flags(sctx, AC_BARRIER_FLUSH_CB_FOR_RENDER_FAST_CLEAR);
+   }
 
    /* This is only used by the driver, not the hw. */
    if (buffers & PIPE_CLEAR_DEPTH) {
       zstex->depth_cleared_level_mask |= BITFIELD_BIT(fb->zsbuf.level);
       zstex->depth_clear_value[fb->zsbuf.level] = depth;
+   }
+
+   if (sctx->db_depth_clear) {
+      sctx->db_depth_clear = false;
+      zstex->depth_cleared_level_mask_once |= BITFIELD_BIT(fb->zsbuf.level);
+      zstex->depth_cleared_level_mask |= BITFIELD_BIT(fb->zsbuf.level);
+      si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
+   }
+
+   if (sctx->db_stencil_clear) {
+      sctx->db_stencil_clear = false;
+      zstex->stencil_cleared_level_mask_once |= BITFIELD_BIT(fb->zsbuf.level);
+      si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
    }
 }
 
@@ -1258,6 +1358,11 @@ static void si_clear_render_target(struct pipe_context *ctx, struct pipe_surface
    struct si_context *sctx = (struct si_context *)ctx;
    struct si_texture *sdst = (struct si_texture *)dst->texture;
 
+   if (sctx->gfx_level >= GFX13 && sdst->surface.u.gfx9.color.gfx13_render_fast_clear_allowed &&
+       si_try_normal_clear(sctx, dst, dstx, dsty, width, height, render_condition_enabled,
+                           PIPE_CLEAR_COLOR0, color, 0, 0)) {
+      return;
+   }
    /* For older chips that can do fast clear with any clear color (using GFX8_DCC_CLEAR_REG
     * or CMASK).
     */

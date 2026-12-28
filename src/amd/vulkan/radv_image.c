@@ -351,10 +351,10 @@ radv_use_htile_for_image(const struct radv_device *device, const struct radv_ima
       return false;
 
    /* Do not enable HTILE for very small images because it seems less performant but make sure it's
-    * allowed with VRS attachments because we need HTILE on GFX10.3.
+    * allowed with VRS attachments because we need HTILE on GFX10.3 and GFX13.
     */
    if (image->vk.extent.width * image->vk.extent.height < 8 * 8 &&
-       !(gfx_level == GFX10_3 && device->vk.enabled_features.attachmentFragmentShadingRate))
+       !((gfx_level == GFX10_3 || gfx_level >= GFX13) && device->vk.enabled_features.attachmentFragmentShadingRate))
       return false;
 
    return (image->vk.mip_levels == 1 || use_htile_for_mips) && !image->vk.external_handle_types;
@@ -893,7 +893,7 @@ radv_image_alloc_values(const struct radv_device *device, struct radv_image *ima
    }
 
    if ((radv_image_has_dcc(image) && !image->support_comp_to_single) || radv_image_has_cmask(image) ||
-       radv_image_has_htile(image)) {
+       (pdev->info.gfx_level < GFX13 && radv_image_has_htile(image))) {
       image->clear_value_offset = image->size;
       image->size += 8 * image->vk.mip_levels;
    }
@@ -1636,6 +1636,10 @@ radv_layout_is_htile_compressed(const struct radv_device *device, const struct r
 
    /* Don't compress exclusive images used on transfer queues when SDMA doesn't support HTILE. */
    if (queue_mask == BITFIELD_BIT(RADV_QUEUE_TRANSFER) && !pdev->info.sdma_supports_compression)
+      return false;
+
+   /* On GFX13, Zmask and Smem are ignored. */
+   if (pdev->info.gfx_level >= GFX13)
       return false;
 
    switch (layout) {

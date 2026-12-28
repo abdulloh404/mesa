@@ -1666,8 +1666,14 @@ radv_graphics_pipeline_init(struct radv_device *device, struct vk_pipeline_cache
 
    const VkGraphicsPipelineCreateInfoRADV *radv_info =
       vk_find_struct_const(pCreateInfo->pNext, GRAPHICS_PIPELINE_CREATE_INFO_RADV);
-   if (radv_info)
+   if (radv_info) {
       pipeline->custom_blend_mode = radv_info->custom_blend_mode;
+
+      if (gfx_state.vk.rp && radv_pipeline_has_ds_attachments(gfx_state.vk.rp)) {
+         pipeline->db_render_control |= S_028000_DEPTH_CLEAR_ENABLE(radv_info->db_depth_clear);
+         pipeline->db_render_control |= S_028000_STENCIL_CLEAR_ENABLE(radv_info->db_stencil_clear);
+      }
+   }
 
    radv_graphics_pipeline_state_finish(device, &gfx_state);
    return result;

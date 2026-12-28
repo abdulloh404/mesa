@@ -647,7 +647,7 @@ static void si_set_tex_bo_metadata(struct si_screen *sscreen, struct si_texture 
 
    memset(&md, 0, sizeof(md));
 
-   assert(tex->surface.fmask_size == 0);
+   assert(tex->surface.fmask_size == 0 || sscreen->info.gfx_level >= GFX13);
 
    static const unsigned char swizzle[] = {PIPE_SWIZZLE_X, PIPE_SWIZZLE_Y, PIPE_SWIZZLE_Z,
                                            PIPE_SWIZZLE_W};

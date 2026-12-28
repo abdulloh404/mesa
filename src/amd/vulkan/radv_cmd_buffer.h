@@ -131,6 +131,7 @@ enum radv_cmd_dirty_bits {
    RADV_CMD_DIRTY_GFX12_HIZ_WA_STATE,
    RADV_CMD_DIRTY_OVERRIDE_VRS_STATE,
    RADV_CMD_DIRTY_MSRTSS_INPUT_ATT,
+   RADV_CMD_DIRTY_GFX13_DB_RENDER_CONTROL,
    RADV_CMD_DIRTY_COUNT,
 };
 
@@ -402,6 +403,7 @@ struct radv_cmd_state {
 
    /* Custom blend mode for internal operations. */
    unsigned custom_blend_mode;
+   unsigned db_render_control;
 
    VkLineRasterizationMode line_rast_mode;
    unsigned vgt_outprim_type;
@@ -826,11 +828,17 @@ void radv_set_descriptor_set(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindP
 void radv_update_ds_clear_metadata(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                                    VkClearDepthStencilValue ds_clear_value, VkImageAspectFlags aspects);
 
+void radv_update_bound_fast_clear_ds(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
+                                     VkClearDepthStencilValue ds_clear_value, VkImageAspectFlags aspects);
+
 void radv_update_fce_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
                               const VkImageSubresourceRange *range, bool value);
 
 void radv_update_dcc_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
                               const VkImageSubresourceRange *range, bool value);
+
+void radv_update_bound_fast_clear_color(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image, int cb_idx,
+                                        const uint32_t color_values[2]);
 
 void radv_update_color_clear_metadata(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                                       int cb_idx, uint32_t color_values[2]);

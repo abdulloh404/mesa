@@ -554,24 +554,15 @@ radv_meta_nir_build_btoi_compute_shader(bool is_3d)
 
 void
 radv_meta_nir_build_clear_color_shaders(struct nir_shader **out_vs, struct nir_shader **out_fs, uint32_t frag_output,
-                                        bool multiview)
+                                        bool multiview, bool noop_fs)
 {
    nir_builder vs_b = radv_meta_nir_init_shader(MESA_SHADER_VERTEX,
                                                 multiview ? "meta_clear_color_vs_multiview" : "meta_clear_color_vs");
-   nir_builder fs_b = radv_meta_nir_init_shader(MESA_SHADER_FRAGMENT, "meta_clear_color_fs-%d", frag_output);
 
    const struct glsl_type *position_type = glsl_vec4_type();
-   const struct glsl_type *color_type = glsl_vec4_type();
 
    nir_variable *vs_out_pos = nir_variable_create(vs_b.shader, nir_var_shader_out, position_type, "gl_Position");
    vs_out_pos->data.location = VARYING_SLOT_POS;
-
-   nir_def *in_color_load = nir_load_push_constant(&fs_b, 4, 32, nir_imm_int(&fs_b, 0), .range = 16);
-
-   nir_variable *fs_out_color = nir_variable_create(fs_b.shader, nir_var_shader_out, color_type, "f_color");
-   fs_out_color->data.location = FRAG_RESULT_DATA0 + frag_output;
-
-   nir_store_var(&fs_b, fs_out_color, in_color_load, 0xf);
 
    nir_def *outvec = nir_gen_rect_vertices(&vs_b, NULL, NULL);
    nir_store_var(&vs_b, vs_out_pos, outvec, 0xf);
@@ -590,7 +581,19 @@ radv_meta_nir_build_clear_color_shaders(struct nir_shader **out_vs, struct nir_s
    }
 
    *out_vs = vs_b.shader;
-   *out_fs = fs_b.shader;
+
+   if (noop_fs) {
+      *out_fs = radv_meta_nir_build_fs_noop();
+   } else {
+      nir_builder fs_b = radv_meta_nir_init_shader(MESA_SHADER_FRAGMENT, "meta_clear_color_fs-%d", frag_output);
+      const struct glsl_type *color_type = glsl_vec4_type();
+      nir_def *in_color_load = nir_load_push_constant(&fs_b, 4, 32, nir_imm_int(&fs_b, 0), .range = 16);
+      nir_variable *fs_out_color = nir_variable_create(fs_b.shader, nir_var_shader_out, color_type, "f_color");
+      fs_out_color->data.location = FRAG_RESULT_DATA0 + frag_output;
+      nir_store_var(&fs_b, fs_out_color, in_color_load, 0xf);
+
+      *out_fs = fs_b.shader;
+   }
 }
 
 nir_shader *

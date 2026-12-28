@@ -354,6 +354,7 @@ static bool
 dst_use_fmask_stores(const struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_cs_blit_info *info)
 {
    const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
 
    /* Only copies use FMASK stores. */
    if (!info->src_image)
@@ -364,11 +365,15 @@ dst_use_fmask_stores(const struct radv_cmd_buffer *cmd_buffer, const struct radv
                                         radv_image_queue_family_mask(info->dst_image, cmd_buffer->qf)) !=
           RADV_FMASK_COMPRESSION_PARTIAL);
 
-   /* If FMASK is uncompressed and expanded, FMASK is identity and no stores should execute.
-    * The shader can write FMASK directly only if it's TC-compatible (which means it can be only cleared or
+   /* If FMASK is uncompressed and expanded, FMASK is identity and no stores should execute. */
+   if (dst_fmask_is_noop(cmd_buffer, info))
+      return false;
+
+   /* The shader can write FMASK directly only if it's TC-compatible (which means it can be only cleared or
     * decompressed) or it's decompressed (which it never is for DST layouts).
+    * It's allowed on GFX13.
     */
-   return !dst_fmask_is_noop(cmd_buffer, info) && radv_image_is_tc_compat_cmask(info->dst_image);
+   return pdev->info.gfx_level >= GFX13 || radv_image_is_tc_compat_cmask(info->dst_image);
 }
 
 static bool
@@ -389,6 +394,10 @@ can_use_fmask_copy(const struct radv_cmd_buffer *cmd_buffer, const struct radv_m
    if (info->src_image->vk.extent.width != info->dst_image->vk.extent.width ||
        info->src_image->vk.extent.height != info->dst_image->vk.extent.height)
       return false;
+
+   /* On GFX13, there's no CMASK and shader can write the FMASK. */
+   if (pdev->info.gfx_level >= GFX13)
+      return true;
 
    /* Source/destination images must have identical swizzle. FMASK also affects CMASK addressing
     * except TC-incompatible CMASK on GFX6-8.
@@ -1230,6 +1239,10 @@ finalize_and_fixup_metadata(struct radv_cmd_buffer *cmd_buffer, const struct rad
    meta_fixup_dst_metadata(cmd_buffer, info, region, false);
 
    if (info->src_image && radv_image_has_fmask(info->dst_image) && !dst_fmask_is_noop(cmd_buffer, info)) {
+      /* On GFX13, there's no CMASK and shader can write the FMASK. */
+      if (pdev->info.gfx_level >= GFX13)
+         return;
+
       /* If FMASK stores are not used, we must copy both CMASK and FMASK after the shader.
        *
        * Note: src CMASK can never be CMASK_MSAA_FMASK_CLEAR_0_COLOR_CLEAR_REG because SRC layouts

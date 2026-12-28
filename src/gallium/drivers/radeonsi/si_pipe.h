@@ -403,6 +403,9 @@ struct si_zs_surface_info {
    struct ac_ds_surface ds;
 
    uint8_t db_format_index : 3;
+
+   /* GFX13: cap DB_RENDER_CONTROL.MAX_ALLOWED_TILES_IN_WAVE for this depth surface. */
+   bool gfx13_force_max_allowed_tiles_in_wave;
 };
 
 struct si_mmio_counter {
@@ -919,6 +922,7 @@ struct si_context {
    void *custom_blend_fmask_decompress;
    void *custom_blend_eliminate_fastclear;
    void *custom_blend_dcc_decompress;
+   void *custom_blend_fast_clear_render;
    void *vs_blit_pos;
    void *vs_blit_pos_layered;
    void *vs_blit_texcoord;
@@ -1879,7 +1883,7 @@ static inline bool si_htile_enabled(struct si_texture *tex, unsigned level, unsi
    struct si_screen *sscreen = si_screen(tex->buffer.b.b.screen);
 
    /* Gfx12 should never call this. */
-   assert(sscreen->info.gfx_level < GFX12);
+   assert(sscreen->info.gfx_level < GFX12 || sscreen->info.gfx_level >= GFX13);
 
    if (zs_mask == PIPE_MASK_S && (tex->htile_stencil_disabled || !tex->surface.has_stencil))
       return false;

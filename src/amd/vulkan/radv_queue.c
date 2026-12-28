@@ -875,7 +875,7 @@ radv_emit_graphics(struct radv_device *device, struct radv_cmd_stream *cs)
 
    ac_pm4_set_reg(pm4, R_028828_PA_SU_LINE_STIPPLE_SCALE, 0x3f800000);
 
-   if (pdev->info.gfx_level >= GFX12) {
+   if (pdev->info.gfx_level >= GFX12 && pdev->info.gfx_level < GFX13) {
       ac_pm4_set_reg(pm4, R_028000_DB_RENDER_CONTROL, 0);
    }
 

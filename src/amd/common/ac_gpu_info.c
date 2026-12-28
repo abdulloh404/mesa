@@ -354,7 +354,7 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
 
    out->local_invocation_ids_packed =
       info->gfx_level >= GFX11 || (!info->has_graphics && info->family >= CHIP_MI200);
-   out->has_fmask = info->gfx_level <= GFX10_3;
+   out->has_fmask = info->gfx_level <= GFX10_3 || info->gfx_level >= GFX13;
 
    out->has_3d_cube_border_color_mipmap = info->has_graphics || info->family == CHIP_MI100;
 

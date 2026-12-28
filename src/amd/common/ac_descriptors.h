@@ -249,17 +249,17 @@ extern "C" {
 typedef union {
    /* Z only */
    struct {
-      unsigned zmask : 4;
+      unsigned zmask : 4;  /* unused in GFX13 */
       unsigned minz : 14;
       unsigned maxz : 14;
    } z;
 
    struct {
-      unsigned zmask : 4;
+      unsigned zmask : 4;  /* unused in GFX13 */
       /* SR0/SR1 contain stencil pretest results. */
       unsigned sr0 : 2;
       unsigned sr1 : 2;
-      unsigned smem : 2;
+      unsigned smem : 2;   /* unused in GFX13 */
       unsigned unused : 2;
       /* The Z Range consists of a 6-bit delta and 14-bit base.
        * ZRANGE_PRECISION determines whether zbase means minZ or maxZ.
@@ -270,10 +270,10 @@ typedef union {
 
    /* Z + VRS. VRS fields are 0-based: (0, 0) means VRS 1x1. */
    struct {
-      unsigned zmask : 4;
+      unsigned zmask : 4;  /* unused in GFX13 */
       unsigned sr0 : 2;
       unsigned vrs_x : 2;
-      unsigned smem : 2;
+      unsigned smem : 2;   /* unused in GFX13 */
       unsigned vrs_y : 2;
       unsigned zdelta : 6;
       unsigned zbase : 14;

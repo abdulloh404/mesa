@@ -495,32 +495,49 @@ radv_initialise_ds_surface(const struct radv_device *device, struct radv_ds_buff
 
    ac_set_mutable_ds_surface_fields(&pdev->info, &mutable_ds_state, &ds->ac);
 
-   if (pdev->info.gfx_level >= GFX11) {
-      radv_gfx11_set_db_render_control(device, iview->image->vk.samples, &ds->db_render_control);
-   }
+   if (pdev->info.gfx_level < GFX12) {
+      if (pdev->info.gfx_level >= GFX11)
+         radv_gfx11_set_db_render_control(device, iview->image->vk.samples, &ds->db_render_control);
 
-   /* For depth/stencil expand on graphics. */
-   ds->db_render_control |= S_028000_DEPTH_COMPRESS_DISABLE(depth_compress_disable) |
-                            S_028000_STENCIL_COMPRESS_DISABLE(stencil_compress_disable);
+      /* For depth/stencil expand on graphics. */
+      ds->db_render_control |= S_028000_DEPTH_COMPRESS_DISABLE(depth_compress_disable) |
+                               S_028000_STENCIL_COMPRESS_DISABLE(stencil_compress_disable);
+   }
 }
 
 void
-radv_initialise_vrs_surface(struct radv_image *image, struct radv_buffer *htile_buffer, struct radv_ds_buffer_info *ds)
+radv_initialise_vrs_surface(enum amd_gfx_level gfx_level, struct radv_image *image, struct radv_buffer *htile_buffer,
+                            struct radv_ds_buffer_info *ds)
 {
    const struct radeon_surf *surf = &image->planes[0].surface;
 
    assert(image->vk.format == VK_FORMAT_D16_UNORM);
    memset(ds, 0, sizeof(*ds));
 
-   ds->ac.db_z_info = S_028038_FORMAT(V_028040_Z_16) | S_028038_SW_MODE(surf->u.gfx9.swizzle_mode) |
-                      S_028038_ZRANGE_PRECISION(1) | S_028038_TILE_SURFACE_ENABLE(1);
+   ds->ac.db_z_info = gfx_level >= GFX13
+                         ? S_028018_FORMAT(V_028040_Z_16) |
+                              S_028018_SW_MODE(gfx13_hw_swizzle_mode[surf->u.gfx9.swizzle_mode]) |
+                              S_028018_ZRANGE_PRECISION(1) | S_028018_TILE_SURFACE_ENABLE(1)
+                         : S_028038_FORMAT(V_028040_Z_16) | S_028038_SW_MODE(surf->u.gfx9.swizzle_mode) |
+                              S_028038_ZRANGE_PRECISION(1) | S_028038_TILE_SURFACE_ENABLE(1);
+
    ds->ac.db_stencil_info = S_02803C_FORMAT(V_028044_STENCIL_INVALID);
 
-   ds->ac.db_depth_size = S_02801C_X_MAX(image->vk.extent.width - 1) | S_02801C_Y_MAX(image->vk.extent.height - 1);
+   ds->ac.db_depth_size = gfx_level >= GFX13
+                             ? S_028014_X_MAX(image->vk.extent.width - 1) | S_028014_Y_MAX(image->vk.extent.height - 1)
+                             : S_02801C_X_MAX(image->vk.extent.width - 1) | S_02801C_Y_MAX(image->vk.extent.height - 1);
 
-   ds->ac.u.gfx6.db_htile_data_base = radv_buffer_get_va(htile_buffer->bo) >> 8;
-   ds->ac.u.gfx6.db_htile_surface =
+   const uint64_t db_htile_data_base = radv_buffer_get_va(htile_buffer->bo) >> 8;
+   const uint32_t db_htile_surface =
       S_028ABC_FULL_CACHE(1) | S_028ABC_PIPE_ALIGNED(1) | S_028ABC_VRS_HTILE_ENCODING(V_028ABC_VRS_HTILE_4BIT_ENCODING);
+
+   if (gfx_level >= GFX13) {
+      ds->ac.u.gfx13.db_htile_data_base = db_htile_data_base;
+      ds->ac.u.gfx13.db_htile_surface = db_htile_surface;
+   } else {
+      ds->ac.u.gfx6.db_htile_data_base = db_htile_data_base;
+      ds->ac.u.gfx6.db_htile_surface = db_htile_surface;
+   }
 }
 
 void

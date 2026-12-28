@@ -55,7 +55,7 @@ static unsigned get_reduced_barrier_flags(struct si_context *ctx)
    /* Don't flush CB and DB if there have been no draw calls. */
    if (ctx->num_draw_calls == ctx->last_cb_flush_num_draw_calls &&
        ctx->num_decompress_calls == ctx->last_cb_flush_num_decompress_calls)
-      flags &= ~AC_BARRIER_SYNC_AND_INV_CB;
+      flags &= ~(AC_BARRIER_SYNC_AND_INV_CB | AC_BARRIER_FLUSH_CB_FOR_RENDER_FAST_CLEAR);
 
    if (ctx->num_draw_calls == ctx->last_db_flush_num_draw_calls &&
        ctx->num_decompress_calls == ctx->last_db_flush_num_decompress_calls)
