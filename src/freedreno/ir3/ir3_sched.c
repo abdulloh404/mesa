@@ -847,6 +847,9 @@ choose_instr_dec(struct ir3_sched_ctx *ctx, struct ir3_sched_notes *notes,
       return chosen;
    }
 
+   if (defer)
+      return NULL;
+
    return choose_instr_inc(ctx, notes, defer, true);
 }
 

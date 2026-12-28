@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "ir3.h"
 #include "ir3_compiler.h"
 #include "ir3_ra.h"
 #include "util/ralloc.h"
@@ -628,6 +629,23 @@ ir3_aggressive_coalesce(struct ir3_liveness *live,
 void
 ir3_merge_regs(struct ir3_liveness *live, struct ir3 *ir)
 {
+   int64_t t = os_time_get();
+
+   ir3_count_instructions(ir);
+
+   foreach_block (block, &ir->block_list) {
+      foreach_instr (instr, &block->instr_list) {
+         foreach_src (src, instr) {
+            if (!src->def || (src->def->instr->block != block))
+               continue;
+
+            if (src->flags & IR3_REG_FIRST_KILL) {
+               src->def->instr->killed_ip = instr->ip;
+            }
+         }
+      }
+   }
+
    /* First pass: coalesce phis, which must be together. */
    foreach_block (block, &ir->block_list) {
       foreach_instr (instr, &block->instr_list) {
@@ -655,4 +673,6 @@ ir3_merge_regs(struct ir3_liveness *live, struct ir3 *ir)
 
    if (ir3_shader_debug & IR3_DBG_RAMSGS)
       dump_merge_sets(ir);
+
+   mesa_logi("merge_regs: %" PRId64 "us", os_time_get() - t);
 }

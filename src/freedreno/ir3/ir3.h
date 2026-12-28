@@ -552,6 +552,8 @@ struct ir3_instruction {
    /* For assigning jump offsets, we need instruction's position: */
    uint32_t ip;
 
+   uint32_t killed_ip;
+
    /* used for per-pass extra instruction data.
     *
     * TODO we should remove the per-pass data like this and 'use_count'
@@ -1022,6 +1024,8 @@ ir3_end_block(struct ir3 *ir)
 }
 
 struct ir3_instruction *ir3_find_end(struct ir3 *ir);
+
+struct ir3_instruction *ir3_block_last_instruction(struct ir3_block *block);
 
 struct ir3_instruction *ir3_block_get_terminator(struct ir3_block *block);
 
