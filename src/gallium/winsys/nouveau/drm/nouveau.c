@@ -500,6 +500,11 @@ nouveau_device_del(struct nouveau_device **pdev)
    if (!nvdev)
       return;
 
+   /* The kernel object is named after our address: delete it, or the next
+    * device created on this file can collide with it (-EEXIST).
+    */
+   nouveau_object_subchan_del(&nvdev->base.object);
+
    simple_mtx_destroy(&nvdev->lock);
    free(nvdev);
    *pdev = NULL;
