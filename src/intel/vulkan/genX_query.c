@@ -1142,16 +1142,40 @@ emit_zero_queries(struct anv_cmd_buffer *cmd_buffer,
 static bool
 append_query_copy_flush(struct anv_cmd_buffer *cmd_buffer,
                         struct anv_query_pool *pool,
+                        VkPipelineStageFlags2 clear_stage,
                         const char *reason)
 {
-   if (cmd_buffer->state.queries.copy_bits == 0)
+   /* All query operations are implicitly synchronized on the query object. So
+    * if anything is copying data out of the query pool, we need to wait for
+    * those copies to complete before we clear the pool.
+    */
+   if (cmd_buffer->state.queries.copy_stages == 0)
       return false;
 
+   enum anv_pipe_bits bits = 0;
+   if (clear_stage == VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT) {
+#if GFX_VER >= 20
+      /* If we're synchronizing just 2 CS writes, we just need to fence
+       * them.
+       */
+      if (cmd_buffer->state.queries.copy_stages == VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT) {
+         anv_batch_emit(&cmd_buffer->batch, GENX(MI_MEM_FENCE), fence) {
+            fence.FenceType = FENCE_TYPE_MI_WRITE;
+         }
+         cmd_buffer->state.queries.copy_stages = 0;
+         return false;
+      }
+#endif
+      bits |= ANV_PIPE_CS_STALL_BIT;
+   }
+
    anv_add_pending_pipe_bits(cmd_buffer,
-                             VK_PIPELINE_STAGE_2_TRANSFER_BIT_KHR,
-                             VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
-                             cmd_buffer->state.queries.copy_bits,
-                             reason);
+                             cmd_buffer->state.queries.copy_stages,
+                             clear_stage,
+                             bits, reason);
+
+   cmd_buffer->state.queries.copy_stages = 0;
+
    return true;
 }
 
@@ -1165,10 +1189,6 @@ void genX(CmdResetQueryPool)(
    ANV_FROM_HANDLE(anv_query_pool, pool, queryPool);
    const struct anv_physical_device *pdevice = cmd_buffer->device->physical;
 
-   if (append_query_copy_flush(cmd_buffer, pool,
-                               "CmdResetQueryPool* flush query copies"))
-      genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
-
    /* Shader clearing is only possible on render/compute when not in protected
     * mode.
     */
@@ -1177,17 +1197,34 @@ void genX(CmdResetQueryPool)(
        queryCount >= pdevice->drirc.perf.query_clear_with_blorp_threshold) {
       trace_intel_begin_query_clear_blorp(&cmd_buffer->trace);
 
+      const VkPipelineStageFlags2 stages =
+         anv_cmd_buffer_blorp_uses_compute(cmd_buffer) ?
+         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT :
+         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+
+      if (append_query_copy_flush(cmd_buffer, pool, stages,
+                                  "CmdResetQueryPool* flush query copies"))
+         genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
+
       anv_cmd_buffer_fill_area(cmd_buffer,
                                anv_query_address(pool, firstQuery),
                                queryCount * pool->stride, 0);
 
       cmd_buffer->state.queries.clear_bits |= anv_cmd_buffer_shader_query_sync_bits(cmd_buffer);
+      cmd_buffer->state.queries.clear_stages |= stages;
 
       trace_intel_end_query_clear_blorp(&cmd_buffer->trace, queryCount);
       return;
    }
 
    trace_intel_begin_query_clear_cs(&cmd_buffer->trace);
+
+   if (append_query_copy_flush(cmd_buffer, pool,
+                               VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                               "CmdResetQueryPool* flush query copies"))
+      genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
+
+   cmd_buffer->state.queries.clear_stages |= VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
 
    switch (pool->vk.query_type) {
    case VK_QUERY_TYPE_OCCLUSION:
@@ -1470,14 +1507,22 @@ append_query_clear_flush(struct anv_cmd_buffer *cmd_buffer,
                          struct anv_query_pool *pool,
                          const char *reason)
 {
+   /* All query operations are implicitly synchronized on the query object. So
+    * if there is an ongoing clear operation, we need to wait for it to
+    * complete before we copy data from the pool.
+    */
    if (cmd_buffer->state.queries.clear_bits == 0)
       return false;
 
    anv_add_pending_pipe_bits(cmd_buffer,
-                             VK_PIPELINE_STAGE_2_TRANSFER_BIT_KHR,
+                             cmd_buffer->state.queries.clear_stages,
                              VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
                              cmd_buffer->state.queries.clear_bits,
                              reason);
+
+   cmd_buffer->state.queries.clear_bits = 0;
+   cmd_buffer->state.queries.clear_stages = 0;
+
    return true;
 }
 
@@ -2182,7 +2227,6 @@ copy_query_results_with_cs(struct anv_cmd_buffer *cmd_buffer,
                            VkQueryResultFlags flags)
 {
    enum anv_pipe_bits needed_flushes =
-      cmd_buffer->state.queries.buffer_write_bits |
       cmd_buffer->state.queries.clear_bits;
 
    trace_intel_begin_query_copy_cs(&cmd_buffer->trace);
@@ -2333,7 +2377,8 @@ copy_query_results_with_shader(struct anv_cmd_buffer *cmd_buffer,
                                VkQueryResultFlags flags)
 {
    VkPipelineStageFlags2 wait_stages = 0;
-   enum anv_pipe_bits needed_flushes = 0;
+   enum anv_pipe_bits needed_flushes =
+      cmd_buffer->state.queries.clear_bits;
 
    trace_intel_begin_query_copy_shader(&cmd_buffer->trace);
 
@@ -2358,25 +2403,43 @@ copy_query_results_with_shader(struct anv_cmd_buffer *cmd_buffer,
       genX(flush_pipeline_select_3d)(cmd_buffer);
 #endif
 
-   if ((cmd_buffer->state.queries.buffer_write_bits |
-        cmd_buffer->state.queries.clear_bits) & ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT)
-      wait_stages |= VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-   if ((cmd_buffer->state.queries.buffer_write_bits |
-        cmd_buffer->state.queries.clear_bits) & (ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
-                                                 ANV_PIPE_HDC_PIPELINE_FLUSH_BIT |
-                                                 ANV_PIPE_DATA_CACHE_FLUSH_BIT))
-      wait_stages |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-
-   needed_flushes |= cmd_buffer->state.queries.buffer_write_bits |
-                     cmd_buffer->state.queries.clear_bits;
-
    /* Flushes for the queries to complete */
    if (flags & VK_QUERY_RESULT_WAIT_BIT) {
       /* We need to stall for previous CS writes to land or the flushes to
        * complete.
        */
       needed_flushes |= ANV_PIPE_CS_STALL_BIT;
+
+      /* Wait for clear commands to complete before doing the copy. */
+      needed_flushes |= cmd_buffer->state.queries.clear_bits;
+      wait_stages |= cmd_buffer->state.queries.clear_stages;
+      cmd_buffer->state.queries.clear_stages = 0;
+      cmd_buffer->state.queries.clear_bits = 0;
+
+      /* If we're doing a sequence like this :
+       *
+       *    vkCmdWriteTimestamp(query0)
+       *    vkCmdCopyQueryPoolResults(query0 -> buffer, WAIT)
+       *    vkCmdWriteTimestamp(query1)
+       *    vkCmdCopyQueryPoolResults(query1 -> buffer, WAIT)
+       *
+       * The first copy using the copy shader will pull into L3/L2/L1 caches
+       * the data for query0 and might do the same for query1 (if they are in
+       * the same cacheline). But at that point query1 data is still 0. Then
+       * comes the second copy which will request the same cache lines in the
+       * cache, but because things are already in the cache, the shader will
+       * still see 0 instead of the written value.
+       *
+       * On platforms without L3 coherency between CS & L3, we need a full L3
+       * flush. On platforms with coherency between CS & L3, we deal with this
+       * in the copy shader with a memory qualifier.
+       */
+      needed_flushes |= cmd_buffer->state.queries.copy_bits;
+      wait_stages |= cmd_buffer->state.queries.copy_stages;
+      cmd_buffer->state.queries.copy_stages = 0;
+      cmd_buffer->state.queries.copy_bits = 0;
    }
+
 
    /* Occlusion & timestamp queries are written using a PIPE_CONTROL and
     * because we're about to copy values from MI commands, we need to stall
@@ -2396,7 +2459,9 @@ copy_query_results_with_shader(struct anv_cmd_buffer *cmd_buffer,
    if (needed_flushes) {
       anv_add_pending_pipe_bits(cmd_buffer,
                                 wait_stages,
-                                VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                                anv_cmd_buffer_blorp_uses_compute(cmd_buffer) ?
+                                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT :
+                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                                 needed_flushes | ANV_PIPE_END_OF_PIPE_SYNC_BIT,
                                 "CopyQueryPoolResults");
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
@@ -2494,12 +2559,29 @@ copy_query_results_with_shader(struct anv_cmd_buffer *cmd_buffer,
 
    genX(emit_simple_shader_dispatch)(&state, query_count, push_data_state);
 
+   const VkPipelineStageFlags2 copy_stage =
+      copy_kernel->stage == MESA_SHADER_COMPUTE ?
+      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT :
+      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+
+   cmd_buffer->state.queries.copy_bits |=
+      ANV_DEVINFO_HAS_COHERENT_L3_CS(cmd_buffer->device->info) ?
+      ANV_PIPE_HDC_PIPELINE_FLUSH_BIT :
+      ANV_PIPE_DATA_CACHE_FLUSH_BIT;
+   cmd_buffer->state.queries.copy_stages |= copy_stage;
+
    /* The query copy result shader is writing using the dataport, flush
     * HDC/Data cache depending on the generation. Also stall at pixel
     * scoreboard in case we're doing the copy with a fragment shader.
     */
-   cmd_buffer->state.queries.copy_bits |=
-      anv_cmd_buffer_shader_query_sync_bits(cmd_buffer);
+   enum anv_pipe_bits bits =
+      GFX_VERx10 >= 125 ? (ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
+                           ANV_PIPE_HDC_PIPELINE_FLUSH_BIT) :
+      GFX_VERx10 >= 120 ? ANV_PIPE_HDC_PIPELINE_FLUSH_BIT :
+      ANV_PIPE_DATA_CACHE_FLUSH_BIT;
+
+   cmd_buffer->state.transfer.pipe_bits |= bits;
+   cmd_buffer->state.transfer.stages |= copy_stage;
 
    trace_intel_end_query_copy_shader(&cmd_buffer->trace, query_count);
 }
@@ -2521,7 +2603,13 @@ void genX(CmdCopyQueryPoolResultsToMemoryKHR)(
    struct anv_address dst_addr =
       anv_address_from_strided_range_flags(*pDstRange, dstFlags);
 
-   if (queryCount > pdevice->drirc.perf.query_copy_with_shader_threshold) {
+   /* Always do the copy of the results with a shader if there is no coherency
+    * between CS & L3. This avoid all kind of tracking of shader writes into a
+    * buffer that we then try to update with CS that require a entire L3
+    * flush.
+    */
+   if (!ANV_DEVINFO_HAS_COHERENT_L3_CS(cmd_buffer->device->info) ||
+       queryCount > pdevice->drirc.perf.query_copy_with_shader_threshold) {
       copy_query_results_with_shader(cmd_buffer, pool,
                                      dst_addr,
                                      pDstRange->stride,
@@ -2560,6 +2648,9 @@ genX(CmdWriteAccelerationStructuresPropertiesKHR)(
 
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_query_pool, pool, queryPool);
+
+   append_query_clear_flush(cmd_buffer, pool,
+                            "CmdWriteAccelerationStructuresPropertiesKHR flush query clears");
 
    /* We need a CS stall for the flushing to complete before we run the MI
     * commands.

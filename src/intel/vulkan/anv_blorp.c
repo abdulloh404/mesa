@@ -212,6 +212,26 @@ anv_blorp_batch_init(struct anv_cmd_buffer *cmd_buffer,
 }
 
 static void
+anv_blorp_batch_add_pending_transfer_bits(struct anv_cmd_buffer *cmd_buffer,
+                                          struct blorp_batch *batch,
+                                          bool used_mem_copy)
+{
+   if (batch->flags & BLORP_BATCH_USE_BLITTER) {
+      /* No flushing needed */
+   } else if (batch->flags & BLORP_BATCH_USE_COMPUTE) {
+      cmd_buffer->state.transfer.pipe_bits |= ANV_PIPE_HDC_PIPELINE_FLUSH_BIT;
+      cmd_buffer->state.transfer.stages |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+   } else {
+      cmd_buffer->state.transfer.pipe_bits |=
+         ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT |
+         (used_mem_copy ? ANV_PIPE_HDC_PIPELINE_FLUSH_BIT : 0);
+      cmd_buffer->state.transfer.stages |= VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+   }
+
+   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
+}
+
+static void
 anv_blorp_batch_finish(struct blorp_batch *batch)
 {
    blorp_batch_finish(batch);
@@ -788,6 +808,7 @@ void anv_CmdCopyImage2(
                     &pCopyImageInfo->pRegions[r]);
       }
 
+      anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, false);
       anv_blorp_batch_finish(&batch);
 
       if (dst_image->emu_plane_format != VK_FORMAT_UNDEFINED) {
@@ -816,6 +837,9 @@ void anv_CmdCopyImage2(
                                  &region->dstSubresource,
                                  block_offset, block_extent);
          }
+
+         cmd_buffer->state.transfer.pipe_bits |= ANV_PIPE_HDC_PIPELINE_FLUSH_BIT;
+         cmd_buffer->state.transfer.stages |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
       }
    }
 
@@ -957,6 +981,7 @@ void anv_CmdCopyMemoryToImageKHR(
                               true);
       }
 
+      anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, false);
       anv_blorp_batch_finish(&batch);
 
       if (dst_image->emu_plane_format != VK_FORMAT_UNDEFINED) {
@@ -986,21 +1011,11 @@ void anv_CmdCopyMemoryToImageKHR(
                                  &region->imageSubresource,
                                  block_offset, block_extent);
          }
+
+         cmd_buffer->state.transfer.pipe_bits |= ANV_PIPE_HDC_PIPELINE_FLUSH_BIT;
+         cmd_buffer->state.transfer.stages |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
       }
    }
-
-   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
-}
-
-static void
-anv_add_buffer_write_pending_bits(struct anv_cmd_buffer *cmd_buffer,
-                                  const char *reason)
-{
-   if (anv_cmd_buffer_is_blitter_queue(cmd_buffer))
-      return;
-
-   cmd_buffer->state.queries.buffer_write_bits |=
-      anv_cmd_buffer_shader_query_sync_bits(cmd_buffer);
 }
 
 void anv_CmdCopyImageToMemoryKHR(
@@ -1042,12 +1057,9 @@ void anv_CmdCopyImageToMemoryKHR(
                               false);
       }
 
-      anv_add_buffer_write_pending_bits(cmd_buffer, "after copy image to buffer");
-
+      anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, false);
       anv_blorp_batch_finish(&batch);
    }
-
-   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
 }
 
 static bool
@@ -1231,9 +1243,8 @@ void anv_CmdBlitImage2(
     * internally. Flush the texture cache just in case.
     */
    tex_cache_flush_hack(cmd_buffer, true);
+   anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, false);
    anv_blorp_batch_finish(&batch);
-
-   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
 }
 
 /* This is maximum possible width/height our HW can handle */
@@ -1262,7 +1273,8 @@ copy_memory(struct anv_device *device,
             struct blorp_batch *batch,
             struct anv_address src_addr,
             struct anv_address dst_addr,
-            uint64_t size)
+            uint64_t size,
+            bool *used_mem_copy)
 {
    struct blorp_address src = {
       .buffer = src_addr.bo,
@@ -1279,10 +1291,13 @@ copy_memory(struct anv_device *device,
                                                   dst_addr.protected)),
    };
 
-   if (blorp_copy_must_use_blit(device, src_addr, dst_addr))
+   if (blorp_copy_must_use_blit(device, src_addr, dst_addr)) {
       blorp_blit_buffer_copy(batch, src, dst, size);
-   else
+      *used_mem_copy = false;
+   } else {
       blorp_mem_copy(batch, src, dst, size);
+      *used_mem_copy = true;
+   }
 }
 
 void
@@ -1300,9 +1315,9 @@ anv_cmd_copy_addr(struct anv_cmd_buffer *cmd_buffer,
                            .allow_3d_or_compute_variant = true,
                         });
 
-   copy_memory(device, &batch, src_addr, dst_addr, size);
+   bool used_mem_copy = false;
+   copy_memory(device, &batch, src_addr, dst_addr, size, &used_mem_copy);
 
-   anv_add_buffer_write_pending_bits(cmd_buffer, "after copy buffer");
    anv_blorp_batch_finish(&batch);
 }
 
@@ -1319,29 +1334,30 @@ void anv_CmdCopyMemoryKHR(
                            .allow_3d_or_compute_variant = true,
                         });
 
+   bool used_mem_copy = false;
    for (unsigned r = 0; r < pCopyMemoryInfo->regionCount; r++) {
       const VkDeviceMemoryCopyKHR *region = &pCopyMemoryInfo->pRegions[r];
+      bool iter_used_mem_copy = false;
       copy_memory(cmd_buffer->device, &batch,
                   anv_address_from_range_flags(region->srcRange,
                                                region->srcFlags),
                   anv_address_from_range_flags(region->dstRange,
                                                region->dstFlags),
-                  region->srcRange.size);
+                  region->srcRange.size,
+                  &iter_used_mem_copy);
+      used_mem_copy |= iter_used_mem_copy;
    }
 
-   anv_add_buffer_write_pending_bits(cmd_buffer, "after copy buffer");
-
+   anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, used_mem_copy);
    anv_blorp_batch_finish(&batch);
-
-   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
 }
 
-void
-anv_cmd_buffer_update_addr(
-    struct anv_cmd_buffer*                      cmd_buffer,
-    struct anv_address                          address,
-    VkDeviceSize                                dataSize,
-    const void*                                 pData)
+static void
+cmd_buffer_update_addr(struct anv_cmd_buffer *cmd_buffer,
+                       struct anv_address address,
+                       VkDeviceSize dataSize,
+                       const void *pData,
+                       bool is_tranfer_op)
 {
    struct anv_device *device = cmd_buffer->device;
    struct blorp_batch batch;
@@ -1368,6 +1384,7 @@ anv_cmd_buffer_update_addr(
                              ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT,
                              "before UpdateBuffer");
 
+   bool used_mem_copy = false;
    while (dataSize) {
       const uint32_t copy_size = MIN2(dataSize, max_update_size);
 
@@ -1398,19 +1415,30 @@ anv_cmd_buffer_update_addr(
                              address.protected)),
       };
 
-      if (blorp_copy_must_use_blit(device, address, tmp_addr))
+      if (blorp_copy_must_use_blit(device, address, tmp_addr)) {
          blorp_blit_buffer_copy(&batch, src, dst, copy_size);
-      else
+      } else {
          blorp_mem_copy(&batch, src, dst, copy_size);
+         used_mem_copy |= true;
+      }
 
       dataSize -= copy_size;
       address = anv_address_add(address, copy_size);
       pData = (void *)pData + copy_size;
    }
 
-   anv_add_buffer_write_pending_bits(cmd_buffer, "update buffer");
-
+   if (is_tranfer_op)
+      anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, used_mem_copy);
    anv_blorp_batch_finish(&batch);
+}
+
+void anv_cmd_buffer_update_addr(struct anv_cmd_buffer *cmd_buffer,
+                                struct anv_address address,
+                                VkDeviceSize dataSize,
+                                const void *pData)
+{
+   cmd_buffer_update_addr(cmd_buffer, address, dataSize, pData,
+                          false /* is_tranfer_op */);
 }
 
 void anv_CmdUpdateMemoryKHR(
@@ -1425,18 +1453,18 @@ void anv_CmdUpdateMemoryKHR(
    if (pDstRange->size == 0)
       return;
 
-   anv_cmd_buffer_update_addr(cmd_buffer,
-                              anv_address_from_range_flags(*pDstRange, dstFlags),
-                              pDstRange->size, pData);
-
-   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
+   cmd_buffer_update_addr(cmd_buffer,
+                          anv_address_from_range_flags(*pDstRange, dstFlags),
+                          pDstRange->size, pData,
+                          true /* is_tranfer_op */);
 }
 
-void
-anv_cmd_buffer_fill_area(struct anv_cmd_buffer *cmd_buffer,
-                         struct anv_address address,
-                         VkDeviceSize size,
-                         uint32_t data)
+static void
+cmd_buffer_fill_area(struct anv_cmd_buffer *cmd_buffer,
+                     struct anv_address address,
+                     VkDeviceSize size,
+                     uint32_t data,
+                     bool is_tranfer_op)
 {
    struct blorp_batch batch;
    anv_blorp_batch_init(cmd_buffer, &batch,
@@ -1476,7 +1504,18 @@ anv_cmd_buffer_fill_area(struct anv_cmd_buffer *cmd_buffer,
       surf.addr.offset += isl_surf.size_B;
    } while (size != 0);
 
+   if (is_tranfer_op)
+      anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, false);
    anv_blorp_batch_finish(&batch);
+}
+
+void
+anv_cmd_buffer_fill_area(struct anv_cmd_buffer *cmd_buffer,
+                         struct anv_address address,
+                         VkDeviceSize size,
+                         uint32_t data)
+{
+   cmd_buffer_fill_area(cmd_buffer, address, size, data, false /* is_tranfer_op */);
 }
 
 void
@@ -1487,11 +1526,9 @@ anv_cmd_fill_buffer_addr(VkCommandBuffer commandBuffer,
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
-   anv_cmd_buffer_fill_area(cmd_buffer,
-                            anv_address_from_u64(cmd_buffer->device->info, dstAddr),
-                            fillSize, data);
-
-   anv_add_buffer_write_pending_bits(cmd_buffer, "after fill buffer");
+   cmd_buffer_fill_area(cmd_buffer,
+                        anv_address_from_u64(cmd_buffer->device->info, dstAddr),
+                        fillSize, data, false /* is_tranfer_op */);
 }
 
 void anv_CmdFillMemoryKHR(
@@ -1505,13 +1542,9 @@ void anv_CmdFillMemoryKHR(
    if (pDstRange->size == 0)
       return;
 
-   anv_cmd_buffer_fill_area(cmd_buffer,
-                            anv_address_from_range_flags(*pDstRange, dstFlags),
-                            pDstRange->size, data);
-
-   anv_add_buffer_write_pending_bits(cmd_buffer, "after fill buffer");
-
-   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
+   cmd_buffer_fill_area(cmd_buffer,
+                        anv_address_from_range_flags(*pDstRange, dstFlags),
+                        pDstRange->size, data, true /* is_tranfer_op */);
 }
 
 static void
@@ -1749,10 +1782,9 @@ void anv_CmdClearColorImage(
          }
       }
 
+      anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, false);
       anv_blorp_batch_finish(&batch);
    }
-
-   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
 }
 
 void anv_CmdClearDepthStencilImage(
@@ -1839,9 +1871,8 @@ void anv_CmdClearDepthStencilImage(
       }
    }
 
+   anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, false);
    anv_blorp_batch_finish(&batch);
-
-   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
 }
 
 VkResult
@@ -2389,7 +2420,7 @@ void anv_CmdClearAttachments(
 
    anv_blorp_batch_finish(&batch);
 
-   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;
+   cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_DRAW;
 }
 
 static void
@@ -2407,7 +2438,8 @@ anv_image_msaa_resolve(struct anv_cmd_buffer *cmd_buffer,
                        uint32_t dst_x, uint32_t dst_y,
                        uint32_t width, uint32_t height,
                        uint32_t layer_count,
-                       enum blorp_filter filter)
+                       enum blorp_filter filter,
+                       bool is_tranfer_op)
 {
    struct blorp_batch batch;
    anv_blorp_batch_init(cmd_buffer, &batch, &(struct anv_blorp_batch_params) {});
@@ -2456,6 +2488,8 @@ anv_image_msaa_resolve(struct anv_cmd_buffer *cmd_buffer,
                  filter, false, false);
    }
 
+   if (is_tranfer_op)
+      anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, false);
    anv_blorp_batch_finish(&batch);
 }
 
@@ -2630,7 +2664,8 @@ anv_attachment_msaa_resolve(struct anv_cmd_buffer *cmd_buffer,
                              render_area.offset.x, render_area.offset.y,
                              render_area.extent.width,
                              render_area.extent.height,
-                             gfx->layer_count, filter);
+                             gfx->layer_count, filter,
+                             false /* is_transfer_op */);
    } else {
       uint32_t res_view_mask = gfx->view_mask;
       while (res_view_mask) {
@@ -2648,7 +2683,8 @@ anv_attachment_msaa_resolve(struct anv_cmd_buffer *cmd_buffer,
                                 render_area.offset.x, render_area.offset.y,
                                 render_area.extent.width,
                                 render_area.extent.height,
-                                1, filter);
+                                1, filter,
+                                false /* is_transfer_op */);
       }
    }
 }
@@ -2725,7 +2761,8 @@ resolve_image(struct anv_cmd_buffer *cmd_buffer,
                              region->dstOffset.y,
                              region->extent.width,
                              region->extent.height,
-                             layer_count, filter);
+                             layer_count, filter,
+                             true /* is_transfer_op */);
    }
 }
 
@@ -2994,6 +3031,7 @@ anv_CmdCopyMemoryIndirectKHR(
 
    blorp_copy_memory_indirect(&batch, indirect_buf_addr, copy_count, stride);
 
+   anv_blorp_batch_add_pending_transfer_bits(cmd_buffer, &batch, false);
    anv_blorp_batch_finish(&batch);
 
    cmd_buffer->state.last_cmd_type = ANV_CMD_TYPE_TRANSFER;

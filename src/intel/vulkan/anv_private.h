@@ -4175,19 +4175,6 @@ enum anv_pipe_bits {
    ANV_PIPE_RT_BTI_CHANGE                    = (1 << 26),
 };
 
-/* These bits track the state of buffer writes for queries. They get cleared
- * based on PIPE_CONTROL emissions.
- */
-enum anv_query_bits {
-   ANV_QUERY_WRITES_RT_FLUSH      = (1 << 0),
-
-   ANV_QUERY_WRITES_TILE_FLUSH    = (1 << 1),
-
-   ANV_QUERY_WRITES_CS_STALL      = (1 << 2),
-
-   ANV_QUERY_WRITES_DATA_FLUSH    = (1 << 3),
-};
-
 /* It's not clear why DG2/Xe2+ doesn't have issues with L3/CS coherency. But
  * it's likely related to performance workaround 14015868140.
  *
@@ -4196,27 +4183,6 @@ enum anv_query_bits {
  */
 #define ANV_DEVINFO_HAS_COHERENT_L3_CS(devinfo) \
    (intel_device_info_is_dg2(devinfo) || (devinfo)->ver >= 20)
-
-/* Things we need to flush before accessing query data using the command
- * streamer.
- *
- * Prior to DG2/Xe2+ experiments show that the command streamer is not
- * coherent with the tile cache so we need to flush it to make any data
- * visible to CS.
- *
- * Otherwise we want to flush the RT cache which is where blorp writes, either
- * for clearing the query buffer or for clearing the destination buffer in
- * vkCopyQueryPoolResults().
- */
-#define ANV_QUERY_RENDER_TARGET_WRITES_PENDING_BITS(devinfo) \
-   (((!ANV_DEVINFO_HAS_COHERENT_L3_CS(devinfo) && \
-      (devinfo)->ver >= 12) ? \
-     ANV_QUERY_WRITES_TILE_FLUSH : 0) | \
-    ANV_QUERY_WRITES_RT_FLUSH | \
-    ANV_QUERY_WRITES_CS_STALL)
-#define ANV_QUERY_COMPUTE_WRITES_PENDING_BITS \
-   (ANV_QUERY_WRITES_DATA_FLUSH | \
-    ANV_QUERY_WRITES_CS_STALL)
 
 #define ANV_PIPE_FLUSH_BITS ( \
    ANV_PIPE_DEPTH_CACHE_FLUSH_BIT | \
@@ -4812,12 +4778,6 @@ struct anv_cmd_state {
 
    struct {
       /**
-       * Tracks synchronization bits that will need to be flushed before doing
-       * work in vkCmdCopyQueryResults.
-       */
-      enum anv_pipe_bits                        buffer_write_bits;
-
-      /**
        * Tracks query pool clear synchronization bits that will need to be
        * flushed before doing work in vkCmdQueryBegin*, vkCmdWriteTimestamp*,
        * vkCmdWriteAccelerationStructuresPropertiesKHR, etc...
@@ -4828,12 +4788,37 @@ struct anv_cmd_state {
       enum anv_pipe_bits                        clear_bits;
 
       /**
+       * Tracks the stages associated with the query clear.
+       */
+      VkPipelineStageFlags2                     clear_stages;
+
+      /**
        * Tracks query pool copy synchronization bits that will need to be
-       * flushed before doing work in vkCmdQueryReset. If a copy operation is
-       * in flight, we need for it complete before resetting the query pool.
+       * flushed before executing another vkCmdCopyQueryResults() with a copy
+       * shader, so that L3 data is not stale.
        */
       enum anv_pipe_bits                        copy_bits;
+
+      /**
+       * Tracks the stages associated with the query copies.
+       */
+      VkPipelineStageFlags2                     copy_stages;
    } queries;
+
+   struct {
+      /**
+       * Flushes needed to be emitted if a pipeline barrier is emitted with
+       * srcAccessMask including VK_ACCESS_TRANSFER_WRITE_BIT.
+       */
+      enum anv_pipe_bits                        pipe_bits;
+
+      /**
+       * Stages involved in the transfer operations (either
+       * VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT or
+       * VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT).
+       */
+      VkPipelineStageFlags2                     stages;
+   } transfer;
 
    /**
     * Tracks whether MI commands accessing indirect data need to emit a CS
@@ -5410,7 +5395,7 @@ anv_cmd_buffer_shader_query_sync_bits(const struct anv_cmd_buffer *cmd_buffer)
 
    enum anv_pipe_bits bits = ANV_PIPE_CS_STALL_BIT;
    if (op_uses_compute) {
-      bits |= device->info->ver > 12 ?
+      bits |= device->info->verx10 > 120 ?
          (ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT | ANV_PIPE_HDC_PIPELINE_FLUSH_BIT) :
          ANV_PIPE_DATA_CACHE_FLUSH_BIT;
    } else {

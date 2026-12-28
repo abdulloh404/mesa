@@ -4359,6 +4359,13 @@ end_command_buffer(struct anv_cmd_buffer *cmd_buffer,
                                    ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT,
                                    "end render command buffer L1/L2 flush");
       }
+      if (cmd_buffer->state.queries.copy_bits) {
+         anv_add_pending_pipe_bits(cmd_buffer,
+                                   cmd_buffer->state.queries.copy_stages,
+                                   VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                                   cmd_buffer->state.queries.copy_bits,
+                                   "end command buffer query copy flush");
+      }
    }
 
    /* Flush any in-progress CCS/MCS operations in preparation for chaining. */
@@ -4494,10 +4501,26 @@ genX(CmdExecuteCommands)(
     */
    if (container->state.queries.clear_bits) {
       anv_add_pending_pipe_bits(container,
-                                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                container->state.queries.clear_stages,
                                 VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
                                 container->state.queries.clear_bits,
                                 "query clear flush prior to secondary buffer");
+      container->state.queries.clear_bits = 0;
+      container->state.queries.clear_stages = 0;
+   }
+   if (container->state.transfer.pipe_bits) {
+      anv_add_pending_pipe_bits(container,
+                                container->state.transfer.stages,
+                                VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
+                                container->state.transfer.pipe_bits,
+                                "transfer flush prior to secondary buffer");
+      container->state.transfer.pipe_bits = 0;
+      container->state.transfer.stages = 0;
+      /* Query copies are transfer operations, so when flushing transfer
+       * operations, we can clear the query copies too.
+       */
+      container->state.queries.copy_bits = 0;
+      container->state.queries.copy_stages = 0;
    }
 
    /* Indirect/conditional/xfb loading in secondary might need a CS stall here */
@@ -4683,6 +4706,9 @@ genX(CmdExecuteCommands)(
       container->state.rt.trace_rays_active |=
          secondary->state.rt.trace_rays_active;
 
+      container->state.transfer.stages |= secondary->state.transfer.stages;
+      container->state.transfer.pipe_bits |= secondary->state.transfer.pipe_bits;
+
       /* For each GFX instruction emitted in the secondary, mark it dirty in
        * the container, so it's reemited. Even though Vulkan spec says that
        * after a secondary command buffer is executed the state in the primary
@@ -4708,6 +4734,9 @@ genX(CmdExecuteCommands)(
 
       if (secondary->state.compute.shader)
          container->state.compute.pipeline_dirty = true;
+
+      container->state.queries.copy_bits |= secondary->state.queries.copy_bits;
+      container->state.queries.copy_stages |= secondary->state.queries.copy_stages;
    }
 
    /* The secondary isn't counted in our VF cache tracking so we need to
@@ -4839,33 +4868,9 @@ anv_pipe_flush_bits_for_access_flags(struct anv_cmd_buffer *cmd_buffer,
          pipe_bits |= ANV_PIPE_DEPTH_CACHE_FLUSH_BIT;
          break;
       case VK_ACCESS_2_TRANSFER_WRITE_BIT:
-         /* We're transitioning a buffer that was previously used as a
-          * transfer write destination. Generic write operations include color
-          * & depth operations as well as buffer operations like :
-          *     - vkCmdClearColorImage()
-          *     - vkCmdClearDepthStencilImage()
-          *     - vkCmdBlitImage()
-          *     - vkCmdCopy*(), vkCmdUpdate*(), vkCmdFill*()
-          *
-          * Most of these operations are implemented using Blorp which writes
-          * through the render target cache or the depth cache on the graphics
-          * queue. On the compute queue, the writes are done through the data
-          * port.
-          */
-         if (anv_cmd_buffer_is_compute_queue(cmd_buffer)) {
-            pipe_bits |= ANV_PIPE_HDC_PIPELINE_FLUSH_BIT;
-            pipe_bits |= ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT;
-         } else {
-            /* We can use the data port when trying to stay in compute mode on
-             * the RCS, or in some specific shaders such as indirect
-             * buffer-to-buffer copies or ASTC emulation copies.
-             */
-            pipe_bits |= ANV_PIPE_HDC_PIPELINE_FLUSH_BIT;
-            pipe_bits |= ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT;
-            /* Most operations are done through RT/detph writes */
-            pipe_bits |= ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT;
-            pipe_bits |= ANV_PIPE_DEPTH_CACHE_FLUSH_BIT;
-         }
+         pipe_bits |= cmd_buffer->state.transfer.pipe_bits;
+         cmd_buffer->state.transfer.pipe_bits = 0;
+         cmd_buffer->state.queries.copy_bits = 0;
          break;
       case VK_ACCESS_2_MEMORY_WRITE_BIT:
          /* We're transitioning a buffer for generic write operations. Flush
@@ -5070,22 +5075,6 @@ anv_pipe_invalidate_bits_for_access_flags(struct anv_cmd_buffer *cmd_buffer,
 }
 
 static inline bool
-stage_is_shader(const VkPipelineStageFlags2 stage)
-{
-   return (stage & (VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_TESSELLATION_CONTROL_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_TESSELLATION_EVALUATION_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT |
-                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT |
-                    VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
-                    VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT |
-                    VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT));
-}
-
-static inline bool
 stage_is_transfer(const VkPipelineStageFlags2 stage)
 {
    return (stage & (VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT |
@@ -5100,15 +5089,6 @@ stage_is_video(const VkPipelineStageFlags2 stage)
                     VK_PIPELINE_STAGE_2_VIDEO_ENCODE_BIT_KHR |
 #endif
                     VK_PIPELINE_STAGE_2_VIDEO_DECODE_BIT_KHR));
-}
-
-static inline bool
-mask_is_shader_write(const VkAccessFlags2 access,
-                     const VkAccessFlagBits3KHR access3)
-{
-   return (access & (VK_ACCESS_2_SHADER_WRITE_BIT |
-                     VK_ACCESS_2_MEMORY_WRITE_BIT |
-                     VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT));
 }
 
 static inline bool
@@ -5132,13 +5112,6 @@ mask_is_write(const VkAccessFlags2 access,
                     VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR |
                     VK_ACCESS_2_MICROMAP_WRITE_BIT_EXT |
                     VK_ACCESS_2_OPTICAL_FLOW_WRITE_BIT_NV);
-}
-
-static inline bool
-mask_is_transfer_write(const VkAccessFlags2 access)
-{
-   return access & (VK_ACCESS_2_TRANSFER_WRITE_BIT |
-                    VK_ACCESS_2_MEMORY_WRITE_BIT);
 }
 
 static void
@@ -5407,16 +5380,6 @@ cmd_buffer_barrier_blitter(struct anv_cmd_buffer *cmd_buffer,
 #endif
 }
 
-static inline bool
-cmd_buffer_has_pending_copy_query(struct anv_cmd_buffer *cmd_buffer)
-{
-   /* Query copies are only written with dataport, so we only need to check
-    * that flag.
-    */
-   return (cmd_buffer->state.queries.buffer_write_bits &
-           ANV_QUERY_WRITES_DATA_FLUSH) != 0;
-}
-
 static bool
 img_barrier_has_acquire_unmodified(const VkImageMemoryBarrier2 *img_barrier)
 {
@@ -5463,7 +5426,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
 #if GFX_VER < 20
    bool apply_sparse_flushes = false;
 #endif
-   bool flush_query_copies = false;
 
    for (uint32_t d = 0; d < n_dep_infos; d++) {
       const VkDependencyInfo *dep_info = &dep_infos[d];
@@ -5494,22 +5456,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
 
          src_stages |= mem_barrier->srcStageMask;
          dst_stages |= mem_barrier->dstStageMask;
-
-         /* Shader writes to buffers that could then be written by a transfer
-          * command (including queries).
-          */
-         if (stage_is_shader(mem_barrier->srcStageMask) &&
-             mask_is_shader_write(expanded_src_access,
-                                  barrier3 ? barrier3->srcAccessMask3 : 0) &&
-             stage_is_transfer(mem_barrier->dstStageMask)) {
-            cmd_buffer->state.queries.buffer_write_bits |=
-               ANV_QUERY_COMPUTE_WRITES_PENDING_BITS;
-         }
-
-         if (stage_is_transfer(mem_barrier->srcStageMask) &&
-             mask_is_transfer_write(expanded_src_access) &&
-             cmd_buffer_has_pending_copy_query(cmd_buffer))
-            flush_query_copies = true;
 
 #if GFX_VER < 20
          /* There's no way of knowing if this memory barrier is related to
@@ -5549,22 +5495,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
 
          src_stages |= buf_barrier->srcStageMask;
          dst_stages |= buf_barrier->dstStageMask;
-
-         /* Shader writes to buffers that could then be written by a transfer
-          * command (including queries).
-          */
-         if (stage_is_shader(buf_barrier->srcStageMask) &&
-             mask_is_shader_write(expanded_src_access,
-                                  barrier3 ? barrier3->srcAccessMask3 : 0) &&
-             stage_is_transfer(buf_barrier->dstStageMask)) {
-            cmd_buffer->state.queries.buffer_write_bits |=
-               ANV_QUERY_COMPUTE_WRITES_PENDING_BITS;
-         }
-
-         if (stage_is_transfer(buf_barrier->srcStageMask) &&
-             mask_is_transfer_write(expanded_src_access) &&
-             cmd_buffer_has_pending_copy_query(cmd_buffer))
-            flush_query_copies = true;
 
 #if GFX_VER < 20
          ANV_FROM_HANDLE(anv_buffer, buffer, buf_barrier->buffer);
@@ -5762,22 +5692,6 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
          src_stages |= mem_barrier->srcStageMask;
          dst_stages |= mem_barrier->dstStageMask;
 
-         /* Shader writes to buffers that could then be written by a transfer
-          * command (including queries).
-          */
-         if (stage_is_shader(mem_barrier->srcStageMask) &&
-             mask_is_shader_write(expanded_src_access,
-                                  barrier3 ? barrier3->srcAccessMask3 : 0) &&
-             stage_is_transfer(mem_barrier->dstStageMask)) {
-            cmd_buffer->state.queries.buffer_write_bits |=
-               ANV_QUERY_COMPUTE_WRITES_PENDING_BITS;
-         }
-
-         if (stage_is_transfer(mem_barrier->srcStageMask) &&
-             mask_is_transfer_write(expanded_src_access) &&
-             cmd_buffer_has_pending_copy_query(cmd_buffer))
-            flush_query_copies = true;
-
 #if GFX_VER < 20
          /* There's no way of knowing if this memory barrier is related to
           * sparse buffers! This is pretty horrible.
@@ -5809,12 +5723,11 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
       anv_pipe_flush_bits_for_access_flags(cmd_buffer, expanded_src_flags, src_flags3) |
       anv_pipe_invalidate_bits_for_access_flags(cmd_buffer, expanded_dst_flags, dst_flags3);
 
-   /* Copies from query pools are executed with a shader writing through the
-    * dataport.
-       */
-   if (flush_query_copies) {
-      bits |= (GFX_VER >= 12 ?
-               ANV_PIPE_HDC_PIPELINE_FLUSH_BIT : ANV_PIPE_DATA_CACHE_FLUSH_BIT);
+   if (src_stages & VK_PIPELINE_STAGE_2_TRANSFER_BIT) {
+      src_stages &= ~VK_PIPELINE_STAGE_2_TRANSFER_BIT;
+      src_stages |= cmd_buffer->state.transfer.stages;
+      cmd_buffer->state.transfer.stages = 0;
+      cmd_buffer->state.queries.copy_stages = 0;
    }
 
 #if GFX_VER < 20
@@ -5835,22 +5748,9 @@ cmd_buffer_accumulate_barrier_bits(struct anv_cmd_buffer *cmd_buffer,
       bits |= ANV_PIPE_BARRIER_FLUSH_BITS;
 #endif
 
-   /* Copies from query pools are executed with a shader writing through the
-    * dataport.
-    */
-   if (flush_query_copies) {
-      src_stages |= VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-      dst_stages |= VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
-      bits |= (GFX_VER >= 12 ?
-               ANV_PIPE_HDC_PIPELINE_FLUSH_BIT : ANV_PIPE_DATA_CACHE_FLUSH_BIT);
-   }
-
    if (expanded_dst_flags & VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT) {
       genX(cmd_buffer_flush_generated_draws)(cmd_buffer);
-#if GFX_VER >= 20
       cmd_buffer->state.mi_indirect_data_needs_cs_stall = true;
-#endif
    }
    if (dst_flags & VK_ACCESS_2_CONDITIONAL_RENDERING_READ_BIT_EXT)
       cmd_buffer->state.conditional_rendering_needs_cs_stall = true;
