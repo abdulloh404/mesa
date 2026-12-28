@@ -29,6 +29,12 @@
 #include "vk_alloc.h"
 #include "vk_common_entrypoints.h"
 #include "vk_dispatch_trampolines.h"
+#ifdef HAVE_VULKAN_DX
+#include "vk_dxcore.h"
+#ifdef _WIN32
+#include "vk_dxgi.h"
+#endif
+#endif
 #include "vk_log.h"
 #include "vk_util.h"
 #include "vk_debug_utils.h"
@@ -441,6 +447,51 @@ enumerate_drm_physical_devices_locked(struct vk_instance *instance)
    return result;
 }
 
+#ifdef HAVE_VULKAN_DX
+static VkResult
+try_add_dx_physical_device(const struct vk_dx_adapter_info *info,
+                           IUnknown *adapter, void *user_data)
+{
+   struct vk_instance *instance = user_data;
+   struct vk_physical_device *pdevice;
+   VkResult result;
+
+   result = instance->physical_devices.try_create_for_dx(instance, info,
+                                                        adapter, &pdevice);
+
+   /* The adapter iterators skip adapters rejected with
+    * VK_ERROR_INCOMPATIBLE_DRIVER and stop at any other error, like the DRM
+    * enumeration does.
+    */
+   if (result != VK_SUCCESS)
+      return result;
+
+   list_addtail(&pdevice->link, &instance->physical_devices.list);
+   return VK_SUCCESS;
+}
+
+static VkResult
+enumerate_dx_physical_devices_locked(struct vk_instance *instance)
+{
+   VkResult result = vk_dxcore_adapter_foreach(try_add_dx_physical_device, instance);
+#ifdef _WIN32
+   /* DXCore is unavailable on older Windows 10 releases: fall back to DXGI. */
+   if (result == VK_ERROR_INCOMPATIBLE_DRIVER)
+      result = vk_dxgi_adapter_foreach(try_add_dx_physical_device, instance);
+#endif
+   /* Being unable to enumerate DX adapters means zero devices, not failure. */
+   if (result == VK_ERROR_INCOMPATIBLE_DRIVER)
+      result = VK_SUCCESS;
+   return result;
+}
+#else
+static VkResult
+enumerate_dx_physical_devices_locked(struct vk_instance *instance)
+{
+   return VK_SUCCESS;
+}
+#endif
+
 static VkResult
 enumerate_physical_devices_locked(struct vk_instance *instance)
 {
@@ -454,6 +505,14 @@ enumerate_physical_devices_locked(struct vk_instance *instance)
 
    if (instance->physical_devices.try_create_for_drm) {
       result = enumerate_drm_physical_devices_locked(instance);
+      if (result != VK_SUCCESS) {
+         destroy_physical_devices(instance);
+         return result;
+      }
+   }
+
+   if (instance->physical_devices.try_create_for_dx) {
+      result = enumerate_dx_physical_devices_locked(instance);
       if (result != VK_SUCCESS) {
          destroy_physical_devices(instance);
          return result;

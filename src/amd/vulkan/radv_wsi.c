@@ -18,6 +18,9 @@
 
 #include "tools/radv_debug.h"
 #include "wsi_common.h"
+#ifdef _WIN32
+#include "winsys/wddm2/radv_wddm2_winsys_public.h"
+#endif
 
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
 radv_wsi_proc_addr(VkPhysicalDevice physicalDevice, const char *pName)
@@ -27,6 +30,7 @@ radv_wsi_proc_addr(VkPhysicalDevice physicalDevice, const char *pName)
    return vk_instance_get_proc_addr_unchecked(&instance->vk, pName);
 }
 
+#ifndef _WIN32
 static void
 radv_wsi_set_memory_ownership(VkDevice _device, VkDeviceMemory _mem, VkBool32 ownership)
 {
@@ -91,27 +95,42 @@ radv_wsi_get_prime_blit_queue(VkDevice _device)
    simple_mtx_unlock(&device->blit_queue_mtx);
    return NULL;
 }
+#endif
 
 VkResult
 radv_init_wsi(struct radv_physical_device *pdev)
 {
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
 
+   /* On WDDM2, present with CPU copies blitted by GDI, unless RADV_PERFTEST=dxgi is set: then render to shared
+    * D3D12 resources and copy them into DXGI swapchain buffers on a D3D12 queue.
+    */
+   const bool sw_present =
+      pdev->drm_device_type == RADV_DRM_DEVICE_WDDM2 && !(instance->perftest_flags & RADV_PERFTEST_DXGI);
+
    VkResult result =
       wsi_device_init(&pdev->wsi_device, radv_physical_device_to_handle(pdev), radv_wsi_proc_addr, &instance->vk.alloc,
-                      pdev->wsi_master_fd, &pdev->drirc.options, &(struct wsi_device_options){.sw_device = false});
+                      pdev->wsi_master_fd, &pdev->drirc.options, &(struct wsi_device_options){.sw_device = sw_present});
    if (result != VK_SUCCESS)
       return result;
 
+#ifndef _WIN32
+   /* DRM only: modifiers, buffer ownership and the PRIME blit queue. */
    pdev->wsi_device.supports_modifiers = true;
    pdev->wsi_device.set_memory_ownership = radv_wsi_set_memory_ownership;
    pdev->wsi_device.get_blit_queue = radv_wsi_get_prime_blit_queue;
+#endif
 
    for (uint32_t i = 0; i < ARRAY_SIZE(pdev->wsi_device.supports_protected); i++) {
       pdev->wsi_device.supports_protected[i] = radv_tmz_enabled(pdev);
    }
 
    wsi_device_setup_syncobj_fd(&pdev->wsi_device, pdev->wsi_syncobj_fd);
+
+#ifdef _WIN32
+   if (pdev->drm_device_type == RADV_DRM_DEVICE_WDDM2)
+      radv_wddm2_wsi_init(&pdev->wsi_device);
+#endif
 
    pdev->vk.wsi_device = &pdev->wsi_device;
 

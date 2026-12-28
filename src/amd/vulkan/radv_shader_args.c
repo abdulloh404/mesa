@@ -496,9 +496,11 @@ declare_unmerged_vs_tcs_args(struct radv_shader_args_state *state, const enum am
 }
 
 static void
-declare_unmerged_vs_tes_gs_args(struct radv_shader_args_state *state, const enum amd_gfx_level gfx_level,
+declare_unmerged_vs_tes_gs_args(const struct radv_compiler_info *compiler_info, struct radv_shader_args_state *state,
                                 const struct radv_shader_info *info, const struct user_sgpr_info *user_sgpr_info)
 {
+   const enum amd_gfx_level gfx_level = compiler_info->ac->gfx_level;
+
    /* SGPRs */
    RADV_ADD_UD_ARG(state, 2, AC_ARG_VALUE, prolog_inputs, AC_UD_VS_PROLOG_INPUTS);
    RADV_ADD_UD_ARG(state, 1, AC_ARG_CONST_ADDR, ac.vertex_buffers, AC_UD_VS_VERTEX_BUFFERS);
@@ -513,7 +515,7 @@ declare_unmerged_vs_tes_gs_args(struct radv_shader_args_state *state, const enum
 
    if (info->is_ngg) {
       RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ngg_state, AC_UD_NGG_STATE);
-      if (gfx_level >= GFX11)
+      if (compiler_info->key.ngg_query_buf)
          RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ngg_query_buf_va, AC_UD_NGG_QUERY_BUF_VA);
    }
    RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, vgt_esgs_ring_itemsize, AC_UD_VGT_ESGS_RING_ITEMSIZE);
@@ -834,7 +836,7 @@ declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_
          RADV_ADD_NULL_ARG(state, AC_ARG_SGPR, 1, AC_ARG_VALUE);
 
          if (info->merged_shader_compiled_separately) {
-            declare_unmerged_vs_tes_gs_args(state, gfx_level, info, user_sgpr_info);
+            declare_unmerged_vs_tes_gs_args(compiler_info, state, info, user_sgpr_info);
          } else {
             if (previous_stage == MESA_SHADER_VERTEX) {
                declare_vs_specific_input_sgprs(state, info);
@@ -863,7 +865,7 @@ declare_shader_args(const struct radv_compiler_info *compiler_info, struct radv_
 
                declare_ngg_sgprs(state, info, ngg_needs_state_sgpr);
 
-               if (gfx_level >= GFX11 && has_shader_query)
+               if (compiler_info->key.ngg_query_buf && has_shader_query)
                   RADV_ADD_UD_ARG(state, 1, AC_ARG_VALUE, ngg_query_buf_va, AC_UD_NGG_QUERY_BUF_VA);
             }
 

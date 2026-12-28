@@ -26,6 +26,11 @@ struct radv_device_memory {
    uint32_t heap_index;
    uint64_t alloc_size;
    void *map;
+#ifdef _WIN32
+   /* NT handle of exportable memory, which vkGetMemoryWin32HandleKHR duplicates. */
+   void *win32_handle;
+   bool win32_handle_inherit;
+#endif
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(radv_device_memory, vk.base, VkDeviceMemory, VK_OBJECT_TYPE_DEVICE_MEMORY)

@@ -26,7 +26,7 @@ struct radv_query_pool {
    char *ptr;
    bool uses_emulated_queries;
    bool uses_ace;              /* For task shader invocations on GFX10.3+ */
-   bool uses_shader_query_buf; /* For generated/written primitives on GFX12+ */
+   bool uses_shader_query_buf; /* Shaders count in shader_query_buf_va (GFX11+, or emulated queries without GDS) */
 
    struct {
       uint32_t status_offset;

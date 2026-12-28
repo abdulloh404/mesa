@@ -35,6 +35,8 @@
 #include "radv_wsi.h"
 
 #ifdef _WIN32
+#include "winsys/wddm2/radv_wddm2_winsys_public.h"
+#include "vk_wddm2_monitored_fence.h"
 typedef void *drmDevicePtr;
 #else
 #include "drm-uapi/amdgpu_drm.h"
@@ -45,12 +47,6 @@ typedef void *drmDevicePtr;
 
 #if AMD_LLVM_AVAILABLE
 #include <llvm-c/Target.h>
-#endif
-
-#ifdef _WIN32
-#define RADV_SUPPORT_CALIBRATED_TIMESTAMPS 0
-#else
-#define RADV_SUPPORT_CALIBRATED_TIMESTAMPS 1
 #endif
 
 static bool
@@ -73,6 +69,14 @@ radv_taskmesh_enabled(const struct radv_physical_device *pdev)
 
    return pdev->use_ngg && !pdev->use_llvm && pdev->info.gfx_level >= GFX10_3 && radv_compute_queue_enabled(pdev) &&
           !pdev->info.has_taskmesh_indirect0_bug;
+}
+
+/* VK_EXT_map_memory_placed */
+static bool
+radv_placed_memory_map_supported(const struct radv_physical_device *pdev)
+{
+   /* WDDM2 can't place CPU mappings: D3DKMTLock2 chooses the address. */
+   return pdev->drm_device_type != RADV_DRM_DEVICE_WDDM2;
 }
 
 bool
@@ -179,7 +183,7 @@ radv_vrs_attachment_enabled(const struct radv_physical_device *pdev)
 static bool
 radv_calibrated_timestamps_enabled(const struct radv_physical_device *pdev)
 {
-   return RADV_SUPPORT_CALIBRATED_TIMESTAMPS && !(pdev->info.family == CHIP_RAVEN || pdev->info.family == CHIP_RAVEN2);
+   return !(pdev->info.family == CHIP_RAVEN || pdev->info.family == CHIP_RAVEN2);
 }
 
 static bool
@@ -728,11 +732,17 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .KHR_dynamic_rendering_local_read = true,
       .KHR_extended_flags = true,
       .KHR_external_fence = true,
-      .KHR_external_fence_fd = true,
       .KHR_external_memory = true,
-      .KHR_external_memory_fd = true,
       .KHR_external_semaphore = true,
+#ifdef _WIN32
+      .KHR_external_fence_win32 = true,
+      .KHR_external_memory_win32 = true,
+      .KHR_external_semaphore_win32 = true,
+#else
+      .KHR_external_fence_fd = true,
+      .KHR_external_memory_fd = true,
       .KHR_external_semaphore_fd = true,
+#endif
       .KHR_format_feature_flags2 = true,
       .KHR_fragment_shader_barycentric = pdev->info.gfx_level >= GFX10_3,
       .KHR_fragment_shading_rate = pdev->info.gfx_level >= GFX10_3,
@@ -879,9 +889,13 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .EXT_extended_dynamic_state2 = true,
       .EXT_extended_dynamic_state3 = true,
       .EXT_external_memory_acquire_unmodified = true,
+#ifndef _WIN32
       .EXT_external_memory_dma_buf = true,
+#endif
       .EXT_external_memory_host = pdev->info.has_userptr,
+#ifndef _WIN32
       .EXT_external_semaphore_drm_syncobj = true,
+#endif
       .EXT_fragment_shader_interlock = radv_has_pops(pdev),
       .EXT_global_priority = true,
       .EXT_global_priority_query = true,
@@ -904,7 +918,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .EXT_legacy_vertex_attributes = !pdev->use_llvm,
       .EXT_line_rasterization = true,
       .EXT_load_store_op_none = true,
-      .EXT_map_memory_placed = true,
+      .EXT_map_memory_placed = radv_placed_memory_map_supported(pdev),
       .EXT_memory_budget = true,
       .EXT_memory_priority = true,
       .EXT_mesh_shader = radv_taskmesh_enabled(pdev),
@@ -913,7 +927,11 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .EXT_mutable_descriptor_type = true, /* Trivial promotion from VALVE. */
       .EXT_nested_command_buffer = true,
       .EXT_non_seamless_cube_map = true,
+#ifdef _WIN32
+      .EXT_pci_bus_info = pdev->info.pci.valid,
+#else
       .EXT_pci_bus_info = true,
+#endif
 #ifndef _WIN32
       .EXT_physical_device_drm = true,
 #endif
@@ -1246,7 +1264,7 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
 
       /* VK_EXT_shader_atomic_float */
       .shaderBufferFloat32Atomics = true,
-      .shaderBufferFloat32AtomicAdd = pdev->info.gfx_level >= GFX11,
+      .shaderBufferFloat32AtomicAdd = true, /* cmpxchg loop before GFX11 */
       .shaderBufferFloat64Atomics = true,
       .shaderBufferFloat64AtomicAdd = false,
       .shaderSharedFloat32Atomics = true,
@@ -1306,9 +1324,9 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
       .shaderSubgroupUniformControlFlow = true,
 
       /* VK_EXT_map_memory_placed */
-      .memoryMapPlaced = true,
+      .memoryMapPlaced = radv_placed_memory_map_supported(pdev),
       .memoryMapRangePlaced = false,
-      .memoryUnmapReserve = !pdev->info.is_virtio,
+      .memoryUnmapReserve = !pdev->info.is_virtio && radv_placed_memory_map_supported(pdev),
 
       /* VK_EXT_multi_draw */
       .multiDraw = true,
@@ -1725,8 +1743,10 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
       /* VK_EXT_shader_early_and_late_fragment_tests */
       .shaderEarlyAndLateFragmentTests = true,
 
+#ifndef _WIN32
       /* VK_EXT_external_semaphore_drm_syncobj */
       .externalSemaphoreDrmSyncobj = true,
+#endif
 
       /* VK_EXT_image_tiling_control */
       .imageTilingControl = true,
@@ -1830,6 +1850,9 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
 
    const bool has_fp16 = radv_shader_fp16_enabled(pdev);
    const bool enable_sparse = radv_sparse_enabled(pdev);
+   const uint64_t max_memory_allocation_size = pdev->drm_device_type == RADV_DRM_DEVICE_WDDM2
+                                                  ? RADV_WDDM2_MAX_MEMORY_ALLOCATION_SIZE
+                                                  : RADV_MAX_MEMORY_ALLOCATION_SIZE;
 
    VkShaderStageFlags taskmesh_stages =
       radv_taskmesh_enabled(pdev) ? VK_SHADER_STAGE_MESH_BIT_EXT | VK_SHADER_STAGE_TASK_BIT_EXT : 0;
@@ -1977,8 +2000,15 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
 
       /* Vulkan 1.1 */
       .driverID = VK_DRIVER_ID_MESA_RADV,
-      .deviceLUIDValid = false, /* The LUID is for Windows. */
+      .deviceLUIDValid = pdev->info.valid_luid,
+#ifdef _WIN32
+      /* With a valid LUID, the node mask must have exactly one bit set: the node within a linked
+       * adapter, so 1 for regular adapters.
+       */
+      .deviceNodeMask = pdev->info.valid_luid ? BITFIELD_BIT(pdev->dx_adapter.physical_adapter_index) : 0,
+#else
       .deviceNodeMask = 0,
+#endif
       .subgroupSize = RADV_SUBGROUP_SIZE,
       .subgroupSupportedStages =
          VK_SHADER_STAGE_ALL_GRAPHICS | VK_SHADER_STAGE_COMPUTE_BIT | taskmesh_stages | rt_stages,
@@ -1993,7 +2023,7 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
       .maxMultiviewInstanceIndex = INT_MAX,
       .protectedNoFault = false,
       .maxPerSetDescriptors = RADV_MAX_PER_SET_DESCRIPTORS,
-      .maxMemoryAllocationSize = RADV_MAX_MEMORY_ALLOCATION_SIZE,
+      .maxMemoryAllocationSize = max_memory_allocation_size,
 
       /* Vulkan 1.2 */
       /* On AMD hardware, denormals and rounding modes for fp16/fp64 are
@@ -2109,7 +2139,7 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
       .storageTexelBufferOffsetSingleTexelAlignment = true,
       .uniformTexelBufferOffsetAlignmentBytes = 4,
       .uniformTexelBufferOffsetSingleTexelAlignment = true,
-      .maxBufferSize = RADV_MAX_MEMORY_ALLOCATION_SIZE,
+      .maxBufferSize = max_memory_allocation_size,
 
       /* Vulkan 1.4 */
       .lineSubPixelPrecisionBits = 4,
@@ -2180,8 +2210,13 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
           */
          pdev->info.family != CHIP_NAVI21 && pdev->info.family != CHIP_NAVI22 && pdev->info.family != CHIP_VANGOGH,
 
-#ifndef _WIN32
       /* VK_EXT_pci_bus_info */
+#ifdef _WIN32
+      .pciDomain = pdev->info.pci.domain,
+      .pciBus = pdev->info.pci.bus,
+      .pciDevice = pdev->info.pci.dev,
+      .pciFunction = pdev->info.pci.func,
+#else
       .pciDomain = pdev->bus_info.domain,
       .pciBus = pdev->bus_info.bus,
       .pciDevice = pdev->bus_info.dev,
@@ -2466,7 +2501,11 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
 
    memcpy(p->deviceUUID, pdev->device_uuid, VK_UUID_SIZE);
    memcpy(p->driverUUID, pdev->driver_uuid, VK_UUID_SIZE);
-   memset(p->deviceLUID, 0, VK_LUID_SIZE);
+
+   if (p->deviceLUIDValid)
+      memcpy(p->deviceLUID, pdev->info.luid, VK_LUID_SIZE);
+   else
+      memset(p->deviceLUID, 0, VK_LUID_SIZE);
 
    snprintf(p->driverName, VK_MAX_DRIVER_NAME_SIZE, "radv");
    snprintf(p->driverInfo, VK_MAX_DRIVER_INFO_SIZE, "Mesa " PACKAGE_VERSION MESA_GIT_SHA1 "%s",
@@ -2640,18 +2679,65 @@ radv_init_dri_options(struct radv_physical_device *pdev)
    }
 }
 
+#ifdef _WIN32
+static VkResult
+radv_physical_device_init_wddm2(struct radv_physical_device *pdev, const struct vk_dx_adapter_info *dx_adapter)
+{
+   const struct radv_instance *instance = radv_physical_device_instance(pdev);
+
+   pdev->dx_adapter = *dx_adapter;
+
+   VkResult result = radv_wddm2_winsys_query_info(dx_adapter, !RADV_DEBUG(instance, NO_CACHE_COMPAT),
+                                                  RADV_DEBUG(instance, STARTUP), &pdev->info);
+   /* Like unsupported DRM devices, adapters RADV can't drive are skipped silently. */
+   if (result == VK_ERROR_INCOMPATIBLE_DRIVER)
+      return result;
+   if (result != VK_SUCCESS)
+      return vk_errorf(instance, result, "failed to query GPU info");
+
+   /* Like AMD's driver, accept every priority. Without hardware scheduling, high and realtime
+    * priority compute queues run on the KMD's high priority compute node if it has one; every other
+    * queue behaves like a medium priority one (see radv_wddm2_queue_init()).
+    */
+   for (uint32_t p = RADEON_CTX_PRIORITY_LOW; p <= RADEON_CTX_PRIORITY_REALTIME; p++)
+      pdev->global_priority_mask |= radeon_to_vk_priority(p);
+
+   radv_init_dri_options(pdev);
+
+   /* Fences use binary monitored fences, which can be shared. Binary semaphores are emulated on top
+    * of the timeline type instead, because their GPU waits must unsignal them, which a GPU wait on a
+    * monitored fence can't do. The runtime identifies monitored fences by their type pointer, so the
+    * types are referenced instead of copied.
+    */
+   pdev->wddm2_binary_sync_type = vk_sync_binary_get_type(&vk_wddm2_monitored_fence_type);
+   pdev->sync_types[0] = &vk_wddm2_monitored_fence_type;
+   pdev->sync_types[1] = &vk_wddm2_monitored_fence_binary_type;
+   pdev->sync_types[2] = &pdev->wddm2_binary_sync_type.sync;
+   pdev->sync_types[3] = NULL;
+   pdev->vk.supported_sync_types = pdev->sync_types;
+
+   return VK_SUCCESS;
+}
+#endif
+
 static VkResult
 radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm_device,
-                                struct radv_physical_device **pdev_out)
+                                const struct vk_dx_adapter_info *dx_adapter, struct radv_physical_device **pdev_out)
 {
-#ifdef _WIN32
-   assert(drm_device == NULL);
-   return VK_ERROR_INCOMPATIBLE_DRIVER;
-#else
    VkResult result;
    int fd = -1;
-   const char *path = drm_device->nodes[DRM_NODE_RENDER];
    enum radv_drm_device_type drm_device_type;
+
+#ifdef _WIN32
+   /* On Windows, RADV only drives adapters through WDDM2 and AMD's kernel-mode driver. */
+   assert(drm_device == NULL && dx_adapter != NULL);
+   drm_device_type = RADV_DRM_DEVICE_WDDM2;
+
+   if (RADV_DEBUG(instance, STARTUP))
+      fprintf(stderr, "radv: info: Found adapter '%s'.\n", dx_adapter->description);
+#else
+   assert(dx_adapter == NULL);
+   const char *path = drm_device->nodes[DRM_NODE_RENDER];
    drmVersionPtr version;
 
    fd = open(path, O_RDWR | O_CLOEXEC);
@@ -2693,6 +2779,7 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
 
    if (RADV_DEBUG(instance, STARTUP))
       fprintf(stderr, "radv: info: Found device '%s'.\n", path);
+#endif
 
    struct radv_physical_device *pdev =
       vk_zalloc2(&instance->vk.alloc, NULL, sizeof(*pdev), 8, VK_SYSTEM_ALLOCATION_SCOPE_INSTANCE);
@@ -2717,6 +2804,11 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
 
    pdev->drm_device_type = drm_device_type;
 
+#ifdef _WIN32
+   result = radv_physical_device_init_wddm2(pdev, dx_adapter);
+   if (result != VK_SUCCESS)
+      goto fail;
+#else
    const bool is_virtio =
       pdev->drm_device_type == RADV_DRM_DEVICE_AMDGPU_VPIPE || pdev->drm_device_type == RADV_DRM_DEVICE_VIRTIO;
 
@@ -2772,6 +2864,7 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
       if (fd != -1)
          pdev->wsi_syncobj_fd = os_dupfd_cloexec(fd);
    }
+#endif
 
    /* Allow all devices on a virtual winsys, otherwise do a basic support check. */
    if (!radv_is_gpu_supported(&pdev->info)) {
@@ -2873,9 +2966,24 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
                             instance->perftest_flags & RADV_PERFTEST_NGGC) &&
                            !(RADV_DEBUG(instance, NO_NGGC));
 
-   pdev->emulate_ngg_gs_query_pipeline_stat = pdev->use_ngg && pdev->info.gfx_level < GFX11;
+   /* GFX10-10.3 count emulated queries in GDS, which only the amdgpu kernel driver allocates: AMD's
+    * Windows KMD gives contexts none, so count them in memory there, like GFX11+.
+    */
+   pdev->use_gds_shader_queries = pdev->info.gfx_level < GFX11 && pdev->drm_device_type != RADV_DRM_DEVICE_WDDM2;
 
-   pdev->emulate_mesh_shader_queries = pdev->info.gfx_level == GFX10_3;
+   /* When counted in memory, the primitives emitted by NGG geometry shaders go to a buffer of the
+    * command buffer, which secondary command buffers inheriting a pipeline statistics query can't
+    * reach. So without GDS, geometry shaders use the legacy path, which the hardware counts, as AMD's
+    * Windows driver does.
+    */
+   pdev->use_ngg_gs = pdev->use_ngg && (pdev->info.gfx_level >= GFX11 || pdev->use_gds_shader_queries);
+
+   pdev->emulate_ngg_gs_query_pipeline_stat = pdev->use_ngg_gs && pdev->info.gfx_level < GFX11;
+
+   /* The emulated mesh shader queries include the task shader invocations, which are counted in GDS
+    * on the compute ring. Without GDS, don't emulate them (meshShaderQueries isn't exposed anyway).
+    */
+   pdev->emulate_mesh_shader_queries = pdev->info.gfx_level == GFX10_3 && pdev->use_gds_shader_queries;
 
    /* PKT3_LOAD_SH_REG_INDEX is supported on GFX8+, but it hangs with compute queues until GFX10.3. */
    pdev->load_grid_size_from_user_sgpr = pdev->info.gfx_level >= GFX10_3;
@@ -2916,6 +3024,7 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
    radv_physical_device_get_supported_extensions(pdev, &pdev->vk.supported_extensions);
    radv_physical_device_get_features(pdev, &pdev->vk.supported_features);
 
+#ifndef _WIN32
    struct stat primary_stat = {0}, render_stat = {0};
 
    pdev->available_nodes = drm_device->available_nodes;
@@ -2936,6 +3045,7 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
       goto fail;
    }
    pdev->render_devid = render_stat.st_rdev;
+#endif
 
    if (radv_device_get_cache_uuid(pdev, pdev->cache_uuid)) {
       result = vk_errorf(instance, VK_ERROR_INITIALIZATION_FAILED, "cannot generate UUID");
@@ -2991,19 +3101,22 @@ radv_physical_device_try_create(struct radv_instance *instance, drmDevicePtr drm
 
    *pdev_out = pdev;
 
+#ifndef _WIN32
    if (fd != -1)
       close(fd);
    fd = -1;
+#endif
 
    return VK_SUCCESS;
 
 fail:
    radv_physical_device_destroy(&pdev->vk);
 fail_fd:
+#ifndef _WIN32
    if (fd != -1)
       close(fd);
-   return result;
 #endif
+   return result;
 }
 
 VkResult
@@ -3025,12 +3138,28 @@ create_drm_physical_device(struct vk_instance *vk_instance, struct _drmDevice *d
    if (!supported_device)
       return VK_ERROR_INCOMPATIBLE_DRIVER;
 
-   return radv_physical_device_try_create((struct radv_instance *)vk_instance, device,
+   return radv_physical_device_try_create((struct radv_instance *)vk_instance, device, NULL,
                                           (struct radv_physical_device **)out);
 #else
    return VK_SUCCESS;
 #endif
 }
+
+#ifdef _WIN32
+/* vk_instance::physical_devices.try_create_for_dx callback. The IDXCoreAdapter/IDXGIAdapter1 object
+ * is unused: the WDDM2 winsys opens the adapter through D3DKMT by its LUID (from info).
+ */
+VkResult
+create_dx_physical_device(struct vk_instance *vk_instance, const struct vk_dx_adapter_info *info,
+                          UNUSED void *dx_adapter_object, struct vk_physical_device **out)
+{
+   if (info->vendor_id != ATI_VENDOR_ID)
+      return VK_ERROR_INCOMPATIBLE_DRIVER;
+
+   return radv_physical_device_try_create((struct radv_instance *)vk_instance, NULL, info,
+                                          (struct radv_physical_device **)out);
+}
+#endif
 
 static void
 radv_get_physical_device_queue_family_properties(struct radv_physical_device *pdev, uint32_t *pCount,
@@ -3250,10 +3379,40 @@ struct radeon_winsys_heap_info {
    uint64_t gtt_usage;
 };
 
+static uint64_t
+radv_heap_size(const struct radv_physical_device *pdev, unsigned heap)
+{
+   /* radv_physical_device_init_mem_types() creates the heaps in the order of their bits. */
+   return pdev->heaps & heap ? pdev->memory_properties.memoryHeaps[util_bitcount(pdev->heaps & (heap - 1))].size : 0;
+}
+
 static void
 radv_query_heap_info(struct radv_physical_device *pdev, struct radeon_winsys_heap_info *heap_info)
 {
+   struct radv_wddm2_heap_info info;
+
    memset(heap_info, 0, sizeof(*heap_info));
+
+   if (pdev->drm_device_type != RADV_DRM_DEVICE_WDDM2 ||
+       radv_wddm2_winsys_query_heap_info(&pdev->dx_adapter, &info) != VK_SUCCESS)
+      return;
+
+   heap_info->allocated_vram = info.allocated_vram;
+   heap_info->allocated_vram_vis = info.allocated_vram_vis;
+   heap_info->allocated_gtt = info.allocated_gtt;
+
+   /* The budget computation expects the usage of all processes. Windows reports this process's usage
+    * and budget instead, so report everything but the remaining budget of this process as used.
+    */
+   const uint64_t local_free = info.local_budget - MIN2(info.local_budget, info.local_usage);
+   const uint64_t non_local_free = info.non_local_budget - MIN2(info.non_local_budget, info.non_local_usage);
+   const uint64_t vram_size = radv_heap_size(pdev, RADV_HEAP_VRAM);
+   const uint64_t vram_vis_size = radv_heap_size(pdev, RADV_HEAP_VRAM_VIS);
+   const uint64_t gtt_size = radv_heap_size(pdev, RADV_HEAP_GTT);
+
+   heap_info->vram_usage = vram_size - MIN2(vram_size, local_free);
+   heap_info->vram_vis_usage = vram_vis_size - MIN2(vram_vis_size, local_free);
+   heap_info->gtt_usage = gtt_size - MIN2(gtt_size, non_local_free);
 }
 #else
 static void

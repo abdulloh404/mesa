@@ -36,7 +36,7 @@ radv_get_queue_global_priority(const VkDeviceQueueGlobalPriorityCreateInfo *pObj
 }
 
 static VkResult
-radv_sparse_buffer_bind_memory(struct radv_device *device, const VkSparseBufferMemoryBindInfo *bind)
+radv_sparse_buffer_bind_memory(struct radv_queue *queue, const VkSparseBufferMemoryBindInfo *bind)
 {
    VK_FROM_HANDLE(radv_buffer, buffer, bind->buffer);
    VkResult result = VK_SUCCESS;
@@ -65,7 +65,7 @@ radv_sparse_buffer_bind_memory(struct radv_device *device, const VkSparseBufferM
          }
       }
       if (size) {
-         result = radv_bo_virtual_bind(device, &buffer->vk.base, buffer->bo, resourceOffset, size, mem ? mem->bo : NULL,
+         result = radv_bo_virtual_bind(queue, &buffer->vk.base, buffer->bo, resourceOffset, size, mem ? mem->bo : NULL,
                                        memoryOffset);
          if (result != VK_SUCCESS)
             return result;
@@ -76,7 +76,7 @@ radv_sparse_buffer_bind_memory(struct radv_device *device, const VkSparseBufferM
       memoryOffset = bind->pBinds[i].memoryOffset;
    }
    if (size) {
-      result = radv_bo_virtual_bind(device, &buffer->vk.base, buffer->bo, resourceOffset, size, mem ? mem->bo : NULL,
+      result = radv_bo_virtual_bind(queue, &buffer->vk.base, buffer->bo, resourceOffset, size, mem ? mem->bo : NULL,
                                     memoryOffset);
    }
 
@@ -84,7 +84,7 @@ radv_sparse_buffer_bind_memory(struct radv_device *device, const VkSparseBufferM
 }
 
 static VkResult
-radv_sparse_image_opaque_bind_memory(struct radv_device *device, const VkSparseImageOpaqueMemoryBindInfo *bind)
+radv_sparse_image_opaque_bind_memory(struct radv_queue *queue, const VkSparseImageOpaqueMemoryBindInfo *bind)
 {
    VK_FROM_HANDLE(radv_image, image, bind->image);
    VkResult result;
@@ -95,7 +95,7 @@ radv_sparse_image_opaque_bind_memory(struct radv_device *device, const VkSparseI
       if (bind->pBinds[i].memory != VK_NULL_HANDLE)
          mem = radv_device_memory_from_handle(bind->pBinds[i].memory);
 
-      result = radv_bo_virtual_bind(device, &image->vk.base, image->bindings[0].bo, bind->pBinds[i].resourceOffset,
+      result = radv_bo_virtual_bind(queue, &image->vk.base, image->bindings[0].bo, bind->pBinds[i].resourceOffset,
                                     bind->pBinds[i].size, mem ? mem->bo : NULL, bind->pBinds[i].memoryOffset);
       if (result != VK_SUCCESS)
          return result;
@@ -105,10 +105,10 @@ radv_sparse_image_opaque_bind_memory(struct radv_device *device, const VkSparseI
 }
 
 static VkResult
-radv_sparse_image_bind_memory(struct radv_device *device, const VkSparseImageMemoryBindInfo *bind)
+radv_sparse_image_bind_memory(struct radv_queue *queue, const VkSparseImageMemoryBindInfo *bind)
 {
    VK_FROM_HANDLE(radv_image, image, bind->image);
-   const struct radv_physical_device *pdev = radv_device_physical(device);
+   const struct radv_physical_device *pdev = radv_device_physical(radv_queue_device(queue));
    const struct radeon_surf *surface = &image->planes[0].surface;
    uint32_t bs = vk_format_get_blocksize(image->vk.format);
    VkResult result;
@@ -157,7 +157,7 @@ radv_sparse_image_bind_memory(struct radv_device *device, const VkSparseImageMem
 
       if (whole_subres) {
          uint64_t size = (uint64_t)aligned_extent_width * aligned_extent_height * aligned_extent_depth * bs;
-         result = radv_bo_virtual_bind(device, &image->vk.base, image->bindings[0].bo, offset, size,
+         result = radv_bo_virtual_bind(queue, &image->vk.base, image->bindings[0].bo, offset, size,
                                        mem ? mem->bo : NULL, mem_offset);
          if (result != VK_SUCCESS)
             return result;
@@ -171,7 +171,7 @@ radv_sparse_image_bind_memory(struct radv_device *device, const VkSparseImageMem
             for (unsigned y = 0; y < bind_extent.height; y += surface->prt_tile_height) {
                uint64_t bo_offset = offset + (uint64_t)img_y_increment * y;
 
-               result = radv_bo_virtual_bind(device, &image->vk.base, image->bindings[0].bo, bo_offset, size,
+               result = radv_bo_virtual_bind(queue, &image->vk.base, image->bindings[0].bo, bo_offset, size,
                                              mem ? mem->bo : NULL,
                                              mem_offset + (uint64_t)mem_y_increment * y + mem_z_increment * z);
                if (result != VK_SUCCESS)
@@ -185,22 +185,22 @@ radv_sparse_image_bind_memory(struct radv_device *device, const VkSparseImageMem
 }
 
 static VkResult
-radv_queue_submit_bind_sparse_memory(struct radv_device *device, struct vk_queue_submit *submission)
+radv_queue_submit_bind_sparse_memory(struct radv_queue *queue, struct vk_queue_submit *submission)
 {
    for (uint32_t i = 0; i < submission->buffer_bind_count; ++i) {
-      VkResult result = radv_sparse_buffer_bind_memory(device, submission->buffer_binds + i);
+      VkResult result = radv_sparse_buffer_bind_memory(queue, submission->buffer_binds + i);
       if (result != VK_SUCCESS)
          return result;
    }
 
    for (uint32_t i = 0; i < submission->image_opaque_bind_count; ++i) {
-      VkResult result = radv_sparse_image_opaque_bind_memory(device, submission->image_opaque_binds + i);
+      VkResult result = radv_sparse_image_opaque_bind_memory(queue, submission->image_opaque_binds + i);
       if (result != VK_SUCCESS)
          return result;
    }
 
    for (uint32_t i = 0; i < submission->image_bind_count; ++i) {
-      VkResult result = radv_sparse_image_bind_memory(device, submission->image_binds + i);
+      VkResult result = radv_sparse_image_bind_memory(queue, submission->image_binds + i);
       if (result != VK_SUCCESS)
          return result;
    }
@@ -1912,6 +1912,7 @@ radv_queue_submit_normal(struct radv_queue *queue, struct vk_queue_submit *submi
          chainable = can_chain_next ? cs->b : NULL;
       }
 
+      submit.is_gang = submit_ace;
       submit.cs_count = num_submitted_cs;
       submit.initial_preamble_count = submit_ace ? num_initial_preambles : num_1q_initial_preambles;
       submit.continue_preamble_count = submit_ace ? num_continue_preambles : num_1q_continue_preambles;
@@ -1975,9 +1976,27 @@ radv_queue_sparse_submit(struct vk_queue *vqueue, struct vk_queue_submit *submis
 {
    struct radv_queue *queue = (struct radv_queue *)vqueue;
    struct radv_device *device = radv_queue_device(queue);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    VkResult result;
 
-   result = radv_queue_submit_bind_sparse_memory(device, submission);
+   /* WDDM2 queues virtual address updates on a GPU context and orders them with its work through a
+    * fence. So queue the waits, the binds and the signals on the sparse queue's own context, like
+    * D3D12 does for tile mappings, and the queue needs no submission thread.
+    */
+   if (pdev->drm_device_type == RADV_DRM_DEVICE_WDDM2) {
+      const struct radv_winsys_submit_info submit = {
+         .ip_type = AMD_IP_GFX,
+      };
+
+      result = device->ws->cs_submit(queue->hw_ctx, &submit, submission->wait_count, submission->waits, 0, NULL);
+      if (result == VK_SUCCESS)
+         result = radv_queue_submit_bind_sparse_memory(queue, submission);
+      if (result == VK_SUCCESS)
+         result = device->ws->cs_submit(queue->hw_ctx, &submit, 0, NULL, submission->signal_count, submission->signals);
+      goto fail;
+   }
+
+   result = radv_queue_submit_bind_sparse_memory(queue, submission);
    if (result != VK_SUCCESS)
       goto fail;
 
@@ -2015,18 +2034,39 @@ radv_queue_submit(struct vk_queue *vqueue, struct vk_queue_submit *submission)
 {
    struct radv_queue *queue = (struct radv_queue *)vqueue;
    struct radv_device *device = radv_queue_device(queue);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   struct vk_queue_submit submit = *submission;
+   VkResult result;
 
-   VkResult result = radv_queue_submit_bind_sparse_memory(device, submission);
+   /* WDDM2 virtual address updates only wait for the work queued on the context before them (see
+    * radv_queue_sparse_submit()), so queue the waits of the submission first.
+    */
+   if (pdev->drm_device_type == RADV_DRM_DEVICE_WDDM2 && submit.wait_count &&
+       (submit.buffer_bind_count || submit.image_opaque_bind_count || submit.image_bind_count)) {
+      const struct radv_winsys_submit_info info = {
+         .ip_type = radv_queue_ring(queue),
+         .queue_index = queue->vk.index_in_family,
+      };
+
+      result = device->ws->cs_submit(queue->hw_ctx, &info, submit.wait_count, submit.waits, 0, NULL);
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      submit.wait_count = 0;
+      submit.waits = NULL;
+   }
+
+   result = radv_queue_submit_bind_sparse_memory(queue, &submit);
    if (result != VK_SUCCESS)
       goto fail;
 
-   if (!submission->command_buffer_count && !submission->wait_count && !submission->signal_count)
+   if (!submit.command_buffer_count && !submit.wait_count && !submit.signal_count)
       return VK_SUCCESS;
 
-   if (!submission->command_buffer_count) {
-      result = radv_queue_submit_empty(queue, submission);
+   if (!submit.command_buffer_count) {
+      result = radv_queue_submit_empty(queue, &submit);
    } else {
-      result = radv_queue_submit_normal(queue, submission);
+      result = radv_queue_submit_normal(queue, &submit);
    }
 
 fail:
@@ -2070,6 +2110,7 @@ radv_queue_init_common(struct radv_device *device, struct radv_queue *queue, int
    const struct radv_physical_device *pdev = radv_device_physical(device);
 
    queue->priority = radv_get_queue_global_priority(global_priority);
+   queue->owns_hw_ctx = false;
    queue->state.qf = vk_queue_to_radv(pdev, create_info->queueFamilyIndex);
 
    if (queue->state.qf == RADV_QUEUE_VIDEO_ENC && device->hw_vcn_enc_ctx)
@@ -2077,7 +2118,21 @@ radv_queue_init_common(struct radv_device *device, struct radv_queue *queue, int
    else
       queue->hw_ctx = device->hw_ctx[queue->priority];
 
-   return vk_queue_init(&queue->vk, &device->vk, create_info, idx);
+   /* On WDDM2, the sparse queue waits for its semaphores on the GPU (see radv_queue_sparse_submit()),
+    * so it needs its own context: waiting on a shared one could block the queue that signals them.
+    */
+   if (queue->state.qf == RADV_QUEUE_SPARSE && pdev->drm_device_type == RADV_DRM_DEVICE_WDDM2) {
+      VkResult result = device->ws->ctx_create(device->ws, queue->priority, &queue->hw_ctx);
+      if (result != VK_SUCCESS)
+         return result;
+      queue->owns_hw_ctx = true;
+   }
+
+   VkResult result = vk_queue_init(&queue->vk, &device->vk, create_info, idx);
+   if (result != VK_SUCCESS && queue->owns_hw_ctx)
+      device->ws->ctx_destroy(queue->hw_ctx);
+
+   return result;
 }
 
 static VkResult
@@ -2127,8 +2182,11 @@ radv_queue_init(struct radv_device *device, struct radv_queue *queue, int idx,
    else
       queue->vk.driver_submit = radv_queue_submit;
 
-   /* Enable submit_thread for virtio to let vkQueueSubmit return early */
-   if (queue->state.qf == RADV_QUEUE_SPARSE || pdev->info.is_virtio) {
+   /* Enable submit_thread for virtio to let vkQueueSubmit return early. Sparse binds wait for their
+    * semaphores on a CPU thread, except on WDDM2, which waits on the GPU.
+    */
+   if ((queue->state.qf == RADV_QUEUE_SPARSE && pdev->drm_device_type != RADV_DRM_DEVICE_WDDM2) ||
+       pdev->info.is_virtio) {
       result = vk_queue_enable_submit_thread(&queue->vk);
       if (result != VK_SUCCESS)
          goto fail;
@@ -2147,6 +2205,8 @@ radv_queue_init(struct radv_device *device, struct radv_queue *queue, int idx,
    return VK_SUCCESS;
 fail:
    vk_queue_finish(&queue->vk);
+   if (queue->owns_hw_ctx)
+      device->ws->ctx_destroy(queue->hw_ctx);
    return result;
 }
 
@@ -2260,6 +2320,9 @@ radv_queue_finish(struct radv_queue *queue)
 
    radv_queue_state_finish(&queue->state, device);
    vk_queue_finish(&queue->vk);
+
+   if (queue->owns_hw_ctx)
+      device->ws->ctx_destroy(queue->hw_ctx);
 }
 
 enum amd_ip_type

@@ -2923,6 +2923,51 @@ non_uniform_access_callback(const nir_src *src, void *_)
    return nir_chase_binding(*src).success ? 0x2 : 0x3;
 }
 
+static bool
+is_buffer_float_atomic_add(const nir_intrinsic_instr *intr)
+{
+   return (intr->intrinsic == nir_intrinsic_ssbo_atomic || intr->intrinsic == nir_intrinsic_global_atomic) &&
+          nir_intrinsic_atomic_op(intr) == nir_atomic_op_fadd;
+}
+
+static bool
+buffer_float_atomic_add_supported(const nir_instr *instr, UNUSED const void *_)
+{
+   return !is_buffer_float_atomic_add(nir_instr_as_intrinsic(instr));
+}
+
+/* Helper invocations don't execute atomics, so the result of the cmpxchg is undefined for them and they
+ * might never leave the loop.
+ */
+static bool
+skip_buffer_float_atomic_add_for_helpers(nir_builder *b, nir_intrinsic_instr *intr, UNUSED void *_)
+{
+   if (!is_buffer_float_atomic_add(intr))
+      return false;
+
+   b->cursor = nir_before_instr(&intr->instr);
+
+   nir_if *nif = nir_push_if(b, nir_inot(b, nir_is_helper_invocation(b, 1)));
+   nir_instr *clone = nir_instr_clone(b->shader, &intr->instr);
+   nir_builder_instr_insert(b, clone);
+   nir_push_else(b, nif);
+   nir_def *undef = nir_undef(b, intr->def.num_components, intr->def.bit_size);
+   nir_pop_if(b, nif);
+
+   nir_def_replace(&intr->def, nir_if_phi(b, &nir_instr_as_intrinsic(clone)->def, undef));
+   return true;
+}
+
+/* Buffer atomics can't add floats before GFX11, use a cmpxchg loop. */
+static void
+radv_nir_lower_buffer_float_atomic_add(nir_shader *nir)
+{
+   if (nir->info.stage == MESA_SHADER_FRAGMENT)
+      NIR_PASS(_, nir, nir_shader_intrinsics_pass, skip_buffer_float_atomic_add_for_helpers, nir_metadata_none, NULL);
+
+   NIR_PASS(_, nir, nir_lower_atomics, buffer_float_atomic_add_supported);
+}
+
 void
 radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struct radv_graphics_state_key *gfx_state,
                      struct radv_shader_stage *stage)
@@ -3151,6 +3196,10 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
    if (!use_llvm)
       ac_nir_optimize_uniform_atomics(stage->nir, gfx_level, stage->info.wave_size);
 
+   /* After optimizing uniform atomics, so that a subgroup which adds to one address runs the loop only once. */
+   if (gfx_level < GFX11)
+      radv_nir_lower_buffer_float_atomic_add(stage->nir);
+
    NIR_PASS(_, stage->nir, nir_opt_uniform_subgroup,
             &(struct nir_lower_subgroups_options){
                .subgroup_size = stage->info.wave_size,
@@ -3177,7 +3226,8 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
          .use_llvm = use_llvm,
          .load_grid_size_from_user_sgpr = compiler_info->key.load_grid_size_from_user_sgpr,
       });
-   NIR_PASS(_, stage->nir, radv_nir_lower_abi, gfx_level, stage, gfx_state, compiler_info->hw.address32_hi);
+   NIR_PASS(_, stage->nir, radv_nir_lower_abi, gfx_level, stage, gfx_state, compiler_info->hw.address32_hi,
+            compiler_info->key.ngg_query_buf);
 
    if (!stage->key.optimisations_disabled) {
       NIR_PASS(_, stage->nir, nir_opt_dce);

@@ -19,6 +19,7 @@
 #include "ac_linux_drm.h"
 #include "radv_radeon_winsys.h"
 #include "radv_amdgpu_winsys_public.h"
+#include "winsys/common/radv_winsys_bo.h"
 
 #include "vk_sync.h"
 #include "vk_sync_timeline.h"
@@ -48,7 +49,6 @@ struct radv_amdgpu_winsys {
    bool debug_all_bos;
    bool debug_log_bos;
    bool dump_ibs;
-   FILE *bo_history_logfile;
    bool debug_vm;
    bool gtt_spill;
    bool always_valid_bos;
@@ -57,17 +57,9 @@ struct radv_amdgpu_winsys {
 
    struct radv_amdgpu_alloc_tracker *alloc_tracker;
 
-   /* Global BO list */
-   struct {
-      struct radv_amdgpu_winsys_bo **bos;
-      uint32_t count;
-      uint32_t capacity;
-      struct u_rwlock lock;
-   } global_bo_list;
-
-   /* BO log */
-   struct u_rwlock log_bo_list_lock;
-   struct list_head log_bo_list;
+   /* BOs added to every submission: all BOs with RADV_DEBUG=allbos, otherwise the resident ones. */
+   struct radv_winsys_bo_list global_bo_list;
+   struct radv_winsys_bo_log bo_log;
 
    simple_mtx_t vm_ioctl_lock;
    uint32_t vm_timeline_syncobj;

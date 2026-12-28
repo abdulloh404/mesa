@@ -2300,6 +2300,10 @@ struct DeviceInfo {
    bool has_point_sample_accel = false;
    bool has_gfx6_mrt_export_bug = false;
    bool has_desc_resource_level = false;
+   /* High 32 bits of the addresses of 32-bit pointers. It also tells which half of the VA space
+    * the driver allocates in.
+    */
+   uint32_t address32_hi = 0;
    bool has_unpacked_d16 = false;
 
    int32_t scratch_global_offset_min;

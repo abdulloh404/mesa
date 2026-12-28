@@ -8,15 +8,16 @@
 #include "aco_builder.h"
 #include "aco_ir.h"
 
+#include "util/aco_idset.h"
 #include "util/aco_util.h"
 
 #include <algorithm>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <optional>
 #include <set>
 #include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 namespace std {
@@ -69,14 +70,26 @@ struct spill_ctx {
    aco::monotonic_buffer_resource memory;
 
    std::vector<aco::map<Temp, Temp>> renames;
+
+   /* The spilled variables at the start and end of each block. They are only needed until there is
+    * coupling code for the block and all its successors. Together, they can take gigabytes, so each
+    * block has its own memory which is released then.
+    */
+   std::vector<aco::monotonic_buffer_resource> spills_memory;
+   std::vector<uint32_t> spills_num_users;
    std::vector<aco::unordered_map<Temp, uint32_t>> spills_entry;
    std::vector<aco::unordered_map<Temp, uint32_t>> spills_exit;
+   /* The ids of the spilled SGPRs at the start of top-level blocks. */
+   std::vector<std::vector<uint32_t>> sgpr_spill_ids_entry;
 
    std::vector<bool> processed;
    std::vector<loop_info> loop;
 
    std::vector<use_info> ssa_infos;
-   std::vector<std::pair<RegClass, std::unordered_set<uint32_t>>> interferences;
+   /* The number of interferences is quadratic in the number of spill ids, so keep them compact.
+    * A deque doesn't copy the sets when it grows, the memory of the old ones would not be freed.
+    */
+   std::deque<std::pair<RegClass, IDSet>> interferences;
    std::vector<std::vector<uint32_t>> affinities;
    std::vector<bool> is_reloaded;
    aco::unordered_map<Temp, remat_info> remat;
@@ -99,12 +112,45 @@ struct spill_ctx {
              unsigned max_lds_spill_slots_)
        : target_pressure(target_pressure_), program(program_), memory(),
          renames(program->blocks.size(), aco::map<Temp, Temp>(memory)),
-         spills_entry(program->blocks.size(), aco::unordered_map<Temp, uint32_t>(memory)),
-         spills_exit(program->blocks.size(), aco::unordered_map<Temp, uint32_t>(memory)),
-         processed(program->blocks.size(), false), ssa_infos(program->peekAllocationId()),
-         remat(memory), wave_size(program->wave_size), sgpr_spill_slots(0), vgpr_spill_slots(0),
-         extra_vgprs(extra_vgprs_), resume_idx(0), max_lds_spill_slots(max_lds_spill_slots_)
-   {}
+         sgpr_spill_ids_entry(program->blocks.size()), processed(program->blocks.size(), false),
+         ssa_infos(program->peekAllocationId()), remat(memory), wave_size(program->wave_size),
+         sgpr_spill_slots(0), vgpr_spill_slots(0), extra_vgprs(extra_vgprs_), resume_idx(0),
+         max_lds_spill_slots(max_lds_spill_slots_)
+   {
+      /* The maps refer to the memory of their block, so it must not move. */
+      spills_memory.reserve(program->blocks.size());
+      spills_num_users.reserve(program->blocks.size());
+      spills_entry.reserve(program->blocks.size());
+      spills_exit.reserve(program->blocks.size());
+      for (const Block& block : program->blocks) {
+         spills_memory.emplace_back(128);
+         spills_num_users.push_back(1 + block.linear_succs.size() + block.logical_succs.size());
+         spills_entry.emplace_back(aco::unordered_map<Temp, uint32_t>(spills_memory.back()));
+         spills_exit.emplace_back(aco::unordered_map<Temp, uint32_t>(spills_memory.back()));
+      }
+   }
+
+   void release_spills(uint32_t block_idx)
+   {
+      assert(spills_num_users[block_idx]);
+      if (--spills_num_users[block_idx])
+         return;
+
+      /* Even empty maps can own memory. */
+      spills_entry[block_idx] = aco::unordered_map<Temp, uint32_t>(memory);
+      spills_exit[block_idx] = aco::unordered_map<Temp, uint32_t>(memory);
+      spills_memory[block_idx].release();
+   }
+
+   /* Call this when the block is processed and has its coupling code. */
+   void finish_block(const Block& block)
+   {
+      release_spills(block.index);
+      for (uint32_t pred : block.linear_preds)
+         release_spills(pred);
+      for (uint32_t pred : block.logical_preds)
+         release_spills(pred);
+   }
 
    void add_affinity(uint32_t first, uint32_t second)
    {
@@ -162,7 +208,7 @@ struct spill_ctx {
 
    uint32_t allocate_spill_id(RegClass rc)
    {
-      interferences.emplace_back(rc, std::unordered_set<uint32_t>());
+      interferences.emplace_back(rc, IDSet(memory));
       is_reloaded.push_back(false);
       return next_spill_id++;
    }
@@ -407,7 +453,9 @@ init_live_in_vars(spill_ctx& ctx, Block* block, unsigned block_idx)
       }
 
       /* create new loop_info */
-      loop_info info = {block_idx, ctx.spills_entry[block_idx], live_in};
+      loop_info info = {block_idx,
+                        aco::unordered_map<Temp, uint32_t>(ctx.spills_entry[block_idx], ctx.memory),
+                        live_in};
       ctx.loop.emplace_back(std::move(info));
 
       /* shortcut */
@@ -1170,6 +1218,16 @@ spill_block(spill_ctx& ctx, unsigned block_idx)
 
    ctx.processed[block_idx] = true;
 
+   if (block->kind & block_kind_top_level) {
+      for (std::pair<Temp, uint32_t> pair : ctx.spills_entry[block_idx]) {
+         if (pair.first.type() == RegType::sgpr)
+            ctx.sgpr_spill_ids_entry[block_idx].push_back(pair.second);
+      }
+   }
+
+   if (!(block->kind & block_kind_loop_header))
+      ctx.finish_block(*block);
+
    /* check if the next block leaves the current loop */
    if (block->loop_nest_depth == 0 ||
        ctx.program->blocks[block_idx + 1].loop_nest_depth >= block->loop_nest_depth)
@@ -1185,6 +1243,7 @@ spill_block(spill_ctx& ctx, unsigned block_idx)
       ctx.ssa_infos[t].num_uses--;
    add_coupling_code(ctx, &ctx.program->blocks[loop_header_idx], ctx.loop.back().live_in);
    renames.swap(ctx.renames[loop_header_idx]);
+   ctx.finish_block(ctx.program->blocks[loop_header_idx]);
 
    /* remove loop header info from stack */
    ctx.loop.pop_back();
@@ -1594,13 +1653,12 @@ assign_spill_slots_helper(spill_ctx& ctx, RegType type, std::vector<bool>& is_as
 
 void
 end_unused_spill_vgprs(spill_ctx& ctx, Block& block, std::vector<Temp>& vgpr_spill_temps,
-                       const std::vector<uint32_t>& slots,
-                       const aco::unordered_map<Temp, uint32_t>& spills)
+                       const std::vector<uint32_t>& slots)
 {
    std::vector<bool> is_used(vgpr_spill_temps.size());
-   for (std::pair<Temp, uint32_t> pair : spills) {
-      if (pair.first.type() == RegType::sgpr && ctx.is_reloaded[pair.second])
-         is_used[slots[pair.second] / ctx.wave_size] = true;
+   for (uint32_t spill_id : ctx.sgpr_spill_ids_entry[block.index]) {
+      if (ctx.is_reloaded[spill_id])
+         is_used[slots[spill_id] / ctx.wave_size] = true;
    }
 
    std::vector<Temp> temps;
@@ -1693,7 +1751,7 @@ assign_spill_slots(spill_ctx& ctx, unsigned spills_to_vgpr)
       if (block.kind & block_kind_top_level) {
          last_top_level_block_idx = block.index;
 
-         end_unused_spill_vgprs(ctx, block, vgpr_spill_temps, slots, ctx.spills_entry[block.index]);
+         end_unused_spill_vgprs(ctx, block, vgpr_spill_temps, slots);
 
          /* If the block has no predecessors (for example in RT resume shaders),
           * we cannot reuse the current scratch_rsrc temp because its definition is unreachable */

@@ -143,6 +143,7 @@ static const struct debug_control radv_perftest_options[] = {
    {"rtcps", RADV_PERFTEST_RT_CPS},
    {"lowlatencydec", RADV_PERFTEST_LOWLATENCYDEC},
    {"lowlatencyenc", RADV_PERFTEST_LOWLATENCYENC},
+   {"dxgi", RADV_PERFTEST_DXGI},
    {NULL, 0},
 };
 
@@ -223,6 +224,9 @@ static const struct vk_instance_extension_table radv_instance_extensions_support
 #endif
 #ifdef VK_USE_PLATFORM_WAYLAND_KHR
    .KHR_wayland_surface = true,
+#endif
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   .KHR_win32_surface = true,
 #endif
 #ifdef VK_USE_PLATFORM_XCB_KHR
    .KHR_xcb_surface = true,
@@ -331,6 +335,13 @@ radv_CreateInstance(const VkInstanceCreateInfo *pCreateInfo, const VkAllocationC
    struct radv_instance *instance;
    VkResult result;
 
+#ifdef _WIN32
+   /* Report assertion failures and aborts on stderr instead of in blocking message boxes when the
+    * process disabled error dialogs with SetErrorMode(SEM_FAILCRITICALERRORS), as test harnesses do.
+    */
+   debug_disable_win32_error_dialogs();
+#endif
+
    if (!pAllocator)
       pAllocator = vk_default_allocator();
 
@@ -399,6 +410,9 @@ radv_CreateInstance(const VkInstanceCreateInfo *pCreateInfo, const VkAllocationC
    }
 
    instance->vk.physical_devices.try_create_for_drm = create_drm_physical_device;
+#ifdef _WIN32
+   instance->vk.physical_devices.try_create_for_dx = create_dx_physical_device;
+#endif
    instance->vk.physical_devices.destroy = radv_physical_device_destroy;
 
    if (RADV_DEBUG(instance, STARTUP))

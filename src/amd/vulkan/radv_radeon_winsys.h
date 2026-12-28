@@ -21,6 +21,7 @@
 #include "ac_cmdbuf.h"
 #include "amd_family.h"
 
+struct ac_addr_info;
 struct radeon_info;
 struct vk_device;
 struct vk_sync_type;
@@ -111,6 +112,13 @@ enum radeon_bo_layout {
    RADEON_LAYOUT_UNKNOWN
 };
 
+/* Which member of the radeon_bo_metadata union is valid. */
+enum radeon_bo_metadata_type {
+   RADEON_METADATA_TYPE_NONE,
+   RADEON_METADATA_TYPE_UMD, /* opaque UMD metadata (amdgpu) */
+   RADEON_METADATA_TYPE_KMW, /* surface layout from the private driver data of a WDDM2 allocation */
+};
+
 /* Tiling info for display code, DRI sharing, and other data. */
 struct radeon_bo_metadata {
    /* Tiling flags describing the texture layout for display code
@@ -151,17 +159,31 @@ struct radeon_bo_metadata {
       } gfx12;
    } u;
 
-   /* Additional metadata associated with the buffer, in bytes.
-    * The maximum size is 64 * 4. This is opaque for the winsys & kernel.
-    * Supported by amdgpu only.
-    */
-   uint32_t size_metadata;
-   uint32_t metadata[64];
+   enum radeon_bo_metadata_type metadata_type;
+   union {
+      /* Additional metadata associated with the buffer, in bytes.
+       * The maximum size is 64 * 4. This is opaque for the winsys & kernel.
+       * Supported by amdgpu only.
+       */
+      struct {
+         uint32_t size_metadata;
+         uint32_t metadata[64];
+      } umd;
+
+      /* Surface layout of an imported WDDM2 allocation, applied by radv_image.c. The swizzle mode is in
+       * u.gfx9.swizzle_mode. Shared resources aren't compressed, so there is no metadata surface.
+       */
+      struct {
+         uint16_t tile_swizzle;
+         uint32_t pitch_bytes;
+      } kmw;
+   };
 };
 
 struct radeon_winsys_ctx;
 
 struct radeon_winsys_bo {
+   uint32_t handle; /* kernel handle: the amdgpu GEM handle or the WDDM2 allocation (D3DKMT_HANDLE) */
    uint64_t va;
    uint64_t size;
    /* buffer is created with AMDGPU_GEM_CREATE_VM_ALWAYS_VALID */
@@ -178,6 +200,7 @@ struct radeon_winsys_bo {
 struct radv_winsys_submit_info {
    enum amd_ip_type ip_type;
    int queue_index;
+   bool is_gang; /* the submission includes ACE gang follower command streams */
    unsigned cs_count;
    unsigned initial_preamble_count;
    unsigned continue_preamble_count;
@@ -247,17 +270,34 @@ struct radeon_winsys {
    VkResult (*buffer_from_fd)(struct radeon_winsys *ws, int fd, enum radeon_bo_flag flags, unsigned priority,
                               struct radeon_winsys_bo **out_bo, uint64_t *alloc_size);
 
+   /* The *_handle hooks are the Win32 equivalents of the *_fd ones and use NT handles (WDDM2 only). */
+   VkResult (*buffer_from_handle)(struct radeon_winsys *ws, void *handle, unsigned priority,
+                                  struct radeon_winsys_bo **out_bo, uint64_t *alloc_size);
+
    bool (*buffer_get_fd)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, int *fd);
 
    bool (*buffer_get_flags_from_fd)(struct radeon_winsys *ws, int fd, enum radeon_bo_domain *domains,
                                     enum radeon_bo_flag *flags);
+
+   /* Creates a new NT handle to a shareable BO, with the given SECURITY_ATTRIBUTES (or NULL) and
+    * access rights.
+    */
+   bool (*buffer_get_handle)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, const void *security_attributes,
+                             uint32_t access, void **handle);
+
+   bool (*buffer_get_flags_from_handle)(struct radeon_winsys *ws, void *handle, enum radeon_bo_domain *domains,
+                                        enum radeon_bo_flag *flags);
 
    bool (*buffer_unmap)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, bool replace);
 
    bool (*buffer_set_metadata)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, struct radeon_bo_metadata *md);
    bool (*buffer_get_metadata)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, struct radeon_bo_metadata *md);
 
-   VkResult (*buffer_virtual_bind)(struct radeon_winsys *ws, struct radeon_winsys_bo *parent, uint64_t offset,
+   /* ctx, ip_type and ring_index select the queue that performs the page table update, which WDDM2 orders with
+    * that queue's submissions. amdgpu ignores them.
+    */
+   VkResult (*buffer_virtual_bind)(struct radeon_winsys *ws, struct radeon_winsys_ctx *ctx, enum amd_ip_type ip_type,
+                                   unsigned ring_index, struct radeon_winsys_bo *parent, uint64_t offset,
                                    uint64_t size, struct radeon_winsys_bo *bo, uint64_t bo_offset);
 
    VkResult (*buffer_make_resident)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo, bool resident);
@@ -313,6 +353,9 @@ struct radeon_winsys {
    void (*dump_bo_log)(struct radeon_winsys *ws, FILE *file);
 
    bool (*bo_wait_for_idle)(struct radeon_winsys *ws, struct radeon_winsys_bo *bo);
+
+   /* Optional: returns the D3DKMT device handle, used by the WDDM2 sync code in the common runtime. */
+   uint32_t (*get_wddm2_handle)(struct radeon_winsys *ws);
 
    int (*get_fd)(struct radeon_winsys *ws);
 

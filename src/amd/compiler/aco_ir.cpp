@@ -126,6 +126,7 @@ init_program(Program* program, Stage stage, const struct aco_shader_info* info,
    program->dev.has_mad32 = options->compiler_info->has_mad32;
 
    program->dev.has_desc_resource_level = options->compiler_info->has_desc_resource_level;
+   program->dev.address32_hi = options->address32_hi;
 
    if (program->gfx_level >= GFX12) {
       program->dev.scratch_global_offset_min = -8388608;
