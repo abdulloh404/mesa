@@ -192,15 +192,6 @@ struct radv_attachment {
    VkResolveModeFlagBits stencil_resolve_mode;
    VkImageLayout resolve_layout;
    VkImageLayout stencil_resolve_layout;
-
-   /* iview is an MSRTSS transient image that is rendered to. */
-   bool msrtss;
-
-   /* The internal multisampled image of VK_EXT_multisampled_render_to_single_sampled is only resolved
-    * when the store op is VK_ATTACHMENT_STORE_OP_STORE.
-    */
-   bool skip_msrtss_resolve; /* Color or depth. */
-   bool skip_msrtss_stencil_resolve;
 };
 
 struct radv_rendering_state {
@@ -600,16 +591,6 @@ struct radv_cmd_buffer {
 
    struct set *accel_struct_buffers;
    struct util_dynarray ray_history;
-
-   struct list_head msrtss_transients;
-};
-
-struct radv_msrtss_transient {
-   struct list_head link;
-   VkImage image;
-   VkDeviceMemory memory;
-   VkImageView iview;
-   struct radv_msrtss_transient_memory *shared_memory;
 };
 
 VK_DEFINE_HANDLE_CASTS(radv_cmd_buffer, vk.base, VkCommandBuffer, VK_OBJECT_TYPE_COMMAND_BUFFER)

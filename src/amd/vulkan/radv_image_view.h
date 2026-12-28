@@ -36,6 +36,8 @@ struct radv_ds_buffer_info {
    uint32_t db_render_control;
 };
 
+struct radv_msrtss_transient;
+
 struct radv_image_view {
    struct vk_image_view vk;
    struct radv_image *image; /**< VkImageViewCreateInfo::image */
@@ -68,6 +70,11 @@ struct radv_image_view {
          struct radv_ds_buffer_info stencil_only_desc;
       };
    };
+
+   /* Multisampled images rendered to instead of this image view with MSRTSS, indexed by the log2 of the
+    * sample count and created on first use.
+    */
+   struct radv_msrtss_transient *msrtss_transients[MAX_SAMPLES_LOG2];
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(radv_image_view, vk.base, VkImageView, VK_OBJECT_TYPE_IMAGE_VIEW);
@@ -89,6 +96,9 @@ void radv_image_view_init(struct radv_image_view *view, struct radv_device *devi
                           const VkImageViewCreateInfo *pCreateInfo,
                           const struct radv_image_view_extra_create_info *extra_create_info);
 void radv_image_view_finish(struct radv_image_view *iview);
+
+VkResult radv_image_view_get_msrtss_transient(struct radv_device *device, struct radv_image_view *iview,
+                                              VkSampleCountFlagBits samples, struct radv_image_view **transient_iview);
 
 void radv_hiz_image_view_init(struct radv_image_view *iview, struct radv_device *device,
                               const VkImageViewCreateInfo *pCreateInfo);

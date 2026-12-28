@@ -1330,8 +1330,6 @@ radv_cmd_buffer_init_shader_part_cache(struct radv_device *device, struct radv_c
    _mesa_set_init(&cmd_buffer->ps_epilogs, NULL, device->ps_epilogs.ops->hash, device->ps_epilogs.ops->equals);
 }
 
-static void radv_destroy_msrtss_transients(struct radv_cmd_buffer *cmd_buffer);
-
 static void
 radv_destroy_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer)
 {
@@ -1345,8 +1343,6 @@ radv_destroy_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer)
 
    if (cmd_buffer->qf != RADV_QUEUE_SPARSE) {
       util_dynarray_fini(&cmd_buffer->ray_history);
-
-      radv_destroy_msrtss_transients(cmd_buffer);
 
       radv_rra_accel_struct_buffers_unref(device, cmd_buffer->accel_struct_buffers);
       _mesa_set_destroy(cmd_buffer->accel_struct_buffers, NULL);
@@ -1420,7 +1416,6 @@ radv_create_cmd_buffer(struct vk_command_pool *pool, VkCommandBufferLevel level,
 
       for (unsigned i = 0; i < ARRAY_SIZE(cmd_buffer->linear_suballocators); i++)
          list_inithead(&cmd_buffer->linear_suballocators[i].list);
-      list_inithead(&cmd_buffer->msrtss_transients);
 
       radv_cmd_buffer_init_shader_part_cache(device, cmd_buffer);
       result =
@@ -1494,8 +1489,6 @@ radv_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer, UNUSED VkCommandB
    }
 
    util_dynarray_clear(&cmd_buffer->ray_history);
-
-   radv_destroy_msrtss_transients(cmd_buffer);
 
    radv_rra_accel_struct_buffers_unref(device, cmd_buffer->accel_struct_buffers);
 
@@ -10953,250 +10946,40 @@ get_rendering_attachment_flags(const VkRenderingInfo *rendering_info, const VkRe
    return flags;
 }
 
-/* Memory shared by the MSRTSS transient images of an attachment across suspended and resumed render passes, which
- * can be in different command buffers.
- */
-struct radv_msrtss_transient_memory {
-   const struct radv_image_view *iview_ss;
-   VkDeviceSize size;
-   VkDeviceMemory memory;
-   uint32_t refcount;
-};
-
-static VkResult
-radv_get_msrtss_transient_memory(struct radv_device *device, const struct radv_image_view *iview_ss,
-                                 const VkMemoryAllocateInfo *info, struct radv_msrtss_transient *t)
-{
-   struct util_dynarray *shared = &device->meta_state.msrtss_transient_memory;
-   struct radv_msrtss_transient_memory *m = NULL;
-   VkResult result = VK_SUCCESS;
-
-   mtx_lock(&device->meta_state.mtx);
-
-   util_dynarray_foreach (shared, struct radv_msrtss_transient_memory *, it) {
-      if ((*it)->iview_ss == iview_ss && (*it)->size == info->allocationSize) {
-         m = *it;
-         break;
-      }
-   }
-
-   if (!m) {
-      struct radv_msrtss_transient_memory **slot = NULL;
-
-      m = calloc(1, sizeof(*m));
-      result =
-         m ? radv_alloc_memory(device, info, &device->meta_state.alloc, &m->memory, true) : VK_ERROR_OUT_OF_HOST_MEMORY;
-      if (result == VK_SUCCESS) {
-         slot = util_dynarray_grow(shared, struct radv_msrtss_transient_memory *, 1);
-         if (!slot) {
-            radv_FreeMemory(radv_device_to_handle(device), m->memory, &device->meta_state.alloc);
-            result = VK_ERROR_OUT_OF_HOST_MEMORY;
-         }
-      }
-
-      if (result == VK_SUCCESS) {
-         m->iview_ss = iview_ss;
-         m->size = info->allocationSize;
-         *slot = m;
-      } else {
-         free(m);
-         m = NULL;
-      }
-   }
-
-   if (m) {
-      m->refcount++;
-      t->shared_memory = m;
-      t->memory = m->memory;
-   }
-
-   mtx_unlock(&device->meta_state.mtx);
-
-   return result;
-}
-
-static void
-radv_put_msrtss_transient_memory(struct radv_device *device, struct radv_msrtss_transient_memory *m)
-{
-   struct util_dynarray *shared = &device->meta_state.msrtss_transient_memory;
-
-   mtx_lock(&device->meta_state.mtx);
-   const bool last = --m->refcount == 0;
-   if (last) {
-      util_dynarray_delete_unordered(shared, struct radv_msrtss_transient_memory *, m);
-      if (!util_dynarray_num_elements(shared, struct radv_msrtss_transient_memory *))
-         util_dynarray_fini(shared);
-   }
-   mtx_unlock(&device->meta_state.mtx);
-
-   if (last) {
-      radv_FreeMemory(radv_device_to_handle(device), m->memory, &device->meta_state.alloc);
-      free(m);
-   }
-}
-
-static void
-radv_destroy_msrtss_transient(struct radv_cmd_buffer *cmd_buffer, struct radv_msrtss_transient *t)
-{
-   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   VkDevice _device = radv_device_to_handle(device);
-   const VkAllocationCallbacks *alloc = &device->meta_state.alloc;
-
-   radv_DestroyImageView(_device, t->iview, alloc);
-   radv_DestroyImage(_device, t->image, alloc);
-   if (t->shared_memory)
-      radv_put_msrtss_transient_memory(device, t->shared_memory);
-   else
-      radv_FreeMemory(_device, t->memory, alloc);
-
-   list_del(&t->link);
-   free(t);
-}
-
-static void
-radv_destroy_msrtss_transients(struct radv_cmd_buffer *cmd_buffer)
-{
-   list_for_each_entry_safe (struct radv_msrtss_transient, t, &cmd_buffer->msrtss_transients, link)
-      radv_destroy_msrtss_transient(cmd_buffer, t);
-}
-
 static struct radv_image_view *
-radv_create_msrtss_transient_image_view(struct radv_cmd_buffer *cmd_buffer, struct radv_image_view *orig,
-                                        VkImageLayout dst_layout, VkSampleCountFlagBits samples, VkRenderingFlags flags)
+radv_get_msrtss_transient_image_view(struct radv_cmd_buffer *cmd_buffer, struct radv_image_view *iview,
+                                     VkImageLayout layout, VkSampleCountFlagBits samples, VkRenderingFlags flags)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   VkDevice _device = radv_device_to_handle(device);
-   const VkAllocationCallbacks *alloc = &device->meta_state.alloc;
-   struct radv_image *src_image = orig->image;
-   const bool continues_render_pass = cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY &&
-                                      (cmd_buffer->usage_flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT);
-   /* Continuing secondaries render to the primary's transient images, so theirs are never shared. */
-   const bool shared = !continues_render_pass && (flags & (VK_RENDERING_SUSPENDING_BIT | VK_RENDERING_RESUMING_BIT));
-   VkResult result;
+   struct radv_image_view *transient_iview;
 
-   /* MSRTSS only supports 2D images. Multisampled images have a single mip level, so the transient
-    * image only covers the attached one.
-    */
-   assert(src_image->vk.image_type == VK_IMAGE_TYPE_2D);
-
-   struct radv_msrtss_transient *t = calloc(1, sizeof(*t));
-   if (!t) {
-      vk_command_buffer_set_error(&cmd_buffer->vk, VK_ERROR_OUT_OF_HOST_MEMORY);
+   VkResult result = radv_image_view_get_msrtss_transient(device, iview, samples, &transient_iview);
+   if (result != VK_SUCCESS) {
+      vk_command_buffer_set_error(&cmd_buffer->vk, result);
       return NULL;
    }
-   list_inithead(&t->link);
 
-   const VkImageCreateInfo info = {
-      .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-      .imageType = VK_IMAGE_TYPE_2D,
-      .format = src_image->vk.format,
-      .extent = vk_image_mip_level_extent(&src_image->vk, orig->vk.base_mip_level),
-      .mipLevels = 1,
-      .arrayLayers = src_image->vk.array_layers,
-      .samples = samples,
-      .tiling = VK_IMAGE_TILING_OPTIMAL,
-      .usage = orig->vk.usage,
-      /* Images sharing memory must have the same layout, so they can't get different tile swizzles. */
-      .flags = (src_image->vk.create_flags & ~VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT) |
-               (shared ? VK_IMAGE_CREATE_ALIAS_BIT : 0),
-      .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-      .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-   };
+   radv_cs_add_buffer(device->ws, cmd_buffer->cs->b, transient_iview->image->bindings[0].bo);
 
-   result = radv_image_create(_device, &(struct radv_image_create_info){.vk_info = &info}, alloc, &t->image, true);
-   if (result != VK_SUCCESS)
-      goto fail;
-
-   const VkImageMemoryRequirementsInfo2 req_info = {
-      .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2,
-      .image = t->image,
-   };
-   VkMemoryRequirements2 reqs = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2};
-   radv_GetImageMemoryRequirements2(_device, &req_info, &reqs);
-
-   const VkPhysicalDeviceMemoryProperties *mem_props = &radv_device_physical(device)->memory_properties;
-   const uint32_t type_bits = reqs.memoryRequirements.memoryTypeBits;
-   uint32_t mem_type_index = UINT32_MAX;
-   u_foreach_bit (i, type_bits) {
-      if (mem_props->memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
-         mem_type_index = i;
-         break;
-      }
-   }
-   assert(mem_type_index != UINT32_MAX);
-
-   const VkMemoryAllocateInfo alloc_info = {
-      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-      .allocationSize = reqs.memoryRequirements.size,
-      .memoryTypeIndex = mem_type_index,
-   };
-   if (shared)
-      result = radv_get_msrtss_transient_memory(device, orig, &alloc_info, t);
-   else
-      result = radv_alloc_memory(device, &alloc_info, alloc, &t->memory, true);
-   if (result != VK_SUCCESS)
-      goto fail;
-
-   const VkBindImageMemoryInfo bind = {
-      .sType = VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO,
-      .image = t->image,
-      .memory = t->memory,
-   };
-   result = radv_BindImageMemory2(_device, 1, &bind);
-   if (result != VK_SUCCESS)
-      goto fail;
-
-   const VkImageViewCreateInfo view_info = {
-      .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-      .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
-      .image = t->image,
-      .viewType = orig->vk.view_type,
-      .format = orig->vk.format,
-      .subresourceRange =
-         {
-            .aspectMask = orig->vk.aspects,
-            .baseMipLevel = 0,
-            .levelCount = 1,
-            .baseArrayLayer = orig->vk.base_array_layer,
-            .layerCount = orig->vk.layer_count,
-         },
-   };
-   result = radv_CreateImageView(_device, &view_info, alloc, &t->iview);
-   if (result != VK_SUCCESS)
-      goto fail;
-
-   radv_cs_add_buffer(device->ws, cmd_buffer->cs->b, radv_device_memory_from_handle(t->memory)->bo);
-
-   list_addtail(&t->link, &cmd_buffer->msrtss_transients);
-
-   struct radv_image_view *transient_iview = radv_image_view_from_handle(t->iview);
-
-   /* Resumed render passes continue rendering to the transient images of the suspended ones. */
-   if (shared && (flags & VK_RENDERING_RESUMING_BIT))
+   /* Resumed render pass instances, also in secondaries continuing a render pass, keep rendering to the
+    * transient image.
+    */
+   if (flags & VK_RENDERING_RESUMING_BIT)
       return transient_iview;
 
-   /* This transient image is driver-internal and is bound directly as a rendering attachment
-    * without the application ever transitioning it out of VK_IMAGE_LAYOUT_UNDEFINED. Its
-    * compression metadata (DCC/FMASK/CMASK for color, HTILE for depth/stencil) would therefore
-    * never be initialized. Emit the UNDEFINED -> dst_layout transition the image would normally
-    * receive, so the metadata is initialized before it is used as a render target.
+   /* The contents of the transient image are undefined at the start of a render pass instance, and this
+    * transition flushes the previous render pass instances that used it before initializing its metadata.
     */
    radv_handle_rendering_image_transition(cmd_buffer, transient_iview, transient_iview->vk.layer_count, 0,
-                                          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_UNDEFINED, dst_layout, dst_layout,
-                                          NULL);
+                                          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_UNDEFINED, layout, layout, NULL);
 
    return transient_iview;
-
-fail:
-   vk_command_buffer_set_error(&cmd_buffer->vk, result);
-   radv_destroy_msrtss_transient(cmd_buffer, t);
-   return NULL;
 }
 
 static bool
-should_enable_msrtss(bool msrtss, const VkRenderingAttachmentInfo *att_info)
+should_enable_msrtss(const VkRenderingAttachmentInfo *att_info)
 {
-   if (!msrtss || att_info->resolveImageView != VK_NULL_HANDLE)
+   if (!att_info || att_info->imageView == VK_NULL_HANDLE || att_info->resolveImageView != VK_NULL_HANDLE)
       return false;
 
    VK_FROM_HANDLE(radv_image_view, iview, att_info->imageView);
@@ -11207,7 +10990,7 @@ should_enable_msrtss(bool msrtss, const VkRenderingAttachmentInfo *att_info)
 static inline bool
 radv_attachment_needs_msrtss_replicate(const VkRenderingAttachmentInfo *att_info, VkRenderingFlags flags)
 {
-   if (!att_info || att_info->imageView == VK_NULL_HANDLE || !should_enable_msrtss(true, att_info))
+   if (!should_enable_msrtss(att_info))
       return false;
 
    return !(flags & VK_RENDERING_RESUMING_BIT) && att_info->loadOp == VK_ATTACHMENT_LOAD_OP_LOAD;
@@ -11215,8 +10998,7 @@ radv_attachment_needs_msrtss_replicate(const VkRenderingAttachmentInfo *att_info
 
 static void
 radv_cmd_buffer_replicate_msrtss_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRenderingInfo *pRenderingInfo,
-                                           const struct radv_attachment *color_att,
-                                           const struct radv_attachment *ds_att)
+                                           const VkRenderingInfo *lowered)
 {
    const VkRenderingFlags flags = pRenderingInfo->flags;
    bool needs_replicate = false;
@@ -11258,29 +11040,145 @@ radv_cmd_buffer_replicate_msrtss_rendering(struct radv_cmd_buffer *cmd_buffer, c
          continue;
 
       VK_FROM_HANDLE(radv_image_view, src_iview, att_info->imageView);
+      VK_FROM_HANDLE(radv_image_view, dst_iview, lowered->pColorAttachments[i].imageView);
 
-      radv_meta_msrtss_replicate_attachment(cmd_buffer, src_iview, attachment_initial_layout(att_info),
-                                            color_att[i].iview, color_att[i].layout, VK_IMAGE_ASPECT_COLOR_BIT,
+      radv_meta_msrtss_replicate_attachment(cmd_buffer, src_iview, attachment_initial_layout(att_info), dst_iview,
+                                            get_image_layout(att_info), VK_IMAGE_ASPECT_COLOR_BIT,
                                             &pRenderingInfo->renderArea, layer_count);
    }
 
    if (radv_attachment_needs_msrtss_replicate(pRenderingInfo->pDepthAttachment, flags)) {
-      VK_FROM_HANDLE(radv_image_view, src_iview, pRenderingInfo->pDepthAttachment->imageView);
+      const VkRenderingAttachmentInfo *att_info = pRenderingInfo->pDepthAttachment;
+      VK_FROM_HANDLE(radv_image_view, src_iview, att_info->imageView);
+      VK_FROM_HANDLE(radv_image_view, dst_iview, lowered->pDepthAttachment->imageView);
 
-      radv_meta_msrtss_replicate_attachment(
-         cmd_buffer, src_iview, attachment_initial_layout(pRenderingInfo->pDepthAttachment), ds_att->iview,
-         ds_att->layout, VK_IMAGE_ASPECT_DEPTH_BIT, &pRenderingInfo->renderArea, layer_count);
+      radv_meta_msrtss_replicate_attachment(cmd_buffer, src_iview, attachment_initial_layout(att_info), dst_iview,
+                                            vk_image_layout_depth_only(get_image_layout(att_info)),
+                                            VK_IMAGE_ASPECT_DEPTH_BIT, &pRenderingInfo->renderArea, layer_count);
    }
 
    if (radv_attachment_needs_msrtss_replicate(pRenderingInfo->pStencilAttachment, flags)) {
-      VK_FROM_HANDLE(radv_image_view, src_iview, pRenderingInfo->pStencilAttachment->imageView);
+      const VkRenderingAttachmentInfo *att_info = pRenderingInfo->pStencilAttachment;
+      VK_FROM_HANDLE(radv_image_view, src_iview, att_info->imageView);
+      VK_FROM_HANDLE(radv_image_view, dst_iview, lowered->pStencilAttachment->imageView);
 
-      radv_meta_msrtss_replicate_attachment(
-         cmd_buffer, src_iview, attachment_initial_layout(pRenderingInfo->pStencilAttachment), ds_att->iview,
-         ds_att->stencil_layout, VK_IMAGE_ASPECT_STENCIL_BIT, &pRenderingInfo->renderArea, layer_count);
+      radv_meta_msrtss_replicate_attachment(cmd_buffer, src_iview, attachment_initial_layout(att_info), dst_iview,
+                                            vk_image_layout_stencil_only(get_image_layout(att_info)),
+                                            VK_IMAGE_ASPECT_STENCIL_BIT, &pRenderingInfo->renderArea, layer_count);
    }
 
    radv_meta_end(cmd_buffer);
+}
+
+/* MSRTSS is lowered in front of radv_cmd_buffer_begin_rendering(): single-sampled attachments are replaced by
+ * multisampled transient images, which are resolved to them.
+ */
+struct radv_msrtss_rendering_info {
+   VkRenderingInfo info;
+   VkRenderingAttachmentInfo color_atts[MAX_RTS];
+   VkRenderingAttachmentInfo depth_att;
+   VkRenderingAttachmentInfo stencil_att;
+};
+
+static void
+radv_lower_msrtss_attachment(VkRenderingAttachmentInfo *att_info, struct radv_image_view *transient, bool is_color)
+{
+   att_info->resolveImageView = att_info->imageView;
+   att_info->resolveImageLayout = get_image_layout(att_info);
+   att_info->imageView = radv_image_view_to_handle(transient);
+
+   /* From the Vulkan spec, "Multisampled Render To Single-Sampled":
+    *
+    *    "If storeOp or stencilStoreOp is equal to VK_ATTACHMENT_STORE_OP_STORE, the implicit image is
+    *     implicitly resolved prior to storage in the attachment."
+    *
+    * Resolving for other store ops would overwrite the single-sampled attachment, which must be
+    * preserved with VK_ATTACHMENT_STORE_OP_NONE if it is not written. Custom resolves are recorded by the
+    * application.
+    */
+   if (att_info->storeOp != VK_ATTACHMENT_STORE_OP_STORE && att_info->resolveMode != VK_RESOLVE_MODE_CUSTOM_BIT_EXT) {
+      att_info->resolveMode = VK_RESOLVE_MODE_NONE;
+   } else if (att_info->resolveMode == VK_RESOLVE_MODE_NONE) {
+      /* MSRTSS implies a resolve; integer formats and depth/stencil always support SAMPLE_ZERO. */
+      att_info->resolveMode = is_color && !vk_format_is_int(transient->vk.format) ? VK_RESOLVE_MODE_AVERAGE_BIT
+                                                                                  : VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+   }
+}
+
+static bool
+radv_lower_msrtss_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRenderingInfo *pRenderingInfo,
+                            struct radv_msrtss_rendering_info *lowered)
+{
+   const VkMultisampledRenderToSingleSampledInfoEXT *msrtss_info =
+      vk_find_struct_const(pRenderingInfo->pNext, MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT);
+   const VkRenderingAttachmentInfo *d_att_info = pRenderingInfo->pDepthAttachment;
+   const VkRenderingAttachmentInfo *s_att_info = pRenderingInfo->pStencilAttachment;
+   struct radv_image_view *d_transient = NULL;
+
+   if (!msrtss_info || !msrtss_info->multisampledRenderToSingleSampledEnable)
+      return false;
+
+   const VkSampleCountFlagBits samples = msrtss_info->rasterizationSamples;
+
+   lowered->info = *pRenderingInfo;
+   typed_memcpy(lowered->color_atts, pRenderingInfo->pColorAttachments, pRenderingInfo->colorAttachmentCount);
+   lowered->info.pColorAttachments = lowered->color_atts;
+
+   radv_meta_begin(cmd_buffer);
+
+   for (uint32_t i = 0; i < pRenderingInfo->colorAttachmentCount; i++) {
+      VkRenderingAttachmentInfo *att_info = &lowered->color_atts[i];
+
+      if (!should_enable_msrtss(att_info))
+         continue;
+
+      VK_FROM_HANDLE(radv_image_view, iview, att_info->imageView);
+      struct radv_image_view *transient = radv_get_msrtss_transient_image_view(
+         cmd_buffer, iview, get_image_layout(att_info), samples, pRenderingInfo->flags);
+      if (!transient)
+         goto fail;
+
+      radv_lower_msrtss_attachment(att_info, transient, true);
+   }
+
+   if (should_enable_msrtss(d_att_info)) {
+      VK_FROM_HANDLE(radv_image_view, iview, d_att_info->imageView);
+      d_transient = radv_get_msrtss_transient_image_view(cmd_buffer, iview, get_image_layout(d_att_info), samples,
+                                                         pRenderingInfo->flags);
+      if (!d_transient)
+         goto fail;
+
+      lowered->depth_att = *d_att_info;
+      lowered->info.pDepthAttachment = &lowered->depth_att;
+      radv_lower_msrtss_attachment(&lowered->depth_att, d_transient, false);
+   }
+
+   if (should_enable_msrtss(s_att_info)) {
+      struct radv_image_view *s_transient = d_transient;
+
+      /* Depth and stencil share the transient image if they share the image view. */
+      if (!d_transient || d_att_info->imageView != s_att_info->imageView) {
+         VK_FROM_HANDLE(radv_image_view, iview, s_att_info->imageView);
+         s_transient = radv_get_msrtss_transient_image_view(cmd_buffer, iview, get_image_layout(s_att_info), samples,
+                                                            pRenderingInfo->flags);
+         if (!s_transient)
+            goto fail;
+      }
+
+      lowered->stencil_att = *s_att_info;
+      lowered->info.pStencilAttachment = &lowered->stencil_att;
+      radv_lower_msrtss_attachment(&lowered->stencil_att, s_transient, false);
+   }
+
+   radv_meta_end(cmd_buffer);
+
+   radv_cmd_buffer_replicate_msrtss_rendering(cmd_buffer, pRenderingInfo, &lowered->info);
+
+   return true;
+
+fail:
+   radv_meta_end(cmd_buffer);
+   return false;
 }
 
 static void
@@ -11323,15 +11221,6 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
    if (!inside_meta_op)
       radv_meta_begin(cmd_buffer);
 
-   const struct VkMultisampledRenderToSingleSampledInfoEXT *msrtss_info =
-      vk_find_struct_const(pRenderingInfo->pNext, MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT);
-   const bool msrtss = msrtss_info ? msrtss_info->multisampledRenderToSingleSampledEnable : false;
-   const bool resuming = pRenderingInfo->flags & VK_RENDERING_RESUMING_BIT;
-
-   /* Secondary command buffers continuing a render pass render to the attachments of the primary. */
-   const bool continues_render_pass = cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY &&
-                                      (cmd_buffer->usage_flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT);
-
    uint32_t color_samples = 0, ds_samples = 0;
    struct radv_attachment color_att[MAX_RTS];
    for (uint32_t i = 0; i < pRenderingInfo->colorAttachmentCount; i++) {
@@ -11342,16 +11231,6 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
          continue;
 
       VK_FROM_HANDLE(radv_image_view, iview, att_info->imageView);
-      struct radv_image_view *iview_ss = NULL;
-
-      if (should_enable_msrtss(msrtss, att_info)) {
-         iview_ss = iview;
-         iview = radv_create_msrtss_transient_image_view(cmd_buffer, iview, get_image_layout(att_info),
-                                                         msrtss_info->rasterizationSamples, pRenderingInfo->flags);
-         if (!iview)
-            return;
-      }
-
       color_att[i].format = iview->vk.format;
       color_att[i].iview = iview;
       color_att[i].flags = get_rendering_attachment_flags(pRenderingInfo, att_info);
@@ -11362,19 +11241,6 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
          color_att[i].resolve_mode = att_info->resolveMode;
          color_att[i].resolve_iview = radv_image_view_from_handle(att_info->resolveImageView);
          color_att[i].resolve_layout = att_info->resolveImageLayout;
-      }
-
-      if (iview_ss) {
-         color_att[i].msrtss = !continues_render_pass;
-         color_att[i].skip_msrtss_resolve = att_info->storeOp != VK_ATTACHMENT_STORE_OP_STORE;
-         color_att[i].resolve_iview = iview_ss;
-         color_att[i].resolve_mode = att_info->resolveMode;
-         if (color_att[i].resolve_mode == VK_RESOLVE_MODE_NONE) {
-            /* MSRTSS implies a resolve; integer formats only allow SAMPLE_ZERO. */
-            color_att[i].resolve_mode =
-               vk_format_is_int(iview_ss->vk.format) ? VK_RESOLVE_MODE_SAMPLE_ZERO_BIT : VK_RESOLVE_MODE_AVERAGE_BIT;
-         }
-         color_att[i].resolve_layout = get_image_layout(att_info);
       }
 
       color_samples = MAX2(color_samples, color_att[i].iview->vk.image->samples);
@@ -11397,7 +11263,7 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
       screen_scissor.width = MIN2(screen_scissor.width, iview->vk.extent.width);
       screen_scissor.height = MIN2(screen_scissor.height, iview->vk.extent.height);
 
-      if ((!resuming || color_att[i].msrtss) &&
+      if (!(pRenderingInfo->flags & VK_RENDERING_RESUMING_BIT) &&
           color_att[i].flags & VK_RENDERING_ATTACHMENT_INPUT_ATTACHMENT_FEEDBACK_BIT_KHR) {
          radv_handle_color_fbfetch_output(cmd_buffer, &color_att[i], pRenderingInfo->layerCount,
                                           pRenderingInfo->viewMask);
@@ -11428,23 +11294,6 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
             ds_att.resolve_layout = d_att_info->resolveImageLayout;
          }
 
-         if (should_enable_msrtss(msrtss, d_att_info)) {
-            struct radv_image_view *iview_ss = d_iview;
-
-            d_iview = radv_create_msrtss_transient_image_view(cmd_buffer, d_iview, get_image_layout(d_att_info),
-                                                              msrtss_info->rasterizationSamples, pRenderingInfo->flags);
-            if (!d_iview)
-               return;
-            d_res_iview = iview_ss;
-            ds_att.msrtss = !continues_render_pass;
-            ds_att.skip_msrtss_resolve = d_att_info->storeOp != VK_ATTACHMENT_STORE_OP_STORE;
-            ds_att.resolve_mode = d_att_info->resolveMode;
-            /* MSRTSS implies a resolve; SAMPLE_ZERO is the only mode always supported. */
-            if (ds_att.resolve_mode == VK_RESOLVE_MODE_NONE)
-               ds_att.resolve_mode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-            ds_att.resolve_layout = get_image_layout(d_att_info);
-         }
-
          initial_depth_layout = vk_image_layout_depth_only(initial_depth_layout);
          ds_att.layout = vk_image_layout_depth_only(ds_att.layout);
          ds_att.resolve_layout = vk_image_layout_depth_only(ds_att.resolve_layout);
@@ -11459,27 +11308,6 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
             s_res_iview = radv_image_view_from_handle(s_att_info->resolveImageView);
             ds_att.stencil_resolve_mode = s_att_info->resolveMode;
             ds_att.stencil_resolve_layout = s_att_info->resolveImageLayout;
-         }
-
-         if (should_enable_msrtss(msrtss, s_att_info)) {
-            struct radv_image_view *iview_ss = s_iview;
-
-            /* If depth and stencil share the same iview, reuse the transient. */
-            if (d_iview && d_res_iview == s_iview)
-               s_iview = d_iview;
-            else
-               s_iview =
-                  radv_create_msrtss_transient_image_view(cmd_buffer, s_iview, get_image_layout(s_att_info),
-                                                          msrtss_info->rasterizationSamples, pRenderingInfo->flags);
-            if (!s_iview)
-               return;
-            s_res_iview = iview_ss;
-            ds_att.msrtss = !continues_render_pass;
-            ds_att.skip_msrtss_stencil_resolve = s_att_info->storeOp != VK_ATTACHMENT_STORE_OP_STORE;
-            ds_att.stencil_resolve_mode = s_att_info->resolveMode;
-            if (ds_att.stencil_resolve_mode == VK_RESOLVE_MODE_NONE)
-               ds_att.stencil_resolve_mode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-            ds_att.stencil_resolve_layout = get_image_layout(s_att_info);
          }
 
          initial_stencil_layout = vk_image_layout_stencil_only(initial_stencil_layout);
@@ -11523,7 +11351,8 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
       screen_scissor.width = MIN2(screen_scissor.width, ds_att.iview->vk.extent.width);
       screen_scissor.height = MIN2(screen_scissor.height, ds_att.iview->vk.extent.height);
 
-      if ((!resuming || ds_att.msrtss) && ds_att.flags & VK_RENDERING_ATTACHMENT_INPUT_ATTACHMENT_FEEDBACK_BIT_KHR) {
+      if (!(pRenderingInfo->flags & VK_RENDERING_RESUMING_BIT) &&
+          ds_att.flags & VK_RENDERING_ATTACHMENT_INPUT_ATTACHMENT_FEEDBACK_BIT_KHR) {
          radv_handle_depth_fbfetch_output(cmd_buffer, &ds_att, ds_att_aspects, pRenderingInfo->layerCount,
                                           pRenderingInfo->viewMask, sample_locs_info);
       }
@@ -11610,10 +11439,6 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
    if (cmd_buffer->vk.render_pass)
       radv_describe_barrier_end(cmd_buffer);
 
-   /* Resumed MSRTSS images aren't reloaded: their memory is shared with the suspended render pass instance. */
-   if (msrtss && !continues_render_pass)
-      radv_cmd_buffer_replicate_msrtss_rendering(cmd_buffer, pRenderingInfo, color_att, &ds_att);
-
    /* Now that we've done any layout transitions which may invoke meta, we can
     * fill out the actual rendering info and set up for the client's render pass.
     */
@@ -11658,12 +11483,7 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
    const uint32_t maxx = minx + render->area.extent.width;
    const uint32_t maxy = miny + render->area.extent.height;
 
-   bool has_msrtss = ds_att.msrtss;
-   for (uint32_t i = 0; i < pRenderingInfo->colorAttachmentCount; i++)
-      has_msrtss |= color_att[i].msrtss;
-
-   /* Resumed MSRTSS attachments get new images, so the render area and framebuffer state must be emitted again. */
-   if (resuming && !has_msrtss)
+   if (pRenderingInfo->flags & VK_RENDERING_RESUMING_BIT)
       return;
 
    radeon_check_space(device->ws, cs->b, 10);
@@ -11706,9 +11526,7 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
 
    radv_emit_framebuffer_state(cmd_buffer);
 
-   /* Load operations aren't performed when resuming; just keep the existing logic. */
-   if (!resuming)
-      radv_cmd_buffer_clear_rendering(cmd_buffer, pRenderingInfo);
+   radv_cmd_buffer_clear_rendering(cmd_buffer, pRenderingInfo);
 }
 
 static void
@@ -11722,21 +11540,7 @@ radv_cmd_buffer_end_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRender
    VkRenderingAttachmentInfo color_atts[MAX_RTS];
    VkRenderingAttachmentFlagsInfoKHR color_atts_flags[MAX_RTS];
    for (uint32_t i = 0; i < render->color_att_count; i++) {
-      VkResolveModeFlagBits resolve_mode = render->color_att[i].resolve_mode;
-
-      if (render->color_att[i].skip_msrtss_resolve) {
-         /* From the Vulkan spec, "Multisampled Render To Single-Sampled":
-          *
-          *    "If storeOp or stencilStoreOp is equal to VK_ATTACHMENT_STORE_OP_STORE, the implicit image is
-          *     implicitly resolved prior to storage in the attachment."
-          *
-          * Resolving for other store ops would overwrite the single-sampled attachment, which must be
-          * preserved with VK_ATTACHMENT_STORE_OP_NONE if it is not written.
-          */
-         resolve_mode = VK_RESOLVE_MODE_NONE;
-      }
-
-      if (resolve_mode != VK_RESOLVE_MODE_NONE)
+      if (render->color_att[i].resolve_mode != VK_RESOLVE_MODE_NONE)
          need_resolve = true;
 
       color_atts_flags[i] = (VkRenderingAttachmentFlagsInfoKHR){
@@ -11749,7 +11553,7 @@ radv_cmd_buffer_end_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRender
          .pNext = &color_atts_flags[i],
          .imageView = radv_image_view_to_handle(render->color_att[i].iview),
          .imageLayout = render->color_att[i].layout,
-         .resolveMode = resolve_mode,
+         .resolveMode = render->color_att[i].resolve_mode,
          .resolveImageView = radv_image_view_to_handle(render->color_att[i].resolve_iview),
          .resolveImageLayout = render->color_att[i].resolve_layout,
       };
@@ -11764,12 +11568,12 @@ radv_cmd_buffer_end_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRender
       .pNext = &depth_att_flags,
       .imageView = radv_image_view_to_handle(render->ds_att.iview),
       .imageLayout = render->ds_att.layout,
-      .resolveMode = render->ds_att.skip_msrtss_resolve ? VK_RESOLVE_MODE_NONE : render->ds_att.resolve_mode,
+      .resolveMode = render->ds_att.resolve_mode,
       .resolveImageView = radv_image_view_to_handle(render->ds_att.resolve_iview),
       .resolveImageLayout = render->ds_att.resolve_layout,
 
    };
-   if (depth_att.resolveMode != VK_RESOLVE_MODE_NONE)
+   if (render->ds_att.resolve_mode != VK_RESOLVE_MODE_NONE)
       need_resolve = true;
 
    const VkRenderingAttachmentFlagsInfoKHR stencil_att_flags = {
@@ -11781,13 +11585,12 @@ radv_cmd_buffer_end_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRender
       .pNext = &stencil_att_flags,
       .imageView = radv_image_view_to_handle(render->ds_att.iview),
       .imageLayout = render->ds_att.stencil_layout,
-      .resolveMode =
-         render->ds_att.skip_msrtss_stencil_resolve ? VK_RESOLVE_MODE_NONE : render->ds_att.stencil_resolve_mode,
+      .resolveMode = render->ds_att.stencil_resolve_mode,
       .resolveImageView = radv_image_view_to_handle(render->ds_att.resolve_iview),
       .resolveImageLayout = render->ds_att.stencil_resolve_layout,
    };
 
-   if (stencil_att.resolveMode != VK_RESOLVE_MODE_NONE)
+   if (render->ds_att.stencil_resolve_mode != VK_RESOLVE_MODE_NONE)
       need_resolve = true;
 
    VkSampleLocationEXT sample_locs[MAX_SAMPLE_LOCATIONS];
@@ -11814,7 +11617,6 @@ radv_cmd_buffer_end_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRender
       .pStencilAttachment = &stencil_att,
    };
 
-   /* MSRTSS images aren't resolved when suspending either: the resuming render pass keeps rendering to them. */
    if (render->flags & (VK_RENDERING_SUSPENDING_BIT | VK_RENDERING_CUSTOM_RESOLVE_BIT_EXT))
       need_resolve = false;
 
@@ -11854,7 +11656,10 @@ radv_CmdBeginRendering(VkCommandBuffer commandBuffer, const VkRenderingInfo *pRe
 
    radv_CmdSetRenderingInputAttachmentIndices(commandBuffer, &ria_info);
 
-   radv_cmd_buffer_begin_rendering(cmd_buffer, pRenderingInfo);
+   struct radv_msrtss_rendering_info msrtss_data;
+   const VkRenderingInfo *rendering_info =
+      radv_lower_msrtss_rendering(cmd_buffer, pRenderingInfo, &msrtss_data) ? &msrtss_data.info : pRenderingInfo;
+   radv_cmd_buffer_begin_rendering(cmd_buffer, rendering_info);
 
    radv_resume_conditional_rendering(cmd_buffer);
 }
@@ -13156,14 +12961,16 @@ radv_emit_msrtss_input_attachments(struct radv_cmd_buffer *cmd_buffer)
    for (uint32_t i = 0; i < render->color_att_count; i++) {
       const uint8_t bit = d->vk.ial.color_map[i];
 
-      if (render->color_att[i].msrtss && bit < RADV_MSRTSS_MAX_INPUTS) {
+      if (render->color_att[i].iview && render->color_att[i].iview->image->msrtss_transient &&
+          bit < RADV_MSRTSS_MAX_INPUTS) {
          mask |= BITFIELD_BIT(bit);
          iviews[bit] = render->color_att[i].iview;
          aspects[bit] = VK_IMAGE_ASPECT_COLOR_BIT;
       }
    }
 
-   if (render->ds_att.msrtss && (render->ds_att.iview->vk.usage & VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT)) {
+   if (render->ds_att.iview && render->ds_att.iview->image->msrtss_transient &&
+       (render->ds_att.iview->vk.usage & VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT)) {
       const struct {
          VkImageAspectFlagBits aspect;
          uint8_t index;

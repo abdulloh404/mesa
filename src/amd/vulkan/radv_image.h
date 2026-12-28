@@ -75,6 +75,9 @@ struct radv_image {
     */
    uint64_t hiz_metadata_offset;
 
+   /* Multisampled image rendered to instead of a single-sampled image view with MSRTSS. */
+   bool msrtss_transient;
+
    unsigned plane_count;
    bool disjoint;
    struct radv_image_plane planes[0];

@@ -13,6 +13,7 @@
 #include "tools/radv_debug.h"
 #include "radv_buffer.h"
 #include "radv_buffer_view.h"
+#include "radv_device_memory.h"
 #include "radv_entrypoints.h"
 #include "radv_formats.h"
 #include "radv_image.h"
@@ -736,9 +737,163 @@ radv_hiz_image_view_init(struct radv_image_view *iview, struct radv_device *devi
    ac_build_gfx12_hiz_descriptor(&hiz_state, desc);
 }
 
+struct radv_msrtss_transient {
+   VkImage image;
+   VkDeviceMemory memory;
+   VkImageView iview;
+};
+
+static void
+radv_destroy_msrtss_transient(struct radv_device *device, struct radv_msrtss_transient *transient)
+{
+   VkDevice _device = radv_device_to_handle(device);
+   const VkAllocationCallbacks *alloc = &device->meta_state.alloc;
+
+   radv_DestroyImageView(_device, transient->iview, alloc);
+   radv_DestroyImage(_device, transient->image, alloc);
+   radv_FreeMemory(_device, transient->memory, alloc);
+   free(transient);
+}
+
+static VkResult
+radv_create_msrtss_transient(struct radv_device *device, const struct radv_image_view *iview,
+                             VkSampleCountFlagBits samples, struct radv_msrtss_transient **transient_out)
+{
+   VkDevice _device = radv_device_to_handle(device);
+   const VkAllocationCallbacks *alloc = &device->meta_state.alloc;
+   const struct radv_image *image = iview->image;
+   VkResult result;
+
+   /* MSRTSS only supports 2D images. Multisampled images have a single mip level, so the transient
+    * image only covers the attached one.
+    */
+   assert(image->vk.image_type == VK_IMAGE_TYPE_2D);
+
+   struct radv_msrtss_transient *transient = calloc(1, sizeof(*transient));
+   if (!transient)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+
+   const VkImageCreateInfo info = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+      .imageType = VK_IMAGE_TYPE_2D,
+      .format = image->vk.format,
+      .extent = vk_image_mip_level_extent(&image->vk, iview->vk.base_mip_level),
+      .mipLevels = 1,
+      .arrayLayers = image->vk.array_layers,
+      .samples = samples,
+      .tiling = VK_IMAGE_TILING_OPTIMAL,
+      .usage = iview->vk.usage,
+      .flags = image->vk.create_flags & ~VK_IMAGE_CREATE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_BIT_EXT,
+      .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+      .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+   };
+
+   result =
+      radv_image_create(_device, &(struct radv_image_create_info){.vk_info = &info}, alloc, &transient->image, true);
+   if (result != VK_SUCCESS)
+      goto fail;
+
+   radv_image_from_handle(transient->image)->msrtss_transient = true;
+
+   const VkImageMemoryRequirementsInfo2 req_info = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2,
+      .image = transient->image,
+   };
+   VkMemoryRequirements2 reqs = {.sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2};
+   radv_GetImageMemoryRequirements2(_device, &req_info, &reqs);
+
+   const VkPhysicalDeviceMemoryProperties *mem_props = &radv_device_physical(device)->memory_properties;
+   uint32_t mem_type_index = UINT32_MAX;
+   u_foreach_bit (i, reqs.memoryRequirements.memoryTypeBits) {
+      if (mem_props->memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
+         mem_type_index = i;
+         break;
+      }
+   }
+   assert(mem_type_index != UINT32_MAX);
+
+   const VkMemoryAllocateInfo alloc_info = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+      .allocationSize = reqs.memoryRequirements.size,
+      .memoryTypeIndex = mem_type_index,
+   };
+   result = radv_alloc_memory(device, &alloc_info, alloc, &transient->memory, true);
+   if (result != VK_SUCCESS)
+      goto fail;
+
+   const VkBindImageMemoryInfo bind = {
+      .sType = VK_STRUCTURE_TYPE_BIND_IMAGE_MEMORY_INFO,
+      .image = transient->image,
+      .memory = transient->memory,
+   };
+   result = radv_BindImageMemory2(_device, 1, &bind);
+   if (result != VK_SUCCESS)
+      goto fail;
+
+   const VkImageViewCreateInfo view_info = {
+      .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+      .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
+      .image = transient->image,
+      .viewType = iview->vk.view_type,
+      .format = iview->vk.format,
+      .subresourceRange =
+         {
+            .aspectMask = iview->vk.aspects,
+            .baseMipLevel = 0,
+            .levelCount = 1,
+            .baseArrayLayer = iview->vk.base_array_layer,
+            .layerCount = iview->vk.layer_count,
+         },
+   };
+   result = radv_CreateImageView(_device, &view_info, alloc, &transient->iview);
+   if (result != VK_SUCCESS)
+      goto fail;
+
+   *transient_out = transient;
+   return VK_SUCCESS;
+
+fail:
+   radv_destroy_msrtss_transient(device, transient);
+   return result;
+}
+
+VkResult
+radv_image_view_get_msrtss_transient(struct radv_device *device, struct radv_image_view *iview,
+                                     VkSampleCountFlagBits samples, struct radv_image_view **transient_iview)
+{
+   const uint32_t log2_samples = util_logbase2(samples);
+   assert(log2_samples < ARRAY_SIZE(iview->msrtss_transients));
+
+   struct radv_msrtss_transient *transient = p_atomic_read(&iview->msrtss_transients[log2_samples]);
+   if (!transient) {
+      struct radv_msrtss_transient *new_transient;
+
+      VkResult result = radv_create_msrtss_transient(device, iview, samples, &new_transient);
+      if (result != VK_SUCCESS)
+         return result;
+
+      /* Command buffers using the image view can be recorded concurrently, keep the first one. */
+      transient = p_atomic_cmpxchg_ptr(&iview->msrtss_transients[log2_samples], NULL, new_transient);
+      if (transient)
+         radv_destroy_msrtss_transient(device, new_transient);
+      else
+         transient = new_transient;
+   }
+
+   *transient_iview = radv_image_view_from_handle(transient->iview);
+   return VK_SUCCESS;
+}
+
 void
 radv_image_view_finish(struct radv_image_view *iview)
 {
+   struct radv_device *device = container_of(iview->vk.base.device, struct radv_device, vk);
+
+   for (uint32_t i = 0; i < ARRAY_SIZE(iview->msrtss_transients); i++) {
+      if (iview->msrtss_transients[i])
+         radv_destroy_msrtss_transient(device, iview->msrtss_transients[i]);
+   }
+
    vk_image_view_finish(&iview->vk);
 }
 
