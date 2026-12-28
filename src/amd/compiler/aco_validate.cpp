@@ -249,6 +249,10 @@ validate_ir(Program* program)
                         "Operand has to be vcc", instr.get());
                } else if (fixed_reg == fixed_imm) {
                   check(instr->operands[i].isLiteral(), "Operand has to be literal", instr.get());
+                  check(instr->operands[i].bytes() == type.bytes(), "Immediate has wrong size",
+                        instr.get());
+                  check(type.bytes() != 8 || instr->operands[i].isLiteral64(),
+                        "Operand has to be literal64", instr.get());
                } else {
                   check(instr->operands[i].size() == type.dwords() ||
                            (instr->operands[i].isFixed() && instr->operands[i].physReg() >= 128 &&

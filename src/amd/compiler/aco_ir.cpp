@@ -1696,7 +1696,7 @@ get_tied_defs(Instruction* instr)
    if (instr->opcode == aco_opcode::v_interp_p2_f32 || instr->opcode == aco_opcode::v_mac_f32 ||
        instr->opcode == aco_opcode::v_fmac_f32 || instr->opcode == aco_opcode::v_mac_f16 ||
        instr->opcode == aco_opcode::v_fmac_f16 || instr->opcode == aco_opcode::v_mac_legacy_f32 ||
-       instr->opcode == aco_opcode::v_fmac_legacy_f32 ||
+       instr->opcode == aco_opcode::v_fmac_legacy_f32 || instr->opcode == aco_opcode::v_fmac_f64 ||
        instr->opcode == aco_opcode::v_pk_fmac_f16 || instr->opcode == aco_opcode::v_writelane_b32 ||
        instr->opcode == aco_opcode::v_writelane_b32_e64 ||
        instr->opcode == aco_opcode::v_dot4c_i32_i8 ||

@@ -251,6 +251,7 @@ EXEC_LOHI = SrcDestInfo(AcoBaseType.aco_base_type_uint, 64, 1, FixedReg.fixed_ex
 EXEC = SrcDestInfo(AcoBaseType.aco_base_type_lanemask, 1, 1, FixedReg.fixed_exec, False)
 SCC = SrcDestInfo(AcoBaseType.aco_base_type_uint, 32, 1, FixedReg.fixed_scc, False)
 IMM = SrcDestInfo(AcoBaseType.aco_base_type_none, 32, 1, FixedReg.fixed_imm, False)
+IMM64 = SrcDestInfo(AcoBaseType.aco_base_type_none, 64, 1, FixedReg.fixed_imm, False)
 U16 = SrcDestInfo(AcoBaseType.aco_base_type_uint, 16, 1, FixedReg.not_fixed, False)
 U32 = SrcDestInfo(AcoBaseType.aco_base_type_uint, 32, 1, FixedReg.not_fixed, False)
 U64 = SrcDestInfo(AcoBaseType.aco_base_type_uint, 64, 1, FixedReg.not_fixed, False)
@@ -1013,6 +1014,9 @@ VOP2 = {
    ("v_lshlrev_b64",       dst(U64),      src(U32, U64), op(gfx12=0x1f, gfx13=0x22), InstrClass.Valu64),
    ("v_min_f64",           dst(F64),      src(F64, F64), op(gfx12=0x0d), InstrClass.ValuDoubleAdd), #v_min_num_f64 in GFX12
    ("v_max_f64",           dst(F64),      src(F64, F64), op(gfx12=0x0e), InstrClass.ValuDoubleAdd), #v_max_num_f64 in GFX12
+   ("v_fmac_f64",          dst(F64),      src(F64, F64, F64), op(gfx13=0x1f), InstrClass.ValuDouble),
+   ("v_fmamk_f64",         dst(noMods(F64)), noMods(src(F64, F64, IMM64)), op(gfx13=0x20), InstrClass.ValuDouble),
+   ("v_fmaak_f64",         dst(noMods(F64)), noMods(src(F64, F64, IMM64)), op(gfx13=0x21), InstrClass.ValuDouble),
 }
 for (name, defs, ops, num, cls) in default_class(VOP2, InstrClass.Valu32):
    insn(name, num, Format.VOP2, cls, definitions = defs, operands = ops)
