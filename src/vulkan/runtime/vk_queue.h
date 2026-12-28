@@ -289,6 +289,17 @@ struct vk_queue_submit {
    VkSparseImageOpaqueMemoryBindInfo *image_opaque_binds;
    VkSparseImageMemoryBindInfo *image_binds;
 
+   /* VK_KHR_win32_keyed_mutex */
+   uint32_t acquire_count;
+   uint32_t release_count;
+
+   struct vk_device_memory **acquire_syncs;
+   uint64_t *acquire_keys;
+   uint32_t *acquire_timeouts;
+
+   struct vk_device_memory **release_syncs;
+   uint64_t *release_keys;
+
    uint32_t perf_pass_index;
 
    /* Used internally; should be ignored by drivers */

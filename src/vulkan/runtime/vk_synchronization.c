@@ -408,7 +408,9 @@ vk_common_QueueSubmit(
 
    STACK_ARRAY(VkSubmitInfo2, submit_info_2, submitCount);
    STACK_ARRAY(VkPerformanceQuerySubmitInfoKHR, perf_query_submit_info, submitCount);
-
+#ifdef _WIN32
+   STACK_ARRAY(VkWin32KeyedMutexAcquireReleaseInfoKHR, keyed_mutex_acq_rel_info, submitCount);
+#endif
    uint32_t n_wait_semaphores = 0;
    uint32_t n_command_buffers = 0;
    uint32_t n_signal_semaphores = 0;
@@ -517,6 +519,17 @@ vk_common_QueueSubmit(
          perf_query_submit_info[s].pNext = NULL;
          __vk_append_struct(&submit_info_2[s], &perf_query_submit_info[s]);
       }
+
+#ifdef _WIN32
+      const VkWin32KeyedMutexAcquireReleaseInfoKHR *keyed_mutex_info =
+         vk_find_struct_const(pSubmits[s].pNext,
+                              WIN32_KEYED_MUTEX_ACQUIRE_RELEASE_INFO_KHR);
+      if (keyed_mutex_info) {
+         keyed_mutex_acq_rel_info[s] = *keyed_mutex_info;
+         keyed_mutex_acq_rel_info[s].pNext = NULL;
+         __vk_append_struct(&submit_info_2[s], &keyed_mutex_acq_rel_info[s]);
+      }
+#endif
 
       n_wait_semaphores += pSubmits[s].waitSemaphoreCount;
       n_command_buffers += pSubmits[s].commandBufferCount;

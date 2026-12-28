@@ -33,6 +33,7 @@
 #include "vk_command_pool.h"
 #include "vk_common_entrypoints.h"
 #include "vk_device.h"
+#include "vk_device_memory.h"
 #include "vk_fence.h"
 #include "vk_log.h"
 #include "vk_physical_device.h"
@@ -179,6 +180,8 @@ vk_queue_submit_alloc(struct vk_queue *queue,
                       uint32_t bind_entry_count,
                       uint32_t image_bind_entry_count,
                       uint32_t signal_count,
+                      uint32_t acquire_count,
+                      uint32_t release_count,
                       bool is_protected,
                       VkSystemAllocationScope scope)
 {
@@ -199,6 +202,13 @@ vk_queue_submit_alloc(struct vk_queue *queue,
                       image_bind_entry_count);
    VK_MULTIALLOC_DECL(&ma, struct vk_sync_signal, signals, signal_count);
    VK_MULTIALLOC_DECL(&ma, struct vk_sync *, wait_temps, wait_count);
+
+   VK_MULTIALLOC_DECL(&ma, struct vk_device_memory *, acquire_syncs, acquire_count);
+   VK_MULTIALLOC_DECL(&ma, uint64_t, acquire_keys, acquire_count);
+   VK_MULTIALLOC_DECL(&ma, uint32_t, acquire_timeouts, acquire_count);
+
+   VK_MULTIALLOC_DECL(&ma, struct vk_device_memory *, release_syncs, release_count);
+   VK_MULTIALLOC_DECL(&ma, uint64_t, release_keys, release_count);
 
    struct vk_sync_timeline_point **wait_points = NULL, **signal_points = NULL;
    if (queue->base.device->timeline_mode == VK_DEVICE_TIMELINE_MODE_EMULATED) {
@@ -224,6 +234,13 @@ vk_queue_submit_alloc(struct vk_queue *queue,
    submit->_wait_points    = wait_points;
    submit->_signal_points  = signal_points;
    submit->is_protected    = is_protected;
+
+   submit->acquire_syncs    = acquire_syncs;
+   submit->acquire_keys     = acquire_keys;
+   submit->acquire_timeouts = acquire_timeouts;
+
+   submit->release_syncs = release_syncs;
+   submit->release_keys  = release_keys;
 
    return submit;
 }
@@ -464,6 +481,11 @@ vk_queue_submits_merge(struct vk_queue *queue,
         second->wait_count))
       return NULL;
 
+   /* Don't merge if there are keyed mutex acquires/releases */
+   if (first->acquire_count > 0 || first->release_count > 0 ||
+       second->acquire_count > 0 || second->release_count > 0)
+      return NULL;
+
    if (vk_queue_submit_has_bind(first) != vk_queue_submit_has_bind(second))
       return NULL;
 
@@ -502,7 +524,7 @@ vk_queue_submits_merge(struct vk_queue *queue,
       first->_bind_entry_count + second->_bind_entry_count,
       first->_image_bind_entry_count + second->_image_bind_entry_count,
       first->signal_count + second->signal_count,
-      first->is_protected,
+      0, 0, first->is_protected,
       VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
    if (merged == NULL)
       return NULL;
@@ -927,6 +949,18 @@ vk_queue_submit_create(struct vk_queue *queue,
    uint32_t signal_count = info->signal_count +
                            (info->fence != NULL);
 
+   uint32_t acquire_count = 0;
+   uint32_t release_count = 0;
+
+#ifdef _WIN32
+   const VkWin32KeyedMutexAcquireReleaseInfoKHR *keyed_mutex_info =
+      vk_find_struct_const(info->pNext, WIN32_KEYED_MUTEX_ACQUIRE_RELEASE_INFO_KHR);
+   if (keyed_mutex_info) {
+      acquire_count = keyed_mutex_info->acquireCount;
+      release_count = keyed_mutex_info->releaseCount;
+   }
+#endif
+
    struct vk_queue_submit *submit =
       vk_queue_submit_alloc(queue, info->wait_count,
                             info->command_buffer_count,
@@ -936,6 +970,8 @@ vk_queue_submit_create(struct vk_queue *queue,
                             sparse_memory_bind_entry_count,
                             sparse_memory_image_bind_entry_count,
                             signal_count,
+                            acquire_count,
+                            release_count,
                             info->is_protected,
                             vk_queue_submit_scope(queue, info->single_batch,
                                                   info->wait_count));
@@ -981,6 +1017,23 @@ vk_queue_submit_create(struct vk_queue *queue,
       vk_queue_submit_add_fence_signal(queue, submit, info->fence);
 
    assert(signal_count == submit->signal_count);
+
+#ifdef _WIN32
+   for (uint32_t i = 0; i < acquire_count; i++) {
+      VK_FROM_HANDLE(vk_device_memory, mem, keyed_mutex_info->pAcquireSyncs[i]);
+      submit->acquire_syncs[i] = mem;
+      submit->acquire_keys[i] = keyed_mutex_info->pAcquireKeys[i];
+      submit->acquire_timeouts[i] = keyed_mutex_info->pAcquireTimeouts[i];
+      submit->acquire_count++;
+   }
+
+   for (uint32_t i = 0; i < release_count; i++) {
+      VK_FROM_HANDLE(vk_device_memory, mem, keyed_mutex_info->pReleaseSyncs[i]);
+      submit->release_syncs[i] = mem;
+      submit->release_keys[i] = keyed_mutex_info->pReleaseKeys[i];
+      submit->release_count++;
+   }
+#endif
 
    *submit_out = submit;
 
@@ -1230,7 +1283,7 @@ vk_queue_signal_sync(struct vk_queue *queue,
                      uint32_t signal_value)
 {
    struct vk_queue_submit *submit =
-      vk_queue_submit_alloc(queue, 0, 0, 0, 0, 0, 0, 0, 1, false,
+      vk_queue_submit_alloc(queue, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, false,
                             vk_queue_submit_scope(queue, true, 0));
    if (unlikely(submit == NULL))
       return vk_error(queue, VK_ERROR_OUT_OF_HOST_MEMORY);
