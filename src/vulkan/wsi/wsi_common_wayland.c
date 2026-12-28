@@ -2406,8 +2406,10 @@ pick_format_from_surface_dmabuf_feedback(struct wsi_wl_surface *wsi_wl_surface,
 {
    struct wsi_wl_format *f = NULL;
 
-   /* If the main_device was not advertised, we don't have valid feedback */
-   if (wsi_wl_surface->dmabuf_feedback.main_device == 0)
+   /* Version 6 advertises sampling devices in the tranches. */
+   if (wsi_wl_surface->dmabuf_feedback.main_device == 0 &&
+       zwp_linux_dmabuf_feedback_v1_get_version(wsi_wl_surface->wl_dmabuf_feedback) <
+          ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_SAMPLING_SINCE_VERSION)
       return NULL;
 
    util_dynarray_foreach(&wsi_wl_surface->dmabuf_feedback.tranches,
