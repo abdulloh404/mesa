@@ -292,7 +292,8 @@ st_feedback_draw_vbo(struct gl_context *ctx,
       if (res->target != PIPE_BUFFER) {
          first_level = view->u.tex.first_level;
          last_level = view->u.tex.last_level;
-         num_layers = view->u.tex.last_layer - view->u.tex.first_layer + 1;
+         if (res->target != PIPE_TEXTURE_3D)
+            num_layers = view->u.tex.last_layer - view->u.tex.first_layer + 1;
          base_addr = UINTPTR_MAX;
 
          for (unsigned j = first_level; j <= last_level; j++) {
