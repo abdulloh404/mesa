@@ -87,9 +87,10 @@ struct blitter_context_priv
    /* FS which outputs a color from a texture where
     * the 1st index indicates the texture type / destination type,
     * the 2nd index is the PIPE_TEXTURE_* to be sampled,
-    * the 3rd index is 0 = use TEX, 1 = use TXF.
+    * the 3rd index is 0 = use TEX, 1 = use TXF, 2 = use TXF with a bilinear
+    * filter (emulate_linear_filter).
     */
-   void *fs_texfetch_col[5][PIPE_MAX_TEXTURE_TYPES][2];
+   void *fs_texfetch_col[5][PIPE_MAX_TEXTURE_TYPES][3];
 
    /* FS which outputs a depth from a texture, where
     * the 1st index is the PIPE_TEXTURE_* to be sampled,
@@ -483,7 +484,7 @@ void util_blitter_destroy(struct blitter_context *blitter)
 
    for (i = 0; i < PIPE_MAX_TEXTURE_TYPES; i++) {
       for (unsigned type = 0; type < ARRAY_SIZE(ctx->fs_texfetch_col); ++type) {
-         for (unsigned inst = 0; inst < 2; inst++) {
+         for (unsigned inst = 0; inst < 3; inst++) {
             if (ctx->fs_texfetch_col[type][i][inst])
                ctx->delete_fs_state(pipe, ctx->fs_texfetch_col[type][i][inst]);
          }
@@ -1057,18 +1058,25 @@ static void *blitter_get_fs_texfetch_col(struct blitter_context_priv *ctx,
    } else {
       void **shader;
 
-      if (use_txf)
-         shader = &ctx->fs_texfetch_col[type][target][1];
-      else
-         shader = &ctx->fs_texfetch_col[type][target][0];
+      bool txf_linear = use_txf && filter == PIPE_TEX_FILTER_LINEAR;
+
+      shader = &ctx->fs_texfetch_col[type][target][txf_linear ? 2 : use_txf];
 
       /* Create the fragment shader on-demand. */
       if (!*shader) {
          assert(!ctx->cached_all_shaders);
-         *shader = util_make_fragment_tex_shader(pipe, tgsi_tex,
-                                                 stype, dtype,
-                                                 use_txf,
-                                                 ctx->use_persp);
+         if (txf_linear) {
+            /* With one sample, this is a bilinear filter on TXF. */
+            assert(stype == TGSI_RETURN_TYPE_FLOAT);
+            *shader = util_make_fs_msaa_resolve_bilinear(pipe, tgsi_tex, 1,
+                                                         ctx->has_txf_txq,
+                                                         ctx->use_persp);
+         } else {
+            *shader = util_make_fragment_tex_shader(pipe, tgsi_tex,
+                                                    stype, dtype,
+                                                    use_txf,
+                                                    ctx->use_persp);
+         }
       }
 
       return *shader;
@@ -2125,6 +2133,27 @@ void util_blitter_blit_generic(struct blitter_context *blitter,
 
    bool use_txf = util_blitter_blit_with_txf(blitter, dstbox, src, srcbox,
                                              src_width0, src_height0, filter);
+
+   /* The weights are all 0, 1/2 or 1, e.g. for generating a mipmap level
+    * from one of even size.
+    */
+   bool is_halved = (abs(srcbox->width) == dstbox->width ||
+                     abs(srcbox->width) == 2 * dstbox->width) &&
+                    (abs(srcbox->height) == dstbox->height ||
+                     abs(srcbox->height) == 2 * dstbox->height);
+
+   if (filter == PIPE_TEX_FILTER_LINEAR &&
+       ctx->base.emulate_linear_filter &&
+       !is_halved &&
+       ctx->has_txf_txq &&
+       !fs_override &&
+       src_samples <= 1 &&
+       src_has_color &&
+       !util_format_is_pure_integer(src->format) &&
+       (src_target == PIPE_TEXTURE_2D ||
+        src_target == PIPE_TEXTURE_RECT ||
+        src_target == PIPE_TEXTURE_2D_ARRAY))
+      use_txf = true;
 
    /* Check whether the states are properly saved. */
    util_blitter_set_running_flag(blitter);

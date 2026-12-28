@@ -230,6 +230,9 @@ static struct pipe_context *r600_create_context(struct pipe_screen *screen,
 	if (rctx->blitter == NULL)
 		goto fail;
 
+	/* RV730 bilinear weights step in 1/64ths of a texel. */
+	rctx->blitter->emulate_linear_filter = rctx->b.gfx_level < EVERGREEN;
+
 	static enum pipe_format formats[4] = {
 		PIPE_FORMAT_R32_UINT,
 		PIPE_FORMAT_R32G32_UINT,
