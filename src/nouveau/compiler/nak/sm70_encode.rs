@@ -89,6 +89,12 @@ impl SM70Encoder<'_> {
         self.set_field(range, reg.base_idx());
     }
 
+    fn is_local_hi(&self, addr: &Src, uaddr: &Src, offset: i32) -> bool {
+        return addr.src_ref == SrcRef::Zero
+            && uaddr.src_ref == SrcRef::Zero
+            && offset < 0;
+    }
+
     fn set_pred_reg(&mut self, range: Range<usize>, reg: RegRef) {
         assert!(range.len() == 3);
         assert!(reg.base_idx() <= 7);
@@ -126,6 +132,14 @@ impl SM70Encoder<'_> {
             }
             _ => panic!("Not a register"),
         }
+    }
+
+    fn set_reg_addr64(&mut self, range: Range<usize>, src: &Src) {
+        assert!(src.is_unmodified());
+        if let SrcRef::Reg(reg) = &src.src_ref {
+            assert_eq!(reg.comps(), 2);
+        }
+        self.set_reg_src(range, src);
     }
 
     fn set_ureg_src(&mut self, start: usize, src: &Src) {
@@ -302,7 +316,7 @@ impl SM70Encoder<'_> {
     }
 
     fn set_bar_reg(&mut self, range: Range<usize>, reg: RegRef) {
-        assert!(range.len() == 4);
+        assert!(range.len() == 4 || range.len() == 5);
         assert!(reg.file() == RegFile::Bar);
         assert!(reg.comps() == 1);
         self.set_field(range, reg.base_idx());
@@ -3441,7 +3455,8 @@ impl SM70Op for OpLd {
     }
 
     fn encode(&self, e: &mut SM70Encoder<'_>) {
-        let has_ugpr = e.sm >= 73;
+        let has_ugpr = e.sm >= 73
+            && !e.is_local_hi(&self.addr, &self.uniform_addr, self.offset);
         match self.access.space {
             MemSpace::Global(_) => {
                 assert_eq!(self.stride, OffsetStride::X1);
@@ -3638,7 +3653,8 @@ impl SM70Op for OpSt {
     }
 
     fn encode(&self, e: &mut SM70Encoder<'_>) {
-        let has_ugpr = e.sm >= 73;
+        let has_ugpr = e.sm >= 73
+            && !e.is_local_hi(&self.addr, &self.uniform_addr, self.offset);
         match self.access.space {
             MemSpace::Global(_) => {
                 assert_eq!(self.stride, OffsetStride::X1);
@@ -4135,10 +4151,11 @@ impl SM70Op for OpBMov {
     }
 
     fn encode(&self, e: &mut SM70Encoder<'_>) {
+        // Unlike for BSYNC etc., here we allow B16 to B31 (BarTSSemantic).
         if dst_is_bar(&self.dst) {
             e.set_opcode(0x356);
 
-            e.set_bar_dst(24..28, &self.dst);
+            e.set_bar_dst(24..29, &self.dst);
             e.set_reg_src(32..40, &self.src);
 
             e.set_bit(84, self.clear);
@@ -4146,7 +4163,7 @@ impl SM70Op for OpBMov {
             e.set_opcode(0x355);
 
             e.set_dst(&self.dst);
-            e.set_bar_src(24..28, &self.src);
+            e.set_bar_src(24..29, &self.src);
 
             e.set_bit(84, self.clear);
         }
@@ -4219,6 +4236,26 @@ impl SM70Op for OpBra {
     }
 }
 
+impl SM70Op for OpJmx {
+    fn legalize(&mut self, _b: &mut LegalizeBuilder) {
+        // Nothing to do
+    }
+
+    fn encode(&self, e: &mut SM70Encoder<'_>) {
+        assert!((self.offset & 0x3) == 0);
+
+        e.set_opcode(0x94c);
+        e.set_reg_addr64(24..32, &self.target);
+        e.set_pred_src(87..90, 90, &self.cond);
+
+        if e.sm >= 100 {
+            e.set_field2(16..24, 34..82, self.offset / 4);
+        } else {
+            e.set_field(34..82, self.offset / 4);
+        }
+    }
+}
+
 impl SM70Op for OpExit {
     fn legalize(&mut self, _b: &mut LegalizeBuilder) {
         // Nothing to do
@@ -4227,11 +4264,50 @@ impl SM70Op for OpExit {
     fn encode(&self, e: &mut SM70Encoder<'_>) {
         e.set_opcode(0x94d);
 
-        // ./.KEEPREFCOUNT/.PREEMPTED/.INVALID3
-        e.set_field(84..85, false);
-        e.set_field(85..86, false); // .NO_ATEXIT
+        e.set_field(84..86, 0); // ./.KEEPREFCOUNT/.PREEMPTED/.INVALID3
+        e.set_field(86..87, self.no_atexit);
         e.set_field(87..90, 0x7_u8); // TODO: Predicate
         e.set_field(90..91, false); // NOT
+    }
+}
+
+impl SM70Op for OpBPt {
+    fn legalize(&mut self, _b: &mut LegalizeBuilder) {
+        // Nothing to do
+    }
+
+    fn encode(&self, e: &mut SM70Encoder<'_>) {
+        assert!(self.cal_target == 0);
+
+        e.set_opcode(0x95c);
+        e.set_field(
+            84..87,
+            match self.op {
+                BPtOp::Pause => {
+                    assert!(e.sm < 89, "BPtOp::Pause is illegal on SM89+");
+                    2_u8
+                }
+                BPtOp::Trap => {
+                    assert!(self.payload >= 1);
+                    3_u8
+                }
+                BPtOp::Int => 4_u8,
+                BPtOp::Drain => 5_u8,
+                other => panic!("Illegal BPtOp: {other}"),
+            },
+        );
+        e.set_field(34..37, self.payload);
+    }
+}
+
+impl SM70Op for OpRtT {
+    fn legalize(&mut self, _b: &mut LegalizeBuilder) {
+        // Nothing to do
+    }
+
+    fn encode(&self, e: &mut SM70Encoder<'_>) {
+        assert!(self.op == RtTOp::Return);
+        e.set_opcode(0x94f);
     }
 }
 
@@ -4842,6 +4918,8 @@ macro_rules! sm70_op_match {
             Op::BSync($x) => $y,
             Op::Bra($x) => $y,
             Op::Exit($x) => $y,
+            Op::BPt($x) => $y,
+            Op::RtT($x) => $y,
             Op::WarpSync($x) => $y,
             Op::Bar($x) => $y,
             Op::CS2R($x) => $y,

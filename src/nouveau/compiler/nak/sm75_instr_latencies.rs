@@ -164,9 +164,12 @@ impl RegLatencySM75 {
             Op::IDp4(_) => CoupledFMA,
             Op::BClear(_) => Decoupled,
             Op::Bra(_) => Decoupled,
+            Op::Jmx(_) => Decoupled,
             Op::BSSy(_) => Decoupled,
             Op::Kill(_) => Decoupled,
             Op::Exit(_) => Decoupled,
+            Op::BPt(_) => Decoupled,
+            Op::RtT(_) => Decoupled, // guess
             Op::BSync(_) => Decoupled,
             Op::Tex(_) => Decoupled,
             Op::Tld(_) => Decoupled,

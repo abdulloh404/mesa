@@ -104,6 +104,27 @@ pub enum RegFile {
     Mem = 6,
 }
 
+#[repr(u16)]
+#[allow(non_camel_case_types, dead_code)]
+pub enum BarTSSemantic {
+    THREAD_STATE_ENUM_0 = 16,
+    THREAD_STATE_ENUM_1 = 17,
+    THREAD_STATE_ENUM_2 = 18,
+    THREAD_STATE_ENUM_3 = 19,
+    THREAD_STATE_ENUM_4 = 20,
+    TRAP_RETURN_PC_LO = 21,
+    TRAP_RETURN_PC_HI = 22,
+    TRAP_RETURN_MASK = 23,
+    MEXITED = 24,
+    MKILL = 25,
+    MACTIVE = 26,
+    MATEXIT = 27,
+    OPT_STACK = 28,
+    API_CALL_DEPTH = 29,
+    ATEXIT_PC_LO = 30,
+    ATEXIT_PC_HI = 31,
+}
+
 const NUM_REG_FILES: usize = 7;
 
 impl RegFile {
@@ -7231,6 +7252,26 @@ impl DisplayOp for OpBra {
 }
 impl_display_for_op!(OpBra);
 
+// Indirect absolute jump.
+#[repr(C)]
+#[derive(Clone, SrcsAsSlice, DstsAsSlice)]
+pub struct OpJmx {
+    #[src_type(GPR)]
+    pub target: Src,
+
+    #[src_type(Pred)]
+    pub cond: Src,
+
+    pub offset: i64, // must be multiple of 4
+}
+
+impl DisplayOp for OpJmx {
+    fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "jmx {} {}", self.cond, self.target)
+    }
+}
+impl_display_for_op!(OpJmx);
+
 #[repr(C)]
 #[derive(SrcsAsSlice, DstsAsSlice)]
 pub struct OpSSy {
@@ -7311,7 +7352,9 @@ impl_display_for_op!(OpPCnt);
 
 #[repr(C)]
 #[derive(Clone, SrcsAsSlice, DstsAsSlice)]
-pub struct OpExit {}
+pub struct OpExit {
+    pub no_atexit: bool,
+}
 
 impl DisplayOp for OpExit {
     fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -7319,6 +7362,82 @@ impl DisplayOp for OpExit {
     }
 }
 impl_display_for_op!(OpExit);
+
+// BreakPoint
+#[allow(dead_code)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+pub enum BPtOp {
+    Cal,
+    Drain,
+    DrainIllegal,
+    Int,
+    Pause,
+    Trap,
+}
+impl fmt::Display for BPtOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BPtOp::Cal => write!(f, "cal"),
+            BPtOp::Drain => write!(f, "drain"),
+            BPtOp::DrainIllegal => write!(f, "drain_illegal"),
+            BPtOp::Int => write!(f, "int"),
+            BPtOp::Pause => write!(f, "pause"),
+            BPtOp::Trap => write!(f, "trap"),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, SrcsAsSlice, DstsAsSlice)]
+pub struct OpBPt {
+    pub op: BPtOp,
+    pub payload: u8, // for BPT.TRAP (SM70, appears in warp error status)
+    pub cal_target: u32, // for BPT.CAL (SM20 to SM70)
+}
+
+impl DisplayOp for OpBPt {
+    fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "bpt.{}", self.op)
+    }
+}
+impl_display_for_op!(OpBPt);
+
+// Return from trap
+#[allow(dead_code)]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+pub enum RtTOp {
+    Return,
+    Terminate,
+    Fallthrough,
+    Preempted,
+}
+impl fmt::Display for RtTOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RtTOp::Return => write!(f, "return"),
+            RtTOp::Terminate => write!(f, "terminate"),
+            RtTOp::Fallthrough => write!(f, "fallthrough"),
+            RtTOp::Preempted => write!(f, "preempted"),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, SrcsAsSlice, DstsAsSlice)]
+pub struct OpRtT {
+    pub op: RtTOp,
+}
+
+impl DisplayOp for OpRtT {
+    fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "rtt")?;
+        if self.op != RtTOp::Return {
+            write!(f, ".{}", self.op)?;
+        }
+        Ok(())
+    }
+}
+impl_display_for_op!(OpRtT);
 
 #[repr(C)]
 #[derive(SrcsAsSlice, DstsAsSlice)]
@@ -8321,6 +8440,7 @@ pub enum Op {
     BSSy(Box<OpBSSy>),
     BSync(Box<OpBSync>),
     Bra(Box<OpBra>),
+    Jmx(Box<OpJmx>),
     SSy(OpSSy),
     Sync(OpSync),
     Brk(OpBrk),
@@ -8328,6 +8448,8 @@ pub enum Op {
     Cont(OpCont),
     PCnt(OpPCnt),
     Exit(OpExit),
+    BPt(OpBPt),
+    RtT(OpRtT),
     WarpSync(Box<OpWarpSync>),
     Bar(Box<OpBar>),
     TexDepBar(Box<OpTexDepBar>),
@@ -8372,7 +8494,12 @@ impl Op {
     pub fn is_branch(&self) -> bool {
         matches!(
             self,
-            Op::Bra(_) | Op::Sync(_) | Op::Brk(_) | Op::Cont(_) | Op::Exit(_)
+            Op::Bra(_)
+                | Op::Jmx(_)
+                | Op::Sync(_)
+                | Op::Brk(_)
+                | Op::Cont(_)
+                | Op::Exit(_)
         )
     }
 
@@ -8510,7 +8637,10 @@ impl Op {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Bra(_)
+            | Op::Jmx(_)
             | Op::Exit(_)
+            | Op::BPt(_)
+            | Op::RtT(_)
             | Op::WarpSync(_) => false,
 
             // The barrier half is HW scoreboarded by the GPR isn't.  When
@@ -8574,8 +8704,11 @@ impl Op {
                 | Op::Cont(_)
                 | Op::PCnt(_)
                 | Op::Bra(_)
+                | Op::Jmx(_)
                 | Op::Nanosleep(_)
                 | Op::Exit(_)
+                | Op::BPt(_)
+                | Op::RtT(_)
                 | Op::TtuOpen(_)
                 | Op::TtuGo(_)
         )
@@ -8706,7 +8839,10 @@ impl Op {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Bra(_)
+            | Op::Jmx(_)
             | Op::Exit(_)
+            | Op::BPt(_)
+            | Op::RtT(_)
             | Op::WarpSync(_) => false,
 
             // Barrier
@@ -9065,6 +9201,7 @@ impl Instr {
         if self.pred.is_true() {
             match &self.op {
                 Op::Bra(bra) => bra.cond.is_true(),
+                Op::Jmx(jmx) => jmx.cond.is_true(),
                 _ => self.is_branch(),
             }
         } else {
@@ -9111,6 +9248,7 @@ impl Instr {
             | Op::Nop(_)
             | Op::BSync(_)
             | Op::Bra(_)
+            | Op::Jmx(_)
             | Op::SSy(_)
             | Op::Sync(_)
             | Op::Brk(_)
@@ -9118,6 +9256,8 @@ impl Instr {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Exit(_)
+            | Op::BPt(_)
+            | Op::RtT(_)
             | Op::WarpSync(_)
             | Op::Bar(_)
             | Op::TexDepBar(_)
@@ -9258,6 +9398,7 @@ impl Instr {
             | Op::BSSy(_)
             | Op::BSync(_)
             | Op::Bra(_)
+            | Op::Jmx(_)
             | Op::SSy(_)
             | Op::Sync(_)
             | Op::Brk(_)
@@ -9265,6 +9406,8 @@ impl Instr {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Exit(_)
+            | Op::BPt(_)
+            | Op::RtT(_)
             | Op::WarpSync(_)
             | Op::Bar(_)
             | Op::TexDepBar(_)

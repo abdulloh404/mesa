@@ -134,9 +134,12 @@ fn op_reg_latency(op: &Op, reader: bool, op_reg_idx: usize) -> RegLatencySM100 {
         Op::IDp4(_) => Fma,
         Op::BClear(_) => Decoupled,
         Op::Bra(_) => Decoupled,
+        Op::Jmx(_) => Decoupled,
         Op::BSSy(_) => Decoupled,
         Op::Kill(_) => Decoupled,
         Op::Exit(_) => Decoupled,
+        Op::BPt(_) => Decoupled,
+        Op::RtT(_) => Decoupled, // guess
         Op::BSync(_) => Decoupled,
         Op::Tex(_) => Decoupled,
         Op::Tld(_) => Decoupled,
@@ -181,6 +184,7 @@ fn op_pred_latency(op: &Op) -> PredLatencySM100 {
     match op {
         Op::Atom(_) => Decoupled,
         Op::Bra(_) => Decoupled,
+        Op::Jmx(_) => Decoupled,
         Op::DSetP(_) => RedirectedFp64,
         Op::FMnMx(_) | Op::FSetP(_) => Dualalu,
         Op::HFma2(_) => Fp16,
@@ -360,7 +364,7 @@ fn op_upred_latency(op: &Op) -> UpredLatencySM100 {
         | Op::LeaX(_)
         | Op::Lop3(_)
         | Op::Mov(_) => Udp,
-        Op::Bra(_) => BraJmp,
+        Op::Bra(_) | Op::Jmx(_) => BraJmp,
         Op::Ldc(_) | Op::Ldcg(_) => UldcMma,
         Op::PLop3(_) => {
             if uniform_op {

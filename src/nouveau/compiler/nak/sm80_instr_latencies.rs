@@ -217,9 +217,12 @@ impl RegLatencySM80 {
             Op::IDp4(_) => CoupledFMA,
             Op::BClear(_) => Decoupled,
             Op::Bra(_) => Decoupled,
+            Op::Jmx(_) => Decoupled,
             Op::BSSy(_) => Decoupled,
             Op::Kill(_) => Decoupled,
             Op::Exit(_) => Decoupled,
+            Op::BPt(_) => Decoupled,
+            Op::RtT(_) => Decoupled, // guess
             Op::BSync(_) => Decoupled,
             Op::Tex(_) => Decoupled,
             Op::Tld(_) => Decoupled,
@@ -868,6 +871,7 @@ impl PredLatencySM80 {
         match op {
             Op::Atom(_) => PredLatencySM80::Decoupled,
             Op::Bra(_) => PredLatencySM80::Decoupled,
+            Op::Jmx(_) => PredLatencySM80::Decoupled,
             Op::DSetP(_) => PredLatencySM80::RedirectedFP64,
             Op::FMnMx(_) | Op::FSetP(_) => PredLatencySM80::Coupled,
             Op::HFma2(_) => PredLatencySM80::FP16,
@@ -1321,7 +1325,7 @@ impl UPredLatencySM80 {
             | Op::LeaX(_)
             | Op::Lop3(_)
             | Op::Mov(_) => Udp,
-            Op::Bra(_) => Bra_Jmp,
+            Op::Bra(_) | Op::Jmx(_) => Bra_Jmp,
             Op::Ldcg(_) | Op::Ldc(_) => Uldc_Mma,
             Op::PLop3(_) => {
                 if uniform_op {

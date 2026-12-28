@@ -8,18 +8,22 @@
 #include "nvk_cmd_buffer.h"
 #include "nvk_device.h"
 #include "nvk_image.h"
+#include "nvk_mme.h"
 #include "nvk_physical_device.h"
 #include "nvk_rust.h"
 #include "nv_push.h"
 
+#include "nv_pgraph_gpc_regs.h"
 #include "nv_push_cl9039.h"
 #include "nv_push_cl9097.h"
 #include "nv_push_cl90b5.h"
 #include "nv_push_cla097.h"
 #include "nv_push_cla0c0.h"
 #include "cla1c0.h"
+#include "clb197.h"
 #include "nv_push_clc3c0.h"
 #include "nv_push_clc397.h"
+#include "clcb97.h"
 
 /* Arbitrary limit. 4 GiB is hopefully enough */
 #define NVK_MAX_SLM_AREA_SIZE (4UL << 30)
@@ -238,6 +242,9 @@ nvk_queue_slm_state_update(struct nvk_queue *queue,
 {
    struct nvk_device *dev = nvk_queue_device(queue);
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   if (pdev->debug_flags & NVK_DEBUG_INSTALL_TRAP_HANDLER)
+      bytes_per_warp += dev->trap_ctx.handler.slm_size * 32;
 
    /* The hardware seems to require this alignment for
     * NV9097_SET_SHADER_LOCAL_MEMORY_E_DEFAULT_SIZE_PER_WARP
@@ -573,6 +580,54 @@ nvk_queue_push(struct nvk_queue *queue, const struct nv_push *push)
                               push->start, nv_push_dw_count(push), NULL);
 }
 
+static uint32_t
+get_sms_dbgr_control0_reg(const struct nv_device_info *devinfo)
+{
+   if (devinfo->cls_eng3d >= HOPPER_A)
+      return 0; // TODO: check if it's 0x4246a4
+   if (devinfo->cls_eng3d >= VOLTA_A)
+      return GV100_PGRAPH_GPCS_TPCS_SMS_DBGR_CONTROL0;
+   return GF100_PGRAPH_GPCS_TPCS_SMS_DBGR_CONTROL0;
+}
+static uint32_t
+get_gpcs_mmu_debug_ctrl_reg(const struct nv_device_info *devinfo)
+{
+   if (devinfo->cls_eng3d >= HOPPER_A)
+      return 0; // TODO
+   if (devinfo->cls_eng3d >= MAXWELL_B)
+      return GM20B_PGRAPH_GPCS_MMU_DEBUG_CTRL;
+   return 0; // TODO
+}
+
+static void
+nvk_queue_priv_regs_init(struct nvk_queue *queue, struct nv_push *p)
+{
+   struct nvk_device *dev = nvk_queue_device(queue);
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   if (!(pdev->debug_flags & NVK_DEBUG_INSTALL_TRAP_HANDLER))
+      return;
+   if (pdev->info.cls_eng3d < MAXWELL_B) /* don't have NVK_MME_SET_PRIV_REG */
+      return;
+   const uint32_t sms_reg = get_sms_dbgr_control0_reg(&pdev->info);
+   const uint32_t mmu_reg = get_gpcs_mmu_debug_ctrl_reg(&pdev->info);
+   if (sms_reg) {
+      /**
+       * Without this the BPT.TRAP instruction will be regarded as illegal.
+       */
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_SET_PRIV_REG));
+      P_INLINE_DATA(p, GF100_PGRAPH_GPCS_TPCS_SMS_DBGR_CONTROL0_ENABLE_BPT_TRAP);
+      P_INLINE_DATA(p, GF100_PGRAPH_GPCS_TPCS_SMS_DBGR_CONTROL0_ENABLE_BPT_TRAP);
+      P_INLINE_DATA(p, sms_reg);
+   }
+   if (mmu_reg) {
+      P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_SET_PRIV_REG));
+      P_INLINE_DATA(p, GM20B_PGRAPH_GPCS_MMU_DEBUG_CTRL_MMU_FAULT_SM_TRAP_ENABLE);
+      P_INLINE_DATA(p, GM20B_PGRAPH_GPCS_MMU_DEBUG_CTRL_MMU_FAULT_SM_TRAP_ENABLE);
+      P_INLINE_DATA(p, mmu_reg);
+   }
+}
+
 static VkResult
 nvk_queue_init_context_state(struct nvk_queue *queue)
 {
@@ -615,6 +670,9 @@ nvk_queue_init_context_state(struct nvk_queue *queue)
       if (result != VK_SUCCESS)
          return result;
    }
+
+   if (queue->engines & (NVKMD_ENGINE_3D | NVKMD_ENGINE_COMPUTE))
+      nvk_queue_priv_regs_init(queue, p);
 
    return nvk_queue_push(queue, &push);
 }

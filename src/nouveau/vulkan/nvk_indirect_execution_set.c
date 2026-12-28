@@ -24,13 +24,16 @@ nvk_ies_stride_cs(const struct nvk_physical_device *pdev)
 }
 
 static void
-nvk_ies_cs_qmd_init(const struct nvk_physical_device *pdev,
+nvk_ies_cs_qmd_init(const struct nvk_device *dev,
                     struct nvk_ies_cs_qmd *qmd,
                     struct nvk_shader *shader)
 {
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
    struct nak_qmd_info qmd_info = {
       .addr = shader->hdr_addr,
       .smem_size = shader->info.cs.smem_size,
+      .slm_size_hi = dev->trap_ctx.handler.slm_size
    };
 
    assert(shader->cbuf_map.cbuf_count <= ARRAY_SIZE(qmd_info.cbufs));
@@ -75,7 +78,7 @@ nvk_ies_set_cs(struct nvk_device *dev,
    const uint32_t qmd_size = nak_qmd_size_B(&pdev->info);
 
    struct nvk_ies_cs_qmd qmd = {};
-   nvk_ies_cs_qmd_init(pdev, &qmd, shader);
+   nvk_ies_cs_qmd_init(dev, &qmd, shader);
 
    assert(qmd_size <= ies->stride_B);
    memcpy(nvk_ies_map(ies, index), &qmd, qmd_size);

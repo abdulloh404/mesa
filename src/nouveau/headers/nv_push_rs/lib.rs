@@ -23,12 +23,12 @@ pub fn class_to_subc(class: u16) -> u8 {
 enum MthdType {
     /// Each dword increments the address by one
     NInc = 1,
-    /// The first dword increments the address by one
-    OneInc = 3,
+    /// The address is not incremented
+    ZeroInc = 3,
     /// Instead of a length, stores 13 bits of immediate data
     Immd = 4,
-    /// The address is not incremented
-    ZeroInc = 5,
+    /// The first dword increments the address by one
+    OneInc = 5,
 }
 
 impl TryFrom<u8> for MthdType {
@@ -37,9 +37,9 @@ impl TryFrom<u8> for MthdType {
     fn try_from(value: u8) -> Result<Self, Self::Error> {
         match value {
             1 => Ok(MthdType::NInc),
-            3 => Ok(MthdType::OneInc),
+            3 => Ok(MthdType::ZeroInc),
             4 => Ok(MthdType::Immd),
-            5 => Ok(MthdType::ZeroInc),
+            5 => Ok(MthdType::OneInc),
             _ => Err("Invalid method type"),
         }
     }
@@ -216,7 +216,7 @@ impl Push {
             MthdType::OneInc,
             class_to_subc(M::CLASS),
             M::ADDR,
-            0,
+            1,
         );
         self.mem.push(header.into_bits());
         self.mem.push(mthd.to_bits());

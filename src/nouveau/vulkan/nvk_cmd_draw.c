@@ -708,6 +708,19 @@ nvk_push_draw_state_init(struct nvk_queue *queue, struct nv_push *p)
    P_NV9097_SET_MME_SHADOW_SCRATCH(p, NVK_MME_SCRATCH_CB0_DRAW_INDEX, 0);
    P_NV9097_SET_MME_SHADOW_SCRATCH(p, NVK_MME_SCRATCH_CB0_VIEW_INDEX, 0);
 
+   if ((pdev->debug_flags & NVK_DEBUG_INSTALL_TRAP_HANDLER) &&
+       pdev->info.cls_eng3d >= KEPLER_A) {
+      if (pdev->info.cls_eng3d >= VOLTA_A) {
+         P_MTHD(p, NVC397, SET_TRAP_HANDLER_A);
+         P_NVC397_SET_TRAP_HANDLER_A(p, dev->trap_ctx.handler.addr >> 32);
+         P_NVC397_SET_TRAP_HANDLER_B(p, dev->trap_ctx.handler.addr & 0xffffffff);
+      } else {
+         assert(dev->trap_ctx.handler.addr < 0xffffffff);
+         P_IMMD(p, NVA097, SET_TRAP_HANDLER, dev->trap_ctx.handler.addr);
+      }
+      P_IMMD(p, NV9097, SET_SHADER_EXCEPTIONS, ENABLE_TRUE);
+   }
+
    return VK_SUCCESS;
 }
 

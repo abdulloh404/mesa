@@ -312,6 +312,8 @@ struct nak_qmd_info {
    uint16_t dependence_counter;
    uint16_t hw_dependence_counter;
    struct nak_qmd_cbuf cbufs[8];
+
+   uint32_t slm_size_hi; /* Used by trap handler for register save/restore. */
 };
 
 #define NAK_QMD_ALIGN_B 256
@@ -355,6 +357,93 @@ struct nak_qmd_cbuf_desc_layout {
 
 struct nak_qmd_cbuf_desc_layout
 nak_get_qmd_cbuf_desc_layout(const struct nv_device_info *dev, uint8_t idx);
+
+
+/**
+ * Trap handler protocol
+ * ---------------------
+ * The trap handler performs the following steps:
+ * - Atomically increment @active_counter on entry.
+ * - Dump register contents.
+ * - Set @status to ACTIVE (the register dump is now valid).
+ * - Wait for @driver_request to become non-NONE.
+ * - Process driver request.
+ * - Reset @driver_request to NONE.
+ * Before exiting or returning:
+ * - Set @status to INACTIVE.
+ * - Atomically decrement @active_counter.
+ * While the driver sees a non-zero @active_counter, it scans the warps for an
+ * ACTIVE @status.
+ * The driver can set @status to ACTIVE_ACKED to mark the trap as seen.
+ * While @driver_request is NONE, the driver can issue a new request.
+ * Currently, we only support RESUME and EXIT and always dump registers.
+ */
+enum ENUM_PACKED nak_trap_status {
+   NAK_TRAP_STATUS_INACTIVE = 0,
+   NAK_TRAP_STATUS_ACTIVE = 1,
+   NAK_TRAP_STATUS_ACTIVE_ACKED = 2
+};
+
+enum ENUM_PACKED nak_trap_driver_request {
+   NAK_TRAP_DRIVER_REQUEST_NONE = 0,
+   NAK_TRAP_DRIVER_REQUEST_RESUME = 1,
+   NAK_TRAP_DRIVER_REQUEST_EXIT = 2,
+   NAK_TRAP_DRIVER_REQUEST_DUMP_REGISTERS = 3
+};
+
+PRAGMA_DIAGNOSTIC_PUSH
+PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
+struct nak_trap_lane_regs {
+   uint32_t r[256];
+   uint8_t  p[8];
+   uint32_t attr[256];
+   uint32_t lane;
+   uint32_t tid[3];
+};
+struct nak_trap_warp_regs {
+   struct nak_trap_lane_regs lane[32];
+   uint32_t ur[256];
+   uint8_t  up[8];
+   uint32_t bar[16];
+   uint64_t clock;
+   uint64_t globaltimer;
+   uint32_t ctaid[3];
+   uint32_t virtid; /* repeated here for sanity check */
+   uint32_t virtcfg;
+   uint32_t shader_type;
+   uint32_t regalloc;
+   uint32_t mactive;
+   uint32_t mkill;
+   uint32_t mexited;
+   uint64_t esr_pc;
+};
+struct nak_trap_warp_data {
+   uint32_t status;
+   uint32_t driver_request;
+   /**
+    * On SM89:
+    * globalerrorstatus: 0x00000080 on MULTIPLE_WARP_ERRORS
+    * globalerrorstatus: 0x00000400 on BPT_TRAP
+    * warperrorstatus 0x00000004 on OUT_OF_RANGE_REGISTER
+    * warperrorstatus 0x00000010 on MMU_FAULT
+    * warperrorstatus 0x07000000 BPT_TRAP payload
+    */
+   uint32_t globalerrorstatus;
+   uint32_t warperrorstatus;
+   uint32_t virtid; /* 0x?SS?WWLL (S: SMs, W: warps, L: lanes) */
+   uint32_t trap_return_mask;
+   uint64_t trap_return_pc;
+};
+struct nak_trap_data {
+   uint32_t active_counter;
+   uint32_t num_warps; /* convenience access to limit for warp[] */
+   struct nak_trap_warp_regs regs; /* writte on register dump request */
+   struct nak_trap_warp_data warp[];
+};
+PRAGMA_DIAGNOSTIC_POP
+
+struct nak_shader_bin *
+nak_build_trap_handler(const struct nv_device_info *dev, uint64_t trap_area_addr, bool always_resume);
 
 #ifdef __cplusplus
 }

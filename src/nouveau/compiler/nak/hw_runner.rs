@@ -1,9 +1,14 @@
 // Copyright © 2022 Collabora, Ltd.
 // SPDX-License-Identifier: MIT
 
+use crate::api::ShaderBin;
+use crate::ir::ShaderModelInfo;
+use crate::trap_handler::TrapHandlerBuilder;
+
 use compiler::bindings::*;
 use nak_bindings::*;
 use nv_push_rs::Push as NvPush;
+use nvidia_headers::classes::cl9097::mthd as cl9097;
 use nvidia_headers::classes::cla0c0::mthd as cla0c0;
 use nvidia_headers::classes::clb1c0::MAXWELL_COMPUTE_B;
 use nvidia_headers::classes::clb1c0::mthd as clb1c0;
@@ -11,6 +16,8 @@ use nvidia_headers::classes::clc3c0::VOLTA_COMPUTE_A;
 use nvidia_headers::classes::clc3c0::mthd as clc3c0;
 use nvidia_headers::classes::clc6c0::AMPERE_COMPUTE_A;
 use nvidia_headers::classes::clc6c0::mthd as clc6c0;
+use nvidia_headers::classes::clc797::AMPERE_B;
+use nvidia_headers::classes::clc797::mthd as clc797;
 use nvidia_headers::classes::clcbc0::HOPPER_COMPUTE_A;
 
 use std::ffi::c_void;
@@ -20,8 +27,10 @@ use std::ptr;
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::slice;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::Duration;
 
 unsafe fn is_nvidia_device(dev: drmDevicePtr) -> bool {
     unsafe {
@@ -33,6 +42,12 @@ unsafe fn is_nvidia_device(dev: drmDevicePtr) -> bool {
             _ => false,
         }
     }
+}
+
+fn dev_info_max_warps(info: &nv_device_info) -> usize {
+    return info.max_warps_per_mp as usize
+        * info.mp_per_tpc as usize
+        * info.tpc_count as usize;
 }
 
 #[repr(C)]
@@ -404,10 +419,16 @@ impl QMDHeap {
     }
 }
 
+pub struct Trap {
+    pub info: nak_trap_warp_data,
+    pub regs: nak_trap_warp_regs,
+}
+
 pub struct Runner {
     dev: Rc<Device>,
     ctx: Context,
     qmd_heap: QMDHeap,
+    traps: Mutex<Vec<Box<Trap>>>,
 }
 
 pub struct RunConfig<'n, 'q> {
@@ -421,6 +442,8 @@ pub struct RunConfig<'n, 'q> {
     bo_data_offset: usize,
     bo_cb0_offset: usize,
     qmd: Option<QMD<'q>>,
+
+    install_trap_handler: bool,
 }
 
 impl<'n, 'q> RunConfig<'n, 'q> {
@@ -441,7 +464,47 @@ impl<'n, 'q> RunConfig<'n, 'q> {
             bo_data_offset: 0,
             bo_cb0_offset: 0,
             qmd: None,
+            install_trap_handler: false,
         }
+    }
+}
+
+#[derive(Default)]
+struct SLMConfig {
+    bo_offset_min: usize,
+    bytes_per_lane_lo: u32,
+    bytes_per_lane_hi: u32,
+    bytes_per_tpc: usize,
+    total_bytes: usize,
+}
+
+#[derive(Default)]
+struct TrapHandlerConfig {
+    bin: Option<Box<ShaderBin>>,
+    bo_offset_code: usize,
+    bo_offset_data: usize,
+    data_size: usize,
+    max_warps: usize,
+    is_enabled: bool,
+}
+impl TrapHandlerConfig {
+    pub fn init(&mut self, dev: &nv_device_info) {
+        self.build(dev, 0xfffffffff0); // address not known here but use all bits
+        self.max_warps = dev_info_max_warps(dev);
+        self.data_size = std::mem::size_of::<nak_trap_data>()
+            + std::mem::size_of::<nak_trap_warp_data>() * self.max_warps;
+        self.is_enabled = true;
+    }
+    pub fn set_data_addr(&mut self, dev: &nv_device_info, addr: u64) {
+        self.build(dev, addr);
+    }
+    pub fn handler(&self) -> &ShaderBin {
+        self.bin.as_deref().unwrap()
+    }
+    fn build(&mut self, dev: &nv_device_info, addr: u64) {
+        let sm = ShaderModelInfo::new(dev.sm, dev.max_warps_per_mp);
+        let b = TrapHandlerBuilder::new(&sm, addr, false);
+        self.bin = Some(b.build());
     }
 }
 
@@ -459,11 +522,16 @@ impl PushBuilder {
         push_size: usize,
     ) -> io::Result<Self> {
         let cls_compute = dev.dev_info().cls_compute;
+        let cls_eng3d = dev.dev_info().cls_eng3d;
         let bo = BO::new(dev, u64::try_from(bo_size + 4 * push_size).unwrap())?;
         let mut p = NvPush::new();
 
         p.push_mthd(cla0c0::SetObject {
             class_id: cls_compute.into(),
+            engine_id: 0,
+        });
+        p.push_mthd(cl9097::SetObject {
+            class_id: cls_eng3d.into(),
             engine_id: 0,
         });
         if cls_compute < VOLTA_COMPUTE_A {
@@ -585,7 +653,7 @@ impl PushBuilder {
         }
     }
 
-    pub fn create_qmd_with_dependence<'a>(
+    pub(crate) fn create_qmd_impl<'a>(
         &self,
         qmd_heap: &'a QMDHeap,
         shader: &nak_shader_bin,
@@ -594,6 +662,7 @@ impl PushBuilder {
         invocations: u32,
         dependence_counter: u16,
         hw_dependence_counter: u16,
+        slm_size_hi: u32,
     ) -> io::Result<QMD<'a>> {
         let dev_info = self.bo.dev.dev_info();
         let mut qmd_cbufs: [nak_qmd_cbuf; 8] = Default::default();
@@ -626,6 +695,7 @@ impl PushBuilder {
             cbufs: qmd_cbufs,
             dependence_counter,
             hw_dependence_counter,
+            slm_size_hi: slm_size_hi,
         };
 
         let qmd = qmd_heap.alloc_qmd()?;
@@ -642,6 +712,28 @@ impl PushBuilder {
         Ok(qmd)
     }
 
+    pub fn create_qmd_with_dependence<'a>(
+        &self,
+        qmd_heap: &'a QMDHeap,
+        shader: &nak_shader_bin,
+        shader_offset: usize,
+        cb0_offset: usize,
+        invocations: u32,
+        dependence_counter: u16,
+        hw_dependence_counter: u16,
+    ) -> io::Result<QMD<'a>> {
+        self.create_qmd_impl(
+            qmd_heap,
+            shader,
+            shader_offset,
+            cb0_offset,
+            invocations,
+            dependence_counter,
+            hw_dependence_counter,
+            0,
+        )
+    }
+
     pub fn create_qmd<'a>(
         &self,
         qmd_heap: &'a QMDHeap,
@@ -650,12 +742,13 @@ impl PushBuilder {
         cb0_offset: usize,
         invocations: u32,
     ) -> io::Result<QMD<'a>> {
-        self.create_qmd_with_dependence(
+        self.create_qmd_impl(
             qmd_heap,
             shader,
             shader_offset,
             cb0_offset,
             invocations,
+            0,
             0,
             0,
         )
@@ -694,6 +787,84 @@ impl PushBuilder {
         self.bo_alloced += size;
         alloc
     }
+
+    pub fn set_priv_reg(&mut self, reg: u32, mask: u32, value: u32) {
+        self.p
+            .push_array_mthd_1inc(0, cl9097::CallMmeMacro { v: value });
+        self.p.push_inline_data(&[mask, reg]);
+    }
+
+    fn set_dbgr_control0_enable_bpt_trap(&mut self) {
+        if self.bo.dev.dev_info().cls_compute >= HOPPER_COMPUTE_A {
+            panic!("SMS_DBGR_CONTROL0 register unknown");
+        } else if self.bo.dev.dev_info().cls_compute >= VOLTA_COMPUTE_A {
+            self.set_priv_reg(0x419e84, 0x00000001, 0x00000001);
+        } else {
+            self.set_priv_reg(0x419e10, 0x00000001, 0x00000001);
+        }
+    }
+
+    pub fn init_trap_handler(&mut self, code_offset: usize) {
+        let code_addr = self.data_gpu_addr(code_offset);
+        self.p.push_mthd(clc3c0::SetTrapHandlerA {
+            address_upper: (code_addr >> 32) as u32,
+        });
+        self.p.push_mthd(clc3c0::SetTrapHandlerB {
+            address_lower: code_addr as u32,
+        });
+        self.p
+            .push_mthd(cla0c0::SetShaderExceptions { enable: true });
+        self.set_dbgr_control0_enable_bpt_trap();
+    }
+
+    fn init_slm(&mut self, slm: &SLMConfig) {
+        if slm.bytes_per_tpc == 0 {
+            return;
+        }
+        let slm_addr = self
+            .data_gpu_addr(slm.bo_offset_min)
+            .next_multiple_of(0x20000);
+        self.p.push_mthd(cla0c0::SetShaderLocalMemoryA {
+            address_upper: (slm_addr >> 32) as u32,
+        });
+        self.p.push_mthd(cla0c0::SetShaderLocalMemoryB {
+            address_lower: slm_addr as u32,
+        });
+        self.p.push_mthd(cla0c0::SetShaderLocalMemoryNonThrottledA {
+            size_upper: (slm.bytes_per_tpc >> 32) as u32,
+        });
+        self.p.push_mthd(cla0c0::SetShaderLocalMemoryNonThrottledB {
+            size_lower: slm.bytes_per_tpc as u32,
+        });
+        self.p.push_mthd(cla0c0::SetShaderLocalMemoryNonThrottledC {
+            max_sm_count: 0xff,
+        });
+        if self.bo.dev.dev_info().cls_compute < VOLTA_COMPUTE_A {
+            self.p.push_mthd(cla0c0::SetShaderLocalMemoryThrottledA {
+                size_upper: (slm.bytes_per_tpc >> 32) as u32,
+            });
+            self.p.push_mthd(cla0c0::SetShaderLocalMemoryThrottledB {
+                size_lower: slm.bytes_per_tpc as u32,
+            });
+            self.p.push_mthd(cla0c0::SetShaderLocalMemoryThrottledC {
+                max_sm_count: 0xff,
+            });
+        }
+    }
+
+    pub fn load_mme(&mut self, mme: u32, pos: u32, data: &[u32]) {
+        self.p
+            .push_mthd(cl9097::LoadMmeStartAddressRamPointer { v: mme });
+        self.p.push_mthd(cl9097::LoadMmeStartAddressRam { v: pos });
+        self.p
+            .push_mthd_1inc(cl9097::LoadMmeInstructionRamPointer { v: pos });
+        self.p.push_inline_data(data);
+        if self.bo.dev.dev_info().cls_eng3d >= AMPERE_B {
+            self.p.push_mthd(clc797::SetMmeDataFifoConfig {
+                fifo_size: clc797::SetMmeDataFifoConfigFifoSize::Size4kb,
+            });
+        }
+    }
 }
 
 impl Runner {
@@ -701,7 +872,17 @@ impl Runner {
         let dev = Device::new(dev_id).expect("Failed to create nouveau device");
         let ctx = Context::new(dev.clone()).expect("Failed to create context");
         let qmd_heap = QMDHeap::new(dev.clone());
-        Runner { dev, ctx, qmd_heap }
+        let traps: Mutex<Vec<Box<Trap>>> = Mutex::new(Vec::new());
+        Runner {
+            dev,
+            ctx,
+            qmd_heap,
+            traps,
+        }
+    }
+
+    pub fn get_traps(&self) -> MutexGuard<'_, Vec<Box<Trap>>> {
+        self.traps.lock().unwrap()
     }
 
     pub fn device(&self) -> Rc<Device> {
@@ -724,6 +905,9 @@ impl Runner {
         &'q self,
         mut configs: [RunConfig<'n, 'q>; N],
     ) -> io::Result<()> {
+        let mut slm_config = SLMConfig::default();
+        let mut trap_config = TrapHandlerConfig::default();
+
         // Compute the needed size of the buffer
         let mut size = 0_usize;
         for config in &mut configs {
@@ -731,14 +915,47 @@ impl Runner {
             size = config.bo_shader_offset
                 + usize::try_from(config.shader.code_size).unwrap();
 
+            slm_config.bytes_per_lane_lo = slm_config
+                .bytes_per_lane_lo
+                .max(config.shader.info.slm_size);
+
+            if config.install_trap_handler && !trap_config.is_enabled {
+                trap_config.init(self.dev.dev_info());
+            }
+
             config.bo_cb0_offset = size.next_multiple_of(256);
             size = config.bo_cb0_offset + size_of::<CB0>();
 
             config.bo_data_offset = size.next_multiple_of(256);
             size = config.bo_data_offset + config.data_size;
         }
+        if trap_config.is_enabled {
+            let (slm_size, code_size) = {
+                let bin = trap_config.handler();
+                (bin.info.slm_size, bin.code_size)
+            };
+            slm_config.bytes_per_lane_hi = slm_size;
+            trap_config.bo_offset_code = size.next_multiple_of(0x80);
+            size = trap_config.bo_offset_code + code_size as usize;
+            trap_config.bo_offset_data = size.next_multiple_of(0x10);
+            size = trap_config.bo_offset_data + trap_config.data_size;
+        }
+        self.init_slm_config(&mut slm_config, size);
+        size += slm_config.total_bytes;
 
-        let mut pb = PushBuilder::new(self.dev.clone(), size, 256)?;
+        let mut pb = PushBuilder::new(self.dev.clone(), size, 1024)?;
+
+        pb.init_slm(&slm_config);
+
+        if trap_config.is_enabled {
+            self.init_mme(&mut pb);
+
+            let data_addr = pb.data_gpu_addr(trap_config.bo_offset_data);
+            trap_config.set_data_addr(self.dev.dev_info(), data_addr);
+
+            pb.init_trap_handler(trap_config.bo_offset_code);
+            pb.copy_shader(trap_config.bo_offset_code, trap_config.handler());
+        }
 
         for config in &mut configs {
             let data_offset = config.bo_data_offset;
@@ -759,18 +976,52 @@ impl Runner {
             pb.copy_shader(config.bo_shader_offset, shader);
 
             // Populate and upload the QMD
-            let qmd = pb.create_qmd(
+            let qmd = pb.create_qmd_impl(
                 &self.qmd_heap,
                 config.shader,
                 config.bo_shader_offset,
                 cb0_offset,
                 config.invocations,
+                0,
+                0,
+                slm_config.bytes_per_lane_hi,
             )?;
             pb.dispatch_qmd(&qmd);
             config.qmd = Some(qmd);
         }
 
-        let res = pb.submit(&self.ctx);
+        let res = std::thread::scope(|s| {
+            let push_done = Arc::new(AtomicBool::new(false));
+
+            let thread = if trap_config.is_enabled {
+                let handler = TrapHandler::new(
+                    TrapDataPtr::new(
+                        pb.data(trap_config.bo_offset_data),
+                        trap_config.max_warps,
+                    ),
+                    Arc::clone(&push_done),
+                );
+
+                Some(s.spawn(move || {
+                    let mut handler = handler;
+                    handler.run();
+                    handler
+                }))
+            } else {
+                None
+            };
+
+            let res = pb.submit(&self.ctx);
+
+            if let Some(thread) = thread {
+                push_done.store(true, Ordering::Relaxed);
+
+                let handler = thread.join().unwrap();
+                self.traps.lock().unwrap().extend(handler.traps);
+            }
+
+            res
+        });
 
         for config in configs {
             // Always copy the data back to the caller, even if exec fails
@@ -802,6 +1053,23 @@ impl Runner {
         }
     }
 
+    pub fn run_with_trap_handler<T>(
+        &self,
+        shader: &nak_shader_bin,
+        data: &mut [T],
+    ) -> io::Result<()> {
+        let stride = size_of::<T>();
+        let mut config = RunConfig::new(
+            shader,
+            data.len().try_into().unwrap(),
+            stride.try_into().unwrap(),
+            data.as_mut_ptr().cast(),
+            size_of_val(data),
+        );
+        config.install_trap_handler = true;
+        unsafe { self.run_raw([config]) }
+    }
+
     pub fn run_multi<T, const N: usize>(
         &self,
         configs: [(&nak_shader_bin, &mut [T]); N],
@@ -819,7 +1087,188 @@ impl Runner {
 
         unsafe { self.run_raw(configs) }
     }
+
+    fn init_slm_config<'q, 'n>(&self, slm: &mut SLMConfig, offset: usize) {
+        let mut size = (slm.bytes_per_lane_lo.next_multiple_of(0x10)
+            + slm.bytes_per_lane_hi.next_multiple_of(0x10))
+            as usize
+            * 32;
+        if size == 0 {
+            return;
+        }
+        slm.bo_offset_min = offset;
+        size *= self.dev_info().max_warps_per_mp as usize;
+        size *= self.dev_info().mp_per_tpc as usize;
+        size = size.next_multiple_of(0x8000);
+        slm.bytes_per_tpc = size;
+        size *= self.dev_info().tpc_count as usize;
+        size = size.next_multiple_of(0x20000);
+        slm.total_bytes = size + 0x20000;
+    }
+
+    fn init_mme(&self, pb: &mut PushBuilder) {
+        assert!(
+            self.dev.dev_info().cls_compute >= MAXWELL_COMPUTE_B,
+            "SET_PRIV_REG via MME not supported"
+        );
+        const MME_SET_PRIV_REG_BINARY_TU104: &[u32] = &[
+            0x00000003, 0x1d080000, 0x31c00300, 0x00d40003, 0x18c00411,
+            0x31c10300, 0x10d40003, 0x18c00740, 0x300c0300, 0x2a200003,
+            0x02c00631, 0x301c0300, 0x00000003, 0x18c00000, 0x31818300,
+            0x00000003, 0x18c02000, 0xf18c6300, 0x00000003, 0x18c00340,
+            0x3191db00, 0x00d40003, 0x18c00410, 0x318c0300, 0x00000007,
+            0x18c007ff, 0xb43c7700, 0x00000003, 0x18c00000, 0x318c0300,
+            0x00000003, 0x18c00000, 0x318c0301, 0x00000003, 0x18c00000,
+            0x318c0300,
+        ];
+        const MME_SET_PRIV_REG_BINARY_GF100: &[u32] = &[
+            0x00000200, 0x00000300, 0x04110021, 0x00000040, 0x07400021,
+            0x00000040, 0x00000840, 0x00001040, 0x06310021, 0x00001840,
+            0x00000410, 0x00010027, 0x03400415, 0x04100021, 0x00000040,
+            0xffffe511, 0xffff2837, 0x00000090, 0x00000010,
+        ];
+        pb.load_mme(
+            0,
+            0,
+            if self.dev.dev_info().cls_compute >= 0xc500 {
+                MME_SET_PRIV_REG_BINARY_TU104
+            } else {
+                MME_SET_PRIV_REG_BINARY_GF100
+            },
+        );
+    }
 }
 
 unsafe impl Sync for Runner {}
 unsafe impl Send for Runner {}
+
+struct TrapDataPtr {
+    main: *mut nak_trap_data,
+    warp: *mut nak_trap_warp_data,
+    num_warps: usize,
+}
+
+impl TrapDataPtr {
+    fn new(map: *mut std::os::raw::c_void, num_warps: usize) -> Self {
+        let main = map.cast::<nak_trap_data>();
+        let warp = unsafe { (*main).warp.as_mut_slice(num_warps).as_mut_ptr() };
+        Self {
+            main,
+            warp,
+            num_warps,
+        }
+    }
+
+    fn active_counter(&self) -> u32 {
+        unsafe {
+            std::ptr::read_volatile(std::ptr::addr_of!(
+                (*self.main).active_counter
+            ))
+        }
+    }
+
+    fn warp_addr(&self, w: usize) -> *mut nak_trap_warp_data {
+        assert!(w < self.num_warps);
+        unsafe { self.warp.add(w) }
+    }
+
+    fn warp_data(&self, w: usize) -> nak_trap_warp_data {
+        unsafe { std::ptr::read_volatile(self.warp_addr(w)) }
+    }
+
+    fn warp_status(&self, w: usize) -> nak_trap_status {
+        self.warp_data(w).status.try_into().unwrap()
+    }
+
+    fn warp_request(&self, w: usize) -> nak_trap_driver_request {
+        self.warp_data(w).driver_request.try_into().unwrap()
+    }
+
+    fn write_warp_request(&self, w: usize, req: nak_trap_driver_request) {
+        unsafe {
+            std::ptr::write_volatile(
+                std::ptr::addr_of_mut!((*self.warp_addr(w)).driver_request),
+                req as u32,
+            );
+        }
+    }
+
+    fn regs(&self) -> nak_trap_warp_regs {
+        unsafe {
+            std::ptr::read_volatile(std::ptr::addr_of!((*self.main).regs))
+        }
+    }
+}
+
+unsafe impl Send for TrapDataPtr {}
+
+struct TrapHandler {
+    data: TrapDataPtr,
+    push_done: Arc<AtomicBool>,
+    traps: Vec<Box<Trap>>,
+    delay_usec: u64,
+}
+
+impl TrapHandler {
+    fn new(data: TrapDataPtr, push_done: Arc<AtomicBool>) -> Self {
+        Self {
+            data,
+            push_done,
+            traps: Vec::new(),
+            delay_usec: 100,
+        }
+    }
+
+    fn delay(&self) {
+        thread::sleep(Duration::from_micros(self.delay_usec));
+    }
+
+    pub fn run(&mut self) {
+        while !self.push_done.load(Ordering::Relaxed) {
+            if self.data.active_counter() != 0 {
+                for w in 0..self.data.num_warps {
+                    self.check_warp(w);
+                }
+            }
+            self.delay();
+        }
+    }
+
+    fn await_request(&mut self, w: usize) -> bool {
+        while !self.push_done.load(Ordering::Relaxed) {
+            if self.data.warp_request(w) == NAK_TRAP_DRIVER_REQUEST_NONE {
+                return true;
+            }
+            self.delay();
+        }
+        return false;
+    }
+
+    fn check_warp(&mut self, w: usize) {
+        if self.data.warp_status(w) == NAK_TRAP_STATUS_INACTIVE {
+            return;
+        }
+        if self.data.warp_request(w) != NAK_TRAP_DRIVER_REQUEST_NONE {
+            return;
+        }
+        self.data
+            .write_warp_request(w, NAK_TRAP_DRIVER_REQUEST_DUMP_REGISTERS);
+        if !self.await_request(w) {
+            return;
+        }
+        self.traps.push(Box::new(Trap {
+            info: self.data.warp_data(w),
+            regs: self.data.regs(),
+        }));
+        self.data.write_warp_request(
+            w,
+            if (self.traps.last().unwrap().info.warperrorstatus & 0x07000000)
+                != 0
+            {
+                NAK_TRAP_DRIVER_REQUEST_RESUME
+            } else {
+                NAK_TRAP_DRIVER_REQUEST_EXIT
+            },
+        );
+    }
+}

@@ -28,7 +28,7 @@ trait QMD {
     fn set_prog_addr(&mut self, addr: u64);
     fn set_register_count(&mut self, register_count: u8);
     fn set_crs_size(&mut self, crs_size: u32);
-    fn set_slm_size(&mut self, slm_size: u32);
+    fn set_slm_size(&mut self, slm_size: u32, slm_size_hi: u32);
     fn set_smem_size(
         &mut self,
         smem_size: u32,
@@ -348,7 +348,7 @@ macro_rules! qmd_impl_set_register_count {
 
 macro_rules! qmd_impl_set_slm_size {
     ($c:ident, $s:ident, $size_suffix:ident) => {
-        fn set_slm_size(&mut self, slm_size: u32) {
+        fn set_slm_size(&mut self, slm_size: u32, slm_size_hi: u32) {
             let mut bv = QMDBitView::new(&mut self.qmd);
             let slm_size = slm_size.next_multiple_of(0x10);
             let size_shift = suffix_shift!($size_suffix);
@@ -362,7 +362,7 @@ macro_rules! qmd_impl_set_slm_size {
                     SIZE,
                     $size_suffix
                 ),
-                0,
+                slm_size_hi,
             );
             bv.set_field(
                 suffix_field2!(
@@ -865,7 +865,7 @@ fn fill_qmd<Q: QMD>(
     qmd.set_prog_addr(qmd_info.addr);
     qmd.set_register_count(info.num_gprs);
     qmd.set_crs_size(info.crs_size);
-    qmd.set_slm_size(info.slm_size);
+    qmd.set_slm_size(info.slm_size, qmd_info.slm_size_hi);
     qmd.set_dependence_counter(qmd_info.dependence_counter);
     qmd.set_hw_dependence_counter(qmd_info.hw_dependence_counter);
 

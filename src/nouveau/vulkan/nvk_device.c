@@ -17,13 +17,224 @@
 #include "vk_drm_syncobj.h"
 #include "vk_pipeline_cache.h"
 #include "vk_debug_utils.h"
+#include "util/os_time.h"
 #include "util/u_printf.h"
+#include "util/u_thread.h"
 #include "vulkan/wsi/wsi_common.h"
 
 #include "cl9097.h"
 #include "clb097.h"
 #include "clb197.h"
 #include "clc397.h"
+
+static void
+nvk_shader_trap_handler_dump_regs(struct nvk_shader_trap_ctx *ctx, unsigned warp_index)
+{
+   struct nak_trap_warp_data *warp = &ctx->map->warp[warp_index];
+   const struct nak_trap_warp_regs *regs = &ctx->map->regs;
+
+   warp->driver_request = NAK_TRAP_DRIVER_REQUEST_DUMP_REGISTERS;
+   while (warp->driver_request != NAK_TRAP_DRIVER_REQUEST_NONE)
+      os_time_sleep(10); // 10 us
+
+   _debug_printf("MACTIVE: %08x MKILL: %08x MEXITED: %08x SHADER_TYPE: %u\n",
+                 regs->mactive,
+                 regs->mkill,
+                 regs->mexited,
+                 regs->shader_type);
+
+   for (unsigned i = 0; i < 16; i++)
+      if (regs->bar[i] != 0)
+         _debug_printf("B%u: %08x\n", i, regs->bar[i]);
+
+   for (unsigned i = 0; i < regs->regalloc; i++)
+      if (regs->ur[i] != 0)
+         _debug_printf("UR%u: %08x\n", i, regs->ur[i]);
+
+   _debug_printf("UP:");
+   for (unsigned i = 0; i < 8; i++)
+      _debug_printf("%i", regs->up[i]);
+   _debug_printf("\n");
+
+   _debug_printf("LANE:");
+   for (unsigned lane = 0; lane < 32; ++lane)
+      _debug_printf(" %08x", regs->lane[lane].lane);
+   _debug_printf("\n");
+
+   for (unsigned i = 0; i < regs->regalloc; i++) {
+      unsigned lane;
+      for (lane = 0; lane < 32; ++lane)
+         if (regs->lane[lane].r[i] != 0)
+            break;
+      if (lane == 32) // all lanes are 0
+         continue;
+      _debug_printf("R%u:", i);
+      for (unsigned lane = 0; lane < 32; ++lane)
+         _debug_printf(" %08x", regs->lane[lane].r[i]);
+      _debug_printf("\n");
+   }
+
+   for (unsigned i = 0; i < 8; i++) {
+      unsigned lane;
+      for (lane = 0; lane < 32; ++lane)
+         if (regs->lane[lane].p[i] != 0)
+            break;
+      if (lane == 32) // all lanes are 0
+         continue;
+      _debug_printf("P%u:", i);
+      for (lane = 0; lane < 32; ++lane)
+         _debug_printf(" %i", regs->lane[lane].p[i]);
+      _debug_printf("\n");
+   }
+
+   if (regs->shader_type == 6) // no attributes in CS
+      return;
+
+   for (unsigned i = 0; i < 256; i++) {
+      unsigned lane;
+      for (lane = 0; lane < 32; ++lane)
+         if (regs->lane[lane].attr[i] != 0)
+            break;
+      if (lane == 32) // all lanes are 0
+         continue;
+      _debug_printf("A[%x]:", i * 4);
+      for (lane = 0; lane < 32; ++lane)
+         _debug_printf(" %08x", regs->lane[lane].attr[i]);
+      _debug_printf("\n");
+   }
+}
+
+static int
+nvk_shader_trap_handler(void *priv)
+{
+   struct nvk_shader_trap_ctx *ctx = (struct nvk_shader_trap_ctx *)priv;
+
+   while (ctx->stay_alive) {
+      os_time_sleep(1000); // 1 ms
+      if (!ctx->map->active_counter)
+         continue;
+      for (uint w = 0; w < ctx->num_warps; ++w) {
+         struct nak_trap_warp_data *warp = &ctx->map->warp[w];
+         if (warp->status == NAK_TRAP_STATUS_INACTIVE)
+            continue;
+         if (warp->status != NAK_TRAP_STATUS_ACTIVE_ACKED) {
+            const uint sm_id = (warp->virtid >> 20) & 0xff;
+            const uint warp_id = (warp->virtid >> 8) & 0x3f;
+            _debug_printf("------------------------\n");
+            _debug_printf("TRAP on SM%u/WARP%u/%08x\n", sm_id, warp_id, warp->trap_return_mask);
+            _debug_printf("PC: %016lx\n", warp->trap_return_pc);
+            _debug_printf("WARPERRORSTATUS: %08x\n", warp->warperrorstatus);
+            _debug_printf("GLOBALERRORSTATUS: %08x\n", warp->globalerrorstatus);
+            nvk_shader_trap_handler_dump_regs(ctx, w);
+            _debug_printf("------------------------\n");
+            warp->status = NAK_TRAP_STATUS_ACTIVE_ACKED;
+         }
+         if (warp->driver_request == NAK_TRAP_DRIVER_REQUEST_NONE) {
+            _debug_printf("Requesting resume\n");
+            warp->driver_request = NAK_TRAP_DRIVER_REQUEST_RESUME;
+         }
+      }
+   }
+   return thrd_success;
+}
+
+static VkResult
+nvk_start_shader_trap_handler(struct nvk_shader_trap_ctx *ctx)
+{
+   ctx->stay_alive = true;
+   int rv = u_thread_create(&ctx->thread, nvk_shader_trap_handler, (void *)ctx);
+   if (rv != thrd_success) {
+      _debug_printf("failed to start shader trap handler\n");
+      ctx->stay_alive = false;
+      return VK_ERROR_INITIALIZATION_FAILED;
+   }
+   return VK_SUCCESS;
+}
+
+static void
+nvk_stop_shader_trap_handler(struct nvk_shader_trap_ctx *ctx)
+{
+   if (!ctx->stay_alive)
+      return;
+   ctx->stay_alive = false;
+   if (thrd_join(ctx->thread, NULL) != thrd_success)
+      _debug_printf("failed to stop shader trap handler thread\n");
+}
+
+static VkResult
+nvk_shader_trap_ctx_init(struct nvk_device *dev, struct nvk_shader_trap_ctx *ctx)
+{
+   memset(ctx, 0, sizeof(*ctx));
+
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   if (!(pdev->debug_flags & NVK_DEBUG_INSTALL_TRAP_HANDLER))
+      return VK_SUCCESS;
+
+   ctx->num_warps  = pdev->info.max_warps_per_mp;
+   ctx->num_warps *= pdev->info.mp_per_tpc;
+   ctx->num_warps *= pdev->info.tpc_count;
+
+   ctx->size  = sizeof(struct nak_trap_data);
+   ctx->size += ctx->num_warps * sizeof(struct nak_trap_warp_data);
+   ctx->size  = align64(ctx->size, 0x1000);
+
+   const uint64_t align = 0;
+
+   VkResult res;
+   res = nvkmd_dev_alloc_mapped_mem(dev->nvkmd, &dev->vk.base,
+                                    ctx->size, align,
+                                    NVKMD_MEM_GART | NVKMD_MEM_COHERENT,
+                                    NVKMD_MEM_MAP_RDWR,
+                                    &ctx->mem);
+   if (res != VK_SUCCESS)
+      return res;
+
+   res = nvkmd_dev_alloc_va(dev->nvkmd, &dev->vk.base,
+                            0, 0,
+                            ctx->size, align, 0,
+                            &ctx->va);
+   if (res != VK_SUCCESS)
+      return res;
+
+   res = nvkmd_va_bind_mem(ctx->va, &dev->vk.base,
+                           0,
+                           ctx->mem, 0, ctx->size);
+   if (res != VK_SUCCESS)
+      return res;
+
+   struct nak_shader_bin *nak = nak_build_trap_handler(&pdev->info, ctx->va->addr, false);
+   if (!nak)
+      return VK_ERROR_FEATURE_NOT_PRESENT;
+   ctx->handler.size = nak->code_size;
+   ctx->handler.slm_size = nak->info.slm_size;
+   ctx->handler.num_gprs = nak->info.num_gprs;
+
+   res = nvk_heap_upload(dev, &dev->shader_heap,
+                         nak->code, ctx->handler.size, 0x100,
+                         &ctx->handler.addr);
+   nak_shader_bin_destroy(nak);
+   if (res != VK_SUCCESS)
+      return res;
+
+   ctx->map = ctx->mem->map;
+   memset(ctx->map, 0, ctx->size);
+   ctx->map->num_warps = ctx->num_warps;
+
+   return nvk_start_shader_trap_handler(ctx);
+}
+
+static void
+nvk_shader_trap_ctx_finish(struct nvk_device *dev, struct nvk_shader_trap_ctx *ctx)
+{
+   nvk_stop_shader_trap_handler(ctx);
+   if (ctx->handler.addr)
+      nvk_heap_free(dev, &dev->shader_heap, ctx->handler.addr, ctx->handler.size);
+   if (ctx->va)
+      nvkmd_va_free(ctx->va);
+   if (ctx->mem)
+      nvkmd_mem_unref(ctx->mem);
+}
 
 static VkResult
 nvk_init_printf(struct nvk_device *dev)
@@ -241,6 +452,8 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
             goto fail_event_heap;
       }
 
+      nvk_shader_trap_ctx_init(dev, &dev->trap_ctx);
+
       if (pdev->info.cls_eng3d >= FERMI_A &&
           pdev->info.cls_eng3d < MAXWELL_A) {
          /* max size is 256k */
@@ -295,6 +508,7 @@ fail_queues:
    if (dev->vab_memory)
       nvkmd_mem_unref(dev->vab_memory);
 fail_vab:
+   nvk_shader_trap_ctx_finish(dev, &dev->trap_ctx);
    if (pdev->info.cls_eng3d < MAXWELL_B)
       nvk_heap_finish(dev, &dev->qmd_heap);
 fail_event_heap:
@@ -329,6 +543,10 @@ nvk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
       return;
 
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   /* finish early so we receive output in case of a crash */
+   if (dev->nvkmd)
+      nvk_shader_trap_ctx_finish(dev, &dev->trap_ctx);
 
    if (dev->nvkmd && NAK_CAN_PRINTF)
       nvk_destroy_printf(dev);

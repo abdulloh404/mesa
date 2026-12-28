@@ -41,6 +41,7 @@ mod sph;
 mod spill_values;
 mod ssa_value;
 mod to_cssa;
+mod trap_handler;
 
 #[cfg(test)]
 mod hw_tests;

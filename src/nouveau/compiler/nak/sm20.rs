@@ -2843,6 +2843,49 @@ impl SM20Op for OpExit {
     }
 }
 
+impl SM20Op for OpBPt {
+    fn legalize(&mut self, _b: &mut LegalizeBuilder) {
+        // Nothing to do
+    }
+
+    fn encode(&self, e: &mut SM20Encoder<'_>) {
+        assert!(e.sm.sm() >= 30);
+        e.set_opcode(SM20Unit::Exec, 0x34);
+        e.set_field(
+            14..16,
+            match self.op {
+                BPtOp::Drain => 0_u8,
+                BPtOp::Cal => 1_u8,
+                BPtOp::Pause => 2_u8,
+                BPtOp::Trap => 3_u8,
+                other => panic!("Illegal BPtOp: {other}"),
+            },
+        );
+        if self.op == BPtOp::Cal {
+            e.set_field(26..46, self.cal_target);
+        }
+    }
+}
+
+impl SM20Op for OpRtT {
+    fn legalize(&mut self, _b: &mut LegalizeBuilder) {
+        // Nothing to do
+    }
+
+    fn encode(&self, e: &mut SM20Encoder<'_>) {
+        assert!(e.sm.sm() >= 30);
+        e.set_opcode(SM20Unit::Exec, 0x28);
+        e.set_field(
+            14..15,
+            match self.op {
+                RtTOp::Return => 0_u8,
+                RtTOp::Terminate => 1_u8,
+                other => panic!("Illegal RtTOp: {other}"),
+            },
+        );
+    }
+}
+
 impl SM20Op for OpBar {
     fn legalize(&mut self, _b: &mut LegalizeBuilder) {
         // Nothing to do

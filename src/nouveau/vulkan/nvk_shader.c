@@ -628,6 +628,20 @@ nvk_shader_get_hdr_size(struct nvk_device *dev, struct nvk_shader *shader)
                                            : GF100_SHADER_HEADER_SIZE;
 }
 
+static void
+nvk_shader_hdr_reserve_trap_handler_slm(struct nvk_device *dev, char *hdr)
+{
+   if (!dev->trap_ctx.handler.slm_size)
+      return;
+   assert(dev->trap_ctx.handler.slm_size < 0x1000000);
+   uint32_t *hdr32 = (uint32_t *)hdr;
+   // NVA097_SPHV3T1_SHADER_LOCAL_MEMORY_HIGH_SIZE = MW(87:64)
+   // NVC797_SPHV4T1_SHADER_LOCAL_MEMORY_HIGH_SIZE = MW(87:64)
+   // NVCB97_SPHV4T1_SHADER_LOCAL_MEMORY_HIGH_SIZE = MW(87:64)
+   assert((hdr32[2] & 0xffffff) == 0);
+   hdr32[2] |= dev->trap_ctx.handler.slm_size;
+}
+
 static uint32_t
 nvk_shader_get_shader_alignment(struct nvk_device *dev)
 {
@@ -721,6 +735,10 @@ nvk_shader_upload(struct nvk_device *dev, struct nvk_shader *shader)
       memcpy(data + gs_hdr_offset, shader->info.mesh.gs_hdr, hdr_size);
    if (shader->data_size > 0)
       memcpy(data + data_offset, shader->data_ptr, shader->data_size);
+
+   /* Write directly as we don't want it to be serialized. */
+   if (hdr_size)
+      nvk_shader_hdr_reserve_trap_handler_slm(dev, data + hdr_offset);
 
 #ifndef NDEBUG
    if (debug_get_bool_option("NV50_PROG_DEBUG", false))

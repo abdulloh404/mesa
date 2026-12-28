@@ -26,6 +26,22 @@ enum nvk_dispatch_table {
    NVK_DISPATCH_TABLE_COUNT,
 };
 
+struct nvk_shader_trap_ctx {
+   struct nvkmd_mem *mem;
+   struct nvkmd_va *va;
+   struct nak_trap_data *map;
+   uint64_t size;
+   uint32_t num_warps;
+   struct {
+      uint64_t addr;
+      uint32_t size;
+      uint8_t slm_size;
+      uint8_t num_gprs;
+   } handler;
+   thrd_t thread;
+   bool stay_alive;
+};
+
 struct nvk_device {
    struct vk_device vk;
 
@@ -50,6 +66,8 @@ struct nvk_device {
    struct nvk_shader *copy_queries;
    struct nvk_shader *copy_indirect;
    struct nvk_shader *clear_r32g32b32;
+
+   struct nvk_shader_trap_ctx trap_ctx;
 };
 
 VK_DEFINE_HANDLE_CASTS(nvk_device, vk.base, VkDevice, VK_OBJECT_TYPE_DEVICE)

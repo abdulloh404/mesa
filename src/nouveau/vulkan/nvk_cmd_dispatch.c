@@ -85,6 +85,19 @@ nvk_push_dispatch_state_init(struct nvk_queue *queue, struct nv_push *p)
       P_NVA0C0_SET_SHADER_SHARED_MEMORY_WINDOW(p, 0xfeu << 24);
    }
 
+   if ((pdev->debug_flags & NVK_DEBUG_INSTALL_TRAP_HANDLER) &&
+       pdev->info.cls_compute >= KEPLER_COMPUTE_A) {
+      if (pdev->info.cls_eng3d >= VOLTA_COMPUTE_A) {
+         P_MTHD(p, NVC3C0, SET_TRAP_HANDLER_A);
+         P_NVC3C0_SET_TRAP_HANDLER_A(p, dev->trap_ctx.handler.addr >> 32);
+         P_NVC3C0_SET_TRAP_HANDLER_B(p, dev->trap_ctx.handler.addr & 0xffffffff);
+      } else {
+         assert(dev->trap_ctx.handler.addr < 0xffffffff);
+         P_IMMD(p, NVA0C0, SET_TRAP_HANDLER, dev->trap_ctx.handler.addr);
+      }
+      P_IMMD(p, NV90C0, SET_SHADER_EXCEPTIONS, ENABLE_TRUE);
+   }
+
    return VK_SUCCESS;
 }
 
@@ -200,6 +213,7 @@ nvk_cmd_upload_qmd(struct nvk_cmd_buffer *cmd,
          },
          .dependence_counter = 0,
          .hw_dependence_counter = 0,
+         .slm_size_hi = dev->trap_ctx.handler.slm_size,
       };
 
       assert(shader->cbuf_map.cbuf_count <= ARRAY_SIZE(qmd_info.cbufs));
