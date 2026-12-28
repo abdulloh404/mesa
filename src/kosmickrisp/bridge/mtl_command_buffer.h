@@ -29,4 +29,10 @@ void mtl_command_buffer_push_debug_group(mtl_command_buffer *command_buffer,
 
 void mtl_command_buffer_pop_debug_group(mtl_command_buffer *command_buffer);
 
+mtl_indirect_command_buffer *
+mtl_new_indirect_command_buffer(mtl_device *device, uint32_t max_commands);
+
+uint64_t mtl_indirect_command_buffer_get_gpu_resource_id(
+   mtl_indirect_command_buffer *icb);
+
 #endif /* MTL_COMMAND_BUFFER_H */
