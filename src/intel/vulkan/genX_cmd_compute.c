@@ -206,7 +206,7 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer,
 
    anv_cmd_buffer_dirty_descriptors(
       cmd_buffer,
-      genX(cmd_buffer_flush_push_descriptors)(cmd_buffer, bind_state),
+      anv_cmd_buffer_flush_push_descriptors(cmd_buffer, bind_state),
       "dirty compute descriptor");
 
    if (!cmd_buffer->device->physical->uses_efficient_64bit &&
@@ -1447,7 +1447,7 @@ cmd_buffer_flush_rt_state(struct anv_cmd_buffer *cmd_buffer,
 
    genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-   genX(cmd_buffer_flush_push_descriptors)(cmd_buffer, bind_state);
+   anv_cmd_buffer_flush_push_descriptors(cmd_buffer, bind_state);
 
    #if GFX_VERx10 == 125
    /* Wa_14014427904 - We need additional invalidate/flush when

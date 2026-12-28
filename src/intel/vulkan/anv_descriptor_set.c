@@ -966,7 +966,10 @@ VkResult anv_CreateDescriptorSetLayout(
 
    set_layout->buffer_view_count = buffer_view_count;
    set_layout->vk.dynamic_descriptor_count = dynamic_descriptor_count;
-   set_layout->descriptor_buffer_surface_size = descriptor_buffer_surface_size;
+   /* Align surface size to UBO alignment, this allow push buffer promotion.
+    */
+   set_layout->descriptor_buffer_surface_size = align(descriptor_buffer_surface_size,
+                                                      ANV_UBO_ALIGNMENT);
    set_layout->descriptor_buffer_sampler_size = descriptor_buffer_sampler_size;
 
    if (has_embedded_samplers) {
@@ -1044,8 +1047,7 @@ anv_descriptor_set_layout_descriptor_buffer_size(const struct anv_descriptor_set
    const struct anv_descriptor_set_binding_layout *dynamic_binding =
       set_layout_dynamic_binding(set_layout);
    if (dynamic_binding == NULL) {
-      *out_surface_size = align(set_layout->descriptor_buffer_surface_size,
-                                ANV_UBO_ALIGNMENT);
+      *out_surface_size = set_layout->descriptor_buffer_surface_size;
       *out_sampler_size = set_layout->descriptor_buffer_sampler_size;
       return;
    }
@@ -1189,7 +1191,7 @@ anv_descriptor_pool_heap_alloc(struct anv_device *device,
                                struct anv_descriptor_pool_heap *heap,
                                struct anv_descriptor_set *set,
                                uint32_t size, uint32_t alignment,
-                               struct anv_state *state)
+                               struct anv_descriptor_set_alloc *alloc)
 {
    uint64_t pool_vma_offset =
       util_vma_heap_alloc(&heap->heap, size, alignment);
@@ -1203,13 +1205,20 @@ anv_descriptor_pool_heap_alloc(struct anv_device *device,
    assert(pool_vma_offset >= POOL_HEAP_OFFSET &&
           pool_vma_offset - POOL_HEAP_OFFSET <= INT32_MAX);
 
-   state->offset = pool_vma_offset - POOL_HEAP_OFFSET;
-   state->alloc_size = size;
+   alloc->state.offset = pool_vma_offset - POOL_HEAP_OFFSET;
+   alloc->state.alloc_size = size;
    if (heap->host_mem)
-      state->map = heap->host_mem + state->offset;
+      alloc->state.map = heap->host_mem + alloc->state.offset;
    else
-      state->map = heap->bo->map + state->offset;
+      alloc->state.map = heap->bo->map + alloc->state.offset;
    heap->alloc_size += size;
+
+   alloc->addr = (struct anv_address) {
+      .bo = heap->bo,
+      .offset = alloc->state.offset,
+   };
+
+   alloc->mem = alloc->state.map;
 
    return VK_SUCCESS;
 }
@@ -1583,17 +1592,13 @@ anv_descriptor_set_create(struct anv_device *device,
       result = anv_descriptor_pool_heap_alloc(device, pool, &pool->surfaces, set,
                                               descriptor_buffer_surface_size,
                                               ANV_UBO_ALIGNMENT,
-                                              &set->desc_surface_mem);
+                                              &set->surfaces);
       if (result != VK_SUCCESS) {
          anv_descriptor_pool_free_set(pool, set);
          return result;
       }
 
-      set->desc_surface_addr = (struct anv_address) {
-         .bo = pool->surfaces.bo,
-         .offset = set->desc_surface_mem.offset,
-      };
-      set->desc_offset = anv_address_physical(device->info, set->desc_surface_addr) -
+      set->desc_offset = anv_address_physical(device->info, set->surfaces.addr) -
                          anv_physical_device_get_internal_surface_state_pool_va(device->physical)->addr;
 
       enum isl_format format =
@@ -1610,12 +1615,11 @@ anv_descriptor_set_create(struct anv_device *device,
          anv_fill_buffer_surface_state(device, set->desc_surface_state.map,
                                        format, ISL_SWIZZLE_IDENTITY,
                                        ISL_SURF_USAGE_CONSTANT_BUFFER_BIT,
-                                       set->desc_surface_addr,
+                                       set->surfaces.addr,
                                        descriptor_buffer_surface_size, 1);
       }
    } else {
-      set->desc_surface_mem = ANV_STATE_NULL;
-      set->desc_surface_addr = ANV_NULL_ADDRESS;
+      memset(&set->surfaces, 0, sizeof(set->surfaces));
    }
 
    if (descriptor_buffer_sampler_size) {
@@ -1623,19 +1627,13 @@ anv_descriptor_set_create(struct anv_device *device,
                                               set,
                                               descriptor_buffer_sampler_size,
                                               ANV_SAMPLER_STATE_SIZE,
-                                              &set->desc_sampler_mem);
+                                              &set->samplers);
       if (result != VK_SUCCESS) {
          anv_descriptor_pool_free_set(pool, set);
          return result;
       }
-
-      set->desc_sampler_addr = (struct anv_address) {
-         .bo = pool->samplers.bo,
-         .offset = set->desc_sampler_mem.offset,
-      };
    } else {
-      set->desc_sampler_mem = ANV_STATE_NULL;
-      set->desc_sampler_addr = ANV_NULL_ADDRESS;
+      memset(&set->samplers, 0, sizeof(set->samplers));
    }
 
    set->pool = pool;
@@ -1715,14 +1713,14 @@ anv_descriptor_set_destroy(struct anv_device *device,
 {
    vk_descriptor_set_layout_unref(&device->vk, &set->layout->vk);
 
-   if (set->desc_surface_mem.alloc_size) {
-      anv_descriptor_pool_heap_free(device, pool, &pool->surfaces, set, set->desc_surface_mem);
+   if (set->surfaces.state.alloc_size) {
+      anv_descriptor_pool_heap_free(device, pool, &pool->surfaces, set, set->surfaces.state);
       if (set->desc_surface_state.alloc_size)
          anv_descriptor_pool_free_state(pool, set->desc_surface_state);
    }
 
-   if (set->desc_sampler_mem.alloc_size) {
-      anv_descriptor_pool_heap_free(device, pool, &pool->samplers, set, set->desc_sampler_mem);
+   if (set->samplers.state.alloc_size) {
+      anv_descriptor_pool_heap_free(device, pool, &pool->samplers, set, set->samplers.state);
    }
 
    if (device->physical->indirect_descriptors) {
@@ -1815,25 +1813,69 @@ VkResult anv_FreeDescriptorSets(
    return VK_SUCCESS;
 }
 
+static bool
+push_write_tracker_reset(struct anv_push_descriptor_set *push_set,
+                         struct anv_push_descriptor_set_tracker *tracker,
+                         uint32_t size)
+{
+   tracker->written = 0;
+
+   if (tracker->size < size) {
+      tracker->data = vk_realloc(&push_set->cmd_buffer->vk.pool->alloc,
+                                 tracker->data, size, 8,
+                                 VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+      if (tracker->data == NULL)
+         return false;
+   }
+
+   tracker->size = size;
+
+   return true;
+}
+
+static void
+push_write_tracker_finish(struct anv_push_descriptor_set *push_set,
+                          struct anv_push_descriptor_set_tracker *tracker)
+{
+   if (tracker->data) {
+      vk_free(&push_set->cmd_buffer->vk.pool->alloc, tracker->data);
+      tracker->data = NULL;
+   }
+   tracker->size = 0;
+}
+
+static inline void
+anv_descriptor_set_track_surface_write(struct anv_descriptor_set *set,
+                                       uint32_t binding)
+{
+   if (!set->is_push)
+      return;
+
+   struct anv_push_descriptor_set *push_set =
+      container_of(set, struct anv_push_descriptor_set, set);
+   push_set->surface_tracker.written |= BITFIELD_BIT(binding);
+}
+
+static inline void
+anv_descriptor_set_track_sampler_write(struct anv_descriptor_set *set,
+                                       uint32_t binding)
+{
+   if (!set->is_push)
+      return;
+
+   struct anv_push_descriptor_set *push_set =
+      container_of(set, struct anv_push_descriptor_set, set);
+   push_set->sampler_tracker.written |= BITFIELD_BIT(binding);
+}
+
 bool
 anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
                              struct anv_push_descriptor_set *push_set,
                              struct anv_descriptor_set_layout *layout)
 {
    struct anv_descriptor_set *set = &push_set->set;
-   /* Only copy the old descriptor data if needed :
-    *    - not if there was no previous layout
-    *    - not if the layout is different (descriptor set data becomes
-    *      undefined)
-    *    - not if there is only one descriptor, we know the entire data will
-    *      be replaced
-    *
-    * TODO: we could optimizer further, try to keep a copy of the old data on
-    *       the host, try to copy only the non newly written bits, ...
-    */
-   const bool copy_old_descriptors = set->layout != NULL &&
-                                     set->layout == layout &&
-                                     layout->descriptor_count > 1;
+
+   push_set->cmd_buffer = cmd_buffer;
 
    if (set->layout != layout) {
       if (set->layout) {
@@ -1848,7 +1890,15 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
 
       vk_descriptor_set_layout_ref(&layout->vk);
       set->layout = layout;
-      set->generate_surface_states = 0;
+
+      if (!push_write_tracker_reset(
+             push_set, &push_set->surface_tracker,
+             layout->descriptor_buffer_surface_size))
+         return false;
+      if (!push_write_tracker_reset(
+             push_set, &push_set->sampler_tracker,
+             layout->descriptor_buffer_sampler_size))
+         return false;
    }
 
    assert(set->is_push && set->buffer_views);
@@ -1858,7 +1908,7 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
 
    if (layout->descriptor_buffer_surface_size &&
        (push_set->set_used_on_gpu ||
-        set->desc_surface_mem.alloc_size < layout->descriptor_buffer_surface_size)) {
+        set->surfaces.state.alloc_size < layout->descriptor_buffer_surface_size)) {
       struct anv_physical_device *pdevice = cmd_buffer->device->physical;
       struct anv_state_stream *push_stream;
       uint64_t push_base_address;
@@ -1879,64 +1929,48 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
             anv_physical_device_get_internal_surface_state_pool_va(pdevice)->addr;
       }
 
-      uint32_t surface_size, sampler_size;
-      anv_descriptor_set_layout_descriptor_buffer_size(layout, 0,
-                                                       &surface_size,
-                                                       &sampler_size);
-
       /* The previous buffer is either actively used by some GPU command (so
        * we can't modify it) or is too small.  Allocate a new one.
        */
-      struct anv_state desc_surface_mem =
-         anv_state_stream_alloc(push_stream, surface_size, ANV_UBO_ALIGNMENT);
+      struct anv_state desc_surface_mem = anv_state_stream_alloc(
+         push_stream, layout->descriptor_buffer_surface_size, ANV_UBO_ALIGNMENT);
       if (desc_surface_mem.map == NULL)
          return false;
 
-      if (copy_old_descriptors) {
-         memcpy(desc_surface_mem.map, set->desc_surface_mem.map,
-                MIN2(desc_surface_mem.alloc_size,
-                     set->desc_surface_mem.alloc_size));
-      }
-      set->desc_surface_mem = desc_surface_mem;
+      set->surfaces.state = desc_surface_mem;
 
-      set->desc_surface_addr = anv_state_pool_state_address(
+      set->surfaces.addr = anv_state_pool_state_address(
          push_stream->state_pool,
-         set->desc_surface_mem);
+         set->surfaces.state);
       set->desc_offset = anv_address_physical(cmd_buffer->device->info,
-                                              set->desc_surface_addr);
+                                              set->surfaces.addr);
       set->desc_offset = set->desc_offset - push_base_address;
+
+      set->surfaces.mem = push_set->surface_tracker.data;
    }
 
    if (layout->descriptor_buffer_sampler_size &&
        (push_set->set_used_on_gpu ||
-        set->desc_sampler_mem.alloc_size < layout->descriptor_buffer_sampler_size)) {
+        set->samplers.state.alloc_size < layout->descriptor_buffer_sampler_size)) {
       struct anv_physical_device *pdevice = cmd_buffer->device->physical;
       assert(!pdevice->indirect_descriptors);
       struct anv_state_stream *push_stream = &cmd_buffer->dynamic_state_stream;
 
-      uint32_t surface_size, sampler_size;
-      anv_descriptor_set_layout_descriptor_buffer_size(layout, 0,
-                                                       &surface_size,
-                                                       &sampler_size);
-
       /* The previous buffer is either actively used by some GPU command (so
        * we can't modify it) or is too small.  Allocate a new one.
        */
-      struct anv_state desc_sampler_mem =
-         anv_state_stream_alloc(push_stream, sampler_size, ANV_SAMPLER_STATE_SIZE);
+      struct anv_state desc_sampler_mem = anv_state_stream_alloc(
+         push_stream, layout->descriptor_buffer_sampler_size, ANV_SAMPLER_STATE_SIZE);
       if (desc_sampler_mem.map == NULL)
          return false;
 
-      if (copy_old_descriptors) {
-         memcpy(desc_sampler_mem.map, set->desc_sampler_mem.map,
-                MIN2(desc_sampler_mem.alloc_size,
-                     set->desc_sampler_mem.alloc_size));
-      }
-      set->desc_sampler_mem = desc_sampler_mem;
+      set->samplers.state = desc_sampler_mem;
 
-      set->desc_sampler_addr = anv_state_pool_state_address(
+      set->samplers.addr = anv_state_pool_state_address(
          push_stream->state_pool,
-         set->desc_sampler_mem);
+         set->samplers.state);
+
+      set->samplers.mem = push_set->sampler_tracker.data;
    }
 
    if (push_set->set_used_on_gpu) {
@@ -1953,6 +1987,34 @@ anv_push_descriptor_set_finish(struct anv_push_descriptor_set *push_set)
    struct anv_descriptor_set *set = &push_set->set;
    if (set->layout) {
       vk_descriptor_set_layout_unref(set->base.device, &set->layout->vk);
+      set->layout = NULL;
+   }
+   push_write_tracker_finish(push_set, &push_set->surface_tracker);
+   push_write_tracker_finish(push_set, &push_set->sampler_tracker);
+}
+
+void
+anv_push_descriptor_set_flush(struct anv_push_descriptor_set *push_set)
+{
+   u_foreach_bit(b, push_set->surface_tracker.written) {
+      const uint32_t offset =
+         push_set->set.layout->binding[b].descriptor_surface_offset;
+      const uint32_t size =
+         push_set->set.layout->binding[b].descriptor_surface_stride *
+         push_set->set.layout->binding[b].array_size;
+      memcpy(push_set->set.surfaces.state.map + offset,
+             push_set->set.surfaces.mem + offset,
+             size);
+   }
+   u_foreach_bit(b, push_set->sampler_tracker.written) {
+      const uint32_t offset =
+         push_set->set.layout->binding[b].descriptor_sampler_offset;
+      const uint32_t size =
+         push_set->set.layout->binding[b].descriptor_sampler_stride *
+         push_set->set.layout->binding[b].array_size;
+      memcpy(push_set->set.samplers.state.map + offset,
+             push_set->set.samplers.mem + offset,
+             size);
    }
 }
 
@@ -2038,15 +2100,21 @@ anv_descriptor_set_write_image_view(struct anv_device *device,
       .sampler = sampler,
    };
 
-   void *desc_surface_map = set->desc_surface_mem.map +
+   const uint32_t desc_surface_offset =
       bind_layout->descriptor_surface_offset +
       element * bind_layout->descriptor_surface_stride;
+   void *desc_surface_map = set->surfaces.mem + desc_surface_offset;
 
    enum anv_descriptor_data data =
       bind_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ?
       anv_descriptor_data_for_type(device->physical, set->layout->binding_mode,
                                    set->layout->vk.flags, type) :
       bind_layout->data;
+
+   anv_descriptor_set_track_surface_write(set, binding);
+   if ((data & ANV_DESCRIPTOR_SAMPLER) &&
+       set->layout->binding_mode == ANV_SHADER_BINDING_MODE_LEGACY)
+      anv_descriptor_set_track_sampler_write(set, binding);
 
    if (data & ANV_DESCRIPTOR_INDIRECT_SAMPLED_IMAGE) {
       struct anv_image_descriptor desc_data[3];
@@ -2086,8 +2154,7 @@ anv_descriptor_set_write_image_view(struct anv_device *device,
    if (data & ANV_DESCRIPTOR_SAMPLER) {
       void *sampler_map =
          set->layout->binding_mode == ANV_SHADER_BINDING_MODE_LEGACY ?
-         (set->desc_sampler_mem.map +
-          bind_layout->descriptor_sampler_offset +
+         (set->samplers.mem + bind_layout->descriptor_sampler_offset +
           element * bind_layout->descriptor_sampler_stride) : desc_surface_map;
       if (sampler) {
          for (unsigned p = 0; p < sampler->state.n_planes; p++) {
@@ -2186,9 +2253,12 @@ anv_descriptor_set_write_buffer_view(struct anv_device *device,
                                    set->layout->vk.flags, type) :
       bind_layout->data;
 
-   void *desc_map = set->desc_surface_mem.map +
-                    bind_layout->descriptor_surface_offset +
-                    element * bind_layout->descriptor_surface_stride;
+   const uint32_t desc_offset =
+      bind_layout->descriptor_surface_offset +
+      element * bind_layout->descriptor_surface_stride;
+   void *desc_map = set->surfaces.mem + desc_offset;
+
+   anv_descriptor_set_track_surface_write(set, binding);
 
    if (buffer_view == NULL) {
       if (data & ANV_DESCRIPTOR_SURFACE)
@@ -2288,9 +2358,12 @@ anv_descriptor_set_write_buffer(struct anv_device *device,
                                    set->layout->vk.flags, type) :
       bind_layout->data;
 
-   void *desc_map = set->desc_surface_mem.map +
-                    bind_layout->descriptor_surface_offset +
-                    element * bind_layout->descriptor_surface_stride;
+   const uint32_t desc_offset =
+      bind_layout->descriptor_surface_offset +
+      element * bind_layout->descriptor_surface_stride;
+   void *desc_map = set->surfaces.mem + desc_offset;
+
+   anv_descriptor_set_track_surface_write(set, binding);
 
    if (buffer == NULL) {
       if (data & ANV_DESCRIPTOR_SURFACE)
@@ -2377,8 +2450,10 @@ anv_descriptor_set_write_inline_uniform_data(struct anv_device *device,
 
    assert(bind_layout->data & ANV_DESCRIPTOR_INLINE_UNIFORM);
 
-   void *desc_map = set->desc_surface_mem.map +
+   void *desc_map = set->surfaces.mem +
                     bind_layout->descriptor_surface_offset;
+
+   anv_descriptor_set_track_surface_write(set, binding);
 
    memcpy(desc_map + offset, data, size);
 }
@@ -2408,9 +2483,13 @@ anv_descriptor_set_write_acceleration_structure(struct anv_device *device,
    }
    assert(sizeof(desc_data) <= bind_layout->descriptor_surface_stride);
 
-   void *desc_map = set->desc_surface_mem.map +
-                    bind_layout->descriptor_surface_offset +
-                    element * bind_layout->descriptor_surface_stride;
+   const uint32_t desc_offset =
+      bind_layout->descriptor_surface_offset +
+      element * bind_layout->descriptor_surface_stride;
+   void *desc_map = set->surfaces.mem + desc_offset;
+
+   anv_descriptor_set_track_surface_write(set, binding);
+
    memcpy(desc_map, &desc_data, sizeof(desc_data));
 }
 
@@ -2531,7 +2610,7 @@ void anv_UpdateDescriptorSets(
       if (src_layout->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
          anv_descriptor_set_write_inline_uniform_data(device, dst,
                                                       copy->dstBinding,
-                                                      src->desc_surface_mem.map +
+                                                      src->surfaces.mem +
                                                       src_layout->descriptor_surface_offset + copy->srcArrayElement,
                                                       copy->dstArrayElement,
                                                       copy->descriptorCount);
@@ -2561,24 +2640,24 @@ void anv_UpdateDescriptorSets(
           *    - SAMPLER_STATE
           */
          if (copy_surface_element_size > 0) {
-            assert(dst->desc_surface_mem.map != NULL);
-            assert(src->desc_surface_mem.map != NULL);
-            memcpy(dst->desc_surface_mem.map +
+            assert(dst->surfaces.mem != NULL);
+            assert(src->surfaces.mem != NULL);
+            memcpy(dst->surfaces.mem +
                    dst_layout->descriptor_surface_offset +
                    (copy->dstArrayElement + j) * dst_layout->descriptor_surface_stride,
-                   src->desc_surface_mem.map +
+                   src->surfaces.mem +
                    src_layout->descriptor_surface_offset +
                    (copy->srcArrayElement + j) * src_layout->descriptor_surface_stride,
                    copy_surface_element_size);
          }
 
          if (copy_sampler_element_size) {
-            assert(dst->desc_sampler_mem.map != NULL);
-            assert(src->desc_sampler_mem.map != NULL);
-            memcpy(dst->desc_sampler_mem.map +
+            assert(dst->samplers.mem != NULL);
+            assert(src->samplers.mem != NULL);
+            memcpy(dst->samplers.mem +
                    dst_layout->descriptor_sampler_offset +
                    (copy->dstArrayElement + j) * dst_layout->descriptor_sampler_stride,
-                   src->desc_sampler_mem.map +
+                   src->samplers.mem +
                    src_layout->descriptor_sampler_offset +
                    (copy->srcArrayElement + j) * src_layout->descriptor_sampler_stride,
                    copy_sampler_element_size);

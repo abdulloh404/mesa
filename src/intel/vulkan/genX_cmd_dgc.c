@@ -1242,7 +1242,7 @@ void genX(CmdExecuteGeneratedCommandsEXT)(
 
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-      genX(cmd_buffer_flush_push_descriptors)(cmd_buffer, bind_state);
+      anv_cmd_buffer_flush_push_descriptors(cmd_buffer, bind_state);
 
       if (pGeneratedCommandsInfo->sequenceCountAddress != 0) {
          struct anv_address seq_count_addr =

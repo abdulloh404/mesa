@@ -2775,7 +2775,7 @@ emit_binding_table(struct anv_cmd_buffer *cmd_buffer,
             /* This is a descriptor set buffer so the set index is actually
              * given by binding->binding. (Yes, that's confusing.)
              */
-            assert(set->desc_surface_mem.alloc_size);
+            assert(set->surfaces.state.alloc_size);
             assert(set->desc_surface_state.alloc_size);
             bt_map[s] = set->desc_surface_state.offset + state_offset;
             add_surface_reloc(cmd_buffer, anv_descriptor_set_address(set));
@@ -3023,57 +3023,6 @@ genX(cmd_buffer_flush_indirect_cs_descriptor_sets)(struct anv_cmd_buffer *cmd_bu
       if (result != VK_SUCCESS) {
          anv_batch_set_error(&cmd_buffer->batch, result);
          return;
-      }
-   }
-}
-
-/* This function generates the surface state used to read the content of the
- * descriptor buffer.
- */
-void
-genX(cmd_buffer_emit_push_descriptor_buffer_surface)(struct anv_cmd_buffer *cmd_buffer,
-                                                     struct anv_descriptor_set *set)
-{
-   assert(set->desc_surface_state.map == NULL);
-
-   struct anv_descriptor_set_layout *layout = set->layout;
-   enum isl_format format =
-      anv_isl_format_for_descriptor_type(cmd_buffer->device,
-                                         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-
-   set->desc_surface_state =
-      anv_cmd_buffer_alloc_surface_states(cmd_buffer, 1);
-   if (set->desc_surface_state.map == NULL)
-      return;
-   anv_fill_buffer_surface_state(cmd_buffer->device,
-                                 set->desc_surface_state.map,
-                                 format, ISL_SWIZZLE_IDENTITY,
-                                 ISL_SURF_USAGE_CONSTANT_BUFFER_BIT,
-                                 set->desc_surface_addr,
-                                 layout->descriptor_buffer_surface_size, 1);
-}
-
-/* This functions generates surface states used by a pipeline for push
- * descriptors. This is delayed to the draw/dispatch time to avoid allocation
- * and surface state generation when a pipeline is not going to use the
- * binding table to access any push descriptor data.
- */
-void
-genX(cmd_buffer_emit_push_descriptor_surfaces)(struct anv_cmd_buffer *cmd_buffer,
-                                               struct anv_descriptor_set *set)
-{
-   while (set->generate_surface_states) {
-      int desc_idx = u_bit_scan(&set->generate_surface_states);
-      struct anv_descriptor *desc = &set->descriptors[desc_idx];
-      struct anv_buffer_view *bview = desc->set_buffer_view;
-
-      if (bview != NULL && bview->general.state.map == NULL) {
-         bview->general.state =
-            anv_cmd_buffer_alloc_surface_states(cmd_buffer, 1);
-         if (bview->general.state.map == NULL)
-            return;
-         anv_descriptor_write_surface_state(cmd_buffer->device, desc,
-                                            bview->general.state);
       }
    }
 }
@@ -3638,14 +3587,14 @@ genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
             continue;
 
          uint64_t offset =
-            anv_address_physical(cmd_buffer->device->info, set->desc_surface_addr) -
+            anv_address_physical(cmd_buffer->device->info, set->surfaces.addr) -
             anv_physical_device_get_internal_surface_state_pool_va(cmd_buffer->device->physical)->addr;
          assert((offset & ~ANV_DESCRIPTOR_SET_OFFSET_MASK) == 0);
          assert((dyn_set_offset & ANV_DESCRIPTOR_SET_OFFSET_MASK) == 0);
 
          UPDATE_PUSH(push->legacy.sets[i].surfaces_offset, offset | dyn_set_offset);
          UPDATE_PUSH(push->legacy.sets[i].samplers_offset,
-                     anv_address_physical(cmd_buffer->device->info, set->desc_sampler_addr) -
+                     anv_address_physical(cmd_buffer->device->info, set->samplers.addr) -
                      anv_physical_device_get_dynamic_state_pool_va(cmd_buffer->device->physical)->addr);
          for (uint32_t j = 0;
               j < set->layout->vk.dynamic_descriptor_count &&

@@ -483,55 +483,6 @@ void genX(write_trtt_entries)(struct anv_async_submit *submit,
 
 void genX(async_submit_end)(struct anv_async_submit *submit);
 
-void
-genX(cmd_buffer_emit_push_descriptor_buffer_surface)(struct anv_cmd_buffer *cmd_buffer,
-                                                     struct anv_descriptor_set *set);
-
-void
-genX(cmd_buffer_emit_push_descriptor_surfaces)(struct anv_cmd_buffer *cmd_buffer,
-                                               struct anv_descriptor_set *set);
-
-static inline VkShaderStageFlags
-genX(cmd_buffer_flush_push_descriptors)(struct anv_cmd_buffer *cmd_buffer,
-                                        struct anv_bind_point_state *bind_state)
-{
-   if (bind_state->push_buffer_stages == 0 && bind_state->push_descriptor_stages == 0)
-      return 0;
-
-   assert(bind_state->push_descriptor_index != UINT8_MAX);
-   struct anv_descriptor_set *set =
-      bind_state->descriptors[bind_state->push_descriptor_index];
-   assert(set->is_push);
-
-   const VkShaderStageFlags push_buffer_dirty =
-      cmd_buffer->state.push_descriptors_dirty & bind_state->push_buffer_stages;
-   if (push_buffer_dirty) {
-      if (set->desc_surface_state.map == NULL)
-         genX(cmd_buffer_emit_push_descriptor_buffer_surface)(cmd_buffer, set);
-
-      /* Force the next push descriptor update to allocate a new descriptor set. */
-      bind_state->push_descriptor.set_used_on_gpu = true;
-   }
-
-   const VkShaderStageFlags push_descriptor_dirty =
-      cmd_buffer->state.push_descriptors_dirty & bind_state->push_descriptor_stages;
-   if (push_descriptor_dirty) {
-      genX(cmd_buffer_emit_push_descriptor_surfaces)(cmd_buffer, set);
-
-      /* Force the next push descriptor update to allocate a new descriptor set. */
-      bind_state->push_descriptor.set_used_on_gpu = true;
-   }
-
-   /* Clear the dirty stages now that we've generated the surface states for
-    * them.
-    */
-   cmd_buffer->state.push_descriptors_dirty &=
-      ~(push_descriptor_dirty | push_buffer_dirty);
-
-   /* Return the binding table stages that need to be updated */
-   return push_buffer_dirty | push_descriptor_dirty;
-}
-
 void genX(emit_sampler_state)(const struct anv_device *device,
                               const struct vk_sampler_state *vk_state,
                               uint32_t border_color_offset,

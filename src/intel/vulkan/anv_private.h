@@ -3665,7 +3665,6 @@ struct anv_descriptor_set_layout {
 
    /* Total number of descriptors */
    uint32_t descriptor_count;
-
    /* Shader stages affected by this descriptor set */
    uint16_t shader_stages;
 
@@ -3728,6 +3727,15 @@ struct anv_descriptor {
    };
 };
 
+struct anv_descriptor_set_alloc {
+   /* Allocation inside the pool */
+   struct anv_state state;
+   /* Address from the state */
+   struct anv_address addr;
+   /* Pointer to write descriptor */
+   void *mem;
+};
+
 struct anv_descriptor_set {
    struct vk_object_base base;
 
@@ -3747,20 +3755,10 @@ struct anv_descriptor_set {
     */
    uint32_t generate_surface_states;
 
-   /* State relative to anv_descriptor_pool::surface_bo */
-   struct anv_state desc_surface_mem;
-   /* State relative to anv_descriptor_pool::sampler_bo */
-   struct anv_state desc_sampler_mem;
+   struct anv_descriptor_set_alloc surfaces;
+   struct anv_descriptor_set_alloc samplers;
    /* Surface state for the descriptor buffer */
    struct anv_state desc_surface_state;
-
-   /* Descriptor set address pointing to desc_surface_mem (we don't need one
-    * for sampler because they're never accessed other than by the HW through
-    * the shader sampler handle).
-    */
-   struct anv_address desc_surface_addr;
-
-   struct anv_address desc_sampler_addr;
 
    /* Descriptor offset from the
     * device->va.internal_surface_state_pool.addr
@@ -3815,6 +3813,16 @@ struct anv_buffer_view {
    struct anv_buffer_state storage;
 };
 
+/** Track written bindings in the push descriptor */
+struct anv_push_descriptor_set_tracker {
+   /** Bitfield of written descriptor bindings */
+   uint32_t written;
+   /** Size of the data */
+   uint32_t size;
+   /** Host copy of the descriptor data in device memory */
+   void *data;
+};
+
 struct anv_push_descriptor_set {
    struct anv_descriptor_set set;
 
@@ -3822,10 +3830,19 @@ struct anv_push_descriptor_set {
     * descriptors[0] field. */
    struct anv_descriptor descriptors[MAX_PUSH_DESCRIPTORS];
 
+   /** Command buffer to which the push descriptor set belongs */
+   struct anv_cmd_buffer *cmd_buffer;
+
    /** True if the descriptor set buffer has been referenced by a draw or
     * dispatch command.
     */
    bool set_used_on_gpu;
+
+   /** Write tracking for anv_descriptor_set::surfaces::mem */
+   struct anv_push_descriptor_set_tracker surface_tracker;
+
+   /** Write tracking for anv_descriptor_set::samplers::mem */
+   struct anv_push_descriptor_set_tracker sampler_tracker;
 
    struct anv_buffer_view buffer_views[MAX_PUSH_DESCRIPTORS];
 };
@@ -3842,7 +3859,7 @@ anv_descriptor_set_address(struct anv_descriptor_set *set)
       push_set->set_used_on_gpu = true;
    }
 
-   return set->desc_surface_addr;
+   return set->surfaces.addr;
 }
 
 struct anv_descriptor_pool_heap {
@@ -3896,6 +3913,9 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
 
 void
 anv_push_descriptor_set_finish(struct anv_push_descriptor_set *push_set);
+
+void
+anv_push_descriptor_set_flush(struct anv_push_descriptor_set *push_set);
 
 void
 anv_descriptor_set_write_image_view(struct anv_device *device,
@@ -5277,6 +5297,53 @@ anv_cmd_buffer_descriptor_buffer_address(struct anv_cmd_buffer *cmd_buffer,
       return anv_physical_device_get_push_descriptor_buffer_pool_va(cmd_buffer->device->physical)->addr;
 
    return cmd_buffer->state.descriptor_buffers.address[buffer_index];
+}
+
+void
+anv_cmd_buffer_emit_push_descriptor_buffer_surface(struct anv_cmd_buffer *cmd_buffer,
+                                                   struct anv_descriptor_set *set);
+
+void
+anv_cmd_buffer_emit_push_descriptor_surfaces(struct anv_cmd_buffer *cmd_buffer,
+                                             struct anv_descriptor_set *set);
+
+static inline VkShaderStageFlags
+anv_cmd_buffer_flush_push_descriptors(struct anv_cmd_buffer *cmd_buffer,
+                                      struct anv_bind_point_state *bind_state)
+{
+   if (bind_state->push_buffer_stages == 0 && bind_state->push_descriptor_stages == 0)
+      return 0;
+
+   assert(bind_state->push_descriptor_index != UINT8_MAX);
+   struct anv_descriptor_set *set =
+      bind_state->descriptors[bind_state->push_descriptor_index];
+   assert(set->is_push);
+
+   anv_push_descriptor_set_flush(container_of(set, struct anv_push_descriptor_set, set));
+
+   const VkShaderStageFlags push_buffer_dirty =
+      cmd_buffer->state.push_descriptors_dirty & bind_state->push_buffer_stages;
+   if (push_buffer_dirty) {
+      if (set->desc_surface_state.map == NULL)
+         anv_cmd_buffer_emit_push_descriptor_buffer_surface(cmd_buffer, set);
+   }
+
+   const VkShaderStageFlags push_descriptor_dirty =
+      cmd_buffer->state.push_descriptors_dirty & bind_state->push_descriptor_stages;
+   if (push_descriptor_dirty)
+      anv_cmd_buffer_emit_push_descriptor_surfaces(cmd_buffer, set);
+
+   /* Clear the dirty stages now that we've generated the surface states for
+    * them.
+    */
+   cmd_buffer->state.push_descriptors_dirty &=
+      ~(push_descriptor_dirty | push_buffer_dirty);
+
+   /* Force the next push descriptor update to allocate a new descriptor set. */
+   bind_state->push_descriptor.set_used_on_gpu = true;
+
+   /* Return the binding table stages that need to be updated */
+   return push_buffer_dirty | push_descriptor_dirty;
 }
 
 static inline bool
@@ -6815,9 +6882,24 @@ void anv_image_view_init(struct anv_device *device,
 
 void anv_image_view_finish(struct anv_image_view *iview);
 
-enum isl_format
+static inline enum isl_format
 anv_isl_format_for_descriptor_type(const struct anv_device *device,
-                                   VkDescriptorType type);
+                                   VkDescriptorType type)
+{
+   switch (type) {
+   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+      return intel_indirect_ubos_use_sampler(device->info) ?
+             ISL_FORMAT_R32G32B32A32_FLOAT : ISL_FORMAT_RAW;
+
+   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+      return ISL_FORMAT_RAW;
+
+   default:
+      UNREACHABLE("Invalid descriptor type");
+   }
+}
 
 static inline isl_surf_usage_flags_t
 anv_isl_usage_for_descriptor_type(const VkDescriptorType type)
