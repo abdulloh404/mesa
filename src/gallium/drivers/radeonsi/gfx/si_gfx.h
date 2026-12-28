@@ -126,8 +126,9 @@ void si_init_task_mesh_shader_functions(struct si_context *sctx);
 void si_nir_lower_mediump_io_default(struct nir_shader *nir);
 void si_nir_lower_mediump_io_option(struct nir_shader *nir);
 
-static inline void si_need_gfx_cs_space(struct si_context *ctx, unsigned num_draws,
-                                        unsigned extra_dw_per_draw)
+/* Return the number of draws that fit into the CS. */
+static inline unsigned si_need_gfx_cs_space(struct si_context *ctx, unsigned num_draws,
+                                            unsigned extra_dw_per_draw)
 {
    struct radeon_cmdbuf *cs = &ctx->gfx_cs;
    /* Don't count the needed CS space exactly and just use an upper bound.
@@ -135,11 +136,34 @@ static inline void si_need_gfx_cs_space(struct si_context *ctx, unsigned num_dra
     * Also reserve space for stopping queries at the end of IB, because
     * the number of active queries is unlimited in theory.
     */
-   unsigned reserve_dw = 2048 + ctx->num_cs_dw_queries_suspend +
-      num_draws * (10 + extra_dw_per_draw);
+   unsigned base_dw = 2048 + ctx->num_cs_dw_queries_suspend;
+   unsigned draw_dw = 10 + extra_dw_per_draw;
 
-   if (!ctx->ws->cs_check_space(cs, reserve_dw))
+   /* Keep the reservation from overflowing. The caller loops over the rest. */
+   num_draws = MIN2(num_draws, 1 << 16);
+   unsigned reserve_dw = base_dw + num_draws * draw_dw;
+
+   if (!ctx->ws->cs_check_space(cs, reserve_dw)) {
       si_flush_gfx_cs(ctx, RADEON_FLUSH_ASYNC_START_NEXT_GFX_IB_NOW, NULL);
+
+      if (num_draws <= 1)
+         return num_draws;
+
+      /* Too many draws for one IB. Only issue the draws that fit. */
+      if (!ctx->ws->cs_check_space(cs, reserve_dw)) {
+         unsigned min_dw = base_dw + draw_dw;
+
+         /* Make sure at least one draw fits. This can chain a new IB. */
+         if (cs->current.max_dw - cs->current.cdw < min_dw) {
+            ASSERTED bool has_space = ctx->ws->cs_check_space(cs, min_dw);
+            assert(has_space);
+         }
+
+         unsigned free_dw = cs->current.max_dw - cs->current.cdw;
+         num_draws = free_dw >= min_dw ? MIN2(num_draws, (free_dw - base_dw) / draw_dw) : 1;
+      }
+   }
+   return num_draws;
 }
 
 static inline void si_select_draw_vbo(struct si_context *sctx)
