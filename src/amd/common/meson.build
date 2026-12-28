@@ -152,6 +152,9 @@ amd_common_files = files(
   'ac_perfcounter_gfx11.c',
   'ac_perfcounter_gfx12.c',
   'ac_perfcounter.h',
+  'ac_perfetto.c',
+  'ac_perfetto.cpp',
+  'ac_perfetto.h',
   'ac_pm4.c',
   'ac_pm4.h',
   'ac_vcn.c',
@@ -216,6 +219,16 @@ endif
 
 link_with = [ libamdgpu_addrlib ]
 c_args = ['-DADDR_FASTCALL=']
+idep_amd_generated_headers = declare_dependency(
+  sources : [amdgfxregs_h, sid_tables_h, amd_packet_headers]
+)
+amd_common_deps = [
+  dep_thread, dep_elf, dep_libdrm_amdgpu, dep_valgrind, dep_zstd,
+  idep_mesautil, idep_nir_headers, idep_nir, idep_amd_generated_headers,
+]
+if with_perfetto
+  amd_common_deps += dep_perfetto
+endif
 if with_amdgpu_virtio
   c_args += ['-DHAVE_AMDGPU_VIRTIO', '-DENABLE_DRM_AMDGPU']
   amd_common_files += files(
@@ -235,20 +248,13 @@ if dep_elf.found()
   )
 endif
 
-idep_amd_generated_headers = declare_dependency(
-  sources : [amdgfxregs_h, sid_tables_h, amd_packet_headers]
-)
-
 libamd_common = static_library(
   'amd_common',
   [amd_common_files, gfx10_format_table_c],
   include_directories : [
     inc_include, inc_src, inc_amd, inc_virtio_gpu,
   ],
-  dependencies : [dep_llvm.partial_dependency(compile_args: true, includes: true)] + [
-    dep_thread, dep_elf, dep_libdrm_amdgpu, dep_valgrind, dep_zstd,
-    idep_mesautil, idep_nir_headers, idep_nir, idep_amd_generated_headers
-  ],
+  dependencies : [dep_llvm.partial_dependency(compile_args: true, includes: true)] + amd_common_deps,
   link_with: [ link_with ],
   gnu_symbol_visibility : 'hidden',
   c_args : c_args

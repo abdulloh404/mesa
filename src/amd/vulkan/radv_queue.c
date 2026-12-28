@@ -2091,7 +2091,14 @@ radv_queue_init_utrace_command_pool(struct radv_device *device, struct radv_queu
       .queueFamilyIndex = queue->vk.queue_family_index,
    };
 
-   return vk_common_CreateCommandPool(radv_device_to_handle(device), &pool_info, NULL, &queue->utrace_command_pool);
+   VkResult result =
+      vk_common_CreateCommandPool(radv_device_to_handle(device), &pool_info, NULL, &queue->utrace_command_pool);
+   if (result != VK_SUCCESS)
+      return result;
+
+   ac_ds_queue_init(&device->ds, &queue->ds_queue, queue->ds_stages,
+                    RADV_DS_QUEUE_STAGE_N_STAGES, "%s", "render");
+   return VK_SUCCESS;
 }
 
 VkResult

@@ -20,6 +20,7 @@
 #include "tools/radv_debug_hang.h"
 #include "radv_entrypoints.h"
 #include "radv_instance.h"
+#include "radv_perfetto.h"
 #include "radv_wsi.h"
 
 #include "util/bitset.h"
@@ -408,6 +409,7 @@ radv_CreateInstance(const VkInstanceCreateInfo *pCreateInfo, const VkAllocationC
 
    radv_instance_init_rdp(instance);
 
+   radv_driver_ds_init();
    *pInstance = radv_instance_to_handle(instance);
 
    return VK_SUCCESS;

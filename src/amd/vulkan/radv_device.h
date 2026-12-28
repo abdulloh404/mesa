@@ -13,8 +13,10 @@
 
 #include "ac_spm.h"
 #include "ac_sqtt.h"
+#include "amd/common/ac_perfetto.h"
 
 #include "util/mesa-blake3.h"
+#include "util/simple_mtx.h"
 
 #include "tools/radv_debug.h"
 #include "tools/radv_debug_nir.h"
@@ -36,6 +38,14 @@
 struct radv_image_view;
 struct radv_cmd_stream;
 struct ac_devdriver_server;
+
+struct radv_utrace_flush_data {
+   struct u_trace trace;
+   struct u_trace *submit_trace;
+   struct radv_queue *queue;
+   VkCommandBuffer command_buffer;
+   uint64_t submission_id;
+};
 
 enum radv_dispatch_table {
    RADV_DEVICE_DISPATCH_TABLE,
@@ -323,6 +333,8 @@ struct radv_device {
       struct u_trace_context *context;
       simple_mtx_t lock;
    } utrace;
+
+   struct ac_ds_device ds;
 
    struct {
       simple_mtx_t mtx;

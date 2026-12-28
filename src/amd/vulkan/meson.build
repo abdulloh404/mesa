@@ -4,7 +4,7 @@
 radv_tracepoints = custom_target(
   'radv_tracepoints.[ch]',
   input: ['radv_tracepoints.py', vk_api_xml],
-  output: ['radv_tracepoints.c', 'radv_entrypoint_tracepoints.c', 'radv_tracepoints_perfetto.h', 'radv_tracepoints.h'],
+  output: ['radv_tracepoints.c', 'radv_entrypoint_tracepoints.c', 'radv_tracepoints_perfetto.h', 'radv_tracepoints.h', 'radv_event_list.h'],
   command: [
     prog_python, '@INPUT0@',
     '--import-path', mesa_python_path,
@@ -12,6 +12,7 @@ radv_tracepoints = custom_target(
     '--entrypoints-src', '@OUTPUT1@',
     '--perfetto-hdr', '@OUTPUT2@',
     '--hdr', '@OUTPUT3@',
+    '--event-list-hdr', '@OUTPUT4@',
     '--xml', '@INPUT1@',
   ],
   depend_files: u_trace_py,
@@ -279,6 +280,8 @@ radv_build_id = get_option('radv-build-id')
 if radv_build_id != ''
   radv_flags += '-DRADV_BUILD_ID_OVERRIDE="' + radv_build_id + '"'
 endif
+
+libradv_files += ['radv_perfetto.h', 'radv_perfetto.cpp']
 
 radv_u_trace = get_option('radv-u_trace')
 if radv_u_trace

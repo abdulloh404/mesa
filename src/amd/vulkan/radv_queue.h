@@ -13,6 +13,8 @@
 
 #include "vk_queue.h"
 
+#include "amd/common/ac_perfetto.h"
+#include "radv_event_list.h"
 #include "radv_radeon_winsys.h"
 
 struct radv_physical_device;
@@ -96,6 +98,8 @@ struct radv_queue {
    bool sqtt_present;
 
    VkCommandPool utrace_command_pool;
+   struct ac_ds_queue ds_queue;
+   struct ac_ds_stage ds_stages[RADV_DS_QUEUE_STAGE_N_STAGES];
 };
 
 VK_DEFINE_HANDLE_CASTS(radv_queue, vk.base, VkQueue, VK_OBJECT_TYPE_QUEUE)
