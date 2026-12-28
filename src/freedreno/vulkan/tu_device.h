@@ -107,6 +107,7 @@ struct tu_physical_device
 
    int kgsl_dma_fd;
    enum tu_kgsl_dma_type kgsl_dma_type;
+   bool kgsl_has_vbo_no_map_zero;
 
    uint32_t gmem_size;
    uint64_t gmem_base;
@@ -148,6 +149,7 @@ struct tu_physical_device
    struct fdl_ubwc_config ubwc_config;
 
    bool has_preemption;
+   bool needs_32b_rollover_workaround;
 
    bool expose_double_threadsize;
 
@@ -164,6 +166,7 @@ struct tu_physical_device
    } compiler_options;
 
    struct {
+      uint32_t indirect_type_mask;
       uint32_t non_lazy_type_count;
       uint32_t type_count;
       VkMemoryPropertyFlags types[VK_MAX_MEMORY_TYPES];
@@ -743,19 +746,8 @@ tu_bo_init_new_cached(struct tu_device *dev, struct vk_object_base *base,
       flags, NULL, name);
 }
 
-/* Return BO flags necessary for IB1s */
-static inline enum tu_bo_alloc_flags
-tu_bo_ib1_flags(struct tu_device *dev)
-{
-   (void)dev; /* TODO don't do this workaround when newer FW comes out */
-   /* All known firmwares have a bug where preemption can cause the wrong IB
-    * contents to be fetched if there is 32B rollover (i.e. the IB crosses a
-    * 4GB boundary). Avoid rollover here to workaround it.
-    *
-    * Only relevant for IB1, setting for other buffers may cause issues on
-    * A8XX / KGSL for some unknown reason.
-    */
-   return TU_BO_ALLOC_NO_32B_ROLLOVER;
-}
+/* Return BO flags necessary for IBs */
+enum tu_bo_alloc_flags
+tu_bo_ib_flags(struct tu_device *dev);
 
 #endif /* TU_DEVICE_H */

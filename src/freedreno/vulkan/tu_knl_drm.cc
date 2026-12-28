@@ -24,10 +24,11 @@ tu_allocate_userspace_iova(struct tu_device *dev,
 {
    *iova = 0;
 
-   if (flags & TU_BO_ALLOC_NO_32B_ROLLOVER)
-      dev->vma.nospan_shift = 32;
-   else
-      dev->vma.nospan_shift = 0;
+   /* A later import of the same dma-buf can request an indirect memory type but will reuse this IOVA. Avoid
+    * rollover when first allocating the IOVA for any shared BO.
+    */
+   const bool avoid_rollover = flags & (TU_BO_ALLOC_NO_32B_ROLLOVER | TU_BO_ALLOC_DMABUF | TU_BO_ALLOC_SHAREABLE);
+   dev->vma.nospan_shift = dev->physical_device->needs_32b_rollover_workaround && avoid_rollover ? 32 : 0;
 
    if (flags & TU_BO_ALLOC_REPLAYABLE) {
       if (client_iova) {

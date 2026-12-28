@@ -16,6 +16,17 @@
 #include "drm/msm/msm_common.h"
 #include "tu_knl.h"
 
+static inline enum tu_bo_alloc_flags
+tu_sparse_bo_flags(enum tu_sparse_vma_flags flags)
+{
+   BITMASK_ENUM(tu_bo_alloc_flags) bo_flags = TU_BO_ALLOC_NO_FLAGS;
+   if (flags & TU_SPARSE_VMA_REPLAYABLE)
+      bo_flags |= TU_BO_ALLOC_REPLAYABLE;
+   if (flags & TU_SPARSE_VMA_NO_32B_ROLLOVER)
+      bo_flags |= TU_BO_ALLOC_NO_32B_ROLLOVER;
+   return bo_flags;
+}
+
 VkResult tu_allocate_userspace_iova(struct tu_device *dev,
                                     uint64_t size,
                                     uint64_t align,
