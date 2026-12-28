@@ -262,7 +262,8 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
       out->max_waves_per_simd = 16;
    else if (info->gfx_level == GFX10)
       out->max_waves_per_simd = 20;
-   else if (info->family >= CHIP_POLARIS10 && info->family <= CHIP_VEGAM)
+   else if ((info->family >= CHIP_POLARIS10 && info->family <= CHIP_VEGAM) ||
+            (!info->has_graphics && info->family >= CHIP_MI200))
       out->max_waves_per_simd = 8;
    else
       out->max_waves_per_simd = 10;
@@ -291,10 +292,10 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
    }
 
    if (device_info && device_info->num_shader_visible_vgprs) {
-      /* The Gfx10 VGPR count is in Wave32, so divide it by 2 for Wave64.
-       * Gfx6-9 numbers are in Wave64. CDNA also includes Accumulation VGPRs.
+      /* GFX10+ reports Wave32 VGPRs. On MI100 the count includes a separate
+       * AGPR file of the same size. MI200 and GFX940 have a unified register file.
        */
-      if (info->gfx_level >= GFX10 || (info->gfx_level == GFX9 && info->family >= CHIP_MI100))
+      if (info->gfx_level >= GFX10 || info->family == CHIP_MI100)
          out->num_physical_wave64_vgprs_per_simd = device_info->num_shader_visible_vgprs / 2;
       else
          out->num_physical_wave64_vgprs_per_simd = device_info->num_shader_visible_vgprs;
@@ -302,7 +303,7 @@ ac_fill_compiler_info(struct radeon_info *info, const struct drm_amdgpu_info_dev
       if (info->family == CHIP_NAVI31 || info->family == CHIP_NAVI32 ||
           info->family == CHIP_STRIX_HALO || info->gfx_level == GFX12) {
          out->num_physical_wave64_vgprs_per_simd = 768;
-      } else if (info->gfx_level >= GFX10) {
+      } else if (info->gfx_level >= GFX10 || (!info->has_graphics && info->family >= CHIP_MI200)) {
          out->num_physical_wave64_vgprs_per_simd = 512;
       } else {
          out->num_physical_wave64_vgprs_per_simd = 256;
@@ -1301,11 +1302,11 @@ void ac_fill_hw_info(struct radeon_info *info, const struct drm_amdgpu_info_devi
          if (info->gfx_level >= GFX11) {
             assert(info->max_sa_per_se <= 2);
             info->cu_mask[i][j] = device_info->cu_bitmap[i % 4][(i / 4) * 2 + j];
-         } else if (info->family == CHIP_MI100) {
+         } else if (info->family == CHIP_MI100 || info->family == CHIP_MI200) {
             /* The CU bitmap in amd gpu info structure is
              * 4x4 size array, and it's usually suitable for Vega
              * ASICs which has 4*2 SE/SA layout.
-             * But for MI100, SE/SA layout is changed to 8*1.
+             * MI100 and MI200 have an 8*1 SE/SA layout.
              * To mostly reduce the impact, we make it compatible
              * with current bitmap array as below:
              *    SE4 --> cu_bitmap[0][1]
@@ -1334,6 +1335,12 @@ void ac_fill_hw_info(struct radeon_info *info, const struct drm_amdgpu_info_devi
    }
 
    assert(info->min_good_cu_per_sa <= info->max_good_cu_per_sa);
+
+   /* The kernel reports the CU bitmap for one XCC, but cu_active_number
+    * covers the whole GPU. Count only the XCCs in this partition.
+    */
+   if (info->family == CHIP_GFX940 && info->ip[AMD_IP_COMPUTE].num_instances > 1)
+      info->num_cu *= info->ip[AMD_IP_COMPUTE].num_instances;
 
    if (info->gfx_level >= GFX10_3 && info->max_se > 1) {
       uint32_t enabled_se_mask = 0;
