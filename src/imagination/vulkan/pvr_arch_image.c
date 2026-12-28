@@ -87,6 +87,7 @@ VkResult PVR_PER_ARCH(CreateImageView)(VkDevice _device,
 
    image = pvr_image_view_get_image(iview);
    const struct pvr_image_plane *plane;
+   unsigned plane_id;
 
    const struct vk_format_ycbcr_info *ycbcr_image =
       vk_format_get_ycbcr_info(image->vk.format);
@@ -94,8 +95,10 @@ VkResult PVR_PER_ARCH(CreateImageView)(VkDevice _device,
       vk_format_get_ycbcr_info(iview->vk.format);
    if (ycbcr_image && !ycbcr_iview) {
       plane = pvr_plane_from_aspect_const(image, iview->vk.aspects);
+      plane_id = pvr_plane_id_from_aspect(iview->vk.aspects);
    } else {
       plane = &image->planes[0];
+      plane_id = 0;
    }
 
    if (image->vk.image_type == VK_IMAGE_TYPE_3D &&
@@ -107,7 +110,13 @@ VkResult PVR_PER_ARCH(CreateImageView)(VkDevice _device,
    info.type = iview->vk.view_type;
    info.base_level = iview->vk.base_mip_level;
    info.mip_levels = iview->vk.level_count;
-   info.extent = image->vk.extent;
+   info.extent.width = vk_format_get_plane_width(image->vk.format,
+                                                 plane_id,
+                                                 image->vk.extent.width);
+   info.extent.height = vk_format_get_plane_height(image->vk.format,
+                                                   plane_id,
+                                                   image->vk.extent.height);
+   info.extent.depth = image->vk.extent.depth;
    info.aspect_mask = iview->vk.aspects;
    info.is_cube = (info.type == VK_IMAGE_VIEW_TYPE_CUBE ||
                    info.type == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY);
