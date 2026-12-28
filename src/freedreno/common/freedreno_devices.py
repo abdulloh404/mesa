@@ -535,7 +535,7 @@ add_gpus([
         GPUId(650),
     ], A6xxGPUInfo(
         CHIP.A6XX,
-        [a6xx_base, a6xx_gen3],
+        [a6xx_base, a6xx_gen3, GPUProps(fs_switch_label_instrlen = 42)],
         gmem_size = 1024 * 1024 + 128 * 1024,
         num_ccu = 3,
         tile_align_w = 96,

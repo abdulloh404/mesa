@@ -8931,6 +8931,25 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
       tu_set_render_mode<CHIP>(cs, { .shader_uses_rt = true });
    }
 
+   /* After a long fragment shader, one shader processor can keep the
+    * previous shader's instruction cache and constants at a later switch
+    * (SMMU faults, hangs). As the stock driver does, once the device has
+    * used a fragment shader of fs_switch_label_instrlen units or more,
+    * every new program gets two events before it.
+    */
+   bool fs_switch_events = false;
+   const uint32_t fs_label_instrlen =
+      cmd->device->physical_device->info->props.fs_switch_label_instrlen;
+   if (fs_label_instrlen &&
+       (cmd->state.dirty & (TU_CMD_DIRTY_PROGRAM | TU_CMD_DIRTY_DRAW_STATE))) {
+      const struct tu_shader *fs = cmd->state.shaders[MESA_SHADER_FRAGMENT];
+
+      if (!p_atomic_read(&cmd->device->long_fs_used) && fs && fs->variant &&
+          fs->variant->instrlen >= fs_label_instrlen)
+         p_atomic_set(&cmd->device->long_fs_used, true);
+      fs_switch_events = p_atomic_read(&cmd->device->long_fs_used);
+   }
+
    /* Early exit if there is nothing to emit, saves CPU cycles */
    uint32_t dirty = cmd->state.dirty;
    if (!dynamic_draw_state_dirty && !(dirty & ~TU_CMD_DIRTY_COMPUTE_DESC_SETS))
@@ -9128,6 +9147,11 @@ tu6_draw_common(struct tu_cmd_buffer *cmd,
       if (dirty_lrz) {
          tu_cs_emit_draw_state(cs, TU_DRAW_STATE_LRZ_AND_DEPTH_PLANE, cmd->state.lrz_and_depth_plane_state);
       }
+   }
+
+   if (fs_switch_events) {
+      tu_emit_event_write<CHIP>(cmd, cs, FD_LABEL);
+      tu_emit_event_write<CHIP>(cmd, cs, FD_LABEL);
    }
 
    tu_cs_sanity_check(cs);
