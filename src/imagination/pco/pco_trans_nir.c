@@ -38,6 +38,8 @@ typedef struct _trans_ctx {
 
    BITSET_WORD *float_types; /** NIR SSA float vars. */
    BITSET_WORD *int_types; /** NIR SSA int vars. */
+
+   BITSET_WORD *ssa_saturated; /** NIR SSA that has a fsat folded */
 } trans_ctx;
 
 /* Forward declarations. */
@@ -3779,6 +3781,7 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
 {
    const nir_op_info *info = &nir_op_infos[alu->op];
    unsigned num_srcs = info->num_inputs;
+   bool sat;
 
    pco_ref dest = pco_ref_nir_def_t(&alu->def, tctx);
 
@@ -3805,19 +3808,31 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
       break;
 
    case nir_op_fadd:
-      instr = pco_fadd(&tctx->b, dest, src[0], src[1]);
+      sat = nir_def_all_uses_are_fsat(&alu->def);
+      instr = pco_fadd(&tctx->b, dest, src[0], src[1], .sat = sat);
+      if (sat)
+         BITSET_SET(tctx->ssa_saturated, alu->def.index);
       break;
 
    case nir_op_fsub:
-      instr = pco_fadd(&tctx->b, dest, pco_ref_neg(src[1]), src[0]);
+      sat = nir_def_all_uses_are_fsat(&alu->def);
+      instr = pco_fadd(&tctx->b, dest, pco_ref_neg(src[1]), src[0], .sat = sat);
+      if (sat)
+         BITSET_SET(tctx->ssa_saturated, alu->def.index);
       break;
 
    case nir_op_fmul:
-      instr = pco_fmul(&tctx->b, dest, src[0], src[1]);
+      sat = nir_def_all_uses_are_fsat(&alu->def);
+      instr = pco_fmul(&tctx->b, dest, src[0], src[1], .sat = sat);
+      if (sat)
+         BITSET_SET(tctx->ssa_saturated, alu->def.index);
       break;
 
    case nir_op_ffma:
-      instr = pco_fmad(&tctx->b, dest, src[0], src[1], src[2]);
+      sat = nir_def_all_uses_are_fsat(&alu->def);
+      instr = pco_fmad(&tctx->b, dest, src[0], src[1], src[2], .sat = sat);
+      if (sat)
+         BITSET_SET(tctx->ssa_saturated, alu->def.index);
       break;
 
    case nir_op_frcp:
@@ -3841,7 +3856,10 @@ static pco_instr *trans_alu(trans_ctx *tctx, nir_alu_instr *alu)
       break;
 
    case nir_op_fsat:
-      instr = pco_fadd(&tctx->b, dest, src[0], pco_zero, .sat = true);
+      if (BITSET_TEST(tctx->ssa_saturated, alu->src[0].src.ssa->index))
+         instr = pco_mov(&tctx->b, dest, src[0]); /* Already saturated */
+      else
+         instr = pco_fadd(&tctx->b, dest, src[0], pco_zero, .sat = true);
       break;
 
    case nir_op_fsin:
@@ -4508,7 +4526,9 @@ static pco_func *trans_func(trans_ctx *tctx, nir_function_impl *impl)
    nir_gather_types(impl, tctx->float_types, tctx->int_types);
 
    tctx->flag = PCO_CF_NODE_FLAG_BODY;
+   tctx->ssa_saturated = BITSET_RZALLOC(NULL, impl->ssa_alloc);
    trans_cf_nodes(tctx, &func->cf_node, &func->body, &impl->body);
+   ralloc_free(tctx->ssa_saturated);
 
    ralloc_free(tctx->float_types);
    ralloc_free(tctx->int_types);
