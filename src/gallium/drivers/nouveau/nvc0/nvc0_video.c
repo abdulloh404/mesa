@@ -354,3 +354,38 @@ nvc0_video_buffer_create(struct pipe_context *pipe,
    return nouveau_vp3_video_buffer_create(
          pipe, templat, NVC0_RESOURCE_FLAG_VIDEO);
 }
+
+/* Video buffers have a fixed layout, so this only accepts a modifier list
+ * that contains the modifier of every plane.
+ */
+struct pipe_video_buffer *
+nvc0_video_buffer_create_with_modifiers(struct pipe_context *pipe,
+                                        const struct pipe_video_buffer *templat,
+                                        const uint64_t *modifiers,
+                                        unsigned int modifiers_count)
+{
+   struct pipe_resource *resources[VL_NUM_COMPONENTS] = { NULL };
+   struct pipe_video_buffer *buffer;
+
+   buffer = nvc0_video_buffer_create(pipe, templat);
+   if (!buffer)
+      return NULL;
+
+   buffer->get_resources(buffer, resources);
+   for (unsigned i = 0; i < VL_NUM_COMPONENTS && resources[i]; ++i) {
+      uint64_t modifier =
+         nvc0_miptree_get_modifier(pipe->screen, nv50_miptree(resources[i]));
+      unsigned j;
+
+      for (j = 0; j < modifiers_count; ++j) {
+         if (modifiers[j] == modifier)
+            break;
+      }
+      if (j == modifiers_count) {
+         buffer->destroy(buffer);
+         return NULL;
+      }
+   }
+
+   return buffer;
+}

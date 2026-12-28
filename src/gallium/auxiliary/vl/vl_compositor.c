@@ -386,6 +386,8 @@ set_yuv_layer(struct vl_compositor_state *s, struct vl_compositor *c,
       break;
 
    case VL_COMPOSITOR_NONE:
+      if (c->pipe_gfx_supported)
+          s->layers[layer].fs = y ? c->fs_yuv.bob.y : v ? c->fs_yuv.bob.v : c->fs_yuv.bob.uv;
       if (c->pipe_cs_composit_supported) {
          if (plane == VL_COMPOSITOR_PLANE_Y)
             s->layers[layer].cs = c->cs_yuv.progressive.y;
@@ -395,9 +397,8 @@ set_yuv_layer(struct vl_compositor_state *s, struct vl_compositor *c,
             s->layers[layer].cs = c->cs_yuv.progressive.v;
          else if (plane == VL_COMPOSITOR_PLANE_UV)
             s->layers[layer].cs = c->cs_yuv.progressive.uv;
-         break;
       }
-      FALLTHROUGH;
+      break;
 
    default:
       if (c->pipe_gfx_supported)

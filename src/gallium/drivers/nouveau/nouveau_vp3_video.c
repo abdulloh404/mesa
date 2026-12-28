@@ -98,11 +98,11 @@ nouveau_vp3_video_buffer_create(struct pipe_context *pipe,
    unsigned i, j, component;
    struct pipe_sampler_view sv_templ;
    struct pipe_surface surf_templ;
+   const bool interlaced = templat->interlaced;
 
    if (templat->buffer_format != PIPE_FORMAT_NV12)
       return vl_video_buffer_create(pipe, templat);
 
-   assert(templat->interlaced);
    assert(pipe_format_to_chroma_format(templat->buffer_format) == PIPE_VIDEO_CHROMA_FORMAT_420);
 
    buffer = CALLOC_STRUCT(nouveau_vp3_video_buffer);
@@ -118,17 +118,20 @@ nouveau_vp3_video_buffer_create(struct pipe_context *pipe,
    buffer->base.get_sampler_view_planes = nouveau_vp3_video_buffer_sampler_view_planes;
    buffer->base.get_sampler_view_components = nouveau_vp3_video_buffer_sampler_view_components;
    buffer->base.get_surfaces = nouveau_vp3_video_buffer_surfaces;
-   buffer->base.interlaced = true;
+   buffer->base.interlaced = interlaced;
 
+   /* Interlaced buffers hold one field per layer, progressive ones the
+    * whole frame; PPP writes either, see nv98/nvc0_decoder_setup_ppp().
+    */
    memset(&templ, 0, sizeof(templ));
-   templ.target = PIPE_TEXTURE_2D_ARRAY;
+   templ.target = interlaced ? PIPE_TEXTURE_2D_ARRAY : PIPE_TEXTURE_2D;
    templ.depth0 = 1;
    templ.bind = PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET;
    templ.format = PIPE_FORMAT_R8_UNORM;
    templ.width0 = buffer->base.width;
-   templ.height0 = (buffer->base.height + 1)/2;
+   templ.height0 = interlaced ? (buffer->base.height + 1) / 2 : buffer->base.height;
    templ.flags = flags;
-   templ.array_size = 2;
+   templ.array_size = interlaced ? 2 : 1;
 
    buffer->resources[0] = pipe->screen->resource_create(pipe->screen, &templ);
    if (!buffer->resources[0])
@@ -168,6 +171,10 @@ nouveau_vp3_video_buffer_create(struct pipe_context *pipe,
    for (j = 0; j < buffer->num_planes; ++j) {
       u_surface_default_template(&surf_templ, buffer->resources[j]);
       surf_templ.first_layer = surf_templ.last_layer = 0;
+      if (!interlaced) {
+         buffer->surfaces[j] = surf_templ;
+         continue;
+      }
       buffer->surfaces[j * 2] = surf_templ;
 
       surf_templ.first_layer = surf_templ.last_layer = 1;
@@ -488,7 +495,7 @@ nouveau_vp3_screen_get_video_param(struct pipe_screen *pscreen,
          return 0;
       }
    case PIPE_VIDEO_CAP_SUPPORTS_PROGRESSIVE:
-      return false;
+      return true;
    case PIPE_VIDEO_CAP_MAX_MACROBLOCKS:
       switch (codec) {
       case PIPE_VIDEO_FORMAT_MPEG12:

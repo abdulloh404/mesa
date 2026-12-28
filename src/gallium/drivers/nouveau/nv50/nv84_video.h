@@ -53,7 +53,26 @@ struct nv84_video_buffer {
    struct nouveau_bo *interlaced, *full;
    int mvidx;
    unsigned frame_num, frame_num_max;
+
+   /* For a progressive buffer: the interlaced one VP decodes into, also
+    * used when the picture is a reference.
+    */
+   struct nv84_video_buffer *fields;
 };
+
+/* The interlaced buffer VP works on for this one */
+static inline struct nv84_video_buffer *
+nv84_video_fields(struct pipe_video_buffer *buffer)
+{
+   struct nv84_video_buffer *buf = (struct nv84_video_buffer *)buffer;
+
+   return buf && buf->fields ? buf->fields : buf;
+}
+
+#define NV84_SLOTS 3
+
+struct nv84_decoder;
+bool nv84_decoder_slot_wait(struct nv84_decoder *dec, unsigned slot, uint32_t value);
 
 struct nv84_decoder {
    struct pipe_video_codec base;
@@ -64,23 +83,27 @@ struct nv84_decoder {
 
    struct nouveau_bo *bsp_fw, *bsp_data;
    struct nouveau_bo *vp_fw, *vp_data;
-   struct nouveau_bo *mbring, *vpring;
+   struct nouveau_bo *mbring, *vp_scratch;
 
    /*
-    * states:
-    *  0: init
-    *  1: vpring/mbring cleared, bsp is ready
-    *  2: bsp is done, vp is ready
-    * and then vp it back to 1
+    * H.264 frames cycle through NV84_SLOTS slots, each with its own buffers,
+    * so that PBSP parses a frame while PVP2 reconstructs the ones before. The
+    * fence of a slot counts up: on the slot's k-th frame PBSP waits for 2k+1
+    * (rings cleared, or PVP2 done with the slot) and writes 2k+2, then PVP2
+    * waits for 2k+2 and writes 2k+3. The engines write it when they are done,
+    * after their channel has moved on, so the CPU reads the fence itself
+    * before it refills a slot.
     */
-   struct nouveau_bo *fence;
-
-   struct nouveau_bo *bitstream;
-   struct nouveau_bo *vp_params;
+   struct nouveau_bo *vpring[NV84_SLOTS], *fence[NV84_SLOTS];
+   struct nouveau_bo *bitstream[NV84_SLOTS], *vp_params[NV84_SLOTS];
+   unsigned slot, vpring_size, bitstream_size;
+   unsigned slot_uses[NV84_SLOTS];
 
    size_t vp_fw2_offset;
 
    unsigned frame_mbs, frame_size;
+   /* H.264 references by their place in the engines' reference tables */
+   struct nv84_video_buffer *h264_refs[16];
    /* VPRING layout:
         RESIDUAL
         CTRL

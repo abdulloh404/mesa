@@ -809,6 +809,7 @@ nv50_clear_buffer(struct pipe_context *pipe,
 struct nv50_blitter
 {
    struct nv50_program *fp[NV50_BLIT_MAX_TEXTURE_TYPES][NV50_BLIT_MODES];
+   struct nv50_program *weave_fp;
    struct nv50_program vp;
 
    struct nv50_tsc_entry sampler[2]; /* nearest, bilinear */
@@ -1537,6 +1538,130 @@ nv50_blit_3d(struct nv50_context *nv50, const struct pipe_blit_info *info)
    nv50_blitctx_post_blit(blit);
 }
 
+/* Line y of the frame is line y / 2 of field y % 2, the fields being the
+ * two layers of the source.
+ */
+static void *
+nv50_blitter_make_weave_fp(struct pipe_context *pipe)
+{
+   const int chipset = nouveau_screen(pipe->screen)->device->chipset;
+   const nir_shader_compiler_options *options =
+      nv50_ir_nir_shader_compiler_options(chipset, MESA_SHADER_FRAGMENT);
+   struct nir_builder b =
+      nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT, options,
+                                     "weave_fp");
+
+   /* window coordinates, see nv50_blit_weave() */
+   nir_variable *coord_var =
+      nir_variable_create(b.shader, nir_var_shader_in,
+                          glsl_vector_type(GLSL_TYPE_FLOAT, 3), "coord");
+   coord_var->data.location = VARYING_SLOT_VAR0;
+   coord_var->data.interpolation = INTERP_MODE_NOPERSPECTIVE;
+
+   nir_variable *fields =
+      nir_variable_create(b.shader, nir_var_uniform,
+                          glsl_sampler_type(GLSL_SAMPLER_DIM_2D, false, true,
+                                            GLSL_TYPE_FLOAT),
+                          "fields");
+   fields->data.binding = 0;
+
+   nir_def *pos = nir_f2u32(&b, nir_trim_vector(&b, nir_load_var(&b, coord_var), 2));
+   nir_def *x = nir_channel(&b, pos, 0);
+   nir_def *y = nir_channel(&b, pos, 1);
+   nir_def *texel = nir_vec3(&b, x, nir_ushr_imm(&b, y, 1), nir_iand_imm(&b, y, 1));
+   nir_def *color = nir_txf(&b, texel,
+                            .texture_deref = nir_build_deref_var(&b, fields));
+
+   nir_variable *out_var =
+      nir_variable_create(b.shader, nir_var_shader_out,
+                          glsl_vec4_type(), "out");
+   out_var->data.location = FRAG_RESULT_DATA0;
+   nir_store_var(&b, out_var, color, TGSI_WRITEMASK_XYZW);
+
+   NIR_PASS(_, b.shader, nir_lower_samplers);
+
+   return pipe_shader_from_nir(pipe, b.shader);
+}
+
+/* Weaves the fields of an interlaced video plane, src, into the progressive
+ * plane dst. VP2 can only decode into interlaced buffers.
+ */
+void
+nv50_blit_weave(struct pipe_context *pipe, struct pipe_resource *dst,
+                struct pipe_resource *src)
+{
+   struct nv50_context *nv50 = nv50_context(pipe);
+   struct nv50_blitctx *blit = nv50->blit;
+   struct nv50_blitter *blitter = nv50->screen->blitter;
+   struct nouveau_pushbuf *push = nv50->base.pushbuf;
+   const struct pipe_blit_info info = {
+      .dst.resource = dst,
+      .dst.format = dst->format,
+      .src.resource = src,
+      .src.format = src->format,
+      .mask = PIPE_MASK_RGBA,
+   };
+   const unsigned w = MIN2(dst->width0, src->width0);
+   const unsigned h = MIN2(dst->height0, src->height0 * 2);
+   unsigned i;
+
+   simple_mtx_lock(&nv50->screen->state_lock);
+
+   if (!blitter->weave_fp) {
+      mtx_lock(&blitter->mutex);
+      if (!blitter->weave_fp)
+         blitter->weave_fp = nv50_blitter_make_weave_fp(pipe);
+      mtx_unlock(&blitter->mutex);
+   }
+
+   blit->mode = NV50_BLIT_MODE_PASS;
+   blit->color_mask = nv50_blit_derive_color_mask(&info);
+   blit->filter = 0;
+   blit->render_condition_enable = false;
+   blit->fp = blitter->weave_fp;
+
+   nv50_blitctx_pre_blit(blit, &info);
+   nv50_blit_set_dst(blit, dst, 0, 0, dst->format);
+   nv50_blit_set_src(blit, src, 0, -1, src->format, blit->filter);
+   nv50_blitctx_prepare_state(blit);
+   nv50_state_validate_3d(nv50, ~0);
+
+   BEGIN_NV04(push, NV50_3D(VIEWPORT_TRANSFORM_EN), 1);
+   PUSH_DATA (push, 0);
+   BEGIN_NV04(push, NV50_3D(VIEW_VOLUME_CLIP_CTRL), 1);
+   PUSH_DATA (push, 0x1);
+   BEGIN_NV04(push, NV50_3D(SCISSOR_HORIZ(0)), 2);
+   PUSH_DATA (push, w << 16);
+   PUSH_DATA (push, h << 16);
+
+   /* A triangle covering the target, with the window coordinates as the
+    * varying, as in nv50_blit_3d().
+    */
+   PUSH_SPACE(push, 32);
+   BEGIN_NV04(push, NV50_3D(VERTEX_BEGIN_GL), 1);
+   PUSH_DATA (push, NV50_3D_VERTEX_BEGIN_GL_PRIMITIVE_TRIANGLES);
+   for (i = 0; i < 3; ++i) {
+      const float x = i == 1 ? 16384.0f : 0.0f;
+      const float y = i == 2 ? 16384.0f : 0.0f;
+
+      BEGIN_NV04(push, NV50_3D(VTX_ATTR_3F_X(1)), 3);
+      PUSH_DATAf(push, x);
+      PUSH_DATAf(push, y);
+      PUSH_DATAf(push, 0.0f);
+      BEGIN_NV04(push, NV50_3D(VTX_ATTR_2F_X(0)), 2);
+      PUSH_DATAf(push, x);
+      PUSH_DATAf(push, y);
+   }
+   BEGIN_NV04(push, NV50_3D(VERTEX_END_GL), 1);
+   PUSH_DATA (push, 0);
+
+   BEGIN_NV04(push, NV50_3D(VIEWPORT_TRANSFORM_EN), 1);
+   PUSH_DATA (push, 1);
+
+   nv50_blitctx_post_blit(blit);
+   simple_mtx_unlock(&nv50->screen->state_lock);
+}
+
 static void
 nv50_blit_eng2d(struct nv50_context *nv50, const struct pipe_blit_info *info)
 {
@@ -1850,6 +1975,11 @@ nv50_blitter_destroy(struct nv50_screen *screen)
             FREE(prog);
          }
       }
+   }
+   if (blitter->weave_fp) {
+      nv50_program_destroy(NULL, blitter->weave_fp);
+      ralloc_free((void *)blitter->weave_fp->nir);
+      FREE(blitter->weave_fp);
    }
 
    mtx_destroy(&blitter->mutex);

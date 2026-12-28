@@ -30,6 +30,8 @@
 #include "util/u_surface.h"
 #include "util/vl_zscan_data.h"
 
+#include "util/os_time.h"
+
 #include "nv50/nv84_video.h"
 
 static int
@@ -122,6 +124,42 @@ nv84_load_vp_firmware_mpeg(struct nouveau_device *dev, struct nv84_decoder *dec)
          dev, dec, "/lib/firmware/nouveau/nv84_vp-mpeg12", NULL);
 }
 
+/* VP has decoded into the interlaced buffer behind a progressive target:
+ * weave it into the target.
+ */
+static void
+nv84_decoder_weave(struct nv84_decoder *dec, struct nv84_video_buffer *target,
+                   struct nouveau_bo *fence, uint32_t vp_done)
+{
+   struct pipe_context *pipe = dec->base.context;
+   struct nv50_context *nv50 = nv50_context(pipe);
+   struct nouveau_pushbuf *push = nv50->base.pushbuf;
+   unsigned i;
+
+   if (!target->fields)
+      return;
+
+   /* For H.264, PVP2 writes the fields, then the slot's fence, after its
+    * channel has moved on: the 3D channel waits for the fence before it
+    * reads them. */
+   if (fence) {
+      simple_mtx_lock(&nv50->screen->state_lock);
+      PUSH_SPACE(push, 5);
+      PUSH_REF1(push, fence, NOUVEAU_BO_VRAM | NOUVEAU_BO_RD);
+      BEGIN_NV04(push, SUBC_3D(NV84_SUBCHAN_SEMAPHORE_ADDRESS_HIGH), 4);
+      PUSH_DATAh(push, fence->offset);
+      PUSH_DATA (push, fence->offset);
+      PUSH_DATA (push, vp_done);
+      PUSH_DATA (push, NV84_SUBCHAN_SEMAPHORE_TRIGGER_ACQUIRE_GEQUAL);
+      simple_mtx_unlock(&nv50->screen->state_lock);
+   }
+
+   for (i = 0; i < 2; ++i)
+      nv50_blit_weave(pipe, target->resources[i], target->fields->resources[i]);
+   /* Submit now: VP waits for this before it writes the fields again. */
+   pipe->flush(pipe, NULL, 0);
+}
+
 static void
 nv84_decoder_decode_bitstream_h264(struct pipe_video_codec *decoder,
                                    struct pipe_video_buffer *video_target,
@@ -132,13 +170,21 @@ nv84_decoder_decode_bitstream_h264(struct pipe_video_codec *decoder,
 {
    struct nv84_decoder *dec = (struct nv84_decoder *)decoder;
    struct nv84_video_buffer *target = (struct nv84_video_buffer *)video_target;
+   struct nv84_video_buffer *dest = nv84_video_fields(video_target);
 
    struct pipe_h264_picture_desc *desc = (struct pipe_h264_picture_desc *)picture;
 
+   /* PVP2 writes this to the slot's fence once it is done with the picture */
+   const unsigned slot = dec->slot;
+   const uint32_t vp_done = 2 * dec->slot_uses[slot] + 3;
+
    assert(target->base.buffer_format == PIPE_FORMAT_NV12);
 
-   nv84_decoder_bsp(dec, desc, num_buffers, data, num_bytes, target);
-   nv84_decoder_vp_h264(dec, desc, target);
+   nv84_decoder_bsp(dec, desc, num_buffers, data, num_bytes, dest);
+   nv84_decoder_vp_h264(dec, desc, dest);
+   nv84_decoder_weave(dec, target, dec->fence[slot], vp_done);
+   dec->slot_uses[slot]++;
+   dec->slot = (slot + 1) % NV84_SLOTS;
 }
 
 static void
@@ -210,10 +256,11 @@ nv84_decoder_end_frame_mpeg12(struct pipe_video_codec *decoder,
                               struct pipe_video_buffer *target,
                               struct pipe_picture_desc *picture)
 {
-   nv84_decoder_vp_mpeg12(
-         (struct nv84_decoder *)decoder,
-         (struct pipe_mpeg12_picture_desc *)picture,
-         (struct nv84_video_buffer *)target);
+   struct nv84_decoder *dec = (struct nv84_decoder *)decoder;
+
+   nv84_decoder_vp_mpeg12(dec, (struct pipe_mpeg12_picture_desc *)picture,
+                          nv84_video_fields(target));
+   nv84_decoder_weave(dec, (struct nv84_video_buffer *)target, NULL, 0);
    return 0;
 }
 
@@ -233,20 +280,61 @@ nv84_decoder_decode_macroblock(struct pipe_video_codec *decoder,
    }
 }
 
+/* Waits until the fence of a slot reaches value, as the engines write it; gives
+ * up after two seconds, when the GPU no longer runs. */
+bool
+nv84_decoder_slot_wait(struct nv84_decoder *dec, unsigned slot, uint32_t value)
+{
+   struct nouveau_bo *fence = dec->fence[slot];
+   int64_t end = os_time_get_nano() + 2000000000ll;
+
+   if (nouveau_bo_map(fence, 0, dec->client))
+      return false;
+   while (*(volatile uint32_t *)fence->map < value) {
+      if (os_time_get_nano() > end)
+         return false;
+      os_time_sleep(100);
+   }
+   return true;
+}
+
 static void
 nv84_decoder_destroy(struct pipe_video_codec *decoder)
 {
    struct nv84_decoder *dec = (struct nv84_decoder *)decoder;
+   struct nouveau_screen *screen = nouveau_screen(decoder->context->screen);
+   struct nouveau_bo *busy[] = { dec->bsp_data, dec->vp_data, dec->mbring, dec->vp_scratch };
+   unsigned i;
+
+   for (i = 0; i < NV84_SLOTS; ++i)
+      if (dec->slot_uses[i])
+         nv84_decoder_slot_wait(dec, i, 2 * dec->slot_uses[i] + 1);
+
+   /* The engines may still be decoding: freeing what they read and removing
+    * their objects from under them leaves them hung, so wait for them first. */
+   for (i = 0; i < ARRAY_SIZE(busy); ++i)
+      if (busy[i])
+         BO_WAIT(screen, busy[i], NOUVEAU_BO_RDWR, dec->client);
+   for (i = 0; i < NV84_SLOTS; ++i) {
+      struct nouveau_bo *slot[] = { dec->vpring[i], dec->bitstream[i], dec->vp_params[i],
+                                    dec->fence[i] };
+      for (unsigned j = 0; j < ARRAY_SIZE(slot); ++j)
+         if (slot[j])
+            BO_WAIT(screen, slot[j], NOUVEAU_BO_RDWR, dec->client);
+   }
 
    nouveau_bo_ref(NULL, &dec->bsp_fw);
    nouveau_bo_ref(NULL, &dec->bsp_data);
    nouveau_bo_ref(NULL, &dec->vp_fw);
    nouveau_bo_ref(NULL, &dec->vp_data);
    nouveau_bo_ref(NULL, &dec->mbring);
-   nouveau_bo_ref(NULL, &dec->vpring);
-   nouveau_bo_ref(NULL, &dec->bitstream);
-   nouveau_bo_ref(NULL, &dec->vp_params);
-   nouveau_bo_ref(NULL, &dec->fence);
+   nouveau_bo_ref(NULL, &dec->vp_scratch);
+   for (i = 0; i < NV84_SLOTS; i++) {
+      nouveau_bo_ref(NULL, &dec->vpring[i]);
+      nouveau_bo_ref(NULL, &dec->bitstream[i]);
+      nouveau_bo_ref(NULL, &dec->vp_params[i]);
+      nouveau_bo_ref(NULL, &dec->fence[i]);
+   }
 
    nouveau_object_del(&dec->bsp);
    nouveau_object_del(&dec->vp);
@@ -387,15 +475,10 @@ nv84_create_decoder(struct pipe_context *context,
    if (ret)
       goto fail;
    if (is_h264) {
-      ret = nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP,
-                           0,
-                           2 * (dec->vpring_deblock +
-                                dec->vpring_residual +
-                                dec->vpring_ctrl +
-                                0x1000),
-                           NULL, &dec->vpring);
-      if (ret)
-         goto fail;
+      dec->vpring_size = align(dec->vpring_deblock + dec->vpring_residual +
+                               dec->vpring_ctrl + 0x1000, 0x1000);
+      dec->bitstream_size = align(0x700 + MAX2(0x40000, 0x800 + 0x180 * dec->frame_mbs),
+                                  0x1000);
       ret = nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP,
                            0,
                            (templ->max_references + 1) * dec->frame_mbs * 0x40 +
@@ -403,21 +486,30 @@ nv84_create_decoder(struct pipe_context *context,
                            NULL, &dec->mbring);
       if (ret)
          goto fail;
-      ret = nouveau_bo_new(screen->device, NOUVEAU_BO_GART,
-                           0, 2 * (0x700 + MAX2(0x40000, 0x800 + 0x180 * dec->frame_mbs)),
-                           NULL, &dec->bitstream);
+      ret = nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP,
+                           0, 0x2000, NULL, &dec->vp_scratch);
       if (ret)
          goto fail;
-      ret = BO_MAP(screen, dec->bitstream, NOUVEAU_BO_WR, dec->client);
-      if (ret)
-         goto fail;
-      ret = nouveau_bo_new(screen->device, NOUVEAU_BO_GART,
-                           0, 0x2000, NULL, &dec->vp_params);
-      if (ret)
-         goto fail;
-      ret = BO_MAP(screen, dec->vp_params, NOUVEAU_BO_WR, dec->client);
-      if (ret)
-         goto fail;
+      for (i = 0; i < NV84_SLOTS; i++) {
+         ret = nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP,
+                              0, dec->vpring_size, NULL, &dec->vpring[i]);
+         if (ret)
+            goto fail;
+         ret = nouveau_bo_new(screen->device, NOUVEAU_BO_GART,
+                              0, dec->bitstream_size, NULL, &dec->bitstream[i]);
+         if (ret)
+            goto fail;
+         ret = BO_MAP(screen, dec->bitstream[i], NOUVEAU_BO_WR, dec->client);
+         if (ret)
+            goto fail;
+         ret = nouveau_bo_new(screen->device, NOUVEAU_BO_GART,
+                              0, 0x1000, NULL, &dec->vp_params[i]);
+         if (ret)
+            goto fail;
+         ret = BO_MAP(screen, dec->vp_params[i], NOUVEAU_BO_WR, dec->client);
+         if (ret)
+            goto fail;
+      }
    }
    if (is_mpeg12) {
       ret = nouveau_bo_new(screen->device, NOUVEAU_BO_GART,
@@ -432,14 +524,16 @@ nv84_create_decoder(struct pipe_context *context,
          goto fail;
    }
 
-   ret = nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM,
-                        0, 0x1000, NULL, &dec->fence);
-   if (ret)
-      goto fail;
-   ret = BO_MAP(screen, dec->fence, NOUVEAU_BO_WR, dec->client);
-   if (ret)
-      goto fail;
-   *(uint32_t *)dec->fence->map = 0;
+   for (i = 0; i < NV84_SLOTS; i++) {
+      ret = nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM,
+                           0, 0x1000, NULL, &dec->fence[i]);
+      if (ret)
+         goto fail;
+      ret = BO_MAP(screen, dec->fence[i], NOUVEAU_BO_WR, dec->client);
+      if (ret)
+         goto fail;
+      *(uint32_t *)dec->fence[i]->map = 0;
+   }
 
    if (is_h264) {
       nouveau_pushbuf_bufctx(bsp_push, dec->bsp_bufctx);
@@ -472,9 +566,13 @@ nv84_create_decoder(struct pipe_context *context,
        * of doing this... perhaps makes sense to just copy the relevant logic
        * here. */
       color.f[0] = color.f[1] = color.f[2] = color.f[3] = 0;
+      memset(&surf, 0, sizeof(surf));
+      memset(&mip, 0, sizeof(mip));
+      mip.base.base.target = PIPE_TEXTURE_2D;
       surf.offset = dec->frame_size;
-      surf.width = 64;
-      surf.height = (templ->max_references + 1) * dec->frame_mbs / 4;
+      surf.width = 1024;
+      surf.height = DIV_ROUND_UP((templ->max_references + 1) * dec->frame_mbs * 0x40,
+                                 0x1000);
       surf.depth = 1;
       surf.base.format = PIPE_FORMAT_B8G8R8A8_UNORM;
       surf.base.level = 0;
@@ -484,27 +582,30 @@ nv84_create_decoder(struct pipe_context *context,
       mip.base.domain = NOUVEAU_BO_VRAM;
       mip.base.bo = dec->mbring;
       mip.base.address = dec->mbring->offset;
-      nv50_clear_render_target_internal(context, &surf, &color, 0, 0, 64, 4760, false);
-      surf.offset = dec->vpring->size / 2 - 0x1000;
+      nv50_clear_render_target_internal(context, &surf, &color, 0, 0, 1024, surf.height, false);
+      /* PVP2 reads parts of the vpring PBSP leaves untouched */
+      surf.offset = 0;
       surf.width = 1024;
-      surf.height = 1;
+      surf.height = dec->vpring[0]->size / 0x1000;
       mip.level[0].pitch = surf.width * 4;
-      mip.base.bo = dec->vpring;
-      mip.base.address = dec->vpring->offset;
-      nv50_clear_render_target_internal(context, &surf, &color, 0, 0, 1024, 1, false);
-      surf.offset = dec->vpring->size - 0x1000;
-      nv50_clear_render_target_internal(context, &surf, &color, 0, 0, 1024, 1, false);
+      for (i = 0; i < NV84_SLOTS; i++) {
+         mip.base.bo = dec->vpring[i];
+         mip.base.address = dec->vpring[i]->offset;
+         nv50_clear_render_target_internal(context, &surf, &color, 0, 0, 1024, surf.height, false);
+      }
 
-      PUSH_SPACE(nv50->base.pushbuf, 5);
-      PUSH_REF1(nv50->base.pushbuf, dec->fence, NOUVEAU_BO_VRAM | NOUVEAU_BO_RDWR);
       /* The clear_render_target is done via 3D engine, so use it to write to a
        * sempahore to indicate that it's done.
        */
-      BEGIN_NV04(nv50->base.pushbuf, NV50_3D(QUERY_ADDRESS_HIGH), 4);
-      PUSH_DATAh(nv50->base.pushbuf, dec->fence->offset);
-      PUSH_DATA (nv50->base.pushbuf, dec->fence->offset);
-      PUSH_DATA (nv50->base.pushbuf, 1);
-      PUSH_DATA (nv50->base.pushbuf, 0xf010);
+      PUSH_SPACE(nv50->base.pushbuf, 5 * NV84_SLOTS);
+      for (i = 0; i < NV84_SLOTS; i++) {
+         PUSH_REF1(nv50->base.pushbuf, dec->fence[i], NOUVEAU_BO_VRAM | NOUVEAU_BO_RDWR);
+         BEGIN_NV04(nv50->base.pushbuf, NV50_3D(QUERY_ADDRESS_HIGH), 4);
+         PUSH_DATAh(nv50->base.pushbuf, dec->fence[i]->offset);
+         PUSH_DATA (nv50->base.pushbuf, dec->fence[i]->offset);
+         PUSH_DATA (nv50->base.pushbuf, 1);
+         PUSH_DATA (nv50->base.pushbuf, 0xf010);
+      }
       PUSH_KICK (nv50->base.pushbuf);
 
       PUSH_SPACE(bsp_push, 2 + 12 + 2 + 4 + 3);
@@ -610,6 +711,9 @@ nv84_video_buffer_destroy(struct pipe_video_buffer *buffer)
    nouveau_bo_ref(NULL, &buf->interlaced);
    nouveau_bo_ref(NULL, &buf->full);
 
+   if (buf->fields)
+      buf->fields->base.destroy(&buf->fields->base);
+
    FREE(buffer);
 }
 
@@ -626,14 +730,11 @@ nv84_video_buffer_create(struct pipe_context *pipe,
    struct nouveau_screen *screen = &((struct nv50_context *)pipe)->screen->base;
    union nouveau_bo_config cfg;
    unsigned bo_size;
+   const bool interlaced = template->interlaced;
 
    if (template->buffer_format != PIPE_FORMAT_NV12)
       return vl_video_buffer_create(pipe, template);
 
-   if (!template->interlaced) {
-      debug_printf("Require interlaced video buffers\n");
-      return NULL;
-   }
    if (pipe_format_to_chroma_format(template->buffer_format) != PIPE_VIDEO_CHROMA_FORMAT_420) {
       debug_printf("Must use 4:2:0 format\n");
       return NULL;
@@ -659,17 +760,27 @@ nv84_video_buffer_create(struct pipe_context *pipe,
    buffer->base.get_sampler_view_planes = nv84_video_buffer_sampler_view_planes;
    buffer->base.get_sampler_view_components = nv84_video_buffer_sampler_view_components;
    buffer->base.get_surfaces = nv84_video_buffer_surfaces;
-   buffer->base.interlaced = true;
+   buffer->base.interlaced = interlaced;
 
    memset(&templ, 0, sizeof(templ));
-   templ.target = PIPE_TEXTURE_2D_ARRAY;
+   templ.target = interlaced ? PIPE_TEXTURE_2D_ARRAY : PIPE_TEXTURE_2D;
    templ.depth0 = 1;
    templ.bind = PIPE_BIND_SAMPLER_VIEW | PIPE_BIND_RENDER_TARGET;
    templ.format = PIPE_FORMAT_R8_UNORM;
-   templ.width0 = align(template->width, 2);
-   templ.height0 = align(template->height, 4) / 2;
-   templ.flags = NV50_RESOURCE_FLAG_VIDEO | NV50_RESOURCE_FLAG_NOALLOC;
-   templ.array_size = 2;
+   if (interlaced) {
+      templ.width0 = align(template->width, 2);
+      templ.height0 = align(template->height, 4) / 2;
+      templ.flags = NV50_RESOURCE_FLAG_VIDEO | NV50_RESOURCE_FLAG_NOALLOC;
+      templ.array_size = 2;
+   } else {
+      /* VP decodes into the interlaced buffer in buffer->fields, and the
+       * decoder weaves it into this one, see nv84_decoder_weave().
+       */
+      templ.width0 = align(template->width, 2);
+      templ.height0 = align(template->height, 2);
+      templ.flags = NV50_RESOURCE_FLAG_VIDEO;
+      templ.array_size = 1;
+   }
 
    cfg.nv50.tile_mode = 0x20;
    cfg.nv50.memtype = 0x70;
@@ -685,27 +796,37 @@ nv84_video_buffer_create(struct pipe_context *pipe,
    if (!buffer->resources[1])
       goto error;
 
-   mt0 = nv50_miptree(buffer->resources[0]);
-   mt1 = nv50_miptree(buffer->resources[1]);
+   if (interlaced) {
+      mt0 = nv50_miptree(buffer->resources[0]);
+      mt1 = nv50_miptree(buffer->resources[1]);
 
-   bo_size = mt0->total_size + mt1->total_size;
-   if (nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP, 0,
-                      bo_size, &cfg, &buffer->interlaced))
-      goto error;
-   /* XXX Change reference frame management so that this is only allocated in
-    * the decoder when necessary. */
-   if (nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP, 0,
-                      bo_size, &cfg, &buffer->full))
-      goto error;
+      bo_size = mt0->total_size + mt1->total_size;
+      if (nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP, 0,
+                         bo_size, &cfg, &buffer->interlaced))
+         goto error;
+      /* XXX Change reference frame management so that this is only allocated in
+       * the decoder when necessary. */
+      if (nouveau_bo_new(screen->device, NOUVEAU_BO_VRAM | NOUVEAU_BO_NOSNOOP, 0,
+                         bo_size, &cfg, &buffer->full))
+         goto error;
 
-   nouveau_bo_ref(buffer->interlaced, &mt0->base.bo);
-   mt0->base.domain = NOUVEAU_BO_VRAM;
-   mt0->base.address = buffer->interlaced->offset;
+      nouveau_bo_ref(buffer->interlaced, &mt0->base.bo);
+      mt0->base.domain = NOUVEAU_BO_VRAM;
+      mt0->base.address = buffer->interlaced->offset;
 
-   nouveau_bo_ref(buffer->interlaced, &mt1->base.bo);
-   mt1->base.domain = NOUVEAU_BO_VRAM;
-   mt1->base.offset = mt0->total_size;
-   mt1->base.address = buffer->interlaced->offset + mt0->total_size;
+      nouveau_bo_ref(buffer->interlaced, &mt1->base.bo);
+      mt1->base.domain = NOUVEAU_BO_VRAM;
+      mt1->base.offset = mt0->total_size;
+      mt1->base.address = buffer->interlaced->offset + mt0->total_size;
+   } else {
+      struct pipe_video_buffer fields_templ = *template;
+
+      fields_templ.interlaced = true;
+      buffer->fields = (struct nv84_video_buffer *)
+         nv84_video_buffer_create(pipe, &fields_templ);
+      if (!buffer->fields)
+         goto error;
+   }
 
    memset(&sv_templ, 0, sizeof(sv_templ));
    for (component = 0, i = 0; i < 2; ++i ) {
@@ -734,6 +855,10 @@ nv84_video_buffer_create(struct pipe_context *pipe,
    for (j = 0; j < 2; ++j) {
       u_surface_default_template(&surf_templ, buffer->resources[j]);
       surf_templ.first_layer = surf_templ.last_layer = 0;
+      if (!interlaced) {
+         buffer->surfaces[j] = surf_templ;
+         continue;
+      }
       buffer->surfaces[j * 2] = surf_templ;
 
       surf_templ.first_layer = surf_templ.last_layer = 1;
@@ -825,7 +950,7 @@ nv84_screen_get_video_param(struct pipe_screen *pscreen,
    case PIPE_VIDEO_CAP_MAX_HEIGHT:
       return 2048;
    case PIPE_VIDEO_CAP_SUPPORTS_PROGRESSIVE:
-      return false;
+      return true;
    case PIPE_VIDEO_CAP_MAX_MACROBLOCKS:
       return 8192; /* vc-1 actually has 8190, but this is not supported */
    default:

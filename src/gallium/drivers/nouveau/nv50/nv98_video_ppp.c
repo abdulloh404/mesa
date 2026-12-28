@@ -50,6 +50,13 @@ nv98_decoder_setup_ppp(struct nouveau_vp3_decoder *dec, struct nouveau_vp3_video
    PUSH_REFN(push, bo_refs, num_refs);
    nouveau_vp3_ycbcr_offsets(dec, &y2, &cbcr, &cbcr2);
 
+   /* With bit 4 set, PPP writes the two fields to the two layers of an
+    * interlaced target. Without it, PPP writes the whole frame and only
+    * uses the first output address of each plane.
+    */
+   if (!target->base.interlaced)
+      low700 &= ~0x10;
+
    BEGIN_NV04(push, SUBC_PPP(0x700), 10);
    in_addr = nouveau_vp3_video_addr(dec, target) >> 8;
 
@@ -65,9 +72,10 @@ nv98_decoder_setup_ppp(struct nouveau_vp3_decoder *dec, struct nouveau_vp3_video
 
    for (i = 0; i < 2; ++i) {
       struct nv50_miptree *mt = (struct nv50_miptree *)target->resources[i];
+      uint32_t field2 = target->base.interlaced ? mt->total_size / 2 : 0;
 
       PUSH_DATA (push, mt->base.address >> 8);
-      PUSH_DATA (push, (mt->base.address + mt->total_size/2) >> 8);
+      PUSH_DATA (push, (mt->base.address + field2) >> 8);
       mt->base.status |= NOUVEAU_BUFFER_STATUS_GPU_WRITING;
    }
 }

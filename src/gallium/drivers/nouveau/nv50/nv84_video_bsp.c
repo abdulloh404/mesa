@@ -96,15 +96,23 @@ nv84_decoder_bsp(struct nv84_decoder *dec,
    int i;
    static const uint32_t end[] = {0x0b010000, 0, 0x0b010000, 0};
    char indexes[17] = {0};
+   bool dest_is_ref = false;
    struct nouveau_pushbuf *push = dec->bsp_pushbuf;
+   struct nouveau_bo *vpring = dec->vpring[dec->slot];
+   struct nouveau_bo *bitstream = dec->bitstream[dec->slot];
+   struct nouveau_bo *fence = dec->fence[dec->slot];
+   uint32_t seq = 2 * dec->slot_uses[dec->slot];
    struct nouveau_pushbuf_refn bo_refs[] = {
-      { dec->vpring, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
+      { vpring, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
       { dec->mbring, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
-      { dec->bitstream, NOUVEAU_BO_RDWR | NOUVEAU_BO_GART },
-      { dec->fence, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
+      { bitstream, NOUVEAU_BO_RDWR | NOUVEAU_BO_GART },
+      { fence, NOUVEAU_BO_RDWR | NOUVEAU_BO_VRAM },
    };
 
-   BO_WAIT(screen, dec->fence, NOUVEAU_BO_RDWR, dec->client);
+   /* The bitstream and parameters of this slot are free once PVP2 is done
+    * with the slot's last frame */
+   BO_WAIT(screen, bitstream, NOUVEAU_BO_RDWR, dec->client);
+   nv84_decoder_slot_wait(dec, dec->slot, seq + 1);
 
    STATIC_ASSERT(sizeof(struct iparm) == 0x530);
 
@@ -112,10 +120,30 @@ nv84_decoder_bsp(struct nv84_decoder *dec,
 
    dest->frame_num = dest->frame_num_max = desc->frame_num;
 
-   for (i = 0; i < 16; i++) {
-      struct iref *ref = &params.ipicparm.refs[i];
-      struct nv84_video_buffer *frame = (struct nv84_video_buffer *)desc->ref[i];
-      if (!frame) break;
+   /* A picture's stored motion vectors name references by their place in
+    * the reference tables, so a reference keeps its place while it is one. */
+   struct nv84_video_buffer *refs[16] = {0};
+   unsigned num_refs, place[16], j;
+
+   for (num_refs = 0; num_refs < 16 && desc->ref[num_refs]; ++num_refs) {
+      struct nv84_video_buffer *frame = nv84_video_fields(desc->ref[num_refs]);
+      for (j = 0; j < 16 && dec->h264_refs[j] != frame; ++j);
+      place[num_refs] = j;
+      if (j < 16)
+         refs[j] = frame;
+   }
+   for (i = 0; i < num_refs; ++i) {
+      if (place[i] < 16)
+         continue;
+      for (j = 0; refs[j]; ++j);
+      place[i] = j;
+      refs[j] = nv84_video_fields(desc->ref[i]);
+   }
+   memcpy(dec->h264_refs, refs, sizeof(refs));
+
+   for (i = 0; i < num_refs; i++) {
+      struct iref *ref = &params.ipicparm.refs[place[i]];
+      struct nv84_video_buffer *frame = nv84_video_fields(desc->ref[i]);
       /* The frame index is relative to the last IDR frame. So once the frame
        * num goes back to 0, previous reference frames need to have a negative
        * index.
@@ -136,6 +164,7 @@ nv84_decoder_bsp(struct nv84_decoder *dec,
       ref->u00 = ref->mvidx = frame->mvidx;
       ref->field_pic_flag = desc->field_pic_flag;
       indexes[frame->mvidx] = 1;
+      dest_is_ref |= frame == dest;
    }
 
    /* Needs to be adjusted if we ever support non-4:2:0 videos */
@@ -153,19 +182,20 @@ nv84_decoder_bsp(struct nv84_decoder *dec,
       params.ipicparm.curr_pic_order_cnt = desc->field_order_cnt[0];
    params.ipicparm.field_order_cnt[0] = desc->field_order_cnt[0];
    params.ipicparm.field_order_cnt[1] = desc->field_order_cnt[1];
-   if (desc->is_reference) {
-      if (dest->mvidx < 0) {
-         for (i = 0; i < desc->num_ref_frames + 1; i++) {
-            if (!indexes[i]) {
-               dest->mvidx = i;
-               break;
-            }
+   /* The engines store every picture's motion vectors, for the pictures that
+    * take it as their co-located one: give this one a slot no reference in
+    * use holds. A surface keeps its slot across pictures, which another
+    * surface may have taken since; the second field of a frame shares it. */
+   if (dest->mvidx < 0 || (indexes[dest->mvidx] && !dest_is_ref)) {
+      for (i = 0; i < desc->num_ref_frames + 1; i++) {
+         if (!indexes[i]) {
+            dest->mvidx = i;
+            break;
          }
-         assert(i != desc->num_ref_frames + 1);
       }
-
-      params.ipicparm.u1cc = params.ipicparm.curr_mvidx = dest->mvidx;
+      assert(i != desc->num_ref_frames + 1);
    }
+   params.ipicparm.u1cc = params.ipicparm.curr_mvidx = dest->mvidx;
 
    params.iseqparm.num_ref_frames = desc->num_ref_frames;
    params.iseqparm.mb_adaptive_frame_field_flag = desc->pps->sps->mb_adaptive_frame_field_flag;
@@ -189,48 +219,46 @@ nv84_decoder_bsp(struct nv84_decoder *dec,
    params.ipicparm.deblocking_filter_control_present_flag = desc->pps->deblocking_filter_control_present_flag;
    params.ipicparm.redundant_pic_cnt_present_flag = desc->pps->redundant_pic_cnt_present_flag;
 
-   memcpy(dec->bitstream->map, &params, sizeof(params));
+   memcpy(bitstream->map, &params, sizeof(params));
    for (i = 0; i < num_buffers; i++) {
-      assert(total_bytes + num_bytes[i] < dec->bitstream->size / 2 - 0x700);
-      memcpy(dec->bitstream->map + 0x700 + total_bytes, data[i], num_bytes[i]);
+      assert(total_bytes + num_bytes[i] < dec->bitstream_size - 0x700);
+      memcpy(bitstream->map + 0x700 + total_bytes, data[i], num_bytes[i]);
       total_bytes += num_bytes[i];
    }
-   memcpy(dec->bitstream->map + 0x700 + total_bytes, end, sizeof(end));
+   memcpy(bitstream->map + 0x700 + total_bytes, end, sizeof(end));
    total_bytes += sizeof(end);
    more_params[1] = total_bytes;
-   memcpy(dec->bitstream->map + 0x600, more_params, sizeof(more_params));
+   memcpy(bitstream->map + 0x600, more_params, sizeof(more_params));
 
    PUSH_SPACE(push, 5 + 21 + 3 + 2 + 4 + 2);
    PUSH_REFN(push, bo_refs, ARRAY_SIZE(bo_refs));
 
-   /* Wait for the fence = 1 */
-   BEGIN_NV04(push, SUBC_BSP(0x10), 4);
-   PUSH_DATAh(push, dec->fence->offset);
-   PUSH_DATA (push, dec->fence->offset);
-   PUSH_DATA (push, 1);
-   PUSH_DATA (push, 1);
-
-   /* TODO: Use both halves of bitstream/vpring for alternating frames */
+   /* Wait until PVP2 is done with this slot */
+   BEGIN_NV04(push, SUBC_BSP(NV84_SUBCHAN_SEMAPHORE_ADDRESS_HIGH), 4);
+   PUSH_DATAh(push, fence->offset);
+   PUSH_DATA (push, fence->offset);
+   PUSH_DATA (push, seq + 1);
+   PUSH_DATA (push, NV84_SUBCHAN_SEMAPHORE_TRIGGER_ACQUIRE_GEQUAL);
 
    /* Kick off the BSP */
    BEGIN_NV04(push, SUBC_BSP(0x400), 20);
-   PUSH_DATA (push, dec->bitstream->offset >> 8);
-   PUSH_DATA (push, (dec->bitstream->offset >> 8) + 7);
-   PUSH_DATA (push, dec->bitstream->size / 2 - 0x700);
-   PUSH_DATA (push, (dec->bitstream->offset >> 8) + 6);
+   PUSH_DATA (push, bitstream->offset >> 8);
+   PUSH_DATA (push, (bitstream->offset >> 8) + 7);
+   PUSH_DATA (push, dec->bitstream_size - 0x700);
+   PUSH_DATA (push, (bitstream->offset >> 8) + 6);
    PUSH_DATA (push, 1);
    PUSH_DATA (push, dec->mbring->offset >> 8);
    PUSH_DATA (push, dec->frame_size);
    PUSH_DATA (push, (dec->mbring->offset + dec->frame_size) >> 8);
-   PUSH_DATA (push, dec->vpring->offset >> 8);
-   PUSH_DATA (push, dec->vpring->size / 2);
+   PUSH_DATA (push, vpring->offset >> 8);
+   PUSH_DATA (push, dec->vpring_size);
    PUSH_DATA (push, dec->vpring_residual);
    PUSH_DATA (push, dec->vpring_ctrl);
    PUSH_DATA (push, 0);
    PUSH_DATA (push, dec->vpring_residual);
    PUSH_DATA (push, dec->vpring_residual + dec->vpring_ctrl);
    PUSH_DATA (push, dec->vpring_deblock);
-   PUSH_DATA (push, (dec->vpring->offset + dec->vpring_ctrl +
+   PUSH_DATA (push, (vpring->offset + dec->vpring_ctrl +
                      dec->vpring_residual + dec->vpring_deblock) >> 8);
    PUSH_DATA (push, 0x654321);
    PUSH_DATA (push, 0);
@@ -243,11 +271,11 @@ nv84_decoder_bsp(struct nv84_decoder *dec,
    BEGIN_NV04(push, SUBC_BSP(0x300), 1);
    PUSH_DATA (push, 0);
 
-   /* Write fence = 2, intr */
+   /* Write fence = seq + 2, intr */
    BEGIN_NV04(push, SUBC_BSP(0x610), 3);
-   PUSH_DATAh(push, dec->fence->offset);
-   PUSH_DATA (push, dec->fence->offset);
-   PUSH_DATA (push, 2);
+   PUSH_DATAh(push, fence->offset);
+   PUSH_DATA (push, fence->offset);
+   PUSH_DATA (push, seq + 2);
 
    BEGIN_NV04(push, SUBC_BSP(0x304), 1);
    PUSH_DATA (push, 0x101);
