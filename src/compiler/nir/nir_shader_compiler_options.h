@@ -109,6 +109,14 @@ typedef enum {
  */
 typedef bool (*nir_instr_filter_cb)(const nir_instr *, const void *);
 
+/** A loop analysis instruction cost callback
+ *
+ * When called, a function with this prototype should return false if
+ * nir_loop_analyze's calculated instruction cost is to be used, or true if it
+ * should be overridden with the cost supplied in the second parameter.
+ */
+typedef bool (*nir_loop_instr_cost_cb)(const nir_instr *, unsigned *);
+
 typedef enum {
    /**
     * Whether a fragment shader can interpolate the same input multiple times
@@ -796,6 +804,8 @@ typedef struct nir_shader_compiler_options {
    unsigned max_unroll_iterations;
    unsigned max_unroll_iterations_aggressive;
    unsigned max_unroll_iterations_fp64;
+
+   nir_loop_instr_cost_cb loop_instr_cost_cb;
 
    /** Register pressure a loop can be under before nir_opt_gcm stops moving
     * instructions out of it for free.
