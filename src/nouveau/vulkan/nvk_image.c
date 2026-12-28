@@ -876,8 +876,6 @@ nvk_image_init(struct nvk_device *dev,
    nil_image_usage_flags usage = 0;
    if (image->vk.tiling == VK_IMAGE_TILING_LINEAR)
       usage |= NIL_IMAGE_USAGE_LINEAR_BIT;
-   if (image->vk.create_flags & VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT)
-      usage |= NIL_IMAGE_USAGE_2D_VIEW_BIT;
    if (image->vk.create_flags & VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT)
       usage |= NIL_IMAGE_USAGE_2D_VIEW_BIT;
 

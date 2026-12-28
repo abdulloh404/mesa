@@ -89,6 +89,31 @@ image_3d_view_as_2d_array(struct nil_image *image,
    view->base_level = 0;
 }
 
+static VkImageUsageFlags
+image_view_descriptor_usage(const struct vk_image_view *view)
+{
+   const VkImageUsageFlags desc_usage = view->usage &
+                                        (VK_IMAGE_USAGE_SAMPLED_BIT |
+                                         VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+                                         VK_IMAGE_USAGE_STORAGE_BIT);
+
+   /* From the Vulkan 1.4.368 spec:
+    *
+    *    VUID-VkDescriptorImageInfo-imageView-07796
+    *
+    *    "If imageView is a 2D view created from a 3D image, then the image
+    *    must have been created with VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT
+    *    set"
+    */
+   if (view->image->image_type == VK_IMAGE_TYPE_3D &&
+       view->view_type != VK_IMAGE_VIEW_TYPE_3D &&
+       !(view->image->create_flags &
+         VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT))
+      return 0;
+
+   return desc_usage;
+}
+
 static void
 nvk_image_view_init_no_alloc(struct nvk_device *dev,
                              struct nvk_image_view *view,
@@ -100,6 +125,8 @@ nvk_image_view_init_no_alloc(struct nvk_device *dev,
    memset(view, 0, sizeof(*view));
 
    vk_image_view_init(&dev->vk, &view->vk, pCreateInfo);
+
+   const VkImageUsageFlags desc_usage = image_view_descriptor_usage(&view->vk);
 
    /* First, figure out which image planes we need.
     * For depth/stencil, we may only have plane so simply assert
@@ -178,13 +205,14 @@ nvk_image_view_init_no_alloc(struct nvk_device *dev,
          image_uncompressed_view(&nil_image, &nil_view, &base_addr);
 
       if (nil_image.dim == NIL_IMAGE_DIM_3D &&
-         nil_view.view_type != NIL_VIEW_TYPE_3D)
+         nil_view.view_type != NIL_VIEW_TYPE_3D &&
+         desc_usage != 0)
          image_3d_view_as_2d_array(&nil_image, &nil_view, &base_addr);
 
       view->planes[view_plane].sample_layout = nil_image.sample_layout;
 
-      if (view->vk.usage & (VK_IMAGE_USAGE_SAMPLED_BIT |
-                           VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT)) {
+      if (desc_usage & (VK_IMAGE_USAGE_SAMPLED_BIT |
+                        VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT)) {
          nil_view.access = NIL_VIEW_ACCESS_TEXTURE;
 
          view->planes[view_plane].sampled.desc.desc =
@@ -192,7 +220,7 @@ nvk_image_view_init_no_alloc(struct nvk_device *dev,
                                       &nil_view, base_addr);
       }
 
-      if (view->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT) {
+      if (desc_usage & VK_IMAGE_USAGE_STORAGE_BIT) {
          nil_view.access = NIL_VIEW_ACCESS_STORAGE;
 
          /* For storage images, we can't have any cubes */
@@ -240,6 +268,8 @@ nvk_image_view_init(struct nvk_device *dev,
 
    nvk_image_view_init_no_alloc(dev, view, pCreateInfo);
 
+   const VkImageUsageFlags desc_usage = image_view_descriptor_usage(&view->vk);
+
    const VkOpaqueCaptureDescriptorDataCreateInfoEXT *cap_info =
       vk_find_struct_const(pCreateInfo->pNext,
                            OPAQUE_CAPTURE_DESCRIPTOR_DATA_CREATE_INFO_EXT);
@@ -248,8 +278,8 @@ nvk_image_view_init(struct nvk_device *dev,
       memcpy(&cap, cap_info->opaqueCaptureDescriptorData, sizeof(cap));
 
    for (unsigned view_plane = 0; view_plane < view->plane_count; view_plane++) {
-      if (view->vk.usage & (VK_IMAGE_USAGE_SAMPLED_BIT |
-                           VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT)) {
+      if (desc_usage & (VK_IMAGE_USAGE_SAMPLED_BIT |
+                        VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT)) {
          const struct nil_descriptor desc =
             view->planes[view_plane].sampled.desc.desc;
 
@@ -275,7 +305,7 @@ nvk_image_view_init(struct nvk_device *dev,
       }
 
       if (pdev->info.cls_eng3d >= MAXWELL_A &&
-          (view->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
+          (desc_usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
          const struct nil_descriptor desc =
             view->planes[view_plane].storage.desc.desc;
 
