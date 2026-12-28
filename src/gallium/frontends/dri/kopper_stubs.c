@@ -11,7 +11,7 @@ kopperSwapBuffers(struct dri_drawable *dPriv, uint32_t flush_flags, int nrects, 
 }
 
 void
-kopperSetSwapInterval(struct dri_drawable *dPriv, int interval)
+kopperSetSwapInterval(struct dri_drawable *dPriv, int interval, enum pipe_present_mode present_mode)
 {
 }
 

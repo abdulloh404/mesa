@@ -847,7 +847,7 @@ dri2_kopper_swap_interval(struct _egl_display *disp, struct _egl_surface *surf, 
 {
    struct dri2_egl_surface *dri2_surf = dri2_egl_surface(surf);
 
-   kopperSetSwapInterval(dri2_surf->dri_drawable, interval);
+   kopperSetSwapInterval(dri2_surf->dri_drawable, interval, PIPE_PRESENT_MODE_DEFAULT);
 
    return EGL_TRUE;
 }

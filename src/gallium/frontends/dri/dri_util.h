@@ -113,7 +113,7 @@ kopperCreateNewDrawable(struct dri_screen *psp,
                         void *data,
                         __DRIkopperDrawableInfo *info);
 PUBLIC void
-kopperSetSwapInterval(struct dri_drawable *drawable, int interval);
+kopperSetSwapInterval(struct dri_drawable *drawable, int interval, enum pipe_present_mode present_mode);
 PUBLIC int
 kopperQueryBufferAge(struct dri_drawable *drawable);
 PUBLIC void

@@ -109,6 +109,7 @@ if with_dri
     files_egl += files('drivers/dri2/platform_wayland.c')
     files_egl += wp_files['linux-dmabuf-v1']
     files_egl += wp_files['presentation-time']
+    files_egl += wp_files['tearing-control-v1']
     if with_wayland_bind_display
       files_egl += [wayland_drm_client_protocol_h]
       link_for_egl += [libwayland_drm]

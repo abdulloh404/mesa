@@ -3172,6 +3172,17 @@ dri2_query_supported_compression_rates(struct _egl_display *disp, struct _egl_co
    return EGL_TRUE;
 }
 
+static void
+dri2_set_swap_tearing_hint (struct _egl_display *disp,
+                            struct _egl_surface *surface,
+                            EGLint tearing_hint)
+{
+   struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
+
+   if (dri2_dpy->vtbl->set_swap_tearing_hint)
+      dri2_dpy->vtbl->set_swap_tearing_hint(disp, surface, tearing_hint);
+}
+
 const struct _egl_driver Driver = {
    .Initialize = dri2_initialize,
    .Terminate = dri2_terminate,
@@ -3223,4 +3234,5 @@ const struct _egl_driver Driver = {
    .DupNativeFenceFDANDROID = dri2_dup_native_fence_fd,
    .SetBlobCacheFuncsANDROID = dri2_set_blob_cache_funcs,
    .QuerySupportedCompressionRatesEXT = dri2_query_supported_compression_rates,
+   .SetSwapTearingHintEXT = dri2_set_swap_tearing_hint,
 };

@@ -518,7 +518,7 @@ kopperSwapBuffers(struct dri_drawable *drawable, uint32_t flush_flags, int nrect
 }
 
 void
-kopperSetSwapInterval(struct dri_drawable *drawable, int interval)
+kopperSetSwapInterval(struct dri_drawable *drawable, int interval, enum pipe_present_mode present_mode)
 {
    struct pipe_resource *ptex = drawable->textures[ST_ATTACHMENT_BACK_LEFT] ?
                                 drawable->textures[ST_ATTACHMENT_BACK_LEFT] :
@@ -535,7 +535,7 @@ kopperSetSwapInterval(struct dri_drawable *drawable, int interval)
    if (ptex) {
       struct dri_context *ctx = dri_get_current();
       _mesa_glthread_finish(ctx->st->ctx);
-      zink_kopper_set_swap_interval(ctx->st->pipe, ptex, interval);
+      zink_kopper_set_swap_interval(ctx->st->pipe, ptex, interval, present_mode);
    }
 }
 

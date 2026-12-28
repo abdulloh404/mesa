@@ -196,7 +196,8 @@ zink_kopper_set_front(struct pipe_resource *pres, bool front);
 bool
 zink_kopper_reads_next_image(struct zink_resource *res);
 void
-zink_kopper_set_swap_interval(struct pipe_context *pctx, struct pipe_resource *pres, int interval);
+zink_kopper_set_swap_interval(struct pipe_context *pctx, struct pipe_resource *pres,
+                              int interval, enum pipe_present_mode present_mode);
 int
 zink_kopper_query_buffer_age(struct pipe_context *pctx, struct pipe_resource *pres);
 void
