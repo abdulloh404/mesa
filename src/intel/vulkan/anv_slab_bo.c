@@ -268,9 +268,18 @@ anv_slab_alloc(void *priv,
    if (!util_is_power_of_two_nonzero(entry_size))
       entry_size = util_next_power_of_two(entry_size);
 
-   unsigned slab_parent_size = entry_size * 8;
-   /* allocate at least a 2MB buffer, this allows KMD to enable THP for this bo */
-   slab_parent_size = MAX2(slab_parent_size, 2 * 1024 * 1024);
+   /* Size the slab parent the same way iris does: twice the largest entry
+    * size handled by this slab allocator. Only the last allocator is rounded
+    * up to 2MB, so that the parents holding the largest entries can still
+    * use the 2MB page table layout. Rounding every parent up to 2MB (or
+    * using 8x the entry size) wastes several MB of memory per process for
+    * small-entry slabs that typically hold only a few KB.
+    */
+   const unsigned max_entry_size =
+      1u << (slabs->min_order + slabs->num_orders - 1);
+   unsigned slab_parent_size = max_entry_size * 2;
+   if (slabs == &device->bo_slabs[ARRAY_SIZE(device->bo_slabs) - 1])
+      slab_parent_size = MAX2(slab_parent_size, 2 * 1024 * 1024);
 
    VkResult result;
    result = anv_device_alloc_bo(device, "slab_parent", slab_parent_size, alloc_flags,
