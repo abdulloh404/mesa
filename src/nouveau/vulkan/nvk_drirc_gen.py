@@ -41,6 +41,8 @@ def declare_options():
           c_name="override_compute_shader_version"),
 
         B("nvk_ssbo_align_4b", False, c_name="ssbo_align_4b"),
+
+        B("nvk_force_fragment_shader_ssbo_robustness", False, c_name="force_fragment_shader_ssbo_robustness"),
     ]
 
     drirc_gen.add_common_vk_options(debug_options, features_options, misc_options,

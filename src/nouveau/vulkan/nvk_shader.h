@@ -148,6 +148,7 @@ nvk_ubo_addr_format(const struct nvk_physical_device *pdev,
                     const struct vk_pipeline_robustness_state *rs);
 nir_address_format
 nvk_ssbo_addr_format(const struct nvk_physical_device *pdev,
+                     mesa_shader_stage stage,
                      const struct vk_pipeline_robustness_state *rs);
 
 bool

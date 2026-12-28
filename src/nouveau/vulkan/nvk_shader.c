@@ -84,6 +84,7 @@ nvk_physical_device_compiler_flags(const struct nvk_physical_device *pdev)
    return (no_cbufs ? 1 << 12 : 0)
       | (use_edb_buffer_views ? 1 << 13 : 0)
       | (instance->drirc.misc.ssbo_align_4b ? 1 << 14 : 0)
+      | (instance->drirc.misc.force_fragment_shader_ssbo_robustness ? 1 << 15 : 0)
       | (nak_flags << 48);
 }
 
@@ -121,14 +122,19 @@ nvk_ubo_addr_format(const struct nvk_physical_device *pdev,
 
 nir_address_format
 nvk_ssbo_addr_format(const struct nvk_physical_device *pdev,
-                    const struct vk_pipeline_robustness_state *rs)
+                     mesa_shader_stage stage,
+                     const struct vk_pipeline_robustness_state *rs)
 {
+   const struct nvk_instance *instance = nvk_physical_device_instance(pdev);
+
    if (rs->null_storage_buffer_descriptor) {
       /* We need bounds checking for null descriptors */
       return nir_address_format_64bit_bounded_global;
    } else {
       switch (rs->storage_buffers) {
       case VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT:
+         if (stage == MESA_SHADER_FRAGMENT && instance->drirc.misc.force_fragment_shader_ssbo_robustness)
+            return nir_address_format_64bit_bounded_global;
          return nir_address_format_64bit_global_32bit_offset;
       case VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_EXT:
       case VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2_EXT:
@@ -141,7 +147,7 @@ nvk_ssbo_addr_format(const struct nvk_physical_device *pdev,
 
 static struct spirv_to_nir_options
 nvk_get_spirv_options(struct vk_physical_device *vk_pdev,
-                      UNUSED mesa_shader_stage stage,
+                      mesa_shader_stage stage,
                       const struct vk_pipeline_robustness_state *rs)
 {
    const struct nvk_physical_device *pdev =
@@ -149,7 +155,7 @@ nvk_get_spirv_options(struct vk_physical_device *vk_pdev,
    const struct nvk_instance *instance = nvk_physical_device_instance(pdev);
 
    return (struct spirv_to_nir_options) {
-      .ssbo_addr_format = nvk_ssbo_addr_format(pdev, rs),
+      .ssbo_addr_format = nvk_ssbo_addr_format(pdev, stage, rs),
       .phys_ssbo_addr_format = nir_address_format_64bit_global,
       .ubo_addr_format = nvk_ubo_addr_format(pdev, rs),
       .shared_addr_format = nir_address_format_32bit_offset,
@@ -471,7 +477,7 @@ nvk_lower_nir(struct nvk_device *dev, nir_shader *nir,
    NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_global,
             nir_address_format_64bit_global);
    NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ssbo,
-            nvk_ssbo_addr_format(pdev, rs));
+            nvk_ssbo_addr_format(pdev, nir->info.stage, rs));
    NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ubo,
             nvk_ubo_addr_format(pdev, rs));
    NIR_PASS(_, nir, nir_shader_intrinsics_pass,
