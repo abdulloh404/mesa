@@ -1675,6 +1675,8 @@ RADV driver environment variables
    ``nodgceiv2``
       always use the compute shader path for device generated commands instead
       of the EXECUTE_INDIRECT_V2 packet (GFX12)
+   ``force_save_hangs``
+      Saves hang reports to disk even when VK_KHR_device_fault is enabled.
 
 .. envvar:: RADV_QUEUE_DISABLE
 

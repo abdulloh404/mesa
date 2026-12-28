@@ -192,6 +192,100 @@ radv_finish_address_binding_report(struct radv_device *device)
    free(device->addr_binding_tracker);
 }
 
+uint64_t
+radv_extra_data_push_get_va(struct radv_device *device, struct radv_trace_extra_data_node **data_node,
+                            uint64_t size)
+{
+   struct radeon_winsys *ws = device->ws;
+   VkResult result;
+   uint64_t va;
+
+   struct radv_trace_extra_data_node *node = *data_node;
+   struct radv_trace_extra_data_node *prev = NULL;
+
+   while (node && (size > node->bo->size - node->next_offset)) {
+      prev = node;
+      node = node->next;
+      if (node) node->next_offset = 0;
+   }
+
+   if (!node) {
+      node = calloc(1, sizeof(*node));
+
+      uint64_t alloc_size = MAX2(1024 * 1024, size);
+      result = radv_bo_create(device, NULL, alloc_size, 32 /* max descriptor alignment */, RADEON_DOMAIN_VRAM,
+                           RADEON_FLAG_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_GL2_BYPASS,
+                              RADV_BO_PRIORITY_UPLOAD_BUFFER, 0, true, &node->bo);
+   if (result != VK_SUCCESS)
+         goto fail_bo_create;
+
+      result = ws->buffer_make_resident(ws, node->bo, true);
+   if (result != VK_SUCCESS)
+         goto fail_make_resident;
+
+      node->data = radv_buffer_map(ws, node->bo);
+      if (!node->data)
+         goto fail_map;
+
+      memset(node->data, 0, node->bo->size);
+
+      node->next_offset = 0;
+      node->head = prev ? prev->head : node;
+      if (prev) prev->next = node;
+   }
+
+   va = node->bo->va + node->next_offset;
+   node->next_offset += size;
+   assert(node->next_offset <= node->bo->size);
+   *data_node = node;
+
+   return va;
+
+fail_map:
+   ws->buffer_make_resident(ws, node->bo, false);
+fail_make_resident:
+   radv_bo_destroy(device, NULL, node->bo);
+fail_bo_create:
+   free(node);
+   return 0;
+}
+
+void*
+radv_extra_data_get_cpu_ptr(struct radv_device *device, struct radv_trace_extra_data_node *node,
+                            uint64_t va)
+{
+   assert(va >= node->bo->va);
+   assert(va < node->bo->va + node->bo->size);
+   return (void*)((uintptr_t)va - (uintptr_t)node->bo->va + (uintptr_t)node->data);
+}
+
+void
+radv_extra_data_reset(struct radv_device *device, struct radv_trace_extra_data_node **data_node)
+{
+   if (data_node && *data_node) {
+      *data_node = (*data_node)->head;
+      (*data_node)->next_offset = 0;
+   }
+}
+
+void
+radv_extra_data_destroy(struct radv_device *device, struct radv_trace_extra_data_node *node)
+{
+   struct radeon_winsys *ws = device->ws;
+   if (node) node = node->head;
+   while (node) {
+      struct radv_trace_extra_data_node *next = node->next;
+
+      if (node->bo) {
+         ws->buffer_make_resident(ws, node->bo, false);
+         radv_bo_destroy(device, NULL, node->bo);
+      }
+
+      free(node);
+      node = next;
+   }
+}
+
 bool
 radv_init_trace(struct radv_device *device)
 {
@@ -211,6 +305,7 @@ radv_init_trace(struct radv_device *device)
    device->trace_data = radv_buffer_map(ws, device->trace_bo);
    if (!device->trace_data)
       return false;
+   memset(device->trace_data, 0, sizeof(struct radv_trace_data));
 
    if (!radv_init_adress_binding_report(device))
       return false;
@@ -301,6 +396,26 @@ radv_dump_buffer_descriptor(enum amd_gfx_level gfx_level, enum radeon_family fam
 }
 
 static void
+radv_dump_storage_image_descriptor(enum amd_gfx_level gfx_level, enum radeon_family family, const uint32_t *desc, FILE *f)
+{
+   unsigned sq_img_rsrc_word0 = gfx_level >= GFX10 ? R_00A000_SQ_IMG_RSRC_WORD0 : R_008F10_SQ_IMG_RSRC_WORD0;
+
+   fprintf(f, COLOR_CYAN "Image:" COLOR_RESET "\n");
+   for (unsigned j = 0; j < 8; j++)
+      ac_dump_reg(f, gfx_level, family, sq_img_rsrc_word0 + j * 4, desc[j], 0xffffffff);
+}
+
+static void
+radv_dump_fmask_descriptor(enum amd_gfx_level gfx_level, enum radeon_family family, const uint32_t *desc, FILE *f)
+{
+   unsigned sq_img_rsrc_word0 = gfx_level >= GFX10 ? R_00A000_SQ_IMG_RSRC_WORD0 : R_008F10_SQ_IMG_RSRC_WORD0;
+
+   fprintf(f, COLOR_CYAN "FMASK:" COLOR_RESET "\n");
+   for (unsigned j = 0; j < 8; j++)
+      ac_dump_reg(f, gfx_level, family, sq_img_rsrc_word0 + j * 4, desc[j], 0xffffffff);
+}
+
+static void
 radv_dump_image_descriptor(enum amd_gfx_level gfx_level, enum radeon_family family, const uint32_t *desc, FILE *f)
 {
    unsigned sq_img_rsrc_word0 = gfx_level >= GFX10 ? R_00A000_SQ_IMG_RSRC_WORD0 : R_008F10_SQ_IMG_RSRC_WORD0;
@@ -332,22 +447,45 @@ radv_dump_combined_image_sampler_descriptor(enum amd_gfx_level gfx_level, enum r
 }
 
 static void
-radv_dump_descriptor_set(const struct radv_device *device, const struct radv_descriptor_set *set, unsigned id, FILE *f)
+radv_dump_acceleration_structure(enum amd_gfx_level gfx_level, enum radeon_family family,
+                                 const uint32_t *desc, FILE *f)
+{
+   uint64_t va = (uint64_t)desc[0] | ((uint64_t)desc[1] << 32);
+   fprintf(f, COLOR_CYAN "Acceleration structure" COLOR_RESET "\n");
+   fprintf(f, "        va: 0x%016lx" COLOR_RESET "\n", va);
+}
+
+static void
+radv_dump_descriptors_without_layout(const struct radv_device *device,
+                          const uint32_t *heap, uint64_t size,
+                          FILE *f);
+
+static void
+radv_dump_descriptor_buffers(const struct radv_device *device,
+                             const uint32_t *descriptor_buffer,
+                             const uint32_t *dynamic_buffers,
+                             const struct radv_descriptor_set_layout *layout,
+                             unsigned id, FILE *f)
 {
    const struct radv_physical_device *pdev = radv_device_physical(device);
    enum amd_gfx_level gfx_level = pdev->info.gfx_level;
    enum radeon_family family = pdev->info.family;
-   const struct radv_descriptor_set_layout *layout;
    int i;
+   for (i = 0; i < layout->binding_count; i++) {
+      const uint32_t *desc = descriptor_buffer + layout->binding[i].offset / 4;
 
-   if (!set)
-      return;
-   layout = set->header.layout;
-
-   for (i = 0; i < set->header.layout->binding_count; i++) {
-      uint32_t *desc = set->header.mapped_ptr + layout->binding[i].offset / 4;
-
-      fprintf(f, "(set=%u binding=%u offset=0x%x) ", id, i, layout->binding[i].offset);
+      switch (layout->binding[i].type) {
+      case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+      case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+         fprintf(f, "dynamic(set=%u binding=%u offset=0x%x) ", id, i, 4*layout->binding[i].dynamic_offset_offset);
+         break;
+      case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
+         fprintf(f, "mutable(set=%u binding=%u offset=0x%x) ", id, i, layout->binding[i].offset);
+         break;
+      default:
+         fprintf(f, "regular(set=%u binding=%u offset=0x%x) ", id, i, layout->binding[i].offset);
+         break;
+      }
 
       switch (layout->binding[i].type) {
       case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
@@ -357,6 +495,13 @@ radv_dump_descriptor_set(const struct radv_device *device, const struct radv_des
       case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
       case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
          radv_dump_buffer_descriptor(gfx_level, family, desc, true, f);
+         break;
+      case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+      case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+         if (dynamic_buffers) {
+            const uint32_t *dyn_desc = dynamic_buffers + 4 * layout->binding[i].dynamic_offset_offset;
+            radv_dump_buffer_descriptor(gfx_level, family, dyn_desc, false, f);
+         }
          break;
       case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
       case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
@@ -369,11 +514,11 @@ radv_dump_descriptor_set(const struct radv_device *device, const struct radv_des
       case VK_DESCRIPTOR_TYPE_SAMPLER:
          radv_dump_sampler_descriptor(gfx_level, family, desc, f);
          break;
-      case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
-      case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
-      case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
       case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
-         /* todo */
+         radv_dump_acceleration_structure(gfx_level, family, desc, f);
+         break;
+      case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
+         radv_dump_descriptors_without_layout(device, desc, layout->binding[i].size, f);
          break;
       default:
          assert(!"unknown descriptor type");
@@ -385,15 +530,164 @@ radv_dump_descriptor_set(const struct radv_device *device, const struct radv_des
 }
 
 static void
+radv_dump_descriptor_set(const struct radv_device *device,
+                         const struct radv_descriptor_set *set,
+                         const uint32_t *dynamic_buffers,
+                         unsigned id, FILE *f)
+{
+   if (!set)
+      return;
+
+   radv_dump_descriptor_buffers(device, set->header.mapped_ptr, dynamic_buffers, set->header.layout, id, f);
+}
+
+static void
+radv_dump_descriptor_buffer(const struct radv_device *device, void *descriptor_buffer, struct radv_descriptor_set_layout *layout, unsigned id, FILE *f)
+{
+   if (!descriptor_buffer || !layout)
+      return;
+
+   radv_dump_descriptor_buffers(device, descriptor_buffer, NULL, layout, id, f);
+}
+
+
+static void
 radv_dump_descriptors(struct radv_device *device, FILE *f)
 {
    int i;
 
    fprintf(f, "Descriptors:\n");
    for (i = 0; i < MAX_SETS; i++) {
-      struct radv_descriptor_set *set = (struct radv_descriptor_set *)(uintptr_t)device->trace_data->descriptor_sets[i];
+      struct radv_descriptor_set_layout *layout = (struct radv_descriptor_set_layout *)(uintptr_t)device->trace_data->sets[i].layout;
+      if (layout && layout->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
+         uintptr_t descriptor_buffer = (uintptr_t)device->trace_data->sets[i].set;
+         radv_dump_descriptor_buffer(device, (void*)descriptor_buffer, layout, i, f);
+      } else {
+         struct radv_descriptor_set *set = (struct radv_descriptor_set *)(uintptr_t)device->trace_data->sets[i].set;
+         uint64_t dynamic_offset = device->trace_data->sets[i].dynamic_offset_start;
+         const uint32_t *dyn = (dynamic_offset < MAX_DYNAMIC_BUFFERS) ?
+                                 &device->trace_data->dynamic_buffers[dynamic_offset * 4] : NULL;
+         radv_dump_descriptor_set(device, set, dyn, i, f);
+      }
+   }
+}
 
-      radv_dump_descriptor_set(device, set, i, f);
+static void
+radv_dump_descriptors_without_layout(const struct radv_device *device,
+                          const uint32_t *heap, uint64_t size,
+                          FILE *f)
+{
+   /* This logic determines the descriptor based on heuristics.
+    * It chooses which type of descriptor to dump based on which
+    * descriptor type it's most likely to be based off the descriptor data.
+    * If there is garbage data in the heap, it will try to interpret that as
+    * a descriptor.
+    */
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   enum amd_gfx_level gfx_level = pdev->info.gfx_level;
+   enum radeon_family family = pdev->info.family;
+
+   uint64_t word_size = size / sizeof(uint32_t);
+   uint64_t buffer_word_size = pdev->vk.properties.bufferDescriptorSize / sizeof(uint32_t);
+
+   /* address32_hi is used to match addresses in the descriptor below
+    * e.g. 0x8000_00000000 -> address_32_hi: 0x8000 -> reference: 0x80
+    */
+   uint64_t reference = (device->compiler_info.hw.address32_hi >> (40 - 32)) & 0xFF;
+   uint32_t swizzle_reference =
+         gfx_level >= GFX10 ? (
+            S_00A00C_DST_SEL_X_GFX10(V_008F1C_SQ_SEL_X)
+            | S_00A00C_DST_SEL_Y_GFX10(V_008F1C_SQ_SEL_X)
+            | S_00A00C_DST_SEL_Z_GFX10(V_008F1C_SQ_SEL_X)
+            | S_00A00C_DST_SEL_W_GFX10(V_008F1C_SQ_SEL_X)
+         ) : (
+            S_008F1C_DST_SEL_X(V_008F1C_SQ_SEL_X)
+            | S_008F1C_DST_SEL_Y(V_008F1C_SQ_SEL_X)
+            | S_008F1C_DST_SEL_Z(V_008F1C_SQ_SEL_X)
+            | S_008F1C_DST_SEL_W(V_008F1C_SQ_SEL_X)
+         );
+
+   bool last_was_image = false;
+   for (uint64_t i = 0; i + 3 < word_size; i += buffer_word_size) {
+      if (!heap[i] && !heap[i + 1] && !heap[i + 2] && !heap[i + 3]) continue;
+
+      if (last_was_image) {
+         unsigned fmask_address_hi = gfx_level >= GFX10 ? G_00A004_BASE_ADDRESS_HI(heap[i + 1]) : G_008F14_BASE_ADDRESS_HI(heap[i + 1]);
+         if (reference == fmask_address_hi && (heap[i + 3] & swizzle_reference) == swizzle_reference) {
+            last_was_image = false;
+            fprintf(f, "  (offset = 0x%" PRIx64 ") ", i * sizeof(uint32_t));
+            radv_dump_fmask_descriptor(gfx_level, family, &heap[i], f);
+            continue;
+         }
+      }
+
+      unsigned buffer_address_hi = (G_008F04_BASE_ADDRESS_HI(heap[i + 1]) >> 8) & 0xFF;
+      if (reference == buffer_address_hi) {
+         last_was_image = false;
+
+         if (heap[i + 2]) {
+            /* this word is the size, only buffer has this */
+            fprintf(f, "  (offset = 0x%" PRIx64 ") ", i * sizeof(uint32_t));
+            radv_dump_buffer_descriptor(gfx_level, family, &heap[i], false, f);
+         } else {
+            fprintf(f, "  (offset = 0x%" PRIx64 ") ", i * sizeof(uint32_t));
+            radv_dump_acceleration_structure(gfx_level, family, &heap[i], f);
+         }
+
+         continue;
+      }
+
+      unsigned image_address_hi = gfx_level >= GFX10 ? G_00A004_BASE_ADDRESS_HI(heap[i + 1]) : G_008F14_BASE_ADDRESS_HI(heap[i + 1]);
+      if (reference == image_address_hi) {
+         last_was_image = true;
+         fprintf(f, "  (offset = 0x%" PRIx64 ") ", i * sizeof(uint32_t));
+         radv_dump_storage_image_descriptor(gfx_level, family, &heap[i], f);
+         continue;
+      }
+   }
+}
+
+static void
+radv_dump_sampler_descriptor_heap(const struct radv_device *device,
+                          const uint32_t *heap, uint64_t size,
+                          FILE *f)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   enum amd_gfx_level gfx_level = pdev->info.gfx_level;
+   enum radeon_family family = pdev->info.family;
+
+   uint64_t word_size = size / sizeof(uint32_t);
+   uint64_t sampler_word_size = pdev->vk.properties.samplerDescriptorSize/sizeof(uint32_t);
+
+   for (uint64_t i = 0; i + 3 < word_size; i += sampler_word_size) {
+      if (!heap[i] && !heap[i + 1] && !heap[i + 2] && !heap[i + 3]) continue;
+
+      fprintf(f, "  sampler(offset = 0x%" PRIx64 ") ", i);
+      radv_dump_sampler_descriptor(gfx_level, family, &heap[i], f);
+   }
+}
+
+static void
+radv_dump_descriptor_heaps(struct radv_device *device, FILE *f)
+{
+   int i;
+
+   fprintf(f, "Descriptor Heaps:\n");
+   for (i = 0; i < RADV_MAX_HEAPS; i++) {
+      struct radv_trace_point_heap heap = device->trace_data->descriptor_heaps[i];
+      if (!heap.original_address) continue;
+
+      switch (i) {
+      case RADV_HEAP_RESOURCE:
+         fprintf(f, " Resource: 0x%08"PRIx64" - 0x%08"PRIx64"\n", heap.original_address, heap.original_address + heap.size);
+         radv_dump_descriptors_without_layout(device, (uint32_t*)(uintptr_t)heap.copied_data, heap.size, f);
+         break;
+      case RADV_HEAP_SAMPLER:
+         fprintf(f, " Sampler: 0x%08"PRIx64" - 0x%08"PRIx64"\n", heap.original_address, heap.original_address + heap.size);
+         radv_dump_sampler_descriptor_heap(device, (uint32_t*)(uintptr_t)heap.copied_data, heap.size, f);
+         break;
+      default: break;
+      }
    }
 }
 
@@ -682,6 +976,8 @@ radv_dump_queue_state(struct radv_queue *queue, const char *dump_dir, const char
          struct radv_graphics_pipeline *graphics_pipeline = radv_pipeline_to_graphics(pipeline);
          radv_dump_vertex_descriptors(device, graphics_pipeline, f);
       }
+
+      radv_dump_descriptor_heaps(device, f);
       radv_dump_descriptors(device, f);
    }
 }
@@ -899,8 +1195,10 @@ radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_i
 #ifndef _WIN32
    const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radv_instance *instance = radv_physical_device_instance(pdev);
-   const bool save_hang_report =
+   const bool save_hang_report = RADV_DEBUG(instance, FORCE_SAVE_HANGS) ||
       !(device->vk.enabled_features.deviceFaultVendorBinaryEXT || device->vk.enabled_features.deviceFaultVendorBinary);
+   const bool keep_hang_report_in_memory =
+      device->vk.enabled_features.deviceFaultVendorBinaryEXT || device->vk.enabled_features.deviceFaultVendorBinary;
    struct radv_winsys_gpuvm_fault_info fault_info = {0};
 
    /* Query if a VM fault happened for this GPU hang. */
@@ -934,14 +1232,7 @@ radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_i
       wave_dump = ac_get_umr_waves(&pdev->info, radv_queue_ring(queue));
 
    for (uint32_t i = 0; i < RADV_DEVICE_FAULT_CHUNK_COUNT; i++) {
-
-      if (save_hang_report) {
-         snprintf(dump_path, sizeof(dump_path), "%s/%s.log", dump_dir, chunks[i].name);
-
-         f = fopen(dump_path, "w+");
-      } else {
-         f = open_memstream(&chunks[i].ptr, &chunks[i].size);
-      }
+      f = open_memstream(&chunks[i].ptr, &chunks[i].size);
 
       if (!f)
          continue;
@@ -994,13 +1285,25 @@ radv_check_gpu_hangs(struct radv_queue *queue, const struct radv_winsys_submit_i
       fclose(f);
    }
 
-   free(dump_dir);
    free(wave_dump);
 
    if (save_hang_report) {
+      for (uint32_t i = 0; i < RADV_DEVICE_FAULT_CHUNK_COUNT; i++) {
+         snprintf(dump_path, sizeof(dump_path), "%s/%s.log", dump_dir, chunks[i].name);
+         f = fopen(dump_path, "w+");
+         fwrite(chunks[i].ptr, 1, chunks[i].size, f);
+         fclose(f);
+      }
+
+      free(dump_dir);
+
       fprintf(stderr, "radv: GPU hang report saved successfully!\n");
-      abort();
-   } else {
+      if (!keep_hang_report_in_memory) {
+         abort();
+      }
+   }
+
+   if (keep_hang_report_in_memory) {
       char *report;
 
       report = ralloc_strdup(NULL, "========== RADV GPU hang report ==========\n");

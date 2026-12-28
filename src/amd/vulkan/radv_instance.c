@@ -105,6 +105,7 @@ static const struct debug_control_bitset radv_debug_options[] = {
    OPT1("noheap", RADV_DEBUG_NO_HEAP),
    OPT1("blitinfo", RADV_DEBUG_BLIT),
    OPT1("nodgceiv2", RADV_DEBUG_NO_DGC_EIV2),
+   OPT1("force_save_hangs", RADV_DEBUG_FORCE_SAVE_HANGS),
    {
       NULL,
    }

@@ -239,6 +239,7 @@ struct radv_descriptor_state {
    uint32_t dynamic_descriptors_offsets[MAX_SETS];
    bool dirty_dynamic;
    uint64_t descriptor_buffers[MAX_SETS];
+   struct radv_descriptor_set_layout *descriptor_set_layouts[MAX_SETS];
    bool need_indirect_descriptors;
    uint64_t indirect_descriptor_sets_va;
 
@@ -525,6 +526,7 @@ struct radv_cmd_buffer {
 
    uint64_t descriptor_buffers[MAX_SETS];
    uint64_t descriptor_heaps[RADV_MAX_HEAPS];
+   uint64_t descriptor_heaps_size[RADV_MAX_HEAPS];
 
    struct radv_linear_suballoc_buffer linear_suballocators[RADV_NUM_LINEAR_SUBALLOCATORS];
 
@@ -536,6 +538,9 @@ struct radv_cmd_buffer {
 
    struct set vs_prologs;
    struct set ps_epilogs;
+
+   struct radv_trace_extra_data_node *trace_descriptor_buffer;
+   struct radv_trace_extra_data_node *trace_descriptor_heap;
 
    /**
     * Gang state.
