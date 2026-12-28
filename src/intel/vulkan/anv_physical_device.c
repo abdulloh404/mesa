@@ -2868,8 +2868,8 @@ anv_physical_device_video_codec_ops(const struct anv_physical_device *pdevice)
    }
 
    /* Video encoding has not been tested above Gfx12.5 */
-   if (ANV_DEBUG(VIDEO_ENCODE) && pdevice->info.verx10 <= 125) {
-      if (VIDEO_CODEC_H264ENC)
+   if (ANV_DEBUG(VIDEO_ENCODE) && pdevice->info.verx10 <= 200) {
+      if (VIDEO_CODEC_H264ENC && pdevice->info.verx10 <= 125)
          ops |= VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR;
       if (VIDEO_CODEC_H265ENC && pdevice->info.ver >= 12)
          ops |= VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR;

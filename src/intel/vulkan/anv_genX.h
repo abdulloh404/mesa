@@ -742,3 +742,7 @@ uint32_t genX(compute_walker2_get_stack_id_control_value)(const struct anv_devic
 #endif /* NDEBUG */
 
 #endif /* GFX_VERx10 >= 200 */
+
+void genX(video_encode_store_bitstream_size)(struct anv_batch *batch,
+                                             VkVideoCodecOperationFlagsKHR codec,
+                                             struct anv_address dst);

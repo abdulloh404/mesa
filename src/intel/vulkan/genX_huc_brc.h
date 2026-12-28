@@ -637,14 +637,6 @@ anv_h264_brc_build_input_slb(struct anv_cmd_buffer *cmd,
 #define ANV_HUC_AVC_BRC_REENCODE_MASK  (1u << 31)
 #define ANV_HUC_AVC_BRC_ERROR_MASK     (1u << 26)
 
-/* MFC PAK output MMIO register offsets (from the CS MMIO base, used with
- * MI_STORE_REGISTER_MEM AddCSMMIOStartOffset). DG2 (gen125) inherits the gen12
- * MFX class and does not remap these, so the same values apply to both
- * generations. */
-#define ANV_H264_MFC_BITSTREAM_BYTECOUNT_FRAME_OFFSET 0x08A0
-#define ANV_H264_MFC_IMAGE_STATUS_CTRL_OFFSET         0x08B8
-#define ANV_H264_MFC_AVC_NUM_SLICES_OFFSET            0x0954
-
 /* Update DMEM byte offsets of the PAK-output fields (see anv_huc_avc_brc_update_dmem). */
 #define ANV_H264_BRC_DMEM_FRAME_BYTE_COUNT_OFFSET 20
 #define ANV_H264_BRC_DMEM_IMAGE_STATUS_CTRL_OFFSET 28
@@ -896,19 +888,16 @@ anv_h264_brc_emit_huc_update(struct anv_cmd_buffer *cmd,
 
 #if GFX_VERx10 >= 125
 #define ANV_H265_BRC_SLB_GROUP1_SIZE      64
-#define ANV_H265_BRC_SLB_PIC_STATE_OFFSET 196
-#define ANV_H265_BRC_SLB_CMD2_OFFSET      360
 #define ANV_H265_BRC_SLB_GROUP3_OFFSET    640
 #else
 #define ANV_H265_BRC_SLB_GROUP1_SIZE      40
-#define ANV_H265_BRC_SLB_PIC_STATE_OFFSET 164
-#define ANV_H265_BRC_SLB_CMD2_OFFSET      328
 #define ANV_H265_BRC_SLB_GROUP3_OFFSET    536
 #endif
 
-#define ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_OFFSET          0x28a0
-#define ANV_H265_HCP_BITSTREAM_BYTECOUNT_FRAME_NOHEADER_OFFSET 0x28a4
-#define ANV_H265_HCP_IMAGE_STATUS_CONTROL_OFFSET               0x28bc
+#define ANV_H265_BRC_SLB_PIC_STATE_OFFSET \
+   (ANV_H265_BRC_SLB_GROUP1_SIZE + GENX(VDENC_CMD1_length) * 4)
+#define ANV_H265_BRC_SLB_CMD2_OFFSET \
+   (ANV_H265_BRC_SLB_PIC_STATE_OFFSET + GENX(HCP_PIC_STATE_length) * 4)
 
 struct anv_huc_hevc_brc_init_dmem {
    uint32_t BRCFunc_U32;
