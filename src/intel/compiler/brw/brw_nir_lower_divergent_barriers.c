@@ -31,6 +31,122 @@ workgroup_barrier(nir_builder *b)
 }
 
 static bool
+is_workgroup_barrier(nir_instr *instr)
+{
+   if (instr->type != nir_instr_type_intrinsic)
+      return false;
+
+   nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+   return intrin->intrinsic == nir_intrinsic_barrier &&
+          nir_intrinsic_execution_scope(intrin) == SCOPE_WORKGROUP;
+}
+
+static bool
+has_divergent_if_parent(nir_cf_node *node)
+{
+   for (node = node->parent; node; node = node->parent) {
+      if (node->type == nir_cf_node_loop)
+         return false;
+
+      if (node->type == nir_cf_node_if &&
+          nir_src_is_divergent(&nir_cf_node_as_if(node)->condition))
+         return true;
+   }
+
+   return false;
+}
+
+static bool
+has_jump_out_of_if(nir_if *nif)
+{
+   nir_foreach_block_in_cf_node(block, &nif->cf_node) {
+      if (!nir_block_ends_in_jump(block))
+         continue;
+
+      nir_jump_type type = nir_instr_as_jump(nir_block_last_instr(block))->type;
+      if (type != nir_jump_break && type != nir_jump_continue)
+         return true;
+
+      nir_cf_node *node = block->cf_node.parent;
+      while (node != &nif->cf_node && node->type != nir_cf_node_loop)
+         node = node->parent;
+
+      if (node == &nif->cf_node)
+         return true;
+   }
+
+   return false;
+}
+
+static void
+split_if_at_barrier(nir_function_impl *impl, nir_if *nif, nir_instr *barrier)
+{
+   nir_def *cond = nif->condition.ssa;
+   nir_cf_node *first = &barrier->block->cf_node;
+   while (!nir_cf_node_is_first(first))
+      first = nir_cf_node_prev(first);
+   const bool in_then = first == &nir_if_first_then_block(nif)->cf_node;
+
+   nir_lower_phis_to_regs_block(
+      nir_cf_node_as_block(nir_cf_node_next(&nif->cf_node)), true);
+
+   nir_cf_list rest;
+   nir_cf_extract(&rest, nir_after_instr(barrier),
+                  nir_after_cf_list(in_then ? &nif->then_list :
+                                              &nif->else_list));
+   nir_instr_remove(barrier);
+
+   nir_builder b = nir_builder_at(nir_after_cf_node(&nif->cf_node));
+   nir_builder_instr_insert(&b, barrier);
+
+   nir_if *second = nir_push_if(&b, cond);
+   nir_pop_if(&b, second);
+   nir_cf_reinsert(&rest, nir_before_cf_list(in_then ? &second->then_list :
+                                                       &second->else_list));
+}
+
+static bool
+split_divergent_ifs_at_barriers(nir_function_impl *impl)
+{
+   bool progress = false, again;
+
+   nir_divergence_analysis_impl(impl, nir_divergence_across_subgroups);
+
+   do {
+      again = false;
+
+      nir_foreach_block(block, impl) {
+         nir_cf_node *parent = block->cf_node.parent;
+         if (parent->type != nir_cf_node_if ||
+             !has_divergent_if_parent(&block->cf_node) ||
+             has_jump_out_of_if(nir_cf_node_as_if(parent)))
+            continue;
+
+         nir_foreach_instr(instr, block) {
+            if (!is_workgroup_barrier(instr))
+               continue;
+
+            split_if_at_barrier(impl, nir_cf_node_as_if(parent), instr);
+            progress = again = true;
+            break;
+         }
+
+         if (again)
+            break;
+      }
+   } while (again);
+
+   if (progress) {
+      nir_progress(true, impl, nir_metadata_none);
+      nir_rematerialize_derefs_in_use_blocks_impl(impl);
+      nir_lower_reg_intrinsics_to_ssa_impl(impl);
+      nir_repair_ssa_impl(impl);
+   }
+
+   return progress;
+}
+
+static bool
 loop_has_divergent_halt(nir_cf_node *first_node)
 {
    if (!exec_node_is_head_sentinel(first_node->node.prev) ||
@@ -235,10 +351,13 @@ brw_nir_lower_active_thread_barriers(nir_shader *nir,
    if (nir_static_workgroup_size(nir) <= nir->info.min_subgroup_size)
       return false;
 
+   const bool split = devinfo->ver == 12 &&
+                      split_divergent_ifs_at_barriers(state.impl);
+
    nir_divergence_analysis_impl(state.impl, nir_divergence_across_subgroups);
 
    if (!lower_active_thread_barriers_counters(&state))
-      return false;
+      return split;
 
    insert_active_thread_barriers_prologue(&state);
    insert_active_thread_barriers_epilogue(&state);
@@ -458,10 +577,13 @@ brw_nir_lower_divergent_barriers(nir_shader *nir,
    if (nir_static_workgroup_size(nir) <= nir->info.min_subgroup_size)
       return false;
 
+   const bool split = devinfo->ver == 12 &&
+                      split_divergent_ifs_at_barriers(state.impl);
+
    nir_divergence_analysis_impl(state.impl, nir_divergence_across_subgroups);
 
    if (!collect_divergent_barriers(&state))
-      return false;
+      return split;
 
    insert_divergent_barriers_prologue(&state);
 
