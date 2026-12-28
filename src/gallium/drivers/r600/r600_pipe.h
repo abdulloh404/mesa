@@ -280,6 +280,10 @@ struct r600_rasterizer_state {
 	unsigned			pa_sc_line_stipple;
 	unsigned			pa_cl_clip_cntl;
 	unsigned			pa_su_sc_mode_cntl;
+	/* R6xx/R7xx: PA_SC_MODE_CNTL without the sample shading bits, and
+	 * the index of its value in buffer. */
+	unsigned			pa_sc_mode_cntl;
+	unsigned			pa_sc_mode_cntl_dw;
 	float				offset_units;
 	float				offset_scale;
 	float				line_width;

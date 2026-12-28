@@ -701,6 +701,23 @@ void r600_texture_get_fmask_info(struct r600_common_screen *rscreen,
 	out->tile_swizzle = fmask.tile_swizzle;
 	out->alignment = MAX2(256, 1 << fmask.surf_alignment_log2);
 	out->size = fmask.surf_size;
+
+	if (rscreen->gfx_level < EVERGREEN) {
+		/* The CB lays out FMASK as if its pitch were a multiple of
+		 * 2048 pixels with 2 samples or 512 pixels with 4 or 8
+		 * samples, but takes the distance between slices from
+		 * FMASK_TILE_MAX. Set that and the size for the aligned
+		 * pitch, or slices overlap and the last one overruns the
+		 * allocation. The alignments were measured on RV730.
+		 */
+		unsigned pitch = align(out->pitch_in_pixels, nr_samples == 2 ? 2048 : 512);
+		unsigned tiles = pitch * fmask.u.legacy.level[0].nblk_y / 64;
+		unsigned tile_bytes = nr_samples * util_logbase2(nr_samples) * 8;
+
+		out->slice_tile_max = tiles - 1;
+		out->size = MAX2(out->size, (uint64_t)tiles * tile_bytes *
+					    util_num_layers(&templ, 0));
+	}
 }
 
 static void r600_texture_allocate_fmask(struct r600_common_screen *rscreen,

@@ -675,6 +675,28 @@ static struct pipe_resource *r600_resource_create(struct pipe_screen *screen,
 	return r600_resource_create_common(screen, templ);
 }
 
+/* R6xx/R7xx cannot render to multisampled integer colorbuffers, so copy
+ * between formats with non-integer ones.
+ */
+static enum pipe_format r600_get_canonical_format(struct pipe_screen *screen,
+						  enum pipe_format format)
+{
+	switch (format) {
+	case PIPE_FORMAT_R8_UINT:
+		return PIPE_FORMAT_R8_UNORM;
+	case PIPE_FORMAT_R16_UINT:
+		return PIPE_FORMAT_R16_UNORM;
+	case PIPE_FORMAT_R16G16B16A16_UINT:
+		return PIPE_FORMAT_R16G16B16A16_UNORM;
+	case PIPE_FORMAT_R32_UINT:
+		return PIPE_FORMAT_R32_FLOAT;
+	case PIPE_FORMAT_R32G32_UINT:
+		return PIPE_FORMAT_R32G32_FLOAT;
+	default:
+		return format;
+	}
+}
+
 struct pipe_screen *r600_screen_create(struct radeon_winsys *ws,
                                        const struct pipe_screen_config *config,
                                        UNUSED uint64_t debug_flags)
@@ -699,6 +721,7 @@ struct pipe_screen *r600_screen_create(struct radeon_winsys *ws,
 		rscreen->b.b.is_format_supported = evergreen_is_format_supported;
 	} else {
 		rscreen->b.b.is_format_supported = r600_is_format_supported;
+		rscreen->b.b.get_canonical_format = r600_get_canonical_format;
 	}
 
 	rscreen->b.debug_flags |= debug_get_flags_option("R600_DEBUG", r600_debug_options, 0);

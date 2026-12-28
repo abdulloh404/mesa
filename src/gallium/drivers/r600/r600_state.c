@@ -534,12 +534,7 @@ static void *r600_create_rs_state(struct pipe_context *ctx,
 
 	sc_mode_cntl = S_028A4C_MSAA_ENABLE(state->multisample) |
 		       S_028A4C_LINE_STIPPLE_ENABLE(state->line_stipple_enable) |
-		       S_028A4C_FORCE_EOV_CNTDWN_ENABLE(1) |
-		       S_028A4C_PS_ITER_SAMPLE(state->multisample && rctx->ps_iter_samples > 1);
-	if (rctx->b.family == CHIP_RV770) {
-		/* workaround possible rendering corruption on RV770 with hyperz together with sample shading */
-		sc_mode_cntl |= S_028A4C_TILE_COVER_DISABLE(state->multisample && rctx->ps_iter_samples > 1);
-	}
+		       S_028A4C_FORCE_EOV_CNTDWN_ENABLE(1);
 	if (rctx->b.gfx_level >= R700) {
 		sc_mode_cntl |= S_028A4C_FORCE_EOV_REZ_ENABLE(1) |
 				S_028A4C_R700_ZMM_LINE_OFFSET(1) |
@@ -571,6 +566,8 @@ static void *r600_create_rs_state(struct pipe_context *ctx,
 
 	r600_store_context_reg(&rs->buffer, R_0286D4_SPI_INTERP_CONTROL_0, spi_interp);
 	r600_store_context_reg(&rs->buffer, R_028A4C_PA_SC_MODE_CNTL, sc_mode_cntl);
+	rs->pa_sc_mode_cntl = sc_mode_cntl;
+	rs->pa_sc_mode_cntl_dw = rs->buffer.num_dw - 1;
 	r600_store_context_reg(&rs->buffer, R_028C08_PA_SU_VTX_CNTL,
 			       S_028C08_PIX_CENTER_HALF(state->half_pixel_center) |
 			       S_028C08_ROUND_MODE(V_028C08_X_ROUND_TO_EVEN) |
@@ -1518,6 +1515,23 @@ static void r600_emit_framebuffer_state(struct r600_context *rctx, struct r600_a
 	r600_emit_msaa_state(rctx, rctx->cb_state.nr_samples);
 }
 
+static void r600_emit_rasterizer_state(struct r600_context *rctx, struct r600_atom *atom)
+{
+	struct r600_rasterizer_state *rs = ((struct r600_cso_state *)atom)->cso;
+	bool ps_iter = rs->multisample_enable && rctx->ps_iter_samples > 1;
+	unsigned sc_mode_cntl = rs->pa_sc_mode_cntl | S_028A4C_PS_ITER_SAMPLE(ps_iter);
+
+	if (rctx->b.family == CHIP_RV770) {
+		/* workaround possible rendering corruption on RV770 with hyperz together with sample shading */
+		sc_mode_cntl |= S_028A4C_TILE_COVER_DISABLE(ps_iter);
+	}
+
+	/* PS_ITER_SAMPLE depends on the bound fragment shader, which can
+	 * change after the rasterizer state is created, so set it here. */
+	rs->buffer.buf[rs->pa_sc_mode_cntl_dw] = sc_mode_cntl;
+	r600_emit_cso_state(rctx, atom);
+}
+
 static void r600_set_min_samples(struct pipe_context *ctx, unsigned min_samples)
 {
 	struct r600_context *rctx = (struct r600_context *)ctx;
@@ -1526,11 +1540,10 @@ static void r600_set_min_samples(struct pipe_context *ctx, unsigned min_samples)
 		return;
 
 	rctx->ps_iter_samples = min_samples;
-	if (rctx->cb_state.nr_samples > 1) {
+	if (rctx->rasterizer_state.cso)
 		r600_mark_atom_dirty(rctx, &rctx->rasterizer_state.atom);
-		if (rctx->b.gfx_level == R600)
-			r600_mark_atom_dirty(rctx, &rctx->db_misc_state.atom);
-	}
+	if (rctx->cb_state.nr_samples > 1 && rctx->b.gfx_level == R600)
+		r600_mark_atom_dirty(rctx, &rctx->db_misc_state.atom);
 }
 
 static void r600_emit_cb_misc_state(struct r600_context *rctx, struct r600_atom *atom)
@@ -2486,6 +2499,8 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 	int pos_index = -1, face_index = -1, fixed_pt_position_index = -1;
 	unsigned tmp, sid, ufi = 0;
 	int need_linear = 0;
+	bool need_sample = false;
+	bool need_centroid = false, need_center = false;
 	unsigned z_export = 0, stencil_export = 0, mask_export = 0;
 
 	/* Pull any state we use out of rctx.  Make sure that any additional
@@ -2539,11 +2554,17 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 			tmp |= S_028644_PT_SPRITE_TEX(1);
 		}
 
-		if (rshader->input[i].interpolate_location == R600_INTERP_LOC_CENTROID)
+		if (rshader->input[i].interpolate_location == R600_INTERP_LOC_CENTROID) {
 			tmp |= S_028644_SEL_CENTROID(1);
+			need_centroid = true;
+		} else if (!(tmp & S_028644_FLAT_SHADE(1))) {
+			need_center = true;
+		}
 
-		if (rshader->input[i].interpolate_location == R600_INTERP_LOC_SAMPLE)
+		if (rshader->input[i].interpolate_location == R600_INTERP_LOC_SAMPLE) {
 			tmp |= S_028644_SEL_SAMPLE(1);
+			need_sample = true;
+		}
 
 		if (rshader->input[i].interpolate == INTERP_MODE_NOPERSPECTIVE) {
 			need_linear = 1;
@@ -2596,13 +2617,24 @@ void r600_update_ps_state(struct pipe_context *ctx, struct r600_pipe_shader *sha
 
 	spi_ps_in_control_0 = S_0286CC_NUM_INTERP(rshader->ninput) |
 				S_0286CC_PERSP_GRADIENT_ENA(1)|
-				S_0286CC_LINEAR_GRADIENT_ENA(need_linear);
+				S_0286CC_LINEAR_GRADIENT_ENA(need_linear) |
+				/* Without this, SEL_SAMPLE inputs are interpolated at
+				 * the pixel center. */
+				S_0286CC_BARYC_AT_SAMPLE_ENA(need_sample);
+	/* BARYC_SAMPLE_CNTL resets to CENTROIDS_ONLY, which interpolates
+	 * every input at the centroid, even those without SEL_CENTROID. */
+	if (pos_index != -1 &&
+	    rshader->input[pos_index].interpolate_location != R600_INTERP_LOC_CENTROID)
+		need_center = true;
+	if (need_centroid && need_center)
+		spi_ps_in_control_0 |= S_0286CC_BARYC_SAMPLE_CNTL(2);
+	else if (!need_centroid)
+		spi_ps_in_control_0 |= S_0286CC_BARYC_SAMPLE_CNTL(1);
 	spi_input_z = 0;
 	if (pos_index != -1) {
 		spi_ps_in_control_0 |= (S_0286CC_POSITION_ENA(1) |
 					S_0286CC_POSITION_CENTROID(rshader->input[pos_index].interpolate_location == R600_INTERP_LOC_CENTROID) |
-					S_0286CC_POSITION_ADDR(rshader->input[pos_index].gpr) |
-					S_0286CC_BARYC_SAMPLE_CNTL(1)) |
+					S_0286CC_POSITION_ADDR(rshader->input[pos_index].gpr)) |
 					S_0286CC_POSITION_SAMPLE(rshader->input[pos_index].interpolate_location == R600_INTERP_LOC_SAMPLE);
 		spi_input_z |= S_0286D8_PROVIDE_Z_TO_SPI(1);
 	}
@@ -3149,7 +3181,7 @@ void r600_init_state_functions(struct r600_context *rctx)
 	r600_init_atom(rctx, &rctx->db_state.atom, id++, r600_emit_db_state, 11);
 	r600_init_atom(rctx, &rctx->dsa_state.atom, id++, r600_emit_cso_state, 0);
 	r600_init_atom(rctx, &rctx->poly_offset_state.atom, id++, r600_emit_polygon_offset, 9);
-	r600_init_atom(rctx, &rctx->rasterizer_state.atom, id++, r600_emit_cso_state, 0);
+	r600_init_atom(rctx, &rctx->rasterizer_state.atom, id++, r600_emit_rasterizer_state, 0);
 	r600_add_atom(rctx, &rctx->b.scissors.atom, id++);
 	r600_add_atom(rctx, &rctx->b.viewports.atom, id++);
 	r600_init_atom(rctx, &rctx->config_state.atom, id++, r600_emit_config_state, 3);

@@ -553,19 +553,6 @@ spec@arb_pipeline_statistics_query@arb_pipeline_statistics_query-vert,Fail
 
 spec@arb_pixel_buffer_object@texsubimage-unpack pbo,Fail
 
-spec@arb_sample_shading@builtin-gl-sample-mask 2,Fail
-spec@arb_sample_shading@builtin-gl-sample-mask 4,Fail
-spec@arb_sample_shading@builtin-gl-sample-mask 6,Fail
-spec@arb_sample_shading@builtin-gl-sample-mask 8,Fail
-spec@arb_sample_shading@ignore-centroid-qualifier 2,Fail
-spec@arb_sample_shading@ignore-centroid-qualifier 4,Fail
-spec@arb_sample_shading@ignore-centroid-qualifier 6,Fail
-spec@arb_sample_shading@ignore-centroid-qualifier 8,Fail
-spec@arb_sample_shading@interpolate-at-sample-position 2,Fail
-spec@arb_sample_shading@interpolate-at-sample-position 4,Fail
-spec@arb_sample_shading@interpolate-at-sample-position 6,Fail
-spec@arb_sample_shading@interpolate-at-sample-position 8,Fail
-
 spec@arb_sampler_objects@framebufferblit,Fail
 
 spec@arb_shader_texture_lod@execution@arb_shader_texture_lod-texgradcube,Fail
@@ -575,7 +562,6 @@ spec@arb_texture_float@fbo-blending-formats,Fail
 spec@arb_texture_float@fbo-blending-formats@GL_RGB16F,Fail
 spec@arb_texture_float@fbo-blending-formats@GL_RGB32F,Fail
 
-spec@arb_texture_multisample@texelfetch fs sampler2dmsarray 4 98x1x9-98x129x9,Fail
 spec@arb_texture_multisample@texelfetch@2-gs-sampler2dms,Fail
 spec@arb_texture_multisample@texelfetch@2-gs-sampler2dmsarray,Fail
 spec@arb_texture_multisample@texelfetch@4-gs-sampler2dms,Fail
@@ -620,53 +606,6 @@ spec@egl_ext_protected_content@conformance,Fail
 spec@egl_khr_surfaceless_context@viewport,Fail
 
 spec@ext_framebuffer_blit@fbo-blit-check-limits,Fail
-
-spec@ext_framebuffer_multisample@blit-mismatched-formats,Fail
-
-spec@ext_framebuffer_multisample@interpolation 2 non-centroid-deriv,Fail
-spec@ext_framebuffer_multisample@interpolation 4 non-centroid-deriv,Fail
-spec@ext_framebuffer_multisample@interpolation 6 non-centroid-deriv,Fail
-spec@ext_framebuffer_multisample@interpolation 8 non-centroid-deriv,Fail
-spec@ext_framebuffer_multisample@multisample-blit 2 color,Fail
-spec@ext_framebuffer_multisample@multisample-blit 2 color linear,Fail
-spec@ext_framebuffer_multisample@multisample-blit 2 depth,Fail
-spec@ext_framebuffer_multisample@multisample-blit 2 stencil,Fail
-spec@ext_framebuffer_multisample@multisample-blit 4 color,Fail
-spec@ext_framebuffer_multisample@multisample-blit 4 color linear,Fail
-spec@ext_framebuffer_multisample@multisample-blit 4 depth,Fail
-spec@ext_framebuffer_multisample@multisample-blit 4 stencil,Fail
-spec@ext_framebuffer_multisample@multisample-blit 6 color,Fail
-spec@ext_framebuffer_multisample@multisample-blit 6 color linear,Fail
-spec@ext_framebuffer_multisample@multisample-blit 6 depth,Fail
-spec@ext_framebuffer_multisample@multisample-blit 6 stencil,Fail
-spec@ext_framebuffer_multisample@multisample-blit 8 color,Fail
-spec@ext_framebuffer_multisample@multisample-blit 8 color linear,Fail
-spec@ext_framebuffer_multisample@multisample-blit 8 depth,Fail
-spec@ext_framebuffer_multisample@multisample-blit 8 stencil,Fail
-spec@ext_framebuffer_multisample@no-color 2 depth combined,Fail
-spec@ext_framebuffer_multisample@no-color 2 depth single,Fail
-spec@ext_framebuffer_multisample@no-color 2 depth-computed combined,Fail
-spec@ext_framebuffer_multisample@no-color 2 depth-computed single,Fail
-spec@ext_framebuffer_multisample@no-color 2 stencil combined,Fail
-spec@ext_framebuffer_multisample@no-color 2 stencil single,Fail
-spec@ext_framebuffer_multisample@no-color 4 depth combined,Fail
-spec@ext_framebuffer_multisample@no-color 4 depth single,Fail
-spec@ext_framebuffer_multisample@no-color 4 depth-computed combined,Fail
-spec@ext_framebuffer_multisample@no-color 4 depth-computed single,Fail
-spec@ext_framebuffer_multisample@no-color 4 stencil combined,Fail
-spec@ext_framebuffer_multisample@no-color 4 stencil single,Fail
-spec@ext_framebuffer_multisample@no-color 6 depth combined,Fail
-spec@ext_framebuffer_multisample@no-color 6 depth single,Fail
-spec@ext_framebuffer_multisample@no-color 6 depth-computed combined,Fail
-spec@ext_framebuffer_multisample@no-color 6 depth-computed single,Fail
-spec@ext_framebuffer_multisample@no-color 6 stencil combined,Fail
-spec@ext_framebuffer_multisample@no-color 6 stencil single,Fail
-spec@ext_framebuffer_multisample@no-color 8 depth combined,Fail
-spec@ext_framebuffer_multisample@no-color 8 depth single,Fail
-spec@ext_framebuffer_multisample@no-color 8 depth-computed combined,Fail
-spec@ext_framebuffer_multisample@no-color 8 depth-computed single,Fail
-spec@ext_framebuffer_multisample@no-color 8 stencil combined,Fail
-spec@ext_framebuffer_multisample@no-color 8 stencil single,Fail
 
 spec@ext_framebuffer_object@fbo-blending-formats,Fail
 spec@ext_framebuffer_object@fbo-blending-formats@3,Fail
