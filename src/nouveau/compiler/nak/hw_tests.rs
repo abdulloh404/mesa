@@ -71,12 +71,14 @@ impl<'a> TestShaderBuilder<'a> {
         b.push_op(OpS2R {
             dst: lane.into(),
             idx: NAK_SV_LANE_ID,
+            can_reorder: false,
         });
 
         let cta = b.alloc_ssa(RegFile::GPR);
         b.push_op(OpS2R {
             dst: cta.into(),
             idx: NAK_SV_CTAID,
+            can_reorder: false,
         });
 
         let invoc_id = b.alloc_ssa(RegFile::GPR);
@@ -1769,6 +1771,7 @@ fn test_op_ldsm() {
     b.push_op(OpS2R {
         dst: lane_id.into(),
         idx: NAK_SV_LANE_ID,
+        can_reorder: false,
     });
     let offset = b.imul(lane_id.into(), 16.into());
     b.push_op(OpSt {
