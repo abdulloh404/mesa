@@ -2056,8 +2056,12 @@ try_pbo_download(struct st_context *st,
       templ.u.tex.last_level = templ.u.tex.first_level;
 
       zoffset += texImage->Face + texImage->TexObject->Attrib.MinLayer;
-      templ.u.tex.first_layer = MIN2(zoffset, max_layer);
-      templ.u.tex.last_layer = MIN2(zoffset + depth - 1, max_layer);
+      if (pipe_target == PIPE_TEXTURE_3D) {
+         addr.constants.layer_offset = zoffset;
+      } else {
+         templ.u.tex.first_layer = MIN2(zoffset, max_layer);
+         templ.u.tex.last_layer = MIN2(zoffset + depth - 1, max_layer);
+      }
 
       sampler_view = pipe->create_sampler_view(pipe, texture, &templ);
       if (sampler_view == NULL)
