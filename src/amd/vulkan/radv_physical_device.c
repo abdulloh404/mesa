@@ -1373,7 +1373,7 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
       .taskShader = taskmesh_en,
       .multiviewMeshShader = taskmesh_en,
       .primitiveFragmentShadingRateMeshShader = taskmesh_en,
-      .meshShaderQueries = false,
+      .meshShaderQueries = taskmesh_en,
 
       /* VK_EXT_depth_clip_control */
       .depthClipControl = true,

@@ -652,6 +652,11 @@ radv_begin_pipeline_stat_query(struct radv_cmd_buffer *cmd_buffer, struct radv_q
          radv_get_pipelinestat_query_offset(VK_QUERY_PIPELINE_STATISTIC_TASK_SHADER_INVOCATIONS_BIT_EXT);
       struct radv_cmd_stream *ace_cs = cmd_buffer->gang.cs;
 
+      /* Make sure ACE waits for GFX before starting counting. */
+      cmd_buffer->gang.sem.leader_value++;
+      if (radv_flush_gang_leader_semaphore(cmd_buffer))
+         radv_wait_gang_leader(cmd_buffer);
+
       if (pdev->info.gfx_level >= GFX11) {
          va += task_invoc_offset;
 
@@ -685,7 +690,7 @@ radv_end_pipeline_stat_query(struct radv_cmd_buffer *cmd_buffer, struct radv_que
 
    unsigned pipelinestat_block_size = radv_get_pipelinestat_query_size(device);
 
-   radeon_check_space(device->ws, cs->b, 16);
+   radeon_check_space(device->ws, cs->b, 23);
 
    cmd_buffer->state.active_pipeline_queries--;
 
@@ -743,6 +748,11 @@ radv_end_pipeline_stat_query(struct radv_cmd_buffer *cmd_buffer, struct radv_que
          if (!cmd_buffer->state.active_pipeline_ace_queries)
             cmd_buffer->state.dirty |= RADV_CMD_DIRTY_SHADER_QUERY;
       }
+
+      /* Make sure GFX waits for ACE after stopping counting. */
+      cmd_buffer->gang.sem.follower_value++;
+      if (radv_flush_gang_follower_semaphore(cmd_buffer))
+         radv_wait_gang_follower(cmd_buffer);
    }
 
    radv_cs_emit_write_event_eop(cs, pdev->info.gfx_level, V_028A90_BOTTOM_OF_PIPE_TS, 0, EOP_DST_SEL_MEM,
