@@ -5303,6 +5303,8 @@ jay_merge_shader_info(struct intel_shader_info *dst,
    }
 }
 
+#define JAY_SIMD_NARROW_MARGIN 0.05f
+
 intel_shader_bin *
 jay_compile(const struct intel_device_info *devinfo,
             const struct jay_compile_params *params)
@@ -5438,7 +5440,19 @@ jay_compile(const struct intel_device_info *devinfo,
             (devinfo->ver < 30 ? 1 :
              variants[i].bin->stats[0].vrt_threads);
 
-         if (throughput > best_throughput) {
+         /* Prefer the wider compute variant unless a narrower one is clearly
+          * better.
+          *
+          * Compute shaders keep only one variant, and on near-ties the cycle
+          * estimate is too noisy to pick the faster one.
+          *
+          * TODO: remove the margin once the cycle estimate models latency
+          * hiding across threads well enough to rank close variants.
+          */
+         const float margin =
+            best_simd && mesa_shader_stage_is_compute(orig_nir->info.stage) ?
+            1.0f + JAY_SIMD_NARROW_MARGIN : 1.0f;
+         if (throughput > best_throughput * margin) {
             best_simd = simd;
             best_throughput = throughput;
             best_latency = latency;
