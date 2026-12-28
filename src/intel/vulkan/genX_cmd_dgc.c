@@ -1238,7 +1238,7 @@ void genX(CmdExecuteGeneratedCommandsEXT)(
 
       genX(flush_pipeline_select_gpgpu)(cmd_buffer, false);
 
-      genX(flush_binding_mode)(cmd_buffer, bind_state, ANV_RT_STAGE_BITS);
+      genX(flush_binding_mode)(cmd_buffer, bind_state, ANV_BIND_POINT_RAY_TRACING);
 
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 

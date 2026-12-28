@@ -4462,6 +4462,17 @@ struct anv_simple_shader {
    struct anv_state bt_state;
 };
 
+ALWAYS_INLINE static enum anv_bind_point
+vk_pipeline_point_to_anv_bind_point(VkPipelineBindPoint bind_point)
+{
+   switch (bind_point) {
+   case VK_PIPELINE_BIND_POINT_GRAPHICS: return ANV_BIND_POINT_GRAPHICS;
+   case VK_PIPELINE_BIND_POINT_COMPUTE:  return ANV_BIND_POINT_COMPUTE;
+   case VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR: return ANV_BIND_POINT_RAY_TRACING;
+   default: UNREACHABLE("invalid bind point");
+   }
+}
+
 /** State tracking for particular pipeline bind point
  *
  * This struct is the base struct for anv_cmd_graphics_state and
@@ -4773,6 +4784,7 @@ struct anv_cmd_state {
    struct anv_cmd_compute_state                 compute;
    struct anv_cmd_ray_tracing_state             rt;
 
+   /** Tracking of the current pipeline barriers */
    VkPipelineStageFlags2                        pending_src_stages;
    VkPipelineStageFlags2                        pending_dst_stages;
    enum anv_pipe_bits                           pending_pipe_bits;
@@ -4809,6 +4821,12 @@ struct anv_cmd_state {
     * variable changes before anv_device::current_binding_mode.
     */
    enum anv_shader_binding_mode                 pending_binding_mode;
+
+   /**
+    * Current bind point that need to have their binding push constant updated
+    * (descriptor sets, descriptor buffers, descriptor heap)
+    */
+   enum anv_bind_point                          bind_point_dirty;
 
    struct {
       /**
@@ -4884,7 +4902,6 @@ struct anv_cmd_state {
 
    struct {
       bool                                      dirty;
-      VkShaderStageFlags                        offsets_dirty;
       uint64_t                                  address[MAX_SETS];
       int8_t                                    surfaces_buffer;
       int8_t                                    samplers_buffer;
@@ -5208,7 +5225,7 @@ anv_cmd_buffer_ensure_bind_point_state(struct anv_cmd_buffer *cmd_buffer,
    return anv_cmd_buffer_alloc_bind_point_state(cmd_buffer, out_state);
 }
 
-static inline void
+ALWAYS_INLINE static void
 anv_cmd_buffer_ensure_valid_binding_mode(struct anv_cmd_buffer *cmd_buffer)
 {
    if (cmd_buffer->state.pending_binding_mode != ANV_SHADER_BINDING_MODE_UNKNOWN)

@@ -3487,14 +3487,11 @@ compute_descriptor_set_sampler_offset(const struct anv_cmd_buffer *cmd_buffer,
 }
 
 void
-genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
-                         struct anv_bind_point_state *bind_state,
-                         VkShaderStageFlags active_stages)
+genX(flush_binding_mode_slow)(struct anv_cmd_buffer *cmd_buffer,
+                              struct anv_bind_point_state *bind_state,
+                              enum anv_bind_point bind_point)
 {
-   anv_cmd_buffer_ensure_valid_binding_mode(cmd_buffer);
-
    /* Decide when to reemit STATE_BASE_ADDRESS */
-   bool sba_emitted_changed = false;
    if (GFX_VERx10 < 350 || !cmd_buffer->device->physical->uses_efficient_64bit) {
       switch (cmd_buffer->state.pending_binding_mode) {
       case ANV_SHADER_BINDING_MODE_LEGACY:
@@ -3502,7 +3499,6 @@ genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
          if (cmd_buffer->state.current_binding_mode != ANV_SHADER_BINDING_MODE_LEGACY &&
              cmd_buffer->state.current_binding_mode != ANV_SHADER_BINDING_MODE_LEGACY_INDIRECT) {
             genX(cmd_buffer_emit_state_base_address)(cmd_buffer);
-            sba_emitted_changed = true;
          }
          break;
       case ANV_SHADER_BINDING_MODE_BUFFER:
@@ -3510,14 +3506,12 @@ genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
          if (cmd_buffer->state.current_binding_mode != ANV_SHADER_BINDING_MODE_BUFFER &&
              cmd_buffer->state.current_binding_mode != ANV_SHADER_BINDING_MODE_HEAP) {
             genX(cmd_buffer_emit_state_base_address)(cmd_buffer);
-            sba_emitted_changed = true;
          }
          cmd_buffer->state.descriptor_buffers.dirty = false;
 #else
          if (cmd_buffer->state.current_binding_mode != ANV_SHADER_BINDING_MODE_BUFFER ||
              cmd_buffer->state.descriptor_buffers.dirty) {
             genX(cmd_buffer_emit_state_base_address)(cmd_buffer);
-            sba_emitted_changed = true;
             cmd_buffer->state.descriptor_buffers.dirty = false;
          }
 #endif
@@ -3527,14 +3521,12 @@ genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
          if (cmd_buffer->state.current_binding_mode != ANV_SHADER_BINDING_MODE_BUFFER &&
              cmd_buffer->state.current_binding_mode != ANV_SHADER_BINDING_MODE_HEAP) {
             genX(cmd_buffer_emit_state_base_address)(cmd_buffer);
-            sba_emitted_changed = true;
          }
          cmd_buffer->state.descriptor_heap.dirty = false;
 #else
          if (cmd_buffer->state.current_binding_mode != ANV_SHADER_BINDING_MODE_HEAP ||
              cmd_buffer->state.descriptor_heap.dirty) {
             genX(cmd_buffer_emit_state_base_address)(cmd_buffer);
-            sba_emitted_changed = true;
             cmd_buffer->state.descriptor_heap.dirty = false;
          }
 #endif
@@ -3545,12 +3537,6 @@ genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
    }
 
    cmd_buffer->state.current_binding_mode = cmd_buffer->state.pending_binding_mode;
-
-   /* Do the potential push constant data update. For this check the current
-    * binding mode of the bind point.
-    */
-   const bool binding_mode_changed =
-      bind_state->binding_mode != cmd_buffer->state.current_binding_mode;
 
    struct anv_push_constants *push = &bind_state->push_constants;
    bool updated = false;
@@ -3581,20 +3567,10 @@ genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
       UPDATE_PUSH(push->heap.samplers_offset,
                   cmd_buffer->state.descriptor_heap.samplers_address -
                   anv_physical_device_get_dynamic_state_pool_va(cmd_buffer->device->physical)->addr);
-
-      if (updated) {
-         cmd_buffer->state.push_constants_dirty |= active_stages;
-         bind_state->push_constants_state = ANV_STATE_NULL;
-      }
       break;
    }
 
    case ANV_SHADER_BINDING_MODE_BUFFER:
-      if (!sba_emitted_changed &&
-          !binding_mode_changed &&
-          (active_stages & cmd_buffer->state.descriptor_buffers.offsets_dirty) == 0)
-         break;
-
       for (uint32_t i = 0; i < bind_state->max_bound_descriptors; i++) {
          update_descriptor_set_surface_state(cmd_buffer, bind_state, i);
 
@@ -3615,22 +3591,10 @@ genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
                      anv_physical_device_get_dynamic_visible_pool_va(device->physical)->addr);
       }
 #endif
-
-      if (updated) {
-         cmd_buffer->state.push_constants_dirty |= active_stages;
-         bind_state->push_constants_state = ANV_STATE_NULL;
-      }
-      cmd_buffer->state.descriptor_buffers.offsets_dirty &= ~active_stages;
       break;
 
    case ANV_SHADER_BINDING_MODE_LEGACY:
    case ANV_SHADER_BINDING_MODE_LEGACY_INDIRECT: {
-      if (!sba_emitted_changed &&
-          !binding_mode_changed &&
-          cmd_buffer->state.descriptors_dirty == 0 &&
-          cmd_buffer->state.push_descriptors_dirty == 0)
-         break;
-
       uint32_t dyn_set_offset = 0;
       for (uint32_t i = 0; i < bind_state->max_bound_descriptors; i++) {
          struct anv_descriptor_set *set = bind_state->descriptors[i];
@@ -3656,16 +3620,20 @@ genX(flush_binding_mode)(struct anv_cmd_buffer *cmd_buffer,
          }
          dyn_set_offset += set->layout->vk.dynamic_descriptor_count;
       }
-
-      if (updated) {
-         cmd_buffer->state.push_constants_dirty |= active_stages;
-         bind_state->push_constants_state = ANV_STATE_NULL;
-      }
       break;
    }
 
    default:
       UNREACHABLE("invalid binding mode");
+   }
+
+   if (updated) {
+      cmd_buffer->state.push_constants_dirty |=
+         bind_point == ANV_BIND_POINT_RAY_TRACING ? ANV_RT_STAGE_BITS :
+         bind_point == ANV_BIND_POINT_COMPUTE ? VK_SHADER_STAGE_COMPUTE_BIT :
+         cmd_buffer->device->vk.enabled_features.meshShader ? ANV_GRAPHICS_STAGE_BITS :
+         VK_SHADER_STAGE_ALL_GRAPHICS;
+      bind_state->push_constants_state = ANV_STATE_NULL;
    }
 
    bind_state->binding_mode = cmd_buffer->state.current_binding_mode;
@@ -4760,8 +4728,11 @@ genX(CmdExecuteCommands)(
        * address.  We need to re-emit state base address for the container after
        * all of the secondaries are done.
        */
-      if (binding_mode != container->state.current_binding_mode)
+      if (binding_mode != container->state.current_binding_mode) {
          container->state.current_binding_mode = binding_mode;
+         container->state.bind_point_dirty |= ANV_BIND_POINT_ALL;
+      }
+
       /* If the mode from the last secondary is buffer or heap, also dirty the
        * buffers. This is especially important for pre-LSC platforms where
        * changing the buffer while staying in the same mode will trigger a
