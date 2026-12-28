@@ -1195,12 +1195,27 @@ rt_trim(std::string_view s)
 }
 
 static std::string_view
+rt_lstrip(std::string_view s)
+{
+   auto first = s.find_first_not_of(" \t\r\n");
+   if (first == std::string_view::npos)
+      return "";
+   return s.substr(first, s.length());
+}
+
+static std::string_view
 rt_rstrip(std::string_view s)
 {
    auto last = s.find_last_not_of(" \t\r\n");
    if (last == std::string_view::npos)
       return "";
    return s.substr(0, last + 1);
+}
+
+static std::string_view
+rt_strip(std::string_view s)
+{
+   return rt_lstrip(rt_rstrip(s));
 }
 
 static std::string_view
@@ -1298,7 +1313,7 @@ struct rt_devinfo_cache {
 };
 
 static std::string
-rt_disassemble(const intel_device_info *devinfo,
+rt_disassemble(const intel_device_info *devinfo, bool e64,
                const std::vector<uint8_t> &bytes, gen_print_flags flags)
 {
    void *mem_ctx = ralloc_context(NULL);
@@ -1309,6 +1324,7 @@ rt_disassemble(const intel_device_info *devinfo,
    decode.raw_bytes_size = (int)bytes.size();
    decode.mem_ctx = mem_ctx;
    decode.program_subset = true;
+   decode.use_efficient_64bit = e64;
 
    std::string out;
    if (!gen_decode(&decode)) {
@@ -1340,7 +1356,7 @@ rt_disassemble(const intel_device_info *devinfo,
 }
 
 static std::vector<uint8_t>
-rt_assemble(const intel_device_info *devinfo, std::string_view text)
+rt_assemble(const intel_device_info *devinfo, bool e64, std::string_view text)
 {
    void *mem_ctx = ralloc_context(NULL);
 
@@ -1379,6 +1395,7 @@ rt_assemble(const intel_device_info *devinfo, std::string_view text)
    encode.mem_ctx = mem_ctx;
    encode.raw_bytes = rzalloc_size(mem_ctx, raw_bytes_size);
    encode.raw_bytes_size = raw_bytes_size;
+   encode.use_efficient_64bit = e64;
 
    if (gen_encode(&encode)) {
       const uint8_t *raw = (const uint8_t *)encode.raw_bytes;
@@ -1416,7 +1433,21 @@ rt_check_line(const char *path, unsigned lineno, std::string_view line,
    const bool check_decode = line[sep] != '<';
    const bool check_encode = line[sep] != '>';
 
-   const auto platform = rt_trim(line.substr(0, bar1));
+   const auto platform_full = rt_trim(line.substr(0, bar1));
+   const auto platform_mod_sep = platform_full.find(' ');
+   const auto platform_mod =
+      platform_mod_sep == std::string_view::npos ? "" :
+      rt_strip(platform_full.substr(platform_mod_sep, platform_full.length()));
+   const bool e64 = platform_mod.length() > 0 && platform_mod == "e64";
+   if (platform_mod.length() > 0 && !e64) {
+      st->fail++;
+      printf("%s:%u: round-trip platform modifier must be `e64`\n", path, lineno);
+   }
+   const auto platform =
+      platform_mod_sep == std::string_view::npos ?
+      platform_full :
+      rt_strip(platform_full.substr(0, platform_mod_sep));
+
    const auto hex = line.substr(bar1 + 1, sep - bar1 - 1);
 
    auto asm_start = sep + 1;
@@ -1432,11 +1463,11 @@ rt_check_line(const char *path, unsigned lineno, std::string_view line,
    std::vector<uint8_t> encoded;
 
    if (check_decode) {
-      decoded = rt_disassemble(devinfo, orig_bytes, flags);
+      decoded = rt_disassemble(devinfo, e64, orig_bytes, flags);
       decode_ok = decoded == asm_text;
    }
    if (check_encode) {
-      encoded = rt_assemble(devinfo, asm_text);
+      encoded = rt_assemble(devinfo, e64, asm_text);
       encode_ok = encoded == orig_bytes;
    }
 

@@ -2109,3 +2109,4 @@ dg2 | 31 42 03 00 00 00 00 00 0c 33 00 80 0c 34 00 00 |         send.rtaccel (8)
 dg2 | 31 46 04 00 00 00 00 00 0c 58 00 82 14 62 00 00 |         send.rtaccel (16)         null    r88    r98:2   0x00000080  0x02000100   {$6}  // wr:1+2, rd:0; trace_ray simd16 (16)
 
 nvl | 31 00 14 00 00 00 14 2c 24 5c 00 fb 00 00 00 00 |         send.ugm (32)             r44     r92    null:0  0x00000000  0x08200580   {ExBSO}  // wr:4+0, rd:2; load.ugm.d32.a64
+nvl e64 | 33 20 17 00 06 00 00 18 14 16 40 f0 00 00 00 d0 |         sendg.ugm (32)            r24     r22:2  null:0  s0.0        0x40D000     {I@1,$0}  // rd:128 B; load.ugm.d32.a32 surf[s0.0,1][src0]
