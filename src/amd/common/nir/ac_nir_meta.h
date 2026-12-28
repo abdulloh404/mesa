@@ -233,6 +233,8 @@ typedef union {
       unsigned has_start_thread:1; /* whether the first few threads should be skipped, making later
                                       waves start on a 256B boundary */
       unsigned addr_user_data:1;   /* pass src/dst addresses in user data SGPRs */
+      unsigned dst_non_temporal:1;
+      unsigned src_non_temporal:1;
    };
    uint64_t key;
 } ac_cs_clear_copy_buffer_key;
@@ -260,6 +262,8 @@ typedef struct {
    bool src_is_vram;
    bool dst_is_sparse;
    bool src_is_sparse;
+   bool dst_non_temporal;
+   bool src_non_temporal;
 } ac_cs_clear_copy_buffer_info;
 
 typedef struct {

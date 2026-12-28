@@ -923,6 +923,76 @@ radv_amdgpu_count_cs_array_bo(struct ac_cmdbuf **cs_array, unsigned num_cs)
    return num_bo;
 }
 
+static inline uint32_t
+radv_bo_handle_hash(uint32_t h)
+{
+   h ^= h >> 16;
+   h *= 0x7feb352du;
+   h ^= h >> 15;
+   h *= 0x846ca68bu;
+   h ^= h >> 16;
+   return h;
+}
+
+static inline bool
+radv_bo_hashset_insert(uint32_t *table, uint32_t mask, uint32_t handle)
+{
+   uint32_t idx = radv_bo_handle_hash(handle) & mask;
+   for (;;) {
+      uint32_t cur = table[idx];
+      if (cur == handle)
+         return false;
+      if (cur == 0) {
+         table[idx] = handle;
+         return true;
+      }
+      idx = (idx + 1) & mask;
+   }
+}
+
+static unsigned
+radv_amdgpu_add_cs_to_bo_list_hashed(struct radv_amdgpu_cs *cs, struct drm_amdgpu_bo_list_entry *handles,
+                                     unsigned num_handles, uint32_t *htable, uint32_t hmask)
+{
+   if (!cs->num_buffers)
+      return num_handles;
+
+   for (unsigned j = 0; j < cs->num_buffers; ++j) {
+      uint32_t bo_handle = cs->handles[j].bo_handle;
+      if (unlikely(bo_handle == 0)) {
+         bool found = false;
+         for (unsigned k = 0; k < num_handles; ++k) {
+            if (handles[k].bo_handle == 0) {
+               found = true;
+               break;
+            }
+         }
+         if (!found)
+            handles[num_handles++] = cs->handles[j];
+         continue;
+      }
+
+      if (radv_bo_hashset_insert(htable, hmask, bo_handle))
+         handles[num_handles++] = cs->handles[j];
+   }
+
+   return num_handles;
+}
+
+static unsigned
+radv_amdgpu_add_cs_array_to_bo_list_hashed(struct ac_cmdbuf **cs_array, unsigned num_cs,
+                                           struct drm_amdgpu_bo_list_entry *handles, unsigned num_handles,
+                                           uint32_t *htable, uint32_t hmask)
+{
+   for (unsigned i = 0; i < num_cs; ++i) {
+      for (struct radv_amdgpu_cs *cs = radv_amdgpu_cs(cs_array[i]); cs; cs = cs->chained_to) {
+         num_handles = radv_amdgpu_add_cs_to_bo_list_hashed(cs, handles, num_handles, htable, hmask);
+      }
+   }
+
+   return num_handles;
+}
+
 static unsigned
 radv_amdgpu_add_cs_to_bo_list(struct radv_amdgpu_cs *cs, struct drm_amdgpu_bo_list_entry *handles, unsigned num_handles)
 {
@@ -981,15 +1051,23 @@ radv_amdgpu_get_bo_list(struct radv_amdgpu_winsys *ws, struct ac_cmdbuf **cs_arr
                         struct ac_cmdbuf **initial_preamble_array, unsigned num_initial_preambles,
                         struct ac_cmdbuf **continue_preamble_array, unsigned num_continue_preambles,
                         struct ac_cmdbuf **postamble_array, unsigned num_postambles, unsigned *rnum_handles,
-                        struct drm_amdgpu_bo_list_entry **rhandles)
+                        struct drm_amdgpu_bo_list_entry **rhandles,
+                        struct drm_amdgpu_bo_list_entry *stack_handles, unsigned stack_cap,
+                        bool *rhandles_need_free)
 {
    struct drm_amdgpu_bo_list_entry *handles = NULL;
    unsigned num_handles = 0;
+   *rhandles_need_free = false;
 
    if (ws->debug_all_bos) {
-      handles = malloc(sizeof(handles[0]) * ws->global_bo_list.count);
-      if (!handles)
-         return VK_ERROR_OUT_OF_HOST_MEMORY;
+      if (ws->global_bo_list.count <= stack_cap) {
+         handles = stack_handles;
+      } else {
+         handles = malloc(sizeof(handles[0]) * ws->global_bo_list.count);
+         if (!handles)
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
+         *rhandles_need_free = true;
+      }
 
       num_handles = radv_amdgpu_copy_global_bo_list(ws, handles);
    } else if (count == 1 && !num_initial_preambles && !num_continue_preambles && !num_postambles &&
@@ -998,11 +1076,8 @@ radv_amdgpu_get_bo_list(struct radv_amdgpu_winsys *ws, struct ac_cmdbuf **cs_arr
       if (cs->num_buffers == 0)
          return VK_SUCCESS;
 
-      handles = malloc(sizeof(handles[0]) * cs->num_buffers);
-      if (!handles)
-         return VK_ERROR_OUT_OF_HOST_MEMORY;
-
-      memcpy(handles, cs->handles, sizeof(handles[0]) * cs->num_buffers);
+      /* cs->handles is immutable during submission, so avoid a temporary copy. */
+      handles = cs->handles;
       num_handles = cs->num_buffers;
    } else {
       unsigned total_buffer_count = ws->global_bo_list.count;
@@ -1014,17 +1089,63 @@ radv_amdgpu_get_bo_list(struct radv_amdgpu_winsys *ws, struct ac_cmdbuf **cs_arr
       if (total_buffer_count == 0)
          return VK_SUCCESS;
 
-      handles = malloc(sizeof(handles[0]) * total_buffer_count);
-      if (!handles)
-         return VK_ERROR_OUT_OF_HOST_MEMORY;
+      if (total_buffer_count <= stack_cap) {
+         handles = stack_handles;
+      } else {
+         handles = malloc(sizeof(handles[0]) * total_buffer_count);
+         if (!handles)
+            return VK_ERROR_OUT_OF_HOST_MEMORY;
+         *rhandles_need_free = true;
+      }
 
       num_handles = radv_amdgpu_copy_global_bo_list(ws, handles);
-      num_handles = radv_amdgpu_add_cs_array_to_bo_list(cs_array, count, handles, num_handles);
-      num_handles =
-         radv_amdgpu_add_cs_array_to_bo_list(initial_preamble_array, num_initial_preambles, handles, num_handles);
-      num_handles =
-         radv_amdgpu_add_cs_array_to_bo_list(continue_preamble_array, num_continue_preambles, handles, num_handles);
-      num_handles = radv_amdgpu_add_cs_array_to_bo_list(postamble_array, num_postambles, handles, num_handles);
+
+      if (total_buffer_count >= 16 && total_buffer_count <= (1u << 23)) {
+         const uint32_t hcap = util_next_power_of_two(total_buffer_count * 2);
+         uint32_t stack_htable[1024];
+         uint32_t *htable = NULL;
+         bool htable_heap = false;
+
+         if (hcap <= ARRAY_SIZE(stack_htable)) {
+            htable = stack_htable;
+            memset(htable, 0, hcap * sizeof(uint32_t));
+         } else {
+            htable = calloc(hcap, sizeof(uint32_t));
+            htable_heap = htable != NULL;
+         }
+
+         if (htable) {
+            const uint32_t hmask = hcap - 1;
+            for (unsigned i = 0; i < num_handles; i++) {
+               if (handles[i].bo_handle != 0)
+                  radv_bo_hashset_insert(htable, hmask, handles[i].bo_handle);
+            }
+            num_handles =
+               radv_amdgpu_add_cs_array_to_bo_list_hashed(cs_array, count, handles, num_handles, htable, hmask);
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list_hashed(initial_preamble_array, num_initial_preambles,
+                                                                     handles, num_handles, htable, hmask);
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list_hashed(continue_preamble_array, num_continue_preambles,
+                                                                     handles, num_handles, htable, hmask);
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list_hashed(postamble_array, num_postambles, handles,
+                                                                     num_handles, htable, hmask);
+            if (htable_heap)
+               free(htable);
+         } else {
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list(cs_array, count, handles, num_handles);
+            num_handles =
+               radv_amdgpu_add_cs_array_to_bo_list(initial_preamble_array, num_initial_preambles, handles, num_handles);
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list(continue_preamble_array, num_continue_preambles, handles,
+                                                              num_handles);
+            num_handles = radv_amdgpu_add_cs_array_to_bo_list(postamble_array, num_postambles, handles, num_handles);
+         }
+      } else {
+         num_handles = radv_amdgpu_add_cs_array_to_bo_list(cs_array, count, handles, num_handles);
+         num_handles =
+            radv_amdgpu_add_cs_array_to_bo_list(initial_preamble_array, num_initial_preambles, handles, num_handles);
+         num_handles =
+            radv_amdgpu_add_cs_array_to_bo_list(continue_preamble_array, num_continue_preambles, handles, num_handles);
+         num_handles = radv_amdgpu_add_cs_array_to_bo_list(postamble_array, num_postambles, handles, num_handles);
+      }
    }
 
    *rhandles = handles;
@@ -1082,14 +1203,17 @@ radv_amdgpu_winsys_cs_submit_internal(struct radv_amdgpu_ctx *ctx, int queue_idx
    if (!ibs)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
+   struct drm_amdgpu_bo_list_entry stack_handles[256];
    struct drm_amdgpu_bo_list_entry *handles = NULL;
    unsigned num_handles = 0;
+   bool handles_need_free = false;
 
    u_rwlock_rdlock(&ws->global_bo_list.lock);
 
    result = radv_amdgpu_get_bo_list(ws, &cs_array[0], cs_count, initial_preamble_cs, initial_preamble_count,
                                     continue_preamble_cs, continue_preamble_count, postamble_cs, postamble_count,
-                                    &num_handles, &handles);
+                                    &num_handles, &handles, stack_handles, ARRAY_SIZE(stack_handles),
+                                    &handles_need_free);
    if (result != VK_SUCCESS)
       goto fail;
 
@@ -1222,7 +1346,8 @@ radv_amdgpu_winsys_cs_submit_internal(struct radv_amdgpu_ctx *ctx, int queue_idx
    radv_assign_last_submit(ctx, &request);
 
 fail:
-   free(handles);
+   if (handles_need_free)
+      free(handles);
    u_rwlock_rdunlock(&ws->global_bo_list.lock);
    STACK_ARRAY_FINISH(ibs);
    return result;
@@ -1730,12 +1855,21 @@ radv_amdgpu_ctx_set_pstate(struct radeon_winsys_ctx *rwctx, enum radeon_ctx_psta
 
 static void *
 radv_amdgpu_cs_alloc_syncobj_chunk(struct radv_winsys_sem_counts *counts, uint32_t queue_syncobj,
-                                   struct drm_amdgpu_cs_chunk *chunk, int chunk_id)
+                                   struct drm_amdgpu_cs_chunk *chunk, int chunk_id,
+                                   struct drm_amdgpu_cs_chunk_sem *stack_buf, unsigned stack_cap, bool *needs_free)
 {
    unsigned count = counts->syncobj_count + (queue_syncobj ? 1 : 0);
-   struct drm_amdgpu_cs_chunk_sem *syncobj = malloc(sizeof(struct drm_amdgpu_cs_chunk_sem) * count);
-   if (!syncobj)
-      return NULL;
+   struct drm_amdgpu_cs_chunk_sem *syncobj;
+
+   if (count <= stack_cap) {
+      syncobj = stack_buf;
+      *needs_free = false;
+   } else {
+      syncobj = malloc(sizeof(struct drm_amdgpu_cs_chunk_sem) * count);
+      if (!syncobj)
+         return NULL;
+      *needs_free = true;
+   }
 
    for (unsigned i = 0; i < counts->syncobj_count; i++) {
       struct drm_amdgpu_cs_chunk_sem *sem = &syncobj[i];
@@ -1753,12 +1887,22 @@ radv_amdgpu_cs_alloc_syncobj_chunk(struct radv_winsys_sem_counts *counts, uint32
 
 static void *
 radv_amdgpu_cs_alloc_timeline_syncobj_chunk(struct radv_winsys_sem_counts *counts, uint32_t queue_syncobj,
-                                            struct drm_amdgpu_cs_chunk *chunk, int chunk_id)
+                                            struct drm_amdgpu_cs_chunk *chunk, int chunk_id,
+                                            struct drm_amdgpu_cs_chunk_syncobj *stack_buf, unsigned stack_cap,
+                                            bool *needs_free)
 {
    uint32_t count = counts->syncobj_count + counts->timeline_syncobj_count + (queue_syncobj ? 1 : 0);
-   struct drm_amdgpu_cs_chunk_syncobj *syncobj = malloc(sizeof(struct drm_amdgpu_cs_chunk_syncobj) * count);
-   if (!syncobj)
-      return NULL;
+   struct drm_amdgpu_cs_chunk_syncobj *syncobj;
+
+   if (count <= stack_cap) {
+      syncobj = stack_buf;
+      *needs_free = false;
+   } else {
+      syncobj = malloc(sizeof(struct drm_amdgpu_cs_chunk_syncobj) * count);
+      if (!syncobj)
+         return NULL;
+      *needs_free = true;
+   }
 
    for (unsigned i = 0; i < counts->syncobj_count; i++) {
       struct drm_amdgpu_cs_chunk_syncobj *sem = &syncobj[i];
@@ -1792,10 +1936,18 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
 {
    int r;
    int num_chunks = request->number_of_ibs;
-   struct drm_amdgpu_cs_chunk *chunks;
-   struct drm_amdgpu_cs_chunk_data *chunk_data;
+   struct drm_amdgpu_cs_chunk stack_chunks[16];
+   struct drm_amdgpu_cs_chunk_data stack_chunk_data[16];
+   union {
+      struct drm_amdgpu_cs_chunk_syncobj tl[8];
+      struct drm_amdgpu_cs_chunk_sem sem[8];
+   } stack_wait, stack_signal;
+   struct drm_amdgpu_cs_chunk *chunks = NULL;
+   struct drm_amdgpu_cs_chunk_data *chunk_data = NULL;
    struct drm_amdgpu_bo_list_in bo_list_in;
    void *wait_syncobj = NULL, *signal_syncobj = NULL;
+   bool chunks_heap = false, chunk_data_heap = false;
+   bool wait_heap = false, signal_heap = false;
    VkResult result = VK_SUCCESS;
    uint32_t queue_syncobj = radv_amdgpu_ctx_queue_syncobj(ctx, request->ip_type, request->ring);
    bool *queue_syncobj_wait = &ctx->queue_syncobj_wait[request->ip_type][request->ring];
@@ -1804,14 +1956,24 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    /* One chunk per IB, plus waits, signals and the BO list. */
-   chunks = malloc(sizeof(chunks[0]) * (num_chunks + 3));
-   if (!chunks)
-      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   if ((unsigned)(num_chunks + 3) <= ARRAY_SIZE(stack_chunks)) {
+      chunks = stack_chunks;
+   } else {
+      chunks = malloc(sizeof(chunks[0]) * (num_chunks + 3));
+      if (!chunks)
+         return VK_ERROR_OUT_OF_HOST_MEMORY;
+      chunks_heap = true;
+   }
 
-   chunk_data = malloc(sizeof(chunk_data[0]) * num_chunks);
-   if (!chunk_data) {
-      result = VK_ERROR_OUT_OF_HOST_MEMORY;
-      goto error_out;
+   if ((unsigned)num_chunks <= ARRAY_SIZE(stack_chunk_data)) {
+      chunk_data = stack_chunk_data;
+   } else {
+      chunk_data = malloc(sizeof(chunk_data[0]) * num_chunks);
+      if (!chunk_data) {
+         result = VK_ERROR_OUT_OF_HOST_MEMORY;
+         goto error_out;
+      }
+      chunk_data_heap = true;
    }
 
    for (unsigned i = 0; i < request->number_of_ibs; i++) {
@@ -1841,10 +2003,12 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
 
       if (ctx->ws->info.has_timeline_syncobj) {
          wait_syncobj = radv_amdgpu_cs_alloc_timeline_syncobj_chunk(
-            &sem_info->wait, queue_wait_syncobj, &chunks[num_chunks], AMDGPU_CHUNK_ID_SYNCOBJ_TIMELINE_WAIT);
+            &sem_info->wait, queue_wait_syncobj, &chunks[num_chunks], AMDGPU_CHUNK_ID_SYNCOBJ_TIMELINE_WAIT,
+            stack_wait.tl, ARRAY_SIZE(stack_wait.tl), &wait_heap);
       } else {
          wait_syncobj = radv_amdgpu_cs_alloc_syncobj_chunk(&sem_info->wait, queue_wait_syncobj, &chunks[num_chunks],
-                                                           AMDGPU_CHUNK_ID_SYNCOBJ_IN);
+                                                           AMDGPU_CHUNK_ID_SYNCOBJ_IN, stack_wait.sem,
+                                                           ARRAY_SIZE(stack_wait.sem), &wait_heap);
       }
       if (!wait_syncobj) {
          result = VK_ERROR_OUT_OF_HOST_MEMORY;
@@ -1859,10 +2023,12 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
    if (sem_info->cs_emit_signal) {
       if (ctx->ws->info.has_timeline_syncobj) {
          signal_syncobj = radv_amdgpu_cs_alloc_timeline_syncobj_chunk(
-            &sem_info->signal, queue_syncobj, &chunks[num_chunks], AMDGPU_CHUNK_ID_SYNCOBJ_TIMELINE_SIGNAL);
+            &sem_info->signal, queue_syncobj, &chunks[num_chunks], AMDGPU_CHUNK_ID_SYNCOBJ_TIMELINE_SIGNAL,
+            stack_signal.tl, ARRAY_SIZE(stack_signal.tl), &signal_heap);
       } else {
          signal_syncobj = radv_amdgpu_cs_alloc_syncobj_chunk(&sem_info->signal, queue_syncobj, &chunks[num_chunks],
-                                                             AMDGPU_CHUNK_ID_SYNCOBJ_OUT);
+                                                             AMDGPU_CHUNK_ID_SYNCOBJ_OUT, stack_signal.sem,
+                                                             ARRAY_SIZE(stack_signal.sem), &signal_heap);
       }
       if (!signal_syncobj) {
          result = VK_ERROR_OUT_OF_HOST_MEMORY;
@@ -1886,16 +2052,19 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
     * often, but it eventually succeeds after enough attempts. This happens frequently with dEQP
     * using NGG streamout.
     */
-   uint64_t abs_timeout_ns = os_time_get_absolute_timeout(1000000000ull); /* 1s */
+   uint64_t abs_timeout_ns = 0;
 
    r = 0;
    do {
       /* Wait 1 ms and try again. */
-      if (r == -ENOMEM)
+      if (r == -ENOMEM) {
+         if (abs_timeout_ns == 0)
+            abs_timeout_ns = os_time_get_absolute_timeout(1000000000ull); /* 1s */
          os_time_sleep(1000);
+      }
 
       r = ac_drm_cs_submit_raw2(ctx->ws->dev, ctx->ctx_handle, 0, num_chunks, chunks, &request->seq_no);
-   } while (r == -ENOMEM && os_time_get_nano() < abs_timeout_ns);
+   } while (unlikely(r == -ENOMEM) && (abs_timeout_ns == 0 || os_time_get_nano() < abs_timeout_ns));
 
    if (r) {
       if (r == -ENOMEM) {
@@ -1923,10 +2092,14 @@ radv_amdgpu_cs_submit(struct radv_amdgpu_ctx *ctx, struct radv_amdgpu_cs_request
    }
 
 error_out:
-   free(chunks);
-   free(chunk_data);
-   free(wait_syncobj);
-   free(signal_syncobj);
+   if (chunks_heap)
+      free(chunks);
+   if (chunk_data_heap)
+      free(chunk_data);
+   if (wait_heap)
+      free(wait_syncobj);
+   if (signal_heap)
+      free(signal_syncobj);
    return result;
 }
 
