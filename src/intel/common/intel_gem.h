@@ -111,9 +111,10 @@ bool intel_gem_can_render_on_fd(int fd, enum intel_kmd_type kmd_type);
 
 /* Functions only used by i915 */
 enum intel_gem_create_context_flags {
-   INTEL_GEM_CREATE_CONTEXT_EXT_RECOVERABLE_FLAG = BITFIELD_BIT(0),
-   INTEL_GEM_CREATE_CONTEXT_EXT_PROTECTED_FLAG   = BITFIELD_BIT(1),
-   INTEL_GEM_CREATE_CONTEXT_EXT_LOW_LATENCY_FLAG = BITFIELD_BIT(2),
+   INTEL_GEM_CREATE_CONTEXT_EXT_RECOVERABLE_FLAG  = BITFIELD_BIT(0),
+   INTEL_GEM_CREATE_CONTEXT_EXT_PROTECTED_FLAG    = BITFIELD_BIT(1),
+   INTEL_GEM_CREATE_CONTEXT_EXT_LOW_LATENCY_FLAG  = BITFIELD_BIT(2),
+   INTEL_GEM_CREATE_CONTEXT_EXT_LOAD_BALANCE_FLAG = BITFIELD_BIT(3),
 };
 
 bool intel_gem_create_context(int fd, uint32_t *context_id);
@@ -122,7 +123,8 @@ bool
 intel_gem_create_context_engines(int fd,
                                  enum intel_gem_create_context_flags flags,
                                  const struct intel_query_engine_info *info,
-                                 int num_engines, enum intel_engine_class *engine_classes,
+                                 int num_engines,
+                                 const struct intel_engine_filter *engines,
                                  uint32_t vm_id,
                                  uint32_t *context_id);
 bool

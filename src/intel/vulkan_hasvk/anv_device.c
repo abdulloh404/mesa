@@ -2353,7 +2353,7 @@ anv_device_setup_context(struct anv_device *device,
    if (device->physical->engine_info) {
       /* The kernel API supports at most 64 engines */
       assert(num_queues <= 64);
-      enum intel_engine_class engine_classes[64];
+      struct intel_engine_filter engines[64];
       int engine_count = 0;
       for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {
          const VkDeviceQueueCreateInfo *queueCreateInfo =
@@ -2364,12 +2364,15 @@ anv_device_setup_context(struct anv_device *device,
          struct anv_queue_family *queue_family =
             &physical_device->queue.families[queueCreateInfo->queueFamilyIndex];
 
-         for (uint32_t j = 0; j < queueCreateInfo->queueCount; j++)
-            engine_classes[engine_count++] = queue_family->engine_class;
+         for (uint32_t j = 0; j < queueCreateInfo->queueCount; j++) {
+            engines[engine_count++] = (struct intel_engine_filter) {
+               .engine_class = queue_family->engine_class,
+            };
+         }
       }
       if (!intel_gem_create_context_engines(device->fd, 0 /* flags */,
                                             physical_device->engine_info,
-                                            engine_count, engine_classes,
+                                            engine_count, engines,
                                             0 /* vm_id */,
                                             (uint32_t *)&device->context_id))
          result = vk_errorf(device, VK_ERROR_INITIALIZATION_FAILED,

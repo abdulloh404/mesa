@@ -58,10 +58,10 @@ anv_i915_create_engine(struct anv_device *device,
       }
    } else if (device->physical->has_vm_control) {
       assert(pCreateInfo->queueFamilyIndex < physical->queue.family_count);
-      enum intel_engine_class engine_classes[1];
+      const struct intel_engine_filter engine =
+         anv_queue_family_engine_filter(queue_family);
       enum intel_gem_create_context_flags flags = 0;
 
-      engine_classes[0] = queue_family->engine_class;
       if (pCreateInfo->flags & VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT)
          flags |= INTEL_GEM_CREATE_CONTEXT_EXT_PROTECTED_FLAG;
 
@@ -69,9 +69,27 @@ anv_i915_create_engine(struct anv_device *device,
           physical->info.supports_low_latency_hint)
 	      flags |= INTEL_GEM_CREATE_CONTEXT_EXT_LOW_LATENCY_FLAG;
 
-      if (!intel_gem_create_context_engines(device->fd, flags,
+      /* Let the kernel balance the submissions over all the engines able
+       * to run the operations of the family.
+       */
+      bool created = false;
+      if (queue_family->engine_class == INTEL_ENGINE_CLASS_VIDEO) {
+         const struct intel_engine_filter balance =
+            anv_queue_family_balance_filter(queue_family);
+         created = intel_gem_create_context_engines(
+            device->fd, flags | INTEL_GEM_CREATE_CONTEXT_EXT_LOAD_BALANCE_FLAG,
+            physical->engine_info, 1, &balance,
+            device->vm_id, (uint32_t *)&queue->context_id);
+      }
+
+      /* Bind the queue to an engine of its family if the kernel can't
+       * balance it, so that it doesn't take an engine away from the
+       * operations only that engine can run.
+       */
+      if (!created &&
+          !intel_gem_create_context_engines(device->fd, flags,
                                             physical->engine_info,
-                                            1, engine_classes,
+                                            1, &engine,
                                             device->vm_id,
                                             (uint32_t *)&queue->context_id))
          return vk_errorf(device, VK_ERROR_INITIALIZATION_FAILED,
@@ -83,10 +101,12 @@ anv_i915_create_engine(struct anv_device *device,
       if (queue_family->engine_class == INTEL_ENGINE_CLASS_COPY ||
           queue_family->engine_class == INTEL_ENGINE_CLASS_COMPUTE) {
          uint32_t *context_id = (uint32_t *)&queue->companion_rcs_id;
-         engine_classes[0] = INTEL_ENGINE_CLASS_RENDER;
+         const struct intel_engine_filter rcs = {
+            .engine_class = INTEL_ENGINE_CLASS_RENDER,
+         };
          if (!intel_gem_create_context_engines(device->fd, flags,
                                                physical->engine_info,
-                                               1, engine_classes,
+                                               1, &rcs,
                                                device->vm_id,
                                                context_id))
             return vk_errorf(device, VK_ERROR_INITIALIZATION_FAILED,

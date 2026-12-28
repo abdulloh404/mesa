@@ -4177,8 +4177,9 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
 #endif // GFX_VER >= 12
 }
 
-#define AVP_BITSTREAM_BYTECOUNT_TILE_NOHEADER_REG 0x1C2B4C
-#define AVP_BITSTREAM_BYTECOUNT_TILE_REG          0x1C2B48
+/* Offsets from the MMIO base of the video engine running the batch. */
+#define AVP_BITSTREAM_BYTECOUNT_TILE_NOHEADER_REG 0x2B4C
+#define AVP_BITSTREAM_BYTECOUNT_TILE_REG          0x2B48
 
 #if GFX_VERx10 == 125
 static const struct VkVideoEncodeAV1PictureInfoKHR *
@@ -5851,7 +5852,7 @@ anv_av1_store_tile_bitstream_size(struct anv_cmd_buffer *cmd, uint32_t tile_idx)
    struct anv_address tile_bs_accum =
       ANV_VID_MEM_ADDR(vid, ANV_VID_MEM_AV1_ENCODE_TILE_BITSTREAM_ACCUM);
    mi_builder_set_mocs(&ab, anv_mocs_for_address(cmd->device, &tile_bs_accum));
-   struct mi_value cur = mi_reg32(AVP_BITSTREAM_BYTECOUNT_TILE_REG);
+   struct mi_value cur = mi_engine_reg32(&ab, AVP_BITSTREAM_BYTECOUNT_TILE_REG);
    if (tile_idx == 0)
       mi_store(&ab, mi_mem32(tile_bs_accum), cur);
    else
@@ -5924,7 +5925,7 @@ anv_av1_patch_tile_group_obu_size(struct anv_cmd_buffer *cmd,
       tile_bytes = mi_isub(&b, mi_mem32(tile_bs_accum), mi_imm(tg_payload_prefix));
    } else {
       tile_bytes =
-         mi_value_to_gpr(&b, mi_reg32(AVP_BITSTREAM_BYTECOUNT_TILE_NOHEADER_REG));
+         mi_engine_reg32(&b, AVP_BITSTREAM_BYTECOUNT_TILE_NOHEADER_REG);
    }
 
    mi_store(&b, mi_mem32(tg_leb128_addr), anv_av1_mi_leb128_4bytes(&b, tile_bytes));
@@ -6144,11 +6145,16 @@ emit_query_mi_availability(struct mi_builder *b,
 
 
 #if GFX_VER < 11
+/* Absolute addresses on the first video engine, the only one able to encode.
+ */
 #define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x128A0
 #define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1E9A0
-#elif GFX_VER >= 11
-#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C08A0
-#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C28A0
+#define BITSTREAM_BYTECOUNT_REG(b, reg)         mi_reg32(reg)
+#else
+/* Offsets from the MMIO base of the video engine running the batch. */
+#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x08A0
+#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x28A0
+#define BITSTREAM_BYTECOUNT_REG(b, reg)         mi_engine_reg32(b, reg)
 #endif
 
 static void
@@ -6186,7 +6192,8 @@ handle_inline_query_end(struct anv_cmd_buffer *cmd_buffer,
       UNREACHABLE("Invalid codec operation");
    }
 
-   mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)), mi_reg32(reg_addr));
+   mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)),
+            BITSTREAM_BYTECOUNT_REG(&b, reg_addr));
    emit_query_mi_availability(&b, query_addr, true);
 }
 

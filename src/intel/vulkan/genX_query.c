@@ -1971,19 +1971,24 @@ void genX(CmdEndQueryIndexedEXT)(
       break;
 
 #if GFX_VER < 11
+/* Absolute addresses on the first video engine, the only one able to encode.
+ */
 #define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x128A0
 #define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1E9A0
-#elif GFX_VER >= 11
-#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C08A0
-#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C28A0
+#define BITSTREAM_BYTECOUNT_REG(b, reg)         mi_reg32(reg)
+#else
+/* Offsets from the MMIO base of the video engine running the batch. */
+#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x08A0
+#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x28A0
+#define BITSTREAM_BYTECOUNT_REG(b, reg)         mi_engine_reg32(b, reg)
 #endif
 
    case VK_QUERY_TYPE_VIDEO_ENCODE_FEEDBACK_KHR: {
       struct mi_value val;
       if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H264_BIT_KHR) {
-         val = mi_reg32(MFC_BITSTREAM_BYTECOUNT_FRAME_REG);
+         val = BITSTREAM_BYTECOUNT_REG(&b, MFC_BITSTREAM_BYTECOUNT_FRAME_REG);
       } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_H265_BIT_KHR) {
-         val = mi_reg32(HCP_BITSTREAM_BYTECOUNT_FRAME_REG);
+         val = BITSTREAM_BYTECOUNT_REG(&b, HCP_BITSTREAM_BYTECOUNT_FRAME_REG);
       } else if (pool->codec & VK_VIDEO_CODEC_OPERATION_ENCODE_AV1_BIT_KHR) {
          /* AV1 BITSTREAM_BYTECOUNT_TILE is per-tile; the frame total (all
           * tiles) is the running sum accumulated into the encode scratch

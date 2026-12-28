@@ -574,12 +574,17 @@ anv_device_utrace_init(struct anv_device *device)
                         anv_utrace_get_data,
                         anv_utrace_delete_submit);
 
+   uint32_t class_queue_count[INTEL_ENGINE_CLASS_INVALID] = {};
+
    for (uint32_t q = 0; q < device->queue_count; q++) {
       struct anv_queue *queue = &device->queues[q];
+      const enum intel_engine_class engine_class =
+         queue->family->engine_class;
 
+      assert(engine_class < INTEL_ENGINE_CLASS_INVALID);
       intel_ds_device_init_queue(&device->ds, &queue->ds, "%s%u",
-                                 intel_engines_class_to_string(queue->family->engine_class),
-                                 queue->vk.index_in_family);
+                                 intel_engines_class_to_string(engine_class),
+                                 class_queue_count[engine_class]++);
    }
 
    const struct blorp_config config = {};

@@ -165,17 +165,17 @@ iris_create_engines_context(struct iris_context *ice)
    }
 
    STATIC_ASSERT(IRIS_BATCH_COUNT == 3);
-   enum intel_engine_class engine_classes[IRIS_BATCH_COUNT] = {
-      [IRIS_BATCH_RENDER] = INTEL_ENGINE_CLASS_RENDER,
-      [IRIS_BATCH_COMPUTE] = INTEL_ENGINE_CLASS_RENDER,
-      [IRIS_BATCH_BLITTER] = INTEL_ENGINE_CLASS_COPY,
+   struct intel_engine_filter engines[IRIS_BATCH_COUNT] = {
+      [IRIS_BATCH_RENDER] = { .engine_class = INTEL_ENGINE_CLASS_RENDER },
+      [IRIS_BATCH_COMPUTE] = { .engine_class = INTEL_ENGINE_CLASS_RENDER },
+      [IRIS_BATCH_BLITTER] = { .engine_class = INTEL_ENGINE_CLASS_COPY },
    };
 
    /* Blitter is only supported on Gfx12+ */
    unsigned num_batches = IRIS_BATCH_COUNT - (devinfo->ver >= 12 ? 0 : 1);
 
    if (iris_bufmgr_compute_engine_supported(screen->bufmgr))
-      engine_classes[IRIS_BATCH_COMPUTE] = INTEL_ENGINE_CLASS_COMPUTE;
+      engines[IRIS_BATCH_COMPUTE].engine_class = INTEL_ENGINE_CLASS_COMPUTE;
 
    enum intel_gem_create_context_flags flags = 0;
    if (ice->protected) {
@@ -192,7 +192,7 @@ iris_create_engines_context(struct iris_context *ice)
 
    uint32_t engines_ctx;
    if (!intel_gem_create_context_engines(fd, flags, engines_info, num_batches,
-                                         engine_classes, 0, &engines_ctx)) {
+                                         engines, 0, &engines_ctx)) {
       free(engines_info);
       return -1;
    }

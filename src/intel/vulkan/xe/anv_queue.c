@@ -101,10 +101,12 @@ create_engine(struct anv_device *device,
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    /* Build a list of all compatible HW engines */
+   const struct intel_engine_filter filter =
+      anv_queue_family_engine_filter(queue_family);
    uint32_t count = 0;
    for (uint32_t i = 0; i < engines->num_engines; i++) {
       const struct intel_engine_class_instance engine = engines->engines[i];
-      if (engine.engine_class != queue_family->engine_class)
+      if (!intel_engine_matches(&engine, filter))
          continue;
 
       instances[count].engine_class = intel_engine_class_to_xe(engine.engine_class);
