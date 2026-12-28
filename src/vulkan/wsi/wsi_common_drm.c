@@ -629,13 +629,6 @@ wsi_configure_native_image(const struct wsi_swapchain *chain,
       for (uint32_t i = 0; i < modifier_props_list.drmFormatModifierCount; i++) {
          const VkImageUsageFlags2KHR image_usage = vk_swapchain_usage_flags(pCreateInfo);
 
-         VkPhysicalDeviceImageDrmFormatModifierInfoEXT mod_info = {
-            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_DRM_FORMAT_MODIFIER_INFO_EXT,
-            .drmFormatModifier = info->modifier_props[i].drmFormatModifier,
-            .sharingMode = pCreateInfo->imageSharingMode,
-            .queueFamilyIndexCount = pCreateInfo->queueFamilyIndexCount,
-            .pQueueFamilyIndices = pCreateInfo->pQueueFamilyIndices,
-         };
          VkPhysicalDeviceImageFormatInfo2 format_info = {
             .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2,
             .format = pCreateInfo->imageFormat,
@@ -645,11 +638,25 @@ wsi_configure_native_image(const struct wsi_swapchain *chain,
             .flags = info->create.flags,
          };
 
+         VkPhysicalDeviceImageDrmFormatModifierInfoEXT mod_info = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_DRM_FORMAT_MODIFIER_INFO_EXT,
+            .drmFormatModifier = info->modifier_props[i].drmFormatModifier,
+            .sharingMode = pCreateInfo->imageSharingMode,
+            .queueFamilyIndexCount = pCreateInfo->queueFamilyIndexCount,
+            .pQueueFamilyIndices = pCreateInfo->pQueueFamilyIndices,
+         };
+         __vk_append_struct(&format_info, &mod_info);
+
+         VkPhysicalDeviceExternalImageFormatInfo external_info = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO,
+            .handleType = handle_type,
+         };
+         __vk_append_struct(&format_info, &external_info);
+
          VkImageUsageFlags2CreateInfoKHR usage2_create_info = {
             .sType = VK_STRUCTURE_TYPE_IMAGE_USAGE_FLAGS_2_CREATE_INFO_KHR,
             .usage = image_usage,
          };
-
          __vk_append_struct(&format_info, &usage2_create_info);
 
          VkImageFormatListCreateInfo format_list;
@@ -677,7 +684,6 @@ wsi_configure_native_image(const struct wsi_swapchain *chain,
             .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2,
             .pNext = NULL,
          };
-         __vk_append_struct(&format_info, &mod_info);
          result = wsi->GetPhysicalDeviceImageFormatProperties2(wsi->pdevice,
                                                                &format_info,
                                                                &format_props);
