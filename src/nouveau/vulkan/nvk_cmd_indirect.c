@@ -204,23 +204,36 @@ nvk_nir_build_p_1inc(nir_builder *b, struct nvk_nir_push *p,
 #define nvk_nir_P_1INC(b, p, class, mthd, size_dw) \
    nvk_nir_build_p_1inc((b), (p), SUBC_##class, class##_##mthd, (size_dw))
 
+/**
+ * Issue an ENDSEG without incrementing max_dw_count
+ *
+ * See https://github.com/NVIDIA/open-gpu-doc/blob/fb342a4095aa86f8fad97f2a4eb4af08f41b341b/manuals/ampere/ga100/dev_ram.ref.txt#L1310
+ */
+static inline void
+nvk_nir_endseg_no_increment_max(nir_builder *b, struct nvk_nir_push *p)
+{
+   uint32_t hdr = NVDEF(NV906F, DMA_ENDSEG, OPCODE, VALUE);
+   store_global_dw(b, nir_load_var(b, p->addr), 0,
+                      nir_imm_int(b, hdr));
+   nir_iadd_to_var_imm(b, p->addr, 4);
+   nir_iadd_to_var_imm(b, p->dw_count, 1);
+}
+
 static void
-nvk_nir_build_pad_NOP(nir_builder *b, struct nvk_nir_push *p, uint32_t nop)
+nvk_nir_pad_NOP(nir_builder *b, struct nvk_nir_push *p)
 {
    nir_push_loop(b);
    {
       nir_break_if(b, nir_uge_imm(b, nir_load_var(b, p->dw_count),
                                   p->max_dw_count));
 
-      store_global_dw(b, nir_load_var(b, p->addr), 0, nir_imm_int(b, nop));
+      store_global_dw(b, nir_load_var(b, p->addr), 0,
+                      nir_imm_int(b, NV906F_DMA_NOP));
       nir_iadd_to_var_imm(b, p->addr, 4);
       nir_iadd_to_var_imm(b, p->dw_count, 1);
    }
    nir_pop_loop(b, NULL);
 }
-#define nvk_nir_pad_NOP(b, p, class) \
-   nvk_nir_build_pad_NOP((b), (p), \
-      NVC0_FIFO_PKHDR_IL(SUBC_##class, class##_NO_OPERATION, 0))
 
 static void
 copy_repl_global_dw(nir_builder *b, nir_def *dst_addr, nir_def *src_addr,
@@ -854,7 +867,7 @@ build_process_shader(struct nvk_device *dev,
    /* We always execute a 32-wide shader and nothing guarantees that
     * max_seq_count is a multiple of 32 so we need to bail if our index is
     * above the maximum.  If we're inside the maximum but less than the count,
-    * we setill need to emit a bunch of NOP.
+    * we still need to emit an endseg for each segment.
     */
    nir_push_if(b, nir_uge(b, seq_idx, in.max_seq_count));
    {
@@ -895,19 +908,28 @@ build_process_shader(struct nvk_device *dev,
       } else {
          UNREACHABLE("Unknown shader stage");
       }
+
+      nvk_nir_pad_NOP(b, &push);
+   }
+   nir_push_else(b, NULL);
+   {
+      assert(push.max_dw_count > 0);
+
+      const uint32_t max_seq_per_push =
+         NV_PUSH_MAX_COUNT / push.max_dw_count;
+
+      nir_def *is_segment_begin =
+         nir_ieq(b, nir_imod_imm(b, seq_idx, max_seq_per_push),
+                    nir_imm_int(b, 0));
+
+      nir_push_if(b, nir_ior(b, nir_ieq(b, seq_idx, count),
+                                is_segment_begin));
+      {
+         nvk_nir_endseg_no_increment_max(b, &push);
+      }
+      nir_pop_if(b, NULL);
    }
    nir_pop_if(b, NULL);
-
-   /* Always pad the command buffer.  In the case where seq_idx >= count, the
-    * entire sequence will be NO_OPERATION.
-    */
-   if (info->shaderStages & VK_SHADER_STAGE_COMPUTE_BIT) {
-      nvk_nir_pad_NOP(b, &push, NVA0C0);
-   } else if (info->shaderStages & NVK_SHADER_STAGE_GRAPHICS_BITS) {
-      nvk_nir_pad_NOP(b, &push, NV9097);
-   } else {
-      UNREACHABLE("Unknown shader stage");
-   }
 
    /* Replace the out stride with the actual size of a command stream */
    nir_load_const_instr *out_stride_const =
